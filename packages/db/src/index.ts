@@ -49,3 +49,11 @@ export type {
   PublicSponsorLogoRow,
 } from "./transactions/public-content.ts";
 export { createPublicContentRepository } from "./transactions/public-content.ts";
+export type {
+  PurchaseEntryTargetRow,
+  PurchaseGoodsTargetRow,
+  PurchaseKaraokeTargetRow,
+  PurchaseTargetsInput,
+  PurchaseTargetsRead,
+} from "./transactions/purchase-eligibility.ts";
+export { createPurchaseEligibilityRepository } from "./transactions/purchase-eligibility.ts";
