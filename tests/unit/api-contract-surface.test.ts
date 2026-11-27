@@ -4,6 +4,7 @@ import {
   type CurrentProfile,
   createPublicReadRpc,
   createPublicRpc,
+  createSelfOrdersRpc,
   currentProfileSchema,
   type ErrorCode,
   emptyPublicQuerySchema,
@@ -18,6 +19,8 @@ import {
   publicEventSchema,
   publicFaqListSchema,
   publicSponsorLogoListSchema,
+  purchaseEligibilityRequestSchema,
+  purchaseEligibilityResponseSchema,
   successSchema,
   type UpdateCurrentProfileRequest,
   updateCurrentProfileRequestSchema,
@@ -50,6 +53,9 @@ const MAX_UUID = "ffffffff-ffff-ffff-ffff-ffffffffffff";
 // PR-L2-1a C1: the profile Operations (API-AUTH-002/004, SPEC-110 §25) widen the surface. These
 // expectations changed by the specification (two new routes and their schemas), not by the
 // implementation: the exports, route list and builder dependencies below follow the plan.
+// PR-L1-2b C1: API-PUR-ELG-001 (SPEC-110 §28, TC-DEV-API-002-001) adds three runtime exports (the builder
+// createSelfOrdersRpc and the two schemas, 24 in all) and one route, POST /api/v1/self/purchases/eligibility. These
+// expectations changed by the specification (a new Operation), not by the implementation.
 // PR-L2-1b C1: API-AUTH-003 (SPEC-110 §25) adds one more route and its request schema. Again a change by
 // the specification, not by the implementation (the export count becomes eight and the builder gains
 // profileProvision).
@@ -189,12 +195,13 @@ describe("TC-DEV-API-002-001 public surface of @off-r39x/api-contract", () => {
   // schemas. The five earlier values are unchanged. S0-3b: SPEC-110 section 12 / 48.3 list schemas
   // (listDataSchema, listQuerySchema, pageQuery) are added (a change by the specification).
   // L2-1b adds provisionCurrentProfileRequestSchema (API-AUTH-003, SPEC-110 §25).
-  it("exports exactly the twenty-one runtime values", async () => {
+  it("exports exactly the twenty-four runtime values", async () => {
     const surface = await import("@off-r39x/api-contract");
     expect(Object.keys(surface).sort()).toEqual([
       "announcementRefParamSchema",
       "createPublicReadRpc",
       "createPublicRpc",
+      "createSelfOrdersRpc",
       "currentProfileSchema",
       "emptyPublicQuerySchema",
       "errorRetryable",
@@ -211,6 +218,8 @@ describe("TC-DEV-API-002-001 public surface of @off-r39x/api-contract", () => {
       "publicEventSchema",
       "publicFaqListSchema",
       "publicSponsorLogoListSchema",
+      "purchaseEligibilityRequestSchema",
+      "purchaseEligibilityResponseSchema",
       "successSchema",
       "updateCurrentProfileRequestSchema",
     ]);
@@ -223,6 +232,8 @@ describe("TC-DEV-API-002-001 public surface of @off-r39x/api-contract", () => {
       publicEventSchema,
       publicFaqListSchema,
       publicSponsorLogoListSchema,
+      purchaseEligibilityRequestSchema,
+      purchaseEligibilityResponseSchema,
     ])
       expect(typeof schema.safeParse).toBe("function");
     expect(currentProfileSchema.safeParse(PROFILE).success).toBe(true);
@@ -286,6 +297,8 @@ describe("TC-DEV-API-002-001 public surface of @off-r39x/api-contract", () => {
     expectTypeOf(client.api.v1.public["entry-offerings"].$get).toBeFunction();
     expectTypeOf(client.api.v1.public["sponsor-logos"].$get).toBeFunction();
     expectTypeOf(client.api.v1.self.profile.provision.$post).toBeFunction();
+    // PR-L1-2b: API-PUR-ELG-001 is part of AppType.
+    expectTypeOf(client.api.v1.self.purchases.eligibility.$post).toBeFunction();
   });
 
   it("registers only GET /api/v1/self/principal, GET and PATCH /api/v1/self/profile and POST /api/v1/self/profile/provision (guard, body validator and handler entries)", () => {
@@ -355,6 +368,92 @@ describe("TC-DEV-API-002-001 public surface of @off-r39x/api-contract", () => {
       }
     },
   );
+
+  // PR-L1-2b: createSelfOrdersRpc (TC-DEV-API-002-001). The builder holds the route declaration and the response
+  // schema; the guard, the body validator and the loader are injected (DEV-API-001 / 002 / 003).
+  const ELIGIBILITY_ITEM = {
+    kind: "ENTRY",
+    target_ref: PROFILE_REF,
+    purchasable: false,
+    reasons: ["SALES_STOPPED"],
+    max_purchasable_quantity: 0,
+  };
+  function buildSelfOrdersApp(
+    items: () => unknown = () => [ELIGIBILITY_ITEM],
+    requestId: () => string = () => REQUEST_ID,
+  ) {
+    const pass = async (_c: Context<Env>, next: () => Promise<void>) => {
+      await next();
+    };
+    return createSelfOrdersRpc<Env>({
+      requestId: (_c: Context<Env>) => requestId(),
+      eligibility: {
+        guard: pass,
+        body: pass,
+        load: async (_c: Context<Env>) => ({ items: items() }) as never,
+      },
+    });
+  }
+
+  it("createSelfOrdersRpc registers only POST /api/v1/self/purchases/eligibility (guard, body validator and handler entries)", () => {
+    expect(buildSelfOrdersApp().routes.map(({ method, path }) => [method, path])).toEqual([
+      ["POST", "/api/v1/self/purchases/eligibility"],
+      ["POST", "/api/v1/self/purchases/eligibility"],
+      ["POST", "/api/v1/self/purchases/eligibility"],
+    ]);
+  });
+
+  it("createSelfOrdersRpc answers POST with the data/meta envelope built from the injected loader, and no other method or path", async () => {
+    const app = buildSelfOrdersApp();
+    const response = await app.request("/api/v1/self/purchases/eligibility", { method: "POST" });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      data: { items: [ELIGIBILITY_ITEM] },
+      meta: { request_id: REQUEST_ID },
+    });
+    for (const method of ["GET", "PUT", "PATCH", "DELETE"])
+      expect(
+        (await app.request("/api/v1/self/purchases/eligibility", { method })).status,
+        method,
+      ).toBe(404);
+    expect((await app.request("/api/v1/self/purchases/entry", { method: "POST" })).status).toBe(
+      404,
+    );
+  });
+
+  it("createSelfOrdersRpc validates the whole success envelope: an off-contract item or request_id fails closed (500, no data)", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      const bad: [string, ReturnType<typeof buildSelfOrdersApp>][] = [
+        ["an extra key", buildSelfOrdersApp(() => [{ ...ELIGIBILITY_ITEM, held_quantity: 1 }])],
+        [
+          "an unordered reason list",
+          buildSelfOrdersApp(() => [
+            { ...ELIGIBILITY_ITEM, reasons: ["SOLD_OUT", "SALES_STOPPED"] },
+          ]),
+        ],
+        [
+          "a purchasable item with a reason",
+          buildSelfOrdersApp(() => [{ ...ELIGIBILITY_ITEM, purchasable: true }]),
+        ],
+        ["no item", buildSelfOrdersApp(() => [])],
+        [
+          "a request_id that is not a UUID",
+          buildSelfOrdersApp(undefined, () => "not-a-request-id"),
+        ],
+        ["the nil request_id", buildSelfOrdersApp(undefined, () => NIL_UUID)],
+      ];
+      for (const [label, app] of bad) {
+        const response = await app.request("/api/v1/self/purchases/eligibility", {
+          method: "POST",
+        });
+        expect(response.status, label).toBe(500);
+        expect(await response.text(), label).toBe("Internal Server Error");
+      }
+    } finally {
+      logged.mockRestore();
+    }
+  });
 
   it("answers GET and PATCH /api/v1/self/profile with the data/meta envelope built from the injected profile", async () => {
     const app = buildApp();
