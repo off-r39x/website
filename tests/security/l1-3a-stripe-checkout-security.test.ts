@@ -47,7 +47,7 @@ describe("PR-L1-3a Checkout Session params", () => {
     expect(Object.keys(sent?.form ?? {}).sort()).toEqual(
       [
         "mode",
-        "payment_method_types[0]",
+        "allowed_payment_method_types[0]",
         "line_items[0][quantity]",
         "line_items[0][price_data][currency]",
         "line_items[0][price_data][unit_amount]",
@@ -66,7 +66,7 @@ describe("PR-L1-3a Checkout Session params", () => {
     );
     expect(sent?.form).toEqual({
       mode: "payment",
-      "payment_method_types[0]": "card",
+      "allowed_payment_method_types[0]": "card",
       "line_items[0][quantity]": "2",
       "line_items[0][price_data][currency]": "jpy",
       "line_items[0][price_data][unit_amount]": "3000",
