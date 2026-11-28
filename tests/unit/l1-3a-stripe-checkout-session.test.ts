@@ -240,6 +240,35 @@ describe("PR-L1-3a createCheckoutSession rate limiting", () => {
     expect(invocationStarts(harness)).toEqual(UNKNOWN_TIMELINE);
   });
 
+  it("TC-REL-RTY-008-001 when the clock read at the top of the loop leaves under 1 ms of budget, no further invocation is sent and the result is TEMPORARY_FAILURE", async () => {
+    const budgetMs = 30_000;
+    let armed = false;
+    let postSleepReads = 0;
+    const harness = createHarness({
+      withLogger: true,
+      onSleep: () => {
+        armed = true;
+      },
+      // After the first sleep: the post-sleep check reads limit - 1 (1 ms left, passes), the loop top reads limit - 0.5.
+      now: () => {
+        if (!armed) return Date.now();
+        postSleepReads += 1;
+        return postSleepReads === 1 ? budgetMs - 1 : budgetMs - 0.5;
+      },
+    });
+    harness.double.inject({ point: "rate_limited_429" }, "always");
+    const { result } = await run(vi, harness, validRequest());
+    expect(postSleepReads).toBe(2);
+    expect(result).toMatchObject({ kind: "TEMPORARY_FAILURE", errorCode: "STRIPE_RATE_LIMITED" });
+    expect(harness.transport.calls).toBe(result.invocations);
+    expect(harness.double.requests).toHaveLength(result.invocations);
+    const attempted = harness.logLines
+      .map((line) => JSON.parse(line) as Record<string, unknown>)
+      .filter((line) => line.event_name === "reliability.retry.attempted");
+    expect(attempted).toHaveLength(result.invocations - 1);
+    expect(harness.double.sessionsCreated).toBe(0);
+  });
+
   it("TC-REL-RTY-008-001 a Retry-After beyond the thirty second budget ends the loop after one invocation", async () => {
     const harness = createHarness();
     harness.double.inject({ point: "rate_limited_429", retryAfter: "40" }, "always");

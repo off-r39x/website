@@ -285,6 +285,18 @@ describe("PR-L1-3a log redaction", () => {
     for (const value of FORBIDDEN) expect(text).not.toContain(value);
   });
 
+  it("TC-OBS-PAY-002-001 an upper-case attemptRef is logged as a lower-case target_ref", async () => {
+    const harness = createHarness({ withLogger: true });
+    const request = validRequest();
+    request.attemptRef = "22222222-2222-4222-8222-22222222222A";
+    const { result } = await run(vi, harness, asRequest(request));
+    expect(result.kind).toBe("SUCCEEDED");
+    const calls = named(parse(harness.logLines), "payment.checkout.provider_call");
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.target_ref).toBe("22222222-2222-4222-8222-22222222222a");
+    expect(harness.logLines.join(" ")).not.toContain("22222222222A");
+  });
+
   it("TC-OBS-PAY-002-001 a definitive 400 whose message embeds the key, the secret and the URLs logs a bounded error code only", async () => {
     const harness = createHarness({ withLogger: true });
     harness.double.inject({ point: "definitive_4xx", status: 400, message: LEAK }, "always");
