@@ -773,6 +773,35 @@ describe("TC-API-IDM-010-002 the replay record is auxiliary: the purchase cause 
     expect(await snapshot(admin, scope)).toEqual(before);
   }, 30000);
 
+  it("TC-API-IDM-010-002 an existing Order of [A x 1, A x 1] is not the Order of [A x 1, B x 1]: the Items must match one to one, so it throws and writes nothing", async () => {
+    const { eventId, profiles } = await world(1);
+    const p = P(profiles, 0);
+    const a = await seedOffering(admin, eventId, { capacity: 10, purchaseLimit: 5 });
+    const b = await seedOffering(admin, eventId, { capacity: 10, purchaseLimit: 5 });
+    const cause = randomUUID();
+    // The Order of this Profile and cause key, written directly: two Items of the same Offering A.
+    const orderId = (
+      await admin.query(
+        `INSERT INTO app.orders(purchase_cause_key, customer_profile_id, purpose, state, currency, total_amount)
+         VALUES ($1::uuid, $2::bigint, 'ENTRY_TICKET_PURCHASE', 'PREPARED', 'JPY', 6000) RETURNING id::text`,
+        [cause, p.id],
+      )
+    ).rows[0].id as string;
+    for (const lineNo of [1, 2])
+      await admin.query(
+        `INSERT INTO app.order_items(order_id, purpose, line_no, quantity, unit_amount, currency, item_name_snapshot,
+                                     entry_offering_id)
+         VALUES ($1::bigint, 'ENTRY_TICKET_PURCHASE', $2, 1, 3000, 'JPY', 'synthetic-entry-ticket', $3::bigint)`,
+        [orderId, lineNo, a.id],
+      );
+    const scope = { profileIds: [p.id], offeringIds: [a.id, b.id] };
+    const before = await snapshot(admin, scope);
+    await expect(
+      buy(purchaseInput(p.ref, [entryItem(a.ref, 1), entryItem(b.ref, 1)], { cause })),
+    ).rejects.toThrow(/Purchase cause key of another set of Items/);
+    expect(await snapshot(admin, scope)).toEqual(before);
+  }, 30000);
+
   it("TC-API-IDM-010-002 a cause key committed by another transaction while the INSERT waits is a 23505 on uq_orders_purchase_cause_key: it is thrown as it is (not read again, never converted to existing) with nothing written", async () => {
     const { eventId, profiles } = await world(2);
     const p = P(profiles, 0);

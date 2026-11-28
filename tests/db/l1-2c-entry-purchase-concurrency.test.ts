@@ -401,6 +401,52 @@ describe("TC-CON-001-008 Offerings are locked in ID order whatever the request o
       [8, 0],
     ]);
   }, 30000);
+
+  it("TC-CON-001-008 the order is numeric, not textual: with Offering ids 9999999 and 10000000, a purchase of [9999999, 10000000] already holds 9999999 while it waits for 10000000", async () => {
+    const { eventId, profiles } = await world(1);
+    const p = first(profiles, 0);
+    // Ids of different digit counts: as text "10000000" sorts before "9999999", as numbers it sorts after (SPEC-100 §47).
+    const low = await seedOffering(admin, eventId, {
+      id: "9999999",
+      capacity: 10,
+      purchaseLimit: 5,
+    });
+    const high = await seedOffering(admin, eventId, {
+      id: "10000000",
+      capacity: 10,
+      purchaseLimit: 5,
+    });
+    expect(BigInt(low.id) < BigInt(high.id)).toBe(true);
+    const scope = { profileIds: [p.id], offeringIds: [low.id, high.id] };
+    const result = await race(
+      [purchaseInput(p.ref, [entryItem(low.ref, 1), entryItem(high.ref, 1)])],
+      {
+        poolMax: 2,
+        holderSql: lockOffering,
+        holderValues: [high.id],
+        blockedExpected: 1,
+        // The purchase waits for the higher id, so it must already hold the lower one: FOR SHARE conflicts with its FOR UPDATE.
+        beforeRelease: async () => {
+          await expect(
+            admin.query(
+              "SELECT id FROM app.entry_ticket_offerings WHERE id = $1::bigint FOR SHARE NOWAIT",
+              [low.id],
+            ),
+          ).rejects.toMatchObject({ code: "55P03" });
+        },
+      },
+    );
+    expect(errorsOf(result.outcomes)).toEqual([]);
+    expect(valuesOf(result.outcomes).map((v) => v.status)).toEqual(["created"]);
+    expect(result.deadlockRetries).toBe(0);
+    await expectBookkeeping(result);
+    const after = await snapshot(admin, scope);
+    expect(after).toMatchObject({ orders: 1, orderItems: 2, allocations: 2, records: 1 });
+    expect(after.offerings.map((row) => [row.held, row.committed])).toEqual([
+      [1, 0],
+      [1, 0],
+    ]);
+  }, 30000);
 });
 
 // ---- TC-CON-ENTRY-001 ---------------------------------------------------------------------------------

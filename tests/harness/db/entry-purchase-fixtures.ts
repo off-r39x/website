@@ -45,8 +45,11 @@ export function runtimePool(url: string, ca: string, max: number): Pool {
 
 /** Opens `count` connections at once and returns them, so no TLS handshake falls into a race window. */
 export async function warmPool(pool: Pool, count: number): Promise<void> {
-  const clients = await Promise.all(Array.from({ length: count }, () => pool.connect()));
-  for (const client of clients) client.release();
+  const results = await Promise.allSettled(Array.from({ length: count }, () => pool.connect()));
+  // Hand back every connection that was opened before a failure is thrown, so none is left checked out.
+  for (const result of results) if (result.status === "fulfilled") result.value.release();
+  const failed = results.find((result) => result.status === "rejected");
+  if (failed?.status === "rejected") throw failed.reason;
 }
 
 export async function seedEvent(admin: Client): Promise<string> {
@@ -72,6 +75,8 @@ export async function seedProfiles(admin: Client, count: number): Promise<Seeded
 
 export type OfferingOptions = {
   readonly ref?: string;
+  /** An explicit internal id (OVERRIDING SYSTEM VALUE), for cases that need ids of different digit counts. */
+  readonly id?: string;
   readonly name?: string;
   readonly unitAmount?: string | number;
   readonly currency?: string;
@@ -90,10 +95,12 @@ export async function seedOffering(
 ): Promise<Seeded> {
   const row = (
     await admin.query(
-      `INSERT INTO app.entry_ticket_offerings(public_ref, event_id, name, unit_amount, currency, sales_starts_at,
-                                              sales_ends_at, sale_control_state, sales_capacity, purchase_limit)
-       VALUES (coalesce($1::uuid, gen_random_uuid()), $2::bigint, $3, $4::bigint, $5, now() + $6::interval,
-               now() + $7::interval, $8, $9, $10)
+      `INSERT INTO app.entry_ticket_offerings(${options.id === undefined ? "" : "id, "}public_ref, event_id, name,
+                                              unit_amount, currency, sales_starts_at, sales_ends_at,
+                                              sale_control_state, sales_capacity, purchase_limit)
+       ${options.id === undefined ? "" : "OVERRIDING SYSTEM VALUE"}
+       VALUES (${options.id === undefined ? "" : `${Number(options.id)}, `}coalesce($1::uuid, gen_random_uuid()), $2::bigint, $3, $4::bigint, $5,
+               now() + $6::interval, now() + $7::interval, $8, $9, $10)
        RETURNING id::text AS id, public_ref::text AS ref`,
       [
         options.ref ?? null,

@@ -36292,7 +36292,8 @@
       "fault_points": [],
       "expected_http": null,
       "expected_domain_postconditions": [
-        "With the record deleted, the same cause key returns the same Order as existing; another Profile's cause key, another set of Items under the same cause key, and a 23505 on uq_orders_purchase_cause_key won by another Profile (thrown as 23505 on that constraint, never read again or converted to existing) are thrown defects"
+        "With the record deleted, the same cause key returns the same Order as existing; another Profile's cause key, another set of Items under the same cause key, and a 23505 on uq_orders_purchase_cause_key won by another Profile (thrown as 23505 on that constraint, never read again or converted to existing) are thrown defects",
+        "An existing Order of [A x 1, A x 1] under the same Profile and cause key is not the Order of [A x 1, B x 1]: the Items must match one to one, so the start throws (another set of Items) and writes nothing"
       ],
       "expected_db_postconditions": [
         "No new Order, Item or Allocation exists, the counters are unchanged, and the record is written again with ORDER and [order_ref]; the throwing cases leave everything unchanged"
@@ -36516,7 +36517,8 @@
       ],
       "expected_db_postconditions": [
         "While they wait for the lower Offering ID nobody holds the higher one (FOR UPDATE NOWAIT succeeds); no 40P01; each Offering counter is 8 with 16 Items and 16 Allocations",
-        "No audit_events row is written; every created Order carries the purchase cause key of its own input. No Provider is called at this layer (TST-CON-003: not applicable)"
+        "No audit_events row is written; every created Order carries the purchase cause key of its own input. No Provider is called at this layer (TST-CON-003: not applicable)",
+        "The lock order is numeric, not textual: with Offering ids 9999999 and 10000000 (written with OVERRIDING SYSTEM VALUE), a purchase of [9999999, 10000000] waiting for 10000000 already holds 9999999 (FOR SHARE NOWAIT by another session is 55P03) and is then created"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [],
