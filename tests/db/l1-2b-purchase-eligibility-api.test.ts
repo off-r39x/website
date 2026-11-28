@@ -7,8 +7,10 @@
 // counters, and the answer is an instant judgement (a later purchase changes a later answer).
 // Needs TEST_DATABASE_URL and TEST_DATABASE_CA; it fails (it does not skip) without them. Synthetic data only.
 //
-// Written before the route and the repository exist and before the runtime role has SELECT on the six
-// consumption tables (OI-1: a separate permission PR). The privilege is not worked around (no admin pool).
+// The runtime role's SELECT on the six consumption tables (orders, entry_sales_allocations, goods_order_items,
+// goods_sales_allocations, karaoke_holds, karaoke_reservations) comes from migration 0011 (the separate
+// permission PR, OI-1). The privilege is deliberately not worked around here (no admin pool): without the
+// grant the cases fail with 42501. Instants come from the database clock (dbNow), not the test machine's.
 // With no purchase start route registered (UCR-110-004), every existing target also has SALES_STOPPED.
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:net";
@@ -23,6 +25,7 @@ import {
 } from "../../packages/db/src/index.ts";
 import { prepareFoundationDatabase } from "../harness/db/foundation.ts";
 import {
+  dbNow,
   fingerprintAllTables,
   giveEntryAllocation,
   giveGoodsAllocation,
@@ -65,6 +68,8 @@ const MISSING_REF = ref(0x1f);
 let admin: Client;
 let runtime: ReturnType<typeof createDatabase>;
 const ctx = { eventId: "", me: "", other: "" };
+/** The database clock (ms), read once per case; every instant below is positioned relative to it. */
+let clock = 0;
 
 beforeAll(async () => {
   admin = new Client({ connectionString: url });
@@ -86,6 +91,7 @@ afterAll(async () => {
   await admin?.end();
 });
 beforeEach(async () => {
+  clock = (await dbNow(admin)).getTime();
   await resetEligibilityRows(admin);
   ctx.eventId = await insertEligibilityEvent(admin, EVENT_REF);
   ctx.me = await insertProfile(admin, { authSubject: ME_SUBJECT, ref: ME_REF });
@@ -157,7 +163,7 @@ const STOPPED = (kind: string, targetRef: string, extra: string[] = []) => ({
 async function seedWorld() {
   const entry = await insertOfferingRow(admin, ctx.eventId, {
     ref: ENTRY_LIMIT,
-    ...inPeriod(),
+    ...inPeriod(clock),
     capacity: 20,
     held: 1,
     committed: 2,
@@ -177,7 +183,7 @@ async function seedWorld() {
   });
   const goods = await insertGoodsRow(admin, ctx.eventId, {
     ref: GOODS_REF,
-    ...inPeriod(),
+    ...inPeriod(clock),
     inventory: { capacity: 10, held: 1, committed: 0 },
   });
   await giveGoodsAllocation(admin, {
@@ -188,13 +194,13 @@ async function seedWorld() {
   });
   const config = await insertSalesConfiguration(admin, ctx.eventId, {
     ref: ref(0x41),
-    ...inPeriod(),
+    ...inPeriod(clock),
   });
   const slot = await insertSlotRow(admin, {
     ref: SLOT_REF,
     scopeId: await insertScope(admin, ctx.eventId),
     configurationId: config,
-    usageEnd: Date.now() + 5 * HOUR,
+    usageEnd: clock + 5 * HOUR,
   });
   await giveKaraokeHold(admin, { profileId: ctx.other, slotId: slot, state: "ACTIVE" });
 }
@@ -241,7 +247,11 @@ describe("TC-API-005-208 the business database is identical after any request (S
   it("TC-API-005-208 a Profile that the Principal names but the table lacks is 409 STATE_CONFLICT, not a purchasable answer and not a created row (OI-15)", async () => {
     await resetEligibilityRows(admin);
     ctx.eventId = await insertEligibilityEvent(admin, EVENT_REF);
-    await insertOfferingRow(admin, ctx.eventId, { ref: ENTRY_LIMIT, ...inPeriod(), capacity: 20 });
+    await insertOfferingRow(admin, ctx.eventId, {
+      ref: ENTRY_LIMIT,
+      ...inPeriod(clock),
+      capacity: 20,
+    });
     const res = await makeApp().post({ items: [item("ENTRY", ENTRY_LIMIT)] });
     expect(res.status).toBe(409);
     const error = await errorOf(res);
@@ -282,7 +292,7 @@ describe("TC-API-005-208 the Purchase Limit is the Profile's own; another Profil
   async function limitWorld() {
     const limit = await insertOfferingRow(admin, ctx.eventId, {
       ref: ENTRY_LIMIT,
-      ...inPeriod(),
+      ...inPeriod(clock),
       capacity: 20,
       held: 1,
       committed: 2,
@@ -302,7 +312,7 @@ describe("TC-API-005-208 the Purchase Limit is the Profile's own; another Profil
     });
     const soldOut = await insertOfferingRow(admin, ctx.eventId, {
       ref: ENTRY_SOLD_OUT,
-      ...inPeriod(),
+      ...inPeriod(clock),
       capacity: 6,
       held: 6,
       purchaseLimit: 3,
@@ -315,7 +325,7 @@ describe("TC-API-005-208 the Purchase Limit is the Profile's own; another Profil
     });
     const short = await insertOfferingRow(admin, ctx.eventId, {
       ref: ENTRY_SHORT,
-      ...inPeriod(),
+      ...inPeriod(clock),
       capacity: 5,
       held: 4,
       purchaseLimit: 4,
@@ -382,7 +392,7 @@ describe("TC-API-005-208 the Purchase Limit is the Profile's own; another Profil
   it("TC-API-005-208 a COMMITTED Allocation of a canceled Order still counts against the limit (DB-ENT-003)", async () => {
     const offering = await insertOfferingRow(admin, ctx.eventId, {
       ref: ENTRY_LIMIT,
-      ...inPeriod(),
+      ...inPeriod(clock),
       capacity: 20,
       committed: 3,
       purchaseLimit: 3,
@@ -405,7 +415,7 @@ describe("TC-API-005-208 the answer is an instant judgement (BR-SAL-005, the par
   it("TC-API-005-208 after another Profile's purchase takes the last stock, the next answer has SOLD_OUT where the first had not", async () => {
     const offering = await insertOfferingRow(admin, ctx.eventId, {
       ref: ENTRY_LATER,
-      ...inPeriod(),
+      ...inPeriod(clock),
       capacity: 5,
       purchaseLimit: 5,
     });

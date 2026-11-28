@@ -36135,7 +36135,7 @@
         "DEV-DB-008",
         "TST-GEN-004"
       ],
-      "preconditions": "Real PostgreSQL 17 (TEST_DATABASE_URL, TEST_DATABASE_CA, own database per file); migrations applied; synthetic rows inserted by the setup identity; reads run as app_api_runtime over verified TLS; fails, never skips, without the settings; createApp with createPurchaseEligibilityRepository on the runtime role, a stub Principal source and the in-memory rate limit; the runtime role's SELECT on the six consumption tables (orders, entry_sales_allocations, goods_order_items, goods_sales_allocations, karaoke_holds, karaoke_reservations) comes from the separate permission PR (OI-1), so the case fails until it is merged"
+      "preconditions": "Real PostgreSQL 17 (TEST_DATABASE_URL, TEST_DATABASE_CA, own database per file); migrations applied; synthetic rows inserted by the setup identity; reads run as app_api_runtime over verified TLS; fails, never skips, without the settings; createApp with createPurchaseEligibilityRepository on the runtime role, a stub Principal source and the in-memory rate limit; the runtime role's SELECT on the six consumption tables (orders, entry_sales_allocations, goods_order_items, goods_sales_allocations, karaoke_holds, karaoke_reservations) is granted by migration 0011 (the separate permission PR, OI-1); instants are taken from the database clock (dbNow), not the test machine's"
     },
     {
       "system_invariant_ids": [],
@@ -36198,7 +36198,7 @@
         "UCR-180-007",
         "TST-GEN-004"
       ],
-      "preconditions": "Real PostgreSQL 17 (TEST_DATABASE_URL, TEST_DATABASE_CA, own database per file); migrations applied; synthetic rows inserted by the setup identity; reads run as app_api_runtime over verified TLS; fails, never skips, without the settings; seedInitialData with a complete synthetic input (2 Goods, 1 Sales Configuration, 2 Scopes, 3 one-hour windows), a Business Profile row, then createApp with the real route registry and createPurchaseEligibilityRepository on the runtime role; the runtime role's SELECT on the six consumption tables (orders, entry_sales_allocations, goods_order_items, goods_sales_allocations, karaoke_holds, karaoke_reservations) comes from the separate permission PR (OI-1), so the case fails until it is merged"
+      "preconditions": "Real PostgreSQL 17 (TEST_DATABASE_URL, TEST_DATABASE_CA, own database per file); migrations applied; synthetic rows inserted by the setup identity; reads run as app_api_runtime over verified TLS; fails, never skips, without the settings; seedInitialData with a complete synthetic input (2 Goods, 1 Sales Configuration, 2 Scopes, 3 one-hour windows), a Business Profile row, then createApp with the real route registry and createPurchaseEligibilityRepository on the runtime role; the runtime role's SELECT on the six consumption tables (orders, entry_sales_allocations, goods_order_items, goods_sales_allocations, karaoke_holds, karaoke_reservations) is granted by migration 0011 (the separate permission PR, OI-1)"
     }
   ]
 }

@@ -941,8 +941,8 @@ describe("TC-TST-SEED-006-026 the re-check fails on what fails the command, befo
 // PR-L1-2b C1 (TC-TST-SEED-001-008, OI-12): TST-SEED-001 (3). After the initial data run, the seeded Goods (a
 // SUSPENDED sale with no stock) and the seeded Karaoke Slots (a SUSPENDED Sales Configuration) are asked through
 // API-PUR-ELG-001 on the real route registry and the real repository as app_api_runtime: none is purchasable, each
-// has SALES_STOPPED among its reasons and a maximum of 0. A database privilege gap (OI-1: the runtime role has no
-// SELECT on the consumption tables yet) is not worked around here: with the repository and no grants this fails.
+// has SALES_STOPPED among its reasons and a maximum of 0. The runtime role's SELECT on the consumption tables
+// is granted by migration 0011 (the separate permission PR, OI-1); it is not worked around here (no admin pool).
 describe("TC-TST-SEED-001-008 seeded Goods and Karaoke Slots are SALES_STOPPED in API-PUR-ELG-001 (TST-SEED-001 (3), DB-SEED-004)", () => {
   const SUBJECT = "00000000-0000-4000-8000-0000000000a1";
   const PROFILE_REF = "00000000-0000-4000-8000-0000000000a3";
