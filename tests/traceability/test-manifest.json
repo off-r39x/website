@@ -34538,6 +34538,368 @@
       "critical": true
     },
     {
+      "test_case_id": "TC-TQR-TOK-002-001",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "TQR-TOK-002",
+        "TQR-TOK-001",
+        "TQR-SEC-001",
+        "SPEC-140-53"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Synthetic QR keyring generated in the test; fixed-sequence secure-random port (TST-DAT-009); no DB, network or environment",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "The payload built from the injected 32 random bytes matches r39x1.(ent|krk).<43 base64url characters> and decodes to the injected bytes; random is requested as 32 then 12 bytes; the same randomness with another Ticket id gives the same payload; ENTRY is ent and KARAOKE is krk"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-TQR-TOK-003-001",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "TQR-TOK-003",
+        "TQR-CHK-001",
+        "TQR-TOK-004",
+        "TQR-SEC-003",
+        "SEC-API-016",
+        "SEC-QR-004",
+        "SPEC-080-20"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Parser inputs built at run time from synthetic bytes; no DB, network or environment",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "Canonical ent and krk payloads parse to { ok: true, purpose, payload }; non-strings, lengths other than 53, a 4 KiB string, 2 or 4 or 5 segments, unknown or differently cased versions and purpose markers, and non-canonical or wrongly sized tokens are { ok: false } only, without a reason or the input; the parser does not throw"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-SEC-QR-003-001",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "SEC-QR-003",
+        "SPEC-140-54",
+        "TQR-TOK-008"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Synthetic QR keyring generated in the test; fixed-sequence secure-random port (TST-DAT-009); no DB, network or environment",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "The lookup digest is 32 bytes and equals HMAC-SHA-256 over the whole payload in UTF-8 keyed with the version's HMAC key and a fixed known hex value; it is deterministic, differs by purpose and by key, and is not computed with the AEAD key or over the token alone"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-SEC-QR-004-001",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "SEC-QR-004",
+        "SEC-QR-009",
+        "SEC-API-016"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Synthetic QR keyring generated in the test; fixed-sequence secure-random port (TST-DAT-009); no DB, network or environment",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "With current 2 and allowlist 1,2 the digests are returned for versions 1 and 2 in allowlist order, each equal to its own HMAC; allowlist 1 gives one digest; a malformed payload is INVALID_ARGUMENT before the keyring is read"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-SEC-QR-005-001",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "SEC-QR-005",
+        "SPEC-140-55",
+        "SEC-KEY-009"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Synthetic QR keyring generated in the test; fixed-sequence secure-random port (TST-DAT-009); no DB, network or environment",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "The envelope is 61 bytes with first byte 1 and the injected 12-byte nonce; an independent AES-256-GCM decryption with the AEAD key, tag 128 bit and AAD r39x1|ENTRY|5|1 returns the injected raw 32 bytes; every encryption requests a new nonce and different nonces give different envelopes; the envelope contains no key bytes"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-SEC-QR-006-001",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "SEC-QR-006",
+        "REL-TQR-007",
+        "SEC-QR-010"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Synthetic QR keyring generated in the test; fixed-sequence secure-random port (TST-DAT-009); no DB, network or environment",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "A flipped byte at any nonce, ciphertext or tag position and an envelope opened with another key under the same version are AUTHENTICATION_FAILED; lengths 60 and 62, non-Uint8Array values and first byte 0 or 2 are MALFORMED_ENVELOPE; no failure returns a payload and the next good open still succeeds"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-SEC-QR-007-001",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "SEC-QR-007",
+        "TQR-SEC-003",
+        "TQR-TOK-006"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Synthetic QR keyring generated in the test; fixed-sequence secure-random port (TST-DAT-009); no DB, network or environment",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "An ENTRY, Ticket 5, version 1 envelope does not open as KARAOKE, Ticket 6 or version 2 (AUTHENTICATION_FAILED); KARAOKE round-trips; Ticket ids 0, negative or 2^63 and above, and key versions 0 or fractional are INVALID_ARGUMENT"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-SEC-QR-008-001",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "SEC-QR-008",
+        "INF-SEC-004",
+        "REL-TQR-005"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Synthetic QR keyring generated in the test; fixed-sequence secure-random port (TST-DAT-009); no DB, network or environment",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "With current 2 and allowlist 1,2 issuance reports key version 2, the digest uses the version 2 HMAC key and the envelope opens only with the version 2 AEAD key and AAD; recoverQrPayload returns the same payload; the stored digest and envelope contain neither the payload text nor the raw bytes"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-SEC-QR-009-001",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "SEC-QR-009",
+        "SEC-QR-006",
+        "REL-TQR-004",
+        "SPEC-170-35"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Synthetic QR keyring generated in the test; fixed-sequence secure-random port (TST-DAT-009); no DB, network or environment",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "With current 2 and allowlist 1,2 version 1 and version 2 envelopes both open; an envelope sealed with key K as version 1 is KEY_VERSION_NOT_ALLOWED under a keyring that holds K only as current version 2 (no fallback to the current key); version 3 is KEY_VERSION_NOT_ALLOWED"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-SEC-KEY-006-001",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "SEC-KEY-006",
+        "REL-TQR-004",
+        "SEC-ERR-005",
+        "SPEC-180-27"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Existing behavior pinned (passes before implementation). Synthetic API and worker environments from tests/harness/config/api-env.ts; no DB, network or real environment",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "For the API and the Reconciliation Worker a missing or empty QR_KEYRING, QR_PROTECTION_CURRENT_VERSION or QR_ALLOWED_READ_VERSIONS fails parseServerConfig with Invalid server configuration and no input value; a keyring with current 2 and allowlist 1,2 is accepted with currentVersion 2 and allowedReadVersions [1, 2]"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-SEC-KEY-006-002",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "SEC-KEY-006",
+        "SPEC-140-56",
+        "SPEC-180-27-5",
+        "SEC-ERR-005"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Synthetic QR keyring generated in the test; fixed-sequence secure-random port (TST-DAT-009); no DB, network or environment",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "A keyring in which a key of one version equals the other version's HMAC or AEAD key, or both versions share one HMAC key or one AEAD key, is rejected with Invalid QR keyring; four pairwise-distinct keys are accepted"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-SEC-QR-001-001",
+      "level": "Security",
+      "suite": "security",
+      "upstream_rule_ids": [
+        "SEC-QR-001",
+        "OBS-TQR-001",
+        "TQR-SEC-009",
+        "SEC-PII-006",
+        "TST-UNT-003"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Synthetic QR keyring generated in the test; fixed-sequence secure-random port (TST-DAT-009); no DB, network or environment",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "Each failure (INVALID_ARGUMENT, KEY_VERSION_NOT_ALLOWED, MALFORMED_ENVELOPE, AUTHENTICATION_FAILED, RANDOM_SOURCE_FAILURE) is a QrCryptoError without a cause, and its message, stack, String, JSON.stringify, util.inspect and own properties contain no payload, token, raw bytes, key, nonce, envelope or Ticket id; a rejected parse result contains no part of the input"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-DAT-009-001",
+      "level": "Security",
+      "suite": "security",
+      "upstream_rule_ids": [
+        "TST-DAT-009",
+        "TQR-TOK-002",
+        "SEC-QR-005",
+        "SEC-DEP-007"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "node:crypto randomBytes wrapped by vi.mock in this file only; synthetic QR keyring; no DB, network or environment",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "With node:crypto randomBytes wrapped in a spy, issuance without an injected port calls randomBytes(32) then randomBytes(12); systemQrSecureRandom(n) returns n bytes; 100 default issuances give 100 distinct payloads; a port returning the wrong length or a non-Uint8Array is RANDOM_SOURCE_FAILURE"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
       "test_case_id": "TC-DB-TQR-003-001",
       "level": "DB",
       "suite": "db",
