@@ -3427,7 +3427,8 @@
         "TC-INF-HLT-006-014",
         "TC-INF-HLT-006-015",
         "TC-INF-HLT-006-016",
-        "TC-INF-HLT-006-017"
+        "TC-INF-HLT-006-017",
+        "TC-INF-HLT-006-018"
       ],
       "notes": "Backward-compatible readiness: journal, catalog, journal read outside a transaction within the SPEC-150 55P03 budget; bundled migration set (byte order) is a prefix of the journal; required catalog contained in the live catalog only when the journal is ahead, exact otherwise; a required constraint validated after NOT VALID is accepted (UCR-180-003); catalog-reading connections fix IntervalStyle=postgres (the notation of the required catalog) with a startup option that overrides database and role defaults"
     },
@@ -5850,6 +5851,9 @@
         "TC-REL-AUTH-009-003",
         "TC-REL-AUTH-009-004",
         "TC-REL-AUTH-009-005",
+        "TC-REL-AUTH-009-006",
+        "TC-REL-REC-016-002",
+        "TC-SEC-DB-001-009",
         "TC-DB-AUTH-001-001",
         "TC-DB-AUTH-001-007"
       ],
@@ -7191,7 +7195,8 @@
         "TC-DB-XFN-002-001",
         "TC-DB-XFN-004-001",
         "TC-REVIEW-PORT-005",
-        "TC-REL-AUTH-009-005"
+        "TC-REL-AUTH-009-005",
+        "TC-REL-AUTH-009-006"
       ],
       "notes": "implementation mapping only: auth_subject has no FK and no index and never leaves the repository; neither the response, the app log nor the database log of API-AUTH-003 carries it or the dedupe key (PR-L2-1d)"
     },
@@ -7232,9 +7237,16 @@
         "TC-DB-XFN-002-003",
         "TC-REVIEW-PORT-005",
         "TC-REL-REC-016-002",
-        "TC-REL-AUTH-009-004"
+        "TC-REL-AUTH-009-004",
+        "TC-REL-AUTH-009-006"
       ],
       "notes": "implementation mapping only: the AUTH dedupe key and its input; the epoch is the number of resolved Cases of the incident plus one, counted in the same statement as the observation of the missing Profile (PR-L2-1d)"
+    },
+    {
+      "rule_id": "REL-REC-013",
+      "code_paths": ["packages/db/src/transactions/profile.ts"],
+      "test_case_ids": ["TC-REL-REC-016-002"],
+      "notes": "implementation mapping only: PR-L2-1d; a Case resolved earlier does not absorb a new incident of the same subject: the next provision opens the next epoch (REL-REC-016)"
     },
     {
       "rule_id": "API-PUR-ELG-001",

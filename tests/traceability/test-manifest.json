@@ -29945,7 +29945,7 @@
         "Parity: for no token, an invalid token, no directory row, a directory row of another subject, a non-boolean emailVerified, an unverified Email with and without a Profile, a Principal store failure, a Profile of another subject, an invalid public reference, an unknown role, a rate limit store failure, no Origin, a mismatched Origin and Sec-Fetch-Site cross-site, POST provision and PATCH give the same status, error code, security events (name, reason code, result), guard counter and Principal reads, and neither the store's update nor its provision is called; GET /api/v1/self/profile agrees on status and code for the directory, Email, inconsistency and database rows",
         "The single difference is a verified Email without a Profile: PATCH and GET are 403 AUTHORIZATION_DENIED, provision is 201",
         "Bodies with profile_ref, auth_subject, role, roles, owner, capabilities, display_name or __proto__ are 400 and provision nothing; no query, header or path segment names another person (the token's subject is used; a path segment is 404)",
-        "The 4th provision within 10 s is 429 RATE_LIMIT_EXCEEDED with an integer Retry-After and a Stage 2 rejection stops before the Principal read; no log line or response carries an Email, a raw Auth Subject or a token; the same holds for a 409 CONSISTENCY_REVIEW_REQUIRED (a reported consistency review), whose log and response also carry neither the Case reference nor the reason code (REL-AUTH-009)"
+        "The 4th provision within 10 s is 429 RATE_LIMIT_EXCEEDED with an integer Retry-After and a Stage 2 rejection stops before the Principal read; no log line or response carries an Email, a raw Auth Subject or a token; the same holds for a 409 CONSISTENCY_REVIEW_REQUIRED (a reported consistency review), whose response also carries neither the Case reference nor the reason code (SPEC-110 §25, §49) and whose log carries no dedupe key; a log may carry the Case reference and the reason code, as the lifecycle event of SPEC-160 §22 does (REL-AUTH-009, SPEC-100 DB-XFN-004)"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -35572,7 +35572,7 @@
       "db_constraint_names": [
         "uq_consistency_review_cases_dedupe_key"
       ],
-      "preconditions": "Real PostgreSQL 17 (TEST_DATABASE_URL, TEST_DATABASE_CA, own database per file) with every migration applied; the repository runs as app_api_runtime over verified TLS; fixture rows and the fault triggers are created by the setup connection, and every assertion reads the committed rows through it; synthetic subjects only; fails, never skips, without the settings. PROFILE.INSERT_SUPPRESSED is a harness injection point (a test-database-only trigger of tests/harness/db/profile-provision-faults.ts that drops the Business Profile INSERT of one Auth Subject), not a SPEC-170 Fault Point; Cases are created by the setup connection (resolved ones with resolved_at and a note) before the call; case (5) holds the resolve UPDATE uncommitted while the provision starts and commits it after a moment, and does not assert whether the INSERT waits for it (that is PostgreSQL's)",
+      "preconditions": "Real PostgreSQL 17 (TEST_DATABASE_URL, TEST_DATABASE_CA, own database per file) with every migration applied; the repository runs as app_api_runtime over verified TLS; fixture rows and the fault triggers are created by the setup connection, and every assertion reads the committed rows through it; synthetic subjects only; fails, never skips, without the settings. PROFILE.INSERT_SUPPRESSED is a harness injection point (a test-database-only trigger of tests/harness/db/profile-provision-faults.ts that drops the Business Profile INSERT of one Auth Subject), not a SPEC-170 Fault Point; Cases are created by the setup connection (resolved ones with resolved_at and a note) before the call; case (5) holds the resolve UPDATE uncommitted while the provision starts and commits it only after a counting trigger on the Case table (tests/harness/db/profile-provision-faults.ts installCaseInsertCounter, which raises nothing) shows that the Case INSERT has begun (polled, no fixed sleep), and does not assert whether the INSERT waits for the UPDATE (that is PostgreSQL's)",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -35627,7 +35627,8 @@
       ],
       "expected_db_postconditions": [
         "Exactly one Case row: dedupe_key r150:AUTH_PROFILE_RELATION_INCONSISTENT:auth_subject:<subject>:epoch-1, reason AUTH_PROFILE_RELATION_INCONSISTENT, auth_subject the subject, all ten target foreign keys NULL, details {}, resolved_at and resolution_note NULL, public_ref equal to the returned caseRef",
-        "The Profile table is unchanged in every column (no row for the subject, the witness row untouched) and role_assignments are unchanged"
+        "The Profile table is unchanged in every column (no row for the subject, the witness row untouched) and role_assignments are unchanged",
+        "The row count of app.audit_events is unchanged by the calls (opening or converging on a Case writes no Audit Event; read through the setup connection before and after)"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [],
@@ -35711,7 +35712,8 @@
         "Holder COMMIT: every one of the N calls is review_required (existing, resolved false) on the holder's caseRef; holder ROLLBACK: exactly one call is opened, the other N - 1 are existing, all with the same caseRef, which is not the rolled-back holder's; no call is unavailable, commit_unknown, thrown or exposes a 23505"
       ],
       "expected_db_postconditions": [
-        "The Case table has exactly one row (the holder's after a COMMIT, the opener's with the epoch-1 dedupe key after a ROLLBACK), no Profile row exists for the subject and every other row is unchanged in every column"
+        "The Case table has exactly one row (the holder's after a COMMIT, the opener's with the epoch-1 dedupe key after a ROLLBACK), no Profile row exists for the subject and every other row is unchanged in every column",
+        "The row count of app.audit_events is unchanged by the calls (opening or converging on a Case writes no Audit Event; read through the setup connection before and after)"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [],
@@ -35795,7 +35797,8 @@
       ],
       "expected_db_postconditions": [
         "D: when the response exists the Case is already committed and visible to another connection (one row: epoch-1 dedupe key, reason, the subject, resolved_at NULL), still one row after the resend, no Profile row for D and every other row unchanged",
-        "E: no Case row and no Profile row, and every other row unchanged"
+        "E: no Case row and no Profile row, and every other row unchanged",
+        "The row count of app.audit_events is unchanged by the calls (opening or converging on a Case writes no Audit Event; read through the setup connection before and after)"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [
@@ -35803,6 +35806,40 @@
       ],
       "sensitivity_class": "synthetic",
       "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-AUTH-009-006",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "DB-XFN-004",
+        "REL-REC-016",
+        "REL-AUTH-009",
+        "DB-AUTH-003",
+        "TST-GEN-004"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Real PostgreSQL 17 (TEST_DATABASE_URL, TEST_DATABASE_CA, own database per file) with every migration applied; the repository runs as app_api_runtime over verified TLS through a pool that records the statements it sends (the observation statement is taken from the wire, not typed by hand) and the setup connection runs EXPLAIN (ANALYZE, FORMAT JSON) on that recorded text with its recorded values; a Profile and a resolved Case of the same synthetic subject exist; a control run suppresses the Profile INSERT of another synthetic subject so that the same statement must read the Case table; fails, never skips, without the settings",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "PROFILE.INSERT_SUPPRESSED"
+      ],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "With a Profile the provision is existing; without one (control) it is review_required"
+      ],
+      "expected_db_postconditions": [
+        "With a Profile every plan node over app.consistency_review_cases has Actual Loops 0 (never executed) and a node over app.business_profiles ran at least once; the plan does contain the Case table, so the check is not vacuous",
+        "For the control subject without a Profile a node over app.consistency_review_cases ran at least once"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
     },
     {
       "test_case_id": "TC-DB-FK-002-007",
@@ -36011,6 +36048,42 @@
       "expected_db_postconditions": [
         "SPEC-170 section 22 item 8: every table keeps exactly its rows, ids and values after 0011; no table is added; app_api_runtime can read orders only after 0011",
         "Before and after 0011 the live catalog equals the 0010 fixture exactly (0011 holds no DDL and the required catalog records no ACL); after 0011 the journal has one row beyond the old set, and the old build is Ready with no failures for the setup, API and Reconciliation identities"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "No readiness fail-closed event"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-INF-HLT-006-018",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "INF-HLT-006",
+        "SPEC-170-22-9",
+        "REL-DB-012",
+        "INF-RBK-002",
+        "DB-MIG-003"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database in UTC and READ COMMITTED; only the repository migrations up to 0011_purchase_runtime_grants applied (the build released before 0012); synthetic history committed under 0011 before 0012 runs (Business Profiles, a Role Assignment, an Entry Order with its line, a Notification Request, an unresolved and a resolved Consistency Review Case); readiness evaluated from a temporary directory holding those migrations, with the fixed 0010 required catalog fixture (0011 holds no DDL; asserted equal to the old live catalog); then 0012, and no later migration, applied by runMigrations from a temporary directory holding the migrations up to 0012",
+      "fixture_ids": [
+        "tests/fixtures/db/required-catalog-0010.json"
+      ],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "No business mutation"
+      ],
+      "expected_db_postconditions": [
+        "SPEC-170 section 22 item 8: every table keeps exactly its rows, ids and values after 0012; no table is added; app_api_runtime holds INSERT on app.consistency_review_cases columns only after 0012",
+        "Before and after 0012 the live catalog equals the 0010 fixture exactly (0012 holds no DDL and the required catalog records no ACL); after 0012 the journal has one row beyond the old set, and the old build is Ready with no failures for the setup, API and Reconciliation identities"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [
