@@ -4,6 +4,7 @@ import {
 } from "@off-r39x/application/review-case";
 import { DrizzleQueryError, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
+import { PgDialect } from "drizzle-orm/pg-core";
 import type { PoolClient } from "pg";
 import { consistencyReviewCases } from "./schema/cross-functional.ts";
 
@@ -63,14 +64,22 @@ export async function openConsistencyReviewCase(
   const t = consistencyReviewCases;
   const db = drizzle(tx);
   try {
-    const inserted = await db
-      .insert(t)
-      .values({ dedupeKey, reasonCode: AUTH_PROFILE_REASON, authSubject: checked.authSubject })
-      .onConflictDoNothing({ target: t.dedupeKey })
-      .returning({ publicRef: t.publicRef });
+    // DEV-DB-004 exception: a raw `sql` INSERT. app_api_runtime holds INSERT on these three columns only (migration
+    // 0012, SEC-DB-001), and Drizzle's insert lists every other column as `default`, which PostgreSQL refuses without a
+    // privilege on it (42501); claimTransportIdempotency is the precedent (0005). Identifiers come from the table
+    // declaration (the column list is unqualified, as INSERT requires) and values are bound. It is sent in array row
+    // mode, as every Drizzle statement of the transaction is.
+    const insert = new PgDialect().sqlToQuery(
+      sql`INSERT INTO ${t} (${sql.identifier(t.dedupeKey.name)}, ${sql.identifier(t.reasonCode.name)}, ${sql.identifier(t.authSubject.name)})
+          VALUES (${dedupeKey}, ${AUTH_PROFILE_REASON}, ${checked.authSubject})
+          ON CONFLICT (${sql.identifier(t.dedupeKey.name)}) DO NOTHING
+          RETURNING ${sql.identifier(t.publicRef.name)}`,
+    );
+    const inserted = (
+      await tx.query<[string]>({ text: insert.sql, rowMode: "array" }, insert.params)
+    ).rows;
     const opened = inserted[0];
-    if (opened !== undefined)
-      return { status: "opened", caseRef: opened.publicRef, resolved: false };
+    if (opened !== undefined) return { status: "opened", caseRef: opened[0], resolved: false };
     const existing = await db
       .select({ publicRef: t.publicRef, resolved: sql<boolean>`${t.resolvedAt} IS NOT NULL` })
       .from(t)
