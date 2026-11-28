@@ -28,6 +28,7 @@ import {
   giveEntryAllocation,
   giveGoodsAllocation,
   giveKaraokeHold,
+  givePaymentBinding,
   HOUR,
   inPeriod,
   insertCanceledTicket,
@@ -213,24 +214,31 @@ describe("TC-API-005-207 ENTRY: the Profile's own HELD and COMMITTED are counted
     expect(internalIdKeys(result)).toEqual([]);
   });
 
-  it("TC-API-005-207 a HELD Allocation past its time is still counted (counted by state, never by a deadline)", async () => {
+  it("TC-API-005-207 a HELD Allocation past its payment deadline is still counted (counted by state, never by a deadline)", async () => {
     const a = await insertOfferingRow(admin, ctx.eventId, {
       ref: ENTRY_A,
       ...period(),
       capacity: 10,
       held: 2,
     });
-    await giveEntryAllocation(admin, {
+    const { orderId } = await giveEntryAllocation(admin, {
       profileId: ctx.me,
       offeringId: a,
       quantity: 2,
       state: "HELD",
     });
-    await admin.query(
-      "UPDATE app.entry_sales_allocations SET held_at = held_at - interval '3 hours'",
+    // The deadline is the Payment Binding's (checkout_session_created_at + 30 minutes), not the Allocation's.
+    await givePaymentBinding(admin, { orderId, now: clock, sessionCreatedMsAgo: HOUR });
+    const premise = await admin.query(
+      `SELECT payment_deadline_at < now() AS past, is_active FROM app.payment_bindings WHERE order_id = $1`,
+      [orderId],
     );
+    expect(premise.rows).toEqual([{ past: true, is_active: true }]);
+    const states = await admin.query("SELECT state FROM app.entry_sales_allocations");
+    expect(states.rows).toEqual([{ state: "HELD" }]);
     const [row] = (await readOk({ entryRefs: [ENTRY_A] })).entries;
     expect(row?.ownHeldQuantity).toBe(2);
+    expect(row?.ownCommittedQuantity).toBe(0);
   });
 
   it("TC-API-005-207 a COMMITTED Allocation stays counted after the Order is canceled or expired, its Entry Ticket is CANCELED and a full Refund succeeded (DB-ENT-003)", async () => {
@@ -742,8 +750,11 @@ describe("TC-API-005-207 absent targets, absent Profile and the shape of the res
   });
 });
 
-/** A stand-in pool that records every statement and fails each one with `failure` (never a PostgreSQL proof). */
-function recordingPool(failure: Error) {
+/**
+ * A stand-in pool that records every statement. It fails each one with `failure`, or, when `rows` is given,
+ * answers each with them (never a PostgreSQL proof: only the statement count and text are checked).
+ */
+function recordingPool(failure: Error | { rows: unknown[] }) {
   const queries: string[] = [];
   let connects = 0;
   const pool = {
@@ -755,7 +766,8 @@ function recordingPool(failure: Error) {
       queries.push(
         typeof statement === "string" ? statement : String((statement as { text?: string }).text),
       );
-      throw failure;
+      if (failure instanceof Error) throw failure;
+      return { rows: failure.rows, rowCount: failure.rows.length, fields: [] };
     },
     on: () => undefined,
   } as unknown as Pool;
@@ -780,6 +792,75 @@ describe("TC-API-005-207 the read is one plain statement, with no lock and no tr
     expect(text).not.toMatch(/\b(INSERT|UPDATE|DELETE|LOCK\s+TABLE|pg_advisory)/i);
     // The values are bound, never spliced into the text.
     for (const value of [ME_SUBJECT, ENTRY_A, GOODS_A, SLOT_1]) expect(text).not.toContain(value);
+  });
+
+  it("TC-API-005-207 a normal answer is read with that one statement alone: ok, one query, no connect(), no BEGIN, no lock clause, no write", async () => {
+    const fake = recordingPool({
+      rows: [
+        { kind: "PROFILE", data: null },
+        {
+          kind: "ENTRY",
+          data: {
+            public_ref: ENTRY_A,
+            sale_control_state: "ENABLED",
+            sales_capacity: 10,
+            held_quantity: 1,
+            committed_quantity: 2,
+            purchase_limit: 4,
+            sales_not_started: false,
+            sales_closed: false,
+            own_held: "1",
+            own_committed: "0",
+          },
+        },
+        {
+          kind: "GOODS",
+          data: {
+            public_ref: GOODS_A,
+            sale_control_state: "ENABLED",
+            purchase_limit: 4,
+            sales_not_started: false,
+            sales_closed: false,
+            own_held: "0",
+            own_committed: "1",
+            inventory: { saleable_capacity: 9, held_quantity: 0, committed_quantity: 1 },
+          },
+        },
+        {
+          kind: "KARAOKE",
+          data: {
+            public_ref: SLOT_1,
+            slot_state: "AVAILABLE",
+            payment_window_too_short: false,
+            sale_control_state: "ENABLED",
+            sales_not_started: false,
+            sales_closed: false,
+            purchase_limit: 1,
+            own_active_holds: "0",
+            own_reservations: "0",
+          },
+        },
+      ],
+    });
+    const result = await createPurchaseEligibilityRepository(fake.pool).readPurchaseTargets(
+      syntheticInput,
+    );
+    expect(result.status).toBe("ok");
+    if (result.status === "ok") {
+      expect(result.entries.map((e) => [e.publicRef, e.ownHeldQuantity])).toEqual([[ENTRY_A, 1]]);
+      expect(result.goods.map((g) => [g.publicRef, g.ownCommittedQuantity])).toEqual([
+        [GOODS_A, 1],
+      ]);
+      expect(result.karaoke.map((k) => [k.publicRef, k.slotState])).toEqual([
+        [SLOT_1, "AVAILABLE"],
+      ]);
+    }
+    expect(fake.queries).toHaveLength(1);
+    expect(fake.connects()).toBe(0);
+    const [text = ""] = fake.queries;
+    expect(text).not.toMatch(/\b(BEGIN|START\s+TRANSACTION|SET\s+TRANSACTION|COMMIT|ROLLBACK)\b/i);
+    expect(text).not.toMatch(/\bFOR\s+(UPDATE|SHARE|NO\s+KEY\s+UPDATE|KEY\s+SHARE)\b/i);
+    expect(text).not.toMatch(/\b(INSERT|UPDATE|DELETE|LOCK\s+TABLE|pg_advisory)/i);
   });
 
   it("TC-API-005-207 a database temporary failure (57P01) and a refused connection are unavailable", async () => {

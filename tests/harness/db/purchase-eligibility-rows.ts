@@ -17,6 +17,8 @@ export { DAY, HOUR, MINUTE };
 /** Children first: every table the helpers below fill (all ON DELETE RESTRICT). */
 const RESET_ORDER = [
   "refund_records",
+  "payment_bindings",
+  "checkout_attempts",
   "entry_tickets",
   "karaoke_reservations",
   "karaoke_holds",
@@ -341,6 +343,35 @@ export async function insertRefundRecord(
         currency, is_full_refund, requested_by_profile_id)
      VALUES ($1, gen_random_uuid(), $2, 'SUCCEEDED', 1000, 'JPY', true, $3)`,
     [seed.orderId, `synthetic-refund-key-${seed.orderId}`, seed.profileId],
+  );
+}
+
+/**
+ * A Checkout Attempt and an active Payment Binding on the Order (migration 0006: the composite foreign key
+ * (checkout_attempt_id, order_id), the UNIQUE keys and ck_payment_bindings_*). `payment_deadline_at` is generated
+ * (`checkout_session_created_at` + 30 minutes), so a Session created `sessionCreatedMsAgo` before `now` (the
+ * database clock, ms) has its deadline `sessionCreatedMsAgo - 30 minutes` in the past when that exceeds 30 minutes.
+ * Stripe ids are synthetic and unlike the real format.
+ */
+export async function givePaymentBinding(
+  admin: Client,
+  seed: { orderId: string; now: number; sessionCreatedMsAgo: number },
+): Promise<void> {
+  const attempt = await admin.query(
+    `INSERT INTO app.checkout_attempts(order_id, attempt_no, stripe_idempotency_key, creation_result)
+     VALUES ($1, 1, $2, 'SUCCEEDED') RETURNING id::text AS id`,
+    [seed.orderId, `synthetic-idempotency-${seed.orderId}`],
+  );
+  await admin.query(
+    `INSERT INTO app.payment_bindings(order_id, checkout_attempt_id, stripe_checkout_session_id,
+        checkout_session_created_at, amount_total, currency)
+     VALUES ($1, $2, $3, $4, 0, 'JPY')`,
+    [
+      seed.orderId,
+      attempt.rows[0].id,
+      `cs_test_synthetic_${seed.orderId}`,
+      iso(seed.now - seed.sessionCreatedMsAgo),
+    ],
   );
 }
 
