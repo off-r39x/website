@@ -970,7 +970,7 @@ AADの表記（`UCR-140-004`）:
 - purpose要素は `app.qr_tokens.purpose` の値を大文字のまま `ENTRY` または `KARAOKE` と書く。
 - `<ticket_internal_id>` は対象Ticketの内部bigint IDである。purposeが `ENTRY` ならEntry Ticketの `app.entry_tickets.id`（= `app.qr_tokens.entry_ticket_id`）、`KARAOKE` ならKaraoke Ticketの `app.karaoke_tickets.id`（= `app.qr_tokens.karaoke_ticket_id`）とする。
 - `<protection_key_version>` は暗号化に使った `QR_AEAD_KEY` のversionであり、`app.qr_tokens.protection_key_version` と同じ整数である。
-- 数値の要素（`<ticket_internal_id>` と `<protection_key_version>`）は、1以上の整数の10進表記とする。符号、先頭の0、桁区切り、小数点を含めない。
+- 数値の要素（`<ticket_internal_id>` と `<protection_key_version>`）は、1以上の整数の10進表記とする。使う文字はASCII数字（U+0030〜U+0039）だけとし、要素の全体が正規表現 `[1-9][0-9]*` に一致する。符号、先頭の0、桁区切り、小数点、全角数字等のASCII以外の数字を含めない。locale依存の書式化を使わない。
 
 例（値は説明用の合成値）: Entry Ticketの内部IDが `42`、key versionが `1` のとき、AADは `r39x1|ENTRY|42|1` のUTF-8 byte列である。
 
@@ -1877,7 +1877,7 @@ QR keyring（`packages/security`）の実装計画で、§55 のAADのbyte列が
 - **Status:** `INCORPORATED`（`SPEC-140 v2.5.2` §55）
 - 対象: SPEC-140 §55（Protected token materialのAAD）
 - 現在の仕様（改訂前）: §55 はAADを `r39x1|<ENTRY|KARAOKE>|<ticket_internal_id>|<protection_key_version>` と書くだけで、AADの文字コード、`<ticket_internal_id>` と `<protection_key_version>` の数値の表記（基数、符号、先頭の0）、`<ticket_internal_id>` がどのrowのIDかを定めていなかった。
-- 要求する変更: AADはUTF-8のbyte列とする。`<ticket_internal_id>` は対象Ticket（purposeが `ENTRY` ならEntry Ticket、`KARAOKE` ならKaraoke Ticket）の内部bigint IDの10進表記（符号なし、先頭の0なし、1以上）とする。`<protection_key_version>` も同じ10進表記の整数（1以上）とする。`ENTRY` / `KARAOKE` は大文字のまま、区切りは `|` とする。
+- 要求する変更: AADはUTF-8のbyte列とする。`<ticket_internal_id>` は対象Ticket（purposeが `ENTRY` ならEntry Ticket、`KARAOKE` ならKaraoke Ticket）の内部bigint IDの10進表記（符号なし、先頭の0なし、1以上）とする。`<protection_key_version>` も同じ10進表記の整数（1以上）とする。どちらの数値要素もASCII数字だけで書き、全体が `[1-9][0-9]*` に一致する（PR #106 のレビューによる追加。全角数字等のlocale依存の表記を排除する）。`ENTRY` / `KARAOKE` は大文字のまま、区切りは `|` とする。
 - 理由: AADのbyte列が実装ごとに変わると（例: 10進と16進、先頭の0の有無、文字コードの違い）、保存済みの `protected_token_material` をAAD verificationで復号できなくなる。最初の `app.qr_tokens` rowを保存する実装より前に、byte列を一意にする必要がある。
 - 変更しない場合の影響: 暗号化した実装と異なる表記で復号する実装・version・key rotationのbatchが、正当なrowをAEAD authentication failureとして扱い、`SEC-QR-006` によりQR display / rotationがFail Closedになる。`SEC-QR-010` によりaffected TicketがConsistency Review対象になり、正規のCustomerがQRを表示できなくなる。
 - 影響を受ける可能性がある仕様書: SPEC-100 §25, SPEC-150 REL-TQR-006, SPEC-170 §35
