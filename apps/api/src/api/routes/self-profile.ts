@@ -125,6 +125,9 @@ export function createSelfProfileRoutes(dependencies: SelfProfileRouteDependenci
         const result = await provisionCurrentProfile(store(), subject);
         if (result.kind === "created" || result.kind === "existing")
           return { created: result.kind === "created", profile: toResponse(result.profile) };
+        // REL-AUTH-009: reached only after the Case was committed. SPEC-110 §49: the reason is not returned.
+        if (result.kind === "consistency_review_required")
+          throw new ApiFailure("CONSISTENCY_REVIEW_REQUIRED");
         // SPEC-110 §51: an unknown commit result is never reported as a success.
         throw new ApiFailure("DATABASE_TEMPORARY_FAILURE");
       },

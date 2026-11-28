@@ -22,11 +22,13 @@ export interface CurrentProfileStore {
     | { status: "commit_unknown" }
     | { status: "unavailable" }
   >;
-  provisionCurrentBusinessProfile(
-    authSubject: string,
-  ): Promise<
+  provisionCurrentBusinessProfile(authSubject: string): Promise<
     | { status: "created"; profile: ProfileRecord }
     | { status: "existing"; profile: ProfileRecord }
+    | {
+        status: "review_required";
+        review: { status: "opened" | "existing"; caseRef: string; resolved: boolean };
+      }
     | { status: "commit_unknown" }
     | { status: "unavailable" }
   >;
@@ -58,6 +60,8 @@ export async function readCurrentProfile(
 
 export type ProvisionCurrentProfileResult =
   | { kind: "created" | "existing"; profile: ProfileRecord }
+  // The Case is committed (REL-AUTH-009); the reason and the Case reference stay below this layer (SPEC-110 §49).
+  | { kind: "consistency_review_required" }
   | { kind: "commit_unknown" }
   | { kind: "database_unavailable" };
 
@@ -69,9 +73,11 @@ export async function provisionCurrentProfile(
   const result = await store.provisionCurrentBusinessProfile(subject);
   if (result.status === "created" || result.status === "existing")
     return { kind: result.status, profile: result.profile };
-  return result.status === "commit_unknown"
-    ? { kind: "commit_unknown" }
-    : { kind: "database_unavailable" };
+  if (result.status === "review_required") return { kind: "consistency_review_required" };
+  if (result.status === "commit_unknown") return { kind: "commit_unknown" };
+  if (result.status === "unavailable") return { kind: "database_unavailable" };
+  // An unknown status is a wiring defect, not a temporary database failure.
+  throw new Error("Unknown profile provision status");
 }
 
 export async function updateCurrentProfile(
