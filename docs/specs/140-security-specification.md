@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-140
 title: Security Specification
-version: 2.5.1
+version: 2.5.2
 status: provisional
 depends_on:
   - SPEC-000
@@ -963,6 +963,17 @@ Canonical AEAD parameters:
   r39x1|<ENTRY|KARAOKE>|<ticket_internal_id>|<protection_key_version>
   ```
 
+AADの表記（`UCR-140-004`）:
+
+- AADは上記の文字列をUTF-8でencodeしたbyte列である。各要素の間の区切りは `|`（U+007C）1文字とし、前後の空白、改行、終端文字を含めない。
+- 先頭は固定の文字列 `r39x1` である。
+- purpose要素は `app.qr_tokens.purpose` の値を大文字のまま `ENTRY` または `KARAOKE` と書く。
+- `<ticket_internal_id>` は対象Ticketの内部bigint IDである。purposeが `ENTRY` ならEntry Ticketの `app.entry_tickets.id`（= `app.qr_tokens.entry_ticket_id`）、`KARAOKE` ならKaraoke Ticketの `app.karaoke_tickets.id`（= `app.qr_tokens.karaoke_ticket_id`）とする。
+- `<protection_key_version>` は暗号化に使った `QR_AEAD_KEY` のversionであり、`app.qr_tokens.protection_key_version` と同じ整数である。
+- 数値の要素（`<ticket_internal_id>` と `<protection_key_version>`）は、1以上の整数の10進表記とする。符号、先頭の0、桁区切り、小数点を含めない。
+
+例（値は説明用の合成値）: Entry Ticketの内部IDが `42`、key versionが `1` のとき、AADは `r39x1|ENTRY|42|1` のUTF-8 byte列である。
+
 Binary envelope:
 
 ```text
@@ -1859,6 +1870,20 @@ Production startup / readinessで最低限次を検証する。
 - **本書側反映:** §44（List cursor HMAC keyの行）、§45、§85。§46のrotation baselineは変更しない（graceを明示しないため、既定どおりprevious keyを受け付けない）。
 - **残作業:** なし。
 
+### 101.7 UCR-140-004 — INCORPORATED
+
+QR keyring（`packages/security`）の実装計画で、§55 のAADのbyte列が一意に定まらないことが分かった。本改訂（v2.5.2）で次の要求を本文へ取り込んだ。現在の契約は本文を正とし、以下の記録を別の契約として実装しない。本要求は本書自身を対象とし、他仕様書への新規Upstream Change Requestではない。
+
+- **Status:** `INCORPORATED`（`SPEC-140 v2.5.2` §55）
+- 対象: SPEC-140 §55（Protected token materialのAAD）
+- 現在の仕様（改訂前）: §55 はAADを `r39x1|<ENTRY|KARAOKE>|<ticket_internal_id>|<protection_key_version>` と書くだけで、AADの文字コード、`<ticket_internal_id>` と `<protection_key_version>` の数値の表記（基数、符号、先頭の0）、`<ticket_internal_id>` がどのrowのIDかを定めていなかった。
+- 要求する変更: AADはUTF-8のbyte列とする。`<ticket_internal_id>` は対象Ticket（purposeが `ENTRY` ならEntry Ticket、`KARAOKE` ならKaraoke Ticket）の内部bigint IDの10進表記（符号なし、先頭の0なし、1以上）とする。`<protection_key_version>` も同じ10進表記の整数（1以上）とする。`ENTRY` / `KARAOKE` は大文字のまま、区切りは `|` とする。
+- 理由: AADのbyte列が実装ごとに変わると（例: 10進と16進、先頭の0の有無、文字コードの違い）、保存済みの `protected_token_material` をAAD verificationで復号できなくなる。最初の `app.qr_tokens` rowを保存する実装より前に、byte列を一意にする必要がある。
+- 変更しない場合の影響: 暗号化した実装と異なる表記で復号する実装・version・key rotationのbatchが、正当なrowをAEAD authentication failureとして扱い、`SEC-QR-006` によりQR display / rotationがFail Closedになる。`SEC-QR-010` によりaffected TicketがConsistency Review対象になり、正規のCustomerがQRを表示できなくなる。
+- 影響を受ける可能性がある仕様書: SPEC-100 §25, SPEC-150 REL-TQR-006, SPEC-170 §35
+- **本書側反映:** §55（AADの表記）、§102 項目29。新しいState、API、Database column、Rule IDは追加しない。
+- **残作業:** なし。`SPEC-100` §25 は `entry_ticket_id` / `karaoke_ticket_id` を `bigint`、`protection_key_version` を `integer NOT NULL CHECK > 0` と定め、envelope detailを本書へ委譲しており、変更を要しない。`SPEC-150` `REL-TQR-006` のrewrapは本書 §55 のAADで再暗号化するだけであり、変更を要しない。`SPEC-170` §35 のcrypto authentication failure等の必須Caseは本書の表記で検証でき、変更を要しない。
+
 ---
 
 # Part XXII — Final Invariants
@@ -1895,5 +1920,5 @@ Production startup / readinessで最低限次を検証する。
 26. rate limit failureでDomain stateを変更しない。
 27. Security controlを安全に評価できない場合はFail Closedとする。
 28. Security failureで確定済みBusiness Dataを削除しない。
-29. `UCR-130-001〜004/006`、`UCR-150-001〜002`（SPEC-130該当範囲）、および `UCR-170-001` はCanonical化済みとして扱う。`UCR-140-002` および `UCR-140-003` もCanonical化済みである。`UCR-130-005` のみ未反映として扱う。
+29. `UCR-130-001〜004/006`、`UCR-150-001〜002`（SPEC-130該当範囲）、および `UCR-170-001` はCanonical化済みとして扱う。`UCR-140-002`、`UCR-140-003` および `UCR-140-004` もCanonical化済みである。`UCR-130-005` のみ未反映として扱う。
 30. `INV-010-01〜10` を維持する。
