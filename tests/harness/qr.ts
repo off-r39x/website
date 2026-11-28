@@ -41,7 +41,7 @@ export function syntheticQrKeyringEnv(options: QrKeyringOptions): {
   QR_ALLOWED_READ_VERSIONS: string;
 } {
   const allowed = options.allowed ?? [options.current];
-  const entries = options.entries ?? allowed.map((version) => ({ version }));
+  const entries: readonly QrKeyFills[] = options.entries ?? allowed.map((version) => ({ version }));
   return {
     QR_KEYRING: JSON.stringify(
       entries.map((e) => ({
