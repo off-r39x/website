@@ -13,6 +13,10 @@
 //   fragment (`sql` from drizzle-orm) the caller builds, e.g. a parameter or the name of one of its CTEs;
 //   no value is ever spliced into the text (DEV-DB-004).
 //
+// Passing a bigint[]: a JS array interpolated into `sql` expands to ($1, $2), which is a row, not an array,
+// and breaks. Bind ONE parameter and cast it, e.g. sql`${"{1,2}"}::bigint[]`, or build it in SQL with
+// ARRAY[${id}::bigint] or a CTE's `(SELECT array_agg(id) FROM cte)`.
+//
 // Every part is a SELECT (to be used as `WITH name AS (<part>)`) returning one row per distinct target id,
 // including targets with no consumption (zeros). Sums are bigint columns: cast to text and check
 // Number.isSafeInteger on the way out (DEV-DB-006).

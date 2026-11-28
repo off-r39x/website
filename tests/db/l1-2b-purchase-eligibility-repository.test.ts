@@ -22,6 +22,9 @@ import {
 } from "../../packages/db/src/index.ts";
 import { prepareFoundationDatabase } from "../harness/db/foundation.ts";
 import {
+  dbNow,
+  fingerprintAllTables,
+  giveCartOrder,
   giveEntryAllocation,
   giveGoodsAllocation,
   giveKaraokeHold,
@@ -56,6 +59,10 @@ let admin: Client;
 let runtime: ReturnType<typeof createDatabase>;
 let repo: ReturnType<typeof createPurchaseEligibilityRepository>;
 const ctx = { eventId: "", me: "", other: "" };
+// Every instant of a case is positioned from the database clock (read once per case), never from the test
+// machine's clock, so a skew between the two cannot change a result (the margins are 10 minutes or more).
+let clock = 0;
+const period = () => inPeriod(clock);
 
 beforeAll(async () => {
   admin = new Client({ connectionString: url });
@@ -78,6 +85,7 @@ afterAll(async () => {
   await admin?.end();
 });
 beforeEach(async () => {
+  clock = (await dbNow(admin)).getTime();
   await resetEligibilityRows(admin);
   ctx.eventId = await insertEligibilityEvent(admin, EVENT_REF);
   ctx.me = await insertProfile(admin, { authSubject: ME_SUBJECT, ref: ME_REF });
@@ -109,13 +117,14 @@ const ENTRY_A = ref(0x11);
 const ENTRY_B = ref(0x12);
 const GOODS_A = ref(0x21);
 const GOODS_NO_STOCK = ref(0x22);
+const GOODS_B = ref(0x23);
 const SLOT_1 = ref(0x31);
 
 describe("TC-API-005-207 ENTRY: the Profile's own HELD and COMMITTED are counted apart, by state (BR-SAL-006, DB-ENT-001, DB-ENT-003)", () => {
   it("TC-API-005-207 own HELD and COMMITTED are summed separately; RELEASED, another Profile's and another Offering's are not counted; counters are every Profile's", async () => {
     const a = await insertOfferingRow(admin, ctx.eventId, {
       ref: ENTRY_A,
-      ...inPeriod(),
+      ...period(),
       capacity: 40,
       held: 7,
       committed: 5,
@@ -123,7 +132,7 @@ describe("TC-API-005-207 ENTRY: the Profile's own HELD and COMMITTED are counted
     });
     const b = await insertOfferingRow(admin, ctx.eventId, {
       ref: ENTRY_B,
-      ...inPeriod(),
+      ...period(),
       capacity: 40,
       held: 9,
       committed: 0,
@@ -207,7 +216,7 @@ describe("TC-API-005-207 ENTRY: the Profile's own HELD and COMMITTED are counted
   it("TC-API-005-207 a HELD Allocation past its time is still counted (counted by state, never by a deadline)", async () => {
     const a = await insertOfferingRow(admin, ctx.eventId, {
       ref: ENTRY_A,
-      ...inPeriod(),
+      ...period(),
       capacity: 10,
       held: 2,
     });
@@ -227,7 +236,7 @@ describe("TC-API-005-207 ENTRY: the Profile's own HELD and COMMITTED are counted
   it("TC-API-005-207 a COMMITTED Allocation stays counted after the Order is canceled or expired, its Entry Ticket is CANCELED and a full Refund succeeded (DB-ENT-003)", async () => {
     const a = await insertOfferingRow(admin, ctx.eventId, {
       ref: ENTRY_A,
-      ...inPeriod(),
+      ...period(),
       capacity: 10,
       committed: 6,
     });
@@ -257,11 +266,60 @@ describe("TC-API-005-207 ENTRY: the Profile's own HELD and COMMITTED are counted
   });
 });
 
+describe("TC-API-005-207 CART: the Entry and Goods Allocations of an ENTRY_GOODS_PURCHASE Order are the Profile's consumption too (SPEC-100 §17, BR-SAL-006)", () => {
+  it("TC-API-005-207 Cart Order Allocations are counted with the single-purpose Orders' by state; another Profile's Cart is not", async () => {
+    const offering = await insertOfferingRow(admin, ctx.eventId, {
+      ref: ENTRY_A,
+      ...period(),
+      capacity: 40,
+      held: 4,
+      committed: 12,
+    });
+    const goods = await insertGoodsRow(admin, ctx.eventId, {
+      ref: GOODS_A,
+      ...period(),
+      inventory: { capacity: 30, held: 4, committed: 12 },
+    });
+    await giveCartOrder(admin, {
+      profileId: ctx.me,
+      entry: { offeringId: offering, quantity: 2, state: "HELD" },
+      goods: { goodsId: goods, quantity: 3, state: "COMMITTED" },
+    });
+    await giveCartOrder(admin, {
+      profileId: ctx.me,
+      entry: { offeringId: offering, quantity: 4, state: "COMMITTED" },
+      goods: { goodsId: goods, quantity: 1, state: "HELD" },
+    });
+    await giveCartOrder(admin, {
+      profileId: ctx.me,
+      entry: { offeringId: offering, quantity: 5, state: "RELEASED" },
+      goods: { goodsId: goods, quantity: 6, state: "RELEASED" },
+    });
+    await giveCartOrder(admin, {
+      profileId: ctx.other,
+      entry: { offeringId: offering, quantity: 8, state: "COMMITTED" },
+      goods: { goodsId: goods, quantity: 9, state: "HELD" },
+    });
+    // A single-purpose Entry Order adds to the same Offering's count.
+    await giveEntryAllocation(admin, {
+      profileId: ctx.me,
+      offeringId: offering,
+      quantity: 1,
+      state: "HELD",
+    });
+    const result = await readOk({ entryRefs: [ENTRY_A], goodsRefs: [GOODS_A] });
+    expect(result.entries[0]?.ownHeldQuantity).toBe(3);
+    expect(result.entries[0]?.ownCommittedQuantity).toBe(4);
+    expect(result.goods[0]?.ownHeldQuantity).toBe(1);
+    expect(result.goods[0]?.ownCommittedQuantity).toBe(3);
+  });
+});
+
 describe("TC-API-005-207 GOODS: the same counting, and the Inventory is not guessed (DB-GDS-001 / 003, BR-GDS-001 / 003)", () => {
   it("TC-API-005-207 own HELD and COMMITTED (also with a CANCELED Goods Order Item), RELEASED excluded, another Profile's excluded, the Inventory counters returned", async () => {
     const g = await insertGoodsRow(admin, ctx.eventId, {
       ref: GOODS_A,
-      ...inPeriod(),
+      ...period(),
       purchaseLimit: 5,
       inventory: { capacity: 30, held: 4, committed: 6 },
     });
@@ -314,10 +372,56 @@ describe("TC-API-005-207 GOODS: the same counting, and the Inventory is not gues
     expect(internalIdKeys(result)).toEqual([]);
   });
 
+  it("TC-API-005-207 two Goods in one read are counted apart: each Goods gets only its own Allocations (join on goods_id)", async () => {
+    const a = await insertGoodsRow(admin, ctx.eventId, {
+      ref: GOODS_A,
+      ...period(),
+      inventory: { capacity: 30, held: 3, committed: 5 },
+    });
+    const b = await insertGoodsRow(admin, ctx.eventId, {
+      ref: GOODS_B,
+      ...period(),
+      inventory: { capacity: 20, held: 6, committed: 7 },
+    });
+    await giveGoodsAllocation(admin, { profileId: ctx.me, goodsId: a, quantity: 1, state: "HELD" });
+    await giveGoodsAllocation(admin, {
+      profileId: ctx.me,
+      goodsId: a,
+      quantity: 4,
+      state: "COMMITTED",
+    });
+    await giveGoodsAllocation(admin, { profileId: ctx.me, goodsId: b, quantity: 2, state: "HELD" });
+    await giveGoodsAllocation(admin, { profileId: ctx.me, goodsId: b, quantity: 3, state: "HELD" });
+    await giveGoodsAllocation(admin, {
+      profileId: ctx.me,
+      goodsId: b,
+      quantity: 6,
+      state: "COMMITTED",
+    });
+    await giveGoodsAllocation(admin, {
+      profileId: ctx.other,
+      goodsId: b,
+      quantity: 9,
+      state: "COMMITTED",
+    });
+    const result = await readOk({ goodsRefs: [GOODS_A, GOODS_B] });
+    expect(
+      byRef(result.goods).map((row) => [
+        row.publicRef,
+        row.ownHeldQuantity,
+        row.ownCommittedQuantity,
+        row.inventory,
+      ]),
+    ).toEqual([
+      [GOODS_A, 1, 4, { saleableCapacity: 30, heldQuantity: 3, committedQuantity: 5 }],
+      [GOODS_B, 5, 6, { saleableCapacity: 20, heldQuantity: 6, committedQuantity: 7 }],
+    ]);
+  });
+
   it("TC-API-005-207 a Goods row without an Inventory row has inventory: null (nothing is filled in)", async () => {
     await insertGoodsRow(admin, ctx.eventId, {
       ref: GOODS_NO_STOCK,
-      ...inPeriod(),
+      ...period(),
       inventory: null,
     });
     const result = await readOk({ goodsRefs: [GOODS_NO_STOCK] });
@@ -330,16 +434,16 @@ describe("TC-API-005-207 KARAOKE: ACTIVE Holds and Reservations of the Profile i
   async function karaokeWorld() {
     const config = await insertSalesConfiguration(admin, ctx.eventId, {
       ref: ref(0x41),
-      ...inPeriod(),
+      ...period(),
       purchaseLimit: 3,
     });
     const otherConfig = await insertSalesConfiguration(admin, ctx.eventId, {
       ref: ref(0x42),
-      ...inPeriod(),
+      ...period(),
       purchaseLimit: 2,
     });
     const scope = await insertScope(admin, ctx.eventId);
-    const slotAt = (n: number) => Date.now() + 5 * HOUR + n * 20 * MINUTE;
+    const slotAt = (n: number) => clock + 5 * HOUR + n * 20 * MINUTE;
     const slot = async (n: number, configurationId = config, state?: "AVAILABLE" | "HELD") =>
       insertSlotRow(admin, {
         ref: ref(0x50 + n),
@@ -438,14 +542,14 @@ describe("TC-API-005-207 KARAOKE: ACTIVE Holds and Reservations of the Profile i
     await w.slot(0, w.config, "HELD");
     const suspended = await insertSalesConfiguration(admin, ctx.eventId, {
       ref: ref(0x43),
-      ...inPeriod(),
+      ...period(),
       control: "SUSPENDED",
     });
     await insertSlotRow(admin, {
       ref: ref(0x60),
       scopeId: w.scope,
       configurationId: suspended,
-      usageEnd: Date.now() + 9 * HOUR,
+      usageEnd: clock + 9 * HOUR,
     });
     const result = await readOk({ karaokeRefs: [ref(0x50), ref(0x60)] });
     expect(
@@ -456,9 +560,9 @@ describe("TC-API-005-207 KARAOKE: ACTIVE Holds and Reservations of the Profile i
     ]);
   });
 
-  it("TC-API-005-207 paymentWindowTooShort is false just before usage_end minus 30 minutes and true from then on (SPEC-090 §9.2 item 5, judged by the database clock)", async () => {
+  it("TC-API-005-207 paymentWindowTooShort is false 10 minutes before the window start (usage_end minus 30 minutes) and true 10 minutes after it (SPEC-090 §9.2 item 5, database clock; the exact instant is not pinned, statement_timestamp() cannot be fixed on a real PostgreSQL)", async () => {
     const w = await karaokeWorld();
-    const now = Date.now();
+    const now = clock;
     // Window start = usage_end - 30 min: 10 minutes ahead of now (not yet too short) / 10 minutes behind it.
     await insertSlotRow(admin, {
       ref: ref(0x70),
@@ -489,7 +593,7 @@ describe("TC-API-005-207 KARAOKE: ACTIVE Holds and Reservations of the Profile i
 
 describe("TC-API-005-207 the sales period is judged on the database clock in timestamptz, for all three kinds (BR-SAL-003, API-PUB-005)", () => {
   it("TC-API-005-207 not started / closed / in period, ahead and behind by hours, in all three kinds", async () => {
-    const now = Date.now();
+    const now = clock;
     const cases = [
       ["ahead", iso(now + 2 * HOUR), iso(now + 3 * HOUR), true, false],
       ["behind", iso(now - 3 * HOUR), iso(now - 2 * HOUR), false, true],
@@ -535,9 +639,9 @@ describe("TC-API-005-207 the sales period is judged on the database clock in tim
     expect(flags(result.karaoke)).toEqual(expected);
   });
 
-  it("TC-API-005-207 the period is compared in timestamptz: a start one microsecond ahead is not started, an end passed by a microsecond is closed", async () => {
-    // Far enough away that no clock reading makes the answer ambiguous, with microsecond digits that a
-    // millisecond rounding would drop.
+  it("TC-API-005-207 a start in the year 2999 is not started and an end in the year 2000 is closed, read back from timestamptz (the < / >= boundary itself is not reached: statement_timestamp() cannot be fixed on a real PostgreSQL)", async () => {
+    // Far enough away that no clock reading makes the answer ambiguous. The microsecond digits only prove that
+    // the values are stored and returned in timestamptz; they do not exercise the boundary.
     await insertOfferingRow(admin, ctx.eventId, {
       ref: ref(0xc7),
       startsAt: "2999-01-01T00:00:00.000001Z",
@@ -562,13 +666,13 @@ describe("TC-API-005-207 the sales period is judged on the database clock in tim
   it("TC-API-005-207 a SUSPENDED Offering, Goods and Sales Configuration report SUSPENDED (BR-SAL-004)", async () => {
     await insertOfferingRow(admin, ctx.eventId, {
       ref: ENTRY_A,
-      ...inPeriod(),
+      ...period(),
       capacity: 5,
       control: "SUSPENDED",
     });
     await insertGoodsRow(admin, ctx.eventId, {
       ref: GOODS_A,
-      ...inPeriod(),
+      ...period(),
       control: "SUSPENDED",
       inventory: { capacity: 5 },
     });
@@ -580,10 +684,10 @@ describe("TC-API-005-207 the sales period is judged on the database clock in tim
 
 describe("TC-API-005-207 absent targets, absent Profile and the shape of the result", () => {
   it("TC-API-005-207 an unknown ref, and the ref of another kind, produce no row; the other refs are still answered", async () => {
-    await insertOfferingRow(admin, ctx.eventId, { ref: ENTRY_A, ...inPeriod(), capacity: 5 });
+    await insertOfferingRow(admin, ctx.eventId, { ref: ENTRY_A, ...period(), capacity: 5 });
     await insertGoodsRow(admin, ctx.eventId, {
       ref: GOODS_A,
-      ...inPeriod(),
+      ...period(),
       inventory: { capacity: 5 },
     });
     const result = await readOk({
@@ -602,7 +706,7 @@ describe("TC-API-005-207 absent targets, absent Profile and the shape of the res
   });
 
   it("TC-API-005-207 an Auth Subject with no Business Profile is profile_missing, with no row", async () => {
-    await insertOfferingRow(admin, ctx.eventId, { ref: ENTRY_A, ...inPeriod(), capacity: 5 });
+    await insertOfferingRow(admin, ctx.eventId, { ref: ENTRY_A, ...period(), capacity: 5 });
     const result = await repo.readPurchaseTargets({
       authSubject: ref(0xa9),
       entryRefs: [ENTRY_A],
@@ -612,12 +716,17 @@ describe("TC-API-005-207 absent targets, absent Profile and the shape of the res
     expect(result).toEqual({ status: "profile_missing" });
   });
 
-  it("TC-API-005-207 the read writes nothing: every row of the sales and consumption tables is unchanged", async () => {
+  it("TC-API-005-207 the read writes nothing: every row of every app table is unchanged (fingerprint before and after)", async () => {
     const a = await insertOfferingRow(admin, ctx.eventId, {
       ref: ENTRY_A,
-      ...inPeriod(),
+      ...period(),
       capacity: 9,
       held: 2,
+    });
+    const g = await insertGoodsRow(admin, ctx.eventId, {
+      ref: GOODS_A,
+      ...period(),
+      inventory: { capacity: 9, held: 1 },
     });
     await giveEntryAllocation(admin, {
       profileId: ctx.me,
@@ -625,12 +734,11 @@ describe("TC-API-005-207 absent targets, absent Profile and the shape of the res
       quantity: 2,
       state: "HELD",
     });
-    const dump = async () =>
-      (await admin.query("SELECT to_jsonb(t) AS j FROM app.entry_ticket_offerings t ORDER BY id"))
-        .rows;
-    const before = await dump();
-    await readOk({ entryRefs: [ENTRY_A] });
-    expect(await dump()).toEqual(before);
+    await giveGoodsAllocation(admin, { profileId: ctx.me, goodsId: g, quantity: 1, state: "HELD" });
+    const before = await fingerprintAllTables(admin);
+    const result = await readOk({ entryRefs: [ENTRY_A], goodsRefs: [GOODS_A] });
+    expect(result.entries[0]?.ownHeldQuantity).toBe(2);
+    expect(await fingerprintAllTables(admin)).toEqual(before);
   });
 });
 
@@ -689,9 +797,10 @@ describe("TC-API-005-207 the read is one plain statement, with no lock and no tr
   });
 
   it("TC-API-005-207 any other SQLSTATE (22003 numeric out of range) is rethrown, not unavailable and not an empty result", async () => {
-    const fake = recordingPool(Object.assign(new Error("synthetic"), { code: "22003" }));
+    const failure = Object.assign(new Error("synthetic"), { code: "22003" });
+    const fake = recordingPool(failure);
     await expect(
       createPurchaseEligibilityRepository(fake.pool).readPurchaseTargets(syntheticInput),
-    ).rejects.toBeDefined();
+    ).rejects.toBe(failure);
   });
 });

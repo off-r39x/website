@@ -35901,13 +35901,13 @@
       "expected_http": null,
       "expected_domain_postconditions": [
         "ENTRY: the Profile's own HELD and COMMITTED Allocation quantities are summed apart, by state; RELEASED, another Profile's and another Offering's Allocations are not counted; a HELD Allocation past its time is counted; COMMITTED stays counted after the Order is CANCELED / EXPIRED, with its Entry Ticket CANCELED and a succeeded full Refund",
-        "GOODS: the same, including a COMMITTED Allocation under a CANCELED Goods Order Item; the Inventory counters are returned; a Goods row without an Inventory row has inventory null",
-        "KARAOKE: ACTIVE Holds are counted (also past hold_expires_at), COMMITTED / RELEASED / EXPIRED Holds are not, CONFIRMED and CANCELED Reservations both are, and another Profile's and another Sales Configuration's Slots are not; the Slot state and the control state are returned as stored; paymentWindowTooShort is false before usage_end minus 30 minutes and true from then on",
-        "Sale period flags (not started / closed) are judged on the database clock in timestamptz for all three kinds, microseconds kept; SUSPENDED is reported; unknown refs and refs of another kind have no row; an unknown Auth Subject is profile_missing; no row carries an Internal ID",
+        "GOODS: the same, including a COMMITTED Allocation under a CANCELED Goods Order Item; two Goods in one read are counted apart; Allocations of an ENTRY_GOODS_PURCHASE (Cart) Order, Entry and Goods, are counted too; the Inventory counters are returned; a Goods row without an Inventory row has inventory null",
+        "KARAOKE: ACTIVE Holds are counted (also past hold_expires_at), COMMITTED / RELEASED / EXPIRED Holds are not, CONFIRMED and CANCELED Reservations both are, and another Profile's and another Sales Configuration's Slots are not; the Slot state and the control state are returned as stored; paymentWindowTooShort is false 10 minutes before the window start (usage_end minus 30 minutes) and true 10 minutes after it, on the database clock (the exact instant is not pinned)",
+        "Sale period flags (not started / closed) are judged on the database clock in timestamptz for all three kinds, with hours of margin; a start in 2999 and an end in 2000 are read back as not started / closed (the < / >= boundary itself is not tested: statement_timestamp() cannot be fixed on a real PostgreSQL); SUSPENDED is reported; unknown refs and refs of another kind have no row; an unknown Auth Subject is profile_missing; no row carries an Internal ID",
         "Auxiliary static check on a stand-in pool: exactly one query, no connect(), no BEGIN / SET TRANSACTION, no row lock clause, no write, values bound; 57P01 and a refused connection are unavailable; 22003 is rethrown"
       ],
       "expected_db_postconditions": [
-        "The read leaves the rows of the sales tables unchanged (checked on entry_ticket_offerings)"
+        "The read leaves every row of every app table unchanged (fingerprint of all tables before and after)"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [],
@@ -35925,12 +35925,14 @@
         "DB-ENT-003",
         "BR-GDS-003",
         "BR-KRK-010",
+        "KRK-AVL-001",
+        "SPEC-090-9.2",
         "KRK-CAN-014",
         "DEV-DB-008",
         "TST-GEN-004",
         "SEC-API-029"
       ],
-      "preconditions": "Real PostgreSQL 17 (TEST_DATABASE_URL, TEST_DATABASE_CA, own database per file); migrations applied; synthetic rows inserted by the setup identity; reads run as app_api_runtime over verified TLS; fails, never skips, without the settings; rows are positioned relative to the database and test clocks by hours or days (and, for the microsecond case, by years); the runtime role's SELECT on the six consumption tables (orders, entry_sales_allocations, goods_order_items, goods_sales_allocations, karaoke_holds, karaoke_reservations) is granted by migration 0011 (the separate permission PR, OI-1); a stand-in pool is used only for the auxiliary one-statement and failure-classification checks"
+      "preconditions": "Real PostgreSQL 17 (TEST_DATABASE_URL, TEST_DATABASE_CA, own database per file); migrations applied; synthetic rows inserted by the setup identity; reads run as app_api_runtime over verified TLS; fails, never skips, without the settings; rows are positioned relative to the database and test clocks by hours or days (and, for the far-future / far-past case, by years); instants are taken from the database clock, not the test machine's; the runtime role's SELECT on the six consumption tables (orders, entry_sales_allocations, goods_order_items, goods_sales_allocations, karaoke_holds, karaoke_reservations) is granted by migration 0011 (the separate permission PR, OI-1); a stand-in pool is used only for the auxiliary one-statement and failure-classification checks"
     }
   ]
 }

@@ -2,10 +2,12 @@
 // An autocommit statement is one snapshot (DEV-DB-008): no transaction, no write, no row lock. The Profile
 // (resolved from the verified Auth Subject in the same statement, DEV-API-005), the targets, the sales period
 // and payment-window judgements (statement_timestamp() against timestamptz, microseconds kept; BR-SAL-003,
-// KRK-AVL-002) and the Profile's own consumption (purchase-consumption.ts; BR-SAL-006) come out of that one
+// SPEC-090 §9.2 item 5: server_now < usage_end - 30 minutes) and the Profile's own consumption (purchase-consumption.ts; BR-SAL-006) come out of that one
 // statement, so they are mutually consistent. The rows carry facts only: the judgement is the domain's.
 //
-// Hand-written SQL; the Auth Subject and the refs are bound parameters (refs as a uuid[] literal in one
+// Hand-written SQL because the Profile, the three kinds of target and the Profile's own consumption must come
+// out of one statement (one snapshot) as a UNION ALL, which the query builder does not express (DEV-DB-004,
+// DEV-DB-008). The Auth Subject and the refs are bound parameters (refs as a uuid[] literal in one
 // parameter), identifiers are static text (DEV-DB-004). No Internal ID leaves this module. A ref that is not
 // found, or belongs to another kind, produces no row. No Event filtering (plan OI-5).
 import { DrizzleQueryError, type SQL, sql } from "drizzle-orm";
@@ -15,6 +17,15 @@ import { isDatabaseTemporaryFailure, typeDirectQueryFailure } from "../errors.ts
 import { entryConsumption, goodsConsumption, karaokeConsumption } from "./purchase-consumption.ts";
 
 type SaleControlState = "ENABLED" | "SUSPENDED";
+/** The values of ck_karaoke_slots_state (migration 0004). */
+export type KaraokeSlotState = "AVAILABLE" | "HELD" | "SOLD" | "SALES_STOPPED";
+const slotStates: readonly string[] = ["AVAILABLE", "HELD", "SOLD", "SALES_STOPPED"];
+
+/** A value the CHECK constraint forbids is a defect, never a value to pass on (the HTTP boundary answers 500). */
+function slotStateOf(value: string): KaraokeSlotState {
+  if (!slotStates.includes(value)) throw new Error("Unexpected karaoke slot state");
+  return value as KaraokeSlotState;
+}
 
 export type PurchaseEntryTargetRow = {
   publicRef: string;
@@ -41,7 +52,7 @@ export type PurchaseGoodsTargetRow = {
 };
 export type PurchaseKaraokeTargetRow = {
   publicRef: string;
-  slotState: string;
+  slotState: KaraokeSlotState;
   paymentWindowTooShort: boolean;
   saleControlState: SaleControlState;
   salesNotStarted: boolean;
@@ -109,7 +120,7 @@ type GoodsJson = {
 };
 type KaraokeJson = {
   public_ref: string;
-  slot_state: string;
+  slot_state: string; // checked by slotStateOf
   payment_window_too_short: boolean;
   sale_control_state: SaleControlState;
   sales_not_started: boolean;
@@ -253,7 +264,7 @@ export function createPurchaseEligibilityRepository(pool: Pool) {
           const r = item.data;
           karaoke.push({
             publicRef: r.public_ref,
-            slotState: r.slot_state,
+            slotState: slotStateOf(r.slot_state),
             paymentWindowTooShort: r.payment_window_too_short,
             saleControlState: r.sale_control_state,
             salesNotStarted: r.sales_not_started,
