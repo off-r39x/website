@@ -7,6 +7,7 @@ import { secureHeaders } from "hono/secure-headers";
 import { actorContext } from "./actor-context.ts";
 import { AUTH_ROUTES, type AuthProxy } from "./auth-proxy.ts";
 import { type ApiEnvironment, ApiFailure } from "./failure.ts";
+import { nonErrorThrowMiddleware } from "./middleware/non-error-throw.ts";
 import { operationContext, requestContextMiddleware } from "./middleware/request-context.ts";
 import type { CursorKey } from "./pagination.ts";
 import {
@@ -64,6 +65,8 @@ export function createApp(dependencies: AppDependencies) {
   const app = new Hono<ApiEnvironment>();
   app.use("*", requestContextMiddleware(dependencies));
   app.use("*", secureHeaders({ strictTransportSecurity: "max-age=63072000; includeSubDomains" }));
+  // Issue #63: a thrown non-Error value becomes a fixed Error here, so it reaches app.onError.
+  app.use("*", nonErrorThrowMiddleware());
   app.use("/api/v1/*", async (c, next) => {
     if (dependencies.allowedHosts && !dependencies.allowedHosts.includes(new URL(c.req.url).host))
       return errorResponse(c, "MALFORMED_REQUEST");
