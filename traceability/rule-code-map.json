@@ -7284,6 +7284,24 @@
       "code_paths": ["packages/db/src/transactions/entry-purchase.ts"],
       "test_case_ids": ["TC-DB-ENT-002-001", "TC-API-IDM-006-002"],
       "notes": "implementation mapping only: PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): repository primitive only (Entry items; Goods items are a later PR); the route is PR-L1-2d"
+    },
+    {
+      "rule_id": "API-PUR-ENTRY-001",
+      "code_paths": ["packages/db/src/transactions/entry-purchase.ts"],
+      "test_case_ids": ["TC-DB-ENT-002-001", "TC-DB-ENT-002-002"],
+      "notes": "implementation mapping only: PR-L1-2c Entry purchase start transaction (G3 DB, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): repository primitive only (DB transaction A); the route is PR-L1-2d"
+    },
+    {
+      "rule_id": "DI-030-001",
+      "code_paths": ["packages/db/src/transactions/entry-purchase.ts"],
+      "test_case_ids": ["TC-DB-ENT-002-001"],
+      "notes": "implementation mapping only: PR-L1-2c Entry purchase start transaction (G3 DB, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): the Order is persisted PREPARED before any payment"
+    },
+    {
+      "rule_id": "DB-TXN-001",
+      "code_paths": ["packages/db/src/transactions/entry-purchase.ts"],
+      "test_case_ids": ["TC-REL-DB-003-001"],
+      "notes": "implementation mapping only: PR-L1-2c Entry purchase start transaction (G3 DB, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): retry is delegated to transaction(); this code has no retry loop of its own. The test shows only that delegation, not the SPEC-150 count or time budget"
     }
   ]
 }
