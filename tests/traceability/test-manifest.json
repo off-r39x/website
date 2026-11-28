@@ -36967,7 +36967,7 @@
       "clock_instant": null,
       "concurrency_seed": null,
       "fault_points": ["FP.DB.INSIDE_STATEMENT"],
-      "expected_http": [200, 400, 401, 403, 409, 413, 415, 500, 503],
+      "expected_http": [200, 400, 401, 403, 405, 409, 413, 415, 500, 503],
       "expected_domain_postconditions": [
         "200 is { data: { items }, meta: { request_id } } in the input order with target_ref in lower case and X-Request-Id equal to meta.request_id; the store is read once with the verified subject; Staff and Administrator are asked as themselves; an Idempotency-Key is not used (two requests, two reads, no replay)",
         "Order of checks: no token and an invalid token are 401, an unverified Email is 403 EMAIL_VERIFICATION_REQUIRED (the Profile is not looked at), a verified Email with no Business Profile is 409 STATE_CONFLICT (details null, not retryable, nothing provisioned, security event BUSINESS_PROFILE_UNRESOLVED recorded), an inconsistent directory row is 409 CONSISTENCY_REVIEW_REQUIRED; each is decided before the body and before the store",
