@@ -36066,7 +36066,7 @@
       "expected_http": null,
       "expected_domain_postconditions": [
         "A Cart with one Item that is stopped, one that is not found and one that is short is rejected with every failing Item in input order (SALES_STOPPED, NOT_PUBLIC_OR_NOT_FOUND only, INSUFFICIENT_QUANTITY) and without the Item that was fine",
-        "A stop committed by another session while the request waits for the Offering lock is seen: the request is rejected with SALES_STOPPED"
+        "A stop committed by another session while the request waits for the Offering lock is seen: the request is rejected with SALES_STOPPED","A sale period that ends (sales_ends_at = clock_timestamp()) while the request waits for the Offering lock is judged at the statement after the lock, not at the transaction start: the request is rejected with SALES_CLOSED"
       ],
       "expected_db_postconditions": [
         "A rejection leaves the orders, order_items, Allocation and replay record counts and every Offering counter and updated_at unchanged; after the causes are repaired the same key and content create the Order (no record was kept)"

@@ -348,6 +348,46 @@ describe("TC-DB-TXN-005-001 one Item that cannot be bought rolls everything back
     expect(after.records).toBe(before.records);
     expect(after.offerings[0]).toMatchObject({ held: 0, committed: 0, state: "SUSPENDED" });
   }, 30000);
+
+  it("TC-DB-TXN-005-001 the sale period is judged at the statement after the locks, not at the start of the transaction: a sale that ends while the request waits for the Offering lock rejects it with SALES_CLOSED (BR-SAL-003)", async () => {
+    const { eventId, profiles } = await world();
+    const p = P(profiles, 0);
+    // On sale (started a day ago, ends in a day): the request's transaction starts inside the period.
+    const o = await seedOffering(admin, eventId, { capacity: 10, purchaseLimit: 5 });
+    const scope = { profileIds: [p.id], offeringIds: [o.id] };
+    const before = await snapshot(admin, scope);
+    const holder = new Client({ connectionString: url });
+    await holder.connect();
+    try {
+      await holder.query("BEGIN");
+      await holder.query(
+        "SELECT id FROM app.entry_ticket_offerings WHERE id = $1::bigint FOR UPDATE",
+        [o.id],
+      );
+      const call = buy(purchaseInput(p.ref, [entryItem(o.ref, 1)]));
+      await untilBlocked(admin, 1);
+      // The period ends now: after the request's transaction_timestamp() but before the statement that judges it.
+      // sales_starts_at is a day ago, so ck_entry_ticket_offerings_sales_period holds.
+      await holder.query(
+        "UPDATE app.entry_ticket_offerings SET sales_ends_at = clock_timestamp() WHERE id = $1::bigint",
+        [o.id],
+      );
+      await holder.query("COMMIT");
+      expect(await call).toEqual({
+        status: "rejected",
+        itemFailures: [{ kind: "ENTRY", targetRef: o.ref, reasons: ["SALES_CLOSED"] }],
+      });
+    } finally {
+      await holder.query("ROLLBACK").catch(() => undefined);
+      await holder.end();
+    }
+    const after = await snapshot(admin, scope);
+    expect(after.orders).toBe(before.orders);
+    expect(after.orderItems).toBe(before.orderItems);
+    expect(after.allocations).toBe(before.allocations);
+    expect(after.records).toBe(before.records);
+    expect(after.offerings[0]).toMatchObject({ held: 0, committed: 0 });
+  }, 30000);
 });
 
 // ---- TC-DB-TXN-005-002 --------------------------------------------------------------------------------
