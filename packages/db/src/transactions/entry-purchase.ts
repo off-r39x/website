@@ -23,7 +23,7 @@ import { deriveOrderPurpose, evaluatePurchaseEligibility, ORDER_STATES } from "@
 import { Param, sql } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 import type { Pool, PoolClient } from "pg";
-import { isDatabaseTemporaryFailure, sqlState } from "../errors.ts";
+import { isDatabaseTemporaryFailure } from "../errors.ts";
 import {
   claimTransportIdempotency,
   setTransportIdempotencyResult,
@@ -251,8 +251,6 @@ type OfferingRow = {
 };
 
 export function createEntryPurchaseRepository(pool: Pool) {
-  const poolRun: Run = async (text, values) => (await pool.query(text, values)).rows;
-
   /**
    * One run of the transaction body. `client` is the transaction's connection; errors from it are the
    * driver's own, so transaction() can classify them by SQLSTATE (retry, unavailable, constraint).
@@ -504,32 +502,10 @@ export function createEntryPurchaseRepository(pool: Pool) {
         return done.status === "committed" ? done.value : { status: "commit_unknown" };
       } catch (error) {
         if (isDatabaseTemporaryFailure(error)) return { status: "unavailable" };
-        // 23505 on the cause key: another transaction committed an Order with it between the read and the
-        // INSERT. Read it again in a separate statement (the failed transaction is rolled back, so the
-        // replay record is gone too; the caller's next retry converges at step 4). Same Profile and same
-        // Items -> `existing`; anything else is a defect and the original error is thrown.
-        // NOTE: this branch cannot be reproduced on a real PostgreSQL, because the Profile row lock
-        // serializes a Profile's own requests (the cause key is only Order-unique across Profiles), so
-        // it is not covered by a test. Every other 23505 is thrown (plan §4.4 item 2).
-        if (
-          sqlState(error) === "23505" &&
-          (error as { constraint?: string }).constraint === "uq_orders_purchase_cause_key"
-        ) {
-          const profile = (
-            await poolRun<{ id: string }>(
-              "SELECT id::text AS id FROM app.business_profiles WHERE public_ref = $1::uuid",
-              [input.principalProfileRef],
-            )
-          )[0];
-          if (profile !== undefined) {
-            try {
-              const found = await existingOrder(poolRun, profile.id, input);
-              if (found !== null) return { status: "existing", order: toSummary(found.row) };
-            } catch {
-              // another Profile's Order or other Items: report the original conflict below
-            }
-          }
-        }
+        // A 23505 (uq_orders_purchase_cause_key included) is thrown as it is, like every other constraint
+        // violation (REL-DB-002). A Profile's own requests are serialized by the Profile lock and step 4
+        // reads an existing Order after it, so the same Profile never reaches this INSERT conflict; only
+        // another Profile can, and that is a defect (review F-6, decision 2026-11-28).
         throw error;
       }
     },
