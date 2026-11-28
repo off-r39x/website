@@ -1,0 +1,384 @@
+// SPEC-170 §17.1 / TST-PRV-001..002 / TST-FLT-001..003: a deterministic Stripe simulator. Test-only: nothing under
+// packages/ or apps/ may import it (TST-GEN-006). Only the behaviour the suites need is modelled
+// (Checkout Session creation with Idempotency-Key replay); Stripe's queues, fraud checks and so on are not.
+// L1-4 (Webhook) and L1-7 (Refund) extend `handle()` with their own routes and fault points.
+import type { IncomingMessage, ServerResponse } from "node:http";
+
+export type FaultSpec =
+  /** Hangs without recording the request (the request never "reached" Stripe). Honors abort. */
+  | { readonly point: "timeout_before_send" }
+  /** Records the request, then hangs and ignores the abort signal. */
+  | { readonly point: "abort_ignored" }
+  /** Records the request, creates no Session, then hangs (honors abort unless told otherwise). */
+  | { readonly point: "stall_before_processing"; readonly honorAbort?: boolean }
+  /** Creates and stores the Session, records it, then loses the response. */
+  | { readonly point: "accepted_then_response_lost"; readonly mode: "hang" | "reset" }
+  /** Records the request, creates no Session, then resets the connection. */
+  | { readonly point: "connection_reset_before_processing" }
+  | {
+      readonly point: "status_5xx";
+      readonly status?: 500 | 502 | 503;
+      readonly message?: string;
+      readonly headers?: HeaderMap;
+    }
+  | { readonly point: "status_408"; readonly message?: string }
+  | { readonly point: "status_409_in_use"; readonly message?: string; readonly headers?: HeaderMap }
+  | { readonly point: "rate_limited_429"; readonly retryAfter?: string; readonly message?: string }
+  | {
+      readonly point: "definitive_4xx";
+      readonly status: 400 | 401 | 402 | 403 | 404;
+      readonly message?: string;
+    }
+  /** The Session is created, but the 200 body is rewritten by `mutate` (it may delete or replace properties). */
+  | {
+      readonly point: "malformed_success";
+      readonly mutate: (body: Record<string, unknown>) => Record<string, unknown>;
+    }
+  /** Waits `ms` (through `sleep`, default setTimeout) and then answers normally. */
+  | {
+      readonly point: "latency";
+      readonly ms: number;
+      readonly sleep?: (ms: number) => Promise<void>;
+    };
+
+export type FaultPoint = FaultSpec["point"];
+type HeaderMap = Readonly<Record<string, string>>;
+
+export interface DoubleRequest {
+  readonly method: string;
+  readonly path: string;
+  /** Lower-cased header names. */
+  readonly headers: HeaderMap;
+  readonly body: string;
+}
+export type DoubleResponse =
+  | {
+      readonly kind: "response";
+      readonly status: number;
+      readonly headers: HeaderMap;
+      readonly body: string;
+    }
+  | { readonly kind: "reset" }
+  | { readonly kind: "hang"; readonly honorAbort: boolean };
+
+export interface RecordedRequest {
+  readonly index: number;
+  readonly atMs: number;
+  readonly method: string;
+  readonly path: string;
+  readonly idempotencyKey: string | null;
+  /** Decoded form fields, keyed by the flat bracket name (for example `line_items[0][quantity]`). */
+  readonly form: Readonly<Record<string, string>>;
+  readonly rawBody: string;
+  readonly stripeVersionPresent: boolean;
+  /** The Authorization value itself is never stored. */
+  readonly authorization: "test" | "live" | "other";
+  readonly replayed: boolean;
+}
+export interface StoredSession {
+  readonly id: string;
+  readonly idempotencyKey: string;
+}
+
+interface ActiveFault {
+  readonly spec: FaultSpec;
+  remaining: number;
+}
+
+export interface StripeDoubleOptions {
+  /** Epoch seconds used for `created`. */
+  readonly nowSeconds?: () => number;
+  /** Monotonic milliseconds recorded as `atMs` (default `Date.now`, which fake timers also control). */
+  readonly clockMs?: () => number;
+}
+
+const JSON_HEADERS = { "content-type": "application/json" } as const;
+
+export function parseForm(body: string): Record<string, string> {
+  const form: Record<string, string> = {};
+  for (const [key, value] of new URLSearchParams(body)) form[key] = value;
+  return form;
+}
+function normalizeForm(form: Readonly<Record<string, string>>): string {
+  return JSON.stringify(Object.entries(form).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
+}
+
+export function createStripeDouble(options: StripeDoubleOptions = {}) {
+  const nowSeconds = options.nowSeconds ?? (() => 1_700_000_000);
+  const clockMs = options.clockMs ?? (() => Date.now());
+  const recorded: RecordedRequest[] = [];
+  const sessions: StoredSession[] = [];
+  const store = new Map<string, { normalized: string; body: Record<string, unknown> }>();
+  const faults: ActiveFault[] = [];
+  const firedCount = new Map<FaultPoint, number>();
+  let sequence = 0;
+
+  function errorResponse(
+    status: number,
+    type: string,
+    message: string,
+    headers: HeaderMap = {},
+  ): DoubleResponse {
+    return {
+      kind: "response",
+      status,
+      headers: { ...JSON_HEADERS, ...headers },
+      body: JSON.stringify({ error: { type, message } }),
+    };
+  }
+
+  function createSession(form: Readonly<Record<string, string>>): Record<string, unknown> {
+    sequence += 1;
+    const id = `cs_test_synthetic${sequence}`;
+    let total = 0;
+    for (let i = 0; form[`line_items[${i}][quantity]`] !== undefined; i++) {
+      total +=
+        Number(form[`line_items[${i}][price_data][unit_amount]`]) *
+        Number(form[`line_items[${i}][quantity]`]);
+    }
+    const metadata: Record<string, string> = {};
+    for (const [name, value] of Object.entries(form)) {
+      const match = /^metadata\[(.+)\]$/.exec(name);
+      if (match?.[1]) metadata[match[1]] = value;
+    }
+    return {
+      id,
+      object: "checkout.session",
+      url: `https://checkout.stripe.com/c/pay/${id}`,
+      created: nowSeconds(),
+      expires_at: Number(form.expires_at),
+      currency: form["line_items[0][price_data][currency]"] ?? null,
+      client_reference_id: form.client_reference_id ?? null,
+      metadata,
+      amount_total: total,
+      livemode: false,
+      status: "open",
+      mode: "payment",
+      payment_status: "unpaid",
+    };
+  }
+
+  function nextFault(): FaultSpec | undefined {
+    const active = faults.find((fault) => fault.remaining > 0);
+    if (!active) return undefined;
+    active.remaining -= 1;
+    firedCount.set(active.spec.point, (firedCount.get(active.spec.point) ?? 0) + 1);
+    return active.spec;
+  }
+
+  function ok(body: Record<string, unknown>, replayed: boolean): DoubleResponse {
+    return {
+      kind: "response",
+      status: 200,
+      headers: { ...JSON_HEADERS, ...(replayed ? { "idempotent-replayed": "true" } : {}) },
+      body: JSON.stringify(body),
+    };
+  }
+
+  /** The transport-independent core. */
+  async function handle(request: DoubleRequest): Promise<DoubleResponse> {
+    const fault = nextFault();
+    if (fault?.point === "timeout_before_send") return { kind: "hang", honorAbort: true };
+
+    const form = parseForm(request.body);
+    const authorization = request.headers.authorization ?? "";
+    const key = request.headers["idempotency-key"] ?? null;
+    const stored = key === null ? undefined : store.get(key);
+    const record = (replayed: boolean): void => {
+      recorded.push({
+        index: recorded.length,
+        atMs: clockMs(),
+        method: request.method,
+        path: request.path,
+        idempotencyKey: key,
+        form,
+        rawBody: request.body,
+        stripeVersionPresent: "stripe-version" in request.headers,
+        authorization: authorization.startsWith("Bearer sk_test_")
+          ? "test"
+          : authorization.startsWith("Bearer sk_live_")
+            ? "live"
+            : "other",
+        replayed,
+      });
+    };
+
+    if (request.method !== "POST" || request.path !== "/v1/checkout/sessions") {
+      record(false);
+      return errorResponse(404, "invalid_request_error", "Synthetic unrecognized request URL");
+    }
+
+    if (fault) {
+      switch (fault.point) {
+        case "abort_ignored":
+          record(false);
+          return { kind: "hang", honorAbort: false };
+        case "stall_before_processing":
+          record(false);
+          return { kind: "hang", honorAbort: fault.honorAbort ?? true };
+        case "connection_reset_before_processing":
+          record(false);
+          return { kind: "reset" };
+        case "status_5xx":
+          record(false);
+          return errorResponse(
+            fault.status ?? 500,
+            "api_error",
+            fault.message ?? "Synthetic server error",
+            fault.headers,
+          );
+        case "status_408":
+          record(false);
+          return errorResponse(408, "api_error", fault.message ?? "Synthetic request timeout");
+        case "status_409_in_use":
+          record(false);
+          return errorResponse(
+            409,
+            "idempotency_error",
+            fault.message ?? "Synthetic request in progress",
+            fault.headers,
+          );
+        case "rate_limited_429":
+          record(false);
+          return errorResponse(
+            429,
+            "rate_limit_error",
+            fault.message ?? "Synthetic rate limit",
+            fault.retryAfter === undefined ? {} : { "retry-after": fault.retryAfter },
+          );
+        case "definitive_4xx": {
+          record(false);
+          const type =
+            fault.status === 401
+              ? "authentication_error"
+              : fault.status === 402
+                ? "card_error"
+                : "invalid_request_error";
+          return errorResponse(fault.status, type, fault.message ?? "Synthetic client error");
+        }
+        case "latency":
+          await (fault.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms))))(
+            fault.ms,
+          );
+          break;
+        default:
+          break;
+      }
+    }
+
+    // Natural behaviour: idempotent replay or a new Session.
+    const normalized = normalizeForm(form);
+    let response: DoubleResponse;
+    let body: Record<string, unknown>;
+    if (key !== null && stored) {
+      record(true);
+      if (stored.normalized !== normalized) {
+        return errorResponse(400, "idempotency_error", "Synthetic idempotency error");
+      }
+      body = stored.body;
+      response = ok(body, true);
+    } else {
+      record(false);
+      body = createSession(form);
+      sessions.push({ id: String(body.id), idempotencyKey: key ?? "" });
+      if (key !== null) store.set(key, { normalized, body });
+      response = ok(body, false);
+    }
+
+    if (fault?.point === "accepted_then_response_lost") {
+      return fault.mode === "reset" ? { kind: "reset" } : { kind: "hang", honorAbort: true };
+    }
+    if (fault?.point === "malformed_success") {
+      return ok(fault.mutate(structuredClone(body)), false);
+    }
+    return response;
+  }
+
+  function headerRecord(init: RequestInit | undefined): Record<string, string> {
+    const out: Record<string, string> = {};
+    new Headers(init?.headers).forEach((value, name) => {
+      out[name.toLowerCase()] = value;
+    });
+    return out;
+  }
+
+  /** fetch-compatible transport for the SDK's Fetch HTTP client. */
+  function asFetch(): typeof fetch {
+    return (async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+      const url = new URL(input instanceof Request ? input.url : String(input));
+      const outcome = await handle({
+        method: init?.method ?? "GET",
+        path: url.pathname,
+        headers: headerRecord(init),
+        body: typeof init?.body === "string" ? init.body : "",
+      });
+      if (outcome.kind === "reset") throw new TypeError("fetch failed");
+      if (outcome.kind === "hang") {
+        const signal = init?.signal;
+        return new Promise<Response>((_, reject) => {
+          if (!outcome.honorAbort || !signal) return;
+          const abort = () => reject(new DOMException("The operation was aborted.", "AbortError"));
+          if (signal.aborted) abort();
+          else signal.addEventListener("abort", abort, { once: true });
+        });
+      }
+      return new Response(outcome.body, { status: outcome.status, headers: outcome.headers });
+    }) as typeof fetch;
+  }
+
+  /** node:http handler. `reset` destroys the socket after the request body was fully read. */
+  function asNodeHandler(): (req: IncomingMessage, res: ServerResponse) => void {
+    return (req, res) => {
+      const chunks: Buffer[] = [];
+      req.on("data", (chunk: Buffer) => chunks.push(chunk));
+      req.on("end", () => {
+        const headers: Record<string, string> = {};
+        for (const [name, value] of Object.entries(req.headers)) {
+          headers[name.toLowerCase()] = Array.isArray(value) ? value.join(",") : (value ?? "");
+        }
+        void handle({
+          method: req.method ?? "GET",
+          path: new URL(req.url ?? "/", "http://127.0.0.1").pathname,
+          headers,
+          body: Buffer.concat(chunks).toString("utf8"),
+        }).then((outcome) => {
+          if (outcome.kind === "reset") req.socket.destroy();
+          else if (outcome.kind === "response") {
+            res.writeHead(outcome.status, outcome.headers);
+            res.end(outcome.body);
+          }
+          // "hang": leave the request open until the client goes away.
+        });
+      });
+    };
+  }
+
+  return {
+    handle,
+    asFetch,
+    asNodeHandler,
+    /** Arms a fault for the next `times` matching-order requests (TST-FLT-001: once, N times, or "always"). */
+    inject(spec: FaultSpec, times: number | "always" = 1): void {
+      faults.push({ spec, remaining: times === "always" ? Number.POSITIVE_INFINITY : times });
+    },
+    fired(point: FaultPoint): number {
+      return firedCount.get(point) ?? 0;
+    },
+    /** Stores a Session for `key` created from `form` (a result for a different payload under the same key). */
+    seed(key: string, form: Readonly<Record<string, string>>): void {
+      const body = createSession(form);
+      sessions.push({ id: String(body.id), idempotencyKey: key });
+      store.set(key, { normalized: normalizeForm(form), body });
+    },
+    get requests(): readonly RecordedRequest[] {
+      return recorded;
+    },
+    get sessions(): readonly StoredSession[] {
+      return sessions;
+    },
+    get sessionsCreated(): number {
+      return sessions.length;
+    },
+  };
+}
+export type StripeDouble = ReturnType<typeof createStripeDouble>;

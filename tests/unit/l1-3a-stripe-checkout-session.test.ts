@@ -1,0 +1,405 @@
+// PR-L1-3a: createCheckoutSession() same-key retry and classification (SPEC-150 §8/§9/§11, REL-PAY-003/004,
+// PAY-CHK-008/009). Retry timing follows SPEC-150 §11 (full jitter, `random = () => 0.5`): retry caps 500 / 1000 /
+// 2000 / 4000 ms give waits 250 / 500 / 1000 / 2000 ms (OI-1 option B).
+import type { CheckoutSessionRequest } from "@off-r39x/application";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  createHarness,
+  IDEMPOTENCY_KEY,
+  invocationStarts,
+  observedDeadlinesMs,
+  run,
+  validRequest,
+} from "../harness/providers/stripe-checkout-support.ts";
+
+beforeEach(() => {
+  vi.useFakeTimers({
+    now: 0,
+    toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"],
+  });
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+const asRequest = (value: ReturnType<typeof validRequest>): CheckoutSessionRequest => value;
+const UNKNOWN_TIMELINE = [0, 250, 750, 1750, 3750];
+const BACKOFF_SLEEPS = [250, 500, 1000, 2000];
+
+describe("PR-L1-3a createCheckoutSession same-key creation", () => {
+  it("TC-PAY-CHK-008-001 sends the same key and byte-identical params on every invocation even if the caller mutates the request", async () => {
+    const request = validRequest();
+    const harness = createHarness({
+      onSleep: () => {
+        // The caller changes its own object while the adapter waits; the adapter must hold a snapshot.
+        const first = request.lineItems[0];
+        if (first) first.unitAmount = 1;
+        request.expiresAt += 999;
+      },
+    });
+    harness.double.inject({ point: "status_5xx", status: 503 }, 1);
+    const { result } = await run(vi, harness, asRequest(request));
+    expect(result.kind).toBe("SUCCEEDED");
+    expect(result.invocations).toBe(2);
+    const [first, second] = harness.double.requests;
+    expect(harness.double.requests).toHaveLength(2);
+    expect(first?.idempotencyKey).toBe(IDEMPOTENCY_KEY);
+    expect(second?.idempotencyKey).toBe(IDEMPOTENCY_KEY);
+    expect(second?.rawBody).toBe(first?.rawBody);
+    expect(first?.form["line_items[0][price_data][unit_amount]"]).toBe("3000");
+    expect(second?.form["line_items[0][price_data][unit_amount]"]).toBe("3000");
+    expect(second?.form.expires_at).toBe("1700003000");
+    expect(harness.double.sessionsCreated).toBe(1);
+    expect(harness.double.fired("status_5xx")).toBe(1);
+  });
+
+  for (const mode of ["hang", "reset"] as const) {
+    it(`TC-PAY-CHK-009-001 recovers a Session whose response was lost (${mode}) by replaying the same key, creating one Session`, async () => {
+      const harness = createHarness();
+      harness.double.inject({ point: "accepted_then_response_lost", mode }, 1);
+      const { result } = await run(vi, harness, validRequest());
+      expect(result.kind).toBe("SUCCEEDED");
+      if (result.kind !== "SUCCEEDED") return;
+      expect(result.invocations).toBe(2);
+      expect(harness.double.sessionsCreated).toBe(1);
+      expect(result.sessionId).toBe(harness.double.sessions[0]?.id);
+      const keys = new Set(harness.double.requests.map((r) => r.idempotencyKey));
+      expect([...keys]).toEqual([IDEMPOTENCY_KEY]);
+      expect(harness.double.requests[0]?.replayed).toBe(false);
+      expect(harness.double.requests[1]?.replayed).toBe(true);
+      expect(harness.double.requests[1]?.rawBody).toBe(harness.double.requests[0]?.rawBody);
+    });
+  }
+});
+
+describe("PR-L1-3a createCheckoutSession deadlines", () => {
+  for (const [label, fault] of [
+    ["abort honored", { point: "stall_before_processing" }],
+    ["abort ignored", { point: "abort_ignored" }],
+  ] as const) {
+    it(`TC-REL-TMO-003-001 ten second deadline per invocation, thirty second budget, never SUCCEEDED when nothing answers (${label})`, async () => {
+      const harness = createHarness();
+      harness.double.inject(fault, "always");
+      const { result, settledAtMs } = await run(vi, harness, validRequest());
+      expect(result).toMatchObject({
+        kind: "UNKNOWN_RESULT",
+        errorCode: "STRIPE_TIMEOUT",
+        invocations: 3,
+      });
+      expect(harness.transport.calls).toBe(3);
+      expect(invocationStarts(harness)).toEqual([0, 10250, 20750]);
+      expect(observedDeadlinesMs(harness)).toEqual([10000, 10000, 9250]);
+      expect(harness.sleeps).toEqual([250, 500]);
+      expect(settledAtMs).toBeLessThanOrEqual(30000);
+      for (const signal of harness.transport.signals) expect(signal?.aborted).toBe(true);
+      expect(new Set(harness.double.requests.map((r) => r.idempotencyKey))).toEqual(
+        new Set([IDEMPOTENCY_KEY]),
+      );
+      expect(harness.double.sessionsCreated).toBe(0);
+    });
+  }
+});
+
+describe("PR-L1-3a createCheckoutSession late success", () => {
+  it("TC-REL-TMO-003-002 treats a success body that arrives after the monotonic deadline as possibly reached, then recovers by replay", async () => {
+    vi.useRealTimers();
+    let clock = 0;
+    const harness = createHarness({
+      now: () => clock,
+      // The response is produced, but only after the monotonic clock passed the ten second deadline.
+      beforeTransport: (index) => {
+        if (index === 0) clock += 10001;
+      },
+      sleep: async (ms) => {
+        clock += ms;
+      },
+      random: () => 0.5,
+    });
+    const result = await harness.creator.createCheckoutSession(validRequest());
+    expect(result.kind).toBe("SUCCEEDED");
+    expect(result.invocations).toBe(2);
+    // The late first answer created the Session; the second invocation only replayed it.
+    expect(harness.double.sessionsCreated).toBe(1);
+    expect(harness.double.requests[0]?.replayed).toBe(false);
+    expect(harness.double.requests[1]?.replayed).toBe(true);
+    if (result.kind === "SUCCEEDED") expect(result.sessionId).toBe(harness.double.sessions[0]?.id);
+  });
+});
+
+describe("PR-L1-3a createCheckoutSession possibly-reached failures", () => {
+  const cases = [
+    ["timeout_before_send", { point: "timeout_before_send" }, "STRIPE_TIMEOUT", 0],
+    [
+      "connection_reset_before_processing",
+      { point: "connection_reset_before_processing" },
+      "STRIPE_CONNECTION_ERROR",
+      5,
+    ],
+    ["status_5xx", { point: "status_5xx", status: 502 }, "STRIPE_SERVER_ERROR", 5],
+    ["status_408", { point: "status_408" }, "STRIPE_REQUEST_TIMEOUT", 5],
+    ["status_409_in_use", { point: "status_409_in_use" }, "STRIPE_IDEMPOTENCY_IN_USE", 5],
+  ] as const;
+  for (const [name, fault, errorCode, recorded] of cases) {
+    it(`TC-REL-PAY-003-001 ${name} on every invocation ends UNKNOWN_RESULT (${errorCode}) and never creates a second Session`, async () => {
+      const harness = createHarness();
+      harness.double.inject(fault, "always");
+      const { result } = await run(vi, harness, validRequest());
+      expect(result).toMatchObject({ kind: "UNKNOWN_RESULT", errorCode });
+      expect(result.invocations).toBeGreaterThanOrEqual(3);
+      expect(harness.transport.calls).toBe(result.invocations);
+      // timeout_before_send never records (indistinguishable from reaching Stripe: still UNKNOWN_RESULT).
+      expect(harness.double.requests).toHaveLength(recorded === 0 ? 0 : result.invocations);
+      expect(harness.double.sessionsCreated).toBe(0);
+      expect(harness.double.fired(fault.point)).toBe(result.invocations);
+      for (const request of harness.double.requests) {
+        expect(request.idempotencyKey).toBe(IDEMPOTENCY_KEY);
+      }
+      expect(new Set(harness.double.requests.map((r) => r.rawBody)).size).toBeLessThanOrEqual(1);
+    });
+  }
+});
+
+describe("PR-L1-3a createCheckoutSession retry schedule", () => {
+  it("TC-REL-PAY-003-002 immediate 5xx on every invocation: five invocations at 0 / 250 / 750 / 1750 / 3750 ms (full jitter, random 0.5)", async () => {
+    const harness = createHarness();
+    harness.double.inject({ point: "status_5xx", status: 503 }, "always");
+    const { result } = await run(vi, harness, validRequest());
+    expect(result).toMatchObject({
+      kind: "UNKNOWN_RESULT",
+      errorCode: "STRIPE_SERVER_ERROR",
+      invocations: 5,
+    });
+    expect(invocationStarts(harness)).toEqual(UNKNOWN_TIMELINE);
+    expect(harness.sleeps).toEqual(BACKOFF_SLEEPS);
+    expect(harness.transport.calls).toBe(5);
+  });
+
+  it("TC-REL-PAY-003-002 every invocation times out: 0-10000, 10250-20250, 20750-30000 with a 9250 ms deadline, then no fourth invocation", async () => {
+    const harness = createHarness();
+    harness.double.inject({ point: "stall_before_processing" }, "always");
+    const { result, settledAtMs } = await run(vi, harness, validRequest());
+    expect(result).toMatchObject({ kind: "UNKNOWN_RESULT", errorCode: "STRIPE_TIMEOUT" });
+    expect(result.invocations).toBe(3);
+    expect(invocationStarts(harness)).toEqual([0, 10250, 20750]);
+    expect(observedDeadlinesMs(harness)).toEqual([10000, 10000, 9250]);
+    expect(settledAtMs).toBe(30000);
+    expect(harness.transport.calls).toBe(3);
+  });
+
+  it("TC-REL-PAY-003-002 full jitter picks the wait from random: random 0 retries without waiting, random just below 1 waits the cap", async () => {
+    const zero = createHarness({ random: () => 0 });
+    zero.double.inject({ point: "status_5xx" }, "always");
+    await run(vi, zero, validRequest());
+    expect(invocationStarts(zero)).toEqual([0, 0, 0, 0, 0]);
+    expect(zero.transport.calls).toBe(5);
+
+    const high = createHarness({ random: () => 0.999999 });
+    high.double.inject({ point: "status_5xx" }, "always");
+    await run(vi, high, validRequest());
+    expect(high.sleeps.map((ms) => Math.round(ms))).toEqual([500, 1000, 2000, 4000]);
+    expect(high.transport.calls).toBe(5);
+  });
+});
+
+describe("PR-L1-3a createCheckoutSession rate limiting", () => {
+  it("TC-REL-RTY-008-001 429 without Retry-After uses the backoff and ends TEMPORARY_FAILURE after five invocations", async () => {
+    const harness = createHarness();
+    harness.double.inject({ point: "rate_limited_429" }, "always");
+    const { result } = await run(vi, harness, validRequest());
+    expect(result).toMatchObject({
+      kind: "TEMPORARY_FAILURE",
+      errorCode: "STRIPE_RATE_LIMITED",
+      invocations: 5,
+    });
+    expect(invocationStarts(harness)).toEqual(UNKNOWN_TIMELINE);
+    expect(harness.double.sessionsCreated).toBe(0);
+  });
+
+  it("TC-REL-RTY-008-001 429 with Retry-After 3 waits max(Retry-After, backoff): starts 0 / 3000 / 6000 / 9000 / 12000", async () => {
+    const harness = createHarness();
+    harness.double.inject({ point: "rate_limited_429", retryAfter: "3" }, "always");
+    const { result } = await run(vi, harness, validRequest());
+    expect(result).toMatchObject({ kind: "TEMPORARY_FAILURE", invocations: 5 });
+    expect(invocationStarts(harness)).toEqual([0, 3000, 6000, 9000, 12000]);
+  });
+
+  it("TC-REL-RTY-008-001 the longer of Retry-After 1 and the backoff wins at each retry", async () => {
+    const harness = createHarness();
+    harness.double.inject({ point: "rate_limited_429", retryAfter: "1" }, "always");
+    await run(vi, harness, validRequest());
+    expect(invocationStarts(harness)).toEqual([0, 1000, 2000, 3000, 5000]);
+  });
+
+  it("TC-REL-RTY-008-001 a Retry-After that is not delta-seconds is ignored", async () => {
+    const harness = createHarness();
+    harness.double.inject(
+      { point: "rate_limited_429", retryAfter: "Wed, 21 Oct 2026 07:28:00 GMT" },
+      "always",
+    );
+    await run(vi, harness, validRequest());
+    expect(invocationStarts(harness)).toEqual(UNKNOWN_TIMELINE);
+  });
+
+  it("TC-REL-RTY-008-001 a Retry-After beyond the thirty second budget ends the loop after one invocation", async () => {
+    const harness = createHarness();
+    harness.double.inject({ point: "rate_limited_429", retryAfter: "40" }, "always");
+    const { result } = await run(vi, harness, validRequest());
+    expect(result).toMatchObject({
+      kind: "TEMPORARY_FAILURE",
+      errorCode: "STRIPE_RATE_LIMITED",
+      invocations: 1,
+    });
+    expect(harness.transport.calls).toBe(1);
+  });
+});
+
+describe("PR-L1-3a createCheckoutSession unknown results are never downgraded", () => {
+  it("TC-REL-GEN-008-001 a timeout followed by 429 stays UNKNOWN_RESULT, not TEMPORARY_FAILURE", async () => {
+    const harness = createHarness();
+    harness.double.inject({ point: "stall_before_processing" }, 1);
+    harness.double.inject({ point: "rate_limited_429" }, "always");
+    const { result } = await run(vi, harness, validRequest());
+    expect(result).toMatchObject({
+      kind: "UNKNOWN_RESULT",
+      errorCode: "STRIPE_RATE_LIMITED",
+      invocations: 5,
+    });
+    expect(harness.double.sessionsCreated).toBe(0);
+  });
+
+  it("TC-REL-GEN-008-001 a timeout followed by a definitive 400 stays UNKNOWN_RESULT and stops after two invocations", async () => {
+    const harness = createHarness();
+    harness.double.inject({ point: "stall_before_processing" }, 1);
+    harness.double.inject({ point: "definitive_4xx", status: 400 }, "always");
+    const { result } = await run(vi, harness, validRequest());
+    expect(result).toMatchObject({
+      kind: "UNKNOWN_RESULT",
+      errorCode: "STRIPE_REQUEST_REJECTED",
+      invocations: 2,
+    });
+    expect(harness.transport.calls).toBe(2);
+  });
+});
+
+describe("PR-L1-3a createCheckoutSession definitive failures", () => {
+  for (const [status, errorCode] of [
+    [400, "STRIPE_REQUEST_REJECTED"],
+    [401, "STRIPE_AUTHENTICATION_FAILED"],
+    [402, "STRIPE_REQUEST_REJECTED"],
+    [403, "STRIPE_AUTHENTICATION_FAILED"],
+    [404, "STRIPE_REQUEST_REJECTED"],
+  ] as const) {
+    it(`TC-REL-RTY-001-001 a first-invocation ${status} is BLOCKED (${errorCode}) and is not retried`, async () => {
+      const harness = createHarness();
+      harness.double.inject({ point: "definitive_4xx", status }, "always");
+      const { result } = await run(vi, harness, validRequest());
+      expect(result).toMatchObject({ kind: "BLOCKED", errorCode, invocations: 1 });
+      expect(harness.transport.calls).toBe(1);
+      expect(harness.sleeps).toEqual([]);
+      expect(harness.double.sessionsCreated).toBe(0);
+    });
+  }
+
+  it("TC-REL-RTY-001-001 the same key already holding a different payload is UNKNOWN_RESULT (STRIPE_IDEMPOTENCY_MISMATCH), not BLOCKED, and is not retried", async () => {
+    const harness = createHarness();
+    harness.double.seed(IDEMPOTENCY_KEY, {
+      mode: "payment",
+      "line_items[0][quantity]": "1",
+      "line_items[0][price_data][unit_amount]": "100",
+      "line_items[0][price_data][currency]": "jpy",
+      expires_at: "1700000001",
+    });
+    const { result } = await run(vi, harness, validRequest());
+    expect(result).toMatchObject({
+      kind: "UNKNOWN_RESULT",
+      errorCode: "STRIPE_IDEMPOTENCY_MISMATCH",
+      invocations: 1,
+    });
+    expect(harness.transport.calls).toBe(1);
+    expect(harness.double.sessionsCreated).toBe(1);
+    expect(harness.double.requests[0]?.idempotencyKey).toBe(IDEMPOTENCY_KEY);
+  });
+});
+
+describe("PR-L1-3a createCheckoutSession invalid success responses", () => {
+  const malformed: [string, (body: Record<string, unknown>) => Record<string, unknown>][] = [
+    ["id without cs_ prefix", (b) => ({ ...b, id: "xx_test_1" })],
+    ["id missing", ({ id: _id, ...rest }) => rest],
+    ["http url", (b) => ({ ...b, url: "http://checkout.stripe.com/c/pay/x" })],
+    ["url missing", ({ url: _url, ...rest }) => rest],
+    ["expires_at missing", ({ expires_at: _e, ...rest }) => rest],
+    ["expires_at not an integer", (b) => ({ ...b, expires_at: 1.5 })],
+    ["created missing", ({ created: _c, ...rest }) => rest],
+    ["created not a number", (b) => ({ ...b, created: "1700000000" })],
+    ["amount_total not an integer", (b) => ({ ...b, amount_total: 1.5 })],
+    ["amount_total missing", ({ amount_total: _a, ...rest }) => rest],
+    ["currency not three letters", (b) => ({ ...b, currency: "jp" })],
+    ["livemode missing", ({ livemode: _l, ...rest }) => rest],
+  ];
+  for (const [name, mutate] of malformed) {
+    it(`TC-REL-GEN-008-002 a 200 with ${name} is UNKNOWN_RESULT (STRIPE_INVALID_RESPONSE) and is not retried`, async () => {
+      const harness = createHarness();
+      harness.double.inject({ point: "malformed_success", mutate }, "always");
+      const { result } = await run(vi, harness, validRequest());
+      expect(result).toMatchObject({
+        kind: "UNKNOWN_RESULT",
+        errorCode: "STRIPE_INVALID_RESPONSE",
+        invocations: 1,
+      });
+      expect(harness.transport.calls).toBe(1);
+    });
+  }
+
+  it("TC-REL-GEN-008-002 a live-mode Session on a test-mode creator is UNKNOWN_RESULT (STRIPE_MODE_MISMATCH)", async () => {
+    const harness = createHarness();
+    harness.double.inject(
+      { point: "malformed_success", mutate: (b) => ({ ...b, livemode: true }) },
+      "always",
+    );
+    const { result } = await run(vi, harness, validRequest());
+    expect(result).toMatchObject({
+      kind: "UNKNOWN_RESULT",
+      errorCode: "STRIPE_MODE_MISMATCH",
+      invocations: 1,
+    });
+  });
+
+  it("TC-REL-GEN-008-002 a test-mode Session on a live-mode creator is UNKNOWN_RESULT (STRIPE_MODE_MISMATCH)", async () => {
+    const harness = createHarness({ expectedMode: "live" });
+    const { result } = await run(vi, harness, validRequest());
+    expect(result).toMatchObject({
+      kind: "UNKNOWN_RESULT",
+      errorCode: "STRIPE_MODE_MISMATCH",
+      invocations: 1,
+    });
+  });
+});
+
+describe("PR-L1-3a createCheckoutSession has exactly one retry layer", () => {
+  for (const [name, fault, errorCode] of [
+    [
+      "500",
+      { point: "status_5xx", status: 500, headers: { "stripe-should-retry": "true" } },
+      "STRIPE_SERVER_ERROR",
+    ],
+    [
+      "409",
+      { point: "status_409_in_use", headers: { "stripe-should-retry": "true" } },
+      "STRIPE_IDEMPOTENCY_IN_USE",
+    ],
+  ] as const) {
+    it(`TC-REL-RTY-006-001 ${name} with Stripe-Should-Retry: true causes no SDK-internal retry: transport calls = invocations = provider_call logs`, async () => {
+      const harness = createHarness({ withLogger: true });
+      harness.double.inject(fault, "always");
+      const { result } = await run(vi, harness, validRequest());
+      expect(result).toMatchObject({ kind: "UNKNOWN_RESULT", errorCode, invocations: 5 });
+      const calls = harness.logLines
+        .map((line) => JSON.parse(line) as Record<string, unknown>)
+        .filter((line) => line.event_name === "payment.checkout.provider_call");
+      expect(harness.transport.calls).toBe(result.invocations);
+      expect(harness.double.requests).toHaveLength(result.invocations);
+      expect(calls).toHaveLength(result.invocations);
+      expect(calls.map((c) => c.attempt_number)).toEqual([1, 2, 3, 4, 5]);
+    });
+  }
+});

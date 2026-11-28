@@ -35889,6 +35889,565 @@
       "expected_observability": [],
       "sensitivity_class": "synthetic",
       "critical": true
+    },
+    {
+      "test_case_id": "TC-PAY-CHK-008-001",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "PAY-CHK-008",
+        "REL-PAY-003",
+        "REL-RTY-001"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Stripe simulator double (tests/harness/providers/stripe-double.ts) behind the SDK Fetch HTTP client; fake timers with Date.now as the monotonic clock starting at 0; random fixed to 0.5 (SPEC-150 section 11 full jitter: waits 250/500/1000/2000 ms); first invocation 503 once, then normal; the caller mutates its own request object during the wait",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "status_5xx"
+      ],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "Result SUCCEEDED with invocations 2",
+        "The mutation of lineItems[0].unitAmount and expiresAt after the first invocation does not change the second invocation"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [
+        "every recorded request carries Idempotency-Key equal to the request key; no new key is created",
+        "both rawBody values are byte-identical",
+        "sessionsCreated is 1"
+      ],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-PAY-CHK-009-001",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "PAY-CHK-009",
+        "REL-PAY-003",
+        "REL-PAY-004",
+        "REL-GEN-008",
+        "REL-TMO-003",
+        "SPEC-170-50"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Stripe simulator double (tests/harness/providers/stripe-double.ts) behind the SDK Fetch HTTP client; fake timers with Date.now as the monotonic clock starting at 0; random fixed to 0.5 (SPEC-150 section 11 full jitter: waits 250/500/1000/2000 ms); first invocation creates the Session and the response is lost (hang until the deadline, and connection reset)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "accepted_then_response_lost"
+      ],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "Result SUCCEEDED with invocations 2 and the sessionId of the Session created by the first invocation"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [
+        "every recorded request carries Idempotency-Key equal to the request key; no new key is created",
+        "sessionsCreated is 1 (no second Session)",
+        "the second request is an idempotent replay with the same body"
+      ],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-TMO-003-001",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "REL-TMO-003",
+        "REL-PAY-004",
+        "DEV-REL-002",
+        "REL-GEN-008"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Stripe simulator double (tests/harness/providers/stripe-double.ts) behind the SDK Fetch HTTP client; fake timers with Date.now as the monotonic clock starting at 0; random fixed to 0.5 (SPEC-150 section 11 full jitter: waits 250/500/1000/2000 ms); every invocation never answers (abort honored, and abort ignored)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "stall_before_processing",
+        "abort_ignored"
+      ],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "Result UNKNOWN_RESULT, errorCode STRIPE_TIMEOUT, invocations 3 (starts 0/10250/20750, deadlines 10000/10000/9250)",
+        "Settles at or before t0+30000 and every transport signal is aborted"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [
+        "every recorded request carries Idempotency-Key equal to the request key; no new key is created",
+        "sessionsCreated is 0"
+      ],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-TMO-003-002",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "REL-TMO-003",
+        "DEV-REL-002"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Stripe simulator double; injected monotonic clock jumps past the 10 second deadline before the success body arrives; injected sleep",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "latency"
+      ],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "The late success is not accepted by that invocation; the second invocation replays and the result is SUCCEEDED with invocations 2"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [
+        "every recorded request carries Idempotency-Key equal to the request key; no new key is created",
+        "sessionsCreated is 1",
+        "second request is an idempotent replay"
+      ],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-PAY-003-001",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "REL-PAY-003",
+        "REL-PAY-004",
+        "REL-GEN-008",
+        "REL-TMO-003"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Stripe simulator double (tests/harness/providers/stripe-double.ts) behind the SDK Fetch HTTP client; fake timers with Date.now as the monotonic clock starting at 0; random fixed to 0.5 (SPEC-150 section 11 full jitter: waits 250/500/1000/2000 ms); each fault fires on every invocation",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "timeout_before_send",
+        "connection_reset_before_processing",
+        "status_5xx",
+        "status_408",
+        "status_409_in_use"
+      ],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "Result UNKNOWN_RESULT with errorCode STRIPE_TIMEOUT / STRIPE_CONNECTION_ERROR / STRIPE_SERVER_ERROR / STRIPE_REQUEST_TIMEOUT / STRIPE_IDEMPOTENCY_IN_USE respectively",
+        "timeout_before_send records no request yet is still UNKNOWN_RESULT"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [
+        "every recorded request carries Idempotency-Key equal to the request key; no new key is created",
+        "sessionsCreated is 0"
+      ],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-PAY-003-002",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "REL-PAY-003",
+        "REL-RTY-006",
+        "REL-RTY-002",
+        "DEV-REL-003",
+        "SPEC-150-11"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Stripe simulator double (tests/harness/providers/stripe-double.ts) behind the SDK Fetch HTTP client; fake timers with Date.now as the monotonic clock starting at 0; random fixed to 0.5 (SPEC-150 section 11 full jitter: waits 250/500/1000/2000 ms)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "status_5xx",
+        "stall_before_processing"
+      ],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "Immediate 5xx: 5 invocations starting at 0/250/750/1750/3750 ms, UNKNOWN_RESULT",
+        "All-timeout: 3 invocations 0-10000, 10250-20250, 20750-30000 with deadline 9250, no later invocation",
+        "random 0 and just below 1 give waits 0 and the caps 500/1000/2000/4000; never more than 5 invocations"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [
+        "every recorded request carries Idempotency-Key equal to the request key; no new key is created",
+        "transport call count equals the invocation count"
+      ],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-RTY-008-001",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "REL-RTY-008",
+        "REL-RTY-001"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Stripe simulator double (tests/harness/providers/stripe-double.ts) behind the SDK Fetch HTTP client; fake timers with Date.now as the monotonic clock starting at 0; random fixed to 0.5 (SPEC-150 section 11 full jitter: waits 250/500/1000/2000 ms); 429 on every invocation with Retry-After absent, 3, 1, an HTTP-date, and 40",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "rate_limited_429"
+      ],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "All 429: TEMPORARY_FAILURE, errorCode STRIPE_RATE_LIMITED, 5 invocations",
+        "Waits are max(Retry-After seconds x 1000, backoff): starts 0/3000/6000/9000/12000 for Retry-After 3 and 0/1000/2000/3000/5000 for 1",
+        "An HTTP-date Retry-After is ignored",
+        "Retry-After 40 exceeds the 30 second budget: 1 invocation, TEMPORARY_FAILURE"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [
+        "every recorded request carries Idempotency-Key equal to the request key; no new key is created",
+        "sessionsCreated is 0"
+      ],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-GEN-008-001",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "REL-GEN-008",
+        "REL-PAY-004",
+        "PAY-CHK-009"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Stripe simulator double (tests/harness/providers/stripe-double.ts) behind the SDK Fetch HTTP client; fake timers with Date.now as the monotonic clock starting at 0; random fixed to 0.5 (SPEC-150 section 11 full jitter: waits 250/500/1000/2000 ms); first invocation times out; then 429 always, or a definitive 400",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "stall_before_processing",
+        "rate_limited_429",
+        "definitive_4xx"
+      ],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "After a timeout, 429 on the rest ends UNKNOWN_RESULT (never TEMPORARY_FAILURE)",
+        "After a timeout, a definitive 400 ends UNKNOWN_RESULT after 2 invocations (OI-4)"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [
+        "every recorded request carries Idempotency-Key equal to the request key; no new key is created",
+        "sessionsCreated is 0"
+      ],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-RTY-001-001",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "REL-RTY-001",
+        "PAY-CHK-009",
+        "REL-PAY-004"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Stripe simulator double (tests/harness/providers/stripe-double.ts) behind the SDK Fetch HTTP client; fake timers with Date.now as the monotonic clock starting at 0; random fixed to 0.5 (SPEC-150 section 11 full jitter: waits 250/500/1000/2000 ms); a first-invocation 400/401/402/403/404; the same key seeded with a different payload",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "definitive_4xx"
+      ],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "BLOCKED with invocations 1 and errorCode STRIPE_AUTHENTICATION_FAILED for 401/403, STRIPE_REQUEST_REJECTED otherwise",
+        "A same-key different-payload 400 idempotency_error ends UNKNOWN_RESULT (STRIPE_IDEMPOTENCY_MISMATCH) with invocations 1; no retry"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [
+        "every recorded request carries Idempotency-Key equal to the request key; no new key is created",
+        "sessionsCreated stays 0 for 4xx and stays at the one seeded Session for the idempotency mismatch"
+      ],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-GEN-008-002",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "REL-GEN-008",
+        "DEV-REL-005"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Stripe simulator double (tests/harness/providers/stripe-double.ts) behind the SDK Fetch HTTP client; fake timers with Date.now as the monotonic clock starting at 0; random fixed to 0.5 (SPEC-150 section 11 full jitter: waits 250/500/1000/2000 ms); 200 bodies with an invalid id, url, created, expires_at, amount_total, currency or livemode; a mode mismatch both ways",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "malformed_success"
+      ],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "Every malformed body is UNKNOWN_RESULT with errorCode STRIPE_INVALID_RESPONSE and invocations 1 (no retry)",
+        "livemode that does not match the expected mode is STRIPE_MODE_MISMATCH"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [
+        "every recorded request carries Idempotency-Key equal to the request key; no new key is created",
+        "transport call count is 1"
+      ],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-RTY-006-001",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "REL-RTY-006",
+        "DEV-REL-004",
+        "TST-REL-001",
+        "TST-REL-002"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Stripe simulator double (tests/harness/providers/stripe-double.ts) behind the SDK Fetch HTTP client; fake timers with Date.now as the monotonic clock starting at 0; random fixed to 0.5 (SPEC-150 section 11 full jitter: waits 250/500/1000/2000 ms); 500 and 409 carrying Stripe-Should-Retry: true on every invocation; a logger sink",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "status_5xx",
+        "status_409_in_use"
+      ],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "Transport call count equals the result invocations (5): the SDK adds no hidden retry (maxNetworkRetries 0)"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [
+        "every recorded request carries Idempotency-Key equal to the request key; no new key is created",
+        "recorded request count equals the invocation count"
+      ],
+      "expected_observability": [
+        "payment.checkout.provider_call count equals the invocation count and attempt_number is 1..n"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-SEC-PAY-003-001",
+      "level": "Security",
+      "suite": "security",
+      "upstream_rule_ids": [
+        "SEC-PAY-003",
+        "PAY-ORD-005",
+        "PAY-ORD-007",
+        "PAY-CHK-008",
+        "TST-PAY-001",
+        "SPEC-070-8",
+        "SPEC-070-10"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Stripe simulator double; two line items (3000 JPY x 2, 1500 JPY x 1)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "Result SUCCEEDED with currency JPY, amountTotal 7500, livemode false, invocations 1",
+        "The form key set equals the allow list exactly: mode=payment, payment_method_types[0]=card, line_items price_data (lower-case currency, unit_amount, quantity, product name), expires_at, success_url, cancel_url, client_reference_id, metadata[order_ref], metadata[checkout_attempt_ref]; no customer_email, promotion code or discount"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [
+        "every recorded request carries Idempotency-Key equal to the request key; no new key is created",
+        "Idempotency-Key header equals the request key",
+        "the test-mode Authorization is used"
+      ],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-SEC-PAY-003-002",
+      "level": "Security",
+      "suite": "security",
+      "upstream_rule_ids": [
+        "SEC-PAY-003",
+        "PAY-ORD-005",
+        "PAY-ORD-006",
+        "PAY-ORD-007"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Stripe simulator double; invalid request table (non-integer / negative / overflowing amounts, bad quantity, currency, line item count, name, UUIDs, key, expiresAt, URLs, extra properties) and the accepted boundary values",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "Every invalid request is BLOCKED with errorCode INPUT_INVALID and invocations 0; no exception escapes",
+        "Boundary values (zero amount, 250-character name, 100 items, 255-character key, upper-case UUID, loopback http in test mode) are accepted"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [
+        "every recorded request carries Idempotency-Key equal to the request key; no new key is created",
+        "the double records 0 requests and creates 0 Sessions for invalid input"
+      ],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-PAY-002-001",
+      "level": "Security",
+      "suite": "security",
+      "upstream_rule_ids": [
+        "OBS-PAY-002",
+        "OBS-LOG-004",
+        "PAY-SEC-001",
+        "SPEC-160-11"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Stripe simulator double (tests/harness/providers/stripe-double.ts) behind the SDK Fetch HTTP client; fake timers with Date.now as the monotonic clock starting at 0; random fixed to 0.5 (SPEC-150 section 11 full jitter: waits 250/500/1000/2000 ms); createLogger with an array sink; fault messages embed the idempotency key, the secret and the URLs",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "status_5xx",
+        "stall_before_processing",
+        "definitive_4xx"
+      ],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "A logger that throws never changes the classification"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [
+        "every recorded request carries Idempotency-Key equal to the request key; no new key is created",
+        "no Stripe error message reaches a log"
+      ],
+      "expected_observability": [
+        "payment.checkout.provider_call once per invocation with attempt_number, is_retry, failure_class, error_code, duration_ms, target_type CHECKOUT_ATTEMPT and target_ref = attemptRef",
+        "reliability.retry.scheduled, reliability.retry.attempted, reliability.timeout.occurred and reliability.retry.exhausted are emitted as specified",
+        "No log line contains the idempotency key, the Stripe secret, the success/cancel URL, the Checkout URL, the Session ID, a product name or a Stripe error message; provider_idempotency_fp is absent"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-RTY-006-002",
+      "level": "Integration",
+      "suite": "integration",
+      "upstream_rule_ids": [
+        "REL-RTY-006",
+        "PAY-CHK-008",
+        "PAY-CHK-009",
+        "REL-PAY-003",
+        "TST-REL-002"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Production factory with its default fetch transport and the SDK Fetch HTTP client against a real node:http server on 127.0.0.1:0 running the Stripe double; first response is a socket destroy after the Session was created; random 0",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "accepted_then_response_lost"
+      ],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "Result SUCCEEDED with invocations 2 and the Session created by the first request"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [
+        "every recorded request carries Idempotency-Key equal to the request key; no new key is created",
+        "the server received 2 requests with identical idempotency-key headers and byte-identical bodies",
+        "stripe-version header present",
+        "sessionsCreated is 1"
+      ],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-INF-PRV-002-001",
+      "level": "Provider Contract Smoke",
+      "suite": "provider-contract",
+      "upstream_rule_ids": [
+        "INF-PRV-002",
+        "TST-PRV-003",
+        "PAY-CHK-008",
+        "PAY-CHK-009",
+        "SPEC-070-11"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Manual G9 run with PROVIDER_CONTRACT_STRIPE_SECRET_KEY set to a dedicated test-mode key (sk_test_); the test fails, never skips, when it is missing or not a test key; not part of the PR gates G1..G8 and not run in CI",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "A test-mode Session is created (SUCCEEDED, livemode false, amountTotal 1000, currency JPY)",
+        "The same key and request replays the same sessionId",
+        "The same key with a different expiresAt is UNKNOWN_RESULT (STRIPE_IDEMPOTENCY_MISMATCH)",
+        "A 29 minute expires_at outcome is recorded in the test output (OI-3), never failed"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [
+        "a replay returns the same Session; the same key with different params is rejected as idempotency_error"
+      ],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
     }
   ]
 }
