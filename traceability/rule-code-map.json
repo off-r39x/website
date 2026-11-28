@@ -5800,7 +5800,12 @@
     {
       "rule_id": "DB-AUTH-003",
       "code_paths": ["packages/db/src/transactions/profile.ts"],
-      "test_case_ids": ["TC-DB-AUTH-001-010", "TC-REL-AUTH-009-001", "TC-REL-AUTH-009-004"],
+      "test_case_ids": [
+        "TC-DB-AUTH-001-010",
+        "TC-REL-AUTH-009-001",
+        "TC-REL-AUTH-009-004",
+        "TC-REL-AUTH-009-006"
+      ],
       "notes": "implementation mapping only: PR-L2-1d; the INSERT and the observation are separate statements, and an observation that finds no Business Profile is not treated as normal: it opens the Consistency Review Case (REL-AUTH-009)"
     },
     {

@@ -35585,7 +35585,8 @@
         "(5) A resolve that races the observation: with the epoch-1 Case's resolve UPDATE uncommitted when the provision starts and committed after it, the provision is existing on the epoch-1 caseRef and no epoch-2 Case appears"
       ],
       "expected_db_postconditions": [
-        "The Case rows after each call are exactly the earlier Cases plus, in (1), (2) and (4), the one new Case with the expected dedupe key; (3) and (5) leave the Case count unchanged (two and one); no Profile row exists for the subject in any case"
+        "The Case rows after each call are exactly the earlier Cases plus, in (1), (2) and (4), the one new Case with the expected dedupe key; (3) and (5) leave the Case count unchanged (two and one); no Profile row exists for the subject in any case",
+        "The row count of app.audit_events is unchanged by the race case (5)"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [],

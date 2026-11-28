@@ -522,6 +522,7 @@ describe("TC-REL-REC-016-002 the epoch is the number of resolved Cases of the in
     await resetRows();
     const subject = nextSubject();
     const first = await insertCase(subject, 1, false);
+    const auditBefore = await auditCount();
     const resolver = new Client({ connectionString: url });
     await resolver.connect();
     try {
@@ -537,6 +538,10 @@ describe("TC-REL-REC-016-002 the epoch is the number of resolved Cases of the in
           // Barrier: the observation statement has finished (it reads past the uncommitted UPDATE) and the Case INSERT
           // has begun (the counting trigger fired). The INSERT may be waiting for the UPDATE or may be done; the COMMIT
           // comes only now, whichever it is. A failed call also ends the wait, so a broken call fails here, not by timeout.
+          // If the INSERT waits for the UPDATE, the COMMIT must come within the repository's lock_timeout (1000 ms,
+          // packages/reliability/src/index.ts): past it the INSERT fails with 55P03 and transaction() re-evaluates after
+          // the resolve, which would open epoch-2. The asserts below make that case fail by its cause (a retry and a
+          // second INSERT). The 15 s limit only detects an INSERT that never begins.
           let settled = false;
           void call.then(
             () => {
@@ -557,7 +562,8 @@ describe("TC-REL-REC-016-002 the epoch is the number of resolved Cases of the in
             status: "review_required",
             review: { status: "existing", caseRef: first },
           });
-          expect(await counter?.raised()).toBeGreaterThanOrEqual(1);
+          expect(await counter?.raised()).toBe(1);
+          expect(eventsNamed("db.transaction.retry_scheduled")).toEqual([]);
         },
       );
     } finally {
@@ -566,6 +572,7 @@ describe("TC-REL-REC-016-002 the epoch is the number of resolved Cases of the in
     }
     expect((await caseRows()).map((row) => row.dedupe_key)).toEqual([dedupeOf(subject, 1)]);
     expect(await profilesOf(subject)).toEqual([]);
+    expect(await auditCount()).toBe(auditBefore);
   }, 30000);
 });
 
