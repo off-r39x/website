@@ -968,11 +968,14 @@ describe("TC-TST-SEED-001-008 seeded Goods and Karaoke Slots are SALES_STOPPED i
       ).rows.map((row) => row.r as string);
       const slotRefs = (
         await admin.query(
-          "SELECT public_ref::text AS r FROM app.karaoke_slots ORDER BY exclusive_scope_id, usage_start LIMIT 6",
+          "SELECT public_ref::text AS r FROM app.karaoke_slots ORDER BY exclusive_scope_id, usage_start",
         )
       ).rows.map((row) => row.r as string);
       expect(goodsRefs).toHaveLength(2);
-      expect(slotRefs).toHaveLength(6);
+      const slotTotal = (await admin.query("SELECT count(*)::int AS n FROM app.karaoke_slots"))
+        .rows[0].n as number;
+      expect(slotRefs.length).toBeGreaterThanOrEqual(6);
+      expect(slotRefs).toHaveLength(slotTotal);
       const trs = createTestRateLimit();
       const app = createApp({
         webOrigin: "https://web.example.test",
@@ -990,39 +993,39 @@ describe("TC-TST-SEED-001-008 seeded Goods and Karaoke Slots are SALES_STOPPED i
         },
         ...{ purchaseEligibility: createPurchaseEligibilityRepository(runtime.pool) },
       });
-      const res = await app.request(
-        "https://api.example.test/api/v1/self/purchases/eligibility",
-        {
-          method: "POST",
-          headers: {
-            Authorization: "Bearer e30.e30.c2ln",
-            Origin: "https://web.example.test",
-            "Content-Type": "application/json",
+      const targets = [
+        ...goodsRefs.map((target) => ({ kind: "GOODS", target_ref: target })),
+        ...slotRefs.map((target) => ({ kind: "KARAOKE", target_ref: target })),
+      ];
+      // One request takes at most 50 items, so every seeded target is asked in chunks of 50.
+      const items: Record<string, unknown>[] = [];
+      for (let from = 0; from < targets.length; from += 50) {
+        const res = await app.request(
+          "https://api.example.test/api/v1/self/purchases/eligibility",
+          {
+            method: "POST",
+            headers: {
+              Authorization: "Bearer e30.e30.c2ln",
+              Origin: "https://web.example.test",
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+              items: targets.slice(from, from + 50).map((target) => ({
+                ...target,
+                requested_quantity: 1,
+              })),
+            }),
           },
-          body: JSON.stringify({
-            items: [
-              ...goodsRefs.map((target) => ({
-                kind: "GOODS",
-                target_ref: target,
-                requested_quantity: 1,
-              })),
-              ...slotRefs.map((target) => ({
-                kind: "KARAOKE",
-                target_ref: target,
-                requested_quantity: 1,
-              })),
-            ],
-          }),
-        },
-        peer(),
+          peer(),
+        );
+        expect(res.status).toBe(200);
+        items.push(
+          ...((await res.json()) as { data: { items: Record<string, unknown>[] } }).data.items,
+        );
+      }
+      expect(items.map((entry) => [entry.kind, entry.target_ref])).toEqual(
+        targets.map((target) => [target.kind, target.target_ref]),
       );
-      expect(res.status).toBe(200);
-      const items = ((await res.json()) as { data: { items: Record<string, unknown>[] } }).data
-        .items;
-      expect(items.map((entry) => [entry.kind, entry.target_ref])).toEqual([
-        ...goodsRefs.map((target) => ["GOODS", target]),
-        ...slotRefs.map((target) => ["KARAOKE", target]),
-      ]);
       for (const entry of items) {
         expect(entry.purchasable, String(entry.target_ref)).toBe(false);
         expect(entry.reasons, String(entry.target_ref)).toContain("SALES_STOPPED");

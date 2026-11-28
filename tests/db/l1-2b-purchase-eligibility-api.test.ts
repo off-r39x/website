@@ -462,6 +462,7 @@ describe("TC-API-005-208 with the real route registry every existing target is S
 describe("TC-API-005-208 failures that cannot be decided are failures (SPEC-110 §51, API-PUR-ELG-001 Safety)", () => {
   it("TC-API-005-208 an unreachable database is 503 DATABASE_TEMPORARY_FAILURE (retryable), not an empty or partial success", async () => {
     await seedWorld();
+    const before = await fingerprintAllTables(admin);
     const port = await new Promise<number>((resolve) => {
       const server = createServer();
       server.listen(0, "127.0.0.1", () => {
@@ -488,16 +489,19 @@ describe("TC-API-005-208 failures that cannot be decided are failures (SPEC-110 
     } finally {
       await pool.end();
     }
+    expect(await fingerprintAllTables(admin)).toEqual(before);
   });
 
   it("TC-API-005-208 a Goods row whose Inventory row was deleted makes the whole request 503 TEMPORARY_UNAVAILABLE, with no item of the other targets", async () => {
     await seedWorld();
     await admin.query("DELETE FROM app.goods_sales_allocations");
     await admin.query("DELETE FROM app.goods_inventory");
+    const before = await fingerprintAllTables(admin);
     const res = await makeApp().post({
       items: [item("ENTRY", ENTRY_LIMIT), item("GOODS", GOODS_REF), item("KARAOKE", SLOT_REF)],
     });
     expect(res.status).toBe(503);
+    expect(await fingerprintAllTables(admin)).toEqual(before);
     const text = await res.text();
     const body = JSON.parse(text) as { data?: unknown; error: { code: string; details: unknown } };
     expect(body.error.code).toBe("TEMPORARY_UNAVAILABLE");

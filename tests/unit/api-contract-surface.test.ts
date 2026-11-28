@@ -58,7 +58,7 @@ const MAX_UUID = "ffffffff-ffff-ffff-ffff-ffffffffffff";
 // expectations changed by the specification (two new routes and their schemas), not by the
 // implementation: the exports, route list and builder dependencies below follow the plan.
 // PR-L1-2b C1: API-PUR-ELG-001 (SPEC-110 §28, TC-DEV-API-002-001) adds three runtime exports (the builder
-// createSelfOrdersRpc and the two schemas, 24 in all) and one route, POST /api/v1/self/purchases/eligibility. These
+// createSelfOrdersRpc and the two schemas, 27 in all, including PR-GK-4) and one route, POST /api/v1/self/purchases/eligibility. These
 // expectations changed by the specification (a new Operation), not by the implementation.
 // PR-L2-1b C1: API-AUTH-003 (SPEC-110 §25) adds one more route and its request schema. Again a change by
 // the specification, not by the implementation (the export count becomes eight and the builder gains

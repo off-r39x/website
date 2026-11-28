@@ -2578,14 +2578,8 @@
         "packages/domain/src/purchase-eligibility.ts",
         "packages/db/src/transactions/purchase-eligibility.ts"
       ],
-      "test_case_ids": [
-        "TC-PG-GDS-001-601",
-        "TC-API-009-003",
-        "TC-API-005-103",
-        "TC-API-005-207",
-        "TC-API-005-208"
-      ],
-      "notes": "implementation mapping only: UI mock test double and the PR-L2-3 backend public read (API/DB tests with synthetic data; not provider coverage, G8 not executed); PR-L1-2a pure domain judgement (G1 unit with synthetic inputs); the API / DB / concurrency evidence (G3/G4/G5/G10) comes with PR-L1-2b..2d, G8 not executed; PR-L1-2b C3 read repository over a real PG17 (TC-API-005-207, nonproduction synthetic rows; runs in CI, not executed locally), G8 not executed; PR-L1-2b-2 implementation mapping only: the same repository behind the API, TC-API-005-208 over a real PG17 (nonproduction synthetic rows; runs in CI, not executed locally), G8 not executed"
+      "test_case_ids": ["TC-PG-GDS-001-601", "TC-API-009-003", "TC-API-005-103", "TC-API-005-207"],
+      "notes": "implementation mapping only: UI mock test double and the PR-L2-3 backend public read (API/DB tests with synthetic data; not provider coverage, G8 not executed); PR-L1-2a pure domain judgement (G1 unit with synthetic inputs); the API / DB / concurrency evidence (G3/G4/G5/G10) comes with PR-L1-2b..2d, G8 not executed; PR-L1-2b C3 read repository over a real PG17 (TC-API-005-207, nonproduction synthetic rows; runs in CI, not executed locally), G8 not executed"
     },
     {
       "rule_id": "DEV-WEB-009",
@@ -6265,14 +6259,8 @@
         "packages/domain/src/purchase-eligibility.ts",
         "packages/db/src/transactions/purchase-eligibility.ts"
       ],
-      "test_case_ids": [
-        "TC-API-009-003",
-        "TC-API-005-103",
-        "TC-API-010-003",
-        "TC-API-005-207",
-        "TC-API-005-208"
-      ],
-      "notes": "implementation mapping only: PR-L2-3 public read API (API-PUB-001..005, API-PUB-012); synthetic evidence, G3 on a real PG17 runs in CI, G8 (production-like E2E) not executed; PR-L1-2a pure domain judgement (G1 unit with synthetic inputs); the API / DB / concurrency evidence (G3/G4/G5/G10) comes with PR-L1-2b..2d, G8 not executed; PR-L1-2b C3 read repository over a real PG17 (TC-API-005-207, nonproduction synthetic rows; runs in CI, not executed locally), G8 not executed; PR-L1-2b-2 implementation mapping only: the same repository behind the API, TC-API-005-208 over a real PG17 (nonproduction synthetic rows; runs in CI, not executed locally), G8 not executed"
+      "test_case_ids": ["TC-API-009-003", "TC-API-005-103", "TC-API-010-003", "TC-API-005-207"],
+      "notes": "implementation mapping only: PR-L2-3 public read API (API-PUB-001..005, API-PUB-012); synthetic evidence, G3 on a real PG17 runs in CI, G8 (production-like E2E) not executed; PR-L1-2a pure domain judgement (G1 unit with synthetic inputs); the API / DB / concurrency evidence (G3/G4/G5/G10) comes with PR-L1-2b..2d, G8 not executed; PR-L1-2b C3 read repository over a real PG17 (TC-API-005-207, nonproduction synthetic rows; runs in CI, not executed locally), G8 not executed"
     },
     {
       "rule_id": "DB-IDM-001",
@@ -7144,8 +7132,8 @@
         "packages/db/src/transactions/purchase-eligibility.ts",
         "packages/db/src/transactions/purchase-consumption.ts"
       ],
-      "test_case_ids": ["TC-API-005-105", "TC-API-005-207", "TC-API-005-208"],
-      "notes": "implementation mapping only: PR-L1-2a pure domain judgement (G1 unit with synthetic inputs); the API / DB / concurrency evidence (G3/G4/G5/G10) comes with PR-L1-2b..2d, G8 not executed; PR-L1-2b C3 read repository over a real PG17 (TC-API-005-207, nonproduction synthetic rows; runs in CI, not executed locally), G8 not executed; PR-L1-2b-2 implementation mapping only: the same repository behind the API, TC-API-005-208 over a real PG17 (nonproduction synthetic rows; runs in CI, not executed locally), G8 not executed"
+      "test_case_ids": ["TC-API-005-105", "TC-API-005-207"],
+      "notes": "implementation mapping only: PR-L1-2a pure domain judgement (G1 unit with synthetic inputs); the API / DB / concurrency evidence (G3/G4/G5/G10) comes with PR-L1-2b..2d, G8 not executed; PR-L1-2b C3 read repository over a real PG17 (TC-API-005-207, nonproduction synthetic rows; runs in CI, not executed locally), G8 not executed"
     },
     {
       "rule_id": "BR-KRK-003",
@@ -7160,8 +7148,8 @@
         "packages/db/src/transactions/purchase-eligibility.ts",
         "packages/db/src/transactions/purchase-consumption.ts"
       ],
-      "test_case_ids": ["TC-API-005-106", "TC-API-005-207", "TC-API-005-208"],
-      "notes": "implementation mapping only: PR-L1-2a pure domain judgement (G1 unit with synthetic inputs); the API / DB / concurrency evidence (G3/G4/G5/G10) comes with PR-L1-2b..2d, G8 not executed; PR-L1-2b C3 read repository over a real PG17 (TC-API-005-207, nonproduction synthetic rows; runs in CI, not executed locally), G8 not executed; PR-L1-2b-2 implementation mapping only: the same repository behind the API, TC-API-005-208 over a real PG17 (nonproduction synthetic rows; runs in CI, not executed locally), G8 not executed"
+      "test_case_ids": ["TC-API-005-106", "TC-API-005-207"],
+      "notes": "implementation mapping only: PR-L1-2a pure domain judgement (G1 unit with synthetic inputs); the API / DB / concurrency evidence (G3/G4/G5/G10) comes with PR-L1-2b..2d, G8 not executed; PR-L1-2b C3 read repository over a real PG17 (TC-API-005-207, nonproduction synthetic rows; runs in CI, not executed locally), G8 not executed"
     },
     {
       "rule_id": "KRK-AVL-001",
@@ -7169,8 +7157,8 @@
         "packages/domain/src/purchase-eligibility.ts",
         "packages/db/src/transactions/purchase-eligibility.ts"
       ],
-      "test_case_ids": ["TC-API-005-106", "TC-API-005-207", "TC-API-005-208"],
-      "notes": "implementation mapping only: PR-L1-2a pure domain judgement (G1 unit with synthetic inputs); the API / DB / concurrency evidence (G3/G4/G5/G10) comes with PR-L1-2b..2d, G8 not executed; PR-L1-2b C3 read repository over a real PG17 (TC-API-005-207, nonproduction synthetic rows; runs in CI, not executed locally), G8 not executed; PR-L1-2b-2 implementation mapping only: the same repository behind the API, TC-API-005-208 over a real PG17 (nonproduction synthetic rows; runs in CI, not executed locally), G8 not executed"
+      "test_case_ids": ["TC-API-005-106", "TC-API-005-207"],
+      "notes": "implementation mapping only: PR-L1-2a pure domain judgement (G1 unit with synthetic inputs); the API / DB / concurrency evidence (G3/G4/G5/G10) comes with PR-L1-2b..2d, G8 not executed; PR-L1-2b C3 read repository over a real PG17 (TC-API-005-207, nonproduction synthetic rows; runs in CI, not executed locally), G8 not executed"
     },
     {
       "rule_id": "DB-ENT-003",
@@ -7187,8 +7175,8 @@
         "packages/db/src/transactions/purchase-eligibility.ts",
         "packages/db/src/transactions/purchase-consumption.ts"
       ],
-      "test_case_ids": ["TC-API-005-207", "TC-API-005-208"],
-      "notes": "implementation mapping only: PR-L1-2b C3 read repository counts own consumption by state (real PG17 test TC-API-005-207, synthetic rows; runs in CI, not executed locally), G8 not executed; PR-L1-2b-2 implementation mapping only: the same repository behind the API, TC-API-005-208 over a real PG17 (nonproduction synthetic rows; runs in CI, not executed locally), G8 not executed"
+      "test_case_ids": ["TC-API-005-207"],
+      "notes": "implementation mapping only: PR-L1-2b C3 read repository counts own consumption by state (real PG17 test TC-API-005-207, synthetic rows; runs in CI, not executed locally), G8 not executed"
     }
   ]
 }

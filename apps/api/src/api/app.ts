@@ -54,9 +54,9 @@ export interface AppDependencies {
   authProxy?: AuthProxy;
   /** API-AUTH-002 / 004. Absent => both routes fail closed (503). */
   profiles?: CurrentProfileStore;
-  /** API-PUB-001..005, 012. Absent => all six fail closed (503). */
   /** API-PUR-ELG-001. Absent => the route fails closed (503). */
   purchaseEligibility?: PurchaseEligibilityStore;
+  /** API-PUB-001..005, 012. Absent => all six fail closed (503). */
   publicContent?: PublicContentStore;
   /** SEC-WEB-026 / SPEC-180 §13.2. Absent or undefined (an invalid setting) => API-PUB-012 fails closed (503). */
   sponsorImageOrigins?: readonly string[] | undefined;

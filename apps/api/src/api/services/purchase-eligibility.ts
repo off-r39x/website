@@ -3,7 +3,7 @@
 // packages/domain's evaluatePurchaseEligibility; this file only reads the facts once and keeps the input order.
 import {
   evaluatePurchaseEligibility,
-  KARAOKE_SLOT_STATES,
+  type KaraokeSlotState,
   type PurchaseReason,
 } from "@off-r39x/domain";
 
@@ -44,7 +44,7 @@ export type PurchaseEligibilityStore = {
         })[];
         karaoke: readonly (Sale & {
           publicRef: string;
-          slotState: string;
+          slotState: KaraokeSlotState;
           paymentWindowTooShort: boolean;
           purchaseLimit: number;
           ownActiveHoldCount: number;
@@ -72,7 +72,7 @@ export type OwnPurchaseEligibilityResult =
  * The eligibility of `items` (refs lower-case canonical, unique per kind) for the Profile of the verified
  * `authSubject`, in input order, from one store read. `mounted` says per kind whether a purchase Operation is
  * registered (UCR-110-004). `profile_missing` and `database_unavailable` come from the store; a Goods without
- * an Inventory row makes the whole result `undeterminable` (never a partial or purchasable result).
+ * an Inventory row (DB-GDS-001 violated) makes the whole result `undeterminable` (never a partial or purchasable result).
  * L1-2d's purchase start pre-check (SEC-ABU-029) can reuse this: the items are purchasable when every
  * result item is. A store that throws is not caught here (the route answers 500).
  */
@@ -101,12 +101,10 @@ export async function evaluateOwnPurchaseEligibility(
     let judged: ReturnType<typeof evaluatePurchaseEligibility>;
     if (kind === "KARAOKE") {
       const row = karaoke.get(targetRef);
-      const slotState = KARAOKE_SLOT_STATES.find((state) => state === row?.slotState);
-      if (row && !slotState) return { kind: "undeterminable" };
       judged = evaluatePurchaseEligibility({
         kind,
         requestedQuantity,
-        target: row && slotState ? { ...row, slotState, purchaseRouteMounted } : null,
+        target: row ? { ...row, purchaseRouteMounted } : null,
       });
     } else if (kind === "GOODS") {
       const row = goods.get(targetRef);

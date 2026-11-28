@@ -36181,7 +36181,7 @@
       "fault_points": [],
       "expected_http": [200],
       "expected_domain_postconditions": [
-        "Every seeded Goods and the first six seeded Karaoke Slots, asked in one POST /api/v1/self/purchases/eligibility, are purchasable false with SALES_STOPPED among their reasons and a maximum of 0, in the input order"
+        "Every seeded Goods and every seeded Karaoke Slot, asked in POSTs of at most 50 items each, are purchasable false with SALES_STOPPED among their reasons and a maximum of 0, in the input order"
       ],
       "expected_db_postconditions": ["The seeded rows are only read"],
       "expected_provider_postconditions": [],
