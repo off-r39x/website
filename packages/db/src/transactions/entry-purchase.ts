@@ -20,7 +20,8 @@
 
 import type { OrderState, PurchaseReason } from "@off-r39x/domain";
 import { deriveOrderPurpose, evaluatePurchaseEligibility, ORDER_STATES } from "@off-r39x/domain";
-import { Param, sql } from "drizzle-orm";
+import { DrizzleQueryError, eq, Param, sql } from "drizzle-orm";
+import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { PgDialect } from "drizzle-orm/pg-core";
 import type { Pool, PoolClient } from "pg";
 import { isDatabaseTemporaryFailure } from "../errors.ts";
@@ -29,6 +30,8 @@ import {
   setTransportIdempotencyResult,
   type TransportIdempotencyHandle,
 } from "../idempotency-records.ts";
+import { orderItems, orders } from "../schema/orders.ts";
+import { entryTicketOfferings } from "../schema/sales.ts";
 import { transaction } from "../transaction.ts";
 import { entryConsumption } from "./purchase-consumption.ts";
 
@@ -156,17 +159,36 @@ function checkInput(input: unknown): AcquireEntryAllocationInput {
 
 type OrderRow = {
   id: string;
-  public_ref: string;
-  customer_profile_id: string;
+  publicRef: string;
+  customerProfileId: string;
   purpose: string;
   state: string;
   currency: string;
-  total_amount: string;
+  totalAmount: string;
 };
 
-const ORDER_COLUMNS = `o.id::text AS id, o.public_ref::text AS public_ref,
-  o.customer_profile_id::text AS customer_profile_id, o.purpose, o.state, o.currency,
-  o.total_amount::text AS total_amount`;
+// bigint columns are read as text so that no value passes through a JS number (DEV-DB-006).
+const orderColumns = {
+  id: sql<string>`${orders.id}::text`,
+  publicRef: sql<string>`${orders.publicRef}::text`,
+  customerProfileId: sql<string>`${orders.customerProfileId}::text`,
+  purpose: orders.purpose,
+  state: orders.state,
+  currency: orders.currency,
+  totalAmount: sql<string>`${orders.totalAmount}::text`,
+};
+
+type Db = NodePgDatabase<Record<string, never>>;
+
+// drizzle wraps a driver error in DrizzleQueryError (SQL text and values in its message, SQLSTATE on `cause`).
+// transaction() classifies by SQLSTATE (retry, unavailable, constraint), so rethrow the driver's own error.
+async function readRows<T>(query: PromiseLike<T>): Promise<T> {
+  try {
+    return await query;
+  } catch (error) {
+    throw error instanceof DrizzleQueryError && error.cause !== undefined ? error.cause : error;
+  }
+}
 
 function toOrderState(value: string): OrderState {
   const found = ORDER_STATES.find((state) => state === value);
@@ -177,11 +199,11 @@ function toOrderState(value: string): OrderState {
 function toSummary(row: OrderRow): PurchaseOrderSummary {
   if (row.purpose !== ENTRY_PURPOSE) throw new Error("Order purpose mismatch");
   return {
-    orderRef: row.public_ref,
+    orderRef: row.publicRef,
     purpose: ENTRY_PURPOSE,
     state: toOrderState(row.state),
     currency: row.currency,
-    totalAmount: row.total_amount,
+    totalAmount: row.totalAmount,
   };
 }
 
@@ -193,15 +215,19 @@ type Run = <Row extends object>(text: string, values: unknown[]) => Promise<Row[
  * appears twice never matches.
  */
 async function itemsMatch(
-  run: Run,
+  db: Db,
   orderId: string,
   items: readonly EntryPurchaseItemInput[],
 ): Promise<boolean> {
-  const rows = await run<{ ref: string; quantity: number }>(
-    `SELECT e.public_ref::text AS ref, i.quantity
-       FROM app.order_items i JOIN app.entry_ticket_offerings e ON e.id = i.entry_offering_id
-      WHERE i.order_id = $1::bigint`,
-    [orderId],
+  const rows = await readRows(
+    db
+      .select({
+        ref: sql<string>`${entryTicketOfferings.publicRef}::text`,
+        quantity: orderItems.quantity,
+      })
+      .from(orderItems)
+      .innerJoin(entryTicketOfferings, eq(entryTicketOfferings.id, orderItems.entryOfferingId))
+      .where(eq(orderItems.orderId, BigInt(orderId))),
   );
   if (rows.length !== items.length) return false;
   const wanted = new Map(items.map((item) => [item.offeringRef, item.quantity]));
@@ -218,19 +244,17 @@ async function itemsMatch(
  * defect (INV-010-10), so it throws and nothing is written.
  */
 async function existingOrder(
-  run: Run,
+  db: Db,
   profileId: string,
   input: AcquireEntryAllocationInput,
 ): Promise<{ row: OrderRow } | null> {
-  const rows = await run<OrderRow>(
-    `SELECT ${ORDER_COLUMNS} FROM app.orders o WHERE o.purchase_cause_key = $1::uuid`,
-    [input.purchaseCauseKey],
+  const rows: OrderRow[] = await readRows(
+    db.select(orderColumns).from(orders).where(eq(orders.purchaseCauseKey, input.purchaseCauseKey)),
   );
   const row = rows[0];
   if (row === undefined) return null;
-  if (row.customer_profile_id !== profileId)
-    throw new Error("Purchase cause key of another Profile");
-  if (!(await itemsMatch(run, row.id, input.items)))
+  if (row.customerProfileId !== profileId) throw new Error("Purchase cause key of another Profile");
+  if (!(await itemsMatch(db, row.id, input.items)))
     throw new Error("Purchase cause key of another set of Items");
   return { row };
 }
@@ -267,6 +291,7 @@ export function createEntryPurchaseRepository(pool: Pool) {
     client: PoolClient,
     input: AcquireEntryAllocationInput,
   ): Promise<EntryAllocationOrderCreate> {
+    const db = drizzle(client);
     const run: Run = async (text, values) => (await client.query(text, values)).rows;
 
     // 1. Profile row lock first (SPEC-100 §47, §19 step 1). The Principal is verified, so a missing
@@ -294,12 +319,9 @@ export function createEntryPurchaseRepository(pool: Pool) {
       if (ref === undefined || claim.result?.refs.length !== 1)
         throw new Error("Replay record has no Order reference");
       const row = (
-        await run<OrderRow>(
-          `SELECT ${ORDER_COLUMNS} FROM app.orders o WHERE o.public_ref = $1::uuid`,
-          [ref],
-        )
+        await readRows(db.select(orderColumns).from(orders).where(eq(orders.publicRef, ref)))
       )[0];
-      if (row === undefined || row.customer_profile_id !== profile.id)
+      if (row === undefined || row.customerProfileId !== profile.id)
         throw new Error("Replay record points at no Order of this Profile");
       return { status: "replay", order: toSummary(row) };
     }
@@ -307,12 +329,12 @@ export function createEntryPurchaseRepository(pool: Pool) {
 
     // 4. The record is only an aid: the cause key names the one Order of this purchase (API-IDM-001, -010).
     // This statement reads orders only, so the lock order seen from outside stays as documented.
-    const found = await existingOrder(run, profile.id, input);
+    const found = await existingOrder(db, profile.id, input);
     if (found !== null) {
       // 4e. No business row changes, but the record is still written (API-IDM-004).
       await setTransportIdempotencyResult(client, handle, {
         type: RESULT_TYPE,
-        refs: [found.row.public_ref],
+        refs: [found.row.publicRef],
       });
       return { status: "existing", order: toSummary(found.row) };
     }
