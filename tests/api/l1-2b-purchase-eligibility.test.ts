@@ -415,6 +415,15 @@ describe("TC-API-005-204 failures map to SPEC-110 §21 / §51 and never return a
       false,
     ],
     ["PURCHASE.STORE_THROWS", "an unclassified store error", 500, "INTERNAL_ERROR", false],
+    // Review finding (PR #109, user decision 2026-11-29): a statement timeout leaves the result undeterminable
+    // because of the database, so API-PUR-ELG-001 answers the existing retryable 503, not 500.
+    [
+      "PURCHASE.STATEMENT_TIMEOUT",
+      "the read reached statement_timeout (57014)",
+      503,
+      "DATABASE_TEMPORARY_FAILURE",
+      true,
+    ],
   ] as const;
   it.each(failures)(
     "TC-API-005-204 %s: %s is %i %s with no data",

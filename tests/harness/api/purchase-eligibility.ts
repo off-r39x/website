@@ -133,7 +133,8 @@ export const karaokeRow = (overrides: Partial<KaraokeTargetRow> = {}): KaraokeTa
 export type PurchaseFaultPoint =
   | "FP.DB.INSIDE_STATEMENT"
   | "PURCHASE.PROFILE_MISSING"
-  | "PURCHASE.STORE_THROWS";
+  | "PURCHASE.STORE_THROWS"
+  | "PURCHASE.STATEMENT_TIMEOUT";
 
 export interface RecordingPurchaseEligibilityStore {
   readonly calls: PurchaseTargetsInput[];
@@ -183,6 +184,9 @@ export function createRecordingPurchaseEligibilityStore(
         karaokeRefs: [...input.karaokeRefs],
       });
       if (fault === "PURCHASE.STORE_THROWS") throw new Error("synthetic purchase store failure");
+      // The one statement reached statement_timeout: the repository rethrows SQLSTATE 57014.
+      if (fault === "PURCHASE.STATEMENT_TIMEOUT")
+        throw Object.assign(new Error("synthetic purchase store failure"), { code: "57014" });
       if (fault === "FP.DB.INSIDE_STATEMENT") return { status: "unavailable" };
       if (fault === "PURCHASE.PROFILE_MISSING") return { status: "profile_missing" };
       return {

@@ -9,6 +9,7 @@ import {
   purchaseEligibilityResponseSchema,
 } from "@off-r39x/api-contract";
 import type { PrincipalStore, TokenVerifier } from "@off-r39x/auth";
+import { classifyDatabaseError } from "@off-r39x/db";
 import type { MiddlewareHandler } from "hono";
 import { type ApiEnvironment, ApiFailure } from "../failure.ts";
 import { requireCapability } from "../middleware/capability.ts";
@@ -77,7 +78,13 @@ export function createSelfOrdersRoutes(dependencies: SelfOrdersRouteDependencies
             requestedQuantity: item.requested_quantity,
           })),
           mounted,
-        );
+        ).catch((error: unknown) => {
+          // API-PUR-ELG-001 Safety: a result the database left undeterminable is the existing 503. A statement
+          // timeout (57014) is one here, although the shared classification answers it 500 (user decision).
+          if (classifyDatabaseError(error).kind === "statement_timeout")
+            throw new ApiFailure("DATABASE_TEMPORARY_FAILURE");
+          throw error;
+        });
         if (result.kind === "profile_missing") throw new ApiFailure("STATE_CONFLICT");
         if (result.kind === "database_unavailable")
           throw new ApiFailure("DATABASE_TEMPORARY_FAILURE");
