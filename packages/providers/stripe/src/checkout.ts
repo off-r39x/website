@@ -1,0 +1,213 @@
+import type {
+  CheckoutSessionRequest,
+  CheckoutSessionResult,
+  PaymentCheckoutCreator,
+} from "@off-r39x/application";
+import type Stripe from "stripe";
+import { client, type Logger } from "./client";
+import { invokeStripeWrite, runSameKeyWrite, type WriteDeps } from "./same-key-write";
+
+const REQUEST_KEYS = [
+  "attemptRef",
+  "cancelUrl",
+  "currency",
+  "expiresAt",
+  "idempotencyKey",
+  "lineItems",
+  "orderRef",
+  "successUrl",
+];
+const ITEM_KEYS = ["name", "quantity", "unitAmount"];
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const INVALID = { kind: "BLOCKED", errorCode: "INPUT_INVALID", invocations: 0 } as const;
+
+type Valid = {
+  readonly key: string;
+  readonly attemptRef: string;
+  readonly params: Stripe.Checkout.SessionCreateParams;
+};
+type Created = {
+  readonly sessionId: string;
+  readonly url: string;
+  readonly createdAt: number;
+  readonly expiresAt: number;
+  readonly amountTotal: number;
+  readonly currency: string;
+  readonly livemode: boolean;
+};
+
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+const hasKeys = (value: Record<string, unknown>, keys: string[]) =>
+  Object.keys(value).sort().join() === keys.join();
+const isInt = (value: unknown, min: number): value is number =>
+  typeof value === "number" && Number.isSafeInteger(value) && value >= min;
+const hasControl = (value: string) =>
+  [...value].some((c) => c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127);
+
+function urlOk(value: unknown, mode: "live" | "test"): value is string {
+  if (typeof value !== "string") return false;
+  try {
+    const url = new URL(value);
+    if (url.username || url.password) return false;
+    return (
+      url.protocol === "https:" ||
+      (mode === "test" &&
+        url.protocol === "http:" &&
+        ["localhost", "127.0.0.1"].includes(url.hostname))
+    );
+  } catch {
+    return false;
+  }
+}
+
+/** Validates and snapshots the request; every invocation sends this same frozen object (PAY-CHK-008). */
+function build(input: unknown, mode: "live" | "test"): Valid | null {
+  if (!isObject(input) || !hasKeys(input, REQUEST_KEYS)) return null;
+  const {
+    idempotencyKey,
+    orderRef,
+    attemptRef,
+    currency,
+    lineItems,
+    expiresAt,
+    successUrl,
+    cancelUrl,
+  } = input;
+  if (
+    typeof idempotencyKey !== "string" ||
+    !/^[\x21-\x7e]{1,255}$/.test(idempotencyKey) ||
+    typeof orderRef !== "string" ||
+    !UUID.test(orderRef) ||
+    typeof attemptRef !== "string" ||
+    !UUID.test(attemptRef) ||
+    typeof currency !== "string" ||
+    !/^[A-Z]{3}$/.test(currency) ||
+    !Array.isArray(lineItems) ||
+    lineItems.length < 1 ||
+    lineItems.length > 100 ||
+    !isInt(expiresAt, 1) ||
+    !urlOk(successUrl, mode) ||
+    !urlOk(cancelUrl, mode)
+  )
+    return null;
+  let total = 0;
+  const items: Stripe.Checkout.SessionCreateParams.LineItem[] = [];
+  for (const item of lineItems as unknown[]) {
+    if (!isObject(item) || !hasKeys(item, ITEM_KEYS)) return null;
+    const { name, unitAmount, quantity } = item;
+    if (
+      typeof name !== "string" ||
+      name.trim() === "" ||
+      name.length > 250 ||
+      hasControl(name) ||
+      !isInt(unitAmount, 0) ||
+      !isInt(quantity, 1)
+    )
+      return null;
+    total += unitAmount * quantity;
+    if (!Number.isSafeInteger(total)) return null;
+    items.push({
+      quantity,
+      price_data: {
+        currency: currency.toLowerCase(),
+        unit_amount: unitAmount,
+        product_data: { name },
+      },
+    });
+  }
+  // SPEC-070 §8: card only. API 2026-09-30.endive (stripe 23) replaced payment_method_types with
+  // allowed_payment_method_types on Checkout Session create.
+  const params: Stripe.Checkout.SessionCreateParams = {
+    mode: "payment",
+    allowed_payment_method_types: ["card"],
+    line_items: items,
+    expires_at: expiresAt,
+    success_url: successUrl,
+    cancel_url: cancelUrl,
+    client_reference_id: orderRef,
+    metadata: { order_ref: orderRef, checkout_attempt_ref: attemptRef },
+  };
+  return { key: idempotencyKey, attemptRef, params: structuredClone(params) };
+}
+
+function parseSession(
+  value: unknown,
+  mode: "live" | "test",
+): Created | "INVALID" | "MODE_MISMATCH" {
+  if (!isObject(value)) return "INVALID";
+  const { id, url, created, expires_at, amount_total, currency, livemode } = value;
+  if (
+    typeof id !== "string" ||
+    !/^cs_[A-Za-z0-9_]+$/.test(id) ||
+    !urlOk(url, "live") ||
+    !isInt(created, 1) ||
+    !isInt(expires_at, 1) ||
+    !isInt(amount_total, 0) ||
+    typeof currency !== "string" ||
+    !/^[a-z]{3}$/.test(currency) ||
+    typeof livemode !== "boolean"
+  )
+    return "INVALID";
+  if (livemode !== (mode === "live")) return "MODE_MISMATCH";
+  return {
+    sessionId: id,
+    url,
+    createdAt: created,
+    expiresAt: expires_at,
+    amountTotal: amount_total,
+    currency: currency.toUpperCase(),
+    livemode,
+  };
+}
+
+export function createStripeCheckoutCreator(
+  secret: string,
+  expectedMode: "live" | "test",
+  logger?: Logger,
+  transport?: typeof fetch,
+  deps: Partial<WriteDeps> = {},
+): PaymentCheckoutCreator {
+  if (expectedMode !== "live" && expectedMode !== "test") throw new Error("Invalid checkout mode");
+  const resolved: WriteDeps = {
+    now: deps.now ?? (() => performance.now()),
+    sleep: deps.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms))),
+    random: deps.random ?? Math.random,
+  };
+  return {
+    async createCheckoutSession(request: CheckoutSessionRequest): Promise<CheckoutSessionResult> {
+      let valid: Valid | null = null;
+      try {
+        valid = build(request, expectedMode);
+      } catch {
+        valid = null;
+      }
+      if (!valid) return INVALID;
+      const { key, attemptRef, params } = valid;
+      const send = (signal: AbortSignal) =>
+        client(secret, (url, init) =>
+          (transport ?? fetch)(url, {
+            ...init,
+            signal: init?.signal ? AbortSignal.any([signal, init.signal]) : signal,
+          }),
+        ).checkout.sessions.create(params, { idempotencyKey: key });
+      const result = await runSameKeyWrite<Created>({
+        invoke: (deadlineMs) =>
+          invokeStripeWrite(
+            send,
+            (value) => parseSession(value, expectedMode),
+            deadlineMs,
+            resolved.now,
+          ),
+        deps: resolved,
+        ...(logger ? { logger } : {}),
+        callEvent: "payment.checkout.provider_call",
+        targetType: "CHECKOUT_ATTEMPT",
+        targetRef: attemptRef,
+      });
+      if (result.kind === "SUCCEEDED")
+        return { kind: "SUCCEEDED", ...result.value, invocations: result.invocations };
+      return result;
+    },
+  };
+}
