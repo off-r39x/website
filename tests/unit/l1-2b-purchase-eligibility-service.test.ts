@@ -1,3 +1,4 @@
+import { purchaseEligibilityResponseSchema } from "@off-r39x/api-contract";
 import { describe, expect, it } from "vitest";
 import { evaluateOwnPurchaseEligibility } from "../../apps/api/src/api/services/index.ts";
 import {
@@ -357,4 +358,148 @@ describe("TC-API-005-203 a read that cannot decide is a failure, never a partial
       evaluateOwnPurchaseEligibility(store, SUBJECT, items, ALL_MOUNTED),
     ).rejects.toThrow("synthetic purchase store failure");
   });
+});
+
+// Review finding B: the response schema refuses a positive maximum beside a zero-maximum reason, so every
+// output of the domain judgement must satisfy it (the refine must not refuse a correct answer). The cases
+// walk rows that produce every reason, for each kind, mounted and not, and check the schema on the output.
+describe("TC-API-005-203 every output of the judgement satisfies the response schema (max 0 with NOT_PUBLIC, SALES_*, SOLD_OUT, SLOT_UNAVAILABLE, PAYMENT_WINDOW_TOO_SHORT)", () => {
+  type Out = { purchasable: boolean; reasons: string[]; maxPurchasableQuantity: number };
+  const accepted = (kinds: [string, string][], items: Out[]) =>
+    purchaseEligibilityResponseSchema.safeParse({
+      items: items.map((entry, position) => ({
+        kind: kinds[position]?.[0],
+        target_ref: kinds[position]?.[1],
+        purchasable: entry.purchasable,
+        reasons: entry.reasons,
+        max_purchasable_quantity: entry.maxPurchasableQuantity,
+      })),
+    }).success;
+
+  const stockVariants = [
+    {},
+    { salesNotStarted: true },
+    { salesClosed: true },
+    { saleControlState: "SUSPENDED" as const },
+    { capacity: 10, held: 10 },
+    { capacity: 10, held: 4, committed: 4 },
+    { capacity: 10, held: 9 },
+    { limit: 2, ownHeld: 1, ownCommitted: 1 },
+    { limit: 3, ownCommitted: 1 },
+    { salesNotStarted: true, capacity: 5, held: 5, limit: 1, ownHeld: 1 },
+    { salesClosed: true, saleControlState: "SUSPENDED" as const, limit: 1, ownCommitted: 1 },
+  ];
+  const slotStates = ["AVAILABLE", "HELD", "SOLD", "SALES_STOPPED"] as const;
+  const karaokeVariants = slotStates.flatMap((slotState) =>
+    [false, true].flatMap((paymentWindowTooShort) =>
+      [
+        {},
+        { ownActiveHoldCount: 1 },
+        { ownConfirmedReservationCount: 1 },
+        { salesClosed: true },
+      ].map((extra) => ({ slotState, paymentWindowTooShort, ...extra })),
+    ),
+  );
+
+  for (const mounted of [ALL_STOPPED, ALL_MOUNTED]) {
+    const label = mounted.ENTRY ? "mounted" : "not mounted";
+
+    it(`TC-API-005-203 ENTRY and GOODS, ${label}: every result is accepted by purchaseEligibilityResponseSchema, and the reasons occur`, async () => {
+      const seen = new Set<string>();
+      for (const [index, v] of stockVariants.entries()) {
+        for (const requested of [1, 2, 3]) {
+          const shared = {
+            saleControlState: v.saleControlState ?? ("ENABLED" as const),
+            salesNotStarted: v.salesNotStarted ?? false,
+            salesClosed: v.salesClosed ?? false,
+            purchaseLimit: v.limit ?? 4,
+            ownHeldQuantity: v.ownHeld ?? 0,
+            ownCommittedQuantity: v.ownCommitted ?? 0,
+          };
+          const store = createRecordingPurchaseEligibilityStore({
+            entries: [
+              entryRow({
+                ...shared,
+                salesCapacity: v.capacity ?? 10,
+                heldQuantity: v.held ?? 0,
+                committedQuantity: v.committed ?? 0,
+              }),
+            ],
+            goods: [
+              goodsRow({
+                ...shared,
+                inventory: {
+                  saleableCapacity: v.capacity ?? 10,
+                  heldQuantity: v.held ?? 0,
+                  committedQuantity: v.committed ?? 0,
+                },
+              }),
+            ],
+          });
+          const items = ok(
+            await evaluateOwnPurchaseEligibility(
+              store,
+              SUBJECT,
+              [item("ENTRY", ENTRY_REF, requested), item("GOODS", GOODS_REF, requested)],
+              mounted,
+            ),
+          );
+          for (const entry of items) for (const reason of entry.reasons) seen.add(reason);
+          expect(
+            accepted(
+              [
+                ["ENTRY", ENTRY_REF],
+                ["GOODS", GOODS_REF],
+              ],
+              items,
+            ),
+            `variant ${index} requested ${requested} ${JSON.stringify(items)}`,
+          ).toBe(true);
+        }
+      }
+      for (const reason of [
+        "SALES_NOT_STARTED",
+        "SALES_CLOSED",
+        "SALES_STOPPED",
+        "SOLD_OUT",
+        "INSUFFICIENT_QUANTITY",
+        "PURCHASE_LIMIT_EXCEEDED",
+      ])
+        expect(seen.has(reason), reason).toBe(true);
+    });
+
+    it(`TC-API-005-203 KARAOKE, ${label}: every Slot state, payment window and own count gives a result the schema accepts, and a missing ref too`, async () => {
+      const seen = new Set<string>();
+      for (const [index, variant] of karaokeVariants.entries()) {
+        const store = createRecordingPurchaseEligibilityStore({ karaoke: [karaokeRow(variant)] });
+        const items = ok(
+          await evaluateOwnPurchaseEligibility(
+            store,
+            SUBJECT,
+            [item("KARAOKE", KARAOKE_REF), item("KARAOKE", MISSING_REF)],
+            mounted,
+          ),
+        );
+        for (const entry of items) for (const reason of entry.reasons) seen.add(reason);
+        expect(
+          accepted(
+            [
+              ["KARAOKE", KARAOKE_REF],
+              ["KARAOKE", MISSING_REF],
+            ],
+            items,
+          ),
+          `variant ${index} ${JSON.stringify(items)}`,
+        ).toBe(true);
+      }
+      for (const reason of [
+        "NOT_PUBLIC_OR_NOT_FOUND",
+        "SALES_STOPPED",
+        "SLOT_UNAVAILABLE",
+        "PAYMENT_WINDOW_TOO_SHORT",
+        "PURCHASE_LIMIT_EXCEEDED",
+      ])
+        expect(seen.has(reason), reason).toBe(true);
+    });
+  }
 });

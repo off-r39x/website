@@ -312,3 +312,19 @@ describe("TC-API-005-209 errors carry no details and the responses are not cache
     }
   });
 });
+
+describe("TC-API-005-209 a foreign Origin is refused before anything is read (SPEC-140 §29.2, SEC-API-029)", () => {
+  it("TC-API-005-209 an Origin that is not the configured one is 403 AUTHORIZATION_DENIED with details null, and neither the Principal source nor the store is called", async () => {
+    for (const origin of ["https://evil.example.com", "null", "http://web.example.test"]) {
+      const r = eligibilityRig();
+      const res = await r.post(mixedBody(), { Origin: origin });
+      expect(res.status, origin).toBe(403);
+      const error = await errorOf(res);
+      expect(error.code, origin).toBe("AUTHORIZATION_DENIED");
+      expect(error.details, origin).toBeNull();
+      expect(res.headers.get("Access-Control-Allow-Origin"), origin).toBeNull();
+      expect(r.principalReads(), origin).toBe(0);
+      expect(r.store.calls, origin).toEqual([]);
+    }
+  });
+});

@@ -16,7 +16,11 @@ import {
   createVerificationGate,
 } from "./rate-limit.ts";
 import { errorFromException, errorResponse } from "./respond.ts";
-import { assertMountedAuthRoutes, assertMountedRoutesClassified } from "./routes.ts";
+import {
+  assertMountedAuthRoutes,
+  assertMountedRoutesClassified,
+  isReadOnlyPostOperation,
+} from "./routes.ts";
 import { mountRpcRoutes } from "./rpc.ts";
 import type { ErrorCode } from "./schemas/common.ts";
 import type {
@@ -167,7 +171,12 @@ export function createApp(dependencies: AppDependencies) {
       );
       return c.body(null, 204);
     }
-    if (!["GET", "HEAD"].includes(c.req.method)) {
+    // SPEC-140 section 29.2 applies to state-changing requests; a read that takes POST is not one (SEC-API-029).
+    // A present Origin that does not match is still refused above.
+    if (
+      !["GET", "HEAD"].includes(c.req.method) &&
+      !isReadOnlyPostOperation(c.req.method, c.req.path)
+    ) {
       if (
         requestOrigin !== origin ||
         (c.req.header("Sec-Fetch-Site") &&

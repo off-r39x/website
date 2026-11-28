@@ -4499,6 +4499,8 @@
     {
       "rule_id": "SEC-API-029",
       "code_paths": [
+        "apps/api/src/api/app.ts",
+        "apps/api/src/api/routes.ts",
         "apps/web/src/mock/backend/mock-api.ts",
         "apps/web/src/features/purchase/eligibility-model.ts",
         "apps/web/src/features/purchase/read-eligibility.ts",
@@ -4518,6 +4520,7 @@
         "apps/api/src/api/routes/self-orders.ts"
       ],
       "test_case_ids": [
+        "TC-API-005-204",
         "TC-PG-CRT-001-105",
         "TC-PG-CRT-001-625",
         "TC-PG-CRT-001-626",

@@ -206,6 +206,13 @@ export function createRouteClassifier(routes: readonly RouteRegistration[]): Rou
 }
 export const classifyRequest: RouteClassifier = createRouteClassifier(ROUTES);
 
+/** SEC-API-029: Operations that take POST but only read, so the state-changing Origin check does not apply. */
+const READ_ONLY_POST_OPERATIONS: ReadonlySet<string> = new Set(["API-PUR-ELG-001"]);
+export function isReadOnlyPostOperation(method: string, path: string): boolean {
+  const operationId = method === "POST" ? classifyRequest(method, path)?.operationId : null;
+  return operationId != null && READ_ONLY_POST_OPERATIONS.has(operationId);
+}
+
 export interface MountedRoute {
   readonly method: string;
   readonly path: string;

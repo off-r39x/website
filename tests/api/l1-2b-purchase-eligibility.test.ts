@@ -703,3 +703,103 @@ describe("TC-API-005-206 Cache-Control: private, no-store on every response of t
     ]);
   });
 });
+
+// Review finding A (SPEC-140 SEC-API-029, §29.2): a bulk eligibility POST is not a mutation, so it takes the
+// Origin and Fetch Metadata treatment of a GET reference Operation, not that of a state-changing request.
+describe("TC-API-005-204 Origin and Fetch Metadata are those of a reference Operation (SEC-API-029, §29.2)", () => {
+  const json = { "Content-Type": "application/json" };
+  const sendNoOrigin = (r: ReturnType<typeof eligibilityRig>, extra: Record<string, string> = {}) =>
+    r.send(ELIGIBILITY_PATH, {
+      method: "POST",
+      headers: { ...bearer, ...json, ...extra },
+      body: JSON.stringify(mixedBody()),
+    });
+
+  it("TC-API-005-204 a valid Bearer request with no Origin is 200 and reads the store once for the verified subject", async () => {
+    const r = eligibilityRig();
+    const res = await sendNoOrigin(r);
+    expect(res.status).toBe(200);
+    expect((await res.json()).data.items).toHaveLength(4);
+    expect(r.store.calls).toHaveLength(1);
+    expect(r.store.calls[0]?.authSubject).toBe(SUBJECT);
+  });
+
+  it("TC-API-005-204 with no Origin, authentication and the body are still checked: no Authorization is 401, an invalid body is 400, and the store is not read", async () => {
+    const guest = eligibilityRig();
+    const noAuth = await guest.send(ELIGIBILITY_PATH, {
+      method: "POST",
+      headers: json,
+      body: JSON.stringify(mixedBody()),
+    });
+    expect(noAuth.status).toBe(401);
+    expect((await errorOf(noAuth)).code).toBe("AUTHENTICATION_REQUIRED");
+    expect(guest.store.calls).toEqual([]);
+
+    const bad = eligibilityRig();
+    const res = await bad.send(ELIGIBILITY_PATH, {
+      method: "POST",
+      headers: { ...bearer, ...json },
+      body: JSON.stringify({}),
+    });
+    expect(res.status).toBe(400);
+    expect((await errorOf(res)).code).toBe("VALIDATION_FAILED");
+    expect(bad.store.calls).toEqual([]);
+  });
+
+  it("TC-API-005-204 with no Origin, a Principal that is not allowed is still refused (unverified Email 403, no Profile 409) and the store is not read", async () => {
+    for (const [kind, status, code] of [
+      ["unverified", 403, "EMAIL_VERIFICATION_REQUIRED"],
+      ["no_profile", 409, "STATE_CONFLICT"],
+    ] as const) {
+      const r = eligibilityRig({ principal: () => principalRow(kind) });
+      const res = await sendNoOrigin(r);
+      expect(res.status, kind).toBe(status);
+      expect((await errorOf(res)).code, kind).toBe(code);
+      expect(r.store.calls, kind).toEqual([]);
+    }
+  });
+
+  it("TC-API-005-204 an Origin that is not the configured one is 403 AUTHORIZATION_DENIED before authentication, and the store and the Principal source are not called", async () => {
+    for (const origin of ["https://evil.example.com", `${WEB}/`, WEB.toUpperCase()]) {
+      const r = eligibilityRig();
+      const res = await sendNoOrigin(r, { Origin: origin });
+      expect(res.status, origin).toBe(403);
+      expect((await errorOf(res)).code, origin).toBe("AUTHORIZATION_DENIED");
+      expect(r.principalReads(), origin).toBe(0);
+      expect(r.store.calls, origin).toEqual([]);
+    }
+  });
+
+  it("TC-API-005-204 Sec-Fetch-Site is not checked, as for a GET reference Operation: cross-site with the configured Origin, and with no Origin, is 200", async () => {
+    for (const extra of [
+      { Origin: WEB, "Sec-Fetch-Site": "cross-site" },
+      { "Sec-Fetch-Site": "cross-site" },
+      { Origin: WEB, "Sec-Fetch-Site": "none" },
+    ]) {
+      const r = eligibilityRig();
+      const res = await sendNoOrigin(r, extra);
+      expect(res.status, JSON.stringify(extra)).toBe(200);
+      expect(r.store.calls, JSON.stringify(extra)).toHaveLength(1);
+    }
+  });
+
+  it("TC-API-005-204 regression: PATCH /api/v1/self/profile and POST /api/v1/self/profile/provision with no Origin are still 403 AUTHORIZATION_DENIED, and so is a cross-site Origin-matched PATCH", async () => {
+    const attempts: [string, string, Record<string, string>][] = [
+      ["PATCH", "/api/v1/self/profile", {}],
+      ["POST", "/api/v1/self/profile/provision", {}],
+      ["PATCH", "/api/v1/self/profile", { Origin: WEB, "Sec-Fetch-Site": "cross-site" }],
+    ];
+    for (const [method, path, extra] of attempts) {
+      const r = eligibilityRig();
+      const res = await r.send(path, {
+        method,
+        headers: { ...bearer, ...json, ...extra },
+        body: "{}",
+      });
+      expect(res.status, `${method} ${path} ${JSON.stringify(extra)}`).toBe(403);
+      expect((await errorOf(res)).code).toBe("AUTHORIZATION_DENIED");
+      expect(r.principalReads()).toBe(0);
+      expect(r.store.calls).toEqual([]);
+    }
+  });
+});

@@ -278,6 +278,83 @@ describe("TC-API-005-202 the API-PUR-ELG-001 response schema (SPEC-110 §28 Resp
       );
   });
 
+  // Review finding B (SPEC-110 API-PUR-ELG-001 Reasons): the max is 0 for a target that is not public or
+  // not found, and while it cannot be purchased now. SOLD_OUT, SLOT_UNAVAILABLE and PAYMENT_WINDOW_TOO_SHORT
+  // are 0 in packages/domain's evaluatePurchaseEligibility in every case, so they are in the same set.
+  // INSUFFICIENT_QUANTITY and PURCHASE_LIMIT_EXCEEDED can come with a positive max (a smaller quantity).
+  const ZERO_MAX_REASONS = [
+    "NOT_PUBLIC_OR_NOT_FOUND",
+    "SALES_NOT_STARTED",
+    "SALES_CLOSED",
+    "SALES_STOPPED",
+    "SOLD_OUT",
+    "SLOT_UNAVAILABLE",
+    "PAYMENT_WINDOW_TOO_SHORT",
+  ] as const;
+  const POSITIVE_MAX_REASONS = ["INSUFFICIENT_QUANTITY", "PURCHASE_LIMIT_EXCEEDED"] as const;
+
+  it.each(ZERO_MAX_REASONS)(
+    "TC-API-005-202 refuses a maximum of 1 on an item whose reasons include %s, and accepts 0",
+    (reason) => {
+      expect(accepts(response([outItem({ reasons: [reason], max_purchasable_quantity: 1 })]))).toBe(
+        false,
+      );
+      expect(accepts(response([outItem({ reasons: [reason], max_purchasable_quantity: 0 })]))).toBe(
+        true,
+      );
+    },
+  );
+
+  it("TC-API-005-202 refuses a positive maximum when a zero-maximum reason is one of several reasons, on any kind", () => {
+    for (const kind of ["ENTRY", "GOODS", "KARAOKE"])
+      for (const reasons of [
+        ["SALES_STOPPED", "PURCHASE_LIMIT_EXCEEDED"],
+        ["SOLD_OUT", "PURCHASE_LIMIT_EXCEEDED"],
+        ["INSUFFICIENT_QUANTITY", "PURCHASE_LIMIT_EXCEEDED", "SLOT_UNAVAILABLE"],
+        ["SALES_NOT_STARTED", "SALES_STOPPED", "INSUFFICIENT_QUANTITY"],
+      ])
+        expect(
+          accepts(response([outItem({ kind, reasons, max_purchasable_quantity: 1 })])),
+          `${kind} ${reasons.join(",")}`,
+        ).toBe(false);
+  });
+
+  it("TC-API-005-202 refuses a positive maximum with a zero-maximum reason in a later item (every item is checked)", () => {
+    expect(
+      accepts(
+        response([
+          outItem({ purchasable: true, reasons: [], max_purchasable_quantity: 4 }),
+          outItem({ target_ref: REF_B, reasons: ["SALES_CLOSED"], max_purchasable_quantity: 2 }),
+        ]),
+      ),
+    ).toBe(false);
+  });
+
+  it.each(POSITIVE_MAX_REASONS)(
+    "TC-API-005-202 still accepts a positive maximum on an item whose only reason is %s",
+    (reason) => {
+      expect(accepts(response([outItem({ reasons: [reason], max_purchasable_quantity: 3 })]))).toBe(
+        true,
+      );
+      expect(accepts(response([outItem({ reasons: [reason], max_purchasable_quantity: 0 })]))).toBe(
+        true,
+      );
+    },
+  );
+
+  it("TC-API-005-202 accepts a positive maximum with INSUFFICIENT_QUANTITY and PURCHASE_LIMIT_EXCEEDED together", () => {
+    expect(
+      accepts(
+        response([
+          outItem({
+            reasons: ["INSUFFICIENT_QUANTITY", "PURCHASE_LIMIT_EXCEEDED"],
+            max_purchasable_quantity: 2,
+          }),
+        ]),
+      ),
+    ).toBe(true);
+  });
+
   it("TC-API-005-202 refuses an upper-case or non-canonical target_ref and an unknown kind", () => {
     for (const target of [REF_UPPER, "00000000-0000-0000-0000-000000000000", "not-a-uuid"])
       expect(accepts(response([outItem({ target_ref: target })])), target).toBe(false);

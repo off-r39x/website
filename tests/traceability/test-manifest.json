@@ -35964,7 +35964,8 @@
       "expected_domain_postconditions": [
         "An item is a strict { kind, target_ref, purchasable, reasons, max_purchasable_quantity }; a counter, a limit, an own count, an Internal ID or a Profile reference as an extra key (item or top level) and a missing key are refused",
         "reasons are the nine SPEC-110 codes, in their order, without duplicates; an unknown code, a duplicate and a wrong order are refused; purchasable is true exactly when reasons is empty; NOT_PUBLIC_OR_NOT_FOUND is refused together with another reason",
-        "max_purchasable_quantity is an integer from 0 to 2147483647 (a KARAOKE item 0 or 1); target_ref is a lower-case canonical UUID; items has 1 to 50 entries"
+        "max_purchasable_quantity is an integer from 0 to 2147483647 (a KARAOKE item 0 or 1); target_ref is a lower-case canonical UUID; items has 1 to 50 entries",
+        "max_purchasable_quantity is 0 on an item whose reasons include NOT_PUBLIC_OR_NOT_FOUND, SALES_NOT_STARTED, SALES_CLOSED, SALES_STOPPED, SOLD_OUT, SLOT_UNAVAILABLE or PAYMENT_WINDOW_TOO_SHORT (a 1 is refused, also beside other reasons, on any kind and in any item); INSUFFICIENT_QUANTITY and PURCHASE_LIMIT_EXCEEDED still allow a positive maximum"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -35990,7 +35991,8 @@
         "The store is read exactly once with the verified subject and the refs split by kind (empty arrays for the others); the result keeps the input order across kinds; a ref with no row (unknown, or of another kind) is NOT_PUBLIC_OR_NOT_FOUND with a maximum of 0; every item has the five fields only",
         "With no kind mounted every existing target has SALES_STOPPED and a maximum of 0 (UCR-110-004); the flag is per kind; with a kind mounted an in-period ENABLED target with stock is purchasable with max = min(remaining, limit - own held - own committed) (Goods through its Inventory, Karaoke 0 or 1)",
         "The database period flags and the Sale Control State remain reasons when mounted; the Purchase Limit counts the Profile's own HELD / COMMITTED (Karaoke: ACTIVE Holds and confirmed Reservations) and another Profile's consumption acts only through the counters",
-        "A store that is unavailable, a missing Profile and a Goods row without an Inventory row are database_unavailable, profile_missing and undeterminable (no item of any kind is returned); a store that throws makes the service throw"
+        "A store that is unavailable, a missing Profile and a Goods row without an Inventory row are database_unavailable, profile_missing and undeterminable (no item of any kind is returned); a store that throws makes the service throw",
+        "Every result of the service, over ENTRY, GOODS and KARAOKE rows that produce each reason (mounted and not, requested 1 to 3, every Slot state and payment window), is accepted by purchaseEligibilityResponseSchema, so the max-is-0 refinement refuses no correct answer"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -36016,7 +36018,8 @@
         "200 is { data: { items }, meta: { request_id } } in the input order with target_ref in lower case and X-Request-Id equal to meta.request_id; the store is read once with the verified subject; Staff and Administrator are asked as themselves; an Idempotency-Key is not used (two requests, two reads, no replay)",
         "Order of checks: no token and an invalid token are 401, an unverified Email is 403 EMAIL_VERIFICATION_REQUIRED (the Profile is not looked at), a verified Email with no Business Profile is 409 STATE_CONFLICT (details null, not retryable, nothing provisioned, security event BUSINESS_PROFILE_UNRESOLVED recorded), an inconsistent directory row is 409 CONSISTENCY_REVIEW_REQUIRED; each is decided before the body and before the store",
         "A Guest's invalid body is 401, an authenticated invalid body is 400 VALIDATION_FAILED (details null); a malformed or duplicate-key body is 400 MALFORMED_REQUEST, a wrong media type 415, a body above 64 KiB 413; client authority fields are 400; none reads the store",
-        "A missing dependency is 503 TEMPORARY_UNAVAILABLE before the Principal source; an unavailable store is 503 DATABASE_TEMPORARY_FAILURE (retryable); a Profile missing at the store is 409 STATE_CONFLICT; a Goods row without Inventory is 503 TEMPORARY_UNAVAILABLE for the whole request; a throwing store is 500 INTERNAL_ERROR; none has a data member"
+        "A missing dependency is 503 TEMPORARY_UNAVAILABLE before the Principal source; an unavailable store is 503 DATABASE_TEMPORARY_FAILURE (retryable); a Profile missing at the store is 409 STATE_CONFLICT; a Goods row without Inventory is 503 TEMPORARY_UNAVAILABLE for the whole request; a throwing store is 500 INTERNAL_ERROR; none has a data member",
+        "Origin and Fetch Metadata are those of a reference Operation (SEC-API-029, SPEC-140 §29.2): a valid Bearer request with no Origin is 200; authentication, Principal, Profile and body checks still apply without an Origin; an Origin that is not the configured one is 403 AUTHORIZATION_DENIED before authentication with no Principal or store read; Sec-Fetch-Site is not checked (cross-site with the configured Origin, or with no Origin, is 200); PATCH /api/v1/self/profile and POST /api/v1/self/profile/provision with no Origin remain 403 AUTHORIZATION_DENIED"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -36146,11 +36149,12 @@
       "clock_instant": null,
       "concurrency_seed": null,
       "fault_points": ["FP.DB.INSIDE_STATEMENT"],
-      "expected_http": [200, 400, 401, 409, 503],
+      "expected_http": [200, 400, 401, 403, 409, 503],
       "expected_domain_postconditions": [
         "profile_ref, customer_profile_id, auth_subject, unit_price and owner in the body (top level or item) are 400 VALIDATION_FAILED without a store read; the store is only called with the verified subject whatever the query and headers say, also for Staff and Administrator",
         "An item has the five allowlisted keys only: no counter, capacity, limit, own count, Internal ID or other Profile's data, also when the store row carries extra fields; the answer for a busy counter has the same shape",
-        "Errors 409, 400 and 503 have details null; 200, 401 and 409 are private, no-store without Etag, Last-Modified or Expires"
+        "Errors 409, 400 and 503 have details null; 200, 401 and 409 are private, no-store without Etag, Last-Modified or Expires",
+        "An Origin that is not the configured one (a foreign host, the string null, another scheme) is 403 AUTHORIZATION_DENIED with details null and no Access-Control-Allow-Origin; neither the Principal source nor the store is called"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],

@@ -39,6 +39,17 @@ const reasonsSchema = z
     ),
   );
 
+/** SPEC-110 API-PUR-ELG-001 Reasons: an item with one of these cannot be bought now, so its maximum is 0. */
+const ZERO_MAX_REASONS: ReadonlySet<string> = new Set([
+  "NOT_PUBLIC_OR_NOT_FOUND",
+  "SALES_NOT_STARTED",
+  "SALES_CLOSED",
+  "SALES_STOPPED",
+  "SOLD_OUT",
+  "SLOT_UNAVAILABLE",
+  "PAYMENT_WINDOW_TOO_SHORT",
+]);
+
 const responseItemSchema = z
   .strictObject({
     kind: kindSchema,
@@ -49,7 +60,12 @@ const responseItemSchema = z
   })
   .refine((item) => item.purchasable === (item.reasons.length === 0))
   .refine((item) => !item.reasons.includes("NOT_PUBLIC_OR_NOT_FOUND") || item.reasons.length === 1)
-  .refine((item) => item.kind !== "KARAOKE" || item.max_purchasable_quantity <= 1);
+  .refine((item) => item.kind !== "KARAOKE" || item.max_purchasable_quantity <= 1)
+  .refine(
+    (item) =>
+      item.max_purchasable_quantity === 0 ||
+      !item.reasons.some((reason) => ZERO_MAX_REASONS.has(reason)),
+  );
 
 export const purchaseEligibilityResponseSchema = z.strictObject({
   items: z.array(responseItemSchema).min(1).max(50),
