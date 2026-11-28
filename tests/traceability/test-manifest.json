@@ -16754,7 +16754,7 @@
       "expected_domain_postconditions": [
         "@off-r39x/db/schema exports exactly app and the fourteen table declarations (announcements, auditEvents, businessProfiles, entryTicketOfferings, events, faqItems, goods, goodsInventory, idempotencyRecords, karaokeExclusiveScopes, karaokeSalesConfigurations, karaokeSlots, roleAssignments, sponsorLogos) with no helper leaking through the barrel",
         "The app schema object and both tables use the schema name app",
-        "@off-r39x/db root exports exactly the 20 runtime names (including createPublicContentRepository from PR-L2-3, createCurrentProfileRepository from PR-L2-1a, classifyDatabaseError, DatabaseUnavailableError and isDatabaseUnavailableCode from PR-S0-3a, and isDatabaseTemporaryFailure and typeDirectQueryFailure from the PR #66 round 6 follow-up) and does not export the schema"
+        "@off-r39x/db root exports exactly the 23 runtime names (including createPurchaseEligibilityRepository from PR-L1-2b-1, enqueueNotificationRequest and openConsistencyReviewCase from PR-L1-1c, createPublicContentRepository from PR-L2-3, createCurrentProfileRepository from PR-L2-1a, classifyDatabaseError, DatabaseUnavailableError and isDatabaseUnavailableCode from PR-S0-3a, and isDatabaseTemporaryFailure and typeDirectQueryFailure from the PR #66 round 6 follow-up) and does not export the schema"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -35889,6 +35889,48 @@
       "expected_observability": [],
       "sensitivity_class": "synthetic",
       "critical": true
+    },
+    {
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-PUR-ELG-001"],
+      "db_constraint_names": [],
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": ["FP.DB.INSIDE_STATEMENT"],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "ENTRY: the Profile's own HELD and COMMITTED Allocation quantities are summed apart, by state; RELEASED, another Profile's and another Offering's Allocations are not counted; a HELD Allocation past its time is counted; COMMITTED stays counted after the Order is CANCELED / EXPIRED, with its Entry Ticket CANCELED and a succeeded full Refund",
+        "GOODS: the same, including a COMMITTED Allocation under a CANCELED Goods Order Item; the Inventory counters are returned; a Goods row without an Inventory row has inventory null",
+        "KARAOKE: ACTIVE Holds are counted (also past hold_expires_at), COMMITTED / RELEASED / EXPIRED Holds are not, CONFIRMED and CANCELED Reservations both are, and another Profile's and another Sales Configuration's Slots are not; the Slot state and the control state are returned as stored; paymentWindowTooShort is false before usage_end minus 30 minutes and true from then on",
+        "Sale period flags (not started / closed) are judged on the database clock in timestamptz for all three kinds, microseconds kept; SUSPENDED is reported; unknown refs and refs of another kind have no row; an unknown Auth Subject is profile_missing; no row carries an Internal ID",
+        "Auxiliary static check on a stand-in pool: exactly one query, no connect(), no BEGIN / SET TRANSACTION, no row lock clause, no write, values bound; 57P01 and a refused connection are unavailable; 22003 is rethrown"
+      ],
+      "expected_db_postconditions": [
+        "The read leaves the rows of the sales tables unchanged (checked on entry_ticket_offerings)"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true,
+      "test_case_id": "TC-API-005-207",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "TST-API-005",
+        "API-PUR-ELG-001",
+        "BR-SAL-003",
+        "BR-SAL-004",
+        "BR-SAL-006",
+        "DB-ENT-003",
+        "BR-GDS-003",
+        "BR-KRK-010",
+        "KRK-CAN-014",
+        "DEV-DB-008",
+        "TST-GEN-004",
+        "SEC-API-029"
+      ],
+      "preconditions": "Real PostgreSQL 17 (TEST_DATABASE_URL, TEST_DATABASE_CA, own database per file); migrations applied; synthetic rows inserted by the setup identity; reads run as app_api_runtime over verified TLS; fails, never skips, without the settings; rows are positioned relative to the database and test clocks by hours or days (and, for the microsecond case, by years); the runtime role's SELECT on the six consumption tables (orders, entry_sales_allocations, goods_order_items, goods_sales_allocations, karaoke_holds, karaoke_reservations) is granted by migration 0011 (the separate permission PR, OI-1); a stand-in pool is used only for the auxiliary one-statement and failure-classification checks"
     }
   ]
 }
