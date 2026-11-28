@@ -638,12 +638,12 @@ The following application event names are canonical minimum emission points for 
 |---|---|---:|---|
 | `review_lifecycle_action` | `OPEN\|RECURRENCE\|DEDUPE\|RESOLVE` | Yes（本eventだけ） | `OBS-REC-005` |
 
-**OBS-REC-005:** `review_lifecycle_action` は、Caseを記録したtransactionの中で判定できる次の条件で決める。
+**OBS-REC-005:** `review_lifecycle_action` は、Caseを記録したtransactionの中（`23505` でabortした収束では `REL-DB-002` の再読込）で判定できる次の条件で決める。
 
 - `OPEN`: 新しいCaseをINSERTした場合のうち、`RECURRENCE` に当たらないもの。
 - `RECURRENCE`: 新しいCaseをINSERTし、そのCaseの `cause_discriminator` がresolve後の再発（`SPEC-150` `REL-REC-013`）を表す場合。`AUTH_PROFILE_RELATION_INCONSISTENT` では、`REL-REC-016` の `epoch-<n>` が `n ≥ 2` のとき（0件を観測した文と同じsnapshotで、同じ `auth_subject` のresolved Caseが1件以上あった）とする。`SPEC-150` が `cause_discriminator` に再発の判定を含めて定めていないreasonでは、新しいCaseは `OPEN` とする。
 - `DEDUPE`: 同じ `dedupe_key` の既存Caseへ収束した場合（`SPEC-100` `DB-XFN-002`、`SPEC-150` `REL-REC-007`）。既存Caseがunresolvedかresolvedかを問わない（`REL-AUTH-009` のresolveとの競合を含む）。`consistency_review_ref` は既存Caseを指す（`OBS-REC-004`）。既存Caseのresolve状態を表す項目は設けない（Caseの行で確認する）。
-- `RESOLVE`: Caseの `resolved_at` を設定した場合（`REL-REC-011`、`REL-REC-012`。`AUTH_PROFILE_RELATION_INCONSISTENT` では `API-ADM-REC-007` と `REL-REC-017`）。resolveの条件を満たさずCaseを変更しなかった場合は出力しない。
+- `RESOLVE`: Caseの `resolved_at` を設定した場合（`REL-REC-011`、`REL-REC-012`。`AUTH_PROFILE_RELATION_INCONSISTENT` では `API-ADM-REC-007` と `REL-REC-017`）。resolveの条件を満たさずCaseを変更しなかった場合は出力しない。既にresolvedのCaseへのreplay（`API-ADM-REC-007` の200 existing result）も `resolved_at` を設定しないため出力しない。
 
 **OBS-REC-006:** 値ごとの共通項目を次とする。
 
@@ -654,13 +654,13 @@ The following application event names are canonical minimum emission points for 
 | `DEDUPE` | `ERROR` | `NOOP` | `CONSISTENCY_FAILURE` |
 | `RESOLVE` | `INFO` | `SUCCESS` | `SUCCESS` |
 
-- 本eventの `result` はCaseの記録（lifecycleの変化または既存Caseへの収束）の結果を表し、`failure_class` は記録した不整合の分類を表す。`OPEN` / `RECURRENCE` の `result=SUCCESS` と `failure_class=CONSISTENCY_FAILURE` の組合せはこの定義による（§15の「`result=SUCCESS` では `failure_class=SUCCESS` としてよい」は許可であり、`OPEN` / `RECURRENCE` ではこの組合せを用いない）。
-- `DEDUPE` は、同じ不整合が続いていることの観測であり、§17の `CONSISTENCY_FAILURE` として `ERROR` とする。
+- 本eventの `result` はCaseの記録（lifecycleの変化または既存Caseへの収束）の結果を表し、`failure_class` は記録した不整合の分類を表す。`OPEN` / `RECURRENCE` の `result=SUCCESS` と `failure_class=CONSISTENCY_FAILURE` の組合せはこの定義による（§15の「`result=SUCCESS` では `failure_class=SUCCESS` としてよい」は許可であり、`OPEN` / `RECURRENCE` では `failure_class=SUCCESS` を用いない）。
+- `DEDUPE` は、同じ不整合が続いていることの観測であり、§17の `CONSISTENCY_FAILURE` として `ERROR` とする。`REL-AUTH-009` が既存Caseへの収束をknown idempotent duplicateとして扱うことはDB上の分類（`REL-DB-002`）であり、§17の `INFO`（Conflict Loser / idempotent convergence）には当たらない。
 - 全ての値で、`error_code` はCaseのreason code（`SPEC-150` §43）、`target_type` は `CONSISTENCY_REVIEW`、`target_ref` と `consistency_review_ref` はCaseのPublic Reference（同じ値）とする。Caseのprimary targetは本eventに含めず、Caseの行で確認する。
 - `operation_id`、`operation_execution_id`、`request_id` は、Caseを記録したoperationのもの（§8、§9）とする。`RESOLVE` は、resolveしたRecoveryの `recovery_execution_id` を持つ（§13）。
 - 本eventはoperation終了eventではなく、`http.request.completed` 等のoperation終了eventを置き換えない。本eventはApplication Logであり、§37が要求するAudit Eventを置き換えない（`OBS-GEN-004`）。§48により全ての値をsamplingしない。
 
-**OBS-REC-007:** 本eventは、Caseを記録したtransactionのCOMMITの成功を確認した後にだけ、1回の記録につき1件出力する。
+**OBS-REC-007:** 本eventは、Caseの記録が確定した後にだけ、1回の記録または収束につき1件出力する。確定とは、Caseを記録したtransactionのCOMMITの成功を確認したこと、または `REL-AUTH-009` の `23505` でabortした収束では `REL-DB-002` の再読込で既存Caseを確認したことをいう。
 
 - COMMITの成否が不明な場合（`UNKNOWN_RESULT`、`SPEC-150` `REL-DB-006`）は出力せず、`OBS-DB-004` の `reliability.unknown_result.opened` を出力する。その後の照合で新しいtransactionが既存Caseへ収束した場合は、そのtransactionの `DEDUPE` として出力する。
 - rollbackしてretryしたattemptでは出力しない。retryの後にCOMMITしたattemptの記録だけを出力する。
@@ -2071,7 +2071,7 @@ Implementation MUST satisfy all of the following.
 68. Canonical explicit Recovery commands（`API-ADM-REC-003〜007`）および将来Canonical化されるRecovery commandは、同じAudit / Log contractを自動的に継承する。
 69. `INV-010-01〜10` and relevant `FR-*`,`BR-*`,`DI-030-*`,`AR-*`,`PAY-*`,`TQR-*`,`KRK-*`,`DB-*`,`API-*`,`EML-*`,`ADM-*`,`STF-*`,`OPS-*`,`SEC-*`,`REL-*` are traceable through §57–58.
 70. No unresolved implementation-choice placeholder remains in the normative contract.
-71. `consistency_review.lifecycle.changed` carries `review_lifecycle_action` (`OPEN`/`RECURRENCE`/`DEDUPE`/`RESOLVE`) with the level, result, failure class, Case reference and actor of `OBS-REC-005`〜`OBS-REC-008`; it is emitted only after the Case transaction's COMMIT is confirmed, never for an unknown COMMIT or a rolled-back attempt, and never contains a raw Auth Subject, a `dedupe_key` or an Internal ID. The `REL-AUTH-009` path that retries to `200`/`201` emits no dedicated event (`OBS-REC-009`).
+71. `consistency_review.lifecycle.changed` carries `review_lifecycle_action` (`OPEN`/`RECURRENCE`/`DEDUPE`/`RESOLVE`) with the level, result, failure class, Case reference and actor of `OBS-REC-005`〜`OBS-REC-008`; it is emitted only after the Case transaction's COMMIT is confirmed (or, for a `23505`-aborted convergence under `REL-AUTH-009`, after the existing Case is re-read), never for an unknown COMMIT or an attempt that is rolled back and retried, and never contains a raw Auth Subject, a `dedupe_key` or its fingerprint, the Case `details` or an Internal ID. The `REL-AUTH-009` path that retries to `200`/`201` emits no dedicated event (`OBS-REC-009`).
 
 ---
 
@@ -2098,7 +2098,7 @@ Canonical化済みのRecovery command（`API-ADM-REC-003〜007`）は、本書�
 - 理由: 実装は本eventでopenとdedupeを区別する必要があり（`OBS-REC-004`）、logのschemaはallowlist（§49、`SPEC-170` `TST-OBS-001`）なので、仕様にない項目は出力できない。値・levelを実装が決めると、本書のtaxonomyを実装が定めることになる。項目を§15に加えないのは、§24.1と同じく1つのeventだけの項目であり、`SPEC-170` §55の共通項目の一覧を変えないためである。
 - 変更しない場合の影響: `API-AUTH-003` がCaseを起票しても本eventを出力できず（`OBS-REC-004` 未達）、Consistency Failureが `ERROR` のlogとして観測されない。他のreasonのCaseの起票でも同じ欠落が続く。
 - 影響を受ける可能性がある仕様書: `SPEC-150`（`REL-AUTH-009` の委譲の文。意味が変わらないため改訂しない）、`SPEC-170`（§55の共通項目の一覧は変わらない。`TST-OBS-001` と既存のReview lifecycleのTest要求で足りるため改訂しない。Test Caseは実装PRで追加する）、`SPEC-100` / `SPEC-110`（列・API応答を変えないため改訂しない）。
-- 反映: 本改訂（v2.5.0）で §19.1、§22（表の行、§22.1、`OBS-REC-005`〜`OBS-REC-009`）、§59 の71を変更・追加した。§15、§17、§48、§56.9は変更しない。新しいState・Operation・Capability・列・metric・alertは追加しない。`operation_id`、`target_type`、`actor_type`、`error_code` は既存の値だけを使う。項目名・値、`DEDUPE` を `ERROR` とすること、Business Profileを持たないPrincipalの `actor_ref` をauth-subject fingerprintとすること、COMMITの確認後だけ出力すること、`REL-AUTH-009` のretryの経路に専用のeventを出さないことは、利用者の判断による（2026-11-29）。
+- 反映: 本改訂（v2.5.0）で §19.1、§22（表の行、§22.1、`OBS-REC-005`〜`OBS-REC-009`）、§59 項目71を変更・追加した。§15、§17、§48、§56.9は変更しない。新しいState・Operation・Capability・列・metric・alertは追加しない。`operation_id`、`target_type`、`actor_type`、`error_code` は既存の値だけを使う。項目名・値、`DEDUPE` を `ERROR` とすること、Business Profileを持たないPrincipalの `actor_ref` をauth-subject fingerprintとすること、COMMITの確認後だけ出力すること、`REL-AUTH-009` のretryの経路に専用のeventを出さないことは、プロジェクト所有者の決定による（2026-11-29。`SPEC-000` §8）。
 
 `UCR-180-007`（初期データの対象へGoods・Karaoke Sales Configuration・Exclusive Scope・Karaoke Slotを追加。`SPEC-180 §81`）に伴い、本改訂（v2.4.0）で §20（registryへ `KARAOKE_SALES_CONFIGURATION`・`KARAOKE_EXCLUSIVE_SCOPE` を追加）、§35、§37、`OBS-AUD-014`（Goods InventoryはGoodsのAudit Eventに含める、`EXISTING`・`DEFERRED` の対象はApplication Logだけ）を変更した。作成Operationは追加せず、`audit_event_type`・`actor_type`・`audit_result` は既存のallowlistの値だけを使う。`after_state` の `AVAILABLE` は `SPEC-090 §8.3` の既存のSlot Stateである。
 
