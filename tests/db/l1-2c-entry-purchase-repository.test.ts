@@ -489,7 +489,7 @@ describe("TC-DB-TXN-005-002 malformed input and states that cannot be written ar
     const before = await snapshot(admin, scope);
     await expect(
       buy(purchaseInput(p.ref, [entryItem(jpy.ref, 1), entryItem(usd.ref, 1)])),
-    ).rejects.toThrow();
+    ).rejects.toThrow(/An Order has one currency/);
     expect(await snapshot(admin, scope)).toEqual(before);
   }, 30000);
 
@@ -504,7 +504,13 @@ describe("TC-DB-TXN-005-002 malformed input and states that cannot be written ar
     });
     const scope = { profileIds: [p.id], offeringIds: [o.id] };
     const before = await snapshot(admin, scope);
-    await expect(buy(purchaseInput(p.ref, [entryItem(o.ref, 2)]))).rejects.toThrow();
+    // The refusal comes from the function before any write: it carries no SQLSTATE of the database.
+    const refusal = await buy(purchaseInput(p.ref, [entryItem(o.ref, 2)])).then(
+      () => undefined,
+      (error: Error & { code?: string }) => error,
+    );
+    expect(refusal?.message).toMatch(/Order total exceeds bigint/);
+    expect(refusal?.code).toBeUndefined();
     expect(await snapshot(admin, scope)).toEqual(before);
   }, 30000);
 });
@@ -540,9 +546,10 @@ describe("TC-DB-TXN-002-001 a failure in the middle leaves nothing behind, and a
     const o = await seedOffering(admin, eventId, { capacity: 10, purchaseLimit: 5 });
     const scope = { profileIds: [p.id], offeringIds: [o.id] };
     const before = await snapshot(admin, scope);
+    const input = purchaseInput(p.ref, [entryItem(o.ref, 1)]);
     const fault = await installCapacityOverrunFault(admin);
     try {
-      const outcome = await buy(purchaseInput(p.ref, [entryItem(o.ref, 1)])).then(
+      const outcome = await buy(input).then(
         (value) => ({ value }),
         (error: { code?: string; constraint?: string }) => ({ error }),
       );
@@ -551,18 +558,22 @@ describe("TC-DB-TXN-002-001 a failure in the middle leaves nothing behind, and a
         code: "23514",
         constraint: "ck_entry_ticket_offerings_capacity",
       });
-      expect(await fault.raised()).toBeGreaterThanOrEqual(1);
+      expect(await fault.raised(), "23514 is not retried: the fault fired once").toBe(1);
     } finally {
       await fault.remove();
     }
     expect(await snapshot(admin, scope)).toEqual(before);
+    // With the fault removed, buying again succeeds: the failure left nothing that blocks the request.
+    const order = await bought(input);
+    expect(order.state).toBe("PREPARED");
+    expect((await snapshot(admin, scope)).offerings[0]).toMatchObject({ held: 1, committed: 0 });
   }, 30000);
 });
 
 // ---- TC-REL-DB-003-001 --------------------------------------------------------------------------------
 
 describe("TC-REL-DB-003-001 a serialization failure is retried by re-running the whole callback and never counts twice (REL-DB-001, REL-DB-003, BR-SAL-007, DI-030-012)", () => {
-  it("TC-REL-DB-003-001 the first Order INSERT fails with 40001: one retry is observed, one Order exists, and the counter rose once", async () => {
+  it("TC-REL-DB-003-001 the first Allocation INSERT (after the counter UPDATE) fails with 40001: one retry is observed, one Order exists, and the counter rose once", async () => {
     const { eventId, profiles } = await world();
     const p = P(profiles, 0);
     const o = await seedOffering(admin, eventId, { capacity: 10, purchaseLimit: 5 });
@@ -775,13 +786,17 @@ describe("TC-API-IDM-010-002 the replay record is auxiliary: the purchase cause 
         [cause, q.id],
       );
       const call = buy(purchaseInput(p.ref, [entryItem(o.ref, 1)], { cause })).then(
-        () => "value",
-        (error: { code?: string }) => `error:${error.code ?? "no-code"}`,
+        (value) => ({ value }),
+        (error: { code?: string; constraint?: string }) => ({ error }),
       );
       await untilBlocked(admin, 1);
       await holder.query("COMMIT");
       const outcome = await call;
-      expect(outcome.startsWith("error:"), "a defect is thrown, not answered").toBe(true);
+      expect(outcome, "a defect is thrown, not answered").toHaveProperty("error");
+      expect((outcome as { error: { code?: string; constraint?: string } }).error).toMatchObject({
+        code: "23505",
+        constraint: "uq_orders_purchase_cause_key",
+      });
     } finally {
       await holder.query("ROLLBACK").catch(() => undefined);
       await holder.end();

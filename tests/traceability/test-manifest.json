@@ -16754,7 +16754,7 @@
       "expected_domain_postconditions": [
         "@off-r39x/db/schema exports exactly app and the fourteen table declarations (announcements, auditEvents, businessProfiles, entryTicketOfferings, events, faqItems, goods, goodsInventory, idempotencyRecords, karaokeExclusiveScopes, karaokeSalesConfigurations, karaokeSlots, roleAssignments, sponsorLogos) with no helper leaking through the barrel",
         "The app schema object and both tables use the schema name app",
-        "@off-r39x/db root exports exactly the 20 runtime names (including createPublicContentRepository from PR-L2-3, createCurrentProfileRepository from PR-L2-1a, classifyDatabaseError, DatabaseUnavailableError and isDatabaseUnavailableCode from PR-S0-3a, and isDatabaseTemporaryFailure and typeDirectQueryFailure from the PR #66 round 6 follow-up) and does not export the schema"
+        "@off-r39x/db root exports exactly the 23 runtime names (including createEntryPurchaseRepository from PR-L1-2c, enqueueNotificationRequest and openConsistencyReviewCase from PR-L1-1c, createPublicContentRepository from PR-L2-3, createCurrentProfileRepository from PR-L2-1a, classifyDatabaseError, DatabaseUnavailableError and isDatabaseUnavailableCode from PR-S0-3a, and isDatabaseTemporaryFailure and typeDirectQueryFailure from the PR #66 round 6 follow-up) and does not export the schema"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -35917,11 +35917,13 @@
         "PAY-ORD-006",
         "PAY-ORD-007",
         "DI-030-011",
-        "INV-010-09",
         "API-PUR-ENTRY-001",
-        "DI-030-001"
+        "DI-030-001",
+        "INV-010-01",
+        "INV-010-09"
       ],
       "system_invariant_ids": [
+        "INV-010-01",
         "INV-010-09"
       ],
       "api_operation_ids": [
@@ -35960,11 +35962,11 @@
         "DB-ENT-002",
         "DB-IDM-002",
         "DB-TXN-005",
-        "INV-010-09",
-        "API-PUR-ENTRY-001"
+        "API-PUR-ENTRY-001",
+        "INV-010-01"
       ],
       "system_invariant_ids": [
-        "INV-010-09"
+        "INV-010-01"
       ],
       "api_operation_ids": [
         "API-PUR-ENTRY-001",
@@ -35981,7 +35983,7 @@
         "A purchase waiting for an Offering lock completes with created once the lock is released"
       ],
       "expected_db_postconditions": [
-        "While it waits, its Profile row is already locked (FOR UPDATE NOWAIT by another session is 55P03), its backend holds RowExclusiveLock on idempotency_records, only AccessShareLock on orders and no lock on order_items or entry_sales_allocations, and pg_blocking_pids lists only the holder"
+        "While it waits, its Profile row is already locked (FOR SHARE NOWAIT by another session is 55P03; FOR SHARE conflicts with the purchase's FOR UPDATE but not with the KEY SHARE of the record INSERT's foreign key), its backend holds RowExclusiveLock on idempotency_records, only AccessShareLock on orders and no lock on order_items or entry_sales_allocations, and pg_blocking_pids lists only the holder"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [],
@@ -36036,11 +36038,11 @@
       "suite": "db",
       "upstream_rule_ids": [
         "DB-TXN-005",
-        "INV-010-09",
         "PAY-ORD-005",
         "PAY-ORD-006",
         "PAY-ORD-007",
-        "BR-SAL-001"
+        "BR-SAL-001",
+        "INV-010-09"
       ],
       "system_invariant_ids": [
         "INV-010-09"
@@ -36077,12 +36079,9 @@
         "DB-ENT-002",
         "DI-030-004",
         "REL-DB-002",
-        "TST-DB-005",
-        "INV-010-09"
+        "TST-DB-005"
       ],
-      "system_invariant_ids": [
-        "INV-010-09"
-      ],
+      "system_invariant_ids": [],
       "api_operation_ids": [
         "API-PUR-ENTRY-001",
         "API-PUR-CART-001"
@@ -36102,7 +36101,7 @@
         "A failure in the middle is thrown, not answered; a CHECK violation is thrown as 23514 (never rejected, never SOLD_OUT)"
       ],
       "expected_db_postconditions": [
-        "With a trigger that fails the second Allocation INSERT with P0001 after the Order, Items, counters and record were written, none of them remains; with a trigger that pushes held_quantity past the capacity the 23514 on ck_entry_ticket_offerings_capacity is thrown and nothing remains; the same request succeeds afterwards"
+        "With a trigger that fails the second Allocation INSERT with P0001 after the Order, Items, counters and record were written, none of them remains; with a trigger that pushes held_quantity past the capacity the 23514 on ck_entry_ticket_offerings_capacity is thrown once (not retried) and nothing remains; after the fault is removed the same request succeeds in both cases"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [],
@@ -36118,11 +36117,11 @@
         "REL-DB-003",
         "BR-SAL-007",
         "DI-030-012",
-        "INV-010-09",
-        "DB-TXN-001"
+        "DB-TXN-001",
+        "INV-010-10"
       ],
       "system_invariant_ids": [
-        "INV-010-09"
+        "INV-010-10"
       ],
       "api_operation_ids": [
         "API-PUR-ENTRY-001",
@@ -36138,10 +36137,10 @@
       ],
       "expected_http": null,
       "expected_domain_postconditions": [
-        "A 40001 on the first Order INSERT is retried by re-running the callback and the result is created once"
+        "A 40001 on the first Allocation INSERT, after the counter UPDATE, is retried by re-running the callback and the result is created once"
       ],
       "expected_db_postconditions": [
-        "One Order, one Item, one Allocation and one record exist, the counter rose once by the quantity, and exactly one db.transaction.retry_scheduled with sqlstate 40001 is logged for entry_allocations.acquire_and_create_order"
+        "One Order, one Item, one Allocation and one record exist, the counter rose once by the quantity (the failed attempt's counter UPDATE was rolled back), and exactly one db.transaction.retry_scheduled with sqlstate 40001 is logged for entry_allocations.acquire_and_create_order"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [],
@@ -36249,7 +36248,7 @@
       "fault_points": [],
       "expected_http": null,
       "expected_domain_postconditions": [
-        "With the record deleted, the same cause key returns the same Order as existing; another Profile's cause key, another set of Items under the same cause key, and a 23505 on uq_orders_purchase_cause_key won by another Profile are thrown defects"
+        "With the record deleted, the same cause key returns the same Order as existing; another Profile's cause key, another set of Items under the same cause key, and a 23505 on uq_orders_purchase_cause_key won by another Profile (thrown with code 23505 and that constraint) are thrown defects"
       ],
       "expected_db_postconditions": [
         "No new Order, Item or Allocation exists, the counters are unchanged, and the record is written again with ORDER and [order_ref]; the throwing cases leave everything unchanged"
@@ -36300,12 +36299,9 @@
       "level": "DB",
       "suite": "db",
       "upstream_rule_ids": [
-        "REL-DB-009",
-        "INV-010-09"
+        "REL-DB-009"
       ],
-      "system_invariant_ids": [
-        "INV-010-09"
-      ],
+      "system_invariant_ids": [],
       "api_operation_ids": [
         "API-PUR-ENTRY-001",
         "API-PUR-CART-001"
@@ -36339,10 +36335,10 @@
         "DI-030-004",
         "BR-TKT-003",
         "DB-ENT-002",
-        "INV-010-10"
+        "INV-010-09"
       ],
       "system_invariant_ids": [
-        "INV-010-10"
+        "INV-010-09"
       ],
       "api_operation_ids": [
         "API-PUR-ENTRY-001",
@@ -36361,7 +36357,8 @@
         "50 Profiles buying one ticket each of an Offering with capacity 10 give exactly 10 created and 40 rejected with SOLD_OUT, no thrown error, no unavailable"
       ],
       "expected_db_postconditions": [
-        "held_quantity is 10 and equals the HELD Allocations (10 rows, quantity 10), committed_quantity 0; 10 PREPARED Orders of 10 distinct Profiles, 10 Items, 10 records; the 40 losers wrote nothing; no 40P01"
+        "held_quantity is 10 and equals the HELD Allocations (10 rows, quantity 10), committed_quantity 0; 10 PREPARED Orders of 10 distinct Profiles, 10 Items, 10 records; the 40 losers wrote nothing; no 40P01",
+        "No audit_events row is written; every created Order carries the purchase cause key of its own input. No Provider is called at this layer (TST-CON-003: not applicable)"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [],
@@ -36376,10 +36373,10 @@
         "TST-CON-001",
         "DI-030-004",
         "BR-TKT-003",
-        "INV-010-10"
+        "INV-010-09"
       ],
       "system_invariant_ids": [
-        "INV-010-10"
+        "INV-010-09"
       ],
       "api_operation_ids": [
         "API-PUR-ENTRY-001",
@@ -36398,7 +36395,8 @@
         "Two Profiles racing for the last ticket give one created and one rejected with SOLD_OUT"
       ],
       "expected_db_postconditions": [
-        "held_quantity is 1 with one Order, one Item, one Allocation and one record"
+        "held_quantity is 1 with one Order, one Item, one Allocation and one record",
+        "No audit_events row is written; every created Order carries the purchase cause key of its own input. No Provider is called at this layer (TST-CON-003: not applicable)"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [],
@@ -36414,9 +36412,14 @@
         "BR-TKT-004",
         "DB-IDM-002",
         "TST-IDM-007",
-        "INV-010-10"
+        "INV-010-09",
+        "INV-010-10",
+        "API-IDM-005",
+        "API-IDM-006",
+        "API-IDM-009"
       ],
       "system_invariant_ids": [
+        "INV-010-09",
         "INV-010-10"
       ],
       "api_operation_ids": [
@@ -36431,10 +36434,13 @@
       "fault_points": [],
       "expected_http": null,
       "expected_domain_postconditions": [
-        "Five parallel purchases of one Profile against a limit of 2 give 2 created and 3 rejected with PURCHASE_LIMIT_EXCEEDED"
+        "Five parallel purchases of one Profile against a limit of 2 give 2 created and 3 rejected with PURCHASE_LIMIT_EXCEEDED",
+        "Five parallel requests of one Profile under one Idempotency-Key, three with one content and two with another: exactly one is created, the requests with the winner's content are replay of its Order and the others are reused"
       ],
       "expected_db_postconditions": [
-        "held_quantity is 2, the Profile's HELD total is 2, two Orders and two records exist, no 40P01"
+        "held_quantity is 2, the Profile's HELD total is 2, two Orders and two records exist, no 40P01",
+        "No audit_events row is written; every created Order carries the purchase cause key of its own input. No Provider is called at this layer (TST-CON-003: not applicable)",
+        "One Order, one Item, one Allocation and one record exist, held_quantity is 1, no 40P01"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [],
@@ -36449,11 +36455,9 @@
         "TST-IDM-007",
         "DB-TXN-005",
         "DB-ENT-002",
-        "INV-010-10"
+        "REL-DB-001"
       ],
-      "system_invariant_ids": [
-        "INV-010-10"
-      ],
+      "system_invariant_ids": [],
       "api_operation_ids": [
         "API-PUR-ENTRY-001",
         "API-PUR-CART-001"
@@ -36469,7 +36473,8 @@
         "Eight Carts of two Offerings, half in each order, are all created"
       ],
       "expected_db_postconditions": [
-        "While they wait for the lower Offering ID nobody holds the higher one (FOR UPDATE NOWAIT succeeds); no 40P01; each Offering counter is 8 with 16 Items and 16 Allocations"
+        "While they wait for the lower Offering ID nobody holds the higher one (FOR UPDATE NOWAIT succeeds); no 40P01; each Offering counter is 8 with 16 Items and 16 Allocations",
+        "No audit_events row is written; every created Order carries the purchase cause key of its own input. No Provider is called at this layer (TST-CON-003: not applicable)"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [],

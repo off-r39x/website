@@ -95,6 +95,7 @@ const contract = JSON.parse(readFileSync(contractUrl, "utf8")) as SchemaContract
 // createCurrentProfileRepository (13 -> 17). The PR #66 round 6 fix adds isDatabaseTemporaryFailure
 // and typeDirectQueryFailure, which the profile repository and the HTTP boundary share (17 -> 19). PR-L2-3 adds createPublicContentRepository (19 -> 20).
 // PR-L1-1c adds enqueueNotificationRequest and openConsistencyReviewCase (20 -> 22).
+// PR-L1-2c adds createEntryPurchaseRepository (22 -> 23).
 const EXPECTED_ROOT_EXPORTS = [
   "DatabaseUnavailableError",
   "TransactionDeadlineError",
@@ -103,6 +104,7 @@ const EXPECTED_ROOT_EXPORTS = [
   "computeMigrationSetHash",
   "createCurrentProfileRepository",
   "createDatabase",
+  "createEntryPurchaseRepository",
   "createPrincipalRepository",
   "createPublicContentRepository",
   "enqueueNotificationRequest",
@@ -178,13 +180,13 @@ describe("TC-DEV-DB-001-001 db package public surface", () => {
     expect(contract.schemas.map(([name]) => name)).toContain("app");
   });
 
-  it("TC-DEV-DB-001-001 @off-r39x/db root exports exactly the 22 runtime names", async () => {
+  it("TC-DEV-DB-001-001 @off-r39x/db root exports exactly the 23 runtime names", async () => {
     const rootModule = await import("@off-r39x/db");
 
     // (4) runtime exports only; type-only exports are erased and out of scope. Importing the
     // package must not open a connection: createDatabase is never called here.
     expect(Object.keys(rootModule).sort()).toEqual(EXPECTED_ROOT_EXPORTS);
-    expect(EXPECTED_ROOT_EXPORTS).toHaveLength(22);
+    expect(EXPECTED_ROOT_EXPORTS).toHaveLength(23);
     // The schema is intentionally not part of the root surface.
     expect(rootModule).not.toHaveProperty("businessProfiles");
     expect(rootModule).not.toHaveProperty("roleAssignments");

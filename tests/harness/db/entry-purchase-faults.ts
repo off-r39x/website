@@ -81,11 +81,15 @@ export function installCapacityOverrunFault(admin: Client): Promise<InstalledFau
   );
 }
 
-/** The first Order INSERT (and only the first) fails with 40001; transaction() runs the callback again (REL-DB-001). */
+/**
+ * The first Entry Allocation INSERT (and only the first) fails with 40001, after the Order, its Items, the Offering
+ * counters and the replay record were written in that transaction, so a retry that did not roll the counters back
+ * would count twice; transaction() runs the callback again (REL-DB-001, REL-DB-003, BR-SAL-007).
+ */
 export function installSerializationFailureOnce(admin: Client): Promise<InstalledFault> {
   return install(
     admin,
-    "app.orders",
+    "app.entry_sales_allocations",
     "BEFORE INSERT",
     `IF nextval('SCHEMA.calls_seq') = 1 THEN
        PERFORM nextval('SCHEMA.raised_seq');

@@ -12,6 +12,7 @@
 // production one, and a call that ends `unavailable` or throws is a failure of the case. This file runs alone against
 // its own database. Needs TEST_DATABASE_URL and TEST_DATABASE_CA and fails (it does not skip) without them.
 // Written before the implementation: until entry-purchase.ts exists, every case fails because the function is missing.
+import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import type { LogEvent } from "@off-r39x/observability";
 import { Client, type Pool } from "pg";
@@ -63,7 +64,39 @@ const first = <T>(list: readonly T[], index: number): T => {
 };
 
 type Outcome = Settled<EntryAllocationOrderCreate>;
-type Race = { outcomes: Outcome[]; deadlockRetries: number; retries: number };
+type Race = {
+  inputs: AcquireEntryAllocationInput[];
+  outcomes: Outcome[];
+  deadlockRetries: number;
+  retries: number;
+  auditBefore: number;
+  auditAfter: number;
+};
+
+const auditCount = async (): Promise<number> =>
+  Number((await admin.query("SELECT count(*) AS n FROM app.audit_events")).rows[0].n);
+
+/**
+ * TST-CON-003 bookkeeping of a race: a purchase writes no audit event (nothing in this transaction is an audited
+ * administrative or security change), and every created Order carries the purchase cause key of its own input. No
+ * Provider is called at this layer (Stripe starts after the commit, in a later PR), so there is no Provider
+ * postcondition to assert: not applicable.
+ */
+async function expectBookkeeping(result: Race): Promise<void> {
+  expect(result.auditAfter, "no audit event is written by a purchase").toBe(result.auditBefore);
+  for (const [index, outcome] of result.outcomes.entries()) {
+    if (outcome.settled !== "value" || outcome.value.status !== "created") continue;
+    const cause = (
+      await admin.query(
+        "SELECT purchase_cause_key::text AS cause FROM app.orders WHERE public_ref = $1::uuid",
+        [outcome.value.order.orderRef],
+      )
+    ).rows[0]?.cause;
+    expect(cause, "the Order carries the cause key of its input").toBe(
+      result.inputs[index]?.purchaseCauseKey,
+    );
+  }
+}
 
 /**
  * Starts every input together while `holderSql` is locked by a setup session, waits until `blockedExpected` runtime
@@ -88,6 +121,7 @@ async function race(
   try {
     await warmPool(pool, options.poolMax);
     const repo = createEntryPurchaseRepository(pool);
+    const auditBefore = await auditCount();
     await holder.query("BEGIN");
     await holder.query(options.holderSql, options.holderValues);
     calls = inputs.map((input) => settle(repo.acquireEntryAllocationAndCreateOrder(input)));
@@ -97,7 +131,10 @@ async function race(
     const outcomes = await Promise.all(calls);
     const retried = events.filter((event) => event.event_name === "db.transaction.retry_scheduled");
     return {
+      inputs,
       outcomes,
+      auditBefore,
+      auditAfter: await auditCount(),
       retries: retried.length,
       deadlockRetries: retried.filter(
         (event) => (event as { sqlstate?: string }).sqlstate === "40P01",
@@ -149,9 +186,11 @@ describe("TC-DB-ENT-002-002 the locks are taken in the SPEC-100 §47 order: the 
       );
       const [waiting] = await untilBlocked(admin, 1);
 
-      // (a) The Profile row is already locked by the waiting purchase.
+      // (a) The Profile row is already locked by the waiting purchase. FOR SHARE conflicts with the FOR UPDATE of step 1
+      // but not with the KEY SHARE the replay record INSERT takes through its foreign key, so this passes only if the
+      // purchase holds the Profile row itself.
       await expect(
-        admin.query("SELECT 1 FROM app.business_profiles WHERE id = $1::bigint FOR UPDATE NOWAIT", [
+        admin.query("SELECT 1 FROM app.business_profiles WHERE id = $1::bigint FOR SHARE NOWAIT", [
           p.id,
         ]),
       ).rejects.toMatchObject({ code: "55P03" });
@@ -210,6 +249,7 @@ describe("TC-CON-001-006 binary race: two Profiles, one ticket left (TST-CON-001
     expect(after).toMatchObject({ orders: 1, orderItems: 1, allocations: 1, records: 1 });
     expect(after.offerings[0]).toMatchObject({ held: 1, committed: 0 });
     expect(result.deadlockRetries).toBe(0);
+    await expectBookkeeping(result);
   }, 30000);
 });
 
@@ -248,6 +288,55 @@ describe("TC-CON-001-007 one Profile, five parallel purchases, limit 2 (TST-CON-
     ).rows[0].n as number;
     expect(own).toBe(2);
     expect(result.deadlockRetries).toBe(0);
+    await expectBookkeeping(result);
+  }, 30000);
+});
+
+describe("TC-CON-001-007 one Profile, one Idempotency-Key, five parallel requests (TST-IDM-007 (4), API-IDM-005..007, API-IDM-009, INV-010-10)", () => {
+  it("TC-CON-001-007 three requests with one content and two with another content under the same key: exactly one Order is created, the same content converges on replay, the other content on reused, and there is no 40P01", async () => {
+    const { eventId, profiles } = await world(1);
+    const p = first(profiles, 0);
+    const o = await seedOffering(admin, eventId, { capacity: 100, purchaseLimit: 5 });
+    const scope = { profileIds: [p.id], offeringIds: [o.id] };
+    const causeA = randomUUID();
+    const causeB = randomUUID();
+    const contentOf = ["A", "A", "A", "B", "B"] as const;
+    const inputs = contentOf.map((content) =>
+      purchaseInput(p.ref, [entryItem(o.ref, 1)], {
+        key: "synthetic-same-key",
+        request: `synthetic-content-${content}`,
+        cause: content === "A" ? causeA : causeB,
+      }),
+    );
+    const result = await race(inputs, {
+      poolMax: 6,
+      holderSql: lockProfile,
+      holderValues: [p.id],
+      blockedExpected: 5,
+    });
+    expect(errorsOf(result.outcomes)).toEqual([]);
+    const values = valuesOf(result.outcomes);
+    expect(values).toHaveLength(5);
+    const winner = values.findIndex((v) => v.status === "created");
+    expect(values.filter((v) => v.status === "created")).toHaveLength(1);
+    const created = values[winner];
+    if (created?.status !== "created") throw new Error("one created expected");
+    for (const [index, value] of values.entries()) {
+      if (index === winner) continue;
+      if (contentOf[index] === contentOf[winner]) {
+        expect(value, "the same content replays the winner's Order").toMatchObject({
+          status: "replay",
+          order: { orderRef: created.order.orderRef },
+        });
+      } else {
+        expect(value, "another content under the same key is reused").toEqual({ status: "reused" });
+      }
+    }
+    const after = await snapshot(admin, scope);
+    expect(after).toMatchObject({ orders: 1, orderItems: 1, allocations: 1, records: 1 });
+    expect(after.offerings[0]).toMatchObject({ held: 1, committed: 0 });
+    expect(result.deadlockRetries).toBe(0);
+    await expectBookkeeping(result);
   }, 30000);
 });
 
@@ -293,6 +382,7 @@ describe("TC-CON-001-008 Offerings are locked in ID order whatever the request o
     expect(values).toHaveLength(8);
     expect(values.filter((v) => v.status === "created")).toHaveLength(8);
     expect(result.deadlockRetries).toBe(0);
+    await expectBookkeeping(result);
     const after = await snapshot(admin, scope);
     expect(after).toMatchObject({ orders: 8, orderItems: 16, allocations: 16, records: 8 });
     expect(after.offerings.map((row) => [row.held, row.committed])).toEqual([
@@ -348,5 +438,6 @@ describe("TC-CON-ENTRY-001 hot concurrency: 50 Profiles buy one ticket each of a
     ).rows[0];
     expect(orders).toEqual({ n: 10, customers: 10, prepared: 10 });
     expect(result.deadlockRetries, "no 40P01 was seen").toBe(0);
+    await expectBookkeeping(result);
   }, 60000);
 });
