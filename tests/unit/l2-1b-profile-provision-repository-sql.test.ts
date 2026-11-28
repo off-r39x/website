@@ -198,7 +198,9 @@ describe("TC-REL-AUTH-009-004 a subject without a row opens a Consistency Review
       for (const statement of fake.sent) expect(normalize(statement.text)).not.toMatch(FORBIDDEN);
       // The Profile is written once only: no second INSERT, no DELETE, no DO UPDATE, no row lock.
       expect(
-        fake.sent.filter((statement) => /insert into app\.business_profiles/i.test(statement.text)),
+        fake.sent.filter((statement) =>
+          /^insert into app\.business_profiles /.test(normalize(statement.text)),
+        ),
       ).toHaveLength(1);
       expect(fake.control).toEqual(["BEGIN", "SET", "COMMIT"]);
     },
