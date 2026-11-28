@@ -16754,7 +16754,7 @@
       "expected_domain_postconditions": [
         "@off-r39x/db/schema exports exactly app and the fourteen table declarations (announcements, auditEvents, businessProfiles, entryTicketOfferings, events, faqItems, goods, goodsInventory, idempotencyRecords, karaokeExclusiveScopes, karaokeSalesConfigurations, karaokeSlots, roleAssignments, sponsorLogos) with no helper leaking through the barrel",
         "The app schema object and both tables use the schema name app",
-        "@off-r39x/db root exports exactly the 23 runtime names (including createPurchaseEligibilityRepository from PR-L1-2b-1, enqueueNotificationRequest and openConsistencyReviewCase from PR-L1-1c, createPublicContentRepository from PR-L2-3, createCurrentProfileRepository from PR-L2-1a, classifyDatabaseError, DatabaseUnavailableError and isDatabaseUnavailableCode from PR-S0-3a, and isDatabaseTemporaryFailure and typeDirectQueryFailure from the PR #66 round 6 follow-up) and does not export the schema"
+        "@off-r39x/db root exports exactly the 24 runtime names (including createEntryPurchaseRepository from PR-L1-2c, createPurchaseEligibilityRepository from PR-L1-2b-1, enqueueNotificationRequest and openConsistencyReviewCase from PR-L1-1c, createPublicContentRepository from PR-L2-3, createCurrentProfileRepository from PR-L2-1a, classifyDatabaseError, DatabaseUnavailableError and isDatabaseUnavailableCode from PR-S0-3a, and isDatabaseTemporaryFailure and typeDirectQueryFailure from the PR #66 round 6 follow-up) and does not export the schema"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -35933,6 +35933,597 @@
         "SEC-API-029"
       ],
       "preconditions": "Real PostgreSQL 17 (TEST_DATABASE_URL, TEST_DATABASE_CA, own database per file); migrations applied; synthetic rows inserted by the setup identity; reads run as app_api_runtime over verified TLS; fails, never skips, without the settings; rows are positioned relative to the database and test clocks by hours or days (and, for the far-future / far-past case, by years); instants are taken from the database clock, not the test machine's; the runtime role's SELECT on the six consumption tables (orders, entry_sales_allocations, goods_order_items, goods_sales_allocations, karaoke_holds, karaoke_reservations) is granted by migration 0011 (the separate permission PR, OI-1); a stand-in pool is used only for the auxiliary one-statement and failure-classification checks"
+    },
+    {
+      "test_case_id": "TC-DB-ENT-002-001",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "DB-ENT-002",
+        "DB-ENT-001",
+        "DB-ORD-001",
+        "DB-ORD-002",
+        "DB-ORD-003",
+        "DB-ORD-004",
+        "DB-MNY-001",
+        "DB-TIM-003",
+        "BR-SAL-001",
+        "BR-SAL-002",
+        "BR-TKT-002",
+        "BR-ORD-001",
+        "BR-ORD-002",
+        "BR-ORD-003",
+        "BR-ORD-013",
+        "BR-ORD-018",
+        "PAY-ORD-003",
+        "PAY-ORD-004",
+        "PAY-ORD-005",
+        "PAY-ORD-006",
+        "PAY-ORD-007",
+        "DI-030-011",
+        "API-PUR-ENTRY-001",
+        "DI-030-001",
+        "INV-010-01",
+        "INV-010-09"
+      ],
+      "system_invariant_ids": [
+        "INV-010-01",
+        "INV-010-09"
+      ],
+      "api_operation_ids": [
+        "API-PUR-ENTRY-001",
+        "API-PUR-CART-001"
+      ],
+      "db_constraint_names": [
+        "ck_entry_ticket_offerings_capacity",
+        "fk_order_items_order",
+        "uq_entry_sales_allocations_order_item_id"
+      ],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator; the function runs as app_api_runtime over verified TLS (privileges of migration 0011); Event, Offerings and Business Profiles (and earlier Orders / Allocations) are created by the administrator connection and every result is read back on it; fixtures and faults come from tests/harness/db/entry-purchase-fixtures.ts and entry-purchase-faults.ts; synthetic data only (no real Email address, Secret, QR or person)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "A one-Item purchase of quantity 2 returns created with PREPARED, ENTRY_TICKET_PURCHASE, the Offering's currency and the total unit amount times 2; a three-Item Cart in the order [O3, O1, O2] numbers the lines in input order and its total is the sum of the line totals",
+        "The Order, Items and Allocations come from the database's Offering rows, never from the input; a later price or name change of the Offering leaves the Order Item snapshot unchanged"
+      ],
+      "expected_db_postconditions": [
+        "One orders row (customer = the Principal's Profile, cause key = the input, confirmed_at and terminal_at NULL), one order_items row per Item (line_total = total), one HELD Allocation per Item with the Item's quantity and held_at = the Order's created_at",
+        "Each Offering counter rises once by its quantity, committed_quantity is unchanged, updated_at equals the transaction's time, an untouched Offering is unchanged; one idempotency record with result_ref_type ORDER and [order_ref]"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-DB-ENT-002-002",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "DB-ENT-002",
+        "DB-IDM-002",
+        "DB-TXN-005",
+        "API-PUR-ENTRY-001",
+        "INV-010-01"
+      ],
+      "system_invariant_ids": [
+        "INV-010-01"
+      ],
+      "api_operation_ids": [
+        "API-PUR-ENTRY-001",
+        "API-PUR-CART-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator; the function runs as app_api_runtime over verified TLS (privileges of migration 0011); Event, Offerings and Business Profiles (and earlier Orders / Allocations) are created by the administrator connection and every result is read back on it; fixtures and faults come from tests/harness/db/entry-purchase-fixtures.ts and entry-purchase-faults.ts; synthetic data only (no real Email address, Secret, QR or person)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "A purchase waiting for an Offering lock completes with created once the lock is released"
+      ],
+      "expected_db_postconditions": [
+        "While it waits, its Profile row is already locked (FOR SHARE NOWAIT by another session is 55P03; FOR SHARE conflicts with the purchase's FOR UPDATE but not with the KEY SHARE of the record INSERT's foreign key), its backend holds RowExclusiveLock on idempotency_records, only AccessShareLock on orders and no lock on order_items or entry_sales_allocations, and pg_blocking_pids lists only the holder"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-DB-TXN-005-001",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "DB-TXN-005",
+        "DB-TXN-002",
+        "BR-ORD-014",
+        "BR-ORD-017",
+        "BR-SAL-005",
+        "BR-TKT-001",
+        "API-IDM-004",
+        "INV-010-09"
+      ],
+      "system_invariant_ids": [
+        "INV-010-09"
+      ],
+      "api_operation_ids": [
+        "API-PUR-ENTRY-001",
+        "API-PUR-CART-001"
+      ],
+      "db_constraint_names": [
+        "ck_entry_ticket_offerings_capacity"
+      ],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator; the function runs as app_api_runtime over verified TLS (privileges of migration 0011); Event, Offerings and Business Profiles (and earlier Orders / Allocations) are created by the administrator connection and every result is read back on it; fixtures and faults come from tests/harness/db/entry-purchase-fixtures.ts and entry-purchase-faults.ts; synthetic data only (no real Email address, Secret, QR or person)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "A Cart with one Item that is stopped, one that is not found and one that is short is rejected with every failing Item in input order (SALES_STOPPED, NOT_PUBLIC_OR_NOT_FOUND only, INSUFFICIENT_QUANTITY) and without the Item that was fine",
+        "A stop committed by another session while the request waits for the Offering lock is seen: the request is rejected with SALES_STOPPED","A sale period that ends (sales_ends_at = clock_timestamp()) while the request waits for the Offering lock is judged at the statement after the lock, not at the transaction start: the request is rejected with SALES_CLOSED"
+      ],
+      "expected_db_postconditions": [
+        "A rejection leaves the orders, order_items, Allocation and replay record counts and every Offering counter and updated_at unchanged; after the causes are repaired the same key and content create the Order (no record was kept)"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-DB-TXN-005-002",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "DB-TXN-005",
+        "PAY-ORD-005",
+        "PAY-ORD-006",
+        "PAY-ORD-007",
+        "BR-SAL-001",
+        "INV-010-09"
+      ],
+      "system_invariant_ids": [
+        "INV-010-09"
+      ],
+      "api_operation_ids": [
+        "API-PUR-ENTRY-001",
+        "API-PUR-CART-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator; the function runs as app_api_runtime over verified TLS (privileges of migration 0011); Event, Offerings and Business Profiles (and earlier Orders / Allocations) are created by the administrator connection and every result is read back on it; fixtures and faults come from tests/harness/db/entry-purchase-fixtures.ts and entry-purchase-faults.ts; synthetic data only (no real Email address, Secret, QR or person)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "Malformed input (Item count, kind, reference form, duplicate Offering, quantity range, unknown keys such as a price or currency, Operation ID, digest length, cause key) is a RangeError; a missing Principal Profile, a Cart of two currencies and a total beyond the largest bigint throw (no new status or reason)",
+        "The input type has no price, currency or Purpose field (checked by typecheck with @ts-expect-error)"
+      ],
+      "expected_db_postconditions": [
+        "The malformed-input cases never open a connection (fake pool); the three database defects leave the counts, counters and records unchanged"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-DB-TXN-002-001",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "DB-TXN-002",
+        "DB-ENT-002",
+        "DI-030-004",
+        "REL-DB-002",
+        "TST-DB-005"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-PUR-ENTRY-001",
+        "API-PUR-CART-001"
+      ],
+      "db_constraint_names": [
+        "ck_entry_ticket_offerings_capacity"
+      ],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator; the function runs as app_api_runtime over verified TLS (privileges of migration 0011); Event, Offerings and Business Profiles (and earlier Orders / Allocations) are created by the administrator connection and every result is read back on it; fixtures and faults come from tests/harness/db/entry-purchase-fixtures.ts and entry-purchase-faults.ts; synthetic data only (no real Email address, Secret, QR or person)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "FP.DB.INSIDE_STATEMENT"
+      ],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "A failure in the middle is thrown, not answered; a CHECK violation is thrown as 23514 (never rejected, never SOLD_OUT)"
+      ],
+      "expected_db_postconditions": [
+        "With a trigger that fails the second Allocation INSERT with P0001 after the Order, Items, counters and record were written, none of them remains; with a trigger that pushes held_quantity past the capacity the 23514 on ck_entry_ticket_offerings_capacity is thrown once (not retried) and nothing remains; after the fault is removed the same request succeeds in both cases"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-DB-003-001",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "REL-DB-001",
+        "REL-DB-003",
+        "BR-SAL-007",
+        "DI-030-012",
+        "DB-TXN-001",
+        "INV-010-10"
+      ],
+      "system_invariant_ids": [
+        "INV-010-10"
+      ],
+      "api_operation_ids": [
+        "API-PUR-ENTRY-001",
+        "API-PUR-CART-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator; the function runs as app_api_runtime over verified TLS (privileges of migration 0011); Event, Offerings and Business Profiles (and earlier Orders / Allocations) are created by the administrator connection and every result is read back on it; fixtures and faults come from tests/harness/db/entry-purchase-fixtures.ts and entry-purchase-faults.ts; synthetic data only (no real Email address, Secret, QR or person)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "FP.DB.INSIDE_STATEMENT"
+      ],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "A 40001 on the first Allocation INSERT, after the counter UPDATE, is retried by re-running the callback and the result is created once"
+      ],
+      "expected_db_postconditions": [
+        "One Order, one Item, one Allocation and one record exist, the counter rose once by the quantity (the failed attempt's counter UPDATE was rolled back), and exactly one db.transaction.retry_scheduled with sqlstate 40001 is logged for entry_allocations.acquire_and_create_order"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-BR-SAL-006-101",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "BR-SAL-006",
+        "BR-TKT-004",
+        "BR-TKT-003",
+        "INV-010-09"
+      ],
+      "system_invariant_ids": [
+        "INV-010-09"
+      ],
+      "api_operation_ids": [
+        "API-PUR-ENTRY-001",
+        "API-PUR-CART-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator; the function runs as app_api_runtime over verified TLS (privileges of migration 0011); Event, Offerings and Business Profiles (and earlier Orders / Allocations) are created by the administrator connection and every result is read back on it; fixtures and faults come from tests/harness/db/entry-purchase-fixtures.ts and entry-purchase-faults.ts; synthetic data only (no real Email address, Secret, QR or person)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "COMMITTED quantities count towards the Profile's limit even when the Order was canceled later; RELEASED do not; another Offering's use does not; another Profile's HELD does not count towards the limit but does towards the capacity",
+        "Exceeding the limit is PURCHASE_LIMIT_EXCEEDED alone; falling short of capacity is INSUFFICIENT_QUANTITY alone"
+      ],
+      "expected_db_postconditions": [
+        "Only the accepted purchase changes the counters (held +1)"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-IDM-006-002",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "API-IDM-005",
+        "API-IDM-006",
+        "API-IDM-007",
+        "TST-IDM-005",
+        "INV-010-10"
+      ],
+      "system_invariant_ids": [
+        "INV-010-10"
+      ],
+      "api_operation_ids": [
+        "API-PUR-ENTRY-001",
+        "API-PUR-CART-001"
+      ],
+      "db_constraint_names": [
+        "ux_idempotency_records_principal_operation_key"
+      ],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator; the function runs as app_api_runtime over verified TLS (privileges of migration 0011); Event, Offerings and Business Profiles (and earlier Orders / Allocations) are created by the administrator connection and every result is read back on it; fixtures and faults come from tests/harness/db/entry-purchase-fixtures.ts and entry-purchase-faults.ts; synthetic data only (no real Email address, Secret, QR or person)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "The same key and content replay the first Order with its current state; the same key with other content is reused; the same key under the other Operation ID is another record and buys again"
+      ],
+      "expected_db_postconditions": [
+        "A replay and a reused write nothing (counts and counters unchanged); two records exist after the Operation ID change"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-IDM-010-002",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "API-IDM-001",
+        "API-IDM-010",
+        "TST-IDM-008",
+        "INV-010-10"
+      ],
+      "system_invariant_ids": [
+        "INV-010-10"
+      ],
+      "api_operation_ids": [
+        "API-PUR-ENTRY-001",
+        "API-PUR-CART-001"
+      ],
+      "db_constraint_names": [
+        "uq_orders_purchase_cause_key"
+      ],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator; the function runs as app_api_runtime over verified TLS (privileges of migration 0011); Event, Offerings and Business Profiles (and earlier Orders / Allocations) are created by the administrator connection and every result is read back on it; fixtures and faults come from tests/harness/db/entry-purchase-fixtures.ts and entry-purchase-faults.ts; synthetic data only (no real Email address, Secret, QR or person)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "With the record deleted, the same cause key returns the same Order as existing; another Profile's cause key, another set of Items under the same cause key, and a 23505 on uq_orders_purchase_cause_key won by another Profile (thrown as 23505 on that constraint, never read again or converted to existing) are thrown defects",
+        "An existing Order of [A x 1, A x 1] under the same Profile and cause key is not the Order of [A x 1, B x 1]: the Items must match one to one, so the start throws (another set of Items) and writes nothing"
+      ],
+      "expected_db_postconditions": [
+        "No new Order, Item or Allocation exists, the counters are unchanged, and the record is written again with ORDER and [order_ref]; the throwing cases leave everything unchanged"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-IDM-004-003",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "REL-DB-006",
+        "API-IDM-004",
+        "INV-010-10"
+      ],
+      "system_invariant_ids": [
+        "INV-010-10"
+      ],
+      "api_operation_ids": [
+        "API-PUR-ENTRY-001",
+        "API-PUR-CART-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator; the function runs as app_api_runtime over verified TLS (privileges of migration 0011); Event, Offerings and Business Profiles (and earlier Orders / Allocations) are created by the administrator connection and every result is read back on it; fixtures and faults come from tests/harness/db/entry-purchase-fixtures.ts and entry-purchase-faults.ts; synthetic data only (no real Email address, Secret, QR or person)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "FP.DB.AFTER_COMMIT_SENT_BEFORE_ACK"
+      ],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "A lost COMMIT acknowledgement is commit_unknown; the same key then replays (drop_ack) or creates exactly one Order (drop_request)"
+      ],
+      "expected_db_postconditions": [
+        "After drop_ack the Order, Item, Allocation and record are committed once; after drop_request nothing is stored until the resend"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-DB-009-004",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "REL-DB-009"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-PUR-ENTRY-001",
+        "API-PUR-CART-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator; the function runs as app_api_runtime over verified TLS (privileges of migration 0011); Event, Offerings and Business Profiles (and earlier Orders / Allocations) are created by the administrator connection and every result is read back on it; fixtures and faults come from tests/harness/db/entry-purchase-fixtures.ts and entry-purchase-faults.ts; synthetic data only (no real Email address, Secret, QR or person)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "FP.DB.BEFORE_TRANSACTION"
+      ],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "A database that cannot be reached is unavailable, never rejected or sold out"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-CON-ENTRY-001",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "TST-CON-001",
+        "TST-CON-002",
+        "TST-CON-003",
+        "DI-030-004",
+        "BR-TKT-003",
+        "DB-ENT-002",
+        "INV-010-09"
+      ],
+      "system_invariant_ids": [
+        "INV-010-09"
+      ],
+      "api_operation_ids": [
+        "API-PUR-ENTRY-001",
+        "API-PUR-CART-001"
+      ],
+      "db_constraint_names": [
+        "ck_entry_ticket_offerings_capacity"
+      ],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator; the function runs as app_api_runtime over verified TLS (privileges of migration 0011); Event, Offerings and Business Profiles (and earlier Orders / Allocations) are created by the administrator connection and every result is read back on it; fixtures and faults come from tests/harness/db/entry-purchase-fixtures.ts and entry-purchase-faults.ts; synthetic data only (no real Email address, Secret, QR or person)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "50 Profiles buying one ticket each of an Offering with capacity 10 give exactly 10 created and 40 rejected with SOLD_OUT, no thrown error, no unavailable"
+      ],
+      "expected_db_postconditions": [
+        "held_quantity is 10 and equals the HELD Allocations (10 rows, quantity 10), committed_quantity 0; 10 PREPARED Orders of 10 distinct Profiles, 10 Items, 10 records; the 40 losers wrote nothing; no 40P01",
+        "No audit_events row is written; every created Order carries the purchase cause key of its own input. No Provider is called at this layer (TST-CON-003: not applicable)"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-CON-001-006",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "TST-CON-001",
+        "DI-030-004",
+        "BR-TKT-003",
+        "INV-010-09"
+      ],
+      "system_invariant_ids": [
+        "INV-010-09"
+      ],
+      "api_operation_ids": [
+        "API-PUR-ENTRY-001",
+        "API-PUR-CART-001"
+      ],
+      "db_constraint_names": [
+        "ck_entry_ticket_offerings_capacity"
+      ],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator; the function runs as app_api_runtime over verified TLS (privileges of migration 0011); Event, Offerings and Business Profiles (and earlier Orders / Allocations) are created by the administrator connection and every result is read back on it; fixtures and faults come from tests/harness/db/entry-purchase-fixtures.ts and entry-purchase-faults.ts; synthetic data only (no real Email address, Secret, QR or person)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "Two Profiles racing for the last ticket give one created and one rejected with SOLD_OUT"
+      ],
+      "expected_db_postconditions": [
+        "held_quantity is 1 with one Order, one Item, one Allocation and one record",
+        "No audit_events row is written; every created Order carries the purchase cause key of its own input. No Provider is called at this layer (TST-CON-003: not applicable)"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-CON-001-007",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "BR-SAL-006",
+        "BR-TKT-004",
+        "DB-IDM-002",
+        "TST-IDM-007",
+        "INV-010-09",
+        "INV-010-10",
+        "API-IDM-005",
+        "API-IDM-006"
+      ],
+      "system_invariant_ids": [
+        "INV-010-09",
+        "INV-010-10"
+      ],
+      "api_operation_ids": [
+        "API-PUR-ENTRY-001",
+        "API-PUR-CART-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator; the function runs as app_api_runtime over verified TLS (privileges of migration 0011); Event, Offerings and Business Profiles (and earlier Orders / Allocations) are created by the administrator connection and every result is read back on it; fixtures and faults come from tests/harness/db/entry-purchase-fixtures.ts and entry-purchase-faults.ts; synthetic data only (no real Email address, Secret, QR or person)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "Five parallel purchases of one Profile against a limit of 2 give 2 created and 3 rejected with PURCHASE_LIMIT_EXCEEDED",
+        "Five parallel requests of one Profile under one Idempotency-Key, three with one content and two with another: exactly one is created, the requests with the winner's content are replay of its Order and the others are reused"
+      ],
+      "expected_db_postconditions": [
+        "held_quantity is 2, the Profile's HELD total is 2, two Orders and two records exist, no 40P01",
+        "No audit_events row is written; every created Order carries the purchase cause key of its own input. No Provider is called at this layer (TST-CON-003: not applicable)",
+        "One Order, one Item, one Allocation and one record exist, held_quantity is 1, no 40P01"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-CON-001-008",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "TST-IDM-007",
+        "DB-TXN-005",
+        "REL-DB-001"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-PUR-ENTRY-001",
+        "API-PUR-CART-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator; the function runs as app_api_runtime over verified TLS (privileges of migration 0011); Event, Offerings and Business Profiles (and earlier Orders / Allocations) are created by the administrator connection and every result is read back on it; fixtures and faults come from tests/harness/db/entry-purchase-fixtures.ts and entry-purchase-faults.ts; synthetic data only (no real Email address, Secret, QR or person)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "Eight Carts of two Offerings, half in each order, are all created"
+      ],
+      "expected_db_postconditions": [
+        "While they wait for the lower Offering ID nobody holds the higher one (FOR UPDATE NOWAIT succeeds); no 40P01; each Offering counter is 8 with 16 Items and 16 Allocations",
+        "No audit_events row is written; every created Order carries the purchase cause key of its own input. No Provider is called at this layer (TST-CON-003: not applicable)",
+        "The lock order is numeric, not textual: with Offering ids 9999999 and 10000000 (written with OVERRIDING SYSTEM VALUE), a purchase of [9999999, 10000000] waiting for 10000000 already holds 9999999 (FOR SHARE NOWAIT by another session is 55P03) and is then created"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
     }
   ]
 }
