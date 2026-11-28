@@ -6858,6 +6858,84 @@
       "notes": "implementation mapping only (no repository code yet): ux_qr_tokens_entry_active and ux_qr_tokens_karaoke_active (one ACTIVE Token per Ticket); QR provisioning and rotation are not implemented"
     },
     {
+      "rule_id": "TQR-TOK-002",
+      "code_paths": ["packages/security/src/qr/token.ts", "packages/security/src/qr/random.ts"],
+      "test_case_ids": ["TC-TQR-TOK-002-001", "TC-DAT-009-001"],
+      "notes": "implementation mapping only: pure QR crypto in packages/security; no DB or API use until PR-L1-5c"
+    },
+    {
+      "rule_id": "TQR-TOK-003",
+      "code_paths": ["packages/security/src/qr/payload.ts"],
+      "test_case_ids": ["TC-TQR-TOK-003-001"],
+      "notes": "implementation mapping only: pure QR crypto in packages/security; no DB or API use until PR-L1-5c"
+    },
+    {
+      "rule_id": "SEC-API-016",
+      "code_paths": ["packages/security/src/qr/payload.ts"],
+      "test_case_ids": ["TC-TQR-TOK-003-001"],
+      "notes": "implementation mapping only: pure QR crypto in packages/security; no DB or API use until PR-L1-5c"
+    },
+    {
+      "rule_id": "TQR-SEC-003",
+      "code_paths": ["packages/security/src/qr/payload.ts", "packages/security/src/qr/envelope.ts"],
+      "test_case_ids": ["TC-TQR-TOK-003-001", "TC-SEC-QR-007-001"],
+      "notes": "implementation mapping only: pure QR crypto in packages/security; no DB or API use until PR-L1-5c"
+    },
+    {
+      "rule_id": "SEC-QR-001",
+      "code_paths": ["packages/security/src/qr/errors.ts"],
+      "test_case_ids": ["TC-SEC-QR-001-001"],
+      "notes": "implementation mapping only: pure QR crypto in packages/security; no DB or API use until PR-L1-5c"
+    },
+    {
+      "rule_id": "SEC-QR-003",
+      "code_paths": ["packages/security/src/qr/digest.ts"],
+      "test_case_ids": ["TC-SEC-QR-003-001"],
+      "notes": "implementation mapping only: pure QR crypto in packages/security; no DB or API use until PR-L1-5c"
+    },
+    {
+      "rule_id": "SEC-QR-004",
+      "code_paths": ["packages/security/src/qr/digest.ts", "packages/security/src/qr/payload.ts"],
+      "test_case_ids": ["TC-SEC-QR-004-001", "TC-TQR-TOK-003-001"],
+      "notes": "implementation mapping only: pure QR crypto in packages/security; no DB or API use until PR-L1-5c"
+    },
+    {
+      "rule_id": "SEC-QR-005",
+      "code_paths": ["packages/security/src/qr/envelope.ts", "packages/security/src/qr/random.ts"],
+      "test_case_ids": ["TC-SEC-QR-005-001", "TC-DAT-009-001"],
+      "notes": "implementation mapping only: pure QR crypto in packages/security; no DB or API use until PR-L1-5c"
+    },
+    {
+      "rule_id": "SEC-QR-006",
+      "code_paths": ["packages/security/src/qr/envelope.ts", "packages/security/src/qr/errors.ts"],
+      "test_case_ids": ["TC-SEC-QR-006-001"],
+      "notes": "implementation mapping only: pure QR crypto in packages/security; no DB or API use until PR-L1-5c"
+    },
+    {
+      "rule_id": "SEC-QR-007",
+      "code_paths": ["packages/security/src/qr/envelope.ts"],
+      "test_case_ids": ["TC-SEC-QR-007-001"],
+      "notes": "implementation mapping only: pure QR crypto in packages/security; no DB or API use until PR-L1-5c"
+    },
+    {
+      "rule_id": "SEC-QR-008",
+      "code_paths": ["packages/security/src/qr/token.ts", "packages/security/src/qr/index.ts"],
+      "test_case_ids": ["TC-SEC-QR-008-001"],
+      "notes": "implementation mapping only: pure QR crypto in packages/security; no DB or API use until PR-L1-5c"
+    },
+    {
+      "rule_id": "SEC-QR-009",
+      "code_paths": ["packages/security/src/qr/envelope.ts", "packages/security/src/qr/digest.ts"],
+      "test_case_ids": ["TC-SEC-QR-009-001"],
+      "notes": "implementation mapping only: pure QR crypto in packages/security; no DB or API use until PR-L1-5c"
+    },
+    {
+      "rule_id": "SPEC-140-56",
+      "code_paths": ["packages/security/src/index.ts"],
+      "test_case_ids": ["TC-SEC-KEY-006-002"],
+      "notes": "implementation mapping only: pure QR crypto in packages/security; no DB or API use until PR-L1-5c"
+    },
+    {
       "rule_id": "INV-010-03",
       "code_paths": [
         "packages/db/migrations/0009_entry_ticket_qr_checkin.sql",
