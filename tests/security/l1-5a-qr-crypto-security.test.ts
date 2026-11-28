@@ -111,7 +111,7 @@ describe("TC-SEC-QR-001-001 QrCryptoError and parser output leak nothing (SEC-QR
   for (const [code, run] of failures) {
     it(`${code}: message, stack, String, JSON, inspect and own properties carry no secret`, () => {
       const error = expectQrError(run, code);
-      expect(error.cause).toBeUndefined();
+      expect(error.cause === undefined).toBe(true);
       const rendered = [
         error.message,
         error.stack ?? "",
@@ -128,8 +128,8 @@ describe("TC-SEC-QR-001-001 QrCryptoError and parser output leak nothing (SEC-QR
   it("a rejected parse result contains no part of the input", () => {
     for (const input of [`${payload}A`, payload.replace("r39x1", "r39x2"), payload.slice(0, -1)]) {
       const result = parseQrPayload(input);
-      expect(JSON.stringify(result)).toBe('{"ok":false}');
-      expect(inspect(result)).not.toContain(payload.slice(10, 40));
+      expect(JSON.stringify(result) === '{"ok":false}').toBe(true);
+      expect(inspect(result).includes(payload.slice(10, 40))).toBe(false);
     }
   });
 });

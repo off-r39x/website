@@ -6,7 +6,7 @@ const ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789
 const raw = Buffer.alloc(32, 0x42);
 const token = raw.toString("base64url");
 
-/** Same token with a non-zero remainder in the last character's four unused bits. */
+/** Same token with a non-zero remainder in the last character's two unused bits. */
 function nonCanonicalToken(): string {
   const last = ALPHABET.indexOf(token.slice(-1));
   return token.slice(0, -1) + ALPHABET[last | 1];
@@ -75,6 +75,6 @@ describe("TC-TQR-TOK-003-001 QR payload parser (SPEC-080 §20 steps 1-6)", () =>
     const input = ["r39x1", "ent", nonCanonicalToken()].join(".");
     const text = JSON.stringify(parseQrPayload(input));
     expect(text.includes(nonCanonicalToken())).toBe(false);
-    expect(text).toBe('{"ok":false}');
+    expect(text === '{"ok":false}').toBe(true);
   });
 });

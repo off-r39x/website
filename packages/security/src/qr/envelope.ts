@@ -72,13 +72,16 @@ export function open(
   )
     throw new QrCryptoError("MALFORMED_ENVELOPE");
   const bytes = Buffer.from(envelope);
+  let aeadKey: Uint8Array;
   try {
-    const decipher = createDecipheriv(
-      "aes-256-gcm",
-      keyring.keyFor(version).aeadKey,
-      bytes.subarray(1, 1 + NONCE_BYTES),
-      { authTagLength: TAG_BYTES },
-    );
+    aeadKey = keyring.keyFor(version).aeadKey;
+  } catch {
+    throw new QrCryptoError("KEY_VERSION_NOT_ALLOWED");
+  }
+  try {
+    const decipher = createDecipheriv("aes-256-gcm", aeadKey, bytes.subarray(1, 1 + NONCE_BYTES), {
+      authTagLength: TAG_BYTES,
+    });
     decipher.setAAD(aad);
     decipher.setAuthTag(bytes.subarray(ENVELOPE_BYTES - TAG_BYTES));
     const body = bytes.subarray(1 + NONCE_BYTES, ENVELOPE_BYTES - TAG_BYTES);

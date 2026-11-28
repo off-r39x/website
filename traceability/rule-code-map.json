@@ -6933,7 +6933,7 @@
       "rule_id": "SPEC-140-56",
       "code_paths": ["packages/security/src/index.ts"],
       "test_case_ids": ["TC-SEC-KEY-006-002"],
-      "notes": "implementation mapping only: pure QR crypto in packages/security; no DB or API use until PR-L1-5c"
+      "notes": "implementation mapping only: all HMAC / AEAD keys across versions must be distinct; enforced by parseQrKeyring at API / Recon startup"
     },
     {
       "rule_id": "INV-010-03",
