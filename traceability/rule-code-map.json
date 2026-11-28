@@ -5951,7 +5951,8 @@
         "packages/db/src/errors.ts",
         "packages/db/src/transaction.ts",
         "apps/api/src/api/respond.ts",
-        "packages/db/src/transactions/profile.ts"
+        "packages/db/src/transactions/profile.ts",
+        "packages/db/src/transactions/entry-purchase.ts"
       ],
       "test_case_ids": [
         "TC-REL-DB-009-001",
@@ -5959,9 +5960,10 @@
         "TC-REL-DB-009-003",
         "TC-API-007-005",
         "TC-API-007-008",
-        "TC-API-007-001"
+        "TC-API-007-001",
+        "TC-REL-DB-009-004"
       ],
-      "notes": "Backend foundation; the self profile repository (API-AUTH-002 / API-AUTH-004) is the first business use: pool acquisition timeout, codeless and errno connection failures (EAI_AGAIN included) return unavailable, and the repository and the HTTP boundary share isDatabaseTemporaryFailure"
+      "notes": "Backend foundation; the self profile repository (API-AUTH-002 / API-AUTH-004) is the first business use: pool acquisition timeout, codeless and errno connection failures (EAI_AGAIN included) return unavailable, and the repository and the HTTP boundary share isDatabaseTemporaryFailure; PR-L1-2c Entry purchase start transaction (G3 DB, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): an unreachable database is unavailable, not rejected"
     },
     {
       "rule_id": "API-IDM-011",
@@ -6326,9 +6328,12 @@
     },
     {
       "rule_id": "API-IDM-001",
-      "code_paths": ["packages/db/src/idempotency-records.ts"],
-      "test_case_ids": ["TC-API-IDM-010-001"],
-      "notes": "implementation mapping only: the record is an aid; the Domain UNIQUE of each Operation is its own PR; the test uses a synthetic Business Cause UNIQUE"
+      "code_paths": [
+        "packages/db/src/idempotency-records.ts",
+        "packages/db/src/transactions/entry-purchase.ts"
+      ],
+      "test_case_ids": ["TC-API-IDM-010-001", "TC-API-IDM-010-002"],
+      "notes": "implementation mapping only: the record is an aid; the Domain UNIQUE of each Operation is its own PR; the test uses a synthetic Business Cause UNIQUE; PR-L1-2c Entry purchase start transaction (G3 DB, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): the purchase cause key alone converges on the one Order when the replay record is lost"
     },
     {
       "rule_id": "API-IDM-002",
@@ -6338,41 +6343,58 @@
     },
     {
       "rule_id": "API-IDM-010",
-      "code_paths": ["packages/db/src/idempotency-records.ts"],
-      "test_case_ids": ["TC-API-IDM-010-001"],
-      "notes": "implementation mapping only: the record is an aid; the Domain UNIQUE of each Operation is its own PR; the test uses a synthetic Business Cause UNIQUE"
+      "code_paths": [
+        "packages/db/src/idempotency-records.ts",
+        "packages/db/src/transactions/entry-purchase.ts"
+      ],
+      "test_case_ids": ["TC-API-IDM-010-001", "TC-API-IDM-010-002"],
+      "notes": "implementation mapping only: the record is an aid; the Domain UNIQUE of each Operation is its own PR; the test uses a synthetic Business Cause UNIQUE; PR-L1-2c Entry purchase start transaction (G3 DB, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): a lost record converges as existing; a cause key of another Profile or other Items throws"
     },
     {
       "rule_id": "API-IDM-004",
       "code_paths": [
         "packages/db/src/idempotency-records.ts",
-        "packages/db/src/transactions/idempotency.ts"
+        "packages/db/src/transactions/idempotency.ts",
+        "packages/db/src/transactions/entry-purchase.ts"
       ],
-      "test_case_ids": ["TC-API-IDM-004-001", "TC-API-IDM-004-002", "TC-DB-IDM-001-004"],
-      "notes": "implementation mapping only: replay record primitives exist in packages/db; no business Operation mounts them yet; the minimal transaction is for an Operation that succeeds without a business update"
+      "test_case_ids": [
+        "TC-API-IDM-004-001",
+        "TC-API-IDM-004-002",
+        "TC-DB-IDM-001-004",
+        "TC-API-IDM-004-003"
+      ],
+      "notes": "implementation mapping only: replay record primitives exist in packages/db; no business Operation mounts them yet; the minimal transaction is for an Operation that succeeds without a business update; PR-L1-2c Entry purchase start transaction (G3 DB, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): the record is written in the business transaction; a lost COMMIT acknowledgement is commit_unknown and the same key converges"
     },
     {
       "rule_id": "API-IDM-006",
-      "code_paths": ["packages/db/src/idempotency-records.ts"],
+      "code_paths": [
+        "packages/db/src/idempotency-records.ts",
+        "packages/db/src/transactions/entry-purchase.ts"
+      ],
       "test_case_ids": [
         "TC-API-IDM-006-001",
         "TC-API-IDM-007-001",
         "TC-API-IDM-008-001",
         "TC-API-IDM-009-001",
-        "TC-API-IDM-004-002"
+        "TC-API-IDM-004-002",
+        "TC-API-IDM-006-002"
       ],
-      "notes": "implementation mapping only: replay record primitives exist in packages/db; no business Operation mounts them yet; first, replay and reused decisions"
+      "notes": "implementation mapping only: replay record primitives exist in packages/db; no business Operation mounts them yet; first, replay and reused decisions; PR-L1-2c Entry purchase start transaction (G3 DB, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): same key and content replay, same key with other content is reused"
     },
     {
       "rule_id": "API-IDM-007",
-      "code_paths": ["packages/db/src/idempotency-records.ts"],
+      "code_paths": [
+        "packages/db/src/idempotency-records.ts",
+        "packages/db/src/transactions/entry-purchase.ts"
+      ],
       "test_case_ids": [
         "TC-API-IDM-006-001",
         "TC-API-IDM-007-001",
         "TC-DB-IDM-001-003",
-        "TC-DB-IDM-001-004"
+        "TC-DB-IDM-001-004",
+        "TC-API-IDM-006-002"
       ],
-      "notes": "implementation mapping only: replay record primitives exist in packages/db; no business Operation mounts them yet; only a result type and references are stored"
+      "notes": "implementation mapping only: replay record primitives exist in packages/db; no business Operation mounts them yet; only a result type and references are stored; PR-L1-2c Entry purchase start transaction (G3 DB, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): replay returns the Order reference in its current state"
     },
     {
       "rule_id": "API-IDM-008",
@@ -7192,8 +7214,8 @@
     {
       "rule_id": "DB-TXN-005",
       "code_paths": ["packages/db/src/transactions/entry-purchase.ts"],
-      "test_case_ids": ["TC-DB-TXN-005-001", "TC-DB-TXN-005-002"],
-      "notes": "implementation mapping only: PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): Entry-only scope (Goods Inventory is a later PR): conditions, price snapshot and limits are evaluated under the same locks"
+      "test_case_ids": ["TC-DB-TXN-005-001", "TC-DB-TXN-005-002", "TC-CON-001-008"],
+      "notes": "implementation mapping only: PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): Entry-only scope (Goods Inventory is a later PR): conditions, price snapshot and limits are evaluated under the same locks; PR-L1-2c Entry purchase start transaction (G3 DB, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): lock boundary evaluation and counters updated once under ID-ascending locks"
     },
     {
       "rule_id": "BR-SAL-001",
