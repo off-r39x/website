@@ -12,11 +12,12 @@ import { consistencyReviewCases } from "./schema/cross-functional.ts";
 // REL-REC-016, REL-AUTH-009; UCR-100-004). The adapter of the PR-S0-5 port (packages/application/src/review-case.ts).
 //
 // It works on the caller's transaction, as `insertAuditEvent` and `claimTransportIdempotency` do: it never opens a
-// connection or a transaction, never retries and never logs. Both statements are built from the Drizzle table
-// declaration (DEV-DB-004). A failure from PostgreSQL is rethrown as the driver's own error so that `transaction()`
-// can classify it by SQLSTATE. The input is checked before anything reaches the database, and a rejection names no
-// value. The lifecycle event of SPEC-160 OBS-REC-004 is the caller's, after commit: the result says whether the
-// Case was opened or already existed.
+// connection or a transaction, never retries and never logs. The reselect is a Drizzle builder statement; the INSERT
+// is an `sql` template over the table declaration's identifiers with only three columns (a DEV-DB-004 exception,
+// explained in openConsistencyReviewCase). A failure from PostgreSQL is rethrown as the driver's own error so that
+// `transaction()` can classify it by SQLSTATE. The input is checked before anything reaches the database, and a
+// rejection names no value. The lifecycle event of SPEC-160 OBS-REC-004 is the caller's, after commit: the result says
+// whether the Case was opened or already existed.
 //
 // Plan U-1: SPEC-150 REL-REC-007 fixes only the form of the dedupe key; the primary entity type and the cause
 // discriminator of each reason are defined for AUTH_PROFILE_RELATION_INCONSISTENT alone (REL-REC-016). Every other
