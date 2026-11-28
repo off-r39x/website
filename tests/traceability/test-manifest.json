@@ -36248,7 +36248,7 @@
       "fault_points": [],
       "expected_http": null,
       "expected_domain_postconditions": [
-        "With the record deleted, the same cause key returns the same Order as existing; another Profile's cause key, another set of Items under the same cause key, and a 23505 on uq_orders_purchase_cause_key won by another Profile (thrown with code 23505 and that constraint) are thrown defects"
+        "With the record deleted, the same cause key returns the same Order as existing; another Profile's cause key, another set of Items under the same cause key, and a 23505 on uq_orders_purchase_cause_key won by another Profile (thrown as 23505 on that constraint, never read again or converted to existing) are thrown defects"
       ],
       "expected_db_postconditions": [
         "No new Order, Item or Allocation exists, the counters are unchanged, and the record is written again with ORDER and [order_ref]; the throwing cases leave everything unchanged"
@@ -36454,7 +36454,6 @@
       "upstream_rule_ids": [
         "TST-IDM-007",
         "DB-TXN-005",
-        "DB-ENT-002",
         "REL-DB-001"
       ],
       "system_invariant_ids": [],

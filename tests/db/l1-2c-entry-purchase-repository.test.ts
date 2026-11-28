@@ -767,7 +767,7 @@ describe("TC-API-IDM-010-002 the replay record is auxiliary: the purchase cause 
     expect(await snapshot(admin, scope)).toEqual(before);
   }, 30000);
 
-  it("TC-API-IDM-010-002 a cause key committed by another transaction while the INSERT waits is a 23505 on uq_orders_purchase_cause_key: it is read again, belongs to another Profile, and is thrown with nothing written", async () => {
+  it("TC-API-IDM-010-002 a cause key committed by another transaction while the INSERT waits is a 23505 on uq_orders_purchase_cause_key: it is thrown as it is (not read again, never converted to existing) with nothing written", async () => {
     const { eventId, profiles } = await world(2);
     const p = P(profiles, 0);
     const q = P(profiles, 1);
