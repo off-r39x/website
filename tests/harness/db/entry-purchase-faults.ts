@@ -1,0 +1,96 @@
+import { randomBytes } from "node:crypto";
+import type { Client } from "pg";
+
+// PR-L1-2c fault injection for acquireEntryAllocationAndCreateOrder (SPEC-170 §22 FP.DB.INSIDE_STATEMENT, TST-DB-005).
+// Each fault is a trigger created by the setup identity in the test database only; nothing is added to production code
+// and nothing here is reachable from it (production-no-tests). The trigger functions are SECURITY DEFINER and keep their
+// counters in sequences, which are not rolled back, so a test can tell afterwards how often the fault fired even though
+// the transaction that hit it left nothing behind. remove() drops the whole private schema (function, sequences and
+// trigger with it); a test calls it in `finally`.
+
+export type InstalledFault = {
+  /** How many times the fault raised an error (kept across ROLLBACK). */
+  raised(): Promise<number>;
+  remove(): Promise<void>;
+};
+
+async function install(
+  admin: Client,
+  table: string,
+  triggerTiming: string,
+  body: string,
+): Promise<InstalledFault> {
+  const schema = `r39x_fault_${randomBytes(6).toString("hex")}`;
+  await admin.query(`CREATE SCHEMA ${schema};
+    CREATE SEQUENCE ${schema}.raised_seq;
+    CREATE SEQUENCE ${schema}.calls_seq;
+    CREATE FUNCTION ${schema}.fault() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
+      SET search_path = pg_catalog, pg_temp AS $fn$
+    BEGIN
+      ${body.replaceAll("SCHEMA.", `${schema}.`)}
+    END
+    $fn$;
+    CREATE TRIGGER fault ${triggerTiming} ON ${table} FOR EACH ROW EXECUTE FUNCTION ${schema}.fault()`);
+  return {
+    raised: async () => {
+      const row = (
+        await admin.query(
+          `SELECT CASE WHEN is_called THEN last_value ELSE 0 END AS n FROM ${schema}.raised_seq`,
+        )
+      ).rows[0];
+      return Number(row.n);
+    },
+    remove: async () => {
+      await admin.query(`DROP TRIGGER IF EXISTS fault ON ${table}; DROP SCHEMA ${schema} CASCADE`);
+    },
+  };
+}
+
+/**
+ * The Allocation INSERT of the Order Item with line number 2 fails with P0001, after the Order, its Items, the
+ * Offering counters and the replay record have been written in the same transaction (a failure in the middle).
+ */
+export function installSecondAllocationFault(admin: Client): Promise<InstalledFault> {
+  return install(
+    admin,
+    "app.entry_sales_allocations",
+    "BEFORE INSERT",
+    `IF (SELECT i.line_no FROM app.order_items i WHERE i.id = NEW.order_item_id) = 2 THEN
+       PERFORM nextval('SCHEMA.raised_seq');
+       RAISE EXCEPTION 'synthetic allocation fault' USING ERRCODE = 'P0001';
+     END IF;
+     RETURN NEW;`,
+  );
+}
+
+/**
+ * Every change of held_quantity of an Entry Offering is rewritten to capacity + 1, so the Offering row violates
+ * ck_entry_ticket_offerings_capacity (23514) at the counter UPDATE, as a counter that disagrees with the lock-time check
+ * would (DI-030-004, REL-DB-002).
+ */
+export function installCapacityOverrunFault(admin: Client): Promise<InstalledFault> {
+  return install(
+    admin,
+    "app.entry_ticket_offerings",
+    "BEFORE UPDATE OF held_quantity",
+    `IF NEW.held_quantity IS DISTINCT FROM OLD.held_quantity THEN
+       PERFORM nextval('SCHEMA.raised_seq');
+       NEW.held_quantity := NEW.sales_capacity + 1;
+     END IF;
+     RETURN NEW;`,
+  );
+}
+
+/** The first Order INSERT (and only the first) fails with 40001; transaction() runs the callback again (REL-DB-001). */
+export function installSerializationFailureOnce(admin: Client): Promise<InstalledFault> {
+  return install(
+    admin,
+    "app.orders",
+    "BEFORE INSERT",
+    `IF nextval('SCHEMA.calls_seq') = 1 THEN
+       PERFORM nextval('SCHEMA.raised_seq');
+       RAISE EXCEPTION 'synthetic serialization failure' USING ERRCODE = '40001';
+     END IF;
+     RETURN NEW;`,
+  );
+}
