@@ -138,40 +138,62 @@ export interface TableColumns {
  * Every difference between the live privileges and the plan, as readable strings (empty = identical): the table
  * privileges of the four runtime roles and PUBLIC on each table, `has_any_column_privilege`, and the column
  * privileges of every column of every table (the table-level SELECT counts for each column).
+ *
+ * The live values come from one query over every combination (a round trip per combination would be thousands of
+ * them). Each expected combination is then looked up by its label, so a combination the query did not return shows
+ * up as `got undefined` rather than being skipped.
  */
 export async function privilegeMismatches(
   client: Queryable,
   tables: readonly TableColumns[],
 ): Promise<string[]> {
-  const mismatches: string[] = [];
   const roles = [...ALL_RUNTIME_ROLES, "public"];
-  const check = async (label: string, sql: string, values: unknown[], expected: boolean) => {
-    const actual = (await client.query(sql, values)).rows[0]?.allowed;
+  const columnTables = tables.flatMap(({ table, columns }) => columns.map(() => table));
+  const columnNames = tables.flatMap(({ columns }) => [...columns]);
+  const rows = (
+    await client.query(
+      `SELECT r.role || ' ' || p.privilege || ' on ' || t.name AS label,
+              has_table_privilege(r.role, 'app.' || t.name, p.privilege) AS allowed
+         FROM unnest($1::text[]) t(name), unnest($2::text[]) r(role), unnest($3::text[]) p(privilege)
+       UNION ALL
+       SELECT r.role || ' any-column ' || p.privilege || ' on ' || t.name,
+              has_any_column_privilege(r.role, 'app.' || t.name, p.privilege)
+         FROM unnest($1::text[]) t(name), unnest($2::text[]) r(role), unnest($4::text[]) p(privilege)
+       UNION ALL
+       SELECT r.role || ' ' || p.privilege || ' on ' || c.name || '.' || c.column_name,
+              has_column_privilege(r.role, 'app.' || c.name, c.column_name, p.privilege)
+         FROM unnest($5::text[], $6::text[]) c(name, column_name), unnest($2::text[]) r(role),
+              unnest($4::text[]) p(privilege)`,
+      [
+        tables.map(({ table }) => table),
+        roles,
+        [...TABLE_PRIVILEGES],
+        [...COLUMN_PRIVILEGES],
+        columnTables,
+        columnNames,
+      ],
+    )
+  ).rows;
+  const live = new Map(rows.map((row) => [row.label as string, row.allowed]));
+  const mismatches: string[] = [];
+  const check = (label: string, expected: boolean) => {
+    const actual = live.get(label);
     if (actual !== expected) mismatches.push(`${label}: expected ${expected}, got ${actual}`);
   };
   for (const { table, columns } of tables) {
     for (const role of roles) {
       for (const privilege of TABLE_PRIVILEGES)
-        await check(
-          `${role} ${privilege} on ${table}`,
-          "SELECT has_table_privilege($1, $2, $3) AS allowed",
-          [role, `app.${table}`, privilege],
-          expectedTablePrivilege(role, table, privilege),
-        );
+        check(`${role} ${privilege} on ${table}`, expectedTablePrivilege(role, table, privilege));
       for (const privilege of COLUMN_PRIVILEGES) {
-        await check(
+        check(
           `${role} any-column ${privilege} on ${table}`,
-          "SELECT has_any_column_privilege($1, $2, $3) AS allowed",
-          [role, `app.${table}`, privilege],
           role === PURCHASE_API_ROLE &&
             ((privilege === "SELECT" && hasTableSelect(table)) ||
               (privilege === "INSERT" && table in PURCHASE_API_INSERT_COLUMNS)),
         );
         for (const column of columns)
-          await check(
+          check(
             `${role} ${privilege} on ${table}.${column}`,
-            "SELECT has_column_privilege($1, $2, $3, $4) AS allowed",
-            [role, `app.${table}`, column, privilege],
             expectedColumnPrivilege(role, table, column, privilege),
           );
       }
