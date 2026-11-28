@@ -13,6 +13,7 @@
     "seed:initial-data": "node --disable-warning=ExperimentalWarning src/seed-initial-data-cli.ts"
   },
   "dependencies": {
+    "@off-r39x/domain": "workspace:*",
     "@off-r39x/reliability": "workspace:*",
     "drizzle-orm": "^0.45.1",
     "pg": "^8.16.3",

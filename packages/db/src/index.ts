@@ -31,6 +31,14 @@ export { checkReadiness } from "./readiness.ts";
 export type { TransactionResult } from "./transaction.ts";
 export { transaction, withWorkerAdvisoryLock } from "./transaction.ts";
 export type {
+  AcquireEntryAllocationInput,
+  EntryAllocationOrderCreate,
+  EntryPurchaseItemInput,
+  PurchaseItemFailure,
+  PurchaseOrderSummary,
+} from "./transactions/entry-purchase.ts";
+export { createEntryPurchaseRepository } from "./transactions/entry-purchase.ts";
+export type {
   CurrentBusinessProfile,
   CurrentProfileProvision,
   CurrentProfileRead,

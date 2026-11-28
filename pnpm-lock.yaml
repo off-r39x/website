@@ -342,6 +342,9 @@ importers:
       '@off-r39x/application':
         specifier: workspace:*
         version: link:../application
+      '@off-r39x/domain':
+        specifier: workspace:*
+        version: link:../domain
       '@off-r39x/observability':
         specifier: workspace:*
         version: link:../observability
