@@ -62,7 +62,7 @@ export interface SaleSeed {
   purchaseLimit?: number;
 }
 /** A period one day either side of `now` (ms): pass the database clock (dbNow), not the test machine's. */
-const inPeriod = (now: number = Date.now()): Pick<SaleSeed, "startsAt" | "endsAt"> => ({
+const inPeriod = (now: number): Pick<SaleSeed, "startsAt" | "endsAt"> => ({
   startsAt: iso(now - DAY),
   endsAt: iso(now + DAY),
 });
