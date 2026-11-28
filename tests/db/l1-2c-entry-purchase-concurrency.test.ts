@@ -177,12 +177,12 @@ describe("TC-DB-ENT-002-002 the locks are taken in the SPEC-100 §47 order: the 
       await warmPool(pool, 2);
       const holderPid = (await holder.query("SELECT pg_backend_pid() AS pid")).rows[0]
         .pid as number;
+      const auditBefore = await auditCount();
+      const input = purchaseInput(p.ref, [entryItem(o.ref, 1)]);
       await holder.query("BEGIN");
       await holder.query(lockOffering, [o.id]);
       call = settle(
-        createEntryPurchaseRepository(pool).acquireEntryAllocationAndCreateOrder(
-          purchaseInput(p.ref, [entryItem(o.ref, 1)]),
-        ),
+        createEntryPurchaseRepository(pool).acquireEntryAllocationAndCreateOrder(input),
       );
       const [waiting] = await untilBlocked(admin, 1);
 
@@ -220,6 +220,17 @@ describe("TC-DB-ENT-002-002 the locks are taken in the SPEC-100 §47 order: the 
       const outcome = await call;
       expect(outcome.settled).toBe("value");
       if (outcome.settled === "value") expect(outcome.value.status).toBe("created");
+      // TST-CON-003: no audit event, and the Order carries the cause key of the input (no Provider at this layer).
+      expect(await auditCount()).toBe(auditBefore);
+      if (outcome.settled === "value" && outcome.value.status === "created")
+        expect(
+          (
+            await admin.query(
+              "SELECT purchase_cause_key::text AS cause FROM app.orders WHERE public_ref = $1::uuid",
+              [outcome.value.order.orderRef],
+            )
+          ).rows[0]?.cause,
+        ).toBe(input.purchaseCauseKey);
     } finally {
       await holder.query("ROLLBACK").catch(() => undefined);
       if (call) await call;
@@ -292,7 +303,7 @@ describe("TC-CON-001-007 one Profile, five parallel purchases, limit 2 (TST-CON-
   }, 30000);
 });
 
-describe("TC-CON-001-007 one Profile, one Idempotency-Key, five parallel requests (TST-IDM-007 (4), API-IDM-005..007, API-IDM-009, INV-010-10)", () => {
+describe("TC-CON-001-007 one Profile, one Idempotency-Key, five parallel requests (TST-IDM-007 (4), API-IDM-005..007, INV-010-10)", () => {
   it("TC-CON-001-007 three requests with one content and two with another content under the same key: exactly one Order is created, the same content converges on replay, the other content on reused, and there is no 40P01", async () => {
     const { eventId, profiles } = await world(1);
     const p = first(profiles, 0);

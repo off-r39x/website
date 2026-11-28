@@ -36415,8 +36415,7 @@
         "INV-010-09",
         "INV-010-10",
         "API-IDM-005",
-        "API-IDM-006",
-        "API-IDM-009"
+        "API-IDM-006"
       ],
       "system_invariant_ids": [
         "INV-010-09",

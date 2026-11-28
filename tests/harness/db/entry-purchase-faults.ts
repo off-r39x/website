@@ -11,6 +11,12 @@ import type { Client } from "pg";
 export type InstalledFault = {
   /** How many times the fault raised an error (kept across ROLLBACK). */
   raised(): Promise<number>;
+  /**
+   * The held_quantity of the Offering of the row being inserted, as it was when the fault raised (0 if it never
+   * did; only the Allocation faults record it). Kept across ROLLBACK, so a test can tell where in the transaction the
+   * failure happened.
+   */
+  observedHeld(): Promise<number>;
   remove(): Promise<void>;
 };
 
@@ -24,6 +30,7 @@ async function install(
   await admin.query(`CREATE SCHEMA ${schema};
     CREATE SEQUENCE ${schema}.raised_seq;
     CREATE SEQUENCE ${schema}.calls_seq;
+    CREATE SEQUENCE ${schema}.observed_seq MINVALUE 0 START 0;
     CREATE FUNCTION ${schema}.fault() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
       SET search_path = pg_catalog, pg_temp AS $fn$
     BEGIN
@@ -36,6 +43,14 @@ async function install(
       const row = (
         await admin.query(
           `SELECT CASE WHEN is_called THEN last_value ELSE 0 END AS n FROM ${schema}.raised_seq`,
+        )
+      ).rows[0];
+      return Number(row.n);
+    },
+    observedHeld: async () => {
+      const row = (
+        await admin.query(
+          `SELECT CASE WHEN is_called THEN last_value ELSE 0 END AS n FROM ${schema}.observed_seq`,
         )
       ).rows[0];
       return Number(row.n);
@@ -93,6 +108,8 @@ export function installSerializationFailureOnce(admin: Client): Promise<Installe
     "BEFORE INSERT",
     `IF nextval('SCHEMA.calls_seq') = 1 THEN
        PERFORM nextval('SCHEMA.raised_seq');
+       PERFORM setval('SCHEMA.observed_seq',
+         (SELECT e.held_quantity FROM app.entry_ticket_offerings e WHERE e.id = NEW.offering_id));
        RAISE EXCEPTION 'synthetic serialization failure' USING ERRCODE = '40001';
      END IF;
      RETURN NEW;`,

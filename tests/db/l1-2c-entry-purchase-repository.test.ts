@@ -476,7 +476,9 @@ describe("TC-DB-TXN-005-002 malformed input and states that cannot be written ar
     const { eventId } = await world(0);
     const o = await seedOffering(admin, eventId, { capacity: 10, purchaseLimit: 5 });
     const before = await snapshot(admin, { profileIds: [], offeringIds: [o.id] });
-    await expect(buy(purchaseInput(randomUUID(), [entryItem(o.ref, 1)]))).rejects.toThrow();
+    await expect(buy(purchaseInput(randomUUID(), [entryItem(o.ref, 1)]))).rejects.toThrow(
+      /Business Profile not found/,
+    );
     expect(await snapshot(admin, { profileIds: [], offeringIds: [o.id] })).toEqual(before);
   }, 30000);
 
@@ -584,6 +586,10 @@ describe("TC-REL-DB-003-001 a serialization failure is retried by re-running the
     try {
       result = await buy(purchaseInput(p.ref, [entryItem(o.ref, 3)]));
       expect(await fault.raised(), "the failure was injected exactly once").toBe(1);
+      expect(
+        await fault.observedHeld(),
+        "the failure came after the counter UPDATE: the failed attempt had already raised held_quantity by 3",
+      ).toBe(3);
     } finally {
       await fault.remove();
     }
@@ -759,11 +765,11 @@ describe("TC-API-IDM-010-002 the replay record is auxiliary: the purchase cause 
     // Another Profile with the same cause key (a wrong derivation, never a client's choice).
     await expect(
       buy(purchaseInput(q.ref, [entryItem(o.ref, 2)], { cause: input.purchaseCauseKey })),
-    ).rejects.toThrow();
+    ).rejects.toThrow(/Purchase cause key of another Profile/);
     // The same Profile and cause key, but other Items (new key, so the record does not decide first).
     await expect(
       buy(purchaseInput(p.ref, [entryItem(o.ref, 1)], { cause: input.purchaseCauseKey })),
-    ).rejects.toThrow();
+    ).rejects.toThrow(/Purchase cause key of another set of Items/);
     expect(await snapshot(admin, scope)).toEqual(before);
   }, 30000);
 

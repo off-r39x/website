@@ -6377,9 +6377,10 @@
         "TC-API-IDM-008-001",
         "TC-API-IDM-009-001",
         "TC-API-IDM-004-002",
-        "TC-API-IDM-006-002"
+        "TC-API-IDM-006-002",
+        "TC-CON-001-007"
       ],
-      "notes": "implementation mapping only: replay record primitives exist in packages/db; no business Operation mounts them yet; first, replay and reused decisions; PR-L1-2c Entry purchase start transaction (G3 DB, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): same key and content replay, same key with other content is reused"
+      "notes": "implementation mapping only: replay record primitives exist in packages/db; no business Operation mounts them yet; first, replay and reused decisions; PR-L1-2c Entry purchase start transaction (G3 DB, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): same key and content replay, same key with other content is reused; TC-CON-001-007: five concurrent requests with the same key and different content resolve to reused"
     },
     {
       "rule_id": "API-IDM-007",
