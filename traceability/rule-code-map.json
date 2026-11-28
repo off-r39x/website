@@ -3186,7 +3186,8 @@
         "packages/db/migrations/0008_goods_fulfillment.sql",
         "packages/db/migrations/0009_entry_ticket_qr_checkin.sql",
         "packages/db/migrations/0010_cross_functional.sql",
-        "packages/db/migrations/0011_purchase_runtime_grants.sql"
+        "packages/db/migrations/0011_purchase_runtime_grants.sql",
+        "packages/db/migrations/0012_review_case_api_grants.sql"
       ],
       "test_case_ids": [
         "TC-SEC-DB-001-001",
@@ -3197,9 +3198,10 @@
         "TC-SEC-DB-001-005",
         "TC-SEC-DB-001-006",
         "TC-SEC-DB-001-007",
-        "TC-SEC-DB-001-008"
+        "TC-SEC-DB-001-008",
+        "TC-SEC-DB-001-009"
       ],
-      "notes": "implementation mapping only: runtime role grants on the 0003 and 0004 tables and on app.idempotency_records (app_api_runtime SELECT / INSERT / UPDATE as needed; no DELETE or TRUNCATE for any runtime role); 0006 revokes every runtime privilege on the seven Order / payment tables and grants none (plan U-4); 0007 revokes every runtime privilege on the four Karaoke reservation tables and grants none (plan U-4); 0008 revokes every runtime privilege on the three Goods fulfillment tables and grants none (plan U-5); 0009 revokes every runtime privilege on the three Entry Ticket / QR / Check-in tables and grants none (plan U-5); 0011 grants app_api_runtime table-level SELECT on seven Order / Entry / Goods / Karaoke tables and column-level INSERT on five (PR-L1-2c0); no UPDATE, DELETE or TRUNCATE"
+      "notes": "implementation mapping only: runtime role grants on the 0003 and 0004 tables and on app.idempotency_records (app_api_runtime SELECT / INSERT / UPDATE as needed; no DELETE or TRUNCATE for any runtime role); 0006 revokes every runtime privilege on the seven Order / payment tables and grants none (plan U-4); 0007 revokes every runtime privilege on the four Karaoke reservation tables and grants none (plan U-4); 0008 revokes every runtime privilege on the three Goods fulfillment tables and grants none (plan U-5); 0009 revokes every runtime privilege on the three Entry Ticket / QR / Check-in tables and grants none (plan U-5); 0011 grants app_api_runtime table-level SELECT on seven Order / Entry / Goods / Karaoke tables and column-level INSERT on five (PR-L1-2c0); no UPDATE, DELETE or TRUNCATE; 0012 grants app_api_runtime column-level SELECT on five and column-level INSERT on three columns of app.consistency_review_cases only (PR-L2-1d, REL-AUTH-009), no table-level privilege, no UPDATE, DELETE or TRUNCATE, nothing for another role or PUBLIC, and none on notification_requests"
     },
     {
       "rule_id": "DB-KRK-001",
@@ -5778,9 +5780,10 @@
         "TC-DB-AUTH-001-006",
         "TC-DB-AUTH-001-007",
         "TC-DB-AUTH-001-008",
-        "TC-DB-AUTH-001-009"
+        "TC-DB-AUTH-001-009",
+        "TC-REL-AUTH-009-005"
       ],
-      "notes": "implementation mapping only: PR-L2-1b self Profile provisioning (API-AUTH-003); synthetic evidence, G8 (production-like E2E) not executed"
+      "notes": "implementation mapping only: PR-L2-1b self Profile provisioning (API-AUTH-003); synthetic evidence, G8 (production-like E2E) not executed; PR-L2-1d answers 409 CONSISTENCY_REVIEW_REQUIRED after the Consistency Review Case is committed when the reselect finds no row (REL-AUTH-009)"
     },
     {
       "rule_id": "DB-AUTH-001",
@@ -5792,6 +5795,12 @@
         "TC-DB-AUTH-001-010"
       ],
       "notes": "implementation mapping only: PR-L2-1b self Profile provisioning (API-AUTH-003); synthetic evidence, G8 (production-like E2E) not executed"
+    },
+    {
+      "rule_id": "DB-AUTH-003",
+      "code_paths": ["packages/db/src/transactions/profile.ts"],
+      "test_case_ids": ["TC-DB-AUTH-001-010", "TC-REL-AUTH-009-001", "TC-REL-AUTH-009-004"],
+      "notes": "implementation mapping only: PR-L2-1d; the INSERT and the observation are separate statements, and an observation that finds no Business Profile is not treated as normal: it opens the Consistency Review Case (REL-AUTH-009)"
     },
     {
       "rule_id": "AR-ID-004",
@@ -5817,8 +5826,34 @@
     {
       "rule_id": "REL-AUTH-005",
       "code_paths": ["packages/db/src/transactions/profile.ts"],
-      "test_case_ids": ["TC-DB-AUTH-001-004", "TC-DB-AUTH-001-008", "TC-DB-AUTH-001-010"],
-      "notes": "implementation mapping only: PR-L2-1b self Profile provisioning (API-AUTH-003); synthetic evidence, G8 (production-like E2E) not executed; the missing-row case is not re-created but answered 500; the Consistency Review case and the 409 after commit (UCR-100-004, REL-AUTH-009, SPEC-110 section 25) are not implemented and follow in a separate PR after PR-L1-1c adds the case table"
+      "test_case_ids": [
+        "TC-DB-AUTH-001-004",
+        "TC-DB-AUTH-001-008",
+        "TC-DB-AUTH-001-010",
+        "TC-REL-AUTH-009-001",
+        "TC-REL-AUTH-009-004"
+      ],
+      "notes": "implementation mapping only: PR-L2-1b self Profile provisioning (API-AUTH-003); synthetic evidence, G8 (production-like E2E) not executed; the missing-row case is never re-created: PR-L2-1d opens the Consistency Review Case in the same transaction and answers 409 after the commit (REL-AUTH-009)"
+    },
+    {
+      "rule_id": "REL-AUTH-009",
+      "code_paths": [
+        "packages/db/src/transactions/profile.ts",
+        "packages/db/src/consistency-review-cases.ts",
+        "packages/db/migrations/0012_review_case_api_grants.sql",
+        "apps/api/src/api/services/self-profile.ts",
+        "apps/api/src/api/routes/self-profile.ts"
+      ],
+      "test_case_ids": [
+        "TC-REL-AUTH-009-001",
+        "TC-REL-AUTH-009-002",
+        "TC-REL-AUTH-009-003",
+        "TC-REL-AUTH-009-004",
+        "TC-REL-AUTH-009-005",
+        "TC-DB-AUTH-001-001",
+        "TC-DB-AUTH-001-007"
+      ],
+      "notes": "implementation mapping only: PR-L2-1d; a reselect that finds no row opens the Case of reason AUTH_PROFILE_RELATION_INCONSISTENT in the same transaction and answers 409 CONSISTENCY_REVIEW_REQUIRED after the commit; the Profile is never re-created; a retryable SQLSTATE re-evaluates the whole transaction; synthetic evidence, G8 (production-like E2E) not executed; consistency_review.lifecycle.changed (SPEC-160 OBS-REC-004) is added in this PR after the UCR-160-002 specification PR is merged and is not emitted at present"
     },
     {
       "rule_id": "AR-ID-001",
@@ -5849,7 +5884,7 @@
         "TC-DB-XFN-001-005",
         "TC-DB-XFN-002-004"
       ],
-      "notes": "implementation mapping only: the self Profile SELECT, UPDATE ... RETURNING and the provisioning INSERT ... ON CONFLICT DO NOTHING RETURNING and reselect are built from the Drizzle table declaration; transaction_timestamp() stays an SQL expression in the same UPDATE; the Notification Request enqueue and the Consistency Review Case open (INSERT ... ON CONFLICT DO NOTHING RETURNING and reselect) are built from the cross-functional table declarations, with only the reselect comparison as an SQL fragment"
+      "notes": "implementation mapping only: the self Profile SELECT, UPDATE ... RETURNING and the provisioning INSERT ... ON CONFLICT DO NOTHING RETURNING and reselect are built from the Drizzle table declaration; transaction_timestamp() stays an SQL expression in the same UPDATE; the Notification Request enqueue and the Consistency Review Case open (INSERT ... ON CONFLICT DO NOTHING RETURNING and reselect) are built from the cross-functional table declarations, with only the reselect comparison as an SQL fragment; exception (PR-L2-1d): the INSERT of consistency-review-cases.ts is an sql template that names only the three columns dedupe_key, reason_code and auth_subject (identifiers from the table declaration, values bound), because PostgreSQL asks for the INSERT privilege of a column written as DEFAULT and migration 0012 grants those three columns only"
     },
     {
       "rule_id": "DEV-API-010",
@@ -7128,9 +7163,10 @@
         "TC-DB-XFN-002-002",
         "TC-DB-XFN-002-003",
         "TC-REL-REC-016-001",
-        "TC-DB-XFN-002-004"
+        "TC-DB-XFN-002-004",
+        "TC-REL-AUTH-009-003"
       ],
-      "notes": "implementation mapping only: one Case per dedupe key (UNIQUE); only the REL-REC-016 key is built until UCR-150-004"
+      "notes": "implementation mapping only: one Case per dedupe key (UNIQUE); only the REL-REC-016 key is built until UCR-150-004; concurrent provisions of one incident converge on one Case (PR-L2-1d)"
     },
     {
       "rule_id": "DB-XFN-003",
@@ -7147,15 +7183,17 @@
         "packages/db/migrations/0010_cross_functional.sql",
         "packages/db/src/schema/cross-functional.ts",
         "packages/db/src/consistency-review-cases.ts",
+        "packages/db/src/transactions/profile.ts",
         "packages/application/src/review-case.ts"
       ],
       "test_case_ids": [
         "TC-DB-ARC-007-016",
         "TC-DB-XFN-002-001",
         "TC-DB-XFN-004-001",
-        "TC-REVIEW-PORT-005"
+        "TC-REVIEW-PORT-005",
+        "TC-REL-AUTH-009-005"
       ],
-      "notes": "implementation mapping only: auth_subject has no FK and no index and never leaves the repository"
+      "notes": "implementation mapping only: auth_subject has no FK and no index and never leaves the repository; neither the response, the app log nor the database log of API-AUTH-003 carries it or the dedupe key (PR-L2-1d)"
     },
     {
       "rule_id": "EML-GEN-004",
@@ -7185,15 +7223,18 @@
       "rule_id": "REL-REC-016",
       "code_paths": [
         "packages/application/src/review-case.ts",
-        "packages/db/src/consistency-review-cases.ts"
+        "packages/db/src/consistency-review-cases.ts",
+        "packages/db/src/transactions/profile.ts"
       ],
       "test_case_ids": [
         "TC-REL-REC-016-001",
         "TC-DB-XFN-002-002",
         "TC-DB-XFN-002-003",
-        "TC-REVIEW-PORT-005"
+        "TC-REVIEW-PORT-005",
+        "TC-REL-REC-016-002",
+        "TC-REL-AUTH-009-004"
       ],
-      "notes": "implementation mapping only: the AUTH dedupe key and its input"
+      "notes": "implementation mapping only: the AUTH dedupe key and its input; the epoch is the number of resolved Cases of the incident plus one, counted in the same statement as the observation of the missing Profile (PR-L2-1d)"
     },
     {
       "rule_id": "API-PUR-ELG-001",
