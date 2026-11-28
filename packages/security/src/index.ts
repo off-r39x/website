@@ -61,6 +61,10 @@ export function parseQrKeyring(raw: string, current: string, allowed: string): Q
       keys.set(e.version, { hmacKey, aeadKey });
     }
     if (keys.size !== allowedReadVersions.length) throw new Error();
+    // SPEC-140 s56 (U-10): every HMAC and AEAD key across all versions must be distinct.
+    const all = [...keys.values()].flatMap((k) => [k.hmacKey, k.aeadKey]);
+    if (new Set(all.map((k) => Buffer.from(k).toString("hex"))).size !== all.length)
+      throw new Error();
     return Object.freeze({
       currentVersion,
       allowedReadVersions: Object.freeze(allowedReadVersions),
@@ -75,4 +79,5 @@ export function parseQrKeyring(raw: string, current: string, allowed: string): Q
   }
 }
 
+export * from "./qr/index.ts";
 export * from "./rate-limit/index.ts";
