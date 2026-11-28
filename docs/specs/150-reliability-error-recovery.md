@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-150
 title: Reliability, Error and Recovery
-version: 2.3.0
+version: 2.4.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -420,16 +420,15 @@ Runbook:
 
 ### 21.1 Automatic same-key schedule
 
-Checkout Attemptが`UNKNOWN`なら、`provider_request_started_at`を起点に次のeligible pointで同じkeyを使用する。
+Checkout Attemptが`UNKNOWN`なら、同じCheckout Attempt、同じOrder Snapshot、同じStripe idempotency keyで再試行する（`REL-PAY-003` / `REL-PAY-004`）。
 
-```text
-+0.5s
-+2s
-+7s
-+20s
-```
+- 再試行の間隔は §11 の「Stripe Checkout creation, explicit temporary / same-key recovery」行（初期500ms、倍率2、最大5s、full jitter）に従い、`REL-RTY-002` の式で決める。固定のeligible pointは使用しない（`REL-RTY-003`）。
+- 初回callを含め最大5 provider invocationとする。
+- 各callのdeadlineは、§9のStripe API request 10秒と、全体30秒の残りのうち短い方とする。
+- 全体30秒の起点は最初のprovider callの開始（`provider_request_started_at`）とし、起点から30秒以降に新しいcallを始めない。全体30秒を超えて同期処理しない。
+- `429`は`REL-RTY-008`に従う（信頼できる`Retry-After`とbackoffの長い方）。その待機で起点から30秒に達する場合は新しいcallを始めない。
 
-初回callを含め最大5 provider invocationとし、各callは10秒deadline、全体30秒を超えて同期処理しない。30秒時点で安全に確定しない場合、Orderは`PREPARED`を保持しscheduled reconciliationへ移す。
+30秒時点で安全に確定しない場合、Orderは`PREPARED`を保持しscheduled reconciliationへ移す。
 
 ### 21.2 Scheduled reconciliation
 
@@ -1185,6 +1184,7 @@ SPEC-160は少なくとも次のReliability semanticを観測可能にする。
 51. `INV-010-01〜10`、関連`FR-*`、`BR-*`、`DI-030-*`、`AR-*`、`PAY-*`、`TQR-*`、`KRK-*`、`DB-*`、`API-*`、`EML-*`、`ADM-*` / `STF-*` / `OPS-*`、`SEC-*`へ追跡できる。
 52. Manual Recovery Runbookは §46〜§48 / §53 / §55 / §56 のcanonical operation（`API-ADM-REC-003〜007`, `API-ADM-GDS-005`, `API-ADM-EML-004〜005`, `API-ADM-TQR-001`, `API-ADM-KRK-007`, `API-ADM-PAY-001`）だけを使用し、new route / state / retry / capability / lock / generic commandを追加しない。
 53. Profile再select 0件を観測したtransactionでは、`API-AUTH-003` はProfileを作らず、Caseをcommitしてから409を返す（`REL-AUTH-009`）。同じincidentでCaseを増やさず（0件の観測と既存Caseのresolveが競合した場合を含む）、resolve後の再発は新Caseになる（`REL-REC-016`）。`REL-REC-017` の収束条件でだけresolveする。
+54. Stripe Checkout `UNKNOWN` のsame-key自動再試行は、§11 の行と `REL-RTY-002` のfull jitterで間隔を決め、固定のeligible pointを使わない。初回を含め最大5 provider invocation、各callのdeadlineは10秒と全体30秒の残りの短い方とし、最初のprovider callの開始から30秒以降に新しいcallを始めない（§21.1、`UCR-150-005`）。
 
 ---
 
@@ -1216,6 +1216,18 @@ SPEC-160は少なくとも次のReliability semanticを観測可能にする。
 - **本書側反映:** §3、§9、§11、`REL-DB-001`、`REL-DB-010`、`REL-DB-011`、`REL-PAY-010`、§63、Acceptance 3。
 - **他仕様書への反映:** `SPEC-100` §46、`SPEC-110` §50 / Acceptance 24、`SPEC-120` §42、`SPEC-160` §23 `OBS-DB-003`、`SPEC-170` §24 / §49 / §77、`SPEC-190` `DEV-DB-007`。
 - **残作業:** なし。`FOR UPDATE SKIP LOCKED`（Email claim）は行ロックの競合をskipするが、`ROW SHARE`等のテーブルロックの待機は`lock_timeout`の対象であり、DDLとの競合などで`55P03`が返りうる。その場合は`REL-DB-011`のtransaction retry対象とする。`NOWAIT`は仕様上使用しない。
+
+### UCR-150-005
+
+- **Status:** `INCORPORATED`（`SPEC-150 v2.4.0`。プロジェクト所有者の決定、2026-11-29。`SPEC-000` §8）
+- 対象: `SPEC-150`（§21.1、Acceptance 54。§11 との整合）
+- 改訂前の仕様: §11 の「Stripe Checkout creation, explicit temporary / same-key recovery」行は初期500ms、倍率2、最大5s、full jitter、初回 + 同じkey 4回、最大経過30秒と定めていた。一方 §21.1 は `provider_request_started_at` を起点とする固定のeligible point（+0.5s / +2s / +7s / +20s、jitterなし）を定めていた。+7s から +20s の間隔13秒は §11 の最大5sを超え、固定backoffをsafe read-only reconciliationと長時間確認phaseに限る `REL-RTY-003` にも合わなかった。同じ処理の間隔が二通りに読め、実装を一意に決められなかった。
+- 要求する変更（決定）: §11 に合わせる。§21.1 の固定点を削り、間隔は §11 の行と `REL-RTY-002` の式（full jitter）で決める。初回を含め最大5 provider invocation、各callのdeadlineは §9 の10秒と全体30秒の残りの短い方、最初のprovider callの開始から30秒以降に新しいcallを始めない。`429` は `REL-RTY-008` に従う。30秒時点で安全に確定しない場合にOrderが `PREPARED` を保持しscheduled reconciliationへ移すことは変えない。
+- 理由: §11 はretry policyの一覧で、他のProvider write（Refund等）も同じ式で間隔を決めている。full jitterは同じ障害で失敗した複数のAttemptの再試行が同時に集中することを避け、§12 のretry storm防止に合う。固定点は `REL-RTY-003` が許す用途に当たらない。回数（5 invocation）と全体30秒は両節で一致しており、変えない。
+- 変更しない場合の影響: 実装者が §11 と §21.1 のどちらかを推測で選び、testの期待値（間隔、jitterの有無）が実装ごとに異なる。固定点を選ぶと、最大5sを超える待機とjitterなしの同時再試行が生じる。
+- 影響を受ける可能性がある仕様書: `SPEC-170`（§49 は §11 の行を写しており、本文の変更は不要）、`SPEC-100`（`provider_request_started_at` の列定義は変えない。変更不要）、`SPEC-070` / `SPEC-110`（Checkout Attempt、idempotency key、API契約は変えない。変更不要）、`SPEC-160`（same-key Checkout create retryの観測項目は変えない。変更不要）。
+- **本書側反映:** §21.1、Acceptance 54。§11、`REL-RTY-002`、`REL-RTY-003`、`REL-RTY-008`、§21.2 は変更しない。
+- **残作業:** なし。新しいstate、Operation、Capability、error code、列は追加していない。
 
 ### UCR-140-003（SPEC-140起票）
 
