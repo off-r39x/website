@@ -109,6 +109,8 @@ const profilesOf = async (subject: string) =>
       subject,
     ])
   ).rows;
+const auditCount = async (): Promise<number> =>
+  (await admin.query("SELECT count(*)::int AS n FROM app.audit_events")).rows[0].n;
 const cases = async () =>
   (
     await admin.query(
@@ -162,6 +164,7 @@ describe("TC-REL-AUTH-009-005 API-AUTH-003 answers 409 CONSISTENCY_REVIEW_REQUIR
   it("D (verified, no Profile, the INSERT returns no row): 409 with the fixed envelope, the Case is already committed when the response arrives, no Profile is created, and a resend is 409 on the same single Case", async () => {
     await resetRows();
     const profilesBefore = await profileSnapshot();
+    const auditBefore = await auditCount();
     const provision = makeApp();
     const fault = await installProfileInsertSuppression(admin, D);
     try {
@@ -217,6 +220,8 @@ describe("TC-REL-AUTH-009-005 API-AUTH-003 answers 409 CONSISTENCY_REVIEW_REQUIR
       expect(second.error.request_id).not.toBe(body.error.request_id);
       expect(await cases()).toEqual(opened);
       expect(await fault.raised()).toBe(2);
+      // Two 409 responses and one Case write no Audit Event.
+      expect(await auditCount()).toBe(auditBefore);
     } finally {
       await fault.remove();
     }

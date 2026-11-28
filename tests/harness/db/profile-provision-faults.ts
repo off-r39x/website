@@ -100,3 +100,17 @@ export function installCaseInsertFault(
      RETURN NEW;`,
   );
 }
+
+/**
+ * A counter, not a fault: every INSERT of a Consistency Review Case advances the sequence and goes on. raised() is how
+ * many INSERT statements have reached the table (the trigger fires before the conflict check and before any wait on a
+ * conflicting row), so a test can wait for "the Case INSERT has begun" without a fixed sleep.
+ */
+export function installCaseInsertCounter(admin: Client): Promise<InstalledProfileFault> {
+  return install(
+    admin,
+    "app.consistency_review_cases",
+    `PERFORM nextval('SCHEMA.raised_seq');
+     RETURN NEW;`,
+  );
+}

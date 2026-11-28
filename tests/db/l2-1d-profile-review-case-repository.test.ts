@@ -18,6 +18,7 @@ import { createCurrentProfileRepository, createDatabase } from "../../packages/d
 import { installSyntheticDirectory, prepareFoundationDatabase } from "../harness/db/foundation.ts";
 import {
   type InstalledProfileFault,
+  installCaseInsertCounter,
   installCaseInsertFault,
   installProfileInsertSuppression,
 } from "../harness/db/profile-provision-faults.ts";
@@ -75,6 +76,24 @@ afterAll(async () => {
   await admin?.end();
 });
 
+/** The runtime role over verified TLS with the options of createDatabase, and `max` connections. */
+function runtimePool(max: number): Pool {
+  const target = runtimeUrl();
+  const pool = new Pool({
+    connectionString: target.href,
+    max,
+    min: 0,
+    connectionTimeoutMillis: 2000,
+    idleTimeoutMillis: 30000,
+    ssl: { rejectUnauthorized: true, servername: target.hostname, checkServerIdentity, ca },
+    application_name: "r39x/test/api",
+    options:
+      "-c timezone=UTC -c statement_timeout=5000 -c lock_timeout=1000 -c idle_in_transaction_session_timeout=8000",
+  });
+  pool.on("error", () => undefined);
+  return pool;
+}
+
 /** One Profile of another person (the "other rows must not change" witness) and no Cases, no Roles. */
 async function resetRows(): Promise<void> {
   events = [];
@@ -107,6 +126,8 @@ const caseRows = async () =>
       "SELECT to_jsonb(c) - 'id' - 'opened_at' AS j FROM app.consistency_review_cases c ORDER BY id",
     )
   ).rows.map((row) => row.j as Record<string, unknown>);
+const auditCount = async (): Promise<number> =>
+  (await admin.query("SELECT count(*)::int AS n FROM app.audit_events")).rows[0].n;
 const caseCount = async (): Promise<number> =>
   (await admin.query("SELECT count(*)::int AS n FROM app.consistency_review_cases")).rows[0].n;
 const NO_TARGETS = {
@@ -151,6 +172,7 @@ describe("TC-REL-AUTH-009-001 a reselect that finds no row opens one Case in the
     const subject = nextSubject();
     const profilesBefore = await profileSnapshot();
     const rolesBefore = await roleSnapshot();
+    const auditBefore = await auditCount();
     await withFaults([installProfileInsertSuppression(admin, subject)], async ([suppression]) => {
       const first = await repo.provisionCurrentBusinessProfile(subject);
       expect(first).toMatchObject({
@@ -191,6 +213,8 @@ describe("TC-REL-AUTH-009-001 a reselect that finds no row opens one Case in the
       expect(await suppression?.raised()).toBe(2);
       expect(await caseCount()).toBe(1);
       expect(await profileSnapshot()).toEqual(profilesBefore);
+      // Opening a Case, and converging on it, writes no Audit Event: the count is unchanged by both calls.
+      expect(await auditCount()).toBe(auditBefore);
     });
   });
 
@@ -315,23 +339,6 @@ describe("TC-REL-AUTH-009-002 retry and failure of the Case opening (REL-AUTH-00
 });
 
 describe("TC-REL-AUTH-009-003 N concurrent provisions of one incident converge on one Case (REL-AUTH-009, REL-REC-016, DB-XFN-002, TST-CON-001..003)", () => {
-  /** The runtime role over verified TLS with the options of createDatabase, and `max` connections. */
-  function runtimePool(max: number): Pool {
-    const target = runtimeUrl();
-    const pool = new Pool({
-      connectionString: target.href,
-      max,
-      min: 0,
-      connectionTimeoutMillis: 2000,
-      idleTimeoutMillis: 30000,
-      ssl: { rejectUnauthorized: true, servername: target.hostname, checkServerIdentity, ca },
-      application_name: "r39x/test/api",
-      options:
-        "-c timezone=UTC -c statement_timeout=5000 -c lock_timeout=1000 -c idle_in_transaction_session_timeout=8000",
-    });
-    pool.on("error", () => undefined);
-    return pool;
-  }
   async function blockedRuntimeBackends(): Promise<number> {
     return (
       await admin.query(
@@ -362,6 +369,7 @@ describe("TC-REL-AUTH-009-003 N concurrent provisions of one incident converge o
     const pool = runtimePool(n + 1);
     const holder = new Client({ connectionString: url });
     const profilesBefore = await profileSnapshot();
+    const auditBefore = await auditCount();
     try {
       // Warm every connection first so no provision waits for a TLS handshake inside the race window.
       const warm = await Promise.all(Array.from({ length: n }, () => pool.connect()));
@@ -390,7 +398,7 @@ describe("TC-REL-AUTH-009-003 N concurrent provisions of one incident converge o
         await untilBlocked(n);
         await holder.query(release);
         const outcomes = await Promise.all(calls);
-        return { subject, holderRef, outcomes, profilesBefore };
+        return { subject, holderRef, outcomes, profilesBefore, auditBefore };
       });
     } finally {
       await holder.end().catch(() => undefined);
@@ -412,6 +420,7 @@ describe("TC-REL-AUTH-009-003 N concurrent provisions of one incident converge o
         for (const review of reviews(r.outcomes))
           expect(review).toEqual({ status: "existing", caseRef: r.holderRef, resolved: false });
         expect(await caseCount()).toBe(1);
+        expect(await auditCount()).toBe(r.auditBefore);
         expect((await caseRows())[0]?.public_ref).toBe(r.holderRef);
         expect(await profilesOf(r.subject)).toEqual([]);
         expect(await profileSnapshot()).toEqual(r.profilesBefore);
@@ -431,6 +440,7 @@ describe("TC-REL-AUTH-009-003 N concurrent provisions of one incident converge o
         // The rolled-back holder's Case was never visible: its reference is not the opener's.
         expect(rows[0]?.public_ref).not.toBe(r.holderRef);
         expect(rows[0]?.dedupe_key).toBe(dedupeOf(r.subject, 1));
+        expect(await auditCount()).toBe(r.auditBefore);
         expect(await profilesOf(r.subject)).toEqual([]);
         expect(await profileSnapshot()).toEqual(r.profilesBefore);
       }, 30000);
@@ -508,35 +518,48 @@ describe("TC-REL-REC-016-002 the epoch is the number of resolved Cases of the in
     expect(await caseCount()).toBe(3);
   });
 
-  it("(5) a resolve that races the observation: with the resolve UPDATE uncommitted, the provision still converges on the epoch-1 Case and no epoch-2 Case appears (whether it waits for the UPDATE is PostgreSQL's)", async () => {
+  it("(5) a resolve that races the observation: with the resolve UPDATE uncommitted, the provision still converges on the epoch-1 Case and no epoch-2 Case appears (whether the INSERT waits for the UPDATE is PostgreSQL's)", async () => {
     await resetRows();
     const subject = nextSubject();
     const first = await insertCase(subject, 1, false);
     const resolver = new Client({ connectionString: url });
     await resolver.connect();
     try {
-      await withFaults([installProfileInsertSuppression(admin, subject)], async () => {
-        await resolver.query("BEGIN");
-        await resolver.query(
-          "UPDATE app.consistency_review_cases SET resolved_at = now(), resolution_note = 'synthetic' WHERE public_ref = $1",
-          [first],
-        );
-        const call = repo.provisionCurrentBusinessProfile(subject);
-        // It either finishes without waiting or is blocked behind the UPDATE; the COMMIT comes after a moment.
-        await Promise.race([
-          call.then(
-            () => undefined,
-            () => undefined,
-          ),
-          delay(300),
-        ]);
-        await resolver.query("COMMIT");
-        const result = await call;
-        expect(result).toMatchObject({
-          status: "review_required",
-          review: { status: "existing", caseRef: first },
-        });
-      });
+      await withFaults(
+        [installProfileInsertSuppression(admin, subject), installCaseInsertCounter(admin)],
+        async ([, counter]) => {
+          await resolver.query("BEGIN");
+          await resolver.query(
+            "UPDATE app.consistency_review_cases SET resolved_at = now(), resolution_note = 'synthetic' WHERE public_ref = $1",
+            [first],
+          );
+          const call = repo.provisionCurrentBusinessProfile(subject);
+          // Barrier: the observation statement has finished (it reads past the uncommitted UPDATE) and the Case INSERT
+          // has begun (the counting trigger fired). The INSERT may be waiting for the UPDATE or may be done; the COMMIT
+          // comes only now, whichever it is. A failed call also ends the wait, so a broken call fails here, not by timeout.
+          let settled = false;
+          void call.then(
+            () => {
+              settled = true;
+            },
+            () => {
+              settled = true;
+            },
+          );
+          const deadline = Date.now() + 15000;
+          while ((await counter?.raised()) === 0 && !settled) {
+            if (Date.now() > deadline) throw new Error("the Case INSERT did not begin within 15 s");
+            await delay(10);
+          }
+          await resolver.query("COMMIT");
+          const result = await call;
+          expect(result).toMatchObject({
+            status: "review_required",
+            review: { status: "existing", caseRef: first },
+          });
+          expect(await counter?.raised()).toBeGreaterThanOrEqual(1);
+        },
+      );
     } finally {
       await resolver.query("ROLLBACK").catch(() => undefined);
       await resolver.end();
@@ -544,4 +567,84 @@ describe("TC-REL-REC-016-002 the epoch is the number of resolved Cases of the in
     expect((await caseRows()).map((row) => row.dedupe_key)).toEqual([dedupeOf(subject, 1)]);
     expect(await profilesOf(subject)).toEqual([]);
   }, 30000);
+});
+
+describe("TC-REL-AUTH-009-006 with a Profile the observation does not read the Case table (DB-XFN-004, REL-REC-016, REL-AUTH-009, DB-AUTH-003)", () => {
+  type PlanNode = {
+    "Node Type": string;
+    "Relation Name"?: string;
+    "Actual Loops"?: number;
+    Plans?: PlanNode[];
+  };
+  const nodesOf = (node: PlanNode): PlanNode[] => [node, ...(node.Plans ?? []).flatMap(nodesOf)];
+
+  /**
+   * The observation statement the repository really sends (recorded from the wire of a runtime pool, not typed by
+   * hand), with the values bound to it, for a call whose INSERT returns no row because the Profile exists or is
+   * suppressed.
+   */
+  async function recordedObservation(subject: string) {
+    const pool = runtimePool(1);
+    const sent: { text: string; values: unknown[] }[] = [];
+    pool.on("connect", (client) => {
+      const original = client.query.bind(client) as (...args: unknown[]) => unknown;
+      (client as unknown as { query: (...args: unknown[]) => unknown }).query = (...args) => {
+        const query = args[0] as string | { text: string };
+        const text = typeof query === "string" ? query : query.text;
+        if (/\bunion all\b/i.test(text)) sent.push({ text, values: (args[1] as unknown[]) ?? [] });
+        return original(...args);
+      };
+    });
+    try {
+      const result =
+        await createCurrentProfileRepository(pool).provisionCurrentBusinessProfile(subject);
+      return { sent, result };
+    } finally {
+      await pool.end();
+    }
+  }
+
+  async function planOf(statement: { text: string; values: unknown[] }): Promise<PlanNode> {
+    const explained = await admin.query(`EXPLAIN (ANALYZE, FORMAT JSON) ${statement.text}`, [
+      ...statement.values,
+    ]);
+    return (explained.rows[0]["QUERY PLAN"] as { Plan: PlanNode }[])[0]?.Plan as PlanNode;
+  }
+
+  it("the statement is sent once; with a Profile every node over consistency_review_cases is never executed (Actual Loops 0), the Profile table is scanned", async () => {
+    await resetRows();
+    const subject = nextSubject();
+    await admin.query("INSERT INTO app.business_profiles(auth_subject) VALUES ($1)", [subject]);
+    // A Case of the same subject exists, so a plan that did read the table could not be mistaken for an empty one.
+    await insertCase(subject, 1, true);
+    const { sent, result } = await recordedObservation(subject);
+    expect(result.status).toBe("existing");
+    expect(sent).toHaveLength(1);
+    const statement = sent[0] as { text: string; values: unknown[] };
+    expect(statement.values).toEqual([subject, REASON, subject, subject]);
+
+    const nodes = nodesOf(await planOf(statement));
+    const caseNodes = nodes.filter((node) => node["Relation Name"] === "consistency_review_cases");
+    // Not vacuous: the plan does contain the Case table, and the Profile table was really read.
+    expect(caseNodes.length).toBeGreaterThan(0);
+    for (const node of caseNodes)
+      expect(node["Actual Loops"], `${node["Node Type"]} over the Case table`).toBe(0);
+    const profileNodes = nodes.filter((node) => node["Relation Name"] === "business_profiles");
+    expect(profileNodes.some((node) => (node["Actual Loops"] ?? 0) >= 1)).toBe(true);
+  });
+
+  it("the same statement for a subject without a Profile does read the Case table (the assertion above can fail)", async () => {
+    await resetRows();
+    const subject = nextSubject();
+    await insertCase(subject, 1, true);
+    const { sent, result } = await withFaults(
+      [installProfileInsertSuppression(admin, subject)],
+      async () => await recordedObservation(subject),
+    );
+    expect(result.status).toBe("review_required");
+    expect(sent).toHaveLength(1);
+    const nodes = nodesOf(await planOf(sent[0] as { text: string; values: unknown[] }));
+    const caseNodes = nodes.filter((node) => node["Relation Name"] === "consistency_review_cases");
+    expect(caseNodes.some((node) => (node["Actual Loops"] ?? 0) >= 1)).toBe(true);
+  });
 });

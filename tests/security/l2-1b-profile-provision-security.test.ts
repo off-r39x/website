@@ -305,17 +305,16 @@ describe("TC-DB-AUTH-001-007 Rate Limit (API-RLC-001, SEC-ABU-017/019/020, SPEC-
 });
 
 describe("TC-DB-AUTH-001-007 redaction (OBS-AUTH-001, SPEC-160 §49.1, SEC-API-020)", () => {
-  // The Case of a consistency review is internal: its reference and reason never reach a log or a response
-  // (SPEC-110 §49, DB-XFN-004, SEC-PII-002).
-  const forbidden = [
-    DIRECTORY_EMAIL,
-    SUBJECT,
-    OTHER_SUBJECT,
-    GOOD,
-    BAD,
+  // A response never carries the Case reference or the reason code (SPEC-110 §25, §49). A log may: the lifecycle event
+  // of SPEC-160 §22 carries consistency_review_ref and error_code=reason_code. What no log may carry is the Email, the
+  // raw Auth Subject, a token or the dedupe key (SPEC-100 DB-XFN-004, SEC-PII-002), so "r150:" stays forbidden there.
+  const forbiddenEverywhere = [DIRECTORY_EMAIL, SUBJECT, OTHER_SUBJECT, GOOD, BAD];
+  const forbiddenInResponse = [
+    ...forbiddenEverywhere,
     REVIEW_CASE_REF,
     "AUTH_PROFILE_RELATION_INCONSISTENT",
   ];
+  const forbiddenInLog = [...forbiddenEverywhere, "r150:"];
   const scenarios: [
     label: string,
     status: number,
@@ -372,7 +371,7 @@ describe("TC-DB-AUTH-001-007 redaction (OBS-AUTH-001, SPEC-160 §49.1, SEC-API-0
     }
     expect(lines.length).toBeGreaterThan(0);
     const logs = lines.join("\n");
-    for (const value of forbidden) expect(logs, value).not.toContain(value);
+    for (const value of forbiddenInLog) expect(logs, value).not.toContain(value);
   });
 
   it("no response carries an Email, a raw Auth Subject or a token", async () => {
@@ -381,7 +380,8 @@ describe("TC-DB-AUTH-001-007 redaction (OBS-AUTH-001, SPEC-160 §49.1, SEC-API-0
       const res = await run(r);
       expect(res.status, label).toBe(status);
       const text = await res.text();
-      for (const value of forbidden) expect(text, `${label}: ${value}`).not.toContain(value);
+      for (const value of forbiddenInResponse)
+        expect(text, `${label}: ${value}`).not.toContain(value);
     }
   });
 });

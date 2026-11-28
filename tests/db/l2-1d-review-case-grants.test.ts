@@ -318,6 +318,9 @@ describe("TC-SEC-DB-001-009 migration 0012 grants app_api_runtime exactly the Co
   });
 
   it("TC-SEC-DB-001-009 app_api_runtime runs the observation statement (the Profile select and the resolved Case count in one statement)", async () => {
+    // This hand-written statement only shows that the granted columns suffice for the shape of the observation. The
+    // statement the repository really sends is not copied here: the privileges it needs are exercised by running the
+    // repository as app_api_runtime in TC-REL-AUTH-009-001 (tests/db/l2-1d-profile-review-case-repository.test.ts).
     await inRuntimeTransaction(async (client) => {
       const observation = await client.query(
         `SELECT public_ref, display_name, updated_at, NULL::integer AS resolved_cases
