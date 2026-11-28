@@ -19,7 +19,8 @@ class NonErrorThrownError extends Error {
  * middleware, so the envelope, the secure headers set after `next()` and the completion log would
  * all be lost. Mounted right after secureHeaders, this replaces such a value with a fixed Error, so
  * compose hands it to onError at this layer and the outer middleware finish as for any Error. An
- * Error never reaches here (compose handles it at the layer that threw it) and is rethrown as is.
+ * Error is normally handled at the layer that threw it; one that still reaches here (thrown by
+ * onError itself) is rethrown as is, as before this middleware existed.
  */
 export function nonErrorThrowMiddleware(): MiddlewareHandler<ApiEnvironment> {
   return async (_c, next) => {
