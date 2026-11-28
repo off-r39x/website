@@ -1,4 +1,4 @@
-import { createDecipheriv } from "node:crypto";
+import { createDecipheriv, createHmac } from "node:crypto";
 import { beforeAll, describe, expect, it } from "vitest";
 import {
   issueQrTokenMaterial,
@@ -213,6 +213,11 @@ describe("TC-SEC-QR-008-001 new tokens use the current key version only (SEC-QR-
   it("issues with version 2: digest, envelope key and AAD are version 2's", () => {
     const issued = issue(keyring, "KARAOKE", 7n);
     expect(issued.protectionKeyVersion).toBe(2);
+    // SPEC-140 §54: the digest is HMAC-SHA-256 over the whole payload with version 2's lookup key.
+    const digestWith = (version: number) =>
+      createHmac("sha256", qrKeyBytes(version, "hmac")).update(expected, "utf8").digest();
+    expectSameBytes(issued.lookupDigest, digestWith(2));
+    expect(Buffer.from(issued.lookupDigest).equals(digestWith(1))).toBe(false);
     expectSameBytes(
       decryptIndependently(issued.protectedTokenMaterial, 2, "r39x1|KARAOKE|7|2"),
       raw,
