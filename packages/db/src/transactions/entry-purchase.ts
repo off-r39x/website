@@ -187,7 +187,11 @@ function toSummary(row: OrderRow): PurchaseOrderSummary {
 
 type Run = <Row extends object>(text: string, values: unknown[]) => Promise<Row[]>;
 
-/** Whether the Order's Items are exactly the input's (offering, quantity) pairs, in any order. */
+/**
+ * Whether the Order's Items are exactly the input's (offering, quantity) pairs, in any order, one to one. The
+ * input has no repeated Offering (checkInput), but the table does not forbid one, so a stored Offering that
+ * appears twice never matches.
+ */
 async function itemsMatch(
   run: Run,
   orderId: string,
@@ -201,7 +205,11 @@ async function itemsMatch(
   );
   if (rows.length !== items.length) return false;
   const wanted = new Map(items.map((item) => [item.offeringRef, item.quantity]));
-  return rows.every((row) => wanted.get(row.ref) === row.quantity);
+  for (const row of rows) {
+    if (wanted.get(row.ref) !== row.quantity) return false;
+    wanted.delete(row.ref);
+  }
+  return wanted.size === 0;
 }
 
 /**
@@ -311,9 +319,10 @@ export function createEntryPurchaseRepository(pool: Pool) {
 
     // 5. Every Offering row lock, ID ascending (SPEC-100 §47). A ref that is found is public (plan Q12).
     const refs = input.items.map((item) => item.offeringRef);
+    // ORDER BY the bigint column: a bare `id` would name the text output column and lock "10" before "9".
     const locked = await run<{ id: string; public_ref: string }>(
-      `SELECT id::text AS id, public_ref::text AS public_ref FROM app.entry_ticket_offerings
-        WHERE public_ref = ANY($1::uuid[]) ORDER BY id FOR UPDATE`,
+      `SELECT o.id::text AS id, o.public_ref::text AS public_ref FROM app.entry_ticket_offerings o
+        WHERE o.public_ref = ANY($1::uuid[]) ORDER BY o.id FOR UPDATE`,
       [refs],
     );
     const lockedIds = locked.map((row) => row.id);
