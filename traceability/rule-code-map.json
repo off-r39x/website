@@ -3577,7 +3577,8 @@
         "packages/db/src/transaction.ts",
         "apps/email-worker/src/bootstrap/host.ts",
         "apps/reconciliation-worker/src/bootstrap/host.ts",
-        "packages/providers/stripe/src/index.ts"
+        "packages/providers/stripe/src/index.ts",
+        "packages/providers/stripe/src/same-key-write.ts"
       ],
       "test_case_ids": [
         "TC-COMMON-004",
@@ -3590,32 +3591,46 @@
         "TC-FOUNDATION-RUNTIME-022",
         "TC-STRIPE-AUDIT-001",
         "TC-STRIPE-AUDIT-002",
-        "TC-STRIPE-AUDIT-003"
+        "TC-STRIPE-AUDIT-003",
+        "TC-REL-TMO-003-001",
+        "TC-REL-TMO-003-002",
+        "TC-REL-PAY-003-001"
       ],
       "notes": "Abort-aware bounded caller deadline"
     },
     {
       "rule_id": "DEV-REL-002",
-      "code_paths": ["packages/reliability/src/index.ts", "packages/providers/stripe/src/index.ts"],
+      "code_paths": [
+        "packages/reliability/src/index.ts",
+        "packages/providers/stripe/src/index.ts",
+        "packages/providers/stripe/src/same-key-write.ts"
+      ],
       "test_case_ids": [
         "TC-COMMON-004",
         "TC-COMMON-009",
         "TC-STRIPE-AUDIT-001",
         "TC-STRIPE-AUDIT-002",
-        "TC-STRIPE-AUDIT-003"
+        "TC-STRIPE-AUDIT-003",
+        "TC-REL-TMO-003-001"
       ],
       "notes": "Shared dependency timeout primitives"
     },
     {
       "rule_id": "DEV-REL-003",
-      "code_paths": ["packages/reliability/src/index.ts"],
-      "test_case_ids": ["TC-COMMON-008"],
+      "code_paths": [
+        "packages/reliability/src/index.ts",
+        "packages/providers/stripe/src/same-key-write.ts"
+      ],
+      "test_case_ids": ["TC-COMMON-008", "TC-REL-PAY-003-002"],
       "notes": "Canonical policy registry and jitter, no business retry loop"
     },
     {
       "rule_id": "REL-RTY-002",
-      "code_paths": ["packages/reliability/src/index.ts"],
-      "test_case_ids": ["TC-COMMON-008"],
+      "code_paths": [
+        "packages/reliability/src/index.ts",
+        "packages/providers/stripe/src/same-key-write.ts"
+      ],
+      "test_case_ids": ["TC-COMMON-008", "TC-REL-PAY-003-002"],
       "notes": "Full jitter formula"
     },
     {
@@ -4220,14 +4235,24 @@
     },
     {
       "rule_id": "DEV-REL-004",
-      "code_paths": ["packages/providers/stripe/src/index.ts", "packages/application/src/index.ts"],
-      "test_case_ids": ["TC-FOUNDATION-RUNTIME-020"],
+      "code_paths": [
+        "packages/providers/stripe/src/index.ts",
+        "packages/application/src/index.ts",
+        "packages/providers/stripe/src/client.ts",
+        "packages/providers/stripe/src/same-key-write.ts"
+      ],
+      "test_case_ids": ["TC-FOUNDATION-RUNTIME-020", "TC-REL-RTY-006-001"],
       "notes": "Backend foundation only; does not assert completion of business flows or live Provider contracts"
     },
     {
       "rule_id": "OBS-LOG-004",
-      "code_paths": ["packages/providers/resend/src/index.ts", "packages/application/src/index.ts"],
-      "test_case_ids": ["TC-FOUNDATION-RUNTIME-021"],
+      "code_paths": [
+        "packages/providers/resend/src/index.ts",
+        "packages/application/src/index.ts",
+        "packages/providers/stripe/src/checkout.ts",
+        "packages/providers/stripe/src/same-key-write.ts"
+      ],
+      "test_case_ids": ["TC-FOUNDATION-RUNTIME-021", "TC-OBS-PAY-002-001"],
       "notes": "Backend foundation only; does not assert completion of business flows or live Provider contracts"
     },
     {
@@ -7104,6 +7129,132 @@
       "code_paths": ["packages/domain/src/purchase-eligibility.ts"],
       "test_case_ids": ["TC-API-005-106"],
       "notes": "implementation mapping only: PR-L1-2a pure domain judgement (G1 unit with synthetic inputs); the API / DB / concurrency evidence (G3/G4/G5/G10) comes with PR-L1-2b..2d, G8 not executed"
+    },
+    {
+      "rule_id": "PAY-CHK-008",
+      "code_paths": [
+        "packages/providers/stripe/src/checkout.ts",
+        "packages/providers/stripe/src/same-key-write.ts"
+      ],
+      "test_case_ids": ["TC-PAY-CHK-008-001", "TC-SEC-PAY-003-001", "TC-REL-RTY-006-002"],
+      "notes": "PR-L1-3a provider implementation mapping only; Attempt state, transaction B and live Provider contracts are not asserted"
+    },
+    {
+      "rule_id": "PAY-CHK-009",
+      "code_paths": [
+        "packages/providers/stripe/src/same-key-write.ts",
+        "packages/providers/stripe/src/checkout.ts"
+      ],
+      "test_case_ids": [
+        "TC-PAY-CHK-009-001",
+        "TC-REL-RTY-001-001",
+        "TC-REL-GEN-008-001",
+        "TC-REL-RTY-006-002"
+      ],
+      "notes": "PR-L1-3a provider implementation mapping only; Attempt state, transaction B and live Provider contracts are not asserted"
+    },
+    {
+      "rule_id": "PAY-ORD-005",
+      "code_paths": [
+        "packages/providers/stripe/src/checkout.ts",
+        "packages/application/src/index.ts"
+      ],
+      "test_case_ids": ["TC-SEC-PAY-003-001", "TC-SEC-PAY-003-002"],
+      "notes": "PR-L1-3a provider implementation mapping only; Attempt state, transaction B and live Provider contracts are not asserted"
+    },
+    {
+      "rule_id": "PAY-ORD-006",
+      "code_paths": [
+        "packages/providers/stripe/src/checkout.ts",
+        "packages/application/src/index.ts"
+      ],
+      "test_case_ids": ["TC-SEC-PAY-003-001", "TC-SEC-PAY-003-002"],
+      "notes": "PR-L1-3a provider implementation mapping only; Attempt state, transaction B and live Provider contracts are not asserted"
+    },
+    {
+      "rule_id": "PAY-ORD-007",
+      "code_paths": [
+        "packages/providers/stripe/src/checkout.ts",
+        "packages/application/src/index.ts"
+      ],
+      "test_case_ids": ["TC-SEC-PAY-003-001", "TC-SEC-PAY-003-002"],
+      "notes": "PR-L1-3a provider implementation mapping only; Attempt state, transaction B and live Provider contracts are not asserted"
+    },
+    {
+      "rule_id": "SEC-PAY-003",
+      "code_paths": ["packages/providers/stripe/src/checkout.ts"],
+      "test_case_ids": ["TC-SEC-PAY-003-001", "TC-SEC-PAY-003-002"],
+      "notes": "PR-L1-3a provider implementation mapping only; Attempt state, transaction B and live Provider contracts are not asserted"
+    },
+    {
+      "rule_id": "REL-PAY-003",
+      "code_paths": [
+        "packages/providers/stripe/src/same-key-write.ts",
+        "packages/providers/stripe/src/checkout.ts"
+      ],
+      "test_case_ids": [
+        "TC-PAY-CHK-008-001",
+        "TC-PAY-CHK-009-001",
+        "TC-REL-PAY-003-001",
+        "TC-REL-PAY-003-002"
+      ],
+      "notes": "PR-L1-3a provider implementation mapping only; Attempt state, transaction B and live Provider contracts are not asserted"
+    },
+    {
+      "rule_id": "REL-PAY-004",
+      "code_paths": ["packages/providers/stripe/src/same-key-write.ts"],
+      "test_case_ids": [
+        "TC-PAY-CHK-009-001",
+        "TC-REL-PAY-003-001",
+        "TC-REL-TMO-003-001",
+        "TC-REL-RTY-001-001"
+      ],
+      "notes": "PR-L1-3a provider implementation mapping only; Attempt state, transaction B and live Provider contracts are not asserted"
+    },
+    {
+      "rule_id": "REL-GEN-008",
+      "code_paths": ["packages/providers/stripe/src/same-key-write.ts"],
+      "test_case_ids": ["TC-REL-GEN-008-001", "TC-REL-GEN-008-002"],
+      "notes": "PR-L1-3a provider implementation mapping only; Attempt state, transaction B and live Provider contracts are not asserted"
+    },
+    {
+      "rule_id": "REL-RTY-001",
+      "code_paths": ["packages/providers/stripe/src/same-key-write.ts"],
+      "test_case_ids": ["TC-REL-RTY-001-001"],
+      "notes": "PR-L1-3a provider implementation mapping only; Attempt state, transaction B and live Provider contracts are not asserted"
+    },
+    {
+      "rule_id": "REL-RTY-006",
+      "code_paths": [
+        "packages/providers/stripe/src/client.ts",
+        "packages/providers/stripe/src/same-key-write.ts"
+      ],
+      "test_case_ids": ["TC-REL-RTY-006-001", "TC-REL-RTY-006-002"],
+      "notes": "PR-L1-3a provider implementation mapping only; Attempt state, transaction B and live Provider contracts are not asserted"
+    },
+    {
+      "rule_id": "REL-RTY-008",
+      "code_paths": ["packages/providers/stripe/src/same-key-write.ts"],
+      "test_case_ids": ["TC-REL-RTY-008-001"],
+      "notes": "PR-L1-3a provider implementation mapping only; Attempt state, transaction B and live Provider contracts are not asserted"
+    },
+    {
+      "rule_id": "DEV-REL-005",
+      "code_paths": [
+        "packages/providers/stripe/src/same-key-write.ts",
+        "packages/application/src/index.ts"
+      ],
+      "test_case_ids": ["TC-REL-GEN-008-002"],
+      "notes": "PR-L1-3a provider implementation mapping only; Attempt state, transaction B and live Provider contracts are not asserted"
+    },
+    {
+      "rule_id": "OBS-PAY-002",
+      "code_paths": [
+        "packages/providers/stripe/src/checkout.ts",
+        "packages/providers/stripe/src/same-key-write.ts"
+      ],
+      "test_case_ids": ["TC-OBS-PAY-002-001"],
+      "notes": "PR-L1-3a provider implementation mapping only; Attempt state, transaction B and live Provider contracts are not asserted"
     }
   ]
 }
