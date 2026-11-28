@@ -35917,7 +35917,9 @@
         "PAY-ORD-006",
         "PAY-ORD-007",
         "DI-030-011",
-        "INV-010-09"
+        "INV-010-09",
+        "API-PUR-ENTRY-001",
+        "DI-030-001"
       ],
       "system_invariant_ids": [
         "INV-010-09"
@@ -35958,7 +35960,8 @@
         "DB-ENT-002",
         "DB-IDM-002",
         "DB-TXN-005",
-        "INV-010-09"
+        "INV-010-09",
+        "API-PUR-ENTRY-001"
       ],
       "system_invariant_ids": [
         "INV-010-09"
@@ -36115,7 +36118,8 @@
         "REL-DB-003",
         "BR-SAL-007",
         "DI-030-012",
-        "INV-010-09"
+        "INV-010-09",
+        "DB-TXN-001"
       ],
       "system_invariant_ids": [
         "INV-010-09"
