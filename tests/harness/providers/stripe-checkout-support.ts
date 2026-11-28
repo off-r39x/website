@@ -66,6 +66,11 @@ export interface HarnessOptions {
   readonly onSleep?: (ms: number) => void;
   /** Wraps the transport (for example to move a virtual clock). */
   readonly beforeTransport?: (callIndex: number) => void;
+  /**
+   * After the double has recorded the request, rejects the transport call with this error (a Node-style network
+   * error such as ECONNRESET or EPIPE). Used to observe whether the SDK re-sends on its own.
+   */
+  readonly rejectAfterRecord?: () => Error;
   readonly now?: () => number;
   readonly sleep?: (ms: number) => Promise<void>;
   readonly withLogger?: boolean;
@@ -96,7 +101,10 @@ export function createHarness(options: HarnessOptions = {}): Harness {
       once: true,
     });
     options.beforeTransport?.(index);
-    return base(input, init);
+    const pending = base(input, init);
+    const reject = options.rejectAfterRecord;
+    if (reject === undefined) return pending;
+    return pending.then(() => Promise.reject(reject()));
   };
   const sleeps: number[] = [];
   const logLines: string[] = [];

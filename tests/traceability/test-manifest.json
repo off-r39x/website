@@ -36006,13 +36006,11 @@
       "system_invariant_ids": [],
       "api_operation_ids": [],
       "db_constraint_names": [],
-      "preconditions": "Stripe simulator double; injected monotonic clock jumps past the 10 second deadline before the success body arrives; injected sleep",
+      "preconditions": "Stripe simulator double; the injected monotonic clock is advanced past the 10 second deadline from beforeTransport before the success body arrives (no double latency fault); injected sleep",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
-      "fault_points": [
-        "latency"
-      ],
+      "fault_points": [],
       "expected_http": null,
       "expected_domain_postconditions": [
         "The late success is not accepted by that invocation; the second invocation replays and the result is SUCCEEDED with invocations 2"
@@ -36255,11 +36253,14 @@
       "concurrency_seed": null,
       "fault_points": [
         "status_5xx",
-        "status_409_in_use"
+        "status_409_in_use",
+        "transport_error_ECONNRESET",
+        "transport_error_EPIPE"
       ],
       "expected_http": null,
       "expected_domain_postconditions": [
-        "Transport call count equals the result invocations (5): the SDK adds no hidden retry (maxNetworkRetries 0)"
+        "Transport call count equals the result invocations (5 for 5xx/409): the SDK adds no hidden retry (maxNetworkRetries 0)",
+        "A Node-style ECONNRESET or EPIPE transport error after the request is recorded is not re-sent by the SDK (transport calls = recorded requests = invocations) and ends as UNKNOWN_RESULT / STRIPE_CONNECTION_ERROR"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [
@@ -36296,7 +36297,7 @@
       "expected_http": null,
       "expected_domain_postconditions": [
         "Result SUCCEEDED with currency JPY, amountTotal 7500, livemode false, invocations 1",
-        "The form key set equals the allow list exactly: mode=payment, payment_method_types[0]=card, line_items price_data (lower-case currency, unit_amount, quantity, product name), expires_at, success_url, cancel_url, client_reference_id, metadata[order_ref], metadata[checkout_attempt_ref]; no customer_email, promotion code or discount"
+        "The form key set equals the allow list exactly: mode=payment, allowed_payment_method_types[0]=card, line_items price_data (lower-case currency, unit_amount, quantity, product name), expires_at, success_url, cancel_url, client_reference_id, metadata[order_ref], metadata[checkout_attempt_ref]; no customer_email, promotion code or discount"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [

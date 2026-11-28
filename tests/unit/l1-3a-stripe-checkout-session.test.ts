@@ -402,4 +402,27 @@ describe("PR-L1-3a createCheckoutSession has exactly one retry layer", () => {
       expect(calls.map((c) => c.attempt_number)).toEqual([1, 2, 3, 4, 5]);
     });
   }
+
+  for (const code of ["ECONNRESET", "EPIPE"] as const) {
+    it(`TC-REL-RTY-006-001 a ${code} transport error causes no SDK-internal re-send: transport calls = invocations = provider_call logs`, async () => {
+      const harness = createHarness({
+        withLogger: true,
+        rejectAfterRecord: () => Object.assign(new Error("socket hang up"), { code }),
+      });
+      const { result } = await run(vi, harness, validRequest());
+      expect(result).toMatchObject({
+        kind: "UNKNOWN_RESULT",
+        errorCode: "STRIPE_CONNECTION_ERROR",
+      });
+      const calls = harness.logLines
+        .map((line) => JSON.parse(line) as Record<string, unknown>)
+        .filter((line) => line.event_name === "payment.checkout.provider_call");
+      expect(harness.transport.calls).toBe(result.invocations);
+      expect(harness.double.requests).toHaveLength(result.invocations);
+      expect(calls).toHaveLength(result.invocations);
+      expect(new Set(harness.double.requests.map((r) => r.idempotencyKey))).toEqual(
+        new Set([IDEMPOTENCY_KEY]),
+      );
+    });
+  }
 });
