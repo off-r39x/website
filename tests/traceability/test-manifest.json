@@ -36022,7 +36022,8 @@
       "expected_provider_postconditions": [],
       "expected_observability": [
         "http.request.completed with operation_id API-PUR-ELG-001 and one authorization.decision.completed",
-        "auth.business_profile_resolution.completed with BUSINESS_PROFILE_UNRESOLVED for the unresolved Profile"
+        "auth.business_profile_resolution.completed with BUSINESS_PROFILE_UNRESOLVED for the unresolved Profile",
+        "Exactly one security.fail_closed.triggered (ERROR, FAILED, is_retry false, error_code STATE_CONFLICT, failure_class SECURITY_FAILURE, request_id and operation_id API-PUR-ELG-001) for the unresolved Profile, with no raw subject, token or target_ref in any log"
       ],
       "sensitivity_class": "synthetic",
       "critical": false,

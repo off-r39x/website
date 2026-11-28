@@ -47,9 +47,11 @@ export class ApiFailure extends Error {
     options: {
       /** Only for RATE_LIMIT_EXCEEDED: the integer-second Retry-After value (SEC-ABU-007). */
       readonly retryAfterSeconds?: number;
+      /** The refusal this failure answers for (API-PUR-ELG-001: the unresolved Profile's AuthFailure). */
+      readonly cause?: unknown;
     } = {},
   ) {
-    super(code);
+    super(code, options.cause === undefined ? undefined : { cause: options.cause });
     this.retryAfterSeconds = options.retryAfterSeconds;
   }
 }

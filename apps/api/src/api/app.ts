@@ -110,7 +110,15 @@ export function createApp(dependencies: AppDependencies) {
     createRateLimitStageOne({ rateLimit: dependencies.rateLimit, gate: verificationGate }),
   );
   app.onError((error, c) => {
-    if (error instanceof AuthFailure)
+    // An AuthFailure, or the 409 that API-PUR-ELG-001 answers for an unresolved Profile in its place
+    // (SPEC-160 section 22: the security control still refused the operation).
+    const refusal =
+      error instanceof AuthFailure
+        ? error
+        : error instanceof ApiFailure && error.cause instanceof AuthFailure
+          ? error.cause
+          : undefined;
+    if (refusal)
       dependencies.logger?.log({
         event_name: "security.fail_closed.triggered",
         level: "ERROR",
@@ -119,11 +127,11 @@ export function createApp(dependencies: AppDependencies) {
         request_id: c.get("requestId"),
         ...operationContext(c),
         ...actorContext(c),
-        error_code: authErrorCodes[error.kind],
+        error_code: error instanceof ApiFailure ? error.code : authErrorCodes[refusal.kind],
         failure_class:
-          error.kind === "database" || error.kind === "unavailable"
+          refusal.kind === "database" || refusal.kind === "unavailable"
             ? "TEMPORARY_FAILURE"
-            : error.kind === "consistency"
+            : refusal.kind === "consistency"
               ? "CONSISTENCY_FAILURE"
               : "SECURITY_FAILURE",
       });

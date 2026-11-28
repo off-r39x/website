@@ -82,7 +82,7 @@ async function resolveRequestPrincipal(
     recordResolutionFailure(c, error);
     // `denied` here is only the missing Business Profile (the Capability check is outside this try).
     if (profileMissing && error instanceof AuthFailure && error.kind === "denied")
-      throw new ApiFailure(profileMissing);
+      throw new ApiFailure(profileMissing, { cause: error });
     throw error;
   }
 }

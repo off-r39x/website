@@ -18,6 +18,7 @@ import {
   eligibilityRig,
   entryRow,
   errorOf,
+  GOOD,
   GOODS_REF,
   goodsRow,
   KARAOKE_REF,
@@ -239,6 +240,27 @@ describe("TC-API-005-204 authentication and authorization come before the body a
           x.error_code === "BUSINESS_PROFILE_UNRESOLVED",
       ),
     ).toHaveLength(1);
+    // The 409 is a fail-closed refusal like the 403 of the other Operations: exactly one
+    // security.fail_closed.triggered log (it is what r39x_security_fail_closed_total counts), with the
+    // response's error code (OI-16, decision of the user).
+    const failClosed = r.records.filter((x) => x.event_name === "security.fail_closed.triggered");
+    expect(failClosed).toHaveLength(1);
+    expect(failClosed[0]).toMatchObject({
+      level: "ERROR",
+      result: "FAILED",
+      is_retry: false,
+      error_code: "STATE_CONFLICT",
+      failure_class: "SECURITY_FAILURE",
+      request_id: res.headers.get("X-Request-Id"),
+      operation_id: "API-PUR-ELG-001",
+    });
+    // No raw subject, token or target_ref reaches any log.
+    const logged = JSON.stringify(r.records);
+    expect(logged).not.toContain(SUBJECT);
+    expect(logged).not.toContain(GOOD);
+    expect(logged).not.toContain(ENTRY_REF);
+    expect(logged).not.toContain(GOODS_REF);
+    expect(logged).not.toContain(KARAOKE_REF);
   });
 
   it("TC-API-005-204 the Profile check comes before the body: no Profile and an invalid body is 409, not 400", async () => {

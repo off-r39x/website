@@ -7067,6 +7067,7 @@
         "apps/api/src/api/middleware/principal.ts",
         "apps/api/src/api/rpc.ts",
         "apps/api/src/api/app.ts",
+        "apps/api/src/api/failure.ts",
         "apps/api/src/bootstrap/index.ts"
       ],
       "test_case_ids": [
