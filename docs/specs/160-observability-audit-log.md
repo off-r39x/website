@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-160
 title: Observability and Audit Log
-version: 2.4.0
+version: 2.5.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -620,7 +620,7 @@ The following application event names are canonical minimum emission points for 
 | `consistency_review.lifecycle.changed` | open/dedupe/resolve/recurrence | `consistency_review_ref`, `error_code=reason_code`, lifecycle action |
 | `recovery.manual.started` | manual recovery command accepted for execution | `recovery_execution_id`, target, actor |
 | `recovery.manual.completed` | manual recovery finishes or becomes unknown | result/failure/provider refs |
-| `security.fail_closed.triggered` | Security Control blocks an operation because safe evaluation is impossible or rejects it | control category, operation, failure class |
+| `security.fail_closed.triggered` | Security Control blocks an operation because safe evaluation is impossible or rejects it | `control_category`（§22.1）, operation, failure class |
 
 **OBS-REC-001:** Retry count, backoff, jitter, cadence and Runbook are read from `SPEC-150`; this table only defines observability emission.
 
@@ -629,6 +629,30 @@ The following application event names are canonical minimum emission points for 
 **OBS-REC-003:** A `CONFLICT_LOSER` is a normal concurrency outcome and MUST NOT be promoted to a paging alert merely because it is a non-winner.
 
 **OBS-REC-004:** Consistency Review dedupe MUST emit a lifecycle event pointing to the existing Case rather than pretending that a new Case was created.
+
+### 22.1 Security Fail Closed control category
+
+`security.fail_closed.triggered` のcontrol categoryは、field `control_category` に格納する。値は次の有限集合とし、metric `r39x_security_fail_closed_total` の `control` label（§40、§42）にも同じ値を使う。Security Controlの判定内容と拒否の結果は `SPEC-140` が定義する。本節は観測上の分類だけを定義し、新しい拒否条件・HTTP status・error codeを追加しない。
+
+| `control_category` | Security Control | 出力する失敗 |
+|---|---|---|
+| `authentication` | Authentication token verificationとAuth Subjectの取得（`SPEC-140` §15 手順2・4、`SEC-AUTH-001`、`SEC-AUTH-002`） | §24 の `AUTHENTICATION_REQUIRED`、`INVALID_CREDENTIAL`、`EXPIRED_CREDENTIAL`、`AUTH_SERVICE_UNAVAILABLE`、`JWKS_REFRESH_FAILED` |
+| `email_verification` | Email verified check（`SPEC-140` §15 手順3、`SEC-AUTH-003`） | Email未確認（`SPEC-140` §84 `403 EMAIL_VERIFICATION_REQUIRED`）、§24 の `EMAIL_VERIFIED_STATE_UNAVAILABLE` |
+| `business_profile` | Business Profile resolution（`SPEC-140` §15 手順5） | §24 の `BUSINESS_PROFILE_UNRESOLVED`、`BUSINESS_PROFILE_INCONSISTENT`。Profile未解決を `409 STATE_CONFLICT` で返すOperation（`SPEC-110` `API-PUR-ELG-001`）でも本値とする |
+| `authorization` | owner relation、current Role Assignment、Capability（`SPEC-140` §15 手順6、`SEC-AZ-*`、`SEC-AUTH-015`） | §24 の `ROLE_RESOLUTION_UNAVAILABLE`、`AUTHORIZATION_DENIED`、`CAPABILITY_DENIED`、`OWNERSHIP_MISMATCH`（owner-safe `404` を含む） |
+| `request_origin` | Origin / Fetch Metadata、CORS preflight、Host header（`SPEC-140` §24、§29.2、§30、`SEC-API-004`〜`SEC-API-008`、`SEC-WEB-015`） | Originの欠落・不一致、許可しない `Sec-Fetch-Site`、許可しないpreflightのorigin / method / header、configured canonical host以外のHost |
+| `rate_limit` | 共有rate limit（`SPEC-140` Part XIII、`SEC-ABU-019`） | `store_unavailable`（§24.1）。`rejected`（`429`）は `ratelimit.decision.completed` だけで観測し、本eventを出さない |
+| `webhook_signature` | Provider Webhookのsignature、timestamp tolerance、livemode（`SPEC-140` §31、§49、§50、§64、`SEC-PAY-005`〜`SEC-PAY-007`、`SEC-PAY-012`、`SEC-EML-012`〜`SEC-EML-015`） | signatureの欠落・不正（`400 WEBHOOK_SIGNATURE_INVALID`）、tolerance外、Production configurationと一致しない `livemode` |
+| `qr_key` | QR keyとprotected token material（`SPEC-140` §55〜§57、`SEC-QR-006`、`SEC-QR-010`） | QR key unavailable、AEAD authentication failure、key rotation未完了によるQR display / rotation / scanのFail Closed |
+| `security_configuration` | Security Configuration validation（`SPEC-140` §85、`SEC-ERR-005`、`SEC-DB-005`） | startup / readinessでの設定不正、required Secretの欠落、Browser / Data API向けroleのprivilege不備等によるnot Ready |
+
+**OBS-SEC-010:** `security.fail_closed.triggered` は §22.1 の `control_category` を必ず持つ。値は次の順で1つに決める。
+
+1. Security Controlが判定して拒否した場合は、その判定を行ったcontrolの値とする。
+2. 依存先（Auth service、JWKS、Business Database、rate limit store、key material等）の障害で判定できない場合は、`SPEC-140` §15 の順で評価を完了できなかった最初の手順のcontrolの値とする。1回の読取りで複数の手順の情報を取得する実装でも、その読取りの失敗は、評価を完了できなかった最初の手順に帰属させる。障害であることは `failure_class`（例: `TEMPORARY_FAILURE`）と `error_code` で区別し、障害専用の `control_category` を作らない。
+3. §15 の手順に含まれないcontrol（`request_origin`、`rate_limit`、`webhook_signature`、`qr_key`、`security_configuration`）は、その表の値とする。
+
+§22.1 にない値を出力してはならない。新しいSecurity Controlの観測が必要な場合は、本節の改訂を先に行う。Last Administrator protection（§24 `OBS-AUTH-004`）は専用event `authorization.last_admin_protection.triggered` で観測し、本eventの対象に含めない。
 
 ## 23. Database observability
 
@@ -754,7 +778,7 @@ ratelimit.decision.completed
 
 段階1のguard counter読取り（`SEC-ABU-021`）は判定ではなく、`ratelimit.decision.completed` も `r39x_rate_limit_decisions_total` も出さない（`allowed` にも数えない）。ただし、読取りでstoreに到達できない場合は `store_unavailable` として数える（requestは `503`）。guardの判定は、構造検査または署名検証に失敗したrequestについて、guardの評価1回につき1件を数える（limit内で記録した場合は `allowed`、limitに達していて `429` の場合は `rejected`）。同時検証slotを取得できず制限枠へ回ること自体は判定ではない（制限枠が尽きて拒否した場合だけ、`concurrency` の `rejected` として数える）。
 
-`ratelimit.decision.completed` は `rejected` と `store_unavailable` のときに出力する。`allowed` はmetricだけで観測し、request単位のlogを出さない。`store_unavailable` の場合は `security.fail_closed.triggered`（control category `rate_limit`）も出力する。
+`ratelimit.decision.completed` は `rejected` と `store_unavailable` のときに出力する。`allowed` はmetricだけで観測し、request単位のlogを出さない。`store_unavailable` の場合は `security.fail_closed.triggered`（`control_category=rate_limit`。§22.1）も出力する。
 
 **OBS-SEC-007:** counter key、IP、Auth Subject、Email、QR digest、resource referenceをlog field、metric label、trace attributeに出さない。
 **OBS-SEC-008:** `store_unavailable`（`FAILED` / `TEMPORARY_UNAVAILABLE`）は `rejected`（`REJECTED` / `RATE_LIMIT_EXCEEDED`）と別の結果として観測し、sampling dropしない。metric `r39x_rate_limit_decisions_total` の `result` label（`allowed` / `rejected` / `store_unavailable`）は本eventの共通 `result` とは別の有限集合である。
@@ -1342,7 +1366,7 @@ processing_state
 reason_category
 query_name
 status_class
-control
+control        # §22.1 control_category registry
 recovery_kind
 class_id       # SPEC-140 §68 Class ID registry
 instance       # process-local instance id (bounded by live replicas; used only by r39x_rate_limit_store_ready)
@@ -1891,7 +1915,7 @@ Can determine:
 
 Can determine:
 
-- control category
+- control category（`control_category`。§22.1）
 - affected operation
 - service/environment
 - safe reason code
@@ -2026,6 +2050,7 @@ Implementation MUST satisfy all of the following.
 68. Canonical explicit Recovery commands（`API-ADM-REC-003〜007`）および将来Canonical化されるRecovery commandは、同じAudit / Log contractを自動的に継承する。
 69. `INV-010-01〜10` and relevant `FR-*`,`BR-*`,`DI-030-*`,`AR-*`,`PAY-*`,`TQR-*`,`KRK-*`,`DB-*`,`API-*`,`EML-*`,`ADM-*`,`STF-*`,`OPS-*`,`SEC-*`,`REL-*` are traceable through §57–58.
 70. No unresolved implementation-choice placeholder remains in the normative contract.
+71. Every `security.fail_closed.triggered` carries exactly one `control_category` from §22.1, assigned by `OBS-SEC-010`, and `r39x_security_fail_closed_total` uses the same value as its `control` label.
 
 ---
 
@@ -2043,6 +2068,16 @@ Implementation MUST satisfy all of the following.
 - `UCR-130-001〜004/006`、`UCR-150-001〜002` はCanonical化済みであり、`UCR-130-005` のみ未反映として存在しないoperationを発明していない。
 
 Canonical化済みのRecovery command（`API-ADM-REC-003〜007`）は、本書の `OBS-AUD-011`、`OBS-AUD-012`、`OBS-REC-*`、Correlation、Metric、Alert contractをそのexact Operation IDへ適用する。SPEC-160側でgeneric Recovery APIを追加しない。
+
+### UCR-160-001 — INCORPORATED（v2.5.0）
+
+- 対象: SPEC-160
+- 現在の仕様（改訂前）: §22 は `security.fail_closed.triggered` に「control category」を要求し、§40 はmetric label `control` をbounded registryに限るとしていた。しかし値として定めていたのは §24.1 の `rate_limit` だけで、registryがなかった。Authentication / Authorizationの拒否、Origin / CSRF、Webhook signature、QR key、Security Configurationで出す本eventのcontrol categoryは未定義だった。
+- 要求する変更: §22.1 にcontrol categoryの有限集合（`authentication`、`email_verification`、`business_profile`、`authorization`、`request_origin`、`rate_limit`、`webhook_signature`、`qr_key`、`security_configuration`）と、値の決め方（`OBS-SEC-010`）を定める。field名は `control_category` とし、metric `r39x_security_fail_closed_total` の `control` labelにも同じ値を使う。
+- 理由: PR #109（`API-PUR-ELG-001`）のレビューで、Profile未解決の `409` を含むAuthentication / Authorizationの拒否のlogにcontrol categoryがないと指摘された。値が仕様にないため、実装は値を推測できなかった。§56.10 の調査（control categoryの特定）と、§40 のbounded labelを成立させるには、有限の値が必要である。
+- 変更しない場合の影響: 実装ごとに異なる文字列がlogとmetric labelに入り、§40 のcardinality boundaryと §56.10 の調査要件を満たせない。Authentication / Authorizationの拒否は、metricでどの手順の拒否かを区別できない。
+- 影響を受ける可能性がある仕様書: SPEC-140（Security Controlの定義元。意味を変えないため改訂しない）、SPEC-110（`API-PUR-ELG-001` の `409`。応答を変えないため改訂しない）、SPEC-170（試験。実装PRでTest Caseを追加する）
+- 反映: 本改訂（v2.5.0）で §22（field名）、§22.1（registryと `OBS-SEC-010`）、§24.1（`rate_limit` の記述）、§40（`control` labelの参照先）、§56.10、§59 の71を変更・追加した。新しい拒否条件、HTTP status、error code、Domain State、API、Capabilityは追加しない。Authentication / Authorizationを手順ごとの4値に分けること、依存先の障害を評価を完了できなかった最初の手順に帰属させること、Webhook等を含む全Security Controlを対象にすることは、利用者の判断による。
 
 `UCR-180-007`（初期データの対象へGoods・Karaoke Sales Configuration・Exclusive Scope・Karaoke Slotを追加。`SPEC-180 §81`）に伴い、本改訂（v2.4.0）で §20（registryへ `KARAOKE_SALES_CONFIGURATION`・`KARAOKE_EXCLUSIVE_SCOPE` を追加）、§35、§37、`OBS-AUD-014`（Goods InventoryはGoodsのAudit Eventに含める、`EXISTING`・`DEFERRED` の対象はApplication Logだけ）を変更した。作成Operationは追加せず、`audit_event_type`・`actor_type`・`audit_result` は既存のallowlistの値だけを使う。`after_state` の `AVAILABLE` は `SPEC-090 §8.3` の既存のSlot Stateである。
 
