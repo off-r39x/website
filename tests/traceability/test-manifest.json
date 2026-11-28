@@ -36918,7 +36918,8 @@
         "An item is a strict { kind, target_ref, purchasable, reasons, max_purchasable_quantity }; a counter, a limit, an own count, an Internal ID or a Profile reference as an extra key (item or top level) and a missing key are refused",
         "reasons are the nine SPEC-110 codes, in their order, without duplicates; an unknown code, a duplicate and a wrong order are refused; purchasable is true exactly when reasons is empty; NOT_PUBLIC_OR_NOT_FOUND is refused together with another reason",
         "max_purchasable_quantity is an integer from 0 to 2147483647 (a KARAOKE item 0 or 1); target_ref is a lower-case canonical UUID; items has 1 to 50 entries",
-        "max_purchasable_quantity is 0 on an item whose reasons include NOT_PUBLIC_OR_NOT_FOUND, SALES_NOT_STARTED, SALES_CLOSED, SALES_STOPPED, SOLD_OUT, SLOT_UNAVAILABLE or PAYMENT_WINDOW_TOO_SHORT (a 1 is refused, also beside other reasons, on any kind and in any item); INSUFFICIENT_QUANTITY and PURCHASE_LIMIT_EXCEEDED still allow a positive maximum"
+        "max_purchasable_quantity is 0 on an item whose reasons include NOT_PUBLIC_OR_NOT_FOUND, SALES_NOT_STARTED, SALES_CLOSED, SALES_STOPPED, SOLD_OUT, SLOT_UNAVAILABLE or PAYMENT_WINDOW_TOO_SHORT (a 1 is refused, also beside other reasons, on any kind and in any item); INSUFFICIENT_QUANTITY and PURCHASE_LIMIT_EXCEEDED still allow a positive maximum",
+        "A purchasable item with a maximum of 0 is refused (a requested quantity is at least 1 and within the maximum); 1 or more is accepted"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],

@@ -330,6 +330,30 @@ describe("TC-API-005-202 the API-PUR-ELG-001 response schema (SPEC-110 §28 Resp
     ).toBe(false);
   });
 
+  // Review finding (PR #109): a requested quantity is at least 1 and a purchasable item's request is within its
+  // maximum (SPEC-110 API-PUR-ELG-001 Response 200), so a purchasable item cannot have a maximum of 0.
+  it("TC-API-005-202 refuses a purchasable item whose maximum is 0, and accepts 1 or more", () => {
+    for (const kind of ["ENTRY", "GOODS", "KARAOKE"])
+      expect(
+        accepts(
+          response([
+            outItem({ kind, purchasable: true, reasons: [], max_purchasable_quantity: 0 }),
+          ]),
+        ),
+        kind,
+      ).toBe(false);
+    expect(
+      accepts(response([outItem({ purchasable: true, reasons: [], max_purchasable_quantity: 1 })])),
+    ).toBe(true);
+    expect(
+      accepts(
+        response([
+          outItem({ kind: "GOODS", purchasable: true, reasons: [], max_purchasable_quantity: 7 }),
+        ]),
+      ),
+    ).toBe(true);
+  });
+
   it.each(POSITIVE_MAX_REASONS)(
     "TC-API-005-202 still accepts a positive maximum on an item whose only reason is %s",
     (reason) => {

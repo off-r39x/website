@@ -59,6 +59,8 @@ const responseItemSchema = z
     max_purchasable_quantity: z.number().int().min(0).max(INT32_MAX),
   })
   .refine((item) => item.purchasable === (item.reasons.length === 0))
+  // A requested quantity is at least 1 and within the maximum when purchasable (SPEC-110 API-PUR-ELG-001).
+  .refine((item) => !item.purchasable || item.max_purchasable_quantity >= 1)
   .refine((item) => !item.reasons.includes("NOT_PUBLIC_OR_NOT_FOUND") || item.reasons.length === 1)
   .refine((item) => item.kind !== "KARAOKE" || item.max_purchasable_quantity <= 1)
   .refine(
