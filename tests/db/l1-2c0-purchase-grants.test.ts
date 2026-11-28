@@ -1,10 +1,11 @@
-import { readdir, readFile } from "node:fs/promises";
-import { resolve } from "node:path";
+import { copyFile, mkdir, mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { Client, type Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createDatabase } from "../../packages/db/src/index.ts";
 import { catalogSatisfies } from "../../packages/db/src/readiness.ts";
-import { catalogQuery, requiredCatalog } from "../../packages/db/src/schema-contract.ts";
+import { catalogQuery } from "../../packages/db/src/schema-contract.ts";
 import { installSyntheticDirectory, prepareFoundationDatabase } from "../harness/db/foundation.ts";
 import {
   ALL_RUNTIME_ROLES,
@@ -28,6 +29,11 @@ import {
 // live database. All data is synthetic. A role guards which columns may be written, not their values: the states
 // written below are the repository's decision, so no case here claims that the role protects a state.
 //
+// The database holds the migrations up to 0011 only, applied from a temporary copy of the repository migrations (as
+// in l1-2c0-old-build-readiness.test.ts), so a later migration that grants more (UPDATE for PR-L1-2e, for example)
+// does not change what this file checks: it verifies 0011 on its own. For the same reason the catalog after 0011 is
+// compared with the 0010 fixture (fixtures/db/required-catalog-0010.json), not with the current schema-contract.json.
+//
 // Naming an identity column (`id`) or a generated column (`line_total_amount`) in an INSERT fails with 428C9 before
 // any privilege check, so those two are not privilege cases and are left out of the ungranted-column case.
 
@@ -37,6 +43,7 @@ if (!url || !caPath) throw new Error("Real PG17 requires TEST_DATABASE_URL and T
 
 const REPO_MIGRATIONS = resolve(process.cwd(), "../packages/db/migrations");
 const PREVIOUS_VERSION = "0010_cross_functional";
+const CATALOG_0010 = resolve(process.cwd(), "fixtures/db/required-catalog-0010.json");
 const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const SALES = {
   currency: "JPY",
@@ -60,6 +67,30 @@ const poolOf = (role: string): Pool => {
 
 const TABLE_NAMES = [...PURCHASE_API_SELECT_TABLES];
 let appTables: string[] = [];
+let migrationRoot: string | undefined;
+
+async function inCwd<T>(dir: string, fn: () => Promise<T>): Promise<T> {
+  const before = process.cwd();
+  process.chdir(dir);
+  try {
+    return await fn();
+  } finally {
+    process.chdir(before);
+  }
+}
+
+/** A temporary copy of the repository migrations up to and including 0011, laid out as migrationIdentities expects. */
+async function migrationsThrough0011(): Promise<string> {
+  const names = (await readdir(REPO_MIGRATIONS)).filter((file) => file.endsWith(".sql")).sort();
+  const last = names.findIndex((file) => file.startsWith("0011_"));
+  if (last < 0) throw new Error("migration 0011_*.sql is missing");
+  const root = await mkdtemp(join(tmpdir(), "r39x-l12c0-grants-"));
+  const dir = join(root, "packages/db/migrations");
+  await mkdir(dir, { recursive: true });
+  for (const file of names.slice(0, last + 1))
+    await copyFile(join(REPO_MIGRATIONS, file), join(dir, file));
+  return root;
+}
 
 beforeAll(async () => {
   admin = new Client({ connectionString: url });
@@ -68,7 +99,8 @@ beforeAll(async () => {
   expect((await admin.query("SHOW transaction_isolation")).rows[0].transaction_isolation).toBe(
     "read committed",
   );
-  await prepareFoundationDatabase(admin);
+  migrationRoot = await migrationsThrough0011();
+  await inCwd(migrationRoot, () => prepareFoundationDatabase(admin));
   await installSyntheticDirectory(admin);
   appTables = (
     await admin.query(
@@ -90,8 +122,12 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  for (const runtime of runtimes.values()) await runtime.close();
-  await admin?.end();
+  try {
+    for (const runtime of runtimes.values()) await runtime.close();
+    await admin?.end();
+  } finally {
+    if (migrationRoot) await rm(migrationRoot, { recursive: true, force: true });
+  }
 });
 
 async function insertAdmin(table: string, row: Record<string, unknown>, key = "id") {
@@ -124,6 +160,7 @@ describe("TC-SEC-DB-001-008 migration 0011 grants app_api_runtime exactly the pu
     const position = journal.indexOf((file as string).slice(0, -4));
     expect(position, "0011 is applied").toBeGreaterThan(0);
     expect(journal[position - 1]).toBe(PREVIOUS_VERSION);
+    expect(journal.at(-1), "nothing after 0011 is applied").toBe((file as string).slice(0, -4));
 
     const source = await readFile(resolve(REPO_MIGRATIONS, file as string), "utf8");
     const body = source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/--[^\n]*/g, "");
@@ -258,9 +295,10 @@ describe("TC-SEC-DB-001-008 migration 0011 grants app_api_runtime exactly the pu
     expect(await columnAclEntries(admin, untouched)).toEqual([]);
   });
 
-  it("TC-SEC-DB-001-008 the live catalog equals schema-contract.json exactly (0011 holds no DDL)", async () => {
+  it("TC-SEC-DB-001-008 the catalog after 0011 equals the 0010 required catalog exactly (0011 holds no DDL)", async () => {
     const catalog = (await admin.query(catalogQuery)).rows[0].catalog;
-    expect(catalogSatisfies(catalog, requiredCatalog, "exact")).toBe(true);
+    const catalog0010 = JSON.parse(await readFile(CATALOG_0010, "utf8"));
+    expect(catalogSatisfies(catalog, catalog0010, "exact")).toBe(true);
   });
 
   // Parent rows (committed by the administrator) the runtime transactions refer to, created once.

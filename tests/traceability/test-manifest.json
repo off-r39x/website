@@ -35267,8 +35267,10 @@
       ],
       "api_operation_ids": [],
       "db_constraint_names": [],
-      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (0011 included); the app_api_runtime, app_email_runtime and app_reconciliation_runtime pools connect over verified TLS with the test CA; synthetic Business Profile, Event, Entry Offering, Goods and Goods Inventory rows created by the administrator connection; the expected privileges are the hand-written constants of tests/harness/db/purchase-runtime-grants.ts",
-      "fixture_ids": [],
+      "preconditions": "Independent real PG17 database with the migrations up to and including 0011 (nothing later) applied by app_migrator from a temporary copy of the repository migrations; the app_api_runtime, app_email_runtime and app_reconciliation_runtime pools connect over verified TLS with the test CA; synthetic Business Profile, Event, Entry Offering, Goods and Goods Inventory rows created by the administrator connection; the expected privileges are the hand-written constants of tests/harness/db/purchase-runtime-grants.ts",
+      "fixture_ids": [
+        "tests/fixtures/db/required-catalog-0010.json"
+      ],
       "clock_instant": null,
       "concurrency_seed": null,
       "fault_points": [],
@@ -35276,7 +35278,7 @@
       "expected_domain_postconditions": [],
       "expected_db_postconditions": [
         "0011 is exactly six GRANT statements to app_api_runtime (one table-level SELECT on seven tables, five column-level INSERTs) with no PUBLIC, other role, sequence, ALL, grant option, UPDATE, DELETE, DDL or REVOKE, and follows 0010_cross_functional in the journal",
-        "The live table, column and any-column privileges of the four runtime roles and PUBLIC on the seven tables equal the plan with no difference; the column ACLs are exactly the plan's INSERT columns; the table ACLs name app_migrator and app_api_runtime SELECT only; no sequence of the seven tables is usable by any role; the seven tables 0011 does not touch (and the two 0010 tables) stay false for every privilege; the live catalog still equals schema-contract.json exactly",
+        "The live table, column and any-column privileges of the four runtime roles and PUBLIC on the seven tables equal the plan with no difference; the column ACLs are exactly the plan's INSERT columns; the table ACLs name app_migrator and app_api_runtime SELECT only; no sequence of the seven tables is usable by any role; the seven tables 0011 does not touch (and the two 0010 tables) stay false for every privilege; the catalog after 0011 equals the 0010 required catalog fixture (fixtures/db/required-catalog-0010.json) exactly",
         "An app_api_runtime transaction inserts an Entry order (orders, order_items, entry_sales_allocations), a Goods order (orders, order_items, goods_order_items, goods_sales_allocations) and an Entry + Goods order with the granted columns only; public_ref is a v4 UUID, created_at, updated_at and held_at equal transaction_timestamp(), line_total_amount is unit amount times quantity, confirmed_at, terminal_at, committed_at and released_at are NULL; all seven tables can be read in that transaction; after ROLLBACK the row counts of every app table are unchanged",
         "An INSERT naming one ungranted column (each of the plan's columns on the five tables, and one column of karaoke_holds and karaoke_reservations) is 42501 and adds no row, while the granted columns alone reach NOT NULL (23502); app_api_runtime UPDATE, DELETE, TRUNCATE, FOR UPDATE, FOR NO KEY UPDATE, FOR SHARE and FOR KEY SHARE on the seven tables are 42501; every statement of app_email_runtime and app_reconciliation_runtime on the seven tables is 42501"
       ],
