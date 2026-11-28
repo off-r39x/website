@@ -19,6 +19,7 @@ import {
   PROVISION_PATH,
   type PrincipalKind,
   principalRow,
+  REVIEW_CASE_REF,
   type SelfProfileRig,
   SUBJECT,
   selfProfileRig,
@@ -304,7 +305,17 @@ describe("TC-DB-AUTH-001-007 Rate Limit (API-RLC-001, SEC-ABU-017/019/020, SPEC-
 });
 
 describe("TC-DB-AUTH-001-007 redaction (OBS-AUTH-001, SPEC-160 §49.1, SEC-API-020)", () => {
-  const forbidden = [DIRECTORY_EMAIL, SUBJECT, OTHER_SUBJECT, GOOD, BAD];
+  // The Case of a consistency review is internal: its reference and reason never reach a log or a response
+  // (SPEC-110 §49, DB-XFN-004, SEC-PII-002).
+  const forbidden = [
+    DIRECTORY_EMAIL,
+    SUBJECT,
+    OTHER_SUBJECT,
+    GOOD,
+    BAD,
+    REVIEW_CASE_REF,
+    "AUTH_PROFILE_RELATION_INCONSISTENT",
+  ];
   const scenarios: [
     label: string,
     status: number,
@@ -330,6 +341,14 @@ describe("TC-DB-AUTH-001-007 redaction (OBS-AUTH-001, SPEC-160 §49.1, SEC-API-0
       503,
       (r) => {
         r.store.inject("FP.DB.AFTER_COMMIT_SENT_BEFORE_ACK");
+        return r.provision();
+      },
+    ],
+    [
+      "a consistency review",
+      409,
+      (r) => {
+        r.store.inject("PROFILE.REVIEW_REQUIRED");
         return r.provision();
       },
     ],
