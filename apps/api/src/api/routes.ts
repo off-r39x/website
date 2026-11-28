@@ -206,10 +206,13 @@ export function createRouteClassifier(routes: readonly RouteRegistration[]): Rou
 }
 export const classifyRequest: RouteClassifier = createRouteClassifier(ROUTES);
 
-/** SEC-API-029: Operations that take POST but only read, so the state-changing Origin check does not apply. */
+/**
+ * SEC-API-029: paths whose only Operation takes POST but only reads, so no request to them is state-changing and
+ * the state-changing Origin check does not apply (an unregistered method there answers 405, SPEC-110 §21).
+ */
 const READ_ONLY_POST_OPERATIONS: ReadonlySet<string> = new Set(["API-PUR-ELG-001"]);
-export function isReadOnlyPostOperation(method: string, path: string): boolean {
-  const operationId = method === "POST" ? classifyRequest(method, path)?.operationId : null;
+export function isReadOnlyPostPath(path: string): boolean {
+  const operationId = classifyRequest("POST", path)?.operationId;
   return operationId != null && READ_ONLY_POST_OPERATIONS.has(operationId);
 }
 

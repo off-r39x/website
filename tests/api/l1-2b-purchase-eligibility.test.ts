@@ -783,6 +783,31 @@ describe("TC-API-005-204 Origin and Fetch Metadata are those of a reference Oper
     }
   });
 
+  // Review finding (PR #109, SPEC-110 §21, SEC-API-022): a method the path does not register is 405 with Allow: POST,
+  // with or without Origin, since no state-changing Operation exists on this path; a mismatched Origin stays 403.
+  it("TC-API-005-204 PUT, PATCH and DELETE on the eligibility path with no Origin are 405 METHOD_NOT_ALLOWED with Allow: POST, and the store is not read", async () => {
+    for (const method of ["PUT", "PATCH", "DELETE"]) {
+      const r = eligibilityRig();
+      const res = await r.send(ELIGIBILITY_PATH, {
+        method,
+        headers: { ...bearer, ...json },
+        body: JSON.stringify(mixedBody()),
+      });
+      expect(res.status, method).toBe(405);
+      expect(res.headers.get("Allow"), method).toBe("POST");
+      expect((await errorOf(res)).code, method).toBe("METHOD_NOT_ALLOWED");
+      expect(r.store.calls, method).toEqual([]);
+    }
+    const r = eligibilityRig();
+    const res = await r.send(ELIGIBILITY_PATH, {
+      method: "PUT",
+      headers: { ...bearer, ...json, Origin: "https://evil.example.com" },
+      body: "{}",
+    });
+    expect(res.status).toBe(403);
+    expect((await errorOf(res)).code).toBe("AUTHORIZATION_DENIED");
+  });
+
   it("TC-API-005-204 regression: PATCH /api/v1/self/profile and POST /api/v1/self/profile/provision with no Origin are still 403 AUTHORIZATION_DENIED, and so is a cross-site Origin-matched PATCH", async () => {
     const attempts: [string, string, Record<string, string>][] = [
       ["PATCH", "/api/v1/self/profile", {}],

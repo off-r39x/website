@@ -19,7 +19,7 @@ import { errorFromException, errorResponse } from "./respond.ts";
 import {
   assertMountedAuthRoutes,
   assertMountedRoutesClassified,
-  isReadOnlyPostOperation,
+  isReadOnlyPostPath,
 } from "./routes.ts";
 import { mountRpcRoutes } from "./rpc.ts";
 import type { ErrorCode } from "./schemas/common.ts";
@@ -173,10 +173,7 @@ export function createApp(dependencies: AppDependencies) {
     }
     // SPEC-140 section 29.2 applies to state-changing requests; a read that takes POST is not one (SEC-API-029).
     // A present Origin that does not match is still refused above.
-    if (
-      !["GET", "HEAD"].includes(c.req.method) &&
-      !isReadOnlyPostOperation(c.req.method, c.req.path)
-    ) {
+    if (!["GET", "HEAD"].includes(c.req.method) && !isReadOnlyPostPath(c.req.path)) {
       if (
         requestOrigin !== origin ||
         (c.req.header("Sec-Fetch-Site") &&
