@@ -646,11 +646,13 @@ The following application event names are canonical minimum emission points for 
 | `qr_key` | QR keyとprotected token material（`SPEC-140` §55〜§57、`SEC-QR-006`、`SEC-QR-010`） | QR key unavailable、AEAD authentication failure、key rotation未完了によるQR display / rotation / scanのFail Closed |
 | `security_configuration` | Security Configuration validation（`SPEC-140` §85、`SEC-ERR-005`、`SEC-DB-005`） | startup / readinessでの設定不正、required Secretの欠落、Browser / Data API向けroleのprivilege不備等によるnot Ready |
 
-**OBS-SEC-010:** `security.fail_closed.triggered` は §22.1 の `control_category` を必ず持つ。値は次の順で1つに決める。
+**OBS-SEC-010:** `security.fail_closed.triggered` は §22.1 の `control_category` を必ず持つ。値は、operationを拒否した、または評価を完了できなかったSecurity Controlの値とし、次のとおり1つに決める。
 
 1. Security Controlが判定して拒否した場合は、その判定を行ったcontrolの値とする。
-2. 依存先（Auth service、JWKS、Business Database、rate limit store、key material等）の障害で判定できない場合は、`SPEC-140` §15 の順で評価を完了できなかった最初の手順のcontrolの値とする。1回の読取りで複数の手順の情報を取得する実装でも、その読取りの失敗は、評価を完了できなかった最初の手順に帰属させる。障害であることは `failure_class`（例: `TEMPORARY_FAILURE`）と `error_code` で区別し、障害専用の `control_category` を作らない。
-3. §15 の手順に含まれないcontrol（`request_origin`、`rate_limit`、`webhook_signature`、`qr_key`、`security_configuration`）は、その表の値とする。
+2. `SPEC-140` §15 の手順2〜6のcontrol（`authentication`、`email_verification`、`business_profile`、`authorization`）が、その依存先（Auth service、JWKS、Business Database）の障害で評価を完了できない場合は、§15 の順で評価を完了できなかった最初の手順のcontrolの値とする。1回の読取りで複数の手順の情報を取得する実装でも、その読取りの失敗は、評価を完了できなかった最初の手順に帰属させる。
+3. §15 の手順に含まれないcontrol（`request_origin`、`rate_limit`、`webhook_signature`、`qr_key`、`security_configuration`）は、判定による拒否か、その依存先（rate limit store、QR key material、Secret等）の障害かによらず、そのcontrolの値とする。§15 の手順より前に評価するcontrol（例: rate limitの段階1、`SPEC-140` §67.3）や、§15 の手順を持たないoperation（Public API、Webhook、startup / readiness）での失敗を、手順2の値に帰属させない。
+
+障害であることは `failure_class`（例: `TEMPORARY_FAILURE`）と `error_code` で区別し、障害専用の `control_category` を作らない。
 
 §22.1 にない値を出力してはならない。新しいSecurity Controlの観測が必要な場合は、本節の改訂を先に行う。Last Administrator protection（§24 `OBS-AUTH-004`）は専用event `authorization.last_admin_protection.triggered` で観測し、本eventの対象に含めない。
 
