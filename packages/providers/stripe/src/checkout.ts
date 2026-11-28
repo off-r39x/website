@@ -3,6 +3,7 @@ import type {
   CheckoutSessionResult,
   PaymentCheckoutCreator,
 } from "@off-r39x/application";
+import { RETRY_POLICIES } from "@off-r39x/reliability";
 import type Stripe from "stripe";
 import { client, type Logger } from "./client";
 import { invokeStripeWrite, runSameKeyWrite, type WriteDeps } from "./same-key-write";
@@ -59,6 +60,14 @@ function urlOk(value: unknown, mode: "live" | "test"): value is string {
   } catch {
     return false;
   }
+}
+
+function deepFreeze<T>(value: T): T {
+  if (typeof value === "object" && value !== null && !Object.isFrozen(value)) {
+    Object.freeze(value);
+    for (const child of Object.values(value)) deepFreeze(child);
+  }
+  return value;
 }
 
 /** Validates and snapshots the request; every invocation sends this same frozen object (PAY-CHK-008). */
@@ -128,7 +137,7 @@ function build(input: unknown, mode: "live" | "test"): Valid | null {
     client_reference_id: orderRef,
     metadata: { order_ref: orderRef, checkout_attempt_ref: attemptRef },
   };
-  return { key: idempotencyKey, attemptRef, params: structuredClone(params) };
+  return { key: idempotencyKey, attemptRef, params: deepFreeze(structuredClone(params)) };
 }
 
 function parseSession(
@@ -189,6 +198,10 @@ export function createStripeCheckoutCreator(
           (transport ?? fetch)(url, {
             ...init,
             signal: init?.signal ? AbortSignal.any([signal, init.signal]) : signal,
+          }).catch((cause: unknown) => {
+            // The SDK re-sends once on a top-level ECONNRESET/EPIPE code even with maxNetworkRetries 0;
+            // hide the code so this layer stays the only same-key retry (REL-RTY-006).
+            throw new TypeError("fetch failed", { cause });
           }),
         ).checkout.sessions.create(params, { idempotencyKey: key });
       const result = await runSameKeyWrite<Created>({
@@ -200,10 +213,11 @@ export function createStripeCheckoutCreator(
             resolved.now,
           ),
         deps: resolved,
+        policy: RETRY_POLICIES.stripeCheckout,
         ...(logger ? { logger } : {}),
         callEvent: "payment.checkout.provider_call",
         targetType: "CHECKOUT_ATTEMPT",
-        targetRef: attemptRef,
+        targetRef: attemptRef.toLowerCase(),
       });
       if (result.kind === "SUCCEEDED")
         return { kind: "SUCCEEDED", ...result.value, invocations: result.invocations };

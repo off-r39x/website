@@ -2,13 +2,13 @@ import type { CheckoutProviderErrorCode, ProviderFailure } from "@off-r39x/appli
 import type { LogEvent } from "@off-r39x/observability";
 import {
   DeadlineError,
-  RETRY_POLICIES,
+  type RetryPolicy,
   retryDelay,
   TIMEOUTS,
   withDeadline,
 } from "@off-r39x/reliability";
 import Stripe from "stripe";
-import type { Logger } from "./client.ts";
+import type { Logger } from "./client";
 
 // Shared by Stripe write calls that carry a caller-owned idempotency key (Checkout now, Refund later).
 export type WriteErrorCode = Exclude<CheckoutProviderErrorCode, "INPUT_INVALID">;
@@ -86,13 +86,13 @@ export async function invokeStripeWrite<T>(
 export async function runSameKeyWrite<T>(options: {
   readonly invoke: (deadlineMs: number) => Promise<Invocation<T>>;
   readonly deps: WriteDeps;
+  readonly policy: RetryPolicy;
   readonly logger?: Logger;
   readonly callEvent: "payment.checkout.provider_call" | "refund.provider_call";
   readonly targetType: string;
   readonly targetRef: string;
 }): Promise<WriteResult<T>> {
-  const { deps, callEvent } = options;
-  const policy = RETRY_POLICIES.stripeCheckout;
+  const { deps, callEvent, policy } = options;
   const emit = (event: Omit<LogEvent, "provider" | "target_type" | "target_ref">) => {
     try {
       options.logger?.log({
@@ -108,9 +108,26 @@ export async function runSameKeyWrite<T>(options: {
   const t0 = deps.now();
   const limit = t0 + policy.maxElapsedMs;
   let reached = false;
+  let previous: { readonly errorCode: WriteErrorCode } | undefined;
+  // Only an unchanged key and params may be retried; an unknown outcome is never downgraded.
+  const exhausted = (attempt: number, errorCode: WriteErrorCode): WriteResult<T> => {
+    const kind = reached ? "UNKNOWN_RESULT" : "TEMPORARY_FAILURE";
+    emit({
+      event_name: "reliability.retry.exhausted",
+      level: "ERROR",
+      result: "FAILED",
+      is_retry: attempt > 1,
+      attempt_number: attempt,
+      failure_class: kind,
+    });
+    return { kind, errorCode, invocations: attempt };
+  };
   for (let attempt = 1; ; attempt++) {
     const started = deps.now();
     const deadlineMs = Math.min(TIMEOUTS.stripeMs, Math.floor(limit - started));
+    // No budget left for a further invocation: finish without counting one that was never sent.
+    if (attempt > 1 && deadlineMs < 1 && previous)
+      return exhausted(attempt - 1, previous.errorCode);
     if (attempt > 1)
       emit({
         event_name: "reliability.retry.attempted",
@@ -163,22 +180,10 @@ export async function runSameKeyWrite<T>(options: {
     });
     if (outcome.class === "TERMINAL_UNKNOWN") return finish("UNKNOWN_RESULT");
     if (outcome.class === "DEFINITIVE") return finish(reached ? "UNKNOWN_RESULT" : "BLOCKED");
-    // Only an unchanged key and params may be retried; an unknown outcome is never downgraded.
-    const exhausted = (): WriteResult<T> => {
-      const kind = reached ? "UNKNOWN_RESULT" : "TEMPORARY_FAILURE";
-      emit({
-        event_name: "reliability.retry.exhausted",
-        level: "ERROR",
-        result: "FAILED",
-        is_retry: attempt > 1,
-        attempt_number: attempt,
-        failure_class: kind,
-      });
-      return finish(kind);
-    };
-    if (attempt >= policy.maxAttempts) return exhausted();
+    previous = outcome;
+    if (attempt >= policy.maxAttempts) return exhausted(attempt, outcome.errorCode);
     const wait = Math.max(retryDelay(policy, attempt, deps.random), outcome.retryAfterMs ?? 0);
-    if (deps.now() + wait >= limit) return exhausted();
+    if (deps.now() + wait >= limit) return exhausted(attempt, outcome.errorCode);
     emit({
       event_name: "reliability.retry.scheduled",
       level: "INFO",
@@ -188,6 +193,6 @@ export async function runSameKeyWrite<T>(options: {
       error_code: outcome.errorCode,
     });
     await deps.sleep(wait);
-    if (Math.floor(limit - deps.now()) < 1) return exhausted();
+    if (Math.floor(limit - deps.now()) < 1) return exhausted(attempt, outcome.errorCode);
   }
 }
