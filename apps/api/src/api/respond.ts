@@ -3,6 +3,7 @@ import { AuthFailure } from "@off-r39x/auth";
 import { isDatabaseTemporaryFailure } from "@off-r39x/db";
 import type { Context } from "hono";
 import type { z } from "zod";
+import { cacheControlFor } from "./cache-control.ts";
 import { type ApiEnvironment, ApiFailure } from "./failure.ts";
 import {
   type ErrorCode,
@@ -36,7 +37,7 @@ export function errorResponse<C extends ErrorCode>(
   code: C,
   options: { readonly details?: ErrorDetails<C>; readonly retryAfterSeconds?: number } = {},
 ) {
-  c.header("Cache-Control", "no-store");
+  c.header("Cache-Control", cacheControlFor(c));
   const requestId = c.get("requestId");
   const operationId = c.get("operationId");
   const scopedOut =
@@ -251,7 +252,7 @@ export function successResponse<S extends z.ZodType>(
   // The copy is structurally identical to the validated value (it only drops what JSON drops), so
   // it has the schema's output type (DEV-TS-003); the assertion keeps the Hono RPC inference.
   const sent = copy.value as typeof parsed.data.data;
-  c.header("Cache-Control", "no-store");
+  c.header("Cache-Control", cacheControlFor(c));
   return c.json({ data: sent, meta: parsed.data.meta }, status);
 }
 

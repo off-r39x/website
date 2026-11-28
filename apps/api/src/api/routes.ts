@@ -160,6 +160,12 @@ export const ROUTES: readonly RouteRegistration[] = Object.freeze([
     operationId: "API-AUTH-003",
     rateLimitClass: "profile_mutation",
   },
+  {
+    method: "POST",
+    path: "/api/v1/self/purchases/eligibility",
+    operationId: "API-PUR-ELG-001",
+    rateLimitClass: "self_read",
+  },
   ...authTransportRoutes,
 ]);
 assertRouteRegistry(ROUTES);
