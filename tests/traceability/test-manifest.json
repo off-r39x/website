@@ -20882,7 +20882,7 @@
       "fault_points": [],
       "expected_http": null,
       "expected_domain_postconditions": [
-        "@off-r39x/api-contract exports exactly announcementRefParamSchema, createPublicReadRpc, createPublicRpc, currentProfileSchema, emptyPublicQuerySchema, errorRetryable, errorSchema, errorStatuses, listDataSchema, listQuerySchema, pageQuery, principalNavigationSchema, provisionCurrentProfileRequestSchema, publicAnnouncementListSchema, publicAnnouncementSchema, publicEntryOfferingListSchema, publicEventSchema, publicFaqListSchema, publicSponsorLogoListSchema, successSchema and updateCurrentProfileRequestSchema at runtime, plus (PR-L1-2b) createSelfOrdersRpc, purchaseEligibilityRequestSchema and purchaseEligibilityResponseSchema (24 in all) (PR-L2-1a added the two profile schemas, PR-S0-3a added errorRetryable, PR-S0-3b added the three list schemas, PR-L2-1b the provision request schema, PR-L2-3 added the public read builder and its eight schemas)",
+        "@off-r39x/api-contract exports exactly announcementRefParamSchema, createPublicReadRpc, createPublicRpc, currentProfileSchema, emptyPublicQuerySchema, errorRetryable, errorSchema, errorStatuses, listDataSchema, listQuerySchema, pageQuery, principalNavigationSchema, provisionCurrentProfileRequestSchema, publicAnnouncementListSchema, publicAnnouncementSchema, publicEntryOfferingListSchema, publicEventSchema, publicFaqListSchema, publicSponsorLogoListSchema, successSchema and updateCurrentProfileRequestSchema at runtime, plus (PR-GK-4) goodsRefParamSchema, publicGoodsSchema and publicGoodsListSchema and (PR-L1-2b) createSelfOrdersRpc, purchaseEligibilityRequestSchema and purchaseEligibilityResponseSchema (27 in all) (PR-L2-1a added the two profile schemas, PR-S0-3a added errorRetryable, PR-S0-3b added the three list schemas, PR-L2-1b the provision request schema, PR-L2-3 added the public read builder and its eight schemas)",
         "ErrorCode, PrincipalNavigation, CurrentProfile, UpdateCurrentProfileRequest and AppType keep their compile-time shapes, including the hc client members self.principal.$get, self.profile.$get, self.profile.$patch and self.profile.provision.$post and (PR-L2-3) public.event.$get, public.faqs.$get, public.announcements.$get, public.announcements[\":announcement_ref\"].$get, public[\"entry-offerings\"].$get and public[\"sponsor-logos\"].$get and (PR-L1-2b) self.purchases.eligibility.$post (enforced by pnpm typecheck)",
         "createPublicRpc registers only GET /api/v1/self/principal, GET /api/v1/self/profile, PATCH /api/v1/self/profile and POST /api/v1/self/profile/provision (guard, body validator and handler entries) and answers them with the data/meta envelope built from the injected principal, profile and request ID (provision: 201 when created, 200 otherwise); a principal or profile with an extra key, or a profile updated_at without milliseconds, is rejected by the strict schema with 500; POST and PUT on the profile path, GET and PATCH on the provision path and other paths are not registered",
         "createPublicReadRpc registers only GET on the six public read paths (a guard, a query validator and a handler entry each, in the order API-PUB-001, 002, 003, 004, 005, 012), answers each with the data/meta envelope built from the injected loader, answers no other method (404 from the builder alone) and fails closed (500, no data) for a request_id that is not a canonical UUID",
@@ -22336,7 +22336,7 @@
       "fault_points": [],
       "expected_http": [200, 400, 401, 404, 405, 503],
       "expected_domain_postconditions": [
-        "Each request emits exactly one http.request.completed record, last; http_route is one of the 27 registered templates (2 health, the 6 public read routes, the principal route, the profile route, the profile provision route, the purchase eligibility route and 15 auth routes) or '/' otherwise, with the recorded key set, method, status, level and result"
+        "Each request emits exactly one http.request.completed record, last; http_route is one of the 29 registered templates (2 health, the 8 public read routes, the principal route, the profile route, the profile provision route, the purchase eligibility route and 15 auth routes) or '/' otherwise, with the recorded key set, method, status, level and result"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -22469,7 +22469,7 @@
       "expected_http": null,
       "expected_domain_postconditions": [
         "app.ts exports exactly ApiFailure, createApp, requireCapability, requirePrincipal and requireVerifiedEmail at runtime and keeps its type exports",
-        "The ordered (method, path) list of createApp().routes for both configurations equals the list recorded before the split plus the PR-L2-1a profile entries (GET guard and handler, PATCH guard, body validator and handler), the PR-L2-1b provision entries (POST guard, body validator and handler), the PR-L1-2b purchase eligibility entries (POST guard, body validator and handler, mounted after the profile routes) and the PR-L2-3 public read entries (GET guard, query validator and handler for each of the six public paths, mounted first); no staff, admin or webhook path, no public path but the six public read paths and no self path other than /api/v1/self/principal, /api/v1/self/profile, /api/v1/self/profile/provision and /api/v1/self/purchases/eligibility is mounted"
+        "The ordered (method, path) list of createApp().routes for both configurations equals the list recorded before the split plus the PR-L2-1a profile entries (GET guard and handler, PATCH guard, body validator and handler), the PR-L2-1b provision entries (POST guard, body validator and handler), the PR-L1-2b purchase eligibility entries (POST guard, body validator and handler, mounted after the profile routes) and the PR-L2-3 public read entries (GET guard, query validator and handler for each of the six public paths, mounted first) and the PR-GK-4 Goods public read entries (the two Goods paths, after API-PUB-012); no staff, admin or webhook path, no public path but the eight public read paths and no self path other than /api/v1/self/principal, /api/v1/self/profile, /api/v1/self/profile/provision and /api/v1/self/purchases/eligibility is mounted"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -33223,7 +33223,7 @@
       ],
       "api_operation_ids": [],
       "db_constraint_names": [],
-      "preconditions": "Independent real PG17 database with every migration applied; runtime pools of app_api_runtime, app_email_runtime and app_reconciliation_runtime over verified TLS; plan U-4: no mounted Operation uses the seven tables yet, so no grant is expected",
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (0011 included); the app_api_runtime, app_email_runtime and app_reconciliation_runtime pools connect over verified TLS with the test CA; the expected privileges are the hand-written constants of tests/harness/db/purchase-runtime-grants.ts (PR-L1-2c0), never read from the live database",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -33231,8 +33231,9 @@
       "expected_http": null,
       "expected_domain_postconditions": [],
       "expected_db_postconditions": [
-        "has_table_privilege is false for every privilege of app_api_runtime, app_email_runtime, app_reconciliation_runtime, app_runtime and PUBLIC on the seven tables; the table ACLs name only app_migrator, no column has an ACL and no runtime role may use the seven identity sequences",
-        "SELECT, INSERT, UPDATE, DELETE and TRUNCATE by the three runtime pools are refused with 42501 on all seven tables"
+        "app_api_runtime has table-level SELECT only (INSERT included in the other seven privileges: false) on orders, order_items and entry_sales_allocations, and column-level INSERT on exactly the plan's columns of those three tables; checkout_attempts, payment_bindings, webhook_receipts and refund_records are false for every privilege; app_email_runtime, app_reconciliation_runtime, app_runtime and PUBLIC hold nothing on any of the seven tables; has_column_privilege over every column of the seven tables, four roles and PUBLIC differs from the plan in no case",
+        "The column ACLs of the seven tables are exactly the app_api_runtime INSERT columns of the three tables; the table ACLs name app_migrator and app_api_runtime SELECT (three tables) or app_migrator only (four tables) with no grant option; no runtime role may use the seven identity sequences",
+        "app_api_runtime SELECT succeeds on the three tables; its UPDATE, DELETE, TRUNCATE and an INSERT naming an ungranted column are 42501, and its granted columns alone reach NOT NULL (23502); every statement of the other two runtime pools and every statement on the four other tables is 42501"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [],
@@ -33846,7 +33847,7 @@
       ],
       "api_operation_ids": [],
       "db_constraint_names": [],
-      "preconditions": "Independent real PG17 database with every migration applied; runtime pools of app_api_runtime, app_email_runtime and app_reconciliation_runtime over verified TLS; plan U-4: no mounted Operation uses the four tables yet, so no grant is expected",
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (0011 included); the app_api_runtime, app_email_runtime and app_reconciliation_runtime pools connect over verified TLS with the test CA; the expected privileges are the hand-written constants of tests/harness/db/purchase-runtime-grants.ts (PR-L1-2c0), never read from the live database; a Karaoke purchase is not mounted, so no INSERT or UPDATE is granted on the Karaoke tables",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -33854,8 +33855,8 @@
       "expected_http": null,
       "expected_domain_postconditions": [],
       "expected_db_postconditions": [
-        "has_table_privilege is false for every privilege of app_api_runtime, app_email_runtime, app_reconciliation_runtime, app_runtime and PUBLIC on the four tables; the table ACLs name only app_migrator, no column has an ACL and no runtime role may use the four identity sequences",
-        "SELECT, INSERT, UPDATE, DELETE and TRUNCATE by the three runtime pools are refused with 42501 on all four tables"
+        "app_api_runtime has table-level SELECT only on karaoke_holds and karaoke_reservations; karaoke_tickets and karaoke_checkins are false for every privilege; app_email_runtime, app_reconciliation_runtime, app_runtime and PUBLIC hold nothing on the four tables; no column has an ACL; the table ACLs name app_migrator and app_api_runtime SELECT (two tables) or app_migrator only (two tables); no runtime role may use the four identity sequences",
+        "app_api_runtime SELECT succeeds on karaoke_holds and karaoke_reservations; its INSERT naming a column, UPDATE, DELETE and TRUNCATE are 42501; every statement of the other two runtime pools and every statement on karaoke_tickets and karaoke_checkins is 42501"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [],
@@ -34187,7 +34188,7 @@
       ],
       "api_operation_ids": [],
       "db_constraint_names": [],
-      "preconditions": "Independent real PG17 database with every migration applied by app_migrator; the app_api_runtime, app_email_runtime and app_reconciliation_runtime pools connect over verified TLS with the test CA",
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (0011 included); the app_api_runtime, app_email_runtime and app_reconciliation_runtime pools connect over verified TLS with the test CA; the expected privileges are the hand-written constants of tests/harness/db/purchase-runtime-grants.ts (PR-L1-2c0), never read from the live database",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -34195,8 +34196,9 @@
       "expected_http": null,
       "expected_domain_postconditions": [],
       "expected_db_postconditions": [
-        "has_table_privilege is false for every privilege of app_api_runtime, app_email_runtime, app_reconciliation_runtime, app_runtime and PUBLIC on the three tables; the table ACLs name only app_migrator, no column has an ACL and no runtime role may use the two identity sequences",
-        "SELECT, INSERT, UPDATE, DELETE and TRUNCATE from the three runtime pools are 42501 on every table"
+        "app_api_runtime has table-level SELECT only on goods_order_items and goods_sales_allocations and column-level INSERT on exactly the plan's columns of those two tables; goods_handoffs is false for every privilege; app_email_runtime, app_reconciliation_runtime, app_runtime and PUBLIC hold nothing on the three tables; has_column_privilege over every column of the three tables, four roles and PUBLIC differs from the plan in no case",
+        "The column ACLs of the three tables are exactly the app_api_runtime INSERT columns of the two tables; the table ACLs name app_migrator and app_api_runtime SELECT (two tables) or app_migrator only (goods_handoffs) with no grant option; no runtime role may use the two identity sequences",
+        "app_api_runtime SELECT succeeds on the two tables; its UPDATE, DELETE, TRUNCATE and an INSERT naming an ungranted column are 42501, and its granted columns alone reach NOT NULL (23502); every statement of the other two runtime pools and every statement on goods_handoffs is 42501"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [],
@@ -35234,6 +35236,44 @@
       "critical": true
     },
     {
+      "test_case_id": "TC-SEC-DB-001-008",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "SEC-DB-001",
+        "SEC-DB-002",
+        "SEC-DB-003",
+        "DB-FK-004",
+        "DB-TIM-002",
+        "SPEC-100-53",
+        "SPEC-180-22.2"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with the migrations up to and including 0011 (nothing later) applied by app_migrator from a temporary copy of the repository migrations; the app_api_runtime, app_email_runtime and app_reconciliation_runtime pools connect over verified TLS with the test CA; synthetic Business Profile, Event, Entry Offering, Goods and Goods Inventory rows created by the administrator connection; the expected privileges are the hand-written constants of tests/harness/db/purchase-runtime-grants.ts",
+      "fixture_ids": [
+        "tests/fixtures/db/required-catalog-0010.json"
+      ],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [],
+      "expected_db_postconditions": [
+        "0011 is exactly six GRANT statements to app_api_runtime (one table-level SELECT on seven tables, five column-level INSERTs) with no PUBLIC, other role, sequence, ALL, grant option, UPDATE, DELETE, DDL or REVOKE, and follows 0010_cross_functional in the journal",
+        "The live table, column and any-column privileges of the four runtime roles and PUBLIC on the seven tables equal the plan with no difference; the column ACLs are exactly the plan's INSERT columns; the table ACLs name app_migrator and app_api_runtime SELECT only; no sequence of the seven tables is usable by any role; the seven tables 0011 does not touch (and the two 0010 tables) stay false for every privilege; the catalog after 0011 equals the 0010 required catalog fixture (fixtures/db/required-catalog-0010.json) exactly",
+        "An app_api_runtime transaction inserts an Entry order (orders, order_items, entry_sales_allocations), a Goods order (orders, order_items, goods_order_items, goods_sales_allocations) and an Entry + Goods order with the granted columns only; public_ref is a v4 UUID, created_at, updated_at and held_at equal transaction_timestamp(), line_total_amount is unit amount times quantity, confirmed_at, terminal_at, committed_at and released_at are NULL; all seven tables can be read in that transaction; after ROLLBACK the row counts of every app table are unchanged",
+        "An INSERT naming one ungranted column (each of the plan's columns on the five tables, and one column of karaoke_holds and karaoke_reservations) is 42501 and adds no row, while the granted columns alone reach NOT NULL (23502); app_api_runtime UPDATE, DELETE, TRUNCATE, FOR UPDATE, FOR NO KEY UPDATE, FOR SHARE and FOR KEY SHARE on the seven tables are 42501; every statement of app_email_runtime and app_reconciliation_runtime on the seven tables is 42501"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
       "test_case_id": "TC-INF-HLT-006-016",
       "level": "DB",
       "suite": "db",
@@ -35261,6 +35301,42 @@
       "expected_db_postconditions": [
         "SPEC-170 section 22 item 8: every table that existed before 0010 keeps exactly its rows, ids and values; the only new tables are the two of 0010 and they are empty",
         "Before 0010 the old build is Ready with an exact catalog; after 0010 the journal has one row beyond the old set, the exact comparison no longer holds but containment does, and the old build is Ready with no failures for the setup, API and Reconciliation identities"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "No readiness fail-closed event"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-INF-HLT-006-017",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "INF-HLT-006",
+        "SPEC-170-22-9",
+        "REL-DB-012",
+        "INF-RBK-002",
+        "DB-MIG-003"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database in UTC and READ COMMITTED; only the repository migrations up to 0010_cross_functional applied (the build released before 0011); synthetic history committed under 0010 before 0011 runs (the 0009 history of TC-INF-HLT-006-016 plus a Notification Request and a Consistency Review Case); readiness evaluated from a temporary directory holding those migrations, with the fixed 0010 required catalog fixture (asserted equal to the old live catalog); then 0011, and no later migration, applied by runMigrations from a temporary directory holding the migrations up to 0011",
+      "fixture_ids": [
+        "tests/fixtures/db/required-catalog-0010.json"
+      ],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "No business mutation"
+      ],
+      "expected_db_postconditions": [
+        "SPEC-170 section 22 item 8: every table keeps exactly its rows, ids and values after 0011; no table is added; app_api_runtime can read orders only after 0011",
+        "Before and after 0011 the live catalog equals the 0010 fixture exactly (0011 holds no DDL and the required catalog records no ACL); after 0011 the journal has one row beyond the old set, and the old build is Ready with no failures for the setup, API and Reconciliation identities"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [
@@ -35594,6 +35670,211 @@
       "expected_observability": [],
       "sensitivity_class": "synthetic",
       "critical": false
+    },
+    {
+      "test_case_id": "TC-API-010-001",
+      "level": "API",
+      "suite": "api",
+      "upstream_rule_ids": [
+        "TST-API-010",
+        "API-PUB-010",
+        "API-PUB-011",
+        "API-PUB-GDS-001",
+        "API-PUB-GDS-002",
+        "API-PUB-GDS-003",
+        "API-PUB-GDS-004",
+        "SPEC-110-26.2",
+        "API-PUB-READ-001",
+        "API-PUB-READ-002",
+        "API-PUB-READ-004",
+        "API-PUB-READ-006",
+        "UCR-110-004",
+        "FR-PUB-009",
+        "FR-PUB-010",
+        "FR-GDS-001",
+        "FR-GDS-002",
+        "SPEC-110-6",
+        "SPEC-110-9",
+        "SPEC-110-19",
+        "SPEC-110-21",
+        "SEC-API-022",
+        "SEC-ABU-017",
+        "SEC-ABU-019"
+      ],
+      "system_invariant_ids": ["INV-010-08"],
+      "api_operation_ids": ["API-PUB-010", "API-PUB-011"],
+      "db_constraint_names": [],
+      "preconditions": "createApp with the recording PublicContentStore (AppDependencies.publicContent) with DI fault injection (FP.DB.INSIDE_STATEMENT; PUBLIC.STORE_THROWS and PUBLIC.MULTIPLE_EVENTS are this harness's own injection points, not SPEC-170 Fault Points) and the in-memory rate limit; a stub token verifier and Principal store that must never be called; no database; the store's Goods rows carry the database's salesNotStarted / salesClosed / hasRemainingCapacity judgement; no Goods purchase Operation is registered in this release",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": ["FP.DB.INSIDE_STATEMENT", "FP.RATELIMIT.STORE_UNAVAILABLE"],
+      "expected_http": [200, 400, 404, 405, 429, 500, 503],
+      "expected_domain_postconditions": [
+        "Each of API-PUB-010 / 011 answers exactly { data, meta: { request_id } } with Cache-Control no-store and one call of its own store method; POST / PUT / PATCH / DELETE are 405 with Allow: GET, HEAD and no store call",
+        "Query is an empty strict object (no cursor, limit or sort): any parameter is 400 VALIDATION_FAILED (details null) with no store call; without publicContent the routes are 503 TEMPORARY_UNAVAILABLE",
+        "The list keeps the store's order and returns every Goods (SUSPENDED, out of period, sold out); in this release the reasons are SALES_NOT_STARTED, SALES_CLOSED, then SALES_STOPPED for SUSPENDED, ENABLED in period and sold out (UCR-110-004); no Goods is items: []",
+        "An item and the detail carry exactly goods_ref, name, description (whole, null kept, not shortened), unit_price (lossless bigint string), sales_starts_at, sales_ends_at, purchase_limit, availability, unavailable_reason; Internal IDs, counters, sale_control_state and admin times on the store row never reach the response",
+        "API-PUB-011: an upper- or mixed-case goods_ref is read as its lower-case form; a value that is not a canonical UUID (nil, max, version 0, variant c, no hyphens, URN, spaces) is 400 before any read; not_found is 404 RESOURCE_NOT_FOUND (details null); multiple_events is 500",
+        "A Goods without an Inventory row (null flag), an 'infinity' instant or a row the schema refuses fails the whole Operation with 503 TEMPORARY_UNAVAILABLE and no row; unavailable is 503 DATABASE_TEMPORARY_FAILURE; multiple Events 500 with no row; an unclassified failure 500 without its text",
+        "No token is verified and no Principal read, with or without Authorization / Cookie; one Stage 1 public_read evaluation (20/10 s, 120/60 s, 10,000/60 s); a rate limit store failure is 503 with no store call; the completion log has the Operation ID and the route template, not the raw ref; a failure of one public read does not fail the others"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-010-002",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "TST-API-010",
+        "API-PUB-011",
+        "API-PUB-GDS-002",
+        "SPEC-110-9",
+        "SPEC-110-26.2"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-PUB-010", "API-PUB-011"],
+      "db_constraint_names": [],
+      "preconditions": "Zod schemas publicGoodsSchema, publicGoodsListSchema and goodsRefParamSchema of @off-r39x/api-contract; no database",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "publicGoodsSchema accepts the API-PUB-GDS-002 shape (description null or long text, AVAILABLE with a null reason, UNAVAILABLE with each of the four reasons) and refuses an inconsistent availability, another reason, a missing or extra key (counters, remaining, sale_control_state, id), a non-canonical or upper-case goods_ref, purchase_limit outside 1..2147483647 or not an integer, a negative / numeric / lower-case Money, 'infinity' and microsecond instants",
+        "publicGoodsListSchema is strict ({ items } only, no cursor)",
+        "goodsRefParamSchema keeps a lower-case canonical UUID, lower-cases an upper- or mixed-case one and refuses empty, spaces, wrong length, no hyphens, non-hex, nil, max (either case), version 0, variant c, braces, URN, null, undefined and a number"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-API-010-003",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "TST-API-010",
+        "API-PUB-GDS-003",
+        "API-PUB-GDS-004",
+        "UCR-110-004",
+        "BR-SAL-003",
+        "BR-SAL-004",
+        "BR-SAL-005",
+        "BR-GDS-001",
+        "API-PUB-005"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-PUB-010", "API-PUB-011"],
+      "db_constraint_names": [],
+      "preconditions": "Pure functions evaluatePublicSaleAvailability / evaluatePublicEntryAvailability, compared with evaluatePurchaseEligibility (@off-r39x/domain), PURCHASE_START_OPERATIONS and isPurchaseMounted (apps/api routes/public.ts) and the listGoods / readGoods services on a stub store; the period inputs are booleans judged by the database; no clock; no database",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "The reason is the first of SALES_NOT_STARTED, SALES_CLOSED, SALES_STOPPED (SUSPENDED or no purchase Operation), SOLD_OUT, else AVAILABLE with null; the Goods rule equals the Entry rule for all 32 inputs",
+        "The input is the purchase eligibility's PurchaseSaleConditions plus hasRemainingCapacity, and the public state equals the first reason of evaluatePurchaseEligibility (ENTRY and GOODS, one unit requested against one or no unit of stock and an unused limit of one) for all 32 inputs; an unknown Sale Control State throws (exhaustive switch, DEV-TS-010)",
+        "PURCHASE_START_OPERATIONS is ENTRY: API-PUR-ENTRY-001 / API-PUR-CART-001, GOODS: API-PUR-GDS-001 / API-PUR-CART-001, KARAOKE: API-PUR-KRK-001; no kind is mounted by ROUTES in this release; GOODS is mounted only by API-PUR-GDS-001 or API-PUR-CART-001",
+        "The service gives AVAILABLE / SOLD_OUT with a Goods purchase Operation mounted and SALES_STOPPED without one, never exposes the capacity flag, answers invalid_row for a null Inventory flag (whatever the other inputs) or an unreadable instant, and maps not_found / multiple_events / unavailable"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-API-010-004",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "TST-API-010",
+        "API-PUB-010",
+        "API-PUB-011",
+        "API-PUB-GDS-001",
+        "API-PUB-GDS-002",
+        "API-PUB-GDS-003",
+        "API-PUB-GDS-004",
+        "SPEC-110-26.2",
+        "API-PUB-READ-002",
+        "DB-GDS-001",
+        "SPEC-110-51"
+      ],
+      "system_invariant_ids": ["INV-010-08"],
+      "api_operation_ids": ["API-PUB-010", "API-PUB-011"],
+      "db_constraint_names": [],
+      "preconditions": "Real PostgreSQL 17 (TEST_DATABASE_URL, TEST_DATABASE_CA, own database per file); migrations applied; synthetic goods / goods_inventory rows inserted by the setup identity; reads run as app_api_runtime over verified TLS; fails, never skips, without the settings; the Goods rows are positioned relative to the database clock by a day; the period boundary case reads through a pool whose search_path resolves statement_timestamp() to a fixed instant (tests/harness/db/fixed-statement-clock.ts, checked before use)",
+      "fixture_ids": [],
+      "clock_instant": "DB time: statement_timestamp() of the read statement; the period boundary case fixes it at 2030-06-15T12:00:00.000500Z through the pool's search_path, no JavaScript clock",
+      "concurrency_seed": null,
+      "fault_points": ["FP.DB.BEFORE_TRANSACTION"],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "listGoods returns every Goods of the single Event (SUSPENDED, out of period, zero and exhausted stock) in created_at ASC, public_ref ASC order with hasRemainingCapacity = saleable_capacity - held - committed > 0, unit_amount as a lossless string, description null kept and UTC ISO times with milliseconds; no counter value or key leaves the repository",
+        "salesNotStarted / salesClosed are statement_timestamp() < start / >= end, compared in timestamptz (a microsecond ahead is not started, a microsecond past is closed); against the fixed statement clock, for the list and the detail, a start equal to it is started and one a microsecond after is not, an end equal to it or a microsecond before is closed and one a microsecond after is not (an inclusive start, an exclusive end and no millisecond rounding)",
+        "A Goods without an Inventory row is read with hasRemainingCapacity null (not skipped); no Event and no Goods are ok with no items; two Events are multiple_events with no row",
+        "readGoods finds each Goods of the list with the same row (SUSPENDED included), not_found for an unknown ref or no Event, multiple_events with two Events; the ref is a bound parameter",
+        "An unreachable database is { status: 'unavailable' } for both reads"
+      ],
+      "expected_db_postconditions": [
+        "listGoods and readGoods leave every row and updated_at of events, goods and goods_inventory unchanged"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-010-005",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "TST-API-010",
+        "API-PUB-010",
+        "API-PUB-011",
+        "API-PUB-GDS-001",
+        "API-PUB-GDS-002",
+        "API-PUB-GDS-003",
+        "API-PUB-GDS-004",
+        "SPEC-110-26.2",
+        "API-PUB-READ-002",
+        "API-PUB-READ-006",
+        "UCR-110-004",
+        "DB-GDS-001",
+        "SPEC-110-9",
+        "SPEC-110-51"
+      ],
+      "system_invariant_ids": ["INV-010-08"],
+      "api_operation_ids": ["API-PUB-010", "API-PUB-011"],
+      "db_constraint_names": [],
+      "preconditions": "createApp with createPublicContentRepository on a real PostgreSQL 17 as app_api_runtime over verified TLS (TEST_DATABASE_URL, TEST_DATABASE_CA, own database per file) and the in-memory rate limit; synthetic rows inserted by the setup identity; no Goods purchase Operation is registered in this release",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": ["FP.DB.BEFORE_TRANSACTION"],
+      "expected_http": [200, 400, 404, 500, 503],
+      "expected_domain_postconditions": [
+        "API-PUB-010 returns the whole expected list (SUSPENDED and not-yet-on-sale Goods included, SALES_STOPPED / SALES_NOT_STARTED) in created_at order with Cache-Control no-store and no Internal ID or counter; no Event or no Goods is items: []; two Events are 500 with no row",
+        "A Goods without an Inventory row makes the list and its detail 503 TEMPORARY_UNAVAILABLE while another Goods detail and the Entry Offering list still answer 200",
+        "API-PUB-011 returns each Goods with the same body as the list, also for an upper-case ref; an unknown ref and no Event are 404 RESOURCE_NOT_FOUND; a nil UUID is 400 VALIDATION_FAILED",
+        "An unreachable database is 503 DATABASE_TEMPORARY_FAILURE for both Operations"
+      ],
+      "expected_db_postconditions": [
+        "The requests leave every row and updated_at of the public tables unchanged"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
     },
     {
       "system_invariant_ids": [],
