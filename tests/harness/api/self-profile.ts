@@ -22,6 +22,10 @@ export const PROFILE_REF = "00000000-0000-4000-8000-0000000000a3";
 export const OTHER_PROFILE_REF = "00000000-0000-4000-8000-0000000000a4";
 export const PROFILE_PATH = "/api/v1/self/profile";
 export const PROVISION_PATH = "/api/v1/self/profile/provision";
+/** The Public Reference of the Consistency Review Case the PROFILE.REVIEW_REQUIRED fault reports (synthetic). */
+export const REVIEW_CASE_REF = "00000000-0000-4000-8000-0000000000c9";
+/** The Public Reference of the epoch-2 Case the PROFILE.REVIEW_RECURRENCE fault reports (synthetic, PR-L2-1d C6). */
+export const REVIEW_RECURRENCE_CASE_REF = "00000000-0000-4000-8000-0000000000ca";
 /** The unique marker of the display names the tests send (used by the redaction assertions). */
 export const NAME_MARKER = "synthetic-name-marker";
 export const DIRECTORY_EMAIL = "directory-owner@example.test";
@@ -37,6 +41,16 @@ export type StoredProfile = { publicRef: string; displayName: string | null; upd
 export type ProvisionResult =
   | { status: "created"; profile: StoredProfile }
   | { status: "existing"; profile: StoredProfile }
+  | {
+      status: "review_required";
+      review: {
+        status: "opened" | "existing";
+        caseRef: string;
+        resolved: boolean;
+        /** The REL-REC-016 epoch the Case was opened or converged with (PR-L2-1d C8). */
+        epoch: number;
+      };
+    }
   | { status: "commit_unknown" }
   | { status: "unavailable" };
 
@@ -49,7 +63,13 @@ export type ProfileFaultPoint =
   | "FP.DB.AFTER_COMMIT_SENT_BEFORE_ACK"
   | "PROFILE.ROW_MISSING"
   | "PROFILE.STORE_THROWS"
-  | "PROFILE.RESELECT_EMPTY";
+  | "PROFILE.REVIEW_REQUIRED"
+  /** Opened, epoch 2: a Case of the same incident was resolved before (OBS-REC-005 RECURRENCE). */
+  | "PROFILE.REVIEW_RECURRENCE"
+  /** Converged on an existing unresolved Case (OBS-REC-004 DEDUPE). */
+  | "PROFILE.REVIEW_EXISTING"
+  /** Converged on an existing Case that was resolved meanwhile (OBS-REC-004 DEDUPE; the resolve state is not logged). */
+  | "PROFILE.REVIEW_EXISTING_RESOLVED";
 
 export interface RecordingProfileStore extends CurrentProfileStore {
   readonly reads: string[];
@@ -125,8 +145,33 @@ export function createRecordingProfileStore(
       if (fault === "PROFILE.STORE_THROWS") throw new Error("synthetic profile store failure");
       if (fault === "FP.DB.INSIDE_STATEMENT") return { status: "unavailable" };
       const found = rows.get(authSubject);
-      if (fault === "PROFILE.RESELECT_EMPTY" && !found)
-        throw new Error("synthetic: the reselect after ON CONFLICT found no row");
+      // REL-AUTH-009: the INSERT and the reselect found no row; the repository opened a Case in the same transaction
+      // and committed. No Profile is created.
+      if (fault === "PROFILE.REVIEW_REQUIRED" && !found)
+        return {
+          status: "review_required",
+          review: { status: "opened", caseRef: REVIEW_CASE_REF, resolved: false, epoch: 1 },
+        };
+      if (fault === "PROFILE.REVIEW_RECURRENCE" && !found)
+        return {
+          status: "review_required",
+          review: {
+            status: "opened",
+            caseRef: REVIEW_RECURRENCE_CASE_REF,
+            resolved: false,
+            epoch: 2,
+          },
+        };
+      if (fault === "PROFILE.REVIEW_EXISTING" && !found)
+        return {
+          status: "review_required",
+          review: { status: "existing", caseRef: REVIEW_CASE_REF, resolved: false, epoch: 1 },
+        };
+      if (fault === "PROFILE.REVIEW_EXISTING_RESOLVED" && !found)
+        return {
+          status: "review_required",
+          review: { status: "existing", caseRef: REVIEW_CASE_REF, resolved: true, epoch: 1 },
+        };
       if (found) return { status: "existing", profile: { ...found } };
       created += 1;
       const row = { publicRef: createdRef(created), displayName: null, updatedAt: UPDATED_AT };
@@ -216,6 +261,8 @@ export interface RigOptions {
   readonly principal?: () => PrincipalRecord;
   readonly verifier?: TokenVerifier;
   readonly overrides?: Record<string, unknown>;
+  /** Wrap the recording logger (PR-L2-1d: a logger that throws for one event, to prove the response does not change). */
+  readonly wrapLogger?: (inner: ReturnType<typeof createLogger>) => ReturnType<typeof createLogger>;
 }
 export interface SelfProfileRig {
   readonly app: ReturnType<typeof createApp>;
@@ -249,7 +296,7 @@ export function selfProfileRig(options: RigOptions = {}): SelfProfileRig {
     order.push(`store:${mode}`);
     return evaluate(mode, rules, id);
   };
-  const logger = createLogger(
+  const recording = createLogger(
     { service: "API", environment: "test", actor_type: "GUEST" },
     (line) => {
       lines.push(line);
@@ -258,6 +305,7 @@ export function selfProfileRig(options: RigOptions = {}): SelfProfileRig {
       order.push(`log:${String(record.event_name)}`);
     },
   );
+  const logger = options.wrapLogger ? options.wrapLogger(recording) : recording;
   const inner: TokenVerifier = options.verifier ?? {
     verify: async (token) => {
       if (token.endsWith("YmFk")) throw new AuthFailure("unauthenticated");

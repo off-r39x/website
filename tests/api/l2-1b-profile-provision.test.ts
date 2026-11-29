@@ -17,6 +17,7 @@ import {
   PROVISION_PATH,
   principalFollowing,
   principalRow,
+  REVIEW_CASE_REF,
   SUBJECT,
   selfProfileRig,
   UPDATED_AT,
@@ -309,20 +310,46 @@ describe("TC-DB-AUTH-001-001 store results map to the SPEC-110 §21/§51 errors"
     expect(r.store.row(SUBJECT)?.publicRef).toBe(createdRef(1));
   });
 
-  it.each([["PROFILE.STORE_THROWS"], ["PROFILE.RESELECT_EMPTY"]] as const)(
-    "%s is 500 INTERNAL_ERROR (not retryable), no partial success",
-    async (point) => {
-      const r = emptyRig();
-      r.store.inject(point);
-      const res = await r.provision();
-      expect(res.status).toBe(500);
-      const error = await errorOf(res);
-      expect(error.code).toBe("INTERNAL_ERROR");
-      expect(error.retryable).toBe(false);
-      expect(error.details).toBeNull();
-      expect(r.store.row(SUBJECT)).toBeUndefined();
-    },
-  );
+  it("PROFILE.STORE_THROWS is 500 INTERNAL_ERROR (not retryable), no partial success", async () => {
+    const r = emptyRig();
+    r.store.inject("PROFILE.STORE_THROWS");
+    const res = await r.provision();
+    expect(res.status).toBe(500);
+    const error = await errorOf(res);
+    expect(error.code).toBe("INTERNAL_ERROR");
+    expect(error.retryable).toBe(false);
+    expect(error.details).toBeNull();
+    expect(r.store.row(SUBJECT)).toBeUndefined();
+  });
+
+  // REL-AUTH-009, SPEC-110 §49 / §61 Acceptance 49: the repository reports a Case opened and committed after a
+  // reselect that found no row. The answer is 409 CONSISTENCY_REVIEW_REQUIRED with the fixed envelope, no Profile
+  // is created, and nothing about the Case (reason, reference, Auth Subject) reaches the response.
+  it("PROFILE.REVIEW_REQUIRED is 409 CONSISTENCY_REVIEW_REQUIRED (not retryable, details null, no-store), no row is created and the store is called once", async () => {
+    const r = emptyRig();
+    r.store.inject("PROFILE.REVIEW_REQUIRED");
+    const res = await r.provision();
+    expect(res.status).toBe(409);
+    expect(res.headers.get("Cache-Control")).toBe("no-store");
+    const text = await res.text();
+    const body = JSON.parse(text) as { data?: unknown; error: Record<string, unknown> };
+    expect(body.data).toBeUndefined();
+    expect(Object.keys(body.error).sort()).toEqual([
+      "code",
+      "details",
+      "message",
+      "request_id",
+      "retryable",
+    ]);
+    expect(body.error.code).toBe("CONSISTENCY_REVIEW_REQUIRED");
+    expect(body.error.retryable).toBe(false);
+    expect(body.error.details).toBeNull();
+    expect(body.error.request_id).toBe(res.headers.get("X-Request-Id"));
+    for (const value of [REVIEW_CASE_REF, "AUTH_PROFILE_RELATION_INCONSISTENT", SUBJECT])
+      expect(text, value).not.toContain(value);
+    expect(r.store.row(SUBJECT)).toBeUndefined();
+    expect(r.store.provisions).toEqual([SUBJECT]);
+  });
 
   it("without the profiles dependency it fails closed with 503 TEMPORARY_UNAVAILABLE, before the Principal store", async () => {
     const r = selfProfileRig({ omitProfiles: true });
