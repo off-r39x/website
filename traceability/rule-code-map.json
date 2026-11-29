@@ -3575,9 +3575,7 @@
         "apps/api/src/api/app.ts",
         "apps/api/src/api/respond.ts",
         "packages/db/src/errors.ts",
-        "packages/db/src/readiness.ts",
-        "apps/api/src/api/services/purchase-start.ts",
-        "apps/api/src/api/routes/self-orders.ts"
+        "packages/db/src/readiness.ts"
       ],
       "test_case_ids": [
         "TC-DB-RETRY-001",
@@ -6076,7 +6074,8 @@
         "TC-API-IDM-011-001",
         "TC-API-IDM-005-004",
         "TC-TST-IDM-002-001",
-        "TC-API-004-202"
+        "TC-API-004-202",
+        "TC-API-004-204"
       ],
       "notes": "implementation mapping only: PR-L1-2d: API-PUR-ENTRY-001 mounts requireTransportIdempotency on the ENTRY purchase start route (synthetic evidence only; real PG17 TC-API-004-206/207 run in CI, G8 and Provider Contract Smoke are not executed); replay record primitives exist in packages/db"
     },
