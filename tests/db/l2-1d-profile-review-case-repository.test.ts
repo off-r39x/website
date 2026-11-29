@@ -177,7 +177,7 @@ describe("TC-REL-AUTH-009-001 a reselect that finds no row opens one Case in the
       const first = await repo.provisionCurrentBusinessProfile(subject);
       expect(first).toMatchObject({
         status: "review_required",
-        review: { status: "opened", resolved: false },
+        review: { status: "opened", resolved: false, epoch: 1 },
       });
       if (first.status !== "review_required") return;
       expect(first.review.caseRef).toMatch(LOWER_UUID);
@@ -203,12 +203,17 @@ describe("TC-REL-AUTH-009-001 a reselect that finds no row opens one Case in the
       const text = JSON.stringify(first);
       expect(text).not.toContain(subject);
       expect(text).not.toContain("r150:");
-      expect(Object.keys(first.review).sort()).toEqual(["caseRef", "resolved", "status"]);
+      expect(Object.keys(first.review).sort()).toEqual(["caseRef", "epoch", "resolved", "status"]);
 
       const second = await repo.provisionCurrentBusinessProfile(subject);
       expect(second).toEqual({
         status: "review_required",
-        review: { status: "existing", caseRef: first.review.caseRef, resolved: false },
+        review: {
+          status: "existing",
+          caseRef: first.review.caseRef,
+          resolved: false,
+          epoch: 1,
+        },
       });
       expect(await suppression?.raised()).toBe(2);
       expect(await caseCount()).toBe(1);
@@ -418,7 +423,12 @@ describe("TC-REL-AUTH-009-003 N concurrent provisions of one incident converge o
         expect(r.outcomes.filter((o) => o.settled === "error")).toEqual([]);
         expect(reviews(r.outcomes)).toHaveLength(n);
         for (const review of reviews(r.outcomes))
-          expect(review).toEqual({ status: "existing", caseRef: r.holderRef, resolved: false });
+          expect(review).toEqual({
+            status: "existing",
+            caseRef: r.holderRef,
+            resolved: false,
+            epoch: 1,
+          });
         expect(await caseCount()).toBe(1);
         expect(await auditCount()).toBe(r.auditBefore);
         expect((await caseRows())[0]?.public_ref).toBe(r.holderRef);
@@ -434,6 +444,7 @@ describe("TC-REL-AUTH-009-003 N concurrent provisions of one incident converge o
         expect(found.filter((review) => review.status === "opened")).toHaveLength(1);
         expect(found.filter((review) => review.status === "existing")).toHaveLength(n - 1);
         expect(new Set(found.map((review) => review.caseRef)).size).toBe(1);
+        for (const review of found) expect(review.epoch).toBe(1);
         const rows = await caseRows();
         expect(rows).toHaveLength(1);
         expect(rows[0]?.public_ref).toBe(found[0]?.caseRef);
@@ -456,7 +467,7 @@ describe("TC-REL-REC-016-002 the epoch is the number of resolved Cases of the in
       const result = await repo.provisionCurrentBusinessProfile(subject);
       expect(result).toMatchObject({
         status: "review_required",
-        review: { status: "opened", resolved: false },
+        review: { status: "opened", resolved: false, epoch: 2 },
       });
       if (result.status === "review_required") expect(result.review.caseRef).not.toBe(first);
     });
@@ -474,7 +485,7 @@ describe("TC-REL-REC-016-002 the epoch is the number of resolved Cases of the in
     await withFaults([installProfileInsertSuppression(admin, subject)], async () => {
       expect(await repo.provisionCurrentBusinessProfile(subject)).toMatchObject({
         status: "review_required",
-        review: { status: "opened" },
+        review: { status: "opened", epoch: 3 },
       });
     });
     expect((await caseRows()).map((row) => row.dedupe_key)).toEqual([
@@ -492,7 +503,7 @@ describe("TC-REL-REC-016-002 the epoch is the number of resolved Cases of the in
     await withFaults([installProfileInsertSuppression(admin, subject)], async () => {
       expect(await repo.provisionCurrentBusinessProfile(subject)).toEqual({
         status: "review_required",
-        review: { status: "existing", caseRef: second, resolved: false },
+        review: { status: "existing", caseRef: second, resolved: false, epoch: 2 },
       });
     });
     expect(await caseCount()).toBe(2);
@@ -507,7 +518,7 @@ describe("TC-REL-REC-016-002 the epoch is the number of resolved Cases of the in
     await withFaults([installProfileInsertSuppression(admin, subject)], async () => {
       expect(await repo.provisionCurrentBusinessProfile(subject)).toMatchObject({
         status: "review_required",
-        review: { status: "opened" },
+        review: { status: "opened", epoch: 1 },
       });
     });
     expect(
@@ -560,7 +571,7 @@ describe("TC-REL-REC-016-002 the epoch is the number of resolved Cases of the in
           const result = await call;
           expect(result).toMatchObject({
             status: "review_required",
-            review: { status: "existing", caseRef: first },
+            review: { status: "existing", caseRef: first, epoch: 1 },
           });
           expect(await counter?.raised()).toBe(1);
           expect(eventsNamed("db.transaction.retry_scheduled")).toEqual([]);

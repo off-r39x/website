@@ -182,7 +182,7 @@ describe("TC-REL-AUTH-009-004 a subject without a row opens a Consistency Review
         await createCurrentProfileRepository(fake.pool).provisionCurrentBusinessProfile(SUBJECT),
       ).toEqual({
         status: "review_required",
-        review: { status: "opened", caseRef: CASE_REF, resolved: false },
+        review: { status: "opened", caseRef: CASE_REF, resolved: false, epoch },
       });
       expect(fake.sent).toHaveLength(3);
       expect(normalize(fake.sent[0]?.text ?? "")).toMatch(INSERT);
@@ -212,7 +212,7 @@ describe("TC-REL-AUTH-009-004 a subject without a row opens a Consistency Review
       await createCurrentProfileRepository(fake.pool).provisionCurrentBusinessProfile(SUBJECT),
     ).toEqual({
       status: "review_required",
-      review: { status: "existing", caseRef: CASE_REF, resolved: true },
+      review: { status: "existing", caseRef: CASE_REF, resolved: true, epoch: 2 },
     });
     expect(fake.sent).toHaveLength(4);
     expect(fake.sent[3]?.values).toEqual([`r150:${REASON}:auth_subject:${SUBJECT}:epoch-2`]);
