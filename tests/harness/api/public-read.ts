@@ -685,6 +685,11 @@ export interface PublicReadRigOptions {
   readonly publicContent?: PublicContentStoreFixture;
   readonly overrides?: Record<string, unknown>;
   /**
+   * The `purchaseStart` dependency of createApp (plan D-7). Absent by default (no purchase route is registered).
+   * Build one with syntheticPurchaseStart() of ./purchase-start-rig.ts (not imported here: that file imports this one).
+   */
+  readonly purchaseStart?: NonNullable<Parameters<typeof createApp>[0]["purchaseStart"]>;
+  /**
    * SPONSOR_IMAGE_ALLOWED_ORIGINS as the API sees it (SPEC-180 section 13.2): the normalized exact HTTPS origins.
    * Default `["https://logos.example.test"]` (the origin of the fixture image_url). `undefined` means the
    * dependency is absent or the setting is invalid: createApp gets no `sponsorImageOrigins`.
@@ -753,6 +758,7 @@ export function publicReadRig(options: PublicReadRigOptions = {}): PublicReadRig
       },
     },
     rateLimit: trs.rateLimit,
+    ...(options.purchaseStart ? { purchaseStart: options.purchaseStart } : {}),
     // Spread, so that the file compiles before AppDependencies has `publicContent` (C4-6).
     ...(options.omitPublicContent ? {} : { publicContent: options.publicContent ?? store }),
     // Spread, so that the file compiles before AppDependencies has `sponsorImageOrigins`.
