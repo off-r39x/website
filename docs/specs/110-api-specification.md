@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-110
 title: API Specification
-version: 2.16.0
+version: 2.17.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -517,7 +517,7 @@ listも同じ`data`内に`items/page`を持つ。
 | 422 | `OUTSIDE_CHECKIN_WINDOW` | Karaoke通常受付時間外 | No |
 | 429 | `RATE_LIMIT_EXCEEDED` | rate limit超過（`SPEC-140` Part XIII） | Yes（`Retry-After`秒後） |
 | 424 | `STRIPE_TEMPORARY_FAILURE` | Stripe依存の一時失敗 | Yes |
-| 503 | `DATABASE_TEMPORARY_FAILURE` | DB unavailable / retryable tx failure exhausted | Yes |
+| 503 | `DATABASE_TEMPORARY_FAILURE` | DB unavailable / retryable tx failure exhausted / statement timeout（§50 `57014`） | Yes |
 | 503 | `AUTH_SERVICE_TEMPORARY_FAILURE` | identityを安全に検証不能（JWKSのcacheのkeyでtokenを検証できず、refreshも開始できない場合を含む。`SPEC-150` `REL-AUTH-002`） | Yes |
 | 503 | `TEMPORARY_UNAVAILABLE` | その他安全に判定不能（rate limit storeが利用できず上限を判定できない場合を含む） | Yes |
 | 409 | `CONSISTENCY_REVIEW_REQUIRED` | 通常競合でなくreview必要 | No |
@@ -2187,6 +2187,7 @@ Consistency Review readは §48.3 `consistencyReviewListQuery` を使用し、de
 ## 50. SQLSTATE mapping
 
 - `40001`, `40P01`, `55P03`（lock timeout）: transaction-level retryable。SPEC-150の回数 / backoff内で同Business Causeをretry。exhausted -> `503 DATABASE_TEMPORARY_FAILURE`。
+- `57014`（`query_canceled`。statement timeoutとcancel requestを区別しない）: `503 DATABASE_TEMPORARY_FAILURE`（retryable）。読取りのOperationか、transactionの中かを問わない。Honoは自動retryしない（`SPEC-150` `REL-DB-001`・`REL-DB-010`）。serverがその文（`COMMIT` を含む）へ返したerrorなので、当該transactionはcommitされていない。明示的に `ROLLBACK` し、Order・Allocation・counter・replay記録（§18.1）など当該transactionの書込みは残らない。同じOperationで先にcommitしたtransactionの結果は §18.1・§52 のとおり扱い、本規則はcommitされなかったtransactionだけに適用する。空の一覧、`404`、在庫0、不成立、`500` に変換しない。`57014` の前後で接続が失われ `COMMIT` の成否を確認できない場合は §51 に従う。
 - `23505`: constraint名を分類。Known idempotent duplicateはexisting resultへ収束、known capacity/active unique loserは409、unknownは500/review。
 - `23514`:通常はimplementation/domain invariant mismatch。Client validation errorへ安易に変換しない。
 - `23503`: stale reference / implementation raceを安全に分類できる場合のみ404/409。それ以外500。
@@ -2200,6 +2201,8 @@ Connection failure / timeout等でtransaction commitの成否が不明な場合:
 - new Business Causeを作らない。
 - response `503 DATABASE_TEMPORARY_FAILURE`。
 - Client retry時はsame Idempotency-Key + Domain Business Cause lookupで既存commit有無を再判定。記録（§18.1）は業務更新と同じtransactionなので、commitの成否が不明でも「記録だけがある」状態は生じない。
+
+statement timeout（`57014`）はserverが応答したerrorであり、commitの成否が不明な状態ではない。応答は本節と同じ `503 DATABASE_TEMPORARY_FAILURE` だが、分類は §50 に従う。
 
 DB outageを「sold out」「unknown token」「empty list」に変換しない。
 
@@ -2508,6 +2511,7 @@ resolveConsistencyReviewCase()
 51. Public Referenceは §9 のとおり扱う。応答は常にcanonical UUIDで返す。requestの大文字・小文字の表記は同じ参照として小文字へ正規化し、nil UUID・max UUIDを含むcanonical UUIDでない値は存在確認の前に `400 VALIDATION_FAILED` とする。list cursorに含めるPublic Referenceも同じ形式とする（§12 `API-QRY-005`）。
 52. `API-PUB-010`・`011` は §26.2 のとおり返す。Publication Stateを持たないGoodsは当該Eventの全件を返し、`SUSPENDED`・販売期間外・在庫0のGoodsも販売状態（`availability` と `unavailable_reason`）で表す。Goodsの購入Operationがroute registryにないreleaseでは、販売期間内のGoodsを `ENABLED` でも `SALES_STOPPED` とする（販売開始前は `SALES_NOT_STARTED`、販売終了後は `SALES_CLOSED` が `API-PUB-GDS-003` の判定順で先に当てはまる）。counter・残数・`sale_control_state` は返さない。Eventが0件のとき一覧は `items: []`、詳細は `404`、2件以上なら `500`。存在しないGoodsの詳細は `404`、canonical UUIDでない `goods_ref` は照会前に `400`。Goods Inventory行の欠落とschemaを満たさない行は `503 TEMPORARY_UNAVAILABLE`、DB障害は `503 DATABASE_TEMPORARY_FAILURE` であり、空成功に偽装しない。
 53. `API-PUR-ENTRY-001` の不成立は、Conflictの対応（`UCR-110-016`）のとおり、reasonsの先頭に対応する1つのcodeと `details: null` で返す（`NOT_PUBLIC_OR_NOT_FOUND` は `404`、`SALES_NOT_STARTED`・`SALES_STOPPED` は `409 STATE_CONFLICT`、`SALES_CLOSED` は `410`、`SOLD_OUT`・`INSUFFICIENT_QUANTITY` は `409 SOLD_OUT`、`PURCHASE_LIMIT_EXCEEDED` は `409 PURCHASE_LIMIT_EXCEEDED`）。どの不成立でもOrder・Allocation・Order Item・replay記録を作らず、Offeringのcounter（`held_quantity`・`committed_quantity`）を変更せず、`item_failures` を返さない。段階3のcounterは `SPEC-140` `SEC-ABU-029` (4) のとおりである。`quantity` が `2147483647` を超える要求はZodで `400 VALIDATION_FAILED` とし、段階3を評価も記録もしない。
+54. SQLSTATE `57014`（statement timeout）は、読取りのOperationでもtransactionの中でも §50 のとおり `503 DATABASE_TEMPORARY_FAILURE`（retryable）とし、`500 INTERNAL_ERROR`、空の一覧、`404`、在庫0、不成立に変換しない。Honoは自動retryせず、`57014` で失敗したtransactionの書込み（replay記録を含む）は残らない（`UCR-110-017`）。
 
 ---
 
@@ -2771,3 +2775,16 @@ retry count / backoff / queue / operator RunbookはSPEC-150。本書§48.5はSPE
 - 理由: PR-L1-2dが `API-PUR-ENTRY-001` をmountする。不成立の応答が決まらないと、Clientが処理を分けられず、testの期待値も仕様から導けない（`SPEC-190` `DEV-AI-002`）。`NOT_PUBLIC_OR_NOT_FOUND` を `404 RESOURCE_NOT_FOUND`（§21）とするのは、`API-PUR-ELG-001` と `SEC-ABU-029` (3) が非公開と不存在を区別せず、非公開情報を返さないためである。販売開始前と販売停止は、時間の経過や販売の再開で購入可能になりうるcurrent stateの不一致であり、機会の失効（`410`）ではないため `409 STATE_CONFLICT` とする。数量不足は、Entry capacityが要求数に足りないことであり §21の `SOLD_OUT` の意味に当たる。`quantity` の上限は入力の形の検証であり、購入上限（Domain setting）の評価を置き換えない。
 - 変更しない場合の影響: 4つのreasonの応答を実装が推測で決めることになる。`SEC-ABU-029` (2) と `API-PUR-ENTRY-001` の字義が食い違ったままになる。DBの上限を超える数量がrepositoryの入力の欠陥（500）になりうる。
 - 影響を受ける可能性がある仕様書: SPEC-140（`SEC-ABU-029`。同じ変更で改めた）、SPEC-170（§27のOperation catalog、`TST-API-004`、`TST-RLM-004`。いずれも本文の変更は不要で、Test Case IDは実装のWork Planが割り当てる。`TST-RLM-004` の「Transactionが権威的な `409`（`item_failures`）を返す」はcartの場面の記述であり、そのまま正しい）、SPEC-050（Cart画面は `API-PUR-CART-001` を使うため影響なし）、SPEC-200（`ACC-BIZ-027` の範囲。変更不要）。
+
+### UCR-110-017 — INCORPORATED
+
+- **Status:** `INCORPORATED`。本改訂（v2.17.0）で §21（`DATABASE_TEMPORARY_FAILURE` の意味）、§50、§51、§61 Acceptance 54へ反映した（プロジェクト所有者の決定、2026-11-30。`SPEC-000` §8）。retryabilityの分類は `SPEC-150` の範囲（§65）なので、`SPEC-150` §9 と `REL-DB-010` を同じ変更で改めた（`SPEC-150` v2.5.0）。新しいerror code・state・Capability・Operation・DB列・retry policyは追加していない。現在の契約は本文を正とし、以下の要求はその経緯の記録である。
+- 対象: SPEC-110 §21、§50、§51、§61。SPEC-150 §9（normal DB statementの行）、`REL-DB-010`、Acceptance 55。`REL-DB-001`、§11、§13、§15、`API-PUR-ELG-001` の本文は変更しない。
+- 現在の仕様（改訂前）: §50 は `40001`・`40P01`・`55P03`・`23505`・`23514`・`23503`・`23P01` の扱いを定め、statement timeoutのSQLSTATE `57014` を挙げていなかった。§51 は接続の失敗・timeout等で「commitの成否が不明な場合」を `503 DATABASE_TEMPORARY_FAILURE` としていたが、serverが `57014` を返した場合がこれに当たるかを定めていなかった。`SPEC-150` §9 は「normal DB statement 5秒」の超過を「transaction rollback、retryableか分類」とし、`REL-DB-010` は「query plan / overload / dependency failureとして上位へ返す」とだけ定め、分類とHTTPの応答を定めていなかった。このため実装の扱いがOperationごとに分かれていた。`API-PUR-ELG-001`（Pull Request #109）と `API-PUR-ENTRY-001` の事前確認（Pull Request #119）は、プロジェクト所有者の決定（2026-11-29）で `503 DATABASE_TEMPORARY_FAILURE` とした。一方、`apps/api/src/api/respond.ts` の `errorFromException` は `57014` を `500 INTERNAL_ERROR` とし、`packages/db/src/errors.ts` の `isDatabaseTemporaryFailure` は `statement_timeout` を含めないため、transactionの中の `57014`（例: Pull Request #107 のEntry購入のrepository）も `500` になっていた。transaction全体のdeadline（8秒）の超過はすでに `503` であり、1つの文の5秒の超過だけが `500` になる不整合があった。
+- 要求する変更: `57014` を、読取りのOperationとtransactionの中のどちらでも `503 DATABASE_TEMPORARY_FAILURE`（retryable）とする。分類は `SPEC-150` §8 の `TEMPORARY_FAILURE` とし、`UNKNOWN_RESULT` としない。serverがその文（`COMMIT` を含む）へerrorを返したので、当該transactionはcommitされていない。失敗したtransactionは明示的に `ROLLBACK` し、Honoは自動retryしない（`REL-DB-001` の対象に加えない）。Clientの再試行は `SPEC-150` §13 の回数（mutationは同じ `Idempotency-Key` で最大1回、GETは2回まで）に限る。同じOperationで先にcommitしたtransactionの結果は §18.1・§52 で扱う。`57014` の前後で接続が失われ `COMMIT` の成否を確認できない場合は §51 と `SPEC-150` §15 に従う。statement timeoutとcancel requestは同じSQLSTATEであり、区別しない。
+- 範囲外として残す事項: background処理（Email worker、reconciliation、初期データの投入など）で `57014` を受けた場合の扱いは、`SPEC-150` の各節（§9 のAdmin / reconciliation readの「item failure」、§11 のreschedule）のとおりで変更しない。statement timeoutの値（5秒・10秒）、`SPEC-160` の観測項目（statement timeoutはlock timeout・retry枯渇と別に数える）は変更しない。
+- 検討した別案: (1) 読取りもtransactionの中も `500 INTERNAL_ERROR` とする案。statement timeoutをquery planの欠陥とみなす考え方だが、一時的な過負荷でも利用者に恒久的な失敗を示し、ELGと事前確認の所有者決定（503）を例外として残すか取り消す必要があるため採らなかった。(2) 読取りは `503`、transactionの中は `500` とする案。transactionの中の `57014` は未commitが確定しており、同じ `Idempotency-Key` の再送はBusiness Causeを増やさない（`SPEC-150` `REL-RTY-001`）ため、retryを止める理由がない。8秒のdeadline超過（`503`）とも食い違うため採らなかった。(3) `57014` を `REL-DB-001` に加え、Honoが自動でtransactionをretryする案。過負荷やquery planが原因の場合に同じ文を繰り返して負荷を増やし、`REL-DB-010` の「同じstatementを無制限にretryしない」と §12 のretry storm防止に反するため採らなかった。(4) 新しいerror code（statement timeout専用）を足す案。Clientの処理は `DATABASE_TEMPORARY_FAILURE` と同じであり、DB内部の原因をClientへ区別して返す必要がないため採らなかった。
+- 理由: `57014` は1つの文の時間の上限を超えたことであり、DBの一時的な判定不能に当たる。§51 の「DB outageを『sold out』『unknown token』『empty list』に変換しない」と、`API-PUR-ELG-001` の「DB・認証依存の判定不能は既存503」に合う。serverがerrorを返した時点で当該transactionはrollbackされるため、commitの成否は不明ではなく、同じ `Idempotency-Key` とDomain Business Causeによる再送は安全である（§18.1、`SPEC-150` `REL-DB-003`）。transaction全体のdeadline超過・pool acquisitionの超過と同じ `503` にそろうので、Clientは時間の上限による失敗を1つの規則で扱える。Honoが自動retryしないことで、原因が過負荷やquery planでも負荷を増やさない。
+- 変更しない場合の影響: 同じ `57014` が、ELGと事前確認では `503`、それ以外の読取りとtransactionの中では `500` になり、Operationごとに応答とClientの再試行の可否が分かれる。新しいOperationの実装のたびに同じ判断が繰り返される。
+- 影響を受ける可能性がある仕様書: SPEC-150（§9、`REL-DB-010`、Acceptance 55。同じ変更で改めた）、SPEC-170（`TST-DB-*` の「5秒normal `statement_timeout` contractに対するapplication mapping」の期待値が本改訂の `503` になる。本文の変更は不要で、Test Case IDは実装のWork Planが割り当てる）、SPEC-160（`OBS-DB-003` と Acceptance 42 のとおりstatement timeoutを別に観測する。変更不要）、SPEC-190（`DEV-DB-007` の自動retryの対象は変わらない。変更不要）、SPEC-200（`ACC-DB-007` の範囲。変更不要）、SPEC-100（変更不要）。
+- **残作業:** 実装は後続のPull Requestで行う。`packages/db/src/errors.ts` の `isDatabaseTemporaryFailure` に `statement_timeout` を含め（`errorFromException` とrepositoryの `unavailable` の判定が同じ述語を使う）、`apps/api/src/api/routes/self-orders.ts` と `API-PUR-ENTRY-001` の事前確認にある `57014` の個別の変換を共通の分類へ寄せ、`respond.ts` のコメントを改め、読取りとtransactionの中の `57014` の応答を検証するtestを追加する。
