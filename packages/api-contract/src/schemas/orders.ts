@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { lowerCaseUuidSchema } from "./common.ts";
+import { isoUtcTimestampSchema, lowerCaseUuidSchema } from "./common.ts";
 import { purchaseReasons } from "./errors.ts";
 import { publicRefParamSchema } from "./public.ts";
 
@@ -73,3 +73,43 @@ export const purchaseEligibilityResponseSchema = z.strictObject({
   items: z.array(responseItemSchema).min(1).max(50),
 });
 export type PurchaseEligibilityList = z.infer<typeof purchaseEligibilityResponseSchema>;
+
+// SPEC-110 API-PUR-ENTRY-001 (Zod): the Entry purchase start. The owner, price, currency, Purpose and payment result are
+// never in the body (§53, §54); `quantity` has the same range as API-PUR-CART-001.
+export const entryPurchaseRequestSchema = z.strictObject({
+  offering_ref: publicRefParamSchema,
+  quantity: z.number().int().min(1).max(INT32_MAX),
+});
+export type EntryPurchaseRequest = z.infer<typeof entryPurchaseRequestSchema>;
+
+// The WHATWG URL parser of the runtime; this package's lib declares no URL global, so only the members read here are
+// declared, module-scoped (as in schemas/public.ts).
+declare const URL: new (
+  input: string,
+) => { readonly protocol: string; readonly username: string; readonly password: string };
+
+// SPEC-110 §29 shows the Checkout URL only as an https example, so the rule is the minimum: an https absolute URL that
+// parses, no userinfo, no whitespace or control character. A query and a fragment are allowed (a Stripe Checkout URL may
+// carry a fragment) and the host is not restricted. Not the Sponsor Logo `httpsUrlSchema`, which refuses both.
+const checkoutUrlSchema = z.string().refine((value) => {
+  if (!/^https:\/\//i.test(value) || /[\s\p{Cc}]/u.test(value)) return false;
+  if (/^https:\/\/[^/?#]*@/i.test(value)) return false;
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" && url.username === "" && url.password === "";
+  } catch {
+    return false;
+  }
+});
+
+/** §29 Response 200 of the Entry purchase: the Order is AWAITING_PAYMENT; no Session ID, Purpose or internal ID. */
+export const entryPurchaseResponseSchema = z.strictObject({
+  order_ref: lowerCaseUuidSchema,
+  state: z.literal("AWAITING_PAYMENT"),
+  checkout: z.strictObject({
+    url: checkoutUrlSchema,
+    payment_deadline: isoUtcTimestampSchema,
+    reused: z.boolean(),
+  }),
+});
+export type EntryPurchaseStart = z.infer<typeof entryPurchaseResponseSchema>;

@@ -1,3 +1,4 @@
+import type { CheckoutActivator } from "@off-r39x/application";
 import { AuthFailure, type PrincipalStore, type TokenVerifier } from "@off-r39x/auth";
 import type { createLogger } from "@off-r39x/observability";
 import { Hono } from "hono";
@@ -20,12 +21,16 @@ import { errorFromException, errorResponse } from "./respond.ts";
 import {
   assertMountedAuthRoutes,
   assertMountedRoutesClassified,
+  createRouteClassifier,
   isReadOnlyPostPath,
+  ROUTES,
+  releaseRouteRegistry,
 } from "./routes.ts";
 import { mountRpcRoutes } from "./rpc.ts";
 import type { ErrorCode } from "./schemas/common.ts";
 import type {
   CurrentProfileStore,
+  EntryPurchaseStore,
   PublicContentStore,
   PurchaseEligibilityStore,
 } from "./services/index.ts";
@@ -61,6 +66,15 @@ export interface AppDependencies {
   profiles?: CurrentProfileStore;
   /** API-PUR-ELG-001. Absent => the route fails closed (503). */
   purchaseEligibility?: PurchaseEligibilityStore;
+  /**
+   * API-PUR-ENTRY-001. The route is registered and mounted only when all three are given (a partial dependency cannot be
+   * built), and the sale kinds of API-PUB-005 / API-PUR-ELG-001 follow (UCR-110-004). Absent => no route (404).
+   */
+  purchaseStart?: {
+    entryPurchases: EntryPurchaseStore;
+    eligibility: PurchaseEligibilityStore;
+    checkout: CheckoutActivator;
+  };
   /** API-PUB-001..005, 012. Absent => all six fail closed (503). */
   publicContent?: PublicContentStore;
   /** SEC-WEB-026 / SPEC-180 §13.2. Absent or undefined (an invalid setting) => API-PUB-012 fails closed (503). */
@@ -111,10 +125,19 @@ export function createApp(dependencies: AppDependencies) {
   });
   // Stage 1 (SEC-ABU-017): after the drain check, before any origin/CORS/body/auth/DB work.
   // SEC-ABU-033: one process-local gate serves Stage 1 (slot before the guard read) and the Stage 2 hooks.
+  // The route registry of this release: Stage 1 and the startup checks classify against it, and the sale kinds follow it.
+  const registry = dependencies.purchaseStart
+    ? releaseRouteRegistry({ entryPurchase: true })
+    : ROUTES;
+  const classify = createRouteClassifier(registry);
   const verificationGate = dependencies.rateLimit?.gate ?? createVerificationGate();
   app.use(
     "*",
-    createRateLimitStageOne({ rateLimit: dependencies.rateLimit, gate: verificationGate }),
+    createRateLimitStageOne({
+      rateLimit: dependencies.rateLimit,
+      gate: verificationGate,
+      classify,
+    }),
   );
   app.onError((error, c) => {
     // An AuthFailure, or the 409 that API-PUR-ELG-001 answers for an unresolved Profile in its place
@@ -197,7 +220,7 @@ export function createApp(dependencies: AppDependencies) {
         authSubjectRef: dependencies.rateLimit.authSubjectRef,
       })
     : undefined;
-  mountRpcRoutes(app, { app: dependencies, principalHooks });
+  mountRpcRoutes(app, { app: dependencies, principalHooks, registry });
   if (dependencies.authProxy) {
     for (const [path, method] of Object.entries(AUTH_ROUTES)) {
       app.on([method, "OPTIONS"], `/auth/${path}`, async (c) => {
@@ -237,8 +260,8 @@ export function createApp(dependencies: AppDependencies) {
     return errorResponse(c, "RESOURCE_NOT_FOUND");
   });
   // DEV-RLM-005: every mounted route must be in the rate limit registry (startup failure otherwise).
-  assertMountedRoutesClassified(app.routes);
+  assertMountedRoutesClassified(app.routes, classify);
   // API-RLC-004: the mounted `/auth/*` routes equal the SPEC-110 §23.1 allowlist (method, path, class).
-  assertMountedAuthRoutes(app.routes, Boolean(dependencies.authProxy));
+  assertMountedAuthRoutes(app.routes, Boolean(dependencies.authProxy), classify);
   return app;
 }
