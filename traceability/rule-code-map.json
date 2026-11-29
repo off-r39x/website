@@ -3593,8 +3593,7 @@
         "TC-HTTP-AUDIT-004",
         "TC-INF-HLT-006-006",
         "TC-INF-HLT-006-008",
-        "TC-INF-HLT-006-009",
-        "TC-API-004-206"
+        "TC-INF-HLT-006-009"
       ],
       "notes": "55P03 retry, explicit ROLLBACK, 4 attempts / 5s, exhausted -> 503"
     },
@@ -4791,7 +4790,6 @@
         "TC-RLM-004-277",
         "TC-RLM-004-283",
         "TC-RLM-005-225",
-        "TC-API-004-204",
         "TC-API-004-209"
       ],
       "notes": "Shared rate limit (UCR-140-003) implementation mapping; synthetic evidence only, Railway ingress/Redis external facts (SPEC-180 §17.2) are not asserted"
@@ -5935,7 +5933,7 @@
         "TC-SEC-ERR-003-002",
         "TC-API-004-208"
       ],
-      "notes": "Backend foundation only; no business Operation uses this yet"
+      "notes": "implementation mapping only: PR-L1-2d: the ENTRY purchase start route (API-PUR-ENTRY-001) is the first business Operation to use this (synthetic evidence only, G8 not executed)"
     },
     {
       "rule_id": "SEC-ERR-002",
@@ -5952,7 +5950,7 @@
         "TC-SEC-ERR-001-002",
         "TC-API-004-208"
       ],
-      "notes": "Backend foundation only; no business Operation uses this yet"
+      "notes": "implementation mapping only: PR-L1-2d: the ENTRY purchase start route (API-PUR-ENTRY-001) is the first business Operation to use this (synthetic evidence only, G8 not executed)"
     },
     {
       "rule_id": "API-QRY-001",
@@ -6006,7 +6004,7 @@
         "TC-SEC-ERR-003-002",
         "TC-API-004-208"
       ],
-      "notes": "Backend foundation only; no business Operation uses this yet"
+      "notes": "implementation mapping only: PR-L1-2d: the ENTRY purchase start route (API-PUR-ENTRY-001) is the first business Operation to use this (synthetic evidence only, G8 not executed)"
     },
     {
       "rule_id": "SEC-API-020",
@@ -6047,10 +6045,9 @@
         "TC-API-IDM-011-001",
         "TC-API-IDM-011-002",
         "TC-DEV-API-007-001",
-        "TC-API-004-202",
         "TC-API-004-204"
       ],
-      "notes": "Backend foundation only; no business Operation mounts this middleware yet; replay record primitives exist in packages/db; no business Operation mounts them yet"
+      "notes": "implementation mapping only: PR-L1-2d: API-PUR-ENTRY-001 mounts requireTransportIdempotency on the ENTRY purchase start route (synthetic evidence only; real PG17 TC-API-004-206/207 run in CI, G8 and Provider Contract Smoke are not executed); replay record primitives exist in packages/db"
     },
     {
       "rule_id": "DEV-API-007",
@@ -6079,10 +6076,9 @@
         "TC-API-IDM-011-001",
         "TC-API-IDM-005-004",
         "TC-TST-IDM-002-001",
-        "TC-API-004-202",
-        "TC-API-004-204"
+        "TC-API-004-202"
       ],
-      "notes": "Backend foundation only; no business Operation mounts this middleware yet; replay record primitives exist in packages/db; no business Operation mounts them yet"
+      "notes": "implementation mapping only: PR-L1-2d: API-PUR-ENTRY-001 mounts requireTransportIdempotency on the ENTRY purchase start route (synthetic evidence only; real PG17 TC-API-004-206/207 run in CI, G8 and Provider Contract Smoke are not executed); replay record primitives exist in packages/db"
     },
     {
       "rule_id": "DEV-API-006",
@@ -7577,7 +7573,7 @@
         "TC-API-004-202",
         "TC-API-004-203"
       ],
-      "notes": "implementation mapping only: PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): repository primitive only (Entry items; Goods items are a later PR); the route is PR-L1-2d"
+      "notes": "implementation mapping only: PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; G8 not executed): repository primitive only (Entry items; Goods items are a later PR); the CART purchase route is not mounted in PR-L1-2d (PR-L1-2d-2)"
     },
     {
       "rule_id": "API-PUR-ENTRY-001",
@@ -7606,7 +7602,7 @@
         "TC-API-004-208",
         "TC-API-004-209"
       ],
-      "notes": "implementation mapping only: PR-L1-2c Entry purchase start transaction (G3 DB, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): repository primitive only (DB transaction A); the route is PR-L1-2d"
+      "notes": "implementation mapping only: PR-L1-2c Entry purchase start transaction (G3 DB, synthetic evidence) and PR-L1-2d: the ENTRY purchase start route is mounted (the route depends on the purchaseStart dependency; without it the route is not registered). Checkout is verified with a port double, real Stripe is L1-3c; real PG17 TC-API-004-206/207 run in CI; G8 and Provider Contract Smoke are not executed"
     },
     {
       "rule_id": "DI-030-001",
@@ -7628,7 +7624,7 @@
         "packages/application/src/index.ts"
       ],
       "test_case_ids": ["TC-API-004-203", "TC-API-004-206"],
-      "notes": "implementation mapping only: PR-L1-2d purchase start (API-PUR-ENTRY-001)"
+      "notes": "implementation mapping only: PR-L1-2d purchase start (API-PUR-ENTRY-001), synthetic evidence only: Checkout is verified with a port double (real Stripe is L1-3c); real PG17 TC-API-004-206/207 run in CI; G8 and Provider Contract Smoke are not executed"
     },
     {
       "rule_id": "REL-PAY-001",
@@ -7637,7 +7633,7 @@
         "packages/application/src/checkout-activation.ts"
       ],
       "test_case_ids": ["TC-API-004-203", "TC-API-004-206"],
-      "notes": "implementation mapping only: PR-L1-2d purchase start (API-PUR-ENTRY-001)"
+      "notes": "implementation mapping only: PR-L1-2d purchase start (API-PUR-ENTRY-001), synthetic evidence only: Checkout is verified with a port double (real Stripe is L1-3c); real PG17 TC-API-004-206/207 run in CI; G8 and Provider Contract Smoke are not executed"
     },
     {
       "rule_id": "REL-PAY-002",
@@ -7646,7 +7642,7 @@
         "packages/application/src/checkout-activation.ts"
       ],
       "test_case_ids": ["TC-API-004-203", "TC-API-004-206"],
-      "notes": "implementation mapping only: PR-L1-2d purchase start (API-PUR-ENTRY-001)"
+      "notes": "implementation mapping only: PR-L1-2d purchase start (API-PUR-ENTRY-001), synthetic evidence only: Checkout is verified with a port double (real Stripe is L1-3c); real PG17 TC-API-004-206/207 run in CI; G8 and Provider Contract Smoke are not executed"
     },
     {
       "rule_id": "SEC-API-012",
@@ -7655,7 +7651,7 @@
         "apps/api/src/api/services/purchase-start.ts"
       ],
       "test_case_ids": ["TC-API-004-201", "TC-API-004-208"],
-      "notes": "implementation mapping only: PR-L1-2d purchase start (API-PUR-ENTRY-001)"
+      "notes": "implementation mapping only: PR-L1-2d purchase start (API-PUR-ENTRY-001), synthetic evidence only: Checkout is verified with a port double (real Stripe is L1-3c); real PG17 TC-API-004-206/207 run in CI; G8 and Provider Contract Smoke are not executed"
     },
     {
       "rule_id": "SEC-API-013",
@@ -7663,8 +7659,8 @@
         "packages/api-contract/src/schemas/orders.ts",
         "apps/api/src/api/services/purchase-start.ts"
       ],
-      "test_case_ids": ["TC-API-004-201", "TC-API-004-208"],
-      "notes": "implementation mapping only: PR-L1-2d purchase start (API-PUR-ENTRY-001)"
+      "test_case_ids": ["TC-API-004-208"],
+      "notes": "implementation mapping only: PR-L1-2d purchase start (API-PUR-ENTRY-001), synthetic evidence only: Checkout is verified with a port double (real Stripe is L1-3c); real PG17 TC-API-004-206/207 run in CI; G8 and Provider Contract Smoke are not executed"
     }
   ]
 }
