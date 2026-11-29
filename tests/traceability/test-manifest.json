@@ -37277,11 +37277,11 @@
         "INV-010-10",
         "API-PUR-CART-001"
       ],
-      "preconditions": "Pure function derivePurchaseCauseKey (@off-r39x/application) and the request digest of the Entry purchase (middleware/idempotency.ts requestDigest over the schema's output); the HTTP part runs on createApp with recording doubles and the in-memory rate limit; the fixed golden of one cause key is added in C4 once PURCHASE_CAUSE_NAMESPACE exists",
+      "preconditions": "Pure function derivePurchaseCauseKey (@off-r39x/application) and the request digest of the Entry purchase (middleware/idempotency.ts requestDigest over the schema's output); the HTTP part runs on createApp with recording doubles and the in-memory rate limit; a fixed golden pins one cause key under the released PURCHASE_CAUSE_NAMESPACE",
       "fault_points": [],
       "expected_http": [201],
       "expected_domain_postconditions": [
-        "The cause key is a lower-case version 5 UUID of the canonical name { items (by kind, ref), key_digest, profile_ref, v: 1 } under PURCHASE_CAUSE_NAMESPACE (a version 4 UUID); it changes with the Profile, the key digest, a quantity or an Offering, and not with the order of the Items or an Operation ID",
+        "The cause key is a lower-case version 5 UUID of the canonical name { items (by kind, ref), key_digest, profile_ref, v: 1 } under PURCHASE_CAUSE_NAMESPACE (a version 4 UUID; one fixed input gives one fixed golden value); it changes with the Profile, the key digest, a quantity or an Offering, and not with the order of the Items or an Operation ID",
         "An upper-case and a lower-case offering_ref give one request digest, the key order of the body does not matter, a quantity or an Offering changes it; over HTTP a query string and another X-Request-Id leave the digests and the cause key unchanged, and another Idempotency-Key changes both the key digest and the cause key"
       ],
       "expected_db_postconditions": [],

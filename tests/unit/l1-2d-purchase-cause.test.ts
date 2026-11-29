@@ -75,6 +75,11 @@ describe("TC-API-004-202 derivePurchaseCauseKey (plan D-1, API-IDM-001, API-IDM-
     );
   });
 
+  it("TC-API-004-202 golden: one fixed input gives one fixed value, so a change of the namespace or the canonical name is noticed (never change it after release)", () => {
+    expect(derive()).toBe("3f67bed4-ee00-5584-94e9-b9a79dc8690a");
+    expect(PURCHASE_CAUSE_NAMESPACE).toBe("e1a25960-7616-4bcf-9439-4894494eaa0e");
+  });
+
   it("TC-API-004-202 a different Profile, key digest, quantity or Offering gives a different value", () => {
     const base = derive();
     expect(derive({ principalProfileRef: OTHER_PROFILE })).not.toBe(base);
