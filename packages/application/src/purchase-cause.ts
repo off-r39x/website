@@ -1,6 +1,4 @@
-// Extensionless on purpose: this module is reached from the package index, which packages without
-// allowImportingTsExtensions (providers/resend) type-check through.
-import { uuidV5 } from "./uuid-v5";
+import { uuidV5 } from "./uuid-v5.ts";
 
 // SPEC-110 API-IDM-001 / API-IDM-010 / §52 "Purchase start", INV-010-10: the Domain-side convergence key of a purchase
 // start (`orders.purchase_cause_key`, SPEC-100 §16). It is a pure function of the verified Profile, the transport key

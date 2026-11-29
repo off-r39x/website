@@ -63,4 +63,4 @@ export {
   derivePurchaseCauseKey,
   PURCHASE_CAUSE_NAMESPACE,
   type PurchaseCauseItem,
-} from "./purchase-cause";
+} from "./purchase-cause.ts";
