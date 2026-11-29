@@ -1665,9 +1665,10 @@
       "rule_id": "BR-SAL-005",
       "code_paths": [
         "apps/web/src/mock/backend/mock-api.ts",
-        "packages/db/src/transactions/entry-purchase.ts"
+        "packages/db/src/transactions/entry-purchase.ts",
+        "apps/api/src/api/services/purchase-start.ts"
       ],
-      "test_case_ids": ["TC-PG-GDS-001-101", "TC-DB-TXN-005-001"],
+      "test_case_ids": ["TC-PG-GDS-001-101", "TC-DB-TXN-005-001", "TC-API-004-206"],
       "notes": "implementation mapping only: UI mock test double (not API/DB/provider coverage); PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): conditions re-evaluated on the values read after the locks"
     },
     {
@@ -2528,9 +2529,17 @@
         "apps/web/src/features/karaoke/karaoke-day-model.ts",
         "apps/web/src/features/mypage/goods-item-model.ts",
         "apps/web/src/features/mypage/goods-item-list-page.tsx",
-        "apps/web/src/features/mypage/goods-item-detail-page.tsx"
+        "apps/web/src/features/mypage/goods-item-detail-page.tsx",
+        "packages/application/src/purchase-cause.ts",
+        "packages/application/src/index.ts"
       ],
-      "test_case_ids": ["TC-PG-KRK-002-602", "TC-PG-MYP-001-733", "TC-PG-MYP-012-704"],
+      "test_case_ids": [
+        "TC-PG-KRK-002-602",
+        "TC-PG-MYP-001-733",
+        "TC-PG-MYP-012-704",
+        "TC-API-004-202",
+        "TC-API-004-206"
+      ],
       "notes": "implementation mapping only: S4 public pages (UI mock, not API/DB/provider coverage); S8 Mypage (UI mock): implementation mapping only; not API / DB / provider coverage"
     },
     {
@@ -3365,7 +3374,9 @@
       "code_paths": [
         "packages/db/src/transaction.ts",
         "apps/api/src/api/services/constraint-violation.ts",
-        "packages/db/src/transactions/entry-purchase.ts"
+        "packages/db/src/transactions/entry-purchase.ts",
+        "apps/api/src/api/services/purchase-start.ts",
+        "apps/api/src/api/routes/self-orders.ts"
       ],
       "test_case_ids": [
         "TC-DB-FOUNDATION-005",
@@ -3373,7 +3384,8 @@
         "TC-DB-RETRY-003",
         "TC-DEV-API-010-001",
         "TC-DEV-API-010-002",
-        "TC-DB-TXN-002-001"
+        "TC-DB-TXN-002-001",
+        "TC-API-004-206"
       ],
       "notes": "No blind constraint retries; PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): 23514 and other constraint violations are thrown, not retried or turned into SOLD_OUT"
     },
@@ -3456,13 +3468,16 @@
         "packages/db/src/errors.ts",
         "packages/db/src/transaction.ts",
         "apps/api/src/api/respond.ts",
-        "packages/db/src/transactions/entry-purchase.ts"
+        "packages/db/src/transactions/entry-purchase.ts",
+        "apps/api/src/api/services/purchase-start.ts",
+        "apps/api/src/api/routes/self-orders.ts"
       ],
       "test_case_ids": [
         "TC-DB-FOUNDATION-007",
         "TC-DEV-API-003-004",
         "TC-REL-DB-009-001",
-        "TC-API-IDM-004-003"
+        "TC-API-IDM-004-003",
+        "TC-API-004-206"
       ],
       "notes": "Real COMMIT-ack loss is unknown and discards session; PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): lost COMMIT acknowledgement is commit_unknown and the same key converges"
     },
@@ -3520,7 +3535,7 @@
         "packages/security/src/index.ts",
         "apps/api/src/api/middleware/idempotency.ts"
       ],
-      "test_case_ids": ["TC-COMMON-001", "TC-API-IDM-011-001"],
+      "test_case_ids": ["TC-COMMON-001", "TC-API-IDM-011-001", "TC-API-004-208"],
       "notes": "Canonical correlation fingerprint only; not authorization or idempotency authority. The idempotency middleware's digests are unkeyed SHA-256 and never use the HMAC fingerprint"
     },
     {
@@ -3560,7 +3575,9 @@
         "apps/api/src/api/app.ts",
         "apps/api/src/api/respond.ts",
         "packages/db/src/errors.ts",
-        "packages/db/src/readiness.ts"
+        "packages/db/src/readiness.ts",
+        "apps/api/src/api/services/purchase-start.ts",
+        "apps/api/src/api/routes/self-orders.ts"
       ],
       "test_case_ids": [
         "TC-DB-RETRY-001",
@@ -3576,7 +3593,8 @@
         "TC-HTTP-AUDIT-004",
         "TC-INF-HLT-006-006",
         "TC-INF-HLT-006-008",
-        "TC-INF-HLT-006-009"
+        "TC-INF-HLT-006-009",
+        "TC-API-004-206"
       ],
       "notes": "55P03 retry, explicit ROLLBACK, 4 attempts / 5s, exhausted -> 503"
     },
@@ -4752,7 +4770,8 @@
       "rule_id": "SEC-ABU-013",
       "code_paths": [
         "packages/rate-limit-redis/src/evaluate.lua",
-        "packages/security/src/rate-limit/limiter.ts"
+        "packages/security/src/rate-limit/limiter.ts",
+        "apps/api/src/api/routes/self-orders.ts"
       ],
       "test_case_ids": [
         "TC-RLM-002-003",
@@ -4771,7 +4790,9 @@
         "TC-RLM-005-104",
         "TC-RLM-004-277",
         "TC-RLM-004-283",
-        "TC-RLM-005-225"
+        "TC-RLM-005-225",
+        "TC-API-004-204",
+        "TC-API-004-209"
       ],
       "notes": "Shared rate limit (UCR-140-003) implementation mapping; synthetic evidence only, Railway ingress/Redis external facts (SPEC-180 §17.2) are not asserted"
     },
@@ -5037,7 +5058,8 @@
       "rule_id": "API-RLC-001",
       "code_paths": [
         "packages/security/src/rate-limit/operations.ts",
-        "apps/api/src/api/routes.ts"
+        "apps/api/src/api/routes.ts",
+        "apps/api/src/api/app.ts"
       ],
       "test_case_ids": [
         "TC-RLM-007-001",
@@ -5047,7 +5069,8 @@
         "TC-API-007-004",
         "TC-DB-AUTH-001-002",
         "TC-API-009-004",
-        "TC-API-005-205"
+        "TC-API-005-205",
+        "TC-API-004-205"
       ],
       "notes": "Shared rate limit (UCR-140-003) implementation mapping; synthetic evidence only, Railway ingress/Redis external facts (SPEC-180 §17.2) are not asserted; PR-L1-2b-2 implementation mapping only: API-PUR-ELG-001 registered as self_read in the route registry; G8 not executed"
     },
@@ -5273,7 +5296,8 @@
         "TC-RLM-007-003",
         "TC-RLM-004-290",
         "TC-RLM-004-293",
-        "TC-API-007-004"
+        "TC-API-007-004",
+        "TC-API-004-205"
       ],
       "notes": "Shared rate limit (UCR-140-003) implementation mapping; synthetic evidence only, Railway ingress/Redis external facts (SPEC-180 §17.2) are not asserted"
     },
@@ -5457,7 +5481,8 @@
         "packages/security/src/rate-limit/operations.ts",
         "packages/security/src/rate-limit/keys.ts",
         "apps/api/src/bootstrap/index.ts",
-        "apps/api/src/api/middleware/capability.ts"
+        "apps/api/src/api/middleware/capability.ts",
+        "apps/api/src/api/routes/self-orders.ts"
       ],
       "test_case_ids": [
         "TC-RLM-004-102",
@@ -5488,7 +5513,9 @@
         "TC-RLM-004-292",
         "TC-RLM-004-293",
         "TC-RLM-004-294",
-        "TC-RLM-004-295"
+        "TC-RLM-004-295",
+        "TC-API-004-204",
+        "TC-API-004-209"
       ],
       "notes": "Shared rate limit (UCR-140-003) implementation mapping; synthetic evidence only, Railway ingress/Redis external facts (SPEC-180 §17.2) are not asserted"
     },
@@ -5561,7 +5588,10 @@
       "code_paths": [
         "packages/security/src/rate-limit/limiter.ts",
         "packages/security/src/rate-limit/operations.ts",
-        "apps/api/src/api/rate-limit.ts"
+        "apps/api/src/api/rate-limit.ts",
+        "apps/api/src/api/routes.ts",
+        "apps/api/src/api/app.ts",
+        "apps/api/src/api/routes/self-orders.ts"
       ],
       "test_case_ids": [
         "TC-RLM-004-259",
@@ -5575,7 +5605,9 @@
         "TC-RLM-004-283",
         "TC-RLM-004-290",
         "TC-RLM-004-291",
-        "TC-RLM-004-295"
+        "TC-RLM-004-295",
+        "TC-API-004-205",
+        "TC-API-004-209"
       ],
       "notes": "Shared rate limit (UCR-140-003) implementation mapping; synthetic evidence only, Railway ingress/Redis external facts (SPEC-180 §17.2) are not asserted"
     },
@@ -5900,7 +5932,8 @@
         "TC-SEC-ERR-001-002",
         "TC-DEV-API-007-002",
         "TC-SEC-ERR-003-001",
-        "TC-SEC-ERR-003-002"
+        "TC-SEC-ERR-003-002",
+        "TC-API-004-208"
       ],
       "notes": "Backend foundation only; no business Operation uses this yet"
     },
@@ -5916,7 +5949,8 @@
         "TC-DEV-API-003-002",
         "TC-DEV-API-003-004",
         "TC-API-QRY-001-002",
-        "TC-SEC-ERR-001-002"
+        "TC-SEC-ERR-001-002",
+        "TC-API-004-208"
       ],
       "notes": "Backend foundation only; no business Operation uses this yet"
     },
@@ -5966,7 +6000,12 @@
         "apps/api/src/api/app.ts",
         "apps/api/src/api/middleware/non-error-throw.ts"
       ],
-      "test_case_ids": ["TC-DEV-API-011-001", "TC-SEC-ERR-003-001", "TC-SEC-ERR-003-002"],
+      "test_case_ids": [
+        "TC-DEV-API-011-001",
+        "TC-SEC-ERR-003-001",
+        "TC-SEC-ERR-003-002",
+        "TC-API-004-208"
+      ],
       "notes": "Backend foundation only; no business Operation uses this yet"
     },
     {
@@ -5982,7 +6021,9 @@
         "packages/db/src/transaction.ts",
         "apps/api/src/api/respond.ts",
         "packages/db/src/transactions/profile.ts",
-        "packages/db/src/transactions/entry-purchase.ts"
+        "packages/db/src/transactions/entry-purchase.ts",
+        "apps/api/src/api/services/purchase-start.ts",
+        "apps/api/src/api/routes/self-orders.ts"
       ],
       "test_case_ids": [
         "TC-REL-DB-009-001",
@@ -5991,14 +6032,24 @@
         "TC-API-007-005",
         "TC-API-007-008",
         "TC-API-007-001",
-        "TC-REL-DB-009-004"
+        "TC-REL-DB-009-004",
+        "TC-API-004-206"
       ],
       "notes": "Backend foundation; the self profile repository (API-AUTH-002 / API-AUTH-004) is the first business use: pool acquisition timeout, codeless and errno connection failures (EAI_AGAIN included) return unavailable, and the repository and the HTTP boundary share isDatabaseTemporaryFailure; PR-L1-2c Entry purchase start transaction (G3 DB, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): an unreachable database is unavailable, not rejected"
     },
     {
       "rule_id": "API-IDM-011",
-      "code_paths": ["apps/api/src/api/middleware/idempotency.ts"],
-      "test_case_ids": ["TC-API-IDM-011-001", "TC-API-IDM-011-002", "TC-DEV-API-007-001"],
+      "code_paths": [
+        "apps/api/src/api/middleware/idempotency.ts",
+        "apps/api/src/api/routes/self-orders.ts"
+      ],
+      "test_case_ids": [
+        "TC-API-IDM-011-001",
+        "TC-API-IDM-011-002",
+        "TC-DEV-API-007-001",
+        "TC-API-004-202",
+        "TC-API-004-204"
+      ],
       "notes": "Backend foundation only; no business Operation mounts this middleware yet; replay record primitives exist in packages/db; no business Operation mounts them yet"
     },
     {
@@ -6018,7 +6069,8 @@
       "code_paths": [
         "apps/api/src/api/middleware/idempotency.ts",
         "apps/api/src/api/respond.ts",
-        "packages/db/src/idempotency-records.ts"
+        "packages/db/src/idempotency-records.ts",
+        "apps/api/src/api/routes/self-orders.ts"
       ],
       "test_case_ids": [
         "TC-API-IDM-005-001",
@@ -6026,7 +6078,9 @@
         "TC-API-IDM-005-003",
         "TC-API-IDM-011-001",
         "TC-API-IDM-005-004",
-        "TC-TST-IDM-002-001"
+        "TC-TST-IDM-002-001",
+        "TC-API-004-202",
+        "TC-API-004-204"
       ],
       "notes": "Backend foundation only; no business Operation mounts this middleware yet; replay record primitives exist in packages/db; no business Operation mounts them yet"
     },
@@ -6361,9 +6415,15 @@
       "rule_id": "API-IDM-001",
       "code_paths": [
         "packages/db/src/idempotency-records.ts",
-        "packages/db/src/transactions/entry-purchase.ts"
+        "packages/db/src/transactions/entry-purchase.ts",
+        "packages/application/src/purchase-cause.ts"
       ],
-      "test_case_ids": ["TC-API-IDM-010-001", "TC-API-IDM-010-002"],
+      "test_case_ids": [
+        "TC-API-IDM-010-001",
+        "TC-API-IDM-010-002",
+        "TC-API-004-202",
+        "TC-API-004-206"
+      ],
       "notes": "implementation mapping only: the record is an aid; the Domain UNIQUE of each Operation is its own PR; the test uses a synthetic Business Cause UNIQUE; PR-L1-2c Entry purchase start transaction (G3 DB, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): the purchase cause key alone converges on the one Order when the replay record is lost"
     },
     {
@@ -6376,9 +6436,15 @@
       "rule_id": "API-IDM-010",
       "code_paths": [
         "packages/db/src/idempotency-records.ts",
-        "packages/db/src/transactions/entry-purchase.ts"
+        "packages/db/src/transactions/entry-purchase.ts",
+        "packages/application/src/purchase-cause.ts"
       ],
-      "test_case_ids": ["TC-API-IDM-010-001", "TC-API-IDM-010-002"],
+      "test_case_ids": [
+        "TC-API-IDM-010-001",
+        "TC-API-IDM-010-002",
+        "TC-API-004-202",
+        "TC-API-004-206"
+      ],
       "notes": "implementation mapping only: the record is an aid; the Domain UNIQUE of each Operation is its own PR; the test uses a synthetic Business Cause UNIQUE; PR-L1-2c Entry purchase start transaction (G3 DB, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): a lost record converges as existing; a cause key of another Profile or other Items throws"
     },
     {
@@ -6400,7 +6466,8 @@
       "rule_id": "API-IDM-006",
       "code_paths": [
         "packages/db/src/idempotency-records.ts",
-        "packages/db/src/transactions/entry-purchase.ts"
+        "packages/db/src/transactions/entry-purchase.ts",
+        "apps/api/src/api/services/purchase-start.ts"
       ],
       "test_case_ids": [
         "TC-API-IDM-006-001",
@@ -6409,7 +6476,9 @@
         "TC-API-IDM-009-001",
         "TC-API-IDM-004-002",
         "TC-API-IDM-006-002",
-        "TC-CON-001-007"
+        "TC-CON-001-007",
+        "TC-API-004-203",
+        "TC-API-004-206"
       ],
       "notes": "implementation mapping only: replay record primitives exist in packages/db; no business Operation mounts them yet; first, replay and reused decisions; PR-L1-2c Entry purchase start transaction (G3 DB, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): same key and content replay, same key with other content is reused; TC-CON-001-007: five concurrent requests with the same key and different content resolve to reused"
     },
@@ -6417,14 +6486,17 @@
       "rule_id": "API-IDM-007",
       "code_paths": [
         "packages/db/src/idempotency-records.ts",
-        "packages/db/src/transactions/entry-purchase.ts"
+        "packages/db/src/transactions/entry-purchase.ts",
+        "apps/api/src/api/services/purchase-start.ts"
       ],
       "test_case_ids": [
         "TC-API-IDM-006-001",
         "TC-API-IDM-007-001",
         "TC-DB-IDM-001-003",
         "TC-DB-IDM-001-004",
-        "TC-API-IDM-006-002"
+        "TC-API-IDM-006-002",
+        "TC-API-004-203",
+        "TC-API-004-206"
       ],
       "notes": "implementation mapping only: replay record primitives exist in packages/db; no business Operation mounts them yet; only a result type and references are stored; PR-L1-2c Entry purchase start transaction (G3 DB, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): replay returns the Order reference in its current state"
     },
@@ -7242,7 +7314,8 @@
         "apps/api/src/api/rpc.ts",
         "apps/api/src/api/app.ts",
         "apps/api/src/api/failure.ts",
-        "apps/api/src/bootstrap/index.ts"
+        "apps/api/src/bootstrap/index.ts",
+        "apps/api/src/api/routes/public.ts"
       ],
       "test_case_ids": [
         "TC-API-005-101",
@@ -7262,7 +7335,8 @@
         "TC-API-005-206",
         "TC-API-005-208",
         "TC-API-005-209",
-        "TC-TST-SEED-001-008"
+        "TC-TST-SEED-001-008",
+        "TC-API-004-205"
       ],
       "notes": "implementation mapping only: PR-L1-2a pure domain judgement (G1 unit with synthetic inputs); the API / DB / concurrency evidence (G3/G4/G5/G10) comes with PR-L1-2b..2d, G8 not executed; PR-L1-2b C3 read repository over a real PG17 (TC-API-005-207, nonproduction synthetic rows; runs in CI, not executed locally), G8 not executed; PR-L1-2b-2 implementation mapping only: the request/response contract, the service over the read repository, the self_read route with the verified-email and Profile guard order; synthetic stubs, real PG17 case TC-API-005-208 runs in CI, not executed locally, G8 not executed"
     },
@@ -7449,8 +7523,12 @@
     },
     {
       "rule_id": "PAY-ORD-003",
-      "code_paths": ["packages/db/src/transactions/entry-purchase.ts"],
-      "test_case_ids": ["TC-DB-ENT-002-001"],
+      "code_paths": [
+        "packages/db/src/transactions/entry-purchase.ts",
+        "packages/api-contract/src/schemas/orders.ts",
+        "apps/api/src/api/services/purchase-start.ts"
+      ],
+      "test_case_ids": ["TC-DB-ENT-002-001", "TC-API-004-201", "TC-API-004-208"],
       "notes": "implementation mapping only: PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): Customer of the Order"
     },
     {
@@ -7461,8 +7539,17 @@
     },
     {
       "rule_id": "PAY-ORD-005",
-      "code_paths": ["packages/db/src/transactions/entry-purchase.ts"],
-      "test_case_ids": ["TC-DB-ENT-002-001", "TC-DB-TXN-005-002"],
+      "code_paths": [
+        "packages/db/src/transactions/entry-purchase.ts",
+        "packages/api-contract/src/schemas/orders.ts",
+        "apps/api/src/api/services/purchase-start.ts"
+      ],
+      "test_case_ids": [
+        "TC-DB-ENT-002-001",
+        "TC-DB-TXN-005-002",
+        "TC-API-004-201",
+        "TC-API-004-208"
+      ],
       "notes": "implementation mapping only: PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): amount is the integer sum of the Items"
     },
     {
@@ -7479,14 +7566,46 @@
     },
     {
       "rule_id": "API-PUR-CART-001",
-      "code_paths": ["packages/db/src/transactions/entry-purchase.ts"],
-      "test_case_ids": ["TC-DB-ENT-002-001", "TC-API-IDM-006-002"],
+      "code_paths": [
+        "packages/db/src/transactions/entry-purchase.ts",
+        "apps/api/src/api/services/purchase-start.ts",
+        "packages/application/src/purchase-cause.ts"
+      ],
+      "test_case_ids": [
+        "TC-DB-ENT-002-001",
+        "TC-API-IDM-006-002",
+        "TC-API-004-202",
+        "TC-API-004-203"
+      ],
       "notes": "implementation mapping only: PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): repository primitive only (Entry items; Goods items are a later PR); the route is PR-L1-2d"
     },
     {
       "rule_id": "API-PUR-ENTRY-001",
-      "code_paths": ["packages/db/src/transactions/entry-purchase.ts"],
-      "test_case_ids": ["TC-DB-ENT-002-001", "TC-DB-ENT-002-002"],
+      "code_paths": [
+        "packages/db/src/transactions/entry-purchase.ts",
+        "apps/api/src/api/services/purchase-start.ts",
+        "apps/api/src/api/routes/self-orders.ts",
+        "apps/api/src/api/rpc.ts",
+        "apps/api/src/api/app.ts",
+        "apps/api/src/api/routes.ts",
+        "packages/api-contract/src/schemas/orders.ts",
+        "packages/api-contract/src/self-purchases-rpc.ts",
+        "packages/api-contract/src/rpc.ts",
+        "packages/api-contract/src/index.ts"
+      ],
+      "test_case_ids": [
+        "TC-DB-ENT-002-001",
+        "TC-DB-ENT-002-002",
+        "TC-API-004-201",
+        "TC-API-004-202",
+        "TC-API-004-203",
+        "TC-API-004-204",
+        "TC-API-004-205",
+        "TC-API-004-206",
+        "TC-API-004-207",
+        "TC-API-004-208",
+        "TC-API-004-209"
+      ],
       "notes": "implementation mapping only: PR-L1-2c Entry purchase start transaction (G3 DB, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): repository primitive only (DB transaction A); the route is PR-L1-2d"
     },
     {
@@ -7500,6 +7619,52 @@
       "code_paths": ["packages/db/src/transactions/entry-purchase.ts"],
       "test_case_ids": ["TC-REL-DB-003-001"],
       "notes": "implementation mapping only: PR-L1-2c Entry purchase start transaction (G3 DB, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): retry is delegated to transaction(); this code has no retry loop of its own. The test shows only that delegation, not the SPEC-150 count or time budget"
+    },
+    {
+      "rule_id": "PAY-CHK-001",
+      "code_paths": [
+        "apps/api/src/api/services/purchase-start.ts",
+        "packages/application/src/checkout-activation.ts",
+        "packages/application/src/index.ts"
+      ],
+      "test_case_ids": ["TC-API-004-203", "TC-API-004-206"],
+      "notes": "implementation mapping only: PR-L1-2d purchase start (API-PUR-ENTRY-001)"
+    },
+    {
+      "rule_id": "REL-PAY-001",
+      "code_paths": [
+        "apps/api/src/api/services/purchase-start.ts",
+        "packages/application/src/checkout-activation.ts"
+      ],
+      "test_case_ids": ["TC-API-004-203", "TC-API-004-206"],
+      "notes": "implementation mapping only: PR-L1-2d purchase start (API-PUR-ENTRY-001)"
+    },
+    {
+      "rule_id": "REL-PAY-002",
+      "code_paths": [
+        "apps/api/src/api/services/purchase-start.ts",
+        "packages/application/src/checkout-activation.ts"
+      ],
+      "test_case_ids": ["TC-API-004-203", "TC-API-004-206"],
+      "notes": "implementation mapping only: PR-L1-2d purchase start (API-PUR-ENTRY-001)"
+    },
+    {
+      "rule_id": "SEC-API-012",
+      "code_paths": [
+        "packages/api-contract/src/schemas/orders.ts",
+        "apps/api/src/api/services/purchase-start.ts"
+      ],
+      "test_case_ids": ["TC-API-004-201", "TC-API-004-208"],
+      "notes": "implementation mapping only: PR-L1-2d purchase start (API-PUR-ENTRY-001)"
+    },
+    {
+      "rule_id": "SEC-API-013",
+      "code_paths": [
+        "packages/api-contract/src/schemas/orders.ts",
+        "apps/api/src/api/services/purchase-start.ts"
+      ],
+      "test_case_ids": ["TC-API-004-201", "TC-API-004-208"],
+      "notes": "implementation mapping only: PR-L1-2d purchase start (API-PUR-ENTRY-001)"
     }
   ]
 }
