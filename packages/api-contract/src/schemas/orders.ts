@@ -92,8 +92,11 @@ declare const URL: new (
 // parses, no userinfo, no whitespace or control character. A query and a fragment are allowed (a Stripe Checkout URL may
 // carry a fragment) and the host is not restricted. Not the Sponsor Logo `httpsUrlSchema`, which refuses both.
 const checkoutUrlSchema = z.string().refine((value) => {
-  if (!/^https:\/\//i.test(value) || /[\s\p{Cc}]/u.test(value)) return false;
-  if (/^https:\/\/[^/?#]*@/i.test(value)) return false;
+  if (/[\s\p{Cc}]/u.test(value)) return false;
+  // Checked on the raw string: the URL parser repairs an empty authority ("https:///@host") by dropping the empty
+  // userinfo, so the authority right after "https://" must be non-empty and hold no "@" (and no "\", which the parser
+  // reads as "/").
+  if (!/^https:\/\/[^/?#\\@]+(?:[/?#]|$)/i.test(value)) return false;
   try {
     const url = new URL(value);
     return url.protocol === "https:" && url.username === "" && url.password === "";
