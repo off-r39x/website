@@ -347,7 +347,9 @@ describe("TC-OBS-REC-007-001 API-AUTH-003 writes consistency_review.lifecycle.ch
       });
 
       // (4) DEDUPE on the epoch-2 Case
-      const fourth = await provision(D);
+      // profile_mutation allows 3 requests per 10 s per subject: a fresh app has a fresh in-memory rate limit store,
+      // so the rate limit itself is untouched and the fourth request reaches the Case.
+      const fourth = await makeApp()(D);
       await expect409(fourth, D);
       expect(await cases(D)).toHaveLength(2);
       expect(lifecycleLines()).toHaveLength(1);
