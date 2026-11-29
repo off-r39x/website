@@ -369,6 +369,7 @@ describe("TC-OBS-REC-007-001 API-AUTH-003 writes consistency_review.lifecycle.ch
 
   it("F (the first attempt fails with 40001, the retry creates the Profile): 201, no lifecycle line and no Case; the retry is only in the database log (OBS-REC-009)", async () => {
     await resetRows();
+    const auditBefore = await auditCount();
     const provision = makeApp();
     const suppression = await installProfileInsertSuppression(admin, F, { once: true });
     const failure = await installCaseInsertFault(admin, { sqlstate: "40001", times: 1 });
@@ -383,12 +384,14 @@ describe("TC-OBS-REC-007-001 API-AUTH-003 writes consistency_review.lifecycle.ch
     expect(lifecycleLines()).toEqual([]);
     expect(await cases()).toEqual([]);
     expect(await profilesOf(F)).toHaveLength(1);
+    expect(await auditCount()).toBe(auditBefore);
     const retries = dbEvent("db.transaction.retry_scheduled", { sqlstate: "40001" });
     expect(retries).toHaveLength(1);
   }, 30000);
 
   it("G (the first attempt fails with 40001 after the observation, the retry commits the Case): 409 and exactly one OPEN line, written after the attempt-2 COMMIT; is_retry false and no attempt_number (G-d4)", async () => {
     await resetRows();
+    const auditBefore = await auditCount();
     const provision = makeApp();
     const suppression = await installProfileInsertSuppression(admin, G);
     const failure = await installCaseInsertFault(admin, { sqlstate: "40001", times: 1 });
@@ -422,10 +425,13 @@ describe("TC-OBS-REC-007-001 API-AUTH-003 writes consistency_review.lifecycle.ch
       await failure.remove();
       await suppression.remove();
     }
+    expect(await profilesOf(G)).toEqual([]);
+    expect(await auditCount()).toBe(auditBefore);
   }, 30000);
 
   it("E (the Case INSERT fails with P0001): 500 INTERNAL_ERROR, no lifecycle line, no Case", async () => {
     await resetRows();
+    const auditBefore = await auditCount();
     const provision = makeApp();
     const suppression = await installProfileInsertSuppression(admin, E);
     const failure = await installCaseInsertFault(admin, { sqlstate: "P0001", times: Infinity });
@@ -441,10 +447,12 @@ describe("TC-OBS-REC-007-001 API-AUTH-003 writes consistency_review.lifecycle.ch
     expect(lifecycleLines()).toEqual([]);
     expect(await cases()).toEqual([]);
     expect(await profilesOf(E)).toEqual([]);
+    expect(await auditCount()).toBe(auditBefore);
   }, 30000);
 
   it("H (the Case INSERT fails with 40001 on every attempt): 503 DATABASE_TEMPORARY_FAILURE after reliability.retry.exhausted, no lifecycle line, no Case", async () => {
     await resetRows();
+    const auditBefore = await auditCount();
     const provision = makeApp();
     const suppression = await installProfileInsertSuppression(admin, H);
     const failure = await installCaseInsertFault(admin, { sqlstate: "40001", times: Infinity });
@@ -463,6 +471,7 @@ describe("TC-OBS-REC-007-001 API-AUTH-003 writes consistency_review.lifecycle.ch
     expect(lifecycleLines()).toEqual([]);
     expect(await cases()).toEqual([]);
     expect(await profilesOf(H)).toEqual([]);
+    expect(await auditCount()).toBe(auditBefore);
   }, 30000);
 });
 
@@ -515,6 +524,7 @@ describe("TC-OBS-REC-007-002 a COMMIT whose result is unknown writes no lifecycl
         caseId: only.id,
       });
       expect(await cases(X)).toHaveLength(1);
+      expect(await profilesOf(X)).toEqual([]);
       expect(await auditCount()).toBe(auditBefore);
     } finally {
       await suppression.remove();
@@ -523,6 +533,7 @@ describe("TC-OBS-REC-007-002 a COMMIT whose result is unknown writes no lifecycl
 
   it("drop_request (Y): 503, no Case, no lifecycle line; a resend over the normal pool is 409 with OPEN", async () => {
     await resetRows();
+    const auditBefore = await auditCount();
     const suppression = await installProfileInsertSuppression(admin, Y);
     const { proxy, lossy } = await throughProxy("drop_request");
     try {
@@ -549,6 +560,8 @@ describe("TC-OBS-REC-007-002 a COMMIT whose result is unknown writes no lifecycl
         res,
         caseId: only.id,
       });
+      expect(await profilesOf(Y)).toEqual([]);
+      expect(await auditCount()).toBe(auditBefore);
     } finally {
       await suppression.remove();
     }

@@ -298,6 +298,13 @@ describe("TC-OBS-REC-004-001 two concurrent provisions of one incident write one
     }
     expect(lifecycleLines().filter((line) => line.review_lifecycle_action === "OPEN")).toEqual([]);
     expectLinesMatchResponses(r.responses);
+    expect(
+      (
+        await admin.query("SELECT public_ref FROM app.business_profiles WHERE auth_subject = $1", [
+          C,
+        ])
+      ).rows,
+    ).toEqual([]);
     expect((await admin.query("SELECT count(*)::int AS n FROM app.audit_events")).rows[0].n).toBe(
       r.auditBefore,
     );
