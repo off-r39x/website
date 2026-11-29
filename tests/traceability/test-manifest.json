@@ -37222,6 +37222,327 @@
         "TST-GEN-004"
       ],
       "preconditions": "Real PostgreSQL 17 (TEST_DATABASE_URL, TEST_DATABASE_CA, own database per file); migrations applied; synthetic rows inserted by the setup identity; reads run as app_api_runtime over verified TLS; fails, never skips, without the settings; seedInitialData with a complete synthetic input (2 Goods, 1 Sales Configuration, 2 Scopes, 3 one-hour windows), a Business Profile row, then createApp with the real route registry and createPurchaseEligibilityRepository on the runtime role; the runtime role's SELECT on the six consumption tables (orders, entry_sales_allocations, goods_order_items, goods_sales_allocations, karaoke_holds, karaoke_reservations) is granted by migration 0011 (the separate permission PR, OI-1)"
+    },
+    {
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-PUR-ENTRY-001"],
+      "db_constraint_names": [],
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "test_case_id": "TC-API-004-201",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "TST-API-004",
+        "API-PUR-ENTRY-001",
+        "SPEC-110-53",
+        "SPEC-110-54",
+        "SEC-API-012",
+        "PAY-ORD-003",
+        "PAY-ORD-005"
+      ],
+      "preconditions": "Pure schemas and the route builder of @off-r39x/api-contract (entryPurchaseRequestSchema, entryPurchaseResponseSchema, createSelfPurchaseStartRpc); no clock, network or database; synthetic UUIDs and reserved-domain URLs",
+      "fault_points": [],
+      "expected_http": [200, 201, 404, 500],
+      "expected_domain_postconditions": [
+        "The request is exactly { offering_ref, quantity }: a quantity of 1 and 2147483647 is accepted, 0, -1, 1.5, a string, an absent value, 2147483648 and 2^53 are refused; price, currency, total, owner, Purpose, payment result, kind, items and any unknown field are refused; an upper-case offering_ref is lower-cased and the nil, max, padded, URN and empty values are refused",
+        "The response is strict { order_ref, state: AWAITING_PAYMENT, checkout: { url, payment_deadline, reused } }: a Purpose, a Session ID, an internal ID, a state other than AWAITING_PAYMENT, a deadline that is not a UTC instant with milliseconds, and a url that is not an absolute https URL without user information, whitespace or control characters are refused; a query and a fragment in the url are accepted",
+        "The builder registers POST /api/v1/self/purchases/entry only, as a guard, a body, an admission and a handler entry in that order, answers 201 or 200 by `created`, validates the whole envelope (an off-contract data is 500 with no data), and declares no other method or path"
+      ],
+      "expected_db_postconditions": [],
+      "critical": false
+    },
+    {
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-PUR-ENTRY-001"],
+      "db_constraint_names": [],
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "test_case_id": "TC-API-004-202",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "TST-API-004",
+        "API-IDM-001",
+        "API-IDM-005",
+        "API-IDM-010",
+        "INV-010-10",
+        "API-PUR-CART-001"
+      ],
+      "preconditions": "Pure function derivePurchaseCauseKey (@off-r39x/application) and the request digest of the Entry purchase (middleware/idempotency.ts requestDigest over the schema's output); the HTTP part runs on createApp with recording doubles and the in-memory rate limit; the fixed golden of one cause key is added in C4 once PURCHASE_CAUSE_NAMESPACE exists",
+      "fault_points": [],
+      "expected_http": [201],
+      "expected_domain_postconditions": [
+        "The cause key is a lower-case version 5 UUID of the canonical name { items (by kind, ref), key_digest, profile_ref, v: 1 } under PURCHASE_CAUSE_NAMESPACE (a version 4 UUID); it changes with the Profile, the key digest, a quantity or an Offering, and not with the order of the Items or an Operation ID",
+        "An upper-case and a lower-case offering_ref give one request digest, the key order of the body does not matter, a quantity or an Offering changes it; over HTTP a query string and another X-Request-Id leave the digests and the cause key unchanged, and another Idempotency-Key changes both the key digest and the cause key"
+      ],
+      "expected_db_postconditions": [],
+      "critical": false
+    },
+    {
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-PUR-ENTRY-001"],
+      "db_constraint_names": [],
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "test_case_id": "TC-API-004-203",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "TST-API-004",
+        "API-PUR-ENTRY-001",
+        "API-PUR-CART-001",
+        "API-IDM-006",
+        "API-IDM-007",
+        "PAY-CHK-001",
+        "REL-PAY-001",
+        "REL-PAY-002",
+        "REL-RTY-012"
+      ],
+      "preconditions": "startPurchase and startEntryPurchase (apps/api services/purchase-start.ts) with a recording EntryPurchaseStore and a scripted Checkout port (tests/harness/api); no HTTP, database or clock",
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "created, replay and existing call the port once with { orderRef, principalProfileRef } only, after the store; the result is success 201 for created and 200 otherwise, in the response contract's shape with the port's checkout and no Purpose",
+        "reused is rejected IDEMPOTENCY_KEY_REUSED, unavailable is temporary DATABASE_TEMPORARY_FAILURE, commit_unknown is commit_unknown, a rejected purchase answers by its first reason (404 RESOURCE_NOT_FOUND, 409 STATE_CONFLICT, 410 BUSINESS_OPPORTUNITY_EXPIRED, 409 SOLD_OUT, 409 PURCHASE_LIMIT_EXCEEDED) with no details; none of them calls the port; a Karaoke-only reason, no reason or two Item failures throw",
+        "A failed Checkout answers by the port's code (STRIPE_TEMPORARY_FAILURE and DATABASE_TEMPORARY_FAILURE temporary, STATE_CONFLICT and CONSISTENCY_REVIEW_REQUIRED rejected) and the store was called once; a thrown store or port error propagates; the store gets one ENTRY Item, API-PUR-ENTRY-001, the cause key and the digests as given"
+      ],
+      "expected_db_postconditions": [],
+      "critical": false
+    },
+    {
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-PUR-ENTRY-001"],
+      "db_constraint_names": [],
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "test_case_id": "TC-API-004-204",
+      "level": "API",
+      "suite": "api",
+      "upstream_rule_ids": [
+        "TST-API-004",
+        "API-PUR-ENTRY-001",
+        "SPEC-110-21",
+        "SPEC-110-28",
+        "API-IDM-011",
+        "SEC-ABU-029",
+        "SEC-API-022"
+      ],
+      "preconditions": "createApp with a stub Principal source, recording doubles for the Entry purchase store, the pre-check store and the Checkout port (AppDependencies.purchaseStart), the in-memory rate limit with DI fault injection, a recording logger and an allowed Origin",
+      "fault_points": ["FP.DB.INSIDE_STATEMENT", "FP.RATELIMIT.STORE_UNAVAILABLE"],
+      "expected_http": [200, 201, 400, 401, 403, 404, 405, 409, 410, 415, 424, 429, 500, 503],
+      "expected_domain_postconditions": [
+        "A new Order is 201 and a replay or an existing Order is 200 with { order_ref, state, checkout } only; the call order is pre-check, Stage 3, repository, port; the repository gets the verified Profile, one lower-case ENTRY Item, the key and request digests and the cause key; the pre-check reads once for the verified subject",
+        "Authentication, Origin, Email, Profile, the Idempotency-Key and the body are checked before the pre-check, Stage 3, the repository and the port, none of which is reached by a refusal; a quantity of 2147483648 is 400 VALIDATION_FAILED and is neither evaluated nor recorded in Stage 3",
+        "The pre-check decides only whether Stage 3 is evaluated: a not-purchasable Offering skips and does not record Stage 3 and the repository still answers; a 429 and a rate limit 503 stop before the repository; a pre-check that is unavailable or reaches the statement timeout (57014, the user's decision U-1) is 503 DATABASE_TEMPORARY_FAILURE with the repository not reached; another pre-check throw and a missing Profile are 500",
+        "The Transaction's result is the answer: each reason maps to 404 / 409 / 410 with details null and no item_failures, a reason an Entry cannot have is 500, reused is 409 IDEMPOTENCY_KEY_REUSED, unavailable and commit_unknown are 503 DATABASE_TEMPORARY_FAILURE, a 23505 is 500 and not a 409, a failed Checkout is 424 retryable and the same key then converges on the same Order with 200; every response is Cache-Control: no-store"
+      ],
+      "expected_db_postconditions": [],
+      "critical": false
+    },
+    {
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-PUR-ENTRY-001"],
+      "db_constraint_names": [],
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "test_case_id": "TC-API-004-205",
+      "level": "API",
+      "suite": "api",
+      "upstream_rule_ids": [
+        "TST-API-004",
+        "API-PUR-ELG-001",
+        "API-RLC-001",
+        "API-RLC-006",
+        "DEV-RLM-005",
+        "TST-API-001",
+        "ACC-GEN-029"
+      ],
+      "preconditions": "releaseRouteRegistry, ROUTES and the classifiers (unit); createApp with and without the purchaseStart dependency, with the recording public content store and the recording pre-check store (API)",
+      "fault_points": [],
+      "expected_http": [200, 201, 404],
+      "expected_domain_postconditions": [
+        "releaseRouteRegistry({ entryPurchase: false }) is ROUTES itself and ({ entryPurchase: true }) is ROUTES plus exactly POST /api/v1/self/purchases/entry (purchase_checkout, resource reference offering_ref), which passes assertRouteRegistry; no Cart, Goods, Karaoke, Checkout or Order Operation is registered; the base ROUTES and classifier are unchanged",
+        "An app with no purchaseStart dependency mounts the same routes as before, answers POST and GET on the Entry path with 404 RESOURCE_NOT_FOUND without calling anything, and keeps every Entry target SALES_STOPPED in API-PUR-ELG-001 and API-PUB-005",
+        "An app with the dependency adds the four entries of the Entry route only and follows the sale conditions for ENTRY in API-PUR-ELG-001 and API-PUB-005 (AVAILABLE, SALES_STOPPED, SOLD_OUT, the period reasons first) while GOODS and KARAOKE stay stopped; the Cart, Goods and Karaoke starts are 404"
+      ],
+      "expected_db_postconditions": [],
+      "critical": false
+    },
+    {
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-PUR-ENTRY-001"],
+      "db_constraint_names": [],
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "test_case_id": "TC-API-004-206",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "TST-API-004",
+        "API-PUR-ENTRY-001",
+        "DB-TXN-002",
+        "DB-TXN-003",
+        "DB-TXN-004",
+        "API-IDM-004",
+        "API-IDM-006",
+        "API-IDM-007",
+        "DB-IDM-001",
+        "DB-IDM-002",
+        "BR-SAL-005",
+        "REL-DB-002",
+        "REL-DB-006",
+        "REL-DB-009",
+        "REL-PAY-001",
+        "REL-PAY-002",
+        "TST-GEN-004"
+      ],
+      "preconditions": "Real PostgreSQL 17 (TEST_DATABASE_URL, TEST_DATABASE_CA, own database per file); migrations applied; synthetic rows inserted by the setup identity; createApp with createEntryPurchaseRepository and createPurchaseEligibilityRepository on the app_api_runtime role over verified TLS, a stub Principal source naming a real Profile row, the in-memory rate limit and a scripted Checkout port; faults are a trigger of the test database and the commit proxy; fails, never skips, without the settings",
+      "fault_points": [
+        "FP.DB.BEFORE_TRANSACTION",
+        "FP.DB.AFTER_COMMIT_SENT_BEFORE_ACK",
+        "FP.DB.INSIDE_STATEMENT"
+      ],
+      "expected_http": [200, 201, 404, 409, 410, 424, 429, 500, 503],
+      "expected_domain_postconditions": [
+        "A new request is 201 and the port is called once for the Order, which a fresh connection already sees; a replay is 200 for the same Order and calls the port again; the same key with another request is 409 IDEMPOTENCY_KEY_REUSED; an expired record with the same key and request is 200 for the existing Order; a sale that sold out after the first success still answers 200",
+        "Each unsuccessful reason (not found, not started, suspended, closed, sold out, insufficient quantity, over the Purchase Limit, own purchases at the limit) is 404 / 409 / 410 with details null and no item_failures, the port is not called; a Checkout 424 and a thrown port keep the Order and the same key converges on it; a unique violation (23505) is 500 and not an existing Order"
+      ],
+      "expected_db_postconditions": [
+        "A created Order has one PREPARED Order of the Principal's Profile with the Offering's price, one Item, one HELD Allocation, held_quantity raised by the quantity and one replay record holding digests and the Order's reference only; no row holds the Checkout URL or the raw Idempotency-Key",
+        "After a replay, a reused key, every unsuccessful reason, a 429 and a replay after sell-out every table of the app schema has the same content; a pool that cannot connect, a lost COMMIT acknowledgement (503, then the same key gives exactly one Order), a COMMIT that never arrived, and a 23505 leave no partial Order, Allocation, record or counter change"
+      ],
+      "critical": true
+    },
+    {
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-PUR-ENTRY-001"],
+      "db_constraint_names": [],
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "test_case_id": "TC-API-004-207",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "TST-API-004",
+        "API-PUR-ENTRY-001",
+        "API-IDM-009",
+        "TST-IDM-007",
+        "DB-IDM-002",
+        "REL-DB-002",
+        "BR-SAL-005",
+        "TST-GEN-004"
+      ],
+      "preconditions": "Real PostgreSQL 17 as in TC-API-004-206; a setup session holds a row lock and PostgreSQL's own pg_stat_activity shows the expected number of app_api_runtime backends blocked before it commits; every request has its own app and rate limit; this is a supplement to TC-CON-ENTRY-001 and not the G10 evidence",
+      "fault_points": [],
+      "expected_http": [200, 201, 409],
+      "expected_domain_postconditions": [
+        "Five parallel requests with one key and one body give one 201 and four 200 for one order_ref, and the port is called for that Order each time",
+        "Six Profiles with six keys against an Offering of capacity 3 give three 201 and three 409 SOLD_OUT, and the port is called only for the three Orders"
+      ],
+      "expected_db_postconditions": [
+        "One Order, one Item, one Allocation, held_quantity 2 and one replay record for the same-key race; three Orders, three Allocations, three records, held_quantity 3 and the HELD quantity sum of 3 for the capacity race"
+      ],
+      "critical": true
+    },
+    {
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-PUR-ENTRY-001"],
+      "db_constraint_names": [],
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "No response and no log line of a 201, 400, 409, 424, 503 or 500 carries the raw Idempotency-Key, the key or request digest, the Bearer token, the Auth Subject, an internal Profile ID, a SQLSTATE, a thrown message or the Checkout URL; the URL is in the data of the 201 only; a refused request's log has no offering reference or quantity"
+      ],
+      "sensitivity_class": "synthetic",
+      "test_case_id": "TC-API-004-208",
+      "level": "Security",
+      "suite": "security",
+      "upstream_rule_ids": [
+        "TST-API-004",
+        "API-PUR-ENTRY-001",
+        "SPEC-110-53",
+        "SPEC-110-55",
+        "SPEC-110-56",
+        "SEC-API-013",
+        "SEC-API-020",
+        "SEC-API-023",
+        "SEC-ERR-001",
+        "SEC-ERR-002",
+        "SEC-ERR-003",
+        "OBS-COR-005",
+        "TST-API-002"
+      ],
+      "preconditions": "createApp with a stub Principal source, recording doubles for the Entry purchase store, the pre-check store and the Checkout port (no database), the in-memory rate limit and a recording logger; markers for the key, its digests, the token, the subject, an internal ID, SQLSTATEs, a thrown message and the Checkout URL",
+      "fault_points": ["FP.DB.INSIDE_STATEMENT"],
+      "expected_http": [201, 400, 401, 403, 409, 424, 500, 503],
+      "expected_domain_postconditions": [
+        "Another Profile's reference, a price, a currency, a Purpose, a payment result or an Order reference in the body is 400 VALIDATION_FAILED with details null and nothing past the guard is reached; a polluting body is 400; the repository gets the verified Profile and the pre-check the verified subject only, whatever the headers and query say, also for Staff and Administrator; another X-Request-Id gives the same digests and cause key",
+        "Every error has details null, a boolean retryable and the envelope's keys only"
+      ],
+      "expected_db_postconditions": [],
+      "critical": true
+    },
+    {
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-PUR-ENTRY-001"],
+      "db_constraint_names": [],
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "test_case_id": "TC-API-004-209",
+      "level": "Security",
+      "suite": "security",
+      "upstream_rule_ids": [
+        "TST-API-004",
+        "API-PUR-ENTRY-001",
+        "SEC-ABU-013",
+        "SEC-ABU-029",
+        "API-RLC-006",
+        "TST-RLM-001",
+        "TST-RLM-004"
+      ],
+      "preconditions": "A real Redis (TEST_REDIS_URL, fails and never skips without it), run one file at a time by the backend-redis project; createApp over the real rate limit store with a recording Entry purchase store, pre-check store and Checkout port (no database); a Redis that is not there is redis://127.0.0.1:1; every case has its own Offering reference and Auth Subject",
+      "fault_points": ["FP.RATELIMIT.STORE_UNAVAILABLE"],
+      "expected_http": [201, 404, 409, 429, 503],
+      "expected_domain_postconditions": [
+        "An Offering that does not exist or whose sale is stopped creates no counter key; a purchasable one raises the Offering's counter by one per request whatever the quantity; after the limit is used the next request is 429 with Retry-After and the repository and the port are not reached again; another Offering has its own counter; an unreachable store is 503 TEMPORARY_UNAVAILABLE and reaches neither the repository nor the port"
+      ],
+      "expected_db_postconditions": [],
+      "critical": true
     }
   ]
 }
