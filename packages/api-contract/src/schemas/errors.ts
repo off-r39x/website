@@ -66,7 +66,7 @@ export const errorRetryable = {
 } as const satisfies Record<ErrorCode, boolean | "conditional">;
 
 // API-PUR-ELG-001 Reasons, in the order the Operation lists them.
-const purchaseReasons = [
+export const purchaseReasons = [
   "NOT_PUBLIC_OR_NOT_FOUND",
   "SALES_NOT_STARTED",
   "SALES_CLOSED",

@@ -4531,6 +4531,8 @@
     {
       "rule_id": "SEC-API-029",
       "code_paths": [
+        "apps/api/src/api/app.ts",
+        "apps/api/src/api/routes.ts",
         "apps/web/src/mock/backend/mock-api.ts",
         "apps/web/src/features/purchase/eligibility-model.ts",
         "apps/web/src/features/purchase/read-eligibility.ts",
@@ -4543,9 +4545,14 @@
         "packages/domain/src/profile.ts",
         "packages/api-contract/src/schemas/profile.ts",
         "apps/api/src/api/routes/self-profile.ts",
-        "packages/db/src/transactions/purchase-eligibility.ts"
+        "packages/db/src/transactions/purchase-eligibility.ts",
+        "apps/api/src/api/cache-control.ts",
+        "apps/api/src/api/respond.ts",
+        "apps/api/src/api/middleware/request-context.ts",
+        "apps/api/src/api/routes/self-orders.ts"
       ],
       "test_case_ids": [
+        "TC-API-005-204",
         "TC-PG-CRT-001-105",
         "TC-PG-CRT-001-625",
         "TC-PG-CRT-001-626",
@@ -4558,9 +4565,12 @@
         "TC-API-007-001",
         "TC-API-007-002",
         "TC-API-007-007",
-        "TC-API-005-207"
+        "TC-API-005-207",
+        "TC-API-005-206",
+        "TC-API-005-208",
+        "TC-API-005-209"
       ],
-      "notes": "implementation mapping only: owner-scoped eligibility in the UI mock test double (no DB / idempotency write) and the browser side (shown to verified owners only, never persisted, re-read on session change); not API coverage (TC-API-005-001 not executed). PR-L1-2b-1: the DB read repository for API-PUR-ELG-001 (packages/db/src/transactions/purchase-eligibility.ts, one lock-free statement); not the route, the domain judgement or the response, and not live PG evidence by itself"
+      "notes": "implementation mapping only: owner-scoped eligibility in the UI mock test double (no DB / idempotency write) and the browser side (shown to verified owners only, never persisted, re-read on session change); not API coverage (TC-API-005-001 not executed). PR-L1-2b-1: the DB read repository for API-PUR-ELG-001 (packages/db/src/transactions/purchase-eligibility.ts, one lock-free statement); not the route, the domain judgement or the response, and not live PG evidence by itself; PR-L1-2b-2 implementation mapping only: Cache-Control private, no-store on every response of API-PUR-ELG-001 and no write to the business DB (TC-API-005-208 real PG17 runs in CI, not executed locally); not the full SEC-API-029 evidence, G8 not executed"
     },
     {
       "rule_id": "SPEC-050-15.0",
@@ -5039,9 +5049,10 @@
         "TC-RLM-004-239",
         "TC-API-007-004",
         "TC-DB-AUTH-001-002",
-        "TC-API-009-004"
+        "TC-API-009-004",
+        "TC-API-005-205"
       ],
-      "notes": "Shared rate limit (UCR-140-003) implementation mapping; synthetic evidence only, Railway ingress/Redis external facts (SPEC-180 §17.2) are not asserted"
+      "notes": "Shared rate limit (UCR-140-003) implementation mapping; synthetic evidence only, Railway ingress/Redis external facts (SPEC-180 §17.2) are not asserted; PR-L1-2b-2 implementation mapping only: API-PUR-ELG-001 registered as self_read in the route registry; G8 not executed"
     },
     {
       "rule_id": "API-RLC-002",
@@ -5906,8 +5917,17 @@
     },
     {
       "rule_id": "DEV-API-011",
-      "code_paths": ["apps/api/src/api/respond.ts", "apps/api/src/api/app.ts"],
-      "test_case_ids": ["TC-DEV-API-011-001", "TC-DEV-API-003-004"],
+      "code_paths": [
+        "apps/api/src/api/respond.ts",
+        "apps/api/src/api/app.ts",
+        "apps/api/src/api/middleware/non-error-throw.ts"
+      ],
+      "test_case_ids": [
+        "TC-DEV-API-011-001",
+        "TC-DEV-API-003-004",
+        "TC-SEC-ERR-003-001",
+        "TC-SEC-ERR-003-002"
+      ],
       "notes": "Backend foundation only; no business Operation uses this yet"
     },
     {
@@ -5915,13 +5935,16 @@
       "code_paths": [
         "apps/api/src/api/respond.ts",
         "packages/api-contract/src/schemas/errors.ts",
-        "apps/api/src/api/middleware/idempotency.ts"
+        "apps/api/src/api/middleware/idempotency.ts",
+        "apps/api/src/api/middleware/non-error-throw.ts"
       ],
       "test_case_ids": [
         "TC-SEC-ERR-001-001",
         "TC-DEV-API-011-001",
         "TC-SEC-ERR-001-002",
-        "TC-DEV-API-007-002"
+        "TC-DEV-API-007-002",
+        "TC-SEC-ERR-003-001",
+        "TC-SEC-ERR-003-002"
       ],
       "notes": "Backend foundation only; no business Operation uses this yet"
     },
@@ -5982,8 +6005,12 @@
     },
     {
       "rule_id": "SEC-ERR-003",
-      "code_paths": ["apps/api/src/api/respond.ts", "apps/api/src/api/app.ts"],
-      "test_case_ids": ["TC-DEV-API-011-001"],
+      "code_paths": [
+        "apps/api/src/api/respond.ts",
+        "apps/api/src/api/app.ts",
+        "apps/api/src/api/middleware/non-error-throw.ts"
+      ],
+      "test_case_ids": ["TC-DEV-API-011-001", "TC-SEC-ERR-003-001", "TC-SEC-ERR-003-002"],
       "notes": "Backend foundation only; no business Operation uses this yet"
     },
     {
@@ -7258,7 +7285,22 @@
       "code_paths": [
         "packages/domain/src/purchase-eligibility.ts",
         "packages/db/src/transactions/purchase-eligibility.ts",
-        "packages/db/src/transactions/purchase-consumption.ts"
+        "packages/db/src/transactions/purchase-consumption.ts",
+        "packages/api-contract/src/schemas/orders.ts",
+        "packages/api-contract/src/self-orders-rpc.ts",
+        "packages/api-contract/src/rpc.ts",
+        "packages/api-contract/src/index.ts",
+        "packages/api-contract/src/schemas/errors.ts",
+        "packages/api-contract/src/schemas/public.ts",
+        "apps/api/src/api/services/purchase-eligibility.ts",
+        "apps/api/src/api/services/index.ts",
+        "apps/api/src/api/routes/self-orders.ts",
+        "apps/api/src/api/routes.ts",
+        "apps/api/src/api/middleware/principal.ts",
+        "apps/api/src/api/rpc.ts",
+        "apps/api/src/api/app.ts",
+        "apps/api/src/api/failure.ts",
+        "apps/api/src/bootstrap/index.ts"
       ],
       "test_case_ids": [
         "TC-API-005-101",
@@ -7269,9 +7311,18 @@
         "TC-API-005-106",
         "TC-API-005-107",
         "TC-API-005-108",
-        "TC-API-005-207"
+        "TC-API-005-207",
+        "TC-API-005-201",
+        "TC-API-005-202",
+        "TC-API-005-203",
+        "TC-API-005-204",
+        "TC-API-005-205",
+        "TC-API-005-206",
+        "TC-API-005-208",
+        "TC-API-005-209",
+        "TC-TST-SEED-001-008"
       ],
-      "notes": "implementation mapping only: PR-L1-2a pure domain judgement (G1 unit with synthetic inputs); the API / DB / concurrency evidence (G3/G4/G5/G10) comes with PR-L1-2b..2d, G8 not executed; PR-L1-2b C3 read repository over a real PG17 (TC-API-005-207, nonproduction synthetic rows; runs in CI, not executed locally), G8 not executed"
+      "notes": "implementation mapping only: PR-L1-2a pure domain judgement (G1 unit with synthetic inputs); the API / DB / concurrency evidence (G3/G4/G5/G10) comes with PR-L1-2b..2d, G8 not executed; PR-L1-2b C3 read repository over a real PG17 (TC-API-005-207, nonproduction synthetic rows; runs in CI, not executed locally), G8 not executed; PR-L1-2b-2 implementation mapping only: the request/response contract, the service over the read repository, the self_read route with the verified-email and Profile guard order; synthetic stubs, real PG17 case TC-API-005-208 runs in CI, not executed locally, G8 not executed"
     },
     {
       "rule_id": "BR-SAL-006",
@@ -7281,8 +7332,14 @@
         "packages/db/src/transactions/purchase-consumption.ts",
         "packages/db/src/transactions/entry-purchase.ts"
       ],
-      "test_case_ids": ["TC-API-005-105", "TC-API-005-207", "TC-BR-SAL-006-101", "TC-CON-001-007"],
-      "notes": "implementation mapping only: PR-L1-2a pure domain judgement (G1 unit with synthetic inputs); the API / DB / concurrency evidence (G3/G4/G5/G10) comes with PR-L1-2b..2d, G8 not executed; PR-L1-2b C3 read repository over a real PG17 (TC-API-005-207, nonproduction synthetic rows; runs in CI, not executed locally), G8 not executed; PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): limit counts own HELD and COMMITTED via purchase-consumption.ts"
+      "test_case_ids": [
+        "TC-API-005-105",
+        "TC-API-005-207",
+        "TC-BR-SAL-006-101",
+        "TC-CON-001-007",
+        "TC-API-005-208"
+      ],
+      "notes": "implementation mapping only: PR-L1-2a pure domain judgement (G1 unit with synthetic inputs); the API / DB / concurrency evidence (G3/G4/G5/G10) comes with PR-L1-2b..2d, G8 not executed; PR-L1-2b C3 read repository over a real PG17 (TC-API-005-207, nonproduction synthetic rows; runs in CI, not executed locally), G8 not executed; PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): limit counts own HELD and COMMITTED via purchase-consumption.ts; PR-L1-2b-2 implementation mapping only: the same repository behind the API, TC-API-005-208 over a real PG17 (nonproduction synthetic rows; runs in CI, not executed locally), G8 not executed"
     },
     {
       "rule_id": "BR-TKT-001",
@@ -7358,8 +7415,8 @@
         "packages/db/src/transactions/purchase-eligibility.ts",
         "packages/db/src/transactions/purchase-consumption.ts"
       ],
-      "test_case_ids": ["TC-API-005-207"],
-      "notes": "implementation mapping only: PR-L1-2b C3 read repository counts own consumption by state (real PG17 test TC-API-005-207, synthetic rows; runs in CI, not executed locally), G8 not executed"
+      "test_case_ids": ["TC-API-005-207", "TC-API-005-208"],
+      "notes": "implementation mapping only: PR-L1-2b C3 read repository counts own consumption by state (real PG17 test TC-API-005-207, synthetic rows; runs in CI, not executed locally), G8 not executed; PR-L1-2b-2 implementation mapping only: the same repository behind the API, TC-API-005-208 over a real PG17 (nonproduction synthetic rows; runs in CI, not executed locally), G8 not executed"
     },
     {
       "rule_id": "KRK-CAN-014",

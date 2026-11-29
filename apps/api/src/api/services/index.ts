@@ -25,6 +25,14 @@ export {
   readPublicEvent,
   readPublishedAnnouncement,
 } from "./public-content.ts";
+export {
+  type EligibilityItem,
+  type EligibilityResultItem,
+  evaluateOwnPurchaseEligibility,
+  type OwnPurchaseEligibilityResult,
+  type PurchaseEligibilityStore,
+  type PurchaseKind,
+} from "./purchase-eligibility.ts";
 export type { RejectionCode, ServiceResult, TemporaryCode } from "./result.ts";
 export {
   type CurrentProfileStore,
