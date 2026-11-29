@@ -45,8 +45,8 @@ export function emitReviewLifecycle(
   try {
     const { operation_id, operation_execution_id } = operationContext(c);
     // Not reached for API-AUTH-003: rate limit Stage 1 sets both for every registered route (routes.ts) and fails
-    // closed with 503 without a limiter. The logger refuses an operation_id without its execution id, so a record
-    // without them could not be written either (SPEC-160 OBS-REC-006).
+    // closed with 503 without a limiter. SPEC-160 OBS-REC-006 needs both (the logger itself refuses only an
+    // operation_id without its execution id), so a record missing either one is not written.
     if (!operation_id || !operation_execution_id) return;
     c.get("logger")?.log(
       reviewLifecycleRecord({
