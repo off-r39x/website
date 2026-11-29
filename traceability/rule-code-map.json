@@ -5873,8 +5873,17 @@
     },
     {
       "rule_id": "DEV-API-011",
-      "code_paths": ["apps/api/src/api/respond.ts", "apps/api/src/api/app.ts"],
-      "test_case_ids": ["TC-DEV-API-011-001", "TC-DEV-API-003-004"],
+      "code_paths": [
+        "apps/api/src/api/respond.ts",
+        "apps/api/src/api/app.ts",
+        "apps/api/src/api/middleware/non-error-throw.ts"
+      ],
+      "test_case_ids": [
+        "TC-DEV-API-011-001",
+        "TC-DEV-API-003-004",
+        "TC-SEC-ERR-003-001",
+        "TC-SEC-ERR-003-002"
+      ],
       "notes": "Backend foundation only; no business Operation uses this yet"
     },
     {
@@ -5882,13 +5891,16 @@
       "code_paths": [
         "apps/api/src/api/respond.ts",
         "packages/api-contract/src/schemas/errors.ts",
-        "apps/api/src/api/middleware/idempotency.ts"
+        "apps/api/src/api/middleware/idempotency.ts",
+        "apps/api/src/api/middleware/non-error-throw.ts"
       ],
       "test_case_ids": [
         "TC-SEC-ERR-001-001",
         "TC-DEV-API-011-001",
         "TC-SEC-ERR-001-002",
-        "TC-DEV-API-007-002"
+        "TC-DEV-API-007-002",
+        "TC-SEC-ERR-003-001",
+        "TC-SEC-ERR-003-002"
       ],
       "notes": "Backend foundation only; no business Operation uses this yet"
     },
@@ -5949,8 +5961,12 @@
     },
     {
       "rule_id": "SEC-ERR-003",
-      "code_paths": ["apps/api/src/api/respond.ts", "apps/api/src/api/app.ts"],
-      "test_case_ids": ["TC-DEV-API-011-001"],
+      "code_paths": [
+        "apps/api/src/api/respond.ts",
+        "apps/api/src/api/app.ts",
+        "apps/api/src/api/middleware/non-error-throw.ts"
+      ],
+      "test_case_ids": ["TC-DEV-API-011-001", "TC-SEC-ERR-003-001", "TC-SEC-ERR-003-002"],
       "notes": "Backend foundation only; no business Operation uses this yet"
     },
     {

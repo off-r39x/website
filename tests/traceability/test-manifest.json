@@ -30351,6 +30351,68 @@
       "critical": true
     },
     {
+      "test_case_id": "TC-SEC-ERR-003-001",
+      "level": "Security",
+      "suite": "security",
+      "upstream_rule_ids": [
+        "SEC-ERR-003",
+        "SEC-ERR-001",
+        "DEV-API-011",
+        "DEV-TS-013",
+        "OBS-LOG-005"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "A harness-only route on a test app throws synthetic non-Error values (Issue #63); synthetic markers only",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": ["synthetic_non_error_throw"],
+      "expected_http": [500],
+      "expected_domain_postconditions": [
+        "A non-Error value (string, plain object with a pg-style SQLSTATE, bigint, bigint-carrying object, null, undefined) thrown by a route answers the exact fixed 500 INTERNAL_ERROR envelope whose request_id equals X-Request-Id, with Cache-Control no-store, the secure headers and the exact-origin CORS header; neither the body, the headers nor any log line contains the markers, SQLSTATE or internal ids"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "http.request.completed is recorded once with http_status 500, the same request_id and its fixed key set, and shows no marker"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-SEC-ERR-003-002",
+      "level": "Security",
+      "suite": "security",
+      "upstream_rule_ids": [
+        "SEC-ERR-003",
+        "SEC-ERR-001",
+        "DEV-API-011",
+        "DEV-TS-013",
+        "OBS-LOG-005"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "A harness-only middleware on a test app throws synthetic non-Error values (Issue #63); synthetic markers only",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": ["synthetic_non_error_throw"],
+      "expected_http": [500],
+      "expected_domain_postconditions": [
+        "A non-Error value (string, plain object with a pg-style SQLSTATE, bigint, bigint-carrying object, null, undefined) thrown by a middleware answers the exact fixed 500 INTERNAL_ERROR envelope whose request_id equals X-Request-Id, with Cache-Control no-store, the secure headers and the exact-origin CORS header; neither the body, the headers nor any log line contains the markers, SQLSTATE or internal ids"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "http.request.completed is recorded once with http_status 500, the same request_id and its fixed key set, and shows no marker"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
       "test_case_id": "TC-DEV-API-010-002",
       "level": "DB",
       "suite": "db",

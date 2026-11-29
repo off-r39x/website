@@ -1054,6 +1054,8 @@ describe("TC-DEV-API-002-002 route table and public surface of app.ts (DEV-API-0
   const MIDDLEWARE_AND_RPC = [
     ["ALL", "/*"],
     ["ALL", "/*"],
+    // Issue #63: the non-Error throw middleware, right after secureHeaders.
+    ["ALL", "/*"],
     ["ALL", "/api/v1/*"],
     ["ALL", "/*"],
     ["ALL", "/api/v1/*"],
