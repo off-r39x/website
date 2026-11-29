@@ -73,6 +73,8 @@ function expectUntouched(r: Rig, label = ""): void {
   expect(r.entryStore.calls, `${label} repository`).toEqual([]);
   expect(r.checkout.calls, `${label} port`).toEqual([]);
 }
+// The repository contract is a 32-byte Uint8Array; the recording store copies into one, so compare the same type.
+const bytes = (digest: Uint8Array): Uint8Array => Uint8Array.from(digest);
 const expectedInput = (offeringRef = ENTRY_REF, quantity = 2, key = KEY) => ({
   principalProfileRef: PROFILE_REF,
   purchaseCauseKey: derivePurchaseCauseKey({
@@ -83,12 +85,14 @@ const expectedInput = (offeringRef = ENTRY_REF, quantity = 2, key = KEY) => ({
   items: [{ kind: "ENTRY", offeringRef, quantity }],
   idempotency: {
     operationId: "API-PUR-ENTRY-001",
-    keyDigest: keyDigest(key),
-    requestDigest: requestDigest({
-      params: {},
-      query: {},
-      body: { offering_ref: offeringRef, quantity },
-    }),
+    keyDigest: bytes(keyDigest(key)),
+    requestDigest: bytes(
+      requestDigest({
+        params: {},
+        query: {},
+        body: { offering_ref: offeringRef, quantity },
+      }),
+    ),
   },
 });
 
@@ -241,7 +245,9 @@ describe("TC-API-004-204 authentication, authorization, Idempotency-Key and body
       undefined,
       "a".repeat(15),
       "a".repeat(129),
-      "synthetic-key-000000日本",
+      // U+00E9 is a legal fetch ByteString (latin-1 byte 0xE9), so it reaches the API; a character above U+00FF would be
+      // refused by fetch before the API runs.
+      "synthetic-key-000000é1",
     ];
     for (const key of keys) {
       const r = purchaseStartRig();
@@ -406,13 +412,14 @@ describe("TC-API-004-204 the pre-check decides only whether Stage 3 is evaluated
     const r = purchaseStartRig();
     r.eligibility.inject("PURCHASE.STATEMENT_TIMEOUT");
     const res = await r.post(BODY);
+    const raw = await res.clone().text();
     expect(res.status).toBe(503);
     expect(await errorOf(res)).toMatchObject({
       code: "DATABASE_TEMPORARY_FAILURE",
       retryable: true,
       details: null,
     });
-    expect(JSON.stringify(await res.clone().json())).not.toContain("57014");
+    expect(raw).not.toContain("57014");
     expect(r.resourceCalls()).toEqual([]);
     expect(r.entryStore.calls).toEqual([]);
     expect(r.checkout.calls).toEqual([]);

@@ -152,7 +152,9 @@ describe("TC-API-004-201 the API-PUR-ENTRY-001 response schema (SPEC-110 API-PUR
   });
 
   it("TC-API-004-201 order_ref is a lower-case canonical UUID", () => {
-    for (const value of [ORDER.toUpperCase(), "not-a-uuid", "", 1, null])
+    // ref(0xab) has hex letters, so upper-casing really changes it (ORDER has none).
+    expect(ref(0xab).toUpperCase()).not.toBe(ref(0xab));
+    for (const value of [ref(0xab).toUpperCase(), "not-a-uuid", "", 1, null])
       expect(responseParses(response({ order_ref: value })), String(value)).toBe(false);
   });
 
