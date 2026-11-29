@@ -27,7 +27,12 @@ export interface CurrentProfileStore {
     | { status: "existing"; profile: ProfileRecord }
     | {
         status: "review_required";
-        review: { status: "opened" | "existing"; caseRef: string; resolved: boolean };
+        review: {
+          status: "opened" | "existing";
+          caseRef: string;
+          resolved: boolean;
+          epoch: number;
+        };
       }
     | { status: "commit_unknown" }
     | { status: "unavailable" }
@@ -58,10 +63,18 @@ export async function readCurrentProfile(
     : { kind: "database_unavailable" };
 }
 
+/** SPEC-160 OBS-REC-005: the action decided from what the committed transaction reported (RESOLVE is not produced here). */
+export type ReviewLifecycleAction = "OPEN" | "RECURRENCE" | "DEDUPE";
+const AUTH_PROFILE_REASON = "AUTH_PROFILE_RELATION_INCONSISTENT";
+
 export type ProvisionCurrentProfileResult =
   | { kind: "created" | "existing"; profile: ProfileRecord }
-  // The Case is committed (REL-AUTH-009); the reason and the Case reference stay below this layer (SPEC-110 §49).
-  | { kind: "consistency_review_required" }
+  // The Case is committed (REL-AUTH-009). The Case reference and the reason are for the log of the route only and
+  // never reach the response (SPEC-110 §49); epoch and resolved stay below this layer (OBS-REC-005, OBS-REC-008).
+  | {
+      kind: "consistency_review_required";
+      review: { action: ReviewLifecycleAction; caseRef: string; reasonCode: string };
+    }
   | { kind: "commit_unknown" }
   | { kind: "database_unavailable" };
 
@@ -73,7 +86,16 @@ export async function provisionCurrentProfile(
   const result = await store.provisionCurrentBusinessProfile(subject);
   if (result.status === "created" || result.status === "existing")
     return { kind: result.status, profile: result.profile };
-  if (result.status === "review_required") return { kind: "consistency_review_required" };
+  if (result.status === "review_required") {
+    // OBS-REC-005: existing -> DEDUPE; opened with epoch 1 -> OPEN; opened with epoch >= 2 -> RECURRENCE.
+    const { status, caseRef, epoch } = result.review;
+    const action: ReviewLifecycleAction =
+      status === "existing" ? "DEDUPE" : epoch >= 2 ? "RECURRENCE" : "OPEN";
+    return {
+      kind: "consistency_review_required",
+      review: { action, caseRef, reasonCode: AUTH_PROFILE_REASON },
+    };
+  }
   if (result.status === "commit_unknown") return { kind: "commit_unknown" };
   if (result.status === "unavailable") return { kind: "database_unavailable" };
   // An unknown status is a wiring defect, not a temporary database failure.

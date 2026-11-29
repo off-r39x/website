@@ -34,7 +34,12 @@ export type CurrentProfileProvision =
   | { status: "created"; profile: CurrentBusinessProfile }
   | { status: "existing"; profile: CurrentBusinessProfile }
   // REL-AUTH-009: the observation found no row; the Case is committed. No Auth Subject or dedupe key is carried.
-  | { status: "review_required"; review: ConsistencyReviewCaseOpenResult }
+  // `epoch` is the value used for the dedupe key: the material of the OBS-REC-005 RECURRENCE decision. It is not logged
+  // (OBS-REC-008).
+  | {
+      status: "review_required";
+      review: ConsistencyReviewCaseOpenResult & { readonly epoch: number };
+    }
   | { status: "commit_unknown" }
   | { status: "unavailable" };
 
@@ -201,12 +206,22 @@ export function createCurrentProfileRepository(pool: Pool) {
                 (row.resolvedCases as number) >= 0
               ) {
                 // REL-REC-016: a canonical lower case UUID in the dedupe key.
+                const epoch = (row.resolvedCases as number) + 1;
                 const review = await openConsistencyReviewCase(client, {
                   reasonCode: AUTH_PROFILE_REASON,
                   authSubject: authSubject.toLowerCase(),
-                  epoch: (row.resolvedCases as number) + 1,
+                  epoch,
                 });
-                return { kind: "review" as const, review };
+                // Built field by field (no spread): status, caseRef, resolved and the epoch that was used.
+                return {
+                  kind: "review" as const,
+                  review: {
+                    status: review.status,
+                    caseRef: review.caseRef,
+                    resolved: review.resolved,
+                    epoch,
+                  },
+                };
               }
               throw new Error("Business Profile reselect cardinality violation");
             } catch (error) {
