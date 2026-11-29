@@ -660,11 +660,11 @@ The following application event names are canonical minimum emission points for 
 - `operation_id`、`operation_execution_id`、`request_id` は、Caseを記録したoperationのもの（§8、§9）とする。`RESOLVE` は、resolveしたRecoveryの `recovery_execution_id` を持つ（§13）。
 - 本eventはoperation終了eventではなく、`http.request.completed` 等のoperation終了eventを置き換えない。本eventはApplication Logであり、§37が要求するAudit Eventを置き換えない（`OBS-GEN-004`）。§48により全ての値をsamplingしない。
 
-**OBS-REC-007:** 本eventは、Caseの記録が確定した後にだけ、1回の記録または収束につき1件出力する。確定とは、Caseを記録したtransactionのCOMMITの成功を確認したこと、または `REL-AUTH-009` の `23505` でabortした収束では `REL-DB-002` の再読込で既存Caseを確認したことをいう。
+**OBS-REC-007:** 本eventは、Caseの記録が確定した後にだけ、1回の記録または収束につき1件出力する。確定とは、Caseを記録したtransactionのCOMMITの成功を確認したこと、または `UNIQUE(dedupe_key)` の競合（`23505`）でabortした収束では `REL-DB-002` の再読込で既存Caseを確認したことをいう。後者はreasonを問わず適用する（`dedupe_key` の一意制約は全てのreasonのCaseにかかる。`SPEC-100` §43、`SPEC-150` `REL-REC-007`）。
 
 - COMMITの成否が不明な場合（`UNKNOWN_RESULT`、`SPEC-150` `REL-DB-006`）は出力せず、`OBS-DB-004` の `reliability.unknown_result.opened` を出力する。その後の照合で新しいtransactionが既存Caseへ収束した場合は、そのtransactionの `DEDUPE` として出力する。
 - rollbackしてretryしたattemptでは出力しない。retryの後にCOMMITしたattemptの記録だけを出力する。
-- `REL-AUTH-009` で `UNIQUE(dedupe_key)` の競合（`23505`）によりtransactionがabortした収束では、`REL-DB-002` の再読込で既存Caseを確認した後に `DEDUPE` を出力する。
+- `UNIQUE(dedupe_key)` の競合（`23505`）によりtransactionがabortした収束（`REL-AUTH-009` の経路を含む）では、`REL-DB-002` の再読込で既存Caseを確認した後に `DEDUPE` を出力する。
 
 **OBS-REC-008:** actorは§19.1に従う。
 
@@ -2071,7 +2071,7 @@ Implementation MUST satisfy all of the following.
 68. Canonical explicit Recovery commands（`API-ADM-REC-003〜007`）および将来Canonical化されるRecovery commandは、同じAudit / Log contractを自動的に継承する。
 69. `INV-010-01〜10` and relevant `FR-*`,`BR-*`,`DI-030-*`,`AR-*`,`PAY-*`,`TQR-*`,`KRK-*`,`DB-*`,`API-*`,`EML-*`,`ADM-*`,`STF-*`,`OPS-*`,`SEC-*`,`REL-*` are traceable through §57–58.
 70. No unresolved implementation-choice placeholder remains in the normative contract.
-71. `consistency_review.lifecycle.changed` carries `review_lifecycle_action` (`OPEN`/`RECURRENCE`/`DEDUPE`/`RESOLVE`) with the level, result, failure class, Case reference and actor of `OBS-REC-005`〜`OBS-REC-008`; it is emitted only after the Case transaction's COMMIT is confirmed (or, for a `23505`-aborted convergence under `REL-AUTH-009`, after the existing Case is re-read), never for an unknown COMMIT or an attempt that is rolled back and retried, and never contains a raw Auth Subject, a `dedupe_key` or its fingerprint, the Case `details` or an Internal ID. The `REL-AUTH-009` path that retries to `200`/`201` emits no dedicated event (`OBS-REC-009`).
+71. `consistency_review.lifecycle.changed` carries `review_lifecycle_action` (`OPEN`/`RECURRENCE`/`DEDUPE`/`RESOLVE`) with the level, result, failure class, Case reference and actor of `OBS-REC-005`〜`OBS-REC-008`; it is emitted only after the Case transaction's COMMIT is confirmed (or, for a convergence aborted by the `UNIQUE(dedupe_key)` conflict `23505` for any reason code, including `REL-AUTH-009`, after the existing Case is re-read under `REL-DB-002`), never for an unknown COMMIT or an attempt that is rolled back and retried, and never contains a raw Auth Subject, a `dedupe_key` or its fingerprint, the Case `details` or an Internal ID. The `REL-AUTH-009` path that retries to `200`/`201` emits no dedicated event (`OBS-REC-009`).
 
 ---
 
