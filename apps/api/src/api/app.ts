@@ -23,7 +23,6 @@ import {
   assertMountedRoutesClassified,
   createRouteClassifier,
   isReadOnlyPostPath,
-  ROUTES,
   releaseRouteRegistry,
 } from "./routes.ts";
 import { mountRpcRoutes } from "./rpc.ts";
@@ -126,9 +125,9 @@ export function createApp(dependencies: AppDependencies) {
   // Stage 1 (SEC-ABU-017): after the drain check, before any origin/CORS/body/auth/DB work.
   // SEC-ABU-033: one process-local gate serves Stage 1 (slot before the guard read) and the Stage 2 hooks.
   // The route registry of this release: Stage 1 and the startup checks classify against it, and the sale kinds follow it.
-  const registry = dependencies.purchaseStart
-    ? releaseRouteRegistry({ entryPurchase: true })
-    : ROUTES;
+  const registry = releaseRouteRegistry({
+    entryPurchase: dependencies.purchaseStart !== undefined,
+  });
   const classify = createRouteClassifier(registry);
   const verificationGate = dependencies.rateLimit?.gate ?? createVerificationGate();
   app.use(
