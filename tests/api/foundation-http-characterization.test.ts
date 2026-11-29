@@ -21,6 +21,11 @@
 // Revised for PR-GK-4 (API-PUB-010 / 011, SPEC-110 section 26.2): the two Goods public read routes are
 // registered after API-PUB-012 (28 http_route templates, the mounted route list and the public path
 // allowlist gain them). Those expectations changed by the specification, not by the implementation.
+// Revised for PR-L1-2b (API-PUR-ELG-001, SPEC-110 §28): POST /api/v1/self/purchases/eligibility is a new
+// registered route (a guard, a body validator and a handler entry, mounted after the profile routes), so the
+// http_route list (TC-TST-OBS-001-001) takes 29 templates with PR-GK-4's two Goods routes, and the mounted
+// route list (TC-DEV-API-002-002) gains it. These expectations changed by the specification (a new Operation), not by the implementation; every
+// other recorded value is untouched.
 import { describe, expect, expectTypeOf, it } from "vitest";
 import {
   type ApiEnvironment,
@@ -38,6 +43,7 @@ import {
   createRecordingPublicContentStore,
   DEFAULT_SPONSOR_IMAGE_ORIGINS,
 } from "../harness/api/public-read.ts";
+import { createRecordingPurchaseEligibilityStore } from "../harness/api/purchase-eligibility.ts";
 import { createRecordingProfileStore } from "../harness/api/self-profile.ts";
 import { createTestRateLimit, peer, type TestRateLimit } from "../harness/rate-limit/api.ts";
 
@@ -140,6 +146,8 @@ function rig(options: RigOptions = {}): Rig {
       },
     }),
     publicContent: createRecordingPublicContentStore(),
+    // PR-L1-2b: API-PUR-ELG-001 (a recording stub; no database).
+    ...{ purchaseEligibility: createRecordingPurchaseEligibilityStore() },
     sponsorImageOrigins: DEFAULT_SPONSOR_IMAGE_ORIGINS,
     ...(trs ? { rateLimit: trs.rateLimit } : {}),
     ...(options.authProxy ? { authProxy: proxy } : {}),
@@ -591,7 +599,7 @@ describe("TC-TST-OBS-001-001 completion log and http_route (TST-OBS-001, SPEC-16
     ["POST", "email-otp/send-verification-otp"],
     ["POST", "email-otp/verify-email"],
   ];
-  /** The 28 values http_route may take; anything else is logged as "/". */
+  /** The 29 values http_route may take; anything else is logged as "/". */
   const ALLOWED_ROUTES = [
     "/internal/health/live",
     "/internal/health/ready",
@@ -606,6 +614,7 @@ describe("TC-TST-OBS-001-001 completion log and http_route (TST-OBS-001, SPEC-16
     "/api/v1/self/principal",
     "/api/v1/self/profile",
     "/api/v1/self/profile/provision",
+    "/api/v1/self/purchases/eligibility",
     "/auth/get-session",
     "/auth/token",
     "/auth/verify-email",
@@ -723,6 +732,26 @@ describe("TC-TST-OBS-001-001 completion log and http_route (TST-OBS-001, SPEC-16
         "/api/v1/self/profile/provision",
         200,
       ),
+      make(
+        "4e purchase eligibility 200",
+        "/api/v1/self/purchases/eligibility",
+        {
+          method: "POST",
+          headers: withOrigin({ ...bearer, "content-type": "application/json" }),
+          body: JSON.stringify({
+            items: [
+              {
+                kind: "ENTRY",
+                target_ref: "00000000-0000-4000-8000-000000000011",
+                requested_quantity: 1,
+              },
+            ],
+          }),
+        },
+        "POST",
+        "/api/v1/self/purchases/eligibility",
+        200,
+      ),
       ...AUTH_ROUTES.map(([method, path]) =>
         make(
           `auth ${method} ${path}`,
@@ -768,7 +797,7 @@ describe("TC-TST-OBS-001-001 completion log and http_route (TST-OBS-001, SPEC-16
       if (row.route !== "/") seenRoutes.add(row.route);
     }
     expect([...seenRoutes].sort()).toEqual([...ALLOWED_ROUTES].sort());
-    expect(ALLOWED_ROUTES).toHaveLength(28);
+    expect(ALLOWED_ROUTES).toHaveLength(29);
   });
 
   it("a route added after createApp is not in the registry and is logged as '/'", async () => {
@@ -1061,6 +1090,10 @@ describe("TC-DEV-API-002-002 route table and public surface of app.ts (DEV-API-0
     ["POST", "/api/v1/self/profile/provision"],
     ["POST", "/api/v1/self/profile/provision"],
     ["POST", "/api/v1/self/profile/provision"],
+    // API-PUR-ELG-001 (guard + body validator + handler).
+    ["POST", "/api/v1/self/purchases/eligibility"],
+    ["POST", "/api/v1/self/purchases/eligibility"],
+    ["POST", "/api/v1/self/purchases/eligibility"],
   ];
   const HEALTH = [
     ["GET", "/internal/health/live"],
@@ -1112,7 +1145,7 @@ describe("TC-DEV-API-002-002 route table and public surface of app.ts (DEV-API-0
     expect(routesOf(fullRig())).toEqual([...MIDDLEWARE_AND_RPC, ...authRoutes, ...HEALTH]);
   });
 
-  it("no staff, admin or webhook path, no public path but the eight public read paths and no self path other than principal and profile is mounted", () => {
+  it("no staff, admin or webhook path, no public path but the eight public read paths and no self path other than principal, profile and the purchase eligibility is mounted", () => {
     const publicReadPaths = [
       "/api/v1/public/event",
       "/api/v1/public/faqs",
@@ -1136,6 +1169,7 @@ describe("TC-DEV-API-002-002 route table and public surface of app.ts (DEV-API-0
             "/api/v1/self/principal",
             "/api/v1/self/profile",
             "/api/v1/self/profile/provision",
+            "/api/v1/self/purchases/eligibility",
           ]).toContain(path);
       }
     }

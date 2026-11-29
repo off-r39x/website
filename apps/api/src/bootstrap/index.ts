@@ -7,6 +7,7 @@ import {
   createDatabase,
   createPrincipalRepository,
   createPublicContentRepository,
+  createPurchaseEligibilityRepository,
 } from "@off-r39x/db";
 import { createLogger, createRateLimitMetrics } from "@off-r39x/observability";
 import { createRedisRateLimitStore } from "@off-r39x/rate-limit-redis";
@@ -87,6 +88,7 @@ export function bootstrap(
     auth: { verifier, store: principals },
     profiles: createCurrentProfileRepository(database.pool),
     publicContent: createPublicContentRepository(database.pool),
+    purchaseEligibility: createPurchaseEligibilityRepository(database.pool),
     sponsorImageOrigins: config.sponsorImageOrigins,
     ...(authProxy ? { authProxy } : {}),
     rateLimit: {

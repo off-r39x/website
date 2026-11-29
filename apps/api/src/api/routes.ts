@@ -160,6 +160,12 @@ export const ROUTES: readonly RouteRegistration[] = Object.freeze([
     operationId: "API-AUTH-003",
     rateLimitClass: "profile_mutation",
   },
+  {
+    method: "POST",
+    path: "/api/v1/self/purchases/eligibility",
+    operationId: "API-PUR-ELG-001",
+    rateLimitClass: "self_read",
+  },
   ...authTransportRoutes,
 ]);
 assertRouteRegistry(ROUTES);
@@ -199,6 +205,16 @@ export function createRouteClassifier(routes: readonly RouteRegistration[]): Rou
   };
 }
 export const classifyRequest: RouteClassifier = createRouteClassifier(ROUTES);
+
+/**
+ * SEC-API-029: paths whose only Operation takes POST but only reads, so no request to them is state-changing and
+ * the state-changing Origin check does not apply (an unregistered method there answers 405, SPEC-110 §21).
+ */
+const READ_ONLY_POST_OPERATIONS: ReadonlySet<string> = new Set(["API-PUR-ELG-001"]);
+export function isReadOnlyPostPath(path: string): boolean {
+  const operationId = classifyRequest("POST", path)?.operationId;
+  return operationId != null && READ_ONLY_POST_OPERATIONS.has(operationId);
+}
 
 export interface MountedRoute {
   readonly method: string;

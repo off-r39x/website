@@ -1,6 +1,12 @@
+import { readFile } from "node:fs/promises";
 import { performance } from "node:perf_hooks";
 import { Client } from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { createApp } from "../../apps/api/src/api/app.ts";
+import {
+  createDatabase,
+  createPurchaseEligibilityRepository,
+} from "../../packages/db/src/index.ts";
 import { startCommitAcknowledgementDropProxy } from "../harness/db/commit-proxy.ts";
 import { prepareFoundationDatabase } from "../harness/db/foundation.ts";
 import {
@@ -21,6 +27,7 @@ import {
   shape,
   snapshotSeededTables,
 } from "../harness/db/initial-data.ts";
+import { createTestRateLimit, peer } from "../harness/rate-limit/api.ts";
 
 // PR-GK-6 C1 on a real PostgreSQL 17: Goods (with Inventory), the Karaoke Sales Configuration, the
 // Exclusive Scopes and their Slots as initial data (UCR-180-007; SPEC-100 §13.5 DB-SEED-001..005;
@@ -928,5 +935,105 @@ describe("TC-TST-SEED-006-026 the re-check fails on what fails the command, befo
     );
     expectFailedOnRecheck(run, logs, "INITIAL_DATA_EVENT_NOT_UNIQUE");
     expect(await counts()).toMatchObject({ events: 2, goods: 1, inventory: 1, audits: 0 });
+  });
+});
+
+// PR-L1-2b C1 (TC-TST-SEED-001-008, OI-12): TST-SEED-001 (3). After the initial data run, the seeded Goods (a
+// SUSPENDED sale with no stock) and the seeded Karaoke Slots (a SUSPENDED Sales Configuration) are asked through
+// API-PUR-ELG-001 on the real route registry and the real repository as app_api_runtime: none is purchasable, each
+// has SALES_STOPPED among its reasons and a maximum of 0. The runtime role's SELECT on the consumption tables
+// is granted by migration 0011 (the separate permission PR, OI-1); it is not worked around here (no admin pool).
+describe("TC-TST-SEED-001-008 seeded Goods and Karaoke Slots are SALES_STOPPED in API-PUR-ELG-001 (TST-SEED-001 (3), DB-SEED-004)", () => {
+  const SUBJECT = "00000000-0000-4000-8000-0000000000a1";
+  const PROFILE_REF = "00000000-0000-4000-8000-0000000000a3";
+  it("TC-TST-SEED-001-008 every seeded Goods and Slot answers purchasable false with SALES_STOPPED and a maximum of 0", async () => {
+    await runSeed({ input: buildCompleteInitialDataInput({ scopeCount: 2, goodsCount: 2 }) });
+    await admin.query(
+      "INSERT INTO app.business_profiles(public_ref, auth_subject) VALUES ($1, $2)",
+      [PROFILE_REF, SUBJECT],
+    );
+    const runtimeUrl = new URL(url as string);
+    runtimeUrl.username = "app_api_runtime";
+    runtimeUrl.password = "";
+    runtimeUrl.search = "";
+    const runtime = createDatabase({
+      connectionString: runtimeUrl.href,
+      environment: "test",
+      service: "api",
+      ca: await readFile(process.env.TEST_DATABASE_CA as string, "utf8"),
+    });
+    try {
+      const goodsRefs = (
+        await admin.query("SELECT public_ref::text AS r FROM app.goods ORDER BY id")
+      ).rows.map((row) => row.r as string);
+      const slotRefs = (
+        await admin.query(
+          "SELECT public_ref::text AS r FROM app.karaoke_slots ORDER BY exclusive_scope_id, usage_start",
+        )
+      ).rows.map((row) => row.r as string);
+      expect(goodsRefs).toHaveLength(2);
+      const slotTotal = (await admin.query("SELECT count(*)::int AS n FROM app.karaoke_slots"))
+        .rows[0].n as number;
+      expect(slotRefs.length).toBeGreaterThanOrEqual(6);
+      expect(slotRefs).toHaveLength(slotTotal);
+      const trs = createTestRateLimit();
+      const app = createApp({
+        webOrigin: "https://web.example.test",
+        ready: async () => true,
+        rateLimit: trs.rateLimit,
+        auth: {
+          verifier: { verify: async () => ({ subject: SUBJECT }) },
+          store: {
+            findByAuthSubject: async () => ({
+              directory: { authSubject: SUBJECT, emailVerified: true },
+              profile: { id: "1", publicRef: PROFILE_REF, authSubject: SUBJECT },
+              roles: [],
+            }),
+          },
+        },
+        ...{ purchaseEligibility: createPurchaseEligibilityRepository(runtime.pool) },
+      });
+      const targets = [
+        ...goodsRefs.map((target) => ({ kind: "GOODS", target_ref: target })),
+        ...slotRefs.map((target) => ({ kind: "KARAOKE", target_ref: target })),
+      ];
+      // One request takes at most 50 items, so every seeded target is asked in chunks of 50.
+      const items: Record<string, unknown>[] = [];
+      for (let from = 0; from < targets.length; from += 50) {
+        const res = await app.request(
+          "https://api.example.test/api/v1/self/purchases/eligibility",
+          {
+            method: "POST",
+            headers: {
+              Authorization: "Bearer e30.e30.c2ln",
+              Origin: "https://web.example.test",
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+              items: targets.slice(from, from + 50).map((target) => ({
+                ...target,
+                requested_quantity: 1,
+              })),
+            }),
+          },
+          peer(),
+        );
+        expect(res.status).toBe(200);
+        items.push(
+          ...((await res.json()) as { data: { items: Record<string, unknown>[] } }).data.items,
+        );
+      }
+      expect(items.map((entry) => [entry.kind, entry.target_ref])).toEqual(
+        targets.map((target) => [target.kind, target.target_ref]),
+      );
+      for (const entry of items) {
+        expect(entry.purchasable, String(entry.target_ref)).toBe(false);
+        expect(entry.reasons, String(entry.target_ref)).toContain("SALES_STOPPED");
+        expect(entry.max_purchasable_quantity, String(entry.target_ref)).toBe(0);
+      }
+    } finally {
+      await runtime.close();
+      await admin.query("DELETE FROM app.business_profiles WHERE auth_subject = $1", [SUBJECT]);
+    }
   });
 });

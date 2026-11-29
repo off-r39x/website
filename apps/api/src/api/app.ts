@@ -16,10 +16,18 @@ import {
   createVerificationGate,
 } from "./rate-limit.ts";
 import { errorFromException, errorResponse } from "./respond.ts";
-import { assertMountedAuthRoutes, assertMountedRoutesClassified } from "./routes.ts";
+import {
+  assertMountedAuthRoutes,
+  assertMountedRoutesClassified,
+  isReadOnlyPostPath,
+} from "./routes.ts";
 import { mountRpcRoutes } from "./rpc.ts";
 import type { ErrorCode } from "./schemas/common.ts";
-import type { CurrentProfileStore, PublicContentStore } from "./services/index.ts";
+import type {
+  CurrentProfileStore,
+  PublicContentStore,
+  PurchaseEligibilityStore,
+} from "./services/index.ts";
 
 export { type ApiEnvironment, ApiFailure } from "./failure.ts";
 export { requireCapability } from "./middleware/capability.ts";
@@ -50,6 +58,8 @@ export interface AppDependencies {
   authProxy?: AuthProxy;
   /** API-AUTH-002 / 004. Absent => both routes fail closed (503). */
   profiles?: CurrentProfileStore;
+  /** API-PUR-ELG-001. Absent => the route fails closed (503). */
+  purchaseEligibility?: PurchaseEligibilityStore;
   /** API-PUB-001..005, 012. Absent => all six fail closed (503). */
   publicContent?: PublicContentStore;
   /** SEC-WEB-026 / SPEC-180 §13.2. Absent or undefined (an invalid setting) => API-PUB-012 fails closed (503). */
@@ -104,7 +114,15 @@ export function createApp(dependencies: AppDependencies) {
     createRateLimitStageOne({ rateLimit: dependencies.rateLimit, gate: verificationGate }),
   );
   app.onError((error, c) => {
-    if (error instanceof AuthFailure)
+    // An AuthFailure, or the 409 that API-PUR-ELG-001 answers for an unresolved Profile in its place
+    // (SPEC-160 section 22: the security control still refused the operation).
+    const refusal =
+      error instanceof AuthFailure
+        ? error
+        : error instanceof ApiFailure && error.cause instanceof AuthFailure
+          ? error.cause
+          : undefined;
+    if (refusal)
       dependencies.logger?.log({
         event_name: "security.fail_closed.triggered",
         level: "ERROR",
@@ -113,11 +131,11 @@ export function createApp(dependencies: AppDependencies) {
         request_id: c.get("requestId"),
         ...operationContext(c),
         ...actorContext(c),
-        error_code: authErrorCodes[error.kind],
+        error_code: error instanceof ApiFailure ? error.code : authErrorCodes[refusal.kind],
         failure_class:
-          error.kind === "database" || error.kind === "unavailable"
+          refusal.kind === "database" || refusal.kind === "unavailable"
             ? "TEMPORARY_FAILURE"
-            : error.kind === "consistency"
+            : refusal.kind === "consistency"
               ? "CONSISTENCY_FAILURE"
               : "SECURITY_FAILURE",
       });
@@ -153,7 +171,9 @@ export function createApp(dependencies: AppDependencies) {
       );
       return c.body(null, 204);
     }
-    if (!["GET", "HEAD"].includes(c.req.method)) {
+    // SPEC-140 section 29.2 applies to state-changing requests; a read that takes POST is not one (SEC-API-029).
+    // A present Origin that does not match is still refused above.
+    if (!["GET", "HEAD"].includes(c.req.method) && !isReadOnlyPostPath(c.req.path)) {
       if (
         requestOrigin !== origin ||
         (c.req.header("Sec-Fetch-Site") &&

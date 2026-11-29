@@ -11,6 +11,12 @@ export {
 } from "./schemas/errors.ts";
 export { type ListData, listDataSchema, listQuerySchema, pageQuery } from "./schemas/list.ts";
 export {
+  type PurchaseEligibilityList,
+  type PurchaseEligibilityRequest,
+  purchaseEligibilityRequestSchema,
+  purchaseEligibilityResponseSchema,
+} from "./schemas/orders.ts";
+export {
   type CurrentProfile,
   currentProfileSchema,
   type PrincipalNavigation,
@@ -41,3 +47,4 @@ export {
   publicGoodsSchema,
   publicSponsorLogoListSchema,
 } from "./schemas/public.ts";
+export { createSelfOrdersRpc } from "./self-orders-rpc.ts";
