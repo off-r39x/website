@@ -24,6 +24,7 @@ import {
   requireVerifiedEmail,
 } from "../middleware/principal.ts";
 import type { PrincipalRateLimitHooks } from "../rate-limit.ts";
+import { emitReviewLifecycle } from "../review-lifecycle.ts";
 import {
   type CurrentProfileStore,
   type ProfileRecord,
@@ -125,6 +126,12 @@ export function createSelfProfileRoutes(dependencies: SelfProfileRouteDependenci
         const result = await provisionCurrentProfile(store(), subject);
         if (result.kind === "created" || result.kind === "existing")
           return { created: result.kind === "created", profile: toResponse(result.profile) };
+        // REL-AUTH-009: reached only after the Case was committed. OBS-REC-007: the lifecycle event is written
+        // here, once. SPEC-110 §49: the Case reference and the reason are not returned.
+        if (result.kind === "consistency_review_required") {
+          emitReviewLifecycle(c, result.review);
+          throw new ApiFailure("CONSISTENCY_REVIEW_REQUIRED");
+        }
         // SPEC-110 §51: an unknown commit result is never reported as a success.
         throw new ApiFailure("DATABASE_TEMPORARY_FAILURE");
       },

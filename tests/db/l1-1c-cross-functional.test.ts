@@ -1553,7 +1553,22 @@ describe("TC-DB-FK-002-007 the cross-functional foreign keys restrict deletes an
 
 // ---- TC-SEC-DB-001-007 --------------------------------------------------------------------------
 
-describe("TC-SEC-DB-001-007 no runtime role has any privilege on the two cross-functional tables (plan U-7, real PostgreSQL 17)", () => {
+// PR-L2-1d: migration 0012 opens the Case table to app_api_runtime by column privileges only (TC-SEC-DB-001-009 checks
+// them one by one). What this block keeps is that nothing else opened the two 0010 tables: no table-level privilege for
+// anybody, nothing for the other roles and PUBLIC, notification_requests closed to every runtime role, and the column
+// ACL of the Case table is exactly the eight entries of 0012 (hand-written below).
+const API_CASE_COLUMN_ACL = [
+  "consistency_review_cases.auth_subject:app_api_runtime:INSERT:false",
+  "consistency_review_cases.auth_subject:app_api_runtime:SELECT:false",
+  "consistency_review_cases.dedupe_key:app_api_runtime:INSERT:false",
+  "consistency_review_cases.dedupe_key:app_api_runtime:SELECT:false",
+  "consistency_review_cases.public_ref:app_api_runtime:SELECT:false",
+  "consistency_review_cases.reason_code:app_api_runtime:INSERT:false",
+  "consistency_review_cases.reason_code:app_api_runtime:SELECT:false",
+  "consistency_review_cases.resolved_at:app_api_runtime:SELECT:false",
+];
+
+describe("TC-SEC-DB-001-007 no runtime role has a table-level privilege on the two cross-functional tables, and only 0012's column privileges of app_api_runtime open the Case table (plan U-7, PR-L2-1d, real PostgreSQL 17)", () => {
   const PRIVILEGES = [
     "SELECT",
     "INSERT",
@@ -1590,16 +1605,21 @@ describe("TC-SEC-DB-001-007 no runtime role has any privilege on the two cross-f
     }
   });
 
-  it("TC-SEC-DB-001-007 the table ACLs name only app_migrator, no column has an ACL, and no role may use the two identity sequences", async () => {
+  it("TC-SEC-DB-001-007 the table ACLs name only app_migrator, the only column ACL is the eight 0012 entries of app_api_runtime (none on notification_requests), and no role may use the two identity sequences", async () => {
     const withAcl = (
       await admin.query(
-        `SELECT c.relname || '.' || a.attname AS column_name
-           FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid JOIN pg_namespace n ON n.oid = c.relnamespace
-          WHERE n.nspname = 'app' AND c.relname = ANY($1) AND a.attnum > 0 AND NOT a.attisdropped AND a.attacl IS NOT NULL`,
+        `SELECT c.relname || '.' || a.attname || ':' ||
+                CASE WHEN e.grantee = 0 THEN 'PUBLIC' ELSE pg_get_userbyid(e.grantee) END || ':' ||
+                e.privilege_type || ':' || e.is_grantable AS entry
+           FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid JOIN pg_namespace n ON n.oid = c.relnamespace,
+                aclexplode(a.attacl) e
+          WHERE n.nspname = 'app' AND c.relname = ANY($1) AND a.attnum > 0 AND NOT a.attisdropped`,
         [[...CROSS_FUNCTIONAL_TABLES]],
       )
-    ).rows;
-    expect(withAcl).toEqual([]);
+    ).rows
+      .map((row) => row.entry as string)
+      .sort();
+    expect(withAcl).toEqual([...API_CASE_COLUMN_ACL].sort());
     for (const table of CROSS_FUNCTIONAL_TABLES) {
       const grantees = (
         await admin.query(
@@ -1623,14 +1643,19 @@ describe("TC-SEC-DB-001-007 no runtime role has any privilege on the two cross-f
         ).toBe(false);
   });
 
-  it("TC-SEC-DB-001-007 the three runtime pools are refused SELECT, INSERT, UPDATE, DELETE and TRUNCATE on both tables with 42501", async () => {
+  it("TC-SEC-DB-001-007 the three runtime pools are refused SELECT, INSERT, UPDATE, DELETE and TRUNCATE on both tables with 42501, except that app_api_runtime keeps its 0012 column privileges on the Case table (UPDATE, DELETE and TRUNCATE stay refused)", async () => {
     for (const [role] of RUNTIME_SERVICES) {
       const pool = poolOf(role);
       for (const golden of GOLDEN_TABLES) {
         const column = golden.columns[1]?.[0] as string;
+        const opened = role === "app_api_runtime" && golden.table === CONSISTENCY_REVIEW_CASES;
         for (const statement of [
-          `SELECT 1 FROM app.${golden.table}`,
-          `INSERT INTO app.${golden.table} DEFAULT VALUES`,
+          ...(opened
+            ? []
+            : [
+                `SELECT 1 FROM app.${golden.table}`,
+                `INSERT INTO app.${golden.table} DEFAULT VALUES`,
+              ]),
           `UPDATE app.${golden.table} SET ${column} = ${column} WHERE false`,
           `DELETE FROM app.${golden.table} WHERE false`,
           `TRUNCATE app.${golden.table}`,

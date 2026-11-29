@@ -290,29 +290,11 @@ const nr = (name: string) => column("notification_requests", name);
 const ENQUEUE_RESELECT = new RegExp(
   `^select \\(${nr("notification_type")} = \\$1 and ${nr("recipient_profile_id")} = \\$2 and ${nr("source_order_id")} is not distinct from \\$3::bigint and ${nr("source_reservation_id")} is not distinct from \\$4::bigint and ${nr("render_context")} = \\$5::jsonb\\) from app\\.notification_requests where ${nr("business_cause_key")} = \\$6$`,
 );
-const CASE_COLUMNS = [
-  "id",
-  "public_ref",
-  "dedupe_key",
-  "reason_code",
-  "order_id",
-  "checkout_attempt_id",
-  "payment_binding_id",
-  "refund_record_id",
-  "karaoke_slot_id",
-  "karaoke_hold_id",
-  "karaoke_reservation_id",
-  "entry_ticket_id",
-  "karaoke_ticket_id",
-  "goods_order_item_id",
-  "auth_subject",
-  "details",
-  "opened_at",
-  "resolved_at",
-  "resolution_note",
-];
-const BOUND: Record<string, string> = { dedupe_key: "$1", reason_code: "$2", auth_subject: "$3" };
-const OPEN_INSERT = `insert into app.consistency_review_cases (${CASE_COLUMNS.join(", ")}) values (${CASE_COLUMNS.map((c) => BOUND[c] ?? "default").join(", ")}) on conflict (dedupe_key) do nothing returning public_ref`;
+// PR-L2-1d (decision after C1): migration 0012 grants app_api_runtime INSERT on these three columns only, and
+// PostgreSQL also requires the privilege for a column written as DEFAULT, so the INSERT names the three columns and
+// nothing else (DEV-DB-004 exception, as claimTransportIdempotency does for the column grant of 0005).
+const OPEN_INSERT =
+  "insert into app.consistency_review_cases (dedupe_key, reason_code, auth_subject) values ($1, $2, $3) on conflict (dedupe_key) do nothing returning public_ref";
 const crc = (name: string) => column("consistency_review_cases", name);
 const OPEN_RESELECT = new RegExp(
   `^select ${crc("public_ref")}, \\(?${crc("resolved_at")} is not null\\)? from app\\.consistency_review_cases where ${crc("dedupe_key")} = \\$1$`,
@@ -346,8 +328,8 @@ describe("TC-DB-XFN-001-005 enqueueNotificationRequest builds both statements fr
   });
 });
 
-describe("TC-DB-XFN-002-004 openConsistencyReviewCase builds both statements from the Drizzle table declaration (DEV-DB-004, DB-XFN-002)", () => {
-  it("TC-DB-XFN-002-004 the INSERT lists every column, binds only the dedupe key, the reason and the Auth Subject, and is sent in array row mode", async () => {
+describe("TC-DB-XFN-002-004 openConsistencyReviewCase builds the INSERT of the three granted columns and the reselect from the Drizzle table declaration (DEV-DB-004, DB-XFN-002)", () => {
+  it("TC-DB-XFN-002-004 the INSERT names and binds only the dedupe key, the reason and the Auth Subject, and is sent in array row mode", async () => {
     const { open } = await load();
     const tx = recorder([{ rows: [[CASE_REF]] }]);
     await open(tx.client, authInput());
