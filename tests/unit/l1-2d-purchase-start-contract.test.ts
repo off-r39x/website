@@ -198,6 +198,12 @@ describe("TC-API-004-201 the API-PUR-ENTRY-001 response schema (SPEC-110 API-PUR
       "javascript:alert(1)",
       "https://user:secret@checkout.example.com/x",
       "https://user@checkout.example.com/x",
+      // An empty authority before a userinfo marker: the URL parser drops the empty userinfo and repairs these, so the
+      // raw string must be checked (review of PR #119).
+      "https:///@checkout.example.com/x",
+      "https:////@checkout.example.com/x",
+      "https://\\@checkout.example.com/x",
+      "https:///checkout.example.com/x",
       "/c/pay/synthetic-session",
       "checkout.example.com/c/pay/synthetic-session",
       "//checkout.example.com/x",

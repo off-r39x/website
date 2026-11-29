@@ -259,10 +259,16 @@ describe("TC-API-004-208 nothing secret or internal reaches a response or a log 
       expect(Object.keys(body), label).toEqual(["error"]);
       expect(body.error.details, label).toBeNull();
       expect(typeof body.error.retryable, label).toBe("boolean");
-      expect(Object.keys(body.error).sort(), label).toEqual(
-        expect.arrayContaining(["code", "details", "retryable"]),
-      );
+      // SPEC-110 §16: the envelope has exactly these keys (no extra field passes).
+      expect(Object.keys(body.error).sort(), label).toEqual([
+        "code",
+        "details",
+        "message",
+        "request_id",
+        "retryable",
+      ]);
       expect(res.headers.get("X-Request-Id"), label).toMatch(/^[0-9a-f-]{36}$/);
+      expect(body.error.request_id, label).toBe(res.headers.get("X-Request-Id"));
     }
   });
 

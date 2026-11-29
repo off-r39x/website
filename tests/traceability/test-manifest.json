@@ -31311,7 +31311,7 @@
         "A store row carrying Internal IDs, a state, counters or admin timestamps never reaches the response (the DTO is built field by field)",
         "A row the response schema refuses (published_at NULL or without milliseconds, an upper-case ref, a non-integer or int32-overflowing sort_order, a business_timezone other than Asia/Tokyo, an offset timestamp, a leading-zero or negative amount, a lower-case currency) makes the whole Operation 503 TEMPORARY_UNAVAILABLE (retryable, details null) with no row sent (API-PUB-READ-006)",
         "No token is verified, no Principal is read and no stage 2 evaluation happens whatever Authorization / Cookie says; one rate limit store evaluation (admit: per-IP 20 / 10 s and 120 / 60 s, public_read.global 10000 / 60 s); the 21st request in 10 s is 429 RATE_LIMIT_EXCEEDED with an integer Retry-After and 20 store calls; a rate limit store failure is 503 TEMPORARY_UNAVAILABLE with no public store call",
-        "When API-PUR-ENTRY-001 is added to the ROUTES that routes/public.ts reads (module mock), API-PUB-005 answers the harness Offerings as SALES_NOT_STARTED, SALES_CLOSED, AVAILABLE with a null reason, SALES_STOPPED (SUSPENDED) and SOLD_OUT, so the response follows the route registry and not a constant"
+        "When createApp receives the synthetic purchaseStart dependency (plan D-7: API-PUR-ENTRY-001 is registered and mounted; no module mock), API-PUB-005 answers the harness Offerings as SALES_NOT_STARTED, SALES_CLOSED, AVAILABLE with a null reason, SALES_STOPPED (SUSPENDED) and SOLD_OUT, so the response follows the route registry and not a constant"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -31690,7 +31690,7 @@
         "API-PUB-005"
       ],
       "db_constraint_names": [],
-      "preconditions": "Real PostgreSQL 17 (TEST_DATABASE_URL, TEST_DATABASE_CA, own database per file); migrations applied; synthetic rows inserted by the setup identity; reads run as app_api_runtime over verified TLS; fails, never skips, without the settings; createApp with createPublicContentRepository and the in-memory rate limit; no purchaseStart dependency unless a case passes it: the API-PUB-005 route registry case passes the synthetic purchaseStart dependency of plan D-7 (all recording doubles, no database), as createApp does when the Entry purchase route is mounted",
+      "preconditions": "Real PostgreSQL 17 (TEST_DATABASE_URL, TEST_DATABASE_CA, own database per file); migrations applied; synthetic rows inserted by the setup identity; reads run as app_api_runtime over verified TLS; fails, never skips, without the settings; createApp with createPublicContentRepository and the in-memory rate limit and without the purchaseStart dependency, so no Entry purchase Operation is registered (plan D-7)",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
