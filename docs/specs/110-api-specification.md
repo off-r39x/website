@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-110
 title: API Specification
-version: 2.15.0
+version: 2.16.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -852,14 +852,14 @@ Karaokeの購入を開始するOperation（`API-PUR-KRK-001`）が、当該relea
 }
 ```
 
-- **Zod:** `offering_ref` は §9 のrequest用schema（`publicRefInput`）, `quantity.int().min(1)`。上限はDomain settingをserver-side評価。
+- **Zod:** `offering_ref` は §9 のrequest用schema（`publicRefInput`）, `quantity.int().min(1).max(2147483647)`（`UCR-110-016`。範囲外は `400 VALIDATION_FAILED`。`API-PUR-CART-001` と同じ範囲）。購入上限はDomain settingをserver-side評価。
 - **Owner resolution:** token → profile。bodyにprofileなし。
 - **Domain preconditions:** sale enabled、Sales Period、capacity、Purchase Limit。
 - **DB transaction A:** `READ COMMITTED`; Profile `FOR UPDATE` → Offering `FOR UPDATE`; capacity counter検査; Entry Allocation `HELD`; Order `PREPARED`; Order Item snapshot。`capacity CHECK`, allocation uniqueがfallback。
 - **External call:** transaction A commit後にStripe Checkout Session。
 - **Checkout orchestration:** section 29。
 - **Success:** `201` new Order、またはidempotent replay `200`。`order_ref`, `state`, `checkout`を返す。
-- **Conflict:** sold out / limit / sales periodは409/410。
+- **Conflict（`UCR-110-016`）:** §18.1 のreplay・`409 IDEMPOTENCY_KEY_REUSED`、§52 の既存Orderへの収束に当たらず、transaction Aの判定（Profile・Offeringのlock後に読んだ値による、`API-PUR-ELG-001` と同じ判定）が不成立なら、rollbackの後、reasonsの先頭（`API-PUR-ELG-001` の列挙順）に対応する1つのcodeを返し、`details` は `null` とする。`NOT_PUBLIC_OR_NOT_FOUND` は `404 RESOURCE_NOT_FOUND`、`SALES_NOT_STARTED` と `SALES_STOPPED` は `409 STATE_CONFLICT`、`SALES_CLOSED` は `410 BUSINESS_OPPORTUNITY_EXPIRED`、`SOLD_OUT` と `INSUFFICIENT_QUANTITY` は `409 SOLD_OUT`、`PURCHASE_LIMIT_EXCEEDED` は `409 PURCHASE_LIMIT_EXCEEDED`。Order・Allocation・Order Item・replay記録（§18.1）を作らず、Offeringのcounterを変更しない。判定不能なDB障害は §50・§51 のとおり503であり、在庫0や不成立に変換しない。`item_failures` は `API-PUR-CART-001` だけが返す。
 - **Trace:** `FR-TKT-003〜010,025〜026`, `BR-SAL-*`, `BR-ORD-*`, `PAY-CHK-*`, `DB-TXN Entry allocation + Order create`, `INV-010-03,10`.
 
 ### API-PUR-KRK-001 — Karaoke purchase start / Hold acquire
@@ -2507,6 +2507,7 @@ resolveConsistencyReviewCase()
 50. `API-PUB-001`〜`005`・`012` は §26.1 のとおり返す。FAQ・Announcement・Sponsor Logoは `PUBLISHED` の行だけをserver-sideのquery条件で返し、Publication Stateを持たないEventとEntry Ticket Offeringは当該Eventの行を返す。未設定値は `null` のまま返す。Eventが0件のとき、一覧（`002`・`003`・`005`・`012`）は `items: []`、単一resource（`001`・`004`）は `404`。非公開と不存在のAnnouncementは区別せず `404`。Eventが2件以上なら行を選ばず `500`、未知queryは `400`、DB障害は `503 DATABASE_TEMPORARY_FAILURE`、schemaを満たさない行は `503 TEMPORARY_UNAVAILABLE` であり、空成功に偽装しない。
 51. Public Referenceは §9 のとおり扱う。応答は常にcanonical UUIDで返す。requestの大文字・小文字の表記は同じ参照として小文字へ正規化し、nil UUID・max UUIDを含むcanonical UUIDでない値は存在確認の前に `400 VALIDATION_FAILED` とする。list cursorに含めるPublic Referenceも同じ形式とする（§12 `API-QRY-005`）。
 52. `API-PUB-010`・`011` は §26.2 のとおり返す。Publication Stateを持たないGoodsは当該Eventの全件を返し、`SUSPENDED`・販売期間外・在庫0のGoodsも販売状態（`availability` と `unavailable_reason`）で表す。Goodsの購入Operationがroute registryにないreleaseでは、販売期間内のGoodsを `ENABLED` でも `SALES_STOPPED` とする（販売開始前は `SALES_NOT_STARTED`、販売終了後は `SALES_CLOSED` が `API-PUB-GDS-003` の判定順で先に当てはまる）。counter・残数・`sale_control_state` は返さない。Eventが0件のとき一覧は `items: []`、詳細は `404`、2件以上なら `500`。存在しないGoodsの詳細は `404`、canonical UUIDでない `goods_ref` は照会前に `400`。Goods Inventory行の欠落とschemaを満たさない行は `503 TEMPORARY_UNAVAILABLE`、DB障害は `503 DATABASE_TEMPORARY_FAILURE` であり、空成功に偽装しない。
+53. `API-PUR-ENTRY-001` の不成立は、Conflictの対応（`UCR-110-016`）のとおり、reasonsの先頭に対応する1つのcodeと `details: null` で返す（`NOT_PUBLIC_OR_NOT_FOUND` は `404`、`SALES_NOT_STARTED`・`SALES_STOPPED` は `409 STATE_CONFLICT`、`SALES_CLOSED` は `410`、`SOLD_OUT`・`INSUFFICIENT_QUANTITY` は `409 SOLD_OUT`、`PURCHASE_LIMIT_EXCEEDED` は `409 PURCHASE_LIMIT_EXCEEDED`）。どの不成立でもOrder・Allocation・Order Item・replay記録を作らず、Offeringのcounter（`held_quantity`・`committed_quantity`）を変更せず、`item_failures` を返さない。段階3のcounterは `SPEC-140` `SEC-ABU-029` (4) のとおりである。`quantity` が `2147483647` を超える要求はZodで `400 VALIDATION_FAILED` とし、段階3を評価も記録もしない。
 
 ---
 
@@ -2758,3 +2759,15 @@ retry count / backoff / queue / operator RunbookはSPEC-150。本書§48.5はSPE
 - 理由: 応答の形がないと、実装は §16 / `SPEC-190` `DEV-API-003` のZod応答schemaを仕様なしに決めることになり、Web（`PG-GDS-001`・`002`）が接続先の形を決められない。応答fieldはDB列（`SPEC-100` §15.3・§38）から管理専用の列とcounterを除いたものであり、§55の範囲に収まる。`API-PUB-005` と同じ語彙・判定順にすることで、WebはEntryとGoodsの販売状態を同じ規則で表示でき、`API-PUR-ELG-001` とも矛盾しない。Inventory行の欠落を `503 TEMPORARY_UNAVAILABLE` とするのは、在庫を推測して「購入可能」「売り切れ」のどちらかを表示しないため（`SPEC-050` §14.2 の「取得Failure」）である。
 - 変更しない場合の影響: `API-PUB-010`・`011` を実装・試験できない（期待値を仕様から導けない）。`UCR-RELSCOPE-001` の「Goodsを販売停止の状態で表示する」（`SPEC-200` §48）の根拠になるAPIの契約がない。
 - 影響を受ける可能性がある仕様書: SPEC-170（§27.2 に `TST-API-010` を同じ改訂で追加）、SPEC-050（§14.1 の「公開説明の短縮表示」はWebの表示で満たし、本文の変更は不要）、SPEC-200（`ACC-BIZ-010` の範囲。変更不要）、SPEC-030（§7.6・§10.4。変更不要）、SPEC-100（§15.3・§38。変更不要）、SPEC-140（変更不要）、SPEC-180（`INF-SEED-006`。対象の追加は `UCR-180-007` が扱い、本UCRは変更しない）
+
+### UCR-110-016 — INCORPORATED
+
+- **Status:** `INCORPORATED`。本改訂（v2.16.0）で `API-PUR-ENTRY-001` のZodとConflict、§61 Acceptance 53へ反映した（プロジェクト所有者の決定、2026-11-29。`SPEC-000` §8）。`SPEC-140` `SEC-ABU-029`「購入開始の事前確認」(2) の1文を同じ変更で改めた（`SPEC-140` v2.6.0）。新しいerror code・reason・state・Capability・Operation・DB列は追加していない。現在の契約は本文を正とし、以下の要求はその経緯の記録である。
+- 対象: SPEC-110 `API-PUR-ENTRY-001`（Zod、Conflict）、§61。SPEC-140 `SEC-ABU-029`（購入開始の事前確認 (2)）。`API-PUR-CART-001`、`API-PUR-ELG-001`、§18、§18.1、§21、§24.1 の本文は変更しない。
+- 現在の仕様（改訂前）: `API-PUR-ENTRY-001` は「sold out / limit / sales periodは409/410」とだけ定めていた。`API-PUR-ELG-001` のreasonのうち `NOT_PUBLIC_OR_NOT_FOUND`、`SALES_NOT_STARTED`、`SALES_STOPPED`、`INSUFFICIENT_QUANTITY` のHTTP statusとerror code、複数のreasonが当たるときの選び方、`details` の内容が定まっていなかった。`SPEC-140` `SEC-ABU-029` (2) は、購入開始operationのTransactionが「権威的な `409 STATE_CONFLICT`（`item_failures`）を返す」と書いていたが、`item_failures` を定めるのは `API-PUR-CART-001` だけである。また、`quantity` のZodは `int().min(1)` だけで上限がなく、DBの整数の上限（`SPEC-100` のinteger列の `2147483647`）を超える数量がtransaction Aへ届きえた。
+- 要求する変更: `API-PUR-ENTRY-001` の不成立を、replay・`409 IDEMPOTENCY_KEY_REUSED`・既存Orderへの収束に当たらない場合に、transaction Aの判定のreasonsの先頭（`API-PUR-ELG-001` の列挙順）で1つのcodeへ対応させ、`details` を `null` とする（対応は本文のとおり）。`quantity` のZodを `API-PUR-CART-001` と同じ `1〜2147483647` とし、範囲外を `400 VALIDATION_FAILED` とする。`SEC-ABU-029` (2) の当該文を、Transactionが各Operationの定める権威的な不成立の応答を返すことに改める。
+- 範囲外として残す事項: `API-PUR-GDS-001` の不成立の応答は定めていない（routeをmountする前に後続のUCRで定める）。`API-PUR-KRK-001` は本文の「Concurrency loser」のとおりで変更しない。§50の `23505` のうち「known capacity/active unique loserは409」が `API-PUR-ENTRY-001` でどのcodeに当たるかは定めていない（Profile・Offeringのlockで直列化されるため、通常の競合はtransaction Aの判定で不成立になる）。
+- 検討した別案: (1) `API-PUR-CART-001` と同じ `409 STATE_CONFLICT` と `details.item_failures`（1件）で返す案。応答の形はそろうが、`API-PUR-CART-001` のCompatibility（`API-PUR-ENTRY-001` の既存のエラーの意味を維持する）と、Conflictの「409/410」、§21の `SOLD_OUT`（Entry capacity不足）・`PURCHASE_LIMIT_EXCEEDED`・`BUSINESS_OPPORTUNITY_EXPIRED` の意味を捨てることになるため採らなかった。(2) Zodの上限を置かず、`2147483647` を超える数量をtransaction Aを開始せず事前確認の判定から返す案。§24.1 と `SEC-ABU-029` の「購入不可ならTransactionへ進む」に例外が要り、replay記録を照会しないため同じkeyの別内容が数量によって `409 IDEMPOTENCY_KEY_REUSED` にならない場合が生じるので採らなかった。
+- 理由: PR-L1-2dが `API-PUR-ENTRY-001` をmountする。不成立の応答が決まらないと、Clientが処理を分けられず、testの期待値も仕様から導けない（`SPEC-190` `DEV-AI-002`）。`NOT_PUBLIC_OR_NOT_FOUND` を `404 RESOURCE_NOT_FOUND`（§21）とするのは、`API-PUR-ELG-001` と `SEC-ABU-029` (3) が非公開と不存在を区別せず、非公開情報を返さないためである。販売開始前と販売停止は、時間の経過や販売の再開で購入可能になりうるcurrent stateの不一致であり、機会の失効（`410`）ではないため `409 STATE_CONFLICT` とする。数量不足は、Entry capacityが要求数に足りないことであり §21の `SOLD_OUT` の意味に当たる。`quantity` の上限は入力の形の検証であり、購入上限（Domain setting）の評価を置き換えない。
+- 変更しない場合の影響: 4つのreasonの応答を実装が推測で決めることになる。`SEC-ABU-029` (2) と `API-PUR-ENTRY-001` の字義が食い違ったままになる。DBの上限を超える数量がrepositoryの入力の欠陥（500）になりうる。
+- 影響を受ける可能性がある仕様書: SPEC-140（`SEC-ABU-029`。同じ変更で改めた）、SPEC-170（§27のOperation catalog、`TST-API-004`、`TST-RLM-004`。いずれも本文の変更は不要で、Test Case IDは実装のWork Planが割り当てる。`TST-RLM-004` の「Transactionが権威的な `409`（`item_failures`）を返す」はcartの場面の記述であり、そのまま正しい）、SPEC-050（Cart画面は `API-PUR-CART-001` を使うため影響なし）、SPEC-200（`ACC-BIZ-027` の範囲。変更不要）。
