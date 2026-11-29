@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-160
 title: Observability and Audit Log
-version: 2.5.0
+version: 2.6.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -533,7 +533,7 @@ INFRASTRUCTURE_OPERATOR
 
 - `GUEST`: `actor_ref=null`
 - `AUTHENTICATED_USER` / `STAFF` / `ADMINISTRATOR`: Business Profile `public_ref`を優先
-- Business Profile未解決だがAuth Subject correlationが必要なsecurity event: raw Auth Subjectではなく§11 `r39x/obs/v1/auth-subject` fingerprint
+- Business Profile未解決だがAuth Subject correlationが必要なsecurity event、およびBusiness Profileを持たないPrincipalのConsistency Review lifecycle event（`OBS-REC-008`）: raw Auth Subjectではなく§11 `r39x/obs/v1/auth-subject` fingerprint
 - `SYSTEM_WORKER`: bounded worker role (`email-worker`, `recovery-worker`等)。instance hostnameをactor identityにしない
 - `SCHEDULED_RECONCILIATION`: bounded reconciliation key
 - `EXTERNAL_PROVIDER`: `STRIPE` または `RESEND`。Provider webhookを人間Actorとして扱わない
@@ -617,10 +617,10 @@ The following application event names are canonical minimum emission points for 
 | `reconciliation.item.completed` | each item is processed | target, result/failure, repair classification |
 | `reconciliation.run.completed` | run ends | aggregate counts only |
 | `recovery.automatic.completed` | automatic repair is attempted | `recovery_execution_id`, target, result |
-| `consistency_review.lifecycle.changed` | open/dedupe/resolve/recurrence | `consistency_review_ref`, `error_code=reason_code`, lifecycle action |
+| `consistency_review.lifecycle.changed` | open/dedupe/resolve/recurrence | `consistency_review_ref`, `error_code=reason_code`, `review_lifecycle_action`（§22.1） |
 | `recovery.manual.started` | manual recovery command accepted for execution | `recovery_execution_id`, target, actor |
 | `recovery.manual.completed` | manual recovery finishes or becomes unknown | result/failure/provider refs |
-| `security.fail_closed.triggered` | Security Control blocks an operation because safe evaluation is impossible or rejects it | `control_category`（§22.1）, operation, failure class |
+| `security.fail_closed.triggered` | Security Control blocks an operation because safe evaluation is impossible or rejects it | `control_category`（§22.2）, operation, failure class |
 
 **OBS-REC-001:** Retry count, backoff, jitter, cadence and Runbook are read from `SPEC-150`; this table only defines observability emission.
 
@@ -630,7 +630,52 @@ The following application event names are canonical minimum emission points for 
 
 **OBS-REC-004:** Consistency Review dedupe MUST emit a lifecycle event pointing to the existing Case rather than pretending that a new Case was created.
 
-### 22.1 Security Fail Closed control category
+### 22.1 Consistency Review lifecycle event
+
+`consistency_review.lifecycle.changed` は、Consistency Review Case（`SPEC-150` Part XIV、`SPEC-100` §43）を開いたこと、既存Caseへ収束したこと、Caseをresolveしたことを記録する。本eventに固有の項目は次の表だけである。§15の共通項目には加えず、他のeventでは出力しない（§14、§49）。
+
+| Field | Type | Required | Rule |
+|---|---|---:|---|
+| `review_lifecycle_action` | `OPEN\|RECURRENCE\|DEDUPE\|RESOLVE` | Yes（本eventだけ） | `OBS-REC-005` |
+
+**OBS-REC-005:** `review_lifecycle_action` は、Caseを記録したtransactionの中（`23505` でabortした収束では `REL-DB-002` の再読込）で判定できる次の条件で決める。
+
+- `OPEN`: 新しいCaseをINSERTした場合のうち、`RECURRENCE` に当たらないもの。
+- `RECURRENCE`: 新しいCaseをINSERTし、そのCaseの `cause_discriminator` がresolve後の再発（`SPEC-150` `REL-REC-013`）を表す場合。`AUTH_PROFILE_RELATION_INCONSISTENT` では、`REL-REC-016` の `epoch-<n>` が `n ≥ 2` のとき（0件を観測した文と同じsnapshotで、同じ `auth_subject` のresolved Caseが1件以上あった）とする。`SPEC-150` が `cause_discriminator` に再発の判定を含めて定めていないreasonでは、新しいCaseは `OPEN` とする。
+- `DEDUPE`: 同じ `dedupe_key` の既存Caseへ収束した場合（`SPEC-100` `DB-XFN-002`、`SPEC-150` `REL-REC-007`）。既存Caseがunresolvedかresolvedかを問わない（`REL-AUTH-009` のresolveとの競合を含む）。`consistency_review_ref` は既存Caseを指す（`OBS-REC-004`）。既存Caseのresolve状態を表す項目は設けない（Caseの行で確認する）。
+- `RESOLVE`: Caseの `resolved_at` を設定した場合（`REL-REC-011`、`REL-REC-012`。`AUTH_PROFILE_RELATION_INCONSISTENT` では `API-ADM-REC-007` と `REL-REC-017`）。resolveの条件を満たさずCaseを変更しなかった場合は出力しない。既にresolvedのCaseへのreplay（`API-ADM-REC-007` の200 existing result）も `resolved_at` を設定しないため出力しない。
+
+**OBS-REC-006:** 値ごとの共通項目を次とする。
+
+| `review_lifecycle_action` | `level` | `result` | `failure_class` |
+|---|---|---|---|
+| `OPEN` | `ERROR` | `SUCCESS` | `CONSISTENCY_FAILURE` |
+| `RECURRENCE` | `ERROR` | `SUCCESS` | `CONSISTENCY_FAILURE` |
+| `DEDUPE` | `ERROR` | `NOOP` | `CONSISTENCY_FAILURE` |
+| `RESOLVE` | `INFO` | `SUCCESS` | `SUCCESS` |
+
+- 本eventの `result` はCaseの記録（lifecycleの変化または既存Caseへの収束）の結果を表し、`failure_class` は記録した不整合の分類を表す。`OPEN` / `RECURRENCE` の `result=SUCCESS` と `failure_class=CONSISTENCY_FAILURE` の組合せはこの定義による（§15の「`result=SUCCESS` では `failure_class=SUCCESS` としてよい」は許可であり、`OPEN` / `RECURRENCE` では `failure_class=SUCCESS` を用いない）。
+- `DEDUPE` は、同じ不整合が続いていることの観測であり、§17の `CONSISTENCY_FAILURE` として `ERROR` とする。`REL-AUTH-009` が既存Caseへの収束をknown idempotent duplicateとして扱うことはDB上の分類（`REL-DB-002`）であり、§17の `INFO`（Conflict Loser / idempotent convergence）には当たらない。
+- 全ての値で、`error_code` はCaseのreason code（`SPEC-150` §43）、`target_type` は `CONSISTENCY_REVIEW`、`target_ref` と `consistency_review_ref` はCaseのPublic Reference（同じ値）とする。Caseのprimary targetは本eventに含めず、Caseの行で確認する。
+- `operation_id`、`operation_execution_id`、`request_id` は、Caseを記録したoperationのもの（§8、§9）とする。`RESOLVE` は、resolveしたRecoveryの `recovery_execution_id` を持つ（§13）。
+- 本eventはoperation終了eventではなく、`http.request.completed` 等のoperation終了eventを置き換えない。本eventはApplication Logであり、§37が要求するAudit Eventを置き換えない（`OBS-GEN-004`）。§48により全ての値をsamplingしない。
+
+**OBS-REC-007:** 本eventは、Caseの記録が確定した後にだけ、1回の記録または収束につき1件出力する。確定とは、Caseを記録したtransactionのCOMMITの成功を確認したこと、または `UNIQUE(dedupe_key)` の競合（`23505`）でabortした収束では `REL-DB-002` の再読込で既存Caseを確認したことをいう。後者はreasonを問わず適用する（`dedupe_key` の一意制約は全てのreasonのCaseにかかる。`SPEC-100` §43、`SPEC-150` `REL-REC-007`）。
+
+- COMMITの成否が不明な場合（`UNKNOWN_RESULT`、`SPEC-150` `REL-DB-006`）は出力せず、`OBS-DB-004` の `reliability.unknown_result.opened` を出力する。その後の照合で新しいtransactionが既存Caseへ収束した場合は、そのtransactionの `DEDUPE` として出力する。
+- rollbackしてretryしたattemptでは出力しない。retryの後にCOMMITしたattemptの記録だけを出力する。
+- `UNIQUE(dedupe_key)` の競合（`23505`）によりtransactionがabortした収束（`REL-AUTH-009` の経路を含む）では、`REL-DB-002` の再読込で既存Caseを確認した後に `DEDUPE` を出力する。
+
+**OBS-REC-008:** actorは§19.1に従う。
+
+- Business Profileを持たないPrincipal（`API-AUTH-003`）がCaseを記録した場合は、`actor_type=AUTHENTICATED_USER`、`actor_ref` を検証済みAuth Subjectの§11 `r39x/obs/v1/auth-subject` fingerprintとする（§49.1）。Role・Business Profile Public Referenceを推測しない（`OBS-COR-010`）。`OBS_CORRELATION_HMAC_KEY` を利用できない場合は `actor_ref=null` として出力する（§52）。
+- `API-ADM-REC-007` 等のAdministratorによるresolveは、`actor_type=ADMINISTRATOR` とBusiness Profile Public Referenceとする。
+- 本eventに次を含めない: raw Auth Subject（Caseの `auth_subject` 列。`SPEC-100` `DB-XFN-004`、`OBS-SEC-007`）、`dedupe_key`（その一部を含む）とそのHMAC fingerprint（`SPEC-150` `REL-REC-016`、`OBS-COR-005`）、CaseのInternal ID、Caseの `details`。`actor_ref` のfingerprintはrequestを行ったAuth Subjectの§19.1の表現であり、`dedupe_key` の代わりではない。
+- `AUTH_PROFILE_RELATION_INCONSISTENT` の `business_cause_ref` は `null` とする（`dedupe_key` はraw Auth Subjectを含み、§10のsafe referenceにならない）。
+
+**OBS-REC-009:** `SPEC-150` `REL-AUTH-009` で、Profile再selectの0件を観測したattemptが `40001` / `40P01` / `55P03` によりretryされ、再評価で `200` / `201` となった経路には、専用のeventを出力しない。この経路ではCaseがcommitされないため、`consistency_review.lifecycle.changed` も出力しない（`OBS-REC-007`）。観測は§23の `db.transaction.retry_scheduled`（SQLSTATE、`query_name`）と `db.transaction.completed` で足りる（再評価の結果は不整合ではない）。
+
+### 22.2 Security Fail Closed control category
 
 `security.fail_closed.triggered` のcontrol categoryは、field `control_category` に格納する。値は次の有限集合とし、metric `r39x_security_fail_closed_total` の `control` label（§40、§42）にも同じ値を使う。Security Controlの判定内容と拒否の結果は `SPEC-140` が定義する。本節は観測上の分類だけを定義し、新しい拒否条件・HTTP status・error codeを追加しない。
 
@@ -646,7 +691,7 @@ The following application event names are canonical minimum emission points for 
 | `qr_key` | QR keyとprotected token material（`SPEC-140` §55〜§57、`SEC-QR-006`、`SEC-QR-010`） | QR key unavailable、AEAD authentication failure、key rotation未完了によるQR display / rotation / scanのFail Closed |
 | `security_configuration` | Security Configuration validation（`SPEC-140` §85、`SEC-ERR-005`、`SEC-DB-005`） | startup / readinessでの設定不正、required Secretの欠落、Browser / Data API向けroleのprivilege不備等によるnot Ready |
 
-**OBS-SEC-010:** `security.fail_closed.triggered` は §22.1 の `control_category` を必ず持つ。値は、operationを拒否した、または評価を完了できなかったSecurity Controlの値とし、次のとおり1つに決める。
+**OBS-SEC-010:** `security.fail_closed.triggered` は §22.2 の `control_category` を必ず持つ。値は、operationを拒否した、または評価を完了できなかったSecurity Controlの値とし、次のとおり1つに決める。
 
 1. Security Controlが判定して拒否した場合は、その判定を行ったcontrolの値とする。
 2. `SPEC-140` §15 の手順2〜6のcontrol（`authentication`、`email_verification`、`business_profile`、`authorization`）が、その依存先（Auth service、JWKS、Business Database）の障害で評価を完了できない場合は、§15 の順で評価を完了できなかった最初の手順のcontrolの値とする。1回の読取りで複数の手順の情報を取得する実装でも、その読取りの失敗は、評価を完了できなかった最初の手順に帰属させる。
@@ -654,7 +699,7 @@ The following application event names are canonical minimum emission points for 
 
 障害であることは `failure_class`（例: `TEMPORARY_FAILURE`）と `error_code` で区別し、障害専用の `control_category` を作らない。
 
-§22.1 にない値を出力してはならない。新しいSecurity Controlの観測が必要な場合は、本節の改訂を先に行う。Last Administrator protection（§24 `OBS-AUTH-004`）は専用event `authorization.last_admin_protection.triggered` で観測し、本eventの対象に含めない。
+§22.2 にない値を出力してはならない。新しいSecurity Controlの観測が必要な場合は、本節の改訂を先に行う。Last Administrator protection（§24 `OBS-AUTH-004`）は専用event `authorization.last_admin_protection.triggered` で観測し、本eventの対象に含めない。
 
 ## 23. Database observability
 
@@ -780,7 +825,7 @@ ratelimit.decision.completed
 
 段階1のguard counter読取り（`SEC-ABU-021`）は判定ではなく、`ratelimit.decision.completed` も `r39x_rate_limit_decisions_total` も出さない（`allowed` にも数えない）。ただし、読取りでstoreに到達できない場合は `store_unavailable` として数える（requestは `503`）。guardの判定は、構造検査または署名検証に失敗したrequestについて、guardの評価1回につき1件を数える（limit内で記録した場合は `allowed`、limitに達していて `429` の場合は `rejected`）。同時検証slotを取得できず制限枠へ回ること自体は判定ではない（制限枠が尽きて拒否した場合だけ、`concurrency` の `rejected` として数える）。
 
-`ratelimit.decision.completed` は `rejected` と `store_unavailable` のときに出力する。`allowed` はmetricだけで観測し、request単位のlogを出さない。`store_unavailable` の場合は `security.fail_closed.triggered`（`control_category=rate_limit`。§22.1）も出力する。
+`ratelimit.decision.completed` は `rejected` と `store_unavailable` のときに出力する。`allowed` はmetricだけで観測し、request単位のlogを出さない。`store_unavailable` の場合は `security.fail_closed.triggered`（`control_category=rate_limit`。§22.2）も出力する。
 
 **OBS-SEC-007:** counter key、IP、Auth Subject、Email、QR digest、resource referenceをlog field、metric label、trace attributeに出さない。
 **OBS-SEC-008:** `store_unavailable`（`FAILED` / `TEMPORARY_UNAVAILABLE`）は `rejected`（`REJECTED` / `RATE_LIMIT_EXCEEDED`）と別の結果として観測し、sampling dropしない。metric `r39x_rate_limit_decisions_total` の `result` label（`allowed` / `rejected` / `store_unavailable`）は本eventの共通 `result` とは別の有限集合である。
@@ -1368,7 +1413,7 @@ processing_state
 reason_category
 query_name
 status_class
-control        # §22.1 control_category registry
+control        # §22.2 control_category registry
 recovery_kind
 class_id       # SPEC-140 §68 Class ID registry
 instance       # process-local instance id (bounded by live replicas; used only by r39x_rate_limit_store_ready)
@@ -1917,7 +1962,7 @@ Can determine:
 
 Can determine:
 
-- control category（`control_category`。§22.1）
+- control category（`control_category`。§22.2）
 - affected operation
 - service/environment
 - safe reason code
@@ -2052,7 +2097,8 @@ Implementation MUST satisfy all of the following.
 68. Canonical explicit Recovery commands（`API-ADM-REC-003〜007`）および将来Canonical化されるRecovery commandは、同じAudit / Log contractを自動的に継承する。
 69. `INV-010-01〜10` and relevant `FR-*`,`BR-*`,`DI-030-*`,`AR-*`,`PAY-*`,`TQR-*`,`KRK-*`,`DB-*`,`API-*`,`EML-*`,`ADM-*`,`STF-*`,`OPS-*`,`SEC-*`,`REL-*` are traceable through §57–58.
 70. No unresolved implementation-choice placeholder remains in the normative contract.
-71. Every `security.fail_closed.triggered` carries exactly one `control_category` from §22.1, assigned by `OBS-SEC-010`, and `r39x_security_fail_closed_total` uses the same value as its `control` label.
+71. `consistency_review.lifecycle.changed` carries `review_lifecycle_action` (`OPEN`/`RECURRENCE`/`DEDUPE`/`RESOLVE`) with the level, result, failure class, Case reference and actor of `OBS-REC-005`〜`OBS-REC-008`; it is emitted only after the Case transaction's COMMIT is confirmed (or, for a convergence aborted by the `UNIQUE(dedupe_key)` conflict `23505` for any reason code, including `REL-AUTH-009`, after the existing Case is re-read under `REL-DB-002`), never for an unknown COMMIT or an attempt that is rolled back and retried, and never contains a raw Auth Subject, a `dedupe_key` or its fingerprint, the Case `details` or an Internal ID. The `REL-AUTH-009` path that retries to `200`/`201` emits no dedicated event (`OBS-REC-009`).
+72. Every `security.fail_closed.triggered` carries exactly one `control_category` from §22.2, assigned by `OBS-SEC-010`, and `r39x_security_fail_closed_total` uses the same value as its `control` label.
 
 ---
 
@@ -2071,15 +2117,25 @@ Implementation MUST satisfy all of the following.
 
 Canonical化済みのRecovery command（`API-ADM-REC-003〜007`）は、本書の `OBS-AUD-011`、`OBS-AUD-012`、`OBS-REC-*`、Correlation、Metric、Alert contractをそのexact Operation IDへ適用する。SPEC-160側でgeneric Recovery APIを追加しない。
 
-### UCR-160-001 — INCORPORATED（v2.5.0）
+### UCR-160-001 — INCORPORATED（v2.6.0）
 
 - 対象: SPEC-160
 - 現在の仕様（改訂前）: §22 は `security.fail_closed.triggered` に「control category」を要求し、§40 はmetric label `control` をbounded registryに限るとしていた。しかし値として定めていたのは §24.1 の `rate_limit` だけで、registryがなかった。Authentication / Authorizationの拒否、Origin / CSRF、Webhook signature、QR key、Security Configurationで出す本eventのcontrol categoryは未定義だった。
-- 要求する変更: §22.1 にcontrol categoryの有限集合（`authentication`、`email_verification`、`business_profile`、`authorization`、`request_origin`、`rate_limit`、`webhook_signature`、`qr_key`、`security_configuration`）と、値の決め方（`OBS-SEC-010`）を定める。field名は `control_category` とし、metric `r39x_security_fail_closed_total` の `control` labelにも同じ値を使う。
+- 要求する変更: §22.2 にcontrol categoryの有限集合（`authentication`、`email_verification`、`business_profile`、`authorization`、`request_origin`、`rate_limit`、`webhook_signature`、`qr_key`、`security_configuration`）と、値の決め方（`OBS-SEC-010`）を定める。field名は `control_category` とし、metric `r39x_security_fail_closed_total` の `control` labelにも同じ値を使う。
 - 理由: PR #109（`API-PUR-ELG-001`）のレビューで、Profile未解決の `409` を含むAuthentication / Authorizationの拒否のlogにcontrol categoryがないと指摘された。値が仕様にないため、実装は値を推測できなかった。§56.10 の調査（control categoryの特定）と、§40 のbounded labelを成立させるには、有限の値が必要である。
 - 変更しない場合の影響: 実装ごとに異なる文字列がlogとmetric labelに入り、§40 のcardinality boundaryと §56.10 の調査要件を満たせない。Authentication / Authorizationの拒否は、metricでどの手順の拒否かを区別できない。
 - 影響を受ける可能性がある仕様書: SPEC-140（Security Controlの定義元。意味を変えないため改訂しない）、SPEC-110（`API-PUR-ELG-001` の `409`。応答を変えないため改訂しない）、SPEC-170（試験。実装PRでTest Caseを追加する）
-- 反映: 本改訂（v2.5.0）で §22（field名）、§22.1（registryと `OBS-SEC-010`）、§24.1（`rate_limit` の記述）、§40（`control` labelの参照先）、§56.10、§59 の71を変更・追加した。新しい拒否条件、HTTP status、error code、Domain State、API、Capabilityは追加しない。Authentication / Authorizationを手順ごとの4値に分けること、依存先の障害を評価を完了できなかった最初の手順に帰属させること、Webhook等を含む全Security Controlを対象にすることは、利用者の判断による。
+- 反映: 本改訂（v2.6.0）で §22（field名）、§22.2（registryと `OBS-SEC-010`）、§24.1（`rate_limit` の記述）、§40（`control` labelの参照先）、§56.10、§59 の72を変更・追加した。§22.1（UCR-160-002）の後に置くため、節番号を §22.2、§59 の項目を72とした。新しい拒否条件、HTTP status、error code、Domain State、API、Capabilityは追加しない。Authentication / Authorizationを手順ごとの4値に分けること、依存先の障害を評価を完了できなかった最初の手順に帰属させること、Webhook等を含む全Security Controlを対象にすることは、利用者の判断による。
+
+### UCR-160-002 — INCORPORATED（v2.5.0）
+
+- 対象: SPEC-160（§19.1、§22、§59）
+- 現在の仕様（改訂前）: §22は `consistency_review.lifecycle.changed` をopen/dedupe/resolve/recurrenceで出力し、key fieldsに `consistency_review_ref`、`error_code=reason_code`、lifecycle actionを挙げていた。lifecycle actionに当たる項目名・値、各場合のlevel・`result`・`failure_class`、出力時点、Business Profileを持たないPrincipalのactorは定めていなかった。`OBS-REC-004` はdedupeを既存Caseを指すeventとして出力することを求めるが、openとdedupeを区別する項目がなかった。`SPEC-150` `REL-AUTH-009` は「0件の観測をどう記録するかは `SPEC-160` が定める」としていた。
+- 要求する変更（決定）: §22.1を追加し、event固有項目 `review_lifecycle_action`（`OPEN|RECURRENCE|DEDUPE|RESOLVE`）と判定条件（`OBS-REC-005`）、値ごとのlevel・result・failure_classと参照項目（`OBS-REC-006`）、記録の確定後だけの出力（`OBS-REC-007`。COMMITの成功、または `23505` の収束では再読込の後）、actorと含めない値（`OBS-REC-008`）、`REL-AUTH-009` のretryで `200` / `201` になった経路に専用のeventを出さないこと（`OBS-REC-009`）を定める。§19.1のauth-subject fingerprintの適用範囲に本eventを加える。§59に項目71を追加する。
+- 理由: 実装は本eventでopenとdedupeを区別する必要があり（`OBS-REC-004`）、logのschemaはallowlist（§49、`SPEC-170` `TST-OBS-001`）なので、仕様にない項目は出力できない。値・levelを実装が決めると、本書のtaxonomyを実装が定めることになる。項目を§15に加えないのは、§24.1と同じく1つのeventだけの項目であり、`SPEC-170` §55の共通項目の一覧を変えないためである。
+- 変更しない場合の影響: `API-AUTH-003` がCaseを起票しても本eventを出力できず（`OBS-REC-004` 未達）、Consistency Failureが `ERROR` のlogとして観測されない。他のreasonのCaseの起票でも同じ欠落が続く。
+- 影響を受ける可能性がある仕様書: `SPEC-150`（`REL-AUTH-009` の委譲の文。意味が変わらないため改訂しない）、`SPEC-170`（§55の共通項目の一覧は変わらない。`TST-OBS-001` と既存のReview lifecycleのTest要求で足りるため改訂しない。Test Caseは実装PRで追加する）、`SPEC-100` / `SPEC-110`（列・API応答を変えないため改訂しない）。
+- 反映: 本改訂（v2.5.0）で §19.1、§22（表の行、§22.1、`OBS-REC-005`〜`OBS-REC-009`）、§59 項目71を変更・追加した。§15、§17、§48、§56.9は変更しない。新しいState・Operation・Capability・列・metric・alertは追加しない。`operation_id`、`target_type`、`actor_type`、`error_code` は既存の値だけを使う。項目名・値、`DEDUPE` を `ERROR` とすること、Business Profileを持たないPrincipalの `actor_ref` をauth-subject fingerprintとすること、記録の確定後（COMMITの確認後、`23505` の収束では再読込の後）だけ出力すること、`REL-AUTH-009` のretryの経路に専用のeventを出さないことは、プロジェクト所有者の決定による（2026-11-29。`SPEC-000` §8）。
 
 `UCR-180-007`（初期データの対象へGoods・Karaoke Sales Configuration・Exclusive Scope・Karaoke Slotを追加。`SPEC-180 §81`）に伴い、本改訂（v2.4.0）で §20（registryへ `KARAOKE_SALES_CONFIGURATION`・`KARAOKE_EXCLUSIVE_SCOPE` を追加）、§35、§37、`OBS-AUD-014`（Goods InventoryはGoodsのAudit Eventに含める、`EXISTING`・`DEFERRED` の対象はApplication Logだけ）を変更した。作成Operationは追加せず、`audit_event_type`・`actor_type`・`audit_result` は既存のallowlistの値だけを使う。`after_state` の `AVAILABLE` は `SPEC-090 §8.3` の既存のSlot Stateである。
 

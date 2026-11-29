@@ -6,7 +6,7 @@ import {
   type TokenVerifier,
 } from "@off-r39x/auth";
 import type { Context, MiddlewareHandler } from "hono";
-import type { ApiEnvironment } from "../failure.ts";
+import { type ApiEnvironment, ApiFailure } from "../failure.ts";
 import type { PrincipalRateLimitHooks } from "../rate-limit.ts";
 import { type VerifiedIdentity, verifyAccessToken } from "./auth.ts";
 import { securityEvent } from "./request-context.ts";
@@ -51,10 +51,14 @@ export function requirePrincipal(
   verifier: TokenVerifier,
   store: PrincipalStore,
   hooks?: PrincipalRateLimitHooks,
+  options: {
+    /** API-PUR-ELG-001: an unresolved Business Profile answers 409 STATE_CONFLICT instead of 403. */
+    readonly profileMissing?: "STATE_CONFLICT";
+  } = {},
 ): MiddlewareHandler<ApiEnvironment> {
   return async (c, next) => {
     const identity = await authenticateRequest(c, verifier, hooks);
-    await resolveRequestPrincipal(c, identity, store);
+    await resolveRequestPrincipal(c, identity, store, options.profileMissing);
     await next();
   };
 }
@@ -63,6 +67,7 @@ async function resolveRequestPrincipal(
   c: Context<ApiEnvironment>,
   identity: VerifiedIdentity,
   store: PrincipalStore,
+  profileMissing?: "STATE_CONFLICT",
 ): Promise<void> {
   try {
     c.set(
@@ -75,6 +80,9 @@ async function resolveRequestPrincipal(
     recordPrincipalResolved(c);
   } catch (error) {
     recordResolutionFailure(c, error);
+    // `denied` here is only the missing Business Profile (the Capability check is outside this try).
+    if (profileMissing && error instanceof AuthFailure && error.kind === "denied")
+      throw new ApiFailure(profileMissing, { cause: error });
     throw error;
   }
 }

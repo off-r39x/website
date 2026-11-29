@@ -20869,10 +20869,11 @@
         "DEV-API-003",
         "SPEC-110-9",
         "SPEC-110-17",
-        "SPEC-110-19"
+        "SPEC-110-19",
+        "API-PUR-ELG-001"
       ],
       "system_invariant_ids": [],
-      "api_operation_ids": [],
+      "api_operation_ids": ["API-PUR-ELG-001"],
       "db_constraint_names": [],
       "preconditions": "Static import of @off-r39x/api-contract by package name; synthetic UUIDs only; no network, database or environment variables",
       "fixture_ids": [],
@@ -20881,13 +20882,14 @@
       "fault_points": [],
       "expected_http": null,
       "expected_domain_postconditions": [
-        "@off-r39x/api-contract exports exactly announcementRefParamSchema, createPublicReadRpc, createPublicRpc, currentProfileSchema, emptyPublicQuerySchema, errorRetryable, errorSchema, errorStatuses, listDataSchema, listQuerySchema, pageQuery, principalNavigationSchema, provisionCurrentProfileRequestSchema, publicAnnouncementListSchema, publicAnnouncementSchema, publicEntryOfferingListSchema, publicEventSchema, publicFaqListSchema, publicSponsorLogoListSchema, successSchema and updateCurrentProfileRequestSchema at runtime (PR-L2-1a added the two profile schemas, PR-S0-3a added errorRetryable, PR-S0-3b added the three list schemas, PR-L2-1b the provision request schema, PR-L2-3 added the public read builder and its eight schemas)",
-        "ErrorCode, PrincipalNavigation, CurrentProfile, UpdateCurrentProfileRequest and AppType keep their compile-time shapes, including the hc client members self.principal.$get, self.profile.$get, self.profile.$patch and self.profile.provision.$post and (PR-L2-3) public.event.$get, public.faqs.$get, public.announcements.$get, public.announcements[\":announcement_ref\"].$get, public[\"entry-offerings\"].$get and public[\"sponsor-logos\"].$get (enforced by pnpm typecheck)",
+        "@off-r39x/api-contract exports exactly announcementRefParamSchema, createPublicReadRpc, createPublicRpc, currentProfileSchema, emptyPublicQuerySchema, errorRetryable, errorSchema, errorStatuses, listDataSchema, listQuerySchema, pageQuery, principalNavigationSchema, provisionCurrentProfileRequestSchema, publicAnnouncementListSchema, publicAnnouncementSchema, publicEntryOfferingListSchema, publicEventSchema, publicFaqListSchema, publicSponsorLogoListSchema, successSchema and updateCurrentProfileRequestSchema at runtime, plus (PR-GK-4) goodsRefParamSchema, publicGoodsSchema and publicGoodsListSchema and (PR-L1-2b) createSelfOrdersRpc, purchaseEligibilityRequestSchema and purchaseEligibilityResponseSchema (27 in all) (PR-L2-1a added the two profile schemas, PR-S0-3a added errorRetryable, PR-S0-3b added the three list schemas, PR-L2-1b the provision request schema, PR-L2-3 added the public read builder and its eight schemas)",
+        "ErrorCode, PrincipalNavigation, CurrentProfile, UpdateCurrentProfileRequest and AppType keep their compile-time shapes, including the hc client members self.principal.$get, self.profile.$get, self.profile.$patch and self.profile.provision.$post and (PR-L2-3) public.event.$get, public.faqs.$get, public.announcements.$get, public.announcements[\":announcement_ref\"].$get, public[\"entry-offerings\"].$get and public[\"sponsor-logos\"].$get and (PR-L1-2b) self.purchases.eligibility.$post (enforced by pnpm typecheck)",
         "createPublicRpc registers only GET /api/v1/self/principal, GET /api/v1/self/profile, PATCH /api/v1/self/profile and POST /api/v1/self/profile/provision (guard, body validator and handler entries) and answers them with the data/meta envelope built from the injected principal, profile and request ID (provision: 201 when created, 200 otherwise); a principal or profile with an extra key, or a profile updated_at without milliseconds, is rejected by the strict schema with 500; POST and PUT on the profile path, GET and PATCH on the provision path and other paths are not registered",
         "createPublicReadRpc registers only GET on the six public read paths (a guard, a query validator and a handler entry each, in the order API-PUB-001, 002, 003, 004, 005, 012), answers each with the data/meta envelope built from the injected loader, answers no other method (404 from the builder alone) and fails closed (500, no data) for a request_id that is not a canonical UUID",
         "Every route of createPublicRpc validates the whole success envelope with successSchema: a request_id that is not a UUID, an upper-case UUID or empty makes GET principal, GET profile, PATCH profile and POST profile/provision answer 500 with no data",
         "An upper- or mixed-case profile_ref from the principal or the profile dependency makes the four routes answer 500 without the reference",
-        "A request_id or profile_ref that is the nil UUID or the max UUID makes GET principal, GET profile, PATCH profile and POST profile/provision answer 500 without the value"
+        "A request_id or profile_ref that is the nil UUID or the max UUID makes GET principal, GET profile, PATCH profile and POST profile/provision answer 500 without the value",
+        "createSelfOrdersRpc registers only POST /api/v1/self/purchases/eligibility (guard, body validator and handler entries), answers it with the data/meta envelope built from the injected loader, answers no other method or path (404 from the builder alone) and fails closed (500, no data) for an extra item key, an unordered reason list, a purchasable item with a reason, no item, or a request_id that is not a canonical UUID"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -22311,11 +22313,7 @@
       "test_case_id": "TC-TST-OBS-001-001",
       "level": "API",
       "suite": "api",
-      "upstream_rule_ids": [
-        "TST-OBS-001",
-        "SPEC-160-15",
-        "OBS-LOG-006"
-      ],
+      "upstream_rule_ids": ["TST-OBS-001", "SPEC-160-15", "OBS-LOG-006"],
       "system_invariant_ids": [],
       "api_operation_ids": [
         "API-AUTH-001",
@@ -22327,7 +22325,8 @@
         "API-PUB-003",
         "API-PUB-004",
         "API-PUB-005",
-        "API-PUB-012"
+        "API-PUB-012",
+        "API-PUR-ELG-001"
       ],
       "db_constraint_names": [],
       "preconditions": "Synthetic full harness with a recording logger; all SPEC-110 section 23.1 auth routes through a stub transport",
@@ -22335,22 +22334,13 @@
       "clock_instant": null,
       "concurrency_seed": null,
       "fault_points": [],
-      "expected_http": [
-        200,
-        400,
-        401,
-        404,
-        405,
-        503
-      ],
+      "expected_http": [200, 400, 401, 404, 405, 503],
       "expected_domain_postconditions": [
-        "Each request emits exactly one http.request.completed record, last; http_route is one of the 26 registered templates (2 health, the 6 public read routes, the principal route, the profile route, the profile provision route and 15 auth routes) or '/' otherwise, with the recorded key set, method, status, level and result"
+        "Each request emits exactly one http.request.completed record, last; http_route is one of the 29 registered templates (2 health, the 8 public read routes, the principal route, the profile route, the profile provision route, the purchase eligibility route and 15 auth routes) or '/' otherwise, with the recorded key set, method, status, level and result"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
-      "expected_observability": [
-        "http.request.completed"
-      ],
+      "expected_observability": ["http.request.completed"],
       "sensitivity_class": "synthetic",
       "critical": false
     },
@@ -22455,12 +22445,7 @@
       "test_case_id": "TC-DEV-API-002-002",
       "level": "API",
       "suite": "api",
-      "upstream_rule_ids": [
-        "DEV-API-002",
-        "DEV-RLM-005",
-        "SPEC-110-14",
-        "SPEC-110-15"
-      ],
+      "upstream_rule_ids": ["DEV-API-002", "DEV-RLM-005", "SPEC-110-14", "SPEC-110-15"],
       "system_invariant_ids": [],
       "api_operation_ids": [
         "API-AUTH-001",
@@ -22472,7 +22457,8 @@
         "API-PUB-003",
         "API-PUB-004",
         "API-PUB-005",
-        "API-PUB-012"
+        "API-PUB-012",
+        "API-PUR-ELG-001"
       ],
       "db_constraint_names": [],
       "preconditions": "Static import of apps/api/src/api/app.ts; minimal createApp and createApp with a stub auth proxy and in-memory rate limit",
@@ -22483,7 +22469,7 @@
       "expected_http": null,
       "expected_domain_postconditions": [
         "app.ts exports exactly ApiFailure, createApp, requireCapability, requirePrincipal and requireVerifiedEmail at runtime and keeps its type exports",
-        "The ordered (method, path) list of createApp().routes for both configurations equals the list recorded before the split plus the PR-L2-1a profile entries (GET guard and handler, PATCH guard, body validator and handler), the PR-L2-1b provision entries (POST guard, body validator and handler) and the PR-L2-3 public read entries (GET guard, query validator and handler for each of the six public paths, mounted first); no staff, admin or webhook path, no public path but the six public read paths and no self path other than /api/v1/self/principal, /api/v1/self/profile and /api/v1/self/profile/provision is mounted"
+        "The ordered (method, path) list of createApp().routes for both configurations equals the list recorded before the split plus the PR-L2-1a profile entries (GET guard and handler, PATCH guard, body validator and handler), the PR-L2-1b provision entries (POST guard, body validator and handler), the PR-L1-2b purchase eligibility entries (POST guard, body validator and handler, mounted after the profile routes) and the PR-L2-3 public read entries (GET guard, query validator and handler for each of the six public paths, mounted first) and the PR-GK-4 Goods public read entries (the two Goods paths, after API-PUB-012); no staff, admin or webhook path, no public path but the eight public read paths and no self path other than /api/v1/self/principal, /api/v1/self/profile, /api/v1/self/profile/provision and /api/v1/self/purchases/eligibility is mounted"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -30365,6 +30351,68 @@
       "critical": true
     },
     {
+      "test_case_id": "TC-SEC-ERR-003-001",
+      "level": "Security",
+      "suite": "security",
+      "upstream_rule_ids": [
+        "SEC-ERR-003",
+        "SEC-ERR-001",
+        "DEV-API-011",
+        "DEV-TS-013",
+        "OBS-LOG-005"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "A harness-only route on a test app throws synthetic non-Error values (Issue #63); synthetic markers only",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": ["synthetic_non_error_throw"],
+      "expected_http": [500],
+      "expected_domain_postconditions": [
+        "A non-Error value (string, plain object with a pg-style SQLSTATE, bigint, bigint-carrying object, null, undefined) thrown by a route answers the exact fixed 500 INTERNAL_ERROR envelope whose request_id equals X-Request-Id, with Cache-Control no-store, the secure headers and the exact-origin CORS header; neither the body, the headers nor any log line contains the markers, SQLSTATE or internal ids"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "http.request.completed is recorded once with http_status 500, the same request_id and its fixed key set, and shows no marker"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-SEC-ERR-003-002",
+      "level": "Security",
+      "suite": "security",
+      "upstream_rule_ids": [
+        "SEC-ERR-003",
+        "SEC-ERR-001",
+        "DEV-API-011",
+        "DEV-TS-013",
+        "OBS-LOG-005"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "A harness-only middleware on a test app throws synthetic non-Error values (Issue #63); synthetic markers only",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": ["synthetic_non_error_throw"],
+      "expected_http": [500],
+      "expected_domain_postconditions": [
+        "A non-Error value (string, plain object with a pg-style SQLSTATE, bigint, bigint-carrying object, null, undefined) thrown by a middleware answers the exact fixed 500 INTERNAL_ERROR envelope whose request_id equals X-Request-Id, with Cache-Control no-store, the secure headers and the exact-origin CORS header; neither the body, the headers nor any log line contains the markers, SQLSTATE or internal ids"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "http.request.completed is recorded once with http_status 500, the same request_id and its fixed key set, and shows no marker"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
       "test_case_id": "TC-DEV-API-010-002",
       "level": "DB",
       "suite": "db",
@@ -36886,6 +36934,294 @@
       "expected_observability": [],
       "sensitivity_class": "synthetic",
       "critical": true
+    },
+    {
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-PUR-ELG-001"],
+      "db_constraint_names": [],
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "The request is a strict { items } object of 1 to 50 strict items { kind, target_ref, requested_quantity }; a count of 1 and of 50 is accepted and 0 and 51 are refused",
+        "ENTRY and GOODS quantities 1 and 2147483647 are accepted; 0, a negative, a fraction, 2147483648, a string, null and NaN are refused; a KARAOKE quantity is exactly 1",
+        "An upper-case target_ref is accepted and parsed to lower case; the nil UUID, the max UUID, a surrounding space, braces, a URN prefix, a version digit 0, a variant digit c, a hyphenless value and a non-string are refused",
+        "An unknown kind, an unknown field at either level (profile_ref, customer_profile_id, auth_subject, unit_price, owner included) and a missing field are refused; a duplicate (kind, lower-cased target_ref) is refused while the same ref under another kind is accepted"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false,
+      "test_case_id": "TC-API-005-201",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "TST-API-005",
+        "API-PUR-ELG-001",
+        "SPEC-110-9",
+        "SPEC-110-54",
+        "DEV-API-003"
+      ],
+      "preconditions": "Static import of @off-r39x/api-contract by package name (purchaseEligibilityRequestSchema); synthetic UUIDs only; no clock, network or database"
+    },
+    {
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-PUR-ELG-001"],
+      "db_constraint_names": [],
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "An item is a strict { kind, target_ref, purchasable, reasons, max_purchasable_quantity }; a counter, a limit, an own count, an Internal ID or a Profile reference as an extra key (item or top level) and a missing key are refused",
+        "reasons are the nine SPEC-110 codes, in their order, without duplicates; an unknown code, a duplicate and a wrong order are refused; purchasable is true exactly when reasons is empty; NOT_PUBLIC_OR_NOT_FOUND is refused together with another reason",
+        "max_purchasable_quantity is an integer from 0 to 2147483647 (a KARAOKE item 0 or 1); target_ref is a lower-case canonical UUID; items has 1 to 50 entries",
+        "max_purchasable_quantity is 0 on an item whose reasons include NOT_PUBLIC_OR_NOT_FOUND, SALES_NOT_STARTED, SALES_CLOSED, SALES_STOPPED, SOLD_OUT, SLOT_UNAVAILABLE or PAYMENT_WINDOW_TOO_SHORT (a 1 is refused, also beside other reasons, on any kind and in any item); INSUFFICIENT_QUANTITY and PURCHASE_LIMIT_EXCEEDED still allow a positive maximum",
+        "A purchasable item with a maximum of 0 is refused (a requested quantity is at least 1 and within the maximum); 1 or more is accepted"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false,
+      "test_case_id": "TC-API-005-202",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": ["TST-API-005", "API-PUR-ELG-001", "DEV-API-003", "SPEC-110-55"],
+      "preconditions": "Static import of @off-r39x/api-contract by package name (purchaseEligibilityResponseSchema); synthetic UUIDs only; no clock, network or database"
+    },
+    {
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-PUR-ELG-001"],
+      "db_constraint_names": [],
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": ["FP.DB.INSIDE_STATEMENT"],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "The store is read exactly once with the verified subject and the refs split by kind (empty arrays for the others); the result keeps the input order across kinds; a ref with no row (unknown, or of another kind) is NOT_PUBLIC_OR_NOT_FOUND with a maximum of 0; every item has the five fields only",
+        "With no kind mounted every existing target has SALES_STOPPED and a maximum of 0 (UCR-110-004); the flag is per kind; with a kind mounted an in-period ENABLED target with stock is purchasable with max = min(remaining, limit - own held - own committed) (Goods through its Inventory, Karaoke 0 or 1)",
+        "The database period flags and the Sale Control State remain reasons when mounted; the Purchase Limit counts the Profile's own HELD / COMMITTED (Karaoke: ACTIVE Holds and confirmed Reservations) and another Profile's consumption acts only through the counters",
+        "A store that is unavailable, a missing Profile and a Goods row without an Inventory row are database_unavailable, profile_missing and undeterminable (no item of any kind is returned); a store that throws makes the service throw",
+        "Every result of the service, over ENTRY, GOODS and KARAOKE rows that produce each reason (mounted and not, requested 1 to 3, every Slot state and payment window), is accepted by purchaseEligibilityResponseSchema, so the max-is-0 refinement refuses no correct answer"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false,
+      "test_case_id": "TC-API-005-203",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": ["TST-API-005", "API-PUR-ELG-001", "BR-SAL-005", "BR-SAL-006"],
+      "preconditions": "evaluateOwnPurchaseEligibility (apps/api service) with a recording stub store and an injected mount flag per kind; the judgement is packages/domain's evaluatePurchaseEligibility; no clock, no database, no HTTP"
+    },
+    {
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-PUR-ELG-001"],
+      "db_constraint_names": [],
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": ["FP.DB.INSIDE_STATEMENT"],
+      "expected_http": [200, 400, 401, 403, 405, 409, 413, 415, 500, 503],
+      "expected_domain_postconditions": [
+        "200 is { data: { items }, meta: { request_id } } in the input order with target_ref in lower case and X-Request-Id equal to meta.request_id; the store is read once with the verified subject; Staff and Administrator are asked as themselves; an Idempotency-Key is not used (two requests, two reads, no replay)",
+        "Order of checks: no token and an invalid token are 401, an unverified Email is 403 EMAIL_VERIFICATION_REQUIRED (the Profile is not looked at), a verified Email with no Business Profile is 409 STATE_CONFLICT (details null, not retryable, nothing provisioned, security event BUSINESS_PROFILE_UNRESOLVED recorded), an inconsistent directory row is 409 CONSISTENCY_REVIEW_REQUIRED; each is decided before the body and before the store",
+        "A Guest's invalid body is 401, an authenticated invalid body is 400 VALIDATION_FAILED (details null); a malformed or duplicate-key body is 400 MALFORMED_REQUEST, a wrong media type 415, a body above 64 KiB 413; client authority fields are 400; none reads the store",
+        "A missing dependency is 503 TEMPORARY_UNAVAILABLE before the Principal source; an unavailable store is 503 DATABASE_TEMPORARY_FAILURE (retryable); a Profile missing at the store is 409 STATE_CONFLICT; a Goods row without Inventory is 503 TEMPORARY_UNAVAILABLE for the whole request; a throwing store is 500 INTERNAL_ERROR; none has a data member",
+        "Origin and Fetch Metadata are those of a reference Operation (SEC-API-029, SPEC-140 §29.2): a valid Bearer request with no Origin is 200; authentication, Principal, Profile and body checks still apply without an Origin; an Origin that is not the configured one is 403 AUTHORIZATION_DENIED before authentication with no Principal or store read; Sec-Fetch-Site is not checked (cross-site with the configured Origin, or with no Origin, is 200); PATCH /api/v1/self/profile and POST /api/v1/self/profile/provision with no Origin remain 403 AUTHORIZATION_DENIED",
+        "PUT, PATCH and DELETE on the eligibility path with no Origin are 405 METHOD_NOT_ALLOWED with Allow: POST and no store read (no state-changing Operation is on the path); a mismatched Origin is still 403",
+        "A read that reached statement_timeout (SQLSTATE 57014) is 503 DATABASE_TEMPORARY_FAILURE (retryable) with no data, not 500 (API-PUR-ELG-001 Safety; user decision 2026-11-29)"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "http.request.completed with operation_id API-PUR-ELG-001 and one authorization.decision.completed",
+        "auth.business_profile_resolution.completed with BUSINESS_PROFILE_UNRESOLVED for the unresolved Profile",
+        "Exactly one security.fail_closed.triggered (ERROR, FAILED, is_retry false, error_code STATE_CONFLICT, failure_class SECURITY_FAILURE, request_id and operation_id API-PUR-ELG-001) for the unresolved Profile, with no raw subject, token or target_ref in any log"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": false,
+      "test_case_id": "TC-API-005-204",
+      "level": "API",
+      "suite": "api",
+      "upstream_rule_ids": [
+        "TST-API-005",
+        "API-PUR-ELG-001",
+        "SPEC-110-24",
+        "SPEC-110-51",
+        "API-IDM-003",
+        "AR-ROLE-011",
+        "TST-GEN-002"
+      ],
+      "preconditions": "createApp with a stub Principal source, a recording purchaseEligibility store (no database), the in-memory rate limit and the real route registry; a recording logger"
+    },
+    {
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-PUR-ELG-001"],
+      "db_constraint_names": [],
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": ["FP.RATELIMIT.STORE_UNAVAILABLE"],
+      "expected_http": [200, 404, 405, 429, 503],
+      "expected_domain_postconditions": [
+        "ROUTES registers POST /api/v1/self/purchases/eligibility exactly once, as API-PUR-ELG-001 in class self_read, and registers none of API-PUR-ENTRY-001, API-PUR-CART-001, API-PUR-GDS-001 and API-PUR-KRK-001",
+        "POST /api/v1/self/purchases/entry, /cart, /goods and /karaoke are 404 RESOURCE_NOT_FOUND without reading the store; GET on the eligibility path is 405 with Allow: POST",
+        "With the real registry every existing ENTRY, GOODS and KARAOKE target (in period, ENABLED, in stock, Slot AVAILABLE) is purchasable false with SALES_STOPPED and a maximum of 0; a missing ref is NOT_PUBLIC_OR_NOT_FOUND only",
+        "Stage 1 evaluates the self_read IP rule (240 per 60 s) and Stage 2 the subject burst 30 per 10 s and sustained 120 per 60 s; each limit is 429 RATE_LIMIT_EXCEEDED with an integer Retry-After and an unavailable rate limit store is 503 TEMPORARY_UNAVAILABLE without Retry-After; none reads the purchase store"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "http.request.completed with operation_id API-PUR-ELG-001 for the Stage 1 refusal"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": false,
+      "test_case_id": "TC-API-005-205",
+      "level": "API",
+      "suite": "api",
+      "upstream_rule_ids": [
+        "TST-API-005",
+        "API-PUR-ELG-001",
+        "API-RLC-001",
+        "ACC-GEN-029",
+        "SEC-ABU-017"
+      ],
+      "preconditions": "createApp with a stub Principal source, a recording purchaseEligibility store, the real route registry and the in-memory rate limit with per-class overrides and the DI store fault"
+    },
+    {
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-PUR-ELG-001"],
+      "db_constraint_names": [],
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": ["FP.DB.INSIDE_STATEMENT", "FP.RATELIMIT.STORE_UNAVAILABLE"],
+      "expected_http": [200, 400, 401, 403, 404, 405, 409, 413, 415, 429, 500, 503],
+      "expected_domain_postconditions": [
+        "Every response of POST /api/v1/self/purchases/eligibility carries Cache-Control: private, no-store: 200, 400 (validation and malformed), 401, 403, 409, 413, 415, the Stage 1 and Stage 2 429, the rate limit 503, the missing-dependency, database, undeterminable and drain 503, the Host mismatch 400 and the 500",
+        "Other Operations (principal, profile, public event) and the non-Operation responses (an unregistered path 404, the GET 405 on the eligibility path) keep Cache-Control: no-store"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false,
+      "test_case_id": "TC-API-005-206",
+      "level": "API",
+      "suite": "api",
+      "upstream_rule_ids": ["TST-API-005", "API-PUR-ELG-001", "SEC-API-029", "SPEC-110-21"],
+      "preconditions": "createApp with a stub Principal source, a recording purchaseEligibility store, the in-memory rate limit, the drain switch and an allowed Host list"
+    },
+    {
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-PUR-ELG-001"],
+      "db_constraint_names": [],
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": ["FP.DB.BEFORE_TRANSACTION"],
+      "expected_http": [200, 400, 409, 503],
+      "expected_domain_postconditions": [
+        "Own HELD + COMMITTED at the Purchase Limit (also under a canceled Order) is PURCHASE_LIMIT_EXCEEDED; another Profile's HELD acts through the counters only (SOLD_OUT / INSUFFICIENT_QUANTITY, never PURCHASE_LIMIT_EXCEEDED); asked as the other Profile the answer differs only by that Profile's own counts and carries no count, reference or subject",
+        "The answer is an instant judgement: after another Profile takes the remaining stock the next answer has SOLD_OUT",
+        "With the real registry ENTRY, GOODS and KARAOKE rows in period, ENABLED, in stock and AVAILABLE are SALES_STOPPED with a maximum of 0 and the response is private, no-store; a missing ref is NOT_PUBLIC_OR_NOT_FOUND only",
+        "An unreachable database is 503 DATABASE_TEMPORARY_FAILURE (retryable); a Goods row whose Inventory row is gone makes the whole request 503 TEMPORARY_UNAVAILABLE with no data; a Principal-named Profile that the table lacks is 409 STATE_CONFLICT and is not created"
+      ],
+      "expected_db_postconditions": [
+        "Every table of the app schema has the same content (md5 over every row text) after answered, refused and failed requests, with and without an Idempotency-Key; app.idempotency_records stays empty; app.business_profiles gains no row after an unresolved Profile",
+        "With every table the read touches held in EXCLUSIVE MODE by another session the answer is 200 and prompt: no row lock and no write is attempted"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true,
+      "test_case_id": "TC-API-005-208",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "TST-API-005",
+        "API-PUR-ELG-001",
+        "SEC-API-029",
+        "API-IDM-003",
+        "BR-SAL-005",
+        "BR-SAL-006",
+        "DB-ENT-003",
+        "DEV-DB-008",
+        "TST-GEN-004"
+      ],
+      "preconditions": "Real PostgreSQL 17 (TEST_DATABASE_URL, TEST_DATABASE_CA, own database per file); migrations applied; synthetic rows inserted by the setup identity; reads run as app_api_runtime over verified TLS; fails, never skips, without the settings; createApp with createPurchaseEligibilityRepository on the runtime role, a stub Principal source and the in-memory rate limit; the runtime role's SELECT on the six consumption tables (orders, entry_sales_allocations, goods_order_items, goods_sales_allocations, karaoke_holds, karaoke_reservations) is granted by migration 0011 (the separate permission PR, OI-1); instants are taken from the database clock (dbNow), not the test machine's"
+    },
+    {
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-PUR-ELG-001"],
+      "db_constraint_names": [],
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": ["FP.DB.INSIDE_STATEMENT"],
+      "expected_http": [200, 400, 401, 403, 409, 503],
+      "expected_domain_postconditions": [
+        "profile_ref, customer_profile_id, auth_subject, unit_price and owner in the body (top level or item) are 400 VALIDATION_FAILED without a store read; the store is only called with the verified subject whatever the query and headers say, also for Staff and Administrator",
+        "An item has the five allowlisted keys only: no counter, capacity, limit, own count, Internal ID or other Profile's data, also when the store row carries extra fields; the answer for a busy counter has the same shape",
+        "Errors 409, 400 and 503 have details null; 200, 401 and 409 are private, no-store without Etag, Last-Modified or Expires",
+        "An Origin that is not the configured one (a foreign host, the string null, another scheme) is 403 AUTHORIZATION_DENIED with details null and no Access-Control-Allow-Origin; neither the Principal source nor the store is called"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "Completion logs and the security event of a 200, 400, 409, 503 and 500 contain no target_ref, quantity, reason code, Auth Subject, token or store error text; the completion record has the Operation ID and no body-derived field"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true,
+      "test_case_id": "TC-API-005-209",
+      "level": "Security",
+      "suite": "security",
+      "upstream_rule_ids": [
+        "TST-API-005",
+        "API-PUR-ELG-001",
+        "SEC-API-029",
+        "SPEC-110-53",
+        "SPEC-110-55",
+        "DEV-RLM-007"
+      ],
+      "preconditions": "createApp with a stub Principal source, a recording purchaseEligibility store (no database), the in-memory rate limit and a recording logger; markers for the targets, the subject, the token, a quantity and another Profile"
+    },
+    {
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-PUR-ELG-001"],
+      "db_constraint_names": [],
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [200],
+      "expected_domain_postconditions": [
+        "Every seeded Goods and every seeded Karaoke Slot, asked in POSTs of at most 50 items each, are purchasable false with SALES_STOPPED among their reasons and a maximum of 0, in the input order"
+      ],
+      "expected_db_postconditions": ["The seeded rows are only read"],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false,
+      "test_case_id": "TC-TST-SEED-001-008",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "TST-SEED-001",
+        "API-PUR-ELG-001",
+        "DB-SEED-004",
+        "UCR-180-007",
+        "TST-GEN-004"
+      ],
+      "preconditions": "Real PostgreSQL 17 (TEST_DATABASE_URL, TEST_DATABASE_CA, own database per file); migrations applied; synthetic rows inserted by the setup identity; reads run as app_api_runtime over verified TLS; fails, never skips, without the settings; seedInitialData with a complete synthetic input (2 Goods, 1 Sales Configuration, 2 Scopes, 3 one-hour windows), a Business Profile row, then createApp with the real route registry and createPurchaseEligibilityRepository on the runtime role; the runtime role's SELECT on the six consumption tables (orders, entry_sales_allocations, goods_order_items, goods_sales_allocations, karaoke_holds, karaoke_reservations) is granted by migration 0011 (the separate permission PR, OI-1)"
     }
   ]
 }

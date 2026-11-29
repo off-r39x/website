@@ -19,7 +19,7 @@ export const emptyPublicQuerySchema = z.strictObject({});
  * the lower-case canonical form. Anything else, including surrounding spaces, the nil UUID and the max
  * UUID, is refused before any read. Shared by API-PUB-004 and API-PUB-011 (and the Karaoke Slot ref).
  */
-const publicRefParamSchema = z
+export const publicRefParamSchema = z
   .string()
   .regex(/^[0-9A-Fa-f-]{36}$/)
   .transform((value) => value.toLowerCase())

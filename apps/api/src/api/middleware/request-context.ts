@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { createLogger, LogEvent } from "@off-r39x/observability";
 import type { Context, MiddlewareHandler } from "hono";
 import { actorContext } from "../actor-context.ts";
+import { cacheControlFor } from "../cache-control.ts";
 import type { ApiEnvironment } from "../failure.ts";
 import { LOGGED_ROUTE_TEMPLATES } from "../routes.ts";
 
@@ -33,7 +34,7 @@ export function requestContextMiddleware(dependencies: {
     c.set("authorizationConfirmed", false);
     c.set("provisioningSubject", undefined);
     c.header("X-Request-Id", c.get("requestId"));
-    c.header("Cache-Control", "no-store");
+    c.header("Cache-Control", cacheControlFor(c));
     await next();
     dependencies.logger?.log({
       event_name: "http.request.completed",
