@@ -856,7 +856,7 @@ Required observations:
 
 **OBS-PAY-006:** 購入開始Operationは、Transaction A（`SPEC-110` §28・§29）の結果がOrderを示す場合に、本eventを要求ごとに1件出力する。Orderを示す結果は、新規作成、replay（`SPEC-110` §18.1）、既存Orderへの収束（`SPEC-110` §52）の3つである。出力の時点は、Transaction AのCOMMITの成功を確認した後（書込みを伴わない場合はTransaction Aの終了後）とし、Transactionの中では出力しない。また、後続のどの処理（`SPEC-110` §29の手順1以降、Karaokeの支払期限の検証を含む）よりも前に出力する。Orderを示さない結果（不成立。Cartの `item_failures` を含む。`409 IDEMPOTENCY_KEY_REUSED`、DB障害、COMMIT不明）では出力しない。
 
-**OBS-PAY-007:** 本eventは§15の共通項目だけを使い、event固有項目を追加しない。値は次のとおりとし、表にない§15の任意項目（`transport_idempotency_fp`、`error_code`、`duration_ms`、`attempt_number`、Provider・HTTP・DBの項目、`consistency_review_ref`、`recovery_execution_id` など）は出力しない。
+**OBS-PAY-007:** 本eventは§15の共通項目だけを使い、event固有項目を追加しない。値は次のとおりとする。表にない§15の任意項目のうち、event単位の項目（`transport_idempotency_fp`、`error_code`、`duration_ms`、`attempt_number`、Provider・HTTP・DBの項目、`consistency_review_ref`、`recovery_execution_id` など）は出力しない。process単位の `deployment_ref` は、他のeventと同じく出力してよい。
 
 | Field | Value |
 |---|---|
@@ -867,9 +867,9 @@ Required observations:
 | `actor_type` / `actor_ref` | 認可確認の後の解決済みのActor（§19） |
 | `is_retry` | `false`。本eventは要求単位であり、Transaction Aの内部retryの後のCOMMITでも、Clientの再送（replay）でも `false` とする |
 
-`purchase_cause_key` は、serverが導出して永続化するBusiness CauseのUUIDである。APIの入力にならず、replayの手段にもならないため、§10のsafeな既存UUIDとして記録する。新規作成・replay・既存Orderへの収束の区別は本eventに含めない。区別が必要な場合は、OrderとIdempotency記録（`SPEC-100` §16・§43.1）で確かめる。Checkout Attempt、Stripe Checkout Session ID、Checkout URL、明細、数量、金額、Idempotency-Keyのraw値、key digestとrequest digest（`SPEC-110` `API-IDM-005`）を含めない。
+`purchase_cause_key` は、serverが導出して永続化するBusiness CauseのUUIDである。APIの入力にならず、replayの手段にもならないため、§10のsafeな既存UUIDとして記録する。新規作成・replay・既存Orderへの収束の区別は本eventに含めない。区別が必要な場合は、Idempotency記録の保持期間（`SPEC-110` `API-IDM-008`）内で、OrderとIdempotency記録（`SPEC-100` §16・§43.1）で確かめる。Checkout Attempt、Stripe Checkout Session ID、Checkout URL、明細、数量、金額、Idempotency-Keyのraw値、key digestとrequest digest（`SPEC-110` `API-IDM-005`）を含めない。
 
-**OBS-PAY-008:** 本eventはoperation終了eventではなく、`http.request.completed` を置き換えない。§21の組は、`request_id` / `operation_execution_id` で本eventと結合して得る。本eventは§48の normal successful API mutation に当たり、replayと既存Orderへの収束を含めてsamplingしない。本eventの書込みが失敗しても、購入開始の応答とCheckoutの開始を変えない。Orderは確定済みであり、logの失敗でBusiness invariantを弱めない（§59 項目62）。
+**OBS-PAY-008:** 本eventはoperation終了eventではなく、`http.request.completed` を置き換えない。§21の組は、`request_id` / `operation_execution_id` で本eventと結合して得る。§48の区分にかかわらず、本eventはreplayと既存Orderへの収束を含めてsamplingしない。本eventの書込みが失敗しても、購入開始の応答とCheckoutの開始を変えない。Orderは確定済みであり、logの失敗でBusiness invariantを弱めない（§59 項目62）。
 
 ## 26. Ticket / QR / Check-in observability
 
