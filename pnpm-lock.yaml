@@ -127,6 +127,9 @@ importers:
       '@off-r39x/api-contract':
         specifier: workspace:*
         version: link:../../packages/api-contract
+      '@off-r39x/application':
+        specifier: workspace:*
+        version: link:../../packages/application
       '@off-r39x/auth':
         specifier: workspace:*
         version: link:../../packages/auth

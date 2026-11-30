@@ -15,7 +15,11 @@ import { createAdminTicketsRoutes } from "./routes/admin-tickets.ts";
 import { createPublicRoutes, type PublicRouteDependencies } from "./routes/public.ts";
 import { createSelfGoodsRoutes } from "./routes/self-goods.ts";
 import { createSelfKaraokeRoutes } from "./routes/self-karaoke.ts";
-import { createSelfOrdersRoutes, type SelfOrdersRouteDependencies } from "./routes/self-orders.ts";
+import {
+  createEntryPurchaseRoutes,
+  createSelfOrdersRoutes,
+  type SelfOrdersRouteDependencies,
+} from "./routes/self-orders.ts";
 import {
   createSelfProfileRoutes,
   type SelfProfileRouteDependencies,
@@ -35,6 +39,8 @@ export function mountRpcRoutes(
   app.route("/", createPublicRoutes(dependencies));
   app.route("/", createSelfProfileRoutes(dependencies));
   app.route("/", createSelfOrdersRoutes(dependencies));
+  // API-PUR-ENTRY-001 exists only with a purchase start dependency (the registry has it under the same condition).
+  if (dependencies.app.purchaseStart) app.route("/", createEntryPurchaseRoutes(dependencies));
   app.route("/", createSelfTicketsRoutes());
   app.route("/", createSelfKaraokeRoutes());
   app.route("/", createSelfGoodsRoutes());

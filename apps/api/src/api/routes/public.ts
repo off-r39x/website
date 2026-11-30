@@ -34,7 +34,6 @@ import type { MiddlewareHandler } from "hono";
 import type { z } from "zod";
 import { type ApiEnvironment, ApiFailure } from "../failure.ts";
 import { validateQuery } from "../middleware/query.ts";
-import { ROUTES } from "../routes.ts";
 import {
   type GoodsSaleRecord,
   listEntryOfferings,
@@ -50,6 +49,8 @@ import {
 } from "../services/index.ts";
 
 export interface PublicRouteDependencies {
+  /** The release route registry of the app: the sale kinds follow it (UCR-110-004). */
+  readonly registry: readonly RouteRegistration[];
   readonly app: {
     readonly publicContent?: PublicContentStore | undefined;
     /** SEC-WEB-026: the normalised Sponsor Logo image origin allowlist; absent or undefined fails API-PUB-012 closed. */
@@ -125,8 +126,8 @@ function checked<S extends z.ZodType>(schema: S, dto: unknown): z.output<S> {
 
 export function createPublicRoutes(dependencies: PublicRouteDependencies) {
   const { publicContent, sponsorImageOrigins } = dependencies.app;
-  const purchaseRouteMounted = isPurchaseMounted(ROUTES, "ENTRY");
-  const goodsPurchaseRouteMounted = isPurchaseMounted(ROUTES, "GOODS");
+  const purchaseRouteMounted = isPurchaseMounted(dependencies.registry, "ENTRY");
+  const goodsPurchaseRouteMounted = isPurchaseMounted(dependencies.registry, "GOODS");
   // Fail closed when the store is missing; runs before the Query is validated.
   const guard: MiddlewareHandler<ApiEnvironment> = async (_c, next) => {
     if (!publicContent) throw new ApiFailure("TEMPORARY_UNAVAILABLE");

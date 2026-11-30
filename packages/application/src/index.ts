@@ -100,3 +100,15 @@ export type CheckoutSessionResult =
 export interface PaymentCheckoutCreator {
   createCheckoutSession(request: CheckoutSessionRequest): Promise<CheckoutSessionResult>;
 }
+export type {
+  ActivatedCheckout,
+  CheckoutActivationFailureCode,
+  CheckoutActivationOutcome,
+  CheckoutActivationRequest,
+  CheckoutActivator,
+} from "./checkout-activation.ts";
+export {
+  derivePurchaseCauseKey,
+  PURCHASE_CAUSE_NAMESPACE,
+  type PurchaseCauseItem,
+} from "./purchase-cause.ts";

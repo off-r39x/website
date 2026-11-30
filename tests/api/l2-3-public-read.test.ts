@@ -3,7 +3,7 @@
 // (AppDependencies.publicContent) and the in-memory rate limit. No database: what the repository selects
 // (PUBLISHED only, order, nullable columns) is TC-API-009-005 / TC-API-006-101 on a real PG17. Every refusal
 // also asserts the store was not called (TST-GEN-002). Synthetic data only.
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import {
   ANNOUNCEMENT_REFS,
   announcementDetailDto,
@@ -38,6 +38,7 @@ import {
   unsetEventRow,
   WEB,
 } from "../harness/api/public-read.ts";
+import { syntheticPurchaseStart } from "../harness/api/purchase-start-rig.ts";
 
 const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const completion = (records: Record<string, unknown>[]) =>
@@ -931,49 +932,25 @@ describe("TC-API-009-001 invalid rows from the store (API-PUB-READ-006, SPEC-110
 });
 
 describe("TC-API-009-001 API-PUB-005 follows the Entry purchase route registry (SPEC-110 section 26.1 API-PUB-005, UCR-110-004)", () => {
-  it("with API-PUR-ENTRY-001 in ROUTES an Offering in its period is AVAILABLE, SUSPENDED is SALES_STOPPED, no remaining capacity is SOLD_OUT, and the period reasons are unchanged", async () => {
-    // Only the ROUTES that routes/public.ts reads is replaced: the registry plus the purchase route of
-    // SPEC-110 section 56.1 / API-RLC-006 (class purchase_checkout, Stage 3 reference offering_ref).
-    vi.resetModules();
-    vi.doMock("../../apps/api/src/api/routes.ts", async (importOriginal) => {
-      const actual = await importOriginal<typeof import("../../apps/api/src/api/routes.ts")>();
-      return {
-        ...actual,
-        ROUTES: Object.freeze([
-          ...actual.ROUTES,
-          {
-            method: "POST",
-            path: "/api/v1/self/purchases/entry",
-            operationId: "API-PUR-ENTRY-001",
-            rateLimitClass: "purchase_checkout",
-            resourceReferences: ["offering_ref"],
-          },
-        ]),
-      };
-    });
-    try {
-      const harness = await import("../harness/api/public-read.ts");
-      const r = harness.publicReadRig();
-      const res = await r.get(harness.PUBLIC_OPERATIONS[4].path);
-      expect(res.status).toBe(200);
-      const items = (await res.json()).data.items as {
-        offering_ref: string;
-        availability: string;
-        unavailable_reason: string | null;
-      }[];
-      expect(
-        items.map((item) => [item.offering_ref, item.availability, item.unavailable_reason]),
-      ).toEqual([
-        [OFFERING_REFS[0], "UNAVAILABLE", "SALES_NOT_STARTED"],
-        [OFFERING_REFS[1], "UNAVAILABLE", "SALES_CLOSED"],
-        [OFFERING_REFS[2], "AVAILABLE", null],
-        [OFFERING_REFS[3], "UNAVAILABLE", "SALES_STOPPED"],
-        [OFFERING_REFS[4], "UNAVAILABLE", "SOLD_OUT"],
-      ]);
-    } finally {
-      vi.doUnmock("../../apps/api/src/api/routes.ts");
-      vi.resetModules();
-    }
+  it("with the purchaseStart dependency (API-PUR-ENTRY-001 registered) an Offering in its period is AVAILABLE, SUSPENDED is SALES_STOPPED, no remaining capacity is SOLD_OUT, and the period reasons are unchanged", async () => {
+    // The real composition of plan D-7: createApp registers the Entry purchase route when purchaseStart is given.
+    const r = publicReadRig({ purchaseStart: syntheticPurchaseStart() });
+    const res = await r.get(PUBLIC_OPERATIONS[4].path);
+    expect(res.status).toBe(200);
+    const items = (await res.json()).data.items as {
+      offering_ref: string;
+      availability: string;
+      unavailable_reason: string | null;
+    }[];
+    expect(
+      items.map((item) => [item.offering_ref, item.availability, item.unavailable_reason]),
+    ).toEqual([
+      [OFFERING_REFS[0], "UNAVAILABLE", "SALES_NOT_STARTED"],
+      [OFFERING_REFS[1], "UNAVAILABLE", "SALES_CLOSED"],
+      [OFFERING_REFS[2], "AVAILABLE", null],
+      [OFFERING_REFS[3], "UNAVAILABLE", "SALES_STOPPED"],
+      [OFFERING_REFS[4], "UNAVAILABLE", "SOLD_OUT"],
+    ]);
   });
 });
 

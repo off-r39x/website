@@ -486,6 +486,7 @@ Revision history:
 - v2 2026-11-13: 利用者の決定を反映。(1) A-2 を確定（S0-5 は型だけ、表は L1-1 の直後）。(2) A-3（冪等性の保存先）と A-4（初期データ）を UCR とし、仕様 PR 2 本（PR-SPEC-IDM、PR-SPEC-SEED）と後続の実装 PR（PR-S0-3d、PR-SEED）を計画に追加。(3) A-1 は別文書 `20261113-goods-karaoke-minimal-in-scope.md` の案を検討中とし、参照を追加。(4) レビューは 1〜2 往復を前提にする（#41・#46 は例外）。N-2・N-3・N-4・N-12 を更新。
 - v4 2026-11-17: **メール Provider を ZeptoMail に変更**（利用者の決定）。仕様 PR を 4 本目（PR-SPEC-MAIL）に追加し、M-RL（Rate Limit class の改名）を追加。#41・#46 のマージ済みと、PR-S0-0c が再実装であること（実装ブランチが存在しない）を反映。N-14 を追加。
 - v3 2026-11-13: 利用者が A-1 を決定（**Goods / Karaoke は簡易スコープ内**: 表は全 12 表を仕様どおり作り、API は公開読取と購入可否の照会だけ、販売は停止状態）。migration の並びを全 9 本に置き換え、PR-GK-1〜PR-GK-6 を PR 一覧に追加、PR-L2-2・PR-L1-1a〜1c・PR-L1-2a・2b・2d・PR-L1-4b・PR-SEED を更新。N-1・N-10 を決定済みにした。各 PR-GK のコミット列は別文書 `20261113-goods-karaoke-minimal-in-scope.md` の §4.2 を正とする。
+- v5 2026-11-29: 利用者の決定（PR-L1-2d の G-d・G-a）を反映。**L1-2 の購入開始を分割**: PR-L1-2d は購入の primitive と `API-PUR-ENTRY-001` だけを mount し、`API-PUR-CART-001` は Goods の在庫確保（PR-L1-2c-2）の後の PR-L1-2d-2 で mount する。v3 の「PR-L1-2d は `GOODS` を含む Cart を不成立として返す」を削除した（`UCR-RELSCOPE-001` の 2026-11-18 の決定と食い違っていたため）。PR-L1-3c の行に購入開始の配線の仕方を追記した。
 
 > **この文書の位置づけ**
 > - 親計画書の「担当1（バックエンド）の WP」と「S0」を、**どの順で・どの PR に分けて・1 つの PR をどんなコミット列で作るか**まで具体化したもの。親計画書を置き換えない。
@@ -1042,7 +1043,7 @@ S0 の各 PR がマージされた時点で、次を確認して親計画書の�
 - **checkpoint 1（W3 末）の判定対象は PR-L1-1a の `dev` マージ。** 未達なら調整 C（L2-4・L2-5・L2-6 を担当2へ）。
 - **担当2への受け渡し:** PR-L1-1a のレビュー時に、注文・決済・返金の状態名（`SPEC-030` / `SPEC-070` が正）を担当2と確認する。PR-L1-1c のマージで、担当2は L3-1（メール Worker）の表を使える。`SPEC-120` が `notification_requests` に列（claim / lease など）を足している場合、その列は担当2がドラフトし、担当1が採番する。
 
-#### L1-2: Entry 購入開始（W3〜W5、5 PR）
+#### L1-2: Entry 購入開始（W3〜W5、7 PR。v5 で PR-L1-2c-2・PR-L1-2d-2 を追加）
 
 **これは何をする作業か:** 「入場券を n 枚買う」というリクエストを受け、販売期間・定員・1 人あたりの上限を確かめ、在庫を仮押さえして注文を作る。**同時に多数の人が買っても定員を超えない**ことがこの WP の核心。支払いはまだ始めない（L1-3）。
 
@@ -1051,10 +1052,12 @@ S0 の各 PR がマージされた時点で、次を確認して親計画書の�
 | **PR-L1-2a** `feat/l1-2a-purchase-domain-rules` | 純粋な判定ロジック（`packages/domain`。外部 package を import しない） | C1 unit テスト → C3 販売期間の判定、購入可能数 = min(残定員, 上限 − 本人の確保済み + 確定済み)、不成立理由の列挙順（`SPEC-110` `API-PUR-ELG-001` の 9 種の順）、Purpose の導出 |
 | **PR-L1-2b** `feat/l1-2b-purchase-eligibility` | `API-PUR-ELG-001`（購入できるかの照会。**何も書き込まない**） | C1 テスト（入力順を保つ、非公開と不存在を区別しない、他人の情報が出ない、DB に 1 行も増えない、`Cache-Control: private, no-store`）→ C3 読取り repository → C4 route |
 | **PR-L1-2c** `feat/l1-2c-entry-allocation-repo` | `acquireEntryAllocationAndCreateOrder()`（在庫確保 + 注文作成の 1 transaction） | C1 **hot concurrency テスト**（定員 10 に 50 並列 → 成功はちょうど 10、counter と Allocation の合計が一致。上限 2 の人が 5 並列 → 2 まで。途中で失敗したら注文も counter も残らない）→ C3 lock 順「Profile → Offering（ID 昇順）」、counter 加算、Allocation `HELD`、Order `PREPARED`、明細の価格スナップショット。CHECK / UNIQUE 違反は「既知の競合」として読み直す |
-| **PR-L1-2d** `feat/l1-2d-purchase-start-api` | `API-PUR-ENTRY-001`、`API-PUR-CART-001`（単品は Cart と同じ primitive に 1 件渡す互換経路） | C1 テスト（新規 `201` / 再送 `200` で同じ注文、価格・所有者を body で受けない、売切れ・上限・期間外の応答、不成立時の `item_failures`、Rate Limit 段階 3 が全 Item を 1 回で評価）→ C4 service（`purchase_cause_key` による収束）・route。**Checkout の開始は port（interface）越し**にし、この PR では代役で検証。実 Stripe は L1-3 |
+| **PR-L1-2d** `feat/l1-2d-purchase-start-api` | 購入の primitive（Item の配列を受ける service。Cart と単品が共有する）と `API-PUR-ENTRY-001`（単品は primitive に 1 件渡す互換経路）。`API-PUR-CART-001` は mount しない | C1 テスト（新規 `201` / 再送 `200` で同じ注文、価格・所有者を body で受けない、売切れ・上限・期間外の応答（`UCR-110-016`。数量は 1〜2147483647、範囲外は `400`）、不成立で注文・Allocation・counter・記録が残らない、Rate Limit 段階 3 は事前確認で全件購入可能なときだけ評価）→ C4 service（`purchase_cause_key` による収束）・route。**Checkout の開始は port（interface）越し**にし、この PR では代役で検証。実 Stripe は L1-3。port の実装が渡されないときは route を registry に登録しない（L1-3c まで dev では `404`、照会と公開表示の Entry は `SALES_STOPPED` のまま） |
+| **PR-L1-2c-2** `feat/l1-2c2-goods-allocation-repo` | Goods の在庫確保と注文作成（PR-L1-2c の primitive に Goods Item を足す。Profile → 全 Offering 昇順 → 全 Inventory 昇順の 1 transaction） | C1 hot concurrency テスト（在庫を超えない、上限、Entry と Goods の混在で 1 件でも不成立なら何も残らない）→ C3 Goods Allocation `HELD`、Goods Order Item、Inventory counter。販売設定の通貨を 1 つに制約する UCR（PAY-ORD-006）はこの PR か PR-L1-2d-2 で出す |
+| **PR-L1-2d-2** `feat/l1-2d2-cart-purchase-api` | `API-PUR-CART-001`（Entry・Goods・混在の Cart を単一 Order に） | C1 テスト（不成立時の `item_failures`、Rate Limit 段階 3 が全 Item の distinct 参照を 1 回で評価、Purpose、Karaoke 混入・重複・件数の `400`、ENTRY と同じ key・同じ明細は同じ Order に収束）→ C4 Cart の adapter・route。mount すると UCR-110-004 により Goods の照会と公開表示が通常の判定になる |
 | **PR-L1-2e** `feat/l1-2e-order-read-cancel` | `API-ORD-001`（一覧）、`API-ORD-003`（詳細 / 購入状況）、`API-ORD-002`（支払前の取消）、`releaseOrderResources()` | C1 テスト（他人の注文は `404`、polling で何も作られない、取消は `HELD` だけを解放し counter を 1 回だけ減らす、取消の再送は `200`、支払成功が不明なら盲目的に取消さない）→ C3 解放の repository（Order → Allocation → Offering の順）→ C4 route |
 
-- **簡易スコープ内での追加（v3。詳細は別文書 §4.2「既存 PR への追加」）:** PR-L1-2a に Goods・Karaoke の購入可否の判定を足す。PR-L1-2b の照会は `GOODS` / `KARAOKE` も評価し、販売停止なら `purchasable = false`・理由 `SALES_STOPPED` を返す。PR-L1-2d は `GOODS` を含む Cart を不成立として返し、注文・Allocation・counter を 1 行も作らない。`API-PUR-GDS-001`・`API-PUR-KRK-001` の route は登録しない。**応答の細部（別文書 R-4・R-5）は PR-SPEC-RELSCOPE で決まった内容に従い、推測で実装しない。**
+- **簡易スコープ内での追加（v3。詳細は別文書 §4.2「既存 PR への追加」）:** PR-L1-2a に Goods・Karaoke の購入可否の判定を足す。PR-L1-2b の照会は `GOODS` / `KARAOKE` も評価し、販売停止なら `purchasable = false`・理由 `SALES_STOPPED` を返す。Goods の購入開始は `API-PUR-CART-001` で行う（`UCR-RELSCOPE-001` の 2026-11-18 の決定。v5 で「PR-L1-2d は `GOODS` を含む Cart を不成立として返す」を削除）。Cart が mount されるまでは、UCR-110-004 により Goods は自動で `SALES_STOPPED` になり、Goods だけを拒否する分岐は作らない。`API-PUR-GDS-001`・`API-PUR-KRK-001` の route は登録しない。**応答の細部（別文書 R-4・R-5）は PR-SPEC-RELSCOPE で決まった内容に従い、推測で実装しない。**
 - **担当2への受け渡し:** `releaseOrderResources()` は、担当2の照合ジョブ（支払期限切れの解放、L3-4）からも呼ばれる。引数と戻り値の型を PR-L1-2e のレビューで合意する。
 - **承認時の確認点（担当2の確認も要る）:** hot concurrency の結果（成功件数 = 定員）。lock の順番が `SPEC-100 §47` と一致。価格を必ずサーバー側の販売設定から取っていること。
 
@@ -1066,7 +1069,7 @@ S0 の各 PR がマージされた時点で、次を確認して親計画書の�
 |---|---|---|
 | **PR-L1-3a** `feat/l1-3a-stripe-checkout-provider` | `packages/providers/stripe` に Session 生成を追加。テスト用の Stripe 代役と fault point | C1 テスト（同じ idempotency key を必ず渡す、金額・通貨・期限、タイムアウト / 5xx / 応答喪失の分類）→ C3 `createCheckoutSession()`。SDK の自動 retry に任せず、回数と間隔は `SPEC-150 §11`（初回 + 同一キー 4 回、最大 30 秒） |
 | **PR-L1-3b** `feat/l1-3b-checkout-attempt-repo` | Checkout Attempt の作成 / 回復、`bindCheckoutAndAwaitPayment()`（transaction B） | C1 DB テスト（同じ注文に並列で開始 → Attempt は 1 件、有効な binding は 1 件、金額不一致は bind しない）→ C3 Order → Attempt の順で lock、金額・通貨・期限の再検証、Order `PREPARED → AWAITING_PAYMENT` の条件付き更新 |
-| **PR-L1-3c** `feat/l1-3c-checkout-api` | `API-CHK-001`（開始 / 再開）と、購入開始（PR-L1-2d）への実配線 | C1 テスト（`§29` の 12 手順: 有効な Checkout があれば再利用、確定済みは `409`、Stripe 成功後に DB 保存が失敗したら URL を返さない、結果不明は Attempt `UNKNOWN` で追跡、一時失敗は `424`）→ C4 service（transaction A → **Stripe（transaction の外）** → transaction B）・route |
+| **PR-L1-3c** `feat/l1-3c-checkout-api` | `API-CHK-001`（開始 / 再開）と、購入開始（PR-L1-2d）への実配線 | C1 テスト（`§29` の 12 手順: 有効な Checkout があれば再利用、確定済みは `409`、Stripe 成功後に DB 保存が失敗したら URL を返さない、結果不明は Attempt `UNKNOWN` で追跡、一時失敗は `424`）→ C4 service（transaction A → **Stripe（transaction の外）** → transaction B）・route。PR-L1-2d の Checkout の port（`CheckoutActivator`）を実装し、bootstrap に購入開始の依存を渡す（これで `API-PUR-ENTRY-001` が registry に登録され、照会と公開表示の Entry も通常の判定になる） |
 | **PR-L1-3d** `feat/l1-3d-reconcile-checkout-attempt` | `reconcileCheckoutAttempt()`（調整 A） | C1 テスト（`UNKNOWN` の Attempt を同じキーで照会 → 成功なら bind、存在しなければ失敗に確定、判定できなければ Review 起票。2 回呼んでも結果は 1 つ）→ C3 関数本体と**結果の型**（判別共用体） |
 
 - **担当2との合意（必須）:** PR-L1-3d のレビューで、`reconcile*` の引数（対象行の識別子）と戻り値（結果の種別）の型を確定する。合意前に担当2は L3-4 の本実装に入らない（親計画書の調整 A）。
