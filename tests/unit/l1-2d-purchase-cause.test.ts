@@ -114,7 +114,13 @@ describe("TC-API-004-202 the request digest of an Entry purchase (API-IDM-005, p
   };
 
   it("TC-API-004-202 an upper-case and a lower-case offering_ref give the same digest (they are one request)", () => {
-    expect(digestOfBody({ offering_ref: OFFERING_A.toUpperCase(), quantity: 2 })).toBe(
+    // A reference with the letters a-f, so that upper-casing changes it (OFFERING_A has none).
+    const lettered = ref(0xabcdef);
+    expect(lettered.toUpperCase()).not.toBe(lettered);
+    expect(digestOfBody({ offering_ref: lettered.toUpperCase(), quantity: 2 })).toBe(
+      digestOfBody({ offering_ref: lettered, quantity: 2 }),
+    );
+    expect(digestOfBody({ offering_ref: lettered, quantity: 2 })).not.toBe(
       digestOfBody({ offering_ref: OFFERING_A, quantity: 2 }),
     );
   });

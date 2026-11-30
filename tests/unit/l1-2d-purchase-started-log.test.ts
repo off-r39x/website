@@ -152,6 +152,8 @@ describe("TC-OBS-PAY-006-001 startPurchase notifies the purchase start once, aft
 });
 
 const REQUEST_ID = "00000000-0000-4000-8000-0000000003e1";
+/** Has the letters a-f, so that upper-casing changes it. */
+const LETTERED_REF = "00000000-0000-4000-8000-000000abcdef";
 const EXECUTION_ID = "00000000-0000-4000-8000-0000000003e2";
 const recordInput = (outcome: (typeof PURCHASE_START_OUTCOMES)[number]) => ({
   orderRef: ORDER_REF,
@@ -273,6 +275,10 @@ describe("TC-OBS-PAY-007-001 the payment.order.purchase_started record and its l
       ["a query name", { ...base, query_name: "entry_purchase" }],
       ["an HTTP method", { ...base, http_method: "POST" }],
       ["an upper-case cause key", { ...base, business_cause_ref: CAUSE_KEY.toUpperCase() }],
+      ["an internal ID as target_ref", { ...base, target_ref: "123" }],
+      ["an upper-case target_ref", { ...base, target_ref: LETTERED_REF.toUpperCase() }],
+      ["an internal ID as actor_ref", { ...base, actor_ref: "123" }],
+      ["a fingerprint as actor_ref", { ...base, actor_ref: "0123456789abcdef0123456789abcdef" }],
       ["no operation_id", { ...base, operation_id: null, operation_execution_id: null }],
       ["no operation_execution_id", { ...base, operation_execution_id: null }],
       ["API-PUR-ELG-001 (no Transaction A)", { ...base, operation_id: "API-PUR-ELG-001" }],

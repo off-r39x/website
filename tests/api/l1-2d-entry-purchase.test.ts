@@ -33,6 +33,7 @@ import {
   type PurchaseReasonName,
   principalRow,
   purchaseStartRig,
+  ref,
   rejectedFor,
   SUBJECT,
   SYNTHETIC_CHECKOUT_URL,
@@ -132,11 +133,17 @@ describe("TC-API-004-204 POST /api/v1/self/purchases/entry success (API-PUR-ENTR
   });
 
   it("TC-API-004-202 an upper-case offering_ref is answered as the lower-case one: the repository and Stage 3 see lower case, and the request digest is the lower-case request's", async () => {
+    // A reference with the letters a-f, so that upper-casing changes it (ENTRY_REF has none).
+    const lettered = ref(0xabcdef);
+    expect(lettered.toUpperCase()).not.toBe(lettered);
     const r = purchaseStartRig();
-    const res = await r.post({ offering_ref: ENTRY_REF.toUpperCase(), quantity: 2 });
+    r.eligibility.set({ entries: [entryRow({ publicRef: lettered })] });
+    const res = await r.post({ offering_ref: lettered.toUpperCase(), quantity: 2 });
     expect(res.status).toBe(201);
-    expect(r.entryStore.calls).toEqual([expectedInput()]);
-    expect(r.trs.store.count(resourceKey(ENTRY_REF))).toBe(1);
+    expect(r.eligibility.calls.map((call) => call.entryRefs)).toEqual([[lettered]]);
+    expect(r.entryStore.calls).toEqual([expectedInput(lettered)]);
+    expect(r.trs.store.count(resourceKey(lettered))).toBe(1);
+    expect(r.resourceKeys()).toEqual([resourceKey(lettered)]);
   });
 
   it("TC-API-004-204 a replay (the same key and request) and an existing Order are 200 with the same order_ref; the port is called again for the same Order (API-IDM-006)", async () => {
