@@ -55,6 +55,8 @@ export interface Harness {
     /** Date.now() at which each call's signal was aborted (the invocation deadline), by call index. */
     readonly abortedAtMs: ReadonlyMap<number, number>;
     readonly signals: readonly (AbortSignal | null | undefined)[];
+    /** `init.redirect` of each call. */
+    readonly redirects: readonly (RequestRedirect | undefined)[];
   };
   readonly logLines: string[];
 }
@@ -88,17 +90,20 @@ export function createHarness(options: HarnessOptions = {}): Harness {
   const startedAtMs: number[] = [];
   const abortedAtMs = new Map<number, number>();
   const signals: (AbortSignal | null | undefined)[] = [];
+  const redirects: (RequestRedirect | undefined)[] = [];
   const transport = {
     calls: 0,
     startedAtMs,
     abortedAtMs,
     signals,
+    redirects,
   };
   const wrapped: typeof fetch = (input, init) => {
     const index = transport.calls;
     transport.calls += 1;
     startedAtMs.push(Date.now());
     signals.push(init?.signal);
+    redirects.push(init?.redirect);
     init?.signal?.addEventListener("abort", () => abortedAtMs.set(index, Date.now()), {
       once: true,
     });

@@ -713,6 +713,45 @@ describe("PR-L1-3a createCheckoutSession definitive failures", () => {
   });
 });
 
+describe("PR-L1-3a createCheckoutSession redirects", () => {
+  for (const status of [307, 308] as const) {
+    it(`TC-REL-RTY-006-001 a ${status} is not followed (redirect: manual) and, even with a Session-shaped body, is UNKNOWN_RESULT (STRIPE_INVALID_RESPONSE), not SUCCEEDED`, async () => {
+      const harness = createHarness();
+      harness.double.inject(
+        {
+          point: "unparseable_error",
+          status,
+          body: JSON.stringify({
+            id: "cs_test_redirected",
+            object: "checkout.session",
+            mode: "payment",
+            status: "open",
+            url: "https://checkout.stripe.com/c/pay/cs_test_redirected",
+            created: 1_700_000_000,
+            expires_at: 1_700_003_000,
+            amount_total: 3000,
+            currency: "jpy",
+            livemode: false,
+          }),
+          headers: {
+            "content-type": "application/json",
+            location: "https://elsewhere.example.test/v1/checkout/sessions",
+          },
+        },
+        "always",
+      );
+      const { result } = await run(vi, harness, validRequest());
+      expect(result).toMatchObject({
+        kind: "UNKNOWN_RESULT",
+        errorCode: "STRIPE_INVALID_RESPONSE",
+        invocations: 1,
+      });
+      expect(harness.transport.calls).toBe(1);
+      expect(harness.transport.redirects).toEqual(["manual"]);
+    });
+  }
+});
+
 describe("PR-L1-3a createCheckoutSession invalid success responses", () => {
   const malformed: [string, (body: Record<string, unknown>) => Record<string, unknown>][] = [
     ["id without cs_ prefix", (b) => ({ ...b, id: "xx_test_1" })],

@@ -38809,10 +38809,12 @@
       "concurrency_seed": null,
       "fault_points": [
         "status_5xx",
-        "status_409_in_use"
+        "status_409_in_use",
+        "unparseable_error"
       ],
       "expected_http": null,
       "expected_domain_postconditions": [
+        "A 307 or 308 is not followed (the transport receives redirect: manual) and, even with a Session-shaped body, is UNKNOWN_RESULT (STRIPE_INVALID_RESPONSE) with invocations 1, never SUCCEEDED",
         "Transport call count equals the result invocations (5 for 5xx/409): the SDK adds no hidden retry (maxNetworkRetries 0)",
         "A Node-style ECONNRESET or EPIPE transport error after the request is recorded is not re-sent by the SDK (transport calls = recorded requests = invocations) and ends as UNKNOWN_RESULT / STRIPE_CONNECTION_ERROR"
       ],
@@ -38986,10 +38988,12 @@
       "clock_instant": null,
       "concurrency_seed": null,
       "fault_points": [
-        "accepted_then_response_lost"
+        "accepted_then_response_lost",
+        "unparseable_error"
       ],
       "expected_http": null,
       "expected_domain_postconditions": [
+        "Over real HTTP a 307 pointing back at the same endpoint is not followed: one recorded request, no Session created, UNKNOWN_RESULT (STRIPE_INVALID_RESPONSE) with invocations 1",
         "Result SUCCEEDED with invocations 2 and the Session created by the first request"
       ],
       "expected_db_postconditions": [],
@@ -39024,6 +39028,7 @@
       "fault_points": [],
       "expected_http": null,
       "expected_domain_postconditions": [
+        "Session IDs are compared as a boolean so a contract failure never prints them",
         "A test-mode Session is created (SUCCEEDED, livemode false, amountTotal 1000, currency JPY)",
         "The created Session, retrieved from Stripe, resolves payment_method_types to exactly [\"card\"]",
         "The same key and request replays the same sessionId",

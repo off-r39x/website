@@ -44,7 +44,8 @@ it("TC-INF-PRV-002-001 creates a test-mode Checkout Session that offers card, re
 
   const replay = await creator.createCheckoutSession(base);
   expect(replay.kind).toBe("SUCCEEDED");
-  if (replay.kind === "SUCCEEDED") expect(replay.sessionId).toBe(first.sessionId);
+  // Compare as a boolean so a contract failure never prints the Sandbox Session IDs.
+  expect(replay.kind === "SUCCEEDED" && replay.sessionId === first.sessionId).toBe(true);
 
   const changed = await creator.createCheckoutSession({ ...base, expiresAt: base.expiresAt + 1 });
   expect(changed).toMatchObject({
