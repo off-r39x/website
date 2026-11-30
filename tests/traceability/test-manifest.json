@@ -37862,7 +37862,7 @@
       "concurrency_seed": null,
       "expected_provider_postconditions": [],
       "expected_observability": [
-        "No response and no log line of a 201, 400, 409, 424, 503 or 500 carries the raw Idempotency-Key, the key or request digest, the Bearer token, the Auth Subject, an internal Profile ID, a SQLSTATE, a thrown message or the Checkout URL; the URL is in the data of the 201 only; a refused request's log has no offering reference or quantity"
+        "No response and no log line of a 201, 400, 409, 424, 503 or 500 carries the raw Idempotency-Key, the key or request digest, the Bearer token, the Auth Subject, an internal Profile ID, a SQLSTATE, a thrown message or the Checkout URL; the URL is in the data of the 201 only; the Order reference of a 201 is in payment.order.purchase_started (its target_ref, SPEC-160 OBS-PAY-007) and in no other log line; a refused request's log has no offering reference or quantity"
       ],
       "sensitivity_class": "synthetic",
       "test_case_id": "TC-API-004-208",
@@ -37884,7 +37884,8 @@
         "SEC-ERR-002",
         "SEC-ERR-003",
         "OBS-COR-005",
-        "TST-API-002"
+        "TST-API-002",
+        "OBS-PAY-007"
       ],
       "preconditions": "createApp with a stub Principal source, recording doubles for the Entry purchase store, the pre-check store and the Checkout port (no database), the in-memory rate limit and a recording logger; markers for the key, its digests, the token, the subject, an internal ID, SQLSTATEs, a thrown message and the Checkout URL",
       "fault_points": ["FP.DB.INSIDE_STATEMENT"],
@@ -38200,6 +38201,130 @@
       "expected_provider_postconditions": [],
       "expected_observability": [
         "consistency_review.lifecycle.changed"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-PAY-006-001",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "OBS-PAY-006",
+        "OBS-PAY-008",
+        "OBS-PAY-009",
+        "SPEC-160-25.1",
+        "SPEC-160-59-72",
+        "DEV-DEP-001",
+        "TST-OBS-001"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-PUR-ENTRY-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "startPurchase of apps/api/src/api/services/purchase-start.ts over a recording Entry purchase store and a scripted Checkout port double (no hono, no logger, no database), with an optional recordPurchaseStart recorder; the recorder name and its notice { orderRef, purchaseCauseKey, outcome } are the contract fixed by this test; synthetic references only",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "created, replay and existing give exactly one notice { orderRef, purchaseCauseKey, outcome } with outcome CREATED, REPLAY and CONVERGED, the Order reference of the store and the cause key the store was given; the call order is store, notice, port",
+        "The notice precedes the port also when the port then fails (424 STRIPE_TEMPORARY_FAILURE) or throws",
+        "rejected, reused, unavailable, commit_unknown and a store throw give no notice and no port call",
+        "A recorder that throws changes neither the result nor the port call; without a recorder the order is store, port"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "payment.order.purchase_started"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-PAY-007-001",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "OBS-PAY-007",
+        "OBS-PAY-009",
+        "SPEC-160-25.1",
+        "SPEC-160-49",
+        "SPEC-160-59-72",
+        "TST-OBS-001"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "The pure record builder purchaseStartedRecord of apps/api/src/api/purchase-started.ts and createLogger with a collecting sink; no I/O; synthetic references only",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "PURCHASE_START_OUTCOMES is exactly CREATED, REPLAY, CONVERGED",
+        "For each outcome the builder returns exactly event_name payment.order.purchase_started, level INFO, result SUCCESS, failure_class SUCCESS, purchase_start_outcome, target_type ORDER, target_ref the Order reference, business_cause_ref the purchase cause key, request_id, operation_id, operation_execution_id, actor_type, actor_ref and is_retry false; the logger writes it with only timestamp, schema_version, service and environment added",
+        "Rejected with nothing written: purchase_start_outcome on http.request.completed; a purchase_started record without the outcome or with an unknown one, with another level, result or failure_class, another target_type, no target_ref, no or a non-UUID business_cause_ref, no request_id, is_retry true, or with an error_code, duration, transport idempotency fingerprint, provider, provider object, HTTP status or Consistency Review reference"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "payment.order.purchase_started"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-PAY-006-002",
+      "level": "API",
+      "suite": "api",
+      "upstream_rule_ids": [
+        "OBS-PAY-006",
+        "OBS-PAY-007",
+        "OBS-PAY-008",
+        "OBS-PAY-009",
+        "SPEC-160-25.1",
+        "SPEC-160-56.1",
+        "SPEC-160-59-72",
+        "API-PUR-ENTRY-001",
+        "TST-OBS-001"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-PUR-ENTRY-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "createApp with a stub Principal source, recording doubles for the Entry purchase store, the pre-check store and the Checkout port (no database), the in-memory rate limit and a recording logger whose log() can be made to throw for one event name",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "FP.DB.INSIDE_STATEMENT"
+      ],
+      "expected_http": [
+        200,
+        201,
+        400,
+        409,
+        424,
+        500,
+        503
+      ],
+      "expected_domain_postconditions": [
+        "201 created, 200 replay and 200 existing write exactly one payment.order.purchase_started with outcome CREATED, REPLAY and CONVERGED, target ORDER and the Order reference, business_cause_ref the cause key derived from the verified Profile, the key digest and the Item, the response's X-Request-Id, API-PUR-ENTRY-001 and the operation_execution_id of the completion event, actor AUTHENTICATED_USER with the Profile reference, is_retry false; the order is repository, record, port; http.request.completed has no outcome and no target",
+        "A Checkout port result of 424, 409 STATE_CONFLICT, 409 CONSISTENCY_REVIEW_REQUIRED, 503 or a throw (500) still has the CREATED record before the port",
+        "A retry with the same key writes its own record with its own request_id (CREATED then REPLAY), is_retry false",
+        "409 SOLD_OUT, 409 IDEMPOTENCY_KEY_REUSED, 503 unavailable, 503 commit unknown, a repository throw (500) and a 400 write no record",
+        "A log write failure for the event leaves the status, the data and the port call unchanged",
+        "The record carries no Checkout URL, Session, offering reference, Idempotency-Key, key digest, quantity, amount or currency"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "payment.order.purchase_started"
       ],
       "sensitivity_class": "synthetic",
       "critical": true

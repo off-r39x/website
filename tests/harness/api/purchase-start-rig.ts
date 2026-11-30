@@ -190,6 +190,8 @@ interface AssembleOptions {
   readonly allowedHosts?: readonly string[];
   readonly subject?: string;
   readonly profileRef?: string;
+  /** The logger's log() throws for this event name (a log write failure; nothing is written for it). */
+  readonly logThrowsFor?: string;
 }
 
 function assemble(options: AssembleOptions) {
@@ -208,7 +210,7 @@ function assemble(options: AssembleOptions) {
     if (state.stage3Unavailable && stage3) throw new RateLimitStoreError("error");
     return evaluate(mode, rules, id);
   };
-  const logger = createLogger(
+  const recording = createLogger(
     { service: "API", environment: "test", actor_type: "GUEST" },
     (line) => {
       lines.push(line);
@@ -217,6 +219,15 @@ function assemble(options: AssembleOptions) {
       order.push(`log:${String(record.event_name)}`);
     },
   );
+  const logger: typeof recording = {
+    log: (event) => {
+      if (options.logThrowsFor !== undefined && event.event_name === options.logThrowsFor) {
+        order.push(`log-failed:${event.event_name}`);
+        throw new Error("synthetic log write failure");
+      }
+      recording.log(event);
+    },
+  };
   const inner: TokenVerifier = options.verifier ?? {
     verify: async (token) => {
       if (token.endsWith("YmFk")) throw new AuthFailure("unauthenticated");
@@ -338,6 +349,7 @@ export interface PurchaseStartRigOptions {
   readonly allowedHosts?: readonly string[];
   readonly subject?: string;
   readonly profileRef?: string;
+  readonly logThrowsFor?: string;
 }
 
 /** createApp with the `purchaseStart` dependency made of recording doubles (no database). */

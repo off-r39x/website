@@ -245,7 +245,11 @@ describe("TC-API-004-208 nothing secret or internal reaches a response or a log 
     expect(res.status).toBe(201);
     expect(await res.text()).toContain("synthetic-session");
     expect(r.lines.join("\n")).not.toContain("checkout.example.com");
-    expect(r.lines.join("\n")).not.toContain(ORDER_REF);
+    // SPEC-160 v2.6.0 OBS-PAY-007: the Order reference is the target of payment.order.purchase_started only.
+    const withOrder = r.records.filter((record) => JSON.stringify(record).includes(ORDER_REF));
+    expect(withOrder.map((record) => [record.event_name, record.target_ref])).toEqual([
+      ["payment.order.purchase_started", ORDER_REF],
+    ]);
   });
 
   it("TC-API-004-208 every error of the Operation has details null, retryable as a boolean, a request_id equal to X-Request-Id, and only the envelope's keys", async () => {
