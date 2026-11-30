@@ -87,6 +87,19 @@ const PURCHASE_STARTED_KEYS: ReadonlySet<string> = new Set([
   "actor_ref",
   "is_retry",
 ]);
+// §25.1: the purchase start Operations that have a Transaction A (API-PUR-ELG-001 has none), and the resolved actors
+// of a self purchase after authorization (§19; never GUEST or a worker).
+const PURCHASE_START_OPERATIONS: ReadonlySet<string> = new Set([
+  "API-PUR-CART-001",
+  "API-PUR-ENTRY-001",
+  "API-PUR-GDS-001",
+  "API-PUR-KRK-001",
+]);
+const PURCHASE_START_ACTORS: ReadonlySet<string> = new Set([
+  "AUTHENTICATED_USER",
+  "STAFF",
+  "ADMINISTRATOR",
+]);
 const canonicalUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const safe = z.string().regex(/^[A-Za-z0-9_./:-]{1,128}$/);
 const optionalSafe = safe.nullable().optional();
@@ -236,6 +249,11 @@ export function createLogger(
           !canonicalUuid.test(value.business_cause_ref) ||
           !value.request_id ||
           !value.operation_id ||
+          !PURCHASE_START_OPERATIONS.has(value.operation_id) ||
+          !value.operation_execution_id ||
+          !value.actor_type ||
+          !PURCHASE_START_ACTORS.has(value.actor_type) ||
+          !value.actor_ref ||
           value.is_retry ||
           Object.keys(value).some((key) => !PURCHASE_STARTED_KEYS.has(key))
         )

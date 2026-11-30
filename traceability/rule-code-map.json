@@ -5975,14 +5975,19 @@
         "apps/api/src/api/routes/self-orders.ts",
         "apps/api/src/api/purchase-started.ts"
       ],
-      "test_case_ids": ["TC-OBS-PAY-006-001", "TC-OBS-PAY-006-002"],
+      "test_case_ids": ["TC-OBS-PAY-006-001", "TC-OBS-PAY-006-002", "TC-OBS-PAY-006-003"],
       "notes": "implementation mapping only: PR-L1-2d (API-PUR-ENTRY-001 only; Cart, Goods and Karaoke purchase starts are not implemented); startPurchase calls the optional recorder once after the store returns created, replay or existing and before the Checkout port; rejected, reused, unavailable, commit_unknown and a store throw call nothing; synthetic evidence, G8 (production-like E2E) not executed (SPEC-160 v2.6.0 UCR-160-003 INCORPORATED)"
     },
     {
       "rule_id": "OBS-PAY-007",
       "code_paths": ["apps/api/src/api/purchase-started.ts", "packages/observability/src/index.ts"],
-      "test_case_ids": ["TC-OBS-PAY-007-001", "TC-OBS-PAY-006-002", "TC-API-004-208"],
-      "notes": "implementation mapping only: PR-L1-2d (API-PUR-ENTRY-001 only; Cart, Goods and Karaoke purchase starts are not implemented); the pure builder lists every field; the logger refuses a purchase_started record outside the OBS-PAY-007 table; business_cause_ref is the cause key the service derived and gave the store, which is the purchase_cause_key of the Order it names; synthetic evidence, G8 (production-like E2E) not executed (SPEC-160 v2.6.0 UCR-160-003 INCORPORATED)"
+      "test_case_ids": [
+        "TC-OBS-PAY-007-001",
+        "TC-OBS-PAY-006-002",
+        "TC-API-004-208",
+        "TC-OBS-PAY-006-003"
+      ],
+      "notes": "implementation mapping only: PR-L1-2d (API-PUR-ENTRY-001 only; Cart, Goods and Karaoke purchase starts are not implemented); the pure builder lists every field; the logger refuses a purchase_started record outside the OBS-PAY-007 table; business_cause_ref is the cause key the service derived and gave the store, which is the purchase_cause_key of the Order it names (TC-OBS-PAY-006-003 reads the Order row for created, replay and existing); the replay path does not re-read the key at run time and relies on the derivation staying fixed (namespace and v:1); the logger also limits operation_id to the four purchase start Operations with a Transaction A and the actor to AUTHENTICATED_USER, STAFF or ADMINISTRATOR with a reference; synthetic evidence, G8 (production-like E2E) not executed (SPEC-160 v2.6.0 UCR-160-003 INCORPORATED)"
     },
     {
       "rule_id": "OBS-PAY-008",
@@ -5999,7 +6004,12 @@
         "apps/api/src/api/services/purchase-start.ts",
         "packages/observability/src/index.ts"
       ],
-      "test_case_ids": ["TC-OBS-PAY-006-001", "TC-OBS-PAY-007-001", "TC-OBS-PAY-006-002"],
+      "test_case_ids": [
+        "TC-OBS-PAY-006-001",
+        "TC-OBS-PAY-007-001",
+        "TC-OBS-PAY-006-002",
+        "TC-OBS-PAY-006-003"
+      ],
       "notes": "implementation mapping only: PR-L1-2d (API-PUR-ENTRY-001 only; Cart, Goods and Karaoke purchase starts are not implemented); created, replay and existing of this request's Transaction A map to CREATED, REPLAY and CONVERGED; the field is refused on any other event; synthetic evidence, G8 (production-like E2E) not executed (SPEC-160 v2.6.0 UCR-160-003 INCORPORATED)"
     },
     {
