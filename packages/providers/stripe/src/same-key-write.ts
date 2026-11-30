@@ -27,10 +27,23 @@ export interface WriteDeps {
   readonly random: () => number;
 }
 
+// RFC 9110 §5.6.7 IMF-fixdate, the form senders must generate; other date forms are ignored.
+const IMF_FIXDATE =
+  /^(Mon|Tue|Wed|Thu|Fri|Sat|Sun), \d{2} (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{4} \d{2}:\d{2}:\d{2} GMT$/;
+function httpDate(value: unknown): number | undefined {
+  const trimmed = typeof value === "string" ? value.trim() : "";
+  const at = IMF_FIXDATE.test(trimmed) ? Date.parse(trimmed) : Number.NaN;
+  return Number.isFinite(at) ? at : undefined;
+}
+/** Retry-After as delta-seconds or an HTTP-date (REL-RTY-008); a date is measured against the response Date. */
 function retryAfterMs(error: Stripe.errors.StripeError): number | undefined {
-  const raw = (error.headers as Record<string, string> | undefined)?.["retry-after"];
+  const headers = error.headers as Record<string, string> | undefined;
+  const raw = headers?.["retry-after"];
   const trimmed = typeof raw === "string" ? raw.trim() : "";
-  return /^\d+$/.test(trimmed) ? Number(trimmed) * 1000 : undefined;
+  if (/^\d+$/.test(trimmed)) return Number(trimmed) * 1000;
+  const retryAt = httpDate(trimmed);
+  if (retryAt === undefined) return undefined;
+  return Math.max(0, retryAt - (httpDate(headers?.date) ?? Date.now()));
 }
 function classifyError(error: unknown): Invocation<never> {
   if (!(error instanceof Stripe.errors.StripeError))
