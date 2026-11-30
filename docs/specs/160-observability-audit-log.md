@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-160
 title: Observability and Audit Log
-version: 2.5.0
+version: 2.6.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -810,6 +810,7 @@ ratelimit.decision.completed
 Canonical events:
 
 ```text
+payment.order.purchase_started
 payment.checkout.attempt_created
 payment.checkout.provider_call
 payment.checkout.binding_completed
@@ -848,6 +849,27 @@ Required observations:
 **OBS-PAY-004:** Checkout/Refund Result Unknown age MUST be derived from existing canonical timestamps; Observability MUST NOT create a new timeout semantic.
 
 **OBS-PAY-005:** Refund Provider success and downstream Domain cancellation status MUST be represented separately so incident investigation can determine whether money was returned while entitlement cleanup remained incomplete.
+
+### 25.1 Purchase start correlation
+
+`payment.order.purchase_started` は、購入開始Operation（`SPEC-110` §28。例: `API-PUR-ENTRY-001`、`API-PUR-CART-001`）の要求と、その要求がCheckoutを開始するOrderを結び付ける（§56.1 の1）。Checkoutの開始が失敗した場合（例: `424 STRIPE_TEMPORARY_FAILURE`）やprocessが停止した場合でも、Orderの記録はDBに残る。本eventにより、OrderのPublic Referenceから、そのOrderへ到達した購入開始の要求を特定できる。
+
+**OBS-PAY-006:** 購入開始Operationは、Transaction A（`SPEC-110` §28・§29）の結果がOrderを示す場合に、Checkoutの開始（Checkout Attemptの作成・Provider呼出しを含む。`SPEC-110` §29）の前に、本eventを要求ごとに1件出力する。Orderを示す結果は、新規作成、replay（`SPEC-110` §18.1）、既存Orderへの収束（`SPEC-110` §52）の3つである。新規作成ではCOMMITの確認後に出力し、Transactionの中では出力しない。Orderを示さない結果（不成立、`409 IDEMPOTENCY_KEY_REUSED`、DB障害、COMMIT不明）では出力しない。
+
+**OBS-PAY-007:** 本eventは§15の共通項目だけを使い、event固有項目を追加しない。値は次のとおりとする。
+
+| Field | Value |
+|---|---|
+| `level` / `result` / `failure_class` | `INFO` / `SUCCESS` / `SUCCESS` |
+| `target_type` / `target_ref` | `ORDER` / OrderのPublic Reference（§20） |
+| `business_cause_ref` | Orderの `purchase_cause_key`（§10。canonical lowercase UUID） |
+| `request_id` / `operation_id` / `operation_execution_id` | 当該要求の値（§8、§9） |
+| `actor_type` / `actor_ref` | 認可確認の後の解決済みのActor（§19） |
+| `is_retry` | `false` |
+
+新規作成・replay・既存Orderへの収束の区別は本eventに含めず、同じ要求の `http.request.completed` の `http_status`（`201` / `200`）で判定する。Checkout Attempt、Stripe Checkout Session ID、Checkout URL、明細、数量、金額、Idempotency-Keyのraw値とdigestを含めない（Checkout Attemptとの対応は `payment.checkout.attempt_created` が担う）。
+
+**OBS-PAY-008:** 本eventの書込みが失敗しても、購入開始の応答とCheckoutの開始を変えない。Orderは確定済みであり、logの失敗でBusiness invariantを弱めない（§59 項目62）。
 
 ## 26. Ticket / QR / Check-in observability
 
@@ -1831,7 +1853,7 @@ The system MUST not require raw QR, raw Idempotency Key, full Email, Password, S
 
 Given an Order Public Reference, an authorized operator can determine:
 
-1. purchase-start Operation / request correlation
+1. purchase-start Operation / request correlation（§25.1 `payment.order.purchase_started`）
 2. Checkout Attempt(s) and which Attempt became active
 3. Provider call result or Unknown transition
 4. Stripe Checkout / Event correlation if known
@@ -2072,6 +2094,7 @@ Implementation MUST satisfy all of the following.
 69. `INV-010-01〜10` and relevant `FR-*`,`BR-*`,`DI-030-*`,`AR-*`,`PAY-*`,`TQR-*`,`KRK-*`,`DB-*`,`API-*`,`EML-*`,`ADM-*`,`STF-*`,`OPS-*`,`SEC-*`,`REL-*` are traceable through §57–58.
 70. No unresolved implementation-choice placeholder remains in the normative contract.
 71. `consistency_review.lifecycle.changed` carries `review_lifecycle_action` (`OPEN`/`RECURRENCE`/`DEDUPE`/`RESOLVE`) with the level, result, failure class, Case reference and actor of `OBS-REC-005`〜`OBS-REC-008`; it is emitted only after the Case transaction's COMMIT is confirmed (or, for a convergence aborted by the `UNIQUE(dedupe_key)` conflict `23505` for any reason code, including `REL-AUTH-009`, after the existing Case is re-read under `REL-DB-002`), never for an unknown COMMIT or an attempt that is rolled back and retried, and never contains a raw Auth Subject, a `dedupe_key` or its fingerprint, the Case `details` or an Internal ID. The `REL-AUTH-009` path that retries to `200`/`201` emits no dedicated event (`OBS-REC-009`).
+72. A purchase start Operation whose Transaction A result is an Order (created, replay or convergence on an existing Order) emits exactly one `payment.order.purchase_started` before starting Checkout, with `target_type=ORDER`, the Order Public Reference, `business_cause_ref` = the Order's `purchase_cause_key`, the request's `request_id` / `operation_id` / `operation_execution_id` and the resolved actor (`OBS-PAY-006`〜`OBS-PAY-008`); it emits none for any other result, carries no Checkout URL, Session ID, item, amount or Idempotency-Key value, and a failure to write it changes neither the response nor the Checkout start.
 
 ---
 
@@ -2089,6 +2112,17 @@ Implementation MUST satisfy all of the following.
 - `UCR-130-001〜004/006`、`UCR-150-001〜002` はCanonical化済みであり、`UCR-130-005` のみ未反映として存在しないoperationを発明していない。
 
 Canonical化済みのRecovery command（`API-ADM-REC-003〜007`）は、本書の `OBS-AUD-011`、`OBS-AUD-012`、`OBS-REC-*`、Correlation、Metric、Alert contractをそのexact Operation IDへ適用する。SPEC-160側でgeneric Recovery APIを追加しない。
+
+### UCR-160-003 — INCORPORATED（v2.6.0）
+
+- 対象: SPEC-160（§25、§25.1、§56.1、§59）
+- 現在の仕様（改訂前）: §21は、全てのserver operationの完了eventで `target_type` / `target_ref`、`business_cause_ref` などの調査の組を辿れることを求め、§56.1の1は、OrderのPublic Referenceから購入開始のOperationと要求を特定できることを求めていた。しかし、購入開始で要求とOrderを結び付けるeventと出力時点は定めていなかった。§25のcanonical eventsは、Checkout Attempt以降（`payment.checkout.attempt_created` など）だけを挙げていた。
+- 要求する変更（決定）: §25のcanonical eventsに `payment.order.purchase_started` を追加し、§25.1で出力の条件と時点（`OBS-PAY-006`。Transaction Aの結果がOrderを示す新規作成・replay・既存Orderへの収束で、Checkoutの開始の前に要求ごとに1件）、項目と値（`OBS-PAY-007`。§15の共通項目だけ）、書込みの失敗の扱い（`OBS-PAY-008`）を定める。§56.1の1に参照を加え、§59に項目72を追加する。
+- 理由: Transaction AのCOMMITの後にCheckoutの開始が失敗する（`424 STRIPE_TEMPORARY_FAILURE` など）か、processが停止すると、OrderはDBに残る。一方、`http.request.completed` の `request_id` とOrderを結び付ける記録がなく、§56.1の1に答えられない（PR #119 のレビューの指摘）。logのschemaはallowlist（§49）なので、eventと値は仕様で定める必要がある。
+- 変更しない場合の影響: Checkoutの開始に失敗した購入開始の要求を、Orderから特定できない。Checkout Attemptのeventは購入開始の要求を持たないため、代わりにならない。
+- 影響を受ける可能性がある仕様書: `SPEC-110`（§28・§29の処理の順序と応答は変えないため改訂しない）、`SPEC-150`（retry・reconciliationを変えないため改訂しない）、`SPEC-170`（`TST-OBS-001` の要求で足りるため改訂しない。Test Caseは実装PRで追加する）。
+- 反映: 本改訂（v2.6.0）で §25（canonical events）、§25.1（`OBS-PAY-006`〜`OBS-PAY-008`）、§56.1の1、§59 項目72を変更・追加した。§15、§17、§20、§21、§49は変更しない。新しい項目・State・Operation・Capability・列・metric・alertは追加しない。`target_type` と `actor_type` は既存の値だけを使う。event名、Checkoutの開始の前に出力すること、新規作成・replay・既存Orderへの収束の3つで出力すること、`business_cause_ref` を `purchase_cause_key` とすること、書込みの失敗で応答を変えないことは、プロジェクト所有者の決定による（2026-11-30。`SPEC-000` §8）。
+- 検討した別案: (1) `http.request.completed` に `target_type=ORDER` と `target_ref` を載せる。新しいeventは要らないが、Orderの確定から完了logまでの間にprocessが停止すると記録が残らないため採らなかった。(2) 本書を変えず、Checkoutの実装（PR-L1-3c）の `payment.checkout.provider_call` で補う。Provider呼出しのeventは購入開始の要求を持たず、§56.1の1に答えられないため採らなかった。
 
 ### UCR-160-002 — INCORPORATED（v2.5.0）
 
