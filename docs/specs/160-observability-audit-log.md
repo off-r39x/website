@@ -258,7 +258,7 @@ STARTUP.SECURITY_CONFIGURATION
 READINESS.SECURITY_CONFIGURATION
 ```
 
-- `HTTP.UNMATCHED_ROUTE`、`STARTUP.SECURITY_CONFIGURATION`、`READINESS.SECURITY_CONFIGURATION` は、`security.fail_closed.triggered`（§22.2）とmetric `r39x_security_fail_closed_total` だけで使用する（`OBS-SEC-011`）。`HTTP.UNMATCHED_ROUTE` は、一致する `SPEC-110` のAPI Operationを持たないHTTP request（未一致path、未対応method）を表す。
+- `HTTP.UNMATCHED_ROUTE`、`STARTUP.SECURITY_CONFIGURATION`、`READINESS.SECURITY_CONFIGURATION` は、`security.fail_closed.triggered`（§22.2）とmetric `r39x_security_fail_closed_total` だけで使用する（`OBS-SEC-011`）。`HTTP.UNMATCHED_ROUTE` は、本節のOperation ID（`SPEC-110` の `API-*`、`SPEC-120` の `API-ADM-EML-*` と `API-WHK-EML-001`）を持つどのOperationにも一致しないHTTP request（未一致path、未対応method）を表す。これらのOperationに一致するrequestには使用しない。
 
 **OBS-COR-002:** internal keyはAPI contractを新設するものではない。Metric / Logでbounded operationを識別するためだけに使用する。
 
@@ -708,7 +708,7 @@ The following application event names are canonical minimum emission points for 
 **OBS-SEC-011:** `security.fail_closed.triggered` の `operation_id` とmetric `r39x_security_fail_closed_total` の `operation` labelは同じ値とし、次のとおり決める。
 
 1. §9.1 のOperation ID（`SPEC-110` の `API-*`、`SPEC-120` の `API-ADM-EML-*` と `API-WHK-EML-001`）または §9.1 の既存のinternal key（Worker、Reconciliation等）を持つoperationでは、その値とする。
-2. 一致するAPI Operationを持たないHTTP request（未一致path、未対応method。例: Client IPを導出できない `503`、rate limit storeの `store_unavailable`、Originの拒否）では、`HTTP.UNMATCHED_ROUTE` とする。
+2. 第1項のOperation IDを持つどのOperationにも一致しないHTTP request（未一致path、未対応method。例: Client IPを導出できない `503`、rate limit storeの `store_unavailable`、Originの拒否）では、`HTTP.UNMATCHED_ROUTE` とする。
 3. process起動時のSecurity Configuration validation（API、Worker）の失敗では `STARTUP.SECURITY_CONFIGURATION`、readinessのsecurity項目の失敗では `READINESS.SECURITY_CONFIGURATION` とする。
 
 `operation` labelを省略したり、空文字列・`unknown` 等の上記以外の値を使ったりしない。
