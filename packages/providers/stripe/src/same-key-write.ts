@@ -138,6 +138,10 @@ function classifyError(error: unknown): Invocation<never> {
       errorCode: "STRIPE_RATE_LIMITED",
       retryAfterMs: retryAfterMs(error.headers as Record<string, string> | undefined),
     };
+  // A 4xx is definitive only with a documented Stripe type; an error object without one cannot be told apart from an
+  // idempotency_error, so it must not become BLOCKED.
+  if (error.rawType !== "invalid_request_error" && error.rawType !== "card_error")
+    return { class: "TERMINAL_UNKNOWN", errorCode: "STRIPE_INVALID_RESPONSE" };
   if (status === 401 || status === 403)
     return { class: "DEFINITIVE", errorCode: "STRIPE_AUTHENTICATION_FAILED" };
   if (status >= 400) return { class: "DEFINITIVE", errorCode: "STRIPE_REQUEST_REJECTED" };
