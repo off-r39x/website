@@ -252,7 +252,12 @@ RECOVERY.AUTOMATIC
 RECOVERY.MANUAL
 RECOVERY.ADMIN_BOOTSTRAP
 PROVISION.INITIAL_DATA_SEED
+HTTP.UNMATCHED_ROUTE
+STARTUP.SECURITY_CONFIGURATION
+READINESS.SECURITY_CONFIGURATION
 ```
+
+- `HTTP.UNMATCHED_ROUTE`、`STARTUP.SECURITY_CONFIGURATION`、`READINESS.SECURITY_CONFIGURATION` は、`security.fail_closed.triggered`（§22.2）とmetric `r39x_security_fail_closed_total` だけで使用する（`OBS-SEC-011`）。`HTTP.UNMATCHED_ROUTE` は、一致する `SPEC-110` のAPI Operationを持たないHTTP request（未一致path、未対応method）を表す。
 
 **OBS-COR-002:** internal keyはAPI contractを新設するものではない。Metric / Logでbounded operationを識別するためだけに使用する。
 
@@ -698,6 +703,14 @@ The following application event names are canonical minimum emission points for 
 3. §15 の手順に含まれないcontrol（`request_origin`、`rate_limit`、`webhook_signature`、`qr_key`、`security_configuration`）は、判定による拒否か、その依存先（rate limit store、QR key material、Secret等）の障害かによらず、そのcontrolの値とする。§15 の手順より前に評価するcontrol（例: rate limitの段階1、`SPEC-140` §67.3）や、§15 の手順を持たないoperation（Public API、Webhook、startup / readiness）での失敗を、手順2の値に帰属させない。
 
 障害であることは `failure_class`（例: `TEMPORARY_FAILURE`）と `error_code` で区別し、障害専用の `control_category` を作らない。
+
+**OBS-SEC-011:** `security.fail_closed.triggered` の `operation_id` とmetric `r39x_security_fail_closed_total` の `operation` labelは同じ値とし、次のとおり決める。
+
+1. `SPEC-110` のOperation IDまたは §9.1 の既存のinternal key（Worker、Reconciliation等）を持つoperationでは、その値とする。
+2. 一致するAPI Operationを持たないHTTP request（未一致path、未対応method。例: Client IPを導出できない `503`、rate limit storeの `store_unavailable`、Originの拒否）では、`HTTP.UNMATCHED_ROUTE` とする。
+3. process起動時のSecurity Configuration validation（API、Worker）の失敗では `STARTUP.SECURITY_CONFIGURATION`、readinessのsecurity項目の失敗では `READINESS.SECURITY_CONFIGURATION` とする。
+
+`operation` labelを省略したり、空文字列・`unknown` 等の上記以外の値を使ったりしない。
 
 §22.2 にない値を出力してはならない。新しいSecurity Controlの観測が必要な場合は、本節の改訂を先に行う。Last Administrator protection（§24 `OBS-AUTH-004`）は専用event `authorization.last_admin_protection.triggered` で観測し、本eventの対象に含めない。
 
@@ -2098,7 +2111,7 @@ Implementation MUST satisfy all of the following.
 69. `INV-010-01〜10` and relevant `FR-*`,`BR-*`,`DI-030-*`,`AR-*`,`PAY-*`,`TQR-*`,`KRK-*`,`DB-*`,`API-*`,`EML-*`,`ADM-*`,`STF-*`,`OPS-*`,`SEC-*`,`REL-*` are traceable through §57–58.
 70. No unresolved implementation-choice placeholder remains in the normative contract.
 71. `consistency_review.lifecycle.changed` carries `review_lifecycle_action` (`OPEN`/`RECURRENCE`/`DEDUPE`/`RESOLVE`) with the level, result, failure class, Case reference and actor of `OBS-REC-005`〜`OBS-REC-008`; it is emitted only after the Case transaction's COMMIT is confirmed (or, for a convergence aborted by the `UNIQUE(dedupe_key)` conflict `23505` for any reason code, including `REL-AUTH-009`, after the existing Case is re-read under `REL-DB-002`), never for an unknown COMMIT or an attempt that is rolled back and retried, and never contains a raw Auth Subject, a `dedupe_key` or its fingerprint, the Case `details` or an Internal ID. The `REL-AUTH-009` path that retries to `200`/`201` emits no dedicated event (`OBS-REC-009`).
-72. Every `security.fail_closed.triggered` carries exactly one `control_category` from §22.2, assigned by `OBS-SEC-010`, and `r39x_security_fail_closed_total` uses the same value as its `control` label.
+72. Every `security.fail_closed.triggered` carries exactly one `control_category` from §22.2, assigned by `OBS-SEC-010`, and `r39x_security_fail_closed_total` uses the same value as its `control` label. Its `operation_id` and the metric's `operation` label are the same Operation ID or §9.1 internal key, assigned by `OBS-SEC-011`.
 
 ---
 
@@ -2125,7 +2138,7 @@ Canonical化済みのRecovery command（`API-ADM-REC-003〜007`）は、本書�
 - 理由: PR #109（`API-PUR-ELG-001`）のレビューで、Profile未解決の `409` を含むAuthentication / Authorizationの拒否のlogにcontrol categoryがないと指摘された。値が仕様にないため、実装は値を推測できなかった。§56.10 の調査（control categoryの特定）と、§40 のbounded labelを成立させるには、有限の値が必要である。
 - 変更しない場合の影響: 実装ごとに異なる文字列がlogとmetric labelに入り、§40 のcardinality boundaryと §56.10 の調査要件を満たせない。Authentication / Authorizationの拒否は、metricでどの手順の拒否かを区別できない。
 - 影響を受ける可能性がある仕様書: SPEC-140（Security Controlの定義元。意味を変えないため改訂しない）、SPEC-110（`API-PUR-ELG-001` の `409`。応答を変えないため改訂しない）、SPEC-170（試験。実装PRでTest Caseを追加する）
-- 反映: 本改訂（v2.6.0）で §22（field名）、§22.2（registryと `OBS-SEC-010`）、§24.1（`rate_limit` の記述と、Client IPを導出できない `503` でも本eventを出力すること）、§40（`control` labelの参照先）、§56.10、§59 の72を変更・追加した。§22.1（UCR-160-002）の後に置くため、節番号を §22.2、§59 の項目を72とした。新しい拒否条件、HTTP status、error code、Domain State、API、Capabilityは追加しない。Authentication / Authorizationを手順ごとの4値に分けること、依存先の障害を評価を完了できなかった最初の手順に帰属させること、Webhook等を含む全Security Controlを対象にすること、Client IPを導出できない `503`（`SPEC-140` `SEC-API-031`）を `rate_limit` として本eventの対象にすること（改訂前の §24.1 は `ratelimit.decision.completed` だけを出力するとしていた）は、利用者の判断による。
+- 反映: 本改訂（v2.6.0）で §9.1（internal key `HTTP.UNMATCHED_ROUTE`、`STARTUP.SECURITY_CONFIGURATION`、`READINESS.SECURITY_CONFIGURATION`）、§22（field名）、§22.2（registry、`OBS-SEC-010`、`OBS-SEC-011`）、§24.1（`rate_limit` の記述と、Client IPを導出できない `503` でも本eventを出力すること）、§40（`control` labelの参照先）、§56.10、§59 の72を変更・追加した。§22.1（UCR-160-002）の後に置くため、節番号を §22.2、§59 の項目を72とした。新しい拒否条件、HTTP status、error code、Domain State、API、Capabilityは追加しない。Authentication / Authorizationを手順ごとの4値に分けること、依存先の障害を評価を完了できなかった最初の手順に帰属させること、Webhook等を含む全Security Controlを対象にすること、Client IPを導出できない `503`（`SPEC-140` `SEC-API-031`）を `rate_limit` として本eventの対象にすること（改訂前の §24.1 は `ratelimit.decision.completed` だけを出力するとしていた）、Operation IDを持たない失敗のmetric `operation` labelに §9.1 のinternal keyを追加して使うこと（改訂前は §42 が `operation` labelを要求する一方、未一致のHTTP requestと起動時・readinessの失敗に使える値がなかった）は、利用者の判断による。
 
 ### UCR-160-002 — INCORPORATED（v2.5.0）
 
