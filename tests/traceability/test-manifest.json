@@ -37023,6 +37023,41 @@
       "critical": true
     },
     {
+      "test_case_id": "TC-REL-TMO-003-003",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "REL-TMO-003",
+        "REL-RTY-001",
+        "DEV-REL-002"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Stripe simulator double behind the SDK Fetch HTTP client; the injected monotonic clock is advanced by the whole 10 second invocation deadline from beforeTransport (not a double latency fault) just before a 400 error response; for the no-response case, fake timers and a stall",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "error_response",
+        "stall_before_processing"
+      ],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "A 400 invalid_request_error that arrives exactly at the deadline is BLOCKED (STRIPE_REQUEST_REJECTED) with invocations 1 and no sleep: an answered error is classified by its status and type, not as a timeout",
+        "A 400 idempotency_error that arrives exactly at the deadline is UNKNOWN_RESULT (STRIPE_IDEMPOTENCY_MISMATCH) with invocations 1",
+        "A request that gets no response is still UNKNOWN_RESULT (STRIPE_TIMEOUT) with invocations 3 (regression)"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [
+        "transport call count equals the recorded request count equals the invocation count",
+        "sessionsCreated is 0"
+      ],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
       "test_case_id": "TC-REL-PAY-003-001",
       "level": "Unit",
       "suite": "unit",
@@ -37108,7 +37143,7 @@
       "system_invariant_ids": [],
       "api_operation_ids": [],
       "db_constraint_names": [],
-      "preconditions": "Stripe simulator double (tests/harness/providers/stripe-double.ts) behind the SDK Fetch HTTP client; fake timers with Date.now as the monotonic clock starting at 0; random fixed to 0.5 (SPEC-150 section 11 full jitter: waits 250/500/1000/2000 ms); 429 on every invocation with Retry-After absent, 3, 1, an HTTP-date, and 40",
+      "preconditions": "Stripe simulator double (tests/harness/providers/stripe-double.ts) behind the SDK Fetch HTTP client; fake timers with Date.now as the monotonic clock starting at 0; random fixed to 0.5 (SPEC-150 section 11 full jitter: waits 250/500/1000/2000 ms); 429 on every invocation with Retry-After absent, 3, 1, an HTTP-date, 40, 1000000 and 40 with surrounding spaces",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -37121,6 +37156,7 @@
         "Waits are max(Retry-After seconds x 1000, backoff): starts 0/3000/6000/9000/12000 for Retry-After 3 and 0/1000/2000/3000/5000 for 1",
         "An HTTP-date Retry-After is ignored",
         "Retry-After 40 exceeds the 30 second budget: 1 invocation, TEMPORARY_FAILURE",
+        "Retry-After 1000000 and \" 40 \" (surrounding spaces) also exceed the budget: 1 invocation, TEMPORARY_FAILURE (STRIPE_RATE_LIMITED), one recorded request",
         "If the clock read at the top of the loop after a sleep leaves under 1 ms of budget, no further invocation is sent: transport calls = recorded requests = invocations, reliability.retry.attempted count = invocations - 1, TEMPORARY_FAILURE"
       ],
       "expected_db_postconditions": [],
@@ -37179,17 +37215,20 @@
       "system_invariant_ids": [],
       "api_operation_ids": [],
       "db_constraint_names": [],
-      "preconditions": "Stripe simulator double (tests/harness/providers/stripe-double.ts) behind the SDK Fetch HTTP client; fake timers with Date.now as the monotonic clock starting at 0; random fixed to 0.5 (SPEC-150 section 11 full jitter: waits 250/500/1000/2000 ms); a first-invocation 400/401/402/403/404; the same key seeded with a different payload",
+      "preconditions": "Stripe simulator double (tests/harness/providers/stripe-double.ts) behind the SDK Fetch HTTP client; fake timers with Date.now as the monotonic clock starting at 0; random fixed to 0.5 (SPEC-150 section 11 full jitter: waits 250/500/1000/2000 ms); a first-invocation 400/401/402/403/404; the same key seeded with a different payload; error_response 404 with type idempotency_error; error_response 400 with code rate_limit on every invocation",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
       "fault_points": [
-        "definitive_4xx"
+        "definitive_4xx",
+        "error_response"
       ],
       "expected_http": null,
       "expected_domain_postconditions": [
         "BLOCKED with invocations 1 and errorCode STRIPE_AUTHENTICATION_FAILED for 401/403, STRIPE_REQUEST_REJECTED otherwise",
-        "A same-key different-payload 400 idempotency_error ends UNKNOWN_RESULT (STRIPE_IDEMPOTENCY_MISMATCH) with invocations 1; no retry"
+        "A same-key different-payload 400 idempotency_error ends UNKNOWN_RESULT (STRIPE_IDEMPOTENCY_MISMATCH) with invocations 1; no retry",
+        "A 404 whose error type is idempotency_error ends UNKNOWN_RESULT (STRIPE_IDEMPOTENCY_MISMATCH) with invocations 1; no retry",
+        "A 400 whose error code is rate_limit is NOT_ACCEPTED like a 429: retried at 0/250/750/1750/3750 ms, ending TEMPORARY_FAILURE (STRIPE_RATE_LIMITED) with invocations 5"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [
@@ -37211,7 +37250,7 @@
       "system_invariant_ids": [],
       "api_operation_ids": [],
       "db_constraint_names": [],
-      "preconditions": "Stripe simulator double (tests/harness/providers/stripe-double.ts) behind the SDK Fetch HTTP client; fake timers with Date.now as the monotonic clock starting at 0; random fixed to 0.5 (SPEC-150 section 11 full jitter: waits 250/500/1000/2000 ms); 200 bodies with an invalid id, url, created, expires_at, amount_total, currency or livemode; a mode mismatch both ways",
+      "preconditions": "Stripe simulator double (tests/harness/providers/stripe-double.ts) behind the SDK Fetch HTTP client; fake timers with Date.now as the monotonic clock starting at 0; random fixed to 0.5 (SPEC-150 section 11 full jitter: waits 250/500/1000/2000 ms); 200 bodies with an invalid id, url, created, expires_at, amount_total, currency or livemode; a mode mismatch both ways; 200 bodies whose object is not checkout.session (or missing), mode is not payment (or missing), status is expired / complete / null, expires_at is not after created, or url holds a control character, newline or tab",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -37221,7 +37260,8 @@
       "expected_http": null,
       "expected_domain_postconditions": [
         "Every malformed body is UNKNOWN_RESULT with errorCode STRIPE_INVALID_RESPONSE and invocations 1 (no retry)",
-        "livemode that does not match the expected mode is STRIPE_MODE_MISMATCH"
+        "livemode that does not match the expected mode is STRIPE_MODE_MISMATCH",
+        "A 200 that is not an open payment Checkout Session (object, mode, status), whose expires_at is not after created, or whose url has a control character is UNKNOWN_RESULT (STRIPE_INVALID_RESPONSE) with invocations 1 and one recorded request"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [
@@ -37266,6 +37306,37 @@
       "expected_observability": [
         "payment.checkout.provider_call count equals the invocation count and attempt_number is 1..n"
       ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-RTY-006-003",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "REL-RTY-006",
+        "DEV-REL-004",
+        "TST-REL-001"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "createStripeLookup(...).checkout(id) and .refund(id) and the checkout creator, each given an injected transport (no double fault point): the transport rejects with a Node-style error whose code is ECONNRESET or EPIPE, or throws it synchronously without returning a Promise, or rejects with name AbortError; real timers, instant injected sleep",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "Lookup checkout(id) and refund(id): one transport call and TEMPORARY_FAILURE for ECONNRESET and for EPIPE (the SDK adds no hidden re-send)",
+        "Checkout, synchronous throw with code ECONNRESET / EPIPE: transport calls equal result.invocations and the result is UNKNOWN_RESULT / STRIPE_CONNECTION_ERROR",
+        "Checkout, transport rejects with an AbortError: UNKNOWN_RESULT / STRIPE_TIMEOUT (the SDK normalizeAbortError path is preserved)"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [
+        "transport call count equals the invocation count (lookup: 1)"
+      ],
+      "expected_observability": [],
       "sensitivity_class": "synthetic",
       "critical": true
     },
@@ -37318,7 +37389,7 @@
       "system_invariant_ids": [],
       "api_operation_ids": [],
       "db_constraint_names": [],
-      "preconditions": "Stripe simulator double; invalid request table (non-integer / negative / overflowing amounts, bad quantity, currency, line item count, name, UUIDs, key, expiresAt, URLs, extra properties) and the accepted boundary values",
+      "preconditions": "Stripe simulator double; invalid request table (non-integer / negative / overflowing amounts, bad quantity, currency, line item count, name, UUIDs, key, expiresAt, URLs including success / cancel URLs containing CRLF, tab or newline, extra properties) and the accepted boundary values",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,

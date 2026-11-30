@@ -11,6 +11,7 @@ import {
   run,
   validRequest,
 } from "../harness/providers/stripe-checkout-support.ts";
+import type { FaultSpec } from "../harness/providers/stripe-double.ts";
 
 beforeEach(() => {
   vi.useFakeTimers({
@@ -269,6 +270,22 @@ describe("PR-L1-3a createCheckoutSession rate limiting", () => {
     expect(harness.double.sessionsCreated).toBe(0);
   });
 
+  for (const retryAfter of ["1000000", " 40 "]) {
+    it(`TC-REL-RTY-008-001 Retry-After ${JSON.stringify(retryAfter)} exceeds the thirty second budget: one invocation, TEMPORARY_FAILURE`, async () => {
+      const harness = createHarness();
+      harness.double.inject({ point: "rate_limited_429", retryAfter }, "always");
+      const { result } = await run(vi, harness, validRequest());
+      expect(result).toMatchObject({
+        kind: "TEMPORARY_FAILURE",
+        errorCode: "STRIPE_RATE_LIMITED",
+        invocations: 1,
+      });
+      expect(harness.transport.calls).toBe(1);
+      expect(harness.double.requests).toHaveLength(1);
+      expect(harness.double.sessionsCreated).toBe(0);
+    });
+  }
+
   it("TC-REL-RTY-008-001 a Retry-After beyond the thirty second budget ends the loop after one invocation", async () => {
     const harness = createHarness();
     harness.double.inject({ point: "rate_limited_429", retryAfter: "40" }, "always");
@@ -452,6 +469,146 @@ describe("PR-L1-3a createCheckoutSession has exactly one retry layer", () => {
       expect(new Set(harness.double.requests.map((r) => r.idempotencyKey))).toEqual(
         new Set([IDEMPOTENCY_KEY]),
       );
+    });
+  }
+});
+
+describe("PR-L1-3a createCheckoutSession error responses that arrive at the deadline", () => {
+  /** The injected clock jumps by the whole invocation deadline just before the (already produced) response. */
+  const atDeadline = async (fault: FaultSpec) => {
+    vi.useRealTimers();
+    let clock = 0;
+    const harness = createHarness({
+      now: () => clock,
+      beforeTransport: (index) => {
+        if (index === 0) clock += 10000;
+      },
+      sleep: async (ms) => {
+        clock += ms;
+      },
+    });
+    harness.double.inject(fault, "always");
+    const result = await harness.creator.createCheckoutSession(validRequest());
+    return { harness, result };
+  };
+
+  it("TC-REL-TMO-003-003 a 400 invalid_request_error that arrives exactly at the deadline is BLOCKED (STRIPE_REQUEST_REJECTED) and is not retried", async () => {
+    const { harness, result } = await atDeadline({
+      point: "error_response",
+      status: 400,
+      type: "invalid_request_error",
+    });
+    expect(result).toMatchObject({
+      kind: "BLOCKED",
+      errorCode: "STRIPE_REQUEST_REJECTED",
+      invocations: 1,
+    });
+    expect(harness.transport.calls).toBe(1);
+    expect(harness.double.requests).toHaveLength(1);
+    expect(harness.sleeps).toEqual([]);
+    expect(harness.double.sessionsCreated).toBe(0);
+  });
+
+  it("TC-REL-TMO-003-003 a 400 idempotency_error that arrives exactly at the deadline is UNKNOWN_RESULT (STRIPE_IDEMPOTENCY_MISMATCH) and is not retried", async () => {
+    const { harness, result } = await atDeadline({
+      point: "error_response",
+      status: 400,
+      type: "idempotency_error",
+    });
+    expect(result).toMatchObject({
+      kind: "UNKNOWN_RESULT",
+      errorCode: "STRIPE_IDEMPOTENCY_MISMATCH",
+      invocations: 1,
+    });
+    expect(harness.transport.calls).toBe(1);
+    expect(harness.double.requests).toHaveLength(1);
+    expect(harness.double.sessionsCreated).toBe(0);
+  });
+
+  it("TC-REL-TMO-003-003 a request that gets no response at all is still UNKNOWN_RESULT (STRIPE_TIMEOUT) on every invocation", async () => {
+    const harness = createHarness();
+    harness.double.inject({ point: "stall_before_processing" }, "always");
+    const { result } = await run(vi, harness, validRequest());
+    expect(result).toMatchObject({
+      kind: "UNKNOWN_RESULT",
+      errorCode: "STRIPE_TIMEOUT",
+      invocations: 3,
+    });
+    expect(harness.transport.calls).toBe(3);
+  });
+});
+
+describe("PR-L1-3a createCheckoutSession classification by Stripe error type and code", () => {
+  it("TC-REL-RTY-001-001 a 404 with type idempotency_error is UNKNOWN_RESULT (STRIPE_IDEMPOTENCY_MISMATCH) and is not retried", async () => {
+    const harness = createHarness();
+    harness.double.inject(
+      { point: "error_response", status: 404, type: "idempotency_error" },
+      "always",
+    );
+    const { result } = await run(vi, harness, validRequest());
+    expect(result).toMatchObject({
+      kind: "UNKNOWN_RESULT",
+      errorCode: "STRIPE_IDEMPOTENCY_MISMATCH",
+      invocations: 1,
+    });
+    expect(harness.transport.calls).toBe(1);
+    expect(harness.double.sessionsCreated).toBe(0);
+  });
+
+  it("TC-REL-RTY-001-001 a 400 with code rate_limit is NOT_ACCEPTED like a 429: retried, ending TEMPORARY_FAILURE (STRIPE_RATE_LIMITED)", async () => {
+    const harness = createHarness();
+    harness.double.inject(
+      { point: "error_response", status: 400, type: "invalid_request_error", code: "rate_limit" },
+      "always",
+    );
+    const { result } = await run(vi, harness, validRequest());
+    expect(result).toMatchObject({
+      kind: "TEMPORARY_FAILURE",
+      errorCode: "STRIPE_RATE_LIMITED",
+      invocations: 5,
+    });
+    expect(harness.transport.calls).toBe(5);
+    expect(invocationStarts(harness)).toEqual(UNKNOWN_TIMELINE);
+    expect(harness.double.sessionsCreated).toBe(0);
+  });
+});
+
+describe("PR-L1-3a createCheckoutSession success responses must be an open payment Checkout Session", () => {
+  const cases: [string, (b: Record<string, unknown>) => Record<string, unknown>][] = [
+    ["object is not checkout.session", (b) => ({ ...b, object: "payment_intent" })],
+    ["object is missing", ({ object: _object, ...rest }) => rest],
+    ["mode is setup", (b) => ({ ...b, mode: "setup" })],
+    ["mode is missing", ({ mode: _mode, ...rest }) => rest],
+    ["status is expired", (b) => ({ ...b, status: "expired" })],
+    ["status is complete", (b) => ({ ...b, status: "complete" })],
+    ["status is null", (b) => ({ ...b, status: null })],
+    ["expires_at equals created", (b) => ({ ...b, expires_at: b.created })],
+    ["expires_at is before created", (b) => ({ ...b, expires_at: Number(b.created) - 1 })],
+    [
+      "url contains a control character",
+      (b) => ({ ...b, url: "https://checkout.stripe.com/c/pay/cs_test_x\u0007y" }),
+    ],
+    [
+      "url contains a newline",
+      (b) => ({ ...b, url: "https://checkout.stripe.com/c/pay/cs_test_x\ny" }),
+    ],
+    [
+      "url contains a tab",
+      (b) => ({ ...b, url: "https://checkout.stripe.com/c/pay/cs_test_x\ty" }),
+    ],
+  ];
+  for (const [name, mutate] of cases) {
+    it(`TC-REL-GEN-008-002 a 200 whose ${name} is UNKNOWN_RESULT (STRIPE_INVALID_RESPONSE) and is not retried`, async () => {
+      const harness = createHarness();
+      harness.double.inject({ point: "malformed_success", mutate }, "always");
+      const { result } = await run(vi, harness, validRequest());
+      expect(result).toMatchObject({
+        kind: "UNKNOWN_RESULT",
+        errorCode: "STRIPE_INVALID_RESPONSE",
+        invocations: 1,
+      });
+      expect(harness.transport.calls).toBe(1);
+      expect(harness.double.requests).toHaveLength(1);
     });
   }
 });

@@ -131,6 +131,15 @@ describe("PR-L1-3a input validation", () => {
     ["successUrl javascript:", (r) => ({ ...r, successUrl: "javascript:alert(1)" })],
     ["cancelUrl http on a public host", (r) => ({ ...r, cancelUrl: "http://web.example.com/c" })],
     ["cancelUrl relative", (r) => ({ ...r, cancelUrl: "cancel" })],
+    ["successUrl with CRLF", (r) => ({ ...r, successUrl: "https://web.example.com/success\r\nx" })],
+    ["successUrl with a tab", (r) => ({ ...r, successUrl: "https://web.example.com/success\tx" })],
+    [
+      "successUrl with a newline",
+      (r) => ({ ...r, successUrl: "https://web.example.com/success\nx" }),
+    ],
+    ["cancelUrl with CRLF", (r) => ({ ...r, cancelUrl: "https://web.example.com/cancel\r\nx" })],
+    ["cancelUrl with a tab", (r) => ({ ...r, cancelUrl: "https://web.example.com/cancel\tx" })],
+    ["cancelUrl with a newline", (r) => ({ ...r, cancelUrl: "https://web.example.com/cancel\nx" })],
     [
       "successUrl http://localhost in live mode",
       (r) => ({ ...r, successUrl: "http://localhost:5173/s" }),

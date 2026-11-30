@@ -29,6 +29,14 @@ export type FaultSpec =
       readonly status: 400 | 401 | 402 | 403 | 404;
       readonly message?: string;
     }
+  /** Answers with an explicit Stripe error body (`type`, optional `code`) at any status, creating no Session. */
+  | {
+      readonly point: "error_response";
+      readonly status: number;
+      readonly type: string;
+      readonly code?: string;
+      readonly message?: string;
+    }
   /** The Session is created, but the 200 body is rewritten by `mutate` (it may delete or replace properties). */
   | {
       readonly point: "malformed_success";
@@ -118,12 +126,13 @@ export function createStripeDouble(options: StripeDoubleOptions = {}) {
     type: string,
     message: string,
     headers: HeaderMap = {},
+    code?: string,
   ): DoubleResponse {
     return {
       kind: "response",
       status,
       headers: { ...JSON_HEADERS, ...headers },
-      body: JSON.stringify({ error: { type, message } }),
+      body: JSON.stringify({ error: { type, ...(code === undefined ? {} : { code }), message } }),
     };
   }
 
@@ -256,6 +265,15 @@ export function createStripeDouble(options: StripeDoubleOptions = {}) {
                 : "invalid_request_error";
           return errorResponse(fault.status, type, fault.message ?? "Synthetic client error");
         }
+        case "error_response":
+          record(false);
+          return errorResponse(
+            fault.status,
+            fault.type,
+            fault.message ?? "Synthetic error",
+            {},
+            fault.code,
+          );
         case "latency":
           await (fault.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms))))(
             fault.ms,
