@@ -15,6 +15,8 @@ export type WriteErrorCode = Exclude<CheckoutProviderErrorCode, "INPUT_INVALID">
 type Failure = { readonly errorCode: WriteErrorCode; readonly retryAfterMs?: number | undefined };
 type Invocation<T> =
   | { readonly class: "SUCCESS"; readonly value: T }
+  /** The budget ran out before the request left: nothing was sent, so it is not an invocation. */
+  | { readonly class: "NOT_SENT" }
   | ({
       readonly class: "POSSIBLY_REACHED" | "NOT_ACCEPTED" | "TERMINAL_UNKNOWN" | "DEFINITIVE";
     } & Failure);
@@ -119,13 +121,17 @@ function classifyError(error: unknown): Invocation<never> {
       return { class: "POSSIBLY_REACHED", errorCode: "STRIPE_TIMEOUT" };
     return { class: "POSSIBLY_REACHED", errorCode: "STRIPE_CONNECTION_ERROR" };
   }
-  const reached = possiblyReached(status);
-  if (reached) return reached;
+  // An explicit idempotency_error decides before the status: only a request still in progress on the same key
+  // (code idempotency_key_in_use) can be resolved by retrying; anything else is a key / params mismatch.
   if (
     error.rawType === "idempotency_error" ||
     error instanceof Stripe.errors.StripeIdempotencyError
   )
-    return { class: "TERMINAL_UNKNOWN", errorCode: "STRIPE_IDEMPOTENCY_MISMATCH" };
+    return error.code === "idempotency_key_in_use"
+      ? { class: "POSSIBLY_REACHED", errorCode: "STRIPE_IDEMPOTENCY_IN_USE" }
+      : { class: "TERMINAL_UNKNOWN", errorCode: "STRIPE_IDEMPOTENCY_MISMATCH" };
+  const reached = possiblyReached(status);
+  if (reached) return reached;
   if (error instanceof Stripe.errors.StripeRateLimitError || status === 429)
     return {
       class: "NOT_ACCEPTED",
@@ -138,31 +144,54 @@ function classifyError(error: unknown): Invocation<never> {
   return { class: "TERMINAL_UNKNOWN", errorCode: "STRIPE_INVALID_RESPONSE" };
 }
 
+/** Wraps the SDK's transport for one invocation (see `invokeStripeWrite`). */
+export type WrapTransport = (inner: typeof fetch) => typeof fetch;
+
 /**
- * One invocation: a deadline-bound send and its classification. Late successes count as possibly reached. `send` reports
- * each HTTP response it receives through `observe`, so an error status survives a body the SDK cannot parse.
+ * One invocation: a deadline-bound send and its classification. Late successes count as possibly reached.
+ * `send` builds its SDK client on `wrap(transport)`, which adds the invocation's abort signal, re-checks the deadline
+ * right before fetch (SDK preparation takes time; nothing leaves after it), calls `onSent` once the request has been
+ * handed to fetch, and records the HTTP status and headers so they still decide when the body cannot be used.
  */
 export async function invokeStripeWrite<T>(
-  send: (signal: AbortSignal, observe: (response: Response) => void) => Promise<unknown>,
+  send: (wrap: WrapTransport) => Promise<unknown>,
   parse: (value: unknown) => T | "INVALID" | "MODE_MISMATCH",
   deadlineMs: number,
   now: () => number,
+  onSent: () => void = () => {},
 ): Promise<Invocation<T>> {
   const started = now();
   let received: Received | undefined;
-  const observe = (response: Response) => {
-    const headers: Record<string, string> = {};
-    response.headers.forEach((value, name) => {
-      headers[name.toLowerCase()] = value;
-    });
-    received = { status: response.status, headers };
-  };
+  let refused = false;
+  const wrapWith =
+    (signal: AbortSignal): WrapTransport =>
+    (inner) =>
+    async (input, init) => {
+      if (Math.floor(started + deadlineMs - now()) < 1) {
+        refused = true;
+        throw new DeadlineError();
+      }
+      const pending = inner(input, {
+        ...init,
+        signal: init?.signal ? AbortSignal.any([signal, init.signal]) : signal,
+      });
+      onSent();
+      const response = await pending;
+      const headers: Record<string, string> = {};
+      response.headers.forEach((value, name) => {
+        headers[name.toLowerCase()] = value;
+      });
+      received = { status: response.status, headers };
+      return response;
+    };
   try {
     const value = await withDeadline(async (signal) => {
-      const sent = await send(signal, observe);
+      const sent = await send(wrapWith(signal));
       if (now() - started >= deadlineMs) throw new DeadlineError();
       return sent;
     }, deadlineMs);
+    // The SDK returns any JSON body without an `error` field, whatever the status.
+    if (received && received.status >= 400) return classifyUnparsed(received);
     const parsed = parse(value);
     if (parsed === "INVALID")
       return { class: "TERMINAL_UNKNOWN", errorCode: "STRIPE_INVALID_RESPONSE" };
@@ -170,27 +199,27 @@ export async function invokeStripeWrite<T>(
       return { class: "TERMINAL_UNKNOWN", errorCode: "STRIPE_MODE_MISMATCH" };
     return { class: "SUCCESS", value: parsed };
   } catch (error) {
-    if (error instanceof DeadlineError)
-      return { class: "POSSIBLY_REACHED", errorCode: "STRIPE_TIMEOUT" };
-    if (
-      error instanceof Stripe.errors.StripeError &&
-      error.statusCode === undefined &&
-      received !== undefined &&
-      received.status >= 400
-    )
-      return classifyUnparsed(received);
+    if (refused) return { class: "NOT_SENT" };
+    // A parsed Stripe error body carries its own status, type and code.
+    if (error instanceof Stripe.errors.StripeError && error.statusCode !== undefined)
+      return classifyError(error);
+    // Otherwise an error status already received still decides: the body was unparseable, or stalled past the
+    // deadline after the headers (a 429's Retry-After must not be lost).
+    if (received && received.status >= 400) return classifyUnparsed(received);
     // The SDK's own timeout can settle first; an exhausted invocation budget is still our deadline.
-    const hasResponse =
-      error instanceof Stripe.errors.StripeError && error.statusCode !== undefined;
-    if (!hasResponse && now() - started >= deadlineMs)
+    if (error instanceof DeadlineError || now() - started >= deadlineMs)
       return { class: "POSSIBLY_REACHED", errorCode: "STRIPE_TIMEOUT" };
+    // A 2xx body that arrived in full but is not JSON (the SDK's StripeAPIError), unlike a body cut off mid-read
+    // (a connection error, retried with the same key).
+    if (received && error instanceof Stripe.errors.StripeError && error.type === "StripeAPIError")
+      return { class: "TERMINAL_UNKNOWN", errorCode: "STRIPE_INVALID_RESPONSE" };
     return classifyError(error);
   }
 }
 
 /** The one same-key retry layer (REL-RTY-006): initial call plus retries under the §11 schedule. */
 export async function runSameKeyWrite<T>(options: {
-  readonly invoke: (deadlineMs: number) => Promise<Invocation<T>>;
+  readonly invoke: (deadlineMs: number, onSent: () => void) => Promise<Invocation<T>>;
   readonly deps: WriteDeps;
   readonly policy: RetryPolicy;
   readonly logger?: Logger;
@@ -230,22 +259,29 @@ export async function runSameKeyWrite<T>(options: {
   };
   for (let attempt = 1; ; attempt++) {
     // No budget left for a further invocation: finish without counting one that was never sent.
-    if (attempt > 1 && previous) {
-      if (Math.floor(limit - deps.now()) < 1) return exhausted(attempt - 1, previous.errorCode);
-      emit({
-        event_name: "reliability.retry.attempted",
-        level: "INFO",
-        result: "PENDING",
-        is_retry: true,
-        attempt_number: attempt,
-      });
-    }
-    // Re-read the clock after logging: the deadline is what is left right before the send.
+    if (attempt > 1 && previous && Math.floor(limit - deps.now()) < 1)
+      return exhausted(attempt - 1, previous.errorCode);
     const started = deps.now();
     const deadlineMs = Math.min(TIMEOUTS.stripeMs, Math.floor(limit - started));
     if (attempt > 1 && deadlineMs < 1 && previous)
       return exhausted(attempt - 1, previous.errorCode);
-    const outcome = await options.invoke(deadlineMs);
+    // retry.attempted is written once the retry has been handed to fetch (SPEC-160 §22), so a slow log neither
+    // delays the send nor records a retry that never left.
+    const onSent = () => {
+      if (attempt > 1)
+        emit({
+          event_name: "reliability.retry.attempted",
+          level: "INFO",
+          result: "PENDING",
+          is_retry: true,
+          attempt_number: attempt,
+        });
+    };
+    const outcome = await options.invoke(deadlineMs, onSent);
+    if (outcome.class === "NOT_SENT")
+      return previous
+        ? exhausted(attempt - 1, previous.errorCode)
+        : { kind: "TEMPORARY_FAILURE", errorCode: "STRIPE_TIMEOUT", invocations: 0 };
     const durationMs = Math.max(0, Math.round(deps.now() - started));
     const base = { is_retry: attempt > 1, attempt_number: attempt, duration_ms: durationMs };
     if (outcome.class === "SUCCESS") {

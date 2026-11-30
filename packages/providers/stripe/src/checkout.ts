@@ -6,7 +6,12 @@ import type {
 import { RETRY_POLICIES } from "@off-r39x/reliability";
 import type Stripe from "stripe";
 import { client, type Logger } from "./client";
-import { invokeStripeWrite, runSameKeyWrite, type WriteDeps } from "./same-key-write";
+import {
+  invokeStripeWrite,
+  runSameKeyWrite,
+  type WrapTransport,
+  type WriteDeps,
+} from "./same-key-write";
 
 const REQUEST_KEYS = [
   "attemptRef",
@@ -198,22 +203,18 @@ export function createStripeCheckoutCreator(
       }
       if (!valid) return INVALID;
       const { key, attemptRef, params } = valid;
-      const send = (signal: AbortSignal, observe: (response: Response) => void) =>
-        client(secret, async (url, init) => {
-          const response = await (transport ?? fetch)(url, {
-            ...init,
-            signal: init?.signal ? AbortSignal.any([signal, init.signal]) : signal,
-          });
-          observe(response);
-          return response;
-        }).checkout.sessions.create(params, { idempotencyKey: key });
+      const send = (wrap: WrapTransport) =>
+        client(secret, wrap(transport ?? fetch)).checkout.sessions.create(params, {
+          idempotencyKey: key,
+        });
       const result = await runSameKeyWrite<Created>({
-        invoke: (deadlineMs) =>
+        invoke: (deadlineMs, onSent) =>
           invokeStripeWrite(
             send,
             (value) => parseSession(value, expectedMode),
             deadlineMs,
             resolved.now,
+            onSent,
           ),
         deps: resolved,
         policy: RETRY_POLICIES.stripeCheckout,
