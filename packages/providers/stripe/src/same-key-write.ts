@@ -301,6 +301,8 @@ export async function runSameKeyWrite<T>(options: {
       attempt_number: attempt + 1,
       error_code: outcome.errorCode,
     });
+    // Re-check after logging: a slow log must not push the wait past the budget (SPEC-150 §21.1).
+    if (deps.now() + wait >= limit) return exhausted(attempt, outcome.errorCode);
     await deps.sleep(wait);
     if (Math.floor(limit - deps.now()) < 1) return exhausted(attempt, outcome.errorCode);
   }
