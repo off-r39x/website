@@ -207,9 +207,9 @@ export async function invokeStripeWrite<T>(
     // A received response is judged before lateness: an invalid one is terminal even at the deadline.
     const parsed = parse(value);
     if (parsed === "INVALID")
-      return { class: "TERMINAL_UNKNOWN", errorCode: "STRIPE_INVALID_RESPONSE" };
+      return timed({ class: "TERMINAL_UNKNOWN", errorCode: "STRIPE_INVALID_RESPONSE" }, late);
     if (parsed === "MODE_MISMATCH")
-      return { class: "TERMINAL_UNKNOWN", errorCode: "STRIPE_MODE_MISMATCH" };
+      return timed({ class: "TERMINAL_UNKNOWN", errorCode: "STRIPE_MODE_MISMATCH" }, late);
     // A valid Session after the deadline counts as possibly reached; the same key replays it.
     if (late) return { class: "POSSIBLY_REACHED", errorCode: "STRIPE_TIMEOUT" };
     return { class: "SUCCESS", value: parsed };
@@ -226,7 +226,7 @@ export async function invokeStripeWrite<T>(
     // A 2xx body that arrived in full but is not JSON (the SDK's StripeAPIError) is terminal even at the deadline,
     // unlike a body cut off mid-read (a connection error, retried with the same key).
     if (received && error instanceof Stripe.errors.StripeError && error.type === "StripeAPIError")
-      return { class: "TERMINAL_UNKNOWN", errorCode: "STRIPE_INVALID_RESPONSE" };
+      return timed({ class: "TERMINAL_UNKNOWN", errorCode: "STRIPE_INVALID_RESPONSE" }, late);
     if (late) return { class: "POSSIBLY_REACHED", errorCode: "STRIPE_TIMEOUT" };
     return classifyError(error);
   }
