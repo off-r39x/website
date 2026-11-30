@@ -169,6 +169,35 @@ export const ROUTES: readonly RouteRegistration[] = Object.freeze([
   ...authTransportRoutes,
 ]);
 assertRouteRegistry(ROUTES);
+
+/**
+ * API-PUR-ENTRY-001 (SPEC-110 §56.1, API-RLC-006): registered only in a release that has a purchase start dependency
+ * (see {@link releaseRouteRegistry}); it is not part of the base ROUTES.
+ */
+export const ENTRY_PURCHASE_ROUTE: RouteRegistration = Object.freeze({
+  method: "POST",
+  path: "/api/v1/self/purchases/entry",
+  operationId: "API-PUR-ENTRY-001",
+  rateLimitClass: "purchase_checkout",
+  resourceReferences: Object.freeze(["offering_ref"] as const),
+});
+const ROUTES_WITH_ENTRY_PURCHASE: readonly RouteRegistration[] = Object.freeze([
+  ...ROUTES,
+  ENTRY_PURCHASE_ROUTE,
+]);
+// The catalog (every registration a release can contain) is checked once at load (DEV-RLM-005).
+assertRouteRegistry(ROUTES_WITH_ENTRY_PURCHASE);
+
+/**
+ * The route registry of a release (D-7 of PR-L1-2d): the base ROUTES, plus the Entry purchase when the app is given
+ * a purchase start dependency. A route that is not registered is not mounted, and the sale kinds of API-PUB-005 and
+ * API-PUR-ELG-001 follow the registry (UCR-110-004), so nothing here is switched by an environment variable.
+ */
+export function releaseRouteRegistry(options: {
+  readonly entryPurchase: boolean;
+}): readonly RouteRegistration[] {
+  return options.entryPurchase ? ROUTES_WITH_ENTRY_PURCHASE : ROUTES;
+}
 assertAuthAllowlist(
   ROUTES.filter((route) => route.path.startsWith("/auth/")).map((route) => ({
     method: route.method,
@@ -181,7 +210,7 @@ assertAuthAllowlist(
 export const LOGGED_ROUTE_TEMPLATES: ReadonlySet<string> = new Set([
   "/internal/health/live",
   "/internal/health/ready",
-  ...ROUTES.map((route) => route.path),
+  ...ROUTES_WITH_ENTRY_PURCHASE.map((route) => route.path),
 ]);
 
 export interface RouteClassification {

@@ -8,6 +8,8 @@ import {
   currentProfileSchema,
   type ErrorCode,
   emptyPublicQuerySchema,
+  entryPurchaseRequestSchema,
+  entryPurchaseResponseSchema,
   errorSchema,
   errorStatuses,
   goodsRefParamSchema,
@@ -60,6 +62,10 @@ const MAX_UUID = "ffffffff-ffff-ffff-ffff-ffffffffffff";
 // PR-L1-2b C1: API-PUR-ELG-001 (SPEC-110 §28, TC-DEV-API-002-001) adds three runtime exports (the builder
 // createSelfOrdersRpc and the two schemas, 27 in all, including PR-GK-4) and one route, POST /api/v1/self/purchases/eligibility. These
 // expectations changed by the specification (a new Operation), not by the implementation.
+// PR-L1-2d C1: API-PUR-ENTRY-001 (SPEC-110 API-PUR-ENTRY-001, TC-DEV-API-002-001) adds three runtime exports (the builder
+// createSelfPurchaseStartRpc and the two schemas, 30 in all) and one route in its own builder, POST /api/v1/self/purchases/entry.
+// createSelfOrdersRpc still registers the eligibility route only. These expectations changed by the specification (a new
+// Operation), not by the implementation.
 // PR-L2-1b C1: API-AUTH-003 (SPEC-110 §25) adds one more route and its request schema. Again a change by
 // the specification, not by the implementation (the export count becomes eight and the builder gains
 // profileProvision).
@@ -210,15 +216,19 @@ describe("TC-DEV-API-002-001 public surface of @off-r39x/api-contract", () => {
   // public read builder (after API-PUB-012). These expectations changed by the specification.
   // PR-L1-2b: API-PUR-ELG-001 (SPEC-110 section 28) adds createSelfOrdersRpc and the two eligibility
   // schemas (twenty-seven runtime values with PR-GK-4). These expectations changed by the specification.
-  it("exports exactly the twenty-seven runtime values", async () => {
+  // PR-L1-2d: API-PUR-ENTRY-001 adds createSelfPurchaseStartRpc and the two Entry purchase schemas (thirty).
+  it("exports exactly the thirty runtime values", async () => {
     const surface = await import("@off-r39x/api-contract");
     expect(Object.keys(surface).sort()).toEqual([
       "announcementRefParamSchema",
       "createPublicReadRpc",
       "createPublicRpc",
       "createSelfOrdersRpc",
+      "createSelfPurchaseStartRpc",
       "currentProfileSchema",
       "emptyPublicQuerySchema",
+      "entryPurchaseRequestSchema",
+      "entryPurchaseResponseSchema",
       "errorRetryable",
       "errorSchema",
       "errorStatuses",
@@ -255,6 +265,8 @@ describe("TC-DEV-API-002-001 public surface of @off-r39x/api-contract", () => {
       publicGoodsListSchema,
       purchaseEligibilityRequestSchema,
       purchaseEligibilityResponseSchema,
+      entryPurchaseRequestSchema,
+      entryPurchaseResponseSchema,
     ])
       expect(typeof schema.safeParse).toBe("function");
     expect(currentProfileSchema.safeParse(PROFILE).success).toBe(true);

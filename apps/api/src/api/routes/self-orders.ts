@@ -1,33 +1,66 @@
-// SPEC-110 §6 / §14 / §28: the signed-in owner's purchase endpoints. Only API-PUR-ELG-001 (the own purchase
-// eligibility read) is registered; the purchase start Operations (API-PUR-ENTRY-001, -CART-001, -GDS-001,
-// -KRK-001) are not. A route added here must also be registered in ../routes.ts ROUTES (DEV-RLM-005), and its
-// Browser RPC type is declared through @off-r39x/api-contract (DEV-API-002).
+// SPEC-110 §6 / §14 / §28: the signed-in owner's purchase endpoints. API-PUR-ELG-001 (the own purchase eligibility
+// read) is always registered. API-PUR-ENTRY-001 (the Entry purchase start) is mounted only when the app has a purchase
+// start dependency; the other purchase start Operations (-CART-001, -GDS-001, -KRK-001) are not. A route added here
+// must also be in the release registry of ../routes.ts (DEV-RLM-005), and its Browser RPC type is declared through
+// @off-r39x/api-contract (DEV-API-002).
 import {
   createSelfOrdersRpc,
+  createSelfPurchaseStartRpc,
+  entryPurchaseRequestSchema,
   type PurchaseEligibilityList,
   purchaseEligibilityRequestSchema,
   purchaseEligibilityResponseSchema,
 } from "@off-r39x/api-contract";
+import type { CheckoutActivator } from "@off-r39x/application";
 import type { PrincipalStore, TokenVerifier } from "@off-r39x/auth";
 import { classifyDatabaseError } from "@off-r39x/db";
+import type { RouteRegistration } from "@off-r39x/security";
 import type { MiddlewareHandler } from "hono";
 import { type ApiEnvironment, ApiFailure } from "../failure.ts";
 import { requireCapability } from "../middleware/capability.ts";
+import { requireTransportIdempotency } from "../middleware/idempotency.ts";
 import { validateJson } from "../middleware/json.ts";
 import { requirePrincipal, requireVerifiedEmail } from "../middleware/principal.ts";
-import type { PrincipalRateLimitHooks } from "../rate-limit.ts";
-import { ROUTES } from "../routes.ts";
-import type { PurchaseEligibilityStore } from "../services/index.ts";
-import { type EligibilityResultItem, evaluateOwnPurchaseEligibility } from "../services/index.ts";
+import { emitPurchaseStarted } from "../purchase-started.ts";
+import {
+  type AppRateLimit,
+  type PrincipalRateLimitHooks,
+  requirePurchaseStartRateLimit,
+} from "../rate-limit.ts";
+import {
+  type EligibilityResultItem,
+  type EntryPurchaseStore,
+  evaluateOwnPurchaseEligibility,
+  type PurchaseEligibilityStore,
+  startEntryPurchase,
+} from "../services/index.ts";
 import { isPurchaseMounted } from "./public.ts";
 
 export interface SelfOrdersRouteDependencies {
   readonly app: {
     readonly auth?: { verifier: TokenVerifier; store: PrincipalStore } | undefined;
     readonly purchaseEligibility?: PurchaseEligibilityStore | undefined;
+    readonly rateLimit?: AppRateLimit | undefined;
+    /** API-PUR-ENTRY-001. The route is mounted only when this is given (the registry has it under the same condition). */
+    readonly purchaseStart?:
+      | {
+          readonly entryPurchases: EntryPurchaseStore;
+          readonly eligibility: PurchaseEligibilityStore;
+          readonly checkout: CheckoutActivator;
+        }
+      | undefined;
   };
   readonly principalHooks: PrincipalRateLimitHooks | undefined;
+  /** The release route registry of the app (routes.ts releaseRouteRegistry): the sale kinds follow it (UCR-110-004). */
+  readonly registry: readonly RouteRegistration[];
 }
+
+// UCR-110-004: derived from the registry, so registering a purchase route is the only step.
+const mountedKinds = (registry: readonly RouteRegistration[]) => ({
+  ENTRY: isPurchaseMounted(registry, "ENTRY"),
+  GOODS: isPurchaseMounted(registry, "GOODS"),
+  KARAOKE: isPurchaseMounted(registry, "KARAOKE"),
+});
 
 // camelCase result -> snake_case response DTO, built field by field.
 const toItem = (item: EligibilityResultItem): PurchaseEligibilityList["items"][number] => ({
@@ -41,12 +74,7 @@ const toItem = (item: EligibilityResultItem): PurchaseEligibilityList["items"][n
 export function createSelfOrdersRoutes(dependencies: SelfOrdersRouteDependencies) {
   const { principalHooks } = dependencies;
   const { auth, purchaseEligibility } = dependencies.app;
-  // UCR-110-004: derived once from the registry, so registering a purchase route is the only step.
-  const mounted = {
-    ENTRY: isPurchaseMounted(ROUTES, "ENTRY"),
-    GOODS: isPurchaseMounted(ROUTES, "GOODS"),
-    KARAOKE: isPurchaseMounted(ROUTES, "KARAOKE"),
-  };
+  const mounted = mountedKinds(dependencies.registry);
   // Fail closed when a dependency is missing, before the Principal store is touched. SPEC-110 §24 order:
   // token, Email, Business Profile (409 here, never provisioned), purchase.start, then the body.
   const guard: MiddlewareHandler<ApiEnvironment> = async (c, next) => {
@@ -95,6 +123,110 @@ export function createSelfOrdersRoutes(dependencies: SelfOrdersRouteDependencies
         });
         if (!parsed.success) throw new ApiFailure("INTERNAL_ERROR");
         return parsed.data;
+      },
+    },
+  });
+}
+
+/**
+ * API-PUR-ENTRY-001 (SPEC-110 §24, §24.1, §28; SEC-ABU-029). Mounted only when the app has a purchase start dependency.
+ * Order: token, Email, Business Profile, `purchase.start`, the body, then admission: the Idempotency-Key, the read-only
+ * pre-check (the ELG judgement; it only decides whether Stage 3 is evaluated, never the answer), Stage 3, and the
+ * Transaction. The service calls Checkout after Transaction A has committed.
+ */
+export function createEntryPurchaseRoutes(dependencies: SelfOrdersRouteDependencies) {
+  const { principalHooks } = dependencies;
+  const { auth, purchaseStart, rateLimit } = dependencies.app;
+  const mounted = mountedKinds(dependencies.registry);
+  const parse = (c: { get: (key: "validatedJson") => unknown }) =>
+    entryPurchaseRequestSchema.parse(c.get("validatedJson"));
+  // Fail closed when a dependency is missing, before the Principal store is touched.
+  const guard: MiddlewareHandler<ApiEnvironment> = async (c, next) => {
+    if (!auth || !principalHooks || !purchaseStart) throw new ApiFailure("TEMPORARY_UNAVAILABLE");
+    await requirePrincipal(
+      auth.verifier,
+      auth.store,
+      principalHooks,
+    )(c, async () => {
+      await requireVerifiedEmail()(c, async () => {
+        await requireCapability("purchase.start")(c, next);
+      });
+    });
+  };
+  // API-IDM-005 (D-9): the digest covers exactly the validated body; no query is read.
+  const idempotency = requireTransportIdempotency("API-PUR-ENTRY-001", (c) => {
+    const request = parse(c);
+    return {
+      params: {},
+      query: {},
+      body: { offering_ref: request.offering_ref, quantity: request.quantity },
+    };
+  });
+  const stageThree = (): MiddlewareHandler<ApiEnvironment> => {
+    // Stage 1 already answered 503 without a limiter, so this is unreachable in a wired app.
+    if (!rateLimit || !purchaseStart) throw new ApiFailure("TEMPORARY_UNAVAILABLE");
+    const { eligibility } = purchaseStart;
+    return requirePurchaseStartRateLimit(rateLimit.limiter, {
+      eligibility: async (c) => {
+        const request = parse(c);
+        const result = await evaluateOwnPurchaseEligibility(
+          eligibility,
+          c.get("principal").subject,
+          [{ kind: "ENTRY", targetRef: request.offering_ref, requestedQuantity: request.quantity }],
+          mounted,
+        ).catch((error: unknown) => {
+          // The same decision as API-PUR-ELG-001 (user decision): a statement timeout is a result the database left
+          // undeterminable, so 503 and no Transaction.
+          if (classifyDatabaseError(error).kind === "statement_timeout")
+            throw new ApiFailure("DATABASE_TEMPORARY_FAILURE");
+          throw error;
+        });
+        // A result that could not be determined is never "not purchasable" (REL-DB-009).
+        if (result.kind === "database_unavailable")
+          throw new ApiFailure("DATABASE_TEMPORARY_FAILURE");
+        if (result.kind === "undeterminable") throw new ApiFailure("TEMPORARY_UNAVAILABLE");
+        // The Principal is resolved, so a missing Profile here is a consistency defect (500).
+        if (result.kind !== "ok") throw new Error("Profile missing after Principal");
+        return result.items.every((item) => item.purchasable);
+      },
+      referencesOf: (c) => ({ offering_ref: parse(c).offering_ref }),
+    });
+  };
+  const admission: MiddlewareHandler<ApiEnvironment> = async (c, next) => {
+    await idempotency(c, async () => {
+      await stageThree()(c, next);
+    });
+  };
+  return createSelfPurchaseStartRpc<ApiEnvironment>({
+    requestId: (c) => c.get("requestId"),
+    entry: {
+      guard,
+      body: validateJson(entryPurchaseRequestSchema),
+      admission,
+      start: async (c) => {
+        const transport = c.get("transportIdempotency");
+        if (!purchaseStart || transport?.operationId !== "API-PUR-ENTRY-001")
+          throw new ApiFailure("INTERNAL_ERROR");
+        const request = parse(c);
+        const result = await startEntryPurchase(
+          {
+            store: purchaseStart.entryPurchases,
+            checkout: purchaseStart.checkout,
+            recordPurchaseStart: (notice) => emitPurchaseStarted(c, notice),
+          },
+          {
+            principalProfileRef: transport.principalProfileRef,
+            keyDigest: transport.keyDigest,
+            requestDigest: transport.requestDigest,
+            offeringRef: request.offering_ref,
+            quantity: request.quantity,
+          },
+        );
+        if (result.kind === "success") return { created: result.status === 201, data: result.data };
+        // SPEC-110 §51: an unknown commit result is never reported as a success.
+        if (result.kind === "commit_unknown") throw new ApiFailure("DATABASE_TEMPORARY_FAILURE");
+        // The Conflict codes carry no details (UCR-110-016).
+        throw new ApiFailure(result.code);
       },
     },
   });
