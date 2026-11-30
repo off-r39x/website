@@ -198,13 +198,15 @@ export function createStripeCheckoutCreator(
       }
       if (!valid) return INVALID;
       const { key, attemptRef, params } = valid;
-      const send = (signal: AbortSignal) =>
-        client(secret, (url, init) =>
-          (transport ?? fetch)(url, {
+      const send = (signal: AbortSignal, observe: (response: Response) => void) =>
+        client(secret, async (url, init) => {
+          const response = await (transport ?? fetch)(url, {
             ...init,
             signal: init?.signal ? AbortSignal.any([signal, init.signal]) : signal,
-          }),
-        ).checkout.sessions.create(params, { idempotencyKey: key });
+          });
+          observe(response);
+          return response;
+        }).checkout.sessions.create(params, { idempotencyKey: key });
       const result = await runSameKeyWrite<Created>({
         invoke: (deadlineMs) =>
           invokeStripeWrite(

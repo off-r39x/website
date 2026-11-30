@@ -74,8 +74,7 @@ function httpDate(value: unknown, referenceMs: number): number | undefined {
   return exact ? at : undefined;
 }
 /** Retry-After as delta-seconds or an HTTP-date (REL-RTY-008); a date is measured against the response Date. */
-function retryAfterMs(error: Stripe.errors.StripeError): number | undefined {
-  const headers = error.headers as Record<string, string> | undefined;
+function retryAfterMs(headers: Readonly<Record<string, string>> | undefined): number | undefined {
   const raw = headers?.["retry-after"];
   const trimmed = typeof raw === "string" ? raw.trim() : "";
   if (/^\d+$/.test(trimmed)) return Number(trimmed) * 1000;
@@ -83,6 +82,29 @@ function retryAfterMs(error: Stripe.errors.StripeError): number | undefined {
   const reference = httpDate(headers?.date, wall) ?? wall;
   const retryAt = httpDate(trimmed, reference);
   return retryAt === undefined ? undefined : Math.max(0, retryAt - reference);
+}
+// Statuses that mean the request may have reached Stripe, whatever the body says.
+function possiblyReached(status: number): Invocation<never> | undefined {
+  if (status >= 500) return { class: "POSSIBLY_REACHED", errorCode: "STRIPE_SERVER_ERROR" };
+  if (status === 408) return { class: "POSSIBLY_REACHED", errorCode: "STRIPE_REQUEST_TIMEOUT" };
+  if (status === 409) return { class: "POSSIBLY_REACHED", errorCode: "STRIPE_IDEMPOTENCY_IN_USE" };
+  return undefined;
+}
+type Received = { readonly status: number; readonly headers: Readonly<Record<string, string>> };
+/**
+ * An error status whose body the SDK could not parse (it then reports no status or headers): classify by the received
+ * status. Without a body a 4xx cannot be told apart from an idempotency_error, so it is never BLOCKED.
+ */
+function classifyUnparsed(received: Received): Invocation<never> {
+  const reached = possiblyReached(received.status);
+  if (reached) return reached;
+  if (received.status === 429)
+    return {
+      class: "NOT_ACCEPTED",
+      errorCode: "STRIPE_RATE_LIMITED",
+      retryAfterMs: retryAfterMs(received.headers),
+    };
+  return { class: "TERMINAL_UNKNOWN", errorCode: "STRIPE_INVALID_RESPONSE" };
 }
 function classifyError(error: unknown): Invocation<never> {
   if (!(error instanceof Stripe.errors.StripeError))
@@ -97,9 +119,8 @@ function classifyError(error: unknown): Invocation<never> {
       return { class: "POSSIBLY_REACHED", errorCode: "STRIPE_TIMEOUT" };
     return { class: "POSSIBLY_REACHED", errorCode: "STRIPE_CONNECTION_ERROR" };
   }
-  if (status >= 500) return { class: "POSSIBLY_REACHED", errorCode: "STRIPE_SERVER_ERROR" };
-  if (status === 408) return { class: "POSSIBLY_REACHED", errorCode: "STRIPE_REQUEST_TIMEOUT" };
-  if (status === 409) return { class: "POSSIBLY_REACHED", errorCode: "STRIPE_IDEMPOTENCY_IN_USE" };
+  const reached = possiblyReached(status);
+  if (reached) return reached;
   if (
     error.rawType === "idempotency_error" ||
     error instanceof Stripe.errors.StripeIdempotencyError
@@ -109,7 +130,7 @@ function classifyError(error: unknown): Invocation<never> {
     return {
       class: "NOT_ACCEPTED",
       errorCode: "STRIPE_RATE_LIMITED",
-      retryAfterMs: retryAfterMs(error),
+      retryAfterMs: retryAfterMs(error.headers as Record<string, string> | undefined),
     };
   if (status === 401 || status === 403)
     return { class: "DEFINITIVE", errorCode: "STRIPE_AUTHENTICATION_FAILED" };
@@ -117,17 +138,28 @@ function classifyError(error: unknown): Invocation<never> {
   return { class: "TERMINAL_UNKNOWN", errorCode: "STRIPE_INVALID_RESPONSE" };
 }
 
-/** One invocation: a deadline-bound send and its classification. Late successes count as possibly reached. */
+/**
+ * One invocation: a deadline-bound send and its classification. Late successes count as possibly reached. `send` reports
+ * each HTTP response it receives through `observe`, so an error status survives a body the SDK cannot parse.
+ */
 export async function invokeStripeWrite<T>(
-  send: (signal: AbortSignal) => Promise<unknown>,
+  send: (signal: AbortSignal, observe: (response: Response) => void) => Promise<unknown>,
   parse: (value: unknown) => T | "INVALID" | "MODE_MISMATCH",
   deadlineMs: number,
   now: () => number,
 ): Promise<Invocation<T>> {
   const started = now();
+  let received: Received | undefined;
+  const observe = (response: Response) => {
+    const headers: Record<string, string> = {};
+    response.headers.forEach((value, name) => {
+      headers[name.toLowerCase()] = value;
+    });
+    received = { status: response.status, headers };
+  };
   try {
     const value = await withDeadline(async (signal) => {
-      const sent = await send(signal);
+      const sent = await send(signal, observe);
       if (now() - started >= deadlineMs) throw new DeadlineError();
       return sent;
     }, deadlineMs);
@@ -138,10 +170,19 @@ export async function invokeStripeWrite<T>(
       return { class: "TERMINAL_UNKNOWN", errorCode: "STRIPE_MODE_MISMATCH" };
     return { class: "SUCCESS", value: parsed };
   } catch (error) {
+    if (error instanceof DeadlineError)
+      return { class: "POSSIBLY_REACHED", errorCode: "STRIPE_TIMEOUT" };
+    if (
+      error instanceof Stripe.errors.StripeError &&
+      error.statusCode === undefined &&
+      received !== undefined &&
+      received.status >= 400
+    )
+      return classifyUnparsed(received);
     // The SDK's own timeout can settle first; an exhausted invocation budget is still our deadline.
     const hasResponse =
       error instanceof Stripe.errors.StripeError && error.statusCode !== undefined;
-    if (error instanceof DeadlineError || (!hasResponse && now() - started >= deadlineMs))
+    if (!hasResponse && now() - started >= deadlineMs)
       return { class: "POSSIBLY_REACHED", errorCode: "STRIPE_TIMEOUT" };
     return classifyError(error);
   }
@@ -188,12 +229,9 @@ export async function runSameKeyWrite<T>(options: {
     return { kind, errorCode, invocations: attempt };
   };
   for (let attempt = 1; ; attempt++) {
-    const started = deps.now();
-    const deadlineMs = Math.min(TIMEOUTS.stripeMs, Math.floor(limit - started));
     // No budget left for a further invocation: finish without counting one that was never sent.
-    if (attempt > 1 && deadlineMs < 1 && previous)
-      return exhausted(attempt - 1, previous.errorCode);
-    if (attempt > 1)
+    if (attempt > 1 && previous) {
+      if (Math.floor(limit - deps.now()) < 1) return exhausted(attempt - 1, previous.errorCode);
       emit({
         event_name: "reliability.retry.attempted",
         level: "INFO",
@@ -201,6 +239,12 @@ export async function runSameKeyWrite<T>(options: {
         is_retry: true,
         attempt_number: attempt,
       });
+    }
+    // Re-read the clock after logging: the deadline is what is left right before the send.
+    const started = deps.now();
+    const deadlineMs = Math.min(TIMEOUTS.stripeMs, Math.floor(limit - started));
+    if (attempt > 1 && deadlineMs < 1 && previous)
+      return exhausted(attempt - 1, previous.errorCode);
     const outcome = await options.invoke(deadlineMs);
     const durationMs = Math.max(0, Math.round(deps.now() - started));
     const base = { is_retry: attempt > 1, attempt_number: attempt, duration_ms: durationMs };
