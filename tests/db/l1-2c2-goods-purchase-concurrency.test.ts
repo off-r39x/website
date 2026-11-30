@@ -200,6 +200,8 @@ describe("TC-DB-TXN-005-004 the locks are taken in the SPEC-100 §47 order whate
     const e1 = await seedOffering(admin, eventId, { capacity: 10, purchaseLimit: 5 });
     const g1 = await seedGoods(admin, eventId, { capacity: 10, purchaseLimit: 5 });
     const pool = runtimePool(url as string, ca, 2);
+    const events: LogEvent[] = [];
+    observeDatabase(pool, { log: (event) => events.push(event) });
     const holder = new Client({ connectionString: url });
     let call: Promise<Outcome> | undefined;
     await holder.connect();
@@ -273,6 +275,11 @@ describe("TC-DB-TXN-005-004 the locks are taken in the SPEC-100 §47 order whate
       const outcome = await call;
       expect(outcome.settled).toBe("value");
       if (outcome.settled === "value") expect(outcome.value.status).toBe("created");
+      // REL-DB-001: the wait for the holder is a plain lock wait, not a retry (no 40001 / 40P01 / 55P03).
+      expect(
+        events.filter((event) => event.event_name === "db.transaction.retry_scheduled"),
+        "no transaction retry was scheduled",
+      ).toHaveLength(0);
       // TST-CON-003: no audit event, and the Order carries the cause key of the input (no Provider at this layer).
       expect(await auditCount()).toBe(auditBefore);
       if (outcome.settled === "value" && outcome.value.status === "created")

@@ -38529,10 +38529,11 @@
         "INV-010-09"
       ],
       "api_operation_ids": [
-        "API-PUR-CART-001"
+        "API-PUR-CART-001",
+        "API-PUR-ELG-001"
       ],
       "db_constraint_names": [],
-      "preconditions": "Independent real PG17 database with every migration applied by app_migrator; the function runs as app_api_runtime over verified TLS (privileges of migrations 0003 and 0011; no new migration); Event, Offerings, Goods, Inventory rows and Business Profiles (and earlier Orders / Allocations) are created by the administrator connection and every result is read back on it; fixtures and faults come from tests/harness/db/goods-purchase-fixtures.ts, goods-purchase-faults.ts and entry-purchase-fixtures.ts; synthetic data only (no real Email address, Secret, QR or person)",
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator; the function runs as app_api_runtime over verified TLS (privileges of migrations 0003 and 0011; no new migration); Event, Offerings, Goods, Inventory rows and Business Profiles (and earlier Orders / Allocations) are created by the administrator connection and every result is read back on it; fixtures and faults come from tests/harness/db/goods-purchase-fixtures.ts, goods-purchase-faults.ts and entry-purchase-fixtures.ts; the eligibility read repository (PR-L1-2b) reads the same rows; synthetic data only (no real Email address, Secret, QR or person)",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -38828,6 +38829,7 @@
       ],
       "expected_db_postconditions": [
         "While waiting: the Profile row and the Offering row are locked (FOR SHARE NOWAIT is 55P03), the Goods row is not (FOR UPDATE NOWAIT succeeds), the replay record is written (RowExclusiveLock) and nothing is locked on order_items, goods_order_items, goods_sales_allocations or entry_sales_allocations; pg_blocking_pids is the holder only",
+        "No transaction retry (no 40001 / 40P01 / 55P03 db.transaction.retry_scheduled event) is logged while the purchase waits for the holder and completes (REL-DB-001)",
         "No audit_events row is written; every created Order carries the purchase cause key of its own input. No Provider is called at this layer (TST-CON-003: not applicable)"
       ],
       "expected_provider_postconditions": [],
