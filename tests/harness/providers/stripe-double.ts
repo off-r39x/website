@@ -211,7 +211,6 @@ export function createStripeDouble(options: StripeDoubleOptions = {}) {
     const form = parseForm(request.body);
     const authorization = request.headers.authorization ?? "";
     const key = request.headers["idempotency-key"] ?? null;
-    const stored = key === null ? undefined : store.get(key);
     const record = (replayed: boolean): void => {
       recorded.push({
         index: recorded.length,
@@ -318,6 +317,8 @@ export function createStripeDouble(options: StripeDoubleOptions = {}) {
     const normalized = normalizeForm(form);
     let response: DoubleResponse;
     let body: Record<string, unknown>;
+    // Read the store only now, after any latency: a concurrent request may have created the Session meanwhile.
+    const stored = key === null ? undefined : store.get(key);
     if (key !== null && stored) {
       record(true);
       if (stored.normalized !== normalized) {
