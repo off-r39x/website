@@ -27,13 +27,51 @@ export interface WriteDeps {
   readonly random: () => number;
 }
 
-// RFC 9110 §5.6.7 IMF-fixdate, the form senders must generate; other date forms are ignored.
-const IMF_FIXDATE =
-  /^(Mon|Tue|Wed|Thu|Fri|Sat|Sun), \d{2} (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{4} \d{2}:\d{2}:\d{2} GMT$/;
-function httpDate(value: unknown): number | undefined {
-  const trimmed = typeof value === "string" ? value.trim() : "";
-  const at = IMF_FIXDATE.test(trimmed) ? Date.parse(trimmed) : Number.NaN;
-  return Number.isFinite(at) ? at : undefined;
+// RFC 9110 §5.6.7: recipients accept IMF-fixdate and the obsolete RFC 850 and asctime forms, all in GMT.
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const MON = `(${MONTHS.join("|")})`;
+const TIME = "(\\d{2}):(\\d{2}):(\\d{2})";
+const IMF_FIXDATE = new RegExp(
+  `^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun), (\\d{2}) ${MON} (\\d{4}) ${TIME} GMT$`,
+);
+const RFC_850 = new RegExp(
+  `^(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday), (\\d{2})-${MON}-(\\d{2}) ${TIME} GMT$`,
+);
+const ASCTIME = new RegExp(`^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun) ${MON} ([ \\d]\\d) ${TIME} (\\d{4})$`);
+
+type DateFields = readonly [year: number, month: string, ...rest: number[]];
+// [year, month name, day, hour, minute, second] from each form; undefined when the form does not match.
+function dateFields(text: string, referenceMs: number): DateFields | undefined {
+  const imf = IMF_FIXDATE.exec(text);
+  if (imf) return [Number(imf[3]), imf[2] ?? "", ...[imf[1], imf[4], imf[5], imf[6]].map(Number)];
+  const rfc850 = RFC_850.exec(text);
+  if (rfc850) {
+    // A two-digit year more than 50 years ahead is the most recent past year with those digits.
+    const current = new Date(referenceMs).getUTCFullYear();
+    const year = current - (current % 100) + Number(rfc850[3]);
+    const rest = [rfc850[1], rfc850[4], rfc850[5], rfc850[6]].map(Number);
+    return [year > current + 50 ? year - 100 : year, rfc850[2] ?? "", ...rest];
+  }
+  const asc = ASCTIME.exec(text);
+  if (asc) return [Number(asc[6]), asc[1] ?? "", ...[asc[2], asc[3], asc[4], asc[5]].map(Number)];
+  return undefined;
+}
+/** Epoch ms of an HTTP-date, or undefined; impossible calendar values are rejected, not normalised. */
+function httpDate(value: unknown, referenceMs: number): number | undefined {
+  const fields = dateFields(typeof value === "string" ? value.trim() : "", referenceMs);
+  if (!fields) return undefined;
+  const [year, monthName, day = 0, hour = 0, minute = 0, second = 0] = fields;
+  const month = MONTHS.indexOf(monthName);
+  const at = Date.UTC(year, month, day, hour, minute, second);
+  const d = new Date(at);
+  const exact =
+    d.getUTCFullYear() === year &&
+    d.getUTCMonth() === month &&
+    d.getUTCDate() === day &&
+    d.getUTCHours() === hour &&
+    d.getUTCMinutes() === minute &&
+    d.getUTCSeconds() === second;
+  return exact ? at : undefined;
 }
 /** Retry-After as delta-seconds or an HTTP-date (REL-RTY-008); a date is measured against the response Date. */
 function retryAfterMs(error: Stripe.errors.StripeError): number | undefined {
@@ -41,9 +79,10 @@ function retryAfterMs(error: Stripe.errors.StripeError): number | undefined {
   const raw = headers?.["retry-after"];
   const trimmed = typeof raw === "string" ? raw.trim() : "";
   if (/^\d+$/.test(trimmed)) return Number(trimmed) * 1000;
-  const retryAt = httpDate(trimmed);
-  if (retryAt === undefined) return undefined;
-  return Math.max(0, retryAt - (httpDate(headers?.date) ?? Date.now()));
+  const wall = Date.now();
+  const reference = httpDate(headers?.date, wall) ?? wall;
+  const retryAt = httpDate(trimmed, reference);
+  return retryAt === undefined ? undefined : Math.max(0, retryAt - reference);
 }
 function classifyError(error: unknown): Invocation<never> {
   if (!(error instanceof Stripe.errors.StripeError))
