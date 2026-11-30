@@ -3190,7 +3190,7 @@
         "TC-CON-GDS-ALLOC-001",
         "TC-DB-TXN-002-002"
       ],
-      "notes": "implementation mapping only: ck_goods_inventory_capacity keeps held + committed within saleable_capacity; the Goods Allocation (0008) holds a positive quantity, one per Goods Order Item, for the item's Goods; the counter update in the same transaction belongs to the purchase path; implementation mapping only: PR-L1-2c-2 Goods allocation in the purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d-2, G8 not executed): Goods Inventory rows are locked FOR UPDATE (goods_id ascending) and the counter and the HELD Goods Allocation are written together"
+      "notes": "implementation mapping only: ck_goods_inventory_capacity keeps held + committed within saleable_capacity; the Goods Allocation (0008) holds a positive quantity, one per Goods Order Item, for the item's Goods; the counter update in the same transaction belongs to the purchase path; PR-L1-2c-2 Goods allocation in the purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d-2, G8 not executed): Goods Inventory rows are locked FOR UPDATE (goods_id ascending) and the counter and the HELD Goods Allocation are written together"
     },
     {
       "rule_id": "DI-030-004",
@@ -3215,7 +3215,7 @@
         "TC-CON-001-009",
         "TC-DB-TXN-002-002"
       ],
-      "notes": "implementation mapping only: ck_goods_inventory_capacity keeps held + committed within saleable_capacity; implementation mapping only: PR-L1-2c-2 Goods allocation in the purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d-2, G8 not executed): Goods stock never exceeds saleable_capacity under concurrency"
+      "notes": "implementation mapping only: ck_goods_inventory_capacity keeps held + committed within saleable_capacity; PR-L1-2c-2 Goods allocation in the purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d-2, G8 not executed): Goods stock never exceeds saleable_capacity under concurrency"
     },
     {
       "rule_id": "SEC-DB-001",
@@ -7191,7 +7191,7 @@
         "packages/db/src/transactions/entry-purchase.ts"
       ],
       "test_case_ids": ["TC-DB-GDS-002-001", "TC-DB-GDS-003-002"],
-      "notes": "implementation mapping only (no repository code yet): fk_goods_order_items_order_customer keeps the Goods Order Item customer equal to the Order customer; the base item's Order, Purpose and Goods by the two other composite foreign keys; implementation mapping only: PR-L1-2c-2 Goods allocation in the purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d-2, G8 not executed): the Goods Order Item writes the Order Customer"
+      "notes": "implementation mapping only: fk_goods_order_items_order_customer keeps the Goods Order Item customer equal to the Order customer; the base item's Order, Purpose and Goods by the two other composite foreign keys; PR-L1-2c-2 Goods allocation in the purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d-2, G8 not executed): the Goods Order Item writes the Order Customer"
     },
     {
       "rule_id": "DB-GDS-004",
@@ -7637,7 +7637,7 @@
         "packages/db/src/transactions/entry-purchase.ts"
       ],
       "test_case_ids": ["TC-API-005-103", "TC-DI-030-013-002"],
-      "notes": "implementation mapping only: PR-L1-2a pure domain judgement (G1 unit with synthetic inputs); the API / DB / concurrency evidence (G3/G4/G5/G10) comes with PR-L1-2b..2d, G8 not executed; implementation mapping only: PR-L1-2c-2 Goods allocation in the purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d-2, G8 not executed): Goods sale conditions are judged after the Inventory lock"
+      "notes": "implementation mapping only: PR-L1-2a pure domain judgement (G1 unit with synthetic inputs); the API / DB / concurrency evidence (G3/G4/G5/G10) comes with PR-L1-2b..2d, G8 not executed; PR-L1-2c-2 Goods allocation in the purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d-2, G8 not executed): Goods sale conditions are judged after the Inventory lock"
     },
     {
       "rule_id": "BR-GDS-003",
@@ -7653,7 +7653,7 @@
         "TC-CON-GDS-ALLOC-001",
         "TC-REL-DB-003-002"
       ],
-      "notes": "implementation mapping only: PR-L1-2a pure domain judgement (G1 unit with synthetic inputs); the API / DB / concurrency evidence (G3/G4/G5/G10) comes with PR-L1-2b..2d, G8 not executed; PR-L1-2b C3 read repository over a real PG17 (TC-API-005-207, nonproduction synthetic rows; runs in CI, not executed locally), G8 not executed; implementation mapping only: PR-L1-2c-2 Goods allocation in the purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d-2, G8 not executed): concurrent and retried Goods purchases never oversell"
+      "notes": "implementation mapping only: PR-L1-2a pure domain judgement (G1 unit with synthetic inputs); the API / DB / concurrency evidence (G3/G4/G5/G10) comes with PR-L1-2b..2d, G8 not executed; PR-L1-2b C3 read repository over a real PG17 (TC-API-005-207, nonproduction synthetic rows; runs in CI, not executed locally), G8 not executed; PR-L1-2c-2 Goods allocation in the purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d-2, G8 not executed): concurrent and retried Goods purchases never oversell"
     },
     {
       "rule_id": "BR-KRK-003",
@@ -7733,7 +7733,7 @@
         "TC-DB-TXN-005-004",
         "TC-CON-001-011"
       ],
-      "notes": "implementation mapping only: PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): Entry and Goods scope: conditions, price snapshot and limits are evaluated under the same locks; PR-L1-2c Entry purchase start transaction (G3 DB, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): lock boundary evaluation and counters updated once under ID-ascending locks"
+      "notes": "implementation mapping only: PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): conditions, price snapshot and limits are evaluated under the same locks; PR-L1-2c Entry purchase start transaction (G3 DB, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): lock boundary evaluation and counters updated once under ID-ascending locks; PR-L1-2c-2 adds the Goods scope to the same locks and evaluation"
     },
     {
       "rule_id": "BR-SAL-001",
@@ -7857,7 +7857,7 @@
         "TC-DB-GDS-003-002",
         "TC-DI-030-013-001"
       ],
-      "notes": "implementation mapping only: PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; G8 not executed): repository primitive only (Entry items; Goods items are a later PR); the CART purchase route is not mounted in PR-L1-2d (PR-L1-2d-2)"
+      "notes": "implementation mapping only: PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; G8 not executed): repository primitive only (Entry items; Goods items added by PR-L1-2c-2; the route is PR-L1-2d-2); the CART purchase route is not mounted in PR-L1-2d (PR-L1-2d-2)"
     },
     {
       "rule_id": "API-PUR-ENTRY-001",
