@@ -186,8 +186,11 @@ export async function invokeStripeWrite<T>(
         refused = true;
         throw new DeadlineError();
       }
+      // redirect: "manual": a followed 307/308 would re-send the POST (key and order refs included) outside the
+      // deadline check and the invocation count, possibly to another origin.
       const pending = inner(input, {
         ...init,
+        redirect: "manual",
         signal: init?.signal ? AbortSignal.any([signal, init.signal]) : signal,
       });
       onSent();
@@ -204,6 +207,9 @@ export async function invokeStripeWrite<T>(
     const late = now() >= deadlineAt;
     // The SDK returns any JSON body without an `error` field, whatever the status.
     if (received && received.status >= 400) return timed(classifyUnparsed(received), late);
+    // Only a 2xx can carry a created Session: a redirect or other status is never a success.
+    if (received && (received.status < 200 || received.status >= 300))
+      return timed({ class: "TERMINAL_UNKNOWN", errorCode: "STRIPE_INVALID_RESPONSE" }, late);
     // A received response is judged before lateness: an invalid one is terminal even at the deadline.
     const parsed = parse(value);
     if (parsed === "INVALID")
