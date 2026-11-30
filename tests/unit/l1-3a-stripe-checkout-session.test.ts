@@ -930,9 +930,10 @@ describe("PR-L1-3a createCheckoutSession error responses that arrive at the dead
       },
     ],
   ] as const) {
-    it(`TC-REL-TMO-003-003 ${name} that arrives at the deadline is UNKNOWN_RESULT (STRIPE_INVALID_RESPONSE) and is not retried`, async () => {
+    it(`TC-REL-TMO-003-003 ${name} that arrives at the deadline is UNKNOWN_RESULT (STRIPE_INVALID_RESPONSE), is not retried and logs reliability.timeout.occurred`, async () => {
       let offset = 0;
       const harness = createHarness({
+        withLogger: true,
         now: () => Date.now() + offset,
         // The response is complete only once the invocation's ten second deadline has passed.
         beforeTransport: () => {
@@ -947,6 +948,10 @@ describe("PR-L1-3a createCheckoutSession error responses that arrive at the dead
         invocations: 1,
       });
       expect(harness.transport.calls).toBe(1);
+      const timeouts = harness.logLines.filter((line) =>
+        line.includes('"reliability.timeout.occurred"'),
+      );
+      expect(timeouts).toHaveLength(1);
     });
   }
 

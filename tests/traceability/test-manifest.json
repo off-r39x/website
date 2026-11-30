@@ -38540,7 +38540,7 @@
       ],
       "expected_http": null,
       "expected_domain_postconditions": [
-        "A received response that is invalid stays terminal even at the deadline: a 200 truncated JSON body or an expired Session arriving after the deadline is UNKNOWN_RESULT (STRIPE_INVALID_RESPONSE), invocations 1",
+        "A received response that is invalid stays terminal even at the deadline: a 200 truncated JSON body or an expired Session arriving after the deadline is UNKNOWN_RESULT (STRIPE_INVALID_RESPONSE), invocations 1, and logs reliability.timeout.occurred once",
         "A 429 or 503 whose body stalls past the deadline keeps its status classification (429: TEMPORARY_FAILURE STRIPE_RATE_LIMITED with 1 invocation; 503: UNKNOWN_RESULT STRIPE_SERVER_ERROR with 3) and logs reliability.timeout.occurred once per invocation",
         "A 400 invalid_request_error that arrives exactly at the deadline is BLOCKED (STRIPE_REQUEST_REJECTED) with invocations 1 and no sleep: an answered error is classified by its status and type, not as a timeout",
         "A 400 idempotency_error that arrives exactly at the deadline is UNKNOWN_RESULT (STRIPE_IDEMPOTENCY_MISMATCH) with invocations 1",
