@@ -244,7 +244,10 @@ export function createLogger(
           value.result !== "SUCCESS" ||
           value.failure_class !== "SUCCESS" ||
           value.target_type !== "ORDER" ||
+          // OBS-PAY-007: the Order Public Reference and the Business Profile Public Reference (§19.1, §20), never an
+          // internal ID or another safe string.
           !value.target_ref ||
+          !canonicalUuid.test(value.target_ref) ||
           !value.business_cause_ref ||
           !canonicalUuid.test(value.business_cause_ref) ||
           !value.request_id ||
@@ -254,6 +257,7 @@ export function createLogger(
           !value.actor_type ||
           !PURCHASE_START_ACTORS.has(value.actor_type) ||
           !value.actor_ref ||
+          !canonicalUuid.test(value.actor_ref) ||
           value.is_retry ||
           Object.keys(value).some((key) => !PURCHASE_STARTED_KEYS.has(key))
         )
