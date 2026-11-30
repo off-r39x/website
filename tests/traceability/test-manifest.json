@@ -38265,9 +38265,10 @@
       "fault_points": [],
       "expected_http": null,
       "expected_domain_postconditions": [
+        "Every purchase start Operation with a Transaction A (API-PUR-CART-001, ENTRY-001, GDS-001, KRK-001) with an AUTHENTICATED_USER, STAFF or ADMINISTRATOR actor is written",
         "PURCHASE_START_OUTCOMES is exactly CREATED, REPLAY, CONVERGED",
         "For each outcome the builder returns exactly event_name payment.order.purchase_started, level INFO, result SUCCESS, failure_class SUCCESS, purchase_start_outcome, target_type ORDER, target_ref the Order reference, business_cause_ref the purchase cause key, request_id, operation_id, operation_execution_id, actor_type, actor_ref and is_retry false; the logger writes it with only timestamp, schema_version, service and environment added",
-        "Rejected with nothing written: purchase_start_outcome on http.request.completed; a purchase_started record without the outcome or with an unknown one, with another level, result or failure_class, another target_type, no target_ref, no or a non-UUID business_cause_ref, no request_id, is_retry true, or with an error_code, duration, transport idempotency fingerprint, provider, provider object, HTTP status or Consistency Review reference"
+        "Rejected with nothing written: purchase_start_outcome on http.request.completed; a purchase_started record without the outcome or with an unknown one, with another level, result or failure_class, another target_type, no target_ref, no or a non-UUID business_cause_ref, no request_id, is_retry true, or with an error_code, duration, transport idempotency fingerprint, provider, provider object, HTTP status, HTTP method, Consistency Review reference, recovery execution, query name or attempt number; an upper-case cause key; no operation_id or operation_execution_id; API-PUR-ELG-001 or another Operation; no actor, a GUEST or worker actor, or no actor reference"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -38318,10 +38319,58 @@
         "A Checkout port result of 424, 409 STATE_CONFLICT, 409 CONSISTENCY_REVIEW_REQUIRED, 503 or a throw (500) still has the CREATED record before the port",
         "A retry with the same key writes its own record with its own request_id (CREATED then REPLAY), is_retry false",
         "409 SOLD_OUT, 409 IDEMPOTENCY_KEY_REUSED, 503 unavailable, 503 commit unknown, a repository throw (500) and a 400 write no record",
+        "STAFF and ADMINISTRATOR Principals are the actor_type of the record and of the completion event, with their own Profile reference; 401, 403 (Email not verified), 400 without an Idempotency-Key and a 429 of Stage 3 write no record; purchase_start_outcome is on no other record of the request",
         "A log write failure for the event leaves the status, the data and the port call unchanged",
-        "The record carries no Checkout URL, Session, offering reference, Idempotency-Key, key digest, quantity, amount or currency"
+        "The record carries no Checkout URL, Session, offering reference, Idempotency-Key, key digest, request digest, quantity, amount or currency"
       ],
       "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "payment.order.purchase_started"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-PAY-006-003",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "OBS-PAY-006",
+        "OBS-PAY-007",
+        "OBS-PAY-009",
+        "SPEC-160-25.1",
+        "SPEC-160-59-72",
+        "API-PUR-ENTRY-001",
+        "TST-GEN-002",
+        "TST-GEN-004",
+        "TST-OBS-001"
+      ],
+      "system_invariant_ids": [
+        "INV-010-10"
+      ],
+      "api_operation_ids": [
+        "API-PUR-ENTRY-001"
+      ],
+      "db_constraint_names": [
+        "uq_orders_purchase_cause_key"
+      ],
+      "preconditions": "createApp with the real Entry purchase repository and pre-check repository on the app_api_runtime role over verified TLS (PostgreSQL 17), the in-memory rate limit, a recording logger, a Checkout port double whose call reads the log and the Order on a fresh administrator connection, and a stub Principal source that names a real Business Profile row",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [
+        200,
+        201
+      ],
+      "expected_domain_postconditions": [
+        "A created (201), a replayed (200) and, after the replay record expired, an existing (200) request each write exactly one payment.order.purchase_started with outcome CREATED, REPLAY and CONVERGED, target ORDER and the request's X-Request-Id; all three name the same Order",
+        "When the Checkout port is called the record of that request is already written and the Order is visible on another connection (committed)"
+      ],
+      "expected_db_postconditions": [
+        "The business_cause_ref of each record equals app.orders.purchase_cause_key of the Order its target_ref names"
+      ],
       "expected_provider_postconditions": [],
       "expected_observability": [
         "payment.order.purchase_started"

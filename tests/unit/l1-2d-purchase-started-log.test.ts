@@ -176,6 +176,20 @@ function capture() {
 }
 
 describe("TC-OBS-PAY-007-001 the payment.order.purchase_started record and its logger check (OBS-PAY-007, OBS-PAY-009, §49)", () => {
+  it("every purchase start Operation with a Transaction A is accepted, and STAFF and ADMINISTRATOR actors too", () => {
+    for (const operationId of [
+      "API-PUR-CART-001",
+      "API-PUR-ENTRY-001",
+      "API-PUR-GDS-001",
+      "API-PUR-KRK-001",
+    ])
+      for (const actorType of ["AUTHENTICATED_USER", "STAFF", "ADMINISTRATOR"] as const) {
+        const { logger, lines } = capture();
+        logger.log(purchaseStartedRecord({ ...recordInput("CREATED"), operationId, actorType }));
+        expect(lines, `${operationId} ${actorType}`).toHaveLength(1);
+      }
+  });
+
   it("the outcomes are exactly CREATED, REPLAY and CONVERGED", () => {
     expect([...PURCHASE_START_OUTCOMES]).toEqual(["CREATED", "REPLAY", "CONVERGED"]);
   });
@@ -254,6 +268,22 @@ describe("TC-OBS-PAY-007-001 the payment.order.purchase_started record and its l
       ["a provider object", { ...base, provider_object_ref: "cs_test_synthetic" }],
       ["an HTTP status", { ...base, http_status: 201 }],
       ["a Consistency Review", { ...base, consistency_review_ref: REQUEST_ID }],
+      ["an attempt number alone", { ...base, attempt_number: 1 }],
+      ["a recovery execution", { ...base, recovery_execution_id: REQUEST_ID }],
+      ["a query name", { ...base, query_name: "entry_purchase" }],
+      ["an HTTP method", { ...base, http_method: "POST" }],
+      ["an upper-case cause key", { ...base, business_cause_ref: CAUSE_KEY.toUpperCase() }],
+      ["no operation_id", { ...base, operation_id: null, operation_execution_id: null }],
+      ["no operation_execution_id", { ...base, operation_execution_id: null }],
+      ["API-PUR-ELG-001 (no Transaction A)", { ...base, operation_id: "API-PUR-ELG-001" }],
+      ["another Operation", { ...base, operation_id: "API-AUTH-003" }],
+      [
+        "no actor (the logger's GUEST)",
+        (({ actor_type: _t, actor_ref: _r, ...rest }) => rest)(base),
+      ],
+      ["a GUEST actor", { ...base, actor_type: "GUEST", actor_ref: null }],
+      ["a worker actor", { ...base, actor_type: "SYSTEM_WORKER" }],
+      ["no actor reference", { ...base, actor_ref: null }],
     ];
     for (const [label, record] of broken) {
       const { logger, lines } = capture();

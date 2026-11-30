@@ -6,7 +6,7 @@
 // Written before the code: every case fails until the implementation commit. Synthetic values only.
 import { derivePurchaseCauseKey } from "@off-r39x/application";
 import { describe, expect, it } from "vitest";
-import { keyDigest } from "../../apps/api/src/api/middleware/idempotency.ts";
+import { keyDigest, requestDigest } from "../../apps/api/src/api/middleware/idempotency.ts";
 import {
   created,
   ENTRY_REF,
@@ -15,8 +15,11 @@ import {
   ORDER_REF,
   orderSummary,
   PROFILE_REF,
+  principalFor,
+  principalRow,
   purchaseStartRig,
   rejectedFor,
+  SUBJECT,
 } from "../harness/api/purchase-start-rig.ts";
 
 const EVENT = "payment.order.purchase_started";
@@ -74,8 +77,12 @@ describe("TC-OBS-PAY-006-002 API-PUR-ENTRY-001 writes payment.order.purchase_sta
       const steps = r.order.filter((step) => ["repository", `log:${EVENT}`, "port"].includes(step));
       expect(steps).toEqual(["repository", `log:${EVENT}`, "port"]);
       // OBS-PAY-008: the completion event stays as it was (no outcome, no target).
-      expect(completion).not.toHaveProperty("purchase_start_outcome");
       expect(completion?.target_ref ?? null).toBeNull();
+      // §59 item 72: purchase_start_outcome appears on no other event.
+      const others = r.records.filter((record) => record.event_name !== EVENT);
+      expect(others.length).toBeGreaterThan(0);
+      for (const record of others)
+        expect(record, String(record.event_name)).not.toHaveProperty("purchase_start_outcome");
     },
   );
 
@@ -165,10 +172,58 @@ describe("TC-OBS-PAY-006-002 API-PUR-ENTRY-001 writes payment.order.purchase_sta
       ENTRY_REF,
       KEY,
       Buffer.from(keyDigest(KEY)).toString("hex"),
+      Buffer.from(requestDigest({ params: {}, query: {}, body: BODY })).toString("hex"),
       "quantity",
       "amount",
       "currency",
     ])
       expect(text, marker).not.toContain(marker);
+  });
+
+  it.each([
+    ["STAFF", ["STAFF"]],
+    ["ADMINISTRATOR", ["ADMINISTRATOR"]],
+  ] as const)(
+    "a Principal with the %s Role is the resolved actor of the record, with its own Profile reference (SPEC-160 §19)",
+    async (actorType, roles) => {
+      const r = purchaseStartRig({
+        principal: () => ({ ...principalFor(SUBJECT, PROFILE_REF), roles: [...roles] }),
+      });
+      expect((await r.post(BODY)).status).toBe(201);
+      const records = startedOf(r);
+      expect(records).toHaveLength(1);
+      expect(records[0]).toMatchObject({ actor_type: actorType, actor_ref: PROFILE_REF });
+      expect(completionOf(r)).toMatchObject({ actor_type: actorType, actor_ref: PROFILE_REF });
+    },
+  );
+
+  it("requests stopped before Transaction A have no record: 401, 403 (Email not verified), 400 without an Idempotency-Key, 429 of Stage 3", async () => {
+    const noToken = purchaseStartRig();
+    const unauthenticated = await noToken.post(BODY, { Authorization: undefined });
+    expect(unauthenticated.status).toBe(401);
+    expect(startedOf(noToken)).toEqual([]);
+
+    const unverified = purchaseStartRig({ principal: () => principalRow("unverified") });
+    expect((await unverified.post(BODY)).status).toBe(403);
+    expect(startedOf(unverified)).toEqual([]);
+
+    const noKey = purchaseStartRig();
+    expect((await noKey.post(BODY, { "Idempotency-Key": undefined })).status).toBe(400);
+    expect(startedOf(noKey)).toEqual([]);
+
+    const limited = purchaseStartRig({
+      overrides: {
+        purchase_checkout: {
+          burst_limit: 3,
+          sustained_limit: 12,
+          additional: { "purchase_checkout.resource": { limit: 1, window_seconds: 60 } },
+        },
+      },
+    });
+    expect((await limited.post(BODY)).status).toBe(201);
+    limited.trs.store.advance(1_000);
+    const res = await limited.post(BODY, { "Idempotency-Key": "synthetic-key-0000000002" });
+    expect(res.status).toBe(429);
+    expect(startedOf(limited)).toHaveLength(1);
   });
 });
