@@ -23,7 +23,13 @@ export type FaultSpec =
     }
   | { readonly point: "status_408"; readonly message?: string }
   | { readonly point: "status_409_in_use"; readonly message?: string; readonly headers?: HeaderMap }
-  | { readonly point: "rate_limited_429"; readonly retryAfter?: string; readonly message?: string }
+  | {
+      readonly point: "rate_limited_429";
+      readonly retryAfter?: string;
+      readonly message?: string;
+      /** Extra response headers, e.g. a synthetic `date` for an HTTP-date Retry-After. */
+      readonly headers?: HeaderMap;
+    }
   | {
       readonly point: "definitive_4xx";
       readonly status: 400 | 401 | 402 | 403 | 404;
@@ -249,12 +255,10 @@ export function createStripeDouble(options: StripeDoubleOptions = {}) {
           );
         case "rate_limited_429":
           record(false);
-          return errorResponse(
-            429,
-            "rate_limit_error",
-            fault.message ?? "Synthetic rate limit",
-            fault.retryAfter === undefined ? {} : { "retry-after": fault.retryAfter },
-          );
+          return errorResponse(429, "rate_limit_error", fault.message ?? "Synthetic rate limit", {
+            ...(fault.headers ?? {}),
+            ...(fault.retryAfter === undefined ? {} : { "retry-after": fault.retryAfter }),
+          });
         case "definitive_4xx": {
           record(false);
           const type =

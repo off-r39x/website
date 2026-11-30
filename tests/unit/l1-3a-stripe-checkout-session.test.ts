@@ -231,15 +231,64 @@ describe("PR-L1-3a createCheckoutSession rate limiting", () => {
     expect(invocationStarts(harness)).toEqual([0, 1000, 2000, 3000, 5000]);
   });
 
-  it("TC-REL-RTY-008-001 a Retry-After that is not delta-seconds is ignored", async () => {
+  it("TC-REL-RTY-008-001 an HTTP-date Retry-After 3 s after the response Date header waits max(3000, backoff): starts 0 / 3000 / 6000 / 9000 / 12000", async () => {
     const harness = createHarness();
     harness.double.inject(
-      { point: "rate_limited_429", retryAfter: "Wed, 21 Oct 2026 07:28:00 GMT" },
+      {
+        point: "rate_limited_429",
+        retryAfter: "Wed, 21 Oct 2026 07:28:03 GMT",
+        headers: { date: "Wed, 21 Oct 2026 07:28:00 GMT" },
+      },
+      "always",
+    );
+    const { result } = await run(vi, harness, validRequest());
+    expect(result).toMatchObject({
+      kind: "TEMPORARY_FAILURE",
+      errorCode: "STRIPE_RATE_LIMITED",
+      invocations: 5,
+    });
+    expect(invocationStarts(harness)).toEqual([0, 3000, 6000, 9000, 12000]);
+  });
+
+  it("TC-REL-RTY-008-001 without a response Date header an HTTP-date Retry-After is measured against the wall clock; once it has passed, the backoff alone applies", async () => {
+    const harness = createHarness();
+    // Fake Date starts at the epoch, so this date is 3 s after the first response and in the past afterwards.
+    harness.double.inject(
+      { point: "rate_limited_429", retryAfter: new Date(3000).toUTCString() },
       "always",
     );
     await run(vi, harness, validRequest());
-    expect(invocationStarts(harness)).toEqual(UNKNOWN_TIMELINE);
+    expect(invocationStarts(harness)).toEqual([0, 3000, 3500, 4500, 6500]);
   });
+
+  it("TC-REL-RTY-008-001 an HTTP-date Retry-After 40 s ahead exceeds the thirty second budget: one invocation, TEMPORARY_FAILURE", async () => {
+    const harness = createHarness();
+    harness.double.inject(
+      {
+        point: "rate_limited_429",
+        retryAfter: "Wed, 21 Oct 2026 07:28:40 GMT",
+        headers: { date: "Wed, 21 Oct 2026 07:28:00 GMT" },
+      },
+      "always",
+    );
+    const { result } = await run(vi, harness, validRequest());
+    expect(result).toMatchObject({
+      kind: "TEMPORARY_FAILURE",
+      errorCode: "STRIPE_RATE_LIMITED",
+      invocations: 1,
+    });
+    expect(harness.transport.calls).toBe(1);
+    expect(harness.double.sessionsCreated).toBe(0);
+  });
+
+  for (const retryAfter of ["soon", "-5", "1.5", "Wed, 21 Oct 2026 07:28:00"]) {
+    it(`TC-REL-RTY-008-001 a Retry-After that is neither delta-seconds nor an HTTP-date (${JSON.stringify(retryAfter)}) is ignored`, async () => {
+      const harness = createHarness();
+      harness.double.inject({ point: "rate_limited_429", retryAfter }, "always");
+      await run(vi, harness, validRequest());
+      expect(invocationStarts(harness)).toEqual(UNKNOWN_TIMELINE);
+    });
+  }
 
   it("TC-REL-RTY-008-001 when the clock read at the top of the loop leaves under 1 ms of budget, no further invocation is sent and the result is TEMPORARY_FAILURE", async () => {
     const budgetMs = 30_000;
