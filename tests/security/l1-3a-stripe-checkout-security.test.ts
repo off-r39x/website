@@ -150,6 +150,16 @@ describe("PR-L1-3a input validation", () => {
       (r) => ({ ...r, cancelUrl: "http://127.0.0.1:5173/c" }),
       "live",
     ],
+    ["line item name with a lone high surrogate", (r) => with0(r, { name: "Ticket \uD800" })],
+    ["line item name with a lone low surrogate", (r) => with0(r, { name: "\uDC00 Ticket" })],
+    [
+      "successUrl with a lone surrogate",
+      (r) => ({ ...r, successUrl: "https://web.example.com/s\uD800" }),
+    ],
+    [
+      "cancelUrl with a lone surrogate",
+      (r) => ({ ...r, cancelUrl: "https://web.example.com/c\uDFFF" }),
+    ],
     ["extra top-level property", (r) => ({ ...r, customerEmail: "buyer@example.com" })],
     ["extra property allowDiscounts", (r) => ({ ...r, allowPromotionCodes: true })],
     ["line item with an extra currency property", (r) => with0(r, { currency: "USD" })],

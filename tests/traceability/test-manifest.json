@@ -38432,10 +38432,12 @@
       "clock_instant": null,
       "concurrency_seed": null,
       "fault_points": [
-        "accepted_then_response_lost"
+        "accepted_then_response_lost",
+        "latency"
       ],
       "expected_http": null,
       "expected_domain_postconditions": [
+        "The double decides create-or-replay after a latency wait: two concurrent requests on the same key, the first delayed 100 ms, both SUCCEEDED with the same sessionId and sessionsCreated 1",
         "Result SUCCEEDED with invocations 2 and the sessionId of the Session created by the first invocation"
       ],
       "expected_db_postconditions": [],
@@ -38525,16 +38527,21 @@
       "system_invariant_ids": [],
       "api_operation_ids": [],
       "db_constraint_names": [],
-      "preconditions": "Stripe simulator double behind the SDK Fetch HTTP client; the injected monotonic clock is advanced by the whole 10 second invocation deadline from beforeTransport (not a double latency fault) just before a 400 error response; for the no-response case, fake timers and a stall",
+      "preconditions": "Stripe simulator double behind the SDK Fetch HTTP client; the injected monotonic clock is advanced by the whole 10 second invocation deadline from beforeTransport (not a double latency fault) just before a 400 error response; for the no-response case, fake timers and a stall; a clock moved past the invocation deadline while the response is in flight, with a 200 truncated JSON body and a 200 Session with status expired; stalled_body 429 with Retry-After 40 and 503 with a logger",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
       "fault_points": [
         "error_response",
-        "stall_before_processing"
+        "stall_before_processing",
+        "unparseable_error",
+        "malformed_success",
+        "stalled_body"
       ],
       "expected_http": null,
       "expected_domain_postconditions": [
+        "A received response that is invalid stays terminal even at the deadline: a 200 truncated JSON body or an expired Session arriving after the deadline is UNKNOWN_RESULT (STRIPE_INVALID_RESPONSE), invocations 1",
+        "A 429 or 503 whose body stalls past the deadline keeps its status classification (429: TEMPORARY_FAILURE STRIPE_RATE_LIMITED with 1 invocation; 503: UNKNOWN_RESULT STRIPE_SERVER_ERROR with 3) and logs reliability.timeout.occurred once per invocation",
         "A 400 invalid_request_error that arrives exactly at the deadline is BLOCKED (STRIPE_REQUEST_REJECTED) with invocations 1 and no sleep: an answered error is classified by its status and type, not as a timeout",
         "A 400 idempotency_error that arrives exactly at the deadline is UNKNOWN_RESULT (STRIPE_IDEMPOTENCY_MISMATCH) with invocations 1",
         "A request that gets no response is still UNKNOWN_RESULT (STRIPE_TIMEOUT) with invocations 3 (regression)"
@@ -38907,6 +38914,7 @@
       "fault_points": [],
       "expected_http": null,
       "expected_domain_postconditions": [
+        "A lone UTF-16 surrogate in a line item name, successUrl or cancelUrl is BLOCKED INPUT_INVALID with invocations 0 and no transport call",
         "Every invalid request is BLOCKED with errorCode INPUT_INVALID and invocations 0; no exception escapes",
         "Boundary values (zero amount, 250-character name, 100 items, 255-character key, upper-case UUID, loopback http in test mode) are accepted"
       ],

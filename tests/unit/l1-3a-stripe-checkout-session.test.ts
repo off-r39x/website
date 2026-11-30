@@ -54,6 +54,22 @@ describe("PR-L1-3a createCheckoutSession same-key creation", () => {
     expect(harness.double.fired("status_5xx")).toBe(1);
   });
 
+  it("TC-PAY-CHK-009-001 the double creates one Session for two concurrent requests on the same key when the first is delayed", async () => {
+    const harness = createHarness();
+    harness.double.inject({ point: "latency", ms: 100 }, 1);
+    const first = harness.creator.createCheckoutSession(validRequest());
+    const second = harness.creator.createCheckoutSession(validRequest());
+    for (let pass = 0; pass < 20; pass++) {
+      await vi.runAllTimersAsync();
+      await new Promise<void>((resolve) => setImmediate(resolve));
+    }
+    const [a, b] = await Promise.all([first, second]);
+    expect(a.kind).toBe("SUCCEEDED");
+    expect(b.kind).toBe("SUCCEEDED");
+    if (a.kind === "SUCCEEDED" && b.kind === "SUCCEEDED") expect(a.sessionId).toBe(b.sessionId);
+    expect(harness.double.sessionsCreated).toBe(1);
+  });
+
   for (const mode of ["hang", "reset"] as const) {
     it(`TC-PAY-CHK-009-001 recovers a Session whose response was lost (${mode}) by replaying the same key, creating one Session`, async () => {
       const harness = createHarness();
@@ -895,6 +911,60 @@ describe("PR-L1-3a createCheckoutSession error responses that arrive at the dead
     expect(harness.double.requests).toHaveLength(1);
     expect(harness.double.sessionsCreated).toBe(0);
   });
+
+  for (const [name, fault] of [
+    [
+      "a 200 whose body is not valid JSON",
+      {
+        point: "unparseable_error",
+        status: 200,
+        body: '{"id":"cs_test_truncated',
+        headers: { "content-type": "application/json" },
+      },
+    ],
+    [
+      "a 200 Session that fails validation",
+      {
+        point: "malformed_success",
+        mutate: (b: Record<string, unknown>) => ({ ...b, status: "expired" }),
+      },
+    ],
+  ] as const) {
+    it(`TC-REL-TMO-003-003 ${name} that arrives at the deadline is UNKNOWN_RESULT (STRIPE_INVALID_RESPONSE) and is not retried`, async () => {
+      let offset = 0;
+      const harness = createHarness({
+        now: () => Date.now() + offset,
+        // The response is complete only once the invocation's ten second deadline has passed.
+        beforeTransport: () => {
+          offset += 10_000;
+        },
+      });
+      harness.double.inject(fault as FaultSpec, "always");
+      const { result } = await run(vi, harness, validRequest());
+      expect(result).toMatchObject({
+        kind: "UNKNOWN_RESULT",
+        errorCode: "STRIPE_INVALID_RESPONSE",
+        invocations: 1,
+      });
+      expect(harness.transport.calls).toBe(1);
+    });
+  }
+
+  for (const [status, headers, kind, errorCode, invocations] of [
+    [429, { "retry-after": "40" }, "TEMPORARY_FAILURE", "STRIPE_RATE_LIMITED", 1],
+    [503, {}, "UNKNOWN_RESULT", "STRIPE_SERVER_ERROR", 3],
+  ] as const) {
+    it(`TC-REL-TMO-003-003 a ${status} whose body stalls past the deadline keeps its status classification (${errorCode}) and still logs reliability.timeout.occurred for each invocation`, async () => {
+      const harness = createHarness({ withLogger: true });
+      harness.double.inject({ point: "stalled_body", status, headers }, "always");
+      const { result } = await run(vi, harness, validRequest());
+      expect(result).toMatchObject({ kind, errorCode, invocations });
+      const timeouts = harness.logLines.filter((line) =>
+        line.includes('"reliability.timeout.occurred"'),
+      );
+      expect(timeouts).toHaveLength(invocations);
+    });
+  }
 
   it("TC-REL-TMO-003-003 a request that gets no response at all is still UNKNOWN_RESULT (STRIPE_TIMEOUT) on every invocation", async () => {
     const harness = createHarness();
