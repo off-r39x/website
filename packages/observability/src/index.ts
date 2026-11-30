@@ -44,6 +44,25 @@ export const EVENT_NAMES = [
   "recovery.automatic.completed",
   "provision.initial_data_seed.completed",
 ] as const;
+
+// SPEC-160 §22.1 OBS-REC-005 / OBS-REC-006: the action of consistency_review.lifecycle.changed and the
+// level / result / failure_class each action requires. One table; the logger check and the API record builder share it.
+export const REVIEW_LIFECYCLE_ACTIONS = ["OPEN", "RECURRENCE", "DEDUPE", "RESOLVE"] as const;
+export type ReviewLifecycleAction = (typeof REVIEW_LIFECYCLE_ACTIONS)[number];
+export const REVIEW_LIFECYCLE_TABLE = Object.freeze({
+  OPEN: { level: "ERROR", result: "SUCCESS", failure_class: "CONSISTENCY_FAILURE" },
+  RECURRENCE: { level: "ERROR", result: "SUCCESS", failure_class: "CONSISTENCY_FAILURE" },
+  DEDUPE: { level: "ERROR", result: "NOOP", failure_class: "CONSISTENCY_FAILURE" },
+  RESOLVE: { level: "INFO", result: "SUCCESS", failure_class: "SUCCESS" },
+} as const satisfies Record<
+  ReviewLifecycleAction,
+  {
+    level: "DEBUG" | "INFO" | "WARN" | "ERROR";
+    result: "SUCCESS" | "NOOP";
+    failure_class: "SUCCESS" | "CONSISTENCY_FAILURE";
+  }
+>);
+const LIFECYCLE_EVENT = "consistency_review.lifecycle.changed";
 const safe = z.string().regex(/^[A-Za-z0-9_./:-]{1,128}$/);
 const optionalSafe = safe.nullable().optional();
 const uuid = z.uuid().nullable().optional();
@@ -108,6 +127,8 @@ const event = z
     provider_idempotency_fp: fp,
     correlation_key_version: z.number().int().positive().optional(),
     consistency_review_ref: uuid,
+    // SPEC-160 §22.1: only on consistency_review.lifecycle.changed (checked in log()).
+    review_lifecycle_action: z.enum(REVIEW_LIFECYCLE_ACTIONS).optional(),
     recovery_execution_id: uuid,
     query_name: optionalSafe,
     sqlstate: z
@@ -158,6 +179,22 @@ export function createLogger(
         (!value.request_id || !value.http_method || !value.http_route || !value.http_status)
       )
         throw new Error("Invalid log record");
+      if (value.event_name === LIFECYCLE_EVENT) {
+        // OBS-REC-005 / OBS-REC-006: the action is required and fixes level, result and failure_class.
+        const row = value.review_lifecycle_action
+          ? REVIEW_LIFECYCLE_TABLE[value.review_lifecycle_action]
+          : undefined;
+        if (
+          !row ||
+          value.level !== row.level ||
+          value.result !== row.result ||
+          value.failure_class !== row.failure_class ||
+          value.target_type !== "CONSISTENCY_REVIEW" ||
+          !value.consistency_review_ref ||
+          value.target_ref !== value.consistency_review_ref
+        )
+          throw new Error("Invalid log record");
+      } else if (value.review_lifecycle_action !== undefined) throw new Error("Invalid log record");
       if (value.operation_id && !value.operation_execution_id)
         throw new Error("Invalid log record");
       if (value.is_retry && !value.attempt_number) throw new Error("Invalid log record");

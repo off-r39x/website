@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-160
 title: Observability and Audit Log
-version: 2.6.0
+version: 2.7.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -849,6 +849,7 @@ ratelimit.decision.completed
 Canonical events:
 
 ```text
+payment.order.purchase_started
 payment.checkout.attempt_created
 payment.checkout.provider_call
 payment.checkout.binding_completed
@@ -887,6 +888,43 @@ Required observations:
 **OBS-PAY-004:** Checkout/Refund Result Unknown age MUST be derived from existing canonical timestamps; Observability MUST NOT create a new timeout semantic.
 
 **OBS-PAY-005:** Refund Provider success and downstream Domain cancellation status MUST be represented separately so incident investigation can determine whether money was returned while entitlement cleanup remained incomplete.
+
+### 25.1 Purchase start correlation
+
+`payment.order.purchase_started` は、購入開始Operation（`SPEC-110` §28の `API-PUR-CART-001`、`API-PUR-ENTRY-001`、`API-PUR-GDS-001`、`API-PUR-KRK-001`。Transaction Aを持たない `API-PUR-ELG-001` を除く）の要求と、その要求の結果として示すOrderを結び付ける（§56.1 の1）。Transaction AでOrderが確定した後にCheckoutの開始が失敗する（例: `424 STRIPE_TEMPORARY_FAILURE`）と、OrderはDBに残る。Checkout Attemptを作る前に終わる場合（Orderがterminalである、Karaokeの支払期限を満たさない、DB障害、processの停止など）は、Checkout側のevent（`payment.checkout.attempt_created`・`payment.checkout.provider_call`）が出ない。また、Checkout側のeventのtargetは `CHECKOUT_ATTEMPT` であり、OrderとはDBを経由しないと結び付かない。本eventにより、OrderのPublic Referenceから、そのOrderを示した購入開始の要求を特定できる。Orderの確定から記録までの間にprocessが停止する窓は、確定から完了logまでの間から、確定から本eventの出力までの間に狭まるが、なくならない。log sinkの喪失（§52・§53）も残る。
+
+本eventに固有の項目は次の表だけである。§15の共通項目には加えず、他のeventでは出力しない（§14、§49）。
+
+| Field | Type | Required | Rule |
+|---|---|---:|---|
+| `purchase_start_outcome` | `CREATED\|REPLAY\|CONVERGED` | Yes（本eventだけ） | `OBS-PAY-009` |
+
+**OBS-PAY-006:** 購入開始Operationは、Transaction A（`SPEC-110` §28・§29）の結果がOrderを示す場合に、本eventを要求ごとに1件出力する。Orderを示す結果は、新規作成、replay（`SPEC-110` §18.1）、既存Orderへの収束（`SPEC-110` §52）の3つである。出力の時点は、Transaction AのCOMMITの成功を確認した後（書込みを伴わない場合はTransaction Aの終了後）とし、Transactionの中では出力しない。また、後続のどの処理（`SPEC-110` §29の手順1以降、Karaokeの支払期限の検証を含む）よりも前に出力する。Orderを示さない結果（不成立。Cartの `item_failures` を含む。`409 IDEMPOTENCY_KEY_REUSED`、DB障害、COMMIT不明）では出力しない。
+
+**OBS-PAY-007:** 本eventは、§15の共通項目と、上の表の `purchase_start_outcome`（`OBS-PAY-009`）だけを使う。共通項目の値は次のとおりとする。表にない§15の任意項目のうち、event単位の項目（`transport_idempotency_fp`、`error_code`、`duration_ms`、`attempt_number`、Provider・HTTP・DBの項目、`consistency_review_ref`、`recovery_execution_id` など）は出力しない。process単位の `deployment_ref` は、他のeventと同じく出力してよい。
+
+| Field | Value |
+|---|---|
+| `level` / `result` / `failure_class` | `INFO` / `SUCCESS` / `SUCCESS` |
+| `target_type` / `target_ref` | `ORDER` / OrderのPublic Reference（§20） |
+| `business_cause_ref` | Orderの `purchase_cause_key`（`SPEC-100` §16。canonical lowercase UUID） |
+| `request_id` / `operation_id` / `operation_execution_id` | 当該要求の値（§8、§9）。`operation_execution_id` は当該要求のoperationのもの |
+| `actor_type` / `actor_ref` | 認可確認の後の解決済みのActor（§19） |
+| `is_retry` | `false`。本eventは要求単位であり、Transaction Aの内部retryの後のCOMMITでも、Clientの再送（replay）でも `false` とする |
+
+`purchase_cause_key` は、serverが導出して永続化するBusiness CauseのUUIDである。APIの入力にならず、replayの手段にもならないため、§10のsafeな既存UUIDとして記録する。新規作成・replay・既存Orderへの収束の区別は `purchase_start_outcome` で記録する。Order・Idempotency記録（`SPEC-100` §16・§43.1）は、要求ごとの結果の区分も `request_id` も持たず、replayは元の記録を共有するため、事後にDBから各要求の区分を確定できない。Checkout Attempt、Stripe Checkout Session ID、Checkout URL、明細、数量、金額、Idempotency-Keyのraw値、key digestとrequest digest（`SPEC-110` `API-IDM-005`）を含めない。
+
+**OBS-PAY-008:** 本eventはoperation終了eventではなく、`http.request.completed` を置き換えない。§21の組は、`request_id` / `operation_execution_id` で本eventと結合して得る。§48の区分にかかわらず、本eventはreplayと既存Orderへの収束を含めてsamplingしない。本eventの書込みが失敗しても、購入開始の応答とCheckoutの開始を変えない。Orderは確定済みであり、logの失敗でBusiness invariantを弱めない（§59 項目62）。
+
+**OBS-PAY-009:** `purchase_start_outcome` は、当該要求の処理の中で得たTransaction Aの結果（`OBS-PAY-006` の3つ。`SPEC-110` §50の既知の重複による収束を含む）で決め、要求の後の推測や調査では決めない。
+
+| Value | 条件 |
+|---|---|
+| `CREATED` | 当該要求のTransaction AがOrderを作成し、COMMITの成功を確認した |
+| `REPLAY` | 同じPrincipal・Operation・Idempotency-Key・request digestの有効なIdempotency記録により、記録済みのOrderを示した（`SPEC-110` §18.1） |
+| `CONVERGED` | 有効なIdempotency記録はなく、同じBusiness Cause（`purchase_cause_key`）の既存Orderへ収束した（`SPEC-110` §52。例: 記録の期限切れ・喪失の後の再送（`SPEC-110` `API-IDM-010`）） |
+
+`purchase_start_outcome` は `result` / `failure_class` を変えない（いずれの値でも `SUCCESS` / `SUCCESS`）。
 
 ## 26. Ticket / QR / Check-in observability
 
@@ -1870,7 +1908,7 @@ The system MUST not require raw QR, raw Idempotency Key, full Email, Password, S
 
 Given an Order Public Reference, an authorized operator can determine:
 
-1. purchase-start Operation / request correlation
+1. purchase-start Operation / request correlation（§25.1 `payment.order.purchase_started`）
 2. Checkout Attempt(s) and which Attempt became active
 3. Provider call result or Unknown transition
 4. Stripe Checkout / Event correlation if known
@@ -2111,7 +2149,8 @@ Implementation MUST satisfy all of the following.
 69. `INV-010-01〜10` and relevant `FR-*`,`BR-*`,`DI-030-*`,`AR-*`,`PAY-*`,`TQR-*`,`KRK-*`,`DB-*`,`API-*`,`EML-*`,`ADM-*`,`STF-*`,`OPS-*`,`SEC-*`,`REL-*` are traceable through §57–58.
 70. No unresolved implementation-choice placeholder remains in the normative contract.
 71. `consistency_review.lifecycle.changed` carries `review_lifecycle_action` (`OPEN`/`RECURRENCE`/`DEDUPE`/`RESOLVE`) with the level, result, failure class, Case reference and actor of `OBS-REC-005`〜`OBS-REC-008`; it is emitted only after the Case transaction's COMMIT is confirmed (or, for a convergence aborted by the `UNIQUE(dedupe_key)` conflict `23505` for any reason code, including `REL-AUTH-009`, after the existing Case is re-read under `REL-DB-002`), never for an unknown COMMIT or an attempt that is rolled back and retried, and never contains a raw Auth Subject, a `dedupe_key` or its fingerprint, the Case `details` or an Internal ID. The `REL-AUTH-009` path that retries to `200`/`201` emits no dedicated event (`OBS-REC-009`).
-72. Every `security.fail_closed.triggered` carries exactly one `control_category` from §22.2, assigned by `OBS-SEC-010`, and `r39x_security_fail_closed_total` uses the same value as its `control` label. Its `operation_id` and the metric's `operation` label are the same Operation ID or §9.1 internal key, assigned by `OBS-SEC-011`.
+72. A purchase start Operation other than `API-PUR-ELG-001` whose Transaction A result is an Order (created, replay or convergence on an existing Order) attempts to emit exactly one `payment.order.purchase_started` per request after Transaction A commits (or ends without a write) and before any later step, with `target_type=ORDER`, the Order Public Reference, `business_cause_ref` = the Order's `purchase_cause_key`, the request's `request_id` / `operation_id` / `operation_execution_id`, the resolved actor, `is_retry=false` and `purchase_start_outcome` (`CREATED` / `REPLAY` / `CONVERGED`) decided from that request's Transaction A result (`OBS-PAY-006`〜`OBS-PAY-009`); `purchase_start_outcome` appears on no other event; it emits none for any other result (including a Cart `item_failures` rejection), carries no Checkout Attempt, Session ID, Checkout URL, item, quantity, amount, Idempotency-Key value, key digest or request digest, and a failure to write it changes neither the response nor the Checkout start.
+73. Every `security.fail_closed.triggered` carries exactly one `control_category` from §22.2, assigned by `OBS-SEC-010`, and `r39x_security_fail_closed_total` uses the same value as its `control` label. Its `operation_id` and the metric's `operation` label are the same Operation ID or §9.1 internal key, assigned by `OBS-SEC-011`.
 
 ---
 
@@ -2130,7 +2169,7 @@ Implementation MUST satisfy all of the following.
 
 Canonical化済みのRecovery command（`API-ADM-REC-003〜007`）は、本書の `OBS-AUD-011`、`OBS-AUD-012`、`OBS-REC-*`、Correlation、Metric、Alert contractをそのexact Operation IDへ適用する。SPEC-160側でgeneric Recovery APIを追加しない。
 
-### UCR-160-001 — INCORPORATED（v2.6.0）
+### UCR-160-001 — INCORPORATED（v2.7.0）
 
 - 対象: SPEC-160
 - 現在の仕様（改訂前）: §22 は `security.fail_closed.triggered` に「control category」を要求し、§40 はmetric label `control` をbounded registryに限るとしていた。しかし値として定めていたのは §24.1 の `rate_limit` だけで、registryがなかった。Authentication / Authorizationの拒否、Origin / CSRF、Webhook signature、QR key、Security Configurationで出す本eventのcontrol categoryは未定義だった。
@@ -2138,7 +2177,18 @@ Canonical化済みのRecovery command（`API-ADM-REC-003〜007`）は、本書�
 - 理由: PR #109（`API-PUR-ELG-001`）のレビューで、Profile未解決の `409` を含むAuthentication / Authorizationの拒否のlogにcontrol categoryがないと指摘された。値が仕様にないため、実装は値を推測できなかった。§56.10 の調査（control categoryの特定）と、§40 のbounded labelを成立させるには、有限の値が必要である。
 - 変更しない場合の影響: 実装ごとに異なる文字列がlogとmetric labelに入り、§40 のcardinality boundaryと §56.10 の調査要件を満たせない。Authentication / Authorizationの拒否は、metricでどの手順の拒否かを区別できない。
 - 影響を受ける可能性がある仕様書: SPEC-140（Security Controlの定義元。意味を変えないため改訂しない）、SPEC-110（`API-PUR-ELG-001` の `409`。応答を変えないため改訂しない）、SPEC-170（試験。実装PRでTest Caseを追加する）
-- 反映: 本改訂（v2.6.0）で §9.1（internal key `HTTP.UNMATCHED_ROUTE`、`STARTUP.SECURITY_CONFIGURATION`、`READINESS.SECURITY_CONFIGURATION`）、§22（field名）、§22.2（registry、`OBS-SEC-010`、`OBS-SEC-011`）、§24.1（`rate_limit` の記述と、Client IPを導出できない `503` でも本eventを出力すること）、§40（`control` labelの参照先）、§56.10、§59 の72を変更・追加した。§22.1（UCR-160-002）の後に置くため、節番号を §22.2、§59 の項目を72とした。新しい拒否条件、HTTP status、error code、Domain State、API、Capabilityは追加しない。Authentication / Authorizationを手順ごとの4値に分けること、依存先の障害を評価を完了できなかった最初の手順に帰属させること、Webhook等を含む全Security Controlを対象にすること、Client IPを導出できない `503`（`SPEC-140` `SEC-API-031`）を `rate_limit` として本eventの対象にすること（改訂前の §24.1 は `ratelimit.decision.completed` だけを出力するとしていた）、Operation IDを持たない失敗のmetric `operation` labelに §9.1 のinternal keyを追加して使うこと（改訂前は §42 が `operation` labelを要求する一方、未一致のHTTP requestと起動時・readinessの失敗に使える値がなかった）は、利用者の判断による。
+- 反映: 本改訂（v2.7.0）で §9.1（internal key `HTTP.UNMATCHED_ROUTE`、`STARTUP.SECURITY_CONFIGURATION`、`READINESS.SECURITY_CONFIGURATION`）、§22（field名）、§22.2（registry、`OBS-SEC-010`、`OBS-SEC-011`）、§24.1（`rate_limit` の記述と、Client IPを導出できない `503` でも本eventを出力すること）、§40（`control` labelの参照先）、§56.10、§59 の73を変更・追加した。§22.1（UCR-160-002）とUCR-160-003（v2.6.0、§59 の72）の後に置くため、節番号を §22.2、§59 の項目を73、版を2.7.0とした。新しい拒否条件、HTTP status、error code、Domain State、API、Capabilityは追加しない。Authentication / Authorizationを手順ごとの4値に分けること、依存先の障害を評価を完了できなかった最初の手順に帰属させること、Webhook等を含む全Security Controlを対象にすること、Client IPを導出できない `503`（`SPEC-140` `SEC-API-031`）を `rate_limit` として本eventの対象にすること（改訂前の §24.1 は `ratelimit.decision.completed` だけを出力するとしていた）、Operation IDを持たない失敗のmetric `operation` labelに §9.1 のinternal keyを追加して使うこと（改訂前は §42 が `operation` labelを要求する一方、未一致のHTTP requestと起動時・readinessの失敗に使える値がなかった）は、利用者の判断による。
+
+### UCR-160-003 — INCORPORATED（v2.6.0）
+
+- 対象: SPEC-160（§25、§25.1、§56.1、§59）
+- 現在の仕様（改訂前）: §21は、全てのserver operationの完了eventで `target_type` / `target_ref`、`business_cause_ref` などの調査の組を辿れることを求め、§56.1の1は、OrderのPublic Referenceから購入開始のOperationと要求を特定できることを求めていた。しかし、購入開始で要求とOrderを結び付けるeventと出力時点は定めていなかった。§25のcanonical eventsは、Checkout Attempt以降（`payment.checkout.attempt_created` など）だけを挙げていた。
+- 要求する変更（決定）: §25のcanonical eventsに `payment.order.purchase_started` を追加し、§25.1で出力の条件と時点（`OBS-PAY-006`。Transaction Aの結果がOrderを示す新規作成・replay・既存Orderへの収束で、COMMITの確認後、後続のどの処理よりも前に要求ごとに1件）、項目と値（`OBS-PAY-007`。§15の共通項目と本event固有の項目。`purchase_cause_key` をsafeな既存UUIDとする根拠を含む）、operation終了eventとの関係・sampling・書込みの失敗の扱い（`OBS-PAY-008`）を定める。本eventに固有の項目 `purchase_start_outcome`（`CREATED|REPLAY|CONVERGED`）と、その判定の条件（`OBS-PAY-009`）を定める。§56.1の1に参照を加え、§59に項目72を追加する。
+- 理由: Transaction AのCOMMITの後にCheckoutの開始が失敗する（`424 STRIPE_TEMPORARY_FAILURE` など）と、OrderはDBに残る。一方、`http.request.completed` はtargetを持たず、購入開始の要求とOrderを結び付ける記録がないため、§56.1の1に答えられない（PR #119 のレビューの指摘）。Checkout側のeventは、Checkout Attemptを作る前に終わる場合（DB障害、terminalのOrder、processの停止など）には出ず、targetも `CHECKOUT_ATTEMPT` なので、代わりにならない。logのschemaはallowlist（§49）なので、eventと値は仕様で定める必要がある。
+- 変更しない場合の影響: Checkoutの開始に失敗した購入開始の要求を、Orderから特定できない。
+- 影響を受ける可能性がある仕様書: `SPEC-110`（§28・§29の処理の順序と応答は変えないため改訂しない）、`SPEC-150`（retry・reconciliationを変えないため改訂しない）、`SPEC-170`（§55の共通項目の一覧は変わらない（固有の項目は本eventだけ）。`TST-OBS-001` の要求で足りるため改訂しない。Test Caseは実装PRで追加する）。
+- 反映: 本改訂（v2.6.0）で §25（canonical events）、§25.1（本event固有の項目、`OBS-PAY-006`〜`OBS-PAY-009`）、§56.1の1、§59 項目72を変更・追加した。§15、§17、§20、§21、§49は変更しない（固有の項目は§22.1と同じく本eventだけのもので、§15の共通項目に加えない）。本event固有の項目のほかに、新しい項目・State・Operation・Capability・列・metric・alertは追加しない。`target_type` と `actor_type` は既存の値だけを使う。event名、Checkoutの開始の前に出力すること、新規作成・replay・既存Orderへの収束の3つで出力すること、`business_cause_ref` を `purchase_cause_key` とし、§10のsafeな既存UUIDとして根拠を書くこと、書込みの失敗で応答を変えないこと、新規作成・replay・既存Orderへの収束を本event固有の項目 `purchase_start_outcome` で区別すること（PR #121 のレビューの指摘。Order・Idempotency記録は要求ごとの区分と `request_id` を持たず、replayは元の記録を共有するため、事後にDBから区別できない）は、プロジェクト所有者の決定による（2026-11-30。`SPEC-000` §8）。`purchase_cause_key` の導出方法（`SPEC-100` §16は定めていない）は本UCRの範囲外とする。
+- 検討した別案: (1) `http.request.completed` に `target_type=ORDER` と `target_ref` を載せる。新しいeventは要らないが、Orderの確定から記録までの窓が完了logまで広がるため採らなかった（本eventでも窓は狭まるだけで、なくならない）。(2) 本書を変えず、Checkoutの実装（PR-L1-3c）の `payment.checkout.attempt_created`・`payment.checkout.provider_call` で補う。これらはCheckout Attemptを作る前に終わる場合に出ず、targetが `CHECKOUT_ATTEMPT` でOrderとはDBを経由しないと結び付かないため採らなかった。(3) `business_cause_ref` を `null` にする。§21の組が欠けるため採らなかった。(4) 区別を `result` で表す（新規作成は `SUCCESS`、replayと収束は `NOOP`）。固有の項目は要らないが、replayと既存Orderへの収束を区別できないため採らなかった。(5) 区別できないという制限を明記するだけにする。実装はTransaction Aの結果で区分を正確に知っており、記録しない理由がないため採らなかった。
 
 ### UCR-160-002 — INCORPORATED（v2.5.0）
 
