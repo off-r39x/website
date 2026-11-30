@@ -14,6 +14,7 @@ export const EVENT_NAMES = [
   "auth.business_profile_resolution.completed",
   "authorization.role_resolution.completed",
   "db.transaction.retry_scheduled",
+  "payment.order.purchase_started",
   "payment.checkout.provider_call",
   "payment.confirmation.completed",
   "refund.provider_call",
@@ -63,6 +64,30 @@ export const REVIEW_LIFECYCLE_TABLE = Object.freeze({
   }
 >);
 const LIFECYCLE_EVENT = "consistency_review.lifecycle.changed";
+
+// SPEC-160 §25.1 OBS-PAY-007 / OBS-PAY-009: the field of payment.order.purchase_started only, and the keys that event
+// may carry (§15 common fields of the OBS-PAY-007 table, process-level deployment_ref and actor; no event-level
+// optional field such as error_code, duration_ms, a Provider, HTTP or DB field).
+export const PURCHASE_START_OUTCOMES = ["CREATED", "REPLAY", "CONVERGED"] as const;
+export type PurchaseStartOutcome = (typeof PURCHASE_START_OUTCOMES)[number];
+const PURCHASE_STARTED_EVENT = "payment.order.purchase_started";
+const PURCHASE_STARTED_KEYS: ReadonlySet<string> = new Set([
+  "event_name",
+  "level",
+  "result",
+  "failure_class",
+  "purchase_start_outcome",
+  "target_type",
+  "target_ref",
+  "business_cause_ref",
+  "request_id",
+  "operation_id",
+  "operation_execution_id",
+  "actor_type",
+  "actor_ref",
+  "is_retry",
+]);
+const canonicalUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const safe = z.string().regex(/^[A-Za-z0-9_./:-]{1,128}$/);
 const optionalSafe = safe.nullable().optional();
 const uuid = z.uuid().nullable().optional();
@@ -129,6 +154,8 @@ const event = z
     consistency_review_ref: uuid,
     // SPEC-160 §22.1: only on consistency_review.lifecycle.changed (checked in log()).
     review_lifecycle_action: z.enum(REVIEW_LIFECYCLE_ACTIONS).optional(),
+    // SPEC-160 §25.1: only on payment.order.purchase_started (checked in log()).
+    purchase_start_outcome: z.enum(PURCHASE_START_OUTCOMES).optional(),
     recovery_execution_id: uuid,
     query_name: optionalSafe,
     sqlstate: z
@@ -195,6 +222,25 @@ export function createLogger(
         )
           throw new Error("Invalid log record");
       } else if (value.review_lifecycle_action !== undefined) throw new Error("Invalid log record");
+      if (value.event_name === PURCHASE_STARTED_EVENT) {
+        // OBS-PAY-007 / OBS-PAY-009: fixed level, result and failure_class, an ORDER target, the cause key, the
+        // request's IDs, no retry, and no key outside the table.
+        if (
+          !value.purchase_start_outcome ||
+          value.level !== "INFO" ||
+          value.result !== "SUCCESS" ||
+          value.failure_class !== "SUCCESS" ||
+          value.target_type !== "ORDER" ||
+          !value.target_ref ||
+          !value.business_cause_ref ||
+          !canonicalUuid.test(value.business_cause_ref) ||
+          !value.request_id ||
+          !value.operation_id ||
+          value.is_retry ||
+          Object.keys(value).some((key) => !PURCHASE_STARTED_KEYS.has(key))
+        )
+          throw new Error("Invalid log record");
+      } else if (value.purchase_start_outcome !== undefined) throw new Error("Invalid log record");
       if (value.operation_id && !value.operation_execution_id)
         throw new Error("Invalid log record");
       if (value.is_retry && !value.attempt_number) throw new Error("Invalid log record");

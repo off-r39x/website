@@ -21,6 +21,7 @@ import { requireCapability } from "../middleware/capability.ts";
 import { requireTransportIdempotency } from "../middleware/idempotency.ts";
 import { validateJson } from "../middleware/json.ts";
 import { requirePrincipal, requireVerifiedEmail } from "../middleware/principal.ts";
+import { emitPurchaseStarted } from "../purchase-started.ts";
 import {
   type AppRateLimit,
   type PrincipalRateLimitHooks,
@@ -208,7 +209,11 @@ export function createEntryPurchaseRoutes(dependencies: SelfOrdersRouteDependenc
           throw new ApiFailure("INTERNAL_ERROR");
         const request = parse(c);
         const result = await startEntryPurchase(
-          { store: purchaseStart.entryPurchases, checkout: purchaseStart.checkout },
+          {
+            store: purchaseStart.entryPurchases,
+            checkout: purchaseStart.checkout,
+            recordPurchaseStart: (notice) => emitPurchaseStarted(c, notice),
+          },
           {
             principalProfileRef: transport.principalProfileRef,
             keyDigest: transport.keyDigest,

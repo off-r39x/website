@@ -36,7 +36,9 @@ export {
 export {
   type EntryPurchaseStore,
   entryPurchaseFailureCode,
+  type PurchaseStartDeps,
   type PurchaseStartInput,
+  type PurchaseStartNotice,
   type PurchaseStartOutcome,
   startEntryPurchase,
   startPurchase,

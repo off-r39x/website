@@ -3,6 +3,8 @@
 // here (DEV-DEP-001): the route maps these results to HTTP. Transaction A (the repository) commits first; only then is
 // the Checkout port called, outside any DB transaction (REL-PAY-001, REL-PAY-002, DB-TXN-003). A 23505 or any other
 // throw of the store or the port is not caught here (the route answers 500, never an existing Order or a 409).
+// Between the two, an optional recorder is told which Order the request names (SPEC-160 §25.1 OBS-PAY-006); a throw
+// of the recorder is swallowed (OBS-PAY-008).
 import type { EntryPurchaseStart } from "@off-r39x/api-contract";
 import {
   type ActivatedCheckout,
@@ -48,6 +50,27 @@ export type EntryPurchaseStore = {
   >;
 };
 
+/** SPEC-160 OBS-PAY-009: the outcome of payment.order.purchase_started, from this request's Transaction A result. */
+export type PurchaseStartNotice = {
+  orderRef: string;
+  /** The cause key the store was given; the Order it names carries this purchase_cause_key (created, or found by it). */
+  purchaseCauseKey: string;
+  outcome: "CREATED" | "REPLAY" | "CONVERGED";
+};
+
+export type PurchaseStartDeps = {
+  store: EntryPurchaseStore;
+  checkout: CheckoutActivator;
+  /** Called once when Transaction A names an Order, before the Checkout port; never inside the transaction. */
+  recordPurchaseStart?: (notice: PurchaseStartNotice) => void;
+};
+
+const NOTICE_OUTCOME = {
+  created: "CREATED",
+  replay: "REPLAY",
+  existing: "CONVERGED",
+} as const satisfies Record<"created" | "replay" | "existing", PurchaseStartNotice["outcome"]>;
+
 export type PurchaseStartInput = {
   operationId: "API-PUR-ENTRY-001" | "API-PUR-CART-001";
   principalProfileRef: string;
@@ -72,7 +95,7 @@ export type PurchaseStartOutcome =
 
 /** The primitive: cause key, transaction A, then (after its commit) the Checkout port. */
 export async function startPurchase(
-  deps: { store: EntryPurchaseStore; checkout: CheckoutActivator },
+  deps: PurchaseStartDeps,
   input: PurchaseStartInput,
 ): Promise<PurchaseStartOutcome> {
   const items = input.items.map((item) => ({
@@ -80,17 +103,18 @@ export async function startPurchase(
     offeringRef: item.offeringRef,
     quantity: item.quantity,
   }));
+  const purchaseCauseKey = derivePurchaseCauseKey({
+    principalProfileRef: input.principalProfileRef,
+    keyDigest: input.keyDigest,
+    items: items.map((item) => ({
+      kind: item.kind,
+      ref: item.offeringRef,
+      quantity: item.quantity,
+    })),
+  });
   const result = await deps.store.acquireEntryAllocationAndCreateOrder({
     principalProfileRef: input.principalProfileRef,
-    purchaseCauseKey: derivePurchaseCauseKey({
-      principalProfileRef: input.principalProfileRef,
-      keyDigest: input.keyDigest,
-      items: items.map((item) => ({
-        kind: item.kind,
-        ref: item.offeringRef,
-        quantity: item.quantity,
-      })),
-    }),
+    purchaseCauseKey,
     items,
     idempotency: {
       operationId: input.operationId,
@@ -110,6 +134,16 @@ export async function startPurchase(
     case "created":
     case "replay":
     case "existing": {
+      // SPEC-160 OBS-PAY-006: after the commit and before every later step (the port included).
+      try {
+        deps.recordPurchaseStart?.({
+          orderRef: result.order.orderRef,
+          purchaseCauseKey,
+          outcome: NOTICE_OUTCOME[result.status],
+        });
+      } catch {
+        /* OBS-PAY-008: a log failure changes neither the result nor the Checkout start. */
+      }
       // §29 step 2 / 7: the port decides (a terminal Order is a state conflict); a replay calls it again.
       const outcome = await deps.checkout.activate({
         orderRef: result.order.orderRef,
@@ -160,7 +194,7 @@ export function entryPurchaseFailureCode(
 
 /** The Entry adapter: one Item through the primitive, mapped to the Entry response and failures. */
 export async function startEntryPurchase(
-  deps: { store: EntryPurchaseStore; checkout: CheckoutActivator },
+  deps: PurchaseStartDeps,
   input: {
     principalProfileRef: string;
     keyDigest: Uint8Array;
