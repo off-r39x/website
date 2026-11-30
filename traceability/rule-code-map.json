@@ -3186,7 +3186,8 @@
         "packages/db/migrations/0008_goods_fulfillment.sql",
         "packages/db/migrations/0009_entry_ticket_qr_checkin.sql",
         "packages/db/migrations/0010_cross_functional.sql",
-        "packages/db/migrations/0011_purchase_runtime_grants.sql"
+        "packages/db/migrations/0011_purchase_runtime_grants.sql",
+        "packages/db/migrations/0012_review_case_api_grants.sql"
       ],
       "test_case_ids": [
         "TC-SEC-DB-001-001",
@@ -3197,9 +3198,10 @@
         "TC-SEC-DB-001-005",
         "TC-SEC-DB-001-006",
         "TC-SEC-DB-001-007",
-        "TC-SEC-DB-001-008"
+        "TC-SEC-DB-001-008",
+        "TC-SEC-DB-001-009"
       ],
-      "notes": "implementation mapping only: runtime role grants on the 0003 and 0004 tables and on app.idempotency_records (app_api_runtime SELECT / INSERT / UPDATE as needed; no DELETE or TRUNCATE for any runtime role); 0006 revokes every runtime privilege on the seven Order / payment tables and grants none (plan U-4); 0007 revokes every runtime privilege on the four Karaoke reservation tables and grants none (plan U-4); 0008 revokes every runtime privilege on the three Goods fulfillment tables and grants none (plan U-5); 0009 revokes every runtime privilege on the three Entry Ticket / QR / Check-in tables and grants none (plan U-5); 0011 grants app_api_runtime table-level SELECT on seven Order / Entry / Goods / Karaoke tables and column-level INSERT on five (PR-L1-2c0); no UPDATE, DELETE or TRUNCATE"
+      "notes": "implementation mapping only: runtime role grants on the 0003 and 0004 tables and on app.idempotency_records (app_api_runtime SELECT / INSERT / UPDATE as needed; no DELETE or TRUNCATE for any runtime role); 0006 revokes every runtime privilege on the seven Order / payment tables and grants none (plan U-4); 0007 revokes every runtime privilege on the four Karaoke reservation tables and grants none (plan U-4); 0008 revokes every runtime privilege on the three Goods fulfillment tables and grants none (plan U-5); 0009 revokes every runtime privilege on the three Entry Ticket / QR / Check-in tables and grants none (plan U-5); 0011 grants app_api_runtime table-level SELECT on seven Order / Entry / Goods / Karaoke tables and column-level INSERT on five (PR-L1-2c0); no UPDATE, DELETE or TRUNCATE; 0012 grants app_api_runtime column-level SELECT on five and column-level INSERT on three columns of app.consistency_review_cases only (PR-L2-1d, REL-AUTH-009), no table-level privilege, no UPDATE, DELETE or TRUNCATE, nothing for another role or PUBLIC, and none on notification_requests"
     },
     {
       "rule_id": "DB-KRK-001",
@@ -3425,7 +3427,8 @@
         "TC-INF-HLT-006-014",
         "TC-INF-HLT-006-015",
         "TC-INF-HLT-006-016",
-        "TC-INF-HLT-006-017"
+        "TC-INF-HLT-006-017",
+        "TC-INF-HLT-006-018"
       ],
       "notes": "Backward-compatible readiness: journal, catalog, journal read outside a transaction within the SPEC-150 55P03 budget; bundled migration set (byte order) is a prefix of the journal; required catalog contained in the live catalog only when the journal is ahead, exact otherwise; a required constraint validated after NOT VALID is accepted (UCR-180-003); catalog-reading connections fix IntervalStyle=postgres (the notation of the required catalog) with a startup option that overrides database and role defaults"
     },
@@ -4324,7 +4327,7 @@
         "apps/email-worker/src/main.ts",
         "apps/reconciliation-worker/src/main.ts"
       ],
-      "test_case_ids": ["TC-OBS-AUDIT-001"],
+      "test_case_ids": ["TC-OBS-AUDIT-001", "TC-OBS-REC-007-002"],
       "notes": "Foundation audit repair; local synthetic evidence does not assert live-provider or release readiness"
     },
     {
@@ -4554,6 +4557,8 @@
     {
       "rule_id": "SEC-API-029",
       "code_paths": [
+        "apps/api/src/api/app.ts",
+        "apps/api/src/api/routes.ts",
         "apps/web/src/mock/backend/mock-api.ts",
         "apps/web/src/features/purchase/eligibility-model.ts",
         "apps/web/src/features/purchase/read-eligibility.ts",
@@ -4566,9 +4571,14 @@
         "packages/domain/src/profile.ts",
         "packages/api-contract/src/schemas/profile.ts",
         "apps/api/src/api/routes/self-profile.ts",
-        "packages/db/src/transactions/purchase-eligibility.ts"
+        "packages/db/src/transactions/purchase-eligibility.ts",
+        "apps/api/src/api/cache-control.ts",
+        "apps/api/src/api/respond.ts",
+        "apps/api/src/api/middleware/request-context.ts",
+        "apps/api/src/api/routes/self-orders.ts"
       ],
       "test_case_ids": [
+        "TC-API-005-204",
         "TC-PG-CRT-001-105",
         "TC-PG-CRT-001-625",
         "TC-PG-CRT-001-626",
@@ -4581,9 +4591,12 @@
         "TC-API-007-001",
         "TC-API-007-002",
         "TC-API-007-007",
-        "TC-API-005-207"
+        "TC-API-005-207",
+        "TC-API-005-206",
+        "TC-API-005-208",
+        "TC-API-005-209"
       ],
-      "notes": "implementation mapping only: owner-scoped eligibility in the UI mock test double (no DB / idempotency write) and the browser side (shown to verified owners only, never persisted, re-read on session change); not API coverage (TC-API-005-001 not executed). PR-L1-2b-1: the DB read repository for API-PUR-ELG-001 (packages/db/src/transactions/purchase-eligibility.ts, one lock-free statement); not the route, the domain judgement or the response, and not live PG evidence by itself"
+      "notes": "implementation mapping only: owner-scoped eligibility in the UI mock test double (no DB / idempotency write) and the browser side (shown to verified owners only, never persisted, re-read on session change); not API coverage (TC-API-005-001 not executed). PR-L1-2b-1: the DB read repository for API-PUR-ELG-001 (packages/db/src/transactions/purchase-eligibility.ts, one lock-free statement); not the route, the domain judgement or the response, and not live PG evidence by itself; PR-L1-2b-2 implementation mapping only: Cache-Control private, no-store on every response of API-PUR-ELG-001 and no write to the business DB (TC-API-005-208 real PG17 runs in CI, not executed locally); not the full SEC-API-029 evidence, G8 not executed"
     },
     {
       "rule_id": "SPEC-050-15.0",
@@ -5062,9 +5075,10 @@
         "TC-RLM-004-239",
         "TC-API-007-004",
         "TC-DB-AUTH-001-002",
-        "TC-API-009-004"
+        "TC-API-009-004",
+        "TC-API-005-205"
       ],
-      "notes": "Shared rate limit (UCR-140-003) implementation mapping; synthetic evidence only, Railway ingress/Redis external facts (SPEC-180 §17.2) are not asserted"
+      "notes": "Shared rate limit (UCR-140-003) implementation mapping; synthetic evidence only, Railway ingress/Redis external facts (SPEC-180 §17.2) are not asserted; PR-L1-2b-2 implementation mapping only: API-PUR-ELG-001 registered as self_read in the route registry; G8 not executed"
     },
     {
       "rule_id": "API-RLC-002",
@@ -5804,9 +5818,10 @@
         "TC-DB-AUTH-001-006",
         "TC-DB-AUTH-001-007",
         "TC-DB-AUTH-001-008",
-        "TC-DB-AUTH-001-009"
+        "TC-DB-AUTH-001-009",
+        "TC-REL-AUTH-009-005"
       ],
-      "notes": "implementation mapping only: PR-L2-1b self Profile provisioning (API-AUTH-003); synthetic evidence, G8 (production-like E2E) not executed"
+      "notes": "implementation mapping only: PR-L2-1b self Profile provisioning (API-AUTH-003); synthetic evidence, G8 (production-like E2E) not executed; PR-L2-1d answers 409 CONSISTENCY_REVIEW_REQUIRED after the Consistency Review Case is committed when the reselect finds no row (REL-AUTH-009)"
     },
     {
       "rule_id": "DB-AUTH-001",
@@ -5818,6 +5833,17 @@
         "TC-DB-AUTH-001-010"
       ],
       "notes": "implementation mapping only: PR-L2-1b self Profile provisioning (API-AUTH-003); synthetic evidence, G8 (production-like E2E) not executed"
+    },
+    {
+      "rule_id": "DB-AUTH-003",
+      "code_paths": ["packages/db/src/transactions/profile.ts"],
+      "test_case_ids": [
+        "TC-DB-AUTH-001-010",
+        "TC-REL-AUTH-009-001",
+        "TC-REL-AUTH-009-004",
+        "TC-REL-AUTH-009-006"
+      ],
+      "notes": "implementation mapping only: PR-L2-1d; the INSERT and the observation are separate statements, and an observation that finds no Business Profile is not treated as normal: it opens the Consistency Review Case (REL-AUTH-009)"
     },
     {
       "rule_id": "AR-ID-004",
@@ -5843,8 +5869,102 @@
     {
       "rule_id": "REL-AUTH-005",
       "code_paths": ["packages/db/src/transactions/profile.ts"],
-      "test_case_ids": ["TC-DB-AUTH-001-004", "TC-DB-AUTH-001-008", "TC-DB-AUTH-001-010"],
-      "notes": "implementation mapping only: PR-L2-1b self Profile provisioning (API-AUTH-003); synthetic evidence, G8 (production-like E2E) not executed; the missing-row case is not re-created but answered 500; the Consistency Review case and the 409 after commit (UCR-100-004, REL-AUTH-009, SPEC-110 section 25) are not implemented and follow in a separate PR after PR-L1-1c adds the case table"
+      "test_case_ids": [
+        "TC-DB-AUTH-001-004",
+        "TC-DB-AUTH-001-008",
+        "TC-DB-AUTH-001-010",
+        "TC-REL-AUTH-009-001",
+        "TC-REL-AUTH-009-004"
+      ],
+      "notes": "implementation mapping only: PR-L2-1b self Profile provisioning (API-AUTH-003); synthetic evidence, G8 (production-like E2E) not executed; the missing-row case is never re-created: PR-L2-1d opens the Consistency Review Case in the same transaction and answers 409 after the commit (REL-AUTH-009)"
+    },
+    {
+      "rule_id": "REL-AUTH-009",
+      "code_paths": [
+        "packages/db/src/transactions/profile.ts",
+        "packages/db/src/consistency-review-cases.ts",
+        "packages/db/migrations/0012_review_case_api_grants.sql",
+        "apps/api/src/api/services/self-profile.ts",
+        "apps/api/src/api/routes/self-profile.ts",
+        "apps/api/src/api/review-lifecycle.ts"
+      ],
+      "test_case_ids": [
+        "TC-REL-AUTH-009-001",
+        "TC-REL-AUTH-009-002",
+        "TC-REL-AUTH-009-003",
+        "TC-REL-AUTH-009-004",
+        "TC-REL-AUTH-009-005",
+        "TC-REL-AUTH-009-006",
+        "TC-REL-REC-016-002",
+        "TC-SEC-DB-001-009",
+        "TC-DB-AUTH-001-001",
+        "TC-DB-AUTH-001-007",
+        "TC-OBS-REC-007-001",
+        "TC-OBS-REC-007-002",
+        "TC-OBS-REC-004-001"
+      ],
+      "notes": "implementation mapping only: PR-L2-1d; a reselect that finds no row opens the Case of reason AUTH_PROFILE_RELATION_INCONSISTENT in the same transaction and answers 409 CONSISTENCY_REVIEW_REQUIRED after the commit; the Profile is never re-created; a retryable SQLSTATE re-evaluates the whole transaction; synthetic evidence, G8 (production-like E2E) not executed; consistency_review.lifecycle.changed is emitted after the Case commit (OBS-REC-004..009, SPEC-160 v2.5.0 UCR-160-002 INCORPORATED)"
+    },
+    {
+      "rule_id": "OBS-REC-004",
+      "code_paths": [
+        "apps/api/src/api/routes/self-profile.ts",
+        "apps/api/src/api/review-lifecycle.ts",
+        "apps/api/src/api/services/self-profile.ts"
+      ],
+      "test_case_ids": [
+        "TC-OBS-REC-004-001",
+        "TC-OBS-REC-005-002",
+        "TC-OBS-REC-007-001",
+        "TC-OBS-REC-007-002"
+      ],
+      "notes": "implementation mapping only: PR-L2-1d; a convergence on an existing Case is DEDUPE and points at the existing Case Public Reference; it is never written as a new Case; synthetic evidence, G8 (production-like E2E) not executed"
+    },
+    {
+      "rule_id": "OBS-REC-005",
+      "code_paths": [
+        "apps/api/src/api/services/self-profile.ts",
+        "packages/db/src/transactions/profile.ts"
+      ],
+      "test_case_ids": [
+        "TC-OBS-REC-005-001",
+        "TC-OBS-REC-005-002",
+        "TC-OBS-REC-007-001",
+        "TC-OBS-REC-004-001"
+      ],
+      "notes": "implementation mapping only: PR-L2-1d; the db result carries the epoch used; the service decides OPEN (opened, epoch 1), RECURRENCE (opened, epoch >= 2) or DEDUPE (existing); epoch and resolved are not logged; synthetic evidence, G8 (production-like E2E) not executed"
+    },
+    {
+      "rule_id": "OBS-REC-006",
+      "code_paths": ["packages/observability/src/index.ts", "apps/api/src/api/review-lifecycle.ts"],
+      "test_case_ids": ["TC-OBS-REC-006-001", "TC-OBS-REC-005-001", "TC-OBS-REC-007-001"],
+      "notes": "implementation mapping only: PR-L2-1d; one table of level, result and failure_class per action shared by the logger check and the record builder; RESOLVE is an enum value and a table row only, with no emit site (API-ADM-REC-007 is not implemented); synthetic evidence, G8 (production-like E2E) not executed"
+    },
+    {
+      "rule_id": "OBS-REC-007",
+      "code_paths": [
+        "apps/api/src/api/routes/self-profile.ts",
+        "apps/api/src/api/review-lifecycle.ts"
+      ],
+      "test_case_ids": [
+        "TC-OBS-REC-007-001",
+        "TC-OBS-REC-007-002",
+        "TC-OBS-REC-004-001",
+        "TC-OBS-REC-005-002"
+      ],
+      "notes": "implementation mapping only: PR-L2-1d; the route writes the event once, after transaction() returned a committed review_required result and just before the 409; a failing logger keeps the 409; an unknown COMMIT result, a rollback and retry and a failed opening write none; synthetic evidence, G8 (production-like E2E) not executed"
+    },
+    {
+      "rule_id": "OBS-REC-008",
+      "code_paths": ["apps/api/src/api/review-lifecycle.ts", "packages/observability/src/index.ts"],
+      "test_case_ids": ["TC-OBS-REC-005-001", "TC-OBS-REC-005-002", "TC-OBS-REC-007-001"],
+      "notes": "implementation mapping only: PR-L2-1d; the record lists its fields explicitly: actor is AUTHENTICATED_USER with the auth-subject fingerprint or an explicit null, business_cause_ref is an explicit null, and no Auth Subject, dedupe_key, epoch, Internal ID or details is an input; synthetic evidence, G8 (production-like E2E) not executed"
+    },
+    {
+      "rule_id": "OBS-REC-009",
+      "code_paths": ["apps/api/src/api/routes/self-profile.ts"],
+      "test_case_ids": ["TC-OBS-REC-007-001", "TC-OBS-REC-005-002"],
+      "notes": "implementation mapping only: PR-L2-1d; mapping of not emitting: the route emits only for consistency_review_required, so a retry that ends in 201 or 200 has no dedicated event; synthetic evidence, G8 (production-like E2E) not executed"
     },
     {
       "rule_id": "AR-ID-001",
@@ -5875,7 +5995,7 @@
         "TC-DB-XFN-001-005",
         "TC-DB-XFN-002-004"
       ],
-      "notes": "implementation mapping only: the self Profile SELECT, UPDATE ... RETURNING and the provisioning INSERT ... ON CONFLICT DO NOTHING RETURNING and reselect are built from the Drizzle table declaration; transaction_timestamp() stays an SQL expression in the same UPDATE; the Notification Request enqueue and the Consistency Review Case open (INSERT ... ON CONFLICT DO NOTHING RETURNING and reselect) are built from the cross-functional table declarations, with only the reselect comparison as an SQL fragment"
+      "notes": "implementation mapping only: the self Profile SELECT, UPDATE ... RETURNING and the provisioning INSERT ... ON CONFLICT DO NOTHING RETURNING and reselect are built from the Drizzle table declaration; transaction_timestamp() stays an SQL expression in the same UPDATE; the Notification Request enqueue and the Consistency Review Case open (INSERT ... ON CONFLICT DO NOTHING RETURNING and reselect) are built from the cross-functional table declarations, with only the reselect comparison as an SQL fragment; exception (PR-L2-1d): the INSERT of consistency-review-cases.ts is an sql template that names only the three columns dedupe_key, reason_code and auth_subject (identifiers from the table declaration, values bound), because PostgreSQL asks for the INSERT privilege of a column written as DEFAULT and migration 0012 grants those three columns only"
     },
     {
       "rule_id": "DEV-API-010",
@@ -5888,8 +6008,17 @@
     },
     {
       "rule_id": "DEV-API-011",
-      "code_paths": ["apps/api/src/api/respond.ts", "apps/api/src/api/app.ts"],
-      "test_case_ids": ["TC-DEV-API-011-001", "TC-DEV-API-003-004"],
+      "code_paths": [
+        "apps/api/src/api/respond.ts",
+        "apps/api/src/api/app.ts",
+        "apps/api/src/api/middleware/non-error-throw.ts"
+      ],
+      "test_case_ids": [
+        "TC-DEV-API-011-001",
+        "TC-DEV-API-003-004",
+        "TC-SEC-ERR-003-001",
+        "TC-SEC-ERR-003-002"
+      ],
       "notes": "Backend foundation only; no business Operation uses this yet"
     },
     {
@@ -5897,13 +6026,16 @@
       "code_paths": [
         "apps/api/src/api/respond.ts",
         "packages/api-contract/src/schemas/errors.ts",
-        "apps/api/src/api/middleware/idempotency.ts"
+        "apps/api/src/api/middleware/idempotency.ts",
+        "apps/api/src/api/middleware/non-error-throw.ts"
       ],
       "test_case_ids": [
         "TC-SEC-ERR-001-001",
         "TC-DEV-API-011-001",
         "TC-SEC-ERR-001-002",
-        "TC-DEV-API-007-002"
+        "TC-DEV-API-007-002",
+        "TC-SEC-ERR-003-001",
+        "TC-SEC-ERR-003-002"
       ],
       "notes": "Backend foundation only; no business Operation uses this yet"
     },
@@ -5964,8 +6096,12 @@
     },
     {
       "rule_id": "SEC-ERR-003",
-      "code_paths": ["apps/api/src/api/respond.ts", "apps/api/src/api/app.ts"],
-      "test_case_ids": ["TC-DEV-API-011-001"],
+      "code_paths": [
+        "apps/api/src/api/respond.ts",
+        "apps/api/src/api/app.ts",
+        "apps/api/src/api/middleware/non-error-throw.ts"
+      ],
+      "test_case_ids": ["TC-DEV-API-011-001", "TC-SEC-ERR-003-001", "TC-SEC-ERR-003-002"],
       "notes": "Backend foundation only; no business Operation uses this yet"
     },
     {
@@ -7154,9 +7290,10 @@
         "TC-DB-XFN-002-002",
         "TC-DB-XFN-002-003",
         "TC-REL-REC-016-001",
-        "TC-DB-XFN-002-004"
+        "TC-DB-XFN-002-004",
+        "TC-REL-AUTH-009-003"
       ],
-      "notes": "implementation mapping only: one Case per dedupe key (UNIQUE); only the REL-REC-016 key is built until UCR-150-004"
+      "notes": "implementation mapping only: one Case per dedupe key (UNIQUE); only the REL-REC-016 key is built until UCR-150-004; concurrent provisions of one incident converge on one Case (PR-L2-1d)"
     },
     {
       "rule_id": "DB-XFN-003",
@@ -7173,15 +7310,20 @@
         "packages/db/migrations/0010_cross_functional.sql",
         "packages/db/src/schema/cross-functional.ts",
         "packages/db/src/consistency-review-cases.ts",
-        "packages/application/src/review-case.ts"
+        "packages/db/src/transactions/profile.ts",
+        "packages/application/src/review-case.ts",
+        "apps/api/src/api/review-lifecycle.ts"
       ],
       "test_case_ids": [
         "TC-DB-ARC-007-016",
         "TC-DB-XFN-002-001",
         "TC-DB-XFN-004-001",
-        "TC-REVIEW-PORT-005"
+        "TC-REVIEW-PORT-005",
+        "TC-REL-AUTH-009-005",
+        "TC-REL-AUTH-009-006",
+        "TC-OBS-REC-007-001"
       ],
-      "notes": "implementation mapping only: auth_subject has no FK and no index and never leaves the repository"
+      "notes": "implementation mapping only: auth_subject has no FK and no index and never leaves the repository; neither the response, the app log (the lifecycle event included) nor the database log of API-AUTH-003 carries it or the dedupe key (PR-L2-1d)"
     },
     {
       "rule_id": "EML-GEN-004",
@@ -7211,22 +7353,47 @@
       "rule_id": "REL-REC-016",
       "code_paths": [
         "packages/application/src/review-case.ts",
-        "packages/db/src/consistency-review-cases.ts"
+        "packages/db/src/consistency-review-cases.ts",
+        "packages/db/src/transactions/profile.ts"
       ],
       "test_case_ids": [
         "TC-REL-REC-016-001",
         "TC-DB-XFN-002-002",
         "TC-DB-XFN-002-003",
-        "TC-REVIEW-PORT-005"
+        "TC-REVIEW-PORT-005",
+        "TC-REL-REC-016-002",
+        "TC-REL-AUTH-009-004",
+        "TC-REL-AUTH-009-006"
       ],
-      "notes": "implementation mapping only: the AUTH dedupe key and its input"
+      "notes": "implementation mapping only: the AUTH dedupe key and its input; the epoch is the number of resolved Cases of the incident plus one, counted in the same statement as the observation of the missing Profile (PR-L2-1d)"
+    },
+    {
+      "rule_id": "REL-REC-013",
+      "code_paths": ["packages/db/src/transactions/profile.ts"],
+      "test_case_ids": ["TC-REL-REC-016-002"],
+      "notes": "implementation mapping only: PR-L2-1d; a Case resolved earlier does not absorb a new incident of the same subject: the next provision opens the next epoch (REL-REC-016)"
     },
     {
       "rule_id": "API-PUR-ELG-001",
       "code_paths": [
         "packages/domain/src/purchase-eligibility.ts",
         "packages/db/src/transactions/purchase-eligibility.ts",
-        "packages/db/src/transactions/purchase-consumption.ts"
+        "packages/db/src/transactions/purchase-consumption.ts",
+        "packages/api-contract/src/schemas/orders.ts",
+        "packages/api-contract/src/self-orders-rpc.ts",
+        "packages/api-contract/src/rpc.ts",
+        "packages/api-contract/src/index.ts",
+        "packages/api-contract/src/schemas/errors.ts",
+        "packages/api-contract/src/schemas/public.ts",
+        "apps/api/src/api/services/purchase-eligibility.ts",
+        "apps/api/src/api/services/index.ts",
+        "apps/api/src/api/routes/self-orders.ts",
+        "apps/api/src/api/routes.ts",
+        "apps/api/src/api/middleware/principal.ts",
+        "apps/api/src/api/rpc.ts",
+        "apps/api/src/api/app.ts",
+        "apps/api/src/api/failure.ts",
+        "apps/api/src/bootstrap/index.ts"
       ],
       "test_case_ids": [
         "TC-API-005-101",
@@ -7237,9 +7404,18 @@
         "TC-API-005-106",
         "TC-API-005-107",
         "TC-API-005-108",
-        "TC-API-005-207"
+        "TC-API-005-207",
+        "TC-API-005-201",
+        "TC-API-005-202",
+        "TC-API-005-203",
+        "TC-API-005-204",
+        "TC-API-005-205",
+        "TC-API-005-206",
+        "TC-API-005-208",
+        "TC-API-005-209",
+        "TC-TST-SEED-001-008"
       ],
-      "notes": "implementation mapping only: PR-L1-2a pure domain judgement (G1 unit with synthetic inputs); the API / DB / concurrency evidence (G3/G4/G5/G10) comes with PR-L1-2b..2d, G8 not executed; PR-L1-2b C3 read repository over a real PG17 (TC-API-005-207, nonproduction synthetic rows; runs in CI, not executed locally), G8 not executed"
+      "notes": "implementation mapping only: PR-L1-2a pure domain judgement (G1 unit with synthetic inputs); the API / DB / concurrency evidence (G3/G4/G5/G10) comes with PR-L1-2b..2d, G8 not executed; PR-L1-2b C3 read repository over a real PG17 (TC-API-005-207, nonproduction synthetic rows; runs in CI, not executed locally), G8 not executed; PR-L1-2b-2 implementation mapping only: the request/response contract, the service over the read repository, the self_read route with the verified-email and Profile guard order; synthetic stubs, real PG17 case TC-API-005-208 runs in CI, not executed locally, G8 not executed"
     },
     {
       "rule_id": "BR-SAL-006",
@@ -7249,8 +7425,14 @@
         "packages/db/src/transactions/purchase-consumption.ts",
         "packages/db/src/transactions/entry-purchase.ts"
       ],
-      "test_case_ids": ["TC-API-005-105", "TC-API-005-207", "TC-BR-SAL-006-101", "TC-CON-001-007"],
-      "notes": "implementation mapping only: PR-L1-2a pure domain judgement (G1 unit with synthetic inputs); the API / DB / concurrency evidence (G3/G4/G5/G10) comes with PR-L1-2b..2d, G8 not executed; PR-L1-2b C3 read repository over a real PG17 (TC-API-005-207, nonproduction synthetic rows; runs in CI, not executed locally), G8 not executed; PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): limit counts own HELD and COMMITTED via purchase-consumption.ts"
+      "test_case_ids": [
+        "TC-API-005-105",
+        "TC-API-005-207",
+        "TC-BR-SAL-006-101",
+        "TC-CON-001-007",
+        "TC-API-005-208"
+      ],
+      "notes": "implementation mapping only: PR-L1-2a pure domain judgement (G1 unit with synthetic inputs); the API / DB / concurrency evidence (G3/G4/G5/G10) comes with PR-L1-2b..2d, G8 not executed; PR-L1-2b C3 read repository over a real PG17 (TC-API-005-207, nonproduction synthetic rows; runs in CI, not executed locally), G8 not executed; PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): limit counts own HELD and COMMITTED via purchase-consumption.ts; PR-L1-2b-2 implementation mapping only: the same repository behind the API, TC-API-005-208 over a real PG17 (nonproduction synthetic rows; runs in CI, not executed locally), G8 not executed"
     },
     {
       "rule_id": "BR-TKT-001",
@@ -7326,8 +7508,8 @@
         "packages/db/src/transactions/purchase-eligibility.ts",
         "packages/db/src/transactions/purchase-consumption.ts"
       ],
-      "test_case_ids": ["TC-API-005-207"],
-      "notes": "implementation mapping only: PR-L1-2b C3 read repository counts own consumption by state (real PG17 test TC-API-005-207, synthetic rows; runs in CI, not executed locally), G8 not executed"
+      "test_case_ids": ["TC-API-005-207", "TC-API-005-208"],
+      "notes": "implementation mapping only: PR-L1-2b C3 read repository counts own consumption by state (real PG17 test TC-API-005-207, synthetic rows; runs in CI, not executed locally), G8 not executed; PR-L1-2b-2 implementation mapping only: the same repository behind the API, TC-API-005-208 over a real PG17 (nonproduction synthetic rows; runs in CI, not executed locally), G8 not executed"
     },
     {
       "rule_id": "KRK-CAN-014",

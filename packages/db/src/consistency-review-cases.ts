@@ -4,6 +4,7 @@ import {
 } from "@off-r39x/application/review-case";
 import { DrizzleQueryError, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
+import { PgDialect } from "drizzle-orm/pg-core";
 import type { PoolClient } from "pg";
 import { consistencyReviewCases } from "./schema/cross-functional.ts";
 
@@ -11,11 +12,12 @@ import { consistencyReviewCases } from "./schema/cross-functional.ts";
 // REL-REC-016, REL-AUTH-009; UCR-100-004). The adapter of the PR-S0-5 port (packages/application/src/review-case.ts).
 //
 // It works on the caller's transaction, as `insertAuditEvent` and `claimTransportIdempotency` do: it never opens a
-// connection or a transaction, never retries and never logs. Both statements are built from the Drizzle table
-// declaration (DEV-DB-004). A failure from PostgreSQL is rethrown as the driver's own error so that `transaction()`
-// can classify it by SQLSTATE. The input is checked before anything reaches the database, and a rejection names no
-// value. The lifecycle event of SPEC-160 OBS-REC-004 is the caller's, after commit: the result says whether the
-// Case was opened or already existed.
+// connection or a transaction, never retries and never logs. The reselect is a Drizzle builder statement; the INSERT
+// is an `sql` template over the table declaration's identifiers with only three columns (a DEV-DB-004 exception,
+// explained in openConsistencyReviewCase). A failure from PostgreSQL is rethrown as the driver's own error so that
+// `transaction()` can classify it by SQLSTATE. The input is checked before anything reaches the database, and a
+// rejection names no value. The lifecycle event of SPEC-160 OBS-REC-004 is the caller's, after commit: the result says
+// whether the Case was opened or already existed.
 //
 // Plan U-1: SPEC-150 REL-REC-007 fixes only the form of the dedupe key; the primary entity type and the cause
 // discriminator of each reason are defined for AUTH_PROFILE_RELATION_INCONSISTENT alone (REL-REC-016). Every other
@@ -63,14 +65,22 @@ export async function openConsistencyReviewCase(
   const t = consistencyReviewCases;
   const db = drizzle(tx);
   try {
-    const inserted = await db
-      .insert(t)
-      .values({ dedupeKey, reasonCode: AUTH_PROFILE_REASON, authSubject: checked.authSubject })
-      .onConflictDoNothing({ target: t.dedupeKey })
-      .returning({ publicRef: t.publicRef });
+    // DEV-DB-004 exception: a raw `sql` INSERT. app_api_runtime holds INSERT on these three columns only (migration
+    // 0012, SEC-DB-001), and Drizzle's insert lists every other column as `default`, which PostgreSQL refuses without a
+    // privilege on it (42501); claimTransportIdempotency is the precedent (0005). Identifiers come from the table
+    // declaration (the column list is unqualified, as INSERT requires) and values are bound. It is sent in array row
+    // mode, as every Drizzle statement of the transaction is.
+    const insert = new PgDialect().sqlToQuery(
+      sql`INSERT INTO ${t} (${sql.identifier(t.dedupeKey.name)}, ${sql.identifier(t.reasonCode.name)}, ${sql.identifier(t.authSubject.name)})
+          VALUES (${dedupeKey}, ${AUTH_PROFILE_REASON}, ${checked.authSubject})
+          ON CONFLICT (${sql.identifier(t.dedupeKey.name)}) DO NOTHING
+          RETURNING ${sql.identifier(t.publicRef.name)}`,
+    );
+    const inserted = (
+      await tx.query<[string]>({ text: insert.sql, rowMode: "array" }, insert.params)
+    ).rows;
     const opened = inserted[0];
-    if (opened !== undefined)
-      return { status: "opened", caseRef: opened.publicRef, resolved: false };
+    if (opened !== undefined) return { status: "opened", caseRef: opened[0], resolved: false };
     const existing = await db
       .select({ publicRef: t.publicRef, resolved: sql<boolean>`${t.resolvedAt} IS NOT NULL` })
       .from(t)

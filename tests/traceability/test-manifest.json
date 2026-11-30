@@ -20869,10 +20869,11 @@
         "DEV-API-003",
         "SPEC-110-9",
         "SPEC-110-17",
-        "SPEC-110-19"
+        "SPEC-110-19",
+        "API-PUR-ELG-001"
       ],
       "system_invariant_ids": [],
-      "api_operation_ids": [],
+      "api_operation_ids": ["API-PUR-ELG-001"],
       "db_constraint_names": [],
       "preconditions": "Static import of @off-r39x/api-contract by package name; synthetic UUIDs only; no network, database or environment variables",
       "fixture_ids": [],
@@ -20881,13 +20882,14 @@
       "fault_points": [],
       "expected_http": null,
       "expected_domain_postconditions": [
-        "@off-r39x/api-contract exports exactly announcementRefParamSchema, createPublicReadRpc, createPublicRpc, currentProfileSchema, emptyPublicQuerySchema, errorRetryable, errorSchema, errorStatuses, listDataSchema, listQuerySchema, pageQuery, principalNavigationSchema, provisionCurrentProfileRequestSchema, publicAnnouncementListSchema, publicAnnouncementSchema, publicEntryOfferingListSchema, publicEventSchema, publicFaqListSchema, publicSponsorLogoListSchema, successSchema and updateCurrentProfileRequestSchema at runtime (PR-L2-1a added the two profile schemas, PR-S0-3a added errorRetryable, PR-S0-3b added the three list schemas, PR-L2-1b the provision request schema, PR-L2-3 added the public read builder and its eight schemas)",
-        "ErrorCode, PrincipalNavigation, CurrentProfile, UpdateCurrentProfileRequest and AppType keep their compile-time shapes, including the hc client members self.principal.$get, self.profile.$get, self.profile.$patch and self.profile.provision.$post and (PR-L2-3) public.event.$get, public.faqs.$get, public.announcements.$get, public.announcements[\":announcement_ref\"].$get, public[\"entry-offerings\"].$get and public[\"sponsor-logos\"].$get (enforced by pnpm typecheck)",
+        "@off-r39x/api-contract exports exactly announcementRefParamSchema, createPublicReadRpc, createPublicRpc, currentProfileSchema, emptyPublicQuerySchema, errorRetryable, errorSchema, errorStatuses, listDataSchema, listQuerySchema, pageQuery, principalNavigationSchema, provisionCurrentProfileRequestSchema, publicAnnouncementListSchema, publicAnnouncementSchema, publicEntryOfferingListSchema, publicEventSchema, publicFaqListSchema, publicSponsorLogoListSchema, successSchema and updateCurrentProfileRequestSchema at runtime, plus (PR-GK-4) goodsRefParamSchema, publicGoodsSchema and publicGoodsListSchema and (PR-L1-2b) createSelfOrdersRpc, purchaseEligibilityRequestSchema and purchaseEligibilityResponseSchema (27 in all) (PR-L2-1a added the two profile schemas, PR-S0-3a added errorRetryable, PR-S0-3b added the three list schemas, PR-L2-1b the provision request schema, PR-L2-3 added the public read builder and its eight schemas)",
+        "ErrorCode, PrincipalNavigation, CurrentProfile, UpdateCurrentProfileRequest and AppType keep their compile-time shapes, including the hc client members self.principal.$get, self.profile.$get, self.profile.$patch and self.profile.provision.$post and (PR-L2-3) public.event.$get, public.faqs.$get, public.announcements.$get, public.announcements[\":announcement_ref\"].$get, public[\"entry-offerings\"].$get and public[\"sponsor-logos\"].$get and (PR-L1-2b) self.purchases.eligibility.$post (enforced by pnpm typecheck)",
         "createPublicRpc registers only GET /api/v1/self/principal, GET /api/v1/self/profile, PATCH /api/v1/self/profile and POST /api/v1/self/profile/provision (guard, body validator and handler entries) and answers them with the data/meta envelope built from the injected principal, profile and request ID (provision: 201 when created, 200 otherwise); a principal or profile with an extra key, or a profile updated_at without milliseconds, is rejected by the strict schema with 500; POST and PUT on the profile path, GET and PATCH on the provision path and other paths are not registered",
         "createPublicReadRpc registers only GET on the six public read paths (a guard, a query validator and a handler entry each, in the order API-PUB-001, 002, 003, 004, 005, 012), answers each with the data/meta envelope built from the injected loader, answers no other method (404 from the builder alone) and fails closed (500, no data) for a request_id that is not a canonical UUID",
         "Every route of createPublicRpc validates the whole success envelope with successSchema: a request_id that is not a UUID, an upper-case UUID or empty makes GET principal, GET profile, PATCH profile and POST profile/provision answer 500 with no data",
         "An upper- or mixed-case profile_ref from the principal or the profile dependency makes the four routes answer 500 without the reference",
-        "A request_id or profile_ref that is the nil UUID or the max UUID makes GET principal, GET profile, PATCH profile and POST profile/provision answer 500 without the value"
+        "A request_id or profile_ref that is the nil UUID or the max UUID makes GET principal, GET profile, PATCH profile and POST profile/provision answer 500 without the value",
+        "createSelfOrdersRpc registers only POST /api/v1/self/purchases/eligibility (guard, body validator and handler entries), answers it with the data/meta envelope built from the injected loader, answers no other method or path (404 from the builder alone) and fails closed (500, no data) for an extra item key, an unordered reason list, a purchasable item with a reason, no item, or a request_id that is not a canonical UUID"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -22311,11 +22313,7 @@
       "test_case_id": "TC-TST-OBS-001-001",
       "level": "API",
       "suite": "api",
-      "upstream_rule_ids": [
-        "TST-OBS-001",
-        "SPEC-160-15",
-        "OBS-LOG-006"
-      ],
+      "upstream_rule_ids": ["TST-OBS-001", "SPEC-160-15", "OBS-LOG-006"],
       "system_invariant_ids": [],
       "api_operation_ids": [
         "API-AUTH-001",
@@ -22327,7 +22325,8 @@
         "API-PUB-003",
         "API-PUB-004",
         "API-PUB-005",
-        "API-PUB-012"
+        "API-PUB-012",
+        "API-PUR-ELG-001"
       ],
       "db_constraint_names": [],
       "preconditions": "Synthetic full harness with a recording logger; all SPEC-110 section 23.1 auth routes through a stub transport",
@@ -22335,22 +22334,13 @@
       "clock_instant": null,
       "concurrency_seed": null,
       "fault_points": [],
-      "expected_http": [
-        200,
-        400,
-        401,
-        404,
-        405,
-        503
-      ],
+      "expected_http": [200, 400, 401, 404, 405, 503],
       "expected_domain_postconditions": [
-        "Each request emits exactly one http.request.completed record, last; http_route is one of the 26 registered templates (2 health, the 6 public read routes, the principal route, the profile route, the profile provision route and 15 auth routes) or '/' otherwise, with the recorded key set, method, status, level and result"
+        "Each request emits exactly one http.request.completed record, last; http_route is one of the 29 registered templates (2 health, the 8 public read routes, the principal route, the profile route, the profile provision route, the purchase eligibility route and 15 auth routes) or '/' otherwise, with the recorded key set, method, status, level and result"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
-      "expected_observability": [
-        "http.request.completed"
-      ],
+      "expected_observability": ["http.request.completed"],
       "sensitivity_class": "synthetic",
       "critical": false
     },
@@ -22455,12 +22445,7 @@
       "test_case_id": "TC-DEV-API-002-002",
       "level": "API",
       "suite": "api",
-      "upstream_rule_ids": [
-        "DEV-API-002",
-        "DEV-RLM-005",
-        "SPEC-110-14",
-        "SPEC-110-15"
-      ],
+      "upstream_rule_ids": ["DEV-API-002", "DEV-RLM-005", "SPEC-110-14", "SPEC-110-15"],
       "system_invariant_ids": [],
       "api_operation_ids": [
         "API-AUTH-001",
@@ -22472,7 +22457,8 @@
         "API-PUB-003",
         "API-PUB-004",
         "API-PUB-005",
-        "API-PUB-012"
+        "API-PUB-012",
+        "API-PUR-ELG-001"
       ],
       "db_constraint_names": [],
       "preconditions": "Static import of apps/api/src/api/app.ts; minimal createApp and createApp with a stub auth proxy and in-memory rate limit",
@@ -22483,7 +22469,7 @@
       "expected_http": null,
       "expected_domain_postconditions": [
         "app.ts exports exactly ApiFailure, createApp, requireCapability, requirePrincipal and requireVerifiedEmail at runtime and keeps its type exports",
-        "The ordered (method, path) list of createApp().routes for both configurations equals the list recorded before the split plus the PR-L2-1a profile entries (GET guard and handler, PATCH guard, body validator and handler), the PR-L2-1b provision entries (POST guard, body validator and handler) and the PR-L2-3 public read entries (GET guard, query validator and handler for each of the six public paths, mounted first); no staff, admin or webhook path, no public path but the six public read paths and no self path other than /api/v1/self/principal, /api/v1/self/profile and /api/v1/self/profile/provision is mounted"
+        "The ordered (method, path) list of createApp().routes for both configurations equals the list recorded before the split plus the PR-L2-1a profile entries (GET guard and handler, PATCH guard, body validator and handler), the PR-L2-1b provision entries (POST guard, body validator and handler), the PR-L1-2b purchase eligibility entries (POST guard, body validator and handler, mounted after the profile routes) and the PR-L2-3 public read entries (GET guard, query validator and handler for each of the six public paths, mounted first) and the PR-GK-4 Goods public read entries (the two Goods paths, after API-PUB-012); no staff, admin or webhook path, no public path but the eight public read paths and no self path other than /api/v1/self/principal, /api/v1/self/profile, /api/v1/self/profile/provision and /api/v1/self/purchases/eligibility is mounted"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -29691,23 +29677,26 @@
         "SEC-API-022",
         "API-IDM-003",
         "AR-ID-006",
-        "REL-AUTH-005"
+        "REL-AUTH-005",
+        "REL-AUTH-009",
+        "SPEC-110-49",
+        "SPEC-110-61-49"
       ],
       "system_invariant_ids": ["INV-010-08"],
       "api_operation_ids": ["API-AUTH-003"],
       "db_constraint_names": [],
-      "preconditions": "createApp with a stub Principal store, a recording CurrentProfileStore (AppDependencies.profiles) with DI fault injection and the in-memory rate limit; synthetic subjects and refs only; no database (G4 slice; the real PostgreSQL slice is TC-DB-AUTH-001-004/005/006). The success data has the shape of API-AUTH-002, as SPEC-110 v2.10.0 section 25 API-AUTH-003 states (UCR-110-010, INCORPORATED)",
+      "preconditions": "createApp with a stub Principal store, a recording CurrentProfileStore (AppDependencies.profiles) with DI fault injection (PROFILE.REVIEW_REQUIRED makes the store report a committed Consistency Review Case; it is a harness injection point of tests/harness/api/self-profile.ts, not a SPEC-170 Fault Point) and the in-memory rate limit; synthetic subjects and refs only; no database (G4 slice; the real PostgreSQL slice is TC-DB-AUTH-001-004/005/006 and TC-REL-AUTH-009-005). The success data has the shape of API-AUTH-002, as SPEC-110 v2.10.0 section 25 API-AUTH-003 states (UCR-110-010, INCORPORATED)",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
       "fault_points": ["FP.DB.INSIDE_STATEMENT", "FP.DB.AFTER_COMMIT_SENT_BEFORE_ACK"],
-      "expected_http": [200, 201, 400, 401, 405, 413, 415, 500, 503],
+      "expected_http": [200, 201, 400, 401, 405, 409, 413, 415, 500, 503],
       "expected_domain_postconditions": [
         "201 for a verified subject without a Profile and 200 for an existing one (Role holders included), with { data: { profile_ref, display_name, updated_at }, meta: { request_id } }; a new Profile has display_name null and the data never carries the Email or Auth Subject; the store is called once with the verified subject, also for a Profile that exists",
         "The second request is 200 with the first request's profile_ref; Idempotency-Key is ignored (the store is called twice, 201 then 200); an unknown query is ignored and the token's subject is used",
         "Unknown fields, display_name, null, array, string and boolean bodies are 400 VALIDATION_FAILED; empty, broken and duplicate-key JSON is 400 MALFORMED_REQUEST; non-JSON media types are 415; more than 64 KiB is 413; none of them provisions, and body validation follows authentication (no token with a bad body is 401 without a Principal read)",
         "GET, PUT, PATCH and DELETE on the path are 405 with Allow: POST; POST /api/v1/self/profile keeps Allow: GET, HEAD, PATCH",
-        "Store unavailable is 503 DATABASE_TEMPORARY_FAILURE (retryable); commit_unknown is 503 and the resend is 200 with the same profile_ref and one row; a throwing store and an empty reselect are 500 INTERNAL_ERROR (not retryable); without the profiles dependency it is 503 TEMPORARY_UNAVAILABLE before the Principal store",
+        "Store unavailable is 503 DATABASE_TEMPORARY_FAILURE (retryable); commit_unknown is 503 and the resend is 200 with the same profile_ref and one row; a throwing store is 500 INTERNAL_ERROR (not retryable); a store that reports a committed Consistency Review Case (review_required) is 409 CONSISTENCY_REVIEW_REQUIRED (retryable false, details null, Cache-Control no-store, the response's X-Request-Id as request_id), the store is called once, no row is created and neither the Case reference, the reason code nor the Auth Subject is in the body (REL-AUTH-009, SPEC-110 section 49); without the profiles dependency it is 503 TEMPORARY_UNAVAILABLE before the Principal store",
         "The completion log carries operation_id API-AUTH-003, http_route /api/v1/self/profile/provision, http_method POST and the status; there is no authorization.decision.completed (no Capability) and no BUSINESS_PROFILE_UNRESOLVED rejection for a request that proceeds without a Profile"
       ],
       "expected_db_postconditions": [],
@@ -29921,7 +29910,9 @@
         "SEC-ABU-020",
         "API-RLC-001",
         "OBS-AUTH-001",
-        "SPEC-160-49.1"
+        "SPEC-160-49.1",
+        "REL-AUTH-009",
+        "SPEC-110-49"
       ],
       "system_invariant_ids": ["INV-010-08"],
       "api_operation_ids": ["API-AUTH-003", "API-AUTH-004", "API-AUTH-002"],
@@ -29940,7 +29931,7 @@
         "Parity: for no token, an invalid token, no directory row, a directory row of another subject, a non-boolean emailVerified, an unverified Email with and without a Profile, a Principal store failure, a Profile of another subject, an invalid public reference, an unknown role, a rate limit store failure, no Origin, a mismatched Origin and Sec-Fetch-Site cross-site, POST provision and PATCH give the same status, error code, security events (name, reason code, result), guard counter and Principal reads, and neither the store's update nor its provision is called; GET /api/v1/self/profile agrees on status and code for the directory, Email, inconsistency and database rows",
         "The single difference is a verified Email without a Profile: PATCH and GET are 403 AUTHORIZATION_DENIED, provision is 201",
         "Bodies with profile_ref, auth_subject, role, roles, owner, capabilities, display_name or __proto__ are 400 and provision nothing; no query, header or path segment names another person (the token's subject is used; a path segment is 404)",
-        "The 4th provision within 10 s is 429 RATE_LIMIT_EXCEEDED with an integer Retry-After and a Stage 2 rejection stops before the Principal read; no log line or response carries an Email, a raw Auth Subject or a token"
+        "The 4th provision within 10 s is 429 RATE_LIMIT_EXCEEDED with an integer Retry-After and a Stage 2 rejection stops before the Principal read; no log line or response carries an Email, a raw Auth Subject or a token; the same holds for a 409 CONSISTENCY_REVIEW_REQUIRED (a reported consistency review), whose response also carries neither the Case reference nor the reason code (SPEC-110 §25, §49) and whose log carries no dedupe key; a log may carry the Case reference and the reason code, as the lifecycle event of SPEC-160 §22 does (REL-AUTH-009, SPEC-100 DB-XFN-004)"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -30023,7 +30014,9 @@
         "AR-ID-004",
         "REL-AUTH-005",
         "DEV-DB-004",
-        "API-AUTH-003"
+        "API-AUTH-003",
+        "DB-AUTH-003",
+        "REL-AUTH-009"
       ],
       "system_invariant_ids": ["INV-010-08"],
       "api_operation_ids": ["API-AUTH-003"],
@@ -30036,9 +30029,9 @@
       "expected_http": null,
       "expected_domain_postconditions": [
         "A new subject sends exactly one statement inside BEGIN, SET LOCAL and COMMIT, built from the Drizzle table: INSERT INTO app.business_profiles (id, public_ref, auth_subject, display_name, created_at, updated_at) VALUES (default, default, $1, default, default, default) ON CONFLICT (auth_subject) DO NOTHING RETURNING public_ref, display_name, updated_at, with the verified subject as the only value, and returns created",
-        "An existing subject (the INSERT returns no row) sends one reselect SELECT public_ref, display_name, updated_at FROM app.business_profiles WHERE auth_subject = $1 in the same transaction and returns existing with the row unchanged",
+        "An existing subject (the INSERT returns no row) sends one observation statement in the same transaction and returns existing with the row unchanged and no Case touched: SELECT public_ref, display_name, updated_at, NULL::integer FROM app.business_profiles WHERE auth_subject = $1 UNION ALL SELECT NULL, NULL, NULL, count(*) FROM app.consistency_review_cases WHERE reason_code = $2 AND auth_subject = $3 AND resolved_at IS NOT NULL HAVING NOT EXISTS (SELECT 1 FROM app.business_profiles WHERE auth_subject = $4), with the bound values [subject, reason, subject, subject] (DB-AUTH-003, REL-REC-016)",
         "No statement contains DELETE, DO UPDATE or a row lock clause",
-        "A reselect with zero or several rows throws the reselect cardinality violation after exactly two statements, without COMMIT and without a second INSERT (REL-AUTH-005: never re-created)",
+        "An observation with no row, several rows, or a row without a public_ref and with a negative or non-integer count throws the reselect cardinality violation after exactly two statements, without COMMIT, without a second Profile INSERT and without a Case INSERT (REL-AUTH-005: never re-created; a missing row is the usable result only as one row of the resolved Case count, TC-REL-AUTH-009-004)",
         "updated_at is decoded with node-postgres's timestamptz parser on both results: year 0001 keeps its year and an offset other than +00 gives the same instant in UTC"
       ],
       "expected_db_postconditions": [],
@@ -30360,6 +30353,68 @@
       "expected_provider_postconditions": [],
       "expected_observability": [
         "http.request.completed keeps its fixed key set and shows no marker or stack"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-SEC-ERR-003-001",
+      "level": "Security",
+      "suite": "security",
+      "upstream_rule_ids": [
+        "SEC-ERR-003",
+        "SEC-ERR-001",
+        "DEV-API-011",
+        "DEV-TS-013",
+        "OBS-LOG-005"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "A harness-only route on a test app throws synthetic non-Error values (Issue #63); synthetic markers only",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": ["synthetic_non_error_throw"],
+      "expected_http": [500],
+      "expected_domain_postconditions": [
+        "A non-Error value (string, plain object with a pg-style SQLSTATE, bigint, bigint-carrying object, null, undefined) thrown by a route answers the exact fixed 500 INTERNAL_ERROR envelope whose request_id equals X-Request-Id, with Cache-Control no-store, the secure headers and the exact-origin CORS header; neither the body, the headers nor any log line contains the markers, SQLSTATE or internal ids"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "http.request.completed is recorded once with http_status 500, the same request_id and its fixed key set, and shows no marker"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-SEC-ERR-003-002",
+      "level": "Security",
+      "suite": "security",
+      "upstream_rule_ids": [
+        "SEC-ERR-003",
+        "SEC-ERR-001",
+        "DEV-API-011",
+        "DEV-TS-013",
+        "OBS-LOG-005"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "A harness-only middleware on a test app throws synthetic non-Error values (Issue #63); synthetic markers only",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": ["synthetic_non_error_throw"],
+      "expected_http": [500],
+      "expected_domain_postconditions": [
+        "A non-Error value (string, plain object with a pg-style SQLSTATE, bigint, bigint-carrying object, null, undefined) thrown by a middleware answers the exact fixed 500 INTERNAL_ERROR envelope whose request_id equals X-Request-Id, with Cache-Control no-store, the secure headers and the exact-origin CORS header; neither the body, the headers nor any log line contains the markers, SQLSTATE or internal ids"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "http.request.completed is recorded once with http_status 500, the same request_id and its fixed key set, and shows no marker"
       ],
       "sensitivity_class": "synthetic",
       "critical": true
@@ -35548,6 +35603,294 @@
       "critical": false
     },
     {
+      "test_case_id": "TC-REL-REC-016-002",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "REL-REC-016",
+        "REL-REC-013",
+        "REL-REC-009",
+        "REL-AUTH-009",
+        "TST-GEN-004"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [],
+      "db_constraint_names": [
+        "uq_consistency_review_cases_dedupe_key"
+      ],
+      "preconditions": "Real PostgreSQL 17 (TEST_DATABASE_URL, TEST_DATABASE_CA, own database per file) with every migration applied; the repository runs as app_api_runtime over verified TLS; fixture rows and the fault triggers are created by the setup connection, and every assertion reads the committed rows through it; synthetic subjects only; fails, never skips, without the settings. PROFILE.INSERT_SUPPRESSED is a harness injection point (a test-database-only trigger of tests/harness/db/profile-provision-faults.ts that drops the Business Profile INSERT of one Auth Subject), not a SPEC-170 Fault Point; Cases are created by the setup connection (resolved ones with resolved_at and a note) before the call; case (5) holds the resolve UPDATE uncommitted while the provision starts and commits it only after a counting trigger on the Case table (tests/harness/db/profile-provision-faults.ts installCaseInsertCounter, which raises nothing) shows that the Case INSERT has begun (polled, no fixed sleep), and does not assert whether the INSERT waits for the UPDATE (that is PostgreSQL's)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "PROFILE.INSERT_SUPPRESSED"
+      ],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "(1) One resolved epoch-1 Case: the provision opens a new Case (opened, another caseRef) of epoch-2; every result carries review.epoch: (1) 2, (2) 3, (3) 2, (4) 1, (5) 1; (2) two resolved Cases: the next incident is epoch-3; (3) a resolved epoch-1 Case and an unresolved epoch-2 Case: the provision is existing (resolved false) on the epoch-2 caseRef and opens nothing; (4) the resolved Cases of another Auth Subject are not counted: this subject opens epoch-1",
+        "(5) A resolve that races the observation: with the epoch-1 Case's resolve UPDATE uncommitted when the provision starts and committed after it, the provision is existing on the epoch-1 caseRef and no epoch-2 Case appears"
+      ],
+      "expected_db_postconditions": [
+        "The Case rows after each call are exactly the earlier Cases plus, in (1), (2) and (4), the one new Case with the expected dedupe key; (3) and (5) leave the Case count unchanged (two and one); no Profile row exists for the subject in any case",
+        "The row count of app.audit_events is unchanged by the race case (5)"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-AUTH-009-001",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "REL-AUTH-009",
+        "DB-AUTH-003",
+        "REL-AUTH-005",
+        "REL-REC-008",
+        "REL-REC-016",
+        "DB-XFN-004",
+        "SPEC-150-66-53",
+        "TST-GEN-004"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [],
+      "db_constraint_names": [
+        "uq_consistency_review_cases_dedupe_key"
+      ],
+      "preconditions": "Real PostgreSQL 17 (TEST_DATABASE_URL, TEST_DATABASE_CA, own database per file) with every migration applied; the repository runs as app_api_runtime over verified TLS; fixture rows and the fault triggers are created by the setup connection, and every assertion reads the committed rows through it; synthetic subjects only; fails, never skips, without the settings. PROFILE.INSERT_SUPPRESSED is a harness injection point (a test-database-only trigger of tests/harness/db/profile-provision-faults.ts that drops the Business Profile INSERT of one Auth Subject), not a SPEC-170 Fault Point; one Profile of another person exists as the witness row and the Case table is empty",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "PROFILE.INSERT_SUPPRESSED"
+      ],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "With the INSERT suppressed, provisionCurrentBusinessProfile returns review_required with review { status opened, resolved false, caseRef, epoch 1 } after the COMMIT, and the Profile INSERT ran once for the call (never a second INSERT after the empty observation, REL-AUTH-005); a repeat is existing with the same caseRef and the Case count stays one; the result carries neither the Auth Subject nor the dedupe key and review has the keys status, resolved, caseRef and epoch only (epoch 1, also for the repeat)",
+        "With the trigger removed, the next call for the same subject is created (201) and the unresolved Case stays unresolved and unchanged (a Case does not block a later INSERT that succeeds); the call after that is existing with the same Profile and the Case table is not written"
+      ],
+      "expected_db_postconditions": [
+        "Exactly one Case row: dedupe_key r150:AUTH_PROFILE_RELATION_INCONSISTENT:auth_subject:<subject>:epoch-1, reason AUTH_PROFILE_RELATION_INCONSISTENT, auth_subject the subject, all ten target foreign keys NULL, details {}, resolved_at and resolution_note NULL, public_ref equal to the returned caseRef",
+        "The Profile table is unchanged in every column (no row for the subject, the witness row untouched) and role_assignments are unchanged",
+        "The row count of app.audit_events is unchanged by the calls (opening or converging on a Case writes no Audit Event; read through the setup connection before and after)"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-AUTH-009-002",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "REL-AUTH-009",
+        "REL-DB-001",
+        "REL-DB-002",
+        "DEV-DB-007",
+        "TST-GEN-004",
+        "TST-FLT-001"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Real PostgreSQL 17 (TEST_DATABASE_URL, TEST_DATABASE_CA, own database per file) with every migration applied; the repository runs as app_api_runtime over verified TLS; fixture rows and the fault triggers are created by the setup connection, and every assertion reads the committed rows through it; synthetic subjects only; fails, never skips, without the settings. PROFILE.INSERT_SUPPRESSED is a harness injection point (a test-database-only trigger of tests/harness/db/profile-provision-faults.ts that drops the Business Profile INSERT of one Auth Subject), not a SPEC-170 Fault Point; a second trigger on the Case INSERT raises a chosen SQLSTATE a chosen number of times (FP.DB.INSIDE_STATEMENT) and both keep their counters in sequences that ROLLBACK does not undo; the database logger of createDatabase is collected",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "PROFILE.INSERT_SUPPRESSED",
+        "FP.DB.INSIDE_STATEMENT"
+      ],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "(1) A Case INSERT that fails with P0001 on every try is thrown with that code (not unavailable and not review_required) and its trigger fired once, which proves the Case INSERT was reached; no db.transaction.retry_scheduled is logged",
+        "(2) The first attempt observes no row and its Case INSERT fails with 40001 once: the transaction is evaluated again, the second INSERT succeeds and the result is created; db.transaction.retry_scheduled is logged once with sqlstate 40001 and query_name profile.provision_current",
+        "(3) No row on every attempt and a 40001 once on the Case INSERT: the retry opens the Case and the result is review_required (opened); the Profile INSERT ran once per attempt (two); the Case is committed exactly once",
+        "(4) A 40001 on every attempt exhausts the retry budget: the result is unavailable (503), at least two Case INSERTs were tried and reliability.retry.exhausted is logged"
+      ],
+      "expected_db_postconditions": [
+        "(1) and (4): no Case row, no Profile row for the subject and every other row unchanged, whatever the first attempts did",
+        "(2): one Profile row for the subject and no Case row (the Case of the first attempt was rolled back with it)",
+        "(3): exactly one Case row with the epoch-1 dedupe key (not two) and no Profile row for the subject"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "db.transaction.retry_scheduled",
+        "reliability.retry.exhausted"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-AUTH-009-003",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "REL-AUTH-009",
+        "REL-REC-016",
+        "DB-XFN-002",
+        "TST-CON-001",
+        "TST-CON-002",
+        "TST-CON-003",
+        "TST-GEN-004"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [],
+      "db_constraint_names": [
+        "uq_consistency_review_cases_dedupe_key"
+      ],
+      "preconditions": "Real PostgreSQL 17 (TEST_DATABASE_URL, TEST_DATABASE_CA, own database per file) with every migration applied; the repository runs as app_api_runtime over verified TLS; fixture rows and the fault triggers are created by the setup connection, and every assertion reads the committed rows through it; synthetic subjects only; fails, never skips, without the settings. PROFILE.INSERT_SUPPRESSED is a harness injection point (a test-database-only trigger of tests/harness/db/profile-provision-faults.ts that drops the Business Profile INSERT of one Auth Subject), not a SPEC-170 Fault Point; a pg.Pool of app_api_runtime sized N + 1 in the test only (N = 2 binary race and N = 20 hot contention); a setup session holds an uncommitted INSERT of the epoch-1 Case of the subject; N provisions start together and the test waits until pg_stat_activity shows N runtime backends in a Lock wait before it releases the holder (no sleep)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "PROFILE.INSERT_SUPPRESSED"
+      ],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "Holder COMMIT: every one of the N calls is review_required (existing, resolved false) on the holder's caseRef; every review carries epoch 1; holder ROLLBACK: exactly one call is opened, the other N - 1 are existing, all with the same caseRef, which is not the rolled-back holder's; no call is unavailable, commit_unknown, thrown or exposes a 23505"
+      ],
+      "expected_db_postconditions": [
+        "The Case table has exactly one row (the holder's after a COMMIT, the opener's with the epoch-1 dedupe key after a ROLLBACK), no Profile row exists for the subject and every other row is unchanged in every column",
+        "The row count of app.audit_events is unchanged by the calls (opening or converging on a Case writes no Audit Event; read through the setup connection before and after)"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-AUTH-009-004",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "DB-AUTH-003",
+        "REL-AUTH-009",
+        "REL-REC-016",
+        "REL-AUTH-005",
+        "DEV-DB-004"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "createCurrentProfileRepository over a recording pool that answers each statement in node-postgres array row mode (the 0 and 2 resolved-Case counts, an existing Case and an upper case subject are scripted answers); no PostgreSQL (what the database does with the statements is TC-REL-AUTH-009-001..003 and TC-REL-REC-016-002); synthetic subject and refs only",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "The Profile INSERT returns no row and the observation statement returns [null, null, null, n]: the result carries review.epoch n + 1 (1 for n = 0, 3 for n = 2); the next statement is the Case INSERT ... ON CONFLICT (dedupe_key) DO NOTHING whose bound dedupe_key is r150:AUTH_PROFILE_RELATION_INCONSISTENT:auth_subject:<subject>:epoch-<n + 1> (n = 0 gives epoch-1 and n = 2 gives epoch-3) with the reason and the subject bound, then COMMIT; the result is review_required (opened); the Profile is INSERTed once and no statement is a DELETE, a DO UPDATE or a row lock",
+        "The observation is one statement of three SELECTs: the Profile select, the count of resolved Cases of the reason and subject, and a NOT EXISTS (Profile) gate on the count, with the bound values [subject, reason, subject, subject]",
+        "A Case that already exists (resolved or not) is review_required (existing, with its resolved flag and the epoch it was looked up with) after one reselect by the dedupe key in the same transaction; an upper case subject gives a lower case dedupe key and Auth Subject to the Case; an observation without exactly one usable row throws the cardinality violation with no COMMIT, no second Profile INSERT and no Case INSERT"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-AUTH-009-005",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "API-AUTH-003",
+        "REL-AUTH-009",
+        "SPEC-110-49",
+        "SPEC-110-61-49",
+        "SEC-ERR-001",
+        "SEC-ERR-002",
+        "SEC-ERR-003",
+        "SEC-PII-002",
+        "DB-XFN-004",
+        "OBS-LOG-004",
+        "REL-REC-015",
+        "TST-GEN-004"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [
+        "API-AUTH-003"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Real PostgreSQL 17 (TEST_DATABASE_URL, TEST_DATABASE_CA, own database per file) with every migration applied; createApp with signed EdDSA JWTs verified by createTokenVerifier, createPrincipalRepository and createCurrentProfileRepository on app_api_runtime over verified TLS; fixture rows and the fault triggers are created by the setup connection and every assertion reads the committed rows through it; fails, never skips, without the settings. PROFILE.INSERT_SUPPRESSED is a harness injection point (a test-database-only trigger of tests/harness/db/profile-provision-faults.ts that drops the Business Profile INSERT of one Auth Subject), not a SPEC-170 Fault Point; the synthetic Identity directory view lists a verified subject D without a Profile (its INSERT is suppressed) and a verified subject E without a Profile (its INSERT is suppressed and the Case INSERT raises P0001, FP.DB.INSIDE_STATEMENT); the app logger and the database logger both write to collected sinks and every line is checked; Emails are under example.test",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "PROFILE.INSERT_SUPPRESSED",
+        "FP.DB.INSIDE_STATEMENT"
+      ],
+      "expected_http": [
+        409,
+        500
+      ],
+      "expected_domain_postconditions": [
+        "D: POST /api/v1/self/profile/provision is 409 with the body { error } only, whose code is CONSISTENCY_REVIEW_REQUIRED, with a fixed message, request_id equal to the X-Request-Id header, retryable false, details null and no data; Cache-Control is no-store; neither the Case reference, the dedupe key, the reason code AUTH_PROFILE_RELATION_INCONSISTENT, the Auth Subject nor the Email is in the response text; a resend is 409 with another request_id on the same single Case",
+        "E: the Case INSERT failure is 500 INTERNAL_ERROR (retryable false, details null, no-store), not 409, and nothing of the subject, the Email or the reason is in the body",
+        "The app log has http.request.completed twice for D with operation_id API-AUTH-003, http_route /api/v1/self/profile/provision, http_method POST, http_status 409 and result REJECTED (the level and failure_class of a 409 are not asserted); no line of the app logger or the database logger carries an Auth Subject, a dedupe key (r150:) or an Email"
+      ],
+      "expected_db_postconditions": [
+        "D: when the response exists the Case is already committed and visible to another connection (one row: epoch-1 dedupe key, reason, the subject, resolved_at NULL), still one row after the resend, no Profile row for D and every other row unchanged",
+        "E: no Case row and no Profile row, and every other row unchanged",
+        "The row count of app.audit_events is unchanged by the calls (opening or converging on a Case writes no Audit Event; read through the setup connection before and after)"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "http.request.completed"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-AUTH-009-006",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "DB-XFN-004",
+        "REL-REC-016",
+        "REL-AUTH-009",
+        "DB-AUTH-003",
+        "TST-GEN-004"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Real PostgreSQL 17 (TEST_DATABASE_URL, TEST_DATABASE_CA, own database per file) with every migration applied; the repository runs as app_api_runtime over verified TLS through a pool that records the statements it sends (the observation statement is taken from the wire, not typed by hand) and the setup connection runs EXPLAIN (ANALYZE, FORMAT JSON) on that recorded text with its recorded values; a Profile and a resolved Case of the same synthetic subject exist; a control run suppresses the Profile INSERT of another synthetic subject so that the same statement must read the Case table; fails, never skips, without the settings",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "PROFILE.INSERT_SUPPRESSED"
+      ],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "With a Profile the provision is existing; without one (control) it is review_required"
+      ],
+      "expected_db_postconditions": [
+        "With a Profile every plan node over app.consistency_review_cases has Actual Loops 0 (never executed) and a node over app.business_profiles ran at least once; the plan does contain the Case table, so the check is not vacuous",
+        "For the control subject without a Profile a node over app.consistency_review_cases ran at least once"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
       "test_case_id": "TC-DB-FK-002-007",
       "level": "DB",
       "suite": "db",
@@ -35588,14 +35931,15 @@
         "SEC-DB-003",
         "DB-FK-004",
         "SPEC-100-53",
-        "SPEC-180-22.2"
+        "SPEC-180-22.2",
+        "REL-AUTH-009"
       ],
       "system_invariant_ids": [
         "INV-010-08"
       ],
       "api_operation_ids": [],
       "db_constraint_names": [],
-      "preconditions": "Independent real PG17 database with every migration applied by app_migrator; the app_api_runtime, app_email_runtime and app_reconciliation_runtime pools connect over verified TLS with the test CA",
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator; the app_api_runtime, app_email_runtime and app_reconciliation_runtime pools connect over verified TLS with the test CA; migration 0012 (PR-L2-1d) opens consistency_review_cases to app_api_runtime by column privileges only, which this case keeps to exactly those entries (TC-SEC-DB-001-009 checks them column by column)",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -35603,8 +35947,9 @@
       "expected_http": null,
       "expected_domain_postconditions": [],
       "expected_db_postconditions": [
-        "has_table_privilege is false for every privilege of app_api_runtime, app_email_runtime, app_reconciliation_runtime, app_runtime and PUBLIC on the two tables; the table ACLs name only app_migrator, no column has an ACL and no runtime role may use the two identity sequences",
-        "SELECT, INSERT, UPDATE, DELETE and TRUNCATE from the three runtime pools are 42501 on both tables"
+        "has_table_privilege is false for every privilege of app_api_runtime, app_email_runtime, app_reconciliation_runtime, app_runtime and PUBLIC on the two tables (no table-level privilege for anybody); the table ACLs name only app_migrator and no runtime role may use the two identity sequences",
+        "The only column ACL entries on the two tables are the eight 0012 entries of app_api_runtime on consistency_review_cases (SELECT on public_ref, dedupe_key, reason_code, auth_subject and resolved_at; INSERT on dedupe_key, reason_code and auth_subject; none grantable); notification_requests has no column ACL",
+        "SELECT, INSERT, UPDATE, DELETE and TRUNCATE from the three runtime pools are 42501 on both tables, except that app_api_runtime keeps its 0012 column privileges on consistency_review_cases (its UPDATE, DELETE and TRUNCATE stay 42501)"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [],
@@ -35643,6 +35988,45 @@
         "The live table, column and any-column privileges of the four runtime roles and PUBLIC on the seven tables equal the plan with no difference; the column ACLs are exactly the plan's INSERT columns; the table ACLs name app_migrator and app_api_runtime SELECT only; no sequence of the seven tables is usable by any role; the seven tables 0011 does not touch (and the two 0010 tables) stay false for every privilege; the catalog after 0011 equals the 0010 required catalog fixture (fixtures/db/required-catalog-0010.json) exactly",
         "An app_api_runtime transaction inserts an Entry order (orders, order_items, entry_sales_allocations), a Goods order (orders, order_items, goods_order_items, goods_sales_allocations) and an Entry + Goods order with the granted columns only; public_ref is a v4 UUID, created_at, updated_at and held_at equal transaction_timestamp(), line_total_amount is unit amount times quantity, confirmed_at, terminal_at, committed_at and released_at are NULL; all seven tables can be read in that transaction; after ROLLBACK the row counts of every app table are unchanged",
         "An INSERT naming one ungranted column (each of the plan's columns on the five tables, and one column of karaoke_holds and karaoke_reservations) is 42501 and adds no row, while the granted columns alone reach NOT NULL (23502); app_api_runtime UPDATE, DELETE, TRUNCATE, FOR UPDATE, FOR NO KEY UPDATE, FOR SHARE and FOR KEY SHARE on the seven tables are 42501; every statement of app_email_runtime and app_reconciliation_runtime on the seven tables is 42501"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-SEC-DB-001-009",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "SEC-DB-001",
+        "SEC-DB-002",
+        "SEC-DB-003",
+        "DB-FK-004",
+        "SPEC-100-53",
+        "SPEC-180-22.2",
+        "REL-AUTH-009",
+        "TST-GEN-004"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with the migrations up to and including 0012 (nothing later) applied by app_migrator from a temporary copy of the repository migrations; the app_api_runtime, app_email_runtime and app_reconciliation_runtime pools connect over verified TLS with the test CA; the expected privileges are hand-written constants (the plan's D-7 columns and tests/harness/db/purchase-runtime-grants.ts), never read from the live database or the migration; synthetic subject only; fails, never skips, without the settings",
+      "fixture_ids": [
+        "tests/fixtures/db/required-catalog-0010.json"
+      ],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [],
+      "expected_db_postconditions": [
+        "0012 is exactly two GRANT statements to app_api_runtime on app.consistency_review_cases (column-level SELECT of public_ref, dedupe_key, reason_code, auth_subject and resolved_at; column-level INSERT of dedupe_key, reason_code and auth_subject) with no PUBLIC, other role, notification_requests, sequence, ALL, grant option, UPDATE, DELETE, TRUNCATE, DDL or REVOKE, and follows 0011_purchase_runtime_grants in the journal",
+        "The live table, column and any-column privileges of the four runtime roles and PUBLIC on consistency_review_cases and notification_requests equal the plan: no table-level privilege for anybody, app_api_runtime holds exactly the eight column privileges, nothing else is true; the column ACL of the Case table is exactly those eight entries (none grantable), notification_requests has none, the table ACLs name only app_migrator and no sequence of the two tables is usable by any role; the catalog after 0012 equals the 0010 required catalog (fixtures/db/required-catalog-0010.json) exactly",
+        "An app_api_runtime transaction runs openConsistencyReviewCase (opened, then existing on the same dedupe key) and the observation statement (the Profile select and the resolved Case count in one statement, which returns the single count row) and after ROLLBACK the Case count is unchanged",
+        "SELECT of every ungranted column (id, opened_at, details, resolution_note, a target foreign key) and of *, an INSERT that adds one ungranted column to the three granted ones, UPDATE, DELETE, TRUNCATE, FOR UPDATE and FOR SHARE on the Case table, and every statement on notification_requests are 42501 for app_api_runtime; app_email_runtime and app_reconciliation_runtime are refused every statement on both tables"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [],
@@ -35713,6 +36097,42 @@
       "expected_db_postconditions": [
         "SPEC-170 section 22 item 8: every table keeps exactly its rows, ids and values after 0011; no table is added; app_api_runtime can read orders only after 0011",
         "Before and after 0011 the live catalog equals the 0010 fixture exactly (0011 holds no DDL and the required catalog records no ACL); after 0011 the journal has one row beyond the old set, and the old build is Ready with no failures for the setup, API and Reconciliation identities"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "No readiness fail-closed event"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-INF-HLT-006-018",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "INF-HLT-006",
+        "SPEC-170-22-9",
+        "REL-DB-012",
+        "INF-RBK-002",
+        "DB-MIG-003"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database in UTC and READ COMMITTED; only the repository migrations up to 0011_purchase_runtime_grants applied (the build released before 0012); synthetic history committed under 0011 before 0012 runs (Business Profiles, a Role Assignment, an Entry Order with its line, a Notification Request, an unresolved and a resolved Consistency Review Case); readiness evaluated from a temporary directory holding those migrations, with the fixed 0010 required catalog fixture (0011 holds no DDL; asserted equal to the old live catalog); then 0012, and no later migration, applied by runMigrations from a temporary directory holding the migrations up to 0012",
+      "fixture_ids": [
+        "tests/fixtures/db/required-catalog-0010.json"
+      ],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "No business mutation"
+      ],
+      "expected_db_postconditions": [
+        "SPEC-170 section 22 item 8: every table keeps exactly its rows, ids and values after 0012; no table is added; app_api_runtime holds INSERT on app.consistency_review_cases columns only after 0012",
+        "Before and after 0012 the live catalog equals the 0010 fixture exactly (0012 holds no DDL and the required catalog records no ACL); after 0012 the journal has one row beyond the old set, and the old build is Ready with no failures for the setup, API and Reconciliation identities"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [
@@ -35795,7 +36215,7 @@
       "fault_points": [],
       "expected_http": null,
       "expected_domain_postconditions": [
-        "Both statements of openConsistencyReviewCase are built from the Drizzle declaration of app.consistency_review_cases and sent in array row mode: the INSERT lists every column with default for all but the dedupe key, the reason and the Auth Subject, and is ON CONFLICT (dedupe_key) DO NOTHING RETURNING public_ref; the reselect projects public_ref and resolved_at IS NOT NULL by the dedupe key"
+        "The INSERT of openConsistencyReviewCase names and binds only the three columns migration 0012 grants (INSERT INTO app.consistency_review_cases (dedupe_key, reason_code, auth_subject) VALUES ($1, $2, $3) ON CONFLICT (dedupe_key) DO NOTHING RETURNING public_ref), because PostgreSQL asks for the INSERT privilege of a column written as DEFAULT too; it is an sql template with the identifiers from the Drizzle table declaration and the values bound (a DEV-DB-004 exception, PR-L2-1d). The reselect is built from the Drizzle declaration and projects public_ref and resolved_at IS NOT NULL by the dedupe key. Both are sent in array row mode"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -36884,6 +37304,571 @@
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-PUR-ELG-001"],
+      "db_constraint_names": [],
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "The request is a strict { items } object of 1 to 50 strict items { kind, target_ref, requested_quantity }; a count of 1 and of 50 is accepted and 0 and 51 are refused",
+        "ENTRY and GOODS quantities 1 and 2147483647 are accepted; 0, a negative, a fraction, 2147483648, a string, null and NaN are refused; a KARAOKE quantity is exactly 1",
+        "An upper-case target_ref is accepted and parsed to lower case; the nil UUID, the max UUID, a surrounding space, braces, a URN prefix, a version digit 0, a variant digit c, a hyphenless value and a non-string are refused",
+        "An unknown kind, an unknown field at either level (profile_ref, customer_profile_id, auth_subject, unit_price, owner included) and a missing field are refused; a duplicate (kind, lower-cased target_ref) is refused while the same ref under another kind is accepted"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false,
+      "test_case_id": "TC-API-005-201",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "TST-API-005",
+        "API-PUR-ELG-001",
+        "SPEC-110-9",
+        "SPEC-110-54",
+        "DEV-API-003"
+      ],
+      "preconditions": "Static import of @off-r39x/api-contract by package name (purchaseEligibilityRequestSchema); synthetic UUIDs only; no clock, network or database"
+    },
+    {
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-PUR-ELG-001"],
+      "db_constraint_names": [],
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "An item is a strict { kind, target_ref, purchasable, reasons, max_purchasable_quantity }; a counter, a limit, an own count, an Internal ID or a Profile reference as an extra key (item or top level) and a missing key are refused",
+        "reasons are the nine SPEC-110 codes, in their order, without duplicates; an unknown code, a duplicate and a wrong order are refused; purchasable is true exactly when reasons is empty; NOT_PUBLIC_OR_NOT_FOUND is refused together with another reason",
+        "max_purchasable_quantity is an integer from 0 to 2147483647 (a KARAOKE item 0 or 1); target_ref is a lower-case canonical UUID; items has 1 to 50 entries",
+        "max_purchasable_quantity is 0 on an item whose reasons include NOT_PUBLIC_OR_NOT_FOUND, SALES_NOT_STARTED, SALES_CLOSED, SALES_STOPPED, SOLD_OUT, SLOT_UNAVAILABLE or PAYMENT_WINDOW_TOO_SHORT (a 1 is refused, also beside other reasons, on any kind and in any item); INSUFFICIENT_QUANTITY and PURCHASE_LIMIT_EXCEEDED still allow a positive maximum",
+        "A purchasable item with a maximum of 0 is refused (a requested quantity is at least 1 and within the maximum); 1 or more is accepted"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false,
+      "test_case_id": "TC-API-005-202",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": ["TST-API-005", "API-PUR-ELG-001", "DEV-API-003", "SPEC-110-55"],
+      "preconditions": "Static import of @off-r39x/api-contract by package name (purchaseEligibilityResponseSchema); synthetic UUIDs only; no clock, network or database"
+    },
+    {
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-PUR-ELG-001"],
+      "db_constraint_names": [],
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": ["FP.DB.INSIDE_STATEMENT"],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "The store is read exactly once with the verified subject and the refs split by kind (empty arrays for the others); the result keeps the input order across kinds; a ref with no row (unknown, or of another kind) is NOT_PUBLIC_OR_NOT_FOUND with a maximum of 0; every item has the five fields only",
+        "With no kind mounted every existing target has SALES_STOPPED and a maximum of 0 (UCR-110-004); the flag is per kind; with a kind mounted an in-period ENABLED target with stock is purchasable with max = min(remaining, limit - own held - own committed) (Goods through its Inventory, Karaoke 0 or 1)",
+        "The database period flags and the Sale Control State remain reasons when mounted; the Purchase Limit counts the Profile's own HELD / COMMITTED (Karaoke: ACTIVE Holds and confirmed Reservations) and another Profile's consumption acts only through the counters",
+        "A store that is unavailable, a missing Profile and a Goods row without an Inventory row are database_unavailable, profile_missing and undeterminable (no item of any kind is returned); a store that throws makes the service throw",
+        "Every result of the service, over ENTRY, GOODS and KARAOKE rows that produce each reason (mounted and not, requested 1 to 3, every Slot state and payment window), is accepted by purchaseEligibilityResponseSchema, so the max-is-0 refinement refuses no correct answer"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false,
+      "test_case_id": "TC-API-005-203",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": ["TST-API-005", "API-PUR-ELG-001", "BR-SAL-005", "BR-SAL-006"],
+      "preconditions": "evaluateOwnPurchaseEligibility (apps/api service) with a recording stub store and an injected mount flag per kind; the judgement is packages/domain's evaluatePurchaseEligibility; no clock, no database, no HTTP"
+    },
+    {
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-PUR-ELG-001"],
+      "db_constraint_names": [],
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": ["FP.DB.INSIDE_STATEMENT"],
+      "expected_http": [200, 400, 401, 403, 405, 409, 413, 415, 500, 503],
+      "expected_domain_postconditions": [
+        "200 is { data: { items }, meta: { request_id } } in the input order with target_ref in lower case and X-Request-Id equal to meta.request_id; the store is read once with the verified subject; Staff and Administrator are asked as themselves; an Idempotency-Key is not used (two requests, two reads, no replay)",
+        "Order of checks: no token and an invalid token are 401, an unverified Email is 403 EMAIL_VERIFICATION_REQUIRED (the Profile is not looked at), a verified Email with no Business Profile is 409 STATE_CONFLICT (details null, not retryable, nothing provisioned, security event BUSINESS_PROFILE_UNRESOLVED recorded), an inconsistent directory row is 409 CONSISTENCY_REVIEW_REQUIRED; each is decided before the body and before the store",
+        "A Guest's invalid body is 401, an authenticated invalid body is 400 VALIDATION_FAILED (details null); a malformed or duplicate-key body is 400 MALFORMED_REQUEST, a wrong media type 415, a body above 64 KiB 413; client authority fields are 400; none reads the store",
+        "A missing dependency is 503 TEMPORARY_UNAVAILABLE before the Principal source; an unavailable store is 503 DATABASE_TEMPORARY_FAILURE (retryable); a Profile missing at the store is 409 STATE_CONFLICT; a Goods row without Inventory is 503 TEMPORARY_UNAVAILABLE for the whole request; a throwing store is 500 INTERNAL_ERROR; none has a data member",
+        "Origin and Fetch Metadata are those of a reference Operation (SEC-API-029, SPEC-140 §29.2): a valid Bearer request with no Origin is 200; authentication, Principal, Profile and body checks still apply without an Origin; an Origin that is not the configured one is 403 AUTHORIZATION_DENIED before authentication with no Principal or store read; Sec-Fetch-Site is not checked (cross-site with the configured Origin, or with no Origin, is 200); PATCH /api/v1/self/profile and POST /api/v1/self/profile/provision with no Origin remain 403 AUTHORIZATION_DENIED",
+        "PUT, PATCH and DELETE on the eligibility path with no Origin are 405 METHOD_NOT_ALLOWED with Allow: POST and no store read (no state-changing Operation is on the path); a mismatched Origin is still 403",
+        "A read that reached statement_timeout (SQLSTATE 57014) is 503 DATABASE_TEMPORARY_FAILURE (retryable) with no data, not 500 (API-PUR-ELG-001 Safety; user decision 2026-11-29)"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "http.request.completed with operation_id API-PUR-ELG-001 and one authorization.decision.completed",
+        "auth.business_profile_resolution.completed with BUSINESS_PROFILE_UNRESOLVED for the unresolved Profile",
+        "Exactly one security.fail_closed.triggered (ERROR, FAILED, is_retry false, error_code STATE_CONFLICT, failure_class SECURITY_FAILURE, request_id and operation_id API-PUR-ELG-001) for the unresolved Profile, with no raw subject, token or target_ref in any log"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": false,
+      "test_case_id": "TC-API-005-204",
+      "level": "API",
+      "suite": "api",
+      "upstream_rule_ids": [
+        "TST-API-005",
+        "API-PUR-ELG-001",
+        "SPEC-110-24",
+        "SPEC-110-51",
+        "API-IDM-003",
+        "AR-ROLE-011",
+        "TST-GEN-002"
+      ],
+      "preconditions": "createApp with a stub Principal source, a recording purchaseEligibility store (no database), the in-memory rate limit and the real route registry; a recording logger"
+    },
+    {
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-PUR-ELG-001"],
+      "db_constraint_names": [],
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": ["FP.RATELIMIT.STORE_UNAVAILABLE"],
+      "expected_http": [200, 404, 405, 429, 503],
+      "expected_domain_postconditions": [
+        "ROUTES registers POST /api/v1/self/purchases/eligibility exactly once, as API-PUR-ELG-001 in class self_read, and registers none of API-PUR-ENTRY-001, API-PUR-CART-001, API-PUR-GDS-001 and API-PUR-KRK-001",
+        "POST /api/v1/self/purchases/entry, /cart, /goods and /karaoke are 404 RESOURCE_NOT_FOUND without reading the store; GET on the eligibility path is 405 with Allow: POST",
+        "With the real registry every existing ENTRY, GOODS and KARAOKE target (in period, ENABLED, in stock, Slot AVAILABLE) is purchasable false with SALES_STOPPED and a maximum of 0; a missing ref is NOT_PUBLIC_OR_NOT_FOUND only",
+        "Stage 1 evaluates the self_read IP rule (240 per 60 s) and Stage 2 the subject burst 30 per 10 s and sustained 120 per 60 s; each limit is 429 RATE_LIMIT_EXCEEDED with an integer Retry-After and an unavailable rate limit store is 503 TEMPORARY_UNAVAILABLE without Retry-After; none reads the purchase store"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "http.request.completed with operation_id API-PUR-ELG-001 for the Stage 1 refusal"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": false,
+      "test_case_id": "TC-API-005-205",
+      "level": "API",
+      "suite": "api",
+      "upstream_rule_ids": [
+        "TST-API-005",
+        "API-PUR-ELG-001",
+        "API-RLC-001",
+        "ACC-GEN-029",
+        "SEC-ABU-017"
+      ],
+      "preconditions": "createApp with a stub Principal source, a recording purchaseEligibility store, the real route registry and the in-memory rate limit with per-class overrides and the DI store fault"
+    },
+    {
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-PUR-ELG-001"],
+      "db_constraint_names": [],
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": ["FP.DB.INSIDE_STATEMENT", "FP.RATELIMIT.STORE_UNAVAILABLE"],
+      "expected_http": [200, 400, 401, 403, 404, 405, 409, 413, 415, 429, 500, 503],
+      "expected_domain_postconditions": [
+        "Every response of POST /api/v1/self/purchases/eligibility carries Cache-Control: private, no-store: 200, 400 (validation and malformed), 401, 403, 409, 413, 415, the Stage 1 and Stage 2 429, the rate limit 503, the missing-dependency, database, undeterminable and drain 503, the Host mismatch 400 and the 500",
+        "Other Operations (principal, profile, public event) and the non-Operation responses (an unregistered path 404, the GET 405 on the eligibility path) keep Cache-Control: no-store"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false,
+      "test_case_id": "TC-API-005-206",
+      "level": "API",
+      "suite": "api",
+      "upstream_rule_ids": ["TST-API-005", "API-PUR-ELG-001", "SEC-API-029", "SPEC-110-21"],
+      "preconditions": "createApp with a stub Principal source, a recording purchaseEligibility store, the in-memory rate limit, the drain switch and an allowed Host list"
+    },
+    {
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-PUR-ELG-001"],
+      "db_constraint_names": [],
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": ["FP.DB.BEFORE_TRANSACTION"],
+      "expected_http": [200, 400, 409, 503],
+      "expected_domain_postconditions": [
+        "Own HELD + COMMITTED at the Purchase Limit (also under a canceled Order) is PURCHASE_LIMIT_EXCEEDED; another Profile's HELD acts through the counters only (SOLD_OUT / INSUFFICIENT_QUANTITY, never PURCHASE_LIMIT_EXCEEDED); asked as the other Profile the answer differs only by that Profile's own counts and carries no count, reference or subject",
+        "The answer is an instant judgement: after another Profile takes the remaining stock the next answer has SOLD_OUT",
+        "With the real registry ENTRY, GOODS and KARAOKE rows in period, ENABLED, in stock and AVAILABLE are SALES_STOPPED with a maximum of 0 and the response is private, no-store; a missing ref is NOT_PUBLIC_OR_NOT_FOUND only",
+        "An unreachable database is 503 DATABASE_TEMPORARY_FAILURE (retryable); a Goods row whose Inventory row is gone makes the whole request 503 TEMPORARY_UNAVAILABLE with no data; a Principal-named Profile that the table lacks is 409 STATE_CONFLICT and is not created"
+      ],
+      "expected_db_postconditions": [
+        "Every table of the app schema has the same content (md5 over every row text) after answered, refused and failed requests, with and without an Idempotency-Key; app.idempotency_records stays empty; app.business_profiles gains no row after an unresolved Profile",
+        "With every table the read touches held in EXCLUSIVE MODE by another session the answer is 200 and prompt: no row lock and no write is attempted"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true,
+      "test_case_id": "TC-API-005-208",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "TST-API-005",
+        "API-PUR-ELG-001",
+        "SEC-API-029",
+        "API-IDM-003",
+        "BR-SAL-005",
+        "BR-SAL-006",
+        "DB-ENT-003",
+        "DEV-DB-008",
+        "TST-GEN-004"
+      ],
+      "preconditions": "Real PostgreSQL 17 (TEST_DATABASE_URL, TEST_DATABASE_CA, own database per file); migrations applied; synthetic rows inserted by the setup identity; reads run as app_api_runtime over verified TLS; fails, never skips, without the settings; createApp with createPurchaseEligibilityRepository on the runtime role, a stub Principal source and the in-memory rate limit; the runtime role's SELECT on the six consumption tables (orders, entry_sales_allocations, goods_order_items, goods_sales_allocations, karaoke_holds, karaoke_reservations) is granted by migration 0011 (the separate permission PR, OI-1); instants are taken from the database clock (dbNow), not the test machine's"
+    },
+    {
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-PUR-ELG-001"],
+      "db_constraint_names": [],
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": ["FP.DB.INSIDE_STATEMENT"],
+      "expected_http": [200, 400, 401, 403, 409, 503],
+      "expected_domain_postconditions": [
+        "profile_ref, customer_profile_id, auth_subject, unit_price and owner in the body (top level or item) are 400 VALIDATION_FAILED without a store read; the store is only called with the verified subject whatever the query and headers say, also for Staff and Administrator",
+        "An item has the five allowlisted keys only: no counter, capacity, limit, own count, Internal ID or other Profile's data, also when the store row carries extra fields; the answer for a busy counter has the same shape",
+        "Errors 409, 400 and 503 have details null; 200, 401 and 409 are private, no-store without Etag, Last-Modified or Expires",
+        "An Origin that is not the configured one (a foreign host, the string null, another scheme) is 403 AUTHORIZATION_DENIED with details null and no Access-Control-Allow-Origin; neither the Principal source nor the store is called"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "Completion logs and the security event of a 200, 400, 409, 503 and 500 contain no target_ref, quantity, reason code, Auth Subject, token or store error text; the completion record has the Operation ID and no body-derived field"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true,
+      "test_case_id": "TC-API-005-209",
+      "level": "Security",
+      "suite": "security",
+      "upstream_rule_ids": [
+        "TST-API-005",
+        "API-PUR-ELG-001",
+        "SEC-API-029",
+        "SPEC-110-53",
+        "SPEC-110-55",
+        "DEV-RLM-007"
+      ],
+      "preconditions": "createApp with a stub Principal source, a recording purchaseEligibility store (no database), the in-memory rate limit and a recording logger; markers for the targets, the subject, the token, a quantity and another Profile"
+    },
+    {
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-PUR-ELG-001"],
+      "db_constraint_names": [],
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [200],
+      "expected_domain_postconditions": [
+        "Every seeded Goods and every seeded Karaoke Slot, asked in POSTs of at most 50 items each, are purchasable false with SALES_STOPPED among their reasons and a maximum of 0, in the input order"
+      ],
+      "expected_db_postconditions": ["The seeded rows are only read"],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false,
+      "test_case_id": "TC-TST-SEED-001-008",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "TST-SEED-001",
+        "API-PUR-ELG-001",
+        "DB-SEED-004",
+        "UCR-180-007",
+        "TST-GEN-004"
+      ],
+      "preconditions": "Real PostgreSQL 17 (TEST_DATABASE_URL, TEST_DATABASE_CA, own database per file); migrations applied; synthetic rows inserted by the setup identity; reads run as app_api_runtime over verified TLS; fails, never skips, without the settings; seedInitialData with a complete synthetic input (2 Goods, 1 Sales Configuration, 2 Scopes, 3 one-hour windows), a Business Profile row, then createApp with the real route registry and createPurchaseEligibilityRepository on the runtime role; the runtime role's SELECT on the six consumption tables (orders, entry_sales_allocations, goods_order_items, goods_sales_allocations, karaoke_holds, karaoke_reservations) is granted by migration 0011 (the separate permission PR, OI-1)"
+    },
+    {
+      "test_case_id": "TC-OBS-REC-006-001",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "OBS-REC-005",
+        "OBS-REC-006",
+        "OBS-REC-008",
+        "SPEC-160-22.1",
+        "SPEC-160-59-71",
+        "TST-OBS-001"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "createLogger with a collecting sink; no I/O; the OBS-REC-006 table is typed in the test, not imported; synthetic references only",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "OPEN, RECURRENCE, DEDUPE and RESOLVE with the OBS-REC-006 level, result and failure_class (OPEN/RECURRENCE ERROR SUCCESS CONSISTENCY_FAILURE; DEDUPE ERROR NOOP CONSISTENCY_FAILURE; RESOLVE INFO SUCCESS SUCCESS), target_type CONSISTENCY_REVIEW and target_ref equal to consistency_review_ref are written once with review_lifecycle_action and the given fields; business_cause_ref null and actor_ref null are written as null",
+        "Rejected with Invalid log record and nothing reaches the sink: review_lifecycle_action on http.request.completed or ratelimit.decision.completed; a lifecycle record without the action or with an unknown or lower case action; DEDUPE with INFO, SUCCESS or failure_class SUCCESS; OPEN with failure_class SUCCESS, WARN or NOOP; RECURRENCE with NOOP or a null failure_class; RESOLVE with ERROR or CONSISTENCY_FAILURE; another target_type or a missing one; target_ref missing or different from consistency_review_ref; a null or missing consistency_review_ref; dedupe_key, auth_subject, details, epoch or resolved added to the record"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "consistency_review.lifecycle.changed"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-REC-005-001",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "OBS-REC-005",
+        "OBS-REC-006",
+        "OBS-REC-008",
+        "OBS-COR-010",
+        "DEV-DEP-001"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "provisionCurrentProfile of apps/api/src/api/services over a stub store (no hono, no logger, no database) and the pure record builder reviewLifecycleRecord of apps/api/src/api/review-lifecycle.ts; the builder name and its input { action, caseRef, reasonCode, requestId, operationId, operationExecutionId, actorRef } are the contract fixed by this test; synthetic references only",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "opened with epoch 1 gives action OPEN, opened with epoch 2 and 3 gives RECURRENCE, existing (resolved false or true, epoch 1 or 2) gives DEDUPE; the service result is { kind consistency_review_required, review } whose review keys are action, caseRef and reasonCode only (no epoch, no resolved, no Auth Subject) and reasonCode is AUTH_PROFILE_RELATION_INCONSISTENT",
+        "The pure builder returns, for OPEN, RECURRENCE and DEDUPE, exactly the key set of a lifecycle line: timestamp, schema_version, service, environment, event_name, level, result, failure_class, review_lifecycle_action, error_code, target_type, target_ref, consistency_review_ref, business_cause_ref (explicit null), request_id, operation_id, operation_execution_id, actor_type, actor_ref, is_retry; nothing else, minus the four logger context fields timestamp, schema_version, service and environment; the values follow OBS-REC-006 and OBS-REC-008 (error_code the reason, target_type CONSISTENCY_REVIEW, target_ref and consistency_review_ref the Case reference, business_cause_ref null, actor_type AUTHENTICATED_USER, is_retry false, no attempt_number); every record is accepted by createLogger",
+        "An actorRef that is undefined or null gives actor_type AUTHENTICATED_USER (not GUEST) and an explicit actor_ref null"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "consistency_review.lifecycle.changed"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-REC-005-002",
+      "level": "API",
+      "suite": "api",
+      "upstream_rule_ids": [
+        "OBS-REC-004",
+        "OBS-REC-005",
+        "OBS-REC-007",
+        "OBS-REC-008",
+        "OBS-REC-009",
+        "OBS-COR-010",
+        "SPEC-110-49"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [
+        "API-AUTH-003"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "createApp with a stub Principal store, a recording CurrentProfileStore with DI fault injection (PROFILE.REVIEW_REQUIRED, PROFILE.REVIEW_RECURRENCE, PROFILE.REVIEW_EXISTING and PROFILE.REVIEW_EXISTING_RESOLVED make the store report a committed Case as opened epoch 1, opened epoch 2, existing and existing resolved; PROFILE.STORE_THROWS; they are harness injection points of tests/harness/api/self-profile.ts, not SPEC-170 Fault Points) and the in-memory rate limit; the rig can wrap the logger so that it throws for one event; no database (the real PostgreSQL slice is TC-OBS-REC-007-001); synthetic subjects and refs only",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "PROFILE.REVIEW_REQUIRED",
+        "PROFILE.REVIEW_RECURRENCE",
+        "PROFILE.REVIEW_EXISTING",
+        "PROFILE.REVIEW_EXISTING_RESOLVED",
+        "PROFILE.STORE_THROWS",
+        "FP.DB.AFTER_COMMIT_SENT_BEFORE_ACK",
+        "FP.DB.INSIDE_STATEMENT"
+      ],
+      "expected_http": [
+        200,
+        201,
+        409,
+        500,
+        503
+      ],
+      "expected_domain_postconditions": [
+        "409 CONSISTENCY_REVIEW_REQUIRED with the fixed envelope (no data, details null, retryable false, no-store, request_id equal to X-Request-Id) for every action; neither the Case reference, the reason, the Auth Subject nor the words OPEN, RECURRENCE, DEDUPE, NOOP or lifecycle is in the response, and the message is the same for every action; the store is called once and no Profile is created",
+        "Exactly one lifecycle line per 409: OPEN with the Case reference of the opened epoch 1 Case, RECURRENCE with that of the epoch 2 Case, DEDUPE with the existing Case (resolved or not); key set of a lifecycle line: timestamp, schema_version, service, environment, event_name, level, result, failure_class, review_lifecycle_action, error_code, target_type, target_ref, consistency_review_ref, business_cause_ref (explicit null), request_id, operation_id, operation_execution_id, actor_type, actor_ref, is_retry; nothing else; the values of OBS-REC-006 and OBS-REC-008 (actor_ref the test auth-subject fingerprint of the verified subject, operation_execution_id equal to that of the request's http.request.completed, request_id equal to X-Request-Id, no subject, r150: or epoch in the line); the line is written before http.request.completed",
+        "No lifecycle line for 201 created, 200 existing, an unknown commit (503), an unavailable database (503) or a failed opening (500) (OBS-REC-007, OBS-REC-009)",
+        "A Principal that has a Profile at the guard (ADMINISTRATOR with a Profile reference) while the store reports the missing row: actor_type AUTHENTICATED_USER and actor_ref the subject fingerprint, neither the Profile reference nor the Role appears (G-d5, OBS-COR-010)",
+        "A logger that throws on the lifecycle event: the answer stays the same 409, the store is called once and the event was attempted once (G-d6)"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "consistency_review.lifecycle.changed",
+        "http.request.completed"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-REC-007-001",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "OBS-REC-004",
+        "OBS-REC-005",
+        "OBS-REC-006",
+        "OBS-REC-007",
+        "OBS-REC-008",
+        "OBS-REC-009",
+        "OBS-COR-009",
+        "OBS-SEC-007",
+        "OBS-LOG-004",
+        "DB-XFN-004",
+        "REL-AUTH-009",
+        "REL-REC-016",
+        "SPEC-160-59-71",
+        "TST-GEN-004"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [
+        "API-AUTH-003"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Real PostgreSQL 17 (TEST_DATABASE_URL, TEST_DATABASE_CA, own database per file) with every migration applied; createApp with signed EdDSA JWTs verified by createTokenVerifier, createPrincipalRepository and createCurrentProfileRepository on app_api_runtime over verified TLS; fixture rows and the fault triggers are created by the setup connection and every assertion reads the committed rows through it; fails, never skips, without the settings; the app logger and the database logger both append to one ordered list; PROFILE.INSERT_SUPPRESSED is a harness injection point (a test-database-only trigger of tests/harness/db/profile-provision-faults.ts), not a SPEC-170 Fault Point; verified subjects D (suppression every time), F (suppression once and the Case INSERT fails with 40001 once), G (suppression every time and 40001 once), E (P0001 every time) and H (40001 every time); Emails are under example.test",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "PROFILE.INSERT_SUPPRESSED",
+        "FP.DB.INSIDE_STATEMENT"
+      ],
+      "expected_http": [
+        201,
+        409,
+        500,
+        503
+      ],
+      "expected_domain_postconditions": [
+        "D: the first 409 writes one OPEN line, the resend one DEDUPE line, a 409 after the epoch-1 Case was resolved by the setup connection one RECURRENCE line (a different Case reference) and its resend DEDUPE; each line carries the Public Reference of the Case committed by then, has the key set and values of OBS-REC-006 and OBS-REC-008 and none of: the Auth Subject, r150:, :epoch-, the Email, the Case's internal id as a value; the only 32 hex digit value is the subject fingerprint",
+        "The OPEN line comes after the same request's db.transaction.completed (SUCCESS, query_name profile.provision_current) and before its http.request.completed, ordered across the two loggers",
+        "F: 201 with no lifecycle line and no Case; the retry is only db.transaction.retry_scheduled (sqlstate 40001) (OBS-REC-009). G: 409 with exactly one OPEN line (not two), is_retry false and no attempt_number, written after the attempt_number 2 db.transaction.completed (SUCCESS). E: 500 and no lifecycle line. H: 503 DATABASE_TEMPORARY_FAILURE, reliability.retry.exhausted and no lifecycle line"
+      ],
+      "expected_db_postconditions": [
+        "D: one Case per epoch with the REL-REC-016 key, no Profile; F: no Case and one Profile; G: exactly one Case; E and H: no Case and no Profile",
+        "The row count of app.audit_events is unchanged by the calls (read through the setup connection before and after)"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "consistency_review.lifecycle.changed",
+        "db.transaction.completed",
+        "db.transaction.retry_scheduled",
+        "reliability.retry.exhausted",
+        "http.request.completed"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-REC-007-002",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "OBS-REC-007",
+        "OBS-DB-004",
+        "REL-DB-006",
+        "REL-AUTH-009",
+        "TST-FLT-001"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [
+        "API-AUTH-003"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Real PostgreSQL 17 as TC-OBS-REC-007-001; only the profile store of the app uses a pool (max 1, with the database logger attached by observeDatabase) that reaches app_api_runtime through the commit proxy of tests/harness/db/commit-proxy.ts, which is a plain transport, so that pool alone uses ssl false (the precedent of TC-API-IDM-004-003); the Principal reads through the normal verified-TLS pool; PROFILE.INSERT_SUPPRESSED on the subject; synthetic subjects X and Y, Emails under example.test",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "FP.DB.AFTER_COMMIT_SENT_BEFORE_ACK",
+        "PROFILE.INSERT_SUPPRESSED"
+      ],
+      "expected_http": [
+        409,
+        503
+      ],
+      "expected_domain_postconditions": [
+        "drop_ack: 503 DATABASE_TEMPORARY_FAILURE, no lifecycle line, reliability.unknown_result.opened (UNKNOWN_RESULT, query_name profile.provision_current) once and proxy.fired() is 1; the resend over the normal pool is 409 with one DEDUPE line naming the committed Case",
+        "drop_request: 503 and no lifecycle line with proxy.fired() 1; the resend over the normal pool is 409 with one OPEN line"
+      ],
+      "expected_db_postconditions": [
+        "drop_ack: the Case is committed (one row visible to the setup connection) and still one row after the resend; drop_request: no Case before the resend, one after it; no Profile row for either subject; the row count of app.audit_events is unchanged"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "consistency_review.lifecycle.changed",
+        "reliability.unknown_result.opened"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-REC-004-001",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "OBS-REC-004",
+        "OBS-REC-005",
+        "OBS-REC-007",
+        "REL-AUTH-009",
+        "DB-XFN-002",
+        "TST-CON-001",
+        "TST-CON-002",
+        "TST-CON-003"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [
+        "API-AUTH-003"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Real PostgreSQL 17 as TC-OBS-REC-007-001; the setup connection holds the epoch-1 Case key of the subject in an uncommitted INSERT; two API-AUTH-003 requests (N = 2, pool of N + 1, connections warmed, tokens signed before the race) are started together and the barrier is PostgreSQL's own lock wait (pg_stat_activity shows N app_api_runtime backends waiting on a Lock, polled, no fixed sleep) before the holder is released; the Profile INSERT of the subject is suppressed; the race is in its own file (the precedent of l2-1b-profile-provision-concurrency)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "PROFILE.INSERT_SUPPRESSED"
+      ],
+      "expected_http": [
+        409
+      ],
+      "expected_domain_postconditions": [
+        "Holder ROLLBACK: both responses are 409; the lifecycle lines are exactly one OPEN and one DEDUPE (result SUCCESS and NOOP), both naming the Public Reference of the one Case that exists, not the rolled-back holder's; each line's request_id matches one response's X-Request-Id one to one",
+        "Holder COMMIT: both responses are 409; two DEDUPE lines and no OPEN, both naming the holder's Case; no 503, 500 or 23505 is exposed; no line carries the Auth Subject, r150:, :epoch- or the Email"
+      ],
+      "expected_db_postconditions": [
+        "Exactly one Case row (the opener's after a ROLLBACK, the holder's after a COMMIT), no Profile row for the subject, the row count of app.audit_events unchanged"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "consistency_review.lifecycle.changed"
+      ],
       "sensitivity_class": "synthetic",
       "critical": true
     },

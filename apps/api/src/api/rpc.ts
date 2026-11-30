@@ -15,7 +15,7 @@ import { createAdminTicketsRoutes } from "./routes/admin-tickets.ts";
 import { createPublicRoutes, type PublicRouteDependencies } from "./routes/public.ts";
 import { createSelfGoodsRoutes } from "./routes/self-goods.ts";
 import { createSelfKaraokeRoutes } from "./routes/self-karaoke.ts";
-import { createSelfOrdersRoutes } from "./routes/self-orders.ts";
+import { createSelfOrdersRoutes, type SelfOrdersRouteDependencies } from "./routes/self-orders.ts";
 import {
   createSelfProfileRoutes,
   type SelfProfileRouteDependencies,
@@ -28,11 +28,13 @@ export type { AppType } from "@off-r39x/api-contract";
 
 export function mountRpcRoutes(
   app: Hono<ApiEnvironment>,
-  dependencies: SelfProfileRouteDependencies & PublicRouteDependencies,
+  dependencies: SelfProfileRouteDependencies &
+    PublicRouteDependencies &
+    SelfOrdersRouteDependencies,
 ): void {
   app.route("/", createPublicRoutes(dependencies));
   app.route("/", createSelfProfileRoutes(dependencies));
-  app.route("/", createSelfOrdersRoutes());
+  app.route("/", createSelfOrdersRoutes(dependencies));
   app.route("/", createSelfTicketsRoutes());
   app.route("/", createSelfKaraokeRoutes());
   app.route("/", createSelfGoodsRoutes());

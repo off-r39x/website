@@ -10,6 +10,7 @@ import {
   type provisionCurrentProfileRequestSchema,
   type updateCurrentProfileRequestSchema,
 } from "./schemas/profile.ts";
+import type { createSelfOrdersRpc } from "./self-orders-rpc.ts";
 
 // Hono Input type of the PATCH body: what hc<AppType> exposes as the required JSON input. Only `in`
 // is declared: validateJson stores the parsed body in `validatedJson`, not in Hono's validated data,
@@ -100,6 +101,8 @@ export function createPublicRpc<E extends Env>(dependencies: {
 type SchemaOf<T> = T extends Hono<Env, infer S, string> ? S : never;
 export type AppType = Hono<
   Env,
-  SchemaOf<ReturnType<typeof createPublicRpc>> | SchemaOf<ReturnType<typeof createPublicReadRpc>>,
+  | SchemaOf<ReturnType<typeof createPublicRpc>>
+  | SchemaOf<ReturnType<typeof createPublicReadRpc>>
+  | SchemaOf<ReturnType<typeof createSelfOrdersRpc>>,
   "/"
 >;
