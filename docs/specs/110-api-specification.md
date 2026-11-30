@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-110
 title: API Specification
-version: 2.17.0
+version: 2.18.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -820,6 +820,7 @@ Karaokeの購入を開始するOperation（`API-PUR-KRK-001`）が、当該relea
 - **Purpose:** Entryだけなら `ENTRY_TICKET_PURCHASE`、Goodsだけなら `GOODS_PURCHASE`、双方なら `ENTRY_GOODS_PURCHASE`。全Itemを単一Order／単一Checkoutへ束ねる。
 - **DB:** `SPEC-100` §§47〜49のProfile→全Offering昇順→全Inventory昇順でlockし、全HELD Allocation・Order・明細・Goods履行拡張・counterを1 Transactionで作成する。1件でも不成立ならOrderを作らず部分確保も残さない。
 - **Business conflict:** rollback後に `409 STATE_CONFLICT`、`error.details = { item_failures: [{ kind, target_ref, reasons }] }`。`reasons` は `API-PUR-ELG-001` と同じ有限集合。不成立と確認できた全Itemを識別し、非公開／不存在を区別しない。判定不能なDB障害は503であり、在庫0や競合に変換しない。
+- **Currency（`UCR-030-002`）:** §18.1 のreplay・`409 IDEMPOTENCY_KEY_REUSED`、§52 の既存Orderへの収束に当たらず、transaction Aでlock後に読んだItem（Entry Ticket Offering、Goods）の `currency` が1種類でない場合（`SPEC-030` `BR-SAL-009` に反する状態）は、他のItemの販売条件の判定の結果にかかわらず、Order・Allocation・明細・Goods履行拡張を作らず、数量counterを更新せずにrollbackし、`500 INTERNAL_ERROR`（`details: null`）とする。replay記録（§18.1）も残らない（`API-IDM-004`）。`409 STATE_CONFLICT`・`item_failures`・新しいreasonに変換せず、通貨ごとに別のOrderへ分けない。購入開始の事前確認（`SPEC-140` `SEC-ABU-029`）は `API-PUR-ELG-001` と同じ判定で `currency` を見ないため、段階3のcounterは既存の規則のとおり記録済みのままとなる。単一Itemの互換経路（`API-PUR-ENTRY-001`、`API-PUR-GDS-001`）では生じない。
 - **Checkout / Response:** DB commit後だけ§29のCheckout orchestrationを行う。新規作成201、同一試行のreplay200、dataは `{ order_ref, purpose, state, checkout }` で既存purchase成功契約に従う。Checkoutだけが失敗した場合も追跡可能な同じOrderを保持し、§29の失敗契約で返す。Cartを除去してよいのはOrder作成が安全に確認できた場合だけ。
 - **Idempotency:** §18のprincipal／Operation／Idempotency-Keyとnormalized request hashを使う。同一keyの異なる内容は409。response loss後は同じOrder／Allocation／Checkoutへ収束させ、新Orderを作らない。
 - **Confirmation / release:** 複合Orderは `SPEC-070 PAY-CFM-012〜014` と `SPEC-100 DB-TXN-005` に従い全Itemを一括確定／一括解放。部分権利を通常成功としない。
@@ -1646,6 +1647,7 @@ Capability `goods_inventory.manage`。Goods Inventory mutationはcurrent counter
 - **Body allowlist:** `name`, `description`, `unit_amount`, `currency`, `sales_starts_at`, `sales_ends_at`, `sale_control_state`（`ENABLED|SUSPENDED`）, `purchase_limit`, `expected_updated_at`（optional）。
 - **Forbidden:** Inventory counter（`saleable_capacity` / `held_quantity` / `committed_quantity`）を同PATCHへ混在させない。Inventory変更は`API-ADM-GDS-005`を使用する。
 - **DB:** Goods row `FOR UPDATE`; conditional update; `sales_starts_at < sales_ends_at` CHECK fallback。
+- **Currency（`UCR-030-002`）:** Bodyに `currency` があり、その値が当該Eventの他の販売設定（対象の行を除くEntry Ticket Offering、Karaoke Sales Configuration、Goods）のいずれかの `currency` と異なる場合は、`422 DOMAIN_RULE_VIOLATION` とし、どのfieldも変更しない（`SPEC-030` `BR-SAL-009`）。他の販売設定は、対象の行を `FOR UPDATE` した同じtransactionで読む。他の販売設定がなければ、`currency` の値を他と比べない。Bodyに `currency` がない変更では本検証を行わない。
 - **Conflicts:** `409 STATE_CONFLICT` / `422 DOMAIN_RULE_VIOLATION`。
 - **Effect:** 新規purchase判定へ反映し、既存Order Item price snapshotへ遡及しない（`BR-SAL-002`）。
 - **Response 200:** updated Goods（`API-ADM-GDS-003`と同形）。
@@ -1750,6 +1752,7 @@ Capability `entry_sales.manage`（`SPEC-060 AR-ROLE-016〜018`）。通常Admini
 - **Zod:** strict object。`held_quantity` / `committed_quantity` / Internal ID / Event ID / Client price authorityを受け取らない。`sales_starts_at < sales_ends_at`、`checkin_opens_at < checkin_closes_at`（both non-null）。
 - **Preconditions / conflicts:** `sales_capacity >= held_quantity + committed_quantity` をserver-sideで再評価。違反は`422 DOMAIN_RULE_VIOLATION`。concurrent updateは`409 STATE_CONFLICT`。`BR-SAL-008`を維持。
 - **DB:** Offering row `FOR UPDATE`; counter / current period再評価; conditional update; `held + committed <= sales_capacity` CHECK fallback。
+- **Currency（`UCR-030-002`）:** Bodyに `currency` があり、その値が当該Eventの他の販売設定（対象の行を除くEntry Ticket Offering、Karaoke Sales Configuration、Goods）のいずれかの `currency` と異なる場合は、`422 DOMAIN_RULE_VIOLATION` とし、どのfieldも変更しない（`SPEC-030` `BR-SAL-009`）。他の販売設定は、対象の行を `FOR UPDATE` した同じtransactionで読む。他の販売設定がなければ、`currency` の値を他と比べない。Bodyに `currency` がない変更では本検証を行わない。
 - **Effect:** 新規purchase判定へ反映。既存Order Item snapshotを遡及変更しない（`BR-SAL-002`）。
 - **Transaction:** single DB transaction。External callなし。
 - **Response 200:** updated Offering（`API-ADM-ENT-SALES-002`と同形、read-only counterを含む）。
@@ -1786,6 +1789,7 @@ Capability `karaoke_sales.manage`（`SPEC-060 AR-ROLE-016〜018`）。`karaoke_s
 - **Preconditions:** `sales_starts_at < sales_ends_at`。current Slot / Hold / Reservation / Ticket / Order snapshotを暗黙変更しない。
 - **Conflicts:** `409 STATE_CONFLICT` / `422 DOMAIN_RULE_VIOLATION`。
 - **DB:** Sales Configuration row `FOR UPDATE`; conditional update。
+- **Currency（`UCR-030-002`）:** Bodyに `currency` があり、その値が当該Eventの他の販売設定（対象の行を除くEntry Ticket Offering、Karaoke Sales Configuration、Goods）のいずれかの `currency` と異なる場合は、`422 DOMAIN_RULE_VIOLATION` とし、どのfieldも変更しない（`SPEC-030` `BR-SAL-009`）。他の販売設定は、対象の行を `FOR UPDATE` した同じtransactionで読む。他の販売設定がなければ、`currency` の値を他と比べない。Bodyに `currency` がない変更では本検証を行わない。
 - **Effect:** 新規availability / purchase startへ反映。標準15 + 5 cycleをAdmin UIから変更しない。
 - **Response 200:** updated Sales Configuration（`API-ADM-KRK-SALES-002`と同形、15 / 5 read-onlyを含む）。
 - **Audit:** sales_configuration ref、changed field names、result。
@@ -2516,6 +2520,7 @@ resolveConsistencyReviewCase()
 52. `API-PUB-010`・`011` は §26.2 のとおり返す。Publication Stateを持たないGoodsは当該Eventの全件を返し、`SUSPENDED`・販売期間外・在庫0のGoodsも販売状態（`availability` と `unavailable_reason`）で表す。Goodsの購入Operationがroute registryにないreleaseでは、販売期間内のGoodsを `ENABLED` でも `SALES_STOPPED` とする（販売開始前は `SALES_NOT_STARTED`、販売終了後は `SALES_CLOSED` が `API-PUB-GDS-003` の判定順で先に当てはまる）。counter・残数・`sale_control_state` は返さない。Eventが0件のとき一覧は `items: []`、詳細は `404`、2件以上なら `500`。存在しないGoodsの詳細は `404`、canonical UUIDでない `goods_ref` は照会前に `400`。Goods Inventory行の欠落とschemaを満たさない行は `503 TEMPORARY_UNAVAILABLE`、DB障害は `503 DATABASE_TEMPORARY_FAILURE` であり、空成功に偽装しない。
 53. `API-PUR-ENTRY-001` の不成立は、Conflictの対応（`UCR-110-016`）のとおり、reasonsの先頭に対応する1つのcodeと `details: null` で返す（`NOT_PUBLIC_OR_NOT_FOUND` は `404`、`SALES_NOT_STARTED`・`SALES_STOPPED` は `409 STATE_CONFLICT`、`SALES_CLOSED` は `410`、`SOLD_OUT`・`INSUFFICIENT_QUANTITY` は `409 SOLD_OUT`、`PURCHASE_LIMIT_EXCEEDED` は `409 PURCHASE_LIMIT_EXCEEDED`）。どの不成立でもOrder・Allocation・Order Item・replay記録を作らず、Offeringのcounter（`held_quantity`・`committed_quantity`）を変更せず、`item_failures` を返さない。段階3のcounterは `SPEC-140` `SEC-ABU-029` (4) のとおりである。`quantity` が `2147483647` を超える要求はZodで `400 VALIDATION_FAILED` とし、段階3を評価も記録もしない。
 54. SQLSTATE `57014`（statement timeout）は §50 のとおり扱う。明示的なtransactionで `COMMIT` より前の文の `57014` は未commitとして `ROLLBACK` し、その書込み（replay記録を含む）を残さない。`COMMIT` への `57014` はcommitの成否不明（§51）とし、未commitと断定しない。その再判定は、記録を作るOperationでは同じ `Idempotency-Key` と記録、Check-inなど記録を作らないOperationでは §52 の既存の照合契約による。Operationを完了できない `57014` は、読取りのOperationでもtransactionの中でも `503 DATABASE_TEMPORARY_FAILURE`（retryable）とし、空の一覧、`404`、在庫0、不成立、`500` に変換しない。ただし部分障害の定め（§31 `notification_summary: null`）とWebhookの結果の表（§32.2）を優先する。Honoは自動retryしない（`UCR-110-017`）。
+55. 当該Eventの販売設定の `currency` は1種類とする（`SPEC-030` `BR-SAL-009`）。`API-ADM-ENT-SALES-003`・`API-ADM-GDS-004`・`API-ADM-KRK-SALES-003` は、他の販売設定と異なる `currency` への変更を `422 DOMAIN_RULE_VIOLATION` で拒否する。`API-PUR-CART-001` は、`currency` が1種類でないItemを単一Orderへ束ねず、Order・Allocation・replay記録を残さずに `500 INTERNAL_ERROR` とする（`UCR-030-002`）。
 
 ---
 
@@ -2792,3 +2797,12 @@ retry count / backoff / queue / operator RunbookはSPEC-150。本書§48.5はSPE
 - 変更しない場合の影響: 同じ `57014` が、ELGと事前確認では `503`、それ以外の読取りとtransactionの中では `500` になり、Operationごとに応答とClientの再試行の可否が分かれる。新しいOperationの実装のたびに同じ判断が繰り返される。
 - 影響を受ける可能性がある仕様書: SPEC-150（§9、`REL-DB-010`、Acceptance 55。同じ変更で改めた）、SPEC-170（`TST-DB-*` の「5秒normal `statement_timeout` contractに対するapplication mapping」と「COMMIT acknowledgement loss」の期待値に、本改訂の `503` と `COMMIT` への `57014` が加わる。本文の変更は不要で、Test Case IDは実装のWork Planが割り当てる）、SPEC-120（`EML-NTF-003` の `notification_summary` の部分障害は §31 のとおりで変更不要）、SPEC-160（`OBS-DB-003` と Acceptance 42 のとおりstatement timeoutを別に観測する。変更不要）、SPEC-190（`DEV-DB-007` の自動retryの対象は変わらない。変更不要）、SPEC-200（`ACC-DB-007` の範囲。変更不要）、SPEC-100（変更不要）。
 - **残作業:** 実装は後続のPull Requestで行う。`packages/db/src/errors.ts` の `isDatabaseTemporaryFailure` に `statement_timeout` を含め（`errorFromException` とrepositoryの `unavailable` の判定が同じ述語を使う）、`packages/db/src/transaction.ts` の `commitAcknowledgementUnknown` が `COMMIT` への `57014` をcommitの成否不明（`commit_unknown`）として扱うようにし、`apps/api/src/api/routes/self-orders.ts` と `API-PUR-ENTRY-001` の事前確認にある `57014` の個別の変換を共通の分類へ寄せ、`respond.ts` のコメントを改め、`COMMIT` より前の文と `COMMIT` への `57014` の応答を検証するtestを追加する。
+
+### UCR-030-002 — INCORPORATED
+
+`SPEC-030` が記録した販売設定の通貨の単一化（`UCR-030-002`、`SPEC-030` §28。プロジェクト所有者の決定、2026-12-01）のうち、本書が所有する部分を本改訂（v2.18.0）で反映した。現在の契約は本文を正とする。
+
+- `API-ADM-ENT-SALES-003`、`API-ADM-GDS-004`、`API-ADM-KRK-SALES-003`: Bodyの `currency` が当該Eventの他の販売設定の `currency` と異なる変更を、既存の `422 DOMAIN_RULE_VIOLATION` で拒否する。`409 STATE_CONFLICT` は、既存の使い分け（同時更新・状態の前提の不一致）のまま使わない。
+- `API-PUR-CART-001`: lock後に読んだItemの `currency` が1種類でない場合は、販売条件の判定の結果にかかわらず、既存の `500 INTERNAL_ERROR` でfail closedとし、Order・Allocation・数量counterの更新・replay記録を残さない。`API-PUR-ELG-001` のreason、`409` の `item_failures` には加えない。
+- §61 Acceptance 55。
+- 新しいerror code・reason・state・Capability・Operation・DB列は追加していない。`API-PUR-ENTRY-001`・`API-PUR-GDS-001`・`API-PUR-ELG-001` の本文は変更しない。
