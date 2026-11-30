@@ -140,6 +140,17 @@ describe("PR-L1-3a createCheckoutSession possibly-reached failures", () => {
     ["status_408", { point: "status_408" }, "STRIPE_REQUEST_TIMEOUT", 5],
     ["status_409_in_use", { point: "status_409_in_use" }, "STRIPE_IDEMPOTENCY_IN_USE", 5],
     [
+      "503 with JSON but no error field",
+      {
+        point: "unparseable_error",
+        status: 503,
+        body: '{"message":"Service Unavailable"}',
+        headers: { "content-type": "application/json" },
+      },
+      "STRIPE_SERVER_ERROR",
+      5,
+    ],
+    [
       "unparseable 503 body",
       { point: "unparseable_error", status: 503, body: "<html>Service Unavailable</html>" },
       "STRIPE_SERVER_ERROR",
@@ -396,14 +407,44 @@ describe("PR-L1-3a createCheckoutSession rate limiting", () => {
     expect(harness.double.sessionsCreated).toBe(0);
   });
 
-  it("TC-REL-RTY-008-001 when logging the retry attempt uses up the budget, the remaining time is re-read before sending and no invocation is sent after thirty seconds", async () => {
+  it("TC-REL-RTY-008-001 the retry.attempted log is written only after the retry has been handed to the transport, so a slow log cannot delay the send", async () => {
     let offset = 0;
+    const callsWhenLogged: number[] = [];
     const harness = createHarness({
       withLogger: true,
       now: () => Date.now() + offset,
-      // The retry is due at 29000 ms with 1000 ms left; writing the attempt log takes 1500 ms.
       onLog: (line) => {
-        if (line.includes('"reliability.retry.attempted"')) offset += 1500;
+        if (!line.includes('"reliability.retry.attempted"')) return;
+        callsWhenLogged.push(harness.transport.calls);
+        offset += 1500;
+      },
+    });
+    harness.double.inject({ point: "rate_limited_429", retryAfter: "29" }, "always");
+    const { result } = await run(vi, harness, validRequest());
+    // The retry at 29000 ms (1000 ms left) is sent before its 1500 ms log; no third call starts after the budget.
+    expect(callsWhenLogged).toEqual([2]);
+    expect(result).toMatchObject({
+      kind: "TEMPORARY_FAILURE",
+      errorCode: "STRIPE_RATE_LIMITED",
+      invocations: 2,
+    });
+    expect(harness.transport.calls).toBe(2);
+  });
+
+  it("TC-REL-RTY-008-001 the budget is checked again right before fetch: when SDK preparation uses it up, nothing is sent and no retry.attempted is logged", async () => {
+    let armed = false;
+    let reads = 0;
+    const harness = createHarness({
+      withLogger: true,
+      onSleep: () => {
+        armed = true;
+      },
+      // After the 29000 ms wait: the post-sleep check, the loop top and both invocation clocks see 2 ms left;
+      // the read right before fetch (the fifth) sees the budget gone, as if the SDK took 3 ms to prepare.
+      now: () => {
+        if (!armed) return Date.now();
+        reads += 1;
+        return reads <= 4 ? 29_998 : 30_001;
       },
     });
     harness.double.inject({ point: "rate_limited_429", retryAfter: "29" }, "always");
@@ -415,6 +456,45 @@ describe("PR-L1-3a createCheckoutSession rate limiting", () => {
     });
     expect(harness.transport.calls).toBe(1);
     expect(harness.double.requests).toHaveLength(1);
+    const attempted = harness.logLines.filter((line) =>
+      line.includes('"reliability.retry.attempted"'),
+    );
+    expect(attempted).toEqual([]);
+  });
+
+  it("TC-REL-RTY-008-001 a 429 whose body stalls after its headers still uses the received Retry-After 40: one invocation, TEMPORARY_FAILURE", async () => {
+    const harness = createHarness();
+    harness.double.inject(
+      { point: "stalled_body", status: 429, headers: { "retry-after": "40" } },
+      "always",
+    );
+    const { result } = await run(vi, harness, validRequest());
+    expect(result).toMatchObject({
+      kind: "TEMPORARY_FAILURE",
+      errorCode: "STRIPE_RATE_LIMITED",
+      invocations: 1,
+    });
+    expect(harness.transport.calls).toBe(1);
+  });
+
+  it("TC-REL-RTY-008-001 a 429 with JSON but no error field still uses its status and Retry-After 40: one invocation, TEMPORARY_FAILURE", async () => {
+    const harness = createHarness();
+    harness.double.inject(
+      {
+        point: "unparseable_error",
+        status: 429,
+        body: '{"message":"Too Many Requests"}',
+        headers: { "content-type": "application/json", "retry-after": "40" },
+      },
+      "always",
+    );
+    const { result } = await run(vi, harness, validRequest());
+    expect(result).toMatchObject({
+      kind: "TEMPORARY_FAILURE",
+      errorCode: "STRIPE_RATE_LIMITED",
+      invocations: 1,
+    });
+    expect(harness.transport.calls).toBe(1);
   });
 
   it("TC-REL-RTY-008-001 when logging the scheduled retry leaves too little budget for the wait, no sleep starts and the result is TEMPORARY_FAILURE", async () => {
@@ -619,6 +699,7 @@ describe("PR-L1-3a createCheckoutSession invalid success responses", () => {
   for (const [status, body] of [
     [400, "Bad Request"],
     [404, ""],
+    [400, "{}"],
   ] as const) {
     it(`TC-REL-GEN-008-002 a ${status} whose body is not a Stripe JSON error is UNKNOWN_RESULT (STRIPE_INVALID_RESPONSE), not BLOCKED, and is not retried`, async () => {
       const harness = createHarness();
@@ -632,6 +713,26 @@ describe("PR-L1-3a createCheckoutSession invalid success responses", () => {
       expect(harness.transport.calls).toBe(1);
     });
   }
+
+  it("TC-REL-GEN-008-002 a 200 whose body is fully received but is not valid JSON is UNKNOWN_RESULT (STRIPE_INVALID_RESPONSE) and is not retried", async () => {
+    const harness = createHarness();
+    harness.double.inject(
+      {
+        point: "unparseable_error",
+        status: 200,
+        body: '{"id":"cs_test_truncated',
+        headers: { "content-type": "application/json" },
+      },
+      "always",
+    );
+    const { result } = await run(vi, harness, validRequest());
+    expect(result).toMatchObject({
+      kind: "UNKNOWN_RESULT",
+      errorCode: "STRIPE_INVALID_RESPONSE",
+      invocations: 1,
+    });
+    expect(harness.transport.calls).toBe(1);
+  });
 
   it("TC-REL-GEN-008-002 a live-mode Session on a test-mode creator is UNKNOWN_RESULT (STRIPE_MODE_MISMATCH)", async () => {
     const harness = createHarness();
@@ -779,6 +880,45 @@ describe("PR-L1-3a createCheckoutSession error responses that arrive at the dead
 });
 
 describe("PR-L1-3a createCheckoutSession classification by Stripe error type and code", () => {
+  it("TC-REL-RTY-001-001 a 409 idempotency_error without code idempotency_key_in_use is UNKNOWN_RESULT (STRIPE_IDEMPOTENCY_MISMATCH) and is not retried", async () => {
+    const harness = createHarness();
+    harness.double.inject(
+      {
+        point: "error_response",
+        status: 409,
+        type: "idempotency_error",
+        message: "Keys for idempotent requests can only be used with the same parameters",
+      },
+      "always",
+    );
+    const { result } = await run(vi, harness, validRequest());
+    expect(result).toMatchObject({
+      kind: "UNKNOWN_RESULT",
+      errorCode: "STRIPE_IDEMPOTENCY_MISMATCH",
+      invocations: 1,
+    });
+    expect(harness.transport.calls).toBe(1);
+  });
+
+  it("TC-REL-RTY-001-001 a 409 idempotency_error with code idempotency_key_in_use is retried with the same key, ending UNKNOWN_RESULT (STRIPE_IDEMPOTENCY_IN_USE)", async () => {
+    const harness = createHarness();
+    harness.double.inject(
+      {
+        point: "error_response",
+        status: 409,
+        type: "idempotency_error",
+        code: "idempotency_key_in_use",
+      },
+      "always",
+    );
+    const { result } = await run(vi, harness, validRequest());
+    expect(result).toMatchObject({
+      kind: "UNKNOWN_RESULT",
+      errorCode: "STRIPE_IDEMPOTENCY_IN_USE",
+      invocations: 5,
+    });
+  });
+
   it("TC-REL-RTY-001-001 a 404 with type idempotency_error is UNKNOWN_RESULT (STRIPE_IDEMPOTENCY_MISMATCH) and is not retried", async () => {
     const harness = createHarness();
     harness.double.inject(

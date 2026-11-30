@@ -43,7 +43,12 @@ export type FaultSpec =
       readonly code?: string;
       readonly message?: string;
     }
-  /** Answers `status` with a raw body that is not a Stripe JSON error (empty, text, HTML), creating no Session. */
+  /** Sends `status` and `headers`, then never finishes the body (errors it when the request is aborted). */
+  | { readonly point: "stalled_body"; readonly status: number; readonly headers?: HeaderMap }
+  /**
+   * Answers `status` with a raw body that is not a Stripe JSON error (empty, text, HTML, invalid JSON or JSON without
+   * an `error` field), creating no Session.
+   */
   | {
       readonly point: "unparseable_error";
       readonly status: number;
@@ -80,7 +85,8 @@ export type DoubleResponse =
       readonly body: string;
     }
   | { readonly kind: "reset" }
-  | { readonly kind: "hang"; readonly honorAbort: boolean };
+  | { readonly kind: "hang"; readonly honorAbort: boolean }
+  | { readonly kind: "stalled_body"; readonly status: number; readonly headers: HeaderMap };
 
 export interface RecordedRequest {
   readonly index: number;
@@ -254,11 +260,13 @@ export function createStripeDouble(options: StripeDoubleOptions = {}) {
           return errorResponse(408, "api_error", fault.message ?? "Synthetic request timeout");
         case "status_409_in_use":
           record(false);
+          // Stripe marks a concurrent request on the same key with code idempotency_key_in_use.
           return errorResponse(
             409,
             "idempotency_error",
             fault.message ?? "Synthetic request in progress",
             fault.headers,
+            "idempotency_key_in_use",
           );
         case "rate_limited_429":
           record(false);
@@ -285,6 +293,13 @@ export function createStripeDouble(options: StripeDoubleOptions = {}) {
             {},
             fault.code,
           );
+        case "stalled_body":
+          record(false);
+          return {
+            kind: "stalled_body",
+            status: fault.status,
+            headers: { ...JSON_HEADERS, ...(fault.headers ?? {}) },
+          };
         case "unparseable_error":
           record(false);
           return {
@@ -359,6 +374,18 @@ export function createStripeDouble(options: StripeDoubleOptions = {}) {
           else signal.addEventListener("abort", abort, { once: true });
         });
       }
+      if (outcome.kind === "stalled_body") {
+        const signal = init?.signal;
+        const body = new ReadableStream<Uint8Array>({
+          start(controller) {
+            const abort = () =>
+              controller.error(new DOMException("The operation was aborted.", "AbortError"));
+            if (signal?.aborted) abort();
+            else signal?.addEventListener("abort", abort, { once: true });
+          },
+        });
+        return new Response(body, { status: outcome.status, headers: outcome.headers });
+      }
       return new Response(outcome.body, { status: outcome.status, headers: outcome.headers });
     }) as typeof fetch;
   }
@@ -383,6 +410,9 @@ export function createStripeDouble(options: StripeDoubleOptions = {}) {
           else if (outcome.kind === "response") {
             res.writeHead(outcome.status, outcome.headers);
             res.end(outcome.body);
+          } else if (outcome.kind === "stalled_body") {
+            res.writeHead(outcome.status, outcome.headers);
+            res.flushHeaders();
           }
           // "hang": leave the request open until the client goes away.
         });

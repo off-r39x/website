@@ -38577,7 +38577,7 @@
       "expected_domain_postconditions": [
         "Result UNKNOWN_RESULT with errorCode STRIPE_TIMEOUT / STRIPE_CONNECTION_ERROR / STRIPE_SERVER_ERROR / STRIPE_REQUEST_TIMEOUT / STRIPE_IDEMPOTENCY_IN_USE respectively",
         "timeout_before_send records no request yet is still UNKNOWN_RESULT",
-        "A 503 whose body is not JSON is classified by its received status: UNKNOWN_RESULT (STRIPE_SERVER_ERROR) after 5 invocations"
+        "A 503 whose body is not JSON, or is JSON without an error field, is classified by its received status: UNKNOWN_RESULT (STRIPE_SERVER_ERROR) after 5 invocations"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [
@@ -38636,14 +38636,15 @@
       "system_invariant_ids": [],
       "api_operation_ids": [],
       "db_constraint_names": [],
-      "preconditions": "Stripe simulator double (tests/harness/providers/stripe-double.ts) behind the SDK Fetch HTTP client; fake timers with Date.now as the monotonic clock starting at 0; random fixed to 0.5 (SPEC-150 section 11 full jitter: waits 250/500/1000/2000 ms); 429 on every invocation with Retry-After absent, 3, 1, 40, 1000000, 40 with surrounding spaces, HTTP-dates 3 s and 40 s after a synthetic response Date header, an HTTP-date 3 s after the epoch with no Date header, RFC 850 and asctime dates (including a space-padded day and a two-digit year 94 against a 2026 Date), and the malformed values soon, -5, 1.5, an HTTP-date without GMT, 31 Feb and hour 25; error_response 400 with code rate_limit on every invocation; unparseable_error 429 with a text body and Retry-After 3, and with an empty body and Retry-After 40; a logger whose retry.attempted line advances the clock 1500 ms when the retry is due at 29000 ms; a logger whose retry.scheduled line advances the clock 2000 ms after Retry-After 29",
+      "preconditions": "Stripe simulator double (tests/harness/providers/stripe-double.ts) behind the SDK Fetch HTTP client; fake timers with Date.now as the monotonic clock starting at 0; random fixed to 0.5 (SPEC-150 section 11 full jitter: waits 250/500/1000/2000 ms); 429 on every invocation with Retry-After absent, 3, 1, 40, 1000000, 40 with surrounding spaces, HTTP-dates 3 s and 40 s after a synthetic response Date header, an HTTP-date 3 s after the epoch with no Date header, RFC 850 and asctime dates (including a space-padded day and a two-digit year 94 against a 2026 Date), and the malformed values soon, -5, 1.5, an HTTP-date without GMT, 31 Feb and hour 25; error_response 400 with code rate_limit on every invocation; unparseable_error 429 with a text body and Retry-After 3, and with an empty body and Retry-After 40; a logger whose retry.attempted line advances the clock 1500 ms when the retry is due at 29000 ms; a clock that loses the budget between the invocation start and fetch; stalled_body 429 with Retry-After 40; unparseable_error 429 with JSON but no error field and Retry-After 40; a logger whose retry.scheduled line advances the clock 2000 ms after Retry-After 29",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
       "fault_points": [
         "rate_limited_429",
         "error_response",
-        "unparseable_error"
+        "unparseable_error",
+        "stalled_body"
       ],
       "expected_http": null,
       "expected_domain_postconditions": [
@@ -38657,7 +38658,9 @@
         "A 400 whose error code is rate_limit is NOT_ACCEPTED like a 429: retried at 0/250/750/1750/3750 ms, ending TEMPORARY_FAILURE (STRIPE_RATE_LIMITED) with invocations 5",
         "Retry-After 1000000 and \" 40 \" (surrounding spaces) also exceed the budget: 1 invocation, TEMPORARY_FAILURE (STRIPE_RATE_LIMITED), one recorded request",
         "A 429 whose body is not JSON is still classified by its received status and Retry-After: Retry-After 3 gives starts 0/3000/6000/9000/12000 and TEMPORARY_FAILURE (STRIPE_RATE_LIMITED); an empty body with Retry-After 40 ends after 1 invocation",
-        "The remaining budget is re-read just before sending, after the retry.attempted log: when logging leaves no budget, no invocation is sent (1 invocation, 1 transport call, TEMPORARY_FAILURE)",
+        "retry.attempted is logged only after the retry has been handed to the transport: with a 1500 ms log at 29000 ms the second call is already made (2 invocations, 2 transport calls) and no third starts",
+        "The budget is checked right before fetch: when it is gone after SDK preparation nothing is sent and no retry.attempted is logged (1 invocation, 1 transport call, TEMPORARY_FAILURE)",
+        "A 429 whose body stalls after its headers, or whose JSON has no error field, still uses its received status and Retry-After 40: 1 invocation, TEMPORARY_FAILURE (STRIPE_RATE_LIMITED)",
         "The wait is re-checked against the budget after the retry.scheduled log: when logging leaves too little budget, no sleep starts (1 invocation, no sleeps, TEMPORARY_FAILURE)",
         "If the clock read at the top of the loop after a sleep leaves under 1 ms of budget, no further invocation is sent: transport calls = recorded requests = invocations, reliability.retry.attempted count = invocations - 1, TEMPORARY_FAILURE"
       ],
@@ -38717,7 +38720,7 @@
       "system_invariant_ids": [],
       "api_operation_ids": [],
       "db_constraint_names": [],
-      "preconditions": "Stripe simulator double (tests/harness/providers/stripe-double.ts) behind the SDK Fetch HTTP client; fake timers with Date.now as the monotonic clock starting at 0; random fixed to 0.5 (SPEC-150 section 11 full jitter: waits 250/500/1000/2000 ms); a first-invocation 400/401/402/403/404; the same key seeded with a different payload; error_response 404 with type idempotency_error",
+      "preconditions": "Stripe simulator double (tests/harness/providers/stripe-double.ts) behind the SDK Fetch HTTP client; fake timers with Date.now as the monotonic clock starting at 0; random fixed to 0.5 (SPEC-150 section 11 full jitter: waits 250/500/1000/2000 ms); a first-invocation 400/401/402/403/404; the same key seeded with a different payload; error_response 404 with type idempotency_error; error_response 409 idempotency_error without a code and with code idempotency_key_in_use",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -38729,7 +38732,8 @@
       "expected_domain_postconditions": [
         "BLOCKED with invocations 1 and errorCode STRIPE_AUTHENTICATION_FAILED for 401/403, STRIPE_REQUEST_REJECTED otherwise",
         "A same-key different-payload 400 idempotency_error ends UNKNOWN_RESULT (STRIPE_IDEMPOTENCY_MISMATCH) with invocations 1; no retry",
-        "A 404 whose error type is idempotency_error ends UNKNOWN_RESULT (STRIPE_IDEMPOTENCY_MISMATCH) with invocations 1; no retry"
+        "A 404 whose error type is idempotency_error ends UNKNOWN_RESULT (STRIPE_IDEMPOTENCY_MISMATCH) with invocations 1; no retry",
+        "A 409 idempotency_error is retried only with code idempotency_key_in_use (UNKNOWN_RESULT, STRIPE_IDEMPOTENCY_IN_USE, invocations 5); without that code it is a mismatch: UNKNOWN_RESULT (STRIPE_IDEMPOTENCY_MISMATCH), invocations 1"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [
@@ -38751,7 +38755,7 @@
       "system_invariant_ids": [],
       "api_operation_ids": [],
       "db_constraint_names": [],
-      "preconditions": "Stripe simulator double (tests/harness/providers/stripe-double.ts) behind the SDK Fetch HTTP client; fake timers with Date.now as the monotonic clock starting at 0; random fixed to 0.5 (SPEC-150 section 11 full jitter: waits 250/500/1000/2000 ms); 200 bodies with an invalid id, url, created, expires_at, amount_total, currency or livemode; a mode mismatch both ways; 200 bodies whose object is not checkout.session (or missing), mode is not payment (or missing), status is expired / complete / null, expires_at is not after created, or url holds a control character, newline or tab; a 400 and a 404 whose body is not a Stripe JSON error",
+      "preconditions": "Stripe simulator double (tests/harness/providers/stripe-double.ts) behind the SDK Fetch HTTP client; fake timers with Date.now as the monotonic clock starting at 0; random fixed to 0.5 (SPEC-150 section 11 full jitter: waits 250/500/1000/2000 ms); 200 bodies with an invalid id, url, created, expires_at, amount_total, currency or livemode; a mode mismatch both ways; 200 bodies whose object is not checkout.session (or missing), mode is not payment (or missing), status is expired / complete / null, expires_at is not after created, or url holds a control character, newline or tab; a 400 and a 404 whose body is not a Stripe JSON error, a 400 whose body is {}, and a 200 whose body is truncated JSON",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -38761,7 +38765,8 @@
       ],
       "expected_http": null,
       "expected_domain_postconditions": [
-        "A 400 or 404 whose body is not a Stripe JSON error cannot be told apart from an idempotency_error: UNKNOWN_RESULT (STRIPE_INVALID_RESPONSE), not BLOCKED, invocations 1",
+        "A 400 or 404 whose body is not a Stripe JSON error (including JSON without an error field) cannot be told apart from an idempotency_error: UNKNOWN_RESULT (STRIPE_INVALID_RESPONSE), not BLOCKED, invocations 1",
+        "A 200 whose body is fully received but is not valid JSON is UNKNOWN_RESULT (STRIPE_INVALID_RESPONSE), invocations 1 (not retried as a connection error)",
         "Every malformed body is UNKNOWN_RESULT with errorCode STRIPE_INVALID_RESPONSE and invocations 1 (no retry)",
         "livemode that does not match the expected mode is STRIPE_MODE_MISMATCH",
         "A 200 that is not an open payment Checkout Session (object, mode, status), whose expires_at is not after created, or whose url has a control character is UNKNOWN_RESULT (STRIPE_INVALID_RESPONSE) with invocations 1 and one recorded request"
