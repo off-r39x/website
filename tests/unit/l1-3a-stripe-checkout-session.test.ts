@@ -270,6 +270,23 @@ describe("PR-L1-3a createCheckoutSession rate limiting", () => {
     expect(harness.double.sessionsCreated).toBe(0);
   });
 
+  it("TC-REL-RTY-008-001 a 400 with code rate_limit is NOT_ACCEPTED like a 429: retried, ending TEMPORARY_FAILURE (STRIPE_RATE_LIMITED)", async () => {
+    const harness = createHarness();
+    harness.double.inject(
+      { point: "error_response", status: 400, type: "invalid_request_error", code: "rate_limit" },
+      "always",
+    );
+    const { result } = await run(vi, harness, validRequest());
+    expect(result).toMatchObject({
+      kind: "TEMPORARY_FAILURE",
+      errorCode: "STRIPE_RATE_LIMITED",
+      invocations: 5,
+    });
+    expect(harness.transport.calls).toBe(5);
+    expect(invocationStarts(harness)).toEqual(UNKNOWN_TIMELINE);
+    expect(harness.double.sessionsCreated).toBe(0);
+  });
+
   for (const retryAfter of ["1000000", " 40 "]) {
     it(`TC-REL-RTY-008-001 Retry-After ${JSON.stringify(retryAfter)} exceeds the thirty second budget: one invocation, TEMPORARY_FAILURE`, async () => {
       const harness = createHarness();
@@ -478,22 +495,25 @@ describe("PR-L1-3a createCheckoutSession error responses that arrive at the dead
   const atDeadline = async (fault: FaultSpec) => {
     vi.useRealTimers();
     let clock = 0;
+    const requestedSleeps: number[] = [];
     const harness = createHarness({
       now: () => clock,
       beforeTransport: (index) => {
         if (index === 0) clock += 10000;
       },
+      // The harness `sleeps` array only records its own default sleep, so record the injected one here.
       sleep: async (ms) => {
+        requestedSleeps.push(ms);
         clock += ms;
       },
     });
     harness.double.inject(fault, "always");
     const result = await harness.creator.createCheckoutSession(validRequest());
-    return { harness, result };
+    return { harness, result, requestedSleeps };
   };
 
   it("TC-REL-TMO-003-003 a 400 invalid_request_error that arrives exactly at the deadline is BLOCKED (STRIPE_REQUEST_REJECTED) and is not retried", async () => {
-    const { harness, result } = await atDeadline({
+    const { harness, result, requestedSleeps } = await atDeadline({
       point: "error_response",
       status: 400,
       type: "invalid_request_error",
@@ -505,7 +525,7 @@ describe("PR-L1-3a createCheckoutSession error responses that arrive at the dead
     });
     expect(harness.transport.calls).toBe(1);
     expect(harness.double.requests).toHaveLength(1);
-    expect(harness.sleeps).toEqual([]);
+    expect(requestedSleeps).toEqual([]);
     expect(harness.double.sessionsCreated).toBe(0);
   });
 
@@ -552,23 +572,6 @@ describe("PR-L1-3a createCheckoutSession classification by Stripe error type and
       invocations: 1,
     });
     expect(harness.transport.calls).toBe(1);
-    expect(harness.double.sessionsCreated).toBe(0);
-  });
-
-  it("TC-REL-RTY-001-001 a 400 with code rate_limit is NOT_ACCEPTED like a 429: retried, ending TEMPORARY_FAILURE (STRIPE_RATE_LIMITED)", async () => {
-    const harness = createHarness();
-    harness.double.inject(
-      { point: "error_response", status: 400, type: "invalid_request_error", code: "rate_limit" },
-      "always",
-    );
-    const { result } = await run(vi, harness, validRequest());
-    expect(result).toMatchObject({
-      kind: "TEMPORARY_FAILURE",
-      errorCode: "STRIPE_RATE_LIMITED",
-      invocations: 5,
-    });
-    expect(harness.transport.calls).toBe(5);
-    expect(invocationStarts(harness)).toEqual(UNKNOWN_TIMELINE);
     expect(harness.double.sessionsCreated).toBe(0);
   });
 });
