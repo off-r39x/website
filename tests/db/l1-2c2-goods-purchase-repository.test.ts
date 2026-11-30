@@ -17,12 +17,14 @@ import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import type { AddressInfo } from "node:net";
 import { createServer } from "node:net";
+import { evaluatePurchaseEligibility } from "@off-r39x/domain";
 import type { LogEvent } from "@off-r39x/observability";
 import { Client, Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   type AcquirePurchaseAllocationInput,
   createEntryPurchaseRepository,
+  createPurchaseEligibilityRepository,
   type PurchaseAllocationOrderCreate,
 } from "../../packages/db/src/index.ts";
 import { observeDatabase } from "../../packages/db/src/observability.ts";
@@ -33,10 +35,12 @@ import {
   hex,
   offeringCounters,
   runtimePool,
+  type Settled,
   seedEvent,
   seedOffering,
   seedPastAllocation,
   seedProfiles,
+  settle,
   untilBlocked,
 } from "../harness/db/entry-purchase-fixtures.ts";
 import { createFakePool } from "../harness/db/fake-pool.ts";
@@ -465,13 +469,14 @@ describe("TC-DI-030-013-002 one Item that cannot be bought rolls the whole mixed
     const before = await cartSnapshot(admin, scope);
     const holder = new Client({ connectionString: url });
     await holder.connect();
+    let call: Promise<Settled<PurchaseAllocationOrderCreate>> | undefined;
     try {
       await holder.query("BEGIN");
       await holder.query(
         "SELECT goods_id FROM app.goods_inventory WHERE goods_id = $1::bigint FOR UPDATE",
         [g.id],
       );
-      const call = buy(cartInput(p.ref, [goodsItem(g.ref, 1)]));
+      call = settle(buy(cartInput(p.ref, [goodsItem(g.ref, 1)])));
       await untilBlocked(admin, 1);
       // The Goods row is not locked by the purchase, so the holder can change it; the change reaches the purchase only
       // if the purchase reads the Goods after the Inventory lock.
@@ -481,12 +486,16 @@ describe("TC-DI-030-013-002 one Item that cannot be bought rolls the whole mixed
       );
       await holder.query("COMMIT");
       expect(await call).toEqual({
-        status: "rejected",
-        itemFailures: [{ kind: "GOODS", targetRef: g.ref, reasons: ["SALES_STOPPED"] }],
+        settled: "value",
+        value: {
+          status: "rejected",
+          itemFailures: [{ kind: "GOODS", targetRef: g.ref, reasons: ["SALES_STOPPED"] }],
+        },
       });
     } finally {
       await holder.query("ROLLBACK").catch(() => undefined);
       await holder.end();
+      await call;
     }
     const after = await cartSnapshot(admin, scope);
     expect(after.orders).toBe(before.orders);
@@ -507,13 +516,14 @@ describe("TC-DI-030-013-002 one Item that cannot be bought rolls the whole mixed
     const before = await cartSnapshot(admin, scope);
     const holder = new Client({ connectionString: url });
     await holder.connect();
+    let call: Promise<Settled<PurchaseAllocationOrderCreate>> | undefined;
     try {
       await holder.query("BEGIN");
       await holder.query(
         "SELECT goods_id FROM app.goods_inventory WHERE goods_id = $1::bigint FOR UPDATE",
         [g.id],
       );
-      const call = buy(cartInput(p.ref, [goodsItem(g.ref, 1)]));
+      call = settle(buy(cartInput(p.ref, [goodsItem(g.ref, 1)])));
       await untilBlocked(admin, 1);
       // The period ends now: after the request's transaction_timestamp() but before the statement that judges it.
       // sales_starts_at is a day ago, so ck_goods_sales_period holds.
@@ -523,12 +533,16 @@ describe("TC-DI-030-013-002 one Item that cannot be bought rolls the whole mixed
       );
       await holder.query("COMMIT");
       expect(await call).toEqual({
-        status: "rejected",
-        itemFailures: [{ kind: "GOODS", targetRef: g.ref, reasons: ["SALES_CLOSED"] }],
+        settled: "value",
+        value: {
+          status: "rejected",
+          itemFailures: [{ kind: "GOODS", targetRef: g.ref, reasons: ["SALES_CLOSED"] }],
+        },
       });
     } finally {
       await holder.query("ROLLBACK").catch(() => undefined);
       await holder.end();
+      await call;
     }
     const after = await cartSnapshot(admin, scope);
     expect(after.orders).toBe(before.orders);
@@ -582,19 +596,117 @@ describe("TC-BR-SAL-006-102 the Goods purchase limit counts the Profile's HELD a
     });
     // Used stock of g: HELD 3 + COMMITTED 1 = 4 of 6. P's own: COMMITTED 1 (limit 2).
 
+    // The same rows are read by the eligibility read (API-PUR-ELG-001, plan 2b TC-API-005-207 counts GOODS the same
+    // way) and judged by the domain with the Goods purchase route mounted (UCR-110-004), so the answer is the stock
+    // and limit judgement and not SALES_STOPPED. The two must agree at every stage of the primitive.
+    const eligibility = createPurchaseEligibilityRepository(pool);
+    const subjectOf = async (profileId: string) =>
+      (
+        await admin.query(
+          "SELECT auth_subject::text AS s FROM app.business_profiles WHERE id = $1::bigint",
+          [profileId],
+        )
+      ).rows[0].s as string;
+    const judged = async (profileId: string, quantity: number) => {
+      const read = await eligibility.readPurchaseTargets({
+        authSubject: await subjectOf(profileId),
+        entryRefs: [],
+        goodsRefs: [g.ref],
+        karaokeRefs: [],
+      });
+      if (read.status !== "ok") throw new Error(`eligibility read ${read.status}`);
+      const row = P(read.goods, 0);
+      if (row.inventory === null) throw new Error("inventory expected");
+      const verdict = evaluatePurchaseEligibility({
+        kind: "GOODS",
+        requestedQuantity: quantity,
+        target: {
+          salesNotStarted: row.salesNotStarted,
+          salesClosed: row.salesClosed,
+          saleControlState: row.saleControlState,
+          purchaseRouteMounted: true,
+          capacity: row.inventory.saleableCapacity,
+          heldQuantity: row.inventory.heldQuantity,
+          committedQuantity: row.inventory.committedQuantity,
+          purchaseLimit: row.purchaseLimit,
+          ownHeldQuantity: row.ownHeldQuantity,
+          ownCommittedQuantity: row.ownCommittedQuantity,
+        },
+      });
+      return {
+        verdict,
+        own: { held: row.ownHeldQuantity, committed: row.ownCommittedQuantity },
+        stock: {
+          held: row.inventory.heldQuantity,
+          committed: row.inventory.committedQuantity,
+        },
+      };
+    };
+    /** The primitive's answer for the same request is the eligibility's: a rejection carries its reasons. */
+    const agrees = (
+      outcome: PurchaseAllocationOrderCreate,
+      verdict: { purchasable: boolean; reasons: readonly string[] },
+    ) =>
+      outcome.status === "created"
+        ? verdict.purchasable
+        : outcome.status === "rejected" &&
+          !verdict.purchasable &&
+          JSON.stringify(outcome.itemFailures.map((failure) => failure.reasons)) ===
+            JSON.stringify([verdict.reasons]);
+
     const limited = {
       status: "rejected",
       itemFailures: [{ kind: "GOODS", targetRef: g.ref, reasons: ["PURCHASE_LIMIT_EXCEEDED"] }],
     };
-    expect(await buy(cartInput(p.ref, [goodsItem(g.ref, 2)]))).toEqual(limited);
-    expect((await bought(cartInput(p.ref, [goodsItem(g.ref, 1)]))).state).toBe("PREPARED");
-    // Now P holds HELD 1 + COMMITTED 1 = 2: the limit is used up although stock remains (6 - 5 = 1).
-    expect(await buy(cartInput(p.ref, [goodsItem(g.ref, 1)]))).toEqual(limited);
-    // Another Profile's HELD and P's new HELD use the stock: 1 remains, 2 are asked for (within the limit).
-    expect(await buy(cartInput(late.ref, [goodsItem(g.ref, 2)]))).toEqual({
+    // Stage 0: own COMMITTED 1 only (the canceled one counts, the RELEASED 5 and the other Goods' 2 do not); the stock
+    // is HELD 3 + COMMITTED 1 of 6.
+    const before2 = await judged(p.id, 2);
+    expect(before2.own).toEqual({ held: 0, committed: 1 });
+    expect(before2.stock).toEqual({ held: 3, committed: 1 });
+    expect(before2.verdict).toEqual({
+      purchasable: false,
+      reasons: ["PURCHASE_LIMIT_EXCEEDED"],
+      maxPurchasableQuantity: 1,
+    });
+    const refusedTwo = await buy(cartInput(p.ref, [goodsItem(g.ref, 2)]));
+    expect(refusedTwo).toEqual(limited);
+    expect(agrees(refusedTwo, before2.verdict)).toBe(true);
+    const before1 = await judged(p.id, 1);
+    expect(before1.verdict).toEqual({ purchasable: true, reasons: [], maxPurchasableQuantity: 1 });
+    const first = await buy(cartInput(p.ref, [goodsItem(g.ref, 1)]));
+    expect(agrees(first, before1.verdict)).toBe(true);
+    expect(first.status === "created" && first.order.state).toBe("PREPARED");
+
+    // Stage 1: P holds HELD 1 + COMMITTED 1 = 2: the limit is used up although stock remains (6 - 5 = 1).
+    const used = await judged(p.id, 1);
+    expect(used.own).toEqual({ held: 1, committed: 1 });
+    expect(used.stock).toEqual({ held: 4, committed: 1 });
+    expect(used.verdict).toEqual({
+      purchasable: false,
+      reasons: ["PURCHASE_LIMIT_EXCEEDED"],
+      maxPurchasableQuantity: 0,
+    });
+    const refusedAgain = await buy(cartInput(p.ref, [goodsItem(g.ref, 1)]));
+    expect(refusedAgain).toEqual(limited);
+    expect(agrees(refusedAgain, used.verdict)).toBe(true);
+
+    // Stage 2: another Profile's HELD and P's new HELD use the stock: 1 remains, 2 are asked for (within the limit).
+    const short = await judged(late.id, 2);
+    expect(short.own).toEqual({ held: 0, committed: 0 });
+    expect(short.verdict).toEqual({
+      purchasable: false,
+      reasons: ["INSUFFICIENT_QUANTITY"],
+      maxPurchasableQuantity: 1,
+    });
+    const refusedShort = await buy(cartInput(late.ref, [goodsItem(g.ref, 2)]));
+    expect(refusedShort).toEqual({
       status: "rejected",
       itemFailures: [{ kind: "GOODS", targetRef: g.ref, reasons: ["INSUFFICIENT_QUANTITY"] }],
     });
+    expect(agrees(refusedShort, short.verdict)).toBe(true);
+    // One unit is within both the stock and the limit: the read says eligible (not bought here: the counters below stay).
+    const one = await judged(late.id, 1);
+    expect(one.verdict).toEqual({ purchasable: true, reasons: [], maxPurchasableQuantity: 1 });
     expect(await inventoryCounters(admin, g.id)).toEqual({ held: 4, committed: 1 });
     expect(await inventoryCounters(admin, elsewhere.id)).toEqual({ held: 0, committed: 2 });
   }, 30000);

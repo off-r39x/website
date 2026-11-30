@@ -38539,7 +38539,8 @@
       "fault_points": [],
       "expected_http": null,
       "expected_domain_postconditions": [
-        "The Goods purchase limit counts the Profile's HELD and COMMITTED quantities of that Goods (a COMMITTED one stays counted after the Order and Goods Order Item are canceled), not RELEASED ones, other Goods or other Profiles; another Profile's HELD counts against the stock only (INSUFFICIENT_QUANTITY)"
+        "The Goods purchase limit counts the Profile's HELD and COMMITTED quantities of that Goods (a COMMITTED one stays counted after the Order and Goods Order Item are canceled), not RELEASED ones, other Goods or other Profiles; another Profile's HELD counts against the stock only (INSUFFICIENT_QUANTITY)",
+        "The eligibility read (createPurchaseEligibilityRepository) of the same rows, judged by evaluatePurchaseEligibility with the Goods purchase route mounted, gives the same verdict as the primitive at each stage: own held / committed 0 / 1, then 1 / 1, the stock counters, PURCHASE_LIMIT_EXCEEDED, purchasable, PURCHASE_LIMIT_EXCEEDED and INSUFFICIENT_QUANTITY, with the maximum purchasable quantity (2b TC-API-005-207 counts GOODS the same way)"
       ],
       "expected_db_postconditions": [
         "After the sequence the Inventory is held 4 and committed 1; another Goods is untouched"
@@ -38809,11 +38810,9 @@
       "upstream_rule_ids": [
         "DB-TXN-005",
         "DB-IDM-002",
-        "INV-010-09"
+        "REL-DB-001"
       ],
-      "system_invariant_ids": [
-        "INV-010-09"
-      ],
+      "system_invariant_ids": [],
       "api_operation_ids": [
         "API-PUR-CART-001"
       ],
@@ -38953,11 +38952,9 @@
       "upstream_rule_ids": [
         "DB-TXN-005",
         "TST-IDM-007",
-        "INV-010-09"
+        "REL-DB-001"
       ],
-      "system_invariant_ids": [
-        "INV-010-09"
-      ],
+      "system_invariant_ids": [],
       "api_operation_ids": [
         "API-PUR-CART-001"
       ],
