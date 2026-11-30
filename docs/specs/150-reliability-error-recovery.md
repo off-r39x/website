@@ -223,7 +223,7 @@ SECURITY_FAILURE
 | Neon Auth remote verification / user lookup | 3秒 / call | `TEMPORARY_FAILURE`; protected mutationはFail Closed |
 | trusted JWKS refresh fetch | 3秒 | refresh 1回で打切り、Fail Closed |
 | DB pool connection acquisition | 2秒 | `DATABASE_TEMPORARY_FAILURE` |
-| normal DB statement | 5秒 | SQLSTATE `57014`。transaction rollback。`TEMPORARY_FAILURE` とし、自動retryしない（`REL-DB-010`） |
+| normal DB statement | 5秒 | SQLSTATE `57014`。transaction rollback。`COMMIT` より前の文は `TEMPORARY_FAILURE`、`COMMIT` は `UNKNOWN_RESULT`。自動retryしない（`REL-DB-010`） |
 | Admin / reconciliation read statement | 10秒 | item failure。全batchを無制限blockしない |
 | DB lock wait (`lock_timeout`、各ロック取得ごと) | 1秒 / ロック取得 | SQLSTATE `55P03`。1 transaction attempt内で複数のロックを順に取得する場合、待機の合計は1秒を超えうる。lock conflictとして§11の`55P03`行のpolicyでtransactionを再試行する |
 | normal Business DB transaction wall clock | 8秒 | rollback / unknown commit判定 |
@@ -346,7 +346,7 @@ delay = random_uniform(0, cap_n)   # full jitter
 
 **REL-DB-010:** statement timeoutは失敗したtransactionを明示的に`ROLLBACK`し、同じstatementを無制限にretryしない。REL-DB-001の対象SQLSTATE以外はquery plan / overload / dependency failureとして上位へ返す。
 
-statement timeoutのSQLSTATE `57014`（`query_canceled`。statement timeoutとcancel requestを区別しない）は、§8 の `TEMPORARY_FAILURE` とする。serverがその文（`COMMIT` を含む）へerrorを返したので、当該transactionはcommitされておらず、`UNKNOWN_RESULT` ではない（`REL-TMO-003` のcommit成否不明に当たらない）。`57014` はREL-DB-001の対象に含めず、Honoは自動でtransactionをretryしない（§8 の「Budget内でYes」のbudgetは0回）。API応答は読取りのOperationとtransactionの中のどちらでも `SPEC-110` §50 の `503 DATABASE_TEMPORARY_FAILURE`（retryable）とし、not found、sold out、empty list、conflict loserへ変換しない。Clientの再試行は §13（`REL-RTY-007`、`REL-RTY-011`、`REL-RTY-012`）の回数に限り、mutationでは同じBusiness Causeと同じ `Idempotency-Key` を使う。`57014` の前後で接続が失われ `COMMIT` の成否を確認できない場合は §15 に従う。background処理の `57014` は §9 の各行（Admin / reconciliation readのitem failure等）と §11 のpolicyに従う。
+statement timeoutのSQLSTATE `57014`（`query_canceled`。statement timeoutとcancel requestを区別しない）は、REL-DB-001の対象に含めず、Honoは自動でtransactionをretryしない。明示的なtransactionで `COMMIT` より前の文が `57014` で失敗した場合は、§8 の `TEMPORARY_FAILURE` とする（「Budget内でYes」のbudgetは0回）。当該transactionは中止されcommitされないので、明示的に `ROLLBACK` し、同じtransactionを再利用しない。`COMMIT`、または書込みを含み暗黙のtransactionでcommitされる文が `57014` を返した場合は、PostgreSQLがcommitの完了後に保留中のcancelを処理して `57014` を返すことがあるため、REL-DB-006の `UNKNOWN_RESULT` とし、未commitと断定しない（`REL-TMO-003`）。API応答は `SPEC-110` §50 のとおり、Operationを完了できない場合は `503 DATABASE_TEMPORARY_FAILURE` とし、not found、sold out、empty list、conflict loserへ変換しない（Operationごとの部分障害の定めとWebhookの結果の表は `SPEC-110` §50 のとおり優先する）。Clientの再試行は、他の `DATABASE_TEMPORARY_FAILURE` と同じく §13 に従い、`57014` だけの規則を設けない。background処理の `57014` は §9 の各行（Admin / reconciliation readのitem failure等）と §11 のpolicyに従う。
 
 **REL-DB-011:** lock timeout（SQLSTATE `55P03`）は一時競合とみなし、Business Causeを維持して§11の`55P03`行のpolicy内でretryする。`lock_timeout`の1秒は**各ロック取得の待機上限**であり、1 transaction attempt内のロック待ちの合計を1秒以下に制限するものではない（複数のロックを取得して待機した後にtimeoutすることがある）。retry budgetは、4 transaction attempts totalと、最初のattempt開始からのattemptおよびbackoffの累積に対する最大経過時間5秒で別に制限する。retryすると最大経過時間を超える見込みの場合はretryせず、budget枯渇として扱う。budget枯渇時は`503 DATABASE_TEMPORARY_FAILURE`とし、lock timeoutを「not found」「sold out」「conflict loser」へ変換しない。
 
@@ -1187,7 +1187,7 @@ SPEC-160は少なくとも次のReliability semanticを観測可能にする。
 52. Manual Recovery Runbookは §46〜§48 / §53 / §55 / §56 のcanonical operation（`API-ADM-REC-003〜007`, `API-ADM-GDS-005`, `API-ADM-EML-004〜005`, `API-ADM-TQR-001`, `API-ADM-KRK-007`, `API-ADM-PAY-001`）だけを使用し、new route / state / retry / capability / lock / generic commandを追加しない。
 53. Profile再select 0件を観測したtransactionでは、`API-AUTH-003` はProfileを作らず、Caseをcommitしてから409を返す（`REL-AUTH-009`）。同じincidentでCaseを増やさず（0件の観測と既存Caseのresolveが競合した場合を含む）、resolve後の再発は新Caseになる（`REL-REC-016`）。`REL-REC-017` の収束条件でだけresolveする。
 54. Stripe Checkout `UNKNOWN` のsame-key自動再試行は、§11 の行と `REL-RTY-002` のfull jitterで間隔を決め、固定のeligible pointを使わない。初回を含め最大5 provider invocation、各callのdeadlineは10秒と全体30秒の残りの短い方とし、最初のprovider callの開始から30秒以降に新しいcallを始めない（§21.1、`UCR-150-005`）。
-55. statement timeout（SQLSTATE `57014`）を `TEMPORARY_FAILURE` とし、失敗したtransactionを明示的に `ROLLBACK` して自動retryしない。API応答は読取りのOperationでもtransactionの中でも `503 DATABASE_TEMPORARY_FAILURE` とし、`UNKNOWN_RESULT`、not found、sold out、empty listに変換しない（`REL-DB-010`、`UCR-110-017`）。
+55. statement timeout（SQLSTATE `57014`）を自動retryしない。明示的なtransactionで `COMMIT` より前の文の `57014` は `TEMPORARY_FAILURE` として `ROLLBACK` し、`COMMIT` への `57014` は `UNKNOWN_RESULT` として新しいBusiness Causeを作らない。Operationを完了できない場合のAPI応答は `503 DATABASE_TEMPORARY_FAILURE` とし、not found、sold out、empty listに変換しない（`REL-DB-010`、`UCR-110-017`）。
 
 ---
 
@@ -1236,8 +1236,8 @@ SPEC-160は少なくとも次のReliability semanticを観測可能にする。
 
 - **Status:** `INCORPORATED`（`SPEC-150 v2.5.0`、`SPEC-110 v2.17.0`。プロジェクト所有者の決定、2026-11-30。`SPEC-000` §8）
 - 対象: `SPEC-150`（§9 のnormal DB statementの行、`REL-DB-010`、Acceptance 55）
-- 内容: statement timeout（SQLSTATE `57014`）を §8 の `TEMPORARY_FAILURE` とし、当該transactionが未commitであること、自動retryをしないこと（REL-DB-001の対象は `40001`・`40P01`・`55P03` のまま）、Clientの再試行は §13 の回数に限ることを定めた。HTTPの応答（`503 DATABASE_TEMPORARY_FAILURE`）は `SPEC-110` §50 が正であり、要求・理由・検討した別案は `SPEC-110` §66 `UCR-110-017` に記録した。
-- **残作業:** 実装（`packages/db` の分類と `apps/api` の応答の写像）は後続のPRで行う。§11、§13、§15、statement timeoutの値は変更していない。
+- 内容: statement timeout（SQLSTATE `57014`）を自動retryしないこと（REL-DB-001の対象は `40001`・`40P01`・`55P03` のまま）、明示的なtransactionで `COMMIT` より前の文の `57014` は §8 の `TEMPORARY_FAILURE`（未commit）、`COMMIT` への `57014` はREL-DB-006の `UNKNOWN_RESULT` とすること、Clientの再試行は他の `DATABASE_TEMPORARY_FAILURE` と同じく §13 に従うことを定めた。HTTPの応答（`503 DATABASE_TEMPORARY_FAILURE`）は `SPEC-110` §50 が正であり、要求・理由・検討した別案は `SPEC-110` §66 `UCR-110-017` に記録した。
+- **残作業:** 実装（`packages/db` の分類、`COMMIT` への `57014` の扱い、`apps/api` の応答の写像）は後続のPRで行う。§11、§13、§15、statement timeoutの値は変更していない。
 
 ### UCR-140-003（SPEC-140起票）
 
