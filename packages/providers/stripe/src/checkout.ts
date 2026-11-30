@@ -48,7 +48,9 @@ const hasKeys = (value: Record<string, unknown>, keys: string[]) =>
   Object.keys(value).sort().join() === keys.join();
 const isInt = (value: unknown, min: number): value is number =>
   typeof value === "number" && Number.isSafeInteger(value) && value >= min;
+// A lone UTF-16 surrogate is not well-formed text: the SDK's form encoding would throw on it before sending.
 const hasControl = (value: string) =>
+  /[\uD800-\uDFFF]/u.test(value) ||
   [...value].some((c) => c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127);
 
 function urlOk(value: unknown, mode: "live" | "test"): value is string {

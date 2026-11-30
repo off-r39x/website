@@ -12,7 +12,12 @@ import type { Logger } from "./client";
 
 // Shared by Stripe write calls that carry a caller-owned idempotency key (Checkout now, Refund later).
 export type WriteErrorCode = Exclude<CheckoutProviderErrorCode, "INPUT_INVALID">;
-type Failure = { readonly errorCode: WriteErrorCode; readonly retryAfterMs?: number | undefined };
+type Failure = {
+  readonly errorCode: WriteErrorCode;
+  readonly retryAfterMs?: number | undefined;
+  /** The invocation deadline was reached even though the status decided the class (SPEC-160 §22 timeout event). */
+  readonly timedOut?: boolean;
+};
 type Invocation<T> =
   | { readonly class: "SUCCESS"; readonly value: T }
   /** The budget ran out before the request left: nothing was sent, so it is not an invocation. */
@@ -20,6 +25,9 @@ type Invocation<T> =
   | ({
       readonly class: "POSSIBLY_REACHED" | "NOT_ACCEPTED" | "TERMINAL_UNKNOWN" | "DEFINITIVE";
     } & Failure);
+type FailureInvocation = Exclude<Invocation<never>, { readonly class: "SUCCESS" | "NOT_SENT" }>;
+const timed = (failure: FailureInvocation, timedOut: boolean): FailureInvocation =>
+  timedOut ? { ...failure, timedOut } : failure;
 export type WriteResult<T> =
   | { readonly kind: "SUCCEEDED"; readonly value: T; readonly invocations: number }
   | (ProviderFailure & { readonly errorCode: WriteErrorCode; readonly invocations: number });
@@ -86,7 +94,7 @@ function retryAfterMs(headers: Readonly<Record<string, string>> | undefined): nu
   return retryAt === undefined ? undefined : Math.max(0, retryAt - reference);
 }
 // Statuses that mean the request may have reached Stripe, whatever the body says.
-function possiblyReached(status: number): Invocation<never> | undefined {
+function possiblyReached(status: number): FailureInvocation | undefined {
   if (status >= 500) return { class: "POSSIBLY_REACHED", errorCode: "STRIPE_SERVER_ERROR" };
   if (status === 408) return { class: "POSSIBLY_REACHED", errorCode: "STRIPE_REQUEST_TIMEOUT" };
   if (status === 409) return { class: "POSSIBLY_REACHED", errorCode: "STRIPE_IDEMPOTENCY_IN_USE" };
@@ -97,7 +105,7 @@ type Received = { readonly status: number; readonly headers: Readonly<Record<str
  * An error status whose body the SDK could not parse (it then reports no status or headers): classify by the received
  * status. Without a body a 4xx cannot be told apart from an idempotency_error, so it is never BLOCKED.
  */
-function classifyUnparsed(received: Received): Invocation<never> {
+function classifyUnparsed(received: Received): FailureInvocation {
   const reached = possiblyReached(received.status);
   if (reached) return reached;
   if (received.status === 429)
@@ -108,7 +116,7 @@ function classifyUnparsed(received: Received): Invocation<never> {
     };
   return { class: "TERMINAL_UNKNOWN", errorCode: "STRIPE_INVALID_RESPONSE" };
 }
-function classifyError(error: unknown): Invocation<never> {
+function classifyError(error: unknown): FailureInvocation {
   if (!(error instanceof Stripe.errors.StripeError))
     return { class: "TERMINAL_UNKNOWN", errorCode: "UNEXPECTED_INTERNAL_ERROR" };
   const status = error.statusCode;
@@ -192,34 +200,34 @@ export async function invokeStripeWrite<T>(
       return response;
     };
   try {
-    const value = await withDeadline(async (signal) => {
-      const sent = await send(wrapWith(signal));
-      if (now() >= deadlineAt) throw new DeadlineError();
-      return sent;
-    }, timerMs);
+    const value = await withDeadline((signal) => send(wrapWith(signal)), timerMs);
+    const late = now() >= deadlineAt;
     // The SDK returns any JSON body without an `error` field, whatever the status.
-    if (received && received.status >= 400) return classifyUnparsed(received);
+    if (received && received.status >= 400) return timed(classifyUnparsed(received), late);
+    // A received response is judged before lateness: an invalid one is terminal even at the deadline.
     const parsed = parse(value);
     if (parsed === "INVALID")
       return { class: "TERMINAL_UNKNOWN", errorCode: "STRIPE_INVALID_RESPONSE" };
     if (parsed === "MODE_MISMATCH")
       return { class: "TERMINAL_UNKNOWN", errorCode: "STRIPE_MODE_MISMATCH" };
+    // A valid Session after the deadline counts as possibly reached; the same key replays it.
+    if (late) return { class: "POSSIBLY_REACHED", errorCode: "STRIPE_TIMEOUT" };
     return { class: "SUCCESS", value: parsed };
   } catch (error) {
     if (refused) return { class: "NOT_SENT" };
+    // The SDK's own timeout can settle first; an exhausted invocation budget is still our deadline.
+    const late = error instanceof DeadlineError || now() >= deadlineAt;
     // A parsed Stripe error body carries its own status, type and code.
     if (error instanceof Stripe.errors.StripeError && error.statusCode !== undefined)
-      return classifyError(error);
+      return timed(classifyError(error), late);
     // Otherwise an error status already received still decides: the body was unparseable, or stalled past the
     // deadline after the headers (a 429's Retry-After must not be lost).
-    if (received && received.status >= 400) return classifyUnparsed(received);
-    // The SDK's own timeout can settle first; an exhausted invocation budget is still our deadline.
-    if (error instanceof DeadlineError || now() >= deadlineAt)
-      return { class: "POSSIBLY_REACHED", errorCode: "STRIPE_TIMEOUT" };
-    // A 2xx body that arrived in full but is not JSON (the SDK's StripeAPIError), unlike a body cut off mid-read
-    // (a connection error, retried with the same key).
+    if (received && received.status >= 400) return timed(classifyUnparsed(received), late);
+    // A 2xx body that arrived in full but is not JSON (the SDK's StripeAPIError) is terminal even at the deadline,
+    // unlike a body cut off mid-read (a connection error, retried with the same key).
     if (received && error instanceof Stripe.errors.StripeError && error.type === "StripeAPIError")
       return { class: "TERMINAL_UNKNOWN", errorCode: "STRIPE_INVALID_RESPONSE" };
+    if (late) return { class: "POSSIBLY_REACHED", errorCode: "STRIPE_TIMEOUT" };
     return classifyError(error);
   }
 }
@@ -304,19 +312,21 @@ export async function runSameKeyWrite<T>(options: {
     }
     const unresolved = outcome.class !== "NOT_ACCEPTED" && outcome.class !== "DEFINITIVE";
     reached ||= unresolved;
+    const failureClass = unresolved
+      ? "UNKNOWN_RESULT"
+      : outcome.class === "NOT_ACCEPTED"
+        ? "TEMPORARY_FAILURE"
+        : "PERMANENT_FAILURE";
     emit({
       ...base,
       event_name: callEvent,
       level: "WARN",
       result: unresolved ? "PENDING" : "FAILED",
-      failure_class: unresolved
-        ? "UNKNOWN_RESULT"
-        : outcome.class === "NOT_ACCEPTED"
-          ? "TEMPORARY_FAILURE"
-          : "PERMANENT_FAILURE",
+      failure_class: failureClass,
       error_code: outcome.errorCode,
     });
-    if (outcome.errorCode === "STRIPE_TIMEOUT")
+    // The deadline is recorded whenever it was reached, also when the received status decided the class.
+    if (outcome.errorCode === "STRIPE_TIMEOUT" || outcome.timedOut)
       emit({
         event_name: "reliability.timeout.occurred",
         level: "WARN",
@@ -324,7 +334,7 @@ export async function runSameKeyWrite<T>(options: {
         is_retry: attempt > 1,
         attempt_number: attempt,
         duration_ms: durationMs,
-        failure_class: "UNKNOWN_RESULT",
+        failure_class: failureClass,
       });
     const finish = (kind: ProviderFailure["kind"]): WriteResult<T> => ({
       kind,
