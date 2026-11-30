@@ -462,6 +462,36 @@ describe("PR-L1-3a createCheckoutSession rate limiting", () => {
     expect(attempted).toEqual([]);
   });
 
+  it("TC-REL-RTY-008-001 the invocation deadline is absolute: a delay between computing it and starting the invocation does not move it past thirty seconds", async () => {
+    let armed = false;
+    let reads = 0;
+    const harness = createHarness({
+      withLogger: true,
+      onSleep: () => {
+        armed = true;
+      },
+      // After the 29000 ms wait the retry loop sees 2 ms left (post-sleep check, loop top, the clock the deadline is
+      // computed from); every later read is 3 ms on, past the thirty second budget.
+      now: () => {
+        if (!armed) return Date.now();
+        reads += 1;
+        return reads <= 3 ? 29_998 : 30_001;
+      },
+    });
+    harness.double.inject({ point: "rate_limited_429", retryAfter: "29" }, "always");
+    const { result } = await run(vi, harness, validRequest());
+    expect(result).toMatchObject({
+      kind: "TEMPORARY_FAILURE",
+      errorCode: "STRIPE_RATE_LIMITED",
+      invocations: 1,
+    });
+    expect(harness.transport.calls).toBe(1);
+    expect(harness.double.requests).toHaveLength(1);
+    expect(
+      harness.logLines.filter((line) => line.includes('"reliability.retry.attempted"')),
+    ).toEqual([]);
+  });
+
   it("TC-REL-RTY-008-001 a 429 whose body stalls after its headers still uses the received Retry-After 40: one invocation, TEMPORARY_FAILURE", async () => {
     const harness = createHarness();
     harness.double.inject(
