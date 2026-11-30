@@ -276,12 +276,8 @@ export function createStripeDouble(options: StripeDoubleOptions = {}) {
           });
         case "definitive_4xx": {
           record(false);
-          const type =
-            fault.status === 401
-              ? "authentication_error"
-              : fault.status === 402
-                ? "card_error"
-                : "invalid_request_error";
+          // Stripe's documented v1 types: authentication failures (401/403) are invalid_request_error too.
+          const type = fault.status === 402 ? "card_error" : "invalid_request_error";
           return errorResponse(fault.status, type, fault.message ?? "Synthetic client error");
         }
         case "error_response":

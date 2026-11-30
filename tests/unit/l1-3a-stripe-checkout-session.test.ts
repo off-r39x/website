@@ -949,6 +949,33 @@ describe("PR-L1-3a createCheckoutSession classification by Stripe error type and
     });
   });
 
+  for (const [status, body] of [
+    [400, '{"error":{}}'],
+    [400, '{"error":{"message":"Synthetic message without a type"}}'],
+    [404, '{"error":{"type":"unknown_future_error"}}'],
+    [401, '{"error":{}}'],
+  ] as const) {
+    it(`TC-REL-RTY-001-001 a ${status} whose error object has no known Stripe type (${body}) is UNKNOWN_RESULT (STRIPE_INVALID_RESPONSE), not BLOCKED, and is not retried`, async () => {
+      const harness = createHarness();
+      harness.double.inject(
+        {
+          point: "unparseable_error",
+          status,
+          body,
+          headers: { "content-type": "application/json" },
+        },
+        "always",
+      );
+      const { result } = await run(vi, harness, validRequest());
+      expect(result).toMatchObject({
+        kind: "UNKNOWN_RESULT",
+        errorCode: "STRIPE_INVALID_RESPONSE",
+        invocations: 1,
+      });
+      expect(harness.transport.calls).toBe(1);
+    });
+  }
+
   it("TC-REL-RTY-001-001 a 404 with type idempotency_error is UNKNOWN_RESULT (STRIPE_IDEMPOTENCY_MISMATCH) and is not retried", async () => {
     const harness = createHarness();
     harness.double.inject(

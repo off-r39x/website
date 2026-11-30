@@ -38721,17 +38721,19 @@
       "system_invariant_ids": [],
       "api_operation_ids": [],
       "db_constraint_names": [],
-      "preconditions": "Stripe simulator double (tests/harness/providers/stripe-double.ts) behind the SDK Fetch HTTP client; fake timers with Date.now as the monotonic clock starting at 0; random fixed to 0.5 (SPEC-150 section 11 full jitter: waits 250/500/1000/2000 ms); a first-invocation 400/401/402/403/404; the same key seeded with a different payload; error_response 404 with type idempotency_error; error_response 409 idempotency_error without a code and with code idempotency_key_in_use",
+      "preconditions": "Stripe simulator double (tests/harness/providers/stripe-double.ts) behind the SDK Fetch HTTP client; fake timers with Date.now as the monotonic clock starting at 0; random fixed to 0.5 (SPEC-150 section 11 full jitter: waits 250/500/1000/2000 ms); a first-invocation 400/401/402/403/404; the same key seeded with a different payload; error_response 404 with type idempotency_error; error_response 409 idempotency_error without a code and with code idempotency_key_in_use; unparseable_error 400 / 404 / 401 whose JSON error object has no type, only a message, or an unknown type",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
       "fault_points": [
         "definitive_4xx",
-        "error_response"
+        "error_response",
+        "unparseable_error"
       ],
       "expected_http": null,
       "expected_domain_postconditions": [
-        "BLOCKED with invocations 1 and errorCode STRIPE_AUTHENTICATION_FAILED for 401/403, STRIPE_REQUEST_REJECTED otherwise",
+        "BLOCKED with invocations 1 and errorCode STRIPE_AUTHENTICATION_FAILED for 401/403, STRIPE_REQUEST_REJECTED otherwise, only when the error type is a known Stripe type (invalid_request_error, card_error)",
+        "A 4xx whose error object has no known Stripe type (missing, message only, or unknown) cannot be told apart from an idempotency_error: UNKNOWN_RESULT (STRIPE_INVALID_RESPONSE), not BLOCKED, invocations 1",
         "A same-key different-payload 400 idempotency_error ends UNKNOWN_RESULT (STRIPE_IDEMPOTENCY_MISMATCH) with invocations 1; no retry",
         "A 404 whose error type is idempotency_error ends UNKNOWN_RESULT (STRIPE_IDEMPOTENCY_MISMATCH) with invocations 1; no retry",
         "A 409 idempotency_error is retried only with code idempotency_key_in_use (UNKNOWN_RESULT, STRIPE_IDEMPOTENCY_IN_USE, invocations 5); without that code it is a mismatch: UNKNOWN_RESULT (STRIPE_IDEMPOTENCY_MISMATCH), invocations 1"
