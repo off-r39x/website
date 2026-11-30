@@ -596,8 +596,9 @@ async function evaluateResources(
  * Stage 3 of a purchase start Operation (SEC-ABU-029, API-RLC-006): after the authorization check, a
  * read-only eligibility pre-check (the same decision as API-PUR-ELG-001: no write, no lock) runs for
  * every target. Only when every target is purchasable is Stage 3 evaluated. Otherwise Stage 3 is
- * neither evaluated nor recorded and the request goes on to the Transaction, which returns the
- * authoritative 409 `item_failures`. Unknown references therefore never create a counter key, and an
+ * neither evaluated nor recorded and the request goes on to the Transaction, whose result is
+ * authoritative: a replay or an existing Order converges, and an unmet condition is answered
+ * as each Operation defines it. Unknown references therefore never create a counter key, and an
  * unpurchasable request never consumes the shared product counter.
  */
 export function requirePurchaseStartRateLimit(

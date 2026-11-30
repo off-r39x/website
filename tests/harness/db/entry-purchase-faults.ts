@@ -115,3 +115,20 @@ export function installSerializationFailureOnce(admin: Client): Promise<Installe
      RETURN NEW;`,
   );
 }
+
+/**
+ * Every Order INSERT fails with 23505 (unique_violation), after the Profile lock and the replay record were taken in
+ * the same transaction. API-PUR-ENTRY-001 reads such an error as an unknown defect, not as a known loser (plan D-3,
+ * SPEC-110 §50 "unknown is 500"): within one Profile the Profile lock serialises requests and the purchase cause key
+ * carries the Profile, so no honest 23505 can occur. PR-L1-2d (TC-API-004-206).
+ */
+export function installOrderUniqueViolationFault(admin: Client): Promise<InstalledFault> {
+  return install(
+    admin,
+    "app.orders",
+    "BEFORE INSERT",
+    `PERFORM nextval('SCHEMA.raised_seq');
+     RAISE EXCEPTION 'synthetic unique violation' USING ERRCODE = '23505';
+     RETURN NEW;`,
+  );
+}

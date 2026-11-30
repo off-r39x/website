@@ -52,3 +52,15 @@ export interface VerifiedWebhook {
 export interface PaymentWebhookVerifier {
   verify(rawBody: Uint8Array, signature: string): VerifiedWebhook | null;
 }
+export type {
+  ActivatedCheckout,
+  CheckoutActivationFailureCode,
+  CheckoutActivationOutcome,
+  CheckoutActivationRequest,
+  CheckoutActivator,
+} from "./checkout-activation.ts";
+export {
+  derivePurchaseCauseKey,
+  PURCHASE_CAUSE_NAMESPACE,
+  type PurchaseCauseItem,
+} from "./purchase-cause.ts";
