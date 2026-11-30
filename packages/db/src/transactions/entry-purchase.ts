@@ -80,17 +80,9 @@ export type GoodsPurchaseItemInput = {
 
 export type PurchaseItemInput = EntryPurchaseItemInput | GoodsPurchaseItemInput;
 
-export type AcquirePurchaseAllocationInput = {
-  readonly principalProfileRef: string;
-  readonly purchaseCauseKey: string;
-  /** 1 to 50 items, no kind and reference twice. */
+/** 1 to 50 items, no kind and reference twice. A GOODS item is allowed under API-PUR-CART-001 only. */
+export type AcquirePurchaseAllocationInput = Omit<AcquireEntryAllocationInput, "items"> & {
   readonly items: readonly PurchaseItemInput[];
-  readonly idempotency: {
-    /** A GOODS item is allowed under API-PUR-CART-001 only (API-PUR-GDS-001 is not mounted). */
-    readonly operationId: "API-PUR-ENTRY-001" | "API-PUR-CART-001";
-    readonly keyDigest: Uint8Array;
-    readonly requestDigest: Uint8Array;
-  };
 };
 
 export type PurchaseStartOrderSummary = Omit<PurchaseOrderSummary, "purpose"> & {
@@ -380,6 +372,27 @@ type Line = {
   amount: bigint;
 };
 
+// The eligibility input of one locked row; an Offering's capacity is its sales_capacity, a Goods' is its Inventory's.
+function judgementTarget(row: OfferingRow | GoodsRow) {
+  const goods = "saleable_capacity" in row;
+  return {
+    capacity: goods
+      ? asInt(String(row.saleable_capacity), "saleable_capacity")
+      : row.sales_capacity,
+    heldQuantity: goods ? asInt(String(row.held_quantity), "held_quantity") : row.held_quantity,
+    committedQuantity: goods
+      ? asInt(String(row.committed_quantity), "committed_quantity")
+      : row.committed_quantity,
+    purchaseLimit: row.purchase_limit,
+    ownHeldQuantity: asInt(row.own_held, "own_held"),
+    ownCommittedQuantity: asInt(row.own_committed, "own_committed"),
+    salesNotStarted: row.sales_not_started,
+    salesClosed: row.sales_closed,
+    saleControlState: row.sale_control_state,
+    purchaseRouteMounted: true,
+  };
+}
+
 type WorkOptions = { readonly entryOnly: boolean };
 
 function narrowToEntry(result: PurchaseAllocationOrderCreate): EntryAllocationOrderCreate {
@@ -392,15 +405,11 @@ function narrowToEntry(result: PurchaseAllocationOrderCreate): EntryAllocationOr
       }),
     };
   }
-  if (result.status === "reused") return { status: "reused" };
-  if (result.status === "commit_unknown") return { status: "commit_unknown" };
-  if (result.status === "unavailable") return { status: "unavailable" };
-  const { order } = result;
-  if (order.purpose !== ENTRY_PURPOSE) throw new Error("Order purpose mismatch");
-  const entryOrder = { ...order, purpose: order.purpose };
-  if (result.status === "created") return { status: "created", order: entryOrder };
-  if (result.status === "replay") return { status: "replay", order: entryOrder };
-  return { status: "existing", order: entryOrder };
+  if ("order" in result) {
+    if (result.order.purpose !== ENTRY_PURPOSE) throw new Error("Order purpose mismatch");
+    return { status: result.status, order: { ...result.order, purpose: result.order.purpose } };
+  }
+  return result;
 }
 
 export function createEntryPurchaseRepository(pool: Pool) {
@@ -539,53 +548,17 @@ export function createEntryPurchaseRepository(pool: Pool) {
     // Item rejects the whole purchase). The purchase routes are mounted when this runs (plan Q5).
     const failures: PurchaseStartItemFailure[] = [];
     for (const item of input.items) {
-      if (item.kind === "GOODS") {
-        const row = goodsByRef.get(item.goodsRef);
-        const judged = evaluatePurchaseEligibility({
-          kind: "GOODS",
-          requestedQuantity: item.quantity,
-          target:
-            row === undefined
-              ? null
-              : {
-                  capacity: asInt(String(row.saleable_capacity), "saleable_capacity"),
-                  heldQuantity: asInt(String(row.held_quantity), "held_quantity"),
-                  committedQuantity: asInt(String(row.committed_quantity), "committed_quantity"),
-                  purchaseLimit: row.purchase_limit,
-                  ownHeldQuantity: asInt(row.own_held, "own_held"),
-                  ownCommittedQuantity: asInt(row.own_committed, "own_committed"),
-                  salesNotStarted: row.sales_not_started,
-                  salesClosed: row.sales_closed,
-                  saleControlState: row.sale_control_state,
-                  purchaseRouteMounted: true,
-                },
-        });
-        if (!judged.purchasable)
-          failures.push({ kind: "GOODS", targetRef: item.goodsRef, reasons: judged.reasons });
-        continue;
-      }
-      const row = byRef.get(item.offeringRef);
+      const [targetRef, row] =
+        item.kind === "GOODS"
+          ? [item.goodsRef, goodsByRef.get(item.goodsRef)]
+          : [item.offeringRef, byRef.get(item.offeringRef)];
       const judged = evaluatePurchaseEligibility({
-        kind: "ENTRY",
+        kind: item.kind,
         requestedQuantity: item.quantity,
-        target:
-          row === undefined
-            ? null
-            : {
-                capacity: row.sales_capacity,
-                heldQuantity: row.held_quantity,
-                committedQuantity: row.committed_quantity,
-                purchaseLimit: row.purchase_limit,
-                ownHeldQuantity: asInt(row.own_held, "own_held"),
-                ownCommittedQuantity: asInt(row.own_committed, "own_committed"),
-                salesNotStarted: row.sales_not_started,
-                salesClosed: row.sales_closed,
-                saleControlState: row.sale_control_state,
-                purchaseRouteMounted: true,
-              },
+        target: row === undefined ? null : judgementTarget(row),
       });
       if (!judged.purchasable)
-        failures.push({ kind: "ENTRY", targetRef: item.offeringRef, reasons: judged.reasons });
+        failures.push({ kind: item.kind, targetRef, reasons: judged.reasons });
     }
     if (failures.length > 0) {
       // Back to before the claim: nothing was written, so the callback returns normally and the
