@@ -148,7 +148,9 @@ function classifyError(error: unknown): Invocation<never> {
 export type WrapTransport = (inner: typeof fetch) => typeof fetch;
 
 /**
- * One invocation: a deadline-bound send and its classification. Late successes count as possibly reached.
+ * One invocation: a send bound by the absolute `deadlineAt` (on the `now` clock) and its classification; the remaining
+ * time is read from that instant when the timer is set and again right before fetch, so a delay before either cannot
+ * move the deadline. Late successes count as possibly reached.
  * `send` builds its SDK client on `wrap(transport)`, which adds the invocation's abort signal, re-checks the deadline
  * right before fetch (SDK preparation takes time; nothing leaves after it), calls `onSent` once the request has been
  * handed to fetch, and records the HTTP status and headers so they still decide when the body cannot be used.
@@ -156,18 +158,19 @@ export type WrapTransport = (inner: typeof fetch) => typeof fetch;
 export async function invokeStripeWrite<T>(
   send: (wrap: WrapTransport) => Promise<unknown>,
   parse: (value: unknown) => T | "INVALID" | "MODE_MISMATCH",
-  deadlineMs: number,
+  deadlineAt: number,
   now: () => number,
   onSent: () => void = () => {},
 ): Promise<Invocation<T>> {
-  const started = now();
+  const timerMs = Math.floor(deadlineAt - now());
+  if (timerMs < 1) return { class: "NOT_SENT" };
   let received: Received | undefined;
   let refused = false;
   const wrapWith =
     (signal: AbortSignal): WrapTransport =>
     (inner) =>
     async (input, init) => {
-      if (Math.floor(started + deadlineMs - now()) < 1) {
+      if (Math.floor(deadlineAt - now()) < 1) {
         refused = true;
         throw new DeadlineError();
       }
@@ -187,9 +190,9 @@ export async function invokeStripeWrite<T>(
   try {
     const value = await withDeadline(async (signal) => {
       const sent = await send(wrapWith(signal));
-      if (now() - started >= deadlineMs) throw new DeadlineError();
+      if (now() >= deadlineAt) throw new DeadlineError();
       return sent;
-    }, deadlineMs);
+    }, timerMs);
     // The SDK returns any JSON body without an `error` field, whatever the status.
     if (received && received.status >= 400) return classifyUnparsed(received);
     const parsed = parse(value);
@@ -207,7 +210,7 @@ export async function invokeStripeWrite<T>(
     // deadline after the headers (a 429's Retry-After must not be lost).
     if (received && received.status >= 400) return classifyUnparsed(received);
     // The SDK's own timeout can settle first; an exhausted invocation budget is still our deadline.
-    if (error instanceof DeadlineError || now() - started >= deadlineMs)
+    if (error instanceof DeadlineError || now() >= deadlineAt)
       return { class: "POSSIBLY_REACHED", errorCode: "STRIPE_TIMEOUT" };
     // A 2xx body that arrived in full but is not JSON (the SDK's StripeAPIError), unlike a body cut off mid-read
     // (a connection error, retried with the same key).
@@ -219,7 +222,8 @@ export async function invokeStripeWrite<T>(
 
 /** The one same-key retry layer (REL-RTY-006): initial call plus retries under the §11 schedule. */
 export async function runSameKeyWrite<T>(options: {
-  readonly invoke: (deadlineMs: number, onSent: () => void) => Promise<Invocation<T>>;
+  /** `deadlineAt` is absolute on `deps.now`: the invocation must not send at or after it. */
+  readonly invoke: (deadlineAt: number, onSent: () => void) => Promise<Invocation<T>>;
   readonly deps: WriteDeps;
   readonly policy: RetryPolicy;
   readonly logger?: Logger;
@@ -277,7 +281,7 @@ export async function runSameKeyWrite<T>(options: {
           attempt_number: attempt,
         });
     };
-    const outcome = await options.invoke(deadlineMs, onSent);
+    const outcome = await options.invoke(started + deadlineMs, onSent);
     if (outcome.class === "NOT_SENT")
       return previous
         ? exhausted(attempt - 1, previous.errorCode)

@@ -208,11 +208,11 @@ export function createStripeCheckoutCreator(
           idempotencyKey: key,
         });
       const result = await runSameKeyWrite<Created>({
-        invoke: (deadlineMs, onSent) =>
+        invoke: (deadlineAt, onSent) =>
           invokeStripeWrite(
             send,
             (value) => parseSession(value, expectedMode),
-            deadlineMs,
+            deadlineAt,
             resolved.now,
             onSent,
           ),
