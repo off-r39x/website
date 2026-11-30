@@ -877,13 +877,13 @@ Required observations:
 
 **OBS-PAY-008:** 本eventはoperation終了eventではなく、`http.request.completed` を置き換えない。§21の組は、`request_id` / `operation_execution_id` で本eventと結合して得る。§48の区分にかかわらず、本eventはreplayと既存Orderへの収束を含めてsamplingしない。本eventの書込みが失敗しても、購入開始の応答とCheckoutの開始を変えない。Orderは確定済みであり、logの失敗でBusiness invariantを弱めない（§59 項目62）。
 
-**OBS-PAY-009:** `purchase_start_outcome` は、当該要求のTransaction Aの結果（`OBS-PAY-006` の3つ）で決める。推測やDBの事後の再読込で決めない。
+**OBS-PAY-009:** `purchase_start_outcome` は、当該要求の処理の中で得たTransaction Aの結果（`OBS-PAY-006` の3つ。`SPEC-110` §50の既知の重複による収束を含む）で決め、要求の後の推測や調査では決めない。
 
 | Value | 条件 |
 |---|---|
 | `CREATED` | 当該要求のTransaction AがOrderを作成し、COMMITの成功を確認した |
 | `REPLAY` | 同じPrincipal・Operation・Idempotency-Key・request digestの有効なIdempotency記録により、記録済みのOrderを示した（`SPEC-110` §18.1） |
-| `CONVERGED` | 有効なIdempotency記録はなく、同じBusiness Cause（`purchase_cause_key`）の既存Orderへ収束した（`SPEC-110` §52。例: 記録の期限切れの後の再送、同じkey・同じ明細の別の購入開始Operation） |
+| `CONVERGED` | 有効なIdempotency記録はなく、同じBusiness Cause（`purchase_cause_key`）の既存Orderへ収束した（`SPEC-110` §52。例: 記録の期限切れ・喪失の後の再送（`SPEC-110` `API-IDM-010`）） |
 
 `purchase_start_outcome` は `result` / `failure_class` を変えない（いずれの値でも `SUCCESS` / `SUCCESS`）。
 
@@ -2133,10 +2133,10 @@ Canonical化済みのRecovery command（`API-ADM-REC-003〜007`）は、本書�
 
 - 対象: SPEC-160（§25、§25.1、§56.1、§59）
 - 現在の仕様（改訂前）: §21は、全てのserver operationの完了eventで `target_type` / `target_ref`、`business_cause_ref` などの調査の組を辿れることを求め、§56.1の1は、OrderのPublic Referenceから購入開始のOperationと要求を特定できることを求めていた。しかし、購入開始で要求とOrderを結び付けるeventと出力時点は定めていなかった。§25のcanonical eventsは、Checkout Attempt以降（`payment.checkout.attempt_created` など）だけを挙げていた。
-- 要求する変更（決定）: §25のcanonical eventsに `payment.order.purchase_started` を追加し、§25.1で出力の条件と時点（`OBS-PAY-006`。Transaction Aの結果がOrderを示す新規作成・replay・既存Orderへの収束で、COMMITの確認後、後続のどの処理よりも前に要求ごとに1件）、項目と値（`OBS-PAY-007`。§15の共通項目だけ。`purchase_cause_key` をsafeな既存UUIDとする根拠を含む）、operation終了eventとの関係・sampling・書込みの失敗の扱い（`OBS-PAY-008`）を定める。本eventに固有の項目 `purchase_start_outcome`（`CREATED|REPLAY|CONVERGED`）と、その判定の条件（`OBS-PAY-009`）を定める。§56.1の1に参照を加え、§59に項目72を追加する。
+- 要求する変更（決定）: §25のcanonical eventsに `payment.order.purchase_started` を追加し、§25.1で出力の条件と時点（`OBS-PAY-006`。Transaction Aの結果がOrderを示す新規作成・replay・既存Orderへの収束で、COMMITの確認後、後続のどの処理よりも前に要求ごとに1件）、項目と値（`OBS-PAY-007`。§15の共通項目と本event固有の項目。`purchase_cause_key` をsafeな既存UUIDとする根拠を含む）、operation終了eventとの関係・sampling・書込みの失敗の扱い（`OBS-PAY-008`）を定める。本eventに固有の項目 `purchase_start_outcome`（`CREATED|REPLAY|CONVERGED`）と、その判定の条件（`OBS-PAY-009`）を定める。§56.1の1に参照を加え、§59に項目72を追加する。
 - 理由: Transaction AのCOMMITの後にCheckoutの開始が失敗する（`424 STRIPE_TEMPORARY_FAILURE` など）と、OrderはDBに残る。一方、`http.request.completed` はtargetを持たず、購入開始の要求とOrderを結び付ける記録がないため、§56.1の1に答えられない（PR #119 のレビューの指摘）。Checkout側のeventは、Checkout Attemptを作る前に終わる場合（DB障害、terminalのOrder、processの停止など）には出ず、targetも `CHECKOUT_ATTEMPT` なので、代わりにならない。logのschemaはallowlist（§49）なので、eventと値は仕様で定める必要がある。
 - 変更しない場合の影響: Checkoutの開始に失敗した購入開始の要求を、Orderから特定できない。
-- 影響を受ける可能性がある仕様書: `SPEC-110`（§28・§29の処理の順序と応答は変えないため改訂しない）、`SPEC-150`（retry・reconciliationを変えないため改訂しない）、`SPEC-170`（`TST-OBS-001` の要求で足りるため改訂しない。Test Caseは実装PRで追加する）。
+- 影響を受ける可能性がある仕様書: `SPEC-110`（§28・§29の処理の順序と応答は変えないため改訂しない）、`SPEC-150`（retry・reconciliationを変えないため改訂しない）、`SPEC-170`（§55の共通項目の一覧は変わらない（固有の項目は本eventだけ）。`TST-OBS-001` の要求で足りるため改訂しない。Test Caseは実装PRで追加する）。
 - 反映: 本改訂（v2.6.0）で §25（canonical events）、§25.1（本event固有の項目、`OBS-PAY-006`〜`OBS-PAY-009`）、§56.1の1、§59 項目72を変更・追加した。§15、§17、§20、§21、§49は変更しない（固有の項目は§22.1と同じく本eventだけのもので、§15の共通項目に加えない）。本event固有の項目のほかに、新しい項目・State・Operation・Capability・列・metric・alertは追加しない。`target_type` と `actor_type` は既存の値だけを使う。event名、Checkoutの開始の前に出力すること、新規作成・replay・既存Orderへの収束の3つで出力すること、`business_cause_ref` を `purchase_cause_key` とし、§10のsafeな既存UUIDとして根拠を書くこと、書込みの失敗で応答を変えないこと、新規作成・replay・既存Orderへの収束を本event固有の項目 `purchase_start_outcome` で区別すること（PR #121 のレビューの指摘。Order・Idempotency記録は要求ごとの区分と `request_id` を持たず、replayは元の記録を共有するため、事後にDBから区別できない）は、プロジェクト所有者の決定による（2026-11-30。`SPEC-000` §8）。`purchase_cause_key` の導出方法（`SPEC-100` §16は定めていない）は本UCRの範囲外とする。
 - 検討した別案: (1) `http.request.completed` に `target_type=ORDER` と `target_ref` を載せる。新しいeventは要らないが、Orderの確定から記録までの窓が完了logまで広がるため採らなかった（本eventでも窓は狭まるだけで、なくならない）。(2) 本書を変えず、Checkoutの実装（PR-L1-3c）の `payment.checkout.attempt_created`・`payment.checkout.provider_call` で補う。これらはCheckout Attemptを作る前に終わる場合に出ず、targetが `CHECKOUT_ATTEMPT` でOrderとはDBを経由しないと結び付かないため採らなかった。(3) `business_cause_ref` を `null` にする。§21の組が欠けるため採らなかった。(4) 区別を `result` で表す（新規作成は `SUCCESS`、replayと収束は `NOOP`）。固有の項目は要らないが、replayと既存Orderへの収束を区別できないため採らなかった。(5) 区別できないという制限を明記するだけにする。実装はTransaction Aの結果で区分を正確に知っており、記録しない理由がないため採らなかった。
 
