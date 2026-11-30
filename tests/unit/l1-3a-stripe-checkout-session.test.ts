@@ -281,7 +281,78 @@ describe("PR-L1-3a createCheckoutSession rate limiting", () => {
     expect(harness.double.sessionsCreated).toBe(0);
   });
 
-  for (const retryAfter of ["soon", "-5", "1.5", "Wed, 21 Oct 2026 07:28:00"]) {
+  for (const retryAfter of [
+    "Wednesday, 21-Oct-26 07:28:03 GMT",
+    "Wed Oct 21 07:28:03 2026",
+    " Wed, 21 Oct 2026 07:28:03 GMT ",
+  ]) {
+    it(`TC-REL-RTY-008-001 every HTTP-date form is accepted (${JSON.stringify(retryAfter)} is 3 s after Date): starts 0 / 3000 / 6000 / 9000 / 12000`, async () => {
+      const harness = createHarness();
+      harness.double.inject(
+        {
+          point: "rate_limited_429",
+          retryAfter,
+          headers: { date: "Wed, 21 Oct 2026 07:28:00 GMT" },
+        },
+        "always",
+      );
+      await run(vi, harness, validRequest());
+      expect(invocationStarts(harness)).toEqual([0, 3000, 6000, 9000, 12000]);
+    });
+  }
+
+  it("TC-REL-RTY-008-001 an asctime date with a space-padded day is accepted", async () => {
+    const harness = createHarness();
+    harness.double.inject(
+      {
+        point: "rate_limited_429",
+        retryAfter: "Thu Oct  1 07:28:03 2026",
+        headers: { date: "Thu, 01 Oct 2026 07:28:00 GMT" },
+      },
+      "always",
+    );
+    await run(vi, harness, validRequest());
+    expect(invocationStarts(harness)).toEqual([0, 3000, 6000, 9000, 12000]);
+  });
+
+  it("TC-REL-RTY-008-001 an RFC 850 two-digit year more than 50 years ahead is read as the past century: the backoff alone applies", async () => {
+    const harness = createHarness();
+    harness.double.inject(
+      {
+        point: "rate_limited_429",
+        // 94 would be 2094 (68 years after 2026), so it is 1994 and already passed.
+        retryAfter: "Sunday, 06-Nov-94 08:49:37 GMT",
+        headers: { date: "Wed, 21 Oct 2026 07:28:00 GMT" },
+      },
+      "always",
+    );
+    await run(vi, harness, validRequest());
+    expect(invocationStarts(harness)).toEqual(UNKNOWN_TIMELINE);
+  });
+
+  it("TC-REL-RTY-008-001 an RFC 850 Retry-After 40 s ahead exceeds the thirty second budget: one invocation", async () => {
+    const harness = createHarness();
+    harness.double.inject(
+      {
+        point: "rate_limited_429",
+        retryAfter: "Wednesday, 21-Oct-26 07:28:40 GMT",
+        headers: { date: "Wed, 21 Oct 2026 07:28:00 GMT" },
+      },
+      "always",
+    );
+    const { result } = await run(vi, harness, validRequest());
+    expect(result).toMatchObject({ kind: "TEMPORARY_FAILURE", invocations: 1 });
+    expect(harness.transport.calls).toBe(1);
+  });
+
+  for (const retryAfter of [
+    "soon",
+    "-5",
+    "1.5",
+    "Wed, 21 Oct 2026 07:28:00",
+    "Sat, 31 Feb 2026 07:28:40 GMT",
+    "Wed Oct 21 25:00:00 2026",
+  ]) {
     it(`TC-REL-RTY-008-001 a Retry-After that is neither delta-seconds nor an HTTP-date (${JSON.stringify(retryAfter)}) is ignored`, async () => {
       const harness = createHarness();
       harness.double.inject({ point: "rate_limited_429", retryAfter }, "always");
