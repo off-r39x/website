@@ -3624,6 +3624,7 @@
         "TC-STRIPE-AUDIT-003",
         "TC-REL-TMO-003-001",
         "TC-REL-TMO-003-002",
+        "TC-REL-TMO-003-003",
         "TC-REL-PAY-003-001"
       ],
       "notes": "Abort-aware bounded caller deadline"
@@ -7566,9 +7567,10 @@
       "rule_id": "REL-RTY-006",
       "code_paths": [
         "packages/providers/stripe/src/client.ts",
-        "packages/providers/stripe/src/same-key-write.ts"
+        "packages/providers/stripe/src/same-key-write.ts",
+        "packages/providers/stripe/src/index.ts"
       ],
-      "test_case_ids": ["TC-REL-RTY-006-001", "TC-REL-RTY-006-002"],
+      "test_case_ids": ["TC-REL-RTY-006-001", "TC-REL-RTY-006-002", "TC-REL-RTY-006-003"],
       "notes": "PR-L1-3a provider implementation mapping only; Attempt state, transaction B and live Provider contracts are not asserted"
     },
     {

@@ -29,25 +29,36 @@ export interface WriteDeps {
 
 function retryAfterMs(error: Stripe.errors.StripeError): number | undefined {
   const raw = (error.headers as Record<string, string> | undefined)?.["retry-after"];
-  return typeof raw === "string" && /^\d{1,6}$/.test(raw) ? Number(raw) * 1000 : undefined;
+  const trimmed = typeof raw === "string" ? raw.trim() : "";
+  return /^\d+$/.test(trimmed) ? Number(trimmed) * 1000 : undefined;
 }
 function classifyError(error: unknown): Invocation<never> {
   if (!(error instanceof Stripe.errors.StripeError))
     return { class: "TERMINAL_UNKNOWN", errorCode: "UNEXPECTED_INTERNAL_ERROR" };
   const status = error.statusCode;
-  if (status === undefined)
+  if (status === undefined) {
+    const detail = (error as { detail?: unknown }).detail;
+    if (
+      error.type === "StripeConnectionError" &&
+      (detail as { code?: unknown })?.code === "ETIMEDOUT"
+    )
+      return { class: "POSSIBLY_REACHED", errorCode: "STRIPE_TIMEOUT" };
     return { class: "POSSIBLY_REACHED", errorCode: "STRIPE_CONNECTION_ERROR" };
+  }
   if (status >= 500) return { class: "POSSIBLY_REACHED", errorCode: "STRIPE_SERVER_ERROR" };
   if (status === 408) return { class: "POSSIBLY_REACHED", errorCode: "STRIPE_REQUEST_TIMEOUT" };
   if (status === 409) return { class: "POSSIBLY_REACHED", errorCode: "STRIPE_IDEMPOTENCY_IN_USE" };
-  if (status === 429)
+  if (
+    error.rawType === "idempotency_error" ||
+    error instanceof Stripe.errors.StripeIdempotencyError
+  )
+    return { class: "TERMINAL_UNKNOWN", errorCode: "STRIPE_IDEMPOTENCY_MISMATCH" };
+  if (error instanceof Stripe.errors.StripeRateLimitError || status === 429)
     return {
       class: "NOT_ACCEPTED",
       errorCode: "STRIPE_RATE_LIMITED",
       retryAfterMs: retryAfterMs(error),
     };
-  if (status === 400 && error.rawType === "idempotency_error")
-    return { class: "TERMINAL_UNKNOWN", errorCode: "STRIPE_IDEMPOTENCY_MISMATCH" };
   if (status === 401 || status === 403)
     return { class: "DEFINITIVE", errorCode: "STRIPE_AUTHENTICATION_FAILED" };
   if (status >= 400) return { class: "DEFINITIVE", errorCode: "STRIPE_REQUEST_REJECTED" };
@@ -76,7 +87,9 @@ export async function invokeStripeWrite<T>(
     return { class: "SUCCESS", value: parsed };
   } catch (error) {
     // The SDK's own timeout can settle first; an exhausted invocation budget is still our deadline.
-    if (error instanceof DeadlineError || now() - started >= deadlineMs)
+    const hasResponse =
+      error instanceof Stripe.errors.StripeError && error.statusCode !== undefined;
+    if (error instanceof DeadlineError || (!hasResponse && now() - started >= deadlineMs))
       return { class: "POSSIBLY_REACHED", errorCode: "STRIPE_TIMEOUT" };
     return classifyError(error);
   }

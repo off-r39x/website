@@ -47,7 +47,7 @@ const hasControl = (value: string) =>
   [...value].some((c) => c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127);
 
 function urlOk(value: unknown, mode: "live" | "test"): value is string {
-  if (typeof value !== "string") return false;
+  if (typeof value !== "string" || hasControl(value)) return false;
   try {
     const url = new URL(value);
     if (url.username || url.password) return false;
@@ -146,12 +146,17 @@ function parseSession(
 ): Created | "INVALID" | "MODE_MISMATCH" {
   if (!isObject(value)) return "INVALID";
   const { id, url, created, expires_at, amount_total, currency, livemode } = value;
+  const { object, mode: sessionMode, status } = value;
   if (
+    object !== "checkout.session" ||
+    sessionMode !== "payment" ||
+    status !== "open" ||
     typeof id !== "string" ||
     !/^cs_[A-Za-z0-9_]+$/.test(id) ||
     !urlOk(url, "live") ||
     !isInt(created, 1) ||
     !isInt(expires_at, 1) ||
+    expires_at <= created ||
     !isInt(amount_total, 0) ||
     typeof currency !== "string" ||
     !/^[a-z]{3}$/.test(currency) ||
@@ -198,10 +203,6 @@ export function createStripeCheckoutCreator(
           (transport ?? fetch)(url, {
             ...init,
             signal: init?.signal ? AbortSignal.any([signal, init.signal]) : signal,
-          }).catch((cause: unknown) => {
-            // The SDK re-sends once on a top-level ECONNRESET/EPIPE code even with maxNetworkRetries 0;
-            // hide the code so this layer stays the only same-key retry (REL-RTY-006).
-            throw new TypeError("fetch failed", { cause });
           }),
         ).checkout.sessions.create(params, { idempotencyKey: key });
       const result = await runSameKeyWrite<Created>({
