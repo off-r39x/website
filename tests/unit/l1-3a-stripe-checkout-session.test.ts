@@ -417,6 +417,27 @@ describe("PR-L1-3a createCheckoutSession rate limiting", () => {
     expect(harness.double.requests).toHaveLength(1);
   });
 
+  it("TC-REL-RTY-008-001 when logging the scheduled retry leaves too little budget for the wait, no sleep starts and the result is TEMPORARY_FAILURE", async () => {
+    let offset = 0;
+    const harness = createHarness({
+      withLogger: true,
+      now: () => Date.now() + offset,
+      // Retry-After 29 fits the budget when checked (29000 < 30000); writing the scheduled log then takes 2000 ms.
+      onLog: (line) => {
+        if (line.includes('"reliability.retry.scheduled"')) offset += 2000;
+      },
+    });
+    harness.double.inject({ point: "rate_limited_429", retryAfter: "29" }, "always");
+    const { result } = await run(vi, harness, validRequest());
+    expect(result).toMatchObject({
+      kind: "TEMPORARY_FAILURE",
+      errorCode: "STRIPE_RATE_LIMITED",
+      invocations: 1,
+    });
+    expect(harness.sleeps).toEqual([]);
+    expect(harness.transport.calls).toBe(1);
+  });
+
   it("TC-REL-RTY-008-001 a 429 whose body is not JSON still uses its status and Retry-After: starts 0 / 3000 / 6000 / 9000 / 12000, TEMPORARY_FAILURE", async () => {
     const harness = createHarness();
     harness.double.inject(

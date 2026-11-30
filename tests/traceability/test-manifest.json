@@ -38130,7 +38130,7 @@
       "system_invariant_ids": [],
       "api_operation_ids": [],
       "db_constraint_names": [],
-      "preconditions": "Stripe simulator double (tests/harness/providers/stripe-double.ts) behind the SDK Fetch HTTP client; fake timers with Date.now as the monotonic clock starting at 0; random fixed to 0.5 (SPEC-150 section 11 full jitter: waits 250/500/1000/2000 ms); 429 on every invocation with Retry-After absent, 3, 1, 40, 1000000, 40 with surrounding spaces, HTTP-dates 3 s and 40 s after a synthetic response Date header, an HTTP-date 3 s after the epoch with no Date header, RFC 850 and asctime dates (including a space-padded day and a two-digit year 94 against a 2026 Date), and the malformed values soon, -5, 1.5, an HTTP-date without GMT, 31 Feb and hour 25; error_response 400 with code rate_limit on every invocation; unparseable_error 429 with a text body and Retry-After 3, and with an empty body and Retry-After 40; a logger whose retry.attempted line advances the clock 1500 ms when the retry is due at 29000 ms",
+      "preconditions": "Stripe simulator double (tests/harness/providers/stripe-double.ts) behind the SDK Fetch HTTP client; fake timers with Date.now as the monotonic clock starting at 0; random fixed to 0.5 (SPEC-150 section 11 full jitter: waits 250/500/1000/2000 ms); 429 on every invocation with Retry-After absent, 3, 1, 40, 1000000, 40 with surrounding spaces, HTTP-dates 3 s and 40 s after a synthetic response Date header, an HTTP-date 3 s after the epoch with no Date header, RFC 850 and asctime dates (including a space-padded day and a two-digit year 94 against a 2026 Date), and the malformed values soon, -5, 1.5, an HTTP-date without GMT, 31 Feb and hour 25; error_response 400 with code rate_limit on every invocation; unparseable_error 429 with a text body and Retry-After 3, and with an empty body and Retry-After 40; a logger whose retry.attempted line advances the clock 1500 ms when the retry is due at 29000 ms; a logger whose retry.scheduled line advances the clock 2000 ms after Retry-After 29",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -38152,6 +38152,7 @@
         "Retry-After 1000000 and \" 40 \" (surrounding spaces) also exceed the budget: 1 invocation, TEMPORARY_FAILURE (STRIPE_RATE_LIMITED), one recorded request",
         "A 429 whose body is not JSON is still classified by its received status and Retry-After: Retry-After 3 gives starts 0/3000/6000/9000/12000 and TEMPORARY_FAILURE (STRIPE_RATE_LIMITED); an empty body with Retry-After 40 ends after 1 invocation",
         "The remaining budget is re-read just before sending, after the retry.attempted log: when logging leaves no budget, no invocation is sent (1 invocation, 1 transport call, TEMPORARY_FAILURE)",
+        "The wait is re-checked against the budget after the retry.scheduled log: when logging leaves too little budget, no sleep starts (1 invocation, no sleeps, TEMPORARY_FAILURE)",
         "If the clock read at the top of the loop after a sleep leaves under 1 ms of budget, no further invocation is sent: transport calls = recorded requests = invocations, reliability.retry.attempted count = invocations - 1, TEMPORARY_FAILURE"
       ],
       "expected_db_postconditions": [],
