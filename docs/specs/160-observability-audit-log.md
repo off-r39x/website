@@ -227,6 +227,7 @@ Applicationコードは各layerで自由文を出すのではなく、本書のe
 
 - API: `SPEC-110` の `API-*` Operation IDをexactに使用する。
 - Resend Admin API: `SPEC-120` が定義した `API-ADM-EML-*` を使用する。
+- Resend Webhook: `SPEC-120` が定義した `API-WHK-EML-001` を使用する。
 - 非HTTP内部処理は次のbounded internal keyだけを使用する。
 
 ```text
@@ -691,8 +692,8 @@ The following application event names are canonical minimum emission points for 
 | `business_profile` | Business Profile resolution（`SPEC-140` §15 手順5） | §24 の `BUSINESS_PROFILE_UNRESOLVED`、`BUSINESS_PROFILE_INCONSISTENT`。Profile未解決を `409 STATE_CONFLICT` で返すOperation（`SPEC-110` `API-PUR-ELG-001`）でも本値とする |
 | `authorization` | owner relation、current Role Assignment、Capability（`SPEC-140` §15 手順6、`SEC-AZ-*`、`SEC-AUTH-015`） | §24 の `ROLE_RESOLUTION_UNAVAILABLE`、`AUTHORIZATION_DENIED`、`CAPABILITY_DENIED`、`OWNERSHIP_MISMATCH`（owner-safe `404` を含む） |
 | `request_origin` | Origin / Fetch Metadata、CORS preflight、Host header（`SPEC-140` §24、§29.2、§30、`SEC-API-004`〜`SEC-API-008`、`SEC-WEB-015`） | Originの欠落・不一致、許可しない `Sec-Fetch-Site`、許可しないpreflightのorigin / method / header、configured canonical host以外のHost |
-| `rate_limit` | 共有rate limit（`SPEC-140` Part XIII、`SEC-ABU-019`） | `store_unavailable`（§24.1）と、Client IPを導出できない `503`（`SPEC-140` `SEC-API-031`。§24.1）。`rejected`（`429`）は `ratelimit.decision.completed` だけで観測し、本eventを出さない |
-| `webhook_signature` | Provider Webhookのsignature、timestamp tolerance、livemode（`SPEC-140` §31、§49、§50、§64、`SEC-PAY-005`〜`SEC-PAY-007`、`SEC-PAY-012`、`SEC-EML-012`〜`SEC-EML-015`） | signatureの欠落・不正（`400 WEBHOOK_SIGNATURE_INVALID`）、tolerance外、Production configurationと一致しない `livemode` |
+| `rate_limit` | 共有rate limit（`SPEC-140` Part XIII、`SEC-ABU-019`） | `store_unavailable`（§24.1）と、Client IPを導出できない `503`（`SPEC-140` `SEC-API-031`。§24.1）と、request処理中にrate limitの構成（`SPEC-140` `SEC-ABU-010`）が欠けている場合の `503`（`SPEC-140` `SEC-ABU-031`）。`rejected`（`429`）は `ratelimit.decision.completed` だけで観測し、本eventを出さない |
+| `webhook_signature` | Provider Webhookのsignature、timestamp tolerance、livemode（`SPEC-140` §31、§49、§50、§64、`SEC-PAY-005`〜`SEC-PAY-007`、`SEC-PAY-012`、`SEC-EML-012`〜`SEC-EML-015`） | signatureの欠落・不正（`400 WEBHOOK_SIGNATURE_INVALID`）、tolerance外、Production configurationと一致しない `livemode`。signatureの欠落・不正とtolerance外は §30.1 の集約に従う（`OBS-SEC-012`） |
 | `qr_key` | QR keyとprotected token material（`SPEC-140` §55〜§57、`SEC-QR-006`、`SEC-QR-010`） | QR key unavailable、AEAD authentication failure、key rotation未完了によるQR display / rotation / scanのFail Closed |
 | `security_configuration` | Security Configuration validation（`SPEC-140` §85、`SEC-ERR-005`、`SEC-DB-005`） | startup / readinessでの設定不正、required Secretの欠落、Browser / Data API向けroleのprivilege不備等によるnot Ready |
 
@@ -706,11 +707,13 @@ The following application event names are canonical minimum emission points for 
 
 **OBS-SEC-011:** `security.fail_closed.triggered` の `operation_id` とmetric `r39x_security_fail_closed_total` の `operation` labelは同じ値とし、次のとおり決める。
 
-1. `SPEC-110` のOperation IDまたは §9.1 の既存のinternal key（Worker、Reconciliation等）を持つoperationでは、その値とする。
+1. §9.1 のOperation ID（`SPEC-110` の `API-*`、`SPEC-120` の `API-ADM-EML-*` と `API-WHK-EML-001`）または §9.1 の既存のinternal key（Worker、Reconciliation等）を持つoperationでは、その値とする。
 2. 一致するAPI Operationを持たないHTTP request（未一致path、未対応method。例: Client IPを導出できない `503`、rate limit storeの `store_unavailable`、Originの拒否）では、`HTTP.UNMATCHED_ROUTE` とする。
 3. process起動時のSecurity Configuration validation（API、Worker）の失敗では `STARTUP.SECURITY_CONFIGURATION`、readinessのsecurity項目の失敗では `READINESS.SECURITY_CONFIGURATION` とする。
 
 `operation` labelを省略したり、空文字列・`unknown` 等の上記以外の値を使ったりしない。
+
+**OBS-SEC-012:** `control_category=webhook_signature` の本eventのうち、signatureの欠落・不正とtimestamp tolerance外による拒否は、§30.1 の集約に従う。providerと拒否理由ごとの §30.1 の集約bucketで、最初の20件だけ個別の本eventを出力し、それを超えた拒否は個別に出力せず、§30.1 の `webhook.<provider>.rejection_aggregate` の `rejected_count` に含める。metric `r39x_security_fail_closed_total` は、個別の本eventを省いた拒否も含めて全件を数える（§30.1 の4。aggregationでありsamplingではない）。Production configurationと一致しない `livemode` は、signature検証が成功した後の構成の不一致であり、§30.1 の集約の対象外として毎回本eventを出力する（`OBS-WHK-004`）。
 
 §22.2 にない値を出力してはならない。新しいSecurity Controlの観測が必要な場合は、本節の改訂を先に行う。Last Administrator protection（§24 `OBS-AUTH-004`）は専用event `authorization.last_admin_protection.triggered` で観測し、本eventの対象に含めない。
 
@@ -2150,7 +2153,7 @@ Implementation MUST satisfy all of the following.
 70. No unresolved implementation-choice placeholder remains in the normative contract.
 71. `consistency_review.lifecycle.changed` carries `review_lifecycle_action` (`OPEN`/`RECURRENCE`/`DEDUPE`/`RESOLVE`) with the level, result, failure class, Case reference and actor of `OBS-REC-005`〜`OBS-REC-008`; it is emitted only after the Case transaction's COMMIT is confirmed (or, for a convergence aborted by the `UNIQUE(dedupe_key)` conflict `23505` for any reason code, including `REL-AUTH-009`, after the existing Case is re-read under `REL-DB-002`), never for an unknown COMMIT or an attempt that is rolled back and retried, and never contains a raw Auth Subject, a `dedupe_key` or its fingerprint, the Case `details` or an Internal ID. The `REL-AUTH-009` path that retries to `200`/`201` emits no dedicated event (`OBS-REC-009`).
 72. A purchase start Operation other than `API-PUR-ELG-001` whose Transaction A result is an Order (created, replay or convergence on an existing Order) attempts to emit exactly one `payment.order.purchase_started` per request after Transaction A commits (or ends without a write) and before any later step, with `target_type=ORDER`, the Order Public Reference, `business_cause_ref` = the Order's `purchase_cause_key`, the request's `request_id` / `operation_id` / `operation_execution_id`, the resolved actor, `is_retry=false` and `purchase_start_outcome` (`CREATED` / `REPLAY` / `CONVERGED`) decided from that request's Transaction A result (`OBS-PAY-006`〜`OBS-PAY-009`); `purchase_start_outcome` appears on no other event; it emits none for any other result (including a Cart `item_failures` rejection), carries no Checkout Attempt, Session ID, Checkout URL, item, quantity, amount, Idempotency-Key value, key digest or request digest, and a failure to write it changes neither the response nor the Checkout start.
-73. Every `security.fail_closed.triggered` carries exactly one `control_category` from §22.2, assigned by `OBS-SEC-010`, and `r39x_security_fail_closed_total` uses the same value as its `control` label. Its `operation_id` and the metric's `operation` label are the same Operation ID or §9.1 internal key, assigned by `OBS-SEC-011`.
+73. Every `security.fail_closed.triggered` carries exactly one `control_category` from §22.2, assigned by `OBS-SEC-010`, and `r39x_security_fail_closed_total` uses the same value as its `control` label. Its `operation_id` and the metric's `operation` label are the same Operation ID or §9.1 internal key, assigned by `OBS-SEC-011`. Signature and timestamp rejections follow the §30.1 aggregation while the metric still counts every rejection (`OBS-SEC-012`).
 
 ---
 
@@ -2177,7 +2180,7 @@ Canonical化済みのRecovery command（`API-ADM-REC-003〜007`）は、本書�
 - 理由: PR #109（`API-PUR-ELG-001`）のレビューで、Profile未解決の `409` を含むAuthentication / Authorizationの拒否のlogにcontrol categoryがないと指摘された。値が仕様にないため、実装は値を推測できなかった。§56.10 の調査（control categoryの特定）と、§40 のbounded labelを成立させるには、有限の値が必要である。
 - 変更しない場合の影響: 実装ごとに異なる文字列がlogとmetric labelに入り、§40 のcardinality boundaryと §56.10 の調査要件を満たせない。Authentication / Authorizationの拒否は、metricでどの手順の拒否かを区別できない。
 - 影響を受ける可能性がある仕様書: SPEC-140（Security Controlの定義元。意味を変えないため改訂しない）、SPEC-110（`API-PUR-ELG-001` の `409`。応答を変えないため改訂しない）、SPEC-170（試験。実装PRでTest Caseを追加する）
-- 反映: 本改訂（v2.7.0）で §9.1（internal key `HTTP.UNMATCHED_ROUTE`、`STARTUP.SECURITY_CONFIGURATION`、`READINESS.SECURITY_CONFIGURATION`）、§22（field名）、§22.2（registry、`OBS-SEC-010`、`OBS-SEC-011`）、§24.1（`rate_limit` の記述と、Client IPを導出できない `503` でも本eventを出力すること）、§40（`control` labelの参照先）、§56.10、§59 の73を変更・追加した。§22.1（UCR-160-002）とUCR-160-003（v2.6.0、§59 の72）の後に置くため、節番号を §22.2、§59 の項目を73、版を2.7.0とした。新しい拒否条件、HTTP status、error code、Domain State、API、Capabilityは追加しない。Authentication / Authorizationを手順ごとの4値に分けること、依存先の障害を評価を完了できなかった最初の手順に帰属させること、Webhook等を含む全Security Controlを対象にすること、Client IPを導出できない `503`（`SPEC-140` `SEC-API-031`）を `rate_limit` として本eventの対象にすること（改訂前の §24.1 は `ratelimit.decision.completed` だけを出力するとしていた）、Operation IDを持たない失敗のmetric `operation` labelに §9.1 のinternal keyを追加して使うこと（改訂前は §42 が `operation` labelを要求する一方、未一致のHTTP requestと起動時・readinessの失敗に使える値がなかった）は、利用者の判断による。
+- 反映: 本改訂（v2.7.0）で §9.1（internal key `HTTP.UNMATCHED_ROUTE`、`STARTUP.SECURITY_CONFIGURATION`、`READINESS.SECURITY_CONFIGURATION`）、§22（field名）、§22.2（registry、`OBS-SEC-010`〜`OBS-SEC-012`）、§24.1（`rate_limit` の記述と、Client IPを導出できない `503` でも本eventを出力すること）、§40（`control` labelの参照先）、§56.10、§59 の73を変更・追加した。§22.1（UCR-160-002）とUCR-160-003（v2.6.0、§59 の72）の後に置くため、節番号を §22.2、§59 の項目を73、版を2.7.0とした。新しい拒否条件、HTTP status、error code、Domain State、API、Capabilityは追加しない。Authentication / Authorizationを手順ごとの4値に分けること、依存先の障害を評価を完了できなかった最初の手順に帰属させること、Webhook等を含む全Security Controlを対象にすること、Client IPを導出できない `503`（`SPEC-140` `SEC-API-031`）を `rate_limit` として本eventの対象にすること（改訂前の §24.1 は `ratelimit.decision.completed` だけを出力するとしていた）、Operation IDを持たない失敗のmetric `operation` labelに §9.1 のinternal keyを追加して使うこと（改訂前は §42 が `operation` labelを要求する一方、未一致のHTTP requestと起動時・readinessの失敗に使える値がなかった）、Webhookのsignature・timestampの拒否に §30.1 の集約を適用し、metricでは全件を数えること、request処理中にrate limitの構成が欠けている場合の `503`（`SPEC-140` `SEC-ABU-031`）を `rate_limit` として本eventの対象にすることは、利用者の判断による。
 
 ### UCR-160-003 — INCORPORATED（v2.6.0）
 
