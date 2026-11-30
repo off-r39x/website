@@ -43,6 +43,13 @@ export type FaultSpec =
       readonly code?: string;
       readonly message?: string;
     }
+  /** Answers `status` with a raw body that is not a Stripe JSON error (empty, text, HTML), creating no Session. */
+  | {
+      readonly point: "unparseable_error";
+      readonly status: number;
+      readonly body: string;
+      readonly headers?: HeaderMap;
+    }
   /** The Session is created, but the 200 body is rewritten by `mutate` (it may delete or replace properties). */
   | {
       readonly point: "malformed_success";
@@ -278,6 +285,14 @@ export function createStripeDouble(options: StripeDoubleOptions = {}) {
             {},
             fault.code,
           );
+        case "unparseable_error":
+          record(false);
+          return {
+            kind: "response",
+            status: fault.status,
+            headers: { "content-type": "text/plain", ...(fault.headers ?? {}) },
+            body: fault.body,
+          };
         case "latency":
           await (fault.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms))))(
             fault.ms,

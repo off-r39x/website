@@ -139,6 +139,12 @@ describe("PR-L1-3a createCheckoutSession possibly-reached failures", () => {
     ["status_5xx", { point: "status_5xx", status: 502 }, "STRIPE_SERVER_ERROR", 5],
     ["status_408", { point: "status_408" }, "STRIPE_REQUEST_TIMEOUT", 5],
     ["status_409_in_use", { point: "status_409_in_use" }, "STRIPE_IDEMPOTENCY_IN_USE", 5],
+    [
+      "unparseable 503 body",
+      { point: "unparseable_error", status: 503, body: "<html>Service Unavailable</html>" },
+      "STRIPE_SERVER_ERROR",
+      5,
+    ],
   ] as const;
   for (const [name, fault, errorCode, recorded] of cases) {
     it(`TC-REL-PAY-003-001 ${name} on every invocation ends UNKNOWN_RESULT (${errorCode}) and never creates a second Session`, async () => {
@@ -390,6 +396,62 @@ describe("PR-L1-3a createCheckoutSession rate limiting", () => {
     expect(harness.double.sessionsCreated).toBe(0);
   });
 
+  it("TC-REL-RTY-008-001 when logging the retry attempt uses up the budget, the remaining time is re-read before sending and no invocation is sent after thirty seconds", async () => {
+    let offset = 0;
+    const harness = createHarness({
+      withLogger: true,
+      now: () => Date.now() + offset,
+      // The retry is due at 29000 ms with 1000 ms left; writing the attempt log takes 1500 ms.
+      onLog: (line) => {
+        if (line.includes('"reliability.retry.attempted"')) offset += 1500;
+      },
+    });
+    harness.double.inject({ point: "rate_limited_429", retryAfter: "29" }, "always");
+    const { result } = await run(vi, harness, validRequest());
+    expect(result).toMatchObject({
+      kind: "TEMPORARY_FAILURE",
+      errorCode: "STRIPE_RATE_LIMITED",
+      invocations: 1,
+    });
+    expect(harness.transport.calls).toBe(1);
+    expect(harness.double.requests).toHaveLength(1);
+  });
+
+  it("TC-REL-RTY-008-001 a 429 whose body is not JSON still uses its status and Retry-After: starts 0 / 3000 / 6000 / 9000 / 12000, TEMPORARY_FAILURE", async () => {
+    const harness = createHarness();
+    harness.double.inject(
+      {
+        point: "unparseable_error",
+        status: 429,
+        body: "Too Many Requests",
+        headers: { "retry-after": "3" },
+      },
+      "always",
+    );
+    const { result } = await run(vi, harness, validRequest());
+    expect(result).toMatchObject({
+      kind: "TEMPORARY_FAILURE",
+      errorCode: "STRIPE_RATE_LIMITED",
+      invocations: 5,
+    });
+    expect(invocationStarts(harness)).toEqual([0, 3000, 6000, 9000, 12000]);
+  });
+
+  it("TC-REL-RTY-008-001 a 429 with an empty body and Retry-After 40 exceeds the thirty second budget: one invocation, TEMPORARY_FAILURE", async () => {
+    const harness = createHarness();
+    harness.double.inject(
+      { point: "unparseable_error", status: 429, body: "", headers: { "retry-after": "40" } },
+      "always",
+    );
+    const { result } = await run(vi, harness, validRequest());
+    expect(result).toMatchObject({
+      kind: "TEMPORARY_FAILURE",
+      errorCode: "STRIPE_RATE_LIMITED",
+      invocations: 1,
+    });
+    expect(harness.transport.calls).toBe(1);
+  });
+
   it("TC-REL-RTY-008-001 a 400 with code rate_limit is NOT_ACCEPTED like a 429: retried, ending TEMPORARY_FAILURE (STRIPE_RATE_LIMITED)", async () => {
     const harness = createHarness();
     harness.double.inject(
@@ -523,6 +585,23 @@ describe("PR-L1-3a createCheckoutSession invalid success responses", () => {
     it(`TC-REL-GEN-008-002 a 200 with ${name} is UNKNOWN_RESULT (STRIPE_INVALID_RESPONSE) and is not retried`, async () => {
       const harness = createHarness();
       harness.double.inject({ point: "malformed_success", mutate }, "always");
+      const { result } = await run(vi, harness, validRequest());
+      expect(result).toMatchObject({
+        kind: "UNKNOWN_RESULT",
+        errorCode: "STRIPE_INVALID_RESPONSE",
+        invocations: 1,
+      });
+      expect(harness.transport.calls).toBe(1);
+    });
+  }
+
+  for (const [status, body] of [
+    [400, "Bad Request"],
+    [404, ""],
+  ] as const) {
+    it(`TC-REL-GEN-008-002 a ${status} whose body is not a Stripe JSON error is UNKNOWN_RESULT (STRIPE_INVALID_RESPONSE), not BLOCKED, and is not retried`, async () => {
+      const harness = createHarness();
+      harness.double.inject({ point: "unparseable_error", status, body }, "always");
       const { result } = await run(vi, harness, validRequest());
       expect(result).toMatchObject({
         kind: "UNKNOWN_RESULT",

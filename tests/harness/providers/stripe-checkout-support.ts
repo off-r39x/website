@@ -74,6 +74,8 @@ export interface HarnessOptions {
   readonly now?: () => number;
   readonly sleep?: (ms: number) => Promise<void>;
   readonly withLogger?: boolean;
+  /** Called with each log line as it is written (for example to move a virtual clock while logging). */
+  readonly onLog?: (line: string) => void;
 }
 
 /**
@@ -114,6 +116,7 @@ export function createHarness(options: HarnessOptions = {}): Harness {
           { service: "API", environment: "test", actor_type: "SYSTEM_WORKER" },
           (line) => {
             logLines.push(line);
+            options.onLog?.(line);
           },
         )
       : undefined;

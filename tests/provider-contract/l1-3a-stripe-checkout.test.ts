@@ -4,6 +4,7 @@
 // A dedicated test-mode Sandbox key only. A missing or non-test key FAILS (never skips); the value is never printed.
 import { randomUUID } from "node:crypto";
 import { expect, it } from "vitest";
+import { client } from "../../packages/providers/stripe/src/client.ts";
 import { createStripeCheckoutCreator } from "../../packages/providers/stripe/src/index.ts";
 
 const KEY_VARIABLE = "PROVIDER_CONTRACT_STRIPE_SECRET_KEY";
@@ -16,8 +17,9 @@ function requireTestKey(): string {
   return value;
 }
 
-it("TC-INF-PRV-002-001 creates a test-mode Checkout Session, replays the same key to the same Session and rejects a changed payload under the same key", async () => {
-  const creator = createStripeCheckoutCreator(requireTestKey(), "test");
+it("TC-INF-PRV-002-001 creates a test-mode Checkout Session that offers card, replays the same key to the same Session and rejects a changed payload under the same key", async () => {
+  const key = requireTestKey();
+  const creator = createStripeCheckoutCreator(key, "test");
   const nowSeconds = () => Math.floor(Date.now() / 1000);
   const base = {
     idempotencyKey: `l1-3a-contract-${randomUUID()}`,
@@ -36,6 +38,9 @@ it("TC-INF-PRV-002-001 creates a test-mode Checkout Session, replays the same ke
   expect(first.livemode).toBe(false);
   expect(first.amountTotal).toBe(1000);
   expect(first.currency).toBe("JPY");
+  // Stripe drops allowed_payment_method_types this account cannot use; the resolved list must be card alone.
+  const created = await client(key).checkout.sessions.retrieve(first.sessionId);
+  expect(created.payment_method_types).toEqual(["card"]);
 
   const replay = await creator.createCheckoutSession(base);
   expect(replay.kind).toBe("SUCCEEDED");
