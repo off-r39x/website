@@ -283,6 +283,27 @@ describe("PR-L1-3a createCheckoutSession rate limiting", () => {
     expect(invocationStarts(harness)).toEqual([0, 3000, 6000, 9000, 12000]);
   });
 
+  for (const [form, retryAfter] of [
+    ["an HTTP-date", "Wed, 21 Oct 2026 07:28:25 GMT"],
+    ["delta-seconds", "25"],
+  ] as const) {
+    it(`TC-REL-RTY-008-001 ${form} Retry-After 25 s is counted from the headers, not from the end of a body that took 9 s: the retry starts at 25000`, async () => {
+      const harness = createHarness();
+      harness.double.inject(
+        {
+          point: "rate_limited_429",
+          retryAfter,
+          headers: { date: "Wed, 21 Oct 2026 07:28:00 GMT" },
+          bodyDelayMs: 9000,
+        },
+        1,
+      );
+      const { result } = await run(vi, harness, validRequest());
+      expect(result).toMatchObject({ kind: "SUCCEEDED", invocations: 2 });
+      expect(invocationStarts(harness)).toEqual([0, 25000]);
+    });
+  }
+
   it("TC-REL-RTY-008-001 without a response Date header an HTTP-date Retry-After is measured against the wall clock; once it has passed, the backoff alone applies", async () => {
     const harness = createHarness();
     // Fake Date starts at the epoch, so this date is 3 s after the first response and in the past afterwards.
@@ -883,6 +904,26 @@ describe("PR-L1-3a createCheckoutSession invalid success responses", () => {
     expect(harness.transport.calls).toBe(1);
   });
 
+  it('TC-REL-GEN-008-002 a 200 whose body is {"error":true} (the SDK fails with a plain TypeError) is UNKNOWN_RESULT (STRIPE_INVALID_RESPONSE) and is not retried', async () => {
+    const harness = createHarness();
+    harness.double.inject(
+      {
+        point: "unparseable_error",
+        status: 200,
+        body: '{"error":true}',
+        headers: { "content-type": "application/json" },
+      },
+      "always",
+    );
+    const { result } = await run(vi, harness, validRequest());
+    expect(result).toMatchObject({
+      kind: "UNKNOWN_RESULT",
+      errorCode: "STRIPE_INVALID_RESPONSE",
+      invocations: 1,
+    });
+    expect(harness.transport.calls).toBe(1);
+  });
+
   for (const [name, error] of [
     [
       "an idempotency_key_in_use error",
@@ -1129,6 +1170,15 @@ describe("PR-L1-3a createCheckoutSession error responses that arrive at the dead
         point: "unparseable_error",
         status: 200,
         body: '{"id":"cs_test_truncated',
+        headers: { "content-type": "application/json" },
+      },
+    ],
+    [
+      'a 200 whose body is {"error":true}',
+      {
+        point: "unparseable_error",
+        status: 200,
+        body: '{"error":true}',
         headers: { "content-type": "application/json" },
       },
     ],

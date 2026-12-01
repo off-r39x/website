@@ -29,6 +29,8 @@ export type FaultSpec =
       readonly message?: string;
       /** Extra response headers, e.g. a synthetic `date` for an HTTP-date Retry-After. */
       readonly headers?: HeaderMap;
+      /** asFetch only: the headers arrive at once, the body this many ms later. */
+      readonly bodyDelayMs?: number;
     }
   | {
       readonly point: "definitive_4xx";
@@ -91,6 +93,7 @@ export type DoubleResponse =
       readonly status: number;
       readonly headers: HeaderMap;
       readonly body: string;
+      readonly bodyDelayMs?: number;
     }
   | { readonly kind: "reset" }
   | { readonly kind: "hang"; readonly honorAbort: boolean }
@@ -282,10 +285,13 @@ export function createStripeDouble(options: StripeDoubleOptions = {}) {
           );
         case "rate_limited_429":
           record(false);
-          return errorResponse(429, "rate_limit_error", fault.message ?? "Synthetic rate limit", {
-            ...(fault.headers ?? {}),
-            ...(fault.retryAfter === undefined ? {} : { "retry-after": fault.retryAfter }),
-          });
+          return {
+            ...errorResponse(429, "rate_limit_error", fault.message ?? "Synthetic rate limit", {
+              ...(fault.headers ?? {}),
+              ...(fault.retryAfter === undefined ? {} : { "retry-after": fault.retryAfter }),
+            }),
+            ...(fault.bodyDelayMs === undefined ? {} : { bodyDelayMs: fault.bodyDelayMs }),
+          };
         case "definitive_4xx": {
           record(false);
           // Stripe's documented v1 types: authentication failures (401/403) are invalid_request_error too.
@@ -373,7 +379,13 @@ export function createStripeDouble(options: StripeDoubleOptions = {}) {
         method: init?.method ?? "GET",
         path: url.pathname,
         headers: headerRecord(init),
-        body: typeof init?.body === "string" ? init.body : "",
+        // The adapter may hand fetch a stream body (no implicit 421 re-send); read it like a socket would.
+        body:
+          typeof init?.body === "string"
+            ? init.body
+            : init?.body
+              ? await new Response(init.body).text()
+              : "",
       });
       if (outcome.kind === "reset") throw new TypeError("fetch failed");
       if (outcome.kind === "hang") {
@@ -400,6 +412,18 @@ export function createStripeDouble(options: StripeDoubleOptions = {}) {
           },
         });
         return new Response(body, { status: outcome.status, headers: outcome.headers });
+      }
+      if (outcome.kind === "response" && outcome.bodyDelayMs !== undefined) {
+        const { bodyDelayMs, body: text } = outcome;
+        const delayed = new ReadableStream<Uint8Array>({
+          start(controller) {
+            setTimeout(() => {
+              controller.enqueue(new TextEncoder().encode(text));
+              controller.close();
+            }, bodyDelayMs);
+          },
+        });
+        return new Response(delayed, { status: outcome.status, headers: outcome.headers });
       }
       return new Response(outcome.body, { status: outcome.status, headers: outcome.headers });
     }) as typeof fetch;

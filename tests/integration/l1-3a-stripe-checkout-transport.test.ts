@@ -85,3 +85,35 @@ it("TC-REL-RTY-006-002 a 307 over real HTTP is not followed: the POST is sent on
     await new Promise<void>((resolve, reject) => server.close((e) => (e ? reject(e) : resolve())));
   }
 }, 15000);
+
+it("TC-REL-RTY-006-002 a 421 over real HTTP is not re-sent by fetch: the POST is sent once and the result is UNKNOWN_RESULT, not a Session from an implicit retry", async () => {
+  const double = createStripeDouble();
+  // Node's fetch re-sends a POST whose body has a source on a new connection after a 421; the next answer would
+  // create a Session that the adapter counts as one invocation.
+  double.inject({ point: "unparseable_error", status: 421, body: "Misdirected" }, 1);
+  const server = createServer(double.asNodeHandler());
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  if (!address || typeof address === "string") throw new Error("Missing test listener");
+  const realFetch = globalThis.fetch;
+  vi.stubGlobal("fetch", (url: string, init: RequestInit) =>
+    realFetch(`http://127.0.0.1:${address.port}${new URL(url).pathname}`, init),
+  );
+  try {
+    const creator = createStripeCheckoutCreator(SYNTHETIC_SECRET, "test", undefined, undefined, {
+      random: () => 0,
+    });
+    const result = await creator.createCheckoutSession(validRequest());
+    expect(result).toMatchObject({
+      kind: "UNKNOWN_RESULT",
+      errorCode: "STRIPE_INVALID_RESPONSE",
+      invocations: 1,
+    });
+    expect(double.requests).toHaveLength(1);
+    expect(double.sessionsCreated).toBe(0);
+  } finally {
+    vi.unstubAllGlobals();
+    server.closeAllConnections();
+    await new Promise<void>((resolve, reject) => server.close((e) => (e ? reject(e) : resolve())));
+  }
+}, 15000);
