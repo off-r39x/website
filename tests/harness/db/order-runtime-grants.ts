@@ -75,7 +75,7 @@ export const ORDER_API_UNGRANTED_UPDATE_COLUMNS: Readonly<Record<string, readonl
   ],
 };
 
-/** Columns of each select-only table that must stay unreadable (42501): Stripe IDs, recipients, bodies, owners. */
+/** A named sample of ungranted columns per select-only table (Stripe IDs, recipients, bodies, owners). TC-SEC-DB-001-010 asserts they exist; the 42501 probes use every ungranted column, from liveUngrantedSelectColumns(). */
 export const ORDER_API_UNGRANTED_SELECT_COLUMNS: Readonly<Record<string, readonly string[]>> = {
   checkout_attempts: ["stripe_idempotency_key", "provider_request_started_at", "last_error_code"],
   entry_tickets: ["owner_profile_id", "state", "valid_from", "issued_at"],
