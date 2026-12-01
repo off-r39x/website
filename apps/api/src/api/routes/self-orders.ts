@@ -175,8 +175,12 @@ export function createEntryPurchaseRoutes(dependencies: SelfOrdersRouteDependenc
         if (result.kind === "database_unavailable")
           throw new ApiFailure("DATABASE_TEMPORARY_FAILURE");
         if (result.kind === "undeterminable") throw new ApiFailure("TEMPORARY_UNAVAILABLE");
-        // The Principal is resolved, so a missing Profile here is a consistency defect (500).
-        if (result.kind !== "ok") throw new Error("Profile missing after Principal");
+        // The Principal is resolved, so a missing Profile here is a consistency defect (500). SPEC-160 section 22.2:
+        // the Business Profile could not be resolved, so it is also one business_profile event (written by onError).
+        if (result.kind !== "ok")
+          throw new ApiFailure("INTERNAL_ERROR", {
+            cause: new AuthFailure("consistency", "business_profile"),
+          });
         return result.items.every((item) => item.purchasable);
       },
       referencesOf: (c) => ({ offering_ref: parse(c).offering_ref }),

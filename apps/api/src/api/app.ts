@@ -153,8 +153,9 @@ export function createApp(dependencies: AppDependencies) {
     }),
   );
   app.onError((error, c) => {
-    // An AuthFailure, or a 409 answered in its place for a Profile that could not be resolved (API-PUR-ELG-001
-    // STATE_CONFLICT, API-AUTH-003 CONSISTENCY_REVIEW_REQUIRED): SPEC-160 section 22, the control still refused.
+    // An AuthFailure, or an answer given in its place for a Profile that could not be resolved (API-PUR-ELG-001
+    // STATE_CONFLICT, API-AUTH-003 CONSISTENCY_REVIEW_REQUIRED, the 500 INTERNAL_ERROR of a guarded Profile that a
+    // later read cannot find): SPEC-160 section 22, the control still refused.
     const refusal =
       error instanceof AuthFailure
         ? error
