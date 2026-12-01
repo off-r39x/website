@@ -3,8 +3,7 @@
 // section 15) and the Operation of the request (OBS-SEC-011). One refusal is one event, whose `operation_execution_id`
 // is the one of the same request's http.request.completed. The answers (status, error code) and the event's
 // error_code / failure_class are those of today: only control_category (and, where it was missing, operation_id) is new.
-// Not covered (decision pending, UCR-160-004 (1) (2)): `/auth/*` requests and a directory with no row for the
-// Auth Subject. createApp with the in-memory rate limit and stub Principal rows; synthetic data only.
+// `/auth/*` requests are covered by the rate limit and origin tests (HTTP.UNMATCHED_ROUTE). createApp with the in-memory rate limit and stub Principal rows; synthetic data only.
 //
 // Written before the implementation: every `control_category` assertion fails until PR-A C3 to C5.
 import { describe, expect, it } from "vitest";
@@ -117,6 +116,17 @@ const CASES: Case[] = [
     code: "DATABASE_TEMPORARY_FAILURE",
     control: "email_verification",
     failureClass: "TEMPORARY_FAILURE",
+    operation: "API-AUTH-002",
+  },
+  {
+    // PR #126 review: step 3 judges whether the Identity exists (SPEC-110 section 24.1; UCR-160-004 (2)).
+    label: "no directory row for the Auth Subject (step 3)",
+    request: get(PROFILE),
+    options: { principal: () => ({ directory: null, profile: null, roles: [] }) },
+    status: 401,
+    code: "AUTHENTICATION_REQUIRED",
+    control: "email_verification",
+    failureClass: "SECURITY_FAILURE",
     operation: "API-AUTH-002",
   },
   {

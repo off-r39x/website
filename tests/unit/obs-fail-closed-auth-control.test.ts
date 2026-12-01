@@ -3,12 +3,13 @@
 // `control` next to its `kind`; `kind` (and so the HTTP answer) is unchanged. The attribution:
 //   - authentication: token verification and the Auth Subject (step 2 / 4), including a JWKS / Auth service failure;
 //   - email_verification: the one directory read (step 3): a failed read (OBS-SEC-010 clause 2: the first step that
-//     could not be evaluated, SPEC-110 section 24.1), a directory row that disagrees, the Email not verified;
+//     could not be evaluated, SPEC-110 section 24.1), no directory row for the Auth Subject (step 3 judges whether
+//     the Identity exists, SPEC-110 section 24.1; UCR-160-004 (2), decision of the user), a directory row that
+//     disagrees, the Email not verified;
 //   - business_profile: the Profile (step 5): missing, another subject's, a public reference that is not a UUID, a
 //     provisioning row that holds a Role but no Profile;
 //   - authorization: a Role value that is not STAFF / ADMINISTRATOR (the current Role Assignment, step 6).
 // A row that is wrong in both the Profile and the Role is a Profile failure: the Profile is decided first.
-// Not covered (decision pending, UCR-160-004 (2)): the directory has no row for the Auth Subject.
 // Written before the implementation: `AuthFailure.control` does not exist yet, so this file does not type-check
 // until packages/auth adds it (an intended failure); at run time every `control` assertion fails with undefined.
 // Synthetic data only; no I/O.
@@ -138,6 +139,22 @@ describe("TC-OBS-SEC-010-002 resolvePrincipal: the control of each refusal (OBS-
     expect(failure.control).toBe("email_verification");
   });
 
+  // PR #126 review: step 3 judges whether the Identity exists (SPEC-110 section 24.1), so a directory with no row for
+  // the Auth Subject is refused by the Email verified check; the answer (unauthenticated, 401) is unchanged.
+  it.each([
+    ["with the Email check", { requireVerifiedEmail: true }],
+    ["without the Email check", {}],
+  ] as const)(
+    "TC-OBS-SEC-010-002 no directory row for the Auth Subject (%s) is unauthenticated / email_verification",
+    async (_label, options) => {
+      const failure = await failureOf(() =>
+        resolvePrincipal(IDENTITY, storeOf({ directory: null, profile: null, roles: [] }), options),
+      );
+      expect(failure.kind).toBe("unauthenticated");
+      expect(failure.control).toBe("email_verification");
+    },
+  );
+
   it.each(CASES)("TC-OBS-SEC-010-002 %s", async (_label, row, kind, control) => {
     const failure = await failureOf(() =>
       resolvePrincipal(IDENTITY, storeOf(row), { requireVerifiedEmail: true }),
@@ -197,6 +214,13 @@ describe("TC-OBS-SEC-010-002 resolveProvisioningPrincipal shares the attribution
       ),
     );
     expect([mismatch.kind, mismatch.control]).toEqual(["consistency", "email_verification"]);
+    const absent = await failureOf(() =>
+      resolveProvisioningPrincipal(
+        IDENTITY,
+        storeOf({ directory: null, profile: null, roles: [] }),
+      ),
+    );
+    expect([absent.kind, absent.control]).toEqual(["unauthenticated", "email_verification"]);
   });
 
   it("TC-OBS-SEC-010-002 a wrong Profile or a wrong Role is attributed as for resolvePrincipal", async () => {
