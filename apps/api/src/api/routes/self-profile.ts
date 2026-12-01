@@ -8,6 +8,7 @@ import {
   updateCurrentProfileRequestSchema,
 } from "@off-r39x/api-contract";
 import {
+  AuthFailure,
   type Capability,
   capabilities,
   hasCapability,
@@ -130,7 +131,11 @@ export function createSelfProfileRoutes(dependencies: SelfProfileRouteDependenci
         // here, once. SPEC-110 §49: the Case reference and the reason are not returned.
         if (result.kind === "consistency_review_required") {
           emitReviewLifecycle(c, result.review);
-          throw new ApiFailure("CONSISTENCY_REVIEW_REQUIRED");
+          // SPEC-160 section 22.2: the Business Profile could not be resolved, so the refusal is also one
+          // security.fail_closed.triggered of the business_profile control (written by onError); the answer is unchanged.
+          throw new ApiFailure("CONSISTENCY_REVIEW_REQUIRED", {
+            cause: new AuthFailure("consistency", "business_profile"),
+          });
         }
         // SPEC-110 §51: an unknown commit result is never reported as a success.
         throw new ApiFailure("DATABASE_TEMPORARY_FAILURE");
