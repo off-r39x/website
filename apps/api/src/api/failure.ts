@@ -2,6 +2,7 @@ import type { Principal } from "@off-r39x/auth";
 import type { createLogger } from "@off-r39x/observability";
 import type { RouteClassId } from "@off-r39x/security";
 import type { TransportIdempotencyInput } from "./middleware/idempotency.ts";
+import type { RouteClassification } from "./routes.ts";
 import type { ErrorCode } from "./schemas/common.ts";
 
 export type ApiEnvironment = {
@@ -17,6 +18,11 @@ export type ApiEnvironment = {
     rateLimitClass: RouteClassId | undefined;
     /** Set when the request matched a registered route (an Operation may still be absent: `/auth/*`). */
     routeMatched: boolean | undefined;
+    /**
+     * The early classification of the request against the app's route registry: null when it matched no route,
+     * undefined when it did not run (a rig without it, or a path exempt from the rate limit). Read instead of matching again.
+     */
+    routeClassification: RouteClassification | null | undefined;
     clientIp: string | undefined;
     /** SEC-ABU-021 (1): stage 1 read the IP's guard counter at its limit (selects the signature budget). */
     guardSaturated: boolean | undefined;

@@ -62,6 +62,8 @@ export function logFailClosed(
 export function classifyEarly(c: AppContext, classify: RouteClassifier): void {
   if (isRateLimitExempt(c.req.method, c.req.path)) return;
   const route = classify(c.req.method, c.req.path);
+  // Kept, a miss included, so Stage 1 and the Cache-Control lookup do not match the route again.
+  c.set("routeClassification", route ?? null);
   if (!route) return;
   c.set("routeMatched", true);
   c.set("rateLimitClass", route.classId);

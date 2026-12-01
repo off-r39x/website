@@ -31,6 +31,7 @@ export function requestContextMiddleware(dependencies: {
     c.set("operationId", undefined);
     c.set("rateLimitClass", undefined);
     c.set("routeMatched", undefined);
+    c.set("routeClassification", undefined);
     c.set("clientIp", undefined);
     c.set("guardSaturated", undefined);
     c.set("verificationSlot", undefined);

@@ -223,8 +223,9 @@ export function createRateLimitStageOne(
       await next();
       return;
     }
-    const route = classify(method, path);
-    // The early classification (createApp) has already set these; a rig without it classifies here.
+    // The early classification (createApp) is reused, a miss included; a rig without it classifies here.
+    const early = c.get("routeClassification");
+    const route = early === undefined ? classify(method, path) : (early ?? undefined);
     if (route && !c.get("routeMatched")) {
       c.set("routeMatched", true);
       c.set("rateLimitClass", route.classId);
