@@ -38444,7 +38444,7 @@
       "expected_domain_postconditions": [
         "An API Operation ID with its operation_execution_id is written; without the execution id it is rejected",
         "Only a registered Operation ID is accepted (every SPEC-110 and SPEC-120 Operation ID of OPERATION_CLASS_ASSIGNMENT is written); a well-formed but unregistered one (API-PUB-999, API-ZZZ-001, API-AUTH-099, API-ADM-EML-999) is rejected",
-        "HTTP.UNMATCHED_ROUTE, STARTUP.SECURITY_CONFIGURATION and READINESS.SECURITY_CONFIGURATION are written on security.fail_closed.triggered without an operation_execution_id; an existing section 9.1 internal key (WORKER.EMAIL.DELIVERY) with its execution id is written",
+        "HTTP.UNMATCHED_ROUTE, STARTUP.SECURITY_CONFIGURATION and READINESS.SECURITY_CONFIGURATION are written on security.fail_closed.triggered without an operation_execution_id, and each of them with an operation_execution_id is rejected (they are not an operation execution; PR #126 review); an existing section 9.1 internal key (WORKER.EMAIL.DELIVERY) with its execution id is written",
         "Rejected with Invalid log record and nothing reaches the sink: unknown, an empty string, API, HTTP.SOMETHING, STARTUP.OTHER, a lower-case Operation ID, API- and a path as the operation_id of this event; each of the three internal keys on http.request.completed, ratelimit.decision.completed or auth.verification.completed, with or without an execution id",
         "Other events keep the rule that an operation_id needs an operation_execution_id"
       ],

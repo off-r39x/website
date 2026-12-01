@@ -224,6 +224,21 @@ describe("TC-OBS-SEC-011-001 operation_id of security.fail_closed.triggered (OBS
     },
   );
 
+  // PR #126 review: these keys are not an operation execution (plan Q4), so an execution id beside them would tie the
+  // event to an execution that does not exist; a caller that adds one is refused.
+  it.each(INTERNAL_KEYS)(
+    "TC-OBS-SEC-011-001 the internal key %s with an operation_execution_id is rejected on this event",
+    (key) => {
+      reject(
+        failClosed({
+          operation_id: key,
+          operation_execution_id: EXECUTION_ID,
+          control_category: "rate_limit",
+        }),
+      );
+    },
+  );
+
   it("TC-OBS-SEC-011-001 an existing section 9.1 internal key with its execution id is accepted on this event", () => {
     expect(accept(failClosed({ operation_id: "WORKER.EMAIL.DELIVERY" })).operation_id).toBe(
       "WORKER.EMAIL.DELIVERY",
