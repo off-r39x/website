@@ -328,7 +328,9 @@ async function decidePrincipal(
   }
   // SPEC-110 §24 step 3 (SPEC-110 §24.1, SPEC-060 §8.3, SEC-AUTH-003): the Identity and its verified
   // state come from the directory view, before the Business Profile (step 5) is looked at.
-  if (!row.directory) throw new AuthFailure("unauthenticated", "authentication");
+  // Step 3 judges whether the Identity exists (SPEC-110 §24.1), so its absence is refused by the Email verified check;
+  // the answer stays 401 AUTHENTICATION_REQUIRED (UCR-160-004 (2), decision of the user).
+  if (!row.directory) throw new AuthFailure("unauthenticated", "email_verification");
   if (
     row.directory.authSubject !== identity.subject ||
     typeof row.directory.emailVerified !== "boolean"
