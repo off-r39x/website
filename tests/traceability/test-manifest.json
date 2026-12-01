@@ -39722,7 +39722,8 @@
         "Rate limit not configured: a registered route writes one event with its Operation (an auth_form_proxy route keeps Connection: close and writes HTTP.UNMATCHED_ROUTE)",
         "A /auth/* route (no Operation ID) writes HTTP.UNMATCHED_ROUTE with no execution id for no Client IP, no rate limit and store_unavailable, and its completion log has no operation_id",
         "store_unavailable on an unmatched path writes HTTP.UNMATCHED_ROUTE and on a registered route its Operation; a Host refusal ends the request before the store is read; a rejection (429) writes no fail-closed event",
-        "The defensive 503s of the Stage 2 hooks (no Class ID, no Client IP), Stage 3 and the Webhook global rule each write one event; no IP, Subject or key reaches a log"
+        "The defensive 503s of the Stage 2 hooks (no Class ID, no Client IP), Stage 3 and the Webhook global rule each write one event; no IP, Subject or key reaches a log",
+        "The early classification of requestContextMiddleware is kept, a miss included: a matched and an unmatched request each call the route classifier once, Stage 1 keeps the Operation, and Cache-Control follows the early classification (private, no-store for API-PUR-ELG-001)"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],

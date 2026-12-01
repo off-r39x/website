@@ -13,6 +13,7 @@ import { randomUUID } from "node:crypto";
 import { type Handler, Hono } from "hono";
 import { describe, expect, it } from "vitest";
 import { type ApiEnvironment, ApiFailure } from "../../apps/api/src/api/app.ts";
+import { requestContextMiddleware } from "../../apps/api/src/api/middleware/request-context.ts";
 import {
   createPrincipalRateLimitHooks,
   createRateLimitMetricsObserver,
@@ -21,6 +22,7 @@ import {
   requireResourceRateLimit,
   requireWebhookGlobalRateLimit,
 } from "../../apps/api/src/api/rate-limit.ts";
+import type { RouteClassification } from "../../apps/api/src/api/routes.ts";
 import { AuthFailure } from "../../packages/auth/src/index.ts";
 import { createLogger, createRateLimitMetrics } from "../../packages/observability/src/index.ts";
 import { RATE_LIMIT_CLASS_IDS, type RouteClassId } from "../../packages/security/src/index.ts";
@@ -460,6 +462,52 @@ describe("TC-OBS-SEC-010-005 rate_limit: an undeterminable Client IP, a missing 
       );
       expect((await m.app.request("/buy/ok", {}, peer())).status).toBe(200);
       expect(m.failClosed()).toEqual([]);
+    });
+  });
+
+  // PR #126 review: the early classification (requestContextMiddleware) is kept, a miss included, and Stage 1 and the
+  // Cache-Control lookup reuse it instead of matching the route again.
+  describe("(f) Stage 1 and Cache-Control reuse the early classification", () => {
+    function counted(routes: Record<string, RouteClassification>) {
+      const calls: string[] = [];
+      const classify = (method: string, path: string) => {
+        calls.push(`${method} ${path}`);
+        return routes[path];
+      };
+      const trs = createTestRateLimit();
+      const app = new Hono<ApiEnvironment>();
+      app.use("*", requestContextMiddleware({ classify }));
+      app.use("*", createRateLimitStageOne({ rateLimit: trs.rateLimit, classify }));
+      app.get("/matched", (c) => c.json({ operation: c.get("operationId") ?? null }));
+      app.get("/eligibility-like", (c) => c.json({ operation: c.get("operationId") ?? null }));
+      return { app, calls };
+    }
+
+    it("TC-OBS-SEC-010-005 (f) a matched request is classified once, and Stage 1 keeps its Operation", async () => {
+      const r = counted({ "/matched": { classId: "public_read", operationId: "API-PUB-001" } });
+      const res = await r.app.request("/matched", {}, peer());
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ operation: "API-PUB-001" });
+      expect(r.calls).toEqual(["GET /matched"]);
+    });
+
+    it("TC-OBS-SEC-010-005 (f) an unmatched request is classified once too (the miss is kept)", async () => {
+      const r = counted({});
+      const res = await r.app.request("/nowhere", {}, peer());
+      expect(res.status).toBe(404);
+      expect(r.calls).toEqual(["GET /nowhere"]);
+    });
+
+    it("TC-OBS-SEC-010-005 (f) Cache-Control follows the early classification (an Operation answered private, no-store)", async () => {
+      const r = counted({
+        "/eligibility-like": { classId: "public_read", operationId: "API-PUR-ELG-001" },
+      });
+      const res = await r.app.request("/eligibility-like", {}, peer());
+      expect(res.status).toBe(200);
+      expect(res.headers.get("Cache-Control")).toBe("private, no-store");
+      expect(r.calls).toEqual(["GET /eligibility-like"]);
+      const miss = await r.app.request("/matched", {}, peer());
+      expect(miss.headers.get("Cache-Control")).toBe("no-store");
     });
   });
 });
