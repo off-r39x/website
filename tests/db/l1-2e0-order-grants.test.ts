@@ -12,6 +12,7 @@ import {
   expectedOrderColumnAcl,
   expectedOrderTableAclOthers,
   liveUngrantedSelectColumns,
+  liveUngrantedUpdateColumns,
   ORDER_API_SELECT_COLUMNS,
   ORDER_API_UNGRANTED_SELECT_COLUMNS,
   ORDER_API_UNGRANTED_UPDATE_COLUMNS,
@@ -536,11 +537,18 @@ describe("TC-SEC-DB-001-011 app_api_runtime can release an Order and read the ow
     });
   });
 
-  it("TC-SEC-DB-001-011 every ungranted column is refused with 42501: UPDATE of the Order and Allocation columns the plan keeps back, SELECT of every live column of the four tables that 0013 does not grant (catalog minus granted, non-empty per table), and SELECT * on the four tables", async () => {
+  it("TC-SEC-DB-001-011 every ungranted column is refused with 42501: UPDATE of every live column of the three updatable tables that 0013 does not grant (catalog minus granted, identity columns via DEFAULT, non-empty per table), SELECT of every live column of the four tables that 0013 does not grant (catalog minus granted, non-empty per table), and SELECT * on the four tables", async () => {
     const pool = poolOf(API);
-    for (const [table, columns] of Object.entries(ORDER_API_UNGRANTED_UPDATE_COLUMNS))
-      for (const column of columns)
-        await refused(pool, `UPDATE app.${table} SET ${column} = ${column} WHERE false`);
+    // Every UPDATE column the plan does not grant, from the live catalog (id included: identity columns take DEFAULT).
+    const ungrantedUpdate = await liveUngrantedUpdateColumns(admin);
+    expect(Object.keys(ungrantedUpdate).sort()).toEqual(
+      Object.keys(ORDER_API_UPDATE_COLUMNS).sort(),
+    );
+    for (const [table, columns] of Object.entries(ungrantedUpdate)) {
+      expect(columns.length, `${table}: ungranted UPDATE columns`).toBeGreaterThan(0);
+      for (const { column, assignment } of columns)
+        await refused(pool, `UPDATE app.${table} SET "${column}" = ${assignment} WHERE false`);
+    }
     // Every column the plan does not grant, taken from the live catalog (live columns minus the granted ones), not a sample.
     const ungrantedSelect = await liveUngrantedSelectColumns(admin);
     expect(Object.keys(ungrantedSelect).sort()).toEqual(

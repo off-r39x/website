@@ -123,6 +123,48 @@ export async function liveUngrantedSelectColumns(
   return result;
 }
 
+export type UngrantedUpdateColumn = { column: string; assignment: string };
+
+/**
+ * Every column of the three column-UPDATE tables (orders and the two Allocation tables) that 0013 does not grant for UPDATE,
+ * read from the live catalog (pg_attribute live columns minus ORDER_API_UPDATE_COLUMNS), each with a statement body that
+ * runs when written: identity and generated columns take `= DEFAULT` (a self-assignment is refused with 428C9 before it is
+ * a privilege case), every other column `= "col"`. The privilege check precedes execution, so `WHERE false` still gives 42501.
+ */
+export async function liveUngrantedUpdateColumns(
+  client: Queryable,
+): Promise<Record<string, UngrantedUpdateColumn[]>> {
+  const tables = Object.keys(ORDER_API_UPDATE_COLUMNS);
+  const rows = (
+    await client.query(
+      `SELECT c.relname::text AS table_name, a.attname::text AS column_name,
+              (a.attidentity <> '' OR a.attgenerated <> '') AS use_default
+         FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+         JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
+        WHERE n.nspname = 'app' AND c.relname::text = ANY($1::text[]) ORDER BY c.relname, a.attnum`,
+      [tables],
+    )
+  ).rows as { table_name: string; column_name: string; use_default: boolean }[];
+  const result: Record<string, UngrantedUpdateColumn[]> = {};
+  for (const table of tables) {
+    const granted = ORDER_API_UPDATE_COLUMNS[table] ?? [];
+    const live = rows.filter((row) => row.table_name === table);
+    for (const column of granted)
+      expect(
+        live.map((row) => row.column_name),
+        `${table}.${column} exists`,
+      ).toContain(column);
+    result[table] = live
+      .filter((row) => !granted.includes(row.column_name))
+      .map((row) => ({
+        column: row.column_name,
+        assignment: row.use_default ? "DEFAULT" : `"${row.column_name}"`,
+      }));
+    expect(result[table]?.length, `${table}: ungranted UPDATE columns found`).toBeGreaterThan(0);
+  }
+  return result;
+}
+
 const hasTableSelect = (table: string) =>
   (PURCHASE_API_SELECT_TABLES as readonly string[]).includes(table);
 const inMap = (map: Readonly<Record<string, readonly string[]>>, table: string, column: string) =>
