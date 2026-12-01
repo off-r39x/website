@@ -48,7 +48,12 @@ it("TC-INF-PRV-002-001 creates a test-mode Checkout Session that offers card, re
   expect(replay.kind === "SUCCEEDED" && replay.sessionId === first.sessionId).toBe(true);
 
   const changed = await creator.createCheckoutSession({ ...base, expiresAt: base.expiresAt + 1 });
-  expect(changed).toMatchObject({
+  // Only these fields reach the assertion, so a wrongly accepted change never prints the Session ID or URL.
+  expect({
+    kind: changed.kind,
+    errorCode: changed.kind === "SUCCEEDED" ? null : changed.errorCode,
+    invocations: changed.invocations,
+  }).toEqual({
     kind: "UNKNOWN_RESULT",
     errorCode: "STRIPE_IDEMPOTENCY_MISMATCH",
     invocations: 1,

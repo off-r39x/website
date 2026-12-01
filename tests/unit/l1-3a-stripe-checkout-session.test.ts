@@ -750,6 +750,35 @@ describe("PR-L1-3a createCheckoutSession redirects", () => {
       expect(harness.transport.redirects).toEqual(["manual"]);
     });
 
+    it(`TC-REL-RTY-006-001 a ${status} whose body is an idempotency_key_in_use error is UNKNOWN_RESULT (STRIPE_INVALID_RESPONSE) on the first invocation, not retried as in use`, async () => {
+      const harness = createHarness();
+      harness.double.inject(
+        {
+          point: "unparseable_error",
+          status,
+          body: JSON.stringify({
+            error: {
+              type: "idempotency_error",
+              code: "idempotency_key_in_use",
+              message: "Synthetic in use",
+            },
+          }),
+          headers: {
+            "content-type": "application/json",
+            location: "https://elsewhere.example.test/v1/checkout/sessions",
+          },
+        },
+        "always",
+      );
+      const { result } = await run(vi, harness, validRequest());
+      expect(result).toMatchObject({
+        kind: "UNKNOWN_RESULT",
+        errorCode: "STRIPE_INVALID_RESPONSE",
+        invocations: 1,
+      });
+      expect(harness.transport.calls).toBe(1);
+    });
+
     for (const cutOff of [false, true]) {
       it(`TC-REL-RTY-006-001 a ${status} whose body ${cutOff ? "is cut off mid-read" : "stalls past the deadline"} is UNKNOWN_RESULT (STRIPE_INVALID_RESPONSE) after one invocation, not re-sent as a ${cutOff ? "connection error" : "timeout"}`, async () => {
         const harness = createHarness({ withLogger: true });
@@ -825,6 +854,65 @@ describe("PR-L1-3a createCheckoutSession invalid success responses", () => {
       expect(harness.transport.calls).toBe(1);
     });
   }
+
+  for (const body of ["true", "1", '"cs_test_text"', "null"]) {
+    it(`TC-REL-GEN-008-002 a 200 whose JSON body is the scalar ${body} is UNKNOWN_RESULT (STRIPE_INVALID_RESPONSE) on the first invocation and never leaves an unhandled rejection`, async () => {
+      const rejections: unknown[] = [];
+      const onRejection = (reason: unknown) => rejections.push(reason);
+      process.on("unhandledRejection", onRejection);
+      try {
+        const harness = createHarness();
+        harness.double.inject(
+          {
+            point: "unparseable_error",
+            status: 200,
+            body,
+            headers: { "content-type": "application/json" },
+          },
+          "always",
+        );
+        const { result } = await run(vi, harness, validRequest());
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        expect(result).toMatchObject({
+          kind: "UNKNOWN_RESULT",
+          errorCode: "STRIPE_INVALID_RESPONSE",
+          invocations: 1,
+        });
+        expect(harness.transport.calls).toBe(1);
+        expect(rejections).toEqual([]);
+      } finally {
+        process.off("unhandledRejection", onRejection);
+      }
+    });
+  }
+
+  it("TC-REL-GEN-008-002 a 503 whose JSON body is a scalar keeps its status classification (UNKNOWN_RESULT, STRIPE_SERVER_ERROR) without an unhandled rejection", async () => {
+    const rejections: unknown[] = [];
+    const onRejection = (reason: unknown) => rejections.push(reason);
+    process.on("unhandledRejection", onRejection);
+    try {
+      const harness = createHarness();
+      harness.double.inject(
+        {
+          point: "unparseable_error",
+          status: 503,
+          body: "true",
+          headers: { "content-type": "application/json" },
+        },
+        "always",
+      );
+      const { result } = await run(vi, harness, validRequest());
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(result).toMatchObject({
+        kind: "UNKNOWN_RESULT",
+        errorCode: "STRIPE_SERVER_ERROR",
+        invocations: 5,
+      });
+      expect(rejections).toEqual([]);
+    } finally {
+      process.off("unhandledRejection", onRejection);
+    }
+  });
 
   it("TC-REL-GEN-008-002 a 200 whose body is fully received but is not valid JSON is UNKNOWN_RESULT (STRIPE_INVALID_RESPONSE) and is not retried", async () => {
     const harness = createHarness();

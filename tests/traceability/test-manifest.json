@@ -38775,6 +38775,7 @@
       ],
       "expected_http": null,
       "expected_domain_postconditions": [
+        "A 200 whose JSON body is a scalar (true, 1, a string, null) is UNKNOWN_RESULT (STRIPE_INVALID_RESPONSE) with invocations 1 and no unhandled rejection; a 503 with a scalar body keeps its status classification (UNKNOWN_RESULT, STRIPE_SERVER_ERROR, invocations 5) without one",
         "A 400 or 404 whose body is not a Stripe JSON error (including JSON without an error field) cannot be told apart from an idempotency_error: UNKNOWN_RESULT (STRIPE_INVALID_RESPONSE), not BLOCKED, invocations 1",
         "A 200 whose body is fully received but is not valid JSON is UNKNOWN_RESULT (STRIPE_INVALID_RESPONSE), invocations 1 (not retried as a connection error)",
         "Every malformed body is UNKNOWN_RESULT with errorCode STRIPE_INVALID_RESPONSE and invocations 1 (no retry)",
@@ -38815,6 +38816,7 @@
       ],
       "expected_http": null,
       "expected_domain_postconditions": [
+        "A 307 or 308 whose body is an idempotency_error with code idempotency_key_in_use is UNKNOWN_RESULT (STRIPE_INVALID_RESPONSE) on the first invocation: the received redirect is decided before the error the SDK builds from its body",
         "A 307 or 308 whose body stalls past the deadline or is cut off mid-read is UNKNOWN_RESULT (STRIPE_INVALID_RESPONSE) after one invocation and one recorded request, never re-sent as a timeout or connection error; the stalled case logs reliability.timeout.occurred once",
         "A 307 or 308 is not followed (the transport receives redirect: manual) and, even with a Session-shaped body, is UNKNOWN_RESULT (STRIPE_INVALID_RESPONSE) with invocations 1, never SUCCEEDED",
         "Transport call count equals the result invocations (5 for 5xx/409): the SDK adds no hidden retry (maxNetworkRetries 0)",
@@ -39035,6 +39037,7 @@
       "fault_points": [],
       "expected_http": null,
       "expected_domain_postconditions": [
+        "The changed-params assertion receives only kind, errorCode and invocations, so a wrongly accepted change never prints the Session ID or URL",
         "Session IDs are compared as a boolean so a contract failure never prints them",
         "A test-mode Session is created (SUCCEEDED, livemode false, amountTotal 1000, currency JPY)",
         "The created Session, retrieved from Stripe, resolves payment_method_types to exactly [\"card\"]",
