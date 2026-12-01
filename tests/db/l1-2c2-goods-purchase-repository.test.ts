@@ -763,7 +763,15 @@ describe("TC-DI-030-013-003 every Item of one Cart is judged at one time, the ti
           cartInput(p.ref, [entryItem(e.ref, 1), goodsItem(g.ref, 1)]),
         ),
       );
-      await proxy.bound(1);
+      // A request that ends before the Goods read is bound fails the test at once instead of waiting for the timeout.
+      await Promise.race([
+        proxy.bound(1),
+        call.then((result) => {
+          throw new Error(
+            `the request ended before the Goods read was bound: ${JSON.stringify(result)}`,
+          );
+        }),
+      ]);
       expect(
         (await admin.query("SELECT clock_timestamp() < $1::timestamptz AS ok", [t])).rows[0].ok,
         "the Goods read is bound before T, while G is ENABLED and E has not started",
