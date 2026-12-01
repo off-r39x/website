@@ -37006,7 +37006,7 @@
       "fault_points": [],
       "expected_http": null,
       "expected_domain_postconditions": [
-        "Malformed input (Item count, kind, reference form, duplicate Offering, quantity range, unknown keys such as a price or currency, Operation ID, digest length, cause key) is a RangeError; a missing Principal Profile, a Cart of two currencies and a total beyond the largest bigint throw (no new status or reason)",
+        "Malformed input (Item count, kind, reference form, duplicate Offering, quantity range, unknown keys such as a price or currency, Operation ID, digest length, cause key) is a RangeError; a missing Principal Profile (BusinessProfileNotFoundError, message unchanged), a Cart of two currencies and a total beyond the largest bigint throw (no new status or reason)",
         "The input type has no price, currency or Purpose field (checked by typecheck with @ts-expect-error)"
       ],
       "expected_db_postconditions": [
@@ -39579,10 +39579,11 @@
         401,
         403,
         409,
+        500,
         503
       ],
       "expected_domain_postconditions": [
-        "Each refusal writes exactly one security.fail_closed.triggered with the control of its step: no token, an invalid token and an Auth service / JWKS failure authentication; a failed directory read, no directory row for the Auth Subject (401 AUTHENTICATION_REQUIRED), an unverified Email, a directory row of another subject and a non-boolean emailVerified email_verification; a missing Profile, a Profile of another subject, a non-UUID public reference, a Role with no Profile (API-AUTH-003), an API-AUTH-003 provisioning that ends in a committed consistency review Case (409 CONSISTENCY_REVIEW_REQUIRED, CONSISTENCY_FAILURE, the Case lifecycle event still written once and the Case reference not in the refusal) API-PUR-ELG-001 STATE_CONFLICT (a Profile missing at the guard, or vanished after it when the read answers profile_missing) and a Profile that the guard resolved and a later read cannot find (API-AUTH-002 read and API-AUTH-004 update with PROFILE.ROW_MISSING, API-PUR-ENTRY-001 eligibility pre-check with PURCHASE.PROFILE_MISSING: 500 INTERNAL_ERROR unchanged, CONSISTENCY_FAILURE) business_profile; a Role value that is invalid and a missing Capability authorization",
+        "Each refusal writes exactly one security.fail_closed.triggered with the control of its step: no token, an invalid token and an Auth service / JWKS failure authentication; a failed directory read, no directory row for the Auth Subject (401 AUTHENTICATION_REQUIRED), an unverified Email, a directory row of another subject and a non-boolean emailVerified email_verification; a missing Profile, a Profile of another subject, a non-UUID public reference, a Role with no Profile (API-AUTH-003), an API-AUTH-003 provisioning that ends in a committed consistency review Case (409 CONSISTENCY_REVIEW_REQUIRED, CONSISTENCY_FAILURE, the Case lifecycle event still written once and the Case reference not in the refusal) API-PUR-ELG-001 STATE_CONFLICT (a Profile missing at the guard SECURITY_FAILURE; one that vanished after it when the read answers profile_missing CONSISTENCY_FAILURE) and a Profile that the guard resolved and a later read cannot find (API-AUTH-002 read and API-AUTH-004 update with PROFILE.ROW_MISSING, API-PUR-ENTRY-001 eligibility pre-check with PURCHASE.PROFILE_MISSING, and API-PUR-ENTRY-001 transaction A whose Profile lock throws BusinessProfileNotFoundError: 500 INTERNAL_ERROR unchanged, the Checkout port not called, CONSISTENCY_FAILURE) business_profile; another defect of transaction A stays 500 with no event; a Role value that is invalid and a missing Capability authorization",
         "operation_id is the Operation of the route and operation_execution_id equals the one of the same request's http.request.completed",
         "level and result follow SPEC-160 section 17 by failure_class: SECURITY_FAILURE WARN / REJECTED, TEMPORARY_FAILURE WARN / FAILED, CONSISTENCY_FAILURE ERROR / FAILED",
         "status, error code, error_code and failure_class of each refusal are those of the existing behavior; an allowed request and a granted Capability write no event; no raw subject, token, peer address or Origin reaches a log; control_category and the internal keys appear on no other event"

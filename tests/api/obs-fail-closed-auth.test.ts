@@ -13,6 +13,7 @@ import {
   requireVerifiedEmail,
 } from "../../apps/api/src/api/app.ts";
 import { AuthFailure } from "../../packages/auth/src/index.ts";
+import { BusinessProfileNotFoundError } from "../../packages/db/src/index.ts";
 import {
   authenticated,
   BAD,
@@ -333,7 +334,7 @@ describe("TC-OBS-SEC-010-003 the control of an auth refusal, and the Operation, 
     expect(event.error_code).toBe("STATE_CONFLICT");
   });
 
-  it("TC-OBS-SEC-010-003 API-PUR-ELG-001: a Profile that vanished after the guard (the read answers profile_missing) is the same 409 STATE_CONFLICT with one business_profile event (section 22.2)", async () => {
+  it("TC-OBS-SEC-010-003 API-PUR-ELG-001: a Profile that vanished after the guard (the read answers profile_missing) is the same 409 STATE_CONFLICT with one business_profile event of a Consistency Failure (section 22.2, section 17: ERROR / FAILED)", async () => {
     const store = createRecordingPurchaseEligibilityStore();
     store.inject("PURCHASE.PROFILE_MISSING");
     const rig = failClosedRig({ purchaseEligibility: store });
@@ -352,7 +353,8 @@ describe("TC-OBS-SEC-010-003 the control of an auth refusal, and the Operation, 
       status: 409,
       code: "STATE_CONFLICT",
       control: "business_profile",
-      failureClass: "SECURITY_FAILURE",
+      // PR #126 review: the guard resolved the Profile, so its absence here is an internal inconsistency.
+      failureClass: "CONSISTENCY_FAILURE",
       operation: "API-PUR-ELG-001",
     });
     expect(event.error_code).toBe("STATE_CONFLICT");
@@ -455,6 +457,39 @@ describe("TC-OBS-SEC-010-003 the control of an auth refusal, and the Operation, 
       request_id: res.headers.get("X-Request-Id"),
     });
     expect(events[0]?.operation_execution_id).toMatch(UUID);
+  });
+
+  // PR #126 review: transaction A locks the Business Profile first (SPEC-100 section 47); a Profile that the guard and
+  // the eligibility pre-check resolved and that the lock cannot find is the repository's typed defect. The answer
+  // stays 500 INTERNAL_ERROR and the Checkout port is not called; it is one business_profile event.
+  it("TC-OBS-SEC-010-003 API-PUR-ENTRY-001: a Profile that transaction A cannot lock is the same 500 with one business_profile event", async () => {
+    const r = purchaseStartRig();
+    r.entryStore.throws(new BusinessProfileNotFoundError());
+    const res = await r.post({ offering_ref: ENTRY_REF, quantity: 2 });
+    expect(res.status).toBe(500);
+    expect((await errorOf(res)).code).toBe("INTERNAL_ERROR");
+    expect(r.entryStore.calls).toHaveLength(1);
+    expect(r.checkout.calls).toEqual([]);
+    const events = r.records.filter((x) => x.event_name === FAIL_CLOSED_EVENT);
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({
+      control_category: "business_profile",
+      operation_id: "API-PUR-ENTRY-001",
+      error_code: "INTERNAL_ERROR",
+      failure_class: "CONSISTENCY_FAILURE",
+      level: "ERROR",
+      result: "FAILED",
+      request_id: res.headers.get("X-Request-Id"),
+    });
+  });
+
+  it("TC-OBS-SEC-010-003 API-PUR-ENTRY-001: another defect of transaction A stays a 500 with no fail-closed event", async () => {
+    const r = purchaseStartRig();
+    r.entryStore.throws(new Error("synthetic repository defect"));
+    const res = await r.post({ offering_ref: ENTRY_REF, quantity: 2 });
+    expect(res.status).toBe(500);
+    expect((await errorOf(res)).code).toBe("INTERNAL_ERROR");
+    expect(r.records.filter((x) => x.event_name === FAIL_CLOSED_EVENT)).toEqual([]);
   });
 
   it("TC-OBS-SEC-010-003 API-PUR-ELG-001: the Email check still refuses first, with email_verification", async () => {
