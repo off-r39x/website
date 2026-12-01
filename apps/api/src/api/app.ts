@@ -161,18 +161,22 @@ export function createApp(dependencies: AppDependencies) {
         : error instanceof ApiFailure && error.cause instanceof AuthFailure
           ? error.cause
           : undefined;
-    if (refusal)
+    if (refusal) {
+      const failureClass =
+        refusal.kind === "database" || refusal.kind === "unavailable"
+          ? "TEMPORARY_FAILURE"
+          : refusal.kind === "consistency"
+            ? "CONSISTENCY_FAILURE"
+            : "SECURITY_FAILURE";
+      // SPEC-160 section 17: an ordinary security rejection is WARN / REJECTED, a retryable failure WARN / FAILED and a
+      // Consistency Failure ERROR / FAILED.
       logFailClosed(c, refusal.control, {
-        level: "ERROR",
-        result: "FAILED",
+        level: failureClass === "CONSISTENCY_FAILURE" ? "ERROR" : "WARN",
+        result: failureClass === "SECURITY_FAILURE" ? "REJECTED" : "FAILED",
         errorCode: error instanceof ApiFailure ? error.code : authErrorCodes[refusal.kind],
-        failureClass:
-          refusal.kind === "database" || refusal.kind === "unavailable"
-            ? "TEMPORARY_FAILURE"
-            : refusal.kind === "consistency"
-              ? "CONSISTENCY_FAILURE"
-              : "SECURITY_FAILURE",
+        failureClass,
       });
+    }
     return errorFromException(c, error, authErrorCodes);
   });
   app.use("/api/v1/*", async (c, next) => {
