@@ -8078,7 +8078,8 @@
         "apps/api/src/api/middleware/capability.ts",
         "apps/api/src/api/middleware/auth.ts",
         "apps/api/src/api/routes/self-orders.ts",
-        "apps/api/src/api/routes/self-profile.ts"
+        "apps/api/src/api/routes/self-profile.ts",
+        "packages/db/src/transactions/entry-purchase.ts"
       ],
       "test_case_ids": [
         "TC-OBS-SEC-010-001",

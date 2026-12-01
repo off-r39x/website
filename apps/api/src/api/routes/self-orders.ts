@@ -13,6 +13,7 @@ import {
 } from "@off-r39x/api-contract";
 import type { CheckoutActivator } from "@off-r39x/application";
 import { AuthFailure, type PrincipalStore, type TokenVerifier } from "@off-r39x/auth";
+import { BusinessProfileNotFoundError } from "@off-r39x/db";
 import type { RouteRegistration } from "@off-r39x/security";
 import type { MiddlewareHandler } from "hono";
 import { type ApiEnvironment, ApiFailure } from "../failure.ts";
@@ -107,8 +108,10 @@ export function createSelfOrdersRoutes(dependencies: SelfOrdersRouteDependencies
           mounted,
         );
         if (result.kind === "profile_missing")
+          // The guard resolved the Profile, so its absence here is an internal inconsistency (PR #126 review):
+          // still 409 STATE_CONFLICT, recorded as a Consistency Failure of the business_profile control.
           throw new ApiFailure("STATE_CONFLICT", {
-            cause: new AuthFailure("denied", "business_profile"),
+            cause: new AuthFailure("consistency", "business_profile"),
           });
         if (result.kind === "database_unavailable")
           throw new ApiFailure("DATABASE_TEMPORARY_FAILURE");
@@ -215,7 +218,15 @@ export function createEntryPurchaseRoutes(dependencies: SelfOrdersRouteDependenc
             offeringRef: request.offering_ref,
             quantity: request.quantity,
           },
-        );
+        ).catch((error: unknown) => {
+          // Transaction A could not lock the Profile the guard resolved: still 500 INTERNAL_ERROR, recorded as a
+          // Consistency Failure of the business_profile control (SPEC-160 section 22.2). Other defects are unchanged.
+          if (error instanceof BusinessProfileNotFoundError)
+            throw new ApiFailure("INTERNAL_ERROR", {
+              cause: new AuthFailure("consistency", "business_profile"),
+            });
+          throw error;
+        });
         if (result.kind === "success") return { created: result.status === 201, data: result.data };
         // SPEC-110 §51: an unknown commit result is never reported as a success.
         if (result.kind === "commit_unknown") throw new ApiFailure("DATABASE_TEMPORARY_FAILURE");
