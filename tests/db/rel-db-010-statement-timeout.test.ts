@@ -8,17 +8,23 @@
 // TC-REL-DB-010-002 (a) uses a REAL statement timeout (SET LOCAL statement_timeout + pg_sleep) before COMMIT; (b) cancels
 // the backend with pg_cancel_backend while a deferred constraint trigger sleeps at COMMIT, a cancel request that returns
 // the same SQLSTATE 57014 (PostgreSQL stops the statement timer before the commit, so a timeout cannot reach COMMIT
-// here). TC-REL-DB-010-003 raises 57014 with a trigger (RAISE ... ERRCODE '57014'), which is the
+// here). TC-REL-DB-010-007 makes a single read sent straight to the pool hit a REAL statement timeout (the administrator
+// holds ACCESS EXCLUSIVE on the table) and expects `unavailable` plus one reliability.timeout.occurred. TC-REL-DB-010-003 raises 57014 with a trigger (RAISE ... ERRCODE '57014'), which is the
 // code the server returns but not a real timeout; it exercises the production repositories. Needs TEST_DATABASE_URL and
 // TEST_DATABASE_CA; it fails (it does not skip) without them. Synthetic data only. A deterministic fake pool can never prove
 // this (TST-DB-001); the fake-pool case is TC-REL-DB-010-001.
 import { readFile } from "node:fs/promises";
+import type { LogEvent } from "@off-r39x/observability";
 import { Client, Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
+  createCurrentProfileRepository,
   createEntryPurchaseRepository,
+  createPublicContentRepository,
+  createPurchaseEligibilityRepository,
   isDatabaseTemporaryFailure,
 } from "../../packages/db/src/index.ts";
+import { observeDatabase } from "../../packages/db/src/observability.ts";
 import { transaction } from "../../packages/db/src/transaction.ts";
 import { recordTransportIdempotencyWithoutBusinessUpdate } from "../../packages/db/src/transactions/idempotency.ts";
 import { createLogger } from "../../packages/observability/src/index.ts";
@@ -181,7 +187,8 @@ describe("TC-REL-DB-010-002 a real statement timeout (57014) before COMMIT is a 
         sqlstate: "57014",
         failure_class: "UNKNOWN_RESULT",
         result: "PENDING",
-        level: "ERROR",
+        // SPEC-160 section 17: UNKNOWN_RESULT is WARN (the unknown_result.opened event stays ERROR).
+        level: "WARN",
       }),
     ]);
     expect(named("db.transaction.retry_scheduled")).toHaveLength(0);
@@ -198,7 +205,8 @@ describe("TC-REL-DB-010-002 a real statement timeout (57014) before COMMIT is a 
     expect(alive, "the cancelled backend was closed by the discard").toBe(false);
     const next = await transaction(
       probes,
-      async (client) => (await client.query("SELECT pg_backend_pid() AS pid")).rows[0].pid as number,
+      async (client) =>
+        (await client.query("SELECT pg_backend_pid() AS pid")).rows[0].pid as number,
       { logger, queryName: "statement_timeout.real_after_commit" },
     );
     expect(next.status).toBe("committed");
@@ -295,5 +303,144 @@ describe("TC-REL-DB-010-003 the production repositories answer a server-raised 5
     const converged = await record("synthetic-idem-key-57014-b");
     expect(["recorded", "replay"]).toContain(converged.status);
     expect(await countOf()).toBe(1);
+  });
+});
+
+// PR #125 review finding 1. A single read that goes straight to the pool (no transaction()) must also report a statement
+// timeout (SPEC-160 section 22-23, Acceptance 42, OBS-DB-002). The 57014 is REAL: the administrator holds ACCESS
+// EXCLUSIVE on the table the read selects from, the read waits for the lock (lock_timeout 0 = wait forever, so only
+// statement_timeout can end it) and the server cancels it. The barrier is pg_stat_activity (the read's backend waits on a
+// Lock) and pg_locks (an ungranted relation lock), never a sleep. statement_timeout is 1500 ms so that the polling barrier
+// observes the waiting backend before the server ends it.
+describe("TC-REL-DB-010-007 a real statement timeout on a single read sent to the pool is unavailable with one reliability.timeout.occurred (REL-DB-010, OBS-DB-002, SPEC-160 section 22-23, SPEC-170 section 24)", () => {
+  const SUBJECT = "00000000-0000-4000-8000-0000000000c7";
+  const PROFILE_REF = "00000000-0000-4000-8000-0000000000c8";
+  const APPLICATION = "r39x-rel-db-010-007";
+  const STATEMENT_MS = 1500;
+
+  let reads: Pool;
+  let events: LogEvent[] = [];
+  beforeAll(async () => {
+    reads = runtimePool(url as string, ca, 2, {
+      statementMs: STATEMENT_MS,
+      lockMs: 0,
+      applicationName: APPLICATION,
+    });
+  });
+  afterAll(async () => {
+    await reads?.end();
+  });
+  async function seedProfile(): Promise<void> {
+    // Other cases of this file leave Profiles (with replay records) behind, so this one only adds its own, once.
+    await admin.query(
+      "INSERT INTO app.business_profiles(public_ref, auth_subject, display_name) VALUES ($1, $2, NULL) ON CONFLICT DO NOTHING",
+      [PROFILE_REF, SUBJECT],
+    );
+  }
+  const timeouts = () => events.filter((e) => e.event_name === "reliability.timeout.occurred");
+
+  /**
+   * Holds ACCESS EXCLUSIVE on `table` on its own connection, starts `read` on the short-timeout pool, waits (polling)
+   * until the read's backend waits for that lock, and returns the read's answer once the server has cancelled it.
+   */
+  async function readBlockedBy<T>(table: string, read: () => Promise<T>): Promise<T> {
+    events = [];
+    observeDatabase(reads, { log: (event) => events.push(event) });
+    const holder = new Client({ connectionString: url });
+    await holder.connect();
+    try {
+      await holder.query("BEGIN");
+      await holder.query(`LOCK TABLE ${table} IN ACCESS EXCLUSIVE MODE`);
+      const running = read();
+      let waitEventType: string | undefined;
+      let ungranted = 0;
+      for (let i = 0; i < 100 && !(waitEventType === "Lock" && ungranted > 0); i++) {
+        const row = (
+          await admin.query(
+            `SELECT pid, wait_event_type FROM pg_stat_activity
+              WHERE application_name = $1 AND datname = current_database()
+                AND state = 'active' AND wait_event_type = 'Lock'`,
+            [APPLICATION],
+          )
+        ).rows[0] as { pid: number; wait_event_type: string } | undefined;
+        waitEventType = row?.wait_event_type;
+        if (row)
+          ungranted = Number(
+            (
+              await admin.query(
+                "SELECT count(*) AS n FROM pg_locks WHERE pid = $1 AND NOT granted AND locktype = 'relation'",
+                [row.pid],
+              )
+            ).rows[0].n,
+          );
+        if (!(waitEventType === "Lock" && ungranted > 0))
+          await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      expect(waitEventType, "the read waits for the table lock held by the administrator").toBe(
+        "Lock",
+      );
+      expect(ungranted, "pg_locks shows the read's relation lock as not granted").toBeGreaterThan(
+        0,
+      );
+      return await running;
+    } finally {
+      await holder.query("ROLLBACK").catch(() => undefined);
+      await holder.end();
+    }
+  }
+  function expectOneTimeout(queryName: RegExp | string) {
+    expect(timeouts()).toEqual([
+      expect.objectContaining({
+        level: "ERROR",
+        result: "FAILED",
+        failure_class: "TEMPORARY_FAILURE",
+        is_retry: false,
+        attempt_number: 1,
+        sqlstate: "57014",
+        query_name: expect.stringMatching(/^[a-z_]+\.[a-z_]+$/),
+        duration_ms: expect.any(Number),
+      }),
+    ]);
+    expect((timeouts()[0] as unknown as { query_name: string }).query_name).toMatch(queryName);
+    const logged = JSON.stringify(events);
+    expect(logged).not.toContain("canceling statement");
+    expect(logged).not.toMatch(/\b(select|from|where)\b\s/i);
+    expect(logged).not.toContain(SUBJECT);
+  }
+
+  it("TC-REL-DB-010-007 the current Profile read is unavailable with one timeout event (sqlstate 57014) and the same pool reads the Profile once the lock is gone", async () => {
+    await seedProfile();
+    const repo = createCurrentProfileRepository(reads);
+    const result = await readBlockedBy("app.business_profiles", () =>
+      repo.readCurrentBusinessProfile(SUBJECT),
+    );
+    expect(result).toEqual({ status: "unavailable" });
+    expectOneTimeout("profiles.find_current");
+    // The pool is usable and the row was never touched.
+    events = [];
+    expect((await repo.readCurrentBusinessProfile(SUBJECT)).status).toBe("found");
+    expect(timeouts()).toHaveLength(0);
+  });
+
+  it("TC-REL-DB-010-007 the purchase eligibility read is unavailable with one timeout event (sqlstate 57014)", async () => {
+    await seedProfile();
+    const repo = createPurchaseEligibilityRepository(reads);
+    const result = await readBlockedBy("app.business_profiles", () =>
+      repo.readPurchaseTargets({
+        authSubject: SUBJECT,
+        entryRefs: [PROFILE_REF],
+        goodsRefs: [],
+        karaokeRefs: [],
+      }),
+    );
+    expect(result).toEqual({ status: "unavailable" });
+    expectOneTimeout("purchase_eligibility.read_targets");
+  });
+
+  it("TC-REL-DB-010-007 a public content read (FAQ list) is unavailable with one timeout event (sqlstate 57014)", async () => {
+    const repo = createPublicContentRepository(reads);
+    const result = await readBlockedBy("app.faq_items", () => repo.listPublishedFaqs());
+    expect(result).toEqual({ status: "unavailable" });
+    expectOneTimeout(/^public_content\.[a-z_]+$/);
   });
 });

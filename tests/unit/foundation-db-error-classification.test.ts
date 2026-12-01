@@ -725,9 +725,10 @@ describe("TC-REL-DB-010-001 a statement timeout (57014) is a temporary failure b
       }),
     ]);
     // Plan v1 approval, option B: the system-side deadline is also observable (SPEC-160 section 22).
+    // SPEC-160 section 17: UNKNOWN_RESULT is WARN here; unknown_result.opened above stays ERROR.
     expect(named("reliability.timeout.occurred")).toEqual([
       expect.objectContaining({
-        level: "ERROR",
+        level: "WARN",
         result: "PENDING",
         failure_class: "UNKNOWN_RESULT",
         sqlstate: "57014",
