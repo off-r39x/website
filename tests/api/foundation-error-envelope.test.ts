@@ -772,7 +772,6 @@ describe("TC-REL-DB-009-002 database availability failures are 503, never a leak
     errnoDns: () => Object.assign(new Error(MARKER), { code: "EAI_AGAIN" }),
     unavailable: () => new DatabaseUnavailableError({ cause: new Error(MARKER) }),
     codeless: () => new Error(MARKER),
-    statement_timeout: () => Object.assign(new Error(MARKER), { code: "57014" }),
   };
   async function call(kind: string) {
     const { app, completions } = rig();
@@ -884,14 +883,89 @@ describe("TC-REL-DB-009-002 database availability failures are 503, never a leak
     expect(logged).toHaveLength(1);
     expect(logged[0]?.http_status).toBe(500);
   });
+});
 
-  it("a statement timeout (57014) stays 500 INTERNAL_ERROR in this PR", async () => {
-    const { response, text, error, logged } = await call("statement_timeout");
-    expectEnvelope(response, text, "INTERNAL_ERROR");
-    expect(error).toMatchObject({ retryable: false, details: null });
+// UCR-110-017 (SPEC-110 section 21, 50, 51, Acceptance 54; SPEC-150 REL-DB-010, REL-DB-006). A statement timeout
+// (SQLSTATE 57014) is the retryable 503 DATABASE_TEMPORARY_FAILURE at the HTTP boundary: never a 500, a 404, an empty
+// list or a business rejection. The error text and the SQLSTATE stay out of the body and the log (SEC-ERR-001). The fake
+// pool here only drives the boundary; a real 57014 is TC-REL-DB-010-002 / -005.
+describe("TC-REL-DB-010-004 a statement timeout (57014) is 503 DATABASE_TEMPORARY_FAILURE at the HTTP boundary (SPEC-110 section 21 / 50 / 51, REL-DB-010, SEC-ERR-001)", () => {
+  const MARKER = "synthetic-private-marker";
+  const PROBE = "SELECT synthetic_probe";
+  const schema = z.object({ name: z.string() });
+  const timeout = () => Object.assign(new Error(MARKER), { code: "57014" });
+
+  function expect503(response: Response, text: string, error: Json, lines: string[]) {
+    expectEnvelope(response, text, "DATABASE_TEMPORARY_FAILURE");
+    expect(error).toMatchObject({ retryable: true, details: null });
     expect(text).not.toContain("57014");
     expect(text).not.toContain(MARKER);
+    expect(lines.join(" ")).not.toContain(MARKER);
+  }
+
+  it("(a) a 57014 thrown by a route is 503 DATABASE_TEMPORARY_FAILURE, retryable, details null; one completion log with status 503", async () => {
+    const { app, completions, lines } = rig();
+    app.get("/api/v1/test/statement-timeout", () => {
+      throw timeout();
+    });
+    const response = await app.request("/api/v1/test/statement-timeout");
+    const { text, error } = await readError(response);
+    expect503(response, text, error, lines);
+    const logged = completions(String(error.request_id));
     expect(logged).toHaveLength(1);
-    expect(logged[0]?.http_status).toBe(500);
+    expect(logged[0]?.http_status).toBe(503);
+  });
+
+  it("(b) a 57014 on a statement inside transaction() (before COMMIT) is 503, and the transaction rolled back", async () => {
+    const { app, completions, lines, logger } = rig();
+    const fake = createFakePool(({ sql }) => (sql === PROBE ? timeout() : undefined));
+    app.get("/api/v1/test/statement-timeout-tx", async (c) => {
+      await transaction(
+        fake.pool,
+        async (client) => {
+          await client.query(PROBE);
+        },
+        { logger, queryName: "test.tx.statement_timeout" },
+      );
+      return c.json({ ok: true });
+    });
+    const response = await app.request("/api/v1/test/statement-timeout-tx");
+    const { text, error } = await readError(response);
+    expect503(response, text, error, lines);
+    expect(fake.clients[0]?.queries).toContain("ROLLBACK");
+    expect(fake.clients[0]?.queries).not.toContain("COMMIT");
+    expect(completions(String(error.request_id))[0]?.http_status).toBe(503);
+  });
+
+  it("(c) a 57014 on COMMIT makes transaction() return commit_unknown, which respond() answers as 503 DATABASE_TEMPORARY_FAILURE; the unknown result is logged once", async () => {
+    const { respond } = await loadRespond();
+    const { app, completions, lines, logger } = rig();
+    const fake = createFakePool(({ sql }) => (sql === "COMMIT" ? timeout() : undefined));
+    app.get("/api/v1/test/statement-timeout-commit", async (c) => {
+      const done = await transaction(
+        fake.pool,
+        async (client) => {
+          await client.query(PROBE);
+          return { name: "synthetic" };
+        },
+        { logger, queryName: "test.tx.statement_timeout_commit" },
+      );
+      return respond(
+        c,
+        done.status === "committed"
+          ? { kind: "success", status: 200, data: done.value }
+          : { kind: "commit_unknown" },
+        schema,
+      );
+    });
+    const response = await app.request("/api/v1/test/statement-timeout-commit");
+    const { text, error } = await readError(response);
+    expect503(response, text, error, lines);
+    expect(completions(String(error.request_id))[0]?.http_status).toBe(503);
+    const unknown = lines
+      .map((line) => JSON.parse(line) as Json)
+      .filter((record) => record.event_name === "reliability.unknown_result.opened");
+    expect(unknown).toHaveLength(1);
+    expect(fake.clients[0]?.releases).toEqual([true]);
   });
 });

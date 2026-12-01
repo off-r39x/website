@@ -13,7 +13,6 @@ import {
 } from "@off-r39x/api-contract";
 import type { CheckoutActivator } from "@off-r39x/application";
 import { AuthFailure, type PrincipalStore, type TokenVerifier } from "@off-r39x/auth";
-import { classifyDatabaseError } from "@off-r39x/db";
 import type { RouteRegistration } from "@off-r39x/security";
 import type { MiddlewareHandler } from "hono";
 import { type ApiEnvironment, ApiFailure } from "../failure.ts";
@@ -106,13 +105,7 @@ export function createSelfOrdersRoutes(dependencies: SelfOrdersRouteDependencies
             requestedQuantity: item.requested_quantity,
           })),
           mounted,
-        ).catch((error: unknown) => {
-          // API-PUR-ELG-001 Safety: a result the database left undeterminable is the existing 503. A statement
-          // timeout (57014) is one here, although the shared classification answers it 500 (user decision).
-          if (classifyDatabaseError(error).kind === "statement_timeout")
-            throw new ApiFailure("DATABASE_TEMPORARY_FAILURE");
-          throw error;
-        });
+        );
         if (result.kind === "profile_missing")
           throw new ApiFailure("STATE_CONFLICT", {
             cause: new AuthFailure("denied", "business_profile"),
@@ -177,13 +170,7 @@ export function createEntryPurchaseRoutes(dependencies: SelfOrdersRouteDependenc
           c.get("principal").subject,
           [{ kind: "ENTRY", targetRef: request.offering_ref, requestedQuantity: request.quantity }],
           mounted,
-        ).catch((error: unknown) => {
-          // The same decision as API-PUR-ELG-001 (user decision): a statement timeout is a result the database left
-          // undeterminable, so 503 and no Transaction.
-          if (classifyDatabaseError(error).kind === "statement_timeout")
-            throw new ApiFailure("DATABASE_TEMPORARY_FAILURE");
-          throw error;
-        });
+        );
         // A result that could not be determined is never "not purchasable" (REL-DB-009).
         if (result.kind === "database_unavailable")
           throw new ApiFailure("DATABASE_TEMPORARY_FAILURE");

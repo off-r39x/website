@@ -29337,7 +29337,8 @@
         "REL-DB-009",
         "SPEC-110-50",
         "SPEC-110-9",
-        "SPEC-110-19"
+        "SPEC-110-19",
+        "REL-DB-010"
       ],
       "system_invariant_ids": ["INV-010-08"],
       "api_operation_ids": ["API-AUTH-002", "API-AUTH-004"],
@@ -29357,7 +29358,7 @@
         "Store unavailable and commit_unknown are 503 DATABASE_TEMPORARY_FAILURE (retryable); a store not_found after the guard is 500 INTERNAL_ERROR (OI-2, user decision); without the profiles dependency both routes are 503 TEMPORARY_UNAVAILABLE",
         "Idempotency-Key is ignored (two PATCHes with the same key write twice); PUT, POST and DELETE are 405 with Allow: GET, HEAD, PATCH",
         "The completion log carries operation_id API-AUTH-002 / API-AUTH-004, http_route /api/v1/self/profile and one authorization.decision.completed",
-        "With the real repository on a fake pool, GET and PATCH answer the same DB failure the same way as the common boundary: EAI_AGAIN, 08006, 53300 (too many connections) and 57P05 (idle session timeout) are 503 DATABASE_TEMPORARY_FAILURE (retryable, details null), 57014 and 53200 are 500 INTERNAL_ERROR (not retryable); the raw error text is not logged",
+        "With the real repository on a fake pool, GET and PATCH answer the same DB failure the same way as the common boundary: EAI_AGAIN, 08006, 53300 (too many connections), 57P05 (idle session timeout) and 57014 (statement timeout, SPEC-110 section 50) are 503 DATABASE_TEMPORARY_FAILURE (retryable, details null), 53200 is 500 INTERNAL_ERROR (not retryable); the raw error text is not logged",
         "A store that returns an upper- or mixed-case profile_ref makes GET and PATCH answer 500 INTERNAL_ERROR (details null) through the common error envelope; the reference is never sent"
       ],
       "expected_db_postconditions": [],
@@ -29611,7 +29612,8 @@
         "DEV-DB-002",
         "SPEC-110-50",
         "SPEC-110-51",
-        "REL-DB-009"
+        "REL-DB-009",
+        "REL-DB-010"
       ],
       "system_invariant_ids": ["INV-010-08"],
       "api_operation_ids": ["API-AUTH-002", "API-AUTH-004"],
@@ -29625,8 +29627,8 @@
       "expected_domain_postconditions": [
         "Each case first asserts that the raw pool error has no code and the node-postgres message (Connection terminated unexpectedly, Connection terminated due to connection timeout, Cannot use a pool after calling end on the pool)",
         "readCurrentBusinessProfile and updateCurrentBusinessProfile then return { status: unavailable } and do not throw",
-        "Coded failures follow the common DB classification on both paths (Issue #69): EAI_AGAIN, ENOTFOUND, ECONNRESET, ECONNREFUSED, a five-letter errno, no code at all, 08006, 57P01, 53300 and 57P05 on the query, and EAI_AGAIN, ECONNREFUSED, 53300 or no code on connect(), return { status: unavailable } for read and update; 40001 on the read is unavailable",
-        "57014 (statement timeout), 53200, 58030, 23514 and 22001 are not unavailable: read and update throw the original error with its code, which the HTTP boundary answers with 500"
+        "Coded failures follow the common DB classification on both paths (Issue #69): EAI_AGAIN, ENOTFOUND, ECONNRESET, ECONNREFUSED, a five-letter errno, no code at all, 08006, 57P01, 53300, 57P05 and 57014 (statement timeout, SPEC-110 section 50; the UPDATE inside transaction() is rolled back before COMMIT) on the query, and EAI_AGAIN, ECONNREFUSED, 53300 or no code on connect(), return { status: unavailable } for read and update; 40001 on the read is unavailable",
+        "53200, 58030, 23514 and 22001 are not unavailable: read and update throw the original error with its code, which the HTTP boundary answers with 500"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -30313,7 +30315,7 @@
       "system_invariant_ids": [],
       "api_operation_ids": [],
       "db_constraint_names": [],
-      "preconditions": "Harness-only route throws 08006, 57P01, ECONNRESET, EAI_AGAIN, DatabaseUnavailableError, a plain Error and 57014",
+      "preconditions": "Harness-only route throws 08006, 57P01, ECONNRESET, EAI_AGAIN, DatabaseUnavailableError and a plain Error",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -30323,7 +30325,7 @@
         "Connection-class SQLSTATE (08006, 57P01) and DatabaseUnavailableError answer 503 DATABASE_TEMPORARY_FAILURE with retryable true, details null and no SQLSTATE or message in the body",
         "A bare Node errno (ECONNRESET, EAI_AGAIN) thrown by a handler answers 500 INTERNAL_ERROR with no errno or message in the body, since SPEC-110 section 51 makes only a database connection failure a 503",
         "Through transaction() on a fake pool, an errno from the callback's client.query() answers 503 DATABASE_TEMPORARY_FAILURE and an errno thrown by the callback itself answers 500 INTERNAL_ERROR and is not logged as db.availability.failed; neither the errno nor the marker appears in the body or the logs",
-        "A plain Error without SQLSTATE answers 500 INTERNAL_ERROR; 57014 stays 500 INTERNAL_ERROR in this change"
+        "A plain Error without SQLSTATE answers 500 INTERNAL_ERROR (57014 is TC-REL-DB-010-004)"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -31860,7 +31862,8 @@
         "SPEC-110-50",
         "SPEC-110-51",
         "API-PUB-READ-003",
-        "API-PUB-READ-005"
+        "API-PUB-READ-005",
+        "REL-DB-010"
       ],
       "system_invariant_ids": ["INV-010-08"],
       "api_operation_ids": [
@@ -31882,7 +31885,7 @@
         "The public RPC types have client.api.v1.public.event, faqs, announcements, announcements[\":announcement_ref\"], \"entry-offerings\" and \"sponsor-logos\" as GET functions whose 200 response is the success envelope around the route schema; announcement_ref is a required string path parameter; there is no POST or PATCH; the self routes keep their types (see TC-API-007-009)",
         "Each repository call sends exactly one statement (select / with) on the pool: no BEGIN, no write, no row lock, no SELECT *, only app tables of the five public content and sales tables; FAQ, Announcement list, Announcement detail and Logo statements carry the state = PUBLISHED condition (literal or bound parameter) and never name DRAFT or ARCHIVED; the ORDER BY is in the SQL (sort_order, public_ref; published_at DESC, public_ref DESC; created_at, public_ref)",
         "The Announcement ref is a bound parameter and never part of the SQL text; the Entry statement reads statement_timestamp() and no other clock, compares it with sales_starts_at (<) and sales_ends_at (>=) in timestamptz without casting to text, returns sales_not_started / sales_closed, and no other statement reads a clock; through createApp, start .000900 with judgement .000100 is SALES_NOT_STARTED and end .000900 with judgement .000100 is SALES_STOPPED (inside the period)",
-        "A driver rejection without a SQLSTATE and 08006 / 53300 / 57P01 give { status: \"unavailable\" } for all six calls; 42P01, 23514 and 57014 are rethrown"
+        "A driver rejection without a SQLSTATE and 08006 / 53300 / 57P01 / 57014 give { status: \"unavailable\" } for all six calls; 42P01 and 23514 are rethrown"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -37270,6 +37273,255 @@
       "critical": true
     },
     {
+      "test_case_id": "TC-REL-DB-010-001",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "REL-DB-010",
+        "REL-DB-006",
+        "REL-DB-001",
+        "DEV-DB-007",
+        "OBS-DB-004",
+        "REL-TMO-003",
+        "SPEC-110-50",
+        "SPEC-150-66-55"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "classifyDatabaseError, isDatabaseTemporaryFailure and transaction() over a fake pool that rejects the callback's probe or the COMMIT with a synthetic SQLSTATE 57014 (a marker message, no database); the fake pool and the synthetic code are NOT evidence of a real statement timeout (TST-DB-001): that is TC-REL-DB-010-002",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": ["sqlstate_57014", "commit_sqlstate_57014"],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "isDatabaseTemporaryFailure is true for a 57014 and stays true for 40001, a deadline, 08006 and DatabaseUnavailableError, false for 23505, 42P01, 53200, a bare errno and a plain Error; classifyDatabaseError still answers statement_timeout for 57014",
+        "A 57014 on the callback's statement (before COMMIT) is rethrown as the same object after one ROLLBACK, the callback runs once on one client, the client is released without destroy, and nothing is retried",
+        "A 57014 on COMMIT makes transaction() return { status: commit_unknown } with the callback run once, no ROLLBACK, one connection that is destroyed on release and no retry"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "Before COMMIT: one reliability.timeout.occurred (sqlstate 57014, failure_class TEMPORARY_FAILURE) and no reliability.unknown_result.opened, db.transaction.retry_scheduled or reliability.retry.exhausted",
+        "On COMMIT: one reliability.unknown_result.opened (ERROR, PENDING, UNKNOWN_RESULT) and one reliability.timeout.occurred (WARN, PENDING, UNKNOWN_RESULT, sqlstate 57014, attempt 1, the query name; SPEC-160 section 17 maps UNKNOWN_RESULT to WARN, while reliability.unknown_result.opened stays ERROR), no retry event (plan v1 approval, option B; SPEC-160 section 22)",
+        "No log line contains the error message"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-DB-010-002",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "REL-DB-010",
+        "REL-DB-006",
+        "OBS-DB-004",
+        "ACC-DB-007",
+        "SPEC-170-24"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database (own database per file, TEST_DATABASE_URL, TEST_DATABASE_CA); two probe tables created by the setup identity; transaction() runs on a pool of two connections with idleTimeoutMillis 0 (an idle connection is never closed for idleness, so a backend that ends was discarded). (a) is a real statement timeout: SET LOCAL statement_timeout = 100ms then pg_sleep(1). (b) places a real 57014 on COMMIT with a cancel request: a DEFERRABLE INITIALLY DEFERRED constraint trigger sleeps at COMMIT and another connection sends pg_cancel_backend once pg_stat_activity shows the backend in COMMIT / PgSleep. A statement_timeout alone cannot reach COMMIT (PostgreSQL stops the statement timer before it commits the transaction), so it is not used for (b). In this reproduction PostgreSQL aborts the commit; that is a property of the reproduction, not a claim that a 57014 on COMMIT is uncommitted (REL-GEN-008)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": ["FP.DB.INSIDE_STATEMENT", "commit_cancel_request"],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "(a) transaction() rejects with SQLSTATE 57014, isDatabaseTemporaryFailure is true, the callback runs once and nothing is retried",
+        "(b) transaction() returns { status: commit_unknown }, the callback runs once and nothing is retried"
+      ],
+      "expected_db_postconditions": [
+        "(a) the INSERT before the timeout is rolled back (the probe has no row when read on another connection) and the same pool then commits a new transaction",
+        "(b) the connection is discarded, not returned: the cancelled backend leaves pg_stat_activity (polled, no sleep) and the next transaction() on the same pool commits on a different backend (pg_backend_pid differs); the row of the aborted commit is absent in this reproduction but that is not asserted as a rule"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "(a) one reliability.timeout.occurred and no reliability.unknown_result.opened",
+        "(b) one reliability.unknown_result.opened and one reliability.timeout.occurred (sqlstate 57014, failure_class UNKNOWN_RESULT, result PENDING, level WARN per SPEC-160 section 17); no db.transaction.retry_scheduled"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-DB-010-003",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "REL-DB-010",
+        "REL-DB-006",
+        "REL-DB-007",
+        "API-IDM-004",
+        "SPEC-110-50",
+        "SPEC-110-51"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-PUR-ENTRY-001"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator; acquireEntryAllocationAndCreateOrder and recordTransportIdempotencyWithoutBusinessUpdate run as app_api_runtime over verified TLS; Event, Offering and Business Profiles are created by the administrator connection and every result is read back on it; the 57014 is raised by a trigger of the test database (BEFORE INSERT on app.entry_sales_allocations or app.idempotency_records, or a DEFERRABLE INITIALLY DEFERRED constraint trigger that raises at COMMIT; tests/harness/db/entry-purchase-faults.ts); it is the SQLSTATE the server returns, not a real statement timeout (TC-REL-DB-010-002 is); synthetic data only",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": ["FP.DB.INSIDE_STATEMENT", "commit_sqlstate_57014"],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "A 57014 on a statement before COMMIT is { status: unavailable } for the Entry purchase and for the record-only transaction; the fault fires once (no retry)",
+        "A 57014 on COMMIT is { status: commit_unknown } for both, with the fault fired once; the same key and input then converge (Entry: created or replay with exactly one Order; record-only: recorded or replay with one record); no new cause key is made"
+      ],
+      "expected_db_postconditions": [
+        "Before COMMIT: no Order, Order Item, Allocation or replay record is added, the Offering's counters are unchanged (snapshot equal), and after the fault is removed the same key creates the Order",
+        "The record-only transaction before COMMIT leaves no record"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-DB-010-004",
+      "level": "API",
+      "suite": "api",
+      "upstream_rule_ids": [
+        "REL-DB-010",
+        "REL-DB-006",
+        "SEC-ERR-001",
+        "SPEC-110-21",
+        "SPEC-110-50",
+        "SPEC-110-51",
+        "SPEC-110-61-54"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Harness-only routes on createApp (nothing is added to the production route table): one throws an error with SQLSTATE 57014, one runs transaction() on a fake pool whose probe query rejects with 57014, one runs transaction() on a fake pool whose COMMIT rejects with 57014 and answers through respond(); no database; the fake pool and the synthetic code are NOT evidence of a real statement timeout (TST-DB-001)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": ["sqlstate_57014", "commit_sqlstate_57014"],
+      "expected_http": [503],
+      "expected_domain_postconditions": [
+        "A 57014 thrown by a route, a 57014 on a statement inside transaction() before COMMIT, and a 57014 on COMMIT (commit_unknown through respond()) all answer 503 DATABASE_TEMPORARY_FAILURE with retryable true and details null; neither 57014 nor the error message appears in the body, and the error message does not appear in the logs (the database events may carry sqlstate 57014, OBS-DB-002)",
+        "The transaction before COMMIT is rolled back and never commits; on COMMIT the connection is destroyed"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "http.request.completed is recorded once per request with http_status 503",
+        "reliability.unknown_result.opened is recorded once for the COMMIT case"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-DB-010-005",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "REL-DB-010",
+        "REL-DB-006",
+        "REL-DB-007",
+        "SPEC-110-50",
+        "SPEC-110-51",
+        "SPEC-110-61-54",
+        "SPEC-150-66-55"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-PUR-ENTRY-001"],
+      "db_constraint_names": [],
+      "preconditions": "Real PostgreSQL 17 (TEST_DATABASE_URL, TEST_DATABASE_CA, own database per file); migrations applied; createApp with createEntryPurchaseRepository and createPurchaseEligibilityRepository on the app_api_runtime role over verified TLS, a stub Principal source naming a real Profile row, the in-memory rate limit and a scripted Checkout port; the 57014 is raised by a trigger of the test database (before COMMIT: BEFORE INSERT on app.entry_sales_allocations; on COMMIT: a deferred constraint trigger on app.idempotency_records), the SQLSTATE the server returns and not a real statement timeout (TC-REL-DB-010-002); synthetic data only",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": ["FP.DB.INSIDE_STATEMENT", "commit_sqlstate_57014"],
+      "expected_http": [201, 503],
+      "expected_domain_postconditions": [
+        "A 57014 before COMMIT and a 57014 on COMMIT are each 503 DATABASE_TEMPORARY_FAILURE (retryable, details null, no SQLSTATE in the body), never a 500, 404, 409 or 410; the Checkout port is not called; the fault fires once (no automatic retry); the same Idempotency-Key then answers 201 and leaves exactly one Order; on COMMIT the 201 is a property of this reproduction (the trigger's RAISE aborts the commit), not a claim that a 57014 on COMMIT is uncommitted (REL-GEN-008): exactly one Order is the rule"
+      ],
+      "expected_db_postconditions": [
+        "After a 57014 before COMMIT no Order, Allocation, replay record or counter change remains (snapshot equal to the one before the request); after the same key succeeds there is one Order, one Allocation and one record"
+      ],
+      "expected_provider_postconditions": [
+        "The Checkout port is not called for either 503"
+      ],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-DB-010-006",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "REL-DB-010",
+        "OBS-DB-001",
+        "OBS-DB-002",
+        "REL-TMO-003",
+        "SPEC-160-22",
+        "SPEC-160-23",
+        "SPEC-110-50"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "createCurrentProfileRepository, createPurchaseEligibilityRepository, createPublicContentRepository (every read) and createPrincipalRepository over a stand-in pool whose direct query rejects with a synthetic error (a marker message, no database) and whose logger is registered with observeDatabase(); the stand-in pool and the synthetic code are NOT evidence of a real statement timeout (TST-DB-001): that is TC-REL-DB-010-007",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": ["sqlstate_57014"],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "A 57014 on the single read sent to the pool is { status: unavailable } for the current Profile read, the purchase eligibility read and every public content read; nothing is retried",
+        "08006, 53300, 57P01 and an errno without SQLSTATE (EAI_AGAIN) stay unavailable; 23514 and 42P01 are rethrown; a pool without a logger and a logger that throws do not change the answer", "The Principal read (findByAuthSubject) keeps rejecting with the same error object for 57014, 08006, EAI_AGAIN, 23514 and an error without a code (packages/auth answers it as before); only a 57014 adds the timeout event (query_name principals.find_by_auth_subject), and a logger that throws does not change the rejection"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "For a 57014: exactly one reliability.timeout.occurred (ERROR, FAILED, TEMPORARY_FAILURE, is_retry false, attempt_number 1, sqlstate 57014, duration_ms) with a bounded, source-controlled query_name matching ^[a-z_]+\\.[a-z_]+$ (profiles.find_current, purchase_eligibility.read_targets, principals.find_by_auth_subject, public_content.<read>; the public content reads have distinct stable names) and no other event",
+        "For 08006, 53300, 57P01, EAI_AGAIN, 23514 and 42P01 (and, on the Principal read, an error without a code): no reliability.timeout.occurred",
+        "No log line contains the error message or SQL text (OBS-DB-001, OBS-DB-002)"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-DB-010-007",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "REL-DB-010",
+        "OBS-DB-001",
+        "OBS-DB-002",
+        "ACC-DB-007",
+        "SPEC-160-22",
+        "SPEC-160-23",
+        "SPEC-170-24"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database (own database per file, TEST_DATABASE_URL, TEST_DATABASE_CA); the production repositories run as app_api_runtime over verified TLS on a pool with statement_timeout 1500 ms and lock_timeout 0 whose logger is registered with observeDatabase(); a separate administrator connection holds LOCK TABLE ... IN ACCESS EXCLUSIVE MODE so that the single read waits for the lock until the server cancels it (a real statement timeout, SQLSTATE 57014). Barrier: pg_stat_activity shows the read's backend waiting on a Lock and pg_locks shows its relation lock not granted (polled, no sleep as a barrier). Tables: app.business_profiles (current Profile read, purchase eligibility read, Principal read) and app.faq_items (public content FAQ list); synthetic data only",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": ["FP.DB.INSIDE_STATEMENT"],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "The blocked current Profile, purchase eligibility and public content reads each answer { status: unavailable }; none of them throws and none is retried", "The blocked Principal read rejects with the server's 57014 unchanged and logs one timeout event (query_name principals.find_by_auth_subject)",
+        "The same pool reads the Profile (found) once the lock is released"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "Each blocked read emits exactly one reliability.timeout.occurred (ERROR, FAILED, TEMPORARY_FAILURE, is_retry false, attempt_number 1, sqlstate 57014, duration_ms, a bounded query_name; principals.find_by_auth_subject for the Principal read); the read after the lock is gone emits none",
+        "No log line contains the server's error message, SQL text or the Auth Subject"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
       "test_case_id": "TC-CON-ENTRY-001",
       "level": "DB",
       "suite": "db",
@@ -37527,7 +37779,7 @@
         "A missing dependency is 503 TEMPORARY_UNAVAILABLE before the Principal source; an unavailable store is 503 DATABASE_TEMPORARY_FAILURE (retryable); a Profile missing at the store is 409 STATE_CONFLICT; a Goods row without Inventory is 503 TEMPORARY_UNAVAILABLE for the whole request; a throwing store is 500 INTERNAL_ERROR; none has a data member",
         "Origin and Fetch Metadata are those of a reference Operation (SEC-API-029, SPEC-140 §29.2): a valid Bearer request with no Origin is 200; authentication, Principal, Profile and body checks still apply without an Origin; an Origin that is not the configured one is 403 AUTHORIZATION_DENIED before authentication with no Principal or store read; Sec-Fetch-Site is not checked (cross-site with the configured Origin, or with no Origin, is 200); PATCH /api/v1/self/profile and POST /api/v1/self/profile/provision with no Origin remain 403 AUTHORIZATION_DENIED",
         "PUT, PATCH and DELETE on the eligibility path with no Origin are 405 METHOD_NOT_ALLOWED with Allow: POST and no store read (no state-changing Operation is on the path); a mismatched Origin is still 403",
-        "A read that reached statement_timeout (SQLSTATE 57014) is 503 DATABASE_TEMPORARY_FAILURE (retryable) with no data, not 500 (API-PUR-ELG-001 Safety; user decision 2026-11-29)"
+        "A read that reached statement_timeout (SQLSTATE 57014) is 503 DATABASE_TEMPORARY_FAILURE (retryable) with no data, not 500 (API-PUR-ELG-001 Safety; SPEC-110 section 50, UCR-110-017)"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -37548,7 +37800,8 @@
         "SPEC-110-51",
         "API-IDM-003",
         "AR-ROLE-011",
-        "TST-GEN-002"
+        "TST-GEN-002",
+        "REL-DB-010"
       ],
       "preconditions": "createApp with a stub Principal source, a recording purchaseEligibility store (no database), the in-memory rate limit and the real route registry; a recording logger"
     },
@@ -37836,7 +38089,8 @@
         "SEC-ABU-029",
         "SEC-API-022",
         "REL-PAY-002",
-        "REL-RTY-012"
+        "REL-RTY-012",
+        "REL-DB-010"
       ],
       "preconditions": "createApp with a stub Principal source, recording doubles for the Entry purchase store, the pre-check store and the Checkout port (AppDependencies.purchaseStart), the in-memory rate limit with DI fault injection, a recording logger and an allowed Origin",
       "fault_points": ["FP.DB.INSIDE_STATEMENT", "FP.RATELIMIT.STORE_UNAVAILABLE"],
@@ -37844,7 +38098,7 @@
       "expected_domain_postconditions": [
         "A new Order is 201 and a replay or an existing Order is 200 with { order_ref, state, checkout } only; the call order is pre-check, Stage 3, repository, port; the repository gets the verified Profile, one lower-case ENTRY Item, the key and request digests and the cause key; the pre-check reads once for the verified subject",
         "Authentication, Origin, Email, Profile, the Idempotency-Key and the body are checked before the pre-check, Stage 3, the repository and the port, none of which is reached by a refusal; a quantity of 2147483648 is 400 VALIDATION_FAILED and is neither evaluated nor recorded in Stage 3",
-        "The pre-check decides only whether Stage 3 is evaluated: a not-purchasable Offering skips and does not record Stage 3 and the repository still answers; a 429 and a rate limit 503 stop before the repository; a pre-check that is unavailable or reaches the statement timeout (57014, the user's decision U-1) is 503 DATABASE_TEMPORARY_FAILURE with the repository not reached; another pre-check throw and a missing Profile are 500",
+        "The pre-check decides only whether Stage 3 is evaluated: a not-purchasable Offering skips and does not record Stage 3 and the repository still answers; a 429 and a rate limit 503 stop before the repository; a pre-check that is unavailable or reaches the statement timeout (57014, SPEC-110 section 50) is 503 DATABASE_TEMPORARY_FAILURE with the repository not reached; another pre-check throw and a missing Profile are 500",
         "The Transaction's result is the answer: each reason maps to 404 / 409 / 410 with details null and no item_failures, a reason an Entry cannot have is 500, reused is 409 IDEMPOTENCY_KEY_REUSED, unavailable and commit_unknown are 503 DATABASE_TEMPORARY_FAILURE, a 23505 is 500 and not a 409, a failed Checkout is 424 retryable and the same key then converges on the same Order with 200; every response is Cache-Control: no-store"
       ],
       "expected_db_postconditions": [],

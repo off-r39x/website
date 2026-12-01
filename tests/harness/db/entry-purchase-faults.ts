@@ -25,6 +25,7 @@ async function install(
   table: string,
   triggerTiming: string,
   body: string,
+  deferred = false,
 ): Promise<InstalledFault> {
   const schema = `r39x_fault_${randomBytes(6).toString("hex")}`;
   await admin.query(`CREATE SCHEMA ${schema};
@@ -37,7 +38,11 @@ async function install(
       ${body.replaceAll("SCHEMA.", `${schema}.`)}
     END
     $fn$;
-    CREATE TRIGGER fault ${triggerTiming} ON ${table} FOR EACH ROW EXECUTE FUNCTION ${schema}.fault()`);
+    ${
+      deferred
+        ? `CREATE CONSTRAINT TRIGGER fault ${triggerTiming} ON ${table} DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION ${schema}.fault()`
+        : `CREATE TRIGGER fault ${triggerTiming} ON ${table} FOR EACH ROW EXECUTE FUNCTION ${schema}.fault()`
+    }`);
   return {
     raised: async () => {
       const row = (
@@ -130,5 +135,50 @@ export function installOrderUniqueViolationFault(admin: Client): Promise<Install
     `PERFORM nextval('SCHEMA.raised_seq');
      RAISE EXCEPTION 'synthetic unique violation' USING ERRCODE = '23505';
      RETURN NEW;`,
+  );
+}
+
+// UCR-110-017 (SPEC-110 section 50, SPEC-150 REL-DB-010). These two raise SQLSTATE 57014 (query_canceled), the code
+// the server returns for a statement timeout, at a chosen point. They are NOT a real statement timeout (TST-DB-001):
+// the real one is TC-REL-DB-010-002. They only place a server-raised 57014 in a specific statement or at COMMIT.
+
+/**
+ * Every INSERT into `table` fails with 57014 (BEFORE INSERT). For app.entry_sales_allocations this is a statement
+ * inside the transaction, after the Order, Items, counter and replay record were written; for
+ * app.idempotency_records it is the claim's own INSERT.
+ */
+export function installQueryCanceledFault(admin: Client, table: string): Promise<InstalledFault> {
+  return install(
+    admin,
+    table,
+    "BEFORE INSERT",
+    `PERFORM nextval('SCHEMA.raised_seq');
+     RAISE EXCEPTION 'synthetic query canceled' USING ERRCODE = '57014';
+     RETURN NEW;`,
+  );
+}
+
+/** The Allocation INSERT of an Entry purchase fails with 57014, after the replay record and the Order were written. */
+export function installAllocationQueryCanceledFault(admin: Client): Promise<InstalledFault> {
+  return installQueryCanceledFault(admin, "app.entry_sales_allocations");
+}
+
+/**
+ * A DEFERRABLE INITIALLY DEFERRED constraint trigger on `table` (AFTER INSERT) raises 57014 when the transaction
+ * COMMITs, so the error is the answer to COMMIT itself and every statement before it succeeded. PostgreSQL aborts the
+ * commit in this reproduction; that is a property of the reproduction, not a claim that a 57014 on COMMIT is uncommitted.
+ */
+export function installCommitQueryCanceledFault(
+  admin: Client,
+  table = "app.idempotency_records",
+): Promise<InstalledFault> {
+  return install(
+    admin,
+    table,
+    "AFTER INSERT",
+    `PERFORM nextval('SCHEMA.raised_seq');
+     RAISE EXCEPTION 'synthetic query canceled on commit' USING ERRCODE = '57014';
+     RETURN NULL;`,
+    true,
   );
 }

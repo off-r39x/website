@@ -10,10 +10,13 @@
 // DEV-DB-008). The Auth Subject and the refs are bound parameters (refs as a uuid[] literal in one
 // parameter), identifiers are static text (DEV-DB-004). No Internal ID leaves this module. A ref that is not
 // found, or belongs to another kind, produces no row. No Event filtering (plan OI-5).
+
+import { performance } from "node:perf_hooks";
 import { DrizzleQueryError, type SQL, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import type { Pool } from "pg";
 import { isDatabaseTemporaryFailure, typeDirectQueryFailure } from "../errors.ts";
+import { logDirectQueryTimeout } from "../observability.ts";
 import { entryConsumption, goodsConsumption, karaokeConsumption } from "./purchase-consumption.ts";
 
 type SaleControlState = "ENABLED" | "SUSPENDED";
@@ -141,11 +144,17 @@ export function createPurchaseEligibilityRepository(pool: Pool) {
   // As public-content.ts: a driver rejection that is a database temporary failure is `undefined` (the caller
   // answers `unavailable`); anything else is rethrown (the HTTP boundary answers 500).
   async function run(statement: SQL): Promise<ResultRow[] | undefined> {
+    const startedAt = performance.now();
     try {
       return (await db.execute(statement)).rows as ResultRow[];
     } catch (caught) {
       const fromDriver = isFromDriver(caught);
       const error = fromDriver ? caught.cause : caught;
+      if (fromDriver)
+        logDirectQueryTimeout(pool, error, {
+          queryName: "purchase_eligibility.read_targets",
+          startedAt,
+        });
       if (isDatabaseTemporaryFailure(fromDriver ? typeDirectQueryFailure(error) : error))
         return undefined;
       throw error;

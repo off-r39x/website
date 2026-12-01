@@ -3484,9 +3484,13 @@
         "TC-DEV-API-003-004",
         "TC-REL-DB-009-001",
         "TC-API-IDM-004-003",
-        "TC-API-004-206"
+        "TC-API-004-206",
+        "TC-REL-DB-010-001",
+        "TC-REL-DB-010-002",
+        "TC-REL-DB-010-003",
+        "TC-REL-DB-010-005"
       ],
-      "notes": "Real COMMIT-ack loss is unknown and discards session; PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): lost COMMIT acknowledgement is commit_unknown and the same key converges"
+      "notes": "Real COMMIT-ack loss is unknown and discards session; PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): lost COMMIT acknowledgement is commit_unknown and the same key converges; UCR-110-017: a 57014 on COMMIT is commit_unknown"
     },
     {
       "rule_id": "REL-DB-007",
@@ -3614,8 +3618,13 @@
     {
       "rule_id": "DEV-DB-007",
       "code_paths": ["packages/reliability/src/index.ts", "packages/db/src/errors.ts"],
-      "test_case_ids": ["TC-COMMON-003", "TC-DEV-API-010-001", "TC-REL-DB-009-001"],
-      "notes": "SQLSTATE classification"
+      "test_case_ids": [
+        "TC-COMMON-003",
+        "TC-DEV-API-010-001",
+        "TC-REL-DB-009-001",
+        "TC-REL-DB-010-001"
+      ],
+      "notes": "SQLSTATE classification; the statement_timeout kind stays and counts as a temporary failure (UCR-110-017)"
     },
     {
       "rule_id": "REL-TMO-003",
@@ -3644,6 +3653,7 @@
         "TC-STRIPE-AUDIT-001",
         "TC-STRIPE-AUDIT-002",
         "TC-STRIPE-AUDIT-003",
+        "TC-REL-DB-010-001",
         "TC-REL-TMO-003-001",
         "TC-REL-TMO-003-002",
         "TC-REL-TMO-003-003",
@@ -4360,7 +4370,12 @@
         "apps/email-worker/src/main.ts",
         "apps/reconciliation-worker/src/main.ts"
       ],
-      "test_case_ids": ["TC-OBS-AUDIT-001", "TC-OBS-REC-007-002"],
+      "test_case_ids": [
+        "TC-OBS-AUDIT-001",
+        "TC-OBS-REC-007-002",
+        "TC-REL-DB-010-001",
+        "TC-REL-DB-010-002"
+      ],
       "notes": "Foundation audit repair; local synthetic evidence does not assert live-provider or release readiness"
     },
     {
@@ -4375,7 +4390,7 @@
         "apps/email-worker/src/main.ts",
         "apps/reconciliation-worker/src/main.ts"
       ],
-      "test_case_ids": ["TC-OBS-AUDIT-001"],
+      "test_case_ids": ["TC-OBS-AUDIT-001", "TC-REL-DB-010-006", "TC-REL-DB-010-007"],
       "notes": "Foundation audit repair; local synthetic evidence does not assert live-provider or release readiness"
     },
     {
@@ -6236,7 +6251,37 @@
         "TC-REL-DB-009-004",
         "TC-API-004-206"
       ],
-      "notes": "Backend foundation; the self profile repository (API-AUTH-002 / API-AUTH-004) is the first business use: pool acquisition timeout, codeless and errno connection failures (EAI_AGAIN included) return unavailable, and the repository and the HTTP boundary share isDatabaseTemporaryFailure; PR-L1-2c Entry purchase start transaction (G3 DB, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): an unreachable database is unavailable, not rejected"
+      "notes": "Backend foundation; the self profile repository (API-AUTH-002 / API-AUTH-004) is the first business use: pool acquisition timeout, codeless and errno connection failures (EAI_AGAIN included) return unavailable, and the repository and the HTTP boundary share isDatabaseTemporaryFailure; PR-L1-2c Entry purchase start transaction (G3 DB, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): an unreachable database is unavailable, not rejected; since UCR-110-017 the shared predicate also covers a statement timeout (57014, REL-DB-010)"
+    },
+    {
+      "rule_id": "REL-DB-010",
+      "code_paths": [
+        "packages/db/src/errors.ts",
+        "packages/db/src/transaction.ts",
+        "packages/db/src/observability.ts",
+        "packages/db/src/transactions/profile.ts",
+        "packages/db/src/transactions/public-content.ts",
+        "packages/db/src/transactions/purchase-eligibility.ts",
+        "packages/db/src/principals.ts",
+        "apps/api/src/api/respond.ts",
+        "apps/api/src/api/routes/self-orders.ts"
+      ],
+      "test_case_ids": [
+        "TC-DB-RETRY-003",
+        "TC-REL-DB-010-001",
+        "TC-REL-DB-010-002",
+        "TC-REL-DB-010-003",
+        "TC-REL-DB-010-004",
+        "TC-REL-DB-010-005",
+        "TC-REL-DB-010-006",
+        "TC-REL-DB-010-007",
+        "TC-API-005-204",
+        "TC-API-004-204",
+        "TC-API-007-001",
+        "TC-API-007-008",
+        "TC-API-009-008"
+      ],
+      "notes": "57014 is never retried automatically (REL-DB-001 unchanged); before COMMIT it is TEMPORARY_FAILURE (ROLLBACK, nothing written, 503 through isDatabaseTemporaryFailure), on COMMIT it is commit_unknown (UNKNOWN_RESULT, 503, same-key reconciliation); UCR-110-017; background (seed) unchanged"
     },
     {
       "rule_id": "API-IDM-011",
