@@ -1,5 +1,7 @@
 import { randomBytes } from "node:crypto";
-import { OPERATION_CLASS_ASSIGNMENT } from "@off-r39x/security";
+// The Operation ID table only: the package root pulls in syntax that Node's type stripping cannot run (the
+// scripts and CLIs that import this logger run with native type stripping).
+import { OPERATION_CLASS_ASSIGNMENT } from "@off-r39x/security/operations";
 import { z } from "zod";
 
 export const EVENT_NAMES = [
