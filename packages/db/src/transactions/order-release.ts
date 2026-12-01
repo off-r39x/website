@@ -1,0 +1,409 @@
+// SPEC-100 §16-§19, §46-§49 (DB-ENT-001/002, DB-GDS-003/004, DB-TXN-001..005), SPEC-110 API-ORD-002, SPEC-070
+// PAY-FLR-002..004 / PAY-CHK-013: the one transaction that returns the HELD Entry and Goods Allocations of an unpaid
+// Order to RELEASED, lowers each Offering / Inventory counter once, and moves the Order to a terminal state, together
+// or not at all. Database work only: no provider call is made here (DEV-DB-010). The caller verified, outside any
+// transaction, that no payment can succeed (`paymentCheck`); this function checks that claim against the rows after
+// the locks. A repository primitive with no route: the HTTP mapping and the provider call belong to PR-L1-2e-3.
+//
+// Lock order (SPEC-100 §47, DB-IDM-002): replay record claim (its INSERT takes KEY SHARE on the Profile) -> Order ->
+// every Entry Allocation (ID ascending) -> every Goods Allocation (ID ascending) -> Offerings (ID ascending) ->
+// Inventories (goods_id ascending). A rejection rolls back to a savepoint taken before the claim, so it leaves no
+// record (API-IDM-004). A server job (actor SYSTEM) has no record and never touches a Profile.
+//
+// Not implemented on purpose: moving the Goods Order Items to CANCELED (plan B-2 step 14). That depends on
+// UCR-030-003 (U-3), which is not in the Canonical Owner's body, and app_api_runtime has no UPDATE on
+// goods_order_items. Until U-3 is decided they keep their state.
+
+import type { OrderState } from "@off-r39x/domain";
+import { ORDER_STATES } from "@off-r39x/domain";
+import type { Pool, PoolClient } from "pg";
+import { isDatabaseTemporaryFailure } from "../errors.ts";
+import {
+  claimTransportIdempotency,
+  setTransportIdempotencyResult,
+  type TransportIdempotencyHandle,
+} from "../idempotency-records.ts";
+import { transaction } from "../transaction.ts";
+
+export type OrderReleaseTerminalState = "CANCELED" | "EXPIRED" | "PAYMENT_FAILED";
+export type OrderReleaseSourceState = "PREPARED" | "AWAITING_PAYMENT";
+
+/** What the caller verified outside the transaction. It is checked again against the rows after the locks. */
+export type OrderReleasePaymentCheck =
+  /** No Checkout Attempt, or every one FAILED (no Session was created). PREPARED only. */
+  | { readonly kind: "NO_CHECKOUT_SESSION" }
+  /** The Provider was asked and no successful Payment is possible; names the latest Attempt it asked about. */
+  | { readonly kind: "PROVIDER_VERIFIED_UNPAID"; readonly checkoutAttemptRef: string };
+
+export type ReleaseOrderResourcesInput = {
+  /** The Order's public_ref (lowercase UUID). */
+  readonly orderRef: string;
+  /** CUSTOMER adds the owner condition to the query (DB-SEC-001); SYSTEM is a server job. */
+  readonly actor:
+    | { readonly kind: "CUSTOMER"; readonly principalProfileRef: string }
+    | { readonly kind: "SYSTEM" };
+  readonly to: OrderReleaseTerminalState;
+  /** After the locks the Order must be in one of these (1 to 2, no repeat). */
+  readonly from: readonly OrderReleaseSourceState[];
+  readonly paymentCheck: OrderReleasePaymentCheck;
+  /** Required for CUSTOMER, null for SYSTEM. Digests only (DB-IDM-001). */
+  readonly idempotency: {
+    readonly operationId: "API-ORD-002";
+    readonly keyDigest: Uint8Array;
+    readonly requestDigest: Uint8Array;
+  } | null;
+};
+
+export type ReleasedOrderSummary = {
+  readonly orderRef: string;
+  readonly purpose: "ENTRY_TICKET_PURCHASE" | "GOODS_PURCHASE" | "ENTRY_GOODS_PURCHASE";
+  readonly state: OrderState;
+  readonly currency: string;
+  /** A decimal bigint string (DEV-DB-006). */
+  readonly totalAmount: string;
+  /** SPEC-110 §10 UTC with milliseconds, or null while the Order is not terminal. */
+  readonly terminalAt: string | null;
+};
+
+export type ReleaseOrderResourcesResult =
+  | {
+      readonly status: "released";
+      readonly order: ReleasedOrderSummary;
+      readonly released: { readonly entryAllocations: number; readonly goodsAllocations: number };
+    }
+  /** The Order is already in `to`; nothing changed (the record is written when there is one). */
+  | { readonly status: "already_released"; readonly order: ReleasedOrderSummary }
+  /** The same key and content: the Order in its current state. */
+  | { readonly status: "replay"; readonly order: ReleasedOrderSummary }
+  /** The same key with other content. Nothing written. */
+  | { readonly status: "reused" }
+  /** The Order is in neither `from` nor `to`. Nothing written. */
+  | { readonly status: "state_conflict"; readonly order: ReleasedOrderSummary }
+  /** The Checkout Attempts no longer match `paymentCheck`. Nothing written. */
+  | { readonly status: "payment_check_stale"; readonly order: ReleasedOrderSummary }
+  /** No such Order, or not the CUSTOMER's. Nothing written. */
+  | { readonly status: "not_found" }
+  | { readonly status: "commit_unknown" }
+  | { readonly status: "unavailable" };
+
+const QUERY_NAME = "orders.release_resources";
+const SAVEPOINT = "order_release";
+const RESULT_TYPE = "ORDER";
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const TERMINAL: readonly string[] = ["CANCELED", "EXPIRED", "PAYMENT_FAILED"];
+const SOURCES: readonly string[] = ["PREPARED", "AWAITING_PAYMENT"];
+const PURPOSES: readonly string[] = [
+  "ENTRY_TICKET_PURCHASE",
+  "GOODS_PURCHASE",
+  "ENTRY_GOODS_PURCHASE",
+];
+const WIRE_TIME = `to_char(o.terminal_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`;
+const ORDER_COLUMNS = `o.id::text AS id, o.public_ref::text AS ref, o.purpose, o.state, o.currency,
+  o.total_amount::text AS total, ${WIRE_TIME} AS terminal_at`;
+
+// ---- input check (before the database is touched; a failure is a caller defect, SPEC-190 DEV-AI-002) ----
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+function requireExactKeys(value: unknown, keys: readonly string[], field: string): void {
+  if (!isRecord(value)) throw new RangeError(`${field} must be an object`);
+  const actual = Object.keys(value).sort();
+  const expected = [...keys].sort();
+  if (actual.length !== expected.length || actual.some((key, index) => key !== expected[index]))
+    throw new RangeError(`${field} has an unexpected or missing field`);
+}
+
+const requireUuid = (value: unknown, field: string): void => {
+  if (typeof value !== "string" || !UUID.test(value))
+    throw new RangeError(`${field} must be a lowercase UUID`);
+};
+
+const requireDigest = (value: unknown, field: string): void => {
+  if (!(value instanceof Uint8Array) || value.length !== 32)
+    throw new RangeError(`${field} must be 32 bytes`);
+};
+
+function checkInput(input: unknown): ReleaseOrderResourcesInput {
+  requireExactKeys(
+    input,
+    ["orderRef", "actor", "to", "from", "paymentCheck", "idempotency"],
+    "input",
+  );
+  const value = input as ReleaseOrderResourcesInput;
+  requireUuid(value.orderRef, "orderRef");
+  if (isRecord(value.actor) && value.actor.kind === "CUSTOMER") {
+    requireExactKeys(value.actor, ["kind", "principalProfileRef"], "actor");
+    requireUuid(value.actor.principalProfileRef, "principalProfileRef");
+  } else if (isRecord(value.actor) && value.actor.kind === "SYSTEM") {
+    requireExactKeys(value.actor, ["kind"], "actor");
+  } else throw new RangeError("actor kind is not CUSTOMER or SYSTEM");
+  if (!TERMINAL.includes(value.to)) throw new RangeError("to is not a releasable terminal state");
+  if (!Array.isArray(value.from) || value.from.length < 1 || value.from.length > 2)
+    throw new RangeError("from must hold 1 to 2 states");
+  if (new Set(value.from).size !== value.from.length) throw new RangeError("from repeats a state");
+  if (value.from.some((state) => !SOURCES.includes(state)))
+    throw new RangeError("from holds a state that cannot be released");
+  if (isRecord(value.paymentCheck) && value.paymentCheck.kind === "NO_CHECKOUT_SESSION") {
+    requireExactKeys(value.paymentCheck, ["kind"], "paymentCheck");
+    if (value.from.includes("AWAITING_PAYMENT"))
+      throw new RangeError("AWAITING_PAYMENT needs a provider verdict");
+  } else if (
+    isRecord(value.paymentCheck) &&
+    value.paymentCheck.kind === "PROVIDER_VERIFIED_UNPAID"
+  ) {
+    requireExactKeys(value.paymentCheck, ["kind", "checkoutAttemptRef"], "paymentCheck");
+    requireUuid(value.paymentCheck.checkoutAttemptRef, "checkoutAttemptRef");
+  } else throw new RangeError("paymentCheck kind is unknown");
+  if (value.actor.kind === "SYSTEM") {
+    if (value.idempotency !== null) throw new RangeError("a server job has no idempotency record");
+  } else {
+    requireExactKeys(
+      value.idempotency,
+      ["operationId", "keyDigest", "requestDigest"],
+      "idempotency",
+    );
+    if (value.idempotency?.operationId !== "API-ORD-002")
+      throw new RangeError("operationId is not API-ORD-002");
+    requireDigest(value.idempotency.keyDigest, "keyDigest");
+    requireDigest(value.idempotency.requestDigest, "requestDigest");
+  }
+  return value;
+}
+
+// ---- row helpers (bigint columns are read as text, DEV-DB-006) ----
+
+type OrderRow = {
+  id: string;
+  ref: string;
+  purpose: string;
+  state: string;
+  currency: string;
+  total: string;
+  terminal_at: string | null;
+};
+type AllocationRow = { id: string; target: string; quantity: number; state: string };
+
+function toSummary(row: OrderRow): ReleasedOrderSummary {
+  const purpose = PURPOSES.find((candidate) => candidate === row.purpose);
+  const state = ORDER_STATES.find((candidate) => candidate === row.state);
+  if (purpose === undefined || state === undefined)
+    throw new Error("Order cannot be released here");
+  return {
+    orderRef: row.ref,
+    purpose: purpose as ReleasedOrderSummary["purpose"],
+    state,
+    currency: row.currency,
+    totalAmount: row.total,
+    terminalAt: row.terminal_at,
+  };
+}
+
+/** One entry per target, quantities summed, ordered by the numeric id. */
+function totalsOf(rows: readonly AllocationRow[]): { ids: string[]; quantities: number[] } {
+  const sums = new Map<string, number>();
+  for (const row of rows) sums.set(row.target, (sums.get(row.target) ?? 0) + row.quantity);
+  const ids = [...sums.keys()].sort((a, b) => (BigInt(a) < BigInt(b) ? -1 : 1));
+  return { ids, quantities: ids.map((id) => sums.get(id) ?? 0) };
+}
+
+export function createOrderReleaseRepository(pool: Pool) {
+  async function work(
+    client: PoolClient,
+    input: ReleaseOrderResourcesInput,
+  ): Promise<ReleaseOrderResourcesResult> {
+    const run = async <Row extends object>(text: string, values: unknown[]): Promise<Row[]> =>
+      (await client.query<Row>(text, values)).rows;
+    const customer = input.actor.kind === "CUSTOMER" ? input.actor.principalProfileRef : null;
+    const owner = `o.public_ref = $1::uuid AND ($2::uuid IS NULL OR o.customer_profile_id =
+      (SELECT p.id FROM app.business_profiles p WHERE p.public_ref = $2::uuid))`;
+    const back = async () => {
+      await client.query(`ROLLBACK TO SAVEPOINT ${SAVEPOINT}`);
+    };
+
+    // 1-2. The savepoint, then the claim: before any business row lock (DB-IDM-002).
+    await client.query(`SAVEPOINT ${SAVEPOINT}`);
+    let handle: TransportIdempotencyHandle | null = null;
+    if (customer !== null && input.idempotency !== null) {
+      const claim = await claimTransportIdempotency(client, {
+        principalProfileRef: customer,
+        operationId: input.idempotency.operationId,
+        keyDigest: input.idempotency.keyDigest,
+        requestDigest: input.idempotency.requestDigest,
+      });
+      if (claim.status === "reused") return { status: "reused" };
+      if (claim.status === "replay") {
+        const ref = claim.result?.type === RESULT_TYPE ? claim.result.refs[0] : undefined;
+        if (ref === undefined || claim.result?.refs.length !== 1)
+          throw new Error("Replay record has no Order reference");
+        const current = (
+          await run<OrderRow>(`SELECT ${ORDER_COLUMNS} FROM app.orders o WHERE ${owner}`, [
+            ref,
+            customer,
+          ])
+        )[0];
+        if (current === undefined)
+          throw new Error("Replay record points at no Order of this Profile");
+        return { status: "replay", order: toSummary(current) };
+      }
+      handle = claim.handle;
+    }
+
+    // 3. The Order row lock; the owner condition is in the same query (DB-SEC-001).
+    const order = (
+      await run<OrderRow>(`SELECT ${ORDER_COLUMNS} FROM app.orders o WHERE ${owner} FOR UPDATE`, [
+        input.orderRef,
+        customer,
+      ])
+    )[0];
+    if (order === undefined) {
+      await back();
+      return { status: "not_found" };
+    }
+    // A Karaoke Order has no creation path yet and its Hold / Slot release is outside this function.
+    const summary = toSummary(order);
+
+    // 4. Already in `to`: success with no change. Neither `from` nor `to`: nothing may move (PAY-ORD-001).
+    if (order.state === input.to) {
+      if (handle !== null)
+        await setTransportIdempotencyResult(client, handle, {
+          type: RESULT_TYPE,
+          refs: [order.ref],
+        });
+      return { status: "already_released", order: summary };
+    }
+    if (!input.from.some((state) => state === order.state)) {
+      await back();
+      return { status: "state_conflict", order: summary };
+    }
+
+    // 5. The payment check against the rows now (PAY-FLR-002). Attempts are created under the Order lock.
+    const attempts = await run<{ ref: string; creation_result: string }>(
+      `SELECT public_ref::text AS ref, creation_result FROM app.checkout_attempts
+        WHERE order_id = $1::bigint ORDER BY attempt_no`,
+      [order.id],
+    );
+    const check = input.paymentCheck;
+    const stale =
+      check.kind === "NO_CHECKOUT_SESSION"
+        ? attempts.some((attempt) => attempt.creation_result !== "FAILED")
+        : attempts[attempts.length - 1]?.ref !== check.checkoutAttemptRef;
+    if (stale) {
+      await back();
+      return { status: "payment_check_stale", order: summary };
+    }
+
+    // 6-8. Every Allocation, ID ascending. A COMMITTED one in an unpaid Order is an inconsistency (PAY-REC-004).
+    const entry = await run<AllocationRow>(
+      `SELECT id::text AS id, offering_id::text AS target, quantity, state
+         FROM app.entry_sales_allocations WHERE order_id = $1::bigint ORDER BY id FOR UPDATE`,
+      [order.id],
+    );
+    const goods = await run<AllocationRow>(
+      `SELECT a.id::text AS id, a.goods_id::text AS target, a.quantity, a.state
+         FROM app.goods_sales_allocations a
+         JOIN app.goods_order_items gi ON gi.order_item_id = a.goods_order_item_id
+        WHERE gi.order_id = $1::bigint ORDER BY a.id FOR UPDATE OF a`,
+      [order.id],
+    );
+    if ([...entry, ...goods].some((row) => row.state === "COMMITTED"))
+      throw new Error("A COMMITTED Allocation inside an unpaid Order");
+    const heldEntry = entry.filter((row) => row.state === "HELD");
+    const heldGoods = goods.filter((row) => row.state === "HELD");
+
+    // 9-10. Offerings, then Inventories, numeric ID ascending (the id arrays are cast, never compared as text).
+    const offerings = totalsOf(heldEntry);
+    const inventories = totalsOf(heldGoods);
+    if (offerings.ids.length > 0) {
+      const locked = await run(
+        `SELECT id FROM app.entry_ticket_offerings WHERE id = ANY($1::bigint[]) ORDER BY id FOR UPDATE`,
+        [offerings.ids],
+      );
+      if (locked.length !== offerings.ids.length) throw new Error("Offering vanished");
+    }
+    if (inventories.ids.length > 0) {
+      const locked = await run(
+        `SELECT goods_id FROM app.goods_inventory WHERE goods_id = ANY($1::bigint[])
+          ORDER BY goods_id FOR UPDATE`,
+        [inventories.ids],
+      );
+      if (locked.length !== inventories.ids.length) throw new Error("Inventory vanished");
+    }
+
+    // 11-13. Only the Allocations that are HELD (just locked) move, and only they move a counter (REL-GDS-002).
+    // Entry before Goods. Step 14 (Goods Order Items to CANCELED) waits for U-3 (see the header).
+    const released = { entryAllocations: 0, goodsAllocations: 0 };
+    if (heldEntry.length > 0) {
+      const changed = await client.query(
+        `UPDATE app.entry_sales_allocations SET state = 'RELEASED', released_at = transaction_timestamp()
+          WHERE order_id = $1::bigint AND state = 'HELD'`,
+        [order.id],
+      );
+      if (changed.rowCount !== heldEntry.length) throw new Error("Entry Allocation count mismatch");
+      released.entryAllocations = heldEntry.length;
+      const counted = await client.query(
+        `UPDATE app.entry_ticket_offerings o
+            SET held_quantity = o.held_quantity - v.qty, updated_at = transaction_timestamp()
+           FROM unnest($1::bigint[], $2::int[]) AS v(id, qty) WHERE o.id = v.id`,
+        [offerings.ids, offerings.quantities],
+      );
+      if (counted.rowCount !== offerings.ids.length)
+        throw new Error("Offering counter update count mismatch");
+    }
+    if (heldGoods.length > 0) {
+      const changed = await client.query(
+        `UPDATE app.goods_sales_allocations SET state = 'RELEASED', released_at = transaction_timestamp()
+          WHERE id = ANY($1::bigint[]) AND state = 'HELD'`,
+        [heldGoods.map((row) => row.id)],
+      );
+      if (changed.rowCount !== heldGoods.length) throw new Error("Goods Allocation count mismatch");
+      released.goodsAllocations = heldGoods.length;
+      const counted = await client.query(
+        `UPDATE app.goods_inventory i
+            SET held_quantity = i.held_quantity - v.qty, updated_at = transaction_timestamp()
+           FROM unnest($1::bigint[], $2::int[]) AS v(id, qty) WHERE i.goods_id = v.id`,
+        [inventories.ids, inventories.quantities],
+      );
+      if (counted.rowCount !== inventories.ids.length)
+        throw new Error("Inventory counter update count mismatch");
+    }
+
+    // 15. The Order last: state and its times only (DB-ORD-001), so "released but PREPARED" cannot commit.
+    const moved = await run<OrderRow>(
+      `UPDATE app.orders o SET state = $2, terminal_at = transaction_timestamp(),
+              updated_at = transaction_timestamp()
+        WHERE o.id = $1::bigint AND o.state = ANY($3::text[]) RETURNING ${ORDER_COLUMNS}`,
+      [order.id, input.to, [...input.from]],
+    );
+    const done = moved[0];
+    if (moved.length !== 1 || done === undefined) throw new Error("Order state UPDATE mismatch");
+
+    // 16. The replay record: a type token and the Order reference only (API-IDM-007).
+    if (handle !== null)
+      await setTransportIdempotencyResult(client, handle, { type: RESULT_TYPE, refs: [order.ref] });
+    return { status: "released", order: toSummary(done), released };
+  }
+
+  return {
+    /**
+     * Releases an unpaid Order's resources in one transaction. `commit_unknown` is a lost COMMIT answer (call
+     * again with the same input: `replay` or `already_released` follows when it did commit); `unavailable` a
+     * temporary database failure. Malformed input throws RangeError before any connection; a COMMITTED
+     * Allocation, a Karaoke Order, a counter that would go below zero (23514) and every other defect throw.
+     */
+    async releaseOrderResources(
+      rawInput: ReleaseOrderResourcesInput,
+    ): Promise<ReleaseOrderResourcesResult> {
+      const input = checkInput(rawInput);
+      try {
+        const done = await transaction(pool, (client) => work(client, input), {
+          queryName: QUERY_NAME,
+        });
+        return done.status === "committed" ? done.value : { status: "commit_unknown" };
+      } catch (error) {
+        if (isDatabaseTemporaryFailure(error)) return { status: "unavailable" };
+        throw error;
+      }
+    },
+  };
+}

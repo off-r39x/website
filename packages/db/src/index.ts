@@ -39,6 +39,15 @@ export type {
 } from "./transactions/entry-purchase.ts";
 export { createEntryPurchaseRepository } from "./transactions/entry-purchase.ts";
 export type {
+  OrderReleasePaymentCheck,
+  OrderReleaseSourceState,
+  OrderReleaseTerminalState,
+  ReleasedOrderSummary,
+  ReleaseOrderResourcesInput,
+  ReleaseOrderResourcesResult,
+} from "./transactions/order-release.ts";
+export { createOrderReleaseRepository } from "./transactions/order-release.ts";
+export type {
   CurrentBusinessProfile,
   CurrentProfileProvision,
   CurrentProfileRead,
