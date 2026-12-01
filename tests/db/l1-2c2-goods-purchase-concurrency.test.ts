@@ -13,6 +13,7 @@
 // production one, and a call that ends `unavailable` or throws is a failure of the case. This file runs alone against
 // its own database. Needs TEST_DATABASE_URL and TEST_DATABASE_CA and fails (it does not skip) without them.
 // Written before the implementation: until the method exists, every case fails because it is missing.
+import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import type { LogEvent } from "@off-r39x/observability";
 import { Client, type Pool } from "pg";
@@ -624,6 +625,52 @@ describe("TC-CON-001-012 a mixed Cart is all-or-nothing under contention: the En
         )
       ).rows[0].n,
     ).toBe(3);
+    expect(result.deadlockRetries).toBe(0);
+    await expectBookkeeping(result);
+  }, 30000);
+});
+
+// ---- TC-CON-001-013 -----------------------------------------------------------------------------------
+
+describe("TC-CON-001-013 only a locked Goods Inventory is judged: a Goods committed after the Inventory lock statement is not found, not judged on an unlocked Inventory (SPEC-100 §47, DB-TXN-005, DI-030-006, INV-010-09)", () => {
+  it("TC-CON-001-013 a Cart [G0, G1] waits for the Inventory of G0 while G1 and its Inventory are committed: the purchase is rejected with [G1: NOT_PUBLIC_OR_NOT_FOUND] and writes nothing", async () => {
+    const { eventId, profiles } = await world(1);
+    const g0 = await seedGoods(admin, eventId, { capacity: 5, purchaseLimit: 5 });
+    const lateRef = randomUUID();
+    const profile = first(profiles, 0);
+    let late: Seeded | undefined;
+    const result = await race(
+      [cartInput(profile.ref, [goodsItem(g0.ref, 1), goodsItem(lateRef, 1)])],
+      {
+        poolMax: 2,
+        holderSql: lockInventory,
+        holderValues: [g0.id],
+        blockedExpected: 1,
+        // The lock statement is already running (its snapshot does not have G1); G1 is committed before it resumes,
+        // so the later statements of the purchase can see G1 and its Inventory, which the purchase has not locked.
+        beforeRelease: async () => {
+          late = await seedGoods(admin, eventId, { ref: lateRef, capacity: 5, purchaseLimit: 5 });
+        },
+      },
+    );
+    expect(errorsOf(result.outcomes), "no thrown error").toEqual([]);
+    expect(valuesOf(result.outcomes)).toEqual([
+      {
+        status: "rejected",
+        itemFailures: [{ kind: "GOODS", targetRef: lateRef, reasons: ["NOT_PUBLIC_OR_NOT_FOUND"] }],
+      },
+    ]);
+    if (late === undefined) throw new Error("fixture missing");
+    const after = await cartSnapshot(admin, scopeOf(profiles, [], [g0, late]));
+    expect(after).toMatchObject({
+      orders: 0,
+      orderItems: 0,
+      goodsOrderItems: 0,
+      goodsAllocations: 0,
+      records: 0,
+    });
+    for (const inventory of after.inventories)
+      expect(inventory).toMatchObject({ held: 0, committed: 0 });
     expect(result.deadlockRetries).toBe(0);
     await expectBookkeeping(result);
   }, 30000);

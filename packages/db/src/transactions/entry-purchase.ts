@@ -491,12 +491,15 @@ export function createEntryPurchaseRepository(pool: Pool) {
 
     // 5g. Every Goods Inventory row lock, goods_id ascending, after all Offerings (SPEC-100 §47, §40). OF i
     // locks the Inventory only: runtime has no UPDATE on goods, and the spec asks for no goods lock.
-    if (goodsRefs.length > 0)
-      await run(
-        `SELECT i.goods_id FROM app.goods_inventory i JOIN app.goods g ON g.id = i.goods_id
-          WHERE g.public_ref = ANY($1::uuid[]) ORDER BY i.goods_id FOR UPDATE OF i`,
-        [goodsRefs],
-      );
+    const lockedGoodsIds = (
+      goodsRefs.length === 0
+        ? []
+        : await run<{ goods_id: string }>(
+            `SELECT i.goods_id::text AS goods_id FROM app.goods_inventory i JOIN app.goods g ON g.id = i.goods_id
+              WHERE g.public_ref = ANY($1::uuid[]) ORDER BY i.goods_id FOR UPDATE OF i`,
+            [goodsRefs],
+          )
+    ).map((row) => row.goods_id);
 
     // 6. The judgement input, read in separate statements after the locks so that statement_timestamp()
     // is the time after the wait and the values are the committed latest (BR-SAL-003, BR-SAL-005).
@@ -519,11 +522,13 @@ export function createEntryPurchaseRepository(pool: Pool) {
         byRef.set(row.public_ref, row);
     }
 
-    // 6g. Goods: LEFT JOIN Inventory so that a missing Inventory row (a DB-GDS-001 violation) shows up.
+    // 6g. Goods: LEFT JOIN Inventory so that a missing Inventory row (a DB-GDS-001 violation) shows up. Only a
+    // locked Inventory is judged: a Goods and Inventory committed after the lock statement is visible here but
+    // unlocked, so it is left out and judged as not found, as an Offering created after step 5 is.
     const goodsByRef = new Map<string, GoodsRow>();
     if (goodsRefs.length > 0) {
       const refs = sql`${new Param(goodsRefs)}::uuid[]`;
-      const ids = sql`(SELECT coalesce(array_agg(x.id), ARRAY[]::bigint[]) FROM app.goods x WHERE x.public_ref = ANY(${refs}))`;
+      const ids = sql`${new Param(lockedGoodsIds)}::bigint[]`;
       const statement = dialect.sqlToQuery(sql`
         WITH own AS (${goodsConsumption(sql`${profile.id}::bigint`, ids)})
         SELECT g.id::text AS id, g.public_ref::text AS public_ref, g.name,
@@ -537,7 +542,7 @@ export function createEntryPurchaseRepository(pool: Pool) {
           FROM app.goods g
           LEFT JOIN app.goods_inventory i ON i.goods_id = g.id
           LEFT JOIN own ON own.target_id = g.id
-         WHERE g.public_ref = ANY(${refs})`);
+         WHERE g.public_ref = ANY(${refs}) AND (i.goods_id IS NULL OR i.goods_id = ANY(${ids}))`);
       for (const row of await run<GoodsRow>(statement.sql, statement.params)) {
         if (row.inventory_goods_id === null) throw new Error("Goods Inventory row missing");
         goodsByRef.set(row.public_ref, row);

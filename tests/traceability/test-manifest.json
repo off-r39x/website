@@ -39013,6 +39013,40 @@
       "expected_observability": [],
       "sensitivity_class": "synthetic",
       "critical": true
+    },
+    {
+      "test_case_id": "TC-CON-001-013",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "DB-TXN-005",
+        "DI-030-006",
+        "INV-010-09"
+      ],
+      "system_invariant_ids": [
+        "INV-010-09"
+      ],
+      "api_operation_ids": [
+        "API-PUR-CART-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator; the function runs as app_api_runtime over verified TLS (privileges of migrations 0003 and 0011; no new migration); Event, Offerings, Goods, Inventory rows and Business Profiles (and earlier Orders / Allocations) are created by the administrator connection and every result is read back on it; fixtures and faults come from tests/harness/db/goods-purchase-fixtures.ts, goods-purchase-faults.ts and entry-purchase-fixtures.ts; synthetic data only (no real Email address, Secret, QR or person); the race is in its own file with a barrier that counts app_api_runtime backends waiting on a Lock (no sleep), a Pool sized for the case and warmed first",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "A Cart [G0, G1] that waits for the Inventory of G0 while G1 and its Inventory are committed is rejected with [G1: NOT_PUBLIC_OR_NOT_FOUND]: only an Inventory locked by the lock statement is judged"
+      ],
+      "expected_db_postconditions": [
+        "No Order, Order Item, Goods Order Item, Goods Allocation or record is written; both Inventories stay at held 0, committed 0; no 40P01",
+        "No audit_events row is written. No Provider is called at this layer (TST-CON-003: not applicable)"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
     }
   ]
 }
