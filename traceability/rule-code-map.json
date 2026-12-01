@@ -6210,6 +6210,7 @@
         "packages/db/src/transactions/profile.ts",
         "packages/db/src/transactions/public-content.ts",
         "packages/db/src/transactions/purchase-eligibility.ts",
+        "packages/db/src/principals.ts",
         "apps/api/src/api/respond.ts",
         "apps/api/src/api/routes/self-orders.ts"
       ],
