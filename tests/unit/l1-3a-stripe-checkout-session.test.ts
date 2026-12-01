@@ -304,6 +304,18 @@ describe("PR-L1-3a createCheckoutSession rate limiting", () => {
     });
   }
 
+  it("TC-REL-RTY-008-001 without a response Date header an HTTP-date Retry-After is measured against the wall clock when the headers arrived, not after a body that took 9 s: the retry starts at 25000", async () => {
+    const harness = createHarness();
+    // Fake Date starts at the epoch with the first request, so this date is 25 s after the headers.
+    harness.double.inject(
+      { point: "rate_limited_429", retryAfter: new Date(25_000).toUTCString(), bodyDelayMs: 9000 },
+      1,
+    );
+    const { result } = await run(vi, harness, validRequest());
+    expect(result).toMatchObject({ kind: "SUCCEEDED", invocations: 2 });
+    expect(invocationStarts(harness)).toEqual([0, 25000]);
+  });
+
   it("TC-REL-RTY-008-001 without a response Date header an HTTP-date Retry-After is measured against the wall clock; once it has passed, the backoff alone applies", async () => {
     const harness = createHarness();
     // Fake Date starts at the epoch, so this date is 3 s after the first response and in the past afterwards.

@@ -38656,6 +38656,7 @@
       ],
       "expected_http": null,
       "expected_domain_postconditions": [
+        "Without a response Date header an HTTP-date Retry-After is measured against the wall clock when the headers arrived: with a 429 body that took 9 s, a date 25 s after the headers starts the retry at 25000, not 16000",
         "Retry-After (an HTTP-date against the response Date, or delta-seconds) is anchored when the headers arrive: with a 429 body that took 9 s, a 25 s Retry-After starts the retry at 25000, not 34000, and the call SUCCEEDED with invocations 2",
         "All 429: TEMPORARY_FAILURE, errorCode STRIPE_RATE_LIMITED, 5 invocations",
         "Waits are max(Retry-After seconds x 1000, backoff): starts 0/3000/6000/9000/12000 for Retry-After 3 and 0/1000/2000/3000/5000 for 1",
