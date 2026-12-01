@@ -29289,7 +29289,14 @@
       "test_case_id": "TC-RLM-009-217",
       "level": "Observability",
       "suite": "observability",
-      "upstream_rule_ids": ["TST-RLM-009", "TST-RLM-010", "OBS-ALT-041", "SEC-API-031"],
+      "upstream_rule_ids": [
+        "TST-RLM-009",
+        "TST-RLM-010",
+        "OBS-ALT-041",
+        "SEC-API-031",
+        "OBS-SEC-010",
+        "SPEC-160-24.1"
+      ],
       "system_invariant_ids": [],
       "api_operation_ids": [],
       "db_constraint_names": [],
@@ -29300,11 +29307,11 @@
       "fault_points": [],
       "expected_http": [503],
       "expected_domain_postconditions": [
-        "an undeterminable Client IP (503) is one decision event under the route class and is not counted in the decision metric"
+        "an undeterminable Client IP (503) is one decision event under the route class followed by one security.fail_closed.triggered (control rate_limit; an unmatched path is HTTP.UNMATCHED_ROUTE with no execution id) and is not counted in the decision metric"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
-      "expected_observability": ["ratelimit.decision.completed"],
+      "expected_observability": ["ratelimit.decision.completed", "security.fail_closed.triggered"],
       "sensitivity_class": "synthetic",
       "critical": true
     },
@@ -38479,6 +38486,196 @@
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
       "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-SEC-010-003",
+      "level": "API",
+      "suite": "api",
+      "upstream_rule_ids": [
+        "OBS-SEC-010",
+        "OBS-SEC-011",
+        "SEC-AUTH-003",
+        "TST-OBS-001",
+        "SPEC-110-24.1",
+        "SPEC-160-22.2",
+        "SPEC-160-59-73"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [
+        "API-AUTH-002",
+        "API-AUTH-003",
+        "API-AUTH-004",
+        "API-PUR-ELG-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "createApp with the in-memory rate limit, stub token verifier, Principal rows and recording stores; a recording logger through the real log schema; a harness-only Capability route; synthetic data only; /auth/* and a directory with no row are not asserted (UCR-160-004 (1) (2) are pending)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [
+        401,
+        403,
+        409,
+        503
+      ],
+      "expected_domain_postconditions": [
+        "Each refusal writes exactly one security.fail_closed.triggered with the control of its step: no token, an invalid token and an Auth service / JWKS failure authentication; a failed directory read, an unverified Email, a directory row of another subject and a non-boolean emailVerified email_verification; a missing Profile, a Profile of another subject, a non-UUID public reference, a Role with no Profile (API-AUTH-003) and API-PUR-ELG-001 STATE_CONFLICT business_profile; a Role value that is invalid and a missing Capability authorization",
+        "operation_id is the Operation of the route and operation_execution_id equals the one of the same request's http.request.completed; a harness-only route that matches no Operation writes HTTP.UNMATCHED_ROUTE and no execution id",
+        "status, error code, error_code and failure_class of each refusal are those of the existing behavior; an allowed request and a granted Capability write no event; no raw subject, token, peer address or Origin reaches a log; control_category and the internal keys appear on no other event"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "security.fail_closed.triggered",
+        "http.request.completed"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-SEC-010-004",
+      "level": "API",
+      "suite": "api",
+      "upstream_rule_ids": [
+        "OBS-SEC-010",
+        "SEC-API-004",
+        "SEC-API-005",
+        "SEC-API-008",
+        "SEC-WEB-015",
+        "OBS-SEC-007",
+        "SPEC-160-22.2",
+        "SPEC-160-59-73"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [
+        "API-PUB-001",
+        "API-AUTH-002",
+        "API-AUTH-003",
+        "API-AUTH-004",
+        "API-PUR-ELG-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "createApp with the in-memory rate limit and stub Principal rows; a recording logger through the real log schema (and one that throws for the event); reserved domains only; /auth/* is not asserted (UCR-160-004 (1) is pending)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [
+        400,
+        403,
+        204,
+        200
+      ],
+      "expected_domain_postconditions": [
+        "A different Origin, a state-changing request with no or a different Origin, a cross-site or none Sec-Fetch-Site, a preflight with a different or no Origin, a method or a header that is not allowed, and a Host that is not an allowed Host of /api/v1/* each write exactly one security.fail_closed.triggered with control request_origin, WARN, REJECTED, SECURITY_FAILURE and the error_code of the answer (AUTHORIZATION_DENIED, MALFORMED_REQUEST)",
+        "operation_id is the matching route's Operation ID with an execution id equal to the request's completion log, or HTTP.UNMATCHED_ROUTE with no execution id for a preflight",
+        "status, error code and CORS headers are unchanged; an allowed preflight, the Web origin, a request with no Origin on a read, same-origin / same-site Fetch Metadata, a read that takes POST and a Host outside /api/v1/* write no event; a failure of the logger does not change the answer; no Origin, Host, token or peer address reaches a log"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "security.fail_closed.triggered",
+        "http.request.completed"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-SEC-011-002",
+      "level": "API",
+      "suite": "api",
+      "upstream_rule_ids": [
+        "OBS-SEC-011",
+        "OBS-COR-002",
+        "SPEC-160-9.1",
+        "SPEC-160-59-73"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [
+        "API-PUB-001",
+        "API-AUTH-004"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "createApp with the in-memory rate limit and stub Principal rows; a recording logger through the real log schema; reserved domains only",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [
+        400,
+        403
+      ],
+      "expected_domain_postconditions": [
+        "A path that matches no route and an unsupported method of a registered path write HTTP.UNMATCHED_ROUTE with no execution id and their completion log has no operation_id or execution id",
+        "A request that matches an Operation (also one refused by the Host check before Stage 1) writes its Operation ID and execution id, and never the internal key",
+        "The three internal keys and control_category appear on security.fail_closed.triggered only"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "security.fail_closed.triggered",
+        "http.request.completed"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-SEC-010-005",
+      "level": "Observability",
+      "suite": "observability",
+      "upstream_rule_ids": [
+        "OBS-SEC-010",
+        "OBS-SEC-011",
+        "OBS-SEC-009",
+        "OBS-SEC-007",
+        "SEC-API-031",
+        "SEC-ABU-031",
+        "SEC-ABU-019",
+        "SPEC-160-22.2",
+        "SPEC-160-24.1",
+        "SPEC-160-59-73"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [
+        "API-PUB-001",
+        "API-PUR-ENTRY-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Stage 1 rig and createApp with the memory store double and DI fault injection (FP.RATELIMIT.*); a recording logger through the real log schema; no Redis; synthetic data only; the Operation of a matched /auth/* route is not asserted (UCR-160-004 (1) is pending)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "FP.RATELIMIT.STORE_UNAVAILABLE"
+      ],
+      "expected_http": [
+        503,
+        404,
+        429
+      ],
+      "expected_domain_postconditions": [
+        "No Client IP: each request writes one ratelimit.decision.completed then one security.fail_closed.triggered (rate_limit, TEMPORARY_UNAVAILABLE, SECURITY_FAILURE) with the route's Operation ID and execution id, or HTTP.UNMATCHED_ROUTE and no execution id; r39x_rate_limit_decisions_total counts nothing and the store is not called; a failure of the logger does not change the 503",
+        "Rate limit not configured: a registered route writes one event with its Operation (an auth_form_proxy route keeps Connection: close); a path with no route still answers 404 with no event",
+        "store_unavailable on an unmatched path writes HTTP.UNMATCHED_ROUTE and on a registered route its Operation; a Host refusal ends the request before the store is read; a rejection (429) writes no fail-closed event",
+        "The defensive 503s of the Stage 2 hooks (no Class ID, no Client IP), Stage 3 and the Webhook global rule each write one event; no IP, Subject or key reaches a log"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "security.fail_closed.triggered",
+        "ratelimit.decision.completed"
+      ],
       "sensitivity_class": "synthetic",
       "critical": true
     }
