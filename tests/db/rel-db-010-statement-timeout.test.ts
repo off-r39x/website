@@ -187,15 +187,22 @@ describe("TC-REL-DB-010-002 a real statement timeout (57014) before COMMIT is a 
     expect(named("db.transaction.retry_scheduled")).toHaveLength(0);
     // PostgreSQL aborts the commit in this reproduction, so the row is absent. That is a property of the
     // reproduction (REL-GEN-008), not a claim that a 57014 on COMMIT is uncommitted; it is not asserted as a rule.
+    // The connection was discarded, not returned to the pool: the cancelled backend ends (polled on pg_stat_activity,
+    // not slept on), so a later checkout can never be that session.
+    let alive = true;
+    for (let i = 0; i < 250 && alive; i++) {
+      alive =
+        (await admin.query("SELECT 1 FROM pg_stat_activity WHERE pid = $1", [pid])).rowCount !== 0;
+      if (alive) await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    expect(alive, "the cancelled backend was closed by the discard").toBe(false);
     const next = await transaction(
       probes,
-      async (client) => {
-        await client.query("SELECT 1");
-        return "next";
-      },
+      async (client) => (await client.query("SELECT pg_backend_pid() AS pid")).rows[0].pid as number,
       { logger, queryName: "statement_timeout.real_after_commit" },
     );
-    expect(next).toEqual({ status: "committed", value: "next" });
+    expect(next.status).toBe("committed");
+    expect(next.status === "committed" ? next.value : undefined).not.toBe(pid);
   });
 });
 

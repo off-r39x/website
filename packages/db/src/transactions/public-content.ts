@@ -229,9 +229,10 @@ function goodsRowsOf(rows: GoodsStatementRow[]): PublicGoodsRow[] {
 export function createPublicContentRepository(pool: Pool) {
   const db = drizzle(pool);
 
-  // Runs the one statement. A driver rejection that is a database temporary failure is `undefined`
-  // (the caller answers `unavailable`); anything else is rethrown (statement timeout, a defect, a
-  // constraint: the HTTP boundary answers 500), as in transactions/profile.ts. Only the driver's
+  // Runs the one statement. A driver rejection that is a database temporary failure (a statement
+  // timeout, 57014, included: SPEC-110 section 50) is `undefined` (the caller answers `unavailable`);
+  // anything else is rethrown (a defect, a constraint: the HTTP boundary answers 500), as in
+  // transactions/profile.ts. Only the driver's
   // rejection (the cause drizzle wraps) came from the database: one without a SQLSTATE (a refused
   // connection, a pool acquisition timeout) is typed as unavailable first.
   async function run<Row extends Record<string, unknown>>(

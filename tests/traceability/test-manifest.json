@@ -37218,7 +37218,7 @@
       ],
       "expected_db_postconditions": [
         "(a) the INSERT before the timeout is rolled back (the probe has no row when read on another connection) and the same pool then commits a new transaction",
-        "(b) the discarded connection is replaced: the next transaction() on the same pool commits; the row of the aborted commit is absent in this reproduction but that is not asserted as a rule"
+        "(b) the connection is discarded, not returned: the cancelled backend leaves pg_stat_activity (polled, no sleep) and the next transaction() on the same pool commits on a different backend (pg_backend_pid differs); the row of the aborted commit is absent in this reproduction but that is not asserted as a rule"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [
