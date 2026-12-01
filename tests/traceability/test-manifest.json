@@ -37361,8 +37361,8 @@
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
       "expected_observability": [
-        "For a 57014: exactly one reliability.timeout.occurred (ERROR, FAILED, TEMPORARY_FAILURE, is_retry false, attempt_number 1, sqlstate 57014, duration_ms) with a bounded, source-controlled query_name matching ^[a-z_]+\\.[a-z_]+$ (profiles.find_current, purchase_eligibility.read_targets, public_content.<read>; the public content reads have distinct stable names) and no other event",
-        "For 08006, 53300, 57P01, EAI_AGAIN, 23514 and 42P01: no reliability.timeout.occurred",
+        "For a 57014: exactly one reliability.timeout.occurred (ERROR, FAILED, TEMPORARY_FAILURE, is_retry false, attempt_number 1, sqlstate 57014, duration_ms) with a bounded, source-controlled query_name matching ^[a-z_]+\\.[a-z_]+$ (profiles.find_current, purchase_eligibility.read_targets, principals.find_by_auth_subject, public_content.<read>; the public content reads have distinct stable names) and no other event",
+        "For 08006, 53300, 57P01, EAI_AGAIN, 23514 and 42P01 (and, on the Principal read, an error without a code): no reliability.timeout.occurred",
         "No log line contains the error message or SQL text (OBS-DB-001, OBS-DB-002)"
       ],
       "sensitivity_class": "synthetic",
@@ -37384,7 +37384,7 @@
       "system_invariant_ids": [],
       "api_operation_ids": [],
       "db_constraint_names": [],
-      "preconditions": "Independent real PG17 database (own database per file, TEST_DATABASE_URL, TEST_DATABASE_CA); the production repositories run as app_api_runtime over verified TLS on a pool with statement_timeout 1500 ms and lock_timeout 0 whose logger is registered with observeDatabase(); a separate administrator connection holds LOCK TABLE ... IN ACCESS EXCLUSIVE MODE so that the single read waits for the lock until the server cancels it (a real statement timeout, SQLSTATE 57014). Barrier: pg_stat_activity shows the read's backend waiting on a Lock and pg_locks shows its relation lock not granted (polled, no sleep as a barrier). Tables: app.business_profiles (current Profile read, purchase eligibility read) and app.faq_items (public content FAQ list); synthetic data only",
+      "preconditions": "Independent real PG17 database (own database per file, TEST_DATABASE_URL, TEST_DATABASE_CA); the production repositories run as app_api_runtime over verified TLS on a pool with statement_timeout 1500 ms and lock_timeout 0 whose logger is registered with observeDatabase(); a separate administrator connection holds LOCK TABLE ... IN ACCESS EXCLUSIVE MODE so that the single read waits for the lock until the server cancels it (a real statement timeout, SQLSTATE 57014). Barrier: pg_stat_activity shows the read's backend waiting on a Lock and pg_locks shows its relation lock not granted (polled, no sleep as a barrier). Tables: app.business_profiles (current Profile read, purchase eligibility read, Principal read) and app.faq_items (public content FAQ list); synthetic data only",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -37397,7 +37397,7 @@
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
       "expected_observability": [
-        "Each blocked read emits exactly one reliability.timeout.occurred (ERROR, FAILED, TEMPORARY_FAILURE, is_retry false, attempt_number 1, sqlstate 57014, duration_ms, a bounded query_name); the read after the lock is gone emits none",
+        "Each blocked read emits exactly one reliability.timeout.occurred (ERROR, FAILED, TEMPORARY_FAILURE, is_retry false, attempt_number 1, sqlstate 57014, duration_ms, a bounded query_name; principals.find_by_auth_subject for the Principal read); the read after the lock is gone emits none",
         "No log line contains the server's error message, SQL text or the Auth Subject"
       ],
       "sensitivity_class": "synthetic",
