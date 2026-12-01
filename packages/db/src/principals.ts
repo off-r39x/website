@@ -1,4 +1,6 @@
+import { performance } from "node:perf_hooks";
 import type { Pool } from "pg";
+import { logDirectQueryTimeout } from "./observability.ts";
 
 export type PrincipalRecord = {
   profile: {
@@ -16,14 +18,25 @@ export function createPrincipalRepository(pool: Pool) {
       if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(subject))
         throw new Error("Verified UUID subject required");
       // One statement/snapshot, no implicit writes or email cache.
-      const r = await pool.query(
-        `SELECT p.id::text, p.public_ref, p.auth_subject, p.display_name,
+      const startedAt = performance.now();
+      const r = await pool
+        .query(
+          `SELECT p.id::text, p.public_ref, p.auth_subject, p.display_name,
         d.auth_subject AS directory_subject, d.email, d.email_verified,
         ARRAY(SELECT r.role FROM app.role_assignments r WHERE r.profile_id = p.id AND r.state = 'ACTIVE' ORDER BY r.role) AS roles
         FROM (SELECT $1::uuid AS subject) s LEFT JOIN app.business_profiles p ON p.auth_subject=s.subject
         LEFT JOIN auth_read.identity_directory d ON d.auth_subject=s.subject`,
-        [subject],
-      );
+          [subject],
+        )
+        .catch((error: unknown) => {
+          // A statement timeout is counted (SPEC-160 sections 22-23, REL-DB-010); the rejection is unchanged, and
+          // packages/auth answers it as before.
+          logDirectQueryTimeout(pool, error, {
+            queryName: "principals.find_by_auth_subject",
+            startedAt,
+          });
+          throw error;
+        });
       if (r.rows.length !== 1) throw new Error("Identity directory cardinality violation");
       const row = r.rows[0];
       return {

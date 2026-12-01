@@ -2,6 +2,8 @@
 // (API-AUTH-002 read, API-AUTH-004 update, API-AUTH-003 provision). One use case per function,
 // database work only. The target row is always resolved from the verified Auth Subject
 // (AR-OWN-006, DB-ID-002); the only INSERT path is provisioning, which writes auth_subject alone.
+
+import { performance } from "node:perf_hooks";
 import { and, DrizzleQueryError, eq, isNotNull, notExists, type SQL, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { type Pool, types } from "pg";
@@ -10,6 +12,7 @@ import {
   openConsistencyReviewCase,
 } from "../consistency-review-cases.ts";
 import { isDatabaseTemporaryFailure, typeDirectQueryFailure } from "../errors.ts";
+import { logDirectQueryTimeout } from "../observability.ts";
 import { consistencyReviewCases } from "../schema/cross-functional.ts";
 import { businessProfiles } from "../schema/identity.ts";
 import { transaction } from "../transaction.ts";
@@ -78,6 +81,7 @@ export function createCurrentProfileRepository(pool: Pool) {
     async readCurrentBusinessProfile(authSubject: string): Promise<CurrentProfileRead> {
       requireSubject(authSubject);
       let rows: Row[];
+      const startedAt = performance.now();
       try {
         rows = await db
           .select(profileColumns)
@@ -93,6 +97,8 @@ export function createCurrentProfileRepository(pool: Pool) {
         // not typed and so is not a temporary failure.
         const fromDriver = caught instanceof DrizzleQueryError && caught.cause !== undefined;
         const error = fromDriver ? caught.cause : caught;
+        if (fromDriver)
+          logDirectQueryTimeout(pool, error, { queryName: "profiles.find_current", startedAt });
         if (isDatabaseTemporaryFailure(fromDriver ? typeDirectQueryFailure(error) : error))
           return { status: "unavailable" };
         throw error;

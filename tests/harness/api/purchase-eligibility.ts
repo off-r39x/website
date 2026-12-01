@@ -184,7 +184,9 @@ export function createRecordingPurchaseEligibilityStore(
         karaokeRefs: [...input.karaokeRefs],
       });
       if (fault === "PURCHASE.STORE_THROWS") throw new Error("synthetic purchase store failure");
-      // The one statement reached statement_timeout: the repository rethrows SQLSTATE 57014.
+      // The store throws SQLSTATE 57014 (the statement reached statement_timeout). The real repository answers
+      // { status: "unavailable" } for it since UCR-110-017; throwing here keeps the HTTP boundary's common
+      // classification (errorFromException, 503) under test after the route stopped converting it itself.
       if (fault === "PURCHASE.STATEMENT_TIMEOUT")
         throw Object.assign(new Error("synthetic purchase store failure"), { code: "57014" });
       if (fault === "FP.DB.INSIDE_STATEMENT") return { status: "unavailable" };
