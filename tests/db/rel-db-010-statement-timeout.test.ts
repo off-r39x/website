@@ -20,6 +20,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   createCurrentProfileRepository,
   createEntryPurchaseRepository,
+  createPrincipalRepository,
   createPublicContentRepository,
   createPurchaseEligibilityRepository,
   isDatabaseTemporaryFailure,
@@ -77,8 +78,14 @@ beforeAll(async () => {
   ca = await readFile(caPath as string, "utf8");
   runtime = runtimePool(url as string, ca, 4);
   // The probe tables belong to the setup identity, so transaction() runs on a pool of that identity (max 2: a
-  // discarded connection must be replaceable).
-  probes = new Pool({ connectionString: url, max: 2, application_name: PROBE_APPLICATION });
+  // discarded connection must be replaceable). idleTimeoutMillis 0 keeps idle connections open, so a backend that ends
+  // can only have been discarded, never closed for idleness (TC-REL-DB-010-002 (b)).
+  probes = new Pool({
+    connectionString: url,
+    max: 2,
+    idleTimeoutMillis: 0,
+    application_name: PROBE_APPLICATION,
+  });
   probes.on("error", () => undefined);
 });
 afterAll(async () => {
@@ -442,5 +449,18 @@ describe("TC-REL-DB-010-007 a real statement timeout on a single read sent to th
     const result = await readBlockedBy("app.faq_items", () => repo.listPublishedFaqs());
     expect(result).toEqual({ status: "unavailable" });
     expectOneTimeout(/^public_content\.[a-z_]+$/);
+  });
+
+  it("TC-REL-DB-010-007 the Principal read rejects with the original 57014 (the auth boundary answers it as before) and logs one timeout event", async () => {
+    await seedProfile();
+    const repo = createPrincipalRepository(reads);
+    const caught = await readBlockedBy("app.business_profiles", () =>
+      repo.findByAuthSubject(SUBJECT).then(
+        () => undefined,
+        (error: unknown) => error,
+      ),
+    );
+    expect(codeOf(caught)).toBe("57014");
+    expectOneTimeout("principals.find_by_auth_subject");
   });
 });

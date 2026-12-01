@@ -12,6 +12,7 @@ import type { Pool } from "pg";
 import { describe, expect, it } from "vitest";
 import {
   createCurrentProfileRepository,
+  createPrincipalRepository,
   createPublicContentRepository,
   createPurchaseEligibilityRepository,
 } from "../../packages/db/src/index.ts";
@@ -183,5 +184,61 @@ describe("TC-REL-DB-010-006 a 57014 on a single read sent to the pool is unavail
     });
     for (const [name, rig] of ALL)
       expect(await rig.call(pool), name).toEqual({ status: "unavailable" });
+  });
+});
+
+// The Principal read (packages/db/src/principals.ts) is the fourth single read on the pool. It does not answer
+// `unavailable`: it rejects with the driver's error, which packages/auth turns into AuthFailure("database") (503). Only
+// the timeout event is added; the rejection is unchanged. pg's own error is not wrapped by drizzle here.
+describe("TC-REL-DB-010-006 a 57014 on the Principal read rejects as before and logs one reliability.timeout.occurred (REL-DB-010, OBS-DB-002, SPEC-160 section 22-23)", () => {
+  const find = (pool: Pool) => createPrincipalRepository(pool).findByAuthSubject(SUBJECT);
+
+  it("TC-REL-DB-010-006 findByAuthSubject: 57014 rejects with the same error and logs exactly one timeout event of the transaction() shape, without the message or SQL text", async () => {
+    const failure = failing("57014");
+    const fake = observedPool(failure);
+    await expect(find(fake.pool)).rejects.toBe(failure);
+    expect(fake.timeouts()).toEqual([
+      expect.objectContaining({
+        event_name: "reliability.timeout.occurred",
+        level: "ERROR",
+        result: "FAILED",
+        failure_class: "TEMPORARY_FAILURE",
+        is_retry: false,
+        attempt_number: 1,
+        sqlstate: "57014",
+        query_name: "principals.find_by_auth_subject",
+        duration_ms: expect.any(Number),
+      }),
+    ]);
+    expect(fake.events).toHaveLength(1);
+    const logged = JSON.stringify(fake.events);
+    expect(logged).not.toContain("synthetic-private-message");
+    expect(logged).not.toMatch(/\b(select|from|where|with)\b\s/i);
+    expect(logged).not.toContain(SUBJECT);
+  });
+
+  it.each(["08006", "EAI_AGAIN", "23514", undefined])(
+    "TC-REL-DB-010-006 findByAuthSubject: %s rejects with the same error and emits no timeout event",
+    async (code) => {
+      const failure = failing(code);
+      const fake = observedPool(failure);
+      await expect(find(fake.pool)).rejects.toBe(failure);
+      expect(fake.timeouts()).toHaveLength(0);
+    },
+  );
+
+  it("TC-REL-DB-010-006 findByAuthSubject: a logger that throws does not change the rejection", async () => {
+    const failure = failing("57014");
+    const pool = {
+      query: async () => {
+        throw failure;
+      },
+    } as unknown as Pool;
+    observeDatabase(pool, {
+      log: () => {
+        throw new Error("logger failure");
+      },
+    });
+    await expect(find(pool)).rejects.toBe(failure);
   });
 });

@@ -37206,7 +37206,7 @@
       "system_invariant_ids": [],
       "api_operation_ids": [],
       "db_constraint_names": [],
-      "preconditions": "Independent real PG17 database (own database per file, TEST_DATABASE_URL, TEST_DATABASE_CA); two probe tables created by the setup identity; transaction() runs on a pool of two connections. (a) is a real statement timeout: SET LOCAL statement_timeout = 100ms then pg_sleep(1). (b) places a real 57014 on COMMIT with a cancel request: a DEFERRABLE INITIALLY DEFERRED constraint trigger sleeps at COMMIT and another connection sends pg_cancel_backend once pg_stat_activity shows the backend in COMMIT / PgSleep. A statement_timeout alone cannot reach COMMIT (PostgreSQL stops the statement timer before it commits the transaction), so it is not used for (b). In this reproduction PostgreSQL aborts the commit; that is a property of the reproduction, not a claim that a 57014 on COMMIT is uncommitted (REL-GEN-008)",
+      "preconditions": "Independent real PG17 database (own database per file, TEST_DATABASE_URL, TEST_DATABASE_CA); two probe tables created by the setup identity; transaction() runs on a pool of two connections with idleTimeoutMillis 0 (an idle connection is never closed for idleness, so a backend that ends was discarded). (a) is a real statement timeout: SET LOCAL statement_timeout = 100ms then pg_sleep(1). (b) places a real 57014 on COMMIT with a cancel request: a DEFERRABLE INITIALLY DEFERRED constraint trigger sleeps at COMMIT and another connection sends pg_cancel_backend once pg_stat_activity shows the backend in COMMIT / PgSleep. A statement_timeout alone cannot reach COMMIT (PostgreSQL stops the statement timer before it commits the transaction), so it is not used for (b). In this reproduction PostgreSQL aborts the commit; that is a property of the reproduction, not a claim that a 57014 on COMMIT is uncommitted (REL-GEN-008)",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -37348,7 +37348,7 @@
       "system_invariant_ids": [],
       "api_operation_ids": [],
       "db_constraint_names": [],
-      "preconditions": "createCurrentProfileRepository, createPurchaseEligibilityRepository and createPublicContentRepository (every read) over a stand-in pool whose direct query rejects with a synthetic error (a marker message, no database) and whose logger is registered with observeDatabase(); the stand-in pool and the synthetic code are NOT evidence of a real statement timeout (TST-DB-001): that is TC-REL-DB-010-007",
+      "preconditions": "createCurrentProfileRepository, createPurchaseEligibilityRepository, createPublicContentRepository (every read) and createPrincipalRepository over a stand-in pool whose direct query rejects with a synthetic error (a marker message, no database) and whose logger is registered with observeDatabase(); the stand-in pool and the synthetic code are NOT evidence of a real statement timeout (TST-DB-001): that is TC-REL-DB-010-007",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -37356,7 +37356,7 @@
       "expected_http": null,
       "expected_domain_postconditions": [
         "A 57014 on the single read sent to the pool is { status: unavailable } for the current Profile read, the purchase eligibility read and every public content read; nothing is retried",
-        "08006, 53300, 57P01 and an errno without SQLSTATE (EAI_AGAIN) stay unavailable; 23514 and 42P01 are rethrown; a pool without a logger and a logger that throws do not change the answer"
+        "08006, 53300, 57P01 and an errno without SQLSTATE (EAI_AGAIN) stay unavailable; 23514 and 42P01 are rethrown; a pool without a logger and a logger that throws do not change the answer", "The Principal read (findByAuthSubject) keeps rejecting with the same error object for 57014, 08006, EAI_AGAIN, 23514 and an error without a code (packages/auth answers it as before); only a 57014 adds the timeout event (query_name principals.find_by_auth_subject), and a logger that throws does not change the rejection"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -37391,7 +37391,7 @@
       "fault_points": ["FP.DB.INSIDE_STATEMENT"],
       "expected_http": null,
       "expected_domain_postconditions": [
-        "Each blocked read answers { status: unavailable }, it does not throw and it is not retried",
+        "Each blocked read answers { status: unavailable }, it does not throw and it is not retried", "The blocked Principal read rejects with the server's 57014 unchanged and logs one timeout event (query_name principals.find_by_auth_subject)",
         "The same pool reads the Profile (found) once the lock is released"
       ],
       "expected_db_postconditions": [],
