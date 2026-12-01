@@ -132,10 +132,10 @@ describe("TC-OBS-SEC-010-002 resolvePrincipal: the control of each refusal (OBS-
     expect(failure.control).toBe("email_verification");
   });
 
-  it("TC-OBS-SEC-010-002 without the Email check, a failed read belongs to the Business Profile step (the first step that needs it)", async () => {
+  it("TC-OBS-SEC-010-002 without the Email check, a failed read is still the Email verified check's: step 3 reads the directory either way (SPEC-110 section 24.1)", async () => {
     const failure = await failureOf(() => resolvePrincipal(IDENTITY, failingStore));
     expect(failure.kind).toBe("database");
-    expect(failure.control).toBe("business_profile");
+    expect(failure.control).toBe("email_verification");
   });
 
   it.each(CASES)("TC-OBS-SEC-010-002 %s", async (_label, row, kind, control) => {

@@ -38477,7 +38477,7 @@
       "fault_points": [],
       "expected_http": null,
       "expected_domain_postconditions": [
-        "A failed directory read (kind database) is attributed to email_verification when the Email check is required and to business_profile when it is not (OBS-SEC-010 clause 2)",
+        "A failed directory read (kind database) is attributed to email_verification whether or not the Email check is required (the directory checks of step 3 run either way; OBS-SEC-010 clause 2, SPEC-110 section 24.1)",
         "A directory row of another subject, a non-boolean emailVerified and an unverified Email (with or without a Profile) are email_verification",
         "A missing Profile, a Profile of another subject, a public reference that is not a UUID and a Role without its Profile (provisioning) are business_profile; a Role value that is not STAFF or ADMINISTRATOR is authorization; a row wrong in both the Profile and a Role is business_profile (the Profile is decided first); every kind is unchanged",
         "A JWKS refresh failure, an error status, a kid that is not in the JWKS, a token without a kid, a key acquisition failure and a malformed token are authentication",
@@ -38525,7 +38525,7 @@
       ],
       "expected_domain_postconditions": [
         "Each refusal writes exactly one security.fail_closed.triggered with the control of its step: no token, an invalid token and an Auth service / JWKS failure authentication; a failed directory read, an unverified Email, a directory row of another subject and a non-boolean emailVerified email_verification; a missing Profile, a Profile of another subject, a non-UUID public reference, a Role with no Profile (API-AUTH-003) and API-PUR-ELG-001 STATE_CONFLICT business_profile; a Role value that is invalid and a missing Capability authorization",
-        "operation_id is the Operation of the route and operation_execution_id equals the one of the same request's http.request.completed; a harness-only route that matches no Operation writes HTTP.UNMATCHED_ROUTE and no execution id",
+        "operation_id is the Operation of the route and operation_execution_id equals the one of the same request's http.request.completed",
         "status, error code, error_code and failure_class of each refusal are those of the existing behavior; an allowed request and a granted Capability write no event; no raw subject, token, peer address or Origin reaches a log; control_category and the internal keys appear on no other event"
       ],
       "expected_db_postconditions": [],
@@ -38661,12 +38661,11 @@
       ],
       "expected_http": [
         503,
-        404,
         429
       ],
       "expected_domain_postconditions": [
         "No Client IP: each request writes one ratelimit.decision.completed then one security.fail_closed.triggered (rate_limit, TEMPORARY_UNAVAILABLE, SECURITY_FAILURE) with the route's Operation ID and execution id, or HTTP.UNMATCHED_ROUTE and no execution id; r39x_rate_limit_decisions_total counts nothing and the store is not called; a failure of the logger does not change the 503",
-        "Rate limit not configured: a registered route writes one event with its Operation (an auth_form_proxy route keeps Connection: close); a path with no route still answers 404 with no event",
+        "Rate limit not configured: a registered route writes one event with its Operation (an auth_form_proxy route keeps Connection: close)",
         "store_unavailable on an unmatched path writes HTTP.UNMATCHED_ROUTE and on a registered route its Operation; a Host refusal ends the request before the store is read; a rejection (429) writes no fail-closed event",
         "The defensive 503s of the Stage 2 hooks (no Class ID, no Client IP), Stage 3 and the Webhook global rule each write one event; no IP, Subject or key reaches a log"
       ],

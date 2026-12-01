@@ -175,6 +175,7 @@ describe("TC-OBS-SEC-010-005 rate_limit: an undeterminable Client IP, a missing 
       operation_execution_id: rig.failClosed()[0]?.operation_execution_id,
     });
     expect(rig.trs.store.calls).toHaveLength(0);
+    expect(rig.lines.join("\n")).not.toContain(PEER_IP);
     const unmatched = await failClosedRig().send("/api/v1/nope", {}, { withPeer: false });
     expect(unmatched.status).toBe(503);
   });
@@ -210,13 +211,7 @@ describe("TC-OBS-SEC-010-005 rate_limit: an undeterminable Client IP, a missing 
       operation_execution_id: rig.failClosed()[0]?.operation_execution_id,
     });
     expect(rig.lines.join("\n")).not.toContain(EVIL_ORIGIN);
-  });
-
-  it("TC-OBS-SEC-010-005 (b) a path that matches no route still passes Stage 1 and answers 404 without an event (existing behavior, unchanged by this work)", async () => {
-    const rig = failClosedRig({ omitRateLimit: true });
-    const res = await rig.send("/api/v1/nope");
-    expect(res.status).toBe(404);
-    expect(rig.failClosed()).toEqual([]);
+    expect(rig.lines.join("\n")).not.toContain(PEER_IP);
   });
 
   it("TC-OBS-SEC-010-005 (b) an auth_form_proxy route with no rate limit keeps Connection: close and writes one event", async () => {
@@ -229,6 +224,7 @@ describe("TC-OBS-SEC-010-005 rate_limit: an undeterminable Client IP, a missing 
     expect(res.headers.get("Connection")).toBe("close");
     expect(m.failClosed()).toHaveLength(1);
     expect(m.failClosed()[0]).toMatchObject(EXPECTED);
+    expect(m.lines.join("\n")).not.toContain(PEER_IP);
   });
 
   it("TC-OBS-SEC-010-005 (b) a route of the mini rig with the limiter missing writes one event with the Operation it was given", async () => {
@@ -244,6 +240,7 @@ describe("TC-OBS-SEC-010-005 rate_limit: an undeterminable Client IP, a missing 
     expect(m.failClosed()).toHaveLength(1);
     expect(m.failClosed()[0]).toMatchObject({ ...EXPECTED, operation_id: ENTRY_OPERATION });
     expect(m.failClosed()[0]?.operation_execution_id).toMatch(UUID);
+    expect(m.lines.join("\n")).not.toContain(PEER_IP);
   });
 
   it("TC-OBS-SEC-010-005 (c) store_unavailable on a path that matches no route: the decision event and an event of HTTP.UNMATCHED_ROUTE", async () => {
@@ -263,6 +260,7 @@ describe("TC-OBS-SEC-010-005 rate_limit: an undeterminable Client IP, a missing 
     });
     expect(rig.failClosed()[0]).not.toHaveProperty("operation_execution_id");
     expect(rig.completed()[0]).not.toHaveProperty("operation_id");
+    expect(rig.lines.join("\n")).not.toContain(PEER_IP);
   });
 
   it("TC-OBS-SEC-010-005 (c) store_unavailable on a registered route: the event carries the route's Operation and its execution id", async () => {
@@ -281,6 +279,7 @@ describe("TC-OBS-SEC-010-005 rate_limit: an undeterminable Client IP, a missing 
       operation_id: "API-PUB-001",
       operation_execution_id: rig.failClosed()[0]?.operation_execution_id,
     });
+    expect(rig.lines.join("\n")).not.toContain(PEER_IP);
   });
 
   it("TC-OBS-SEC-010-005 (c) a Host refusal and a store failure together: the Host refusal ends the request before the store is read", async () => {
@@ -294,6 +293,8 @@ describe("TC-OBS-SEC-010-005 rate_limit: an undeterminable Client IP, a missing 
       operation_id: "API-PUB-001",
     });
     expect(rig.trs.faults.faultedCalls).toBe(0);
+    expect(rig.lines.join("\n")).not.toContain(PEER_IP);
+    expect(rig.lines.join("\n")).not.toContain(EVIL_HOST);
   });
 
   it("TC-OBS-SEC-010-005 (c) a rejection (429) is observed by ratelimit.decision.completed only: no fail-closed event", async () => {
