@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-160
 title: Observability and Audit Log
-version: 2.7.0
+version: 2.8.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -258,7 +258,7 @@ STARTUP.SECURITY_CONFIGURATION
 READINESS.SECURITY_CONFIGURATION
 ```
 
-- `HTTP.UNMATCHED_ROUTE`、`STARTUP.SECURITY_CONFIGURATION`、`READINESS.SECURITY_CONFIGURATION` は、`security.fail_closed.triggered`（§22.2）とmetric `r39x_security_fail_closed_total` だけで使用する（`OBS-SEC-011`）。`HTTP.UNMATCHED_ROUTE` は、本節のOperation ID（`SPEC-110` の `API-*`、`SPEC-120` の `API-ADM-EML-*` と `API-WHK-EML-001`）を持つどのOperationにも一致しないHTTP request（未一致path、未対応method）を表す。これらのOperationに一致するrequestには使用しない。
+- `HTTP.UNMATCHED_ROUTE`、`STARTUP.SECURITY_CONFIGURATION`、`READINESS.SECURITY_CONFIGURATION` は、`security.fail_closed.triggered`（§22.2）とmetric `r39x_security_fail_closed_total` だけで使用する（`OBS-SEC-011`）。`HTTP.UNMATCHED_ROUTE` は、本節のOperation ID（`SPEC-110` の `API-*`、`SPEC-120` の `API-ADM-EML-*` と `API-WHK-EML-001`）を持つどのOperationにも一致しないHTTP request（未一致path、未対応method）を表す。Operation IDを持たない認証中継のroute（`SPEC-110` §23.1 の `/auth/*`）へのrequestも、`SPEC-110` §23.1 のallowlistに一致するか否かによらず、これに含める。これらのOperationに一致するrequestには使用しない。
 
 **OBS-COR-002:** internal keyはAPI contractを新設するものではない。Metric / Logでbounded operationを識別するためだけに使用する。
 
@@ -627,6 +627,8 @@ The following application event names are canonical minimum emission points for 
 | `recovery.manual.started` | manual recovery command accepted for execution | `recovery_execution_id`, target, actor |
 | `recovery.manual.completed` | manual recovery finishes or becomes unknown | result/failure/provider refs |
 | `security.fail_closed.triggered` | Security Control blocks an operation because safe evaluation is impossible or rejects it | `control_category`（§22.2）, operation, failure class |
+| `health.readiness.failed` | a readiness evaluation finds a failing item that is neither a security item nor DB unavailability（§22.3） | `error_code`（item）, `failure_class` |
+| `worker.host.failed` | a Worker host step outside item processing fails（§22.4） | `error_code`, `operation_id`（job only）, `failure_class` |
 
 **OBS-REC-001:** Retry count, backoff, jitter, cadence and Runbook are read from `SPEC-150`; this table only defines observability emission.
 
@@ -688,14 +690,14 @@ The following application event names are canonical minimum emission points for 
 | `control_category` | Security Control | 出力する失敗 |
 |---|---|---|
 | `authentication` | Authentication token verificationとAuth Subjectの取得（`SPEC-140` §15 手順2・4、`SEC-AUTH-001`、`SEC-AUTH-002`） | §24 の `AUTHENTICATION_REQUIRED`、`INVALID_CREDENTIAL`、`EXPIRED_CREDENTIAL`、`AUTH_SERVICE_UNAVAILABLE`、`JWKS_REFRESH_FAILED` |
-| `email_verification` | Email verified check（`SPEC-140` §15 手順3、`SEC-AUTH-003`） | Email未確認（`SPEC-140` §84 `403 EMAIL_VERIFICATION_REQUIRED`）、§24 の `EMAIL_VERIFIED_STATE_UNAVAILABLE` |
+| `email_verification` | Email verified check（`SPEC-140` §15 手順3、`SEC-AUTH-003`） | Email未確認（`SPEC-140` §84 `403 EMAIL_VERIFICATION_REQUIRED`）、§24 の `EMAIL_VERIFIED_STATE_UNAVAILABLE`、限定ビューにIdentityが存在しない場合（`SPEC-110` §24.1 の手順3、`SPEC-060` §8.3 の4。応答は `401 AUTHENTICATION_REQUIRED` のまま変えない） |
 | `business_profile` | Business Profile resolution（`SPEC-140` §15 手順5） | §24 の `BUSINESS_PROFILE_UNRESOLVED`、`BUSINESS_PROFILE_INCONSISTENT`。Profile未解決を `409 STATE_CONFLICT` で返すOperation（`SPEC-110` `API-PUR-ELG-001`）でも本値とする |
 | `authorization` | owner relation、current Role Assignment、Capability（`SPEC-140` §15 手順6、`SEC-AZ-*`、`SEC-AUTH-015`） | §24 の `ROLE_RESOLUTION_UNAVAILABLE`、`AUTHORIZATION_DENIED`、`CAPABILITY_DENIED`、`OWNERSHIP_MISMATCH`（owner-safe `404` を含む） |
 | `request_origin` | Origin / Fetch Metadata、CORS preflight、Host header（`SPEC-140` §24、§29.2、§30、`SEC-API-004`〜`SEC-API-008`、`SEC-WEB-015`） | Originの欠落・不一致、許可しない `Sec-Fetch-Site`、許可しないpreflightのorigin / method / header、configured canonical host以外のHost |
-| `rate_limit` | 共有rate limit（`SPEC-140` Part XIII、`SEC-ABU-019`） | `store_unavailable`（§24.1）と、Client IPを導出できない `503`（`SPEC-140` `SEC-API-031`。§24.1）と、request処理中にrate limitの構成（`SPEC-140` `SEC-ABU-010`）が欠けている場合の `503`（`SPEC-140` `SEC-ABU-031`）。`rejected`（`429`）は `ratelimit.decision.completed` だけで観測し、本eventを出さない |
+| `rate_limit` | 共有rate limit（`SPEC-140` Part XIII、`SEC-ABU-019`） | `store_unavailable`（§24.1）と、Client IPを導出できない `503`（`SPEC-140` `SEC-API-031`。§24.1）と、request処理中にrate limitの構成（`SPEC-140` `SEC-ABU-010`）が欠けている場合の `503`（`SPEC-140` `SEC-ABU-031`）と、readinessでrate limit storeへ接続できない、またはscriptを実行できない場合（`SPEC-180` `INF-HLT-004`。§22.3）。`rejected`（`429`）は `ratelimit.decision.completed` だけで観測し、本eventを出さない |
 | `webhook_signature` | Provider Webhookのsignature、timestamp tolerance、livemode（`SPEC-140` §31、§49、§50、§64、`SEC-PAY-005`〜`SEC-PAY-007`、`SEC-PAY-012`、`SEC-EML-012`〜`SEC-EML-015`） | signatureの欠落・不正（`400 WEBHOOK_SIGNATURE_INVALID`）、tolerance外、Production configurationと一致しない `livemode`。signatureの欠落・不正とtolerance外は §30.1 の集約に従う（`OBS-SEC-012`） |
 | `qr_key` | QR keyとprotected token material（`SPEC-140` §55〜§57、`SEC-QR-006`、`SEC-QR-010`） | QR key unavailable、AEAD authentication failure、key rotation未完了によるQR display / rotation / scanのFail Closed |
-| `security_configuration` | Security Configuration validation（`SPEC-140` §85、`SEC-ERR-005`、`SEC-DB-005`） | startup / readinessでの設定不正、required Secretの欠落、Browser / Data API向けroleのprivilege不備等によるnot Ready |
+| `security_configuration` | Security Configuration validation（`SPEC-140` §85、`SEC-ERR-005`、`SEC-DB-005`） | startup / readinessでの設定不正、required Secretの欠落、Browser / Data API向けroleのprivilege不備等によるnot Ready。readinessでは §22.3 のsecurity項目の失敗 |
 
 **OBS-SEC-010:** `security.fail_closed.triggered` は §22.2 の `control_category` を必ず持つ。値は、operationを拒否した、または評価を完了できなかったSecurity Controlの値とし、次のとおり1つに決める。
 
@@ -708,14 +710,51 @@ The following application event names are canonical minimum emission points for 
 **OBS-SEC-011:** `security.fail_closed.triggered` の `operation_id` とmetric `r39x_security_fail_closed_total` の `operation` labelは同じ値とし、次のとおり決める。
 
 1. §9.1 のOperation ID（`SPEC-110` の `API-*`、`SPEC-120` の `API-ADM-EML-*` と `API-WHK-EML-001`）または §9.1 の既存のinternal key（Worker、Reconciliation等）を持つoperationでは、その値とする。
-2. 第1項のOperation IDを持つどのOperationにも一致しないHTTP request（未一致path、未対応method。例: Client IPを導出できない `503`、rate limit storeの `store_unavailable`、Originの拒否）では、`HTTP.UNMATCHED_ROUTE` とする。
-3. process起動時のSecurity Configuration validation（API、Worker）の失敗では `STARTUP.SECURITY_CONFIGURATION`、readinessのsecurity項目の失敗では `READINESS.SECURITY_CONFIGURATION` とする。
+2. 第1項のOperation IDを持つどのOperationにも一致しないHTTP request（未一致path、未対応method、Operation IDを持たない `SPEC-110` §23.1 の `/auth/*` へのrequest。例: Client IPを導出できない `503`、rate limit storeの `store_unavailable`、Originの拒否）では、`HTTP.UNMATCHED_ROUTE` とする。`/auth/*` のために別のinternal keyを作らない。
+3. process起動時のSecurity Configuration validation（API、Worker）の失敗では `STARTUP.SECURITY_CONFIGURATION`、readinessのsecurity項目とrate limit storeの失敗（§22.3）では `READINESS.SECURITY_CONFIGURATION` とする。
 
 `operation` labelを省略したり、空文字列・`unknown` 等の上記以外の値を使ったりしない。
 
 **OBS-SEC-012:** `control_category=webhook_signature` の本eventのうち、signatureの欠落・不正とtimestamp tolerance外による拒否は、§30.1 の集約に従う。providerと拒否理由ごとの §30.1 の集約bucketで、最初の20件だけ個別の本eventを出力し、それを超えた拒否は個別に出力せず、§30.1 の `webhook.<provider>.rejection_aggregate` の `rejected_count` に含める。metric `r39x_security_fail_closed_total` は、個別の本eventを省いた拒否も含めて全件を数える（§30.1 の4。aggregationでありsamplingではない）。Production configurationと一致しない `livemode` は、signature検証が成功した後の構成の不一致であり、§30.1 の集約の対象外として毎回本eventを出力する（`OBS-WHK-004`）。
 
 §22.2 にない値を出力してはならない。新しいSecurity Controlの観測が必要な場合は、本節の改訂を先に行う。Last Administrator protection（§24 `OBS-AUTH-004`）は専用event `authorization.last_admin_protection.triggered` で観測し、本eventの対象に含めない。
+
+### 22.3 Readiness failure classification
+
+readiness（`SPEC-180` §40）の評価で失敗した項目は、次の表の区分に従い、1つのeventで記録する。本節は観測上の分類だけを定義し、readinessの項目、判定、Ready=falseの条件（`SPEC-180` §40、`INF-HLT-002`〜`INF-HLT-006`）を変えない。新しいmetric・alertは追加しない。
+
+| 区分 | readinessの項目（`SPEC-180` §40） | event |
+|---|---|---|
+| security項目 | Commonの1（environment identity）、3（required Secret）、5（TLS）、10（security configuration）。API additionallyのうち、rate limit storeへの接続とscript実行を除く全項目（QR current key、allowed previous key set、Neon Auth issuer / audience / JWKS origin、Stripe / Resend webhook検証設定、rate limit configuration、`RATE_LIMIT_HMAC_KEY` と `TRUSTED_PROXY_HOPS`、`LIST_CURSOR_HMAC_KEY`）。Email Worker additionallyの全項目（Resend API key、限定Directory viewのcontract / read privilegeと元認証tableへの権限の不在）。Reconciliation Worker additionallyの全項目（Stripe / Resend reconciliation credential、QR keyring）。runtime roleの存在とprivilege（`SPEC-140` `SEC-DB-005`） | `security.fail_closed.triggered`（`control_category=security_configuration`、`operation_id=READINESS.SECURITY_CONFIGURATION`） |
+| rate limit store | API additionallyのrate limit storeへの接続とscript実行（`SPEC-180` `INF-HLT-004`） | `security.fail_closed.triggered`（`control_category=rate_limit`、`operation_id=READINESS.SECURITY_CONFIGURATION`） |
+| DB到達不能 | Commonの4（DB connectionの取得） | `db.availability.failed`（§23） |
+| その他 | Commonの2（required configとZod validation。security configurationを除く）、6（`app` schema）、7（migration hash / schema。`INF-HLT-006`）、8（extension）、9（DB timezone）、上記以外のDB contractの検査（PostgreSQLのmajor version、connection budget、deployment marker等）、readiness検査自体の予期しない例外 | `health.readiness.failed` |
+
+**OBS-SEC-013:** readinessの失敗は次のとおり記録する。
+
+1. readinessの評価1回ごとに、失敗した項目ごとに1件出力する。同じ項目が失敗し続ける間も、評価ごとに出力する（APIの評価は背景のprobeで最大30秒間隔。`SPEC-180` `INF-HLT-005`）。
+2. 失敗した項目は `error_code` で示す。値は `READINESS_` で始まる大文字のsource-controlledな有限値（例: `READINESS_TIMEZONE`、`READINESS_RATE_LIMIT_STORE`）とし、項目ごとに固定する。項目を特定できない例外は `error_code=UNEXPECTED_INTERNAL_ERROR`（§15）とする。例外のmessage、Secretの名前と値、接続先、SQLを含めない（`OBS-LOG-002`）。`security.fail_closed.triggered` で記録する項目も同じ規則に従う。
+3. `health.readiness.failed` は `level=ERROR`、`result=FAILED` とし、`operation_id` を持たない（§9.1 のinternal keyを使わない。`READINESS.SECURITY_CONFIGURATION` は `security.fail_closed.triggered` だけで使う）。`failure_class` は §15 に従い、分類できない場合はnullとする。
+4. security項目とrate limit storeの失敗を `health.readiness.failed` で記録せず、「その他」の項目とDB到達不能を `security.fail_closed.triggered` で記録しない。rate limit storeへの接続とscript実行の失敗は `rate_limit` とし、`security_configuration` にしない（`OBS-ALT-014` はsecurity configuration / Secret / keyの不備を対象とし、storeの到達不能は `OBS-ALT-042` と `OBS-ALT-043` の対象である）。storeの設定（接続情報、`RATE_LIMIT_HMAC_KEY` 等）の検証で検出した不正は、security項目（`security_configuration`）とする。
+
+### 22.4 Worker host failure
+
+`worker.host.failed` は、Worker process（Email Worker、Reconciliation Worker）のhostが、itemの処理の外で失敗したときに出力する。値は次の表に限る。
+
+| `error_code` | 失敗 | `operation_id` |
+|---|---|---|
+| `JOB_FAILED` | jobの1回の実行が、itemの処理の外で例外により終わった | jobの §9.1 のinternal key（`operation_execution_id` は含めない） |
+| `TICK_FAILED` | schedulerの1回のtick（jobを起動するかどうかの判定）が失敗した | なし |
+| `HEALTH_SERVER_FAILED` | health endpointのserverがlistenまたは応答に失敗した | なし |
+| `SHUTDOWN_FAILED` | graceful shutdown（`SPEC-180` §17）の停止処理が例外で終わった | なし |
+
+**OBS-REC-010:** Worker hostの失敗は次のとおり記録する。
+
+1. `worker.host.failed` は `level=ERROR`、`result=FAILED` とし、`error_code` は上表の値に限る（§15 の `UNEXPECTED_INTERNAL_ERROR` の代わりに使う）。`failure_class` は分類できる場合だけ設定し、分類できない場合はnullとする。例外のmessage、stack、jobの入力を含めない（`OBS-LOG-002`）。
+2. 停止のdeadline（`SPEC-180` §17）の超過は、本eventではなく §22 の `reliability.timeout.occurred` で記録する（`operation_id` なし、`duration_ms` は停止の開始からの経過時間）。
+3. readiness検査の失敗と例外は §22.3 で記録し、本eventを出さない。
+4. itemの処理の失敗は、そのitemのevent（`reconciliation.item.completed`、`email.delivery.provider_call` 等）で記録し、本eventを出さない。
+5. Worker hostの失敗はSecurity Controlの失敗ではないため、`security.fail_closed.triggered` を出さない。
 
 ## 23. Database observability
 
@@ -891,6 +930,8 @@ Required observations:
 **OBS-PAY-004:** Checkout/Refund Result Unknown age MUST be derived from existing canonical timestamps; Observability MUST NOT create a new timeout semantic.
 
 **OBS-PAY-005:** Refund Provider success and downstream Domain cancellation status MUST be represented separately so incident investigation can determine whether money was returned while entitlement cleanup remained incomplete.
+
+**OBS-PAY-010:** StripeのCheckout SessionとRefundの照会（retrieve。reconciliation等がProvider Authorityの現在の状態を読む呼出し）は、作成と同じeventで記録する。Checkout Sessionの照会は `payment.checkout.provider_call`、Refundの照会は `refund.provider_call` とし、呼出し1回につき1件（成功を含む）出力する。`provider=STRIPE`、`operation_id` は照会を呼び出したoperationの値（reconciliationでは §9.1 のinternal key）、`level` は §17、`failure_class` は `SPEC-150` の分類に従う。応答の形が期待と一致しない場合も、照会の失敗として本eventで記録する。照会の失敗はSecurity Controlの失敗ではないため、`security.fail_closed.triggered` を出さない。照会のために新しいevent名や項目を追加しない。
 
 ### 25.1 Purchase start correlation
 
@@ -2154,6 +2195,7 @@ Implementation MUST satisfy all of the following.
 71. `consistency_review.lifecycle.changed` carries `review_lifecycle_action` (`OPEN`/`RECURRENCE`/`DEDUPE`/`RESOLVE`) with the level, result, failure class, Case reference and actor of `OBS-REC-005`〜`OBS-REC-008`; it is emitted only after the Case transaction's COMMIT is confirmed (or, for a convergence aborted by the `UNIQUE(dedupe_key)` conflict `23505` for any reason code, including `REL-AUTH-009`, after the existing Case is re-read under `REL-DB-002`), never for an unknown COMMIT or an attempt that is rolled back and retried, and never contains a raw Auth Subject, a `dedupe_key` or its fingerprint, the Case `details` or an Internal ID. The `REL-AUTH-009` path that retries to `200`/`201` emits no dedicated event (`OBS-REC-009`).
 72. A purchase start Operation other than `API-PUR-ELG-001` whose Transaction A result is an Order (created, replay or convergence on an existing Order) attempts to emit exactly one `payment.order.purchase_started` per request after Transaction A commits (or ends without a write) and before any later step, with `target_type=ORDER`, the Order Public Reference, `business_cause_ref` = the Order's `purchase_cause_key`, the request's `request_id` / `operation_id` / `operation_execution_id`, the resolved actor, `is_retry=false` and `purchase_start_outcome` (`CREATED` / `REPLAY` / `CONVERGED`) decided from that request's Transaction A result (`OBS-PAY-006`〜`OBS-PAY-009`); `purchase_start_outcome` appears on no other event; it emits none for any other result (including a Cart `item_failures` rejection), carries no Checkout Attempt, Session ID, Checkout URL, item, quantity, amount, Idempotency-Key value, key digest or request digest, and a failure to write it changes neither the response nor the Checkout start.
 73. Every `security.fail_closed.triggered` carries exactly one `control_category` from §22.2, assigned by `OBS-SEC-010`, and `r39x_security_fail_closed_total` uses the same value as its `control` label. Its `operation_id` and the metric's `operation` label are the same Operation ID or §9.1 internal key, assigned by `OBS-SEC-011`. Signature and timestamp rejections follow the §30.1 aggregation while the metric still counts every rejection (`OBS-SEC-012`).
+74. Requests to the `SPEC-110` §23.1 `/auth/*` routes use `HTTP.UNMATCHED_ROUTE` as `operation_id` (§9.1, `OBS-SEC-011`); a missing Identity in the restricted view is `email_verification` (§22.2). Each readiness evaluation records every failing item exactly once by the §22.3 classification: security items as `security.fail_closed.triggered` with `security_configuration`, rate limit store connection / script failures with `rate_limit`, both under `READINESS.SECURITY_CONFIGURATION`; DB unavailability as `db.availability.failed`; every other item as `health.readiness.failed` without `operation_id`; the item is a fixed `READINESS_*` `error_code` (`OBS-SEC-013`). Worker host failures outside item processing emit `worker.host.failed` with one of the §22.4 `error_code` values, and a shutdown deadline overrun emits `reliability.timeout.occurred` (`OBS-REC-010`). Stripe Checkout Session and Refund lookups emit `payment.checkout.provider_call` / `refund.provider_call` once per call, including success (`OBS-PAY-010`). None of these Worker host or lookup failures emits `security.fail_closed.triggered`.
 
 ---
 
@@ -2171,6 +2213,17 @@ Implementation MUST satisfy all of the following.
 - `UCR-130-001〜004/006`、`UCR-150-001〜002` はCanonical化済みであり、`UCR-130-005` のみ未反映として存在しないoperationを発明していない。
 
 Canonical化済みのRecovery command（`API-ADM-REC-003〜007`）は、本書の `OBS-AUD-011`、`OBS-AUD-012`、`OBS-REC-*`、Correlation、Metric、Alert contractをそのexact Operation IDへ適用する。SPEC-160側でgeneric Recovery APIを追加しない。
+
+### UCR-160-004 — INCORPORATED（v2.8.0）
+
+- 対象: SPEC-160（§9.1、§22、§22.2、§22.3、§22.4、§25、§59）
+- 現在の仕様（改訂前）: v2.7.0（UCR-160-001）は `security.fail_closed.triggered` の `control_category` と `operation_id`（`OBS-SEC-011`）を定めたが、次の5点は本文から一意に決まらなかった。(1) Operation IDを持たない `SPEC-110` §23.1 の `/auth/*` へのrequestの `operation_id`（§9.1 の `HTTP.UNMATCHED_ROUTE` の括弧書きは未一致pathと未対応methodだけを挙げていた）。(2) 限定ビューにIdentityが存在しない `401 AUTHENTICATION_REQUIRED` の `control_category`（§22.2 の表は `AUTHENTICATION_REQUIRED` を `authentication` の行に置く一方、Identityの存在は `SPEC-110` §24.1 の手順3が判定する）。(3) `OBS-SEC-011` 第3項の「readinessのsecurity項目」の範囲と、security項目でないreadinessの失敗のevent。(4) Worker host / jobの実行時の失敗のevent。(5) StripeのCheckout Session / Refundの照会の失敗のevent。
+- 要求する変更（決定）: (1) §9.1 と `OBS-SEC-011` 第2項で、`/auth/*` へのrequestを `HTTP.UNMATCHED_ROUTE` に含めると明記する。新しいinternal keyは追加しない。(2) §22.2 の `email_verification` の行に、限定ビューにIdentityが存在しない場合を加える。応答は `401 AUTHENTICATION_REQUIRED` のまま変えない。(3) §22.3 を追加し、`SPEC-180` §40 の項目をsecurity項目（`security_configuration`）、rate limit store（`rate_limit`）、DB到達不能（`db.availability.failed`）、その他（新event `health.readiness.failed`）に分け、評価ごと・項目ごとの出力と `READINESS_*` の `error_code` を定める（`OBS-SEC-013`）。(4) §22.4 を追加し、新event `worker.host.failed` と4つの `error_code`（`JOB_FAILED`、`TICK_FAILED`、`HEALTH_SERVER_FAILED`、`SHUTDOWN_FAILED`）を定め、停止のdeadlineの超過は `reliability.timeout.occurred` で記録する（`OBS-REC-010`）。(5) §25 に `OBS-PAY-010` を追加し、照会を作成と同じ `payment.checkout.provider_call` / `refund.provider_call` で呼出しごとに記録する。§22 の表に2つのeventを加え、§59に項目74を追加する。
+- 理由: UCR-160-001 の実装（PR-A、PR #126）と後続の実装（PR-B: 起動時・readiness・Worker、PR-C: Stripe）で、値を仕様から決められなかった。logのschemaはallowlist（§49）なので、eventと値は仕様で定める必要がある。改訂前の実装（PR #122 を含む）は、security項目でないreadinessの失敗、Worker hostの失敗、Stripeの照会の失敗を `security.fail_closed.triggered` で記録しており、metric `r39x_security_fail_closed_total` をSecurity Controlでない失敗で増やしていた。
+- 変更しない場合の影響: `/auth/*` の拒否とIdentity不在の `401` が実装ごとに異なる値になり、metricの `operation` / `control` labelで集計できない。security項目でないreadinessの失敗（DB timezone、migration等）、Worker hostの失敗、Stripeの照会の失敗は、記録するeventがないか、Security Controlの失敗として誤って記録される。
+- 影響を受ける可能性がある仕様書: `SPEC-110`（§23.1、§24.1。応答と手順を変えないため改訂しない）、`SPEC-060`（§8.3。意味を変えないため改訂しない）、`SPEC-140`（§85、`SEC-DB-005`。Security Controlの定義を変えないため改訂しない）、`SPEC-180`（§17、§40、`INF-HLT-002`〜`INF-HLT-006`。readinessの項目と判定を変えないため改訂しない）、`SPEC-150`（Stripeの照会の `failure_class` の分類元。変えないため改訂しない）、`SPEC-170`（試験。実装PRでTest Caseを追加する）。
+- 反映: 本改訂（v2.8.0）で §9.1、§22（表）、§22.2（`email_verification`・`rate_limit`・`security_configuration` の行、`OBS-SEC-011` 第2・3項）、§22.3（`OBS-SEC-013`）、§22.4（`OBS-REC-010`）、§25（`OBS-PAY-010`）、§59 の74を変更・追加した。新しい拒否条件、HTTP status、error code（`SPEC-110` の応答のerror code）、Domain State、API、Capability、metric、alertは追加しない。追加するのは、event名 `health.readiness.failed` と `worker.host.failed`、logの `error_code` の値（`READINESS_*` と §22.4 の4値）だけである。(1) を `HTTP.UNMATCHED_ROUTE` とすること（PR #126 のレビューで、`OBS-SEC-011` 第2項は `/auth/*` も含むと読む指摘があり、その読みを採った）、(2) を `email_verification` とすること（Identityの存在を判定するのは手順3であり、`OBS-SEC-010` の1は判定したcontrolの値を求める）、(3)〜(5) の分類とevent（rate limit storeのreadinessの失敗を `rate_limit` として本eventで記録すること、Stripeの照会を成功を含めて呼出しごとに記録することを含む）は、利用者の判断による（2026-12-02。`SPEC-000` §8）。
+- 検討した別案: (1) §9.1 に `/auth/*` 専用のinternal key（例: `HTTP.AUTH_TRANSPORT`）を追加する。認証中継への拒否をscan等と区別できるが、`OBS-SEC-011` 第2項の読みと合わないため採らなかった。(2) `authentication` とする。§22.2 の表の `AUTHENTICATION_REQUIRED` の位置には合うが、判定した手順と合わないため採らなかった。(3) rate limit storeのreadinessの失敗では本eventを出さず、`health.readiness.failed` とmetric `r39x_rate_limit_store_ready` だけで観測する。`SPEC-180` `INF-HLT-004` と `SPEC-140` §85 がstoreをSecurity Controlとして扱うため採らなかった。(4) 既存のeventに写せるものだけを写し、残りは記録しない。health serverと停止の失敗を観測できなくなるため採らなかった。(5) 照会の失敗のときだけ出力する。作成のeventと規則が分かれ、照会の回数と所要時間を観測できないため採らなかった。
 
 ### UCR-160-001 — INCORPORATED（v2.7.0）
 
