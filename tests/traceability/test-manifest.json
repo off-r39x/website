@@ -38377,6 +38377,110 @@
       ],
       "sensitivity_class": "synthetic",
       "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-SEC-010-001",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "OBS-SEC-010",
+        "SPEC-160-22.2",
+        "SPEC-160-59-73",
+        "TST-OBS-001"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "createLogger with a collecting sink; no I/O; the SPEC-160 section 22.2 table is typed in the test, not imported; synthetic references only",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "The exported control registry equals the nine values of the section 22.2 table in its order (authentication, email_verification, business_profile, authorization, request_origin, rate_limit, webhook_signature, qr_key, security_configuration)",
+        "Each of the nine values is written once on security.fail_closed.triggered with the given fields",
+        "Rejected with Invalid log record and nothing reaches the sink: an unknown, upper-case, differently cased, hyphenated, prefixed, suffixed or non-registry control_category (csrf, cors, authentication_failure); control_category on ratelimit.decision.completed, http.request.completed or auth.verification.completed; a field outside the allowlist"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "security.fail_closed.triggered"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-SEC-011-001",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "OBS-SEC-011",
+        "OBS-COR-002",
+        "SPEC-160-9.1",
+        "SPEC-160-59-73",
+        "TST-OBS-001"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "createLogger with a collecting sink; no I/O; synthetic references only",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "An API Operation ID with its operation_execution_id is written; without the execution id it is rejected",
+        "HTTP.UNMATCHED_ROUTE, STARTUP.SECURITY_CONFIGURATION and READINESS.SECURITY_CONFIGURATION are written on security.fail_closed.triggered without an operation_execution_id; an existing section 9.1 internal key (WORKER.EMAIL.DELIVERY) with its execution id is written",
+        "Rejected with Invalid log record and nothing reaches the sink: unknown, an empty string, API, HTTP.SOMETHING, STARTUP.OTHER, a lower-case Operation ID, API- and a path as the operation_id of this event; each of the three internal keys on http.request.completed, ratelimit.decision.completed or auth.verification.completed, with or without an execution id",
+        "Other events keep the rule that an operation_id needs an operation_execution_id"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "security.fail_closed.triggered"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-SEC-010-002",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "OBS-SEC-010",
+        "SEC-AUTH-003",
+        "SPEC-110-24.1",
+        "SPEC-160-22.2"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "resolvePrincipal / resolveProvisioningPrincipal with stub PrincipalStores, createJwksKeyResolver / createTokenVerifier with a fetch and a key resolver double; no I/O; synthetic subjects only; the directory-has-no-row case is not asserted (UCR-160-004 (2) is pending)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "A failed directory read (kind database) is attributed to email_verification when the Email check is required and to business_profile when it is not (OBS-SEC-010 clause 2)",
+        "A directory row of another subject, a non-boolean emailVerified and an unverified Email (with or without a Profile) are email_verification",
+        "A missing Profile, a Profile of another subject, a public reference that is not a UUID and a Role without its Profile (provisioning) are business_profile; a Role value that is not STAFF or ADMINISTRATOR is authorization; a row wrong in both the Profile and a Role is business_profile (the Profile is decided first); every kind is unchanged",
+        "A JWKS refresh failure, an error status, a kid that is not in the JWKS, a token without a kid, a key acquisition failure and a malformed token are authentication",
+        "new AuthFailure(kind) without a control has the default (unauthenticated and unavailable authentication, email and database email_verification, consistency business_profile, denied authorization) and a control given as the second argument wins"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
     }
   ]
 }
