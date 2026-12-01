@@ -136,6 +136,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const MAX_ITEMS = 50;
 const MAX_QUANTITY = 2147483647;
 const MAX_BIGINT = 9223372036854775807n;
+const GOODS_READ_ATTEMPTS = 3;
 const OPERATION_IDS: readonly string[] = ["API-PUR-ENTRY-001", "API-PUR-CART-001"];
 const dialect = new PgDialect();
 
@@ -354,13 +355,19 @@ type GoodsRow = {
   purchase_limit: number;
   sales_not_started: boolean;
   sales_closed: boolean;
-  judged_at: string;
   inventory_goods_id: string | null;
   saleable_capacity: number | null;
   held_quantity: number | null;
   committed_quantity: number | null;
   own_held: string;
   own_committed: string;
+};
+
+/** A row of the Goods read: the judgement time, and a Goods (a null id when no Goods row was found). */
+type GoodsReadRow = Omit<GoodsRow, "id"> & {
+  id: string | null;
+  judged_at: string;
+  version: string | null;
 };
 
 // One line of the Order: the price, currency and name are the Offering's or the Goods' (BR-SAL-001, -002).
@@ -507,35 +514,53 @@ export function createEntryPurchaseRepository(pool: Pool) {
     // the Goods read, the time after the wait (BR-SAL-003). The Goods rows are the only ones read here that are not
     // locked, so their sale settings and the time come from the same statement. The Offerings, the Inventories and
     // the Profile's own consumption are locked from step 5 on and cannot change, so judging the Entry at that time
-    // sees them as they were then. With no Goods row, the Entry read uses its own statement_timestamp().
+    // sees them as they were then. With no Goods Item, the Entry read uses its own statement_timestamp().
     // 6g. Goods: LEFT JOIN Inventory so that a missing Inventory row (a DB-GDS-001 violation) shows up. Only a
     // locked Inventory is judged: a Goods and Inventory committed after the lock statement is visible here but
-    // unlocked, so it is left out and judged as not found, as an Offering created after step 5 is.
+    // unlocked, so it is left out and judged as not found, as an Offering created after step 5 is. The time comes
+    // from a one-row source, so it is there even when no Goods row is found (the row then has a null id).
+    // 6v. The read's snapshot is taken at its Bind but its time at its Execute, so a Goods change committed in between
+    // is missed though it is before the time. A later statement has a later snapshot: an unchanged row version (xmin)
+    // of every Goods read means the settings read were still the committed latest at the time. Otherwise read again.
     const goodsByRef = new Map<string, GoodsRow>();
     let judgedAt: string | undefined;
-    if (goodsRefs.length > 0) {
+    for (let attempt = 1; goodsRefs.length > 0; attempt++) {
+      goodsByRef.clear();
+      const versions = new Map<string, string | null>();
       const refs = sql`${new Param(goodsRefs)}::uuid[]`;
       const ids = sql`${new Param(lockedGoodsIds)}::bigint[]`;
       const statement = dialect.sqlToQuery(sql`
         WITH own AS (${goodsConsumption(sql`${profile.id}::bigint`, ids)})
-        SELECT g.id::text AS id, g.public_ref::text AS public_ref, g.name,
+        SELECT t.at::text AS judged_at, g.id::text AS id, g.public_ref::text AS public_ref, g.name,
                g.unit_amount::text AS unit_amount, g.currency, g.sale_control_state, g.purchase_limit,
-               statement_timestamp() < g.sales_starts_at AS sales_not_started,
-               statement_timestamp() >= g.sales_ends_at AS sales_closed,
-               statement_timestamp()::text AS judged_at,
+               t.at < g.sales_starts_at AS sales_not_started,
+               t.at >= g.sales_ends_at AS sales_closed,
                i.goods_id::text AS inventory_goods_id, i.saleable_capacity,
                i.held_quantity, i.committed_quantity,
                coalesce(own.own_held, 0)::text AS own_held,
-               coalesce(own.own_committed, 0)::text AS own_committed
-          FROM app.goods g
-          LEFT JOIN app.goods_inventory i ON i.goods_id = g.id
-          LEFT JOIN own ON own.target_id = g.id
-         WHERE g.public_ref = ANY(${refs}) AND (i.goods_id IS NULL OR i.goods_id = ANY(${ids}))`);
-      for (const row of await run<GoodsRow>(statement.sql, statement.params)) {
-        if (row.inventory_goods_id === null) throw new Error("Goods Inventory row missing");
-        goodsByRef.set(row.public_ref, row);
+               coalesce(own.own_committed, 0)::text AS own_committed, g.xmin::text AS version
+          FROM (SELECT statement_timestamp() AS at) t
+          LEFT JOIN (app.goods g
+                     LEFT JOIN app.goods_inventory i ON i.goods_id = g.id
+                     LEFT JOIN own ON own.target_id = g.id)
+            ON g.public_ref = ANY(${refs}) AND (i.goods_id IS NULL OR i.goods_id = ANY(${ids}))`);
+      for (const row of await run<GoodsReadRow>(statement.sql, statement.params)) {
         judgedAt = row.judged_at;
+        const { id } = row;
+        if (id === null) continue;
+        if (row.inventory_goods_id === null) throw new Error("Goods Inventory row missing");
+        goodsByRef.set(row.public_ref, { ...row, id });
+        versions.set(id, row.version);
       }
+      if (versions.size === 0) break;
+      const now = await run<{ id: string; version: string }>(
+        "SELECT id::text AS id, xmin::text AS version FROM app.goods WHERE id = ANY($1::bigint[])",
+        [[...versions.keys()]],
+      );
+      if (now.length === versions.size && now.every((row) => versions.get(row.id) === row.version))
+        break;
+      if (attempt === GOODS_READ_ATTEMPTS)
+        throw new Error("Goods sale settings kept changing during the judgement read");
     }
 
     // 6e. The Entry read, judged at the Goods read's time (the text keeps the microseconds).

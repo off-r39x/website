@@ -39065,7 +39065,7 @@
         "API-PUR-CART-001"
       ],
       "db_constraint_names": [],
-      "preconditions": "Independent real PG17 database with every migration applied by app_migrator; the function runs as app_api_runtime over verified TLS (privileges of migrations 0003 and 0011; no new migration); Event, Offerings, Goods, Inventory rows and Business Profiles (and earlier Orders / Allocations) are created by the administrator connection and every result is read back on it; fixtures and faults come from tests/harness/db/goods-purchase-fixtures.ts, goods-purchase-faults.ts and entry-purchase-fixtures.ts; synthetic data only (no real Email address, Secret, QR or person)",
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator; the function runs as app_api_runtime over verified TLS (privileges of migrations 0003 and 0011; no new migration); Event, Offerings, Goods, Inventory rows and Business Profiles (and earlier Orders / Allocations) are created by the administrator connection and every result is read back on it; fixtures and faults come from tests/harness/db/goods-purchase-fixtures.ts, goods-purchase-faults.ts and entry-purchase-fixtures.ts; the Bind / Execute cases reach app_api_runtime through the plain-transport proxy of tests/harness/db/execute-hold-proxy.ts, so that pool alone uses ssl false (the precedent of TC-API-IDM-004-003); synthetic data only (no real Email address, Secret, QR or person)",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -39073,7 +39073,10 @@
       "expected_http": null,
       "expected_domain_postconditions": [
         "A Cart [E, G] where the Entry sale ends at T and the Goods sale starts at T, with the Goods read held until after T, is rejected with [E: SALES_CLOSED]: every Item is judged at one time, the statement_timestamp() of the Goods read",
-        "A Cart [E, G] where the Entry sale ends at T and G is SUSPENDED until it is enabled after T, with the Goods read held until then, is rejected with [E: SALES_CLOSED]: the Goods settings and the judgement time come from the same statement"
+        "A Cart [E, G] where the Entry sale ends at T and G is SUSPENDED until it is enabled after T, with the Goods read held until then, is rejected with [E: SALES_CLOSED]: the Goods settings and the judgement time come from the same statement",
+        "A Cart [E, G] where the Entry sale ends at T and G is not found, with the Entry read held until after T, is rejected with [G: NOT_PUBLIC_OR_NOT_FOUND] only: the judgement time is taken by the Goods read even when it finds no row",
+        "A Cart [E, G] where G is SUSPENDED between the Bind and the Execute of the Goods read (its snapshot is older than its time) and the Entry sale starts at T after that, with the Execute held until after T, is rejected with [G: SALES_STOPPED]: a changed Goods row version (xmin) seen by a later statement makes the Goods read run again",
+        "When the Goods row changes between the Bind and the Execute of every Goods read, the read is run 3 times and the request then fails (Error, 500) without a transaction retry"
       ],
       "expected_db_postconditions": [
         "No Order, Allocation, Goods Allocation or record is written; the Offering and Inventory counters are unchanged"

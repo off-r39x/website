@@ -43,6 +43,7 @@ import {
   settle,
   untilBlocked,
 } from "../harness/db/entry-purchase-fixtures.ts";
+import { startExecuteHoldProxy } from "../harness/db/execute-hold-proxy.ts";
 import { createFakePool } from "../harness/db/fake-pool.ts";
 import { installSyntheticDirectory, prepareFoundationDatabase } from "../harness/db/foundation.ts";
 import {
@@ -670,6 +671,177 @@ describe("TC-DI-030-013-003 every Item of one Cart is judged at one time, the ti
       await holder.query("ROLLBACK").catch(() => undefined);
       await holder.end();
       await call;
+    }
+    const after = await cartSnapshot(admin, scope);
+    expect(after.orders).toBe(before.orders);
+    expect(after.allocations).toBe(before.allocations);
+    expect(after.goodsAllocations).toBe(before.goodsAllocations);
+    expect(after.records).toBe(before.records);
+    expect(after.offerings).toEqual(before.offerings);
+    expect(after.inventories).toEqual(before.inventories);
+  }, 30000);
+
+  it("TC-DI-030-013-003 [E ends at T, G not found]: the Goods read finds no row before T and the Entry read is held past T, yet the Entry is judged at the Goods read's time: rejected with [G: NOT_PUBLIC_OR_NOT_FOUND] only", async () => {
+    const { eventId, profiles } = await world();
+    const p = P(profiles, 0);
+    const e = await seedOffering(admin, eventId, { capacity: 10, purchaseLimit: 5 });
+    const missing = randomUUID();
+    const scope = scopeOf(profiles, [e], []);
+    const t = (
+      await admin.query("SELECT (clock_timestamp() + interval '700 milliseconds')::text AS t")
+    ).rows[0].t as string;
+    await admin.query(
+      "UPDATE app.entry_ticket_offerings SET sales_ends_at = $1::timestamptz WHERE id = $2::bigint",
+      [t, e.id],
+    );
+    const before = await cartSnapshot(admin, scope);
+    const holder = new Client({ connectionString: url });
+    await holder.connect();
+    let call: Promise<Settled<PurchaseAllocationOrderCreate>> | undefined;
+    try {
+      // The Entry judgement read is the only statement of the request that reads entry_sales_allocations, and it
+      // runs after the Goods read: this holds the request between the two reads until T has passed.
+      await holder.query("BEGIN");
+      await holder.query("LOCK TABLE app.entry_sales_allocations IN ACCESS EXCLUSIVE MODE");
+      call = settle(buy(cartInput(p.ref, [entryItem(e.ref, 1), goodsItem(missing, 1)])));
+      await untilBlocked(admin, 1);
+      expect(
+        (await admin.query("SELECT clock_timestamp() < $1::timestamptz AS ok", [t])).rows[0].ok,
+        "the Goods read ran before T",
+      ).toBe(true);
+      await admin.query(
+        "SELECT pg_sleep(greatest(0, extract(epoch FROM $1::timestamptz - clock_timestamp())) + 0.02)",
+        [t],
+      );
+      await holder.query("COMMIT");
+      expect(await call).toEqual({
+        settled: "value",
+        value: {
+          status: "rejected",
+          itemFailures: [
+            { kind: "GOODS", targetRef: missing, reasons: ["NOT_PUBLIC_OR_NOT_FOUND"] },
+          ],
+        },
+      });
+    } finally {
+      await holder.query("ROLLBACK").catch(() => undefined);
+      await holder.end();
+      await call;
+    }
+    const after = await cartSnapshot(admin, scope);
+    expect(after.orders).toBe(before.orders);
+    expect(after.allocations).toBe(before.allocations);
+    expect(after.records).toBe(before.records);
+    expect(after.offerings).toEqual(before.offerings);
+  }, 30000);
+  it("TC-DI-030-013-003 [G SUSPENDED between the Bind and the Execute of the Goods read, E starts at T after that]: the read's snapshot is older than its time, so the Goods row is read again after its version is found changed, and the Cart is rejected with [G: SALES_STOPPED] and writes nothing", async () => {
+    const { eventId, profiles } = await world();
+    const p = P(profiles, 0);
+    const e = await seedOffering(admin, eventId, { capacity: 10, purchaseLimit: 5 });
+    const g = await seedGoods(admin, eventId, { capacity: 10, purchaseLimit: 5 });
+    const scope = scopeOf(profiles, [e], [g]);
+    const t = (
+      await admin.query("SELECT (clock_timestamp() + interval '700 milliseconds')::text AS t")
+    ).rows[0].t as string;
+    await admin.query(
+      "UPDATE app.entry_ticket_offerings SET sales_starts_at = $1::timestamptz WHERE id = $2::bigint",
+      [t, e.id],
+    );
+    const before = await cartSnapshot(admin, scope);
+    const target = new URL(url as string);
+    target.username = "app_api_runtime";
+    target.password = "";
+    // PostgreSQL takes the snapshot of the Goods read at its Bind and its statement_timestamp() at its Execute; the
+    // proxy holds the request between the two.
+    const proxy = await startExecuteHoldProxy(target, { holdOn: /AS judged_at/ });
+    const held = new Pool({ connectionString: proxy.url, ssl: false, max: 1 });
+    held.on("error", () => undefined);
+    let call: Promise<Settled<PurchaseAllocationOrderCreate>> | undefined;
+    try {
+      call = settle(
+        createEntryPurchaseRepository(held).acquirePurchaseAllocationsAndCreateOrder(
+          cartInput(p.ref, [entryItem(e.ref, 1), goodsItem(g.ref, 1)]),
+        ),
+      );
+      await proxy.bound(1);
+      expect(
+        (await admin.query("SELECT clock_timestamp() < $1::timestamptz AS ok", [t])).rows[0].ok,
+        "the Goods read is bound before T, while G is ENABLED and E has not started",
+      ).toBe(true);
+      // G is stopped before E starts: there is no time at which both could be bought. The purchase does not lock
+      // the Goods row, so the change commits at once.
+      await admin.query(
+        "UPDATE app.goods SET sale_control_state = 'SUSPENDED' WHERE id = $1::bigint",
+        [g.id],
+      );
+      await admin.query(
+        "SELECT pg_sleep(greatest(0, extract(epoch FROM $1::timestamptz - clock_timestamp())) + 0.02)",
+        [t],
+      );
+      proxy.release();
+      expect(await call).toEqual({
+        settled: "value",
+        value: {
+          status: "rejected",
+          itemFailures: [{ kind: "GOODS", targetRef: g.ref, reasons: ["SALES_STOPPED"] }],
+        },
+      });
+      expect(proxy.fired()).toBe(1);
+    } finally {
+      proxy.release();
+      await call;
+      await held.end();
+      await proxy.close();
+    }
+    const after = await cartSnapshot(admin, scope);
+    expect(after.orders).toBe(before.orders);
+    expect(after.allocations).toBe(before.allocations);
+    expect(after.goodsAllocations).toBe(before.goodsAllocations);
+    expect(after.records).toBe(before.records);
+    expect(after.offerings).toEqual(before.offerings);
+    expect(after.inventories).toEqual(before.inventories);
+  }, 30000);
+
+  it("TC-DI-030-013-003 [G changed between the Bind and the Execute of every Goods read]: the read is tried 3 times, then the request fails (500) and writes nothing", async () => {
+    const { eventId, profiles } = await world();
+    const p = P(profiles, 0);
+    const e = await seedOffering(admin, eventId, { capacity: 10, purchaseLimit: 5 });
+    const g = await seedGoods(admin, eventId, { capacity: 10, purchaseLimit: 5 });
+    const scope = scopeOf(profiles, [e], [g]);
+    const before = await cartSnapshot(admin, scope);
+    const target = new URL(url as string);
+    target.username = "app_api_runtime";
+    target.password = "";
+    const proxy = await startExecuteHoldProxy(target, { holdOn: /AS judged_at/, times: 3 });
+    const held = new Pool({ connectionString: proxy.url, ssl: false, max: 1 });
+    held.on("error", () => undefined);
+    let call: Promise<Settled<PurchaseAllocationOrderCreate>> | undefined;
+    try {
+      call = settle(
+        createEntryPurchaseRepository(held).acquirePurchaseAllocationsAndCreateOrder(
+          cartInput(p.ref, [entryItem(e.ref, 1), goodsItem(g.ref, 1)]),
+        ),
+      );
+      const ended = call.then(() => {
+        throw new Error("the request ended before the next Goods read");
+      });
+      for (let n = 1; n <= 3; n++) {
+        await Promise.race([proxy.bound(n), ended]);
+        // Any committed UPDATE makes a new row version, whatever the values.
+        await admin.query("UPDATE app.goods SET name = name WHERE id = $1::bigint", [g.id]);
+        proxy.release();
+      }
+      const settled = await call;
+      expect(settled.settled).toBe("error");
+      expect(settled.settled === "error" ? settled.message : "").toMatch(
+        /Goods sale settings kept changing/,
+      );
+      expect(proxy.fired()).toBe(3);
+    } finally {
+      proxy.release();
+      await call;
+      await held.end();
+      await proxy.close();
     }
     const after = await cartSnapshot(admin, scope);
     expect(after.orders).toBe(before.orders);

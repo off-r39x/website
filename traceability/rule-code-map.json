@@ -7730,7 +7730,8 @@
         "TC-DI-030-013-001",
         "TC-DB-TXN-005-003",
         "TC-DB-TXN-005-004",
-        "TC-CON-001-011"
+        "TC-CON-001-011",
+        "TC-CON-001-013"
       ],
       "notes": "implementation mapping only: PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): conditions, price snapshot and limits are evaluated under the same locks; PR-L1-2c Entry purchase start transaction (G3 DB, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): lock boundary evaluation and counters updated once under ID-ascending locks; PR-L1-2c-2 adds the Goods scope to the same locks and evaluation"
     },
@@ -7948,7 +7949,12 @@
     {
       "rule_id": "DI-030-013",
       "code_paths": ["packages/db/src/transactions/entry-purchase.ts"],
-      "test_case_ids": ["TC-DI-030-013-001", "TC-DI-030-013-002", "TC-CON-001-012"],
+      "test_case_ids": [
+        "TC-DI-030-013-001",
+        "TC-DI-030-013-002",
+        "TC-CON-001-012",
+        "TC-DI-030-013-003"
+      ],
       "notes": "implementation mapping only: PR-L1-2c-2 Goods allocation in the purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d-2, G8 not executed): a composite Order reserves every Entry and Goods item before payment, all or nothing (confirm and release are L1-3 and L1-2e)"
     },
     {
