@@ -622,6 +622,85 @@ describe("TC-PAY-FLR-004-201 a server job releases an expired or failed Order wi
   }, 30000);
 });
 
+// ---- TC-PAY-FLR-008-201 -------------------------------------------------------------------------------
+
+describe("TC-PAY-FLR-008-201 moving to PAYMENT_FAILED releases the HELD Entry and Goods Allocations in the same transaction (PAY-FLR-008, SPEC-070 §29, PAY-FLR-004, DI-030-013)", () => {
+  it("TC-PAY-FLR-008-201 SYSTEM, PAYMENT_FAILED, [AWAITING_PAYMENT], provider-verified unpaid for the latest Attempt, Entry and Goods HELD: released, every Allocation RELEASED, each counter lowered once, no record", async () => {
+    const { eventId, profiles } = await world(2);
+    const p = P(profiles, 0);
+    const o1 = await seedOffering(admin, eventId, { capacity: 20, purchaseLimit: 9 });
+    const o2 = await seedOffering(admin, eventId, { capacity: 20, purchaseLimit: 9 });
+    const g1 = await seedGoods(admin, eventId, { capacity: 20 });
+    const g2 = await seedGoods(admin, eventId, { capacity: 20 });
+    const order = await seedOrder(admin, {
+      profile: p,
+      state: "AWAITING_PAYMENT",
+      entry: [
+        { offering: o1, quantity: 2 },
+        { offering: o2, quantity: 1 },
+      ],
+      goods: [
+        { goods: g1, quantity: 3 },
+        { goods: g2, quantity: 1 },
+      ],
+      attempts: ["FAILED", "SUCCEEDED"],
+    });
+    const neighbour = await seedOrder(admin, {
+      profile: P(profiles, 1),
+      entry: [{ offering: o1, quantity: 4 }],
+      goods: [{ goods: g1, quantity: 2 }],
+    });
+    const scope = scopeOf([order, neighbour]);
+    const before = await observeWorld(admin, scope);
+    const t0 = await dbNow(admin);
+    const result = await release({
+      orderRef: order.ref,
+      actor: { kind: "SYSTEM" },
+      to: "PAYMENT_FAILED",
+      from: ["AWAITING_PAYMENT"],
+      paymentCheck: {
+        kind: "PROVIDER_VERIFIED_UNPAID",
+        checkoutAttemptRef: P(order.attemptRefs, 1),
+      },
+      idempotency: null,
+    });
+    const t1 = await dbNow(admin);
+    expect(result).toMatchObject({
+      status: "released",
+      order: { state: "PAYMENT_FAILED", purpose: "ENTRY_GOODS_PURCHASE" },
+      released: { entryAllocations: 2, goodsAllocations: 2 },
+    });
+    const after = await observeWorld(admin, scope);
+    expectReleaseWrites(before, after, order.id, "PAYMENT_FAILED", { t0, t1 });
+    const mine = [
+      ...after.entryAllocations.filter((r) => r.order_id === order.id),
+      ...after.goodsAllocations.filter((r) => r.order_id === order.id),
+    ];
+    expect(mine).toHaveLength(4);
+    expect(mine.every((row) => row.state === "RELEASED")).toBe(true);
+    expect(counters(after, "offerings", o1.id)).toEqual({ held: 4, committed: 0 });
+    expect(counters(after, "offerings", o2.id)).toEqual({ held: 0, committed: 0 });
+    expect(counters(after, "inventories", g1.id)).toEqual({ held: 2, committed: 0 });
+    expect(counters(after, "inventories", g2.id)).toEqual({ held: 0, committed: 0 });
+    expect(after.records, "SYSTEM has no replay record").toEqual([]);
+    expect(await counterMismatches(admin, scope)).toEqual([]);
+    // A second call finds the Order already PAYMENT_FAILED and lowers nothing again.
+    const again = await release({
+      orderRef: order.ref,
+      actor: { kind: "SYSTEM" },
+      to: "PAYMENT_FAILED",
+      from: ["AWAITING_PAYMENT"],
+      paymentCheck: {
+        kind: "PROVIDER_VERIFIED_UNPAID",
+        checkoutAttemptRef: P(order.attemptRefs, 1),
+      },
+      idempotency: null,
+    });
+    expect(again.status).toBe("already_released");
+    expect(await observeWorld(admin, scope)).toEqual(after);
+  }, 30000);
+});
+
 // ---- TC-PAY-CHK-013-201 -------------------------------------------------------------------------------
 
 describe("TC-PAY-CHK-013-201 the release and the terminal state commit together, and a terminal or confirmed Order is never moved back or released (PAY-CHK-013, PAY-ORD-001, BR-ORD-008, DB-TXN-002)", () => {

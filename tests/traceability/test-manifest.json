@@ -16754,7 +16754,7 @@
       "expected_domain_postconditions": [
         "@off-r39x/db/schema exports exactly app and the fourteen table declarations (announcements, auditEvents, businessProfiles, entryTicketOfferings, events, faqItems, goods, goodsInventory, idempotencyRecords, karaokeExclusiveScopes, karaokeSalesConfigurations, karaokeSlots, roleAssignments, sponsorLogos) with no helper leaking through the barrel",
         "The app schema object and both tables use the schema name app",
-        "@off-r39x/db root exports exactly the 24 runtime names (including createEntryPurchaseRepository from PR-L1-2c, createPurchaseEligibilityRepository from PR-L1-2b-1, enqueueNotificationRequest and openConsistencyReviewCase from PR-L1-1c, createPublicContentRepository from PR-L2-3, createCurrentProfileRepository from PR-L2-1a, classifyDatabaseError, DatabaseUnavailableError and isDatabaseUnavailableCode from PR-S0-3a, and isDatabaseTemporaryFailure and typeDirectQueryFailure from the PR #66 round 6 follow-up) and does not export the schema"
+        "@off-r39x/db root exports exactly the 25 runtime names (including createOrderReleaseRepository from PR-L1-2e-2, createEntryPurchaseRepository from PR-L1-2c, createPurchaseEligibilityRepository from PR-L1-2b-1, enqueueNotificationRequest and openConsistencyReviewCase from PR-L1-1c, createPublicContentRepository from PR-L2-3, createCurrentProfileRepository from PR-L2-1a, classifyDatabaseError, DatabaseUnavailableError and isDatabaseUnavailableCode from PR-S0-3a, and isDatabaseTemporaryFailure and typeDirectQueryFailure from the PR #66 round 6 follow-up) and does not export the schema"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -40176,6 +40176,42 @@
       "expected_db_postconditions": [
         "held_quantity of each Offering and the Inventory equals the ninth Order's quantities; while the calls waited for O1 nobody held O2 or the Inventory; no 40P01 (log, errors, statistics)",
         "No audit_events row and no notification_requests row is written; no Provider is called at this layer (the Provider check is a caller-supplied input; TST-CON-003: not applicable)"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-PAY-FLR-008-201",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "PAY-FLR-008",
+        "PAY-FLR-004",
+        "DI-030-013",
+        "DB-TXN-002",
+        "REL-PAY-008",
+        "INV-010-07"
+      ],
+      "system_invariant_ids": [
+        "INV-010-07"
+      ],
+      "api_operation_ids": [
+        "API-ORD-002"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator; releaseOrderResources() runs as app_api_runtime over verified TLS; Orders, Items, Allocations and Attempts are created by the administrator connection and read back on it; synthetic data only",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "A server job moves an AWAITING_PAYMENT Order with Entry and Goods HELD Allocations to PAYMENT_FAILED (provider-verified unpaid for the latest Attempt): released, and a second call is already_released"
+      ],
+      "expected_db_postconditions": [
+        "The Order is PAYMENT_FAILED with terminal_at (database clock bracket) and confirmed_at NULL; all four Allocations are RELEASED; each Offering and Inventory held_quantity fell once (a neighbour share stays) and equals the HELD Allocations; no idempotency record; no audit event or notification request; Goods Order Items unchanged (plan U-3)"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [],
