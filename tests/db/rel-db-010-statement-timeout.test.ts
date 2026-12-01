@@ -187,14 +187,20 @@ describe("TC-REL-DB-010-002 a real statement timeout (57014) before COMMIT is a 
     const result = await running;
     expect(result).toEqual({ status: "commit_unknown" });
     expect(calls).toBe(1);
-    expect(named("reliability.unknown_result.opened")).toHaveLength(1);
+    // SPEC-160 section 17: UNKNOWN_RESULT is WARN, for both the unknown result and the timeout.
+    expect(named("reliability.unknown_result.opened")).toEqual([
+      expect.objectContaining({
+        failure_class: "UNKNOWN_RESULT",
+        result: "PENDING",
+        level: "WARN",
+      }),
+    ]);
     // Plan v1 approval, option B: the timeout is observable as well (SPEC-160 section 22).
     expect(named("reliability.timeout.occurred")).toEqual([
       expect.objectContaining({
         sqlstate: "57014",
         failure_class: "UNKNOWN_RESULT",
         result: "PENDING",
-        // SPEC-160 section 17: UNKNOWN_RESULT is WARN (the unknown_result.opened event stays ERROR).
         level: "WARN",
       }),
     ]);
