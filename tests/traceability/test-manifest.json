@@ -37391,7 +37391,7 @@
       "fault_points": ["FP.DB.INSIDE_STATEMENT"],
       "expected_http": null,
       "expected_domain_postconditions": [
-        "Each blocked read answers { status: unavailable }, it does not throw and it is not retried", "The blocked Principal read rejects with the server's 57014 unchanged and logs one timeout event (query_name principals.find_by_auth_subject)",
+        "The blocked current Profile, purchase eligibility and public content reads each answer { status: unavailable }; none of them throws and none is retried", "The blocked Principal read rejects with the server's 57014 unchanged and logs one timeout event (query_name principals.find_by_auth_subject)",
         "The same pool reads the Profile (found) once the lock is released"
       ],
       "expected_db_postconditions": [],
