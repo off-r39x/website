@@ -100,6 +100,55 @@ const PURCHASE_START_ACTORS: ReadonlySet<string> = new Set([
   "STAFF",
   "ADMINISTRATOR",
 ]);
+// SPEC-160 §22.2 OBS-SEC-010: the Security Control that stopped the request or the process (the table's order).
+export const FAIL_CLOSED_CONTROL_CATEGORIES = [
+  "authentication",
+  "email_verification",
+  "business_profile",
+  "authorization",
+  "request_origin",
+  "rate_limit",
+  "webhook_signature",
+  "qr_key",
+  "security_configuration",
+] as const;
+export type FailClosedControlCategory = (typeof FAIL_CLOSED_CONTROL_CATEGORIES)[number];
+// SPEC-160 §9.1 / OBS-SEC-011: internal keys used by security.fail_closed.triggered (and its metric) only; they are not
+// operations, so they carry no operation_execution_id.
+export const FAIL_CLOSED_INTERNAL_OPERATIONS = [
+  "HTTP.UNMATCHED_ROUTE",
+  "STARTUP.SECURITY_CONFIGURATION",
+  "READINESS.SECURITY_CONFIGURATION",
+] as const;
+export type FailClosedInternalOperation = (typeof FAIL_CLOSED_INTERNAL_OPERATIONS)[number];
+const FAIL_CLOSED_EVENT = "security.fail_closed.triggered";
+const FAIL_CLOSED_INTERNAL_KEYS: ReadonlySet<string> = new Set(FAIL_CLOSED_INTERNAL_OPERATIONS);
+// SPEC-160 §9.1: the other bounded internal keys of non-HTTP processing.
+const NON_HTTP_OPERATION_KEYS: ReadonlySet<string> = new Set([
+  "WORKER.EMAIL.DELIVERY",
+  "WORKER.EMAIL.CLAIM_RECOVERY",
+  "WORKER.KARAOKE.HOLD_EXPIRY",
+  "RECON.ORDER.PREPARED",
+  "RECON.CHECKOUT.UNKNOWN",
+  "RECON.ORDER.AWAITING_PAYMENT",
+  "RECON.ORDER.REVIEW_REQUIRED",
+  "RECON.STRIPE_WEBHOOK",
+  "RECON.REFUND",
+  "RECON.ENTITLEMENT_COMPLETENESS",
+  "RECON.TICKET_CHECKIN",
+  "RECON.KARAOKE_RELATION",
+  "RECON.GOODS_INVENTORY",
+  "RECON.GOODS_HANDOFF",
+  "RECON.NOTIFICATION_MISSING",
+  "RECON.RESEND_UNKNOWN",
+  "RECON.RESEND_WEBHOOK",
+  "RECON.QR_KEY_MIGRATION",
+  "RECOVERY.AUTOMATIC",
+  "RECOVERY.MANUAL",
+  "RECOVERY.ADMIN_BOOTSTRAP",
+  "PROVISION.INITIAL_DATA_SEED",
+]);
+const apiOperationId = /^API-[A-Z0-9]+(-[A-Z0-9]+)*$/;
 const canonicalUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const safe = z.string().regex(/^[A-Za-z0-9_./:-]{1,128}$/);
 const optionalSafe = safe.nullable().optional();
@@ -193,7 +242,8 @@ const event = z
       .enum(["burst", "sustained", "resource", "global", "guard", "concurrency"])
       .optional(),
     retry_after_seconds: z.number().int().positive().optional(),
-    control_category: safe.optional(),
+    // SPEC-160 §22.2: only on security.fail_closed.triggered (checked in log()).
+    control_category: z.enum(FAIL_CLOSED_CONTROL_CATEGORIES).optional(),
   })
   .strict();
 export type LoggerContext = z.input<typeof context>;
@@ -263,7 +313,22 @@ export function createLogger(
         )
           throw new Error("Invalid log record");
       } else if (value.purchase_start_outcome !== undefined) throw new Error("Invalid log record");
-      if (value.operation_id && !value.operation_execution_id)
+      const internalKey =
+        value.operation_id !== null &&
+        value.operation_id !== undefined &&
+        FAIL_CLOSED_INTERNAL_KEYS.has(value.operation_id);
+      if (value.event_name === FAIL_CLOSED_EVENT) {
+        // OBS-SEC-011: an API-* Operation ID or a section 9.1 internal key, never unknown or empty.
+        if (
+          value.operation_id &&
+          !internalKey &&
+          !apiOperationId.test(value.operation_id) &&
+          !NON_HTTP_OPERATION_KEYS.has(value.operation_id)
+        )
+          throw new Error("Invalid log record");
+      } else if (value.control_category !== undefined || internalKey)
+        throw new Error("Invalid log record");
+      if (value.operation_id && !value.operation_execution_id && !internalKey)
         throw new Error("Invalid log record");
       if (value.is_retry && !value.attempt_number) throw new Error("Invalid log record");
       const record = Object.assign(
