@@ -29,6 +29,7 @@ import {
   WEB,
 } from "../harness/api/fail-closed-rig.ts";
 import { createRecordingPurchaseEligibilityStore } from "../harness/api/purchase-eligibility.ts";
+import { createRecordingProfileStore, REVIEW_CASE_REF } from "../harness/api/self-profile.ts";
 
 type Control = "authentication" | "email_verification" | "business_profile" | "authorization";
 type FailureClass = "SECURITY_FAILURE" | "TEMPORARY_FAILURE" | "CONSISTENCY_FAILURE";
@@ -334,6 +335,51 @@ describe("TC-OBS-SEC-010-003 the control of an auth refusal, and the Operation, 
     expect(event.error_code).toBe("STATE_CONFLICT");
     expect(rig.lines.join("\n")).not.toContain(SUBJECT);
   });
+
+  // PR #126 review: API-AUTH-003 answers 409 CONSISTENCY_REVIEW_REQUIRED when the provisioning INSERT and its
+  // reselect found no row and the repository committed a Case (REL-AUTH-009). The Business Profile could not be
+  // resolved, so the refusal is the business_profile control (section 22.2), besides the lifecycle event of the Case.
+  it.each([
+    "PROFILE.REVIEW_REQUIRED",
+    "PROFILE.REVIEW_RECURRENCE",
+    "PROFILE.REVIEW_EXISTING",
+    "PROFILE.REVIEW_EXISTING_RESOLVED",
+  ] as const)(
+    "TC-OBS-SEC-010-003 API-AUTH-003: a provisioning that ends in a consistency review (%s) is the same 409 with one business_profile event",
+    async (point) => {
+      // An empty store: the INSERT and its reselect find no row for the subject.
+      const profiles = createRecordingProfileStore({});
+      profiles.inject(point);
+      const rig = failClosedRig({ principal: () => principalRow("no_profile"), profiles });
+      const res = await rig.send(PROVISION, {
+        method: "POST",
+        headers: authenticated(),
+        body: "{}",
+      });
+      // The answer is unchanged.
+      expect(res.status).toBe(409);
+      expect(((await res.json()) as { error: { code: string } }).error.code).toBe(
+        "CONSISTENCY_REVIEW_REQUIRED",
+      );
+      expect(profiles.provisions).toHaveLength(1);
+      const event = refusalOf(rig, res, {
+        label: "",
+        request: get(PROVISION),
+        status: 409,
+        code: "CONSISTENCY_REVIEW_REQUIRED",
+        control: "business_profile",
+        failureClass: "CONSISTENCY_FAILURE",
+        operation: "API-AUTH-003",
+      });
+      expect(event.error_code).toBe("CONSISTENCY_REVIEW_REQUIRED");
+      // The lifecycle event of the Case is still written, and the Case reference stays out of the refusal.
+      expect(
+        rig.records.filter((r) => r.event_name === "consistency_review.lifecycle.changed"),
+      ).toHaveLength(1);
+      expect(JSON.stringify(event)).not.toContain(REVIEW_CASE_REF);
+      expect(rig.lines.join("\n")).not.toContain(SUBJECT);
+    },
+  );
 
   it("TC-OBS-SEC-010-003 API-PUR-ELG-001: the Email check still refuses first, with email_verification", async () => {
     const rig = failClosedRig({ principal: () => principalRow("unverified_no_profile") });

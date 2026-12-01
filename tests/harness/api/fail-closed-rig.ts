@@ -52,6 +52,8 @@ export interface FailClosedRigOptions {
   readonly throwOnEvent?: string;
   /** Replaces the recording purchase eligibility store (to inject a fault point). */
   readonly purchaseEligibility?: ReturnType<typeof createRecordingPurchaseEligibilityStore>;
+  /** Replaces the recording Profile store (to inject a fault point). */
+  readonly profiles?: ReturnType<typeof createRecordingProfileStore>;
 }
 export interface FailClosedRig {
   readonly app: ReturnType<typeof createApp>;
@@ -104,7 +106,7 @@ export function failClosedRig(options: FailClosedRigOptions = {}): FailClosedRig
     logger,
     auth: { verifier: inner, store: { findByAuthSubject: async () => principal() } },
     ...(options.omitRateLimit ? {} : { rateLimit: trs.rateLimit }),
-    profiles: createRecordingProfileStore(),
+    profiles: options.profiles ?? createRecordingProfileStore(),
     purchaseEligibility: options.purchaseEligibility ?? createRecordingPurchaseEligibilityStore(),
     publicContent: createRecordingPublicContentStore(),
     ...(options.allowedHosts ? { allowedHosts: options.allowedHosts } : {}),

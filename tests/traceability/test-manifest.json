@@ -39561,11 +39561,16 @@
         "API-PUR-ELG-001"
       ],
       "db_constraint_names": [],
-      "preconditions": "createApp with the in-memory rate limit, stub token verifier, Principal rows and recording stores; a recording logger through the real log schema; a harness-only Capability route; synthetic data only; /auth/* and a directory with no row are not asserted (UCR-160-004 (1) (2) are pending)",
+      "preconditions": "createApp with the in-memory rate limit, stub token verifier, Principal rows and recording stores; a recording logger through the real log schema; an empty recording Profile store with the PROFILE.REVIEW_* fault points for API-AUTH-003; a harness-only Capability route; synthetic data only; /auth/* and a directory with no row are not asserted (UCR-160-004 (1) (2) are pending)",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
-      "fault_points": [],
+      "fault_points": [
+        "PROFILE.REVIEW_REQUIRED",
+        "PROFILE.REVIEW_RECURRENCE",
+        "PROFILE.REVIEW_EXISTING",
+        "PROFILE.REVIEW_EXISTING_RESOLVED"
+      ],
       "expected_http": [
         401,
         403,
@@ -39573,7 +39578,7 @@
         503
       ],
       "expected_domain_postconditions": [
-        "Each refusal writes exactly one security.fail_closed.triggered with the control of its step: no token, an invalid token and an Auth service / JWKS failure authentication; a failed directory read, an unverified Email, a directory row of another subject and a non-boolean emailVerified email_verification; a missing Profile, a Profile of another subject, a non-UUID public reference, a Role with no Profile (API-AUTH-003) and API-PUR-ELG-001 STATE_CONFLICT (a Profile missing at the guard, or vanished after it when the read answers profile_missing) business_profile; a Role value that is invalid and a missing Capability authorization",
+        "Each refusal writes exactly one security.fail_closed.triggered with the control of its step: no token, an invalid token and an Auth service / JWKS failure authentication; a failed directory read, an unverified Email, a directory row of another subject and a non-boolean emailVerified email_verification; a missing Profile, a Profile of another subject, a non-UUID public reference, a Role with no Profile (API-AUTH-003), an API-AUTH-003 provisioning that ends in a committed consistency review Case (409 CONSISTENCY_REVIEW_REQUIRED, CONSISTENCY_FAILURE, the Case lifecycle event still written once and the Case reference not in the refusal) and API-PUR-ELG-001 STATE_CONFLICT (a Profile missing at the guard, or vanished after it when the read answers profile_missing) business_profile; a Role value that is invalid and a missing Capability authorization",
         "operation_id is the Operation of the route and operation_execution_id equals the one of the same request's http.request.completed",
         "status, error code, error_code and failure_class of each refusal are those of the existing behavior; an allowed request and a granted Capability write no event; no raw subject, token, peer address or Origin reaches a log; control_category and the internal keys appear on no other event"
       ],
