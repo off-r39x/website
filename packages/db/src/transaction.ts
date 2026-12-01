@@ -24,10 +24,13 @@ function commitAcknowledgementUnknown(error: unknown): boolean {
   const code = sqlState(error);
   // Only an authoritative server SQLSTATE (other than connection/shutdown)
   // proves COMMIT rejected. Node transport errors are never that evidence.
+  // 57014 is excluded too: PostgreSQL can process a pending cancel after the commit completed
+  // (SPEC-110 section 50, REL-DB-010, UCR-110-017).
   return (
     error instanceof TransactionDeadlineError ||
     !isSqlstate(code) ||
     code.startsWith("08") ||
+    code === "57014" ||
     ["57P01", "57P02", "57P03"].includes(code)
   );
 }
@@ -199,6 +202,21 @@ export async function transaction<T>(
         commitAcknowledgementUnknown(error)
       ) {
         discard = true;
+        // A statement timeout on COMMIT is a canonical deadline exceeded as well as an unknown
+        // result (SPEC-160 sections 22-23, OBS-DB-004), so it is counted as a timeout first.
+        if (code === "57014") {
+          logDatabase(logger, {
+            event_name: "reliability.timeout.occurred",
+            level: "ERROR",
+            result: "PENDING",
+            failure_class: "UNKNOWN_RESULT",
+            is_retry: attempt > 1,
+            attempt_number: attempt,
+            query_name: queryName,
+            sqlstate: code,
+            duration_ms: Math.floor(performance.now() - start),
+          });
+        }
         logDatabase(logger, {
           event_name: "reliability.unknown_result.opened",
           level: "ERROR",
