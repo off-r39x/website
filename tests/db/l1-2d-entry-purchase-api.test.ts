@@ -27,7 +27,11 @@ import {
   SYNTHETIC_CHECKOUT_URL,
 } from "../harness/api/purchase-start-rig.ts";
 import { startCommitAcknowledgementDropProxy } from "../harness/db/commit-proxy.ts";
-import { installOrderUniqueViolationFault } from "../harness/db/entry-purchase-faults.ts";
+import {
+  installAllocationQueryCanceledFault,
+  installCommitQueryCanceledFault,
+  installOrderUniqueViolationFault,
+} from "../harness/db/entry-purchase-faults.ts";
 import {
   hex,
   observeOrder,
@@ -604,5 +608,68 @@ describe("TC-API-004-206 database faults (REL-DB-002 / 006 / 009, §50, §51, FP
     }
     expect(await snapshot(admin, scope)).toEqual(before);
     expect(checkout.calls).toEqual([]);
+  });
+});
+
+// UCR-110-017 (SPEC-110 section 50 / 51, Acceptance 54; SPEC-150 REL-DB-010 / 006 / 007, Acceptance 55). A server-raised
+// SQLSTATE 57014 (a trigger raises it; the real statement timeout is TC-REL-DB-010-002) before COMMIT and on COMMIT is the
+// retryable 503, never a 500, 404, 409 or 410; the Checkout port is not called; the same Idempotency-Key reconciles.
+describe("TC-REL-DB-010-005 API-PUR-ENTRY-001 answers a statement timeout (57014) as 503 DATABASE_TEMPORARY_FAILURE before COMMIT and on COMMIT, and the same key reconciles (REL-DB-010, REL-DB-006, REL-DB-007, SPEC-110 section 50 / 51)", () => {
+  it("TC-REL-DB-010-005 a 57014 on the Allocation INSERT is 503 retryable with no SQLSTATE in the body; nothing is written, the port is not called, and the same key then creates the Order (201)", async () => {
+    const { eventId, people } = await world();
+    const me = first(people);
+    const offering = await seedOffering(admin, eventId, { capacity: 10, purchaseLimit: 4 });
+    const scope = { profileIds: [me.id], offeringIds: [offering.id] };
+    const checkout = createCheckoutActivationDouble();
+    const before = await snapshot(admin, scope);
+    const fault = await installAllocationQueryCanceledFault(admin);
+    try {
+      const res = await appFor(me, { checkout }).post(body(offering));
+      const text = await res.text();
+      expect(res.status).toBe(503);
+      expect(JSON.parse(text).error).toMatchObject({
+        code: "DATABASE_TEMPORARY_FAILURE",
+        retryable: true,
+        details: null,
+      });
+      expect(text).not.toContain("57014");
+      expect(await fault.raised(), "no automatic retry").toBe(1);
+    } finally {
+      await fault.remove();
+    }
+    expect(await snapshot(admin, scope)).toEqual(before);
+    expect(checkout.calls).toEqual([]);
+    const retry = await appFor(me, { checkout }).post(body(offering));
+    expect(retry.status).toBe(201);
+    expect(await snapshot(admin, scope)).toMatchObject({ orders: 1, allocations: 1, records: 1 });
+  });
+
+  it("TC-REL-DB-010-005 a 57014 on COMMIT is 503 retryable and the port is not called; the same key then answers 201 and leaves exactly one Order", async () => {
+    const { eventId, people } = await world();
+    const me = first(people);
+    const offering = await seedOffering(admin, eventId, { capacity: 10, purchaseLimit: 4 });
+    const scope = { profileIds: [me.id], offeringIds: [offering.id] };
+    const checkout = createCheckoutActivationDouble();
+    const fault = await installCommitQueryCanceledFault(admin);
+    try {
+      const res = await appFor(me, { checkout }).post(body(offering));
+      const text = await res.text();
+      expect(res.status).toBe(503);
+      expect(JSON.parse(text).error).toMatchObject({
+        code: "DATABASE_TEMPORARY_FAILURE",
+        retryable: true,
+        details: null,
+      });
+      expect(text).not.toContain("57014");
+      expect(await fault.raised(), "no automatic retry").toBe(1);
+    } finally {
+      await fault.remove();
+    }
+    expect(checkout.calls).toEqual([]);
+    // Whether the first attempt committed is not asserted (REL-GEN-008); PostgreSQL aborts it in this reproduction,
+    // so the same key creates the Order (201).
+    const retry = await appFor(me, { checkout }).post(body(offering));
+    expect(retry.status).toBe(201);
+    expect(await snapshot(admin, scope)).toMatchObject({ orders: 1, allocations: 1, records: 1 });
   });
 });

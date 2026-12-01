@@ -107,13 +107,20 @@ export type DatabaseErrorClass =
 /**
  * True for the classes the API answers with a retryable 503 `DATABASE_TEMPORARY_FAILURE`
  * (SPEC-110 sections 50-51, REL-DB-009): an exhausted retryable SQLSTATE, the transaction deadline,
- * and unavailability. Statement timeout (`57014`), constraint and every other error are not. A
- * repository that turns a temporary failure into a result value uses this, so its answer matches the
- * HTTP boundary's `errorFromException`.
+ * unavailability, and a statement timeout (`57014`; SPEC-110 section 50, REL-DB-010, UCR-110-017;
+ * never retried automatically, and a `57014` on COMMIT is returned by `transaction()` as
+ * `commit_unknown`, so it does not reach this predicate). Constraint and every other error are not.
+ * A repository that turns a temporary failure into a result value uses this, so its answer matches
+ * the HTTP boundary's `errorFromException`.
  */
 export function isDatabaseTemporaryFailure(error: unknown): boolean {
   const { kind } = classifyDatabaseError(error);
-  return kind === "retryable" || kind === "deadline" || kind === "unavailable";
+  return (
+    kind === "retryable" ||
+    kind === "deadline" ||
+    kind === "unavailable" ||
+    kind === "statement_timeout"
+  );
 }
 
 /**
