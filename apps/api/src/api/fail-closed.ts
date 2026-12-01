@@ -19,15 +19,14 @@ export interface FailClosedFields {
 }
 
 /**
- * OBS-SEC-011: the Operation of the route the request matched, or HTTP.UNMATCHED_ROUTE (no execution id) for a request
- * that matches no Operation (unmatched path, unsupported method, preflight). A matched route without an Operation ID
- * (`/auth/*`) carries no operation_id until UCR-160-004 (1) is decided.
+ * OBS-SEC-011 clause 2: the Operation of the route the request matched; HTTP.UNMATCHED_ROUTE (no execution id) for a
+ * request that matches no Operation that has an Operation ID (unmatched path, unsupported method, preflight, and a
+ * matched route that has none such as `/auth/*`).
  */
 function operationOf(c: AppContext): Pick<LogEvent, "operation_id" | "operation_execution_id"> {
   const operation = c.get("operationId");
   const execution = c.get("operationExecutionId");
   if (operation && execution) return { operation_id: operation, operation_execution_id: execution };
-  if (c.get("routeMatched")) return {};
   return { operation_id: "HTTP.UNMATCHED_ROUTE" };
 }
 
