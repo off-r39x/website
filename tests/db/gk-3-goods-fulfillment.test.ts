@@ -22,14 +22,16 @@ import {
   SPEC_INDEX_COUNTS,
 } from "../harness/db/goods-fulfillment-golden.ts";
 import {
+  expectedOrderColumnAcl,
+  expectedOrderTableAclOthers,
+  expectOrderRuntimePoolBehavior,
+  orderPrivilegeMismatches,
+} from "../harness/db/order-runtime-grants.ts";
+import {
   ALL_RUNTIME_ROLES,
   columnAclEntries,
-  expectedColumnAclEntries,
-  expectedTableAclOthers,
-  expectRuntimePoolBehavior,
   grantedInsertStatement,
   PURCHASE_API_INSERT_COLUMNS,
-  privilegeMismatches,
   tableAcl,
 } from "../harness/db/purchase-runtime-grants.ts";
 
@@ -1160,9 +1162,10 @@ describe("TC-DB-FK-002-005 the Goods fulfillment foreign keys restrict deletes a
 
 // ---- TC-SEC-DB-001-005 --------------------------------------------------------------------------
 
-// PR-L1-2c0 (0011) grants these privileges to app_api_runtime; the expectation changes with the grant, not with the
-// implementation. The expected sets are the hand-written ones of tests/harness/db/purchase-runtime-grants.ts, never
-// read from the live database. goods_handoffs stays closed to every runtime role.
+// PR-L1-2c0 (0011) and PR-L1-2e-0 (0013) grant these privileges to app_api_runtime; the expectation changes with the
+// grant, not with the implementation. The expected sets are the hand-written ones of
+// tests/harness/db/order-runtime-grants.ts (0011 + 0013) and purchase-runtime-grants.ts (0011), never read from the
+// live database. goods_handoffs stays closed to every runtime role.
 describe("TC-SEC-DB-001-005 app_api_runtime has the 0011 grants on goods_order_items and goods_sales_allocations and nothing else; the other runtime roles and PUBLIC have no privilege on the three Goods fulfillment tables (SEC-DB-001..003, real PostgreSQL 17)", () => {
   const tables = GOLDEN_TABLES.map((g) => ({
     table: g.table,
@@ -1172,15 +1175,15 @@ describe("TC-SEC-DB-001-005 app_api_runtime has the 0011 grants on goods_order_i
 
   it("TC-SEC-DB-001-005 has_table_privilege, has_any_column_privilege and has_column_privilege of the four runtime roles and PUBLIC equal the plan on every table and column (no difference)", async () => {
     expect(names.length).toBeGreaterThan(0);
-    expect(await privilegeMismatches(admin, tables)).toEqual([]);
+    expect(await orderPrivilegeMismatches(admin, tables)).toEqual([]);
   });
 
   it("TC-SEC-DB-001-005 the column ACLs hold only the app_api_runtime INSERT columns of the plan, the table ACLs name app_migrator and the plan's SELECT grant only, and no role may use the two identity sequences", async () => {
-    expect(await columnAclEntries(admin, names)).toEqual(expectedColumnAclEntries(names));
+    expect(await columnAclEntries(admin, names)).toEqual(expectedOrderColumnAcl(names));
     for (const table of names) {
       const acl = await tableAcl(admin, table);
       expect(acl.ownerPresent, `${table}: owner ACL`).toBe(true);
-      expect(acl.others, table).toEqual(expectedTableAclOthers(table));
+      expect(acl.others, table).toEqual(expectedOrderTableAclOthers(table));
     }
     for (const sequence of GOODS_FULFILLMENT_SEQUENCES)
       for (const role of ALL_RUNTIME_ROLES)
@@ -1196,7 +1199,7 @@ describe("TC-SEC-DB-001-005 app_api_runtime has the 0011 grants on goods_order_i
   });
 
   it("TC-SEC-DB-001-005 the runtime pools: SELECT succeeds only where granted; every other SELECT, INSERT, UPDATE, DELETE and TRUNCATE (and an INSERT naming an ungranted column) is refused with 42501", async () => {
-    await expectRuntimePoolBehavior(
+    await expectOrderRuntimePoolBehavior(
       (role) => poolOf(role as RuntimeRole),
       GOLDEN_TABLES.map((g) => ({ table: g.table, updateColumn: g.columns[1]?.[0] as string })),
     );

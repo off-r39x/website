@@ -36142,6 +36142,117 @@
       "critical": true
     },
     {
+      "test_case_id": "TC-SEC-DB-001-010",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "SEC-DB-001",
+        "SEC-DB-002",
+        "SEC-DB-003",
+        "DB-ORD-001",
+        "DB-FK-004",
+        "SPEC-100-53",
+        "SPEC-180-22.2",
+        "TST-GEN-004"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database; the migrations up to and including 0012 applied by app_migrator from a temporary copy of the repository migrations (ACLs snapshotted), then the 0013 file applied with runMigrations from a second temporary copy (nothing later); the app_api_runtime, app_email_runtime and app_reconciliation_runtime pools connect over verified TLS with the test CA; the expected privileges are the hand-written constants of tests/harness/db/order-runtime-grants.ts and tests/harness/db/purchase-runtime-grants.ts, never read from the live database or the migration; synthetic rows only (an Entry order with an Allocation, Checkout Attempt, Payment Binding, Entry Ticket and Notification Request; a Goods order with its Order Item and Allocation); fails, never skips, without the settings",
+      "fixture_ids": [
+        "tests/fixtures/db/required-catalog-0010.json"
+      ],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [],
+      "expected_db_postconditions": [
+        "0013 is exactly seven column-level GRANT statements to app_api_runtime (UPDATE on orders (state, terminal_at, updated_at), entry_sales_allocations and goods_sales_allocations (state, released_at); SELECT on four columns of checkout_attempts, entry_tickets, payment_bindings and notification_requests each) with no PUBLIC, other role, sequence, ALL, grant option, INSERT, DELETE, TRUNCATE, DDL or REVOKE, never names goods_order_items (UCR-030-003 is undecided), and follows 0012_review_case_api_grants in the journal",
+        "The live table, column and any-column privileges of the four runtime roles and PUBLIC on the eight tables equal the plan with no difference; the column ACLs are exactly the 0011 INSERT columns plus the 0013 UPDATE and SELECT columns, none grantable; the table ACLs name app_migrator and app_api_runtime table-level SELECT (the 0011 tables) only; checkout_attempts, entry_tickets, payment_bindings and notification_requests have no table-level privilege for anybody; nobody has DELETE or TRUNCATE; goods_order_items has no UPDATE for any role",
+        "The ACL entries of every other app table, column and sequence are identical before and after 0013; the catalog after 0013 equals the 0010 required catalog fixture exactly (0013 holds no DDL)"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-SEC-DB-001-011",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "SEC-DB-001",
+        "SEC-DB-002",
+        "SEC-DB-003",
+        "DB-ORD-001",
+        "DB-FK-004",
+        "SPEC-100-53",
+        "SPEC-180-22.2",
+        "TST-GEN-004"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database; the migrations up to and including 0012 applied by app_migrator from a temporary copy of the repository migrations (ACLs snapshotted), then the 0013 file applied with runMigrations from a second temporary copy (nothing later); the app_api_runtime, app_email_runtime and app_reconciliation_runtime pools connect over verified TLS with the test CA; the expected privileges are the hand-written constants of tests/harness/db/order-runtime-grants.ts and tests/harness/db/purchase-runtime-grants.ts, never read from the live database or the migration; synthetic rows only (an Entry order with an Allocation, Checkout Attempt, Payment Binding, Entry Ticket and Notification Request; a Goods order with its Order Item and Allocation); fails, never skips, without the settings",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [],
+      "expected_db_postconditions": [
+        "An app_api_runtime transaction runs SELECT ... FOR UPDATE, FOR NO KEY UPDATE, FOR SHARE and FOR KEY SHARE on orders, entry_sales_allocations and goods_sales_allocations, then UPDATE of state and terminal_at / released_at (CANCELED / RELEASED) with the transaction timestamp; confirmed_at and committed_at stay NULL; after ROLLBACK the administrator sees AWAITING_PAYMENT / HELD / HELD",
+        "app_api_runtime reads the granted columns of checkout_attempts, entry_tickets, payment_bindings and notification_requests and gets the seeded values",
+        "UPDATE of each ungranted column of the three updatable tables (orders.total_amount, customer_profile_id, confirmed_at and the rest of the plan's list; the allocations' quantity and committed_at and the rest), SELECT of each ungranted column (Stripe IDs, recipient, render_context, owner and the rest) and SELECT * on the four select-only tables, a statement mixing granted and ungranted columns, UPDATE and FOR UPDATE / FOR NO KEY UPDATE on goods_order_items, and UPDATE, INSERT, FOR UPDATE and FOR NO KEY UPDATE on the four select-only tables are 42501",
+        "DELETE and TRUNCATE on all eight tables are 42501 for app_api_runtime and the row counts are unchanged; every SELECT, UPDATE, DELETE and TRUNCATE of app_email_runtime and app_reconciliation_runtime on the eight tables is 42501"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-INF-HLT-006-019",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "INF-HLT-006",
+        "SPEC-170-22-9",
+        "REL-DB-012",
+        "INF-RBK-002",
+        "DB-MIG-003"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database in UTC and READ COMMITTED; only the repository migrations up to 0012_review_case_api_grants applied (the build released before 0013); synthetic history committed under 0012 before 0013 runs (Business Profiles, a Role Assignment, an Entry Order with its line, an Entry Allocation, a Checkout Attempt, a Notification Request, an unresolved and a resolved Consistency Review Case); readiness evaluated from a temporary directory holding those migrations, with the fixed 0010 required catalog fixture (0011-0013 hold no DDL; asserted equal to the old live catalog); then 0013, and no later migration, applied by runMigrations from a temporary directory holding the migrations up to 0013",
+      "fixture_ids": [
+        "tests/fixtures/db/required-catalog-0010.json"
+      ],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "No business mutation"
+      ],
+      "expected_db_postconditions": [
+        "SPEC-170 section 22 item 8: every table keeps exactly its rows, ids and values after 0013; no table is added; app_api_runtime holds no Order UPDATE before 0013 and UPDATE on orders.state after it",
+        "Before and after 0013 the live catalog equals the 0010 fixture exactly (0013 holds no DDL and the required catalog records no ACL); after 0013 the journal has one row beyond the old set, and the old build is Ready with no failures for the setup, API and Reconciliation identities"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "No readiness fail-closed event"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
       "test_case_id": "TC-REVIEW-PORT-005",
       "level": "Unit",
       "suite": "unit",

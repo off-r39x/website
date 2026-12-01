@@ -25,6 +25,8 @@ import {
   SPEC_INDEX_COUNTS,
 } from "../harness/db/entry-ticket-qr-golden.ts";
 import { installSyntheticDirectory, prepareFoundationDatabase } from "../harness/db/foundation.ts";
+import { expectedOrderColumnAcl } from "../harness/db/order-runtime-grants.ts";
+import { columnAclEntries } from "../harness/db/purchase-runtime-grants.ts";
 
 // PR-L1-1b C1: the three Entry Ticket / QR Token / Entry Check-in tables of migration 0009 (app.entry_tickets,
 // app.qr_tokens and app.entry_checkins) on a real PostgreSQL 17 (SPEC-100 §24-§26, §45.1, §45.3, §45.5, §11, §12,
@@ -1697,16 +1699,11 @@ describe("TC-SEC-DB-001-006 no runtime role has any privilege on the three Entry
     }
   });
 
-  it("TC-SEC-DB-001-006 the table ACLs name only app_migrator, no column has an ACL, and no role may use the three identity sequences", async () => {
-    const withAcl = (
-      await admin.query(
-        `SELECT c.relname || '.' || a.attname AS column_name
-           FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid JOIN pg_namespace n ON n.oid = c.relnamespace
-          WHERE n.nspname = 'app' AND c.relname = ANY($1) AND a.attnum > 0 AND NOT a.attisdropped AND a.attacl IS NOT NULL`,
-        [[...ENTRY_TICKET_QR_TABLES]],
-      )
-    ).rows;
-    expect(withAcl).toEqual([]);
+  it("TC-SEC-DB-001-006 the table ACLs name only app_migrator, the only column ACL is the four 0013 SELECT entries of app_api_runtime on entry_tickets, and no role may use the three identity sequences", async () => {
+    // PR-L1-2e-0 (0013) opens four entry_tickets columns for SELECT (Entitlements); nothing else has a column ACL.
+    expect(await columnAclEntries(admin, ENTRY_TICKET_QR_TABLES)).toEqual(
+      expectedOrderColumnAcl(ENTRY_TICKET_QR_TABLES),
+    );
     for (const table of ENTRY_TICKET_QR_TABLES) {
       const grantees = (
         await admin.query(
@@ -1736,7 +1733,8 @@ describe("TC-SEC-DB-001-006 no runtime role has any privilege on the three Entry
       for (const golden of GOLDEN_TABLES) {
         const column = golden.columns[1]?.[0] as string;
         for (const statement of [
-          `SELECT 1 FROM app.${golden.table}`,
+          // `SELECT *` rather than `SELECT 1`: 0013 opens four entry_tickets columns, which let `SELECT 1` through.
+          `SELECT * FROM app.${golden.table}`,
           `INSERT INTO app.${golden.table} DEFAULT VALUES`,
           `UPDATE app.${golden.table} SET ${column} = ${column} WHERE false`,
           `DELETE FROM app.${golden.table} WHERE false`,

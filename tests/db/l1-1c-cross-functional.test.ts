@@ -1566,6 +1566,10 @@ const API_CASE_COLUMN_ACL = [
   "consistency_review_cases.reason_code:app_api_runtime:INSERT:false",
   "consistency_review_cases.reason_code:app_api_runtime:SELECT:false",
   "consistency_review_cases.resolved_at:app_api_runtime:SELECT:false",
+  // PR-L1-2e-0 (0013): the notification summary of an owner's Order reads three columns.
+  "notification_requests.notification_type:app_api_runtime:SELECT:false",
+  "notification_requests.source_order_id:app_api_runtime:SELECT:false",
+  "notification_requests.state:app_api_runtime:SELECT:false",
 ];
 
 describe("TC-SEC-DB-001-007 no runtime role has a table-level privilege on the two cross-functional tables, and only 0012's column privileges of app_api_runtime open the Case table (plan U-7, PR-L2-1d, real PostgreSQL 17)", () => {
@@ -1605,7 +1609,7 @@ describe("TC-SEC-DB-001-007 no runtime role has a table-level privilege on the t
     }
   });
 
-  it("TC-SEC-DB-001-007 the table ACLs name only app_migrator, the only column ACL is the eight 0012 entries of app_api_runtime (none on notification_requests), and no role may use the two identity sequences", async () => {
+  it("TC-SEC-DB-001-007 the table ACLs name only app_migrator, the only column ACL is the eight 0012 entries on the Case table and the three 0013 SELECT entries on notification_requests, all of app_api_runtime, and no role may use the two identity sequences", async () => {
     const withAcl = (
       await admin.query(
         `SELECT c.relname || '.' || a.attname || ':' ||
@@ -1650,10 +1654,11 @@ describe("TC-SEC-DB-001-007 no runtime role has a table-level privilege on the t
         const column = golden.columns[1]?.[0] as string;
         const opened = role === "app_api_runtime" && golden.table === CONSISTENCY_REVIEW_CASES;
         for (const statement of [
+          // `SELECT *` rather than `SELECT 1`: 0013 opens three notification_requests columns for SELECT.
           ...(opened
             ? []
             : [
-                `SELECT 1 FROM app.${golden.table}`,
+                `SELECT * FROM app.${golden.table}`,
                 `INSERT INTO app.${golden.table} DEFAULT VALUES`,
               ]),
           `UPDATE app.${golden.table} SET ${column} = ${column} WHERE false`,
