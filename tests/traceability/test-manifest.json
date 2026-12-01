@@ -39425,6 +39425,762 @@
       "expected_observability": [],
       "sensitivity_class": "synthetic",
       "critical": false
+    },
+    {
+      "test_case_id": "TC-DB-ENT-001-002",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "DB-ENT-001",
+        "DB-ENT-002",
+        "BR-ORD-009",
+        "PAY-FLR-004",
+        "DB-ORD-001",
+        "API-IDM-004",
+        "INV-010-07"
+      ],
+      "system_invariant_ids": [
+        "INV-010-07"
+      ],
+      "api_operation_ids": [
+        "API-ORD-002"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator; releaseOrderResources() runs as app_api_runtime over verified TLS (privileges of migrations 0003, 0011 and 0013); Event, Offerings, Goods, Business Profiles and Orders (Items, Allocations, Checkout Attempts, Payment Bindings; Goods Orders are written by the administrator because PR-L1-2c-2 is separate) are created by the administrator connection and every result is read back on it; fixtures, faults and the confirmation stand-in come from tests/harness/db/order-release-fixtures.ts, order-release-faults.ts and confirmation-stand-in.ts; synthetic data only (no real Email address, Secret, QR, Stripe object or person; Checkout Session IDs are cs_test_ strings that do not exist)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "An Entry Order of two Offerings is released: both HELD Allocations become RELEASED and the Order becomes CANCELED, in one call"
+      ],
+      "expected_db_postconditions": [
+        "Each Allocation has released_at equal to the Order's terminal_at (the transaction time, between two database clock readings) and committed_at NULL; each Offering held_quantity fell by exactly the quantity (a neighbour's share stays), committed_quantity and capacity are unchanged, updated_at is the transaction time",
+        "The Order keeps its owner, Purpose, currency, total and created_at, confirmed_at stays NULL, updated_at equals terminal_at; Order Items, the other Offering and the neighbour's Order and Allocation are unchanged; one idempotency record API-ORD-002 / ORDER / [order_ref] with the key and request digests",
+        "No audit_events row and no notification_requests row is written; no Provider is called at this layer (the Provider check is a caller-supplied input; TST-CON-003: not applicable)"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-004-003",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "BR-ORD-016",
+        "DI-030-013",
+        "PAY-CFM-013",
+        "DB-TXN-002",
+        "DB-TXN-005",
+        "INV-010-07"
+      ],
+      "system_invariant_ids": [
+        "INV-010-07"
+      ],
+      "api_operation_ids": [
+        "API-ORD-002"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator; releaseOrderResources() runs as app_api_runtime over verified TLS (privileges of migrations 0003, 0011 and 0013); Event, Offerings, Goods, Business Profiles and Orders (Items, Allocations, Checkout Attempts, Payment Bindings; Goods Orders are written by the administrator because PR-L1-2c-2 is separate) are created by the administrator connection and every result is read back on it; fixtures, faults and the confirmation stand-in come from tests/harness/db/order-release-fixtures.ts, order-release-faults.ts and confirmation-stand-in.ts; synthetic data only (no real Email address, Secret, QR, Stripe object or person; Checkout Session IDs are cs_test_ strings that do not exist)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "FP.DB.INSIDE_STATEMENT"
+      ],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "A composite Order (Entry 2 Items + Goods 2 Items) releases every HELD Allocation as a whole",
+        "Goods Order Items keep their state and updated_at: B-2 step 14 (PENDING_PAYMENT -> CANCELED) is not implemented until UCR-030-003 (plan U-3) is decided, and app_api_runtime has no UPDATE on goods_order_items; to be revised by the U-3 decision"
+      ],
+      "expected_db_postconditions": [
+        "A P0001 on the second Goods Allocation release, after the Entry Allocations and their Offering counters were written, throws (not retried, raised once) and leaves every Allocation, Offering and Inventory counter, the Order and the record exactly as before",
+        "Without the fault the call is released (2 Entry + 2 Goods Allocations): each Offering and Inventory held_quantity fell once by the quantity (a neighbour's share stays), counters equal the HELD Allocations; a third call with a new key is already_released and changes no row or counter"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-DB-GDS-004-002",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "DB-GDS-003",
+        "DB-GDS-004",
+        "BR-GDS-006",
+        "DI-030-006",
+        "REL-GDS-002"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-ORD-002"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator; releaseOrderResources() runs as app_api_runtime over verified TLS (privileges of migrations 0003, 0011 and 0013); Event, Offerings, Goods, Business Profiles and Orders (Items, Allocations, Checkout Attempts, Payment Bindings; Goods Orders are written by the administrator because PR-L1-2c-2 is separate) are created by the administrator connection and every result is read back on it; fixtures, faults and the confirmation stand-in come from tests/harness/db/order-release-fixtures.ts, order-release-faults.ts and confirmation-stand-in.ts; synthetic data only (no real Email address, Secret, QR, Stripe object or person; Checkout Session IDs are cs_test_ strings that do not exist)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "A Goods-only Order is released: the Goods Allocation becomes RELEASED and the Order CANCELED"
+      ],
+      "expected_db_postconditions": [
+        "Inventory held_quantity fell by the quantity (a neighbour's share stays), committed_quantity and saleable_capacity are unchanged, updated_at is the transaction time; another Goods whose Allocation is COMMITTED keeps both counters; held and committed equal the Allocations",
+        "Goods Order Items keep their state and updated_at: B-2 step 14 (PENDING_PAYMENT -> CANCELED) is not implemented until UCR-030-003 (plan U-3) is decided, and app_api_runtime has no UPDATE on goods_order_items; to be revised by the U-3 decision"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-GDS-002-001",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "REL-GDS-002",
+        "REL-GDS-004",
+        "DB-ENT-001"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-ORD-002"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator; releaseOrderResources() runs as app_api_runtime over verified TLS (privileges of migrations 0003, 0011 and 0013); Event, Offerings, Goods, Business Profiles and Orders (Items, Allocations, Checkout Attempts, Payment Bindings; Goods Orders are written by the administrator because PR-L1-2c-2 is separate) are created by the administrator connection and every result is read back on it; fixtures, faults and the confirmation stand-in come from tests/harness/db/order-release-fixtures.ts, order-release-faults.ts and confirmation-stand-in.ts; synthetic data only (no real Email address, Secret, QR, Stripe object or person; Checkout Session IDs are cs_test_ strings that do not exist)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "Only HELD Allocations are released: one of two already RELEASED by the administrator keeps its time and does not move its counter again",
+        "An Order that is already CANCELED with every Allocation RELEASED is already_released"
+      ],
+      "expected_db_postconditions": [
+        "The counter of the Offering of the already RELEASED Allocation is unchanged (row equal), the other fell by its quantity; for the CANCELED Order nothing but the idempotency record is written"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-PAY-FLR-002-201",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "PAY-FLR-002",
+        "REL-PAY-004",
+        "REL-PAY-008"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-ORD-002"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator; releaseOrderResources() runs as app_api_runtime over verified TLS (privileges of migrations 0003, 0011 and 0013); Event, Offerings, Goods, Business Profiles and Orders (Items, Allocations, Checkout Attempts, Payment Bindings; Goods Orders are written by the administrator because PR-L1-2c-2 is separate) are created by the administrator connection and every result is read back on it; fixtures, faults and the confirmation stand-in come from tests/harness/db/order-release-fixtures.ts, order-release-faults.ts and confirmation-stand-in.ts; synthetic data only (no real Email address, Secret, QR, Stripe object or person; Checkout Session IDs are cs_test_ strings that do not exist)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "(a) NO_CHECKOUT_SESSION with a PENDING, UNKNOWN or SUCCEEDED Attempt (or a FAILED one next to a PENDING / UNKNOWN one) is payment_check_stale; (b) all Attempts FAILED releases; (c) AWAITING_PAYMENT with a provider verdict about a non-latest or non-existent Attempt is payment_check_stale and about the latest releases; (d) AWAITING_PAYMENT with NO_CHECKOUT_SESSION is a RangeError before the database is touched"
+      ],
+      "expected_db_postconditions": [
+        "Every stale answer leaves all rows, counters, Attempts, Bindings and idempotency records exactly as before (no record remains); the released cases write only what a release writes"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-PAY-FLR-004-201",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "PAY-FLR-003",
+        "PAY-FLR-004",
+        "PAY-FLR-007",
+        "BR-ORD-009",
+        "REL-PAY-008"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-ORD-002"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator; releaseOrderResources() runs as app_api_runtime over verified TLS (privileges of migrations 0003, 0011 and 0013); Event, Offerings, Goods, Business Profiles and Orders (Items, Allocations, Checkout Attempts, Payment Bindings; Goods Orders are written by the administrator because PR-L1-2c-2 is separate) are created by the administrator connection and every result is read back on it; fixtures, faults and the confirmation stand-in come from tests/harness/db/order-release-fixtures.ts, order-release-faults.ts and confirmation-stand-in.ts; synthetic data only (no real Email address, Secret, QR, Stripe object or person; Checkout Session IDs are cs_test_ strings that do not exist)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "A server job (SYSTEM) releases EXPIRED from AWAITING_PAYMENT (provider-verified unpaid for the latest Attempt) and from PREPARED (no Checkout Session), and PAYMENT_FAILED from AWAITING_PAYMENT, with no owner condition"
+      ],
+      "expected_db_postconditions": [
+        "The Order has the terminal state and terminal_at (database clock bracket), confirmed_at NULL; Allocations RELEASED, counters lowered once; the Payment Binding is not touched (is_active unchanged, plan O-6); no idempotency record exists for a SYSTEM call",
+        "Goods Order Items keep their state and updated_at: B-2 step 14 (PENDING_PAYMENT -> CANCELED) is not implemented until UCR-030-003 (plan U-3) is decided, and app_api_runtime has no UPDATE on goods_order_items; to be revised by the U-3 decision"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-PAY-CHK-013-201",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "PAY-CHK-013",
+        "PAY-ORD-001",
+        "BR-ORD-008",
+        "DB-TXN-002",
+        "INV-010-07"
+      ],
+      "system_invariant_ids": [
+        "INV-010-07"
+      ],
+      "api_operation_ids": [
+        "API-ORD-002"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator; releaseOrderResources() runs as app_api_runtime over verified TLS (privileges of migrations 0003, 0011 and 0013); Event, Offerings, Goods, Business Profiles and Orders (Items, Allocations, Checkout Attempts, Payment Bindings; Goods Orders are written by the administrator because PR-L1-2c-2 is separate) are created by the administrator connection and every result is read back on it; fixtures, faults and the confirmation stand-in come from tests/harness/db/order-release-fixtures.ts, order-release-faults.ts and confirmation-stand-in.ts; synthetic data only (no real Email address, Secret, QR, Stripe object or person; Checkout Session IDs are cs_test_ strings that do not exist)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "FP.DB.INSIDE_STATEMENT"
+      ],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "The release and the terminal state commit together: a P0001 on the final Order UPDATE leaves no RELEASED Allocation under a PREPARED Order; without the fault the same call releases",
+        "CONFIRMED, EXPIRED, PAYMENT_FAILED, REVIEW_REQUIRED Orders (and AWAITING_PAYMENT when only PREPARED is allowed) answer state_conflict; a terminal state in `from` is a RangeError, so no path moves a terminal Order back"
+      ],
+      "expected_db_postconditions": [
+        "After the fault every Allocation, counter, the Order and the record are as before; every state_conflict leaves all rows, counters and records (none) unchanged"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-DB-SEC-001-201",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "DB-SEC-001",
+        "AR-OWN-001",
+        "AR-OWN-005",
+        "INV-010-08"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [
+        "API-ORD-002"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator; releaseOrderResources() runs as app_api_runtime over verified TLS (privileges of migrations 0003, 0011 and 0013); Event, Offerings, Goods, Business Profiles and Orders (Items, Allocations, Checkout Attempts, Payment Bindings; Goods Orders are written by the administrator because PR-L1-2c-2 is separate) are created by the administrator connection and every result is read back on it; fixtures, faults and the confirmation stand-in come from tests/harness/db/order-release-fixtures.ts, order-release-faults.ts and confirmation-stand-in.ts; synthetic data only (no real Email address, Secret, QR, Stripe object or person; Checkout Session IDs are cs_test_ strings that do not exist)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "Another Profile's Order and a random reference both answer not_found; a SYSTEM actor has no owner condition and releases"
+      ],
+      "expected_db_postconditions": [
+        "After the not_found answers no row, counter or idempotency record changed (the claim of the stranger was rolled back)"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-IDM-006-004",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "API-IDM-004",
+        "API-IDM-006",
+        "API-IDM-007",
+        "API-IDM-009",
+        "INV-010-10"
+      ],
+      "system_invariant_ids": [
+        "INV-010-10"
+      ],
+      "api_operation_ids": [
+        "API-ORD-002"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator; releaseOrderResources() runs as app_api_runtime over verified TLS (privileges of migrations 0003, 0011 and 0013); Event, Offerings, Goods, Business Profiles and Orders (Items, Allocations, Checkout Attempts, Payment Bindings; Goods Orders are written by the administrator because PR-L1-2c-2 is separate) are created by the administrator connection and every result is read back on it; fixtures, faults and the confirmation stand-in come from tests/harness/db/order-release-fixtures.ts, order-release-faults.ts and confirmation-stand-in.ts; synthetic data only (no real Email address, Secret, QR, Stripe object or person; Checkout Session IDs are cs_test_ strings that do not exist)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "The same key and content after a release is replay with the current state; the same key with another content is reused",
+        "not_found, state_conflict and payment_check_stale leave no record; already_released leaves one (API-ORD-002 / ORDER / [order_ref]) that replays"
+      ],
+      "expected_db_postconditions": [
+        "A replay and a reused answer change no row, counter or record"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-DB-TXN-005-005",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "DEV-AI-002",
+        "DB-TXN-005",
+        "PAY-REC-004",
+        "BR-ORD-016",
+        "REL-GDS-004"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-ORD-002"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator; releaseOrderResources() runs as app_api_runtime over verified TLS (privileges of migrations 0003, 0011 and 0013); Event, Offerings, Goods, Business Profiles and Orders (Items, Allocations, Checkout Attempts, Payment Bindings; Goods Orders are written by the administrator because PR-L1-2c-2 is separate) are created by the administrator connection and every result is read back on it; fixtures, faults and the confirmation stand-in come from tests/harness/db/order-release-fixtures.ts, order-release-faults.ts and confirmation-stand-in.ts; synthetic data only (no real Email address, Secret, QR, Stripe object or person; Checkout Session IDs are cs_test_ strings that do not exist)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "Malformed input (missing or unknown keys, upper-case or non-UUID references, unknown actor, `to` / `from` values, duplicate or terminal `from`, payment check shapes, idempotency for CUSTOMER / SYSTEM, operation, digest length and type) is a RangeError",
+        "A COMMITTED Entry or Goods Allocation inside an unpaid Order, and a Karaoke Order, throw and are not released around (plan Q9)"
+      ],
+      "expected_db_postconditions": [
+        "The malformed-input cases never open a connection (fake pool); the two database refusals leave every row, counter and record unchanged"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-DB-TXN-002-003",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "REL-DB-002",
+        "REL-GDS-004",
+        "DI-030-004",
+        "DI-030-006"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-ORD-002"
+      ],
+      "db_constraint_names": [
+        "ck_entry_ticket_offerings_held_quantity",
+        "ck_goods_inventory_held_quantity"
+      ],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator; releaseOrderResources() runs as app_api_runtime over verified TLS (privileges of migrations 0003, 0011 and 0013); Event, Offerings, Goods, Business Profiles and Orders (Items, Allocations, Checkout Attempts, Payment Bindings; Goods Orders are written by the administrator because PR-L1-2c-2 is separate) are created by the administrator connection and every result is read back on it; fixtures, faults and the confirmation stand-in come from tests/harness/db/order-release-fixtures.ts, order-release-faults.ts and confirmation-stand-in.ts; synthetic data only (no real Email address, Secret, QR, Stripe object or person; Checkout Session IDs are cs_test_ strings that do not exist)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "A counter below the Allocation's quantity is a defect: the release throws the database's 23514 once and answers nothing else"
+      ],
+      "expected_db_postconditions": [
+        "code 23514 with constraint ck_entry_ticket_offerings_held_quantity (Entry) or ck_goods_inventory_held_quantity (Goods); no db.transaction.retry_scheduled event; every row and counter, including the Entry side of a composite Order, is as before"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-DB-003-003",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "REL-DB-001",
+        "REL-DB-003",
+        "DB-TXN-001",
+        "REL-GDS-002",
+        "INV-010-10"
+      ],
+      "system_invariant_ids": [
+        "INV-010-10"
+      ],
+      "api_operation_ids": [
+        "API-ORD-002"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator; releaseOrderResources() runs as app_api_runtime over verified TLS (privileges of migrations 0003, 0011 and 0013); Event, Offerings, Goods, Business Profiles and Orders (Items, Allocations, Checkout Attempts, Payment Bindings; Goods Orders are written by the administrator because PR-L1-2c-2 is separate) are created by the administrator connection and every result is read back on it; fixtures, faults and the confirmation stand-in come from tests/harness/db/order-release-fixtures.ts, order-release-faults.ts and confirmation-stand-in.ts; synthetic data only (no real Email address, Secret, QR, Stripe object or person; Checkout Session IDs are cs_test_ strings that do not exist)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "FP.DB.INSIDE_STATEMENT"
+      ],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "A 40001 after the Offering counter UPDATE re-runs the whole callback and the call is released once"
+      ],
+      "expected_db_postconditions": [
+        "The fault fired once and saw held_quantity 3 (5 - 2), so it came after the counter UPDATE; the final held_quantity is 3 (lowered once, not twice); one record; exactly one db.transaction.retry_scheduled with sqlstate 40001 for orders.release_resources"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "db.transaction.retry_scheduled (orders.release_resources, sqlstate 40001) is logged exactly once"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-IDM-004-005",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "REL-DB-006",
+        "API-IDM-004",
+        "INV-010-10"
+      ],
+      "system_invariant_ids": [
+        "INV-010-10"
+      ],
+      "api_operation_ids": [
+        "API-ORD-002"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator; releaseOrderResources() runs as app_api_runtime over verified TLS (privileges of migrations 0003, 0011 and 0013); Event, Offerings, Goods, Business Profiles and Orders (Items, Allocations, Checkout Attempts, Payment Bindings; Goods Orders are written by the administrator because PR-L1-2c-2 is separate) are created by the administrator connection and every result is read back on it; fixtures, faults and the confirmation stand-in come from tests/harness/db/order-release-fixtures.ts, order-release-faults.ts and confirmation-stand-in.ts; synthetic data only (no real Email address, Secret, QR, Stripe object or person; Checkout Session IDs are cs_test_ strings that do not exist)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "FP.DB.AFTER_COMMIT_SENT_BEFORE_ACK"
+      ],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "A lost COMMIT acknowledgement is commit_unknown; the same input then converges: replay for a CUSTOMER call, already_released for a SYSTEM call, released for a request that never reached the server"
+      ],
+      "expected_db_postconditions": [
+        "drop_ack: the Order is CANCELED / EXPIRED and the counter fell once before the second call, and the second call changes nothing; drop_request: nothing was written, then exactly one release and one record"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-DB-009-006",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "REL-DB-009"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-ORD-002"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator; releaseOrderResources() runs as app_api_runtime over verified TLS (privileges of migrations 0003, 0011 and 0013); Event, Offerings, Goods, Business Profiles and Orders (Items, Allocations, Checkout Attempts, Payment Bindings; Goods Orders are written by the administrator because PR-L1-2c-2 is separate) are created by the administrator connection and every result is read back on it; fixtures, faults and the confirmation stand-in come from tests/harness/db/order-release-fixtures.ts, order-release-faults.ts and confirmation-stand-in.ts; synthetic data only (no real Email address, Secret, QR, Stripe object or person; Checkout Session IDs are cs_test_ strings that do not exist)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "FP.DB.BEFORE_TRANSACTION"
+      ],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "A Pool that cannot connect answers unavailable, never an answer about the Order"
+      ],
+      "expected_db_postconditions": [
+        "No database exists to be changed (closed loopback port)"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-DB-TXN-005-006",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "DB-TXN-005",
+        "DB-IDM-002",
+        "TST-CON-001",
+        "INV-010-07"
+      ],
+      "system_invariant_ids": [
+        "INV-010-07"
+      ],
+      "api_operation_ids": [
+        "API-ORD-002"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator; releaseOrderResources() runs as app_api_runtime over verified TLS (privileges of migrations 0003, 0011 and 0013); Event, Offerings, Goods, Business Profiles and Orders (Items, Allocations, Checkout Attempts, Payment Bindings; Goods Orders are written by the administrator because PR-L1-2c-2 is separate) are created by the administrator connection and every result is read back on it; fixtures, faults and the confirmation stand-in come from tests/harness/db/order-release-fixtures.ts, order-release-faults.ts and confirmation-stand-in.ts; synthetic data only (no real Email address, Secret, QR, Stripe object or person; Checkout Session IDs are cs_test_ strings that do not exist)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "While a release waits for the lowest Offering (held by a setup session) it already holds the Order and every Entry and Goods Allocation and a KEY SHARE of the Profile (FOR UPDATE NOWAIT is 55P03, FOR SHARE NOWAIT succeeds) and nothing later: the higher Offering, the Inventory and the Goods Order Item are free"
+      ],
+      "expected_db_postconditions": [
+        "pg_blocking_pids of the waiting backend is the holder only; after the holder commits the call is released with counters equal to the Allocations; the order is numeric, not textual (Offering ids 9999999 and 10000000, Goods ids 99999990 and 100000000: the lower is held while the higher is awaited)",
+        "No audit_events row and no notification_requests row is written; no Provider is called at this layer (the Provider check is a caller-supplied input; TST-CON-003: not applicable)"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-CON-001-014",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "TST-CON-001",
+        "TST-CON-003",
+        "REL-GDS-002",
+        "DB-ENT-001",
+        "API-IDM-004",
+        "INV-010-07"
+      ],
+      "system_invariant_ids": [
+        "INV-010-07"
+      ],
+      "api_operation_ids": [
+        "API-ORD-002"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator; releaseOrderResources() runs as app_api_runtime over verified TLS (privileges of migrations 0003, 0011 and 0013); Event, Offerings, Goods, Business Profiles and Orders (Items, Allocations, Checkout Attempts, Payment Bindings; Goods Orders are written by the administrator because PR-L1-2c-2 is separate) are created by the administrator connection and every result is read back on it; fixtures, faults and the confirmation stand-in come from tests/harness/db/order-release-fixtures.ts, order-release-faults.ts and confirmation-stand-in.ts; synthetic data only (no real Email address, Secret, QR, Stripe object or person; Checkout Session IDs are cs_test_ strings that do not exist)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "Binary race (N=2, different keys): exactly one released and one already_released"
+      ],
+      "expected_db_postconditions": [
+        "Every Allocation's released_at and every counter row's updated_at equal the Order's terminal_at (written once); each counter fell once; both calls left a record; no 40P01 in the retry log or the thrown errors, and pg_stat_database.deadlocks did not rise",
+        "No audit_events row and no notification_requests row is written; no Provider is called at this layer (the Provider check is a caller-supplied input; TST-CON-003: not applicable)"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-CON-001-015",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "TST-CON-001",
+        "TST-IDM-007",
+        "API-IDM-005",
+        "API-IDM-006",
+        "API-IDM-007",
+        "API-IDM-009",
+        "DB-IDM-002",
+        "INV-010-10"
+      ],
+      "system_invariant_ids": [
+        "INV-010-10"
+      ],
+      "api_operation_ids": [
+        "API-ORD-002"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator; releaseOrderResources() runs as app_api_runtime over verified TLS (privileges of migrations 0003, 0011 and 0013); Event, Offerings, Goods, Business Profiles and Orders (Items, Allocations, Checkout Attempts, Payment Bindings; Goods Orders are written by the administrator because PR-L1-2c-2 is separate) are created by the administrator connection and every result is read back on it; fixtures, faults and the confirmation stand-in come from tests/harness/db/order-release-fixtures.ts, order-release-faults.ts and confirmation-stand-in.ts; synthetic data only (no real Email address, Secret, QR, Stripe object or person; Checkout Session IDs are cs_test_ strings that do not exist)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "Hot contention (N=8, one key and content): one released, seven replay of the committed result (state CANCELED)"
+      ],
+      "expected_db_postconditions": [
+        "One idempotency record, counters fell once, no 40P01 (log, errors, statistics)",
+        "No audit_events row and no notification_requests row is written; no Provider is called at this layer (the Provider check is a caller-supplied input; TST-CON-003: not applicable)"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-CON-001-016",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "TST-CON-001",
+        "TST-CON-003",
+        "DB-IDM-002",
+        "DB-TXN-005",
+        "DI-030-004",
+        "INV-010-07"
+      ],
+      "system_invariant_ids": [
+        "INV-010-07"
+      ],
+      "api_operation_ids": [
+        "API-ORD-002"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator; releaseOrderResources() runs as app_api_runtime over verified TLS (privileges of migrations 0003, 0011 and 0013); Event, Offerings, Goods, Business Profiles and Orders (Items, Allocations, Checkout Attempts, Payment Bindings; Goods Orders are written by the administrator because PR-L1-2c-2 is separate) are created by the administrator connection and every result is read back on it; fixtures, faults and the confirmation stand-in come from tests/harness/db/order-release-fixtures.ts, order-release-faults.ts and confirmation-stand-in.ts; synthetic data only (no real Email address, Secret, QR, Stripe object or person; Checkout Session IDs are cs_test_ strings that do not exist)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "(a) One Profile cancels Order X and buys [O2, O1] together: released and created; (b) eight Profiles, four cancels and four purchases (half in each Offering order): four released, four created",
+        "Entry only: the crossing with a purchase that includes Goods is plan O-4 and is left to a later PR (PR-L1-2c-2 is not merged)"
+      ],
+      "expected_db_postconditions": [
+        "Each Offering held_quantity equals the HELD Allocations; while the calls waited for O1 nobody held O2; no 40P01 (log, errors, statistics)",
+        "No audit_events row and no notification_requests row is written; no Provider is called at this layer (the Provider check is a caller-supplied input; TST-CON-003: not applicable)"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-CON-001-017",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "TST-CON-001",
+        "TST-CON-003",
+        "PAY-FLR-004",
+        "PAY-CFM-013",
+        "DI-030-004",
+        "DI-030-006",
+        "REL-PAY-004",
+        "INV-010-07"
+      ],
+      "system_invariant_ids": [
+        "INV-010-07"
+      ],
+      "api_operation_ids": [
+        "API-ORD-002"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator; releaseOrderResources() runs as app_api_runtime over verified TLS (privileges of migrations 0003, 0011 and 0013); Event, Offerings, Goods, Business Profiles and Orders (Items, Allocations, Checkout Attempts, Payment Bindings; Goods Orders are written by the administrator because PR-L1-2c-2 is separate) are created by the administrator connection and every result is read back on it; fixtures, faults and the confirmation stand-in come from tests/harness/db/order-release-fixtures.ts, order-release-faults.ts and confirmation-stand-in.ts; synthetic data only (no real Email address, Secret, QR, Stripe object or person; Checkout Session IDs are cs_test_ strings that do not exist)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "A cancellation (provider-verified unpaid for the latest Attempt) races the confirmation stand-in (binary and N=8 Orders): per Order exactly one wins; the loser sees CANCELED (stand-in skipped) or CONFIRMED (state_conflict)",
+        "The confirmation is a test stand-in with the SPEC-110 §32.1 lock order (the real one is PR-L1-4, plan O-8)"
+      ],
+      "expected_db_postconditions": [
+        "Allocations of an Order are all RELEASED or all COMMITTED; held and committed equal the Allocations of every Offering and Goods; a state_conflict leaves no record; no 40P01 (log, errors, statistics)",
+        "No audit_events row and no notification_requests row is written; no Provider is called at this layer (the Provider check is a caller-supplied input; TST-CON-003: not applicable)"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-CON-001-018",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "TST-CON-001",
+        "TST-CON-003",
+        "PAY-FLR-004",
+        "BR-ORD-008",
+        "REL-GDS-002",
+        "INV-010-07"
+      ],
+      "system_invariant_ids": [
+        "INV-010-07"
+      ],
+      "api_operation_ids": [
+        "API-ORD-002"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator; releaseOrderResources() runs as app_api_runtime over verified TLS (privileges of migrations 0003, 0011 and 0013); Event, Offerings, Goods, Business Profiles and Orders (Items, Allocations, Checkout Attempts, Payment Bindings; Goods Orders are written by the administrator because PR-L1-2c-2 is separate) are created by the administrator connection and every result is read back on it; fixtures, faults and the confirmation stand-in come from tests/harness/db/order-release-fixtures.ts, order-release-faults.ts and confirmation-stand-in.ts; synthetic data only (no real Email address, Secret, QR, Stripe object or person; Checkout Session IDs are cs_test_ strings that do not exist)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "The owner's cancellation races the server job's expiry (binary and N=8 Orders): one released, the other state_conflict, and the winner decides CANCELED or EXPIRED"
+      ],
+      "expected_db_postconditions": [
+        "Counters fell once to 0 and equal the Allocations; no 40P01 (log, errors, statistics)",
+        "No audit_events row and no notification_requests row is written; no Provider is called at this layer (the Provider check is a caller-supplied input; TST-CON-003: not applicable)"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-CON-001-019",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "TST-CON-001",
+        "TST-CON-003",
+        "DI-030-004",
+        "DI-030-006",
+        "DB-ENT-002",
+        "DB-GDS-003",
+        "INV-010-07"
+      ],
+      "system_invariant_ids": [
+        "INV-010-07"
+      ],
+      "api_operation_ids": [
+        "API-ORD-002"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator; releaseOrderResources() runs as app_api_runtime over verified TLS (privileges of migrations 0003, 0011 and 0013); Event, Offerings, Goods, Business Profiles and Orders (Items, Allocations, Checkout Attempts, Payment Bindings; Goods Orders are written by the administrator because PR-L1-2c-2 is separate) are created by the administrator connection and every result is read back on it; fixtures, faults and the confirmation stand-in come from tests/harness/db/order-release-fixtures.ts, order-release-faults.ts and confirmation-stand-in.ts; synthetic data only (no real Email address, Secret, QR, Stripe object or person; Checkout Session IDs are cs_test_ strings that do not exist)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "Hot contention (N=8): eight Orders sharing two Offerings and one Goods are cancelled together: all released; a ninth Order keeps its HELD share"
+      ],
+      "expected_db_postconditions": [
+        "held_quantity of each Offering and the Inventory equals the ninth Order's quantities; while the calls waited for O1 nobody held O2 or the Inventory; no 40P01 (log, errors, statistics)",
+        "No audit_events row and no notification_requests row is written; no Provider is called at this layer (the Provider check is a caller-supplied input; TST-CON-003: not applicable)"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
     }
   ]
 }
