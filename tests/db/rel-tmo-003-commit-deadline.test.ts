@@ -5,7 +5,10 @@
 // the COMMIT result, ends the call. The expected answer is commit_unknown after one reliability.timeout.occurred
 // (UNKNOWN_RESULT / PENDING, no SQLSTATE) immediately followed by reliability.unknown_result.opened, with no retry and no
 // retry exhaustion. Written before the fix: until transaction() records the deadline on COMMIT, the timeout event is
-// missing. Needs TEST_DATABASE_URL and TEST_DATABASE_CA; it fails (it does not skip) without them. Synthetic data only.
+// missing. Needs TEST_DATABASE_URL and TEST_DATABASE_CA; it fails (it does not skip) without them, and every connection
+// verifies the certificate chain and host name over TLS. Synthetic data only.
+import { readFileSync } from "node:fs";
+import { checkServerIdentity } from "node:tls";
 import { Client, Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { transaction } from "../../packages/db/src/transaction.ts";
@@ -18,6 +21,17 @@ if (!url || !caPath) throw new Error("Real PG17 requires TEST_DATABASE_URL and T
 
 vi.setConfig({ testTimeout: 60000 });
 
+// Verified TLS for both the administrator connection and the pool under test, as createDatabase does: the CA of
+// TEST_DATABASE_CA, rejectUnauthorized and a host name check, so a plain-text connection cannot pass.
+const target = new URL(url);
+target.search = "";
+const ssl = {
+  rejectUnauthorized: true,
+  servername: target.hostname,
+  checkServerIdentity,
+  ca: readFileSync(caPath, "utf8"),
+};
+
 const PROBE_APPLICATION = "r39x-rel-tmo-003-probe";
 const QUERY_NAME = "commit_deadline.real_on_commit";
 
@@ -25,7 +39,7 @@ let admin: Client;
 let probes: Pool;
 
 beforeAll(async () => {
-  admin = new Client({ connectionString: url });
+  admin = new Client({ connectionString: target.href, ssl });
   await admin.connect();
   await prepareFoundationDatabase(admin);
   await installSyntheticDirectory(admin);
@@ -42,7 +56,8 @@ beforeAll(async () => {
   // The probe table belongs to the setup identity, so transaction() runs on a pool of that identity (max 2: a
   // discarded connection must be replaceable), as in tests/db/rel-db-010-statement-timeout.test.ts.
   probes = new Pool({
-    connectionString: url,
+    connectionString: target.href,
+    ssl,
     max: 2,
     idleTimeoutMillis: 0,
     application_name: PROBE_APPLICATION,
@@ -70,11 +85,15 @@ describe("TC-REL-TMO-003-005 the 8 s transaction deadline reached while a real C
   it("TC-REL-TMO-003-005 a COMMIT held past 8 s by a deferred trigger returns commit_unknown after one timeout event (no SQLSTATE) and one unknown_result event, with no retry, and the pool stays usable", async () => {
     const { logger, events } = collector();
     let calls = 0;
+    let session: { pid: number; ssl: boolean } | undefined;
     const started = performance.now();
     const running = transaction(
       probes,
       async (client) => {
         calls++;
+        session = (
+          await client.query("SELECT pid, ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid()")
+        ).rows[0] as { pid: number; ssl: boolean };
         // The deferred trigger sleeps at COMMIT; nothing else is slow.
         await client.query("INSERT INTO public.commit_deadline_probe VALUES (1)");
       },
@@ -97,6 +116,12 @@ describe("TC-REL-TMO-003-005 the 8 s transaction deadline reached while a real C
     }
     const caught = performance.now() - started;
     expect(pid, "the backend reached COMMIT and sleeps in the deferred trigger").toBeDefined();
+    expect(session?.ssl, "the connection under test uses TLS").toBe(true);
+    expect(pid, "the sleeping COMMIT is the transaction's own connection").toBe(session?.pid);
+    expect(
+      (await admin.query("SELECT ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid()")).rows[0]?.ssl,
+      "the administrator connection uses TLS",
+    ).toBe(true);
     expect(caught, "COMMIT was in flight before the 8 s deadline").toBeLessThan(8000);
 
     const result = await running;
@@ -130,15 +155,27 @@ describe("TC-REL-TMO-003-005 the 8 s transaction deadline reached while a real C
     // Whether the row exists is deliberately not asserted: PostgreSQL does not notice the client leaving while the
     // trigger sleeps, so the commit may well succeed. That is the unknown result (REL-GEN-008, REL-TMO-003).
 
-    // The discarded connection is replaced: the next transaction on the same pool commits.
+    // The connection whose COMMIT outlived the deadline is destroyed, not returned to the pool: the next transaction on
+    // the same pool commits on another backend, and the original backend leaves pg_stat_activity once its trigger ends
+    // and it finds the client gone. A connection returned to the pool would instead run the next transaction on the
+    // same backend (the same PID) once its COMMIT completed.
     const next = await transaction(
       probes,
-      async (client) => (await client.query("SELECT 1")).rowCount,
+      async (client) =>
+        ((await client.query("SELECT pg_backend_pid() AS pid")).rows[0] as { pid: number }).pid,
       {
         logger,
         queryName: "commit_deadline.real_after_commit",
       },
     );
     expect(next.status).toBe("committed");
+    expect(next.status === "committed" ? next.value : undefined).not.toBe(pid);
+    let lingering = true;
+    for (let i = 0; i < 500 && lingering; i++) {
+      lingering =
+        (await admin.query("SELECT 1 FROM pg_stat_activity WHERE pid = $1", [pid])).rowCount !== 0;
+      if (lingering) await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    expect(lingering, "the original backend has gone from pg_stat_activity").toBe(false);
   });
 });

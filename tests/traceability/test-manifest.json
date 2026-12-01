@@ -37507,7 +37507,7 @@
       "system_invariant_ids": [],
       "api_operation_ids": [],
       "db_constraint_names": [],
-      "preconditions": "Independent real PG17 database (own database per file, TEST_DATABASE_URL, TEST_DATABASE_CA); a probe table with a DEFERRABLE INITIALLY DEFERRED constraint trigger that runs pg_sleep(10) at COMMIT (a statement_timeout does not reach COMMIT, TC-REL-DB-010-002 (b)); transaction() runs on a pool of two connections with idleTimeoutMillis 0 and its own application_name; the barrier polls pg_stat_activity (state active, query COMMIT, wait_event PgSleep) from the administrator connection. Whether the row exists afterwards is a property of the reproduction (PostgreSQL does not notice the client leaving while the trigger sleeps) and is not asserted as a rule (REL-GEN-008)",
+      "preconditions": "Independent real PG17 database (own database per file, TEST_DATABASE_URL, TEST_DATABASE_CA); the administrator connection and the pool under test both use verified TLS (the CA of TEST_DATABASE_CA, rejectUnauthorized, host name check), confirmed by pg_stat_ssl; a probe table with a DEFERRABLE INITIALLY DEFERRED constraint trigger that runs pg_sleep(10) at COMMIT (a statement_timeout does not reach COMMIT, TC-REL-DB-010-002 (b)); transaction() runs on a pool of two connections with idleTimeoutMillis 0 and its own application_name; the barrier polls pg_stat_activity (state active, query COMMIT, wait_event PgSleep) from the administrator connection. Whether the row exists afterwards is a property of the reproduction (PostgreSQL does not notice the client leaving while the trigger sleeps) and is not asserted as a rule (REL-GEN-008)",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -37520,7 +37520,7 @@
         "transaction() returns { status: commit_unknown } with the callback run once; the elapsed time is at least 7990 ms and below 10000 ms, so the 8 s deadline, not the COMMIT result, ended the call"
       ],
       "expected_db_postconditions": [
-        "The backend is observed in COMMIT / PgSleep on pg_stat_activity before the 8 s deadline (the deadline fell after COMMIT was sent); the next transaction() on the same pool commits on a replacement connection; the probe row is not asserted"
+        "The backend is observed in COMMIT / PgSleep on pg_stat_activity before the 8 s deadline (the deadline fell after COMMIT was sent); the sleeping backend is the PID of the transaction's own connection; the next transaction() on the same pool commits on a backend with a different PID, and the original PID leaves pg_stat_activity (the connection was destroyed, not returned to the pool); the probe row is not asserted"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [
