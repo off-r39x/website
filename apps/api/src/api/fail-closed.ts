@@ -30,6 +30,22 @@ function operationOf(c: AppContext): Pick<LogEvent, "operation_id" | "operation_
   return { operation_id: "HTTP.UNMATCHED_ROUTE" };
 }
 
+/**
+ * SPEC-160 §19.1: a business_profile refusal has no resolved Business Profile, so its actor is the verified Auth
+ * Subject's fingerprint as AUTHENTICATED_USER. A Principal the guard stored names a Profile (and a Role) that a later
+ * read could not find, so it is not used here (PR #126 review).
+ */
+function actorOf(
+  c: AppContext,
+  control: FailClosedControlCategory,
+): Pick<LogEvent, "actor_type" | "actor_ref"> {
+  if (control !== "business_profile") return actorContext(c);
+  const subjectRef = c.get("authSubjectRef");
+  return subjectRef
+    ? { actor_type: "AUTHENTICATED_USER", actor_ref: subjectRef }
+    : { actor_type: "AUTHENTICATED_USER" };
+}
+
 export function logFailClosed(
   c: AppContext,
   control: FailClosedControlCategory,
@@ -43,7 +59,7 @@ export function logFailClosed(
       is_retry: false,
       request_id: c.get("requestId"),
       ...operationOf(c),
-      ...actorContext(c),
+      ...actorOf(c, control),
       control_category: control,
       ...(fields.classId ? { class_id: fields.classId } : {}),
       error_code: fields.errorCode,
