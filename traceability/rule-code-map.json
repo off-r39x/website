@@ -6732,6 +6732,7 @@
       "rule_id": "DB-ORD-001",
       "code_paths": [
         "packages/db/migrations/0006_orders_payments.sql",
+        "packages/db/migrations/0013_order_release_read_grants.sql",
         "packages/db/src/schema/orders.ts",
         "packages/db/src/transactions/entry-purchase.ts"
       ],
@@ -6739,7 +6740,8 @@
         "TC-DB-ORD-001-001",
         "TC-DB-ORD-003-001",
         "TC-DB-ENT-002-001",
-        "TC-SEC-DB-001-010"
+        "TC-SEC-DB-001-010",
+        "TC-SEC-DB-001-011"
       ],
       "notes": "implementation mapping only (no repository code yet): the Order timestamps follow the state; purpose and currency cannot change under an Order Item (composite foreign key); PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): Order created PREPARED with the Customer fixed"
     },

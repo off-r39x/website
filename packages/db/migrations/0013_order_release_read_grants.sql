@@ -7,7 +7,7 @@
 -- ... belong to PR-L1-2e, which adds them"). This migration adds that. SPEC-180 §22.2 allows what the Business API
 -- needs, so this is a work-order decision, not a specification change.
 --
--- SEC-DB-001 / SEC-DB-003 / SPEC-140 §38-§39 / SPEC-180 §22.2 / SPEC-100 §7.2: only app_api_runtime gets access, and
+-- SEC-DB-001 / SEC-DB-003 / SPEC-140 §38-§39 / SPEC-180 §22.2 / SPEC-100 §53: only app_api_runtime gets access, and
 -- only column-level UPDATE and column-level SELECT. A column-level UPDATE also lets the role take FOR UPDATE row
 -- locks (PostgreSQL asks for UPDATE on any one column). The role guards which columns can be written, not their
 -- values: the repository decides the state and the CHECKs are the last defence. Not granted, on purpose:
