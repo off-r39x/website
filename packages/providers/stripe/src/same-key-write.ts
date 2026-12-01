@@ -15,6 +15,8 @@ export type WriteErrorCode = Exclude<CheckoutProviderErrorCode, "INPUT_INVALID">
 type Failure = {
   readonly errorCode: WriteErrorCode;
   readonly retryAfterMs?: number | undefined;
+  /** `retryAfterMs` anchored on the `now` clock when the response headers arrived (RFC 9110 §10.2.3). */
+  readonly retryAt?: number | undefined;
   /** The invocation deadline was reached even though the status decided the class (SPEC-160 §22 timeout event). */
   readonly timedOut?: boolean;
 };
@@ -100,7 +102,12 @@ function possiblyReached(status: number): FailureInvocation | undefined {
   if (status === 409) return { class: "POSSIBLY_REACHED", errorCode: "STRIPE_IDEMPOTENCY_IN_USE" };
   return undefined;
 }
-type Received = { readonly status: number; readonly headers: Readonly<Record<string, string>> };
+type Received = {
+  readonly status: number;
+  readonly headers: Readonly<Record<string, string>>;
+  /** When the headers arrived, on the invocation's `now` clock. */
+  readonly at: number;
+};
 /**
  * An error status whose body the SDK could not parse (it then reports no status or headers): classify by the received
  * status. Without a body a 4xx cannot be told apart from an idempotency_error, so it is never BLOCKED.
@@ -159,6 +166,16 @@ function classifyError(error: unknown): FailureInvocation {
 /** Wraps the SDK's transport for one invocation (see `invokeStripeWrite`). */
 export type WrapTransport = (inner: typeof fetch) => typeof fetch;
 
+/** A one-chunk stream (no timers, no I/O), so fetch has no body source to re-send. */
+function streamOf(text: string): ReadableStream<Uint8Array> {
+  const bytes = new TextEncoder().encode(text);
+  return new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(bytes);
+      controller.close();
+    },
+  });
+}
 const NULL_BODY_STATUS: ReadonlySet<number> = new Set([101, 204, 205, 304]);
 /**
  * `scalar`: JSON that is not an object or array (true, 1, "text", null). `error`: an object whose `error` is an object,
@@ -195,8 +212,16 @@ export async function invokeStripeWrite<T>(
   if (timerMs < 1) return { class: "NOT_SENT" };
   let received: Received | undefined;
   let refused = false;
-  let scalarBody = false;
+  let bodyRead = false;
   let errorObject = false;
+  // Retry-After counts from the headers, not from the end of the body (a slow body must not be counted twice).
+  const done = (failure: FailureInvocation, late: boolean): FailureInvocation =>
+    timed(
+      failure.retryAfterMs !== undefined && received
+        ? { ...failure, retryAt: received.at + failure.retryAfterMs }
+        : failure,
+      late,
+    );
   const wrapWith =
     (signal: AbortSignal): WrapTransport =>
     (inner) =>
@@ -207,25 +232,30 @@ export async function invokeStripeWrite<T>(
       }
       // redirect: "manual": a followed 307/308 would re-send the POST (key and order refs included) outside the
       // deadline check and the invocation count, possibly to another origin.
+      // A body with a source (a string) lets fetch re-send the POST on a new connection after a 421, outside the
+      // deadline check and the invocation count; a stream body has none, so the first response is the one classified.
+      const body = typeof init?.body === "string" ? streamOf(init.body) : init?.body;
       const pending = inner(input, {
         ...init,
+        body,
+        duplex: "half",
         redirect: "manual",
         signal: init?.signal ? AbortSignal.any([signal, init.signal]) : signal,
-      });
+      } as RequestInit);
       onSent();
       const response = await pending;
       const headers: Record<string, string> = {};
       response.headers.forEach((value, name) => {
         headers[name.toLowerCase()] = value;
       });
-      received = { status: response.status, headers };
+      received = { status: response.status, headers, at: now() };
       // The body is buffered here, under the same signal: a JSON scalar would make the SDK reject an internal
       // promise unhandled (defining lastResponse on a primitive) and never settle, so it never reaches the SDK.
       const text = await response.text();
+      bodyRead = true;
       const shape = inspectBody(text);
       errorObject = shape === "error";
       if (shape === "scalar") {
-        scalarBody = true;
         throw new TypeError("Stripe response body is a JSON scalar");
       }
       return new Response(NULL_BODY_STATUS.has(response.status) ? null : text, {
@@ -238,7 +268,7 @@ export async function invokeStripeWrite<T>(
     const value = await withDeadline((signal) => send(wrapWith(signal)), timerMs);
     const late = now() >= deadlineAt;
     // The SDK returns any JSON body without an `error` field, whatever the status.
-    if (received && received.status >= 400) return timed(classifyUnparsed(received), late);
+    if (received && received.status >= 400) return done(classifyUnparsed(received), late);
     // Only a 2xx can carry a created Session: a redirect or other status is never a success.
     if (received && (received.status < 200 || received.status >= 300))
       return timed({ class: "TERMINAL_UNKNOWN", errorCode: "STRIPE_INVALID_RESPONSE" }, late);
@@ -260,26 +290,21 @@ export async function invokeStripeWrite<T>(
     // re-sent as in use, a timeout or a connection error.
     if (received && received.status < 400 && (received.status < 200 || received.status >= 300))
       return timed({ class: "TERMINAL_UNKNOWN", errorCode: "STRIPE_INVALID_RESPONSE" }, late);
+    // A 2xx whose body was read in full is no connection failure: whatever the SDK then fails on (an error body, a JSON
+    // scalar, non-JSON, a plain TypeError) makes it an invalid response, also at the deadline. Only our own deadline
+    // firing before the SDK settled leaves it a timeout. A body cut off mid-read was never read in full.
+    if (received && bodyRead && received.status < 300 && !(error instanceof DeadlineError))
+      return timed({ class: "TERMINAL_UNKNOWN", errorCode: "STRIPE_INVALID_RESPONSE" }, late);
     const parsedError =
       error instanceof Stripe.errors.StripeError && error.statusCode !== undefined;
-    // A 2xx whose body is an error is neither a Session nor a Stripe error: it is not retried as in use or BLOCKED.
-    if (parsedError && received && received.status < 400)
-      return timed({ class: "TERMINAL_UNKNOWN", errorCode: "STRIPE_INVALID_RESPONSE" }, late);
     // A parsed Stripe error body carries its own status, type and code, but only an `error` object is a Stripe API
     // error; a string `error` (the SDK's OAuth path) leaves the received status to decide below.
-    if (parsedError && (errorObject || !received)) return timed(classifyError(error), late);
+    if (parsedError && (errorObject || !received)) return done(classifyError(error), late);
     // Otherwise an error status already received still decides: the body was unparseable or a JSON scalar, or
     // stalled past the deadline after the headers (a 429's Retry-After must not be lost).
-    if (received && received.status >= 400) return timed(classifyUnparsed(received), late);
-    // A 2xx whose JSON body is a scalar is no Session.
-    if (scalarBody)
-      return timed({ class: "TERMINAL_UNKNOWN", errorCode: "STRIPE_INVALID_RESPONSE" }, late);
-    // A 2xx body that arrived in full but is not JSON (the SDK's StripeAPIError) is terminal even at the deadline,
-    // unlike a body cut off mid-read (a connection error, retried with the same key).
-    if (received && error instanceof Stripe.errors.StripeError && error.type === "StripeAPIError")
-      return timed({ class: "TERMINAL_UNKNOWN", errorCode: "STRIPE_INVALID_RESPONSE" }, late);
+    if (received && received.status >= 400) return done(classifyUnparsed(received), late);
     if (late) return { class: "POSSIBLY_REACHED", errorCode: "STRIPE_TIMEOUT" };
-    return classifyError(error);
+    return done(classifyError(error), false);
   }
 }
 
@@ -401,7 +426,12 @@ export async function runSameKeyWrite<T>(options: {
     if (outcome.class === "DEFINITIVE") return finish(reached ? "UNKNOWN_RESULT" : "BLOCKED");
     previous = outcome;
     if (attempt >= policy.maxAttempts) return exhausted(attempt, outcome.errorCode);
-    const wait = Math.max(retryDelay(policy, attempt, deps.random), outcome.retryAfterMs ?? 0);
+    // Retry-After is what is left of it now, counted from when the headers arrived.
+    const retryAfter =
+      outcome.retryAt === undefined
+        ? (outcome.retryAfterMs ?? 0)
+        : Math.max(0, outcome.retryAt - deps.now());
+    const wait = Math.max(retryDelay(policy, attempt, deps.random), retryAfter);
     if (deps.now() + wait >= limit) return exhausted(attempt, outcome.errorCode);
     emit({
       event_name: "reliability.retry.scheduled",
