@@ -160,14 +160,20 @@ function classifyError(error: unknown): FailureInvocation {
 export type WrapTransport = (inner: typeof fetch) => typeof fetch;
 
 const NULL_BODY_STATUS: ReadonlySet<number> = new Set([101, 204, 205, 304]);
-/** True for a body that parses as JSON but is not an object or array (true, 1, "text", null). */
-function isJsonScalar(text: string): boolean {
+/**
+ * `scalar`: JSON that is not an object or array (true, 1, "text", null). `error`: an object whose `error` is an object,
+ * the only shape of a Stripe API error (a string `error` is the SDK's OAuth path). `other`: anything else.
+ */
+function inspectBody(text: string): "scalar" | "error" | "other" {
+  let value: unknown;
   try {
-    const value: unknown = JSON.parse(text);
-    return value === null || typeof value !== "object";
+    value = JSON.parse(text);
   } catch {
-    return false;
+    return "other";
   }
+  if (value === null || typeof value !== "object") return "scalar";
+  const error = (value as { error?: unknown }).error;
+  return typeof error === "object" && error !== null && !Array.isArray(error) ? "error" : "other";
 }
 
 /**
@@ -190,6 +196,7 @@ export async function invokeStripeWrite<T>(
   let received: Received | undefined;
   let refused = false;
   let scalarBody = false;
+  let errorObject = false;
   const wrapWith =
     (signal: AbortSignal): WrapTransport =>
     (inner) =>
@@ -215,7 +222,9 @@ export async function invokeStripeWrite<T>(
       // The body is buffered here, under the same signal: a JSON scalar would make the SDK reject an internal
       // promise unhandled (defining lastResponse on a primitive) and never settle, so it never reaches the SDK.
       const text = await response.text();
-      if (isJsonScalar(text)) {
+      const shape = inspectBody(text);
+      errorObject = shape === "error";
+      if (shape === "scalar") {
         scalarBody = true;
         throw new TypeError("Stripe response body is a JSON scalar");
       }
@@ -251,9 +260,14 @@ export async function invokeStripeWrite<T>(
     // re-sent as in use, a timeout or a connection error.
     if (received && received.status < 400 && (received.status < 200 || received.status >= 300))
       return timed({ class: "TERMINAL_UNKNOWN", errorCode: "STRIPE_INVALID_RESPONSE" }, late);
-    // A parsed Stripe error body carries its own status, type and code.
-    if (error instanceof Stripe.errors.StripeError && error.statusCode !== undefined)
-      return timed(classifyError(error), late);
+    const parsedError =
+      error instanceof Stripe.errors.StripeError && error.statusCode !== undefined;
+    // A 2xx whose body is an error is neither a Session nor a Stripe error: it is not retried as in use or BLOCKED.
+    if (parsedError && received && received.status < 400)
+      return timed({ class: "TERMINAL_UNKNOWN", errorCode: "STRIPE_INVALID_RESPONSE" }, late);
+    // A parsed Stripe error body carries its own status, type and code, but only an `error` object is a Stripe API
+    // error; a string `error` (the SDK's OAuth path) leaves the received status to decide below.
+    if (parsedError && (errorObject || !received)) return timed(classifyError(error), late);
     // Otherwise an error status already received still decides: the body was unparseable or a JSON scalar, or
     // stalled past the deadline after the headers (a 429's Retry-After must not be lost).
     if (received && received.status >= 400) return timed(classifyUnparsed(received), late);

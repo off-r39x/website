@@ -70,6 +70,17 @@ function urlOk(value: unknown, mode: "live" | "test"): value is string {
   }
 }
 
+/**
+ * The Session URL must already meet the response contract's Checkout URL rule (`@off-r39x/api-contract`
+ * checkoutUrlSchema): the URL parser would repair "https:host", surrounding spaces or an empty authority, and the
+ * adapter returns the raw string.
+ */
+function sessionUrlOk(value: unknown): value is string {
+  if (typeof value !== "string" || /[\s\p{Cc}]/u.test(value) || hasControl(value)) return false;
+  if (!/^https:\/\/[^/?#\\@]+(?:[/?#]|$)/i.test(value)) return false;
+  return urlOk(value, "live");
+}
+
 function deepFreeze<T>(value: T): T {
   if (typeof value === "object" && value !== null && !Object.isFrozen(value)) {
     Object.freeze(value);
@@ -146,6 +157,9 @@ function build(input: unknown, mode: "live" | "test"): Valid | null {
   const params: Stripe.Checkout.SessionCreateParams = {
     mode: "payment",
     allowed_payment_method_types: ["card"],
+    // §8: the Order Snapshot currency is charged as is; Adaptive Pricing would charge some buyers in a local currency
+    // while amount_total and currency stay in the Snapshot currency (PAY-ORD-005..007, PAY-ORD-009).
+    adaptive_pricing: { enabled: false },
     line_items: items,
     expires_at: expiresAt,
     success_url: successUrl,
@@ -174,7 +188,7 @@ function parseSession(
     status !== "open" ||
     typeof id !== "string" ||
     !/^cs_[A-Za-z0-9_]+$/.test(id) ||
-    !urlOk(url, "live") ||
+    !sessionUrlOk(url) ||
     !isInt(created, 1) ||
     !isInt(expires_at, 1) ||
     expires_at <= created ||
