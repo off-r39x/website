@@ -332,6 +332,9 @@ export function createLogger(
         throw new Error("Invalid log record");
       if (value.operation_id && !value.operation_execution_id && !internalKey)
         throw new Error("Invalid log record");
+      // The three internal keys are not an operation execution (plan Q4): an execution id beside them would tie the
+      // event to an execution that does not exist.
+      if (internalKey && value.operation_execution_id) throw new Error("Invalid log record");
       if (value.is_retry && !value.attempt_number) throw new Error("Invalid log record");
       const record = Object.assign(
         { timestamp: new Date().toISOString(), schema_version: 1 },
