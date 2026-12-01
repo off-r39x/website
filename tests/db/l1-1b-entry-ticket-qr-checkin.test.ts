@@ -25,7 +25,11 @@ import {
   SPEC_INDEX_COUNTS,
 } from "../harness/db/entry-ticket-qr-golden.ts";
 import { installSyntheticDirectory, prepareFoundationDatabase } from "../harness/db/foundation.ts";
-import { expectedOrderColumnAcl } from "../harness/db/order-runtime-grants.ts";
+import {
+  expectedOrderColumnAcl,
+  ORDER_API_SELECT_COLUMNS,
+  ORDER_API_UNGRANTED_SELECT_COLUMNS,
+} from "../harness/db/order-runtime-grants.ts";
 import { columnAclEntries } from "../harness/db/purchase-runtime-grants.ts";
 
 // PR-L1-1b C1: the three Entry Ticket / QR Token / Entry Check-in tables of migration 0009 (app.entry_tickets,
@@ -1662,7 +1666,7 @@ describe("TC-DB-FK-002-006 the Entry Ticket / QR / Check-in foreign keys restric
 
 // ---- TC-SEC-DB-001-006 --------------------------------------------------------------------------
 
-describe("TC-SEC-DB-001-006 no runtime role has any privilege on the three Entry Ticket / QR / Check-in tables (plan U-5, real PostgreSQL 17)", () => {
+describe("TC-SEC-DB-001-006 no runtime role has any table-level privilege on the three Entry Ticket / QR / Check-in tables, and only app_api_runtime has the four 0013 SELECT columns of entry_tickets (plan U-5, PR-L1-2e-0, real PostgreSQL 17)", () => {
   const PRIVILEGES = [
     "SELECT",
     "INSERT",
@@ -1680,7 +1684,7 @@ describe("TC-SEC-DB-001-006 no runtime role has any privilege on the three Entry
     "app_runtime",
   ] as const;
 
-  it("TC-SEC-DB-001-006 has_table_privilege is false for every privilege of the four runtime roles and PUBLIC on all three tables", async () => {
+  it("TC-SEC-DB-001-006 table-level has_table_privilege is false for every privilege of the four runtime roles and PUBLIC on all three tables", async () => {
     for (const table of ENTRY_TICKET_QR_TABLES) {
       for (const role of [...ROLES, "public"]) {
         for (const privilege of PRIVILEGES) {
@@ -1727,14 +1731,29 @@ describe("TC-SEC-DB-001-006 no runtime role has any privilege on the three Entry
         ).toBe(false);
   });
 
-  it("TC-SEC-DB-001-006 the three runtime pools are refused SELECT, INSERT, UPDATE, DELETE and TRUNCATE on all three tables with 42501", async () => {
+  it("TC-SEC-DB-001-006 the three runtime pools are refused SELECT 1, INSERT, UPDATE, DELETE and TRUNCATE on all three tables with 42501, except that app_api_runtime reads its four entry_tickets columns (SELECT * and every ungranted entry_tickets column stay 42501)", async () => {
     for (const [role] of RUNTIME_SERVICES) {
       const pool = poolOf(role);
       for (const golden of GOLDEN_TABLES) {
         const column = golden.columns[1]?.[0] as string;
+        // 0013 opens four entry_tickets columns to app_api_runtime only: there `SELECT 1` passes, so `SELECT *` and each
+        // ungranted column are checked instead, and the granted columns must read.
+        const granted =
+          role === "app_api_runtime" ? (ORDER_API_SELECT_COLUMNS[golden.table] ?? []) : [];
+        if (granted.length > 0)
+          await expect(
+            pool.query(`SELECT ${granted.join(", ")} FROM app.${golden.table}`),
+            `${role}: granted columns of ${golden.table}`,
+          ).resolves.toBeDefined();
         for (const statement of [
-          // `SELECT *` rather than `SELECT 1`: 0013 opens four entry_tickets columns, which let `SELECT 1` through.
-          `SELECT * FROM app.${golden.table}`,
+          ...(granted.length > 0
+            ? [
+                `SELECT * FROM app.${golden.table}`,
+                ...(ORDER_API_UNGRANTED_SELECT_COLUMNS[golden.table] ?? []).map(
+                  (name) => `SELECT ${name} FROM app.${golden.table}`,
+                ),
+              ]
+            : [`SELECT 1 FROM app.${golden.table}`]),
           `INSERT INTO app.${golden.table} DEFAULT VALUES`,
           `UPDATE app.${golden.table} SET ${column} = ${column} WHERE false`,
           `DELETE FROM app.${golden.table} WHERE false`,

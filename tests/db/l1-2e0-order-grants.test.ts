@@ -30,7 +30,7 @@ import {
 // PR-L1-2e-0: migration 0013 gives app_api_runtime, and only it, the privileges the Order release (releaseOrderResources)
 // and the owner's Order read (API-ORD-001..003, Entitlements, receipt, notification summary) need: column-level UPDATE
 // on three tables (state and its time only) and column-level SELECT on four tables that had no privilege at all
-// (SEC-DB-001..003, DB-ORD-001, DB-FK-004, SPEC-100 §7.2, §16-§21, §43.1, SPEC-140 §38-§39, SPEC-180 §22.2). The
+// (SEC-DB-001..003, DB-ORD-001, DB-FK-004, SPEC-100 §53, §16-§21, §43.1, SPEC-140 §38-§39, SPEC-180 §22.2). The
 // goods_order_items UPDATE waits for UCR-030-003 (plan U-3) and is NOT granted here. Real PostgreSQL 17 (TST-GEN-004,
 // TST-DB-001, DEV-TST-003). The expected sets are the hand-written constants of tests/harness/db/order-runtime-grants.ts,
 // never read from the live database or the migration. All data is synthetic. A role guards which columns may be

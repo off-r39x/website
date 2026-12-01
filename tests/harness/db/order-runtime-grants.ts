@@ -1,5 +1,5 @@
 // PR-L1-2e-0 test harness: the privileges migration 0013 adds for app_api_runtime (plan 20261201-l1-2e, "A. PR-L1-2e-0";
-// SEC-DB-001..003, SPEC-140 §38-§39, SPEC-180 §22.2, SPEC-100 §7.2, DB-ORD-001). Written by hand from the plan, never
+// SEC-DB-001..003, SPEC-140 §38-§39, SPEC-180 §22.2, SPEC-100 §53, DB-ORD-001). Written by hand from the plan, never
 // read from the live database or from the migration, so a grant that is too wide or too narrow shows up as a
 // difference. No database connection of its own: callers pass a pg client.
 import { expect } from "vitest";
@@ -246,12 +246,12 @@ type PoolLike = { query(text: string): Promise<unknown> };
 /**
  * The refusals a runtime pool must see (SQLSTATE 42501) after migration 0013, on each table, and the SELECT that must
  * succeed. Like expectRuntimePoolBehavior of purchase-runtime-grants.ts, but aware of the 0013 column grants:
- * - a role or table without any privilege: `SELECT *`, INSERT DEFAULT VALUES, UPDATE, DELETE and TRUNCATE are refused
- *   (`SELECT *` rather than `SELECT 1`, which a partial column grant would let through);
+ * - a role or table without any privilege: `SELECT 1`, INSERT DEFAULT VALUES, UPDATE, DELETE and TRUNCATE are refused;
  * - app_api_runtime on a table with table-level SELECT: SELECT succeeds; UPDATE of a column that is not granted, DELETE,
  *   TRUNCATE and an INSERT naming an ungranted column are refused;
- * - app_api_runtime on a select-only table (column grants only): the granted columns read; `SELECT *`, INSERT, UPDATE,
- *   DELETE and TRUNCATE are refused.
+ * - app_api_runtime on a select-only table (column grants only): the granted columns read; `SELECT *` (a partial column
+ *   grant lets `SELECT 1` through, so `SELECT *` is used only here), a SELECT naming each ungranted column, INSERT,
+ *   UPDATE, DELETE and TRUNCATE are refused.
  * `updateColumn` must be a column 0013 does not open for UPDATE.
  */
 export async function expectOrderRuntimePoolBehavior(
@@ -273,7 +273,17 @@ export async function expectOrderRuntimePoolBehavior(
         `TRUNCATE app.${table}`,
         ...(tableSelect
           ? [probe ? ungrantedInsertStatement(table, probe) : ""].filter(Boolean)
-          : [`SELECT * FROM app.${table}`, `INSERT INTO app.${table} DEFAULT VALUES`]),
+          : [`INSERT INTO app.${table} DEFAULT VALUES`]),
+        ...(tableSelect
+          ? []
+          : columnSelect.length > 0
+            ? [
+                `SELECT * FROM app.${table}`,
+                ...(ORDER_API_UNGRANTED_SELECT_COLUMNS[table] ?? []).map(
+                  (column) => `SELECT ${column} FROM app.${table}`,
+                ),
+              ]
+            : [`SELECT 1 FROM app.${table}`]),
       ];
       if (tableSelect && !probe) throw new Error(`no ungranted INSERT probe column for ${table}`);
       for (const statement of refused)

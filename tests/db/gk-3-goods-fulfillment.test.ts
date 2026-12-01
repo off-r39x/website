@@ -1166,7 +1166,7 @@ describe("TC-DB-FK-002-005 the Goods fulfillment foreign keys restrict deletes a
 // grant, not with the implementation. The expected sets are the hand-written ones of
 // tests/harness/db/order-runtime-grants.ts (0011 + 0013) and purchase-runtime-grants.ts (0011), never read from the
 // live database. goods_handoffs stays closed to every runtime role.
-describe("TC-SEC-DB-001-005 app_api_runtime has the 0011 grants on goods_order_items and goods_sales_allocations and nothing else; the other runtime roles and PUBLIC have no privilege on the three Goods fulfillment tables (SEC-DB-001..003, real PostgreSQL 17)", () => {
+describe("TC-SEC-DB-001-005 app_api_runtime has the 0011 grants plus the 0013 column UPDATE on goods_sales_allocations (none on goods_order_items) and nothing else; the other runtime roles and PUBLIC have no privilege on the three Goods fulfillment tables (SEC-DB-001..003, real PostgreSQL 17)", () => {
   const tables = GOLDEN_TABLES.map((g) => ({
     table: g.table,
     columns: g.columns.map((column) => column[0]),
@@ -1178,7 +1178,7 @@ describe("TC-SEC-DB-001-005 app_api_runtime has the 0011 grants on goods_order_i
     expect(await orderPrivilegeMismatches(admin, tables)).toEqual([]);
   });
 
-  it("TC-SEC-DB-001-005 the column ACLs hold only the app_api_runtime INSERT columns of the plan, the table ACLs name app_migrator and the plan's SELECT grant only, and no role may use the two identity sequences", async () => {
+  it("TC-SEC-DB-001-005 the column ACLs hold only the app_api_runtime INSERT, 0013 UPDATE and 0013 SELECT columns of the plan, the table ACLs name app_migrator and the plan's SELECT grant only, and no role may use the two identity sequences", async () => {
     expect(await columnAclEntries(admin, names)).toEqual(expectedOrderColumnAcl(names));
     for (const table of names) {
       const acl = await tableAcl(admin, table);
@@ -1198,7 +1198,7 @@ describe("TC-SEC-DB-001-005 app_api_runtime has the 0011 grants on goods_order_i
         ).toBe(false);
   });
 
-  it("TC-SEC-DB-001-005 the runtime pools: SELECT succeeds only where granted; every other SELECT, INSERT, UPDATE, DELETE and TRUNCATE (and an INSERT naming an ungranted column) is refused with 42501", async () => {
+  it("TC-SEC-DB-001-005 the runtime pools: SELECT succeeds only where granted (table-level or the 0013 columns); every other SELECT (SELECT 1, SELECT * and each ungranted column on the column-granted tables), INSERT, UPDATE of an ungranted column, DELETE and TRUNCATE (and an INSERT naming an ungranted column) is refused with 42501", async () => {
     await expectOrderRuntimePoolBehavior(
       (role) => poolOf(role as RuntimeRole),
       GOLDEN_TABLES.map((g) => ({ table: g.table, updateColumn: g.columns[1]?.[0] as string })),

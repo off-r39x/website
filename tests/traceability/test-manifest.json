@@ -33292,7 +33292,7 @@
       ],
       "api_operation_ids": [],
       "db_constraint_names": [],
-      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (0011 included); the app_api_runtime, app_email_runtime and app_reconciliation_runtime pools connect over verified TLS with the test CA; the expected privileges are the hand-written constants of tests/harness/db/purchase-runtime-grants.ts (PR-L1-2c0), never read from the live database",
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (0011 included); the app_api_runtime, app_email_runtime and app_reconciliation_runtime pools connect over verified TLS with the test CA; the expected privileges are the hand-written constants of tests/harness/db/purchase-runtime-grants.ts (PR-L1-2c0, 0011) and tests/harness/db/order-runtime-grants.ts (PR-L1-2e-0, 0013), never read from the live database",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -33300,9 +33300,9 @@
       "expected_http": null,
       "expected_domain_postconditions": [],
       "expected_db_postconditions": [
-        "app_api_runtime has table-level SELECT only (INSERT included in the other seven privileges: false) on orders, order_items and entry_sales_allocations, and column-level INSERT on exactly the plan's columns of those three tables; checkout_attempts, payment_bindings, webhook_receipts and refund_records are false for every privilege; app_email_runtime, app_reconciliation_runtime, app_runtime and PUBLIC hold nothing on any of the seven tables; has_column_privilege over every column of the seven tables, four roles and PUBLIC differs from the plan in no case",
-        "The column ACLs of the seven tables are exactly the app_api_runtime INSERT columns of the three tables; the table ACLs name app_migrator and app_api_runtime SELECT (three tables) or app_migrator only (four tables) with no grant option; no runtime role may use the seven identity sequences",
-        "app_api_runtime SELECT succeeds on the three tables; its UPDATE, DELETE, TRUNCATE and an INSERT naming an ungranted column are 42501, and its granted columns alone reach NOT NULL (23502); every statement of the other two runtime pools and every statement on the four other tables is 42501"
+        "app_api_runtime has table-level SELECT only (no other table-level privilege) on orders, order_items and entry_sales_allocations, column-level INSERT on exactly the plan's columns of those three tables, and column-level UPDATE on orders (state, terminal_at, updated_at) and entry_sales_allocations (state, released_at) only; it has column-level SELECT only (no table-level privilege) on checkout_attempts (order_id, public_ref, attempt_no, creation_result) and payment_bindings (order_id, payment_completed_at, stripe_receipt_url); webhook_receipts and refund_records are false for every privilege; app_email_runtime, app_reconciliation_runtime, app_runtime and PUBLIC hold nothing on any of the seven tables; has_column_privilege over every column of the seven tables, four roles and PUBLIC differs from the plan in no case",
+        "The column ACLs of the seven tables are exactly the app_api_runtime INSERT columns (0011), UPDATE columns and SELECT columns (0013) above, none grantable; the table ACLs name app_migrator and app_api_runtime SELECT (three tables) or app_migrator only (four tables) with no grant option; no runtime role may use the seven identity sequences",
+        "app_api_runtime SELECT succeeds on the three table-level tables and on the granted columns of checkout_attempts and payment_bindings; on those two, SELECT * and a SELECT naming each ungranted column (Stripe IDs, idempotency key, amounts) are 42501; on every table its UPDATE of an ungranted column, DELETE, TRUNCATE and an INSERT naming an ungranted column are 42501, and its granted INSERT columns alone reach NOT NULL (23502); every statement of the other two runtime pools (SELECT 1 included) and SELECT 1 / INSERT / UPDATE / DELETE / TRUNCATE on webhook_receipts and refund_records is 42501"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [],
@@ -34257,7 +34257,7 @@
       ],
       "api_operation_ids": [],
       "db_constraint_names": [],
-      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (0011 included); the app_api_runtime, app_email_runtime and app_reconciliation_runtime pools connect over verified TLS with the test CA; the expected privileges are the hand-written constants of tests/harness/db/purchase-runtime-grants.ts (PR-L1-2c0), never read from the live database",
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (0011 included); the app_api_runtime, app_email_runtime and app_reconciliation_runtime pools connect over verified TLS with the test CA; the expected privileges are the hand-written constants of tests/harness/db/purchase-runtime-grants.ts (PR-L1-2c0, 0011) and tests/harness/db/order-runtime-grants.ts (PR-L1-2e-0, 0013), never read from the live database",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -34265,9 +34265,9 @@
       "expected_http": null,
       "expected_domain_postconditions": [],
       "expected_db_postconditions": [
-        "app_api_runtime has table-level SELECT only on goods_order_items and goods_sales_allocations and column-level INSERT on exactly the plan's columns of those two tables; goods_handoffs is false for every privilege; app_email_runtime, app_reconciliation_runtime, app_runtime and PUBLIC hold nothing on the three tables; has_column_privilege over every column of the three tables, four roles and PUBLIC differs from the plan in no case",
-        "The column ACLs of the three tables are exactly the app_api_runtime INSERT columns of the two tables; the table ACLs name app_migrator and app_api_runtime SELECT (two tables) or app_migrator only (goods_handoffs) with no grant option; no runtime role may use the two identity sequences",
-        "app_api_runtime SELECT succeeds on the two tables; its UPDATE, DELETE, TRUNCATE and an INSERT naming an ungranted column are 42501, and its granted columns alone reach NOT NULL (23502); every statement of the other two runtime pools and every statement on goods_handoffs is 42501"
+        "app_api_runtime has table-level SELECT only on goods_order_items and goods_sales_allocations, column-level INSERT on exactly the plan's columns of those two tables, and column-level UPDATE on goods_sales_allocations (state, released_at) only (none on goods_order_items, UCR-030-003 undecided); goods_handoffs is false for every privilege; app_email_runtime, app_reconciliation_runtime, app_runtime and PUBLIC hold nothing on the three tables; has_column_privilege over every column of the three tables, four roles and PUBLIC differs from the plan in no case",
+        "The column ACLs of the three tables are exactly the app_api_runtime INSERT columns (0011) and the 0013 UPDATE columns of goods_sales_allocations, none grantable; the table ACLs name app_migrator and app_api_runtime SELECT (two tables) or app_migrator only (goods_handoffs) with no grant option; no runtime role may use the two identity sequences",
+        "app_api_runtime SELECT succeeds on the two tables; its UPDATE of an ungranted column (every column of goods_order_items), DELETE, TRUNCATE and an INSERT naming an ungranted column are 42501, and its granted INSERT columns alone reach NOT NULL (23502); every statement of the other two runtime pools (SELECT 1 included) and SELECT 1 / INSERT / UPDATE / DELETE / TRUNCATE on goods_handoffs is 42501"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [],
@@ -35119,8 +35119,8 @@
       "expected_http": null,
       "expected_domain_postconditions": [],
       "expected_db_postconditions": [
-        "has_table_privilege is false for every privilege of app_api_runtime, app_email_runtime, app_reconciliation_runtime, app_runtime and PUBLIC on the three tables; the table ACLs name only app_migrator, no column has an ACL and no runtime role may use the three identity sequences",
-        "SELECT, INSERT, UPDATE, DELETE and TRUNCATE from the three runtime pools are 42501 on every table"
+        "has_table_privilege is false for every privilege of app_api_runtime, app_email_runtime, app_reconciliation_runtime, app_runtime and PUBLIC on the three tables; the table ACLs name only app_migrator, the only column ACL entries are the four 0013 SELECT entries of app_api_runtime on entry_tickets (public_ref, order_id, order_item_id, issuance_ordinal; none grantable, per tests/harness/db/order-runtime-grants.ts) and no runtime role may use the three identity sequences",
+        "SELECT 1, INSERT, UPDATE, DELETE and TRUNCATE from the three runtime pools are 42501 on every table, except that app_api_runtime reads the four granted entry_tickets columns; there SELECT * and a SELECT naming each ungranted column (owner_profile_id, state, valid_from, issued_at) are 42501, and INSERT, UPDATE, DELETE and TRUNCATE stay 42501"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [],
@@ -35948,8 +35948,8 @@
       "expected_domain_postconditions": [],
       "expected_db_postconditions": [
         "has_table_privilege is false for every privilege of app_api_runtime, app_email_runtime, app_reconciliation_runtime, app_runtime and PUBLIC on the two tables (no table-level privilege for anybody); the table ACLs name only app_migrator and no runtime role may use the two identity sequences",
-        "The only column ACL entries on the two tables are the eight 0012 entries of app_api_runtime on consistency_review_cases (SELECT on public_ref, dedupe_key, reason_code, auth_subject and resolved_at; INSERT on dedupe_key, reason_code and auth_subject; none grantable); notification_requests has no column ACL",
-        "SELECT, INSERT, UPDATE, DELETE and TRUNCATE from the three runtime pools are 42501 on both tables, except that app_api_runtime keeps its 0012 column privileges on consistency_review_cases (its UPDATE, DELETE and TRUNCATE stay 42501)"
+        "The only column ACL entries on the two tables are the eight 0012 entries of app_api_runtime on consistency_review_cases (SELECT on public_ref, dedupe_key, reason_code, auth_subject and resolved_at; INSERT on dedupe_key, reason_code and auth_subject; none grantable); notification_requests has only the three 0013 SELECT entries of app_api_runtime (source_order_id, notification_type, state; none grantable)",
+        "SELECT 1, INSERT, UPDATE, DELETE and TRUNCATE from the three runtime pools are 42501 on both tables, except that app_api_runtime keeps its 0012 column privileges on consistency_review_cases (its UPDATE, DELETE and TRUNCATE stay 42501) and reads the three granted notification_requests columns; there SELECT * and a SELECT naming each ungranted column (business_cause_key, recipient_profile_id, render_context, sent_at) are 42501, and INSERT, UPDATE, DELETE and TRUNCATE stay 42501"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [],

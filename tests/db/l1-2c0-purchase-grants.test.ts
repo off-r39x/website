@@ -23,8 +23,8 @@ import {
 
 // PR-L1-2c0: migration 0011 gives app_api_runtime, and only it, the privileges the purchase eligibility check
 // (API-PUR-ELG-001) and the purchase start (Entry now, Goods later) need: table-level SELECT on seven Order / Entry /
-// Goods / Karaoke tables and column-level INSERT on five (SEC-DB-001..003, DB-FK-004, DB-TIM-002, SPEC-100 §7.2,
-// §43.1, §53, SPEC-140 §38-§39, SPEC-180 §22.2). Real PostgreSQL 17 (TST-GEN-004, TST-DB-001, DEV-TST-003). The
+// Goods / Karaoke tables and column-level INSERT on five (SEC-DB-001..003, DB-FK-004, DB-TIM-002,
+// SPEC-100 §43.1, §53, SPEC-140 §38-§39, SPEC-180 §22.2). Real PostgreSQL 17 (TST-GEN-004, TST-DB-001, DEV-TST-003). The
 // expected sets are the hand-written constants of tests/harness/db/purchase-runtime-grants.ts, never read from the
 // live database. All data is synthetic. A role guards which columns may be written, not their values: the states
 // written below are the repository's decision, so no case here claims that the role protects a state.

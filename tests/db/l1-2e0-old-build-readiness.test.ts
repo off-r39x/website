@@ -21,7 +21,7 @@ import { testSessionOptions } from "../harness/db/session-options.ts";
 // SPEC-180 INF-HLT-006, PR-L1-2e-0: the build released before 0013 bundles the migrations up to 0012 and the required
 // catalog of 0010 (schema-contract.json is unchanged by 0012, which only GRANTs, so the 0010 fixture is also the 0012
 // catalog; the exact comparison against the live catalog below proves it). Migration 0013 only GRANTs column privileges
-// (UPDATE and SELECT on eight Order tables) to app_api_runtime (no DDL), so the required catalog, which records no ACL, does not
+// (UPDATE and SELECT on seven Order tables) to app_api_runtime (no DDL), so the required catalog, which records no ACL, does not
 // change. Applying the real 0013 to the database of that build must leave it Ready for the setup, API and
 // Reconciliation identities and keep every row written under 0012 (SPEC-170 §22 items 8 and 9, INF-RBK-002). Real
 // PostgreSQL 17 (TST-GEN-004, TST-DB-001).
