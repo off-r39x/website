@@ -12,7 +12,7 @@ import {
   purchaseEligibilityResponseSchema,
 } from "@off-r39x/api-contract";
 import type { CheckoutActivator } from "@off-r39x/application";
-import type { PrincipalStore, TokenVerifier } from "@off-r39x/auth";
+import { AuthFailure, type PrincipalStore, type TokenVerifier } from "@off-r39x/auth";
 import { classifyDatabaseError } from "@off-r39x/db";
 import type { RouteRegistration } from "@off-r39x/security";
 import type { MiddlewareHandler } from "hono";
@@ -113,7 +113,10 @@ export function createSelfOrdersRoutes(dependencies: SelfOrdersRouteDependencies
             throw new ApiFailure("DATABASE_TEMPORARY_FAILURE");
           throw error;
         });
-        if (result.kind === "profile_missing") throw new ApiFailure("STATE_CONFLICT");
+        if (result.kind === "profile_missing")
+          throw new ApiFailure("STATE_CONFLICT", {
+            cause: new AuthFailure("denied", "business_profile"),
+          });
         if (result.kind === "database_unavailable")
           throw new ApiFailure("DATABASE_TEMPORARY_FAILURE");
         if (result.kind !== "ok") throw new ApiFailure("TEMPORARY_UNAVAILABLE");
