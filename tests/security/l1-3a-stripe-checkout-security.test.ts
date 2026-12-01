@@ -49,6 +49,7 @@ describe("PR-L1-3a Checkout Session params", () => {
       [
         "mode",
         "allowed_payment_method_types[0]",
+        "adaptive_pricing[enabled]",
         "line_items[0][quantity]",
         "line_items[0][price_data][currency]",
         "line_items[0][price_data][unit_amount]",
@@ -68,6 +69,8 @@ describe("PR-L1-3a Checkout Session params", () => {
     expect(sent?.form).toEqual({
       mode: "payment",
       "allowed_payment_method_types[0]": "card",
+      // Adaptive Pricing would charge some buyers in a local currency the Order Snapshot never priced.
+      "adaptive_pricing[enabled]": "false",
       "line_items[0][quantity]": "2",
       "line_items[0][price_data][currency]": "jpy",
       "line_items[0][price_data][unit_amount]": "3000",

@@ -822,6 +822,14 @@ describe("PR-L1-3a createCheckoutSession invalid success responses", () => {
     ["amount_total missing", ({ amount_total: _a, ...rest }) => rest],
     ["currency not three letters", (b) => ({ ...b, currency: "jp" })],
     ["livemode missing", ({ livemode: _l, ...rest }) => rest],
+    ["url without slashes", (b) => ({ ...b, url: "https:checkout.stripe.com/c/pay/x" })],
+    ["url with a leading space", (b) => ({ ...b, url: " https://checkout.stripe.com/c/pay/x" })],
+    ["url with a trailing space", (b) => ({ ...b, url: "https://checkout.stripe.com/c/pay/x " })],
+    [
+      "url with an empty authority",
+      (b) => ({ ...b, url: "https:///@checkout.stripe.com/c/pay/x" }),
+    ],
+    ["url with a backslash", (b) => ({ ...b, url: "https://checkout.stripe.com\\c\\pay" })],
   ];
   for (const [name, mutate] of malformed) {
     it(`TC-REL-GEN-008-002 a 200 with ${name} is UNKNOWN_RESULT (STRIPE_INVALID_RESPONSE) and is not retried`, async () => {
@@ -845,6 +853,54 @@ describe("PR-L1-3a createCheckoutSession invalid success responses", () => {
     it(`TC-REL-GEN-008-002 a ${status} whose body is not a Stripe JSON error is UNKNOWN_RESULT (STRIPE_INVALID_RESPONSE), not BLOCKED, and is not retried`, async () => {
       const harness = createHarness();
       harness.double.inject({ point: "unparseable_error", status, body }, "always");
+      const { result } = await run(vi, harness, validRequest());
+      expect(result).toMatchObject({
+        kind: "UNKNOWN_RESULT",
+        errorCode: "STRIPE_INVALID_RESPONSE",
+        invocations: 1,
+      });
+      expect(harness.transport.calls).toBe(1);
+    });
+  }
+
+  it("TC-REL-GEN-008-002 a 400 whose error is a string (an OAuth-shaped body) is UNKNOWN_RESULT (STRIPE_INVALID_RESPONSE), not BLOCKED, and is not retried", async () => {
+    const harness = createHarness();
+    harness.double.inject(
+      {
+        point: "unparseable_error",
+        status: 400,
+        body: JSON.stringify({ error: "invalid_request_error" }),
+        headers: { "content-type": "application/json" },
+      },
+      "always",
+    );
+    const { result } = await run(vi, harness, validRequest());
+    expect(result).toMatchObject({
+      kind: "UNKNOWN_RESULT",
+      errorCode: "STRIPE_INVALID_RESPONSE",
+      invocations: 1,
+    });
+    expect(harness.transport.calls).toBe(1);
+  });
+
+  for (const [name, error] of [
+    [
+      "an idempotency_key_in_use error",
+      { type: "idempotency_error", code: "idempotency_key_in_use" },
+    ],
+    ["an invalid_request_error", { type: "invalid_request_error" }],
+  ] as const) {
+    it(`TC-REL-GEN-008-002 a 200 whose body is ${name} is UNKNOWN_RESULT (STRIPE_INVALID_RESPONSE) on the first invocation, neither retried nor BLOCKED`, async () => {
+      const harness = createHarness();
+      harness.double.inject(
+        {
+          point: "unparseable_error",
+          status: 200,
+          body: JSON.stringify({ error: { ...error, message: "Synthetic error" } }),
+          headers: { "content-type": "application/json" },
+        },
+        "always",
+      );
       const { result } = await run(vi, harness, validRequest());
       expect(result).toMatchObject({
         kind: "UNKNOWN_RESULT",

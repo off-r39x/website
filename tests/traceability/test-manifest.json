@@ -38775,6 +38775,7 @@
       ],
       "expected_http": null,
       "expected_domain_postconditions": [
+        "A 400 whose error is a string (the SDK's OAuth path) is UNKNOWN_RESULT (STRIPE_INVALID_RESPONSE), not BLOCKED; a 200 whose body is an error object (idempotency_key_in_use or invalid_request_error) is UNKNOWN_RESULT (STRIPE_INVALID_RESPONSE) on the first invocation; a Session url the URL parser would repair (no slashes, surrounding spaces, an empty authority, a backslash) is UNKNOWN_RESULT (STRIPE_INVALID_RESPONSE)",
         "A 200 whose JSON body is a scalar (true, 1, a string, null) is UNKNOWN_RESULT (STRIPE_INVALID_RESPONSE) with invocations 1 and no unhandled rejection; a 503 with a scalar body keeps its status classification (UNKNOWN_RESULT, STRIPE_SERVER_ERROR, invocations 5) without one",
         "A 400 or 404 whose body is not a Stripe JSON error (including JSON without an error field) cannot be told apart from an idempotency_error: UNKNOWN_RESULT (STRIPE_INVALID_RESPONSE), not BLOCKED, invocations 1",
         "A 200 whose body is fully received but is not valid JSON is UNKNOWN_RESULT (STRIPE_INVALID_RESPONSE), invocations 1 (not retried as a connection error)",
@@ -38887,6 +38888,7 @@
       "fault_points": [],
       "expected_http": null,
       "expected_domain_postconditions": [
+        "The form carries adaptive_pricing[enabled]=false so Stripe never charges a buyer in a currency other than the Order Snapshot currency",
         "Result SUCCEEDED with currency JPY, amountTotal 7500, livemode false, invocations 1",
         "The form key set equals the allow list exactly: mode=payment, allowed_payment_method_types[0]=card, line_items price_data (lower-case currency, unit_amount, quantity, product name), expires_at, success_url, cancel_url, client_reference_id, metadata[order_ref], metadata[checkout_attempt_ref]; no customer_email, promotion code or discount"
       ],
@@ -39037,6 +39039,7 @@
       "fault_points": [],
       "expected_http": null,
       "expected_domain_postconditions": [
+        "A failed Session retrieve is reported with a fixed message, never the SDK message; the retrieved Session does not have adaptive_pricing enabled",
         "The changed-params assertion receives only kind, errorCode and invocations, so a wrongly accepted change never prints the Session ID or URL",
         "Session IDs are compared as a boolean so a contract failure never prints them",
         "A test-mode Session is created (SUCCEEDED, livemode false, amountTotal 1000, currency JPY)",

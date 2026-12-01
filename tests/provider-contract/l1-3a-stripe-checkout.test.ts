@@ -39,8 +39,15 @@ it("TC-INF-PRV-002-001 creates a test-mode Checkout Session that offers card, re
   expect(first.amountTotal).toBe(1000);
   expect(first.currency).toBe("JPY");
   // Stripe drops allowed_payment_method_types this account cannot use; the resolved list must be card alone.
-  const created = await client(key).checkout.sessions.retrieve(first.sessionId);
+  // A retrieve failure is replaced by a fixed message: the SDK's message may name the Sandbox Session ID.
+  const created = await client(key)
+    .checkout.sessions.retrieve(first.sessionId)
+    .catch(() => {
+      throw new Error("Checkout Session retrieve failed");
+    });
   expect(created.payment_method_types).toEqual(["card"]);
+  // adaptive_pricing.enabled=false was accepted: no buyer is charged in another currency.
+  expect(created.adaptive_pricing?.enabled === true).toBe(false);
 
   const replay = await creator.createCheckoutSession(base);
   expect(replay.kind).toBe("SUCCEEDED");
