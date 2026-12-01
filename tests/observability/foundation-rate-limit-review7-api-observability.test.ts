@@ -376,10 +376,12 @@ describe("PR #46 concurrent verification and observation regressions", () => {
       "ratelimit.decision.completed",
       "security.fail_closed.triggered",
     ]);
-    // A path that matches no route has no Operation (OBS-SEC-011 clause 2). The route of this rig has no Operation
-    // ID either, which the specification does not yet decide, so its event is not asserted on operation_id.
-    expect(failClosed[1]).toMatchObject({ operation_id: "HTTP.UNMATCHED_ROUTE" });
-    expect(failClosed[1]).not.toHaveProperty("operation_execution_id");
+    // A request that matches no Operation has HTTP.UNMATCHED_ROUTE and no execution id (OBS-SEC-011 clause 2). So does
+    // the route of this rig, which matches but has no Operation ID (decision of the user, 2026-12-01).
+    for (const event of failClosed) {
+      expect(event).toMatchObject({ operation_id: "HTTP.UNMATCHED_ROUTE" });
+      expect(event).not.toHaveProperty("operation_execution_id");
+    }
     // It is still not a store decision: no counter (OBS-ALT-041 must not fire) and no store call.
     expect(m.lines.join("\n")).not.toContain(IP);
     expect(metrics.snapshot().decisions.reduce((n, d) => n + d.value, 0)).toBe(0);

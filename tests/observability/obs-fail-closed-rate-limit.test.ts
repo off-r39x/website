@@ -4,7 +4,8 @@
 // SEC-ABU-019, OBS-SEC-009). The event carries the Operation ID of the matching route, or HTTP.UNMATCHED_ROUTE with no
 // execution id for a request that matches no Operation. An undeterminable Client IP is still not a store decision:
 // it adds no count to r39x_rate_limit_decisions_total and never reaches the store. No IP, Subject or key reaches a log.
-// Not covered (decision pending, UCR-160-004 (1)): the Operation of a matched `/auth/*` route (no Business Operation ID).
+// A route that matches but has no Operation ID (`/auth/*`, SPEC-110 section 23.1) is a request that matches no Operation:
+// HTTP.UNMATCHED_ROUTE with no execution id (OBS-SEC-011 clause 2; decision of the user, 2026-12-01).
 // Hono rigs with the in-memory store double and DI fault injection (FP.RATELIMIT.*); synthetic data only.
 //
 // Written before the implementation: every case that expects an event fails until PR-A C3 to C5.
@@ -30,6 +31,7 @@ import {
   failClosedRig,
   PEER_IP,
   UUID,
+  WEB,
 } from "../harness/api/fail-closed-rig.ts";
 import { createTestRateLimit, peer, type TestRateLimit } from "../harness/rate-limit/api.ts";
 
@@ -223,8 +225,41 @@ describe("TC-OBS-SEC-010-005 rate_limit: an undeterminable Client IP, a missing 
     expect(res.status).toBe(503);
     expect(res.headers.get("Connection")).toBe("close");
     expect(m.failClosed()).toHaveLength(1);
-    expect(m.failClosed()[0]).toMatchObject(EXPECTED);
+    expect(m.failClosed()[0]).toMatchObject({ ...EXPECTED, operation_id: "HTTP.UNMATCHED_ROUTE" });
+    expect(m.failClosed()[0]).not.toHaveProperty("operation_execution_id");
     expect(m.lines.join("\n")).not.toContain(PEER_IP);
+  });
+
+  it("TC-OBS-SEC-010-005 (e) a `/auth/*` route (no Operation ID) writes HTTP.UNMATCHED_ROUTE with no execution id for no Client IP, no rate limit and store_unavailable", async () => {
+    const path = "/auth/sign-in/email";
+    const init = {
+      method: "POST",
+      headers: { Origin: WEB, "Content-Type": "application/json" },
+      body: "{}",
+    };
+    const noIp = failClosedRig();
+    const noLimiter = failClosedRig({ omitRateLimit: true });
+    const storeDown = failClosedRig();
+    storeDown.trs.faults.inject("FP.RATELIMIT.STORE_UNAVAILABLE");
+    const runs = [
+      { rig: noIp, res: await noIp.send(path, init, { withPeer: false }) },
+      { rig: noLimiter, res: await noLimiter.send(path, init) },
+      { rig: storeDown, res: await storeDown.send(path, init) },
+    ];
+    for (const { rig, res } of runs) {
+      expect(res.status).toBe(503);
+      expect(rig.failClosed()).toHaveLength(1);
+      expect(rig.failClosed()[0]).toMatchObject({
+        ...EXPECTED,
+        operation_id: "HTTP.UNMATCHED_ROUTE",
+        request_id: res.headers.get("X-Request-Id"),
+      });
+      expect(rig.failClosed()[0]).not.toHaveProperty("operation_execution_id");
+      // The completion log never carries the internal key.
+      expect(rig.completed()[0]).not.toHaveProperty("operation_id");
+      expect(rig.completed()[0]).not.toHaveProperty("operation_execution_id");
+      expect(rig.lines.join("\n")).not.toContain(PEER_IP);
+    }
   });
 
   it("TC-OBS-SEC-010-005 (b) a route of the mini rig with the limiter missing writes one event with the Operation it was given", async () => {

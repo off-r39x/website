@@ -38562,7 +38562,7 @@
         "API-PUR-ELG-001"
       ],
       "db_constraint_names": [],
-      "preconditions": "createApp with the in-memory rate limit and stub Principal rows; a recording logger through the real log schema (and one that throws for the event); reserved domains only; /auth/* is not asserted (UCR-160-004 (1) is pending)",
+      "preconditions": "createApp with the in-memory rate limit and stub Principal rows; a recording logger through the real log schema (and one that throws for the event); reserved domains only; /auth/* Origin refusals are not asserted",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -38652,7 +38652,7 @@
         "API-PUR-ENTRY-001"
       ],
       "db_constraint_names": [],
-      "preconditions": "Stage 1 rig and createApp with the memory store double and DI fault injection (FP.RATELIMIT.*); a recording logger through the real log schema; no Redis; synthetic data only; the Operation of a matched /auth/* route is not asserted (UCR-160-004 (1) is pending)",
+      "preconditions": "Stage 1 rig and createApp with the memory store double and DI fault injection (FP.RATELIMIT.*); a recording logger through the real log schema; no Redis; synthetic data only; a matched /auth/* route has no Operation ID and is HTTP.UNMATCHED_ROUTE (OBS-SEC-011 clause 2)",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -38665,7 +38665,8 @@
       ],
       "expected_domain_postconditions": [
         "No Client IP: each request writes one ratelimit.decision.completed then one security.fail_closed.triggered (rate_limit, TEMPORARY_UNAVAILABLE, SECURITY_FAILURE) with the route's Operation ID and execution id, or HTTP.UNMATCHED_ROUTE and no execution id; r39x_rate_limit_decisions_total counts nothing and the store is not called; a failure of the logger does not change the 503",
-        "Rate limit not configured: a registered route writes one event with its Operation (an auth_form_proxy route keeps Connection: close)",
+        "Rate limit not configured: a registered route writes one event with its Operation (an auth_form_proxy route keeps Connection: close and writes HTTP.UNMATCHED_ROUTE)",
+        "A /auth/* route (no Operation ID) writes HTTP.UNMATCHED_ROUTE with no execution id for no Client IP, no rate limit and store_unavailable, and its completion log has no operation_id",
         "store_unavailable on an unmatched path writes HTTP.UNMATCHED_ROUTE and on a registered route its Operation; a Host refusal ends the request before the store is read; a rejection (429) writes no fail-closed event",
         "The defensive 503s of the Stage 2 hooks (no Class ID, no Client IP), Stage 3 and the Webhook global rule each write one event; no IP, Subject or key reaches a log"
       ],
