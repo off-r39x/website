@@ -3490,7 +3490,8 @@
         "TC-REL-DB-010-003",
         "TC-REL-DB-010-005",
         "TC-REL-TMO-003-004",
-        "TC-REL-TMO-003-005"
+        "TC-REL-TMO-003-005",
+        "TC-OBS-DB-004-001"
       ],
       "notes": "Real COMMIT-ack loss is unknown and discards session; PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): lost COMMIT acknowledgement is commit_unknown and the same key converges; UCR-110-017: a 57014 on COMMIT is commit_unknown"
     },
@@ -4368,7 +4369,8 @@
         "TC-REL-DB-010-001",
         "TC-REL-DB-010-002",
         "TC-REL-TMO-003-004",
-        "TC-REL-TMO-003-005"
+        "TC-REL-TMO-003-005",
+        "TC-OBS-DB-004-001"
       ],
       "notes": "Foundation audit repair; local synthetic evidence does not assert live-provider or release readiness"
     },
@@ -6265,7 +6267,8 @@
         "TC-API-004-204",
         "TC-API-007-001",
         "TC-API-007-008",
-        "TC-API-009-008"
+        "TC-API-009-008",
+        "TC-OBS-DB-004-001"
       ],
       "notes": "57014 is never retried automatically (REL-DB-001 unchanged); before COMMIT it is TEMPORARY_FAILURE (ROLLBACK, nothing written, 503 through isDatabaseTemporaryFailure), on COMMIT it is commit_unknown (UNKNOWN_RESULT, 503, same-key reconciliation); UCR-110-017; background (seed) unchanged"
     },
