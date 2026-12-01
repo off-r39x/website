@@ -553,6 +553,71 @@ describe("TC-DI-030-013-002 one Item that cannot be bought rolls the whole mixed
   }, 30000);
 });
 
+// ---- TC-DI-030-013-003 --------------------------------------------------------------------------------
+
+describe("TC-DI-030-013-003 every Item of one Cart is judged at one time, taken after every lock: an Entry sale that ends at T and a Goods sale that starts at T are never bought together (DI-030-013, BR-SAL-003, BR-ORD-014, FR-CRT-007)", () => {
+  it("TC-DI-030-013-003 [E ends at T, G starts at T]: the Entry is read before T and the Goods read is held past T, yet the Cart is rejected with [G: SALES_NOT_STARTED] and writes nothing", async () => {
+    const { eventId, profiles } = await world();
+    const p = P(profiles, 0);
+    const e = await seedOffering(admin, eventId, { capacity: 10, purchaseLimit: 5 });
+    const g = await seedGoods(admin, eventId, { capacity: 10, purchaseLimit: 5 });
+    const scope = scopeOf(profiles, [e], [g]);
+    // T is a little ahead, so the request starts inside the Entry period and before the Goods period. The hold below
+    // (until just after T) stays under the runtime lock_timeout of 1000 ms, so the request is not retried.
+    const t = (
+      await admin.query("SELECT (clock_timestamp() + interval '700 milliseconds')::text AS t")
+    ).rows[0].t as string;
+    await admin.query(
+      "UPDATE app.entry_ticket_offerings SET sales_ends_at = $1::timestamptz WHERE id = $2::bigint",
+      [t, e.id],
+    );
+    await admin.query(
+      "UPDATE app.goods SET sales_starts_at = $1::timestamptz WHERE id = $2::bigint",
+      [t, g.id],
+    );
+    const before = await cartSnapshot(admin, scope);
+    const holder = new Client({ connectionString: url });
+    await holder.connect();
+    let call: Promise<Settled<PurchaseAllocationOrderCreate>> | undefined;
+    try {
+      // The Goods judgement read is the only statement of the request that reads goods_sales_allocations, so this
+      // holds the request between the Entry judgement read (already done) and the Goods judgement read, until T has
+      // passed. The relation lock is taken when the statement is parsed, before it is executed.
+      await holder.query("BEGIN");
+      await holder.query("LOCK TABLE app.goods_sales_allocations IN ACCESS EXCLUSIVE MODE");
+      call = settle(buy(cartInput(p.ref, [entryItem(e.ref, 1), goodsItem(g.ref, 1)])));
+      await untilBlocked(admin, 1);
+      expect(
+        (await admin.query("SELECT clock_timestamp() < $1::timestamptz AS ok", [t])).rows[0].ok,
+        "the request is held before T, so everything it read before the Goods read was read before T",
+      ).toBe(true);
+      await admin.query(
+        "SELECT pg_sleep(greatest(0, extract(epoch FROM $1::timestamptz - clock_timestamp())) + 0.02)",
+        [t],
+      );
+      await holder.query("COMMIT");
+      expect(await call).toEqual({
+        settled: "value",
+        value: {
+          status: "rejected",
+          itemFailures: [{ kind: "GOODS", targetRef: g.ref, reasons: ["SALES_NOT_STARTED"] }],
+        },
+      });
+    } finally {
+      await holder.query("ROLLBACK").catch(() => undefined);
+      await holder.end();
+      await call;
+    }
+    const after = await cartSnapshot(admin, scope);
+    expect(after.orders).toBe(before.orders);
+    expect(after.allocations).toBe(before.allocations);
+    expect(after.goodsAllocations).toBe(before.goodsAllocations);
+    expect(after.records).toBe(before.records);
+    expect(after.offerings).toEqual(before.offerings);
+    expect(after.inventories).toEqual(before.inventories);
+  }, 30000);
+});
+
 // ---- TC-BR-SAL-006-102 --------------------------------------------------------------------------------
 
 describe("TC-BR-SAL-006-102 the Goods purchase limit counts the Profile's HELD and COMMITTED quantities of the Goods, nothing else (BR-SAL-006, BR-GDS-001, BR-GDS-003)", () => {

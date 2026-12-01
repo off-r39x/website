@@ -38484,7 +38484,6 @@
         "DB-TXN-005",
         "BR-ORD-014",
         "BR-ORD-017",
-        "BR-ORD-018",
         "BR-SAL-005",
         "BR-GDS-001",
         "API-IDM-004",
@@ -39042,6 +39041,41 @@
       "expected_db_postconditions": [
         "No Order, Order Item, Goods Order Item, Goods Allocation or record is written; both Inventories stay at held 0, committed 0; no 40P01",
         "No audit_events row is written. No Provider is called at this layer (TST-CON-003: not applicable)"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-DI-030-013-003",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "DI-030-013",
+        "BR-SAL-003",
+        "BR-ORD-014",
+        "FR-CRT-007",
+        "INV-010-09"
+      ],
+      "system_invariant_ids": [
+        "INV-010-09"
+      ],
+      "api_operation_ids": [
+        "API-PUR-CART-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator; the function runs as app_api_runtime over verified TLS (privileges of migrations 0003 and 0011; no new migration); Event, Offerings, Goods, Inventory rows and Business Profiles (and earlier Orders / Allocations) are created by the administrator connection and every result is read back on it; fixtures and faults come from tests/harness/db/goods-purchase-fixtures.ts, goods-purchase-faults.ts and entry-purchase-fixtures.ts; synthetic data only (no real Email address, Secret, QR or person)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "A Cart [E, G] where the Entry sale ends at T and the Goods sale starts at T, with the Entry read before T and the Goods read held until after T, is rejected with [G: SALES_NOT_STARTED]: every Item is judged at one time taken after every lock"
+      ],
+      "expected_db_postconditions": [
+        "No Order, Allocation, Goods Allocation or record is written; the Offering and Inventory counters are unchanged"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [],

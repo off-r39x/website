@@ -501,8 +501,13 @@ export function createEntryPurchaseRepository(pool: Pool) {
           )
     ).map((row) => row.goods_id);
 
-    // 6. The judgement input, read in separate statements after the locks so that statement_timestamp()
-    // is the time after the wait and the values are the committed latest (BR-SAL-003, BR-SAL-005).
+    // 6. The judgement input, read in separate statements after the locks so that the values are the committed
+    // latest (BR-SAL-005). Every Item is judged at one time, taken in its own statement after every lock: the time
+    // after the wait (BR-SAL-003), and the same for the Entry and the Goods reads, so a Cart is never bought from
+    // periods that were never open together (FR-CRT-007, DI-030-013). The text keeps the microseconds.
+    const judgedAt = (await run<{ at: string }>("SELECT statement_timestamp()::text AS at", []))[0]
+      ?.at;
+    if (judgedAt === undefined) throw new Error("No judgement time");
     const byRef = new Map<string, OfferingRow>();
     if (lockedIds.length > 0) {
       const ids = sql`${new Param(lockedIds)}::bigint[]`;
@@ -511,8 +516,8 @@ export function createEntryPurchaseRepository(pool: Pool) {
         SELECT o.id::text AS id, o.public_ref::text AS public_ref, o.name,
                o.unit_amount::text AS unit_amount, o.currency, o.sale_control_state,
                o.sales_capacity, o.held_quantity, o.committed_quantity, o.purchase_limit,
-               statement_timestamp() < o.sales_starts_at AS sales_not_started,
-               statement_timestamp() >= o.sales_ends_at AS sales_closed,
+               ${judgedAt}::timestamptz < o.sales_starts_at AS sales_not_started,
+               ${judgedAt}::timestamptz >= o.sales_ends_at AS sales_closed,
                coalesce(own.own_held, 0)::text AS own_held,
                coalesce(own.own_committed, 0)::text AS own_committed
           FROM app.entry_ticket_offerings o
@@ -533,8 +538,8 @@ export function createEntryPurchaseRepository(pool: Pool) {
         WITH own AS (${goodsConsumption(sql`${profile.id}::bigint`, ids)})
         SELECT g.id::text AS id, g.public_ref::text AS public_ref, g.name,
                g.unit_amount::text AS unit_amount, g.currency, g.sale_control_state, g.purchase_limit,
-               statement_timestamp() < g.sales_starts_at AS sales_not_started,
-               statement_timestamp() >= g.sales_ends_at AS sales_closed,
+               ${judgedAt}::timestamptz < g.sales_starts_at AS sales_not_started,
+               ${judgedAt}::timestamptz >= g.sales_ends_at AS sales_closed,
                i.goods_id::text AS inventory_goods_id, i.saleable_capacity,
                i.held_quantity, i.committed_quantity,
                coalesce(own.own_held, 0)::text AS own_held,

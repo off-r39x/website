@@ -863,8 +863,7 @@
         "TC-BR-ORD-014-102",
         "TC-PG-MYP-004-101",
         "TC-DB-ENT-002-001",
-        "TC-DI-030-013-001",
-        "TC-DI-030-013-002"
+        "TC-DI-030-013-001"
       ],
       "notes": "implementation mapping only: UI mock test double (not API/DB/provider coverage); PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): Order total is the sum of the line totals"
     },
