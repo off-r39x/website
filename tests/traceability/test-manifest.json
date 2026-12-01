@@ -38938,7 +38938,10 @@
         "OBS-PAY-002",
         "OBS-LOG-004",
         "PAY-SEC-001",
-        "SPEC-160-11"
+        "SPEC-160-11",
+        "OBS-COR-004",
+        "SPEC-160-10",
+        "SPEC-160-22"
       ],
       "system_invariant_ids": [],
       "api_operation_ids": [],
