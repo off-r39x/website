@@ -749,6 +749,33 @@ describe("PR-L1-3a createCheckoutSession redirects", () => {
       expect(harness.transport.calls).toBe(1);
       expect(harness.transport.redirects).toEqual(["manual"]);
     });
+
+    for (const cutOff of [false, true]) {
+      it(`TC-REL-RTY-006-001 a ${status} whose body ${cutOff ? "is cut off mid-read" : "stalls past the deadline"} is UNKNOWN_RESULT (STRIPE_INVALID_RESPONSE) after one invocation, not re-sent as a ${cutOff ? "connection error" : "timeout"}`, async () => {
+        const harness = createHarness({ withLogger: true });
+        harness.double.inject(
+          {
+            point: "stalled_body",
+            status,
+            headers: { location: "https://elsewhere.example.test/v1/checkout/sessions" },
+            cutOff,
+          },
+          "always",
+        );
+        const { result } = await run(vi, harness, validRequest());
+        expect(result).toMatchObject({
+          kind: "UNKNOWN_RESULT",
+          errorCode: "STRIPE_INVALID_RESPONSE",
+          invocations: 1,
+        });
+        expect(harness.transport.calls).toBe(1);
+        expect(harness.double.requests).toHaveLength(1);
+        const timeouts = harness.logLines.filter((line) =>
+          line.includes('"reliability.timeout.occurred"'),
+        );
+        expect(timeouts).toHaveLength(cutOff ? 0 : 1);
+      });
+    }
   }
 });
 

@@ -43,8 +43,16 @@ export type FaultSpec =
       readonly code?: string;
       readonly message?: string;
     }
-  /** Sends `status` and `headers`, then never finishes the body (errors it when the request is aborted). */
-  | { readonly point: "stalled_body"; readonly status: number; readonly headers?: HeaderMap }
+  /**
+   * Sends `status` and `headers`, then never finishes the body (errors it when the request is aborted). With `cutOff`,
+   * the connection drops mid-body instead (the body read fails at once with a network error).
+   */
+  | {
+      readonly point: "stalled_body";
+      readonly status: number;
+      readonly headers?: HeaderMap;
+      readonly cutOff?: boolean;
+    }
   /**
    * Answers `status` with a raw body that is not a Stripe JSON error (empty, text, HTML, invalid JSON or JSON without
    * an `error` field), creating no Session.
@@ -86,7 +94,12 @@ export type DoubleResponse =
     }
   | { readonly kind: "reset" }
   | { readonly kind: "hang"; readonly honorAbort: boolean }
-  | { readonly kind: "stalled_body"; readonly status: number; readonly headers: HeaderMap };
+  | {
+      readonly kind: "stalled_body";
+      readonly status: number;
+      readonly headers: HeaderMap;
+      readonly cutOff: boolean;
+    };
 
 export interface RecordedRequest {
   readonly index: number;
@@ -294,6 +307,7 @@ export function createStripeDouble(options: StripeDoubleOptions = {}) {
             kind: "stalled_body",
             status: fault.status,
             headers: { ...JSON_HEADERS, ...(fault.headers ?? {}) },
+            cutOff: fault.cutOff === true,
           };
         case "unparseable_error":
           record(false);
@@ -375,6 +389,10 @@ export function createStripeDouble(options: StripeDoubleOptions = {}) {
         const signal = init?.signal;
         const body = new ReadableStream<Uint8Array>({
           start(controller) {
+            if (outcome.cutOff) {
+              controller.error(new TypeError("terminated"));
+              return;
+            }
             const abort = () =>
               controller.error(new DOMException("The operation was aborted.", "AbortError"));
             if (signal?.aborted) abort();

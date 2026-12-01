@@ -38810,10 +38810,12 @@
       "fault_points": [
         "status_5xx",
         "status_409_in_use",
-        "unparseable_error"
+        "unparseable_error",
+        "stalled_body"
       ],
       "expected_http": null,
       "expected_domain_postconditions": [
+        "A 307 or 308 whose body stalls past the deadline or is cut off mid-read is UNKNOWN_RESULT (STRIPE_INVALID_RESPONSE) after one invocation and one recorded request, never re-sent as a timeout or connection error; the stalled case logs reliability.timeout.occurred once",
         "A 307 or 308 is not followed (the transport receives redirect: manual) and, even with a Session-shaped body, is UNKNOWN_RESULT (STRIPE_INVALID_RESPONSE) with invocations 1, never SUCCEEDED",
         "Transport call count equals the result invocations (5 for 5xx/409): the SDK adds no hidden retry (maxNetworkRetries 0)",
         "A Node-style ECONNRESET or EPIPE transport error after the request is recorded is not re-sent by the SDK (transport calls = recorded requests = invocations) and ends as UNKNOWN_RESULT / STRIPE_CONNECTION_ERROR"
