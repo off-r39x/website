@@ -205,6 +205,22 @@ describe("TC-OBS-REC-005-002 API-AUTH-003 writes consistency_review.lifecycle.ch
     expect(JSON.stringify(line)).not.toContain(profileRef);
     expect(JSON.stringify(line)).not.toContain("ADMINISTRATOR");
     expect(Object.keys(line).sort()).toEqual(KEYS);
+    // PR #126 review (SPEC-160 sections 19.1 and 22.2): the refusal is also one security.fail_closed.triggered of the
+    // business_profile control, with the same actor: the verified Auth Subject's fingerprint, never the vanished
+    // Profile reference or the guard's Role.
+    const refusals = r.records.filter((x) => x.event_name === "security.fail_closed.triggered");
+    expect(refusals).toHaveLength(1);
+    const refusal = refusals[0] as Record<string, unknown>;
+    expect(refusal).toMatchObject({
+      control_category: "business_profile",
+      operation_id: "API-AUTH-003",
+      failure_class: "CONSISTENCY_FAILURE",
+      error_code: "CONSISTENCY_REVIEW_REQUIRED",
+      actor_type: "AUTHENTICATED_USER",
+      actor_ref: testAuthSubjectRef(SUBJECT),
+    });
+    expect(JSON.stringify(refusal)).not.toContain(profileRef);
+    expect(JSON.stringify(refusal)).not.toContain("ADMINISTRATOR");
   });
 
   it("a logger that throws on the lifecycle event (G-d6, L-8): the answer stays 409 with the fixed envelope, the store is called once, and the event was attempted once", async () => {

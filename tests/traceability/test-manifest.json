@@ -38381,7 +38381,9 @@
         "OBS-REC-008",
         "OBS-REC-009",
         "OBS-COR-010",
-        "SPEC-110-49"
+        "SPEC-110-49",
+        "OBS-SEC-010",
+        "SPEC-160-19.1"
       ],
       "system_invariant_ids": [
         "INV-010-08"
@@ -38415,13 +38417,15 @@
         "Exactly one lifecycle line per 409: OPEN with the Case reference of the opened epoch 1 Case, RECURRENCE with that of the epoch 2 Case, DEDUPE with the existing Case (resolved or not); key set of a lifecycle line: timestamp, schema_version, service, environment, event_name, level, result, failure_class, review_lifecycle_action, error_code, target_type, target_ref, consistency_review_ref, business_cause_ref (explicit null), request_id, operation_id, operation_execution_id, actor_type, actor_ref, is_retry; nothing else; the values of OBS-REC-006 and OBS-REC-008 (actor_ref the test auth-subject fingerprint of the verified subject, operation_execution_id equal to that of the request's http.request.completed, request_id equal to X-Request-Id, no subject, r150: or epoch in the line); the line is written before http.request.completed",
         "No lifecycle line for 201 created, 200 existing, an unknown commit (503), an unavailable database (503) or a failed opening (500) (OBS-REC-007, OBS-REC-009)",
         "A Principal that has a Profile at the guard (ADMINISTRATOR with a Profile reference) while the store reports the missing row: actor_type AUTHENTICATED_USER and actor_ref the subject fingerprint, neither the Profile reference nor the Role appears (G-d5, OBS-COR-010)",
+        "The same G-d5 request writes exactly one security.fail_closed.triggered (business_profile, API-AUTH-003, CONSISTENCY_FAILURE, CONSISTENCY_REVIEW_REQUIRED) whose actor is AUTHENTICATED_USER with the same subject fingerprint, with neither the Profile reference nor the Role (SPEC-160 sections 19.1 and 22.2)",
         "A logger that throws on the lifecycle event: the answer stays the same 409, the store is called once and the event was attempted once (G-d6)"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
       "expected_observability": [
         "consistency_review.lifecycle.changed",
-        "http.request.completed"
+        "http.request.completed",
+        "security.fail_closed.triggered"
       ],
       "sensitivity_class": "synthetic",
       "critical": true

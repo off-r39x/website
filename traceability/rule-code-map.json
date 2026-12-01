@@ -8087,6 +8087,7 @@
         "TC-OBS-SEC-010-003",
         "TC-OBS-SEC-010-004",
         "TC-OBS-SEC-010-005",
+        "TC-OBS-REC-005-002",
         "TC-RLM-009-217"
       ],
       "notes": "implementation mapping only: SPEC-160 v2.7.0 (UCR-160-001) PR-A, API emitters only; startup / readiness / worker are PR-B, Stripe is PR-C, the metric is a later PR (log only); synthetic evidence only"
