@@ -15,6 +15,8 @@ export type ApiEnvironment = {
     /** Set by the rate limit Stage 1 middleware from the route registry (SEC-ABU-017). */
     operationId: string | undefined;
     rateLimitClass: RouteClassId | undefined;
+    /** Set when the request matched a registered route (an Operation may still be absent: `/auth/*`). */
+    routeMatched: boolean | undefined;
     clientIp: string | undefined;
     /** SEC-ABU-021 (1): stage 1 read the IP's guard counter at its limit (selects the signature budget). */
     guardSaturated: boolean | undefined;

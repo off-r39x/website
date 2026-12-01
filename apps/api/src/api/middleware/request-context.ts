@@ -3,8 +3,9 @@ import type { createLogger, LogEvent } from "@off-r39x/observability";
 import type { Context, MiddlewareHandler } from "hono";
 import { actorContext } from "../actor-context.ts";
 import { cacheControlFor } from "../cache-control.ts";
+import { classifyEarly } from "../fail-closed.ts";
 import type { ApiEnvironment } from "../failure.ts";
-import { LOGGED_ROUTE_TEMPLATES } from "../routes.ts";
+import { LOGGED_ROUTE_TEMPLATES, type RouteClassifier } from "../routes.ts";
 
 /**
  * SPEC-110 §17: a canonical UUID (lower-case, 36 characters, version 1-8, RFC 9562 variant; not nil or
@@ -19,6 +20,8 @@ export function adoptableRequestId(value: string | undefined): string | undefine
 
 export function requestContextMiddleware(dependencies: {
   readonly logger?: ReturnType<typeof createLogger> | undefined;
+  /** The route registry classifier: the Operation of the request is known from the start (OBS-SEC-011). */
+  readonly classify?: RouteClassifier;
 }): MiddlewareHandler<ApiEnvironment> {
   return async (c, next) => {
     const started = Date.now();
@@ -27,12 +30,14 @@ export function requestContextMiddleware(dependencies: {
     c.set("operationExecutionId", undefined);
     c.set("operationId", undefined);
     c.set("rateLimitClass", undefined);
+    c.set("routeMatched", undefined);
     c.set("clientIp", undefined);
     c.set("guardSaturated", undefined);
     c.set("verificationSlot", undefined);
     c.set("authSubjectRef", undefined);
     c.set("authorizationConfirmed", false);
     c.set("provisioningSubject", undefined);
+    if (dependencies.classify) classifyEarly(c, dependencies.classify);
     c.header("X-Request-Id", c.get("requestId"));
     c.header("Cache-Control", cacheControlFor(c));
     await next();
