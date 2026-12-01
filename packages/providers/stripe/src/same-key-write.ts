@@ -229,6 +229,10 @@ export async function invokeStripeWrite<T>(
     // Otherwise an error status already received still decides: the body was unparseable, or stalled past the
     // deadline after the headers (a 429's Retry-After must not be lost).
     if (received && received.status >= 400) return timed(classifyUnparsed(received), late);
+    // A received redirect or other non-2xx status is never a Session, also when its body stalls or is cut off: it is
+    // not re-sent as a timeout or a connection error.
+    if (received && (received.status < 200 || received.status >= 300))
+      return timed({ class: "TERMINAL_UNKNOWN", errorCode: "STRIPE_INVALID_RESPONSE" }, late);
     // A 2xx body that arrived in full but is not JSON (the SDK's StripeAPIError) is terminal even at the deadline,
     // unlike a body cut off mid-read (a connection error, retried with the same key).
     if (received && error instanceof Stripe.errors.StripeError && error.type === "StripeAPIError")
