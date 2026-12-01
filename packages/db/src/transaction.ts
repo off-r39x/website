@@ -202,10 +202,15 @@ export async function transaction<T>(
         commitAcknowledgementUnknown(error)
       ) {
         discard = true;
-        // A statement timeout on COMMIT is a canonical deadline exceeded as well as an unknown
-        // result (SPEC-160 sections 22-23, OBS-DB-004), so it is counted as a timeout first. WARN, not
-        // ERROR: the result is UNKNOWN_RESULT (SPEC-160 section 17); the unknown_result event follows.
-        if (code === "57014") {
+        // A statement timeout on COMMIT, and the transaction deadline (the 8 s wall clock of SPEC-150
+        // section 9, or the shorter retry-budget deadline) reached while COMMIT is in flight, are a
+        // canonical deadline exceeded as well as an unknown result (SPEC-160 sections 22-23,
+        // OBS-DB-004, REL-TMO-003), so each is counted as a timeout first. A deadline carries no
+        // SQLSTATE, so sqlstate is attached only for 57014. It is not recorded as retry exhaustion:
+        // the outcome is unknown rather than failed, and an unknown result is never retried
+        // automatically. WARN, not ERROR: the result is UNKNOWN_RESULT (SPEC-160 section 17); the
+        // unknown_result event follows.
+        if (code === "57014" || error instanceof TransactionDeadlineError) {
           logDatabase(logger, {
             event_name: "reliability.timeout.occurred",
             level: "WARN",
@@ -214,7 +219,7 @@ export async function transaction<T>(
             is_retry: attempt > 1,
             attempt_number: attempt,
             query_name: queryName,
-            sqlstate: code,
+            ...(code === "57014" ? { sqlstate: code } : {}),
             duration_ms: Math.floor(performance.now() - start),
           });
         }
