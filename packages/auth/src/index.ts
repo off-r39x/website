@@ -323,8 +323,8 @@ async function decidePrincipal(
   try {
     row = await store.findByAuthSubject(identity.subject);
   } catch {
-    // OBS-SEC-010: the first step that reads the database is step 3 (SPEC-110 §24.1).
-    throw new AuthFailure("database", verifyEmail ? "email_verification" : "business_profile");
+    // OBS-SEC-010: the first step that reads the database is step 3, which judges the directory whether or not the Email must be verified (SPEC-110 §24.1).
+    throw new AuthFailure("database", "email_verification");
   }
   // SPEC-110 §24 step 3 (SPEC-110 §24.1, SPEC-060 §8.3, SEC-AUTH-003): the Identity and its verified
   // state come from the directory view, before the Business Profile (step 5) is looked at.
