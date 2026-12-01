@@ -38443,6 +38443,7 @@
       "expected_http": null,
       "expected_domain_postconditions": [
         "An API Operation ID with its operation_execution_id is written; without the execution id it is rejected",
+        "Only a registered Operation ID is accepted (every SPEC-110 and SPEC-120 Operation ID of OPERATION_CLASS_ASSIGNMENT is written); a well-formed but unregistered one (API-PUB-999, API-ZZZ-001, API-AUTH-099, API-ADM-EML-999) is rejected",
         "HTTP.UNMATCHED_ROUTE, STARTUP.SECURITY_CONFIGURATION and READINESS.SECURITY_CONFIGURATION are written on security.fail_closed.triggered without an operation_execution_id; an existing section 9.1 internal key (WORKER.EMAIL.DELIVERY) with its execution id is written",
         "Rejected with Invalid log record and nothing reaches the sink: unknown, an empty string, API, HTTP.SOMETHING, STARTUP.OTHER, a lower-case Operation ID, API- and a path as the operation_id of this event; each of the three internal keys on http.request.completed, ratelimit.decision.completed or auth.verification.completed, with or without an execution id",
         "Other events keep the rule that an operation_id needs an operation_execution_id"
@@ -38524,7 +38525,7 @@
         503
       ],
       "expected_domain_postconditions": [
-        "Each refusal writes exactly one security.fail_closed.triggered with the control of its step: no token, an invalid token and an Auth service / JWKS failure authentication; a failed directory read, an unverified Email, a directory row of another subject and a non-boolean emailVerified email_verification; a missing Profile, a Profile of another subject, a non-UUID public reference, a Role with no Profile (API-AUTH-003) and API-PUR-ELG-001 STATE_CONFLICT business_profile; a Role value that is invalid and a missing Capability authorization",
+        "Each refusal writes exactly one security.fail_closed.triggered with the control of its step: no token, an invalid token and an Auth service / JWKS failure authentication; a failed directory read, an unverified Email, a directory row of another subject and a non-boolean emailVerified email_verification; a missing Profile, a Profile of another subject, a non-UUID public reference, a Role with no Profile (API-AUTH-003) and API-PUR-ELG-001 STATE_CONFLICT (a Profile missing at the guard, or vanished after it when the read answers profile_missing) business_profile; a Role value that is invalid and a missing Capability authorization",
         "operation_id is the Operation of the route and operation_execution_id equals the one of the same request's http.request.completed",
         "status, error code, error_code and failure_class of each refusal are those of the existing behavior; an allowed request and a granted Capability write no event; no raw subject, token, peer address or Origin reaches a log; control_category and the internal keys appear on no other event"
       ],

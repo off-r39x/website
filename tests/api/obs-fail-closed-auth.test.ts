@@ -28,6 +28,7 @@ import {
   UUID,
   WEB,
 } from "../harness/api/fail-closed-rig.ts";
+import { createRecordingPurchaseEligibilityStore } from "../harness/api/purchase-eligibility.ts";
 
 type Control = "authentication" | "email_verification" | "business_profile" | "authorization";
 type FailureClass = "SECURITY_FAILURE" | "TEMPORARY_FAILURE" | "CONSISTENCY_FAILURE";
@@ -306,6 +307,32 @@ describe("TC-OBS-SEC-010-003 the control of an auth refusal, and the Operation, 
       operation: "API-PUR-ELG-001",
     });
     expect(event.error_code).toBe("STATE_CONFLICT");
+  });
+
+  it("TC-OBS-SEC-010-003 API-PUR-ELG-001: a Profile that vanished after the guard (the read answers profile_missing) is the same 409 STATE_CONFLICT with one business_profile event (section 22.2)", async () => {
+    const store = createRecordingPurchaseEligibilityStore();
+    store.inject("PURCHASE.PROFILE_MISSING");
+    const rig = failClosedRig({ purchaseEligibility: store });
+    const res = await rig.send(ELIGIBILITY, {
+      method: "POST",
+      headers: authenticated(),
+      body: ELIGIBILITY_BODY,
+    });
+    // The answer is unchanged.
+    expect(res.status).toBe(409);
+    expect(((await res.json()) as { error: { code: string } }).error.code).toBe("STATE_CONFLICT");
+    expect(store.calls).toHaveLength(1);
+    const event = refusalOf(rig, res, {
+      label: "",
+      request: get(ELIGIBILITY),
+      status: 409,
+      code: "STATE_CONFLICT",
+      control: "business_profile",
+      failureClass: "SECURITY_FAILURE",
+      operation: "API-PUR-ELG-001",
+    });
+    expect(event.error_code).toBe("STATE_CONFLICT");
+    expect(rig.lines.join("\n")).not.toContain(SUBJECT);
   });
 
   it("TC-OBS-SEC-010-003 API-PUR-ELG-001: the Email check still refuses first, with email_verification", async () => {

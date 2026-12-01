@@ -16,6 +16,7 @@ import {
   type LogEvent,
 } from "@off-r39x/observability";
 import { describe, expect, it } from "vitest";
+import { OPERATION_CLASS_ASSIGNMENT } from "../../packages/security/src/index.ts";
 
 const REQUEST_ID = "00000000-0000-4000-8000-0000000003e1";
 const EXECUTION_ID = "00000000-0000-4000-8000-0000000003e2";
@@ -186,6 +187,26 @@ describe("TC-OBS-SEC-011-001 operation_id of security.fail_closed.triggered (OBS
     );
     reject(failClosed({ operation_id: "API-PUB-001", operation_execution_id: undefined }));
     reject(failClosed({ operation_id: "API-PUB-001", operation_execution_id: null }));
+  });
+
+  it.each(["API-PUB-999", "API-ZZZ-001", "API-AUTH-099", "API-ADM-EML-999"])(
+    "TC-OBS-SEC-011-001 the well-formed but unregistered Operation ID %s is rejected (only SPEC-110 / SPEC-120 Operation IDs and section 9.1 internal keys)",
+    (value) => {
+      reject(failClosed({ operation_id: value }));
+    },
+  );
+
+  it.each(["API-PUB-001", "API-PUR-ELG-001", "API-WHK-EML-001", "API-ADM-EML-001"])(
+    "TC-OBS-SEC-011-001 the registered Operation ID %s is accepted",
+    (value) => {
+      expect(accept(failClosed({ operation_id: value })).operation_id).toBe(value);
+    },
+  );
+
+  it("TC-OBS-SEC-011-001 every registered Operation ID (SPEC-110 and SPEC-120, 100 or more) is accepted on this event", () => {
+    const ids = [...OPERATION_CLASS_ASSIGNMENT.keys()];
+    expect(ids.length).toBeGreaterThan(100);
+    for (const id of ids) expect(accept(failClosed({ operation_id: id })).operation_id).toBe(id);
   });
 
   it.each(INTERNAL_KEYS)(
