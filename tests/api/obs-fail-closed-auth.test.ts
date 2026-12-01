@@ -248,6 +248,12 @@ const CASES: Case[] = [
   },
 ];
 
+const LEVEL_OF: Record<FailureClass, { level: string; result: string }> = {
+  SECURITY_FAILURE: { level: "WARN", result: "REJECTED" },
+  TEMPORARY_FAILURE: { level: "WARN", result: "FAILED" },
+  CONSISTENCY_FAILURE: { level: "ERROR", result: "FAILED" },
+};
+
 const refusalOf = (rig: FailClosedRig, res: Response, expected: Case) => {
   const events = rig.failClosed();
   expect(events).toHaveLength(1);
@@ -259,6 +265,9 @@ const refusalOf = (rig: FailClosedRig, res: Response, expected: Case) => {
     request_id: res.headers.get("X-Request-Id"),
     failure_class: expected.failureClass,
     is_retry: false,
+    // SPEC-160 section 17 (PR #126 review): an ordinary security rejection is WARN / REJECTED, a retryable failure
+    // WARN / FAILED and a Consistency Failure ERROR / FAILED.
+    ...LEVEL_OF[expected.failureClass],
   });
   // The execution id is the request's own: the same value as in the request's completion log.
   expect(event.operation_execution_id).toMatch(UUID);

@@ -37786,7 +37786,7 @@
       "expected_observability": [
         "http.request.completed with operation_id API-PUR-ELG-001 and one authorization.decision.completed",
         "auth.business_profile_resolution.completed with BUSINESS_PROFILE_UNRESOLVED for the unresolved Profile",
-        "Exactly one security.fail_closed.triggered (ERROR, FAILED, is_retry false, error_code STATE_CONFLICT, failure_class SECURITY_FAILURE, request_id and operation_id API-PUR-ELG-001) for the unresolved Profile, with no raw subject, token or target_ref in any log"
+        "Exactly one security.fail_closed.triggered (WARN, REJECTED per SPEC-160 section 17, is_retry false, error_code STATE_CONFLICT, failure_class SECURITY_FAILURE, request_id and operation_id API-PUR-ELG-001) for the unresolved Profile, with no raw subject, token or target_ref in any log"
       ],
       "sensitivity_class": "synthetic",
       "critical": false,
@@ -39548,6 +39548,7 @@
         "SEC-AUTH-003",
         "TST-OBS-001",
         "SPEC-110-24.1",
+        "SPEC-160-17",
         "SPEC-160-22.2",
         "SPEC-160-59-73"
       ],
@@ -39580,6 +39581,7 @@
       "expected_domain_postconditions": [
         "Each refusal writes exactly one security.fail_closed.triggered with the control of its step: no token, an invalid token and an Auth service / JWKS failure authentication; a failed directory read, an unverified Email, a directory row of another subject and a non-boolean emailVerified email_verification; a missing Profile, a Profile of another subject, a non-UUID public reference, a Role with no Profile (API-AUTH-003), an API-AUTH-003 provisioning that ends in a committed consistency review Case (409 CONSISTENCY_REVIEW_REQUIRED, CONSISTENCY_FAILURE, the Case lifecycle event still written once and the Case reference not in the refusal) and API-PUR-ELG-001 STATE_CONFLICT (a Profile missing at the guard, or vanished after it when the read answers profile_missing) business_profile; a Role value that is invalid and a missing Capability authorization",
         "operation_id is the Operation of the route and operation_execution_id equals the one of the same request's http.request.completed",
+        "level and result follow SPEC-160 section 17 by failure_class: SECURITY_FAILURE WARN / REJECTED, TEMPORARY_FAILURE WARN / FAILED, CONSISTENCY_FAILURE ERROR / FAILED",
         "status, error code, error_code and failure_class of each refusal are those of the existing behavior; an allowed request and a granted Capability write no event; no raw subject, token, peer address or Origin reaches a log; control_category and the internal keys appear on no other event"
       ],
       "expected_db_postconditions": [],
