@@ -32,8 +32,13 @@ import {
   createRecordingPurchaseEligibilityStore,
   ENTRY_REF,
 } from "../harness/api/purchase-eligibility.ts";
-import { errorOf, purchaseStartRig } from "../harness/api/purchase-start-rig.ts";
+import {
+  errorOf,
+  SUBJECT as PURCHASE_SUBJECT,
+  purchaseStartRig,
+} from "../harness/api/purchase-start-rig.ts";
 import { createRecordingProfileStore, REVIEW_CASE_REF } from "../harness/api/self-profile.ts";
+import { testAuthSubjectRef } from "../harness/rate-limit/api.ts";
 
 type Control = "authentication" | "email_verification" | "business_profile" | "authorization";
 type FailureClass = "SECURITY_FAILURE" | "TEMPORARY_FAILURE" | "CONSISTENCY_FAILURE";
@@ -284,6 +289,13 @@ const refusalOf = (rig: FailClosedRig, res: Response, expected: Case) => {
     // WARN / FAILED and a Consistency Failure ERROR / FAILED.
     ...LEVEL_OF[expected.failureClass],
   });
+  // SPEC-160 section 19.1 (PR #126 review): the Business Profile is unresolved, so the actor is the verified Auth
+  // Subject's fingerprint as AUTHENTICATED_USER, never a Profile reference or a Role of the guard's Principal.
+  if (expected.control === "business_profile")
+    expect(event).toMatchObject({
+      actor_type: "AUTHENTICATED_USER",
+      actor_ref: testAuthSubjectRef(SUBJECT),
+    });
   // The execution id is the request's own: the same value as in the request's completion log.
   expect(event.operation_execution_id).toMatch(UUID);
   const completions = rig.completed();
@@ -420,7 +432,15 @@ describe("TC-OBS-SEC-010-003 the control of an auth refusal, and the Operation, 
     async (operation, init) => {
       const profiles = createRecordingProfileStore();
       profiles.inject("PROFILE.ROW_MISSING");
-      const rig = failClosedRig({ profiles });
+      // An Administrator's Principal: the event must not carry the Role or the Profile the guard resolved.
+      const rig = failClosedRig({
+        profiles,
+        principal: () => ({
+          directory: directoryOf(),
+          profile: profileOf(SUBJECT),
+          roles: ["ADMINISTRATOR"],
+        }),
+      });
       const res = await rig.send(PROFILE, init);
       expect(res.status).toBe(500);
       expect(((await res.json()) as { error: { code: string } }).error.code).toBe("INTERNAL_ERROR");
@@ -455,6 +475,9 @@ describe("TC-OBS-SEC-010-003 the control of an auth refusal, and the Operation, 
       level: "ERROR",
       result: "FAILED",
       request_id: res.headers.get("X-Request-Id"),
+      // SPEC-160 section 19.1: the unresolved Profile is not named; the Auth Subject's fingerprint is.
+      actor_type: "AUTHENTICATED_USER",
+      actor_ref: testAuthSubjectRef(PURCHASE_SUBJECT),
     });
     expect(events[0]?.operation_execution_id).toMatch(UUID);
   });
@@ -480,6 +503,9 @@ describe("TC-OBS-SEC-010-003 the control of an auth refusal, and the Operation, 
       level: "ERROR",
       result: "FAILED",
       request_id: res.headers.get("X-Request-Id"),
+      // SPEC-160 section 19.1: the unresolved Profile is not named; the Auth Subject's fingerprint is.
+      actor_type: "AUTHENTICATED_USER",
+      actor_ref: testAuthSubjectRef(PURCHASE_SUBJECT),
     });
   });
 
