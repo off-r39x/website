@@ -2,7 +2,7 @@
 // API-PUR-ENTRY-001 (POST /api/v1/self/purchases/entry, SPEC-110 API-PUR-ENTRY-001 incl. Conflict (UCR-110-016,
 // Acceptance 53), §24 / §24.1, §28, §21, §29, API-IDM-011, SEC-ABU-029, SEC-API-022, plan D-2, D-4, D-7, D-8, D-9) on
 // createApp with a stub Principal source, recording doubles for the Entry purchase store, the pre-check store and the
-// Checkout port (AppDependencies.purchaseStart), and the in-memory rate limit. Decision of the user (2026-11-29, U-1):
+// Checkout port (AppDependencies.purchaseStart), and the in-memory rate limit. SPEC-110 §50 (UCR-110-017):
 // a statement timeout (57014) of the pre-check is 503 DATABASE_TEMPORARY_FAILURE and the Transaction is not reached,
 // as for API-PUR-ELG-001. Written before the route exists, so each case fails until PR-L1-2d C4. Every refusal also
 // asserts that the pre-check store, the Stage 3 counter, the repository and the port were not reached (TST-GEN-002).
@@ -415,7 +415,7 @@ describe("TC-API-004-204 the pre-check decides only whether Stage 3 is evaluated
     expect(r.checkout.calls).toEqual([]);
   });
 
-  it("TC-API-004-204 a pre-check that reaches the statement timeout (SQLSTATE 57014) is 503 DATABASE_TEMPORARY_FAILURE as for API-PUR-ELG-001 (the user's decision U-1, 2026-11-29); the Transaction is not reached, so no Order and no replay record", async () => {
+  it("TC-API-004-204 a pre-check that reaches the statement timeout (SQLSTATE 57014) is 503 DATABASE_TEMPORARY_FAILURE as for API-PUR-ELG-001 (SPEC-110 §50, UCR-110-017); the Transaction is not reached, so no Order and no replay record", async () => {
     const r = purchaseStartRig();
     r.eligibility.inject("PURCHASE.STATEMENT_TIMEOUT");
     const res = await r.post(BODY);
