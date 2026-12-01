@@ -1,7 +1,7 @@
 import { expect } from "vitest";
 
 // PR-L1-2c0 test harness: the privileges migration 0011 grants to app_api_runtime (plan 20261128-l1-2c0, "列単位の
-// INSERT の一覧"; SEC-DB-001..003, SPEC-140 §38-§39, SPEC-180 §22.2, SPEC-100 §7.2, §43.1, DB-TIM-002). Written by
+// INSERT の一覧"; SEC-DB-001..003, SPEC-140 §38-§39, SPEC-180 §22.2, SPEC-100 §53, §43.1, DB-TIM-002). Written by
 // hand from the plan, never read from the live database or from the migration, so a grant that is too wide or too
 // narrow shows up as a difference. No database connection of its own: callers pass a pg client.
 
