@@ -748,8 +748,9 @@ describe("TC-REL-DB-010-001 a statement timeout (57014) is a temporary failure b
 // COMMIT failures below cover a lost connection (an errno, an unavailable-class SQLSTATE, an error
 // without a code) and a statement timeout on COMMIT (REL-DB-010). This fake pool and these synthetic
 // errors are NOT evidence of a real acknowledgement loss (TST-DB-001); TC-REL-DB-010-002 checks the
-// level against a real PG17.
-describe("TC-OBS-DB-004-001 reliability.unknown_result.opened is WARN for every commit_unknown origin", () => {
+// level against a real PG17. A deadline during COMMIT is TC-REL-TMO-003-004 (fake pool) and
+// TC-REL-TMO-003-005 (real PG17).
+describe("TC-OBS-DB-004-001 reliability.unknown_result.opened is WARN for a lost COMMIT acknowledgement and a 57014 on COMMIT", () => {
   type Event = Record<string, unknown> & { event_name: string };
   it.each([
     ["ECONNRESET", () => syntheticSqlstateError("ECONNRESET", MARKER)],

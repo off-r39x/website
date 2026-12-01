@@ -145,7 +145,14 @@ describe("TC-REL-TMO-003-005 the 8 s transaction deadline reached while a real C
       query_name: QUERY_NAME,
     });
     expect(timeouts[0]).not.toHaveProperty("sqlstate");
-    expect(named("reliability.unknown_result.opened")).toHaveLength(1);
+    // SPEC-160 section 17: UNKNOWN_RESULT is WARN, for both the timeout and the unknown result.
+    expect(named("reliability.unknown_result.opened")).toEqual([
+      expect.objectContaining({
+        level: "WARN",
+        result: "PENDING",
+        failure_class: "UNKNOWN_RESULT",
+      }),
+    ]);
     const names = all.map((event) => event.event_name);
     expect(names[names.indexOf("reliability.timeout.occurred") + 1]).toBe(
       "reliability.unknown_result.opened",

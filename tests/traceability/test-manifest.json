@@ -37524,7 +37524,7 @@
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [
-        "One reliability.timeout.occurred (WARN, PENDING, UNKNOWN_RESULT, is_retry false, attempt 1, the query name, no sqlstate) immediately followed by one reliability.unknown_result.opened; no db.transaction.retry_scheduled and no reliability.retry.exhausted"
+        "One reliability.timeout.occurred (WARN, PENDING, UNKNOWN_RESULT, is_retry false, attempt 1, the query name, no sqlstate) immediately followed by one reliability.unknown_result.opened (WARN per SPEC-160 section 17, PENDING, UNKNOWN_RESULT); no db.transaction.retry_scheduled and no reliability.retry.exhausted"
       ],
       "sensitivity_class": "synthetic",
       "critical": true
@@ -39530,8 +39530,9 @@
       "clock_instant": null,
       "concurrency_seed": null,
       "fault_points": [
-        "commit_errno_econnreset",
-        "commit_sqlstate_57p01",
+        "FP.DB.AFTER_COMMIT_SENT_BEFORE_ACK",
+        "commit_errno_ECONNRESET",
+        "commit_sqlstate_57P01",
         "commit_codeless_error",
         "commit_sqlstate_57014"
       ],
