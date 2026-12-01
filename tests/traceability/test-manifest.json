@@ -38916,6 +38916,7 @@
       "fault_points": [],
       "expected_http": null,
       "expected_domain_postconditions": [
+        "A businessCauseRef that is not a UUID string (a non-UUID, null, a number, a trailing newline) is BLOCKED INPUT_INVALID with no transport call; a valid one is accepted and never reaches the Stripe form",
         "A lone UTF-16 surrogate in a line item name, successUrl or cancelUrl is BLOCKED INPUT_INVALID with invocations 0 and no transport call",
         "Every invalid request is BLOCKED with errorCode INPUT_INVALID and invocations 0; no exception escapes",
         "Boundary values (zero amount, 250-character name, 100 items, 255-character key, upper-case UUID, loopback http in test mode) are accepted"
@@ -38953,6 +38954,7 @@
       ],
       "expected_http": null,
       "expected_domain_postconditions": [
+        "A businessCauseRef (the Order purchase_cause_key) is logged as business_cause_ref, in lower case, on every provider event including reliability.retry.scheduled, reliability.retry.attempted, reliability.timeout.occurred and reliability.retry.exhausted; without one, retry.scheduled records business_cause_ref as null",
         "A logger that throws never changes the classification",
         "An upper-case attemptRef is logged as a lower-case target_ref"
       ],

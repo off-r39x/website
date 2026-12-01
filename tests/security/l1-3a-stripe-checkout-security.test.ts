@@ -4,6 +4,7 @@ import type { CheckoutSessionRequest } from "@off-r39x/application";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ATTEMPT_REF,
+  BUSINESS_CAUSE_REF,
   CANCEL_URL,
   createHarness,
   EXPIRES_AT,
@@ -160,6 +161,13 @@ describe("PR-L1-3a input validation", () => {
       "cancelUrl with a lone surrogate",
       (r) => ({ ...r, cancelUrl: "https://web.example.com/c\uDFFF" }),
     ],
+    ["businessCauseRef that is not a UUID", (r) => ({ ...r, businessCauseRef: "cause-0001" })],
+    ["businessCauseRef null", (r) => ({ ...r, businessCauseRef: null })],
+    ["businessCauseRef as a number", (r) => ({ ...r, businessCauseRef: 1 })],
+    [
+      "businessCauseRef with a trailing newline",
+      (r) => ({ ...r, businessCauseRef: `${BUSINESS_CAUSE_REF}\n` }),
+    ],
     ["extra top-level property", (r) => ({ ...r, customerEmail: "buyer@example.com" })],
     ["extra property allowDiscounts", (r) => ({ ...r, allowPromotionCodes: true })],
     ["line item with an extra currency property", (r) => with0(r, { currency: "USD" })],
@@ -209,6 +217,18 @@ describe("PR-L1-3a input validation", () => {
     const { result } = await run(vi, harness, request);
     expect(result).toMatchObject({ kind: "SUCCEEDED", invocations: 1, amountTotal: 99 });
     expect(harness.double.requests[0]?.idempotencyKey).toBe("k".repeat(255));
+  });
+
+  it("TC-SEC-PAY-003-002 a valid businessCauseRef is accepted but never reaches Stripe (it is a log reference only)", async () => {
+    const harness = createHarness();
+    const { result } = await run(vi, harness, {
+      ...validRequest(),
+      businessCauseRef: BUSINESS_CAUSE_REF,
+    });
+    expect(result).toMatchObject({ kind: "SUCCEEDED", invocations: 1 });
+    const form = harness.double.requests[0]?.form ?? {};
+    expect(Object.values(form).some((v) => v.includes(BUSINESS_CAUSE_REF))).toBe(false);
+    expect(Object.keys(form).some((k) => k.includes("cause"))).toBe(false);
   });
 
   it("TC-SEC-PAY-003-002 never trusts the caller for Stripe-side extras: no property outside the request reaches the form", async () => {
@@ -302,6 +322,46 @@ describe("PR-L1-3a log redaction", () => {
 
     const text = harness.logLines.join("\n");
     for (const value of FORBIDDEN) expect(text).not.toContain(value);
+  });
+
+  it("TC-OBS-PAY-002-001 a businessCauseRef is logged as business_cause_ref on retry.scheduled and every other provider event", async () => {
+    const harness = createHarness({ withLogger: true });
+    harness.double.inject({ point: "status_5xx", status: 503, message: LEAK }, 1);
+    harness.double.inject({ point: "stall_before_processing" }, 1);
+    const { result } = await run(vi, harness, {
+      ...validRequest(),
+      businessCauseRef: BUSINESS_CAUSE_REF,
+    });
+    expect(result).toMatchObject({ kind: "SUCCEEDED", invocations: 3 });
+    const records = parse(harness.logLines);
+    expect(named(records, "reliability.retry.scheduled")).toHaveLength(2);
+    expect(named(records, "reliability.timeout.occurred")).toHaveLength(1);
+    expect(records.length).toBeGreaterThanOrEqual(8);
+    for (const record of records) expect(record.business_cause_ref).toBe(BUSINESS_CAUSE_REF);
+  });
+
+  it("TC-OBS-PAY-002-001 retry.exhausted carries business_cause_ref, and an upper-case reference is logged in lower case", async () => {
+    const harness = createHarness({ withLogger: true });
+    harness.double.inject({ point: "status_5xx", status: 500, message: LEAK }, "always");
+    const { result } = await run(vi, harness, {
+      ...validRequest(),
+      businessCauseRef: BUSINESS_CAUSE_REF.toUpperCase(),
+    });
+    expect(result).toMatchObject({ kind: "UNKNOWN_RESULT", invocations: 5 });
+    const records = parse(harness.logLines);
+    expect(named(records, "reliability.retry.exhausted")).toHaveLength(1);
+    for (const record of records) expect(record.business_cause_ref).toBe(BUSINESS_CAUSE_REF);
+    expect(harness.logLines.join("\n")).not.toContain(BUSINESS_CAUSE_REF.toUpperCase());
+  });
+
+  it("TC-OBS-PAY-002-001 without a businessCauseRef, retry.scheduled records business_cause_ref as null", async () => {
+    const harness = createHarness({ withLogger: true });
+    harness.double.inject({ point: "status_5xx", status: 503, message: LEAK }, 1);
+    const { result } = await run(vi, harness, validRequest());
+    expect(result).toMatchObject({ kind: "SUCCEEDED", invocations: 2 });
+    const scheduled = named(parse(harness.logLines), "reliability.retry.scheduled");
+    expect(scheduled).toHaveLength(1);
+    expect(scheduled[0]).toHaveProperty("business_cause_ref", null);
   });
 
   it("TC-OBS-PAY-002-001 an upper-case attemptRef is logged as a lower-case target_ref", async () => {

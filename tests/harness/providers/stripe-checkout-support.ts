@@ -11,6 +11,8 @@ import { createStripeDouble, type StripeDouble } from "./stripe-double.ts";
 export const SYNTHETIC_SECRET = "sk_test_synthetic";
 export const ORDER_REF = "11111111-1111-4111-8111-111111111111";
 export const ATTEMPT_REF = "22222222-2222-4222-8222-222222222222";
+/** A synthetic Order `purchase_cause_key` (canonical lowercase UUID, SPEC-160 §25.1). */
+export const BUSINESS_CAUSE_REF = "33333333-3333-5333-8333-33333333333c";
 export const IDEMPOTENCY_KEY = "synthetic-checkout-attempt-key-0001";
 export const SUCCESS_URL = "https://web.example.com/checkout/success?ref=synthetic";
 export const CANCEL_URL = "https://web.example.com/checkout/cancel?ref=synthetic";
