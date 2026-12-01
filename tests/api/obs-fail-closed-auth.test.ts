@@ -27,7 +27,11 @@ import {
   UUID,
   WEB,
 } from "../harness/api/fail-closed-rig.ts";
-import { createRecordingPurchaseEligibilityStore } from "../harness/api/purchase-eligibility.ts";
+import {
+  createRecordingPurchaseEligibilityStore,
+  ENTRY_REF,
+} from "../harness/api/purchase-eligibility.ts";
+import { errorOf, purchaseStartRig } from "../harness/api/purchase-start-rig.ts";
 import { createRecordingProfileStore, REVIEW_CASE_REF } from "../harness/api/self-profile.ts";
 
 type Control = "authentication" | "email_verification" | "business_profile" | "authorization";
@@ -399,6 +403,59 @@ describe("TC-OBS-SEC-010-003 the control of an auth refusal, and the Operation, 
       expect(rig.lines.join("\n")).not.toContain(SUBJECT);
     },
   );
+
+  // PR #126 review: a Business Profile that the guard resolved and that a later read cannot find is a consistency
+  // defect: the answer stays 500 INTERNAL_ERROR, and it is one business_profile event (section 22.2) of a Consistency
+  // Failure (section 17: ERROR / FAILED), as the same defect of API-PUR-ELG-001 is.
+  it.each([
+    ["API-AUTH-002", { method: "GET", headers: authenticated() }],
+    [
+      "API-AUTH-004",
+      { method: "PATCH", headers: authenticated(), body: JSON.stringify({ display_name: "x" }) },
+    ],
+  ] as const)(
+    "TC-OBS-SEC-010-003 %s: a Profile that vanished after the guard is the same 500 with one business_profile event",
+    async (operation, init) => {
+      const profiles = createRecordingProfileStore();
+      profiles.inject("PROFILE.ROW_MISSING");
+      const rig = failClosedRig({ profiles });
+      const res = await rig.send(PROFILE, init);
+      expect(res.status).toBe(500);
+      expect(((await res.json()) as { error: { code: string } }).error.code).toBe("INTERNAL_ERROR");
+      const event = refusalOf(rig, res, {
+        label: "",
+        request: get(PROFILE),
+        status: 500,
+        code: "INTERNAL_ERROR",
+        control: "business_profile",
+        failureClass: "CONSISTENCY_FAILURE",
+        operation,
+      });
+      expect(event.error_code).toBe("INTERNAL_ERROR");
+      expect(rig.lines.join("\n")).not.toContain(SUBJECT);
+    },
+  );
+
+  it("TC-OBS-SEC-010-003 API-PUR-ENTRY-001: a Profile that the eligibility pre-check cannot find is the same 500 with one business_profile event", async () => {
+    const r = purchaseStartRig();
+    r.eligibility.inject("PURCHASE.PROFILE_MISSING");
+    const res = await r.post({ offering_ref: ENTRY_REF, quantity: 2 });
+    expect(res.status).toBe(500);
+    expect((await errorOf(res)).code).toBe("INTERNAL_ERROR");
+    expect(r.entryStore.calls).toEqual([]);
+    const events = r.records.filter((x) => x.event_name === FAIL_CLOSED_EVENT);
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({
+      control_category: "business_profile",
+      operation_id: "API-PUR-ENTRY-001",
+      error_code: "INTERNAL_ERROR",
+      failure_class: "CONSISTENCY_FAILURE",
+      level: "ERROR",
+      result: "FAILED",
+      request_id: res.headers.get("X-Request-Id"),
+    });
+    expect(events[0]?.operation_execution_id).toMatch(UUID);
+  });
 
   it("TC-OBS-SEC-010-003 API-PUR-ELG-001: the Email check still refuses first, with email_verification", async () => {
     const rig = failClosedRig({ principal: () => principalRow("unverified_no_profile") });
