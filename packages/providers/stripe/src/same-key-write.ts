@@ -159,6 +159,17 @@ function classifyError(error: unknown): FailureInvocation {
 /** Wraps the SDK's transport for one invocation (see `invokeStripeWrite`). */
 export type WrapTransport = (inner: typeof fetch) => typeof fetch;
 
+const NULL_BODY_STATUS: ReadonlySet<number> = new Set([101, 204, 205, 304]);
+/** True for a body that parses as JSON but is not an object or array (true, 1, "text", null). */
+function isJsonScalar(text: string): boolean {
+  try {
+    const value: unknown = JSON.parse(text);
+    return value === null || typeof value !== "object";
+  } catch {
+    return false;
+  }
+}
+
 /**
  * One invocation: a send bound by the absolute `deadlineAt` (on the `now` clock) and its classification; the remaining
  * time is read from that instant when the timer is set and again right before fetch, so a delay before either cannot
@@ -178,6 +189,7 @@ export async function invokeStripeWrite<T>(
   if (timerMs < 1) return { class: "NOT_SENT" };
   let received: Received | undefined;
   let refused = false;
+  let scalarBody = false;
   const wrapWith =
     (signal: AbortSignal): WrapTransport =>
     (inner) =>
@@ -200,7 +212,18 @@ export async function invokeStripeWrite<T>(
         headers[name.toLowerCase()] = value;
       });
       received = { status: response.status, headers };
-      return response;
+      // The body is buffered here, under the same signal: a JSON scalar would make the SDK reject an internal
+      // promise unhandled (defining lastResponse on a primitive) and never settle, so it never reaches the SDK.
+      const text = await response.text();
+      if (isJsonScalar(text)) {
+        scalarBody = true;
+        throw new TypeError("Stripe response body is a JSON scalar");
+      }
+      return new Response(NULL_BODY_STATUS.has(response.status) ? null : text, {
+        status: response.status,
+        statusText: response.statusText,
+        headers: response.headers,
+      });
     };
   try {
     const value = await withDeadline((signal) => send(wrapWith(signal)), timerMs);
@@ -223,15 +246,19 @@ export async function invokeStripeWrite<T>(
     if (refused) return { class: "NOT_SENT" };
     // The SDK's own timeout can settle first; an exhausted invocation budget is still our deadline.
     const late = error instanceof DeadlineError || now() >= deadlineAt;
+    // A received redirect or other non-2xx, non-error status is never a Session, decided before any error the SDK
+    // built from its body (an idempotency_error included) and also when its body stalls or is cut off: it is not
+    // re-sent as in use, a timeout or a connection error.
+    if (received && received.status < 400 && (received.status < 200 || received.status >= 300))
+      return timed({ class: "TERMINAL_UNKNOWN", errorCode: "STRIPE_INVALID_RESPONSE" }, late);
     // A parsed Stripe error body carries its own status, type and code.
     if (error instanceof Stripe.errors.StripeError && error.statusCode !== undefined)
       return timed(classifyError(error), late);
-    // Otherwise an error status already received still decides: the body was unparseable, or stalled past the
-    // deadline after the headers (a 429's Retry-After must not be lost).
+    // Otherwise an error status already received still decides: the body was unparseable or a JSON scalar, or
+    // stalled past the deadline after the headers (a 429's Retry-After must not be lost).
     if (received && received.status >= 400) return timed(classifyUnparsed(received), late);
-    // A received redirect or other non-2xx status is never a Session, also when its body stalls or is cut off: it is
-    // not re-sent as a timeout or a connection error.
-    if (received && (received.status < 200 || received.status >= 300))
+    // A 2xx whose JSON body is a scalar is no Session.
+    if (scalarBody)
       return timed({ class: "TERMINAL_UNKNOWN", errorCode: "STRIPE_INVALID_RESPONSE" }, late);
     // A 2xx body that arrived in full but is not JSON (the SDK's StripeAPIError) is terminal even at the deadline,
     // unlike a body cut off mid-read (a connection error, retried with the same key).
