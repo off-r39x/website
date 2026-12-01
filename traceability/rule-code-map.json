@@ -3196,7 +3196,8 @@
         "packages/db/migrations/0009_entry_ticket_qr_checkin.sql",
         "packages/db/migrations/0010_cross_functional.sql",
         "packages/db/migrations/0011_purchase_runtime_grants.sql",
-        "packages/db/migrations/0012_review_case_api_grants.sql"
+        "packages/db/migrations/0012_review_case_api_grants.sql",
+        "packages/db/migrations/0013_order_release_read_grants.sql"
       ],
       "test_case_ids": [
         "TC-SEC-DB-001-001",
@@ -3208,9 +3209,11 @@
         "TC-SEC-DB-001-006",
         "TC-SEC-DB-001-007",
         "TC-SEC-DB-001-008",
-        "TC-SEC-DB-001-009"
+        "TC-SEC-DB-001-009",
+        "TC-SEC-DB-001-010",
+        "TC-SEC-DB-001-011"
       ],
-      "notes": "implementation mapping only: runtime role grants on the 0003 and 0004 tables and on app.idempotency_records (app_api_runtime SELECT / INSERT / UPDATE as needed; no DELETE or TRUNCATE for any runtime role); 0006 revokes every runtime privilege on the seven Order / payment tables and grants none (plan U-4); 0007 revokes every runtime privilege on the four Karaoke reservation tables and grants none (plan U-4); 0008 revokes every runtime privilege on the three Goods fulfillment tables and grants none (plan U-5); 0009 revokes every runtime privilege on the three Entry Ticket / QR / Check-in tables and grants none (plan U-5); 0011 grants app_api_runtime table-level SELECT on seven Order / Entry / Goods / Karaoke tables and column-level INSERT on five (PR-L1-2c0); no UPDATE, DELETE or TRUNCATE; 0012 grants app_api_runtime column-level SELECT on five and column-level INSERT on three columns of app.consistency_review_cases only (PR-L2-1d, REL-AUTH-009), no table-level privilege, no UPDATE, DELETE or TRUNCATE, nothing for another role or PUBLIC, and none on notification_requests"
+      "notes": "implementation mapping only: runtime role grants on the 0003 and 0004 tables and on app.idempotency_records (app_api_runtime SELECT / INSERT / UPDATE as needed; no DELETE or TRUNCATE for any runtime role); 0006 revokes every runtime privilege on the seven Order / payment tables and grants none (plan U-4); 0007 revokes every runtime privilege on the four Karaoke reservation tables and grants none (plan U-4); 0008 revokes every runtime privilege on the three Goods fulfillment tables and grants none (plan U-5); 0009 revokes every runtime privilege on the three Entry Ticket / QR / Check-in tables and grants none (plan U-5); 0011 grants app_api_runtime table-level SELECT on seven Order / Entry / Goods / Karaoke tables and column-level INSERT on five (PR-L1-2c0); no UPDATE, DELETE or TRUNCATE; 0012 grants app_api_runtime column-level SELECT on five and column-level INSERT on three columns of app.consistency_review_cases only (PR-L2-1d, REL-AUTH-009), no table-level privilege, no UPDATE, DELETE or TRUNCATE, nothing for another role or PUBLIC, and none on notification_requests; 0013 grants app_api_runtime column-level UPDATE on orders (state, terminal_at, updated_at) and on the Entry and Goods Allocations (state, released_at), and column-level SELECT on checkout_attempts, entry_tickets, payment_bindings and notification_requests (PR-L1-2e-0), nothing for another role or PUBLIC, no DELETE or TRUNCATE, no table-level grant, none on Stripe identifier, recipient or body columns, no confirmed_at or committed_at; goods_order_items UPDATE waits for UCR-030-003"
     },
     {
       "rule_id": "DB-KRK-001",
@@ -3440,7 +3443,8 @@
         "TC-INF-HLT-006-015",
         "TC-INF-HLT-006-016",
         "TC-INF-HLT-006-017",
-        "TC-INF-HLT-006-018"
+        "TC-INF-HLT-006-018",
+        "TC-INF-HLT-006-019"
       ],
       "notes": "Backward-compatible readiness: journal, catalog, journal read outside a transaction within the SPEC-150 55P03 budget; bundled migration set (byte order) is a prefix of the journal; required catalog contained in the live catalog only when the journal is ahead, exact otherwise; a required constraint validated after NOT VALID is accepted (UCR-180-003); catalog-reading connections fix IntervalStyle=postgres (the notation of the required catalog) with a startup option that overrides database and role defaults"
     },
@@ -3634,7 +3638,8 @@
         "packages/db/src/transaction.ts",
         "apps/email-worker/src/bootstrap/host.ts",
         "apps/reconciliation-worker/src/bootstrap/host.ts",
-        "packages/providers/stripe/src/index.ts"
+        "packages/providers/stripe/src/index.ts",
+        "packages/providers/stripe/src/same-key-write.ts"
       ],
       "test_case_ids": [
         "TC-COMMON-004",
@@ -3648,32 +3653,47 @@
         "TC-STRIPE-AUDIT-001",
         "TC-STRIPE-AUDIT-002",
         "TC-STRIPE-AUDIT-003",
-        "TC-REL-DB-010-001"
+        "TC-REL-DB-010-001",
+        "TC-REL-TMO-003-001",
+        "TC-REL-TMO-003-002",
+        "TC-REL-TMO-003-003",
+        "TC-REL-PAY-003-001"
       ],
       "notes": "Abort-aware bounded caller deadline"
     },
     {
       "rule_id": "DEV-REL-002",
-      "code_paths": ["packages/reliability/src/index.ts", "packages/providers/stripe/src/index.ts"],
+      "code_paths": [
+        "packages/reliability/src/index.ts",
+        "packages/providers/stripe/src/index.ts",
+        "packages/providers/stripe/src/same-key-write.ts"
+      ],
       "test_case_ids": [
         "TC-COMMON-004",
         "TC-COMMON-009",
         "TC-STRIPE-AUDIT-001",
         "TC-STRIPE-AUDIT-002",
-        "TC-STRIPE-AUDIT-003"
+        "TC-STRIPE-AUDIT-003",
+        "TC-REL-TMO-003-001"
       ],
       "notes": "Shared dependency timeout primitives"
     },
     {
       "rule_id": "DEV-REL-003",
-      "code_paths": ["packages/reliability/src/index.ts"],
-      "test_case_ids": ["TC-COMMON-008"],
+      "code_paths": [
+        "packages/reliability/src/index.ts",
+        "packages/providers/stripe/src/same-key-write.ts"
+      ],
+      "test_case_ids": ["TC-COMMON-008", "TC-REL-PAY-003-002"],
       "notes": "Canonical policy registry and jitter, no business retry loop"
     },
     {
       "rule_id": "REL-RTY-002",
-      "code_paths": ["packages/reliability/src/index.ts"],
-      "test_case_ids": ["TC-COMMON-008"],
+      "code_paths": [
+        "packages/reliability/src/index.ts",
+        "packages/providers/stripe/src/same-key-write.ts"
+      ],
+      "test_case_ids": ["TC-COMMON-008", "TC-REL-PAY-003-002"],
       "notes": "Full jitter formula"
     },
     {
@@ -4278,14 +4298,24 @@
     },
     {
       "rule_id": "DEV-REL-004",
-      "code_paths": ["packages/providers/stripe/src/index.ts", "packages/application/src/index.ts"],
-      "test_case_ids": ["TC-FOUNDATION-RUNTIME-020"],
+      "code_paths": [
+        "packages/providers/stripe/src/index.ts",
+        "packages/application/src/index.ts",
+        "packages/providers/stripe/src/client.ts",
+        "packages/providers/stripe/src/same-key-write.ts"
+      ],
+      "test_case_ids": ["TC-FOUNDATION-RUNTIME-020", "TC-REL-RTY-006-001"],
       "notes": "Backend foundation only; does not assert completion of business flows or live Provider contracts"
     },
     {
       "rule_id": "OBS-LOG-004",
-      "code_paths": ["packages/providers/resend/src/index.ts", "packages/application/src/index.ts"],
-      "test_case_ids": ["TC-FOUNDATION-RUNTIME-021"],
+      "code_paths": [
+        "packages/providers/resend/src/index.ts",
+        "packages/application/src/index.ts",
+        "packages/providers/stripe/src/checkout.ts",
+        "packages/providers/stripe/src/same-key-write.ts"
+      ],
+      "test_case_ids": ["TC-FOUNDATION-RUNTIME-021", "TC-OBS-PAY-002-001"],
       "notes": "Backend foundation only; does not assert completion of business flows or live Provider contracts"
     },
     {
@@ -6773,10 +6803,17 @@
       "rule_id": "DB-ORD-001",
       "code_paths": [
         "packages/db/migrations/0006_orders_payments.sql",
+        "packages/db/migrations/0013_order_release_read_grants.sql",
         "packages/db/src/schema/orders.ts",
         "packages/db/src/transactions/entry-purchase.ts"
       ],
-      "test_case_ids": ["TC-DB-ORD-001-001", "TC-DB-ORD-003-001", "TC-DB-ENT-002-001"],
+      "test_case_ids": [
+        "TC-DB-ORD-001-001",
+        "TC-DB-ORD-003-001",
+        "TC-DB-ENT-002-001",
+        "TC-SEC-DB-001-010",
+        "TC-SEC-DB-001-011"
+      ],
       "notes": "implementation mapping only (no repository code yet): the Order timestamps follow the state; purpose and currency cannot change under an Order Item (composite foreign key); PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): Order created PREPARED with the Customer fixed"
     },
     {
@@ -6817,7 +6854,7 @@
         "packages/db/src/transactions/entry-purchase.ts"
       ],
       "test_case_ids": ["TC-DB-ENT-001-001", "TC-DB-ENT-002-001"],
-      "notes": "implementation mapping only (no repository code yet): HELD / COMMITTED / RELEASED with their timestamps; the no-return-to-HELD transition is a repository conditional update; PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): the Allocation is inserted HELD only"
+      "notes": "implementation mapping only (no repository code yet): HELD / COMMITTED / RELEASED with their timestamps; the no-return-to-HELD transition is a repository conditional update; PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): the Allocation is inserted HELD only; PR-L1-2e-0 (migration 0013): UPDATE grant only, repository in PR-L1-2e-2"
     },
     {
       "rule_id": "DB-MNY-001",
@@ -7165,7 +7202,7 @@
         "packages/db/src/schema/goods.ts"
       ],
       "test_case_ids": ["TC-DB-GDS-004-001"],
-      "notes": "implementation mapping only (no repository code yet): the Allocation states HELD, COMMITTED and RELEASED; the conditional update on state = 'HELD' that gates the counter change belongs to the purchase, commit and release paths (not in the simplified scope)"
+      "notes": "implementation mapping only (no repository code yet): the Allocation states HELD, COMMITTED and RELEASED; the conditional update on state = 'HELD' that gates the counter change belongs to the purchase, commit and release paths (not in the simplified scope); PR-L1-2e-0 (migration 0013): UPDATE grant only, repository in PR-L1-2e-2"
     },
     {
       "rule_id": "DB-GDS-005",
@@ -7751,26 +7788,48 @@
       "code_paths": [
         "packages/db/src/transactions/entry-purchase.ts",
         "packages/api-contract/src/schemas/orders.ts",
-        "apps/api/src/api/services/purchase-start.ts"
+        "apps/api/src/api/services/purchase-start.ts",
+        "packages/providers/stripe/src/checkout.ts",
+        "packages/application/src/index.ts"
       ],
       "test_case_ids": [
         "TC-DB-ENT-002-001",
         "TC-DB-TXN-005-002",
         "TC-API-004-201",
-        "TC-API-004-208"
+        "TC-API-004-208",
+        "TC-SEC-PAY-003-001",
+        "TC-SEC-PAY-003-002"
       ],
       "notes": "implementation mapping only: PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): amount is the integer sum of the Items"
     },
     {
       "rule_id": "PAY-ORD-006",
-      "code_paths": ["packages/db/src/transactions/entry-purchase.ts"],
-      "test_case_ids": ["TC-DB-ENT-002-001", "TC-DB-TXN-005-002"],
+      "code_paths": [
+        "packages/db/src/transactions/entry-purchase.ts",
+        "packages/providers/stripe/src/checkout.ts",
+        "packages/application/src/index.ts"
+      ],
+      "test_case_ids": [
+        "TC-DB-ENT-002-001",
+        "TC-DB-TXN-005-002",
+        "TC-SEC-PAY-003-001",
+        "TC-SEC-PAY-003-002"
+      ],
       "notes": "implementation mapping only: PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): one currency per Order; a mixed Cart throws before any write"
     },
     {
       "rule_id": "PAY-ORD-007",
-      "code_paths": ["packages/db/src/transactions/entry-purchase.ts"],
-      "test_case_ids": ["TC-DB-ENT-002-001", "TC-DB-TXN-005-002"],
+      "code_paths": [
+        "packages/db/src/transactions/entry-purchase.ts",
+        "packages/providers/stripe/src/checkout.ts",
+        "packages/application/src/index.ts"
+      ],
+      "test_case_ids": [
+        "TC-DB-ENT-002-001",
+        "TC-DB-TXN-005-002",
+        "TC-SEC-PAY-003-001",
+        "TC-SEC-PAY-003-002"
+      ],
       "notes": "implementation mapping only: PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): integer total; an overflowing total throws before any write"
     },
     {
@@ -7874,6 +7933,116 @@
       ],
       "test_case_ids": ["TC-API-004-208"],
       "notes": "implementation mapping only: PR-L1-2d purchase start (API-PUR-ENTRY-001), synthetic evidence only: Checkout is verified with a port double (real Stripe is L1-3c); real PG17 TC-API-004-206/207 run in CI; G8 and Provider Contract Smoke are not executed"
+    },
+    {
+      "rule_id": "PAY-CHK-008",
+      "code_paths": [
+        "packages/providers/stripe/src/checkout.ts",
+        "packages/providers/stripe/src/same-key-write.ts"
+      ],
+      "test_case_ids": ["TC-PAY-CHK-008-001", "TC-SEC-PAY-003-001", "TC-REL-RTY-006-002"],
+      "notes": "PR-L1-3a provider implementation mapping only; Attempt state, transaction B and live Provider contracts are not asserted"
+    },
+    {
+      "rule_id": "PAY-CHK-009",
+      "code_paths": [
+        "packages/providers/stripe/src/same-key-write.ts",
+        "packages/providers/stripe/src/checkout.ts"
+      ],
+      "test_case_ids": [
+        "TC-PAY-CHK-009-001",
+        "TC-REL-RTY-001-001",
+        "TC-REL-GEN-008-001",
+        "TC-REL-RTY-006-002"
+      ],
+      "notes": "PR-L1-3a provider implementation mapping only; Attempt state, transaction B and live Provider contracts are not asserted"
+    },
+    {
+      "rule_id": "SEC-PAY-003",
+      "code_paths": ["packages/providers/stripe/src/checkout.ts"],
+      "test_case_ids": ["TC-SEC-PAY-003-001", "TC-SEC-PAY-003-002"],
+      "notes": "PR-L1-3a provider implementation mapping only; Attempt state, transaction B and live Provider contracts are not asserted"
+    },
+    {
+      "rule_id": "REL-PAY-003",
+      "code_paths": [
+        "packages/providers/stripe/src/same-key-write.ts",
+        "packages/providers/stripe/src/checkout.ts"
+      ],
+      "test_case_ids": [
+        "TC-PAY-CHK-008-001",
+        "TC-PAY-CHK-009-001",
+        "TC-REL-PAY-003-001",
+        "TC-REL-PAY-003-002"
+      ],
+      "notes": "PR-L1-3a provider implementation mapping only; Attempt state, transaction B and live Provider contracts are not asserted"
+    },
+    {
+      "rule_id": "REL-PAY-004",
+      "code_paths": ["packages/providers/stripe/src/same-key-write.ts"],
+      "test_case_ids": [
+        "TC-PAY-CHK-009-001",
+        "TC-REL-PAY-003-001",
+        "TC-REL-TMO-003-001",
+        "TC-REL-RTY-001-001"
+      ],
+      "notes": "PR-L1-3a provider implementation mapping only; Attempt state, transaction B and live Provider contracts are not asserted"
+    },
+    {
+      "rule_id": "REL-GEN-008",
+      "code_paths": ["packages/providers/stripe/src/same-key-write.ts"],
+      "test_case_ids": ["TC-REL-GEN-008-001", "TC-REL-GEN-008-002"],
+      "notes": "PR-L1-3a provider implementation mapping only; Attempt state, transaction B and live Provider contracts are not asserted"
+    },
+    {
+      "rule_id": "REL-RTY-001",
+      "code_paths": ["packages/providers/stripe/src/same-key-write.ts"],
+      "test_case_ids": ["TC-REL-RTY-001-001"],
+      "notes": "PR-L1-3a provider implementation mapping only; Attempt state, transaction B and live Provider contracts are not asserted"
+    },
+    {
+      "rule_id": "REL-RTY-006",
+      "code_paths": [
+        "packages/providers/stripe/src/client.ts",
+        "packages/providers/stripe/src/same-key-write.ts",
+        "packages/providers/stripe/src/index.ts"
+      ],
+      "test_case_ids": ["TC-REL-RTY-006-001", "TC-REL-RTY-006-002", "TC-REL-RTY-006-003"],
+      "notes": "PR-L1-3a provider implementation mapping only; Attempt state, transaction B and live Provider contracts are not asserted"
+    },
+    {
+      "rule_id": "REL-RTY-008",
+      "code_paths": ["packages/providers/stripe/src/same-key-write.ts"],
+      "test_case_ids": ["TC-REL-RTY-008-001"],
+      "notes": "PR-L1-3a provider implementation mapping only; Attempt state, transaction B and live Provider contracts are not asserted"
+    },
+    {
+      "rule_id": "DEV-REL-005",
+      "code_paths": [
+        "packages/providers/stripe/src/same-key-write.ts",
+        "packages/application/src/index.ts"
+      ],
+      "test_case_ids": ["TC-REL-GEN-008-002"],
+      "notes": "PR-L1-3a provider implementation mapping only; Attempt state, transaction B and live Provider contracts are not asserted"
+    },
+    {
+      "rule_id": "OBS-PAY-002",
+      "code_paths": [
+        "packages/providers/stripe/src/checkout.ts",
+        "packages/providers/stripe/src/same-key-write.ts"
+      ],
+      "test_case_ids": ["TC-OBS-PAY-002-001"],
+      "notes": "PR-L1-3a provider implementation mapping only; Attempt state, transaction B and live Provider contracts are not asserted"
+    },
+    {
+      "rule_id": "OBS-COR-004",
+      "code_paths": [
+        "packages/providers/stripe/src/checkout.ts",
+        "packages/providers/stripe/src/same-key-write.ts",
+        "packages/application/src/index.ts"
+      ],
+      "test_case_ids": ["TC-OBS-PAY-002-001"],
+      "notes": "PR-L1-3a provider implementation mapping only: business_cause_ref is the caller's existing Order purchase_cause_key, never generated by the provider; the caller (PR-L1-3c) is not asserted"
     }
   ]
 }
