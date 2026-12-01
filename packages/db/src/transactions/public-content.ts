@@ -16,10 +16,13 @@
 // same statement, which the query builder does not express. Identifiers are static text and the one
 // value (the Announcement ref) is a bound parameter (DEV-DB-004). timestamptz and bigint columns are
 // cast to text in the statement and decoded here with node-postgres's own parser / as a lossless string.
+
+import { performance } from "node:perf_hooks";
 import { DrizzleQueryError, type SQL, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { type Pool, types } from "pg";
 import { isDatabaseTemporaryFailure, typeDirectQueryFailure } from "../errors.ts";
+import { logDirectQueryTimeout } from "../observability.ts";
 
 /** `YYYY-MM-DDTHH:mm:ss.sssZ` (SPEC-110 §10). */
 type IsoUtc = string;
@@ -236,14 +239,17 @@ export function createPublicContentRepository(pool: Pool) {
   // rejection (the cause drizzle wraps) came from the database: one without a SQLSTATE (a refused
   // connection, a pool acquisition timeout) is typed as unavailable first.
   async function run<Row extends Record<string, unknown>>(
+    queryName: string,
     statement: SQL,
   ): Promise<Row[] | undefined> {
+    const startedAt = performance.now();
     try {
       // The statement names and casts every column (see the SELECT lists), so a row is the declared shape.
       return (await db.execute(statement)).rows as Row[];
     } catch (caught) {
       const fromDriver = isFromDriver(caught);
       const error = fromDriver ? caught.cause : caught;
+      if (fromDriver) logDirectQueryTimeout(pool, error, { queryName, startedAt });
       if (isDatabaseTemporaryFailure(fromDriver ? typeDirectQueryFailure(error) : error))
         return undefined;
       throw error;
@@ -265,7 +271,9 @@ export function createPublicContentRepository(pool: Pool) {
         access_information: string | null;
         participant_notices: string | null;
       };
-      const rows = await run<Row>(sql`
+      const rows = await run<Row>(
+        "public_content.read_event",
+        sql`
         SELECT e.public_ref::text AS public_ref, e.name AS name, e.summary AS summary,
           e.starts_at::text AS starts_at, e.ends_at::text AS ends_at,
           e.business_timezone AS business_timezone, e.venue_name AS venue_name,
@@ -273,7 +281,8 @@ export function createPublicContentRepository(pool: Pool) {
           e.participant_notices AS participant_notices
         FROM app.events e
         ORDER BY e.id
-        LIMIT 2`);
+        LIMIT 2`,
+      );
       if (!rows) return { status: "unavailable" };
       const [row, second] = rows;
       if (!row) return { status: "none" };
@@ -303,7 +312,9 @@ export function createPublicContentRepository(pool: Pool) {
         answer: string | null;
         sort_order: number | null;
       };
-      const rows = await run<Row>(sql`
+      const rows = await run<Row>(
+        "public_content.list_faqs",
+        sql`
         WITH ${EVENT_SCOPE},
         pub AS (
           SELECT e.public_ref AS public_ref, e.question AS question, e.answer AS answer,
@@ -314,7 +325,8 @@ export function createPublicContentRepository(pool: Pool) {
         SELECT cnt.event_count AS event_count, pub.public_ref::text AS public_ref,
           pub.question AS question, pub.answer AS answer, pub.sort_order AS sort_order
         FROM cnt LEFT JOIN pub ON true
-        ORDER BY pub.sort_order ASC, pub.public_ref ASC`);
+        ORDER BY pub.sort_order ASC, pub.public_ref ASC`,
+      );
       if (!rows) return { status: "unavailable" };
       if (rows.some((row) => row.event_count > 1)) return { status: "multiple_events" };
       const items: PublicFaqRow[] = [];
@@ -337,7 +349,9 @@ export function createPublicContentRepository(pool: Pool) {
         body: string | null;
         published_at: string | null;
       };
-      const rows = await run<Row>(sql`
+      const rows = await run<Row>(
+        "public_content.list_announcements",
+        sql`
         WITH ${EVENT_SCOPE},
         pub AS (
           SELECT e.public_ref AS public_ref, e.title AS title, e.body AS body,
@@ -348,7 +362,8 @@ export function createPublicContentRepository(pool: Pool) {
         SELECT cnt.event_count AS event_count, pub.public_ref::text AS public_ref,
           pub.title AS title, pub.body AS body, pub.published_at::text AS published_at
         FROM cnt LEFT JOIN pub ON true
-        ORDER BY pub.published_at DESC, pub.public_ref DESC`);
+        ORDER BY pub.published_at DESC, pub.public_ref DESC`,
+      );
       if (!rows) return { status: "unavailable" };
       if (rows.some((row) => row.event_count > 1)) return { status: "multiple_events" };
       const items: PublicAnnouncementRow[] = [];
@@ -374,7 +389,9 @@ export function createPublicContentRepository(pool: Pool) {
         body: string | null;
         published_at: string | null;
       };
-      const rows = await run<Row>(sql`
+      const rows = await run<Row>(
+        "public_content.read_announcement",
+        sql`
         WITH ${EVENT_SCOPE},
         pub AS (
           SELECT e.public_ref AS public_ref, e.title AS title, e.body AS body,
@@ -384,7 +401,8 @@ export function createPublicContentRepository(pool: Pool) {
         )
         SELECT cnt.event_count AS event_count, pub.public_ref::text AS public_ref,
           pub.title AS title, pub.body AS body, pub.published_at::text AS published_at
-        FROM cnt LEFT JOIN pub ON true`);
+        FROM cnt LEFT JOIN pub ON true`,
+      );
       if (!rows) return { status: "unavailable" };
       if (rows.some((row) => row.event_count > 1)) return { status: "multiple_events" };
       for (const row of rows)
@@ -421,7 +439,9 @@ export function createPublicContentRepository(pool: Pool) {
         sales_not_started: boolean | null;
         sales_closed: boolean | null;
       };
-      const rows = await run<Row>(sql`
+      const rows = await run<Row>(
+        "public_content.list_entry_offerings",
+        sql`
         WITH ${EVENT_SCOPE},
         pub AS (
           SELECT e.public_ref AS public_ref, e.name AS name, e.description AS description,
@@ -444,7 +464,8 @@ export function createPublicContentRepository(pool: Pool) {
           pub.has_remaining_capacity AS has_remaining_capacity,
           pub.sales_not_started AS sales_not_started, pub.sales_closed AS sales_closed
         FROM cnt LEFT JOIN pub ON true
-        ORDER BY pub.created_at ASC, pub.public_ref ASC`);
+        ORDER BY pub.created_at ASC, pub.public_ref ASC`,
+      );
       if (!rows) return { status: "unavailable" };
       if (rows.some((row) => row.event_count > 1)) return { status: "multiple_events" };
       const items: PublicEntryOfferingRow[] = [];
@@ -469,7 +490,10 @@ export function createPublicContentRepository(pool: Pool) {
 
     /** API-PUB-010. Order: `created_at ASC, public_ref ASC` (API-PUB-GDS-001); every Goods of the Event. */
     async listGoods(): Promise<PublicGoodsListRead> {
-      const rows = await run<GoodsStatementRow>(goodsStatement(undefined));
+      const rows = await run<GoodsStatementRow>(
+        "public_content.list_goods",
+        goodsStatement(undefined),
+      );
       if (!rows) return { status: "unavailable" };
       if (rows.some((row) => row.event_count > 1)) return { status: "multiple_events" };
       return { status: "ok", items: goodsRowsOf(rows) };
@@ -480,7 +504,10 @@ export function createPublicContentRepository(pool: Pool) {
      * statement selects only the single Event's Goods of that ref).
      */
     async readGoods(goodsRef: string): Promise<PublicGoodsRead> {
-      const rows = await run<GoodsStatementRow>(goodsStatement(goodsRef));
+      const rows = await run<GoodsStatementRow>(
+        "public_content.read_goods",
+        goodsStatement(goodsRef),
+      );
       if (!rows) return { status: "unavailable" };
       if (rows.some((row) => row.event_count > 1)) return { status: "multiple_events" };
       const [goods] = goodsRowsOf(rows);
@@ -496,7 +523,9 @@ export function createPublicContentRepository(pool: Pool) {
         link_url: string | null;
         sort_order: number | null;
       };
-      const rows = await run<Row>(sql`
+      const rows = await run<Row>(
+        "public_content.list_sponsor_logos",
+        sql`
         WITH ${EVENT_SCOPE},
         pub AS (
           SELECT e.public_ref AS public_ref, e.display_name AS display_name,
@@ -508,7 +537,8 @@ export function createPublicContentRepository(pool: Pool) {
           pub.display_name AS display_name, pub.image_url AS image_url,
           pub.link_url AS link_url, pub.sort_order AS sort_order
         FROM cnt LEFT JOIN pub ON true
-        ORDER BY pub.sort_order ASC, pub.public_ref ASC`);
+        ORDER BY pub.sort_order ASC, pub.public_ref ASC`,
+      );
       if (!rows) return { status: "unavailable" };
       if (rows.some((row) => row.event_count > 1)) return { status: "multiple_events" };
       const items: PublicSponsorLogoRow[] = [];

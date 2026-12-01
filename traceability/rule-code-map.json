@@ -4346,7 +4346,7 @@
         "apps/email-worker/src/main.ts",
         "apps/reconciliation-worker/src/main.ts"
       ],
-      "test_case_ids": ["TC-OBS-AUDIT-001"],
+      "test_case_ids": ["TC-OBS-AUDIT-001", "TC-REL-DB-010-006", "TC-REL-DB-010-007"],
       "notes": "Foundation audit repair; local synthetic evidence does not assert live-provider or release readiness"
     },
     {
@@ -6206,6 +6206,10 @@
       "code_paths": [
         "packages/db/src/errors.ts",
         "packages/db/src/transaction.ts",
+        "packages/db/src/observability.ts",
+        "packages/db/src/transactions/profile.ts",
+        "packages/db/src/transactions/public-content.ts",
+        "packages/db/src/transactions/purchase-eligibility.ts",
         "apps/api/src/api/respond.ts",
         "apps/api/src/api/routes/self-orders.ts"
       ],
@@ -6216,6 +6220,8 @@
         "TC-REL-DB-010-003",
         "TC-REL-DB-010-004",
         "TC-REL-DB-010-005",
+        "TC-REL-DB-010-006",
+        "TC-REL-DB-010-007",
         "TC-API-005-204",
         "TC-API-004-204",
         "TC-API-007-001",

@@ -203,11 +203,12 @@ export async function transaction<T>(
       ) {
         discard = true;
         // A statement timeout on COMMIT is a canonical deadline exceeded as well as an unknown
-        // result (SPEC-160 sections 22-23, OBS-DB-004), so it is counted as a timeout first.
+        // result (SPEC-160 sections 22-23, OBS-DB-004), so it is counted as a timeout first. WARN, not
+        // ERROR: the result is UNKNOWN_RESULT (SPEC-160 section 17); the unknown_result event follows.
         if (code === "57014") {
           logDatabase(logger, {
             event_name: "reliability.timeout.occurred",
-            level: "ERROR",
+            level: "WARN",
             result: "PENDING",
             failure_class: "UNKNOWN_RESULT",
             is_retry: attempt > 1,
