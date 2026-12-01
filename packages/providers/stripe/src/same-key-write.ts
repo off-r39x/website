@@ -85,12 +85,17 @@ function httpDate(value: unknown, referenceMs: number): number | undefined {
     d.getUTCSeconds() === second;
   return exact ? at : undefined;
 }
-/** Retry-After as delta-seconds or an HTTP-date (REL-RTY-008); a date is measured against the response Date. */
-function retryAfterMs(headers: Readonly<Record<string, string>> | undefined): number | undefined {
+/**
+ * Retry-After as delta-seconds or an HTTP-date (REL-RTY-008); a date is measured against the response Date, or without
+ * one against `wall`, the wall clock when the headers arrived.
+ */
+function retryAfterMs(
+  headers: Readonly<Record<string, string>> | undefined,
+  wall = Date.now(),
+): number | undefined {
   const raw = headers?.["retry-after"];
   const trimmed = typeof raw === "string" ? raw.trim() : "";
   if (/^\d+$/.test(trimmed)) return Number(trimmed) * 1000;
-  const wall = Date.now();
   const reference = httpDate(headers?.date, wall) ?? wall;
   const retryAt = httpDate(trimmed, reference);
   return retryAt === undefined ? undefined : Math.max(0, retryAt - reference);
@@ -107,6 +112,8 @@ type Received = {
   readonly headers: Readonly<Record<string, string>>;
   /** When the headers arrived, on the invocation's `now` clock. */
   readonly at: number;
+  /** The wall clock at that moment (for an HTTP-date Retry-After without a Date header). */
+  readonly wallAt: number;
 };
 /**
  * An error status whose body the SDK could not parse (it then reports no status or headers): classify by the received
@@ -215,13 +222,12 @@ export async function invokeStripeWrite<T>(
   let bodyRead = false;
   let errorObject = false;
   // Retry-After counts from the headers, not from the end of the body (a slow body must not be counted twice).
-  const done = (failure: FailureInvocation, late: boolean): FailureInvocation =>
-    timed(
-      failure.retryAfterMs !== undefined && received
-        ? { ...failure, retryAt: received.at + failure.retryAfterMs }
-        : failure,
-      late,
-    );
+  // Both clocks are read when the headers arrive, so neither form counts the body time twice.
+  const done = (failure: FailureInvocation, late: boolean): FailureInvocation => {
+    if (failure.retryAfterMs === undefined || !received) return timed(failure, late);
+    const ms = retryAfterMs(received.headers, received.wallAt);
+    return timed(ms === undefined ? failure : { ...failure, retryAt: received.at + ms }, late);
+  };
   const wrapWith =
     (signal: AbortSignal): WrapTransport =>
     (inner) =>
@@ -248,7 +254,7 @@ export async function invokeStripeWrite<T>(
       response.headers.forEach((value, name) => {
         headers[name.toLowerCase()] = value;
       });
-      received = { status: response.status, headers, at: now() };
+      received = { status: response.status, headers, at: now(), wallAt: Date.now() };
       // The body is buffered here, under the same signal: a JSON scalar would make the SDK reject an internal
       // promise unhandled (defining lastResponse on a primitive) and never settle, so it never reaches the SDK.
       const text = await response.text();
