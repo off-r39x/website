@@ -1,18 +1,8 @@
 import type { PaymentLookup, PaymentWebhookVerifier } from "@off-r39x/application";
-import type { LogEvent } from "@off-r39x/observability";
 import { DeadlineError, TIMEOUTS, withDeadline } from "@off-r39x/reliability";
 import Stripe from "stripe";
+import { client, type Logger } from "./client";
 
-function client(secret: string, transport?: typeof fetch): Stripe {
-  return new Stripe(secret, {
-    timeout: TIMEOUTS.stripeMs,
-    maxNetworkRetries: 0,
-    // Node socket inactivity timeouts reset on trickling bytes. Use the SDK
-    // Fetch transport plus an adapter-owned monotonic total deadline.
-    httpClient: Stripe.createFetchHttpClient(transport ?? fetch),
-  });
-}
-type Logger = { log(event: LogEvent): void };
 function lookupFailure(error: unknown, logger?: Logger): { kind: "BLOCKED" | "TEMPORARY_FAILURE" } {
   const status = error instanceof Stripe.errors.StripeError ? error.statusCode : undefined;
   const kind =
@@ -134,3 +124,4 @@ export function createStripeWebhookVerifier(
     },
   };
 }
+export { createStripeCheckoutCreator } from "./checkout";

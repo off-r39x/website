@@ -33292,7 +33292,7 @@
       ],
       "api_operation_ids": [],
       "db_constraint_names": [],
-      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (0011 included); the app_api_runtime, app_email_runtime and app_reconciliation_runtime pools connect over verified TLS with the test CA; the expected privileges are the hand-written constants of tests/harness/db/purchase-runtime-grants.ts (PR-L1-2c0), never read from the live database",
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (0011 included); the app_api_runtime, app_email_runtime and app_reconciliation_runtime pools connect over verified TLS with the test CA; the expected privileges are the hand-written constants of tests/harness/db/purchase-runtime-grants.ts (PR-L1-2c0, 0011) and tests/harness/db/order-runtime-grants.ts (PR-L1-2e-0, 0013), never read from the live database",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -33300,9 +33300,9 @@
       "expected_http": null,
       "expected_domain_postconditions": [],
       "expected_db_postconditions": [
-        "app_api_runtime has table-level SELECT only (INSERT included in the other seven privileges: false) on orders, order_items and entry_sales_allocations, and column-level INSERT on exactly the plan's columns of those three tables; checkout_attempts, payment_bindings, webhook_receipts and refund_records are false for every privilege; app_email_runtime, app_reconciliation_runtime, app_runtime and PUBLIC hold nothing on any of the seven tables; has_column_privilege over every column of the seven tables, four roles and PUBLIC differs from the plan in no case",
-        "The column ACLs of the seven tables are exactly the app_api_runtime INSERT columns of the three tables; the table ACLs name app_migrator and app_api_runtime SELECT (three tables) or app_migrator only (four tables) with no grant option; no runtime role may use the seven identity sequences",
-        "app_api_runtime SELECT succeeds on the three tables; its UPDATE, DELETE, TRUNCATE and an INSERT naming an ungranted column are 42501, and its granted columns alone reach NOT NULL (23502); every statement of the other two runtime pools and every statement on the four other tables is 42501"
+        "app_api_runtime has table-level SELECT only (no other table-level privilege) on orders, order_items and entry_sales_allocations, column-level INSERT on exactly the plan's columns of those three tables, and column-level UPDATE on orders (state, terminal_at, updated_at) and entry_sales_allocations (state, released_at) only; it has column-level SELECT only (no table-level privilege) on checkout_attempts (order_id, public_ref, attempt_no, creation_result) and payment_bindings (order_id, payment_completed_at, stripe_receipt_url); webhook_receipts and refund_records are false for every privilege; app_email_runtime, app_reconciliation_runtime, app_runtime and PUBLIC hold nothing on any of the seven tables; has_column_privilege over every column of the seven tables, four roles and PUBLIC differs from the plan in no case",
+        "The column ACLs of the seven tables are exactly the app_api_runtime INSERT columns (0011), UPDATE columns and SELECT columns (0013) above, none grantable; the table ACLs name app_migrator and app_api_runtime SELECT (three tables) or app_migrator only (four tables) with no grant option; no runtime role may use the seven identity sequences",
+        "app_api_runtime SELECT succeeds on the three table-level tables and on the granted columns of checkout_attempts and payment_bindings; on those two, SELECT * and a SELECT naming each ungranted column (every live column of the table that is not granted, read from the catalog: Stripe IDs, idempotency key, amounts and the rest) are 42501; on every table its UPDATE of an ungranted column, DELETE, TRUNCATE and an INSERT naming an ungranted column are 42501, and its granted INSERT columns alone reach NOT NULL (23502); every statement of the other two runtime pools (SELECT 1 included) and SELECT 1 / INSERT / UPDATE / DELETE / TRUNCATE on webhook_receipts and refund_records is 42501"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [],
@@ -34257,7 +34257,7 @@
       ],
       "api_operation_ids": [],
       "db_constraint_names": [],
-      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (0011 included); the app_api_runtime, app_email_runtime and app_reconciliation_runtime pools connect over verified TLS with the test CA; the expected privileges are the hand-written constants of tests/harness/db/purchase-runtime-grants.ts (PR-L1-2c0), never read from the live database",
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (0011 included); the app_api_runtime, app_email_runtime and app_reconciliation_runtime pools connect over verified TLS with the test CA; the expected privileges are the hand-written constants of tests/harness/db/purchase-runtime-grants.ts (PR-L1-2c0, 0011) and tests/harness/db/order-runtime-grants.ts (PR-L1-2e-0, 0013), never read from the live database",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -34265,9 +34265,9 @@
       "expected_http": null,
       "expected_domain_postconditions": [],
       "expected_db_postconditions": [
-        "app_api_runtime has table-level SELECT only on goods_order_items and goods_sales_allocations and column-level INSERT on exactly the plan's columns of those two tables; goods_handoffs is false for every privilege; app_email_runtime, app_reconciliation_runtime, app_runtime and PUBLIC hold nothing on the three tables; has_column_privilege over every column of the three tables, four roles and PUBLIC differs from the plan in no case",
-        "The column ACLs of the three tables are exactly the app_api_runtime INSERT columns of the two tables; the table ACLs name app_migrator and app_api_runtime SELECT (two tables) or app_migrator only (goods_handoffs) with no grant option; no runtime role may use the two identity sequences",
-        "app_api_runtime SELECT succeeds on the two tables; its UPDATE, DELETE, TRUNCATE and an INSERT naming an ungranted column are 42501, and its granted columns alone reach NOT NULL (23502); every statement of the other two runtime pools and every statement on goods_handoffs is 42501"
+        "app_api_runtime has table-level SELECT only on goods_order_items and goods_sales_allocations, column-level INSERT on exactly the plan's columns of those two tables, and column-level UPDATE on goods_sales_allocations (state, released_at) only (none on goods_order_items, UCR-030-003 undecided); goods_handoffs is false for every privilege; app_email_runtime, app_reconciliation_runtime, app_runtime and PUBLIC hold nothing on the three tables; has_column_privilege over every column of the three tables, four roles and PUBLIC differs from the plan in no case",
+        "The column ACLs of the three tables are exactly the app_api_runtime INSERT columns (0011) and the 0013 UPDATE columns of goods_sales_allocations, none grantable; the table ACLs name app_migrator and app_api_runtime SELECT (two tables) or app_migrator only (goods_handoffs) with no grant option; no runtime role may use the two identity sequences",
+        "app_api_runtime SELECT succeeds on the two tables; its UPDATE of an ungranted column (every column of goods_order_items), DELETE, TRUNCATE and an INSERT naming an ungranted column are 42501, and its granted INSERT columns alone reach NOT NULL (23502); every statement of the other two runtime pools (SELECT 1 included) and SELECT 1 / INSERT / UPDATE / DELETE / TRUNCATE on goods_handoffs is 42501"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [],
@@ -35119,8 +35119,8 @@
       "expected_http": null,
       "expected_domain_postconditions": [],
       "expected_db_postconditions": [
-        "has_table_privilege is false for every privilege of app_api_runtime, app_email_runtime, app_reconciliation_runtime, app_runtime and PUBLIC on the three tables; the table ACLs name only app_migrator, no column has an ACL and no runtime role may use the three identity sequences",
-        "SELECT, INSERT, UPDATE, DELETE and TRUNCATE from the three runtime pools are 42501 on every table"
+        "has_table_privilege is false for every privilege of app_api_runtime, app_email_runtime, app_reconciliation_runtime, app_runtime and PUBLIC on the three tables; the table ACLs name only app_migrator, the only column ACL entries are the four 0013 SELECT entries of app_api_runtime on entry_tickets (public_ref, order_id, order_item_id, issuance_ordinal; none grantable, per tests/harness/db/order-runtime-grants.ts) and no runtime role may use the three identity sequences",
+        "SELECT 1, INSERT, UPDATE, DELETE and TRUNCATE from the three runtime pools are 42501 on every table, except that app_api_runtime reads the four granted entry_tickets columns; there SELECT * and a SELECT naming each ungranted column (every live entry_tickets column that is not granted, read from the catalog) are 42501, and INSERT, UPDATE, DELETE and TRUNCATE stay 42501"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [],
@@ -35948,8 +35948,8 @@
       "expected_domain_postconditions": [],
       "expected_db_postconditions": [
         "has_table_privilege is false for every privilege of app_api_runtime, app_email_runtime, app_reconciliation_runtime, app_runtime and PUBLIC on the two tables (no table-level privilege for anybody); the table ACLs name only app_migrator and no runtime role may use the two identity sequences",
-        "The only column ACL entries on the two tables are the eight 0012 entries of app_api_runtime on consistency_review_cases (SELECT on public_ref, dedupe_key, reason_code, auth_subject and resolved_at; INSERT on dedupe_key, reason_code and auth_subject; none grantable); notification_requests has no column ACL",
-        "SELECT, INSERT, UPDATE, DELETE and TRUNCATE from the three runtime pools are 42501 on both tables, except that app_api_runtime keeps its 0012 column privileges on consistency_review_cases (its UPDATE, DELETE and TRUNCATE stay 42501)"
+        "The only column ACL entries on the two tables are the eight 0012 entries of app_api_runtime on consistency_review_cases (SELECT on public_ref, dedupe_key, reason_code, auth_subject and resolved_at; INSERT on dedupe_key, reason_code and auth_subject; none grantable); notification_requests has only the three 0013 SELECT entries of app_api_runtime (source_order_id, notification_type, state; none grantable)",
+        "SELECT 1, INSERT, UPDATE, DELETE and TRUNCATE from the three runtime pools are 42501 on both tables, except that app_api_runtime keeps its 0012 column privileges on consistency_review_cases (its UPDATE, DELETE and TRUNCATE stay 42501) and reads the three granted notification_requests columns; there SELECT * and a SELECT naming each ungranted column (every live notification_requests column that is not granted, read from the catalog) are 42501, and INSERT, UPDATE, DELETE and TRUNCATE stay 42501"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [],
@@ -36133,6 +36133,117 @@
       "expected_db_postconditions": [
         "SPEC-170 section 22 item 8: every table keeps exactly its rows, ids and values after 0012; no table is added; app_api_runtime holds INSERT on app.consistency_review_cases columns only after 0012",
         "Before and after 0012 the live catalog equals the 0010 fixture exactly (0012 holds no DDL and the required catalog records no ACL); after 0012 the journal has one row beyond the old set, and the old build is Ready with no failures for the setup, API and Reconciliation identities"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "No readiness fail-closed event"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-SEC-DB-001-010",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "SEC-DB-001",
+        "SEC-DB-002",
+        "SEC-DB-003",
+        "DB-ORD-001",
+        "DB-FK-004",
+        "SPEC-100-53",
+        "SPEC-180-22.2",
+        "TST-GEN-004"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database; the migrations up to and including 0012 applied by app_migrator from a temporary copy of the repository migrations (ACLs snapshotted), then the 0013 file applied with runMigrations from a second temporary copy (nothing later); the app_api_runtime, app_email_runtime and app_reconciliation_runtime pools connect over verified TLS with the test CA; the expected privileges are the hand-written constants of tests/harness/db/order-runtime-grants.ts and tests/harness/db/purchase-runtime-grants.ts, never read from the live database or the migration; synthetic rows only (an Entry order with an Allocation, Checkout Attempt, Payment Binding, Entry Ticket and Notification Request; a Goods order with its Order Item and Allocation); fails, never skips, without the settings",
+      "fixture_ids": [
+        "tests/fixtures/db/required-catalog-0010.json"
+      ],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [],
+      "expected_db_postconditions": [
+        "0013 is exactly seven column-level GRANT statements to app_api_runtime (UPDATE on orders (state, terminal_at, updated_at), entry_sales_allocations and goods_sales_allocations (state, released_at); SELECT on checkout_attempts (order_id, public_ref, attempt_no, creation_result), entry_tickets (public_ref, order_id, order_item_id, issuance_ordinal), payment_bindings (order_id, payment_completed_at, stripe_receipt_url) and notification_requests (source_order_id, notification_type, state)) with no PUBLIC, other role, sequence, ALL, grant option, INSERT, DELETE, TRUNCATE, DDL or REVOKE, never names goods_order_items (UCR-030-003 is undecided), and follows 0012_review_case_api_grants in the journal",
+        "The live table, column and any-column privileges of the four runtime roles and PUBLIC on the eight tables equal the plan with no difference; the column ACLs are exactly the 0011 INSERT columns plus the 0013 UPDATE and SELECT columns, none grantable; the table ACLs name app_migrator and app_api_runtime table-level SELECT (the 0011 tables) only; checkout_attempts, entry_tickets, payment_bindings and notification_requests have no table-level privilege for anybody; nobody has DELETE or TRUNCATE; goods_order_items has no UPDATE for any role",
+        "The ACL entries of every other app table, column and sequence are identical before and after 0013; the catalog after 0013 equals the 0010 required catalog fixture exactly (0013 holds no DDL)"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-SEC-DB-001-011",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "SEC-DB-001",
+        "SEC-DB-002",
+        "SEC-DB-003",
+        "DB-ORD-001",
+        "DB-FK-004",
+        "SPEC-100-53",
+        "SPEC-180-22.2",
+        "TST-GEN-004"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database; the migrations up to and including 0012 applied by app_migrator from a temporary copy of the repository migrations (ACLs snapshotted), then the 0013 file applied with runMigrations from a second temporary copy (nothing later); the app_api_runtime, app_email_runtime and app_reconciliation_runtime pools connect over verified TLS with the test CA; the expected privileges are the hand-written constants of tests/harness/db/order-runtime-grants.ts and tests/harness/db/purchase-runtime-grants.ts, never read from the live database or the migration; synthetic rows only (an Entry order with an Allocation, Checkout Attempt, Payment Binding, Entry Ticket and Notification Request; a Goods order with its Order Item and Allocation); fails, never skips, without the settings",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [],
+      "expected_db_postconditions": [
+        "An app_api_runtime transaction runs SELECT ... FOR UPDATE, FOR NO KEY UPDATE, FOR SHARE and FOR KEY SHARE on orders, entry_sales_allocations and goods_sales_allocations, then UPDATE of state and terminal_at / released_at (CANCELED / RELEASED) with the transaction timestamp; confirmed_at and committed_at stay NULL; after ROLLBACK the administrator sees AWAITING_PAYMENT / HELD / HELD",
+        "app_api_runtime reads the granted columns of checkout_attempts, entry_tickets, payment_bindings and notification_requests and gets the seeded values",
+        "UPDATE of every ungranted column of the three updatable tables (every live column minus the granted ones, read from the catalog and asserted non-empty per table, id included; identity and generated columns use SET col = DEFAULT, the others SET col = col, with WHERE false so the 42501 is the plan-time privilege check), SELECT of each ungranted column (every live column of the four select-only tables minus the granted ones, read from the catalog and asserted non-empty per table) and SELECT * on the four select-only tables, a statement mixing granted and ungranted columns, UPDATE and FOR UPDATE / FOR NO KEY UPDATE on goods_order_items, and UPDATE, INSERT, FOR UPDATE and FOR NO KEY UPDATE on the four select-only tables are 42501",
+        "DELETE and TRUNCATE on all eight tables are 42501 for app_api_runtime and the row counts are unchanged; every SELECT, UPDATE, DELETE and TRUNCATE of app_email_runtime and app_reconciliation_runtime on the eight tables is 42501"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-INF-HLT-006-019",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "INF-HLT-006",
+        "SPEC-170-22-9",
+        "REL-DB-012",
+        "INF-RBK-002",
+        "DB-MIG-003"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database in UTC and READ COMMITTED; only the repository migrations up to 0012_review_case_api_grants applied (the build released before 0013); synthetic history committed under 0012 before 0013 runs (Business Profiles, a Role Assignment, an Entry Order with its line, an Entry Allocation, a Checkout Attempt, a Notification Request, an unresolved and a resolved Consistency Review Case); readiness evaluated from a temporary directory holding those migrations, with the fixed 0010 required catalog fixture (0011-0013 hold no DDL; asserted equal to the old live catalog); then 0013, and no later migration, applied by runMigrations from a temporary directory holding the migrations up to 0013",
+      "fixture_ids": [
+        "tests/fixtures/db/required-catalog-0010.json"
+      ],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "No business mutation"
+      ],
+      "expected_db_postconditions": [
+        "SPEC-170 section 22 item 8: every table keeps exactly its rows, ids and values after 0013; no table is added; app_api_runtime holds no Order UPDATE before 0013 and UPDATE on orders.state after it",
+        "Before and after 0013 the live catalog equals the 0010 fixture exactly (0013 holds no DDL and the required catalog records no ACL); after 0013 the journal has one row beyond the old set, and the old build is Ready with no failures for the setup, API and Reconciliation identities"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [
@@ -38377,6 +38488,689 @@
       ],
       "sensitivity_class": "synthetic",
       "critical": true
+    },
+    {
+      "test_case_id": "TC-PAY-CHK-008-001",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "PAY-CHK-008",
+        "REL-PAY-003",
+        "REL-RTY-001"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Stripe simulator double (tests/harness/providers/stripe-double.ts) behind the SDK Fetch HTTP client; fake timers with Date.now as the monotonic clock starting at 0; random fixed to 0.5 (SPEC-150 section 11 full jitter: waits 250/500/1000/2000 ms); first invocation 503 once, then normal; the caller mutates its own request object during the wait",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "status_5xx"
+      ],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "Result SUCCEEDED with invocations 2",
+        "The mutation of lineItems[0].unitAmount and expiresAt after the first invocation does not change the second invocation"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [
+        "every recorded request carries Idempotency-Key equal to the request key; no new key is created",
+        "both rawBody values are byte-identical",
+        "sessionsCreated is 1"
+      ],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-PAY-CHK-009-001",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "PAY-CHK-009",
+        "REL-PAY-003",
+        "REL-PAY-004",
+        "REL-GEN-008",
+        "REL-TMO-003",
+        "SPEC-170-50"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Stripe simulator double (tests/harness/providers/stripe-double.ts) behind the SDK Fetch HTTP client; fake timers with Date.now as the monotonic clock starting at 0; random fixed to 0.5 (SPEC-150 section 11 full jitter: waits 250/500/1000/2000 ms); first invocation creates the Session and the response is lost (hang until the deadline, and connection reset)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "accepted_then_response_lost",
+        "latency"
+      ],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "The double decides create-or-replay after a latency wait: two concurrent requests on the same key, the first delayed 100 ms, both SUCCEEDED with the same sessionId and sessionsCreated 1",
+        "Result SUCCEEDED with invocations 2 and the sessionId of the Session created by the first invocation"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [
+        "every recorded request carries Idempotency-Key equal to the request key; no new key is created",
+        "sessionsCreated is 1 (no second Session)",
+        "the second request is an idempotent replay with the same body"
+      ],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-TMO-003-001",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "REL-TMO-003",
+        "REL-PAY-004",
+        "DEV-REL-002",
+        "REL-GEN-008"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Stripe simulator double (tests/harness/providers/stripe-double.ts) behind the SDK Fetch HTTP client; fake timers with Date.now as the monotonic clock starting at 0; random fixed to 0.5 (SPEC-150 section 11 full jitter: waits 250/500/1000/2000 ms); every invocation never answers (abort honored, and abort ignored)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "stall_before_processing",
+        "abort_ignored"
+      ],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "Result UNKNOWN_RESULT, errorCode STRIPE_TIMEOUT, invocations 3 (starts 0/10250/20750, deadlines 10000/10000/9250)",
+        "Settles at or before t0+30000 and every transport signal is aborted"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [
+        "every recorded request carries Idempotency-Key equal to the request key; no new key is created",
+        "sessionsCreated is 0"
+      ],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-TMO-003-002",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "REL-TMO-003",
+        "DEV-REL-002"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Stripe simulator double; the injected monotonic clock is advanced past the 10 second deadline from beforeTransport before the success body arrives (no double latency fault); injected sleep",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "The late success is not accepted by that invocation; the second invocation replays and the result is SUCCEEDED with invocations 2"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [
+        "every recorded request carries Idempotency-Key equal to the request key; no new key is created",
+        "sessionsCreated is 1",
+        "second request is an idempotent replay"
+      ],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-TMO-003-003",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "REL-TMO-003",
+        "REL-RTY-001",
+        "DEV-REL-002"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Stripe simulator double behind the SDK Fetch HTTP client; the injected monotonic clock is advanced by the whole 10 second invocation deadline from beforeTransport (not a double latency fault) just before a 400 error response; for the no-response case, fake timers and a stall; a clock moved past the invocation deadline while the response is in flight, with a 200 truncated JSON body and a 200 Session with status expired; stalled_body 429 with Retry-After 40 and 503 with a logger",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "error_response",
+        "stall_before_processing",
+        "unparseable_error",
+        "malformed_success",
+        "stalled_body"
+      ],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "A fully received 200 whose body is {\"error\":true} that completes at the deadline is UNKNOWN_RESULT (STRIPE_INVALID_RESPONSE) with invocations 1, not re-sent as STRIPE_TIMEOUT",
+        "A received response that is invalid stays terminal even at the deadline: a 200 truncated JSON body or an expired Session arriving after the deadline is UNKNOWN_RESULT (STRIPE_INVALID_RESPONSE), invocations 1, and logs reliability.timeout.occurred once",
+        "A 429 or 503 whose body stalls past the deadline keeps its status classification (429: TEMPORARY_FAILURE STRIPE_RATE_LIMITED with 1 invocation; 503: UNKNOWN_RESULT STRIPE_SERVER_ERROR with 3) and logs reliability.timeout.occurred once per invocation",
+        "A 400 invalid_request_error that arrives exactly at the deadline is BLOCKED (STRIPE_REQUEST_REJECTED) with invocations 1 and no sleep: an answered error is classified by its status and type, not as a timeout",
+        "A 400 idempotency_error that arrives exactly at the deadline is UNKNOWN_RESULT (STRIPE_IDEMPOTENCY_MISMATCH) with invocations 1",
+        "A request that gets no response is still UNKNOWN_RESULT (STRIPE_TIMEOUT) with invocations 3 (regression)"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [
+        "transport call count equals the recorded request count equals the invocation count",
+        "sessionsCreated is 0"
+      ],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-PAY-003-001",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "REL-PAY-003",
+        "REL-PAY-004",
+        "REL-GEN-008",
+        "REL-TMO-003"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Stripe simulator double (tests/harness/providers/stripe-double.ts) behind the SDK Fetch HTTP client; fake timers with Date.now as the monotonic clock starting at 0; random fixed to 0.5 (SPEC-150 section 11 full jitter: waits 250/500/1000/2000 ms); each fault fires on every invocation",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "timeout_before_send",
+        "connection_reset_before_processing",
+        "status_5xx",
+        "status_408",
+        "status_409_in_use",
+        "unparseable_error"
+      ],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "Result UNKNOWN_RESULT with errorCode STRIPE_TIMEOUT / STRIPE_CONNECTION_ERROR / STRIPE_SERVER_ERROR / STRIPE_REQUEST_TIMEOUT / STRIPE_IDEMPOTENCY_IN_USE respectively",
+        "timeout_before_send records no request yet is still UNKNOWN_RESULT",
+        "A 503 whose body is not JSON, or is JSON without an error field, is classified by its received status: UNKNOWN_RESULT (STRIPE_SERVER_ERROR) after 5 invocations"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [
+        "every recorded request carries Idempotency-Key equal to the request key; no new key is created",
+        "sessionsCreated is 0"
+      ],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-PAY-003-002",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "REL-PAY-003",
+        "REL-RTY-006",
+        "REL-RTY-002",
+        "DEV-REL-003",
+        "SPEC-150-11"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Stripe simulator double (tests/harness/providers/stripe-double.ts) behind the SDK Fetch HTTP client; fake timers with Date.now as the monotonic clock starting at 0; random fixed to 0.5 (SPEC-150 section 11 full jitter: waits 250/500/1000/2000 ms)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "status_5xx",
+        "stall_before_processing"
+      ],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "Immediate 5xx: 5 invocations starting at 0/250/750/1750/3750 ms, UNKNOWN_RESULT",
+        "All-timeout: 3 invocations 0-10000, 10250-20250, 20750-30000 with deadline 9250, no later invocation",
+        "random 0 and just below 1 give waits 0 and the caps 500/1000/2000/4000; never more than 5 invocations"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [
+        "every recorded request carries Idempotency-Key equal to the request key; no new key is created",
+        "transport call count equals the invocation count"
+      ],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-RTY-008-001",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "REL-RTY-008",
+        "REL-RTY-001"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Stripe simulator double (tests/harness/providers/stripe-double.ts) behind the SDK Fetch HTTP client; fake timers with Date.now as the monotonic clock starting at 0; random fixed to 0.5 (SPEC-150 section 11 full jitter: waits 250/500/1000/2000 ms); 429 on every invocation with Retry-After absent, 3, 1, 40, 1000000, 40 with surrounding spaces, HTTP-dates 3 s and 40 s after a synthetic response Date header, an HTTP-date 3 s after the epoch with no Date header, RFC 850 and asctime dates (including a space-padded day and a two-digit year 94 against a 2026 Date), and the malformed values soon, -5, 1.5, an HTTP-date without GMT, 31 Feb and hour 25; error_response 400 with code rate_limit on every invocation; unparseable_error 429 with a text body and Retry-After 3, and with an empty body and Retry-After 40; a logger whose retry.attempted line advances the clock 1500 ms when the retry is due at 29000 ms; a clock that loses the budget between the invocation start and fetch; a clock that loses the budget between computing the invocation deadline and starting the invocation; stalled_body 429 with Retry-After 40; unparseable_error 429 with JSON but no error field and Retry-After 40; a logger whose retry.scheduled line advances the clock 2000 ms after Retry-After 29",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "rate_limited_429",
+        "error_response",
+        "unparseable_error",
+        "stalled_body"
+      ],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "Without a response Date header an HTTP-date Retry-After is measured against the wall clock when the headers arrived: with a 429 body that took 9 s, a date 25 s after the headers starts the retry at 25000, not 16000",
+        "Retry-After (an HTTP-date against the response Date, or delta-seconds) is anchored when the headers arrive: with a 429 body that took 9 s, a 25 s Retry-After starts the retry at 25000, not 34000, and the call SUCCEEDED with invocations 2",
+        "All 429: TEMPORARY_FAILURE, errorCode STRIPE_RATE_LIMITED, 5 invocations",
+        "Waits are max(Retry-After seconds x 1000, backoff): starts 0/3000/6000/9000/12000 for Retry-After 3 and 0/1000/2000/3000/5000 for 1",
+        "An HTTP-date Retry-After is converted to a wait against the response Date header (or the wall clock when absent): 3 s after Date gives starts 0/3000/6000/9000/12000; 3 s after the epoch with no Date header gives 0/3000/3500/4500/6500 (backoff alone once the date has passed); 40 s after Date exceeds the budget: 1 invocation, TEMPORARY_FAILURE",
+        "All three HTTP-date forms (IMF-fixdate, RFC 850, asctime, with surrounding spaces or a space-padded day) are accepted: 3 s after Date gives starts 0/3000/6000/9000/12000; RFC 850 40 s ahead exceeds the budget: 1 invocation",
+        "An RFC 850 two-digit year more than 50 years ahead of the Date year is read as the past century (94 against 2026 is 1994): the backoff alone applies",
+        "A Retry-After that is neither delta-seconds nor a valid HTTP-date (soon, -5, 1.5, a date without GMT, 31 Feb, hour 25) is ignored: starts 0/250/750/1750/3750",
+        "Retry-After 40 exceeds the 30 second budget: 1 invocation, TEMPORARY_FAILURE",
+        "A 400 whose error code is rate_limit is NOT_ACCEPTED like a 429: retried at 0/250/750/1750/3750 ms, ending TEMPORARY_FAILURE (STRIPE_RATE_LIMITED) with invocations 5",
+        "Retry-After 1000000 and \" 40 \" (surrounding spaces) also exceed the budget: 1 invocation, TEMPORARY_FAILURE (STRIPE_RATE_LIMITED), one recorded request",
+        "A 429 whose body is not JSON is still classified by its received status and Retry-After: Retry-After 3 gives starts 0/3000/6000/9000/12000 and TEMPORARY_FAILURE (STRIPE_RATE_LIMITED); an empty body with Retry-After 40 ends after 1 invocation",
+        "retry.attempted is logged only after the retry has been handed to the transport: with a 1500 ms log at 29000 ms the second call is already made (2 invocations, 2 transport calls) and no third starts",
+        "The budget is checked right before fetch: when it is gone after SDK preparation nothing is sent and no retry.attempted is logged (1 invocation, 1 transport call, TEMPORARY_FAILURE)",
+        "The invocation deadline is absolute: when the clock moves past the budget between computing it and starting the invocation, nothing is sent and no retry.attempted is logged (1 invocation, 1 transport call, TEMPORARY_FAILURE)",
+        "A 429 whose body stalls after its headers, or whose JSON has no error field, still uses its received status and Retry-After 40: 1 invocation, TEMPORARY_FAILURE (STRIPE_RATE_LIMITED)",
+        "The wait is re-checked against the budget after the retry.scheduled log: when logging leaves too little budget, no sleep starts (1 invocation, no sleeps, TEMPORARY_FAILURE)",
+        "If the clock read at the top of the loop after a sleep leaves under 1 ms of budget, no further invocation is sent: transport calls = recorded requests = invocations, reliability.retry.attempted count = invocations - 1, TEMPORARY_FAILURE"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [
+        "every recorded request carries Idempotency-Key equal to the request key; no new key is created",
+        "sessionsCreated is 0"
+      ],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-GEN-008-001",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "REL-GEN-008",
+        "REL-PAY-004",
+        "PAY-CHK-009"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Stripe simulator double (tests/harness/providers/stripe-double.ts) behind the SDK Fetch HTTP client; fake timers with Date.now as the monotonic clock starting at 0; random fixed to 0.5 (SPEC-150 section 11 full jitter: waits 250/500/1000/2000 ms); first invocation times out; then 429 always, or a definitive 400",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "stall_before_processing",
+        "rate_limited_429",
+        "definitive_4xx"
+      ],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "After a timeout, 429 on the rest ends UNKNOWN_RESULT (never TEMPORARY_FAILURE)",
+        "After a timeout, a definitive 400 ends UNKNOWN_RESULT after 2 invocations (OI-4)"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [
+        "every recorded request carries Idempotency-Key equal to the request key; no new key is created",
+        "sessionsCreated is 0"
+      ],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-RTY-001-001",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "REL-RTY-001",
+        "PAY-CHK-009",
+        "REL-PAY-004"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Stripe simulator double (tests/harness/providers/stripe-double.ts) behind the SDK Fetch HTTP client; fake timers with Date.now as the monotonic clock starting at 0; random fixed to 0.5 (SPEC-150 section 11 full jitter: waits 250/500/1000/2000 ms); a first-invocation 400/401/402/403/404; the same key seeded with a different payload; error_response 404 with type idempotency_error; error_response 409 idempotency_error without a code and with code idempotency_key_in_use; unparseable_error 400 / 404 / 401 whose JSON error object has no type, only a message, or an unknown type",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "definitive_4xx",
+        "error_response",
+        "unparseable_error"
+      ],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "BLOCKED with invocations 1 and errorCode STRIPE_AUTHENTICATION_FAILED for 401/403, STRIPE_REQUEST_REJECTED otherwise, only when the error type is a known Stripe type (invalid_request_error, card_error)",
+        "A 4xx whose error object has no known Stripe type (missing, message only, or unknown) cannot be told apart from an idempotency_error: UNKNOWN_RESULT (STRIPE_INVALID_RESPONSE), not BLOCKED, invocations 1",
+        "A same-key different-payload 400 idempotency_error ends UNKNOWN_RESULT (STRIPE_IDEMPOTENCY_MISMATCH) with invocations 1; no retry",
+        "A 404 whose error type is idempotency_error ends UNKNOWN_RESULT (STRIPE_IDEMPOTENCY_MISMATCH) with invocations 1; no retry",
+        "A 409 idempotency_error is retried only with code idempotency_key_in_use (UNKNOWN_RESULT, STRIPE_IDEMPOTENCY_IN_USE, invocations 5); without that code it is a mismatch: UNKNOWN_RESULT (STRIPE_IDEMPOTENCY_MISMATCH), invocations 1"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [
+        "every recorded request carries Idempotency-Key equal to the request key; no new key is created",
+        "sessionsCreated stays 0 for 4xx and stays at the one seeded Session for the idempotency mismatch"
+      ],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-GEN-008-002",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "REL-GEN-008",
+        "DEV-REL-005"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Stripe simulator double (tests/harness/providers/stripe-double.ts) behind the SDK Fetch HTTP client; fake timers with Date.now as the monotonic clock starting at 0; random fixed to 0.5 (SPEC-150 section 11 full jitter: waits 250/500/1000/2000 ms); 200 bodies with an invalid id, url, created, expires_at, amount_total, currency or livemode; a mode mismatch both ways; 200 bodies whose object is not checkout.session (or missing), mode is not payment (or missing), status is expired / complete / null, expires_at is not after created, or url holds a control character, newline or tab; a 400 and a 404 whose body is not a Stripe JSON error, a 400 whose body is {}, and a 200 whose body is truncated JSON",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "malformed_success",
+        "unparseable_error"
+      ],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "A 200 whose body is {\"error\":true} (the SDK fails with a plain TypeError) is UNKNOWN_RESULT (STRIPE_INVALID_RESPONSE) with invocations 1",
+        "A 400 whose error is a string (the SDK's OAuth path) is UNKNOWN_RESULT (STRIPE_INVALID_RESPONSE), not BLOCKED; a 200 whose body is an error object (idempotency_key_in_use or invalid_request_error) is UNKNOWN_RESULT (STRIPE_INVALID_RESPONSE) on the first invocation; a Session url the URL parser would repair (no slashes, surrounding spaces, an empty authority, a backslash) is UNKNOWN_RESULT (STRIPE_INVALID_RESPONSE)",
+        "A 200 whose JSON body is a scalar (true, 1, a string, null) is UNKNOWN_RESULT (STRIPE_INVALID_RESPONSE) with invocations 1 and no unhandled rejection; a 503 with a scalar body keeps its status classification (UNKNOWN_RESULT, STRIPE_SERVER_ERROR, invocations 5) without one",
+        "A 400 or 404 whose body is not a Stripe JSON error (including JSON without an error field) cannot be told apart from an idempotency_error: UNKNOWN_RESULT (STRIPE_INVALID_RESPONSE), not BLOCKED, invocations 1",
+        "A 200 whose body is fully received but is not valid JSON is UNKNOWN_RESULT (STRIPE_INVALID_RESPONSE), invocations 1 (not retried as a connection error)",
+        "Every malformed body is UNKNOWN_RESULT with errorCode STRIPE_INVALID_RESPONSE and invocations 1 (no retry)",
+        "livemode that does not match the expected mode is STRIPE_MODE_MISMATCH",
+        "A 200 that is not an open payment Checkout Session (object, mode, status), whose expires_at is not after created, or whose url has a control character is UNKNOWN_RESULT (STRIPE_INVALID_RESPONSE) with invocations 1 and one recorded request"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [
+        "every recorded request carries Idempotency-Key equal to the request key; no new key is created",
+        "transport call count is 1"
+      ],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-RTY-006-001",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "REL-RTY-006",
+        "DEV-REL-004",
+        "TST-REL-001",
+        "TST-REL-002"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Stripe simulator double (tests/harness/providers/stripe-double.ts) behind the SDK Fetch HTTP client; fake timers with Date.now as the monotonic clock starting at 0; random fixed to 0.5 (SPEC-150 section 11 full jitter: waits 250/500/1000/2000 ms); 500 and 409 carrying Stripe-Should-Retry: true on every invocation; the harness rejectAfterRecord option returns a Node-style transport error carrying code ECONNRESET or EPIPE after the request is recorded (no double fault point); a logger sink",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "status_5xx",
+        "status_409_in_use",
+        "unparseable_error",
+        "stalled_body"
+      ],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "A 307 or 308 whose body is an idempotency_error with code idempotency_key_in_use is UNKNOWN_RESULT (STRIPE_INVALID_RESPONSE) on the first invocation: the received redirect is decided before the error the SDK builds from its body",
+        "A 307 or 308 whose body stalls past the deadline or is cut off mid-read is UNKNOWN_RESULT (STRIPE_INVALID_RESPONSE) after one invocation and one recorded request, never re-sent as a timeout or connection error; the stalled case logs reliability.timeout.occurred once",
+        "A 307 or 308 is not followed (the transport receives redirect: manual) and, even with a Session-shaped body, is UNKNOWN_RESULT (STRIPE_INVALID_RESPONSE) with invocations 1, never SUCCEEDED",
+        "Transport call count equals the result invocations (5 for 5xx/409): the SDK adds no hidden retry (maxNetworkRetries 0)",
+        "A Node-style ECONNRESET or EPIPE transport error after the request is recorded is not re-sent by the SDK (transport calls = recorded requests = invocations) and ends as UNKNOWN_RESULT / STRIPE_CONNECTION_ERROR"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [
+        "every recorded request carries Idempotency-Key equal to the request key; no new key is created",
+        "recorded request count equals the invocation count"
+      ],
+      "expected_observability": [
+        "payment.checkout.provider_call count equals the invocation count and attempt_number is 1..n"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-RTY-006-003",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "REL-RTY-006",
+        "DEV-REL-004",
+        "TST-REL-001"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "createStripeLookup(...).checkout(id) and .refund(id) and the checkout creator, each given an injected transport (no double fault point): the transport rejects with a Node-style error whose code is ECONNRESET or EPIPE, or throws it synchronously without returning a Promise, or rejects with name AbortError; real timers, instant injected sleep",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "Lookup checkout(id) and refund(id): one transport call and TEMPORARY_FAILURE for ECONNRESET and for EPIPE (the SDK adds no hidden re-send)",
+        "Checkout, synchronous throw with code ECONNRESET / EPIPE: transport calls equal result.invocations and the result is UNKNOWN_RESULT / STRIPE_CONNECTION_ERROR",
+        "Checkout, transport rejects with an AbortError: UNKNOWN_RESULT / STRIPE_TIMEOUT (the SDK normalizeAbortError path is preserved)"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [
+        "transport call count equals the invocation count (lookup: 1)"
+      ],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-SEC-PAY-003-001",
+      "level": "Security",
+      "suite": "security",
+      "upstream_rule_ids": [
+        "SEC-PAY-003",
+        "PAY-ORD-005",
+        "PAY-ORD-007",
+        "PAY-CHK-008",
+        "TST-PAY-001",
+        "SPEC-070-8",
+        "SPEC-070-10"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Stripe simulator double; two line items (3000 JPY x 2, 1500 JPY x 1)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "The form carries adaptive_pricing[enabled]=false so Stripe never charges a buyer in a currency other than the Order Snapshot currency",
+        "Result SUCCEEDED with currency JPY, amountTotal 7500, livemode false, invocations 1",
+        "The form key set equals the allow list exactly: mode=payment, allowed_payment_method_types[0]=card, line_items price_data (lower-case currency, unit_amount, quantity, product name), expires_at, success_url, cancel_url, client_reference_id, metadata[order_ref], metadata[checkout_attempt_ref]; no customer_email, promotion code or discount"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [
+        "every recorded request carries Idempotency-Key equal to the request key; no new key is created",
+        "Idempotency-Key header equals the request key",
+        "the test-mode Authorization is used"
+      ],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-SEC-PAY-003-002",
+      "level": "Security",
+      "suite": "security",
+      "upstream_rule_ids": [
+        "SEC-PAY-003",
+        "PAY-ORD-005",
+        "PAY-ORD-006",
+        "PAY-ORD-007"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Stripe simulator double; invalid request table (non-integer / negative / overflowing amounts, bad quantity, currency, line item count, name, UUIDs, key, expiresAt, URLs including success / cancel URLs containing CRLF, tab or newline, extra properties) and the accepted boundary values",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "A businessCauseRef that is not a UUID string (a non-UUID, null, a number, a trailing newline) is BLOCKED INPUT_INVALID with no transport call; a valid one is accepted and never reaches the Stripe form",
+        "A lone UTF-16 surrogate in a line item name, successUrl or cancelUrl is BLOCKED INPUT_INVALID with invocations 0 and no transport call",
+        "Every invalid request is BLOCKED with errorCode INPUT_INVALID and invocations 0; no exception escapes",
+        "Boundary values (zero amount, 250-character name, 100 items, 255-character key, upper-case UUID, loopback http in test mode) are accepted"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [
+        "every recorded request carries Idempotency-Key equal to the request key; no new key is created",
+        "the double records 0 requests and creates 0 Sessions for invalid input"
+      ],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-PAY-002-001",
+      "level": "Security",
+      "suite": "security",
+      "upstream_rule_ids": [
+        "OBS-PAY-002",
+        "OBS-LOG-004",
+        "PAY-SEC-001",
+        "SPEC-160-11",
+        "OBS-COR-004",
+        "SPEC-160-10",
+        "SPEC-160-22"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Stripe simulator double (tests/harness/providers/stripe-double.ts) behind the SDK Fetch HTTP client; fake timers with Date.now as the monotonic clock starting at 0; random fixed to 0.5 (SPEC-150 section 11 full jitter: waits 250/500/1000/2000 ms); createLogger with an array sink; fault messages embed the idempotency key, the secret and the URLs",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "status_5xx",
+        "stall_before_processing",
+        "definitive_4xx"
+      ],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "A businessCauseRef (the Order purchase_cause_key) is logged as business_cause_ref, in lower case, on every provider event including reliability.retry.scheduled, reliability.retry.attempted, reliability.timeout.occurred and reliability.retry.exhausted; without one, retry.scheduled records business_cause_ref as null",
+        "A logger that throws never changes the classification",
+        "An upper-case attemptRef is logged as a lower-case target_ref"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [
+        "every recorded request carries Idempotency-Key equal to the request key; no new key is created",
+        "no Stripe error message reaches a log"
+      ],
+      "expected_observability": [
+        "payment.checkout.provider_call once per invocation with attempt_number, is_retry, failure_class, error_code, duration_ms, target_type CHECKOUT_ATTEMPT and target_ref = attemptRef",
+        "reliability.retry.scheduled, reliability.retry.attempted, reliability.timeout.occurred and reliability.retry.exhausted are emitted as specified",
+        "No log line contains the idempotency key, the Stripe secret, the success/cancel URL, the Checkout URL, the Session ID, a product name or a Stripe error message; provider_idempotency_fp is absent"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-RTY-006-002",
+      "level": "Integration",
+      "suite": "integration",
+      "upstream_rule_ids": [
+        "REL-RTY-006",
+        "PAY-CHK-008",
+        "PAY-CHK-009",
+        "REL-PAY-003",
+        "TST-REL-002"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Production factory with its default fetch transport and the SDK Fetch HTTP client against a real node:http server on 127.0.0.1:0 running the Stripe double; first response is a socket destroy after the Session was created; random 0",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "accepted_then_response_lost",
+        "unparseable_error"
+      ],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "Over real HTTP a 421 is not re-sent by fetch: one recorded request, no Session created, UNKNOWN_RESULT (STRIPE_INVALID_RESPONSE) with invocations 1",
+        "Over real HTTP a 307 pointing back at the same endpoint is not followed: one recorded request, no Session created, UNKNOWN_RESULT (STRIPE_INVALID_RESPONSE) with invocations 1",
+        "Result SUCCEEDED with invocations 2 and the Session created by the first request"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [
+        "every recorded request carries Idempotency-Key equal to the request key; no new key is created",
+        "the server received 2 requests with identical idempotency-key headers and byte-identical bodies",
+        "stripe-version header present",
+        "sessionsCreated is 1"
+      ],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-INF-PRV-002-001",
+      "level": "Provider Contract Smoke",
+      "suite": "provider-contract",
+      "upstream_rule_ids": [
+        "INF-PRV-002",
+        "TST-PRV-003",
+        "PAY-CHK-008",
+        "PAY-CHK-009",
+        "SPEC-070-11"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Manual G9 run with PROVIDER_CONTRACT_STRIPE_SECRET_KEY set to a dedicated test-mode key (sk_test_); the test fails, never skips, when it is missing or not a test key; not part of the PR gates G1..G8 and not run in CI",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "A failed Session retrieve is reported with a fixed message, never the SDK message; the retrieved Session does not have adaptive_pricing enabled",
+        "The changed-params assertion receives only kind, errorCode and invocations, so a wrongly accepted change never prints the Session ID or URL",
+        "Session IDs are compared as a boolean so a contract failure never prints them",
+        "A test-mode Session is created (SUCCEEDED, livemode false, amountTotal 1000, currency JPY)",
+        "The created Session, retrieved from Stripe, resolves payment_method_types to exactly [\"card\"]",
+        "The same key and request replays the same sessionId",
+        "The same key with a different expiresAt is UNKNOWN_RESULT (STRIPE_IDEMPOTENCY_MISMATCH)",
+        "A 29 minute expires_at outcome is recorded in the test output (OI-3), never failed"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [
+        "a replay returns the same Session; the same key with different params is rejected as idempotency_error"
+      ],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
     },
     {
       "test_case_id": "TC-DB-GDS-003-002",
