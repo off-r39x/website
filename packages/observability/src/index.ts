@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { OPERATION_CLASS_ASSIGNMENT } from "@off-r39x/security";
 import { z } from "zod";
 
 export const EVENT_NAMES = [
@@ -148,7 +149,6 @@ const NON_HTTP_OPERATION_KEYS: ReadonlySet<string> = new Set([
   "RECOVERY.ADMIN_BOOTSTRAP",
   "PROVISION.INITIAL_DATA_SEED",
 ]);
-const apiOperationId = /^API-[A-Z0-9]+(-[A-Z0-9]+)*$/;
 const canonicalUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const safe = z.string().regex(/^[A-Za-z0-9_./:-]{1,128}$/);
 const optionalSafe = safe.nullable().optional();
@@ -318,11 +318,11 @@ export function createLogger(
         value.operation_id !== undefined &&
         FAIL_CLOSED_INTERNAL_KEYS.has(value.operation_id);
       if (value.event_name === FAIL_CLOSED_EVENT) {
-        // OBS-SEC-011: an API-* Operation ID or a section 9.1 internal key, never unknown or empty.
+        // OBS-SEC-011: a registered Operation ID (SPEC-110 / SPEC-120) or a section 9.1 internal key, never unknown or empty.
         if (
           value.operation_id &&
           !internalKey &&
-          !apiOperationId.test(value.operation_id) &&
+          !OPERATION_CLASS_ASSIGNMENT.has(value.operation_id) &&
           !NON_HTTP_OPERATION_KEYS.has(value.operation_id)
         )
           throw new Error("Invalid log record");
