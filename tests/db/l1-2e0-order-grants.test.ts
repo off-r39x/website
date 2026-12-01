@@ -11,6 +11,7 @@ import {
   aclSnapshot,
   expectedOrderColumnAcl,
   expectedOrderTableAclOthers,
+  liveUngrantedSelectColumns,
   ORDER_API_SELECT_COLUMNS,
   ORDER_API_UNGRANTED_SELECT_COLUMNS,
   ORDER_API_UNGRANTED_UPDATE_COLUMNS,
@@ -535,13 +536,19 @@ describe("TC-SEC-DB-001-011 app_api_runtime can release an Order and read the ow
     });
   });
 
-  it("TC-SEC-DB-001-011 every ungranted column is refused with 42501: UPDATE of the Order and Allocation columns the plan keeps back, SELECT of Stripe IDs, recipients, bodies and owners, and SELECT * on the four tables", async () => {
+  it("TC-SEC-DB-001-011 every ungranted column is refused with 42501: UPDATE of the Order and Allocation columns the plan keeps back, SELECT of every live column of the four tables that 0013 does not grant (catalog minus granted, non-empty per table), and SELECT * on the four tables", async () => {
     const pool = poolOf(API);
     for (const [table, columns] of Object.entries(ORDER_API_UNGRANTED_UPDATE_COLUMNS))
       for (const column of columns)
         await refused(pool, `UPDATE app.${table} SET ${column} = ${column} WHERE false`);
-    for (const [table, columns] of Object.entries(ORDER_API_UNGRANTED_SELECT_COLUMNS)) {
-      for (const column of columns) await refused(pool, `SELECT ${column} FROM app.${table}`);
+    // Every column the plan does not grant, taken from the live catalog (live columns minus the granted ones), not a sample.
+    const ungrantedSelect = await liveUngrantedSelectColumns(admin);
+    expect(Object.keys(ungrantedSelect).sort()).toEqual(
+      Object.keys(ORDER_API_SELECT_COLUMNS).sort(),
+    );
+    for (const [table, columns] of Object.entries(ungrantedSelect)) {
+      expect(columns.length, `${table}: ungranted columns`).toBeGreaterThan(0);
+      for (const column of columns) await refused(pool, `SELECT "${column}" FROM app.${table}`);
       await refused(pool, `SELECT * FROM app.${table}`);
     }
     // The granted columns do not make a mixed statement pass: one ungranted column anywhere is 42501.

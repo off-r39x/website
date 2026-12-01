@@ -27,8 +27,8 @@ import {
 import { installSyntheticDirectory, prepareFoundationDatabase } from "../harness/db/foundation.ts";
 import {
   expectedOrderColumnAcl,
+  liveUngrantedSelectColumns,
   ORDER_API_SELECT_COLUMNS,
-  ORDER_API_UNGRANTED_SELECT_COLUMNS,
 } from "../harness/db/order-runtime-grants.ts";
 import { columnAclEntries } from "../harness/db/purchase-runtime-grants.ts";
 
@@ -1732,6 +1732,7 @@ describe("TC-SEC-DB-001-006 no runtime role has any table-level privilege on the
   });
 
   it("TC-SEC-DB-001-006 the three runtime pools are refused SELECT 1, INSERT, UPDATE, DELETE and TRUNCATE on all three tables with 42501, except that app_api_runtime reads its four entry_tickets columns (SELECT * and every ungranted entry_tickets column stay 42501)", async () => {
+    const ungrantedSelect = await liveUngrantedSelectColumns(admin);
     for (const [role] of RUNTIME_SERVICES) {
       const pool = poolOf(role);
       for (const golden of GOLDEN_TABLES) {
@@ -1749,8 +1750,8 @@ describe("TC-SEC-DB-001-006 no runtime role has any table-level privilege on the
           ...(granted.length > 0
             ? [
                 `SELECT * FROM app.${golden.table}`,
-                ...(ORDER_API_UNGRANTED_SELECT_COLUMNS[golden.table] ?? []).map(
-                  (name) => `SELECT ${name} FROM app.${golden.table}`,
+                ...(ungrantedSelect[golden.table] ?? []).map(
+                  (name) => `SELECT "${name}" FROM app.${golden.table}`,
                 ),
               ]
             : [`SELECT 1 FROM app.${golden.table}`]),

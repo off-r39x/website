@@ -27,8 +27,8 @@ import {
 } from "../harness/db/cross-functional-golden.ts";
 import { installSyntheticDirectory, prepareFoundationDatabase } from "../harness/db/foundation.ts";
 import {
+  liveUngrantedSelectColumns,
   ORDER_API_SELECT_COLUMNS,
-  ORDER_API_UNGRANTED_SELECT_COLUMNS,
 } from "../harness/db/order-runtime-grants.ts";
 
 // PR-L1-1c C1: the two cross-functional tables of migration 0010 (app.notification_requests and
@@ -1559,7 +1559,7 @@ describe("TC-DB-FK-002-007 the cross-functional foreign keys restrict deletes an
 
 // PR-L2-1d: migration 0012 opens the Case table to app_api_runtime by column privileges only (TC-SEC-DB-001-009 checks
 // them one by one). What this block keeps is that nothing else opened the two 0010 tables: no table-level privilege for
-// anybody, nothing for the other roles and PUBLIC, notification_requests closed to every runtime role, and the column
+// anybody, nothing for the other roles and PUBLIC, notification_requests open to app_api_runtime only through the three 0013 SELECT columns (closed to every other runtime role), and the column
 // ACL of the Case table is exactly the eight entries of 0012 (hand-written below).
 const API_CASE_COLUMN_ACL = [
   "consistency_review_cases.auth_subject:app_api_runtime:INSERT:false",
@@ -1652,6 +1652,7 @@ describe("TC-SEC-DB-001-007 no runtime role has a table-level privilege on the t
   });
 
   it("TC-SEC-DB-001-007 the three runtime pools are refused SELECT 1, INSERT, UPDATE, DELETE and TRUNCATE on both tables with 42501, except that app_api_runtime keeps its 0012 column privileges on the Case table and reads its three 0013 notification_requests columns (SELECT * and every ungranted notification_requests column stay 42501; UPDATE, DELETE and TRUNCATE stay refused)", async () => {
+    const ungrantedSelect = await liveUngrantedSelectColumns(admin);
     for (const [role] of RUNTIME_SERVICES) {
       const pool = poolOf(role);
       for (const golden of GOLDEN_TABLES) {
@@ -1673,8 +1674,8 @@ describe("TC-SEC-DB-001-007 no runtime role has a table-level privilege on the t
                 ...(granted.length > 0
                   ? [
                       `SELECT * FROM app.${golden.table}`,
-                      ...(ORDER_API_UNGRANTED_SELECT_COLUMNS[golden.table] ?? []).map(
-                        (name) => `SELECT ${name} FROM app.${golden.table}`,
+                      ...(ungrantedSelect[golden.table] ?? []).map(
+                        (name) => `SELECT "${name}" FROM app.${golden.table}`,
                       ),
                     ]
                   : [`SELECT 1 FROM app.${golden.table}`]),

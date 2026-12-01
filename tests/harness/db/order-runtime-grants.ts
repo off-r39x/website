@@ -94,6 +94,35 @@ export const ORDER_API_UNGRANTED_SELECT_COLUMNS: Readonly<Record<string, readonl
   ],
 };
 
+/**
+ * Every column of the four select-only tables that 0013 does not grant for SELECT, read from the live catalog (pg_attribute,
+ * live columns minus the hand-written ORDER_API_SELECT_COLUMNS): the set a SELECT must be refused on (42501). Each table
+ * must yield at least one column, so an empty catalog read cannot make the refusal checks vacuous.
+ */
+export async function liveUngrantedSelectColumns(
+  client: Queryable,
+): Promise<Record<string, string[]>> {
+  const tables = Object.keys(ORDER_API_SELECT_COLUMNS);
+  const rows = (
+    await client.query(
+      `SELECT c.relname::text AS table_name, a.attname::text AS column_name
+         FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+         JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
+        WHERE n.nspname = 'app' AND c.relname::text = ANY($1::text[]) ORDER BY c.relname, a.attnum`,
+      [tables],
+    )
+  ).rows as { table_name: string; column_name: string }[];
+  const result: Record<string, string[]> = {};
+  for (const table of tables) {
+    const granted = ORDER_API_SELECT_COLUMNS[table] ?? [];
+    const live = rows.filter((row) => row.table_name === table).map((row) => row.column_name);
+    for (const column of granted) expect(live, `${table}.${column} exists`).toContain(column);
+    result[table] = live.filter((column) => !granted.includes(column));
+    expect(result[table]?.length, `${table}: ungranted columns found`).toBeGreaterThan(0);
+  }
+  return result;
+}
+
 const hasTableSelect = (table: string) =>
   (PURCHASE_API_SELECT_TABLES as readonly string[]).includes(table);
 const inMap = (map: Readonly<Record<string, readonly string[]>>, table: string, column: string) =>
@@ -250,13 +279,14 @@ type PoolLike = { query(text: string): Promise<unknown> };
  * - app_api_runtime on a table with table-level SELECT: SELECT succeeds; UPDATE of a column that is not granted, DELETE,
  *   TRUNCATE and an INSERT naming an ungranted column are refused;
  * - app_api_runtime on a select-only table (column grants only): the granted columns read; `SELECT *` (a partial column
- *   grant lets `SELECT 1` through, so `SELECT *` is used only here), a SELECT naming each ungranted column, INSERT,
+ *   grant lets `SELECT 1` through, so `SELECT *` is used only here), a SELECT naming each ungranted column (`ungrantedSelect`, from liveUngrantedSelectColumns), INSERT,
  *   UPDATE, DELETE and TRUNCATE are refused.
  * `updateColumn` must be a column 0013 does not open for UPDATE.
  */
 export async function expectOrderRuntimePoolBehavior(
   poolOf: (role: string) => PoolLike,
   tables: readonly { table: string; updateColumn: string }[],
+  ungrantedSelect: Readonly<Record<string, readonly string[]>>,
 ): Promise<void> {
   for (const [role] of RUNTIME_ROLE_SERVICES) {
     const pool = poolOf(role);
@@ -279,8 +309,8 @@ export async function expectOrderRuntimePoolBehavior(
           : columnSelect.length > 0
             ? [
                 `SELECT * FROM app.${table}`,
-                ...(ORDER_API_UNGRANTED_SELECT_COLUMNS[table] ?? []).map(
-                  (column) => `SELECT ${column} FROM app.${table}`,
+                ...(ungrantedSelect[table] ?? []).map(
+                  (column) => `SELECT "${column}" FROM app.${table}`,
                 ),
               ]
             : [`SELECT 1 FROM app.${table}`]),

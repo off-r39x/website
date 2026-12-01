@@ -25,6 +25,7 @@ import {
   expectedOrderColumnAcl,
   expectedOrderTableAclOthers,
   expectOrderRuntimePoolBehavior,
+  liveUngrantedSelectColumns,
   orderPrivilegeMismatches,
 } from "../harness/db/order-runtime-grants.ts";
 import {
@@ -1202,6 +1203,7 @@ describe("TC-SEC-DB-001-005 app_api_runtime has the 0011 grants plus the 0013 co
     await expectOrderRuntimePoolBehavior(
       (role) => poolOf(role as RuntimeRole),
       GOLDEN_TABLES.map((g) => ({ table: g.table, updateColumn: g.columns[1]?.[0] as string })),
+      await liveUngrantedSelectColumns(admin),
     );
     // Positive control: the granted columns alone pass the privilege check and stop at the first NOT NULL (23502).
     for (const table of names.filter((name) => name in PURCHASE_API_INSERT_COLUMNS))

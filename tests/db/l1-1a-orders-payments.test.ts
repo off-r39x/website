@@ -9,6 +9,7 @@ import {
   expectedOrderColumnAcl,
   expectedOrderTableAclOthers,
   expectOrderRuntimePoolBehavior,
+  liveUngrantedSelectColumns,
   orderPrivilegeMismatches,
 } from "../harness/db/order-runtime-grants.ts";
 import {
@@ -2200,7 +2201,7 @@ describe("TC-DB-FK-002-003 the Order / payment foreign keys restrict deletes and
 // PR-L1-2c0 (0011) and PR-L1-2e-0 (0013) grant these privileges to app_api_runtime; the expectation changes with the
 // grant, not with the implementation. The expected sets are the hand-written ones of
 // tests/harness/db/order-runtime-grants.ts (0011 + 0013) and purchase-runtime-grants.ts (0011), never read from the
-// live database. checkout_attempts, payment_bindings, webhook_receipts and refund_records stay closed to every runtime role.
+// live database. 0013 grants app_api_runtime column-level SELECT on checkout_attempts and payment_bindings only (no table-level SELECT); webhook_receipts and refund_records, and every other role, stay closed.
 describe("TC-SEC-DB-001-003 app_api_runtime has the 0011 grants plus the 0013 column UPDATE (orders, entry_sales_allocations) and column SELECT (checkout_attempts, payment_bindings) and nothing else; the other runtime roles and PUBLIC have no privilege on the seven Order / payment tables (SEC-DB-001..003, real PostgreSQL 17)", () => {
   const tables = GOLDEN_TABLES.map((g) => ({
     table: g.table,
@@ -2237,6 +2238,7 @@ describe("TC-SEC-DB-001-003 app_api_runtime has the 0011 grants plus the 0013 co
     await expectOrderRuntimePoolBehavior(
       (role) => poolOf(role as RuntimeRole),
       GOLDEN_TABLES.map((g) => ({ table: g.table, updateColumn: g.columns[1]?.[0] as string })),
+      await liveUngrantedSelectColumns(admin),
     );
     // Positive control: the granted columns alone pass the privilege check and stop at the first NOT NULL (23502).
     for (const table of names.filter((name) => name in PURCHASE_API_INSERT_COLUMNS))
