@@ -51,6 +51,7 @@ pnpm validate:migrations         # static review aid, not a real PG17 migration 
 pnpm test:unit                   # Vitest unit AND security projects, Node environment
 pnpm test:backend                # foundation tests, real PG17 and TEST_DATABASE_URL/TEST_DATABASE_CA required; real Redis via TEST_REDIS_URL (fails, never skips, when unset)
 pnpm build:backend               # bundles all three server processes without runtime Secrets
+pnpm test:provider-contract      # G9, manual only (not in CI): needs PROVIDER_CONTRACT_STRIPE_SECRET_KEY (sk_test_...); fails if absent
 pnpm test:e2e                    # Playwright UI-mock suite; builds apps/web/dist and serves it itself
 APP_ENV=development pnpm build:mock   # UI-mock build (APP_ENV is required); standard non-mock command is pnpm build
 pnpm secret-scan --require-build # run after build to require and inspect build output

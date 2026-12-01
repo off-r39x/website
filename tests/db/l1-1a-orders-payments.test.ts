@@ -6,6 +6,13 @@ import { migrationIdentities } from "../../packages/db/src/migrations.ts";
 import { catalogQuery, requiredCatalog } from "../../packages/db/src/schema-contract.ts";
 import { installSyntheticDirectory, prepareFoundationDatabase } from "../harness/db/foundation.ts";
 import {
+  expectedOrderColumnAcl,
+  expectedOrderTableAclOthers,
+  expectOrderRuntimePoolBehavior,
+  liveUngrantedSelectColumns,
+  orderPrivilegeMismatches,
+} from "../harness/db/order-runtime-grants.ts";
+import {
   ACTIVE_BINDING_INDEX,
   CHECKOUT_ATTEMPTS,
   CHECKOUT_CREATION_RESULTS,
@@ -35,12 +42,8 @@ import {
 import {
   ALL_RUNTIME_ROLES,
   columnAclEntries,
-  expectedColumnAclEntries,
-  expectedTableAclOthers,
-  expectRuntimePoolBehavior,
   grantedInsertStatement,
   PURCHASE_API_INSERT_COLUMNS,
-  privilegeMismatches,
   tableAcl,
 } from "../harness/db/purchase-runtime-grants.ts";
 
@@ -2195,10 +2198,11 @@ describe("TC-DB-FK-002-003 the Order / payment foreign keys restrict deletes and
 
 // ---- TC-SEC-DB-001-003 --------------------------------------------------------------------------
 
-// PR-L1-2c0 (0011) grants these privileges to app_api_runtime; the expectation changes with the grant, not with the
-// implementation. The expected sets are the hand-written ones of tests/harness/db/purchase-runtime-grants.ts, never
-// read from the live database. checkout_attempts, payment_bindings, webhook_receipts and refund_records stay closed to every runtime role.
-describe("TC-SEC-DB-001-003 app_api_runtime has the 0011 grants on orders, order_items and entry_sales_allocations and nothing else; the other runtime roles and PUBLIC have no privilege on the seven Order / payment tables (SEC-DB-001..003, real PostgreSQL 17)", () => {
+// PR-L1-2c0 (0011) and PR-L1-2e-0 (0013) grant these privileges to app_api_runtime; the expectation changes with the
+// grant, not with the implementation. The expected sets are the hand-written ones of
+// tests/harness/db/order-runtime-grants.ts (0011 + 0013) and purchase-runtime-grants.ts (0011), never read from the
+// live database. 0013 grants app_api_runtime column-level SELECT on checkout_attempts and payment_bindings only (no table-level SELECT); webhook_receipts and refund_records, and every other role, stay closed.
+describe("TC-SEC-DB-001-003 app_api_runtime has the 0011 grants plus the 0013 column UPDATE (orders, entry_sales_allocations) and column SELECT (checkout_attempts, payment_bindings) and nothing else; the other runtime roles and PUBLIC have no privilege on the seven Order / payment tables (SEC-DB-001..003, real PostgreSQL 17)", () => {
   const tables = GOLDEN_TABLES.map((g) => ({
     table: g.table,
     columns: g.columns.map((column) => column[0]),
@@ -2207,15 +2211,15 @@ describe("TC-SEC-DB-001-003 app_api_runtime has the 0011 grants on orders, order
 
   it("TC-SEC-DB-001-003 has_table_privilege, has_any_column_privilege and has_column_privilege of the four runtime roles and PUBLIC equal the plan on every table and column (no difference)", async () => {
     expect(names.length).toBeGreaterThan(0);
-    expect(await privilegeMismatches(admin, tables)).toEqual([]);
+    expect(await orderPrivilegeMismatches(admin, tables)).toEqual([]);
   });
 
-  it("TC-SEC-DB-001-003 the column ACLs hold only the app_api_runtime INSERT columns of the plan, the table ACLs name app_migrator and the plan's SELECT grant only, and no role may use the seven identity sequences", async () => {
-    expect(await columnAclEntries(admin, names)).toEqual(expectedColumnAclEntries(names));
+  it("TC-SEC-DB-001-003 the column ACLs hold only the app_api_runtime INSERT, 0013 UPDATE and 0013 SELECT columns of the plan, the table ACLs name app_migrator and the plan's SELECT grant only, and no role may use the seven identity sequences", async () => {
+    expect(await columnAclEntries(admin, names)).toEqual(expectedOrderColumnAcl(names));
     for (const table of names) {
       const acl = await tableAcl(admin, table);
       expect(acl.ownerPresent, `${table}: owner ACL`).toBe(true);
-      expect(acl.others, table).toEqual(expectedTableAclOthers(table));
+      expect(acl.others, table).toEqual(expectedOrderTableAclOthers(table));
     }
     for (const sequence of ORDER_PAYMENT_SEQUENCES)
       for (const role of ALL_RUNTIME_ROLES)
@@ -2230,10 +2234,11 @@ describe("TC-SEC-DB-001-003 app_api_runtime has the 0011 grants on orders, order
         ).toBe(false);
   });
 
-  it("TC-SEC-DB-001-003 the runtime pools: SELECT succeeds only where granted; every other SELECT, INSERT, UPDATE, DELETE and TRUNCATE (and an INSERT naming an ungranted column) is refused with 42501", async () => {
-    await expectRuntimePoolBehavior(
+  it("TC-SEC-DB-001-003 the runtime pools: SELECT succeeds only where granted (table-level or the 0013 columns); every other SELECT (SELECT 1, SELECT * and each ungranted column on the column-granted tables), INSERT, UPDATE of an ungranted column, DELETE and TRUNCATE (and an INSERT naming an ungranted column) is refused with 42501", async () => {
+    await expectOrderRuntimePoolBehavior(
       (role) => poolOf(role as RuntimeRole),
       GOLDEN_TABLES.map((g) => ({ table: g.table, updateColumn: g.columns[1]?.[0] as string })),
+      await liveUngrantedSelectColumns(admin),
     );
     // Positive control: the granted columns alone pass the privilege check and stop at the first NOT NULL (23502).
     for (const table of names.filter((name) => name in PURCHASE_API_INSERT_COLUMNS))

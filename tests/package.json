@@ -5,6 +5,7 @@
   "scripts": {
     "test:unit": "vitest run --config vitest.config.mts",
     "test:backend": "vitest run --config vitest.backend.config.mts",
+    "test:provider-contract": "vitest run --config vitest.provider-contract.config.mts",
     "test:e2e": "playwright test --config playwright.config.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },

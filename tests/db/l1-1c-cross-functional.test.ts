@@ -26,6 +26,10 @@ import {
   SPEC_INDEX_COUNTS,
 } from "../harness/db/cross-functional-golden.ts";
 import { installSyntheticDirectory, prepareFoundationDatabase } from "../harness/db/foundation.ts";
+import {
+  liveUngrantedSelectColumns,
+  ORDER_API_SELECT_COLUMNS,
+} from "../harness/db/order-runtime-grants.ts";
 
 // PR-L1-1c C1: the two cross-functional tables of migration 0010 (app.notification_requests and
 // app.consistency_review_cases) and the two repository functions that write them on the caller's transaction
@@ -1555,7 +1559,7 @@ describe("TC-DB-FK-002-007 the cross-functional foreign keys restrict deletes an
 
 // PR-L2-1d: migration 0012 opens the Case table to app_api_runtime by column privileges only (TC-SEC-DB-001-009 checks
 // them one by one). What this block keeps is that nothing else opened the two 0010 tables: no table-level privilege for
-// anybody, nothing for the other roles and PUBLIC, notification_requests closed to every runtime role, and the column
+// anybody, nothing for the other roles and PUBLIC, notification_requests open to app_api_runtime only through the three 0013 SELECT columns (closed to every other runtime role), and the column
 // ACL of the Case table is exactly the eight entries of 0012 (hand-written below).
 const API_CASE_COLUMN_ACL = [
   "consistency_review_cases.auth_subject:app_api_runtime:INSERT:false",
@@ -1566,9 +1570,13 @@ const API_CASE_COLUMN_ACL = [
   "consistency_review_cases.reason_code:app_api_runtime:INSERT:false",
   "consistency_review_cases.reason_code:app_api_runtime:SELECT:false",
   "consistency_review_cases.resolved_at:app_api_runtime:SELECT:false",
+  // PR-L1-2e-0 (0013): the notification summary of an owner's Order reads three columns.
+  "notification_requests.notification_type:app_api_runtime:SELECT:false",
+  "notification_requests.source_order_id:app_api_runtime:SELECT:false",
+  "notification_requests.state:app_api_runtime:SELECT:false",
 ];
 
-describe("TC-SEC-DB-001-007 no runtime role has a table-level privilege on the two cross-functional tables, and only 0012's column privileges of app_api_runtime open the Case table (plan U-7, PR-L2-1d, real PostgreSQL 17)", () => {
+describe("TC-SEC-DB-001-007 no runtime role has a table-level privilege on the two cross-functional tables, and only 0012's Case-table and 0013's notification_requests column privileges of app_api_runtime are open (plan U-7, PR-L2-1d, real PostgreSQL 17)", () => {
   const PRIVILEGES = [
     "SELECT",
     "INSERT",
@@ -1586,7 +1594,7 @@ describe("TC-SEC-DB-001-007 no runtime role has a table-level privilege on the t
     "app_runtime",
   ] as const;
 
-  it("TC-SEC-DB-001-007 has_table_privilege is false for every privilege of the four runtime roles and PUBLIC on both tables", async () => {
+  it("TC-SEC-DB-001-007 table-level has_table_privilege is false for every privilege of the four runtime roles and PUBLIC on both tables", async () => {
     for (const table of CROSS_FUNCTIONAL_TABLES) {
       for (const role of [...ROLES, "public"]) {
         for (const privilege of PRIVILEGES) {
@@ -1605,7 +1613,7 @@ describe("TC-SEC-DB-001-007 no runtime role has a table-level privilege on the t
     }
   });
 
-  it("TC-SEC-DB-001-007 the table ACLs name only app_migrator, the only column ACL is the eight 0012 entries of app_api_runtime (none on notification_requests), and no role may use the two identity sequences", async () => {
+  it("TC-SEC-DB-001-007 the table ACLs name only app_migrator, the only column ACL is the eight 0012 entries on the Case table and the three 0013 SELECT entries on notification_requests, all of app_api_runtime, and no role may use the two identity sequences", async () => {
     const withAcl = (
       await admin.query(
         `SELECT c.relname || '.' || a.attname || ':' ||
@@ -1643,17 +1651,34 @@ describe("TC-SEC-DB-001-007 no runtime role has a table-level privilege on the t
         ).toBe(false);
   });
 
-  it("TC-SEC-DB-001-007 the three runtime pools are refused SELECT, INSERT, UPDATE, DELETE and TRUNCATE on both tables with 42501, except that app_api_runtime keeps its 0012 column privileges on the Case table (UPDATE, DELETE and TRUNCATE stay refused)", async () => {
+  it("TC-SEC-DB-001-007 the three runtime pools are refused SELECT 1, INSERT, UPDATE, DELETE and TRUNCATE on both tables with 42501, except that app_api_runtime keeps its 0012 column privileges on the Case table and reads its three 0013 notification_requests columns (SELECT * and every ungranted notification_requests column stay 42501; UPDATE, DELETE and TRUNCATE stay refused)", async () => {
+    const ungrantedSelect = await liveUngrantedSelectColumns(admin);
     for (const [role] of RUNTIME_SERVICES) {
       const pool = poolOf(role);
       for (const golden of GOLDEN_TABLES) {
         const column = golden.columns[1]?.[0] as string;
         const opened = role === "app_api_runtime" && golden.table === CONSISTENCY_REVIEW_CASES;
+        // 0013 opens three notification_requests columns to app_api_runtime only: there `SELECT 1` passes, so `SELECT *`
+        // and each ungranted column are checked instead, and the granted columns must read.
+        const granted =
+          role === "app_api_runtime" ? (ORDER_API_SELECT_COLUMNS[golden.table] ?? []) : [];
+        if (granted.length > 0)
+          await expect(
+            pool.query(`SELECT ${granted.join(", ")} FROM app.${golden.table}`),
+            `${role}: granted columns of ${golden.table}`,
+          ).resolves.toBeDefined();
         for (const statement of [
           ...(opened
             ? []
             : [
-                `SELECT 1 FROM app.${golden.table}`,
+                ...(granted.length > 0
+                  ? [
+                      `SELECT * FROM app.${golden.table}`,
+                      ...(ungrantedSelect[golden.table] ?? []).map(
+                        (name) => `SELECT "${name}" FROM app.${golden.table}`,
+                      ),
+                    ]
+                  : [`SELECT 1 FROM app.${golden.table}`]),
                 `INSERT INTO app.${golden.table} DEFAULT VALUES`,
               ]),
           `UPDATE app.${golden.table} SET ${column} = ${column} WHERE false`,
