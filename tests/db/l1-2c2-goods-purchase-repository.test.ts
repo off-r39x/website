@@ -555,8 +555,8 @@ describe("TC-DI-030-013-002 one Item that cannot be bought rolls the whole mixed
 
 // ---- TC-DI-030-013-003 --------------------------------------------------------------------------------
 
-describe("TC-DI-030-013-003 every Item of one Cart is judged at one time, taken after every lock: an Entry sale that ends at T and a Goods sale that starts at T are never bought together (DI-030-013, BR-SAL-003, BR-ORD-014, FR-CRT-007)", () => {
-  it("TC-DI-030-013-003 [E ends at T, G starts at T]: the Entry is read before T and the Goods read is held past T, yet the Cart is rejected with [G: SALES_NOT_STARTED] and writes nothing", async () => {
+describe("TC-DI-030-013-003 every Item of one Cart is judged at one time, the time of the Goods read after every lock, with the Goods settings of that same statement: an Entry sale that ends at T and a Goods sale that starts at T are never bought together (DI-030-013, BR-SAL-003, BR-ORD-014, FR-CRT-007)", () => {
+  it("TC-DI-030-013-003 [E ends at T, G starts at T]: the Goods read is held past T, so the one judgement time is after T and the Cart is rejected with [E: SALES_CLOSED] and writes nothing", async () => {
     const { eventId, profiles } = await world();
     const p = P(profiles, 0);
     const e = await seedOffering(admin, eventId, { capacity: 10, purchaseLimit: 5 });
@@ -581,15 +581,16 @@ describe("TC-DI-030-013-003 every Item of one Cart is judged at one time, taken 
     let call: Promise<Settled<PurchaseAllocationOrderCreate>> | undefined;
     try {
       // The Goods judgement read is the only statement of the request that reads goods_sales_allocations, so this
-      // holds the request between the Entry judgement read (already done) and the Goods judgement read, until T has
-      // passed. The relation lock is taken when the statement is parsed, before it is executed.
+      // holds the request after every row lock and before any judgement read, until T has passed. The relation lock
+      // is taken when the statement is parsed, before it is executed (and before its statement_timestamp()). Before
+      // a3f93b2 the Entry was read before the hold (before T) and the Goods after it, and the Cart was created.
       await holder.query("BEGIN");
       await holder.query("LOCK TABLE app.goods_sales_allocations IN ACCESS EXCLUSIVE MODE");
       call = settle(buy(cartInput(p.ref, [entryItem(e.ref, 1), goodsItem(g.ref, 1)])));
       await untilBlocked(admin, 1);
       expect(
         (await admin.query("SELECT clock_timestamp() < $1::timestamptz AS ok", [t])).rows[0].ok,
-        "the request is held before T, so everything it read before the Goods read was read before T",
+        "the request is held before T",
       ).toBe(true);
       await admin.query(
         "SELECT pg_sleep(greatest(0, extract(epoch FROM $1::timestamptz - clock_timestamp())) + 0.02)",
@@ -600,7 +601,69 @@ describe("TC-DI-030-013-003 every Item of one Cart is judged at one time, taken 
         settled: "value",
         value: {
           status: "rejected",
-          itemFailures: [{ kind: "GOODS", targetRef: g.ref, reasons: ["SALES_NOT_STARTED"] }],
+          itemFailures: [{ kind: "ENTRY", targetRef: e.ref, reasons: ["SALES_CLOSED"] }],
+        },
+      });
+    } finally {
+      await holder.query("ROLLBACK").catch(() => undefined);
+      await holder.end();
+      await call;
+    }
+    const after = await cartSnapshot(admin, scope);
+    expect(after.orders).toBe(before.orders);
+    expect(after.allocations).toBe(before.allocations);
+    expect(after.goodsAllocations).toBe(before.goodsAllocations);
+    expect(after.records).toBe(before.records);
+    expect(after.offerings).toEqual(before.offerings);
+    expect(after.inventories).toEqual(before.inventories);
+  }, 30000);
+
+  it("TC-DI-030-013-003 [E ends at T, G SUSPENDED until after T]: the request is held before the Goods read until G is enabled after T, yet the Cart is rejected with [E: SALES_CLOSED] (the Goods settings and the judgement time are of one statement)", async () => {
+    const { eventId, profiles } = await world();
+    const p = P(profiles, 0);
+    const e = await seedOffering(admin, eventId, { capacity: 10, purchaseLimit: 5 });
+    const g = await seedGoods(admin, eventId, {
+      capacity: 10,
+      purchaseLimit: 5,
+      state: "SUSPENDED",
+    });
+    const scope = scopeOf(profiles, [e], [g]);
+    const t = (
+      await admin.query("SELECT (clock_timestamp() + interval '700 milliseconds')::text AS t")
+    ).rows[0].t as string;
+    await admin.query(
+      "UPDATE app.entry_ticket_offerings SET sales_ends_at = $1::timestamptz WHERE id = $2::bigint",
+      [t, e.id],
+    );
+    const before = await cartSnapshot(admin, scope);
+    const holder = new Client({ connectionString: url });
+    await holder.connect();
+    let call: Promise<Settled<PurchaseAllocationOrderCreate>> | undefined;
+    try {
+      await holder.query("BEGIN");
+      await holder.query("LOCK TABLE app.goods_sales_allocations IN ACCESS EXCLUSIVE MODE");
+      call = settle(buy(cartInput(p.ref, [entryItem(e.ref, 1), goodsItem(g.ref, 1)])));
+      await untilBlocked(admin, 1);
+      expect(
+        (await admin.query("SELECT clock_timestamp() < $1::timestamptz AS ok", [t])).rows[0].ok,
+        "the request is held before T, while G is still SUSPENDED",
+      ).toBe(true);
+      await admin.query(
+        "SELECT pg_sleep(greatest(0, extract(epoch FROM $1::timestamptz - clock_timestamp())) + 0.02)",
+        [t],
+      );
+      // G is enabled only after the Entry sale has ended: there is no time at which both could be bought. The Goods
+      // row is not locked by the purchase, so the holder can change it; the change is committed with the release.
+      await holder.query(
+        "UPDATE app.goods SET sale_control_state = 'ENABLED' WHERE id = $1::bigint",
+        [g.id],
+      );
+      await holder.query("COMMIT");
+      expect(await call).toEqual({
+        settled: "value",
+        value: {
+          status: "rejected",
+          itemFailures: [{ kind: "ENTRY", targetRef: e.ref, reasons: ["SALES_CLOSED"] }],
         },
       });
     } finally {

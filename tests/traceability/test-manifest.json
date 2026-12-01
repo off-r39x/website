@@ -39072,7 +39072,8 @@
       "fault_points": [],
       "expected_http": null,
       "expected_domain_postconditions": [
-        "A Cart [E, G] where the Entry sale ends at T and the Goods sale starts at T, with the Entry read before T and the Goods read held until after T, is rejected with [G: SALES_NOT_STARTED]: every Item is judged at one time taken after every lock"
+        "A Cart [E, G] where the Entry sale ends at T and the Goods sale starts at T, with the Goods read held until after T, is rejected with [E: SALES_CLOSED]: every Item is judged at one time, the statement_timestamp() of the Goods read",
+        "A Cart [E, G] where the Entry sale ends at T and G is SUSPENDED until it is enabled after T, with the Goods read held until then, is rejected with [E: SALES_CLOSED]: the Goods settings and the judgement time come from the same statement"
       ],
       "expected_db_postconditions": [
         "No Order, Allocation, Goods Allocation or record is written; the Offering and Inventory counters are unchanged"

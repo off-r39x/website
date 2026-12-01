@@ -354,6 +354,7 @@ type GoodsRow = {
   purchase_limit: number;
   sales_not_started: boolean;
   sales_closed: boolean;
+  judged_at: string;
   inventory_goods_id: string | null;
   saleable_capacity: number | null;
   held_quantity: number | null;
@@ -502,35 +503,16 @@ export function createEntryPurchaseRepository(pool: Pool) {
     ).map((row) => row.goods_id);
 
     // 6. The judgement input, read in separate statements after the locks so that the values are the committed
-    // latest (BR-SAL-005). Every Item is judged at one time, taken in its own statement after every lock: the time
-    // after the wait (BR-SAL-003), and the same for the Entry and the Goods reads, so a Cart is never bought from
-    // periods that were never open together (FR-CRT-007, DI-030-013). The text keeps the microseconds.
-    const judgedAt = (await run<{ at: string }>("SELECT statement_timestamp()::text AS at", []))[0]
-      ?.at;
-    if (judgedAt === undefined) throw new Error("No judgement time");
-    const byRef = new Map<string, OfferingRow>();
-    if (lockedIds.length > 0) {
-      const ids = sql`${new Param(lockedIds)}::bigint[]`;
-      const statement = dialect.sqlToQuery(sql`
-        WITH own AS (${entryConsumption(sql`${profile.id}::bigint`, ids)})
-        SELECT o.id::text AS id, o.public_ref::text AS public_ref, o.name,
-               o.unit_amount::text AS unit_amount, o.currency, o.sale_control_state,
-               o.sales_capacity, o.held_quantity, o.committed_quantity, o.purchase_limit,
-               ${judgedAt}::timestamptz < o.sales_starts_at AS sales_not_started,
-               ${judgedAt}::timestamptz >= o.sales_ends_at AS sales_closed,
-               coalesce(own.own_held, 0)::text AS own_held,
-               coalesce(own.own_committed, 0)::text AS own_committed
-          FROM app.entry_ticket_offerings o
-          LEFT JOIN own ON own.target_id = o.id
-         WHERE o.id = ANY(${ids})`);
-      for (const row of await run<OfferingRow>(statement.sql, statement.params))
-        byRef.set(row.public_ref, row);
-    }
-
+    // latest (BR-SAL-005). Every Item is judged at one time (FR-CRT-007, DI-030-013): the statement_timestamp() of
+    // the Goods read, the time after the wait (BR-SAL-003). The Goods rows are the only ones read here that are not
+    // locked, so their sale settings and the time come from the same statement. The Offerings, the Inventories and
+    // the Profile's own consumption are locked from step 5 on and cannot change, so judging the Entry at that time
+    // sees them as they were then. With no Goods row, the Entry read uses its own statement_timestamp().
     // 6g. Goods: LEFT JOIN Inventory so that a missing Inventory row (a DB-GDS-001 violation) shows up. Only a
     // locked Inventory is judged: a Goods and Inventory committed after the lock statement is visible here but
     // unlocked, so it is left out and judged as not found, as an Offering created after step 5 is.
     const goodsByRef = new Map<string, GoodsRow>();
+    let judgedAt: string | undefined;
     if (goodsRefs.length > 0) {
       const refs = sql`${new Param(goodsRefs)}::uuid[]`;
       const ids = sql`${new Param(lockedGoodsIds)}::bigint[]`;
@@ -538,8 +520,9 @@ export function createEntryPurchaseRepository(pool: Pool) {
         WITH own AS (${goodsConsumption(sql`${profile.id}::bigint`, ids)})
         SELECT g.id::text AS id, g.public_ref::text AS public_ref, g.name,
                g.unit_amount::text AS unit_amount, g.currency, g.sale_control_state, g.purchase_limit,
-               ${judgedAt}::timestamptz < g.sales_starts_at AS sales_not_started,
-               ${judgedAt}::timestamptz >= g.sales_ends_at AS sales_closed,
+               statement_timestamp() < g.sales_starts_at AS sales_not_started,
+               statement_timestamp() >= g.sales_ends_at AS sales_closed,
+               statement_timestamp()::text AS judged_at,
                i.goods_id::text AS inventory_goods_id, i.saleable_capacity,
                i.held_quantity, i.committed_quantity,
                coalesce(own.own_held, 0)::text AS own_held,
@@ -551,7 +534,29 @@ export function createEntryPurchaseRepository(pool: Pool) {
       for (const row of await run<GoodsRow>(statement.sql, statement.params)) {
         if (row.inventory_goods_id === null) throw new Error("Goods Inventory row missing");
         goodsByRef.set(row.public_ref, row);
+        judgedAt = row.judged_at;
       }
+    }
+
+    // 6e. The Entry read, judged at the Goods read's time (the text keeps the microseconds).
+    const at = judgedAt === undefined ? sql`statement_timestamp()` : sql`${judgedAt}::timestamptz`;
+    const byRef = new Map<string, OfferingRow>();
+    if (lockedIds.length > 0) {
+      const ids = sql`${new Param(lockedIds)}::bigint[]`;
+      const statement = dialect.sqlToQuery(sql`
+        WITH own AS (${entryConsumption(sql`${profile.id}::bigint`, ids)})
+        SELECT o.id::text AS id, o.public_ref::text AS public_ref, o.name,
+               o.unit_amount::text AS unit_amount, o.currency, o.sale_control_state,
+               o.sales_capacity, o.held_quantity, o.committed_quantity, o.purchase_limit,
+               ${at} < o.sales_starts_at AS sales_not_started,
+               ${at} >= o.sales_ends_at AS sales_closed,
+               coalesce(own.own_held, 0)::text AS own_held,
+               coalesce(own.own_committed, 0)::text AS own_committed
+          FROM app.entry_ticket_offerings o
+          LEFT JOIN own ON own.target_id = o.id
+         WHERE o.id = ANY(${ids})`);
+      for (const row of await run<OfferingRow>(statement.sql, statement.params))
+        byRef.set(row.public_ref, row);
     }
 
     // 7. The same judgement as the eligibility Operation, on the locked values (BR-ORD-014: one failing
