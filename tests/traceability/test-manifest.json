@@ -37210,7 +37210,7 @@
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
-      "fault_points": ["FP.DB.INSIDE_STATEMENT", "commit_statement_timeout"],
+      "fault_points": ["FP.DB.INSIDE_STATEMENT", "commit_cancel_request"],
       "expected_http": null,
       "expected_domain_postconditions": [
         "(a) transaction() rejects with SQLSTATE 57014, isDatabaseTemporaryFailure is true, the callback runs once and nothing is retried",
@@ -37285,7 +37285,7 @@
       "fault_points": ["sqlstate_57014", "commit_sqlstate_57014"],
       "expected_http": [503],
       "expected_domain_postconditions": [
-        "A 57014 thrown by a route, a 57014 on a statement inside transaction() before COMMIT, and a 57014 on COMMIT (commit_unknown through respond()) all answer 503 DATABASE_TEMPORARY_FAILURE with retryable true and details null; neither 57014 nor the error message appears in the body or the logs",
+        "A 57014 thrown by a route, a 57014 on a statement inside transaction() before COMMIT, and a 57014 on COMMIT (commit_unknown through respond()) all answer 503 DATABASE_TEMPORARY_FAILURE with retryable true and details null; neither 57014 nor the error message appears in the body, and the error message does not appear in the logs (the database events may carry sqlstate 57014, OBS-DB-002)",
         "The transaction before COMMIT is rolled back and never commits; on COMMIT the connection is destroyed"
       ],
       "expected_db_postconditions": [],
@@ -37320,7 +37320,7 @@
       "fault_points": ["FP.DB.INSIDE_STATEMENT", "commit_sqlstate_57014"],
       "expected_http": [201, 503],
       "expected_domain_postconditions": [
-        "A 57014 before COMMIT and a 57014 on COMMIT are each 503 DATABASE_TEMPORARY_FAILURE (retryable, details null, no SQLSTATE in the body), never a 500, 404, 409 or 410; the Checkout port is not called; the fault fires once (no automatic retry); the same Idempotency-Key then answers 201 and leaves exactly one Order"
+        "A 57014 before COMMIT and a 57014 on COMMIT are each 503 DATABASE_TEMPORARY_FAILURE (retryable, details null, no SQLSTATE in the body), never a 500, 404, 409 or 410; the Checkout port is not called; the fault fires once (no automatic retry); the same Idempotency-Key then answers 201 and leaves exactly one Order; on COMMIT the 201 is a property of this reproduction (the trigger's RAISE aborts the commit), not a claim that a 57014 on COMMIT is uncommitted (REL-GEN-008): exactly one Order is the rule"
       ],
       "expected_db_postconditions": [
         "After a 57014 before COMMIT no Order, Allocation, replay record or counter change remains (snapshot equal to the one before the request); after the same key succeeds there is one Order, one Allocation and one record"
@@ -37611,7 +37611,8 @@
         "SPEC-110-51",
         "API-IDM-003",
         "AR-ROLE-011",
-        "TST-GEN-002"
+        "TST-GEN-002",
+        "REL-DB-010"
       ],
       "preconditions": "createApp with a stub Principal source, a recording purchaseEligibility store (no database), the in-memory rate limit and the real route registry; a recording logger"
     },
@@ -37899,7 +37900,8 @@
         "SEC-ABU-029",
         "SEC-API-022",
         "REL-PAY-002",
-        "REL-RTY-012"
+        "REL-RTY-012",
+        "REL-DB-010"
       ],
       "preconditions": "createApp with a stub Principal source, recording doubles for the Entry purchase store, the pre-check store and the Checkout port (AppDependencies.purchaseStart), the in-memory rate limit with DI fault injection, a recording logger and an allowed Origin",
       "fault_points": ["FP.DB.INSIDE_STATEMENT", "FP.RATELIMIT.STORE_UNAVAILABLE"],

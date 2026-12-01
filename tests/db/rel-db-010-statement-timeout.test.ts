@@ -5,8 +5,10 @@
 // commit_unknown, discards the connection and the caller reconciles with the same Idempotency-Key (REL-DB-006 / 007).
 // Written before the fix: until packages/db classifies 57014 that way, the cases fail on those expectations.
 //
-// TC-REL-DB-010-002 uses a REAL statement timeout (SET LOCAL statement_timeout + pg_sleep, and a deferred constraint
-// trigger that sleeps at COMMIT). TC-REL-DB-010-003 raises 57014 with a trigger (RAISE ... ERRCODE '57014'), which is the
+// TC-REL-DB-010-002 (a) uses a REAL statement timeout (SET LOCAL statement_timeout + pg_sleep) before COMMIT; (b) cancels
+// the backend with pg_cancel_backend while a deferred constraint trigger sleeps at COMMIT, a cancel request that returns
+// the same SQLSTATE 57014 (PostgreSQL stops the statement timer before the commit, so a timeout cannot reach COMMIT
+// here). TC-REL-DB-010-003 raises 57014 with a trigger (RAISE ... ERRCODE '57014'), which is the
 // code the server returns but not a real timeout; it exercises the production repositories. Needs TEST_DATABASE_URL and
 // TEST_DATABASE_CA; it fails (it does not skip) without them. Synthetic data only. A deterministic fake pool can never prove
 // this (TST-DB-001); the fake-pool case is TC-REL-DB-010-001.
