@@ -3488,7 +3488,9 @@
         "TC-REL-DB-010-001",
         "TC-REL-DB-010-002",
         "TC-REL-DB-010-003",
-        "TC-REL-DB-010-005"
+        "TC-REL-DB-010-005",
+        "TC-REL-TMO-003-004",
+        "TC-REL-TMO-003-005"
       ],
       "notes": "Real COMMIT-ack loss is unknown and discards session; PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): lost COMMIT acknowledgement is commit_unknown and the same key converges; UCR-110-017: a 57014 on COMMIT is commit_unknown"
     },
@@ -3602,7 +3604,8 @@
         "TC-HTTP-AUDIT-004",
         "TC-INF-HLT-006-006",
         "TC-INF-HLT-006-008",
-        "TC-INF-HLT-006-009"
+        "TC-INF-HLT-006-009",
+        "TC-REL-TMO-003-004"
       ],
       "notes": "55P03 retry, explicit ROLLBACK, 4 attempts / 5s, exhausted -> 503"
     },
@@ -3657,9 +3660,11 @@
         "TC-REL-TMO-003-001",
         "TC-REL-TMO-003-002",
         "TC-REL-TMO-003-003",
+        "TC-REL-TMO-003-004",
+        "TC-REL-TMO-003-005",
         "TC-REL-PAY-003-001"
       ],
-      "notes": "Abort-aware bounded caller deadline"
+      "notes": "Abort-aware bounded caller deadline; transaction(): a deadline (the 8 s wall clock or a retry-budget-shortened one) reached while COMMIT is in flight records reliability.timeout.occurred as UNKNOWN_RESULT / PENDING, without sqlstate, just before reliability.unknown_result.opened, and no retry exhaustion"
     },
     {
       "rule_id": "DEV-REL-002",
@@ -4339,6 +4344,7 @@
         "TC-DB-RETRY-004",
         "TC-DB-RETRY-005",
         "TC-DB-RETRY-006",
+        "TC-REL-TMO-003-004",
         "TC-TST-SEED-003-017",
         "TC-TST-SEED-003-018"
       ],
@@ -4360,7 +4366,9 @@
         "TC-OBS-AUDIT-001",
         "TC-OBS-REC-007-002",
         "TC-REL-DB-010-001",
-        "TC-REL-DB-010-002"
+        "TC-REL-DB-010-002",
+        "TC-REL-TMO-003-004",
+        "TC-REL-TMO-003-005"
       ],
       "notes": "Foundation audit repair; local synthetic evidence does not assert live-provider or release readiness"
     },
