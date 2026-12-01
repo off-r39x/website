@@ -37444,6 +37444,92 @@
       "critical": true
     },
     {
+      "test_case_id": "TC-REL-TMO-003-004",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "REL-TMO-003",
+        "REL-DB-006",
+        "OBS-DB-004",
+        "OBS-DB-003",
+        "REL-DB-011",
+        "SPEC-150-9",
+        "SPEC-160-22",
+        "SPEC-160-59-41"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "transaction() over a fake pool with an injected monotonic clock (performance.now) and fake setTimeout/clearTimeout; the COMMIT of one client is held forever inside the test by wrapping connect (the fake pool has no such feature); the retry-budget cases fail the first attempt's probe with a synthetic SQLSTATE (marker message, no database); the fake pool is NOT evidence of PostgreSQL behavior (TST-DB-001): the real COMMIT is TC-REL-TMO-003-005",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "FP.DB.AFTER_COMMIT_SENT_BEFORE_ACK",
+        "FP.DB.BEFORE_COMMIT",
+        "clock_advance",
+        "deadline_timer_fires_during_commit",
+        "commit_sqlstate_08006",
+        "commit_sqlstate_57P01",
+        "commit_errno_ECONNRESET",
+        "commit_codeless_error"
+      ],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "(a) The 8 s wall clock reached while COMMIT is in flight makes transaction() return { status: commit_unknown } (it does not reject) with the callback run once on one connection, COMMIT sent, no ROLLBACK, the connection destroyed on release and no retry",
+        "(b) A retry-budget-shortened deadline (40001 2 s, 40P01 3 s, 55P03 5 s; SPEC-150 section 11) reached while the second attempt's COMMIT is in flight also returns { status: commit_unknown } with the callback run twice, the first attempt rolled back and released without destroy, the second attempt's COMMIT sent without ROLLBACK and destroyed on release",
+        "(c) A COMMIT that fails with 08006, 57P01, an errno (ECONNRESET) or a codeless Error is still commit_unknown with no ROLLBACK, the connection destroyed and no retry",
+        "(d) A deadline reached before COMMIT is sent rejects with TransactionDeadlineError and COMMIT is never sent"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "(a) one reliability.timeout.occurred (WARN per SPEC-160 section 17, PENDING, UNKNOWN_RESULT, is_retry false, attempt 1, the query name, numeric duration_ms >= 8000, no sqlstate) immediately followed by one reliability.unknown_result.opened (ERROR, PENDING, UNKNOWN_RESULT); no db.transaction.retry_scheduled, reliability.retry.exhausted or db.availability.failed; no TEMPORARY_FAILURE event; no log line has sqlstate or the error message",
+        "(b) one db.transaction.retry_scheduled (the failed code, attempt 2), one reliability.timeout.occurred (WARN, PENDING, UNKNOWN_RESULT, is_retry true, attempt 2, no sqlstate) immediately followed by one reliability.unknown_result.opened; no reliability.retry.exhausted",
+        "(c) one reliability.unknown_result.opened and no reliability.timeout.occurred, db.transaction.retry_scheduled or reliability.retry.exhausted; no log line has sqlstate or the error message",
+        "(d) one reliability.timeout.occurred (FAILED, TEMPORARY_FAILURE); no reliability.unknown_result.opened or reliability.retry.exhausted"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-TMO-003-005",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "REL-TMO-003",
+        "REL-DB-006",
+        "OBS-DB-004",
+        "SPEC-150-9",
+        "SPEC-160-22",
+        "SPEC-170-24"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database (own database per file, TEST_DATABASE_URL, TEST_DATABASE_CA); a probe table with a DEFERRABLE INITIALLY DEFERRED constraint trigger that runs pg_sleep(10) at COMMIT (a statement_timeout does not reach COMMIT, TC-REL-DB-010-002 (b)); transaction() runs on a pool of two connections with idleTimeoutMillis 0 and its own application_name; the barrier polls pg_stat_activity (state active, query COMMIT, wait_event PgSleep) from the administrator connection. Whether the row exists afterwards is a property of the reproduction (PostgreSQL does not notice the client leaving while the trigger sleeps) and is not asserted as a rule (REL-GEN-008)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "FP.DB.AFTER_COMMIT_SENT_BEFORE_ACK",
+        "commit_deferred_trigger_sleep"
+      ],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "transaction() returns { status: commit_unknown } with the callback run once; the elapsed time is at least 7990 ms and below 10000 ms, so the 8 s deadline, not the COMMIT result, ended the call"
+      ],
+      "expected_db_postconditions": [
+        "The backend is observed in COMMIT / PgSleep on pg_stat_activity before the 8 s deadline (the deadline fell after COMMIT was sent); the next transaction() on the same pool commits on a replacement connection; the probe row is not asserted"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "One reliability.timeout.occurred (WARN, PENDING, UNKNOWN_RESULT, is_retry false, attempt 1, the query name, no sqlstate) immediately followed by one reliability.unknown_result.opened; no db.transaction.retry_scheduled and no reliability.retry.exhausted"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
       "test_case_id": "TC-REL-DB-010-006",
       "level": "Unit",
       "suite": "unit",

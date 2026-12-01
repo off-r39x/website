@@ -498,3 +498,232 @@ describe("transaction retry with a fake pool (control flow only)", () => {
     }
   });
 });
+
+// TC-REL-TMO-003-004: a transaction deadline (the 8 s wall clock, or a retry-budget-shortened one) that
+// reaches the transaction while COMMIT is in flight is a canonical deadline exceeded AND an unknown commit
+// result (SPEC-150 section 9, REL-TMO-003, REL-DB-006, SPEC-160 section 22, OBS-DB-004). The fake pool is
+// control-flow evidence only (TST-DB-001); the real PG17 case is TC-REL-TMO-003-005.
+describe("TC-REL-TMO-003-004 a deadline reached while COMMIT is in flight is a timeout with an unknown result", () => {
+  /**
+   * Holds the COMMIT of the client with this connect index forever; the query is still recorded.
+   * The returned promise resolves once that COMMIT has been sent.
+   */
+  function holdCommitOn(fake: FakePool, heldIndex: number): Promise<void> {
+    const connect = fake.pool.connect.bind(fake.pool);
+    let connects = 0;
+    let commitSent = () => {};
+    const sent = new Promise<void>((resolve) => {
+      commitSent = resolve;
+    });
+    // biome-ignore lint/suspicious/noExplicitAny: test-only wrapper around the fake pool
+    (fake.pool as any).connect = async () => {
+      const client = await connect();
+      const index = connects++;
+      const query = client.query.bind(client);
+      // biome-ignore lint/suspicious/noExplicitAny: test-only wrapper around the fake client
+      (client as any).query = async (sql: string) => {
+        // biome-ignore lint/suspicious/noExplicitAny: forwards to the fake client
+        const outcome = (query as any)(sql);
+        if (index === heldIndex && sql === "COMMIT") {
+          await outcome;
+          commitSent();
+          return new Promise<never>(() => {});
+        }
+        return outcome;
+      };
+      return client;
+    };
+    return sent;
+  }
+  /** The timeout event of a deadline on COMMIT, immediately followed by the unknown-result event. */
+  function expectTimeoutThenUnknown(all: Event[], expected: { isRetry: boolean; attempt: number }) {
+    const timeouts = named(all, "reliability.timeout.occurred");
+    expect(timeouts).toHaveLength(1);
+    expect(timeouts[0]).toMatchObject({
+      level: "WARN",
+      result: "PENDING",
+      failure_class: "UNKNOWN_RESULT",
+      is_retry: expected.isRetry,
+      attempt_number: expected.attempt,
+      query_name: QUERY_NAME,
+    });
+    expect(typeof timeouts[0]?.duration_ms).toBe("number");
+    expect(timeouts[0]).not.toHaveProperty("sqlstate");
+    const unknown = named(all, "reliability.unknown_result.opened");
+    expect(unknown).toHaveLength(1);
+    expect(unknown[0]).toMatchObject({
+      level: "ERROR",
+      result: "PENDING",
+      failure_class: "UNKNOWN_RESULT",
+    });
+    const names = all.map((event) => event.event_name);
+    expect(names[names.indexOf("reliability.timeout.occurred") + 1]).toBe(
+      "reliability.unknown_result.opened",
+    );
+    expect(named(all, "reliability.retry.exhausted")).toHaveLength(0);
+    expect(named(all, "db.availability.failed")).toHaveLength(0);
+    // In case (b) the earlier attempt's failure and its retry_scheduled (which carries the next
+    // attempt's number) are TEMPORARY_FAILURE by design; no outcome of the attempt that sent COMMIT is.
+    expect(
+      all.filter(
+        (event) =>
+          event.failure_class === "TEMPORARY_FAILURE" &&
+          event.attempt_number === expected.attempt &&
+          event.event_name !== "db.transaction.retry_scheduled",
+      ),
+    ).toHaveLength(0);
+  }
+
+  it("TC-REL-TMO-003-004 (a) the 8 s wall clock reached during COMMIT returns commit_unknown after one timeout event, no ROLLBACK, no retry", async () => {
+    const T0 = 4_000_000;
+    let now = T0;
+    vi.spyOn(performance, "now").mockImplementation(() => now);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const fake = createFakePool();
+      const commitSent = holdCommitOn(fake, 0);
+      const { logger, lines, events } = collector();
+      const { result, calls } = run(fake, logger);
+      const settled = result.then(
+        (value) => ({ value }),
+        (error: unknown) => ({ error }),
+      );
+      await commitSent;
+      now = T0 + 8000.5;
+      await vi.advanceTimersByTimeAsync(8000);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(await settled).toEqual({ value: { status: "commit_unknown" } });
+      expect(calls()).toBe(1);
+      expect(fake.connectAttempts()).toBe(1);
+      expect(fake.clients[0]?.queries).toContain("COMMIT");
+      expect(fake.clients[0]?.queries).not.toContain("ROLLBACK");
+      expect(fake.clients[0]?.releases).toEqual([true]);
+      const all = events();
+      expectTimeoutThenUnknown(all, { isRetry: false, attempt: 1 });
+      expect((named(all, "reliability.timeout.occurred")[0]?.duration_ms as number) >= 8000).toBe(
+        true,
+      );
+      expect(named(all, "db.transaction.retry_scheduled")).toHaveLength(0);
+      // The only error here is the deadline itself; its message stays out of the log (OBS-DB-002).
+      const deadlineMessage = new TransactionDeadlineError().message;
+      for (const line of lines) {
+        expect(line).not.toContain("sqlstate");
+        expect(line).not.toContain(deadlineMessage);
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([
+    ["40001", 2000],
+    ["40P01", 3000],
+    ["55P03", 5000],
+  ] as const)(
+    "TC-REL-TMO-003-004 (b) the %s retry budget (%i ms) reached during the next attempt's COMMIT is a timeout with an unknown result, not a retry exhaustion",
+    async (code, budget) => {
+      const T0 = 5_000_000;
+      let now = T0;
+      vi.spyOn(performance, "now").mockImplementation(() => now);
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      try {
+        const { behavior } = probeFailures((client) => (client === 0 ? code : undefined));
+        const fake = createFakePool(behavior);
+        const commitSent = holdCommitOn(fake, 1);
+        const { logger, events } = collector();
+        let calls = 0;
+        const result = transaction(
+          fake.pool,
+          async (client) => {
+            calls++;
+            if (calls === 1) now = T0 + budget - 100;
+            await client.query(PROBE);
+            return "business-effect";
+          },
+          { logger, queryName: QUERY_NAME },
+        );
+        const settled = result.then(
+          (value) => ({ value }),
+          (error: unknown) => ({ error }),
+        );
+        await commitSent;
+        now = T0 + budget + 0.5;
+        await vi.advanceTimersByTimeAsync(100);
+        await vi.advanceTimersByTimeAsync(1);
+        expect(await settled).toEqual({ value: { status: "commit_unknown" } });
+        expect(calls).toBe(2);
+        expect(fake.clients).toHaveLength(2);
+        expect(historyOf(fake, 0)).toEqual([
+          "connect",
+          "BEGIN ISOLATION",
+          "SET LOCAL",
+          "SELECT synthetic_probe",
+          "ROLLBACK",
+          "release(false)",
+        ]);
+        expect(fake.clients[1]?.queries).toContain("COMMIT");
+        expect(fake.clients[1]?.queries).not.toContain("ROLLBACK");
+        expect(fake.clients[1]?.releases).toEqual([true]);
+        const all = events();
+        const retries = named(all, "db.transaction.retry_scheduled");
+        expect(retries).toHaveLength(1);
+        expect(retries[0]).toMatchObject({ sqlstate: code, attempt_number: 2 });
+        expectTimeoutThenUnknown(all, { isRetry: true, attempt: 2 });
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+
+  it.each([
+    ["08006", () => syntheticSqlstateError("08006")],
+    ["57P01", () => syntheticSqlstateError("57P01")],
+    ["ECONNRESET", () => syntheticSqlstateError("ECONNRESET")],
+    ["a codeless Error", () => new Error(PRIVATE_MESSAGE)],
+  ] as const)(
+    "TC-REL-TMO-003-004 (c) a COMMIT that fails with %s is commit_unknown without a timeout event",
+    async (_label, failure) => {
+      const fake = createFakePool(({ sql }) => (sql === "COMMIT" ? failure() : undefined));
+      const { logger, lines, events } = collector();
+      const { result, calls } = run(fake, logger);
+      expect(await result).toEqual({ status: "commit_unknown" });
+      expect(calls()).toBe(1);
+      const all = events();
+      expect(named(all, "reliability.unknown_result.opened")).toHaveLength(1);
+      expect(named(all, "reliability.timeout.occurred")).toHaveLength(0);
+      expect(fake.clients[0]?.queries).not.toContain("ROLLBACK");
+      expect(fake.clients[0]?.releases).toEqual([true]);
+      expect(named(all, "db.transaction.retry_scheduled")).toHaveLength(0);
+      expect(named(all, "reliability.retry.exhausted")).toHaveLength(0);
+      // Every failure here carries PRIVATE_MESSAGE; neither it nor a SQLSTATE reaches the log.
+      for (const line of lines) {
+        expect(line).not.toContain("sqlstate");
+        expect(line).not.toContain(PRIVATE_MESSAGE);
+      }
+    },
+  );
+
+  it("TC-REL-TMO-003-004 (d) a deadline reached before COMMIT is sent stays a FAILED / TEMPORARY_FAILURE timeout with no unknown result", async () => {
+    const T0 = 6_000_000;
+    let now = T0;
+    vi.spyOn(performance, "now").mockImplementation(() => now);
+    const fake = createFakePool();
+    const { logger, events } = collector();
+    const result = transaction(
+      fake.pool,
+      async (client) => {
+        await client.query(PROBE);
+        now = T0 + 8000;
+      },
+      { logger, queryName: QUERY_NAME },
+    );
+    await expect(result).rejects.toBeInstanceOf(TransactionDeadlineError);
+    expect(fake.clients[0]?.queries).not.toContain("COMMIT");
+    const all = events();
+    const timeouts = named(all, "reliability.timeout.occurred");
+    expect(timeouts).toHaveLength(1);
+    expect(timeouts[0]).toMatchObject({ result: "FAILED", failure_class: "TEMPORARY_FAILURE" });
+    expect(named(all, "reliability.unknown_result.opened")).toHaveLength(0);
+    expect(named(all, "reliability.retry.exhausted")).toHaveLength(0);
+  });
+});
