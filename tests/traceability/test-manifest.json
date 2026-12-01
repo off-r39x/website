@@ -37484,7 +37484,7 @@
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
       "expected_observability": [
-        "(a) one reliability.timeout.occurred (WARN per SPEC-160 section 17, PENDING, UNKNOWN_RESULT, is_retry false, attempt 1, the query name, numeric duration_ms >= 8000, no sqlstate) immediately followed by one reliability.unknown_result.opened (ERROR, PENDING, UNKNOWN_RESULT); no db.transaction.retry_scheduled, reliability.retry.exhausted or db.availability.failed; no TEMPORARY_FAILURE event; no log line has sqlstate or the error message",
+        "(a) one reliability.timeout.occurred (WARN per SPEC-160 section 17, PENDING, UNKNOWN_RESULT, is_retry false, attempt 1, the query name, numeric duration_ms >= 8000, no sqlstate) immediately followed by one reliability.unknown_result.opened (PENDING, UNKNOWN_RESULT; its level is not asserted, as the SPEC-160 section 17 level of that event is fixed separately); no db.transaction.retry_scheduled, reliability.retry.exhausted or db.availability.failed; no TEMPORARY_FAILURE event; no log line has sqlstate or the error message",
         "(b) one db.transaction.retry_scheduled (the failed code, attempt 2), one reliability.timeout.occurred (WARN, PENDING, UNKNOWN_RESULT, is_retry true, attempt 2, no sqlstate) immediately followed by one reliability.unknown_result.opened; no reliability.retry.exhausted",
         "(c) one reliability.unknown_result.opened and no reliability.timeout.occurred, db.transaction.retry_scheduled or reliability.retry.exhausted; no log line has sqlstate or the error message",
         "(d) one reliability.timeout.occurred (FAILED, TEMPORARY_FAILURE); no reliability.unknown_result.opened or reliability.retry.exhausted"

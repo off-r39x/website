@@ -551,8 +551,9 @@ describe("TC-REL-TMO-003-004 a deadline reached while COMMIT is in flight is a t
     expect(timeouts[0]).not.toHaveProperty("sqlstate");
     const unknown = named(all, "reliability.unknown_result.opened");
     expect(unknown).toHaveLength(1);
+    // Its level is not asserted here: transaction() still logs it at ERROR, against SPEC-160
+    // section 17 (UNKNOWN_RESULT is WARN), and that is fixed in a separate change.
     expect(unknown[0]).toMatchObject({
-      level: "ERROR",
       result: "PENDING",
       failure_class: "UNKNOWN_RESULT",
     });
