@@ -66,6 +66,8 @@ export interface CheckoutSessionRequest {
   readonly expiresAt: number;
   readonly successUrl: string;
   readonly cancelUrl: string;
+  /** The Order's `purchase_cause_key` (UUID), logged as `business_cause_ref` only; never sent to Stripe (SPEC-160 §10, §22). */
+  readonly businessCauseRef?: string;
 }
 export type CheckoutProviderErrorCode =
   | "INPUT_INVALID"

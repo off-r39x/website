@@ -248,15 +248,20 @@ export async function runSameKeyWrite<T>(options: {
   readonly callEvent: "payment.checkout.provider_call" | "refund.provider_call";
   readonly targetType: string;
   readonly targetRef: string;
+  /** SPEC-160 §10, §22: the safe Business Cause reference, on every event (null when the caller has none). */
+  readonly businessCauseRef: string | null;
 }): Promise<WriteResult<T>> {
   const { deps, callEvent, policy } = options;
-  const emit = (event: Omit<LogEvent, "provider" | "target_type" | "target_ref">) => {
+  const emit = (
+    event: Omit<LogEvent, "provider" | "target_type" | "target_ref" | "business_cause_ref">,
+  ) => {
     try {
       options.logger?.log({
         ...event,
         provider: "STRIPE",
         target_type: options.targetType,
         target_ref: options.targetRef,
+        business_cause_ref: options.businessCauseRef,
       });
     } catch {
       /* Logging is not business authority. */

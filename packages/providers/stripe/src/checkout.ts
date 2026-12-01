@@ -30,6 +30,7 @@ const INVALID = { kind: "BLOCKED", errorCode: "INPUT_INVALID", invocations: 0 } 
 type Valid = {
   readonly key: string;
   readonly attemptRef: string;
+  readonly causeRef: string | null;
   readonly params: Stripe.Checkout.SessionCreateParams;
 };
 type Created = {
@@ -79,7 +80,15 @@ function deepFreeze<T>(value: T): T {
 
 /** Validates and snapshots the request; every invocation sends this same frozen object (PAY-CHK-008). */
 function build(input: unknown, mode: "live" | "test"): Valid | null {
-  if (!isObject(input) || !hasKeys(input, REQUEST_KEYS)) return null;
+  if (!isObject(input)) return null;
+  // businessCauseRef is optional: a log reference only, so it is not part of the Stripe params.
+  const { businessCauseRef, ...rest } = input;
+  if (!hasKeys(rest, REQUEST_KEYS)) return null;
+  if (
+    businessCauseRef !== undefined &&
+    (typeof businessCauseRef !== "string" || !UUID.test(businessCauseRef))
+  )
+    return null;
   const {
     idempotencyKey,
     orderRef,
@@ -144,7 +153,12 @@ function build(input: unknown, mode: "live" | "test"): Valid | null {
     client_reference_id: orderRef,
     metadata: { order_ref: orderRef, checkout_attempt_ref: attemptRef },
   };
-  return { key: idempotencyKey, attemptRef, params: deepFreeze(structuredClone(params)) };
+  return {
+    key: idempotencyKey,
+    attemptRef,
+    causeRef: businessCauseRef === undefined ? null : businessCauseRef.toLowerCase(),
+    params: deepFreeze(structuredClone(params)),
+  };
 }
 
 function parseSession(
@@ -204,7 +218,7 @@ export function createStripeCheckoutCreator(
         valid = null;
       }
       if (!valid) return INVALID;
-      const { key, attemptRef, params } = valid;
+      const { key, attemptRef, causeRef, params } = valid;
       const send = (wrap: WrapTransport) =>
         client(secret, wrap(transport ?? fetch)).checkout.sessions.create(params, {
           idempotencyKey: key,
@@ -224,6 +238,7 @@ export function createStripeCheckoutCreator(
         callEvent: "payment.checkout.provider_call",
         targetType: "CHECKOUT_ATTEMPT",
         targetRef: attemptRef.toLowerCase(),
+        businessCauseRef: causeRef,
       });
       if (result.kind === "SUCCEEDED")
         return { kind: "SUCCEEDED", ...result.value, invocations: result.invocations };
