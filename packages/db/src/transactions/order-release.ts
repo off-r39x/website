@@ -35,6 +35,11 @@ export type OrderReleasePaymentCheck =
   /** The Provider was asked and no successful Payment is possible; names the latest Attempt it asked about. */
   | { readonly kind: "PROVIDER_VERIFIED_UNPAID"; readonly checkoutAttemptRef: string };
 
+/**
+ * Allowed combinations (checked before the database is touched, RangeError otherwise): `to` CANCELED / EXPIRED with
+ * `from` any non-empty subset of the two sources; PAYMENT_FAILED only with `from` exactly [AWAITING_PAYMENT] and
+ * PROVIDER_VERIFIED_UNPAID; a CUSTOMER only with `to` CANCELED; AWAITING_PAYMENT never with NO_CHECKOUT_SESSION.
+ */
 export type ReleaseOrderResourcesInput = {
   /** The Order's public_ref (lowercase UUID). */
   readonly orderRef: string;
@@ -155,6 +160,19 @@ function checkInput(input: unknown): ReleaseOrderResourcesInput {
     requireExactKeys(value.paymentCheck, ["kind", "checkoutAttemptRef"], "paymentCheck");
     requireUuid(value.paymentCheck.checkoutAttemptRef, "checkoutAttemptRef");
   } else throw new RangeError("paymentCheck kind is unknown");
+  // Allowed combinations (SPEC-030 section 11.5, 11.8; SPEC-110 API-ORD-002): PAYMENT_FAILED only from exactly
+  // AWAITING_PAYMENT with a provider verdict, and a CUSTOMER can only cancel.
+  if (
+    value.to === "PAYMENT_FAILED" &&
+    !(
+      value.from.length === 1 &&
+      value.from[0] === "AWAITING_PAYMENT" &&
+      value.paymentCheck.kind === "PROVIDER_VERIFIED_UNPAID"
+    )
+  )
+    throw new RangeError("PAYMENT_FAILED needs from [AWAITING_PAYMENT] and a provider verdict");
+  if (value.actor.kind === "CUSTOMER" && value.to !== "CANCELED")
+    throw new RangeError("a CUSTOMER can only cancel");
   if (value.actor.kind === "SYSTEM") {
     if (value.idempotency !== null) throw new RangeError("a server job has no idempotency record");
   } else {
@@ -332,41 +350,46 @@ export function createOrderReleaseRepository(pool: Pool) {
 
     // 11-13. Only the Allocations that are HELD (just locked) move, and only they move a counter (REL-GDS-002).
     // Entry before Goods. Step 14 (Goods Order Items to CANCELED) waits for U-3 (see the header).
-    const released = { entryAllocations: 0, goodsAllocations: 0 };
-    if (heldEntry.length > 0) {
+    // Both sides: the HELD rows (locked above) become RELEASED, then the counters of their targets are lowered.
+    const lower = async (
+      allocationTable: string,
+      counterTable: string,
+      counterKey: string,
+      held: readonly AllocationRow[],
+      totals: { ids: string[]; quantities: number[] },
+    ): Promise<number> => {
+      if (held.length === 0) return 0;
       const changed = await client.query(
-        `UPDATE app.entry_sales_allocations SET state = 'RELEASED', released_at = transaction_timestamp()
-          WHERE order_id = $1::bigint AND state = 'HELD'`,
-        [order.id],
-      );
-      if (changed.rowCount !== heldEntry.length) throw new Error("Entry Allocation count mismatch");
-      released.entryAllocations = heldEntry.length;
-      const counted = await client.query(
-        `UPDATE app.entry_ticket_offerings o
-            SET held_quantity = o.held_quantity - v.qty, updated_at = transaction_timestamp()
-           FROM unnest($1::bigint[], $2::int[]) AS v(id, qty) WHERE o.id = v.id`,
-        [offerings.ids, offerings.quantities],
-      );
-      if (counted.rowCount !== offerings.ids.length)
-        throw new Error("Offering counter update count mismatch");
-    }
-    if (heldGoods.length > 0) {
-      const changed = await client.query(
-        `UPDATE app.goods_sales_allocations SET state = 'RELEASED', released_at = transaction_timestamp()
+        `UPDATE app.${allocationTable} SET state = 'RELEASED', released_at = transaction_timestamp()
           WHERE id = ANY($1::bigint[]) AND state = 'HELD'`,
-        [heldGoods.map((row) => row.id)],
+        [held.map((row) => row.id)],
       );
-      if (changed.rowCount !== heldGoods.length) throw new Error("Goods Allocation count mismatch");
-      released.goodsAllocations = heldGoods.length;
+      if (changed.rowCount !== held.length) throw new Error("Allocation count mismatch");
       const counted = await client.query(
-        `UPDATE app.goods_inventory i
-            SET held_quantity = i.held_quantity - v.qty, updated_at = transaction_timestamp()
-           FROM unnest($1::bigint[], $2::int[]) AS v(id, qty) WHERE i.goods_id = v.id`,
-        [inventories.ids, inventories.quantities],
+        `UPDATE app.${counterTable} c
+            SET held_quantity = c.held_quantity - v.qty, updated_at = transaction_timestamp()
+           FROM unnest($1::bigint[], $2::int[]) AS v(id, qty) WHERE c.${counterKey} = v.id`,
+        [totals.ids, totals.quantities],
       );
-      if (counted.rowCount !== inventories.ids.length)
-        throw new Error("Inventory counter update count mismatch");
-    }
+      if (counted.rowCount !== totals.ids.length) throw new Error("Counter update count mismatch");
+      return held.length;
+    };
+    const released = {
+      entryAllocations: await lower(
+        "entry_sales_allocations",
+        "entry_ticket_offerings",
+        "id",
+        heldEntry,
+        offerings,
+      ),
+      goodsAllocations: await lower(
+        "goods_sales_allocations",
+        "goods_inventory",
+        "goods_id",
+        heldGoods,
+        inventories,
+      ),
+    };
 
     // 15. The Order last: state and its times only (DB-ORD-001), so "released but PREPARED" cannot commit.
     const moved = await run<OrderRow>(
