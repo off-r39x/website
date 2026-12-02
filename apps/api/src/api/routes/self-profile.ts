@@ -8,6 +8,7 @@ import {
   updateCurrentProfileRequestSchema,
 } from "@off-r39x/api-contract";
 import {
+  AuthFailure,
   type Capability,
   capabilities,
   hasCapability,
@@ -75,6 +76,9 @@ export function createSelfProfileRoutes(dependencies: SelfProfileRouteDependenci
     if (!auth || !principalHooks || !profiles) throw new ApiFailure("TEMPORARY_UNAVAILABLE");
     await requireProvisioningPrincipal(auth.verifier, auth.store, principalHooks)(c, next);
   };
+  // The answer stays 500 INTERNAL_ERROR; the cause names the Security Control for the fail-closed event.
+  const vanishedProfile = () =>
+    new ApiFailure("INTERNAL_ERROR", { cause: new AuthFailure("consistency", "business_profile") });
   const store = (): CurrentProfileStore => {
     if (!profiles) throw new ApiFailure("TEMPORARY_UNAVAILABLE");
     return profiles;
@@ -97,8 +101,9 @@ export function createSelfProfileRoutes(dependencies: SelfProfileRouteDependenci
         // The only selector is the verified Auth Subject (AR-OWN-006, DEV-API-005).
         const result = await readCurrentProfile(store(), c.get("principal").subject);
         if (result.kind === "ok") return toResponse(result.profile);
-        // OI-2: a guarded Principal whose row vanished is an inconsistency, never a created row.
-        if (result.kind === "profile_missing") throw new ApiFailure("INTERNAL_ERROR");
+        // OI-2: a guarded Principal whose row vanished is an inconsistency, never a created row. SPEC-160 section 22.2:
+        // the Business Profile could not be resolved, so it is also one business_profile event (written by onError).
+        if (result.kind === "profile_missing") throw vanishedProfile();
         throw new ApiFailure("DATABASE_TEMPORARY_FAILURE");
       },
     },
@@ -110,7 +115,7 @@ export function createSelfProfileRoutes(dependencies: SelfProfileRouteDependenci
         const result = await updateCurrentProfile(store(), c.get("principal").subject, request);
         if (result.kind === "ok") return toResponse(result.profile);
         if (result.kind === "invalid_display_name") throw new ApiFailure("VALIDATION_FAILED");
-        if (result.kind === "profile_missing") throw new ApiFailure("INTERNAL_ERROR");
+        if (result.kind === "profile_missing") throw vanishedProfile();
         // SPEC-110 §51: an unknown commit result is never reported as a success.
         throw new ApiFailure("DATABASE_TEMPORARY_FAILURE");
       },
@@ -130,7 +135,11 @@ export function createSelfProfileRoutes(dependencies: SelfProfileRouteDependenci
         // here, once. SPEC-110 §49: the Case reference and the reason are not returned.
         if (result.kind === "consistency_review_required") {
           emitReviewLifecycle(c, result.review);
-          throw new ApiFailure("CONSISTENCY_REVIEW_REQUIRED");
+          // SPEC-160 section 22.2: the Business Profile could not be resolved, so the refusal is also one
+          // security.fail_closed.triggered of the business_profile control (written by onError); the answer is unchanged.
+          throw new ApiFailure("CONSISTENCY_REVIEW_REQUIRED", {
+            cause: new AuthFailure("consistency", "business_profile"),
+          });
         }
         // SPEC-110 §51: an unknown commit result is never reported as a success.
         throw new ApiFailure("DATABASE_TEMPORARY_FAILURE");

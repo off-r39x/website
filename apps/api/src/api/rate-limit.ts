@@ -21,6 +21,7 @@ import {
 } from "@off-r39x/security";
 import type { Context, MiddlewareHandler } from "hono";
 import { actorContext } from "./actor-context.ts";
+import { logFailClosed } from "./fail-closed.ts";
 import { type ApiEnvironment, ApiFailure } from "./failure.ts";
 import { classifyRequest, isRateLimitExempt, type RouteClassifier } from "./routes.ts";
 
@@ -129,20 +130,20 @@ function logClientIpUnavailable(c: AppContext, classId: RateLimitClassId): void 
   });
 }
 function failClosed(c: AppContext, classId?: RateLimitClassId): void {
-  c.get("logger")?.log({
-    event_name: "security.fail_closed.triggered",
+  logFailClosed(c, "rate_limit", {
     level: "ERROR",
     result: "FAILED",
-    is_retry: false,
-    ...requestContext(c),
-    ...actorContext(c),
-    control_category: "rate_limit",
-    ...(classId ? { class_id: classId } : {}),
-    error_code: "TEMPORARY_UNAVAILABLE",
+    classId,
+    errorCode: "TEMPORARY_UNAVAILABLE",
     // SPEC-150 REL-SEC-007: a rate limit store failure is classified SECURITY_FAILURE (the HTTP
     // result stays 503 TEMPORARY_UNAVAILABLE).
-    failure_class: "SECURITY_FAILURE",
+    failureClass: "SECURITY_FAILURE",
   });
+}
+/** A 503 of a rate limit that cannot be evaluated (SEC-ABU-031, OBS-SEC-010 clause 3): observed, then answered. */
+function unavailable(c: AppContext, classId?: RateLimitClassId): ApiFailure {
+  failClosed(c, classId);
+  return new ApiFailure("TEMPORARY_UNAVAILABLE");
 }
 
 /** Maps a decision to the HTTP result. `store_unavailable` is a 503, never a 429 or a pass. */
@@ -222,8 +223,11 @@ export function createRateLimitStageOne(
       await next();
       return;
     }
-    const route = classify(method, path);
-    if (route) {
+    // The early classification (createApp) is reused, a miss included; a rig without it classifies here.
+    const early = c.get("routeClassification");
+    const route = early === undefined ? classify(method, path) : (early ?? undefined);
+    if (route && !c.get("routeMatched")) {
+      c.set("routeMatched", true);
       c.set("rateLimitClass", route.classId);
       c.set("operationId", route.operationId ?? undefined);
       if (route.operationId) c.set("operationExecutionId", randomUUID());
@@ -235,7 +239,7 @@ export function createRateLimitStageOne(
     if (!rateLimit) {
       if (route) {
         if (closesConnection) c.header("Connection", "close");
-        throw new ApiFailure("TEMPORARY_UNAVAILABLE");
+        throw unavailable(c, route.classId);
       }
       await next();
       return;
@@ -249,7 +253,7 @@ export function createRateLimitStageOne(
       // No Client IP can be derived: the per-IP rules cannot be evaluated (fail closed).
       if (closesConnection) c.header("Connection", "close");
       logClientIpUnavailable(c, route?.classId ?? "public_read");
-      throw new ApiFailure("TEMPORARY_UNAVAILABLE");
+      throw unavailable(c, route?.classId ?? "public_read");
     }
     c.set("clientIp", ip);
     if (!route) {
@@ -468,7 +472,7 @@ export function createPrincipalRateLimitHooks(
   const gate = options.gate ?? createVerificationGate();
   const classOf = (c: AppContext): RouteClassId => {
     const classId = c.get("rateLimitClass");
-    if (!classId) throw new ApiFailure("TEMPORARY_UNAVAILABLE");
+    if (!classId) throw unavailable(c);
     return classId;
   };
   return {
@@ -477,7 +481,7 @@ export function createPrincipalRateLimitHooks(
       const guard = guardFor(classId);
       if (!guard) return undefined;
       const ip = c.get("clientIp");
-      if (!ip) throw new ApiFailure("TEMPORARY_UNAVAILABLE");
+      if (!ip) throw unavailable(c, classId);
       // Stage 1 took the slot before the single guard read. The normal lane is: a slot is held and the
       // guard was read and was below the limit. There is no second read here (SEC-ABU-033).
       const slot = c.get("verificationSlot");
@@ -496,7 +500,7 @@ export function createPrincipalRateLimitHooks(
       const classId = classOf(c);
       const guard = guardFor(classId);
       const ip = c.get("clientIp");
-      if (!ip) throw new ApiFailure("TEMPORARY_UNAVAILABLE");
+      if (!ip) throw unavailable(c, classId);
       // SPEC-160 §24.1: the decision is logged under the Class ID that was evaluated (the guard's).
       enforceDecision(c, guard ?? classId, await limiter.recordAuthFailure(classId, ip));
     },
@@ -569,7 +573,7 @@ async function evaluateResources(
   referencesOf: ResourceReferences,
 ): Promise<void> {
   const classId = c.get("rateLimitClass");
-  if (!classId) throw new ApiFailure("TEMPORARY_UNAVAILABLE");
+  if (!classId) throw unavailable(c);
   const operationId = c.get("operationId");
   const kinds = resourceReferencesOf(operationId);
   // API-RLC-007: an Operation absent from the tables is an implementation defect, never a silent pass.
@@ -628,7 +632,7 @@ export function requireWebhookGlobalRateLimit(
 ): MiddlewareHandler<ApiEnvironment> {
   return async (c, next) => {
     const classId = c.get("rateLimitClass");
-    if (!classId) throw new ApiFailure("TEMPORARY_UNAVAILABLE");
+    if (!classId) throw unavailable(c);
     const operationId = c.get("operationId");
     enforceDecision(
       c,

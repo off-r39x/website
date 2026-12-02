@@ -7,6 +7,10 @@
     ".": {
       "browser": null,
       "default": "./src/index.ts"
+    },
+    "./operations": {
+      "browser": null,
+      "default": "./src/rate-limit/operations.ts"
     }
   },
   "scripts": {

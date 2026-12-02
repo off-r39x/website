@@ -20,6 +20,7 @@ import { Client, Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   type AcquireEntryAllocationInput,
+  BusinessProfileNotFoundError,
   createEntryPurchaseRepository,
   type EntryAllocationOrderCreate,
 } from "../../packages/db/src/index.ts";
@@ -516,9 +517,10 @@ describe("TC-DB-TXN-005-002 malformed input and states that cannot be written ar
     const { eventId } = await world(0);
     const o = await seedOffering(admin, eventId, { capacity: 10, purchaseLimit: 5 });
     const before = await snapshot(admin, { profileIds: [], offeringIds: [o.id] });
-    await expect(buy(purchaseInput(randomUUID(), [entryItem(o.ref, 1)]))).rejects.toThrow(
-      /Business Profile not found/,
-    );
+    // A typed defect (PR #126 review), so the API can name the Security Control (SPEC-160 section 22.2).
+    const failure = buy(purchaseInput(randomUUID(), [entryItem(o.ref, 1)]));
+    await expect(failure).rejects.toBeInstanceOf(BusinessProfileNotFoundError);
+    await expect(failure).rejects.toThrow(/Business Profile not found/);
     expect(await snapshot(admin, { profileIds: [], offeringIds: [o.id] })).toEqual(before);
   }, 30000);
 
