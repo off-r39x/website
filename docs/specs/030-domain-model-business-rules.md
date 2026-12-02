@@ -1506,8 +1506,8 @@ SPEC-070の `PAY-ORD-004` と `PAY-CFM-012〜014` は同じ4値Purpose／複合�
 - 要求する変更: Orderが支払確定なしに `CANCELED` / `EXPIRED` / `PAYMENT_FAILED` になる遷移（`REVIEW_REQUIRED` からの遷移を含む）と同じtransactionで、当該Orderの `PENDING_PAYMENT` のGoods Order Itemを `CANCELED` にする（Goods単独・複合とも）。在庫は `HELD` の解放で戻し、確定販売数量は変えない。Handoffは確定時に作られるため、このItemにはHandoffを作らず、`VOID` も作らない。
 - 範囲外として残す事項: `SPEC-110` `API-GDS-SELF-002` の `handoff` が、Handoffを持たないItem（`PENDING_PAYMENT`、支払前に `CANCELED`）でnullになることは本文に定めがない（本改訂の前から `PENDING_PAYMENT` で生じている空白）。Goodsのself APIをmountする前に別に扱う。§17.1 の「Goods Order Item 1 ─── 1 Goods Handoff」は確定後のItemの関係であり、本改訂で変更しない。
 - 検討した別案: Itemを `PENDING_PAYMENT` のまま残し、終端はOrderの状態で表す案（`SPEC-040` §30.2「確定権利として扱わない」の字義どおり）。Goodsの購入一覧（`SPEC-050` §18.11）に取り消した注文のItemが「支払未確定」と出続け、`SPEC-100` §48 の複合の行とGoods単独で扱いが分かれるため採らなかった。
-- 理由: 支払前に終端したOrderのItemは受け渡しの対象にならないことが確定しており、`CANCELED`（正規の取消により受け渡し不可）の意味に当たる。Purposeにかかわらず同じ遷移にそろうので、購入一覧の表示（`SPEC-050` §18.11 の「Item `CANCELED` / Handoff `VOID`: 取消済み」）と解放のtransactionを1つの規則で扱える。
+- 理由: 支払前に終端したOrderのItemは受け渡しの対象にならないことが確定しており、`CANCELED`（正規の取消により受け渡し不可）の意味に当たる。Purposeにかかわらず同じ遷移にそろうので、購入一覧・詳細の表示（`SPEC-050` §18.11・§18.12 の「取消済み」。Handoffを持たない `CANCELED` のItemの行を本改訂で加えた）と解放のtransactionを1つの規則で扱える。
 - 変更しない場合の影響: Goods単独の解放でItemの扱いを実装が推測で決めることになり、複合Orderと扱いが分かれる。終端したOrderのItemが支払未確定として表示され続ける。
-- 影響を受ける可能性がある仕様書: SPEC-100（§48 の解放の行。同じ変更で改めた）、SPEC-070（§27、`PAY-FLR-004`、`PAY-FLR-008`。同じ変更で改めた）、SPEC-040（§30.2。同じ変更で改めた）、SPEC-170（`TC-API-004-003`。同じ変更で改めた）、SPEC-050（§18.11 の既存の「取消済み」の表示で足りる。変更不要）、SPEC-110（`API-ORD-003` の明細は `SPEC-110` `UCR-110-019` のとおり。変更不要）。
+- 影響を受ける可能性がある仕様書: SPEC-100（§48 の解放の行。同じ変更で改めた）、SPEC-070（§27、`PAY-FLR-004`、`PAY-FLR-008`。同じ変更で改めた）、SPEC-040（§30.2。同じ変更で改めた）、SPEC-170（`TC-API-004-003`。同じ変更で改めた）、SPEC-050（§18.11・§18.12 に、Handoffを持たない `CANCELED` のItemの「取消済み」の表示を加えた。Pull Request #133 のレビューによる）、SPEC-110（`API-ORD-003` の明細は `SPEC-110` `UCR-110-019` のとおり。変更不要）。
 - **本書側反映:** §16.3、§16.4、`BR-GDS-006`。
 - **残作業:** 実装（解放のtransactionでのItemの更新と、`app_api_runtime` の `goods_order_items` へのUPDATE権限）は後続のPull Requestで行う。
