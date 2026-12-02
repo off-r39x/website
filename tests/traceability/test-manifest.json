@@ -16754,7 +16754,7 @@
       "expected_domain_postconditions": [
         "@off-r39x/db/schema exports exactly app and the fourteen table declarations (announcements, auditEvents, businessProfiles, entryTicketOfferings, events, faqItems, goods, goodsInventory, idempotencyRecords, karaokeExclusiveScopes, karaokeSalesConfigurations, karaokeSlots, roleAssignments, sponsorLogos) with no helper leaking through the barrel",
         "The app schema object and both tables use the schema name app",
-        "@off-r39x/db root exports exactly the 24 runtime names (including createEntryPurchaseRepository from PR-L1-2c, createPurchaseEligibilityRepository from PR-L1-2b-1, enqueueNotificationRequest and openConsistencyReviewCase from PR-L1-1c, createPublicContentRepository from PR-L2-3, createCurrentProfileRepository from PR-L2-1a, classifyDatabaseError, DatabaseUnavailableError and isDatabaseUnavailableCode from PR-S0-3a, and isDatabaseTemporaryFailure and typeDirectQueryFailure from the PR #66 round 6 follow-up) and does not export the schema"
+        "@off-r39x/db root exports exactly the 25 runtime names (including BusinessProfileNotFoundError from PR #126 (the typed missing Profile of the Entry purchase transaction), createEntryPurchaseRepository from PR-L1-2c, createPurchaseEligibilityRepository from PR-L1-2b-1, enqueueNotificationRequest and openConsistencyReviewCase from PR-L1-1c, createPublicContentRepository from PR-L2-3, createCurrentProfileRepository from PR-L2-1a, classifyDatabaseError, DatabaseUnavailableError and isDatabaseUnavailableCode from PR-S0-3a, and isDatabaseTemporaryFailure and typeDirectQueryFailure from the PR #66 round 6 follow-up) and does not export the schema"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -29289,7 +29289,14 @@
       "test_case_id": "TC-RLM-009-217",
       "level": "Observability",
       "suite": "observability",
-      "upstream_rule_ids": ["TST-RLM-009", "TST-RLM-010", "OBS-ALT-041", "SEC-API-031"],
+      "upstream_rule_ids": [
+        "TST-RLM-009",
+        "TST-RLM-010",
+        "OBS-ALT-041",
+        "SEC-API-031",
+        "OBS-SEC-010",
+        "SPEC-160-24.1"
+      ],
       "system_invariant_ids": [],
       "api_operation_ids": [],
       "db_constraint_names": [],
@@ -29300,11 +29307,11 @@
       "fault_points": [],
       "expected_http": [503],
       "expected_domain_postconditions": [
-        "an undeterminable Client IP (503) is one decision event under the route class and is not counted in the decision metric"
+        "an undeterminable Client IP (503) is one decision event under the route class followed by one security.fail_closed.triggered (control rate_limit; an unmatched path is HTTP.UNMATCHED_ROUTE with no execution id) and is not counted in the decision metric"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
-      "expected_observability": ["ratelimit.decision.completed"],
+      "expected_observability": ["ratelimit.decision.completed", "security.fail_closed.triggered"],
       "sensitivity_class": "synthetic",
       "critical": true
     },
@@ -29330,7 +29337,8 @@
         "REL-DB-009",
         "SPEC-110-50",
         "SPEC-110-9",
-        "SPEC-110-19"
+        "SPEC-110-19",
+        "REL-DB-010"
       ],
       "system_invariant_ids": ["INV-010-08"],
       "api_operation_ids": ["API-AUTH-002", "API-AUTH-004"],
@@ -29350,7 +29358,7 @@
         "Store unavailable and commit_unknown are 503 DATABASE_TEMPORARY_FAILURE (retryable); a store not_found after the guard is 500 INTERNAL_ERROR (OI-2, user decision); without the profiles dependency both routes are 503 TEMPORARY_UNAVAILABLE",
         "Idempotency-Key is ignored (two PATCHes with the same key write twice); PUT, POST and DELETE are 405 with Allow: GET, HEAD, PATCH",
         "The completion log carries operation_id API-AUTH-002 / API-AUTH-004, http_route /api/v1/self/profile and one authorization.decision.completed",
-        "With the real repository on a fake pool, GET and PATCH answer the same DB failure the same way as the common boundary: EAI_AGAIN, 08006, 53300 (too many connections) and 57P05 (idle session timeout) are 503 DATABASE_TEMPORARY_FAILURE (retryable, details null), 57014 and 53200 are 500 INTERNAL_ERROR (not retryable); the raw error text is not logged",
+        "With the real repository on a fake pool, GET and PATCH answer the same DB failure the same way as the common boundary: EAI_AGAIN, 08006, 53300 (too many connections), 57P05 (idle session timeout) and 57014 (statement timeout, SPEC-110 section 50) are 503 DATABASE_TEMPORARY_FAILURE (retryable, details null), 53200 is 500 INTERNAL_ERROR (not retryable); the raw error text is not logged",
         "A store that returns an upper- or mixed-case profile_ref makes GET and PATCH answer 500 INTERNAL_ERROR (details null) through the common error envelope; the reference is never sent"
       ],
       "expected_db_postconditions": [],
@@ -29604,7 +29612,8 @@
         "DEV-DB-002",
         "SPEC-110-50",
         "SPEC-110-51",
-        "REL-DB-009"
+        "REL-DB-009",
+        "REL-DB-010"
       ],
       "system_invariant_ids": ["INV-010-08"],
       "api_operation_ids": ["API-AUTH-002", "API-AUTH-004"],
@@ -29618,8 +29627,8 @@
       "expected_domain_postconditions": [
         "Each case first asserts that the raw pool error has no code and the node-postgres message (Connection terminated unexpectedly, Connection terminated due to connection timeout, Cannot use a pool after calling end on the pool)",
         "readCurrentBusinessProfile and updateCurrentBusinessProfile then return { status: unavailable } and do not throw",
-        "Coded failures follow the common DB classification on both paths (Issue #69): EAI_AGAIN, ENOTFOUND, ECONNRESET, ECONNREFUSED, a five-letter errno, no code at all, 08006, 57P01, 53300 and 57P05 on the query, and EAI_AGAIN, ECONNREFUSED, 53300 or no code on connect(), return { status: unavailable } for read and update; 40001 on the read is unavailable",
-        "57014 (statement timeout), 53200, 58030, 23514 and 22001 are not unavailable: read and update throw the original error with its code, which the HTTP boundary answers with 500"
+        "Coded failures follow the common DB classification on both paths (Issue #69): EAI_AGAIN, ENOTFOUND, ECONNRESET, ECONNREFUSED, a five-letter errno, no code at all, 08006, 57P01, 53300, 57P05 and 57014 (statement timeout, SPEC-110 section 50; the UPDATE inside transaction() is rolled back before COMMIT) on the query, and EAI_AGAIN, ECONNREFUSED, 53300 or no code on connect(), return { status: unavailable } for read and update; 40001 on the read is unavailable",
+        "53200, 58030, 23514 and 22001 are not unavailable: read and update throw the original error with its code, which the HTTP boundary answers with 500"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -30306,7 +30315,7 @@
       "system_invariant_ids": [],
       "api_operation_ids": [],
       "db_constraint_names": [],
-      "preconditions": "Harness-only route throws 08006, 57P01, ECONNRESET, EAI_AGAIN, DatabaseUnavailableError, a plain Error and 57014",
+      "preconditions": "Harness-only route throws 08006, 57P01, ECONNRESET, EAI_AGAIN, DatabaseUnavailableError and a plain Error",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -30316,7 +30325,7 @@
         "Connection-class SQLSTATE (08006, 57P01) and DatabaseUnavailableError answer 503 DATABASE_TEMPORARY_FAILURE with retryable true, details null and no SQLSTATE or message in the body",
         "A bare Node errno (ECONNRESET, EAI_AGAIN) thrown by a handler answers 500 INTERNAL_ERROR with no errno or message in the body, since SPEC-110 section 51 makes only a database connection failure a 503",
         "Through transaction() on a fake pool, an errno from the callback's client.query() answers 503 DATABASE_TEMPORARY_FAILURE and an errno thrown by the callback itself answers 500 INTERNAL_ERROR and is not logged as db.availability.failed; neither the errno nor the marker appears in the body or the logs",
-        "A plain Error without SQLSTATE answers 500 INTERNAL_ERROR; 57014 stays 500 INTERNAL_ERROR in this change"
+        "A plain Error without SQLSTATE answers 500 INTERNAL_ERROR (57014 is TC-REL-DB-010-004)"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -31294,7 +31303,7 @@
         "API-PUB-005"
       ],
       "db_constraint_names": [],
-      "preconditions": "createApp with a recording PublicContentStore (AppDependencies.publicContent) with DI fault injection (FP.DB.INSIDE_STATEMENT; PUBLIC.STORE_THROWS and PUBLIC.MULTIPLE_EVENTS are this harness's own injection points, not SPEC-170 Fault Points) and the in-memory rate limit; a stub token verifier and Principal store that must never be called; no database; the store's rows carry the database's salesNotStarted / salesClosed judgement (no `now`); SPONSOR_IMAGE_ALLOWED_ORIGINS reaches createApp as sponsorImageOrigins; no Entry purchase Operation is registered in this release",
+      "preconditions": "createApp with a recording PublicContentStore (AppDependencies.publicContent) with DI fault injection (FP.DB.INSIDE_STATEMENT; PUBLIC.STORE_THROWS and PUBLIC.MULTIPLE_EVENTS are this harness's own injection points, not SPEC-170 Fault Points) and the in-memory rate limit; a stub token verifier and Principal store that must never be called; no database; the store's rows carry the database's salesNotStarted / salesClosed judgement (no `now`); SPONSOR_IMAGE_ALLOWED_ORIGINS reaches createApp as sponsorImageOrigins; no purchaseStart dependency unless a case passes it: the API-PUB-005 route registry case passes the synthetic purchaseStart dependency of plan D-7 (all recording doubles, no database), as createApp does when the Entry purchase route is mounted",
       "fixture_ids": [],
       "clock_instant": "2030-06-15T00:00:00.000Z",
       "concurrency_seed": null,
@@ -31311,7 +31320,7 @@
         "A store row carrying Internal IDs, a state, counters or admin timestamps never reaches the response (the DTO is built field by field)",
         "A row the response schema refuses (published_at NULL or without milliseconds, an upper-case ref, a non-integer or int32-overflowing sort_order, a business_timezone other than Asia/Tokyo, an offset timestamp, a leading-zero or negative amount, a lower-case currency) makes the whole Operation 503 TEMPORARY_UNAVAILABLE (retryable, details null) with no row sent (API-PUB-READ-006)",
         "No token is verified, no Principal is read and no stage 2 evaluation happens whatever Authorization / Cookie says; one rate limit store evaluation (admit: per-IP 20 / 10 s and 120 / 60 s, public_read.global 10000 / 60 s); the 21st request in 10 s is 429 RATE_LIMIT_EXCEEDED with an integer Retry-After and 20 store calls; a rate limit store failure is 503 TEMPORARY_UNAVAILABLE with no public store call",
-        "When API-PUR-ENTRY-001 is added to the ROUTES that routes/public.ts reads (module mock), API-PUB-005 answers the harness Offerings as SALES_NOT_STARTED, SALES_CLOSED, AVAILABLE with a null reason, SALES_STOPPED (SUSPENDED) and SOLD_OUT, so the response follows the route registry and not a constant"
+        "When createApp receives the synthetic purchaseStart dependency (plan D-7: API-PUR-ENTRY-001 is registered and mounted; no module mock), API-PUB-005 answers the harness Offerings as SALES_NOT_STARTED, SALES_CLOSED, AVAILABLE with a null reason, SALES_STOPPED (SUSPENDED) and SOLD_OUT, so the response follows the route registry and not a constant"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -31690,7 +31699,7 @@
         "API-PUB-005"
       ],
       "db_constraint_names": [],
-      "preconditions": "Real PostgreSQL 17 (TEST_DATABASE_URL, TEST_DATABASE_CA, own database per file); migrations applied; synthetic rows inserted by the setup identity; reads run as app_api_runtime over verified TLS; fails, never skips, without the settings; createApp with createPublicContentRepository and the in-memory rate limit; no Entry purchase Operation is registered in this release",
+      "preconditions": "Real PostgreSQL 17 (TEST_DATABASE_URL, TEST_DATABASE_CA, own database per file); migrations applied; synthetic rows inserted by the setup identity; reads run as app_api_runtime over verified TLS; fails, never skips, without the settings; createApp with createPublicContentRepository and the in-memory rate limit and without the purchaseStart dependency, so no Entry purchase Operation is registered (plan D-7)",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -31853,7 +31862,8 @@
         "SPEC-110-50",
         "SPEC-110-51",
         "API-PUB-READ-003",
-        "API-PUB-READ-005"
+        "API-PUB-READ-005",
+        "REL-DB-010"
       ],
       "system_invariant_ids": ["INV-010-08"],
       "api_operation_ids": [
@@ -31875,7 +31885,7 @@
         "The public RPC types have client.api.v1.public.event, faqs, announcements, announcements[\":announcement_ref\"], \"entry-offerings\" and \"sponsor-logos\" as GET functions whose 200 response is the success envelope around the route schema; announcement_ref is a required string path parameter; there is no POST or PATCH; the self routes keep their types (see TC-API-007-009)",
         "Each repository call sends exactly one statement (select / with) on the pool: no BEGIN, no write, no row lock, no SELECT *, only app tables of the five public content and sales tables; FAQ, Announcement list, Announcement detail and Logo statements carry the state = PUBLISHED condition (literal or bound parameter) and never name DRAFT or ARCHIVED; the ORDER BY is in the SQL (sort_order, public_ref; published_at DESC, public_ref DESC; created_at, public_ref)",
         "The Announcement ref is a bound parameter and never part of the SQL text; the Entry statement reads statement_timestamp() and no other clock, compares it with sales_starts_at (<) and sales_ends_at (>=) in timestamptz without casting to text, returns sales_not_started / sales_closed, and no other statement reads a clock; through createApp, start .000900 with judgement .000100 is SALES_NOT_STARTED and end .000900 with judgement .000100 is SALES_STOPPED (inside the period)",
-        "A driver rejection without a SQLSTATE and 08006 / 53300 / 57P01 give { status: \"unavailable\" } for all six calls; 42P01, 23514 and 57014 are rethrown"
+        "A driver rejection without a SQLSTATE and 08006 / 53300 / 57P01 / 57014 give { status: \"unavailable\" } for all six calls; 42P01 and 23514 are rethrown"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -33292,7 +33302,7 @@
       ],
       "api_operation_ids": [],
       "db_constraint_names": [],
-      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (0011 included); the app_api_runtime, app_email_runtime and app_reconciliation_runtime pools connect over verified TLS with the test CA; the expected privileges are the hand-written constants of tests/harness/db/purchase-runtime-grants.ts (PR-L1-2c0), never read from the live database",
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (0011 included); the app_api_runtime, app_email_runtime and app_reconciliation_runtime pools connect over verified TLS with the test CA; the expected privileges are the hand-written constants of tests/harness/db/purchase-runtime-grants.ts (PR-L1-2c0, 0011) and tests/harness/db/order-runtime-grants.ts (PR-L1-2e-0, 0013), never read from the live database",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -33300,9 +33310,9 @@
       "expected_http": null,
       "expected_domain_postconditions": [],
       "expected_db_postconditions": [
-        "app_api_runtime has table-level SELECT only (INSERT included in the other seven privileges: false) on orders, order_items and entry_sales_allocations, and column-level INSERT on exactly the plan's columns of those three tables; checkout_attempts, payment_bindings, webhook_receipts and refund_records are false for every privilege; app_email_runtime, app_reconciliation_runtime, app_runtime and PUBLIC hold nothing on any of the seven tables; has_column_privilege over every column of the seven tables, four roles and PUBLIC differs from the plan in no case",
-        "The column ACLs of the seven tables are exactly the app_api_runtime INSERT columns of the three tables; the table ACLs name app_migrator and app_api_runtime SELECT (three tables) or app_migrator only (four tables) with no grant option; no runtime role may use the seven identity sequences",
-        "app_api_runtime SELECT succeeds on the three tables; its UPDATE, DELETE, TRUNCATE and an INSERT naming an ungranted column are 42501, and its granted columns alone reach NOT NULL (23502); every statement of the other two runtime pools and every statement on the four other tables is 42501"
+        "app_api_runtime has table-level SELECT only (no other table-level privilege) on orders, order_items and entry_sales_allocations, column-level INSERT on exactly the plan's columns of those three tables, and column-level UPDATE on orders (state, terminal_at, updated_at) and entry_sales_allocations (state, released_at) only; it has column-level SELECT only (no table-level privilege) on checkout_attempts (order_id, public_ref, attempt_no, creation_result) and payment_bindings (order_id, payment_completed_at, stripe_receipt_url); webhook_receipts and refund_records are false for every privilege; app_email_runtime, app_reconciliation_runtime, app_runtime and PUBLIC hold nothing on any of the seven tables; has_column_privilege over every column of the seven tables, four roles and PUBLIC differs from the plan in no case",
+        "The column ACLs of the seven tables are exactly the app_api_runtime INSERT columns (0011), UPDATE columns and SELECT columns (0013) above, none grantable; the table ACLs name app_migrator and app_api_runtime SELECT (three tables) or app_migrator only (four tables) with no grant option; no runtime role may use the seven identity sequences",
+        "app_api_runtime SELECT succeeds on the three table-level tables and on the granted columns of checkout_attempts and payment_bindings; on those two, SELECT * and a SELECT naming each ungranted column (every live column of the table that is not granted, read from the catalog: Stripe IDs, idempotency key, amounts and the rest) are 42501; on every table its UPDATE of an ungranted column, DELETE, TRUNCATE and an INSERT naming an ungranted column are 42501, and its granted INSERT columns alone reach NOT NULL (23502); every statement of the other two runtime pools (SELECT 1 included) and SELECT 1 / INSERT / UPDATE / DELETE / TRUNCATE on webhook_receipts and refund_records is 42501"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [],
@@ -34257,7 +34267,7 @@
       ],
       "api_operation_ids": [],
       "db_constraint_names": [],
-      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (0011 included); the app_api_runtime, app_email_runtime and app_reconciliation_runtime pools connect over verified TLS with the test CA; the expected privileges are the hand-written constants of tests/harness/db/purchase-runtime-grants.ts (PR-L1-2c0), never read from the live database",
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (0011 included); the app_api_runtime, app_email_runtime and app_reconciliation_runtime pools connect over verified TLS with the test CA; the expected privileges are the hand-written constants of tests/harness/db/purchase-runtime-grants.ts (PR-L1-2c0, 0011) and tests/harness/db/order-runtime-grants.ts (PR-L1-2e-0, 0013), never read from the live database",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -34265,9 +34275,9 @@
       "expected_http": null,
       "expected_domain_postconditions": [],
       "expected_db_postconditions": [
-        "app_api_runtime has table-level SELECT only on goods_order_items and goods_sales_allocations and column-level INSERT on exactly the plan's columns of those two tables; goods_handoffs is false for every privilege; app_email_runtime, app_reconciliation_runtime, app_runtime and PUBLIC hold nothing on the three tables; has_column_privilege over every column of the three tables, four roles and PUBLIC differs from the plan in no case",
-        "The column ACLs of the three tables are exactly the app_api_runtime INSERT columns of the two tables; the table ACLs name app_migrator and app_api_runtime SELECT (two tables) or app_migrator only (goods_handoffs) with no grant option; no runtime role may use the two identity sequences",
-        "app_api_runtime SELECT succeeds on the two tables; its UPDATE, DELETE, TRUNCATE and an INSERT naming an ungranted column are 42501, and its granted columns alone reach NOT NULL (23502); every statement of the other two runtime pools and every statement on goods_handoffs is 42501"
+        "app_api_runtime has table-level SELECT only on goods_order_items and goods_sales_allocations, column-level INSERT on exactly the plan's columns of those two tables, and column-level UPDATE on goods_sales_allocations (state, released_at) only (none on goods_order_items, UCR-030-003 undecided); goods_handoffs is false for every privilege; app_email_runtime, app_reconciliation_runtime, app_runtime and PUBLIC hold nothing on the three tables; has_column_privilege over every column of the three tables, four roles and PUBLIC differs from the plan in no case",
+        "The column ACLs of the three tables are exactly the app_api_runtime INSERT columns (0011) and the 0013 UPDATE columns of goods_sales_allocations, none grantable; the table ACLs name app_migrator and app_api_runtime SELECT (two tables) or app_migrator only (goods_handoffs) with no grant option; no runtime role may use the two identity sequences",
+        "app_api_runtime SELECT succeeds on the two tables; its UPDATE of an ungranted column (every column of goods_order_items), DELETE, TRUNCATE and an INSERT naming an ungranted column are 42501, and its granted INSERT columns alone reach NOT NULL (23502); every statement of the other two runtime pools (SELECT 1 included) and SELECT 1 / INSERT / UPDATE / DELETE / TRUNCATE on goods_handoffs is 42501"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [],
@@ -35119,8 +35129,8 @@
       "expected_http": null,
       "expected_domain_postconditions": [],
       "expected_db_postconditions": [
-        "has_table_privilege is false for every privilege of app_api_runtime, app_email_runtime, app_reconciliation_runtime, app_runtime and PUBLIC on the three tables; the table ACLs name only app_migrator, no column has an ACL and no runtime role may use the three identity sequences",
-        "SELECT, INSERT, UPDATE, DELETE and TRUNCATE from the three runtime pools are 42501 on every table"
+        "has_table_privilege is false for every privilege of app_api_runtime, app_email_runtime, app_reconciliation_runtime, app_runtime and PUBLIC on the three tables; the table ACLs name only app_migrator, the only column ACL entries are the four 0013 SELECT entries of app_api_runtime on entry_tickets (public_ref, order_id, order_item_id, issuance_ordinal; none grantable, per tests/harness/db/order-runtime-grants.ts) and no runtime role may use the three identity sequences",
+        "SELECT 1, INSERT, UPDATE, DELETE and TRUNCATE from the three runtime pools are 42501 on every table, except that app_api_runtime reads the four granted entry_tickets columns; there SELECT * and a SELECT naming each ungranted column (every live entry_tickets column that is not granted, read from the catalog) are 42501, and INSERT, UPDATE, DELETE and TRUNCATE stay 42501"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [],
@@ -35948,8 +35958,8 @@
       "expected_domain_postconditions": [],
       "expected_db_postconditions": [
         "has_table_privilege is false for every privilege of app_api_runtime, app_email_runtime, app_reconciliation_runtime, app_runtime and PUBLIC on the two tables (no table-level privilege for anybody); the table ACLs name only app_migrator and no runtime role may use the two identity sequences",
-        "The only column ACL entries on the two tables are the eight 0012 entries of app_api_runtime on consistency_review_cases (SELECT on public_ref, dedupe_key, reason_code, auth_subject and resolved_at; INSERT on dedupe_key, reason_code and auth_subject; none grantable); notification_requests has no column ACL",
-        "SELECT, INSERT, UPDATE, DELETE and TRUNCATE from the three runtime pools are 42501 on both tables, except that app_api_runtime keeps its 0012 column privileges on consistency_review_cases (its UPDATE, DELETE and TRUNCATE stay 42501)"
+        "The only column ACL entries on the two tables are the eight 0012 entries of app_api_runtime on consistency_review_cases (SELECT on public_ref, dedupe_key, reason_code, auth_subject and resolved_at; INSERT on dedupe_key, reason_code and auth_subject; none grantable); notification_requests has only the three 0013 SELECT entries of app_api_runtime (source_order_id, notification_type, state; none grantable)",
+        "SELECT 1, INSERT, UPDATE, DELETE and TRUNCATE from the three runtime pools are 42501 on both tables, except that app_api_runtime keeps its 0012 column privileges on consistency_review_cases (its UPDATE, DELETE and TRUNCATE stay 42501) and reads the three granted notification_requests columns; there SELECT * and a SELECT naming each ungranted column (every live notification_requests column that is not granted, read from the catalog) are 42501, and INSERT, UPDATE, DELETE and TRUNCATE stay 42501"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [],
@@ -36133,6 +36143,117 @@
       "expected_db_postconditions": [
         "SPEC-170 section 22 item 8: every table keeps exactly its rows, ids and values after 0012; no table is added; app_api_runtime holds INSERT on app.consistency_review_cases columns only after 0012",
         "Before and after 0012 the live catalog equals the 0010 fixture exactly (0012 holds no DDL and the required catalog records no ACL); after 0012 the journal has one row beyond the old set, and the old build is Ready with no failures for the setup, API and Reconciliation identities"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "No readiness fail-closed event"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-SEC-DB-001-010",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "SEC-DB-001",
+        "SEC-DB-002",
+        "SEC-DB-003",
+        "DB-ORD-001",
+        "DB-FK-004",
+        "SPEC-100-53",
+        "SPEC-180-22.2",
+        "TST-GEN-004"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database; the migrations up to and including 0012 applied by app_migrator from a temporary copy of the repository migrations (ACLs snapshotted), then the 0013 file applied with runMigrations from a second temporary copy (nothing later); the app_api_runtime, app_email_runtime and app_reconciliation_runtime pools connect over verified TLS with the test CA; the expected privileges are the hand-written constants of tests/harness/db/order-runtime-grants.ts and tests/harness/db/purchase-runtime-grants.ts, never read from the live database or the migration; synthetic rows only (an Entry order with an Allocation, Checkout Attempt, Payment Binding, Entry Ticket and Notification Request; a Goods order with its Order Item and Allocation); fails, never skips, without the settings",
+      "fixture_ids": [
+        "tests/fixtures/db/required-catalog-0010.json"
+      ],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [],
+      "expected_db_postconditions": [
+        "0013 is exactly seven column-level GRANT statements to app_api_runtime (UPDATE on orders (state, terminal_at, updated_at), entry_sales_allocations and goods_sales_allocations (state, released_at); SELECT on checkout_attempts (order_id, public_ref, attempt_no, creation_result), entry_tickets (public_ref, order_id, order_item_id, issuance_ordinal), payment_bindings (order_id, payment_completed_at, stripe_receipt_url) and notification_requests (source_order_id, notification_type, state)) with no PUBLIC, other role, sequence, ALL, grant option, INSERT, DELETE, TRUNCATE, DDL or REVOKE, never names goods_order_items (UCR-030-003 is undecided), and follows 0012_review_case_api_grants in the journal",
+        "The live table, column and any-column privileges of the four runtime roles and PUBLIC on the eight tables equal the plan with no difference; the column ACLs are exactly the 0011 INSERT columns plus the 0013 UPDATE and SELECT columns, none grantable; the table ACLs name app_migrator and app_api_runtime table-level SELECT (the 0011 tables) only; checkout_attempts, entry_tickets, payment_bindings and notification_requests have no table-level privilege for anybody; nobody has DELETE or TRUNCATE; goods_order_items has no UPDATE for any role",
+        "The ACL entries of every other app table, column and sequence are identical before and after 0013; the catalog after 0013 equals the 0010 required catalog fixture exactly (0013 holds no DDL)"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-SEC-DB-001-011",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "SEC-DB-001",
+        "SEC-DB-002",
+        "SEC-DB-003",
+        "DB-ORD-001",
+        "DB-FK-004",
+        "SPEC-100-53",
+        "SPEC-180-22.2",
+        "TST-GEN-004"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database; the migrations up to and including 0012 applied by app_migrator from a temporary copy of the repository migrations (ACLs snapshotted), then the 0013 file applied with runMigrations from a second temporary copy (nothing later); the app_api_runtime, app_email_runtime and app_reconciliation_runtime pools connect over verified TLS with the test CA; the expected privileges are the hand-written constants of tests/harness/db/order-runtime-grants.ts and tests/harness/db/purchase-runtime-grants.ts, never read from the live database or the migration; synthetic rows only (an Entry order with an Allocation, Checkout Attempt, Payment Binding, Entry Ticket and Notification Request; a Goods order with its Order Item and Allocation); fails, never skips, without the settings",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [],
+      "expected_db_postconditions": [
+        "An app_api_runtime transaction runs SELECT ... FOR UPDATE, FOR NO KEY UPDATE, FOR SHARE and FOR KEY SHARE on orders, entry_sales_allocations and goods_sales_allocations, then UPDATE of state and terminal_at / released_at (CANCELED / RELEASED) with the transaction timestamp; confirmed_at and committed_at stay NULL; after ROLLBACK the administrator sees AWAITING_PAYMENT / HELD / HELD",
+        "app_api_runtime reads the granted columns of checkout_attempts, entry_tickets, payment_bindings and notification_requests and gets the seeded values",
+        "UPDATE of every ungranted column of the three updatable tables (every live column minus the granted ones, read from the catalog and asserted non-empty per table, id included; identity and generated columns use SET col = DEFAULT, the others SET col = col, with WHERE false so the 42501 is the plan-time privilege check), SELECT of each ungranted column (every live column of the four select-only tables minus the granted ones, read from the catalog and asserted non-empty per table) and SELECT * on the four select-only tables, a statement mixing granted and ungranted columns, UPDATE and FOR UPDATE / FOR NO KEY UPDATE on goods_order_items, and UPDATE, INSERT, FOR UPDATE and FOR NO KEY UPDATE on the four select-only tables are 42501",
+        "DELETE and TRUNCATE on all eight tables are 42501 for app_api_runtime and the row counts are unchanged; every SELECT, UPDATE, DELETE and TRUNCATE of app_email_runtime and app_reconciliation_runtime on the eight tables is 42501"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-INF-HLT-006-019",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "INF-HLT-006",
+        "SPEC-170-22-9",
+        "REL-DB-012",
+        "INF-RBK-002",
+        "DB-MIG-003"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database in UTC and READ COMMITTED; only the repository migrations up to 0012_review_case_api_grants applied (the build released before 0013); synthetic history committed under 0012 before 0013 runs (Business Profiles, a Role Assignment, an Entry Order with its line, an Entry Allocation, a Checkout Attempt, a Notification Request, an unresolved and a resolved Consistency Review Case); readiness evaluated from a temporary directory holding those migrations, with the fixed 0010 required catalog fixture (0011-0013 hold no DDL; asserted equal to the old live catalog); then 0013, and no later migration, applied by runMigrations from a temporary directory holding the migrations up to 0013",
+      "fixture_ids": [
+        "tests/fixtures/db/required-catalog-0010.json"
+      ],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "No business mutation"
+      ],
+      "expected_db_postconditions": [
+        "SPEC-170 section 22 item 8: every table keeps exactly its rows, ids and values after 0013; no table is added; app_api_runtime holds no Order UPDATE before 0013 and UPDATE on orders.state after it",
+        "Before and after 0013 the live catalog equals the 0010 fixture exactly (0013 holds no DDL and the required catalog records no ACL); after 0013 the journal has one row beyond the old set, and the old build is Ready with no failures for the setup, API and Reconciliation identities"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [
@@ -36885,7 +37006,7 @@
       "fault_points": [],
       "expected_http": null,
       "expected_domain_postconditions": [
-        "Malformed input (Item count, kind, reference form, duplicate Offering, quantity range, unknown keys such as a price or currency, Operation ID, digest length, cause key) is a RangeError; a missing Principal Profile, a Cart of two currencies and a total beyond the largest bigint throw (no new status or reason)",
+        "Malformed input (Item count, kind, reference form, duplicate Offering, quantity range, unknown keys such as a price or currency, Operation ID, digest length, cause key) is a RangeError; a missing Principal Profile (BusinessProfileNotFoundError, message unchanged), a Cart of two currencies and a total beyond the largest bigint throw (no new status or reason)",
         "The input type has no price, currency or Purpose field (checked by typecheck with @ts-expect-error)"
       ],
       "expected_db_postconditions": [
@@ -37152,6 +37273,341 @@
       "critical": true
     },
     {
+      "test_case_id": "TC-REL-DB-010-001",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "REL-DB-010",
+        "REL-DB-006",
+        "REL-DB-001",
+        "DEV-DB-007",
+        "OBS-DB-004",
+        "REL-TMO-003",
+        "SPEC-110-50",
+        "SPEC-150-66-55"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "classifyDatabaseError, isDatabaseTemporaryFailure and transaction() over a fake pool that rejects the callback's probe or the COMMIT with a synthetic SQLSTATE 57014 (a marker message, no database); the fake pool and the synthetic code are NOT evidence of a real statement timeout (TST-DB-001): that is TC-REL-DB-010-002",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": ["sqlstate_57014", "commit_sqlstate_57014"],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "isDatabaseTemporaryFailure is true for a 57014 and stays true for 40001, a deadline, 08006 and DatabaseUnavailableError, false for 23505, 42P01, 53200, a bare errno and a plain Error; classifyDatabaseError still answers statement_timeout for 57014",
+        "A 57014 on the callback's statement (before COMMIT) is rethrown as the same object after one ROLLBACK, the callback runs once on one client, the client is released without destroy, and nothing is retried",
+        "A 57014 on COMMIT makes transaction() return { status: commit_unknown } with the callback run once, no ROLLBACK, one connection that is destroyed on release and no retry"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "Before COMMIT: one reliability.timeout.occurred (sqlstate 57014, failure_class TEMPORARY_FAILURE) and no reliability.unknown_result.opened, db.transaction.retry_scheduled or reliability.retry.exhausted",
+        "On COMMIT: one reliability.unknown_result.opened (WARN, PENDING, UNKNOWN_RESULT) and one reliability.timeout.occurred (WARN, PENDING, UNKNOWN_RESULT, sqlstate 57014, attempt 1, the query name; SPEC-160 section 17 maps UNKNOWN_RESULT to WARN for both events), no retry event (plan v1 approval, option B; SPEC-160 section 22)",
+        "No log line contains the error message"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-DB-010-002",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "REL-DB-010",
+        "REL-DB-006",
+        "OBS-DB-004",
+        "ACC-DB-007",
+        "SPEC-170-24"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database (own database per file, TEST_DATABASE_URL, TEST_DATABASE_CA); two probe tables created by the setup identity; transaction() runs on a pool of two connections with idleTimeoutMillis 0 (an idle connection is never closed for idleness, so a backend that ends was discarded). (a) is a real statement timeout: SET LOCAL statement_timeout = 100ms then pg_sleep(1). (b) places a real 57014 on COMMIT with a cancel request: a DEFERRABLE INITIALLY DEFERRED constraint trigger sleeps at COMMIT and another connection sends pg_cancel_backend once pg_stat_activity shows the backend in COMMIT / PgSleep. A statement_timeout alone cannot reach COMMIT (PostgreSQL stops the statement timer before it commits the transaction), so it is not used for (b). In this reproduction PostgreSQL aborts the commit; that is a property of the reproduction, not a claim that a 57014 on COMMIT is uncommitted (REL-GEN-008)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": ["FP.DB.INSIDE_STATEMENT", "commit_cancel_request"],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "(a) transaction() rejects with SQLSTATE 57014, isDatabaseTemporaryFailure is true, the callback runs once and nothing is retried",
+        "(b) transaction() returns { status: commit_unknown }, the callback runs once and nothing is retried"
+      ],
+      "expected_db_postconditions": [
+        "(a) the INSERT before the timeout is rolled back (the probe has no row when read on another connection) and the same pool then commits a new transaction",
+        "(b) the connection is discarded, not returned: the cancelled backend leaves pg_stat_activity (polled, no sleep) and the next transaction() on the same pool commits on a different backend (pg_backend_pid differs); the row of the aborted commit is absent in this reproduction but that is not asserted as a rule"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "(a) one reliability.timeout.occurred and no reliability.unknown_result.opened",
+        "(b) one reliability.unknown_result.opened (level WARN per SPEC-160 section 17, result PENDING, failure_class UNKNOWN_RESULT) and one reliability.timeout.occurred (sqlstate 57014, failure_class UNKNOWN_RESULT, result PENDING, level WARN per SPEC-160 section 17); no db.transaction.retry_scheduled"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-DB-010-003",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "REL-DB-010",
+        "REL-DB-006",
+        "REL-DB-007",
+        "API-IDM-004",
+        "SPEC-110-50",
+        "SPEC-110-51"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-PUR-ENTRY-001"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator; acquireEntryAllocationAndCreateOrder and recordTransportIdempotencyWithoutBusinessUpdate run as app_api_runtime over verified TLS; Event, Offering and Business Profiles are created by the administrator connection and every result is read back on it; the 57014 is raised by a trigger of the test database (BEFORE INSERT on app.entry_sales_allocations or app.idempotency_records, or a DEFERRABLE INITIALLY DEFERRED constraint trigger that raises at COMMIT; tests/harness/db/entry-purchase-faults.ts); it is the SQLSTATE the server returns, not a real statement timeout (TC-REL-DB-010-002 is); synthetic data only",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": ["FP.DB.INSIDE_STATEMENT", "commit_sqlstate_57014"],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "A 57014 on a statement before COMMIT is { status: unavailable } for the Entry purchase and for the record-only transaction; the fault fires once (no retry)",
+        "A 57014 on COMMIT is { status: commit_unknown } for both, with the fault fired once; the same key and input then converge (Entry: created or replay with exactly one Order; record-only: recorded or replay with one record); no new cause key is made"
+      ],
+      "expected_db_postconditions": [
+        "Before COMMIT: no Order, Order Item, Allocation or replay record is added, the Offering's counters are unchanged (snapshot equal), and after the fault is removed the same key creates the Order",
+        "The record-only transaction before COMMIT leaves no record"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-DB-010-004",
+      "level": "API",
+      "suite": "api",
+      "upstream_rule_ids": [
+        "REL-DB-010",
+        "REL-DB-006",
+        "SEC-ERR-001",
+        "SPEC-110-21",
+        "SPEC-110-50",
+        "SPEC-110-51",
+        "SPEC-110-61-54"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Harness-only routes on createApp (nothing is added to the production route table): one throws an error with SQLSTATE 57014, one runs transaction() on a fake pool whose probe query rejects with 57014, one runs transaction() on a fake pool whose COMMIT rejects with 57014 and answers through respond(); no database; the fake pool and the synthetic code are NOT evidence of a real statement timeout (TST-DB-001)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": ["sqlstate_57014", "commit_sqlstate_57014"],
+      "expected_http": [503],
+      "expected_domain_postconditions": [
+        "A 57014 thrown by a route, a 57014 on a statement inside transaction() before COMMIT, and a 57014 on COMMIT (commit_unknown through respond()) all answer 503 DATABASE_TEMPORARY_FAILURE with retryable true and details null; neither 57014 nor the error message appears in the body, and the error message does not appear in the logs (the database events may carry sqlstate 57014, OBS-DB-002)",
+        "The transaction before COMMIT is rolled back and never commits; on COMMIT the connection is destroyed"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "http.request.completed is recorded once per request with http_status 503",
+        "reliability.unknown_result.opened is recorded once for the COMMIT case"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-DB-010-005",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "REL-DB-010",
+        "REL-DB-006",
+        "REL-DB-007",
+        "SPEC-110-50",
+        "SPEC-110-51",
+        "SPEC-110-61-54",
+        "SPEC-150-66-55"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-PUR-ENTRY-001"],
+      "db_constraint_names": [],
+      "preconditions": "Real PostgreSQL 17 (TEST_DATABASE_URL, TEST_DATABASE_CA, own database per file); migrations applied; createApp with createEntryPurchaseRepository and createPurchaseEligibilityRepository on the app_api_runtime role over verified TLS, a stub Principal source naming a real Profile row, the in-memory rate limit and a scripted Checkout port; the 57014 is raised by a trigger of the test database (before COMMIT: BEFORE INSERT on app.entry_sales_allocations; on COMMIT: a deferred constraint trigger on app.idempotency_records), the SQLSTATE the server returns and not a real statement timeout (TC-REL-DB-010-002); synthetic data only",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": ["FP.DB.INSIDE_STATEMENT", "commit_sqlstate_57014"],
+      "expected_http": [201, 503],
+      "expected_domain_postconditions": [
+        "A 57014 before COMMIT and a 57014 on COMMIT are each 503 DATABASE_TEMPORARY_FAILURE (retryable, details null, no SQLSTATE in the body), never a 500, 404, 409 or 410; the Checkout port is not called; the fault fires once (no automatic retry); the same Idempotency-Key then answers 201 and leaves exactly one Order; on COMMIT the 201 is a property of this reproduction (the trigger's RAISE aborts the commit), not a claim that a 57014 on COMMIT is uncommitted (REL-GEN-008): exactly one Order is the rule"
+      ],
+      "expected_db_postconditions": [
+        "After a 57014 before COMMIT no Order, Allocation, replay record or counter change remains (snapshot equal to the one before the request); after the same key succeeds there is one Order, one Allocation and one record"
+      ],
+      "expected_provider_postconditions": [
+        "The Checkout port is not called for either 503"
+      ],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-TMO-003-004",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "REL-TMO-003",
+        "REL-DB-006",
+        "OBS-DB-004",
+        "OBS-DB-003",
+        "REL-DB-011",
+        "SPEC-150-9",
+        "SPEC-160-22",
+        "SPEC-160-59-41"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "transaction() over a fake pool with an injected monotonic clock (performance.now) and fake setTimeout/clearTimeout; the COMMIT of one client is held forever inside the test by wrapping connect (the fake pool has no such feature); the retry-budget cases fail the first attempt's probe with a synthetic SQLSTATE (marker message, no database); the fake pool is NOT evidence of PostgreSQL behavior (TST-DB-001): the real COMMIT is TC-REL-TMO-003-005",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "FP.DB.AFTER_COMMIT_SENT_BEFORE_ACK",
+        "FP.DB.BEFORE_COMMIT",
+        "clock_advance",
+        "deadline_timer_fires_during_commit",
+        "commit_sqlstate_08006",
+        "commit_sqlstate_57P01",
+        "commit_errno_ECONNRESET",
+        "commit_codeless_error"
+      ],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "(a) The 8 s wall clock reached while COMMIT is in flight makes transaction() return { status: commit_unknown } (it does not reject) with the callback run once on one connection, COMMIT sent, no ROLLBACK, the connection destroyed on release and no retry",
+        "(b) A retry-budget-shortened deadline (40001 2 s, 40P01 3 s, 55P03 5 s; SPEC-150 section 11) reached while the second attempt's COMMIT is in flight also returns { status: commit_unknown } with the callback run twice, the first attempt rolled back and released without destroy, the second attempt's COMMIT sent without ROLLBACK and destroyed on release",
+        "(c) A COMMIT that fails with 08006, 57P01, an errno (ECONNRESET) or a codeless Error is still commit_unknown with no ROLLBACK, the connection destroyed and no retry",
+        "(d) A deadline reached before COMMIT is sent rejects with TransactionDeadlineError and COMMIT is never sent"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "(a) one reliability.timeout.occurred (WARN per SPEC-160 section 17, PENDING, UNKNOWN_RESULT, is_retry false, attempt 1, the query name, numeric duration_ms >= 8000, no sqlstate) immediately followed by one reliability.unknown_result.opened (WARN per SPEC-160 section 17, PENDING, UNKNOWN_RESULT); no db.transaction.retry_scheduled, reliability.retry.exhausted or db.availability.failed; no TEMPORARY_FAILURE event; no log line has sqlstate or the error message",
+        "(b) one db.transaction.retry_scheduled (the failed code, attempt 2), one reliability.timeout.occurred (WARN, PENDING, UNKNOWN_RESULT, is_retry true, attempt 2, no sqlstate) immediately followed by one reliability.unknown_result.opened (WARN, PENDING, UNKNOWN_RESULT); no reliability.retry.exhausted",
+        "(c) one reliability.unknown_result.opened and no reliability.timeout.occurred, db.transaction.retry_scheduled or reliability.retry.exhausted; no log line has sqlstate or the error message",
+        "(d) one reliability.timeout.occurred (FAILED, TEMPORARY_FAILURE); no reliability.unknown_result.opened or reliability.retry.exhausted"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-TMO-003-005",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "REL-TMO-003",
+        "REL-DB-006",
+        "OBS-DB-004",
+        "SPEC-150-9",
+        "SPEC-160-22",
+        "SPEC-170-24"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database (own database per file, TEST_DATABASE_URL, TEST_DATABASE_CA); the administrator connection and the pool under test both use verified TLS (the CA of TEST_DATABASE_CA, rejectUnauthorized, host name check), confirmed by pg_stat_ssl; a probe table with a DEFERRABLE INITIALLY DEFERRED constraint trigger that runs pg_sleep(10) at COMMIT (a statement_timeout does not reach COMMIT, TC-REL-DB-010-002 (b)); transaction() runs on a pool of two connections with idleTimeoutMillis 0 and its own application_name; the barrier polls pg_stat_activity (state active, query COMMIT, wait_event PgSleep) from the administrator connection. Whether the row exists afterwards is a property of the reproduction (PostgreSQL does not notice the client leaving while the trigger sleeps) and is not asserted as a rule (REL-GEN-008)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "FP.DB.AFTER_COMMIT_SENT_BEFORE_ACK",
+        "commit_deferred_trigger_sleep"
+      ],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "transaction() returns { status: commit_unknown } with the callback run once; the elapsed time is at least 7990 ms and below 10000 ms, so the 8 s deadline, not the COMMIT result, ended the call"
+      ],
+      "expected_db_postconditions": [
+        "The backend is observed in COMMIT / PgSleep on pg_stat_activity before the 8 s deadline (the deadline fell after COMMIT was sent); the sleeping backend is the PID of the transaction's own connection; the next transaction() on the same pool commits on a backend with a different PID, and the original PID leaves pg_stat_activity (the connection was destroyed, not returned to the pool); the probe row is not asserted"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "One reliability.timeout.occurred (WARN, PENDING, UNKNOWN_RESULT, is_retry false, attempt 1, the query name, no sqlstate) immediately followed by one reliability.unknown_result.opened (WARN per SPEC-160 section 17, PENDING, UNKNOWN_RESULT); no db.transaction.retry_scheduled and no reliability.retry.exhausted"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-DB-010-006",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "REL-DB-010",
+        "OBS-DB-001",
+        "OBS-DB-002",
+        "REL-TMO-003",
+        "SPEC-160-22",
+        "SPEC-160-23",
+        "SPEC-110-50"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "createCurrentProfileRepository, createPurchaseEligibilityRepository, createPublicContentRepository (every read) and createPrincipalRepository over a stand-in pool whose direct query rejects with a synthetic error (a marker message, no database) and whose logger is registered with observeDatabase(); the stand-in pool and the synthetic code are NOT evidence of a real statement timeout (TST-DB-001): that is TC-REL-DB-010-007",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": ["sqlstate_57014"],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "A 57014 on the single read sent to the pool is { status: unavailable } for the current Profile read, the purchase eligibility read and every public content read; nothing is retried",
+        "08006, 53300, 57P01 and an errno without SQLSTATE (EAI_AGAIN) stay unavailable; 23514 and 42P01 are rethrown; a pool without a logger and a logger that throws do not change the answer", "The Principal read (findByAuthSubject) keeps rejecting with the same error object for 57014, 08006, EAI_AGAIN, 23514 and an error without a code (packages/auth answers it as before); only a 57014 adds the timeout event (query_name principals.find_by_auth_subject), and a logger that throws does not change the rejection"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "For a 57014: exactly one reliability.timeout.occurred (ERROR, FAILED, TEMPORARY_FAILURE, is_retry false, attempt_number 1, sqlstate 57014, duration_ms) with a bounded, source-controlled query_name matching ^[a-z_]+\\.[a-z_]+$ (profiles.find_current, purchase_eligibility.read_targets, principals.find_by_auth_subject, public_content.<read>; the public content reads have distinct stable names) and no other event",
+        "For 08006, 53300, 57P01, EAI_AGAIN, 23514 and 42P01 (and, on the Principal read, an error without a code): no reliability.timeout.occurred",
+        "No log line contains the error message or SQL text (OBS-DB-001, OBS-DB-002)"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-DB-010-007",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "REL-DB-010",
+        "OBS-DB-001",
+        "OBS-DB-002",
+        "ACC-DB-007",
+        "SPEC-160-22",
+        "SPEC-160-23",
+        "SPEC-170-24"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database (own database per file, TEST_DATABASE_URL, TEST_DATABASE_CA); the production repositories run as app_api_runtime over verified TLS on a pool with statement_timeout 1500 ms and lock_timeout 0 whose logger is registered with observeDatabase(); a separate administrator connection holds LOCK TABLE ... IN ACCESS EXCLUSIVE MODE so that the single read waits for the lock until the server cancels it (a real statement timeout, SQLSTATE 57014). Barrier: pg_stat_activity shows the read's backend waiting on a Lock and pg_locks shows its relation lock not granted (polled, no sleep as a barrier). Tables: app.business_profiles (current Profile read, purchase eligibility read, Principal read) and app.faq_items (public content FAQ list); synthetic data only",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": ["FP.DB.INSIDE_STATEMENT"],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "The blocked current Profile, purchase eligibility and public content reads each answer { status: unavailable }; none of them throws and none is retried", "The blocked Principal read rejects with the server's 57014 unchanged and logs one timeout event (query_name principals.find_by_auth_subject)",
+        "The same pool reads the Profile (found) once the lock is released"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "Each blocked read emits exactly one reliability.timeout.occurred (ERROR, FAILED, TEMPORARY_FAILURE, is_retry false, attempt_number 1, sqlstate 57014, duration_ms, a bounded query_name; principals.find_by_auth_subject for the Principal read); the read after the lock is gone emits none",
+        "No log line contains the server's error message, SQL text or the Auth Subject"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
       "test_case_id": "TC-CON-ENTRY-001",
       "level": "DB",
       "suite": "db",
@@ -37409,14 +37865,14 @@
         "A missing dependency is 503 TEMPORARY_UNAVAILABLE before the Principal source; an unavailable store is 503 DATABASE_TEMPORARY_FAILURE (retryable); a Profile missing at the store is 409 STATE_CONFLICT; a Goods row without Inventory is 503 TEMPORARY_UNAVAILABLE for the whole request; a throwing store is 500 INTERNAL_ERROR; none has a data member",
         "Origin and Fetch Metadata are those of a reference Operation (SEC-API-029, SPEC-140 §29.2): a valid Bearer request with no Origin is 200; authentication, Principal, Profile and body checks still apply without an Origin; an Origin that is not the configured one is 403 AUTHORIZATION_DENIED before authentication with no Principal or store read; Sec-Fetch-Site is not checked (cross-site with the configured Origin, or with no Origin, is 200); PATCH /api/v1/self/profile and POST /api/v1/self/profile/provision with no Origin remain 403 AUTHORIZATION_DENIED",
         "PUT, PATCH and DELETE on the eligibility path with no Origin are 405 METHOD_NOT_ALLOWED with Allow: POST and no store read (no state-changing Operation is on the path); a mismatched Origin is still 403",
-        "A read that reached statement_timeout (SQLSTATE 57014) is 503 DATABASE_TEMPORARY_FAILURE (retryable) with no data, not 500 (API-PUR-ELG-001 Safety; user decision 2026-11-29)"
+        "A read that reached statement_timeout (SQLSTATE 57014) is 503 DATABASE_TEMPORARY_FAILURE (retryable) with no data, not 500 (API-PUR-ELG-001 Safety; SPEC-110 section 50, UCR-110-017)"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
       "expected_observability": [
         "http.request.completed with operation_id API-PUR-ELG-001 and one authorization.decision.completed",
         "auth.business_profile_resolution.completed with BUSINESS_PROFILE_UNRESOLVED for the unresolved Profile",
-        "Exactly one security.fail_closed.triggered (ERROR, FAILED, is_retry false, error_code STATE_CONFLICT, failure_class SECURITY_FAILURE, request_id and operation_id API-PUR-ELG-001) for the unresolved Profile, with no raw subject, token or target_ref in any log"
+        "Exactly one security.fail_closed.triggered (WARN, REJECTED per SPEC-160 section 17, is_retry false, error_code STATE_CONFLICT, failure_class SECURITY_FAILURE, request_id and operation_id API-PUR-ELG-001) for the unresolved Profile, with no raw subject, token or target_ref in any log"
       ],
       "sensitivity_class": "synthetic",
       "critical": false,
@@ -37430,7 +37886,8 @@
         "SPEC-110-51",
         "API-IDM-003",
         "AR-ROLE-011",
-        "TST-GEN-002"
+        "TST-GEN-002",
+        "REL-DB-010"
       ],
       "preconditions": "createApp with a stub Principal source, a recording purchaseEligibility store (no database), the in-memory rate limit and the real route registry; a recording logger"
     },
@@ -37596,6 +38053,340 @@
       "preconditions": "Real PostgreSQL 17 (TEST_DATABASE_URL, TEST_DATABASE_CA, own database per file); migrations applied; synthetic rows inserted by the setup identity; reads run as app_api_runtime over verified TLS; fails, never skips, without the settings; seedInitialData with a complete synthetic input (2 Goods, 1 Sales Configuration, 2 Scopes, 3 one-hour windows), a Business Profile row, then createApp with the real route registry and createPurchaseEligibilityRepository on the runtime role; the runtime role's SELECT on the six consumption tables (orders, entry_sales_allocations, goods_order_items, goods_sales_allocations, karaoke_holds, karaoke_reservations) is granted by migration 0011 (the separate permission PR, OI-1)"
     },
     {
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-PUR-ENTRY-001"],
+      "db_constraint_names": [],
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "test_case_id": "TC-API-004-201",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "TST-API-004",
+        "API-PUR-ENTRY-001",
+        "SPEC-110-53",
+        "SPEC-110-54",
+        "SEC-API-012",
+        "PAY-ORD-003",
+        "PAY-ORD-005"
+      ],
+      "preconditions": "Pure schemas and the route builder of @off-r39x/api-contract (entryPurchaseRequestSchema, entryPurchaseResponseSchema, createSelfPurchaseStartRpc); no clock, network or database; synthetic UUIDs and reserved-domain URLs; not critical (SPEC-170 section 4 (Canonical Terms) Critical Test): the schemas only refuse off-contract values, and the money / authorization / owner guarantees that follow are asserted by the critical TC-API-004-204, -206 and -208",
+      "fault_points": [],
+      "expected_http": [200, 201, 404, 500],
+      "expected_domain_postconditions": [
+        "The request is exactly { offering_ref, quantity }: a quantity of 1 and 2147483647 is accepted, 0, -1, 1.5, a string, an absent value, 2147483648 and 2^53 are refused; price, currency, total, owner, Purpose, payment result, kind, items and any unknown field are refused; an upper-case offering_ref is lower-cased and the nil, max, padded, URN and empty values are refused",
+        "The response is strict { order_ref, state: AWAITING_PAYMENT, checkout: { url, payment_deadline, reused } }: a Purpose, a Session ID, an internal ID, a state other than AWAITING_PAYMENT, a deadline that is not a UTC instant with milliseconds, and a url that is not an absolute https URL without user information, whitespace or control characters are refused; a query and a fragment in the url are accepted",
+        "The builder registers POST /api/v1/self/purchases/entry only, as a guard, a body, an admission and a handler entry in that order, answers 201 or 200 by `created`, validates the whole envelope (an off-contract data is 500 with no data), and declares no other method or path"
+      ],
+      "expected_db_postconditions": [],
+      "critical": false
+    },
+    {
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-PUR-ENTRY-001"],
+      "db_constraint_names": [],
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "test_case_id": "TC-API-004-202",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "TST-API-004",
+        "API-PUR-ENTRY-001",
+        "API-IDM-001",
+        "API-IDM-005",
+        "API-IDM-010",
+        "INV-010-10",
+        "API-PUR-CART-001"
+      ],
+      "preconditions": "Pure function derivePurchaseCauseKey (@off-r39x/application) and the request digest of the Entry purchase (middleware/idempotency.ts requestDigest over the schema's output); the HTTP part runs on createApp with recording doubles and the in-memory rate limit; a fixed golden pins one cause key under the released PURCHASE_CAUSE_NAMESPACE",
+      "fault_points": [],
+      "expected_http": [201],
+      "expected_domain_postconditions": [
+        "The cause key is a lower-case version 5 UUID of the canonical name { items (by kind, ref), key_digest, profile_ref, v: 1 } under PURCHASE_CAUSE_NAMESPACE (a version 4 UUID; one fixed input gives one fixed golden value); it changes with the Profile, the key digest, a quantity or an Offering, and not with the order of the Items or an Operation ID",
+        "An upper-case and a lower-case offering_ref give one request digest, the key order of the body does not matter, a quantity or an Offering changes it; over HTTP a query string and another X-Request-Id leave the digests and the cause key unchanged, and another Idempotency-Key changes both the key digest and the cause key"
+      ],
+      "expected_db_postconditions": [],
+      "critical": false
+    },
+    {
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-PUR-ENTRY-001"],
+      "db_constraint_names": [],
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "test_case_id": "TC-API-004-203",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "TST-API-004",
+        "API-PUR-ENTRY-001",
+        "API-PUR-CART-001",
+        "API-IDM-006",
+        "API-IDM-007",
+        "PAY-CHK-001",
+        "REL-PAY-001",
+        "REL-PAY-002",
+        "REL-RTY-012"
+      ],
+      "preconditions": "startPurchase and startEntryPurchase (apps/api services/purchase-start.ts) with a recording EntryPurchaseStore and a scripted Checkout port (tests/harness/api); no HTTP, database or clock; not critical (SPEC-170 section 4 (Canonical Terms) Critical Test): it maps a store result to a response with doubles and persists nothing, and the recovery, concurrency and money guarantees are asserted by the critical TC-API-004-204, -206 and -207",
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "created, replay and existing call the port once with { orderRef, principalProfileRef } only, after the store; the result is success 201 for created and 200 otherwise, in the response contract's shape with the port's checkout and no Purpose",
+        "reused is rejected IDEMPOTENCY_KEY_REUSED, unavailable is temporary DATABASE_TEMPORARY_FAILURE, commit_unknown is commit_unknown, a rejected purchase answers by its first reason (404 RESOURCE_NOT_FOUND, 409 STATE_CONFLICT, 410 BUSINESS_OPPORTUNITY_EXPIRED, 409 SOLD_OUT, 409 PURCHASE_LIMIT_EXCEEDED) with no details; none of them calls the port; a Karaoke-only reason, no reason or two Item failures throw",
+        "A failed Checkout answers by the port's code (STRIPE_TEMPORARY_FAILURE and DATABASE_TEMPORARY_FAILURE temporary, STATE_CONFLICT and CONSISTENCY_REVIEW_REQUIRED rejected) and the store was called once; a thrown store or port error propagates; the store gets one ENTRY Item, API-PUR-ENTRY-001, the cause key and the digests as given"
+      ],
+      "expected_db_postconditions": [],
+      "critical": false
+    },
+    {
+      "system_invariant_ids": ["INV-010-08", "INV-010-10"],
+      "api_operation_ids": ["API-PUR-ENTRY-001"],
+      "db_constraint_names": [],
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "test_case_id": "TC-API-004-204",
+      "level": "API",
+      "suite": "api",
+      "upstream_rule_ids": [
+        "TST-API-004",
+        "API-PUR-ENTRY-001",
+        "SPEC-110-21",
+        "SPEC-110-28",
+        "API-IDM-005",
+        "API-IDM-011",
+        "SEC-ABU-029",
+        "SEC-API-022",
+        "REL-PAY-002",
+        "REL-RTY-012",
+        "REL-DB-010"
+      ],
+      "preconditions": "createApp with a stub Principal source, recording doubles for the Entry purchase store, the pre-check store and the Checkout port (AppDependencies.purchaseStart), the in-memory rate limit with DI fault injection, a recording logger and an allowed Origin",
+      "fault_points": ["FP.DB.INSIDE_STATEMENT", "FP.RATELIMIT.STORE_UNAVAILABLE"],
+      "expected_http": [200, 201, 400, 401, 403, 404, 405, 409, 410, 415, 424, 429, 500, 503],
+      "expected_domain_postconditions": [
+        "A new Order is 201 and a replay or an existing Order is 200 with { order_ref, state, checkout } only; the call order is pre-check, Stage 3, repository, port; the repository gets the verified Profile, one lower-case ENTRY Item, the key and request digests and the cause key; the pre-check reads once for the verified subject",
+        "Authentication, Origin, Email, Profile, the Idempotency-Key and the body are checked before the pre-check, Stage 3, the repository and the port, none of which is reached by a refusal; a quantity of 2147483648 is 400 VALIDATION_FAILED and is neither evaluated nor recorded in Stage 3",
+        "The pre-check decides only whether Stage 3 is evaluated: a not-purchasable Offering skips and does not record Stage 3 and the repository still answers; a 429 and a rate limit 503 stop before the repository; a pre-check that is unavailable or reaches the statement timeout (57014, SPEC-110 section 50) is 503 DATABASE_TEMPORARY_FAILURE with the repository not reached; another pre-check throw and a missing Profile are 500",
+        "The Transaction's result is the answer: each reason maps to 404 / 409 / 410 with details null and no item_failures, a reason an Entry cannot have is 500, reused is 409 IDEMPOTENCY_KEY_REUSED, unavailable and commit_unknown are 503 DATABASE_TEMPORARY_FAILURE, a 23505 is 500 and not a 409, a failed Checkout is 424 retryable and the same key then converges on the same Order with 200; every response is Cache-Control: no-store"
+      ],
+      "expected_db_postconditions": [],
+      "critical": true
+    },
+    {
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-PUR-ENTRY-001"],
+      "db_constraint_names": [],
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "test_case_id": "TC-API-004-205",
+      "level": "API",
+      "suite": "api",
+      "upstream_rule_ids": [
+        "TST-API-004",
+        "API-PUR-ENTRY-001",
+        "API-PUR-ELG-001",
+        "API-RLC-001",
+        "API-RLC-006",
+        "DEV-RLM-005",
+        "TST-API-001",
+        "ACC-GEN-029"
+      ],
+      "preconditions": "releaseRouteRegistry, ROUTES and the classifiers (unit); createApp with and without the purchaseStart dependency, with the recording public content store and the recording pre-check store (API); not critical (SPEC-170 section 4 (Canonical Terms) Critical Test): it asserts which routes are mounted and how API-PUB-005 / API-PUR-ELG-001 show the sale, with no authorization, money or concurrency outcome",
+      "fault_points": [],
+      "expected_http": [200, 201, 404],
+      "expected_domain_postconditions": [
+        "releaseRouteRegistry({ entryPurchase: false }) is ROUTES itself and ({ entryPurchase: true }) is ROUTES plus exactly POST /api/v1/self/purchases/entry (purchase_checkout, resource reference offering_ref), which passes assertRouteRegistry; no Cart, Goods, Karaoke, Checkout or Order Operation is registered; the base ROUTES and classifier are unchanged",
+        "An app with no purchaseStart dependency mounts the same routes as before, answers POST and GET on the Entry path with 404 RESOURCE_NOT_FOUND without calling anything, and keeps every Entry target SALES_STOPPED in API-PUR-ELG-001 and API-PUB-005",
+        "An app with the dependency adds the four entries of the Entry route only and follows the sale conditions for ENTRY in API-PUR-ELG-001 and API-PUB-005 (AVAILABLE, SALES_STOPPED, SOLD_OUT, the period reasons first) while GOODS and KARAOKE stay stopped; the Cart, Goods and Karaoke starts are 404"
+      ],
+      "expected_db_postconditions": [],
+      "critical": false
+    },
+    {
+      "system_invariant_ids": ["INV-010-10"],
+      "api_operation_ids": ["API-PUR-ENTRY-001"],
+      "db_constraint_names": [],
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "test_case_id": "TC-API-004-206",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "TST-API-004",
+        "API-PUR-ENTRY-001",
+        "DB-TXN-002",
+        "DB-TXN-003",
+        "DB-TXN-004",
+        "API-IDM-001",
+        "API-IDM-004",
+        "API-IDM-006",
+        "API-IDM-007",
+        "API-IDM-010",
+        "PAY-CHK-001",
+        "DB-IDM-001",
+        "DB-IDM-002",
+        "BR-SAL-005",
+        "REL-DB-002",
+        "REL-DB-006",
+        "REL-DB-009",
+        "REL-PAY-001",
+        "REL-PAY-002",
+        "TST-GEN-004"
+      ],
+      "preconditions": "Real PostgreSQL 17 (TEST_DATABASE_URL, TEST_DATABASE_CA, own database per file); migrations applied; synthetic rows inserted by the setup identity; createApp with createEntryPurchaseRepository and createPurchaseEligibilityRepository on the app_api_runtime role over verified TLS, a stub Principal source naming a real Profile row, the in-memory rate limit and a scripted Checkout port; faults are a trigger of the test database and the commit proxy; fails, never skips, without the settings",
+      "fault_points": [
+        "FP.DB.BEFORE_TRANSACTION",
+        "FP.DB.AFTER_COMMIT_SENT_BEFORE_ACK",
+        "FP.DB.INSIDE_STATEMENT"
+      ],
+      "expected_http": [200, 201, 404, 409, 410, 424, 429, 500, 503],
+      "expected_domain_postconditions": [
+        "A new request is 201 and the port is called once for the Order, which a fresh connection already sees; a replay is 200 for the same Order and calls the port again; the same key with another request is 409 IDEMPOTENCY_KEY_REUSED; an expired record with the same key and request is 200 for the existing Order; a sale that sold out after the first success still answers 200",
+        "Each unsuccessful reason (not found, not started, suspended, closed, sold out, insufficient quantity, over the Purchase Limit, own purchases at the limit) is 404 / 409 / 410 with details null and no item_failures, the port is not called; a Checkout 424 and a thrown port keep the Order and the same key converges on it; a unique violation (23505) is 500 and not an existing Order"
+      ],
+      "expected_db_postconditions": [
+        "A created Order has one PREPARED Order of the Principal's Profile with the Offering's price, one Item, one HELD Allocation, held_quantity raised by the quantity and one replay record holding digests and the Order's reference only; no row holds the Checkout URL or the raw Idempotency-Key",
+        "After a replay, a reused key, every unsuccessful reason, a 429 and a replay after sell-out every table of the app schema has the same content; a pool that cannot connect, a lost COMMIT acknowledgement (503, then the same key gives exactly one Order), a COMMIT that never arrived, and a 23505 leave no partial Order, Allocation, record or counter change"
+      ],
+      "critical": true
+    },
+    {
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-PUR-ENTRY-001"],
+      "db_constraint_names": [],
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "test_case_id": "TC-API-004-207",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "TST-API-004",
+        "API-PUR-ENTRY-001",
+        "API-IDM-009",
+        "TST-IDM-007",
+        "DB-IDM-002",
+        "REL-DB-002",
+        "BR-SAL-005",
+        "TST-GEN-004"
+      ],
+      "preconditions": "Real PostgreSQL 17 as in TC-API-004-206; a setup session holds a row lock and PostgreSQL's own pg_stat_activity shows the expected number of app_api_runtime backends blocked before it commits; every request has its own app and rate limit; this is a supplement to TC-CON-ENTRY-001 and not the G10 evidence",
+      "fault_points": [],
+      "expected_http": [200, 201, 409],
+      "expected_domain_postconditions": [
+        "Five parallel requests with one key and one body give one 201 and four 200 for one order_ref, and the port is called for that Order each time",
+        "Six Profiles with six keys against an Offering of capacity 3 give three 201 and three 409 SOLD_OUT, and the port is called only for the three Orders"
+      ],
+      "expected_db_postconditions": [
+        "One Order, one Item, one Allocation, held_quantity 2 and one replay record for the same-key race; three Orders, three Allocations, three records, held_quantity 3 and the HELD quantity sum of 3 for the capacity race"
+      ],
+      "critical": true
+    },
+    {
+      "system_invariant_ids": ["INV-010-08", "INV-010-09"],
+      "api_operation_ids": ["API-PUR-ENTRY-001"],
+      "db_constraint_names": [],
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "No response and no log line of a 201, 400, 409, 424, 503 or 500 carries the raw Idempotency-Key, the key or request digest, the Bearer token, the Auth Subject, an internal Profile ID, a SQLSTATE, a thrown message or the Checkout URL; the URL is in the data of the 201 only; the Order reference of a 201 is in payment.order.purchase_started (its target_ref, SPEC-160 OBS-PAY-007) and in no other log line; a refused request's log has no offering reference or quantity"
+      ],
+      "sensitivity_class": "synthetic",
+      "test_case_id": "TC-API-004-208",
+      "level": "Security",
+      "suite": "security",
+      "upstream_rule_ids": [
+        "TST-API-004",
+        "API-PUR-ENTRY-001",
+        "SPEC-110-53",
+        "SPEC-110-55",
+        "SPEC-110-56",
+        "SEC-API-012",
+        "SEC-API-013",
+        "PAY-ORD-003",
+        "PAY-ORD-005",
+        "SEC-API-020",
+        "SEC-API-023",
+        "SEC-ERR-001",
+        "SEC-ERR-002",
+        "SEC-ERR-003",
+        "OBS-COR-005",
+        "TST-API-002",
+        "OBS-PAY-007"
+      ],
+      "preconditions": "createApp with a stub Principal source, recording doubles for the Entry purchase store, the pre-check store and the Checkout port (no database), the in-memory rate limit and a recording logger; markers for the key, its digests, the token, the subject, an internal ID, SQLSTATEs, a thrown message and the Checkout URL",
+      "fault_points": ["FP.DB.INSIDE_STATEMENT"],
+      "expected_http": [201, 400, 401, 403, 409, 424, 500, 503],
+      "expected_domain_postconditions": [
+        "Another Profile's reference, a price, a currency, a Purpose, a payment result or an Order reference in the body is 400 VALIDATION_FAILED with details null and nothing past the guard is reached; a polluting body is 400; the repository gets the verified Profile and the pre-check the verified subject only, whatever the headers and query say, also for Staff and Administrator; another X-Request-Id gives the same digests and cause key",
+        "Every error has details null, a boolean retryable and the envelope's keys only"
+      ],
+      "expected_db_postconditions": [],
+      "critical": true
+    },
+    {
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-PUR-ENTRY-001"],
+      "db_constraint_names": [],
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "test_case_id": "TC-API-004-209",
+      "level": "Security",
+      "suite": "security",
+      "upstream_rule_ids": [
+        "TST-API-004",
+        "API-PUR-ENTRY-001",
+        "SEC-ABU-013",
+        "SEC-ABU-029",
+        "API-RLC-006",
+        "TST-RLM-001",
+        "TST-RLM-004"
+      ],
+      "preconditions": "A real Redis (TEST_REDIS_URL, fails and never skips without it), run one file at a time by the backend-redis project; createApp over the real rate limit store with a recording Entry purchase store, pre-check store and Checkout port (no database); a Redis that is not there is redis://127.0.0.1:1; every case has its own Offering reference and Auth Subject",
+      "fault_points": ["FP.RATELIMIT.STORE_UNAVAILABLE"],
+      "expected_http": [201, 404, 409, 429, 503],
+      "expected_domain_postconditions": [
+        "An Offering that does not exist or whose sale is stopped creates no counter key; a purchasable one raises the Offering's counter by one per request whatever the quantity; after the limit is used the next request is 429 with Retry-After and the repository and the port are not reached again; another Offering has its own counter; an unreachable store is 503 TEMPORARY_UNAVAILABLE and reaches neither the repository nor the port"
+      ],
+      "expected_db_postconditions": [],
+      "critical": true
+    },
+    {
       "test_case_id": "TC-OBS-REC-006-001",
       "level": "Unit",
       "suite": "unit",
@@ -37676,7 +38467,9 @@
         "OBS-REC-008",
         "OBS-REC-009",
         "OBS-COR-010",
-        "SPEC-110-49"
+        "SPEC-110-49",
+        "OBS-SEC-010",
+        "SPEC-160-19.1"
       ],
       "system_invariant_ids": [
         "INV-010-08"
@@ -37710,13 +38503,15 @@
         "Exactly one lifecycle line per 409: OPEN with the Case reference of the opened epoch 1 Case, RECURRENCE with that of the epoch 2 Case, DEDUPE with the existing Case (resolved or not); key set of a lifecycle line: timestamp, schema_version, service, environment, event_name, level, result, failure_class, review_lifecycle_action, error_code, target_type, target_ref, consistency_review_ref, business_cause_ref (explicit null), request_id, operation_id, operation_execution_id, actor_type, actor_ref, is_retry; nothing else; the values of OBS-REC-006 and OBS-REC-008 (actor_ref the test auth-subject fingerprint of the verified subject, operation_execution_id equal to that of the request's http.request.completed, request_id equal to X-Request-Id, no subject, r150: or epoch in the line); the line is written before http.request.completed",
         "No lifecycle line for 201 created, 200 existing, an unknown commit (503), an unavailable database (503) or a failed opening (500) (OBS-REC-007, OBS-REC-009)",
         "A Principal that has a Profile at the guard (ADMINISTRATOR with a Profile reference) while the store reports the missing row: actor_type AUTHENTICATED_USER and actor_ref the subject fingerprint, neither the Profile reference nor the Role appears (G-d5, OBS-COR-010)",
+        "The same G-d5 request writes exactly one security.fail_closed.triggered (business_profile, API-AUTH-003, CONSISTENCY_FAILURE, CONSISTENCY_REVIEW_REQUIRED) whose actor is AUTHENTICATED_USER with the same subject fingerprint, with neither the Profile reference nor the Role (SPEC-160 sections 19.1 and 22.2)",
         "A logger that throws on the lifecycle event: the answer stays the same 409, the store is called once and the event was attempted once (G-d6)"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
       "expected_observability": [
         "consistency_review.lifecycle.changed",
-        "http.request.completed"
+        "http.request.completed",
+        "security.fail_closed.triggered"
       ],
       "sensitivity_class": "synthetic",
       "critical": true
@@ -37868,6 +38663,1919 @@
       "expected_provider_postconditions": [],
       "expected_observability": [
         "consistency_review.lifecycle.changed"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-PAY-006-001",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "OBS-PAY-006",
+        "OBS-PAY-008",
+        "OBS-PAY-009",
+        "SPEC-160-25.1",
+        "SPEC-160-59-72",
+        "DEV-DEP-001",
+        "TST-OBS-001"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-PUR-ENTRY-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "startPurchase of apps/api/src/api/services/purchase-start.ts over a recording Entry purchase store and a scripted Checkout port double (no hono, no logger, no database), with an optional recordPurchaseStart recorder; the recorder name and its notice { orderRef, purchaseCauseKey, outcome } are the contract fixed by this test; synthetic references only",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "created, replay and existing give exactly one notice { orderRef, purchaseCauseKey, outcome } with outcome CREATED, REPLAY and CONVERGED, the Order reference of the store and the cause key the store was given; the call order is store, notice, port",
+        "The notice precedes the port also when the port then fails (424 STRIPE_TEMPORARY_FAILURE) or throws",
+        "rejected, reused, unavailable, commit_unknown and a store throw give no notice and no port call",
+        "A recorder that throws changes neither the result nor the port call; without a recorder the order is store, port"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "payment.order.purchase_started"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-PAY-007-001",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "OBS-PAY-007",
+        "OBS-PAY-009",
+        "SPEC-160-25.1",
+        "SPEC-160-49",
+        "SPEC-160-59-72",
+        "TST-OBS-001"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "The pure record builder purchaseStartedRecord of apps/api/src/api/purchase-started.ts and createLogger with a collecting sink; no I/O; synthetic references only",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "Every purchase start Operation with a Transaction A (API-PUR-CART-001, ENTRY-001, GDS-001, KRK-001) with an AUTHENTICATED_USER, STAFF or ADMINISTRATOR actor is written",
+        "PURCHASE_START_OUTCOMES is exactly CREATED, REPLAY, CONVERGED",
+        "For each outcome the builder returns exactly event_name payment.order.purchase_started, level INFO, result SUCCESS, failure_class SUCCESS, purchase_start_outcome, target_type ORDER, target_ref the Order reference, business_cause_ref the purchase cause key, request_id, operation_id, operation_execution_id, actor_type, actor_ref and is_retry false; the logger writes it with only timestamp, schema_version, service and environment added",
+        "Rejected with nothing written: purchase_start_outcome on http.request.completed; a purchase_started record without the outcome or with an unknown one, with another level, result or failure_class, another target_type, no target_ref, no or a non-UUID business_cause_ref, no request_id, is_retry true, or with an error_code, duration, transport idempotency fingerprint, provider, provider object, HTTP status, HTTP method, Consistency Review reference, recovery execution, query name or attempt number; an upper-case cause key; a target_ref or actor_ref that is not a lower-case canonical UUID (an internal ID, upper case, a fingerprint); no operation_id or operation_execution_id; API-PUR-ELG-001 or another Operation; no actor, a GUEST or worker actor, or no actor reference"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "payment.order.purchase_started"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-PAY-006-002",
+      "level": "API",
+      "suite": "api",
+      "upstream_rule_ids": [
+        "OBS-PAY-006",
+        "OBS-PAY-007",
+        "OBS-PAY-008",
+        "OBS-PAY-009",
+        "SPEC-160-25.1",
+        "SPEC-160-56.1",
+        "SPEC-160-59-72",
+        "API-PUR-ENTRY-001",
+        "TST-OBS-001"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-PUR-ENTRY-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "createApp with a stub Principal source, recording doubles for the Entry purchase store, the pre-check store and the Checkout port (no database), the in-memory rate limit and a recording logger whose log() can be made to throw for one event name",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "FP.DB.INSIDE_STATEMENT"
+      ],
+      "expected_http": [
+        200,
+        201,
+        400,
+        409,
+        424,
+        500,
+        503
+      ],
+      "expected_domain_postconditions": [
+        "201 created, 200 replay and 200 existing write exactly one payment.order.purchase_started with outcome CREATED, REPLAY and CONVERGED, target ORDER and the Order reference, business_cause_ref the cause key derived from the verified Profile, the key digest and the Item, the response's X-Request-Id, API-PUR-ENTRY-001 and the operation_execution_id of the completion event, actor AUTHENTICATED_USER with the Profile reference, is_retry false; the order is repository, record, port; http.request.completed has no outcome and no target",
+        "A Checkout port result of 424, 409 STATE_CONFLICT, 409 CONSISTENCY_REVIEW_REQUIRED, 503 or a throw (500) still has the CREATED record before the port",
+        "A retry with the same key writes its own record with its own request_id (CREATED then REPLAY), is_retry false",
+        "409 SOLD_OUT, 409 IDEMPOTENCY_KEY_REUSED, 503 unavailable, 503 commit unknown, a repository throw (500) and a 400 write no record",
+        "STAFF and ADMINISTRATOR Principals are the actor_type of the record and of the completion event, with their own Profile reference; 401, 403 (Email not verified), 400 without an Idempotency-Key and a 429 of Stage 3 write no record; purchase_start_outcome is on no other record of the request",
+        "A log write failure for the event leaves the status, the data and the port call unchanged",
+        "The record carries no Checkout URL, Session, offering reference, Idempotency-Key, key digest, request digest, quantity, amount or currency"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "payment.order.purchase_started"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-PAY-006-003",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "OBS-PAY-006",
+        "OBS-PAY-007",
+        "OBS-PAY-009",
+        "SPEC-160-25.1",
+        "SPEC-160-59-72",
+        "API-PUR-ENTRY-001",
+        "TST-GEN-002",
+        "TST-GEN-004",
+        "TST-OBS-001"
+      ],
+      "system_invariant_ids": [
+        "INV-010-10"
+      ],
+      "api_operation_ids": [
+        "API-PUR-ENTRY-001"
+      ],
+      "db_constraint_names": [
+        "uq_orders_purchase_cause_key"
+      ],
+      "preconditions": "createApp with the real Entry purchase repository and pre-check repository on the app_api_runtime role over verified TLS (PostgreSQL 17), the in-memory rate limit, a recording logger, a Checkout port double whose call reads the log and the Order on a fresh administrator connection, and a stub Principal source that names a real Business Profile row",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [
+        200,
+        201
+      ],
+      "expected_domain_postconditions": [
+        "A created (201), a replayed (200) and, after the replay record expired, an existing (200) request each write exactly one payment.order.purchase_started with outcome CREATED, REPLAY and CONVERGED, target ORDER and the request's X-Request-Id; all three name the same Order",
+        "When the Checkout port is called the record of that request is already written and the Order is visible on another connection (committed)"
+      ],
+      "expected_db_postconditions": [
+        "The business_cause_ref of each record equals app.orders.purchase_cause_key of the Order its target_ref names"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "payment.order.purchase_started"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-PAY-CHK-008-001",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "PAY-CHK-008",
+        "REL-PAY-003",
+        "REL-RTY-001"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Stripe simulator double (tests/harness/providers/stripe-double.ts) behind the SDK Fetch HTTP client; fake timers with Date.now as the monotonic clock starting at 0; random fixed to 0.5 (SPEC-150 section 11 full jitter: waits 250/500/1000/2000 ms); first invocation 503 once, then normal; the caller mutates its own request object during the wait",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "status_5xx"
+      ],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "Result SUCCEEDED with invocations 2",
+        "The mutation of lineItems[0].unitAmount and expiresAt after the first invocation does not change the second invocation"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [
+        "every recorded request carries Idempotency-Key equal to the request key; no new key is created",
+        "both rawBody values are byte-identical",
+        "sessionsCreated is 1"
+      ],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-PAY-CHK-009-001",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "PAY-CHK-009",
+        "REL-PAY-003",
+        "REL-PAY-004",
+        "REL-GEN-008",
+        "REL-TMO-003",
+        "SPEC-170-50"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Stripe simulator double (tests/harness/providers/stripe-double.ts) behind the SDK Fetch HTTP client; fake timers with Date.now as the monotonic clock starting at 0; random fixed to 0.5 (SPEC-150 section 11 full jitter: waits 250/500/1000/2000 ms); first invocation creates the Session and the response is lost (hang until the deadline, and connection reset)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "accepted_then_response_lost",
+        "latency"
+      ],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "The double decides create-or-replay after a latency wait: two concurrent requests on the same key, the first delayed 100 ms, both SUCCEEDED with the same sessionId and sessionsCreated 1",
+        "Result SUCCEEDED with invocations 2 and the sessionId of the Session created by the first invocation"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [
+        "every recorded request carries Idempotency-Key equal to the request key; no new key is created",
+        "sessionsCreated is 1 (no second Session)",
+        "the second request is an idempotent replay with the same body"
+      ],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-TMO-003-001",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "REL-TMO-003",
+        "REL-PAY-004",
+        "DEV-REL-002",
+        "REL-GEN-008"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Stripe simulator double (tests/harness/providers/stripe-double.ts) behind the SDK Fetch HTTP client; fake timers with Date.now as the monotonic clock starting at 0; random fixed to 0.5 (SPEC-150 section 11 full jitter: waits 250/500/1000/2000 ms); every invocation never answers (abort honored, and abort ignored)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "stall_before_processing",
+        "abort_ignored"
+      ],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "Result UNKNOWN_RESULT, errorCode STRIPE_TIMEOUT, invocations 3 (starts 0/10250/20750, deadlines 10000/10000/9250)",
+        "Settles at or before t0+30000 and every transport signal is aborted"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [
+        "every recorded request carries Idempotency-Key equal to the request key; no new key is created",
+        "sessionsCreated is 0"
+      ],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-TMO-003-002",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "REL-TMO-003",
+        "DEV-REL-002"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Stripe simulator double; the injected monotonic clock is advanced past the 10 second deadline from beforeTransport before the success body arrives (no double latency fault); injected sleep",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "The late success is not accepted by that invocation; the second invocation replays and the result is SUCCEEDED with invocations 2"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [
+        "every recorded request carries Idempotency-Key equal to the request key; no new key is created",
+        "sessionsCreated is 1",
+        "second request is an idempotent replay"
+      ],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-TMO-003-003",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "REL-TMO-003",
+        "REL-RTY-001",
+        "DEV-REL-002"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Stripe simulator double behind the SDK Fetch HTTP client; the injected monotonic clock is advanced by the whole 10 second invocation deadline from beforeTransport (not a double latency fault) just before a 400 error response; for the no-response case, fake timers and a stall; a clock moved past the invocation deadline while the response is in flight, with a 200 truncated JSON body and a 200 Session with status expired; stalled_body 429 with Retry-After 40 and 503 with a logger",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "error_response",
+        "stall_before_processing",
+        "unparseable_error",
+        "malformed_success",
+        "stalled_body"
+      ],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "A fully received 200 whose body is {\"error\":true} that completes at the deadline is UNKNOWN_RESULT (STRIPE_INVALID_RESPONSE) with invocations 1, not re-sent as STRIPE_TIMEOUT",
+        "A received response that is invalid stays terminal even at the deadline: a 200 truncated JSON body or an expired Session arriving after the deadline is UNKNOWN_RESULT (STRIPE_INVALID_RESPONSE), invocations 1, and logs reliability.timeout.occurred once",
+        "A 429 or 503 whose body stalls past the deadline keeps its status classification (429: TEMPORARY_FAILURE STRIPE_RATE_LIMITED with 1 invocation; 503: UNKNOWN_RESULT STRIPE_SERVER_ERROR with 3) and logs reliability.timeout.occurred once per invocation",
+        "A 400 invalid_request_error that arrives exactly at the deadline is BLOCKED (STRIPE_REQUEST_REJECTED) with invocations 1 and no sleep: an answered error is classified by its status and type, not as a timeout",
+        "A 400 idempotency_error that arrives exactly at the deadline is UNKNOWN_RESULT (STRIPE_IDEMPOTENCY_MISMATCH) with invocations 1",
+        "A request that gets no response is still UNKNOWN_RESULT (STRIPE_TIMEOUT) with invocations 3 (regression)"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [
+        "transport call count equals the recorded request count equals the invocation count",
+        "sessionsCreated is 0"
+      ],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-PAY-003-001",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "REL-PAY-003",
+        "REL-PAY-004",
+        "REL-GEN-008",
+        "REL-TMO-003"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Stripe simulator double (tests/harness/providers/stripe-double.ts) behind the SDK Fetch HTTP client; fake timers with Date.now as the monotonic clock starting at 0; random fixed to 0.5 (SPEC-150 section 11 full jitter: waits 250/500/1000/2000 ms); each fault fires on every invocation",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "timeout_before_send",
+        "connection_reset_before_processing",
+        "status_5xx",
+        "status_408",
+        "status_409_in_use",
+        "unparseable_error"
+      ],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "Result UNKNOWN_RESULT with errorCode STRIPE_TIMEOUT / STRIPE_CONNECTION_ERROR / STRIPE_SERVER_ERROR / STRIPE_REQUEST_TIMEOUT / STRIPE_IDEMPOTENCY_IN_USE respectively",
+        "timeout_before_send records no request yet is still UNKNOWN_RESULT",
+        "A 503 whose body is not JSON, or is JSON without an error field, is classified by its received status: UNKNOWN_RESULT (STRIPE_SERVER_ERROR) after 5 invocations"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [
+        "every recorded request carries Idempotency-Key equal to the request key; no new key is created",
+        "sessionsCreated is 0"
+      ],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-PAY-003-002",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "REL-PAY-003",
+        "REL-RTY-006",
+        "REL-RTY-002",
+        "DEV-REL-003",
+        "SPEC-150-11"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Stripe simulator double (tests/harness/providers/stripe-double.ts) behind the SDK Fetch HTTP client; fake timers with Date.now as the monotonic clock starting at 0; random fixed to 0.5 (SPEC-150 section 11 full jitter: waits 250/500/1000/2000 ms)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "status_5xx",
+        "stall_before_processing"
+      ],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "Immediate 5xx: 5 invocations starting at 0/250/750/1750/3750 ms, UNKNOWN_RESULT",
+        "All-timeout: 3 invocations 0-10000, 10250-20250, 20750-30000 with deadline 9250, no later invocation",
+        "random 0 and just below 1 give waits 0 and the caps 500/1000/2000/4000; never more than 5 invocations"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [
+        "every recorded request carries Idempotency-Key equal to the request key; no new key is created",
+        "transport call count equals the invocation count"
+      ],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-RTY-008-001",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "REL-RTY-008",
+        "REL-RTY-001"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Stripe simulator double (tests/harness/providers/stripe-double.ts) behind the SDK Fetch HTTP client; fake timers with Date.now as the monotonic clock starting at 0; random fixed to 0.5 (SPEC-150 section 11 full jitter: waits 250/500/1000/2000 ms); 429 on every invocation with Retry-After absent, 3, 1, 40, 1000000, 40 with surrounding spaces, HTTP-dates 3 s and 40 s after a synthetic response Date header, an HTTP-date 3 s after the epoch with no Date header, RFC 850 and asctime dates (including a space-padded day and a two-digit year 94 against a 2026 Date), and the malformed values soon, -5, 1.5, an HTTP-date without GMT, 31 Feb and hour 25; error_response 400 with code rate_limit on every invocation; unparseable_error 429 with a text body and Retry-After 3, and with an empty body and Retry-After 40; a logger whose retry.attempted line advances the clock 1500 ms when the retry is due at 29000 ms; a clock that loses the budget between the invocation start and fetch; a clock that loses the budget between computing the invocation deadline and starting the invocation; stalled_body 429 with Retry-After 40; unparseable_error 429 with JSON but no error field and Retry-After 40; a logger whose retry.scheduled line advances the clock 2000 ms after Retry-After 29",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "rate_limited_429",
+        "error_response",
+        "unparseable_error",
+        "stalled_body"
+      ],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "Without a response Date header an HTTP-date Retry-After is measured against the wall clock when the headers arrived: with a 429 body that took 9 s, a date 25 s after the headers starts the retry at 25000, not 16000",
+        "Retry-After (an HTTP-date against the response Date, or delta-seconds) is anchored when the headers arrive: with a 429 body that took 9 s, a 25 s Retry-After starts the retry at 25000, not 34000, and the call SUCCEEDED with invocations 2",
+        "All 429: TEMPORARY_FAILURE, errorCode STRIPE_RATE_LIMITED, 5 invocations",
+        "Waits are max(Retry-After seconds x 1000, backoff): starts 0/3000/6000/9000/12000 for Retry-After 3 and 0/1000/2000/3000/5000 for 1",
+        "An HTTP-date Retry-After is converted to a wait against the response Date header (or the wall clock when absent): 3 s after Date gives starts 0/3000/6000/9000/12000; 3 s after the epoch with no Date header gives 0/3000/3500/4500/6500 (backoff alone once the date has passed); 40 s after Date exceeds the budget: 1 invocation, TEMPORARY_FAILURE",
+        "All three HTTP-date forms (IMF-fixdate, RFC 850, asctime, with surrounding spaces or a space-padded day) are accepted: 3 s after Date gives starts 0/3000/6000/9000/12000; RFC 850 40 s ahead exceeds the budget: 1 invocation",
+        "An RFC 850 two-digit year more than 50 years ahead of the Date year is read as the past century (94 against 2026 is 1994): the backoff alone applies",
+        "A Retry-After that is neither delta-seconds nor a valid HTTP-date (soon, -5, 1.5, a date without GMT, 31 Feb, hour 25) is ignored: starts 0/250/750/1750/3750",
+        "Retry-After 40 exceeds the 30 second budget: 1 invocation, TEMPORARY_FAILURE",
+        "A 400 whose error code is rate_limit is NOT_ACCEPTED like a 429: retried at 0/250/750/1750/3750 ms, ending TEMPORARY_FAILURE (STRIPE_RATE_LIMITED) with invocations 5",
+        "Retry-After 1000000 and \" 40 \" (surrounding spaces) also exceed the budget: 1 invocation, TEMPORARY_FAILURE (STRIPE_RATE_LIMITED), one recorded request",
+        "A 429 whose body is not JSON is still classified by its received status and Retry-After: Retry-After 3 gives starts 0/3000/6000/9000/12000 and TEMPORARY_FAILURE (STRIPE_RATE_LIMITED); an empty body with Retry-After 40 ends after 1 invocation",
+        "retry.attempted is logged only after the retry has been handed to the transport: with a 1500 ms log at 29000 ms the second call is already made (2 invocations, 2 transport calls) and no third starts",
+        "The budget is checked right before fetch: when it is gone after SDK preparation nothing is sent and no retry.attempted is logged (1 invocation, 1 transport call, TEMPORARY_FAILURE)",
+        "The invocation deadline is absolute: when the clock moves past the budget between computing it and starting the invocation, nothing is sent and no retry.attempted is logged (1 invocation, 1 transport call, TEMPORARY_FAILURE)",
+        "A 429 whose body stalls after its headers, or whose JSON has no error field, still uses its received status and Retry-After 40: 1 invocation, TEMPORARY_FAILURE (STRIPE_RATE_LIMITED)",
+        "The wait is re-checked against the budget after the retry.scheduled log: when logging leaves too little budget, no sleep starts (1 invocation, no sleeps, TEMPORARY_FAILURE)",
+        "If the clock read at the top of the loop after a sleep leaves under 1 ms of budget, no further invocation is sent: transport calls = recorded requests = invocations, reliability.retry.attempted count = invocations - 1, TEMPORARY_FAILURE"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [
+        "every recorded request carries Idempotency-Key equal to the request key; no new key is created",
+        "sessionsCreated is 0"
+      ],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-GEN-008-001",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "REL-GEN-008",
+        "REL-PAY-004",
+        "PAY-CHK-009"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Stripe simulator double (tests/harness/providers/stripe-double.ts) behind the SDK Fetch HTTP client; fake timers with Date.now as the monotonic clock starting at 0; random fixed to 0.5 (SPEC-150 section 11 full jitter: waits 250/500/1000/2000 ms); first invocation times out; then 429 always, or a definitive 400",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "stall_before_processing",
+        "rate_limited_429",
+        "definitive_4xx"
+      ],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "After a timeout, 429 on the rest ends UNKNOWN_RESULT (never TEMPORARY_FAILURE)",
+        "After a timeout, a definitive 400 ends UNKNOWN_RESULT after 2 invocations (OI-4)"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [
+        "every recorded request carries Idempotency-Key equal to the request key; no new key is created",
+        "sessionsCreated is 0"
+      ],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-RTY-001-001",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "REL-RTY-001",
+        "PAY-CHK-009",
+        "REL-PAY-004"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Stripe simulator double (tests/harness/providers/stripe-double.ts) behind the SDK Fetch HTTP client; fake timers with Date.now as the monotonic clock starting at 0; random fixed to 0.5 (SPEC-150 section 11 full jitter: waits 250/500/1000/2000 ms); a first-invocation 400/401/402/403/404; the same key seeded with a different payload; error_response 404 with type idempotency_error; error_response 409 idempotency_error without a code and with code idempotency_key_in_use; unparseable_error 400 / 404 / 401 whose JSON error object has no type, only a message, or an unknown type",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "definitive_4xx",
+        "error_response",
+        "unparseable_error"
+      ],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "BLOCKED with invocations 1 and errorCode STRIPE_AUTHENTICATION_FAILED for 401/403, STRIPE_REQUEST_REJECTED otherwise, only when the error type is a known Stripe type (invalid_request_error, card_error)",
+        "A 4xx whose error object has no known Stripe type (missing, message only, or unknown) cannot be told apart from an idempotency_error: UNKNOWN_RESULT (STRIPE_INVALID_RESPONSE), not BLOCKED, invocations 1",
+        "A same-key different-payload 400 idempotency_error ends UNKNOWN_RESULT (STRIPE_IDEMPOTENCY_MISMATCH) with invocations 1; no retry",
+        "A 404 whose error type is idempotency_error ends UNKNOWN_RESULT (STRIPE_IDEMPOTENCY_MISMATCH) with invocations 1; no retry",
+        "A 409 idempotency_error is retried only with code idempotency_key_in_use (UNKNOWN_RESULT, STRIPE_IDEMPOTENCY_IN_USE, invocations 5); without that code it is a mismatch: UNKNOWN_RESULT (STRIPE_IDEMPOTENCY_MISMATCH), invocations 1"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [
+        "every recorded request carries Idempotency-Key equal to the request key; no new key is created",
+        "sessionsCreated stays 0 for 4xx and stays at the one seeded Session for the idempotency mismatch"
+      ],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-GEN-008-002",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "REL-GEN-008",
+        "DEV-REL-005"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Stripe simulator double (tests/harness/providers/stripe-double.ts) behind the SDK Fetch HTTP client; fake timers with Date.now as the monotonic clock starting at 0; random fixed to 0.5 (SPEC-150 section 11 full jitter: waits 250/500/1000/2000 ms); 200 bodies with an invalid id, url, created, expires_at, amount_total, currency or livemode; a mode mismatch both ways; 200 bodies whose object is not checkout.session (or missing), mode is not payment (or missing), status is expired / complete / null, expires_at is not after created, or url holds a control character, newline or tab; a 400 and a 404 whose body is not a Stripe JSON error, a 400 whose body is {}, and a 200 whose body is truncated JSON",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "malformed_success",
+        "unparseable_error"
+      ],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "A 200 whose body is {\"error\":true} (the SDK fails with a plain TypeError) is UNKNOWN_RESULT (STRIPE_INVALID_RESPONSE) with invocations 1",
+        "A 400 whose error is a string (the SDK's OAuth path) is UNKNOWN_RESULT (STRIPE_INVALID_RESPONSE), not BLOCKED; a 200 whose body is an error object (idempotency_key_in_use or invalid_request_error) is UNKNOWN_RESULT (STRIPE_INVALID_RESPONSE) on the first invocation; a Session url the URL parser would repair (no slashes, surrounding spaces, an empty authority, a backslash) is UNKNOWN_RESULT (STRIPE_INVALID_RESPONSE)",
+        "A 200 whose JSON body is a scalar (true, 1, a string, null) is UNKNOWN_RESULT (STRIPE_INVALID_RESPONSE) with invocations 1 and no unhandled rejection; a 503 with a scalar body keeps its status classification (UNKNOWN_RESULT, STRIPE_SERVER_ERROR, invocations 5) without one",
+        "A 400 or 404 whose body is not a Stripe JSON error (including JSON without an error field) cannot be told apart from an idempotency_error: UNKNOWN_RESULT (STRIPE_INVALID_RESPONSE), not BLOCKED, invocations 1",
+        "A 200 whose body is fully received but is not valid JSON is UNKNOWN_RESULT (STRIPE_INVALID_RESPONSE), invocations 1 (not retried as a connection error)",
+        "Every malformed body is UNKNOWN_RESULT with errorCode STRIPE_INVALID_RESPONSE and invocations 1 (no retry)",
+        "livemode that does not match the expected mode is STRIPE_MODE_MISMATCH",
+        "A 200 that is not an open payment Checkout Session (object, mode, status), whose expires_at is not after created, or whose url has a control character is UNKNOWN_RESULT (STRIPE_INVALID_RESPONSE) with invocations 1 and one recorded request"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [
+        "every recorded request carries Idempotency-Key equal to the request key; no new key is created",
+        "transport call count is 1"
+      ],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-RTY-006-001",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "REL-RTY-006",
+        "DEV-REL-004",
+        "TST-REL-001",
+        "TST-REL-002"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Stripe simulator double (tests/harness/providers/stripe-double.ts) behind the SDK Fetch HTTP client; fake timers with Date.now as the monotonic clock starting at 0; random fixed to 0.5 (SPEC-150 section 11 full jitter: waits 250/500/1000/2000 ms); 500 and 409 carrying Stripe-Should-Retry: true on every invocation; the harness rejectAfterRecord option returns a Node-style transport error carrying code ECONNRESET or EPIPE after the request is recorded (no double fault point); a logger sink",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "status_5xx",
+        "status_409_in_use",
+        "unparseable_error",
+        "stalled_body"
+      ],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "A 307 or 308 whose body is an idempotency_error with code idempotency_key_in_use is UNKNOWN_RESULT (STRIPE_INVALID_RESPONSE) on the first invocation: the received redirect is decided before the error the SDK builds from its body",
+        "A 307 or 308 whose body stalls past the deadline or is cut off mid-read is UNKNOWN_RESULT (STRIPE_INVALID_RESPONSE) after one invocation and one recorded request, never re-sent as a timeout or connection error; the stalled case logs reliability.timeout.occurred once",
+        "A 307 or 308 is not followed (the transport receives redirect: manual) and, even with a Session-shaped body, is UNKNOWN_RESULT (STRIPE_INVALID_RESPONSE) with invocations 1, never SUCCEEDED",
+        "Transport call count equals the result invocations (5 for 5xx/409): the SDK adds no hidden retry (maxNetworkRetries 0)",
+        "A Node-style ECONNRESET or EPIPE transport error after the request is recorded is not re-sent by the SDK (transport calls = recorded requests = invocations) and ends as UNKNOWN_RESULT / STRIPE_CONNECTION_ERROR"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [
+        "every recorded request carries Idempotency-Key equal to the request key; no new key is created",
+        "recorded request count equals the invocation count"
+      ],
+      "expected_observability": [
+        "payment.checkout.provider_call count equals the invocation count and attempt_number is 1..n"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-RTY-006-003",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "REL-RTY-006",
+        "DEV-REL-004",
+        "TST-REL-001"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "createStripeLookup(...).checkout(id) and .refund(id) and the checkout creator, each given an injected transport (no double fault point): the transport rejects with a Node-style error whose code is ECONNRESET or EPIPE, or throws it synchronously without returning a Promise, or rejects with name AbortError; real timers, instant injected sleep",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "Lookup checkout(id) and refund(id): one transport call and TEMPORARY_FAILURE for ECONNRESET and for EPIPE (the SDK adds no hidden re-send)",
+        "Checkout, synchronous throw with code ECONNRESET / EPIPE: transport calls equal result.invocations and the result is UNKNOWN_RESULT / STRIPE_CONNECTION_ERROR",
+        "Checkout, transport rejects with an AbortError: UNKNOWN_RESULT / STRIPE_TIMEOUT (the SDK normalizeAbortError path is preserved)"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [
+        "transport call count equals the invocation count (lookup: 1)"
+      ],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-SEC-PAY-003-001",
+      "level": "Security",
+      "suite": "security",
+      "upstream_rule_ids": [
+        "SEC-PAY-003",
+        "PAY-ORD-005",
+        "PAY-ORD-007",
+        "PAY-CHK-008",
+        "TST-PAY-001",
+        "SPEC-070-8",
+        "SPEC-070-10"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Stripe simulator double; two line items (3000 JPY x 2, 1500 JPY x 1)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "The form carries adaptive_pricing[enabled]=false so Stripe never charges a buyer in a currency other than the Order Snapshot currency",
+        "Result SUCCEEDED with currency JPY, amountTotal 7500, livemode false, invocations 1",
+        "The form key set equals the allow list exactly: mode=payment, allowed_payment_method_types[0]=card, line_items price_data (lower-case currency, unit_amount, quantity, product name), expires_at, success_url, cancel_url, client_reference_id, metadata[order_ref], metadata[checkout_attempt_ref]; no customer_email, promotion code or discount"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [
+        "every recorded request carries Idempotency-Key equal to the request key; no new key is created",
+        "Idempotency-Key header equals the request key",
+        "the test-mode Authorization is used"
+      ],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-SEC-PAY-003-002",
+      "level": "Security",
+      "suite": "security",
+      "upstream_rule_ids": [
+        "SEC-PAY-003",
+        "PAY-ORD-005",
+        "PAY-ORD-006",
+        "PAY-ORD-007"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Stripe simulator double; invalid request table (non-integer / negative / overflowing amounts, bad quantity, currency, line item count, name, UUIDs, key, expiresAt, URLs including success / cancel URLs containing CRLF, tab or newline, extra properties) and the accepted boundary values",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "A businessCauseRef that is not a UUID string (a non-UUID, null, a number, a trailing newline) is BLOCKED INPUT_INVALID with no transport call; a valid one is accepted and never reaches the Stripe form",
+        "A lone UTF-16 surrogate in a line item name, successUrl or cancelUrl is BLOCKED INPUT_INVALID with invocations 0 and no transport call",
+        "Every invalid request is BLOCKED with errorCode INPUT_INVALID and invocations 0; no exception escapes",
+        "Boundary values (zero amount, 250-character name, 100 items, 255-character key, upper-case UUID, loopback http in test mode) are accepted"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [
+        "every recorded request carries Idempotency-Key equal to the request key; no new key is created",
+        "the double records 0 requests and creates 0 Sessions for invalid input"
+      ],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-PAY-002-001",
+      "level": "Security",
+      "suite": "security",
+      "upstream_rule_ids": [
+        "OBS-PAY-002",
+        "OBS-LOG-004",
+        "PAY-SEC-001",
+        "SPEC-160-11",
+        "OBS-COR-004",
+        "SPEC-160-10",
+        "SPEC-160-22"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Stripe simulator double (tests/harness/providers/stripe-double.ts) behind the SDK Fetch HTTP client; fake timers with Date.now as the monotonic clock starting at 0; random fixed to 0.5 (SPEC-150 section 11 full jitter: waits 250/500/1000/2000 ms); createLogger with an array sink; fault messages embed the idempotency key, the secret and the URLs",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "status_5xx",
+        "stall_before_processing",
+        "definitive_4xx"
+      ],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "A businessCauseRef (the Order purchase_cause_key) is logged as business_cause_ref, in lower case, on every provider event including reliability.retry.scheduled, reliability.retry.attempted, reliability.timeout.occurred and reliability.retry.exhausted; without one, retry.scheduled records business_cause_ref as null",
+        "A logger that throws never changes the classification",
+        "An upper-case attemptRef is logged as a lower-case target_ref"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [
+        "every recorded request carries Idempotency-Key equal to the request key; no new key is created",
+        "no Stripe error message reaches a log"
+      ],
+      "expected_observability": [
+        "payment.checkout.provider_call once per invocation with attempt_number, is_retry, failure_class, error_code, duration_ms, target_type CHECKOUT_ATTEMPT and target_ref = attemptRef",
+        "reliability.retry.scheduled, reliability.retry.attempted, reliability.timeout.occurred and reliability.retry.exhausted are emitted as specified",
+        "No log line contains the idempotency key, the Stripe secret, the success/cancel URL, the Checkout URL, the Session ID, a product name or a Stripe error message; provider_idempotency_fp is absent"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-RTY-006-002",
+      "level": "Integration",
+      "suite": "integration",
+      "upstream_rule_ids": [
+        "REL-RTY-006",
+        "PAY-CHK-008",
+        "PAY-CHK-009",
+        "REL-PAY-003",
+        "TST-REL-002"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Production factory with its default fetch transport and the SDK Fetch HTTP client against a real node:http server on 127.0.0.1:0 running the Stripe double; first response is a socket destroy after the Session was created; random 0",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "accepted_then_response_lost",
+        "unparseable_error"
+      ],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "Over real HTTP a 421 is not re-sent by fetch: one recorded request, no Session created, UNKNOWN_RESULT (STRIPE_INVALID_RESPONSE) with invocations 1",
+        "Over real HTTP a 307 pointing back at the same endpoint is not followed: one recorded request, no Session created, UNKNOWN_RESULT (STRIPE_INVALID_RESPONSE) with invocations 1",
+        "Result SUCCEEDED with invocations 2 and the Session created by the first request"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [
+        "every recorded request carries Idempotency-Key equal to the request key; no new key is created",
+        "the server received 2 requests with identical idempotency-key headers and byte-identical bodies",
+        "stripe-version header present",
+        "sessionsCreated is 1"
+      ],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-INF-PRV-002-001",
+      "level": "Provider Contract Smoke",
+      "suite": "provider-contract",
+      "upstream_rule_ids": [
+        "INF-PRV-002",
+        "TST-PRV-003",
+        "PAY-CHK-008",
+        "PAY-CHK-009",
+        "SPEC-070-11"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Manual G9 run with PROVIDER_CONTRACT_STRIPE_SECRET_KEY set to a dedicated test-mode key (sk_test_); the test fails, never skips, when it is missing or not a test key; not part of the PR gates G1..G8 and not run in CI",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "A failed Session retrieve is reported with a fixed message, never the SDK message; the retrieved Session does not have adaptive_pricing enabled",
+        "The changed-params assertion receives only kind, errorCode and invocations, so a wrongly accepted change never prints the Session ID or URL",
+        "Session IDs are compared as a boolean so a contract failure never prints them",
+        "A test-mode Session is created (SUCCEEDED, livemode false, amountTotal 1000, currency JPY)",
+        "The created Session, retrieved from Stripe, resolves payment_method_types to exactly [\"card\"]",
+        "The same key and request replays the same sessionId",
+        "The same key with a different expiresAt is UNKNOWN_RESULT (STRIPE_IDEMPOTENCY_MISMATCH)",
+        "A 29 minute expires_at outcome is recorded in the test output (OI-3), never failed"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [
+        "a replay returns the same Session; the same key with different params is rejected as idempotency_error"
+      ],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-OBS-DB-004-001",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "OBS-DB-004",
+        "REL-DB-006",
+        "REL-DB-010",
+        "SPEC-160-17"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "transaction() over a fake pool whose COMMIT rejects with a synthetic ECONNRESET, SQLSTATE 57P01, an Error without a code or SQLSTATE 57014 (a marker message, no database); the fake pool and the synthetic errors are NOT evidence of a real acknowledgement loss (TST-DB-001): TC-REL-DB-010-002 checks the level against a real PG17",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "FP.DB.AFTER_COMMIT_SENT_BEFORE_ACK",
+        "commit_errno_ECONNRESET",
+        "commit_sqlstate_57P01",
+        "commit_codeless_error",
+        "commit_sqlstate_57014"
+      ],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "transaction() returns { status: commit_unknown } for each COMMIT failure"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "Exactly one reliability.unknown_result.opened with level WARN, result PENDING, failure_class UNKNOWN_RESULT, provider NEON_DB and the query name (SPEC-160 section 17 maps UNKNOWN_RESULT to WARN; OBS-DB-004)",
+        "No log record has level ERROR",
+        "No log line contains the error message"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-DB-GDS-003-002",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "DB-GDS-003",
+        "DB-GDS-002",
+        "BR-GDS-002",
+        "BR-GDS-005",
+        "BR-GDS-008",
+        "BR-SAL-001",
+        "BR-SAL-002",
+        "DI-030-011",
+        "DB-ORD-001",
+        "DB-ORD-002",
+        "DB-ORD-003",
+        "DB-ORD-004",
+        "DB-MNY-001",
+        "DB-TIM-003",
+        "PAY-ORD-004",
+        "API-PUR-CART-001",
+        "INV-010-01",
+        "INV-010-09"
+      ],
+      "system_invariant_ids": [
+        "INV-010-01",
+        "INV-010-09"
+      ],
+      "api_operation_ids": [
+        "API-PUR-CART-001"
+      ],
+      "db_constraint_names": [
+        "ck_goods_inventory_capacity",
+        "ck_order_items_source",
+        "fk_goods_order_items_order_customer",
+        "uq_goods_sales_allocations_goods_order_item_id"
+      ],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator; the function runs as app_api_runtime over verified TLS (privileges of migrations 0003 and 0011; no new migration); Event, Offerings, Goods, Inventory rows and Business Profiles (and earlier Orders / Allocations) are created by the administrator connection and every result is read back on it; fixtures and faults come from tests/harness/db/goods-purchase-fixtures.ts, goods-purchase-faults.ts and entry-purchase-fixtures.ts; synthetic data only (no real Email address, Secret, QR or person)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "A Goods-only Cart is created as a PREPARED GOODS_PURCHASE Order whose price, currency and name are the Goods'; the Items follow the input order (line_no) and the total is the sum of the line totals"
+      ],
+      "expected_db_postconditions": [
+        "One orders row (PREPARED, GOODS_PURCHASE, customer and cause key as input, confirmed_at and terminal_at null), its order_items (goods_id only, entry_offering_id null), one goods_order_items row per Item (PENDING_PAYMENT, order_purpose and customer equal to the Order's) and one HELD goods_sales_allocations row per Item with the Item's quantity and held_at = the Order's created_at; the Inventory held_quantity rises once per Goods and its updated_at is the transaction's time, committed_quantity is unchanged; the goods row (updated_at included) is unchanged; the replay record is ORDER with the Order reference; a later change of the Goods price or name leaves the Item snapshot"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-DI-030-013-001",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "DI-030-013",
+        "DB-TXN-005",
+        "BR-ORD-013",
+        "BR-ORD-018",
+        "DB-ORD-004",
+        "PAY-ORD-004",
+        "PAY-ORD-006",
+        "API-PUR-CART-001",
+        "INV-010-01"
+      ],
+      "system_invariant_ids": [
+        "INV-010-01"
+      ],
+      "api_operation_ids": [
+        "API-PUR-CART-001"
+      ],
+      "db_constraint_names": [
+        "ck_order_items_source",
+        "ck_goods_order_items_order_purpose"
+      ],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator; the function runs as app_api_runtime over verified TLS (privileges of migrations 0003 and 0011; no new migration); Event, Offerings, Goods, Inventory rows and Business Profiles (and earlier Orders / Allocations) are created by the administrator connection and every result is read back on it; fixtures and faults come from tests/harness/db/goods-purchase-fixtures.ts, goods-purchase-faults.ts and entry-purchase-fixtures.ts; synthetic data only (no real Email address, Secret, QR or person)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "An Entry and Goods Cart is one Order of Purpose ENTRY_GOODS_PURCHASE; every Item carries that Purpose, in the input order, and the total is the sum of the Items"
+      ],
+      "expected_db_postconditions": [
+        "One orders row, three order_items (Entry Items have entry_offering_id only, Goods Items goods_id only), one HELD Entry Allocation with the Purpose ENTRY_GOODS_PURCHASE, two goods_order_items (ENTRY_GOODS_PURCHASE, PENDING_PAYMENT) and two HELD Goods Allocations of their Items' quantities; the Offering and each Inventory counter rise once by the Item's quantity; one replay record"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-DI-030-013-002",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "DI-030-013",
+        "DB-TXN-002",
+        "DB-TXN-005",
+        "BR-ORD-014",
+        "BR-ORD-017",
+        "BR-SAL-005",
+        "BR-GDS-001",
+        "API-IDM-004",
+        "INV-010-09"
+      ],
+      "system_invariant_ids": [
+        "INV-010-09"
+      ],
+      "api_operation_ids": [
+        "API-PUR-CART-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator; the function runs as app_api_runtime over verified TLS (privileges of migrations 0003 and 0011; no new migration); Event, Offerings, Goods, Inventory rows and Business Profiles (and earlier Orders / Allocations) are created by the administrator connection and every result is read back on it; fixtures and faults come from tests/harness/db/goods-purchase-fixtures.ts, goods-purchase-faults.ts and entry-purchase-fixtures.ts; synthetic data only (no real Email address, Secret, QR or person)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "A mixed Cart with a SUSPENDED Goods, an unknown Goods, a short Offering and a Goods over its limit is rejected as a whole, listing exactly the failing Items in input order with kind and reference (GOODS and ENTRY), and the Items that could be bought are not listed; once the causes are repaired the same key and content create the Order",
+        "A stop or the end of a Goods sale committed while the request waits for the Inventory lock is seen (SALES_STOPPED, SALES_CLOSED): the Goods conditions are read after the lock in a separate statement"
+      ],
+      "expected_db_postconditions": [
+        "After a rejection no orders, order_items, goods_order_items, Entry or Goods Allocation, replay record, Offering or Inventory counter or updated_at changed; the Goods row is not locked by the purchase"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-BR-SAL-006-102",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "BR-SAL-006",
+        "BR-GDS-001",
+        "BR-GDS-003",
+        "INV-010-09"
+      ],
+      "system_invariant_ids": [
+        "INV-010-09"
+      ],
+      "api_operation_ids": [
+        "API-PUR-CART-001",
+        "API-PUR-ELG-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator; the function runs as app_api_runtime over verified TLS (privileges of migrations 0003 and 0011; no new migration); Event, Offerings, Goods, Inventory rows and Business Profiles (and earlier Orders / Allocations) are created by the administrator connection and every result is read back on it; fixtures and faults come from tests/harness/db/goods-purchase-fixtures.ts, goods-purchase-faults.ts and entry-purchase-fixtures.ts; the eligibility read repository (PR-L1-2b) reads the same rows; synthetic data only (no real Email address, Secret, QR or person)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "The Goods purchase limit counts the Profile's HELD and COMMITTED quantities of that Goods (a COMMITTED one stays counted after the Order and Goods Order Item are canceled), not RELEASED ones, other Goods or other Profiles; another Profile's HELD counts against the stock only (INSUFFICIENT_QUANTITY)",
+        "The eligibility read (createPurchaseEligibilityRepository) of the same rows, judged by evaluatePurchaseEligibility with the Goods purchase route mounted, gives the same verdict as the primitive at each stage: own held / committed 0 / 1, then 1 / 1, the stock counters, PURCHASE_LIMIT_EXCEEDED, purchasable, PURCHASE_LIMIT_EXCEEDED and INSUFFICIENT_QUANTITY, with the maximum purchasable quantity (2b TC-API-005-207 counts GOODS the same way)"
+      ],
+      "expected_db_postconditions": [
+        "After the sequence the Inventory is held 4 and committed 1; another Goods is untouched"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-DB-TXN-005-003",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "DB-TXN-005",
+        "BR-SAL-001",
+        "PAY-ORD-005",
+        "PAY-ORD-006",
+        "PAY-ORD-007",
+        "INV-010-09"
+      ],
+      "system_invariant_ids": [
+        "INV-010-09"
+      ],
+      "api_operation_ids": [
+        "API-PUR-ENTRY-001",
+        "API-PUR-CART-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator; the function runs as app_api_runtime over verified TLS (privileges of migrations 0003 and 0011; no new migration); Event, Offerings, Goods, Inventory rows and Business Profiles (and earlier Orders / Allocations) are created by the administrator connection and every result is read back on it; fixtures and faults come from tests/harness/db/goods-purchase-fixtures.ts, goods-purchase-faults.ts and entry-purchase-fixtures.ts; synthetic data only (no real Email address, Secret, QR or person)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "Malformed input (Karaoke or unknown kinds, a Goods Item with the wrong or an extra key, duplicates per kind, bad quantity, a Goods Item under API-PUR-ENTRY-001, an unmounted Operation ID) is a RangeError and the database is not touched; the same UUID as an Entry Offering and as a Goods is two Items; the existing acquireEntryAllocationAndCreateOrder still refuses a Goods Item; the input has no price, currency, Purpose or Owner field (typecheck)",
+        "Mixed currencies (Entry and Goods, or Goods and Goods), a total beyond bigint and a Goods without an Inventory row are defects that throw before any write, with distinct messages"
+      ],
+      "expected_db_postconditions": [
+        "After each defect no row is written and no counter changes (snapshot equal)"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-DB-TXN-002-002",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "DB-TXN-002",
+        "DB-GDS-003",
+        "DI-030-006",
+        "REL-DB-002",
+        "TST-DB-005",
+        "INV-010-01"
+      ],
+      "system_invariant_ids": [
+        "INV-010-01"
+      ],
+      "api_operation_ids": [
+        "API-PUR-CART-001"
+      ],
+      "db_constraint_names": [
+        "ck_goods_inventory_capacity"
+      ],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator; the function runs as app_api_runtime over verified TLS (privileges of migrations 0003 and 0011; no new migration); Event, Offerings, Goods, Inventory rows and Business Profiles (and earlier Orders / Allocations) are created by the administrator connection and every result is read back on it; fixtures and faults come from tests/harness/db/goods-purchase-fixtures.ts, goods-purchase-faults.ts and entry-purchase-fixtures.ts; synthetic data only (no real Email address, Secret, QR or person)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "FP.DB.INSIDE_STATEMENT"
+      ],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "A failure in the middle of a mixed Cart (P0001 at the second Goods Allocation INSERT) throws; a CHECK violation of the Inventory (23514 ck_goods_inventory_capacity) is thrown once, not retried, never answered as rejected or SOLD_OUT; the same request then succeeds"
+      ],
+      "expected_db_postconditions": [
+        "After each failure no Order, Item, Goods Order Item, Entry or Goods Allocation, replay record or counter (Entry or Inventory) remains; after the repair the counters rise once"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-DB-003-002",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "REL-DB-001",
+        "REL-DB-003",
+        "BR-SAL-007",
+        "BR-GDS-003",
+        "DI-030-012",
+        "INV-010-10"
+      ],
+      "system_invariant_ids": [
+        "INV-010-10"
+      ],
+      "api_operation_ids": [
+        "API-PUR-CART-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator; the function runs as app_api_runtime over verified TLS (privileges of migrations 0003 and 0011; no new migration); Event, Offerings, Goods, Inventory rows and Business Profiles (and earlier Orders / Allocations) are created by the administrator connection and every result is read back on it; fixtures and faults come from tests/harness/db/goods-purchase-fixtures.ts, goods-purchase-faults.ts and entry-purchase-fixtures.ts; synthetic data only (no real Email address, Secret, QR or person)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "FP.DB.INSIDE_STATEMENT"
+      ],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "A 40001 at the first Goods Allocation INSERT of a mixed Cart is retried by running the whole callback again; one Order is created"
+      ],
+      "expected_db_postconditions": [
+        "One Order, one Entry Allocation, one Goods Allocation and one record; the Entry and Inventory counters rose once (the failed attempt's increment was rolled back)"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "db.transaction.retry_scheduled"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-IDM-006-003",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "API-IDM-005",
+        "API-IDM-006",
+        "API-IDM-007",
+        "TST-IDM-005",
+        "INV-010-10"
+      ],
+      "system_invariant_ids": [
+        "INV-010-10"
+      ],
+      "api_operation_ids": [
+        "API-PUR-CART-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator; the function runs as app_api_runtime over verified TLS (privileges of migrations 0003 and 0011; no new migration); Event, Offerings, Goods, Inventory rows and Business Profiles (and earlier Orders / Allocations) are created by the administrator connection and every result is read back on it; fixtures and faults come from tests/harness/db/goods-purchase-fixtures.ts, goods-purchase-faults.ts and entry-purchase-fixtures.ts; synthetic data only (no real Email address, Secret, QR or person)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "For a Goods Cart and a mixed Cart the same key and content replay the same Order in its current state (Purpose GOODS_PURCHASE and ENTRY_GOODS_PURCHASE); the same key with other content is reused"
+      ],
+      "expected_db_postconditions": [
+        "Replay and reused write nothing: every row count, counter and updated_at is unchanged"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-IDM-010-003",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "API-IDM-001",
+        "API-IDM-010",
+        "TST-IDM-008",
+        "INV-010-10"
+      ],
+      "system_invariant_ids": [
+        "INV-010-10"
+      ],
+      "api_operation_ids": [
+        "API-PUR-CART-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator; the function runs as app_api_runtime over verified TLS (privileges of migrations 0003 and 0011; no new migration); Event, Offerings, Goods, Inventory rows and Business Profiles (and earlier Orders / Allocations) are created by the administrator connection and every result is read back on it; fixtures and faults come from tests/harness/db/goods-purchase-fixtures.ts, goods-purchase-faults.ts and entry-purchase-fixtures.ts; synthetic data only (no real Email address, Secret, QR or person)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "With the record lost, the same key, content and cause key of a mixed Cart return the same Order as existing; an Order of [E1, G1] is not the Order of [E1, G2] or of another quantity; the same UUID as an Entry Offering and as a Goods are different Items by kind (an Order of [ENTRY U] is not [GOODS U])"
+      ],
+      "expected_db_postconditions": [
+        "Existing writes only the replay record; every other row count and counter is unchanged; a mismatch throws and writes nothing"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-IDM-004-004",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "REL-DB-006",
+        "API-IDM-004",
+        "INV-010-10"
+      ],
+      "system_invariant_ids": [
+        "INV-010-10"
+      ],
+      "api_operation_ids": [
+        "API-PUR-CART-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator; the function runs as app_api_runtime over verified TLS (privileges of migrations 0003 and 0011; no new migration); Event, Offerings, Goods, Inventory rows and Business Profiles (and earlier Orders / Allocations) are created by the administrator connection and every result is read back on it; fixtures and faults come from tests/harness/db/goods-purchase-fixtures.ts, goods-purchase-faults.ts and entry-purchase-fixtures.ts; synthetic data only (no real Email address, Secret, QR or person)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "FP.DB.AFTER_COMMIT_SENT_BEFORE_ACK"
+      ],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "A lost COMMIT acknowledgement of a mixed Cart (drop_ack) is commit_unknown; the same key then replays. drop_request is shown by TC-API-IDM-004-003 for the outer handling that does not depend on the Items, so it is not repeated here"
+      ],
+      "expected_db_postconditions": [
+        "After drop_ack the Order, Items, Goods Order Item, Entry and Goods Allocations, counters and record are committed once, and the replay changes nothing"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-DB-009-005",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "REL-DB-009"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-PUR-CART-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator; the function runs as app_api_runtime over verified TLS (privileges of migrations 0003 and 0011; no new migration); Event, Offerings, Goods, Inventory rows and Business Profiles (and earlier Orders / Allocations) are created by the administrator connection and every result is read back on it; fixtures and faults come from tests/harness/db/goods-purchase-fixtures.ts, goods-purchase-faults.ts and entry-purchase-fixtures.ts; synthetic data only (no real Email address, Secret, QR or person)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "FP.DB.BEFORE_TRANSACTION"
+      ],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "A database that cannot be reached answers unavailable for a Goods Cart, never rejected or sold out"
+      ],
+      "expected_db_postconditions": [
+        "Nothing is written (the database is not reached)"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-DB-TXN-005-004",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "DB-TXN-005",
+        "DB-IDM-002",
+        "REL-DB-001"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-PUR-CART-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator; the function runs as app_api_runtime over verified TLS (privileges of migrations 0003 and 0011; no new migration); Event, Offerings, Goods, Inventory rows and Business Profiles (and earlier Orders / Allocations) are created by the administrator connection and every result is read back on it; fixtures and faults come from tests/harness/db/goods-purchase-fixtures.ts, goods-purchase-faults.ts and entry-purchase-fixtures.ts; synthetic data only (no real Email address, Secret, QR or person); the race is in its own file with a barrier that counts app_api_runtime backends waiting on a Lock (no sleep), a Pool sized for the case and warmed first",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "A Cart sent as [G1, E1] and waiting for the Inventory of G1 already holds the Profile row and the Offering row of E1 (Offerings before Inventories whatever the input order), holds nothing on the Goods row, and is blocked only by the holder; it then completes"
+      ],
+      "expected_db_postconditions": [
+        "While waiting: the Profile row and the Offering row are locked (FOR SHARE NOWAIT is 55P03), the Goods row is not (FOR UPDATE NOWAIT succeeds), the replay record is written (RowExclusiveLock) and nothing is locked on order_items, goods_order_items, goods_sales_allocations or entry_sales_allocations; pg_blocking_pids is the holder only",
+        "No transaction retry (no 40001 / 40P01 / 55P03 db.transaction.retry_scheduled event) is logged while the purchase waits for the holder and completes (REL-DB-001)",
+        "No audit_events row is written; every created Order carries the purchase cause key of its own input. No Provider is called at this layer (TST-CON-003: not applicable)"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-CON-GDS-ALLOC-001",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "TST-CON-001",
+        "TST-CON-002",
+        "TST-CON-003",
+        "DI-030-006",
+        "BR-GDS-003",
+        "DB-GDS-003",
+        "INV-010-09"
+      ],
+      "system_invariant_ids": [
+        "INV-010-09"
+      ],
+      "api_operation_ids": [
+        "API-PUR-CART-001"
+      ],
+      "db_constraint_names": [
+        "ck_goods_inventory_capacity"
+      ],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator; the function runs as app_api_runtime over verified TLS (privileges of migrations 0003 and 0011; no new migration); Event, Offerings, Goods, Inventory rows and Business Profiles (and earlier Orders / Allocations) are created by the administrator connection and every result is read back on it; fixtures and faults come from tests/harness/db/goods-purchase-fixtures.ts, goods-purchase-faults.ts and entry-purchase-fixtures.ts; synthetic data only (no real Email address, Secret, QR or person); the race is in its own file with a barrier that counts app_api_runtime backends waiting on a Lock (no sleep), a Pool sized for the case and warmed first",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "50 Profiles buying one of a Goods with stock 10 give exactly 10 created and 40 rejected with SOLD_OUT, no thrown error, no unavailable"
+      ],
+      "expected_db_postconditions": [
+        "held_quantity is 10 and equals the HELD Goods Allocations (10 rows, quantity 10), committed_quantity 0; 10 PREPARED GOODS_PURCHASE Orders of 10 distinct Profiles, 10 Items, 10 PENDING_PAYMENT goods_order_items, 10 records; the 40 losers wrote nothing; no 40P01",
+        "No audit_events row is written; every created Order carries the purchase cause key of its own input. No Provider is called at this layer (TST-CON-003: not applicable)"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-CON-001-009",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "TST-CON-001",
+        "DI-030-006",
+        "INV-010-09"
+      ],
+      "system_invariant_ids": [
+        "INV-010-09"
+      ],
+      "api_operation_ids": [
+        "API-PUR-CART-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator; the function runs as app_api_runtime over verified TLS (privileges of migrations 0003 and 0011; no new migration); Event, Offerings, Goods, Inventory rows and Business Profiles (and earlier Orders / Allocations) are created by the administrator connection and every result is read back on it; fixtures and faults come from tests/harness/db/goods-purchase-fixtures.ts, goods-purchase-faults.ts and entry-purchase-fixtures.ts; synthetic data only (no real Email address, Secret, QR or person); the race is in its own file with a barrier that counts app_api_runtime backends waiting on a Lock (no sleep), a Pool sized for the case and warmed first",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "Two Profiles, one Goods left: exactly one created and one rejected with SOLD_OUT, no error"
+      ],
+      "expected_db_postconditions": [
+        "held_quantity is 1; one Order, Item, Goods Order Item, Goods Allocation and record; no 40P01",
+        "No audit_events row is written; every created Order carries the purchase cause key of its own input. No Provider is called at this layer (TST-CON-003: not applicable)"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-CON-001-010",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "TST-CON-001",
+        "BR-SAL-006",
+        "DB-IDM-002",
+        "TST-IDM-007",
+        "INV-010-09"
+      ],
+      "system_invariant_ids": [
+        "INV-010-09"
+      ],
+      "api_operation_ids": [
+        "API-PUR-CART-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator; the function runs as app_api_runtime over verified TLS (privileges of migrations 0003 and 0011; no new migration); Event, Offerings, Goods, Inventory rows and Business Profiles (and earlier Orders / Allocations) are created by the administrator connection and every result is read back on it; fixtures and faults come from tests/harness/db/goods-purchase-fixtures.ts, goods-purchase-faults.ts and entry-purchase-fixtures.ts; synthetic data only (no real Email address, Secret, QR or person); the race is in its own file with a barrier that counts app_api_runtime backends waiting on a Lock (no sleep), a Pool sized for the case and warmed first",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "One Profile, five parallel Goods purchases, limit 2: exactly 2 created and 3 rejected with PURCHASE_LIMIT_EXCEEDED"
+      ],
+      "expected_db_postconditions": [
+        "held_quantity is 2 and the Profile's HELD Goods Allocations total 2; two Orders and records; no 40P01",
+        "No audit_events row is written; every created Order carries the purchase cause key of its own input. No Provider is called at this layer (TST-CON-003: not applicable)"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-CON-001-011",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "DB-TXN-005",
+        "TST-IDM-007",
+        "REL-DB-001"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-PUR-CART-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator; the function runs as app_api_runtime over verified TLS (privileges of migrations 0003 and 0011; no new migration); Event, Offerings, Goods, Inventory rows and Business Profiles (and earlier Orders / Allocations) are created by the administrator connection and every result is read back on it; fixtures and faults come from tests/harness/db/goods-purchase-fixtures.ts, goods-purchase-faults.ts and entry-purchase-fixtures.ts; synthetic data only (no real Email address, Secret, QR or person); the race is in its own file with a barrier that counts app_api_runtime backends waiting on a Lock (no sleep), a Pool sized for the case and warmed first",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "Carts of [E1, G1, G2] and [G2, G1, E1] (and of [G1, G2] and [G2, G1]) crossing in parallel all succeed; Goods ids of different digit counts are locked in numeric order"
+      ],
+      "expected_db_postconditions": [
+        "While the Carts wait for E1 (or G1) nobody holds G1 or G2 (FOR UPDATE NOWAIT succeeds); afterwards every counter equals the number of Carts, the Order, Item, Entry and Goods Allocation and record counts match, and no 40P01 was seen; with Goods ids 9999999 and 10000000 the purchase holds the lower Inventory (FOR SHARE NOWAIT is 55P03) while waiting for the higher",
+        "No audit_events row is written; every created Order carries the purchase cause key of its own input. No Provider is called at this layer (TST-CON-003: not applicable)"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-CON-001-012",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "DI-030-013",
+        "DB-TXN-002",
+        "BR-ORD-014",
+        "INV-010-01"
+      ],
+      "system_invariant_ids": [
+        "INV-010-01"
+      ],
+      "api_operation_ids": [
+        "API-PUR-CART-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator; the function runs as app_api_runtime over verified TLS (privileges of migrations 0003 and 0011; no new migration); Event, Offerings, Goods, Inventory rows and Business Profiles (and earlier Orders / Allocations) are created by the administrator connection and every result is read back on it; fixtures and faults come from tests/harness/db/goods-purchase-fixtures.ts, goods-purchase-faults.ts and entry-purchase-fixtures.ts; synthetic data only (no real Email address, Secret, QR or person); the race is in its own file with a barrier that counts app_api_runtime backends waiting on a Lock (no sleep), a Pool sized for the case and warmed first",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "Eight Profiles buying [E x 1, G x 1] with stock 3 of G: exactly 3 created and 5 rejected with [G: SOLD_OUT] only (the Entry Item is not listed)"
+      ],
+      "expected_db_postconditions": [
+        "The Entry counter and the Entry Allocations are 3, not 8 (the losers' Entry part was rolled back); 3 ENTRY_GOODS_PURCHASE Orders, 3 Goods Allocations, 3 records; no 40P01",
+        "No audit_events row is written; every created Order carries the purchase cause key of its own input. No Provider is called at this layer (TST-CON-003: not applicable)"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-CON-001-013",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "DB-TXN-005",
+        "DI-030-006",
+        "INV-010-09"
+      ],
+      "system_invariant_ids": [
+        "INV-010-09"
+      ],
+      "api_operation_ids": [
+        "API-PUR-CART-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator; the function runs as app_api_runtime over verified TLS (privileges of migrations 0003 and 0011; no new migration); Event, Offerings, Goods, Inventory rows and Business Profiles (and earlier Orders / Allocations) are created by the administrator connection and every result is read back on it; fixtures and faults come from tests/harness/db/goods-purchase-fixtures.ts, goods-purchase-faults.ts and entry-purchase-fixtures.ts; synthetic data only (no real Email address, Secret, QR or person); the race is in its own file with a barrier that counts app_api_runtime backends waiting on a Lock (no sleep), a Pool sized for the case and warmed first",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "A Cart [G0, G1] that waits for the Inventory of G0 while G1 and its Inventory are committed is rejected with [G1: NOT_PUBLIC_OR_NOT_FOUND]: only an Inventory locked by the lock statement is judged"
+      ],
+      "expected_db_postconditions": [
+        "No Order, Order Item, Goods Order Item, Goods Allocation or record is written; both Inventories stay at held 0, committed 0; no 40P01",
+        "No audit_events row is written. No Provider is called at this layer (TST-CON-003: not applicable)"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-DI-030-013-003",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "DI-030-013",
+        "BR-SAL-003",
+        "BR-ORD-014",
+        "FR-CRT-007",
+        "INV-010-09"
+      ],
+      "system_invariant_ids": [
+        "INV-010-09"
+      ],
+      "api_operation_ids": [
+        "API-PUR-CART-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator; the function runs as app_api_runtime over verified TLS (privileges of migrations 0003 and 0011; no new migration); Event, Offerings, Goods, Inventory rows and Business Profiles (and earlier Orders / Allocations) are created by the administrator connection and every result is read back on it; fixtures and faults come from tests/harness/db/goods-purchase-fixtures.ts, goods-purchase-faults.ts and entry-purchase-fixtures.ts; the Bind / Execute cases reach app_api_runtime through the plain-transport proxy of tests/harness/db/execute-hold-proxy.ts, so that pool alone uses ssl false (the precedent of TC-API-IDM-004-003); synthetic data only (no real Email address, Secret, QR or person)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "A Cart [E, G] where the Entry sale ends at T and the Goods sale starts at T, with the Goods read held until after T, is rejected with [E: SALES_CLOSED]: every Item is judged at one time, the statement_timestamp() of the Goods read",
+        "A Cart [E, G] where the Entry sale ends at T and G is SUSPENDED until it is enabled after T, with the Goods read held until then, is rejected with [E: SALES_CLOSED]: the Goods settings and the judgement time come from the same statement",
+        "A Cart [E, G] where the Entry sale ends at T and G is not found, with the Entry read held until after T, is rejected with [G: NOT_PUBLIC_OR_NOT_FOUND] only: the judgement time is taken by the Goods read even when it finds no row",
+        "A Cart [E, G] where G is SUSPENDED between the Bind and the Execute of the Goods read (its snapshot is older than its time) and the Entry sale starts at T after that, with the Execute held until after T, is rejected with [G: SALES_STOPPED]: a changed Goods row version (xmin) seen by a later statement makes the Goods read run again",
+        "When the Goods row changes between the Bind and the Execute of every Goods read, the read is run 3 times and the request then fails (Error, 500) without a transaction retry"
+      ],
+      "expected_db_postconditions": [
+        "No Order, Allocation, Goods Allocation or record is written; the Offering and Inventory counters are unchanged"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-SEC-010-001",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "OBS-SEC-010",
+        "SPEC-160-22.2",
+        "SPEC-160-59-73",
+        "TST-OBS-001"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "createLogger with a collecting sink; no I/O; the SPEC-160 section 22.2 table is typed in the test, not imported; synthetic references only",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "The exported control registry equals the nine values of the section 22.2 table in its order (authentication, email_verification, business_profile, authorization, request_origin, rate_limit, webhook_signature, qr_key, security_configuration)",
+        "Each of the nine values is written once on security.fail_closed.triggered with the given fields",
+        "Rejected with Invalid log record and nothing reaches the sink: an unknown, upper-case, differently cased, hyphenated, prefixed, suffixed or non-registry control_category (csrf, cors, authentication_failure); control_category on ratelimit.decision.completed, http.request.completed or auth.verification.completed; a field outside the allowlist"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "security.fail_closed.triggered"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-SEC-011-001",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "OBS-SEC-011",
+        "OBS-COR-002",
+        "SPEC-160-9.1",
+        "SPEC-160-59-73",
+        "TST-OBS-001"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "createLogger with a collecting sink; no I/O; synthetic references only",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "An API Operation ID with its operation_execution_id is written; without the execution id it is rejected",
+        "Only a registered Operation ID is accepted (every SPEC-110 and SPEC-120 Operation ID of OPERATION_CLASS_ASSIGNMENT is written); a well-formed but unregistered one (API-PUB-999, API-ZZZ-001, API-AUTH-099, API-ADM-EML-999) is rejected",
+        "HTTP.UNMATCHED_ROUTE, STARTUP.SECURITY_CONFIGURATION and READINESS.SECURITY_CONFIGURATION are written on security.fail_closed.triggered without an operation_execution_id, and each of them with an operation_execution_id is rejected (they are not an operation execution; PR #126 review); an existing section 9.1 internal key (WORKER.EMAIL.DELIVERY) with its execution id is written",
+        "Rejected with Invalid log record and nothing reaches the sink: unknown, an empty string, API, HTTP.SOMETHING, STARTUP.OTHER, a lower-case Operation ID, API- and a path as the operation_id of this event; each of the three internal keys on http.request.completed, ratelimit.decision.completed or auth.verification.completed, with or without an execution id",
+        "Other events keep the rule that an operation_id needs an operation_execution_id"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "security.fail_closed.triggered"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-SEC-010-002",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "OBS-SEC-010",
+        "SEC-AUTH-003",
+        "SPEC-110-24.1",
+        "SPEC-160-22.2"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "resolvePrincipal / resolveProvisioningPrincipal with stub PrincipalStores, createJwksKeyResolver / createTokenVerifier with a fetch and a key resolver double; no I/O; synthetic subjects only",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "A failed directory read (kind database) is attributed to email_verification whether or not the Email check is required (the directory checks of step 3 run either way; OBS-SEC-010 clause 2, SPEC-110 section 24.1)",
+        "No directory row for the Auth Subject (kind unauthenticated, with or without the Email check and on provisioning; step 3 judges whether the Identity exists, SPEC-110 section 24.1, UCR-160-004 (2) decided by the user), a directory row of another subject, a non-boolean emailVerified and an unverified Email (with or without a Profile) are email_verification",
+        "A missing Profile, a Profile of another subject, a public reference that is not a UUID and a Role without its Profile (provisioning) are business_profile; a Role value that is not STAFF or ADMINISTRATOR is authorization; a row wrong in both the Profile and a Role is business_profile (the Profile is decided first); every kind is unchanged",
+        "A JWKS refresh failure, an error status, a kid that is not in the JWKS, a token without a kid, a key acquisition failure and a malformed token are authentication",
+        "new AuthFailure(kind) without a control has the default (unauthenticated and unavailable authentication, email and database email_verification, consistency business_profile, denied authorization) and a control given as the second argument wins"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-SEC-010-003",
+      "level": "API",
+      "suite": "api",
+      "upstream_rule_ids": [
+        "OBS-SEC-010",
+        "OBS-SEC-011",
+        "SEC-AUTH-003",
+        "TST-OBS-001",
+        "SPEC-110-24.1",
+        "SPEC-160-17",
+        "SPEC-160-22.2",
+        "SPEC-160-59-73"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [
+        "API-AUTH-002",
+        "API-AUTH-003",
+        "API-AUTH-004",
+        "API-PUR-ELG-001",
+        "API-PUR-ENTRY-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "createApp with the in-memory rate limit, stub token verifier, Principal rows and recording stores; a recording logger through the real log schema; an empty recording Profile store with the PROFILE.REVIEW_* fault points for API-AUTH-003; a harness-only Capability route; synthetic data only; /auth/* is HTTP.UNMATCHED_ROUTE and asserted by TC-OBS-SEC-010-005",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "PROFILE.REVIEW_REQUIRED",
+        "PROFILE.REVIEW_RECURRENCE",
+        "PROFILE.REVIEW_EXISTING",
+        "PROFILE.REVIEW_EXISTING_RESOLVED",
+        "PROFILE.ROW_MISSING",
+        "PURCHASE.PROFILE_MISSING"
+      ],
+      "expected_http": [
+        401,
+        403,
+        409,
+        500,
+        503
+      ],
+      "expected_domain_postconditions": [
+        "Each refusal writes exactly one security.fail_closed.triggered with the control of its step: no token, an invalid token and an Auth service / JWKS failure authentication; a failed directory read, no directory row for the Auth Subject (401 AUTHENTICATION_REQUIRED), an unverified Email, a directory row of another subject and a non-boolean emailVerified email_verification; a missing Profile, a Profile of another subject, a non-UUID public reference, a Role with no Profile (API-AUTH-003), an API-AUTH-003 provisioning that ends in a committed consistency review Case (409 CONSISTENCY_REVIEW_REQUIRED, CONSISTENCY_FAILURE, the Case lifecycle event still written once and the Case reference not in the refusal) API-PUR-ELG-001 STATE_CONFLICT (a Profile missing at the guard SECURITY_FAILURE; one that vanished after it when the read answers profile_missing CONSISTENCY_FAILURE) and a Profile that the guard resolved and a later read cannot find (API-AUTH-002 read and API-AUTH-004 update with PROFILE.ROW_MISSING, API-PUR-ENTRY-001 eligibility pre-check with PURCHASE.PROFILE_MISSING, and API-PUR-ENTRY-001 transaction A whose Profile lock throws BusinessProfileNotFoundError: 500 INTERNAL_ERROR unchanged, the Checkout port not called, CONSISTENCY_FAILURE) business_profile; another defect of transaction A stays 500 with no event; a Role value that is invalid and a missing Capability authorization",
+        "operation_id is the Operation of the route and operation_execution_id equals the one of the same request's http.request.completed",
+        "A business_profile event names no unresolved Profile (SPEC-160 section 19.1): its actor is AUTHENTICATED_USER with the verified Auth Subject's fingerprint, also when the guard's Principal was an Administrator whose Profile vanished afterwards (API-AUTH-002, API-AUTH-004, API-PUR-ELG-001, API-PUR-ENTRY-001)",
+        "level and result follow SPEC-160 section 17 by failure_class: SECURITY_FAILURE WARN / REJECTED, TEMPORARY_FAILURE WARN / FAILED, CONSISTENCY_FAILURE ERROR / FAILED",
+        "status, error code, error_code and failure_class of each refusal are those of the existing behavior; an allowed request and a granted Capability write no event; no raw subject, token, peer address or Origin reaches a log; control_category and the internal keys appear on no other event"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "security.fail_closed.triggered",
+        "http.request.completed"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-SEC-010-004",
+      "level": "API",
+      "suite": "api",
+      "upstream_rule_ids": [
+        "OBS-SEC-010",
+        "SEC-API-004",
+        "SEC-API-005",
+        "SEC-API-008",
+        "SEC-WEB-015",
+        "OBS-SEC-007",
+        "SPEC-160-22.2",
+        "SPEC-160-59-73"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [
+        "API-PUB-001",
+        "API-AUTH-002",
+        "API-AUTH-003",
+        "API-AUTH-004",
+        "API-PUR-ELG-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "createApp with the in-memory rate limit and stub Principal rows; a recording logger through the real log schema (and one that throws for the event); reserved domains only; /auth/* Origin refusals are not asserted",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [
+        400,
+        403,
+        204,
+        200
+      ],
+      "expected_domain_postconditions": [
+        "A different Origin, a state-changing request with no or a different Origin, a cross-site or none Sec-Fetch-Site, a preflight with a different or no Origin, a method or a header that is not allowed, and a Host that is not an allowed Host of /api/v1/* each write exactly one security.fail_closed.triggered with control request_origin, WARN, REJECTED, SECURITY_FAILURE and the error_code of the answer (AUTHORIZATION_DENIED, MALFORMED_REQUEST)",
+        "operation_id is the matching route's Operation ID with an execution id equal to the request's completion log, or HTTP.UNMATCHED_ROUTE with no execution id for a preflight",
+        "status, error code and CORS headers are unchanged; an allowed preflight, the Web origin, a request with no Origin on a read, same-origin / same-site Fetch Metadata, a read that takes POST and a Host outside /api/v1/* write no event; a failure of the logger does not change the answer; no Origin, Host, token or peer address reaches a log"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "security.fail_closed.triggered",
+        "http.request.completed"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-SEC-011-002",
+      "level": "API",
+      "suite": "api",
+      "upstream_rule_ids": [
+        "OBS-SEC-011",
+        "OBS-COR-002",
+        "SPEC-160-9.1",
+        "SPEC-160-59-73"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [
+        "API-PUB-001",
+        "API-AUTH-004"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "createApp with the in-memory rate limit and stub Principal rows; a recording logger through the real log schema; reserved domains only",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [
+        400,
+        403
+      ],
+      "expected_domain_postconditions": [
+        "A path that matches no route and an unsupported method of a registered path write HTTP.UNMATCHED_ROUTE with no execution id and their completion log has no operation_id or execution id",
+        "A request that matches an Operation (also one refused by the Host check before Stage 1) writes its Operation ID and execution id, and never the internal key",
+        "The three internal keys and control_category appear on security.fail_closed.triggered only"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "security.fail_closed.triggered",
+        "http.request.completed"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-SEC-010-005",
+      "level": "Observability",
+      "suite": "observability",
+      "upstream_rule_ids": [
+        "OBS-SEC-010",
+        "OBS-SEC-011",
+        "OBS-SEC-009",
+        "OBS-SEC-007",
+        "SEC-API-031",
+        "SEC-ABU-031",
+        "SEC-ABU-019",
+        "SPEC-160-22.2",
+        "SPEC-160-24.1",
+        "SPEC-160-59-73"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [
+        "API-PUB-001",
+        "API-PUR-ENTRY-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Stage 1 rig and createApp with the memory store double and DI fault injection (FP.RATELIMIT.*); a recording logger through the real log schema; no Redis; synthetic data only; a matched /auth/* route has no Operation ID and is HTTP.UNMATCHED_ROUTE (OBS-SEC-011 clause 2)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "FP.RATELIMIT.STORE_UNAVAILABLE"
+      ],
+      "expected_http": [
+        200,
+        400,
+        404,
+        429,
+        503
+      ],
+      "expected_domain_postconditions": [
+        "No Client IP: each request writes one ratelimit.decision.completed then one security.fail_closed.triggered (rate_limit, TEMPORARY_UNAVAILABLE, SECURITY_FAILURE) with the route's Operation ID and execution id, or HTTP.UNMATCHED_ROUTE and no execution id; r39x_rate_limit_decisions_total counts nothing and the store is not called; a failure of the logger does not change the 503",
+        "Rate limit not configured: a registered route writes one event with its Operation (an auth_form_proxy route keeps Connection: close and writes HTTP.UNMATCHED_ROUTE)",
+        "A /auth/* route (no Operation ID) writes HTTP.UNMATCHED_ROUTE with no execution id for no Client IP, no rate limit and store_unavailable, and its completion log has no operation_id",
+        "store_unavailable on an unmatched path writes HTTP.UNMATCHED_ROUTE and on a registered route its Operation; a Host refusal ends the request before the store is read; a rejection (429) writes no fail-closed event",
+        "The defensive 503s of the Stage 2 hooks (no Class ID, no Client IP), Stage 3 and the Webhook global rule each write one event; no IP, Subject or key reaches a log",
+        "The early classification of requestContextMiddleware is kept, a miss included: a matched and an unmatched request each call the route classifier once, Stage 1 keeps the Operation, and Cache-Control follows the early classification (private, no-store for API-PUR-ELG-001)"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "security.fail_closed.triggered",
+        "ratelimit.decision.completed"
       ],
       "sensitivity_class": "synthetic",
       "critical": true

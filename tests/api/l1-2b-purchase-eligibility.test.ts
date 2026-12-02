@@ -245,9 +245,10 @@ describe("TC-API-005-204 authentication and authorization come before the body a
     // response's error code (OI-16, decision of the user).
     const failClosed = r.records.filter((x) => x.event_name === "security.fail_closed.triggered");
     expect(failClosed).toHaveLength(1);
+    // SPEC-160 section 17: an ordinary security rejection is WARN / REJECTED (PR #126 review).
     expect(failClosed[0]).toMatchObject({
-      level: "ERROR",
-      result: "FAILED",
+      level: "WARN",
+      result: "REJECTED",
       is_retry: false,
       error_code: "STATE_CONFLICT",
       failure_class: "SECURITY_FAILURE",
@@ -415,8 +416,8 @@ describe("TC-API-005-204 failures map to SPEC-110 §21 / §51 and never return a
       false,
     ],
     ["PURCHASE.STORE_THROWS", "an unclassified store error", 500, "INTERNAL_ERROR", false],
-    // Review finding (PR #109, user decision 2026-11-29): a statement timeout leaves the result undeterminable
-    // because of the database, so API-PUR-ELG-001 answers the existing retryable 503, not 500.
+    // SPEC-110 §50 (UCR-110-017): a statement timeout is the existing retryable 503, because it leaves the result
+    // undeterminable because of the database; it is never an empty list, a 404 or a 500.
     [
       "PURCHASE.STATEMENT_TIMEOUT",
       "the read reached statement_timeout (57014)",

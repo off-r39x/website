@@ -18,7 +18,12 @@ export const digestOf = (label: string): Uint8Array =>
 export const hex = (bytes: Uint8Array): string => Buffer.from(bytes).toString("hex");
 
 /** The runtime role over verified TLS with the options of createDatabase (SPEC-150 §9 timeouts), and `max` connections. */
-export function runtimePool(url: string, ca: string, max: number): Pool {
+export function runtimePool(
+  url: string,
+  ca: string,
+  max: number,
+  settings: { statementMs?: number; lockMs?: number; applicationName?: string } = {},
+): Pool {
   const runtimeUrl = new URL(url);
   runtimeUrl.username = "app_api_runtime";
   runtimeUrl.password = "";
@@ -35,9 +40,8 @@ export function runtimePool(url: string, ca: string, max: number): Pool {
       checkServerIdentity,
       ca,
     },
-    application_name: "r39x/test/api",
-    options:
-      "-c timezone=UTC -c statement_timeout=5000 -c lock_timeout=1000 -c idle_in_transaction_session_timeout=8000",
+    application_name: settings.applicationName ?? "r39x/test/api",
+    options: `-c timezone=UTC -c statement_timeout=${settings.statementMs ?? 5000} -c lock_timeout=${settings.lockMs ?? 1000} -c idle_in_transaction_session_timeout=8000`,
   });
   pool.on("error", () => undefined);
   return pool;

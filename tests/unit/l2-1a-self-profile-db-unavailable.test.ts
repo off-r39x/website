@@ -180,12 +180,21 @@ describe("TC-API-007-008 coded DB failures follow the common classification on r
     expect(await repo.readCurrentBusinessProfile(SUBJECT)).toEqual({ status: "unavailable" });
   });
 
-  // The common boundary answers these with 500 INTERNAL_ERROR (statement timeout has no SPEC-110
-  // §50/§51 mapping; 53xxx other than 53300 / 58xxx and data or constraint errors are not connection
-  // failures), so
+  // A statement timeout (57014) is a temporary failure (SPEC-110 §50, UCR-110-017, REL-DB-010): the read
+  // is unavailable, and so is an update whose statement times out inside the transaction (before COMMIT,
+  // rolled back). TC-API-007-008.
+  it("TC-API-007-008 SQLSTATE 57014 (statement timeout): read and update are unavailable, not thrown", async () => {
+    const repo = createCurrentProfileRepository(failingPool(() => coded("57014")));
+    expect(await repo.readCurrentBusinessProfile(SUBJECT)).toEqual({ status: "unavailable" });
+    expect(await repo.updateCurrentBusinessProfile(SUBJECT, "name")).toEqual({
+      status: "unavailable",
+    });
+  });
+
+  // The common boundary answers these with 500 INTERNAL_ERROR (53xxx other than 53300 / 58xxx and data
+  // or constraint errors are not connection failures nor timeouts), so
   // the repository throws the original error on both paths instead of returning unavailable.
   const thrownCodes: [label: string, code: string][] = [
-    ["SQLSTATE 57014 (statement timeout)", "57014"],
     ["SQLSTATE 53200 (out of memory)", "53200"],
     ["SQLSTATE 58030 (I/O error)", "58030"],
     ["SQLSTATE 23514 (check violation)", "23514"],

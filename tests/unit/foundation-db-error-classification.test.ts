@@ -5,6 +5,7 @@ import type { ServiceResult } from "../../apps/api/src/api/services/result.ts";
 import {
   classifyDatabaseError,
   DatabaseUnavailableError,
+  isDatabaseTemporaryFailure,
   TransactionDeadlineError,
   transaction,
 } from "../../packages/db/src/index.ts";
@@ -610,4 +611,181 @@ describe("TC-REL-DB-009-001 transaction() types a codeless connection failure", 
     expect(error.cause).toBe(cause);
     expect(error.message).not.toContain(MARKER);
   });
+});
+
+// UCR-110-017 (SPEC-110 section 50, SPEC-150 REL-DB-010). A statement timeout (57014) before COMMIT
+// is TEMPORARY_FAILURE (ROLLBACK, nothing written); on COMMIT the outcome is unknown, so
+// transaction() returns commit_unknown (REL-DB-006). Neither is retried (REL-DB-001). This fake pool
+// and these synthetic SQLSTATEs are NOT evidence of a real statement timeout (TST-DB-001); that is
+// TC-REL-DB-010-002 against a real PG17.
+describe("TC-REL-DB-010-001 a statement timeout (57014) is a temporary failure before COMMIT and commit_unknown on COMMIT", () => {
+  const PROBE = "SELECT synthetic_probe";
+  type Event = Record<string, unknown> & { event_name: string };
+  function sqlStateOf(error: unknown): unknown {
+    return typeof error === "object" && error !== null && "code" in error ? error.code : undefined;
+  }
+  function collector() {
+    const lines: string[] = [];
+    const logger = createLogger(
+      { service: "API", environment: "test", actor_type: "SYSTEM_WORKER" },
+      (line) => {
+        lines.push(line);
+      },
+    );
+    return {
+      logger,
+      lines,
+      named: (name: string): Event[] =>
+        lines.map((line) => JSON.parse(line) as Event).filter((e) => e.event_name === name),
+    };
+  }
+
+  it("(a) the shared predicate counts 57014 as a temporary failure; the classifier keeps statement_timeout", () => {
+    expect(isDatabaseTemporaryFailure(syntheticSqlstateError("57014"))).toBe(true);
+    expect(classifyDatabaseError(syntheticSqlstateError("57014"))).toEqual({
+      kind: "statement_timeout",
+    });
+    for (const unchanged of [
+      syntheticSqlstateError("40001"),
+      new TransactionDeadlineError(),
+      syntheticSqlstateError("08006"),
+      new DatabaseUnavailableError({ cause: new Error(MARKER) }),
+    ]) {
+      expect(isDatabaseTemporaryFailure(unchanged)).toBe(true);
+    }
+    for (const unchanged of [
+      syntheticSqlstateError("23505"),
+      syntheticSqlstateError("42P01"),
+      syntheticSqlstateError("53200"),
+      syntheticSqlstateError("ECONNRESET"),
+      new Error(MARKER),
+    ]) {
+      expect(isDatabaseTemporaryFailure(unchanged)).toBe(false);
+    }
+  });
+
+  it("(b) 57014 before COMMIT is rethrown as it is after a ROLLBACK, once, and the connection is reused", async () => {
+    const thrown = syntheticSqlstateError("57014", MARKER);
+    const fake = createFakePool(({ sql }) => (sql === PROBE ? thrown : undefined));
+    const { logger, lines, named } = collector();
+    let calls = 0;
+    const caught = await transaction(
+      fake.pool,
+      async (client) => {
+        calls++;
+        await client.query(PROBE);
+      },
+      { logger, queryName: "statement_timeout.before_commit" },
+    ).then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+    expect(caught).toBe(thrown);
+    expect(isDatabaseTemporaryFailure(caught)).toBe(true);
+    expect(calls).toBe(1);
+    expect(fake.clients).toHaveLength(1);
+    expect(fake.clients[0]?.queries).toContain("ROLLBACK");
+    expect(fake.clients[0]?.queries).not.toContain("COMMIT");
+    expect(fake.clients[0]?.releases).toEqual([false]);
+    expect(named("reliability.timeout.occurred")).toEqual([
+      expect.objectContaining({ sqlstate: "57014", failure_class: "TEMPORARY_FAILURE" }),
+    ]);
+    expect(named("reliability.unknown_result.opened")).toHaveLength(0);
+    expect(named("db.transaction.retry_scheduled")).toHaveLength(0);
+    expect(named("reliability.retry.exhausted")).toHaveLength(0);
+    // (d) the raw message never reaches the log (OBS-DB-001/002).
+    expect(lines.join(" ")).not.toContain(MARKER);
+  });
+
+  it("(c) 57014 on COMMIT is commit_unknown: no ROLLBACK, the connection is discarded, no retry; the timeout and the unknown result are both recorded", async () => {
+    const fake = createFakePool(({ sql }) =>
+      sql === "COMMIT" ? syntheticSqlstateError("57014", MARKER) : undefined,
+    );
+    const { logger, lines, named } = collector();
+    let calls = 0;
+    const result = await transaction(
+      fake.pool,
+      async (client) => {
+        calls++;
+        await client.query(PROBE);
+        return "business-effect";
+      },
+      { logger, queryName: "statement_timeout.on_commit" },
+    ).catch((error: unknown) => ({ status: "rejected" as const, code: sqlStateOf(error) }));
+    expect(result).toEqual({ status: "commit_unknown" });
+    expect(calls).toBe(1);
+    expect(fake.connectAttempts()).toBe(1);
+    expect(fake.clients[0]?.queries).not.toContain("ROLLBACK");
+    expect(fake.clients[0]?.releases).toEqual([true]);
+    expect(named("reliability.unknown_result.opened")).toEqual([
+      expect.objectContaining({
+        level: "WARN",
+        result: "PENDING",
+        failure_class: "UNKNOWN_RESULT",
+      }),
+    ]);
+    // Plan v1 approval, option B: the system-side deadline is also observable (SPEC-160 section 22).
+    // SPEC-160 section 17: UNKNOWN_RESULT is WARN, for this event and for unknown_result.opened above.
+    expect(named("reliability.timeout.occurred")).toEqual([
+      expect.objectContaining({
+        level: "WARN",
+        result: "PENDING",
+        failure_class: "UNKNOWN_RESULT",
+        sqlstate: "57014",
+        is_retry: false,
+        attempt_number: 1,
+        query_name: "statement_timeout.on_commit",
+      }),
+    ]);
+    expect(named("db.transaction.retry_scheduled")).toHaveLength(0);
+    expect(named("reliability.retry.exhausted")).toHaveLength(0);
+    expect(lines.join(" ")).not.toContain(MARKER);
+  });
+});
+
+// SPEC-160 section 17 maps UNKNOWN_RESULT to WARN, and OBS-DB-004 requires
+// reliability.unknown_result.opened when a COMMIT acknowledgement is lost (SPEC-150 REL-DB-006). The
+// COMMIT failures below cover a lost connection (an errno, an unavailable-class SQLSTATE, an error
+// without a code) and a statement timeout on COMMIT (REL-DB-010). This fake pool and these synthetic
+// errors are NOT evidence of a real acknowledgement loss (TST-DB-001); TC-REL-DB-010-002 checks the
+// level against a real PG17. A deadline during COMMIT is TC-REL-TMO-003-004 (fake pool) and
+// TC-REL-TMO-003-005 (real PG17).
+describe("TC-OBS-DB-004-001 reliability.unknown_result.opened is WARN for a lost COMMIT acknowledgement and a 57014 on COMMIT", () => {
+  type Event = Record<string, unknown> & { event_name: string };
+  it.each([
+    ["ECONNRESET", () => syntheticSqlstateError("ECONNRESET", MARKER)],
+    ["57P01", () => syntheticSqlstateError("57P01", MARKER)],
+    ["an Error without a code", () => new Error(MARKER)],
+    ["57014", () => syntheticSqlstateError("57014", MARKER)],
+  ] as const)(
+    "a COMMIT failing with %s logs the unknown result at WARN and nothing at ERROR",
+    async (_label, failure) => {
+      const fake = createFakePool(({ sql }) => (sql === "COMMIT" ? failure() : undefined));
+      const lines: string[] = [];
+      const logger = createLogger(
+        { service: "API", environment: "test", actor_type: "SYSTEM_WORKER" },
+        (line) => {
+          lines.push(line);
+        },
+      );
+      const result = await transaction(fake.pool, async () => "business-effect", {
+        logger,
+        queryName: "unknown_result.level",
+      });
+      expect(result).toEqual({ status: "commit_unknown" });
+      const events = lines.map((line) => JSON.parse(line) as Event);
+      expect(events.filter((e) => e.event_name === "reliability.unknown_result.opened")).toEqual([
+        expect.objectContaining({
+          level: "WARN",
+          result: "PENDING",
+          failure_class: "UNKNOWN_RESULT",
+          provider: "NEON_DB",
+          query_name: "unknown_result.level",
+        }),
+      ]);
+      // UNKNOWN_RESULT is not an unexpected internal error, a consistency failure or retry exhaustion.
+      expect(events.filter((e) => e.level === "ERROR")).toEqual([]);
+      expect(lines.join(" ")).not.toContain(MARKER);
+    },
+  );
 });

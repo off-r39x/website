@@ -127,6 +127,9 @@ importers:
       '@off-r39x/api-contract':
         specifier: workspace:*
         version: link:../../packages/api-contract
+      '@off-r39x/application':
+        specifier: workspace:*
+        version: link:../../packages/application
       '@off-r39x/auth':
         specifier: workspace:*
         version: link:../../packages/auth
@@ -372,6 +375,9 @@ importers:
 
   packages/observability:
     dependencies:
+      '@off-r39x/security':
+        specifier: workspace:*
+        version: link:../security
       zod:
         specifier: 4.6.7
         version: 4.6.7

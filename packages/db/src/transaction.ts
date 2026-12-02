@@ -24,10 +24,13 @@ function commitAcknowledgementUnknown(error: unknown): boolean {
   const code = sqlState(error);
   // Only an authoritative server SQLSTATE (other than connection/shutdown)
   // proves COMMIT rejected. Node transport errors are never that evidence.
+  // 57014 is excluded too: PostgreSQL can process a pending cancel after the commit completed
+  // (SPEC-110 section 50, REL-DB-010, UCR-110-017).
   return (
     error instanceof TransactionDeadlineError ||
     !isSqlstate(code) ||
     code.startsWith("08") ||
+    code === "57014" ||
     ["57P01", "57P02", "57P03"].includes(code)
   );
 }
@@ -199,9 +202,33 @@ export async function transaction<T>(
         commitAcknowledgementUnknown(error)
       ) {
         discard = true;
+        // A statement timeout on COMMIT, and the transaction deadline (the 8 s wall clock of SPEC-150
+        // section 9, or the shorter retry-budget deadline) reached while COMMIT is in flight, are a
+        // canonical deadline exceeded as well as an unknown result (SPEC-160 sections 22-23,
+        // OBS-DB-004, REL-TMO-003), so each is counted as a timeout first. A deadline carries no
+        // SQLSTATE, so sqlstate is attached only for 57014. It is not recorded as retry exhaustion:
+        // the outcome is unknown rather than failed, and an unknown result is never retried
+        // automatically. WARN, not ERROR: the result is UNKNOWN_RESULT (SPEC-160 section 17); the
+        // unknown_result event follows at the same level.
+        if (code === "57014" || error instanceof TransactionDeadlineError) {
+          logDatabase(logger, {
+            event_name: "reliability.timeout.occurred",
+            level: "WARN",
+            result: "PENDING",
+            failure_class: "UNKNOWN_RESULT",
+            is_retry: attempt > 1,
+            attempt_number: attempt,
+            query_name: queryName,
+            ...(code === "57014" ? { sqlstate: code } : {}),
+            duration_ms: Math.floor(performance.now() - start),
+          });
+        }
+        // Every commit_unknown origin (a lost acknowledgement, 57014 on COMMIT, a deadline during
+        // COMMIT) opens an unknown result (OBS-DB-004). UNKNOWN_RESULT is WARN (SPEC-160 section 17):
+        // it is neither an unexpected internal error nor a consistency failure.
         logDatabase(logger, {
           event_name: "reliability.unknown_result.opened",
-          level: "ERROR",
+          level: "WARN",
           result: "PENDING",
           failure_class: "UNKNOWN_RESULT",
           provider: "NEON_DB",

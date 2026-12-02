@@ -26,6 +26,7 @@
     "start:mock": "node scripts/mock-web.mts start",
     "test:unit": "pnpm --filter @off-r39x/tests test:unit",
     "test:backend": "pnpm --filter @off-r39x/tests test:backend",
+    "test:provider-contract": "pnpm --filter @off-r39x/tests test:provider-contract",
     "test:e2e": "pnpm --filter @off-r39x/tests test:e2e"
   },
   "devDependencies": {

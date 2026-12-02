@@ -6,17 +6,36 @@ type VerificationKey = Awaited<ReturnType<typeof importJWK>>;
 
 import { z } from "zod";
 
+/** SPEC-160 §22.2 OBS-SEC-010: the Security Control that refused (a subset of the control_category registry). */
+export type AuthControl =
+  | "authentication"
+  | "email_verification"
+  | "business_profile"
+  | "authorization";
+export type AuthFailureKind =
+  | "unauthenticated"
+  | "unavailable"
+  | "database"
+  | "denied"
+  | "consistency"
+  | "email";
+// Used only when a throw site does not name the control (test doubles); production throw sites name it.
+const DEFAULT_CONTROL: Readonly<Record<AuthFailureKind, AuthControl>> = {
+  unauthenticated: "authentication",
+  unavailable: "authentication",
+  email: "email_verification",
+  database: "email_verification",
+  consistency: "business_profile",
+  denied: "authorization",
+};
 export class AuthFailure extends Error {
+  readonly control: AuthControl;
   constructor(
-    public readonly kind:
-      | "unauthenticated"
-      | "unavailable"
-      | "database"
-      | "denied"
-      | "consistency"
-      | "email",
+    public readonly kind: AuthFailureKind,
+    control?: AuthControl,
   ) {
     super(kind);
+    this.control = control ?? DEFAULT_CONTROL[kind];
   }
 }
 export interface VerifiedIdentity {
@@ -96,16 +115,17 @@ export function createJwksKeyResolver(options: JwksKeyResolverOptions): JWTVerif
       // A key that is present is revalidated (its lifetime restarts); an absent one is discarded.
       cache = fresh;
     } catch {
-      throw new AuthFailure("unavailable");
+      throw new AuthFailure("unavailable", "authentication");
     }
   }
 
   return async (header) => {
     const kid = typeof header.kid === "string" ? header.kid : undefined;
-    if (kid === undefined) throw new AuthFailure("unauthenticated");
+    if (kid === undefined) throw new AuthFailure("unauthenticated", "authentication");
     const cached = cache.get(kid);
     if (cached && now() < cached.expiresAt) return cached.key;
-    if (inFlight || now() - lastStartedAt < interval) throw new AuthFailure("unavailable");
+    if (inFlight || now() - lastStartedAt < interval)
+      throw new AuthFailure("unavailable", "authentication");
     const startedAt = now();
     lastStartedAt = startedAt;
     inFlight = refresh(startedAt).finally(() => {
@@ -113,7 +133,7 @@ export function createJwksKeyResolver(options: JwksKeyResolverOptions): JWTVerif
     });
     await inFlight;
     const refreshed = cache.get(kid);
-    if (!refreshed) throw new AuthFailure("unauthenticated");
+    if (!refreshed) throw new AuthFailure("unauthenticated", "authentication");
     return refreshed.key;
   };
 }
@@ -193,15 +213,15 @@ export function createTokenVerifier(
                 error instanceof errors.JWKSNoMatchingKey ||
                 error instanceof errors.JOSENotSupported
               )
-                throw new AuthFailure("unauthenticated");
-              throw new AuthFailure("unavailable");
+                throw new AuthFailure("unauthenticated", "authentication");
+              throw new AuthFailure("unavailable", "authentication");
             }
             const jwk =
               "kty" in resolved
                 ? resolved
                 : await exportJWK(resolved as Parameters<typeof exportJWK>[0]);
             if (jwk.kty !== "OKP" || jwk.crv !== "Ed25519")
-              throw new AuthFailure("unauthenticated");
+              throw new AuthFailure("unauthenticated", "authentication");
             return resolved;
           },
           {
@@ -224,7 +244,7 @@ export function createTokenVerifier(
           payload.exp - payload.iat > 900 ||
           payload.iat > Math.floor(Date.now() / 1000)
         )
-          throw new AuthFailure("unauthenticated");
+          throw new AuthFailure("unauthenticated", "authentication");
         return { subject: payload.sub as string };
       } catch (error) {
         if (error instanceof AuthFailure) throw error;
@@ -233,9 +253,10 @@ export function createTokenVerifier(
           error instanceof errors.JWKSInvalid ||
           (error instanceof TypeError && !key)
         )
-          throw new AuthFailure("unavailable");
-        if (error instanceof errors.JOSEError) throw new AuthFailure("unauthenticated");
-        throw new AuthFailure("unavailable");
+          throw new AuthFailure("unavailable", "authentication");
+        if (error instanceof errors.JOSEError)
+          throw new AuthFailure("unauthenticated", "authentication");
+        throw new AuthFailure("unavailable", "authentication");
       }
     },
   };
@@ -302,33 +323,39 @@ async function decidePrincipal(
   try {
     row = await store.findByAuthSubject(identity.subject);
   } catch {
-    throw new AuthFailure("database");
+    // OBS-SEC-010: the first step that reads the database is step 3, which judges the directory whether or not the Email must be verified (SPEC-110 §24.1).
+    throw new AuthFailure("database", "email_verification");
   }
   // SPEC-110 §24 step 3 (SPEC-110 §24.1, SPEC-060 §8.3, SEC-AUTH-003): the Identity and its verified
   // state come from the directory view, before the Business Profile (step 5) is looked at.
-  if (!row.directory) throw new AuthFailure("unauthenticated");
+  // Step 3 judges whether the Identity exists (SPEC-110 §24.1), so its absence is refused by the Email verified check;
+  // the answer stays 401 AUTHENTICATION_REQUIRED (UCR-160-004 (2), decision of the user).
+  if (!row.directory) throw new AuthFailure("unauthenticated", "email_verification");
   if (
     row.directory.authSubject !== identity.subject ||
     typeof row.directory.emailVerified !== "boolean"
   )
-    throw new AuthFailure("consistency");
+    throw new AuthFailure("consistency", "email_verification");
   if (verifyEmail) {
-    if (!row.directory.emailVerified) throw new AuthFailure("email");
+    if (!row.directory.emailVerified) throw new AuthFailure("email", "email_verification");
     onEmailVerified?.();
   }
   // Step 5: the Business Profile, then the Role Assignments.
   if (!row.profile) {
     // For provisioning, a Role Assignment cannot exist without its Profile (LEFT JOIN); fail closed
     // (AR-ID-006). resolvePrincipal keeps its existing "denied" for every missing Profile.
-    if (provisioning && row.roles.length > 0) throw new AuthFailure("consistency");
+    if (provisioning && row.roles.length > 0)
+      throw new AuthFailure("consistency", "business_profile");
     return { profile: "missing", subject: identity.subject };
   }
   if (
     row.profile.authSubject !== identity.subject ||
-    !z.uuid().safeParse(row.profile.publicRef).success ||
-    row.roles.some((role) => role !== "STAFF" && role !== "ADMINISTRATOR")
+    !z.uuid().safeParse(row.profile.publicRef).success
   )
-    throw new AuthFailure("consistency");
+    throw new AuthFailure("consistency", "business_profile");
+  // The Profile is judged before the Role Assignments (§22.2: authorization covers the current Role Assignment).
+  if (row.roles.some((role) => role !== "STAFF" && role !== "ADMINISTRATOR"))
+    throw new AuthFailure("consistency", "authorization");
   return {
     profile: "present",
     principal: {
@@ -358,7 +385,7 @@ export async function resolvePrincipal(
     options.onEmailVerified,
     false,
   );
-  if (decision.profile === "missing") throw new AuthFailure("denied");
+  if (decision.profile === "missing") throw new AuthFailure("denied", "business_profile");
   return decision.principal;
 }
 /**

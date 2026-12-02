@@ -329,7 +329,7 @@ describe("PR #46 concurrent verification and observation regressions", () => {
     expect(refused?.actor_ref).not.toBe(PROFILE_REF);
   });
 
-  it("TC-RLM-009-217 an undeterminable Client IP (503) is one decision event under the route class and is not counted in the decision metric", async () => {
+  it("TC-RLM-009-217 an undeterminable Client IP (503) is one decision event under the route class and one fail-closed event (rate_limit), and is not counted in the decision metric", async () => {
     const metrics = createRateLimitMetrics({ environment: "test", classIds: RATE_LIMIT_CLASS_IDS });
     const trs = createTestRateLimit({
       limiter: { observer: createRateLimitMetricsObserver(metrics) },
@@ -350,8 +350,40 @@ describe("PR #46 concurrent verification and observation regressions", () => {
       });
       expect(event).not.toHaveProperty("rule_category");
     }
-    // It is not a store decision: no fail-closed event, no counter (OBS-ALT-041 must not fire).
-    expect(events.some((e) => e.event_name === "security.fail_closed.triggered")).toBe(false);
+    // SPEC-160 v2.7.0 section 24.1 / 22.2: the 503 is also a rate_limit fail-closed event, one per request, written
+    // after its decision event (OBS-SEC-010 clause 3).
+    const failClosed = events.filter((e) => e.event_name === "security.fail_closed.triggered");
+    expect(failClosed).toHaveLength(2);
+    for (const event of failClosed) {
+      expect(event).toMatchObject({
+        control_category: "rate_limit",
+        error_code: "TEMPORARY_UNAVAILABLE",
+        failure_class: "SECURITY_FAILURE",
+        is_retry: false,
+      });
+    }
+    expect(
+      events
+        .filter(
+          (e) =>
+            e.event_name === "ratelimit.decision.completed" ||
+            e.event_name === "security.fail_closed.triggered",
+        )
+        .map((e) => e.event_name),
+    ).toEqual([
+      "ratelimit.decision.completed",
+      "security.fail_closed.triggered",
+      "ratelimit.decision.completed",
+      "security.fail_closed.triggered",
+    ]);
+    // A request that matches no Operation has HTTP.UNMATCHED_ROUTE and no execution id (OBS-SEC-011 clause 2). So does
+    // the route of this rig, which matches but has no Operation ID (decision of the user, 2026-12-01).
+    for (const event of failClosed) {
+      expect(event).toMatchObject({ operation_id: "HTTP.UNMATCHED_ROUTE" });
+      expect(event).not.toHaveProperty("operation_execution_id");
+    }
+    // It is still not a store decision: no counter (OBS-ALT-041 must not fire) and no store call.
+    expect(m.lines.join("\n")).not.toContain(IP);
     expect(metrics.snapshot().decisions.reduce((n, d) => n + d.value, 0)).toBe(0);
     expect(trs.store.calls).toHaveLength(0);
   });

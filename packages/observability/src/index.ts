@@ -1,4 +1,7 @@
 import { randomBytes } from "node:crypto";
+// The Operation ID table only: the package root pulls in syntax that Node's type stripping cannot run (the
+// scripts and CLIs that import this logger run with native type stripping).
+import { OPERATION_CLASS_ASSIGNMENT } from "@off-r39x/security/operations";
 import { z } from "zod";
 
 export const EVENT_NAMES = [
@@ -14,6 +17,7 @@ export const EVENT_NAMES = [
   "auth.business_profile_resolution.completed",
   "authorization.role_resolution.completed",
   "db.transaction.retry_scheduled",
+  "payment.order.purchase_started",
   "payment.checkout.provider_call",
   "payment.confirmation.completed",
   "refund.provider_call",
@@ -63,6 +67,91 @@ export const REVIEW_LIFECYCLE_TABLE = Object.freeze({
   }
 >);
 const LIFECYCLE_EVENT = "consistency_review.lifecycle.changed";
+
+// SPEC-160 §25.1 OBS-PAY-007 / OBS-PAY-009: the field of payment.order.purchase_started only, and the keys that event
+// may carry (§15 common fields of the OBS-PAY-007 table, process-level deployment_ref and actor; no event-level
+// optional field such as error_code, duration_ms, a Provider, HTTP or DB field).
+export const PURCHASE_START_OUTCOMES = ["CREATED", "REPLAY", "CONVERGED"] as const;
+export type PurchaseStartOutcome = (typeof PURCHASE_START_OUTCOMES)[number];
+const PURCHASE_STARTED_EVENT = "payment.order.purchase_started";
+const PURCHASE_STARTED_KEYS: ReadonlySet<string> = new Set([
+  "event_name",
+  "level",
+  "result",
+  "failure_class",
+  "purchase_start_outcome",
+  "target_type",
+  "target_ref",
+  "business_cause_ref",
+  "request_id",
+  "operation_id",
+  "operation_execution_id",
+  "actor_type",
+  "actor_ref",
+  "is_retry",
+]);
+// §25.1: the purchase start Operations that have a Transaction A (API-PUR-ELG-001 has none), and the resolved actors
+// of a self purchase after authorization (§19; never GUEST or a worker).
+const PURCHASE_START_OPERATIONS: ReadonlySet<string> = new Set([
+  "API-PUR-CART-001",
+  "API-PUR-ENTRY-001",
+  "API-PUR-GDS-001",
+  "API-PUR-KRK-001",
+]);
+const PURCHASE_START_ACTORS: ReadonlySet<string> = new Set([
+  "AUTHENTICATED_USER",
+  "STAFF",
+  "ADMINISTRATOR",
+]);
+// SPEC-160 §22.2 OBS-SEC-010: the Security Control that stopped the request or the process (the table's order).
+export const FAIL_CLOSED_CONTROL_CATEGORIES = [
+  "authentication",
+  "email_verification",
+  "business_profile",
+  "authorization",
+  "request_origin",
+  "rate_limit",
+  "webhook_signature",
+  "qr_key",
+  "security_configuration",
+] as const;
+export type FailClosedControlCategory = (typeof FAIL_CLOSED_CONTROL_CATEGORIES)[number];
+// SPEC-160 §9.1 / OBS-SEC-011: internal keys used by security.fail_closed.triggered (and its metric) only; they are not
+// operations, so they carry no operation_execution_id.
+export const FAIL_CLOSED_INTERNAL_OPERATIONS = [
+  "HTTP.UNMATCHED_ROUTE",
+  "STARTUP.SECURITY_CONFIGURATION",
+  "READINESS.SECURITY_CONFIGURATION",
+] as const;
+export type FailClosedInternalOperation = (typeof FAIL_CLOSED_INTERNAL_OPERATIONS)[number];
+const FAIL_CLOSED_EVENT = "security.fail_closed.triggered";
+const FAIL_CLOSED_INTERNAL_KEYS: ReadonlySet<string> = new Set(FAIL_CLOSED_INTERNAL_OPERATIONS);
+// SPEC-160 §9.1: the other bounded internal keys of non-HTTP processing.
+const NON_HTTP_OPERATION_KEYS: ReadonlySet<string> = new Set([
+  "WORKER.EMAIL.DELIVERY",
+  "WORKER.EMAIL.CLAIM_RECOVERY",
+  "WORKER.KARAOKE.HOLD_EXPIRY",
+  "RECON.ORDER.PREPARED",
+  "RECON.CHECKOUT.UNKNOWN",
+  "RECON.ORDER.AWAITING_PAYMENT",
+  "RECON.ORDER.REVIEW_REQUIRED",
+  "RECON.STRIPE_WEBHOOK",
+  "RECON.REFUND",
+  "RECON.ENTITLEMENT_COMPLETENESS",
+  "RECON.TICKET_CHECKIN",
+  "RECON.KARAOKE_RELATION",
+  "RECON.GOODS_INVENTORY",
+  "RECON.GOODS_HANDOFF",
+  "RECON.NOTIFICATION_MISSING",
+  "RECON.RESEND_UNKNOWN",
+  "RECON.RESEND_WEBHOOK",
+  "RECON.QR_KEY_MIGRATION",
+  "RECOVERY.AUTOMATIC",
+  "RECOVERY.MANUAL",
+  "RECOVERY.ADMIN_BOOTSTRAP",
+  "PROVISION.INITIAL_DATA_SEED",
+]);
+const canonicalUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const safe = z.string().regex(/^[A-Za-z0-9_./:-]{1,128}$/);
 const optionalSafe = safe.nullable().optional();
 const uuid = z.uuid().nullable().optional();
@@ -129,6 +218,8 @@ const event = z
     consistency_review_ref: uuid,
     // SPEC-160 §22.1: only on consistency_review.lifecycle.changed (checked in log()).
     review_lifecycle_action: z.enum(REVIEW_LIFECYCLE_ACTIONS).optional(),
+    // SPEC-160 §25.1: only on payment.order.purchase_started (checked in log()).
+    purchase_start_outcome: z.enum(PURCHASE_START_OUTCOMES).optional(),
     recovery_execution_id: uuid,
     query_name: optionalSafe,
     sqlstate: z
@@ -153,7 +244,8 @@ const event = z
       .enum(["burst", "sustained", "resource", "global", "guard", "concurrency"])
       .optional(),
     retry_after_seconds: z.number().int().positive().optional(),
-    control_category: safe.optional(),
+    // SPEC-160 §22.2: only on security.fail_closed.triggered (checked in log()).
+    control_category: z.enum(FAIL_CLOSED_CONTROL_CATEGORIES).optional(),
   })
   .strict();
 export type LoggerContext = z.input<typeof context>;
@@ -195,8 +287,54 @@ export function createLogger(
         )
           throw new Error("Invalid log record");
       } else if (value.review_lifecycle_action !== undefined) throw new Error("Invalid log record");
-      if (value.operation_id && !value.operation_execution_id)
+      if (value.event_name === PURCHASE_STARTED_EVENT) {
+        // OBS-PAY-007 / OBS-PAY-009: fixed level, result and failure_class, an ORDER target, the cause key, the
+        // request's IDs, no retry, and no key outside the table.
+        if (
+          !value.purchase_start_outcome ||
+          value.level !== "INFO" ||
+          value.result !== "SUCCESS" ||
+          value.failure_class !== "SUCCESS" ||
+          value.target_type !== "ORDER" ||
+          // OBS-PAY-007: the Order Public Reference and the Business Profile Public Reference (§19.1, §20), never an
+          // internal ID or another safe string.
+          !value.target_ref ||
+          !canonicalUuid.test(value.target_ref) ||
+          !value.business_cause_ref ||
+          !canonicalUuid.test(value.business_cause_ref) ||
+          !value.request_id ||
+          !value.operation_id ||
+          !PURCHASE_START_OPERATIONS.has(value.operation_id) ||
+          !value.operation_execution_id ||
+          !value.actor_type ||
+          !PURCHASE_START_ACTORS.has(value.actor_type) ||
+          !value.actor_ref ||
+          !canonicalUuid.test(value.actor_ref) ||
+          value.is_retry ||
+          Object.keys(value).some((key) => !PURCHASE_STARTED_KEYS.has(key))
+        )
+          throw new Error("Invalid log record");
+      } else if (value.purchase_start_outcome !== undefined) throw new Error("Invalid log record");
+      const internalKey =
+        value.operation_id !== null &&
+        value.operation_id !== undefined &&
+        FAIL_CLOSED_INTERNAL_KEYS.has(value.operation_id);
+      if (value.event_name === FAIL_CLOSED_EVENT) {
+        // OBS-SEC-011: a registered Operation ID (SPEC-110 / SPEC-120) or a section 9.1 internal key, never unknown or empty.
+        if (
+          value.operation_id &&
+          !internalKey &&
+          !OPERATION_CLASS_ASSIGNMENT.has(value.operation_id) &&
+          !NON_HTTP_OPERATION_KEYS.has(value.operation_id)
+        )
+          throw new Error("Invalid log record");
+      } else if (value.control_category !== undefined || internalKey)
         throw new Error("Invalid log record");
+      if (value.operation_id && !value.operation_execution_id && !internalKey)
+        throw new Error("Invalid log record");
+      // The three internal keys are not an operation execution (plan Q4): an execution id beside them would tie the
+      // event to an execution that does not exist.
+      if (internalKey && value.operation_execution_id) throw new Error("Invalid log record");
       if (value.is_retry && !value.attempt_number) throw new Error("Invalid log record");
       const record = Object.assign(
         { timestamp: new Date().toISOString(), schema_version: 1 },

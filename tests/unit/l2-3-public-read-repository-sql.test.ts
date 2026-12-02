@@ -213,8 +213,8 @@ describe("TC-API-009-008 failure classification of a driver rejection (SPEC-110 
     },
   );
 
-  it.each(["08006", "53300", "57P01"])(
-    "%s (connection loss, too many connections, admin shutdown) is { status: 'unavailable' }",
+  it.each(["08006", "53300", "57P01", "57014"])(
+    "%s (connection loss, too many connections, admin shutdown, statement timeout) is { status: 'unavailable' }",
     async (code) => {
       for (const [name, call] of CALLS)
         expect(
@@ -224,8 +224,8 @@ describe("TC-API-009-008 failure classification of a driver rejection (SPEC-110 
     },
   );
 
-  it.each(["42P01", "23514", "57014"])(
-    "%s (a defect, a constraint, a statement timeout) is rethrown, not turned into unavailable or an empty result",
+  it.each(["42P01", "23514"])(
+    "%s (a defect, a constraint) is rethrown, not turned into unavailable or an empty result",
     async (code) => {
       for (const [name, call] of CALLS) {
         const repo = createPublicContentRepository(recordingPool(withSqlstate(code)).pool);

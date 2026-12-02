@@ -32,12 +32,21 @@ export type { TransactionResult } from "./transaction.ts";
 export { transaction, withWorkerAdvisoryLock } from "./transaction.ts";
 export type {
   AcquireEntryAllocationInput,
+  AcquirePurchaseAllocationInput,
   EntryAllocationOrderCreate,
   EntryPurchaseItemInput,
+  GoodsPurchaseItemInput,
+  PurchaseAllocationOrderCreate,
   PurchaseItemFailure,
+  PurchaseItemInput,
   PurchaseOrderSummary,
+  PurchaseStartItemFailure,
+  PurchaseStartOrderSummary,
 } from "./transactions/entry-purchase.ts";
-export { createEntryPurchaseRepository } from "./transactions/entry-purchase.ts";
+export {
+  BusinessProfileNotFoundError,
+  createEntryPurchaseRepository,
+} from "./transactions/entry-purchase.ts";
 export type {
   CurrentBusinessProfile,
   CurrentProfileProvision,

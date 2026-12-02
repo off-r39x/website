@@ -26,6 +26,12 @@
 // http_route list (TC-TST-OBS-001-001) takes 29 templates with PR-GK-4's two Goods routes, and the mounted
 // route list (TC-DEV-API-002-002) gains it. These expectations changed by the specification (a new Operation), not by the implementation; every
 // other recorded value is untouched.
+// Revised for PR-L1-2d (API-PUR-ENTRY-001, SPEC-110 API-PUR-ENTRY-001): POST /api/v1/self/purchases/entry is a new
+// route that is registered only for an app given a `purchaseStart` dependency (plan D-7), so the http_route list
+// (TC-TST-OBS-001-001) takes 30 templates, the mounted route lists of an app without the dependency are unchanged,
+// and a case for an app with it is added (TC-DEV-API-002-002: a guard, a body validator, an admission and a handler
+// entry). These expectations changed by the specification (a new Operation), not by the implementation; every other
+// recorded value is untouched.
 import { describe, expect, expectTypeOf, it } from "vitest";
 import {
   type ApiEnvironment,
@@ -44,6 +50,7 @@ import {
   DEFAULT_SPONSOR_IMAGE_ORIGINS,
 } from "../harness/api/public-read.ts";
 import { createRecordingPurchaseEligibilityStore } from "../harness/api/purchase-eligibility.ts";
+import { syntheticPurchaseStart } from "../harness/api/purchase-start-rig.ts";
 import { createRecordingProfileStore } from "../harness/api/self-profile.ts";
 import { createTestRateLimit, peer, type TestRateLimit } from "../harness/rate-limit/api.ts";
 
@@ -63,6 +70,8 @@ interface RigOptions {
   readonly drain?: boolean;
   readonly allowedHosts?: readonly string[];
   readonly overrides?: Record<string, unknown>;
+  /** PR-L1-2d: pass the `purchaseStart` dependency (the Entry purchase route is registered, plan D-7). */
+  readonly purchaseStart?: boolean;
 }
 interface Rig {
   readonly app: ReturnType<typeof createApp>;
@@ -148,6 +157,8 @@ function rig(options: RigOptions = {}): Rig {
     publicContent: createRecordingPublicContentStore(),
     // PR-L1-2b: API-PUR-ELG-001 (a recording stub; no database).
     ...{ purchaseEligibility: createRecordingPurchaseEligibilityStore() },
+    // PR-L1-2d: API-PUR-ENTRY-001 (recording doubles; no database). Spread, so that the file compiles before AppDependencies has it.
+    ...(options.purchaseStart ? { purchaseStart: syntheticPurchaseStart() } : {}),
     sponsorImageOrigins: DEFAULT_SPONSOR_IMAGE_ORIGINS,
     ...(trs ? { rateLimit: trs.rateLimit } : {}),
     ...(options.authProxy ? { authProxy: proxy } : {}),
@@ -599,7 +610,7 @@ describe("TC-TST-OBS-001-001 completion log and http_route (TST-OBS-001, SPEC-16
     ["POST", "email-otp/send-verification-otp"],
     ["POST", "email-otp/verify-email"],
   ];
-  /** The 29 values http_route may take; anything else is logged as "/". */
+  /** The 30 values http_route may take; anything else is logged as "/". */
   const ALLOWED_ROUTES = [
     "/internal/health/live",
     "/internal/health/ready",
@@ -615,6 +626,7 @@ describe("TC-TST-OBS-001-001 completion log and http_route (TST-OBS-001, SPEC-16
     "/api/v1/self/profile",
     "/api/v1/self/profile/provision",
     "/api/v1/self/purchases/eligibility",
+    "/api/v1/self/purchases/entry",
     "/auth/get-session",
     "/auth/token",
     "/auth/verify-email",
@@ -752,6 +764,26 @@ describe("TC-TST-OBS-001-001 completion log and http_route (TST-OBS-001, SPEC-16
         "/api/v1/self/purchases/eligibility",
         200,
       ),
+      make(
+        "4f purchase start 201",
+        "/api/v1/self/purchases/entry",
+        {
+          method: "POST",
+          headers: withOrigin({
+            ...bearer,
+            "content-type": "application/json",
+            "idempotency-key": "synthetic-key-0000000001",
+          }),
+          body: JSON.stringify({
+            offering_ref: "00000000-0000-4000-8000-000000000011",
+            quantity: 1,
+          }),
+        },
+        "POST",
+        "/api/v1/self/purchases/entry",
+        201,
+        fullRig({ purchaseStart: true }),
+      ),
       ...AUTH_ROUTES.map(([method, path]) =>
         make(
           `auth ${method} ${path}`,
@@ -797,7 +829,7 @@ describe("TC-TST-OBS-001-001 completion log and http_route (TST-OBS-001, SPEC-16
       if (row.route !== "/") seenRoutes.add(row.route);
     }
     expect([...seenRoutes].sort()).toEqual([...ALLOWED_ROUTES].sort());
-    expect(ALLOWED_ROUTES).toHaveLength(29);
+    expect(ALLOWED_ROUTES).toHaveLength(30);
   });
 
   it("a route added after createApp is not in the registry and is logged as '/'", async () => {
@@ -1145,6 +1177,36 @@ describe("TC-DEV-API-002-002 route table and public surface of app.ts (DEV-API-0
       ["OPTIONS", path],
     ]);
     expect(routesOf(fullRig())).toEqual([...MIDDLEWARE_AND_RPC, ...authRoutes, ...HEALTH]);
+  });
+
+  it("the app with a purchaseStart dependency mounts the recorded list plus the four entries of POST /api/v1/self/purchases/entry (guard, body validator, admission, handler), and nothing else changes (PR-L1-2d)", () => {
+    const ENTRY = "/api/v1/self/purchases/entry";
+    const authRoutes = AUTH_PATHS.flatMap(([method, path]) => [
+      [method, path],
+      ["OPTIONS", path],
+    ]);
+    const withEntry = routesOf(fullRig({ purchaseStart: true }));
+    expect(withEntry.filter(([, path]) => path === ENTRY)).toEqual([
+      ["POST", ENTRY],
+      ["POST", ENTRY],
+      ["POST", ENTRY],
+      ["POST", ENTRY],
+    ]);
+    expect(withEntry.filter(([, path]) => path !== ENTRY)).toEqual([
+      ...MIDDLEWARE_AND_RPC,
+      ...authRoutes,
+      ...HEALTH,
+    ]);
+    // The minimal app (no purchase start dependency) never has the route; no other purchase start path exists.
+    expect(routesOf(minimalRig()).some(([, path]) => path === ENTRY)).toBe(false);
+    expect(
+      withEntry.filter(
+        ([, path]) =>
+          (path ?? "").startsWith("/api/v1/self/purchases/") &&
+          path !== ENTRY &&
+          !(path ?? "").endsWith("/eligibility"),
+      ),
+    ).toEqual([]);
   });
 
   it("no staff, admin or webhook path, no public path but the eight public read paths and no self path other than principal, profile and the purchase eligibility is mounted", () => {

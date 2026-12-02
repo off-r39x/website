@@ -407,8 +407,8 @@ describe("TC-API-007-001 store results map to the SPEC-110 §21/§51 errors (OI-
 
 // PR #66 round 6 (F1 / Issue #69): with the real repository behind the route, the same DB failure gets
 // the same answer on GET and PATCH, and the answer is the common boundary's: a temporary DNS failure
-// (EAI_AGAIN) is 503 DATABASE_TEMPORARY_FAILURE (retryable) and a statement timeout (57014) is
-// 500 INTERNAL_ERROR. No DNS and no PostgreSQL: the pool rejects with a synthetic error.
+// (EAI_AGAIN) is 503 DATABASE_TEMPORARY_FAILURE (retryable) and a statement timeout (57014) is 503 too
+// (SPEC-110 §50, UCR-110-017). No DNS and no PostgreSQL: the pool rejects with a synthetic error.
 describe("TC-API-007-001 the real repository's DB failures answer like the common boundary (SPEC-110 §21/§50/§51, Issue #69)", () => {
   const CONTROL = /^(BEGIN|SET LOCAL|COMMIT|ROLLBACK)\b/;
   const repositoryFailingWith = (code: string) => {
@@ -426,7 +426,7 @@ describe("TC-API-007-001 the real repository's DB failures answer like the commo
   const cases = [
     ["EAI_AGAIN", 503, "DATABASE_TEMPORARY_FAILURE", true],
     ["08006", 503, "DATABASE_TEMPORARY_FAILURE", true],
-    ["57014", 500, "INTERNAL_ERROR", false],
+    ["57014", 503, "DATABASE_TEMPORARY_FAILURE", true],
     // PR #71 review: too many connections is PostgreSQL refusing the connection (SPEC-110 §51).
     ["53300", 503, "DATABASE_TEMPORARY_FAILURE", true],
     // PR #71 review: PostgreSQL closed the idle session the pool handed out (idle_session_timeout).

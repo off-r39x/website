@@ -33,6 +33,16 @@ export {
   type PurchaseEligibilityStore,
   type PurchaseKind,
 } from "./purchase-eligibility.ts";
+export {
+  type EntryPurchaseStore,
+  entryPurchaseFailureCode,
+  type PurchaseStartDeps,
+  type PurchaseStartInput,
+  type PurchaseStartNotice,
+  type PurchaseStartOutcome,
+  startEntryPurchase,
+  startPurchase,
+} from "./purchase-start.ts";
 export type { RejectionCode, ServiceResult, TemporaryCode } from "./result.ts";
 export {
   type CurrentProfileStore,
