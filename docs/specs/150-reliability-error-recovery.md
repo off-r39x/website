@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-150
 title: Reliability, Error and Recovery
-version: 2.5.0
+version: 2.6.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -600,7 +600,7 @@ Stripe / Resend共通:
 
 **REL-GDS-003:** `COMMITTED` AllocationはRefund存在だけで自動releaseしない。
 
-**REL-GDS-004:** inventory counterとAllocation集計が一致しない場合、counterを集計値でblind overwriteせずConsistency Reviewとする。
+**REL-GDS-004:** inventory counterとAllocation集計が一致しない場合、counterを集計値でblind overwriteせずConsistency Reviewとする。支払前のOrder終端に伴う解放で、counterが当該OrderのHELD数量に足りない場合は `REL-REC-018` による。
 
 ## 36. Goods Handoff
 
@@ -714,6 +714,7 @@ PAY_LATE_SUCCESS_RESOURCE_REUSED
 REFUND_RESULT_UNRESOLVED
 REFUND_DOMAIN_CANCELLATION_INCOMPLETE
 WEBHOOK_CORRELATION_UNRESOLVED
+ENT_OFFERING_COUNTER_INCONSISTENT
 TQR_TOKEN_CORRELATION_INCONSISTENT
 TQR_KEY_MIGRATION_FAILED
 TQR_CHECKIN_STATE_INCONSISTENT
@@ -767,6 +768,26 @@ r150:AUTH_PROFILE_RELATION_INCONSISTENT:auth_subject:<auth_subject>:epoch-<n>
 - 0件の観測とresolveが競合しても、同じincidentのCaseは増えない。件数と0件の観測は同じsnapshotなので、観測のsnapshotより後にcommitされたresolveは件数に入らない。そのrequestはresolveされたCaseと同じ `<n>` を計算し、INSERTがそのresolved Caseの `dedupe_key` と競合して、`REL-AUTH-009` のとおり既存Caseへ収束して409とする（resolve前の観測）。観測のsnapshotより前にcommitされたresolveは件数に入り、そのrequestは新しい `<n>` のCaseを作る（resolve後の再発。`REL-REC-013`）。
 - 後者が再発である理由: 件数に入ったresolveが `REL-REC-017` (i) によるなら、Business APIはProfileを削除せず `auth_subject` を更新しない（`SPEC-100` §12、`DB-AUTH-003`）ので、そのProfile rowは観測の文からも見える。それでも0件を観測したなら、`REL-REC-017` の収束確認の読取りより後に起きた、別のout-of-bandな削除・変更である。(ii) によるときも、0件の観測はresolveより後なので再発として扱う。
 - この `dedupe_key` はraw Auth Subjectを含むため、API応答・`details`・log・metric・alert・Audit Event（target refを含む）・dashboard・trace attributeへ出さない（`SPEC-100` `DB-XFN-004`）。HMAC指紋（`SPEC-160` §11）は使わない（`OBS-COR-005`）。
+
+**REL-REC-018:** 支払前のOrder終端に伴うEntry / Goods Allocationの解放（`REL-GDS-002`、`SPEC-100` §19・§40・§48。Customerの取消 `SPEC-110` `API-ORD-002` と、reconciliationによる失効・支払不成立を含む）は、Entry Ticket Offering / Goods Inventoryのrowをlockした後、counterを変える前に、同じtransactionで、各対象の `held_quantity` が当該Orderの `HELD` Allocationの数量の合計以上であることを確かめる。不足する対象が1つでもあれば次のとおりとする（`UCR-150-006`）。
+
+- Order、Allocation、counter、Goods Order Itemを変えない。counterを集計値で上書きしない（`REL-GDS-004`、`REL-REC-005`）。Caseの起票は当該Operationの業務更新ではないため、Transport Idempotencyの記録（`SPEC-110` §18.1）を書かない（同じkeyの再送は初回として再評価され、同じCaseへ収束する）。
+- 不足した対象の種類ごとにCaseを1件起票する。Entry Ticket Offeringはreason `ENT_OFFERING_COUNTER_INCONSISTENT`、Goods Inventoryは `GDS_INVENTORY_COUNTER_INCONSISTENT` とする。複合Orderで両方が不足すれば2件になる。Caseは同じtransactionでcommitしてから結果を返す。errorを返すことを理由にrollbackしない（`REL-AUTH-009` と同じ）。
+- 同じincidentの再試行（Customerの再送、reconciliationの次のcadence）は `REL-REC-019` のkeyで既存Caseへ収束する。`UNIQUE(dedupe_key)` の競合は `REL-DB-002` のknown idempotent duplicateとして既存Caseへ収束し、既存Caseがresolvedでも結果は同じとする（後続の再試行はcurrent stateで評価し直す）。
+- 自動修復はしない。Orderは元のStateのまま残り、counterの不足が解消されるまで解放されない。`SPEC-110` `API-ORD-002` は `409 CONSISTENCY_REVIEW_REQUIRED` を返す。reconciliationはそのitemを失敗として扱い、他のitemを続ける（`REL-REC-002`）。
+- counterは対象rowのlockの下で、Allocationと同じtransactionでだけ変わる（`SPEC-100` `DB-ENT-002`、`DB-GDS-004`）ので、確認の後にcounterの `CHECK (held_quantity >= 0)`（`23514`）は発火しない。発火した場合は確認の実装の欠陥であり、`REL-DB-002` のconsistency failureとして `500 INTERNAL_ERROR` とし、Caseへの分類と区別する。CHECKは最後の防御として残す（`SPEC-100` §19）。
+- 観測はcommit後の `consistency_review.lifecycle.changed`（`SPEC-160` §22.1、`OBS-REC-004〜008`）による。
+
+**REL-REC-019:** `REL-REC-018` のCaseの `dedupe_key` は次の形とする（`REL-REC-007` の具体化）。
+
+```text
+r150:<reason_code>:order:<order_public_ref>:epoch-<n>
+```
+
+- primary entityは解放しようとしたOrderとし、Caseの対象FKは `order_id` とする（Case表はOffering / Goodsを指す列を持たない。`SPEC-100` §43）。
+- `<order_public_ref>` は小文字のcanonical UUIDとする。`<n>` は、同じreason・同じOrderのresolved Case（`resolved_at IS NOT NULL`）の件数 + 1（10進、先頭0なし）とし、不足を観測したtransactionの中で、Orderのrow lockを保持したまま数える。同じOrderの解放はOrderのrow lockで直列化され、unresolvedの間は同じ値になる。resolve後の再発は `<n>+1` で新しいCaseになる（`REL-REC-013`）。
+- `details` は `{"target_refs": [...]}` だけとし、値は不足した対象（そのreasonのEntry Ticket Offering、またはGoods）のPublic Referenceを小文字のcanonical UUIDで昇順・重複なしに並べたものとする（`REL-REC-008`）。数量・counterの値は入れない。
+- Offering / Goods全体のcounterとAllocation集計の照合（§42の「Goods Allocation / counter」の行）のCaseと、そのkeyは本規則の対象外とする（`UCR-150-004` で定める）。
 
 ---
 
@@ -1188,6 +1209,7 @@ SPEC-160は少なくとも次のReliability semanticを観測可能にする。
 53. Profile再select 0件を観測したtransactionでは、`API-AUTH-003` はProfileを作らず、Caseをcommitしてから409を返す（`REL-AUTH-009`）。同じincidentでCaseを増やさず（0件の観測と既存Caseのresolveが競合した場合を含む）、resolve後の再発は新Caseになる（`REL-REC-016`）。`REL-REC-017` の収束条件でだけresolveする。
 54. Stripe Checkout `UNKNOWN` のsame-key自動再試行は、§11 の行と `REL-RTY-002` のfull jitterで間隔を決め、固定のeligible pointを使わない。初回を含め最大5 provider invocation、各callのdeadlineは10秒と全体30秒の残りの短い方とし、最初のprovider callの開始から30秒以降に新しいcallを始めない（§21.1、`UCR-150-005`）。
 55. statement timeout（SQLSTATE `57014`）を自動retryしない。明示的なtransactionで `COMMIT` より前の文の `57014` は `TEMPORARY_FAILURE` として `ROLLBACK` し、`COMMIT` への `57014` は `UNKNOWN_RESULT` として新しいBusiness Causeを作らない。Operationを完了できない場合のAPI応答は `503 DATABASE_TEMPORARY_FAILURE` とし、not found、sold out、empty list、conflict loserに変換しない。ただし、Operationが部分障害の応答を定める場合（`SPEC-110` §31 `API-ORD-003` の `notification_summary: null`）と、Provider向けの結果の表を持つWebhook route（`SPEC-110` §32.2。`FAILED_RETRYABLE` は `500`、Receiptを保存できない場合は `REL-WHK-003` の5xx）は、その定めを優先する（`SPEC-110` §50、`REL-DB-010`、`UCR-110-017`）。
+56. 支払前のOrder終端に伴う解放は、counterを変える前に、lockの下で `held_quantity` が当該OrderのHELD数量以上であることを確かめ、不足すればOrder・Allocation・counter・Goods Order Itemを変えず、不足した対象の種類ごとにCaseを1件commitする。同じincidentの再試行は `REL-REC-019` のkeyで既存Caseへ収束し、counterを集計値で上書きせず、自動修復しない（`REL-REC-018`、`UCR-150-006`）。
 
 ---
 
@@ -1231,6 +1253,20 @@ SPEC-160は少なくとも次のReliability semanticを観測可能にする。
 - 影響を受ける可能性がある仕様書: `SPEC-170`（§49 は §11 の行を写しており、本文の変更は不要）、`SPEC-100`（`provider_request_started_at` の列定義は変えない。変更不要）、`SPEC-070` / `SPEC-110`（Checkout Attempt、idempotency key、API契約は変えない。変更不要）、`SPEC-160`（same-key Checkout create retryの観測項目は変えない。変更不要）。
 - **本書側反映:** §21.1、Acceptance 54。§11、`REL-RTY-002`、`REL-RTY-003`、`REL-RTY-008`、§21.2 は変更しない。
 - **残作業:** なし。新しいstate、Operation、Capability、error code、列は追加していない。
+
+### UCR-150-006
+
+- **Status:** `INCORPORATED`（`SPEC-150 v2.6.0`、`SPEC-110 v2.18.0`、`SPEC-100 v2.7.0`。プロジェクト所有者の決定、2026-12-02。`SPEC-000` §8）
+- 対象: `SPEC-150`（§35 `REL-GDS-004`、§43、§44 `REL-REC-018`・`REL-REC-019`、Acceptance 56）、`SPEC-110`（§30 `API-ORD-002`、§48.3.8）、`SPEC-100`（§19、§40、§43、§48）
+- 改訂前の仕様: `REL-DB-002` は `23514` をblind retryせず、constraint名とcurrent stateを読み直して分類することを求め、`REL-GDS-004` はcounterとAllocation集計の不一致をConsistency Reviewとすることを求めていた。一方、支払前のOrder終端に伴う解放（`SPEC-100` §19・§40・§48）で、counterの `held_quantity` が当該OrderのHELD数量より少なく、`CHECK (held_quantity >= 0)` が発火する場合に、だれが・いつ・どのtransactionで読み直し、どのCaseを起票し、Orderと応答をどうするかが定まっていなかった。§43にはEntry Ticket Offeringのcounterを表すreasonがなく、`REL-REC-007` の `primary_entity_type` と `cause_discriminator` は `AUTH_PROFILE_RELATION_INCONSISTENT` 以外で決まっていなかった（`UCR-150-004` の予約）。Case表（`SPEC-100` §43）はOffering / Goodsを指す列を持たない。
+- 要求する変更（決定）: 解放のtransactionで、Offering / Inventoryのrowをlockした後、counterを下げる前に、各対象の `held_quantity` が当該OrderのHELD数量以上であることを確かめる。不足すればOrder・Allocation・counter・Goods Order Itemを変えず、不足した対象の種類ごとにCaseを1件、同じtransactionでcommitしてから結果を返す（`REL-REC-018`）。reasonはEntryに `ENT_OFFERING_COUNTER_INCONSISTENT` を新設し、Goodsは既存の `GDS_INVENTORY_COUNTER_INCONSISTENT` を使う。`dedupe_key` は `r150:<reason_code>:order:<order_public_ref>:epoch-<n>`、対象FKは `order_id`、`details` は不足した対象のPublic Referenceだけとする（`REL-REC-019`）。`API-ORD-002` は `409 CONSISTENCY_REVIEW_REQUIRED` を返し、Transport Idempotencyの記録を書かない。reconciliationはそのitemを失敗として扱い、自動修復しない。
+- 範囲外として残す事項: (1) held counterの不足を直すRecovery操作は、どの仕様にもない（§56は `API-ADM-GDS-005` のcapacityの調整だけを許し、held / committed counterの直接編集を禁じる。Entry Ticket Offeringには同種のRunbookがない）。本UCRのCaseはresolveできないままunresolvedで残り、`SPEC-160` `OBS-ALT-023` / `OBS-ALT-024` のaging alertの対象となる。直す操作は別のUCRで定める。(2) Offering / Goods全体のcounterとAllocation集計の照合（§42）のCaseとそのkeyは、`UCR-150-004` の予約のまま残す。(3) Entry側のevent・metric（Goodsの `goods.inventory_consistency.completed`、`r39x_goods_inventory_consistency_failures_total` に当たるもの）は追加しない。
+- 検討した別案: (1) counterを下げるUPDATEを実行し、`23514` でrollbackした後、別のtransactionでlockを取り直して読み直す案（依頼の原案）。rollbackから読み直しまでの間に状態が変わりうるうえ、読み直して一致していた場合の扱いに根拠がないため採らなかった。lockの下で同じ条件を先に確かめれば、`REL-DB-002` の分類と同じ判断を窓なしで行える。(2) 解放のたびに対象の全HELD / COMMITTED Allocationの集計とcounterを比べ、少しでも違えば止める案。当該Orderの解放に関係しない不一致でも解放が止まり、集計の費用が毎回かかるため採らなかった（全体の照合は §42 のreconciliationが行う）。(3) Case表にEntry Ticket Offering / Goodsを指す列を足し、primary entityをOffering / Goodsとする案。schemaとrequired catalogの変更になり、Order単位のCaseなら止まっているOrderをそのまま特定できるため採らなかった。(4) reason名を `TQR_OFFERING_COUNTER_INCONSISTENT` とする案。Entry Ticket Offeringの販売はAPIで `ENT` の分類（`API-ADM-ENT-SALES-*`）に属するため採らなかった。
+- 理由: counterはlockの下でAllocationと同じtransactionでしか変わらないので、lockの後の確認は安定しており、不足はcounterの不整合を直接示す。Orderを変えずにCaseをcommitすれば、`REL-GDS-004` と `REL-REC-005` のとおり上書きも自動修復もせず、止まったOrderをCaseから特定できる。解放の関数自身がtransactionを持つので、Customerの取消とreconciliationが同じ扱いになる。
+- 変更しない場合の影響: 解放の実装が `23514` を分類せずに500として送出し、`REL-DB-002`・`REL-GDS-004` の求めるConsistency Reviewが起票されない（Pull Request #131 のレビュー）。呼出し側ごとに起票の場所とkeyを推測することになる。
+- 影響を受ける可能性がある仕様書: `SPEC-110`（`API-ORD-002` の `409 CONSISTENCY_REVIEW_REQUIRED`、§48.3.8 のreasonの一覧。同じ変更で改めた）、`SPEC-100`（§19・§40・§48の確認、§43のCaseの対象と `details`。列・CHECK・indexは変えない。同じ変更で改めた）、`SPEC-170`（`TC-API-004-003`。同じ変更で改めた）、`SPEC-160`（reasonの一覧を持たず、`consistency_review.lifecycle.changed` で観測できる。変更不要）、`SPEC-130`（Consistency Reviewの一覧はreasonを表示するだけ。変更不要）、`SPEC-180`（§22.2の権限で足りる。変更不要）。
+- **本書側反映:** §35 `REL-GDS-004`、§43、§44 `REL-REC-018`・`REL-REC-019`、Acceptance 56。
+- **残作業:** 実装（解放の関数の確認と結果、Caseの起票、`app_api_runtime` のCase表の `order_id`・`details` への権限、`packages/application` のreasonの一覧）は後続のPull Request（Pull Request #131）で行う。`API-ORD-002` の応答の写像はPR-L1-2e-3で行う。
 
 ### UCR-110-017（SPEC-110起票）
 

@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-030
 title: Domain Model and Business Rules
-version: 2.2.0
+version: 2.3.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -924,11 +924,14 @@ Stateは以下とする。
 
 `PENDING_PAYMENT -> FULFILLABLE` はOrder `CONFIRMED` と同時に成立する。
 
+`PENDING_PAYMENT -> CANCELED` は、Orderが支払確定なしに `CANCELED` / `EXPIRED` / `PAYMENT_FAILED` になる遷移（`REVIEW_REQUIRED` からの遷移を含む）と同時に、当該Orderの `PENDING_PAYMENT` の全Itemについて成立する（Goods単独・複合とも。`BR-GDS-006`、`UCR-030-003`）。
+
 `FULFILLABLE -> CANCELED` は、対象Goodsが未受け渡しであり、下流仕様で定義される正規の取消条件を満たす場合だけ許可する。
 
 ### 16.4 在庫復元
 
 - `HELD` Allocationが支払前に `RELEASED` になる場合、数量は販売可能在庫へ戻る。
+- 支払前のOrder終端でGoods Order Itemを `PENDING_PAYMENT -> CANCELED` にする場合（§16.3）、在庫は上記の `HELD` の解放で戻し、確定販売数量（committed）は変えない。このItemにはHandoffが作られていない（Handoffは確定時に作る）ので、Handoffを作らず、`VOID` も作らない。
 - `COMMITTED` AllocationはRefundの存在だけで自動的に在庫へ戻さない。
 - 確定済みGoods Order Itemが正規に `CANCELED` され、かつHandoffが未完了である場合、取消Ruleが在庫復元対象と定義するなら確定販売数量を減らし再販売可能在庫へ戻してよい。
 - Handoff `COMPLETED` 後は通常の自動在庫復元を禁止する。返品等を将来導入する場合は別の明示的Domain Ruleが必要である。
@@ -942,7 +945,7 @@ Stateは以下とする。
 | BR-GDS-003 | `held_quantity + committed_quantity` は常に `saleable_capacity` 以下でなければならず、並行購入・retryでも在庫超過を成立させない。 | FR-GDS-011, FR-GDS-017 | INV-010-10 |
 | BR-GDS-004 | Order確定時、対応Allocationを `COMMITTED` とし、Goods Order Itemを `FULFILLABLE` にする処理を一貫して成立させる。 | FR-GDS-009〜013 | INV-010-02, INV-010-07 |
 | BR-GDS-005 | 支払未完了のGoods Order Itemは `PENDING_PAYMENT` であり、会場受け渡し対象として扱ってはならない。 | FR-GDS-013〜015, FR-XFN-028〜029 | INV-010-07 |
-| BR-GDS-006 | 支払前Orderが `CANCELED` / `EXPIRED` / `PAYMENT_FAILED` になった場合、対応 `HELD` Allocationを `RELEASED` にして在庫を回復する。 | FR-GDS-017, FR-XFN-027〜028 | INV-010-07, INV-010-10 |
+| BR-GDS-006 | 支払前Orderが `CANCELED` / `EXPIRED` / `PAYMENT_FAILED` になった場合、対応 `HELD` Allocationを `RELEASED` にして在庫を回復し、同じ遷移で当該Orderの `PENDING_PAYMENT` のGoods Order Itemを `CANCELED` にする（§16.3、§16.4）。 | FR-GDS-017, FR-XFN-027〜028 | INV-010-07, INV-010-10 |
 | BR-GDS-007 | Refund単独ではInventoryを自動復元しない。Goods Order Itemの正規取消と未受け渡しを確認した場合だけ在庫復元を成立させる。 | FR-GDS-014〜017, FR-ADM-017, FR-ADM-020 | INV-010-07 |
 | BR-GDS-008 | Goods Order ItemのCustomerはOrder Customerと一致し、通常の所有権移転を許可しない。 | FR-GDS-012〜013, FR-MYP-009, FR-XFN-017 | INV-010-08 |
 | BR-GDS-009 | Goodsの標準履行方式は会場受け取りであり、配送物流Entityを標準Domainへ追加しない。 | FR-GDS-013, FR-GDS-016 | - |
@@ -1481,7 +1484,7 @@ SPEC-070の `PAY-ORD-004` と `PAY-CFM-012〜014` は同じ4値Purpose／複合�
 
 他仕様書への新規Upstream Change Requestはない。
 
-本書の規則の不足を解消する次の要求を、本改訂（v2.2.0）で本文へ取り込んだ。現在の契約は本文を正とし、以下の記録を別の契約として実装しない。
+本書の規則の不足を解消する次の要求を本文へ取り込んだ（`UCR-030-001` はv2.2.0、`UCR-030-003` はv2.3.0）。現在の契約は本文を正とし、以下の記録を別の契約として実装しない。
 
 ### UCR-030-001 — INCORPORATED
 
@@ -1494,3 +1497,17 @@ SPEC-070の `PAY-ORD-004` と `PAY-CFM-012〜014` は同じ4値Purpose／複合�
 - 影響を受ける可能性がある仕様書: SPEC-050, SPEC-100, SPEC-110, SPEC-140, SPEC-170, SPEC-200
 - **本書側反映:** §9.2。
 - **残作業:** なし。`SPEC-110 v2.7.0` の `API-AUTH-004`、`SPEC-170 v2.7.0` の `TC-API-007-001` と §78、`SPEC-200 v3.2.0` の `ACC-BIZ-029`、`SPEC-100 v2.4.1` の §14.1の説明文へ反映した。`SPEC-140` `SEC-API-029` と `SPEC-050` `PG-MYP-002` は §9.2 を参照しており、確認の結果、変更を要しない（Webの入力補助は権威検証ではなく、`PG-MYP-002` の長さの権威検証はAPIである）。不正なUTF-8 byte列を含むJSON bodyの扱いはAPI全体の契約であり、本UCRの範囲外である。
+
+### UCR-030-003 — INCORPORATED
+
+- **Status:** `INCORPORATED`（`SPEC-030 v2.3.0`）。プロジェクト所有者の決定（2026-12-02、`SPEC-000` §8の1）。新しいState・error code・Capability・Operation・DB列・制約は追加していない（`CANCELED` は既存のGoods Order Item State）。
+- 対象: SPEC-030（§16.3、§16.4、`BR-GDS-006`）
+- 現在の仕様（改訂前）: §16.3 はGoods Order Itemの遷移を `PENDING_PAYMENT -> FULFILLABLE`（Order確定と同時）と `FULFILLABLE -> CANCELED`（未受け渡しの正規の取消）だけと定め、支払前にOrderが `CANCELED` / `EXPIRED` / `PAYMENT_FAILED` になった場合のItemの扱いを定めていなかった。`BR-GDS-006` はAllocationの解放だけを定めていた。一方、`SPEC-100` §48 の複合Orderの解放の行は「Goods未払Item取消」を含み、Goods単独の行は含まず、Purposeによって扱いが分かれていた。
+- 要求する変更: Orderが支払確定なしに `CANCELED` / `EXPIRED` / `PAYMENT_FAILED` になる遷移（`REVIEW_REQUIRED` からの遷移を含む）と同じtransactionで、当該Orderの `PENDING_PAYMENT` のGoods Order Itemを `CANCELED` にする（Goods単独・複合とも）。在庫は `HELD` の解放で戻し、確定販売数量は変えない。Handoffは確定時に作られるため、このItemにはHandoffを作らず、`VOID` も作らない。
+- 範囲外として残す事項: `SPEC-110` `API-GDS-SELF-002` の `handoff` が、Handoffを持たないItem（`PENDING_PAYMENT`、支払前に `CANCELED`）でnullになることは本文に定めがない（本改訂の前から `PENDING_PAYMENT` で生じている空白）。Goodsのself APIをmountする前に別に扱う。§17.1 の「Goods Order Item 1 ─── 1 Goods Handoff」は確定後のItemの関係であり、本改訂で変更しない。
+- 検討した別案: Itemを `PENDING_PAYMENT` のまま残し、終端はOrderの状態で表す案（`SPEC-040` §30.2「確定権利として扱わない」の字義どおり）。Goodsの購入一覧（`SPEC-050` §18.11）に取り消した注文のItemが「支払未確定」と出続け、`SPEC-100` §48 の複合の行とGoods単独で扱いが分かれるため採らなかった。
+- 理由: 支払前に終端したOrderのItemは受け渡しの対象にならないことが確定しており、`CANCELED`（正規の取消により受け渡し不可）の意味に当たる。Purposeにかかわらず同じ遷移にそろうので、購入一覧の表示（`SPEC-050` §18.11 の「Item `CANCELED` / Handoff `VOID`: 取消済み」）と解放のtransactionを1つの規則で扱える。
+- 変更しない場合の影響: Goods単独の解放でItemの扱いを実装が推測で決めることになり、複合Orderと扱いが分かれる。終端したOrderのItemが支払未確定として表示され続ける。
+- 影響を受ける可能性がある仕様書: SPEC-100（§48 の解放の行。同じ変更で改めた）、SPEC-070（§27、`PAY-FLR-004`、`PAY-FLR-008`。同じ変更で改めた）、SPEC-040（§30.2。同じ変更で改めた）、SPEC-170（`TC-API-004-003`。同じ変更で改めた）、SPEC-050（§18.11 の既存の「取消済み」の表示で足りる。変更不要）、SPEC-110（`API-ORD-003` の明細は `SPEC-110` `UCR-110-019` のとおり。変更不要）。
+- **本書側反映:** §16.3、§16.4、`BR-GDS-006`。
+- **残作業:** 実装（解放のtransactionでのItemの更新と、`app_api_runtime` の `goods_order_items` へのUPDATE権限）は後続のPull Requestで行う。

@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-040
 title: User Flows
-version: 2.0.0
+version: 2.1.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -1470,8 +1470,8 @@ Notification `FAILED_RETRYABLE`。元Business Transactionは確定済みのま�
 |---|---|---|---|
 | Entry | Entry Sales Allocation `HELD` | `COMMITTED` + Entry Ticket `VALID` | Allocation `RELEASED` |
 | Karaoke | Hold `ACTIVE` + Slot `HELD` | Hold `COMMITTED` + Slot `SOLD` + Reservation `CONFIRMED` + Ticket `VALID` | Hold `RELEASED` / `EXPIRED`; Slotは条件を満たせば `AVAILABLE` |
-| Goods | Goods Sales Allocation `HELD` + Item `PENDING_PAYMENT` | Allocation `COMMITTED` + Item `FULFILLABLE` | Allocation `RELEASED`; Itemは確定権利として扱わない |
-| Entry + Goods（複合） | 全Entry Allocation `HELD` + 全Goods Allocation `HELD` + Goods Item `PENDING_PAYMENT`（全て成立するか何も成立しない） | 全Entry Allocation `COMMITTED` + Entry Ticket `VALID` + 全Goods Allocation `COMMITTED` + Goods Item `FULFILLABLE`（全て成立するか何も成立しない） | 全Allocation `RELEASED`（一括） |
+| Goods | Goods Sales Allocation `HELD` + Item `PENDING_PAYMENT` | Allocation `COMMITTED` + Item `FULFILLABLE` | Allocation `RELEASED` + Item `CANCELED`（確定権利として扱わない。`SPEC-030` §16.3） |
+| Entry + Goods（複合） | 全Entry Allocation `HELD` + 全Goods Allocation `HELD` + Goods Item `PENDING_PAYMENT`（全て成立するか何も成立しない） | 全Entry Allocation `COMMITTED` + Entry Ticket `VALID` + 全Goods Allocation `COMMITTED` + Goods Item `FULFILLABLE`（全て成立するか何も成立しない） | 全Allocation `RELEASED` + Goods Item `CANCELED`（一括） |
 
 ## 31. Retry / Resume Decision Table
 
@@ -1733,4 +1733,4 @@ Entry / Karaoke受付の参加者側境界を `UF-CHK-001` / `UF-CHK-002` で扱
 
 ## 40. 上流仕様変更要求
 
-なし。
+本書が起票した上流仕様変更要求はない。`SPEC-030` `UCR-030-003`（支払前に終端したOrderのGoods Order Itemを `CANCELED` にする）を、本改訂（v2.1.0）で §30.2 のGoods・複合の行へ反映した。要求・理由・検討した別案は `SPEC-030` §28 に記録した。

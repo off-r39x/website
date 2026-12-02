@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-070
 title: Order and Payment Specification
-version: 2.0.1
+version: 2.1.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -499,7 +499,9 @@ Customerによる明示cancelはOwner authorizationを通過した同一Orderに
 2. `AWAITING_PAYMENT` ではStripe側に成功PaymentがないことをServer-sideで再確認する。
 3. Active Checkoutがある場合、支払可能性を終了させるProvider operationを行い、その結果を確認する。
 4. 支払成功がないことを確認できた場合だけOrderを `CANCELED` へ進める。
-5. 対応Entry / Goods Allocationを `RELEASED`、Karaoke Holdを `RELEASED` とし、Slotは `SPEC-030` / `SPEC-090` のRuleに従って戻す。
+5. 対応Entry / Goods Allocationを `RELEASED`、当該Orderの `PENDING_PAYMENT` のGoods Order Itemを `CANCELED`（`SPEC-030` §16.3）、Karaoke Holdを `RELEASED` とし、Slotは `SPEC-030` / `SPEC-090` のRuleに従って戻す。
+
+Entry・Goods・複合Orderの取消のHTTP応答（`PREPARED` でCheckout Attemptの結果が未確定の場合、Providerの結果が不明な場合を含む）は `SPEC-110` `API-ORD-002` が定める（`UCR-110-020`）。
 
 **PAY-FLR-002:** Provider cancel / expire結果が不明なままAllocation / Holdを解放してはならない。支払可能性と資源再販売を同時に成立させ得る不明状態はRecovery対象とする。
 
@@ -507,7 +509,7 @@ Customerによる明示cancelはOwner authorizationを通過した同一Orderに
 
 **PAY-FLR-003:** Payment Deadline到達時、Stripe Session / PaymentをServer-sideで照合し、成功Paymentがないことを確認してからOrderを `EXPIRED` とする。
 
-**PAY-FLR-004:** `EXPIRED` 成立と同じBusiness operationで、Entry / Goods Allocationを `RELEASED`、Karaoke Holdを `EXPIRED` または上流Ruleに従う解放状態へ進める。
+**PAY-FLR-004:** `EXPIRED` 成立と同じBusiness operationで、Entry / Goods Allocationを `RELEASED`、当該Orderの `PENDING_PAYMENT` のGoods Order Itemを `CANCELED`（`SPEC-030` §16.3）、Karaoke Holdを `EXPIRED` または上流Ruleに従う解放状態へ進める。
 
 **PAY-FLR-005:** Expiration後に同じOrderを再決済へ戻さない。Customerが再購入する場合は現在の販売Ruleを再評価し、新Order / 新Allocation / 新Holdを作る。
 
@@ -517,7 +519,7 @@ Customerによる明示cancelはOwner authorizationを通過した同一Orderに
 
 **PAY-FLR-007:** Order `PAYMENT_FAILED` は、Stripeの権威ある現在状態から支払不成立が最終的であり、同一Orderに有効な成功Paymentも支払可能なActive CheckoutもないことをServer-sideで確認した場合だけ成立させる。
 
-**PAY-FLR-008:** `PAYMENT_FAILED` へ進む際は当該Orderの `HELD` Entry / Goods Allocationおよび `ACTIVE` Karaoke Holdを上流Domain Ruleに従い解放する。
+**PAY-FLR-008:** `PAYMENT_FAILED` へ進む際は当該Orderの `HELD` Entry / Goods Allocationおよび `ACTIVE` Karaoke Holdを上流Domain Ruleに従い解放し、`PENDING_PAYMENT` のGoods Order Itemを `CANCELED` にする（`SPEC-030` §16.3）。
 
 # Part VII — Idempotency / Concurrency
 
@@ -922,6 +924,6 @@ CSRF / CORS / CSP / rate limit / secret rotation / key management等の詳細は
 
 ## 55. 上流仕様変更要求
 
-なし。
+本書が起票した上流仕様変更要求はない。`SPEC-030` `UCR-030-003`（支払前に終端したOrderのGoods Order Itemを `CANCELED` にする）を、本改訂（v2.1.0）で §27の5、`PAY-FLR-004`、`PAY-FLR-008` へ反映した。要求・理由・検討した別案は `SPEC-030` §28 に記録した。§27に、取消のHTTP応答が `SPEC-110` `API-ORD-002`（`UCR-110-020`）にあることを参照として加えた。
 
 本仕様のRefund authorizationは `SPEC-060` 既存の `recovery.exception.execute` を、`AR-ROLE-014` が要求する「対象・Precondition・Invariant保持Ruleを明示した特定Recovery operation」として本書で限定具体化しており、新しいRole / Permissionを追加しない。

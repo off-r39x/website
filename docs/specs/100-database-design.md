@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-100
 title: Database Design
-version: 2.6.0
+version: 2.7.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -855,6 +855,8 @@ HELD -> RELEASED が実際に1回成立した場合だけ
 held_quantity -= quantity
 ```
 
+支払前のOrder終端に伴うReleaseは、Offeringをlockした後、counterを下げる前に、`held_quantity` が当該OrderのHELD Allocationの数量の合計以上であることを確かめる。不足すれば何も変えず、`SPEC-150` `REL-REC-018` のConsistency Reviewとする（`UCR-150-006`）。`CHECK (held_quantity >= 0)` は最後の防御のまま残る。
+
 **DB-ENT-002:** counterをAllocation INSERT/UPDATEと別transactionで変更しない。
 
 **DB-ENT-003:** Entry Ticket cancellation / Refundだけではcommitted quantityを自動減算しない。Capacity recoveryは上流Cancellation policyが明示的に許可する専用transactionでのみ行う。
@@ -1581,6 +1583,8 @@ Inventory acquire / commit / releaseはEntry capacityと同様にInventory row�
 
 **DB-GDS-004:** Allocation commit/releaseのcounter更新は `state='HELD'` のconditional updateが1件更新できた場合だけ実行する。
 
+支払前のOrder終端に伴うreleaseは、Inventoryをlockした後、counterを下げる前に、`held_quantity` が当該OrderのHELD Allocationの数量の合計以上であることを確かめ、不足すれば何も変えず `SPEC-150` `REL-REC-018` のConsistency Reviewとする（§19と同じ。`UCR-150-006`）。同じreleaseで、当該Orderの `PENDING_PAYMENT` のGoods Order Itemを `CANCELED` にする（`SPEC-030` §16.3、`BR-GDS-006`、`UCR-030-003`）。
+
 ## 41. `app.goods_handoffs`
 
 1 Goods Order Item → 1 Goods Handoff。
@@ -1693,7 +1697,9 @@ WHERE resolved_at IS NULL;
 
 **DB-XFN-004:** `auth_subject` 列は、Business Profile relationが壊れた `AUTH_PROFILE_RELATION_INCONSISTENT` のCaseの対象を示すためだけに使い、§43のCHECK、`SPEC-150` `REL-REC-016` の `dedupe_key` の生成とepochの計算、`REL-REC-010` / `REL-REC-017` の再取得（`app.business_profiles.auth_subject`、§5.1の `auth_read.identity_directory`）にだけ使う。API応答、`details`、log、metric、alert、Audit Event（target refを含む）、dashboard、trace attributeへ出さない（`SEC-PII-002`、`SPEC-160` §49 / `OBS-SEC-007`）。この列のためのindexを追加しない（§45）。
 
-Trace: `BR-ORD-010`, `PAY-REC-*`, `TQR-REC-*`, `KRK-REC-*`, `REL-AUTH-005`, `REL-AUTH-009`, `REL-REC-016〜017`.
+`SPEC-150` `REL-REC-018` のCase（支払前のOrder終端でcounterが不足した場合）は、対象FKに解放しようとしたOrderの `order_id` を使い、`details` は `{"target_refs": [...]}`（不足したEntry Ticket Offering / GoodsのPublic Reference）だけとする（`REL-REC-019`）。本書はOffering / Goodsを指す列を追加しない。
+
+Trace: `BR-ORD-010`, `PAY-REC-*`, `TQR-REC-*`, `KRK-REC-*`, `REL-AUTH-005`, `REL-AUTH-009`, `REL-REC-016〜019`.
 
 ## 43.1 `app.idempotency_records`
 
@@ -1875,7 +1881,7 @@ Order -> Allocation/Hold -> Capacity/Inventory/Slot -> Entitlement
 
 とする。各operationの具体順は次表を優先する。
 
-Entry／Goodsの全購入開始経路（単品互換APIを含む）は、Profile → 全Offering（ID昇順）→ 全Goods Inventory（goods_id昇順）を共通順とする。既存Orderの複合確定／解放はOrder → 全Entry Allocation（ID昇順）→ 全Goods Allocation（ID昇順）→ 全Offering（ID昇順）→ 全Inventory（goods_id昇順）→ 全権利の順でlockする。同じTransaction内でこの資源順を逆転させない。Stripe／Resend呼出しはlock保持中に行わない。`Idempotency-Key` を受けるOperationは、`app.idempotency_records` の行のINSERT位置も同じ順序に従う（§43.1 `DB-IDM-002`。Business Profileを `FOR UPDATE` するOperationではその後、しないOperationでは他の業務rowのlockより前）。
+Entry／Goodsの全購入開始経路（単品互換APIを含む）は、Profile → 全Offering（ID昇順）→ 全Goods Inventory（goods_id昇順）を共通順とする。既存Orderの複合確定／解放はOrder → 全Entry Allocation（ID昇順）→ 全Goods Allocation（ID昇順）→ 全Offering（ID昇順）→ 全Inventory（goods_id昇順）→ 全権利の順でlockする。支払前の解放（Goods単独を含む）では、権利の位置で当該OrderのGoods Order Item（`order_item_id` 昇順）を更新する（`SPEC-030` §16.3）。同じTransaction内でこの資源順を逆転させない。Stripe／Resend呼出しはlock保持中に行わない。`Idempotency-Key` を受けるOperationは、`app.idempotency_records` の行のINSERT位置も同じ順序に従う（§43.1 `DB-IDM-002`。Business Profileを `FOR UPDATE` するOperationではその後、しないOperationでは他の業務rowのlockより前）。
 
 ## 48. Business Transaction matrix
 
@@ -1892,8 +1898,8 @@ Entry／Goodsの全購入開始経路（単品互換APIを含む）は、Profile
 | Karaoke Business Confirmation | Order → Hold → Slot locks | READ COMMITTED | Reservation item/slot unique; Ticket reservation unique |
 | Goods Business Confirmation | Order → Allocation → Inventory → Goods Order Item | READ COMMITTED | inventory CHECK; allocation conditional commit |
 | Combined Business Confirmation | §47の既存Order共通順 | READ COMMITTED | 全Entry Allocation COMMITTED＋全Ticket発行＋全Goods Allocation COMMITTED＋全Goods Item FULFILLABLE＋Order CONFIRMEDを一括Commit。不成立なら部分権利をCommitせず既存Recovery契約へ |
-| Combined payment failure / cancel / expiry | §47の既存Order共通順 | READ COMMITTED | 当該Orderの全HELD Allocation解放・counter更新・Goods未払Item取消を一括Commit。COMMITTED Allocationを解放しない |
-| Payment failure / cancel / expiry resource release | Order → Allocation/Inventory or Hold/Slot | READ COMMITTED | release only from HELD/ACTIVE; counter update only winner |
+| Combined payment failure / cancel / expiry | §47の既存Order共通順 | READ COMMITTED | 当該Orderの全HELD Allocation解放・counter更新・Goods未払Item取消を一括Commit。COMMITTED Allocationを解放しない。counterが不足すれば何も変えず `SPEC-150` `REL-REC-018` |
+| Payment failure / cancel / expiry resource release | Order → Allocation/Inventory or Hold/Slot（Goodsは§47の既存Order共通順で、Goods Order Itemを最後） | READ COMMITTED | release only from HELD/ACTIVE; counter update only winner。Goods Orderは当該Orderの `PENDING_PAYMENT` のGoods Order Itemを `CANCELED` にする（`SPEC-030` §16.3、`UCR-030-003`）。Entry / Goodsのcounterが不足すれば何も変えず `SPEC-150` `REL-REC-018` |
 | Reservation cancellation | Karaoke Ticket → Reservation | READ COMMITTED | common Ticket VALID precondition; Slot remains SOLD |
 | Entry Check-in | Entry Ticket `FOR UPDATE` | READ COMMITTED | Ticket unique Check-in; conditional VALID->USED |
 | Karaoke Check-in | Karaoke Ticket `FOR UPDATE` → Reservation row | READ COMMITTED | unique Check-in; time predicate; cancellation race serialized by Ticket lock |
@@ -2412,6 +2418,8 @@ Retry count、backoff、reconciliation、Review Case解消Runbookを定義する
 | UCR-100-004 | INCORPORATED | §14.1 `DB-AUTH-003`、§43 `auth_subject` / CHECK / `DB-XFN-004`、§48、§62、§67、SPEC-110 §61 Acceptance 49、SPEC-150 §66 Acceptance 53、SPEC-150 `REL-AUTH-009` / `REL-REC-016〜017`、SPEC-110 `API-AUTH-003` / `API-ADM-REC-007` / §49 |
 | UCR-100-005 | INCORPORATED | §43.1 `app.idempotency_records` の `created_at` / `expires_at`（時刻を決める主体、Clientの範囲、時刻の列の保護を `app_api_runtime` の権限に求めないこと）、SPEC-170 §28.1 `TST-IDM-004` (1)、SPEC-170 §78 |
 | UCR-100-006 | INCORPORATED | §21 `payment_deadline_at`・§30 `hold_expires_at` のgenerated columnの式（`AT TIME ZONE 'UTC'` を挟むIMMUTABLEな式）、§57 |
+| UCR-030-003 | INCORPORATED | §40、§47、§48（支払前のOrder終端でGoods Order Itemを `PENDING_PAYMENT -> CANCELED`）。要求と理由は `SPEC-030` §28 |
+| UCR-150-006 | INCORPORATED | §19、§40、§43、§48（解放の前のcounterの確認と、Caseの対象・`details`。列・CHECK・indexは変えない）。要求と理由は `SPEC-150` §67 |
 
 既存の `UCR-130-005` は引き続き `DEFERRED_NONBLOCKING` であり、運用Indexの先取り追加は行わない。
 

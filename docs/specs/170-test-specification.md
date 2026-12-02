@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-170
 title: Test Specification
-version: 2.10.0
+version: 2.11.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -797,7 +797,7 @@ Release Manifestの `mounted_operation_ids`（`SPEC-180 §44`）に含まれるO
 |---|---|---|---|
 | `TC-API-004-001` | `API-PUR-CART-001`, `FR-CRT-007〜008`, `BR-ORD-013〜014`, `DI-030-013`。Entry-only／Goods-only／混合の複数明細、Karaoke混入拒否、重複／件数／数量検証。1明細でも不成立ならOrder／全Allocation／counter更新が残らない。並行Cart同士・既存単品APIとの競合でも上限／在庫超過なし。response loss＋同一keyは同Orderへ収束、異内容keyは409 | G1/G3/G4/G10、互換導線G8 | ACC-BIZ-027 |
 | `TC-API-004-002` | `PAY-CFM-012〜014`, `BR-ORD-015`, `DI-030-013`。検証済みPaymentから全Entry発行＋全Goods履行可能化＋全Allocation commit＋Order確定を一括成立。途中Faultで部分権利なし、同時／再送Webhookで重複発行なし。複合全明細の金額照合 | G3/G4/G6/G10 | ACC-BIZ-027 |
-| `TC-API-004-003` | `BR-ORD-016`, `FR-CRT-010`, `DI-030-013`。取消／失効／支払不成立で全HELD Allocationとcounterを一括解放し、途中Faultで片側だけの解放なし。再実行で二重減算せず、確定済み資源を解放しない | G3/G6/G10 | ACC-BIZ-027 |
+| `TC-API-004-003` | `BR-ORD-016`, `FR-CRT-010`, `DI-030-013`, `BR-GDS-006`, `REL-REC-018〜019`。取消／失効／支払不成立で全HELD Allocationとcounterを一括解放し、同じtransactionで `PENDING_PAYMENT` のGoods Order Itemを `CANCELED` にする（Goods単独・複合。Handoffを作らない）。途中Faultで片側だけの解放なし。再実行で二重減算せず、確定済み資源を解放しない。counterが当該OrderのHELD数量に足りない場合はOrder・Allocation・counter・Itemを変えず、不足した対象の種類ごとにCaseを1件commitし（複合で両方不足なら2件）、同じincidentの再試行は同じCaseへ収束し、resolve後の再発は新しいCaseになる | G3/G6/G10 | ACC-BIZ-027 |
 | `TC-API-004-004` | `DB-ORD-004`, `DB-TQR-001`, `DB-TXN-005`。4値Purposeと排他的source FK、Goods明細へのEntry誤発行拒否、Allocation数量と明細一致、Order構成検証。複合full refundで使用済みEntryまたは完了Goodsがあれば通常開始不可 | G3/G4/G6 | ACC-BIZ-027 |
 
 **TST-API-005:** `API-PUR-ELG-001` は本人向け参照だけであり、表示後の競合を購入時に再検証する。
@@ -2099,6 +2099,9 @@ SPEC-170に準拠したTest implementationは、少なくとも次をすべて�
 - `UCR-150-001`: `INCORPORATED`（`SPEC-110 §48.5` `API-ADM-REC-003〜007`）
 - `UCR-150-002`: `INCORPORATED`（`SPEC-130 §41.5` 等のwiring、`SPEC-110 §48.5` command）
 - `UCR-150-003`: `INCORPORATED`（`SPEC-150` `REL-DB-001` / `REL-DB-011` / §11の`55P03`行、§24 / §49 / §77のTest）
+- `UCR-030-003`: `INCORPORATED`（`SPEC-030` §16.3・§16.4・`BR-GDS-006`、`SPEC-100` §40・§47・§48、`SPEC-070` §27・`PAY-FLR-004`・`PAY-FLR-008`、`SPEC-040` §30.2、本書 `TC-API-004-003` のTest）
+- `UCR-110-019`〜`020`: `INCORPORATED`（`SPEC-110` §30 `API-ORD-002`、§31 `API-ORD-001`・`API-ORD-003`。Test Case IDは実装のWork Planが §5 に従って割り当てる）
+- `UCR-150-006`: `INCORPORATED`（`SPEC-150` `REL-REC-018〜019`・§43、`SPEC-110` §30・§48.3.8、`SPEC-100` §19・§40・§43・§48、本書 `TC-API-004-003` のTest）
 - `UCR-140-002`: `INCORPORATED`（`SPEC-110` §21の405 / 415、`SPEC-140` `SEC-API-022`、§26のTest）
 - `UCR-140-003`: `INCORPORATED`（`SPEC-140` Part XIII / `SEC-API-030`、`SPEC-110` §21 / §24.1 / §56.1、`SPEC-150` §58.1、`SPEC-160` §24.1 / §42 / `OBS-ALT-041〜042`、`SPEC-180` §17.1〜§17.2 / §28.1〜§28.2、§47.1のTest）
 - `UCR-170-001`: `INCORPORATED`（`SPEC-110 §41 / §46〜§48` のOperation ID completeness gap解消）

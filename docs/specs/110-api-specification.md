@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-110
 title: API Specification
-version: 2.17.0
+version: 2.18.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -936,13 +936,41 @@ Trace: `PAY-CHK-001〜013`, `DB-PAY-*`, `ux_payment_bindings_order_active`, `DB-
 
 - **Method:** `POST`
 - **Path:** `/api/v1/self/orders/{order_ref}/cancel`
-- **Auth:** owner-safe
+- **Capability:** `orders.self.read`（`API-CHK-001` と同じ。新しいCapabilityを追加しない）
+- **Auth:** owner-safe Order lookup（§24の手順1〜6）。存在しないOrderと他人のOrderは同じ `404 RESOURCE_NOT_FOUND` とし、段階3のcounterを消費しない（`API-RLC-006`）。
 - **Body:** `{}`
-- **Precondition:** `PREPARED` or `AWAITING_PAYMENT`; authoritative payment success不明時はblind cancelしない。
-- **DB:** Order `FOR UPDATE` → Allocation/Inventory or Hold/Slot。`HELD/ACTIVE`だけreleaseしcounter/stateを条件更新。Karaokeはpayment uncertaintyならSlotを販売へ戻さず`REVIEW_REQUIRED`。
-- **Success:** canceled current Order summary。
-- **Idempotency:** terminal `CANCELED` replayは200 existing result。
-- **Trace:** `PAY-FLR-*`, `KRK-HLD-*`, `DB-TXN Payment failure / cancel / expiry resource release`.
+- **Idempotency-Key:** required（§18、`API-IDM-011`）
+- **対象Purpose:** `ENTRY_TICKET_PURCHASE`・`GOODS_PURCHASE`・`ENTRY_GOODS_PURCHASE`。`KARAOKE_PURCHASE` のOrderの取消の判定と応答は本節で定めず、Karaokeの購入経路をmountする前に後続のUCRで定める。Karaokeはpayment uncertaintyならSlotを販売へ戻さず`REVIEW_REQUIRED`とする規則は維持する（`UCR-110-020`）。
+
+処理（Entry・Goods・複合）:
+
+1. owner-safeでOrderを取得する。
+2. 下の表に従い、必要な場合だけStripeへ照会し、Active Checkoutの支払可能性を終了させるProvider operationを行い、その結果を確認する（`SPEC-070` §27）。Provider呼出しは**DB transaction外**で行う。
+3. 解放のtransactionで、`SPEC-100` §47の既存Order共通順（Order → 全Entry Allocation → 全Goods Allocation → 全Offering → 全Inventory → Goods Order Item）にlockし、Order lockの後にOrderのStateとCheckout Attemptを読み直して、手順2の前提が変わっていないことを確かめる。
+4. counterを下げる前に `SPEC-150` `REL-REC-018` の確認を行う。
+5. `HELD` Allocationだけを `RELEASED` にしてcounterを条件更新し、`PENDING_PAYMENT` のGoods Order Itemを `CANCELED` にし（`SPEC-030` §16.3）、Orderを `CANCELED` にする。全て成立するか何も成立しない（`SPEC-100` §48）。
+
+判定と応答:
+
+| Orderの状態と条件 | 取消 | 応答 |
+|---|---|---|
+| 存在しない、または他人のOrder | しない | `404 RESOURCE_NOT_FOUND` |
+| `PREPARED` で、Checkout Attemptが0件、または全件 `FAILED`（Session非作成が確定） | する。Providerを呼ばない | `200` |
+| `PREPARED` で、上記以外（Attemptが `PENDING`・`UNKNOWN`、または `SUCCEEDED` でPayment Bindingがない） | しない | `424 STRIPE_TEMPORARY_FAILURE`（retryable） |
+| `AWAITING_PAYMENT` で、成功Paymentがなく、Sessionの支払可能性が終わったことをProviderで確認できた | する | `200` |
+| `AWAITING_PAYMENT` で、成功Paymentがあった | しない（確定はWebhookか照合が行う） | `409 STATE_CONFLICT`（`details: null`） |
+| `AWAITING_PAYMENT` で、Providerの照会・失効が一時失敗、または結果不明 | しない。`REVIEW_REQUIRED` にせず、資源を解放しない（`SPEC-070` `PAY-FLR-002`） | `424 STRIPE_TEMPORARY_FAILURE`（retryable） |
+| 手順3でOrderのlockの後に読み直した前提が変わった（Provider確認の後に新しいCheckout Attemptがある、Stateが変わった） | しない | `409 STATE_CONFLICT`（`details: null`）。読み直したStateが `CANCELED` なら下の `CANCELED` の行 |
+| 手順4でcounterが不足した（`SPEC-150` `REL-REC-018`） | しない。Caseをcommitする | `409 CONSISTENCY_REVIEW_REQUIRED`（`details: null`。§49） |
+| `CANCELED` | しない（既存の結果） | `200` |
+| `CONFIRMED`・`PAYMENT_FAILED`・`EXPIRED`・`REVIEW_REQUIRED` | しない | `409 STATE_CONFLICT`（`details: null`） |
+| DB障害、retry上限の超過、commitの成否不明 | 不明 | `503 DATABASE_TEMPORARY_FAILURE`（§50、§51） |
+
+- `424` と `409` は、Order・Allocation・counter・Goods Order Itemを変えず、記録（§18.1）を作らない（最初の業務commitが成立していない。`API-IDM-004`）。同じkeyの再送は初回として再判定する。`409 CONSISTENCY_REVIEW_REQUIRED` のCaseの起票は業務更新に当たらず、記録を作らない（`SPEC-150` `REL-REC-018`）。
+- 解放しなかった `PREPARED` / `AWAITING_PAYMENT` のOrderは、既存のreconciliationが扱う（`PREPARED` のCheckout Attemptは `SPEC-150` §21.2、`AWAITING_PAYMENT` は `SPEC-150` §42）。
+- **Success:** 初回・replayとも `200`。`data` は `API-ORD-001` のitemと同じ形とし、取消後の現在の状態から作る（`API-IDM-007`）。
+- **Idempotency:** terminal `CANCELED` replayは200 existing result。既に `CANCELED` のOrderの `200` も記録を書く（`API-IDM-004` のNOOP）。
+- **Trace:** `PAY-FLR-*`, `KRK-HLD-*`, `BR-GDS-006`, `REL-REC-018`, `DB-TXN Payment failure / cancel / expiry resource release`.
 
 ## 31. Owner Order APIs
 
@@ -952,20 +980,55 @@ Trace: `PAY-CHK-001〜013`, `DB-PAY-*`, `ux_payment_bindings_order_active`, `DB-
 
 Capability `orders.self.read`。Profile relationをquery条件へ含む。
 
-### API-ORD-003 — Order detail / Purchase Status
-
-`GET /api/v1/self/orders/{order_ref}`
-
-Response must include:
+- Queryは §12 の `limit` と `cursor` だけとし、他のquery parameterは `400 VALIDATION_FAILED` とする。sortは §12 のOwner Order list（`created_at DESC, public_ref DESC`）。
+- cursorは §12 `API-QRY-005` に加え、本人のBusiness Profileに結び付けて署名する。別のBusiness Profileへ発行されたcursorは署名の不一致として `400 VALIDATION_FAILED`（`details: null`）とする。
+- `data` は §12 の `{ items, page }` とし、itemは次の形とする。
 
 ```json
 {
   "order_ref": "uuid",
   "purpose": "ENTRY_TICKET_PURCHASE|KARAOKE_PURCHASE|GOODS_PURCHASE|ENTRY_GOODS_PURCHASE",
   "state": "PREPARED|AWAITING_PAYMENT|CONFIRMED|PAYMENT_FAILED|CANCELED|EXPIRED|REVIEW_REQUIRED",
-  "total": {"amount":"...","currency":"JPY"},
-  "items": [],
   "outcome": "PENDING|CONFIRMED|TERMINAL_FAILURE|REVIEW_REQUIRED",
+  "created_at": "YYYY-MM-DDTHH:mm:ss.sssZ",
+  "total": {"amount": "3500", "currency": "JPY"},
+  "items": [
+    {"kind": "ENTRY|GOODS|KARAOKE", "name": "購入時の名前", "quantity": 1}
+  ]
+}
+```
+
+- `items` はOrder Itemを `line_no` 昇順に並べる。`name` は購入時のSnapshot（`SPEC-100` §17 `item_name_snapshot`）。
+- `outcome` は `PREPARED`・`AWAITING_PAYMENT` → `PENDING`、`CONFIRMED` → `CONFIRMED`、`PAYMENT_FAILED`・`CANCELED`・`EXPIRED` → `TERMINAL_FAILURE`、`REVIEW_REQUIRED` → `REVIEW_REQUIRED` とする。
+
+### API-ORD-003 — Order detail / Purchase Status
+
+`GET /api/v1/self/orders/{order_ref}`
+
+Capability `orders.self.read`。owner-safe Order lookup（存在しないOrderと他人のOrderは同じ `404 RESOURCE_NOT_FOUND`）。
+
+Responseは `API-ORD-001` のitemの `items` を次の明細に置き換え、`notification_summary`・`receipt`・`entitlements` を加えたものとする。
+
+```json
+{
+  "order_ref": "uuid",
+  "purpose": "ENTRY_TICKET_PURCHASE|KARAOKE_PURCHASE|GOODS_PURCHASE|ENTRY_GOODS_PURCHASE",
+  "state": "PREPARED|AWAITING_PAYMENT|CONFIRMED|PAYMENT_FAILED|CANCELED|EXPIRED|REVIEW_REQUIRED",
+  "outcome": "PENDING|CONFIRMED|TERMINAL_FAILURE|REVIEW_REQUIRED",
+  "created_at": "YYYY-MM-DDTHH:mm:ss.sssZ",
+  "total": {"amount": "3500", "currency": "JPY"},
+  "items": [
+    {
+      "line_no": 1,
+      "kind": "ENTRY|GOODS|KARAOKE",
+      "target_ref": "uuid",
+      "name": "購入時の名前",
+      "quantity": 1,
+      "unit_price": {"amount": "3500", "currency": "JPY"},
+      "subtotal": {"amount": "3500", "currency": "JPY"},
+      "slot": {"usage_start": "...Z", "usage_end": "...Z"}
+    }
+  ],
   "notification_summary": {"status": "NONE|PENDING|SENT|ATTENTION_REQUIRED"},
   "receipt": {"url": "..."},
   "entitlements": {
@@ -975,6 +1038,13 @@ Response must include:
   }
 }
 ```
+
+- 明細は `line_no` 昇順。`target_ref` は `ENTRY` ではEntry Ticket Offeringの、`GOODS` ではGoodsの、`KARAOKE` ではKaraoke SlotのPublic Referenceとする（`SPEC-050` §16.4 の「もう一度購入する」は `target_ref` と `quantity` を使う）。`name` は購入時のSnapshot、`unit_price` と `subtotal` は `SPEC-100` §17 の `unit_amount`・`line_total_amount` とOrderの通貨とする。
+- `slot` は `KARAOKE` の明細だけが値を持ち（`SPEC-100` §28 の `usage_start`・`usage_end`）、他の明細は `null` とする（`SPEC-050` §16.2・§18.4）。
+- `outcome` は `API-ORD-001` と同じ対応とする。
+- `receipt` は、Orderが `CONFIRMED` で、支払完了済み（`payment_completed_at` がある）のPayment BindingにReceipt URLがある場合だけ `{ "url": ... }` とし、それ以外は `null` とする。
+- `entitlements` は、Orderが `CONFIRMED` の場合だけ埋め、それ以外は `entry_ticket_refs: []`、`reservation_ref: null`、`goods_item_refs: []` とする（`BR-ORD-004`）。埋める場合、`entry_ticket_refs` は当該Orderの全Entry Ticket（Ticket Stateを問わない。明細の `line_no`、発行順）、`goods_item_refs` は全Goods Order Item（`line_no` 順）、`reservation_ref` はKaraoke Reservation（`KARAOKE_PURCHASE` 以外は `null`）のPublic Referenceとする。
+- Internal ID、Stripe ID、宛先は返さない（`UCR-110-019`）。
 
 `receipt.url`は取得可能な安全なStripe receipt情報だけ。`AWAITING_PAYMENT` pollingはOrder / Checkout / Ticket / Reservationを作成しない。
 
@@ -1938,7 +2008,8 @@ z.object({
     "PAY_CHECKOUT_RESULT_UNRESOLVED", "PAY_BINDING_INCONSISTENT",
     "PAY_CONFIRMATION_INCONSISTENT", "PAY_LATE_SUCCESS_RESOURCE_REUSED",
     "REFUND_RESULT_UNRESOLVED", "REFUND_DOMAIN_CANCELLATION_INCOMPLETE",
-    "WEBHOOK_CORRELATION_UNRESOLVED", "TQR_TOKEN_CORRELATION_INCONSISTENT",
+    "WEBHOOK_CORRELATION_UNRESOLVED", "ENT_OFFERING_COUNTER_INCONSISTENT",
+    "TQR_TOKEN_CORRELATION_INCONSISTENT",
     "TQR_KEY_MIGRATION_FAILED", "TQR_CHECKIN_STATE_INCONSISTENT",
     "KRK_HOLD_SLOT_INCONSISTENT", "KRK_RESERVATION_TICKET_INCONSISTENT",
     "GDS_INVENTORY_COUNTER_INCONSISTENT", "GDS_HANDOFF_STATE_INCONSISTENT",
@@ -2516,6 +2587,9 @@ resolveConsistencyReviewCase()
 52. `API-PUB-010`・`011` は §26.2 のとおり返す。Publication Stateを持たないGoodsは当該Eventの全件を返し、`SUSPENDED`・販売期間外・在庫0のGoodsも販売状態（`availability` と `unavailable_reason`）で表す。Goodsの購入Operationがroute registryにないreleaseでは、販売期間内のGoodsを `ENABLED` でも `SALES_STOPPED` とする（販売開始前は `SALES_NOT_STARTED`、販売終了後は `SALES_CLOSED` が `API-PUB-GDS-003` の判定順で先に当てはまる）。counter・残数・`sale_control_state` は返さない。Eventが0件のとき一覧は `items: []`、詳細は `404`、2件以上なら `500`。存在しないGoodsの詳細は `404`、canonical UUIDでない `goods_ref` は照会前に `400`。Goods Inventory行の欠落とschemaを満たさない行は `503 TEMPORARY_UNAVAILABLE`、DB障害は `503 DATABASE_TEMPORARY_FAILURE` であり、空成功に偽装しない。
 53. `API-PUR-ENTRY-001` の不成立は、Conflictの対応（`UCR-110-016`）のとおり、reasonsの先頭に対応する1つのcodeと `details: null` で返す（`NOT_PUBLIC_OR_NOT_FOUND` は `404`、`SALES_NOT_STARTED`・`SALES_STOPPED` は `409 STATE_CONFLICT`、`SALES_CLOSED` は `410`、`SOLD_OUT`・`INSUFFICIENT_QUANTITY` は `409 SOLD_OUT`、`PURCHASE_LIMIT_EXCEEDED` は `409 PURCHASE_LIMIT_EXCEEDED`）。どの不成立でもOrder・Allocation・Order Item・replay記録を作らず、Offeringのcounter（`held_quantity`・`committed_quantity`）を変更せず、`item_failures` を返さない。段階3のcounterは `SPEC-140` `SEC-ABU-029` (4) のとおりである。`quantity` が `2147483647` を超える要求はZodで `400 VALIDATION_FAILED` とし、段階3を評価も記録もしない。
 54. SQLSTATE `57014`（statement timeout）は §50 のとおり扱う。明示的なtransactionで `COMMIT` より前の文の `57014` は未commitとして `ROLLBACK` し、その書込み（replay記録を含む）を残さない。`COMMIT` への `57014` はcommitの成否不明（§51）とし、未commitと断定しない。その再判定は、記録を作るOperationでは同じ `Idempotency-Key` と記録、Check-inなど記録を作らないOperationでは §52 の既存の照合契約による。Operationを完了できない `57014` は、読取りのOperationでもtransactionの中でも `503 DATABASE_TEMPORARY_FAILURE`（retryable）とし、空の一覧、`404`、在庫0、不成立、`500` に変換しない。ただし部分障害の定め（§31 `notification_summary: null`）とWebhookの結果の表（§32.2）を優先する。Honoは自動retryしない（`UCR-110-017`）。
+55. `API-ORD-001` と `API-ORD-003` は §31 の形で返す。一覧は `limit` と `cursor` 以外のqueryを `400` とし、cursorを本人のBusiness Profileに結び付け、別のProfileのcursorを `400 VALIDATION_FAILED` とする。`outcome` は §31 の対応で導き、`receipt` は支払完了済みのPayment BindingにReceipt URLがある `CONFIRMED` のOrderだけ、`entitlements` は `CONFIRMED` のOrderだけが値を持つ。Internal ID・Stripe ID・宛先を返さない（`UCR-110-019`）。
+56. `API-ORD-002`（Entry・Goods・複合）は §30 の表のとおり判定する。`PREPARED` はCheckout Attemptが0件か全件 `FAILED` の場合だけProviderを呼ばずに取り消し、それ以外の `PREPARED` とProviderの結果不明は `424 STRIPE_TEMPORARY_FAILURE`、成功Paymentとlock後の前提の変化は `409 STATE_CONFLICT` とし、いずれもOrder・資源・記録を変えず、`REVIEW_REQUIRED` にしない。Provider呼出しはDB transactionの外で行う。成功は初回・replayとも `200` で、`data` は `API-ORD-001` のitemの形とする（`UCR-110-020`）。
+57. `API-ORD-002` の解放でcounterが不足した場合は、Order・Allocation・counter・Goods Order Itemを変えず、Caseをcommitしてから `409 CONSISTENCY_REVIEW_REQUIRED`（`details: null`）を返し、記録を作らない（`SPEC-150` `REL-REC-018`、`UCR-150-006`）。
 
 ---
 
@@ -2792,3 +2866,31 @@ retry count / backoff / queue / operator RunbookはSPEC-150。本書§48.5はSPE
 - 変更しない場合の影響: 同じ `57014` が、ELGと事前確認では `503`、それ以外の読取りとtransactionの中では `500` になり、Operationごとに応答とClientの再試行の可否が分かれる。新しいOperationの実装のたびに同じ判断が繰り返される。
 - 影響を受ける可能性がある仕様書: SPEC-150（§9、`REL-DB-010`、Acceptance 55。同じ変更で改めた）、SPEC-170（`TST-DB-*` の「5秒normal `statement_timeout` contractに対するapplication mapping」と「COMMIT acknowledgement loss」の期待値に、本改訂の `503` と `COMMIT` への `57014` が加わる。本文の変更は不要で、Test Case IDは実装のWork Planが割り当てる）、SPEC-120（`EML-NTF-003` の `notification_summary` の部分障害は §31 のとおりで変更不要）、SPEC-160（`OBS-DB-003` と Acceptance 42 のとおりstatement timeoutを別に観測する。変更不要）、SPEC-190（`DEV-DB-007` の自動retryの対象は変わらない。変更不要）、SPEC-200（`ACC-DB-007` の範囲。変更不要）、SPEC-100（変更不要）。
 - **残作業:** 実装は後続のPull Requestで行う。`packages/db/src/errors.ts` の `isDatabaseTemporaryFailure` に `statement_timeout` を含め（`errorFromException` とrepositoryの `unavailable` の判定が同じ述語を使う）、`packages/db/src/transaction.ts` の `commitAcknowledgementUnknown` が `COMMIT` への `57014` をcommitの成否不明（`commit_unknown`）として扱うようにし、`apps/api/src/api/routes/self-orders.ts` と `API-PUR-ENTRY-001` の事前確認にある `57014` の個別の変換を共通の分類へ寄せ、`respond.ts` のコメントを改め、`COMMIT` より前の文と `COMMIT` への `57014` の応答を検証するtestを追加する。
+
+### UCR-110-019 — INCORPORATED
+
+- **Status:** `INCORPORATED`。本改訂（v2.18.0）で §31 `API-ORD-001`・`API-ORD-003` と §61 Acceptance 55へ反映した（プロジェクト所有者の決定、2026-12-02。`SPEC-000` §8）。新しいerror code・state・Capability・Operation・DB列は追加していない。現在の契約は本文を正とし、以下の要求はその経緯の記録である。
+- 対象: SPEC-110 §31（`API-ORD-001`、`API-ORD-003`）、§61。§12、`API-QRY-005`、§24、`SPEC-120` §7.2 の本文は変更しない。
+- 現在の仕様（改訂前）: `API-ORD-001` はCapabilityとProfile relationのquery条件だけを定め、itemの形、query parameter、cursorと本人の結び付きを定めていなかった。`API-ORD-003` はJSONのtop-levelの項目だけを示し、`items` の要素の形、`outcome` の導き方、`receipt` と `entitlements` を埋める条件を定めていなかった。`SPEC-050` §16.2・§18.4 はKaraokeの明細にSlotの日時を、§16.4 の「もう一度購入する」はItemの参照と数量を求めていた。
+- 要求する変更: 一覧のitemを `{order_ref, purpose, state, outcome, created_at, total, items: [{kind, name, quantity}]}` とし、queryを `limit` と `cursor` だけにし、cursorを本人のBusiness Profileに結び付ける。詳細は一覧のitemの `items` を `{line_no, kind, target_ref, name, quantity, unit_price, subtotal, slot}` の明細に置き換え、`notification_summary`・`receipt`・`entitlements` を加える。`outcome` の対応、`receipt`（`CONFIRMED` で支払完了済みのPayment BindingにReceipt URLがある場合だけ）と `entitlements`（`CONFIRMED` の場合だけ）の条件を本文のとおり定める。
+- 範囲外として残す事項: Karaokeの購入経路は未mountであり、`slot` の値を返す実装はその経路とともに行う。Webのmockの型（一覧の `summary` 文字列）は本文の形へ合わせる（実装の作業）。
+- 検討した別案: (1) 詳細の明細に `slot` を持たない案（作業計画の下書き）。Karaokeの購入経路がmountされるまでは困らないが、`SPEC-050` §16.2・§18.4 を満たさないまま残るため採らなかった。(2) Webのmockの型に合わせ、一覧でserverが要約文を作る案。表示文言の所有（`SPEC-050`、Web copy）と衝突するため採らなかった。
+- 理由: PR-L1-2eが `API-ORD-001`・`API-ORD-003` をmountする。itemと明細の形が決まらないと、ClientとtestがSPECから期待値を導けない（`SPEC-190` `DEV-AI-002`）。`name` を購入時のSnapshotとすることで、販売設定の変更後も購入履歴の表示が変わらない。cursorを本人に結び付けることで、他人へ発行されたcursorを自分の一覧に使えない（新しいerror codeは足さず、§12 の署名の不一致に含める）。
+- 変更しない場合の影響: 一覧・詳細の形を実装が推測で決め、`SPEC-050` の画面（Slot日時、もう一度購入する）を満たせるかが実装に依存する。
+- 影響を受ける可能性がある仕様書: SPEC-050（§16.2・§16.4・§18.4 の要求を本改訂の形で満たす。変更不要）、SPEC-120（`EML-NTF-003` の `notification_summary` は変わらない。変更不要）、SPEC-060（`orders.self.read` は既存。変更不要）、SPEC-170（`TST-API-*`。本文の変更は不要で、Test Case IDは実装のWork Planが割り当てる）、SPEC-200（変更不要）。
+
+### UCR-110-020 — INCORPORATED
+
+- **Status:** `INCORPORATED`。本改訂（v2.18.0）で §30 `API-ORD-002` と §61 Acceptance 56へ反映した（プロジェクト所有者の決定、2026-12-02。`SPEC-000` §8）。`SPEC-070` §27 に `API-ORD-002` への参照を加えた（`SPEC-070` v2.1.0）。新しいerror code・state・Capability・Operation・DB列は追加していない。現在の契約は本文を正とし、以下の要求はその経緯の記録である。
+- 対象: SPEC-110 §30（`API-ORD-002`）、§61。`SPEC-070` §27・`PAY-FLR-002`、`SPEC-150` §21.2・§42、§18.1 の本文は変更しない（`SPEC-070` §27 は参照の追加だけ）。
+- 現在の仕様（改訂前）: `API-ORD-002` は、Preconditionを `PREPARED` / `AWAITING_PAYMENT`、「authoritative payment success不明時はblind cancelしない」とだけ定め、Capability、`PREPARED` でCheckout Attemptの結果が未確定の場合、Providerの照会・失効が失敗または結果不明の場合、成功Paymentがあった場合、lockの後に前提が変わった場合、他の終端Stateの場合の応答と、成功時の `data` の形を定めていなかった。
+- 要求する変更: Entry・Goods・複合のOrderについて、本文の表のとおり判定する。`PREPARED` はAttemptが0件か全件 `FAILED` の場合だけProviderを呼ばずに取り消し、それ以外は `424 STRIPE_TEMPORARY_FAILURE` とする。`AWAITING_PAYMENT` は成功Paymentがなく支払可能性が終わったことをProviderで確認できた場合だけ取り消し、成功Paymentは `409 STATE_CONFLICT`、Providerの結果不明は `424` とし、`REVIEW_REQUIRED` にせず資源を解放しない。lockの後の読み直しで前提が変わっていれば `409 STATE_CONFLICT` とする。成功は初回・replayとも `200` で、`data` は `API-ORD-001` のitemの形とする。Capabilityは `orders.self.read` とする。
+- 範囲外として残す事項: `KARAOKE_PURCHASE` のOrderの取消の判定と応答（§30の「Karaokeはpayment uncertaintyならSlotを販売へ戻さず`REVIEW_REQUIRED`」との関係を含む）は、Karaokeの購入経路をmountする前に後続のUCRで定める。
+- 検討した別案: (1) `PREPARED` でAttemptが不明な場合を `409 STATE_CONFLICT`（retryableでない）とする案。Stripeの障害ではなく「Checkoutの作成結果がまだ分からない」状態なので字義に近いが、reconciliation（最大30分）で取り消せるようになるのに再試行しても無駄と示すことになるため採らなかった。(2) Providerの結果不明でOrderを `REVIEW_REQUIRED` にする案（`SPEC-070` §25「必要に応じ `REVIEW_REQUIRED`」）。本人の操作だけでOrderがRecoveryの対象になり、reconciliationの `REVIEW_REQUIRED` の2時間の枠に入るため採らなかった。(3) Capabilityを要せずowner relationだけで認可する案（作業計画の下書き）。同じ本人のOrderへのmutationである `API-CHK-001` が `orders.self.read` を要することとそろわないため採らなかった。
+- 理由: PR-L1-2eが `API-ORD-002` をmountする。判定と応答が決まらないと、ClientとtestがSPECから期待値を導けない（`SPEC-190` `DEV-AI-002`）。Provider呼出しをtransactionの外で行い、lockの後に前提を読み直すことで、`SPEC-070` `PAY-FLR-002`（結果不明のまま解放しない）と §29 の外部呼出しの原則を守る。不明な場合に何も変えずretryableな応答を返せば、Customerは再試行でき、未解決のOrderは既存のreconciliationが扱う。
+- 変更しない場合の影響: 結果不明の場合の扱い（解放するか、`REVIEW_REQUIRED` にするか、何を返すか）を実装が推測で決めることになり、`PAY-FLR-002` に反する実装を防げない。
+- 影響を受ける可能性がある仕様書: SPEC-070（§27。参照を加えた）、SPEC-030（`UCR-030-003` のGoods Order Itemの遷移は同じ変更で反映）、SPEC-150（`REL-REC-018` のcounter不足の `409` は `UCR-150-006` で反映。§21.2・§42 は変更不要）、SPEC-060（`orders.self.read` は既存。変更不要）、SPEC-140（`SEC-ABU-029` の段階3の位置は変わらない。変更不要）、SPEC-170（`TC-API-004-003`。`UCR-030-003` とともに改めた。応答の表のTest Case IDは実装のWork Planが割り当てる）、SPEC-200（変更不要）。
+
+### UCR-150-006 — INCORPORATED（SPEC-150起票）
+
+- **Status:** `INCORPORATED`（本改訂 v2.18.0）。§30 `API-ORD-002` の `409 CONSISTENCY_REVIEW_REQUIRED`、§48.3.8 の `reason_category` への `ENT_OFFERING_COUNTER_INCONSISTENT` の追加、§61 Acceptance 57へ反映した。要求・理由・検討した別案は `SPEC-150` §67 `UCR-150-006` に記録した。
