@@ -39609,7 +39609,6 @@
       "upstream_rule_ids": [
         "PAY-FLR-003",
         "PAY-FLR-004",
-        "PAY-FLR-007",
         "BR-ORD-009",
         "REL-PAY-008"
       ],
@@ -39768,7 +39767,8 @@
       "expected_http": null,
       "expected_domain_postconditions": [
         "Malformed input (missing or unknown keys, upper-case or non-UUID references, unknown actor, `to` / `from` values, duplicate or terminal `from`, payment check shapes, idempotency for CUSTOMER / SYSTEM, operation, digest length and type) is a RangeError",
-        "A COMMITTED Entry or Goods Allocation inside an unpaid Order, and a Karaoke Order, throw and are not released around (plan Q9)"
+        "Combinations SPEC-030 does not allow are a RangeError: PAYMENT_FAILED from PREPARED or from more than AWAITING_PAYMENT, PAYMENT_FAILED without a provider verdict, and a CUSTOMER moving to EXPIRED or PAYMENT_FAILED",
+        "A COMMITTED Entry or Goods Allocation inside an unpaid Order, and a Karaoke Order, throw with their own message (no SQLSTATE) and are not released around (plan Q9)"
       ],
       "expected_db_postconditions": [
         "The malformed-input cases never open a connection (fake pool); the two database refusals leave every row, counter and record unchanged"
@@ -40039,6 +40039,7 @@
         "DB-IDM-002",
         "DB-TXN-005",
         "DI-030-004",
+        "BR-TKT-003",
         "INV-010-07"
       ],
       "system_invariant_ids": [
@@ -40155,6 +40156,7 @@
         "DI-030-006",
         "DB-ENT-002",
         "DB-GDS-003",
+        "BR-TKT-003",
         "INV-010-07"
       ],
       "system_invariant_ids": [

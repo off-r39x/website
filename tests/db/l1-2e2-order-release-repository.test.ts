@@ -535,7 +535,7 @@ describe("TC-PAY-FLR-002-201 a release is never blind: it needs a Checkout Attem
 
 // ---- TC-PAY-FLR-004-201 -------------------------------------------------------------------------------
 
-describe("TC-PAY-FLR-004-201 a server job releases an expired or failed Order without an owner and without a record (PAY-FLR-003, PAY-FLR-004, BR-ORD-009, PAY-FLR-007)", () => {
+describe("TC-PAY-FLR-004-201 a server job releases an expired or failed Order without an owner and without a record (PAY-FLR-003, PAY-FLR-004, BR-ORD-009)", () => {
   it("TC-PAY-FLR-004-201 SYSTEM, EXPIRED, [AWAITING_PAYMENT], provider-verified unpaid for the latest Attempt: released, EXPIRED, no record, the Payment Binding is left as it was", async () => {
     const { eventId, profiles } = await world();
     const p = P(profiles, 0);
@@ -1029,6 +1029,27 @@ describe("TC-DB-TXN-005-005 malformed input and states that cannot be released a
         idempotency: { ...customer().idempotency, key: "raw-key" },
       },
     ],
+    // Combinations SPEC-030 does not allow: each input breaks only the rule named in its label.
+    [
+      "PAYMENT_FAILED from PREPARED with NO_CHECKOUT_SESSION (a failure needs a Checkout Session)",
+      { ...system(), to: "PAYMENT_FAILED", from: ["PREPARED"] },
+    ],
+    [
+      "PAYMENT_FAILED from PREPARED with a provider verdict (a failure comes from AWAITING_PAYMENT only)",
+      { ...verified(system(), ["PREPARED"]), to: "PAYMENT_FAILED" },
+    ],
+    [
+      "PAYMENT_FAILED from [PREPARED, AWAITING_PAYMENT] (a failure comes from AWAITING_PAYMENT only)",
+      { ...verified(system(), ["PREPARED", "AWAITING_PAYMENT"]), to: "PAYMENT_FAILED" },
+    ],
+    [
+      "a CUSTOMER moving to EXPIRED (only a server job expires an Order)",
+      { ...customer(), to: "EXPIRED" },
+    ],
+    [
+      "a CUSTOMER moving to PAYMENT_FAILED (only a server job fails an Order)",
+      { ...verified(customer()), to: "PAYMENT_FAILED" },
+    ],
   ];
   for (const [label, input] of defects)
     it(`TC-DB-TXN-005-005 ${label} is a RangeError and the database is not touched`, async () => {
@@ -1067,7 +1088,9 @@ describe("TC-DB-TXN-005-005 malformed input and states that cannot be released a
     for (const order of [entryMixed, goodsMixed]) {
       const scope = scopeOf([order]);
       const before = await observeWorld(admin, scope);
-      await refusal(release(customerCancel(order)));
+      const error = await refusal(release(customerCancel(order)));
+      expect(error.message).toBe("A COMMITTED Allocation inside an unpaid Order");
+      expect(error.code, "an application defect, not a database error").toBeUndefined();
       expect(await observeWorld(admin, scope)).toEqual(before);
     }
   }, 30000);
@@ -1079,7 +1102,9 @@ describe("TC-DB-TXN-005-005 malformed input and states that cannot be released a
     const scope = scopeOf([order]);
     const before = await observeWorld(admin, scope);
     expect(rowOf(before.orders, "id", order.id).purpose).toBe("KARAOKE_PURCHASE");
-    await refusal(release(customerCancel(order)));
+    const error = await refusal(release(customerCancel(order)));
+    expect(error.message).toBe("Order cannot be released here");
+    expect(error.code, "an application defect, not a database error").toBeUndefined();
     expect(await observeWorld(admin, scope)).toEqual(before);
   }, 30000);
 });
