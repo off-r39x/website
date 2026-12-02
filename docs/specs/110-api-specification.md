@@ -439,7 +439,7 @@ Transport idempotencyのreplay記録（以下「記録」）は、業務DBの `a
 
 **API-IDM-003:** 記録を作る対象は、§18の「対象」一覧のOperation、および `SPEC-120` が `Idempotency-Key` 必須と定めるOperation（`API-ADM-EML-004`、`API-ADM-EML-005`。`SPEC-120 §36.1`）のうち、`Idempotency-Key` を受けて処理するものとする。Check-inはHeaderを受けても記録を作らない（Ticket consume-onceがCanonicalである。`SPEC-150` `REL-RTY-013`）。Headerを必要としない参照Operation（bulk eligibilityなど）は記録を作らない（`SPEC-140` `SEC-API-029`）。
 
-**API-IDM-004:** 記録は、そのOperationで業務更新を**最初にcommitするtransaction**の中で、`SPEC-100 §43.1` `DB-IDM-002` の位置にINSERTし、業務更新と同じcommitで確定する。外部呼出しの前に業務commitを持つOperation（購入開始、`API-CHK-001`、Refund requestなど）ではそのtransaction（transaction A）、外部のlookupを先に行うOperation（§48.5の照合Operationなど）ではlookup後の保存transactionとする。外部呼出しの後のtransactionで重ねて書かない。業務更新を伴わずに成功する場合（§29手順3の既存の有効Checkoutの返却、§30の既に `CANCELED` のOrderの `200` など、既存結果を返すだけのNOOP）も、応答の前に、記録だけを書く最小のtransactionでkey・request digest・結果の参照を確定する。このtransactionの失敗は上記の `503` とする。記録を書かないのは、最初の業務commitが成立していない場合に限る（lookupの結果が不明でmutationをしなかった場合、最初の業務commit前の失敗や拒否。成功したNOOPと区別する）。最初の業務commitが成立した後に外部呼出し・後続transaction・応答が失敗しても（例: 購入開始のtransaction Aの後のStripe呼出し失敗による `424 STRIPE_TEMPORARY_FAILURE`）、commit済みの記録は保持し、同じkeyの再送は元の結果へ収束する（§29手順7）。INSERTが失敗した場合はそのtransaction全体をrollbackする。失敗がDB障害、またはretry上限を使い切ったretryable error（§50、§51）なら既存の `503 DATABASE_TEMPORARY_FAILURE`（§21）を返す。一意制約の競合（`23505`）は `API-IDM-009` と `DB-IDM-002` に従い、その他の制約違反は §50 に従う。新しいerror code・stateを追加しない。
+**API-IDM-004:** 記録は、そのOperationで業務更新を**最初にcommitするtransaction**の中で、`SPEC-100 §43.1` `DB-IDM-002` の位置にINSERTし、業務更新と同じcommitで確定する。外部呼出しの前に業務commitを持つOperation（購入開始、`API-CHK-001`、Refund requestなど）ではそのtransaction（transaction A）、外部のlookupを先に行うOperation（§48.5の照合Operationなど）ではlookup後の保存transactionとする。最初の業務commitの前に、取り消せない外部の効果を持つProvider操作を行うOperation（§30 `API-ORD-002` のActive Checkoutの失効）では、そのProvider操作の**前**に、記録だけを書く最小のtransaction（業務rowをlockしない）で記録を確定する。これにより、同じkeyの別の要求（別のOrderを含む）をProvider操作の前に `409 IDEMPOTENCY_KEY_REUSED` とし、同じkeyの同時要求をProvider操作の前に `API-IDM-009` で直列化する。外部呼出しの後のtransactionで重ねて書かない。業務更新を伴わずに成功する場合（§29手順3の既存の有効Checkoutの返却、§30の既に `CANCELED` のOrderの `200` など、既存結果を返すだけのNOOP）も、応答の前に、記録だけを書く最小のtransactionでkey・request digest・結果の参照を確定する。このtransactionの失敗は上記の `503` とする。記録を書かないのは、最初の業務commitが成立していない場合に限る（lookupの結果が不明でmutationをしなかった場合、最初の業務commit前の失敗や拒否。成功したNOOPと区別する。前記のProvider操作の前の記録を除く）。最初の業務commitが成立した後に外部呼出し・後続transaction・応答が失敗しても（例: 購入開始のtransaction Aの後のStripe呼出し失敗による `424 STRIPE_TEMPORARY_FAILURE`）、commit済みの記録は保持し、同じkeyの再送は元の結果へ収束する（§29手順7）。INSERTが失敗した場合はそのtransaction全体をrollbackする。失敗がDB障害、またはretry上限を使い切ったretryable error（§50、§51）なら既存の `503 DATABASE_TEMPORARY_FAILURE`（§21）を返す。一意制約の競合（`23505`）は `API-IDM-009` と `DB-IDM-002` に従い、その他の制約違反は §50 に従う。新しいerror code・stateを追加しない。
 
 **API-IDM-005:** 記録の一意キーは `(Principal の Business Profile, Operation ID, key digest)` とする。
 
@@ -945,31 +945,33 @@ Trace: `PAY-CHK-001〜013`, `DB-PAY-*`, `ux_payment_bindings_order_active`, `DB-
 処理（Entry・Goods・複合）:
 
 1. owner-safeでOrderを取得する。
-2. 下の表に従い、必要な場合だけStripeへ照会し、Active Checkoutの支払可能性を終了させるProvider operationを行い、その結果を確認する（`SPEC-070` §27）。Provider呼出しは**DB transaction外**で行う。
-3. 解放のtransactionで、`SPEC-100` §47の既存Order共通順（Order → 全Entry Allocation → 全Goods Allocation → 全Offering → 全Inventory → Goods Order Item）にlockし、Order lockの後にOrderのStateとCheckout Attemptを読み直して、手順2の前提が変わっていないことを確かめる。
-4. counterを下げる前に `SPEC-150` `REL-REC-018` の確認を行う。
-5. `HELD` Allocationだけを `RELEASED` にしてcounterを条件更新し、`PENDING_PAYMENT` のGoods Order Itemを `CANCELED` にし（`SPEC-030` §16.3）、Orderを `CANCELED` にする。全て成立するか何も成立しない（`SPEC-100` §48）。
+2. Orderが `AWAITING_PAYMENT` で手順3のProvider operationを行う場合は、その**前**に、記録（§18.1）だけを書く最小のtransactionで、key・request digest・結果の参照（当該OrderのPublic Reference）を確定する（`API-IDM-004`）。このtransactionは業務rowをlockせず、Provider呼出しの前にcommitする。判定は `API-IDM-006` に従う。同じkeyで別の要求（path の `order_ref` が異なる要求を含む）の記録があれば `409 IDEMPOTENCY_KEY_REUSED` を返し、Providerを呼ばない。同じkeyの同時要求はこのtransactionのUNIQUEで直列化され（`API-IDM-009`）、後の要求は先の記録で判定する（一致すればreplayとして手順3へ進み、一致しなければ `409 IDEMPOTENCY_KEY_REUSED`）。`PREPARED` と、手順1で判定が決まるState（`CANCELED` と他の終端State）では、Providerを呼ばないので、このtransactionを置かず、記録は `API-IDM-004` の通常の位置（手順4〜6の解放のtransaction、または `CANCELED` のNOOPの最小のtransaction）で書く。
+3. 下の表に従い、必要な場合だけStripeへ照会し、Active Checkoutの支払可能性を終了させるProvider operationを行い、その結果を確認する（`SPEC-070` §27）。Provider呼出しは**DB transaction外**で行う。
+4. 解放のtransactionで、`SPEC-100` §47の既存Order共通順（Order → 全Entry Allocation → 全Goods Allocation → 全Offering → 全Inventory → Goods Order Item）にlockし、Order lockの後にOrderのStateとCheckout Attemptを読み直して、手順3の前提が変わっていないことを確かめる。手順2で記録を確定した場合は、このtransactionで記録を重ねて書かない。
+5. counterを下げる前に `SPEC-150` `REL-REC-018` の確認を行う。
+6. `HELD` Allocationだけを `RELEASED` にしてcounterを条件更新し、`PENDING_PAYMENT` のGoods Order Itemを `CANCELED` にし（`SPEC-030` §16.3）、Orderを `CANCELED` にする。全て成立するか何も成立しない（`SPEC-100` §48）。
 
 判定と応答:
 
 | Orderの状態と条件 | 取消 | 応答 |
 |---|---|---|
 | 存在しない、または他人のOrder | しない | `404 RESOURCE_NOT_FOUND` |
+| 手順2で、同じkeyに別の要求の記録がある（同時要求で先に記録を確定した要求を含む） | しない。Providerを呼ばない | `409 IDEMPOTENCY_KEY_REUSED`（`API-IDM-006` の3） |
 | `PREPARED` で、Checkout Attemptが0件、または全件 `FAILED`（Session非作成が確定） | する。Providerを呼ばない | `200` |
 | `PREPARED` で、上記以外（Attemptが `PENDING`・`UNKNOWN`、または `SUCCEEDED` でPayment Bindingがない） | しない | `424 STRIPE_TEMPORARY_FAILURE`（retryable） |
 | `AWAITING_PAYMENT` で、成功Paymentがなく、Sessionの支払可能性が終わったことをProviderで確認できた | する | `200` |
 | `AWAITING_PAYMENT` で、成功Paymentがあった | しない（確定はWebhookか照合が行う） | `409 STATE_CONFLICT`（`details: null`） |
 | `AWAITING_PAYMENT` で、Providerの照会・失効が一時失敗、または結果不明 | しない。`REVIEW_REQUIRED` にせず、資源を解放しない（`SPEC-070` `PAY-FLR-002`） | `424 STRIPE_TEMPORARY_FAILURE`（retryable） |
-| 手順3でOrderのlockの後に読み直した前提が変わった（Provider確認の後に新しいCheckout Attemptがある、Stateが変わった） | しない | `409 STATE_CONFLICT`（`details: null`）。読み直したStateが `CANCELED` なら下の `CANCELED` の行 |
-| 手順4でcounterが不足した（`SPEC-150` `REL-REC-018`） | しない。Caseをcommitする | `409 CONSISTENCY_REVIEW_REQUIRED`（`details: null`。§49） |
+| 手順4でOrderのlockの後に読み直した前提が変わった（Provider確認の後に新しいCheckout Attemptがある、Stateが変わった） | しない | `409 STATE_CONFLICT`（`details: null`）。読み直したStateが `CANCELED` なら下の `CANCELED` の行 |
+| 手順5でcounterが不足した（`SPEC-150` `REL-REC-018`） | しない。Caseをcommitする | `409 CONSISTENCY_REVIEW_REQUIRED`（`details: null`。§49） |
 | `CANCELED` | しない（既存の結果） | `200` |
 | `CONFIRMED`・`PAYMENT_FAILED`・`EXPIRED`・`REVIEW_REQUIRED` | しない | `409 STATE_CONFLICT`（`details: null`） |
 | DB障害、retry上限の超過、commitの成否不明 | 不明 | `503 DATABASE_TEMPORARY_FAILURE`（§50、§51） |
 
-- `424` と `409` は、Order・Allocation・counter・Goods Order Itemを変えず、記録（§18.1）を作らない（最初の業務commitが成立していない。`API-IDM-004`）。同じkeyの再送は初回として再判定する。`409 CONSISTENCY_REVIEW_REQUIRED` のCaseの起票は業務更新に当たらず、記録を作らない（`SPEC-150` `REL-REC-018`）。
+- `424` と `409` は、Order・Allocation・counter・Goods Order Itemを変えない。手順2の記録を確定する前に決まる `424`・`409`（`PREPARED` の `424`、手順1で判定が決まる終端Stateの `409`）は記録（§18.1）を作らず、同じkeyの再送は初回として再判定する（最初の業務commitが成立していない。`API-IDM-004`）。手順2で記録を確定した後の `424`・`409`（Providerの結果不明、成功Payment、lockの後の前提の変化、counterの不足）では記録が残り、同じkeyの再送はreplayとして、その時点のOrderの状態から手順1以降を改めて行う（`API-IDM-006` の2の、同じBusiness Causeの未完了の部分の継続。Providerの照会・失効は同じOrderについて繰り返しても効果が変わらない）。このreplayの応答は改めて判定した結果とし、`200` に限らない（`API-IDM-007` のとおり、本節の規則を優先する）。`409 CONSISTENCY_REVIEW_REQUIRED` のCaseの起票は業務更新に当たらず、解放のtransactionでは記録を書かない（`SPEC-150` `REL-REC-018`）。
 - 解放しなかった `PREPARED` / `AWAITING_PAYMENT` のOrderは、既存のreconciliationが扱う（`PREPARED` のCheckout Attemptは `SPEC-150` §21.2、`AWAITING_PAYMENT` は `SPEC-150` §42）。
-- **Success:** 初回・replayとも `200`。`data` は `API-ORD-001` のitemと同じ形とし、取消後の現在の状態から作る（`API-IDM-007`）。
-- **Idempotency:** terminal `CANCELED` replayは200 existing result。既に `CANCELED` のOrderの `200` も記録を書く（`API-IDM-004` のNOOP）。
+- **Success:** 初回・replayとも、取り消した場合と既に `CANCELED` の場合は `200`。`data` は `API-ORD-001` のitemと同じ形とし、取消後の現在の状態から作る（`API-IDM-007`）。
+- **Idempotency:** terminal `CANCELED` replayは200 existing result。既に `CANCELED` のOrderの `200` も記録を書く（`API-IDM-004` のNOOP）。Provider operationの前の記録（手順2）により、別のOrderや別の内容に同じkeyを使った要求は、Active Checkoutを失効させる前に `409 IDEMPOTENCY_KEY_REUSED` になる。
 - **Trace:** `PAY-FLR-*`, `KRK-HLD-*`, `BR-GDS-006`, `REL-REC-018`, `DB-TXN Payment failure / cancel / expiry resource release`.
 
 ## 31. Owner Order APIs
@@ -2588,8 +2590,8 @@ resolveConsistencyReviewCase()
 53. `API-PUR-ENTRY-001` の不成立は、Conflictの対応（`UCR-110-016`）のとおり、reasonsの先頭に対応する1つのcodeと `details: null` で返す（`NOT_PUBLIC_OR_NOT_FOUND` は `404`、`SALES_NOT_STARTED`・`SALES_STOPPED` は `409 STATE_CONFLICT`、`SALES_CLOSED` は `410`、`SOLD_OUT`・`INSUFFICIENT_QUANTITY` は `409 SOLD_OUT`、`PURCHASE_LIMIT_EXCEEDED` は `409 PURCHASE_LIMIT_EXCEEDED`）。どの不成立でもOrder・Allocation・Order Item・replay記録を作らず、Offeringのcounter（`held_quantity`・`committed_quantity`）を変更せず、`item_failures` を返さない。段階3のcounterは `SPEC-140` `SEC-ABU-029` (4) のとおりである。`quantity` が `2147483647` を超える要求はZodで `400 VALIDATION_FAILED` とし、段階3を評価も記録もしない。
 54. SQLSTATE `57014`（statement timeout）は §50 のとおり扱う。明示的なtransactionで `COMMIT` より前の文の `57014` は未commitとして `ROLLBACK` し、その書込み（replay記録を含む）を残さない。`COMMIT` への `57014` はcommitの成否不明（§51）とし、未commitと断定しない。その再判定は、記録を作るOperationでは同じ `Idempotency-Key` と記録、Check-inなど記録を作らないOperationでは §52 の既存の照合契約による。Operationを完了できない `57014` は、読取りのOperationでもtransactionの中でも `503 DATABASE_TEMPORARY_FAILURE`（retryable）とし、空の一覧、`404`、在庫0、不成立、`500` に変換しない。ただし部分障害の定め（§31 `notification_summary: null`）とWebhookの結果の表（§32.2）を優先する。Honoは自動retryしない（`UCR-110-017`）。
 55. `API-ORD-001` と `API-ORD-003` は §31 の形で返す。一覧は `limit` と `cursor` 以外のqueryを `400` とし、cursorを本人のBusiness Profileに結び付け、別のProfileのcursorを `400 VALIDATION_FAILED` とする。`outcome` は §31 の対応で導き、`receipt` は支払完了済みのPayment BindingにReceipt URLがある `CONFIRMED` のOrderだけ、`entitlements` は `CONFIRMED` のOrderだけが値を持つ。Internal ID・Stripe ID・宛先を返さない（`UCR-110-019`）。
-56. `API-ORD-002`（Entry・Goods・複合）は §30 の表のとおり判定する。`PREPARED` はCheckout Attemptが0件か全件 `FAILED` の場合だけProviderを呼ばずに取り消し、それ以外の `PREPARED` とProviderの結果不明は `424 STRIPE_TEMPORARY_FAILURE`、成功Paymentとlock後の前提の変化は `409 STATE_CONFLICT` とし、いずれもOrder・資源・記録を変えず、`REVIEW_REQUIRED` にしない。Provider呼出しはDB transactionの外で行う。成功は初回・replayとも `200` で、`data` は `API-ORD-001` のitemの形とする（`UCR-110-020`）。
-57. `API-ORD-002` の解放でcounterが不足した場合は、Order・Allocation・counter・Goods Order Itemを変えず、Caseをcommitしてから `409 CONSISTENCY_REVIEW_REQUIRED`（`details: null`）を返し、記録を作らない（`SPEC-150` `REL-REC-018`、`UCR-150-006`）。
+56. `API-ORD-002`（Entry・Goods・複合）は §30 の表のとおり判定する。`PREPARED` はCheckout Attemptが0件か全件 `FAILED` の場合だけProviderを呼ばずに取り消し、それ以外の `PREPARED` とProviderの結果不明は `424 STRIPE_TEMPORARY_FAILURE`、成功Paymentとlock後の前提の変化は `409 STATE_CONFLICT` とし、いずれもOrder・資源・記録を変えず、`REVIEW_REQUIRED` にしない。Provider呼出しはDB transactionの外で行う。`AWAITING_PAYMENT` のOrderでは、Provider呼出しの前に記録だけを書く最小のtransactionで記録を確定し、同じkeyの別の要求（別のOrderを含む。同時要求を含む）はActive Checkoutを失効させずに `409 IDEMPOTENCY_KEY_REUSED` とする。成功は初回・replayとも `200` で、`data` は `API-ORD-001` のitemの形とする（`UCR-110-020`）。
+57. `API-ORD-002` の解放でcounterが不足した場合は、Order・Allocation・counter・Goods Order Itemを変えず、Caseをcommitしてから `409 CONSISTENCY_REVIEW_REQUIRED`（`details: null`）を返し、解放のtransactionでは記録を書かない（§30の手順2で確定した記録は残る。`SPEC-150` `REL-REC-018`、`UCR-150-006`）。
 
 ---
 
@@ -2881,12 +2883,12 @@ retry count / backoff / queue / operator RunbookはSPEC-150。本書§48.5はSPE
 
 ### UCR-110-020 — INCORPORATED
 
-- **Status:** `INCORPORATED`。本改訂（v2.18.0）で §30 `API-ORD-002` と §61 Acceptance 56へ反映した（プロジェクト所有者の決定、2026-12-02。`SPEC-000` §8）。`SPEC-070` §27 に `API-ORD-002` への参照を加えた（`SPEC-070` v2.1.0）。新しいerror code・state・Capability・Operation・DB列は追加していない。現在の契約は本文を正とし、以下の要求はその経緯の記録である。
-- 対象: SPEC-110 §30（`API-ORD-002`）、§61。`SPEC-070` §27・`PAY-FLR-002`、`SPEC-150` §21.2・§42、§18.1 の本文は変更しない（`SPEC-070` §27 は参照の追加だけ）。
+- **Status:** `INCORPORATED`。本改訂（v2.18.0）で §30 `API-ORD-002` と §61 Acceptance 56へ反映した（プロジェクト所有者の決定、2026-12-02。`SPEC-000` §8）。Pull Request #133 のレビューを受けて、Provider operationの前に記録を確定する手順（§30 手順2）を加え、§18.1 `API-IDM-004` と `SPEC-100` §43.1 `DB-IDM-002`・§48 にその位置を定めた（`SPEC-100` v2.7.0）。`SPEC-070` §27 に `API-ORD-002` への参照を加えた（`SPEC-070` v2.1.0）。新しいerror code・state・Capability・Operation・DB列は追加していない。現在の契約は本文を正とし、以下の要求はその経緯の記録である。
+- 対象: SPEC-110 §30（`API-ORD-002`）、§18.1 `API-IDM-004`、§61。`SPEC-100` §43.1 `DB-IDM-002`・§48。`SPEC-070` §27・`PAY-FLR-002`、`SPEC-150` §21.2・§42 の本文は変更しない（`SPEC-070` §27 は参照の追加だけ）。
 - 現在の仕様（改訂前）: `API-ORD-002` は、Preconditionを `PREPARED` / `AWAITING_PAYMENT`、「authoritative payment success不明時はblind cancelしない」とだけ定め、Capability、`PREPARED` でCheckout Attemptの結果が未確定の場合、Providerの照会・失効が失敗または結果不明の場合、成功Paymentがあった場合、lockの後に前提が変わった場合、他の終端Stateの場合の応答と、成功時の `data` の形を定めていなかった。
-- 要求する変更: Entry・Goods・複合のOrderについて、本文の表のとおり判定する。`PREPARED` はAttemptが0件か全件 `FAILED` の場合だけProviderを呼ばずに取り消し、それ以外は `424 STRIPE_TEMPORARY_FAILURE` とする。`AWAITING_PAYMENT` は成功Paymentがなく支払可能性が終わったことをProviderで確認できた場合だけ取り消し、成功Paymentは `409 STATE_CONFLICT`、Providerの結果不明は `424` とし、`REVIEW_REQUIRED` にせず資源を解放しない。lockの後の読み直しで前提が変わっていれば `409 STATE_CONFLICT` とする。成功は初回・replayとも `200` で、`data` は `API-ORD-001` のitemの形とする。Capabilityは `orders.self.read` とする。
+- 要求する変更: Entry・Goods・複合のOrderについて、本文の表のとおり判定する。`PREPARED` はAttemptが0件か全件 `FAILED` の場合だけProviderを呼ばずに取り消し、それ以外は `424 STRIPE_TEMPORARY_FAILURE` とする。`AWAITING_PAYMENT` は成功Paymentがなく支払可能性が終わったことをProviderで確認できた場合だけ取り消し、成功Paymentは `409 STATE_CONFLICT`、Providerの結果不明は `424` とし、`REVIEW_REQUIRED` にせず資源を解放しない。lockの後の読み直しで前提が変わっていれば `409 STATE_CONFLICT` とする。成功は初回・replayとも `200` で、`data` は `API-ORD-001` のitemの形とする。Capabilityは `orders.self.read` とする。`AWAITING_PAYMENT` のOrderでProvider operationを行う前に、記録だけを書く最小のtransactionで記録を確定し、同じkeyの別の要求と同時要求をProvider operationの前に判定・直列化する。
 - 範囲外として残す事項: `KARAOKE_PURCHASE` のOrderの取消の判定と応答（§30の「Karaokeはpayment uncertaintyならSlotを販売へ戻さず`REVIEW_REQUIRED`」との関係を含む）は、Karaokeの購入経路をmountする前に後続のUCRで定める。
-- 検討した別案: (1) `PREPARED` でAttemptが不明な場合を `409 STATE_CONFLICT`（retryableでない）とする案。Stripeの障害ではなく「Checkoutの作成結果がまだ分からない」状態なので字義に近いが、reconciliation（最大30分）で取り消せるようになるのに再試行しても無駄と示すことになるため採らなかった。(2) Providerの結果不明でOrderを `REVIEW_REQUIRED` にする案（`SPEC-070` §25「必要に応じ `REVIEW_REQUIRED`」）。本人の操作だけでOrderがRecoveryの対象になり、reconciliationの `REVIEW_REQUIRED` の2時間の枠に入るため採らなかった。(3) Capabilityを要せずowner relationだけで認可する案（作業計画の下書き）。同じ本人のOrderへのmutationである `API-CHK-001` が `orders.self.read` を要することとそろわないため採らなかった。
+- 検討した別案: (1) `PREPARED` でAttemptが不明な場合を `409 STATE_CONFLICT`（retryableでない）とする案。Stripeの障害ではなく「Checkoutの作成結果がまだ分からない」状態なので字義に近いが、reconciliation（最大30分）で取り消せるようになるのに再試行しても無駄と示すことになるため採らなかった。(2) Providerの結果不明でOrderを `REVIEW_REQUIRED` にする案（`SPEC-070` §25「必要に応じ `REVIEW_REQUIRED`」）。本人の操作だけでOrderがRecoveryの対象になり、reconciliationの `REVIEW_REQUIRED` の2時間の枠に入るため採らなかった。(3) Capabilityを要せずowner relationだけで認可する案（作業計画の下書き）。同じ本人のOrderへのmutationである `API-CHK-001` が `orders.self.read` を要することとそろわないため採らなかった。(4) 記録を解放のtransactionだけで書く案（初版）。Provider operationが記録の判定より先になり、Order Aの取消に使ったkeyをOrder Bに使うと、BのActive Checkoutを失効させた後に `409 IDEMPOTENCY_KEY_REUSED` となり、Bが `AWAITING_PAYMENT` のまま支払えなくなるため、Pull Request #133 のレビューを受けて改めた。(5) Provider operationの前に記録を読むだけで判定する案。同じkeyの同時要求を直列化できないため採らなかった。(6) Provider operationの間、DBのlock（advisory lockを含む）を保持して直列化する案。外部呼出しの間にDBの資源を保持しない原則（`SPEC-100` `DB-TXN-003`、`SPEC-150`）に反するため採らなかった。(7) 「取消の処理中」を表すOrderのStateを加える案。新しいStateが要り、記録の一意キーだけで目的を果たせるため採らなかった。
 - 理由: PR-L1-2eが `API-ORD-002` をmountする。判定と応答が決まらないと、ClientとtestがSPECから期待値を導けない（`SPEC-190` `DEV-AI-002`）。Provider呼出しをtransactionの外で行い、lockの後に前提を読み直すことで、`SPEC-070` `PAY-FLR-002`（結果不明のまま解放しない）と §29 の外部呼出しの原則を守る。不明な場合に何も変えずretryableな応答を返せば、Customerは再試行でき、未解決のOrderは既存のreconciliationが扱う。
 - 変更しない場合の影響: 結果不明の場合の扱い（解放するか、`REVIEW_REQUIRED` にするか、何を返すか）を実装が推測で決めることになり、`PAY-FLR-002` に反する実装を防げない。
 - 影響を受ける可能性がある仕様書: SPEC-070（§27。参照を加えた）、SPEC-030（`UCR-030-003` のGoods Order Itemの遷移は同じ変更で反映）、SPEC-150（`REL-REC-018` のcounter不足の `409` は `UCR-150-006` で反映。§21.2・§42 は変更不要）、SPEC-060（`orders.self.read` は既存。変更不要）、SPEC-140（`SEC-ABU-029` の段階3の位置は変わらない。変更不要）、SPEC-170（`TC-API-004-003`。`UCR-030-003` とともに改めた。応答の表のTest Case IDは実装のWork Planが割り当てる）、SPEC-200（変更不要）。

@@ -771,7 +771,7 @@ r150:AUTH_PROFILE_RELATION_INCONSISTENT:auth_subject:<auth_subject>:epoch-<n>
 
 **REL-REC-018:** 支払前のOrder終端に伴うEntry / Goods Allocationの解放（`REL-GDS-002`、`SPEC-100` §19・§40・§48。Customerの取消 `SPEC-110` `API-ORD-002` と、reconciliationによる失効・支払不成立を含む）は、Entry Ticket Offering / Goods Inventoryのrowをlockした後、counterを変える前に、同じtransactionで、各対象の `held_quantity` が当該Orderの `HELD` Allocationの数量の合計以上であることを確かめる。不足する対象が1つでもあれば次のとおりとする（`UCR-150-006`）。
 
-- Order、Allocation、counter、Goods Order Itemを変えない。counterを集計値で上書きしない（`REL-GDS-004`、`REL-REC-005`）。Caseの起票は当該Operationの業務更新ではないため、Transport Idempotencyの記録（`SPEC-110` §18.1）を書かない（同じkeyの再送は初回として再評価され、同じCaseへ収束する）。
+- Order、Allocation、counter、Goods Order Itemを変えない。counterを集計値で上書きしない（`REL-GDS-004`、`REL-REC-005`）。Caseの起票は当該Operationの業務更新ではないため、解放のtransactionではTransport Idempotencyの記録（`SPEC-110` §18.1）を書かない（`SPEC-110` `API-ORD-002` がProvider操作の前に確定した記録は残る。同じkeyの再送は、記録がなければ初回、あればreplayとして現在の状態で再評価され、どちらも同じCaseへ収束する）。
 - 不足した対象の種類ごとにCaseを1件起票する。Entry Ticket Offeringはreason `ENT_OFFERING_COUNTER_INCONSISTENT`、Goods Inventoryは `GDS_INVENTORY_COUNTER_INCONSISTENT` とする。複合Orderで両方が不足すれば2件になる。Caseは同じtransactionでcommitしてから結果を返す。errorを返すことを理由にrollbackしない（`REL-AUTH-009` と同じ）。
 - 同じincidentの再試行（Customerの再送、reconciliationの次のcadence）は `REL-REC-019` のkeyで既存Caseへ収束する。`UNIQUE(dedupe_key)` の競合は `REL-DB-002` のknown idempotent duplicateとして既存Caseへ収束し、既存Caseがresolvedでも結果は同じとする（後続の再試行はcurrent stateで評価し直す）。
 - 自動修復はしない。Orderは元のStateのまま残り、counterの不足が解消されるまで解放されない。`SPEC-110` `API-ORD-002` は `409 CONSISTENCY_REVIEW_REQUIRED` を返す。reconciliationはそのitemを失敗として扱い、他のitemを続ける（`REL-REC-002`）。

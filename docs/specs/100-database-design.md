@@ -1731,7 +1731,7 @@ lookupはこのUNIQUE indexが担い、追加のindexを作らない。`expires_
 
 **DB-IDM-001:** raw `Idempotency-Key`、応答body、Checkout URL、Stripe Session ID、Email等の個人情報、QR tokenをこの表に保存しない。保存するのはPrincipal（Business Profile）、Operation ID、digest、結果の参照、時刻だけである（`SPEC-110` `API-IDM-005`、`API-IDM-007`）。
 
-**DB-IDM-002:** 行のINSERTは、そのOperationで業務更新を最初にcommitするtransaction（`SPEC-110` `API-IDM-004`）の中で、§47のlock順序に従う位置に置く。Business Profileを `FOR UPDATE` するOperationでは、そのlockの**後**にINSERTする（先にINSERTすると、FKの検査が親のProfile rowへ `FOR KEY SHARE` を取り、同じProfileについて2つのtransactionがそれぞれKEY SHAREを取った後に `FOR UPDATE` へ引き上げようとして互いに待つdeadlockになりうるため）。Profileをlockしないadmin等のOperationでは、他の業務rowのlockより前にINSERTする。同じ一意キーのINSERTが競合した場合は、先のtransactionの終了後に既存行を読み直し、`SPEC-110` `API-IDM-006` で判定する（`23505` はknown idempotent duplicateとして分類する。§46）。最初の業務commitの後のtransaction（外部呼出しの後のtransaction Bなど）では重ねて書かない（`DB-TXN-003`）。
+**DB-IDM-002:** 行のINSERTは、そのOperationで業務更新を最初にcommitするtransaction（`SPEC-110` `API-IDM-004`）の中で、§47のlock順序に従う位置に置く。ただし、最初の業務commitの前にProvider操作を行う `SPEC-110` `API-ORD-002`（`AWAITING_PAYMENT` のOrderの取消）では、Provider操作の前の、記録だけを書く最小のtransactionに置く（業務rowをlockせず、Provider操作の前にcommitする。`SPEC-110` §30 手順2、`UCR-110-020`）。Business Profileを `FOR UPDATE` するOperationでは、そのlockの**後**にINSERTする（先にINSERTすると、FKの検査が親のProfile rowへ `FOR KEY SHARE` を取り、同じProfileについて2つのtransactionがそれぞれKEY SHAREを取った後に `FOR UPDATE` へ引き上げようとして互いに待つdeadlockになりうるため）。Profileをlockしないadmin等のOperationでは、他の業務rowのlockより前にINSERTする。同じ一意キーのINSERTが競合した場合は、先のtransactionの終了後に既存行を読み直し、`SPEC-110` `API-IDM-006` で判定する（`23505` はknown idempotent duplicateとして分類する。§46）。最初の業務commitの後のtransaction（外部呼出しの後のtransaction Bなど）では重ねて書かない（`DB-TXN-003`）。
 
 **DB-IDM-003:** 保持期間は `created_at` から24時間（`expires_at`）とする。期限切れの行は存在しないものとして扱い、同じ一意キーの再利用は、条件付き（`expires_at` 以後）の `UPDATE` で `request_digest`、`result_ref_type`、`result_refs`、`created_at`、`expires_at` を更新する（`created_at` は `transaction_timestamp()`、`expires_at` はそれに24時間を足した値）。Business APIは行をDELETEせず、purgeの関数・job・roleも定義しない（`app_api_runtime` に `DELETE` を与えない。`SPEC-180 §22.2`）。この表は§12の業務履歴ではなく、業務DBのsupport tableである。保存するのはPrincipal（Business Profile）、Operation ID、digest、結果の参照、時刻だけで、個人情報・応答body・Checkout URLを含まないため、`SPEC-140` `SEC-PII-013` の「二次copyを増やさない」対象のtemporary artifact / support exportには当たらない。同じ理由でBusiness APIは `DELETE` を発行しない。
 
@@ -1908,7 +1908,7 @@ Entry／Goodsの全購入開始経路（単品互換APIを含む）は、Profile
 | Slot batch generation | Scope rows ascending `FOR UPDATE` | READ COMMITTED | exact unique + exclusion; all-or-nothing |
 | Initial data seeding（§13.5） | `pg_advisory_xact_lock(hashtext('app:initial-data-seed'))` → 対象ごとの件数の判定 | READ COMMITTED | 対象ごとに0件のときだけ作成（保留の対象は作らない）。全体rollback。既存行を更新しない（`DB-SEED-001〜002`） |
 
-`Idempotency-Key` を受けるOperationのうち、**そのOperationで業務更新を最初にcommitするtransactionだけ**が、`app.idempotency_records` の行のINSERTを含む（位置は §43.1 `DB-IDM-002`）。上表のCheckout Binding等、最初の業務commitの後のtransaction（外部呼出しの後のtransaction Bなど）では記録を重ねてINSERTしない。業務更新を伴わず成功する場合は `SPEC-110` `API-IDM-004` に従う。記録のINSERT失敗はそのtransaction全体のrollbackとする。
+`Idempotency-Key` を受けるOperationのうち、**そのOperationで業務更新を最初にcommitするtransactionだけ**が、`app.idempotency_records` の行のINSERTを含む（位置は §43.1 `DB-IDM-002`。`SPEC-110` `API-ORD-002` でProvider操作の前に記録を確定した場合は、上表の解放のtransactionではINSERTしない）。上表のCheckout Binding等、最初の業務commitの後のtransaction（外部呼出しの後のtransaction Bなど）では記録を重ねてINSERTしない。業務更新を伴わず成功する場合は `SPEC-110` `API-IDM-004` に従う。記録のINSERT失敗はそのtransaction全体のrollbackとする。
 
 ## 49. Database temporary failure / partial commit
 
@@ -2420,6 +2420,7 @@ Retry count、backoff、reconciliation、Review Case解消Runbookを定義する
 | UCR-100-006 | INCORPORATED | §21 `payment_deadline_at`・§30 `hold_expires_at` のgenerated columnの式（`AT TIME ZONE 'UTC'` を挟むIMMUTABLEな式）、§57 |
 | UCR-030-003 | INCORPORATED | §40、§47、§48（支払前のOrder終端でGoods Order Itemを `PENDING_PAYMENT -> CANCELED`）。要求と理由は `SPEC-030` §28 |
 | UCR-150-006 | INCORPORATED | §19、§40、§43、§48（解放の前のcounterの確認と、Caseの対象・`details`。列・CHECK・indexは変えない）。要求と理由は `SPEC-150` §67 |
+| UCR-110-020 | INCORPORATED | §43.1 `DB-IDM-002`、§48（`API-ORD-002` でProvider操作の前に記録を確定するtransactionの位置。列・CHECK・indexは変えない）。要求と理由は `SPEC-110` §66 |
 
 既存の `UCR-130-005` は引き続き `DEFERRED_NONBLOCKING` であり、運用Indexの先取り追加は行わない。
 
