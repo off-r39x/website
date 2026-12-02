@@ -12,8 +12,8 @@
 // Pool (sized for the case, warmed first so no TLS handshake falls into the window); the runtime options are those of
 // createDatabase (lock_timeout 1000 ms, connectionTimeoutMillis 2000 ms), not loosened. A call that ends `unavailable` or
 // throws is a failure of the case. The confirmation is a test stand-in (tests/harness/db/confirmation-stand-in.ts): the
-// real one is PR-L1-4 (plan O-8). Goods Orders are written by the administrator because PR-L1-2c-2 is not merged; the
-// crossing of a release with a purchase that includes Goods is plan O-4 and is left to a later PR. This file runs alone
+// real one is PR-L1-4 (plan O-8). Goods Orders that a case only cancels are written by the administrator; the crossing of a
+// release with a purchase that includes Goods (plan O-4, TC-CON-001-020) calls the real purchase of PR-L1-2c-2. This file runs alone
 // against its own database. Needs TEST_DATABASE_URL and TEST_DATABASE_CA and fails (it does not skip) without them.
 // Written before the implementation: until packages/db/src/transactions/order-release.ts exists, every case fails
 // because the function is missing.
@@ -33,6 +33,7 @@ import {
 } from "../harness/db/confirmation-stand-in.ts";
 import { entryItem, purchaseInput } from "../harness/db/entry-purchase-fixtures.ts";
 import { installSyntheticDirectory, prepareFoundationDatabase } from "../harness/db/foundation.ts";
+import { cartInput, goodsItem } from "../harness/db/goods-purchase-fixtures.ts";
 import {
   counterMismatches,
   customerCancel,
@@ -549,6 +550,147 @@ describe("TC-CON-001-016 a cancellation crossing a purchase start does not deadl
     expect(await counterMismatches(admin, scope)).toEqual([]);
     expect(rowOf(after.offerings, "id", o1.id)).toMatchObject({ held: 4, committed: 0 });
     expect(rowOf(after.offerings, "id", o2.id)).toMatchObject({ held: 4, committed: 0 });
+  }, 30000);
+});
+
+// ---- TC-CON-001-020 -----------------------------------------------------------------------------------
+
+const lockGoodsFree = (id: string): Promise<void> =>
+  expectFree(
+    "SELECT goods_id FROM app.goods_inventory WHERE goods_id = $1::bigint FOR UPDATE NOWAIT",
+    [id],
+  );
+const lockOfferingFree = (id: string): Promise<void> =>
+  expectFree("SELECT id FROM app.entry_ticket_offerings WHERE id = $1::bigint FOR UPDATE NOWAIT", [
+    id,
+  ]);
+
+const cartCall =
+  (input: ReturnType<typeof cartInput>) =>
+  (pool: Pool): Promise<{ status: string }> =>
+    createEntryPurchaseRepository(pool).acquirePurchaseAllocationsAndCreateOrder(input);
+
+describe("TC-CON-001-020 a cancellation crossing a purchase of a Cart with Goods does not deadlock: Profile, replay record, Order, Allocations, Offerings, Inventories, each in one order (SPEC-100 §47, §48, DB-IDM-002, DB-TXN-005, DI-030-004, DI-030-006, TST-CON-001, plan O-4)", () => {
+  it("TC-CON-001-020 (a) one Profile cancels Order X (O1, O2, G1, G2) while buying the Cart [G2, G1, O2, O1]: both complete, no 40P01, every counter equals its HELD Allocations", async () => {
+    const { eventId, profiles } = await world(1);
+    const p = first(profiles, 0);
+    const o1 = await seedOffering(admin, eventId, { capacity: 100, purchaseLimit: 5 });
+    const o2 = await seedOffering(admin, eventId, { capacity: 100, purchaseLimit: 5 });
+    const g1 = await seedGoods(admin, eventId, { capacity: 100 });
+    const g2 = await seedGoods(admin, eventId, { capacity: 100 });
+    expect(BigInt(o1.id) < BigInt(o2.id) && BigInt(g1.id) < BigInt(g2.id)).toBe(true);
+    const x = await seedOrder(admin, {
+      profile: p,
+      entry: [
+        { offering: o2, quantity: 1 },
+        { offering: o1, quantity: 1 },
+      ],
+      goods: [
+        { goods: g2, quantity: 1 },
+        { goods: g1, quantity: 2 },
+      ],
+    });
+    const scope = scopeOf([x]);
+    const result = await race<{ status: string }>(
+      [
+        releaseCall(customerCancel(x)),
+        cartCall(
+          cartInput(p.ref, [
+            goodsItem(g2.ref, 1),
+            goodsItem(g1.ref, 1),
+            entryItem(o2.ref, 1),
+            entryItem(o1.ref, 1),
+          ]),
+        ),
+      ],
+      {
+        poolMax: 3,
+        holderSql: lockOffering,
+        holderValues: [o1.id],
+        blockedExpected: 2,
+        // Whichever got the Profile first waits for O1 and holds nothing later: the other waits for the Profile.
+        beforeRelease: async () => {
+          await lockOfferingFree(o2.id);
+          await lockGoodsFree(g1.id);
+          await lockGoodsFree(g2.id);
+        },
+      },
+    );
+    expectCleanRace(result);
+    expect(valuesOf(result.outcomes).map((value) => value.status)).toEqual(["released", "created"]);
+    const after = await observeWorld(admin, scope);
+    expect(rowOf(after.orders, "id", x.id).state).toBe("CANCELED");
+    expect(await counterMismatches(admin, scope)).toEqual([]);
+    expect(rowOf(after.offerings, "id", o1.id)).toMatchObject({ held: 1, committed: 0 });
+    expect(rowOf(after.offerings, "id", o2.id)).toMatchObject({ held: 1, committed: 0 });
+    expect(rowOf(after.inventories, "goods_id", g1.id)).toMatchObject({ held: 1, committed: 0 });
+    expect(rowOf(after.inventories, "goods_id", g2.id)).toMatchObject({ held: 1, committed: 0 });
+  }, 30000);
+
+  it("TC-CON-001-020 (b) eight Profiles: four cancel their Order of [O1, O2, G1, G2], four buy a Cart (half in each input order): all complete, no 40P01, while they wait for O1 nobody holds O2 or an Inventory", async () => {
+    const { eventId, profiles } = await world(8);
+    const o1 = await seedOffering(admin, eventId, { capacity: 100, purchaseLimit: 5 });
+    const o2 = await seedOffering(admin, eventId, { capacity: 100, purchaseLimit: 5 });
+    const g1 = await seedGoods(admin, eventId, { capacity: 100 });
+    const g2 = await seedGoods(admin, eventId, { capacity: 100 });
+    const sellers = profiles.slice(0, 4);
+    const buyers = profiles.slice(4);
+    const orders = [];
+    for (const profile of sellers)
+      orders.push(
+        await seedOrder(admin, {
+          profile,
+          entry: [
+            { offering: o1, quantity: 1 },
+            { offering: o2, quantity: 1 },
+          ],
+          goods: [
+            { goods: g1, quantity: 1 },
+            { goods: g2, quantity: 2 },
+          ],
+        }),
+      );
+    const scope = {
+      ...scopeOf(orders, { offerings: [o1, o2], goods: [g1, g2] }),
+      profileIds: profiles.map((profile) => profile.id),
+    };
+    const forward = [
+      entryItem(o1.ref, 1),
+      entryItem(o2.ref, 1),
+      goodsItem(g1.ref, 2),
+      goodsItem(g2.ref, 3),
+    ];
+    const reverse = [...forward].reverse();
+    const result = await race<{ status: string }>(
+      [
+        ...orders.map((order) => releaseCall(customerCancel(order))),
+        ...buyers.map((buyer, index) =>
+          cartCall(cartInput(buyer.ref, index % 2 === 0 ? forward : reverse)),
+        ),
+      ],
+      {
+        poolMax: 9,
+        holderSql: lockOffering,
+        holderValues: [o1.id],
+        blockedExpected: 8,
+        beforeRelease: async () => {
+          await lockOfferingFree(o2.id);
+          await lockGoodsFree(g1.id);
+          await lockGoodsFree(g2.id);
+        },
+      },
+    );
+    expectCleanRace(result);
+    const values = valuesOf(result.outcomes);
+    expect(values.slice(0, 4).map((value) => value.status)).toEqual(Array(4).fill("released"));
+    expect(values.slice(4).map((value) => value.status)).toEqual(Array(4).fill("created"));
+    const after = await observeWorld(admin, scope);
+    for (const order of orders) expect(rowOf(after.orders, "id", order.id).state).toBe("CANCELED");
+    expect(await counterMismatches(admin, scope)).toEqual([]);
+    expect(rowOf(after.offerings, "id", o1.id)).toMatchObject({ held: 4, committed: 0 });
+    expect(rowOf(after.offerings, "id", o2.id)).toMatchObject({ held: 4, committed: 0 });
+    expect(rowOf(after.inventories, "goods_id", g1.id)).toMatchObject({ held: 8, committed: 0 });
+    expect(rowOf(after.inventories, "goods_id", g2.id)).toMatchObject({ held: 12, committed: 0 });
   }, 30000);
 });
 

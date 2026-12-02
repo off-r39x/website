@@ -3217,7 +3217,8 @@
         "TC-DB-TXN-002-003",
         "TC-CON-001-016",
         "TC-CON-001-017",
-        "TC-CON-001-019"
+        "TC-CON-001-019",
+        "TC-CON-001-020"
       ],
       "notes": "implementation mapping only: ck_entry_ticket_offerings_capacity keeps held + committed within sales_capacity; PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): capacity safety under concurrency; the CHECK is the last defence; PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): the Offering counter never goes below zero and is not lowered twice"
     },
@@ -3237,7 +3238,8 @@
         "TC-DB-GDS-004-002",
         "TC-DB-TXN-002-003",
         "TC-CON-001-017",
-        "TC-CON-001-019"
+        "TC-CON-001-019",
+        "TC-CON-001-020"
       ],
       "notes": "implementation mapping only: ck_goods_inventory_capacity keeps held + committed within saleable_capacity; PR-L1-2c-2 Goods allocation in the purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d-2, G8 not executed): Goods stock never exceeds saleable_capacity under concurrency; PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): the Inventory counter never goes below zero and is not lowered twice"
     },
@@ -6740,7 +6742,8 @@
         "TC-DB-TXN-005-004",
         "TC-DB-TXN-005-006",
         "TC-CON-001-015",
-        "TC-CON-001-016"
+        "TC-CON-001-016",
+        "TC-CON-001-020"
       ],
       "notes": "implementation mapping only: claim primitive and its documented call position; each Operation PR places the call; PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): the claim is inserted after the Profile FOR UPDATE and before the Offering locks; PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): the replay record claim comes before any business row lock"
     },
@@ -7796,7 +7799,8 @@
         "TC-CON-ENTRY-001",
         "TC-BR-SAL-006-101",
         "TC-CON-001-016",
-        "TC-CON-001-019"
+        "TC-CON-001-019",
+        "TC-CON-001-020"
       ],
       "notes": "implementation mapping only: PR-L1-2a pure domain judgement (G1 unit with synthetic inputs); the API / DB / concurrency evidence (G3/G4/G5/G10) comes with PR-L1-2b..2d, G8 not executed; PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): capacity is never exceeded; PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): the Offering counter is lowered once per released Allocation"
     },
@@ -7929,7 +7933,8 @@
         "TC-API-004-003",
         "TC-DB-TXN-005-005",
         "TC-DB-TXN-005-006",
-        "TC-CON-001-016"
+        "TC-CON-001-016",
+        "TC-CON-001-020"
       ],
       "notes": "implementation mapping only: PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): conditions, price snapshot and limits are evaluated under the same locks; PR-L1-2c Entry purchase start transaction (G3 DB, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): lock boundary evaluation and counters updated once under ID-ascending locks; PR-L1-2c-2 adds the Goods scope to the same locks and evaluation; PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): locks in the SPEC-100 section 47 order, numeric ID ascending"
     },

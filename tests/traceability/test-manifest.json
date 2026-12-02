@@ -44998,7 +44998,7 @@
       "expected_http": null,
       "expected_domain_postconditions": [
         "(a) One Profile cancels Order X and buys [O2, O1] together: released and created; (b) eight Profiles, four cancels and four purchases (half in each Offering order): four released, four created",
-        "Entry only: the crossing with a purchase that includes Goods is plan O-4 and is left to a later PR (PR-L1-2c-2 is not merged)"
+        "Entry only: the crossing with a purchase that includes Goods is TC-CON-001-020 (plan O-4)"
       ],
       "expected_db_postconditions": [
         "Each Offering held_quantity equals the HELD Allocations; while the calls waited for O1 nobody held O2; no 40P01 (log, errors, statistics)",
@@ -45119,6 +45119,45 @@
       "expected_db_postconditions": [
         "held_quantity of each Offering and the Inventory equals the ninth Order's quantities; while the calls waited for O1 nobody held O2 or the Inventory; no 40P01 (log, errors, statistics)",
         "No audit_events row and no notification_requests row is written; no Provider is called at this layer (the Provider check is a caller-supplied input; TST-CON-003: not applicable)"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-CON-001-020",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "TST-CON-001",
+        "TST-CON-003",
+        "DB-IDM-002",
+        "DB-TXN-005",
+        "DI-030-004",
+        "DI-030-006",
+        "BR-TKT-003",
+        "INV-010-07"
+      ],
+      "system_invariant_ids": [
+        "INV-010-07"
+      ],
+      "api_operation_ids": [
+        "API-ORD-002"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator; releaseOrderResources() and acquirePurchaseAllocationsAndCreateOrder() (PR-L1-2c-2) run as app_api_runtime over verified TLS; Event, Offerings, Goods, Business Profiles and the Orders to be cancelled are created by the administrator connection and every result is read back on it; fixtures come from tests/harness/db/order-release-fixtures.ts and goods-purchase-fixtures.ts; synthetic data only (no real Email address, Secret, QR, Stripe object or person)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "(a) One Profile cancels Order X (two Offerings, two Goods) and buys a Cart of the same four targets in the reverse input order: released and created; (b) eight Profiles, four cancels and four Cart purchases (half in each input order): four released, four created"
+      ],
+      "expected_db_postconditions": [
+        "Each Offering held_quantity and each Inventory held_quantity equals the HELD Allocations; while the calls waited for O1 nobody held O2 or an Inventory (barrier by pg_stat_activity Lock waits, no sleep); no 40P01 (log, errors, statistics)",
+        "No audit_events row and no notification_requests row is written; no Provider is called at this layer (TST-CON-003: not applicable)"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [],
