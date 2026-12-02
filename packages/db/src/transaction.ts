@@ -209,7 +209,7 @@ export async function transaction<T>(
         // SQLSTATE, so sqlstate is attached only for 57014. It is not recorded as retry exhaustion:
         // the outcome is unknown rather than failed, and an unknown result is never retried
         // automatically. WARN, not ERROR: the result is UNKNOWN_RESULT (SPEC-160 section 17); the
-        // unknown_result event follows.
+        // unknown_result event follows at the same level.
         if (code === "57014" || error instanceof TransactionDeadlineError) {
           logDatabase(logger, {
             event_name: "reliability.timeout.occurred",
@@ -223,9 +223,12 @@ export async function transaction<T>(
             duration_ms: Math.floor(performance.now() - start),
           });
         }
+        // Every commit_unknown origin (a lost acknowledgement, 57014 on COMMIT, a deadline during
+        // COMMIT) opens an unknown result (OBS-DB-004). UNKNOWN_RESULT is WARN (SPEC-160 section 17):
+        // it is neither an unexpected internal error nor a consistency failure.
         logDatabase(logger, {
           event_name: "reliability.unknown_result.opened",
-          level: "ERROR",
+          level: "WARN",
           result: "PENDING",
           failure_class: "UNKNOWN_RESULT",
           provider: "NEON_DB",

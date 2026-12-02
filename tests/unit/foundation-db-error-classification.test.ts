@@ -719,13 +719,13 @@ describe("TC-REL-DB-010-001 a statement timeout (57014) is a temporary failure b
     expect(fake.clients[0]?.releases).toEqual([true]);
     expect(named("reliability.unknown_result.opened")).toEqual([
       expect.objectContaining({
-        level: "ERROR",
+        level: "WARN",
         result: "PENDING",
         failure_class: "UNKNOWN_RESULT",
       }),
     ]);
     // Plan v1 approval, option B: the system-side deadline is also observable (SPEC-160 section 22).
-    // SPEC-160 section 17: UNKNOWN_RESULT is WARN here; unknown_result.opened above stays ERROR.
+    // SPEC-160 section 17: UNKNOWN_RESULT is WARN, for this event and for unknown_result.opened above.
     expect(named("reliability.timeout.occurred")).toEqual([
       expect.objectContaining({
         level: "WARN",
@@ -741,4 +741,51 @@ describe("TC-REL-DB-010-001 a statement timeout (57014) is a temporary failure b
     expect(named("reliability.retry.exhausted")).toHaveLength(0);
     expect(lines.join(" ")).not.toContain(MARKER);
   });
+});
+
+// SPEC-160 section 17 maps UNKNOWN_RESULT to WARN, and OBS-DB-004 requires
+// reliability.unknown_result.opened when a COMMIT acknowledgement is lost (SPEC-150 REL-DB-006). The
+// COMMIT failures below cover a lost connection (an errno, an unavailable-class SQLSTATE, an error
+// without a code) and a statement timeout on COMMIT (REL-DB-010). This fake pool and these synthetic
+// errors are NOT evidence of a real acknowledgement loss (TST-DB-001); TC-REL-DB-010-002 checks the
+// level against a real PG17. A deadline during COMMIT is TC-REL-TMO-003-004 (fake pool) and
+// TC-REL-TMO-003-005 (real PG17).
+describe("TC-OBS-DB-004-001 reliability.unknown_result.opened is WARN for a lost COMMIT acknowledgement and a 57014 on COMMIT", () => {
+  type Event = Record<string, unknown> & { event_name: string };
+  it.each([
+    ["ECONNRESET", () => syntheticSqlstateError("ECONNRESET", MARKER)],
+    ["57P01", () => syntheticSqlstateError("57P01", MARKER)],
+    ["an Error without a code", () => new Error(MARKER)],
+    ["57014", () => syntheticSqlstateError("57014", MARKER)],
+  ] as const)(
+    "a COMMIT failing with %s logs the unknown result at WARN and nothing at ERROR",
+    async (_label, failure) => {
+      const fake = createFakePool(({ sql }) => (sql === "COMMIT" ? failure() : undefined));
+      const lines: string[] = [];
+      const logger = createLogger(
+        { service: "API", environment: "test", actor_type: "SYSTEM_WORKER" },
+        (line) => {
+          lines.push(line);
+        },
+      );
+      const result = await transaction(fake.pool, async () => "business-effect", {
+        logger,
+        queryName: "unknown_result.level",
+      });
+      expect(result).toEqual({ status: "commit_unknown" });
+      const events = lines.map((line) => JSON.parse(line) as Event);
+      expect(events.filter((e) => e.event_name === "reliability.unknown_result.opened")).toEqual([
+        expect.objectContaining({
+          level: "WARN",
+          result: "PENDING",
+          failure_class: "UNKNOWN_RESULT",
+          provider: "NEON_DB",
+          query_name: "unknown_result.level",
+        }),
+      ]);
+      // UNKNOWN_RESULT is not an unexpected internal error, a consistency failure or retry exhaustion.
+      expect(events.filter((e) => e.level === "ERROR")).toEqual([]);
+      expect(lines.join(" ")).not.toContain(MARKER);
+    },
+  );
 });

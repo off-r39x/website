@@ -37304,7 +37304,7 @@
       "expected_provider_postconditions": [],
       "expected_observability": [
         "Before COMMIT: one reliability.timeout.occurred (sqlstate 57014, failure_class TEMPORARY_FAILURE) and no reliability.unknown_result.opened, db.transaction.retry_scheduled or reliability.retry.exhausted",
-        "On COMMIT: one reliability.unknown_result.opened (ERROR, PENDING, UNKNOWN_RESULT) and one reliability.timeout.occurred (WARN, PENDING, UNKNOWN_RESULT, sqlstate 57014, attempt 1, the query name; SPEC-160 section 17 maps UNKNOWN_RESULT to WARN, while reliability.unknown_result.opened stays ERROR), no retry event (plan v1 approval, option B; SPEC-160 section 22)",
+        "On COMMIT: one reliability.unknown_result.opened (WARN, PENDING, UNKNOWN_RESULT) and one reliability.timeout.occurred (WARN, PENDING, UNKNOWN_RESULT, sqlstate 57014, attempt 1, the query name; SPEC-160 section 17 maps UNKNOWN_RESULT to WARN for both events), no retry event (plan v1 approval, option B; SPEC-160 section 22)",
         "No log line contains the error message"
       ],
       "sensitivity_class": "synthetic",
@@ -37341,7 +37341,7 @@
       "expected_provider_postconditions": [],
       "expected_observability": [
         "(a) one reliability.timeout.occurred and no reliability.unknown_result.opened",
-        "(b) one reliability.unknown_result.opened and one reliability.timeout.occurred (sqlstate 57014, failure_class UNKNOWN_RESULT, result PENDING, level WARN per SPEC-160 section 17); no db.transaction.retry_scheduled"
+        "(b) one reliability.unknown_result.opened (level WARN per SPEC-160 section 17, result PENDING, failure_class UNKNOWN_RESULT) and one reliability.timeout.occurred (sqlstate 57014, failure_class UNKNOWN_RESULT, result PENDING, level WARN per SPEC-160 section 17); no db.transaction.retry_scheduled"
       ],
       "sensitivity_class": "synthetic",
       "critical": true
@@ -37491,8 +37491,8 @@
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
       "expected_observability": [
-        "(a) one reliability.timeout.occurred (WARN per SPEC-160 section 17, PENDING, UNKNOWN_RESULT, is_retry false, attempt 1, the query name, numeric duration_ms >= 8000, no sqlstate) immediately followed by one reliability.unknown_result.opened (PENDING, UNKNOWN_RESULT; its level is not asserted, as the SPEC-160 section 17 level of that event is fixed separately); no db.transaction.retry_scheduled, reliability.retry.exhausted or db.availability.failed; no TEMPORARY_FAILURE event; no log line has sqlstate or the error message",
-        "(b) one db.transaction.retry_scheduled (the failed code, attempt 2), one reliability.timeout.occurred (WARN, PENDING, UNKNOWN_RESULT, is_retry true, attempt 2, no sqlstate) immediately followed by one reliability.unknown_result.opened; no reliability.retry.exhausted",
+        "(a) one reliability.timeout.occurred (WARN per SPEC-160 section 17, PENDING, UNKNOWN_RESULT, is_retry false, attempt 1, the query name, numeric duration_ms >= 8000, no sqlstate) immediately followed by one reliability.unknown_result.opened (WARN per SPEC-160 section 17, PENDING, UNKNOWN_RESULT); no db.transaction.retry_scheduled, reliability.retry.exhausted or db.availability.failed; no TEMPORARY_FAILURE event; no log line has sqlstate or the error message",
+        "(b) one db.transaction.retry_scheduled (the failed code, attempt 2), one reliability.timeout.occurred (WARN, PENDING, UNKNOWN_RESULT, is_retry true, attempt 2, no sqlstate) immediately followed by one reliability.unknown_result.opened (WARN, PENDING, UNKNOWN_RESULT); no reliability.retry.exhausted",
         "(c) one reliability.unknown_result.opened and no reliability.timeout.occurred, db.transaction.retry_scheduled or reliability.retry.exhausted; no log line has sqlstate or the error message",
         "(d) one reliability.timeout.occurred (FAILED, TEMPORARY_FAILURE); no reliability.unknown_result.opened or reliability.retry.exhausted"
       ],
@@ -37531,7 +37531,7 @@
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [
-        "One reliability.timeout.occurred (WARN, PENDING, UNKNOWN_RESULT, is_retry false, attempt 1, the query name, no sqlstate) immediately followed by one reliability.unknown_result.opened; no db.transaction.retry_scheduled and no reliability.retry.exhausted"
+        "One reliability.timeout.occurred (WARN, PENDING, UNKNOWN_RESULT, is_retry false, attempt 1, the query name, no sqlstate) immediately followed by one reliability.unknown_result.opened (WARN per SPEC-160 section 17, PENDING, UNKNOWN_RESULT); no db.transaction.retry_scheduled and no reliability.retry.exhausted"
       ],
       "sensitivity_class": "synthetic",
       "critical": true
@@ -39522,6 +39522,44 @@
       "expected_observability": [],
       "sensitivity_class": "synthetic",
       "critical": false
+    },
+    {
+      "test_case_id": "TC-OBS-DB-004-001",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "OBS-DB-004",
+        "REL-DB-006",
+        "REL-DB-010",
+        "SPEC-160-17"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "transaction() over a fake pool whose COMMIT rejects with a synthetic ECONNRESET, SQLSTATE 57P01, an Error without a code or SQLSTATE 57014 (a marker message, no database); the fake pool and the synthetic errors are NOT evidence of a real acknowledgement loss (TST-DB-001): TC-REL-DB-010-002 checks the level against a real PG17",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "FP.DB.AFTER_COMMIT_SENT_BEFORE_ACK",
+        "commit_errno_ECONNRESET",
+        "commit_sqlstate_57P01",
+        "commit_codeless_error",
+        "commit_sqlstate_57014"
+      ],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "transaction() returns { status: commit_unknown } for each COMMIT failure"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "Exactly one reliability.unknown_result.opened with level WARN, result PENDING, failure_class UNKNOWN_RESULT, provider NEON_DB and the query name (SPEC-160 section 17 maps UNKNOWN_RESULT to WARN; OBS-DB-004)",
+        "No log record has level ERROR",
+        "No log line contains the error message"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
     },
     {
       "test_case_id": "TC-DB-GDS-003-002",
