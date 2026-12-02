@@ -8176,6 +8176,12 @@
       "notes": "PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): the terminal state and the release are one transaction"
     },
     {
+      "rule_id": "PAY-FLR-008",
+      "code_paths": ["packages/db/src/transactions/order-release.ts"],
+      "test_case_ids": ["TC-PAY-FLR-008-201"],
+      "notes": "PR-L1-2e-2 releaseOrderResources() (G3 DB, synthetic evidence; no route, G8 not executed): moving to PAYMENT_FAILED releases every HELD Entry and Goods Allocation in the same transaction. The provider verdict and the caller (L1-4) are not in this PR; no Karaoke Order exists, so no Karaoke Hold is released"
+    },
+    {
       "rule_id": "PAY-CHK-013",
       "code_paths": ["packages/db/src/transactions/order-release.ts"],
       "test_case_ids": ["TC-PAY-CHK-013-201"],
