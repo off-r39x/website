@@ -21,7 +21,7 @@ export async function verifyAccessToken(
   // is not an authentication failure (the token was not judged).
   const releaseVerification = inspected.ok ? await hooks?.beforeVerification(c) : undefined;
   try {
-    if (!inspected.ok) throw new AuthFailure("unauthenticated");
+    if (!inspected.ok) throw new AuthFailure("unauthenticated", "authentication");
     identity = await verifier.verify(inspected.token);
     securityEvent(c, "auth.verification.completed");
   } catch (error) {

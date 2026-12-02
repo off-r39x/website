@@ -245,9 +245,10 @@ describe("TC-API-005-204 authentication and authorization come before the body a
     // response's error code (OI-16, decision of the user).
     const failClosed = r.records.filter((x) => x.event_name === "security.fail_closed.triggered");
     expect(failClosed).toHaveLength(1);
+    // SPEC-160 section 17: an ordinary security rejection is WARN / REJECTED (PR #126 review).
     expect(failClosed[0]).toMatchObject({
-      level: "ERROR",
-      result: "FAILED",
+      level: "WARN",
+      result: "REJECTED",
       is_retry: false,
       error_code: "STATE_CONFLICT",
       failure_class: "SECURITY_FAILURE",

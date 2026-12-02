@@ -12,7 +12,8 @@ import {
   purchaseEligibilityResponseSchema,
 } from "@off-r39x/api-contract";
 import type { CheckoutActivator } from "@off-r39x/application";
-import type { PrincipalStore, TokenVerifier } from "@off-r39x/auth";
+import { AuthFailure, type PrincipalStore, type TokenVerifier } from "@off-r39x/auth";
+import { BusinessProfileNotFoundError } from "@off-r39x/db";
 import type { RouteRegistration } from "@off-r39x/security";
 import type { MiddlewareHandler } from "hono";
 import { type ApiEnvironment, ApiFailure } from "../failure.ts";
@@ -106,7 +107,12 @@ export function createSelfOrdersRoutes(dependencies: SelfOrdersRouteDependencies
           })),
           mounted,
         );
-        if (result.kind === "profile_missing") throw new ApiFailure("STATE_CONFLICT");
+        if (result.kind === "profile_missing")
+          // The guard resolved the Profile, so its absence here is an internal inconsistency (PR #126 review):
+          // still 409 STATE_CONFLICT, recorded as a Consistency Failure of the business_profile control.
+          throw new ApiFailure("STATE_CONFLICT", {
+            cause: new AuthFailure("consistency", "business_profile"),
+          });
         if (result.kind === "database_unavailable")
           throw new ApiFailure("DATABASE_TEMPORARY_FAILURE");
         if (result.kind !== "ok") throw new ApiFailure("TEMPORARY_UNAVAILABLE");
@@ -172,8 +178,12 @@ export function createEntryPurchaseRoutes(dependencies: SelfOrdersRouteDependenc
         if (result.kind === "database_unavailable")
           throw new ApiFailure("DATABASE_TEMPORARY_FAILURE");
         if (result.kind === "undeterminable") throw new ApiFailure("TEMPORARY_UNAVAILABLE");
-        // The Principal is resolved, so a missing Profile here is a consistency defect (500).
-        if (result.kind !== "ok") throw new Error("Profile missing after Principal");
+        // The Principal is resolved, so a missing Profile here is a consistency defect (500). SPEC-160 section 22.2:
+        // the Business Profile could not be resolved, so it is also one business_profile event (written by onError).
+        if (result.kind !== "ok")
+          throw new ApiFailure("INTERNAL_ERROR", {
+            cause: new AuthFailure("consistency", "business_profile"),
+          });
         return result.items.every((item) => item.purchasable);
       },
       referencesOf: (c) => ({ offering_ref: parse(c).offering_ref }),
@@ -208,7 +218,15 @@ export function createEntryPurchaseRoutes(dependencies: SelfOrdersRouteDependenc
             offeringRef: request.offering_ref,
             quantity: request.quantity,
           },
-        );
+        ).catch((error: unknown) => {
+          // Transaction A could not lock the Profile the guard resolved: still 500 INTERNAL_ERROR, recorded as a
+          // Consistency Failure of the business_profile control (SPEC-160 section 22.2). Other defects are unchanged.
+          if (error instanceof BusinessProfileNotFoundError)
+            throw new ApiFailure("INTERNAL_ERROR", {
+              cause: new AuthFailure("consistency", "business_profile"),
+            });
+          throw error;
+        });
         if (result.kind === "success") return { created: result.status === 201, data: result.data };
         // SPEC-110 §51: an unknown commit result is never reported as a success.
         if (result.kind === "commit_unknown") throw new ApiFailure("DATABASE_TEMPORARY_FAILURE");

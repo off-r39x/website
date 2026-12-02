@@ -3961,7 +3961,9 @@
         "TC-SEC-AUTH-003-002",
         "TC-DB-AUTH-001-003",
         "TC-DB-AUTH-001-006",
-        "TC-DB-AUTH-001-007"
+        "TC-DB-AUTH-001-007",
+        "TC-OBS-SEC-010-002",
+        "TC-OBS-SEC-010-003"
       ],
       "notes": "Email verified check from the restricted directory view, before Business Profile resolution (SPEC-110 section 24.1)"
     },
@@ -4099,8 +4101,13 @@
     },
     {
       "rule_id": "SEC-API-004",
-      "code_paths": ["apps/api/src/api", "packages/api-contract/src/schemas/errors.ts"],
-      "test_case_ids": ["TC-DEV-API-003-050"],
+      "code_paths": [
+        "apps/api/src/api",
+        "packages/api-contract/src/schemas/errors.ts",
+        "apps/api/src/api/fail-closed.ts",
+        "apps/api/src/api/app.ts"
+      ],
+      "test_case_ids": ["TC-DEV-API-003-050", "TC-OBS-SEC-010-004"],
       "notes": "Backend foundation only; does not assert completion of business flows or live Provider contracts"
     },
     {
@@ -4124,13 +4131,15 @@
         "apps/api/src/api/app.ts",
         "apps/api/src/api/middleware/json.ts",
         "apps/api/src/bootstrap/index.ts",
-        "packages/config/src/index.ts"
+        "packages/config/src/index.ts",
+        "apps/api/src/api/fail-closed.ts"
       ],
       "test_case_ids": [
         "TC-DEV-API-003-050",
         "TC-AUTH-AUDIT-001",
         "TC-AUTH-AUDIT-002",
-        "TC-AUTH-AUDIT-003"
+        "TC-AUTH-AUDIT-003",
+        "TC-OBS-SEC-010-004"
       ],
       "notes": "Backend foundation only; does not assert completion of business flows or live Provider contracts"
     },
@@ -4163,8 +4172,13 @@
     },
     {
       "rule_id": "SEC-WEB-015",
-      "code_paths": ["apps/api/src/api", "packages/api-contract/src/schemas/errors.ts"],
-      "test_case_ids": ["TC-DEV-API-003-050"],
+      "code_paths": [
+        "apps/api/src/api",
+        "packages/api-contract/src/schemas/errors.ts",
+        "apps/api/src/api/fail-closed.ts",
+        "apps/api/src/api/app.ts"
+      ],
+      "test_case_ids": ["TC-DEV-API-003-050", "TC-OBS-SEC-010-004"],
       "notes": "Backend foundation only; does not assert completion of business flows or live Provider contracts"
     },
     {
@@ -4994,7 +5008,8 @@
       "code_paths": [
         "packages/security/src/rate-limit/limiter.ts",
         "packages/rate-limit-redis/src/store.ts",
-        "apps/api/src/api/rate-limit.ts"
+        "apps/api/src/api/rate-limit.ts",
+        "apps/api/src/api/fail-closed.ts"
       ],
       "test_case_ids": [
         "TC-RLM-001-002",
@@ -5014,7 +5029,8 @@
         "TC-RLM-004-253",
         "TC-RLM-001-003",
         "TC-RLM-005-219",
-        "TC-RLM-005-224"
+        "TC-RLM-005-224",
+        "TC-OBS-SEC-010-005"
       ],
       "notes": "Shared rate limit (UCR-140-003) implementation mapping; synthetic evidence only, Railway ingress/Redis external facts (SPEC-180 §17.2) are not asserted"
     },
@@ -5220,7 +5236,8 @@
         "packages/observability/src/index.ts",
         "apps/api/src/api/rate-limit.ts",
         "apps/api/src/api/actor-context.ts",
-        "apps/api/src/bootstrap/index.ts"
+        "apps/api/src/bootstrap/index.ts",
+        "apps/api/src/api/fail-closed.ts"
       ],
       "test_case_ids": [
         "TC-RLM-002-009",
@@ -5233,7 +5250,9 @@
         "TC-RLM-009-201",
         "TC-RLM-009-211",
         "TC-RLM-009-213",
-        "TC-RLM-009-216"
+        "TC-RLM-009-216",
+        "TC-OBS-SEC-010-004",
+        "TC-OBS-SEC-010-005"
       ],
       "notes": "Shared rate limit (UCR-140-003) implementation mapping; synthetic evidence only, Railway ingress/Redis external facts (SPEC-180 §17.2) are not asserted"
     },
@@ -5424,7 +5443,8 @@
       "rule_id": "SEC-API-031",
       "code_paths": [
         "packages/security/src/rate-limit/client-ip.ts",
-        "apps/api/src/api/rate-limit.ts"
+        "apps/api/src/api/rate-limit.ts",
+        "apps/api/src/api/fail-closed.ts"
       ],
       "test_case_ids": [
         "TC-RLM-004-208",
@@ -5432,7 +5452,8 @@
         "TC-RLM-008-002",
         "TC-RLM-008-004",
         "TC-RLM-004-280",
-        "TC-RLM-009-217"
+        "TC-RLM-009-217",
+        "TC-OBS-SEC-010-005"
       ],
       "notes": "Shared rate limit (UCR-140-003) implementation mapping; synthetic evidence only, Railway ingress/Redis external facts (SPEC-180 §17.2) are not asserted"
     },
@@ -5637,13 +5658,14 @@
     },
     {
       "rule_id": "SEC-ABU-031",
-      "code_paths": ["apps/api/src/api/rate-limit.ts"],
+      "code_paths": ["apps/api/src/api/rate-limit.ts", "apps/api/src/api/fail-closed.ts"],
       "test_case_ids": [
         "TC-RLM-004-261",
         "TC-RLM-004-263",
         "TC-RLM-004-264",
         "TC-RLM-004-280",
-        "TC-RLM-004-281"
+        "TC-RLM-004-281",
+        "TC-OBS-SEC-010-005"
       ],
       "notes": "Shared rate limit (UCR-140-003) implementation mapping; synthetic evidence only, Railway ingress/Redis external facts (SPEC-180 §17.2) are not asserted"
     },
@@ -8189,6 +8211,69 @@
       ],
       "test_case_ids": ["TC-OBS-PAY-002-001"],
       "notes": "PR-L1-3a provider implementation mapping only: business_cause_ref is the caller's existing Order purchase_cause_key, never generated by the provider; the caller (PR-L1-3c) is not asserted"
+    },
+    {
+      "rule_id": "OBS-SEC-010",
+      "code_paths": [
+        "packages/observability/src/index.ts",
+        "packages/auth/src/index.ts",
+        "apps/api/src/api/fail-closed.ts",
+        "apps/api/src/api/app.ts",
+        "apps/api/src/api/rate-limit.ts",
+        "apps/api/src/api/middleware/principal.ts",
+        "apps/api/src/api/middleware/capability.ts",
+        "apps/api/src/api/middleware/auth.ts",
+        "apps/api/src/api/routes/self-orders.ts",
+        "apps/api/src/api/routes/self-profile.ts",
+        "packages/db/src/transactions/entry-purchase.ts"
+      ],
+      "test_case_ids": [
+        "TC-OBS-SEC-010-001",
+        "TC-OBS-SEC-010-002",
+        "TC-OBS-SEC-010-003",
+        "TC-OBS-SEC-010-004",
+        "TC-OBS-SEC-010-005",
+        "TC-OBS-REC-005-002",
+        "TC-RLM-009-217"
+      ],
+      "notes": "implementation mapping only: SPEC-160 v2.7.0 (UCR-160-001) PR-A, API emitters only; startup / readiness / worker are PR-B, Stripe is PR-C, the metric is a later PR (log only); synthetic evidence only"
+    },
+    {
+      "rule_id": "OBS-SEC-011",
+      "code_paths": [
+        "packages/observability/src/index.ts",
+        "apps/api/src/api/fail-closed.ts",
+        "apps/api/src/api/app.ts",
+        "apps/api/src/api/rate-limit.ts",
+        "apps/api/src/api/middleware/request-context.ts",
+        "apps/api/src/api/failure.ts"
+      ],
+      "test_case_ids": [
+        "TC-OBS-SEC-011-001",
+        "TC-OBS-SEC-011-002",
+        "TC-OBS-SEC-010-003",
+        "TC-OBS-SEC-010-004",
+        "TC-OBS-SEC-010-005"
+      ],
+      "notes": "implementation mapping only: SPEC-160 v2.7.0 (UCR-160-001) PR-A, API emitters only; startup / readiness / worker are PR-B, Stripe is PR-C, the metric is a later PR (log only); synthetic evidence only"
+    },
+    {
+      "rule_id": "OBS-COR-002",
+      "code_paths": ["packages/observability/src/index.ts"],
+      "test_case_ids": ["TC-OBS-SEC-011-001", "TC-OBS-SEC-011-002"],
+      "notes": "implementation mapping only: SPEC-160 v2.7.0 (UCR-160-001) PR-A, API emitters only; startup / readiness / worker are PR-B, Stripe is PR-C, the metric is a later PR (log only); synthetic evidence only"
+    },
+    {
+      "rule_id": "SEC-API-005",
+      "code_paths": ["apps/api/src/api/fail-closed.ts", "apps/api/src/api/app.ts"],
+      "test_case_ids": ["TC-OBS-SEC-010-004"],
+      "notes": "implementation mapping only: SPEC-160 v2.7.0 (UCR-160-001) PR-A, API emitters only; startup / readiness / worker are PR-B, Stripe is PR-C, the metric is a later PR (log only); synthetic evidence only"
+    },
+    {
+      "rule_id": "TST-OBS-001",
+      "code_paths": ["packages/observability/src/index.ts"],
+      "test_case_ids": ["TC-OBS-SEC-010-001", "TC-OBS-SEC-011-001", "TC-OBS-SEC-010-003"],
+      "notes": "implementation mapping only: SPEC-160 v2.7.0 (UCR-160-001) PR-A, API emitters only; startup / readiness / worker are PR-B, Stripe is PR-C, the metric is a later PR (log only); synthetic evidence only"
     }
   ]
 }

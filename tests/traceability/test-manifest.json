@@ -16754,7 +16754,7 @@
       "expected_domain_postconditions": [
         "@off-r39x/db/schema exports exactly app and the fourteen table declarations (announcements, auditEvents, businessProfiles, entryTicketOfferings, events, faqItems, goods, goodsInventory, idempotencyRecords, karaokeExclusiveScopes, karaokeSalesConfigurations, karaokeSlots, roleAssignments, sponsorLogos) with no helper leaking through the barrel",
         "The app schema object and both tables use the schema name app",
-        "@off-r39x/db root exports exactly the 24 runtime names (including createEntryPurchaseRepository from PR-L1-2c, createPurchaseEligibilityRepository from PR-L1-2b-1, enqueueNotificationRequest and openConsistencyReviewCase from PR-L1-1c, createPublicContentRepository from PR-L2-3, createCurrentProfileRepository from PR-L2-1a, classifyDatabaseError, DatabaseUnavailableError and isDatabaseUnavailableCode from PR-S0-3a, and isDatabaseTemporaryFailure and typeDirectQueryFailure from the PR #66 round 6 follow-up) and does not export the schema"
+        "@off-r39x/db root exports exactly the 25 runtime names (including BusinessProfileNotFoundError from PR #126 (the typed missing Profile of the Entry purchase transaction), createEntryPurchaseRepository from PR-L1-2c, createPurchaseEligibilityRepository from PR-L1-2b-1, enqueueNotificationRequest and openConsistencyReviewCase from PR-L1-1c, createPublicContentRepository from PR-L2-3, createCurrentProfileRepository from PR-L2-1a, classifyDatabaseError, DatabaseUnavailableError and isDatabaseUnavailableCode from PR-S0-3a, and isDatabaseTemporaryFailure and typeDirectQueryFailure from the PR #66 round 6 follow-up) and does not export the schema"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -29289,7 +29289,14 @@
       "test_case_id": "TC-RLM-009-217",
       "level": "Observability",
       "suite": "observability",
-      "upstream_rule_ids": ["TST-RLM-009", "TST-RLM-010", "OBS-ALT-041", "SEC-API-031"],
+      "upstream_rule_ids": [
+        "TST-RLM-009",
+        "TST-RLM-010",
+        "OBS-ALT-041",
+        "SEC-API-031",
+        "OBS-SEC-010",
+        "SPEC-160-24.1"
+      ],
       "system_invariant_ids": [],
       "api_operation_ids": [],
       "db_constraint_names": [],
@@ -29300,11 +29307,11 @@
       "fault_points": [],
       "expected_http": [503],
       "expected_domain_postconditions": [
-        "an undeterminable Client IP (503) is one decision event under the route class and is not counted in the decision metric"
+        "an undeterminable Client IP (503) is one decision event under the route class followed by one security.fail_closed.triggered (control rate_limit; an unmatched path is HTTP.UNMATCHED_ROUTE with no execution id) and is not counted in the decision metric"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
-      "expected_observability": ["ratelimit.decision.completed"],
+      "expected_observability": ["ratelimit.decision.completed", "security.fail_closed.triggered"],
       "sensitivity_class": "synthetic",
       "critical": true
     },
@@ -36999,7 +37006,7 @@
       "fault_points": [],
       "expected_http": null,
       "expected_domain_postconditions": [
-        "Malformed input (Item count, kind, reference form, duplicate Offering, quantity range, unknown keys such as a price or currency, Operation ID, digest length, cause key) is a RangeError; a missing Principal Profile, a Cart of two currencies and a total beyond the largest bigint throw (no new status or reason)",
+        "Malformed input (Item count, kind, reference form, duplicate Offering, quantity range, unknown keys such as a price or currency, Operation ID, digest length, cause key) is a RangeError; a missing Principal Profile (BusinessProfileNotFoundError, message unchanged), a Cart of two currencies and a total beyond the largest bigint throw (no new status or reason)",
         "The input type has no price, currency or Purpose field (checked by typecheck with @ts-expect-error)"
       ],
       "expected_db_postconditions": [
@@ -37865,7 +37872,7 @@
       "expected_observability": [
         "http.request.completed with operation_id API-PUR-ELG-001 and one authorization.decision.completed",
         "auth.business_profile_resolution.completed with BUSINESS_PROFILE_UNRESOLVED for the unresolved Profile",
-        "Exactly one security.fail_closed.triggered (ERROR, FAILED, is_retry false, error_code STATE_CONFLICT, failure_class SECURITY_FAILURE, request_id and operation_id API-PUR-ELG-001) for the unresolved Profile, with no raw subject, token or target_ref in any log"
+        "Exactly one security.fail_closed.triggered (WARN, REJECTED per SPEC-160 section 17, is_retry false, error_code STATE_CONFLICT, failure_class SECURITY_FAILURE, request_id and operation_id API-PUR-ELG-001) for the unresolved Profile, with no raw subject, token or target_ref in any log"
       ],
       "sensitivity_class": "synthetic",
       "critical": false,
@@ -38460,7 +38467,9 @@
         "OBS-REC-008",
         "OBS-REC-009",
         "OBS-COR-010",
-        "SPEC-110-49"
+        "SPEC-110-49",
+        "OBS-SEC-010",
+        "SPEC-160-19.1"
       ],
       "system_invariant_ids": [
         "INV-010-08"
@@ -38494,13 +38503,15 @@
         "Exactly one lifecycle line per 409: OPEN with the Case reference of the opened epoch 1 Case, RECURRENCE with that of the epoch 2 Case, DEDUPE with the existing Case (resolved or not); key set of a lifecycle line: timestamp, schema_version, service, environment, event_name, level, result, failure_class, review_lifecycle_action, error_code, target_type, target_ref, consistency_review_ref, business_cause_ref (explicit null), request_id, operation_id, operation_execution_id, actor_type, actor_ref, is_retry; nothing else; the values of OBS-REC-006 and OBS-REC-008 (actor_ref the test auth-subject fingerprint of the verified subject, operation_execution_id equal to that of the request's http.request.completed, request_id equal to X-Request-Id, no subject, r150: or epoch in the line); the line is written before http.request.completed",
         "No lifecycle line for 201 created, 200 existing, an unknown commit (503), an unavailable database (503) or a failed opening (500) (OBS-REC-007, OBS-REC-009)",
         "A Principal that has a Profile at the guard (ADMINISTRATOR with a Profile reference) while the store reports the missing row: actor_type AUTHENTICATED_USER and actor_ref the subject fingerprint, neither the Profile reference nor the Role appears (G-d5, OBS-COR-010)",
+        "The same G-d5 request writes exactly one security.fail_closed.triggered (business_profile, API-AUTH-003, CONSISTENCY_FAILURE, CONSISTENCY_REVIEW_REQUIRED) whose actor is AUTHENTICATED_USER with the same subject fingerprint, with neither the Profile reference nor the Role (SPEC-160 sections 19.1 and 22.2)",
         "A logger that throws on the lifecycle event: the answer stays the same 409, the store is called once and the event was attempted once (G-d6)"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
       "expected_observability": [
         "consistency_review.lifecycle.changed",
-        "http.request.completed"
+        "http.request.completed",
+        "security.fail_closed.triggered"
       ],
       "sensitivity_class": "synthetic",
       "critical": true
@@ -40255,6 +40266,317 @@
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-SEC-010-001",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "OBS-SEC-010",
+        "SPEC-160-22.2",
+        "SPEC-160-59-73",
+        "TST-OBS-001"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "createLogger with a collecting sink; no I/O; the SPEC-160 section 22.2 table is typed in the test, not imported; synthetic references only",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "The exported control registry equals the nine values of the section 22.2 table in its order (authentication, email_verification, business_profile, authorization, request_origin, rate_limit, webhook_signature, qr_key, security_configuration)",
+        "Each of the nine values is written once on security.fail_closed.triggered with the given fields",
+        "Rejected with Invalid log record and nothing reaches the sink: an unknown, upper-case, differently cased, hyphenated, prefixed, suffixed or non-registry control_category (csrf, cors, authentication_failure); control_category on ratelimit.decision.completed, http.request.completed or auth.verification.completed; a field outside the allowlist"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "security.fail_closed.triggered"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-SEC-011-001",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "OBS-SEC-011",
+        "OBS-COR-002",
+        "SPEC-160-9.1",
+        "SPEC-160-59-73",
+        "TST-OBS-001"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "createLogger with a collecting sink; no I/O; synthetic references only",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "An API Operation ID with its operation_execution_id is written; without the execution id it is rejected",
+        "Only a registered Operation ID is accepted (every SPEC-110 and SPEC-120 Operation ID of OPERATION_CLASS_ASSIGNMENT is written); a well-formed but unregistered one (API-PUB-999, API-ZZZ-001, API-AUTH-099, API-ADM-EML-999) is rejected",
+        "HTTP.UNMATCHED_ROUTE, STARTUP.SECURITY_CONFIGURATION and READINESS.SECURITY_CONFIGURATION are written on security.fail_closed.triggered without an operation_execution_id, and each of them with an operation_execution_id is rejected (they are not an operation execution; PR #126 review); an existing section 9.1 internal key (WORKER.EMAIL.DELIVERY) with its execution id is written",
+        "Rejected with Invalid log record and nothing reaches the sink: unknown, an empty string, API, HTTP.SOMETHING, STARTUP.OTHER, a lower-case Operation ID, API- and a path as the operation_id of this event; each of the three internal keys on http.request.completed, ratelimit.decision.completed or auth.verification.completed, with or without an execution id",
+        "Other events keep the rule that an operation_id needs an operation_execution_id"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "security.fail_closed.triggered"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-SEC-010-002",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "OBS-SEC-010",
+        "SEC-AUTH-003",
+        "SPEC-110-24.1",
+        "SPEC-160-22.2"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "resolvePrincipal / resolveProvisioningPrincipal with stub PrincipalStores, createJwksKeyResolver / createTokenVerifier with a fetch and a key resolver double; no I/O; synthetic subjects only",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "A failed directory read (kind database) is attributed to email_verification whether or not the Email check is required (the directory checks of step 3 run either way; OBS-SEC-010 clause 2, SPEC-110 section 24.1)",
+        "No directory row for the Auth Subject (kind unauthenticated, with or without the Email check and on provisioning; step 3 judges whether the Identity exists, SPEC-110 section 24.1, UCR-160-004 (2) decided by the user), a directory row of another subject, a non-boolean emailVerified and an unverified Email (with or without a Profile) are email_verification",
+        "A missing Profile, a Profile of another subject, a public reference that is not a UUID and a Role without its Profile (provisioning) are business_profile; a Role value that is not STAFF or ADMINISTRATOR is authorization; a row wrong in both the Profile and a Role is business_profile (the Profile is decided first); every kind is unchanged",
+        "A JWKS refresh failure, an error status, a kid that is not in the JWKS, a token without a kid, a key acquisition failure and a malformed token are authentication",
+        "new AuthFailure(kind) without a control has the default (unauthenticated and unavailable authentication, email and database email_verification, consistency business_profile, denied authorization) and a control given as the second argument wins"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-SEC-010-003",
+      "level": "API",
+      "suite": "api",
+      "upstream_rule_ids": [
+        "OBS-SEC-010",
+        "OBS-SEC-011",
+        "SEC-AUTH-003",
+        "TST-OBS-001",
+        "SPEC-110-24.1",
+        "SPEC-160-17",
+        "SPEC-160-22.2",
+        "SPEC-160-59-73"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [
+        "API-AUTH-002",
+        "API-AUTH-003",
+        "API-AUTH-004",
+        "API-PUR-ELG-001",
+        "API-PUR-ENTRY-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "createApp with the in-memory rate limit, stub token verifier, Principal rows and recording stores; a recording logger through the real log schema; an empty recording Profile store with the PROFILE.REVIEW_* fault points for API-AUTH-003; a harness-only Capability route; synthetic data only; /auth/* is HTTP.UNMATCHED_ROUTE and asserted by TC-OBS-SEC-010-005",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "PROFILE.REVIEW_REQUIRED",
+        "PROFILE.REVIEW_RECURRENCE",
+        "PROFILE.REVIEW_EXISTING",
+        "PROFILE.REVIEW_EXISTING_RESOLVED",
+        "PROFILE.ROW_MISSING",
+        "PURCHASE.PROFILE_MISSING"
+      ],
+      "expected_http": [
+        401,
+        403,
+        409,
+        500,
+        503
+      ],
+      "expected_domain_postconditions": [
+        "Each refusal writes exactly one security.fail_closed.triggered with the control of its step: no token, an invalid token and an Auth service / JWKS failure authentication; a failed directory read, no directory row for the Auth Subject (401 AUTHENTICATION_REQUIRED), an unverified Email, a directory row of another subject and a non-boolean emailVerified email_verification; a missing Profile, a Profile of another subject, a non-UUID public reference, a Role with no Profile (API-AUTH-003), an API-AUTH-003 provisioning that ends in a committed consistency review Case (409 CONSISTENCY_REVIEW_REQUIRED, CONSISTENCY_FAILURE, the Case lifecycle event still written once and the Case reference not in the refusal) API-PUR-ELG-001 STATE_CONFLICT (a Profile missing at the guard SECURITY_FAILURE; one that vanished after it when the read answers profile_missing CONSISTENCY_FAILURE) and a Profile that the guard resolved and a later read cannot find (API-AUTH-002 read and API-AUTH-004 update with PROFILE.ROW_MISSING, API-PUR-ENTRY-001 eligibility pre-check with PURCHASE.PROFILE_MISSING, and API-PUR-ENTRY-001 transaction A whose Profile lock throws BusinessProfileNotFoundError: 500 INTERNAL_ERROR unchanged, the Checkout port not called, CONSISTENCY_FAILURE) business_profile; another defect of transaction A stays 500 with no event; a Role value that is invalid and a missing Capability authorization",
+        "operation_id is the Operation of the route and operation_execution_id equals the one of the same request's http.request.completed",
+        "A business_profile event names no unresolved Profile (SPEC-160 section 19.1): its actor is AUTHENTICATED_USER with the verified Auth Subject's fingerprint, also when the guard's Principal was an Administrator whose Profile vanished afterwards (API-AUTH-002, API-AUTH-004, API-PUR-ELG-001, API-PUR-ENTRY-001)",
+        "level and result follow SPEC-160 section 17 by failure_class: SECURITY_FAILURE WARN / REJECTED, TEMPORARY_FAILURE WARN / FAILED, CONSISTENCY_FAILURE ERROR / FAILED",
+        "status, error code, error_code and failure_class of each refusal are those of the existing behavior; an allowed request and a granted Capability write no event; no raw subject, token, peer address or Origin reaches a log; control_category and the internal keys appear on no other event"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "security.fail_closed.triggered",
+        "http.request.completed"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-SEC-010-004",
+      "level": "API",
+      "suite": "api",
+      "upstream_rule_ids": [
+        "OBS-SEC-010",
+        "SEC-API-004",
+        "SEC-API-005",
+        "SEC-API-008",
+        "SEC-WEB-015",
+        "OBS-SEC-007",
+        "SPEC-160-22.2",
+        "SPEC-160-59-73"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [
+        "API-PUB-001",
+        "API-AUTH-002",
+        "API-AUTH-003",
+        "API-AUTH-004",
+        "API-PUR-ELG-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "createApp with the in-memory rate limit and stub Principal rows; a recording logger through the real log schema (and one that throws for the event); reserved domains only; /auth/* Origin refusals are not asserted",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [
+        400,
+        403,
+        204,
+        200
+      ],
+      "expected_domain_postconditions": [
+        "A different Origin, a state-changing request with no or a different Origin, a cross-site or none Sec-Fetch-Site, a preflight with a different or no Origin, a method or a header that is not allowed, and a Host that is not an allowed Host of /api/v1/* each write exactly one security.fail_closed.triggered with control request_origin, WARN, REJECTED, SECURITY_FAILURE and the error_code of the answer (AUTHORIZATION_DENIED, MALFORMED_REQUEST)",
+        "operation_id is the matching route's Operation ID with an execution id equal to the request's completion log, or HTTP.UNMATCHED_ROUTE with no execution id for a preflight",
+        "status, error code and CORS headers are unchanged; an allowed preflight, the Web origin, a request with no Origin on a read, same-origin / same-site Fetch Metadata, a read that takes POST and a Host outside /api/v1/* write no event; a failure of the logger does not change the answer; no Origin, Host, token or peer address reaches a log"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "security.fail_closed.triggered",
+        "http.request.completed"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-SEC-011-002",
+      "level": "API",
+      "suite": "api",
+      "upstream_rule_ids": [
+        "OBS-SEC-011",
+        "OBS-COR-002",
+        "SPEC-160-9.1",
+        "SPEC-160-59-73"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [
+        "API-PUB-001",
+        "API-AUTH-004"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "createApp with the in-memory rate limit and stub Principal rows; a recording logger through the real log schema; reserved domains only",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [
+        400,
+        403
+      ],
+      "expected_domain_postconditions": [
+        "A path that matches no route and an unsupported method of a registered path write HTTP.UNMATCHED_ROUTE with no execution id and their completion log has no operation_id or execution id",
+        "A request that matches an Operation (also one refused by the Host check before Stage 1) writes its Operation ID and execution id, and never the internal key",
+        "The three internal keys and control_category appear on security.fail_closed.triggered only"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "security.fail_closed.triggered",
+        "http.request.completed"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-SEC-010-005",
+      "level": "Observability",
+      "suite": "observability",
+      "upstream_rule_ids": [
+        "OBS-SEC-010",
+        "OBS-SEC-011",
+        "OBS-SEC-009",
+        "OBS-SEC-007",
+        "SEC-API-031",
+        "SEC-ABU-031",
+        "SEC-ABU-019",
+        "SPEC-160-22.2",
+        "SPEC-160-24.1",
+        "SPEC-160-59-73"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [
+        "API-PUB-001",
+        "API-PUR-ENTRY-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Stage 1 rig and createApp with the memory store double and DI fault injection (FP.RATELIMIT.*); a recording logger through the real log schema; no Redis; synthetic data only; a matched /auth/* route has no Operation ID and is HTTP.UNMATCHED_ROUTE (OBS-SEC-011 clause 2)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "FP.RATELIMIT.STORE_UNAVAILABLE"
+      ],
+      "expected_http": [
+        200,
+        400,
+        404,
+        429,
+        503
+      ],
+      "expected_domain_postconditions": [
+        "No Client IP: each request writes one ratelimit.decision.completed then one security.fail_closed.triggered (rate_limit, TEMPORARY_UNAVAILABLE, SECURITY_FAILURE) with the route's Operation ID and execution id, or HTTP.UNMATCHED_ROUTE and no execution id; r39x_rate_limit_decisions_total counts nothing and the store is not called; a failure of the logger does not change the 503",
+        "Rate limit not configured: a registered route writes one event with its Operation (an auth_form_proxy route keeps Connection: close and writes HTTP.UNMATCHED_ROUTE)",
+        "A /auth/* route (no Operation ID) writes HTTP.UNMATCHED_ROUTE with no execution id for no Client IP, no rate limit and store_unavailable, and its completion log has no operation_id",
+        "store_unavailable on an unmatched path writes HTTP.UNMATCHED_ROUTE and on a registered route its Operation; a Host refusal ends the request before the store is read; a rejection (429) writes no fail-closed event",
+        "The defensive 503s of the Stage 2 hooks (no Class ID, no Client IP), Stage 3 and the Webhook global rule each write one event; no IP, Subject or key reaches a log",
+        "The early classification of requestContextMiddleware is kept, a miss included: a matched and an unmatched request each call the route classifier once, Stage 1 keeps the Operation, and Cache-Control follows the early classification (private, no-store for API-PUR-ELG-001)"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "security.fail_closed.triggered",
+        "ratelimit.decision.completed"
+      ],
       "sensitivity_class": "synthetic",
       "critical": true
     }
