@@ -118,10 +118,10 @@ export function requireProvisioningPrincipal(
 }
 export function requireVerifiedEmail(): MiddlewareHandler<ApiEnvironment> {
   return async (c, next) => {
-    if (!c.get("principal")) throw new AuthFailure("unauthenticated");
+    if (!c.get("principal")) throw new AuthFailure("unauthenticated", "authentication");
     if (!c.get("principal").emailVerified) {
       securityEvent(c, "auth.email_verified_resolution.completed", "EMAIL_VERIFICATION_REQUIRED");
-      throw new AuthFailure("email");
+      throw new AuthFailure("email", "email_verification");
     }
     // The success event is emitted once by requirePrincipal (resolveRequestPrincipal, onEmailVerified).
     await next();

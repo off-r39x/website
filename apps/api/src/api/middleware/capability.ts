@@ -8,7 +8,7 @@ export function requireCapability(capability: Capability): MiddlewareHandler<Api
   return async (c, next) => {
     if (!c.get("principal") || !hasCapability(c.get("principal"), capability)) {
       securityEvent(c, "authorization.decision.completed", "CAPABILITY_DENIED");
-      throw new AuthFailure("denied");
+      throw new AuthFailure("denied", "authorization");
     }
     securityEvent(c, "authorization.decision.completed");
     // SEC-ABU-029: Role + Capability passed (step 7); Stage 3 resource rules may now be evaluated.

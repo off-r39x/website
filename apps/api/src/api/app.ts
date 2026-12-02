@@ -1,15 +1,15 @@
 import type { CheckoutActivator } from "@off-r39x/application";
 import { AuthFailure, type PrincipalStore, type TokenVerifier } from "@off-r39x/auth";
 import type { createLogger } from "@off-r39x/observability";
-import { Hono } from "hono";
+import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { TrieRouter } from "hono/router/trie-router";
 import { secureHeaders } from "hono/secure-headers";
-import { actorContext } from "./actor-context.ts";
 import { AUTH_ROUTES, type AuthProxy } from "./auth-proxy.ts";
+import { logFailClosed } from "./fail-closed.ts";
 import { type ApiEnvironment, ApiFailure } from "./failure.ts";
 import { nonErrorThrowMiddleware } from "./middleware/non-error-throw.ts";
-import { operationContext, requestContextMiddleware } from "./middleware/request-context.ts";
+import { requestContextMiddleware } from "./middleware/request-context.ts";
 import type { CursorKey } from "./pagination.ts";
 import {
   type AppRateLimit,
@@ -82,17 +82,36 @@ export interface AppDependencies {
   listCursorKey?: CursorKey;
 }
 const EXPOSED_HEADERS = "X-Request-Id, Retry-After";
+// SPEC-160 §17 / §22.2: an ordinary Origin / CSRF / Host refusal. No Origin or Host value is recorded.
+const ORIGIN_REFUSAL = {
+  level: "WARN",
+  result: "REJECTED",
+  failureClass: "SECURITY_FAILURE",
+} as const;
+function originRefused(c: Context<ApiEnvironment>): ApiFailure {
+  logFailClosed(c, "request_origin", { ...ORIGIN_REFUSAL, errorCode: "AUTHORIZATION_DENIED" });
+  return new ApiFailure("AUTHORIZATION_DENIED");
+}
 export function createApp(dependencies: AppDependencies) {
   const origin = new URL(dependencies.webOrigin).origin;
   if (origin !== dependencies.webOrigin) throw new Error("Expected exact Web origin");
   const app = new Hono<ApiEnvironment>();
-  app.use("*", requestContextMiddleware(dependencies));
+  // The route registry of this release: the early classification, Stage 1 and the startup checks classify against it,
+  // and the sale kinds follow it.
+  const registry = releaseRouteRegistry({
+    entryPurchase: dependencies.purchaseStart !== undefined,
+  });
+  const classify = createRouteClassifier(registry);
+  // OBS-SEC-011: every refusal below knows the request's Operation, also one that precedes Stage 1 (the Host check).
+  app.use("*", requestContextMiddleware({ logger: dependencies.logger, classify }));
   app.use("*", secureHeaders({ strictTransportSecurity: "max-age=63072000; includeSubDomains" }));
   // Issue #63: a thrown non-Error value becomes a fixed Error here, so it reaches app.onError.
   app.use("*", nonErrorThrowMiddleware());
   app.use("/api/v1/*", async (c, next) => {
-    if (dependencies.allowedHosts && !dependencies.allowedHosts.includes(new URL(c.req.url).host))
+    if (dependencies.allowedHosts && !dependencies.allowedHosts.includes(new URL(c.req.url).host)) {
+      logFailClosed(c, "request_origin", { ...ORIGIN_REFUSAL, errorCode: "MALFORMED_REQUEST" });
       return errorResponse(c, "MALFORMED_REQUEST");
+    }
     await next();
     return;
   });
@@ -124,11 +143,6 @@ export function createApp(dependencies: AppDependencies) {
   });
   // Stage 1 (SEC-ABU-017): after the drain check, before any origin/CORS/body/auth/DB work.
   // SEC-ABU-033: one process-local gate serves Stage 1 (slot before the guard read) and the Stage 2 hooks.
-  // The route registry of this release: Stage 1 and the startup checks classify against it, and the sale kinds follow it.
-  const registry = releaseRouteRegistry({
-    entryPurchase: dependencies.purchaseStart !== undefined,
-  });
-  const classify = createRouteClassifier(registry);
   const verificationGate = dependencies.rateLimit?.gate ?? createVerificationGate();
   app.use(
     "*",
@@ -139,37 +153,37 @@ export function createApp(dependencies: AppDependencies) {
     }),
   );
   app.onError((error, c) => {
-    // An AuthFailure, or the 409 that API-PUR-ELG-001 answers for an unresolved Profile in its place
-    // (SPEC-160 section 22: the security control still refused the operation).
+    // An AuthFailure, or an answer given in its place for a Profile that could not be resolved (API-PUR-ELG-001
+    // STATE_CONFLICT, API-AUTH-003 CONSISTENCY_REVIEW_REQUIRED, the 500 INTERNAL_ERROR of a guarded Profile that a
+    // later read cannot find): SPEC-160 section 22, the control still refused.
     const refusal =
       error instanceof AuthFailure
         ? error
         : error instanceof ApiFailure && error.cause instanceof AuthFailure
           ? error.cause
           : undefined;
-    if (refusal)
-      dependencies.logger?.log({
-        event_name: "security.fail_closed.triggered",
-        level: "ERROR",
-        result: "FAILED",
-        is_retry: false,
-        request_id: c.get("requestId"),
-        ...operationContext(c),
-        ...actorContext(c),
-        error_code: error instanceof ApiFailure ? error.code : authErrorCodes[refusal.kind],
-        failure_class:
-          refusal.kind === "database" || refusal.kind === "unavailable"
-            ? "TEMPORARY_FAILURE"
-            : refusal.kind === "consistency"
-              ? "CONSISTENCY_FAILURE"
-              : "SECURITY_FAILURE",
+    if (refusal) {
+      const failureClass =
+        refusal.kind === "database" || refusal.kind === "unavailable"
+          ? "TEMPORARY_FAILURE"
+          : refusal.kind === "consistency"
+            ? "CONSISTENCY_FAILURE"
+            : "SECURITY_FAILURE";
+      // SPEC-160 section 17: an ordinary security rejection is WARN / REJECTED, a retryable failure WARN / FAILED and a
+      // Consistency Failure ERROR / FAILED.
+      logFailClosed(c, refusal.control, {
+        level: failureClass === "CONSISTENCY_FAILURE" ? "ERROR" : "WARN",
+        result: failureClass === "SECURITY_FAILURE" ? "REJECTED" : "FAILED",
+        errorCode: error instanceof ApiFailure ? error.code : authErrorCodes[refusal.kind],
+        failureClass,
       });
+    }
     return errorFromException(c, error, authErrorCodes);
   });
   app.use("/api/v1/*", async (c, next) => {
     const requestOrigin = c.req.header("Origin");
     c.header("Vary", "Origin");
-    if (requestOrigin && requestOrigin !== origin) throw new ApiFailure("AUTHORIZATION_DENIED");
+    if (requestOrigin && requestOrigin !== origin) throw originRefused(c);
     if (requestOrigin === origin) {
       c.header("Access-Control-Allow-Origin", origin);
       c.header("Access-Control-Expose-Headers", EXPOSED_HEADERS);
@@ -188,7 +202,7 @@ export function createApp(dependencies: AppDependencies) {
           (h) => !["authorization", "content-type", "idempotency-key", "x-request-id"].includes(h),
         )
       )
-        throw new ApiFailure("AUTHORIZATION_DENIED");
+        throw originRefused(c);
       c.header("Access-Control-Allow-Methods", "GET, HEAD, POST, PATCH, DELETE");
       c.header(
         "Access-Control-Allow-Headers",
@@ -204,7 +218,7 @@ export function createApp(dependencies: AppDependencies) {
         (c.req.header("Sec-Fetch-Site") &&
           !["same-origin", "same-site"].includes(c.req.header("Sec-Fetch-Site") as string))
       )
-        throw new ApiFailure("AUTHORIZATION_DENIED");
+        throw originRefused(c);
     }
     await next();
     return;

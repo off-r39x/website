@@ -36,6 +36,18 @@ import { orders } from "../schema/orders.ts";
 import { transaction } from "../transaction.ts";
 import { entryConsumption, goodsConsumption } from "./purchase-consumption.ts";
 
+/**
+ * The Profile row lock (step 1) found no Business Profile for a verified Principal: a consistency defect, thrown
+ * (not a result). Typed so the API can record it as the business_profile control (SPEC-160 section 22.2) while it
+ * still answers 500 INTERNAL_ERROR.
+ */
+export class BusinessProfileNotFoundError extends Error {
+  constructor() {
+    super("Business Profile not found");
+    this.name = "BusinessProfileNotFoundError";
+  }
+}
+
 export type EntryPurchaseItemInput = {
   readonly kind: "ENTRY";
   /** Lowercase canonical UUID (normalized by the caller's schema). */
@@ -441,7 +453,7 @@ export function createEntryPurchaseRepository(pool: Pool) {
         [input.principalProfileRef],
       )
     )[0];
-    if (profile === undefined) throw new Error("Business Profile not found");
+    if (profile === undefined) throw new BusinessProfileNotFoundError();
 
     // 2-3. The claim goes after the Profile lock (DB-IDM-002). The savepoint lets a rejection take it back.
     await client.query(`SAVEPOINT ${SAVEPOINT}`);
