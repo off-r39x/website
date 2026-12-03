@@ -1163,11 +1163,11 @@ describe("TC-DB-FK-002-005 the Goods fulfillment foreign keys restrict deletes a
 
 // ---- TC-SEC-DB-001-005 --------------------------------------------------------------------------
 
-// PR-L1-2c0 (0011) and PR-L1-2e-0 (0013) grant these privileges to app_api_runtime; the expectation changes with the
-// grant, not with the implementation. The expected sets are the hand-written ones of
-// tests/harness/db/order-runtime-grants.ts (0011 + 0013) and purchase-runtime-grants.ts (0011), never read from the
-// live database. goods_handoffs stays closed to every runtime role.
-describe("TC-SEC-DB-001-005 app_api_runtime has the 0011 grants plus the 0013 column UPDATE on goods_sales_allocations (none on goods_order_items) and nothing else; the other runtime roles and PUBLIC have no privilege on the three Goods fulfillment tables (SEC-DB-001..003, real PostgreSQL 17)", () => {
+// PR-L1-2c0 (0011), PR-L1-2e-0 (0013) and PR-L1-2e-2a (0014) grant these privileges to app_api_runtime; the expectation
+// changes with the grant, not with the implementation. The expected sets are the hand-written ones of
+// tests/harness/db/order-runtime-grants.ts (0011 + 0013 + 0014) and purchase-runtime-grants.ts (0011), never read from
+// the live database. goods_handoffs stays closed to every runtime role.
+describe("TC-SEC-DB-001-005 app_api_runtime has the 0011 grants plus the 0013 column UPDATE on goods_sales_allocations and the 0014 column UPDATE (state, updated_at) on goods_order_items, and nothing else; the other runtime roles and PUBLIC have no privilege on the three Goods fulfillment tables (SEC-DB-001..003, real PostgreSQL 17)", () => {
   const tables = GOLDEN_TABLES.map((g) => ({
     table: g.table,
     columns: g.columns.map((column) => column[0]),
@@ -1179,7 +1179,7 @@ describe("TC-SEC-DB-001-005 app_api_runtime has the 0011 grants plus the 0013 co
     expect(await orderPrivilegeMismatches(admin, tables)).toEqual([]);
   });
 
-  it("TC-SEC-DB-001-005 the column ACLs hold only the app_api_runtime INSERT, 0013 UPDATE and 0013 SELECT columns of the plan, the table ACLs name app_migrator and the plan's SELECT grant only, and no role may use the two identity sequences", async () => {
+  it("TC-SEC-DB-001-005 the column ACLs hold only the app_api_runtime INSERT, 0013/0014 UPDATE and 0013 SELECT columns of the plan, the table ACLs name app_migrator and the plan's SELECT grant only, and no role may use the two identity sequences", async () => {
     expect(await columnAclEntries(admin, names)).toEqual(expectedOrderColumnAcl(names));
     for (const table of names) {
       const acl = await tableAcl(admin, table);

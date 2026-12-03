@@ -1,5 +1,5 @@
-// PR-L1-2e-0 test harness: the privileges migration 0013 adds for app_api_runtime (plan 20261201-l1-2e, "A. PR-L1-2e-0";
-// SEC-DB-001..003, SPEC-140 §38-§39, SPEC-180 §22.2, SPEC-100 §53, DB-ORD-001). Written by hand from the plan, never
+// PR-L1-2e-0 / PR-L1-2e-2a test harness: the privileges migrations 0013 and 0014 add for app_api_runtime (plan
+// 20261201-l1-2e, "A. PR-L1-2e-0", "B-6"; SEC-DB-001..003, SPEC-140 §38-§39, SPEC-180 §22.2, SPEC-100 §53, DB-ORD-001). Written by hand from the plan, never
 // read from the live database or from the migration, so a grant that is too wide or too narrow shows up as a
 // difference. No database connection of its own: callers pass a pg client.
 import { expect } from "vitest";
@@ -15,12 +15,44 @@ import {
   ungrantedProbeColumn,
 } from "./purchase-runtime-grants.ts";
 
-/** Column-level UPDATE added by 0013: the release transition only (order/allocation state and its time). */
-export const ORDER_API_UPDATE_COLUMNS: Readonly<Record<string, readonly string[]>> = {
+/** Column-level UPDATE added by 0013 alone: the release transition only (order/allocation state and its time). */
+export const ORDER_0013_UPDATE_COLUMNS: Readonly<Record<string, readonly string[]>> = {
   orders: ["state", "terminal_at", "updated_at"],
   entry_sales_allocations: ["state", "released_at"],
   goods_sales_allocations: ["state", "released_at"],
 };
+
+/**
+ * Column-level UPDATE of app_api_runtime once 0014 is applied (PR-L1-2e-2a, plan B-6, UCR-030-003): 0013 plus the Goods
+ * Order Item cancel (PENDING_PAYMENT -> CANCELED with the release; state and its time only).
+ */
+export const ORDER_API_UPDATE_COLUMNS: Readonly<Record<string, readonly string[]>> = {
+  ...ORDER_0013_UPDATE_COLUMNS,
+  goods_order_items: ["state", "updated_at"],
+};
+
+/** The Case table (app.consistency_review_cases): column privileges of 0012 and what 0014 adds (plan B-6, UCR-150-006). */
+export const CASE_TABLE = "consistency_review_cases";
+export const CASE_0012_SELECT_COLUMNS = [
+  "public_ref",
+  "dedupe_key",
+  "reason_code",
+  "auth_subject",
+  "resolved_at",
+] as const;
+export const CASE_0012_INSERT_COLUMNS = ["dedupe_key", "reason_code", "auth_subject"] as const;
+/** 0014: the epoch count by Order (REL-REC-019) and the Case of a counter shortage (REL-REC-018). */
+export const CASE_0014_SELECT_COLUMNS = ["order_id"] as const;
+export const CASE_0014_INSERT_COLUMNS = ["order_id", "details"] as const;
+/** SELECT / INSERT of app_api_runtime on the Case table once 0014 is applied. */
+export const CASE_API_SELECT_COLUMNS: readonly string[] = [
+  ...CASE_0012_SELECT_COLUMNS,
+  ...CASE_0014_SELECT_COLUMNS,
+];
+export const CASE_API_INSERT_COLUMNS: readonly string[] = [
+  ...CASE_0012_INSERT_COLUMNS,
+  ...CASE_0014_INSERT_COLUMNS,
+];
 
 /** Column-level SELECT added by 0013 on tables that had no privilege at all (no table-level SELECT). */
 export const ORDER_API_SELECT_COLUMNS: Readonly<Record<string, readonly string[]>> = {
@@ -42,10 +74,10 @@ export const ORDER_GRANT_TABLES = [
   "notification_requests",
 ] as const;
 
-/** Not granted in 0013 on purpose: the Goods Order Item transition waits for UCR-030-003 (plan U-3). */
-export const ORDER_API_UNGRANTED_UPDATE_TABLES = ["goods_order_items"] as const;
+/** Not granted by 0013 on purpose: the Goods Order Item transition waits for UCR-030-003 (plan U-3); 0014 grants it. */
+export const ORDER_0013_UNGRANTED_UPDATE_TABLES = ["goods_order_items"] as const;
 
-/** Columns UPDATE must be refused (42501) on the tables 0013 opens for UPDATE; the granted columns stay writable. */
+/** Columns UPDATE must be refused (42501) on the tables 0013 and 0014 open for UPDATE; the granted columns stay writable. */
 export const ORDER_API_UNGRANTED_UPDATE_COLUMNS: Readonly<Record<string, readonly string[]>> = {
   orders: [
     "public_ref",
@@ -72,6 +104,16 @@ export const ORDER_API_UNGRANTED_UPDATE_COLUMNS: Readonly<Record<string, readonl
     "quantity",
     "held_at",
     "committed_at",
+  ],
+  // 0014 grants state and updated_at only; every other column stays refused (identity, Order link, owner, Goods, created_at).
+  goods_order_items: [
+    "order_item_id",
+    "public_ref",
+    "order_id",
+    "order_purpose",
+    "customer_profile_id",
+    "goods_id",
+    "created_at",
   ],
 };
 
@@ -126,7 +168,7 @@ export async function liveUngrantedSelectColumns(
 export type UngrantedUpdateColumn = { column: string; assignment: string };
 
 /**
- * Every column of the three column-UPDATE tables (orders and the two Allocation tables) that 0013 does not grant for UPDATE,
+ * Every column of the four column-UPDATE tables (orders, the two Allocation tables and goods_order_items) that 0013/0014 do not grant for UPDATE,
  * read from the live catalog (pg_attribute live columns minus ORDER_API_UPDATE_COLUMNS), each with a statement body that
  * runs when written: identity and generated columns take `= DEFAULT` (a self-assignment is refused with 428C9 before it is
  * a privilege case), every other column `= "col"`. The privilege check precedes execution, so `WHERE false` still gives 42501.
@@ -270,7 +312,7 @@ export async function orderPrivilegeMismatches(
   return mismatches;
 }
 
-/** The column ACL the plan expects on the given tables: 0011 INSERT + 0013 UPDATE and SELECT, none grantable. */
+/** The column ACL the plan expects on the given tables: 0011 INSERT + 0013/0014 UPDATE + 0013 SELECT, none grantable. */
 export function expectedOrderColumnAcl(tables: readonly string[]): string[] {
   const entries: string[] = [];
   for (const table of tables)
