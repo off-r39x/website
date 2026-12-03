@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-050
 title: Page and Screen Specification
-version: 2.2.0
+version: 2.3.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -1333,7 +1333,7 @@ Entry QRと同じPage title、同じ権利名称、同じ補助説明だけに�
 - Goods名称
 - 数量
 - Goods Order Item State: `PENDING_PAYMENT` / `FULFILLABLE` / `CANCELED`
-- Goods Handoff State: `PENDING` / `COMPLETED` / `VOID`
+- Goods Handoff State: `PENDING` / `COMPLETED` / `VOID`（Handoffを持たないItemでは無し。Handoffは確定時に作られる）
 - 対応Order State要約
 
 **Display rule**
@@ -1341,7 +1341,7 @@ Entry QRと同じPage title、同じ権利名称、同じ補助説明だけに�
 - `PENDING_PAYMENT`: 「支払未確定・受け取り不可」。
 - `FULFILLABLE` + Handoff `PENDING`: 「会場受け取り待ち」。
 - Handoff `COMPLETED`: 「受け渡し済み」。
-- Item `CANCELED` / Handoff `VOID`: 「取消済み・受け取り不可」。
+- Item `CANCELED`（Handoff `VOID`、または支払前に注文が終了してHandoffが無い場合）/ Handoff `VOID`: 「取消済み・受け取り不可」。
 
 **Trace:** `FR-GDS-012〜015`, `FR-MYP-009`, `BR-GDS-004〜013`, `DI-030-006`, `DI-030-010`, `DI-030-012`, `UF-GDS-002`, `UF-MYP-001`, `INV-010-07`, `INV-010-08`, `INV-010-10`.
 
@@ -1372,6 +1372,7 @@ Entry QRと同じPage title、同じ権利名称、同じ補助説明だけに�
 | `FULFILLABLE` + `PENDING` | 会場受け取り可能 / 未受け渡し |
 | `FULFILLABLE` + `COMPLETED` | 受け渡し済み。二回目受け取り不可 |
 | `CANCELED` + `VOID` | 取消済み。受け取り不可 |
+| `CANCELED`（Handoffなし。支払前に注文が終了した場合。`SPEC-030` §16.3） | 取消済み。受け取り不可 |
 
 `COMPLETED` を通常操作で `PENDING` に戻すActionを一般利用者へ提供しない。
 
@@ -1840,6 +1841,8 @@ SPEC-050では以下だけをCanonicalに定義する。
 ## 35. 上流仕様変更要求
 
 他仕様書への新規Upstream Change Requestはない。上流の `FR-CRT-012` への要求は `UCR-020-001` として `SPEC-020` §22 に記録し、`SPEC-020 v2.1.0` で本文へ取り込んだ。
+
+`SPEC-030` `UCR-030-003`（支払前に終端したOrderのGoods Order Itemを `CANCELED` にし、Handoffを作らない）を、v2.3.0で §18.11（Handoffを持たないItem、取消済みの表示）と §18.12（`CANCELED` でHandoffなしの行）へ反映した。要求・理由・検討した別案は `SPEC-030` §28 に記録した。
 
 本書内の記述の不整合と不足を解消する次の要求を本文へ取り込んだ（`UCR-050-001` / `UCR-050-002` は v2.1.1、`UCR-050-003` は v2.2.0）。現在の契約は本文を正とし、以下の記録を別の契約として実装しない。
 
