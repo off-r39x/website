@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-110
 title: API Specification
-version: 2.18.0
+version: 2.19.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -820,6 +820,7 @@ Karaokeの購入を開始するOperation（`API-PUR-KRK-001`）が、当該relea
 - **Purpose:** Entryだけなら `ENTRY_TICKET_PURCHASE`、Goodsだけなら `GOODS_PURCHASE`、双方なら `ENTRY_GOODS_PURCHASE`。全Itemを単一Order／単一Checkoutへ束ねる。
 - **DB:** `SPEC-100` §§47〜49のProfile→全Offering昇順→全Inventory昇順でlockし、全HELD Allocation・Order・明細・Goods履行拡張・counterを1 Transactionで作成する。1件でも不成立ならOrderを作らず部分確保も残さない。
 - **Business conflict:** rollback後に `409 STATE_CONFLICT`、`error.details = { item_failures: [{ kind, target_ref, reasons }] }`。`reasons` は `API-PUR-ELG-001` と同じ有限集合。不成立と確認できた全Itemを識別し、非公開／不存在を区別しない。判定不能なDB障害は503であり、在庫0や競合に変換しない。
+- **Currency（`UCR-030-002`）:** §18.1 のreplay・`409 IDEMPOTENCY_KEY_REUSED`、§52 の既存Orderへの収束に当たらず、transaction Aでlock後に読めたItem（Entry Ticket Offering、Goods）の `currency` が2種類以上ある場合（`SPEC-030` `BR-SAL-009` に反する状態）は、他のItemの販売条件の判定の結果にかかわらず、Order・Allocation・明細・Goods履行拡張を作らず、数量counterを更新せずにrollbackし、`500 INTERNAL_ERROR`（`details: null`）とする。replay記録（§18.1）も残らない（`API-IDM-004`）。`409 STATE_CONFLICT`・`item_failures`・新しいreasonに変換せず、通貨ごとに別のOrderへ分けない。購入開始の事前確認（`SPEC-140` `SEC-ABU-029`）は `API-PUR-ELG-001` と同じ判定で `currency` を見ないため、段階3の扱いは既存の規則（§24.1）のとおりとする。すなわち、事前確認で全Itemが購入可能と判定された場合は段階3を評価し、上限到達の `429`・判定不能の `503`（上の「Rate limit」、§24.1）で終わればtransaction Aへ進まず、本項に当たらない。段階3を通過した場合だけ、counterが記録された後にtransaction Aで本項の `500` となり、counterは記録済みのままとなる。事前確認で購入不可のItemがあった場合は、段階3を評価・記録せずにtransaction Aへ進み、本項に当たれば `409` の `item_failures` ではなく本項の `500` となる。存在しない参照（lock後に読めなかったItem）は比べる対象に含めない。読めたItemの `currency` が1種類以下（読めたItemが0件の場合を含む）なら本項に当たらず、不存在を含む販売条件の判定は上のBusiness conflictのとおり `409 STATE_CONFLICT` の `item_failures` とする。単一Itemの互換経路（`API-PUR-ENTRY-001`、`API-PUR-GDS-001`）では生じない。
 - **Checkout / Response:** DB commit後だけ§29のCheckout orchestrationを行う。新規作成201、同一試行のreplay200、dataは `{ order_ref, purpose, state, checkout }` で既存purchase成功契約に従う。Checkoutだけが失敗した場合も追跡可能な同じOrderを保持し、§29の失敗契約で返す。Cartを除去してよいのはOrder作成が安全に確認できた場合だけ。
 - **Idempotency:** §18のprincipal／Operation／Idempotency-Keyとnormalized request hashを使う。同一keyの異なる内容は409。response loss後は同じOrder／Allocation／Checkoutへ収束させ、新Orderを作らない。
 - **Confirmation / release:** 複合Orderは `SPEC-070 PAY-CFM-012〜014` と `SPEC-100 DB-TXN-005` に従い全Itemを一括確定／一括解放。部分権利を通常成功としない。
@@ -1718,6 +1719,7 @@ Capability `goods_inventory.manage`。Goods Inventory mutationはcurrent counter
 - **Body allowlist:** `name`, `description`, `unit_amount`, `currency`, `sales_starts_at`, `sales_ends_at`, `sale_control_state`（`ENABLED|SUSPENDED`）, `purchase_limit`, `expected_updated_at`（optional）。
 - **Forbidden:** Inventory counter（`saleable_capacity` / `held_quantity` / `committed_quantity`）を同PATCHへ混在させない。Inventory変更は`API-ADM-GDS-005`を使用する。
 - **DB:** Goods row `FOR UPDATE`; conditional update; `sales_starts_at < sales_ends_at` CHECK fallback。
+- **Currency（`UCR-030-002`）:** Bodyに `currency` があり、その値が当該Eventの他の販売設定（対象の行を除くEntry Ticket Offering、Karaoke Sales Configuration、Goods）のいずれの `currency` とも一致しない場合は、`422 DOMAIN_RULE_VIOLATION` とし、どのfieldも変更しない（`SPEC-030` `BR-SAL-009`）。他の販売設定の `currency` が揃っていれば、それと異なる値への変更を拒否する。他の販売設定に `currency` が2種類以上ある（規則に反した混在。`SPEC-030` §28 `UCR-030-002`）場合は、そのいずれかと同じ値への変更を受け付け、販売設定を1件ずつ同じ `currency` へ揃えて回復できるようにする。他の販売設定は、対象の行を `FOR UPDATE` した同じtransactionで読む。他の販売設定がなければ、`currency` の値を他と比べない。Bodyに `currency` がない変更では本検証を行わない。
 - **Conflicts:** `409 STATE_CONFLICT` / `422 DOMAIN_RULE_VIOLATION`。
 - **Effect:** 新規purchase判定へ反映し、既存Order Item price snapshotへ遡及しない（`BR-SAL-002`）。
 - **Response 200:** updated Goods（`API-ADM-GDS-003`と同形）。
@@ -1822,6 +1824,7 @@ Capability `entry_sales.manage`（`SPEC-060 AR-ROLE-016〜018`）。通常Admini
 - **Zod:** strict object。`held_quantity` / `committed_quantity` / Internal ID / Event ID / Client price authorityを受け取らない。`sales_starts_at < sales_ends_at`、`checkin_opens_at < checkin_closes_at`（both non-null）。
 - **Preconditions / conflicts:** `sales_capacity >= held_quantity + committed_quantity` をserver-sideで再評価。違反は`422 DOMAIN_RULE_VIOLATION`。concurrent updateは`409 STATE_CONFLICT`。`BR-SAL-008`を維持。
 - **DB:** Offering row `FOR UPDATE`; counter / current period再評価; conditional update; `held + committed <= sales_capacity` CHECK fallback。
+- **Currency（`UCR-030-002`）:** Bodyに `currency` があり、その値が当該Eventの他の販売設定（対象の行を除くEntry Ticket Offering、Karaoke Sales Configuration、Goods）のいずれの `currency` とも一致しない場合は、`422 DOMAIN_RULE_VIOLATION` とし、どのfieldも変更しない（`SPEC-030` `BR-SAL-009`）。他の販売設定の `currency` が揃っていれば、それと異なる値への変更を拒否する。他の販売設定に `currency` が2種類以上ある（規則に反した混在。`SPEC-030` §28 `UCR-030-002`）場合は、そのいずれかと同じ値への変更を受け付け、販売設定を1件ずつ同じ `currency` へ揃えて回復できるようにする。他の販売設定は、対象の行を `FOR UPDATE` した同じtransactionで読む。他の販売設定がなければ、`currency` の値を他と比べない。Bodyに `currency` がない変更では本検証を行わない。
 - **Effect:** 新規purchase判定へ反映。既存Order Item snapshotを遡及変更しない（`BR-SAL-002`）。
 - **Transaction:** single DB transaction。External callなし。
 - **Response 200:** updated Offering（`API-ADM-ENT-SALES-002`と同形、read-only counterを含む）。
@@ -1858,6 +1861,7 @@ Capability `karaoke_sales.manage`（`SPEC-060 AR-ROLE-016〜018`）。`karaoke_s
 - **Preconditions:** `sales_starts_at < sales_ends_at`。current Slot / Hold / Reservation / Ticket / Order snapshotを暗黙変更しない。
 - **Conflicts:** `409 STATE_CONFLICT` / `422 DOMAIN_RULE_VIOLATION`。
 - **DB:** Sales Configuration row `FOR UPDATE`; conditional update。
+- **Currency（`UCR-030-002`）:** Bodyに `currency` があり、その値が当該Eventの他の販売設定（対象の行を除くEntry Ticket Offering、Karaoke Sales Configuration、Goods）のいずれの `currency` とも一致しない場合は、`422 DOMAIN_RULE_VIOLATION` とし、どのfieldも変更しない（`SPEC-030` `BR-SAL-009`）。他の販売設定の `currency` が揃っていれば、それと異なる値への変更を拒否する。他の販売設定に `currency` が2種類以上ある（規則に反した混在。`SPEC-030` §28 `UCR-030-002`）場合は、そのいずれかと同じ値への変更を受け付け、販売設定を1件ずつ同じ `currency` へ揃えて回復できるようにする。他の販売設定は、対象の行を `FOR UPDATE` した同じtransactionで読む。他の販売設定がなければ、`currency` の値を他と比べない。Bodyに `currency` がない変更では本検証を行わない。
 - **Effect:** 新規availability / purchase startへ反映。標準15 + 5 cycleをAdmin UIから変更しない。
 - **Response 200:** updated Sales Configuration（`API-ADM-KRK-SALES-002`と同形、15 / 5 read-onlyを含む）。
 - **Audit:** sales_configuration ref、changed field names、result。
@@ -2589,9 +2593,10 @@ resolveConsistencyReviewCase()
 52. `API-PUB-010`・`011` は §26.2 のとおり返す。Publication Stateを持たないGoodsは当該Eventの全件を返し、`SUSPENDED`・販売期間外・在庫0のGoodsも販売状態（`availability` と `unavailable_reason`）で表す。Goodsの購入Operationがroute registryにないreleaseでは、販売期間内のGoodsを `ENABLED` でも `SALES_STOPPED` とする（販売開始前は `SALES_NOT_STARTED`、販売終了後は `SALES_CLOSED` が `API-PUB-GDS-003` の判定順で先に当てはまる）。counter・残数・`sale_control_state` は返さない。Eventが0件のとき一覧は `items: []`、詳細は `404`、2件以上なら `500`。存在しないGoodsの詳細は `404`、canonical UUIDでない `goods_ref` は照会前に `400`。Goods Inventory行の欠落とschemaを満たさない行は `503 TEMPORARY_UNAVAILABLE`、DB障害は `503 DATABASE_TEMPORARY_FAILURE` であり、空成功に偽装しない。
 53. `API-PUR-ENTRY-001` の不成立は、Conflictの対応（`UCR-110-016`）のとおり、reasonsの先頭に対応する1つのcodeと `details: null` で返す（`NOT_PUBLIC_OR_NOT_FOUND` は `404`、`SALES_NOT_STARTED`・`SALES_STOPPED` は `409 STATE_CONFLICT`、`SALES_CLOSED` は `410`、`SOLD_OUT`・`INSUFFICIENT_QUANTITY` は `409 SOLD_OUT`、`PURCHASE_LIMIT_EXCEEDED` は `409 PURCHASE_LIMIT_EXCEEDED`）。どの不成立でもOrder・Allocation・Order Item・replay記録を作らず、Offeringのcounter（`held_quantity`・`committed_quantity`）を変更せず、`item_failures` を返さない。段階3のcounterは `SPEC-140` `SEC-ABU-029` (4) のとおりである。`quantity` が `2147483647` を超える要求はZodで `400 VALIDATION_FAILED` とし、段階3を評価も記録もしない。
 54. SQLSTATE `57014`（statement timeout）は §50 のとおり扱う。明示的なtransactionで `COMMIT` より前の文の `57014` は未commitとして `ROLLBACK` し、その書込み（replay記録を含む）を残さない。`COMMIT` への `57014` はcommitの成否不明（§51）とし、未commitと断定しない。その再判定は、記録を作るOperationでは同じ `Idempotency-Key` と記録、Check-inなど記録を作らないOperationでは §52 の既存の照合契約による。Operationを完了できない `57014` は、読取りのOperationでもtransactionの中でも `503 DATABASE_TEMPORARY_FAILURE`（retryable）とし、空の一覧、`404`、在庫0、不成立、`500` に変換しない。ただし部分障害の定め（§31 `notification_summary: null`）とWebhookの結果の表（§32.2）を優先する。Honoは自動retryしない（`UCR-110-017`）。
-55. `API-ORD-001` と `API-ORD-003` は §31 の形で返す。一覧は `limit` と `cursor` 以外のqueryを `400` とし、cursorを本人のBusiness Profileに結び付け、別のProfileのcursorを `400 VALIDATION_FAILED` とする。`outcome` は §31 の対応で導き、`receipt` は支払完了済みのPayment BindingにReceipt URLがある `CONFIRMED` のOrderだけ、`entitlements` は `CONFIRMED` のOrderだけが値を持つ。Internal ID・Stripe ID・宛先を返さない（`UCR-110-019`）。
-56. `API-ORD-002`（Entry・Goods・複合）は §30 の表のとおり判定する。`PREPARED` はCheckout Attemptが0件か全件 `FAILED` の場合だけProviderを呼ばずに取り消し、それ以外の `PREPARED` とProviderの結果不明は `424 STRIPE_TEMPORARY_FAILURE`、成功Paymentとlock後の前提の変化は `409 STATE_CONFLICT` とし、いずれもOrder・資源を変えず、`REVIEW_REQUIRED` にしない。同じkeyで別の要求の有効な記録があれば、状態別の判定より先に `409 IDEMPOTENCY_KEY_REUSED` とする（§30 手順1）。記録（§18.1）は §30 の手順に従う。`PREPARED` の `424` と、手順1で判定が決まる終端Stateの `409` は記録を作らない。`AWAITING_PAYMENT` で手順2の後に決まる `424`・`409`（Providerの結果不明、成功Payment、lock後の前提の変化）は、手順2で確定した記録を残し、同じkeyの再送はreplayとしてその時点の状態から判定し直す。Provider呼出しはDB transactionの外で行う。`AWAITING_PAYMENT` のOrderでは、Provider呼出しの前に記録だけを書く最小のtransactionで記録を確定し、同じkeyの別の要求（別のOrderを含む。同時要求を含む）はActive Checkoutを失効させずに `409 IDEMPOTENCY_KEY_REUSED` とする。成功は初回・replayとも `200` で、`data` は `API-ORD-001` のitemの形とする（`UCR-110-020`）。
-57. `API-ORD-002` の解放でcounterが不足した場合は、Order・Allocation・counter・Goods Order Itemを変えず、Caseをcommitしてから `409 CONSISTENCY_REVIEW_REQUIRED`（`details: null`）を返し、解放のtransactionでは記録を書かない（§30の手順2で確定した記録は残る。`SPEC-150` `REL-REC-018`、`UCR-150-006`）。
+55. 当該Eventの販売設定の `currency` は1種類とする（`SPEC-030` `BR-SAL-009`）。`API-ADM-ENT-SALES-003`・`API-ADM-GDS-004`・`API-ADM-KRK-SALES-003` は、他の販売設定のいずれの `currency` とも一致しない `currency` への変更を `422 DOMAIN_RULE_VIOLATION` で拒否する（混在した状態では、既にある `currency` へ揃える変更を受け付ける）。`API-PUR-CART-001` は、lock後に読めたItemの `currency` が2種類以上あれば単一Orderへ束ねず、Order・Allocation・replay記録を残さずに `500 INTERNAL_ERROR` とする（`UCR-030-002`）。
+56. `API-ORD-001` と `API-ORD-003` は §31 の形で返す。一覧は `limit` と `cursor` 以外のqueryを `400` とし、cursorを本人のBusiness Profileに結び付け、別のProfileのcursorを `400 VALIDATION_FAILED` とする。`outcome` は §31 の対応で導き、`receipt` は支払完了済みのPayment BindingにReceipt URLがある `CONFIRMED` のOrderだけ、`entitlements` は `CONFIRMED` のOrderだけが値を持つ。Internal ID・Stripe ID・宛先を返さない（`UCR-110-019`）。
+57. `API-ORD-002`（Entry・Goods・複合）は §30 の表のとおり判定する。`PREPARED` はCheckout Attemptが0件か全件 `FAILED` の場合だけProviderを呼ばずに取り消し、それ以外の `PREPARED` とProviderの結果不明は `424 STRIPE_TEMPORARY_FAILURE`、成功Paymentとlock後の前提の変化は `409 STATE_CONFLICT` とし、いずれもOrder・資源を変えず、`REVIEW_REQUIRED` にしない。同じkeyで別の要求の有効な記録があれば、状態別の判定より先に `409 IDEMPOTENCY_KEY_REUSED` とする（§30 手順1）。記録（§18.1）は §30 の手順に従う。`PREPARED` の `424` と、手順1で判定が決まる終端Stateの `409` は記録を作らない。`AWAITING_PAYMENT` で手順2の後に決まる `424`・`409`（Providerの結果不明、成功Payment、lock後の前提の変化）は、手順2で確定した記録を残し、同じkeyの再送はreplayとしてその時点の状態から判定し直す。Provider呼出しはDB transactionの外で行う。`AWAITING_PAYMENT` のOrderでは、Provider呼出しの前に記録だけを書く最小のtransactionで記録を確定し、同じkeyの別の要求（別のOrderを含む。同時要求を含む）はActive Checkoutを失効させずに `409 IDEMPOTENCY_KEY_REUSED` とする。成功は初回・replayとも `200` で、`data` は `API-ORD-001` のitemの形とする（`UCR-110-020`）。
+58. `API-ORD-002` の解放でcounterが不足した場合は、Order・Allocation・counter・Goods Order Itemを変えず、Caseをcommitしてから `409 CONSISTENCY_REVIEW_REQUIRED`（`details: null`）を返し、解放のtransactionでは記録を書かない（§30の手順2で確定した記録は残る。`SPEC-150` `REL-REC-018`、`UCR-150-006`）。
 
 ---
 
@@ -2869,9 +2874,18 @@ retry count / backoff / queue / operator RunbookはSPEC-150。本書§48.5はSPE
 - 影響を受ける可能性がある仕様書: SPEC-150（§9、`REL-DB-010`、Acceptance 55。同じ変更で改めた）、SPEC-170（`TST-DB-*` の「5秒normal `statement_timeout` contractに対するapplication mapping」と「COMMIT acknowledgement loss」の期待値に、本改訂の `503` と `COMMIT` への `57014` が加わる。本文の変更は不要で、Test Case IDは実装のWork Planが割り当てる）、SPEC-120（`EML-NTF-003` の `notification_summary` の部分障害は §31 のとおりで変更不要）、SPEC-160（`OBS-DB-003` と Acceptance 42 のとおりstatement timeoutを別に観測する。変更不要）、SPEC-190（`DEV-DB-007` の自動retryの対象は変わらない。変更不要）、SPEC-200（`ACC-DB-007` の範囲。変更不要）、SPEC-100（変更不要）。
 - **残作業:** 実装は後続のPull Requestで行う。`packages/db/src/errors.ts` の `isDatabaseTemporaryFailure` に `statement_timeout` を含め（`errorFromException` とrepositoryの `unavailable` の判定が同じ述語を使う）、`packages/db/src/transaction.ts` の `commitAcknowledgementUnknown` が `COMMIT` への `57014` をcommitの成否不明（`commit_unknown`）として扱うようにし、`apps/api/src/api/routes/self-orders.ts` と `API-PUR-ENTRY-001` の事前確認にある `57014` の個別の変換を共通の分類へ寄せ、`respond.ts` のコメントを改め、`COMMIT` より前の文と `COMMIT` への `57014` の応答を検証するtestを追加する。
 
+### UCR-030-002 — INCORPORATED
+
+`SPEC-030` が記録した販売設定の通貨の単一化（`UCR-030-002`、`SPEC-030` §28。プロジェクト所有者の決定、2026-12-01）のうち、本書が所有する部分を本改訂（v2.18.0）で反映した。現在の契約は本文を正とする。
+
+- `API-ADM-ENT-SALES-003`、`API-ADM-GDS-004`、`API-ADM-KRK-SALES-003`: Bodyの `currency` が当該Eventの他の販売設定のいずれの `currency` とも一致しない変更を、既存の `422 DOMAIN_RULE_VIOLATION` で拒否する。混在した状態では、既にある `currency` へ揃える変更を受け付ける。`409 STATE_CONFLICT` は、既存の使い分け（同時更新・状態の前提の不一致）のまま使わない。
+- `API-PUR-CART-001`: lock後に読めたItemの `currency` が2種類以上ある場合は（存在しない参照は比べる対象に含めない）、販売条件の判定の結果にかかわらず、既存の `500 INTERNAL_ERROR` でfail closedとし、Order・Allocation・数量counterの更新・replay記録を残さない。`API-PUR-ELG-001` のreason、`409` の `item_failures` には加えない。
+- §61 Acceptance 55。
+- 新しいerror code・reason・state・Capability・Operation・DB列は追加していない。`API-PUR-ENTRY-001`・`API-PUR-GDS-001`・`API-PUR-ELG-001` の本文は変更しない。
+
 ### UCR-110-019 — INCORPORATED
 
-- **Status:** `INCORPORATED`。本改訂（v2.18.0）で §31 `API-ORD-001`・`API-ORD-003` と §61 Acceptance 55へ反映した（プロジェクト所有者の決定、2026-12-02。`SPEC-000` §8）。新しいerror code・state・Capability・Operation・DB列は追加していない。現在の契約は本文を正とし、以下の要求はその経緯の記録である。
+- **Status:** `INCORPORATED`。本改訂（v2.19.0）で §31 `API-ORD-001`・`API-ORD-003` と §61 Acceptance 56へ反映した（プロジェクト所有者の決定、2026-12-02。`SPEC-000` §8）。新しいerror code・state・Capability・Operation・DB列は追加していない。現在の契約は本文を正とし、以下の要求はその経緯の記録である。
 - 対象: SPEC-110 §31（`API-ORD-001`、`API-ORD-003`）、§61。§12、`API-QRY-005`、§24、`SPEC-120` §7.2 の本文は変更しない。
 - 現在の仕様（改訂前）: `API-ORD-001` はCapabilityとProfile relationのquery条件だけを定め、itemの形、query parameter、cursorと本人の結び付きを定めていなかった。`API-ORD-003` はJSONのtop-levelの項目だけを示し、`items` の要素の形、`outcome` の導き方、`receipt` と `entitlements` を埋める条件を定めていなかった。`SPEC-050` §16.2・§18.4 はKaraokeの明細にSlotの日時を、§16.4 の「もう一度購入する」はItemの参照と数量を求めていた。
 - 要求する変更: 一覧のitemを `{order_ref, purpose, state, outcome, created_at, total, items: [{kind, name, quantity}]}` とし、queryを `limit` と `cursor` だけにし、cursorを本人のBusiness Profileに結び付ける。詳細は一覧のitemの `items` を `{line_no, kind, target_ref, name, quantity, unit_price, subtotal, slot}` の明細に置き換え、`notification_summary`・`receipt`・`entitlements` を加える。`outcome` の対応、`receipt`（`CONFIRMED` で支払完了済みのPayment BindingにReceipt URLがある場合だけ）と `entitlements`（`CONFIRMED` の場合だけ）の条件を本文のとおり定める。
@@ -2883,7 +2897,7 @@ retry count / backoff / queue / operator RunbookはSPEC-150。本書§48.5はSPE
 
 ### UCR-110-020 — INCORPORATED
 
-- **Status:** `INCORPORATED`。本改訂（v2.18.0）で §30 `API-ORD-002` と §61 Acceptance 56へ反映した（プロジェクト所有者の決定、2026-12-02。`SPEC-000` §8）。Pull Request #133 のレビューを受けて、状態別の判定の前に既存の記録を読んで判定する手順（§30 手順1）、Provider operationの前に記録を確定する手順（§30 手順2）を加え、Acceptance 46に記録だけを書く最小のtransactionの例外を明記し、§18.1 `API-IDM-004` と `SPEC-100` §43.1 `DB-IDM-002`・§48 にその位置を定めた（`SPEC-100` v2.7.0）。`SPEC-070` §27 に `API-ORD-002` への参照を加えた（`SPEC-070` v2.1.0）。新しいerror code・state・Capability・Operation・DB列は追加していない。現在の契約は本文を正とし、以下の要求はその経緯の記録である。
+- **Status:** `INCORPORATED`。本改訂（v2.19.0）で §30 `API-ORD-002` と §61 Acceptance 57へ反映した（プロジェクト所有者の決定、2026-12-02。`SPEC-000` §8）。Pull Request #133 のレビューを受けて、状態別の判定の前に既存の記録を読んで判定する手順（§30 手順1）、Provider operationの前に記録を確定する手順（§30 手順2）を加え、Acceptance 46に記録だけを書く最小のtransactionの例外を明記し、§18.1 `API-IDM-004` と `SPEC-100` §43.1 `DB-IDM-002`・§48 にその位置を定めた（`SPEC-100` v2.8.0）。`SPEC-070` §27 に `API-ORD-002` への参照を加えた（`SPEC-070` v2.1.0）。新しいerror code・state・Capability・Operation・DB列は追加していない。現在の契約は本文を正とし、以下の要求はその経緯の記録である。
 - 対象: SPEC-110 §30（`API-ORD-002`）、§18.1 `API-IDM-004`、§61。`SPEC-100` §43.1 `DB-IDM-002`・§48。`SPEC-070` §27・`PAY-FLR-002`、`SPEC-150` §21.2・§42 の本文は変更しない（`SPEC-070` §27 は参照の追加だけ）。
 - 現在の仕様（改訂前）: `API-ORD-002` は、Preconditionを `PREPARED` / `AWAITING_PAYMENT`、「authoritative payment success不明時はblind cancelしない」とだけ定め、Capability、`PREPARED` でCheckout Attemptの結果が未確定の場合、Providerの照会・失効が失敗または結果不明の場合、成功Paymentがあった場合、lockの後に前提が変わった場合、他の終端Stateの場合の応答と、成功時の `data` の形を定めていなかった。
 - 要求する変更: Entry・Goods・複合のOrderについて、本文の表のとおり判定する。`PREPARED` はAttemptが0件か全件 `FAILED` の場合だけProviderを呼ばずに取り消し、それ以外は `424 STRIPE_TEMPORARY_FAILURE` とする。`AWAITING_PAYMENT` は成功Paymentがなく支払可能性が終わったことをProviderで確認できた場合だけ取り消し、成功Paymentは `409 STATE_CONFLICT`、Providerの結果不明は `424` とし、`REVIEW_REQUIRED` にせず資源を解放しない。lockの後の読み直しで前提が変わっていれば `409 STATE_CONFLICT` とする。成功は初回・replayとも `200` で、`data` は `API-ORD-001` のitemの形とする。Capabilityは `orders.self.read` とする。`AWAITING_PAYMENT` のOrderでProvider operationを行う前に、記録だけを書く最小のtransactionで記録を確定し、同じkeyの別の要求と同時要求をProvider operationの前に判定・直列化する。
@@ -2895,4 +2909,4 @@ retry count / backoff / queue / operator RunbookはSPEC-150。本書§48.5はSPE
 
 ### UCR-150-006 — INCORPORATED（SPEC-150起票）
 
-- **Status:** `INCORPORATED`（本改訂 v2.18.0）。§30 `API-ORD-002` の `409 CONSISTENCY_REVIEW_REQUIRED`、§48.3.8 の `reason_category` への `ENT_OFFERING_COUNTER_INCONSISTENT` の追加、§61 Acceptance 57へ反映した。要求・理由・検討した別案は `SPEC-150` §67 `UCR-150-006` に記録した。
+- **Status:** `INCORPORATED`（本改訂 v2.19.0）。§30 `API-ORD-002` の `409 CONSISTENCY_REVIEW_REQUIRED`、§48.3.8 の `reason_category` への `ENT_OFFERING_COUNTER_INCONSISTENT` の追加、§61 Acceptance 58へ反映した。要求・理由・検討した別案は `SPEC-150` §67 `UCR-150-006` に記録した。
