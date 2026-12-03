@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-030
 title: Domain Model and Business Rules
-version: 2.2.0
+version: 2.3.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -219,6 +219,8 @@ erDiagram
 浮動小数点を金額のCanonical表現として使用してはならない。
 
 購入開始後のOrder / Order Itemは、購入開始時点でServer-sideから決定した価格と通貨のSnapshotを保持し、後から販売設定が変更されても既存Orderの金額を暗黙に書き換えない。
+
+当該Eventに属する販売設定（§10のEntry Ticket Offering、Karaoke Sales Configuration、Goods）の価格の `currency` は1種類とする（`BR-SAL-009`）。どの通貨を使うかは販売設定の値であり、本書は特定の通貨に固定しない。
 
 ### 7.2 Quantity
 
@@ -461,6 +463,7 @@ sale_available =
 | BR-SAL-006 | Purchase Limit判定では確定済み数量と同一Profileの有効な一時確保数量を合算し、並行Requestで上限を回避できないようにする。 | FR-TKT-026, FR-KRK-007, FR-GDS-004, FR-XFN-026 | INV-010-10 |
 | BR-SAL-007 | retryによって同一Order / 同一Allocationを再評価する場合、同じ確保数量を新規確保として二重計数してはならない。 | FR-TKT-026, FR-XFN-012 | INV-010-10 |
 | BR-SAL-008 | AdministratorがEntry販売数量上限またはGoods販売可能在庫を変更する場合、既存の有効確保数量 + 確定販売数量を下回る値へ通常更新してはならない。既存権利を暗黙に失効させる在庫・容量変更は禁止する。 | FR-ADM-014, FR-ADM-016, FR-ADM-020, FR-XFN-023 | INV-010-01, INV-010-07 |
+| BR-SAL-009 | 当該Event（`SPEC-100` `DB-SEED-001` により高々1件）に属するEntry Ticket Offering、Karaoke Sales Configuration、Goodsの価格 `Money` の `currency` は、すべて同一でなければならない。販売設定の変更は、当該Eventの他の販売設定のいずれの `currency` とも一致しない `currency` への変更を拒否し（`SPEC-110` `API-ADM-ENT-SALES-003`・`API-ADM-KRK-SALES-003`・`API-ADM-GDS-004`）、初期データの投入は、既存の販売設定と異なる `currency` を持つ販売設定を作ってはならず、その要求を拒否する（`SPEC-100` `DB-SEED-003`）。これにより、`currency` が揃った状態から混在を作らず、混在した状態では既にある `currency` へ揃える変更だけを受け付ける。本Ruleに反して `currency` の異なる販売設定が存在する場合も、それらのItemを1つのOrderへ束ねてはならず、Orderを作らずに購入開始を失敗させる（`SPEC-070` `PAY-ORD-006`、`SPEC-110` `API-PUR-CART-001`）。 | FR-ADM-014〜016, FR-CRT-007 | INV-010-09 |
 
 ## 11. Order / Order Item Domain
 
@@ -1476,12 +1479,13 @@ SPEC-070の `PAY-ORD-004` と `PAY-CFM-012〜014` は同じ4値Purpose／複合�
 32. 複合Orderの支払前確保、確定、解放が全て成立するか何も成立しないRule（All-or-Nothing）がある。
 33. CartがDomain Entityではなく、販売確保を行わず、金額・在庫を権威値にしないRuleがある。
 34. Sponsor Logoが公開状態を持ち、`PUBLISHED` だけが公開対象になる。
+35. 当該Eventに属する全販売設定の `currency` が同一であるRule（`BR-SAL-009`）があり、販売設定の変更と初期データの投入がこれに反する状態を作らず、`currency` の異なるItemを1つのOrderへ束ねない。
 
 ## 28. 上流仕様変更要求
 
-他仕様書への新規Upstream Change Requestはない。
+他仕様書への未反映のUpstream Change Requestはない。
 
-本書の規則の不足を解消する次の要求を、本改訂（v2.2.0）で本文へ取り込んだ。現在の契約は本文を正とし、以下の記録を別の契約として実装しない。
+本書の規則の不足を解消する次の要求を、本文へ取り込んだ（`UCR-030-001` はv2.2.0、`UCR-030-002` はv2.3.0）。現在の契約は本文を正とし、以下の記録を別の契約として実装しない。
 
 ### UCR-030-001 — INCORPORATED
 
@@ -1494,3 +1498,21 @@ SPEC-070の `PAY-ORD-004` と `PAY-CFM-012〜014` は同じ4値Purpose／複合�
 - 影響を受ける可能性がある仕様書: SPEC-050, SPEC-100, SPEC-110, SPEC-140, SPEC-170, SPEC-200
 - **本書側反映:** §9.2。
 - **残作業:** なし。`SPEC-110 v2.7.0` の `API-AUTH-004`、`SPEC-170 v2.7.0` の `TC-API-007-001` と §78、`SPEC-200 v3.2.0` の `ACC-BIZ-029`、`SPEC-100 v2.4.1` の §14.1の説明文へ反映した。`SPEC-140` `SEC-API-029` と `SPEC-050` `PG-MYP-002` は §9.2 を参照しており、確認の結果、変更を要しない（Webの入力補助は権威検証ではなく、`PG-MYP-002` の長さの権威検証はAPIである）。不正なUTF-8 byte列を含むJSON bodyの扱いはAPI全体の契約であり、本UCRの範囲外である。
+
+### UCR-030-002 — INCORPORATED
+
+- **Status:** `INCORPORATED`（`SPEC-030 v2.3.0`、`SPEC-110 v2.18.0`、`SPEC-100 v2.7.0`、`SPEC-130 v2.2.0`、`SPEC-170 v2.11.0`、`SPEC-180 v2.9.1`）。プロジェクト所有者の決定（2026-12-01、`SPEC-000` §8の1）。新しいState・reason・error code・Capability・Operation・DB列・制約は追加していない。
+- 対象: SPEC-030（§7.1 Money、§10.5 `BR-SAL-009`、§27 項目35）。関連: `SPEC-070` `PAY-ORD-006`、`SPEC-110` `API-ADM-ENT-SALES-003`・`API-ADM-GDS-004`・`API-ADM-KRK-SALES-003`・`API-PUR-CART-001`、`SPEC-100` §13.5 `DB-SEED-003`、`SPEC-180` §45.3、`SPEC-130` §29.1・§31.2・§32.2。
+- 現在の仕様（改訂前）: `PAY-ORD-006` は1 Order内の全Order Itemを同一currencyとし、複数currencyを含むOrderをCheckoutへ進めないと定め、`API-PUR-CART-001` はCart内の全Itemを単一Orderへ束ねる。一方、Entry Ticket Offering、Goods、Karaoke Sales Configurationはそれぞれ `currency` を持ち、管理API 3本（`API-ADM-ENT-SALES-003`、`API-ADM-GDS-004`、`API-ADM-KRK-SALES-003`）はBodyに `currency` を受けるが、他の販売設定と同じ通貨であることを求めていなかった。初期データの投入は `currency` をDBのCHECK（大文字3文字）と同じ条件だけで検証していた（`SPEC-100` `DB-SEED-003`、`SPEC-180` `UCR-180-007` の2026-11-24の決定）。このため、通貨の異なる販売設定を含むCartの購入開始の結果が定まっておらず、`API-PUR-ELG-001` のreasonにも通貨の項目がなかった。
+- 要求する変更（運用は1通貨だけを想定する）:
+  1. 本書に、当該Eventに属する全販売設定の `currency` が同一であるRuleを置く（`BR-SAL-009`。当releaseのEventは1件。`SPEC-100` `DB-SEED-001`）。特定の通貨には固定しない。
+  2. 管理API 3本は、Bodyの `currency` が当該Eventの他の販売設定のいずれの `currency` とも一致しない変更を、既存の `422 DOMAIN_RULE_VIOLATION`（`SPEC-110` §21の「syntactically validだがBusiness Rule不成立」。`409 STATE_CONFLICT` は同時更新・状態の前提の不一致に使う既存の使い分けのまま）で拒否する。他の販売設定の `currency` が揃っていれば、それと異なる値への変更をすべて拒否することになる。他の販売設定に `currency` が2種類以上ある（規則に反した混在）場合は、そのいずれかと同じ値への変更を受け付け、管理者が販売設定を1件ずつ同じ `currency` へ揃えて回復できるようにする。
+  3. 初期データの投入は、入力の販売設定（保留の `null` を除く）の `currency` が1種類でない場合と、作成する販売設定の `currency` が当該Eventの既存の販売設定の `currency` と異なる場合に、既存の `FAILED` とする（2026-11-24の「検証はDBのCHECKと同じ条件だけ」の決定を、この点で改める）。
+  4. 規則に反してCartのItem（存在しない参照を除く）の `currency` が2種類以上ある場合、`API-PUR-CART-001` は既存の `500 INTERNAL_ERROR` でfail closedとし、Order・Allocation・数量counterの更新・replay記録を残さない。
+- 理由: 混在時の応答が仕様になく、実装が推測で決めることになる（`SPEC-190` `DEV-AI-002`）。Entry TicketとGoodsを同じOrderに入れる実装（PR-L1-2c-2）で、混在が初めて起こりうる。運用は1通貨だけを想定しており、混在を入口（管理APIと初期データの投入）で拒否すれば、購入開始で混在が起きるのは規則に反した状態だけになる。その状態はClientが直せない内部の不整合なので、`409` の業務競合や新しいreasonではなく、既存の `500 INTERNAL_ERROR` で止める。
+- 検討した別案: (1) Cartで混在を `409 STATE_CONFLICT` と新しいreason（例: 通貨の不一致）で返す案。`API-PUR-ELG-001` のreasonの有限集合とClientの表示を広げ、運用で起こらない状態のための契約を増やすため採らなかった。(2) Cartで通貨ごとに別のOrderへ分ける案。`API-PUR-CART-001` の単一Order・単一Checkoutと `BR-ORD-014` のAll-or-Nothingを変えるため採らなかった。(3) 表をまたぐDBの制約（triggerなど）で強制する案。新しい制約を足すことになり、本UCRの範囲を超えるため採らなかった。(4) 管理APIで、他の販売設定のいずれか1件とでも異なる `currency` への変更を拒否する案。揃った状態では本案と同じ結果になるが、混在した状態ではどの販売設定もどの値へも変更できず、管理APIで回復する手段がなくなるため採らなかった。
+- 範囲外として残す事項: 管理APIの変更と初期データの投入を直列化するlockは追加しない。販売設定が当該Eventに1件だけのときに管理APIでその `currency` を変更する処理と、別の販売設定を作る初期データの投入とが同時にcommitすると、混在が残りうる。この場合は、購入開始の `500`（上記4）と、Order Itemの複合FK `(order_id, purpose, currency)`（`SPEC-100` §17）がfail closedの防御となり、管理APIで `currency` を揃えて回復する（上記2のとおり、他の販売設定のいずれかと同じ値への変更は受け付ける。専用の回復コマンドは追加しない）。
+- 変更しない場合の影響: 混在時の応答を実装が推測で決める（PR-L1-2c・PR-L1-2c-2の実装は `500` でfail closedとしている）ほかなく、Testの期待値を仕様から導けない。管理画面や初期データの投入で別の通貨を設定でき、その販売設定を含むCartの購入開始が常に失敗する。
+- 影響を受ける可能性がある仕様書: SPEC-110（同じ変更で改めた）、SPEC-100（`DB-SEED-003`。同じ変更で改めた）、SPEC-130（§29.1・§31.2・§32.2、§71 項目42。同じ変更で改めた）、SPEC-170（`TST-SEED-003`、§78。同じ変更で改めた。管理APIとCartのTest Case IDは実装のWork Planが割り当てる）、SPEC-180（§45.3の本文は入力の検証を `SPEC-100 §13.5` に委ねており変更不要。§81に本UCRの記録を加えた）、SPEC-070（`PAY-ORD-006` はOrder単位の規則のまま成り立ち、Orderを作る前の扱いは `SPEC-110` が定めるため変更不要）、SPEC-200（`ACC-INF-023`・`ACC-PAY-003` は個別の検証条件を列挙しておらず変更不要）。
+- **本書側反映:** §7.1、§10.5 `BR-SAL-009`、§27 項目35。
+- **残作業:** 実装は後続のPull Requestで行う。初期データの投入コマンド（`packages/db/src/initial-data`）の検証、`API-PUR-CART-001` の混在時の `500`（PR-L1-2d-2のmountより前）、管理API 3本の検証（各APIのmount時）と、それぞれのTest。
