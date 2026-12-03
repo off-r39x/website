@@ -44858,7 +44858,7 @@
       "fault_points": [],
       "expected_http": null,
       "expected_domain_postconditions": [
-        "(a) RECORDED_BEFORE_PROVIDER: an AWAITING_PAYMENT Order whose step 2 record was committed first is released; (b) with a short counter it is consistency_review_required with one Case, the step 2 record remains (SPEC-110 Acceptance 57) and the same input converges on the same Case as existing; (c) state_conflict and payment_check_stale leave the step 2 record; (d) without a step 2 record the function does not check for one and does not write one; (e) CLAIM_IN_RELEASE meeting a matching record committed first: an Order that moved to AWAITING_PAYMENT is state_conflict, a CANCELED one is already_released, neither is a replay answer"
+        "(a) RECORDED_BEFORE_PROVIDER: an AWAITING_PAYMENT Order whose step 2 record was committed first is released; (b) with a short counter it is consistency_review_required with one Case, the step 2 record remains (SPEC-110 Acceptance 58) and the same input converges on the same Case as existing; (c) state_conflict and payment_check_stale leave the step 2 record; (d) without a step 2 record the function does not check for one and does not write one; (e) CLAIM_IN_RELEASE meeting a matching record committed first: an Order that moved to AWAITING_PAYMENT is state_conflict, a CANCELED one is already_released, neither is a replay answer"
       ],
       "expected_db_postconditions": [
         "idempotency_records rows, every column and xmin, are unchanged in (a) to (e): the release inserts and updates nothing when the record is RECORDED_BEFORE_PROVIDER or already matches (SPEC-110 section 30 step 4, SPEC-100 section 48)"

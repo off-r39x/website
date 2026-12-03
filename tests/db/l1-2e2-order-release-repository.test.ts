@@ -1261,7 +1261,7 @@ describe("TC-DB-IDM-002-002 where the record of API-ORD-002 is written: AWAITING
     expect(after.recordRows).toEqual(before.recordRows);
   }, 30000);
 
-  it("TC-DB-IDM-002-002 (b) RECORDED_BEFORE_PROVIDER and a short counter: consistency_review_required with one Case, the step 2 record stays untouched (SPEC-110 Acceptance 57); the same input again converges on the same Case as existing", async () => {
+  it("TC-DB-IDM-002-002 (b) RECORDED_BEFORE_PROVIDER and a short counter: consistency_review_required with one Case, the step 2 record stays untouched (SPEC-110 Acceptance 58); the same input again converges on the same Case as existing", async () => {
     const { o, order, scope } = await awaitingWithRecord();
     await setOfferingHeld(admin, o.id, 1);
     const before = await observeWorld(admin, scope);
