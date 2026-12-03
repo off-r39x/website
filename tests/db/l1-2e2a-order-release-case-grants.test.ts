@@ -473,11 +473,25 @@ describe("TC-SEC-DB-001-012 migration 0014 grants app_api_runtime exactly the re
     const dedupeKey = "synthetic-2e2a-committed-1";
     const details = { target_refs: [TARGET_REF] };
     try {
-      const inserted = await pool.query(
-        `INSERT INTO app.${CASE_TABLE} (dedupe_key, reason_code, order_id, details)
-         VALUES ($1, $2, $3, $4::jsonb) RETURNING public_ref`,
-        [dedupeKey, REASON, ids.goodsOrder, JSON.stringify(details)],
-      );
+      const runtime = await pool.connect();
+      let inserted: { rows: { public_ref: string }[] };
+      let txTimestamp: string;
+      try {
+        await runtime.query("BEGIN");
+        txTimestamp = (await runtime.query("SELECT transaction_timestamp()::text AS ts")).rows[0]
+          .ts;
+        inserted = await runtime.query(
+          `INSERT INTO app.${CASE_TABLE} (dedupe_key, reason_code, order_id, details)
+           VALUES ($1, $2, $3, $4::jsonb) RETURNING public_ref`,
+          [dedupeKey, REASON, ids.goodsOrder, JSON.stringify(details)],
+        );
+        await runtime.query("COMMIT");
+      } catch (error) {
+        await runtime.query("ROLLBACK").catch(() => undefined);
+        throw error;
+      } finally {
+        runtime.release();
+      }
       expect(inserted.rows).toHaveLength(1);
       const row = (
         await admin.query(
@@ -492,7 +506,7 @@ describe("TC-SEC-DB-001-012 migration 0014 grants app_api_runtime exactly the re
       for (const column of [...otherTargets, "auth_subject", "resolved_at", "resolution_note"])
         expect(row[column], column).toBeNull();
       expect(row).toMatchObject({
-        public_ref: inserted.rows[0].public_ref,
+        public_ref: inserted.rows[0]?.public_ref,
         dedupe_key: dedupeKey,
         reason_code: REASON,
         order_id: Number(ids.goodsOrder),
@@ -500,13 +514,12 @@ describe("TC-SEC-DB-001-012 migration 0014 grants app_api_runtime exactly the re
       });
       const opened = (
         await admin.query(
-          `SELECT opened_at <= transaction_timestamp() AS not_future,
-                  opened_at > transaction_timestamp() - interval '1 minute' AS recent
+          `SELECT opened_at = $2::timestamptz AS same_instant
              FROM app.${CASE_TABLE} WHERE dedupe_key = $1`,
-          [dedupeKey],
+          [dedupeKey, txTimestamp],
         )
       ).rows[0];
-      expect(opened).toEqual({ not_future: true, recent: true });
+      expect(opened).toEqual({ same_instant: true });
     } finally {
       await admin.query(`DELETE FROM app.${CASE_TABLE} WHERE dedupe_key = $1`, [dedupeKey]);
     }

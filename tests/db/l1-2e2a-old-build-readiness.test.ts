@@ -371,8 +371,15 @@ describe("the build before 0014 stays Ready after 0014 is applied, and the 0013 
             "SELECT has_column_privilege('app_api_runtime', 'app.goods_order_items', 'state', 'UPDATE') AS allowed",
           )
         ).rows[0].allowed;
-      // Before 0014 the API role cannot UPDATE any Goods Order Item column.
+      const apiMayInsertCaseOrderId = async () =>
+        (
+          await setup.query(
+            "SELECT has_column_privilege('app_api_runtime', 'app.consistency_review_cases', 'order_id', 'INSERT') AS allowed",
+          )
+        ).rows[0].allowed;
+      // Before 0014 the API role cannot UPDATE any Goods Order Item column nor INSERT the Case's order_id.
       expect(await apiMayCancelGoodsItem()).toBe(false);
+      expect(await apiMayInsertCaseOrderId()).toBe(false);
 
       // The next release applies 0014 (and nothing after it) with the production runner.
       const migrator = new Client({ connectionString: url });
@@ -393,6 +400,7 @@ describe("the build before 0014 stays Ready after 0014 is applied, and the 0013 
       expect(catalogSatisfies(await liveCatalog(), requiredCatalog, "exact")).toBe(true);
       // The scenario is not vacuous: 0014 really took effect.
       expect(await apiMayCancelGoodsItem()).toBe(true);
+      expect(await apiMayInsertCaseOrderId()).toBe(true);
 
       const pool = new Pool({ connectionString: url, max: 1, options: READINESS_OPTIONS });
       const events: LogEvent[] = [];

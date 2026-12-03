@@ -1562,14 +1562,15 @@ describe("TC-DB-FK-002-007 the cross-functional foreign keys restrict deletes an
 // anybody, nothing for the other roles and PUBLIC, notification_requests open to app_api_runtime only through the three 0013 SELECT columns (closed to every other runtime role), and the column
 // ACL of the Case table is exactly the eleven entries of 0012 and 0014 (hand-written below).
 const API_CASE_COLUMN_ACL = [
+  // PR-L2-1d (0012) and PR-L1-2e-2a (0014), in column order. 0014 adds: the epoch count by Order (SELECT order_id) and the
+  // Case of a counter shortage (INSERT order_id, details).
   "consistency_review_cases.auth_subject:app_api_runtime:INSERT:false",
   "consistency_review_cases.auth_subject:app_api_runtime:SELECT:false",
   "consistency_review_cases.dedupe_key:app_api_runtime:INSERT:false",
-  // PR-L1-2e-2a (0014): the epoch count by Order (SELECT) and the Case of a counter shortage (INSERT order_id, details).
+  "consistency_review_cases.dedupe_key:app_api_runtime:SELECT:false",
   "consistency_review_cases.details:app_api_runtime:INSERT:false",
   "consistency_review_cases.order_id:app_api_runtime:INSERT:false",
   "consistency_review_cases.order_id:app_api_runtime:SELECT:false",
-  "consistency_review_cases.dedupe_key:app_api_runtime:SELECT:false",
   "consistency_review_cases.public_ref:app_api_runtime:SELECT:false",
   "consistency_review_cases.reason_code:app_api_runtime:INSERT:false",
   "consistency_review_cases.reason_code:app_api_runtime:SELECT:false",
