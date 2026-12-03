@@ -822,7 +822,9 @@ describe("TC-REVIEW-PORT-006 the Order release counter Case input names the Orde
           { reasonCode, targets: { orderId: 7n }, details: {} } as never,
         ),
         reasonCode,
-      ).rejects.toThrow();
+      ).rejects.toThrow(
+        "Consistency review dedupe key is not specified for this reason (UCR-150-004)",
+      );
       expect(queries, reasonCode).toEqual([]);
     }
   });
