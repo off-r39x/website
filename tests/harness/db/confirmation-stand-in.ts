@@ -40,7 +40,7 @@ export async function confirmOrderStandIn(
     const entry = (
       await client.query(
         `SELECT id::text AS id, offering_id::text AS offering_id, quantity, state
-           FROM app.entry_sales_allocations WHERE order_id = $1::bigint ORDER BY id FOR UPDATE`,
+           FROM app.entry_sales_allocations WHERE order_id = $1::bigint ORDER BY app.entry_sales_allocations.id FOR UPDATE`,
         [order.id],
       )
     ).rows as { id: string; offering_id: string; quantity: number; state: string }[];

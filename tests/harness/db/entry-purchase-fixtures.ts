@@ -281,7 +281,7 @@ export async function snapshot(
       await admin.query(
         `SELECT id::text AS id, held_quantity AS held, committed_quantity AS committed, updated_at::text AS "updatedAt",
                 sale_control_state AS state
-           FROM app.entry_ticket_offerings WHERE id = ANY($1::bigint[]) ORDER BY id`,
+           FROM app.entry_ticket_offerings WHERE id = ANY($1::bigint[]) ORDER BY app.entry_ticket_offerings.id`,
         [offerings],
       )
     ).rows,

@@ -441,6 +441,44 @@ describe("TC-DB-TXN-005-006 the locks are taken in the SPEC-100 §47 order: the 
     expectCleanRace(result);
     expect(await counterMismatches(admin, scopeOf([order]))).toEqual([]);
   }, 30000);
+
+  it("TC-DB-TXN-005-006 the Entry Allocations are locked by numeric id too: ids 9999999 and 10000000, a release waiting for 10000000 already holds 9999999", async () => {
+    const { eventId, profiles } = await world(1);
+    const p = first(profiles, 0);
+    const o1 = await seedOffering(admin, eventId, { capacity: 10, purchaseLimit: 5 });
+    const o2 = await seedOffering(admin, eventId, { capacity: 10, purchaseLimit: 5 });
+    // Move the identity so the two Allocations of the Order straddle a digit boundary (9999999, 10000000).
+    await admin.query(
+      "SELECT setval(pg_get_serial_sequence('app.entry_sales_allocations', 'id'), 9999998)",
+    );
+    const order = await seedOrder(admin, {
+      profile: p,
+      entry: [
+        { offering: o1, quantity: 1 },
+        { offering: o2, quantity: 1 },
+      ],
+    });
+    const [low, high] = order.entry.map((line) => line.allocationId);
+    expect([low, high]).toEqual(["9999999", "10000000"]);
+    const result = await race([releaseCall(customerCancel(order))], {
+      poolMax: 2,
+      holderSql: "SELECT id FROM app.entry_sales_allocations WHERE id = $1::bigint FOR UPDATE",
+      holderValues: [high],
+      blockedExpected: 1,
+      // FOR SHARE conflicts with the release's FOR UPDATE: it fails only if the lower id is already held.
+      beforeRelease: async () => {
+        await expect(
+          admin.query(
+            "SELECT id FROM app.entry_sales_allocations WHERE id = $1::bigint FOR SHARE NOWAIT",
+            [low],
+          ),
+        ).rejects.toMatchObject({ code: "55P03" });
+      },
+    });
+    expect(statusOf(result.outcomes)).toEqual(["released"]);
+    expectCleanRace(result);
+    expect(await counterMismatches(admin, scopeOf([order]))).toEqual([]);
+  }, 30000);
 });
 
 // ---- TC-CON-001-014 -----------------------------------------------------------------------------------

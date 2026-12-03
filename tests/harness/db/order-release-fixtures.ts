@@ -492,19 +492,19 @@ export async function observeWorld(admin: Client, scope: ReleaseScope): Promise<
               total_amount::text AS total, confirmed_at::text AS confirmed_at, terminal_at::text AS terminal_at,
               (extract(epoch FROM terminal_at) * 1000)::float8 AS terminal_ms,
               created_at::text AS created_at, updated_at::text AS updated_at
-         FROM app.orders WHERE id = ANY($1::bigint[]) ORDER BY id`,
+         FROM app.orders WHERE id = ANY($1::bigint[]) ORDER BY app.orders.id`,
       [orderIds],
     ),
     items: await rows(
       `SELECT id::text AS id, order_id::text AS order_id, line_no, quantity, unit_amount::text AS unit_amount,
               item_name_snapshot
-         FROM app.order_items WHERE order_id = ANY($1::bigint[]) ORDER BY id`,
+         FROM app.order_items WHERE order_id = ANY($1::bigint[]) ORDER BY app.order_items.id`,
       [orderIds],
     ),
     entryAllocations: await rows(
       `SELECT id::text AS id, order_id::text AS order_id, offering_id::text AS offering_id, quantity, state,
               held_at::text AS held_at, committed_at::text AS committed_at, released_at::text AS released_at
-         FROM app.entry_sales_allocations WHERE order_id = ANY($1::bigint[]) ORDER BY id`,
+         FROM app.entry_sales_allocations WHERE order_id = ANY($1::bigint[]) ORDER BY app.entry_sales_allocations.id`,
       [orderIds],
     ),
     goodsAllocations: await rows(
@@ -517,19 +517,19 @@ export async function observeWorld(admin: Client, scope: ReleaseScope): Promise<
     goodsOrderItems: await rows(
       `SELECT order_item_id::text AS order_item_id, order_id::text AS order_id, state, created_at::text AS created_at,
               updated_at::text AS updated_at
-         FROM app.goods_order_items WHERE order_id = ANY($1::bigint[]) ORDER BY order_item_id`,
+         FROM app.goods_order_items WHERE order_id = ANY($1::bigint[]) ORDER BY app.goods_order_items.order_item_id`,
       [orderIds],
     ),
     offerings: await rows(
       `SELECT id::text AS id, held_quantity AS held, committed_quantity AS committed, sales_capacity AS capacity,
               updated_at::text AS updated_at
-         FROM app.entry_ticket_offerings WHERE id = ANY($1::bigint[]) ORDER BY id`,
+         FROM app.entry_ticket_offerings WHERE id = ANY($1::bigint[]) ORDER BY app.entry_ticket_offerings.id`,
       [[...scope.offeringIds]],
     ),
     inventories: await rows(
       `SELECT goods_id::text AS goods_id, held_quantity AS held, committed_quantity AS committed,
               saleable_capacity AS capacity, updated_at::text AS updated_at
-         FROM app.goods_inventory WHERE goods_id = ANY($1::bigint[]) ORDER BY goods_id`,
+         FROM app.goods_inventory WHERE goods_id = ANY($1::bigint[]) ORDER BY app.goods_inventory.goods_id`,
       [[...scope.goodsIds]],
     ),
     records: await rows(
@@ -544,7 +544,7 @@ export async function observeWorld(admin: Client, scope: ReleaseScope): Promise<
               encode(key_digest, 'hex') AS key_digest, encode(request_digest, 'hex') AS request_digest,
               result_ref_type, result_refs::text[] AS result_refs, created_at::text AS created_at,
               expires_at::text AS expires_at
-         FROM app.idempotency_records WHERE principal_profile_id = ANY($1::bigint[]) ORDER BY id`,
+         FROM app.idempotency_records WHERE principal_profile_id = ANY($1::bigint[]) ORDER BY app.idempotency_records.id`,
       [[...scope.profileIds]],
     ),
     cases: await rows(
@@ -555,7 +555,7 @@ export async function observeWorld(admin: Client, scope: ReleaseScope): Promise<
               entry_ticket_id::text AS entry_ticket_id, karaoke_ticket_id::text AS karaoke_ticket_id,
               goods_order_item_id::text AS goods_order_item_id, auth_subject::text AS auth_subject,
               details, opened_at::text AS opened_at, resolved_at::text AS resolved_at, resolution_note
-         FROM app.consistency_review_cases WHERE order_id = ANY($1::bigint[]) ORDER BY id`,
+         FROM app.consistency_review_cases WHERE order_id = ANY($1::bigint[]) ORDER BY app.consistency_review_cases.id`,
       [orderIds],
     ),
     goodsHandoffs: await rows(
@@ -567,12 +567,12 @@ export async function observeWorld(admin: Client, scope: ReleaseScope): Promise<
     ),
     attempts: await rows(
       `SELECT id::text AS id, order_id::text AS order_id, attempt_no, creation_result, updated_at::text AS updated_at
-         FROM app.checkout_attempts WHERE order_id = ANY($1::bigint[]) ORDER BY id`,
+         FROM app.checkout_attempts WHERE order_id = ANY($1::bigint[]) ORDER BY app.checkout_attempts.id`,
       [orderIds],
     ),
     bindings: await rows(
       `SELECT id::text AS id, order_id::text AS order_id, is_active, deactivated_at::text AS deactivated_at
-         FROM app.payment_bindings WHERE order_id = ANY($1::bigint[]) ORDER BY id`,
+         FROM app.payment_bindings WHERE order_id = ANY($1::bigint[]) ORDER BY app.payment_bindings.id`,
       [orderIds],
     ),
     auditEvents: await count("audit_events"),
