@@ -8,12 +8,13 @@
 // Lock order (SPEC-100 §47, DB-IDM-002): replay record claim (its INSERT takes KEY SHARE on the Profile; only for
 // CLAIM_IN_RELEASE, a RECORDED_BEFORE_PROVIDER input never touches the record) -> Order -> every Entry Allocation
 // (ID ascending) -> every Goods Allocation (ID ascending) -> Offerings (ID ascending) -> Inventories (goods_id
-// ascending). A rejection rolls back to a savepoint taken before the claim, so it leaves no record (API-IDM-004). A
+// ascending) -> Goods Order Items (order_item_id ascending). A rejection rolls back to a savepoint taken before the claim, so it leaves no record (API-IDM-004). A
 // server job (actor SYSTEM) has no record and never touches a Profile.
 //
-// Not implemented on purpose: moving the Goods Order Items to CANCELED (plan B-2 step 14). That depends on
-// UCR-030-003 (U-3), which is not in the Canonical Owner's body, and app_api_runtime has no UPDATE on
-// goods_order_items. Until U-3 is decided they keep their state.
+// Goods Order Items (UCR-030-003, SPEC-030 section 16.3, BR-GDS-006): the PENDING_PAYMENT Items of a Goods Order move
+// to CANCELED in the same transaction, locked last (order_item_id ascending, after the Inventories; SPEC-100 section 47).
+// No Goods Handoff is created and none is voided. A counter below the HELD quantity is not repaired but opened as a
+// Consistency Review Case before anything changes (REL-REC-018).
 
 import type { OrderId } from "@off-r39x/application/review-case";
 import type { OrderState } from "@off-r39x/domain";
@@ -110,7 +111,12 @@ export type ReleaseOrderResourcesResult =
   | {
       readonly status: "released";
       readonly order: ReleasedOrderSummary;
-      readonly released: { readonly entryAllocations: number; readonly goodsAllocations: number };
+      readonly released: {
+        readonly entryAllocations: number;
+        readonly goodsAllocations: number;
+        /** The PENDING_PAYMENT Goods Order Items moved to CANCELED. */
+        readonly goodsOrderItems: number;
+      };
     }
   /** The Order is already in `to`; nothing changed (the record is written for a first CLAIM_IN_RELEASE). */
   | { readonly status: "already_released"; readonly order: ReleasedOrderSummary }
@@ -464,7 +470,7 @@ export function createOrderReleaseRepository(pool: Pool) {
     }
 
     // 11-13. Only the Allocations that are HELD (just locked) move, and only they move a counter (REL-GDS-002).
-    // Entry before Goods. Step 14 (Goods Order Items to CANCELED) waits for U-3 (see the header).
+    // Entry before Goods; the Goods Order Items follow (step 14).
     // Both sides: the HELD rows (locked above) become RELEASED, then the counters of their targets are lowered.
     const lower = async (
       allocationTable: string,
@@ -506,6 +512,27 @@ export function createOrderReleaseRepository(pool: Pool) {
       ),
     };
 
+    // 14. The Goods Order Items (UCR-030-003): lock the PENDING_PAYMENT ones in order_item_id order, last of the lock
+    // order, then cancel exactly those. FULFILLABLE and CANCELED Items are left alone.
+    let canceledItems = 0;
+    if (order.purpose === "GOODS_PURCHASE" || order.purpose === "ENTRY_GOODS_PURCHASE") {
+      const pending = await run<{ item: string }>(
+        `SELECT i.order_item_id::text AS item FROM app.goods_order_items i
+          WHERE i.order_id = $1::bigint AND i.state = 'PENDING_PAYMENT'
+          ORDER BY i.order_item_id FOR UPDATE`,
+        [order.id],
+      );
+      if (pending.length > 0) {
+        const changed = await client.query(
+          `UPDATE app.goods_order_items SET state = 'CANCELED', updated_at = transaction_timestamp()
+            WHERE order_item_id = ANY($1::bigint[]) AND state = 'PENDING_PAYMENT'`,
+          [pending.map((row) => row.item)],
+        );
+        if (changed.rowCount !== pending.length) throw new Error("Goods Order Item count mismatch");
+        canceledItems = pending.length;
+      }
+    }
+
     // 15. The Order last: state and its times only (DB-ORD-001), so "released but PREPARED" cannot commit.
     const moved = await run<OrderRow>(
       `UPDATE app.orders o SET state = $2, terminal_at = transaction_timestamp(),
@@ -519,7 +546,11 @@ export function createOrderReleaseRepository(pool: Pool) {
     // 16. The replay record: a type token and the Order reference only (API-IDM-007).
     if (handle !== null)
       await setTransportIdempotencyResult(client, handle, { type: RESULT_TYPE, refs: [order.ref] });
-    return { status: "released", order: toSummary(done), released };
+    return {
+      status: "released",
+      order: toSummary(done),
+      released: { ...released, goodsOrderItems: canceledItems },
+    };
   }
 
   return {
