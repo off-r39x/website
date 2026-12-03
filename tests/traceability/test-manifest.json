@@ -40861,7 +40861,7 @@
         "No business mutation"
       ],
       "expected_db_postconditions": [
-        "SPEC-170 section 22 item 8: every table keeps exactly its rows, ids and values after 0014; no table is added; app_api_runtime holds no UPDATE on goods_order_items.state before 0014 and holds it after",
+        "SPEC-170 section 22 item 8: every table keeps exactly its rows, ids and values after 0014; no table is added; app_api_runtime holds no UPDATE on goods_order_items.state and no INSERT on consistency_review_cases.order_id before 0014 and holds both after",
         "Before and after 0014 the live catalog equals the 0010 fixture exactly (0014 holds no DDL and the required catalog records no ACL); after 0014 the journal has one row beyond the old set, and the old build is Ready with no failures for the setup, API and Reconciliation identities"
       ],
       "expected_provider_postconditions": [],
