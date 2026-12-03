@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-180
 title: Infrastructure and Deployment Specification
-version: 2.9.0
+version: 2.9.1
 status: provisional
 depends_on:
   - SPEC-000
@@ -2044,6 +2044,13 @@ SPEC-180は次をすべて満たしたとき受入可能とする。
 - **影響を受ける可能性がある仕様書:** SPEC-090、SPEC-100、SPEC-160、SPEC-170、SPEC-200（いずれも変更した）。SPEC-110（作成Operationを追加しない。`API-PUB-READ-002` は `DB-SEED-001` を参照するだけ）、SPEC-130（管理画面のSlot生成を変えない）、SPEC-020（`FR-KRK-028`・`FR-ADM-010` はAdministratorが一括生成できることを求めるが、他の生成経路を禁じない）は、読んだうえで変更不要と判断した。
 - **反映先:** 本書 §45.3（導入文、`INF-SEED-002〜006`）、§76、§78、§80 項目56。`SPEC-100` v2.6.0 §13.5（`DB-SEED-001〜005`、`DB-SEED-007`）・§48・§70、`SPEC-090` v1.1.0 §8.1（`KRK-GEN-001`）・§8.5（`KRK-GEN-009`）・§53、`SPEC-160` v2.4.0（§20、§35、§37、`OBS-AUD-014`、§60）、`SPEC-170` v2.10.0（§22.1 `TST-SEED-001〜006`、§78 項目56、UCRの一覧）、`SPEC-200` v3.4.0（§4.8、`ACC-INF-023`、`ACC-GEN-032`）。新しい列・制約・Index・Operation・Capability・Domain State・DB roleは追加していない。`target_type` の2値はAudit registry（`SPEC-160 §20`）への追加であり、DBのCHECKを伴わない。
 - **決定（利用者、2026-11-24）:** 予約枠を初期データに含め、`SPEC-090` `KRK-GEN-001` に例外を書く（`API-ADM-KRK-003` はmountしない）。対象ごとに独立に判定し、Goods・Exclusive Scopeは1件以上、Karaoke Sales Configurationは1件（2件以上で `FAILED`）、Slotは同じ実行で作るScopeにだけ作る。Slotが0件の既存のScopeがある場合は、入力の値・`null` にかかわらずコマンドを失敗させ、deploymentを止める（Pull Request #98 のレビューの指摘を受けた利用者の決定、2026-11-25。この状態は本書の外の経路でしか生じず、Slotを補う案と、規則を足さない案は採らなかった）。検証はDBのCHECKと同じ条件だけとし、`currency` を `JPY` に固定せず、名前の空文字・Scope名の重複を拒否する規則は足さない。Goods・Karaoke Sales Configurationは `SUSPENDED`、在庫は0、Slotは `AVAILABLE`、`generation_cause_key` は実行の `operation_execution_id` とする。windowは全Scope共通の配列とし、重なりを禁止し、上限1,000件を本文に書く。4つのkeyは常に必須とし、`goods`・`karaoke` は `null` で保留でき、対象ごとの状態を出力する。Auditは、GoodsはInventoryを含めて1件、Scope・Slotは行ごととし、`target_type` を2つ加える。Productionでは本番の値がすべて確定するまで `goods`・`karaoke` を `null`（保留）とし、作成後に誤りが見つかった場合の訂正の手段（更新Operationのmount）は本改訂では決めない。`INF-SEED-006` の対象に `API-PUB-006`・`008`・`010` を加え、`DEFERRED` の対象を除く（`007`・`009`・`011` は加えない）。各仕様の版はMINORとした（`SPEC-000 §7.2`）。対象の追加と保留は規則の追加であり、Event・Offeringの作成の条件・固定値・Audit・結果の区分を変えない。入力のtop-level keyが4つとも必須になる点は入力の形の変更だが、改訂の時点でdeploy workflowは投入コマンドをまだ呼んでおらず、staging・Productionに既存の入力の運用がないため、既存実装と他の仕様書に大きな再解釈を要求しない（`SPEC-000 §7.1`）。Goods・Karaokeを含む最初のdeployより前に、staging・Productionの入力へ `goods` と `karaoke`（少なくとも `null`）を加える。
+
+### UCR-030-002（SPEC-030起票）
+
+- **Status:** `INCORPORATED`（`SPEC-030 v2.3.0`、`SPEC-100 v2.7.0`。本書は記録の追加だけのv2.9.1。プロジェクト所有者の決定、2026-12-01）
+- **内容:** 初期データの投入で、入力の販売設定（保留の `null` を除く）の `currency` が1種類でない場合と、作成する販売設定の `currency` が当該Eventの既存の販売設定と異なる場合を、入力の検証の失敗として `FAILED` とする（`SPEC-100` `DB-SEED-003`、`SPEC-030` `BR-SAL-009`）。`UCR-180-007` の2026-11-24の決定のうち「検証はDBのCHECKと同じ条件だけとする」を、この点で改めた。`currency` を特定の値に固定しない点は変えない。
+- **本書側反映:** なし。§45.3は入力の検証を `SPEC-100 §13.5` に委ね、`INF-SEED-004` の「入力が不正なときは `FAILED`」がこの検証の失敗にも当たる。結果の区分、終了code、出力項目（`INF-SEED-005`）は変更しない。
+- **残作業:** 投入コマンド（`packages/db/src/initial-data`）の検証とそのTest（`SPEC-170` `TST-SEED-003`）は後続のPull Requestで行う。staging・Productionの入力は、販売設定の `currency` を1種類にそろえる。
 
 本仕様は、Infrastructure Ownerとして明示的に委譲されたEnvironment、DB principal、Secret placement、scheduler、health、deployment、Audit access/purge、observability backend、backup / restore、Test gateの具体化だけを行っている。
 

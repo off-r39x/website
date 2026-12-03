@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-130
 title: Admin and Staff Specification
-version: 2.1.0
+version: 2.2.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -903,6 +903,8 @@ only when3値を同一successful response snapshotから取得した場合に限
 - `ENABLED|SUSPENDED`
 - purchase limit
 
+currencyは当該Eventの他の販売設定のいずれとも異なる値へ変更できない（`SPEC-030` `BR-SAL-009`。混在した状態では、既にある値へ揃える変更はできる）。serverが `422 DOMAIN_RULE_VIOLATION` で拒否した場合、UIはその結果を表示し、値を自動補正・自動再送しない。
+
 Inventoryは同PATCHへ混在させず、専用Inventory Adjustment commandを使用する。
 
 ### 29.2 Inventory Adjustment
@@ -1175,6 +1177,7 @@ Trace: `FR-ADM-016〜017,019〜022`, `FR-GDS-014〜015`, `AR-ROLE-012〜015`, `A
 
 - held / committed counterはread-only
 - sales capacityをheld + committed未満へ変更できない
+- currencyを当該Eventの他の販売設定のいずれとも異なる値へ変更できない（`SPEC-030` `BR-SAL-009`。混在した状態では既にある値へ揃える変更はできる。serverが `422 DOMAIN_RULE_VIOLATION` で拒否し、UIは値を自動補正・自動再送しない）
 - current sale state / periodはserver-sideで再評価
 - existing confirmed Order / Ticket snapshotを編集により書き換えない
 - price変更は新規purchase判定へ反映し、既存Order snapshotへ遡及しない
@@ -1201,6 +1204,8 @@ Readは `SPEC-110` `API-ADM-ENT-SALES-001` / `API-ADM-ENT-SALES-002`、updateは
 ### 32.2 Effects
 
 Configuration変更は新規availability / purchase startへ反映する。既存Hold、Reservation、Ticket、Order snapshotを暗黙変更しない。
+
+currencyは当該Eventの他の販売設定のいずれとも異なる値へ変更できない（`SPEC-030` `BR-SAL-009`。混在した状態では、既にある値へ揃える変更はできる）。serverが `422 DOMAIN_RULE_VIOLATION` で拒否した場合、UIはその結果を表示し、値を自動補正・自動再送しない。
 
 ### 32.3 API boundary
 
@@ -2564,6 +2569,7 @@ Trace: `FR-STF-016`, `FR-XFN-004,017,033`, `AR-ROLE-015`, `TQR-SEC-*`, `EML-SEC-
 39. Recovery Actionは `API-ADM-REC-003〜007` と既にcanonicalなoperationだけを候補表示し、generic recovery / force-fix / retry-everything / resolve-state controlを提供しない。
 40. §41.5 の各recovery Actionはvisibility / required capability / current-state precondition / confirmation / submitting / success / conflict / unknown・temporary failure / reload contractを持つ。
 41. Admin authoritative read（Slot / Scope / Goods / Event / FAQ / Announcement）は `SPEC-110` のcanonical read operationだけを使用し、Public APIやBrowser cacheで代用しない。
+42. 販売設定の編集（`PG-ADM-006`、`PG-ADM-012`、`PG-ADM-014`）は、currencyを当該Eventの他の販売設定のいずれとも異なる値へ変更できないこと（`SPEC-030` `BR-SAL-009`）をserverの `422 DOMAIN_RULE_VIOLATION` で扱い、値を自動補正・自動再送しない（`UCR-030-002`）。
 
 ---
 
@@ -2638,6 +2644,13 @@ Trace: `FR-STF-016`, `FR-XFN-004,017,033`, `AR-ROLE-015`, `TQR-SEC-*`, `EML-SEC-
 - **Canonical evidence:** `SPEC-110 v1.1.0 §48.5` の `API-ADM-REC-003〜007`。`PG-ADM-023` およびOrder detail §18 / Notification detail §43 へのwiringを §41.3〜§41.5 / §43.8 / §56.1 に定義。
 - **境界:** 本書はroute / request / response schema / Operation ID semanticsを定義せず、canonical operationだけをcurrent precondition付きで候補表示する。generic recovery buttonを追加しない。
 - **残作業:** なし（`SPEC-150 §67` はUCR-150-001〜002をINCORPORATEDとして反映済み）。
+
+## 78.1 UCR-030-002 — 販売設定の通貨の単一化（SPEC-030起票）
+
+- **Status:** `INCORPORATED`（本書 v2.2.0、`SPEC-030 v2.3.0`、`SPEC-110 v2.18.0`。プロジェクト所有者の決定、2026-12-01）
+- **Canonical evidence:** `SPEC-030` `BR-SAL-009`（当該Eventの全販売設定の `currency` は同一）、`SPEC-110` `API-ADM-ENT-SALES-003`・`API-ADM-GDS-004`・`API-ADM-KRK-SALES-003` のCurrency（他の販売設定のいずれの `currency` とも一致しない `currency` への変更は `422 DOMAIN_RULE_VIOLATION`。混在した状態では既にある `currency` へ揃える変更を受け付ける）。
+- **本書側反映:** §29.1、§31.2、§32.2、§71 項目42。画面のfield・Page・Capabilityは変更しない。
+- **残作業:** なし。管理画面の実装は、各管理APIのmountと同じ後続の作業で行う。
 
 ---
 
