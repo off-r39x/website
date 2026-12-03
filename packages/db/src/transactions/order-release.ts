@@ -15,9 +15,14 @@
 // UCR-030-003 (U-3), which is not in the Canonical Owner's body, and app_api_runtime has no UPDATE on
 // goods_order_items. Until U-3 is decided they keep their state.
 
+import type { OrderId } from "@off-r39x/application/review-case";
 import type { OrderState } from "@off-r39x/domain";
 import { ORDER_STATES } from "@off-r39x/domain";
 import type { Pool, PoolClient } from "pg";
+import {
+  type ConsistencyReviewCaseOpenResult,
+  openOrderReleaseCounterCase,
+} from "../consistency-review-cases.ts";
 import { isDatabaseTemporaryFailure } from "../errors.ts";
 import {
   claimTransportIdempotency,
@@ -92,6 +97,15 @@ export type ReleasedOrderSummary = {
   readonly terminalAt: string | null;
 };
 
+/**
+ * REL-REC-018 / REL-REC-019: one Case opened, or converged on, for a counter shortage. Not an HTTP field (SPEC-110
+ * section 49); the caller emits the lifecycle event after commit. `epoch` is the `<n>` of the dedupe key.
+ */
+export type OrderReleaseReview = {
+  readonly reasonCode: "ENT_OFFERING_COUNTER_INCONSISTENT" | "GDS_INVENTORY_COUNTER_INCONSISTENT";
+  readonly epoch: number;
+} & ConsistencyReviewCaseOpenResult;
+
 export type ReleaseOrderResourcesResult =
   | {
       readonly status: "released";
@@ -102,6 +116,16 @@ export type ReleaseOrderResourcesResult =
   | { readonly status: "already_released"; readonly order: ReleasedOrderSummary }
   /** The same key with other content (CLAIM_IN_RELEASE only). Nothing written. */
   | { readonly status: "reused" }
+  /**
+   * REL-REC-018: a counter is below the HELD quantity of this Order. Nothing was changed (Order, Allocations, counters)
+   * and no record was written; the Cases (one or two, Entry before Goods) were committed in this transaction. `order`
+   * is the unchanged Order read under its lock.
+   */
+  | {
+      readonly status: "consistency_review_required";
+      readonly order: ReleasedOrderSummary;
+      readonly reviews: readonly OrderReleaseReview[];
+    }
   /** The Order is in neither `from` nor `to`. Nothing written. */
   | { readonly status: "state_conflict"; readonly order: ReleasedOrderSummary }
   /** The Checkout Attempts no longer match `paymentCheck`. Nothing written. */
@@ -349,8 +373,8 @@ export function createOrderReleaseRepository(pool: Pool) {
 
     // 6-8. Every Allocation, ID ascending. A COMMITTED one in an unpaid Order is an inconsistency (PAY-REC-004).
     const entry = await run<AllocationRow>(
-      `SELECT id::text AS id, offering_id::text AS target, quantity, state
-         FROM app.entry_sales_allocations WHERE order_id = $1::bigint ORDER BY id FOR UPDATE`,
+      `SELECT e.id::text AS id, e.offering_id::text AS target, e.quantity, e.state
+         FROM app.entry_sales_allocations e WHERE e.order_id = $1::bigint ORDER BY e.id FOR UPDATE`,
       [order.id],
     );
     const goods = await run<AllocationRow>(
@@ -368,20 +392,75 @@ export function createOrderReleaseRepository(pool: Pool) {
     // 9-10. Offerings, then Inventories, numeric ID ascending (the id arrays are cast, never compared as text).
     const offerings = totalsOf(heldEntry);
     const inventories = totalsOf(heldGoods);
+    type CounterRow = { id: string; ref: string; held: number };
+    let lockedOfferings: CounterRow[] = [];
+    let lockedInventories: CounterRow[] = [];
     if (offerings.ids.length > 0) {
-      const locked = await run(
-        `SELECT id FROM app.entry_ticket_offerings WHERE id = ANY($1::bigint[]) ORDER BY id FOR UPDATE`,
+      lockedOfferings = await run<CounterRow>(
+        `SELECT o.id::text AS id, o.public_ref::text AS ref, o.held_quantity AS held
+           FROM app.entry_ticket_offerings o WHERE o.id = ANY($1::bigint[]) ORDER BY o.id FOR UPDATE`,
         [offerings.ids],
       );
-      if (locked.length !== offerings.ids.length) throw new Error("Offering vanished");
+      if (lockedOfferings.length !== offerings.ids.length) throw new Error("Offering vanished");
     }
     if (inventories.ids.length > 0) {
-      const locked = await run(
-        `SELECT goods_id FROM app.goods_inventory WHERE goods_id = ANY($1::bigint[])
-          ORDER BY goods_id FOR UPDATE`,
+      lockedInventories = await run<CounterRow>(
+        `SELECT i.goods_id::text AS id, g.public_ref::text AS ref, i.held_quantity AS held
+           FROM app.goods_inventory i JOIN app.goods g ON g.id = i.goods_id
+          WHERE i.goods_id = ANY($1::bigint[]) ORDER BY i.goods_id FOR UPDATE OF i`,
         [inventories.ids],
       );
-      if (locked.length !== inventories.ids.length) throw new Error("Inventory vanished");
+      if (lockedInventories.length !== inventories.ids.length)
+        throw new Error("Inventory vanished");
+    }
+
+    // 10a. The shortage check (REL-REC-018), after the locks and before any change: a counter below the HELD quantity
+    // of this Order is an inconsistency, not something to repair here (REL-GDS-004, REL-REC-005). Order, Allocations,
+    // counters and Items stay as they are and the Case is committed. A 23514 after this check is a defect and throws.
+    const shortRefs = (
+      locked: readonly CounterRow[],
+      totals: { ids: string[]; quantities: number[] },
+    ) =>
+      locked
+        .filter((row) => row.held < (totals.quantities[totals.ids.indexOf(row.id)] ?? 0))
+        .map((row) => row.ref)
+        .sort();
+    const shortages = [
+      {
+        reasonCode: "ENT_OFFERING_COUNTER_INCONSISTENT",
+        refs: shortRefs(lockedOfferings, offerings),
+      },
+      {
+        reasonCode: "GDS_INVENTORY_COUNTER_INCONSISTENT",
+        refs: shortRefs(lockedInventories, inventories),
+      },
+    ] as const;
+    const short = shortages.filter((shortage) => shortage.refs.length > 0);
+    if (short.length > 0) {
+      // REL-REC-019: <n> = resolved Cases of the same reason and Order + 1, counted under the Order lock, before the
+      // rollback below releases it.
+      const resolved = await run<{ reason_code: string; resolved: number }>(
+        `SELECT reason_code, count(*)::int AS resolved FROM app.consistency_review_cases
+          WHERE order_id = $1::bigint AND reason_code = ANY($2::text[]) AND resolved_at IS NOT NULL
+          GROUP BY reason_code`,
+        [order.id, short.map((shortage) => shortage.reasonCode)],
+      );
+      // The claim of step 2 goes (nothing is recorded, SPEC-110 section 30); nothing else was changed yet.
+      await back();
+      const reviews: OrderReleaseReview[] = [];
+      for (const shortage of short) {
+        const epoch =
+          (resolved.find((row) => row.reason_code === shortage.reasonCode)?.resolved ?? 0) + 1;
+        const opened = await openOrderReleaseCounterCase(client, {
+          reasonCode: shortage.reasonCode,
+          orderId: BigInt(order.id) as OrderId,
+          orderRef: order.ref,
+          epoch,
+          targetRefs: shortage.refs,
+        });
+        reviews.push({ reasonCode: shortage.reasonCode, epoch, ...opened });
+      }
+      return { status: "consistency_review_required", order: summary, reviews };
     }
 
     // 11-13. Only the Allocations that are HELD (just locked) move, and only they move a counter (REL-GDS-002).
@@ -448,7 +527,7 @@ export function createOrderReleaseRepository(pool: Pool) {
      * Releases an unpaid Order's resources in one transaction. `commit_unknown` is a lost COMMIT answer (call
      * again with the same input: `already_released` follows when it did commit); `unavailable` a
      * temporary database failure. Malformed input throws RangeError before any connection; a COMMITTED
-     * Allocation, a Karaoke Order, a counter that would go below zero (23514) and every other defect throw.
+     * Allocation, a Karaoke Order, a counter that would go below zero (23514) after the shortage check and every other defect throw.
      */
     async releaseOrderResources(
       rawInput: ReleaseOrderResourcesInput,

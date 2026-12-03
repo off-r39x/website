@@ -46,6 +46,7 @@ export const REVIEW_REASON_CODES = [
   "REFUND_RESULT_UNRESOLVED",
   "REFUND_DOMAIN_CANCELLATION_INCOMPLETE",
   "WEBHOOK_CORRELATION_UNRESOLVED",
+  "ENT_OFFERING_COUNTER_INCONSISTENT",
   "TQR_TOKEN_CORRELATION_INCONSISTENT",
   "TQR_KEY_MIGRATION_FAILED",
   "TQR_CHECKIN_STATE_INCONSISTENT",
@@ -233,3 +234,31 @@ export const reviewCaseOpenInputSchema = reviewCaseOpenInputUnion as unknown as 
   ReviewCaseOpenInput,
   z.input<typeof reviewCaseOpenInputUnion>
 >;
+
+// SPEC-150 REL-REC-018 / REL-REC-019 (UCR-150-006): the Case an Order release opens when a counter is below the HELD
+// quantity. It has its own input, apart from the generic one: the adapter builds the dedupe key
+// `r150:<reason>:order:<order_ref>:epoch-<n>` (a caller supplies no key, DB-XFN-004), the only target is order_id, and
+// details are {"target_refs": [...]}: the Public References of the short targets, sorted ascending without a repeat,
+// and no quantity or counter value (REL-REC-008). The caller counts <n> (resolved Cases of the same reason and Order
+// plus one) under the Order lock.
+export const ORDER_RELEASE_COUNTER_REASON_CODES = [
+  "ENT_OFFERING_COUNTER_INCONSISTENT",
+  "GDS_INVENTORY_COUNTER_INCONSISTENT",
+] as const;
+export type OrderReleaseCounterReasonCode = (typeof ORDER_RELEASE_COUNTER_REASON_CODES)[number];
+
+const targetRefs = z
+  .array(lowerUuid)
+  .min(1)
+  .refine((refs) => refs.every((ref, index) => index === 0 || (refs[index - 1] ?? "") < ref), {
+    message: "target references must be ascending without a repeat",
+  });
+
+export const orderReleaseCounterCaseInputSchema = z.strictObject({
+  reasonCode: z.enum(ORDER_RELEASE_COUNTER_REASON_CODES),
+  orderId,
+  orderRef: lowerUuid,
+  epoch: authEpoch,
+  targetRefs,
+});
+export type OrderReleaseCounterCaseInput = z.infer<typeof orderReleaseCounterCaseInputSchema>;
