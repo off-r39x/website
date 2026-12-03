@@ -21,8 +21,9 @@
 --    migration, not here.
 --  - Sequence privileges: identity values are generated without them.
 --  - The grant option (SEC-DB-002): the runtime cannot pass a privilege on.
--- The SELECT / INSERT columns already granted by 0012 (public_ref, dedupe_key, reason_code, auth_subject, resolved_at)
--- and the goods_order_items SELECT of 0011 are enough for the rest of the release.
+-- The SELECT columns (public_ref, dedupe_key, reason_code, auth_subject, resolved_at) and INSERT columns (dedupe_key,
+-- reason_code, auth_subject) already granted by 0012, and the goods_order_items SELECT of 0011, are enough for the rest
+-- of the release.
 
 -- REL-REC-019: the epoch count (resolved Cases of the same reason and Order).
 GRANT SELECT (order_id) ON app.consistency_review_cases TO app_api_runtime;
