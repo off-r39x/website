@@ -15,8 +15,11 @@
 // real one is PR-L1-4 (plan O-8). Goods Orders that a case only cancels are written by the administrator; the crossing of a
 // release with a purchase that includes Goods (plan O-4, TC-CON-001-020) calls the real purchase of PR-L1-2c-2. This file runs alone
 // against its own database. Needs TEST_DATABASE_URL and TEST_DATABASE_CA and fails (it does not skip) without them.
-// Written before the implementation: until packages/db/src/transactions/order-release.ts exists, every case fails
-// because the function is missing.
+// Revised for the v5 plan (B-1, B-2, B-3 (8), B-8): the record of API-ORD-002 is claimed in the release for a PREPARED
+// cancellation (CLAIM_IN_RELEASE) and committed before the Provider operation for an AWAITING_PAYMENT one
+// (RECORDED_BEFORE_PROVIDER), which the release never touches; a matching record is judged again on the current state
+// (no `replay` status); a short counter is a Consistency Review Case (TC-CON-001-021). The input and result types of the
+// function are not imported, so this file type-checks before the implementation (C1).
 import { readFile } from "node:fs/promises";
 import type { LogEvent } from "@off-r39x/observability";
 import { Client, type Pool } from "pg";
@@ -24,6 +27,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   createEntryPurchaseRepository,
   createOrderReleaseRepository,
+  type ReleaseOrderResourcesInput,
   type ReleaseOrderResourcesResult,
 } from "../../packages/db/src/index.ts";
 import { observeDatabase } from "../../packages/db/src/observability.ts";
@@ -37,11 +41,13 @@ import { cartInput, goodsItem } from "../harness/db/goods-purchase-fixtures.ts";
 import {
   counterMismatches,
   customerCancel,
+  customerCancelAwaiting,
   deadlockCount,
   observeWorld,
   type ReleaseInputLike,
   type ReleaseWorld,
   type Row,
+  recordBeforeProvider,
   runtimePool,
   type Settled,
   scopeOf,
@@ -50,6 +56,7 @@ import {
   seedOffering,
   seedOrder,
   seedProfiles,
+  setOfferingHeld,
   settle,
   systemExpiry,
   untilBlockedAny,
@@ -95,10 +102,25 @@ const lockInventory =
 const lockProfile = "SELECT id FROM app.business_profiles WHERE id = $1::bigint FOR UPDATE";
 
 const repoOf = (pool: Pool) => createOrderReleaseRepository(pool);
+/** The result seen through what the v5 plan adds to it (not in the type before the implementation). */
+type ReviewRequired = {
+  status: "consistency_review_required";
+  order: Record<string, unknown>;
+  reviews: {
+    reasonCode: string;
+    status: string;
+    epoch: number;
+    caseRef: string;
+    resolved: boolean;
+  }[];
+};
+type AnyResult = ReleaseOrderResourcesResult | ReviewRequired;
 const releaseCall =
   (input: ReleaseInputLike) =>
-  (pool: Pool): Promise<ReleaseOrderResourcesResult> =>
-    repoOf(pool).releaseOrderResources(input);
+  (pool: Pool): Promise<AnyResult> =>
+    repoOf(pool).releaseOrderResources(
+      input as unknown as ReleaseOrderResourcesInput,
+    ) as Promise<AnyResult>;
 
 type Race<T> = {
   outcomes: Settled<T>[];
@@ -170,10 +192,21 @@ async function race<T>(
   }
 }
 
+/** A pool for one call made after a race, closed by the test run's end of file (the runtime options of createDatabase). */
+const latePools: Pool[] = [];
+async function lateCallPool(): Promise<Pool> {
+  const pool = runtimePool(url as string, ca, 1);
+  latePools.push(pool);
+  return pool;
+}
+afterAll(async () => {
+  await Promise.all(latePools.map((pool) => pool.end().catch(() => undefined)));
+});
+
 const errorsOf = <T>(outcomes: Settled<T>[]) => outcomes.filter((o) => o.settled === "error");
 const valuesOf = <T>(outcomes: Settled<T>[]): T[] =>
   outcomes.flatMap((outcome) => (outcome.settled === "value" ? [outcome.value] : []));
-const statusOf = (outcomes: Settled<ReleaseOrderResourcesResult>[]) =>
+const statusOf = (outcomes: Settled<AnyResult>[]) =>
   valuesOf(outcomes).map((value) => value.status);
 
 /** TST-CON-003: no error, no 40P01 (log, server statistics), no audit event, no notification request. */
@@ -274,6 +307,64 @@ describe("TC-DB-TXN-005-006 the locks are taken in the SPEC-100 §47 order: the 
     expectCleanRace(result);
     const after = await observeWorld(admin, scope);
     expect(rowOf(after.orders, "id", order.id).state).toBe("CANCELED");
+    expect(await counterMismatches(admin, scope)).toEqual([]);
+  }, 30000);
+
+  it("TC-DB-TXN-005-006 RECORDED_BEFORE_PROVIDER (the record of step 2 committed first): a release waiting for the Offering holds the Order and the Allocations but neither the Profile nor the record row, so FOR UPDATE NOWAIT on both succeeds (plan B-3 (8): the release does not touch the record)", async () => {
+    const { eventId, profiles } = await world(1);
+    const p = first(profiles, 0);
+    const o1 = await seedOffering(admin, eventId, { capacity: 20, purchaseLimit: 9 });
+    const order = await seedOrder(admin, {
+      profile: p,
+      state: "AWAITING_PAYMENT",
+      entry: [{ offering: o1, quantity: 1 }],
+      attempts: ["SUCCEEDED"],
+    });
+    const recordPool = runtimePool(url as string, ca, 1);
+    try {
+      await recordBeforeProvider(recordPool, order);
+    } finally {
+      await recordPool.end();
+    }
+    const scope = scopeOf([order]);
+    const recorded = await observeWorld(admin, scope);
+    expect(recorded.recordRows).toHaveLength(1);
+    const result = await race(
+      [releaseCall(customerCancelAwaiting(order, first(order.attemptRefs, 0)))],
+      {
+        poolMax: 2,
+        holderSql: lockOffering,
+        holderValues: [o1.id],
+        blockedExpected: 1,
+        beforeRelease: async ({ pids, holderPid }) => {
+          await expect(
+            admin.query("SELECT id FROM app.orders WHERE id = $1::bigint FOR UPDATE NOWAIT", [
+              order.id,
+            ]),
+          ).rejects.toMatchObject({ code: "55P03" });
+          // The release holds no lock on the Profile or on the record: both locks are free for the administrator.
+          await expectFree(
+            "SELECT 1 FROM app.business_profiles WHERE id = $1::bigint FOR UPDATE NOWAIT",
+            [p.id],
+          );
+          await expectFree(
+            "SELECT id FROM app.idempotency_records WHERE principal_profile_id = $1::bigint FOR UPDATE NOWAIT",
+            [p.id],
+          );
+          const [waiting] = pids;
+          const blockers = (await admin.query("SELECT pg_blocking_pids($1) AS pids", [waiting]))
+            .rows[0].pids as number[];
+          expect(blockers).toEqual([holderPid]);
+        },
+      },
+    );
+    expect(statusOf(result.outcomes)).toEqual(["released"]);
+    expectCleanRace(result);
+    const after = await observeWorld(admin, scope);
+    expect(rowOf(after.orders, "id", order.id).state).toBe("CANCELED");
+    expect(after.recordRows, "the release did not insert or update the record").toEqual(
+      recorded.recordRows,
+    );
     expect(await counterMismatches(admin, scope)).toEqual([]);
   }, 30000);
 
@@ -411,8 +502,8 @@ describe("TC-CON-001-014 binary race: two cancellations of one Order under diffe
 
 // ---- TC-CON-001-015 -----------------------------------------------------------------------------------
 
-describe("TC-CON-001-015 hot contention: eight cancellations of one Order under one key (TST-CON-001, TST-IDM-007, API-IDM-005..007, API-IDM-009, DB-IDM-002)", () => {
-  it("TC-CON-001-015 one is released, the other seven replay the committed result; one record, the counters fell once, no 40P01", async () => {
+describe("TC-CON-001-015 hot contention: eight cancellations of one Order under one key (TST-CON-001, TST-IDM-007, API-IDM-005..007, API-IDM-009, DB-IDM-002, SPEC-110 §30)", () => {
+  it("TC-CON-001-015 one is released, the other seven wait for its commit, find the record, judge the Order again and answer already_released; one record (all columns and xmin as the winner wrote them), the counters fell once, no 40P01", async () => {
     const { eventId, profiles } = await world(1);
     const p = first(profiles, 0);
     const o1 = await seedOffering(admin, eventId, { capacity: 20, purchaseLimit: 9 });
@@ -438,15 +529,26 @@ describe("TC-CON-001-015 hot contention: eight cancellations of one Order under 
     const values = valuesOf(result.outcomes);
     expect(values).toHaveLength(8);
     expect(values.filter((v) => v.status === "released")).toHaveLength(1);
-    const replays = values.filter((v) => v.status === "replay");
-    expect(replays, "the others wait for the first commit and replay it").toHaveLength(7);
-    for (const replay of replays)
-      expect(replay).toMatchObject({ order: { orderRef: order.ref, state: "CANCELED" } });
+    const noops = values.filter((v) => v.status === "already_released");
+    expect(
+      noops,
+      "the others wait for the first commit, see the record and the CANCELED Order (not `replay`)",
+    ).toHaveLength(7);
+    for (const noop of noops)
+      expect(noop).toMatchObject({ order: { orderRef: order.ref, state: "CANCELED" } });
     const after = await observeWorld(admin, scope);
     expect(after.records).toHaveLength(1);
+    expect(after.recordRows).toHaveLength(1);
+    expect(after.recordRows[0]).toMatchObject({
+      result_ref_type: "ORDER",
+      result_refs: [order.ref],
+    });
     expect(rowOf(after.offerings, "id", o1.id)).toMatchObject({ held: 0 });
     expect(rowOf(after.offerings, "id", o2.id)).toMatchObject({ held: 0 });
     expect(await counterMismatches(admin, scope)).toEqual([]);
+    // A later call with the same key changes no row of the record (nobody rewrites it after the winner).
+    expect((await releaseCall(input)(await lateCallPool())).status).toBe("already_released");
+    expect((await observeWorld(admin, scope)).recordRows).toEqual(after.recordRows);
   }, 30000);
 });
 
@@ -730,16 +832,17 @@ async function cancelAgainstConfirmation(count: number): Promise<void> {
     }),
   );
   try {
+    // SPEC-110 §30 step 2: each Order's record was committed before the Provider operation (RECORDED_BEFORE_PROVIDER).
+    const recordPool = runtimePool(url as string, ca, 2);
+    try {
+      for (const order of orders) await recordBeforeProvider(recordPool, order);
+    } finally {
+      await recordPool.end();
+    }
+    const recorded = await observeWorld(admin, scope);
+    expect(recorded.recordRows).toHaveLength(count);
     const cancels = orders.map((order) =>
-      releaseCall(
-        customerCancel(order, {
-          from: ["AWAITING_PAYMENT"],
-          paymentCheck: {
-            kind: "PROVIDER_VERIFIED_UNPAID",
-            checkoutAttemptRef: first(order.attemptRefs, 0),
-          },
-        }),
-      ),
+      releaseCall(customerCancelAwaiting(order, first(order.attemptRefs, 0))),
     );
     const confirms = orders.map(
       (order, index) => (): Promise<ConfirmationStandInResult> =>
@@ -786,7 +889,10 @@ async function cancelAgainstConfirmation(count: number): Promise<void> {
     }
     expect(canceled + confirmed, "exactly one winner per Order").toBe(count);
     expect(await counterMismatches(admin, scope)).toEqual([]);
-    expect(after.records.length, "a state_conflict leaves no record").toBe(canceled);
+    expect(
+      after.recordRows,
+      "the records of step 2 stay as they were, whoever won: the release neither writes nor rewrites them",
+    ).toEqual(recorded.recordRows);
   } finally {
     await Promise.all(clients.map((client) => client.end().catch(() => undefined)));
   }
@@ -922,5 +1028,73 @@ describe("TC-CON-001-019 hot contention: eight Orders that share Offerings and a
     expect(keep(after, "offerings", "id", o2.id)).toBe(1);
     expect(keep(after, "inventories", "goods_id", g1.id)).toBe(1 + (8 % 2));
     expect(await counterMismatches(admin, scope)).toEqual([]);
+  }, 60000);
+});
+
+// ---- TC-CON-001-021 -----------------------------------------------------------------------------------
+
+/** One Order whose Offering counter is short for its HELD quantity, and the Case table rows for it. */
+async function shortCounterOrder() {
+  const { eventId, profiles } = await world(1);
+  const p = first(profiles, 0);
+  const o1 = await seedOffering(admin, eventId, { capacity: 20, purchaseLimit: 9 });
+  const o2 = await seedOffering(admin, eventId, { capacity: 20, purchaseLimit: 9 });
+  const g1 = await seedGoods(admin, eventId, { capacity: 20 });
+  const order = await seedOrder(admin, {
+    profile: p,
+    entry: [
+      { offering: o1, quantity: 3 },
+      { offering: o2, quantity: 1 },
+    ],
+    goods: [{ goods: g1, quantity: 1 }],
+  });
+  await setOfferingHeld(admin, o1.id, 1);
+  return { order, scope: scopeOf([order]) };
+}
+
+async function shortCounterRace(count: number): Promise<void> {
+  const { order, scope } = await shortCounterOrder();
+  const before = await observeWorld(admin, scope);
+  const result = await race(
+    Array.from({ length: count }, (_, index) =>
+      releaseCall(customerCancel(order, { key: `synthetic-short-key-${index}` })),
+    ),
+    {
+      poolMax: count + 1,
+      holderSql: lockOrders,
+      holderValues: [[order.id]],
+      blockedExpected: count,
+    },
+  );
+  expectCleanRace(result);
+  const values = valuesOf(result.outcomes);
+  expect(values).toHaveLength(count);
+  expect(statusOf(result.outcomes)).toEqual(Array(count).fill("consistency_review_required"));
+  const reviews = (values as ReviewRequired[]).map((value) => value.reviews);
+  for (const list of reviews) expect(list).toHaveLength(1);
+  expect(
+    new Set(reviews.map((list) => list[0]?.caseRef)).size,
+    "every call names the same Case",
+  ).toBe(1);
+  expect(
+    reviews.filter((list) => list[0]?.status === "opened"),
+    "exactly one call opened it (UNIQUE(dedupe_key) converges the rest)",
+  ).toHaveLength(1);
+  const after = await observeWorld(admin, scope);
+  expect(after.cases, "one Case row").toHaveLength(1);
+  expect(after.records, "no record is written by any of them (REL-REC-018)").toEqual([]);
+  expect(
+    { ...after, cases: [] },
+    "Order, Allocations, counters and Goods Order Items are unchanged",
+  ).toEqual({ ...before, cases: [] });
+}
+
+describe("TC-CON-001-021 a short counter under concurrent cancellations: one Case for the incident, none of them releases, no deadlock (TST-CON-001, TST-CON-003, REL-REC-018, REL-REC-019, REL-DB-002, DB-XFN-002, plan B-3 (6)(7))", () => {
+  it("TC-CON-001-021 binary (N=2, different keys): both consistency_review_required naming one Case, exactly one opened; one Case row, no record, nothing else changed, no 40P01", async () => {
+    await shortCounterRace(2);
+  }, 30000);
+
+  it("TC-CON-001-021 hot contention (N=8, different keys): all eight consistency_review_required naming one Case, exactly one opened; one Case row, no record, nothing else changed, no 40P01", async () => {
+    await shortCounterRace(8);
   }, 60000);
 });

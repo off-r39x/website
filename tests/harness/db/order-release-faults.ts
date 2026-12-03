@@ -108,3 +108,26 @@ export function installSerializationFailureAfterCounterOnce(
      RETURN NULL;`,
   );
 }
+
+/**
+ * A 23514 after the check (REL-REC-018, last bullet): the first UPDATE that lowers held_quantity of an Entry Offering
+ * (`kind` "entry") or a Goods Inventory ("goods") makes the new value negative, so the table's own CHECK
+ * (ck_entry_ticket_offerings_held_quantity / ck_goods_inventory_held_quantity) fails on that very row, although the
+ * counter was sufficient when the release looked. This stands for a defect in the check, which a release must not
+ * classify, re-read or hide (it is thrown, 500), and must not turn into a Case. Install it after the fixtures are written.
+ */
+export function installCounterGoesNegativeFault(
+  admin: Client,
+  kind: "entry" | "goods",
+): Promise<InstalledFault> {
+  return install(
+    admin,
+    kind === "entry" ? "app.entry_ticket_offerings" : "app.goods_inventory",
+    "BEFORE UPDATE OF held_quantity",
+    `IF NEW.held_quantity < OLD.held_quantity THEN
+       PERFORM nextval('SCHEMA.raised_seq');
+       NEW.held_quantity := -1;
+     END IF;
+     RETURN NEW;`,
+  );
+}

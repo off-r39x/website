@@ -24285,7 +24285,7 @@
       "fault_points": [],
       "expected_http": null,
       "expected_domain_postconditions": [
-        "The review reason code set equals the 22 SPEC-150 section 43 codes and the SPEC-110 reason_category enum; any other value is rejected."
+        "The review reason code set equals the 23 SPEC-150 section 43 codes (ENT_OFFERING_COUNTER_INCONSISTENT after WEBHOOK_CORRELATION_UNRESOLVED) and the SPEC-110 reason_category enum; any other value is rejected."
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -40900,6 +40900,34 @@
       "critical": false
     },
     {
+      "test_case_id": "TC-REVIEW-PORT-006",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "REL-REC-018",
+        "REL-REC-019",
+        "REL-REC-008",
+        "DB-XFN-004"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Synthetic values only; pure port contract, no DB or Provider; the schema is read through the module namespace so the file type-checks before the export exists; does not prove the INSERT, the epoch count or the convergence (TC-REL-REC-019-001)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "orderReleaseCounterCaseInputSchema accepts only the reasons ENT_OFFERING_COUNTER_INCONSISTENT and GDS_INVENTORY_COUNTER_INCONSISTENT with exactly orderId, orderRef (lower-case UUID), epoch (positive safe integer) and targetRefs (non-empty, lower-case UUIDs, ascending, no repeat); an unknown item (dedupe key, details, targets, auth subject, quantity) is rejected; the generic openConsistencyReviewCase still refuses both reasons before any query"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
       "test_case_id": "TC-DB-XFN-001-005",
       "level": "Unit",
       "suite": "unit",
@@ -44474,7 +44502,7 @@
       "fault_points": [],
       "expected_http": null,
       "expected_domain_postconditions": [
-        "An Entry Order of two Offerings is released: both HELD Allocations become RELEASED and the Order becomes CANCELED, in one call"
+        "An Entry Order of two Offerings is released: both HELD Allocations become RELEASED and the Order becomes CANCELED, in one call; the result counts 2 Entry Allocations, 0 Goods Allocations and 0 Goods Order Items (the CLAIM_IN_RELEASE input of a PREPARED cancellation)"
       ],
       "expected_db_postconditions": [
         "Each Allocation has released_at equal to the Order's terminal_at (the transaction time, between two database clock readings) and committed_at NULL; each Offering held_quantity fell by exactly the quantity (a neighbour's share stays), committed_quantity and capacity are unchanged, updated_at is the transaction time",
@@ -44496,7 +44524,10 @@
         "PAY-CFM-013",
         "DB-TXN-002",
         "DB-TXN-005",
-        "INV-010-07"
+        "INV-010-07",
+        "BR-GDS-006",
+        "REL-REC-018",
+        "REL-REC-019"
       ],
       "system_invariant_ids": [
         "INV-010-07"
@@ -44514,12 +44545,14 @@
       ],
       "expected_http": null,
       "expected_domain_postconditions": [
-        "A composite Order (Entry 2 Items + Goods 2 Items) releases every HELD Allocation as a whole",
-        "Goods Order Items keep their state and updated_at: B-2 step 14 (PENDING_PAYMENT -> CANCELED) is not implemented until UCR-030-003 (plan U-3) is decided, and app_api_runtime has no UPDATE on goods_order_items; to be revised by the U-3 decision"
+        "A composite Order (Entry 2 Items + Goods 2 Items) releases every HELD Allocation as a whole; the result counts 2 Entry Allocations, 2 Goods Allocations and 2 Goods Order Items",
+        "Goods Order Items: this Order's PENDING_PAYMENT Items become CANCELED with updated_at = the transaction time (UCR-030-003, SPEC-030 section 16.3, BR-GDS-006), every other column and every Item in another state or of another Order is unchanged, and no goods_handoffs row is created (not even VOID) (Goods-only and composite Orders; an Order with CANCELED / FULFILLABLE Items leaves those alone)",
+        "A counter short for the Order's HELD quantity (Offering and Inventory both) is consistency_review_required with an ENT then a GDS review (opened, epoch 1): Order, Allocations, counters and Goods Order Items are unchanged and exactly two Cases are committed (REL-REC-018); the same input again converges on the same two Cases as existing; after an administrator resolved both, the next call opens epoch-2 Cases (four rows in all, the resolved ones untouched); when the shortage grows between attempts (O1, then O1 and O2) the existing Case keeps its details [O1] and every column as created (REL-REC-019)"
       ],
       "expected_db_postconditions": [
-        "A P0001 on the second Goods Allocation release, after the Entry Allocations and their Offering counters were written, throws (not retried, raised once) and leaves every Allocation, Offering and Inventory counter, the Order and the record exactly as before",
-        "Without the fault the call is released (2 Entry + 2 Goods Allocations): each Offering and Inventory held_quantity fell once by the quantity (a neighbour's share stays), counters equal the HELD Allocations; a third call with a new key is already_released and changes no row or counter"
+        "A P0001 on the second Goods Allocation release, after the Entry Allocations and their Offering counters were written, throws (not retried, raised once) and leaves every Allocation, Offering and Inventory counter, Goods Order Item, the Order and the record exactly as before",
+        "Without the fault the call is released (2 Entry + 2 Goods Allocations): each Offering and Inventory held_quantity fell once by the quantity (a neighbour's share stays), counters equal the HELD Allocations; a third call with a new key is already_released and changes no row or counter, Items included",
+        "The shortage path writes no Transport Idempotency record, no audit event and no notification request; each Case names the Order (order_id), has the dedupe key r150:<reason_code>:order:<order_public_ref>:epoch-<n>, details {target_refs: [...]} with the short targets only (no quantity or counter) and every other target FK and auth_subject NULL"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [],
@@ -44549,11 +44582,11 @@
       "fault_points": [],
       "expected_http": null,
       "expected_domain_postconditions": [
-        "A Goods-only Order is released: the Goods Allocation becomes RELEASED and the Order CANCELED"
+        "A Goods-only Order is released: the Goods Allocation becomes RELEASED, the Order CANCELED and its PENDING_PAYMENT Goods Order Item CANCELED (the same holds for a server job's EXPIRED and PAYMENT_FAILED)"
       ],
       "expected_db_postconditions": [
         "Inventory held_quantity fell by the quantity (a neighbour's share stays), committed_quantity and saleable_capacity are unchanged, updated_at is the transaction time; another Goods whose Allocation is COMMITTED keeps both counters; held and committed equal the Allocations",
-        "Goods Order Items keep their state and updated_at: B-2 step 14 (PENDING_PAYMENT -> CANCELED) is not implemented until UCR-030-003 (plan U-3) is decided, and app_api_runtime has no UPDATE on goods_order_items; to be revised by the U-3 decision"
+        "Goods Order Items: this Order's PENDING_PAYMENT Items become CANCELED with updated_at = the transaction time (UCR-030-003, SPEC-030 section 16.3, BR-GDS-006), every other column and every Item in another state or of another Order is unchanged, and no goods_handoffs row is created (not even VOID); a CONFIRMED Order's FULFILLABLE Item is not touched"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [],
@@ -44613,7 +44646,7 @@
       "fault_points": [],
       "expected_http": null,
       "expected_domain_postconditions": [
-        "(a) NO_CHECKOUT_SESSION with a PENDING, UNKNOWN or SUCCEEDED Attempt (or a FAILED one next to a PENDING / UNKNOWN one) is payment_check_stale; (b) all Attempts FAILED releases; (c) AWAITING_PAYMENT with a provider verdict about a non-latest or non-existent Attempt is payment_check_stale and about the latest releases; (d) AWAITING_PAYMENT with NO_CHECKOUT_SESSION is a RangeError before the database is touched"
+        "(a) NO_CHECKOUT_SESSION with a PENDING, UNKNOWN or SUCCEEDED Attempt (or a FAILED one next to a PENDING / UNKNOWN one) is payment_check_stale; (b) all Attempts FAILED releases; (c) AWAITING_PAYMENT with a provider verdict about a non-latest or non-existent Attempt is payment_check_stale and about the latest releases; (d) AWAITING_PAYMENT with NO_CHECKOUT_SESSION is a RangeError before the database is touched; the CUSTOMER input of (c) is RECORDED_BEFORE_PROVIDER (the step 2 record is created first) and the record rows, xmin included, are unchanged after payment_check_stale and after the release"
       ],
       "expected_db_postconditions": [
         "Every stale answer leaves all rows, counters, Attempts, Bindings and idempotency records exactly as before (no record remains); the released cases write only what a release writes"
@@ -44649,7 +44682,8 @@
       ],
       "expected_db_postconditions": [
         "The Order has the terminal state and terminal_at (database clock bracket), confirmed_at NULL; Allocations RELEASED, counters lowered once; the Payment Binding is not touched (is_active unchanged, plan O-6); no idempotency record exists for a SYSTEM call",
-        "Goods Order Items keep their state and updated_at: B-2 step 14 (PENDING_PAYMENT -> CANCELED) is not implemented until UCR-030-003 (plan U-3) is decided, and app_api_runtime has no UPDATE on goods_order_items; to be revised by the U-3 decision"
+        "Goods Order Items keep their state and updated_at: B-2 step 14 (PENDING_PAYMENT -> CANCELED) is not implemented until UCR-030-003 (plan U-3) is decided, and app_api_runtime has no UPDATE on goods_order_items; to be revised by the U-3 decision",
+        "Goods Order Items: this Order's PENDING_PAYMENT Items become CANCELED with updated_at = the transaction time (UCR-030-003, SPEC-030 section 16.3, BR-GDS-006), every other column and every Item in another state or of another Order is unchanged, and no goods_handoffs row is created (not even VOID) (the Goods-bearing Order of this case)"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [],
@@ -44687,7 +44721,8 @@
         "CONFIRMED, EXPIRED, PAYMENT_FAILED, REVIEW_REQUIRED Orders (and AWAITING_PAYMENT when only PREPARED is allowed) answer state_conflict; a terminal state in `from` is a RangeError, so no path moves a terminal Order back"
       ],
       "expected_db_postconditions": [
-        "After the fault every Allocation, counter, the Order and the record are as before; every state_conflict leaves all rows, counters and records (none) unchanged"
+        "After the fault every Allocation, counter, the Order and the record are as before; every state_conflict leaves all rows, counters and records (none) unchanged",
+        "When the final Order UPDATE fails the PENDING_PAYMENT Goods Order Item is not canceled either (the Item is in the same commit, BR-GDS-006)"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [],
@@ -44753,11 +44788,11 @@
       "fault_points": [],
       "expected_http": null,
       "expected_domain_postconditions": [
-        "The same key and content after a release is replay with the current state; the same key with another content is reused",
-        "not_found, state_conflict and payment_check_stale leave no record; already_released leaves one (API-ORD-002 / ORDER / [order_ref]) that replays"
+        "The same key and content after a release is judged again on the current state and answers already_released (there is no replay status); the same key with another content is reused",
+        "not_found, state_conflict, payment_check_stale and consistency_review_required leave no record; already_released (claimed on a CANCELED Order) leaves one (API-ORD-002 / ORDER / [order_ref]) and a repeat of it writes nothing more"
       ],
       "expected_db_postconditions": [
-        "A replay and a reused answer change no row, counter or record"
+        "An already_released repeat and a reused answer change no row, counter or record (every column and xmin of idempotency_records)"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [],
@@ -44789,10 +44824,44 @@
       "expected_domain_postconditions": [
         "Malformed input (missing or unknown keys, upper-case or non-UUID references, unknown actor, `to` / `from` values, duplicate or terminal `from`, payment check shapes, idempotency for CUSTOMER / SYSTEM, operation, digest length and type) is a RangeError",
         "Combinations SPEC-030 does not allow are a RangeError: PAYMENT_FAILED from PREPARED or from more than AWAITING_PAYMENT, PAYMENT_FAILED without a provider verdict, and a CUSTOMER moving to EXPIRED or PAYMENT_FAILED",
-        "A COMMITTED Entry or Goods Allocation inside an unpaid Order, and a Karaoke Order, throw with their own message (no SQLSTATE) and are not released around (plan Q9)"
+        "A COMMITTED Entry or Goods Allocation inside an unpaid Order, and a Karaoke Order, throw with their own message (no SQLSTATE) and are not released around (plan Q9)",
+        "v5 idempotency shapes (SPEC-110 section 30 step 2): a CUSTOMER has exactly two valid shapes, [PREPARED] with NO_CHECKOUT_SESSION and CLAIM_IN_RELEASE, and [AWAITING_PAYMENT] with PROVIDER_VERIFIED_UNPAID and RECORDED_BEFORE_PROVIDER; a CUSTOMER with both sources, either mismatch of source and kind, an unknown or kind-less idempotency, a missing or extra item of either kind, and a SYSTEM actor with RECORDED_BEFORE_PROVIDER are a RangeError with no connection; the valid shapes reach the database"
       ],
       "expected_db_postconditions": [
         "The malformed-input cases never open a connection (fake pool); the two database refusals leave every row, counter and record unchanged"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-DB-IDM-002-002",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "DB-IDM-002",
+        "API-IDM-004",
+        "API-IDM-006",
+        "API-IDM-007",
+        "REL-REC-018"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-ORD-002"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator; releaseOrderResources() runs as app_api_runtime over verified TLS (privileges of migrations 0003, 0011, 0013 and 0014); Event, Offerings, Goods, Business Profiles and Orders (Items, Allocations, Checkout Attempts, Payment Bindings; Goods Orders are written by the administrator because PR-L1-2c-2 is separate) are created by the administrator connection and every result is read back on it; fixtures, faults and the confirmation stand-in come from tests/harness/db/order-release-fixtures.ts, order-release-faults.ts and confirmation-stand-in.ts; synthetic data only (no real Email address, Secret, QR, Stripe object or person; Checkout Session IDs are cs_test_ strings that do not exist)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "(a) RECORDED_BEFORE_PROVIDER: an AWAITING_PAYMENT Order whose step 2 record was committed first is released; (b) with a short counter it is consistency_review_required with one Case, the step 2 record remains (SPEC-110 Acceptance 57) and the same input converges on the same Case as existing; (c) state_conflict and payment_check_stale leave the step 2 record; (d) without a step 2 record the function does not check for one and does not write one; (e) CLAIM_IN_RELEASE meeting a matching record committed first: an Order that moved to AWAITING_PAYMENT is state_conflict, a CANCELED one is already_released, neither is a replay answer"
+      ],
+      "expected_db_postconditions": [
+        "idempotency_records rows, every column and xmin, are unchanged in (a) to (e): the release inserts and updates nothing when the record is RECORDED_BEFORE_PROVIDER or already matches (SPEC-110 section 30 step 4, SPEC-100 section 48)"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [],
@@ -44807,7 +44876,8 @@
         "REL-DB-002",
         "REL-GDS-004",
         "DI-030-004",
-        "DI-030-006"
+        "DI-030-006",
+        "REL-REC-018"
       ],
       "system_invariant_ids": [],
       "api_operation_ids": [
@@ -44821,13 +44891,16 @@
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
-      "fault_points": [],
+      "fault_points": [
+        "FP.DB.INSIDE_STATEMENT"
+      ],
       "expected_http": null,
       "expected_domain_postconditions": [
-        "A counter below the Allocation's quantity is a defect: the release throws the database's 23514 once and answers nothing else"
+        "A counter that goes below zero after the shortage check passed (a test trigger makes the new held_quantity negative, standing for a defect in the check) is a defect: the release throws the database's 23514 once and answers nothing else; it is not classified, not read again and not turned into a Case (REL-REC-018 last bullet)"
       ],
       "expected_db_postconditions": [
-        "code 23514 with constraint ck_entry_ticket_offerings_held_quantity (Entry) or ck_goods_inventory_held_quantity (Goods); no db.transaction.retry_scheduled event; every row and counter, including the Entry side of a composite Order, is as before"
+        "code 23514 with constraint ck_entry_ticket_offerings_held_quantity (Entry) or ck_goods_inventory_held_quantity (Goods); the trigger raised once; no db.transaction.retry_scheduled event; no consistency_review_cases row; every row and counter, including the Entry side of a composite Order and the PENDING_PAYMENT Goods Order Item, is as before",
+        "The v3 premise of this case (an administrator lowered held_quantity below the Allocation) is now a Consistency Review: TC-REL-REC-018-001 and TC-REL-REC-018-002 (the expectation changed with the specification, UCR-150-006)"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [],
@@ -44898,10 +44971,111 @@
       ],
       "expected_http": null,
       "expected_domain_postconditions": [
-        "A lost COMMIT acknowledgement is commit_unknown; the same input then converges: replay for a CUSTOMER call, already_released for a SYSTEM call, released for a request that never reached the server"
+        "A lost COMMIT acknowledgement is commit_unknown; the same input then converges: already_released for a CUSTOMER call (the record is judged again, not replayed) and for a SYSTEM call, released for a request that never reached the server"
       ],
       "expected_db_postconditions": [
         "drop_ack: the Order is CANCELED / EXPIRED and the counter fell once before the second call, and the second call changes nothing; drop_request: nothing was written, then exactly one release and one record"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-REC-018-001",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "REL-REC-018",
+        "REL-REC-019",
+        "REL-GDS-004",
+        "REL-REC-005",
+        "DB-ENT-002"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-ORD-002"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator; releaseOrderResources() runs as app_api_runtime over verified TLS (privileges of migrations 0003, 0011, 0013 and 0014); Event, Offerings, Goods, Business Profiles and Orders (Items, Allocations, Checkout Attempts, Payment Bindings; Goods Orders are written by the administrator because PR-L1-2c-2 is separate) are created by the administrator connection and every result is read back on it; fixtures, faults and the confirmation stand-in come from tests/harness/db/order-release-fixtures.ts, order-release-faults.ts and confirmation-stand-in.ts; synthetic data only (no real Email address, Secret, QR, Stripe object or person; Checkout Session IDs are cs_test_ strings that do not exist)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "An Order whose Offering counter is below its HELD quantity (O1 short, O2 sufficient) is consistency_review_required with one ENT review (opened, epoch 1, unresolved); both Offering counters, the Allocations (HELD, released_at NULL) and the Order (state, terminal_at, updated_at) are unchanged and no Transport Idempotency record is written; a server job gets the same answer"
+      ],
+      "expected_db_postconditions": [
+        "One consistency_review_cases row: reason ENT_OFFERING_COUNTER_INCONSISTENT, order_id the Order, dedupe_key r150:ENT_OFFERING_COUNTER_INCONSISTENT:order:<order_public_ref>:epoch-1, details {target_refs: [the short Offering's public_ref]} (O2 not included; both Offerings in ascending order when both are short; no quantity or counter value), every other target FK and auth_subject NULL, resolved_at and resolution_note NULL, opened_at the transaction's time",
+        "No audit_events row and no notification_requests row is written"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-REC-018-002",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "REL-REC-018",
+        "DB-GDS-004",
+        "BR-GDS-006"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-ORD-002"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator; releaseOrderResources() runs as app_api_runtime over verified TLS (privileges of migrations 0003, 0011, 0013 and 0014); Event, Offerings, Goods, Business Profiles and Orders (Items, Allocations, Checkout Attempts, Payment Bindings; Goods Orders are written by the administrator because PR-L1-2c-2 is separate) are created by the administrator connection and every result is read back on it; fixtures, faults and the confirmation stand-in come from tests/harness/db/order-release-fixtures.ts, order-release-faults.ts and confirmation-stand-in.ts; synthetic data only (no real Email address, Secret, QR, Stripe object or person; Checkout Session IDs are cs_test_ strings that do not exist)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "A Goods Inventory counter below the HELD quantity is consistency_review_required with a GDS review; the Goods Order Item stays PENDING_PAYMENT and no Handoff exists; in a composite Order where only the Goods is short, one GDS Case is committed and the Entry Allocation and Offering counter are not released either"
+      ],
+      "expected_db_postconditions": [
+        "One consistency_review_cases row: reason GDS_INVENTORY_COUNTER_INCONSISTENT, order_id the Order, dedupe_key r150:GDS_INVENTORY_COUNTER_INCONSISTENT:order:<order_public_ref>:epoch-1, details {target_refs: [the Goods public_ref]}; every other row of the Order world is as before"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-REC-019-001",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "REL-REC-019",
+        "REL-REC-013",
+        "REL-DB-006",
+        "DB-XFN-002",
+        "REL-REC-008"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-ORD-002"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator; releaseOrderResources() runs as app_api_runtime over verified TLS (privileges of migrations 0003, 0011, 0013 and 0014); Event, Offerings, Goods, Business Profiles and Orders (Items, Allocations, Checkout Attempts, Payment Bindings; Goods Orders are written by the administrator because PR-L1-2c-2 is separate) are created by the administrator connection and every result is read back on it; fixtures, faults and the confirmation stand-in come from tests/harness/db/order-release-fixtures.ts, order-release-faults.ts and confirmation-stand-in.ts; synthetic data only (no real Email address, Secret, QR, Stripe object or person; Checkout Session IDs are cs_test_ strings that do not exist)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "FP.DB.AFTER_COMMIT_SENT_BEFORE_ACK"
+      ],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "(a) a retry under another key, the same key and a server job all answer existing with the same caseRef and the Case table keeps one row; the record table stays empty (nothing is claimed, so nothing is replayed)",
+        "(b) once an administrator resolved the Case the next call opens epoch-2 (the resolved Case is kept) and the call after is existing; (c) once the counter is repaired to the HELD quantity the call releases and the Case is neither deleted nor changed; (d) a lost COMMIT acknowledgement on the shortage path is commit_unknown with the Case committed, and the same input converges on it as existing; (e) when the shortage grows between attempts the existing Case keeps its details [O1] and every column as created"
+      ],
+      "expected_db_postconditions": [
+        "Case rows are compared on every column; INSERT ... ON CONFLICT (dedupe_key) DO NOTHING converges on the first Case, and a resolved Case of an earlier epoch is never reopened or updated"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [],
@@ -44963,7 +45137,8 @@
       "fault_points": [],
       "expected_http": null,
       "expected_domain_postconditions": [
-        "While a release waits for the lowest Offering (held by a setup session) it already holds the Order and every Entry and Goods Allocation and a KEY SHARE of the Profile (FOR UPDATE NOWAIT is 55P03, FOR SHARE NOWAIT succeeds) and nothing later: the higher Offering, the Inventory and the Goods Order Item are free"
+        "While a release waits for the lowest Offering (held by a setup session) it already holds the Order and every Entry and Goods Allocation and a KEY SHARE of the Profile (FOR UPDATE NOWAIT is 55P03, FOR SHARE NOWAIT succeeds) and nothing later: the higher Offering, the Inventory and the Goods Order Item are free",
+        "With RECORDED_BEFORE_PROVIDER (the step 2 record committed first) the waiting release holds neither the Profile nor the record row (FOR UPDATE NOWAIT succeeds on both) and leaves the record rows, xmin included, as they were"
       ],
       "expected_db_postconditions": [
         "pg_blocking_pids of the waiting backend is the holder only; after the holder commits the call is released with counters equal to the Allocations; the order is numeric, not textual (Offering ids 9999999 and 10000000, Goods ids 99999990 and 100000000: the lower is held while the higher is awaited)",
@@ -45039,10 +45214,10 @@
       "fault_points": [],
       "expected_http": null,
       "expected_domain_postconditions": [
-        "Hot contention (N=8, one key and content): one released, seven replay of the committed result (state CANCELED)"
+        "Hot contention (N=8, one key and content): one released, seven already_released (they wait for the first commit, find the record and judge the CANCELED Order again; there is no replay status)"
       ],
       "expected_db_postconditions": [
-        "One idempotency record, counters fell once, no 40P01 (log, errors, statistics)",
+        "One idempotency record (every column and xmin as the winner wrote them, unchanged by a later call), counters fell once, no 40P01 (log, errors, statistics)",
         "No audit_events row and no notification_requests row is written; no Provider is called at this layer (the Provider check is a caller-supplied input; TST-CON-003: not applicable)"
       ],
       "expected_provider_postconditions": [],
@@ -45118,7 +45293,8 @@
       "expected_http": null,
       "expected_domain_postconditions": [
         "A cancellation (provider-verified unpaid for the latest Attempt) races the confirmation stand-in (binary and N=8 Orders): per Order exactly one wins; the loser sees CANCELED (stand-in skipped) or CONFIRMED (state_conflict)",
-        "The confirmation is a test stand-in with the SPEC-110 §32.1 lock order (the real one is PR-L1-4, plan O-8)"
+        "The confirmation is a test stand-in with the SPEC-110 §32.1 lock order (the real one is PR-L1-4, plan O-8)",
+        "Each cancellation is RECORDED_BEFORE_PROVIDER with its step 2 record committed first; whoever wins, the record rows (xmin included) are unchanged"
       ],
       "expected_db_postconditions": [
         "Allocations of an Order are all RELEASED or all COMMITTED; held and committed equal the Allocations of every Offering and Goods; a state_conflict leaves no record; no 40P01 (log, errors, statistics)",
@@ -45245,6 +45421,41 @@
       "critical": true
     },
     {
+      "test_case_id": "TC-CON-001-021",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "TST-CON-001",
+        "TST-CON-003",
+        "REL-REC-018",
+        "REL-REC-019",
+        "REL-DB-002",
+        "DB-XFN-002",
+        "DB-TXN-005"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-ORD-002"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator; releaseOrderResources() runs as app_api_runtime over verified TLS (privileges of migrations 0003, 0011, 0013 and 0014); Event, Offerings, Goods, Business Profiles and Orders (Items, Allocations, Checkout Attempts, Payment Bindings; Goods Orders are written by the administrator because PR-L1-2c-2 is separate) are created by the administrator connection and every result is read back on it; fixtures, faults and the confirmation stand-in come from tests/harness/db/order-release-fixtures.ts, order-release-faults.ts and confirmation-stand-in.ts; synthetic data only (no real Email address, Secret, QR, Stripe object or person; Checkout Session IDs are cs_test_ strings that do not exist)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "A short counter under concurrent cancellations of one Order (binary N=2 and hot N=8, a different key each): every call is consistency_review_required naming the same Case, exactly one reports opened and the rest existing"
+      ],
+      "expected_db_postconditions": [
+        "One Case row, no Transport Idempotency record, Order, Allocations, counters and Goods Order Items unchanged, no 40P01 (retry log, thrown errors, pg_stat_database), no audit event and no notification request"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
       "test_case_id": "TC-PAY-FLR-008-201",
       "level": "DB",
       "suite": "db",
@@ -45273,7 +45484,8 @@
         "A server job moves an AWAITING_PAYMENT Order with Entry and Goods HELD Allocations to PAYMENT_FAILED (provider-verified unpaid for the latest Attempt): released, and a second call is already_released"
       ],
       "expected_db_postconditions": [
-        "The Order is PAYMENT_FAILED with terminal_at (database clock bracket) and confirmed_at NULL; all four Allocations are RELEASED; each Offering and Inventory held_quantity fell once (a neighbour share stays) and equals the HELD Allocations; no idempotency record; no audit event or notification request; Goods Order Items unchanged (plan U-3)"
+        "The Order is PAYMENT_FAILED with terminal_at (database clock bracket) and confirmed_at NULL; all four Allocations are RELEASED; each Offering and Inventory held_quantity fell once (a neighbour share stays) and equals the HELD Allocations; no idempotency record; no audit event or notification request; Goods Order Items unchanged (plan U-3)",
+        "Goods Order Items: this Order's PENDING_PAYMENT Items become CANCELED with updated_at = the transaction time (UCR-030-003, SPEC-030 section 16.3, BR-GDS-006), every other column and every Item in another state or of another Order is unchanged, and no goods_handoffs row is created (not even VOID) (the Goods-bearing Order of this case)"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [],

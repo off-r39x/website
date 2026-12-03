@@ -1,6 +1,7 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
-import type { Client } from "pg";
+import type { Client, Pool } from "pg";
+import { recordTransportIdempotencyWithoutBusinessUpdate } from "../../../packages/db/src/transactions/idempotency.ts";
 import {
   BARRIER_MS,
   digestOf,
@@ -315,6 +316,20 @@ export async function seedOrder(admin: Client, spec: OrderSpec): Promise<SeededO
 
 // ---- inputs ---------------------------------------------------------------------------------------
 
+/**
+ * How a CUSTOMER's request is recorded (SPEC-110 §30 step 2, SPEC-100 §43.1 DB-IDM-002 and §48; plan B-1 "v5"). The input
+ * types of the function under test are not imported: until the implementation exists they do not have this shape, and the
+ * tests must type-check before it (C1).
+ */
+export type ReleaseIdempotencyLike =
+  | {
+      kind: "CLAIM_IN_RELEASE";
+      operationId: "API-ORD-002";
+      keyDigest: Uint8Array;
+      requestDigest: Uint8Array;
+    }
+  | { kind: "RECORDED_BEFORE_PROVIDER" };
+
 export type ReleaseInputLike = {
   orderRef: string;
   actor:
@@ -327,11 +342,7 @@ export type ReleaseInputLike = {
   paymentCheck:
     | { kind: "NO_CHECKOUT_SESSION" }
     | { kind: "PROVIDER_VERIFIED_UNPAID"; checkoutAttemptRef: string };
-  idempotency: {
-    operationId: "API-ORD-002";
-    keyDigest: Uint8Array;
-    requestDigest: Uint8Array;
-  } | null;
+  idempotency: ReleaseIdempotencyLike | null;
 };
 
 export type ReleaseOptions = {
@@ -342,16 +353,20 @@ export type ReleaseOptions = {
 /** The digests of one API-ORD-002 request: fresh ones unless given (never a real Idempotency-Key or body). */
 export function ordIdempotency(
   options: ReleaseOptions = {},
-): NonNullable<ReleaseInputLike["idempotency"]> {
+): Extract<ReleaseIdempotencyLike, { kind: "CLAIM_IN_RELEASE" }> {
   const unique = randomUUID();
   return {
+    kind: "CLAIM_IN_RELEASE",
     operationId: "API-ORD-002",
     keyDigest: digestOf(options.key ?? `key-${unique}`),
     requestDigest: digestOf(options.request ?? `request-${unique}`),
   };
 }
 
-/** API-ORD-002: the Order's owner cancels it (PREPARED by default, no Checkout Session). */
+/**
+ * API-ORD-002 for a PREPARED Order: the owner cancels it (no Checkout Session). The release transaction claims the record
+ * itself (`CLAIM_IN_RELEASE`, SPEC-110 §30 step 2).
+ */
 export function customerCancel(
   order: Pick<SeededOrder, "ref" | "profile">,
   overrides: Partial<ReleaseInputLike> & ReleaseOptions = {},
@@ -366,6 +381,55 @@ export function customerCancel(
     idempotency: ordIdempotency({ key, request }),
     ...rest,
   };
+}
+
+/**
+ * API-ORD-002 for an AWAITING_PAYMENT Order: the Provider was asked and the Checkout Attempt `checkoutAttemptRef` is the
+ * latest one without a successful Payment. The record was committed by the caller before the Provider operation
+ * (`recordBeforeProvider`), so the release transaction neither reads, locks nor writes it (`RECORDED_BEFORE_PROVIDER`).
+ */
+export function customerCancelAwaiting(
+  order: Pick<SeededOrder, "ref" | "profile">,
+  checkoutAttemptRef: string,
+  overrides: Partial<ReleaseInputLike> = {},
+): ReleaseInputLike {
+  return {
+    orderRef: order.ref,
+    actor: { kind: "CUSTOMER", principalProfileRef: order.profile.ref },
+    to: "CANCELED",
+    from: ["AWAITING_PAYMENT"],
+    paymentCheck: { kind: "PROVIDER_VERIFIED_UNPAID", checkoutAttemptRef },
+    idempotency: { kind: "RECORDED_BEFORE_PROVIDER" },
+    ...overrides,
+  };
+}
+
+/**
+ * SPEC-110 §30 step 2 as 2e-3 will do it: the record of an API-ORD-002 request, committed in its own minimal transaction
+ * on the runtime pool before the Provider operation (recordTransportIdempotencyWithoutBusinessUpdate, as TC-S0-3d does).
+ * Result: `ORDER`, [order_ref]. Returns the digests it wrote.
+ */
+export async function recordBeforeProvider(
+  pool: Pool,
+  order: Pick<SeededOrder, "ref" | "profile">,
+  options: ReleaseOptions = {},
+): Promise<{ keyDigest: Uint8Array; requestDigest: Uint8Array }> {
+  const unique = randomUUID();
+  const keyDigest = digestOf(options.key ?? `key-${unique}`);
+  const requestDigest = digestOf(options.request ?? `request-${unique}`);
+  const recorded = await recordTransportIdempotencyWithoutBusinessUpdate(
+    pool,
+    {
+      principalProfileRef: order.profile.ref,
+      operationId: "API-ORD-002",
+      keyDigest,
+      requestDigest,
+    },
+    { type: "ORDER", refs: [order.ref] },
+  );
+  if (recorded.status !== "recorded")
+    throw new Error(`fixture: the step 2 record was not written (${recorded.status})`);
+  return { keyDigest, requestDigest };
 }
 
 /** A server job: expiry of a PREPARED Order without a Checkout Session (no record, no owner). */
@@ -402,6 +466,12 @@ export type ReleaseWorld = {
   readonly offerings: readonly Row[];
   readonly inventories: readonly Row[];
   readonly records: readonly Row[];
+  /** Every column of the replay records plus xmin: "unchanged" means no INSERT and no UPDATE (SPEC-110 §30 step 4). */
+  readonly recordRows: readonly Row[];
+  /** Every column of the Consistency Review Cases that name these Orders (REL-REC-018, REL-REC-019). */
+  readonly cases: readonly Row[];
+  /** goods_handoffs of the Goods Order Items of these Orders: a release creates none (UCR-030-003). */
+  readonly goodsHandoffs: readonly Row[];
   readonly attempts: readonly Row[];
   readonly bindings: readonly Row[];
   /** Global counts: a release writes neither an audit event nor a notification request. */
@@ -445,7 +515,8 @@ export async function observeWorld(admin: Client, scope: ReleaseScope): Promise<
       [orderIds],
     ),
     goodsOrderItems: await rows(
-      `SELECT order_item_id::text AS order_item_id, state, created_at::text AS created_at, updated_at::text AS updated_at
+      `SELECT order_item_id::text AS order_item_id, order_id::text AS order_id, state, created_at::text AS created_at,
+              updated_at::text AS updated_at
          FROM app.goods_order_items WHERE order_id = ANY($1::bigint[]) ORDER BY order_item_id`,
       [orderIds],
     ),
@@ -467,6 +538,32 @@ export async function observeWorld(admin: Client, scope: ReleaseScope): Promise<
               created_at::text AS created_at
          FROM app.idempotency_records WHERE principal_profile_id = ANY($1::bigint[]) ORDER BY id`,
       [[...scope.profileIds]],
+    ),
+    recordRows: await rows(
+      `SELECT id::text AS id, xmin::text AS xmin, principal_profile_id::text AS principal, operation_id,
+              encode(key_digest, 'hex') AS key_digest, encode(request_digest, 'hex') AS request_digest,
+              result_ref_type, result_refs::text[] AS result_refs, created_at::text AS created_at,
+              expires_at::text AS expires_at
+         FROM app.idempotency_records WHERE principal_profile_id = ANY($1::bigint[]) ORDER BY id`,
+      [[...scope.profileIds]],
+    ),
+    cases: await rows(
+      `SELECT id::text AS id, public_ref::text AS ref, dedupe_key, reason_code, order_id::text AS order_id,
+              checkout_attempt_id::text AS checkout_attempt_id, payment_binding_id::text AS payment_binding_id,
+              refund_record_id::text AS refund_record_id, karaoke_slot_id::text AS karaoke_slot_id,
+              karaoke_hold_id::text AS karaoke_hold_id, karaoke_reservation_id::text AS karaoke_reservation_id,
+              entry_ticket_id::text AS entry_ticket_id, karaoke_ticket_id::text AS karaoke_ticket_id,
+              goods_order_item_id::text AS goods_order_item_id, auth_subject::text AS auth_subject,
+              details, opened_at::text AS opened_at, resolved_at::text AS resolved_at, resolution_note
+         FROM app.consistency_review_cases WHERE order_id = ANY($1::bigint[]) ORDER BY id`,
+      [orderIds],
+    ),
+    goodsHandoffs: await rows(
+      `SELECT h.id::text AS id, h.goods_order_item_id::text AS goods_order_item_id, h.state,
+              h.created_at::text AS created_at, h.updated_at::text AS updated_at
+         FROM app.goods_handoffs h JOIN app.goods_order_items gi ON gi.order_item_id = h.goods_order_item_id
+        WHERE gi.order_id = ANY($1::bigint[]) ORDER BY h.id`,
+      [orderIds],
     ),
     attempts: await rows(
       `SELECT id::text AS id, order_id::text AS order_id, attempt_no, creation_result, updated_at::text AS updated_at
@@ -588,3 +685,49 @@ export async function untilBlockedAny(admin: Client, expected: number): Promise<
 /** A request digest of a label that two requests share when they are the same request. */
 export const requestDigestOf = (label: string): Uint8Array =>
   new Uint8Array(createHash("sha256").update(`r39x-test:request:${label}`).digest());
+
+// ---- shortage and resolve (administrator connection; runtime has no UPDATE on these columns) ------------------
+
+/** Sets an Offering's held_quantity, which makes it smaller than what an Order's HELD Allocations need (REL-REC-018). */
+export async function setOfferingHeld(
+  admin: Client,
+  offeringId: string,
+  held: number,
+): Promise<void> {
+  await admin.query(
+    "UPDATE app.entry_ticket_offerings SET held_quantity = $2 WHERE id = $1::bigint",
+    [offeringId, held],
+  );
+}
+
+/** Sets a Goods Inventory's held_quantity (REL-REC-018). */
+export async function setInventoryHeld(
+  admin: Client,
+  goodsId: string,
+  held: number,
+): Promise<void> {
+  await admin.query(
+    "UPDATE app.goods_inventory SET held_quantity = $2 WHERE goods_id = $1::bigint",
+    [goodsId, held],
+  );
+}
+
+/**
+ * Resolves every unresolved Case of an Order the way the Recovery API would (API-ADM-REC-007: resolved_at, which the
+ * runtime role cannot write). Returns how many rows it resolved. A new incident then opens epoch + 1 (REL-REC-013).
+ */
+export async function resolveCasesOf(admin: Client, orderId: string): Promise<number> {
+  return (
+    (
+      await admin.query(
+        `UPDATE app.consistency_review_cases SET resolved_at = now(), resolution_note = 'synthetic-resolution'
+          WHERE order_id = $1::bigint AND resolved_at IS NULL`,
+        [orderId],
+      )
+    ).rowCount ?? 0
+  );
+}
+
+/** The dedupe key REL-REC-019 fixes: r150:<reason_code>:order:<order_public_ref>:epoch-<n>. */
+export const caseKey = (reason: string, orderRef: string, epoch: number): string =>
+  `r150:${reason}:order:${orderRef}:epoch-${epoch}`;
