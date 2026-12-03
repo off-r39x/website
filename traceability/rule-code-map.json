@@ -8198,9 +8198,12 @@
     },
     {
       "rule_id": "BR-GDS-006",
-      "code_paths": ["packages/db/src/transactions/order-release.ts"],
-      "test_case_ids": ["TC-DB-GDS-004-002"],
-      "notes": "PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): a Goods Allocation release lowers the Inventory held_quantity only"
+      "code_paths": [
+        "packages/db/src/transactions/order-release.ts",
+        "packages/db/migrations/0014_order_release_case_grants.sql"
+      ],
+      "test_case_ids": ["TC-DB-GDS-004-002", "TC-API-004-003", "TC-REL-REC-018-002"],
+      "notes": "PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): a Goods Allocation release lowers the Inventory held_quantity only, and the same transaction moves the PENDING_PAYMENT Goods Order Items to CANCELED (UCR-030-003; no Handoff, no VOID). Privilege: PR-L1-2e-2a (0014)"
     },
     {
       "rule_id": "REL-GDS-002",
@@ -8499,6 +8502,42 @@
       "code_paths": ["packages/observability/src/index.ts"],
       "test_case_ids": ["TC-OBS-SEC-010-001", "TC-OBS-SEC-011-001", "TC-OBS-SEC-010-003"],
       "notes": "implementation mapping only: SPEC-160 v2.7.0 (UCR-160-001) PR-A, API emitters only; startup / readiness / worker are PR-B, Stripe is PR-C, the metric is a later PR (log only); synthetic evidence only"
+    },
+    {
+      "rule_id": "REL-REC-018",
+      "code_paths": [
+        "packages/db/src/transactions/order-release.ts",
+        "packages/db/src/consistency-review-cases.ts",
+        "packages/application/src/review-case.ts",
+        "packages/db/migrations/0014_order_release_case_grants.sql"
+      ],
+      "test_case_ids": [
+        "TC-REVIEW-PORT-006",
+        "TC-API-004-003",
+        "TC-DB-IDM-002-002",
+        "TC-DB-TXN-002-003",
+        "TC-REL-REC-018-001",
+        "TC-REL-REC-018-002",
+        "TC-CON-001-021"
+      ],
+      "notes": "implementation mapping only: PR-L1-2e-2 releaseOrderResources() checks each counter against the HELD quantity after the locks and before any change; a shortage rolls back to the savepoint (no record), opens the Case (UCR-150-006) and returns consistency_review_required; a 23514 after the check is a defect and throws. Privileges: PR-L1-2e-2a (0014)"
+    },
+    {
+      "rule_id": "REL-REC-019",
+      "code_paths": [
+        "packages/db/src/transactions/order-release.ts",
+        "packages/db/src/consistency-review-cases.ts",
+        "packages/application/src/review-case.ts",
+        "packages/db/migrations/0014_order_release_case_grants.sql"
+      ],
+      "test_case_ids": [
+        "TC-REVIEW-PORT-006",
+        "TC-API-004-003",
+        "TC-REL-REC-018-001",
+        "TC-REL-REC-019-001",
+        "TC-CON-001-021"
+      ],
+      "notes": "implementation mapping only: PR-L1-2e-2 epoch counted under the Order lock, dedupe key r150:<reason>:order:<order_ref>:epoch-<n>, details {\"target_refs\": [...]} fixed at creation; INSERT ... ON CONFLICT DO NOTHING then reselect (openOrderReleaseCounterCase)"
     }
   ]
 }
