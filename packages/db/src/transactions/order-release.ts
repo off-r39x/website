@@ -5,10 +5,11 @@
 // transaction, that no payment can succeed (`paymentCheck`); this function checks that claim against the rows after
 // the locks. A repository primitive with no route: the HTTP mapping and the provider call belong to PR-L1-2e-3.
 //
-// Lock order (SPEC-100 §47, DB-IDM-002): replay record claim (its INSERT takes KEY SHARE on the Profile) -> Order ->
-// every Entry Allocation (ID ascending) -> every Goods Allocation (ID ascending) -> Offerings (ID ascending) ->
-// Inventories (goods_id ascending). A rejection rolls back to a savepoint taken before the claim, so it leaves no
-// record (API-IDM-004). A server job (actor SYSTEM) has no record and never touches a Profile.
+// Lock order (SPEC-100 §47, DB-IDM-002): replay record claim (its INSERT takes KEY SHARE on the Profile; only for
+// CLAIM_IN_RELEASE, a RECORDED_BEFORE_PROVIDER input never touches the record) -> Order -> every Entry Allocation
+// (ID ascending) -> every Goods Allocation (ID ascending) -> Offerings (ID ascending) -> Inventories (goods_id
+// ascending). A rejection rolls back to a savepoint taken before the claim, so it leaves no record (API-IDM-004). A
+// server job (actor SYSTEM) has no record and never touches a Profile.
 //
 // Not implemented on purpose: moving the Goods Order Items to CANCELED (plan B-2 step 14). That depends on
 // UCR-030-003 (U-3), which is not in the Canonical Owner's body, and app_api_runtime has no UPDATE on
@@ -36,9 +37,34 @@ export type OrderReleasePaymentCheck =
   | { readonly kind: "PROVIDER_VERIFIED_UNPAID"; readonly checkoutAttemptRef: string };
 
 /**
+ * Where the Transport Idempotency record of API-ORD-002 is written (SPEC-110 section 30 step 2, SPEC-100 DB-IDM-002).
+ * The caller says which; it is checked against `from` and `paymentCheck` before the database is touched.
+ */
+export type OrderReleaseIdempotency =
+  /**
+   * A PREPARED cancellation (no provider call): this transaction claims the record before any business row lock. A
+   * record of the same content that already exists is not written again and the state check follows; other content
+   * is `reused`. The result is written only when the claim is the first, for `released` / `already_released`.
+   */
+  | {
+      readonly kind: "CLAIM_IN_RELEASE";
+      readonly operationId: "API-ORD-002";
+      readonly keyDigest: Uint8Array;
+      readonly requestDigest: Uint8Array;
+    }
+  /**
+   * An AWAITING_PAYMENT cancellation: the caller fixed the record before the provider operation in its own minimal
+   * transaction. This transaction neither reads, locks nor writes it (the caller's word is trusted, as for
+   * `paymentCheck`).
+   */
+  | { readonly kind: "RECORDED_BEFORE_PROVIDER" };
+
+/**
  * Allowed combinations (checked before the database is touched, RangeError otherwise): `to` CANCELED / EXPIRED with
  * `from` any non-empty subset of the two sources; PAYMENT_FAILED only with `from` exactly [AWAITING_PAYMENT] and
- * PROVIDER_VERIFIED_UNPAID; a CUSTOMER only with `to` CANCELED; AWAITING_PAYMENT never with NO_CHECKOUT_SESSION.
+ * PROVIDER_VERIFIED_UNPAID; a CUSTOMER only with `to` CANCELED, and then exactly (i) from [PREPARED] with
+ * NO_CHECKOUT_SESSION and CLAIM_IN_RELEASE or (ii) from [AWAITING_PAYMENT] with PROVIDER_VERIFIED_UNPAID and
+ * RECORDED_BEFORE_PROVIDER; AWAITING_PAYMENT never with NO_CHECKOUT_SESSION.
  */
 export type ReleaseOrderResourcesInput = {
   /** The Order's public_ref (lowercase UUID). */
@@ -52,11 +78,7 @@ export type ReleaseOrderResourcesInput = {
   readonly from: readonly OrderReleaseSourceState[];
   readonly paymentCheck: OrderReleasePaymentCheck;
   /** Required for CUSTOMER, null for SYSTEM. Digests only (DB-IDM-001). */
-  readonly idempotency: {
-    readonly operationId: "API-ORD-002";
-    readonly keyDigest: Uint8Array;
-    readonly requestDigest: Uint8Array;
-  } | null;
+  readonly idempotency: OrderReleaseIdempotency | null;
 };
 
 export type ReleasedOrderSummary = {
@@ -76,11 +98,9 @@ export type ReleaseOrderResourcesResult =
       readonly order: ReleasedOrderSummary;
       readonly released: { readonly entryAllocations: number; readonly goodsAllocations: number };
     }
-  /** The Order is already in `to`; nothing changed (the record is written when there is one). */
+  /** The Order is already in `to`; nothing changed (the record is written for a first CLAIM_IN_RELEASE). */
   | { readonly status: "already_released"; readonly order: ReleasedOrderSummary }
-  /** The same key and content: the Order in its current state. */
-  | { readonly status: "replay"; readonly order: ReleasedOrderSummary }
-  /** The same key with other content. Nothing written. */
+  /** The same key with other content (CLAIM_IN_RELEASE only). Nothing written. */
   | { readonly status: "reused" }
   /** The Order is in neither `from` nor `to`. Nothing written. */
   | { readonly status: "state_conflict"; readonly order: ReleasedOrderSummary }
@@ -176,15 +196,42 @@ function checkInput(input: unknown): ReleaseOrderResourcesInput {
   if (value.actor.kind === "SYSTEM") {
     if (value.idempotency !== null) throw new RangeError("a server job has no idempotency record");
   } else {
-    requireExactKeys(
-      value.idempotency,
-      ["operationId", "keyDigest", "requestDigest"],
-      "idempotency",
-    );
-    if (value.idempotency?.operationId !== "API-ORD-002")
-      throw new RangeError("operationId is not API-ORD-002");
-    requireDigest(value.idempotency.keyDigest, "keyDigest");
-    requireDigest(value.idempotency.requestDigest, "requestDigest");
+    // A CUSTOMER has exactly two shapes (SPEC-110 section 30 step 2): the record position follows the source state.
+    const record: unknown = value.idempotency;
+    const kind = isRecord(record) ? record.kind : undefined;
+    if (kind === "CLAIM_IN_RELEASE") {
+      requireExactKeys(
+        record,
+        ["kind", "operationId", "keyDigest", "requestDigest"],
+        "idempotency",
+      );
+      const claim = value.idempotency as Extract<
+        OrderReleaseIdempotency,
+        { kind: "CLAIM_IN_RELEASE" }
+      >;
+      if (claim.operationId !== "API-ORD-002")
+        throw new RangeError("operationId is not API-ORD-002");
+      requireDigest(claim.keyDigest, "keyDigest");
+      requireDigest(claim.requestDigest, "requestDigest");
+      if (
+        !(
+          value.from.length === 1 &&
+          value.from[0] === "PREPARED" &&
+          value.paymentCheck.kind === "NO_CHECKOUT_SESSION"
+        )
+      )
+        throw new RangeError("CLAIM_IN_RELEASE is for a PREPARED cancellation without a Session");
+    } else if (kind === "RECORDED_BEFORE_PROVIDER") {
+      requireExactKeys(record, ["kind"], "idempotency");
+      if (
+        !(
+          value.from.length === 1 &&
+          value.from[0] === "AWAITING_PAYMENT" &&
+          value.paymentCheck.kind === "PROVIDER_VERIFIED_UNPAID"
+        )
+      )
+        throw new RangeError("RECORDED_BEFORE_PROVIDER is for an AWAITING_PAYMENT cancellation");
+    } else throw new RangeError("idempotency kind is unknown");
   }
   return value;
 }
@@ -242,7 +289,10 @@ export function createOrderReleaseRepository(pool: Pool) {
     // 1-2. The savepoint, then the claim: before any business row lock (DB-IDM-002).
     await client.query(`SAVEPOINT ${SAVEPOINT}`);
     let handle: TransportIdempotencyHandle | null = null;
-    if (customer !== null && input.idempotency !== null) {
+    // Only CLAIM_IN_RELEASE claims here. A record of the same content that already exists is a replay: it is not
+    // written again and the state check below runs on the Order as it is now (API-IDM-006, API-IDM-007), so no handle.
+    // RECORDED_BEFORE_PROVIDER and a server job never touch the record (DB-IDM-002, SPEC-100 section 48).
+    if (customer !== null && input.idempotency?.kind === "CLAIM_IN_RELEASE") {
       const claim = await claimTransportIdempotency(client, {
         principalProfileRef: customer,
         operationId: input.idempotency.operationId,
@@ -250,21 +300,7 @@ export function createOrderReleaseRepository(pool: Pool) {
         requestDigest: input.idempotency.requestDigest,
       });
       if (claim.status === "reused") return { status: "reused" };
-      if (claim.status === "replay") {
-        const ref = claim.result?.type === RESULT_TYPE ? claim.result.refs[0] : undefined;
-        if (ref === undefined || claim.result?.refs.length !== 1)
-          throw new Error("Replay record has no Order reference");
-        const current = (
-          await run<OrderRow>(`SELECT ${ORDER_COLUMNS} FROM app.orders o WHERE ${owner}`, [
-            ref,
-            customer,
-          ])
-        )[0];
-        if (current === undefined)
-          throw new Error("Replay record points at no Order of this Profile");
-        return { status: "replay", order: toSummary(current) };
-      }
-      handle = claim.handle;
+      if (claim.status === "first") handle = claim.handle;
     }
 
     // 3. The Order row lock; the owner condition is in the same query (DB-SEC-001).
@@ -410,7 +446,7 @@ export function createOrderReleaseRepository(pool: Pool) {
   return {
     /**
      * Releases an unpaid Order's resources in one transaction. `commit_unknown` is a lost COMMIT answer (call
-     * again with the same input: `replay` or `already_released` follows when it did commit); `unavailable` a
+     * again with the same input: `already_released` follows when it did commit); `unavailable` a
      * temporary database failure. Malformed input throws RangeError before any connection; a COMMITTED
      * Allocation, a Karaoke Order, a counter that would go below zero (23514) and every other defect throw.
      */

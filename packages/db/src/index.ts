@@ -48,6 +48,7 @@ export {
   createEntryPurchaseRepository,
 } from "./transactions/entry-purchase.ts";
 export type {
+  OrderReleaseIdempotency,
   OrderReleasePaymentCheck,
   OrderReleaseSourceState,
   OrderReleaseTerminalState,
