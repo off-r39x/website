@@ -3456,7 +3456,7 @@
         "TC-DB-TXN-002-002",
         "TC-DB-TXN-002-003"
       ],
-      "notes": "No blind constraint retries; PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): 23514 and other constraint violations are thrown, not retried or turned into SOLD_OUT; PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): a constraint violation (23514) is thrown, not read again"
+      "notes": "No blind constraint retries; PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): 23514 and other constraint violations are thrown, not retried or turned into SOLD_OUT; PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): a constraint violation (23514) is thrown, not read again; a counter shortage at release is checked under the lock and before any change, and becomes a REL-REC-018 Case; a 23514 after that check is thrown as a defect (500)"
     },
     {
       "rule_id": "INF-DB-004",
@@ -4299,7 +4299,7 @@
       "rule_id": "REL-REC-006",
       "code_paths": ["packages/application/src/review-case.ts"],
       "test_case_ids": ["TC-REVIEW-PORT-001"],
-      "notes": "Review reason codes are a separate set from Domain States"
+      "notes": "Review reason codes are a separate set from Domain States; PR-L1-2e-2 adds ENT_OFFERING_COUNTER_INCONSISTENT to the reason list (23 reasons in packages/application/src/review-case.ts)"
     },
     {
       "rule_id": "REL-REC-008",
@@ -6749,9 +6749,10 @@
         "TC-DB-TXN-005-006",
         "TC-CON-001-015",
         "TC-CON-001-016",
-        "TC-CON-001-020"
+        "TC-CON-001-020",
+        "TC-DB-IDM-002-002"
       ],
-      "notes": "implementation mapping only: claim primitive and its documented call position; each Operation PR places the call; PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): the claim is inserted after the Profile FOR UPDATE and before the Offering locks; PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): the replay record claim comes before any business row lock"
+      "notes": "implementation mapping only: claim primitive and its documented call position; each Operation PR places the call; PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): the claim is inserted after the Profile FOR UPDATE and before the Offering locks; PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): the idempotency record has three forms: null (SYSTEM, no record), CLAIM_IN_RELEASE (a PREPARED cancel claims in the release transaction, before any business row lock) and RECORDED_BEFORE_PROVIDER (an AWAITING_PAYMENT cancel whose record was committed before the Provider operation; the release transaction does not read, insert or update it)"
     },
     {
       "rule_id": "DB-IDM-003",
@@ -6817,7 +6818,8 @@
         "TC-DB-ENT-001-002",
         "TC-API-IDM-006-004",
         "TC-API-IDM-004-005",
-        "TC-CON-001-014"
+        "TC-CON-001-014",
+        "TC-DB-IDM-002-002"
       ],
       "notes": "implementation mapping only: replay record primitives exist in packages/db; no business Operation mounts them yet; the minimal transaction is for an Operation that succeeds without a business update; PR-L1-2c Entry purchase start transaction (G3 DB, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): the record is written in the business transaction; a lost COMMIT acknowledgement is commit_unknown and the same key converges; PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): an already released Order is a NOOP success that leaves a record; a rejection rolls back to a savepoint and leaves none"
     },
@@ -6841,9 +6843,10 @@
         "TC-API-004-206",
         "TC-API-IDM-006-003",
         "TC-API-IDM-006-004",
-        "TC-CON-001-015"
+        "TC-CON-001-015",
+        "TC-DB-IDM-002-002"
       ],
-      "notes": "implementation mapping only: replay record primitives exist in packages/db; no business Operation mounts them yet; first, replay and reused decisions; PR-L1-2c Entry purchase start transaction (G3 DB, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): same key and content replay, same key with other content is reused; TC-CON-001-007: five concurrent requests with the same key and different content resolve to reused; PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): the same key and content replays the current state; another content is reused"
+      "notes": "implementation mapping only: replay record primitives exist in packages/db; no business Operation mounts them yet; first, replay and reused decisions; PR-L1-2c Entry purchase start transaction (G3 DB, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): same key and content replay, same key with other content is reused; TC-CON-001-007: five concurrent requests with the same key and different content resolve to reused; PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): the same key and content no longer returns early as a replay: a matching record proceeds to the decision on the current Order state (a terminal state is already_released or state_conflict, not a replay answer); RECORDED_BEFORE_PROVIDER never touches the record; another content is reused"
     },
     {
       "rule_id": "API-IDM-007",
@@ -6863,7 +6866,8 @@
         "TC-API-004-206",
         "TC-API-IDM-006-003",
         "TC-API-IDM-006-004",
-        "TC-CON-001-015"
+        "TC-CON-001-015",
+        "TC-DB-IDM-002-002"
       ],
       "notes": "implementation mapping only: replay record primitives exist in packages/db; no business Operation mounts them yet; only a result type and references are stored; PR-L1-2c Entry purchase start transaction (G3 DB, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): replay returns the Order reference in its current state; PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): the record keeps a type token and the Order reference only"
     },
@@ -8221,7 +8225,7 @@
       "rule_id": "REL-GDS-004",
       "code_paths": ["packages/db/src/transactions/order-release.ts"],
       "test_case_ids": ["TC-REL-GDS-002-001", "TC-DB-TXN-005-005", "TC-DB-TXN-002-003"],
-      "notes": "PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): an already RELEASED Order answers with the existing result; a COMMITTED Allocation or a negative counter is thrown, never overwritten"
+      "notes": "PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): an already RELEASED Order answers with the existing result; a COMMITTED Allocation or a negative counter is thrown, never overwritten; a counter shortage at release is checked under the lock and before any change, and becomes a REL-REC-018 Case; a 23514 after that check is thrown as a defect (500)"
     },
     {
       "rule_id": "DB-SEC-001",
