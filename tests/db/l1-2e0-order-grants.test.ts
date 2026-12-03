@@ -13,10 +13,11 @@ import {
   expectedOrderTableAclOthers,
   liveUngrantedSelectColumns,
   liveUngrantedUpdateColumns,
+  ORDER_0013_UNGRANTED_UPDATE_TABLES,
+  ORDER_0013_UPDATE_COLUMNS,
   ORDER_API_SELECT_COLUMNS,
   ORDER_API_UNGRANTED_SELECT_COLUMNS,
   ORDER_API_UNGRANTED_UPDATE_COLUMNS,
-  ORDER_API_UNGRANTED_UPDATE_TABLES,
   ORDER_API_UPDATE_COLUMNS,
   ORDER_GRANT_TABLES,
   orderPrivilegeMismatches,
@@ -33,16 +34,19 @@ import {
 // and the owner's Order read (API-ORD-001..003, Entitlements, receipt, notification summary) need: column-level UPDATE
 // on three tables (state and its time only) and column-level SELECT on four tables that had no privilege at all
 // (SEC-DB-001..003, DB-ORD-001, DB-FK-004, SPEC-100 §53, §16-§21, §43.1, SPEC-140 §38-§39, SPEC-180 §22.2). The
-// goods_order_items UPDATE waits for UCR-030-003 (plan U-3) and is NOT granted here. Real PostgreSQL 17 (TST-GEN-004,
+// goods_order_items UPDATE waits for UCR-030-003 (plan U-3) and is NOT granted by 0013; PR-L1-2e-2a (0014) grants it
+// (state, updated_at). Real PostgreSQL 17 (TST-GEN-004,
 // TST-DB-001, DEV-TST-003). The expected sets are the hand-written constants of tests/harness/db/order-runtime-grants.ts,
 // never read from the live database or the migration. All data is synthetic. A role guards which columns may be
 // written, not their values: the states written below are the repository's decision, so no case claims that the role
 // protects a state.
 //
 // The database is first built from a temporary copy of the migrations up to 0012 (the ACLs are snapshotted), then the
-// 0013 file is applied from a second temporary copy with the production runner. Later migrations are ignored, so a
-// migration that grants more later does not change what this file checks. The catalog after 0013 is compared with the
-// 0010 fixture (fixtures/db/required-catalog-0010.json): 0011-0013 are GRANT-only and schema-contract.json records no ACL.
+// 0013 file is applied from a second temporary copy with the production runner (the checks of the 0013 file itself and
+// the before/after ACL snapshot belong to that step), then 0014 (PR-L1-2e-2a) from a third copy. The live-privilege and
+// runtime-behaviour cases check the state after 0014, which is the plan of the harness; later migrations are ignored,
+// so a migration that grants more later does not change what this file checks. The catalog after 0014 is compared with
+// the 0010 fixture (fixtures/db/required-catalog-0010.json): 0011-0014 are GRANT-only and schema-contract.json records no ACL.
 
 const url = process.env.TEST_DATABASE_URL;
 const caPath = process.env.TEST_DATABASE_CA;
@@ -70,6 +74,7 @@ const poolOf = (role: string): Pool => {
 };
 const roots: string[] = [];
 let nextFile: string | undefined;
+let releaseFile: string | undefined;
 let outsideBefore: string[] = [];
 let outsideAfter: string[] = [];
 let ids: Record<string, string> = {};
@@ -245,6 +250,12 @@ beforeAll(async () => {
   const nextRoot = await migrationsThrough("0013_");
   const files = (await readdir(join(nextRoot, "packages/db/migrations"))).sort();
   nextFile = files.at(-1);
+  // PR-L1-2e-2a: 0014 is applied on top when it exists; until then the live-privilege cases below fail.
+  const releaseRoot = (await readdir(REPO_MIGRATIONS)).some((file) => file.startsWith("0014_"))
+    ? await migrationsThrough("0014_")
+    : undefined;
+  if (releaseRoot)
+    releaseFile = (await readdir(join(releaseRoot, "packages/db/migrations"))).sort().at(-1);
   await inCwd(previousRoot, () => prepareFoundationDatabase(admin));
   await installSyntheticDirectory(admin);
   outsideBefore = await aclSnapshot(admin, ORDER_GRANT_TABLES);
@@ -257,6 +268,16 @@ beforeAll(async () => {
     await migrator.end();
   }
   outsideAfter = await aclSnapshot(admin, ORDER_GRANT_TABLES);
+  if (releaseRoot) {
+    const releaseMigrator = new Client({ connectionString: url });
+    await releaseMigrator.connect();
+    try {
+      await releaseMigrator.query("SET ROLE app_migrator");
+      await inCwd(releaseRoot, () => runMigrations(releaseMigrator));
+    } finally {
+      await releaseMigrator.end();
+    }
+  }
   const ca = await readFile(caPath as string, "utf8");
   for (const [role, service] of RUNTIME_ROLE_SERVICES) {
     const runtimeUrl = new URL(url as string);
@@ -302,8 +323,9 @@ describe("TC-SEC-DB-001-010 migration 0013 grants app_api_runtime exactly the or
     const journal = (
       await admin.query('SELECT version FROM app.schema_migrations ORDER BY version COLLATE "C"')
     ).rows.map((row) => row.version as string);
-    expect(journal.at(-1)).toBe((nextFile as string).slice(0, -4));
-    expect(journal.at(-2)).toBe(PREVIOUS_VERSION);
+    const position = journal.indexOf((nextFile as string).slice(0, -4));
+    expect(position, "0013 is applied").toBeGreaterThan(0);
+    expect(journal[position - 1]).toBe(PREVIOUS_VERSION);
 
     const source = await readFile(resolve(REPO_MIGRATIONS, nextFile as string), "utf8");
     const body = source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/--[^\n]*/g, "");
@@ -346,21 +368,24 @@ describe("TC-SEC-DB-001-010 migration 0013 grants app_api_runtime exactly the or
         .sort();
     }
     expect(Object.keys(parsed.UPDATE as object).sort()).toEqual(
-      Object.keys(ORDER_API_UPDATE_COLUMNS).sort(),
+      Object.keys(ORDER_0013_UPDATE_COLUMNS).sort(),
     );
     expect(Object.keys(parsed.SELECT as object).sort()).toEqual(
       Object.keys(ORDER_API_SELECT_COLUMNS).sort(),
     );
-    for (const [table, columns] of Object.entries(ORDER_API_UPDATE_COLUMNS))
+    for (const [table, columns] of Object.entries(ORDER_0013_UPDATE_COLUMNS))
       expect(parsed.UPDATE?.[table], `UPDATE ${table}`).toEqual(sorted(columns));
     for (const [table, columns] of Object.entries(ORDER_API_SELECT_COLUMNS))
       expect(parsed.SELECT?.[table], `SELECT ${table}`).toEqual(sorted(columns));
-    // The Goods Order Item UPDATE waits for UCR-030-003 (plan U-3): the file never names the table.
-    for (const table of ORDER_API_UNGRANTED_UPDATE_TABLES)
+    // The Goods Order Item UPDATE waits for UCR-030-003 (plan U-3): the 0013 file never names the table (0014 does).
+    for (const table of ORDER_0013_UNGRANTED_UPDATE_TABLES)
       expect(body, table).not.toMatch(new RegExp(`\\b${table}\\b`));
   });
 
-  it("TC-SEC-DB-001-010 the live privileges equal the plan on the eight tables (no difference): the other three roles and PUBLIC hold nothing, no grant option, no DELETE or TRUNCATE for anybody", async () => {
+  it("TC-SEC-DB-001-010 the live privileges after 0014 equal the plan on the eight tables (no difference): the other three roles and PUBLIC hold nothing, no grant option, no DELETE or TRUNCATE for anybody", async () => {
+    expect(releaseFile?.startsWith("0014_"), "migration 0014_*.sql exists (PR-L1-2e-2a)").toBe(
+      true,
+    );
     const live = await liveColumns();
     expect(live.map((row) => row.table).sort()).toEqual([...ORDER_GRANT_TABLES].sort());
     // Every column the plan names exists (a typo cannot make the comparison vacuous).
@@ -384,8 +409,8 @@ describe("TC-SEC-DB-001-010 migration 0013 grants app_api_runtime exactly the or
       expect(acl.ownerPresent, `${table}: owner`).toBe(true);
       expect(acl.others, table).toEqual(expectedOrderTableAclOthers(table));
     }
-    // The goods_order_items UPDATE is not granted: no column of it, for any role.
-    for (const table of ORDER_API_UNGRANTED_UPDATE_TABLES)
+    // The goods_order_items UPDATE is granted by 0014 to app_api_runtime only, on state and updated_at only.
+    for (const table of ORDER_0013_UNGRANTED_UPDATE_TABLES)
       for (const role of [...ALL_RUNTIME_ROLES, "public"])
         expect(
           (
@@ -395,7 +420,7 @@ describe("TC-SEC-DB-001-010 migration 0013 grants app_api_runtime exactly the or
             ])
           ).rows[0].allowed,
           `${role} UPDATE ${table}`,
-        ).toBe(false);
+        ).toBe(role === "app_api_runtime");
     // The three other tables the plan grants SELECT columns on had nothing before: no table-level privilege for anybody.
     for (const table of Object.keys(ORDER_API_SELECT_COLUMNS))
       for (const role of [...ALL_RUNTIME_ROLES, "public"])
@@ -412,7 +437,7 @@ describe("TC-SEC-DB-001-010 migration 0013 grants app_api_runtime exactly the or
           ).toBe(false);
   });
 
-  it("TC-SEC-DB-001-010 no other table, column or sequence ACL changed (before 0013 equals after), and the catalog after 0013 equals the 0010 required catalog exactly (0013 holds no DDL)", async () => {
+  it("TC-SEC-DB-001-010 no other table, column or sequence ACL changed (before 0013 equals after), and the catalog after 0014 equals the 0010 required catalog exactly (0013 and 0014 hold no DDL)", async () => {
     expect(outsideBefore.length, "the snapshot is not vacuous").toBeGreaterThan(0);
     expect(outsideAfter).toEqual(outsideBefore);
     const catalog = (await admin.query(catalogQuery)).rows[0].catalog;
@@ -537,7 +562,7 @@ describe("TC-SEC-DB-001-011 app_api_runtime can release an Order and read the ow
     });
   });
 
-  it("TC-SEC-DB-001-011 every ungranted column is refused with 42501: UPDATE of every live column of the three updatable tables that 0013 does not grant (catalog minus granted, identity columns via DEFAULT, non-empty per table), SELECT of every live column of the four tables that 0013 does not grant (catalog minus granted, non-empty per table), and SELECT * on the four tables", async () => {
+  it("TC-SEC-DB-001-011 every ungranted column is refused with 42501: UPDATE of every live column of the four updatable tables that 0013 and 0014 do not grant (catalog minus granted, identity columns via DEFAULT, non-empty per table), SELECT of every live column of the four tables that 0013 does not grant (catalog minus granted, non-empty per table), and SELECT * on the four tables", async () => {
     const pool = poolOf(API);
     // Every UPDATE column the plan does not grant, from the live catalog (id included: identity columns take DEFAULT).
     const ungrantedUpdate = await liveUngrantedUpdateColumns(admin);
@@ -567,12 +592,40 @@ describe("TC-SEC-DB-001-011 app_api_runtime can release an Order and read the ow
     await refused(pool, "SELECT order_id, stripe_checkout_session_id FROM app.payment_bindings");
   });
 
-  it("TC-SEC-DB-001-011 goods_order_items has no UPDATE and no FOR UPDATE (UCR-030-003 is not decided), and no UPDATE, INSERT, DELETE, TRUNCATE, FOR UPDATE or FOR NO KEY UPDATE exists on the four select-only tables", async () => {
+  it("TC-SEC-DB-001-011 goods_order_items takes UPDATE of state and updated_at and FOR UPDATE / FOR NO KEY UPDATE (0014, UCR-030-003) and a rollback leaves the row; no UPDATE, INSERT, DELETE, TRUNCATE, FOR UPDATE or FOR NO KEY UPDATE exists on the four select-only tables", async () => {
     const pool = poolOf(API);
-    await refused(pool, "UPDATE app.goods_order_items SET state = state WHERE false");
-    await refused(pool, "UPDATE app.goods_order_items SET updated_at = updated_at WHERE false");
-    await refused(pool, "SELECT order_item_id FROM app.goods_order_items FOR UPDATE");
-    await refused(pool, "SELECT order_item_id FROM app.goods_order_items FOR NO KEY UPDATE");
+    await inRuntimeTransaction(async (q) => {
+      for (const clause of ["FOR UPDATE", "FOR NO KEY UPDATE"])
+        expect(
+          await q(
+            `SELECT order_item_id FROM app.goods_order_items WHERE order_item_id = $1 ${clause}`,
+            [ids.goodsItem],
+          ),
+          clause,
+        ).toHaveLength(1);
+      const [item] = await q(
+        `UPDATE app.goods_order_items SET state = 'CANCELED', updated_at = transaction_timestamp()
+          WHERE order_item_id = $1 RETURNING state, updated_at = transaction_timestamp() AS updated_now`,
+        [ids.goodsItem],
+      );
+      expect(item).toEqual({ state: "CANCELED", updated_now: true });
+    });
+    expect(
+      (
+        await admin.query("SELECT state FROM app.goods_order_items WHERE order_item_id = $1", [
+          ids.goodsItem,
+        ])
+      ).rows[0].state,
+    ).toBe("PENDING_PAYMENT");
+    // One ungranted column anywhere in the statement is 42501 (the granted ones do not carry it).
+    await refused(
+      pool,
+      "UPDATE app.goods_order_items SET state = state, goods_id = goods_id WHERE false",
+    );
+    await refused(
+      pool,
+      "UPDATE app.goods_order_items SET customer_profile_id = customer_profile_id WHERE false",
+    );
     for (const [table, columns] of Object.entries(ORDER_API_SELECT_COLUMNS)) {
       const first = columns[0] as string;
       await refused(pool, `UPDATE app.${table} SET ${first} = ${first} WHERE false`);
