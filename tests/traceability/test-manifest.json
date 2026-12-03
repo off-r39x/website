@@ -44607,7 +44607,7 @@
         "API-ORD-002"
       ],
       "db_constraint_names": [],
-      "preconditions": "Independent real PG17 database with every migration applied by app_migrator; releaseOrderResources() runs as app_api_runtime over verified TLS (privileges of migrations 0003, 0011 and 0013); Event, Offerings, Goods, Business Profiles and Orders (Items, Allocations, Checkout Attempts, Payment Bindings; Goods Orders are written by the administrator because PR-L1-2c-2 is separate) are created by the administrator connection and every result is read back on it; fixtures, faults and the confirmation stand-in come from tests/harness/db/order-release-fixtures.ts, order-release-faults.ts and confirmation-stand-in.ts; synthetic data only (no real Email address, Secret, QR, Stripe object or person; Checkout Session IDs are cs_test_ strings that do not exist)",
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator; releaseOrderResources() runs as app_api_runtime over verified TLS (privileges of migrations 0003, 0011, 0013 and 0014); Event, Offerings, Goods, Business Profiles and Orders (Items, Allocations, Checkout Attempts, Payment Bindings; Goods Orders are written by the administrator because PR-L1-2c-2 is separate) are created by the administrator connection and every result is read back on it; fixtures, faults and the confirmation stand-in come from tests/harness/db/order-release-fixtures.ts, order-release-faults.ts and confirmation-stand-in.ts; synthetic data only (no real Email address, Secret, QR, Stripe object or person; Checkout Session IDs are cs_test_ strings that do not exist)",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -44639,7 +44639,7 @@
         "API-ORD-002"
       ],
       "db_constraint_names": [],
-      "preconditions": "Independent real PG17 database with every migration applied by app_migrator; releaseOrderResources() runs as app_api_runtime over verified TLS (privileges of migrations 0003, 0011 and 0013); Event, Offerings, Goods, Business Profiles and Orders (Items, Allocations, Checkout Attempts, Payment Bindings; Goods Orders are written by the administrator because PR-L1-2c-2 is separate) are created by the administrator connection and every result is read back on it; fixtures, faults and the confirmation stand-in come from tests/harness/db/order-release-fixtures.ts, order-release-faults.ts and confirmation-stand-in.ts; synthetic data only (no real Email address, Secret, QR, Stripe object or person; Checkout Session IDs are cs_test_ strings that do not exist)",
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator; releaseOrderResources() runs as app_api_runtime over verified TLS (privileges of migrations 0003, 0011, 0013 and 0014); Event, Offerings, Goods, Business Profiles and Orders (Items, Allocations, Checkout Attempts, Payment Bindings; Goods Orders are written by the administrator because PR-L1-2c-2 is separate) are created by the administrator connection and every result is read back on it; fixtures, faults and the confirmation stand-in come from tests/harness/db/order-release-fixtures.ts, order-release-faults.ts and confirmation-stand-in.ts; synthetic data only (no real Email address, Secret, QR, Stripe object or person; Checkout Session IDs are cs_test_ strings that do not exist)",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
