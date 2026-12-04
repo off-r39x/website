@@ -41160,7 +41160,7 @@
         500
       ],
       "expected_domain_postconditions": [
-        "A mixed-currency Cart whose Items can all be bought is 500 INTERNAL_ERROR with details null and no mention of the currency, after Stage 3 passed and stayed recorded; with an Item that cannot be bought (SUSPENDED) it is still 500 and Stage 3 is neither evaluated nor recorded; a missing Goods reference with a purchasable Entry is 409 NOT_PUBLIC_OR_NOT_FOUND, not 500; after a same-currency Cart exists and the Goods currency is changed, the replay is 200, another content is 409 IDEMPOTENCY_KEY_REUSED and an expired record gives 200 for the existing Order; a full resource limit is 429 and does not enter the Transaction"
+        "A mixed-currency Cart whose Items can all be bought is 500 INTERNAL_ERROR with details null and no mention of the currency, after Stage 3 passed and stayed recorded; with an Item that cannot be bought (SUSPENDED) it is still 500 and Stage 3 is neither evaluated nor recorded; a missing Goods reference with a purchasable Entry is 409 STATE_CONFLICT whose details.item_failures holds only that Goods with reasons [NOT_PUBLIC_OR_NOT_FOUND], not 500; after a same-currency Cart exists and the Goods currency is changed, the replay is 200, another content is 409 IDEMPOTENCY_KEY_REUSED and an expired record gives 200 for the existing Order; a full resource limit is 429 and does not enter the Transaction"
       ],
       "expected_db_postconditions": [
         "Every refused request leaves every table of the app schema unchanged; the port is not called and no payment.order.purchase_started is recorded"
