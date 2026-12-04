@@ -2,6 +2,9 @@ import { type Context, type Env, Hono, type MiddlewareHandler } from "hono";
 import type { z } from "zod";
 import { envelope } from "./envelope.ts";
 import {
+  type CartPurchaseStart,
+  type cartPurchaseRequestSchema,
+  cartPurchaseResponseSchema,
   type EntryPurchaseStart,
   type entryPurchaseRequestSchema,
   entryPurchaseResponseSchema,
@@ -37,6 +40,39 @@ export function createSelfPurchaseStartRpc<E extends Env>(dependencies: {
       const result = await dependencies.entry.start(c);
       return c.json(
         envelope(entryPurchaseResponseSchema, result.data, dependencies.requestId(c)),
+        result.created ? 201 : 200,
+      );
+    },
+  );
+}
+
+type CartInput = { in: { json: z.input<typeof cartPurchaseRequestSchema> } };
+const CART = "/api/v1/self/purchases/cart";
+
+/**
+ * SPEC-110 API-PUR-CART-001: the Cart purchase start. A separate builder from the Entry one so that each route is
+ * mounted conditionally and the Entry builder is unchanged (DEV-API-002).
+ */
+export function createSelfCartPurchaseRpc<E extends Env>(dependencies: {
+  requestId: (c: Context<E>) => string;
+  cart: {
+    guard: MiddlewareHandler<E>;
+    body: MiddlewareHandler<E, typeof CART, CartInput>;
+    admission: MiddlewareHandler<E>;
+    start: (
+      c: Context<E, typeof CART, CartInput>,
+    ) => Promise<{ created: boolean; data: CartPurchaseStart }>;
+  };
+}) {
+  return new Hono<E>().post(
+    CART,
+    dependencies.cart.guard,
+    dependencies.cart.body,
+    dependencies.cart.admission,
+    async (c: Context<E, typeof CART, CartInput>) => {
+      const result = await dependencies.cart.start(c);
+      return c.json(
+        envelope(cartPurchaseResponseSchema, result.data, dependencies.requestId(c)),
         result.created ? 201 : 200,
       );
     },

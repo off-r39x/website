@@ -316,7 +316,8 @@
         "apps/web/src/features/purchase/use-cart-purchase.ts",
         "apps/web/src/features/purchase/cart-purchase-flow.ts",
         "packages/domain/src/order-purpose.ts",
-        "packages/db/src/transactions/entry-purchase.ts"
+        "packages/db/src/transactions/entry-purchase.ts",
+        "apps/api/src/api/services/purchase-start.ts"
       ],
       "test_case_ids": [
         "TC-PG-MYP-003-001",
@@ -326,7 +327,8 @@
         "TC-API-004-101",
         "TC-DB-ENT-002-001",
         "TC-DI-030-013-001",
-        "TC-DI-030-013-002"
+        "TC-DI-030-013-002",
+        "TC-API-004-001"
       ],
       "notes": "implementation mapping only: purchase-again target by purpose; S2 mock backend; PR-L1-2a pure domain judgement (G1 unit with synthetic inputs); the API / DB / concurrency evidence (G3/G4/G5/G10) comes with PR-L1-2b..2d, G8 not executed; PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): Purpose derived by deriveOrderPurpose"
     },
@@ -787,18 +789,25 @@
       "rule_id": "FR-CRT-007",
       "code_paths": [
         "apps/web/src/mock/backend/mock-api.ts",
-        "apps/web/src/mock/backend/purchase-conditions.ts"
+        "apps/web/src/mock/backend/purchase-conditions.ts",
+        "apps/api/src/api/services/purchase-start.ts"
       ],
-      "test_case_ids": ["TC-BR-ORD-014-101", "TC-BR-ORD-014-110", "TC-BR-ORD-014-112"],
+      "test_case_ids": [
+        "TC-BR-ORD-014-101",
+        "TC-BR-ORD-014-110",
+        "TC-BR-ORD-014-112",
+        "TC-API-004-001"
+      ],
       "notes": "implementation mapping only: UI mock test double (not API/DB/provider coverage)"
     },
     {
       "rule_id": "FR-CRT-008",
       "code_paths": [
         "apps/web/src/mock/backend/purpose.ts",
-        "apps/web/src/mock/backend/mock-api.ts"
+        "apps/web/src/mock/backend/mock-api.ts",
+        "apps/api/src/api/services/purchase-start.ts"
       ],
-      "test_case_ids": ["TC-BR-ORD-013-102"],
+      "test_case_ids": ["TC-BR-ORD-013-102", "TC-API-004-001"],
       "notes": "implementation mapping only: UI mock test double (not API/DB/provider coverage)"
     },
     {
@@ -808,7 +817,8 @@
         "apps/web/src/features/purchase/use-cart-purchase.ts",
         "apps/web/src/features/purchase/cart-purchase-flow.ts",
         "apps/web/src/features/purchase/cart-purchase-feedback.tsx",
-        "packages/db/src/transactions/entry-purchase.ts"
+        "packages/db/src/transactions/entry-purchase.ts",
+        "apps/api/src/api/services/purchase-start.ts"
       ],
       "test_case_ids": [
         "TC-AR-AZ-011-101",
@@ -822,7 +832,10 @@
         "TC-PG-CRT-001-616",
         "TC-DB-TXN-005-001",
         "TC-DI-030-013-001",
-        "TC-DI-030-013-002"
+        "TC-DI-030-013-002",
+        "TC-API-004-001",
+        "TC-API-004-302",
+        "TC-API-004-305"
       ],
       "notes": "implementation mapping only: UI mock test double (not API/DB/provider coverage); PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): the Order is created only when every Item is purchasable"
     },
@@ -2560,7 +2573,9 @@
         "TC-PG-MYP-001-733",
         "TC-PG-MYP-012-704",
         "TC-API-004-202",
-        "TC-API-004-206"
+        "TC-API-004-206",
+        "TC-API-004-303",
+        "TC-API-004-001"
       ],
       "notes": "implementation mapping only: S4 public pages (UI mock, not API/DB/provider coverage); S8 Mypage (UI mock): implementation mapping only; not API / DB / provider coverage"
     },
@@ -3257,7 +3272,8 @@
         "packages/db/migrations/0011_purchase_runtime_grants.sql",
         "packages/db/migrations/0012_review_case_api_grants.sql",
         "packages/db/migrations/0013_order_release_read_grants.sql",
-        "packages/db/migrations/0014_order_release_case_grants.sql"
+        "packages/db/migrations/0014_order_release_case_grants.sql",
+        "packages/db/migrations/0015_checkout_attempt_grants.sql"
       ],
       "test_case_ids": [
         "TC-SEC-DB-001-001",
@@ -3272,9 +3288,10 @@
         "TC-SEC-DB-001-009",
         "TC-SEC-DB-001-010",
         "TC-SEC-DB-001-011",
-        "TC-SEC-DB-001-012"
+        "TC-SEC-DB-001-012",
+        "TC-SEC-DB-001-013"
       ],
-      "notes": "implementation mapping only: runtime role grants on the 0003 and 0004 tables and on app.idempotency_records (app_api_runtime SELECT / INSERT / UPDATE as needed; no DELETE or TRUNCATE for any runtime role); 0006 revokes every runtime privilege on the seven Order / payment tables and grants none (plan U-4); 0007 revokes every runtime privilege on the four Karaoke reservation tables and grants none (plan U-4); 0008 revokes every runtime privilege on the three Goods fulfillment tables and grants none (plan U-5); 0009 revokes every runtime privilege on the three Entry Ticket / QR / Check-in tables and grants none (plan U-5); 0011 grants app_api_runtime table-level SELECT on seven Order / Entry / Goods / Karaoke tables and column-level INSERT on five (PR-L1-2c0); no UPDATE, DELETE or TRUNCATE; 0012 grants app_api_runtime column-level SELECT on five and column-level INSERT on three columns of app.consistency_review_cases only (PR-L2-1d, REL-AUTH-009), no table-level privilege, no UPDATE, DELETE or TRUNCATE, nothing for another role or PUBLIC, and none on notification_requests; 0013 grants app_api_runtime column-level UPDATE on orders (state, terminal_at, updated_at) and on the Entry and Goods Allocations (state, released_at), and column-level SELECT on checkout_attempts, entry_tickets, payment_bindings and notification_requests (PR-L1-2e-0), nothing for another role or PUBLIC, no DELETE or TRUNCATE, no table-level grant, none on Stripe identifier, recipient or body columns, no confirmed_at or committed_at; goods_order_items UPDATE was left to UCR-030-003; 0014 grants app_api_runtime column-level SELECT (order_id) and column-level INSERT (order_id, details) on app.consistency_review_cases (REL-REC-018 / REL-REC-019) and column-level UPDATE (state, updated_at) on goods_order_items (UCR-030-003) (PR-L1-2e-2a), no Case UPDATE, row lock or details SELECT, no DELETE or TRUNCATE, nothing for another role or PUBLIC; the repository that uses them is PR-L1-2e-2"
+      "notes": "implementation mapping only: runtime role grants on the 0003 and 0004 tables and on app.idempotency_records (app_api_runtime SELECT / INSERT / UPDATE as needed; no DELETE or TRUNCATE for any runtime role); 0006 revokes every runtime privilege on the seven Order / payment tables and grants none (plan U-4); 0007 revokes every runtime privilege on the four Karaoke reservation tables and grants none (plan U-4); 0008 revokes every runtime privilege on the three Goods fulfillment tables and grants none (plan U-5); 0009 revokes every runtime privilege on the three Entry Ticket / QR / Check-in tables and grants none (plan U-5); 0011 grants app_api_runtime table-level SELECT on seven Order / Entry / Goods / Karaoke tables and column-level INSERT on five (PR-L1-2c0); no UPDATE, DELETE or TRUNCATE; 0012 grants app_api_runtime column-level SELECT on five and column-level INSERT on three columns of app.consistency_review_cases only (PR-L2-1d, REL-AUTH-009), no table-level privilege, no UPDATE, DELETE or TRUNCATE, nothing for another role or PUBLIC, and none on notification_requests; 0013 grants app_api_runtime column-level UPDATE on orders (state, terminal_at, updated_at) and on the Entry and Goods Allocations (state, released_at), and column-level SELECT on checkout_attempts, entry_tickets, payment_bindings and notification_requests (PR-L1-2e-0), nothing for another role or PUBLIC, no DELETE or TRUNCATE, no table-level grant, none on Stripe identifier, recipient or body columns, no confirmed_at or committed_at; goods_order_items UPDATE was left to UCR-030-003; 0014 grants app_api_runtime column-level SELECT (order_id) and column-level INSERT (order_id, details) on app.consistency_review_cases (REL-REC-018 / REL-REC-019) and column-level UPDATE (state, updated_at) on goods_order_items (UCR-030-003) (PR-L1-2e-2a), no Case UPDATE, row lock or details SELECT, no DELETE or TRUNCATE, nothing for another role or PUBLIC; the repository that uses them is PR-L1-2e-2; 0015 grants app_api_runtime column-level SELECT / INSERT / UPDATE on app.checkout_attempts and column-level SELECT / INSERT on app.payment_bindings (PR-L1-3b-0), no payment_bindings UPDATE, no Stripe payment intent or charge identifier column, no DELETE or TRUNCATE, nothing for another role or PUBLIC; the repository that uses them is PR-L1-3b"
     },
     {
       "rule_id": "DB-KRK-001",
@@ -3454,7 +3471,8 @@
         "TC-DB-TXN-002-001",
         "TC-API-004-206",
         "TC-DB-TXN-002-002",
-        "TC-DB-TXN-002-003"
+        "TC-DB-TXN-002-003",
+        "TC-API-004-001"
       ],
       "notes": "No blind constraint retries; PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): 23514 and other constraint violations are thrown, not retried or turned into SOLD_OUT; PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): a constraint violation (23514) is thrown, not read again; a counter shortage at release is checked under the lock and before any change, and becomes a REL-REC-018 Case; a 23514 after that check is thrown as a defect (500)"
     },
@@ -3509,7 +3527,8 @@
         "TC-INF-HLT-006-017",
         "TC-INF-HLT-006-018",
         "TC-INF-HLT-006-019",
-        "TC-INF-HLT-006-020"
+        "TC-INF-HLT-006-020",
+        "TC-INF-HLT-006-021"
       ],
       "notes": "Backward-compatible readiness: journal, catalog, journal read outside a transaction within the SPEC-150 55P03 budget; bundled migration set (byte order) is a prefix of the journal; required catalog contained in the live catalog only when the journal is ahead, exact otherwise; a required constraint validated after NOT VALID is accepted (UCR-180-003); catalog-reading connections fix IntervalStyle=postgres (the notation of the required catalog) with a startup option that overrides database and role defaults"
     },
@@ -3559,14 +3578,21 @@
         "TC-REL-TMO-003-004",
         "TC-REL-TMO-003-005",
         "TC-OBS-DB-004-001",
-        "TC-API-IDM-004-005"
+        "TC-API-IDM-004-005",
+        "TC-API-004-001",
+        "TC-API-004-302",
+        "TC-API-004-305"
       ],
       "notes": "Real COMMIT-ack loss is unknown and discards session; PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): lost COMMIT acknowledgement is commit_unknown and the same key converges; UCR-110-017: a 57014 on COMMIT is commit_unknown; PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): an unknown COMMIT result is commit_unknown and the same call converges"
     },
     {
       "rule_id": "REL-DB-007",
-      "code_paths": ["packages/db/src/transaction.ts"],
-      "test_case_ids": ["TC-DB-FOUNDATION-007"],
+      "code_paths": [
+        "packages/db/src/transaction.ts",
+        "apps/api/src/api/services/purchase-start.ts",
+        "apps/api/src/api/routes/self-orders.ts"
+      ],
+      "test_case_ids": ["TC-DB-FOUNDATION-007", "TC-API-004-001"],
       "notes": "No new Cause or callback replay after ambiguous commit"
     },
     {
@@ -3615,9 +3641,11 @@
       "rule_id": "OBS-COR-005",
       "code_paths": [
         "packages/security/src/index.ts",
-        "apps/api/src/api/middleware/idempotency.ts"
+        "apps/api/src/api/middleware/idempotency.ts",
+        "apps/api/src/api/failure.ts",
+        "apps/api/src/api/respond.ts"
       ],
-      "test_case_ids": ["TC-COMMON-001", "TC-API-IDM-011-001", "TC-API-004-208"],
+      "test_case_ids": ["TC-COMMON-001", "TC-API-IDM-011-001", "TC-API-004-208", "TC-API-004-308"],
       "notes": "Canonical correlation fingerprint only; not authorization or idempotency authority. The idempotency middleware's digests are unkeyed SHA-256 and never use the HMAC fingerprint"
     },
     {
@@ -4092,7 +4120,8 @@
         "packages/api-contract/src/schemas/list.ts",
         "packages/api-contract/src/public-rpc.ts",
         "packages/api-contract/src/schemas/public.ts",
-        "packages/api-contract/src/envelope.ts"
+        "packages/api-contract/src/envelope.ts",
+        "apps/api/src/api/failure.ts"
       ],
       "test_case_ids": [
         "TC-DEV-API-003-050",
@@ -4108,7 +4137,8 @@
         "TC-DB-AUTH-001-009",
         "TC-API-009-002",
         "TC-API-009-008",
-        "TC-API-006-103"
+        "TC-API-006-103",
+        "TC-API-004-301"
       ],
       "notes": "Backend foundation only; does not assert completion of business flows or live Provider contracts"
     },
@@ -4123,7 +4153,8 @@
         "apps/api/src/bootstrap/index.ts",
         "packages/api-contract/src/public-rpc.ts",
         "packages/api-contract/src/schemas/public.ts",
-        "packages/api-contract/src/envelope.ts"
+        "packages/api-contract/src/envelope.ts",
+        "packages/api-contract/src/self-purchases-rpc.ts"
       ],
       "test_case_ids": [
         "TC-DEV-API-003-050",
@@ -4133,7 +4164,8 @@
         "TC-API-007-009",
         "TC-DB-AUTH-001-002",
         "TC-DB-AUTH-001-009",
-        "TC-API-009-008"
+        "TC-API-009-008",
+        "TC-API-004-301"
       ],
       "notes": "Backend foundation only; does not assert completion of business flows or live Provider contracts"
     },
@@ -4198,13 +4230,16 @@
       "code_paths": [
         "apps/api/src/api",
         "packages/api-contract/src/schemas/errors.ts",
-        "packages/api-contract/src/schemas/common.ts"
+        "packages/api-contract/src/schemas/common.ts",
+        "apps/api/src/api/failure.ts",
+        "apps/api/src/api/respond.ts"
       ],
       "test_case_ids": [
         "TC-DEV-API-003-050",
         "TC-SEC-API-023-001",
         "TC-SEC-API-023-002",
-        "TC-SEC-API-023-003"
+        "TC-SEC-API-023-003",
+        "TC-API-004-308"
       ],
       "notes": "Backend foundation only; does not assert completion of business flows or live Provider contracts"
     },
@@ -4514,14 +4549,16 @@
         "packages/api-contract/src/schemas/errors.ts",
         "apps/api/src/api/middleware/json.ts",
         "apps/api/src/api/failure.ts",
-        "apps/api/src/api/respond.ts"
+        "apps/api/src/api/respond.ts",
+        "apps/api/src/api/routes/self-orders.ts"
       ],
       "test_case_ids": [
         "TC-HTTP-AUDIT-001",
         "TC-HTTP-AUDIT-002",
         "TC-HTTP-AUDIT-003",
         "TC-SEC-API-022-001",
-        "TC-SEC-API-022-002"
+        "TC-SEC-API-022-002",
+        "TC-API-004-305"
       ],
       "notes": "Foundation audit repair; local synthetic evidence does not assert live-provider or release readiness"
     },
@@ -4938,7 +4975,9 @@
         "TC-RLM-004-277",
         "TC-RLM-004-283",
         "TC-RLM-005-225",
-        "TC-API-004-209"
+        "TC-API-004-209",
+        "TC-API-004-307",
+        "TC-API-004-309"
       ],
       "notes": "Shared rate limit (UCR-140-003) implementation mapping; synthetic evidence only, Railway ingress/Redis external facts (SPEC-180 §17.2) are not asserted"
     },
@@ -4952,7 +4991,8 @@
       "rule_id": "SEC-ABU-015",
       "code_paths": [
         "packages/security/src/rate-limit/keys.ts",
-        "packages/security/src/rate-limit/limiter.ts"
+        "packages/security/src/rate-limit/limiter.ts",
+        "apps/api/src/api/routes/self-orders.ts"
       ],
       "test_case_ids": [
         "TC-RLM-002-009",
@@ -4972,7 +5012,9 @@
         "TC-RLM-004-272",
         "TC-RLM-004-273",
         "TC-RLM-004-275",
-        "TC-RLM-004-282"
+        "TC-RLM-004-282",
+        "TC-API-004-307",
+        "TC-API-004-309"
       ],
       "notes": "Shared rate limit (UCR-140-003) implementation mapping; synthetic evidence only, Railway ingress/Redis external facts (SPEC-180 §17.2) are not asserted"
     },
@@ -5218,7 +5260,9 @@
         "TC-DB-AUTH-001-002",
         "TC-API-009-004",
         "TC-API-005-205",
-        "TC-API-004-205"
+        "TC-API-004-205",
+        "TC-API-004-304",
+        "TC-API-004-306"
       ],
       "notes": "Shared rate limit (UCR-140-003) implementation mapping; synthetic evidence only, Railway ingress/Redis external facts (SPEC-180 §17.2) are not asserted; PR-L1-2b-2 implementation mapping only: API-PUR-ELG-001 registered as self_read in the route registry; G8 not executed"
     },
@@ -5448,7 +5492,9 @@
         "TC-RLM-004-290",
         "TC-RLM-004-293",
         "TC-API-007-004",
-        "TC-API-004-205"
+        "TC-API-004-205",
+        "TC-API-004-304",
+        "TC-API-004-306"
       ],
       "notes": "Shared rate limit (UCR-140-003) implementation mapping; synthetic evidence only, Railway ingress/Redis external facts (SPEC-180 §17.2) are not asserted"
     },
@@ -5668,7 +5714,11 @@
         "TC-RLM-004-294",
         "TC-RLM-004-295",
         "TC-API-004-204",
-        "TC-API-004-209"
+        "TC-API-004-209",
+        "TC-API-004-305",
+        "TC-API-004-307",
+        "TC-API-004-309",
+        "TC-API-004-310"
       ],
       "notes": "Shared rate limit (UCR-140-003) implementation mapping; synthetic evidence only, Railway ingress/Redis external facts (SPEC-180 §17.2) are not asserted"
     },
@@ -5761,7 +5811,11 @@
         "TC-RLM-004-291",
         "TC-RLM-004-295",
         "TC-API-004-205",
-        "TC-API-004-209"
+        "TC-API-004-209",
+        "TC-API-004-304",
+        "TC-API-004-305",
+        "TC-API-004-307",
+        "TC-API-004-309"
       ],
       "notes": "Shared rate limit (UCR-140-003) implementation mapping; synthetic evidence only, Railway ingress/Redis external facts (SPEC-180 §17.2) are not asserted"
     },
@@ -6136,19 +6190,30 @@
         "apps/api/src/api/routes/self-orders.ts",
         "apps/api/src/api/purchase-started.ts"
       ],
-      "test_case_ids": ["TC-OBS-PAY-006-001", "TC-OBS-PAY-006-002", "TC-OBS-PAY-006-003"],
-      "notes": "implementation mapping only: PR-L1-2d (API-PUR-ENTRY-001 only; Cart, Goods and Karaoke purchase starts are not implemented); startPurchase calls the optional recorder once after the store returns created, replay or existing and before the Checkout port; rejected, reused, unavailable, commit_unknown and a store throw call nothing; synthetic evidence, G8 (production-like E2E) not executed (SPEC-160 v2.6.0 UCR-160-003 INCORPORATED)"
+      "test_case_ids": [
+        "TC-OBS-PAY-006-001",
+        "TC-OBS-PAY-006-002",
+        "TC-OBS-PAY-006-003",
+        "TC-API-004-302",
+        "TC-OBS-PAY-006-004"
+      ],
+      "notes": "implementation mapping only: PR-L1-2d and PR-L1-2d-2 (API-PUR-ENTRY-001 and API-PUR-CART-001 emit the same event; the single Goods and Karaoke purchase starts are not implemented); startPurchase calls the optional recorder once after the store returns created, replay or existing and before the Checkout port; rejected, reused, unavailable, commit_unknown and a store throw call nothing; synthetic evidence, G8 (production-like E2E) not executed (SPEC-160 v2.6.0 UCR-160-003 INCORPORATED)"
     },
     {
       "rule_id": "OBS-PAY-007",
-      "code_paths": ["apps/api/src/api/purchase-started.ts", "packages/observability/src/index.ts"],
+      "code_paths": [
+        "apps/api/src/api/purchase-started.ts",
+        "packages/observability/src/index.ts",
+        "apps/api/src/api/routes/self-orders.ts"
+      ],
       "test_case_ids": [
         "TC-OBS-PAY-007-001",
         "TC-OBS-PAY-006-002",
         "TC-API-004-208",
-        "TC-OBS-PAY-006-003"
+        "TC-OBS-PAY-006-003",
+        "TC-OBS-PAY-006-004"
       ],
-      "notes": "implementation mapping only: PR-L1-2d (API-PUR-ENTRY-001 only; Cart, Goods and Karaoke purchase starts are not implemented); the pure builder lists every field; the logger refuses a purchase_started record outside the OBS-PAY-007 table; business_cause_ref is the cause key the service derived and gave the store, which is the purchase_cause_key of the Order it names (TC-OBS-PAY-006-003 reads the Order row for created, replay and existing); the replay path does not re-read the key at run time and relies on the derivation staying fixed (namespace and v:1); the logger also limits operation_id to the four purchase start Operations with a Transaction A and the actor to AUTHENTICATED_USER, STAFF or ADMINISTRATOR with a reference; synthetic evidence, G8 (production-like E2E) not executed (SPEC-160 v2.6.0 UCR-160-003 INCORPORATED)"
+      "notes": "implementation mapping only: PR-L1-2d and PR-L1-2d-2 (API-PUR-ENTRY-001 and API-PUR-CART-001 emit the same event; the single Goods and Karaoke purchase starts are not implemented); the pure builder lists every field; the logger refuses a purchase_started record outside the OBS-PAY-007 table; business_cause_ref is the cause key the service derived and gave the store, which is the purchase_cause_key of the Order it names (TC-OBS-PAY-006-003 reads the Order row for created, replay and existing); the replay path does not re-read the key at run time and relies on the derivation staying fixed (namespace and v:1); the logger also limits operation_id to the four purchase start Operations with a Transaction A and the actor to AUTHENTICATED_USER, STAFF or ADMINISTRATOR with a reference; synthetic evidence, G8 (production-like E2E) not executed (SPEC-160 v2.6.0 UCR-160-003 INCORPORATED)"
     },
     {
       "rule_id": "OBS-PAY-008",
@@ -6156,8 +6221,13 @@
         "apps/api/src/api/services/purchase-start.ts",
         "apps/api/src/api/purchase-started.ts"
       ],
-      "test_case_ids": ["TC-OBS-PAY-006-001", "TC-OBS-PAY-006-002"],
-      "notes": "implementation mapping only: PR-L1-2d (API-PUR-ENTRY-001 only; Cart, Goods and Karaoke purchase starts are not implemented); both the service and the route swallow a log failure; the event is not sampled and http.request.completed is unchanged; synthetic evidence, G8 (production-like E2E) not executed (SPEC-160 v2.6.0 UCR-160-003 INCORPORATED)"
+      "test_case_ids": [
+        "TC-OBS-PAY-006-001",
+        "TC-OBS-PAY-006-002",
+        "TC-API-004-302",
+        "TC-OBS-PAY-006-004"
+      ],
+      "notes": "implementation mapping only: PR-L1-2d and PR-L1-2d-2 (API-PUR-ENTRY-001 and API-PUR-CART-001 emit the same event; the single Goods and Karaoke purchase starts are not implemented); both the service and the route swallow a log failure; the event is not sampled and http.request.completed is unchanged; synthetic evidence, G8 (production-like E2E) not executed (SPEC-160 v2.6.0 UCR-160-003 INCORPORATED)"
     },
     {
       "rule_id": "OBS-PAY-009",
@@ -6169,9 +6239,11 @@
         "TC-OBS-PAY-006-001",
         "TC-OBS-PAY-007-001",
         "TC-OBS-PAY-006-002",
-        "TC-OBS-PAY-006-003"
+        "TC-OBS-PAY-006-003",
+        "TC-API-004-302",
+        "TC-OBS-PAY-006-004"
       ],
-      "notes": "implementation mapping only: PR-L1-2d (API-PUR-ENTRY-001 only; Cart, Goods and Karaoke purchase starts are not implemented); created, replay and existing of this request's Transaction A map to CREATED, REPLAY and CONVERGED; the field is refused on any other event; synthetic evidence, G8 (production-like E2E) not executed (SPEC-160 v2.6.0 UCR-160-003 INCORPORATED)"
+      "notes": "implementation mapping only: PR-L1-2d and PR-L1-2d-2 (API-PUR-ENTRY-001 and API-PUR-CART-001 emit the same event; the single Goods and Karaoke purchase starts are not implemented); created, replay and existing of this request's Transaction A map to CREATED, REPLAY and CONVERGED; the field is refused on any other event; synthetic evidence, G8 (production-like E2E) not executed (SPEC-160 v2.6.0 UCR-160-003 INCORPORATED)"
     },
     {
       "rule_id": "AR-ID-001",
@@ -6234,7 +6306,8 @@
         "apps/api/src/api/respond.ts",
         "packages/api-contract/src/schemas/errors.ts",
         "apps/api/src/api/middleware/idempotency.ts",
-        "apps/api/src/api/middleware/non-error-throw.ts"
+        "apps/api/src/api/middleware/non-error-throw.ts",
+        "apps/api/src/api/failure.ts"
       ],
       "test_case_ids": [
         "TC-SEC-ERR-001-001",
@@ -6243,7 +6316,9 @@
         "TC-DEV-API-007-002",
         "TC-SEC-ERR-003-001",
         "TC-SEC-ERR-003-002",
-        "TC-API-004-208"
+        "TC-API-004-208",
+        "TC-API-004-301",
+        "TC-API-004-308"
       ],
       "notes": "implementation mapping only: PR-L1-2d: the ENTRY purchase start route (API-PUR-ENTRY-001) is the first business Operation to use this (synthetic evidence only, G8 not executed)"
     },
@@ -6253,14 +6328,17 @@
         "packages/api-contract/src/schemas/errors.ts",
         "apps/api/src/api/respond.ts",
         "apps/api/src/api/middleware/query.ts",
-        "apps/api/src/api/middleware/idempotency.ts"
+        "apps/api/src/api/middleware/idempotency.ts",
+        "apps/api/src/api/failure.ts"
       ],
       "test_case_ids": [
         "TC-DEV-API-003-002",
         "TC-DEV-API-003-004",
         "TC-API-QRY-001-002",
         "TC-SEC-ERR-001-002",
-        "TC-API-004-208"
+        "TC-API-004-208",
+        "TC-API-004-301",
+        "TC-API-004-308"
       ],
       "notes": "implementation mapping only: PR-L1-2d: the ENTRY purchase start route (API-PUR-ENTRY-001) is the first business Operation to use this (synthetic evidence only, G8 not executed)"
     },
@@ -6308,20 +6386,27 @@
       "code_paths": [
         "apps/api/src/api/respond.ts",
         "apps/api/src/api/app.ts",
-        "apps/api/src/api/middleware/non-error-throw.ts"
+        "apps/api/src/api/middleware/non-error-throw.ts",
+        "apps/api/src/api/failure.ts"
       ],
       "test_case_ids": [
         "TC-DEV-API-011-001",
         "TC-SEC-ERR-003-001",
         "TC-SEC-ERR-003-002",
-        "TC-API-004-208"
+        "TC-API-004-208",
+        "TC-API-004-308"
       ],
       "notes": "implementation mapping only: PR-L1-2d: the ENTRY purchase start route (API-PUR-ENTRY-001) is the first business Operation to use this (synthetic evidence only, G8 not executed)"
     },
     {
       "rule_id": "SEC-API-020",
-      "code_paths": ["apps/api/src/api/respond.ts"],
-      "test_case_ids": ["TC-DEV-API-011-001", "TC-HTTP-AUDIT-004"],
+      "code_paths": ["apps/api/src/api/respond.ts", "apps/api/src/api/failure.ts"],
+      "test_case_ids": [
+        "TC-DEV-API-011-001",
+        "TC-HTTP-AUDIT-004",
+        "TC-API-004-301",
+        "TC-API-004-308"
+      ],
       "notes": "Backend foundation only; no business Operation uses this yet"
     },
     {
@@ -6346,7 +6431,11 @@
         "TC-REL-DB-009-004",
         "TC-API-004-206",
         "TC-REL-DB-009-005",
-        "TC-REL-DB-009-006"
+        "TC-REL-DB-009-006",
+        "TC-API-004-001",
+        "TC-API-004-302",
+        "TC-API-004-305",
+        "TC-API-004-311"
       ],
       "notes": "Backend foundation; the self profile repository (API-AUTH-002 / API-AUTH-004) is the first business use: pool acquisition timeout, codeless and errno connection failures (EAI_AGAIN included) return unavailable, and the repository and the HTTP boundary share isDatabaseTemporaryFailure; PR-L1-2c Entry purchase start transaction (G3 DB, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): an unreachable database is unavailable, not rejected; since UCR-110-017 the shared predicate also covers a statement timeout (57014, REL-DB-010); PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): an unreachable database is unavailable"
     },
@@ -6391,7 +6480,8 @@
         "TC-API-IDM-011-001",
         "TC-API-IDM-011-002",
         "TC-DEV-API-007-001",
-        "TC-API-004-204"
+        "TC-API-004-204",
+        "TC-API-004-305"
       ],
       "notes": "implementation mapping only: PR-L1-2d: API-PUR-ENTRY-001 mounts requireTransportIdempotency on the ENTRY purchase start route (synthetic evidence only; real PG17 TC-API-004-206/207 run in CI, G8 and Provider Contract Smoke are not executed); replay record primitives exist in packages/db"
     },
@@ -6403,8 +6493,11 @@
     },
     {
       "rule_id": "API-IDM-003",
-      "code_paths": ["apps/api/src/api/middleware/idempotency.ts"],
-      "test_case_ids": ["TC-DEV-API-007-001"],
+      "code_paths": [
+        "apps/api/src/api/middleware/idempotency.ts",
+        "apps/api/src/api/routes/self-orders.ts"
+      ],
+      "test_case_ids": ["TC-DEV-API-007-001", "TC-API-004-302"],
       "notes": "Backend foundation only; no business Operation mounts this middleware yet; replay record primitives exist in packages/db; no business Operation mounts them yet"
     },
     {
@@ -6425,7 +6518,9 @@
         "TC-TST-IDM-002-001",
         "TC-API-004-202",
         "TC-API-004-204",
-        "TC-CON-001-015"
+        "TC-CON-001-015",
+        "TC-API-004-302",
+        "TC-API-004-303"
       ],
       "notes": "implementation mapping only: PR-L1-2d: API-PUR-ENTRY-001 mounts requireTransportIdempotency on the ENTRY purchase start route (synthetic evidence only; real PG17 TC-API-004-206/207 run in CI, G8 and Provider Contract Smoke are not executed); replay record primitives exist in packages/db"
     },
@@ -6775,7 +6870,10 @@
         "TC-API-IDM-010-002",
         "TC-API-004-202",
         "TC-API-004-206",
-        "TC-API-IDM-010-003"
+        "TC-API-IDM-010-003",
+        "TC-API-004-001",
+        "TC-API-004-302",
+        "TC-API-004-303"
       ],
       "notes": "implementation mapping only: the record is an aid; the Domain UNIQUE of each Operation is its own PR; the test uses a synthetic Business Cause UNIQUE; PR-L1-2c Entry purchase start transaction (G3 DB, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): the purchase cause key alone converges on the one Order when the replay record is lost"
     },
@@ -6797,7 +6895,11 @@
         "TC-API-IDM-010-002",
         "TC-API-004-202",
         "TC-API-004-206",
-        "TC-API-IDM-010-003"
+        "TC-API-IDM-010-003",
+        "TC-API-004-001",
+        "TC-API-004-303",
+        "TC-API-004-310",
+        "TC-DB-TXN-005-007"
       ],
       "notes": "implementation mapping only: the record is an aid; the Domain UNIQUE of each Operation is its own PR; the test uses a synthetic Business Cause UNIQUE; PR-L1-2c Entry purchase start transaction (G3 DB, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): a lost record converges as existing; a cause key of another Profile or other Items throws"
     },
@@ -6807,7 +6909,8 @@
         "packages/db/src/idempotency-records.ts",
         "packages/db/src/transactions/idempotency.ts",
         "packages/db/src/transactions/entry-purchase.ts",
-        "packages/db/src/transactions/order-release.ts"
+        "packages/db/src/transactions/order-release.ts",
+        "apps/api/src/api/services/purchase-start.ts"
       ],
       "test_case_ids": [
         "TC-API-IDM-004-001",
@@ -6819,7 +6922,11 @@
         "TC-API-IDM-006-004",
         "TC-API-IDM-004-005",
         "TC-CON-001-014",
-        "TC-DB-IDM-002-002"
+        "TC-DB-IDM-002-002",
+        "TC-API-004-001",
+        "TC-API-004-302",
+        "TC-API-004-310",
+        "TC-DB-TXN-005-007"
       ],
       "notes": "implementation mapping only: replay record primitives exist in packages/db; no business Operation mounts them yet; the minimal transaction is for an Operation that succeeds without a business update; PR-L1-2c Entry purchase start transaction (G3 DB, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): the record is written in the business transaction; a lost COMMIT acknowledgement is commit_unknown and the same key converges; PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): an already released Order is a NOOP success that leaves a record; a rejection rolls back to a savepoint and leaves none; the release no longer returns early on a matching record: it judges the current Order state (SPEC-110 section 30)"
     },
@@ -6844,7 +6951,11 @@
         "TC-API-IDM-006-003",
         "TC-API-IDM-006-004",
         "TC-CON-001-015",
-        "TC-DB-IDM-002-002"
+        "TC-DB-IDM-002-002",
+        "TC-API-004-001",
+        "TC-API-004-302",
+        "TC-API-004-310",
+        "TC-DB-TXN-005-007"
       ],
       "notes": "implementation mapping only: replay record primitives exist in packages/db; no business Operation mounts them yet; first, replay and reused decisions; PR-L1-2c Entry purchase start transaction (G3 DB, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): same key and content replay, same key with other content is reused; TC-CON-001-007: five concurrent requests with the same key and different content resolve to reused; PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): the same key and content no longer returns early as a replay: a matching record proceeds to the decision on the current Order state (a terminal state is already_released or state_conflict, not a replay answer); RECORDED_BEFORE_PROVIDER never touches the record; another content is reused"
     },
@@ -6867,7 +6978,9 @@
         "TC-API-IDM-006-003",
         "TC-API-IDM-006-004",
         "TC-CON-001-015",
-        "TC-DB-IDM-002-002"
+        "TC-DB-IDM-002-002",
+        "TC-API-004-001",
+        "TC-API-004-302"
       ],
       "notes": "implementation mapping only: replay record primitives exist in packages/db; no business Operation mounts them yet; only a result type and references are stored; PR-L1-2c Entry purchase start transaction (G3 DB, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): replay returns the Order reference in its current state; PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): the record keeps a type token and the Order reference only"
     },
@@ -6889,9 +7002,15 @@
       "rule_id": "API-IDM-009",
       "code_paths": [
         "packages/db/src/idempotency-records.ts",
-        "packages/db/src/transactions/order-release.ts"
+        "packages/db/src/transactions/order-release.ts",
+        "apps/api/src/api/services/purchase-start.ts"
       ],
-      "test_case_ids": ["TC-API-IDM-009-001", "TC-API-IDM-006-004", "TC-CON-001-015"],
+      "test_case_ids": [
+        "TC-API-IDM-009-001",
+        "TC-API-IDM-006-004",
+        "TC-CON-001-015",
+        "TC-API-004-001"
+      ],
       "notes": "implementation mapping only: replay record primitives exist in packages/db; no business Operation mounts them yet; concurrent requests serialised by the unique key; PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): concurrent claims converge without a 23505; a request that waited for the winner finds its record and judges the current Order state instead of returning early"
     },
     {
@@ -7547,7 +7666,13 @@
         "apps/api/src/api/routes.ts",
         "packages/db/src/transactions/public-content.ts"
       ],
-      "test_case_ids": ["TC-API-010-001", "TC-API-010-003", "TC-API-010-004", "TC-API-010-005"],
+      "test_case_ids": [
+        "TC-API-010-001",
+        "TC-API-010-003",
+        "TC-API-010-004",
+        "TC-API-010-005",
+        "TC-API-004-306"
+      ],
       "notes": "implementation mapping only: PR-GK-4 public Goods read (API-PUB-010..011, SPEC-110 section 26.2, UCR-110-015); synthetic evidence, G3 on a real PG17 runs in CI, G8 (production-like E2E) not executed"
     },
     {
@@ -7565,7 +7690,8 @@
         "TC-API-010-002",
         "TC-API-010-003",
         "TC-API-010-004",
-        "TC-API-010-005"
+        "TC-API-010-005",
+        "TC-API-004-306"
       ],
       "notes": "implementation mapping only: PR-GK-4 public Goods read (API-PUB-010..011, SPEC-110 section 26.2, UCR-110-015); synthetic evidence, G3 on a real PG17 runs in CI, G8 (production-like E2E) not executed"
     },
@@ -7597,9 +7723,16 @@
         "packages/domain/src/sales-availability.ts",
         "apps/api/src/api/services/public-content.ts",
         "apps/api/src/api/routes/public.ts",
-        "packages/db/src/transactions/public-content.ts"
+        "packages/db/src/transactions/public-content.ts",
+        "apps/api/src/api/routes.ts"
       ],
-      "test_case_ids": ["TC-API-010-001", "TC-API-010-003", "TC-API-010-004", "TC-API-010-005"],
+      "test_case_ids": [
+        "TC-API-010-001",
+        "TC-API-010-003",
+        "TC-API-010-004",
+        "TC-API-010-005",
+        "TC-API-004-306"
+      ],
       "notes": "implementation mapping only: PR-GK-4 public Goods read (API-PUB-010..011, SPEC-110 section 26.2, UCR-110-015); synthetic evidence, G3 on a real PG17 runs in CI, G8 (production-like E2E) not executed"
     },
     {
@@ -7765,7 +7898,9 @@
         "TC-API-005-208",
         "TC-API-005-209",
         "TC-TST-SEED-001-008",
-        "TC-API-004-205"
+        "TC-API-004-205",
+        "TC-API-004-304",
+        "TC-API-004-306"
       ],
       "notes": "implementation mapping only: PR-L1-2a pure domain judgement (G1 unit with synthetic inputs); the API / DB / concurrency evidence (G3/G4/G5/G10) comes with PR-L1-2b..2d, G8 not executed; PR-L1-2b C3 read repository over a real PG17 (TC-API-005-207, nonproduction synthetic rows; runs in CI, not executed locally), G8 not executed; PR-L1-2b-2 implementation mapping only: the request/response contract, the service over the read repository, the self_read route with the verified-email and Profile guard order; synthetic stubs, real PG17 case TC-API-005-208 runs in CI, not executed locally, G8 not executed"
     },
@@ -7929,7 +8064,8 @@
       "rule_id": "DB-TXN-005",
       "code_paths": [
         "packages/db/src/transactions/entry-purchase.ts",
-        "packages/db/src/transactions/order-release.ts"
+        "packages/db/src/transactions/order-release.ts",
+        "apps/api/src/api/services/purchase-start.ts"
       ],
       "test_case_ids": [
         "TC-DB-TXN-005-001",
@@ -7944,7 +8080,9 @@
         "TC-DB-TXN-005-005",
         "TC-DB-TXN-005-006",
         "TC-CON-001-016",
-        "TC-CON-001-020"
+        "TC-CON-001-020",
+        "TC-API-004-001",
+        "TC-DB-TXN-005-007"
       ],
       "notes": "implementation mapping only: PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): conditions, price snapshot and limits are evaluated under the same locks; PR-L1-2c Entry purchase start transaction (G3 DB, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): lock boundary evaluation and counters updated once under ID-ascending locks; PR-L1-2c-2 adds the Goods scope to the same locks and evaluation; PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): locks in the SPEC-100 section 47 order, numeric ID ascending"
     },
@@ -8009,13 +8147,28 @@
         "packages/api-contract/src/schemas/orders.ts",
         "apps/api/src/api/services/purchase-start.ts"
       ],
-      "test_case_ids": ["TC-DB-ENT-002-001", "TC-API-004-201", "TC-API-004-208"],
+      "test_case_ids": [
+        "TC-DB-ENT-002-001",
+        "TC-API-004-201",
+        "TC-API-004-208",
+        "TC-API-004-301",
+        "TC-API-004-308"
+      ],
       "notes": "implementation mapping only: PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): Customer of the Order"
     },
     {
       "rule_id": "PAY-ORD-004",
-      "code_paths": ["packages/db/src/transactions/entry-purchase.ts"],
-      "test_case_ids": ["TC-DB-ENT-002-001", "TC-DI-030-013-001"],
+      "code_paths": [
+        "packages/db/src/transactions/entry-purchase.ts",
+        "packages/api-contract/src/schemas/orders.ts",
+        "apps/api/src/api/services/purchase-start.ts"
+      ],
+      "test_case_ids": [
+        "TC-DB-ENT-002-001",
+        "TC-DI-030-013-001",
+        "TC-API-004-301",
+        "TC-API-004-308"
+      ],
       "notes": "implementation mapping only: PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): Purpose of the Order"
     },
     {
@@ -8033,7 +8186,9 @@
         "TC-API-004-201",
         "TC-API-004-208",
         "TC-SEC-PAY-003-001",
-        "TC-SEC-PAY-003-002"
+        "TC-SEC-PAY-003-002",
+        "TC-API-004-308",
+        "TC-API-004-301"
       ],
       "notes": "implementation mapping only: PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): amount is the integer sum of the Items"
     },
@@ -8050,7 +8205,9 @@
         "TC-DI-030-013-001",
         "TC-DB-TXN-005-003",
         "TC-SEC-PAY-003-001",
-        "TC-SEC-PAY-003-002"
+        "TC-SEC-PAY-003-002",
+        "TC-API-004-310",
+        "TC-DB-TXN-005-007"
       ],
       "notes": "implementation mapping only: PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): one currency per Order; a mixed Cart throws before any write"
     },
@@ -8076,7 +8233,17 @@
       "code_paths": [
         "packages/db/src/transactions/entry-purchase.ts",
         "apps/api/src/api/services/purchase-start.ts",
-        "packages/application/src/purchase-cause.ts"
+        "packages/application/src/purchase-cause.ts",
+        "apps/api/src/api/routes/self-orders.ts",
+        "apps/api/src/api/routes.ts",
+        "apps/api/src/api/rpc.ts",
+        "apps/api/src/api/app.ts",
+        "packages/api-contract/src/schemas/orders.ts",
+        "packages/api-contract/src/self-purchases-rpc.ts",
+        "packages/api-contract/src/rpc.ts",
+        "packages/api-contract/src/index.ts",
+        "apps/api/src/api/failure.ts",
+        "apps/api/src/api/respond.ts"
       ],
       "test_case_ids": [
         "TC-DB-ENT-002-001",
@@ -8084,9 +8251,22 @@
         "TC-API-004-202",
         "TC-API-004-203",
         "TC-DB-GDS-003-002",
-        "TC-DI-030-013-001"
+        "TC-DI-030-013-001",
+        "TC-API-004-001",
+        "TC-API-004-301",
+        "TC-API-004-302",
+        "TC-API-004-303",
+        "TC-API-004-304",
+        "TC-API-004-305",
+        "TC-API-004-306",
+        "TC-API-004-307",
+        "TC-API-004-308",
+        "TC-API-004-309",
+        "TC-API-004-310",
+        "TC-API-004-311",
+        "TC-OBS-PAY-006-004"
       ],
-      "notes": "implementation mapping only: PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; G8 not executed): repository primitive only (Entry items; Goods items added by PR-L1-2c-2; the route is PR-L1-2d-2); the CART purchase route is not mounted in PR-L1-2d (PR-L1-2d-2)"
+      "notes": "implementation mapping only: PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence); PR-L1-2c-2 Goods items; PR-L1-2d-2 API-PUR-CART-001 route, service, schemas and Stage 3 (G1/G3/G4 synthetic evidence; local concurrency supplement, formal G10 (staging) and G8 not executed: the Web is not connected to the real API)"
     },
     {
       "rule_id": "API-PUR-ENTRY-001",
@@ -8139,7 +8319,7 @@
         "packages/application/src/checkout-activation.ts",
         "packages/application/src/index.ts"
       ],
-      "test_case_ids": ["TC-API-004-203", "TC-API-004-206"],
+      "test_case_ids": ["TC-API-004-203", "TC-API-004-206", "TC-API-004-001", "TC-API-004-302"],
       "notes": "implementation mapping only: PR-L1-2d purchase start (API-PUR-ENTRY-001), synthetic evidence only: Checkout is verified with a port double (real Stripe is L1-3c); real PG17 TC-API-004-206/207 run in CI; G8 and Provider Contract Smoke are not executed"
     },
     {
@@ -8148,7 +8328,7 @@
         "apps/api/src/api/services/purchase-start.ts",
         "packages/application/src/checkout-activation.ts"
       ],
-      "test_case_ids": ["TC-API-004-203", "TC-API-004-206"],
+      "test_case_ids": ["TC-API-004-203", "TC-API-004-206", "TC-API-004-001", "TC-API-004-302"],
       "notes": "implementation mapping only: PR-L1-2d purchase start (API-PUR-ENTRY-001), synthetic evidence only: Checkout is verified with a port double (real Stripe is L1-3c); real PG17 TC-API-004-206/207 run in CI; G8 and Provider Contract Smoke are not executed"
     },
     {
@@ -8157,7 +8337,7 @@
         "apps/api/src/api/services/purchase-start.ts",
         "packages/application/src/checkout-activation.ts"
       ],
-      "test_case_ids": ["TC-API-004-203", "TC-API-004-206"],
+      "test_case_ids": ["TC-API-004-203", "TC-API-004-206", "TC-API-004-001", "TC-API-004-302"],
       "notes": "implementation mapping only: PR-L1-2d purchase start (API-PUR-ENTRY-001), synthetic evidence only: Checkout is verified with a port double (real Stripe is L1-3c); real PG17 TC-API-004-206/207 run in CI; G8 and Provider Contract Smoke are not executed"
     },
     {
@@ -8166,7 +8346,7 @@
         "packages/api-contract/src/schemas/orders.ts",
         "apps/api/src/api/services/purchase-start.ts"
       ],
-      "test_case_ids": ["TC-API-004-201", "TC-API-004-208"],
+      "test_case_ids": ["TC-API-004-201", "TC-API-004-208", "TC-API-004-301", "TC-API-004-308"],
       "notes": "implementation mapping only: PR-L1-2d purchase start (API-PUR-ENTRY-001), synthetic evidence only: Checkout is verified with a port double (real Stripe is L1-3c); real PG17 TC-API-004-206/207 run in CI; G8 and Provider Contract Smoke are not executed"
     },
     {
@@ -8175,14 +8355,15 @@
         "packages/api-contract/src/schemas/orders.ts",
         "apps/api/src/api/services/purchase-start.ts"
       ],
-      "test_case_ids": ["TC-API-004-208"],
+      "test_case_ids": ["TC-API-004-208", "TC-API-004-301", "TC-API-004-308"],
       "notes": "implementation mapping only: PR-L1-2d purchase start (API-PUR-ENTRY-001), synthetic evidence only: Checkout is verified with a port double (real Stripe is L1-3c); real PG17 TC-API-004-206/207 run in CI; G8 and Provider Contract Smoke are not executed"
     },
     {
       "rule_id": "DI-030-013",
       "code_paths": [
         "packages/db/src/transactions/entry-purchase.ts",
-        "packages/db/src/transactions/order-release.ts"
+        "packages/db/src/transactions/order-release.ts",
+        "apps/api/src/api/services/purchase-start.ts"
       ],
       "test_case_ids": [
         "TC-DI-030-013-001",
@@ -8190,7 +8371,10 @@
         "TC-CON-001-012",
         "TC-DI-030-013-003",
         "TC-API-004-003",
-        "TC-PAY-FLR-008-201"
+        "TC-PAY-FLR-008-201",
+        "TC-API-004-001",
+        "TC-API-004-302",
+        "TC-API-004-305"
       ],
       "notes": "implementation mapping only: PR-L1-2c-2 Goods allocation in the purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d-2, G8 not executed): a composite Order reserves every Entry and Goods item before payment, all or nothing (confirm and release are L1-3 and L1-2e); PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): all Entry and Goods Allocations of an Order move together"
     },
@@ -8506,6 +8690,24 @@
       "code_paths": ["packages/observability/src/index.ts"],
       "test_case_ids": ["TC-OBS-SEC-010-001", "TC-OBS-SEC-011-001", "TC-OBS-SEC-010-003"],
       "notes": "implementation mapping only: SPEC-160 v2.7.0 (UCR-160-001) PR-A, API emitters only; startup / readiness / worker are PR-B, Stripe is PR-C, the metric is a later PR (log only); synthetic evidence only"
+    },
+    {
+      "rule_id": "BR-SAL-009",
+      "code_paths": ["packages/db/src/transactions/entry-purchase.ts"],
+      "test_case_ids": ["TC-API-004-310", "TC-DB-TXN-005-007"],
+      "notes": "implementation mapping only: PR-L1-2d-2 cart purchase start (G3/G4 synthetic evidence; G8 not executed)"
+    },
+    {
+      "rule_id": "DB-TXN-003",
+      "code_paths": ["apps/api/src/api/services/purchase-start.ts"],
+      "test_case_ids": ["TC-API-004-001"],
+      "notes": "implementation mapping only: PR-L1-2d-2 cart purchase start (G3/G4 synthetic evidence; G8 not executed)"
+    },
+    {
+      "rule_id": "DB-TXN-004",
+      "code_paths": ["apps/api/src/api/services/purchase-start.ts"],
+      "test_case_ids": ["TC-API-004-001"],
+      "notes": "implementation mapping only: PR-L1-2d-2 cart purchase start (G3/G4 synthetic evidence; G8 not executed)"
     },
     {
       "rule_id": "REL-REC-018",
