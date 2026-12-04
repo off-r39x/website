@@ -40383,7 +40383,7 @@
         "Each cancellation is RECORDED_BEFORE_PROVIDER with its step 2 record committed first; whoever wins, the record rows (xmin included) are unchanged"
       ],
       "expected_db_postconditions": [
-        "Allocations of an Order are all RELEASED or all COMMITTED; held and committed equal the Allocations of every Offering and Goods; a state_conflict leaves no record; no 40P01 (log, errors, statistics)",
+        "Allocations of an Order are all RELEASED or all COMMITTED; held and committed equal the Allocations of every Offering and Goods; whoever wins, the record committed before the Provider operation (RECORDED_BEFORE_PROVIDER) stays as it was (same rows, xmin included) and no other record is written; no 40P01 (log, errors, statistics)",
         "No audit_events row and no notification_requests row is written; no Provider is called at this layer (the Provider check is a caller-supplied input; TST-CON-003: not applicable)"
       ],
       "expected_provider_postconditions": [],
