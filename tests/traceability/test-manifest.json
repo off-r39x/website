@@ -40818,7 +40818,7 @@
       "critical": true
     },
     {
-      "test_case_id": "TC-REL-PAY-004-002",
+      "test_case_id": "TC-REL-PAY-013-001",
       "level": "DB",
       "suite": "db",
       "upstream_rule_ids": [
@@ -41043,12 +41043,12 @@
       "critical": true
     },
     {
-      "test_case_id": "TC-PAY-CHK-006-001",
+      "test_case_id": "TC-PAY-CHK-007-001",
       "level": "DB",
       "suite": "db",
       "upstream_rule_ids": [
-        "SPEC-070-11",
         "PAY-CHK-007",
+        "SPEC-070-11",
         "REL-TMO-001",
         "SPEC-110-29"
       ],
@@ -41459,12 +41459,12 @@
       "critical": true
     },
     {
-      "test_case_id": "TC-PAY-CHK-006-002",
+      "test_case_id": "TC-PAY-CHK-007-002",
       "level": "Unit",
       "suite": "unit",
       "upstream_rule_ids": [
-        "SPEC-070-11",
         "PAY-CHK-007",
+        "SPEC-070-11",
         "REL-TMO-001"
       ],
       "system_invariant_ids": [

@@ -204,10 +204,10 @@ describe("TC-REL-PAY-004-001 an Attempt with an unknown result is never replaced
   }, 60000);
 });
 
-// ---- TC-REL-PAY-004-002 ----------------------------------------------------------------------------------
+// ---- TC-REL-PAY-013-001 ----------------------------------------------------------------------------------
 
-describe("TC-REL-PAY-004-002 a PENDING Attempt older than 60 seconds is turned into UNKNOWN in the same transaction; a younger one is left alone (REL-PAY-013, UCR-150-007, REL-PAY-005, SPEC-110 §29 step 4, plan Q2 and Q8)", () => {
-  it("TC-REL-PAY-004-002 a request that started 30 and 55 seconds ago is in_progress and nothing is written", async () => {
+describe("TC-REL-PAY-013-001 a PENDING Attempt older than 60 seconds is turned into UNKNOWN in the same transaction; a younger one is left alone (REL-PAY-013, UCR-150-007, REL-PAY-005, SPEC-110 §29 step 4, plan Q2 and Q8)", () => {
+  it("TC-REL-PAY-013-001 a request that started 30 and 55 seconds ago is in_progress and nothing is written", async () => {
     for (const ago of [1, 30, 55]) {
       const o = await order();
       const start = await startAttempt(checkout(), o);
@@ -218,7 +218,7 @@ describe("TC-REL-PAY-004-002 a PENDING Attempt older than 60 seconds is turned i
     }
   }, 60000);
 
-  it("TC-REL-PAY-004-002 a request that started 65 seconds ago becomes UNKNOWN (converted), keeps its key and start time, and no new Attempt is created; the next call is plain unresolved", async () => {
+  it("TC-REL-PAY-013-001 a request that started 65 seconds ago becomes UNKNOWN (converted), keeps its key and start time, and no new Attempt is created; the next call is plain unresolved", async () => {
     const o = await order();
     const start = await startAttempt(checkout(), o);
     await forceAttempt(admin, start.attemptRef, { startedSecondsAgo: 65 });
@@ -253,7 +253,7 @@ describe("TC-REL-PAY-004-002 a PENDING Attempt older than 60 seconds is turned i
     expect(await checkoutState(admin, o)).toEqual(state);
   }, 30000);
 
-  it("TC-REL-PAY-004-002 the result of the late request is still accepted after the conversion: bind takes the UNKNOWN Attempt (UCR-150-007, plan D-6)", async () => {
+  it("TC-REL-PAY-013-001 the result of the late request is still accepted after the conversion: bind takes the UNKNOWN Attempt (UCR-150-007, plan D-6)", async () => {
     const o = await order();
     const start = await startAttempt(checkout(), o);
     await forceAttempt(admin, start.attemptRef, { startedSecondsAgo: 65 });
@@ -789,9 +789,9 @@ describe("TC-DB-PAY-004-001 a Session whose amount or currency is not the Order'
   }, 30000);
 });
 
-// ---- TC-PAY-CHK-006-001 ----------------------------------------------------------------------------------
+// ---- TC-PAY-CHK-007-001 ----------------------------------------------------------------------------------
 
-describe("TC-PAY-CHK-006-001 transaction B re-verifies the Session's expiry and the Payment Deadline against the database clock (SPEC-070 §11, PAY-CHK-007, UCR-070-001, SPEC-110 §29 step 9, REL-TMO-001)", () => {
+describe("TC-PAY-CHK-007-001 transaction B re-verifies the Session's expiry and the Payment Deadline against the database clock (SPEC-070 §11, PAY-CHK-007, UCR-070-001, SPEC-110 §29 step 9, REL-TMO-001)", () => {
   async function started() {
     const o = await order();
     const start = await startAttempt(checkout(), o);
@@ -823,12 +823,12 @@ describe("TC-PAY-CHK-006-001 transaction B re-verifies the Session's expiry and 
     expect(first(after.attempts)).toMatchObject({ result: "UNKNOWN", errorCode: reason });
   }
 
-  it("TC-PAY-CHK-006-001 an expires_at that is not the value that was sent (one second later or earlier) is EXPIRY_MISMATCH", async () => {
+  it("TC-PAY-CHK-007-001 an expires_at that is not the value that was sent (one second later or earlier) is EXPIRY_MISMATCH", async () => {
     await expectRefused("EXPIRY_MISMATCH", (_s, expiresAt) => ({ expiresAt: expiresAt + 1 }));
     await expectRefused("EXPIRY_MISMATCH", (_s, expiresAt) => ({ expiresAt: expiresAt - 1 }));
   }, 60000);
 
-  it("TC-PAY-CHK-006-001 a created time whose 30 minutes run past expires_at is EXPIRY_MISMATCH; exactly at expires_at is accepted", async () => {
+  it("TC-PAY-CHK-007-001 a created time whose 30 minutes run past expires_at is EXPIRY_MISMATCH; exactly at expires_at is accepted", async () => {
     await expectRefused("EXPIRY_MISMATCH", (_s, expiresAt) => ({
       createdAt: expiresAt - LIFETIME_SECONDS + 1,
     }));
@@ -840,7 +840,7 @@ describe("TC-PAY-CHK-006-001 transaction B re-verifies the Session's expiry and 
     expect((await readOrder(admin, o.orderRef)).state).toBe("AWAITING_PAYMENT");
   }, 60000);
 
-  it("TC-PAY-CHK-006-001 a Session created 31 minutes ago is DEADLINE_PASSED (the database clock decides); one created 29 minutes ago is bound", async () => {
+  it("TC-PAY-CHK-007-001 a Session created 31 minutes ago is DEADLINE_PASSED (the database clock decides); one created 29 minutes ago is bound", async () => {
     await expectRefused("DEADLINE_PASSED", (startedSec) => ({ createdAt: startedSec - 31 * 60 }));
     const { o, start, startedSec } = await started();
     expectStatus(
