@@ -41524,12 +41524,10 @@
       "critical": true
     },
     {
-      "test_case_id": "TC-DEV-TS-014-001",
+      "test_case_id": "TC-PAY-CHK-008-002",
       "level": "Unit",
       "suite": "unit",
       "upstream_rule_ids": [
-        "DEV-TS-014",
-        "DEV-DEP-007",
         "PAY-CHK-008"
       ],
       "system_invariant_ids": [

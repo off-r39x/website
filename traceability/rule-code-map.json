@@ -8140,6 +8140,7 @@
       ],
       "test_case_ids": [
         "TC-PAY-CHK-008-001",
+        "TC-PAY-CHK-008-002",
         "TC-SEC-PAY-003-001",
         "TC-REL-RTY-006-002",
         "TC-DB-PAY-001-002",
@@ -8415,12 +8416,6 @@
       "code_paths": ["packages/db/src/transactions/checkout-attempt.ts"],
       "test_case_ids": ["TC-DEV-TS-012-001"],
       "notes": "implementation mapping only: PR-L1-3b repository (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-3c, the reconciliation is PR-L1-3d; G8 and Provider Contract Smoke are not executed): inputs checked exactly before the database is touched"
-    },
-    {
-      "rule_id": "DEV-TS-014",
-      "code_paths": ["packages/db/src/transactions/checkout-attempt.ts"],
-      "test_case_ids": ["TC-DEV-TS-014-001"],
-      "notes": "implementation mapping only: PR-L1-3b repository (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-3c, the reconciliation is PR-L1-3d; G8 and Provider Contract Smoke are not executed): the result types of the repository"
     }
   ]
 }
