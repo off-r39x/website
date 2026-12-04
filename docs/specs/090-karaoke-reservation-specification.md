@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-090
 title: Karaoke Reservation Specification
-version: 1.1.0
+version: 1.2.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -367,7 +367,7 @@ latest_checkout_created_at = usage_end - 30分
 server_now < latest_checkout_created_at
 ```
 
-を要求する。さらに実際のCheckout Session作成成功後に `payment_deadline <= usage_end` を再検証する。
+を要求する。さらに実際のCheckout Session作成成功後に `payment_deadline <= usage_end` と、Stripeへ送ったSessionの `expires_at <= usage_end`（§12.3）を再検証する。
 
 **KRK-AVL-002:** 公開表示が `AVAILABLE` であっても購入開始時にcurrent stateを再検証し、古いread結果を権威値にしない。
 
@@ -549,9 +549,15 @@ CheckoutをActive化するには、実際のPayment DeadlineがCustomer利用終
 payment_deadline <= usage_end
 ```
 
-**KRK-PAY-003:** 支払可能期間が `usage_end` を越える新規Karaoke CheckoutをCustomerへ提示しない。
+Stripe上のSessionの失効（`expires_at`）はPayment Deadlineと同じか、それより後になる（`SPEC-070` §11）。このため、Stripeへ送るSessionの `expires_at`（Checkout Attemptの `provider_request_started_at` の秒未満を切り捨てた時刻 + 30分 + 60秒）も `usage_end` を越えてはならない（`UCR-070-001`）。
 
-これにより標準15分Slotでは、Checkout Sessionは遅くとも `usage_start - 15分` までに作成成功する必要がある。
+```text
+expires_at <= usage_end
+```
+
+**KRK-PAY-003:** 支払可能期間が `usage_end` を越える新規Karaoke CheckoutをCustomerへ提示しない。支払可能期間はStripe上のSessionの `expires_at` までであり、上の2つの条件をともに満たす場合だけ `usage_end` を越えない。
+
+これにより標準15分Slotでは、Checkout Sessionは遅くとも `usage_start - 15分` までに作成成功する必要がある。`expires_at` の条件により、最初のprovider callの開始（秒未満を切り捨てた時刻）も遅くとも `usage_end - 31分` でなければならない。
 
 ### 12.4 Checkout開始前 / 後の二段階検証
 
@@ -562,7 +568,7 @@ Stripe call前:
 3. Slot = 当該Holdの `HELD`
 4. current time < `hold_expires_at`
 5. Hold残存時間が30分 + 5分Safety Bufferを満たす見込み
-6. `usage_end` まで30分Payment Deadlineを収める見込み
+6. `usage_end` まで30分Payment Deadlineを収める見込みであり、Stripeへ送る `expires_at` が `usage_end` 以下である（§12.3）
 
 を再評価する。
 
@@ -572,6 +578,7 @@ Stripe Session作成成功後:
 2. 実際のPayment Deadline
 3. `hold_expires_at`
 4. `usage_end`
+5. Stripeへ送ったSessionの `expires_at`（Stripeが返した値と一致することは `SPEC-070` §11 が確かめる）
 
 を使ってexact conditionを再評価する。
 
@@ -1426,7 +1433,7 @@ StripeはPayment Authorityであるが、Stripe上のPayment successだけをKar
 6. Checkout SessionのPayment Deadlineは作成成功から30分。
 7. Active Checkout化にはPayment DeadlineまでのHold残存時間を要求する。
 8. さらにHold側へ5分Safety Bufferを残す。
-9. Payment Deadlineが `usage_end` を越えるCheckoutをActive化しない。
+9. Payment Deadline、またはStripeへ送ったSessionの `expires_at` が `usage_end` を越えるCheckoutをActive化しない（§12.3、`UCR-070-001`）。
 10. `PREPARED` + `ACTIVE` HoldのCheckout生成failureは同Order / Holdを条件付きretryする。
 11. `EXPIRED` / `RELEASED` Holdを再利用しない。
 12. Payment failure / cancel / expiryによるreleaseを冪等にする。
@@ -1559,6 +1566,8 @@ AI実装エージェントは本書を実装するとき、少なくとも次を
 ## 53. 上流仕様変更要求
 
 本書が起票する要求はない。
+
+`SPEC-070` `UCR-070-001`（Stripeへ送るSessionの `expires_at` を `provider_request_started_at`（秒未満切捨て）+ 30分 + 60秒とし、Payment Deadlineは作成時刻 + 30分のままとする）により、本改訂（v1.2.0）で §9.2、§12.3（`expires_at <= usage_end`、`KRK-PAY-003`）、§12.4、§45の9へ反映した（プロジェクト所有者の決定、2026-12-04。`SPEC-000` §8）。`payment_deadline <= hold_expires_at - 5分`（§12.2）は変えない。Stripeの失効はPayment Deadlineより最大で約60秒（とStripeとの時計のずれ）遅いだけで、5分Safety Bufferの内にある。要求・理由・検討した別案は `SPEC-070` §55 に記録した。Karaoke Orderで新しいCheckout Attemptを作る場合の販売Rule再評価（`SPEC-070` `PAY-CHK-010`。`UCR-070-002` はEntry Ticket Offering・Goodsだけを定める）は、Karaokeの購入経路をmountする前に後続のUCRで定める。
 
 `UCR-180-007`（`SPEC-180 §81`。初期データの対象へGoods・Karaoke Sales Configuration・Exclusive Scope・Slotを追加）により、本改訂（v1.1.0）で §8.1 `KRK-GEN-001` に初期データの投入コマンドの例外を、§8.5 `KRK-GEN-009` にその参照を追加した。State Machine、標準algorithm、初期状態、Administratorによる一括生成の規則は変えていない。新しいState・API Operation・Capabilityは追加していない。
 
