@@ -238,7 +238,7 @@ type PoolLike = { query(text: string): Promise<unknown> };
  * What the three runtime pools see on the Checkout tables once 0015 is applied (SQLSTATE 42501 for each refusal):
  * - app_email_runtime and app_reconciliation_runtime: every statement, `SELECT 1` and INSERT DEFAULT VALUES included;
  * - app_api_runtime: the granted SELECT columns read; `SELECT *` and each live column that is not granted are refused;
- *   an INSERT that adds an ungranted column is refused while the granted columns alone reach NOT NULL (23502); an UPDATE
+ *   an INSERT that adds any other live column (identity and generated ones take DEFAULT) is refused while the granted columns alone reach NOT NULL (23502); an UPDATE
  *   of a live column that is not granted is refused (every column on payment_bindings) while a granted one is accepted;
  *   row locks follow the UPDATE privilege; DELETE and TRUNCATE are refused.
  */
@@ -282,11 +282,11 @@ export async function expectCheckoutRuntimePoolBehavior(
         ),
         `${role}: granted INSERT columns of ${table} reach NOT NULL`,
       ).rejects.toMatchObject({ code: "23502" });
-      for (const { column } of live.filter(
-        (row) => !row.useDefault && !insert.includes(row.column),
-      ))
+      // Every live column that is not granted, identity and generated ones included (those take DEFAULT, the only
+      // value an INSERT may give them; the privilege check still comes first).
+      for (const { column, useDefault } of live.filter((row) => !insert.includes(row.column)))
         await refuse(
-          `INSERT INTO app.${table} (${[...insert, column].join(", ")}) VALUES (${[...insert, column].map(() => "NULL").join(", ")})`,
+          `INSERT INTO app.${table} (${[...insert, column].join(", ")}) VALUES (${[...insert.map(() => "NULL"), useDefault ? "DEFAULT" : "NULL"].join(", ")})`,
         );
       expect(
         live.map((row) => row.column),
