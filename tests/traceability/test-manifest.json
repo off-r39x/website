@@ -20873,7 +20873,7 @@
         "API-PUR-ELG-001"
       ],
       "system_invariant_ids": [],
-      "api_operation_ids": ["API-PUR-ELG-001"],
+      "api_operation_ids": ["API-PUR-ELG-001", "API-PUR-CART-001"],
       "db_constraint_names": [],
       "preconditions": "Static import of @off-r39x/api-contract by package name; synthetic UUIDs only; no network, database or environment variables",
       "fixture_ids": [],
@@ -20889,7 +20889,8 @@
         "Every route of createPublicRpc validates the whole success envelope with successSchema: a request_id that is not a UUID, an upper-case UUID or empty makes GET principal, GET profile, PATCH profile and POST profile/provision answer 500 with no data",
         "An upper- or mixed-case profile_ref from the principal or the profile dependency makes the four routes answer 500 without the reference",
         "A request_id or profile_ref that is the nil UUID or the max UUID makes GET principal, GET profile, PATCH profile and POST profile/provision answer 500 without the value",
-        "createSelfOrdersRpc registers only POST /api/v1/self/purchases/eligibility (guard, body validator and handler entries), answers it with the data/meta envelope built from the injected loader, answers no other method or path (404 from the builder alone) and fails closed (500, no data) for an extra item key, an unordered reason list, a purchasable item with a reason, no item, or a request_id that is not a canonical UUID"
+        "createSelfOrdersRpc registers only POST /api/v1/self/purchases/eligibility (guard, body validator and handler entries), answers it with the data/meta envelope built from the injected loader, answers no other method or path (404 from the builder alone) and fails closed (500, no data) for an extra item key, an unordered reason list, a purchasable item with a reason, no item, or a request_id that is not a canonical UUID",
+        "PR-L1-2d-2 (API-PUR-CART-001): the runtime surface gains createSelfCartPurchaseRpc, cartPurchaseRequestSchema and cartPurchaseResponseSchema, 33 runtime values in all; createSelfOrdersRpc and createSelfPurchaseStartRpc keep their own routes"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -22336,7 +22337,8 @@
       "fault_points": [],
       "expected_http": [200, 400, 401, 404, 405, 503],
       "expected_domain_postconditions": [
-        "Each request emits exactly one http.request.completed record, last; http_route is one of the 29 registered templates (2 health, the 8 public read routes, the principal route, the profile route, the profile provision route, the purchase eligibility route and 15 auth routes) or '/' otherwise, with the recorded key set, method, status, level and result"
+        "Each request emits exactly one http.request.completed record, last; http_route is one of the 29 registered templates (2 health, the 8 public read routes, the principal route, the profile route, the profile provision route, the purchase eligibility route and 15 auth routes) or '/' otherwise, with the recorded key set, method, status, level and result",
+        "PR-L1-2d-2: with a purchaseStart dependency POST /api/v1/self/purchases/cart is a registered http_route template, so the list has 31 templates in all (the 30 of PR-L1-2d and the Cart path)"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -22469,7 +22471,8 @@
       "expected_http": null,
       "expected_domain_postconditions": [
         "app.ts exports exactly ApiFailure, createApp, requireCapability, requirePrincipal and requireVerifiedEmail at runtime and keeps its type exports",
-        "The ordered (method, path) list of createApp().routes for both configurations equals the list recorded before the split plus the PR-L2-1a profile entries (GET guard and handler, PATCH guard, body validator and handler), the PR-L2-1b provision entries (POST guard, body validator and handler), the PR-L1-2b purchase eligibility entries (POST guard, body validator and handler, mounted after the profile routes) and the PR-L2-3 public read entries (GET guard, query validator and handler for each of the six public paths, mounted first) and the PR-GK-4 Goods public read entries (the two Goods paths, after API-PUB-012); no staff, admin or webhook path, no public path but the eight public read paths and no self path other than /api/v1/self/principal, /api/v1/self/profile, /api/v1/self/profile/provision and /api/v1/self/purchases/eligibility is mounted"
+        "The ordered (method, path) list of createApp().routes for both configurations equals the list recorded before the split plus the PR-L2-1a profile entries (GET guard and handler, PATCH guard, body validator and handler), the PR-L2-1b provision entries (POST guard, body validator and handler), the PR-L1-2b purchase eligibility entries (POST guard, body validator and handler, mounted after the profile routes) and the PR-L2-3 public read entries (GET guard, query validator and handler for each of the six public paths, mounted first) and the PR-GK-4 Goods public read entries (the two Goods paths, after API-PUB-012); no staff, admin or webhook path, no public path but the eight public read paths and no self path other than /api/v1/self/principal, /api/v1/self/profile, /api/v1/self/profile/provision and /api/v1/self/purchases/eligibility is mounted",
+        "PR-L1-2d-2: an app given a purchaseStart dependency mounts, besides the four entries of POST /api/v1/self/purchases/entry, the four entries of POST /api/v1/self/purchases/cart (guard, body validator, admission, handler); an app without it has neither, and nothing else changes"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -38192,7 +38195,7 @@
     },
     {
       "system_invariant_ids": [],
-      "api_operation_ids": ["API-PUR-ENTRY-001"],
+      "api_operation_ids": ["API-PUR-ENTRY-001", "API-PUR-CART-001"],
       "db_constraint_names": [],
       "fixture_ids": [],
       "clock_instant": null,
@@ -38211,7 +38214,8 @@
         "API-RLC-006",
         "DEV-RLM-005",
         "TST-API-001",
-        "ACC-GEN-029"
+        "ACC-GEN-029",
+        "API-PUR-CART-001"
       ],
       "preconditions": "releaseRouteRegistry, ROUTES and the classifiers (unit); createApp with and without the purchaseStart dependency, with the recording public content store and the recording pre-check store (API); not critical (SPEC-170 section 4 (Canonical Terms) Critical Test): it asserts which routes are mounted and how API-PUB-005 / API-PUR-ELG-001 show the sale, with no authorization, money or concurrency outcome",
       "fault_points": [],
@@ -38219,7 +38223,7 @@
       "expected_domain_postconditions": [
         "releaseRouteRegistry({ entryPurchase: false }) is ROUTES itself and ({ entryPurchase: true }) is ROUTES plus exactly POST /api/v1/self/purchases/entry (purchase_checkout, resource reference offering_ref), which passes assertRouteRegistry; no Cart, Goods, Karaoke, Checkout or Order Operation is registered; the base ROUTES and classifier are unchanged",
         "An app with no purchaseStart dependency mounts the same routes as before, answers POST and GET on the Entry path with 404 RESOURCE_NOT_FOUND without calling anything, and keeps every Entry target SALES_STOPPED in API-PUR-ELG-001 and API-PUB-005",
-        "An app with the dependency adds the four entries of the Entry route only and follows the sale conditions for ENTRY in API-PUR-ELG-001 and API-PUB-005 (AVAILABLE, SALES_STOPPED, SOLD_OUT, the period reasons first) while GOODS and KARAOKE stay stopped; the Cart, Goods and Karaoke starts are 404"
+        "An app with the dependency adds the four entries of the Entry route and the four entries of the Cart route, and follows the sale conditions for ENTRY and GOODS in API-PUR-ELG-001, API-PUB-005 and API-PUB-010 (AVAILABLE, SALES_STOPPED, SOLD_OUT, the period reasons first) while KARAOKE stays stopped; the Goods and Karaoke starts are 404"
       ],
       "expected_db_postconditions": [],
       "critical": false
@@ -40576,6 +40580,627 @@
       "expected_observability": [
         "security.fail_closed.triggered",
         "ratelimit.decision.completed"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-004-001",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "TST-API-004",
+        "API-PUR-CART-001",
+        "FR-CRT-007",
+        "BR-ORD-013",
+        "BR-ORD-014",
+        "DI-030-013",
+        "DB-TXN-002",
+        "DB-TXN-003",
+        "DB-TXN-004",
+        "DB-TXN-005",
+        "API-IDM-001",
+        "API-IDM-004",
+        "API-IDM-006",
+        "API-IDM-007",
+        "API-IDM-009",
+        "API-IDM-010",
+        "TST-IDM-007",
+        "PAY-CHK-001",
+        "DB-IDM-001",
+        "DB-IDM-002",
+        "BR-SAL-005",
+        "REL-DB-002",
+        "REL-DB-006",
+        "REL-DB-009",
+        "REL-PAY-001",
+        "REL-PAY-002",
+        "TST-GEN-004"
+      ],
+      "system_invariant_ids": [
+        "INV-010-09",
+        "INV-010-10"
+      ],
+      "api_operation_ids": [
+        "API-PUR-CART-001"
+      ],
+      "db_constraint_names": [
+        "uq_orders_purchase_cause_key"
+      ],
+      "preconditions": "Real PostgreSQL 17 (TEST_DATABASE_URL, TEST_DATABASE_CA, own database per file); migrations applied; synthetic rows inserted by the setup identity; createApp with createEntryPurchaseRepository (serving entryPurchases and cartPurchases) and createPurchaseEligibilityRepository on the app_api_runtime role over verified TLS, a stub Principal source naming a real Profile row, the in-memory rate limit and a scripted Checkout port; faults are a pool that cannot connect and the commit proxy; the concurrency part is in l1-2d2-cart-purchase-api-concurrency.test.ts with a barrier on pg_stat_activity Lock waits; fails, never skips, without the settings; the concurrency is a supplement to TC-CON-ENTRY-001 / TC-CON-GDS-ALLOC-001, not G10 evidence",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "FP.DB.BEFORE_TRANSACTION",
+        "FP.DB.AFTER_COMMIT_SENT_BEFORE_ACK"
+      ],
+      "expected_http": [
+        200,
+        201,
+        400,
+        409,
+        424,
+        500,
+        503
+      ],
+      "expected_domain_postconditions": [
+        "An Entry-only, Goods-only and mixed Cart is 201 with purpose ENTRY_TICKET_PURCHASE, GOODS_PURCHASE or ENTRY_GOODS_PURCHASE; the port is called once for the Order, which a fresh connection already sees; a replay is 200 for the same Order and calls the port again; the same key with another content or another order of the Items is 409 IDEMPOTENCY_KEY_REUSED; an expired record with the same key and content is 200 for the existing Order (CONVERGED); a Cart that sold out after the first success still answers 200; the Entry purchase and the Cart of one Entry Item converge on one Order",
+        "A Cart with failed Items is 409 STATE_CONFLICT with exactly the failed Items in input order as item_failures (an unknown Item NOT_PUBLIC_OR_NOT_FOUND only), the port is not called, and the repaired Cart with the same key is 201; 400 cases (Karaoke, duplicate, empty, 51 Items, quantity range) leave everything unchanged; a Checkout 424 and a thrown port keep the Order and the same key converges on it",
+        "Five parallel requests of one key and one Cart give one 201 and four 200 for one order_ref; six Profiles against a Goods of capacity 3 give three 201 and three 409 whose item_failures name the Goods; Cart and Entry requests racing for the last Entry capacity succeed exactly capacity times with no 500 or 503; Carts that name the same Items in opposite orders complete with no deadlock"
+      ],
+      "expected_db_postconditions": [
+        "A created Order has one PREPARED Order of the Principal's Profile at the current prices, Items in input order (line_no), HELD Entry Allocations, PENDING_PAYMENT Goods Order Items, HELD Goods Allocations, every counter raised once and one replay record of digests and the Order's reference only (operation API-PUR-CART-001, ORDER); the Goods rows are untouched; no row holds the Checkout URL or the raw Idempotency-Key",
+        "After a replay, a reused key, every unsuccessful reason, a 400, a 429 and a replay after sell-out every table of the app schema has the same content; a pool that cannot connect, a lost COMMIT acknowledgement (503, then the same key gives exactly one Order) and a COMMIT that never arrived leave no partial Order, Allocation, record or counter change; the held counters equal the HELD Allocation sums and never exceed the capacity after the races"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-004-301",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "TST-API-004",
+        "API-PUR-CART-001",
+        "DEV-API-001",
+        "DEV-API-002",
+        "DEV-API-003",
+        "SEC-API-012",
+        "SEC-API-013",
+        "SEC-API-020",
+        "PAY-ORD-003",
+        "SEC-ERR-001",
+        "SEC-ERR-002"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-PUR-CART-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "The api-contract schemas, createSelfCartPurchaseRpc with injected pass-through middleware and a mini Hono app using errorFromException; no I/O",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "cartPurchaseRequestSchema accepts 1..50 distinct Entry / Goods Items with quantity 1..2147483647 and rejects Karaoke, duplicates (also by letter case), an empty list, more than 50 Items, an unknown or client-authority key; cartPurchaseResponseSchema accepts the three purposes and not KARAOKE_PURCHASE; createSelfCartPurchaseRpc declares POST /api/v1/self/purchases/cart only",
+        "ApiFailure details reach the error envelope as item_failures for the operation API-PUR-CART-001 only; any other operation or malformed details is a 500 with no details"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-API-004-302",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "TST-API-004",
+        "API-PUR-CART-001",
+        "API-IDM-001",
+        "API-IDM-003",
+        "API-IDM-004",
+        "API-IDM-005",
+        "API-IDM-006",
+        "API-IDM-007",
+        "PAY-CHK-001",
+        "REL-PAY-001",
+        "REL-PAY-002",
+        "REL-DB-006",
+        "REL-DB-009",
+        "REL-RTY-012",
+        "BR-ORD-014",
+        "DI-030-013",
+        "OBS-PAY-006",
+        "OBS-PAY-008",
+        "OBS-PAY-009"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-PUR-CART-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "startCartPurchase with the recording Cart purchase store and the Checkout activation double; no I/O",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "The store is called first, then payment.order.purchase_started is recorded, then the Checkout port; a rejected Cart is STATE_CONFLICT with item_failures in input order and never reaches the port; reused, unavailable, commit_unknown (503 DATABASE_TEMPORARY_FAILURE, no in-service lookup) never reach the port; a failed or thrown Checkout keeps the Order and answers by the port's code"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-API-004-303",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "TST-API-004",
+        "API-PUR-CART-001",
+        "API-IDM-001",
+        "API-IDM-005",
+        "API-IDM-010",
+        "INV-010-10"
+      ],
+      "system_invariant_ids": [
+        "INV-010-10"
+      ],
+      "api_operation_ids": [
+        "API-PUR-CART-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "derivePurchaseCauseKey with Goods Items and the Cart request digest; no I/O",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "The cause key sorts Items by kind and reference, has no Operation ID and converges the Entry purchase and the Cart of one Entry Item; the Cart request digest keeps the Items in input order"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-API-004-304",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "TST-API-004",
+        "API-PUR-CART-001",
+        "API-RLC-001",
+        "API-RLC-006",
+        "DEV-RLM-005",
+        "API-PUR-ELG-001",
+        "ACC-GEN-029"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-PUR-CART-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "releaseRouteRegistry, ROUTES, the classifiers and isPurchaseMounted; no I/O",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "releaseRouteRegistry({ entryPurchase, cartPurchase }) adds POST /api/v1/self/purchases/cart (purchase_checkout, resource references offering_ref and goods_ref), which passes assertRouteRegistry; a mounted Cart makes GOODS an ordinary sale while KARAOKE stays SALES_STOPPED; the Cart path is a bounded log template"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-API-004-305",
+      "level": "API",
+      "suite": "api",
+      "upstream_rule_ids": [
+        "TST-API-004",
+        "API-PUR-CART-001",
+        "SPEC-110-24",
+        "SPEC-110-24.1",
+        "SPEC-110-53",
+        "SPEC-110-54",
+        "API-IDM-011",
+        "SEC-ABU-029",
+        "API-RLC-006",
+        "SEC-API-022",
+        "BR-ORD-014",
+        "DI-030-013",
+        "REL-DB-006",
+        "REL-DB-009",
+        "TST-GEN-002"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-PUR-CART-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "createApp with the purchaseStart dependency (recording Cart purchase store, pre-check store and Checkout port), a stub Principal source and the in-memory rate limit; no database; not covering the real repository",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [
+        200,
+        201,
+        400,
+        401,
+        403,
+        409,
+        424,
+        429,
+        500,
+        503
+      ],
+      "expected_domain_postconditions": [
+        "201 / 200 with the one-Order response for the three purposes; authentication, Origin, Idempotency-Key and body validation come before everything else and reach nothing; the pre-check decides only whether Stage 3 is evaluated and the Transaction's result is the answer (409 STATE_CONFLICT with item_failures in input order, 409 IDEMPOTENCY_KEY_REUSED, 503, a mixed-currency defect is 500 with details null); every refusal leaves the store, the counter, the repository and the port untouched; Cache-Control no-store and the request identity"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-004-306",
+      "level": "API",
+      "suite": "api",
+      "upstream_rule_ids": [
+        "TST-API-004",
+        "API-PUR-CART-001",
+        "API-RLC-001",
+        "DEV-RLM-005",
+        "API-PUR-ELG-001",
+        "API-PUB-010",
+        "API-PUB-011",
+        "TST-API-001",
+        "ACC-GEN-029"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-PUR-CART-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "createApp with and without the purchaseStart dependency, recording public content and pre-check stores; no database",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [
+        200,
+        404
+      ],
+      "expected_domain_postconditions": [
+        "An app without the dependency has no Cart route (404) and every Goods stays SALES_STOPPED in API-PUR-ELG-001, API-PUB-010 and API-PUB-011; with it the four entries of the Cart route are added and GOODS follows the sale conditions while KARAOKE stays SALES_STOPPED"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-API-004-307",
+      "level": "API",
+      "suite": "api",
+      "upstream_rule_ids": [
+        "TST-API-004",
+        "API-PUR-CART-001",
+        "SEC-ABU-013",
+        "SEC-ABU-015",
+        "SEC-ABU-029",
+        "API-RLC-006",
+        "TST-RLM-004"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-PUR-CART-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "createApp over the in-memory rate limit with recording doubles; not proof of Redis atomicity (that is TC-API-004-309)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "FP.RATELIMIT.STORE_UNAVAILABLE"
+      ],
+      "expected_http": [
+        200,
+        201,
+        409,
+        429,
+        500,
+        503
+      ],
+      "expected_domain_postconditions": [
+        "Stage 3 of a Cart is one atomic evaluation over every distinct Offering and Goods reference, counted once whatever the quantity and the number of Items; it is not evaluated or recorded when the pre-check finds an Item that cannot be bought; a full counter is 429 with Retry-After and neither the repository nor the port is reached; a mixed-currency defect after a passed Stage 3 is 500 and the counters stay recorded"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-004-308",
+      "level": "Security",
+      "suite": "security",
+      "upstream_rule_ids": [
+        "TST-API-004",
+        "API-PUR-CART-001",
+        "SPEC-110-53",
+        "SPEC-110-54",
+        "SPEC-110-55",
+        "SPEC-110-56",
+        "SEC-API-012",
+        "SEC-API-013",
+        "SEC-API-020",
+        "SEC-API-023",
+        "SEC-ERR-001",
+        "SEC-ERR-002",
+        "SEC-ERR-003",
+        "PAY-ORD-003",
+        "PAY-ORD-005",
+        "OBS-COR-005"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08",
+        "INV-010-09"
+      ],
+      "api_operation_ids": [
+        "API-PUR-CART-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "createApp with recording doubles and a recording logger; synthetic values only",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [
+        400,
+        401,
+        403,
+        409,
+        424,
+        500,
+        503
+      ],
+      "expected_domain_postconditions": [
+        "A client-supplied owner, price, role, order or payment result is refused (400) and the owner is the verified Principal; no response and no log line carries the raw Idempotency-Key, the key or request digest, the Bearer token, the Auth Subject, an internal Profile ID, a SQLSTATE, a thrown message, the words of the currency defect or the Checkout URL (except in the data of the 201); details is null except item_failures"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "payment.order.purchase_started"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-004-309",
+      "level": "Security",
+      "suite": "security",
+      "upstream_rule_ids": [
+        "TST-API-004",
+        "API-PUR-CART-001",
+        "SEC-ABU-013",
+        "SEC-ABU-015",
+        "SEC-ABU-029",
+        "API-RLC-006",
+        "TST-RLM-001",
+        "TST-RLM-002",
+        "TST-RLM-004"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-PUR-CART-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "A real Redis (TEST_REDIS_URL, fails and never skips without it), run one file at a time by the backend-redis project; createApp over the real rate limit store with recording Cart purchase store, pre-check store and Checkout port (no database); a Redis that is not there is redis://127.0.0.1:1; every case has its own references and Auth Subject",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "FP.RATELIMIT.STORE_UNAVAILABLE"
+      ],
+      "expected_http": [
+        201,
+        409,
+        429,
+        500,
+        503
+      ],
+      "expected_domain_postconditions": [
+        "Items the pre-check finds no row for, or one unknown Item among purchasable ones, create no counter key; a Cart of purchasable Items raises one counter entry per distinct resource in one evaluation whatever the quantity; when the last Item's counter is full the whole Cart is 429 with Retry-After and every key keeps its value; a counter is per resource; an unreachable store is 503 TEMPORARY_UNAVAILABLE and reaches neither the repository nor the port"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-004-310",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "TST-API-004",
+        "API-PUR-CART-001",
+        "BR-SAL-009",
+        "PAY-ORD-006",
+        "UCR-030-002",
+        "SEC-ABU-029",
+        "API-IDM-004",
+        "API-IDM-006",
+        "API-IDM-010",
+        "TST-RLM-004",
+        "TST-GEN-004"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-PUR-CART-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Real PostgreSQL 17 as in TC-API-004-001; an Entry priced in JPY and a Goods priced in USD in one Event",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [
+        200,
+        201,
+        409,
+        429,
+        500
+      ],
+      "expected_domain_postconditions": [
+        "A mixed-currency Cart whose Items can all be bought is 500 INTERNAL_ERROR with details null and no mention of the currency, after Stage 3 passed and stayed recorded; with an Item that cannot be bought (SUSPENDED) it is still 500 and Stage 3 is neither evaluated nor recorded; a missing Goods reference with a purchasable Entry is 409 NOT_PUBLIC_OR_NOT_FOUND, not 500; after a same-currency Cart exists and the Goods currency is changed, the replay is 200, another content is 409 IDEMPOTENCY_KEY_REUSED and an expired record gives 200 for the existing Order; a full resource limit is 429 and does not enter the Transaction"
+      ],
+      "expected_db_postconditions": [
+        "Every refused request leaves every table of the app schema unchanged; the port is not called and no payment.order.purchase_started is recorded"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-004-311",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "TST-API-004",
+        "API-PUR-CART-001",
+        "REL-DB-009",
+        "SPEC-110-24.1",
+        "SPEC-110-50",
+        "UCR-110-017",
+        "DB-GDS-001",
+        "TST-GEN-004"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-PUR-CART-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Real PostgreSQL 17 as in TC-API-004-001; a Goods without an Inventory row (a DB-GDS-001 violation) and a pre-check pool with a short statement_timeout whose wait on a table lock held by the setup session ends in 57014",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "FP.DB.INSIDE_STATEMENT"
+      ],
+      "expected_http": [
+        503
+      ],
+      "expected_domain_postconditions": [
+        "A Cart with a Goods that has no Inventory row is 503 TEMPORARY_UNAVAILABLE (retryable, details null), not 'not purchasable' and not 409, and the Transaction is not entered; a pre-check statement timeout (57014) is 503 DATABASE_TEMPORARY_FAILURE with no SQLSTATE in the body and the Transaction is not entered"
+      ],
+      "expected_db_postconditions": [
+        "Every table of the app schema is unchanged and the port is not called"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-DB-TXN-005-007",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "DB-TXN-002",
+        "DB-TXN-005",
+        "BR-SAL-009",
+        "PAY-ORD-006",
+        "UCR-030-002",
+        "API-IDM-004",
+        "API-IDM-006",
+        "API-IDM-010",
+        "INV-010-09",
+        "TST-GEN-004"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-PUR-CART-001"
+      ],
+      "db_constraint_names": [
+        "uq_orders_purchase_cause_key"
+      ],
+      "preconditions": "Independent real PG17 database with every migration applied; the function runs as app_api_runtime over verified TLS; Event, Offerings, Goods and Profiles created by the administrator connection and every result read back on it; synthetic data only",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "A new purchase whose Items have more than one currency throws An Order has one currency before the sale judgement, whatever the sale state of the Items (including every Item unavailable and any order of the Items); a missing Item is not compared; replay, reused and existing answers come before the check and are not turned into the defect when a currency changed later"
+      ],
+      "expected_db_postconditions": [
+        "After the defect every table of the app schema is unchanged: no Order, Item, Allocation, counter or replay record"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-PAY-006-004",
+      "level": "Integration",
+      "suite": "api",
+      "upstream_rule_ids": [
+        "OBS-PAY-006",
+        "OBS-PAY-007",
+        "OBS-PAY-008",
+        "OBS-PAY-009",
+        "SPEC-160-25.1",
+        "SPEC-160-59-72",
+        "API-PUR-CART-001",
+        "TST-GEN-002",
+        "TST-OBS-001"
+      ],
+      "system_invariant_ids": [
+        "INV-010-10"
+      ],
+      "api_operation_ids": [
+        "API-PUR-CART-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "createApp with the recording Cart purchase store, pre-check store and Checkout port and a recording logger; no database",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [
+        200,
+        201
+      ],
+      "expected_domain_postconditions": [
+        "A created, a replayed and an existing (converged) request each write exactly one payment.order.purchase_started with outcome CREATED, REPLAY or CONVERGED, operation_id API-PUR-CART-001, target ORDER and the request's X-Request-Id, after the repository and before the Checkout port; a request that names no Order writes none"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "payment.order.purchase_started"
       ],
       "sensitivity_class": "synthetic",
       "critical": true

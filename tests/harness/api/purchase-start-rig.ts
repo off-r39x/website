@@ -1,8 +1,10 @@
-// Test double and rigs for API-PUR-ENTRY-001 (PR-L1-2d). Test only: a recording EntryPurchaseStore (the stand-in of
-// the repository of PR-L1-2c), and two createApp rigs built like eligibilityRig (tests/harness/api/purchase-
+// Test double and rigs for API-PUR-ENTRY-001 (PR-L1-2d) and API-PUR-CART-001 (PR-L1-2d-2). Test only: a recording
+// EntryPurchaseStore (the stand-in of the repository of PR-L1-2c), a recording CartPurchaseStore (the stand-in of
+// acquirePurchaseAllocationsAndCreateOrder of PR-L1-2c-2), and two createApp rigs built like eligibilityRig (tests/harness/api/purchase-
 // eligibility.ts): `purchaseStartRig` (every dependency a recording double, no database) and `purchaseStartDbApp`
 // (the real repositories of PR-L1-2b / 2c on a real PostgreSQL 17 pool; the Principal source is a stub that names a
-// real row). Both pass the `purchaseStart` dependency of the plan's D-7 `{ entryPurchases, eligibility, checkout }`.
+// real row). Both pass the `purchaseStart` dependency `{ entryPurchases, cartPurchases, eligibility, checkout }`
+// (PR-L1-2d-2 plan D-5: `cartPurchases` is the fourth, required member).
 // The store contract is declared here, not imported, because services/purchase-start.ts does not exist before
 // PR-L1-2d C4. Synthetic data only; nothing here is reachable from production code (production-no-tests).
 import { type AppRateLimit, createApp } from "../../../apps/api/src/api/app.ts";
@@ -23,6 +25,7 @@ import { createRecordingPublicContentStore } from "./public-read.ts";
 import {
   createRecordingPurchaseEligibilityStore,
   ENTRY_REF,
+  GOODS_REF,
   type RecordingPurchaseEligibilityStore,
   ref,
 } from "./purchase-eligibility.ts";
@@ -33,9 +36,10 @@ export {
   SYNTHETIC_CHECKOUT_URL,
   SYNTHETIC_PAYMENT_DEADLINE,
 } from "./checkout-activation-double.ts";
-export { API, bearer, ENTRY_REF, PROFILE_REF, ref, SUBJECT, WEB };
+export { API, bearer, ENTRY_REF, GOODS_REF, PROFILE_REF, ref, SUBJECT, WEB };
 
 export const ENTRY_PATH = "/api/v1/self/purchases/entry";
+export const CART_PATH = "/api/v1/self/purchases/cart";
 /** The Order the store double reports (a synthetic reference). */
 export const ORDER_REF = ref(0x51);
 /** An Idempotency-Key of 16 to 128 printable ASCII characters (API-IDM-011). */
@@ -147,10 +151,95 @@ export function createRecordingEntryPurchaseStore(): RecordingEntryPurchaseStore
   };
 }
 
+// ---- the Cart store contract (PR-L1-2d-2 plan D-5 CartPurchaseStore) ----------------------------------
+
+export type CartItemRecord =
+  | { kind: "ENTRY"; offeringRef: string; quantity: number }
+  | { kind: "GOODS"; goodsRef: string; quantity: number };
+export interface CartPurchaseStoreInput {
+  principalProfileRef: string;
+  purchaseCauseKey: string;
+  items: CartItemRecord[];
+  idempotency: {
+    operationId: "API-PUR-ENTRY-001" | "API-PUR-CART-001";
+    keyDigest: Uint8Array;
+    requestDigest: Uint8Array;
+  };
+}
+export type CartPurchaseStoreResult =
+  | { status: "created" | "replay" | "existing"; order: OrderSummaryRow }
+  | { status: "reused" }
+  | {
+      status: "rejected";
+      itemFailures: {
+        kind: "ENTRY" | "GOODS";
+        targetRef: string;
+        reasons: PurchaseReasonName[];
+      }[];
+    }
+  | { status: "commit_unknown" }
+  | { status: "unavailable" };
+
+export const cartCreated = (purpose = "ENTRY_GOODS_PURCHASE"): CartPurchaseStoreResult => ({
+  status: "created",
+  order: orderSummary({ purpose }),
+});
+export const cartRejected = (
+  ...failures: { kind: "ENTRY" | "GOODS"; targetRef: string; reasons: PurchaseReasonName[] }[]
+): CartPurchaseStoreResult => ({ status: "rejected", itemFailures: failures });
+
+export interface RecordingCartPurchaseStore {
+  /** The inputs the store received, in call order (copies; digests are Uint8Array copies). */
+  readonly calls: CartPurchaseStoreInput[];
+  acquirePurchaseAllocationsAndCreateOrder(
+    input: CartPurchaseStoreInput,
+  ): Promise<CartPurchaseStoreResult>;
+  /** The result of every call that has no queued result (default: `created`, a mixed Cart). */
+  respond(result: CartPurchaseStoreResult): void;
+  /** Results for the next calls, consumed one per call. */
+  queue(...results: CartPurchaseStoreResult[]): void;
+  /** Make every call throw (a repository defect: a mixed currency, a 23505), for the port-never-called and 500 cases. */
+  throws(error: Error | undefined): void;
+}
+
+export function createRecordingCartPurchaseStore(): RecordingCartPurchaseStore {
+  const calls: CartPurchaseStoreInput[] = [];
+  const queued: CartPurchaseStoreResult[] = [];
+  let current: CartPurchaseStoreResult = cartCreated();
+  let failure: Error | undefined;
+  return {
+    calls,
+    respond: (result) => {
+      current = result;
+    },
+    queue: (...results) => {
+      queued.push(...results);
+    },
+    throws: (error) => {
+      failure = error;
+    },
+    async acquirePurchaseAllocationsAndCreateOrder(input) {
+      calls.push({
+        principalProfileRef: input.principalProfileRef,
+        purchaseCauseKey: input.purchaseCauseKey,
+        items: input.items.map((item) => ({ ...item })),
+        idempotency: {
+          operationId: input.idempotency.operationId,
+          keyDigest: new Uint8Array(input.idempotency.keyDigest),
+          requestDigest: new Uint8Array(input.idempotency.requestDigest),
+        },
+      });
+      if (failure) throw failure;
+      return structuredClone(queued.shift() ?? current);
+    },
+  };
+}
+
 // ---- the app ---------------------------------------------------------------------------------------
 
 export interface PurchaseStartDependency {
   entryPurchases: unknown;
+  cartPurchases: unknown;
   eligibility: unknown;
   checkout: CheckoutActivator;
 }
@@ -158,9 +247,10 @@ export interface PurchaseStartDependency {
 /** A fully synthetic `purchaseStart` dependency (all doubles), for tests that only need the route mounted. */
 export function syntheticPurchaseStart() {
   const entryPurchases = createRecordingEntryPurchaseStore();
+  const cartPurchases = createRecordingCartPurchaseStore();
   const eligibility = createRecordingPurchaseEligibilityStore();
   const checkout = createCheckoutActivationDouble();
-  return { entryPurchases, eligibility, checkout };
+  return { entryPurchases, cartPurchases, eligibility, checkout };
 }
 
 /** The Principal source of a verified Email and a Business Profile (the reference the service must pass on). */
@@ -176,6 +266,7 @@ export const principalFor = (
 
 interface AssembleOptions {
   readonly entryPurchases: unknown;
+  readonly cartPurchases: unknown;
   readonly eligibility: unknown;
   readonly checkout: CheckoutActivator;
   /** Pass no `purchaseStart` dependency to createApp (the route is not registered, plan D-7). */
@@ -244,6 +335,14 @@ function assemble(options: AssembleOptions) {
       ).acquireEntryAllocationAndCreateOrder(input);
     },
   };
+  const cartPurchases = {
+    acquirePurchaseAllocationsAndCreateOrder: (input: unknown) => {
+      order.push("repository");
+      return (
+        options.cartPurchases as { acquirePurchaseAllocationsAndCreateOrder(i: unknown): unknown }
+      ).acquirePurchaseAllocationsAndCreateOrder(input);
+    },
+  };
   const eligibility = {
     readPurchaseTargets: (input: unknown) => {
       order.push("eligibility");
@@ -279,10 +378,12 @@ function assemble(options: AssembleOptions) {
     },
     rateLimit: options.rateLimit ?? trs.rateLimit,
     publicContent: createRecordingPublicContentStore(),
-    // Spread, so that the file compiles before AppDependencies has `purchaseStart` (PR-L1-2d C4).
+    // Spread (the dependency typed unknown), so that the file compiles before AppDependencies has `purchaseStart` with `cartPurchases` (PR-L1-2d C4, PR-L1-2d-2 C4).
     ...(options.omitPurchaseStart
       ? {}
-      : { purchaseStart: { entryPurchases, eligibility, checkout } }),
+      : {
+          purchaseStart: { entryPurchases, cartPurchases, eligibility, checkout } as unknown,
+        }),
     ...(options.omitEligibilityRoute ? {} : { purchaseEligibility: eligibility }),
     ...(options.drain ? { draining: () => state.draining } : {}),
     ...(options.allowedHosts ? { allowedHosts: options.allowedHosts } : {}),
@@ -307,6 +408,12 @@ function assemble(options: AssembleOptions) {
     extraPath = "",
   ): Promise<Response> =>
     send(`${ENTRY_PATH}${extraPath}`, { method: "POST", headers: headersOf(headers), body });
+  const postCartRaw = (
+    body: string,
+    headers: Record<string, string | undefined> = {},
+    extraPath = "",
+  ): Promise<Response> =>
+    send(`${CART_PATH}${extraPath}`, { method: "POST", headers: headersOf(headers), body });
   return {
     app,
     trs,
@@ -320,6 +427,10 @@ function assemble(options: AssembleOptions) {
     /** POST the Entry purchase path with a JSON body. A header set to `undefined` is left out. */
     post: (body: unknown, headers: Record<string, string | undefined> = {}, extraPath = "") =>
       postRaw(JSON.stringify(body), headers, extraPath),
+    postCartRaw,
+    /** POST the Cart purchase path (API-PUR-CART-001) with a JSON body. A header set to `undefined` is left out. */
+    postCart: (body: unknown, headers: Record<string, string | undefined> = {}, extraPath = "") =>
+      postCartRaw(JSON.stringify(body), headers, extraPath),
     /** Stage 3 resource evaluations that reached the store (SEC-ABU-029: one per admitted purchase start). */
     resourceCalls: () =>
       trs.store.calls.filter(
@@ -339,6 +450,7 @@ export interface PurchaseStartRigOptions {
   readonly omitPurchaseStart?: boolean;
   readonly omitEligibilityRoute?: boolean;
   readonly entryStore?: RecordingEntryPurchaseStore;
+  readonly cartStore?: RecordingCartPurchaseStore;
   readonly eligibility?: RecordingPurchaseEligibilityStore;
   readonly checkout?: CheckoutActivationDouble;
   readonly principal?: () => PrincipalRecord;
@@ -355,21 +467,25 @@ export interface PurchaseStartRigOptions {
 /** createApp with the `purchaseStart` dependency made of recording doubles (no database). */
 export function purchaseStartRig(options: PurchaseStartRigOptions = {}) {
   const entryStore = options.entryStore ?? createRecordingEntryPurchaseStore();
+  const cartStore = options.cartStore ?? createRecordingCartPurchaseStore();
   const eligibility = options.eligibility ?? createRecordingPurchaseEligibilityStore();
   const checkout = options.checkout ?? createCheckoutActivationDouble();
   const built = assemble({
     ...options,
     entryPurchases: entryStore,
+    cartPurchases: cartStore,
     eligibility,
     checkout,
   });
-  return { ...built, entryStore, eligibility, checkout };
+  return { ...built, entryStore, cartStore, eligibility, checkout };
 }
 export type PurchaseStartRig = ReturnType<typeof purchaseStartRig>;
 
 export interface PurchaseStartDbOptions {
   /** The runtime-role pool (verified TLS). `entryPurchases` and `eligibility` are the real repositories on it. */
   readonly entryPurchases: unknown;
+  /** The Cart store (a repository on a pool). Defaults to `entryPurchases`: one repository serves both (plan I-3). */
+  readonly cartPurchases?: unknown;
   readonly eligibility: unknown;
   readonly checkout?: CheckoutActivationDouble;
   readonly overrides?: Record<string, unknown>;
@@ -384,6 +500,7 @@ export function purchaseStartDbApp(options: PurchaseStartDbOptions) {
   const checkout = options.checkout ?? createCheckoutActivationDouble();
   const built = assemble({
     entryPurchases: options.entryPurchases,
+    cartPurchases: options.cartPurchases ?? options.entryPurchases,
     eligibility: options.eligibility,
     checkout,
     overrides: options.overrides ?? {},

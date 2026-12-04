@@ -2,8 +2,11 @@ import {
   type AppType,
   announcementRefParamSchema,
   type CurrentProfile,
+  cartPurchaseRequestSchema,
+  cartPurchaseResponseSchema,
   createPublicReadRpc,
   createPublicRpc,
+  createSelfCartPurchaseRpc,
   createSelfOrdersRpc,
   currentProfileSchema,
   type ErrorCode,
@@ -66,6 +69,9 @@ const MAX_UUID = "ffffffff-ffff-ffff-ffff-ffffffffffff";
 // createSelfPurchaseStartRpc and the two schemas, 30 in all) and one route in its own builder, POST /api/v1/self/purchases/entry.
 // createSelfOrdersRpc still registers the eligibility route only. These expectations changed by the specification (a new
 // Operation), not by the implementation.
+// PR-L1-2d-2 C1: API-PUR-CART-001 (SPEC-110 API-PUR-CART-001, TC-DEV-API-002-001) adds three runtime exports (the builder
+// createSelfCartPurchaseRpc and cartPurchaseRequestSchema / cartPurchaseResponseSchema, 33 in all). These expectations
+// changed by the specification (a new Operation), not by the implementation.
 // PR-L2-1b C1: API-AUTH-003 (SPEC-110 §25) adds one more route and its request schema. Again a change by
 // the specification, not by the implementation (the export count becomes eight and the builder gains
 // profileProvision).
@@ -217,12 +223,16 @@ describe("TC-DEV-API-002-001 public surface of @off-r39x/api-contract", () => {
   // PR-L1-2b: API-PUR-ELG-001 (SPEC-110 section 28) adds createSelfOrdersRpc and the two eligibility
   // schemas (twenty-seven runtime values with PR-GK-4). These expectations changed by the specification.
   // PR-L1-2d: API-PUR-ENTRY-001 adds createSelfPurchaseStartRpc and the two Entry purchase schemas (thirty).
-  it("exports exactly the thirty runtime values", async () => {
+  // PR-L1-2d-2: API-PUR-CART-001 adds createSelfCartPurchaseRpc and the two Cart purchase schemas (thirty-three).
+  it("exports exactly the thirty-three runtime values", async () => {
     const surface = await import("@off-r39x/api-contract");
     expect(Object.keys(surface).sort()).toEqual([
       "announcementRefParamSchema",
+      "cartPurchaseRequestSchema",
+      "cartPurchaseResponseSchema",
       "createPublicReadRpc",
       "createPublicRpc",
+      "createSelfCartPurchaseRpc",
       "createSelfOrdersRpc",
       "createSelfPurchaseStartRpc",
       "currentProfileSchema",
@@ -267,8 +277,11 @@ describe("TC-DEV-API-002-001 public surface of @off-r39x/api-contract", () => {
       purchaseEligibilityResponseSchema,
       entryPurchaseRequestSchema,
       entryPurchaseResponseSchema,
+      cartPurchaseRequestSchema,
+      cartPurchaseResponseSchema,
     ])
       expect(typeof schema.safeParse).toBe("function");
+    expect(typeof createSelfCartPurchaseRpc).toBe("function");
     expect(currentProfileSchema.safeParse(PROFILE).success).toBe(true);
     expect(updateCurrentProfileRequestSchema.safeParse({ display_name: null }).success).toBe(true);
     expect(provisionCurrentProfileRequestSchema.safeParse({}).success).toBe(true);
