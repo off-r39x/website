@@ -3428,9 +3428,10 @@
         "TC-DEV-API-010-002",
         "TC-DB-TXN-002-001",
         "TC-API-004-206",
-        "TC-DB-TXN-002-002"
+        "TC-DB-TXN-002-002",
+        "TC-DB-PAY-002-002"
       ],
-      "notes": "No blind constraint retries; PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): 23514 and other constraint violations are thrown, not retried or turned into SOLD_OUT; PR-L1-3b: the checkout transactions throw constraint violations and never retry them"
+      "notes": "No blind constraint retries; PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): 23514 and other constraint violations are thrown, not retried or turned into SOLD_OUT; PR-L1-3b: the checkout transactions throw constraint violations and never retry them; implementation mapping only: PR-L1-3b repository (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-3c, the reconciliation is PR-L1-3d; G8 and Provider Contract Smoke are not executed): a 23505 on the Session ID is thrown, never retried"
     },
     {
       "rule_id": "INF-DB-004",
@@ -7007,8 +7008,13 @@
         "packages/db/src/schema/payments.ts",
         "packages/db/src/transactions/checkout-attempt.ts"
       ],
-      "test_case_ids": ["TC-DB-PAY-002-001", "TC-DB-PAY-003-003", "TC-CON-001-023"],
-      "notes": "implementation mapping only: Session, PaymentIntent and Charge IDs are UNIQUE and an Attempt binds once to its own Order; implementation mapping only: PR-L1-3b repository (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-3c, the reconciliation is PR-L1-3d; G8 and Provider Contract Smoke are not executed): a Session ID binds to one Order only; a Session already bound elsewhere is refused"
+      "test_case_ids": [
+        "TC-DB-PAY-002-001",
+        "TC-DB-PAY-003-003",
+        "TC-CON-001-023",
+        "TC-DB-PAY-002-002"
+      ],
+      "notes": "implementation mapping only: Session, PaymentIntent and Charge IDs are UNIQUE and an Attempt binds once to its own Order; implementation mapping only: PR-L1-3b repository (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-3c, the reconciliation is PR-L1-3d; G8 and Provider Contract Smoke are not executed): a Session ID binds to one Order only; a Session already bound elsewhere is refused; implementation mapping only: PR-L1-3b repository (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-3c, the reconciliation is PR-L1-3d; G8 and Provider Contract Smoke are not executed): a Session ID bound to another Order hits the unique constraint as the last defence"
     },
     {
       "rule_id": "DB-PAY-003",
@@ -8043,9 +8049,12 @@
     },
     {
       "rule_id": "DB-TXN-001",
-      "code_paths": ["packages/db/src/transactions/entry-purchase.ts"],
-      "test_case_ids": ["TC-REL-DB-003-001"],
-      "notes": "implementation mapping only: PR-L1-2c Entry purchase start transaction (G3 DB, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): retry is delegated to transaction(); this code has no retry loop of its own. The test shows only that delegation, not the SPEC-150 count or time budget"
+      "code_paths": [
+        "packages/db/src/transactions/entry-purchase.ts",
+        "packages/db/src/transactions/checkout-attempt.ts"
+      ],
+      "test_case_ids": ["TC-REL-DB-003-001", "TC-CON-001-024"],
+      "notes": "implementation mapping only: PR-L1-2c Entry purchase start transaction (G3 DB, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): retry is delegated to transaction(); this code has no retry loop of its own. The test shows only that delegation, not the SPEC-150 count or time budget; implementation mapping only: PR-L1-3b repository (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-3c, the reconciliation is PR-L1-3d; G8 and Provider Contract Smoke are not executed): Order row lock before the Attempt row lock"
     },
     {
       "rule_id": "PAY-CHK-001",
@@ -8190,7 +8199,6 @@
         "TC-REL-TMO-003-001",
         "TC-REL-RTY-001-001",
         "TC-REL-PAY-004-001",
-        "TC-REL-PAY-004-002",
         "TC-DB-TXN-003-001",
         "TC-REL-DB-008-001"
       ],
@@ -8333,7 +8341,7 @@
         "packages/db/src/transactions/checkout-attempt.ts",
         "packages/domain/src/checkout-session.ts"
       ],
-      "test_case_ids": ["TC-PAY-CHK-006-001", "TC-PAY-CHK-006-002"],
+      "test_case_ids": ["TC-PAY-CHK-007-001", "TC-PAY-CHK-007-002"],
       "notes": "implementation mapping only: PR-L1-3b repository (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-3c, the reconciliation is PR-L1-3d; G8 and Provider Contract Smoke are not executed): the expires_at derived from provider_request_started_at and re-verified with the Payment Deadline in transaction B (UCR-070-001)"
     },
     {
@@ -8375,7 +8383,7 @@
     {
       "rule_id": "REL-PAY-013",
       "code_paths": ["packages/db/src/transactions/checkout-attempt.ts"],
-      "test_case_ids": ["TC-REL-PAY-004-002"],
+      "test_case_ids": ["TC-REL-PAY-013-001"],
       "notes": "implementation mapping only: PR-L1-3b repository (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-3c, the reconciliation is PR-L1-3d; G8 and Provider Contract Smoke are not executed): a PENDING Attempt past 60 seconds is turned into UNKNOWN in the same transaction (UCR-150-007)"
     },
     {
@@ -8383,6 +8391,36 @@
       "code_paths": ["packages/db/src/transactions/checkout-attempt.ts"],
       "test_case_ids": ["TC-DB-PAY-004-001", "TC-DB-TXN-003-001", "TC-REL-DB-008-001"],
       "notes": "implementation mapping only: PR-L1-3b repository (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-3c, the reconciliation is PR-L1-3d; G8 and Provider Contract Smoke are not executed): no external call inside a transaction; a refusal commits the Attempt as UNKNOWN"
+    },
+    {
+      "rule_id": "PAY-SEC-005",
+      "code_paths": ["packages/db/src/transactions/checkout-attempt.ts"],
+      "test_case_ids": ["TC-PAY-SEC-005-001"],
+      "notes": "implementation mapping only: PR-L1-3b repository (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-3c, the reconciliation is PR-L1-3d; G8 and Provider Contract Smoke are not executed): no Checkout URL, Internal ID or Session ID (outside active) in a result"
+    },
+    {
+      "rule_id": "DEV-DB-010",
+      "code_paths": ["packages/db/src/transactions/checkout-attempt.ts"],
+      "test_case_ids": ["TC-DEV-DB-010-001"],
+      "notes": "implementation mapping only: PR-L1-3b repository (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-3c, the reconciliation is PR-L1-3d; G8 and Provider Contract Smoke are not executed): the repository calls no provider and imports none"
+    },
+    {
+      "rule_id": "REL-PAY-006",
+      "code_paths": ["packages/db/src/transactions/checkout-attempt.ts"],
+      "test_case_ids": ["TC-PAY-CHK-012-001", "TC-CON-001-025"],
+      "notes": "implementation mapping only: PR-L1-3b repository (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-3c, the reconciliation is PR-L1-3d; G8 and Provider Contract Smoke are not executed): an active Checkout is answered, never a second one"
+    },
+    {
+      "rule_id": "DEV-TS-012",
+      "code_paths": ["packages/db/src/transactions/checkout-attempt.ts"],
+      "test_case_ids": ["TC-DEV-TS-012-001"],
+      "notes": "implementation mapping only: PR-L1-3b repository (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-3c, the reconciliation is PR-L1-3d; G8 and Provider Contract Smoke are not executed): inputs checked exactly before the database is touched"
+    },
+    {
+      "rule_id": "DEV-TS-014",
+      "code_paths": ["packages/db/src/transactions/checkout-attempt.ts"],
+      "test_case_ids": ["TC-DEV-TS-014-001"],
+      "notes": "implementation mapping only: PR-L1-3b repository (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-3c, the reconciliation is PR-L1-3d; G8 and Provider Contract Smoke are not executed): the result types of the repository"
     }
   ]
 }
