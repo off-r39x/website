@@ -9,7 +9,7 @@
 // API-CHK-001 is claimed first, before any business row is locked (DB-IDM-002: this Operation does not lock the
 // Profile), inside a savepoint so that a result that wrote nothing takes the record back (API-IDM-004).
 //
-// An unknown result is never replaced: an Attempt that is UNKNOWN, or PENDING for more than 60 seconds
+// An unknown result is never replaced: an Attempt that is UNKNOWN, or PENDING for more than 60 seconds (exactly 60 is still in progress)
 // (REL-PAY-013), is answered `unresolved` and no new Attempt or Stripe idempotency key is made (REL-PAY-004).
 // Results carry no Checkout URL and no Internal ID; the Session ID is returned only by the server-internal `active`
 // answer. A Karaoke Order fails closed (an error), because its Hold and Slot are not locked here (plan Q7).
@@ -181,7 +181,7 @@ const SESSION_ID = /^cs_[A-Za-z0-9_]+$/;
 const CURRENCY = /^[A-Z]{3}$/;
 const ERROR_CODE = /^[A-Z][A-Z0-9_]{0,63}$/;
 const MAX_SESSION_ID_LENGTH = 255;
-/** SPEC-150 REL-PAY-013: a PENDING Attempt older than this is an unknown result. */
+/** SPEC-150 REL-PAY-013: a PENDING Attempt strictly older than this (exactly this long is still in progress) is an unknown result. */
 const STALE_PENDING_SECONDS = 60;
 const SERVED_PURPOSES = ["ENTRY_TICKET_PURCHASE", "GOODS_PURCHASE", "ENTRY_GOODS_PURCHASE"];
 const DEADLINE_ISO = `to_char(%s AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`;
@@ -388,7 +388,7 @@ type AttemptRow = {
 const ATTEMPT_COLUMNS = `id::text AS id, public_ref::text AS public_ref, attempt_no, creation_result,
        stripe_idempotency_key,
        floor(extract(epoch FROM provider_request_started_at) * 1000)::text AS started_ms,
-       coalesce(provider_request_started_at <= statement_timestamp() - make_interval(secs => ${STALE_PENDING_SECONDS}), false) AS stale`;
+       coalesce(provider_request_started_at < statement_timestamp() - make_interval(secs => ${STALE_PENDING_SECONDS}), false) AS stale`;
 
 const toMs = (text: string | null, field: string): number => {
   const value = Number(text);
@@ -751,8 +751,9 @@ export function createCheckoutAttemptRepository(pool: Pool) {
     if (ahead === undefined) throw new Error("Deadline check returned no row");
     if (!ahead.ahead) return refuse("DEADLINE_PASSED");
 
-    // 10-12. The Binding, the Attempt and the Order change together. A conflict here cannot happen under the locks,
-    // so it is thrown as a defect (REL-DB-002).
+    // 10-12. The Binding, the Attempt and the Order change together. A conflict on the same Order cannot happen: the Order
+    // lock and the reads above rule it out. A Session ID already bound to another Order is the last defence of
+    // uq_payment_bindings_stripe_checkout_session_id: its 23505 is thrown, never retried (REL-DB-002).
     const binding = (
       await run<{ deadline: string }>(
         `INSERT INTO app.payment_bindings (order_id, checkout_attempt_id, stripe_checkout_session_id,
