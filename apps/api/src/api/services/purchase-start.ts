@@ -137,6 +137,8 @@ async function runPurchase<F>(
     causeItems: readonly PurchaseCauseItem[];
   },
   acquire: (purchaseCauseKey: string) => Promise<StoreResult<F>>,
+  /** Called after the recorder and before the Checkout port with the Order the store named; a throw ends the request. */
+  checkOrder?: (order: OrderSummary) => void,
 ): Promise<RunOutcome<F>> {
   const purchaseCauseKey = derivePurchaseCauseKey({
     principalProfileRef: input.principalProfileRef,
@@ -166,6 +168,7 @@ async function runPurchase<F>(
       } catch {
         /* OBS-PAY-008: a log failure changes neither the result nor the Checkout start. */
       }
+      checkOrder?.(result.order);
       // §29 step 2 / 7: the port decides (a terminal Order is a state conflict); a replay calls it again.
       const outcome = await deps.checkout.activate({
         orderRef: result.order.orderRef,
@@ -382,10 +385,15 @@ export async function startCartPurchase(
           requestDigest: input.requestDigest,
         },
       }),
+    // A Purpose a Cart cannot produce is a defect: fail closed (500) before the Checkout port, no value is guessed.
+    (order) => {
+      if (!isCartPurpose(order.purpose))
+        throw new Error("Cart purchase answered with a Purpose it cannot produce");
+    },
   );
   switch (outcome.kind) {
     case "started":
-      // A Purpose a Cart cannot produce is a defect: fail closed (500), no value is guessed.
+      // The Purpose was checked before the port; this narrows the type only.
       if (!isCartPurpose(outcome.purpose))
         throw new Error("Cart purchase answered with a Purpose it cannot produce");
       return {
