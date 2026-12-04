@@ -33302,7 +33302,7 @@
       ],
       "api_operation_ids": [],
       "db_constraint_names": [],
-      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (0011 included); the app_api_runtime, app_email_runtime and app_reconciliation_runtime pools connect over verified TLS with the test CA; the expected privileges are the hand-written constants of tests/harness/db/purchase-runtime-grants.ts (PR-L1-2c0, 0011) and tests/harness/db/order-runtime-grants.ts (PR-L1-2e-0, 0013), never read from the live database",
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (0011 included); the app_api_runtime, app_email_runtime and app_reconciliation_runtime pools connect over verified TLS with the test CA; the expected privileges are the hand-written constants of tests/harness/db/purchase-runtime-grants.ts (PR-L1-2c0, 0011) tests/harness/db/order-runtime-grants.ts (PR-L1-2e-0, 0013) and tests/harness/db/checkout-runtime-grants.ts (PR-L1-3b-0, 0015 on checkout_attempts and payment_bindings), never read from the live database",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -33310,9 +33310,9 @@
       "expected_http": null,
       "expected_domain_postconditions": [],
       "expected_db_postconditions": [
-        "app_api_runtime has table-level SELECT only (no other table-level privilege) on orders, order_items and entry_sales_allocations, column-level INSERT on exactly the plan's columns of those three tables, and column-level UPDATE on orders (state, terminal_at, updated_at) and entry_sales_allocations (state, released_at) only; it has column-level SELECT only (no table-level privilege) on checkout_attempts (order_id, public_ref, attempt_no, creation_result) and payment_bindings (order_id, payment_completed_at, stripe_receipt_url); webhook_receipts and refund_records are false for every privilege; app_email_runtime, app_reconciliation_runtime, app_runtime and PUBLIC hold nothing on any of the seven tables; has_column_privilege over every column of the seven tables, four roles and PUBLIC differs from the plan in no case",
-        "The column ACLs of the seven tables are exactly the app_api_runtime INSERT columns (0011), UPDATE columns and SELECT columns (0013) above, none grantable; the table ACLs name app_migrator and app_api_runtime SELECT (three tables) or app_migrator only (four tables) with no grant option; no runtime role may use the seven identity sequences",
-        "app_api_runtime SELECT succeeds on the three table-level tables and on the granted columns of checkout_attempts and payment_bindings; on those two, SELECT * and a SELECT naming each ungranted column (every live column of the table that is not granted, read from the catalog: Stripe IDs, idempotency key, amounts and the rest) are 42501; on every table its UPDATE of an ungranted column, DELETE, TRUNCATE and an INSERT naming an ungranted column are 42501, and its granted INSERT columns alone reach NOT NULL (23502); every statement of the other two runtime pools (SELECT 1 included) and SELECT 1 / INSERT / UPDATE / DELETE / TRUNCATE on webhook_receipts and refund_records is 42501"
+        "app_api_runtime has table-level SELECT only (no other table-level privilege) on orders, order_items and entry_sales_allocations, column-level INSERT on exactly the plan's columns of those three tables, and column-level UPDATE on orders (state, terminal_at, updated_at) and entry_sales_allocations (state, released_at) only; it has column-level privileges only (no table-level privilege) on checkout_attempts (SELECT order_id, public_ref, attempt_no, creation_result from 0013 and id, stripe_idempotency_key, provider_request_started_at from 0015; INSERT order_id, attempt_no, stripe_idempotency_key, creation_result, provider_request_started_at; UPDATE creation_result, provider_request_started_at, provider_response_at, last_error_code, updated_at) and payment_bindings (SELECT order_id, payment_completed_at, stripe_receipt_url from 0013 and checkout_attempt_id, stripe_checkout_session_id, payment_deadline_at, is_active from 0015; INSERT order_id, checkout_attempt_id, stripe_checkout_session_id, checkout_session_created_at, amount_total, currency; no UPDATE); webhook_receipts and refund_records are false for every privilege; app_email_runtime, app_reconciliation_runtime, app_runtime and PUBLIC hold nothing on any of the seven tables; has_column_privilege over every column of the seven tables, four roles and PUBLIC differs from the plan in no case",
+        "The column ACLs of the seven tables are exactly the app_api_runtime INSERT columns (0011, and 0015 on the two Checkout tables), UPDATE columns (0013, 0015) and SELECT columns (0013, 0015) above, none grantable; the table ACLs name app_migrator and app_api_runtime SELECT (three tables) or app_migrator only (four tables) with no grant option; no runtime role may use the seven identity sequences",
+        "app_api_runtime SELECT succeeds on the three table-level tables and on the granted columns of checkout_attempts and payment_bindings; on those two, SELECT * and a SELECT naming each ungranted column (every live column of the table that is not granted, read from the catalog: Stripe payment intent and charge IDs, the response time, error code and the rest) are 42501, an INSERT naming an ungranted column and an UPDATE of an ungranted column (every binding column) are 42501, the granted Attempt UPDATE columns are accepted and the binding rows cannot be locked; on every table its UPDATE of an ungranted column, DELETE, TRUNCATE and an INSERT naming an ungranted column are 42501, and its granted INSERT columns alone reach NOT NULL (23502); every statement of the other two runtime pools (SELECT 1 included) and SELECT 1 / INSERT / UPDATE / DELETE / TRUNCATE on webhook_receipts and refund_records is 42501"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [],
@@ -36334,6 +36334,85 @@
       "expected_db_postconditions": [
         "SPEC-170 section 22 item 8: every table keeps exactly its rows, ids and values after 0014; no table is added; app_api_runtime holds no UPDATE on goods_order_items.state and no INSERT on consistency_review_cases.order_id before 0014 and holds both after",
         "Before and after 0014 the live catalog equals the 0010 fixture exactly (0014 holds no DDL and the required catalog records no ACL); after 0014 the journal has one row beyond the old set, and the old build is Ready with no failures for the setup, API and Reconciliation identities"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "No readiness fail-closed event"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-SEC-DB-001-013",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "SEC-DB-001",
+        "SEC-DB-002",
+        "SEC-DB-003",
+        "DB-PAY-001",
+        "DB-PAY-003",
+        "DB-FK-004",
+        "SPEC-100-53",
+        "SPEC-100-57",
+        "SPEC-180-22.2",
+        "TST-GEN-004"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database; the migrations up to and including 0014 applied by app_migrator from a temporary copy of the repository migrations (ACLs snapshotted), then the 0015 file applied with runMigrations from a second temporary copy (nothing later); the app_api_runtime, app_email_runtime and app_reconciliation_runtime pools connect over verified TLS with the test CA; the expected privileges are the hand-written constants of tests/harness/db/checkout-runtime-grants.ts (0013 columns from tests/harness/db/order-runtime-grants.ts), never read from the live database or the migration; synthetic rows only (a PREPARED Entry Order with its line, a HELD Allocation and a PENDING Checkout Attempt); fails, never skips, without the settings",
+      "fixture_ids": [
+        "tests/fixtures/db/required-catalog-0010.json"
+      ],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [],
+      "expected_db_postconditions": [
+        "0015 is exactly five column-level GRANT statements to app_api_runtime (checkout_attempts SELECT (id, stripe_idempotency_key, provider_request_started_at), INSERT (order_id, attempt_no, stripe_idempotency_key, creation_result, provider_request_started_at) and UPDATE (creation_result, provider_request_started_at, provider_response_at, last_error_code, updated_at); payment_bindings SELECT (checkout_attempt_id, stripe_checkout_session_id, payment_deadline_at, is_active) and INSERT (order_id, checkout_attempt_id, stripe_checkout_session_id, checkout_session_created_at, amount_total, currency)) with no PUBLIC, other role, sequence, ALL, grant option, DELETE, TRUNCATE, other table, DDL or REVOKE, and follows 0014_order_release_case_grants in the journal",
+        "The live table, column and any-column privileges of the four runtime roles and PUBLIC on the two tables equal the plan with no difference: no table-level privilege for anybody, column SELECT 0013 + 0015, INSERT and UPDATE on the Attempt, INSERT only on the binding (no binding UPDATE); the column ACL is exactly the plan's entries, none grantable; nobody has DELETE or TRUNCATE",
+        "0015 adds exactly 23 column ACL entries to app_api_runtime (checkout_attempts 3 SELECT, 5 INSERT, 5 UPDATE; payment_bindings 4 SELECT, 6 INSERT); the ACL entries of every other table, column and sequence are identical before and after 0015; the catalog after 0015 equals the 0010 required catalog fixture exactly (0015 holds no DDL)",
+        "An app_api_runtime transaction takes FOR UPDATE on the Order and the Attempt, reads the Attempt by id, key and request start, inserts a second Attempt and a binding with the granted INSERT columns (RETURNING reads granted columns; payment_deadline_at is generated and is_active defaults), updates the Attempt PENDING to UNKNOWN with last_error_code and updated_at and sets provider_request_started_at; after ROLLBACK the Attempt and binding counts are unchanged, the seeded Attempt is still PENDING with no error code or request start, and no Audit Event is written",
+        "SELECT of every live column that is not granted (last_error_code, provider_response_at, stripe_payment_intent_id, stripe_charge_id, amount_total, currency and the rest, read from the catalog), SELECT *, a statement mixing granted and ungranted columns, an INSERT naming any other column, UPDATE of every other Attempt column and of every binding column, DELETE, TRUNCATE and FOR UPDATE / FOR NO KEY UPDATE / FOR SHARE / FOR KEY SHARE on payment_bindings are 42501; the granted INSERT columns alone reach NOT NULL (23502); row counts are unchanged",
+        "Every SELECT, INSERT, UPDATE, DELETE, TRUNCATE and row lock of app_email_runtime and app_reconciliation_runtime on checkout_attempts and payment_bindings is 42501, including the columns granted to app_api_runtime"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-INF-HLT-006-021",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "INF-HLT-006",
+        "SPEC-170-22-9",
+        "REL-DB-012",
+        "INF-RBK-002",
+        "DB-MIG-003"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database in UTC and READ COMMITTED; only the repository migrations up to 0014_order_release_case_grants applied (the build released before 0015); synthetic history committed under 0014 before 0015 runs (Business Profiles, a Role Assignment, an Entry Order with its line, an Entry Allocation, a Checkout Attempt with its payment binding, a Notification Request, a Goods Order with its Goods Order Item and Allocation, Consistency Review Cases); readiness evaluated from a temporary directory holding those migrations, with the fixed 0010 required catalog fixture (0011-0015 hold no DDL; asserted equal to the old live catalog); then 0015, and no later migration, applied by runMigrations from a temporary directory holding the migrations up to 0015",
+      "fixture_ids": [
+        "tests/fixtures/db/required-catalog-0010.json"
+      ],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "No business mutation"
+      ],
+      "expected_db_postconditions": [
+        "SPEC-170 section 22 item 8: every table keeps exactly its rows, ids and values after 0015 (checkout_attempts and payment_bindings included); no table is added; app_api_runtime holds no UPDATE on checkout_attempts.creation_result, no INSERT on payment_bindings.checkout_attempt_id and no SELECT on payment_bindings.stripe_checkout_session_id before 0015 and holds all three after",
+        "Before and after 0015 the live catalog equals the 0010 fixture exactly (0015 holds no DDL and the required catalog records no ACL); after 0015 the journal has one row beyond the old set, and the old build is Ready with no failures for the setup, API and Reconciliation identities"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [
