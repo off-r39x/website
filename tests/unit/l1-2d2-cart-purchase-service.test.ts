@@ -338,6 +338,20 @@ describe("TC-API-004-302 startCartPurchase: a rejected Cart answers STATE_CONFLI
     }
   });
 
+  it("TC-API-004-302 a Purpose a Cart cannot produce (KARAOKE_PURCHASE, whether created, replayed or found) is a defect: the service throws (500) before the port is called, after the recorder was called once for the committed Order (PR #138 review)", async () => {
+    for (const result of [
+      cartCreated("KARAOKE_PURCHASE"),
+      { status: "replay", order: orderSummary({ purpose: "KARAOKE_PURCHASE" }) },
+      { status: "existing", order: orderSummary({ purpose: "KARAOKE_PURCHASE" }) },
+    ] as CartPurchaseStoreResult[]) {
+      const s = setup(result);
+      await expect(startCartPurchase(s.deps, input()), result.status).rejects.toThrow();
+      expect(s.checkout.calls, result.status).toEqual([]);
+      expect(s.events, result.status).toEqual(["store", "record"]);
+      expect(s.notices, result.status).toHaveLength(1);
+    }
+  });
+
   it("TC-API-004-302 a rejection with no failed Item is a defect: the service throws (500) and the port is not called", async () => {
     const s = setup({ status: "rejected", itemFailures: [] });
     await expect(startCartPurchase(s.deps, input())).rejects.toThrow();

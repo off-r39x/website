@@ -237,12 +237,12 @@ export function createRecordingCartPurchaseStore(): RecordingCartPurchaseStore {
 
 // ---- the app ---------------------------------------------------------------------------------------
 
-export interface PurchaseStartDependency {
-  entryPurchases: unknown;
-  cartPurchases: unknown;
-  eligibility: unknown;
-  checkout: CheckoutActivator;
-}
+/**
+ * The `purchaseStart` dependency exactly as createApp declares it (AppDependencies["purchaseStart"]), so that a store given
+ * to the rig, a recording double or a real repository on a pool, is type-checked against the port contracts
+ * (EntryPurchaseStore, CartPurchaseStore, PurchaseEligibilityStore, CheckoutActivator) (PR #138 review).
+ */
+export type PurchaseStartDependency = NonNullable<Parameters<typeof createApp>[0]["purchaseStart"]>;
 
 /** A fully synthetic `purchaseStart` dependency (all doubles), for tests that only need the route mounted. */
 export function syntheticPurchaseStart() {
@@ -265,9 +265,9 @@ export const principalFor = (
 });
 
 interface AssembleOptions {
-  readonly entryPurchases: unknown;
-  readonly cartPurchases: unknown;
-  readonly eligibility: unknown;
+  readonly entryPurchases: PurchaseStartDependency["entryPurchases"];
+  readonly cartPurchases: PurchaseStartDependency["cartPurchases"];
+  readonly eligibility: PurchaseStartDependency["eligibility"];
   readonly checkout: CheckoutActivator;
   /** Pass no `purchaseStart` dependency to createApp (the route is not registered, plan D-7). */
   readonly omitPurchaseStart?: boolean;
@@ -327,28 +327,22 @@ function assemble(options: AssembleOptions) {
   };
   const principal = options.principal ?? (() => principalFor(subject, profileRef));
   // The doubles are wrapped only to put the repository, the pre-check and the port into the shared call order.
-  const entryPurchases = {
-    acquireEntryAllocationAndCreateOrder: (input: unknown) => {
+  const entryPurchases: PurchaseStartDependency["entryPurchases"] = {
+    acquireEntryAllocationAndCreateOrder: (input) => {
       order.push("repository");
-      return (
-        options.entryPurchases as { acquireEntryAllocationAndCreateOrder(i: unknown): unknown }
-      ).acquireEntryAllocationAndCreateOrder(input);
+      return options.entryPurchases.acquireEntryAllocationAndCreateOrder(input);
     },
   };
-  const cartPurchases = {
-    acquirePurchaseAllocationsAndCreateOrder: (input: unknown) => {
+  const cartPurchases: PurchaseStartDependency["cartPurchases"] = {
+    acquirePurchaseAllocationsAndCreateOrder: (input) => {
       order.push("repository");
-      return (
-        options.cartPurchases as { acquirePurchaseAllocationsAndCreateOrder(i: unknown): unknown }
-      ).acquirePurchaseAllocationsAndCreateOrder(input);
+      return options.cartPurchases.acquirePurchaseAllocationsAndCreateOrder(input);
     },
   };
-  const eligibility = {
-    readPurchaseTargets: (input: unknown) => {
+  const eligibility: PurchaseStartDependency["eligibility"] = {
+    readPurchaseTargets: (input) => {
       order.push("eligibility");
-      return (
-        options.eligibility as { readPurchaseTargets(i: unknown): unknown }
-      ).readPurchaseTargets(input);
+      return options.eligibility.readPurchaseTargets(input);
     },
   };
   const checkout: CheckoutActivator = {
@@ -378,12 +372,9 @@ function assemble(options: AssembleOptions) {
     },
     rateLimit: options.rateLimit ?? trs.rateLimit,
     publicContent: createRecordingPublicContentStore(),
-    // Spread (the dependency typed unknown), so that the file compiles before AppDependencies has `purchaseStart` with `cartPurchases` (PR-L1-2d C4, PR-L1-2d-2 C4).
     ...(options.omitPurchaseStart
       ? {}
-      : {
-          purchaseStart: { entryPurchases, cartPurchases, eligibility, checkout } as unknown,
-        }),
+      : { purchaseStart: { entryPurchases, cartPurchases, eligibility, checkout } }),
     ...(options.omitEligibilityRoute ? {} : { purchaseEligibility: eligibility }),
     ...(options.drain ? { draining: () => state.draining } : {}),
     ...(options.allowedHosts ? { allowedHosts: options.allowedHosts } : {}),
@@ -481,19 +472,28 @@ export function purchaseStartRig(options: PurchaseStartRigOptions = {}) {
 }
 export type PurchaseStartRig = ReturnType<typeof purchaseStartRig>;
 
-export interface PurchaseStartDbOptions {
-  /** The runtime-role pool (verified TLS). `entryPurchases` and `eligibility` are the real repositories on it. */
-  readonly entryPurchases: unknown;
-  /** The Cart store (a repository on a pool). Defaults to `entryPurchases`: one repository serves both (plan I-3). */
-  readonly cartPurchases?: unknown;
-  readonly eligibility: unknown;
+type PurchaseStartDbStores =
+  | {
+      /** One repository serves both Operations (plan I-3): it must satisfy both store contracts. */
+      readonly entryPurchases: PurchaseStartDependency["entryPurchases"] &
+        PurchaseStartDependency["cartPurchases"];
+      readonly cartPurchases?: undefined;
+    }
+  | {
+      readonly entryPurchases: PurchaseStartDependency["entryPurchases"];
+      readonly cartPurchases: PurchaseStartDependency["cartPurchases"];
+    };
+
+export type PurchaseStartDbOptions = PurchaseStartDbStores & {
+  /** The runtime-role pool (verified TLS). The stores and `eligibility` are the real repositories on it. */
+  readonly eligibility: PurchaseStartDependency["eligibility"];
   readonly checkout?: CheckoutActivationDouble;
   readonly overrides?: Record<string, unknown>;
   /** The Auth Subject and the Business Profile reference of the real row the stub Principal names. */
   readonly subject: string;
   readonly profileRef: string;
   readonly profileId: string;
-}
+};
 
 /** createApp over the real repositories (built by the caller on a pool) with a stub Principal that names a real row. */
 export function purchaseStartDbApp(options: PurchaseStartDbOptions) {

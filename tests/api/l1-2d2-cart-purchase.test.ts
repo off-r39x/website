@@ -802,12 +802,37 @@ describe("TC-API-004-305 the Transaction's result is the answer (SPEC-110 API-PU
     expect(text).not.toContain("checkout.example.com");
   });
 
-  it("TC-API-004-305 a Purpose the response contract does not have (KARAOKE_PURCHASE from the repository) is a defect: 500, fail closed", async () => {
-    const r = rigFor(BODY.items);
-    r.cartStore.respond(cartCreated("KARAOKE_PURCHASE"));
-    const res = await r.postCart(BODY);
-    expect(res.status).toBe(500);
-    expect((await errorOf(res)).code).toBe("INTERNAL_ERROR");
+  it("TC-API-004-305 a Purpose the response contract does not have (KARAOKE_PURCHASE from the repository, whether created, replayed or found) is a defect: 500 INTERNAL_ERROR in the error envelope, the Checkout port is not called, and the Order the repository named is recorded once (the Order is committed, SPEC-160 OBS-PAY-006) (PR #138 review)", async () => {
+    const found = (status: "replay" | "existing"): CartPurchaseStoreResult => ({
+      status,
+      order: orderSummary({ purpose: "KARAOKE_PURCHASE", state: "AWAITING_PAYMENT" }),
+    });
+    for (const [label, result] of [
+      ["created", cartCreated("KARAOKE_PURCHASE")],
+      ["replay", found("replay")],
+      ["existing", found("existing")],
+    ] as const) {
+      const r = rigFor(BODY.items);
+      r.cartStore.respond(result);
+      const res = await r.postCart(BODY);
+      const text = await res.text();
+      expect(res.status, label).toBe(500);
+      expect(JSON.parse(text), label).toEqual({
+        error: {
+          code: "INTERNAL_ERROR",
+          message: expect.any(String),
+          retryable: false,
+          details: null,
+          request_id: res.headers.get("X-Request-Id"),
+        },
+      });
+      expect(r.checkout.calls, label).toEqual([]);
+      expect(r.order.includes("port"), label).toBe(false);
+      expect(
+        r.records.filter((record) => record.event_name === "payment.order.purchase_started"),
+        label,
+      ).toHaveLength(1);
+    }
   });
 });
 
