@@ -197,8 +197,10 @@ function checkInput(input: unknown): ReleaseOrderResourcesInput {
   if (!Array.isArray(value.from) || value.from.length < 1 || value.from.length > 2)
     throw new RangeError("from must hold 1 to 2 states");
   if (new Set(value.from).size !== value.from.length) throw new RangeError("from repeats a state");
-  if (value.from.some((state) => !SOURCES.includes(state)))
-    throw new RangeError("from holds a state that cannot be released");
+  // By index: some / every skip the holes of a sparse array, which would let [PREPARED, <hole>] through.
+  for (let index = 0; index < value.from.length; index += 1)
+    if (!SOURCES.includes(value.from[index] as OrderReleaseSourceState))
+      throw new RangeError("from holds a state that cannot be released");
   if (isRecord(value.paymentCheck) && value.paymentCheck.kind === "NO_CHECKOUT_SESSION") {
     requireExactKeys(value.paymentCheck, ["kind"], "paymentCheck");
     if (value.from.includes("AWAITING_PAYMENT"))
@@ -310,8 +312,20 @@ export function createOrderReleaseRepository(pool: Pool) {
     const run = async <Row extends object>(text: string, values: unknown[]): Promise<Row[]> =>
       (await client.query<Row>(text, values)).rows;
     const customer = input.actor.kind === "CUSTOMER" ? input.actor.principalProfileRef : null;
-    const owner = `o.public_ref = $1::uuid AND ($2::uuid IS NULL OR o.customer_profile_id =
-      (SELECT p.id FROM app.business_profiles p WHERE p.public_ref = $2::uuid))`;
+    // Only a CUSTOMER's statement names business_profiles: a server job's role may hold nothing on it (0001 revokes it
+    // from app_reconciliation_runtime), and a generic plan checks the privileges of every sub-query it keeps.
+    const orderLock =
+      customer === null
+        ? {
+            text: `SELECT ${ORDER_COLUMNS} FROM app.orders o WHERE o.public_ref = $1::uuid FOR UPDATE`,
+            values: [input.orderRef],
+          }
+        : {
+            text: `SELECT ${ORDER_COLUMNS} FROM app.orders o WHERE o.public_ref = $1::uuid
+                AND o.customer_profile_id = (SELECT p.id FROM app.business_profiles p WHERE p.public_ref = $2::uuid)
+                FOR UPDATE`,
+            values: [input.orderRef, customer],
+          };
     const back = async () => {
       await client.query(`ROLLBACK TO SAVEPOINT ${SAVEPOINT}`);
     };
@@ -334,12 +348,7 @@ export function createOrderReleaseRepository(pool: Pool) {
     }
 
     // 3. The Order row lock; the owner condition is in the same query (DB-SEC-001).
-    const order = (
-      await run<OrderRow>(`SELECT ${ORDER_COLUMNS} FROM app.orders o WHERE ${owner} FOR UPDATE`, [
-        input.orderRef,
-        customer,
-      ])
-    )[0];
+    const order = (await run<OrderRow>(orderLock.text, orderLock.values))[0];
     if (order === undefined) {
       await back();
       return { status: "not_found" };
