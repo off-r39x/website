@@ -34270,7 +34270,7 @@
       ],
       "api_operation_ids": [],
       "db_constraint_names": [],
-      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (0011 included); the app_api_runtime, app_email_runtime and app_reconciliation_runtime pools connect over verified TLS with the test CA; the expected privileges are the hand-written constants of tests/harness/db/purchase-runtime-grants.ts (PR-L1-2c0, 0011) and tests/harness/db/order-runtime-grants.ts (PR-L1-2e-0, 0013), never read from the live database",
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (0011 to 0014 included); the app_api_runtime, app_email_runtime and app_reconciliation_runtime pools connect over verified TLS with the test CA; the expected privileges are the hand-written constants of tests/harness/db/purchase-runtime-grants.ts (PR-L1-2c0, 0011) and tests/harness/db/order-runtime-grants.ts (PR-L1-2e-0, 0013; PR-L1-2e-2a, 0014), never read from the live database",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -34278,9 +34278,9 @@
       "expected_http": null,
       "expected_domain_postconditions": [],
       "expected_db_postconditions": [
-        "app_api_runtime has table-level SELECT only on goods_order_items and goods_sales_allocations, column-level INSERT on exactly the plan's columns of those two tables, and column-level UPDATE on goods_sales_allocations (state, released_at) only (none on goods_order_items, UCR-030-003 undecided); goods_handoffs is false for every privilege; app_email_runtime, app_reconciliation_runtime, app_runtime and PUBLIC hold nothing on the three tables; has_column_privilege over every column of the three tables, four roles and PUBLIC differs from the plan in no case",
-        "The column ACLs of the three tables are exactly the app_api_runtime INSERT columns (0011) and the 0013 UPDATE columns of goods_sales_allocations, none grantable; the table ACLs name app_migrator and app_api_runtime SELECT (two tables) or app_migrator only (goods_handoffs) with no grant option; no runtime role may use the two identity sequences",
-        "app_api_runtime SELECT succeeds on the two tables; its UPDATE of an ungranted column (every column of goods_order_items), DELETE, TRUNCATE and an INSERT naming an ungranted column are 42501, and its granted INSERT columns alone reach NOT NULL (23502); every statement of the other two runtime pools (SELECT 1 included) and SELECT 1 / INSERT / UPDATE / DELETE / TRUNCATE on goods_handoffs is 42501"
+        "app_api_runtime has table-level SELECT only on goods_order_items and goods_sales_allocations, column-level INSERT on exactly the plan's columns of those two tables, and column-level UPDATE on goods_sales_allocations (state, released_at, 0013) and goods_order_items (state, updated_at, 0014; PR-L1-2e-2a, UCR-030-003) only; goods_handoffs is false for every privilege; app_email_runtime, app_reconciliation_runtime, app_runtime and PUBLIC hold nothing on the three tables; has_column_privilege over every column of the three tables, four roles and PUBLIC differs from the plan in no case",
+        "The column ACLs of the three tables are exactly the app_api_runtime INSERT columns (0011) and the UPDATE columns of goods_sales_allocations (0013) and goods_order_items (0014), none grantable; the table ACLs name app_migrator and app_api_runtime SELECT (two tables) or app_migrator only (goods_handoffs) with no grant option; no runtime role may use the two identity sequences",
+        "app_api_runtime SELECT succeeds on the two tables; its UPDATE of an ungranted column (goods_order_items: every column but state and updated_at), DELETE, TRUNCATE and an INSERT naming an ungranted column are 42501, and its granted INSERT columns alone reach NOT NULL (23502); every statement of the other two runtime pools (SELECT 1 included) and SELECT 1 / INSERT / UPDATE / DELETE / TRUNCATE on goods_handoffs is 42501"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [],
@@ -35952,7 +35952,7 @@
       ],
       "api_operation_ids": [],
       "db_constraint_names": [],
-      "preconditions": "Independent real PG17 database with every migration applied by app_migrator; the app_api_runtime, app_email_runtime and app_reconciliation_runtime pools connect over verified TLS with the test CA; migration 0012 (PR-L2-1d) opens consistency_review_cases to app_api_runtime by column privileges only, which this case keeps to exactly those entries (TC-SEC-DB-001-009 checks them column by column)",
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator; the app_api_runtime, app_email_runtime and app_reconciliation_runtime pools connect over verified TLS with the test CA; migrations 0012 (PR-L2-1d) and 0014 (PR-L1-2e-2a) open consistency_review_cases to app_api_runtime by column privileges only, which this case keeps to exactly those entries (TC-SEC-DB-001-009 checks the 0012 ones and TC-SEC-DB-001-012 the 0014 ones column by column)",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -35961,8 +35961,8 @@
       "expected_domain_postconditions": [],
       "expected_db_postconditions": [
         "has_table_privilege is false for every privilege of app_api_runtime, app_email_runtime, app_reconciliation_runtime, app_runtime and PUBLIC on the two tables (no table-level privilege for anybody); the table ACLs name only app_migrator and no runtime role may use the two identity sequences",
-        "The only column ACL entries on the two tables are the eight 0012 entries of app_api_runtime on consistency_review_cases (SELECT on public_ref, dedupe_key, reason_code, auth_subject and resolved_at; INSERT on dedupe_key, reason_code and auth_subject; none grantable); notification_requests has only the three 0013 SELECT entries of app_api_runtime (source_order_id, notification_type, state; none grantable)",
-        "SELECT 1, INSERT, UPDATE, DELETE and TRUNCATE from the three runtime pools are 42501 on both tables, except that app_api_runtime keeps its 0012 column privileges on consistency_review_cases (its UPDATE, DELETE and TRUNCATE stay 42501) and reads the three granted notification_requests columns; there SELECT * and a SELECT naming each ungranted column (every live notification_requests column that is not granted, read from the catalog) are 42501, and INSERT, UPDATE, DELETE and TRUNCATE stay 42501"
+        "The only column ACL entries on the two tables are the eleven entries of app_api_runtime on consistency_review_cases (0012: SELECT on public_ref, dedupe_key, reason_code, auth_subject and resolved_at, INSERT on dedupe_key, reason_code and auth_subject; 0014: SELECT on order_id, INSERT on order_id and details; none grantable); notification_requests has only the three 0013 SELECT entries of app_api_runtime (source_order_id, notification_type, state; none grantable)",
+        "SELECT 1, INSERT, UPDATE, DELETE and TRUNCATE from the three runtime pools are 42501 on both tables, except that app_api_runtime keeps its 0012 and 0014 column privileges on consistency_review_cases (its UPDATE, DELETE and TRUNCATE stay 42501) and reads the three granted notification_requests columns; there SELECT * and a SELECT naming each ungranted column (every live notification_requests column that is not granted, read from the catalog) are 42501, and INSERT, UPDATE, DELETE and TRUNCATE stay 42501"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [],
@@ -36173,7 +36173,7 @@
       ],
       "api_operation_ids": [],
       "db_constraint_names": [],
-      "preconditions": "Independent real PG17 database; the migrations up to and including 0012 applied by app_migrator from a temporary copy of the repository migrations (ACLs snapshotted), then the 0013 file applied with runMigrations from a second temporary copy (nothing later); the app_api_runtime, app_email_runtime and app_reconciliation_runtime pools connect over verified TLS with the test CA; the expected privileges are the hand-written constants of tests/harness/db/order-runtime-grants.ts and tests/harness/db/purchase-runtime-grants.ts, never read from the live database or the migration; synthetic rows only (an Entry order with an Allocation, Checkout Attempt, Payment Binding, Entry Ticket and Notification Request; a Goods order with its Order Item and Allocation); fails, never skips, without the settings",
+      "preconditions": "Independent real PG17 database; the migrations up to and including 0012 applied by app_migrator from a temporary copy of the repository migrations (ACLs snapshotted), then the 0013 file applied with runMigrations from a second temporary copy (the 0013-file and before/after ACL cases belong to that step), then 0014 (PR-L1-2e-2a) from a third copy (nothing later); the live-privilege cases check the state after 0014; the app_api_runtime, app_email_runtime and app_reconciliation_runtime pools connect over verified TLS with the test CA; the expected privileges are the hand-written constants of tests/harness/db/order-runtime-grants.ts and tests/harness/db/purchase-runtime-grants.ts, never read from the live database or the migration; synthetic rows only (an Entry order with an Allocation, Checkout Attempt, Payment Binding, Entry Ticket and Notification Request; a Goods order with its Order Item and Allocation); fails, never skips, without the settings",
       "fixture_ids": [
         "tests/fixtures/db/required-catalog-0010.json"
       ],
@@ -36183,9 +36183,9 @@
       "expected_http": null,
       "expected_domain_postconditions": [],
       "expected_db_postconditions": [
-        "0013 is exactly seven column-level GRANT statements to app_api_runtime (UPDATE on orders (state, terminal_at, updated_at), entry_sales_allocations and goods_sales_allocations (state, released_at); SELECT on checkout_attempts (order_id, public_ref, attempt_no, creation_result), entry_tickets (public_ref, order_id, order_item_id, issuance_ordinal), payment_bindings (order_id, payment_completed_at, stripe_receipt_url) and notification_requests (source_order_id, notification_type, state)) with no PUBLIC, other role, sequence, ALL, grant option, INSERT, DELETE, TRUNCATE, DDL or REVOKE, never names goods_order_items (UCR-030-003 is undecided), and follows 0012_review_case_api_grants in the journal",
-        "The live table, column and any-column privileges of the four runtime roles and PUBLIC on the eight tables equal the plan with no difference; the column ACLs are exactly the 0011 INSERT columns plus the 0013 UPDATE and SELECT columns, none grantable; the table ACLs name app_migrator and app_api_runtime table-level SELECT (the 0011 tables) only; checkout_attempts, entry_tickets, payment_bindings and notification_requests have no table-level privilege for anybody; nobody has DELETE or TRUNCATE; goods_order_items has no UPDATE for any role",
-        "The ACL entries of every other app table, column and sequence are identical before and after 0013; the catalog after 0013 equals the 0010 required catalog fixture exactly (0013 holds no DDL)"
+        "0013 is exactly seven column-level GRANT statements to app_api_runtime (UPDATE on orders (state, terminal_at, updated_at), entry_sales_allocations and goods_sales_allocations (state, released_at); SELECT on checkout_attempts (order_id, public_ref, attempt_no, creation_result), entry_tickets (public_ref, order_id, order_item_id, issuance_ordinal), payment_bindings (order_id, payment_completed_at, stripe_receipt_url) and notification_requests (source_order_id, notification_type, state)) with no PUBLIC, other role, sequence, ALL, grant option, INSERT, DELETE, TRUNCATE, DDL or REVOKE, never names goods_order_items (UCR-030-003 was undecided at 0013; 0014 grants it), and follows 0012_review_case_api_grants in the journal",
+        "After 0014 the live table, column and any-column privileges of the four runtime roles and PUBLIC on the eight tables equal the plan with no difference; the column ACLs are exactly the 0011 INSERT columns plus the 0013 UPDATE and SELECT columns plus the 0014 UPDATE of goods_order_items (state, updated_at), none grantable; the table ACLs name app_migrator and app_api_runtime table-level SELECT (the 0011 tables) only; checkout_attempts, entry_tickets, payment_bindings and notification_requests have no table-level privilege for anybody; nobody has DELETE or TRUNCATE; goods_order_items has UPDATE for app_api_runtime only (state, updated_at; 0014)",
+        "The ACL entries of every other app table, column and sequence are identical before and after 0013; the catalog after 0014 equals the 0010 required catalog fixture exactly (0013 and 0014 hold no DDL)"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [],
@@ -36211,7 +36211,7 @@
       ],
       "api_operation_ids": [],
       "db_constraint_names": [],
-      "preconditions": "Independent real PG17 database; the migrations up to and including 0012 applied by app_migrator from a temporary copy of the repository migrations (ACLs snapshotted), then the 0013 file applied with runMigrations from a second temporary copy (nothing later); the app_api_runtime, app_email_runtime and app_reconciliation_runtime pools connect over verified TLS with the test CA; the expected privileges are the hand-written constants of tests/harness/db/order-runtime-grants.ts and tests/harness/db/purchase-runtime-grants.ts, never read from the live database or the migration; synthetic rows only (an Entry order with an Allocation, Checkout Attempt, Payment Binding, Entry Ticket and Notification Request; a Goods order with its Order Item and Allocation); fails, never skips, without the settings",
+      "preconditions": "Independent real PG17 database; the migrations up to and including 0012 applied by app_migrator from a temporary copy of the repository migrations (ACLs snapshotted), then the 0013 file applied with runMigrations from a second temporary copy, then 0014 (PR-L1-2e-2a) from a third copy (nothing later); the app_api_runtime, app_email_runtime and app_reconciliation_runtime pools connect over verified TLS with the test CA; the expected privileges are the hand-written constants of tests/harness/db/order-runtime-grants.ts and tests/harness/db/purchase-runtime-grants.ts, never read from the live database or the migration; synthetic rows only (an Entry order with an Allocation, Checkout Attempt, Payment Binding, Entry Ticket and Notification Request; a Goods order with its Order Item and Allocation); fails, never skips, without the settings",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -36220,9 +36220,53 @@
       "expected_domain_postconditions": [],
       "expected_db_postconditions": [
         "An app_api_runtime transaction runs SELECT ... FOR UPDATE, FOR NO KEY UPDATE, FOR SHARE and FOR KEY SHARE on orders, entry_sales_allocations and goods_sales_allocations, then UPDATE of state and terminal_at / released_at (CANCELED / RELEASED) with the transaction timestamp; confirmed_at and committed_at stay NULL; after ROLLBACK the administrator sees AWAITING_PAYMENT / HELD / HELD",
+        "An app_api_runtime transaction runs FOR UPDATE and FOR NO KEY UPDATE on a goods_order_items row and UPDATE state = CANCELED, updated_at = the transaction timestamp (0014, UCR-030-003); after ROLLBACK the administrator sees PENDING_PAYMENT; an UPDATE naming any other column (alone or together with state) is 42501",
         "app_api_runtime reads the granted columns of checkout_attempts, entry_tickets, payment_bindings and notification_requests and gets the seeded values",
-        "UPDATE of every ungranted column of the three updatable tables (every live column minus the granted ones, read from the catalog and asserted non-empty per table, id included; identity and generated columns use SET col = DEFAULT, the others SET col = col, with WHERE false so the 42501 is the plan-time privilege check), SELECT of each ungranted column (every live column of the four select-only tables minus the granted ones, read from the catalog and asserted non-empty per table) and SELECT * on the four select-only tables, a statement mixing granted and ungranted columns, UPDATE and FOR UPDATE / FOR NO KEY UPDATE on goods_order_items, and UPDATE, INSERT, FOR UPDATE and FOR NO KEY UPDATE on the four select-only tables are 42501",
+        "UPDATE of every ungranted column of the four updatable tables (orders, the two Allocation tables and goods_order_items) (every live column minus the granted ones, read from the catalog and asserted non-empty per table, id included; identity and generated columns use SET col = DEFAULT, the others SET col = col, with WHERE false so the 42501 is the plan-time privilege check), SELECT of each ungranted column (every live column of the four select-only tables minus the granted ones, read from the catalog and asserted non-empty per table) and SELECT * on the four select-only tables, a statement mixing granted and ungranted columns, and UPDATE, INSERT, FOR UPDATE and FOR NO KEY UPDATE on the four select-only tables are 42501",
         "DELETE and TRUNCATE on all eight tables are 42501 for app_api_runtime and the row counts are unchanged; every SELECT, UPDATE, DELETE and TRUNCATE of app_email_runtime and app_reconciliation_runtime on the eight tables is 42501"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-SEC-DB-001-012",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "SEC-DB-001",
+        "SEC-DB-002",
+        "SEC-DB-003",
+        "DB-ORD-001",
+        "DB-FK-004",
+        "SPEC-100-53",
+        "SPEC-180-22.2",
+        "TST-GEN-004"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database; the migrations up to and including 0013 applied by app_migrator from a temporary copy of the repository migrations (ACLs snapshotted), then the 0014 file applied with runMigrations from a second temporary copy (nothing later); the app_api_runtime, app_email_runtime and app_reconciliation_runtime pools connect over verified TLS with the test CA; the expected privileges are the hand-written constants of tests/harness/db/order-runtime-grants.ts and tests/harness/db/purchase-runtime-grants.ts, never read from the live database or the migration; synthetic rows only (a Goods order awaiting payment with its Order Item and Goods Order Item in PENDING_PAYMENT, and a resolved Consistency Review Case naming that Order); fails, never skips, without the settings",
+      "fixture_ids": [
+        "tests/fixtures/db/required-catalog-0010.json"
+      ],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [],
+      "expected_db_postconditions": [
+        "0014 is exactly three column-level GRANT statements to app_api_runtime (SELECT (order_id) and INSERT (order_id, details) on consistency_review_cases, UPDATE (state, updated_at) on goods_order_items) with no PUBLIC, other role, sequence, ALL, grant option, DELETE, TRUNCATE, notification_requests, DDL or REVOKE, and follows 0013_order_release_read_grants in the journal",
+        "The live table, column and any-column privileges of the four runtime roles and PUBLIC on the two tables equal the plan with no difference: consistency_review_cases SELECT on the 0012 five columns plus order_id and INSERT on the 0012 three columns plus order_id and details (eleven column ACL entries, none grantable, no table-level privilege, no UPDATE), goods_order_items table-level SELECT and the 0011 INSERT columns plus UPDATE on state and updated_at only; nobody has DELETE or TRUNCATE",
+        "0014 adds exactly five column ACL entries to app_api_runtime (consistency_review_cases order_id SELECT, order_id INSERT, details INSERT; goods_order_items state UPDATE, updated_at UPDATE); the ACL entries of every other table, column and sequence are identical before and after 0014; the catalog after 0014 equals the 0010 required catalog fixture exactly (0014 holds no DDL)",
+        "An app_api_runtime transaction inserts a Case (dedupe_key, reason_code, order_id, details {target_refs}) with ON CONFLICT (dedupe_key) DO NOTHING RETURNING public_ref (a second identical statement returns no row), reselects it by dedupe_key and counts the resolved Cases of the same reason and Order (1) by order_id; after ROLLBACK no Case row of that key remains and the Case count is unchanged",
+        "A committed app_api_runtime INSERT of the four granted columns leaves order_id and details as given, the nine other target FKs, auth_subject, resolved_at and resolution_note NULL, and opened_at at the transaction time (the administrator removes the row afterwards)",
+        "SELECT of every Case column but the six granted (details included, read from the catalog), SELECT *, a statement mixing order_id and details, INSERT naming any other column (resolved_at, resolution_note and the other target FKs included), UPDATE of every live Case column, DELETE, TRUNCATE and FOR UPDATE / FOR NO KEY UPDATE / FOR SHARE / FOR KEY SHARE on the Case table are 42501 and the Case count is unchanged",
+        "An app_api_runtime transaction runs FOR UPDATE, FOR NO KEY UPDATE, FOR SHARE and FOR KEY SHARE on the Goods Order Item and UPDATE state = CANCELED, updated_at = the transaction timestamp; after ROLLBACK the administrator sees PENDING_PAYMENT and the same updated_at; UPDATE of every other column (catalog minus state and updated_at, cross-checked with the plan), a statement mixing state with another column, DELETE and TRUNCATE are 42501 and the row count is unchanged",
+        "Every SELECT, INSERT, UPDATE, DELETE, TRUNCATE and row lock of app_email_runtime and app_reconciliation_runtime on consistency_review_cases and goods_order_items is 42501, including the columns granted to app_api_runtime"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [],
@@ -36257,6 +36301,42 @@
       "expected_db_postconditions": [
         "SPEC-170 section 22 item 8: every table keeps exactly its rows, ids and values after 0013; no table is added; app_api_runtime holds no Order UPDATE before 0013 and UPDATE on orders.state after it",
         "Before and after 0013 the live catalog equals the 0010 fixture exactly (0013 holds no DDL and the required catalog records no ACL); after 0013 the journal has one row beyond the old set, and the old build is Ready with no failures for the setup, API and Reconciliation identities"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "No readiness fail-closed event"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-INF-HLT-006-020",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "INF-HLT-006",
+        "SPEC-170-22-9",
+        "REL-DB-012",
+        "INF-RBK-002",
+        "DB-MIG-003"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database in UTC and READ COMMITTED; only the repository migrations up to 0013_order_release_read_grants applied (the build released before 0014); synthetic history committed under 0013 before 0014 runs (Business Profiles, a Role Assignment, an Entry Order with its line, an Entry Allocation, a Checkout Attempt, a Notification Request, a Goods Order with its Goods Order Item and Allocation, a resolved Consistency Review Case naming the Goods Order, an unresolved Case naming the Entry Order and a resolved Case of the Auth Subject kind); readiness evaluated from a temporary directory holding those migrations, with the fixed 0010 required catalog fixture (0011-0014 hold no DDL; asserted equal to the old live catalog); then 0014, and no later migration, applied by runMigrations from a temporary directory holding the migrations up to 0014",
+      "fixture_ids": [
+        "tests/fixtures/db/required-catalog-0010.json"
+      ],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "No business mutation"
+      ],
+      "expected_db_postconditions": [
+        "SPEC-170 section 22 item 8: every table keeps exactly its rows, ids and values after 0014; no table is added; app_api_runtime holds no UPDATE on goods_order_items.state and no INSERT on consistency_review_cases.order_id before 0014 and holds both after",
+        "Before and after 0014 the live catalog equals the 0010 fixture exactly (0014 holds no DDL and the required catalog records no ACL); after 0014 the journal has one row beyond the old set, and the old build is Ready with no failures for the setup, API and Reconciliation identities"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [

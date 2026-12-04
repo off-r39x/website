@@ -1560,12 +1560,17 @@ describe("TC-DB-FK-002-007 the cross-functional foreign keys restrict deletes an
 // PR-L2-1d: migration 0012 opens the Case table to app_api_runtime by column privileges only (TC-SEC-DB-001-009 checks
 // them one by one). What this block keeps is that nothing else opened the two 0010 tables: no table-level privilege for
 // anybody, nothing for the other roles and PUBLIC, notification_requests open to app_api_runtime only through the three 0013 SELECT columns (closed to every other runtime role), and the column
-// ACL of the Case table is exactly the eight entries of 0012 (hand-written below).
+// ACL of the Case table is exactly the eleven entries of 0012 and 0014 (hand-written below).
 const API_CASE_COLUMN_ACL = [
+  // PR-L2-1d (0012) and PR-L1-2e-2a (0014), in column order. 0014 adds: the epoch count by Order (SELECT order_id) and the
+  // Case of a counter shortage (INSERT order_id, details).
   "consistency_review_cases.auth_subject:app_api_runtime:INSERT:false",
   "consistency_review_cases.auth_subject:app_api_runtime:SELECT:false",
   "consistency_review_cases.dedupe_key:app_api_runtime:INSERT:false",
   "consistency_review_cases.dedupe_key:app_api_runtime:SELECT:false",
+  "consistency_review_cases.details:app_api_runtime:INSERT:false",
+  "consistency_review_cases.order_id:app_api_runtime:INSERT:false",
+  "consistency_review_cases.order_id:app_api_runtime:SELECT:false",
   "consistency_review_cases.public_ref:app_api_runtime:SELECT:false",
   "consistency_review_cases.reason_code:app_api_runtime:INSERT:false",
   "consistency_review_cases.reason_code:app_api_runtime:SELECT:false",
@@ -1576,7 +1581,7 @@ const API_CASE_COLUMN_ACL = [
   "notification_requests.state:app_api_runtime:SELECT:false",
 ];
 
-describe("TC-SEC-DB-001-007 no runtime role has a table-level privilege on the two cross-functional tables, and only 0012's Case-table and 0013's notification_requests column privileges of app_api_runtime are open (plan U-7, PR-L2-1d, real PostgreSQL 17)", () => {
+describe("TC-SEC-DB-001-007 no runtime role has a table-level privilege on the two cross-functional tables, and only the Case-table column privileges of 0012 and 0014 and 0013's notification_requests column privileges of app_api_runtime are open (plan U-7, PR-L2-1d, real PostgreSQL 17)", () => {
   const PRIVILEGES = [
     "SELECT",
     "INSERT",
@@ -1613,7 +1618,7 @@ describe("TC-SEC-DB-001-007 no runtime role has a table-level privilege on the t
     }
   });
 
-  it("TC-SEC-DB-001-007 the table ACLs name only app_migrator, the only column ACL is the eight 0012 entries on the Case table and the three 0013 SELECT entries on notification_requests, all of app_api_runtime, and no role may use the two identity sequences", async () => {
+  it("TC-SEC-DB-001-007 the table ACLs name only app_migrator, the only column ACL is the eleven entries of 0012 and 0014 on the Case table and the three 0013 SELECT entries on notification_requests, all of app_api_runtime, and no role may use the two identity sequences", async () => {
     const withAcl = (
       await admin.query(
         `SELECT c.relname || '.' || a.attname || ':' ||
@@ -1651,7 +1656,7 @@ describe("TC-SEC-DB-001-007 no runtime role has a table-level privilege on the t
         ).toBe(false);
   });
 
-  it("TC-SEC-DB-001-007 the three runtime pools are refused SELECT 1, INSERT, UPDATE, DELETE and TRUNCATE on both tables with 42501, except that app_api_runtime keeps its 0012 column privileges on the Case table and reads its three 0013 notification_requests columns (SELECT * and every ungranted notification_requests column stay 42501; UPDATE, DELETE and TRUNCATE stay refused)", async () => {
+  it("TC-SEC-DB-001-007 the three runtime pools are refused SELECT 1, INSERT, UPDATE, DELETE and TRUNCATE on both tables with 42501, except that app_api_runtime keeps its 0012 and 0014 column privileges on the Case table and reads its three 0013 notification_requests columns (SELECT * and every ungranted notification_requests column stay 42501; UPDATE, DELETE and TRUNCATE stay refused)", async () => {
     const ungrantedSelect = await liveUngrantedSelectColumns(admin);
     for (const [role] of RUNTIME_SERVICES) {
       const pool = poolOf(role);
