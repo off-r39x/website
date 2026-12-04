@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-100
 title: Database Design
-version: 2.8.0
+version: 2.9.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -1317,9 +1317,10 @@ Payment Binding永続化 + Order `AWAITING_PAYMENT` transactionではOrder / Hol
 ```text
 payment_deadline_at <= hold_expires_at - interval '5 minutes'
 payment_deadline_at <= slot.usage_end
+expires_at <= slot.usage_end
 ```
 
-を再評価する。
+を再評価する。`expires_at` は、Stripeへ送ったSessionの `expires_at`（`SPEC-070` §11。Checkout Attemptの `provider_request_started_at` の秒未満を切り捨てた時刻 + 30分 + 60秒）である。列は追加せず、transactionの入力とAttemptの `provider_request_started_at` から求める（`SPEC-090` §12.3、`UCR-070-001`）。
 
 これらはcross-table ruleであるためDB CHECKへ隠さず、同一transactionのpreconditionとして実装する。Payment Bindingの30分およびHoldの45分自体はgenerated columnでDB固定する。
 
@@ -2421,6 +2422,7 @@ Retry count、backoff、reconciliation、Review Case解消Runbookを定義する
 | UCR-030-002 | INCORPORATED | §13.5 `DB-SEED-003` の販売設定の `currency` の検証（入力の販売設定が1種類、作成する販売設定と当該Eventの既存の販売設定が同じ）、`SPEC-030` `BR-SAL-009`、`SPEC-180 §45.3` |
 | UCR-030-003 | INCORPORATED | §40、§47、§48（支払前のOrder終端でGoods Order Itemを `PENDING_PAYMENT -> CANCELED`）。要求と理由は `SPEC-030` §28 |
 | UCR-150-006 | INCORPORATED | §19、§40、§43、§48（解放の前のcounterの確認と、Caseの対象・`details`。列・CHECK・indexは変えない）。要求と理由は `SPEC-150` §67 |
+| UCR-070-001 | INCORPORATED | §32（Karaokeの `expires_at <= slot.usage_end`。列・CHECK・generated columnの式は変えない）。要求と理由は `SPEC-070` §55 |
 | UCR-110-020 | INCORPORATED | §43.1 `DB-IDM-002`、§48（`API-ORD-002` でProvider操作の前に記録を確定するtransactionの位置。列・CHECK・indexは変えない）。要求と理由は `SPEC-110` §66 |
 
 既存の `UCR-130-005` は引き続き `DEFERRED_NONBLOCKING` であり、運用Indexの先取り追加は行わない。

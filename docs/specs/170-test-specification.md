@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-170
 title: Test Specification
-version: 2.12.0
+version: 2.13.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -917,6 +917,10 @@ Entry / Karaoke / Goodsそれぞれで次をTestする。
 ## 32. Checkout / Payment Confirmation
 
 - Checkout create success -> Payment Binding persistence -> `AWAITING_PAYMENT`
+- Stripeへ送る `expires_at` が `provider_request_started_at`（秒未満切捨て）+ 30分 + 60秒であり、同じAttemptの同じkeyの再送で同じ値になる（`SPEC-070` §11、`UCR-070-001`）
+- Payment Binding transactionで、`expires_at` が送った値と異なる、`created` + 30分が `expires_at` より後、Payment DeadlineがDBの現在時刻以前のいずれかなら、Active Checkoutとして返さず `AWAITING_PAYMENT` へ進めない（`SPEC-070` §11、`SPEC-110` §29 手順9）
+- Payment Deadlineの後、Stripeの `expires_at` より前にStripeが受け付けた支払を期限内として扱う（`SPEC-070` `PAY-CHK-007`）
+- 同一Attemptの `FAILED` の後の新しいCheckout Attemptは、各明細の販売期間の境界（開始時刻を含み終了時刻を含まない）と販売制御だけで可否が決まり、capacity・在庫・Purchase Limitで当該Order自身の確保を数え込まない。不成立ならAttemptを作らずOrderは `PREPARED` のまま（`SPEC-070` `PAY-CHK-010`、`UCR-070-002`）
 - Browser returnだけでは`CONFIRMED`にしない
 - duplicate success webhook
 - out-of-order webhook
@@ -1012,6 +1016,7 @@ Test:
 - Hold acquire -> 45分
 - Checkout activation -> Payment Deadline 30分
 - Holdに5分Safety Bufferが残る関係
+- Stripeへ送る `expires_at` が `usage_end` を越えるCheckoutをActive化しない（Payment Deadlineは `usage_end` 以下でも。`SPEC-090` §12.3、`UCR-070-001`）
 - concurrent Hold winner/loser
 - exact expiry boundary
 - expired Hold release
@@ -1316,6 +1321,7 @@ Retry matrixも `REL-RTY-*` のinitial / multiplier / max / jitter / attempts / 
 3. Resend timeout / reset / 5xx。
 4. DB COMMIT sent then acknowledgement loss。
 5. Provider success then DB persistence failure。
+6. Stripe Checkout createの同じkeyの再送の途中、または結果を保存するtransactionの前にprocessが停止し、Attemptが `PENDING` のまま残る（`provider_request_started_at` から60秒を過ぎたら、購入の継続とscheduled reconciliationが同じtransactionで `UNKNOWN` に変えてから扱う。60秒以内の `PENDING` は変えない。`SPEC-150` `REL-PAY-013`、`UCR-150-007`）。
 
 各scenarioで共通assert:
 
@@ -1336,7 +1342,7 @@ Retry matrixも `REL-RTY-*` のinitial / multiplier / max / jitter / attempts / 
 | Target | Testするthreshold / cadence | Automatic action expectation |
 |---|---|---|
 | Order `PREPARED` | created >5m, every 2m | provider未開始かつexpiry明確時のみ上流terminal処理 |
-| Checkout Attempt `UNKNOWN` | immediate, every 1m, max 30m | same-key result / Binding recovery |
+| Checkout Attempt `UNKNOWN`（60秒を過ぎた `PENDING` を含む。`REL-PAY-013`） | immediate, every 1m, max 30m | same-key result / Binding recovery |
 | Order `AWAITING_PAYMENT` | Payment Deadline +5m, every 5m | authoritative unpaid時のみexpiry/release |
 | Order `REVIEW_REQUIRED` | every 15m, 2h boundary | authority一意なら上流許可transition |
 | Stripe Webhook `FAILED_RETRYABLE` | every 1m | same event reprocess; 30m/6 attemptsでReview |
@@ -2102,6 +2108,8 @@ SPEC-170に準拠したTest implementationは、少なくとも次をすべて�
 - `UCR-150-003`: `INCORPORATED`（`SPEC-150` `REL-DB-001` / `REL-DB-011` / §11の`55P03`行、§24 / §49 / §77のTest）
 - `UCR-030-003`: `INCORPORATED`（`SPEC-030` §16.3・§16.4・`BR-GDS-006`、`SPEC-100` §40・§47・§48、`SPEC-070` §27・`PAY-FLR-004`・`PAY-FLR-008`、`SPEC-040` §30.2、`SPEC-050` §18.11・§18.12、本書 `TC-API-004-003` のTest）
 - `UCR-110-019`〜`020`: `INCORPORATED`（`SPEC-110` §30 `API-ORD-002`、§18.1 `API-IDM-004`、§31 `API-ORD-001`・`API-ORD-003`、`SPEC-100` §43.1 `DB-IDM-002`・§48。Provider操作の前の記録による `409 IDEMPOTENCY_KEY_REUSED` と同時要求の直列化を含め、Test Case IDは実装のWork Planが §5 に従って割り当てる）
+- `UCR-070-001`〜`002`: `INCORPORATED`（`SPEC-070` §11・`PAY-CHK-007`・`PAY-CHK-010`、`SPEC-110` §29 手順9、`SPEC-090` §12.3、`SPEC-100` §32、本書 §32・§38のTest。Test Case IDは実装のWork Planが §5 に従って割り当てる）
+- `UCR-150-007`: `INCORPORATED`（`SPEC-150` `REL-PAY-013`・§21.2・§42、`SPEC-110` §29 手順4、本書 §50・§51のTest）
 - `UCR-150-006`: `INCORPORATED`（`SPEC-150` `REL-REC-018〜019`・§43、`SPEC-110` §30・§48.3.8、`SPEC-100` §19・§40・§43・§48、本書 `TC-API-004-003` のTest）
 - `UCR-140-002`: `INCORPORATED`（`SPEC-110` §21の405 / 415、`SPEC-140` `SEC-API-022`、§26のTest）
 - `UCR-140-003`: `INCORPORATED`（`SPEC-140` Part XIII / `SEC-API-030`、`SPEC-110` §21 / §24.1 / §56.1、`SPEC-150` §58.1、`SPEC-160` §24.1 / §42 / `OBS-ALT-041〜042`、`SPEC-180` §17.1〜§17.2 / §28.1〜§28.2、§47.1のTest）
