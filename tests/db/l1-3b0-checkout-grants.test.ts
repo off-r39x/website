@@ -222,7 +222,7 @@ const countRows = async (table: string): Promise<number> =>
 
 // ---- TC-SEC-DB-001-013 --------------------------------------------------------------------------
 
-describe("TC-SEC-DB-001-013 migration 0015 grants app_api_runtime exactly the Checkout Attempt and payment binding column privileges (SEC-DB-001..003, DB-PAY-001..004, SPEC-100 §21 / §53 / §57, SPEC-180 §22.2, real PostgreSQL 17)", () => {
+describe("TC-SEC-DB-001-013 migration 0015 grants app_api_runtime exactly the Checkout Attempt and payment binding column privileges (SEC-DB-001..003, DB-PAY-001, DB-PAY-003, SPEC-100 §21 / §53 / §57, SPEC-180 §22.2, real PostgreSQL 17)", () => {
   it("TC-SEC-DB-001-013 the 0015 file is five column-level GRANT statements to app_api_runtime only (the Attempt's SELECT, INSERT and UPDATE and the binding's SELECT and INSERT) and follows 0014 in the journal", async () => {
     expectGrantFile();
     const files = (await readdir(REPO_MIGRATIONS)).filter((file) => file.endsWith(".sql")).sort();
@@ -349,12 +349,30 @@ describe("TC-SEC-DB-001-013 migration 0015 grants app_api_runtime exactly the Ch
     expect(catalogSatisfies(catalog, catalog0010, "exact")).toBe(true);
   });
 
-  it("TC-SEC-DB-001-013 over the runtime TLS pool the statements of the Checkout repository pass: the Order and the Attempt take FOR UPDATE, an Attempt is inserted and read back by its granted columns, updated (PENDING -> UNKNOWN with last_error_code and updated_at), a binding is inserted and read by its granted columns (payment_deadline_at generated, is_active default), and a rollback leaves nothing", async () => {
+  it("TC-SEC-DB-001-013 over the runtime TLS pool the statements of the Checkout repository pass: the Order and the Attempt take FOR UPDATE, the other statements of prepare and bind (owner-joined Order lock, line, Allocation, Goods Order Item and sales-window reads, the PREPARED to AWAITING_PAYMENT UPDATE, the binding-Attempt join) are not 42501, an Attempt is inserted and read back by its granted columns, updated (PENDING -> UNKNOWN with last_error_code and updated_at), a binding is inserted and read by its granted columns (payment_deadline_at generated, is_active default), and a rollback leaves nothing", async () => {
     expectGrantFile();
     const pool = poolOf(API);
     const attempts = await countRows(CHECKOUT_ATTEMPTS);
     const bindings = await countRows(PAYMENT_BINDINGS);
     const audits = await countRows("audit_events");
+    const orderRow = async () =>
+      (
+        await admin.query(
+          `SELECT o.state, o.updated_at, o.total_amount::text, (SELECT count(*) FROM app.order_items WHERE order_id = o.id)::int AS items,
+                  (SELECT count(*) FROM app.entry_sales_allocations WHERE order_id = o.id)::int AS allocations
+             FROM app.orders o WHERE o.id = $1`,
+          [ids.order],
+        )
+      ).rows;
+    const orderBefore = await orderRow();
+    expect(orderBefore).toHaveLength(1);
+    const refs = (
+      await admin.query(
+        `SELECT o.public_ref::text AS "orderRef", p.public_ref::text AS "profileRef"
+           FROM app.orders o JOIN app.business_profiles p ON p.id = o.customer_profile_id WHERE o.id = $1`,
+        [ids.order],
+      )
+    ).rows[0] as { orderRef: string; profileRef: string };
     const client = await pool.connect();
     try {
       await client.query("BEGIN");
@@ -428,6 +446,66 @@ describe("TC-SEC-DB-001-013 migration 0015 grants app_api_runtime exactly the Ch
           [ids.order],
         );
         expect(read.rows).toHaveLength(1);
+        // The other statements of prepare and bind (plan PR-L1-3b (1) and (3)) pass under the existing grants: none is
+        // 42501. The Goods rows do not exist in this Entry Order, so those reads return no row (the privilege is the point).
+        const owned = await client.query(
+          `SELECT o.id::text, o.public_ref::text, o.state, o.purpose, o.currency, o.total_amount::text, o.purchase_cause_key::text
+             FROM app.orders o JOIN app.business_profiles p ON p.id = o.customer_profile_id
+            WHERE o.public_ref = $1::uuid AND p.public_ref = $2::uuid FOR UPDATE OF o`,
+          [refs.orderRef, refs.profileRef],
+        );
+        expect(owned.rows).toHaveLength(1);
+        expect(owned.rows[0]).toMatchObject({ state: "PREPARED", total_amount: "1000" });
+        const lines = await client.query(
+          `SELECT line_no, item_name_snapshot, unit_amount::text, quantity, line_total_amount::text
+             FROM app.order_items WHERE order_id = $1 ORDER BY line_no`,
+          [ids.order],
+        );
+        expect(lines.rows).toHaveLength(1);
+        expect(lines.rows[0]).toMatchObject({ line_no: 1, quantity: 1, line_total_amount: "1000" });
+        const entryAllocations = await client.query(
+          "SELECT state FROM app.entry_sales_allocations WHERE order_id = $1",
+          [ids.order],
+        );
+        expect(entryAllocations.rows).toEqual([{ state: "HELD" }]);
+        const goodsAllocations = await client.query(
+          `SELECT a.state FROM app.goods_sales_allocations a
+             JOIN app.goods_order_items g ON g.order_item_id = a.goods_order_item_id WHERE g.order_id = $1`,
+          [ids.order],
+        );
+        expect(goodsAllocations.rows).toEqual([]);
+        const goodsItems = await client.query(
+          "SELECT state FROM app.goods_order_items WHERE order_id = $1",
+          [ids.order],
+        );
+        expect(goodsItems.rows).toEqual([]);
+        const entrySales = await client.query(
+          `SELECT e.sales_starts_at, e.sales_ends_at, e.sale_control_state
+             FROM app.order_items i JOIN app.entry_ticket_offerings e ON e.id = i.entry_offering_id
+            WHERE i.order_id = $1`,
+          [ids.order],
+        );
+        expect(entrySales.rows).toHaveLength(1);
+        expect(entrySales.rows[0]).toMatchObject({ sale_control_state: "ENABLED" });
+        const goodsSales = await client.query(
+          `SELECT g.sales_starts_at, g.sales_ends_at, g.sale_control_state
+             FROM app.order_items i JOIN app.goods g ON g.id = i.goods_id WHERE i.order_id = $1`,
+          [ids.order],
+        );
+        expect(goodsSales.rows).toEqual([]);
+        const joined = await client.query(
+          `SELECT b.is_active, b.payment_deadline_at, a.public_ref::text
+             FROM app.payment_bindings b JOIN app.checkout_attempts a ON a.id = b.checkout_attempt_id
+            WHERE b.order_id = $1 AND b.is_active`,
+          [ids.order],
+        );
+        expect(joined.rows).toHaveLength(1);
+        const awaiting = await client.query(
+          `UPDATE app.orders SET state = 'AWAITING_PAYMENT', updated_at = transaction_timestamp()
+            WHERE id = $1 AND state = 'PREPARED' RETURNING state`,
+          [ids.order],
+        );
+        expect(awaiting.rows).toEqual([{ state: "AWAITING_PAYMENT" }]);
       } finally {
         await client.query("ROLLBACK");
       }
@@ -438,6 +516,9 @@ describe("TC-SEC-DB-001-013 migration 0015 grants app_api_runtime exactly the Ch
     expect(await countRows(CHECKOUT_ATTEMPTS)).toBe(attempts);
     expect(await countRows(PAYMENT_BINDINGS)).toBe(bindings);
     expect(await countRows("audit_events")).toBe(audits);
+    // The Order is as seeded: still PREPARED, same updated_at, same lines and Allocations.
+    expect(await orderRow()).toEqual(orderBefore);
+    expect(orderBefore[0]).toMatchObject({ state: "PREPARED", items: 1, allocations: 1 });
     expect(
       (
         await admin.query(
