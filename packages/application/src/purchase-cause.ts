@@ -11,7 +11,7 @@ import { uuidV5 } from "./uuid-v5.ts";
 export const PURCHASE_CAUSE_NAMESPACE = "e1a25960-7616-4bcf-9439-4894494eaa0e";
 
 export interface PurchaseCauseItem {
-  readonly kind: "ENTRY";
+  readonly kind: "ENTRY" | "GOODS";
   readonly ref: string;
   readonly quantity: number;
 }

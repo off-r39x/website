@@ -1,9 +1,11 @@
 // SPEC-110 §6 / §14 / §28: the signed-in owner's purchase endpoints. API-PUR-ELG-001 (the own purchase eligibility
 // read) is always registered. API-PUR-ENTRY-001 (the Entry purchase start) is mounted only when the app has a purchase
-// start dependency; the other purchase start Operations (-CART-001, -GDS-001, -KRK-001) are not. A route added here
+// start dependency, as is API-PUR-CART-001; the other purchase start Operations (-GDS-001, -KRK-001) are not. A route added here
 // must also be in the release registry of ../routes.ts (DEV-RLM-005), and its Browser RPC type is declared through
 // @off-r39x/api-contract (DEV-API-002).
 import {
+  cartPurchaseRequestSchema,
+  createSelfCartPurchaseRpc,
   createSelfOrdersRpc,
   createSelfPurchaseStartRpc,
   entryPurchaseRequestSchema,
@@ -28,10 +30,13 @@ import {
   requirePurchaseStartRateLimit,
 } from "../rate-limit.ts";
 import {
+  type CartPurchaseItem,
+  type CartPurchaseStore,
   type EligibilityResultItem,
   type EntryPurchaseStore,
   evaluateOwnPurchaseEligibility,
   type PurchaseEligibilityStore,
+  startCartPurchase,
   startEntryPurchase,
 } from "../services/index.ts";
 import { isPurchaseMounted } from "./public.ts";
@@ -41,10 +46,11 @@ export interface SelfOrdersRouteDependencies {
     readonly auth?: { verifier: TokenVerifier; store: PrincipalStore } | undefined;
     readonly purchaseEligibility?: PurchaseEligibilityStore | undefined;
     readonly rateLimit?: AppRateLimit | undefined;
-    /** API-PUR-ENTRY-001. The route is mounted only when this is given (the registry has it under the same condition). */
+    /** API-PUR-ENTRY-001 and API-PUR-CART-001. The routes are mounted only when this is given (the registry has it under the same condition). */
     readonly purchaseStart?:
       | {
           readonly entryPurchases: EntryPurchaseStore;
+          readonly cartPurchases: CartPurchaseStore;
           readonly eligibility: PurchaseEligibilityStore;
           readonly checkout: CheckoutActivator;
         }
@@ -231,6 +237,130 @@ export function createEntryPurchaseRoutes(dependencies: SelfOrdersRouteDependenc
         // SPEC-110 §51: an unknown commit result is never reported as a success.
         if (result.kind === "commit_unknown") throw new ApiFailure("DATABASE_TEMPORARY_FAILURE");
         // The Conflict codes carry no details (UCR-110-016).
+        throw new ApiFailure(result.code);
+      },
+    },
+  });
+}
+
+/**
+ * API-PUR-CART-001 (SPEC-110 §24, §24.1, §28; SEC-ABU-013, SEC-ABU-029). Mounted with the Entry purchase. The same order
+ * as the Entry purchase; the pre-check judges every Item and Stage 3 evaluates all distinct references (offering_ref and
+ * goods_ref) as one atomic evaluation, only when every Item is purchasable. A rejection carries `item_failures`.
+ */
+export function createCartPurchaseRoutes(dependencies: SelfOrdersRouteDependencies) {
+  const { principalHooks } = dependencies;
+  const { auth, purchaseStart, rateLimit } = dependencies.app;
+  const mounted = mountedKinds(dependencies.registry);
+  const parse = (c: { get: (key: "validatedJson") => unknown }) =>
+    cartPurchaseRequestSchema.parse(c.get("validatedJson"));
+  const guard: MiddlewareHandler<ApiEnvironment> = async (c, next) => {
+    if (!auth || !principalHooks || !purchaseStart) throw new ApiFailure("TEMPORARY_UNAVAILABLE");
+    await requirePrincipal(
+      auth.verifier,
+      auth.store,
+      principalHooks,
+    )(c, async () => {
+      await requireVerifiedEmail()(c, async () => {
+        await requireCapability("purchase.start")(c, next);
+      });
+    });
+  };
+  // API-IDM-005 (plan D-1): the digest covers exactly the validated body, the Items in the order given; no query is read.
+  const idempotency = requireTransportIdempotency("API-PUR-CART-001", (c) => ({
+    params: {},
+    query: {},
+    body: {
+      items: parse(c).items.map((item) =>
+        item.kind === "ENTRY"
+          ? { kind: item.kind, offering_ref: item.offering_ref, quantity: item.quantity }
+          : { kind: item.kind, goods_ref: item.goods_ref, quantity: item.quantity },
+      ),
+    },
+  }));
+  const stageThree = (): MiddlewareHandler<ApiEnvironment> => {
+    if (!rateLimit || !purchaseStart) throw new ApiFailure("TEMPORARY_UNAVAILABLE");
+    const { eligibility } = purchaseStart;
+    return requirePurchaseStartRateLimit(rateLimit.limiter, {
+      eligibility: async (c) => {
+        const result = await evaluateOwnPurchaseEligibility(
+          eligibility,
+          c.get("principal").subject,
+          parse(c).items.map((item) => ({
+            kind: item.kind,
+            targetRef: item.kind === "ENTRY" ? item.offering_ref : item.goods_ref,
+            requestedQuantity: item.quantity,
+          })),
+          mounted,
+        );
+        // A result that could not be determined is never "not purchasable" (REL-DB-009).
+        if (result.kind === "database_unavailable")
+          throw new ApiFailure("DATABASE_TEMPORARY_FAILURE");
+        if (result.kind === "undeterminable") throw new ApiFailure("TEMPORARY_UNAVAILABLE");
+        if (result.kind !== "ok")
+          throw new ApiFailure("INTERNAL_ERROR", {
+            cause: new AuthFailure("consistency", "business_profile"),
+          });
+        return result.items.every((item) => item.purchasable);
+      },
+      // The references are already distinct and lower-cased by the request schema; a kind with none is left out.
+      referencesOf: (c) => {
+        const items = parse(c).items;
+        const offerings = items.flatMap((item) =>
+          item.kind === "ENTRY" ? [item.offering_ref] : [],
+        );
+        const goods = items.flatMap((item) => (item.kind === "GOODS" ? [item.goods_ref] : []));
+        return {
+          ...(offerings.length > 0 ? { offering_ref: offerings } : {}),
+          ...(goods.length > 0 ? { goods_ref: goods } : {}),
+        };
+      },
+    });
+  };
+  const admission: MiddlewareHandler<ApiEnvironment> = async (c, next) => {
+    await idempotency(c, async () => {
+      await stageThree()(c, next);
+    });
+  };
+  return createSelfCartPurchaseRpc<ApiEnvironment>({
+    requestId: (c) => c.get("requestId"),
+    cart: {
+      guard,
+      body: validateJson(cartPurchaseRequestSchema),
+      admission,
+      start: async (c) => {
+        const transport = c.get("transportIdempotency");
+        if (!purchaseStart || transport?.operationId !== "API-PUR-CART-001")
+          throw new ApiFailure("INTERNAL_ERROR");
+        const items: CartPurchaseItem[] = parse(c).items.map((item) =>
+          item.kind === "ENTRY"
+            ? { kind: item.kind, offeringRef: item.offering_ref, quantity: item.quantity }
+            : { kind: item.kind, goodsRef: item.goods_ref, quantity: item.quantity },
+        );
+        const result = await startCartPurchase(
+          {
+            store: purchaseStart.cartPurchases,
+            checkout: purchaseStart.checkout,
+            recordPurchaseStart: (notice) => emitPurchaseStarted(c, notice),
+          },
+          {
+            principalProfileRef: transport.principalProfileRef,
+            keyDigest: transport.keyDigest,
+            requestDigest: transport.requestDigest,
+            items,
+          },
+        ).catch((error: unknown) => {
+          if (error instanceof BusinessProfileNotFoundError)
+            throw new ApiFailure("INTERNAL_ERROR", {
+              cause: new AuthFailure("consistency", "business_profile"),
+            });
+          throw error;
+        });
+        if (result.kind === "success") return { created: result.status === 201, data: result.data };
+        // SPEC-110 §51: an unknown commit result is never reported as a success.
+        if (result.kind === "commit_unknown") throw new ApiFailure("DATABASE_TEMPORARY_FAILURE");
+        if (result.kind === "rejected" && result.code === "STATE_CONFLICT" && result.details)
+          throw new ApiFailure("STATE_CONFLICT", { details: result.details });
         throw new ApiFailure(result.code);
       },
     },

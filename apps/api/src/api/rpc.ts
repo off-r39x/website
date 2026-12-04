@@ -16,6 +16,7 @@ import { createPublicRoutes, type PublicRouteDependencies } from "./routes/publi
 import { createSelfGoodsRoutes } from "./routes/self-goods.ts";
 import { createSelfKaraokeRoutes } from "./routes/self-karaoke.ts";
 import {
+  createCartPurchaseRoutes,
   createEntryPurchaseRoutes,
   createSelfOrdersRoutes,
   type SelfOrdersRouteDependencies,
@@ -39,8 +40,12 @@ export function mountRpcRoutes(
   app.route("/", createPublicRoutes(dependencies));
   app.route("/", createSelfProfileRoutes(dependencies));
   app.route("/", createSelfOrdersRoutes(dependencies));
-  // API-PUR-ENTRY-001 exists only with a purchase start dependency (the registry has it under the same condition).
-  if (dependencies.app.purchaseStart) app.route("/", createEntryPurchaseRoutes(dependencies));
+  // API-PUR-ENTRY-001 and API-PUR-CART-001 exist only with a purchase start dependency (the registry has them under
+  // the same condition).
+  if (dependencies.app.purchaseStart) {
+    app.route("/", createEntryPurchaseRoutes(dependencies));
+    app.route("/", createCartPurchaseRoutes(dependencies));
+  }
   app.route("/", createSelfTicketsRoutes());
   app.route("/", createSelfKaraokeRoutes());
   app.route("/", createSelfGoodsRoutes());
