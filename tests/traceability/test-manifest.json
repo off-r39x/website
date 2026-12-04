@@ -40738,6 +40738,754 @@
       ],
       "sensitivity_class": "synthetic",
       "critical": true
+    },
+    {
+      "test_case_id": "TC-DB-PAY-001-002",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "DB-PAY-001",
+        "PAY-CHK-008",
+        "REL-PAY-003",
+        "PAY-ORD-005",
+        "PAY-ORD-006",
+        "PAY-ORD-007",
+        "PAY-ORD-008",
+        "SPEC-110-29"
+      ],
+      "system_invariant_ids": [
+        "INV-010-10"
+      ],
+      "api_operation_ids": [
+        "API-CHK-001"
+      ],
+      "db_constraint_names": [
+        "uq_checkout_attempts_stripe_idempotency_key",
+        "uq_checkout_attempts_order_id_attempt_no"
+      ],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (through 0015); the functions run as app_api_runtime over verified TLS (privileges of migrations 0011, 0013 and 0015); the PREPARED Order is created by the real purchase repository and every other state is written and read back on the administrator connection; fixtures from tests/harness/db/checkout-attempt-fixtures.ts (with entry-purchase-fixtures.ts and goods-purchase-fixtures.ts); synthetic data only (Session IDs cs_test_synthetic<n>, no real Stripe ID, Email address, Secret or person); no Provider is called (the repository has no Stripe port); fails, never skips, without TEST_DATABASE_URL and TEST_DATABASE_CA",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "prepareCheckoutAttempt on a PREPARED Order answers start/created with the provider input snapshot: idempotencyKey (the Attempt's key), orderRef, attemptRef, currency, lineItems in line_no order (snapshot name, unit amount, quantity; Entry, Goods and mixed Orders), expiresAt = start second + 1800 + 60, businessCauseRef = purchase_cause_key; no Internal ID in the result",
+        "An Attempt with no request start is resumed: start/resumed with the same key, and a second call answers in_progress"
+      ],
+      "expected_db_postconditions": [
+        "One checkout_attempts row: attempt_no 1, PENDING, r39x-checkout-<uuid> key, provider_request_started_at equal to the transaction time (created_at), no response time and no error code; the Order, its Allocations and counters are unchanged; no Binding; no audit event"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-PAY-004-001",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "REL-PAY-004",
+        "PAY-CHK-009",
+        "REL-GEN-008",
+        "DEV-PAY-002",
+        "DEV-REL-008",
+        "SPEC-110-29"
+      ],
+      "system_invariant_ids": [
+        "INV-010-10"
+      ],
+      "api_operation_ids": [
+        "API-CHK-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (through 0015); the functions run as app_api_runtime over verified TLS (privileges of migrations 0011, 0013 and 0015); the PREPARED Order is created by the real purchase repository and every other state is written and read back on the administrator connection; fixtures from tests/harness/db/checkout-attempt-fixtures.ts (with entry-purchase-fixtures.ts and goods-purchase-fixtures.ts); synthetic data only (Session IDs cs_test_synthetic<n>, no real Stripe ID, Email address, Secret or person); no Provider is called (the repository has no Stripe port); fails, never skips, without TEST_DATABASE_URL and TEST_DATABASE_CA",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "An UNKNOWN Attempt (young or old) and a SUCCEEDED Attempt with no Binding answer unresolved (creationResult, converted false) on every call; no new Attempt and no new key is made"
+      ],
+      "expected_db_postconditions": [
+        "Exactly one Attempt remains; its key, state, response time and updated_at do not change; the Order stays PREPARED and no Binding is written"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-PAY-004-002",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "REL-PAY-013",
+        "REL-PAY-004",
+        "REL-PAY-005",
+        "SPEC-150-21.1",
+        "SPEC-150-21.2",
+        "SPEC-110-29"
+      ],
+      "system_invariant_ids": [
+        "INV-010-10"
+      ],
+      "api_operation_ids": [
+        "API-CHK-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (through 0015); the functions run as app_api_runtime over verified TLS (privileges of migrations 0011, 0013 and 0015); the PREPARED Order is created by the real purchase repository and every other state is written and read back on the administrator connection; fixtures from tests/harness/db/checkout-attempt-fixtures.ts (with entry-purchase-fixtures.ts and goods-purchase-fixtures.ts); synthetic data only (Session IDs cs_test_synthetic<n>, no real Stripe ID, Email address, Secret or person); no Provider is called (the repository has no Stripe port); fails, never skips, without TEST_DATABASE_URL and TEST_DATABASE_CA",
+      "fixture_ids": [],
+      "clock_instant": "The database clock decides: the request start is moved to 1, 30, 55 and 65 seconds before clock_timestamp() by the administrator; the threshold is 60 seconds (REL-PAY-013)",
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "A PENDING Attempt whose request started less than 60 seconds ago answers in_progress and nothing is written; one older than 60 seconds is turned into UNKNOWN in the same transaction and answers unresolved (UNKNOWN, converted true); the next call answers unresolved with converted false",
+        "After the conversion bindCheckoutAndAwaitPayment still accepts the late result of the original request (UNKNOWN to SUCCEEDED)"
+      ],
+      "expected_db_postconditions": [
+        "The converted Attempt keeps its key and request start, has no response time, updated_at moves; still exactly one Attempt; the Order stays PREPARED with no Binding until the late bind"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-PAY-CHK-010-001",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "PAY-CHK-010",
+        "SPEC-070-13",
+        "BR-SAL-003",
+        "BR-SAL-007",
+        "PAY-ORD-008",
+        "SPEC-110-29"
+      ],
+      "system_invariant_ids": [
+        "INV-010-10"
+      ],
+      "api_operation_ids": [
+        "API-CHK-001"
+      ],
+      "db_constraint_names": [
+        "uq_checkout_attempts_order_id_attempt_no",
+        "uq_checkout_attempts_stripe_idempotency_key"
+      ],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (through 0015); the functions run as app_api_runtime over verified TLS (privileges of migrations 0011, 0013 and 0015); the PREPARED Order is created by the real purchase repository and every other state is written and read back on the administrator connection; fixtures from tests/harness/db/checkout-attempt-fixtures.ts (with entry-purchase-fixtures.ts and goods-purchase-fixtures.ts); synthetic data only (Session IDs cs_test_synthetic<n>, no real Stripe ID, Email address, Secret or person); no Provider is called (the repository has no Stripe port); fails, never skips, without TEST_DATABASE_URL and TEST_DATABASE_CA",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "After a FAILED Attempt on a PREPARED Order with HELD Allocations and an on-sale target: start/new_attempt with attempt_no 2 and a new key, using the Order Item snapshot (not the changed Offering price); an Offering whose whole capacity the Order holds still gives new_attempt",
+        "A suspended target, a sales period not yet begun and a period already ended (Entry, or the Goods line of a mixed Order) answer not_activatable (SALES_RULE) and create no Attempt"
+      ],
+      "expected_db_postconditions": [
+        "The first Attempt stays FAILED unchanged; the second is PENDING with a request start; on SALES_RULE the state of the Order, Attempts and Bindings is identical to before"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-PAY-CHK-012-001",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "PAY-CHK-012",
+        "REL-PAY-006",
+        "PAY-IDM-002",
+        "SPEC-110-29",
+        "SPEC-070-6"
+      ],
+      "system_invariant_ids": [
+        "INV-010-10"
+      ],
+      "api_operation_ids": [
+        "API-CHK-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (through 0015); the functions run as app_api_runtime over verified TLS (privileges of migrations 0011, 0013 and 0015); the PREPARED Order is created by the real purchase repository and every other state is written and read back on the administrator connection; fixtures from tests/harness/db/checkout-attempt-fixtures.ts (with entry-purchase-fixtures.ts and goods-purchase-fixtures.ts); synthetic data only (Session IDs cs_test_synthetic<n>, no real Stripe ID, Email address, Secret or person); no Provider is called (the repository has no Stripe port); fails, never skips, without TEST_DATABASE_URL and TEST_DATABASE_CA",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "An AWAITING_PAYMENT Order answers active with the Binding's Session ID (server-internal), attempt reference and Payment Deadline (UTC ISO), usable while the deadline is ahead of the database clock and not usable after it",
+        "CONFIRMED, PAYMENT_FAILED, CANCELED, EXPIRED and REVIEW_REQUIRED answer state_conflict with the state; another Customer's Order and an unknown reference both answer not_found"
+      ],
+      "expected_db_postconditions": [
+        "No Attempt is created and nothing is written by any of these answers"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-PAY-CHK-013-001",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "PAY-CHK-013",
+        "PAY-CHK-006",
+        "DB-KRK-009",
+        "SPEC-110-29"
+      ],
+      "system_invariant_ids": [
+        "INV-010-10"
+      ],
+      "api_operation_ids": [
+        "API-CHK-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (through 0015); the functions run as app_api_runtime over verified TLS (privileges of migrations 0011, 0013 and 0015); the PREPARED Order is created by the real purchase repository and every other state is written and read back on the administrator connection; fixtures from tests/harness/db/checkout-attempt-fixtures.ts (with entry-purchase-fixtures.ts and goods-purchase-fixtures.ts); synthetic data only (Session IDs cs_test_synthetic<n>, no real Stripe ID, Email address, Secret or person); no Provider is called (the repository has no Stripe port); fails, never skips, without TEST_DATABASE_URL and TEST_DATABASE_CA",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "With Entry or Goods Allocations RELEASED, or a Goods Order Item not PENDING_PAYMENT, prepare answers not_activatable (RESOURCES_NOT_HELD) and writes nothing; bind answers not_bound (RESOURCES_NOT_HELD, attemptMarkedUnknown true)",
+        "A KARAOKE_PURCHASE Order is refused by prepare and by bind with an error (fail closed; Hold and Slot are not locked in this PR)"
+      ],
+      "expected_db_postconditions": [
+        "After the refused bind: no Binding, the Order PREPARED and unchanged, the Attempt UNKNOWN with last_error_code RESOURCES_NOT_HELD; for the Karaoke Order nothing is written"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-DB-PAY-003-003",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "DB-PAY-003",
+        "DB-PAY-002",
+        "PAY-CHK-011",
+        "DB-ORD-001",
+        "SPEC-110-29",
+        "SPEC-100-21"
+      ],
+      "system_invariant_ids": [
+        "INV-010-10"
+      ],
+      "api_operation_ids": [
+        "API-CHK-001"
+      ],
+      "db_constraint_names": [
+        "ux_payment_bindings_order_active",
+        "uq_payment_bindings_checkout_attempt_id",
+        "uq_payment_bindings_stripe_checkout_session_id",
+        "fk_payment_bindings_checkout_attempt"
+      ],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (through 0015); the functions run as app_api_runtime over verified TLS (privileges of migrations 0011, 0013 and 0015); the PREPARED Order is created by the real purchase repository and every other state is written and read back on the administrator connection; fixtures from tests/harness/db/checkout-attempt-fixtures.ts (with entry-purchase-fixtures.ts and goods-purchase-fixtures.ts); synthetic data only (Session IDs cs_test_synthetic<n>, no real Stripe ID, Email address, Secret or person); no Provider is called (the repository has no Stripe port); fails, never skips, without TEST_DATABASE_URL and TEST_DATABASE_CA",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "bindCheckoutAndAwaitPayment answers bound with the Order reference and the Payment Deadline (UTC ISO, equal to the stored deadline); the same input again answers already_bound; another Session ID on the Attempt, or a Session ID already bound to another Order, answers not_bound (SESSION_MISMATCH); FAILED or SUCCEEDED Attempts without a Binding answer ATTEMPT_NOT_BINDABLE and a non-PREPARED Order ORDER_NOT_PREPARED; unknown references throw"
+      ],
+      "expected_db_postconditions": [
+        "One active payment_bindings row (Session ID, checkout_session_created_at = the Session's created time, payment_deadline_at 30 minutes later, amount and currency of the Order, no PaymentIntent, Charge or completion); the Attempt SUCCEEDED with a response time and its key and request start unchanged; the Order AWAITING_PAYMENT with confirmed_at and terminal_at NULL; updated_at of the Order, the Attempt's response time and the Binding's bound_at are one transaction timestamp; Entry, Goods and mixed Orders; a refused or repeated call changes no row"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-DB-PAY-004-001",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "DB-PAY-004",
+        "PAY-ORD-009",
+        "TST-PAY-002",
+        "OBS-PAY-003",
+        "DB-TXN-003",
+        "SPEC-110-29"
+      ],
+      "system_invariant_ids": [
+        "INV-010-10"
+      ],
+      "api_operation_ids": [
+        "API-CHK-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (through 0015); the functions run as app_api_runtime over verified TLS (privileges of migrations 0011, 0013 and 0015); the PREPARED Order is created by the real purchase repository and every other state is written and read back on the administrator connection; fixtures from tests/harness/db/checkout-attempt-fixtures.ts (with entry-purchase-fixtures.ts and goods-purchase-fixtures.ts); synthetic data only (Session IDs cs_test_synthetic<n>, no real Stripe ID, Email address, Secret or person); no Provider is called (the repository has no Stripe port); fails, never skips, without TEST_DATABASE_URL and TEST_DATABASE_CA",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "An amount one yen above or below the Order total, and another currency, answer not_bound (AMOUNT_MISMATCH or CURRENCY_MISMATCH, attemptMarkedUnknown true) with expected and observed amount (decimal string) and currency; an UNKNOWN Attempt can still be bound by a matching Session"
+      ],
+      "expected_db_postconditions": [
+        "No Binding is written; the Order stays PREPARED with the same updated_at; the Attempt is UNKNOWN with last_error_code equal to the reason and its key unchanged"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-PAY-CHK-006-001",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "SPEC-070-11",
+        "PAY-CHK-007",
+        "REL-TMO-001",
+        "SPEC-110-29"
+      ],
+      "system_invariant_ids": [
+        "INV-010-10"
+      ],
+      "api_operation_ids": [
+        "API-CHK-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (through 0015); the functions run as app_api_runtime over verified TLS (privileges of migrations 0011, 0013 and 0015); the PREPARED Order is created by the real purchase repository and every other state is written and read back on the administrator connection; fixtures from tests/harness/db/checkout-attempt-fixtures.ts (with entry-purchase-fixtures.ts and goods-purchase-fixtures.ts); synthetic data only (Session IDs cs_test_synthetic<n>, no real Stripe ID, Email address, Secret or person); no Provider is called (the repository has no Stripe port); fails, never skips, without TEST_DATABASE_URL and TEST_DATABASE_CA",
+      "fixture_ids": [],
+      "clock_instant": "The database clock decides the Payment Deadline; the Session's created time is placed 31 and 29 minutes before the request start by the test",
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "An expires_at one second above or below the value sent, and a created time whose 30 minutes run past expires_at, answer not_bound (EXPIRY_MISMATCH); created exactly 1800 seconds before expires_at is accepted; a Session created 31 minutes ago answers DEADLINE_PASSED and one created 29 minutes ago is bound"
+      ],
+      "expected_db_postconditions": [
+        "Every refusal writes no Binding, leaves the Order PREPARED unchanged and makes the Attempt UNKNOWN with the reason as last_error_code"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-DB-ORD-003-002",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "DB-ORD-003",
+        "PAY-ORD-009",
+        "SPEC-100-17"
+      ],
+      "system_invariant_ids": [
+        "INV-010-10"
+      ],
+      "api_operation_ids": [
+        "API-CHK-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (through 0015); the functions run as app_api_runtime over verified TLS (privileges of migrations 0011, 0013 and 0015); the PREPARED Order is created by the real purchase repository and every other state is written and read back on the administrator connection; fixtures from tests/harness/db/checkout-attempt-fixtures.ts (with entry-purchase-fixtures.ts and goods-purchase-fixtures.ts); synthetic data only (Session IDs cs_test_synthetic<n>, no real Stripe ID, Email address, Secret or person); no Provider is called (the repository has no Stripe port); fails, never skips, without TEST_DATABASE_URL and TEST_DATABASE_CA",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "When the Order total is not the sum of its Items, prepare and bind throw (a defect), even for a Session whose amount equals the changed total"
+      ],
+      "expected_db_postconditions": [
+        "The Attempts, Bindings and the Order are identical to before the call; no Attempt is created by prepare"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-DB-TXN-003-001",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "DB-TXN-003",
+        "REL-PAY-004",
+        "PAY-CHK-009",
+        "SPEC-150-8"
+      ],
+      "system_invariant_ids": [
+        "INV-010-10"
+      ],
+      "api_operation_ids": [
+        "API-CHK-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (through 0015); the functions run as app_api_runtime over verified TLS (privileges of migrations 0011, 0013 and 0015); the PREPARED Order is created by the real purchase repository and every other state is written and read back on the administrator connection; fixtures from tests/harness/db/checkout-attempt-fixtures.ts (with entry-purchase-fixtures.ts and goods-purchase-fixtures.ts); synthetic data only (Session IDs cs_test_synthetic<n>, no real Stripe ID, Email address, Secret or person); no Provider is called (the repository has no Stripe port); fails, never skips, without TEST_DATABASE_URL and TEST_DATABASE_CA",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "recordCheckoutAttemptResult records PENDING to FAILED (response time, error code) and PENDING or UNKNOWN to UNKNOWN (error code, no response time); UNKNOWN is not turned into FAILED, and FAILED and SUCCEEDED Attempts answer unchanged with the current result; an Attempt of another Order throws"
+      ],
+      "expected_db_postconditions": [
+        "Only the Attempt's state, response time, error code and updated_at change; the Order and Bindings are never touched; an unchanged answer writes nothing"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-DB-IDM-002-003",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "DB-IDM-002",
+        "DB-IDM-001",
+        "API-IDM-004",
+        "API-IDM-006",
+        "TST-IDM-008",
+        "PAY-IDM-001"
+      ],
+      "system_invariant_ids": [
+        "INV-010-10"
+      ],
+      "api_operation_ids": [
+        "API-CHK-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (through 0015); the functions run as app_api_runtime over verified TLS (privileges of migrations 0011, 0013 and 0015); the PREPARED Order is created by the real purchase repository and every other state is written and read back on the administrator connection; fixtures from tests/harness/db/checkout-attempt-fixtures.ts (with entry-purchase-fixtures.ts and goods-purchase-fixtures.ts); synthetic data only (Session IDs cs_test_synthetic<n>, no real Stripe ID, Email address, Secret or person); no Provider is called (the repository has no Stripe port); fails, never skips, without TEST_DATABASE_URL and TEST_DATABASE_CA",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "With an API-CHK-001 key, a start writes one record (type ORDER, reference = the Order's public reference only, no Session ID, URL or key) and answers recordWritten true; the same key and request replays into the current state; the same key with another request is reused and writes nothing; in_progress, state_conflict, not_found and active leave no record (recordWritten false)"
+      ],
+      "expected_db_postconditions": [
+        "One idempotency record per executed start; a removed record does not create a second Attempt (the same key finds the running Attempt)"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-PAY-SEC-005-001",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "PAY-SEC-005",
+        "DEV-TS-005",
+        "DEV-TS-006",
+        "DEV-TS-012",
+        "SPEC-110-29"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [
+        "API-CHK-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (through 0015); the functions run as app_api_runtime over verified TLS (privileges of migrations 0011, 0013 and 0015); the PREPARED Order is created by the real purchase repository and every other state is written and read back on the administrator connection; fixtures from tests/harness/db/checkout-attempt-fixtures.ts (with entry-purchase-fixtures.ts and goods-purchase-fixtures.ts); synthetic data only (Session IDs cs_test_synthetic<n>, no real Stripe ID, Email address, Secret or person); no Provider is called (the repository has no Stripe port); fails, never skips, without TEST_DATABASE_URL and TEST_DATABASE_CA",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "No result of the three operations (start, in_progress, unresolved, active, state_conflict, not_found, not_activatable, bound, already_bound, not_bound, recorded, unchanged) has a URL key or value, an Internal ID key or value; a Stripe Session ID (key sessionId, value cs_...) appears only in the server-internal active answer"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-DEV-DB-010-001",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "DEV-DB-010",
+        "DEV-PAY-001",
+        "SPEC-190-12"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Static check of packages/db/src/transactions/checkout-attempt.ts and packages/db/package.json plus the factory's shape; the database settings are read but no provider exists to be called; synthetic",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "createCheckoutAttemptRepository takes only the pool and returns exactly prepareCheckoutAttempt, recordCheckoutAttemptResult and bindCheckoutAndAwaitPayment; the source imports nothing of providers, Stripe, apps or the network and calls no fetch; packages/db depends on no Stripe or provider package"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-DB-008-001",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "REL-DB-006",
+        "REL-DB-008",
+        "DB-TXN-003",
+        "REL-PAY-004"
+      ],
+      "system_invariant_ids": [
+        "INV-010-10"
+      ],
+      "api_operation_ids": [
+        "API-CHK-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (through 0015); the functions run as app_api_runtime over verified TLS (privileges of migrations 0011, 0013 and 0015); the PREPARED Order is created by the real purchase repository and every other state is written and read back on the administrator connection; fixtures from tests/harness/db/checkout-attempt-fixtures.ts (with entry-purchase-fixtures.ts and goods-purchase-fixtures.ts); synthetic data only (Session IDs cs_test_synthetic<n>, no real Stripe ID, Email address, Secret or person); no Provider is called (the repository has no Stripe port); fails, never skips, without TEST_DATABASE_URL and TEST_DATABASE_CA",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "FP.DB.AFTER_COMMIT_SENT_BEFORE_ACK"
+      ],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "A lost COMMIT acknowledgement (drop_ack) and a lost COMMIT request (drop_request) on prepare and on bind each answer commit_unknown, and the same input then converges: in_progress for the committed Attempt, start/created for the rolled back one, already_bound for the committed Binding, bound for the rolled back one"
+      ],
+      "expected_db_postconditions": [
+        "Never a second Attempt, a second key or a second Binding; after drop_ack the committed rows are what the later call finds, after drop_request the rows are the same as before"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-DEV-TS-012-001",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "DEV-TS-012",
+        "DEV-DB-009",
+        "SPEC-110-29"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Fake pool (tests/harness/db/fake-pool.ts) that records connects; it is not evidence of database behaviour; synthetic",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "prepare, bind and record reject an invalid reference, an unknown key, a wrong idempotency input, an invalid Session ID, created or expiry time, amount, currency, result or error code with a RangeError, and no connection is opened"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-CON-001-022",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "PAY-IDM-001",
+        "PAY-IDM-002",
+        "PAY-CHK-008",
+        "DB-PAY-001",
+        "REL-PAY-003",
+        "TST-CON-001",
+        "TST-CON-003"
+      ],
+      "system_invariant_ids": [
+        "INV-010-10"
+      ],
+      "api_operation_ids": [
+        "API-CHK-001"
+      ],
+      "db_constraint_names": [
+        "uq_checkout_attempts_order_id_attempt_no",
+        "uq_checkout_attempts_stripe_idempotency_key"
+      ],
+      "preconditions": "Independent real PG17 database; the function runs as app_api_runtime over verified TLS with the options of createDatabase (lock_timeout 1000 ms); each case has its own Order and a Pool sized for it and warmed first; the race is in its own file with a barrier: a setup session holds a row lock and the test waits until pg_stat_activity shows the expected number of app_api_runtime backends with wait_event_type Lock (no sleep); the verdict is counts and the final state; runner retry 0; no Provider is called (TST-CON-003: not applicable); synthetic data only; fixtures from tests/harness/db/checkout-attempt-fixtures.ts",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": "fixed barrier, no random seed",
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "Ten parallel prepares on one PREPARED Order: one start (created) and nine in_progress for the same Attempt; with one API-CHK-001 key and request, one start and nine replays into in_progress"
+      ],
+      "expected_db_postconditions": [
+        "One Attempt (attempt_no 1, PENDING) with the key the start returned; no Binding; the Order stays PREPARED; one replay record in the keyed case; no 40P01 and no transaction retry; no audit event"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-CON-001-023",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "PAY-CHK-011",
+        "PAY-CHK-012",
+        "DB-PAY-003",
+        "DB-PAY-002",
+        "REL-PAY-006",
+        "DB-ORD-001",
+        "TST-CON-001",
+        "TST-CON-003"
+      ],
+      "system_invariant_ids": [
+        "INV-010-10"
+      ],
+      "api_operation_ids": [
+        "API-CHK-001"
+      ],
+      "db_constraint_names": [
+        "ux_payment_bindings_order_active",
+        "uq_payment_bindings_checkout_attempt_id",
+        "uq_payment_bindings_stripe_checkout_session_id"
+      ],
+      "preconditions": "Independent real PG17 database; the function runs as app_api_runtime over verified TLS with the options of createDatabase (lock_timeout 1000 ms); each case has its own Order and a Pool sized for it and warmed first; the race is in its own file with a barrier: a setup session holds a row lock and the test waits until pg_stat_activity shows the expected number of app_api_runtime backends with wait_event_type Lock (no sleep); the verdict is counts and the final state; runner retry 0; no Provider is called (TST-CON-003: not applicable); synthetic data only; fixtures from tests/harness/db/checkout-attempt-fixtures.ts",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": "fixed barrier, no random seed",
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "Ten parallel binds on one Attempt (nine with one Session ID, one with another): exactly one bound; the others already_bound or not_bound (SESSION_MISMATCH, attemptMarkedUnknown false)"
+      ],
+      "expected_db_postconditions": [
+        "One active Binding for one of the two Session IDs; the Order moves to AWAITING_PAYMENT once (updated_at, the Attempt's response time and the Binding's bound_at are one transaction timestamp); the Attempt is SUCCEEDED; no 40P01 and no retry; no audit event"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-CON-001-024",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "DB-TXN-001",
+        "TST-CON-001",
+        "SPEC-100-47",
+        "SPEC-100-48"
+      ],
+      "system_invariant_ids": [
+        "INV-010-10"
+      ],
+      "api_operation_ids": [
+        "API-CHK-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database; the function runs as app_api_runtime over verified TLS with the options of createDatabase (lock_timeout 1000 ms); each case has its own Order and a Pool sized for it and warmed first; the race is in its own file with a barrier: a setup session holds a row lock and the test waits until pg_stat_activity shows the expected number of app_api_runtime backends with wait_event_type Lock (no sleep); the verdict is counts and the final state; runner retry 0; no Provider is called (TST-CON-003: not applicable); synthetic data only; fixtures from tests/harness/db/checkout-attempt-fixtures.ts",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": "fixed barrier, no random seed",
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "prepare, bind and record each wait on the Order row while another session holds it, and then complete (start, bound, recorded); with the Attempt row held elsewhere they already hold the Order row lock and wait only for the holder"
+      ],
+      "expected_db_postconditions": [
+        "While waiting on the Order the backend holds no relation lock on checkout_attempts or payment_bindings and is blocked only by the holder; while waiting on the Attempt, the Order row cannot be locked NOWAIT (55P03)"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-CON-001-025",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "PAY-CHK-011",
+        "PAY-CHK-012",
+        "PAY-IDM-002",
+        "REL-PAY-006",
+        "TST-CON-001",
+        "TST-CON-003"
+      ],
+      "system_invariant_ids": [
+        "INV-010-10"
+      ],
+      "api_operation_ids": [
+        "API-CHK-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database; the function runs as app_api_runtime over verified TLS with the options of createDatabase (lock_timeout 1000 ms); each case has its own Order and a Pool sized for it and warmed first; the race is in its own file with a barrier: a setup session holds a row lock and the test waits until pg_stat_activity shows the expected number of app_api_runtime backends with wait_event_type Lock (no sleep); the verdict is counts and the final state; runner retry 0; no Provider is called (TST-CON-003: not applicable); synthetic data only; fixtures from tests/harness/db/checkout-attempt-fixtures.ts",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": "fixed barrier, no random seed",
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "A bind and a prepare started together on one Order: the bind is bound; the prepare answers active (bind first) or in_progress (prepare first), never a new Attempt (five rounds)"
+      ],
+      "expected_db_postconditions": [
+        "One Attempt (SUCCEEDED), one Binding, the Order AWAITING_PAYMENT; no 40P01 and no retry; no audit event"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-PAY-CHK-006-002",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "SPEC-070-11",
+        "PAY-CHK-007",
+        "REL-TMO-001"
+      ],
+      "system_invariant_ids": [
+        "INV-010-10"
+      ],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Pure function in packages/domain (no clock, no I/O, no external package); synthetic millisecond inputs",
+      "fixture_ids": [],
+      "clock_instant": "No clock: the request start is an input (epoch milliseconds)",
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "checkoutSessionExpiresAt(ms) = floor(ms / 1000) + 1800 + 60 for every start, cut to the second, the same input gives the same value (a resend, a reconciliation and transaction B agree); the constants are 1800 and 60; a negative, fractional, NaN, infinite, unsafe or non-number input is a RangeError"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
     }
   ]
 }
