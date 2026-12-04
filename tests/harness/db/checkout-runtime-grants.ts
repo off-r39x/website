@@ -174,45 +174,60 @@ export async function liveColumns(client: Queryable, table: string): Promise<Liv
  */
 export async function checkoutPrivilegeMismatches(client: Queryable): Promise<string[]> {
   const roles = [...ALL_RUNTIME_ROLES, "public"];
-  const mismatches: string[] = [];
-  for (const table of CHECKOUT_TABLES) {
-    const columns = (await liveColumns(client, table)).map((row) => row.column);
-    for (const role of roles) {
-      for (const privilege of TABLE_PRIVILEGES) {
-        const allowed = (
-          await client.query("SELECT has_table_privilege($1, $2, $3) AS allowed", [
-            role,
-            `app.${table}`,
-            privilege,
-          ])
-        ).rows[0]?.allowed;
-        if (allowed !== false)
-          mismatches.push(`${role} ${privilege} on ${table} (table): ${allowed}`);
-      }
-      for (const privilege of COLUMN_PRIVILEGES) {
-        const any = (
-          await client.query("SELECT has_any_column_privilege($1, $2, $3) AS allowed", [
-            role,
-            `app.${table}`,
-            privilege,
-          ])
-        ).rows[0]?.allowed;
-        if (any !== expectedCheckoutAnyColumnPrivilege(role, table, privilege))
-          mismatches.push(`${role} any-column ${privilege} on ${table}: ${any}`);
-        for (const column of columns) {
-          const allowed = (
-            await client.query("SELECT has_column_privilege($1, $2, $3, $4) AS allowed", [
-              role,
-              `app.${table}`,
-              column,
-              privilege,
-            ])
-          ).rows[0]?.allowed;
-          if (allowed !== expectedCheckoutColumnPrivilege(role, table, column, privilege))
-            mismatches.push(`${role} ${privilege} on ${table}.${column}: ${allowed}`);
-        }
-      }
+  const columnTables: string[] = [];
+  const columnNames: string[] = [];
+  for (const table of CHECKOUT_TABLES)
+    for (const { column } of await liveColumns(client, table)) {
+      columnTables.push(table);
+      columnNames.push(column);
     }
+  // One round trip for the whole matrix (same shape as orderPrivilegeMismatches in order-runtime-grants.ts).
+  const rows = (
+    await client.query(
+      `SELECT 'table' AS kind, r.role, p.privilege, t.name AS tbl, NULL::text AS col,
+              has_table_privilege(r.role, 'app.' || t.name, p.privilege) AS allowed
+         FROM unnest($1::text[]) t(name), unnest($2::text[]) r(role), unnest($3::text[]) p(privilege)
+       UNION ALL
+       SELECT 'any', r.role, p.privilege, t.name, NULL,
+              has_any_column_privilege(r.role, 'app.' || t.name, p.privilege)
+         FROM unnest($1::text[]) t(name), unnest($2::text[]) r(role), unnest($4::text[]) p(privilege)
+       UNION ALL
+       SELECT 'column', r.role, p.privilege, c.name, c.column_name,
+              has_column_privilege(r.role, 'app.' || c.name, c.column_name, p.privilege)
+         FROM unnest($5::text[], $6::text[]) c(name, column_name), unnest($2::text[]) r(role),
+              unnest($4::text[]) p(privilege)`,
+      [
+        [...CHECKOUT_TABLES],
+        roles,
+        [...TABLE_PRIVILEGES],
+        [...COLUMN_PRIVILEGES],
+        columnTables,
+        columnNames,
+      ],
+    )
+  ).rows as {
+    kind: string;
+    role: string;
+    privilege: string;
+    tbl: string;
+    col: string | null;
+    allowed: boolean | null;
+  }[];
+  const expectedCount =
+    CHECKOUT_TABLES.length * roles.length * TABLE_PRIVILEGES.length +
+    CHECKOUT_TABLES.length * roles.length * COLUMN_PRIVILEGES.length +
+    columnNames.length * roles.length * COLUMN_PRIVILEGES.length;
+  const mismatches: string[] = [];
+  if (rows.length !== expectedCount)
+    mismatches.push(`privilege matrix rows: expected ${expectedCount}, got ${rows.length}`);
+  for (const { kind, role, privilege, tbl, col, allowed } of rows) {
+    if (kind === "table") {
+      if (allowed !== false) mismatches.push(`${role} ${privilege} on ${tbl} (table): ${allowed}`);
+    } else if (kind === "any") {
+      if (allowed !== expectedCheckoutAnyColumnPrivilege(role, tbl, privilege))
+        mismatches.push(`${role} any-column ${privilege} on ${tbl}: ${allowed}`);
+    } else if (allowed !== expectedCheckoutColumnPrivilege(role, tbl, col as string, privilege))
+      mismatches.push(`${role} ${privilege} on ${tbl}.${col}: ${allowed}`);
   }
   return mismatches;
 }
