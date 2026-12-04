@@ -1,5 +1,5 @@
 -- PR-L1-3b-0: runtime privileges for the Checkout Attempt repository (PR-L1-3b): preparing a Checkout Attempt, recording
--- the provider request, and binding the created Checkout Session to the Order (UCR-070-001, UCR-150-007, SPEC-070).
+-- the provider request, and binding the created Checkout Session to the Order (SPEC-070 §13, SPEC-110 §29 steps 1-11, SPEC-150 §21).
 -- Grants only: no table, column, constraint, index or sequence changes (expand-only, SPEC-100 §60), so the required
 -- catalog (schema-contract.json, which records no ACL) is unchanged and a build that bundles an earlier migration set
 -- stays Ready (INF-HLT-006). SPEC-100 §57 / §67 item 35: privileges are managed by versioned SQL migrations.
@@ -21,17 +21,21 @@
 --  - Sequence privileges: identity values are generated without them.
 --  - The grant option (SEC-DB-002): the runtime cannot pass a privilege on.
 
--- Reuse of an earlier attempt and its idempotency key (SPEC-070): read the identity of the attempt.
+-- prepareCheckoutAttempt (transaction A) and bindCheckoutAndAwaitPayment (transaction B) read the latest attempt: id
+-- is the key of the payment_bindings INSERT (checkout_attempt_id) and of the join to the binding; the idempotency key
+-- is the one the provider call reuses (SPEC-150 §21); provider_request_started_at tells whether the request started.
 GRANT SELECT (id, stripe_idempotency_key, provider_request_started_at) ON app.checkout_attempts TO app_api_runtime;
--- Transaction A: create the attempt before any provider call.
+-- Transaction A (SPEC-110 §29 steps 1-5): create the attempt, with its request start, before any provider call.
 GRANT INSERT (order_id, attempt_no, stripe_idempotency_key, creation_result, provider_request_started_at)
   ON app.checkout_attempts TO app_api_runtime;
--- Transaction A marks an older PENDING attempt UNKNOWN (UCR-150-007); transaction B records the provider outcome.
+-- Transaction A: set provider_request_started_at of a resumed attempt, and turn an older PENDING attempt into UNKNOWN
+-- (creation_result, updated_at). recordCheckoutAttemptResult: FAILED or UNKNOWN with provider_response_at and
+-- last_error_code (SPEC-070 §13). Transaction B: SUCCEEDED, or UNKNOWN when the binding cannot be completed.
 GRANT UPDATE (creation_result, provider_request_started_at, provider_response_at, last_error_code, updated_at)
   ON app.checkout_attempts TO app_api_runtime;
--- Read the active binding of an Order and its payment deadline.
+-- Read the active binding of an Order: its attempt, Session, payment deadline and whether it is active.
 GRANT SELECT (checkout_attempt_id, stripe_checkout_session_id, payment_deadline_at, is_active)
   ON app.payment_bindings TO app_api_runtime;
--- Transaction B: bind the created Checkout Session to the Order.
+-- Transaction B (SPEC-110 §29 steps 8-11): bind the created Checkout Session to the Order.
 GRANT INSERT (order_id, checkout_attempt_id, stripe_checkout_session_id, checkout_session_created_at, amount_total, currency)
   ON app.payment_bindings TO app_api_runtime;
