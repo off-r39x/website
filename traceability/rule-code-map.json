@@ -804,9 +804,10 @@
       "rule_id": "FR-CRT-008",
       "code_paths": [
         "apps/web/src/mock/backend/purpose.ts",
-        "apps/web/src/mock/backend/mock-api.ts"
+        "apps/web/src/mock/backend/mock-api.ts",
+        "apps/api/src/api/services/purchase-start.ts"
       ],
-      "test_case_ids": ["TC-BR-ORD-013-102"],
+      "test_case_ids": ["TC-BR-ORD-013-102", "TC-API-004-001"],
       "notes": "implementation mapping only: UI mock test double (not API/DB/provider coverage)"
     },
     {
@@ -3551,7 +3552,11 @@
     },
     {
       "rule_id": "REL-DB-007",
-      "code_paths": ["packages/db/src/transaction.ts"],
+      "code_paths": [
+        "packages/db/src/transaction.ts",
+        "apps/api/src/api/services/purchase-start.ts",
+        "apps/api/src/api/routes/self-orders.ts"
+      ],
       "test_case_ids": ["TC-DB-FOUNDATION-007"],
       "notes": "No new Cause or callback replay after ambiguous commit"
     },
@@ -6153,7 +6158,7 @@
         "TC-API-004-302",
         "TC-OBS-PAY-006-004"
       ],
-      "notes": "implementation mapping only: PR-L1-2d (API-PUR-ENTRY-001 only; Cart, Goods and Karaoke purchase starts are not implemented); startPurchase calls the optional recorder once after the store returns created, replay or existing and before the Checkout port; rejected, reused, unavailable, commit_unknown and a store throw call nothing; synthetic evidence, G8 (production-like E2E) not executed (SPEC-160 v2.6.0 UCR-160-003 INCORPORATED)"
+      "notes": "implementation mapping only: PR-L1-2d and PR-L1-2d-2 (API-PUR-ENTRY-001 and API-PUR-CART-001 emit the same event; the single Goods and Karaoke purchase starts are not implemented); startPurchase calls the optional recorder once after the store returns created, replay or existing and before the Checkout port; rejected, reused, unavailable, commit_unknown and a store throw call nothing; synthetic evidence, G8 (production-like E2E) not executed (SPEC-160 v2.6.0 UCR-160-003 INCORPORATED)"
     },
     {
       "rule_id": "OBS-PAY-007",
@@ -6169,7 +6174,7 @@
         "TC-OBS-PAY-006-003",
         "TC-OBS-PAY-006-004"
       ],
-      "notes": "implementation mapping only: PR-L1-2d (API-PUR-ENTRY-001 only; Cart, Goods and Karaoke purchase starts are not implemented); the pure builder lists every field; the logger refuses a purchase_started record outside the OBS-PAY-007 table; business_cause_ref is the cause key the service derived and gave the store, which is the purchase_cause_key of the Order it names (TC-OBS-PAY-006-003 reads the Order row for created, replay and existing); the replay path does not re-read the key at run time and relies on the derivation staying fixed (namespace and v:1); the logger also limits operation_id to the four purchase start Operations with a Transaction A and the actor to AUTHENTICATED_USER, STAFF or ADMINISTRATOR with a reference; synthetic evidence, G8 (production-like E2E) not executed (SPEC-160 v2.6.0 UCR-160-003 INCORPORATED)"
+      "notes": "implementation mapping only: PR-L1-2d and PR-L1-2d-2 (API-PUR-ENTRY-001 and API-PUR-CART-001 emit the same event; the single Goods and Karaoke purchase starts are not implemented); the pure builder lists every field; the logger refuses a purchase_started record outside the OBS-PAY-007 table; business_cause_ref is the cause key the service derived and gave the store, which is the purchase_cause_key of the Order it names (TC-OBS-PAY-006-003 reads the Order row for created, replay and existing); the replay path does not re-read the key at run time and relies on the derivation staying fixed (namespace and v:1); the logger also limits operation_id to the four purchase start Operations with a Transaction A and the actor to AUTHENTICATED_USER, STAFF or ADMINISTRATOR with a reference; synthetic evidence, G8 (production-like E2E) not executed (SPEC-160 v2.6.0 UCR-160-003 INCORPORATED)"
     },
     {
       "rule_id": "OBS-PAY-008",
@@ -6183,7 +6188,7 @@
         "TC-API-004-302",
         "TC-OBS-PAY-006-004"
       ],
-      "notes": "implementation mapping only: PR-L1-2d (API-PUR-ENTRY-001 only; Cart, Goods and Karaoke purchase starts are not implemented); both the service and the route swallow a log failure; the event is not sampled and http.request.completed is unchanged; synthetic evidence, G8 (production-like E2E) not executed (SPEC-160 v2.6.0 UCR-160-003 INCORPORATED)"
+      "notes": "implementation mapping only: PR-L1-2d and PR-L1-2d-2 (API-PUR-ENTRY-001 and API-PUR-CART-001 emit the same event; the single Goods and Karaoke purchase starts are not implemented); both the service and the route swallow a log failure; the event is not sampled and http.request.completed is unchanged; synthetic evidence, G8 (production-like E2E) not executed (SPEC-160 v2.6.0 UCR-160-003 INCORPORATED)"
     },
     {
       "rule_id": "OBS-PAY-009",
@@ -6199,7 +6204,7 @@
         "TC-API-004-302",
         "TC-OBS-PAY-006-004"
       ],
-      "notes": "implementation mapping only: PR-L1-2d (API-PUR-ENTRY-001 only; Cart, Goods and Karaoke purchase starts are not implemented); created, replay and existing of this request's Transaction A map to CREATED, REPLAY and CONVERGED; the field is refused on any other event; synthetic evidence, G8 (production-like E2E) not executed (SPEC-160 v2.6.0 UCR-160-003 INCORPORATED)"
+      "notes": "implementation mapping only: PR-L1-2d and PR-L1-2d-2 (API-PUR-ENTRY-001 and API-PUR-CART-001 emit the same event; the single Goods and Karaoke purchase starts are not implemented); created, replay and existing of this request's Transaction A map to CREATED, REPLAY and CONVERGED; the field is refused on any other event; synthetic evidence, G8 (production-like E2E) not executed (SPEC-160 v2.6.0 UCR-160-003 INCORPORATED)"
     },
     {
       "rule_id": "AR-ID-001",
@@ -7639,7 +7644,8 @@
         "packages/domain/src/sales-availability.ts",
         "apps/api/src/api/services/public-content.ts",
         "apps/api/src/api/routes/public.ts",
-        "packages/db/src/transactions/public-content.ts"
+        "packages/db/src/transactions/public-content.ts",
+        "apps/api/src/api/routes.ts"
       ],
       "test_case_ids": ["TC-API-010-001", "TC-API-010-003", "TC-API-010-004", "TC-API-010-005"],
       "notes": "implementation mapping only: PR-GK-4 public Goods read (API-PUB-010..011, SPEC-110 section 26.2, UCR-110-015); synthetic evidence, G3 on a real PG17 runs in CI, G8 (production-like E2E) not executed"
@@ -8042,7 +8048,11 @@
     },
     {
       "rule_id": "PAY-ORD-004",
-      "code_paths": ["packages/db/src/transactions/entry-purchase.ts"],
+      "code_paths": [
+        "packages/db/src/transactions/entry-purchase.ts",
+        "packages/api-contract/src/schemas/orders.ts",
+        "apps/api/src/api/services/purchase-start.ts"
+      ],
       "test_case_ids": ["TC-DB-ENT-002-001", "TC-DI-030-013-001"],
       "notes": "implementation mapping only: PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): Purpose of the Order"
     },
@@ -8140,7 +8150,7 @@
         "TC-API-004-311",
         "TC-OBS-PAY-006-004"
       ],
-      "notes": "implementation mapping only: PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence); PR-L1-2c-2 Goods items; PR-L1-2d-2 API-PUR-CART-001 route, service, schemas and Stage 3 (G1/G3/G4/G10 synthetic evidence; G8 not executed: the Web is not connected to the real API)"
+      "notes": "implementation mapping only: PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence); PR-L1-2c-2 Goods items; PR-L1-2d-2 API-PUR-CART-001 route, service, schemas and Stage 3 (G1/G3/G4 synthetic evidence; local concurrency supplement, formal G10 (staging) and G8 not executed: the Web is not connected to the real API)"
     },
     {
       "rule_id": "API-PUR-ENTRY-001",

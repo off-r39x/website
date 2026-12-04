@@ -209,7 +209,8 @@ assertRouteRegistry(ROUTES_WITH_ENTRY_AND_CART_PURCHASE);
 
 /**
  * The route registry of a release (D-7 of PR-L1-2d): the base ROUTES, plus the Entry purchase when the app is given
- * a purchase start dependency. A route that is not registered is not mounted, and the sale kinds of API-PUB-005 and
+ * a purchase start dependency, and the Cart purchase when `cartPurchase` is true (the app passes both from the one
+ * dependency, but each is its own option). A route that is not registered is not mounted, and the sale kinds of API-PUB-005 and
  * API-PUR-ELG-001 follow the registry (UCR-110-004), so nothing here is switched by an environment variable.
  */
 export function releaseRouteRegistry(options: {

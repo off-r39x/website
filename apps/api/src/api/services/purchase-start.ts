@@ -1,5 +1,5 @@
 // SPEC-110 API-PUR-ENTRY-001 / API-PUR-CART-001 (Compatibility) application service: the purchase start primitive,
-// shared by the Entry purchase and (later) the Cart, and the Entry adapter. No hono, ApiFailure, routes or middleware
+// shared by the Entry purchase and the Cart, with the Entry and the Cart adapters. No hono, ApiFailure, routes or middleware
 // here (DEV-DEP-001): the route maps these results to HTTP. Transaction A (the repository) commits first; only then is
 // the Checkout port called, outside any DB transaction (REL-PAY-001, REL-PAY-002, DB-TXN-003). A 23505 or any other
 // throw of the store or the port is not caught here (the route answers 500, never an existing Order or a 409).
