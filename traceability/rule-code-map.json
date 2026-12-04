@@ -2566,7 +2566,8 @@
         "TC-PG-MYP-012-704",
         "TC-API-004-202",
         "TC-API-004-206",
-        "TC-API-004-303"
+        "TC-API-004-303",
+        "TC-API-004-001"
       ],
       "notes": "implementation mapping only: S4 public pages (UI mock, not API/DB/provider coverage); S8 Mypage (UI mock): implementation mapping only; not API / DB / provider coverage"
     },
@@ -3557,7 +3558,7 @@
         "apps/api/src/api/services/purchase-start.ts",
         "apps/api/src/api/routes/self-orders.ts"
       ],
-      "test_case_ids": ["TC-DB-FOUNDATION-007"],
+      "test_case_ids": ["TC-DB-FOUNDATION-007", "TC-API-004-001"],
       "notes": "No new Cause or callback replay after ambiguous commit"
     },
     {
@@ -7647,7 +7648,13 @@
         "packages/db/src/transactions/public-content.ts",
         "apps/api/src/api/routes.ts"
       ],
-      "test_case_ids": ["TC-API-010-001", "TC-API-010-003", "TC-API-010-004", "TC-API-010-005"],
+      "test_case_ids": [
+        "TC-API-010-001",
+        "TC-API-010-003",
+        "TC-API-010-004",
+        "TC-API-010-005",
+        "TC-API-004-306"
+      ],
       "notes": "implementation mapping only: PR-GK-4 public Goods read (API-PUB-010..011, SPEC-110 section 26.2, UCR-110-015); synthetic evidence, G3 on a real PG17 runs in CI, G8 (production-like E2E) not executed"
     },
     {
@@ -8053,7 +8060,12 @@
         "packages/api-contract/src/schemas/orders.ts",
         "apps/api/src/api/services/purchase-start.ts"
       ],
-      "test_case_ids": ["TC-DB-ENT-002-001", "TC-DI-030-013-001"],
+      "test_case_ids": [
+        "TC-DB-ENT-002-001",
+        "TC-DI-030-013-001",
+        "TC-API-004-301",
+        "TC-API-004-308"
+      ],
       "notes": "implementation mapping only: PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): Purpose of the Order"
     },
     {
@@ -8072,7 +8084,8 @@
         "TC-API-004-208",
         "TC-SEC-PAY-003-001",
         "TC-SEC-PAY-003-002",
-        "TC-API-004-308"
+        "TC-API-004-308",
+        "TC-API-004-301"
       ],
       "notes": "implementation mapping only: PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): amount is the integer sum of the Items"
     },

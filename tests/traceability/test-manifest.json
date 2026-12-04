@@ -40696,7 +40696,9 @@
         "REL-DB-009",
         "REL-PAY-001",
         "REL-PAY-002",
-        "TST-GEN-004"
+        "TST-GEN-004",
+        "REL-DB-007",
+        "INV-010-10"
       ],
       "system_invariant_ids": [
         "INV-010-09",
@@ -40754,7 +40756,9 @@
         "SEC-API-020",
         "PAY-ORD-003",
         "SEC-ERR-001",
-        "SEC-ERR-002"
+        "SEC-ERR-002",
+        "PAY-ORD-004",
+        "PAY-ORD-005"
       ],
       "system_invariant_ids": [],
       "api_operation_ids": [
@@ -40954,7 +40958,8 @@
         "API-PUB-010",
         "API-PUB-011",
         "TST-API-001",
-        "ACC-GEN-029"
+        "ACC-GEN-029",
+        "API-PUB-GDS-003"
       ],
       "system_invariant_ids": [],
       "api_operation_ids": [
@@ -41041,7 +41046,8 @@
         "SEC-ERR-003",
         "PAY-ORD-003",
         "PAY-ORD-005",
-        "OBS-COR-005"
+        "OBS-COR-005",
+        "PAY-ORD-004"
       ],
       "system_invariant_ids": [
         "INV-010-08",
