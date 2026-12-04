@@ -533,7 +533,9 @@ describe("TC-API-004-301 ApiFailure carries item_failures to the error envelope,
     const bad: unknown[] = [
       { item_failures: [] },
       {
-        item_failures: [{ kind: "GOODS", target_ref: GOODS.toUpperCase(), reasons: ["SOLD_OUT"] }],
+        item_failures: [
+          { kind: "GOODS", target_ref: ref(0xab).toUpperCase(), reasons: ["SOLD_OUT"] },
+        ],
       },
       { item_failures: [{ kind: "GOODS", target_ref: GOODS, reasons: [] }] },
       {

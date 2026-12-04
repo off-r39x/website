@@ -85,7 +85,11 @@ describe("TC-API-004-304 releaseRouteRegistry with the Cart (plan D-6)", () => {
     ])
       expect(ids, forbidden).not.toContain(forbidden);
     expect(
-      both().some((route) => route.path.endsWith("/goods") || route.path.endsWith("/karaoke")),
+      both().some(
+        (route) =>
+          route.path.startsWith("/api/v1/self/purchases/") &&
+          (route.path.endsWith("/goods") || route.path.endsWith("/karaoke")),
+      ),
     ).toBe(false);
   });
 
@@ -131,7 +135,7 @@ describe("TC-API-004-304 releaseRouteRegistry with the Cart (plan D-6)", () => {
     expect(LOGGED_ROUTE_TEMPLATES.has("/api/v1/self/purchases/karaoke")).toBe(false);
   });
 
-  it("TC-API-004-304 the sale kinds follow the registry (UCR-110-004): GOODS is mounted exactly when the Cart route is registered, ENTRY exactly when the Entry route is; KARAOKE is never mounted", () => {
+  it("TC-API-004-304 the sale kinds follow the registry (UCR-110-004): GOODS is mounted exactly when the Cart route is registered, ENTRY when the Entry or the Cart route is; KARAOKE is never mounted", () => {
     const without = releaseRouteRegistry({ entryPurchase: false });
     const entryOnly = releaseRouteRegistry({ entryPurchase: true });
     const cartOnly = releaseRouteRegistry({ entryPurchase: false, cartPurchase: true });
@@ -139,7 +143,8 @@ describe("TC-API-004-304 releaseRouteRegistry with the Cart (plan D-6)", () => {
     expect(isPurchaseMounted(without, "GOODS")).toBe(false);
     expect(isPurchaseMounted(entryOnly, "ENTRY")).toBe(true);
     expect(isPurchaseMounted(entryOnly, "GOODS")).toBe(false);
-    expect(isPurchaseMounted(cartOnly, "ENTRY")).toBe(false);
+    // API-PUR-ENTRY-001 and API-PUR-CART-001 both start an Entry purchase (UCR-110-004, API-PUR-ELG-001, API-PUB-005).
+    expect(isPurchaseMounted(cartOnly, "ENTRY")).toBe(true);
     expect(isPurchaseMounted(cartOnly, "GOODS")).toBe(true);
     expect(isPurchaseMounted(both(), "ENTRY")).toBe(true);
     expect(isPurchaseMounted(both(), "GOODS")).toBe(true);

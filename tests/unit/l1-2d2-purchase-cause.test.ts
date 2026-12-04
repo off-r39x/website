@@ -8,7 +8,7 @@ import { uuidV5 } from "../../packages/application/src/uuid-v5.ts";
 // D-1; SPEC-110 API-IDM-001, API-IDM-005, API-IDM-010, §52 "Purchase start", INV-010-10, API-PUR-CART-001 Idempotency).
 // The cause key function is unchanged except for the type of the Item kind (ENTRY | GOODS); the cases that need only the
 // key can already pass at run time, the type is checked by typecheck. The request digest cases need the Cart schema and
-// fail until PR-L1-2d-2 C4. The golden values of GOODS and mixed Carts are pinned in C1' (after C4), never here.
+// fail until PR-L1-2d-2 C4. The golden values of GOODS and mixed Carts are pinned in C1' (after C4).
 // Synthetic values only; no clock, network or database.
 
 const ref = (n: number) => `00000000-0000-4000-8000-${n.toString(16).padStart(12, "0")}`;
@@ -67,6 +67,18 @@ describe("TC-API-004-303 derivePurchaseCauseKey with Goods Items (plan D-1, API-
       }),
     ).toBe("3f67bed4-ee00-5584-94e9-b9a79dc8690a");
     expect(PURCHASE_CAUSE_NAMESPACE).toBe("e1a25960-7616-4bcf-9439-4894494eaa0e");
+  });
+
+  it("TC-API-004-303 golden values (C1'): a Goods-only Cart, a mixed Cart and a two-Goods Cart give these exact keys; each was computed independently of the implementation (Python uuid5 over the canonical name) and equals the implementation's value, whatever the order of the Items", () => {
+    const goldens: [string, Item[], string][] = [
+      ["Goods only", [goods(GOODS_A, 1)], "7a04144a-3dc3-50db-9f7f-6934d0486a6d"],
+      ["mixed", [entry(OFFERING_A, 2), goods(GOODS_A, 1)], "77f91405-91ad-5ce3-aa42-150a1c3a20a0"],
+      ["two Goods", [goods(GOODS_A, 1), goods(GOODS_B, 3)], "95a9c7bd-8efc-5719-b67e-47b931286d5f"],
+    ];
+    for (const [label, items, golden] of goldens) {
+      expect(derive({ items }), label).toBe(golden);
+      expect(derive({ items: [...items].reverse() }), `${label} reversed`).toBe(golden);
+    }
   });
 
   it("TC-API-004-303 a Goods Item and a mixed Cart give a version 5 UUID, the RFC 9562 v5 of the canonical name { items, key_digest, profile_ref, v: 1 } with items by (kind, ref)", () => {
