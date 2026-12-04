@@ -29,8 +29,9 @@ GRANT SELECT (id, stripe_idempotency_key, provider_request_started_at) ON app.ch
 GRANT INSERT (order_id, attempt_no, stripe_idempotency_key, creation_result, provider_request_started_at)
   ON app.checkout_attempts TO app_api_runtime;
 -- Transaction A: set provider_request_started_at of a resumed attempt, and turn an older PENDING attempt into UNKNOWN
--- (creation_result, updated_at). recordCheckoutAttemptResult: FAILED or UNKNOWN with provider_response_at and
--- last_error_code (SPEC-070 §13). Transaction B: SUCCEEDED, or UNKNOWN when the binding cannot be completed.
+-- (creation_result, updated_at). recordCheckoutAttemptResult: FAILED with provider_response_at and last_error_code, or
+-- UNKNOWN with last_error_code only (SPEC-070 §13). Transaction B: SUCCEEDED with provider_response_at, or UNKNOWN
+-- with last_error_code when the binding cannot be completed.
 GRANT UPDATE (creation_result, provider_request_started_at, provider_response_at, last_error_code, updated_at)
   ON app.checkout_attempts TO app_api_runtime;
 -- Read the active binding of an Order: its attempt, Session, payment deadline and whether it is active.
