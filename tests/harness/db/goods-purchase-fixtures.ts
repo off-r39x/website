@@ -250,7 +250,7 @@ export async function cartSnapshot(admin: Client, scope: CartScope): Promise<Car
     goodsRows: (
       await admin.query(
         `SELECT id::text AS id, updated_at::text AS "updatedAt", sale_control_state AS state
-           FROM app.goods WHERE id = ANY($1::bigint[]) ORDER BY id`,
+           FROM app.goods WHERE id = ANY($1::bigint[]) ORDER BY app.goods.id`,
         [goods],
       )
     ).rows,
@@ -307,7 +307,7 @@ export async function observeCart(
     await admin.query(
       `SELECT order_item_id::text AS order_item_id, order_id::text AS order_id, order_purpose,
               customer_profile_id::text AS customer_profile_id, goods_id::text AS goods_id, state
-         FROM app.goods_order_items WHERE order_id = $1::bigint ORDER BY order_item_id`,
+         FROM app.goods_order_items WHERE order_id = $1::bigint ORDER BY app.goods_order_items.order_item_id`,
       [order?.id],
     )
   ).rows;

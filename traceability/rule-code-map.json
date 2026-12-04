@@ -861,9 +861,17 @@
     },
     {
       "rule_id": "BR-ORD-016",
-      "code_paths": ["apps/web/src/mock/backend/mock-api.ts"],
-      "test_case_ids": ["TC-PAY-BRW-001-102", "TC-PG-XFN-001-103"],
-      "notes": "implementation mapping only: UI mock test double (not API/DB/provider coverage)"
+      "code_paths": [
+        "apps/web/src/mock/backend/mock-api.ts",
+        "packages/db/src/transactions/order-release.ts"
+      ],
+      "test_case_ids": [
+        "TC-PAY-BRW-001-102",
+        "TC-PG-XFN-001-103",
+        "TC-API-004-003",
+        "TC-DB-TXN-005-005"
+      ],
+      "notes": "implementation mapping only: UI mock test double (not API/DB/provider coverage); PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): a composite Order is released all together or not at all"
     },
     {
       "rule_id": "BR-ORD-018",
@@ -3195,41 +3203,60 @@
         "packages/db/migrations/0003_public_content_sales.sql",
         "packages/db/src/schema/goods.ts",
         "packages/db/migrations/0008_goods_fulfillment.sql",
-        "packages/db/src/transactions/entry-purchase.ts"
+        "packages/db/src/transactions/entry-purchase.ts",
+        "packages/db/src/transactions/order-release.ts"
       ],
       "test_case_ids": [
         "TC-DB-GDS-003-001",
         "TC-DB-GDS-004-001",
         "TC-DB-GDS-003-002",
         "TC-CON-GDS-ALLOC-001",
-        "TC-DB-TXN-002-002"
+        "TC-DB-TXN-002-002",
+        "TC-DB-GDS-004-002",
+        "TC-CON-001-019"
       ],
-      "notes": "implementation mapping only: ck_goods_inventory_capacity keeps held + committed within saleable_capacity; the Goods Allocation (0008) holds a positive quantity, one per Goods Order Item, for the item's Goods; the counter update in the same transaction belongs to the purchase path; PR-L1-2c-2 Goods allocation in the purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d-2, G8 not executed): Goods Inventory rows are locked FOR UPDATE (goods_id ascending) and the counter and the HELD Goods Allocation are written together"
+      "notes": "implementation mapping only: ck_goods_inventory_capacity keeps held + committed within saleable_capacity; the Goods Allocation (0008) holds a positive quantity, one per Goods Order Item, for the item's Goods; the counter update in the same transaction belongs to the purchase path; PR-L1-2c-2 Goods allocation in the purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d-2, G8 not executed): Goods Inventory rows are locked FOR UPDATE (goods_id ascending) and the counter and the HELD Goods Allocation are written together; PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): the Inventory counter moves only for the Allocations this call released"
     },
     {
       "rule_id": "DI-030-004",
       "code_paths": [
         "packages/db/migrations/0003_public_content_sales.sql",
         "packages/db/src/schema/sales.ts",
-        "packages/db/src/transactions/entry-purchase.ts"
+        "packages/db/src/transactions/entry-purchase.ts",
+        "packages/db/src/transactions/order-release.ts"
       ],
-      "test_case_ids": ["TC-DB-005-002", "TC-CON-ENTRY-001", "TC-DB-TXN-002-001"],
-      "notes": "implementation mapping only: ck_entry_ticket_offerings_capacity keeps held + committed within sales_capacity; PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): capacity safety under concurrency; the CHECK is the last defence"
+      "test_case_ids": [
+        "TC-DB-005-002",
+        "TC-CON-ENTRY-001",
+        "TC-DB-TXN-002-001",
+        "TC-DB-TXN-002-003",
+        "TC-CON-001-016",
+        "TC-CON-001-017",
+        "TC-CON-001-019",
+        "TC-CON-001-020"
+      ],
+      "notes": "implementation mapping only: ck_entry_ticket_offerings_capacity keeps held + committed within sales_capacity; PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): capacity safety under concurrency; the CHECK is the last defence; PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): the Offering counter never goes below zero and is not lowered twice"
     },
     {
       "rule_id": "DI-030-006",
       "code_paths": [
         "packages/db/migrations/0003_public_content_sales.sql",
         "packages/db/src/schema/goods.ts",
-        "packages/db/src/transactions/entry-purchase.ts"
+        "packages/db/src/transactions/entry-purchase.ts",
+        "packages/db/src/transactions/order-release.ts"
       ],
       "test_case_ids": [
         "TC-DB-GDS-003-001",
         "TC-CON-GDS-ALLOC-001",
         "TC-CON-001-009",
-        "TC-DB-TXN-002-002"
+        "TC-DB-TXN-002-002",
+        "TC-DB-GDS-004-002",
+        "TC-DB-TXN-002-003",
+        "TC-CON-001-017",
+        "TC-CON-001-019",
+        "TC-CON-001-020"
       ],
-      "notes": "implementation mapping only: ck_goods_inventory_capacity keeps held + committed within saleable_capacity; PR-L1-2c-2 Goods allocation in the purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d-2, G8 not executed): Goods stock never exceeds saleable_capacity under concurrency"
+      "notes": "implementation mapping only: ck_goods_inventory_capacity keeps held + committed within saleable_capacity; PR-L1-2c-2 Goods allocation in the purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d-2, G8 not executed): Goods stock never exceeds saleable_capacity under concurrency; PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): the Inventory counter never goes below zero and is not lowered twice"
     },
     {
       "rule_id": "SEC-DB-001",
@@ -3432,7 +3459,8 @@
         "apps/api/src/api/services/constraint-violation.ts",
         "packages/db/src/transactions/entry-purchase.ts",
         "apps/api/src/api/services/purchase-start.ts",
-        "apps/api/src/api/routes/self-orders.ts"
+        "apps/api/src/api/routes/self-orders.ts",
+        "packages/db/src/transactions/order-release.ts"
       ],
       "test_case_ids": [
         "TC-DB-FOUNDATION-005",
@@ -3443,9 +3471,10 @@
         "TC-DB-TXN-002-001",
         "TC-API-004-206",
         "TC-DB-TXN-002-002",
+        "TC-DB-TXN-002-003",
         "TC-API-004-001"
       ],
-      "notes": "No blind constraint retries; PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): 23514 and other constraint violations are thrown, not retried or turned into SOLD_OUT"
+      "notes": "No blind constraint retries; PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): 23514 and other constraint violations are thrown, not retried or turned into SOLD_OUT; PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): a constraint violation (23514) is thrown, not read again; a counter shortage at release is checked under the lock and before any change, and becomes a REL-REC-018 Case; a 23514 after that check is thrown as a defect (500)"
     },
     {
       "rule_id": "INF-DB-004",
@@ -3532,7 +3561,8 @@
         "apps/api/src/api/respond.ts",
         "packages/db/src/transactions/entry-purchase.ts",
         "apps/api/src/api/services/purchase-start.ts",
-        "apps/api/src/api/routes/self-orders.ts"
+        "apps/api/src/api/routes/self-orders.ts",
+        "packages/db/src/transactions/order-release.ts"
       ],
       "test_case_ids": [
         "TC-DB-FOUNDATION-007",
@@ -3548,11 +3578,12 @@
         "TC-REL-TMO-003-004",
         "TC-REL-TMO-003-005",
         "TC-OBS-DB-004-001",
+        "TC-API-IDM-004-005",
         "TC-API-004-001",
         "TC-API-004-302",
         "TC-API-004-305"
       ],
-      "notes": "Real COMMIT-ack loss is unknown and discards session; PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): lost COMMIT acknowledgement is commit_unknown and the same key converges; UCR-110-017: a 57014 on COMMIT is commit_unknown"
+      "notes": "Real COMMIT-ack loss is unknown and discards session; PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): lost COMMIT acknowledgement is commit_unknown and the same key converges; UCR-110-017: a 57014 on COMMIT is commit_unknown; PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): an unknown COMMIT result is commit_unknown and the same call converges"
     },
     {
       "rule_id": "REL-DB-007",
@@ -3634,7 +3665,8 @@
       "code_paths": [
         "packages/reliability/src/index.ts",
         "packages/db/src/transaction.ts",
-        "packages/db/src/transactions/entry-purchase.ts"
+        "packages/db/src/transactions/entry-purchase.ts",
+        "packages/db/src/transactions/order-release.ts"
       ],
       "test_case_ids": [
         "TC-COMMON-003",
@@ -3643,9 +3675,10 @@
         "TC-DB-RETRY-001",
         "TC-DB-RETRY-002",
         "TC-REL-DB-003-001",
-        "TC-REL-DB-003-002"
+        "TC-REL-DB-003-002",
+        "TC-REL-DB-003-003"
       ],
-      "notes": "Exact allowlist 40001/40P01/55P03 (UCR-150-003 incorporated); PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): retry of 40001 re-runs the callback"
+      "notes": "Exact allowlist 40001/40P01/55P03 (UCR-150-003 incorporated); PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): retry of 40001 re-runs the callback; PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): 40001 / 40P01 / 55P03 re-run the whole callback once"
     },
     {
       "rule_id": "REL-DB-011",
@@ -3680,15 +3713,17 @@
       "rule_id": "REL-DB-003",
       "code_paths": [
         "packages/db/src/transaction.ts",
-        "packages/db/src/transactions/entry-purchase.ts"
+        "packages/db/src/transactions/entry-purchase.ts",
+        "packages/db/src/transactions/order-release.ts"
       ],
       "test_case_ids": [
         "TC-DB-RETRY-001",
         "TC-DB-FOUNDATION-011",
         "TC-REL-DB-003-001",
-        "TC-REL-DB-003-002"
+        "TC-REL-DB-003-002",
+        "TC-REL-DB-003-003"
       ],
-      "notes": "Same callback / Business Cause re-executed in a new transaction; PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): same Business Cause re-evaluated in the new transaction"
+      "notes": "Same callback / Business Cause re-executed in a new transaction; PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): same Business Cause re-evaluated in the new transaction; PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): a retried release lowers a counter once"
     },
     {
       "rule_id": "DEV-DB-007",
@@ -4299,7 +4334,7 @@
       "rule_id": "REL-REC-006",
       "code_paths": ["packages/application/src/review-case.ts"],
       "test_case_ids": ["TC-REVIEW-PORT-001"],
-      "notes": "Review reason codes are a separate set from Domain States"
+      "notes": "Review reason codes are a separate set from Domain States; PR-L1-2e-2 adds ENT_OFFERING_COUNTER_INCONSISTENT to the reason list (23 reasons in packages/application/src/review-case.ts)"
     },
     {
       "rule_id": "REL-REC-008",
@@ -6383,7 +6418,8 @@
         "packages/db/src/transactions/profile.ts",
         "packages/db/src/transactions/entry-purchase.ts",
         "apps/api/src/api/services/purchase-start.ts",
-        "apps/api/src/api/routes/self-orders.ts"
+        "apps/api/src/api/routes/self-orders.ts",
+        "packages/db/src/transactions/order-release.ts"
       ],
       "test_case_ids": [
         "TC-REL-DB-009-001",
@@ -6395,12 +6431,13 @@
         "TC-REL-DB-009-004",
         "TC-API-004-206",
         "TC-REL-DB-009-005",
+        "TC-REL-DB-009-006",
         "TC-API-004-001",
         "TC-API-004-302",
         "TC-API-004-305",
         "TC-API-004-311"
       ],
-      "notes": "Backend foundation; the self profile repository (API-AUTH-002 / API-AUTH-004) is the first business use: pool acquisition timeout, codeless and errno connection failures (EAI_AGAIN included) return unavailable, and the repository and the HTTP boundary share isDatabaseTemporaryFailure; PR-L1-2c Entry purchase start transaction (G3 DB, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): an unreachable database is unavailable, not rejected; since UCR-110-017 the shared predicate also covers a statement timeout (57014, REL-DB-010)"
+      "notes": "Backend foundation; the self profile repository (API-AUTH-002 / API-AUTH-004) is the first business use: pool acquisition timeout, codeless and errno connection failures (EAI_AGAIN included) return unavailable, and the repository and the HTTP boundary share isDatabaseTemporaryFailure; PR-L1-2c Entry purchase start transaction (G3 DB, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): an unreachable database is unavailable, not rejected; since UCR-110-017 the shared predicate also covers a statement timeout (57014, REL-DB-010); PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): an unreachable database is unavailable"
     },
     {
       "rule_id": "REL-DB-010",
@@ -6469,7 +6506,8 @@
         "apps/api/src/api/middleware/idempotency.ts",
         "apps/api/src/api/respond.ts",
         "packages/db/src/idempotency-records.ts",
-        "apps/api/src/api/routes/self-orders.ts"
+        "apps/api/src/api/routes/self-orders.ts",
+        "packages/db/src/transactions/order-release.ts"
       ],
       "test_case_ids": [
         "TC-API-IDM-005-001",
@@ -6480,6 +6518,7 @@
         "TC-TST-IDM-002-001",
         "TC-API-004-202",
         "TC-API-004-204",
+        "TC-CON-001-015",
         "TC-API-004-302",
         "TC-API-004-303"
       ],
@@ -6793,16 +6832,22 @@
       "rule_id": "DB-IDM-002",
       "code_paths": [
         "packages/db/src/idempotency-records.ts",
-        "packages/db/src/transactions/entry-purchase.ts"
+        "packages/db/src/transactions/entry-purchase.ts",
+        "packages/db/src/transactions/order-release.ts"
       ],
       "test_case_ids": [
         "TC-DB-IDM-002-001",
         "TC-API-IDM-009-001",
         "TC-DB-ENT-002-002",
         "TC-CON-001-007",
-        "TC-DB-TXN-005-004"
+        "TC-DB-TXN-005-004",
+        "TC-DB-TXN-005-006",
+        "TC-CON-001-015",
+        "TC-CON-001-016",
+        "TC-CON-001-020",
+        "TC-DB-IDM-002-002"
       ],
-      "notes": "implementation mapping only: claim primitive and its documented call position; each Operation PR places the call; PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): the claim is inserted after the Profile FOR UPDATE and before the Offering locks"
+      "notes": "implementation mapping only: claim primitive and its documented call position; each Operation PR places the call; PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): the claim is inserted after the Profile FOR UPDATE and before the Offering locks; PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): the idempotency record has three forms: null (SYSTEM, no record), CLAIM_IN_RELEASE (a PREPARED cancel claims in the release transaction, before any business row lock) and RECORDED_BEFORE_PROVIDER (an AWAITING_PAYMENT cancel whose record was committed before the Provider operation; the release transaction does not read, insert or update it)"
     },
     {
       "rule_id": "DB-IDM-003",
@@ -6864,6 +6909,7 @@
         "packages/db/src/idempotency-records.ts",
         "packages/db/src/transactions/idempotency.ts",
         "packages/db/src/transactions/entry-purchase.ts",
+        "packages/db/src/transactions/order-release.ts",
         "apps/api/src/api/services/purchase-start.ts"
       ],
       "test_case_ids": [
@@ -6872,19 +6918,25 @@
         "TC-DB-IDM-001-004",
         "TC-API-IDM-004-003",
         "TC-API-IDM-004-004",
+        "TC-DB-ENT-001-002",
+        "TC-API-IDM-006-004",
+        "TC-API-IDM-004-005",
+        "TC-CON-001-014",
+        "TC-DB-IDM-002-002",
         "TC-API-004-001",
         "TC-API-004-302",
         "TC-API-004-310",
         "TC-DB-TXN-005-007"
       ],
-      "notes": "implementation mapping only: replay record primitives exist in packages/db; no business Operation mounts them yet; the minimal transaction is for an Operation that succeeds without a business update; PR-L1-2c Entry purchase start transaction (G3 DB, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): the record is written in the business transaction; a lost COMMIT acknowledgement is commit_unknown and the same key converges"
+      "notes": "implementation mapping only: replay record primitives exist in packages/db; no business Operation mounts them yet; the minimal transaction is for an Operation that succeeds without a business update; PR-L1-2c Entry purchase start transaction (G3 DB, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): the record is written in the business transaction; a lost COMMIT acknowledgement is commit_unknown and the same key converges; PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): an already released Order is a NOOP success that leaves a record; a rejection rolls back to a savepoint and leaves none; the release no longer returns early on a matching record: it judges the current Order state (SPEC-110 section 30)"
     },
     {
       "rule_id": "API-IDM-006",
       "code_paths": [
         "packages/db/src/idempotency-records.ts",
         "packages/db/src/transactions/entry-purchase.ts",
-        "apps/api/src/api/services/purchase-start.ts"
+        "apps/api/src/api/services/purchase-start.ts",
+        "packages/db/src/transactions/order-release.ts"
       ],
       "test_case_ids": [
         "TC-API-IDM-006-001",
@@ -6897,19 +6949,23 @@
         "TC-API-004-203",
         "TC-API-004-206",
         "TC-API-IDM-006-003",
+        "TC-API-IDM-006-004",
+        "TC-CON-001-015",
+        "TC-DB-IDM-002-002",
         "TC-API-004-001",
         "TC-API-004-302",
         "TC-API-004-310",
         "TC-DB-TXN-005-007"
       ],
-      "notes": "implementation mapping only: replay record primitives exist in packages/db; no business Operation mounts them yet; first, replay and reused decisions; PR-L1-2c Entry purchase start transaction (G3 DB, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): same key and content replay, same key with other content is reused; TC-CON-001-007: five concurrent requests with the same key and different content resolve to reused"
+      "notes": "implementation mapping only: replay record primitives exist in packages/db; no business Operation mounts them yet; first, replay and reused decisions; PR-L1-2c Entry purchase start transaction (G3 DB, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): same key and content replay, same key with other content is reused; TC-CON-001-007: five concurrent requests with the same key and different content resolve to reused; PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): the same key and content no longer returns early as a replay: a matching record proceeds to the decision on the current Order state (a terminal state is already_released or state_conflict, not a replay answer); RECORDED_BEFORE_PROVIDER never touches the record; another content is reused"
     },
     {
       "rule_id": "API-IDM-007",
       "code_paths": [
         "packages/db/src/idempotency-records.ts",
         "packages/db/src/transactions/entry-purchase.ts",
-        "apps/api/src/api/services/purchase-start.ts"
+        "apps/api/src/api/services/purchase-start.ts",
+        "packages/db/src/transactions/order-release.ts"
       ],
       "test_case_ids": [
         "TC-API-IDM-006-001",
@@ -6920,10 +6976,13 @@
         "TC-API-004-203",
         "TC-API-004-206",
         "TC-API-IDM-006-003",
+        "TC-API-IDM-006-004",
+        "TC-CON-001-015",
+        "TC-DB-IDM-002-002",
         "TC-API-004-001",
         "TC-API-004-302"
       ],
-      "notes": "implementation mapping only: replay record primitives exist in packages/db; no business Operation mounts them yet; only a result type and references are stored; PR-L1-2c Entry purchase start transaction (G3 DB, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): replay returns the Order reference in its current state"
+      "notes": "implementation mapping only: replay record primitives exist in packages/db; no business Operation mounts them yet; only a result type and references are stored; PR-L1-2c Entry purchase start transaction (G3 DB, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): replay returns the Order reference in its current state; PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): the record keeps a type token and the Order reference only"
     },
     {
       "rule_id": "API-IDM-008",
@@ -6943,10 +7002,16 @@
       "rule_id": "API-IDM-009",
       "code_paths": [
         "packages/db/src/idempotency-records.ts",
+        "packages/db/src/transactions/order-release.ts",
         "apps/api/src/api/services/purchase-start.ts"
       ],
-      "test_case_ids": ["TC-API-IDM-009-001", "TC-API-004-001"],
-      "notes": "implementation mapping only: replay record primitives exist in packages/db; no business Operation mounts them yet; concurrent requests serialised by the unique key"
+      "test_case_ids": [
+        "TC-API-IDM-009-001",
+        "TC-API-IDM-006-004",
+        "TC-CON-001-015",
+        "TC-API-004-001"
+      ],
+      "notes": "implementation mapping only: replay record primitives exist in packages/db; no business Operation mounts them yet; concurrent requests serialised by the unique key; PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): concurrent claims converge without a 23505; a request that waited for the winner finds its record and judges the current Order state instead of returning early"
     },
     {
       "rule_id": "TST-IDM-001",
@@ -7010,7 +7075,8 @@
         "packages/db/migrations/0006_orders_payments.sql",
         "packages/db/migrations/0013_order_release_read_grants.sql",
         "packages/db/src/schema/orders.ts",
-        "packages/db/src/transactions/entry-purchase.ts"
+        "packages/db/src/transactions/entry-purchase.ts",
+        "packages/db/src/transactions/order-release.ts"
       ],
       "test_case_ids": [
         "TC-DB-ORD-001-001",
@@ -7019,9 +7085,10 @@
         "TC-DB-GDS-003-002",
         "TC-DI-030-013-001",
         "TC-SEC-DB-001-010",
-        "TC-SEC-DB-001-011"
+        "TC-SEC-DB-001-011",
+        "TC-DB-ENT-001-002"
       ],
-      "notes": "implementation mapping only (no repository code yet): the Order timestamps follow the state; purpose and currency cannot change under an Order Item (composite foreign key); PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): Order created PREPARED with the Customer fixed"
+      "notes": "implementation mapping only (no repository code yet): the Order timestamps follow the state; purpose and currency cannot change under an Order Item (composite foreign key); PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): Order created PREPARED with the Customer fixed; PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): only state, terminal_at and updated_at are written"
     },
     {
       "rule_id": "DB-ORD-002",
@@ -7075,10 +7142,17 @@
       "code_paths": [
         "packages/db/migrations/0006_orders_payments.sql",
         "packages/db/src/schema/orders.ts",
-        "packages/db/src/transactions/entry-purchase.ts"
+        "packages/db/src/transactions/entry-purchase.ts",
+        "packages/db/src/transactions/order-release.ts"
       ],
-      "test_case_ids": ["TC-DB-ENT-001-001", "TC-DB-ENT-002-001"],
-      "notes": "implementation mapping only (no repository code yet): HELD / COMMITTED / RELEASED with their timestamps; the no-return-to-HELD transition is a repository conditional update; PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): the Allocation is inserted HELD only; PR-L1-2e-0 (migration 0013): UPDATE grant only, repository in PR-L1-2e-2"
+      "test_case_ids": [
+        "TC-DB-ENT-001-001",
+        "TC-DB-ENT-002-001",
+        "TC-DB-ENT-001-002",
+        "TC-REL-GDS-002-001",
+        "TC-CON-001-014"
+      ],
+      "notes": "implementation mapping only (no repository code yet): HELD / COMMITTED / RELEASED with their timestamps; the no-return-to-HELD transition is a repository conditional update; PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): the Allocation is inserted HELD only; PR-L1-2e-0 (migration 0013): UPDATE grant; PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): Entry Allocation HELD to RELEASED by a conditional update with released_at"
     },
     {
       "rule_id": "DB-MNY-001",
@@ -7426,10 +7500,11 @@
       "rule_id": "DB-GDS-004",
       "code_paths": [
         "packages/db/migrations/0008_goods_fulfillment.sql",
-        "packages/db/src/schema/goods.ts"
+        "packages/db/src/schema/goods.ts",
+        "packages/db/src/transactions/order-release.ts"
       ],
-      "test_case_ids": ["TC-DB-GDS-004-001"],
-      "notes": "implementation mapping only (no repository code yet): the Allocation states HELD, COMMITTED and RELEASED; the conditional update on state = 'HELD' that gates the counter change belongs to the purchase, commit and release paths (not in the simplified scope); PR-L1-2e-0 (migration 0013): UPDATE grant only, repository in PR-L1-2e-2"
+      "test_case_ids": ["TC-DB-GDS-004-001", "TC-DB-GDS-004-002"],
+      "notes": "implementation mapping only (no repository code yet): the Allocation states HELD, COMMITTED and RELEASED; the conditional update on state = 'HELD' that gates the counter change belongs to the purchase, commit and release paths (not in the simplified scope); PR-L1-2e-0 (migration 0013): UPDATE grant; PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): Goods Allocation HELD to RELEASED by a conditional update with released_at"
     },
     {
       "rule_id": "DB-GDS-005",
@@ -7861,10 +7936,18 @@
       "rule_id": "BR-TKT-003",
       "code_paths": [
         "packages/domain/src/purchase-eligibility.ts",
-        "packages/db/src/transactions/entry-purchase.ts"
+        "packages/db/src/transactions/entry-purchase.ts",
+        "packages/db/src/transactions/order-release.ts"
       ],
-      "test_case_ids": ["TC-API-005-105", "TC-CON-ENTRY-001", "TC-BR-SAL-006-101"],
-      "notes": "implementation mapping only: PR-L1-2a pure domain judgement (G1 unit with synthetic inputs); the API / DB / concurrency evidence (G3/G4/G5/G10) comes with PR-L1-2b..2d, G8 not executed; PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): capacity is never exceeded"
+      "test_case_ids": [
+        "TC-API-005-105",
+        "TC-CON-ENTRY-001",
+        "TC-BR-SAL-006-101",
+        "TC-CON-001-016",
+        "TC-CON-001-019",
+        "TC-CON-001-020"
+      ],
+      "notes": "implementation mapping only: PR-L1-2a pure domain judgement (G1 unit with synthetic inputs); the API / DB / concurrency evidence (G3/G4/G5/G10) comes with PR-L1-2b..2d, G8 not executed; PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): capacity is never exceeded; PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): the Offering counter is lowered once per released Allocation"
     },
     {
       "rule_id": "BR-TKT-004",
@@ -7945,31 +8028,43 @@
     },
     {
       "rule_id": "DB-ENT-002",
-      "code_paths": ["packages/db/src/transactions/entry-purchase.ts"],
+      "code_paths": [
+        "packages/db/src/transactions/entry-purchase.ts",
+        "packages/db/src/transactions/order-release.ts"
+      ],
       "test_case_ids": [
         "TC-DB-ENT-002-001",
         "TC-DB-ENT-002-002",
         "TC-DB-TXN-002-001",
         "TC-CON-ENTRY-001",
-        "TC-CON-001-006"
+        "TC-CON-001-006",
+        "TC-DB-ENT-001-002",
+        "TC-CON-001-019"
       ],
-      "notes": "implementation mapping only: PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): counter and Allocation change in one transaction; 50-way hot concurrency keeps held_quantity equal to the HELD Allocations"
+      "notes": "implementation mapping only: PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): counter and Allocation change in one transaction; 50-way hot concurrency keeps held_quantity equal to the HELD Allocations; PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): the Offering counter moves only for the Allocations this call released"
     },
     {
       "rule_id": "DB-TXN-002",
-      "code_paths": ["packages/db/src/transactions/entry-purchase.ts"],
+      "code_paths": [
+        "packages/db/src/transactions/entry-purchase.ts",
+        "packages/db/src/transactions/order-release.ts"
+      ],
       "test_case_ids": [
         "TC-DB-TXN-005-001",
         "TC-DB-TXN-002-001",
         "TC-DI-030-013-002",
-        "TC-DB-TXN-002-002"
+        "TC-DB-TXN-002-002",
+        "TC-API-004-003",
+        "TC-PAY-CHK-013-201",
+        "TC-PAY-FLR-008-201"
       ],
-      "notes": "implementation mapping only: PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): single transaction, all-or-nothing, rollback leaves no Order, Item, Allocation, counter or record"
+      "notes": "implementation mapping only: PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): single transaction, all-or-nothing, rollback leaves no Order, Item, Allocation, counter or record; PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): all-or-nothing, with the Order UPDATE last"
     },
     {
       "rule_id": "DB-TXN-005",
       "code_paths": [
         "packages/db/src/transactions/entry-purchase.ts",
+        "packages/db/src/transactions/order-release.ts",
         "apps/api/src/api/services/purchase-start.ts"
       ],
       "test_case_ids": [
@@ -7981,10 +8076,15 @@
         "TC-DB-TXN-005-004",
         "TC-CON-001-011",
         "TC-CON-001-013",
+        "TC-API-004-003",
+        "TC-DB-TXN-005-005",
+        "TC-DB-TXN-005-006",
+        "TC-CON-001-016",
+        "TC-CON-001-020",
         "TC-API-004-001",
         "TC-DB-TXN-005-007"
       ],
-      "notes": "implementation mapping only: PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): conditions, price snapshot and limits are evaluated under the same locks; PR-L1-2c Entry purchase start transaction (G3 DB, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): lock boundary evaluation and counters updated once under ID-ascending locks; PR-L1-2c-2 adds the Goods scope to the same locks and evaluation"
+      "notes": "implementation mapping only: PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): conditions, price snapshot and limits are evaluated under the same locks; PR-L1-2c Entry purchase start transaction (G3 DB, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): lock boundary evaluation and counters updated once under ID-ascending locks; PR-L1-2c-2 adds the Goods scope to the same locks and evaluation; PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): locks in the SPEC-100 section 47 order, numeric ID ascending"
     },
     {
       "rule_id": "BR-SAL-001",
@@ -8205,9 +8305,12 @@
     },
     {
       "rule_id": "DB-TXN-001",
-      "code_paths": ["packages/db/src/transactions/entry-purchase.ts"],
-      "test_case_ids": ["TC-REL-DB-003-001"],
-      "notes": "implementation mapping only: PR-L1-2c Entry purchase start transaction (G3 DB, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): retry is delegated to transaction(); this code has no retry loop of its own. The test shows only that delegation, not the SPEC-150 count or time budget"
+      "code_paths": [
+        "packages/db/src/transactions/entry-purchase.ts",
+        "packages/db/src/transactions/order-release.ts"
+      ],
+      "test_case_ids": ["TC-REL-DB-003-001", "TC-REL-DB-003-003"],
+      "notes": "implementation mapping only: PR-L1-2c Entry purchase start transaction (G3 DB, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): retry is delegated to transaction(); this code has no retry loop of its own. The test shows only that delegation, not the SPEC-150 count or time budget; PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): the whole callback is re-run on a transient failure"
     },
     {
       "rule_id": "PAY-CHK-001",
@@ -8259,6 +8362,7 @@
       "rule_id": "DI-030-013",
       "code_paths": [
         "packages/db/src/transactions/entry-purchase.ts",
+        "packages/db/src/transactions/order-release.ts",
         "apps/api/src/api/services/purchase-start.ts"
       ],
       "test_case_ids": [
@@ -8266,11 +8370,88 @@
         "TC-DI-030-013-002",
         "TC-CON-001-012",
         "TC-DI-030-013-003",
+        "TC-API-004-003",
+        "TC-PAY-FLR-008-201",
         "TC-API-004-001",
         "TC-API-004-302",
         "TC-API-004-305"
       ],
-      "notes": "implementation mapping only: PR-L1-2c-2 Goods allocation in the purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d-2, G8 not executed): a composite Order reserves every Entry and Goods item before payment, all or nothing (confirm and release are L1-3 and L1-2e)"
+      "notes": "implementation mapping only: PR-L1-2c-2 Goods allocation in the purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d-2, G8 not executed): a composite Order reserves every Entry and Goods item before payment, all or nothing (confirm and release are L1-3 and L1-2e); PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): all Entry and Goods Allocations of an Order move together"
+    },
+    {
+      "rule_id": "BR-ORD-009",
+      "code_paths": ["packages/db/src/transactions/order-release.ts"],
+      "test_case_ids": ["TC-DB-ENT-001-002", "TC-PAY-FLR-004-201"],
+      "notes": "PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): a terminal state releases the HELD Allocations"
+    },
+    {
+      "rule_id": "BR-GDS-006",
+      "code_paths": [
+        "packages/db/src/transactions/order-release.ts",
+        "packages/db/migrations/0014_order_release_case_grants.sql"
+      ],
+      "test_case_ids": ["TC-DB-GDS-004-002", "TC-API-004-003", "TC-REL-REC-018-002"],
+      "notes": "PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): a Goods Allocation release lowers the Inventory held_quantity only, and the same transaction moves the PENDING_PAYMENT Goods Order Items to CANCELED (UCR-030-003; no Handoff, no VOID). Privilege: PR-L1-2e-2a (0014)"
+    },
+    {
+      "rule_id": "REL-GDS-002",
+      "code_paths": ["packages/db/src/transactions/order-release.ts"],
+      "test_case_ids": [
+        "TC-DB-GDS-004-002",
+        "TC-REL-GDS-002-001",
+        "TC-REL-DB-003-003",
+        "TC-CON-001-014",
+        "TC-CON-001-018"
+      ],
+      "notes": "PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): only the winner of the HELD to RELEASED update lowers the counter"
+    },
+    {
+      "rule_id": "REL-GDS-004",
+      "code_paths": ["packages/db/src/transactions/order-release.ts"],
+      "test_case_ids": ["TC-REL-GDS-002-001", "TC-DB-TXN-005-005", "TC-DB-TXN-002-003"],
+      "notes": "PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): an already RELEASED Order answers with the existing result; a COMMITTED Allocation or a negative counter is thrown, never overwritten; a counter shortage at release is checked under the lock and before any change, and becomes a REL-REC-018 Case; a 23514 after that check is thrown as a defect (500)"
+    },
+    {
+      "rule_id": "DB-SEC-001",
+      "code_paths": ["packages/db/src/transactions/order-release.ts"],
+      "test_case_ids": ["TC-DB-SEC-001-201"],
+      "notes": "PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): the owner condition is in the same query as the Order lock"
+    },
+    {
+      "rule_id": "PAY-ORD-001",
+      "code_paths": ["packages/db/src/transactions/order-release.ts"],
+      "test_case_ids": ["TC-PAY-CHK-013-201"],
+      "notes": "PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): a terminal or CONFIRMED Order is never moved (state_conflict)"
+    },
+    {
+      "rule_id": "BR-ORD-008",
+      "code_paths": ["packages/db/src/transactions/order-release.ts"],
+      "test_case_ids": ["TC-PAY-CHK-013-201", "TC-CON-001-018"],
+      "notes": "PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): a terminal Order is not moved back (conditional update)"
+    },
+    {
+      "rule_id": "REL-PAY-008",
+      "code_paths": ["packages/db/src/transactions/order-release.ts"],
+      "test_case_ids": ["TC-PAY-FLR-002-201", "TC-PAY-FLR-004-201", "TC-PAY-FLR-008-201"],
+      "notes": "PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): an AWAITING_PAYMENT release needs the provider verdict for the latest Attempt"
+    },
+    {
+      "rule_id": "PAY-REC-004",
+      "code_paths": ["packages/db/src/transactions/order-release.ts"],
+      "test_case_ids": ["TC-DB-TXN-005-005"],
+      "notes": "PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): a COMMITTED Allocation in an unpaid Order is thrown, not hidden by a release"
+    },
+    {
+      "rule_id": "AR-OWN-001",
+      "code_paths": ["packages/db/src/transactions/order-release.ts"],
+      "test_case_ids": ["TC-DB-SEC-001-201"],
+      "notes": "PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): another Profile's Order is not_found and nothing changes"
+    },
+    {
+      "rule_id": "AR-OWN-005",
+      "code_paths": ["packages/db/src/transactions/order-release.ts"],
+      "test_case_ids": ["TC-DB-SEC-001-201"],
+      "notes": "PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): an unowned Order is indistinguishable from a missing one"
     },
     {
       "rule_id": "BR-GDS-002",
@@ -8335,14 +8516,19 @@
     },
     {
       "rule_id": "REL-PAY-004",
-      "code_paths": ["packages/providers/stripe/src/same-key-write.ts"],
+      "code_paths": [
+        "packages/providers/stripe/src/same-key-write.ts",
+        "packages/db/src/transactions/order-release.ts"
+      ],
       "test_case_ids": [
         "TC-PAY-CHK-009-001",
         "TC-REL-PAY-003-001",
         "TC-REL-TMO-003-001",
-        "TC-REL-RTY-001-001"
+        "TC-REL-RTY-001-001",
+        "TC-PAY-FLR-002-201",
+        "TC-CON-001-017"
       ],
-      "notes": "PR-L1-3a provider implementation mapping only; Attempt state, transaction B and live Provider contracts are not asserted"
+      "notes": "PR-L1-3a provider implementation mapping only; Attempt state, transaction B and live Provider contracts are not asserted; PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): no release while a successful payment cannot be excluded"
     },
     {
       "rule_id": "REL-GEN-008",
@@ -8399,6 +8585,48 @@
       ],
       "test_case_ids": ["TC-OBS-PAY-002-001"],
       "notes": "PR-L1-3a provider implementation mapping only: business_cause_ref is the caller's existing Order purchase_cause_key, never generated by the provider; the caller (PR-L1-3c) is not asserted"
+    },
+    {
+      "rule_id": "PAY-FLR-002",
+      "code_paths": ["packages/db/src/transactions/order-release.ts"],
+      "test_case_ids": ["TC-PAY-FLR-002-201"],
+      "notes": "PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): a release needs a payment check that is verified again against the Checkout Attempts after the locks"
+    },
+    {
+      "rule_id": "PAY-FLR-003",
+      "code_paths": ["packages/db/src/transactions/order-release.ts"],
+      "test_case_ids": ["TC-PAY-FLR-004-201"],
+      "notes": "PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): a server job releases an expired Order after the provider verdict, without an owner or a record"
+    },
+    {
+      "rule_id": "PAY-FLR-004",
+      "code_paths": ["packages/db/src/transactions/order-release.ts"],
+      "test_case_ids": [
+        "TC-DB-ENT-001-002",
+        "TC-PAY-FLR-004-201",
+        "TC-CON-001-017",
+        "TC-CON-001-018",
+        "TC-PAY-FLR-008-201"
+      ],
+      "notes": "PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): the terminal state and the release are one transaction"
+    },
+    {
+      "rule_id": "PAY-FLR-008",
+      "code_paths": ["packages/db/src/transactions/order-release.ts"],
+      "test_case_ids": ["TC-PAY-FLR-008-201"],
+      "notes": "PR-L1-2e-2 releaseOrderResources() (G3 DB, synthetic evidence; no route, G8 not executed): moving to PAYMENT_FAILED releases every HELD Entry and Goods Allocation in the same transaction. The provider verdict and the caller (L1-4) are not in this PR; no Karaoke Order exists, so no Karaoke Hold is released"
+    },
+    {
+      "rule_id": "PAY-CHK-013",
+      "code_paths": ["packages/db/src/transactions/order-release.ts"],
+      "test_case_ids": ["TC-PAY-CHK-013-201"],
+      "notes": "PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): the Allocation release and the terminal transition commit together; no 'released but PREPARED' state"
+    },
+    {
+      "rule_id": "PAY-CFM-013",
+      "code_paths": ["packages/db/src/transactions/order-release.ts"],
+      "test_case_ids": ["TC-API-004-003", "TC-CON-001-017"],
+      "notes": "PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): every HELD Allocation of a composite Order is released as a whole"
     },
     {
       "rule_id": "OBS-SEC-010",
@@ -8480,6 +8708,42 @@
       "code_paths": ["apps/api/src/api/services/purchase-start.ts"],
       "test_case_ids": ["TC-API-004-001"],
       "notes": "implementation mapping only: PR-L1-2d-2 cart purchase start (G3/G4 synthetic evidence; G8 not executed)"
+    },
+    {
+      "rule_id": "REL-REC-018",
+      "code_paths": [
+        "packages/db/src/transactions/order-release.ts",
+        "packages/db/src/consistency-review-cases.ts",
+        "packages/application/src/review-case.ts",
+        "packages/db/migrations/0014_order_release_case_grants.sql"
+      ],
+      "test_case_ids": [
+        "TC-REVIEW-PORT-006",
+        "TC-API-004-003",
+        "TC-DB-IDM-002-002",
+        "TC-DB-TXN-002-003",
+        "TC-REL-REC-018-001",
+        "TC-REL-REC-018-002",
+        "TC-CON-001-021"
+      ],
+      "notes": "implementation mapping only: PR-L1-2e-2 releaseOrderResources() checks each counter against the HELD quantity after the locks and before any change; a shortage rolls back to the savepoint (the release writes no record; a record fixed before the Provider operation (RECORDED_BEFORE_PROVIDER) stays), opens the Case (UCR-150-006) and returns consistency_review_required; a 23514 after the check is a defect and throws. Privileges: PR-L1-2e-2a (0014)"
+    },
+    {
+      "rule_id": "REL-REC-019",
+      "code_paths": [
+        "packages/db/src/transactions/order-release.ts",
+        "packages/db/src/consistency-review-cases.ts",
+        "packages/application/src/review-case.ts",
+        "packages/db/migrations/0014_order_release_case_grants.sql"
+      ],
+      "test_case_ids": [
+        "TC-REVIEW-PORT-006",
+        "TC-API-004-003",
+        "TC-REL-REC-018-001",
+        "TC-REL-REC-019-001",
+        "TC-CON-001-021"
+      ],
+      "notes": "implementation mapping only: PR-L1-2e-2 epoch counted under the Order lock, dedupe key r150:<reason>:order:<order_ref>:epoch-<n>, details {\"target_refs\": [...]} fixed at creation; INSERT ... ON CONFLICT DO NOTHING then reselect (openOrderReleaseCounterCase)"
     }
   ]
 }

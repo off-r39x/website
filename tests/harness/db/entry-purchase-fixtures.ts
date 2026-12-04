@@ -17,15 +17,24 @@ export const digestOf = (label: string): Uint8Array =>
   new Uint8Array(createHash("sha256").update(`r39x-test:${label}`).digest());
 export const hex = (bytes: Uint8Array): string => Buffer.from(bytes).toString("hex");
 
-/** The runtime role over verified TLS with the options of createDatabase (SPEC-150 §9 timeouts), and `max` connections. */
+/**
+ * A runtime role (app_api_runtime unless `role` names another) over verified TLS with the options of createDatabase
+ * (SPEC-150 §9 timeouts), and `max` connections. `extraOptions` is appended to the session options (`-c name=value`).
+ */
 export function runtimePool(
   url: string,
   ca: string,
   max: number,
-  settings: { statementMs?: number; lockMs?: number; applicationName?: string } = {},
+  settings: {
+    statementMs?: number;
+    lockMs?: number;
+    applicationName?: string;
+    role?: string;
+    extraOptions?: string;
+  } = {},
 ): Pool {
   const runtimeUrl = new URL(url);
-  runtimeUrl.username = "app_api_runtime";
+  runtimeUrl.username = settings.role ?? "app_api_runtime";
   runtimeUrl.password = "";
   runtimeUrl.search = "";
   const pool = new Pool({
@@ -41,7 +50,7 @@ export function runtimePool(
       ca,
     },
     application_name: settings.applicationName ?? "r39x/test/api",
-    options: `-c timezone=UTC -c statement_timeout=${settings.statementMs ?? 5000} -c lock_timeout=${settings.lockMs ?? 1000} -c idle_in_transaction_session_timeout=8000`,
+    options: `-c timezone=UTC -c statement_timeout=${settings.statementMs ?? 5000} -c lock_timeout=${settings.lockMs ?? 1000} -c idle_in_transaction_session_timeout=8000${settings.extraOptions ? ` ${settings.extraOptions}` : ""}`,
   });
   pool.on("error", () => undefined);
   return pool;
@@ -281,7 +290,7 @@ export async function snapshot(
       await admin.query(
         `SELECT id::text AS id, held_quantity AS held, committed_quantity AS committed, updated_at::text AS "updatedAt",
                 sale_control_state AS state
-           FROM app.entry_ticket_offerings WHERE id = ANY($1::bigint[]) ORDER BY id`,
+           FROM app.entry_ticket_offerings WHERE id = ANY($1::bigint[]) ORDER BY app.entry_ticket_offerings.id`,
         [offerings],
       )
     ).rows,

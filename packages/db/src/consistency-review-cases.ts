@@ -1,4 +1,6 @@
 import {
+  type OrderReleaseCounterCaseInput,
+  orderReleaseCounterCaseInputSchema,
   type ReviewCaseOpenInput,
   reviewCaseOpenInputSchema,
 } from "@off-r39x/application/review-case";
@@ -62,17 +64,44 @@ export async function openConsistencyReviewCase(
   if (checked.reasonCode !== AUTH_PROFILE_REASON)
     throw new Error("Consistency review dedupe key is not specified for this reason (UCR-150-004)");
   const dedupeKey = `r150:${AUTH_PROFILE_REASON}:auth_subject:${checked.authSubject}:epoch-${checked.epoch}`;
+  return insertOrReselect(tx, dedupeKey, AUTH_PROFILE_REASON, {
+    column: "authSubject",
+    value: checked.authSubject,
+  });
+}
+
+type CaseTarget =
+  | { readonly column: "authSubject"; readonly value: string }
+  | { readonly column: "orderDetails"; readonly orderId: bigint; readonly details: string };
+
+// The INSERT and the reselect the two openers share. The INSERT is an `sql` template over the table declaration's
+// identifiers (a DEV-DB-004 exception) naming only the columns app_api_runtime may write, and the reselect is a Drizzle
+// builder statement; see openConsistencyReviewCase. A PostgreSQL failure is rethrown as the driver's own error.
+async function insertOrReselect(
+  tx: PoolClient,
+  dedupeKey: string,
+  reasonCode: string,
+  target: CaseTarget,
+): Promise<ConsistencyReviewCaseOpenResult> {
   const t = consistencyReviewCases;
   const db = drizzle(tx);
   try {
-    // DEV-DB-004 exception: a raw `sql` INSERT. app_api_runtime holds INSERT on these three columns only (migration
-    // 0012, SEC-DB-001), and Drizzle's insert lists every other column as `default`, which PostgreSQL refuses without a
+    // DEV-DB-004 exception: a raw `sql` INSERT. app_api_runtime holds INSERT on a few columns only (migrations 0012 and
+    // 0014, SEC-DB-001), and Drizzle's insert lists every other column as `default`, which PostgreSQL refuses without a
     // privilege on it (42501); claimTransportIdempotency is the precedent (0005). Identifiers come from the table
     // declaration (the column list is unqualified, as INSERT requires) and values are bound. It is sent in array row
     // mode, as every Drizzle statement of the transaction is.
+    const columns =
+      target.column === "authSubject"
+        ? sql`${sql.identifier(t.authSubject.name)}`
+        : sql`${sql.identifier(t.orderId.name)}, ${sql.identifier(t.details.name)}`;
+    const values =
+      target.column === "authSubject"
+        ? sql`${target.value}`
+        : sql`${target.orderId.toString()}::bigint, ${target.details}::jsonb`;
     const insert = new PgDialect().sqlToQuery(
-      sql`INSERT INTO ${t} (${sql.identifier(t.dedupeKey.name)}, ${sql.identifier(t.reasonCode.name)}, ${sql.identifier(t.authSubject.name)})
-          VALUES (${dedupeKey}, ${AUTH_PROFILE_REASON}, ${checked.authSubject})
+      sql`INSERT INTO ${t} (${sql.identifier(t.dedupeKey.name)}, ${sql.identifier(t.reasonCode.name)}, ${columns})
+          VALUES (${dedupeKey}, ${reasonCode}, ${values})
           ON CONFLICT (${sql.identifier(t.dedupeKey.name)}) DO NOTHING
           RETURNING ${sql.identifier(t.publicRef.name)}`,
     );
@@ -92,4 +121,27 @@ export async function openConsistencyReviewCase(
   } catch (error) {
     throw driverError(error);
   }
+}
+
+/**
+ * REL-REC-018 / REL-REC-019 (UCR-150-006): opens the Case of an Order release that found a counter below the HELD
+ * quantity, or converges on the Case of the same dedupe key, resolved or not. The key is
+ * `r150:<reason>:order:<order_ref>:epoch-<n>`; the caller counts `<n>` (resolved Cases of the same reason and Order
+ * plus one) under the Order lock. The only target is `order_id` and details are `{"target_refs": [...]}`: details
+ * of an existing Case are never updated, so they stay the snapshot of its creation. Like openConsistencyReviewCase it
+ * works on the caller's transaction and never retries or logs; the generic function keeps refusing these two reasons.
+ */
+export async function openOrderReleaseCounterCase(
+  tx: PoolClient,
+  input: OrderReleaseCounterCaseInput,
+): Promise<ConsistencyReviewCaseOpenResult> {
+  const parsed = orderReleaseCounterCaseInputSchema.safeParse(input);
+  if (!parsed.success) throw new Error("Invalid consistency review case input");
+  const checked = parsed.data;
+  const dedupeKey = `r150:${checked.reasonCode}:order:${checked.orderRef}:epoch-${checked.epoch}`;
+  return insertOrReselect(tx, dedupeKey, checked.reasonCode, {
+    column: "orderDetails",
+    orderId: checked.orderId,
+    details: JSON.stringify({ target_refs: checked.targetRefs }),
+  });
 }
