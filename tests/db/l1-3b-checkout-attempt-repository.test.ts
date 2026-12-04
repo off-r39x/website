@@ -53,6 +53,7 @@ import {
 import { startCommitAcknowledgementDropProxy } from "../harness/db/commit-proxy.ts";
 import { runtimePool, seedProfiles } from "../harness/db/entry-purchase-fixtures.ts";
 import { createFakePool } from "../harness/db/fake-pool.ts";
+import { withFixedStatementClock } from "../harness/db/fixed-statement-clock.ts";
 import { installSyntheticDirectory, prepareFoundationDatabase } from "../harness/db/foundation.ts";
 
 const url = process.env.TEST_DATABASE_URL;
@@ -217,6 +218,59 @@ describe("TC-REL-PAY-013-001 a PENDING Attempt older than 60 seconds is turned i
       expect(await checkoutState(admin, o)).toEqual(before);
     }
   }, 60000);
+
+  // The boundary on a fixed database clock (REL-PAY-013, Acceptance 57): exactly 60 seconds, and one microsecond less, is
+  // in_progress and writes nothing; one microsecond over 60 seconds is UNKNOWN (converted). One case per distance.
+  const CLOCK = "2031-06-15 12:00:00.000000+00";
+  const cases = [
+    { elapsed: "60 seconds", expected: "in_progress" },
+    { elapsed: "59.999999 seconds", expected: "in_progress" },
+    { elapsed: "60.000001 seconds", expected: "unresolved" },
+  ] as const;
+  const runtimeUrl = new URL(url as string);
+  runtimeUrl.username = "app_api_runtime";
+  runtimeUrl.password = "";
+  runtimeUrl.search = "";
+  for (const c of cases) {
+    it(`TC-REL-PAY-013-001 the 60 second boundary: a request started ${c.elapsed} before the database clock is ${c.expected}`, async () => {
+      const o = await order();
+      const start = await startAttempt(checkout(), o);
+      // The request start is placed at an exact distance before the instant statement_timestamp() returns.
+      await admin.query(
+        `UPDATE app.checkout_attempts SET provider_request_started_at = $2::timestamptz - $3::interval
+              WHERE public_ref = $1::uuid`,
+        [start.attemptRef, CLOCK, c.elapsed],
+      );
+      const before = await checkoutState(admin, o);
+      await withFixedStatementClock(
+        { admin, runtimeUrl: runtimeUrl.href, ca, instant: CLOCK },
+        async (clocked) => {
+          const result = await createCheckoutAttemptRepository(clocked).prepareCheckoutAttempt({
+            orderRef: o.orderRef,
+            principalProfileRef: o.profile.ref,
+          });
+          if (c.expected === "in_progress")
+            expect(result, c.elapsed).toEqual({
+              status: "in_progress",
+              attemptRef: start.attemptRef,
+            });
+          else
+            expect(result, c.elapsed).toEqual({
+              status: "unresolved",
+              attemptRef: start.attemptRef,
+              creationResult: "UNKNOWN",
+              converted: true,
+            });
+        },
+      );
+      const after = await checkoutState(admin, o);
+      if (c.expected === "in_progress") expect(after, c.elapsed).toEqual(before);
+      else {
+        expect(first(after.attempts).result, c.elapsed).toBe("UNKNOWN");
+        expect(after.attempts, c.elapsed).toHaveLength(1);
+      }
+    }, 30000);
+  }
 
   it("TC-REL-PAY-013-001 a request that started 65 seconds ago becomes UNKNOWN (converted), keeps its key and start time, and no new Attempt is created; the next call is plain unresolved", async () => {
     const o = await order();

@@ -462,3 +462,57 @@ describe("TC-CON-001-025 a bind and a start on the same Order at the same time e
     }
   }, 60000);
 });
+
+// ---- TC-DB-PAY-002-002 --------------------------------------------------------------------------------
+
+describe("TC-DB-PAY-002-002 another Order that commits the same Stripe Session ID after bind's own read makes the Binding INSERT fail with 23505, which is thrown and never retried (DB-PAY-002, REL-DB-002, PAY-CHK-005, SPEC-110 §29 step 11)", () => {
+  // Unlike TC-DB-PAY-003-003 (the other Order's Binding is already committed when bind reads, so step 4 answers
+  // not_bound SESSION_MISMATCH and marks the Attempt UNKNOWN), here the other Binding is uncommitted at that read, so the
+  // read sees nothing and bind reaches its INSERT, which waits on the unique index until the other transaction commits.
+  it("TC-DB-PAY-002-002 bind rejects with 23505 on uq_payment_bindings_stripe_checkout_session_id, the transaction runs once (no retry), and this Order's Binding, Attempt and Order do not change", async () => {
+    const other = await seedPreparedOrder(admin, seedPool);
+    const otherStart = await startAttempt(createCheckoutAttemptRepository(seedPool), other);
+    const otherAttemptId = first(
+      (await readAttempts(admin, other.orderId)).filter((a) => a.ref === otherStart.attemptRef),
+    ).id;
+    const o = await seedPreparedOrder(admin, seedPool);
+    const start = await startAttempt(createCheckoutAttemptRepository(seedPool), o);
+    const session = await sessionFor(admin, o, start);
+    const before = await checkoutState(admin, o);
+
+    const result = await race({
+      poolMax: 2,
+      // The administrator-side transaction inserts the other Order's Binding with the same Session ID and stays open.
+      holderSql: `INSERT INTO app.payment_bindings(order_id, checkout_attempt_id, stripe_checkout_session_id,
+                                                   checkout_session_created_at, amount_total, currency)
+                  VALUES ($1::bigint, $2::bigint, $3, to_timestamp($4::double precision), $5::bigint, $6)`,
+      holderValues: [
+        other.orderId,
+        otherAttemptId,
+        session.sessionId,
+        session.createdAt,
+        other.total,
+        other.currency,
+      ],
+      blockedExpected: 1,
+      calls: [(repo) => repo.bindCheckoutAndAwaitPayment(bindInput(o, start, session))],
+    });
+
+    expect(result.outcomes).toHaveLength(1);
+    const outcome = first(result.outcomes);
+    if (outcome.settled !== "error")
+      throw new Error(
+        `bind resolved (${JSON.stringify(Object.keys(outcome.value))}) instead of throwing`,
+      );
+    expect(outcome.code).toBe("23505");
+    expect(outcome.message).toContain("uq_payment_bindings_stripe_checkout_session_id");
+    expect(result.retries, "a unique violation is not retried").toBe(0);
+    expect(result.deadlockRetries).toBe(0);
+    expect(result.auditAfter, "no audit event is written").toBe(result.auditBefore);
+    // This Order is exactly as before (rolled back): no Binding, the Attempt still PENDING, the Order PREPARED.
+    expect(await checkoutState(admin, o)).toEqual(before);
+    expect(before.bindings).toEqual([]);
+    // The other Order keeps the committed Binding.
+    expect(await readBindings(admin, other.orderId)).toHaveLength(1);
+  }, 30000);
+});
