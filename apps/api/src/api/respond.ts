@@ -291,11 +291,12 @@ export function errorFromException(
   authCodes: Readonly<Record<AuthFailure["kind"], ErrorCode>>,
 ) {
   if (error instanceof ApiFailure)
-    return errorResponse(
-      c,
-      error.code,
-      error.retryAfterSeconds === undefined ? {} : { retryAfterSeconds: error.retryAfterSeconds },
-    );
+    return errorResponse(c, error.code, {
+      ...(error.retryAfterSeconds === undefined
+        ? {}
+        : { retryAfterSeconds: error.retryAfterSeconds }),
+      ...(error.details === undefined ? {} : { details: error.details }),
+    });
   if (error instanceof AuthFailure) return errorResponse(c, authCodes[error.kind]);
   // SPEC-110 sections 50-51 / REL-DB-009 / REL-DB-011: never 404 / 409 / 500. The same predicate
   // decides a repository's "unavailable" result, so both answer a failure the same way.

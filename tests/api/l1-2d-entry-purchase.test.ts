@@ -645,19 +645,23 @@ describe("TC-API-004-205 the Entry route is registered by the dependency alone (
     expectUntouched(r);
   });
 
-  it("TC-API-004-205 an app with the purchaseStart dependency has the same routes plus the four entries of the Entry route (guard, body, admission, handler)", () => {
+  it("TC-API-004-205 an app with the purchaseStart dependency has the same routes plus the four entries of the Entry route and the four entries of the Cart route (guard, body, admission, handler each)", () => {
     const base = routesOf(purchaseStartRig({ omitPurchaseStart: true }).app);
     const withEntry = routesOf(purchaseStartRig().app);
-    const entry = withEntry.filter(([, path]) => path === ENTRY_PATH);
-    expect(entry).toEqual([
-      ["POST", ENTRY_PATH],
-      ["POST", ENTRY_PATH],
-      ["POST", ENTRY_PATH],
-      ["POST", ENTRY_PATH],
-    ]);
-    expect(withEntry.filter(([, path]) => path !== ENTRY_PATH)).toEqual(base);
-    // No other purchase start path appears: the Cart, Goods and Karaoke starts are not mounted in this release.
-    for (const path of ["cart", "goods", "karaoke"])
+    const cartPath = "/api/v1/self/purchases/cart";
+    for (const path of [ENTRY_PATH, cartPath])
+      expect(
+        withEntry.filter(([, p]) => p === path),
+        path,
+      ).toEqual([
+        ["POST", path],
+        ["POST", path],
+        ["POST", path],
+        ["POST", path],
+      ]);
+    expect(withEntry.filter(([, path]) => path !== ENTRY_PATH && path !== cartPath)).toEqual(base);
+    // No other purchase start path appears: the Goods and Karaoke starts are not mounted in this release.
+    for (const path of ["goods", "karaoke"])
       expect(
         withEntry.some(([, p]) => p === `/api/v1/self/purchases/${path}`),
         path,
@@ -696,7 +700,7 @@ describe("TC-API-004-205 the Entry route is registered by the dependency alone (
     ]);
   });
 
-  it("TC-API-004-205 with the dependency API-PUR-ELG-001 follows the sale conditions for ENTRY (purchasable, a maximum above 0) while GOODS and KARAOKE stay SALES_STOPPED", async () => {
+  it("TC-API-004-205 with the dependency API-PUR-ELG-001 follows the sale conditions for ENTRY (purchasable, a maximum above 0) and for GOODS (the Cart route is mounted, UCR-110-004) while KARAOKE stays SALES_STOPPED", async () => {
     const r = purchaseStartRig();
     const elg = await r.send("/api/v1/self/purchases/eligibility", {
       method: "POST",
@@ -718,14 +722,22 @@ describe("TC-API-004-205 the Entry route is registered by the dependency alone (
       reasons: [],
       max_purchasable_quantity: 4,
     });
-    for (const item of items.slice(1)) {
-      expect(item.purchasable).toBe(false);
-      expect(item.reasons).toContain("SALES_STOPPED");
-      expect(item.max_purchasable_quantity).toBe(0);
-    }
+    expect(items[1]).toEqual({
+      kind: "GOODS",
+      target_ref: GOODS_REF,
+      purchasable: true,
+      reasons: [],
+      max_purchasable_quantity: 4,
+    });
+    expect(items[2]).toMatchObject({
+      kind: "KARAOKE",
+      purchasable: false,
+      reasons: expect.arrayContaining(["SALES_STOPPED"]),
+      max_purchasable_quantity: 0,
+    });
   });
 
-  it("TC-API-004-205 with the dependency API-PUB-005 follows the sale conditions for ENTRY (in period AVAILABLE; SUSPENDED SALES_STOPPED; no capacity SOLD_OUT; the period reasons first) and the Goods list stays unavailable", async () => {
+  it("TC-API-004-205 with the dependency API-PUB-005 follows the sale conditions for ENTRY (in period AVAILABLE; SUSPENDED SALES_STOPPED; no capacity SOLD_OUT; the period reasons first) and the Goods list follows the sale conditions too (the Cart route is mounted, UCR-110-004)", async () => {
     const r = purchaseStartRig();
     const pub = await r.send(PUBLIC_OPERATIONS[4].path);
     const items = (
@@ -749,9 +761,18 @@ describe("TC-API-004-205 the Entry route is registered by the dependency alone (
       [OFFERING_REFS[4], "UNAVAILABLE", "SOLD_OUT"],
     ]);
     const goods = await r.send(`${BASE}/goods`);
-    const goodsItems = ((await goods.json()) as { data: { items: { availability: string }[] } })
-      .data.items;
-    expect(goodsItems.every((item) => item.availability === "UNAVAILABLE")).toBe(true);
+    const goodsItems = (
+      (await goods.json()) as {
+        data: { items: { unavailable_reason: string | null }[] };
+      }
+    ).data.items;
+    expect(goodsItems.map((item) => item.unavailable_reason)).toEqual([
+      "SALES_NOT_STARTED",
+      "SALES_CLOSED",
+      "SALES_STOPPED",
+      null,
+      "SOLD_OUT",
+    ]);
   });
 
   it("TC-API-004-205 the mounted route is classified purchase_checkout (its Stage 3 counter is the class's resource rule) and the Origin check of the other state-changing Operations is unchanged", async () => {
@@ -767,8 +788,8 @@ describe("TC-API-004-205 the Entry route is registered by the dependency alone (
     expect(unrelated.status).toBe(403);
   });
 
-  it("TC-API-004-205 no purchase route other than the Entry route and the eligibility read is reachable: the Cart, Goods and Karaoke starts are 404", async () => {
-    for (const name of ["cart", "goods", "karaoke"]) {
+  it("TC-API-004-205 no purchase route other than the Entry route and the eligibility read is reachable: the Goods and Karaoke starts are 404 (the Cart start is TC-API-004-305)", async () => {
+    for (const name of ["goods", "karaoke"]) {
       const r = purchaseStartRig();
       const res = await r.send(`/api/v1/self/purchases/${name}`, {
         method: "POST",

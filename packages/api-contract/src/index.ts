@@ -11,6 +11,10 @@ export {
 } from "./schemas/errors.ts";
 export { type ListData, listDataSchema, listQuerySchema, pageQuery } from "./schemas/list.ts";
 export {
+  type CartPurchaseRequest,
+  type CartPurchaseStart,
+  cartPurchaseRequestSchema,
+  cartPurchaseResponseSchema,
   type EntryPurchaseRequest,
   type EntryPurchaseStart,
   entryPurchaseRequestSchema,
@@ -52,4 +56,4 @@ export {
   publicSponsorLogoListSchema,
 } from "./schemas/public.ts";
 export { createSelfOrdersRpc } from "./self-orders-rpc.ts";
-export { createSelfPurchaseStartRpc } from "./self-purchases-rpc.ts";
+export { createSelfCartPurchaseRpc, createSelfPurchaseStartRpc } from "./self-purchases-rpc.ts";

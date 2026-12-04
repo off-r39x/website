@@ -11,7 +11,10 @@ import {
   type updateCurrentProfileRequestSchema,
 } from "./schemas/profile.ts";
 import type { createSelfOrdersRpc } from "./self-orders-rpc.ts";
-import type { createSelfPurchaseStartRpc } from "./self-purchases-rpc.ts";
+import type {
+  createSelfCartPurchaseRpc,
+  createSelfPurchaseStartRpc,
+} from "./self-purchases-rpc.ts";
 
 // Hono Input type of the PATCH body: what hc<AppType> exposes as the required JSON input. Only `in`
 // is declared: validateJson stores the parsed body in `validatedJson`, not in Hono's validated data,
@@ -105,6 +108,7 @@ export type AppType = Hono<
   | SchemaOf<ReturnType<typeof createPublicRpc>>
   | SchemaOf<ReturnType<typeof createPublicReadRpc>>
   | SchemaOf<ReturnType<typeof createSelfOrdersRpc>>
-  | SchemaOf<ReturnType<typeof createSelfPurchaseStartRpc>>,
+  | SchemaOf<ReturnType<typeof createSelfPurchaseStartRpc>>
+  | SchemaOf<ReturnType<typeof createSelfCartPurchaseRpc>>,
   "/"
 >;

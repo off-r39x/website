@@ -181,21 +181,44 @@ export const ENTRY_PURCHASE_ROUTE: RouteRegistration = Object.freeze({
   rateLimitClass: "purchase_checkout",
   resourceReferences: Object.freeze(["offering_ref"] as const),
 });
+/** API-PUR-CART-001 (SPEC-110 §56.1, API-RLC-006): registered with the Entry route under the same condition. */
+export const CART_PURCHASE_ROUTE: RouteRegistration = Object.freeze({
+  method: "POST",
+  path: "/api/v1/self/purchases/cart",
+  operationId: "API-PUR-CART-001",
+  rateLimitClass: "purchase_checkout",
+  resourceReferences: Object.freeze(["offering_ref", "goods_ref"] as const),
+});
 const ROUTES_WITH_ENTRY_PURCHASE: readonly RouteRegistration[] = Object.freeze([
   ...ROUTES,
   ENTRY_PURCHASE_ROUTE,
 ]);
+const ROUTES_WITH_CART_PURCHASE: readonly RouteRegistration[] = Object.freeze([
+  ...ROUTES,
+  CART_PURCHASE_ROUTE,
+]);
+const ROUTES_WITH_ENTRY_AND_CART_PURCHASE: readonly RouteRegistration[] = Object.freeze([
+  ...ROUTES,
+  ENTRY_PURCHASE_ROUTE,
+  CART_PURCHASE_ROUTE,
+]);
 // The catalog (every registration a release can contain) is checked once at load (DEV-RLM-005).
 assertRouteRegistry(ROUTES_WITH_ENTRY_PURCHASE);
+assertRouteRegistry(ROUTES_WITH_CART_PURCHASE);
+assertRouteRegistry(ROUTES_WITH_ENTRY_AND_CART_PURCHASE);
 
 /**
  * The route registry of a release (D-7 of PR-L1-2d): the base ROUTES, plus the Entry purchase when the app is given
- * a purchase start dependency. A route that is not registered is not mounted, and the sale kinds of API-PUB-005 and
+ * a purchase start dependency, and the Cart purchase when `cartPurchase` is true (the app passes both from the one
+ * dependency, but each is its own option). A route that is not registered is not mounted, and the sale kinds of API-PUB-005 and
  * API-PUR-ELG-001 follow the registry (UCR-110-004), so nothing here is switched by an environment variable.
  */
 export function releaseRouteRegistry(options: {
   readonly entryPurchase: boolean;
+  readonly cartPurchase?: boolean;
 }): readonly RouteRegistration[] {
+  if (options.cartPurchase === true)
+    return options.entryPurchase ? ROUTES_WITH_ENTRY_AND_CART_PURCHASE : ROUTES_WITH_CART_PURCHASE;
   return options.entryPurchase ? ROUTES_WITH_ENTRY_PURCHASE : ROUTES;
 }
 assertAuthAllowlist(
@@ -210,7 +233,7 @@ assertAuthAllowlist(
 export const LOGGED_ROUTE_TEMPLATES: ReadonlySet<string> = new Set([
   "/internal/health/live",
   "/internal/health/ready",
-  ...ROUTES_WITH_ENTRY_PURCHASE.map((route) => route.path),
+  ...ROUTES_WITH_ENTRY_AND_CART_PURCHASE.map((route) => route.path),
 ]);
 
 export interface RouteClassification {

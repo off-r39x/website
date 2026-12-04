@@ -28,6 +28,7 @@ import {
 import { mountRpcRoutes } from "./rpc.ts";
 import type { ErrorCode } from "./schemas/common.ts";
 import type {
+  CartPurchaseStore,
   CurrentProfileStore,
   EntryPurchaseStore,
   PublicContentStore,
@@ -66,11 +67,12 @@ export interface AppDependencies {
   /** API-PUR-ELG-001. Absent => the route fails closed (503). */
   purchaseEligibility?: PurchaseEligibilityStore;
   /**
-   * API-PUR-ENTRY-001. The route is registered and mounted only when all three are given (a partial dependency cannot be
-   * built), and the sale kinds of API-PUB-005 / API-PUR-ELG-001 follow (UCR-110-004). Absent => no route (404).
+   * API-PUR-ENTRY-001 and API-PUR-CART-001. Both routes are registered and mounted only when all four are given (a
+   * partial dependency cannot be built), and the sale kinds of API-PUB-005 / API-PUR-ELG-001 follow (UCR-110-004). Absent => no route (404).
    */
   purchaseStart?: {
     entryPurchases: EntryPurchaseStore;
+    cartPurchases: CartPurchaseStore;
     eligibility: PurchaseEligibilityStore;
     checkout: CheckoutActivator;
   };
@@ -100,6 +102,7 @@ export function createApp(dependencies: AppDependencies) {
   // and the sale kinds follow it.
   const registry = releaseRouteRegistry({
     entryPurchase: dependencies.purchaseStart !== undefined,
+    cartPurchase: dependencies.purchaseStart !== undefined,
   });
   const classify = createRouteClassifier(registry);
   // OBS-SEC-011: every refusal below knows the request's Operation, also one that precedes Stage 1 (the Host check).

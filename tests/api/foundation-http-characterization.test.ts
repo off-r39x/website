@@ -32,6 +32,10 @@
 // and a case for an app with it is added (TC-DEV-API-002-002: a guard, a body validator, an admission and a handler
 // entry). These expectations changed by the specification (a new Operation), not by the implementation; every other
 // recorded value is untouched.
+// Revised for PR-L1-2d-2 (API-PUR-CART-001, SPEC-110 API-PUR-CART-001): POST /api/v1/self/purchases/cart is registered
+// by the same `purchaseStart` dependency, so the http_route list (TC-TST-OBS-001-001) takes 31 templates and the mounted
+// route list of an app with the dependency (TC-DEV-API-002-002) gains the four entries of the Cart route. These
+// expectations changed by the specification (a new Operation), not by the implementation.
 import { describe, expect, expectTypeOf, it } from "vitest";
 import {
   type ApiEnvironment,
@@ -610,7 +614,7 @@ describe("TC-TST-OBS-001-001 completion log and http_route (TST-OBS-001, SPEC-16
     ["POST", "email-otp/send-verification-otp"],
     ["POST", "email-otp/verify-email"],
   ];
-  /** The 30 values http_route may take; anything else is logged as "/". */
+  /** The 31 values http_route may take; anything else is logged as "/". */
   const ALLOWED_ROUTES = [
     "/internal/health/live",
     "/internal/health/ready",
@@ -627,6 +631,7 @@ describe("TC-TST-OBS-001-001 completion log and http_route (TST-OBS-001, SPEC-16
     "/api/v1/self/profile/provision",
     "/api/v1/self/purchases/eligibility",
     "/api/v1/self/purchases/entry",
+    "/api/v1/self/purchases/cart",
     "/auth/get-session",
     "/auth/token",
     "/auth/verify-email",
@@ -784,6 +789,27 @@ describe("TC-TST-OBS-001-001 completion log and http_route (TST-OBS-001, SPEC-16
         201,
         fullRig({ purchaseStart: true }),
       ),
+      make(
+        "4g cart purchase start 201",
+        "/api/v1/self/purchases/cart",
+        {
+          method: "POST",
+          headers: withOrigin({
+            ...bearer,
+            "content-type": "application/json",
+            "idempotency-key": "synthetic-key-0000000001",
+          }),
+          body: JSON.stringify({
+            items: [
+              { kind: "ENTRY", offering_ref: "00000000-0000-4000-8000-000000000011", quantity: 1 },
+            ],
+          }),
+        },
+        "POST",
+        "/api/v1/self/purchases/cart",
+        201,
+        fullRig({ purchaseStart: true }),
+      ),
       ...AUTH_ROUTES.map(([method, path]) =>
         make(
           `auth ${method} ${path}`,
@@ -829,7 +855,7 @@ describe("TC-TST-OBS-001-001 completion log and http_route (TST-OBS-001, SPEC-16
       if (row.route !== "/") seenRoutes.add(row.route);
     }
     expect([...seenRoutes].sort()).toEqual([...ALLOWED_ROUTES].sort());
-    expect(ALLOWED_ROUTES).toHaveLength(30);
+    expect(ALLOWED_ROUTES).toHaveLength(31);
   });
 
   it("a route added after createApp is not in the registry and is logged as '/'", async () => {
@@ -1179,8 +1205,9 @@ describe("TC-DEV-API-002-002 route table and public surface of app.ts (DEV-API-0
     expect(routesOf(fullRig())).toEqual([...MIDDLEWARE_AND_RPC, ...authRoutes, ...HEALTH]);
   });
 
-  it("the app with a purchaseStart dependency mounts the recorded list plus the four entries of POST /api/v1/self/purchases/entry (guard, body validator, admission, handler), and nothing else changes (PR-L1-2d)", () => {
+  it("the app with a purchaseStart dependency mounts the recorded list plus the four entries of POST /api/v1/self/purchases/entry and of POST /api/v1/self/purchases/cart (guard, body validator, admission, handler each), and nothing else changes (PR-L1-2d, PR-L1-2d-2)", () => {
     const ENTRY = "/api/v1/self/purchases/entry";
+    const CART = "/api/v1/self/purchases/cart";
     const authRoutes = AUTH_PATHS.flatMap(([method, path]) => [
       [method, path],
       ["OPTIONS", path],
@@ -1192,18 +1219,25 @@ describe("TC-DEV-API-002-002 route table and public surface of app.ts (DEV-API-0
       ["POST", ENTRY],
       ["POST", ENTRY],
     ]);
-    expect(withEntry.filter(([, path]) => path !== ENTRY)).toEqual([
+    expect(withEntry.filter(([, path]) => path === CART)).toEqual([
+      ["POST", CART],
+      ["POST", CART],
+      ["POST", CART],
+      ["POST", CART],
+    ]);
+    expect(withEntry.filter(([, path]) => path !== ENTRY && path !== CART)).toEqual([
       ...MIDDLEWARE_AND_RPC,
       ...authRoutes,
       ...HEALTH,
     ]);
     // The minimal app (no purchase start dependency) never has the route; no other purchase start path exists.
-    expect(routesOf(minimalRig()).some(([, path]) => path === ENTRY)).toBe(false);
+    expect(routesOf(minimalRig()).some(([, path]) => path === ENTRY || path === CART)).toBe(false);
     expect(
       withEntry.filter(
         ([, path]) =>
           (path ?? "").startsWith("/api/v1/self/purchases/") &&
           path !== ENTRY &&
+          path !== CART &&
           !(path ?? "").endsWith("/eligibility"),
       ),
     ).toEqual([]);
