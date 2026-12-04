@@ -44671,7 +44671,7 @@
         "API-ORD-002"
       ],
       "db_constraint_names": [],
-      "preconditions": "Independent real PG17 database with every migration applied by app_migrator; releaseOrderResources() runs as app_api_runtime over verified TLS (privileges of migrations 0003, 0011, 0013 and 0014); Event, Offerings, Goods, Business Profiles and Orders (Items, Allocations, Checkout Attempts, Payment Bindings; Goods Orders are written by the administrator because PR-L1-2c-2 is separate) are created by the administrator connection and every result is read back on it; fixtures, faults and the confirmation stand-in come from tests/harness/db/order-release-fixtures.ts, order-release-faults.ts and confirmation-stand-in.ts; synthetic data only (no real Email address, Secret, QR, Stripe object or person; Checkout Session IDs are cs_test_ strings that do not exist)",
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator; releaseOrderResources() runs as app_api_runtime over verified TLS (privileges of migrations 0003, 0011, 0013 and 0014), and in one case as app_reconciliation_runtime (no business_profiles privilege since 0001) given, in this database only and revoked afterwards, the schema app table and column privileges of app_api_runtime outside business_profiles that it lacks, with plan_cache_mode=force_generic_plan; Event, Offerings, Goods, Business Profiles and Orders (Items, Allocations, Checkout Attempts, Payment Bindings; Goods Orders are written by the administrator because PR-L1-2c-2 is separate) are created by the administrator connection and every result is read back on it; fixtures, faults and the confirmation stand-in come from tests/harness/db/order-release-fixtures.ts, order-release-faults.ts and confirmation-stand-in.ts; synthetic data only (no real Email address, Secret, QR, Stripe object or person; Checkout Session IDs are cs_test_ strings that do not exist)",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -44682,8 +44682,8 @@
       ],
       "expected_db_postconditions": [
         "The Order has the terminal state and terminal_at (database clock bracket), confirmed_at NULL; Allocations RELEASED, counters lowered once; the Payment Binding is not touched (is_active unchanged, plan O-6); no idempotency record exists for a SYSTEM call",
-        "Goods Order Items keep their state and updated_at: B-2 step 14 (PENDING_PAYMENT -> CANCELED) is not implemented until UCR-030-003 (plan U-3) is decided, and app_api_runtime has no UPDATE on goods_order_items; to be revised by the U-3 decision",
-        "Goods Order Items: this Order's PENDING_PAYMENT Items become CANCELED with updated_at = the transaction time (UCR-030-003, SPEC-030 section 16.3, BR-GDS-006), every other column and every Item in another state or of another Order is unchanged, and no goods_handoffs row is created (not even VOID) (the Goods-bearing Order of this case)"
+        "Goods Order Items: this Order's PENDING_PAYMENT Items become CANCELED with updated_at = the transaction time (UCR-030-003, SPEC-030 section 16.3, BR-GDS-006), every other column and every Item in another state or of another Order is unchanged, and no goods_handoffs row is created (not even VOID) (the Goods-bearing Order of this case)",
+        "The SYSTEM statements never name business_profiles: under the role above with a generic plan, [PREPARED] (Entry and Goods) and [AWAITING_PAYMENT] are released to EXPIRED with no record and consistent counters, a short Offering opens an ENT_OFFERING_COUNTER_INCONSISTENT Case (epoch 1) and leaves the Order PREPARED, and the role is refused SELECT on business_profiles (42501)"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [],
@@ -44822,7 +44822,7 @@
       "fault_points": [],
       "expected_http": null,
       "expected_domain_postconditions": [
-        "Malformed input (missing or unknown keys, upper-case or non-UUID references, unknown actor, `to` / `from` values, duplicate or terminal `from`, payment check shapes, idempotency for CUSTOMER / SYSTEM, operation, digest length and type) is a RangeError",
+        "Malformed input (missing or unknown keys, upper-case or non-UUID references, unknown actor, `to` / `from` values, duplicate or terminal `from`, a sparse `from` (a hole before or after PREPARED, or only a hole; each index is checked), payment check shapes, idempotency for CUSTOMER / SYSTEM, operation, digest length and type) is a RangeError",
         "Combinations SPEC-030 does not allow are a RangeError: PAYMENT_FAILED from PREPARED or from more than AWAITING_PAYMENT, PAYMENT_FAILED without a provider verdict, and a CUSTOMER moving to EXPIRED or PAYMENT_FAILED",
         "A COMMITTED Entry or Goods Allocation inside an unpaid Order, and a Karaoke Order, throw with their own message (no SQLSTATE) and are not released around (plan Q9)",
         "v5 idempotency shapes (SPEC-110 section 30 step 2): a CUSTOMER has exactly two valid shapes, [PREPARED] with NO_CHECKOUT_SESSION and CLAIM_IN_RELEASE, and [AWAITING_PAYMENT] with PROVIDER_VERIFIED_UNPAID and RECORDED_BEFORE_PROVIDER; a CUSTOMER with both sources, either mismatch of source and kind, an unknown or kind-less idempotency, a missing or extra item of either kind, and a SYSTEM actor with RECORDED_BEFORE_PROVIDER are a RangeError with no connection; the valid shapes reach the database"
@@ -45485,7 +45485,7 @@
         "A server job moves an AWAITING_PAYMENT Order with Entry and Goods HELD Allocations to PAYMENT_FAILED (provider-verified unpaid for the latest Attempt): released, and a second call is already_released"
       ],
       "expected_db_postconditions": [
-        "The Order is PAYMENT_FAILED with terminal_at (database clock bracket) and confirmed_at NULL; all four Allocations are RELEASED; each Offering and Inventory held_quantity fell once (a neighbour share stays) and equals the HELD Allocations; no idempotency record; no audit event or notification request; Goods Order Items unchanged (plan U-3)",
+        "The Order is PAYMENT_FAILED with terminal_at (database clock bracket) and confirmed_at NULL; all four Allocations are RELEASED; each Offering and Inventory held_quantity fell once (a neighbour share stays) and equals the HELD Allocations; no idempotency record; no audit event or notification request",
         "Goods Order Items: this Order's PENDING_PAYMENT Items become CANCELED with updated_at = the transaction time (UCR-030-003, SPEC-030 section 16.3, BR-GDS-006), every other column and every Item in another state or of another Order is unchanged, and no goods_handoffs row is created (not even VOID) (the Goods-bearing Order of this case)"
       ],
       "expected_provider_postconditions": [],

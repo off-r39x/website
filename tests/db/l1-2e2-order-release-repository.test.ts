@@ -936,6 +936,113 @@ describe("TC-PAY-FLR-004-201 a server job releases an expired or failed Order wi
     expect(after.records).toEqual([]);
     expect(await counterMismatches(admin, scope)).toEqual([]);
   }, 30000);
+
+  it("TC-PAY-FLR-004-201 the SYSTEM path never reads business_profiles: a role holding the release privileges of app_api_runtime but nothing on business_profiles (as app_reconciliation_runtime is after 0001) releases [PREPARED] and [AWAITING_PAYMENT] and opens a shortage Case", async () => {
+    // L3-4 gives app_reconciliation_runtime the release columns in its own migration (plan Q10); 0001 revokes every
+    // business_profiles privilege from it. Here that role gets, in this test's own database, exactly the table and column
+    // privileges app_api_runtime holds in schema app outside business_profiles that it lacks, and they are revoked again.
+    const RECON = "app_reconciliation_runtime";
+    const missing = (
+      await admin.query<{ kind: string; name: string; column: string | null; privilege: string }>(
+        `WITH api AS (
+           SELECT CASE c.relkind WHEN 'S' THEN 'SEQUENCE' ELSE 'TABLE' END AS kind, c.relname AS name,
+                  NULL::text AS col, a.privilege_type AS privilege
+             FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace, aclexplode(c.relacl) a
+            WHERE n.nspname = 'app' AND a.grantee = 'app_api_runtime'::regrole
+           UNION ALL
+           SELECT 'TABLE', c.relname, att.attname::text, a.privilege_type
+             FROM pg_attribute att JOIN pg_class c ON c.oid = att.attrelid
+             JOIN pg_namespace n ON n.oid = c.relnamespace, aclexplode(att.attacl) a
+            WHERE n.nspname = 'app' AND a.grantee = 'app_api_runtime'::regrole AND att.attnum > 0
+              AND NOT att.attisdropped
+         ), recon AS (
+           SELECT c.relname AS name, NULL::text AS col, a.privilege_type AS privilege
+             FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace, aclexplode(c.relacl) a
+            WHERE n.nspname = 'app' AND a.grantee = $1::regrole
+           UNION ALL
+           SELECT c.relname, att.attname::text, a.privilege_type
+             FROM pg_attribute att JOIN pg_class c ON c.oid = att.attrelid
+             JOIN pg_namespace n ON n.oid = c.relnamespace, aclexplode(att.attacl) a
+            WHERE n.nspname = 'app' AND a.grantee = $1::regrole AND att.attnum > 0 AND NOT att.attisdropped
+         )
+         SELECT kind, name, col AS "column", privilege FROM api
+          WHERE name <> 'business_profiles'
+            AND NOT EXISTS (SELECT 1 FROM recon r WHERE r.name = api.name
+                              AND r.col IS NOT DISTINCT FROM api.col AND r.privilege = api.privilege)
+          ORDER BY name, col NULLS FIRST, privilege`,
+        [RECON],
+      )
+    ).rows;
+    expect(missing.length, "the release privileges are not already granted").toBeGreaterThan(0);
+    const statement = (verb: "GRANT" | "REVOKE", row: (typeof missing)[number]): string =>
+      `${verb} ${row.privilege}${row.column === null ? "" : ` ("${row.column}")`} ON ${row.kind} app."${row.name}" ${verb === "GRANT" ? "TO" : "FROM"} ${RECON}`;
+    for (const row of missing) await admin.query(statement("GRANT", row));
+    // A generic plan keeps every sub-query of the statement, so a Profile sub-query that a custom plan folds away for a
+    // NULL owner would still be checked for privileges (42501). The session forces it, so this does not rest on folding.
+    const recon = runtimePool(url as string, ca, 2, {
+      role: RECON,
+      applicationName: "r39x/test/reconciliation",
+      extraOptions: "-c plan_cache_mode=force_generic_plan",
+    });
+    try {
+      // The precondition: this role cannot read a Profile at all.
+      const denied = await refusal(recon.query("SELECT 1 FROM app.business_profiles LIMIT 1"));
+      expect(denied.code).toBe("42501");
+
+      const { eventId, profiles } = await world();
+      const p = P(profiles, 0);
+      const o = await seedOffering(admin, eventId, { capacity: 20, purchaseLimit: 9 });
+      const g = await seedGoods(admin, eventId, { capacity: 20 });
+      const prepared = await seedOrder(admin, {
+        profile: p,
+        entry: [{ offering: o, quantity: 1 }],
+        goods: [{ goods: g, quantity: 1 }],
+      });
+      const awaiting = await seedOrder(admin, {
+        profile: p,
+        state: "AWAITING_PAYMENT",
+        entry: [{ offering: o, quantity: 2 }],
+        attempts: ["SUCCEEDED"],
+      });
+      const scope = scopeOf([prepared, awaiting]);
+      expect(await release(systemExpiry(prepared), recon)).toMatchObject({
+        status: "released",
+        order: { state: "EXPIRED" },
+        released: { entryAllocations: 1, goodsAllocations: 1, goodsOrderItems: 1 },
+      });
+      expect(
+        await release(
+          systemExpiry(awaiting, {
+            from: ["AWAITING_PAYMENT"],
+            paymentCheck: {
+              kind: "PROVIDER_VERIFIED_UNPAID",
+              checkoutAttemptRef: P(awaiting.attemptRefs, 0),
+            },
+          }),
+          recon,
+        ),
+      ).toMatchObject({ status: "released", order: { state: "EXPIRED" } });
+      const after = await observeWorld(admin, scope);
+      expect(rowOf(after.orders, "id", prepared.id)).toMatchObject({ state: "EXPIRED" });
+      expect(rowOf(after.orders, "id", awaiting.id)).toMatchObject({ state: "EXPIRED" });
+      expect(after.records).toEqual([]);
+      expect(await counterMismatches(admin, scope)).toEqual([]);
+
+      // The shortage path counts the epoch and opens the Case under the same role (REL-REC-018, REL-REC-019).
+      const short = await seedOrder(admin, { profile: p, entry: [{ offering: o, quantity: 3 }] });
+      await setOfferingHeld(admin, o.id, 0);
+      expect(await release(systemExpiry(short), recon)).toMatchObject({
+        status: "consistency_review_required",
+        reviews: [{ reasonCode: "ENT_OFFERING_COUNTER_INCONSISTENT", status: "opened", epoch: 1 }],
+      });
+      expect(
+        rowOf((await observeWorld(admin, scopeOf([short]))).orders, "id", short.id).state,
+      ).toBe("PREPARED");
+    } finally {
+      await recon.end();
+      for (const row of missing) await admin.query(statement("REVOKE", row));
+    }
+  }, 30000);
 });
 
 // ---- TC-PAY-FLR-008-201 -------------------------------------------------------------------------------
@@ -1397,6 +1504,12 @@ const verified = (
       ? { kind: "RECORDED_BEFORE_PROVIDER" }
       : base.idempotency,
 });
+/** A sparse `from` of `length` whose only element is PREPARED at `at` (no element at all when `at` is omitted). */
+const holey = (length: number, at?: number): unknown[] => {
+  const states: unknown[] = new Array(length);
+  if (at !== undefined) states[at] = "PREPARED";
+  return states;
+};
 const omit = (input: ReleaseInputLike, key: keyof ReleaseInputLike): unknown => {
   const { [key]: _removed, ...rest } = input;
   return rest;
@@ -1454,6 +1567,14 @@ describe("TC-DB-TXN-005-005 malformed input and states that cannot be released a
     ["`from` with CONFIRMED", { ...customer(), from: ["CONFIRMED"] }],
     ["`from` with a terminal state", { ...customer(), from: ["EXPIRED"] }],
     ["`from` that is a string", { ...customer(), from: "PREPARED" }],
+    // A hole is skipped by Array.prototype.some and every, so each index is checked (the SYSTEM path takes 2 entries).
+    ["a SYSTEM `from` of length 2 with a hole after PREPARED", { ...system(), from: holey(2, 0) }],
+    ["a SYSTEM `from` of length 2 with a hole before PREPARED", { ...system(), from: holey(2, 1) }],
+    ["a SYSTEM `from` of length 1 that is a hole", { ...system(), from: holey(1) }],
+    [
+      "a CUSTOMER `from` of length 2 with a hole after PREPARED",
+      { ...customer(), from: holey(2, 0) },
+    ],
     ["an unknown payment check kind", { ...customer(), paymentCheck: { kind: "TRUST_ME" } }],
     [
       "NO_CHECKOUT_SESSION with an Attempt reference",
