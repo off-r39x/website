@@ -40672,6 +40672,7 @@
         "TST-API-004",
         "API-PUR-CART-001",
         "FR-CRT-007",
+        "FR-CRT-008",
         "BR-ORD-013",
         "BR-ORD-014",
         "DI-030-013",
@@ -41245,7 +41246,7 @@
     },
     {
       "test_case_id": "TC-OBS-PAY-006-004",
-      "level": "Integration",
+      "level": "API",
       "suite": "api",
       "upstream_rule_ids": [
         "OBS-PAY-006",
