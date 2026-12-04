@@ -21,6 +21,8 @@ import { Client, type Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   type BindCheckoutInput,
+  type CheckoutAttemptPrepare,
+  type CheckoutBind,
   createCheckoutAttemptRepository,
 } from "../../packages/db/src/index.ts";
 import { observeDatabase } from "../../packages/db/src/observability.ts";
@@ -426,7 +428,7 @@ describe("TC-CON-001-025 a bind and a start on the same Order at the same time e
       const o = await seedPreparedOrder(admin, seedPool);
       const start = await startAttempt(createCheckoutAttemptRepository(seedPool), o);
       const session = await sessionFor(admin, o, start);
-      const result = await race({
+      const result = await race<CheckoutBind | CheckoutAttemptPrepare>({
         poolMax: 3,
         holderSql: lockOrder,
         holderValues: [o.orderId],

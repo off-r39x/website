@@ -256,8 +256,13 @@ describe("TC-REL-PAY-004-002 a PENDING Attempt older than 60 seconds is turned i
   it("TC-REL-PAY-004-002 the result of the late request is still accepted after the conversion: bind takes the UNKNOWN Attempt (UCR-150-007, plan D-6)", async () => {
     const o = await order();
     const start = await startAttempt(checkout(), o);
-    const session = await sessionFor(admin, o, start);
     await forceAttempt(admin, start.attemptRef, { startedSecondsAgo: 65 });
+    // The late request carries the expires_at of the start it was sent from (the stored one, UCR-070-001).
+    const startedSec = first(await readAttempts(admin, o.orderId)).startedSec as number;
+    const session = await sessionFor(admin, o, start, {
+      createdAt: startedSec + 1,
+      expiresAt: startedSec + LIFETIME_SECONDS + MARGIN_SECONDS,
+    });
     expect(expectStatus(await prepare(o), "unresolved").converted).toBe(true);
 
     expectStatus(await bind(o, start.attemptRef, session), "bound");

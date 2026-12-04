@@ -476,11 +476,13 @@ export function checkoutIdempotency(label: string, request = label) {
   };
 }
 
+/** The API-CHK-001 records of a Profile (the purchase's own API-PUR-* record, written when the Order was seeded, is not counted). */
 export async function recordsOf(admin: Client, profileId: string) {
   return (
     await admin.query(
       `SELECT operation_id AS "operationId", result_ref_type AS "type", result_refs::text[] AS refs
-         FROM app.idempotency_records WHERE principal_profile_id = $1::bigint ORDER BY id`,
+         FROM app.idempotency_records WHERE principal_profile_id = $1::bigint AND operation_id = 'API-CHK-001'
+        ORDER BY id`,
       [profileId],
     )
   ).rows as { operationId: string; type: string; refs: string[] }[];
