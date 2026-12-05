@@ -21933,7 +21933,7 @@
       "test_case_id": "TC-DB-AUDIT-001",
       "level": "DB",
       "suite": "db",
-      "upstream_rule_ids": ["REL-DB-012", "INF-DB-008", "DB-ARC-008"],
+      "upstream_rule_ids": ["REL-DB-012", "INF-DB-008", "DB-ARC-008", "OBS-SEC-013", "SPEC-160-22.3"],
       "system_invariant_ids": [],
       "api_operation_ids": [],
       "db_constraint_names": [],
@@ -21966,7 +21966,7 @@
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [
-        "Each readiness failure emits its fixed query name; API and both worker pools log release hash failure; unavailable database emits db.availability.failed"
+        "Each readiness failure emits one event by its SPEC-160 section 22.3 class with its READINESS_* error_code (an unconfirmed Directory mapping as security.fail_closed.triggered; the missing release migration hash of the API and both worker pools as health.readiness.failed); an unavailable database emits db.availability.failed with its query name"
       ],
       "sensitivity_class": "synthetic",
       "critical": true
@@ -42408,6 +42408,57 @@
       "expected_observability": [
         "security.fail_closed.triggered",
         "http.request.completed"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-SEC-013-002",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "OBS-SEC-013",
+        "SEC-DB-005",
+        "INF-HLT-002",
+        "INF-HLT-006",
+        "OBS-LOG-002",
+        "SPEC-160-22.3",
+        "SPEC-160-59-74"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database (one isolated database per file) with the migrations, the baseline roles and the synthetic Directory installed; a single-connection pool with TimeZone UTC and the real log schema (createLogger) as the pool's observer; every fault is a reversible statement inside a transaction of that connection; synthetic data only",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "directory_mapping_unconfirmed",
+        "release_migration_hash_missing",
+        "timezone_not_utc",
+        "runtime_role_create_on_schema",
+        "directory_public_grant",
+        "deployment_marker_mismatch",
+        "deployment_marker_invalid",
+        "connection_budget_exceeded",
+        "database_unavailable"
+      ],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "A database that meets every item is Ready and records no readiness event"
+      ],
+      "expected_db_postconditions": [
+        "Each failing item is recorded exactly once per evaluation and the same failure evaluated twice is recorded twice: a security item (an unconfirmed Directory mapping, a runtime role privilege, a Directory grant) as security.fail_closed.triggered with security_configuration, READINESS.SECURITY_CONFIGURATION, no execution id and no query_name; an other item (the missing release migration hash, TimeZone, the deployment marker, the connection budget) as health.readiness.failed with no operation_id and a null failure_class; an unreachable database as db.availability.failed only",
+        "The runtime privilege failure that three roles share is recorded once, not once per role",
+        "The verdict (ready and the failures list) is the same as before the revision; no setting name, database name, role, SQL text or connection target reaches a log"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "security.fail_closed.triggered",
+        "health.readiness.failed",
+        "db.availability.failed"
       ],
       "sensitivity_class": "synthetic",
       "critical": true

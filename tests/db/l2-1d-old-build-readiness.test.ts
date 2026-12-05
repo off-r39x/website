@@ -16,6 +16,7 @@ import { observeDatabase } from "../../packages/db/src/observability.ts";
 import { catalogSatisfies, type ReadinessExpectations } from "../../packages/db/src/readiness.ts";
 import { catalogQuery, requiredCatalog } from "../../packages/db/src/schema-contract.ts";
 import { installSyntheticDirectory, prepareFoundationDatabase } from "../harness/db/foundation.ts";
+import { readinessFailures } from "../harness/db/readiness-events.ts";
 import { testSessionOptions } from "../harness/db/session-options.ts";
 
 // SPEC-180 INF-HLT-006, PR-L2-1d: the build released before 0012 bundles the migrations up to 0011 and the required
@@ -90,9 +91,6 @@ async function expectUtcReadCommitted(client: Client): Promise<void> {
     "read committed",
   );
 }
-
-const failClosed = (events: readonly LogEvent[]) =>
-  events.filter((event) => event.event_name === "security.fail_closed.triggered");
 
 describe("the build before 0012 stays Ready after 0012 is applied, and the 0011 history is kept (real PostgreSQL 17)", () => {
   const name = `r39x_l21d_old_${randomUUID().replaceAll("-", "")}`;
@@ -267,7 +265,7 @@ describe("the build before 0012 stays Ready after 0012 is applied, and the 0011 
       observeDatabase(pool, { log: (event) => events.push(event) });
       try {
         expect(await oldBuildReadiness(pool)).toEqual({ ready: true, failures: [] });
-        expect(failClosed(events)).toEqual([]);
+        expect(readinessFailures(events)).toEqual([]);
       } finally {
         await pool.end();
       }
@@ -326,7 +324,7 @@ describe("the build before 0012 stays Ready after 0012 is applied, and the 0011 
       observeDatabase(pool, { log: (event) => events.push(event) });
       try {
         expect(await oldBuildReadiness(pool)).toEqual({ ready: true, failures: [] });
-        expect(failClosed(events)).toEqual([]);
+        expect(readinessFailures(events)).toEqual([]);
       } finally {
         await pool.end();
       }
@@ -355,7 +353,7 @@ describe("the build before 0012 stays Ready after 0012 is applied, and the 0011 
             ready: true,
             failures: [],
           });
-          expect(failClosed(runtimeEvents), service).toEqual([]);
+          expect(readinessFailures(runtimeEvents), service).toEqual([]);
         } finally {
           await runtime.close();
         }

@@ -21,9 +21,13 @@ it("TC-DB-AUDIT-001 records fixed readiness failure names", async () => {
     });
     expect(result.failures).toContain("directory_mapping_unconfirmed");
     expect(events).toContainEqual(
+      // SPEC-160 v2.8.0 OBS-SEC-013 (a revision of this case, not an adaptation to the implementation): the item is
+      // the error_code of a security item, no longer a query_name.
       expect.objectContaining({
         event_name: "security.fail_closed.triggered",
-        query_name: "readiness.directory_mapping_unconfirmed",
+        control_category: "security_configuration",
+        operation_id: "READINESS.SECURITY_CONFIGURATION",
+        error_code: "READINESS_DIRECTORY_MAPPING_UNCONFIRMED",
       }),
     );
   } finally {
@@ -143,10 +147,12 @@ it("TC-DB-AUDIT-001 detects missing and altered release schema, constraints and 
         });
         const { migrationSetHash: _migrationSetHash, ...withoutHash } = expected;
         expect((await checkReadiness(runtime.pool, withoutHash)).ready).toBe(false);
+        // OBS-SEC-013 / SPEC-160 section 22.3: a missing release migration hash is an "other" item, so it is
+        // health.readiness.failed with its READINESS_* error_code (it was a security.fail_closed.triggered event).
         expect(events, service).toContainEqual(
           expect.objectContaining({
-            event_name: "security.fail_closed.triggered",
-            query_name: "readiness.release_migration_hash_missing",
+            event_name: "health.readiness.failed",
+            error_code: "READINESS_RELEASE_MIGRATION_HASH_MISSING",
           }),
         );
         if (service === "reconciliation-worker")
