@@ -42285,6 +42285,132 @@
       ],
       "sensitivity_class": "synthetic",
       "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-SEC-011-003",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "OBS-SEC-011",
+        "OBS-SEC-010",
+        "SEC-ERR-005",
+        "OBS-LOG-002",
+        "SPEC-160-22.2",
+        "SPEC-160-9.1",
+        "SPEC-160-59-73"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "The database package stubbed for the API (no database), createApp spied, serve and the two Worker hosts doubles (no socket); the real createDatabase for the Workers; synthetic environments with reserved domains only",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "STARTUP_SECURITY_CONFIGURATION_RECORD is ERROR / FAILED / SECURITY_FAILURE with control_category security_configuration and operation_id STARTUP.SECURITY_CONFIGURATION, no error_code and no execution id, and the logger accepts it",
+        "A configuration that parseServerConfig refuses, a database URL with an option besides sslmode=verify-full and an auth proxy URL the proxy refuses are a SecurityConfigurationError with the message Invalid server configuration, no cause, no own property and no input value, for the API and both Workers; no server or Worker host is started",
+        "A defect that is not a configuration failure (createApp throws) is thrown as it is and is not a SecurityConfigurationError",
+        "asSecurityConfiguration returns the value and wraps every throw (an Error, a string, an object, null) without its message or value"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "security.fail_closed.triggered"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-SEC-013-003",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "OBS-SEC-013",
+        "INF-HLT-002",
+        "INF-HLT-004",
+        "INF-HLT-005",
+        "OBS-LOG-002",
+        "SPEC-160-22.3",
+        "SPEC-160-59-74"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "The database package stubbed (no database) with checkReadiness controlled per case; createApp real; serve a double; the in-memory rate limit store with FP.RATELIMIT.STORE_UNAVAILABLE; the logger reaches a recording sink through the real log schema; synthetic data only",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "FP.RATELIMIT.STORE_UNAVAILABLE"
+      ],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "A rate limit store that cannot be reached records one security.fail_closed.triggered with rate_limit, READINESS.SECURITY_CONFIGURATION and READINESS_RATE_LIMIT_STORE per evaluation; a missing Neon Auth configuration records one security_configuration READINESS_NEON_AUTH_CONFIGURATION; an exception of the database check records one health.readiness.failed UNEXPECTED_INTERNAL_ERROR; none carries an execution id",
+        "All items passing records nothing; two evaluations of a failing item record two events; two failing items of one evaluation record one event each; a failure that the database check returns is not recorded a second time by the API",
+        "The readiness verdict is unchanged, also when the log sink throws; no message, connection target, Secret or setting name reaches a log"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "security.fail_closed.triggered",
+        "health.readiness.failed"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-SEC-010-006",
+      "level": "API",
+      "suite": "api",
+      "upstream_rule_ids": [
+        "OBS-SEC-010",
+        "OBS-SEC-011",
+        "SEC-API-004",
+        "SEC-API-005",
+        "SEC-API-008",
+        "SEC-WEB-015",
+        "OBS-SEC-007",
+        "SPEC-160-22.2",
+        "SPEC-160-9.1",
+        "SPEC-160-59-74"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "createApp with the in-memory rate limit, the real auth proxy over a transport double (public auth origin https://api.example.test, allowed Hosts api.example.test and internal.example.test) and a recording logger through the real log schema; reserved domains only; /auth/* has no Operation ID (SPEC-110 section 23.1)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [
+        400,
+        403,
+        404,
+        503
+      ],
+      "expected_domain_postconditions": [
+        "A Host that is not an allowed Host (400), an Origin that is not the Web origin (403), a preflight whose Origin, method or header is not allowed (403), a state-changing request without or with a different Origin (403), a Sec-Fetch-Site other than same-origin / same-site on a state-changing request (403) and a Host that is not the public auth host (404) each write exactly one security.fail_closed.triggered with request_origin, WARN / REJECTED / SECURITY_FAILURE, operation_id HTTP.UNMATCHED_ROUTE and no execution id",
+        "The answers (status, body, CORS headers, Set-Cookie) are those of the existing proxy; the transport is not reached by a refused request; the same request's http.request.completed has no operation_id",
+        "An allowed preflight, a success, a navigation read without an Origin, a callback URL that is not a return path (400), a media type (415), a body over the limit (413) and an upstream failure (503) write no such event",
+        "The 503 of an unknown Client IP on /auth/* is a rate_limit event whose operation_id is HTTP.UNMATCHED_ROUTE",
+        "No Origin, Host, Cookie, token, credential or IP value reaches a log; a throwing sink does not change the answer"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "security.fail_closed.triggered",
+        "http.request.completed"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
     }
   ]
 }
