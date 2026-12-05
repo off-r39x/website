@@ -42535,6 +42535,87 @@
       ],
       "sensitivity_class": "synthetic",
       "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-REC-010-001",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "OBS-REC-010",
+        "OBS-LOG-002",
+        "SPEC-160-22.4",
+        "SPEC-160-9.1",
+        "SPEC-160-9.2",
+        "SPEC-160-59-74"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "createWorker with a manually moved Clock and job doubles; reconciliationJob with a lock port double; no I/O; synthetic references only",
+      "fixture_ids": [],
+      "clock_instant": "1970-01-01T00:00:00.000Z",
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "A job that throws is reported once with its section 9.1 internal key and the operation_execution_id (UUIDv4) the Worker generated when that execution started and passed to the job; two executions of a job get different ids; a job that does not throw is given an id and is not reported; a failing job does not stop the next job",
+        "A reconciliation job carries its canonical key as its operationId and passes the same execution to its batch; a job without an operationId is refused when the Worker is created",
+        "The failure of one item (processItems) calls only the item failure; the job does not throw and no job failure is reported",
+        "The job failure carries the key and the id only, never the exception"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "worker.host.failed"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-REC-010-003",
+      "level": "Integration",
+      "suite": "integration",
+      "upstream_rule_ids": [
+        "OBS-REC-010",
+        "INF-RWY-005",
+        "OBS-LOG-002",
+        "SPEC-160-22.4",
+        "SPEC-160-22.3",
+        "SPEC-160-59-74"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Both Worker hosts on a real ephemeral socket with a report double and worker doubles; a port held by another listener; a child process of the shutdown fixture for the 15 s shutdown deadline; synthetic data only",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "readiness_check_throws",
+        "tick_rejects",
+        "listen_port_in_use",
+        "dependency_close_rejects",
+        "shutdown_ignores_cancellation"
+      ],
+      "expected_http": [
+        200,
+        503
+      ],
+      "expected_domain_postconditions": [
+        "A readiness check that throws is READINESS_EXCEPTION once per evaluation and the answer is 503 unavailable; liveness reports nothing",
+        "A tick that rejects is TICK_FAILED once; a port in use is HEALTH_SERVER_FAILED once; a dependency close that rejects is SHUTDOWN_FAILED once per shutdown (also when the worker stop rejects too) and the stop rejects; a clean shutdown reports nothing",
+        "A shutdown that ignores cancellation reports SHUTDOWN_TIMEOUT once with an elapsed time of at least the 15 s deadline and the process exits 1; a cooperative shutdown reports nothing and exits 0; the shutdown and drain behavior itself is unchanged",
+        "A report is a fixed kind (and a duration) only: no Error, no message, and nothing that is a security.fail_closed.triggered equivalent"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "worker.host.failed",
+        "reliability.timeout.occurred",
+        "health.readiness.failed"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
     }
   ]
 }

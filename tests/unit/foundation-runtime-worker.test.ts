@@ -11,6 +11,9 @@ it("TC-FOUNDATION-RUNTIME-003 drains in-flight work and stops new batches [INF-R
   let shutdown: AbortSignal | undefined;
   const worker = createWorker({ now: () => new Date(0) }, [
     {
+      // SPEC-160 v2.8.0 OBS-REC-010 2 (a revision of this case's job type, not of its assertions): a job names its
+      // section 9.1 internal key.
+      operationId: "RECON.REFUND",
       cadenceMs: 15_000,
       run: async (signal) => {
         shutdown = signal;
@@ -115,6 +118,9 @@ it("TC-FOUNDATION-RUNTIME-014 lock contention does not invoke handler [INF-WRK-0
     15_000,
     batch,
   );
-  await job.run(new AbortController().signal);
+  // OBS-REC-010 2: the host passes the execution id of the run as the second argument.
+  await job.run(new AbortController().signal, {
+    operationExecutionId: "00000000-0000-4000-8000-0000000010c1",
+  });
   expect(batch).not.toHaveBeenCalled();
 });
