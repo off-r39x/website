@@ -68,7 +68,7 @@ describe("TC-API-004-304 releaseRouteRegistry with the Cart (plan D-6)", () => {
     expect(() => assertRouteRegistry(registry)).not.toThrow();
   });
 
-  it("TC-API-004-304 the purchase Operations are ELG, ENTRY and CART only; no Goods, Karaoke, Checkout or Order Operation is registered (UCR-RELSCOPE-001)", () => {
+  it("TC-API-004-304 the purchase Operations are ELG, ENTRY and CART only; no Goods, Karaoke or Checkout Operation and no Order list or cancel Operation is registered (UCR-RELSCOPE-001)", () => {
     expect(purchaseOperations(both())).toEqual([
       "API-PUR-CART-001",
       "API-PUR-ELG-001",
@@ -81,7 +81,6 @@ describe("TC-API-004-304 releaseRouteRegistry with the Cart (plan D-6)", () => {
       "API-CHK-001",
       "API-ORD-001",
       "API-ORD-002",
-      "API-ORD-003",
     ])
       expect(ids, forbidden).not.toContain(forbidden);
     expect(
