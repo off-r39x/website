@@ -6,6 +6,7 @@ import {
   bearer,
   confirmedRow,
   createRecordingOwnerOrderStore,
+  LETTERED_ORDER_REF,
   MISSING_ORDER_REF,
   ORDER_REF,
   orderPath,
@@ -135,9 +136,15 @@ describe("TC-SEC-API-029-201 (a) every response of API-ORD-003 carries the two p
   });
 
   it("TC-SEC-API-029-201 a request with a query, an upper-case reference and a 200 repeated are the same", async () => {
-    const r = ownerOrderRig();
+    expect(LETTERED_ORDER_REF.toUpperCase()).not.toBe(LETTERED_ORDER_REF);
+    const r = ownerOrderRig({
+      store: createRecordingOwnerOrderStore([
+        storedConfirmed(),
+        { ...storedConfirmed(), order: confirmedRow({ orderRef: LETTERED_ORDER_REF }) },
+      ]),
+    });
     for (const [reference, query] of [
-      [ORDER_REF.toUpperCase(), ""],
+      [LETTERED_ORDER_REF.toUpperCase(), ""],
       [ORDER_REF, "?session_id=cs_test_synthetic&foo=1"],
     ] as const) {
       const res = await r.get(reference, query);
@@ -195,7 +202,10 @@ describe("TC-SEC-API-029-201 (c) the route registry (API-RLC-001, DEV-RLM-005, S
       classId: "self_read",
       operationId: "API-ORD-003",
     });
-    expect(classifyRequest("GET", `/api/v1/self/orders/${ORDER_REF.toUpperCase()}`)).toEqual({
+    expect(LETTERED_ORDER_REF.toUpperCase()).not.toBe(LETTERED_ORDER_REF);
+    expect(
+      classifyRequest("GET", `/api/v1/self/orders/${LETTERED_ORDER_REF.toUpperCase()}`),
+    ).toEqual({
       classId: "self_read",
       operationId: "API-ORD-003",
     });

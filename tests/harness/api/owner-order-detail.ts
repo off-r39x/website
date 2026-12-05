@@ -36,6 +36,8 @@ export const ref = (n: number): string =>
 export const orderPath = (orderRef: string, query = ""): string =>
   `/api/v1/self/orders/${orderRef}${query}`;
 export const ORDER_REF = ref(0x501);
+/** A reference with hex letters, so that `toUpperCase()` changes it (ORDER_REF has none). */
+export const LETTERED_ORDER_REF = ref(0x5ab);
 export const MISSING_ORDER_REF = ref(0x5ff);
 export const OTHER_PROFILE_MARKER = ref(0x99);
 export const ENTRY_TARGET_REF = ref(0x511);

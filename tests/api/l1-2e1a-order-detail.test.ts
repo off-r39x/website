@@ -7,6 +7,7 @@ import {
   ENTRY_TARGET_REF,
   errorOf,
   GOODS_ITEM_REF,
+  LETTERED_ORDER_REF,
   MISSING_ORDER_REF,
   ORDER_REF,
   orderPath,
@@ -75,11 +76,16 @@ describe("TC-API-003-205 GET /api/v1/self/orders/{order_ref} success (API-ORD-00
   });
 
   it("TC-API-003-205 an upper-case reference reads the same Order: the store gets the lower-case reference and the body shows it in lower case", async () => {
-    const r = ownerOrderRig();
-    const res = await r.get(UPPER(ORDER_REF));
+    const upper = UPPER(LETTERED_ORDER_REF);
+    expect(upper).not.toBe(LETTERED_ORDER_REF);
+    const r = rigWith({
+      ...storedConfirmed(),
+      order: confirmedRow({ orderRef: LETTERED_ORDER_REF }),
+    });
+    const res = await r.get(upper);
     expect(res.status).toBe(200);
-    expect((await res.json()).data.order_ref).toBe(ORDER_REF);
-    expect(r.store.calls).toEqual([{ profileRef: PROFILE_REF, orderRef: ORDER_REF }]);
+    expect((await res.json()).data.order_ref).toBe(LETTERED_ORDER_REF);
+    expect(r.store.calls).toEqual([{ profileRef: PROFILE_REF, orderRef: LETTERED_ORDER_REF }]);
   });
 
   it("TC-API-003-205 the selector is the verified Principal's Profile only: a Profile, owner or customer named in the query or a header changes nothing (DEV-API-005)", async () => {
