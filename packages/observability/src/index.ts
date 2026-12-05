@@ -425,6 +425,8 @@ export function createLogger(
         value.operation_id !== undefined &&
         FAIL_CLOSED_INTERNAL_KEYS.has(value.operation_id);
       if (value.event_name === FAIL_CLOSED_EVENT) {
+        // OBS-SEC-010 / OBS-SEC-011: both fields are always present (no fail-closed event without its control and key).
+        if (!value.control_category || !value.operation_id) throw new Error("Invalid log record");
         // OBS-SEC-011: a registered Operation ID (SPEC-110 / SPEC-120) or a section 9.1 internal key, never unknown or empty.
         if (
           value.operation_id &&
