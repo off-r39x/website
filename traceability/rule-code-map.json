@@ -8744,6 +8744,25 @@
         "TC-CON-001-021"
       ],
       "notes": "implementation mapping only: PR-L1-2e-2 epoch counted under the Order lock, dedupe key r150:<reason>:order:<order_ref>:epoch-<n>, details {\"target_refs\": [...]} fixed at creation; INSERT ... ON CONFLICT DO NOTHING then reselect (openOrderReleaseCounterCase)"
+    },
+    {
+      "rule_id": "OBS-GEN-002",
+      "code_paths": [
+        "packages/observability/src/log-correlation.ts",
+        "packages/db/src/observability.ts",
+        "packages/db/src/database.ts",
+        "apps/api/src/api/middleware/request-context.ts"
+      ],
+      "test_case_ids": [
+        "TC-OBS-GEN-002-001",
+        "TC-OBS-GEN-002-002",
+        "TC-OBS-GEN-002-003",
+        "TC-OBS-GEN-002-004",
+        "TC-OBS-GEN-002-005",
+        "TC-OBS-GEN-002-006",
+        "TC-OBS-GEN-002-007"
+      ],
+      "notes": "implementation mapping only (Issue #127): database log events of an HTTP request carry its request_id, operation_id and operation_execution_id (SPEC-160 sections 8, 9, 15) through an AsyncLocalStorage opened by the request context middleware; a transaction() retry keeps the execution (attempt_number tells attempts apart); the idle pool error takes none. Workers and the seed have no business database processing through logDatabase yet (synthetic evidence; not a whole-system G7 claim)"
     }
   ]
 }

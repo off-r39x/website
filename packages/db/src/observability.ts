@@ -1,11 +1,24 @@
 import { performance } from "node:perf_hooks";
-import type { LogEvent } from "@off-r39x/observability";
+import { currentLogCorrelation, type LogEvent } from "@off-r39x/observability";
 import type { Pool } from "pg";
 import { classifyDatabaseError } from "./errors.ts";
 
 export type DatabaseLogger = { log(event: LogEvent): void };
-/** Observability failures must never alter database outcomes or cleanup. */
+/**
+ * Observability failures must never alter database outcomes or cleanup. The event takes the request_id,
+ * operation_id and operation_execution_id of the processing it runs in (withLogCorrelation; SPEC-160 §8, §9, §15,
+ * OBS-GEN-002), so an HTTP 503 can be matched with the database failure behind it. A value the event sets itself
+ * wins. Outside every context (a worker without one, the seed, startup) nothing is added.
+ */
 export function logDatabase(logger: DatabaseLogger | undefined, event: LogEvent): void {
+  if (!logger) return;
+  logDatabaseUncorrelated(logger, { ...currentLogCorrelation(), ...event });
+}
+/**
+ * For an event that does not belong to the processing it happens to run in: the idle pool error fires in the async
+ * context of whatever opened the socket, which may be an earlier, unrelated request.
+ */
+export function logDatabaseUncorrelated(logger: DatabaseLogger | undefined, event: LogEvent): void {
   try {
     logger?.log(event);
   } catch {
