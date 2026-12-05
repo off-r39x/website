@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-160
 title: Observability and Audit Log
-version: 2.8.0
+version: 2.9.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -267,7 +267,8 @@ READINESS.SECURITY_CONFIGURATION
 - 型: UUIDv4
 - 各server operation / worker item / reconciliation item開始時に生成
 - 同一HTTP request内でも複数independent operationがあれば別ID
-- retry attemptごとに新しいexecution ID
+- retry attemptごとに新しいexecution ID。Clientの再送・replay（新しいHTTP requestとして新しいoperationを開始する）、worker item・reconciliation itemの再実行は、新しい実行として始まるため新しいexecution IDを持つ
+- ただし、1つのoperationの中で `SPEC-150` `REL-DB-001` の自動transaction retry（`40001`、`40P01`、`55P03`）を行う場合は、全てのattemptで同じ `operation_execution_id` を使い、attemptは `attempt_number`（§15）で区別する。このretryは新しい実行ではない
 - Business Causeはretryで維持
 
 **OBS-COR-003:** `operation_execution_id` をretry authorityにしない。
@@ -2197,6 +2198,7 @@ Implementation MUST satisfy all of the following.
 72. A purchase start Operation other than `API-PUR-ELG-001` whose Transaction A result is an Order (created, replay or convergence on an existing Order) attempts to emit exactly one `payment.order.purchase_started` per request after Transaction A commits (or ends without a write) and before any later step, with `target_type=ORDER`, the Order Public Reference, `business_cause_ref` = the Order's `purchase_cause_key`, the request's `request_id` / `operation_id` / `operation_execution_id`, the resolved actor, `is_retry=false` and `purchase_start_outcome` (`CREATED` / `REPLAY` / `CONVERGED`) decided from that request's Transaction A result (`OBS-PAY-006`〜`OBS-PAY-009`); `purchase_start_outcome` appears on no other event; it emits none for any other result (including a Cart `item_failures` rejection), carries no Checkout Attempt, Session ID, Checkout URL, item, quantity, amount, Idempotency-Key value, key digest or request digest, and a failure to write it changes neither the response nor the Checkout start.
 73. Every `security.fail_closed.triggered` carries exactly one `control_category` from §22.2, assigned by `OBS-SEC-010`, and `r39x_security_fail_closed_total` uses the same value as its `control` label. Its `operation_id` and the metric's `operation` label are the same Operation ID or §9.1 internal key, assigned by `OBS-SEC-011`. Signature and timestamp rejections follow the §30.1 aggregation while the metric still counts every rejection (`OBS-SEC-012`).
 74. A `security.fail_closed.triggered` for a request to the `SPEC-110` §23.1 `/auth/*` routes uses `HTTP.UNMATCHED_ROUTE` as its `operation_id` and as the `operation` label of `r39x_security_fail_closed_total` (§9.1, `OBS-SEC-011`); no other event uses that value for these requests (`ratelimit.decision.completed` still omits `operation_id` under §24.1); a missing Identity in the restricted view is `email_verification` (§22.2). Each readiness evaluation records every failing item exactly once by the §22.3 classification: security items as `security.fail_closed.triggered` with `security_configuration`, rate limit store connection / script failures with `rate_limit`, both under `READINESS.SECURITY_CONFIGURATION`; DB unavailability as `db.availability.failed`; every other item as `health.readiness.failed` without `operation_id`; the item is a fixed `READINESS_*` `error_code`, except that an unexpected exception of the readiness check that cannot be attributed to an item is recorded as `health.readiness.failed` with `error_code=UNEXPECTED_INTERNAL_ERROR` (`OBS-SEC-013`). Worker host failures outside item processing emit `worker.host.failed` with one of the §22.4 `error_code` values; a `JOB_FAILED` carries the job's `operation_id` and the `operation_execution_id` that the host generated when that job execution started and that the job's run-level events also carry; a shutdown deadline overrun emits `reliability.timeout.occurred` (`OBS-REC-010`). Stripe Checkout Session and Refund lookups emit `payment.checkout.provider_call` / `refund.provider_call` once per call, including success (`OBS-PAY-010`). None of these Worker host or lookup failures emits `security.fail_closed.triggered`.
+75. Every attempt of a `SPEC-150` `REL-DB-001` automatic transaction retry within one operation carries the same `operation_execution_id` and is distinguished by `attempt_number`; a Client resend or replay and a re-execution of a worker item or reconciliation item start a new execution with a new `operation_execution_id` (§9.2).
 
 ---
 
@@ -2214,6 +2216,17 @@ Implementation MUST satisfy all of the following.
 - `UCR-130-001〜004/006`、`UCR-150-001〜002` はCanonical化済みであり、`UCR-130-005` のみ未反映として存在しないoperationを発明していない。
 
 Canonical化済みのRecovery command（`API-ADM-REC-003〜007`）は、本書の `OBS-AUD-011`、`OBS-AUD-012`、`OBS-REC-*`、Correlation、Metric、Alert contractをそのexact Operation IDへ適用する。SPEC-160側でgeneric Recovery APIを追加しない。
+
+### UCR-160-005 — INCORPORATED（v2.9.0）
+
+- 対象: SPEC-160（§9.2、§59）、SPEC-200（`ACC-OBS-003`）
+- 現在の仕様（改訂前）: §9.2 は `operation_execution_id` を「各server operation / worker item / reconciliation item開始時に生成」し、「retry attemptごとに新しいexecution ID」としていた。`SPEC-200` `ACC-OBS-003` は「retryごとに別executionを識別」としていた。どちらも、Clientの再送・replay、worker item・reconciliation itemの再実行、1つのoperationの中の `SPEC-150` `REL-DB-001` の自動transaction retry（`40001`、`40P01`、`55P03`）を区別していなかった。一方、§25.1 は `operation_execution_id` を「当該要求のoperationのもの」とし、`is_retry` をTransaction Aの内部retryの後のCOMMITでも `false` とする。`OBS-PAY-008` は `payment.order.purchase_started` と `http.request.completed` を `request_id` / `operation_execution_id` で結合し、§22.1 は3つのIDを「Caseを記録したoperationのもの」とする。これらは、1つのrequestのoperationにexecutionが1つだけあることを前提にしていた。
+- 要求する変更（決定）: (1) §9.2 で、Clientの再送・replayとworker item・reconciliation itemの再実行は新しい実行として新しいexecution IDを持つと明記する。(2) 1つのoperationの中の `REL-DB-001` の自動transaction retryでは、全てのattemptで同じ `operation_execution_id` を使い、attemptは `attempt_number`（§15）で区別すると明記する。(3) `ACC-OBS-003` を同じ範囲に揃える。(4) 1つのoperationの中のそのほかの自動retry（Providerの呼出しなど）の扱いは変えない。必要になったら別のUCRで決める。
+- 理由: プロジェクト所有者の明示的指示（2026-12-06、`SPEC-000 §8` の1）。Issue #127 で、DB層のlog eventに当該requestの `request_id`、`operation_id`、`operation_execution_id` を付けた。`transaction()` は `REL-DB-001` の自動retryを1つのoperationの中で行い、retry後の結果（`201` や `503`）は当該requestの1件の `http.request.completed` に出る。attemptごとにexecution IDを変えると、前のattemptのDBのevent（`db.transaction.retry_scheduled` など）を `http.request.completed` や `payment.order.purchase_started` とexecution IDで結合できず、`OBS-PAY-008` の結合が成り立たない。attemptの区別は既存の `attempt_number` と `is_retry` で表せる。
+- 変更しない場合の影響: 本文が二通りに読め、attemptを通じて同じexecutionを使う実装が `ACC-OBS-003` に反すると判定されうる。反対の読みで実装すると §25.1 や `OBS-PAY-008` と食い違い、`http.request.completed` にどのattemptのIDを出すかも決まらない。
+- 影響を受ける可能性がある仕様書: `SPEC-200`（`ACC-OBS-003` を改訂する。v3.5.0）、`SPEC-150`（`REL-DB-001` と §11 は、retryの対象と方式を変えないため改訂しない）、`SPEC-170`（`ACC-OBS-003` と `OBS-COR-003` を参照するTest Caseはない。Test Caseは実装PRで追加する）
+- 反映: 本改訂（v2.9.0）で §9.2 と §59 の75を変更・追加し、`SPEC-200`（v3.5.0）の `ACC-OBS-003` を改訂した。§15、§23、§25.1、`OBS-COR-003` は変更しない。新しい項目、event、Rule ID、metricは追加しない。
+- 検討した別案: (1) attemptごとに新しいexecution IDを作り、`http.request.completed` には最後のattemptのIDを出す。前のattemptのDBのeventをresponseに結合できず、§25.1 の「当該要求のoperationのもの」とも合わないため採らなかった。(2) attempt用の別のID項目（例: `attempt_execution_id`）を足す。§49 のallowlistに項目が増えるが、`attempt_number` で足りるため採らなかった。
 
 ### UCR-160-004 — INCORPORATED（v2.8.0）
 

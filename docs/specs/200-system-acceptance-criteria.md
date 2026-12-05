@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-200
 title: System Acceptance Criteria
-version: 3.4.0
+version: 3.5.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -847,7 +847,7 @@ SPEC-200はretry count、backoff、jitter、timeout、reconciliation cadence、c
 
 **ACC-OBS-002:** request / Operation / Business Cause / target Public Reference / Provider Reference / Consistency Review / Recovery Execution IDの該当correlationをincident investigationで辿れる。
 
-**ACC-OBS-003:** Operation Execution IDはretryごとに別executionを識別し、Business Causeと混同しない。
+**ACC-OBS-003:** Operation Execution IDはretry attemptごとに別executionを識別し（1つのoperationの中の `SPEC-150` `REL-DB-001` の自動transaction retryは、同じexecutionの `attempt_number` で区別する。`SPEC-160` §9.2）、Business Causeと混同しない。
 
 **ACC-OBS-004:** replay可能key / sensitive correlationはraw値で記録せずCurrent HMAC fingerprint contractを使用し、Production / nonproduction key separationを維持する。
 
