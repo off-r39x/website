@@ -5,7 +5,11 @@
 // unavailable); two concurrent requests keep their own IDs. The DB-backed counterpart is
 // tests/db/obs-gen-002-db-log-correlation.test.ts. Written before the code: the cases fail until the implementation
 // commit. Synthetic values only.
+import { Hono } from "hono";
 import { describe, expect, it } from "vitest";
+import type { ApiEnvironment } from "../../apps/api/src/api/app.ts";
+import { requestContextMiddleware } from "../../apps/api/src/api/middleware/request-context.ts";
+import { createRateLimitStageOne } from "../../apps/api/src/api/rate-limit.ts";
 import { createLogger } from "../../packages/observability/src/index.ts";
 import {
   created,
@@ -15,6 +19,7 @@ import {
   purchaseStartRig,
   type RecordingEntryPurchaseStore,
 } from "../harness/api/purchase-start-rig.ts";
+import { createTestRateLimit, peer } from "../harness/rate-limit/api.ts";
 
 type Event = Record<string, unknown>;
 const BODY = { offering_ref: ENTRY_REF, quantity: 2 };
@@ -104,5 +109,52 @@ describe("TC-OBS-GEN-002-003 a database event logged while API-PUR-ENTRY-001 run
       for (const event of own)
         for (const key of IDS) expect(event[key], key).toBe(completions[index]?.[key]);
     }
+  });
+
+  it("the Operation decided by rate limit Stage 1 after the context opened (no early classification) is still on the database event: the context is read at log time", async () => {
+    const logDatabase = await logDatabaseOf();
+    const records: Record<string, unknown>[] = [];
+    const logger = createLogger(
+      { service: "API", environment: "test", actor_type: "GUEST" },
+      (line) => {
+        records.push(JSON.parse(line) as Record<string, unknown>);
+      },
+    );
+    const events: Event[] = [];
+    const app = new Hono<ApiEnvironment>();
+    app.use("*", requestContextMiddleware({ logger }));
+    app.use(
+      "*",
+      createRateLimitStageOne({
+        rateLimit: createTestRateLimit().rateLimit,
+        classify: (_method, path) =>
+          path.startsWith("/buy")
+            ? { classId: "purchase_checkout", operationId: "API-PUR-ENTRY-001" }
+            : undefined,
+      }),
+    );
+    app.get("/buy/ok", (c) => {
+      logDatabase(
+        { log: (event: Event) => events.push(event) },
+        {
+          event_name: "db.transaction.completed",
+          level: "INFO",
+          result: "SUCCESS",
+          failure_class: "SUCCESS",
+          is_retry: false,
+          attempt_number: 1,
+          query_name: "entry_purchase.start",
+          duration_ms: 0,
+        },
+      );
+      return c.json({ ok: true });
+    });
+    const res = await app.request("/buy/ok", {}, peer());
+    expect(res.status).toBe(200);
+    const completion = completionOf(records);
+    expect(completion?.operation_id).toBe("API-PUR-ENTRY-001");
+    expect(events).toHaveLength(1);
+    for (const key of IDS) expect(events[0]?.[key], key).toBe(completion?.[key]);
+    expect(events[0]?.request_id).toBe(res.headers.get("X-Request-Id"));
   });
 });

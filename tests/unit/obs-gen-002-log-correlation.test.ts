@@ -192,6 +192,24 @@ describe("TC-OBS-GEN-002-002 logDatabase adds the correlation to every database 
     expect(events).toEqual([{ ...dbEvent, ...full, ...own }]);
   });
 
+  it("an event that sets operation_id or operation_execution_id itself keeps its own operation and takes only request_id from the context (the operation and its execution are one pair)", async () => {
+    const { run } = await store();
+    const { logDatabase } = await database();
+    const events: Event[] = [];
+    const logger = { log: (event: Event) => events.push(event) };
+    run(
+      () => ({ ...full }),
+      () => {
+        logDatabase(logger, { ...dbEvent, operation_id: "READINESS.SECURITY_CONFIGURATION" });
+        logDatabase(logger, { ...dbEvent, operation_execution_id: OTHER_EXECUTION });
+      },
+    );
+    expect(events).toEqual([
+      { ...dbEvent, request_id: REQUEST, operation_id: "READINESS.SECURITY_CONFIGURATION" },
+      { ...dbEvent, request_id: REQUEST, operation_execution_id: OTHER_EXECUTION },
+    ]);
+  });
+
   it("the uncorrelated path adds nothing even inside a context", async () => {
     const { run } = await store();
     const { logDatabaseUncorrelated } = await database();

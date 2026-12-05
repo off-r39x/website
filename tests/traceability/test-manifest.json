@@ -42304,13 +42304,13 @@
     },
     {
       "test_case_id": "TC-OBS-GEN-002-003",
-      "level": "Integration",
+      "level": "API",
       "suite": "api",
       "upstream_rule_ids": ["OBS-GEN-002", "SPEC-160-8", "SPEC-160-9", "SPEC-160-15"],
       "system_invariant_ids": [],
       "api_operation_ids": ["API-PUR-ENTRY-001"],
       "db_constraint_names": [],
-      "preconditions": "createApp through purchaseStartRig (recording doubles, no database); the Entry purchase store double logs two database events through logDatabase (one before and one after an await) and answers created or unavailable; synthetic data only",
+      "preconditions": "createApp through purchaseStartRig (recording doubles, no database); the Entry purchase store double logs two database events through logDatabase (one before and one after an await) and answers created or unavailable; and a Hono rig of requestContextMiddleware without a classifier followed by createRateLimitStageOne (the in-memory rate limit), so the Operation is decided after the correlation context opens; synthetic data only",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -42321,7 +42321,8 @@
       "expected_provider_postconditions": [],
       "expected_observability": [
         "Every database event has request_id equal to the response's X-Request-Id and request_id, operation_id (API-PUR-ENTRY-001) and operation_execution_id equal to http.request.completed, and is a valid log record",
-        "Two concurrent requests: each database event carries the IDs of its own request only"
+        "Two concurrent requests: each database event carries the IDs of its own request only",
+        "When the Operation is decided by rate limit Stage 1 after the context opened, the database event logged by the handler still carries the operation_id and operation_execution_id of http.request.completed (the context is read at log time)"
       ],
       "sensitivity_class": "synthetic",
       "critical": false
