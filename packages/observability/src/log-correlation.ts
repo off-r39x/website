@@ -28,6 +28,10 @@ const storage = new AsyncLocalStorage<LogCorrelationProvider>();
  * opens one per HTTP request (request context middleware). A worker job or item, and a reconciliation item, open one
  * at their start with their §9.1 internal key and the execution's UUIDv4 and no request_id (§8, §9.2, §22.4 item 2).
  * A nested call replaces the outer correlation inside it.
+ *
+ * Only inside one server operation of an HTTP request do the attempts of a REL-DB-001 automatic transaction retry
+ * share the execution (§9.2, UCR-160-005). In a worker item, a reconciliation item or the initial data seed, each such
+ * attempt is a new execution, so the context must give each attempt its own execution ID rather than one for the item.
  */
 export function withLogCorrelation<T>(provider: LogCorrelationProvider, fn: () => T): T {
   return storage.run(provider, fn);
