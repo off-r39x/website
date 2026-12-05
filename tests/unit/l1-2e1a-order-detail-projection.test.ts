@@ -207,10 +207,17 @@ describe("TC-API-003-206 the response schema is strict and every key is required
   });
 
   it("TC-API-003-206 an order_ref or a target_ref in upper case, a ticket ref that is not a UUID and a nil UUID are refused", () => {
-    expect(parses(body("CONFIRMED", { order_ref: ORDER_REF.toUpperCase() }))).toBe(false);
+    // The refs carry hexadecimal letters so that toUpperCase() really changes them.
+    const lettered = ref(0x5ab);
+    expect(lettered.toUpperCase()).not.toBe(lettered);
+    expect(parses(body("CONFIRMED", { order_ref: lettered }))).toBe(true);
+    expect(parses(body("CONFIRMED", { order_ref: lettered.toUpperCase() }))).toBe(false);
     expect(parses(body("CONFIRMED", { order_ref: "not-a-uuid" }))).toBe(false);
+    const letteredTarget = ref(0x5bc);
+    expect(letteredTarget.toUpperCase()).not.toBe(letteredTarget);
+    expect(parses(body("CONFIRMED", { items: [line({ target_ref: letteredTarget })] }))).toBe(true);
     expect(
-      parses(body("CONFIRMED", { items: [line({ target_ref: ref(0x511).toUpperCase() })] })),
+      parses(body("CONFIRMED", { items: [line({ target_ref: letteredTarget.toUpperCase() })] })),
     ).toBe(false);
     expect(
       parses(
@@ -273,6 +280,7 @@ describe("TC-API-003-206 the response schema is strict and every key is required
 
   it("TC-API-003-206 a Receipt URL must be an absolute https: URL (Q14(c)-A): http:, a relative path, a bare string and another scheme are refused", () => {
     expect(parses(body("CONFIRMED", { receipt: { url: URL_OK } }))).toBe(true);
+    expect(parses(body("CONFIRMED", { receipt: { url: `${URL_OK}?s=ap` } }))).toBe(true);
     for (const url of [
       "http://receipt.example.test/r/synthetic-order-501",
       "/r/synthetic-order-501",

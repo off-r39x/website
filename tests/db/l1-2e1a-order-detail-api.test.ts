@@ -160,10 +160,18 @@ type Data = {
 const dataOf = async (res: Response): Promise<Data> => ((await res.json()) as { data: Data }).data;
 const errorOf = async (res: Response) =>
   ((await res.json()) as { error: { code: string; retryable: boolean; details: unknown } }).error;
+// Drops what is per request: meta, and the error's request_id (respond.ts puts it in the error body too).
 const withoutMeta = async (res: Response) => {
   const { meta: _meta, ...rest } = (await res.json()) as Record<string, unknown>;
+  const error = rest.error as Record<string, unknown> | undefined;
+  if (error !== undefined) {
+    const { request_id: _requestId, ...errorRest } = error;
+    return { ...rest, error: errorRest };
+  }
   return rest;
 };
+const errorRequestId = async (res: Response) =>
+  ((await res.json()) as { error: { request_id?: unknown } }).error.request_id;
 
 const NOW = "2026-12-01T00:00:00.000Z";
 const at = (minutes: number) => new Date(Date.parse(NOW) + minutes * 60_000).toISOString();
@@ -221,6 +229,8 @@ describe("TC-API-003-201 the owner lookup is part of the read (API-ORD-003, DB-S
     const foreign = await appFor(a).get(x.ref);
     const missing = await appFor(a).get(randomUUID());
     expect([foreign.status, missing.status]).toEqual([404, 404]);
+    expect(typeof (await errorRequestId(foreign.clone()))).toBe("string");
+    expect(typeof (await errorRequestId(missing.clone()))).toBe("string");
     const foreignBody = await withoutMeta(foreign.clone());
     expect(await withoutMeta(missing.clone())).toEqual(foreignBody);
     expect((await errorOf(foreign.clone())).code).toBe("RESOURCE_NOT_FOUND");
@@ -457,6 +467,14 @@ describe("TC-API-003-204 the lines, the Receipt and the entitlements of an Order
       { attemptNo: 1, completedAt: at(1), receiptUrl: RECEIPT("one-completed"), active: true },
     ]);
     expect(data.receipt).toEqual({ url: RECEIPT("one-completed") });
+  });
+
+  it("TC-API-003-204 receipt (i) an absolute https: URL that carries a query is returned as stored, never nulled (Q14(c)-A)", async () => {
+    const stored = `${RECEIPT("with-query")}?s=ap`;
+    const data = await receiptOf([
+      { attemptNo: 1, completedAt: at(1), receiptUrl: stored, active: true },
+    ]);
+    expect(data.receipt).toEqual({ url: stored });
   });
 
   it("TC-API-003-204 receipt (ii) a Binding that has not completed (payment_completed_at NULL) gives null even when a URL is stored", async () => {

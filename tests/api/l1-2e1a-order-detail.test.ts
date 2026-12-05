@@ -37,10 +37,18 @@ const stored = (overrides: Partial<StoredOrder> = {}): StoredOrder => ({
 });
 const rigWith = (...orders: StoredOrder[]) =>
   ownerOrderRig({ store: createRecordingOwnerOrderStore(orders) });
+// Drops what is per request: meta, and the error's request_id (respond.ts puts it in the error body too).
 const withoutMeta = async (res: Response) => {
   const { meta: _meta, ...rest } = (await res.json()) as Record<string, unknown>;
+  const error = rest.error as Record<string, unknown> | undefined;
+  if (error !== undefined) {
+    const { request_id: _requestId, ...errorRest } = error;
+    return { ...rest, error: errorRest };
+  }
   return rest;
 };
+const errorRequestId = async (res: Response) =>
+  ((await res.json()) as { error: { request_id?: unknown } }).error.request_id;
 
 describe("TC-API-003-205 GET /api/v1/self/orders/{order_ref} success (API-ORD-003, SPEC-110 §31)", () => {
   it("TC-API-003-205 returns { data, meta: { request_id } } in the §31 shape, with X-Request-Id equal to meta.request_id, and reads the store once for the verified Profile and the lower-case reference", async () => {
@@ -92,6 +100,8 @@ describe("TC-API-003-205 GET /api/v1/self/orders/{order_ref} success (API-ORD-00
     const foreign = await r.get(ORDER_REF);
     const missing = await r.get(MISSING_ORDER_REF);
     expect([foreign.status, missing.status]).toEqual([404, 404]);
+    expect(typeof (await errorRequestId(foreign.clone()))).toBe("string");
+    expect(typeof (await errorRequestId(missing.clone()))).toBe("string");
     const foreignText = JSON.stringify(await withoutMeta(foreign.clone()));
     expect(JSON.stringify(await withoutMeta(missing.clone()))).toBe(foreignText);
     expect((await errorOf(foreign)).code).toBe("RESOURCE_NOT_FOUND");
