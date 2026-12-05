@@ -1896,6 +1896,7 @@ Entry／Goodsの全購入開始経路（単品互換APIを含む）は、Profile
 | Karaoke Hold + Slot HELD + Order PREPARED | Profile `FOR UPDATE` → Slot `FOR UPDATE` | READ COMMITTED | partial active Hold unique; slot conditional update; Exclusion constraint |
 | Goods allocation + Order create | Profile `FOR UPDATE` → Inventory `FOR UPDATE` | READ COMMITTED | inventory CHECK; allocation unique |
 | Cart allocation + Order create（Entry-only／Goods-only／複合） | Profile → 全Offering昇順 → 全Inventory昇順 | READ COMMITTED | 全Item成立時だけOrder／明細／全HELD Allocation／Goods履行拡張を一括Commit。1件でも不成立ならcounterを含め全Rollback |
+| Checkout Attempt create / recovery（`SPEC-110` §29 手順4） | Order `FOR UPDATE` → 最新のAttempt `FOR UPDATE` | READ COMMITTED | 同じOrderの並行要求はOrderのrow lockで直列化し、`UNIQUE(order_id, attempt_no)` は最後の防御とする。起点から60秒以内の `PENDING` を見た要求はProviderを呼ばず何も変えない（`SPEC-150` `REL-PAY-013`） |
 | Checkout Binding + Order AWAITING_PAYMENT | Order `FOR UPDATE` → Attempt `FOR UPDATE`; KaraokeはHold/Slotもlock | READ COMMITTED | active binding partial unique; 30m generated deadline; exact Karaoke time predicate |
 | Entry Business Confirmation | Order → Allocation → Offering locks | READ COMMITTED | ticket `(item, ordinal)` unique; allocation conditional commit; all rollback on failure |
 | Karaoke Business Confirmation | Order → Hold → Slot locks | READ COMMITTED | Reservation item/slot unique; Ticket reservation unique |
@@ -2424,7 +2425,7 @@ Retry count、backoff、reconciliation、Review Case解消Runbookを定義する
 | UCR-030-002 | INCORPORATED | §13.5 `DB-SEED-003` の販売設定の `currency` の検証（入力の販売設定が1種類、作成する販売設定と当該Eventの既存の販売設定が同じ）、`SPEC-030` `BR-SAL-009`、`SPEC-180 §45.3` |
 | UCR-030-003 | INCORPORATED | §40、§47、§48（支払前のOrder終端でGoods Order Itemを `PENDING_PAYMENT -> CANCELED`）。要求と理由は `SPEC-030` §28 |
 | UCR-150-006 | INCORPORATED | §19、§40、§43、§48（解放の前のcounterの確認と、Caseの対象・`details`。列・CHECK・indexは変えない）。要求と理由は `SPEC-150` §67 |
-| UCR-150-007 | INCORPORATED | §20（`provider_request_started_at` を記録する時点と、`NULL` の意味。列・CHECKは変えない）。要求と理由は `SPEC-150` §67 |
+| UCR-150-007 | INCORPORATED | §20（`provider_request_started_at` を記録する時点と、`NULL` の意味。列・CHECKは変えない）、§48（Attemptの作成・回復のlockの順。Pull Request #137 のレビュー）。要求と理由は `SPEC-150` §67 |
 | UCR-070-001 | INCORPORATED | §32（Karaokeの `expires_at <= slot.usage_end`。列・CHECK・generated columnの式は変えない）。要求と理由は `SPEC-070` §55 |
 | UCR-110-020 | INCORPORATED | §43.1 `DB-IDM-002`、§48（`API-ORD-002` でProvider操作の前に記録を確定するtransactionの位置。列・CHECK・indexは変えない）。要求と理由は `SPEC-110` §66 |
 

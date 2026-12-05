@@ -922,6 +922,7 @@ Entry / Karaoke / Goodsそれぞれで次をTestする。
 - Payment Deadlineの後、Stripeの `expires_at` より前にStripeが受け付けた支払を期限内として扱い、Hold / Allocationが保持されていれば通常確定する（`REVIEW_REQUIRED` にしない。`SPEC-070` `PAY-CHK-007`・`PAY-CFM-009`）
 - Payment Deadlineの後でも、Sessionから今後支払が成立しないこと（失効済み、または失効の操作の確認）を確かめるまで、Orderを `EXPIRED` にせずAllocation / Holdを解放しない（`SPEC-070` `PAY-FLR-003`、`SPEC-150` `REL-PAY-008`）
 - 同一Attemptの `FAILED` の後の新しいCheckout Attemptは、各明細の販売期間の境界（開始時刻を含み終了時刻を含まない）と販売制御だけで可否が決まり、capacity・在庫・Purchase Limitで当該Order自身の確保を数え込まない。不成立ならAttemptを作らずOrderは `PREPARED` のまま（`SPEC-070` `PAY-CHK-010`、`UCR-070-002`）
+- 同じOrderの `API-CHK-001` の並行要求（同じkey・別のkey）: 最初の要求が起点を記録してStripeを呼んでいる間（起点から60秒以内の `PENDING`）に来た要求は、Providerを呼ばず、Attempt・Orderを変えず、新しいAttempt・keyを作らずに `424 STRIPE_TEMPORARY_FAILURE` を返す。同じAttemptのProvider callは1要求だけが行う。race windowはbarrier / lock hookで作る（`SPEC-110` §29 手順4、`SPEC-150` `REL-PAY-013`、`TST-CON-001`）
 - Browser returnだけでは`CONFIRMED`にしない
 - duplicate success webhook
 - out-of-order webhook
@@ -1678,7 +1679,7 @@ Critical concurrency Testはbinary raceを毎CI run、hot contentionをnightly /
 |---|---|---|---|
 | `TC-CON-ENTRY-001` | same Entry capacity last unit | capacity内winnerのみ | held+committed<=capacity |
 | `TC-CON-ORDER-CFM-001` | same Order confirmation | 1 logical confirmation | 1 entitlement set / `CONFIRMED` |
-| `TC-CON-CHECKOUT-001` | same Checkout activation | 1 active binding | same Checkout/business cause |
+| `TC-CON-CHECKOUT-001` | same Checkout activation | 1 active binding。Provider call中（起点から60秒以内の `PENDING`）のAttemptを見た要求はProviderを呼ばない | same Checkout/business cause |
 | `TC-CON-KRK-HOLD-001` | same Karaoke Slot Hold | 1 Hold winner | Slot `HELD`, 1 active Hold |
 | `TC-CON-KRK-GEN-001` | overlapping Slot generation | exact reuse or one conflict loser | no overlap |
 | `TC-CON-ENTRY-CHK-001` | same Entry Ticket check-in | 1 consume | 1 immutable Check-in |
@@ -2111,7 +2112,7 @@ SPEC-170に準拠したTest implementationは、少なくとも次をすべて�
 - `UCR-030-003`: `INCORPORATED`（`SPEC-030` §16.3・§16.4・`BR-GDS-006`、`SPEC-100` §40・§47・§48、`SPEC-070` §27・`PAY-FLR-004`・`PAY-FLR-008`、`SPEC-040` §30.2、`SPEC-050` §18.11・§18.12、本書 `TC-API-004-003` のTest）
 - `UCR-110-019`〜`020`: `INCORPORATED`（`SPEC-110` §30 `API-ORD-002`、§18.1 `API-IDM-004`、§31 `API-ORD-001`・`API-ORD-003`、`SPEC-100` §43.1 `DB-IDM-002`・§48。Provider操作の前の記録による `409 IDEMPOTENCY_KEY_REUSED` と同時要求の直列化を含め、Test Case IDは実装のWork Planが §5 に従って割り当てる）
 - `UCR-070-001`〜`002`: `INCORPORATED`（`SPEC-070` §11・`PAY-CHK-007`・`PAY-CHK-010`、`SPEC-110` §29 手順9、`SPEC-090` §12.3、`SPEC-100` §32、本書 §32・§38のTest。Test Case IDは実装のWork Planが §5 に従って割り当てる）
-- `UCR-150-007`: `INCORPORATED`（`SPEC-150` `REL-PAY-013`・§21.2・§42、`SPEC-110` §29 手順4、本書 §50・§51のTest）
+- `UCR-150-007`: `INCORPORATED`（`SPEC-150` `REL-PAY-013`・§21.2・§42、`SPEC-110` §29 手順4、`SPEC-100` §48、本書 §32・§50・§51・§62のTest）
 - `UCR-150-006`: `INCORPORATED`（`SPEC-150` `REL-REC-018〜019`・§43、`SPEC-110` §30・§48.3.8、`SPEC-100` §19・§40・§43・§48、本書 `TC-API-004-003` のTest）
 - `UCR-140-002`: `INCORPORATED`（`SPEC-110` §21の405 / 415、`SPEC-140` `SEC-API-022`、§26のTest）
 - `UCR-140-003`: `INCORPORATED`（`SPEC-140` Part XIII / `SEC-API-030`、`SPEC-110` §21 / §24.1 / §56.1、`SPEC-150` §58.1、`SPEC-160` §24.1 / §42 / `OBS-ALT-041〜042`、`SPEC-180` §17.1〜§17.2 / §28.1〜§28.2、§47.1のTest）
