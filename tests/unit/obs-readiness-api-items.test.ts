@@ -35,6 +35,20 @@ vi.mock("@off-r39x/db", async (get) => {
     checkReadiness: vi.fn(async () => ({ ready: true, failures: [] })),
   };
 });
+// Test-only: makes the real logger refuse the readiness records (schema violation), to exercise emit's catch.
+const recordCorruption = vi.hoisted(() => ({ enabled: false, calls: 0 }));
+vi.mock("@off-r39x/observability", async (get) => {
+  const real = await get<typeof import("@off-r39x/observability")>();
+  return {
+    ...real,
+    readinessFailureRecord: (...args: Parameters<typeof real.readinessFailureRecord>) => {
+      const record = real.readinessFailureRecord(...args);
+      if (!recordCorruption.enabled) return record;
+      recordCorruption.calls += 1;
+      return { ...record, level: "NOT_A_LEVEL" } as unknown as typeof record;
+    },
+  };
+});
 vi.mock("../../apps/api/node_modules/@hono/node-server", async (get) => {
   const real = await get<typeof import("../../apps/api/node_modules/@hono/node-server")>();
   return {
@@ -55,6 +69,7 @@ beforeEach(() => {
   vi.mocked(checkReadiness).mockResolvedValue({ ready: true, failures: [] });
 });
 afterEach(() => {
+  recordCorruption.enabled = false;
   vi.mocked(serve).mockClear();
 });
 
@@ -222,21 +237,57 @@ describe("TC-OBS-SEC-013-003 API readiness items (OBS-SEC-013, INF-HLT-002, INF-
     }
   });
 
-  it("TC-OBS-SEC-013-003 (g) the verdict is the same without a logger sink: a failing log does not change readiness", async () => {
+  it("TC-OBS-SEC-013-003 (g) a logger that throws on an event does not change readiness: probeNow resolves, the verdict stays not ready and follows the recovery", async () => {
+    // The emit path runs (store fault + no Neon Auth configuration), and the real logger refuses every record
+    // (Invalid log record), so emit's try/catch is exercised. No production seam is added: the record builder is
+    // replaced at the module boundary.
+    recordCorruption.enabled = true;
     const lines: string[] = [];
-    const runtime = bootstrap(syntheticApiEnv({ NEON_AUTH_BASE_URL }), {
-      rateLimitStore: createMemoryStore(),
-      logSink: () => {
-        lines.push("sink called");
-        throw new Error("Synthetic sink failure");
+    const store = withFault(createMemoryStore());
+    store.inject("FP.RATELIMIT.STORE_UNAVAILABLE");
+    const runtime = bootstrap(syntheticApiEnv({}), {
+      rateLimitStore: store,
+      logSink: (line: string) => {
+        lines.push(line);
       },
     });
     try {
-      await runtime.readinessProbe.probeNow();
-      expect(runtime.readinessProbe.isReady()).toBe(true);
-      vi.mocked(checkReadiness).mockResolvedValue({ ready: false, failures: ["timezone"] });
+      recordCorruption.calls = 0;
+      await expect(runtime.readinessProbe.probeNow()).resolves.not.toThrow();
+      // The failing items reached the emit path and the logger refused them: nothing was written.
+      expect(recordCorruption.calls).toBeGreaterThanOrEqual(2);
+      expect(lines).toEqual([]);
+      expect(runtime.readinessProbe.isReady()).toBe(false);
+      // The store recovers; the Neon Auth configuration is still missing, so the verdict stays false until
+      // the database check and every item pass (here: the store alone is not enough).
+      store.inject(undefined);
       await runtime.readinessProbe.probeNow();
       expect(runtime.readinessProbe.isReady()).toBe(false);
+    } finally {
+      await runtime.close();
+    }
+  });
+
+  it("TC-OBS-SEC-013-003 (g2) with a throwing logger and a store fault only, probeNow resolves, isReady is false and becomes true when the fault is removed", async () => {
+    recordCorruption.enabled = true;
+    const lines: string[] = [];
+    const store = withFault(createMemoryStore());
+    store.inject("FP.RATELIMIT.STORE_UNAVAILABLE");
+    const runtime = bootstrap(syntheticApiEnv({ NEON_AUTH_BASE_URL }), {
+      rateLimitStore: store,
+      logSink: (line: string) => {
+        lines.push(line);
+      },
+    });
+    try {
+      recordCorruption.calls = 0;
+      await expect(runtime.readinessProbe.probeNow()).resolves.not.toThrow();
+      expect(recordCorruption.calls).toBeGreaterThanOrEqual(1);
+      expect(lines).toEqual([]);
+      expect(runtime.readinessProbe.isReady()).toBe(false);
+      store.inject(undefined);
+      await runtime.readinessProbe.probeNow();
+      expect(runtime.readinessProbe.isReady()).toBe(true);
     } finally {
       await runtime.close();
     }

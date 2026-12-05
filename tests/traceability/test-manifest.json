@@ -30955,7 +30955,7 @@
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [
-        "No readiness fail-closed event"
+        "No readiness failure event"
       ],
       "sensitivity_class": "synthetic",
       "critical": true
@@ -30969,7 +30969,9 @@
         "SPEC-170-22-9",
         "REL-DB-012",
         "INF-RBK-002",
-        "INF-DEP-005"
+        "INF-DEP-005",
+        "OBS-SEC-013",
+        "SPEC-160-22.3"
       ],
       "system_invariant_ids": [],
       "api_operation_ids": [],
@@ -31000,7 +31002,7 @@
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [
-        "Each fault emits security.fail_closed.triggered with query_name readiness.release_schema_contract"
+        "Each fault emits one health.readiness.failed (ERROR / FAILED, error_code READINESS_RELEASE_SCHEMA_CONTRACT, no query_name) per SPEC-160 section 22.3; no security.fail_closed.triggered"
       ],
       "sensitivity_class": "synthetic",
       "critical": true
@@ -31014,7 +31016,9 @@
         "SPEC-170-22-9",
         "REL-DB-012",
         "INF-RBK-002",
-        "INF-DEP-005"
+        "INF-DEP-005",
+        "OBS-SEC-013",
+        "SPEC-160-22.3"
       ],
       "system_invariant_ids": [],
       "api_operation_ids": [],
@@ -31039,7 +31043,7 @@
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [
-        "Each fault emits security.fail_closed.triggered with query_name readiness.migration_hash"
+        "Each fault emits one health.readiness.failed (ERROR / FAILED, error_code READINESS_MIGRATION_HASH, no query_name) per SPEC-160 section 22.3; no security.fail_closed.triggered"
       ],
       "sensitivity_class": "synthetic",
       "critical": true
@@ -31053,7 +31057,9 @@
         "SPEC-170-22-9",
         "REL-DB-012",
         "INF-RBK-002",
-        "INF-DEP-005"
+        "INF-DEP-005",
+        "OBS-SEC-013",
+        "SPEC-160-22.3"
       ],
       "system_invariant_ids": [],
       "api_operation_ids": [],
@@ -31077,7 +31083,7 @@
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [
-        "readiness.migration_hash and readiness.release_schema_contract are logged"
+        "health.readiness.failed is logged with error_code READINESS_MIGRATION_HASH for the shorter journal and with READINESS_RELEASE_SCHEMA_CONTRACT for the extra object (no query_name; SPEC-160 section 22.3)"
       ],
       "sensitivity_class": "synthetic",
       "critical": true
@@ -31121,7 +31127,9 @@
         "REL-DB-012",
         "INF-RBK-002",
         "INF-DEP-005",
-        "REL-DB-011"
+        "REL-DB-011",
+        "OBS-SEC-013",
+        "SPEC-160-22.3"
       ],
       "system_invariant_ids": [],
       "api_operation_ids": [],
@@ -31146,7 +31154,7 @@
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [
-        "Not Ready cases emit security.fail_closed.triggered with query_name readiness.release_schema_contract; the Ready case emits none"
+        "Not Ready cases emit health.readiness.failed with error_code READINESS_RELEASE_SCHEMA_CONTRACT (no query_name; SPEC-160 section 22.3); the Ready case emits no readiness failure event (security.fail_closed.triggered or health.readiness.failed)"
       ],
       "sensitivity_class": "synthetic",
       "critical": true
@@ -31161,7 +31169,9 @@
         "REL-DB-012",
         "INF-RBK-002",
         "INF-DEP-005",
-        "TST-DB-002"
+        "TST-DB-002",
+        "OBS-SEC-013",
+        "SPEC-160-22.3"
       ],
       "system_invariant_ids": [],
       "api_operation_ids": [],
@@ -31184,7 +31194,7 @@
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [
-        "The Not Ready case emits security.fail_closed.triggered with query_name readiness.release_schema_contract"
+        "The Not Ready case emits health.readiness.failed with error_code READINESS_RELEASE_SCHEMA_CONTRACT (no query_name; SPEC-160 section 22.3)"
       ],
       "sensitivity_class": "synthetic",
       "critical": true
@@ -31199,7 +31209,9 @@
         "REL-DB-012",
         "INF-RBK-002",
         "INF-DEP-005",
-        "REL-DB-011"
+        "REL-DB-011",
+        "OBS-SEC-013",
+        "SPEC-160-22.3"
       ],
       "system_invariant_ids": [],
       "api_operation_ids": [],
@@ -31223,7 +31235,7 @@
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [
-        "The beyond-budget case emits security.fail_closed.triggered with query_name readiness.release_schema_contract; the within-budget case emits none"
+        "The beyond-budget case emits health.readiness.failed with error_code READINESS_RELEASE_SCHEMA_CONTRACT (no query_name; SPEC-160 section 22.3); the within-budget case emits no readiness failure event (security.fail_closed.triggered or health.readiness.failed)"
       ],
       "sensitivity_class": "synthetic",
       "critical": true
@@ -32638,7 +32650,7 @@
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [
-        "No readiness fail-closed event"
+        "No readiness failure event"
       ],
       "sensitivity_class": "synthetic",
       "critical": true
@@ -33352,7 +33364,7 @@
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [
-        "No readiness fail-closed event"
+        "No readiness failure event"
       ],
       "sensitivity_class": "synthetic",
       "critical": true
@@ -33386,7 +33398,7 @@
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [
-        "No readiness fail-closed event"
+        "No readiness failure event"
       ],
       "sensitivity_class": "synthetic",
       "critical": true
@@ -33977,7 +33989,7 @@
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [
-        "No readiness fail-closed event"
+        "No readiness failure event"
       ],
       "sensitivity_class": "synthetic",
       "critical": true
@@ -34318,7 +34330,7 @@
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [
-        "No readiness fail-closed event"
+        "No readiness failure event"
       ],
       "sensitivity_class": "synthetic",
       "critical": true
@@ -35171,7 +35183,7 @@
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [
-        "No readiness fail-closed event"
+        "No readiness failure event"
       ],
       "sensitivity_class": "synthetic",
       "critical": true
@@ -36077,7 +36089,7 @@
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [
-        "No readiness fail-closed event"
+        "No readiness failure event"
       ],
       "sensitivity_class": "synthetic",
       "critical": true
@@ -36113,7 +36125,7 @@
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [
-        "No readiness fail-closed event"
+        "No readiness failure event"
       ],
       "sensitivity_class": "synthetic",
       "critical": true
@@ -36149,7 +36161,7 @@
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [
-        "No readiness fail-closed event"
+        "No readiness failure event"
       ],
       "sensitivity_class": "synthetic",
       "critical": true
@@ -36304,7 +36316,7 @@
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [
-        "No readiness fail-closed event"
+        "No readiness failure event"
       ],
       "sensitivity_class": "synthetic",
       "critical": true
@@ -36340,7 +36352,7 @@
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [
-        "No readiness fail-closed event"
+        "No readiness failure event"
       ],
       "sensitivity_class": "synthetic",
       "critical": true
@@ -36419,7 +36431,7 @@
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [
-        "No readiness fail-closed event"
+        "No readiness failure event"
       ],
       "sensitivity_class": "synthetic",
       "critical": true
@@ -42353,7 +42365,7 @@
       "expected_domain_postconditions": [
         "A rate limit store that cannot be reached records one security.fail_closed.triggered with rate_limit, READINESS.SECURITY_CONFIGURATION and READINESS_RATE_LIMIT_STORE per evaluation; a missing Neon Auth configuration records one security_configuration READINESS_NEON_AUTH_CONFIGURATION; an exception of the database check records one health.readiness.failed UNEXPECTED_INTERNAL_ERROR; none carries an execution id",
         "All items passing records nothing; two evaluations of a failing item record two events; two failing items of one evaluation record one event each; a failure that the database check returns is not recorded a second time by the API",
-        "The readiness verdict is unchanged, also when the log sink throws; no message, connection target, Secret or setting name reaches a log"
+        "The readiness verdict is unchanged, also when the logger throws on every readiness record (the record builder is replaced at the module boundary with a schema-violating record, so the real logger refuses it with Invalid log record on the emit path): probeNow resolves, isReady stays false, and becomes true once the failure is removed; no message, connection target, Secret or setting name reaches a log"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -42430,21 +42442,11 @@
       ],
       "api_operation_ids": [],
       "db_constraint_names": [],
-      "preconditions": "Independent real PG17 database (one isolated database per file) with the migrations, the baseline roles and the synthetic Directory installed; a single-connection pool with TimeZone UTC and the real log schema (createLogger) as the pool's observer; every fault is a reversible statement inside a transaction of that connection; synthetic data only",
+      "preconditions": "Independent real PG17 database (one isolated database per file) with the migrations, the baseline roles and the synthetic Directory installed; a single-connection pool with TimeZone UTC and the real log schema (createLogger) as the pool's observer; every fault is a reversible statement inside a transaction of that connection (no SPEC-170 section 20 Fault Point fits a catalog change; the injected conditions are: directory mapping unconfirmed, release migration hash missing, TimeZone not UTC, runtime role CREATE on schema, Directory PUBLIC grant, deployment marker mismatch or invalid, connection budget exceeded, database unavailable); synthetic data only",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
-      "fault_points": [
-        "directory_mapping_unconfirmed",
-        "release_migration_hash_missing",
-        "timezone_not_utc",
-        "runtime_role_create_on_schema",
-        "directory_public_grant",
-        "deployment_marker_mismatch",
-        "deployment_marker_invalid",
-        "connection_budget_exceeded",
-        "database_unavailable"
-      ],
+      "fault_points": [],
       "expected_http": null,
       "expected_domain_postconditions": [
         "A database that meets every item is Ready and records no readiness event"

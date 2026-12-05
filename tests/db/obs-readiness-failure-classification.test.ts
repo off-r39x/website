@@ -162,6 +162,7 @@ describe("TC-OBS-SEC-013-002 readiness failure events on PostgreSQL 17 (OBS-SEC-
     expect(log.events()).toHaveLength(1);
     expectOtherItem(other(log.events())[0], "READINESS_TIMEZONE");
     expect(security(log.events())).toEqual([]);
+    expectNothingSensitive(log.lines);
   });
 
   it("TC-OBS-SEC-013-002 (e) a runtime role that may create in the app schema is one security item, not one per role (SEC-DB-005)", async () => {
@@ -183,6 +184,7 @@ describe("TC-OBS-SEC-013-002 readiness failure events on PostgreSQL 17 (OBS-SEC-
     expect(codes(security(events))).toEqual(["READINESS_RUNTIME_PRIVILEGES"]);
     expectSecurityItem(security(events)[0], "READINESS_RUNTIME_PRIVILEGES");
     expect(other(events)).toEqual([]);
+    expectNothingSensitive(log.lines);
     // The same database is Ready again after the rollback and records nothing more.
     log.lines.length = 0;
     expect(await checkReadiness(pool, expected)).toEqual({ ready: true, failures: [] });
@@ -206,6 +208,7 @@ describe("TC-OBS-SEC-013-002 readiness failure events on PostgreSQL 17 (OBS-SEC-
     expect(codes(other(events))).not.toContain("READINESS_DIRECTORY_PUBLIC_GRANTS");
     // Every item appears once (no duplicates in one evaluation).
     expect(new Set(codes(events)).size).toBe(events.length);
+    expectNothingSensitive(log.lines);
   });
 
   it.each([
@@ -252,6 +255,7 @@ describe("TC-OBS-SEC-013-002 readiness failure events on PostgreSQL 17 (OBS-SEC-
       "READINESS_RELEASE_MIGRATION_HASH_MISSING",
     ]);
     expect(other(log.events())).toHaveLength(2);
+    expectNothingSensitive(log.lines);
   });
 
   it("TC-OBS-SEC-013-002 (g) two failing items of one evaluation are recorded once each, each in its class", async () => {
@@ -266,6 +270,7 @@ describe("TC-OBS-SEC-013-002 readiness failure events on PostgreSQL 17 (OBS-SEC-
     expectSecurityItem(security(log.events())[0], "READINESS_DIRECTORY_MAPPING_UNCONFIRMED");
     expectOtherItem(other(log.events())[0], "READINESS_RELEASE_MIGRATION_HASH_MISSING");
     expect(log.events()).toHaveLength(2);
+    expectNothingSensitive(log.lines);
   });
 
   it("TC-OBS-SEC-013-002 (h) an unreachable database stays db.availability.failed, and no health.readiness.failed or security event follows", async () => {
@@ -284,5 +289,6 @@ describe("TC-OBS-SEC-013-002 readiness failure events on PostgreSQL 17 (OBS-SEC-
     });
     expect(other(log.events())).toEqual([]);
     expect(security(log.events())).toEqual([]);
+    expectNothingSensitive(log.lines);
   });
 });
