@@ -42244,6 +42244,47 @@
       ],
       "sensitivity_class": "synthetic",
       "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-SEC-013-001",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "OBS-SEC-013",
+        "OBS-COR-002",
+        "OBS-LOG-002",
+        "SEC-DB-005",
+        "SPEC-160-22.3",
+        "SPEC-160-9.1",
+        "SPEC-160-59-74",
+        "TST-OBS-001"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "createLogger with a collecting sink; a fake pool whose client query rejects with a synthetic error (no database); the SPEC-160 section 22.3 table is typed in the test, not imported; synthetic references only",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "The classification table exported by packages/db readiness equals the section 22.3 table for all 22 failure names: runtime_roles, runtime_privileges and the eight directory_* names are security items; postgres_major, connection_budget, deployment_marker_*, timezone, extensions and the migration hash / schema names are other items; database_contract_unverified is UNEXPECTED_INTERNAL_ERROR; database_unavailable stays db.availability.failed; every error_code is READINESS_ plus the upper-case failure name",
+        "A security item is security.fail_closed.triggered with control_category security_configuration or rate_limit, operation_id READINESS.SECURITY_CONFIGURATION, no operation_execution_id, ERROR / FAILED / SECURITY_FAILURE; an other item is health.readiness.failed with ERROR / FAILED, no operation_id and a null failure_class",
+        "Rejected with Invalid log record and nothing reaches the sink: health.readiness.failed with any operation_id (the three internal keys, an API Operation ID), an execution id, WARN or INFO, REJECTED or SUCCESS, an error_code that is not READINESS_* or UNEXPECTED_INTERNAL_ERROR; READINESS.SECURITY_CONFIGURATION with a control other than security_configuration and rate_limit, a response error_code or an execution id; STARTUP.SECURITY_CONFIGURATION with a control other than security_configuration",
+        "A readiness check whose query throws returns the unchanged failures and records exactly one health.readiness.failed UNEXPECTED_INTERNAL_ERROR (plus one security item for an unconfirmed Directory mapping); the log holds neither the exception message, the SQL text nor the setting name"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "health.readiness.failed",
+        "security.fail_closed.triggered",
+        "db.availability.failed"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
     }
   ]
 }
