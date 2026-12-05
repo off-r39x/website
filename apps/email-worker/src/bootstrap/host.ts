@@ -1,6 +1,7 @@
-import { createServer } from "node:http";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { Socket } from "node:net";
 import type { Worker } from "@off-r39x/application/worker";
+import type { WorkerHostFailure } from "@off-r39x/observability";
 import { TIMEOUTS } from "@off-r39x/reliability";
 
 export interface WorkerHostDependencies {
@@ -8,14 +9,23 @@ export interface WorkerHostDependencies {
   port: number;
   checkReadiness(): Promise<boolean>;
   close(): Promise<void>;
-  failure(): void;
+  /** OBS-REC-010: a fixed kind (and the elapsed time of a shutdown overrun), never an error. */
+  report(failure: Exclude<WorkerHostFailure, { kind: "JOB_FAILED" }>): void;
 }
 /** Platform-only listener. Deployment must not assign a public worker domain. */
 export function startWorkerHost(dependencies: WorkerHostDependencies) {
+  // A report is observation only: its own failure never changes the host's behavior.
+  const report: WorkerHostDependencies["report"] = (failure) => {
+    try {
+      dependencies.report(failure);
+    } catch {
+      /* Never serialize raw errors. */
+    }
+  };
   let stopping = false;
   let drain: Promise<void> | undefined;
   const sockets = new Set<Socket>();
-  const server = createServer(async (request, response) => {
+  const respond = async (request: IncomingMessage, response: ServerResponse) => {
     response.setHeader("Content-Type", "application/json");
     if (
       request.method !== "GET" ||
@@ -29,13 +39,27 @@ export function startWorkerHost(dependencies: WorkerHostDependencies) {
       try {
         ready = ready && (await dependencies.checkReadiness()) && dependencies.worker.ready();
       } catch {
-        dependencies.failure();
+        report({ kind: "READINESS_EXCEPTION" });
         ready = false;
       }
     }
     response
       .writeHead(ready ? 200 : 503)
       .end(ready ? '{"status":"ok"}' : '{"status":"unavailable"}');
+  };
+  const server = createServer(async (request, response) => {
+    try {
+      await respond(request, response);
+    } catch {
+      // A response that cannot be written is HEALTH_SERVER_FAILED; answer 503 if nothing was sent yet.
+      report({ kind: "HEALTH_SERVER_FAILED" });
+      try {
+        if (!response.headersSent) response.writeHead(503).end('{"status":"unavailable"}');
+        else response.destroy();
+      } catch {
+        /* Best effort. */
+      }
+    }
   });
   server.on("connection", (socket) => {
     sockets.add(socket);
@@ -44,11 +68,11 @@ export function startWorkerHost(dependencies: WorkerHostDependencies) {
   server.listen(dependencies.port, "0.0.0.0");
   // Tick errors are sanitized; no completion or last-success metric is fabricated.
   const tick = () => {
-    if (!stopping) void dependencies.worker.tick().catch(dependencies.failure);
+    if (!stopping) void dependencies.worker.tick().catch(() => report({ kind: "TICK_FAILED" }));
   };
   const interval = setInterval(tick, TIMEOUTS.reconciliationItemMs);
   server.on("error", () => {
-    dependencies.failure();
+    report({ kind: "HEALTH_SERVER_FAILED" });
     process.exitCode = 1;
     void stop().catch(() => {});
   });
@@ -56,6 +80,7 @@ export function startWorkerHost(dependencies: WorkerHostDependencies) {
   function stop(): Promise<void> {
     if (drain) return drain;
     stopping = true;
+    const startedAt = performance.now();
     clearInterval(interval);
     let forced = false;
     let dependencyClose: Promise<void> | undefined;
@@ -69,7 +94,7 @@ export function startWorkerHost(dependencies: WorkerHostDependencies) {
       // Install the terminal action before any best-effort cleanup can fail.
       setTimeout(() => process.exit(1), TIMEOUTS.poolAcquireMs);
       try {
-        dependencies.failure();
+        report({ kind: "SHUTDOWN_TIMEOUT", durationMs: Math.floor(performance.now() - startedAt) });
       } catch {
         /* Never serialize raw shutdown errors. */
       }
@@ -98,18 +123,19 @@ export function startWorkerHost(dependencies: WorkerHostDependencies) {
       try {
         await Promise.all([dependencies.worker.stop(), closed]);
       } catch {
-        dependencies.failure();
         failed = true;
       } finally {
         try {
           await closeDependencies();
         } catch {
-          dependencies.failure();
           failed = true;
         }
       }
-      if (failed || forced) throw new Error("Worker shutdown failed");
+      // One SHUTDOWN_FAILED per shutdown, however many steps failed (OBS-REC-010).
+      // The drain has settled: a later deadline would report an overrun that did not happen.
       clearTimeout(deadline);
+      if (failed) report({ kind: "SHUTDOWN_FAILED" });
+      if (failed || forced) throw new Error("Worker shutdown failed");
     })();
     return drain;
   }

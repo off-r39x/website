@@ -1,4 +1,4 @@
-import type { WorkerJob } from "./worker.ts";
+import type { JobExecution, WorkerJob } from "./worker.ts";
 
 /** SPEC-160 §9.1; subset applicable to automatic reconciliation. */
 const canonicalReconciliationKeys: ReadonlySet<string> = new Set([
@@ -32,13 +32,14 @@ export function reconciliationJob(
   key: string,
   canonicalKeys: ReadonlySet<string>,
   cadenceMs: number,
-  batch: (signal: AbortSignal) => Promise<void>,
+  batch: (signal: AbortSignal, execution: JobExecution) => Promise<void>,
 ): WorkerJob {
   return {
+    operationId: key,
     cadenceMs,
-    async run(signal) {
+    async run(signal, execution) {
       if (signal.aborted) return;
-      await withReconciliationLock(locks, key, canonicalKeys, () => batch(signal));
+      await withReconciliationLock(locks, key, canonicalKeys, () => batch(signal, execution));
     },
   };
 }
