@@ -31,6 +31,7 @@ import type {
   CartPurchaseStore,
   CurrentProfileStore,
   EntryPurchaseStore,
+  OwnerOrderReadStore,
   PublicContentStore,
   PurchaseEligibilityStore,
 } from "./services/index.ts";
@@ -66,6 +67,8 @@ export interface AppDependencies {
   profiles?: CurrentProfileStore;
   /** API-PUR-ELG-001. Absent => the route fails closed (503). */
   purchaseEligibility?: PurchaseEligibilityStore;
+  /** API-ORD-003. Absent => the route fails closed (503). */
+  ownerOrders?: OwnerOrderReadStore;
   /**
    * API-PUR-ENTRY-001 and API-PUR-CART-001. Both routes are registered and mounted only when all four are given (a
    * partial dependency cannot be built), and the sale kinds of API-PUB-005 / API-PUR-ELG-001 follow (UCR-110-004). Absent => no route (404).

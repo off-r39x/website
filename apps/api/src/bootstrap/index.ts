@@ -5,6 +5,7 @@ import {
   checkReadiness,
   createCurrentProfileRepository,
   createDatabase,
+  createOwnerOrderReadRepository,
   createPrincipalRepository,
   createPublicContentRepository,
   createPurchaseEligibilityRepository,
@@ -89,6 +90,7 @@ export function bootstrap(
     profiles: createCurrentProfileRepository(database.pool),
     publicContent: createPublicContentRepository(database.pool),
     purchaseEligibility: createPurchaseEligibilityRepository(database.pool),
+    ownerOrders: createOwnerOrderReadRepository(database.pool),
     sponsorImageOrigins: config.sponsorImageOrigins,
     ...(authProxy ? { authProxy } : {}),
     rateLimit: {

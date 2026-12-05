@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { createLogger, LogEvent } from "@off-r39x/observability";
 import type { Context, MiddlewareHandler } from "hono";
 import { actorContext } from "../actor-context.ts";
-import { cacheControlFor } from "../cache-control.ts";
+import { cacheControlFor, pragmaFor } from "../cache-control.ts";
 import { classifyEarly } from "../fail-closed.ts";
 import type { ApiEnvironment } from "../failure.ts";
 import { LOGGED_ROUTE_TEMPLATES, type RouteClassifier } from "../routes.ts";
@@ -41,6 +41,8 @@ export function requestContextMiddleware(dependencies: {
     if (dependencies.classify) classifyEarly(c, dependencies.classify);
     c.header("X-Request-Id", c.get("requestId"));
     c.header("Cache-Control", cacheControlFor(c));
+    const pragma = pragmaFor(c);
+    if (pragma) c.header("Pragma", pragma);
     await next();
     dependencies.logger?.log({
       event_name: "http.request.completed",

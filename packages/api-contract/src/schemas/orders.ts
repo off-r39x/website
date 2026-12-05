@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { isoUtcTimestampSchema, lowerCaseUuidSchema } from "./common.ts";
+import { isoUtcTimestampSchema, lowerCaseUuidSchema, moneySchema } from "./common.ts";
 import { purchaseReasons } from "./errors.ts";
 import { publicRefParamSchema } from "./public.ts";
 
@@ -157,3 +157,129 @@ export const cartPurchaseResponseSchema = z.strictObject({
   checkout: entryPurchaseResponseSchema.shape.checkout,
 });
 export type CartPurchaseStart = z.infer<typeof cartPurchaseResponseSchema>;
+
+// SPEC-110 §31 API-ORD-003 (UCR-110-019): the owner's Order detail / Purchase Status. A wire rule shared with the Order
+// list (API-ORD-001), so the state-to-outcome correspondence lives here, once. The enums are this package's own (it does
+// not import the domain package).
+export const ORDER_STATES = [
+  "PREPARED",
+  "AWAITING_PAYMENT",
+  "CONFIRMED",
+  "PAYMENT_FAILED",
+  "CANCELED",
+  "EXPIRED",
+  "REVIEW_REQUIRED",
+] as const;
+export type OrderStatus = (typeof ORDER_STATES)[number];
+export const ORDER_OUTCOMES = [
+  "PENDING",
+  "CONFIRMED",
+  "TERMINAL_FAILURE",
+  "REVIEW_REQUIRED",
+] as const;
+export type OrderOutcome = (typeof ORDER_OUTCOMES)[number];
+
+/** SPEC-110 §31 (API-ORD-001 `outcome`): the one correspondence from Order State to outcome. */
+export const ORDER_OUTCOME_BY_STATE = {
+  PREPARED: "PENDING",
+  AWAITING_PAYMENT: "PENDING",
+  CONFIRMED: "CONFIRMED",
+  PAYMENT_FAILED: "TERMINAL_FAILURE",
+  CANCELED: "TERMINAL_FAILURE",
+  EXPIRED: "TERMINAL_FAILURE",
+  REVIEW_REQUIRED: "REVIEW_REQUIRED",
+} as const satisfies Record<OrderStatus, OrderOutcome>;
+export const orderOutcomeOf = <S extends OrderStatus>(
+  state: S,
+): (typeof ORDER_OUTCOME_BY_STATE)[S] => ORDER_OUTCOME_BY_STATE[state];
+
+/** Path `order_ref`: a UUID of any case, lower-cased (SPEC-110 §9 publicRefInput). */
+export const orderRefParamSchema = publicRefParamSchema;
+
+/** The head both Order reads share (API-ORD-001 and API-ORD-003). */
+export const orderHeadShape = {
+  order_ref: lowerCaseUuidSchema,
+  purpose: z.enum([
+    "ENTRY_TICKET_PURCHASE",
+    "KARAOKE_PURCHASE",
+    "GOODS_PURCHASE",
+    "ENTRY_GOODS_PURCHASE",
+  ]),
+  created_at: isoUtcTimestampSchema,
+  total: moneySchema,
+};
+
+export const orderDetailLineSchema = z.strictObject({
+  line_no: z.number().int().min(1),
+  kind: kindSchema,
+  target_ref: lowerCaseUuidSchema,
+  name: z.string().min(1),
+  quantity: z.number().int().min(1),
+  unit_price: moneySchema,
+  subtotal: moneySchema,
+  slot: z
+    .strictObject({ usage_start: isoUtcTimestampSchema, usage_end: isoUtcTimestampSchema })
+    .nullable(),
+});
+
+/** SPEC-120 §7.2: the owner projection. null when only the notification read failed (SPEC-110 §31). */
+export const notificationSummarySchema = z.strictObject({
+  status: z.enum(["NONE", "PENDING", "SENT", "ATTENTION_REQUIRED"]),
+});
+
+/**
+ * Q14(c): a stored Receipt URL is shown only when it parses as a WHATWG URL whose protocol is `https:`. Nothing else is
+ * judged (no host list, no query or fragment rule: a Stripe receipt URL may carry a query).
+ */
+function isReceiptUrl(value: string): boolean {
+  try {
+    return new URL(value).protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+const receiptSchema = z.strictObject({ url: z.string().refine(isReceiptUrl) });
+
+const confirmedEntitlementsSchema = z.strictObject({
+  entry_ticket_refs: z.array(lowerCaseUuidSchema),
+  reservation_ref: lowerCaseUuidSchema.nullable(),
+  goods_item_refs: z.array(lowerCaseUuidSchema),
+});
+const emptyEntitlementsSchema = z.strictObject({
+  entry_ticket_refs: z.tuple([]),
+  reservation_ref: z.null(),
+  goods_item_refs: z.tuple([]),
+});
+
+const confirmedBody = z.strictObject({
+  ...orderHeadShape,
+  state: z.literal("CONFIRMED"),
+  outcome: z.literal(ORDER_OUTCOME_BY_STATE.CONFIRMED),
+  items: z.array(orderDetailLineSchema),
+  notification_summary: notificationSummarySchema.nullable(),
+  receipt: receiptSchema.nullable(),
+  entitlements: confirmedEntitlementsSchema,
+});
+// A state other than CONFIRMED shows no Receipt and no entitlement (BR-ORD-004, PAY-BRW-003).
+const unconfirmedBody = <S extends Exclude<OrderStatus, "CONFIRMED">>(state: S) =>
+  z.strictObject({
+    ...orderHeadShape,
+    state: z.literal(state),
+    outcome: z.literal(ORDER_OUTCOME_BY_STATE[state]),
+    items: z.array(orderDetailLineSchema),
+    notification_summary: notificationSummarySchema.nullable(),
+    receipt: z.null(),
+    entitlements: emptyEntitlementsSchema,
+  });
+
+/** SPEC-110 §31 Response 200 of API-ORD-003, discriminated by `state` (§16). Every key is required; no `support_reference` (Q13). */
+export const orderStatusResponseSchema = z.discriminatedUnion("state", [
+  unconfirmedBody("PREPARED"),
+  unconfirmedBody("AWAITING_PAYMENT"),
+  confirmedBody,
+  unconfirmedBody("PAYMENT_FAILED"),
+  unconfirmedBody("CANCELED"),
+  unconfirmedBody("EXPIRED"),
+  unconfirmedBody("REVIEW_REQUIRED"),
+]);
+export type OrderStatusResponse = z.infer<typeof orderStatusResponseSchema>;
