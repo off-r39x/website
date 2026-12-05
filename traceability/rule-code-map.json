@@ -8762,7 +8762,7 @@
         "TC-OBS-GEN-002-006",
         "TC-OBS-GEN-002-007"
       ],
-      "notes": "implementation mapping only (Issue #127): database log events of an HTTP request carry its request_id, operation_id and operation_execution_id (SPEC-160 sections 8, 9, 15) through an AsyncLocalStorage opened by the request context middleware; a transaction() retry keeps the execution (attempt_number tells attempts apart); the idle pool error takes none. Workers and the seed have no business database processing through logDatabase yet (synthetic evidence; not a whole-system G7 claim)"
+      "notes": "implementation mapping only (Issue #127): database log events of an HTTP request carry its request_id, operation_id and operation_execution_id (SPEC-160 sections 8, 9, 15) through an AsyncLocalStorage opened by the request context middleware; a transaction() retry keeps the execution (attempt_number tells attempts apart); an event that names its own operation or execution keeps that pair and takes only request_id; the idle pool error takes none. Workers and the seed have no business database processing through logDatabase yet (synthetic evidence; not a whole-system G7 claim)"
     }
   ]
 }
