@@ -47,6 +47,7 @@ export const EVENT_NAMES = [
   "reconciliation.run.completed",
   "recovery.automatic.completed",
   "provision.initial_data_seed.completed",
+  "health.readiness.failed",
 ] as const;
 
 // SPEC-160 §22.1 OBS-REC-005 / OBS-REC-006: the action of consistency_review.lifecycle.changed and the
@@ -151,6 +152,53 @@ const NON_HTTP_OPERATION_KEYS: ReadonlySet<string> = new Set([
   "RECOVERY.ADMIN_BOOTSTRAP",
   "PROVISION.INITIAL_DATA_SEED",
 ]);
+// SPEC-160 §22.3 OBS-SEC-013: one failed readiness item.
+export type ReadinessFailureItem =
+  | {
+      readonly event: "security";
+      readonly control: "security_configuration" | "rate_limit";
+      readonly errorCode: `READINESS_${string}`;
+    }
+  | {
+      readonly event: "other";
+      readonly errorCode: `READINESS_${string}` | "UNEXPECTED_INTERNAL_ERROR";
+    };
+const READINESS_EVENT = "health.readiness.failed";
+const readinessCode = /^READINESS_[A-Z0-9_]+$/;
+
+/** The record of one failed readiness item. Emitters use this only: level, result, control and key are decided here. */
+export function readinessFailureRecord(item: ReadinessFailureItem): LogEvent {
+  if (item.event === "security")
+    return {
+      event_name: FAIL_CLOSED_EVENT,
+      level: "ERROR",
+      result: "FAILED",
+      is_retry: false,
+      failure_class: "SECURITY_FAILURE",
+      control_category: item.control,
+      operation_id: "READINESS.SECURITY_CONFIGURATION",
+      error_code: item.errorCode,
+    };
+  return {
+    event_name: READINESS_EVENT,
+    level: "ERROR",
+    result: "FAILED",
+    is_retry: false,
+    failure_class: null,
+    error_code: item.errorCode,
+  };
+}
+
+/** SPEC-160 §22.2: a process that cannot start because its configuration is invalid (no error_code, no execution id). */
+export const STARTUP_SECURITY_CONFIGURATION_RECORD = Object.freeze({
+  event_name: FAIL_CLOSED_EVENT,
+  level: "ERROR",
+  result: "FAILED",
+  is_retry: false,
+  failure_class: "SECURITY_FAILURE",
+  control_category: "security_configuration",
+  operation_id: "STARTUP.SECURITY_CONFIGURATION",
+} as const);
 const canonicalUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const safe = z.string().regex(/^[A-Za-z0-9_./:-]{1,128}$/);
 const optionalSafe = safe.nullable().optional();
@@ -328,8 +376,35 @@ export function createLogger(
           !NON_HTTP_OPERATION_KEYS.has(value.operation_id)
         )
           throw new Error("Invalid log record");
+        // OBS-SEC-011 3 / OBS-SEC-013 2, 4: the key fixes the control (and, for readiness, the item's error_code).
+        if (
+          value.operation_id === "STARTUP.SECURITY_CONFIGURATION" &&
+          value.control_category !== "security_configuration"
+        )
+          throw new Error("Invalid log record");
+        if (
+          value.operation_id === "READINESS.SECURITY_CONFIGURATION" &&
+          ((value.control_category !== "security_configuration" &&
+            value.control_category !== "rate_limit") ||
+            !readinessCode.test(value.error_code ?? ""))
+        )
+          throw new Error("Invalid log record");
       } else if (value.control_category !== undefined || internalKey)
         throw new Error("Invalid log record");
+      if (value.event_name === READINESS_EVENT) {
+        // OBS-SEC-013 3: no operation (none of the section 9.1 keys, no execution id), ERROR / FAILED, an item code.
+        if (
+          value.operation_id ||
+          value.operation_execution_id ||
+          value.level !== "ERROR" ||
+          value.result !== "FAILED" ||
+          !(
+            value.error_code === "UNEXPECTED_INTERNAL_ERROR" ||
+            readinessCode.test(value.error_code ?? "")
+          )
+        )
+          throw new Error("Invalid log record");
+      }
       if (value.operation_id && !value.operation_execution_id && !internalKey)
         throw new Error("Invalid log record");
       // The three internal keys are not an operation execution (plan Q4): an execution id beside them would tie the
