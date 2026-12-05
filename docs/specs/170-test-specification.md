@@ -919,7 +919,8 @@ Entry / Karaoke / Goodsそれぞれで次をTestする。
 - Checkout create success -> Payment Binding persistence -> `AWAITING_PAYMENT`
 - Stripeへ送る `expires_at` が `provider_request_started_at`（秒未満切捨て）+ 30分 + 60秒であり、同じAttemptの同じkeyの再送で同じ値になる（`SPEC-070` §11、`UCR-070-001`）
 - Payment Binding transactionで、`expires_at` が送った値と異なる、`created` + 30分が `expires_at` より後、Payment DeadlineがDBの現在時刻以前のいずれかなら、Active Checkoutとして返さず `AWAITING_PAYMENT` へ進めない（`SPEC-070` §11、`SPEC-110` §29 手順9）
-- Payment Deadlineの後、Stripeの `expires_at` より前にStripeが受け付けた支払を期限内として扱う（`SPEC-070` `PAY-CHK-007`）
+- Payment Deadlineの後、Stripeの `expires_at` より前にStripeが受け付けた支払を期限内として扱い、Hold / Allocationが保持されていれば通常確定する（`REVIEW_REQUIRED` にしない。`SPEC-070` `PAY-CHK-007`・`PAY-CFM-009`）
+- Payment Deadlineの後でも、Sessionから今後支払が成立しないこと（失効済み、または失効の操作の確認）を確かめるまで、Orderを `EXPIRED` にせずAllocation / Holdを解放しない（`SPEC-070` `PAY-FLR-003`、`SPEC-150` `REL-PAY-008`）
 - 同一Attemptの `FAILED` の後の新しいCheckout Attemptは、各明細の販売期間の境界（開始時刻を含み終了時刻を含まない）と販売制御だけで可否が決まり、capacity・在庫・Purchase Limitで当該Order自身の確保を数え込まない。不成立ならAttemptを作らずOrderは `PREPARED` のまま（`SPEC-070` `PAY-CHK-010`、`UCR-070-002`）
 - Browser returnだけでは`CONFIRMED`にしない
 - duplicate success webhook
@@ -1021,7 +1022,7 @@ Test:
 - exact expiry boundary
 - expired Hold release
 - Payment unknown中のpremature resale禁止
-- late payment authority handling
+- late payment authority handling（Payment Deadlineの後、Sessionの `expires_at` より前の支払は期限内。`SPEC-090` §14.4）
 - Reservation confirmation
 - Reservation cancellation後Slot `SOLD`維持
 - no resale

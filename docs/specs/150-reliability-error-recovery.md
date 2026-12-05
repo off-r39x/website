@@ -450,7 +450,7 @@ Checkout Attemptが`UNKNOWN`なら、同じCheckout Attempt、同じOrder Snapsh
 
 **REL-PAY-007:** Customer success redirectはstatus readだけを行い、Payment Confirmationを開始するauthorityにしない。
 
-**REL-PAY-008:** Payment Deadline経過後も、支払成功の可能性をStripe Authorityで否定できるまでAllocation / Holdを解放しない。
+**REL-PAY-008:** Payment Deadline経過後も、支払成功の可能性をStripe Authorityで否定できるまでAllocation / Holdを解放しない。Sessionの `expires_at` より前は、Sessionが失効済みであること、またはProviderの操作で支払可能性を終了させたことを確認できない限り、支払成功の可能性を否定できたことにならない（`SPEC-070` `PAY-CHK-007`・`PAY-FLR-003`、`UCR-070-001`）。
 
 ## 23. Payment Confirmation Recovery
 
@@ -460,7 +460,7 @@ Checkout Attemptが`UNKNOWN`なら、同じCheckout Attempt、同じOrder Snapsh
 
 **REL-PAY-011:** DB retry exhaustion、constraint inconsistency、resource reuseで安全なConfirmationができない場合、Orderを`REVIEW_REQUIRED`へ進められるなら進め、terminal OrderならConsistency Review Caseだけを作成する。
 
-**REL-PAY-012:** late WebhookでPayment completionがPayment Deadline前と確認できても、Allocation / Holdが他取引へ再利用済みならEntitlementを奪い返さずReviewへ送る。
+**REL-PAY-012:** late WebhookでPayment completionが期限内（`SPEC-070` `PAY-CHK-007`）と確認できても、Allocation / Holdが他取引へ再利用済みならEntitlementを奪い返さずReviewへ送る。
 
 ---
 
@@ -1284,6 +1284,13 @@ SPEC-160は少なくとも次のReliability semanticを観測可能にする。
 - 影響を受ける可能性がある仕様書: `SPEC-100`（§20。列・CHECKは変えない。変更不要）、`SPEC-110`（§29 手順4。同じ変更で改めた。§30 `API-ORD-002` の表は変更不要）、`SPEC-160`（`PENDING` から `UNKNOWN` への変更は §22 の `reliability.unknown_result.opened`（`UNKNOWN_RESULT` begins）に当たる。event・metricは変えない。変更不要）、`SPEC-170`（§50・§51のTest。同じ変更で改めた）。
 - **本書側反映:** §21 `REL-PAY-013`、§21.2、§42、Acceptance 57。
 - **残作業:** 実装（購入の継続での変換はPR-L1-3b、scheduled reconciliationでの変換はPR-L1-3d）は後続のPull Requestで行う。
+
+### UCR-070-001（SPEC-070起票）
+
+- **Status:** `INCORPORATED`（`SPEC-150 v2.7.0`、`SPEC-070 v2.2.0`。プロジェクト所有者の決定、2026-12-04。`SPEC-000` §8）
+- 対象: `SPEC-150`（`REL-PAY-008`、`REL-PAY-012`）
+- 内容: Stripeへ送るSessionの `expires_at` をPayment Deadlineより最大で約60秒後とし、その前にStripeが受け付けた支払を期限内の支払とした（`SPEC-070` `PAY-CHK-007`）。`REL-PAY-008` に、Sessionの `expires_at` より前は失効済みまたは失効の操作を確認できない限り支払成功の可能性を否定できないことを、`REL-PAY-012` に期限内の判定を加えた。§42 の閾値（Payment Deadline + 5分）は変えない。要求・理由・検討した別案は `SPEC-070` §55 `UCR-070-001` に記録した。
+- **残作業:** なし（実装はPR-L1-3b以降で行う）。
 
 ### UCR-110-017（SPEC-110起票）
 
