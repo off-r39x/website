@@ -1323,9 +1323,9 @@ Retry matrixも `REL-RTY-*` のinitial / multiplier / max / jitter / attempts / 
 3. Resend timeout / reset / 5xx。
 4. DB COMMIT sent then acknowledgement loss。
 5. Provider success then DB persistence failure。
-6. Stripe Checkout createの同じkeyの再送の途中、または結果を保存するtransactionの前にprocessが停止し、Attemptが `PENDING` のまま残る（`provider_request_started_at` から60秒を過ぎたら、購入の継続とscheduled reconciliationが同じtransactionで `UNKNOWN` に変えてから扱う。60秒以内の `PENDING` は変えない。`SPEC-150` `REL-PAY-013`、`UCR-150-007`）。
-7. Attemptを作るtransactionのcommitの後、最初のStripe callの前にprocessが停止する。起点（`provider_request_started_at`）はcommit済みで、6と同じく扱う。起点が `NULL` の `PENDING`（Providerを呼んでいない）は、購入の継続が同じtransactionで起点を記録して同じkeyで呼び、新しいAttempt・keyを作らない。既にある起点を上書きしない（`SPEC-150` `REL-PAY-013`、`SPEC-100` §20）。
-8. 起点をcommitした直後（またはcommitの前）にprocessが停止し、起点から60秒を過ぎて回復が同じkeyで呼び始めた後に再開する。元の処理は各callの直前の30秒の期限の確認でProviderを呼ばず、Attemptを変えない。期限の基準は起点を記録するtransactionの前に読んだ単調時計で、commitまでの遅延も含めて数える。確認と送信の間の停止で同じkeyのcallが重なった場合も、Sessionは1つで、処理中を示すProviderの `409` は `UNKNOWN_RESULT` とし、Attemptを `FAILED` にせず新しいAttempt・keyを作らない（`SPEC-150` §21.1、`REL-PAY-013`）。停止と再開はclockの制御とlock hookで決定論的に作る（`TST-CON-001`）。
+6. Stripe Checkout createの同じkeyの再送の途中、または結果を保存するtransactionの前にprocessが停止し、Attemptが `PENDING` のまま残る（`provider_request_started_at` から60秒を過ぎたら、購入の継続とscheduled reconciliationが同じtransactionで `UNKNOWN` に変えてから扱う。購入の継続はProviderを呼ばずに `424 STRIPE_TEMPORARY_FAILURE` を返し、同じkeyの回復（read-only lookupとsame-key result recovery）はscheduled reconciliationだけが、§21.1 の30秒の期限を適用せず起点から30分まで行う。60秒以内の `PENDING` は変えない。`SPEC-150` `REL-PAY-013`・§21.1・§21.2、`UCR-150-007`）。
+7. Attemptを作るtransactionのcommitの後、最初のStripe callの前にprocessが停止する。起点（`provider_request_started_at`）はcommit済みで、6と同じく扱う（起点から30秒を過ぎていても、scheduled reconciliationが60秒を過ぎた後に同じkey・同じparamsで回復する。`SPEC-150` §21.2）。起点が `NULL` の `PENDING`（Providerを呼んでいない）は、購入の継続が同じtransactionで起点を記録して同じkeyで呼び、新しいAttempt・keyを作らない。既にある起点を上書きしない（`SPEC-150` `REL-PAY-013`、`SPEC-100` §20）。
+8. 起点をcommitした直後（またはcommitの前）にprocessが停止し、起点から60秒を過ぎてscheduled reconciliationが同じkeyで呼び始めた後に再開する。元の処理は各callの直前の30秒の期限の確認でProviderを呼ばず、Attemptを変えない。期限の基準は起点を記録するtransactionの前に読んだ単調時計で、commitまでの遅延も含めて数える。確認と送信の間の停止で同じkeyのcallが重なった場合も、Sessionは1つで、処理中を示すProviderの `409` は `UNKNOWN_RESULT` とし、Attemptを `FAILED` にせず新しいAttempt・keyを作らない（`SPEC-150` §21.1、`REL-PAY-013`）。停止と再開はclockの制御とlock hookで決定論的に作る（`TST-CON-001`）。
 
 各scenarioで共通assert:
 
