@@ -899,7 +899,7 @@ Karaokeの購入を開始するOperation（`API-PUR-KRK-001`）が、当該relea
 1. owner-safeでOrder取得。
 2. `CONFIRMED`等terminalならnew Checkoutを作らずstate conflict。
 3. Active Checkoutが存在し使用可能ならそのcheckout URLをreuse。
-4. `PREPARED`ならCheckout Attemptを一意Business Causeとして作成 / recovery。`provider_request_started_at` から60秒を過ぎても `creation_result=PENDING` のAttemptは、同じtransactionで `UNKNOWN` に変えてから、既存の `UNKNOWN` の規則（`SPEC-150` §21）に従う。新しいAttempt・新しいStripe idempotency keyを作らない（`SPEC-150` `REL-PAY-013`、`UCR-150-007`）。
+4. `PREPARED`ならCheckout Attemptを一意Business Causeとして作成 / recovery。Stripeを呼ぶ場合は、このtransactionでAttemptの `provider_request_started_at` にDBの時刻を記録してから手順5で閉じる（既に値があれば上書きしない。起点が `NULL` の `PENDING` はProviderを呼んでいないので、起点を記録して同じkeyで呼ぶ）。`provider_request_started_at` から60秒を過ぎても `creation_result=PENDING` のAttemptは、同じtransactionで `UNKNOWN` に変えてから、既存の `UNKNOWN` の規則（`SPEC-150` §21）に従う。新しいAttempt・新しいStripe idempotency keyを作らない（`SPEC-150` `REL-PAY-013`、`UCR-150-007`）。
 5. DB transactionを閉じる。
 6. Stripe Sessionを**DB transaction外**で作成。同Attemptでは同じStripe idempotency key。
 7. response loss / timeoutでは別keyで新Sessionを作らず同Attemptをretry。

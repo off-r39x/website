@@ -93,7 +93,7 @@ related_specs:
 | Payment Binding | Order / Checkout Attempt / Stripe Checkout Session / Stripe Payment object間のServer-sideで永続化された論理関連 |
 | Webhook Receipt | Stripe Event ID、受信・署名検証・処理結果を重複判定可能に追跡する論理記録 |
 | Business Cause | 同じDomain effectを最大1回だけ発生させる原因。Checkout生成、Payment success、Refund request等で個別に定義する |
-| Payment Deadline | 当該Checkoutで新規支払を受け付けてよい期限 |
+| Payment Deadline | 当該Checkoutの支払期限。Stripe上のSession作成時刻 + 30分（§11）。Customerへ示す期限であり、Checkout activationの時間条件と失効の照合の基準とする。StripeはこのあともSessionの `expires_at`（最大で約60秒後）まで支払を受け付け、その間に受け付けた支払も期限内の支払とする（`PAY-CHK-007`） |
 | Refund Record | Orderの支払済みPaymentに対する金融上のRefund要求とProvider結果を追跡するPayment-side record |
 | Financial Refund | Stripe上で支払金額を顧客へ返金する金融処理。Ticket / Reservation / Goods取消そのものではない |
 | Consistency Failure | Stripeの権威ある状態とBusiness DatabaseのOrder / Allocation / Hold / Entitlementが安全に自動一致しない状態 |
@@ -932,7 +932,7 @@ CSRF / CORS / CSP / rate limit / secret rotation / key management等の詳細は
 
 ### UCR-070-001
 
-- **Status:** `INCORPORATED`（`SPEC-070 v2.2.0`、`SPEC-110 v2.20.0`、`SPEC-090 v1.2.0`、`SPEC-100 v2.9.0`、`SPEC-150 v2.7.0`、`SPEC-170 v2.13.0`。プロジェクト所有者の決定、2026-12-04。`SPEC-000` §8）。Pull Request #137 のレビューを受けて、期限内の支払を確定する規則（§23の2、`PAY-CFM-009`、`SPEC-090` §14.4・§23、`SPEC-150` `REL-PAY-012`）と、失効・解放の条件（`PAY-FLR-003`、§25の表、`SPEC-150` `REL-PAY-008`）を、同じ期限（Sessionの `expires_at`）に合わせた
+- **Status:** `INCORPORATED`（`SPEC-070 v2.2.0`、`SPEC-110 v2.20.0`、`SPEC-090 v1.2.0`、`SPEC-100 v2.9.0`、`SPEC-150 v2.7.0`、`SPEC-170 v2.13.0`。プロジェクト所有者の決定、2026-12-04。`SPEC-000` §8）。Pull Request #137 のレビューを受けて、期限内の支払を確定する規則（§23の2、`PAY-CFM-009`、`SPEC-090` §14.4・§23、`SPEC-150` `REL-PAY-012`）と、失効・解放の条件（`PAY-FLR-003`、§25の表、`SPEC-150` `REL-PAY-008`）を、同じ期限（Sessionの `expires_at`）に合わせた。§4のPayment Deadlineの定義と `SPEC-090` §12.2 の支払可能時間の記述も同じ期限に合わせた
 - 対象: `SPEC-070`（§11、`PAY-CHK-007`、§23、`PAY-CFM-009`、§25、`PAY-FLR-003`）、`SPEC-110`（§28 KaraokeのPayment eligibility、§29 手順9）、`SPEC-090`（§9.2、§12.3、§12.4、§14.4、§23、§45）、`SPEC-100`（§32）、`SPEC-150`（`REL-PAY-008`、`REL-PAY-012`）
 - 改訂前の仕様: Stripe Checkout Sessionの `expires_at` は作成成功時点から30分後に設定し、Payment Deadlineも同じ時刻とする。`SPEC-110` §29 手順9は「Session created instant + 30分deadline」を再検証するとしていたが、許すずれを定めていなかった。
 - 要求する変更（決定）: Stripeへ送る `expires_at` は、Checkout Attemptの `provider_request_started_at`（秒未満切捨て）に30分と余裕60秒を足した値とし、同じAttemptの再送・照合でも同じ値を使う。Payment Deadlineは引き続きStripeのSession作成時刻（`created`）+ 30分とする（`SPEC-100` §21 のgenerated columnを変えない）。Payment Bindingを保存するtransaction（`SPEC-110` §29 のtransaction B）は、`expires_at` が送った値と一致すること、`created` + 30分が `expires_at` 以下であること、Payment DeadlineがDBの現在時刻より後であることを確かめる。Payment Deadlineの後でもStripeの `expires_at` より前にStripeが受け付けた支払は期限内として扱い、確定の規則もこの期限で判定する。Payment Deadlineの後も、Sessionから今後支払が成立しないこと（失効済み、または失効の操作の確認）を確かめるまでOrderを `EXPIRED` にせず、資源を解放しない。Karaokeでは、Stripeの失効が `usage_end` を越えないよう、送る `expires_at <= usage_end` もActive化の条件とする（`SPEC-090` `KRK-PAY-003`。Karaokeの扱いもプロジェクト所有者の決定）。
@@ -940,7 +940,7 @@ CSRF / CORS / CSP / rate limit / secret rotation / key management等の詳細は
 - 検討した別案: (1) 送る `expires_at` は同じとし、`checkout_session_created_at` に `expires_at` − 30分を入れてPayment DeadlineをStripeの失効と一致させる案。列の意味（Stripeの作成時刻）を `SPEC-100` §21 で変える必要があるため採らなかった。(2) `payment_deadline_at` をgenerated columnでなくし、Stripeの `expires_at` を保存する案。schemaの変更になるため採らなかった。
 - 変更しない場合の影響: transaction Bの再検証の許容範囲が決まらず、実装ごとに別の値を推測する。同じkeyの再送・照合でparamsを再現できず、Stripeが `idempotency_error` を返す。
 - 影響を受ける可能性がある仕様書: `SPEC-100`（§20・§21 の列・generated columnの式は変えない。§32 にKaraokeの `expires_at <= slot.usage_end` を加えた。同じ変更で改めた）、`SPEC-110`（§29 手順9。同じ変更で改めた）、`SPEC-150`（§42 の `AWAITING_PAYMENT` の閾値Payment Deadline + 5分は余裕60秒より十分長く、通常は失効の照合がStripeの失効の後に走る。それでも照合がSessionの失効より前に走る場合に備え、`REL-PAY-008` にSessionの失効前は支払成功の可能性を否定できないことを、`REL-PAY-012` に期限内の判定を加えた。同じ変更で改めた）、`SPEC-090`（§12.2 の `payment_deadline <= hold_expires_at - 5分` はStripeの失効の遅れ（最大で約60秒）より余裕が大きく、変更不要。§12.3 の `payment_deadline <= usage_end` だけではStripeが `usage_end` の後も支払を受け付けうるので、`expires_at <= usage_end` を加えた。同じ変更で改めた）、`SPEC-170`（§32 のTest。同じ変更で改めた）。
-- **本書側反映:** §11、`PAY-CHK-007`、§23の2、`PAY-CFM-009`、§25の表、`PAY-FLR-003`。
+- **本書側反映:** §4のPayment Deadline、§11、`PAY-CHK-007`、§23の2、`PAY-CFM-009`、§25の表、`PAY-FLR-003`。
 - **残作業:** 実装（送る `expires_at` の計算、transaction Bの確認）はPR-L1-3a・3b・3cで行う。
 
 ### UCR-070-002

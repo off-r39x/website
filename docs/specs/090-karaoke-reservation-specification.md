@@ -539,7 +539,7 @@ payment_deadline <= hold_expires_at - 5分
 
 **KRK-PAY-002:** 本書ではさらに5分Safety Bufferを要求し、Payment Deadline直後にHoldを再販売可能へ解放する設計を避ける。
 
-Safety BufferはStripeの30分Payment Deadlineを延長しない。Customerの支払可能時間は `SPEC-070` の30分のままである。
+Safety BufferはStripeの30分Payment Deadlineを延長しない。Customerへ示す支払期限は `SPEC-070` の30分（Payment Deadline）のままである。StripeはSessionの `expires_at`（Payment Deadlineの最大で約60秒後。`SPEC-070` §11）まで支払を受け付け、その間の支払も期限内の支払とする（`SPEC-070` `PAY-CHK-007`）。`expires_at` はHoldの5分Safety Bufferの内にあり、`usage_end` を越えない（§12.3）。
 
 ### 12.3 Usage-end cutoff
 
@@ -1567,7 +1567,7 @@ AI実装エージェントは本書を実装するとき、少なくとも次を
 
 本書が起票する要求はない。
 
-`SPEC-070` `UCR-070-001`（Stripeへ送るSessionの `expires_at` を `provider_request_started_at`（秒未満切捨て）+ 30分 + 60秒とし、Payment Deadlineは作成時刻 + 30分のままとする）により、本改訂（v1.2.0）で §9.2、§12.3（`expires_at <= usage_end`、`KRK-PAY-003`）、§12.4、§14.4と§23の2（期限内の支払はSessionの `expires_at` より前の支払。`SPEC-070` `PAY-CHK-007`）、§45の9へ反映した（プロジェクト所有者の決定、2026-12-04。`SPEC-000` §8）。`payment_deadline <= hold_expires_at - 5分`（§12.2）は変えない。Stripeの失効はPayment Deadlineより最大で約60秒（とStripeとの時計のずれ）遅いだけで、5分Safety Bufferの内にある。要求・理由・検討した別案は `SPEC-070` §55 に記録した。Karaoke Orderで新しいCheckout Attemptを作る場合の販売Rule再評価（`SPEC-070` `PAY-CHK-010`。`UCR-070-002` はEntry Ticket Offering・Goodsだけを定める）は、Karaokeの購入経路をmountする前に後続のUCRで定める。
+`SPEC-070` `UCR-070-001`（Stripeへ送るSessionの `expires_at` を `provider_request_started_at`（秒未満切捨て）+ 30分 + 60秒とし、Payment Deadlineは作成時刻 + 30分のままとする）により、本改訂（v1.2.0）で §9.2、§12.3（`expires_at <= usage_end`、`KRK-PAY-003`）、§12.4、§12.2（支払可能時間の記述）、§14.4と§23の2（期限内の支払はSessionの `expires_at` より前の支払。`SPEC-070` `PAY-CHK-007`）、§45の9へ反映した（プロジェクト所有者の決定、2026-12-04。`SPEC-000` §8）。`payment_deadline <= hold_expires_at - 5分`（§12.2）は変えない。Stripeの失効はPayment Deadlineより最大で約60秒（とStripeとの時計のずれ）遅いだけで、5分Safety Bufferの内にある。要求・理由・検討した別案は `SPEC-070` §55 に記録した。Karaoke Orderで新しいCheckout Attemptを作る場合の販売Rule再評価（`SPEC-070` `PAY-CHK-010`。`UCR-070-002` はEntry Ticket Offering・Goodsだけを定める）は、Karaokeの購入経路をmountする前に後続のUCRで定める。
 
 `UCR-180-007`（`SPEC-180 §81`。初期データの対象へGoods・Karaoke Sales Configuration・Exclusive Scope・Slotを追加）により、本改訂（v1.1.0）で §8.1 `KRK-GEN-001` に初期データの投入コマンドの例外を、§8.5 `KRK-GEN-009` にその参照を追加した。State Machine、標準algorithm、初期状態、Administratorによる一括生成の規則は変えていない。新しいState・API Operation・Capabilityは追加していない。
 

@@ -1323,6 +1323,7 @@ Retry matrixも `REL-RTY-*` のinitial / multiplier / max / jitter / attempts / 
 4. DB COMMIT sent then acknowledgement loss。
 5. Provider success then DB persistence failure。
 6. Stripe Checkout createの同じkeyの再送の途中、または結果を保存するtransactionの前にprocessが停止し、Attemptが `PENDING` のまま残る（`provider_request_started_at` から60秒を過ぎたら、購入の継続とscheduled reconciliationが同じtransactionで `UNKNOWN` に変えてから扱う。60秒以内の `PENDING` は変えない。`SPEC-150` `REL-PAY-013`、`UCR-150-007`）。
+7. Attemptを作るtransactionのcommitの後、最初のStripe callの前にprocessが停止する。起点（`provider_request_started_at`）はcommit済みで、6と同じく扱う。起点が `NULL` の `PENDING`（Providerを呼んでいない）は、購入の継続が同じtransactionで起点を記録して同じkeyで呼び、新しいAttempt・keyを作らない。既にある起点を上書きしない（`SPEC-150` `REL-PAY-013`、`SPEC-100` §20）。
 
 各scenarioで共通assert:
 

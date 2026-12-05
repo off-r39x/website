@@ -887,6 +887,8 @@ Columns:
 
 `creation_result` はStripe Session生成呼出しの物理処理結果であり、Order Domain Stateではない。
 
+`provider_request_started_at` は、Stripeを呼ぶためにAttemptを作る、または再利用するtransactionで記録し、最初のprovider callより前にcommitする。既に値がある行では上書きしない。`NULL` の行はProviderを一度も呼んでいない（`SPEC-150` `REL-PAY-013`、`UCR-150-007`）。
+
 Unique: `UNIQUE(order_id, attempt_no)`.
 
 **DB-PAY-001:** Network timeout / response loss時は同じCheckout Attemptと同じ `stripe_idempotency_key` を再利用する。
@@ -2422,6 +2424,7 @@ Retry count、backoff、reconciliation、Review Case解消Runbookを定義する
 | UCR-030-002 | INCORPORATED | §13.5 `DB-SEED-003` の販売設定の `currency` の検証（入力の販売設定が1種類、作成する販売設定と当該Eventの既存の販売設定が同じ）、`SPEC-030` `BR-SAL-009`、`SPEC-180 §45.3` |
 | UCR-030-003 | INCORPORATED | §40、§47、§48（支払前のOrder終端でGoods Order Itemを `PENDING_PAYMENT -> CANCELED`）。要求と理由は `SPEC-030` §28 |
 | UCR-150-006 | INCORPORATED | §19、§40、§43、§48（解放の前のcounterの確認と、Caseの対象・`details`。列・CHECK・indexは変えない）。要求と理由は `SPEC-150` §67 |
+| UCR-150-007 | INCORPORATED | §20（`provider_request_started_at` を記録する時点と、`NULL` の意味。列・CHECKは変えない）。要求と理由は `SPEC-150` §67 |
 | UCR-070-001 | INCORPORATED | §32（Karaokeの `expires_at <= slot.usage_end`。列・CHECK・generated columnの式は変えない）。要求と理由は `SPEC-070` §55 |
 | UCR-110-020 | INCORPORATED | §43.1 `DB-IDM-002`、§48（`API-ORD-002` でProvider操作の前に記録を確定するtransactionの位置。列・CHECK・indexは変えない）。要求と理由は `SPEC-110` §66 |
 
