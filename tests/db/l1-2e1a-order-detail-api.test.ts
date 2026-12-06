@@ -1452,6 +1452,7 @@ describe("TC-API-008-001 notification_summary (SPEC-110 §31, SPEC-120 §7.2, EM
           ...expected,
           result: "FAILED",
           is_retry: false,
+          attempt_number: 1,
           query_name: "owner_orders.read_notification_summary",
           duration_ms: expect.any(Number),
         }),
