@@ -1321,10 +1321,10 @@ payment_deadline_at <= hold_expires_at - interval '5 minutes'
 payment_deadline_at <= slot.usage_end
 expires_at <= slot.usage_end - interval '10 minutes'
 expires_at <= hold_expires_at
-checkout_session_created_at >= statement_timestamp() - interval '5 minutes'
+checkout_session_created_at >= bind_now - interval '5 minutes'
 ```
 
-を再評価する。`expires_at` は、Stripeへ送ったSessionの `expires_at`（`SPEC-070` §11。Checkout Attemptの `provider_request_started_at` の秒未満を切り捨てた時刻 + 30分 + 60秒）である。列は追加せず、transactionの入力とAttemptの `provider_request_started_at` から求める（`SPEC-090` §12.3、`UCR-070-001`）。`statement_timestamp()` はSessionの作成が返った後に読む値であり、文の開始の後のロックの待機などで遅れが増えても、`SPEC-090` §12.3 の前提（Sessionの作成から失効までの遅れの増加は5分未満）に含まれる。
+を再評価する。`expires_at` は、Stripeへ送ったSessionの `expires_at`（`SPEC-070` §11。Checkout Attemptの `provider_request_started_at` の秒未満を切り捨てた時刻 + 30分 + 60秒）である。列は追加せず、transactionの入力とAttemptの `provider_request_started_at` から求める（`SPEC-090` §12.3、`UCR-070-001`）。`bind_now` は、Order / Hold / Slotのlockをすべて取得した後、Payment Bindingの保存とOrderの状態遷移の直前に一度読んだ `clock_timestamp()` であり、`transaction_timestamp()`・`statement_timestamp()` を使わない（`SPEC-110` §29 手順9。Payment Deadlineが現在時刻より後であることの確認も同じ値で行う）。Sessionの作成が返った後に読む値なので、読んだ後のprocessの停止などで遅れが増えても、`SPEC-090` §12.3 の前提（Sessionの作成から失効までの遅れの増加は5分未満）に含まれる。
 
 これらはcross-table ruleであるためDB CHECKへ隠さず、同一transactionのpreconditionとして実装する。Payment Bindingの30分およびHoldの45分自体はgenerated columnでDB固定する。
 

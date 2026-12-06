@@ -904,7 +904,7 @@ Karaokeの購入を開始するOperation（`API-PUR-KRK-001`）が、当該relea
 6. Stripe Sessionを**DB transaction外**で作成。同Attemptでは同じStripe idempotency key。初回を含む各callの直前に `SPEC-150` §21.1 の30秒の期限（基準は手順4のtransactionを始める前に読んだprocessの単調時計）を確かめ、過ぎていれば呼ばずにAttemptを変えず `424 STRIPE_TEMPORARY_FAILURE`（retryable）を返す（`REL-PAY-013`）。
 7. response loss / timeoutでは別keyで新Sessionを作らず同Attemptをretry。
 8. Stripe成功後、DB transaction BでOrder `FOR UPDATE` → Attempt `FOR UPDATE`; KaraokeならHold / Slotもlock。
-9. exact amount/currency、Payment Deadline（Stripeが返したSession作成時刻 `created` + 30分）、Karaoke時間条件を再検証する。Stripeが返した `expires_at` が手順6で送った値（`provider_request_started_at` の秒未満を切り捨てた時刻 + 30分 + 60秒）と一致すること、`created` + 30分が `expires_at` 以下であること、Payment DeadlineがDBの現在時刻より後であることも確かめる（`SPEC-070` §11、`UCR-070-001`）。Karaokeの時間条件は `payment_deadline_at <= hold_expires_at - 5分`、`payment_deadline_at <= usage_end`、送った `expires_at <= usage_end - 10分`、送った `expires_at <= hold_expires_at`、Stripeが返した `created` >= DBの現在時刻 - 5分（Stripeの時計の遅れの検証）とする（`SPEC-090` §12.3、`SPEC-100` §32）。
+9. exact amount/currency、Payment Deadline（Stripeが返したSession作成時刻 `created` + 30分）、Karaoke時間条件を再検証する。Stripeが返した `expires_at` が手順6で送った値（`provider_request_started_at` の秒未満を切り捨てた時刻 + 30分 + 60秒）と一致すること、`created` + 30分が `expires_at` 以下であること、Payment DeadlineがDBの現在時刻より後であることも確かめる（`SPEC-070` §11、`UCR-070-001`）。ここでのDBの現在時刻は、手順8のlockをすべて取得した後、手順10・11の書込みの直前に一度読んだ値（`clock_timestamp()`）とし、transactionや文の開始時刻（`transaction_timestamp()`・`statement_timestamp()`）を使わない。開始の後にlockの待機やprocessの停止があってPayment Deadlineを過ぎても、古い時刻で期限の確認を通さないためである。読んだ後、commitまでの停止で期限を過ぎた場合も、Stripeは失効したSessionの支払を受け付けず、Orderは `SPEC-150` §42 の `AWAITING_PAYMENT` の照合（Payment Deadline + 5分）で扱う。Karaokeの時間条件は `payment_deadline_at <= hold_expires_at - 5分`、`payment_deadline_at <= usage_end`、送った `expires_at <= usage_end - 10分`、送った `expires_at <= hold_expires_at`、Stripeが返した `created` >= DBの現在時刻 - 5分（Stripeの時計の遅れの検証）とする（`SPEC-090` §12.3、`SPEC-100` §32）。
 10. Payment Bindingを保存しactive partial uniqueで最大1件。
 11. Order `PREPARED -> AWAITING_PAYMENT` conditional update。
 12. commit後だけCheckout URLをClientへ返す。
@@ -2913,7 +2913,7 @@ retry count / backoff / queue / operator RunbookはSPEC-150。本書§48.5はSPE
 
 ### UCR-070-001 — INCORPORATED（SPEC-070起票）
 
-- **Status:** `INCORPORATED`（本改訂 v2.20.0）。§28のKaraokeのPayment eligibility、§29 `API-CHK-001` 手順9へ反映した。Pull Request #137 のレビューを受けて、Karaokeの時間条件に送った `expires_at <= hold_expires_at` を加え、続くレビューとプロジェクト所有者の決定（2026-12-06）により、`expires_at <= usage_end - 5分` とStripeの `created` >= DBの現在時刻 - 5分 に改めた（`SPEC-090` §12.3）。さらに続くレビューで、bindの後の時計のずれの変化に余裕が残らないと指摘されたため、プロジェクト所有者の決定（同日）により、`expires_at <= usage_end - 10分` に改めた。続くレビューを受けて、時計のずれの変化の前提の区間を「Sessionの作成から失効まで」とし、検証でDBの時刻を読んだ後の待機を含めた（`SPEC-090` §12.3。条件は変えていない）。要求・理由・検討した別案は `SPEC-070` §55 `UCR-070-001` に記録した。
+- **Status:** `INCORPORATED`（本改訂 v2.20.0）。§28のKaraokeのPayment eligibility、§29 `API-CHK-001` 手順9へ反映した。Pull Request #137 のレビューを受けて、Karaokeの時間条件に送った `expires_at <= hold_expires_at` を加え、続くレビューとプロジェクト所有者の決定（2026-12-06）により、`expires_at <= usage_end - 5分` とStripeの `created` >= DBの現在時刻 - 5分 に改めた（`SPEC-090` §12.3）。さらに続くレビューで、bindの後の時計のずれの変化に余裕が残らないと指摘されたため、プロジェクト所有者の決定（同日）により、`expires_at <= usage_end - 10分` に改めた。続くレビューを受けて、時計のずれの変化の前提の区間を「Sessionの作成から失効まで」とし、検証でDBの時刻を読んだ後の待機を含めた（`SPEC-090` §12.3。条件は変えていない）。続くレビューを受けて、手順9の「DBの現在時刻」を、lockの取得の後、書込みの直前に読む値（`clock_timestamp()`）と定め、transactionの開始の後の待機でPayment Deadlineを過ぎたSessionをbindしないようにした。要求・理由・検討した別案は `SPEC-070` §55 `UCR-070-001` に記録した。
 
 ### UCR-150-007 — INCORPORATED（SPEC-150起票）
 
