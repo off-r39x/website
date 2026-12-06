@@ -42244,6 +42244,207 @@
       ],
       "sensitivity_class": "synthetic",
       "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-GEN-002-001",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": ["OBS-GEN-002", "SPEC-160-8", "SPEC-160-9", "SPEC-160-15"],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "withLogCorrelation / currentLogCorrelation of packages/observability (an AsyncLocalStorage holding a provider), no database; synthetic UUIDs",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "Outside every context the correlation is empty; inside it is the provider's request_id, operation_id and operation_execution_id, also after await, and empty again afterwards",
+        "The provider is read when the correlation is asked for, so an operation decided later in the request is seen; a nested context replaces the outer one inside it; two concurrent contexts never see each other's IDs",
+        "Only the three IDs are kept; an operation_id without its execution (or the reverse) is dropped; a provider that throws gives an empty correlation"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-OBS-GEN-002-002",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "OBS-GEN-002",
+        "SPEC-160-8",
+        "SPEC-160-9",
+        "SPEC-160-15",
+        "SPEC-160-23"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "logDatabase / logDatabaseUncorrelated of packages/db/src/observability.ts with a recording logger, and createDatabase with a synthetic connection string whose pool never connects (the error event is emitted by the test); no database",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": ["logger_throws", "provider_throws"],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "logDatabase never throws, whether the correlation provider or the logger throws"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "Inside a context every database event gets request_id, operation_id and operation_execution_id; outside it is unchanged; a value the event sets itself wins",
+        "The uncorrelated path, and the idle pool error event of createDatabase (db.availability.failed), carry none of the three IDs even inside a context, because the socket may belong to an earlier request"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-OBS-GEN-002-003",
+      "level": "API",
+      "suite": "api",
+      "upstream_rule_ids": ["OBS-GEN-002", "SPEC-160-8", "SPEC-160-9", "SPEC-160-15"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-PUR-ENTRY-001"],
+      "db_constraint_names": [],
+      "preconditions": "createApp through purchaseStartRig (recording doubles, no database); the Entry purchase store double logs two database events through logDatabase (one before and one after an await) and answers created or unavailable; and a Hono rig of requestContextMiddleware without a classifier followed by createRateLimitStageOne (the in-memory rate limit), so the Operation is decided after the correlation context opens; synthetic data only",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [201, 503],
+      "expected_domain_postconditions": ["The response is 201 for created and 503 for unavailable"],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "Every database event has request_id equal to the response's X-Request-Id and request_id, operation_id (API-PUR-ENTRY-001) and operation_execution_id equal to http.request.completed, and is a valid log record",
+        "Two concurrent requests: each database event carries the IDs of its own request only",
+        "When the Operation is decided by rate limit Stage 1 after the context opened, the database event logged by the handler still carries the operation_id and operation_execution_id of http.request.completed (the context is read at log time)"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-OBS-GEN-002-004",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "OBS-GEN-002",
+        "SPEC-160-8",
+        "SPEC-160-9",
+        "SPEC-160-15",
+        "SPEC-160-23"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-PUR-ENTRY-001"],
+      "db_constraint_names": [],
+      "preconditions": "Real PostgreSQL 17 (TEST_DATABASE_URL, TEST_DATABASE_CA, own database per file); migrations applied; createApp with createEntryPurchaseRepository and createPurchaseEligibilityRepository on the app_api_runtime role over verified TLS whose pool logger is registered with observeDatabase(), a stub Principal source naming a real Profile row, the in-memory rate limit and a scripted Checkout port; synthetic data only",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [201],
+      "expected_domain_postconditions": ["The Entry purchase answers 201"],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "db.pool.acquire.completed and db.transaction.completed, and every other database event of the request, carry request_id equal to the response's X-Request-Id and the request_id, operation_id (API-PUR-ENTRY-001) and operation_execution_id of http.request.completed, and are valid log records"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-GEN-002-005",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "OBS-GEN-002",
+        "SPEC-160-8",
+        "SPEC-160-9",
+        "SPEC-160-15",
+        "SPEC-160-22",
+        "SPEC-160-23",
+        "OBS-DB-004"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-PUR-ENTRY-001"],
+      "db_constraint_names": [],
+      "preconditions": "As TC-OBS-GEN-002-004; the faults are triggers of the test database (entry-purchase-faults.ts): a 57014 on the Allocation INSERT, a 57014 raised at COMMIT by a deferred constraint trigger, and a 40001 on the first Allocation INSERT only; synthetic data only",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "FP.DB.INSIDE_STATEMENT",
+        "commit_sqlstate_57014",
+        "sqlstate_40001_once"
+      ],
+      "expected_http": [201, 503],
+      "expected_domain_postconditions": [
+        "A 57014 before COMMIT and a 57014 on COMMIT answer 503; the 40001 is retried by transaction() and answers 201"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "For the 57014 before COMMIT, reliability.timeout.occurred, and for the 57014 on COMMIT, reliability.timeout.occurred and reliability.unknown_result.opened, carry the request_id, operation_id and operation_execution_id of the 503's http.request.completed (and the response's X-Request-Id), as does every other database event of the request",
+        "For the 40001, the events of both attempts and db.transaction.retry_scheduled (attempt_number 2) keep the one operation_execution_id of http.request.completed; attempt_number tells the attempts apart"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-GEN-002-006",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": ["OBS-GEN-002", "SPEC-160-8", "SPEC-160-9", "SPEC-160-15"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-PUR-ENTRY-001"],
+      "db_constraint_names": [],
+      "preconditions": "As TC-OBS-GEN-002-004 with two Business Profiles purchasing the same Offering concurrently through two apps on the one observed pool; synthetic data only",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [201],
+      "expected_domain_postconditions": ["Both requests answer 201"],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "The database events split by request_id into exactly the two requests; each request's events carry its own request_id, operation_id and operation_execution_id equal to its http.request.completed"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-GEN-002-007",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "OBS-GEN-002",
+        "SPEC-160-8",
+        "SPEC-160-9",
+        "SPEC-160-15",
+        "SPEC-160-23"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Real PostgreSQL 17 as TC-OBS-GEN-002-004; transaction() is called directly, outside any HTTP request (the shape of a background worker or the seed); synthetic data only",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": ["The transaction commits"],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "db.pool.acquire.completed and db.transaction.completed carry none of request_id, operation_id and operation_execution_id (SPEC-160 section 8: a background worker's request_id is null)"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": false
     }
   ]
 }

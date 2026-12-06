@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { createLogger, LogEvent } from "@off-r39x/observability";
+import { type createLogger, type LogEvent, withLogCorrelation } from "@off-r39x/observability";
 import type { Context, MiddlewareHandler } from "hono";
 import { actorContext } from "../actor-context.ts";
 import { cacheControlFor } from "../cache-control.ts";
@@ -41,7 +41,13 @@ export function requestContextMiddleware(dependencies: {
     if (dependencies.classify) classifyEarly(c, dependencies.classify);
     c.header("X-Request-Id", c.get("requestId"));
     c.header("Cache-Control", cacheControlFor(c));
-    await next();
+    // OBS-GEN-002 (Issue #127): everything the request does, its database log events included, takes its request_id
+    // and, once a route is matched, its Operation and execution. Read at log time: the Operation can be set later
+    // (rate limit Stage 1).
+    await withLogCorrelation(
+      () => ({ request_id: c.get("requestId"), ...operationContext(c) }),
+      () => next(),
+    );
     dependencies.logger?.log({
       event_name: "http.request.completed",
       level: c.res.status >= 500 ? "ERROR" : "INFO",
