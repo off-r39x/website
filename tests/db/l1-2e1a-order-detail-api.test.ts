@@ -1393,18 +1393,53 @@ describe("TC-API-008-001 notification_summary (SPEC-110 §31, SPEC-120 §7.2, EM
       expect(fault.fired()).toBe(1);
       expect(fault.statements().length).toBeGreaterThanOrEqual(2);
       expect(await fingerprintAllTables(admin)).toEqual(before);
-      // Only a statement timeout is observed, once, under the statement's own name (OBS-DB-002).
-      const timeouts = events.filter(
-        (event) => event.event_name === "reliability.timeout.occurred",
+      // Every failure is observed exactly once under the statement's own name, as transaction() records one
+      // (SPEC-160 §17, §23, OBS-DB-001 / 002, PR #142 review): a statement timeout as reliability.timeout.occurred,
+      // an unreachable database (no SQLSTATE: the driver got no answer; or 08xxx) as db.availability.failed, and any
+      // other SQLSTATE as a FAILED db.statement.completed with error_code UNEXPECTED_INTERNAL_ERROR (§15: not
+      // classified, so failure_class null). No message, SQL text or error detail is in an event.
+      const expected =
+        code === "57014"
+          ? {
+              event_name: "reliability.timeout.occurred",
+              level: "ERROR",
+              failure_class: "TEMPORARY_FAILURE",
+              sqlstate: "57014",
+            }
+          : code === undefined || code.startsWith("08")
+            ? {
+                event_name: "db.availability.failed",
+                level: "ERROR",
+                failure_class: "TEMPORARY_FAILURE",
+                ...(code === undefined ? {} : { sqlstate: code }),
+              }
+            : {
+                event_name: "db.statement.completed",
+                level: "ERROR",
+                failure_class: null,
+                error_code: "UNEXPECTED_INTERNAL_ERROR",
+                sqlstate: code,
+              };
+      const observed = events.filter(
+        (event) =>
+          event.event_name === "reliability.timeout.occurred" ||
+          event.event_name === "db.availability.failed" ||
+          event.event_name === "db.statement.completed",
       );
-      if (code === "57014")
-        expect(timeouts).toEqual([
-          expect.objectContaining({
-            query_name: "owner_orders.read_notification_summary",
-            sqlstate: "57014",
-          }),
-        ]);
-      else expect(timeouts).toEqual([]);
+      expect(observed).toEqual([
+        expect.objectContaining({
+          ...expected,
+          result: "FAILED",
+          is_retry: false,
+          query_name: "owner_orders.read_notification_summary",
+          duration_ms: expect.any(Number),
+        }),
+      ]);
+      if (code === undefined) expect(observed[0]).not.toHaveProperty("sqlstate");
+      const text = JSON.stringify(events);
+      expect(text).not.toContain("synthetic-owner-order-fault");
+      expect(text).not.toContain("notification_requests");
+      expect(text).not.toMatch(/select|from app\./i);
     });
 
   it("TC-API-008-001 (ii) a real statement timeout on the notification table alone (the administrator holds ACCESS EXCLUSIVE on app.notification_requests) is 200 with null, one 57014 observation, and the same pool answers normally once the lock is gone", async () => {
