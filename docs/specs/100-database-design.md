@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-100
 title: Database Design
-version: 2.8.0
+version: 2.9.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -887,6 +887,8 @@ Columns:
 
 `creation_result` はStripe Session生成呼出しの物理処理結果であり、Order Domain Stateではない。
 
+`provider_request_started_at` は、Stripeを呼ぶためにAttemptを作る、または再利用するtransactionで記録し、最初のprovider callより前にcommitする。既に値がある行では上書きしない。`NULL` の行はProviderを一度も呼んでいない（`SPEC-150` `REL-PAY-013`、`UCR-150-007`）。
+
 Unique: `UNIQUE(order_id, attempt_no)`.
 
 **DB-PAY-001:** Network timeout / response loss時は同じCheckout Attemptと同じ `stripe_idempotency_key` を再利用する。
@@ -1317,9 +1319,12 @@ Payment Binding永続化 + Order `AWAITING_PAYMENT` transactionではOrder / Hol
 ```text
 payment_deadline_at <= hold_expires_at - interval '5 minutes'
 payment_deadline_at <= slot.usage_end
+expires_at <= slot.usage_end - interval '10 minutes'
+expires_at <= hold_expires_at
+checkout_session_created_at >= bind_now - interval '5 minutes'
 ```
 
-を再評価する。
+を再評価する。`expires_at` は、Stripeへ送ったSessionの `expires_at`（`SPEC-070` §11。Checkout Attemptの `provider_request_started_at` の秒未満を切り捨てた時刻 + 30分 + 60秒）である。列は追加せず、transactionの入力とAttemptの `provider_request_started_at` から求める（`SPEC-090` §12.3、`UCR-070-001`）。`bind_now` は、Order / Hold / Slotのlockをすべて取得した後、Payment Bindingの保存とOrderの状態遷移の直前に一度読んだ `clock_timestamp()` であり、`transaction_timestamp()`・`statement_timestamp()` を使わない（`SPEC-110` §29 手順9。Payment Deadlineが現在時刻より後であることの確認も同じ値で行う）。Sessionの作成が返った後に読む値なので、読んだ後のprocessの停止などで遅れが増えても、`SPEC-090` §12.3 の前提（Sessionの作成から失効までの遅れの増加は5分未満）に含まれる。
 
 これらはcross-table ruleであるためDB CHECKへ隠さず、同一transactionのpreconditionとして実装する。Payment Bindingの30分およびHoldの45分自体はgenerated columnでDB固定する。
 
@@ -1893,6 +1898,7 @@ Entry／Goodsの全購入開始経路（単品互換APIを含む）は、Profile
 | Karaoke Hold + Slot HELD + Order PREPARED | Profile `FOR UPDATE` → Slot `FOR UPDATE` | READ COMMITTED | partial active Hold unique; slot conditional update; Exclusion constraint |
 | Goods allocation + Order create | Profile `FOR UPDATE` → Inventory `FOR UPDATE` | READ COMMITTED | inventory CHECK; allocation unique |
 | Cart allocation + Order create（Entry-only／Goods-only／複合） | Profile → 全Offering昇順 → 全Inventory昇順 | READ COMMITTED | 全Item成立時だけOrder／明細／全HELD Allocation／Goods履行拡張を一括Commit。1件でも不成立ならcounterを含め全Rollback |
+| Checkout Attempt create / recovery（`SPEC-110` §29 手順4） | Order `FOR UPDATE` → 最新のAttempt `FOR UPDATE` | READ COMMITTED | 同じOrderの並行要求はOrderのrow lockで直列化し、`UNIQUE(order_id, attempt_no)` は最後の防御とする。起点から60秒以内の `PENDING` を見た要求はProviderを呼ばず何も変えない（`SPEC-150` `REL-PAY-013`） |
 | Checkout Binding + Order AWAITING_PAYMENT | Order `FOR UPDATE` → Attempt `FOR UPDATE`; KaraokeはHold/Slotもlock | READ COMMITTED | active binding partial unique; 30m generated deadline; exact Karaoke time predicate |
 | Entry Business Confirmation | Order → Allocation → Offering locks | READ COMMITTED | ticket `(item, ordinal)` unique; allocation conditional commit; all rollback on failure |
 | Karaoke Business Confirmation | Order → Hold → Slot locks | READ COMMITTED | Reservation item/slot unique; Ticket reservation unique |
@@ -2421,6 +2427,8 @@ Retry count、backoff、reconciliation、Review Case解消Runbookを定義する
 | UCR-030-002 | INCORPORATED | §13.5 `DB-SEED-003` の販売設定の `currency` の検証（入力の販売設定が1種類、作成する販売設定と当該Eventの既存の販売設定が同じ）、`SPEC-030` `BR-SAL-009`、`SPEC-180 §45.3` |
 | UCR-030-003 | INCORPORATED | §40、§47、§48（支払前のOrder終端でGoods Order Itemを `PENDING_PAYMENT -> CANCELED`）。要求と理由は `SPEC-030` §28 |
 | UCR-150-006 | INCORPORATED | §19、§40、§43、§48（解放の前のcounterの確認と、Caseの対象・`details`。列・CHECK・indexは変えない）。要求と理由は `SPEC-150` §67 |
+| UCR-150-007 | INCORPORATED | §20（`provider_request_started_at` を記録する時点と、`NULL` の意味。列・CHECKは変えない）、§48（Attemptの作成・回復のlockの順。Pull Request #137 のレビュー）。要求と理由は `SPEC-150` §67 |
+| UCR-070-001 | INCORPORATED | §32（Karaokeの `expires_at <= slot.usage_end - 10分`、`expires_at <= hold_expires_at`、Stripeの `created` とDBの時計のずれの検証 `created >= 現在時刻 - 5分`。列・CHECK・generated columnの式は変えない）。要求と理由は `SPEC-070` §55 |
 | UCR-110-020 | INCORPORATED | §43.1 `DB-IDM-002`、§48（`API-ORD-002` でProvider操作の前に記録を確定するtransactionの位置。列・CHECK・indexは変えない）。要求と理由は `SPEC-110` §66 |
 
 既存の `UCR-130-005` は引き続き `DEFERRED_NONBLOCKING` であり、運用Indexの先取り追加は行わない。

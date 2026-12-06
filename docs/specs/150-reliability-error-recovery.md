@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-150
 title: Reliability, Error and Recovery
-version: 2.6.0
+version: 2.7.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -420,21 +420,30 @@ Runbook:
 
 **REL-PAY-004:** `creation_result=UNKNOWN`中は別Attempt / 別keyを作らない。
 
+**REL-PAY-013:** `provider_request_started_at` は、Stripeを呼ぶためにCheckout Attemptを作る、または再利用するtransaction（`SPEC-110` §29 手順4）で、DBの時刻（transactionの時刻）を記録し、最初のprovider callより前にcommitする。既に値があるAttemptでは上書きしない。このため `creation_result=PENDING` かつ `provider_request_started_at` が `NULL` のAttemptは、Providerを一度も呼んでいない。購入の継続は、そのAttemptに同じtransactionで起点を記録してから同じkeyで呼ぶ（新しいAttempt・新しいkeyを作らない）。購入が継続されないOrderは、§42 のOrder `PREPARED`（no-provider-call）として扱う。起点が記録済みで、起点から60秒以内（ちょうど60秒を含む）の `PENDING` は、provider callの途中として扱う。購入の継続はProviderを呼ばず、Attemptを変えない（同じOrderの要求はOrderのrow lockで直列化する。応答は `SPEC-110` §29 手順4）。scheduled reconciliationも扱わない（§21.2）。`provider_request_started_at` から60秒を過ぎても `creation_result=PENDING` のCheckout Attemptは、結果不明（`UNKNOWN_RESULT`）として扱う。購入の継続（`SPEC-110` §29 手順4）とscheduled reconciliation（§21.2）は、そのAttemptを同じtransactionで `UNKNOWN` に変えてから、§21.2 と `REL-PAY-004`・`REL-PAY-005` に従う。§21.1 の自動再試行と30秒の期限は元の処理だけのものであり、購入の継続は `UNKNOWN`（変えたものを含む）のAttemptについてProviderを呼ばない。60秒を過ぎた後のProvider操作はscheduled reconciliationだけが行う（§21.2）。新しいAttempt・新しいStripe idempotency keyを作らない。60秒は、同じkeyの再送の全体30秒（§21.1）、最後のcallのdeadline 10秒（§9）、結果を保存するtransactionまでの余裕の合計である。60秒は元の処理が停止したことを保証しないため、元の処理は §21.1 のとおり各callの直前に30秒の期限を確かめ、起点から30秒以降にcallを始めず、各callを起点から30秒までに打ち切る。回復で同じkeyのProviderを呼ぶのはscheduled reconciliationだけで、60秒を過ぎた後（または元の処理が結果を記録した後）なので、元の処理のcallとは時間で分かれる。直前の確認と送信の間でprocessが停止して、なお同じkeyのcallが重なっても、同じStripe idempotency keyで作られるSessionは高々1つである。同じkeyの処理中を示すProviderの応答（concurrent-idempotent `409`）は `UNKNOWN_RESULT` とし（`REL-EML-008` と同じ）、Attemptを `FAILED` にせず、新しいAttempt・keyを作らない。provider callの途中のprocessの停止や、結果を保存するtransactionの失敗で `PENDING` のまま残ったAttemptを、この規則で回復の対象にする（`UCR-150-007`）。
+
 ### 21.1 Automatic same-key schedule
 
 Checkout Attemptが`UNKNOWN`なら、同じCheckout Attempt、同じOrder Snapshot、同じStripe idempotency keyで再試行する（`REL-PAY-003` / `REL-PAY-004`）。
 
+本節の自動再試行と30秒の期限は、起点を記録してStripeを呼ぶ**元の処理**（`SPEC-110` §29 手順4〜7の同じ要求）の同期処理だけに適用する。購入の継続で `UNKNOWN`（`REL-PAY-013` で60秒を過ぎた `PENDING` を変えたものを含む）のAttemptを見た要求は、Providerを呼ばず、§21.2 に任せる（応答は `SPEC-110` §29 手順4）。§21.2 のProvider操作には本節の30秒の期限を適用しない。
+
 - 再試行の間隔は §11 の「Stripe Checkout creation, explicit temporary / same-key recovery」行（初期500ms、倍率2、最大5s、full jitter）に従い、`REL-RTY-002` の式で決める。固定のeligible pointは使用しない（`REL-RTY-003`）。
 - 初回callを含め最大5 provider invocationとする。
 - 各callのdeadlineは、§9のStripe API request 10秒と、全体30秒の残りのうち短い方とする。
-- 全体30秒の起点は最初のprovider callの開始（`provider_request_started_at`）とし、起点から30秒以降に新しいcallを始めない。全体30秒を超えて同期処理しない。
+- 全体30秒の起点は `provider_request_started_at`（最初のprovider callより前に記録する。`REL-PAY-013`）とし、起点から30秒以降に新しいcallを始めない。全体30秒を超えて同期処理しない。
+- 30秒の期限は、初回を含む各callの直前に確かめる。processは、起点を記録するtransaction（`SPEC-110` §29 手順4）を始める前に読んだ自processの単調時計の値を期限の基準にする。この値は起点より前なので、DBとprocessの時計のずれや、commitまでの遅延・processの停止があっても、callは起点から30秒より前に始まり、上記のdeadlineで起点から30秒までに打ち切られる。期限を過ぎていればcallを始めず、Attemptを変えない（`PENDING` のまま、`REL-PAY-013` の60秒を過ぎた後に回復の対象になる）。
 - `429`は`REL-RTY-008`に従う（信頼できる`Retry-After`とbackoffの長い方）。その待機で起点から30秒に達する場合は新しいcallを始めない。
 
 30秒時点で安全に確定しない場合、Orderは`PREPARED`を保持しscheduled reconciliationへ移す。
 
 ### 21.2 Scheduled reconciliation
 
-`creation_result=UNKNOWN`は1分ごとにscanし、Stripe read-only lookup / same-key result recoveryを行う。初回Provider開始から30分で以下へ収束させる。
+`creation_result=UNKNOWN` と、`REL-PAY-013` の60秒を過ぎた `creation_result=PENDING` は1分ごとにscanし（`PENDING` は同じtransactionで `UNKNOWN` に変えてから扱う）、Stripe read-only lookup / same-key result recoveryを行う。初回Provider開始から30分で以下へ収束させる。
+
+scheduled reconciliationは、元の処理（§21.1）の30秒の期限を過ぎた後のAttemptについて、Provider操作を行う唯一の経路である。起点から30分まで、1分ごとのscanで、Stripe read-only lookupと、同じAttempt・同じOrder Snapshot・同じStripe idempotency key・同じparams（同じ `expires_at`。`SPEC-070` `PAY-CHK-008`、§11）によるsame-key result recoveryを行ってよい。各callのdeadlineは §9 の10秒とし、§21.1 の30秒の期限は適用しない。起点の記録の後、最初のcallの前にprocessが停止したAttemptも同じ手順で扱う。得たSessionは `SPEC-110` §29 手順8〜9 のtransaction Bの条件で判定し、満たさなければbindしない。
+
+**same-key result recoveryへのparameterの拒否:** 起点から60秒を過ぎた後は、送る `expires_at` が作成時点から30分未満になるため（`SPEC-070` §11）、同じkey・同じparamsのsame-key result recoveryはStripeのminimum expiry制約でparameterの拒否（HTTP `400`、error type `invalid_request_error`）になりうる。Stripeの公開の契約は、検証で拒否された要求の結果を保存しないことは述べるが、以前の要求の保存済みの結果が検証より先に返ることは保証していない。以前の呼出しでSessionが作られていても再送が拒否される可能性があるため、この拒否を、そのkeyでSessionが作られていないことの確定に使わない。Attemptは `UNKNOWN` のまま（`FAILED` にしない）とし、`PAY-CHK-010` の新しいAttemptを許さない（同じOrderに支払可能なSessionを2つ作らない。`PAY-CHK-009`・`PAY-CHK-011`）。照合は起点から30分まで続け、保存済みのSessionが得られればtransaction Bの条件で判定する。30分で確定しなければ、下記の「判定不能」と `REL-PAY-005` に従う（Order `REVIEW_REQUIRED`、Consistency Review）。この拒否を非作成の確定として使うには、Stripeの権威ある契約または実機の検証で安全性を確かめたうえで、UCRで本節を改める。
 
 - Session存在かつBinding可能: Binding永続化と上流preconditionを再評価し、許可される場合`AWAITING_PAYMENT`
 - Session非作成 / 再利用不能がAuthorityから明確: `creation_result=FAILED`; Order / Allocation / Holdが有効なら`PAY-CHK-010`に従いnew Attemptを許可
@@ -448,7 +457,7 @@ Checkout Attemptが`UNKNOWN`なら、同じCheckout Attempt、同じOrder Snapsh
 
 **REL-PAY-007:** Customer success redirectはstatus readだけを行い、Payment Confirmationを開始するauthorityにしない。
 
-**REL-PAY-008:** Payment Deadline経過後も、支払成功の可能性をStripe Authorityで否定できるまでAllocation / Holdを解放しない。
+**REL-PAY-008:** Payment Deadline経過後も、支払成功の可能性をStripe Authorityで否定できるまでAllocation / Holdを解放しない。Sessionの `expires_at` より前は、Sessionが失効済みであること、またはProviderの操作で支払可能性を終了させたことを確認できない限り、支払成功の可能性を否定できたことにならない（`SPEC-070` `PAY-CHK-007`・`PAY-FLR-003`、`UCR-070-001`）。
 
 ## 23. Payment Confirmation Recovery
 
@@ -458,7 +467,7 @@ Checkout Attemptが`UNKNOWN`なら、同じCheckout Attempt、同じOrder Snapsh
 
 **REL-PAY-011:** DB retry exhaustion、constraint inconsistency、resource reuseで安全なConfirmationができない場合、Orderを`REVIEW_REQUIRED`へ進められるなら進め、terminal OrderならConsistency Review Caseだけを作成する。
 
-**REL-PAY-012:** late WebhookでPayment completionがPayment Deadline前と確認できても、Allocation / Holdが他取引へ再利用済みならEntitlementを奪い返さずReviewへ送る。
+**REL-PAY-012:** late WebhookでPayment completionが期限内（`SPEC-070` `PAY-CHK-007`）と確認できても、Allocation / Holdが他取引へ再利用済みならEntitlementを奪い返さずReviewへ送る。
 
 ---
 
@@ -673,7 +682,7 @@ Email workerのlogical poll cadenceを**15秒**とする。scheduler製品は`SP
 | Target | Stuck threshold / cadence | Automatic repair | Detection only / Review |
 |---|---|---|---|
 | Order `PREPARED` | created 5分超、2分cadence | no-provider-call + resource expiryが明確なら上流terminal処理 | Checkout unknown / resource mismatch |
-| Checkout Attempt `UNKNOWN` | immediate、1分cadence、30分max | same-key result / Binding recovery | 30分未解決 |
+| Checkout Attempt `UNKNOWN`（`REL-PAY-013` の60秒を過ぎた `PENDING` を含む） | immediate、1分cadence、30分max | same-key result / Binding recovery | 30分未解決 |
 | Order `AWAITING_PAYMENT` | Payment Deadline + 5分、5分cadence | unpaid authoritativeならexpiry/release | paid + effect impossible |
 | Order `REVIEW_REQUIRED` | 15分cadence、2時間 | authorityが一意なら上流許可transition | 2時間未解決 / conflict |
 | Stripe Webhook `FAILED_RETRYABLE` | 1分cadence | same event reprocess | 30分 / 6 attempts exhausted |
@@ -1211,6 +1220,7 @@ SPEC-160は少なくとも次のReliability semanticを観測可能にする。
 54. Stripe Checkout `UNKNOWN` のsame-key自動再試行は、§11 の行と `REL-RTY-002` のfull jitterで間隔を決め、固定のeligible pointを使わない。初回を含め最大5 provider invocation、各callのdeadlineは10秒と全体30秒の残りの短い方とし、最初のprovider callの開始から30秒以降に新しいcallを始めない（§21.1、`UCR-150-005`）。
 55. statement timeout（SQLSTATE `57014`）を自動retryしない。明示的なtransactionで `COMMIT` より前の文の `57014` は `TEMPORARY_FAILURE` として `ROLLBACK` し、`COMMIT` への `57014` は `UNKNOWN_RESULT` として新しいBusiness Causeを作らない。Operationを完了できない場合のAPI応答は `503 DATABASE_TEMPORARY_FAILURE` とし、not found、sold out、empty list、conflict loserに変換しない。ただし、Operationが部分障害の応答を定める場合（`SPEC-110` §31 `API-ORD-003` の `notification_summary: null`）と、Provider向けの結果の表を持つWebhook route（`SPEC-110` §32.2。`FAILED_RETRYABLE` は `500`、Receiptを保存できない場合は `REL-WHK-003` の5xx）は、その定めを優先する（`SPEC-110` §50、`REL-DB-010`、`UCR-110-017`）。
 56. 支払前のOrder終端に伴う解放は、counterを変える前に、lockの下で `held_quantity` が当該OrderのHELD数量以上であることを確かめ、不足すればOrder・Allocation・counter・Goods Order Itemを変えず、不足した対象の種類ごとにCaseを1件commitする。同じincidentの再試行は `REL-REC-019` のkeyで既存Caseへ収束し、counterを集計値で上書きせず、自動修復しない（`REL-REC-018`、`UCR-150-006`）。
+57. `provider_request_started_at` は、Stripeを呼ぶためにAttemptを作る、または再利用するtransactionで記録してから最初のprovider callを行い、起点が `NULL` の `PENDING` はProviderを呼んでいないものとして、購入の継続が起点を記録して同じkeyで呼ぶ。`provider_request_started_at` から60秒を過ぎても `creation_result=PENDING` のCheckout Attemptは、購入の継続とscheduled reconciliationが同じtransactionで `UNKNOWN` に変え、新しいAttempt・新しいStripe idempotency keyを作らない。購入の継続は `UNKNOWN` のAttemptについてProviderを呼ばず、60秒を過ぎた後のProvider操作（read-only lookupとsame-key result recovery）はscheduled reconciliationだけが、§21.1 の30秒の期限を適用せず、起点から30分まで行う（§21.2）。同じkey・同じparamsのsame-key result recoveryへのStripeのparameterの拒否（`400` `invalid_request_error`）は、そのkeyの非作成の確定に使わず、Attemptを `UNKNOWN` のまま照合を続け、30分で確定しなければ `REL-PAY-005` に従う（§21.2）。60秒以内の `PENDING` は変えず、それを見た購入の継続はProviderを呼ばない。元の処理は各callの直前に起点からの30秒の期限（基準は起点を記録するtransactionの前に読んだ単調時計）を確かめ、過ぎていれば呼ばない。同じkeyの処理中を示すProviderの `409` は `UNKNOWN_RESULT` とする（`REL-PAY-013`、§21.1、`UCR-150-007`）。
 
 ---
 
@@ -1268,6 +1278,31 @@ SPEC-160は少なくとも次のReliability semanticを観測可能にする。
 - 影響を受ける可能性がある仕様書: `SPEC-110`（`API-ORD-002` の `409 CONSISTENCY_REVIEW_REQUIRED`、§48.3.8 のreasonの一覧。同じ変更で改めた）、`SPEC-100`（§19・§40・§48の確認、§43のCaseの対象と `details`。列・CHECK・indexは変えない。同じ変更で改めた）、`SPEC-170`（`TC-API-004-003`。同じ変更で改めた）、`SPEC-160`（reasonの一覧を持たず、`consistency_review.lifecycle.changed` で観測できる。変更不要）、`SPEC-130`（Consistency Reviewの一覧はreasonを表示するだけ。変更不要）、`SPEC-180`（§22.2の権限で足りる。変更不要）。
 - **本書側反映:** §35 `REL-GDS-004`、§43、§44 `REL-REC-018`・`REL-REC-019`、Acceptance 56。
 - **残作業:** 実装（解放の関数の確認と結果、Caseの起票、`app_api_runtime` のCase表の `order_id`・`details` への権限、`packages/application` のreasonの一覧）は後続のPull Request（Pull Request #131）で行う。`API-ORD-002` の応答の写像はPR-L1-2e-3で行う。
+
+### UCR-150-007
+
+- **Status:** `INCORPORATED`（`SPEC-150 v2.7.0`、`SPEC-110 v2.20.0`、`SPEC-100 v2.9.0`、`SPEC-170 v2.13.0`。プロジェクト所有者の決定、2026-12-04。`SPEC-000` §8）
+- 対象: `SPEC-150`（§21、§21.1、§21.2、§42の「Checkout Attempt `UNKNOWN`」行、Acceptance 57）、`SPEC-110`（§29 手順4）、`SPEC-100`（§20）
+- Pull Request #137 のレビューを受けて: `provider_request_started_at` はnullableで、改訂前の仕様は記録の時点を定めていなかった。Attemptを作るtransactionとStripe呼出しの間でprocessが停止すると、起点が `NULL` の `PENDING` が残り、60秒の判定にもscanにも入らない。そこで、Stripeを呼ぶためにAttemptを作る、または再利用するtransactionで起点を記録して最初のcallより前にcommitすること、既にある起点を上書きしないこと、起点が `NULL` の `PENDING` はProviderを呼んでいないものとして購入の継続が起点を記録して同じkeyで呼ぶこと、継続されないOrderは §42 のOrder `PREPARED`（no-provider-call）として扱うことを加えた（`REL-PAY-013`、§21.1）。新しいstate・列は加えていない
+- Pull Request #137 の3回目のレビューを受けて: 起点を記録して最初の要求がStripeを呼んでいる間に、同じOrderの購入の継続が別に来ると、60秒以内の `PENDING` は `UNKNOWN` に変わらないため、後の要求も同じkeyでProviderを呼べた。そこで、起点が記録済みで60秒以内の `PENDING` はprovider callの途中として扱い、購入の継続はProviderを呼ばずAttemptを変えないこと、同じOrderの要求をOrderのrow lockで直列化することを加えた（`REL-PAY-013`、Acceptance 57、`SPEC-110` §29 手順4、`SPEC-100` §48）。応答は既存の `424 STRIPE_TEMPORARY_FAILURE` とし、新しいerror code・state・列は加えていない
+- Pull Request #137 の4回目のレビューを受けて: 60秒は元の処理の停止を保証しない。起点のcommitの直後にprocessが長く停止し、60秒を過ぎて回復が同じkeyで呼び始めた後に再開すると、元の処理の手順6も呼べた。そこで、初回を含む各callの直前に起点からの30秒の期限を確かめること、その基準を起点を記録するtransactionの前に読んだprocessの単調時計とすること（時計のずれとcommitまでの遅延を含めて起点より前に倒す）、期限を過ぎたら呼ばずAttemptを変えないことを §21.1 に加えた。回復は60秒を過ぎた後だけ呼ぶので時間で分かれる。確認と送信の間の停止で重なった場合は、同じkeyによりSessionは高々1つで、処理中の `409` は `UNKNOWN_RESULT` とする（`REL-EML-008` と同じ分類）。新しいstate・列・lockは加えていない
+- Pull Request #137 の5回目のレビューを受けて: §21.1 の30秒の期限が、60秒を過ぎた `PENDING` を `UNKNOWN` に変えた後の同じkeyの回復まで禁じるように読めた。そこで、§21.1 の自動再試行と30秒の期限は元の処理だけのものとし、購入の継続は `UNKNOWN` のAttemptについてProviderを呼ばず（`424`）、60秒を過ぎた後のProvider操作はscheduled reconciliationだけが30秒の期限を適用せずに起点から30分まで行うと書き分けた（§21.1、§21.2、`REL-PAY-013`、Acceptance 57、`SPEC-110` §29 手順4）。購入の継続と回復が同じkeyで並んで呼ぶこともなくなる
+- Pull Request #137 の6回目のレビューを受けて: 起点の記録の後、最初のcallの前に停止したAttemptを60秒を過ぎた後に同じparamsで回復すると、`expires_at` が作成時点から30分未満になり、Stripeのminimum expiry制約で拒否されうる。当初は、同じkey・同じparamsへのparameterの拒否（`400` `invalid_request_error`）をそのkeyの非作成の確定として扱い、Attemptを `FAILED` にして新しいAttemptを許す手順とした。続く7回目のレビューで、Stripeの公開の契約は保存済みの結果が検証より先に返ることを保証しておらず、以前の呼出しで作られたSessionがあっても拒否されうるため、同じOrderに支払可能なSessionが2つ残るおそれがあると指摘された。そこで、この拒否を非作成の確定に使わず、Attemptを `UNKNOWN` のまま起点から30分まで照合を続け、確定しなければ「判定不能」と `REL-PAY-005`（Order `REVIEW_REQUIRED`、Consistency Review）に従う手順に改めた（§21.2、Acceptance 57、`SPEC-070` §11）。この拒否を非作成の確定に使うには、Stripeの権威ある契約か実機の検証で安全性を確かめてUCRで改める。新しいstate・列は加えていない
+- 改訂前の仕様: scheduled reconciliationは `creation_result=UNKNOWN` のAttemptだけを1分ごとにscanしていた。provider callの途中でprocessが停止したAttemptの扱いを定めていなかった。
+- 要求する変更（決定）: `provider_request_started_at` から60秒を過ぎても `creation_result=PENDING` のAttemptは、結果不明（`UNKNOWN_RESULT`）として扱う。購入の継続（`SPEC-110` §29 手順4）とscheduled reconciliationは、そのAttemptを同じtransactionで `UNKNOWN` に変えてから既存の `UNKNOWN` の規則に従う。新しいAttempt・新しいkeyを作らない（`REL-PAY-013`）。
+- 理由: 同じkeyの再送（§21.1）の間、AttemptはDBに書かれず `PENDING` のままである。その途中のprocessの停止や、結果を保存するtransactionの失敗（DB障害で `UNKNOWN` も記録できない場合を含む）で、`PENDING` のまま残るAttemptを拾う規則がなく、Orderが取消もCheckoutの再開もできないまま止まる（`SPEC-110` `API-ORD-002` は `PENDING` を `424` とする）。60秒は、同じkeyの再送の全体30秒、最後のcallのdeadline 10秒、結果を保存するtransactionまでの余裕の合計であり、実行中の要求の `PENDING` を変えない。`UNKNOWN` に変えた後に元の要求が結果を保存しに来ても、`UNKNOWN` からのBindingは既存の規則で許される。
+- 検討した別案: (1) scheduled reconciliationだけが古い `PENDING` もscanする案。購入の継続で同じAttemptを見た要求が、reconciliationまで結果不明を返せないため採らなかった。(2) Stripeを呼ぶ前にAttemptを `UNKNOWN` にする案。実行中の要求と回復の要求が同じAttemptを同時に再送しうるうえ、retryの層が2つになりうる（`REL-RTY-006`）ため採らなかった。
+- 変更しない場合の影響: 実装者が閾値と変換の場所を推測する。`PENDING` が永久に残り、Allocation / Holdが `HELD` / `ACTIVE` のまま解放されない。
+- 影響を受ける可能性がある仕様書: `SPEC-100`（§20。列・CHECKは変えない。変更不要）、`SPEC-110`（§29 手順4。同じ変更で改めた。§30 `API-ORD-002` の表は変更不要）、`SPEC-160`（`PENDING` から `UNKNOWN` への変更は §22 の `reliability.unknown_result.opened`（`UNKNOWN_RESULT` begins）に当たる。event・metricは変えない。変更不要）、`SPEC-170`（§50・§51のTest。同じ変更で改めた）。
+- **本書側反映:** §21 `REL-PAY-013`、§21.1、§21.2、§42、Acceptance 57。
+- **残作業:** 実装（購入の継続での変換はPR-L1-3b、scheduled reconciliationでの変換はPR-L1-3d）は後続のPull Requestで行う。
+
+### UCR-070-001（SPEC-070起票）
+
+- **Status:** `INCORPORATED`（`SPEC-150 v2.7.0`、`SPEC-070 v2.2.0`。プロジェクト所有者の決定、2026-12-04。`SPEC-000` §8）
+- 対象: `SPEC-150`（`REL-PAY-008`、`REL-PAY-012`）
+- 内容: Stripeへ送るSessionの `expires_at` をPayment Deadlineより後（DBとStripeの時計が一致していれば最大で約60秒後。Stripeの時計がDBより遅れていればその分さらに後）とし、その前にStripeが受け付けた支払を期限内の支払とした（`SPEC-070` `PAY-CHK-007`。Pull Request #137 のレビューを受けて、期限内かどうかは時刻の比較ではなく、当該Sessionが支払済みで完了したかで判定する形に改めた）。`REL-PAY-008` に、Sessionの `expires_at` より前は失効済みまたは失効の操作を確認できない限り支払成功の可能性を否定できないことを、`REL-PAY-012` に期限内の判定を加えた。§42 の閾値（Payment Deadline + 5分）は変えない。要求・理由・検討した別案は `SPEC-070` §55 `UCR-070-001` に記録した。
+- **残作業:** なし（実装はPR-L1-3b以降で行う）。
 
 ### UCR-110-017（SPEC-110起票）
 
