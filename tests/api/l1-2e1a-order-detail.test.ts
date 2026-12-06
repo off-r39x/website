@@ -7,17 +7,25 @@ import {
   ENTRY_TARGET_REF,
   errorOf,
   GOODS_ITEM_REF,
+  KARAOKE_TARGET_REF,
+  karaokeData,
+  karaokeRow,
   LETTERED_ORDER_REF,
   MISSING_ORDER_REF,
+  notificationRead,
   ORDER_REF,
   orderPath,
   ownerOrderRig,
   PROFILE_REF,
   principalRow,
   RECEIPT_URL,
+  RESERVATION_REF,
+  SLOT_END,
+  SLOT_START,
   type StoredOrder,
   SUBJECT,
   storedConfirmed,
+  storedKaraoke,
   TICKET_REF_1,
   WEB,
 } from "../harness/api/owner-order-detail.ts";
@@ -240,11 +248,16 @@ describe("TC-API-003-205 failures of the store (SPEC-110 §51, DEV-API-003)", ()
 
   it("TC-API-003-205 (h) a row that does not fit the response schema is 500 INTERNAL_ERROR and no data is sent: a line with quantity 0, a created_at without milliseconds, an amount that is not an integer", async () => {
     const [line] = confirmedRow().lines;
-    if (!line) throw new Error("fixture");
+    const [karaokeLine] = karaokeRow().lines;
+    if (!line || !karaokeLine) throw new Error("fixture");
+    const slot = { usageStart: SLOT_START, usageEnd: SLOT_END };
     for (const order of [
       confirmedRow({ lines: [{ ...line, quantity: 0 }] }),
       confirmedRow({ createdAt: "2026-12-01T01:02:03Z" }),
       confirmedRow({ totalAmount: "75.5" }),
+      // plan v6.3 (h): a slot on an ENTRY line, and none on a KARAOKE line (SPEC-110 §31 line 1046).
+      confirmedRow({ lines: [{ ...line, slot }] }),
+      karaokeRow({ lines: [{ ...karaokeLine, slot: null }] }),
     ]) {
       const r = rigWith(stored({ order }));
       const res = await r.get(ORDER_REF);
@@ -331,21 +344,20 @@ describe("TC-API-003-205 the service shows only what the state allows (BR-ORD-00
   it("TC-API-003-205 the notification summary is the projection of the rows read, and null (with a 200 and the rest intact) when only the notification read failed", async () => {
     const cases: [StoredOrder["notifications"], unknown][] = [
       [
-        { kind: "read", rows: [{ type: "ENTRY_GOODS_PURCHASE_CONFIRMED", state: "SENT" }] },
+        notificationRead([{ type: "ENTRY_GOODS_PURCHASE_CONFIRMED", state: "SENT" }]),
         { status: "SENT" },
       ],
       [
-        { kind: "read", rows: [{ type: "ENTRY_GOODS_PURCHASE_CONFIRMED", state: "PENDING" }] },
+        notificationRead([{ type: "ENTRY_GOODS_PURCHASE_CONFIRMED", state: "PENDING" }]),
         { status: "PENDING" },
       ],
       [
-        {
-          kind: "read",
-          rows: [{ type: "ENTRY_GOODS_PURCHASE_CONFIRMED", state: "FAILED_RETRYABLE" }],
-        },
+        notificationRead([{ type: "ENTRY_GOODS_PURCHASE_CONFIRMED", state: "FAILED_RETRYABLE" }]),
         { status: "ATTENTION_REQUIRED" },
       ],
-      [{ kind: "read", rows: [] }, { status: "ATTENTION_REQUIRED" }],
+      [notificationRead([]), { status: "ATTENTION_REQUIRED" }],
+      // A CANCELED Reservation is not a suppression for an Order that has none (Entry / Goods, plan v6.3 step 6).
+      [notificationRead([], true), { status: "ATTENTION_REQUIRED" }],
       [{ kind: "failed" }, null],
     ];
     for (const [notifications, summary] of cases) {
@@ -370,6 +382,108 @@ describe("TC-API-003-205 the service shows only what the state allows (BR-ORD-00
     expect(text).not.toMatch(/\b(cs|pi|ch)_(test|live)/);
     expect(text).not.toContain("@");
     expect(text).not.toContain(WEB);
+  });
+});
+
+describe("TC-API-003-205 (i) a Karaoke Order (SPEC-110 §31 lines 1045-1049, plan v6.3 C-1a-K)", () => {
+  it("TC-API-003-205 (i) a CONFIRMED KARAOKE_PURCHASE row is a 200 whose KARAOKE line carries the slot, whose reservation_ref is the store's and whose body is the §31 shape", async () => {
+    const r = rigWith(storedKaraoke());
+    const res = await r.get(ORDER_REF);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      data: karaokeData(),
+      meta: { request_id: res.headers.get("X-Request-Id") },
+    });
+    expect(r.store.calls).toEqual([{ profileRef: PROFILE_REF, orderRef: ORDER_REF }]);
+  });
+
+  it("TC-API-003-205 (i) the slot is mapped to usage_start and usage_end, whatever the State (it is a line field, not an entitlement), while a state other than CONFIRMED shows reservation_ref null even if the store has one", async () => {
+    for (const state of [
+      "PREPARED",
+      "AWAITING_PAYMENT",
+      "PAYMENT_FAILED",
+      "CANCELED",
+      "EXPIRED",
+      "REVIEW_REQUIRED",
+    ] as const) {
+      const r = rigWith(
+        stored({ order: karaokeRow({ state }), notifications: storedKaraoke().notifications }),
+      );
+      const res = await r.get(ORDER_REF);
+      expect(res.status, state).toBe(200);
+      const data = (await res.json()).data;
+      expect(data.items, state).toEqual([
+        expect.objectContaining({
+          kind: "KARAOKE",
+          target_ref: KARAOKE_TARGET_REF,
+          slot: { usage_start: SLOT_START, usage_end: SLOT_END },
+        }),
+      ]);
+      expect(data.entitlements, state).toEqual({
+        entry_ticket_refs: [],
+        reservation_ref: null,
+        goods_item_refs: [],
+      });
+      expect(data.receipt, state).toBeNull();
+    }
+  });
+
+  it("TC-API-003-205 (i) a CONFIRMED Order that is not a KARAOKE_PURCHASE shows reservation_ref null even if the store has a Reservation (SPEC-110 §31 line 1049), and its ENTRY / GOODS lines keep slot null", async () => {
+    const r = rigWith(stored({ order: confirmedRow({ reservationRef: RESERVATION_REF }) }));
+    const res = await r.get(ORDER_REF);
+    expect(res.status).toBe(200);
+    const data = (await res.json()).data;
+    expect(data.entitlements.reservation_ref).toBeNull();
+    expect(data.items.map((item: { slot: unknown }) => item.slot)).toEqual([null, null]);
+  });
+
+  it("TC-API-003-205 (i) a CONFIRMED KARAOKE_PURCHASE row with no Reservation is a 200 with reservation_ref null (Q15(a)-A)", async () => {
+    const r = rigWith(stored({ ...storedKaraoke(), order: karaokeRow({ reservationRef: null }) }));
+    const res = await r.get(ORDER_REF);
+    expect(res.status).toBe(200);
+    expect((await res.json()).data).toEqual({
+      ...karaokeData(),
+      entitlements: { entry_ticket_refs: [], reservation_ref: null, goods_item_refs: [] },
+    });
+  });
+
+  it("TC-API-003-205 (i) a CANCELED Reservation whose confirmation rows are all CANCELED is the legitimate suppression: notification_summary.status NONE; with no row at all, or with an active Reservation, it is ATTENTION_REQUIRED", async () => {
+    const own = "KARAOKE_RESERVATION_CONFIRMED";
+    const cases: [boolean, { type: string; state: string }[], string][] = [
+      [true, [{ type: own, state: "CANCELED" }], "NONE"],
+      [
+        true,
+        [
+          { type: own, state: "CANCELED" },
+          { type: "KARAOKE_RESERVATION_CANCELED", state: "SENT" },
+        ],
+        "NONE",
+      ],
+      [true, [], "ATTENTION_REQUIRED"],
+      [false, [{ type: own, state: "CANCELED" }], "ATTENTION_REQUIRED"],
+      [true, [{ type: own, state: "SENT" }], "SENT"],
+      [true, [{ type: own, state: "FAILED_RETRYABLE" }], "ATTENTION_REQUIRED"],
+    ];
+    for (const [reservationCanceled, rows, status] of cases) {
+      const r = rigWith(
+        stored({
+          order: karaokeRow(),
+          notifications: notificationRead(rows, reservationCanceled),
+        }),
+      );
+      const res = await r.get(ORDER_REF);
+      expect(res.status, JSON.stringify(rows)).toBe(200);
+      expect((await res.json()).data.notification_summary, JSON.stringify(rows)).toEqual({
+        status,
+      });
+    }
+  });
+
+  it("TC-API-003-205 (i) a Karaoke Order whose notification read failed is a 200 with notification_summary null and the slot and reservation_ref intact", async () => {
+    const r = rigWith(stored({ ...storedKaraoke(), notifications: { kind: "failed" } }));
+    const res = await r.get(ORDER_REF);
+    expect(res.status).toBe(200);
+    expect((await res.json()).data).toEqual({ ...karaokeData(), notification_summary: null });
   });
 });
 

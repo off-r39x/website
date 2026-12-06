@@ -6,6 +6,7 @@ import {
   bearer,
   confirmedRow,
   createRecordingOwnerOrderStore,
+  karaokeRow,
   LETTERED_ORDER_REF,
   MISSING_ORDER_REF,
   ORDER_REF,
@@ -14,6 +15,7 @@ import {
   PROFILE_REF,
   principalRow,
   storedConfirmed,
+  storedKaraoke,
   WEB,
 } from "../harness/api/owner-order-detail.ts";
 import {
@@ -222,24 +224,24 @@ describe("TC-SEC-API-029-201 (c) the route registry (API-RLC-001, DEV-RLM-005, S
 });
 
 describe("TC-SEC-API-029-201 (d) the 200 body shows no internal identifier, Stripe ID or address (SEC-API-029, UCR-110-019, §55)", () => {
-  it("TC-SEC-API-029-201 the key set equals the schema's, the body parses with it, no value is a number except line_no and quantity, and no string looks like a Stripe ID or an address", async () => {
-    const r = ownerOrderRig();
-    const res = await r.get(ORDER_REF);
+  const TOP_KEYS = [
+    "created_at",
+    "entitlements",
+    "items",
+    "notification_summary",
+    "order_ref",
+    "outcome",
+    "purpose",
+    "receipt",
+    "state",
+    "total",
+  ];
+  /** Walks a 200 body: the key set is the schema's, and no value or key looks like an internal identifier. */
+  async function inspect(res: Response) {
     expect(res.status).toBe(200);
     const body = (await res.json()) as { data: Record<string, unknown> };
     expect(orderStatusResponseSchema.safeParse(body.data).success).toBe(true);
-    expect(Object.keys(body.data).sort()).toEqual([
-      "created_at",
-      "entitlements",
-      "items",
-      "notification_summary",
-      "order_ref",
-      "outcome",
-      "purpose",
-      "receipt",
-      "state",
-      "total",
-    ]);
+    expect(Object.keys(body.data).sort()).toEqual(TOP_KEYS);
     const numbers: string[] = [];
     const strings: string[] = [];
     const keys: string[] = [];
@@ -265,5 +267,49 @@ describe("TC-SEC-API-029-201 (d) the 200 body shows no internal identifier, Stri
       );
     expect(keys).not.toContain("id");
     expect(strings).not.toContain(PROFILE_REF);
+    return body.data;
+  }
+
+  it("TC-SEC-API-029-201 the key set equals the schema's, the body parses with it, no value is a number except line_no and quantity, and no string looks like a Stripe ID or an address", async () => {
+    await inspect(await ownerOrderRig().get(ORDER_REF));
+  });
+
+  it("TC-SEC-API-029-201 a Karaoke body (plan v6.3): the same key set, items[].slot has exactly usage_start and usage_end, no number but line_no and quantity, and the 200 carries both protective headers", async () => {
+    const r = ownerOrderRig({ store: createRecordingOwnerOrderStore([storedKaraoke()]) });
+    const res = await r.get(ORDER_REF);
+    expect(headersOf(res)).toEqual(protectedHeaders);
+    const data = (await inspect(res)) as { items: { kind: string; slot: unknown }[] };
+    expect(data.items.map((item) => item.kind)).toEqual(["KARAOKE"]);
+    for (const item of data.items)
+      expect(Object.keys(item.slot as object).sort()).toEqual(["usage_end", "usage_start"]);
+    const entry = await inspect(await ownerOrderRig().get(ORDER_REF));
+    for (const item of (entry as { items: { slot: unknown }[] }).items)
+      expect(item.slot).toBeNull();
+  });
+
+  it("TC-SEC-API-029-201 a Karaoke body in a State other than CONFIRMED has the same shape (slot present, reservation_ref null, receipt null), and a Karaoke 404 is the same as any other and carries both headers", async () => {
+    const unconfirmed = ownerOrderRig({
+      store: createRecordingOwnerOrderStore([
+        { ...storedKaraoke(), order: karaokeRow({ state: "AWAITING_PAYMENT" }) },
+      ]),
+    });
+    const data = (await inspect(await unconfirmed.get(ORDER_REF))) as {
+      entitlements: { reservation_ref: unknown };
+      receipt: unknown;
+      items: { slot: unknown }[];
+    };
+    expect(data.entitlements.reservation_ref).toBeNull();
+    expect(data.receipt).toBeNull();
+    expect(data.items[0]?.slot).not.toBeNull();
+    const foreign = ownerOrderRig({
+      store: createRecordingOwnerOrderStore([
+        storedKaraoke("00000000-0000-4000-8000-0000000000a4"),
+      ]),
+    });
+    const res = await foreign.get(ORDER_REF);
+    expect([res.status, ...headersOf(res)]).toEqual([404, CACHE, PRAGMA]);
+    const text = await res.text();
+    for (const word of ["usage_start", "reservation_ref", "KARAOKE", "slot"])
+      expect(text, word).not.toContain(word);
   });
 });

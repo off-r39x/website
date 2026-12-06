@@ -14,6 +14,12 @@
 // stripe_receipt_url in COLLATE "C" (byte) order; Q14(c)-A a stored URL that is not an absolute https: URL is `receipt:
 // null` (200). Needs TEST_DATABASE_URL and TEST_DATABASE_CA; it fails (it does not skip) without them. Synthetic data only.
 // Written before the repository, the route and the schema exist, so each case fails until PR-L1-2e-1a C3 / C4.
+// PR-L1-2e-1a review (plan v6.3, C-1a-K, R1): the cases that follow "Karaoke" read a KARAOKE_PURCHASE Order (SPEC-110 §31
+// lines 1045-1049; SPEC-120 §7.2, §32.1, §34.3). The runtime role reads karaoke_slots, karaoke_reservations (table-level
+// SELECT of migrations 0004 / 0011) and not karaoke_tickets or notification_requests.source_reservation_id (a read of
+// either fails with 42501, so a 200 proves the repository did not touch them). Q15 (recommendation A, still undecided):
+// (a) a CONFIRMED KARAOKE_PURCHASE with no Reservation is a 200 with reservation_ref null, (b) an Order with two or more
+// Reservations is a 500; the two are separate cases so that one can be replaced alone.
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:net";
@@ -36,6 +42,7 @@ import {
   CONFIRMATION_TYPE,
   counts,
   goodsItemRefs,
+  KARAOKE_TABLES,
   type NotificationStateName,
   type NotificationTypeName,
   type OrderStateName,
@@ -43,16 +50,20 @@ import {
   orderRow,
   rewriteFingerprint,
   type Seeded,
+  type SeededKaraokeOrder,
   type SeededOrder,
   seedBinding,
   seedEvent,
   seedGoodsLine,
+  seedKaraokeOrder,
+  seedKaraokeTicket,
   seedNotification,
   seedOfferingNamed,
   seedOrder,
   seedOwner,
   seedTicket,
   setGoodsItemRef,
+  setReservationState,
 } from "../harness/db/owner-order-fixtures.ts";
 import { fingerprintAllTables } from "../harness/db/purchase-eligibility-rows.ts";
 import { createTestRateLimit, peer } from "../harness/rate-limit/api.ts";
@@ -157,7 +168,11 @@ type Data = {
     goods_item_refs: string[];
   };
 };
-const dataOf = async (res: Response): Promise<Data> => ((await res.json()) as { data: Data }).data;
+// A 200 is asserted first, so that a failure reads "expected 500 to be 200" and not a TypeError on a missing body.
+const dataOf = async (res: Response): Promise<Data> => {
+  expect(res.status).toBe(200);
+  return ((await res.json()) as { data: Data }).data;
+};
 const errorOf = async (res: Response) =>
   ((await res.json()) as { error: { code: string; retryable: boolean; details: unknown } }).error;
 // Drops what is per request: meta, and the error's request_id (respond.ts puts it in the error body too).
@@ -277,6 +292,48 @@ describe("TC-API-003-201 the owner lookup is part of the read (API-ORD-003, DB-S
       expect(text).not.toContain("foreign-order-receipt");
       expect(text).not.toContain(b.ref);
     }
+    expect(await fingerprintAllTables(admin)).toEqual(before);
+  });
+
+  it("TC-API-003-201 (f) another Profile's Karaoke Order is the same 404 as a missing Order, with no Slot reference, Reservation reference or usage time in the body; its owner reads it (200); no row changes (plan v6.3)", async () => {
+    const y = await seedKaraokeOrder(admin, { profile: b, state: "CONFIRMED" });
+    const [item] = y.items;
+    if (!item?.reservationRef) throw new Error("fixture");
+    await seedBinding(admin, y, {
+      attemptNo: 1,
+      completedAt: at(1),
+      receiptUrl: RECEIPT("foreign-karaoke-receipt"),
+      active: true,
+    });
+    const before = await fingerprintAllTables(admin);
+    const foreign = await appFor(a).get(y.ref);
+    const missing = await appFor(a).get(randomUUID());
+    expect([foreign.status, missing.status]).toEqual([404, 404]);
+    const foreignBody = await withoutMeta(foreign.clone());
+    expect(await withoutMeta(missing.clone())).toEqual(foreignBody);
+    expect((await errorOf(foreign.clone())).code).toBe("RESOURCE_NOT_FOUND");
+    expect(foreignBody).not.toHaveProperty("data");
+    const text = JSON.stringify(foreignBody);
+    for (const word of [
+      item.slotRef,
+      item.reservationRef,
+      item.usageStart,
+      item.usageEnd,
+      "foreign-karaoke-receipt",
+      "KARAOKE",
+      "3000",
+    ])
+      expect(text, word).not.toContain(word);
+    expect(await fingerprintAllTables(admin)).toEqual(before);
+    const own = await appFor(b).get(y.ref);
+    expect(own.status).toBe(200);
+    const data = await dataOf(own);
+    expect([data.order_ref, data.purpose, data.state]).toEqual([
+      y.ref,
+      "KARAOKE_PURCHASE",
+      "CONFIRMED",
+    ]);
+    expect(data.entitlements.reservation_ref).toBe(item.reservationRef);
     expect(await fingerprintAllTables(admin)).toEqual(before);
   });
 
@@ -573,13 +630,178 @@ describe("TC-API-003-204 the lines, the Receipt and the entitlements of an Order
     expect(text).not.toContain("@");
   });
 
-  it("TC-API-003-204 a KARAOKE_PURCHASE Order is not readable by this Operation: 500 INTERNAL_ERROR with no data (no creation path exists; UCR-110-019 does not cover it)", async () => {
-    const order = await seedOrder(admin, { profile: owner, state: "CONFIRMED", karaoke: true });
+  // ---- Karaoke (plan v6.3, C-1a-K, K1-K5) ----
+  const KARAOKE_NAME = "synthetic-karaoke-purchase-name";
+  const SNAPSHOT = { usageStart: "2026-12-20T05:00:00.000Z", usageEnd: "2026-12-20T05:15:00.000Z" };
+  async function confirmedKaraoke(
+    options: { reservation?: "CONFIRMED" | "CANCELED" | "NONE"; slots?: number } = {},
+  ) {
+    const order = await seedKaraokeOrder(admin, {
+      profile: owner,
+      state: "CONFIRMED",
+      name: KARAOKE_NAME,
+      reservationSnapshot: SNAPSHOT,
+      ...options,
+    });
+    const [item] = order.items;
+    if (!item) throw new Error("fixture");
+    await seedBinding(admin, order, {
+      attemptNo: 1,
+      completedAt: at(1),
+      receiptUrl: RECEIPT("karaoke-order"),
+      active: true,
+    });
+    await seedNotification(
+      admin,
+      order,
+      "KARAOKE_RESERVATION_CONFIRMED",
+      "SENT",
+      undefined,
+      item.reservationId,
+    );
+    return { order, item };
+  }
+
+  it("TC-API-003-204 (K1) a CONFIRMED Karaoke Order: one KARAOKE line (kind, target_ref = the Slot's reference, quantity 1, the purchase-time name, unit_price, subtotal) whose slot is the Slot's usage window (SPEC-100 §28), not the Reservation's snapshot; no Ticket or Goods entitlement; reservation_ref is the Reservation's reference (lower case); the Receipt is shown; the summary is read (not null)", async () => {
+    const { order, item } = await confirmedKaraoke();
+    // The Sales Configuration is renamed after the purchase: the line keeps the name it was bought under.
+    await admin.query(
+      "UPDATE app.karaoke_sales_configurations SET name = 'renamed-after-purchase'",
+    );
+    const row = await orderRow(admin, order.id);
+    expect(row.total).toBe("3000");
+    expect(item.reservationRef).toBe(item.reservationRef?.toLowerCase());
+    // The Reservation's snapshot differs from the Slot, so the two sources cannot be confused.
+    expect([item.usageStart, item.usageEnd]).not.toEqual([SNAPSHOT.usageStart, SNAPSHOT.usageEnd]);
+
+    const res = await appFor(owner).get(order.ref);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      data: {
+        order_ref: order.ref,
+        purpose: "KARAOKE_PURCHASE",
+        state: "CONFIRMED",
+        outcome: "CONFIRMED",
+        created_at: row.createdAt,
+        total: { amount: "3000", currency: "JPY" },
+        items: [
+          {
+            line_no: 1,
+            kind: "KARAOKE",
+            target_ref: item.slotRef,
+            name: KARAOKE_NAME,
+            quantity: 1,
+            unit_price: { amount: "3000", currency: "JPY" },
+            subtotal: { amount: "3000", currency: "JPY" },
+            slot: { usage_start: item.usageStart, usage_end: item.usageEnd },
+          },
+        ],
+        notification_summary: { status: "SENT" },
+        receipt: { url: RECEIPT("karaoke-order") },
+        entitlements: {
+          entry_ticket_refs: [],
+          reservation_ref: item.reservationRef,
+          goods_item_refs: [],
+        },
+      },
+      meta: { request_id: res.headers.get("X-Request-Id") },
+    });
+    expect(item.usageStart).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
+  });
+
+  it("TC-API-003-204 (K2) the Reservation is CANCELED by an administrator while the Order stays CONFIRMED: 200 with the same reservation_ref, line and slot (SPEC-090 normal cancellation keeps the Order CONFIRMED)", async () => {
+    const { order, item } = await confirmedKaraoke();
+    const before = await dataOf(await appFor(owner).get(order.ref));
+    expect(before.entitlements.reservation_ref).toBe(item.reservationRef);
+    if (!item.reservationRef) throw new Error("fixture");
+    await setReservationState(admin, item.reservationRef, "CANCELED");
+    const res = await appFor(owner).get(order.ref);
+    expect(res.status).toBe(200);
+    const data = await dataOf(res);
+    expect(data.state).toBe("CONFIRMED");
+    expect(data.entitlements).toEqual({
+      entry_ticket_refs: [],
+      reservation_ref: item.reservationRef,
+      goods_item_refs: [],
+    });
+    expect(data.items).toEqual(before.items);
+    expect(data.items[0]?.slot).toEqual({ usage_start: item.usageStart, usage_end: item.usageEnd });
+  });
+
+  it("TC-API-003-204 (K3) Q15(a)-A: a CONFIRMED Karaoke Order that has no Reservation row is a 200 with reservation_ref null; the line and the slot are as in (K1)", async () => {
+    const { order, item } = await confirmedKaraoke({ reservation: "NONE" });
+    expect(item.reservationRef).toBeUndefined();
+    const res = await appFor(owner).get(order.ref);
+    expect(res.status).toBe(200);
+    const data = await dataOf(res);
+    expect(data.entitlements).toEqual({
+      entry_ticket_refs: [],
+      reservation_ref: null,
+      goods_item_refs: [],
+    });
+    expect(data.items).toEqual([
+      {
+        line_no: 1,
+        kind: "KARAOKE",
+        target_ref: item.slotRef,
+        name: KARAOKE_NAME,
+        quantity: 1,
+        unit_price: { amount: "3000", currency: "JPY" },
+        subtotal: { amount: "3000", currency: "JPY" },
+        slot: { usage_start: item.usageStart, usage_end: item.usageEnd },
+      },
+    ]);
+  });
+
+  it("TC-API-003-204 (K4) Q15(b)-A: an Order with two Karaoke lines, each with its own Slot, Hold and Reservation, is a 500 INTERNAL_ERROR with no data (an Order has one Reservation)", async () => {
+    const { order, item } = await confirmedKaraoke({ slots: 2 });
+    expect(order.items).toHaveLength(2);
+    expect(order.items.every((entry) => entry.reservationRef !== undefined)).toBe(true);
+    const before = await fingerprintAllTables(admin);
     const res = await appFor(owner).get(order.ref);
     expect(res.status).toBe(500);
-    const body = (await res.json()) as { data?: unknown; error: { code: string } };
+    const text = await res.text();
+    const body = JSON.parse(text) as { data?: unknown; error: { code: string } };
     expect(body.error.code).toBe("INTERNAL_ERROR");
     expect(body).not.toHaveProperty("data");
+    expect(text).not.toContain(item.slotRef);
+    expect(await fingerprintAllTables(admin)).toEqual(before);
+  });
+
+  it("TC-API-003-204 (K5) a Karaoke body shows no Karaoke Ticket, Hold or Sales Configuration reference, no internal id and no number but line_no and quantity (SEC-API-029); a Karaoke Ticket written by the administrator does not make the read fail (the runtime role has no SELECT on karaoke_tickets)", async () => {
+    const { order, item } = await confirmedKaraoke();
+    if (!item.reservationId) throw new Error("fixture");
+    const ticket = await seedKaraokeTicket(admin, item.reservationId, owner.id);
+    const hold = (
+      await admin.query(
+        "SELECT public_ref::text AS ref FROM app.karaoke_holds WHERE order_item_id = $1::bigint",
+        [item.itemId],
+      )
+    ).rows[0].ref as string;
+    const configuration = (
+      await admin.query(
+        "SELECT public_ref::text AS ref FROM app.karaoke_sales_configurations WHERE event_id = $1::bigint",
+        [order.eventId],
+      )
+    ).rows[0].ref as string;
+    const res = await appFor(owner).get(order.ref);
+    expect(res.status).toBe(200);
+    const text = JSON.stringify(await res.json());
+    for (const hidden of [ticket, hold, configuration]) expect(text, hidden).not.toContain(hidden);
+    expect(text).not.toMatch(/"(id|hold_id|slot_id|reservation_id|exclusive_scope_id|order_id)"/);
+    expect(text).not.toMatch(/(cs|pi|ch)_test_/);
+    const body = JSON.parse(text) as { data: Record<string, unknown> };
+    const numbers: string[] = [];
+    const walk = (value: unknown, key: string) => {
+      if (typeof value === "number") numbers.push(key);
+      else if (Array.isArray(value)) for (const entry of value) walk(entry, key);
+      else if (value && typeof value === "object")
+        for (const [k, v] of Object.entries(value)) walk(v, k);
+    };
+    walk(body.data, "data");
+    expect([...new Set(numbers)].sort()).toEqual(["line_no", "quantity"]);
+    const [line] = (body.data.items ?? []) as { slot: Record<string, unknown> }[];
+    expect(Object.keys(line?.slot ?? {}).sort()).toEqual(["usage_end", "usage_start"]);
   });
 });
 
@@ -644,6 +866,67 @@ describe("TC-PAY-BRW-002-201 polling creates nothing and changes nothing (API-OR
   });
 });
 
+describe("TC-PAY-BRW-002-201 polling a Karaoke Order creates nothing and changes nothing (SPEC-110 §31 line 1052: polling does not create a Reservation)", () => {
+  it("TC-PAY-BRW-002-201 twenty reads of a Karaoke Order in each of the seven states (a Hold for each, a Reservation and a completed Binding for CONFIRMED) leave every table, the four Karaoke tables and the Slot and Hold states as they were", async () => {
+    const owner = await seedOwner(admin);
+    const orders: SeededKaraokeOrder[] = [];
+    for (const state of ALL_STATES) {
+      const order = await seedKaraokeOrder(admin, { profile: owner, state });
+      if (state === "CONFIRMED")
+        await seedBinding(admin, order, {
+          attemptNo: 1,
+          completedAt: at(1),
+          receiptUrl: RECEIPT("karaoke-polling"),
+          active: true,
+        });
+      orders.push(order);
+    }
+    const watched = [
+      "idempotency_records",
+      "audit_events",
+      "notification_requests",
+      "checkout_attempts",
+      "consistency_review_cases",
+      "orders",
+      "payment_bindings",
+      ...KARAOKE_TABLES,
+    ];
+    const karaokeStates = async () =>
+      (
+        await admin.query(
+          `SELECT s.state AS slot, h.state AS hold, r.state AS reservation
+             FROM app.karaoke_slots s
+             JOIN app.karaoke_holds h ON h.slot_id = s.id
+             LEFT JOIN app.karaoke_reservations r ON r.hold_id = h.id
+            WHERE h.order_id = ANY($1::bigint[]) ORDER BY h.id`,
+          [orders.map((order) => order.id)],
+        )
+      ).rows;
+    const before = {
+      rows: await fingerprintAllTables(admin),
+      rewritten: await rewriteFingerprint(admin),
+      counts: await counts(admin, watched),
+      states: await karaokeStates(),
+    };
+    expect(before.states).toHaveLength(7);
+    expect(before.counts.karaoke_reservations).toBeGreaterThanOrEqual(1);
+    for (const order of orders) {
+      const app = appFor(owner);
+      for (let i = 0; i < 20; i++) {
+        const res = await app.get(
+          order.ref,
+          i % 2 === 0 ? "" : "?session_id=cs_test_synthetic_poll",
+        );
+        expect(res.status, `${order.ref} #${i}`).toBe(200);
+      }
+    }
+    expect(await counts(admin, watched)).toEqual(before.counts);
+    expect(await fingerprintAllTables(admin)).toEqual(before.rows);
+    expect(await rewriteFingerprint(admin)).toEqual(before.rewritten);
+    expect(await karaokeStates()).toEqual(before.states);
+  });
+});
+
 describe("TC-PAY-BRW-003-201 the answer follows the Order's state, and only a CONFIRMED Order shows a result (API-ORD-003, PAY-BRW-001 / 003, BR-ORD-004, BR-GDS-005)", () => {
   it("TC-PAY-BRW-003-201 each of the seven states answers 200 with the §31 outcome; a state other than CONFIRMED shows receipt null and empty entitlements even though a Ticket, a Goods Order Item and a completed Binding with a URL exist; ?session_id=... changes nothing", async () => {
     const owner = await seedOwner(admin);
@@ -673,6 +956,56 @@ describe("TC-PAY-BRW-003-201 the answer follows the Order's state, and only a CO
             entry_ticket_refs: [ticket],
             reservation_ref: null,
             goods_item_refs: goodsRef,
+          });
+        } else {
+          expect(data.receipt, state).toBeNull();
+          expect(data.entitlements, state).toEqual({
+            entry_ticket_refs: [],
+            reservation_ref: null,
+            goods_item_refs: [],
+          });
+        }
+      }
+      expect(await fingerprintAllTables(admin), state).toEqual(rowsBefore);
+    }
+  });
+
+  it("TC-PAY-BRW-003-201 a Karaoke Order in each of the seven states answers 200 with the §31 outcome and the Slot's slot (it is a line field, whatever the state); a state other than CONFIRMED shows receipt null and reservation_ref null even though a CONFIRMED Reservation and a completed Binding exist; CONFIRMED shows both", async () => {
+    const owner = await seedOwner(admin);
+    for (const state of ALL_STATES) {
+      const order = await seedKaraokeOrder(admin, {
+        profile: owner,
+        state,
+        reservation: "CONFIRMED",
+      });
+      const [item] = order.items;
+      if (!item?.reservationRef) throw new Error("fixture");
+      await seedBinding(admin, order, {
+        attemptNo: 1,
+        completedAt: at(1),
+        receiptUrl: RECEIPT(`karaoke-${state.toLowerCase()}`),
+        active: true,
+      });
+      const rowsBefore = await fingerprintAllTables(admin);
+      for (const query of ["", "?session_id=cs_test_synthetic_paid&status=success"]) {
+        const res = await appFor(owner).get(order.ref, query);
+        expect(res.status, `${state} ${query}`).toBe(200);
+        const data = await dataOf(res);
+        expect([data.state, data.outcome], `${state} ${query}`).toEqual([state, OUTCOME_OF[state]]);
+        expect(data.purpose).toBe("KARAOKE_PURCHASE");
+        expect(data.items, state).toEqual([
+          expect.objectContaining({
+            kind: "KARAOKE",
+            target_ref: item.slotRef,
+            slot: { usage_start: item.usageStart, usage_end: item.usageEnd },
+          }),
+        ]);
+        if (state === "CONFIRMED") {
+          expect(data.receipt).toEqual({ url: RECEIPT("karaoke-confirmed") });
+          expect(data.entitlements).toEqual({
+            entry_ticket_refs: [],
+            reservation_ref: item.reservationRef,
+            goods_item_refs: [],
           });
         } else {
           expect(data.receipt, state).toBeNull();
@@ -809,6 +1142,198 @@ describe("TC-API-008-001 notification_summary (SPEC-110 §31, SPEC-120 §7.2, EM
         expect(data.state).toBe(state);
       });
   }
+
+  // ---- Karaoke (plan v6.3, K-3, K-4): the Purpose's own type is KARAOKE_RESERVATION_CONFIRMED and a legitimate
+  // suppression is a CANCELED Reservation with the confirmation rows CANCELED (SPEC-120 §7.2, §32.1, §34.3). ----
+  type Row = [NotificationTypeName, NotificationStateName];
+  const KARAOKE_OWN = CONFIRMATION_TYPE.KARAOKE_PURCHASE as NotificationTypeName;
+  async function karaokeOrderWith(
+    reservation: "CONFIRMED" | "CANCELED" | "NONE",
+    rows: Row[],
+    state: OrderStateName = "CONFIRMED",
+  ) {
+    const order = await seedKaraokeOrder(admin, { profile: owner, state, reservation });
+    const [item] = order.items;
+    if (!item) throw new Error("fixture");
+    // A Karaoke notification names its Order and its Reservation (SPEC-120 §11), as the real rows do.
+    for (const [type, notificationState] of rows)
+      await seedNotification(admin, order, type, notificationState, undefined, item.reservationId);
+    return { order, item };
+  }
+  const karaokeTable: [string, "CONFIRMED" | "CANCELED", Row[], string][] = [
+    ["Reservation CONFIRMED, a SENT request", "CONFIRMED", [[KARAOKE_OWN, "SENT"]], "SENT"],
+    [
+      "Reservation CONFIRMED, a PENDING request",
+      "CONFIRMED",
+      [[KARAOKE_OWN, "PENDING"]],
+      "PENDING",
+    ],
+    [
+      "Reservation CONFIRMED, a FAILED_RETRYABLE request",
+      "CONFIRMED",
+      [[KARAOKE_OWN, "FAILED_RETRYABLE"]],
+      "ATTENTION_REQUIRED",
+    ],
+    ["Reservation CONFIRMED, no request at all", "CONFIRMED", [], "ATTENTION_REQUIRED"],
+    [
+      "Reservation CONFIRMED, only CANCELED requests (a missing request, not a suppression)",
+      "CONFIRMED",
+      [[KARAOKE_OWN, "CANCELED"]],
+      "ATTENTION_REQUIRED",
+    ],
+    [
+      "Reservation CONFIRMED, FAILED_RETRYABLE and SENT",
+      "CONFIRMED",
+      [
+        [KARAOKE_OWN, "SENT"],
+        [KARAOKE_OWN, "FAILED_RETRYABLE"],
+      ],
+      "ATTENTION_REQUIRED",
+    ],
+    [
+      "Reservation CONFIRMED, PENDING and SENT",
+      "CONFIRMED",
+      [
+        [KARAOKE_OWN, "SENT"],
+        [KARAOKE_OWN, "PENDING"],
+      ],
+      "PENDING",
+    ],
+    [
+      "Reservation CANCELED, the confirmation request CANCELED (a legitimate suppression)",
+      "CANCELED",
+      [[KARAOKE_OWN, "CANCELED"]],
+      "NONE",
+    ],
+    [
+      "Reservation CANCELED, the confirmation request CANCELED and a KARAOKE_RESERVATION_CANCELED request PENDING (not counted)",
+      "CANCELED",
+      [
+        [KARAOKE_OWN, "CANCELED"],
+        ["KARAOKE_RESERVATION_CANCELED", "PENDING"],
+      ],
+      "NONE",
+    ],
+    [
+      "Reservation CANCELED, the confirmation request CANCELED and a KARAOKE_RESERVATION_CANCELED request SENT (not counted)",
+      "CANCELED",
+      [
+        [KARAOKE_OWN, "CANCELED"],
+        ["KARAOKE_RESERVATION_CANCELED", "SENT"],
+      ],
+      "NONE",
+    ],
+    [
+      "Reservation CANCELED, no confirmation request at all (K-4 (i): a missing request)",
+      "CANCELED",
+      [],
+      "ATTENTION_REQUIRED",
+    ],
+    [
+      "Reservation CANCELED, only a KARAOKE_RESERVATION_CANCELED request (K-4 (iv): never counted)",
+      "CANCELED",
+      [["KARAOKE_RESERVATION_CANCELED", "SENT"]],
+      "ATTENTION_REQUIRED",
+    ],
+    [
+      "Reservation CANCELED, a SENT request (K-4 (ii))",
+      "CANCELED",
+      [[KARAOKE_OWN, "SENT"]],
+      "SENT",
+    ],
+    [
+      "Reservation CANCELED, a PENDING request (K-4 (ii))",
+      "CANCELED",
+      [[KARAOKE_OWN, "PENDING"]],
+      "PENDING",
+    ],
+    [
+      "Reservation CANCELED, a FAILED_RETRYABLE request (K-4 (ii))",
+      "CANCELED",
+      [[KARAOKE_OWN, "FAILED_RETRYABLE"]],
+      "ATTENTION_REQUIRED",
+    ],
+    [
+      "Reservation CANCELED, CANCELED and SENT",
+      "CANCELED",
+      [
+        [KARAOKE_OWN, "CANCELED"],
+        [KARAOKE_OWN, "SENT"],
+      ],
+      "SENT",
+    ],
+  ];
+  for (const [label, reservation, rows, status] of karaokeTable)
+    it(`TC-API-008-001 KARAOKE_PURCHASE CONFIRMED, ${label}: ${status} (never null: the runtime role reads the Reservation State and the notification rows)`, async () => {
+      const { order, item } = await karaokeOrderWith(reservation, rows);
+      const res = await appFor(owner).get(order.ref);
+      expect(res.status).toBe(200);
+      const text = await res.clone().text();
+      expect(text).not.toContain("synthetic-render-marker");
+      const data = await dataOf(res);
+      expect(data.notification_summary).toEqual({ status });
+      // The Reservation is shown whatever its State (a CANCELED one included).
+      expect(data.entitlements.reservation_ref).toBe(item.reservationRef);
+    });
+
+  it("TC-API-008-001 a Karaoke Order before payment with no request is NONE; one of the Order's own type before payment is counted as it is", async () => {
+    const before = await karaokeOrderWith("NONE", [], "AWAITING_PAYMENT");
+    const none = await dataOf(await appFor(owner).get(before.order.ref));
+    expect(none.notification_summary).toEqual({ status: "NONE" });
+    expect(none.entitlements.reservation_ref).toBeNull();
+    const pending = await karaokeOrderWith("NONE", [[KARAOKE_OWN, "PENDING"]], "AWAITING_PAYMENT");
+    expect((await dataOf(await appFor(owner).get(pending.order.ref))).notification_summary).toEqual(
+      {
+        status: "PENDING",
+      },
+    );
+  });
+
+  it("TC-API-008-001 requests of another Purpose's type do not count for a Karaoke Order, and a Karaoke request does not count for an Entry Order", async () => {
+    const karaoke = await karaokeOrderWith("CONFIRMED", [
+      ["ENTRY_PURCHASE_CONFIRMED", "SENT"],
+      ["GOODS_PURCHASE_CONFIRMED", "SENT"],
+    ]);
+    expect((await dataOf(await appFor(owner).get(karaoke.order.ref))).notification_summary).toEqual(
+      {
+        status: "ATTENTION_REQUIRED",
+      },
+    );
+    const entry = await entryOnlyOrder(owner, "CONFIRMED");
+    await seedNotification(admin, entry, KARAOKE_OWN, "SENT");
+    expect((await dataOf(await appFor(owner).get(entry.ref))).notification_summary).toEqual({
+      status: "ATTENTION_REQUIRED",
+    });
+  });
+
+  it("TC-API-008-001 another Order's CANCELED Reservation is not looked at: an Entry Order whose confirmation requests are all CANCELED stays ATTENTION_REQUIRED even when the same owner has a Karaoke Order with a CANCELED Reservation", async () => {
+    await karaokeOrderWith("CANCELED", [[KARAOKE_OWN, "CANCELED"]]);
+    const entry = await entryOnlyOrder(owner, "CONFIRMED");
+    await seedNotification(admin, entry, "ENTRY_PURCHASE_CONFIRMED", "CANCELED");
+    expect((await dataOf(await appFor(owner).get(entry.ref))).notification_summary).toEqual({
+      status: "ATTENTION_REQUIRED",
+    });
+  });
+
+  it("TC-API-008-001 (i) the notification statement alone fails for a Karaoke Order: 200, notification_summary null, and the line, slot and reservation_ref as they are without the fault", async () => {
+    const { order, item } = await karaokeOrderWith("CONFIRMED", [[KARAOKE_OWN, "SENT"]]);
+    const baseline = await dataOf(await appFor(owner).get(order.ref));
+    expect(baseline.notification_summary).toEqual({ status: "SENT" });
+    expect(baseline.entitlements.reservation_ref).toBe(item.reservationRef);
+    const fault = failingStatement(runtime.pool, /notification_requests/i, sqlstateError("XX000"));
+    const before = await fingerprintAllTables(admin);
+    const res = await appFor(owner, fault.pool).get(order.ref);
+    expect(res.status).toBe(200);
+    const data = await dataOf(res);
+    expect(data.notification_summary).toBeNull();
+    expect({ ...data, notification_summary: undefined }).toEqual({
+      ...baseline,
+      notification_summary: undefined,
+    });
+    expect(data.items[0]?.slot).toEqual({ usage_start: item.usageStart, usage_end: item.usageEnd });
+    expect(fault.fired()).toBe(1);
+    expect(await fingerprintAllTables(admin)).toEqual(before);
+  });
 
   it("TC-API-008-001 the summary names the status only: no recipient, body, Provider field or request state is in the answer", async () => {
     const own = CONFIRMATION_TYPE.ENTRY_TICKET_PURCHASE as NotificationTypeName;

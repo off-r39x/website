@@ -45,6 +45,11 @@ export const GOODS_TARGET_REF = ref(0x512);
 export const TICKET_REF_1 = ref(0x521);
 export const TICKET_REF_2 = ref(0x522);
 export const GOODS_ITEM_REF = ref(0x531);
+export const KARAOKE_TARGET_REF = ref(0x513);
+export const RESERVATION_REF = ref(0x541);
+/** The Karaoke Slot's usage window (SPEC-100 §28, milliseconds, UTC, the repository's WIRE_TIME). */
+export const SLOT_START = "2026-12-20T03:00:00.000Z";
+export const SLOT_END = "2026-12-20T03:30:00.000Z";
 export const RECEIPT_URL = "https://receipt.example.test/r/synthetic-order-501";
 export const CREATED_AT = "2026-12-01T01:02:03.456Z";
 
@@ -72,6 +77,8 @@ export interface OwnerOrderLineLike {
   unitAmount: string;
   /** `line_total_amount::text`. */
   lineTotalAmount: string;
+  /** The Karaoke Slot's usage window (SPEC-100 §28) for a KARAOKE line, null for the others (plan v6.3, K-1). */
+  slot: { usageStart: string; usageEnd: string } | null;
 }
 export interface OwnerOrderRowLike {
   orderRef: string;
@@ -87,9 +94,19 @@ export interface OwnerOrderRowLike {
   goodsItemRefs: string[];
   /** The earliest completed Payment Binding's URL (Q14(b)-A), or null. Not yet judged for its form (Q14(c)-A). */
   receiptUrl: string | null;
+  /**
+   * The Public Reference of the Order's Karaoke Reservation whatever its State, or null when there is none (plan v6.3,
+   * K-2, Q15(a)-A). Only a CONFIRMED KARAOKE_PURCHASE may show it (the service and the schema decide).
+   */
+  reservationRef: string | null;
 }
 export type NotificationReadLike =
-  | { kind: "read"; rows: { type: string; state: string }[] }
+  | {
+      kind: "read";
+      rows: { type: string; state: string }[];
+      /** The Order's Karaoke Reservation is CANCELED, read in the same statement as the rows (plan v6.3, K-3). */
+      reservationCanceled: boolean;
+    }
   | { kind: "failed" };
 export type OwnerOrderReadLike =
   | { kind: "found"; order: OwnerOrderRowLike; notifications: NotificationReadLike }
@@ -117,6 +134,7 @@ export const confirmedRow = (overrides: Partial<OwnerOrderRowLike> = {}): OwnerO
       quantity: 2,
       unitAmount: "3000",
       lineTotalAmount: "6000",
+      slot: null,
     },
     {
       lineNo: 2,
@@ -126,13 +144,77 @@ export const confirmedRow = (overrides: Partial<OwnerOrderRowLike> = {}): OwnerO
       quantity: 1,
       unitAmount: "1500",
       lineTotalAmount: "1500",
+      slot: null,
     },
   ],
   entryTicketRefs: [TICKET_REF_1, TICKET_REF_2],
   goodsItemRefs: [GOODS_ITEM_REF],
   receiptUrl: RECEIPT_URL,
+  reservationRef: null,
   ...overrides,
 });
+
+/** A KARAOKE_PURCHASE Order of one KARAOKE line (quantity 1), CONFIRMED, with its Reservation (plan v6.3, C-1a-K). */
+export const karaokeRow = (overrides: Partial<OwnerOrderRowLike> = {}): OwnerOrderRowLike => ({
+  orderRef: ORDER_REF,
+  purpose: "KARAOKE_PURCHASE",
+  state: "CONFIRMED",
+  createdAt: CREATED_AT,
+  totalAmount: "3000",
+  currency: "JPY",
+  lines: [
+    {
+      lineNo: 1,
+      kind: "KARAOKE",
+      targetRef: KARAOKE_TARGET_REF,
+      name: "synthetic-karaoke-slot",
+      quantity: 1,
+      unitAmount: "3000",
+      lineTotalAmount: "3000",
+      slot: { usageStart: SLOT_START, usageEnd: SLOT_END },
+    },
+  ],
+  entryTicketRefs: [],
+  goodsItemRefs: [],
+  receiptUrl: RECEIPT_URL,
+  reservationRef: RESERVATION_REF,
+  ...overrides,
+});
+
+/** The wire body for `karaokeRow()` with a SENT notification. */
+export const karaokeData = () => ({
+  order_ref: ORDER_REF,
+  purpose: "KARAOKE_PURCHASE",
+  state: "CONFIRMED",
+  outcome: "CONFIRMED",
+  created_at: CREATED_AT,
+  total: { amount: "3000", currency: "JPY" },
+  items: [
+    {
+      line_no: 1,
+      kind: "KARAOKE",
+      target_ref: KARAOKE_TARGET_REF,
+      name: "synthetic-karaoke-slot",
+      quantity: 1,
+      unit_price: { amount: "3000", currency: "JPY" },
+      subtotal: { amount: "3000", currency: "JPY" },
+      slot: { usage_start: SLOT_START, usage_end: SLOT_END },
+    },
+  ],
+  notification_summary: { status: "SENT" },
+  receipt: { url: RECEIPT_URL },
+  entitlements: {
+    entry_ticket_refs: [],
+    reservation_ref: RESERVATION_REF,
+    goods_item_refs: [],
+  },
+});
+
+/** A successful notification read of the given rows (the Order's Reservation is not CANCELED unless said). */
+export const notificationRead = (
+  rows: { type: string; state: string }[],
+  reservationCanceled = false,
+): NotificationReadLike => ({ kind: "read", rows, reservationCanceled });
 
 /** The wire body the plan's §31 gives for `confirmedRow()` with a SENT notification. */
 export const confirmedData = () => ({
@@ -177,10 +259,14 @@ export const confirmedData = () => ({
 export const storedConfirmed = (ownerProfileRef: string = PROFILE_REF): StoredOrder => ({
   ownerProfileRef,
   order: confirmedRow(),
-  notifications: {
-    kind: "read",
-    rows: [{ type: "ENTRY_GOODS_PURCHASE_CONFIRMED", state: "SENT" }],
-  },
+  notifications: notificationRead([{ type: "ENTRY_GOODS_PURCHASE_CONFIRMED", state: "SENT" }]),
+});
+
+/** The CONFIRMED Karaoke Order of `karaokeRow()` owned by `ownerProfileRef`, with one SENT notification. */
+export const storedKaraoke = (ownerProfileRef: string = PROFILE_REF): StoredOrder => ({
+  ownerProfileRef,
+  order: karaokeRow(),
+  notifications: notificationRead([{ type: "KARAOKE_RESERVATION_CONFIRMED", state: "SENT" }]),
 });
 
 export type OwnerOrderFaultPoint =

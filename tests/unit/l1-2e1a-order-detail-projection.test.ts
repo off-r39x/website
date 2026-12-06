@@ -130,6 +130,106 @@ describe("TC-API-003-206 the response schema accepts a correct body of each stat
   });
 });
 
+// PR-L1-2e-1a review (plan v6.3, C-1a-K): a KARAOKE line carries its Slot's usage window in every State (SPEC-110 §31
+// lines 1045-1046) and the Karaoke Reservation's reference is shown only for a CONFIRMED KARAOKE_PURCHASE (line 1049).
+const SLOT = { usage_start: "2026-12-20T03:00:00.000Z", usage_end: "2026-12-20T03:30:00.000Z" };
+const karaokeLine = (overrides: Record<string, unknown> = {}) =>
+  line({ kind: "KARAOKE", target_ref: ref(0x513), quantity: 1, slot: SLOT, ...overrides });
+const karaokeBody = (state: State, overrides: Record<string, unknown> = {}) =>
+  body(state, {
+    purpose: "KARAOKE_PURCHASE",
+    items: [karaokeLine()],
+    total: money("3000"),
+    entitlements:
+      state === "CONFIRMED"
+        ? { entry_ticket_refs: [], reservation_ref: ref(0x541), goods_item_refs: [] }
+        : { entry_ticket_refs: [], reservation_ref: null, goods_item_refs: [] },
+    ...overrides,
+  });
+
+describe("TC-API-003-206 a Karaoke body: the slot of a KARAOKE line and the reservation_ref (SPEC-110 §31, BR-ORD-004; plan C-1a-K)", () => {
+  for (const state of STATES)
+    it(`TC-API-003-206 accepts a ${state} KARAOKE_PURCHASE body whose KARAOKE line has a slot`, () => {
+      expect(parses(karaokeBody(state))).toBe(true);
+    });
+
+  it("TC-API-003-206 accepts a CONFIRMED KARAOKE_PURCHASE body with a lower-case reservation_ref and with a null one (Q15(a)-A)", () => {
+    expect(parses(karaokeBody("CONFIRMED"))).toBe(true);
+    expect(
+      parses(
+        karaokeBody("CONFIRMED", {
+          entitlements: { entry_ticket_refs: [], reservation_ref: null, goods_item_refs: [] },
+        }),
+      ),
+    ).toBe(true);
+  });
+
+  it("TC-API-003-206 refuses a reservation_ref that is not a lower-case UUID", () => {
+    const lettered = ref(0x5ab);
+    expect(lettered.toUpperCase()).not.toBe(lettered);
+    for (const reservation_ref of [lettered.toUpperCase(), "not-a-uuid", 1])
+      expect(
+        parses(
+          karaokeBody("CONFIRMED", {
+            entitlements: { entry_ticket_refs: [], reservation_ref, goods_item_refs: [] },
+          }),
+        ),
+        String(reservation_ref),
+      ).toBe(false);
+  });
+
+  it("TC-API-003-206 refuses a KARAOKE line whose slot is null, in every State", () => {
+    for (const state of STATES)
+      expect(parses(karaokeBody(state, { items: [karaokeLine({ slot: null })] })), state).toBe(
+        false,
+      );
+  });
+
+  it("TC-API-003-206 refuses an ENTRY or GOODS line that has a slot, in every State", () => {
+    for (const state of STATES)
+      for (const kind of ["ENTRY", "GOODS"])
+        expect(
+          parses(body(state, { items: [line({ kind, slot: SLOT })] })),
+          `${state} ${kind}`,
+        ).toBe(false);
+  });
+
+  it("TC-API-003-206 refuses a reservation_ref in a CONFIRMED body whose Purpose is not KARAOKE_PURCHASE", () => {
+    for (const purpose of ["ENTRY_TICKET_PURCHASE", "GOODS_PURCHASE", "ENTRY_GOODS_PURCHASE"])
+      expect(
+        parses(
+          body("CONFIRMED", {
+            purpose,
+            entitlements: {
+              entry_ticket_refs: [],
+              reservation_ref: ref(0x541),
+              goods_item_refs: [],
+            },
+          }),
+        ),
+        purpose,
+      ).toBe(false);
+  });
+
+  it("TC-API-003-206 refuses a slot with an unknown key, a missing key, or a usage time that is not a UTC instant in milliseconds", () => {
+    const bad: Record<string, unknown>[] = [
+      { ...SLOT, extra: 1 },
+      { usage_start: SLOT.usage_start },
+      { usage_end: SLOT.usage_end },
+      { ...SLOT, usage_start: "2026-12-20T03:00:00Z" },
+      { ...SLOT, usage_end: "2026-12-20T03:30:00.5Z" },
+      { ...SLOT, usage_start: "2026-12-20T12:00:00.000+09:00" },
+      { ...SLOT, usage_end: 1797000000000 },
+      {},
+    ];
+    for (const slot of bad)
+      expect(
+        parses(karaokeBody("CONFIRMED", { items: [karaokeLine({ slot })] })),
+        JSON.stringify(slot),
+      ).toBe(false);
+  });
+});
+
 describe("TC-API-003-206 the response schema refuses what a state may not show (BR-ORD-004, PAY-BRW-003)", () => {
   it("TC-API-003-206 an outcome that does not belong to the state is refused, in every combination", () => {
     for (const state of STATES)
@@ -329,12 +429,15 @@ describe("TC-API-003-206 orderRefParamSchema (SPEC-110 §9 publicRefInput)", () 
 // ---- TC-API-008-201 ----------------------------------------------------------------------------------------------
 
 type Purpose = "ENTRY_TICKET_PURCHASE" | "GOODS_PURCHASE" | "ENTRY_GOODS_PURCHASE";
-const TARGET_TYPE: Record<Purpose, string> = {
+type AnyPurpose = Purpose | "KARAOKE_PURCHASE";
+const TARGET_TYPE: Record<AnyPurpose, string> = {
   ENTRY_TICKET_PURCHASE: "ENTRY_PURCHASE_CONFIRMED",
   GOODS_PURCHASE: "GOODS_PURCHASE_CONFIRMED",
   ENTRY_GOODS_PURCHASE: "ENTRY_GOODS_PURCHASE_CONFIRMED",
+  KARAOKE_PURCHASE: "KARAOKE_RESERVATION_CONFIRMED",
 };
-const PURPOSES = Object.keys(TARGET_TYPE) as Purpose[];
+// The three Purposes that have no Reservation; Karaoke is covered by its own cases below (plan v6.3, step 6).
+const PURPOSES: Purpose[] = ["ENTRY_TICKET_PURCHASE", "GOODS_PURCHASE", "ENTRY_GOODS_PURCHASE"];
 // A type that is none of the Purpose's own (SPEC-120 §9): never counted.
 const foreignType = (purpose: Purpose) =>
   purpose === "GOODS_PURCHASE" ? "ENTRY_PURCHASE_CONFIRMED" : "GOODS_PURCHASE_CONFIRMED";
@@ -342,21 +445,47 @@ type Status = "NONE" | "PENDING" | "SENT" | "ATTENTION_REQUIRED";
 const NOTIFICATION_STATES = ["PENDING", "SENT", "FAILED_RETRYABLE", "CANCELED"] as const;
 type NotificationState = (typeof NOTIFICATION_STATES)[number];
 const row = (type: string, state: string) => ({ type, state });
+const subsets = (): NotificationState[][] =>
+  Array.from({ length: 1 << NOTIFICATION_STATES.length }, (_, mask) =>
+    NOTIFICATION_STATES.filter((_, index) => (mask & (1 << index)) !== 0),
+  );
+// reservationCanceled: the Order's Karaoke Reservation is CANCELED (read in the same statement as the rows).
 const summary = (
-  purpose: Purpose,
+  purpose: AnyPurpose,
   confirmed: boolean,
   requests: readonly { type: string; state: string }[],
-): Status => notificationSummaryOf({ purpose, confirmed, requests }) as Status;
+  reservationCanceled = false,
+): Status => notificationSummaryOf({ purpose, confirmed, reservationCanceled, requests }) as Status;
 
 /**
  * The rule written out from plan C-1a step 6 / O-24, over the own-type rows only: (1) a FAILED_RETRYABLE ->
  * ATTENTION_REQUIRED; (2) a confirmed Order with no row left once CANCELED rows are removed -> ATTENTION_REQUIRED
- * (a missing request; the Karaoke suppression of SPEC-120 §34.3 does not apply here); (3) PENDING; (4) SENT; (5) NONE.
+ * (a missing request); (3) PENDING; (4) SENT; (5) NONE.
  */
 function expected(confirmed: boolean, states: readonly NotificationState[]): Status {
   const live = states.filter((state) => state !== "CANCELED");
   if (states.includes("FAILED_RETRYABLE")) return "ATTENTION_REQUIRED";
   if (confirmed && live.length === 0) return "ATTENTION_REQUIRED";
+  if (live.includes("PENDING")) return "PENDING";
+  if (live.includes("SENT")) return "SENT";
+  return "NONE";
+}
+
+/**
+ * The same rule for KARAOKE_PURCHASE (plan v6.3, step 6 (2) and K-4): the one exception to (2) is the legitimate
+ * suppression of SPEC-120 §32.1 / §34.3, a CANCELED Reservation with at least one CANCELED own-type row.
+ */
+function expectedKaraoke(
+  confirmed: boolean,
+  reservationCanceled: boolean,
+  states: readonly NotificationState[],
+): Status {
+  const live = states.filter((state) => state !== "CANCELED");
+  if (states.includes("FAILED_RETRYABLE")) return "ATTENTION_REQUIRED";
+  if (confirmed && live.length === 0) {
+    const suppressed = reservationCanceled && states.includes("CANCELED");
+    return suppressed ? "NONE" : "ATTENTION_REQUIRED";
+  }
   if (live.includes("PENDING")) return "PENDING";
   if (live.includes("SENT")) return "SENT";
   return "NONE";
@@ -431,8 +560,7 @@ describe("TC-API-008-201 notificationSummaryOf (SPEC-120 §7.2 owner projection,
     let checked = 0;
     for (const purpose of PURPOSES)
       for (const confirmed of [false, true])
-        for (let mask = 0; mask < 1 << NOTIFICATION_STATES.length; mask++) {
-          const states = NOTIFICATION_STATES.filter((_, index) => (mask & (1 << index)) !== 0);
+        for (const states of subsets()) {
           const requests = states.map((state) => row(TARGET_TYPE[purpose], state));
           expect(
             summary(purpose, confirmed, requests),
@@ -443,16 +571,116 @@ describe("TC-API-008-201 notificationSummaryOf (SPEC-120 §7.2 owner projection,
     expect(checked).toBe(3 * 2 * 16);
   });
 
-  it("TC-API-008-201 KARAOKE_PURCHASE is a RangeError whatever else is given (its suppression cannot be decided from the rows)", () => {
+  it("TC-API-008-201 reservationCanceled is ignored by the three Purposes that have no Reservation: 3 x 2 x 16 results equal the ones with it false", () => {
+    let checked = 0;
+    for (const purpose of PURPOSES)
+      for (const confirmed of [false, true])
+        for (const states of subsets()) {
+          const requests = states.map((state) => row(TARGET_TYPE[purpose], state));
+          expect(
+            summary(purpose, confirmed, requests, true),
+            `${purpose} confirmed=${confirmed} [${states.join(",")}]`,
+          ).toBe(summary(purpose, confirmed, requests, false));
+          expect(summary(purpose, confirmed, requests, true)).toBe(expected(confirmed, states));
+          checked += 1;
+        }
+    expect(checked).toBe(3 * 2 * 16);
+  });
+
+  it("TC-API-008-201 KARAOKE_PURCHASE: all 64 combinations of confirmed, reservationCanceled and the subset of the four own-type states follow the written rule (step 6 (2) exception included)", () => {
+    let checked = 0;
     for (const confirmed of [false, true])
-      for (const requests of [[], [row("KARAOKE_RESERVATION_CONFIRMED", "SENT")]])
-        expect(() =>
-          notificationSummaryOf({
-            purpose: "KARAOKE_PURCHASE" as unknown as Purpose,
-            confirmed,
-            requests,
-          }),
-        ).toThrow(RangeError);
+      for (const reservationCanceled of [false, true])
+        for (const states of subsets()) {
+          const requests = states.map((state) => row(TARGET_TYPE.KARAOKE_PURCHASE, state));
+          expect(
+            summary("KARAOKE_PURCHASE", confirmed, requests, reservationCanceled),
+            `confirmed=${confirmed} reservationCanceled=${reservationCanceled} [${states.join(",")}]`,
+          ).toBe(expectedKaraoke(confirmed, reservationCanceled, states));
+          checked += 1;
+        }
+    expect(checked).toBe(64);
+  });
+
+  it("TC-API-008-201 KARAOKE_PURCHASE named cases: a CANCELED Reservation with only CANCELED rows is a legitimate suppression (NONE); a missing request, an active Reservation or a CANCELED row beside a live one is not", () => {
+    const own = TARGET_TYPE.KARAOKE_PURCHASE;
+    // Legitimate suppression (SPEC-120 §32.1, §34.3).
+    expect(summary("KARAOKE_PURCHASE", true, [row(own, "CANCELED")], true)).toBe("NONE");
+    expect(
+      summary("KARAOKE_PURCHASE", true, [row(own, "CANCELED"), row(own, "CANCELED")], true),
+    ).toBe("NONE");
+    // K-4 (i): no own row at all is a missing request, not a suppression.
+    expect(summary("KARAOKE_PURCHASE", true, [], true)).toBe("ATTENTION_REQUIRED");
+    // K-4 (ii): the live rows decide as usual.
+    expect(summary("KARAOKE_PURCHASE", true, [row(own, "CANCELED"), row(own, "SENT")], true)).toBe(
+      "SENT",
+    );
+    expect(
+      summary("KARAOKE_PURCHASE", true, [row(own, "CANCELED"), row(own, "FAILED_RETRYABLE")], true),
+    ).toBe("ATTENTION_REQUIRED");
+    expect(summary("KARAOKE_PURCHASE", true, [row(own, "PENDING")], true)).toBe("PENDING");
+    // The Reservation is active: all CANCELED is a missing request.
+    expect(summary("KARAOKE_PURCHASE", true, [row(own, "CANCELED")], false)).toBe(
+      "ATTENTION_REQUIRED",
+    );
+    // Rows of KARAOKE_RESERVATION_CANCELED are never counted, whatever their State (K-4 (iv)).
+    for (const state of NOTIFICATION_STATES) {
+      const canceled = [row("KARAOKE_RESERVATION_CANCELED", state)];
+      for (const reservationCanceled of [false, true]) {
+        expect(summary("KARAOKE_PURCHASE", true, canceled, reservationCanceled), state).toBe(
+          "ATTENTION_REQUIRED",
+        );
+        expect(summary("KARAOKE_PURCHASE", false, canceled, reservationCanceled), state).toBe(
+          "NONE",
+        );
+      }
+    }
+    // A CANCELED KARAOKE_RESERVATION_CONFIRMED beside a KARAOKE_RESERVATION_CANCELED one is still a suppression.
+    expect(
+      summary(
+        "KARAOKE_PURCHASE",
+        true,
+        [row(own, "CANCELED"), row("KARAOKE_RESERVATION_CANCELED", "SENT")],
+        true,
+      ),
+    ).toBe("NONE");
+  });
+
+  it("TC-API-008-201 KARAOKE_PURCHASE ignores rows of the other Purposes' types, and the Entry / Goods types ignore a Karaoke row", () => {
+    for (const confirmed of [false, true])
+      for (const reservationCanceled of [false, true])
+        for (const type of [
+          "ENTRY_PURCHASE_CONFIRMED",
+          "GOODS_PURCHASE_CONFIRMED",
+          "ENTRY_GOODS_PURCHASE_CONFIRMED",
+        ])
+          for (const state of NOTIFICATION_STATES)
+            expect(
+              summary("KARAOKE_PURCHASE", confirmed, [row(type, state)], reservationCanceled),
+              `${type} ${state}`,
+            ).toBe(confirmed ? "ATTENTION_REQUIRED" : "NONE");
+    for (const purpose of PURPOSES)
+      for (const state of NOTIFICATION_STATES)
+        expect(
+          summary(purpose, true, [row("KARAOKE_RESERVATION_CONFIRMED", state)], true),
+          `${purpose} ${state}`,
+        ).toBe("ATTENTION_REQUIRED");
+  });
+
+  it("TC-API-008-201 a Purpose outside the four (cast) is a RangeError whatever else is given", () => {
+    for (const purpose of ["TICKET_PURCHASE", "", "karaoke_purchase", "ENTRY_PURCHASE"])
+      for (const confirmed of [false, true])
+        for (const requests of [[], [row("KARAOKE_RESERVATION_CONFIRMED", "SENT")]])
+          expect(
+            () =>
+              notificationSummaryOf({
+                purpose: purpose as unknown as Purpose,
+                confirmed,
+                reservationCanceled: false,
+                requests,
+              }),
+            purpose,
+          ).toThrow(RangeError);
   });
 
   it("TC-API-008-201 a state outside the four (a defect: the table has a CHECK) is a RangeError, not NONE", () => {
