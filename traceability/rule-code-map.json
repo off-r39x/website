@@ -4539,10 +4539,25 @@
         "packages/observability/src/index.ts",
         "apps/api/src/bootstrap/index.ts",
         "apps/email-worker/src/main.ts",
-        "apps/reconciliation-worker/src/main.ts"
+        "apps/reconciliation-worker/src/main.ts",
+        "packages/db/src/transactions/owner-orders.ts"
       ],
-      "test_case_ids": ["TC-OBS-AUDIT-001", "TC-REL-DB-010-006", "TC-REL-DB-010-007"],
-      "notes": "Foundation audit repair; local synthetic evidence does not assert live-provider or release readiness"
+      "test_case_ids": [
+        "TC-OBS-AUDIT-001",
+        "TC-REL-DB-010-006",
+        "TC-REL-DB-010-007",
+        "TC-API-008-001"
+      ],
+      "notes": "Foundation audit repair; local synthetic evidence does not assert live-provider or release readiness; PR-L1-2e-1a review: a failure of the API-ORD-003 notification statement, absorbed into a 200 with a null summary, is logged once under its query_name with no SQL text or error message (logDirectQueryFailure)"
+    },
+    {
+      "rule_id": "OBS-DB-002",
+      "code_paths": [
+        "packages/db/src/observability.ts",
+        "packages/db/src/transactions/owner-orders.ts"
+      ],
+      "test_case_ids": ["TC-API-008-001"],
+      "notes": "implementation mapping only: PR-L1-2e-1a review (G3 DB, synthetic evidence): a failure of the API-ORD-003 notification statement is logged with its bounded SQLSTATE only, never the database error detail, hint, context or message (reliability.timeout.occurred, db.availability.failed or db.statement.completed)"
     },
     {
       "rule_id": "OBS-AUTH-001",

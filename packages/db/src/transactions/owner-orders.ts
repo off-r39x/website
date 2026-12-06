@@ -9,12 +9,13 @@
 // module except through the second statement's own parameter.
 //
 // Statement 2 reads the notification rows. It is separate on purpose: a failure of it alone leaves the Order readable
-// and the summary null (SPEC-110 §31, §50), so it is answered `failed`, never thrown.
+// and the summary null (SPEC-110 §31, §50), so it is answered `failed`, never thrown, and logged here once
+// (`logDirectQueryFailure`; the 200 hides it from the HTTP boundary).
 
 import { performance } from "node:perf_hooks";
 import type { Pool } from "pg";
 import { isDatabaseTemporaryFailure, typeDirectQueryFailure } from "../errors.ts";
-import { logDirectQueryTimeout } from "../observability.ts";
+import { logDirectQueryFailure, logDirectQueryTimeout } from "../observability.ts";
 
 export type OwnerOrderLineRow = {
   lineNo: number;
@@ -183,32 +184,39 @@ export function createOwnerOrderReadRepository(pool: Pool) {
         reservationRef: row.reservation_refs[0] ?? null,
       };
 
-      // SPEC-110 §31, §50: a failure of this statement alone, whatever its SQLSTATE, leaves the Order readable.
+      // SPEC-110 §31, §50: a failure of this statement alone, whatever its SQLSTATE, leaves the Order readable. The
+      // answer is then a 200, so the failure is recorded here, once, under the statement's name (SPEC-160 §23).
       const notificationStartedAt = performance.now();
+      const notificationFailed = (error: unknown): OwnerOrderRead => {
+        logDirectQueryFailure(pool, error, {
+          queryName: NOTIFICATION_QUERY,
+          startedAt: notificationStartedAt,
+        });
+        return { kind: "found", order, notifications: { kind: "failed" } };
+      };
+      let notificationRow:
+        | { requests: { type: string; state: string }[]; reservation_canceled: boolean }
+        | undefined;
       try {
         const result = await pool.query<{
           requests: { type: string; state: string }[];
           reservation_canceled: boolean;
         }>(NOTIFICATION_STATEMENT, [row.id]);
-        const notificationRow = result.rows[0];
-        if (notificationRow === undefined)
-          throw new Error("The notification statement returned no row");
-        return {
-          kind: "found",
-          order,
-          notifications: {
-            kind: "read",
-            rows: notificationRow.requests,
-            reservationCanceled: notificationRow.reservation_canceled,
-          },
-        };
+        notificationRow = result.rows[0];
       } catch (error) {
-        logDirectQueryTimeout(pool, error, {
-          queryName: NOTIFICATION_QUERY,
-          startedAt: notificationStartedAt,
-        });
-        return { kind: "found", order, notifications: { kind: "failed" } };
+        return notificationFailed(typeDirectQueryFailure(error));
       }
+      if (notificationRow === undefined)
+        return notificationFailed(new Error("The notification statement returned no row"));
+      return {
+        kind: "found",
+        order,
+        notifications: {
+          kind: "read",
+          rows: notificationRow.requests,
+          reservationCanceled: notificationRow.reservation_canceled,
+        },
+      };
     },
   };
 }
