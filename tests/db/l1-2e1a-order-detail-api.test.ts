@@ -17,7 +17,7 @@
 // PR-L1-2e-1a review (plan v6.3, C-1a-K, R1): the cases that follow "Karaoke" read a KARAOKE_PURCHASE Order (SPEC-110 §31
 // lines 1045-1049; SPEC-120 §7.2, §32.1, §34.3). The runtime role reads karaoke_slots, karaoke_reservations (table-level
 // SELECT of migrations 0004 / 0011) and not karaoke_tickets or notification_requests.source_reservation_id (a read of
-// either fails with 42501, so a 200 proves the repository did not touch them). Q15 (recommendation A, still undecided):
+// either fails with 42501, so a 200 proves the repository did not touch them). Q15 (decided 2026-12-06, (a)-A and (b)-A):
 // (a) a CONFIRMED KARAOKE_PURCHASE with no Reservation is a 200 with reservation_ref null, (b) an Order with two or more
 // Reservations is a 500; the two are separate cases so that one can be replaced alone.
 import { randomUUID } from "node:crypto";
@@ -784,10 +784,18 @@ describe("TC-API-003-204 the lines, the Receipt and the entitlements of an Order
         [order.eventId],
       )
     ).rows[0].ref as string;
+    const scopes = (
+      await admin.query(
+        "SELECT public_ref::text AS ref FROM app.karaoke_exclusive_scopes WHERE event_id = $1::bigint",
+        [order.eventId],
+      )
+    ).rows.map((row) => row.ref as string);
+    expect(scopes.length).toBeGreaterThan(0);
     const res = await appFor(owner).get(order.ref);
     expect(res.status).toBe(200);
     const text = JSON.stringify(await res.json());
-    for (const hidden of [ticket, hold, configuration]) expect(text, hidden).not.toContain(hidden);
+    for (const hidden of [ticket, hold, configuration, ...scopes])
+      expect(text, hidden).not.toContain(hidden);
     expect(text).not.toMatch(/"(id|hold_id|slot_id|reservation_id|exclusive_scope_id|order_id)"/);
     expect(text).not.toMatch(/(cs|pi|ch)_test_/);
     const body = JSON.parse(text) as { data: Record<string, unknown> };
@@ -1313,6 +1321,14 @@ describe("TC-API-008-001 notification_summary (SPEC-110 §31, SPEC-120 §7.2, EM
     expect((await dataOf(await appFor(owner).get(entry.ref))).notification_summary).toEqual({
       status: "ATTENTION_REQUIRED",
     });
+  });
+
+  it("TC-API-008-001 another Karaoke Order's CANCELED Reservation is not looked at: the same owner's CONFIRMED Karaoke Order whose only confirmation request is CANCELED stays ATTENTION_REQUIRED", async () => {
+    await karaokeOrderWith("CANCELED", [[KARAOKE_OWN, "CANCELED"]]);
+    const { order, item } = await karaokeOrderWith("CONFIRMED", [[KARAOKE_OWN, "CANCELED"]]);
+    const data = await dataOf(await appFor(owner).get(order.ref));
+    expect(data.notification_summary).toEqual({ status: "ATTENTION_REQUIRED" });
+    expect(data.entitlements.reservation_ref).toBe(item.reservationRef);
   });
 
   it("TC-API-008-001 (i) the notification statement alone fails for a Karaoke Order: 200, notification_summary null, and the line, slot and reservation_ref as they are without the fault", async () => {

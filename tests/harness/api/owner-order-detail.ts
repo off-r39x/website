@@ -47,7 +47,7 @@ export const TICKET_REF_2 = ref(0x522);
 export const GOODS_ITEM_REF = ref(0x531);
 export const KARAOKE_TARGET_REF = ref(0x513);
 export const RESERVATION_REF = ref(0x541);
-/** The Karaoke Slot's usage window (SPEC-100 §28, milliseconds, UTC, the repository's WIRE_TIME). */
+/** The Karaoke Slot's usage window (SPEC-100 §28, milliseconds, UTC, `wireTime`). */
 export const SLOT_START = "2026-12-20T03:00:00.000Z";
 export const SLOT_END = "2026-12-20T03:30:00.000Z";
 export const RECEIPT_URL = "https://receipt.example.test/r/synthetic-order-501";
@@ -84,7 +84,7 @@ export interface OwnerOrderRowLike {
   orderRef: string;
   purpose: PurposeLike;
   state: OrderStateLike;
-  /** Milliseconds, UTC, `...Z` (the repository's WIRE_TIME). */
+  /** Milliseconds, UTC, `...Z` (`wireTime`). */
   createdAt: string;
   totalAmount: string;
   currency: string;
