@@ -2913,7 +2913,7 @@ retry count / backoff / queue / operator RunbookはSPEC-150。本書§48.5はSPE
 
 ### UCR-070-001 — INCORPORATED（SPEC-070起票）
 
-- **Status:** `INCORPORATED`（本改訂 v2.20.0）。§28のKaraokeのPayment eligibility、§29 `API-CHK-001` 手順9へ反映した。Pull Request #137 のレビューを受けて、Karaokeの時間条件に送った `expires_at <= hold_expires_at` を加え、続くレビューとプロジェクト所有者の決定（2026-12-06）により、`expires_at <= usage_end - 5分` とStripeの `created` >= DBの現在時刻 - 5分 に改めた（`SPEC-090` §12.3）。さらに続くレビューで、bindの後の時計のずれの変化に余裕が残らないと指摘されたため、プロジェクト所有者の決定（同日）により、`expires_at <= usage_end - 10分` に改めた。要求・理由・検討した別案は `SPEC-070` §55 `UCR-070-001` に記録した。
+- **Status:** `INCORPORATED`（本改訂 v2.20.0）。§28のKaraokeのPayment eligibility、§29 `API-CHK-001` 手順9へ反映した。Pull Request #137 のレビューを受けて、Karaokeの時間条件に送った `expires_at <= hold_expires_at` を加え、続くレビューとプロジェクト所有者の決定（2026-12-06）により、`expires_at <= usage_end - 5分` とStripeの `created` >= DBの現在時刻 - 5分 に改めた（`SPEC-090` §12.3）。さらに続くレビューで、bindの後の時計のずれの変化に余裕が残らないと指摘されたため、プロジェクト所有者の決定（同日）により、`expires_at <= usage_end - 10分` に改めた。続くレビューを受けて、時計のずれの変化の前提の区間を「Sessionの作成から失効まで」とし、検証でDBの時刻を読んだ後の待機を含めた（`SPEC-090` §12.3。条件は変えていない）。要求・理由・検討した別案は `SPEC-070` §55 `UCR-070-001` に記録した。
 
 ### UCR-150-007 — INCORPORATED（SPEC-150起票）
 
