@@ -224,7 +224,8 @@ describe("TC-DEV-API-002-001 public surface of @off-r39x/api-contract", () => {
   // schemas (twenty-seven runtime values with PR-GK-4). These expectations changed by the specification.
   // PR-L1-2d: API-PUR-ENTRY-001 adds createSelfPurchaseStartRpc and the two Entry purchase schemas (thirty).
   // PR-L1-2d-2: API-PUR-CART-001 adds createSelfCartPurchaseRpc and the two Cart purchase schemas (thirty-three).
-  it("exports exactly the thirty-three runtime values", async () => {
+  // PR-L1-2e-1a: API-ORD-003 adds createSelfOrderStatusRpc, orderOutcomeOf, orderRefParamSchema and orderStatusResponseSchema (thirty-seven).
+  it("exports exactly the thirty-seven runtime values", async () => {
     const surface = await import("@off-r39x/api-contract");
     expect(Object.keys(surface).sort()).toEqual([
       "announcementRefParamSchema",
@@ -233,6 +234,7 @@ describe("TC-DEV-API-002-001 public surface of @off-r39x/api-contract", () => {
       "createPublicReadRpc",
       "createPublicRpc",
       "createSelfCartPurchaseRpc",
+      "createSelfOrderStatusRpc",
       "createSelfOrdersRpc",
       "createSelfPurchaseStartRpc",
       "currentProfileSchema",
@@ -245,6 +247,9 @@ describe("TC-DEV-API-002-001 public surface of @off-r39x/api-contract", () => {
       "goodsRefParamSchema",
       "listDataSchema",
       "listQuerySchema",
+      "orderOutcomeOf",
+      "orderRefParamSchema",
+      "orderStatusResponseSchema",
       "pageQuery",
       "principalNavigationSchema",
       "provisionCurrentProfileRequestSchema",

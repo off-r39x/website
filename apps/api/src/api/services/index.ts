@@ -4,6 +4,11 @@
 // packages/domain and use-case contracts to packages/application.
 export { type ConstraintTable, resolveConstraintViolation } from "./constraint-violation.ts";
 export {
+  type OwnerOrderReadStore,
+  type OwnerOrderRecord,
+  readOwnOrderStatus,
+} from "./order-status.ts";
+export {
   type AnnouncementSummaryRecord,
   type EntryOfferingSaleRecord,
   type GoodsSaleRecord,
