@@ -36,6 +36,9 @@ const pools: Pool[] = [];
 /** A single-connection pool (so a transaction and a SET reach the connection readiness uses). */
 async function connect(options = UTC_OPTIONS): Promise<Pool> {
   const pool = new Pool({ connectionString: url, max: 1, options });
+  // pool.end() resolves before the server has closed the session, so the harness's DROP DATABASE
+  // ... WITH (FORCE) can still terminate it (57P01); without a listener that error is uncaught.
+  pool.on("error", () => undefined);
   pools.push(pool);
   await pool.query("SET r39x.environment='test'");
   return pool;
