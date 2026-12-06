@@ -1018,8 +1018,9 @@ Test:
 - Hold acquire -> 45分
 - Checkout activation -> Payment Deadline 30分
 - Holdに5分Safety Bufferが残る関係
-- Stripeへ送る `expires_at` が `usage_end` を越えるCheckoutをActive化しない（Payment Deadlineは `usage_end` 以下でも。`SPEC-090` §12.3、`UCR-070-001`）
-- DBの時計がStripeより進んでいる（Stripeの `created` が `provider_request_started_at` より数分前になる）などで、`payment_deadline_at <= hold_expires_at - 5分` と `expires_at <= usage_end` を満たしながら、送った `expires_at` が `hold_expires_at` を越えるCheckoutをActive化しない。境界は `expires_at = hold_expires_at` でActive化でき、1秒越えるとActive化しない（`SPEC-090` §12.3・§10.4、`SPEC-110` §29 手順9）
+- Stripeへ送る `expires_at` が `usage_end - 5分` を越えるCheckoutをActive化しない（Payment Deadlineは `usage_end` 以下でも。境界は `expires_at = usage_end - 5分` でActive化でき、1秒越えるとActive化しない。`SPEC-090` §12.3、`UCR-070-001`）
+- Stripeの時計がDBより遅れている場合の時計のずれの検証: Stripeが返した `created` がPayment BindingのtransactionのDBの現在時刻 − 5分より前ならActive化しない（境界は − 5分ちょうどでActive化でき、1秒前ならActive化しない）。Provider doubleの `created` とDBの時刻を固定して、5分以内の遅れでは `expires_at <= usage_end - 5分` により、Stripeの時計での失効がDBの時計で `usage_end` 以前になることを確かめる（`SPEC-090` §12.3、`SPEC-110` §29 手順9）
+- DBの時計がStripeより進んでいる（Stripeの `created` が `provider_request_started_at` より数分前になる）などで、`payment_deadline_at <= hold_expires_at - 5分` と `expires_at <= usage_end - 5分` を満たしながら、送った `expires_at` が `hold_expires_at` を越えるCheckoutをActive化しない。境界は `expires_at = hold_expires_at` でActive化でき、1秒越えるとActive化しない（`SPEC-090` §12.3・§10.4、`SPEC-110` §29 手順9）
 - concurrent Hold winner/loser
 - exact expiry boundary
 - expired Hold release
