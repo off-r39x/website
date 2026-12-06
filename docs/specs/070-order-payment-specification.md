@@ -93,7 +93,7 @@ related_specs:
 | Payment Binding | Order / Checkout Attempt / Stripe Checkout Session / Stripe Payment object間のServer-sideで永続化された論理関連 |
 | Webhook Receipt | Stripe Event ID、受信・署名検証・処理結果を重複判定可能に追跡する論理記録 |
 | Business Cause | 同じDomain effectを最大1回だけ発生させる原因。Checkout生成、Payment success、Refund request等で個別に定義する |
-| Payment Deadline | 当該Checkoutの支払期限。Stripe上のSession作成時刻 + 30分（§11）。Customerへ示す期限であり、Checkout activationの時間条件と失効の照合の基準とする。StripeはこのあともSessionの `expires_at`（最大で約60秒後）まで支払を受け付け、その間にSessionが支払済みで完了した支払も期限内の支払とする（`PAY-CHK-007`） |
+| Payment Deadline | 当該Checkoutの支払期限。Stripe上のSession作成時刻 + 30分（§11）。Customerへ示す期限であり、Checkout activationの時間条件と失効の照合の基準とする。StripeはこのあともSessionの `expires_at` まで支払を受け付け（DBとStripeの時計が一致していれば最大で約60秒後。Stripeの時計がDBより遅れていればその分さらに後になり、§11 の条件はこの差の上限を定めない）、その間にSessionが支払済みで完了した支払も期限内の支払とする（`PAY-CHK-007`） |
 | Refund Record | Orderの支払済みPaymentに対する金融上のRefund要求とProvider結果を追跡するPayment-side record |
 | Financial Refund | Stripe上で支払金額を顧客へ返金する金融処理。Ticket / Reservation / Goods取消そのものではない |
 | Consistency Failure | Stripeの権威ある状態とBusiness DatabaseのOrder / Allocation / Hold / Entitlementが安全に自動一致しない状態 |
@@ -941,7 +941,7 @@ CSRF / CORS / CSP / rate limit / secret rotation / key management等の詳細は
 - 理由: 作成時刻はStripe側で決まり、同じidempotency keyの再送ではparamsを変えられないため、作成 + 30分ちょうどを事前に指定できない。30分を下回る `expires_at` はStripeが拒否しうる（PR-L1-3a のStripe test modeでの確認で、作成の29分後の受理は揺れ、31分後は受理された）。余裕60秒は、同じkeyの再送の全体30秒（`SPEC-150` §21.1）、最後の呼出しのdeadline 10秒、Stripeとの時計のずれ20秒の合計である。
 - 検討した別案: (1) 送る `expires_at` は同じとし、`checkout_session_created_at` に `expires_at` − 30分を入れてPayment DeadlineをStripeの失効と一致させる案。列の意味（Stripeの作成時刻）を `SPEC-100` §21 で変える必要があるため採らなかった。(2) `payment_deadline_at` をgenerated columnでなくし、Stripeの `expires_at` を保存する案。schemaの変更になるため採らなかった。
 - 変更しない場合の影響: transaction Bの再検証の許容範囲が決まらず、実装ごとに別の値を推測する。同じkeyの再送・照合でparamsを再現できず、Stripeが `idempotency_error` を返す。
-- 影響を受ける可能性がある仕様書: `SPEC-100`（§20・§21 の列・generated columnの式は変えない。§32 にKaraokeの `expires_at <= slot.usage_end` を加えた。同じ変更で改めた）、`SPEC-110`（§29 手順9。同じ変更で改めた）、`SPEC-150`（§42 の `AWAITING_PAYMENT` の閾値Payment Deadline + 5分は余裕60秒より十分長く、通常は失効の照合がStripeの失効の後に走る。それでも照合がSessionの失効より前に走る場合に備え、`REL-PAY-008` にSessionの失効前は支払成功の可能性を否定できないことを、`REL-PAY-012` に期限内の判定を加えた。同じ変更で改めた）、`SPEC-090`（§12.2 の `payment_deadline <= hold_expires_at - 5分` はStripeの失効の遅れ（最大で約60秒）より余裕が大きく、変更不要。§12.3 の `payment_deadline <= usage_end` だけではStripeが `usage_end` の後も支払を受け付けうるので、`expires_at <= usage_end` を加えた。同じ変更で改めた）、`SPEC-170`（§32 のTest。同じ変更で改めた）。
+- 影響を受ける可能性がある仕様書: `SPEC-100`（§20・§21 の列・generated columnの式は変えない。§32 にKaraokeの `expires_at <= slot.usage_end` を加えた。同じ変更で改めた）、`SPEC-110`（§29 手順9。同じ変更で改めた）、`SPEC-150`（§42 の `AWAITING_PAYMENT` の閾値Payment Deadline + 5分は余裕60秒より十分長く、時計が一致していれば失効の照合はStripeの失効の後に走る。Stripeの時計がDBより遅れているなどで照合がSessionの失効より前に走る場合に備え、`REL-PAY-008` にSessionの失効前は支払成功の可能性を否定できないことを、`REL-PAY-012` に期限内の判定を加えた。同じ変更で改めた）、`SPEC-090`（§12.2 の `payment_deadline <= hold_expires_at - 5分` は変えない（Stripeの失効の遅れは時計が一致していれば最大で約60秒だが、時計のずれの分だけ大きくなりうるため、Holdの期限の判定は後のレビューで §10.4 の期限内の支払とHold / Slotの保持に改めた）。§12.3 の `payment_deadline <= usage_end` だけではStripeが `usage_end` の後も支払を受け付けうるので、`expires_at <= usage_end` を加えた。同じ変更で改めた）、`SPEC-170`（§32 のTest。同じ変更で改めた）。
 - **本書側反映:** §4のPayment Deadline、§11、`PAY-CHK-007`、§23の2、`PAY-CFM-009`、§25の表、`PAY-FLR-003`。
 - **残作業:** 実装（送る `expires_at` の計算、transaction Bの確認）はPR-L1-3a・3b・3cで行う。
 

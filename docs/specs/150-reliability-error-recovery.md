@@ -1301,7 +1301,7 @@ SPEC-160は少なくとも次のReliability semanticを観測可能にする。
 
 - **Status:** `INCORPORATED`（`SPEC-150 v2.7.0`、`SPEC-070 v2.2.0`。プロジェクト所有者の決定、2026-12-04。`SPEC-000` §8）
 - 対象: `SPEC-150`（`REL-PAY-008`、`REL-PAY-012`）
-- 内容: Stripeへ送るSessionの `expires_at` をPayment Deadlineより最大で約60秒後とし、その前にStripeが受け付けた支払を期限内の支払とした（`SPEC-070` `PAY-CHK-007`。Pull Request #137 のレビューを受けて、期限内かどうかは時刻の比較ではなく、当該Sessionが支払済みで完了したかで判定する形に改めた）。`REL-PAY-008` に、Sessionの `expires_at` より前は失効済みまたは失効の操作を確認できない限り支払成功の可能性を否定できないことを、`REL-PAY-012` に期限内の判定を加えた。§42 の閾値（Payment Deadline + 5分）は変えない。要求・理由・検討した別案は `SPEC-070` §55 `UCR-070-001` に記録した。
+- 内容: Stripeへ送るSessionの `expires_at` をPayment Deadlineより後（DBとStripeの時計が一致していれば最大で約60秒後。Stripeの時計がDBより遅れていればその分さらに後）とし、その前にStripeが受け付けた支払を期限内の支払とした（`SPEC-070` `PAY-CHK-007`。Pull Request #137 のレビューを受けて、期限内かどうかは時刻の比較ではなく、当該Sessionが支払済みで完了したかで判定する形に改めた）。`REL-PAY-008` に、Sessionの `expires_at` より前は失効済みまたは失効の操作を確認できない限り支払成功の可能性を否定できないことを、`REL-PAY-012` に期限内の判定を加えた。§42 の閾値（Payment Deadline + 5分）は変えない。要求・理由・検討した別案は `SPEC-070` §55 `UCR-070-001` に記録した。
 - **残作業:** なし（実装はPR-L1-3b以降で行う）。
 
 ### UCR-110-017（SPEC-110起票）

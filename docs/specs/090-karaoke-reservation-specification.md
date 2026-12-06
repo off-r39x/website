@@ -539,7 +539,7 @@ payment_deadline <= hold_expires_at - 5分
 
 **KRK-PAY-002:** 本書ではさらに5分Safety Bufferを要求し、Payment Deadline直後にHoldを再販売可能へ解放する設計を避ける。
 
-Safety BufferはStripeの30分Payment Deadlineを延長しない。Customerへ示す支払期限は `SPEC-070` の30分（Payment Deadline）のままである。StripeはSessionの `expires_at`（Payment Deadlineの最大で約60秒後。`SPEC-070` §11）まで支払を受け付け、その間の支払も期限内の支払とする（`SPEC-070` `PAY-CHK-007`）。`expires_at` はHoldの5分Safety Bufferの内にあり、`usage_end` の5分前を越えない（§12.3）。
+Safety BufferはStripeの30分Payment Deadlineを延長しない。Customerへ示す支払期限は `SPEC-070` の30分（Payment Deadline）のままである。StripeはSessionの `expires_at`（Payment Deadlineと同じか後。DBとStripeの時計が一致していれば最大で約60秒後で、Stripeの時計がDBより遅れていればその分さらに後になる。Karaokeでは §12.3 の時計のずれの検証（許す遅れ5分）により、約6分後以内になる。`SPEC-070` §4・§11）まで支払を受け付け、その間の支払も期限内の支払とする（`SPEC-070` `PAY-CHK-007`）。`expires_at` はHoldの5分Safety Bufferの内にあり、`usage_end` の5分前を越えない（§12.3）。
 
 ### 12.3 Usage-end cutoff
 
