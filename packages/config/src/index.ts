@@ -372,6 +372,23 @@ function parse(service: Service, env: Readonly<Record<string, string | undefined
 export type ServerConfig = ReturnType<typeof parse>;
 /** The configuration of one service (so `parseServerConfig("api")` carries the API-only settings). */
 export type ServerConfigFor<S extends Service> = Extract<ServerConfig, { service: S }>;
+/**
+ * A startup failure that comes from the configuration (SPEC-160 §22.2 STARTUP.SECURITY_CONFIGURATION). The message is
+ * fixed and there is no cause or own property: the input values never leave the process through it.
+ */
+export class SecurityConfigurationError extends Error {
+  constructor() {
+    super("Invalid server configuration");
+  }
+}
+/** Runs a factory that validates configuration-derived input and replaces any throw with the configuration error. */
+export function asSecurityConfiguration<T>(build: () => T): T {
+  try {
+    return build();
+  } catch {
+    throw new SecurityConfigurationError();
+  }
+}
 /** Syntactic startup validation only. DB/provider identity must be checked before readiness. */
 export function parseServerConfig<S extends Service>(
   service: S,
@@ -381,6 +398,6 @@ export function parseServerConfig<S extends Service>(
     if (!Object.hasOwn(roles, service)) throw new Error();
     return parse(service, env) as ServerConfigFor<S>;
   } catch {
-    throw new Error("Invalid server configuration");
+    throw new SecurityConfigurationError();
   }
 }
