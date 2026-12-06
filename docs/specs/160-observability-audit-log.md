@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-160
 title: Observability and Audit Log
-version: 2.9.0
+version: 2.10.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -389,7 +389,7 @@ Application Logは1 event = 1 JSON objectのstructured logとする。
 | `level` | `DEBUG\|INFO\|WARN\|ERROR` | Yes | §17 |
 | `event_name` | string | Yes | §16 naming、3..96 chars |
 | `service` | enum | Yes | `WEB\|API\|EMAIL_WORKER\|RECONCILIATION_WORKER\|RECOVERY` |
-| `environment` | enum | Yes | `production\|staging\|development\|test` |
+| `environment` | enum/null | Yes | `production\|staging\|development\|test`。`null` は起動時のSecurity Configuration validationの失敗で環境を確かめられない場合だけ（§22.2 `OBS-SEC-014`） |
 | `deployment_ref` | string/null | No | deployment release identifier、Secret禁止 |
 | `request_id` | UUID/null | Conditional | HTTP requestでは必須 |
 | `operation_id` | string/null | Conditional | server operationが存在すれば必須 |
@@ -630,6 +630,7 @@ The following application event names are canonical minimum emission points for 
 | `security.fail_closed.triggered` | Security Control blocks an operation because safe evaluation is impossible or rejects it | `control_category`（§22.2）, operation, failure class |
 | `health.readiness.failed` | a readiness evaluation finds a failing item that is neither a security item nor DB unavailability（§22.3） | `error_code`（item）, `failure_class` |
 | `worker.host.failed` | a Worker host step outside item processing fails（§22.4） | `error_code`, `operation_id`（job only）, `failure_class` |
+| `process.startup.failed` | an API / Worker process fails and exits after startup Security Configuration validation succeeded and before it starts accepting requests or jobs（§22.5） | `error_code`（`STARTUP_*` step）, `failure_class=null` |
 
 **OBS-REC-001:** Retry count, backoff, jitter, cadence and Runbook are read from `SPEC-150`; this table only defines observability emission.
 
@@ -712,11 +713,19 @@ The following application event names are canonical minimum emission points for 
 
 1. §9.1 のOperation ID（`SPEC-110` の `API-*`、`SPEC-120` の `API-ADM-EML-*` と `API-WHK-EML-001`）または §9.1 の既存のinternal key（Worker、Reconciliation等）を持つoperationでは、その値とする。
 2. 第1項のOperation IDを持つどのOperationにも一致しないHTTP request（未一致path、未対応method、Operation IDを持たない `SPEC-110` §23.1 の `/auth/*` へのrequest。例: Client IPを導出できない `503`、rate limit storeの `store_unavailable`、Originの拒否）では、`HTTP.UNMATCHED_ROUTE` とする。`/auth/*` のために別のinternal keyを作らない。
-3. process起動時のSecurity Configuration validation（API、Worker）の失敗では `STARTUP.SECURITY_CONFIGURATION`、readinessのsecurity項目とrate limit storeの失敗（§22.3）では `READINESS.SECURITY_CONFIGURATION` とする。
+3. process起動時のSecurity Configuration validation（API、Worker）の失敗では `STARTUP.SECURITY_CONFIGURATION`（出力の形式は `OBS-SEC-014`）、readinessのsecurity項目とrate limit storeの失敗（§22.3）では `READINESS.SECURITY_CONFIGURATION` とする。Security Configuration validationに成功した後の起動の失敗は §22.5 の `process.startup.failed` で記録し、本eventを出さない。
 
 `operation` labelを省略したり、空文字列・`unknown` 等の上記以外の値を使ったりしない。
 
 **OBS-SEC-012:** `control_category=webhook_signature` の本eventのうち、signatureの欠落・不正とtimestamp tolerance外による拒否は、§30.1 の集約に従う。providerと拒否理由ごとの §30.1 の集約bucketで、最初の20件だけ個別の本eventを出力し、それを超えた拒否は個別に出力せず、§30.1 の `webhook.<provider>.rejection_aggregate` の `rejected_count` に含める。metric `r39x_security_fail_closed_total` は、個別の本eventを省いた拒否も含めて全件を数える（§30.1 の4。aggregationでありsamplingではない）。Production configurationと一致しない `livemode` は、signature検証が成功した後の構成の不一致であり、§30.1 の集約の対象外として毎回本eventを出力する（`OBS-WHK-004`）。
+
+**OBS-SEC-014:** process起動時のSecurity Configuration validationの失敗（`operation_id=STARTUP.SECURITY_CONFIGURATION`）の本eventは、次のとおり出力する。
+
+1. API、Email Worker、Reconciliation Workerとも、1回の起動の失敗につき1件を、processの終了の前に1つのstructured log（§14）として出力する。loggerを組み立てられない場合（`APP_ENV` が不正な場合を含む）も省略しない。出力の失敗でprocessのexit code（`1`）を変えない。
+2. §15 の必須項目を全て持つ。`environment` は、環境変数 `APP_ENV` と `EXPECTED_OBSERVABILITY_ENV`（`SPEC-180` §9）の値がどちらも §15 の4値のいずれかに完全に一致し、かつ互いに一致する場合だけ、その値とする。それ以外の場合は `null` とする（§15 の `environment` の例外。本eventのこの `operation_id` に限る）。値を推測・補完しない。
+3. `actor_type` は、そのprocessが §22.3 のeventに使う値とする（`OBS-REC-011` の4と同じ）。
+4. `error_code` は出力しない。
+5. 例外のmessage、stack、cause、設定の値、Secretの名前と値、接続先、URLを含めない（`OBS-LOG-002`、§49）。
 
 §22.2 にない値を出力してはならない。新しいSecurity Controlの観測が必要な場合は、本節の改訂を先に行う。Last Administrator protection（§24 `OBS-AUTH-004`）は専用event `authorization.last_admin_protection.triggered` で観測し、本eventの対象に含めない。
 
@@ -757,6 +766,22 @@ readiness（`SPEC-180` §40）の評価で失敗した項目は、次の表の�
 4. readiness検査の失敗と例外は §22.3 で記録し、本eventを出さない。
 5. itemの処理の失敗は、そのitemのevent（`reconciliation.item.completed`、`email.delivery.provider_call` 等）で記録し、本eventを出さない。
 6. Worker hostの失敗はSecurity Controlの失敗ではないため、`security.fail_closed.triggered` を出さない。
+
+### 22.5 Process startup failure
+
+`process.startup.failed` は、API、Email Worker、Reconciliation Workerのprocessが、起動時のSecurity Configuration validation（`OBS-SEC-011` の3）に成功した後、HTTP requestまたはjobの受付を始める前に失敗して終了するときに出力する。例: route registryの検査（`SPEC-170` `TST-RLM-007`、`SPEC-110` §23.1 の許可表との照合）の失敗、rate limit storeのadapterやtoken verifierの初期化の失敗、APIのHTTP serverのlistenの失敗。本節は観測上の分類だけを定義し、起動の手順、readiness、exit codeを変えない（`SPEC-180` §15、§40、§41）。
+
+**OBS-REC-011:** processの起動の失敗は次のとおり記録する。
+
+1. 本eventは `level=ERROR`、`result=FAILED`、`is_retry=false`、`failure_class=null` とする。起動の失敗はoperationではないため、`operation_id`、`operation_execution_id`、`request_id` は `null` とし、§9.1 のinternal keyを使わない（§15 の「operation終了eventでは必ず分類する」は適用しない）。
+2. `error_code` は、`STARTUP_` で始まる大文字のsource-controlledな有限値とし、起動の手順ごとに固定する（例: `STARTUP_ROUTE_REGISTRY`、`STARTUP_RATE_LIMIT_STORE_ADAPTER`、`STARTUP_TOKEN_VERIFIER`、`STARTUP_HTTP_LISTEN`）。失敗した手順を特定できない例外は `error_code=UNEXPECTED_INTERNAL_ERROR`（§15）とする。
+3. `environment` は、起動時のSecurity Configuration validationが検証した値（`SPEC-180` §9 の `APP_ENV`）とする。環境の検証より前に起きる失敗は、例外の種類によらず全てSecurity Configuration validationの失敗とし（`OBS-SEC-011` の3、`OBS-SEC-014`）、本eventを出さない。
+4. `actor_type` は、そのprocessが §22.3 のeventに使う値とする。
+5. 1回の起動の失敗につき1件を、processの終了の前に出力する。出力の失敗でprocessのexit code（`1`）を変えない。
+6. 例外のmessage、stack、cause、設定の値、Secretの名前と値、接続先、URLを含めない（`OBS-LOG-002`、§49）。unexpected internal errorであっても、§18 のrestricted error datasetへstack traceを保存しない。例外を、stack traceを出力するruntimeの既定の処理（未捕捉の例外の処理等）に渡さない。
+7. Security Configuration validationの失敗（`security.fail_closed.triggered`。`OBS-SEC-011` の3）、readinessの失敗（§22.3。processは終了しない）、Worker hostの開始後の失敗（§22.4。Workerのhealth serverのlistenの失敗は `HEALTH_SERVER_FAILED`）では本eventを出さない。本eventの対象はSecurity Controlの失敗ではないため、`security.fail_closed.triggered` を出さず、metric `r39x_security_fail_closed_total` を増やさない。
+8. 新しいmetric・alertは追加しない（起動に失敗したprocessはmetricのexportの前に終了しうる）。
+9. HTTP requestまたはjobの受付を始めた後のprocessの予期しない終了（未捕捉の例外等）は、本eventの対象としない。
 
 ## 23. Database observability
 
@@ -2199,6 +2224,7 @@ Implementation MUST satisfy all of the following.
 73. Every `security.fail_closed.triggered` carries exactly one `control_category` from §22.2, assigned by `OBS-SEC-010`, and `r39x_security_fail_closed_total` uses the same value as its `control` label. Its `operation_id` and the metric's `operation` label are the same Operation ID or §9.1 internal key, assigned by `OBS-SEC-011`. Signature and timestamp rejections follow the §30.1 aggregation while the metric still counts every rejection (`OBS-SEC-012`).
 74. A `security.fail_closed.triggered` for a request to the `SPEC-110` §23.1 `/auth/*` routes uses `HTTP.UNMATCHED_ROUTE` as its `operation_id` and as the `operation` label of `r39x_security_fail_closed_total` (§9.1, `OBS-SEC-011`); no other event uses that value for these requests (`ratelimit.decision.completed` still omits `operation_id` under §24.1); a missing Identity in the restricted view is `email_verification` (§22.2). Each readiness evaluation records every failing item exactly once by the §22.3 classification: security items as `security.fail_closed.triggered` with `security_configuration`, rate limit store connection / script failures with `rate_limit`, both under `READINESS.SECURITY_CONFIGURATION`; DB unavailability as `db.availability.failed`; every other item as `health.readiness.failed` without `operation_id`; the item is a fixed `READINESS_*` `error_code`, except that an unexpected exception of the readiness check that cannot be attributed to an item is recorded as `health.readiness.failed` with `error_code=UNEXPECTED_INTERNAL_ERROR` (`OBS-SEC-013`). Worker host failures outside item processing emit `worker.host.failed` with one of the §22.4 `error_code` values; a `JOB_FAILED` carries the job's `operation_id` and the `operation_execution_id` that the host generated when that job execution started and that the job's run-level events also carry; a shutdown deadline overrun emits `reliability.timeout.occurred` (`OBS-REC-010`). Stripe Checkout Session and Refund lookups emit `payment.checkout.provider_call` / `refund.provider_call` once per call, including success (`OBS-PAY-010`). None of these Worker host or lookup failures emits `security.fail_closed.triggered`.
 75. Every attempt of a `SPEC-150` `REL-DB-001` automatic transaction retry within one server operation of an HTTP request carries the same `operation_execution_id` and is distinguished by `attempt_number`. An automatic transaction retry within a worker item, a reconciliation item or the initial data seed (`PROVISION.INITIAL_DATA_SEED`) gets a new `operation_execution_id` for each attempt, and a Client resend or replay and a re-execution of a worker item or reconciliation item start a new execution with a new `operation_execution_id` (§9.2).
+76. An API / Worker process that fails and exits after startup Security Configuration validation succeeded and before it starts accepting requests or jobs (including the API HTTP listen) emits exactly one `process.startup.failed` before it exits, with `level=ERROR`, `result=FAILED`, `failure_class=null`, no `operation_id` / `operation_execution_id` / `request_id`, the validated `environment`, and a fixed `STARTUP_*` `error_code` per startup step or `UNEXPECTED_INTERNAL_ERROR` when the step cannot be identified; it carries no exception message, stack, cause, configuration value or Secret, never emits `security.fail_closed.triggered` and changes no exit code (`OBS-REC-011`). A startup Security Configuration validation failure emits exactly one `security.fail_closed.triggered` under `STARTUP.SECURITY_CONFIGURATION` from the API and from each Worker, even when the logger cannot be built, with every §15 required field and no `error_code`; its `environment` is null unless `APP_ENV` and `EXPECTED_OBSERVABILITY_ENV` are both canonical values and equal (`OBS-SEC-014`).
 
 ---
 
@@ -2216,6 +2242,17 @@ Implementation MUST satisfy all of the following.
 - `UCR-130-001〜004/006`、`UCR-150-001〜002` はCanonical化済みであり、`UCR-130-005` のみ未反映として存在しないoperationを発明していない。
 
 Canonical化済みのRecovery command（`API-ADM-REC-003〜007`）は、本書の `OBS-AUD-011`、`OBS-AUD-012`、`OBS-REC-*`、Correlation、Metric、Alert contractをそのexact Operation IDへ適用する。SPEC-160側でgeneric Recovery APIを追加しない。
+
+### UCR-160-006 — INCORPORATED（v2.10.0）
+
+- 対象: SPEC-160（§15、§22、§22.2、§22.5、§59）
+- 現在の仕様（改訂前）: `OBS-SEC-011` の3は、process起動時のSecurity Configuration validationの失敗だけを `security.fail_closed.triggered`（`STARTUP.SECURITY_CONFIGURATION`）で記録すると定めていた。UCR-160-001とUCR-160-004により、本eventはSecurity Controlの失敗だけに使う。API・Workerのprocessが、Security Configuration validationの成功の後、組み立ての途中（route registryの検査、rate limit storeのadapterやtoken verifierの初期化等）やAPIのHTTP listenで失敗して終了する場合に出すeventは、§22 になかった（§22.3 と §22.4 はprocessが動いている間の失敗であり、§49 はallowlistである）。起動時の本eventの出力形式も定めがなく、§15 は `environment` を必須とする一方、設定が不正なときは検証済みの値を得られなかった。
+- 要求する変更（決定）: (1) §22 の表と §22.5 に新event `process.startup.failed` を定める（`OBS-REC-011`）。対象はSecurity Configuration validationの成功の後、HTTP request・jobの受付を始める前の失敗で、APIのHTTP listenの失敗を含む。`level=ERROR`、`result=FAILED`、`failure_class=null`、`operation_id`・`operation_execution_id`・`request_id` は `null`、`error_code` は起動の手順ごとに固定した `STARTUP_*` のsource-controlledな有限値（特定できない場合は `UNEXPECTED_INTERNAL_ERROR`）、`environment` は検証済みの値とする。例外のmessage・stack・causeを含めず、`security.fail_closed.triggered` を出さず、新しいmetric・alertは追加しない。(2) §22.2 に `OBS-SEC-014` を加え、起動時の `STARTUP.SECURITY_CONFIGURATION` の本eventを、API・Workerとも §15 の必須項目を全て持つ1件として、loggerを組み立てられない場合も出力する。`environment` は `APP_ENV` と `EXPECTED_OBSERVABILITY_ENV` がどちらも §15 の値で互いに一致する場合だけその値とし、それ以外は `null` とする（§15 の例外）。`OBS-SEC-011` の3に、Security Configuration validationの成功の後の起動の失敗は §22.5 で記録することを加える。(3) §59 に項目76を加える。
+- 理由: 起動の失敗が記録されないと、exit codeとdeploymentの失敗だけが残り、設定の不正（運用者が直す）と実装の欠陥（コードを直す）をlogから区別できない（PR #139 のレビュー）。欠陥を `security.fail_closed.triggered` で記録すると、metric `r39x_security_fail_closed_total` と `OBS-ALT-014` をSecurity Controlでない失敗で増やす（UCR-160-004で解消した問題の再発）ため、別のeventが要る。API・Workerのbootstrapは最初に設定の検証を行い、その中の例外を全てSecurity Configurationの失敗とするため、それ以外の起動の失敗では検証済みの `environment` を使え、§15 の必須項目を満たせる。起動時のSecurity Configurationの記録は、改訂前の実装ではAPIが §15 の必須項目（`timestamp`、`environment`、`actor_type`、`schema_version`）を持たず、Workerは `APP_ENV` が不正な場合に何も出力していなかった。
+- 変更しない場合の影響: route registryの検査やadapterの初期化の失敗がlogに残らず、deploymentの失敗の原因を設定と欠陥のどちらか判断できない。記録を足す実装が `security.fail_closed.triggered` へ流れ、metricとalertを誤らせる。APIのlistenの失敗が、runtimeの既定の処理で構造化されないstack traceを出しうる。起動時のSecurity Configurationの記録が、APIでは §15 を満たさず、Workerでは `APP_ENV` の誤記のときに欠落する。
+- 影響を受ける可能性がある仕様書: `SPEC-180`（§9、§15、§17、§40、§41。起動の手順、structured log、readiness、healthcheckを変えないため改訂しない）、`SPEC-140`（§85、`SEC-ERR-005`。Security Configuration validationの範囲と、失敗で起動を継続しないことを変えないため改訂しない）、`SPEC-170`（`TST-RLM-007` と `SPEC-110` §23.1 の許可表の検査の「startupで検出しReadyにならない」を変えない。実装PRでTest Caseを追加する）、`SPEC-200`（起動に関する受入条件は `ACC-DB-010`・`ACC-INF-006` だけで、記録を対象としないため改訂しない）。
+- 反映: 本改訂（v2.10.0）で §15（`environment` の例外）、§22（表）、§22.2（`OBS-SEC-011` の3、`OBS-SEC-014`）、§22.5（`OBS-REC-011`）、§59 の76を変更・追加した。新しい拒否条件、HTTP status、`SPEC-110` の応答のerror code、Domain State、API、Capability、§9.1 のinternal key、metric、alertは追加しない。追加するのは、event名 `process.startup.failed` と、logの `error_code` の値（`STARTUP_*`）だけである。新しいeventを足すこと、`error_code` を `READINESS_*`（§22.3）と同じくsource-controlledな手順ごとの値とすること、`failure_class` を常に `null` とすること、`operation_id` と `operation_execution_id` を持たせないこと、metric・alertを追加しないこと、起動時のSecurity Configurationの記録を `OBS-SEC-014` の形に揃えること、APIのHTTP listenの失敗を対象に含めることは、利用者の判断による（2026-12-06。`SPEC-000` §8）。
+- 検討した別案: (1) `health.readiness.failed` に `STARTUP_*` を足して流用する。eventは増えないが、`OBS-SEC-013` の評価ごと・項目ごとの記録と意味が合わず、readinessの集計に起動の失敗が混ざるため採らなかった。記録しない案（改訂前の実装）は、設定と欠陥を区別できないため採らなかった。(2) `error_code` を §22.4 と同じく本文の表で列挙する案は、起動の手順が増えるたびに本書の改訂を要するため、常に `UNEXPECTED_INTERNAL_ERROR` とする案は、失敗した手順を区別できないため採らなかった。(3) `failure_class` を分類できる場合だけ設定する案は、分類の判断が実装に委ねられるため採らなかった。(4) §9.1 に起動用のinternal key（例: `STARTUP.PROCESS`）を足し `operation_execution_id` を生成する案は、起動をoperationとして扱うことになり §15 の分類の要件と衝突し、相関の相手のeventもないため、`STARTUP.SECURITY_CONFIGURATION` を流用する案は、§9.1 の用途の限定と設定・欠陥の区別に反するため採らなかった。(5) logを元にするalertを §47 に足す案は、§47 とalertの設定の改訂を要するため、本改訂では採らなかった。(6) `APP_ENV` が §15 の値ならその値を使い、そうでなければ出力しない案は、`APP_ENV` の誤記のときに記録が残らず、`EXPECTED_OBSERVABILITY_ENV` と食い違うときに誤ったlabelが付くため、APIの改訂前の形（§15 の必須項目を持たない固定のJSON）を例外として明記する案は、§15 の例外が広がりWorkerとの形の違いも残るため採らなかった。(7) APIのHTTP listenの失敗を対象外とする案は、構造化されないstack traceが残るため採らなかった。
 
 ### UCR-160-005 — INCORPORATED（v2.9.0）
 
