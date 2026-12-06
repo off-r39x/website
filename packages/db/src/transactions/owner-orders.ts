@@ -19,13 +19,15 @@ import { logDirectQueryTimeout } from "../observability.ts";
 export type OwnerOrderLineRow = {
   lineNo: number;
   kind: "ENTRY" | "GOODS" | "KARAOKE";
-  /** The Public Reference of the Entry Ticket Offering or the Goods. */
+  /** The Public Reference of the Entry Ticket Offering, the Goods or the Karaoke Slot. */
   targetRef: string;
   name: string;
   quantity: number;
   /** bigint as a decimal string (lossless, DEV-DB-006). */
   unitAmount: string;
   lineTotalAmount: string;
+  /** The Karaoke Slot's usage window (SPEC-100 §28, `YYYY-MM-DDTHH:mm:ss.sssZ`) of a KARAOKE line; null on the others. */
+  slot: { usageStart: string; usageEnd: string } | null;
 };
 
 export type OwnerOrderRow = {
@@ -49,10 +51,17 @@ export type OwnerOrderRow = {
   goodsItemRefs: string[];
   /** The earliest completed Payment Binding that has a URL (Q14(b)); the form of the URL is not judged here. */
   receiptUrl: string | null;
+  /** The Public Reference of the Order's Karaoke Reservation, whatever its State; null when there is none (Q15(a)). */
+  reservationRef: string | null;
 };
 
 export type OwnerOrderNotificationRead =
-  | { kind: "read"; rows: { type: string; state: string }[] }
+  | {
+      kind: "read";
+      rows: { type: string; state: string }[];
+      /** Whether the Order's Karaoke Reservation is CANCELED, read in the same statement as the rows. */
+      reservationCanceled: boolean;
+    }
   | { kind: "failed" };
 
 export type OwnerOrderRead =
@@ -69,24 +78,30 @@ export type OwnerOrderReadInput = {
 
 const ORDER_QUERY = "owner_orders.read_order";
 const NOTIFICATION_QUERY = "owner_orders.read_notification_summary";
-const WIRE_TIME = `to_char(o.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`;
+const wireTime = (column: string) =>
+  `to_char(${column} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`;
 
 const ORDER_STATEMENT = `
   SELECT o.id::text AS id, o.public_ref::text AS order_ref, o.purpose, o.state,
-    ${WIRE_TIME} AS created_at, o.total_amount::text AS total_amount, o.currency,
+    ${wireTime("o.created_at")} AS created_at, o.total_amount::text AS total_amount, o.currency,
     COALESCE((
       SELECT json_agg(json_build_object(
         'lineNo', oi.line_no,
         'kind', CASE WHEN oi.entry_offering_id IS NOT NULL THEN 'ENTRY'
-                     WHEN oi.goods_id IS NOT NULL THEN 'GOODS' ELSE 'KARAOKE' END,
-        'targetRef', COALESCE(eo.public_ref::text, g.public_ref::text),
+                     WHEN oi.goods_id IS NOT NULL THEN 'GOODS'
+                     WHEN oi.karaoke_slot_id IS NOT NULL THEN 'KARAOKE' END,
+        'targetRef', COALESCE(eo.public_ref::text, g.public_ref::text, ks.public_ref::text),
         'name', oi.item_name_snapshot,
         'quantity', oi.quantity,
         'unitAmount', oi.unit_amount::text,
-        'lineTotalAmount', oi.line_total_amount::text) ORDER BY oi.line_no)
+        'lineTotalAmount', oi.line_total_amount::text,
+        'slot', CASE WHEN ks.id IS NULL THEN NULL ELSE json_build_object(
+          'usageStart', ${wireTime("ks.usage_start")},
+          'usageEnd', ${wireTime("ks.usage_end")}) END) ORDER BY oi.line_no)
       FROM app.order_items oi
       LEFT JOIN app.entry_ticket_offerings eo ON eo.id = oi.entry_offering_id
       LEFT JOIN app.goods g ON g.id = oi.goods_id
+      LEFT JOIN app.karaoke_slots ks ON ks.id = oi.karaoke_slot_id
       WHERE oi.order_id = o.id), '[]'::json) AS lines,
     COALESCE((
       SELECT json_agg(t.public_ref::text ORDER BY oi.line_no, t.issuance_ordinal)
@@ -96,14 +111,25 @@ const ORDER_STATEMENT = `
       SELECT json_agg(gi.public_ref::text ORDER BY oi.line_no)
       FROM app.goods_order_items gi JOIN app.order_items oi ON oi.id = gi.order_item_id
       WHERE gi.order_id = o.id), '[]'::json) AS goods_item_refs,
+    COALESCE((
+      SELECT json_agg(r.public_ref::text ORDER BY oi.line_no)
+      FROM app.karaoke_reservations r JOIN app.order_items oi ON oi.id = r.order_item_id
+      WHERE oi.order_id = o.id AND r.customer_profile_id = o.customer_profile_id), '[]'::json) AS reservation_refs,
     (SELECT b.stripe_receipt_url FROM app.payment_bindings b
       WHERE b.order_id = o.id AND b.payment_completed_at IS NOT NULL AND b.stripe_receipt_url IS NOT NULL
       ORDER BY b.payment_completed_at, b.stripe_receipt_url COLLATE "C" LIMIT 1) AS receipt_url
   FROM app.orders o JOIN app.business_profiles p ON p.id = o.customer_profile_id
   WHERE o.public_ref = $1::uuid AND p.public_ref = $2::uuid`;
 
+// One row: the Order's notification rows and whether its Karaoke Reservation is CANCELED, in one snapshot (C-1a-K K-3).
+// `source_reservation_id` is not readable by the API role, so the Reservation is reached through the Order Item.
 const NOTIFICATION_STATEMENT = `
-  SELECT notification_type, state FROM app.notification_requests WHERE source_order_id = $1::bigint`;
+  SELECT COALESCE((
+      SELECT json_agg(json_build_object('type', n.notification_type, 'state', n.state))
+      FROM app.notification_requests n WHERE n.source_order_id = $1::bigint), '[]'::json) AS requests,
+    EXISTS (
+      SELECT 1 FROM app.karaoke_reservations r JOIN app.order_items oi ON oi.id = r.order_item_id
+      WHERE oi.order_id = $1::bigint AND r.state = 'CANCELED') AS reservation_canceled`;
 
 type OrderStatementRow = {
   id: string;
@@ -116,12 +142,13 @@ type OrderStatementRow = {
   lines: OwnerOrderLineRow[];
   entry_ticket_refs: string[];
   goods_item_refs: string[];
+  reservation_refs: string[];
   receipt_url: string | null;
 };
 
 export function createOwnerOrderReadRepository(pool: Pool) {
   return {
-    /** API-ORD-003. A KARAOKE_PURCHASE Order is not readable here (no creation path exists): it throws (500). */
+    /** API-ORD-003. An Order with more than one Karaoke Reservation is a defect and throws (500, Q15(b)). */
     async readOwnerOrder(input: OwnerOrderReadInput): Promise<OwnerOrderRead> {
       const startedAt = performance.now();
       let row: OrderStatementRow | undefined;
@@ -139,8 +166,8 @@ export function createOwnerOrderReadRepository(pool: Pool) {
         throw error;
       }
       if (row === undefined) return { kind: "not_found" };
-      if (row.purpose === "KARAOKE_PURCHASE" || row.lines.some((line) => line.kind === "KARAOKE"))
-        throw new Error("A Karaoke Order is not readable by API-ORD-003");
+      if (row.reservation_refs.length > 1)
+        throw new Error("An Order has more than one Karaoke Reservation");
 
       const order: OwnerOrderRow = {
         orderRef: row.order_ref,
@@ -153,21 +180,26 @@ export function createOwnerOrderReadRepository(pool: Pool) {
         entryTicketRefs: row.entry_ticket_refs,
         goodsItemRefs: row.goods_item_refs,
         receiptUrl: row.receipt_url,
+        reservationRef: row.reservation_refs[0] ?? null,
       };
 
       // SPEC-110 §31, §50: a failure of this statement alone, whatever its SQLSTATE, leaves the Order readable.
       const notificationStartedAt = performance.now();
       try {
-        const result = await pool.query<{ notification_type: string; state: string }>(
-          NOTIFICATION_STATEMENT,
-          [row.id],
-        );
+        const result = await pool.query<{
+          requests: { type: string; state: string }[];
+          reservation_canceled: boolean;
+        }>(NOTIFICATION_STATEMENT, [row.id]);
+        const notificationRow = result.rows[0];
+        if (notificationRow === undefined)
+          throw new Error("The notification statement returned no row");
         return {
           kind: "found",
           order,
           notifications: {
             kind: "read",
-            rows: result.rows.map((r) => ({ type: r.notification_type, state: r.state })),
+            rows: notificationRow.requests,
+            reservationCanceled: notificationRow.reservation_canceled,
           },
         };
       } catch (error) {

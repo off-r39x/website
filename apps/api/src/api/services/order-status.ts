@@ -33,10 +33,12 @@ export type OwnerOrderRecord = {
     quantity: number;
     unitAmount: string;
     lineTotalAmount: string;
+    slot: { usageStart: string; usageEnd: string } | null;
   }[];
   entryTicketRefs: readonly string[];
   goodsItemRefs: readonly string[];
   receiptUrl: string | null;
+  reservationRef: string | null;
 };
 
 /** Port. Structurally satisfied by the @off-r39x/db repository. */
@@ -46,7 +48,11 @@ export interface OwnerOrderReadStore {
         kind: "found";
         order: OwnerOrderRecord;
         notifications:
-          | { kind: "read"; rows: readonly { type: string; state: string }[] }
+          | {
+              kind: "read";
+              rows: readonly { type: string; state: string }[];
+              reservationCanceled: boolean;
+            }
           | { kind: "failed" };
       }
     | { kind: "not_found" }
@@ -69,8 +75,6 @@ export async function readOwnOrderStatus(
     return { kind: "temporary", code: "DATABASE_TEMPORARY_FAILURE" };
   const { order } = result;
   const confirmed = order.state === "CONFIRMED";
-  // A Karaoke Order has no creation path (UCR-110-019 does not cover it); the repository does not return one.
-  if (order.purpose === "KARAOKE_PURCHASE") throw new Error("A Karaoke Order is not readable here");
   const money = (amount: string) => ({ amount, currency: order.currency });
   return {
     kind: "success",
@@ -90,7 +94,11 @@ export async function readOwnOrderStatus(
         quantity: line.quantity,
         unit_price: money(line.unitAmount),
         subtotal: money(line.lineTotalAmount),
-        slot: null,
+        // A line field, shown whatever the State (SPEC-110 §31); the schema ties it to kind KARAOKE.
+        slot:
+          line.slot === null
+            ? null
+            : { usage_start: line.slot.usageStart, usage_end: line.slot.usageEnd },
       })),
       notification_summary:
         result.notifications.kind === "failed"
@@ -99,6 +107,7 @@ export async function readOwnOrderStatus(
               status: notificationSummaryOf({
                 purpose: order.purpose,
                 confirmed,
+                reservationCanceled: result.notifications.reservationCanceled,
                 requests: result.notifications.rows,
               }),
             },
@@ -110,7 +119,8 @@ export async function readOwnOrderStatus(
       entitlements: confirmed
         ? {
             entry_ticket_refs: [...order.entryTicketRefs],
-            reservation_ref: null,
+            // §31: the Reservation of a KARAOKE_PURCHASE only; the Order's other Purposes show null.
+            reservation_ref: order.purpose === "KARAOKE_PURCHASE" ? order.reservationRef : null,
             goods_item_refs: [...order.goodsItemRefs],
           }
         : { entry_ticket_refs: [], reservation_ref: null, goods_item_refs: [] },

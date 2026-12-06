@@ -209,18 +209,21 @@ export const orderHeadShape = {
   total: moneySchema,
 };
 
-export const orderDetailLineSchema = z.strictObject({
-  line_no: z.number().int().min(1),
-  kind: kindSchema,
-  target_ref: lowerCaseUuidSchema,
-  name: z.string().min(1),
-  quantity: z.number().int().min(1),
-  unit_price: moneySchema,
-  subtotal: moneySchema,
-  slot: z
-    .strictObject({ usage_start: isoUtcTimestampSchema, usage_end: isoUtcTimestampSchema })
-    .nullable(),
-});
+export const orderDetailLineSchema = z
+  .strictObject({
+    line_no: z.number().int().min(1),
+    kind: kindSchema,
+    target_ref: lowerCaseUuidSchema,
+    name: z.string().min(1),
+    quantity: z.number().int().min(1),
+    unit_price: moneySchema,
+    subtotal: moneySchema,
+    slot: z
+      .strictObject({ usage_start: isoUtcTimestampSchema, usage_end: isoUtcTimestampSchema })
+      .nullable(),
+  })
+  // SPEC-110 §31: a KARAOKE line carries its slot, the others none.
+  .refine((line) => (line.kind === "KARAOKE") === (line.slot !== null));
 
 /** SPEC-120 §7.2: the owner projection. null when only the notification read failed (SPEC-110 §31). */
 export const notificationSummarySchema = z.strictObject({
@@ -251,15 +254,20 @@ const emptyEntitlementsSchema = z.strictObject({
   goods_item_refs: z.tuple([]),
 });
 
-const confirmedBody = z.strictObject({
-  ...orderHeadShape,
-  state: z.literal("CONFIRMED"),
-  outcome: z.literal(ORDER_OUTCOME_BY_STATE.CONFIRMED),
-  items: z.array(orderDetailLineSchema),
-  notification_summary: notificationSummarySchema.nullable(),
-  receipt: receiptSchema.nullable(),
-  entitlements: confirmedEntitlementsSchema,
-});
+const confirmedBody = z
+  .strictObject({
+    ...orderHeadShape,
+    state: z.literal("CONFIRMED"),
+    outcome: z.literal(ORDER_OUTCOME_BY_STATE.CONFIRMED),
+    items: z.array(orderDetailLineSchema),
+    notification_summary: notificationSummarySchema.nullable(),
+    receipt: receiptSchema.nullable(),
+    entitlements: confirmedEntitlementsSchema,
+  })
+  // SPEC-110 §31: `reservation_ref` is null unless the Purpose is KARAOKE_PURCHASE (a KARAOKE_PURCHASE may still be null).
+  .refine(
+    (body) => body.purpose === "KARAOKE_PURCHASE" || body.entitlements.reservation_ref === null,
+  );
 // A state other than CONFIRMED shows no Receipt and no entitlement (BR-ORD-004, PAY-BRW-003).
 const unconfirmedBody = <S extends Exclude<OrderStatus, "CONFIRMED">>(state: S) =>
   z.strictObject({
