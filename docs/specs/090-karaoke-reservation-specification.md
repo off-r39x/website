@@ -453,8 +453,8 @@ Holdを支払確定権利として使用できるには、少なくとも次を�
 - Slotが当該Holdに一意に対応
 - Hold Customer = Order Customer
 - Hold Order / Order Item = Payment対象Order / Item
-- 権威あるPayment completionがHold通常有効区間内に発生
-- Checkout側のPayment Deadline条件を満たす
+- 権威あるPayment completionがHold通常有効区間内に発生（期限内の支払（`SPEC-070` `PAY-CHK-007`）では、Sessionの支払済みの完了をもって満たす。Sessionは `expires_at` に達すると完了しなくなり、`expires_at` はPayment Deadlineより最大で約60秒（とStripeとの時計のずれ）遅いだけで、§12.3 の `payment_deadline <= hold_expires_at - 5分` により `hold_expires_at` より前にある）
+- Checkout側の期限の条件を満たす（期限内の支払。`SPEC-070` `PAY-CHK-007`）
 - Slotが別Customerへ再利用されていない
 
 **KRK-HLD-008:** `RELEASED` / `EXPIRED` Holdを再び `ACTIVE` として使用しない。
@@ -688,8 +688,8 @@ CANCELED
 
 Payment Webhook処理時刻が遅れていても、権威あるPayment completionが:
 
-- Stripe上のSessionの `expires_at` より前（`SPEC-070` `PAY-CHK-007` の期限内の支払。Payment Deadlineの後でもよい）
-- Hold通常有効区間内
+- 当該Checkout Sessionの支払済みの完了（`SPEC-070` `PAY-CHK-007` の期限内の支払。Payment Deadlineの後でもよい。支払の時刻と `expires_at` を比べず、Sessionの状態で判定する）
+- Hold通常有効区間内（§10.4 のとおり、期限内の支払ならSessionの完了をもって満たす）
 
 に成立していたことを検証でき、Hold / Slotがまだ当該取引に排他的に保持されている場合、Webhookの遅延だけを理由に失敗へ変換しない。
 
@@ -1043,8 +1043,8 @@ Checkout activation時に5分Safety Bufferを確保しているため、通常�
 Hold expiry finalizationでは:
 
 1. Order / Payment Binding / Sessionを解決する。
-2. Stripe authorityから期限内（`SPEC-070` `PAY-CHK-007`。Sessionの `expires_at` より前）の成功Payment有無を確認する。
-3. 成功Paymentがある場合、Payment completionがHold有効区間内であり、Hold / Slotがまだ当該取引に保持されているならBusiness Confirmationを試行する。
+2. Stripe authorityから期限内（`SPEC-070` `PAY-CHK-007`。当該Sessionが支払済みで完了している）の成功Payment有無を確認する。
+3. 成功Paymentがある場合、Payment completionがHold有効区間内であり（期限内の支払ならSessionの完了をもって満たす。§10.4）、Hold / Slotがまだ当該取引に保持されているならBusiness Confirmationを試行する。
 4. 成功Paymentがなく、Provider上で今後当該Sessionから成功し得ないことを確認できた場合、Order / Hold / Slotを正規expiryへ進める。
 5. Stripe API障害、結果不明、correlation不整合等で安全に判定できない場合、Slotを再販売しない。
 
@@ -1567,7 +1567,7 @@ AI実装エージェントは本書を実装するとき、少なくとも次を
 
 本書が起票する要求はない。
 
-`SPEC-070` `UCR-070-001`（Stripeへ送るSessionの `expires_at` を `provider_request_started_at`（秒未満切捨て）+ 30分 + 60秒とし、Payment Deadlineは作成時刻 + 30分のままとする）により、本改訂（v1.2.0）で §9.2、§12.3（`expires_at <= usage_end`、`KRK-PAY-003`）、§12.4、§12.2（支払可能時間の記述）、§14.4と§23の2（期限内の支払はSessionの `expires_at` より前の支払。`SPEC-070` `PAY-CHK-007`）、§45の9へ反映した（プロジェクト所有者の決定、2026-12-04。`SPEC-000` §8）。`payment_deadline <= hold_expires_at - 5分`（§12.2）は変えない。Stripeの失効はPayment Deadlineより最大で約60秒（とStripeとの時計のずれ）遅いだけで、5分Safety Bufferの内にある。要求・理由・検討した別案は `SPEC-070` §55 に記録した。Karaoke Orderで新しいCheckout Attemptを作る場合の販売Rule再評価（`SPEC-070` `PAY-CHK-010`。`UCR-070-002` はEntry Ticket Offering・Goodsだけを定める）は、Karaokeの購入経路をmountする前に後続のUCRで定める。
+`SPEC-070` `UCR-070-001`（Stripeへ送るSessionの `expires_at` を `provider_request_started_at`（秒未満切捨て）+ 30分 + 60秒とし、Payment Deadlineは作成時刻 + 30分のままとする）により、本改訂（v1.2.0）で §9.2、§12.3（`expires_at <= usage_end`、`KRK-PAY-003`）、§12.4、§12.2（支払可能時間の記述）、§14.4と§23の2（期限内の支払。`SPEC-070` `PAY-CHK-007`。Pull Request #137 のレビューを受けて、Sessionの `expires_at` と時刻を比べるのではなく、Sessionの支払済みの完了で判定する形に改め、§10.4 も合わせた）、§45の9へ反映した（プロジェクト所有者の決定、2026-12-04。`SPEC-000` §8）。`payment_deadline <= hold_expires_at - 5分`（§12.2）は変えない。Stripeの失効はPayment Deadlineより最大で約60秒（とStripeとの時計のずれ）遅いだけで、5分Safety Bufferの内にある。要求・理由・検討した別案は `SPEC-070` §55 に記録した。Karaoke Orderで新しいCheckout Attemptを作る場合の販売Rule再評価（`SPEC-070` `PAY-CHK-010`。`UCR-070-002` はEntry Ticket Offering・Goodsだけを定める）は、Karaokeの購入経路をmountする前に後続のUCRで定める。
 
 `UCR-180-007`（`SPEC-180 §81`。初期データの対象へGoods・Karaoke Sales Configuration・Exclusive Scope・Slotを追加）により、本改訂（v1.1.0）で §8.1 `KRK-GEN-001` に初期データの投入コマンドの例外を、§8.5 `KRK-GEN-009` にその参照を追加した。State Machine、標準algorithm、初期状態、Administratorによる一括生成の規則は変えていない。新しいState・API Operation・Capabilityは追加していない。
 

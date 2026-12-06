@@ -221,7 +221,7 @@ Checkout SessionとOrderのcorrelationはServer-sideで次を満たす。
 
 **PAY-CHK-006:** Checkout開始時点でAllocation / Holdの残存有効時間がPayment Deadlineまで届かない場合、そのOrderを `AWAITING_PAYMENT` へ進めてはならない。
 
-**PAY-CHK-007:** Stripe上のSessionの `expires_at` より前にStripeが受け付けた支払を、**期限内の支払**とする。Payment Deadlineの後に受け付けた支払も、`expires_at` より前なら期限内の支払である（`UCR-070-001`）。Webhook到着時刻がPayment Deadline後であっても、Stripe上で支払が期限内に正規完了したことを検証できる場合は「Webhookが遅れた」ことだけを理由に失敗へ変換しない。ただし、対象Allocation / Holdが上流Domain Rule上すでに別取引へ再利用されている等、安全に権利確定できない場合は通常確定せずRecoveryへ送る。
+**PAY-CHK-007:** Stripe上の当該Checkout Sessionが支払済みで完了した（Sessionの `status` が `complete`、`payment_status` が `paid`。§19 の検証項目を満たす）支払を、**期限内の支払**とする。Stripeは `expires_at` に達したSessionを `expired` とし、`expired` のSessionを `complete` にしない（`complete` と `expired` はどちらもSessionの終端の状態）。このため、期限内かどうかはPayment AuthorityとしてのSessionの状態で判定し、支払の受付・認証・成功・Webhook到着などの時刻を `expires_at` やPayment Deadlineと比べない。Payment Deadlineの後に完了したSessionの支払も期限内の支払である（`UCR-070-001`）。当該Sessionが支払済みで完了していない成功Payment（Sessionが `expired` など）は期限内の支払ではない（`PAY-CFM-009`）。Webhook到着時刻がPayment Deadline後であっても、Stripe上でSessionが支払済みで完了したことを検証できる場合は「Webhookが遅れた」ことだけを理由に失敗へ変換しない。ただし、対象Allocation / Holdが上流Domain Rule上すでに別取引へ再利用されている等、安全に権利確定できない場合は通常確定せずRecoveryへ送る。
 
 ## 12. Checkout Session生成retry
 
@@ -440,7 +440,7 @@ Payment successのBusiness Causeは **`(Order, authoritative Stripe payment resu
 
 **PAY-CFM-008:** Holdが期限切れ、解放済み、またはSlotが別Customerへ再販売済みの場合、Payment successだけを根拠にSlotを奪い返したり2件目のReservationを作成してはならない。
 
-**PAY-CFM-009:** 期限内に当たらない（Sessionの `expires_at` 以後の。`PAY-CHK-007`）Payment success、Hold / Slot不整合、二重販売危険がある場合、Orderが `AWAITING_PAYMENT` なら `REVIEW_REQUIRED`、既にTerminalならConsistency Review Caseとし、通常成功を表示しない。
+**PAY-CFM-009:** 期限内の支払に当たらない（当該Checkout Sessionが支払済みで完了していない。`PAY-CHK-007`）Payment success、Hold / Slot不整合、二重販売危険がある場合、Orderが `AWAITING_PAYMENT` なら `REVIEW_REQUIRED`、既にTerminalならConsistency Review Caseとし、通常成功を表示しない。
 
 具体的なHold時間・Slot cancellation / resale ruleは `SPEC-090`、Recovery手順は `SPEC-150` が定義する。
 
@@ -933,7 +933,7 @@ CSRF / CORS / CSP / rate limit / secret rotation / key management等の詳細は
 
 ### UCR-070-001
 
-- **Status:** `INCORPORATED`（`SPEC-070 v2.2.0`、`SPEC-110 v2.20.0`、`SPEC-090 v1.2.0`、`SPEC-100 v2.9.0`、`SPEC-150 v2.7.0`、`SPEC-170 v2.13.0`。プロジェクト所有者の決定、2026-12-04。`SPEC-000` §8）。Pull Request #137 のレビューを受けて、期限内の支払を確定する規則（§23の2、`PAY-CFM-009`、`SPEC-090` §14.4・§23、`SPEC-150` `REL-PAY-012`）と、失効・解放の条件（`PAY-FLR-003`、§25の表、`SPEC-150` `REL-PAY-008`）を、同じ期限（Sessionの `expires_at`）に合わせた。§4のPayment Deadlineの定義と `SPEC-090` §12.2 の支払可能時間の記述も同じ期限に合わせた。続くレビューを受けて、起点から60秒を過ぎた後の同じkeyの再送がminimum expiry制約で拒否される場合を §11 に書き、その拒否を非作成の確定に使わず、Attemptを `UNKNOWN` のまま照合を続ける手順を `SPEC-150` §21.2 に定めた
+- **Status:** `INCORPORATED`（`SPEC-070 v2.2.0`、`SPEC-110 v2.20.0`、`SPEC-090 v1.2.0`、`SPEC-100 v2.9.0`、`SPEC-150 v2.7.0`、`SPEC-170 v2.13.0`。プロジェクト所有者の決定、2026-12-04。`SPEC-000` §8）。Pull Request #137 のレビューを受けて、期限内の支払を確定する規則（§23の2、`PAY-CFM-009`、`SPEC-090` §14.4・§23、`SPEC-150` `REL-PAY-012`）と、失効・解放の条件（`PAY-FLR-003`、§25の表、`SPEC-150` `REL-PAY-008`）を、同じ期限（Sessionの `expires_at`）に合わせた。§4のPayment Deadlineの定義と `SPEC-090` §12.2 の支払可能時間の記述も同じ期限に合わせた。続くレビューを受けて、起点から60秒を過ぎた後の同じkeyの再送がminimum expiry制約で拒否される場合を §11 に書き、その拒否を非作成の確定に使わず、Attemptを `UNKNOWN` のまま照合を続ける手順を `SPEC-150` §21.2 に定めた。さらに、期限内の支払の判定を時刻の比較ではなくStripe上のSessionの状態（支払済みで完了）で行うよう `PAY-CHK-007`・`PAY-CFM-009` と `SPEC-090` §10.4・§14.4 を改めた（失効の直前に受け付けられ、処理の後に `expires_at` を越えて成功した支払が通常確定と `REVIEW_REQUIRED` の両方に当たらないようにするため）
 - 対象: `SPEC-070`（§11、`PAY-CHK-007`、§23、`PAY-CFM-009`、§25、`PAY-FLR-003`）、`SPEC-110`（§28 KaraokeのPayment eligibility、§29 手順9）、`SPEC-090`（§9.2、§12.3、§12.4、§14.4、§23、§45）、`SPEC-100`（§32）、`SPEC-150`（`REL-PAY-008`、`REL-PAY-012`）
 - 改訂前の仕様: Stripe Checkout Sessionの `expires_at` は作成成功時点から30分後に設定し、Payment Deadlineも同じ時刻とする。`SPEC-110` §29 手順9は「Session created instant + 30分deadline」を再検証するとしていたが、許すずれを定めていなかった。
 - 要求する変更（決定）: Stripeへ送る `expires_at` は、Checkout Attemptの `provider_request_started_at`（秒未満切捨て）に30分と余裕60秒を足した値とし、同じAttemptの再送・照合でも同じ値を使う。Payment Deadlineは引き続きStripeのSession作成時刻（`created`）+ 30分とする（`SPEC-100` §21 のgenerated columnを変えない）。Payment Bindingを保存するtransaction（`SPEC-110` §29 のtransaction B）は、`expires_at` が送った値と一致すること、`created` + 30分が `expires_at` 以下であること、Payment DeadlineがDBの現在時刻より後であることを確かめる。Payment Deadlineの後でもStripeの `expires_at` より前にStripeが受け付けた支払は期限内として扱い、確定の規則もこの期限で判定する。Payment Deadlineの後も、Sessionから今後支払が成立しないこと（失効済み、または失効の操作の確認）を確かめるまでOrderを `EXPIRED` にせず、資源を解放しない。Karaokeでは、Stripeの失効が `usage_end` を越えないよう、送る `expires_at <= usage_end` もActive化の条件とする（`SPEC-090` `KRK-PAY-003`。Karaokeの扱いもプロジェクト所有者の決定）。
