@@ -23,7 +23,7 @@
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:net";
-import type { LogEvent } from "@off-r39x/observability";
+import { createLogger, type LogEvent } from "@off-r39x/observability";
 import { Client, Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createApp } from "../../apps/api/src/api/app.ts";
@@ -1380,8 +1380,18 @@ describe("TC-API-008-001 notification_summary (SPEC-110 §31, SPEC-120 §7.2, EM
       expect(baseline.notification_summary).toEqual({ status: "SENT" });
 
       const fault = failingStatement(runtime.pool, /notification_requests/i, sqlstateError(code));
-      const events: LogEvent[] = [];
-      observeDatabase(fault.pool, { log: (event) => events.push(event) });
+      // The production logger with a capturing sink: an event its schema rejects would throw there and be dropped
+      // silently by logDatabase, so an event that is not in `lines` was not logged (SPEC-160 §14, PR #142 review).
+      const lines: string[] = [];
+      observeDatabase(
+        fault.pool,
+        createLogger(
+          { service: "API", environment: "test", actor_type: "AUTHENTICATED_USER" },
+          (line) => {
+            lines.push(line);
+          },
+        ),
+      );
       const before = await fingerprintAllTables(admin);
       const res = await appFor(owner, fault.pool).get(order.ref);
       expect(res.status).toBe(200);
@@ -1429,6 +1439,7 @@ describe("TC-API-008-001 notification_summary (SPEC-110 §31, SPEC-120 §7.2, EM
                   error_code: "UNEXPECTED_INTERNAL_ERROR",
                   sqlstate: code,
                 };
+      const events = lines.map((line) => JSON.parse(line) as Record<string, unknown>);
       const observed = events.filter(
         (event) =>
           event.event_name === "reliability.timeout.occurred" ||
@@ -1445,7 +1456,7 @@ describe("TC-API-008-001 notification_summary (SPEC-110 §31, SPEC-120 §7.2, EM
         }),
       ]);
       if (code === undefined) expect(observed[0]).not.toHaveProperty("sqlstate");
-      const text = JSON.stringify(events);
+      const text = lines.join("\n");
       expect(text).not.toContain("synthetic-owner-order-fault");
       expect(text).not.toContain("notification_requests");
       expect(text).not.toMatch(/select|from app\./i);

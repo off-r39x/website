@@ -4490,7 +4490,8 @@
         "apps/api/src/bootstrap/index.ts",
         "apps/email-worker/src/main.ts",
         "apps/reconciliation-worker/src/main.ts",
-        "packages/db/src/initial-data/seed.ts"
+        "packages/db/src/initial-data/seed.ts",
+        "packages/db/src/transactions/owner-orders.ts"
       ],
       "test_case_ids": [
         "TC-OBS-AUDIT-001",
@@ -4502,9 +4503,10 @@
         "TC-DB-RETRY-006",
         "TC-REL-TMO-003-004",
         "TC-TST-SEED-003-017",
-        "TC-TST-SEED-003-018"
+        "TC-TST-SEED-003-018",
+        "TC-API-008-001"
       ],
-      "notes": "Foundation audit repair; local synthetic evidence does not assert live-provider or release readiness; the initial data seed command logs reliability.retry.exhausted when its connection, seed transaction or re-check retry budget runs out; its retry events carry the cause (query_name for the connection, seed or re-check, sqlstate 40001, 40P01 or 55P03 for a transaction retry), and every retry, the re-check's included, logs reliability.retry.attempted"
+      "notes": "Foundation audit repair; local synthetic evidence does not assert live-provider or release readiness; the initial data seed command logs reliability.retry.exhausted when its connection, seed transaction or re-check retry budget runs out; its retry events carry the cause (query_name for the connection, seed or re-check, sqlstate 40001, 40P01 or 55P03 for a transaction retry), and every retry, the re-check's included, logs reliability.retry.attempted; PR-L1-2e-1a review: a retryable SQLSTATE of the API-ORD-003 notification statement is logged as db.statement.completed with its sqlstate, apart from db.availability.failed"
     },
     {
       "rule_id": "OBS-DB-004",

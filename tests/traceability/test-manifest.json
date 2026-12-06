@@ -40436,7 +40436,7 @@
       "test_case_id": "TC-API-008-001",
       "level": "Integration",
       "suite": "db",
-      "upstream_rule_ids": ["TST-API-008", "EML-NTF-003", "API-ORD-003", "SEC-API-029", "TST-GEN-004", "OBS-DB-001", "OBS-DB-002"],
+      "upstream_rule_ids": ["TST-API-008", "EML-NTF-003", "API-ORD-003", "SEC-API-029", "TST-GEN-004", "OBS-DB-001", "OBS-DB-002", "OBS-DB-003"],
       "system_invariant_ids": [],
       "api_operation_ids": ["API-ORD-003"],
       "db_constraint_names": [],
