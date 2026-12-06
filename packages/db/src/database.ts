@@ -2,7 +2,7 @@ import { checkServerIdentity } from "node:tls";
 import { TIMEOUTS } from "@off-r39x/reliability";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
-import { type DatabaseLogger, logDatabase, observeDatabase } from "./observability.ts";
+import { type DatabaseLogger, logDatabaseUncorrelated, observeDatabase } from "./observability.ts";
 import * as schema from "./schema/index.ts";
 
 /**
@@ -64,10 +64,11 @@ export function createDatabase(options: DatabaseOptions) {
     application_name: `r39x/${options.environment}/${options.service}`,
     options: `-c timezone=UTC ${INTERVAL_STYLE_OPTION} -c statement_timeout=${TIMEOUTS.statementMs} -c lock_timeout=${TIMEOUTS.lockMs} -c idle_in_transaction_session_timeout=${TIMEOUTS.transactionMs}`,
   });
-  // Pool errors must not leak connection strings through an unhandled event.
+  // Pool errors must not leak connection strings through an unhandled event. An idle client's error runs in the
+  // async context that opened its socket (an earlier request), so it takes no request correlation (Issue #127).
   if (options.logger) observeDatabase(pool, options.logger);
   pool.on("error", () =>
-    logDatabase(options.logger, {
+    logDatabaseUncorrelated(options.logger, {
       event_name: "db.availability.failed",
       level: "ERROR",
       result: "FAILED",

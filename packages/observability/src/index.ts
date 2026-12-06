@@ -757,3 +757,11 @@ export function evaluateSecurityConfigurationAlert(input: {
     0,
   );
 }
+
+// SPEC-160 §8, §9, §15 (OBS-GEN-002): the request / operation correlation that database log events take (Issue #127).
+export {
+  currentLogCorrelation,
+  type LogCorrelation,
+  type LogCorrelationProvider,
+  withLogCorrelation,
+} from "./log-correlation.ts";
