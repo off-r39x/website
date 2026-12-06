@@ -1407,7 +1407,8 @@ describe("TC-API-008-001 notification_summary (SPEC-110 §31, SPEC-120 §7.2, EM
       // Every failure is observed exactly once under the statement's own name, as transaction() records one
       // (SPEC-160 §17, §23, OBS-DB-001 / 002, PR #142 review): a statement timeout as reliability.timeout.occurred,
       // an unreachable database (no SQLSTATE: the driver got no answer; or 08xxx) as db.availability.failed, a
-      // retryable SQLSTATE (not retried here) as a WARN db.statement.completed with TEMPORARY_FAILURE, and any
+      // retryable SQLSTATE (not retried here, so ERROR as transaction() logs a failed attempt; S-1 decided 2026-12-07)
+      // as a db.statement.completed with TEMPORARY_FAILURE, and any
       // other SQLSTATE as a FAILED db.statement.completed with error_code UNEXPECTED_INTERNAL_ERROR (§15: not
       // classified, so failure_class null). No message, SQL text or error detail is in an event.
       const expected =
@@ -1428,7 +1429,7 @@ describe("TC-API-008-001 notification_summary (SPEC-110 §31, SPEC-120 §7.2, EM
             : code === "40001"
               ? {
                   event_name: "db.statement.completed",
-                  level: "WARN",
+                  level: "ERROR",
                   failure_class: "TEMPORARY_FAILURE",
                   sqlstate: code,
                 }
