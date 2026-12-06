@@ -93,7 +93,7 @@ related_specs:
 | Payment Binding | Order / Checkout Attempt / Stripe Checkout Session / Stripe Payment object間のServer-sideで永続化された論理関連 |
 | Webhook Receipt | Stripe Event ID、受信・署名検証・処理結果を重複判定可能に追跡する論理記録 |
 | Business Cause | 同じDomain effectを最大1回だけ発生させる原因。Checkout生成、Payment success、Refund request等で個別に定義する |
-| Payment Deadline | 当該Checkoutの支払期限。Stripe上のSession作成時刻 + 30分（§11）。Customerへ示す期限であり、Checkout activationの時間条件と失効の照合の基準とする。StripeはこのあともSessionの `expires_at`（最大で約60秒後）まで支払を受け付け、その間に受け付けた支払も期限内の支払とする（`PAY-CHK-007`） |
+| Payment Deadline | 当該Checkoutの支払期限。Stripe上のSession作成時刻 + 30分（§11）。Customerへ示す期限であり、Checkout activationの時間条件と失効の照合の基準とする。StripeはこのあともSessionの `expires_at`（最大で約60秒後）まで支払を受け付け、その間にSessionが支払済みで完了した支払も期限内の支払とする（`PAY-CHK-007`） |
 | Refund Record | Orderの支払済みPaymentに対する金融上のRefund要求とProvider結果を追跡するPayment-side record |
 | Financial Refund | Stripe上で支払金額を顧客へ返金する金融処理。Ticket / Reservation / Goods取消そのものではない |
 | Consistency Failure | Stripeの権威ある状態とBusiness DatabaseのOrder / Allocation / Hold / Entitlementが安全に自動一致しない状態 |
@@ -221,7 +221,7 @@ Checkout SessionとOrderのcorrelationはServer-sideで次を満たす。
 
 **PAY-CHK-006:** Checkout開始時点でAllocation / Holdの残存有効時間がPayment Deadlineまで届かない場合、そのOrderを `AWAITING_PAYMENT` へ進めてはならない。
 
-**PAY-CHK-007:** Stripe上の当該Checkout Sessionが支払済みで完了した（Sessionの `status` が `complete`、`payment_status` が `paid`。§19 の検証項目を満たす）支払を、**期限内の支払**とする。Stripeは `expires_at` に達したSessionを `expired` とし、`expired` のSessionを `complete` にしない（`complete` と `expired` はどちらもSessionの終端の状態）。このため、期限内かどうかはPayment AuthorityとしてのSessionの状態で判定し、支払の受付・認証・成功・Webhook到着などの時刻を `expires_at` やPayment Deadlineと比べない。Payment Deadlineの後に完了したSessionの支払も期限内の支払である（`UCR-070-001`）。当該Sessionが支払済みで完了していない成功Payment（Sessionが `expired` など）は期限内の支払ではない（`PAY-CFM-009`）。Webhook到着時刻がPayment Deadline後であっても、Stripe上でSessionが支払済みで完了したことを検証できる場合は「Webhookが遅れた」ことだけを理由に失敗へ変換しない。ただし、対象Allocation / Holdが上流Domain Rule上すでに別取引へ再利用されている等、安全に権利確定できない場合は通常確定せずRecoveryへ送る。
+**PAY-CHK-007:** Stripe上の当該Checkout Sessionが支払済みで完了した（Sessionの `status` が `complete`、`payment_status` が `paid`。§19 の検証項目を満たす）支払を、**期限内の支払**とする。Stripeは `expires_at` に達したSessionを `expired` とし、`expired` のSessionを `complete` にしない（`complete` と `expired` はどちらもSessionの終端の状態）。本仕様のCheckoutはcard paymentだけであり（§2）、StripeはSessionの支払が成功してからSessionを `complete`・`paid` にする。このため、支払の成功はSessionの完了の時点までに起きており、Sessionの完了は `expires_at` より前に限られる。後になりうるのはWebhookの到着や本システムが照合する時刻だけである。期限内かどうかはPayment AuthorityとしてのSessionの状態で判定し、Webhookの到着や照合の時刻を `expires_at` やPayment Deadlineと比べない。Payment Deadlineの後に完了したSessionの支払も期限内の支払である（`UCR-070-001`）。当該Sessionが支払済みで完了していない成功Payment（Sessionが `expired` など）は期限内の支払ではない（`PAY-CFM-009`）。Webhook到着時刻がPayment Deadline後であっても、Stripe上でSessionが支払済みで完了したことを検証できる場合は「Webhookが遅れた」ことだけを理由に失敗へ変換しない。ただし、対象Allocation / Holdが上流Domain Rule上すでに別取引へ再利用されている等、安全に権利確定できない場合は通常確定せずRecoveryへ送る。
 
 ## 12. Checkout Session生成retry
 

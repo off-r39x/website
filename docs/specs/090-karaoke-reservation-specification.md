@@ -453,7 +453,7 @@ Holdを支払確定権利として使用できるには、少なくとも次を�
 - Slotが当該Holdに一意に対応
 - Hold Customer = Order Customer
 - Hold Order / Order Item = Payment対象Order / Item
-- 権威あるPayment completionがHold通常有効区間内に発生（期限内の支払（`SPEC-070` `PAY-CHK-007`）では、Sessionの支払済みの完了をもって満たす。Sessionは `expires_at` に達すると完了しなくなり、`expires_at` はPayment Deadlineより最大で約60秒（とStripeとの時計のずれ）遅いだけで、§12.3 の `payment_deadline <= hold_expires_at - 5分` により `hold_expires_at` より前にある）
+- 権威あるPayment completionがHold通常有効区間内に発生。権威ある根拠は、Payment Authority（`SPEC-070` §4）として検証した当該Checkout Sessionの支払済みの完了（期限内の支払。`SPEC-070` `PAY-CHK-007`）とする。card paymentではStripeは支払の成功の後にSessionを `complete`・`paid` にするので、支払の成功はSessionの完了の時点までに起きている。Sessionは `expires_at` に達すると完了しなくなり、`expires_at` はPayment Deadlineより最大で約60秒（とStripeとの時計のずれ）遅いだけで、§12.3 の `payment_deadline <= hold_expires_at - 5分` により `hold_expires_at` より前にある。このため、Sessionが支払済みで完了していれば、支払の成功は `hold_expires_at` より前であり、Webhookの到着や照合が `hold_expires_at` の後でもこの条件を満たす。Sessionが支払済みで完了していない成功Payment（Sessionが `expired` など）はこの根拠を持たず、Hold期限の後の成功として `SPEC-070` `PAY-CFM-008`・`PAY-CFM-009` に従う（通常確定しない）
 - Checkout側の期限の条件を満たす（期限内の支払。`SPEC-070` `PAY-CHK-007`）
 - Slotが別Customerへ再利用されていない
 
@@ -688,7 +688,7 @@ CANCELED
 
 Payment Webhook処理時刻が遅れていても、権威あるPayment completionが:
 
-- 当該Checkout Sessionの支払済みの完了（`SPEC-070` `PAY-CHK-007` の期限内の支払。Payment Deadlineの後でもよい。支払の時刻と `expires_at` を比べず、Sessionの状態で判定する）
+- 当該Checkout Sessionの支払済みの完了（`SPEC-070` `PAY-CHK-007` の期限内の支払。Payment Deadlineの後でもよい。Webhookの到着や照合の時刻を `expires_at` と比べず、Sessionの状態で判定する。支払の成功はSessionの完了までに起きている）
 - Hold通常有効区間内（§10.4 のとおり、期限内の支払ならSessionの完了をもって満たす）
 
 に成立していたことを検証でき、Hold / Slotがまだ当該取引に排他的に保持されている場合、Webhookの遅延だけを理由に失敗へ変換しない。
