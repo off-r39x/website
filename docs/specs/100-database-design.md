@@ -1320,6 +1320,7 @@ Payment Binding永続化 + Order `AWAITING_PAYMENT` transactionではOrder / Hol
 payment_deadline_at <= hold_expires_at - interval '5 minutes'
 payment_deadline_at <= slot.usage_end
 expires_at <= slot.usage_end
+expires_at <= hold_expires_at
 ```
 
 を再評価する。`expires_at` は、Stripeへ送ったSessionの `expires_at`（`SPEC-070` §11。Checkout Attemptの `provider_request_started_at` の秒未満を切り捨てた時刻 + 30分 + 60秒）である。列は追加せず、transactionの入力とAttemptの `provider_request_started_at` から求める（`SPEC-090` §12.3、`UCR-070-001`）。
@@ -2426,7 +2427,7 @@ Retry count、backoff、reconciliation、Review Case解消Runbookを定義する
 | UCR-030-003 | INCORPORATED | §40、§47、§48（支払前のOrder終端でGoods Order Itemを `PENDING_PAYMENT -> CANCELED`）。要求と理由は `SPEC-030` §28 |
 | UCR-150-006 | INCORPORATED | §19、§40、§43、§48（解放の前のcounterの確認と、Caseの対象・`details`。列・CHECK・indexは変えない）。要求と理由は `SPEC-150` §67 |
 | UCR-150-007 | INCORPORATED | §20（`provider_request_started_at` を記録する時点と、`NULL` の意味。列・CHECKは変えない）、§48（Attemptの作成・回復のlockの順。Pull Request #137 のレビュー）。要求と理由は `SPEC-150` §67 |
-| UCR-070-001 | INCORPORATED | §32（Karaokeの `expires_at <= slot.usage_end`。列・CHECK・generated columnの式は変えない）。要求と理由は `SPEC-070` §55 |
+| UCR-070-001 | INCORPORATED | §32（Karaokeの `expires_at <= slot.usage_end` と `expires_at <= hold_expires_at`。列・CHECK・generated columnの式は変えない）。要求と理由は `SPEC-070` §55 |
 | UCR-110-020 | INCORPORATED | §43.1 `DB-IDM-002`、§48（`API-ORD-002` でProvider操作の前に記録を確定するtransactionの位置。列・CHECK・indexは変えない）。要求と理由は `SPEC-110` §66 |
 
 既存の `UCR-130-005` は引き続き `DEFERRED_NONBLOCKING` であり、運用Indexの先取り追加は行わない。

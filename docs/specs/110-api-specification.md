@@ -870,7 +870,7 @@ Karaokeの購入を開始するOperation（`API-PUR-KRK-001`）が、当該relea
 - **Body:** `{ "slot_ref": "uuid" }`
 - **DB transaction A:** Profile `FOR UPDATE` → Slot `FOR UPDATE`; current availability/time predicate; create Hold `ACTIVE` (`hold_expires_at=acquired+45m` generated); Slot conditional `AVAILABLE -> HELD`; Order `PREPARED`; item snapshot。
 - **Constraint:** `ux_karaoke_holds_slot_active`, slot state conditional update, `ex_karaoke_slots_scope_occupancy`。
-- **Payment eligibility before Stripe:** payment deadline=Session success+30m must satisfy `<= hold_expires_at - 5m` and `<= usage_end`。Stripeへ送るSessionの `expires_at`（`SPEC-070` §11）も `<= usage_end` とする（`SPEC-090` §12.3、`UCR-070-001`）。
+- **Payment eligibility before Stripe:** payment deadline=Session success+30m must satisfy `<= hold_expires_at - 5m` and `<= usage_end`。Stripeへ送るSessionの `expires_at`（`SPEC-070` §11）も `<= usage_end` かつ `<= hold_expires_at` とする（`SPEC-090` §12.3、`UCR-070-001`）。
 - **Concurrency loser:** `409 SLOT_UNAVAILABLE`。
 - **Trace:** `FR-KRK-007〜018`, `KRK-HLD-*`, `KRK-PAY-*`, `DB-KRK-*`, `INV-010-04`.
 
@@ -904,7 +904,7 @@ Karaokeの購入を開始するOperation（`API-PUR-KRK-001`）が、当該relea
 6. Stripe Sessionを**DB transaction外**で作成。同Attemptでは同じStripe idempotency key。初回を含む各callの直前に `SPEC-150` §21.1 の30秒の期限（基準は手順4のtransactionを始める前に読んだprocessの単調時計）を確かめ、過ぎていれば呼ばずにAttemptを変えず `424 STRIPE_TEMPORARY_FAILURE`（retryable）を返す（`REL-PAY-013`）。
 7. response loss / timeoutでは別keyで新Sessionを作らず同Attemptをretry。
 8. Stripe成功後、DB transaction BでOrder `FOR UPDATE` → Attempt `FOR UPDATE`; KaraokeならHold / Slotもlock。
-9. exact amount/currency、Payment Deadline（Stripeが返したSession作成時刻 `created` + 30分）、Karaoke時間条件を再検証する。Stripeが返した `expires_at` が手順6で送った値（`provider_request_started_at` の秒未満を切り捨てた時刻 + 30分 + 60秒）と一致すること、`created` + 30分が `expires_at` 以下であること、Payment DeadlineがDBの現在時刻より後であることも確かめる（`SPEC-070` §11、`UCR-070-001`）。Karaokeの時間条件は `payment_deadline_at <= hold_expires_at - 5分`、`payment_deadline_at <= usage_end`、送った `expires_at <= usage_end` とする（`SPEC-090` §12.3、`SPEC-100` §32）。
+9. exact amount/currency、Payment Deadline（Stripeが返したSession作成時刻 `created` + 30分）、Karaoke時間条件を再検証する。Stripeが返した `expires_at` が手順6で送った値（`provider_request_started_at` の秒未満を切り捨てた時刻 + 30分 + 60秒）と一致すること、`created` + 30分が `expires_at` 以下であること、Payment DeadlineがDBの現在時刻より後であることも確かめる（`SPEC-070` §11、`UCR-070-001`）。Karaokeの時間条件は `payment_deadline_at <= hold_expires_at - 5分`、`payment_deadline_at <= usage_end`、送った `expires_at <= usage_end`、送った `expires_at <= hold_expires_at` とする（`SPEC-090` §12.3、`SPEC-100` §32）。
 10. Payment Bindingを保存しactive partial uniqueで最大1件。
 11. Order `PREPARED -> AWAITING_PAYMENT` conditional update。
 12. commit後だけCheckout URLをClientへ返す。
@@ -2913,7 +2913,7 @@ retry count / backoff / queue / operator RunbookはSPEC-150。本書§48.5はSPE
 
 ### UCR-070-001 — INCORPORATED（SPEC-070起票）
 
-- **Status:** `INCORPORATED`（本改訂 v2.20.0）。§28のKaraokeのPayment eligibility、§29 `API-CHK-001` 手順9へ反映した。要求・理由・検討した別案は `SPEC-070` §55 `UCR-070-001` に記録した。
+- **Status:** `INCORPORATED`（本改訂 v2.20.0）。§28のKaraokeのPayment eligibility、§29 `API-CHK-001` 手順9へ反映した。Pull Request #137 のレビューを受けて、Karaokeの時間条件に送った `expires_at <= hold_expires_at` を加えた（`SPEC-090` §12.3）。要求・理由・検討した別案は `SPEC-070` §55 `UCR-070-001` に記録した。
 
 ### UCR-150-007 — INCORPORATED（SPEC-150起票）
 

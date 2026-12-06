@@ -1019,6 +1019,7 @@ Test:
 - Checkout activation -> Payment Deadline 30分
 - Holdに5分Safety Bufferが残る関係
 - Stripeへ送る `expires_at` が `usage_end` を越えるCheckoutをActive化しない（Payment Deadlineは `usage_end` 以下でも。`SPEC-090` §12.3、`UCR-070-001`）
+- DBの時計がStripeより進んでいる（Stripeの `created` が `provider_request_started_at` より数分前になる）などで、`payment_deadline_at <= hold_expires_at - 5分` と `expires_at <= usage_end` を満たしながら、送った `expires_at` が `hold_expires_at` を越えるCheckoutをActive化しない。境界は `expires_at = hold_expires_at` でActive化でき、1秒越えるとActive化しない（`SPEC-090` §12.3・§10.4、`SPEC-110` §29 手順9）
 - concurrent Hold winner/loser
 - exact expiry boundary
 - expired Hold release
