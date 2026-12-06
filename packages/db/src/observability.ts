@@ -54,9 +54,11 @@ export function logDirectQueryTimeout(
  * is recorded exactly once, as `transaction()` records a failed attempt (SPEC-160 sections 15, 17 and 23,
  * OBS-DB-001 / 002): a statement timeout as `logDirectQueryTimeout` does; an unreachable database (a typed
  * `DatabaseUnavailableError`, see `typeDirectQueryFailure`, or an unavailable-class SQLSTATE) as
- * `db.availability.failed`; a retryable SQLSTATE or the deadline as a `db.statement.completed` at WARN with
- * `TEMPORARY_FAILURE`; any other error as a `db.statement.completed` at ERROR that is not classified
- * (`failure_class` null, `error_code` `UNEXPECTED_INTERNAL_ERROR`). `error` is the typed driver error, or the
+ * `db.availability.failed`; a retryable SQLSTATE or the deadline as a `db.statement.completed` with
+ * `TEMPORARY_FAILURE`; any other error as a `db.statement.completed` that is not classified (`failure_class` null,
+ * `error_code` `UNEXPECTED_INTERNAL_ERROR`). Every one is at ERROR: the read is not retried, so a temporary failure is
+ * final, and `transaction()` logs a failed attempt (40001 included) at ERROR too (SPEC-160 section 17 does not cover a
+ * single read that is not retried; decided 2026-12-07). `error` is the typed driver error, or the
  * repository's own Error for an answer of an unexpected shape. Only the source-controlled `queryName`, a SQLSTATE and the
  * duration are logged; never the error message, its detail or the SQL text.
  */
@@ -92,7 +94,7 @@ export function logDirectQueryFailure(
   if (kind === "retryable" || kind === "deadline") {
     logDatabase(logger, {
       event_name: "db.statement.completed",
-      level: "WARN",
+      level: "ERROR",
       failure_class: "TEMPORARY_FAILURE",
       ...common,
     });
