@@ -1025,7 +1025,7 @@ Test:
 - expired Hold release
 - Payment unknown中のpremature resale禁止
 - late payment authority handling（Payment Deadlineの後に支払済みで完了したSessionの支払は期限内。Sessionの状態で判定し、Webhookの到着・照合の時刻を `expires_at` と比べない。`SPEC-090` §10.4・§14.4）
-- Hold期限（`hold_expires_at`）の後に届いたWebhookでも、Sessionが支払済みで完了していれば支払の成功はHold期限より前であり、Hold / Slotが当該取引に保持されていれば通常確定する。Sessionが支払済みで完了していない成功Payment（Sessionが `expired` など）は、Holdが未解放でも通常確定せず `REVIEW_REQUIRED` またはConsistency Reviewとする（`SPEC-090` §10.4、`SPEC-070` `PAY-CFM-008`・`PAY-CFM-009`）
+- Hold期限（`hold_expires_at`）の後に届いたWebhookでも、Sessionが支払済みで完了していれば期限内の支払であり、Hold / Slotが当該取引に保持されていれば通常確定する。DBの時計がStripeより進んでいて、DBの時刻で `hold_expires_at` を過ぎた後にStripeが受け付けて完了したSessionも同じく通常確定する（時刻を比べない）。Hold expiry finalizationは、DBの時刻で `hold_expires_at` に達しても、Stripeで当該Sessionから今後支払が成立しないことを確かめるまでHoldを `EXPIRED` にせず、Slotを解放・再販売しない（Sessionが `open` の間に実行して、Hold `ACTIVE`・Slot `HELD` のままであることを確かめる）。Sessionが支払済みで完了していない成功Payment（Sessionが `expired` など）と、Hold / Slotが既に保持されていない場合は、通常確定せず `REVIEW_REQUIRED` またはConsistency Reviewとする（`SPEC-090` §10.4・§23、`SPEC-070` `PAY-CFM-008`・`PAY-CFM-009`・`PAY-FLR-003`、`SPEC-150` `REL-PAY-008`）
 - Reservation confirmation
 - Reservation cancellation後Slot `SOLD`維持
 - no resale
