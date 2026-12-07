@@ -1427,9 +1427,11 @@ describe("TC-PAY-CHK-003-002 transaction B judges the Payment Deadline at bind_n
       const before = await checkoutState(admin, o);
       const auditBefore = await auditEventCount(admin);
       await controlled(at, async (clocked) => {
-        const result = await createCheckoutAttemptRepository(clocked).bindCheckoutAndAwaitPayment(
-          bindInput(o, start, session),
-        );
+        const rec = recordCheckoutCalls(clocked);
+        const result = await createCheckoutAttemptRepository(rec.pool, {
+          monotonicNow: rec.monotonicNow,
+        }).bindCheckoutAndAwaitPayment(bindInput(o, start, session));
+        expect(rec.attempts(), `${c.at}: the transaction ran once`).toBe(1);
         if (c.expected === "bound") expect(result.status, c.at).toBe("bound");
         else
           expect(result, c.at).toEqual({
@@ -2093,9 +2095,9 @@ describe("TC-PAY-SEC-005-001 what the repository returns holds no Checkout URL a
 // ---- TC-DEV-DB-010-001 -----------------------------------------------------------------------------------
 
 describe("TC-DEV-DB-010-001 the repository does not call the provider: no Stripe port, no provider or network import, no Stripe dependency (DEV-DB-010, DEV-PAY-001, plan implementation boundary)", () => {
-  it("TC-DEV-DB-010-001 the factory takes only the pool, offers exactly the three operations, and the source and package import nothing of providers, Stripe or the network", async () => {
+  it("TC-DEV-DB-010-001 the factory takes the pool and an optional dependency that holds the monotonic clock only (never a provider port), offers exactly the three operations, and the source and package import nothing of providers, Stripe or the network", async () => {
     // The pool, and an optional dependency object that holds the monotonic clock only (plan D-9; never a provider port).
-    expect(createCheckoutAttemptRepository.length).toBeLessThanOrEqual(2);
+    expect(createCheckoutAttemptRepository.length).toBe(2);
     expect(Object.keys(createCheckoutAttemptRepository(pool)).sort()).toEqual([
       "bindCheckoutAndAwaitPayment",
       "prepareCheckoutAttempt",

@@ -267,10 +267,11 @@ describe("TC-CON-001-022 ten parallel starts on one PREPARED Order create one At
         [o.profile.id],
       )
     ).rows.map((row) => row.key as string);
-    expect(stored).toHaveLength(1);
-    expect(labels.map((label) => hex(checkoutIdempotency(label).keyDigest))).toContain(
-      first(stored),
+    const winnerIndex = result.outcomes.findIndex(
+      (outcome) => outcome.settled === "value" && outcome.value.status === "start",
     );
+    expect(winnerIndex).toBeGreaterThanOrEqual(0);
+    expect(stored).toEqual([hex(checkoutIdempotency(labels[winnerIndex] as string).keyDigest)]);
     expect(await readBindings(admin, o.orderId)).toEqual([]);
     expect((await readOrder(admin, o.orderRef)).state).toBe("PREPARED");
   }, 30000);
