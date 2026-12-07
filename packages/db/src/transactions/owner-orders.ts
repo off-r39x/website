@@ -6,7 +6,8 @@
 // statement, so one snapshot (DEV-DB-008): were the entitlements read apart from the state, an Order seen as
 // AWAITING_PAYMENT could be shown the Tickets of a later confirmation (BR-ORD-004). The owner is in the same WHERE
 // (DB-SEC-001, AR-OWN-007): another Profile's Order and a missing one are both zero rows. No internal ID leaves this
-// module except through the second statement's own parameter.
+// module except through the second statement's own parameter. Its failure is a 503 (temporary) or a 500 (any other),
+// and is logged here once (`logDirectQueryFailure`): the HTTP boundary keeps only the status.
 //
 // Statement 2 reads the notification rows. It is separate on purpose: a failure of it alone leaves the Order readable
 // and the summary null (SPEC-110 §31, §50), so it is answered `failed`, never thrown, and logged here once
@@ -15,7 +16,7 @@
 import { performance } from "node:perf_hooks";
 import type { Pool } from "pg";
 import { isDatabaseTemporaryFailure, typeDirectQueryFailure } from "../errors.ts";
-import { logDirectQueryFailure, logDirectQueryTimeout } from "../observability.ts";
+import { logDirectQueryFailure } from "../observability.ts";
 
 export type OwnerOrderLineRow = {
   lineNo: number;
@@ -160,10 +161,12 @@ export function createOwnerOrderReadRepository(pool: Pool) {
         ]);
         row = result.rows[0];
       } catch (error) {
-        logDirectQueryTimeout(pool, error, { queryName: ORDER_QUERY, startedAt });
         // A rejection without a server SQLSTATE (a refused connection, a pool timeout) is typed as unavailable first.
-        if (isDatabaseTemporaryFailure(typeDirectQueryFailure(error)))
-          return { kind: "unavailable" };
+        const typed = typeDirectQueryFailure(error);
+        // Nothing else records this failure: the 503 / 500 at the HTTP boundary keeps only the status. It is recorded
+        // here, once, under the statement's name, as the notification statement's is (SPEC-160 §23, OBS-DB-001 / 002).
+        logDirectQueryFailure(pool, typed, { queryName: ORDER_QUERY, startedAt });
+        if (isDatabaseTemporaryFailure(typed)) return { kind: "unavailable" };
         throw error;
       }
       if (row === undefined) return { kind: "not_found" };

@@ -70,9 +70,10 @@ export function logDirectQueryTimeout(
 }
 
 /**
- * Internal (not exported from the package index). A single read sent straight to the pool whose failure the repository
- * absorbs into a partial answer instead of throwing (SPEC-110 sections 31 and 50: the Order detail's notification
- * summary is null, and the 200 is no failure at the HTTP boundary), so that nothing else records the failure. Each one
+ * Internal (not exported from the package index). A single read sent straight to the pool, outside transaction(), whose
+ * failure nothing else records: one the repository absorbs into a partial answer instead of throwing (SPEC-110 sections
+ * 31 and 50: the Order detail's notification summary is null, and the 200 is no failure at the HTTP boundary), or one
+ * answered 503 / 500, where the HTTP boundary keeps only the status (the Order detail's Order statement). Each one
  * is recorded exactly once, as `transaction()` records a failed attempt (SPEC-160 sections 15, 17 and 23,
  * OBS-DB-001 / 002): a statement timeout as `logDirectQueryTimeout` does; an unreachable database (a typed
  * `DatabaseUnavailableError`, see `typeDirectQueryFailure`, or an unavailable-class SQLSTATE) as
