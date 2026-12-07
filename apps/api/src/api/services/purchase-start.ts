@@ -1,16 +1,20 @@
 // SPEC-110 API-PUR-ENTRY-001 / API-PUR-CART-001 (Compatibility) application service: the purchase start primitive,
-// shared by the Entry purchase and (later) the Cart, and the Entry adapter. No hono, ApiFailure, routes or middleware
+// shared by the Entry purchase and the Cart, with the Entry and the Cart adapters. No hono, ApiFailure, routes or middleware
 // here (DEV-DEP-001): the route maps these results to HTTP. Transaction A (the repository) commits first; only then is
 // the Checkout port called, outside any DB transaction (REL-PAY-001, REL-PAY-002, DB-TXN-003). A 23505 or any other
 // throw of the store or the port is not caught here (the route answers 500, never an existing Order or a 409).
 // Between the two, an optional recorder is told which Order the request names (SPEC-160 §25.1 OBS-PAY-006); a throw
 // of the recorder is swallowed (OBS-PAY-008).
-import type { EntryPurchaseStart } from "@off-r39x/api-contract";
+import type {
+  CartPurchaseStart as CartPurchaseResponse,
+  EntryPurchaseStart,
+} from "@off-r39x/api-contract";
 import {
   type ActivatedCheckout,
   type CheckoutActivationFailureCode,
   type CheckoutActivator,
   derivePurchaseCauseKey,
+  type PurchaseCauseItem,
 } from "@off-r39x/application";
 import type { PurchaseReason } from "@off-r39x/domain";
 import type { ServiceResult } from "./result.ts";
@@ -93,35 +97,55 @@ export type PurchaseStartOutcome =
   | { kind: "database_unavailable" }
   | { kind: "commit_unknown" };
 
-/** The primitive: cause key, transaction A, then (after its commit) the Checkout port. */
-export async function startPurchase(
-  deps: PurchaseStartDeps,
-  input: PurchaseStartInput,
-): Promise<PurchaseStartOutcome> {
-  const items = input.items.map((item) => ({
-    kind: item.kind,
-    offeringRef: item.offeringRef,
-    quantity: item.quantity,
-  }));
+type OrderSummary = {
+  orderRef: string;
+  state: string;
+  purpose: string;
+  currency: string;
+  totalAmount: string;
+};
+
+/** What either store answers; `F` is the kind of its failed Items. */
+type StoreResult<F> =
+  | { status: "created" | "replay" | "existing"; order: OrderSummary }
+  | { status: "reused" }
+  | { status: "rejected"; itemFailures: readonly F[] }
+  | { status: "commit_unknown" }
+  | { status: "unavailable" };
+
+type RunOutcome<F> =
+  | {
+      kind: "started";
+      created: boolean;
+      orderRef: string;
+      purpose: string;
+      orderState: "AWAITING_PAYMENT";
+      checkout: ActivatedCheckout;
+    }
+  | { kind: "rejected"; itemFailures: readonly F[] }
+  | { kind: "reused" }
+  | { kind: "checkout_failed"; code: CheckoutActivationFailureCode }
+  | { kind: "database_unavailable" }
+  | { kind: "commit_unknown" };
+
+/** The shared body: cause key, transaction A (`acquire`), the recorder, then (after the commit) the Checkout port. */
+async function runPurchase<F>(
+  deps: Pick<PurchaseStartDeps, "checkout" | "recordPurchaseStart">,
+  input: {
+    principalProfileRef: string;
+    keyDigest: Uint8Array;
+    causeItems: readonly PurchaseCauseItem[];
+  },
+  acquire: (purchaseCauseKey: string) => Promise<StoreResult<F>>,
+  /** Called after the recorder and before the Checkout port with the Order the store named; a throw ends the request. */
+  checkOrder?: (order: OrderSummary) => void,
+): Promise<RunOutcome<F>> {
   const purchaseCauseKey = derivePurchaseCauseKey({
     principalProfileRef: input.principalProfileRef,
     keyDigest: input.keyDigest,
-    items: items.map((item) => ({
-      kind: item.kind,
-      ref: item.offeringRef,
-      quantity: item.quantity,
-    })),
+    items: input.causeItems,
   });
-  const result = await deps.store.acquireEntryAllocationAndCreateOrder({
-    principalProfileRef: input.principalProfileRef,
-    purchaseCauseKey,
-    items,
-    idempotency: {
-      operationId: input.operationId,
-      keyDigest: input.keyDigest,
-      requestDigest: input.requestDigest,
-    },
-  });
+  const result = await acquire(purchaseCauseKey);
   switch (result.status) {
     case "rejected":
       return { kind: "rejected", itemFailures: result.itemFailures };
@@ -144,6 +168,7 @@ export async function startPurchase(
       } catch {
         /* OBS-PAY-008: a log failure changes neither the result nor the Checkout start. */
       }
+      checkOrder?.(result.order);
       // §29 step 2 / 7: the port decides (a terminal Order is a state conflict); a replay calls it again.
       const outcome = await deps.checkout.activate({
         orderRef: result.order.orderRef,
@@ -154,11 +179,50 @@ export async function startPurchase(
         kind: "started",
         created: result.status === "created",
         orderRef: result.order.orderRef,
+        purpose: result.order.purpose,
         orderState: outcome.orderState,
         checkout: outcome.checkout,
       };
     }
   }
+}
+
+/** The primitive: cause key, transaction A, then (after its commit) the Checkout port. */
+export async function startPurchase(
+  deps: PurchaseStartDeps,
+  input: PurchaseStartInput,
+): Promise<PurchaseStartOutcome> {
+  const items = input.items.map((item) => ({
+    kind: item.kind,
+    offeringRef: item.offeringRef,
+    quantity: item.quantity,
+  }));
+  const outcome = await runPurchase(
+    deps,
+    {
+      principalProfileRef: input.principalProfileRef,
+      keyDigest: input.keyDigest,
+      causeItems: items.map((item) => ({
+        kind: item.kind,
+        ref: item.offeringRef,
+        quantity: item.quantity,
+      })),
+    },
+    (purchaseCauseKey) =>
+      deps.store.acquireEntryAllocationAndCreateOrder({
+        principalProfileRef: input.principalProfileRef,
+        purchaseCauseKey,
+        items,
+        idempotency: {
+          operationId: input.operationId,
+          keyDigest: input.keyDigest,
+          requestDigest: input.requestDigest,
+        },
+      }),
+  );
+  if (outcome.kind !== "started") return outcome;
+  const { purpose: _purpose, ...started } = outcome;
+  return started;
 }
 
 /**
@@ -230,6 +294,136 @@ export async function startEntryPurchase(
       if (!failure || rest.length > 0)
         throw new Error("Entry purchase rejected without exactly one failed Item");
       return { kind: "rejected", code: entryPurchaseFailureCode(failure.reasons) };
+    }
+    case "reused":
+      return { kind: "rejected", code: "IDEMPOTENCY_KEY_REUSED" };
+    case "checkout_failed":
+      switch (outcome.code) {
+        case "STRIPE_TEMPORARY_FAILURE":
+        case "DATABASE_TEMPORARY_FAILURE":
+          return { kind: "temporary", code: outcome.code };
+        case "STATE_CONFLICT":
+        case "CONSISTENCY_REVIEW_REQUIRED":
+          return { kind: "rejected", code: outcome.code };
+      }
+      return outcome.code satisfies never;
+    case "database_unavailable":
+      return { kind: "temporary", code: "DATABASE_TEMPORARY_FAILURE" };
+    case "commit_unknown":
+      return { kind: "commit_unknown" };
+  }
+}
+
+export type CartPurchaseItem =
+  | { kind: "ENTRY"; offeringRef: string; quantity: number }
+  | { kind: "GOODS"; goodsRef: string; quantity: number };
+
+/** The port for API-PUR-CART-001, declared structurally (createEntryPurchaseRepository(pool) satisfies it). */
+export type CartPurchaseStore = {
+  acquirePurchaseAllocationsAndCreateOrder(input: {
+    principalProfileRef: string;
+    purchaseCauseKey: string;
+    items: readonly CartPurchaseItem[];
+    idempotency: {
+      operationId: "API-PUR-ENTRY-001" | "API-PUR-CART-001";
+      keyDigest: Uint8Array;
+      requestDigest: Uint8Array;
+    };
+  }): Promise<
+    StoreResult<{
+      kind: "ENTRY" | "GOODS";
+      targetRef: string;
+      reasons: readonly PurchaseReason[];
+    }>
+  >;
+};
+
+export type CartPurchaseStart = CartPurchaseResponse;
+
+const CART_PURPOSES: ReadonlySet<string> = new Set([
+  "ENTRY_TICKET_PURCHASE",
+  "GOODS_PURCHASE",
+  "ENTRY_GOODS_PURCHASE",
+]);
+const isCartPurpose = (value: string): value is CartPurchaseStart["purpose"] =>
+  CART_PURPOSES.has(value);
+
+/** API-PUR-CART-001: the Items through the shared body, mapped to the Cart response and failures. */
+export async function startCartPurchase(
+  deps: {
+    store: CartPurchaseStore;
+    checkout: CheckoutActivator;
+    recordPurchaseStart?: (notice: PurchaseStartNotice) => void;
+  },
+  input: {
+    principalProfileRef: string;
+    keyDigest: Uint8Array;
+    requestDigest: Uint8Array;
+    items: readonly CartPurchaseItem[];
+  },
+): Promise<ServiceResult<CartPurchaseStart>> {
+  const items = input.items.map((item) => ({ ...item }));
+  const outcome = await runPurchase(
+    deps,
+    {
+      principalProfileRef: input.principalProfileRef,
+      keyDigest: input.keyDigest,
+      causeItems: items.map((item) =>
+        item.kind === "GOODS"
+          ? { kind: item.kind, ref: item.goodsRef, quantity: item.quantity }
+          : { kind: item.kind, ref: item.offeringRef, quantity: item.quantity },
+      ),
+    },
+    (purchaseCauseKey) =>
+      deps.store.acquirePurchaseAllocationsAndCreateOrder({
+        principalProfileRef: input.principalProfileRef,
+        purchaseCauseKey,
+        items,
+        idempotency: {
+          operationId: "API-PUR-CART-001",
+          keyDigest: input.keyDigest,
+          requestDigest: input.requestDigest,
+        },
+      }),
+    // A Purpose a Cart cannot produce is a defect: fail closed (500) before the Checkout port, no value is guessed.
+    (order) => {
+      if (!isCartPurpose(order.purpose))
+        throw new Error("Cart purchase answered with a Purpose it cannot produce");
+    },
+  );
+  switch (outcome.kind) {
+    case "started":
+      // The Purpose was checked before the port; this narrows the type only.
+      if (!isCartPurpose(outcome.purpose))
+        throw new Error("Cart purchase answered with a Purpose it cannot produce");
+      return {
+        kind: "success",
+        status: outcome.created ? 201 : 200,
+        data: {
+          order_ref: outcome.orderRef,
+          purpose: outcome.purpose,
+          state: outcome.orderState,
+          checkout: {
+            url: outcome.checkout.url,
+            payment_deadline: outcome.checkout.paymentDeadline,
+            reused: outcome.checkout.reused,
+          },
+        },
+      };
+    case "rejected": {
+      if (outcome.itemFailures.length === 0)
+        throw new Error("Cart purchase rejected without a failed Item");
+      return {
+        kind: "rejected",
+        code: "STATE_CONFLICT",
+        details: {
+          item_failures: outcome.itemFailures.map((failure) => ({
+            kind: failure.kind,
+            target_ref: failure.targetRef,
+            reasons: [...failure.reasons],
+          })),
+        },
+      };
     }
     case "reused":
       return { kind: "rejected", code: "IDEMPOTENCY_KEY_REUSED" };

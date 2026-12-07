@@ -97,7 +97,9 @@ const contract = JSON.parse(readFileSync(contractUrl, "utf8")) as SchemaContract
 // PR-L1-1c adds enqueueNotificationRequest and openConsistencyReviewCase (20 -> 22). PR-L1-2b-1 adds
 // createPurchaseEligibilityRepository for API-PUR-ELG-001 (22 -> 23); this expectation changed by the
 // specification (a new Operation's read), not by the implementation.
-// PR-L1-2c adds createEntryPurchaseRepository (23 -> 24). PR-L1-3b adds createCheckoutAttemptRepository (25 -> 26).
+// PR-L1-2c adds createEntryPurchaseRepository (23 -> 24). PR #126 adds BusinessProfileNotFoundError
+// (24 -> 25) and PR-L1-2e-2 adds createOrderReleaseRepository (25 -> 26). PR-L1-3b adds
+// createCheckoutAttemptRepository (26 -> 27).
 const EXPECTED_ROOT_EXPORTS = [
   "BusinessProfileNotFoundError",
   "DatabaseUnavailableError",
@@ -109,6 +111,7 @@ const EXPECTED_ROOT_EXPORTS = [
   "createCurrentProfileRepository",
   "createDatabase",
   "createEntryPurchaseRepository",
+  "createOrderReleaseRepository",
   "createPrincipalRepository",
   "createPublicContentRepository",
   "createPurchaseEligibilityRepository",

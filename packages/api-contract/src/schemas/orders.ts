@@ -116,3 +116,44 @@ export const entryPurchaseResponseSchema = z.strictObject({
   }),
 });
 export type EntryPurchaseStart = z.infer<typeof entryPurchaseResponseSchema>;
+
+// SPEC-110 API-PUR-CART-001 (Zod): a Cart of 1 to 50 Entry or Goods Items. Karaoke, the owner, price, currency and Purpose
+// are never in the body (§53, §54). Duplicates are judged on (kind, lower-cased ref): the ref schema has lower-cased it.
+const cartQuantitySchema = z.number().int().min(1).max(INT32_MAX);
+const cartItemSchema = z.discriminatedUnion("kind", [
+  z.strictObject({
+    kind: z.literal("ENTRY"),
+    offering_ref: publicRefParamSchema,
+    quantity: cartQuantitySchema,
+  }),
+  z.strictObject({
+    kind: z.literal("GOODS"),
+    goods_ref: publicRefParamSchema,
+    quantity: cartQuantitySchema,
+  }),
+]);
+
+export const cartPurchaseRequestSchema = z.strictObject({
+  items: z
+    .array(cartItemSchema)
+    .min(1)
+    .max(50)
+    .refine(
+      (items) =>
+        new Set(
+          items.map(
+            (item) => `${item.kind}:${item.kind === "ENTRY" ? item.offering_ref : item.goods_ref}`,
+          ),
+        ).size === items.length,
+    ),
+});
+export type CartPurchaseRequest = z.infer<typeof cartPurchaseRequestSchema>;
+
+/** §29 Response 200 of the Cart purchase: the Order's Purpose (the three a Cart produces) and its Checkout. */
+export const cartPurchaseResponseSchema = z.strictObject({
+  order_ref: lowerCaseUuidSchema,
+  purpose: z.enum(["ENTRY_TICKET_PURCHASE", "GOODS_PURCHASE", "ENTRY_GOODS_PURCHASE"]),
+  state: z.literal("AWAITING_PAYMENT"),
+  checkout: entryPurchaseResponseSchema.shape.checkout,
+});
+export type CartPurchaseStart = z.infer<typeof cartPurchaseResponseSchema>;

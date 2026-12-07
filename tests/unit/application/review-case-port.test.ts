@@ -1,3 +1,4 @@
+import * as reviewCasePort from "@off-r39x/application/review-case";
 import {
   type KaraokeReservationId,
   type OrderId,
@@ -8,6 +9,7 @@ import {
   reviewCaseOpenInputSchema,
 } from "@off-r39x/application/review-case";
 import { describe, expect, expectTypeOf, it } from "vitest";
+import { openConsistencyReviewCase } from "../../../packages/db/src/consistency-review-cases.ts";
 
 // PR-S0-5 C1: port contract tests for the Consistency Review open input (SPEC-150 §43-§44,
 // SPEC-100 §43, SPEC-120 §43.1). They prove the shape of the input type only. They do NOT prove
@@ -35,6 +37,7 @@ const SPEC_150_REASON_CODES = [
   "REFUND_RESULT_UNRESOLVED",
   "REFUND_DOMAIN_CANCELLATION_INCOMPLETE",
   "WEBHOOK_CORRELATION_UNRESOLVED",
+  "ENT_OFFERING_COUNTER_INCONSISTENT",
   "TQR_TOKEN_CORRELATION_INCONSISTENT",
   "TQR_KEY_MIGRATION_FAILED",
   "TQR_CHECKIN_STATE_INCONSISTENT",
@@ -62,6 +65,7 @@ const SPEC_110_REASON_CATEGORIES = [
   "REFUND_RESULT_UNRESOLVED",
   "REFUND_DOMAIN_CANCELLATION_INCOMPLETE",
   "WEBHOOK_CORRELATION_UNRESOLVED",
+  "ENT_OFFERING_COUNTER_INCONSISTENT",
   "TQR_TOKEN_CORRELATION_INCONSISTENT",
   "TQR_KEY_MIGRATION_FAILED",
   "TQR_CHECKIN_STATE_INCONSISTENT",
@@ -131,11 +135,11 @@ function acceptsDetails(details: unknown): boolean {
 
 describe("TC-REVIEW-PORT-001 reason codes equal the SPEC-150 §43 canonical set [REL-REC-006]", () => {
   it("the canonical lists of SPEC-150 §43 and SPEC-110 §48.3.8 agree", () => {
-    expect(SPEC_150_REASON_CODES).toHaveLength(22);
+    expect(SPEC_150_REASON_CODES).toHaveLength(23);
     expect([...SPEC_110_REASON_CATEGORIES].sort()).toEqual([...SPEC_150_REASON_CODES].sort());
   });
 
-  it("REVIEW_REASON_CODES is exactly the 22 canonical codes without duplicates", () => {
+  it("REVIEW_REASON_CODES is exactly the 23 canonical codes without duplicates", () => {
     expect(new Set(REVIEW_REASON_CODES).size).toBe(REVIEW_REASON_CODES.length);
     expect([...REVIEW_REASON_CODES].sort()).toEqual([...SPEC_150_REASON_CODES].sort());
     expect([...REVIEW_REASON_CODES].sort()).toEqual([...SPEC_110_REASON_CATEGORIES].sort());
@@ -178,7 +182,7 @@ describe("TC-REVIEW-PORT-002 targets follow SPEC-100 §43 and SPEC-120 §43.1", 
   it("lists exactly the ten SPEC-100 §43 target columns", () => {
     expect(TARGET_KEYS).toHaveLength(10);
     expect(EML_REASON_CODES).toHaveLength(5);
-    expect(NON_EML_REASON_CODES).toHaveLength(17);
+    expect(NON_EML_REASON_CODES).toHaveLength(18);
   });
 
   for (const key of TARGET_KEYS) {
@@ -673,5 +677,155 @@ describe("TC-REVIEW-PORT-005 the AUTH_PROFILE_RELATION_INCONSISTENT input names 
     for (const input of [authWithTargets, authWithDetails, payWithSubject, emailWithEpoch])
       expect(accepts(input)).toBe(false);
     expect([a, b, c, d]).toHaveLength(4);
+  });
+});
+
+// PR-L1-2e-2 (REL-REC-018, REL-REC-019, UCR-150-006; plan B-5 Q12-A): the Case a release opens on a counter shortage has
+// its own input, apart from the generic one, because its dedupe key is built by the adapter from the Order and the epoch
+// (the caller supplies no key, DB-XFN-004) and its target FK is order_id with details {"target_refs": [...]}. The schema is
+// read through the module namespace so that this file type-checks before the export exists (C1, DEV-TST-010): until then
+// every case below fails because the export is missing. These cases prove the shape of the input only; the INSERT, the
+// epoch count and the convergence are TC-REL-REC-019-001 on a real PostgreSQL.
+type ParseOutcome = { success: boolean; data?: unknown };
+type OrderReleaseSchema = { safeParse(input: unknown): ParseOutcome };
+const orderReleaseSchema = (): OrderReleaseSchema => {
+  const schema = (reviewCasePort as Record<string, unknown>).orderReleaseCounterCaseInputSchema;
+  expect(schema, "orderReleaseCounterCaseInputSchema is exported by review-case.ts").toBeDefined();
+  return schema as OrderReleaseSchema;
+};
+const ORDER_REASONS = [
+  "ENT_OFFERING_COUNTER_INCONSISTENT",
+  "GDS_INVENTORY_COUNTER_INCONSISTENT",
+] as const;
+const REF_A = "00000000-0000-4000-8000-0000000000a1";
+const REF_B = "00000000-0000-4000-8000-0000000000a2";
+const REF_C = "00000000-0000-4000-8000-0000000000a3";
+function releaseCaseInput(overrides: Record<string, unknown> = {}) {
+  return {
+    reasonCode: "ENT_OFFERING_COUNTER_INCONSISTENT",
+    orderId: 7n,
+    orderRef: SYNTHETIC_UUID,
+    epoch: 1,
+    targetRefs: [REF_A],
+    ...overrides,
+  };
+}
+const acceptsRelease = (input: unknown): boolean => orderReleaseSchema().safeParse(input).success;
+
+describe("TC-REVIEW-PORT-006 the Order release counter Case input names the Order, the epoch and the target references only [REL-REC-018, REL-REC-019, DB-XFN-004, REL-REC-008]", () => {
+  it("accepts each of the two reasons with an Order, an epoch and one to several sorted target references", () => {
+    for (const reasonCode of ORDER_REASONS) {
+      expect(acceptsRelease(releaseCaseInput({ reasonCode })), reasonCode).toBe(true);
+    }
+    expect(acceptsRelease(releaseCaseInput({ targetRefs: [REF_A, REF_B, REF_C] }))).toBe(true);
+  });
+
+  it("parses to the same five items", () => {
+    const parsed = orderReleaseSchema().safeParse(releaseCaseInput({ epoch: 3 }));
+    expect(parsed.success).toBe(true);
+    expect(parsed.data).toEqual(releaseCaseInput({ epoch: 3 }));
+  });
+
+  it("accepts only these two reasons: the generic ones, the AUTH reason and an unknown one are rejected", () => {
+    for (const code of REVIEW_REASON_CODES.filter((c) => !ORDER_REASONS.some((r) => r === c)))
+      expect(acceptsRelease(releaseCaseInput({ reasonCode: code })), code).toBe(false);
+    for (const reasonCode of ["UNKNOWN_REASON", "", 1, null, undefined])
+      expect(acceptsRelease(releaseCaseInput({ reasonCode })), String(reasonCode)).toBe(false);
+  });
+
+  for (const [label, orderRef] of [
+    ["an upper-case UUID", UPPER_UUID],
+    ["a UUID without hyphens", SYNTHETIC_UUID.replaceAll("-", "")],
+    ["an empty string", ""],
+    ["a number", 1],
+    ["null", null],
+  ] as const) {
+    it(`rejects ${label} as the Order reference`, () => {
+      expect(acceptsRelease(releaseCaseInput({ orderRef }))).toBe(false);
+    });
+  }
+
+  for (const epoch of [0, -1, 1.5, "1", "01", 1n, null, Number.NaN, Number.POSITIVE_INFINITY]) {
+    it(`rejects the epoch ${String(epoch)} (${typeof epoch})`, () => {
+      expect(acceptsRelease(releaseCaseInput({ epoch }))).toBe(false);
+    });
+  }
+
+  it("accepts the epoch up to Number.MAX_SAFE_INTEGER only", () => {
+    expect(acceptsRelease(releaseCaseInput({ epoch: Number.MAX_SAFE_INTEGER }))).toBe(true);
+    expect(acceptsRelease(releaseCaseInput({ epoch: Number.MAX_SAFE_INTEGER + 1 }))).toBe(false);
+  });
+
+  for (const [label, orderId] of [
+    ["zero", 0n],
+    ["a negative id", -1n],
+    ["an id above bigint", 9223372036854775808n],
+    ["a number", 7],
+    ["a string", "7"],
+    ["null", null],
+  ] as const) {
+    it(`rejects ${label} as the Order's internal id`, () => {
+      expect(acceptsRelease(releaseCaseInput({ orderId }))).toBe(false);
+    });
+  }
+
+  for (const [label, targetRefs] of [
+    ["an empty list", []],
+    ["a list that is not sorted ascending", [REF_B, REF_A]],
+    ["a list with a repeat", [REF_A, REF_A]],
+    ["an upper-case reference", [UPPER_UUID]],
+    ["a reference that is not a UUID", ["not-a-uuid"]],
+    ["a quantity instead of a reference", [3]],
+    ["a string instead of a list", REF_A],
+    ["null", null],
+  ] as const) {
+    it(`rejects ${label} as the target references (REL-REC-019: ascending, no repeat, lower-case canonical UUIDs)`, () => {
+      expect(acceptsRelease(releaseCaseInput({ targetRefs }))).toBe(false);
+    });
+  }
+
+  it("requires every one of the five items", () => {
+    for (const key of ["reasonCode", "orderId", "orderRef", "epoch", "targetRefs"]) {
+      const rest: Record<string, unknown> = { ...releaseCaseInput() };
+      delete rest[key];
+      expect(acceptsRelease(rest), `without ${key}`).toBe(false);
+    }
+  });
+
+  // The caller names no dedupe key, no counter value and no other target (REL-REC-008, REL-REC-019, DB-XFN-004).
+  for (const [key, value] of [
+    ["dedupeKey", `r150:ENT_OFFERING_COUNTER_INCONSISTENT:order:${SYNTHETIC_UUID}:epoch-1`],
+    ["dedupe_key", "r150:x"],
+    ["details", { target_refs: [REF_A] }],
+    ["targets", { orderId: 7n }],
+    ["authSubject", SYNTHETIC_UUID],
+    ["heldQuantity", 1],
+    ["quantity", 2],
+  ] as const) {
+    it(`rejects the extra item ${key}`, () => {
+      expect(acceptsRelease(releaseCaseInput({ [key]: value }))).toBe(false);
+    });
+  }
+
+  it("keeps the generic opener closed to these two reasons: it throws before any query (REL-REC-018, UCR-150-004)", async () => {
+    for (const reasonCode of ORDER_REASONS) {
+      const queries: unknown[] = [];
+      const client = {
+        query: (...args: unknown[]) => {
+          queries.push(args);
+          throw new Error("must not be reached");
+        },
+      };
+      await expect(
+        openConsistencyReviewCase(
+          client as never,
+          { reasonCode, targets: { orderId: 7n }, details: {} } as never,
+        ),
+        reasonCode,
+      ).rejects.toThrow(
+        "Consistency review dedupe key is not specified for this reason (UCR-150-004)",
+      );
+      expect(queries, reasonCode).toEqual([]);
+    }
   });
 });

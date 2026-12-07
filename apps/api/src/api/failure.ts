@@ -1,3 +1,4 @@
+import type { ErrorDetails } from "@off-r39x/api-contract";
 import type { Principal } from "@off-r39x/auth";
 import type { createLogger } from "@off-r39x/observability";
 import type { RouteClassId } from "@off-r39x/security";
@@ -50,9 +51,12 @@ export type ApiEnvironment = {
 
 export class ApiFailure extends Error {
   readonly retryAfterSeconds: number | undefined;
+  readonly details: ErrorDetails<"STATE_CONFLICT"> | undefined;
   constructor(
     readonly code: ErrorCode,
     options: {
+      /** The code's details (API-PUR-CART-001: STATE_CONFLICT item_failures); respond.ts still scopes them to the Operation. */
+      readonly details?: ErrorDetails<"STATE_CONFLICT">;
       /** Only for RATE_LIMIT_EXCEEDED: the integer-second Retry-After value (SEC-ABU-007). */
       readonly retryAfterSeconds?: number;
       /** The refusal this failure answers for (API-PUR-ELG-001: the unresolved Profile's AuthFailure). */
@@ -61,5 +65,6 @@ export class ApiFailure extends Error {
   ) {
     super(code, options.cause === undefined ? undefined : { cause: options.cause });
     this.retryAfterSeconds = options.retryAfterSeconds;
+    this.details = options.details;
   }
 }

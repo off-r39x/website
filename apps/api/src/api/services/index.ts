@@ -34,12 +34,16 @@ export {
   type PurchaseKind,
 } from "./purchase-eligibility.ts";
 export {
+  type CartPurchaseItem,
+  type CartPurchaseStart,
+  type CartPurchaseStore,
   type EntryPurchaseStore,
   entryPurchaseFailureCode,
   type PurchaseStartDeps,
   type PurchaseStartInput,
   type PurchaseStartNotice,
   type PurchaseStartOutcome,
+  startCartPurchase,
   startEntryPurchase,
   startPurchase,
 } from "./purchase-start.ts";

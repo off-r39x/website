@@ -100,8 +100,9 @@ describe("TC-API-004-205 releaseRouteRegistry (plan D-7)", () => {
     ).toThrow();
   });
 
-  it("TC-API-004-205 the Entry path is a bounded log template (SPEC-160 http_route), the Entry path alone is added", () => {
+  it("TC-API-004-205 the Entry path and the Cart path are bounded log templates (SPEC-160 http_route), added with the routes", () => {
     expect(LOGGED_ROUTE_TEMPLATES.has(ENTRY_PATH)).toBe(true);
+    expect(LOGGED_ROUTE_TEMPLATES.has("/api/v1/self/purchases/cart")).toBe(true);
     for (const route of ROUTES) expect(LOGGED_ROUTE_TEMPLATES.has(route.path)).toBe(true);
   });
 

@@ -596,6 +596,14 @@ export function createEntryPurchaseRepository(pool: Pool) {
         byRef.set(row.public_ref, row);
     }
 
+    // 6c. One currency per Order (PAY-ORD-006, BR-SAL-009, UCR-030-002), checked before the sale judgement so that
+    // a mixed Cart is a defect (500) whatever the judgement would say. Only the rows read after the locks are
+    // compared: a reference with no row is not a currency, and a replay, a reuse or an existing Order returned above.
+    const readCurrencies = new Set<string>();
+    for (const row of goodsByRef.values()) readCurrencies.add(row.currency);
+    for (const row of byRef.values()) readCurrencies.add(row.currency);
+    if (readCurrencies.size > 1) throw new Error("An Order has one currency");
+
     // 7. The same judgement as the eligibility Operation, on the locked values (BR-ORD-014: one failing
     // Item rejects the whole purchase). The purchase routes are mounted when this runs (plan Q5).
     const failures: PurchaseStartItemFailure[] = [];
@@ -619,8 +627,8 @@ export function createEntryPurchaseRepository(pool: Pool) {
       return { status: "rejected", itemFailures: failures };
     }
 
-    // 8. A state that cannot be written is a defect and throws before any write: one currency per Order
-    // (PAY-ORD-006, plan Q6) and a total within bigint (PAY-ORD-007, plan Q9).
+    // 8. A state that cannot be written is a defect and throws before any write: a total within bigint
+    // (PAY-ORD-007, plan Q9). Every line's row was checked for one currency in step 6c.
     const lines: Line[] = input.items.map((item) => {
       const row =
         item.kind === "GOODS" ? goodsByRef.get(item.goodsRef) : byRef.get(item.offeringRef);
@@ -635,8 +643,7 @@ export function createEntryPurchaseRepository(pool: Pool) {
       };
     });
     const currency = lines[0]?.currency;
-    if (currency === undefined || lines.some((line) => line.currency !== currency))
-      throw new Error("An Order has one currency");
+    if (currency === undefined) throw new Error("An Order has no Item");
     const total = lines.reduce((sum, line) => sum + line.amount, 0n);
     if (total > MAX_BIGINT) throw new Error("Order total exceeds bigint");
     const derived = deriveOrderPurpose(lines.map((line) => line.item.kind));
