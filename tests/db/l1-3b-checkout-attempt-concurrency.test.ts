@@ -43,6 +43,7 @@ import {
   startAttempt,
 } from "../harness/db/checkout-attempt-fixtures.ts";
 import {
+  hex,
   runtimePool,
   type Settled,
   settle,
@@ -210,6 +211,68 @@ describe("TC-CON-001-022 ten parallel starts on one PREPARED Order create one At
     expect(await recordsOf(admin, o.profile.id)).toEqual([
       { operationId: "API-CHK-001", type: "ORDER", refs: [o.orderRef] },
     ]);
+  }, 30000);
+
+  // SPEC-170 §32 and §62 (TC-CON-CHECKOUT-001): requests that carry other API-CHK-001 keys race too. Each claim comes before
+  // the Order lock (DB-IDM-002), so all ten wait on the Order row; SPEC-110 §29 step 4 and API-IDM-004: only the call that
+  // created the Attempt keeps its record, the other nine give theirs back (the savepoint) and answer in_progress.
+  it("TC-CON-001-022 ten starts with ten different keys and request digests: one start (created) that keeps its record, nine in_progress with no record; one Attempt, one new Stripe key, the Order PREPARED, no Binding", async () => {
+    const o = await seedPreparedOrder(admin, seedPool);
+    const labels = Array.from({ length: 10 }, (_, index) => `race-other-key-${index}`);
+    const result = await race({
+      poolMax: 11,
+      holderSql: lockOrder,
+      holderValues: [o.orderId],
+      blockedExpected: 10,
+      calls: labels.map(
+        (label) => (repo: CheckoutRepository) =>
+          repo.prepareCheckoutAttempt({
+            orderRef: o.orderRef,
+            principalProfileRef: o.profile.ref,
+            idempotency: checkoutIdempotency(label),
+          }),
+      ),
+    });
+    expectQuiet(result);
+    const values = valuesOf(result);
+    expect(values).toHaveLength(10);
+    const starts = values.filter((value) => value.status === "start");
+    expect(starts).toHaveLength(1);
+    const winner = expectStatus(first(starts), "start");
+    expect(winner.mode).toBe("created");
+    expect(winner.recordWritten).toBe(true);
+    const attempts = await readAttempts(admin, o.orderId);
+    expect(attempts).toHaveLength(1);
+    const attempt = first(attempts);
+    expect(attempt).toMatchObject({ attemptNo: 1, result: "PENDING", ref: winner.attemptRef });
+    expect(winner.request.idempotencyKey).toBe(attempt.key);
+    expect(
+      values.filter((value) => value.status !== "start"),
+      "nine in_progress, none of them wrote a record",
+    ).toEqual(
+      Array.from({ length: 9 }, () => ({
+        status: "in_progress",
+        attemptRef: attempt.ref,
+        recordWritten: false,
+      })),
+    );
+    // Exactly one API-CHK-001 record exists, and its key is the winner's (the other nine were taken back).
+    expect(await recordsOf(admin, o.profile.id)).toEqual([
+      { operationId: "API-CHK-001", type: "ORDER", refs: [o.orderRef] },
+    ]);
+    const stored = (
+      await admin.query(
+        `SELECT encode(key_digest, 'hex') AS key FROM app.idempotency_records
+          WHERE principal_profile_id = $1::bigint AND operation_id = 'API-CHK-001'`,
+        [o.profile.id],
+      )
+    ).rows.map((row) => row.key as string);
+    expect(stored).toHaveLength(1);
+    expect(labels.map((label) => hex(checkoutIdempotency(label).keyDigest))).toContain(
+      first(stored),
+    );
+    expect(await readBindings(admin, o.orderId)).toEqual([]);
+    expect((await readOrder(admin, o.orderRef)).state).toBe("PREPARED");
   }, 30000);
 });
 

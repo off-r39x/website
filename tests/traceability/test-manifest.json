@@ -41713,9 +41713,9 @@
         "API-CHK-001"
       ],
       "db_constraint_names": [],
-      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (through 0015); the functions run as app_api_runtime over verified TLS (privileges of migrations 0011, 0013 and 0015); the PREPARED Order is created by the real purchase repository and every other state is written and read back on the administrator connection; fixtures from tests/harness/db/checkout-attempt-fixtures.ts (with entry-purchase-fixtures.ts and goods-purchase-fixtures.ts); synthetic data only (Session IDs cs_test_synthetic<n>, no real Stripe ID, Email address, Secret or person); no Provider is called (the repository has no Stripe port); fails, never skips, without TEST_DATABASE_URL and TEST_DATABASE_CA",
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (through 0015); the functions run as app_api_runtime over verified TLS (privileges of migrations 0011, 0013 and 0015); the PREPARED Order is created by the real purchase repository and every other state is written and read back on the administrator connection; fixtures from tests/harness/db/checkout-attempt-fixtures.ts (with entry-purchase-fixtures.ts and goods-purchase-fixtures.ts); synthetic data only (Session IDs cs_test_synthetic<n>, no real Stripe ID, Email address, Secret or person); no Provider is called (the repository has no Stripe port); fails, never skips, without TEST_DATABASE_URL and TEST_DATABASE_CA The boundary cases control clock_timestamp() with tests/harness/db/fixed-statement-clock.ts (withControlledClockTimestamp: a shadowing function in a test schema ahead of pg_catalog on the pool's search_path, moved by the administrator connection; transaction_timestamp() and now() stay real); the order of statements and of monotonic-clock reads is recorded with tests/harness/db/checkout-call-recorder.ts; no sleep moves a clock.",
       "fixture_ids": [],
-      "clock_instant": "The database clock decides: the request start is moved to 1, 30, 55 and 65 seconds before clock_timestamp() by the administrator; the threshold is 60 seconds (REL-PAY-013); the boundary case fixes statement_timestamp() at 2031-06-15 12:00:00+00 (tests/harness/db/fixed-statement-clock.ts) and places the request start 59.999999, 60 and 60.000001 seconds before it",
+      "clock_instant": "clock_timestamp() is controlled (tests/harness/db/fixed-statement-clock.ts, withControlledClockTimestamp) at 2031-06-15 12:00:00+00 and the request start is placed 59.999999, 60 and 60.000001 seconds before it; the other cases move the request start relative to the real clock (1, 30, 55 and 65 seconds ago); the 60 second threshold is REL-PAY-013",
       "concurrency_seed": null,
       "fault_points": [],
       "expected_http": null,
@@ -41725,6 +41725,148 @@
       ],
       "expected_db_postconditions": [
         "The converted Attempt keeps its key and request start, has no response time, updated_at moves; still exactly one Attempt; the Order stays PREPARED with no Binding until the late bind"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-PAY-013-002",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "REL-PAY-013",
+        "SPEC-150-21.1",
+        "SPEC-110-29"
+      ],
+      "system_invariant_ids": [
+        "INV-010-10"
+      ],
+      "api_operation_ids": [
+        "API-CHK-001"
+      ],
+      "db_constraint_names": [
+        "uq_checkout_attempts_order_id_attempt_no"
+      ],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (through 0015); the functions run as app_api_runtime over verified TLS (privileges of migrations 0011, 0013 and 0015); the PREPARED Order is created by the real purchase repository and every other state is written and read back on the administrator connection; fixtures from tests/harness/db/checkout-attempt-fixtures.ts (with entry-purchase-fixtures.ts and goods-purchase-fixtures.ts); synthetic data only (Session IDs cs_test_synthetic<n>, no real Stripe ID, Email address, Secret or person); no Provider is called (the repository has no Stripe port); fails, never skips, without TEST_DATABASE_URL and TEST_DATABASE_CA A fake monotonic clock (fixed values, recorded reads) is injected through the repository factory's second argument; a SQLSTATE 40001 is injected once on a named statement through the recording pool wrapper (tests/harness/db/checkout-call-recorder.ts); no real time is slept.",
+      "fixture_ids": [],
+      "clock_instant": "No database clock decides: the monotonic clock is a fake that returns fixed values (5,000,000 ms and later); the retry case injects 40001 once on the Attempt INSERT",
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "prepareCheckoutAttempt reads the monotonic clock once before it opens the transaction (before BEGIN) and start (created, resumed, new_attempt) carries providerCallDeadlineMs = that value + 30,000 (CHECKOUT_PROVIDER_CALL_BUDGET_MS is 30,000); the snapshot does not hold it; in_progress, unresolved, state_conflict, not_found and not_activatable carry no deadline; active reads once more after the Order lock (the URL-return deadline) and carries no providerCallDeadlineMs; a retry after 40001 does not read again and the deadline stays the first value; an invalid input is a RangeError before the clock is read and before a connection; a clock that is not finite is a defect that writes nothing; the factory's second argument holds only monotonicNow (a function) and the default clock gives a finite deadline"
+      ],
+      "expected_db_postconditions": [
+        "One Attempt after a retry; nothing is written by a refused call; Provider calls: none at this layer (no Stripe port)"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-PAY-013-003",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "REL-PAY-013",
+        "SPEC-110-29",
+        "SPEC-100-48",
+        "TST-CON-001"
+      ],
+      "system_invariant_ids": [
+        "INV-010-10"
+      ],
+      "api_operation_ids": [
+        "API-CHK-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (through 0015); the functions run as app_api_runtime over verified TLS (privileges of migrations 0011, 0013 and 0015); the PREPARED Order is created by the real purchase repository and every other state is written and read back on the administrator connection; fixtures from tests/harness/db/checkout-attempt-fixtures.ts (with entry-purchase-fixtures.ts and goods-purchase-fixtures.ts); synthetic data only (Session IDs cs_test_synthetic<n>, no real Stripe ID, Email address, Secret or person); no Provider is called (the repository has no Stripe port); fails, never skips, without TEST_DATABASE_URL and TEST_DATABASE_CA The boundary cases control clock_timestamp() with tests/harness/db/fixed-statement-clock.ts (withControlledClockTimestamp: a shadowing function in a test schema ahead of pg_catalog on the pool's search_path, moved by the administrator connection; transaction_timestamp() and now() stay real); the order of statements and of monotonic-clock reads is recorded with tests/harness/db/checkout-call-recorder.ts; no sleep moves a clock. A lock wait is made with an administrator session that holds a row lock, waits until PostgreSQL reports the runtime backend blocked on a lock (pg_stat_activity, no sleep) and releases inside lock_timeout (1000 ms).",
+      "fixture_ids": [],
+      "clock_instant": "clock_timestamp() is controlled around S = 2031-06-15 12:00:00+00, the request start of the Attempt: S + 59 s while the call waits and S + 60.000001 s (or S + 61 s) when the lock is released; the control case stays at S + 59 s",
+      "concurrency_seed": "fixed barrier (pg_stat_activity), no random seed",
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "With the Order row locked elsewhere, and with only the Attempt row locked elsewhere (the call already holds the Order row), the 60 second judgement uses the clock after the wait: released at S + 60.000001 s or later the Attempt is converted (unresolved, converted true), left at S + 59 s it is in_progress; the judgement is one statement of its own that reads clock_timestamp() after the Attempt lock, the lock statements do not read it; the created, resumed, UNKNOWN and SUCCEEDED branches read clock_timestamp() zero times"
+      ],
+      "expected_db_postconditions": [
+        "The converted Attempt keeps its key and request start and is the only Attempt; the in_progress control leaves the Order, Attempts and Bindings as they were; the transaction ran once (no lock timeout retry); no audit event; Provider calls: none at this layer"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-PAY-CHK-003-002",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "PAY-CHK-003",
+        "SPEC-070-11",
+        "SPEC-110-29",
+        "SPEC-100-32",
+        "DB-TXN-003",
+        "TST-CON-001"
+      ],
+      "system_invariant_ids": [
+        "INV-010-10"
+      ],
+      "api_operation_ids": [
+        "API-CHK-001"
+      ],
+      "db_constraint_names": [
+        "ux_payment_bindings_order_active"
+      ],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (through 0015); the functions run as app_api_runtime over verified TLS (privileges of migrations 0011, 0013 and 0015); the PREPARED Order is created by the real purchase repository and every other state is written and read back on the administrator connection; fixtures from tests/harness/db/checkout-attempt-fixtures.ts (with entry-purchase-fixtures.ts and goods-purchase-fixtures.ts); synthetic data only (Session IDs cs_test_synthetic<n>, no real Stripe ID, Email address, Secret or person); no Provider is called (the repository has no Stripe port); fails, never skips, without TEST_DATABASE_URL and TEST_DATABASE_CA The boundary cases control clock_timestamp() with tests/harness/db/fixed-statement-clock.ts (withControlledClockTimestamp: a shadowing function in a test schema ahead of pg_catalog on the pool's search_path, moved by the administrator connection; transaction_timestamp() and now() stay real); the order of statements and of monotonic-clock reads is recorded with tests/harness/db/checkout-call-recorder.ts; no sleep moves a clock. A lock wait is made with an administrator session that holds a row lock, waits until PostgreSQL reports the runtime backend blocked on a lock (pg_stat_activity, no sleep) and releases inside lock_timeout (1000 ms).",
+      "fixture_ids": [],
+      "clock_instant": "clock_timestamp() is controlled around the Payment Deadline D = S + 1801 s (S = 2031-06-15 12:00:00+00 is the request start, the Session is created at S + 1 s): D, D + 1 us and D - 1 us; the lock wait case starts the call at D - 1 s and moves the clock to D or D + 1 s while the Order lock is held elsewhere",
+      "concurrency_seed": "fixed barrier (pg_stat_activity), no random seed",
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "bind_now is the clock_timestamp() read once after the locks: a clock at D or later gives not_bound (DEADLINE_PASSED, attemptMarkedUnknown true), a clock one microsecond before D binds; a transaction that starts before D and waits for the Order lock past D is DEADLINE_PASSED, and one left before D binds"
+      ],
+      "expected_db_postconditions": [
+        "On DEADLINE_PASSED: no Binding, the Order is PREPARED with the same updated_at, the Attempt is UNKNOWN with last_error_code DEADLINE_PASSED and the same key; on bound: one Binding and the Order AWAITING_PAYMENT; the transaction ran once; no audit event; Provider calls: none at this layer"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-PAY-CHK-003-003",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "PAY-CHK-003",
+        "SPEC-110-29",
+        "SPEC-070-11",
+        "PAY-CHK-012",
+        "REL-PAY-006"
+      ],
+      "system_invariant_ids": [
+        "INV-010-10"
+      ],
+      "api_operation_ids": [
+        "API-CHK-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (through 0015); the functions run as app_api_runtime over verified TLS (privileges of migrations 0011, 0013 and 0015); the PREPARED Order is created by the real purchase repository and every other state is written and read back on the administrator connection; fixtures from tests/harness/db/checkout-attempt-fixtures.ts (with entry-purchase-fixtures.ts and goods-purchase-fixtures.ts); synthetic data only (Session IDs cs_test_synthetic<n>, no real Stripe ID, Email address, Secret or person); no Provider is called (the repository has no Stripe port); fails, never skips, without TEST_DATABASE_URL and TEST_DATABASE_CA A fake monotonic clock (fixed values, recorded reads) is injected through the repository factory's second argument; a SQLSTATE 40001 is injected once on a named statement through the recording pool wrapper (tests/harness/db/checkout-call-recorder.ts); no real time is slept.",
+      "fixture_ids": [],
+      "clock_instant": "clock_timestamp() is controlled around D = S + 1801 s: D - 2.5 s, D - 1 us, D and D + 1 s; the fake monotonic clock returns fixed values (7,000,000 ms and later)",
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "bound: the monotonic clock is read once per transaction attempt, after the Order and Attempt locks and directly before the one statement that reads clock_timestamp(), before the Binding INSERT and the Attempt and Order UPDATEs; urlReturnDeadlineMs = the value read + the time left to D cut to the millisecond (D - 2.5 s gives +2500, D - 1 us gives +0); after a 40001 on that statement the second attempt's own pair is used; already_bound reads after both locks directly before one statement, writes nothing and stays already_bound after D with a deadline not ahead of the read (-1000 at D + 1 s); active reads before BEGIN (the anchor) and after the Order lock directly before one statement, usable is false at D itself, and the deadline follows the second read; a refusal decided before the clock is needed (EXPIRY_MISMATCH, AMOUNT_MISMATCH) reads neither clock"
+      ],
+      "expected_db_postconditions": [
+        "already_bound and active write nothing (the Order, Attempts and Bindings are identical before and after); bound writes the Binding, the Attempt SUCCEEDED and the Order AWAITING_PAYMENT in that order"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [],
@@ -41753,18 +41895,20 @@
         "uq_checkout_attempts_order_id_attempt_no",
         "uq_checkout_attempts_stripe_idempotency_key"
       ],
-      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (through 0015); the functions run as app_api_runtime over verified TLS (privileges of migrations 0011, 0013 and 0015); the PREPARED Order is created by the real purchase repository and every other state is written and read back on the administrator connection; fixtures from tests/harness/db/checkout-attempt-fixtures.ts (with entry-purchase-fixtures.ts and goods-purchase-fixtures.ts); synthetic data only (Session IDs cs_test_synthetic<n>, no real Stripe ID, Email address, Secret or person); no Provider is called (the repository has no Stripe port); fails, never skips, without TEST_DATABASE_URL and TEST_DATABASE_CA",
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (through 0015); the functions run as app_api_runtime over verified TLS (privileges of migrations 0011, 0013 and 0015); the PREPARED Order is created by the real purchase repository and every other state is written and read back on the administrator connection; fixtures from tests/harness/db/checkout-attempt-fixtures.ts (with entry-purchase-fixtures.ts and goods-purchase-fixtures.ts); synthetic data only (Session IDs cs_test_synthetic<n>, no real Stripe ID, Email address, Secret or person); no Provider is called (the repository has no Stripe port); fails, never skips, without TEST_DATABASE_URL and TEST_DATABASE_CA The boundary cases control clock_timestamp() with tests/harness/db/fixed-statement-clock.ts (withControlledClockTimestamp: a shadowing function in a test schema ahead of pg_catalog on the pool's search_path, moved by the administrator connection; transaction_timestamp() and now() stay real); the order of statements and of monotonic-clock reads is recorded with tests/harness/db/checkout-call-recorder.ts; no sleep moves a clock.",
       "fixture_ids": [],
-      "clock_instant": null,
+      "clock_instant": "clock_timestamp() is controlled at T = 2031-06-15 12:00:00+00 (the 2026 real clock would find every period not begun): sales periods start at T, at T + 1 us, end at T and at T + 1 us, and in a mixed Order the Goods or the Entry period ends at T; the lock wait case starts the call at T - 1 s and moves the clock to T while the Order lock is held elsewhere. The other cases place the period away from the real clock",
       "concurrency_seed": null,
       "fault_points": [],
       "expected_http": null,
       "expected_domain_postconditions": [
         "After a FAILED Attempt on a PREPARED Order with HELD Allocations and an on-sale target: start/new_attempt with attempt_no 2 and a new key, using the Order Item snapshot (not the changed Offering price); an Offering whose whole capacity the Order holds still gives new_attempt",
-        "A suspended target, a sales period not yet begun and a period already ended (Entry, or the Goods line of a mixed Order) answer not_activatable (SALES_RULE) and create no Attempt"
+        "A suspended target, a sales period not yet begun and a period already ended (Entry, or the Goods line of a mixed Order) answer not_activatable (SALES_RULE) and create no Attempt",
+        "The sales period is judged half-open at the clock_timestamp() read once after the locks: a period that starts at T and one that ends 1 us after T give new_attempt; one that starts 1 us after T and one that ends at T give not_activatable (SALES_RULE); every Item of a mixed Order is judged at the same instant; a wait for the Order lock counts (the clock moved to T while waiting gives SALES_RULE, left at T - 1 s gives new_attempt)"
       ],
       "expected_db_postconditions": [
-        "The first Attempt stays FAILED unchanged; the second is PENDING with a request start; on SALES_RULE the state of the Order, Attempts and Bindings is identical to before"
+        "The first Attempt stays FAILED unchanged; the second is PENDING with a request start; on SALES_RULE the state of the Order, Attempts and Bindings is identical to before",
+        "Exactly one statement reads clock_timestamp() in the FAILED branch, after the Attempt lock; every SALES_RULE case leaves the Order, Attempts and Bindings as they were and writes no record; the transaction ran once (no lock timeout retry)"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [],
@@ -42030,7 +42174,9 @@
         "API-IDM-004",
         "API-IDM-006",
         "TST-IDM-008",
-        "PAY-IDM-001"
+        "PAY-IDM-001",
+        "SPEC-110-29",
+        "REL-PAY-013"
       ],
       "system_invariant_ids": [
         "INV-010-10"
@@ -42046,10 +42192,12 @@
       "fault_points": [],
       "expected_http": null,
       "expected_domain_postconditions": [
-        "With an API-CHK-001 key, a start writes one record (type ORDER, reference = the Order's public reference only, no Session ID, URL or key) and answers recordWritten true; the same key and request replays into the current state; the same key with another request is reused and writes nothing; in_progress, state_conflict, not_found and active leave no record (recordWritten false)"
+        "With an API-CHK-001 key, a start writes one record (type ORDER, reference = the Order's public reference only, no Session ID, URL or key) and answers recordWritten true; the same key and request replays into the current state; the same key with another request is reused and writes nothing; in_progress, state_conflict, not_found and active leave no record (recordWritten false)",
+        "A PENDING Attempt older than 60 seconds is converted to UNKNOWN by the first call with a new key (unresolved, converted true, recordWritten true, one ORDER record); another new key finds UNKNOWN and answers unresolved (converted false, recordWritten false); a replay of the first key answers unresolved (converted false, recordWritten false); an Order that is not activatable leaves no record even with a new key; the same key with another request digest is reused and converts nothing; the same key and digest replays and converts without writing a record"
       ],
       "expected_db_postconditions": [
-        "One idempotency record per executed start; a removed record does not create a second Attempt (the same key finds the running Attempt)"
+        "One idempotency record per executed start; a removed record does not create a second Attempt (the same key finds the running Attempt)",
+        "After the conversion the record is one row whose digests, result type, references and created_at do not change in any later call (compared whole with the administrator connection); reused leaves the Attempt PENDING with updated_at unchanged; still one Attempt and one key"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [],
@@ -42081,7 +42229,8 @@
       "fault_points": [],
       "expected_http": null,
       "expected_domain_postconditions": [
-        "No result of the three operations (start, in_progress, unresolved, active, state_conflict, not_found, not_activatable, bound, already_bound, not_bound, recorded, unchanged) has a URL key or value, an Internal ID key or value; a Stripe Session ID (key sessionId, value cs_...) appears only in the server-internal active answer"
+        "No result of the three operations (start, in_progress, unresolved, active, state_conflict, not_found, not_activatable, bound, already_bound, not_bound, recorded, unchanged) has a URL key or value, an Internal ID key or value; a Stripe Session ID (key sessionId, value cs_...) appears only in the server-internal active answer",
+        "providerCallDeadlineMs (start) and urlReturnDeadlineMs (bound, already_bound, active) are finite numbers on the monotonic clock, not URLs, Internal IDs or database time strings"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -42194,7 +42343,10 @@
         "DB-PAY-001",
         "REL-PAY-003",
         "TST-CON-001",
-        "TST-CON-003"
+        "TST-CON-003",
+        "SPEC-110-29",
+        "API-IDM-004",
+        "REL-PAY-013"
       ],
       "system_invariant_ids": [
         "INV-010-10"
@@ -42213,10 +42365,12 @@
       "fault_points": [],
       "expected_http": null,
       "expected_domain_postconditions": [
-        "Ten parallel prepares on one PREPARED Order: one start (created) and nine in_progress for the same Attempt; with one API-CHK-001 key and request, one start and nine replays into in_progress"
+        "Ten parallel prepares on one PREPARED Order: one start (created) and nine in_progress for the same Attempt; with one API-CHK-001 key and request, one start and nine replays into in_progress",
+        "Ten parallel prepares of one Order with ten different API-CHK-001 keys and request digests (all waiting on the Order row, each claim made before the Order lock): one start (created, recordWritten true) and nine in_progress (recordWritten false)"
       ],
       "expected_db_postconditions": [
-        "One Attempt (attempt_no 1, PENDING) with the key the start returned; no Binding; the Order stays PREPARED; one replay record in the keyed case; no 40P01 and no transaction retry; no audit event"
+        "One Attempt (attempt_no 1, PENDING) with the key the start returned; no Binding; the Order stays PREPARED; one replay record in the keyed case; no 40P01 and no transaction retry; no audit event",
+        "With ten different keys: one Attempt (PENDING), one new Stripe key, one API-CHK-001 record whose key is the start's (the other nine records were taken back by the savepoint), no Binding, the Order PREPARED, no 40P01, no transaction retry, no audit event"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [],

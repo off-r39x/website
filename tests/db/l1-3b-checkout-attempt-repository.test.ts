@@ -17,6 +17,7 @@
 // packages/db/src/transactions/checkout-attempt.ts exists, every case fails because the factory is missing.
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
+import * as domain from "@off-r39x/domain";
 import { Client, Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
@@ -36,24 +37,34 @@ import {
   MARGIN_SECONDS,
   movePeriod,
   type PreparedOrder,
+  pinAttemptStart,
   readAttempts,
   readBindings,
   readOrder,
+  recordRowsOf,
   recordsOf,
   releaseAllocations,
   seedKaraokeOrder,
   seedPreparedOrder,
   sessionFor,
   setOrderState,
+  setPeriod,
+  shifted,
   skewTotal,
   startAttempt,
   stringsOf,
   suspendSale,
 } from "../harness/db/checkout-attempt-fixtures.ts";
+import { recordCheckoutCalls } from "../harness/db/checkout-call-recorder.ts";
 import { startCommitAcknowledgementDropProxy } from "../harness/db/commit-proxy.ts";
-import { runtimePool, seedProfiles } from "../harness/db/entry-purchase-fixtures.ts";
+import {
+  runtimePool,
+  seedProfiles,
+  settle,
+  untilBlocked,
+} from "../harness/db/entry-purchase-fixtures.ts";
 import { createFakePool } from "../harness/db/fake-pool.ts";
-import { withFixedStatementClock } from "../harness/db/fixed-statement-clock.ts";
+import { withControlledClockTimestamp } from "../harness/db/fixed-statement-clock.ts";
 import { installSyntheticDirectory, prepareFoundationDatabase } from "../harness/db/foundation.ts";
 
 const url = process.env.TEST_DATABASE_URL;
@@ -78,6 +89,68 @@ afterAll(async () => {
 });
 
 const checkout = () => createCheckoutAttemptRepository(pool);
+
+// The runtime role over the controlled clock (tests/harness/db/fixed-statement-clock.ts): the pool has one connection.
+const runtimeUrl = new URL(url as string);
+runtimeUrl.username = "app_api_runtime";
+runtimeUrl.password = "";
+runtimeUrl.search = "";
+const controlled = <T>(
+  clockInstant: string,
+  fn: (clocked: Pool, clock: { setClockInstant(instant: string): Promise<void> }) => Promise<T>,
+) => withControlledClockTimestamp({ admin, runtimeUrl: runtimeUrl.href, ca, clockInstant }, fn);
+
+// Instants far from the real clock (2031), so a judgement that reads the real clock instead of clock_timestamp() gives
+// another answer. S is the request start of an Attempt; D is the Payment Deadline of a Session created one second later.
+const S = "2031-06-15 12:00:00.000000+00";
+const S_SEC = Date.parse("2031-06-15T12:00:00Z") / 1000;
+
+/**
+ * A setup session locks the Order (or only the Attempt row) first; `call` starts; the helper waits until PostgreSQL
+ * reports the runtime backend blocked on a lock (no sleep), reports the relation it waits on, runs `whileBlocked` (move
+ * the clock), and commits the holder, all inside lock_timeout (1000 ms).
+ */
+async function waitingOnLock<T>(
+  lock: { kind: "order"; orderId: string } | { kind: "attempt"; attemptRef: string },
+  call: () => Promise<T>,
+  whileBlocked: () => Promise<void>,
+): Promise<{ value: T; waitingOn: string[] }> {
+  const holder = new Client({ connectionString: url });
+  await holder.connect();
+  let pending: Promise<unknown> | undefined;
+  try {
+    await holder.query("BEGIN");
+    if (lock.kind === "order")
+      await holder.query("SELECT id FROM app.orders WHERE id = $1::bigint FOR UPDATE", [
+        lock.orderId,
+      ]);
+    else
+      await holder.query(
+        "SELECT id FROM app.checkout_attempts WHERE public_ref = $1::uuid FOR UPDATE",
+        [lock.attemptRef],
+      );
+    const settled = settle(call());
+    pending = settled;
+    const [pid] = await untilBlocked(admin, 1);
+    // A backend that waits for a row lock holds the tuple lock of the relation it waits on.
+    const waitingOn = (
+      await admin.query(
+        `SELECT c.relname AS rel FROM pg_locks l JOIN pg_class c ON c.oid = l.relation
+          WHERE l.pid = $1 AND l.locktype = 'tuple'`,
+        [pid],
+      )
+    ).rows.map((row) => row.rel as string);
+    await whileBlocked();
+    await holder.query("COMMIT");
+    const outcome = await settled;
+    if (outcome.settled !== "value") throw new Error(`the call threw: ${outcome.message}`);
+    return { value: outcome.value, waitingOn };
+  } finally {
+    await holder.query("ROLLBACK").catch(() => undefined);
+    if (pending !== undefined) await pending;
+    await holder.end().catch(() => undefined);
+  }
+}
 const order = (options: Parameters<typeof seedPreparedOrder>[2] = {}) =>
   seedPreparedOrder(admin, pool, options);
 const prepare = (o: PreparedOrder, extra: Partial<PrepareCheckoutAttemptInput> = {}) =>
@@ -219,50 +292,45 @@ describe("TC-REL-PAY-013-001 a PENDING Attempt older than 60 seconds is turned i
     }
   }, 60000);
 
-  // The boundary on a fixed database clock (REL-PAY-013, Acceptance 57): exactly 60 seconds, and one microsecond less, is
-  // in_progress and writes nothing; one microsecond over 60 seconds is UNKNOWN (converted). One case per distance.
+  // The boundary on a controlled clock_timestamp() (REL-PAY-013, Acceptance 57, SPEC-110 §29 step 4): exactly 60 seconds,
+  // and one microsecond less, is in_progress and writes nothing; one microsecond over 60 seconds is UNKNOWN (converted).
+  // The clock is 2031-06-15 12:00:00 and the request start is placed at an exact distance before it, so a judgement that
+  // reads the real clock (2026) finds the request started in the future and answers in_progress every time.
   const CLOCK = "2031-06-15 12:00:00.000000+00";
   const cases = [
     { elapsed: "60 seconds", expected: "in_progress" },
     { elapsed: "59.999999 seconds", expected: "in_progress" },
     { elapsed: "60.000001 seconds", expected: "unresolved" },
   ] as const;
-  const runtimeUrl = new URL(url as string);
-  runtimeUrl.username = "app_api_runtime";
-  runtimeUrl.password = "";
-  runtimeUrl.search = "";
   for (const c of cases) {
-    it(`TC-REL-PAY-013-001 the 60 second boundary: a request started ${c.elapsed} before the database clock is ${c.expected}`, async () => {
+    it(`TC-REL-PAY-013-001 the 60 second boundary: a request started ${c.elapsed} before clock_timestamp() is ${c.expected}`, async () => {
       const o = await order();
       const start = await startAttempt(checkout(), o);
-      // The request start is placed at an exact distance before the instant statement_timestamp() returns.
+      // The request start is placed at an exact distance before the instant clock_timestamp() returns.
       await admin.query(
         `UPDATE app.checkout_attempts SET provider_request_started_at = $2::timestamptz - $3::interval
               WHERE public_ref = $1::uuid`,
         [start.attemptRef, CLOCK, c.elapsed],
       );
       const before = await checkoutState(admin, o);
-      await withFixedStatementClock(
-        { admin, runtimeUrl: runtimeUrl.href, ca, instant: CLOCK },
-        async (clocked) => {
-          const result = await createCheckoutAttemptRepository(clocked).prepareCheckoutAttempt({
-            orderRef: o.orderRef,
-            principalProfileRef: o.profile.ref,
+      await controlled(CLOCK, async (clocked) => {
+        const result = await createCheckoutAttemptRepository(clocked).prepareCheckoutAttempt({
+          orderRef: o.orderRef,
+          principalProfileRef: o.profile.ref,
+        });
+        if (c.expected === "in_progress")
+          expect(result, c.elapsed).toEqual({
+            status: "in_progress",
+            attemptRef: start.attemptRef,
           });
-          if (c.expected === "in_progress")
-            expect(result, c.elapsed).toEqual({
-              status: "in_progress",
-              attemptRef: start.attemptRef,
-            });
-          else
-            expect(result, c.elapsed).toEqual({
-              status: "unresolved",
-              attemptRef: start.attemptRef,
-              creationResult: "UNKNOWN",
-              converted: true,
-            });
-        },
-      );
+        else
+          expect(result, c.elapsed).toEqual({
+            status: "unresolved",
+            attemptRef: start.attemptRef,
+            creationResult: "UNKNOWN",
+            converted: true,
+          });
+      });
       const after = await checkoutState(admin, o);
       if (c.expected === "in_progress") expect(after, c.elapsed).toEqual(before);
       else {
@@ -326,6 +394,278 @@ describe("TC-REL-PAY-013-001 a PENDING Attempt older than 60 seconds is turned i
     expect(first(state.attempts).result).toBe("SUCCEEDED");
     expect(state.bindings).toHaveLength(1);
   }, 30000);
+});
+
+// ---- TC-REL-PAY-013-002 ----------------------------------------------------------------------------------
+
+describe("TC-REL-PAY-013-002 prepare reads the monotonic clock once before it opens the transaction and hands back the deadline of the provider call (REL-PAY-013, SPEC-150 §21.1, SPEC-110 §29 step 6, plan D-9)", () => {
+  const M = 5_000_000;
+  const BUDGET = 30_000;
+  const snapshotKeys = [
+    "attemptRef",
+    "businessCauseRef",
+    "currency",
+    "expiresAt",
+    "idempotencyKey",
+    "lineItems",
+    "orderRef",
+  ];
+  const recorded = (options: Parameters<typeof recordCheckoutCalls>[1] = {}) =>
+    recordCheckoutCalls(pool, { monotonicValues: [M], ...options });
+  const prepareOn = (rec: ReturnType<typeof recordCheckoutCalls>, o: PreparedOrder) =>
+    createCheckoutAttemptRepository(rec.pool, {
+      monotonicNow: rec.monotonicNow,
+    }).prepareCheckoutAttempt({ orderRef: o.orderRef, principalProfileRef: o.profile.ref });
+
+  it("TC-REL-PAY-013-002 the budget of the provider call is 30 seconds in total (SPEC-150 §21.1)", () => {
+    expect(domain.CHECKOUT_PROVIDER_CALL_BUDGET_MS).toBe(30_000);
+  });
+
+  it("TC-REL-PAY-013-002 created, resumed and new_attempt carry providerCallDeadlineMs = the value read before BEGIN + 30,000, the one read of the clock comes first, and the snapshot does not hold it", async () => {
+    const fresh = await order();
+    const resumed = await order();
+    await insertAttempt(admin, resumed.orderId, {
+      attemptNo: 1,
+      result: "PENDING",
+      startedSecondsAgo: null,
+    });
+    const again = await order();
+    const startAgain = await startAttempt(checkout(), again);
+    await forceAttempt(admin, startAgain.attemptRef, {
+      result: "FAILED",
+      errorCode: "TEMPORARY_FAILURE",
+      responded: true,
+    });
+    for (const [mode, o] of [
+      ["created", fresh],
+      ["resumed", resumed],
+      ["new_attempt", again],
+    ] as const) {
+      const rec = recorded();
+      const result = expectStatus(await prepareOn(rec, o), "start");
+      expect(result.mode, mode).toBe(mode);
+      expect(result.providerCallDeadlineMs, mode).toBe(M + BUDGET);
+      expect(rec.monotonicReads, mode).toEqual([M]);
+      expect(rec.labels()[0], `${mode}: the clock is read before anything is sent`).toBe("MONO");
+      expect(rec.labels().indexOf("MONO")).toBeLessThan(rec.labels().indexOf("BEGIN"));
+      expect(rec.count("MONO"), mode).toBe(1);
+      expect(
+        Object.keys(result.request).sort(),
+        `${mode}: the snapshot is the provider input only`,
+      ).toEqual(snapshotKeys);
+    }
+  }, 60000);
+
+  it("TC-REL-PAY-013-002 every other answer reads the clock before BEGIN too, but carries no deadline: in_progress, unresolved, state_conflict, not_found and not_activatable", async () => {
+    const running = await order();
+    await startAttempt(checkout(), running);
+    const unknown = await order();
+    const startUnknown = await startAttempt(checkout(), unknown);
+    await forceAttempt(admin, startUnknown.attemptRef, { result: "UNKNOWN" });
+    const conflict = await order();
+    await setOrderState(admin, conflict.orderRef, "CANCELED");
+    const released = await order();
+    await releaseAllocations(admin, released);
+    const stranger = await order();
+    for (const [name, o, expected] of [
+      ["in_progress", running, "in_progress"],
+      ["unresolved", unknown, "unresolved"],
+      ["state_conflict", conflict, "state_conflict"],
+      ["not_activatable", released, "not_activatable"],
+    ] as const) {
+      const rec = recorded();
+      const result = await prepareOn(rec, o);
+      expect(result.status, name).toBe(expected);
+      expect(result, name).not.toHaveProperty("providerCallDeadlineMs");
+      expect(rec.count("MONO"), name).toBe(1);
+      expect(rec.labels().indexOf("MONO")).toBeLessThan(rec.labels().indexOf("BEGIN"));
+    }
+    const rec = recorded();
+    const notFound = await createCheckoutAttemptRepository(rec.pool, {
+      monotonicNow: rec.monotonicNow,
+    }).prepareCheckoutAttempt({
+      orderRef: stranger.orderRef,
+      principalProfileRef: running.profile.ref,
+    });
+    expect(notFound).toEqual({ status: "not_found" });
+    expect(rec.count("MONO")).toBe(1);
+  }, 60000);
+
+  it("TC-REL-PAY-013-002 an active Checkout reads the clock once before BEGIN (the anchor, no deadline) and once more after the Order lock (the URL-return deadline, plan D-11)", async () => {
+    const o = await order();
+    const start = await startAttempt(checkout(), o);
+    expectStatus(await bind(o, start.attemptRef, await sessionFor(admin, o, start)), "bound");
+    const rec = recorded({ monotonicValues: [M, M + 777] });
+    const result = expectStatus(await prepareOn(rec, o), "active");
+    expect(result).not.toHaveProperty("providerCallDeadlineMs");
+    expect(rec.monotonicReads).toEqual([M, M + 777]);
+    const labels = rec.labels();
+    expect(labels.indexOf("MONO")).toBeLessThan(labels.indexOf("BEGIN"));
+    expect(labels.lastIndexOf("MONO")).toBeGreaterThan(labels.indexOf("LOCK_ORDER"));
+  }, 30000);
+
+  it("TC-REL-PAY-013-002 a retry of the transaction (40001) does not read the clock again: the deadline is the first value, which is earlier than the retry", async () => {
+    const o = await order();
+    const rec = recorded({
+      monotonicValues: [M, M + 5000, M + 9000],
+      failOnce: { when: (label) => label === "INSERT_ATTEMPT", code: "40001" },
+    });
+    const result = expectStatus(await prepareOn(rec, o), "start");
+    expect(rec.attempts()).toBe(2);
+    expect(rec.monotonicReads).toEqual([M]);
+    expect(result.providerCallDeadlineMs).toBe(M + BUDGET);
+    expect(await readAttempts(admin, o.orderId)).toHaveLength(1);
+  }, 30000);
+
+  it("TC-REL-PAY-013-002 an invalid input is a RangeError before the clock is read and before a connection is opened; a clock that is not a finite number is a defect and writes nothing", async () => {
+    const fake = createFakePool();
+    const rec = recordCheckoutCalls(fake.pool, { monotonicValues: [M] });
+    const bad = createCheckoutAttemptRepository(rec.pool, { monotonicNow: rec.monotonicNow });
+    await expect(
+      bad.prepareCheckoutAttempt({ orderRef: "order-1", principalProfileRef: "x" }),
+    ).rejects.toBeInstanceOf(RangeError);
+    expect(rec.count("MONO")).toBe(0);
+    expect(fake.connectAttempts()).toBe(0);
+
+    for (const value of [Number.NaN, Number.POSITIVE_INFINITY]) {
+      const o = await order();
+      const repo = createCheckoutAttemptRepository(pool, { monotonicNow: () => value });
+      await expect(
+        repo.prepareCheckoutAttempt({ orderRef: o.orderRef, principalProfileRef: o.profile.ref }),
+      ).rejects.toThrow();
+      expect(await readAttempts(admin, o.orderId), String(value)).toEqual([]);
+    }
+  }, 30000);
+
+  it("TC-REL-PAY-013-002 the second argument of the factory holds nothing but monotonicNow (a function); without it the clock is the process's own and the deadline is a finite number", async () => {
+    expect(() => createCheckoutAttemptRepository(pool, { clock: () => 1 } as never)).toThrow(
+      RangeError,
+    );
+    expect(() =>
+      createCheckoutAttemptRepository(pool, { monotonicNow: "performance.now" } as never),
+    ).toThrow(RangeError);
+    expect(() =>
+      createCheckoutAttemptRepository(pool, { monotonicNow: () => 1, extra: 1 } as never),
+    ).toThrow(RangeError);
+
+    const o = await order();
+    const result = expectStatus(await prepare(o), "start");
+    expect(Number.isFinite(result.providerCallDeadlineMs)).toBe(true);
+    expect(result.providerCallDeadlineMs).toBeGreaterThanOrEqual(BUDGET);
+  }, 30000);
+});
+
+// ---- TC-REL-PAY-013-003 ----------------------------------------------------------------------------------
+
+describe("TC-REL-PAY-013-003 the 60 second judgement reads clock_timestamp() in a statement of its own after the Order and Attempt locks, so a wait for a lock counts (REL-PAY-013, Acceptance 57, SPEC-110 §29 step 4, SPEC-100 §48, TST-CON-001, plan D-12)", () => {
+  async function pendingAtStart() {
+    const o = await order();
+    const start = await startAttempt(checkout(), o);
+    await pinAttemptStart(admin, start.attemptRef, S);
+    return { o, start };
+  }
+  const call = (repo: ReturnType<typeof createCheckoutAttemptRepository>, o: PreparedOrder) =>
+    repo.prepareCheckoutAttempt({ orderRef: o.orderRef, principalProfileRef: o.profile.ref });
+
+  for (const lock of ["order", "attempt"] as const) {
+    it(`TC-REL-PAY-013-003 (${lock === "order" ? "a" : "b"}) the ${lock} row is locked elsewhere while the clock is 59 seconds after the request start: when the lock is released at 60.000001 seconds the Attempt is turned into UNKNOWN (converted); at 59 seconds it stays PENDING (in_progress)`, async () => {
+      const at59 = await shifted(admin, S, "59 seconds");
+      const at60 = await shifted(admin, S, "60.000001 seconds");
+      for (const advance of [true, false]) {
+        const { o, start } = await pendingAtStart();
+        const before = await checkoutState(admin, o);
+        const auditBefore = await auditEventCount(admin);
+        await controlled(at59, async (clocked, clock) => {
+          const rec = recordCheckoutCalls(clocked);
+          const repo = createCheckoutAttemptRepository(rec.pool, {
+            monotonicNow: rec.monotonicNow,
+          });
+          const { value, waitingOn } = await waitingOnLock(
+            lock === "order"
+              ? { kind: "order", orderId: o.orderId }
+              : { kind: "attempt", attemptRef: start.attemptRef },
+            () => call(repo, o),
+            async () => {
+              if (lock === "attempt")
+                // The call already holds the Order row lock: the Attempt lock comes second (SPEC-100 §47).
+                await expect(
+                  admin.query("SELECT 1 FROM app.orders WHERE id = $1::bigint FOR UPDATE NOWAIT", [
+                    o.orderId,
+                  ]),
+                ).rejects.toMatchObject({ code: "55P03" });
+              if (advance) await clock.setClockInstant(at60);
+            },
+          );
+          expect(waitingOn).toEqual([lock === "order" ? "orders" : "checkout_attempts"]);
+          if (advance)
+            expect(value).toEqual({
+              status: "unresolved",
+              attemptRef: start.attemptRef,
+              creationResult: "UNKNOWN",
+              converted: true,
+            });
+          else expect(value).toEqual({ status: "in_progress", attemptRef: start.attemptRef });
+          expect(rec.attempts(), "no retry: the wait ended inside lock_timeout").toBe(1);
+        });
+        const after = await checkoutState(admin, o);
+        expect(after.attempts, "never a second Attempt or key").toHaveLength(1);
+        expect(first(after.attempts).key).toBe(first(before.attempts).key);
+        if (advance) expect(first(after.attempts).result).toBe("UNKNOWN");
+        else expect(after).toEqual(before);
+        expect(after.bindings).toEqual([]);
+        expect(await auditEventCount(admin)).toBe(auditBefore);
+      }
+    }, 60000);
+  }
+
+  it("TC-REL-PAY-013-003 (c) a PENDING Attempt with a start is judged by one statement that reads clock_timestamp() after the Attempt lock (the lock statement does not read it); the other branches read it never", async () => {
+    const at59 = await shifted(admin, S, "59 seconds");
+    const pending = await pendingAtStart();
+    const created = await order();
+    const resumed = await order();
+    await insertAttempt(admin, resumed.orderId, {
+      attemptNo: 1,
+      result: "PENDING",
+      startedSecondsAgo: null,
+    });
+    const unknown = await order();
+    const startUnknown = await startAttempt(checkout(), unknown);
+    await forceAttempt(admin, startUnknown.attemptRef, { result: "UNKNOWN" });
+    const succeeded = await order();
+    const startSucceeded = await startAttempt(checkout(), succeeded);
+    await forceAttempt(admin, startSucceeded.attemptRef, { result: "SUCCEEDED", responded: true });
+
+    await controlled(at59, async (clocked) => {
+      for (const [name, o, reads, expected] of [
+        ["PENDING with a start", pending.o, 1, "in_progress"],
+        ["no Attempt yet", created, 0, "start"],
+        ["PENDING without a start", resumed, 0, "start"],
+        ["UNKNOWN", unknown, 0, "unresolved"],
+        ["SUCCEEDED without a Binding", succeeded, 0, "unresolved"],
+      ] as const) {
+        const rec = recordCheckoutCalls(clocked);
+        const result = await call(
+          createCheckoutAttemptRepository(rec.pool, { monotonicNow: rec.monotonicNow }),
+          o,
+        );
+        expect(result.status, name).toBe(expected);
+        expect(rec.count("CLOCK"), `${name}: statements that read clock_timestamp()`).toBe(reads);
+        expect(rec.count("MONO"), `${name}: the monotonic clock is read for the anchor only`).toBe(
+          1,
+        );
+        expect(rec.attempts(), name).toBe(1);
+        const labels = rec.labels();
+        expect(labels, `${name}: the lock statement does not read the clock`).not.toContain(
+          "LOCK_ATTEMPT+CLOCK",
+        );
+        expect(labels, `${name}: the Order lock statement does not read the clock`).not.toContain(
+          "LOCK_ORDER+CLOCK",
+        );
+        if (reads === 1)
+          expect(labels.indexOf("CLOCK")).toBeGreaterThan(labels.indexOf("LOCK_ATTEMPT"));
+      }
+    });
+  }, 60000);
 });
 
 // ---- TC-PAY-CHK-010-001 ----------------------------------------------------------------------------------
@@ -430,6 +770,150 @@ describe("TC-PAY-CHK-010-001 after a FAILED Attempt a new one is created only wh
       expect(before.attempts).toHaveLength(1);
     }
   }, 60000);
+
+  // The sales period is half-open (SPEC-170 §32: the start included, the end not) and is judged at the clock_timestamp()
+  // that is read once after the locks (SPEC-110 §29 step 4, plan D-12). T is far from the real clock (2031), so a
+  // judgement that reads the real clock sees every period as not begun.
+  const T = "2031-06-15 12:00:00.000000+00";
+
+  it("TC-PAY-CHK-010-001 the boundary at clock_timestamp(): a period that starts at T and one that ends one microsecond after T give new_attempt; one that starts one microsecond after T and one that ends at T give not_activatable (SALES_RULE) and write nothing", async () => {
+    const hourBefore = await shifted(admin, T, "-1 hour");
+    const hourAfter = await shifted(admin, T, "1 hour");
+    const microAfter = await shifted(admin, T, "1 microsecond");
+    const cases = [
+      { name: "starts at T", startsAt: T, endsAt: hourAfter, expected: "new_attempt" },
+      {
+        name: "ends 1 us after T",
+        startsAt: hourBefore,
+        endsAt: microAfter,
+        expected: "new_attempt",
+      },
+      {
+        name: "starts 1 us after T",
+        startsAt: microAfter,
+        endsAt: hourAfter,
+        expected: "SALES_RULE",
+      },
+      { name: "ends at T", startsAt: hourBefore, endsAt: T, expected: "SALES_RULE" },
+    ] as const;
+    for (const c of cases) {
+      const { o } = await failed();
+      await setPeriod(
+        admin,
+        { kind: "entry", id: o.offering?.id as string },
+        { startsAt: c.startsAt, endsAt: c.endsAt },
+      );
+      const before = await checkoutState(admin, o);
+      await controlled(T, async (clocked) => {
+        const rec = recordCheckoutCalls(clocked);
+        const result = await createCheckoutAttemptRepository(rec.pool, {
+          monotonicNow: rec.monotonicNow,
+        }).prepareCheckoutAttempt({ orderRef: o.orderRef, principalProfileRef: o.profile.ref });
+        if (c.expected === "new_attempt")
+          expect(expectStatus(result, "start").mode, c.name).toBe("new_attempt");
+        else expect(result, c.name).toEqual({ status: "not_activatable", reason: "SALES_RULE" });
+        expect(rec.count("CLOCK"), `${c.name}: one statement reads clock_timestamp()`).toBe(1);
+        expect(rec.labels().indexOf("CLOCK"), c.name).toBeGreaterThan(
+          rec.labels().indexOf("LOCK_ATTEMPT"),
+        );
+        expect(rec.attempts(), c.name).toBe(1);
+      });
+      const after = await checkoutState(admin, o);
+      if (c.expected === "new_attempt") expect(after.attempts, c.name).toHaveLength(2);
+      else expect(after, c.name).toEqual(before);
+    }
+  }, 120000);
+
+  it("TC-PAY-CHK-010-001 every Item is judged at one time: a mixed Order whose Entry period holds at T but whose Goods period ends at T (or the other way round) is SALES_RULE; both holding is new_attempt", async () => {
+    const hourBefore = await shifted(admin, T, "-1 hour");
+    const hourAfter = await shifted(admin, T, "1 hour");
+    const microAfter = await shifted(admin, T, "1 microsecond");
+    const cases = [
+      {
+        name: "goods ends at T",
+        entry: [hourBefore, hourAfter],
+        goods: [hourBefore, T],
+        expected: "SALES_RULE",
+      },
+      {
+        name: "entry ends at T",
+        entry: [hourBefore, T],
+        goods: [hourBefore, hourAfter],
+        expected: "SALES_RULE",
+      },
+      {
+        name: "both hold",
+        entry: [hourBefore, hourAfter],
+        goods: [hourBefore, microAfter],
+        expected: "new_attempt",
+      },
+    ] as const;
+    for (const c of cases) {
+      const { o } = await failed({ kind: "mixed" });
+      await setPeriod(
+        admin,
+        { kind: "entry", id: o.offering?.id as string },
+        { startsAt: c.entry[0], endsAt: c.entry[1] },
+      );
+      await setPeriod(
+        admin,
+        { kind: "goods", id: o.goods?.id as string },
+        { startsAt: c.goods[0], endsAt: c.goods[1] },
+      );
+      const before = await checkoutState(admin, o);
+      await controlled(T, async (clocked) => {
+        const rec = recordCheckoutCalls(clocked);
+        const result = await createCheckoutAttemptRepository(rec.pool, {
+          monotonicNow: rec.monotonicNow,
+        }).prepareCheckoutAttempt({ orderRef: o.orderRef, principalProfileRef: o.profile.ref });
+        if (c.expected === "new_attempt")
+          expect(expectStatus(result, "start").mode, c.name).toBe("new_attempt");
+        else expect(result, c.name).toEqual({ status: "not_activatable", reason: "SALES_RULE" });
+        expect(rec.count("CLOCK"), `${c.name}: one read for all Items`).toBe(1);
+      });
+      if (c.expected === "SALES_RULE")
+        expect(await checkoutState(admin, o), c.name).toEqual(before);
+    }
+  }, 120000);
+
+  it("TC-PAY-CHK-010-001 a wait for the Order lock counts: the clock is T minus one second when the call starts and T when the lock is released, and the period that ends at T is judged ended (SALES_RULE, nothing written); left at T minus one second it is new_attempt", async () => {
+    const hourBefore = await shifted(admin, T, "-1 hour");
+    const beforeT = await shifted(admin, T, "-1 second");
+    for (const advance of [true, false]) {
+      const { o } = await failed();
+      await setPeriod(
+        admin,
+        { kind: "entry", id: o.offering?.id as string },
+        { startsAt: hourBefore, endsAt: T },
+      );
+      const before = await checkoutState(admin, o);
+      const auditBefore = await auditEventCount(admin);
+      await controlled(beforeT, async (clocked, clock) => {
+        const rec = recordCheckoutCalls(clocked);
+        const repo = createCheckoutAttemptRepository(rec.pool, { monotonicNow: rec.monotonicNow });
+        const { value, waitingOn } = await waitingOnLock(
+          { kind: "order", orderId: o.orderId },
+          () =>
+            repo.prepareCheckoutAttempt({
+              orderRef: o.orderRef,
+              principalProfileRef: o.profile.ref,
+            }),
+          async () => {
+            if (advance) await clock.setClockInstant(T);
+          },
+        );
+        expect(waitingOn).toEqual(["orders"]);
+        if (advance) expect(value).toEqual({ status: "not_activatable", reason: "SALES_RULE" });
+        else expect(expectStatus(value, "start").mode).toBe("new_attempt");
+        expect(rec.attempts(), "no retry").toBe(1);
+        expect(rec.count("CLOCK")).toBe(1);
+      });
+      const after = await checkoutState(admin, o);
+      if (advance) expect(after).toEqual(before);
+      else expect(after.attempts).toHaveLength(2);
+      expect(await auditEventCount(admin)).toBe(auditBefore);
+    }
+  }, 60000);
 });
 
 // ---- TC-PAY-CHK-012-001 ----------------------------------------------------------------------------------
@@ -452,6 +936,8 @@ describe("TC-PAY-CHK-012-001 transaction A answers the Order's current state: an
       sessionId: session.sessionId,
       paymentDeadline: new Date(binding.deadlineMs).toISOString(),
       usable: true,
+      // The value is checked at a controlled clock in TC-PAY-CHK-003-003.
+      urlReturnDeadlineMs: expect.any(Number),
     });
     expect(await checkoutState(admin, o)).toEqual(before);
     expect(await readAttempts(admin, o.orderId)).toHaveLength(1);
@@ -626,6 +1112,7 @@ describe("TC-DB-PAY-003-003 transaction B saves the Payment Binding, completes t
       status: "bound",
       orderRef: o.orderRef,
       paymentDeadline: new Date(binding.deadlineMs).toISOString(),
+      urlReturnDeadlineMs: expect.any(Number),
     });
 
     const attempt = first(await readAttempts(admin, o.orderId));
@@ -683,6 +1170,7 @@ describe("TC-DB-PAY-003-003 transaction B saves the Payment Binding, completes t
       status: "already_bound",
       orderRef: o.orderRef,
       paymentDeadline: bound.paymentDeadline,
+      urlReturnDeadlineMs: expect.any(Number),
     });
     expect(await checkoutState(admin, o)).toEqual(before);
 
@@ -905,6 +1393,282 @@ describe("TC-PAY-CHK-003-001 transaction B re-verifies the Session's expiry and 
       ),
       "bound",
     );
+  }, 60000);
+});
+
+// ---- TC-PAY-CHK-003-002 and TC-PAY-CHK-003-003 -----------------------------------------------------------
+
+// Transaction B judges the Payment Deadline with bind_now: clock_timestamp() read once, in a statement of its own, after
+// the Order and Attempt locks and just before the Binding is written (SPEC-110 §29 step 9, SPEC-070 §11, SPEC-100 §32).
+// The Attempt's request start is S (2031) and the Session is created one second later, so the Payment Deadline D is
+// S + 1801 seconds; the controlled clock is placed around D. A judgement that reads the real clock (2026) finds D far
+// ahead and binds in every case below.
+async function pinnedForBind() {
+  const o = await order();
+  const start = await startAttempt(checkout(), o);
+  await pinAttemptStart(admin, start.attemptRef, S);
+  const session = await sessionFor(admin, o, start, {
+    createdAt: S_SEC + 1,
+    expiresAt: S_SEC + LIFETIME_SECONDS + MARGIN_SECONDS,
+  });
+  const deadline = await shifted(admin, S, `${1 + LIFETIME_SECONDS} seconds`);
+  return { o, start, session, deadline };
+}
+
+describe("TC-PAY-CHK-003-002 transaction B judges the Payment Deadline at bind_now, the clock_timestamp() read after the locks: the deadline itself is passed, and a wait for a lock counts (PAY-CHK-003, SPEC-070 §11, SPEC-110 §29 step 9, SPEC-100 §32, DB-TXN-003, TST-CON-001)", () => {
+  it("TC-PAY-CHK-003-002 (a) at the deadline D exactly, and one microsecond after it, the call is not_bound (DEADLINE_PASSED, the Attempt UNKNOWN, no Binding, the Order PREPARED and unchanged); one microsecond before D it binds", async () => {
+    for (const c of [
+      { at: "0 seconds", expected: "DEADLINE_PASSED" },
+      { at: "1 microsecond", expected: "DEADLINE_PASSED" },
+      { at: "-1 microsecond", expected: "bound" },
+    ] as const) {
+      const { o, start, session, deadline } = await pinnedForBind();
+      const at = await shifted(admin, deadline, c.at);
+      const before = await checkoutState(admin, o);
+      const auditBefore = await auditEventCount(admin);
+      await controlled(at, async (clocked) => {
+        const result = await createCheckoutAttemptRepository(clocked).bindCheckoutAndAwaitPayment(
+          bindInput(o, start, session),
+        );
+        if (c.expected === "bound") expect(result.status, c.at).toBe("bound");
+        else
+          expect(result, c.at).toEqual({
+            status: "not_bound",
+            reason: "DEADLINE_PASSED",
+            attemptMarkedUnknown: true,
+          });
+      });
+      const after = await checkoutState(admin, o);
+      if (c.expected === "DEADLINE_PASSED") {
+        expect(after.bindings, c.at).toEqual([]);
+        expect(after.order, `${c.at}: the Order is not touched (updated_at included)`).toEqual(
+          before.order,
+        );
+        expect(after.order.state).toBe("PREPARED");
+        expect(first(after.attempts)).toMatchObject({
+          result: "UNKNOWN",
+          errorCode: "DEADLINE_PASSED",
+          key: first(before.attempts).key,
+        });
+      } else {
+        expect(after.bindings, c.at).toHaveLength(1);
+        expect(after.order.state).toBe("AWAITING_PAYMENT");
+      }
+      expect(await auditEventCount(admin)).toBe(auditBefore);
+    }
+  }, 120000);
+
+  for (const lateBy of ["0 seconds", "1 second"] as const) {
+    it(`TC-PAY-CHK-003-002 (b) the transaction starts one second before the deadline and waits for the Order lock; the clock is ${lateBy === "0 seconds" ? "at the deadline" : "one second past the deadline"} when the lock is released: DEADLINE_PASSED; left one second before the deadline it binds`, async () => {
+      for (const advance of [true, false]) {
+        const { o, start, session, deadline } = await pinnedForBind();
+        const startClock = await shifted(admin, deadline, "-1 second");
+        const lateClock = await shifted(admin, deadline, lateBy);
+        const before = await checkoutState(admin, o);
+        const auditBefore = await auditEventCount(admin);
+        await controlled(startClock, async (clocked, clock) => {
+          const rec = recordCheckoutCalls(clocked);
+          const repo = createCheckoutAttemptRepository(rec.pool, {
+            monotonicNow: rec.monotonicNow,
+          });
+          const { value, waitingOn } = await waitingOnLock(
+            { kind: "order", orderId: o.orderId },
+            () => repo.bindCheckoutAndAwaitPayment(bindInput(o, start, session)),
+            async () => {
+              if (advance) await clock.setClockInstant(lateClock);
+            },
+          );
+          expect(waitingOn).toEqual(["orders"]);
+          if (advance)
+            expect(value).toEqual({
+              status: "not_bound",
+              reason: "DEADLINE_PASSED",
+              attemptMarkedUnknown: true,
+            });
+          else expect(value.status).toBe("bound");
+          expect(rec.attempts(), "no retry: the wait ended inside lock_timeout").toBe(1);
+        });
+        const after = await checkoutState(admin, o);
+        if (advance) {
+          expect(after.bindings).toEqual([]);
+          expect(after.order).toEqual(before.order);
+          expect(first(after.attempts)).toMatchObject({
+            result: "UNKNOWN",
+            errorCode: "DEADLINE_PASSED",
+          });
+        } else {
+          expect(after.bindings).toHaveLength(1);
+          expect(after.order.state).toBe("AWAITING_PAYMENT");
+        }
+        expect(await auditEventCount(admin)).toBe(auditBefore);
+      }
+    }, 120000);
+  }
+});
+
+describe("TC-PAY-CHK-003-003 the answers that lead to a Checkout URL carry the deadline of the return on the monotonic clock, read just before the statement that reads clock_timestamp() (PAY-CHK-003, PAY-CHK-012, REL-PAY-006, SPEC-110 §29 steps 3, 9 and 12, SPEC-070 §11)", () => {
+  const M = 7_000_000;
+  const monotonicTrace = (clocked: Pool, monotonicValues: number[], options = {}) => {
+    const rec = recordCheckoutCalls(clocked, { monotonicValues, ...options });
+    const repo = createCheckoutAttemptRepository(rec.pool, { monotonicNow: rec.monotonicNow });
+    return { rec, repo };
+  };
+  const BIND_CORE = [
+    "LOCK_ORDER",
+    "LOCK_ATTEMPT",
+    "MONO",
+    "CLOCK",
+    "INSERT_BINDING",
+    "UPDATE_ATTEMPT",
+    "UPDATE_ORDER",
+  ];
+  const coreOf = (labels: string[], keep: string[]) =>
+    labels.filter((label) => keep.includes(label));
+  const directlyBeforeClock = (labels: string[]) => {
+    const mono = labels.lastIndexOf("MONO");
+    return mono >= 0 && labels[mono + 1] === "CLOCK";
+  };
+
+  it("TC-PAY-CHK-003-003 bound: the clock is read once per attempt, between the locks and the writes, directly before the statement that reads clock_timestamp(); urlReturnDeadlineMs = the value read + the time left (cut to the millisecond)", async () => {
+    for (const c of [
+      { at: "-2.5 seconds", extra: 2500 },
+      { at: "-1 microsecond", extra: 0 },
+    ]) {
+      const { o, start, session, deadline } = await pinnedForBind();
+      const at = await shifted(admin, deadline, c.at);
+      await controlled(at, async (clocked) => {
+        const { rec, repo } = monotonicTrace(clocked, [M]);
+        const result = expectStatus(
+          await repo.bindCheckoutAndAwaitPayment(bindInput(o, start, session)),
+          "bound",
+        );
+        expect(result.urlReturnDeadlineMs, c.at).toBe(M + c.extra);
+        expect(rec.monotonicReads).toEqual([M]);
+        expect(rec.count("CLOCK"), "one statement reads clock_timestamp()").toBe(1);
+        expect(coreOf(rec.labels(), BIND_CORE)).toEqual(BIND_CORE);
+        expect(directlyBeforeClock(rec.labels())).toBe(true);
+      });
+    }
+  }, 60000);
+
+  it("TC-PAY-CHK-003-003 bound after a retry (40001 on the statement that reads the clock): the second attempt reads the clock again and the deadline is computed from the second pair, not the first", async () => {
+    const { o, start, session, deadline } = await pinnedForBind();
+    const at = await shifted(admin, deadline, "-2.5 seconds");
+    await controlled(at, async (clocked) => {
+      const { rec, repo } = monotonicTrace(clocked, [M, M + 20_000], {
+        failOnce: { when: (label: string) => label === "CLOCK", code: "40001" },
+      });
+      const result = expectStatus(
+        await repo.bindCheckoutAndAwaitPayment(bindInput(o, start, session)),
+        "bound",
+      );
+      expect(rec.attempts()).toBe(2);
+      expect(rec.monotonicReads).toEqual([M, M + 20_000]);
+      expect(result.urlReturnDeadlineMs).toBe(M + 20_000 + 2500);
+    });
+  }, 30000);
+
+  it("TC-PAY-CHK-003-003 already_bound: the clock is read after both locks and directly before one statement that reads clock_timestamp(); nothing is written; once the deadline has passed it is still already_bound, with a deadline that is not ahead of the read", async () => {
+    const { o, start, session, deadline } = await pinnedForBind();
+    const early = await shifted(admin, deadline, "-2.5 seconds");
+    const late = await shifted(admin, deadline, "1 second");
+    await controlled(early, async (clocked, clock) => {
+      expectStatus(
+        await createCheckoutAttemptRepository(clocked).bindCheckoutAndAwaitPayment(
+          bindInput(o, start, session),
+        ),
+        "bound",
+      );
+      const committed = await checkoutState(admin, o);
+      for (const [instant, expected] of [
+        [early, M + 2500],
+        [late, M - 1000],
+      ] as const) {
+        await clock.setClockInstant(instant);
+        const { rec, repo } = monotonicTrace(clocked, [M]);
+        const result = await repo.bindCheckoutAndAwaitPayment(bindInput(o, start, session));
+        expect(result.status, instant).toBe("already_bound");
+        expect((result as { urlReturnDeadlineMs: number }).urlReturnDeadlineMs, instant).toBe(
+          expected,
+        );
+        expect(coreOf(rec.labels(), [...BIND_CORE, "MONO"])).toEqual([
+          "LOCK_ORDER",
+          "LOCK_ATTEMPT",
+          "MONO",
+          "CLOCK",
+        ]);
+        expect(directlyBeforeClock(rec.labels())).toBe(true);
+        expect(rec.count("MONO")).toBe(1);
+        expect(rec.count("CLOCK")).toBe(1);
+        expect(await checkoutState(admin, o), `${instant}: nothing is written`).toEqual(committed);
+      }
+    });
+  }, 60000);
+
+  it("TC-PAY-CHK-003-003 active: the clock is read before BEGIN (the anchor) and once after the Order lock, directly before the statement that reads clock_timestamp(); usable is false at the deadline itself; the deadline of the return follows the second read; nothing is written", async () => {
+    const { o, start, session, deadline } = await pinnedForBind();
+    const early = await shifted(admin, deadline, "-2.5 seconds");
+    const atDeadline = deadline;
+    const late = await shifted(admin, deadline, "1 second");
+    await controlled(early, async (clocked, clock) => {
+      expectStatus(
+        await createCheckoutAttemptRepository(clocked).bindCheckoutAndAwaitPayment(
+          bindInput(o, start, session),
+        ),
+        "bound",
+      );
+      const committed = await checkoutState(admin, o);
+      const binding = first(committed.bindings);
+      for (const [instant, usable, extra] of [
+        [early, true, 2500],
+        [atDeadline, false, 0],
+        [late, false, -1000],
+      ] as const) {
+        await clock.setClockInstant(instant);
+        const { rec, repo } = monotonicTrace(clocked, [M, M + 50_000]);
+        const result = expectStatus(
+          await repo.prepareCheckoutAttempt({
+            orderRef: o.orderRef,
+            principalProfileRef: o.profile.ref,
+          }),
+          "active",
+        );
+        expect(result.usable, instant).toBe(usable);
+        expect(result.urlReturnDeadlineMs, instant).toBe(M + 50_000 + extra);
+        expect(result.paymentDeadline).toBe(new Date(binding.deadlineMs).toISOString());
+        expect(rec.monotonicReads).toEqual([M, M + 50_000]);
+        const labels = rec.labels();
+        expect(coreOf(labels, ["MONO", "LOCK_ORDER", "CLOCK"])).toEqual([
+          "MONO",
+          "LOCK_ORDER",
+          "MONO",
+          "CLOCK",
+        ]);
+        expect(labels.indexOf("MONO")).toBeLessThan(labels.indexOf("BEGIN"));
+        expect(directlyBeforeClock(labels)).toBe(true);
+        expect(rec.count("CLOCK")).toBe(1);
+        expect(await checkoutState(admin, o), `${instant}: nothing is written`).toEqual(committed);
+      }
+    });
+  }, 60000);
+
+  it("TC-PAY-CHK-003-003 a refusal that is decided before the clock is needed (an expires_at that is not the one sent, an amount that is not the Order's) reads neither the monotonic clock nor clock_timestamp()", async () => {
+    for (const override of [
+      { expiresAt: S_SEC + LIFETIME_SECONDS + MARGIN_SECONDS + 1 },
+      { amountTotal: 1 },
+    ]) {
+      const { o, start, session, deadline } = await pinnedForBind();
+      const at = await shifted(admin, deadline, "-2.5 seconds");
+      await controlled(at, async (clocked) => {
+        const { rec, repo } = monotonicTrace(clocked, [M]);
+        const result = await repo.bindCheckoutAndAwaitPayment(
+          bindInput(o, start, { ...session, ...override }),
+        );
+        expect(result.status).toBe("not_bound");
+        expect(rec.count("MONO")).toBe(0);
+        expect(rec.count("CLOCK")).toBe(0);
+      });
+    }
   }, 60000);
 });
 
@@ -1135,6 +1899,101 @@ describe("TC-DB-IDM-002-003 the API-CHK-001 replay record is written in transact
     expect(await readAttempts(admin, o.orderId)).toHaveLength(1);
     expect(await recordsOf(admin, o.profile.id)).toEqual([]);
   }, 30000);
+
+  // SPEC-110 §29 step 4 and SPEC-170 §50 item 6 (API-IDM-004, API-IDM-006): a PENDING Attempt older than 60 seconds is turned
+  // into UNKNOWN in transaction A. The record of the request is written only for the call that wrote the conversion and
+  // is never changed by a replay; another request digest on the same key is reused and converts nothing.
+  it("TC-DB-IDM-002-003 a PENDING Attempt older than 60 seconds: the first call with a new key writes the conversion and one ORDER record (recordWritten true); another new key finds UNKNOWN and writes nothing; the same key and digest replays and leaves the one record as it is", async () => {
+    const o = await order();
+    const start = await startAttempt(checkout(), o);
+    await forceAttempt(admin, start.attemptRef, { startedSecondsAgo: 65 });
+    const k2 = checkoutIdempotency("stale-k2");
+    const k3 = checkoutIdempotency("stale-k3");
+
+    expect(await prepare(o, { idempotency: k2 })).toEqual({
+      status: "unresolved",
+      attemptRef: start.attemptRef,
+      creationResult: "UNKNOWN",
+      converted: true,
+      recordWritten: true,
+    });
+    expect(first((await checkoutState(admin, o)).attempts).result).toBe("UNKNOWN");
+    expect(await recordsOf(admin, o.profile.id)).toEqual([
+      { operationId: "API-CHK-001", type: "ORDER", refs: [o.orderRef] },
+    ]);
+    const recordRows = await recordRowsOf(admin, o.profile.id);
+    const settledState = await checkoutState(admin, o);
+
+    expect(await prepare(o, { idempotency: k3 })).toEqual({
+      status: "unresolved",
+      attemptRef: start.attemptRef,
+      creationResult: "UNKNOWN",
+      converted: false,
+      recordWritten: false,
+    });
+    expect(await prepare(o, { idempotency: k2 })).toEqual({
+      status: "unresolved",
+      attemptRef: start.attemptRef,
+      creationResult: "UNKNOWN",
+      converted: false,
+      recordWritten: false,
+    });
+    expect(await recordRowsOf(admin, o.profile.id), "K3 left no record, K2's is unchanged").toEqual(
+      recordRows,
+    );
+    expect(await checkoutState(admin, o)).toEqual(settledState);
+    expect(settledState.attempts).toHaveLength(1);
+  }, 60000);
+
+  it("TC-DB-IDM-002-003 an Order that is not activatable leaves no record even with a new key", async () => {
+    const released = await order();
+    await releaseAllocations(admin, released);
+    expect(
+      await prepare(released, { idempotency: checkoutIdempotency("released-new-key") }),
+    ).toEqual({ status: "not_activatable", reason: "RESOURCES_NOT_HELD", recordWritten: false });
+    expect(await recordsOf(admin, released.profile.id)).toEqual([]);
+    expect(await readAttempts(admin, released.orderId)).toEqual([]);
+  }, 30000);
+
+  it("TC-DB-IDM-002-003 the key of a start, sent again after the request is older than 60 seconds: another request digest is reused and converts nothing; the same digest is a replay that converts and leaves the record exactly as it was", async () => {
+    const o = await order();
+    const started = expectStatus(
+      await prepare(o, { idempotency: checkoutIdempotency("k1", "d1") }),
+      "start",
+    );
+    expect(started.recordWritten).toBe(true);
+    await forceAttempt(admin, started.attemptRef, { startedSecondsAgo: 65 });
+    const recordRows = await recordRowsOf(admin, o.profile.id);
+    expect(recordRows).toHaveLength(1);
+    const pending = await checkoutState(admin, o);
+    expect(first(pending.attempts).result).toBe("PENDING");
+
+    expect(await prepare(o, { idempotency: checkoutIdempotency("k1", "d2") })).toEqual({
+      status: "reused",
+    });
+    expect(await checkoutState(admin, o), "reused: no conversion, updated_at included").toEqual(
+      pending,
+    );
+    expect(await recordRowsOf(admin, o.profile.id)).toEqual(recordRows);
+
+    expect(await prepare(o, { idempotency: checkoutIdempotency("k1", "d1") })).toEqual({
+      status: "unresolved",
+      attemptRef: started.attemptRef,
+      creationResult: "UNKNOWN",
+      converted: true,
+      recordWritten: false,
+    });
+    const converted = await checkoutState(admin, o);
+    expect(converted.attempts).toHaveLength(1);
+    expect(first(converted.attempts)).toMatchObject({
+      result: "UNKNOWN",
+      key: first(pending.attempts).key,
+    });
+    expect(
+      await recordRowsOf(admin, o.profile.id),
+      "the record: digests, result and created_at",
+    ).toEqual(recordRows);
+  }, 60000);
 });
 
 // ---- TC-PAY-SEC-005-001 ----------------------------------------------------------------------------------
@@ -1191,10 +2050,16 @@ describe("TC-PAY-SEC-005-001 what the repository returns holds no Checkout URL a
     const idKey = /^id$|[a-z]Id$/;
     for (const [name, answer] of Object.entries(answers)) {
       const keys = keysOf(answer);
+      // urlReturnDeadlineMs is a number on the monotonic clock (not a URL): it is the only key that may say "url".
       expect(
-        keys.filter((key) => /url/i.test(key)),
+        keys.filter((key) => /url/i.test(key) && key !== "urlReturnDeadlineMs"),
         `${name}: no URL key`,
       ).toEqual([]);
+      for (const deadline of ["providerCallDeadlineMs", "urlReturnDeadlineMs"] as const) {
+        const carried = (answer as Record<string, unknown>)[deadline];
+        if (carried !== undefined)
+          expect(Number.isFinite(carried), `${name}: ${deadline} is a finite number`).toBe(true);
+      }
       expect(
         keys.filter((key) => idKey.test(key) && key !== "sessionId"),
         `${name}: no internal id key`,
@@ -1210,6 +2075,16 @@ describe("TC-PAY-SEC-005-001 what the repository returns holds no Checkout URL a
         ).toEqual([]);
       if (name !== "active") expect(keys, `${name}: no sessionId key`).not.toContain("sessionId");
     }
+    for (const [name, deadline] of [
+      ["start", "providerCallDeadlineMs"],
+      ["bound", "urlReturnDeadlineMs"],
+      ["already_bound", "urlReturnDeadlineMs"],
+      ["active", "urlReturnDeadlineMs"],
+    ] as const)
+      expect(
+        typeof (answers[name] as Record<string, unknown>)[deadline],
+        `${name}: ${deadline}`,
+      ).toBe("number");
     expect(keysOf(answers.active)).toContain("sessionId");
     expect((answers.active as { sessionId: string }).sessionId).toBe(session.sessionId);
   }, 60000);
@@ -1219,7 +2094,8 @@ describe("TC-PAY-SEC-005-001 what the repository returns holds no Checkout URL a
 
 describe("TC-DEV-DB-010-001 the repository does not call the provider: no Stripe port, no provider or network import, no Stripe dependency (DEV-DB-010, DEV-PAY-001, plan implementation boundary)", () => {
   it("TC-DEV-DB-010-001 the factory takes only the pool, offers exactly the three operations, and the source and package import nothing of providers, Stripe or the network", async () => {
-    expect(createCheckoutAttemptRepository.length).toBe(1);
+    // The pool, and an optional dependency object that holds the monotonic clock only (plan D-9; never a provider port).
+    expect(createCheckoutAttemptRepository.length).toBeLessThanOrEqual(2);
     expect(Object.keys(createCheckoutAttemptRepository(pool)).sort()).toEqual([
       "bindCheckoutAndAwaitPayment",
       "prepareCheckoutAttempt",

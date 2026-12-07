@@ -401,6 +401,53 @@ export async function movePeriod(
   );
 }
 
+/** Puts the sales period to exact instants (timestamptz literals), for a boundary at a controlled clock. */
+export async function setPeriod(
+  admin: Client,
+  target: SaleTarget,
+  period: { startsAt: string; endsAt: string },
+): Promise<void> {
+  await admin.query(
+    `UPDATE ${saleTable(target)} SET sales_starts_at = $2::timestamptz, sales_ends_at = $3::timestamptz
+      WHERE id = $1::bigint`,
+    [target.id, period.startsAt, period.endsAt],
+  );
+}
+
+/** `base` moved by an interval literal such as '1 microsecond' or '-2.5 seconds', as a UTC timestamptz literal with microseconds. */
+export async function shifted(admin: Client, base: string, interval: string): Promise<string> {
+  return (
+    await admin.query(
+      `SELECT to_char(($1::timestamptz + $2::interval) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"+00"') AS at`,
+      [base, interval],
+    )
+  ).rows[0].at as string;
+}
+
+/** Puts an Attempt's request start at an exact instant (a timestamptz literal), at a distance from a controlled clock. */
+export async function pinAttemptStart(
+  admin: Client,
+  attemptRef: string,
+  instant: string,
+): Promise<void> {
+  const done = await admin.query(
+    "UPDATE app.checkout_attempts SET provider_request_started_at = $2::timestamptz WHERE public_ref = $1::uuid",
+    [attemptRef, instant],
+  );
+  if (done.rowCount !== 1) throw new Error("the Attempt to pin was not found");
+}
+
+/** Every column of the API-CHK-001 records of a Profile, to show that a record did not change at all. */
+export async function recordRowsOf(admin: Client, profileId: string): Promise<unknown[]> {
+  return (
+    await admin.query(
+      `SELECT to_jsonb(r) AS row FROM app.idempotency_records r
+        WHERE principal_profile_id = $1::bigint AND operation_id = 'API-CHK-001' ORDER BY id`,
+      [profileId],
+    )
+  ).rows.map((row) => row.row as unknown);
+}
+
 // ---- driving the repository -----------------------------------------------------------------------------
 
 type Prepared = Awaited<ReturnType<CheckoutRepository["prepareCheckoutAttempt"]>>;
