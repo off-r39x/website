@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-070
 title: Order and Payment Specification
-version: 2.1.0
+version: 2.2.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -93,7 +93,7 @@ related_specs:
 | Payment Binding | Order / Checkout Attempt / Stripe Checkout Session / Stripe Payment object間のServer-sideで永続化された論理関連 |
 | Webhook Receipt | Stripe Event ID、受信・署名検証・処理結果を重複判定可能に追跡する論理記録 |
 | Business Cause | 同じDomain effectを最大1回だけ発生させる原因。Checkout生成、Payment success、Refund request等で個別に定義する |
-| Payment Deadline | 当該Checkoutで新規支払を受け付けてよい期限 |
+| Payment Deadline | 当該Checkoutの支払期限。Stripe上のSession作成時刻 + 30分（§11）。Customerへ示す期限であり、Checkout activationの時間条件と失効の照合の基準とする。StripeはこのあともSessionの `expires_at` まで支払を受け付け（DBとStripeの時計が一致していれば最大で約60秒後。Stripeの時計がDBより遅れていればその分さらに後になり、§11 の条件はこの差の上限を定めない）、その間にSessionが支払済みで完了した支払も期限内の支払とする（`PAY-CHK-007`） |
 | Refund Record | Orderの支払済みPaymentに対する金融上のRefund要求とProvider結果を追跡するPayment-side record |
 | Financial Refund | Stripe上で支払金額を顧客へ返金する金融処理。Ticket / Reservation / Goods取消そのものではない |
 | Consistency Failure | Stripeの権威ある状態とBusiness DatabaseのOrder / Allocation / Hold / Entitlementが安全に自動一致しない状態 |
@@ -208,17 +208,21 @@ Checkout SessionとOrderのcorrelationはServer-sideで次を満たす。
 
 ## 11. Checkout Session lifetime
 
-本仕様のCheckout Session lifetimeは**作成成功時点から30分**とする。
+本仕様のPayment Deadlineは**Checkout Sessionの作成成功時点から30分**とする（`UCR-070-001`）。
 
-- Stripe Sessionの `expires_at` は作成時点から30分後に設定する。
-- Payment Deadlineも同じ時刻を基準とする。
+- Stripeへ送るSessionの `expires_at` は、Checkout Attemptの `provider_request_started_at`（`SPEC-100` §20。秒未満を切り捨てる）に30分と余裕60秒を足した時刻とする。同じAttemptの同じStripe idempotency keyによる再送（`PAY-CHK-008`）と照合でも、同じ値を送る。Sessionの作成時刻はStripeが決め、同じkeyの再送ではparamsを変えられないため、作成時点 + 30分ちょうどを事前に指定しない。
+- Payment Deadlineは、Stripeが返したSessionの作成時刻（`created`）+ 30分とする（`SPEC-100` §21 の `checkout_session_created_at` と `payment_deadline_at`）。
+- Payment Bindingを保存しOrderを `AWAITING_PAYMENT` へ進めるtransaction（`SPEC-110` §29 手順8〜11）は、Stripeが返した `expires_at` が送った値と一致すること、`created` + 30分が `expires_at` 以下であること、Payment DeadlineがDBの現在時刻より後であることを確かめる。DBの現在時刻は、lockを取得した後、状態遷移の直前に読む（transactionの開始時刻を使わない。`SPEC-110` §29 手順9）。いずれかが成立しない場合、そのSessionをActive CheckoutとしてCustomerへ提示せず、Orderを `AWAITING_PAYMENT` へ進めない（`PAY-CHK-003`）。
+- 上の確認がcommit前に成立してOrderを `AWAITING_PAYMENT` へ進めた後、Checkout URLを返す直前にPayment Deadlineを過ぎていた場合（commitの前後の停止など）は、URLを返さず `409 STATE_CONFLICT` とする。既存のActive CheckoutのURLを再利用する場合も、返す直前に同じ確認を行う。このときcommit済みのPayment BindingとOrder `AWAITING_PAYMENT` は変えず、失効と解放は `SPEC-150` §42 の照合に任せる（`SPEC-110` §29 手順3・12）。
+- このため、Stripe上のSessionの失効（`expires_at`）はPayment Deadlineと同じか、それより後になる。
+- 起点から60秒を過ぎた後の同じkeyの再送（`SPEC-150` §21.2 のsame-key result recovery）は、そのkeyの保存済みの結果がなければ、送る `expires_at` が作成時点から30分未満になるため、下記のminimum expiry制約によりStripeに拒否される。この拒否は、そのkeyでSessionが作られていないことの確定に使わない（以前の呼出しで作られていても、保存済みの結果が検証より先に返ることをStripeの公開の契約は保証していない）。扱いは `SPEC-150` §21.2 による。
 - Stripe側のminimum expiry制約が変更され、30分を設定できなくなった場合は本仕様のPayment semanticsへ影響するため、単なる実装変更として吸収せずSPEC-070の変更対象とする。
 - Karaoke Checkoutを開始する時点で、対応Karaoke Holdは少なくともPayment Deadlineまで支払権利を保持可能でなければならない。Holdの具体時間は `SPEC-090` が定義する。
 - Entry / Goods AllocationもPayment Deadlineまで正規のPayment attemptを支えられる有効性を持たなければならない。
 
 **PAY-CHK-006:** Checkout開始時点でAllocation / Holdの残存有効時間がPayment Deadlineまで届かない場合、そのOrderを `AWAITING_PAYMENT` へ進めてはならない。
 
-**PAY-CHK-007:** Webhook到着時刻がPayment Deadline後であっても、Stripe上で支払がDeadline前に正規完了したことを検証できる場合は「Webhookが遅れた」ことだけを理由に失敗へ変換しない。ただし、対象Allocation / Holdが上流Domain Rule上すでに別取引へ再利用されている等、安全に権利確定できない場合は通常確定せずRecoveryへ送る。
+**PAY-CHK-007:** Stripe上の当該Checkout Sessionが支払済みで完了した（Sessionの `status` が `complete`、`payment_status` が `paid`。§19 の検証項目を満たす）支払を、**期限内の支払**とする。Stripeは `expires_at` に達したSessionを `expired` とし、`expired` のSessionを `complete` にしない（`complete` と `expired` はどちらもSessionの終端の状態）。本仕様のCheckoutはcard paymentだけであり（§2）、StripeはSessionの支払が成功してからSessionを `complete`・`paid` にする。このため、支払の成功はSessionの完了の時点までに起きており、Sessionの完了は `expires_at` より前に限られる。後になりうるのはWebhookの到着や本システムが照合する時刻だけである。期限内かどうかはPayment AuthorityとしてのSessionの状態で判定し、Webhookの到着や照合の時刻を `expires_at` やPayment Deadlineと比べない。Payment Deadlineの後に完了したSessionの支払も期限内の支払である（`UCR-070-001`）。当該Sessionが支払済みで完了していない成功Payment（Sessionが `expired` など）は期限内の支払ではない（`PAY-CFM-009`）。Webhook到着時刻がPayment Deadline後であっても、Stripe上でSessionが支払済みで完了したことを検証できる場合は「Webhookが遅れた」ことだけを理由に失敗へ変換しない。ただし、対象Allocation / Holdが上流Domain Rule上すでに別取引へ再利用されている等、安全に権利確定できない場合は通常確定せずRecoveryへ送る。
 
 ## 12. Checkout Session生成retry
 
@@ -231,6 +235,8 @@ Checkout生成のBusiness Causeは **`(Order, Checkout Attempt)`** とする。
 **PAY-CHK-009:** Session生成結果が不明なまま別idempotency keyで2つ目のSessionを作ってはならない。まず同一Attemptの再送により既存Stripe結果を回復する。
 
 **PAY-CHK-010:** 同一AttemptのStripe結果が「Sessionは作成されていない / 再利用不能」と安全に確定でき、Orderが `PREPARED`、Allocation / Holdが有効、販売Rule再評価も成立する場合だけ、新しいCheckout Attemptを同一Orderへ作成してよい。
+
+「販売Rule再評価」は、当該Orderの各Order Itemの販売対象（Entry Ticket Offering、Goods）について、新しいCheckout Attemptを作るtransactionの判定時刻における販売期間（開始以後かつ終了前。half-open。`BR-SAL-003`）と販売制御（Sale Controlが `ENABLED`）だけを評価する。capacity・在庫・Purchase Limitは、当該OrderのAllocationが既に確保しているので評価しない（`BR-SAL-007`）。不成立なら新しいAttemptを作らず、Orderは `PREPARED` のままとする（取消・失効は既存の経路が扱う。§27・§28）。Order Item Snapshotの価格・数量・通貨は変えない（`PAY-ORD-008`）（`UCR-070-002`）。
 
 **PAY-CHK-011:** 1 Orderについて同時にCustomerが支払可能なActive Checkoutは最大1つとする。
 
@@ -424,7 +430,7 @@ Payment successのBusiness Causeは **`(Order, authoritative Stripe payment resu
 `KARAOKE_PURCHASE` のBusiness Confirmationでは、少なくとも以下を一貫して成立させる。
 
 1. Orderに対応するKaraoke Holdが同じCustomer / Slotへ属する
-2. 支払がHold / Payment Deadlineの有効条件を満たす
+2. 支払が期限内の支払（`PAY-CHK-007`）であり、Holdの有効条件を満たす
 3. SlotがそのHoldに対応する `HELD`
 4. Hold `ACTIVE -> COMMITTED`
 5. Slot `HELD -> SOLD`
@@ -435,7 +441,7 @@ Payment successのBusiness Causeは **`(Order, authoritative Stripe payment resu
 
 **PAY-CFM-008:** Holdが期限切れ、解放済み、またはSlotが別Customerへ再販売済みの場合、Payment successだけを根拠にSlotを奪い返したり2件目のReservationを作成してはならない。
 
-**PAY-CFM-009:** Deadline後の遅延Payment success、Hold / Slot不整合、二重販売危険がある場合、Orderが `AWAITING_PAYMENT` なら `REVIEW_REQUIRED`、既にTerminalならConsistency Review Caseとし、通常成功を表示しない。
+**PAY-CFM-009:** 期限内の支払に当たらない（当該Checkout Sessionが支払済みで完了していない。`PAY-CHK-007`）Payment success、Hold / Slot不整合、二重販売危険がある場合、Orderが `AWAITING_PAYMENT` なら `REVIEW_REQUIRED`、既にTerminalならConsistency Review Caseとし、通常成功を表示しない。
 
 具体的なHold時間・Slot cancellation / resale ruleは `SPEC-090`、Recovery手順は `SPEC-150` が定義する。
 
@@ -478,7 +484,7 @@ Payment successのBusiness Causeは **`(Order, authoritative Stripe payment resu
 | 個別card attempt failureだがSessionは再試行可能 | `AWAITING_PAYMENT` 維持 |
 | 支払不成立が権威的かつ最終的に確定 | `PAYMENT_FAILED` |
 | Customerが支払前に明示cancelし、Stripe側支払可能性も停止確認済み | `CANCELED` |
-| Checkout / Payment Deadline経過、未支払確認済み | `EXPIRED` |
+| Checkout / Payment Deadline経過、未支払かつSessionから今後支払が成立しないことを確認済み（`PAY-FLR-003`） | `EXPIRED` |
 | Webhook反映待ち | `AWAITING_PAYMENT` |
 | Stripe successだが内部必須更新不可 | `REVIEW_REQUIRED` またはConsistency Review Case |
 | Stripe/Auth一時障害で安全に最終判断不能 | 現在stateを保持、必要に応じ `REVIEW_REQUIRED` |
@@ -507,7 +513,7 @@ Entry・Goods・複合Orderの取消のHTTP応答（`PREPARED` でCheckout Attem
 
 ## 28. Expiration
 
-**PAY-FLR-003:** Payment Deadline到達時、Stripe Session / PaymentをServer-sideで照合し、成功Paymentがないことを確認してからOrderを `EXPIRED` とする。
+**PAY-FLR-003:** Payment Deadline到達後、Stripe Session / PaymentをServer-sideで照合し、成功Paymentがなく、かつ当該Sessionから今後支払が成立しないこと（Sessionが失効済みであること、またはProviderの操作で支払可能性を終了させたことをStripeで確認できた）を確かめてからOrderを `EXPIRED` とする。Payment Deadlineの後もSessionの `expires_at` までは期限内の支払が成立しうるため（`PAY-CHK-007`）、成功Paymentがないことだけを根拠に `EXPIRED` としない。確かめられない間はOrderを `AWAITING_PAYMENT` のまま保ち、`PAY-FLR-004` の解放を行わない（`SPEC-150` `REL-PAY-008`、`UCR-070-001`）。
 
 **PAY-FLR-004:** `EXPIRED` 成立と同じBusiness operationで、Entry / Goods Allocationを `RELEASED`、当該Orderの `PENDING_PAYMENT` のGoods Order Itemを `CANCELED`（`SPEC-030` §16.3）、Karaoke Holdを `EXPIRED` または上流Ruleに従う解放状態へ進める。
 
@@ -924,6 +930,36 @@ CSRF / CORS / CSP / rate limit / secret rotation / key management等の詳細は
 
 ## 55. 上流仕様変更要求
 
-本書が起票した上流仕様変更要求はない。`SPEC-030` `UCR-030-003`（支払前に終端したOrderのGoods Order Itemを `CANCELED` にする）を、本改訂（v2.1.0）で §27の5、`PAY-FLR-004`、`PAY-FLR-008` へ反映した。要求・理由・検討した別案は `SPEC-030` §28 に記録した。§27に、取消のHTTP応答が `SPEC-110` `API-ORD-002`（`UCR-110-020`）にあることを参照として加えた。
+本書が起票した上流仕様変更要求は次の2件である。どちらもプロジェクト所有者の決定（2026-12-04。`SPEC-000` §8）により、本改訂（v2.2.0）で本文へ反映した。
+
+### UCR-070-001
+
+- **Status:** `INCORPORATED`（`SPEC-070 v2.2.0`、`SPEC-110 v2.20.0`、`SPEC-090 v1.2.0`、`SPEC-100 v2.9.0`、`SPEC-150 v2.7.0`、`SPEC-170 v2.13.0`。プロジェクト所有者の決定、2026-12-04。`SPEC-000` §8）。Pull Request #137 のレビューを受けて、期限内の支払を確定する規則（§23の2、`PAY-CFM-009`、`SPEC-090` §14.4・§23、`SPEC-150` `REL-PAY-012`）と、失効・解放の条件（`PAY-FLR-003`、§25の表、`SPEC-150` `REL-PAY-008`）を、同じ期限（Sessionの `expires_at`）に合わせた。§4のPayment Deadlineの定義と `SPEC-090` §12.2 の支払可能時間の記述も同じ期限に合わせた。続くレビューを受けて、起点から60秒を過ぎた後の同じkeyの再送がminimum expiry制約で拒否される場合を §11 に書き、その拒否を非作成の確定に使わず、Attemptを `UNKNOWN` のまま照合を続ける手順を `SPEC-150` §21.2 に定めた。さらに、期限内の支払の判定を時刻の比較ではなくStripe上のSessionの状態（支払済みで完了）で行うよう `PAY-CHK-007`・`PAY-CFM-009` と `SPEC-090` §10.4・§14.4 を改めた（失効の直前に受け付けられ、処理の後に `expires_at` を越えて成功した支払が通常確定と `REVIEW_REQUIRED` の両方に当たらないようにするため）。続くレビューを受けて、`expires_at`（DBの時刻から求める）とPayment Deadline（Stripeの時刻から求める）の時計のずれに上限がないため、Karaokeでは `expires_at <= hold_expires_at` をActive化の条件として直接確かめるよう `SPEC-090` §12.3、`SPEC-100` §32、`SPEC-110` §28・§29 手順9 に加えた。さらに続くレビューで、値の比較は時計がずれた場合の実際の経過順序を保証しないと指摘されたため、プロジェクト所有者の決定（2026-12-06）により、KaraokeのHold期限の判定を時刻の比較ではなく、期限内の支払と確定の時点でのHold / Slotの保持で行い、安全性はStripeで失効を確かめるまでHoldを `EXPIRED` にせずSlotを再販売しない既存の規則（`PAY-FLR-003`、`SPEC-150` `REL-PAY-008`、`SPEC-090` §23）に置く形に改めた（`SPEC-090` §10.4・§12.3・§23。続くレビューを受けて、プロジェクト所有者の決定（2026-12-07）により、上流の `SPEC-030` `BR-KRK-007` と `SPEC-090` `KRK-REC-001` もこの判定に合わせた。`SPEC-030` `UCR-030-004`）。同じく `expires_at <= usage_end` も値の比較で時計のずれを含めないため、プロジェクト所有者の決定（2026-12-06）により、Payment Bindingのtransactionで `created >= 現在時刻 - 5分`（Stripeの時計の遅れの検証）と `expires_at <= usage_end - 5分` を求める形に改めた（`SPEC-090` §12.3、`SPEC-100` §32、`SPEC-110` §28・§29 手順9）。続くレビューを受けて、両方の時計が時刻同期されていることを `SPEC-090` §12.3 の前提として明記し、さらに、bindの時点の遅れが上限の5分に近いと5分の余裕を使い切り、bindの後のずれの変化に余裕が残らないと指摘されたため、プロジェクト所有者の決定（2026-12-06）により、`expires_at <= usage_end - 10分`（5分はbindの時点の遅れ、5分はbindの後の遅れの増加の分）に改め、前提を「bindの後の遅れの増加は5分未満」とした。続くレビューを受けて、検証に使うDBの時刻を読んだ後、bindまでにロックの待機やprocessの停止があっても保証が崩れないよう、前提の区間を「Sessionの作成から失効まで」に改めた（`SPEC-090` §12.3。条件・余裕は変えていない）。続くレビューを受けて、Payment Deadlineと時計のずれの確認に使うDBの現在時刻を、transactionの開始時刻ではなく、lockの取得の後、状態遷移の直前に読む値とした（§11、`SPEC-110` §29 手順9）。さらに続くレビューを受けて、プロジェクト所有者の決定（2026-12-06）により、commitの後、URLを返す直前にもPayment Deadlineを過ぎていないことを確かめ、過ぎていれば、または既存のActive CheckoutのPayment Deadlineを過ぎていれば、URLを返さず既存の `409 STATE_CONFLICT` とした（`SPEC-110` §29 手順3・12。失効と解放は `SPEC-150` §42 の照合に任せる）
+- 対象: `SPEC-070`（§11、`PAY-CHK-007`、§23、`PAY-CFM-009`、§25、`PAY-FLR-003`）、`SPEC-110`（§28 KaraokeのPayment eligibility、§29 手順9）、`SPEC-090`（§9.2、§12.3、§12.4、§14.4、§23、§45）、`SPEC-100`（§32）、`SPEC-150`（`REL-PAY-008`、`REL-PAY-012`）
+- 改訂前の仕様: Stripe Checkout Sessionの `expires_at` は作成成功時点から30分後に設定し、Payment Deadlineも同じ時刻とする。`SPEC-110` §29 手順9は「Session created instant + 30分deadline」を再検証するとしていたが、許すずれを定めていなかった。
+- 要求する変更（決定）: Stripeへ送る `expires_at` は、Checkout Attemptの `provider_request_started_at`（秒未満切捨て）に30分と余裕60秒を足した値とし、同じAttemptの再送・照合でも同じ値を使う。Payment Deadlineは引き続きStripeのSession作成時刻（`created`）+ 30分とする（`SPEC-100` §21 のgenerated columnを変えない）。Payment Bindingを保存するtransaction（`SPEC-110` §29 のtransaction B）は、`expires_at` が送った値と一致すること、`created` + 30分が `expires_at` 以下であること、Payment DeadlineがDBの現在時刻より後であることを確かめる。Payment Deadlineの後でもStripeの `expires_at` より前にStripeが受け付けた支払は期限内として扱い、確定の規則もこの期限で判定する。Payment Deadlineの後も、Sessionから今後支払が成立しないこと（失効済み、または失効の操作の確認）を確かめるまでOrderを `EXPIRED` にせず、資源を解放しない。Karaokeでは、Stripeの失効が `usage_end` を越えないよう、送る `expires_at <= usage_end` もActive化の条件とする（`SPEC-090` `KRK-PAY-003`。Karaokeの扱いもプロジェクト所有者の決定）。
+- 理由: 作成時刻はStripe側で決まり、同じidempotency keyの再送ではparamsを変えられないため、作成 + 30分ちょうどを事前に指定できない。30分を下回る `expires_at` はStripeが拒否しうる（PR-L1-3a のStripe test modeでの確認で、作成の29分後の受理は揺れ、31分後は受理された）。余裕60秒は、同じkeyの再送の全体30秒（`SPEC-150` §21.1）、最後の呼出しのdeadline 10秒、Stripeとの時計のずれ20秒の合計である。
+- 検討した別案: (1) 送る `expires_at` は同じとし、`checkout_session_created_at` に `expires_at` − 30分を入れてPayment DeadlineをStripeの失効と一致させる案。列の意味（Stripeの作成時刻）を `SPEC-100` §21 で変える必要があるため採らなかった。(2) `payment_deadline_at` をgenerated columnでなくし、Stripeの `expires_at` を保存する案。schemaの変更になるため採らなかった。
+- 変更しない場合の影響: transaction Bの再検証の許容範囲が決まらず、実装ごとに別の値を推測する。同じkeyの再送・照合でparamsを再現できず、Stripeが `idempotency_error` を返す。
+- 影響を受ける可能性がある仕様書: `SPEC-100`（§20・§21 の列・generated columnの式は変えない。§32 にKaraokeの `expires_at <= slot.usage_end` を加えた。同じ変更で改めた）、`SPEC-110`（§29 手順9。同じ変更で改めた）、`SPEC-150`（§42 の `AWAITING_PAYMENT` の閾値Payment Deadline + 5分は余裕60秒より十分長く、時計が一致していれば失効の照合はStripeの失効の後に走る。Stripeの時計がDBより遅れているなどで照合がSessionの失効より前に走る場合に備え、`REL-PAY-008` にSessionの失効前は支払成功の可能性を否定できないことを、`REL-PAY-012` に期限内の判定を加えた。同じ変更で改めた）、`SPEC-090`（§12.2 の `payment_deadline <= hold_expires_at - 5分` は変えない（Stripeの失効の遅れは時計が一致していれば最大で約60秒だが、時計のずれの分だけ大きくなりうるため、Holdの期限の判定は後のレビューで §10.4 の期限内の支払とHold / Slotの保持に改めた）。§12.3 の `payment_deadline <= usage_end` だけではStripeが `usage_end` の後も支払を受け付けうるので、`expires_at <= usage_end` を加えた。同じ変更で改めた）、`SPEC-170`（§32 のTest。同じ変更で改めた）。
+- **本書側反映:** §4のPayment Deadline、§11、`PAY-CHK-007`、§23の2、`PAY-CFM-009`、§25の表、`PAY-FLR-003`。
+- **残作業:** 実装（送る `expires_at` の計算、transaction Bの確認）はPR-L1-3a・3b・3cで行う。
+
+### UCR-070-002
+
+- **Status:** `INCORPORATED`（`SPEC-070 v2.2.0`、`SPEC-170 v2.13.0`。プロジェクト所有者の決定、2026-12-04。`SPEC-000` §8）
+- 対象: `SPEC-070`（§12 `PAY-CHK-010`）
+- 改訂前の仕様: 同一AttemptのStripe結果が「Sessionは作成されていない / 再利用不能」と安全に確定でき、Orderが `PREPARED`、Allocation / Holdが有効、販売Rule再評価も成立する場合だけ、新しいCheckout Attemptを同一Orderへ作成してよい。「販売Rule再評価」が何を評価するかは定めていなかった。
+- 要求する変更（決定）: 「販売Rule再評価」は、当該Orderの各Order Itemの販売対象（Entry Ticket Offering、Goods）について、新しいCheckout Attemptを作るtransactionの判定時刻における販売期間（half-open）と販売制御（Sale Controlが `ENABLED`）だけを評価する。capacity・在庫・Purchase Limitは評価しない。不成立なら新しいAttemptを作らず、Orderは `PREPARED` のままとする。Order Item Snapshotの価格・数量・通貨は変えない。
+- 理由: 評価の範囲が決まらないと、実装ごとに判定が異なる。capacity・在庫・Purchase Limitを評価すると、当該Order自身の確保を数え込んで誤って不成立になるか、自分の確保分を差し引く別の計算が要る（`BR-SAL-007`）。販売停止・販売終了の後に新しい支払画面を作らないことは、販売期間と販売制御で足りる。
+- 検討した別案: (1) 購入開始と同じ全判定（販売期間・販売制御・capacity・在庫・Purchase Limit）を行う案。当該Orderの確保を二重に数えるため採らなかった。(2) 新しいAttemptを作らない案。`PAY-CHK-010` と §13 が許すCheckoutの再試行ができなくなるため採らなかった。
+- 変更しない場合の影響: 新しいAttemptを作る実装（PR-L1-3b、3d）が評価の範囲を推測し、`FAILED` の後の再試行の可否が実装ごとに変わる。
+- 影響を受ける可能性がある仕様書: `SPEC-030`（`BR-SAL-003`・`BR-SAL-004`・`BR-SAL-007` を参照するだけ。変更不要）、`SPEC-110`（§29 手順4。本書を参照する。変更不要）、`SPEC-150`（§21.2 の新しいAttemptの許可は `PAY-CHK-010` を参照する。変更不要）、`SPEC-170`（§32 のTest。同じ変更で改めた）。
+- **本書側反映:** `PAY-CHK-010`。
+- **残作業:** 実装はPR-L1-3bで行う。
+
+### 他仕様書のUCRの反映
+
+`SPEC-030` `UCR-030-003`（支払前に終端したOrderのGoods Order Itemを `CANCELED` にする）を、v2.1.0 で §27の5、`PAY-FLR-004`、`PAY-FLR-008` へ反映した。要求・理由・検討した別案は `SPEC-030` §28 に記録した。§27に、取消のHTTP応答が `SPEC-110` `API-ORD-002`（`UCR-110-020`）にあることを参照として加えた。
 
 本仕様のRefund authorizationは `SPEC-060` 既存の `recovery.exception.execute` を、`AR-ROLE-014` が要求する「対象・Precondition・Invariant保持Ruleを明示した特定Recovery operation」として本書で限定具体化しており、新しいRole / Permissionを追加しない。

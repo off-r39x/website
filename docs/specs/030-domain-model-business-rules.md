@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-030
 title: Domain Model and Business Rules
-version: 2.4.0
+version: 2.5.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -781,7 +781,7 @@ AdministratorがSlotを編集する場合、既存の権利を暗黙に不整合
 | BR-KRK-004 | 同一Slotについて同時に成立可能な `ACTIVE` Holdは最大1つとする。競合要求は最大1件だけ成功する。 | FR-KRK-010〜012 | INV-010-04, INV-010-10 |
 | BR-KRK-005 | Slotが `HELD` の間は、Hold Owner以外を含む新規購入者へ販売可能として扱ってはならない。 | FR-KRK-011〜012 | INV-010-04 |
 | BR-KRK-006 | `ACTIVE` Holdが `RELEASED` / `EXPIRED` になった場合、他の禁止条件がなければSlotを `AVAILABLE` へ戻して再販売可能にする。 | FR-KRK-016 | INV-010-04 |
-| BR-KRK-007 | Holdの具体期限が終了した後、そのHoldを支払確定権利として使用してはならない。期限後の外部支払結果は `SPEC-070` / `SPEC-090` のRecovery Ruleで安全に扱う。 | FR-KRK-016, FR-XFN-021 | INV-010-04, INV-010-07 |
+| BR-KRK-007 | Holdの具体期限が終了した後、そのHoldを根拠に新しいCheckout（新しいCheckout Attempt・Stripe Session）を作成・提示してはならない。期限の前に作成済みの既存のCheckout Sessionで、Stripeが当該Sessionの `expires_at` までに受け付けて完了した支払（期限内の支払。Stripe上の当該Sessionが支払済みで完了した支払。`SPEC-070` `PAY-CHK-007`）は、Stripeが支払を受け付けた時刻がHoldの期限の前か後かを問わず、確定の時点でHold / Slotが当該取引に保持されていれば支払確定に使える（`SPEC-090` §10.4。Holdの期限とStripeの時刻は比べない）。それ以外の期限後の外部支払結果は `SPEC-070` / `SPEC-090` のRecovery Ruleで安全に扱う（`UCR-030-004`）。 | FR-KRK-016, FR-XFN-021 | INV-010-04, INV-010-07 |
 | BR-KRK-008 | Slot `HELD -> SOLD` は、同じHoldに結び付くOrderの権威ある支払確定、Reservation生成、Karaoke Ticket生成と一貫して成立しなければならない。 | FR-KRK-017〜023 | INV-010-03, INV-010-04, INV-010-07 |
 | BR-KRK-009 | 同一排他的Slotに `SOLD` として成立可能なKaraoke Reservationは最大1件である。 | FR-KRK-019〜021 | INV-010-04 |
 | BR-KRK-010 | Purchase Limit判定では確定Reservationと同一Profileの `ACTIVE` Holdを合算し、並行購入による制限回避を許さない。 | FR-KRK-007, FR-KRK-009〜012 | INV-010-10 |
@@ -1488,7 +1488,7 @@ SPEC-070の `PAY-ORD-004` と `PAY-CFM-012〜014` は同じ4値Purpose／複合�
 
 他仕様書への未反映のUpstream Change Requestはない。
 
-本書の規則の不足を解消する次の要求を、本文へ取り込んだ（`UCR-030-001` はv2.2.0、`UCR-030-002` はv2.3.0、`UCR-030-003` はv2.4.0）。現在の契約は本文を正とし、以下の記録を別の契約として実装しない。
+本書の規則の不足を解消する次の要求を、本文へ取り込んだ（`UCR-030-001` はv2.2.0、`UCR-030-002` はv2.3.0、`UCR-030-003` はv2.4.0、`UCR-030-004` はv2.5.0）。現在の契約は本文を正とし、以下の記録を別の契約として実装しない。
 
 ### UCR-030-001 — INCORPORATED
 
@@ -1533,3 +1533,16 @@ SPEC-070の `PAY-ORD-004` と `PAY-CFM-012〜014` は同じ4値Purpose／複合�
 - 影響を受ける可能性がある仕様書: SPEC-100（§48 の解放の行。同じ変更で改めた）、SPEC-070（§27、`PAY-FLR-004`、`PAY-FLR-008`。同じ変更で改めた）、SPEC-040（§30.2。同じ変更で改めた）、SPEC-170（`TC-API-004-003`。同じ変更で改めた）、SPEC-050（§18.11・§18.12 に、Handoffを持たない `CANCELED` のItemの「取消済み」の表示を加えた。Pull Request #133 のレビューによる）、SPEC-110（`API-ORD-003` の明細は `SPEC-110` `UCR-110-019` のとおり。変更不要）。
 - **本書側反映:** §16.3、§16.4、`BR-GDS-006`。
 - **残作業:** 実装（解放のtransactionでのItemの更新と、`app_api_runtime` の `goods_order_items` へのUPDATE権限）は後続のPull Requestで行う。
+
+### UCR-030-004 — INCORPORATED
+
+- **Status:** `INCORPORATED`（`SPEC-030 v2.5.0`、`SPEC-090 v1.2.0`）。プロジェクト所有者の決定（2026-12-07、`SPEC-000` §8の1）。Pull Request #137（`SPEC-070` `UCR-070-001`）のレビューで、`SPEC-090` §10.4 の決定（2026-12-06）と本書の規則の食い違いを指摘されたため。新しいState・error code・Capability・Operation・DB列・制約は追加していない。
+- 対象: SPEC-030（§13 `BR-KRK-007`）。関連: `SPEC-090` §10.4・§23 `KRK-REC-001`、`SPEC-070` `PAY-CHK-007`・`PAY-CFM-009`。
+- 現在の仕様（改訂前）: `BR-KRK-007` は、Holdの具体期限が終了した後、そのHoldを支払確定権利として使用してはならず、期限後の外部支払結果をRecovery Ruleで扱うと定めていた。
+- 要求する変更: Holdの具体期限の後に禁じるのは、そのHoldを根拠とする新しいCheckout（新しいCheckout Attempt・Stripe Session）の作成・提示とする。期限の前に作成済みの既存のCheckout Sessionで、Stripeが当該Sessionの `expires_at` までに受け付けて完了した支払（期限内の支払。`SPEC-070` `PAY-CHK-007`）は、Stripeが受け付けた時刻がHoldの期限の前か後かを問わず、確定の時点でHold / Slotが当該取引に保持されていれば支払確定に使える。期限内の支払に当たらない支払と、Hold / Slotが既に保持されていない場合は、従来どおりRecovery Ruleで扱う（`SPEC-070` `PAY-CFM-009`）。
+- 理由: Holdの期限（`hold_expires_at`）はDBの時計、支払・Sessionの完了はStripeの時計で決まり、2つの時計のずれには上限がないため、値の比較では実際の経過順序を保証できない。`SPEC-090` §10.4 は、期限内の支払とHold / Slotの保持で判定し、安全性を、Stripeで当該Sessionから今後支払が成立しないことを確かめるまでHoldを `EXPIRED` にせずSlotを再販売しない規則（`SPEC-070` `PAY-FLR-003`、`SPEC-150` `REL-PAY-008`、`SPEC-090` §23）に置いた。改訂前の本書の規則のままでは、同じ支払が通常確定とRecoveryの両方に当たる。
+- 検討した別案: 確定の処理をDBの時刻で `hold_expires_at` より後に行う場合をすべてRecovery（`REVIEW_REQUIRED`）とする案。DBの時刻どうしの比較なので時計のずれの影響は受けないが、期限内に支払ったCustomerでも、Webhookや照合が遅れて `hold_expires_at` を過ぎると `REVIEW_REQUIRED` になり、管理者の対応が必要になるため採らなかった。
+- 変更しない場合の影響: `hold_expires_at` の後に確定処理を行う期限内の支払について、`SPEC-090` §10.4 では通常確定、本書と `KRK-REC-001` ではRecoveryとなり、実装とTestの期待値を定められない。
+- 影響を受ける可能性がある仕様書: SPEC-090（§23 `KRK-REC-001`。同じ変更で改めた）、SPEC-070（§55 `UCR-070-001` に経緯を記録した）。
+- **本書側反映:** §13 `BR-KRK-007`。
+- **残作業:** 実装はKaraokeの購入経路をmountするPull Requestで行う。
