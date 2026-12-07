@@ -8680,9 +8680,17 @@
     },
     {
       "rule_id": "REL-PAY-013",
-      "code_paths": ["packages/db/src/transactions/checkout-attempt.ts"],
-      "test_case_ids": ["TC-REL-PAY-013-001"],
-      "notes": "implementation mapping only: PR-L1-3b repository (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-3c, the reconciliation is PR-L1-3d; G8 and Provider Contract Smoke are not executed): a PENDING Attempt past 60 seconds is turned into UNKNOWN in the same transaction (UCR-150-007)"
+      "code_paths": [
+        "packages/db/src/transactions/checkout-attempt.ts",
+        "packages/domain/src/checkout-session.ts"
+      ],
+      "test_case_ids": [
+        "TC-REL-PAY-013-001",
+        "TC-REL-PAY-013-002",
+        "TC-REL-PAY-013-003",
+        "TC-CON-001-022"
+      ],
+      "notes": "implementation mapping only: PR-L1-3b repository (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-3c, the reconciliation is PR-L1-3d; G8 and Provider Contract Smoke are not executed): a PENDING Attempt past 60 seconds is turned into UNKNOWN in the same transaction (UCR-150-007); the 60-second judgement reads clock_timestamp() in a separate statement after the Order and Attempt locks; the provider-call deadline anchor is read from the monotonic clock before the start transaction (SPEC-150 §21.1)"
     },
     {
       "rule_id": "PAY-CFM-013",
@@ -8768,14 +8776,14 @@
     {
       "rule_id": "PAY-CHK-003",
       "code_paths": ["packages/db/src/transactions/checkout-attempt.ts"],
-      "test_case_ids": ["TC-PAY-CHK-003-001"],
-      "notes": "implementation mapping only: PR-L1-3b repository (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-3c, the reconciliation is PR-L1-3d; G8 and Provider Contract Smoke are not executed): transaction B checks the expires_at that was sent, created + 30 min <= expires_at and the Payment Deadline against the database clock (SPEC-070 §11, SPEC-110 §29 step 9); a failed check binds nothing"
+      "test_case_ids": ["TC-PAY-CHK-003-001", "TC-PAY-CHK-003-002", "TC-PAY-CHK-003-003"],
+      "notes": "implementation mapping only: PR-L1-3b repository (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-3c, the reconciliation is PR-L1-3d; G8 and Provider Contract Smoke are not executed): transaction B checks the expires_at that was sent, created + 30 min <= expires_at and the Payment Deadline against bind_now (clock_timestamp() read once after every lock, SPEC-070 §11, SPEC-110 §29 step 9, SPEC-100 §32); a failed check binds nothing; the result carries the monotonic URL-return deadline for SPEC-110 §29 steps 3 and 12 (checked by PR-L1-3c)"
     },
     {
       "rule_id": "PAY-CHK-010",
       "code_paths": ["packages/db/src/transactions/checkout-attempt.ts"],
       "test_case_ids": ["TC-PAY-CHK-010-001"],
-      "notes": "implementation mapping only: PR-L1-3b repository (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-3c, the reconciliation is PR-L1-3d; G8 and Provider Contract Smoke are not executed): a new Attempt after a FAILED one only while the sales period and Sale Control hold (UCR-070-002)"
+      "notes": "implementation mapping only: PR-L1-3b repository (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-3c, the reconciliation is PR-L1-3d; G8 and Provider Contract Smoke are not executed): a new Attempt after a FAILED one only while the sales period and Sale Control hold (UCR-070-002); judged with clock_timestamp() read once after the locks"
     },
     {
       "rule_id": "PAY-CHK-011",
@@ -8786,7 +8794,12 @@
     {
       "rule_id": "PAY-CHK-012",
       "code_paths": ["packages/db/src/transactions/checkout-attempt.ts"],
-      "test_case_ids": ["TC-PAY-CHK-012-001", "TC-CON-001-023", "TC-CON-001-025"],
+      "test_case_ids": [
+        "TC-PAY-CHK-012-001",
+        "TC-PAY-CHK-003-003",
+        "TC-CON-001-023",
+        "TC-CON-001-025"
+      ],
       "notes": "implementation mapping only: PR-L1-3b repository (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-3c, the reconciliation is PR-L1-3d; G8 and Provider Contract Smoke are not executed): an active Checkout is answered instead of a second one"
     },
     {
@@ -8824,7 +8837,7 @@
     {
       "rule_id": "REL-PAY-006",
       "code_paths": ["packages/db/src/transactions/checkout-attempt.ts"],
-      "test_case_ids": ["TC-PAY-CHK-012-001", "TC-CON-001-025"],
+      "test_case_ids": ["TC-PAY-CHK-012-001", "TC-PAY-CHK-003-003", "TC-CON-001-025"],
       "notes": "implementation mapping only: PR-L1-3b repository (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-3c, the reconciliation is PR-L1-3d; G8 and Provider Contract Smoke are not executed): an active Checkout is answered, never a second one"
     },
     {
