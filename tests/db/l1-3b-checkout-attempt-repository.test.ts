@@ -843,9 +843,9 @@ describe("TC-DB-PAY-004-001 a Session whose amount or currency is not the Order'
   }, 30000);
 });
 
-// ---- TC-PAY-CHK-007-001 ----------------------------------------------------------------------------------
+// ---- TC-PAY-CHK-003-001 ----------------------------------------------------------------------------------
 
-describe("TC-PAY-CHK-007-001 transaction B re-verifies the Session's expiry and the Payment Deadline against the database clock (SPEC-070 §11, PAY-CHK-007, UCR-070-001, SPEC-110 §29 step 9, REL-TMO-001)", () => {
+describe("TC-PAY-CHK-003-001 transaction B re-verifies the Session's expiry and the Payment Deadline against the database clock (SPEC-070 §11, PAY-CHK-003, UCR-070-001, SPEC-110 §29 step 9, REL-TMO-001)", () => {
   async function started() {
     const o = await order();
     const start = await startAttempt(checkout(), o);
@@ -877,12 +877,12 @@ describe("TC-PAY-CHK-007-001 transaction B re-verifies the Session's expiry and 
     expect(first(after.attempts)).toMatchObject({ result: "UNKNOWN", errorCode: reason });
   }
 
-  it("TC-PAY-CHK-007-001 an expires_at that is not the value that was sent (one second later or earlier) is EXPIRY_MISMATCH", async () => {
+  it("TC-PAY-CHK-003-001 an expires_at that is not the value that was sent (one second later or earlier) is EXPIRY_MISMATCH", async () => {
     await expectRefused("EXPIRY_MISMATCH", (_s, expiresAt) => ({ expiresAt: expiresAt + 1 }));
     await expectRefused("EXPIRY_MISMATCH", (_s, expiresAt) => ({ expiresAt: expiresAt - 1 }));
   }, 60000);
 
-  it("TC-PAY-CHK-007-001 a created time whose 30 minutes run past expires_at is EXPIRY_MISMATCH; exactly at expires_at is accepted", async () => {
+  it("TC-PAY-CHK-003-001 a created time whose 30 minutes run past expires_at is EXPIRY_MISMATCH; exactly at expires_at is accepted", async () => {
     await expectRefused("EXPIRY_MISMATCH", (_s, expiresAt) => ({
       createdAt: expiresAt - LIFETIME_SECONDS + 1,
     }));
@@ -894,7 +894,7 @@ describe("TC-PAY-CHK-007-001 transaction B re-verifies the Session's expiry and 
     expect((await readOrder(admin, o.orderRef)).state).toBe("AWAITING_PAYMENT");
   }, 60000);
 
-  it("TC-PAY-CHK-007-001 a Session created 31 minutes ago is DEADLINE_PASSED (the database clock decides); one created 29 minutes ago is bound", async () => {
+  it("TC-PAY-CHK-003-001 a Session created 31 minutes ago is DEADLINE_PASSED (the database clock decides); one created 29 minutes ago is bound", async () => {
     await expectRefused("DEADLINE_PASSED", (startedSec) => ({ createdAt: startedSec - 31 * 60 }));
     const { o, start, startedSec } = await started();
     expectStatus(

@@ -8497,11 +8497,13 @@
       "code_paths": [
         "packages/providers/stripe/src/checkout.ts",
         "packages/providers/stripe/src/same-key-write.ts",
-        "packages/db/src/transactions/checkout-attempt.ts"
+        "packages/db/src/transactions/checkout-attempt.ts",
+        "packages/domain/src/checkout-session.ts"
       ],
       "test_case_ids": [
         "TC-PAY-CHK-008-001",
         "TC-PAY-CHK-008-002",
+        "TC-PAY-CHK-008-003",
         "TC-SEC-PAY-003-001",
         "TC-REL-RTY-006-002",
         "TC-DB-PAY-001-002",
@@ -8764,13 +8766,10 @@
       "notes": "implementation mapping only: PR-L1-3b repository (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-3c, the reconciliation is PR-L1-3d; G8 and Provider Contract Smoke are not executed): Checkout starts and binds only while the Order's resources are still held"
     },
     {
-      "rule_id": "PAY-CHK-007",
-      "code_paths": [
-        "packages/db/src/transactions/checkout-attempt.ts",
-        "packages/domain/src/checkout-session.ts"
-      ],
-      "test_case_ids": ["TC-PAY-CHK-007-001", "TC-PAY-CHK-007-002"],
-      "notes": "implementation mapping only: PR-L1-3b repository (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-3c, the reconciliation is PR-L1-3d; G8 and Provider Contract Smoke are not executed): the expires_at derived from provider_request_started_at and re-verified with the Payment Deadline in transaction B (UCR-070-001)"
+      "rule_id": "PAY-CHK-003",
+      "code_paths": ["packages/db/src/transactions/checkout-attempt.ts"],
+      "test_case_ids": ["TC-PAY-CHK-003-001"],
+      "notes": "implementation mapping only: PR-L1-3b repository (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-3c, the reconciliation is PR-L1-3d; G8 and Provider Contract Smoke are not executed): transaction B checks the expires_at that was sent, created + 30 min <= expires_at and the Payment Deadline against the database clock (SPEC-070 §11, SPEC-110 §29 step 9); a failed check binds nothing"
     },
     {
       "rule_id": "PAY-CHK-010",

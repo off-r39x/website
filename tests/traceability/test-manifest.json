@@ -41703,7 +41703,6 @@
         "REL-PAY-013",
         "REL-PAY-004",
         "REL-PAY-005",
-        "SPEC-150-21.1",
         "SPEC-150-21.2",
         "SPEC-110-29"
       ],
@@ -41921,14 +41920,14 @@
       "critical": true
     },
     {
-      "test_case_id": "TC-PAY-CHK-007-001",
+      "test_case_id": "TC-PAY-CHK-003-001",
       "level": "DB",
       "suite": "db",
       "upstream_rule_ids": [
-        "PAY-CHK-007",
+        "PAY-CHK-003",
         "SPEC-070-11",
-        "REL-TMO-001",
-        "SPEC-110-29"
+        "SPEC-110-29",
+        "REL-TMO-001"
       ],
       "system_invariant_ids": [
         "INV-010-10"
@@ -41939,7 +41938,7 @@
       "db_constraint_names": [],
       "preconditions": "Independent real PG17 database with every migration applied by app_migrator (through 0015); the functions run as app_api_runtime over verified TLS (privileges of migrations 0011, 0013 and 0015); the PREPARED Order is created by the real purchase repository and every other state is written and read back on the administrator connection; fixtures from tests/harness/db/checkout-attempt-fixtures.ts (with entry-purchase-fixtures.ts and goods-purchase-fixtures.ts); synthetic data only (Session IDs cs_test_synthetic<n>, no real Stripe ID, Email address, Secret or person); no Provider is called (the repository has no Stripe port); fails, never skips, without TEST_DATABASE_URL and TEST_DATABASE_CA",
       "fixture_ids": [],
-      "clock_instant": "The database clock decides the Payment Deadline; the Session's created time is placed 31 and 29 minutes before the request start by the test",
+      "clock_instant": "The Payment Deadline is judged with clock_timestamp() read once after the locks (bind_now); the Session's created time is placed 31 and 29 minutes before the request start by the test",
       "concurrency_seed": null,
       "fault_points": [],
       "expected_http": null,
@@ -42337,11 +42336,11 @@
       "critical": true
     },
     {
-      "test_case_id": "TC-PAY-CHK-007-002",
+      "test_case_id": "TC-PAY-CHK-008-003",
       "level": "Unit",
       "suite": "unit",
       "upstream_rule_ids": [
-        "PAY-CHK-007",
+        "PAY-CHK-008",
         "SPEC-070-11",
         "REL-TMO-001"
       ],

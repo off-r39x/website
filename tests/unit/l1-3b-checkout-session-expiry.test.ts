@@ -10,19 +10,19 @@ import { describe, expect, it } from "vitest";
 
 const MS = 1_700_000_000_000;
 
-describe("TC-PAY-CHK-007-002 checkoutSessionExpiresAt: the Session expiry derived from the request start (SPEC-070 §11, PAY-CHK-007, UCR-070-001)", () => {
-  it("TC-PAY-CHK-007-002 the lifetime is 1800 seconds and the margin is 60 seconds", () => {
+describe("TC-PAY-CHK-008-003 checkoutSessionExpiresAt: the Session expiry derived from the request start (SPEC-070 §11, PAY-CHK-008, UCR-070-001)", () => {
+  it("TC-PAY-CHK-008-003 the lifetime is 1800 seconds and the margin is 60 seconds", () => {
     expect(domain.CHECKOUT_SESSION_LIFETIME_SECONDS).toBe(1800);
     expect(domain.CHECKOUT_EXPIRES_AT_MARGIN_SECONDS).toBe(60);
   });
 
-  it("TC-PAY-CHK-007-002 the result is the start second plus 1800 plus 60, and the same input always gives the same value", () => {
+  it("TC-PAY-CHK-008-003 the result is the start second plus 1800 plus 60, and the same input always gives the same value", () => {
     expect(domain.checkoutSessionExpiresAt(MS)).toBe(MS / 1000 + 1800 + 60);
     expect(domain.checkoutSessionExpiresAt(MS)).toBe(domain.checkoutSessionExpiresAt(MS));
     expect(domain.checkoutSessionExpiresAt(0)).toBe(1860);
   });
 
-  it("TC-PAY-CHK-007-002 a start inside the second is cut to the second, so 0.000 and 0.999 give one value and the next millisecond the next", () => {
+  it("TC-PAY-CHK-008-003 a start inside the second is cut to the second, so 0.000 and 0.999 give one value and the next millisecond the next", () => {
     expect(domain.checkoutSessionExpiresAt(MS + 999)).toBe(domain.checkoutSessionExpiresAt(MS));
     expect(domain.checkoutSessionExpiresAt(MS + 1000)).toBe(
       domain.checkoutSessionExpiresAt(MS) + 1,
@@ -30,7 +30,7 @@ describe("TC-PAY-CHK-007-002 checkoutSessionExpiresAt: the Session expiry derive
     expect(domain.checkoutSessionExpiresAt(MS - 1)).toBe(domain.checkoutSessionExpiresAt(MS) - 1);
   });
 
-  it("TC-PAY-CHK-007-002 for any start the value is at least the 30 minute lifetime and less than one second over lifetime plus margin (a deterministic sweep)", () => {
+  it("TC-PAY-CHK-008-003 for any start the value is at least the 30 minute lifetime and less than one second over lifetime plus margin (a deterministic sweep)", () => {
     let seed = 20261204;
     for (let index = 0; index < 500; index += 1) {
       seed = (seed * 48271) % 2147483647;
@@ -41,7 +41,7 @@ describe("TC-PAY-CHK-007-002 checkoutSessionExpiresAt: the Session expiry derive
     }
   });
 
-  it("TC-PAY-CHK-007-002 a value that is not a finite non-negative safe integer is a RangeError", () => {
+  it("TC-PAY-CHK-008-003 a value that is not a finite non-negative safe integer is a RangeError", () => {
     const bad: unknown[] = [
       -1,
       1.5,
