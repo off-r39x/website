@@ -13,10 +13,21 @@
 // (REL-PAY-013), is answered `unresolved` and no new Attempt or Stripe idempotency key is made (REL-PAY-004).
 // Results carry no Checkout URL and no Internal ID; the Session ID is returned only by the server-internal `active`
 // answer. A Karaoke Order fails closed (an error), because its Hold and Slot are not locked here (plan Q7).
+//
+// Time (plan D-7, D-9..D-12). What is recorded uses transaction_timestamp(). Every judgement that needs "now" reads
+// clock_timestamp() once, in a statement of its own that takes no lock and is sent after the locks are held (a wait
+// for a lock therefore counts; the lock statements themselves never read the clock), through a MATERIALIZED CTE so
+// that the whole statement uses one value. A prepare attempt reads it at most once (the active Binding, the 60 second
+// judgement and the sales conditions are exclusive branches). The process's monotonic clock is read (a) once before the
+// transaction of prepare, giving the 30 second provider-call deadline of SPEC-150 section 21.1 (never re-read by a retry), and
+// (b) directly before the statement that reads clock_timestamp() for an `active`, `bound` or `already_bound` answer, giving
+// the deadline of the Checkout URL return (SPEC-110 section 29 steps 3 and 12), re-read as a pair on every retry. This module
+// only returns these values; the service (PR-L1-3c) checks them.
 
 import { randomUUID } from "node:crypto";
 import type { OrderState } from "@off-r39x/domain";
 import {
+  CHECKOUT_PROVIDER_CALL_BUDGET_MS,
   CHECKOUT_SESSION_LIFETIME_SECONDS,
   checkoutSessionExpiresAt,
   ORDER_STATES,
@@ -66,12 +77,23 @@ type RecordFlag = {
   readonly recordWritten?: boolean;
 };
 
+/**
+ * A deadline on the monotonic clock (the same clock as the factory's `monotonicNow`), in ms. The service checks
+ * `monotonicNow() < urlReturnDeadlineMs` directly before it returns a Checkout URL (SPEC-110 §29 steps 3 and 12).
+ */
+type UrlReturnDeadline = { readonly urlReturnDeadlineMs: number };
+
 export type CheckoutAttemptPrepare =
   | ({
       readonly status: "start";
       readonly mode: "created" | "resumed" | "new_attempt";
       readonly attemptRef: string;
       readonly request: CheckoutProviderRequestSnapshot;
+      /**
+       * A deadline on the monotonic clock, in ms: the value read before the transaction + 30,000 (SPEC-150 §21.1). The
+       * service does not call the provider after it (SPEC-110 §29 step 6).
+       */
+      readonly providerCallDeadlineMs: number;
     } & RecordFlag)
   | ({
       readonly status: "active";
@@ -82,7 +104,8 @@ export type CheckoutAttemptPrepare =
       readonly paymentDeadline: string;
       /** Whether the Payment Deadline is still ahead of the database clock. */
       readonly usable: boolean;
-    } & RecordFlag)
+    } & UrlReturnDeadline &
+      RecordFlag)
   | ({ readonly status: "in_progress"; readonly attemptRef: string } & RecordFlag)
   | ({
       readonly status: "unresolved";
@@ -145,17 +168,17 @@ export type CheckoutBindReason =
   | "ATTEMPT_NOT_BINDABLE";
 
 export type CheckoutBind =
-  | {
+  | ({
       readonly status: "bound";
       readonly orderRef: string;
       /** UTC ISO string (SPEC-110 §10). */
       readonly paymentDeadline: string;
-    }
-  | {
+    } & UrlReturnDeadline)
+  | ({
       readonly status: "already_bound";
       readonly orderRef: string;
       readonly paymentDeadline: string;
-    }
+    } & UrlReturnDeadline)
   | {
       readonly status: "not_bound";
       readonly reason: CheckoutBindReason;
@@ -354,17 +377,19 @@ async function resourcesHeld(run: Run, orderId: string): Promise<boolean> {
 /**
  * The sales conditions a new Attempt needs (PAY-CHK-010, UCR-070-002): for every Order Item the sales period
  * (half-open) and the Sale Control only. Capacity, stock and Purchase Limit are not judged again (BR-SAL-007). No
- * lock is taken; every Item is judged at one statement time.
+ * lock is taken; every Item is judged at one clock_timestamp() (a MATERIALIZED CTE is evaluated once, where a
+ * subquery that holds a volatile function could be evaluated again per Item), read after the locks (plan D-12).
  */
 async function salesConditionsHold(run: Run, orderId: string): Promise<boolean> {
   const row = (
     await run<{ failing: number }>(
-      `SELECT count(*) FILTER (WHERE NOT coalesce(
+      `WITH t AS MATERIALIZED (SELECT clock_timestamp() AS at)
+       SELECT count(*) FILTER (WHERE NOT coalesce(
                 coalesce(e.sale_control_state, g.sale_control_state) = 'ENABLED'
                 AND t.at >= coalesce(e.sales_starts_at, g.sales_starts_at)
                 AND t.at < coalesce(e.sales_ends_at, g.sales_ends_at), false))::int AS failing
          FROM app.order_items oi
-         CROSS JOIN (SELECT statement_timestamp() AS at) t
+         CROSS JOIN t
          LEFT JOIN app.entry_ticket_offerings e ON e.id = oi.entry_offering_id
          LEFT JOIN app.goods g ON g.id = oi.goods_id
         WHERE oi.order_id = $1::bigint`,
@@ -382,13 +407,34 @@ type AttemptRow = {
   creation_result: "PENDING" | "SUCCEEDED" | "FAILED" | "UNKNOWN";
   stripe_idempotency_key: string;
   started_ms: string | null;
-  stale: boolean;
 };
 
 const ATTEMPT_COLUMNS = `id::text AS id, public_ref::text AS public_ref, attempt_no, creation_result,
        stripe_idempotency_key,
-       floor(extract(epoch FROM provider_request_started_at) * 1000)::text AS started_ms,
-       coalesce(provider_request_started_at < statement_timestamp() - make_interval(secs => ${STALE_PENDING_SECONDS}), false) AS stale`;
+       floor(extract(epoch FROM provider_request_started_at) * 1000)::text AS started_ms`;
+
+/**
+ * REL-PAY-013: is the PENDING Attempt older than 60 seconds (exactly 60 is not)? A statement of its own, sent after the
+ * Order and Attempt locks are held: the lock statements do not read the clock, because the target list of a
+ * SELECT ... FOR UPDATE is evaluated before the wait for the row lock. It takes no lock (the row is already ours).
+ */
+async function pendingIsStale(run: Run, attemptId: string): Promise<boolean> {
+  const row = (
+    await run<{ stale: boolean }>(
+      `WITH n AS MATERIALIZED (SELECT clock_timestamp() AS now)
+       SELECT (a.provider_request_started_at < n.now - make_interval(secs => ${STALE_PENDING_SECONDS})) AS stale
+         FROM app.checkout_attempts a CROSS JOIN n
+        WHERE a.id = $1::bigint`,
+      [attemptId],
+    )
+  )[0];
+  if (row === undefined) throw new Error("Stale judgement returned no row");
+  return row.stale;
+}
+
+/** The time left (ms, cut down; negative when past) from the database's clock_timestamp() to a deadline, one value. */
+const REMAINING_MS = `floor(extract(epoch FROM (%d - n.now)) * 1000)::bigint::text`;
+const remainingMs = (deadline: string): string => REMAINING_MS.replace("%d", deadline);
 
 const toMs = (text: string | null, field: string): number => {
   const value = Number(text);
@@ -425,8 +471,22 @@ async function requestSnapshot(
 
 type Outcome = { result: CheckoutAttemptPrepare; wrote: boolean };
 
+type Monotonic = () => number;
+
+/** A clock that does not return a finite number is a defect (plan D-10). */
+function readMonotonic(monotonic: Monotonic): number {
+  const value = monotonic();
+  if (typeof value !== "number" || !Number.isFinite(value))
+    throw new Error("monotonicNow returned a value that is not a finite number");
+  return value;
+}
+
 /** Transaction A steps 2-9, after the record claim: the decision on the locked Order. */
-async function decide(run: Run, input: PrepareCheckoutAttemptInput): Promise<Outcome> {
+async function decide(
+  run: Run,
+  input: PrepareCheckoutAttemptInput,
+  clock: { readonly anchorMs: number; readonly monotonic: Monotonic },
+): Promise<Outcome> {
   // 2. The Order, locked, with the owner condition: another Customer's Order is as absent as a missing one.
   const order = (
     await run<OrderRow>(
@@ -444,13 +504,25 @@ async function decide(run: Run, input: PrepareCheckoutAttemptInput): Promise<Out
   // 4. The Order state.
   const state = toOrderState(order.state);
   if (state === "AWAITING_PAYMENT") {
+    // The monotonic clock is read directly before the statement that reads clock_timestamp(), after the Order lock
+    // (SPEC-110 §29 step 3). The deadline is at or before the database clock: not usable.
+    const mono = readMonotonic(clock.monotonic);
     const binding = (
-      await run<{ session_id: string; deadline: string; usable: boolean; attempt_ref: string }>(
-        `SELECT b.stripe_checkout_session_id AS session_id,
+      await run<{
+        session_id: string;
+        deadline: string;
+        usable: boolean;
+        remaining_ms: string;
+        attempt_ref: string;
+      }>(
+        `WITH n AS MATERIALIZED (SELECT clock_timestamp() AS now)
+         SELECT b.stripe_checkout_session_id AS session_id,
                 ${DEADLINE_ISO.replace("%s", "b.payment_deadline_at")} AS deadline,
-                (b.payment_deadline_at > statement_timestamp()) AS usable,
+                (b.payment_deadline_at > n.now) AS usable,
+                ${remainingMs("b.payment_deadline_at")} AS remaining_ms,
                 a.public_ref::text AS attempt_ref
-           FROM app.payment_bindings b JOIN app.checkout_attempts a ON a.id = b.checkout_attempt_id
+           FROM n CROSS JOIN app.payment_bindings b
+           JOIN app.checkout_attempts a ON a.id = b.checkout_attempt_id
           WHERE b.order_id = $1::bigint AND b.is_active`,
         [order.id],
       )
@@ -465,6 +537,7 @@ async function decide(run: Run, input: PrepareCheckoutAttemptInput): Promise<Out
         sessionId: binding.session_id,
         paymentDeadline: binding.deadline,
         usable: binding.usable,
+        urlReturnDeadlineMs: mono + toMs(binding.remaining_ms, "remaining_ms"),
       },
       wrote: false,
     };
@@ -505,6 +578,7 @@ async function decide(run: Run, input: PrepareCheckoutAttemptInput): Promise<Out
         key: attempt.key,
         startedMs: toMs(attempt.startedMs, "provider_request_started_at"),
       }),
+      providerCallDeadlineMs: clock.anchorMs + CHECKOUT_PROVIDER_CALL_BUDGET_MS,
     },
     wrote: true,
   });
@@ -547,7 +621,7 @@ async function decide(run: Run, input: PrepareCheckoutAttemptInput): Promise<Out
           startedMs: row.started_ms,
         });
       }
-      if (!latest.stale)
+      if (!(await pendingIsStale(run, latest.id)))
         return { result: { status: "in_progress", attemptRef: latest.public_ref }, wrote: false };
       // REL-PAY-013: an unknown result. Turned into UNKNOWN here, and no new Attempt or key (REL-PAY-004).
       const converted = await run(
@@ -603,7 +677,27 @@ async function markUnknown(
   return done.length === 1;
 }
 
-export function createCheckoutAttemptRepository(pool: Pool) {
+export type CheckoutAttemptRepositoryDeps = {
+  /**
+   * The process's monotonic clock in ms; the default is `performance.now`. The service must check the returned
+   * deadlines with the same function.
+   */
+  readonly monotonicNow?: () => number;
+};
+
+function checkDeps(deps: unknown): Monotonic {
+  if (deps === undefined) return () => performance.now();
+  if (!isRecord(deps)) throw new RangeError("deps must be an object");
+  const extra = Object.keys(deps).filter((key) => key !== "monotonicNow");
+  if (extra.length > 0) throw new RangeError("deps has an unexpected field");
+  const { monotonicNow } = deps;
+  if (monotonicNow === undefined) return () => performance.now();
+  if (typeof monotonicNow !== "function") throw new RangeError("monotonicNow must be a function");
+  return monotonicNow as Monotonic;
+}
+
+export function createCheckoutAttemptRepository(pool: Pool, deps?: CheckoutAttemptRepositoryDeps) {
+  const monotonic = checkDeps(deps);
   const runOn =
     (client: PoolClient): Run =>
     async (text, values) =>
@@ -612,6 +706,7 @@ export function createCheckoutAttemptRepository(pool: Pool) {
   async function prepareWork(
     client: PoolClient,
     input: PrepareCheckoutAttemptInput,
+    anchorMs: number,
   ): Promise<CheckoutAttemptPrepare> {
     const run = runOn(client);
     const { idempotency } = input;
@@ -631,7 +726,7 @@ export function createCheckoutAttemptRepository(pool: Pool) {
       if (claim.status === "first") handle = claim.handle;
     }
 
-    const outcome = await decide(run, input);
+    const outcome = await decide(run, input, { anchorMs, monotonic });
     if (idempotency === undefined) return outcome.result;
 
     if (outcome.wrote && handle !== undefined) {
@@ -696,12 +791,26 @@ export function createCheckoutAttemptRepository(pool: Pool) {
     )[0];
     if (own !== undefined) {
       if (own.session_id !== session.sessionId) return notBound("SESSION_MISMATCH", false);
-      if (own.is_active && order.state === "AWAITING_PAYMENT")
+      if (own.is_active && order.state === "AWAITING_PAYMENT") {
+        // Both locks are held. The deadline is not judged again (a committed Binding stays; the service refuses a
+        // late URL with the value below, which is not ahead of the clock once the deadline has passed): plan D-10.
+        const mono = readMonotonic(monotonic);
+        const left = (
+          await run<{ remaining_ms: string }>(
+            `WITH n AS MATERIALIZED (SELECT clock_timestamp() AS now)
+             SELECT ${remainingMs("b.payment_deadline_at")} AS remaining_ms
+               FROM n CROSS JOIN app.payment_bindings b WHERE b.checkout_attempt_id = $1::bigint`,
+            [attempt.id],
+          )
+        )[0];
+        if (left === undefined) throw new Error("Remaining time read returned no row");
         return {
           status: "already_bound",
           orderRef: order.public_ref,
           paymentDeadline: own.deadline,
+          urlReturnDeadlineMs: mono + toMs(left.remaining_ms, "remaining_ms"),
         };
+      }
       return notBound("ATTEMPT_NOT_BINDABLE", false);
     }
 
@@ -742,14 +851,20 @@ export function createCheckoutAttemptRepository(pool: Pool) {
       session.createdAt + CHECKOUT_SESSION_LIFETIME_SECONDS > session.expiresAt
     )
       return refuse("EXPIRY_MISMATCH");
-    const ahead = (
-      await run<{ ahead: boolean }>(
-        `SELECT (to_timestamp($1::double precision) + make_interval(secs => $2::double precision) > statement_timestamp()) AS ahead`,
+    // bind_now (SPEC-110 §29 step 9, SPEC-100 §32): clock_timestamp() read once, after every lock and directly before
+    // the writes, in one statement that also gives the time left. The monotonic clock is read just before it, as a pair.
+    const mono = readMonotonic(monotonic);
+    const deadlineCheck = (
+      await run<{ ahead: boolean; remaining_ms: string }>(
+        `WITH n AS MATERIALIZED (SELECT clock_timestamp() AS now),
+              d AS (SELECT to_timestamp($1::double precision) + make_interval(secs => $2::double precision) AS deadline)
+         SELECT (d.deadline > n.now) AS ahead, ${remainingMs("d.deadline")} AS remaining_ms
+           FROM n CROSS JOIN d`,
         [session.createdAt, CHECKOUT_SESSION_LIFETIME_SECONDS],
       )
     )[0];
-    if (ahead === undefined) throw new Error("Deadline check returned no row");
-    if (!ahead.ahead) return refuse("DEADLINE_PASSED");
+    if (deadlineCheck === undefined) throw new Error("Deadline check returned no row");
+    if (!deadlineCheck.ahead) return refuse("DEADLINE_PASSED");
 
     // 10-12. The Binding, the Attempt and the Order change together. A conflict on the same Order cannot happen: the Order
     // lock and the reads above rule it out. A Session ID already bound to another Order is the last defence of
@@ -785,7 +900,12 @@ export function createCheckoutAttemptRepository(pool: Pool) {
       [order.id],
     );
     if (moved.length !== 1) throw new Error("Order state change matched no row");
-    return { status: "bound", orderRef: order.public_ref, paymentDeadline: binding.deadline };
+    return {
+      status: "bound",
+      orderRef: order.public_ref,
+      paymentDeadline: binding.deadline,
+      urlReturnDeadlineMs: mono + toMs(deadlineCheck.remaining_ms, "remaining_ms"),
+    };
   }
 
   async function recordWork(
@@ -853,7 +973,10 @@ export function createCheckoutAttemptRepository(pool: Pool) {
       rawInput: PrepareCheckoutAttemptInput,
     ): Promise<CheckoutAttemptPrepare> {
       const input = checkPrepareInput(rawInput);
-      return single(PREPARE_QUERY_NAME, (client) => prepareWork(client, input));
+      // Read once, before the transaction and after the input check; a retry does not read it again, so the
+      // deadline stays earlier than the recorded start (SPEC-150 §21.1, plan D-9).
+      const anchorMs = readMonotonic(monotonic);
+      return single(PREPARE_QUERY_NAME, (client) => prepareWork(client, input, anchorMs));
     },
 
     /**
