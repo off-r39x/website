@@ -1038,6 +1038,85 @@ describe("TC-PAY-BRW-003-201 the answer follows the Order's state, and only a CO
   });
 });
 
+// The injected failures of a statement of the owner read, labelled for the test names.
+const STATEMENT_FAULTS: [string, string | undefined][] = [
+  ["an error with no SQLSTATE", undefined],
+  ["XX000", "XX000"],
+  ["42501 (a missing privilege)", "42501"],
+  ["57014 (a statement timeout)", "57014"],
+  ["08006 (a lost connection)", "08006"],
+  ["40001 (a serialization failure)", "40001"],
+  ["P0001", "P0001"],
+];
+
+/**
+ * The production logger with a capturing sink on `pool`: an event its schema rejects would throw there and be dropped
+ * silently by logDatabase, so an event that is not in the returned lines was not logged (SPEC-160 §14, PR #142 review).
+ */
+function captureDatabaseLog(pool: Pool): string[] {
+  const lines: string[] = [];
+  observeDatabase(
+    pool,
+    createLogger(
+      { service: "API", environment: "test", actor_type: "AUTHENTICATED_USER" },
+      (line) => {
+        lines.push(line);
+      },
+    ),
+  );
+  return lines;
+}
+
+/**
+ * The one event a failure of a single read is recorded as, as transaction() records one (SPEC-160 §17, §23,
+ * OBS-DB-001 / 002, PR #142 review): a statement timeout as reliability.timeout.occurred, an unreachable database (no
+ * SQLSTATE: the driver got no answer; or 08xxx) as db.availability.failed, a retryable SQLSTATE (not retried here, so
+ * ERROR as transaction() logs a failed attempt; S-1 decided 2026-12-07) as a db.statement.completed with
+ * TEMPORARY_FAILURE, and any other SQLSTATE as a FAILED db.statement.completed with error_code
+ * UNEXPECTED_INTERNAL_ERROR (§15: not classified, so failure_class null).
+ */
+function expectedFailureEvent(code: string | undefined): Record<string, unknown> {
+  if (code === "57014")
+    return {
+      event_name: "reliability.timeout.occurred",
+      level: "ERROR",
+      failure_class: "TEMPORARY_FAILURE",
+      sqlstate: "57014",
+    };
+  if (code === undefined || code.startsWith("08"))
+    return {
+      event_name: "db.availability.failed",
+      level: "ERROR",
+      failure_class: "TEMPORARY_FAILURE",
+      ...(code === undefined ? {} : { sqlstate: code }),
+    };
+  if (code === "40001")
+    return {
+      event_name: "db.statement.completed",
+      level: "ERROR",
+      failure_class: "TEMPORARY_FAILURE",
+      sqlstate: code,
+    };
+  return {
+    event_name: "db.statement.completed",
+    level: "ERROR",
+    failure_class: null,
+    error_code: "UNEXPECTED_INTERNAL_ERROR",
+    sqlstate: code,
+  };
+}
+
+/** The database events among the captured lines. */
+const databaseEventsOf = (lines: string[]): Record<string, unknown>[] =>
+  lines
+    .map((line) => JSON.parse(line) as Record<string, unknown>)
+    .filter(
+      (event) =>
+        event.event_name === "reliability.timeout.occurred" ||
+        event.event_name === "db.availability.failed" ||
+        event.event_name === "db.statement.completed",
+    );
+
 describe("TC-API-008-001 notification_summary (SPEC-110 §31, SPEC-120 §7.2, EML-NTF-003, plan O-24)", () => {
   type Purpose = "ENTRY_TICKET_PURCHASE" | "GOODS_PURCHASE" | "ENTRY_GOODS_PURCHASE";
   const PURPOSES: Purpose[] = ["ENTRY_TICKET_PURCHASE", "GOODS_PURCHASE", "ENTRY_GOODS_PURCHASE"];
@@ -1362,16 +1441,7 @@ describe("TC-API-008-001 notification_summary (SPEC-110 §31, SPEC-120 §7.2, EM
     expect(text).not.toContain("render_context");
   });
 
-  const codes: [string, string | undefined][] = [
-    ["an error with no SQLSTATE", undefined],
-    ["XX000", "XX000"],
-    ["42501 (a missing privilege)", "42501"],
-    ["57014 (a statement timeout)", "57014"],
-    ["08006 (a lost connection)", "08006"],
-    ["40001 (a serialization failure)", "40001"],
-    ["P0001", "P0001"],
-  ];
-  for (const [label, code] of codes)
+  for (const [label, code] of STATEMENT_FAULTS)
     it(`TC-API-008-001 (i) the notification statement alone fails with ${label}: 200, notification_summary null and every other field as it is without the fault (a partial failure, not 503, and not a guessed NONE / SENT)`, async () => {
       const own = CONFIRMATION_TYPE.ENTRY_TICKET_PURCHASE as NotificationTypeName;
       const order = await entryOnlyOrder(owner, "CONFIRMED");
@@ -1380,18 +1450,7 @@ describe("TC-API-008-001 notification_summary (SPEC-110 §31, SPEC-120 §7.2, EM
       expect(baseline.notification_summary).toEqual({ status: "SENT" });
 
       const fault = failingStatement(runtime.pool, /notification_requests/i, sqlstateError(code));
-      // The production logger with a capturing sink: an event its schema rejects would throw there and be dropped
-      // silently by logDatabase, so an event that is not in `lines` was not logged (SPEC-160 §14, PR #142 review).
-      const lines: string[] = [];
-      observeDatabase(
-        fault.pool,
-        createLogger(
-          { service: "API", environment: "test", actor_type: "AUTHENTICATED_USER" },
-          (line) => {
-            lines.push(line);
-          },
-        ),
-      );
+      const lines = captureDatabaseLog(fault.pool);
       const before = await fingerprintAllTables(admin);
       const res = await appFor(owner, fault.pool).get(order.ref);
       expect(res.status).toBe(200);
@@ -1404,52 +1463,12 @@ describe("TC-API-008-001 notification_summary (SPEC-110 §31, SPEC-120 §7.2, EM
       expect(fault.fired()).toBe(1);
       expect(fault.statements().length).toBeGreaterThanOrEqual(2);
       expect(await fingerprintAllTables(admin)).toEqual(before);
-      // Every failure is observed exactly once under the statement's own name, as transaction() records one
-      // (SPEC-160 §17, §23, OBS-DB-001 / 002, PR #142 review): a statement timeout as reliability.timeout.occurred,
-      // an unreachable database (no SQLSTATE: the driver got no answer; or 08xxx) as db.availability.failed, a
-      // retryable SQLSTATE (not retried here, so ERROR as transaction() logs a failed attempt; S-1 decided 2026-12-07)
-      // as a db.statement.completed with TEMPORARY_FAILURE, and any
-      // other SQLSTATE as a FAILED db.statement.completed with error_code UNEXPECTED_INTERNAL_ERROR (§15: not
-      // classified, so failure_class null). No message, SQL text or error detail is in an event.
-      const expected =
-        code === "57014"
-          ? {
-              event_name: "reliability.timeout.occurred",
-              level: "ERROR",
-              failure_class: "TEMPORARY_FAILURE",
-              sqlstate: "57014",
-            }
-          : code === undefined || code.startsWith("08")
-            ? {
-                event_name: "db.availability.failed",
-                level: "ERROR",
-                failure_class: "TEMPORARY_FAILURE",
-                ...(code === undefined ? {} : { sqlstate: code }),
-              }
-            : code === "40001"
-              ? {
-                  event_name: "db.statement.completed",
-                  level: "ERROR",
-                  failure_class: "TEMPORARY_FAILURE",
-                  sqlstate: code,
-                }
-              : {
-                  event_name: "db.statement.completed",
-                  level: "ERROR",
-                  failure_class: null,
-                  error_code: "UNEXPECTED_INTERNAL_ERROR",
-                  sqlstate: code,
-                };
-      const events = lines.map((line) => JSON.parse(line) as Record<string, unknown>);
-      const observed = events.filter(
-        (event) =>
-          event.event_name === "reliability.timeout.occurred" ||
-          event.event_name === "db.availability.failed" ||
-          event.event_name === "db.statement.completed",
-      );
+      // Every failure is observed exactly once under the statement's own name (expectedFailureEvent). No message,
+      // SQL text or error detail is in an event.
+      const observed = databaseEventsOf(lines);
       expect(observed).toEqual([
         expect.objectContaining({
-          ...expected,
+          ...expectedFailureEvent(code),
           result: "FAILED",
           is_retry: false,
           attempt_number: 1,
@@ -1627,4 +1646,49 @@ describe("TC-REL-DB-009-007 a failure of the Order read is a 503, never a 404 or
       await pool.end();
     }
   });
+
+  for (const [label, code] of STATEMENT_FAULTS)
+    it(`TC-REL-DB-009-007 (c) the Order statement fails with ${label}: a temporary failure is 503 DATABASE_TEMPORARY_FAILURE and any other is 500 INTERNAL_ERROR, never a 404 or a 200, and the failure is recorded once under owner_orders.read_order with its class, so that a lost connection and a failed statement can be told apart (SPEC-160 §23, OBS-DB-001 / 002 / 003, PR #142 review)`, async () => {
+      const owner = await seedOwner(admin);
+      const order = await entryOnlyOrder(owner, "CONFIRMED");
+      const fault = failingStatement(runtime.pool, /FROM app\.orders o\b/, sqlstateError(code));
+      const lines = captureDatabaseLog(fault.pool);
+      const before = await fingerprintAllTables(admin);
+      const res = await appFor(owner, fault.pool).get(order.ref);
+      const temporary = code === undefined || ["57014", "08006", "40001"].includes(code);
+      expect(res.status).toBe(temporary ? 503 : 500);
+      const text = await res.text();
+      const body = JSON.parse(text) as {
+        data?: unknown;
+        error: { code: string; retryable: boolean };
+      };
+      expect(body.error).toMatchObject(
+        temporary
+          ? { code: "DATABASE_TEMPORARY_FAILURE", retryable: true }
+          : { code: "INTERNAL_ERROR" },
+      );
+      expect(body).not.toHaveProperty("data");
+      expect(text).not.toContain("synthetic-owner-order-fault");
+      expect(fault.fired()).toBe(1);
+      // The notification statement is never sent once the Order statement has failed.
+      expect(
+        fault.statements().filter((statement) => /notification_requests/i.test(statement)),
+      ).toEqual([]);
+      expect(await fingerprintAllTables(admin)).toEqual(before);
+      const observed = databaseEventsOf(lines);
+      expect(observed).toEqual([
+        expect.objectContaining({
+          ...expectedFailureEvent(code),
+          result: "FAILED",
+          is_retry: false,
+          attempt_number: 1,
+          query_name: "owner_orders.read_order",
+          duration_ms: expect.any(Number),
+        }),
+      ]);
+      if (code === undefined) expect(observed[0]).not.toHaveProperty("sqlstate");
+      const logged = lines.join("\n");
+      expect(logged).not.toContain("synthetic-owner-order-fault");
+      expect(logged).not.toMatch(/select|from app\./i);
+    });
 });

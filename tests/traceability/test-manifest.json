@@ -40489,7 +40489,7 @@
       "test_case_id": "TC-REL-DB-009-007",
       "level": "Integration",
       "suite": "db",
-      "upstream_rule_ids": ["REL-DB-009", "REL-DB-010", "API-ORD-003", "TST-GEN-004"],
+      "upstream_rule_ids": ["REL-DB-009", "REL-DB-010", "API-ORD-003", "TST-GEN-004", "OBS-DB-001", "OBS-DB-002", "OBS-DB-003"],
       "system_invariant_ids": [],
       "api_operation_ids": ["API-ORD-003"],
       "db_constraint_names": [],
@@ -40498,13 +40498,14 @@
       "clock_instant": null,
       "concurrency_seed": null,
       "fault_points": ["FP.DB.BEFORE_TRANSACTION", "FP.DB.INSIDE_STATEMENT"],
-      "expected_http": [503],
+      "expected_http": [503, 500],
       "expected_domain_postconditions": [
-        "(a) A Pool that cannot connect (a closed loopback port) answers 503 DATABASE_TEMPORARY_FAILURE (retryable, no data, Cache-Control no-store, private, max-age=0), never a 404 or a 200; (b) with app.orders held in ACCESS EXCLUSIVE MODE by the administrator and a short statement_timeout the Order statement is cancelled (57014): 503 DATABASE_TEMPORARY_FAILURE with no data, not a null-summary 200, with one reliability.timeout.occurred (query_name owner_orders.read_order); the same pool answers 200 after the lock is gone"
+        "(a) A Pool that cannot connect (a closed loopback port) answers 503 DATABASE_TEMPORARY_FAILURE (retryable, no data, Cache-Control no-store, private, max-age=0), never a 404 or a 200; (b) with app.orders held in ACCESS EXCLUSIVE MODE by the administrator and a short statement_timeout the Order statement is cancelled (57014): 503 DATABASE_TEMPORARY_FAILURE with no data, not a null-summary 200, with one reliability.timeout.occurred (query_name owner_orders.read_order); the same pool answers 200 after the lock is gone",
+        "(c) The Order statement alone fails (injected in front of the real pool) with no SQLSTATE, XX000, 42501, 57014, 08006, 40001 or P0001: a temporary failure (no SQLSTATE, 57014, 08006, 40001) is 503 DATABASE_TEMPORARY_FAILURE (retryable) and any other is 500 INTERNAL_ERROR, with no data, never a 404 or a 200; the notification statement is not sent; the failure is recorded once under query_name owner_orders.read_order through the production logger, as the notification statement's is (TC-API-008-001 (i)): 57014 as reliability.timeout.occurred, no SQLSTATE or 08xxx as db.availability.failed (TEMPORARY_FAILURE, ERROR), 40001 as db.statement.completed with TEMPORARY_FAILURE at ERROR, any other SQLSTATE as db.statement.completed with failure_class null and error_code UNEXPECTED_INTERNAL_ERROR at ERROR; each with result FAILED, is_retry false, attempt_number 1, the SQLSTATE when there is one and duration_ms, and no error message or SQL text (PR #142 review)"
       ],
       "expected_db_postconditions": ["No row of any table changes"],
       "expected_provider_postconditions": [],
-      "expected_observability": ["reliability.timeout.occurred"],
+      "expected_observability": ["reliability.timeout.occurred", "db.availability.failed", "db.statement.completed"],
       "sensitivity_class": "synthetic",
       "critical": true
     },
