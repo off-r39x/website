@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-170
 title: Test Specification
-version: 2.12.0
+version: 2.13.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -917,6 +917,13 @@ Entry / Karaoke / Goodsそれぞれで次をTestする。
 ## 32. Checkout / Payment Confirmation
 
 - Checkout create success -> Payment Binding persistence -> `AWAITING_PAYMENT`
+- Stripeへ送る `expires_at` が `provider_request_started_at`（秒未満切捨て）+ 30分 + 60秒であり、同じAttemptの同じkeyの再送で同じ値になる（`SPEC-070` §11、`UCR-070-001`）
+- Payment Binding transactionで、`expires_at` が送った値と異なる、`created` + 30分が `expires_at` より後、Payment DeadlineがDBの現在時刻以前のいずれかなら、Active Checkoutとして返さず `AWAITING_PAYMENT` へ進めない。DBの現在時刻はlockの取得の後に読む: transactionの開始時にはPayment Deadlineの前でも、別transactionでOrderのrowをlockして待たせ、lockを得た時点でPayment Deadlineを過ぎていればbindしない（`SPEC-070` §11、`SPEC-110` §29 手順9）
+- Payment Bindingのcommitの後、URLを返す直前に、手順9で読んだDBの時刻と単調時計の経過からPayment Deadlineを過ぎている場合（偽の単調時計で、時刻を読んだ後にPayment Deadlineを越える経過を与える。単調時計はDBの時刻を読むqueryの前に1回だけ読まれ、そのqueryの応答の遅延（偽のDB接続でqueryの応答を遅らせる）でPayment Deadlineを越えた場合も同じ結果になる）、URLを返さず `409 STATE_CONFLICT`（`details: null`）となり、Payment BindingとOrder `AWAITING_PAYMENT` はcommit済みのまま残る。同じkeyの再送も `409` でURLを返さない。既存のActive CheckoutのPayment DeadlineがDBの現在時刻以前のOrderへの `API-CHK-001` も、URLを返さず `409 STATE_CONFLICT` となり、Order・Payment Bindingを変えない。既存のActive Checkoutを使用可能と判定した後、偽の単調時計でURLを返すまでにPayment Deadlineを越える経過を与えた場合も、URLを返さず `409 STATE_CONFLICT` となる。マシンのサスペンドで単調時計が進まない場合は `SPEC-110` §29 手順12 の前提の外であり、試験の対象としない（`SPEC-070` §11、`SPEC-110` §29 手順3・12）
+- 期限内の支払はStripe上のSessionの状態で判定する: Payment Deadlineの後に支払済みで完了したSession（`status=complete`、`payment_status=paid`）の支払は、Webhookの到着や照合が `expires_at` を越えていても期限内として扱い（card paymentでは支払の成功はSessionの完了までに起きる）、Hold / Allocationが保持されていれば通常確定する（`REVIEW_REQUIRED` にしない）。Sessionが支払済みで完了していない成功Payment（Sessionが `expired` など）は `PAY-CFM-009` に従う。同じ支払が両方に当たるcaseがない（`SPEC-070` `PAY-CHK-007`・`PAY-CFM-009`）
+- Payment Deadlineの後でも、Sessionから今後支払が成立しないこと（失効済み、または失効の操作の確認）を確かめるまで、Orderを `EXPIRED` にせずAllocation / Holdを解放しない（`SPEC-070` `PAY-FLR-003`、`SPEC-150` `REL-PAY-008`）
+- 同一Attemptの `FAILED` の後の新しいCheckout Attemptは、各明細の販売期間の境界（開始時刻を含み終了時刻を含まない）と販売制御だけで可否が決まり、capacity・在庫・Purchase Limitで当該Order自身の確保を数え込まない。不成立ならAttemptを作らずOrderは `PREPARED` のまま（`SPEC-070` `PAY-CHK-010`、`UCR-070-002`）
+- 同じOrderの `API-CHK-001` の並行要求（同じkey・別のkey）: 最初の要求が起点を記録してStripeを呼んでいる間（起点から60秒以内の `PENDING`）に来た要求は、Providerを呼ばず、Attempt・Orderを変えず、新しいAttempt・keyを作らずに `424 STRIPE_TEMPORARY_FAILURE` を返す。同じAttemptのProvider callは1要求だけが行う。race windowはbarrier / lock hookで作る（`SPEC-110` §29 手順4、`SPEC-150` `REL-PAY-013`、`TST-CON-001`）
 - Browser returnだけでは`CONFIRMED`にしない
 - duplicate success webhook
 - out-of-order webhook
@@ -1012,11 +1019,15 @@ Test:
 - Hold acquire -> 45分
 - Checkout activation -> Payment Deadline 30分
 - Holdに5分Safety Bufferが残る関係
+- Stripeへ送る `expires_at` が `usage_end - 10分` を越えるCheckoutをActive化しない（Payment Deadlineは `usage_end` 以下でも。境界は `expires_at = usage_end - 10分` でActive化でき、1秒越えるとActive化しない。`SPEC-090` §12.3、`UCR-070-001`）
+- Stripeの時計がDBより遅れている場合の時計のずれの検証: Stripeが返した `created` がPayment BindingのtransactionのDBの現在時刻 − 5分より前ならActive化しない（境界は − 5分ちょうどでActive化でき、1秒前ならActive化しない）。Provider doubleの `created` とDBの時刻を固定して、5分以内の遅れでは `expires_at <= usage_end - 10分` により、bindの時点のずれのままならStripeの時計での失効がDBの時計で `usage_end - 5分` 以前になることを確かめる。上限付近として、DBの時刻を読んだ時点の遅れを5分ちょうど（`created = bind_now - 5分`）、`expires_at = usage_end - 10分` とし、Provider doubleの時計でその後の遅れを4分59秒増やしても、Stripeの時計で `expires_at` に達する時刻がDBの時計で `usage_end` より前になることを確かめる。DBの時刻を読んだ後、bindのcommitまでに停止（commitの前の待機）を挟み、その間に遅れが増えても、増加の合計が4分59秒なら同じ結果になること（保証がbindの時刻によらないこと）も確かめる。Sessionの作成から失効までの遅れの増加が5分以上の場合は `SPEC-090` §12.3 の前提の外であり、試験の対象としない（`SPEC-090` §12.3、`SPEC-110` §29 手順9）
+- DBの時計がStripeより進んでいる（Stripeの `created` が `provider_request_started_at` より数分前になる）などで、`payment_deadline_at <= hold_expires_at - 5分` と `expires_at <= usage_end - 10分` を満たしながら、送った `expires_at` が `hold_expires_at` を越えるCheckoutをActive化しない。境界は `expires_at = hold_expires_at` でActive化でき、1秒越えるとActive化しない（`SPEC-090` §12.3・§10.4、`SPEC-110` §29 手順9）
 - concurrent Hold winner/loser
 - exact expiry boundary
 - expired Hold release
 - Payment unknown中のpremature resale禁止
-- late payment authority handling
+- late payment authority handling（Payment Deadlineの後に支払済みで完了したSessionの支払は期限内。Sessionの状態で判定し、Webhookの到着・照合の時刻を `expires_at` と比べない。`SPEC-090` §10.4・§14.4）
+- Hold期限（`hold_expires_at`）の後に届いたWebhookでも、Sessionが支払済みで完了していれば期限内の支払であり、Hold / Slotが当該取引に保持されていれば通常確定する。DBの時計がStripeより進んでいて、DBの時刻で `hold_expires_at` を過ぎた後にStripeが受け付けて完了したSessionも同じく通常確定する（時刻を比べない）。Hold expiry finalizationは、DBの時刻で `hold_expires_at` に達しても、Stripeで当該Sessionから今後支払が成立しないことを確かめるまでHoldを `EXPIRED` にせず、Slotを解放・再販売しない（Sessionが `open` の間に実行して、Hold `ACTIVE`・Slot `HELD` のままであることを確かめる）。Sessionが支払済みで完了していない成功Payment（Sessionが `expired` など）と、Hold / Slotが既に保持されていない場合は、通常確定せず `REVIEW_REQUIRED` またはConsistency Reviewとする（`SPEC-090` §10.4・§23、`SPEC-070` `PAY-CFM-008`・`PAY-CFM-009`・`PAY-FLR-003`、`SPEC-150` `REL-PAY-008`）
 - Reservation confirmation
 - Reservation cancellation後Slot `SOLD`維持
 - no resale
@@ -1316,6 +1327,10 @@ Retry matrixも `REL-RTY-*` のinitial / multiplier / max / jitter / attempts / 
 3. Resend timeout / reset / 5xx。
 4. DB COMMIT sent then acknowledgement loss。
 5. Provider success then DB persistence failure。
+6. Stripe Checkout createの同じkeyの再送の途中、または結果を保存するtransactionの前にprocessが停止し、Attemptが `PENDING` のまま残る（`provider_request_started_at` から60秒を過ぎたら、購入の継続とscheduled reconciliationが同じtransactionで `UNKNOWN` に変えてから扱う。購入の継続はProviderを呼ばずに `424 STRIPE_TEMPORARY_FAILURE` を返し（変換をした要求は、keyに期限内の記録がなければ記録（`SPEC-110` §18.1）を書く。起点を記録した元の要求と同じkey・同じdigestで60秒の後に再送した場合はreplayであり、既存の記録を1件のまま保持して変換し（request digest・結果の参照・作成時刻が変わらず、一意制約の競合でrollbackしない）、`424` を返す。その後の同じkey・同じdigestの再送はreplayとして改めて判定して `424`、別のdigestは変換をせずに `409 IDEMPOTENCY_KEY_REUSED`、変換をしない要求は記録を作らない）、同じkeyの回復（read-only lookupとsame-key result recovery）はscheduled reconciliationだけが、§21.1 の30秒の期限を適用せず起点から30分まで行う。60秒以内の `PENDING` は変えない。`SPEC-150` `REL-PAY-013`・§21.1・§21.2、`UCR-150-007`）。
+7. Attemptを作るtransactionのcommitの後、最初のStripe callの前にprocessが停止する。起点（`provider_request_started_at`）はcommit済みで、6と同じく扱う（起点から30秒を過ぎていても、scheduled reconciliationが60秒を過ぎた後に同じkey・同じparamsで回復する。`SPEC-150` §21.2）。起点が `NULL` の `PENDING`（Providerを呼んでいない）は、購入の継続が同じtransactionで起点を記録して同じkeyで呼び、新しいAttempt・keyを作らない。既にある起点を上書きしない（`SPEC-150` `REL-PAY-013`、`SPEC-100` §20）。
+8. 起点をcommitした直後（またはcommitの前）にprocessが停止し、起点から60秒を過ぎてscheduled reconciliationが同じkeyで呼び始めた後に再開する。元の処理は各callの直前の30秒の期限の確認でProviderを呼ばず、Attemptを変えない。期限の基準は起点を記録するtransactionの前に読んだ単調時計で、commitまでの遅延も含めて数える。確認と送信の間の停止で同じkeyのcallが重なった場合も、Sessionは1つで、処理中を示すProviderの `409` は `UNKNOWN_RESULT` とし、Attemptを `FAILED` にせず新しいAttempt・keyを作らない（`SPEC-150` §21.1、`REL-PAY-013`）。停止と再開はclockの制御とlock hookで決定論的に作る（`TST-CON-001`）。
+9. 起点の記録の後、最初のStripe callの前にprocessが停止し、起点から60秒を過ぎてscheduled reconciliationが同じkey・同じparamsでsame-key result recoveryを行い、Provider doubleがminimum expiry制約による `400` `invalid_request_error` を返す。Attemptは `UNKNOWN` のまま（`FAILED` にしない）で、新しいAttempt・keyを作らず、購入の継続は `424` を返す。照合は起点から30分まで続き、確定しなければOrderを `REVIEW_REQUIRED` にしてConsistency Reviewを作る（`REL-PAY-005`）。以前のcallでSessionが作られていて保存済みの結果が返る場合は、transaction Bの条件で判定する（`SPEC-150` §21.2、`SPEC-070` §11）。
 
 各scenarioで共通assert:
 
@@ -1336,7 +1351,7 @@ Retry matrixも `REL-RTY-*` のinitial / multiplier / max / jitter / attempts / 
 | Target | Testするthreshold / cadence | Automatic action expectation |
 |---|---|---|
 | Order `PREPARED` | created >5m, every 2m | provider未開始かつexpiry明確時のみ上流terminal処理 |
-| Checkout Attempt `UNKNOWN` | immediate, every 1m, max 30m | same-key result / Binding recovery |
+| Checkout Attempt `UNKNOWN`（60秒を過ぎた `PENDING` を含む。`REL-PAY-013`） | immediate, every 1m, max 30m | same-key result / Binding recovery |
 | Order `AWAITING_PAYMENT` | Payment Deadline +5m, every 5m | authoritative unpaid時のみexpiry/release |
 | Order `REVIEW_REQUIRED` | every 15m, 2h boundary | authority一意なら上流許可transition |
 | Stripe Webhook `FAILED_RETRYABLE` | every 1m | same event reprocess; 30m/6 attemptsでReview |
@@ -1670,7 +1685,7 @@ Critical concurrency Testはbinary raceを毎CI run、hot contentionをnightly /
 |---|---|---|---|
 | `TC-CON-ENTRY-001` | same Entry capacity last unit | capacity内winnerのみ | held+committed<=capacity |
 | `TC-CON-ORDER-CFM-001` | same Order confirmation | 1 logical confirmation | 1 entitlement set / `CONFIRMED` |
-| `TC-CON-CHECKOUT-001` | same Checkout activation | 1 active binding | same Checkout/business cause |
+| `TC-CON-CHECKOUT-001` | same Checkout activation | 1 active binding。Provider call中（起点から60秒以内の `PENDING`）のAttemptを見た要求はProviderを呼ばない | same Checkout/business cause |
 | `TC-CON-KRK-HOLD-001` | same Karaoke Slot Hold | 1 Hold winner | Slot `HELD`, 1 active Hold |
 | `TC-CON-KRK-GEN-001` | overlapping Slot generation | exact reuse or one conflict loser | no overlap |
 | `TC-CON-ENTRY-CHK-001` | same Entry Ticket check-in | 1 consume | 1 immutable Check-in |
@@ -2102,6 +2117,8 @@ SPEC-170に準拠したTest implementationは、少なくとも次をすべて�
 - `UCR-150-003`: `INCORPORATED`（`SPEC-150` `REL-DB-001` / `REL-DB-011` / §11の`55P03`行、§24 / §49 / §77のTest）
 - `UCR-030-003`: `INCORPORATED`（`SPEC-030` §16.3・§16.4・`BR-GDS-006`、`SPEC-100` §40・§47・§48、`SPEC-070` §27・`PAY-FLR-004`・`PAY-FLR-008`、`SPEC-040` §30.2、`SPEC-050` §18.11・§18.12、本書 `TC-API-004-003` のTest）
 - `UCR-110-019`〜`020`: `INCORPORATED`（`SPEC-110` §30 `API-ORD-002`、§18.1 `API-IDM-004`、§31 `API-ORD-001`・`API-ORD-003`、`SPEC-100` §43.1 `DB-IDM-002`・§48。Provider操作の前の記録による `409 IDEMPOTENCY_KEY_REUSED` と同時要求の直列化を含め、Test Case IDは実装のWork Planが §5 に従って割り当てる）
+- `UCR-070-001`〜`002`: `INCORPORATED`（`SPEC-070` §11・`PAY-CHK-007`・`PAY-CHK-010`、`SPEC-110` §29 手順9、`SPEC-090` §12.3、`SPEC-100` §32、本書 §32・§38のTest。Test Case IDは実装のWork Planが §5 に従って割り当てる）
+- `UCR-150-007`: `INCORPORATED`（`SPEC-150` `REL-PAY-013`・§21.1・§21.2・§42、`SPEC-110` §29 手順4、`SPEC-100` §48、本書 §32・§50・§51・§62のTest）
 - `UCR-150-006`: `INCORPORATED`（`SPEC-150` `REL-REC-018〜019`・§43、`SPEC-110` §30・§48.3.8、`SPEC-100` §19・§40・§43・§48、本書 `TC-API-004-003` のTest）
 - `UCR-140-002`: `INCORPORATED`（`SPEC-110` §21の405 / 415、`SPEC-140` `SEC-API-022`、§26のTest）
 - `UCR-140-003`: `INCORPORATED`（`SPEC-140` Part XIII / `SEC-API-030`、`SPEC-110` §21 / §24.1 / §56.1、`SPEC-150` §58.1、`SPEC-160` §24.1 / §42 / `OBS-ALT-041〜042`、`SPEC-180` §17.1〜§17.2 / §28.1〜§28.2、§47.1のTest）

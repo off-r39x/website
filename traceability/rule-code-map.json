@@ -8929,6 +8929,25 @@
       "code_paths": ["apps/api/src/api/cache-control.ts"],
       "test_case_ids": ["TC-SEC-API-029-201"],
       "notes": "PR-L1-2e-1a API-ORD-003 owner Order detail (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): Cache-Control no-store, private, max-age=0 and Pragma no-cache on every response of the Operation"
+    },
+    {
+      "rule_id": "OBS-GEN-002",
+      "code_paths": [
+        "packages/observability/src/log-correlation.ts",
+        "packages/db/src/observability.ts",
+        "packages/db/src/database.ts",
+        "apps/api/src/api/middleware/request-context.ts"
+      ],
+      "test_case_ids": [
+        "TC-OBS-GEN-002-001",
+        "TC-OBS-GEN-002-002",
+        "TC-OBS-GEN-002-003",
+        "TC-OBS-GEN-002-004",
+        "TC-OBS-GEN-002-005",
+        "TC-OBS-GEN-002-006",
+        "TC-OBS-GEN-002-007"
+      ],
+      "notes": "implementation mapping only (Issue #127): database log events of an HTTP request carry its request_id, operation_id and operation_execution_id (SPEC-160 sections 8, 9, 15) through an AsyncLocalStorage opened by the request context middleware; a transaction() retry keeps the execution (attempt_number tells attempts apart); an event that names its own operation or execution keeps that pair and takes only request_id; the idle pool error takes none. Workers and the seed have no business database processing through logDatabase yet (synthetic evidence; not a whole-system G7 claim)"
     }
   ]
 }
