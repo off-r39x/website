@@ -908,7 +908,7 @@ QR key rotationはPart XIを使用する。Active Tokenが旧versionで存在す
 2. base URLなしでURLとして解析できる（相対URLは不一致）。
 3. schemeが `https:` である。
 4. username・passwordが空である。
-5. portが空である（既定の443以外の明示portは不一致）。
+5. portが空である。URL parserはschemeの既定port（`https:` の `443`）の明示を空へ正規化するため、`:443` の明示は許可し、それ以外の明示portは不一致とする。
 6. 解析後のhost（URL parserが正規化した値）が、`SPEC-180` §30.1 の `STRIPE_RECEIPT_ALLOWED_HOSTS` の要素のいずれかと完全に一致する。suffix一致・subdomainの許可を行わない。
 
 許可集合が空なら、すべて不一致とする。設定の形、未設定・不正な値の扱いは `SPEC-180` `INF-PRV-004` に従う。
@@ -1909,7 +1909,7 @@ QR keyring（`packages/security`）の実装計画で、§55 のAADのbyte列が
 `SPEC-180` が起票したStripe receipt host allowlistの設定の要求（`UCR-180-008`、`SPEC-180` §81）のうち、本書が所有する部分を本改訂（v2.7.0）で反映した。現在の契約は本文を正とする。
 
 - **Status:** `INCORPORATED`（`SPEC-180 v2.10.0` §30.1 `INF-PRV-004`、`SPEC-140 v2.7.0`）
-- **本書側反映:** §52 `SEC-PAY-017` に照合の手順（解析前の文字の検査、base URLなしの解析、port、hostの完全一致、空集合の扱い）と `SPEC-180` への参照を加えた。portの明示と、空白・`\` を含む文字列を不一致とする点で、改訂前より許可の範囲が狭い。§96 項目8。`SEC-PAY-018` は変更しない。
+- **本書側反映:** §52 `SEC-PAY-017` に照合の手順（解析前の文字の検査、base URLなしの解析、port、hostの完全一致、空集合の扱い）と `SPEC-180` への参照を加えた。既定の `:443` 以外の明示portと、空白・`\` を含む文字列を不一致とする点で、改訂前より許可の範囲が狭い（`:443` の明示は許可する。Pull Request #148 のレビューを受けて、手順と本記録の記述を揃えた）。§96 項目8。`SEC-PAY-018` は変更しない。
 - **残作業:** 実装は `SPEC-180` `UCR-180-008` の残作業のとおり。
 
 ---

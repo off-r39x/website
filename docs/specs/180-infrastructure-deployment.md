@@ -2071,7 +2071,7 @@ SPEC-180は次をすべて満たしたとき受入可能とする。
   1. `STRIPE_RECEIPT_ALLOWED_HOSTS` を、API serviceだけが読む環境別の公開設定（Secretではない）とする。
   2. 値は正規形のhost名のJSON配列とする。wildcard、IP literal、`localhost` 等、port・path等を含む要素、正規形でない要素は不正とし、重複は1つにまとめる。実hostは外部事実として本書に書かない（§13.2 `SPONSOR_IMAGE_ALLOWED_ORIGINS` の前例に揃える）。
   3. 未設定・空文字列は空集合とし、APIはReadyになり、`receipt` はすべて `null` とする。値があって不正なら、startup security configuration failureとしてAPIをReadyにしない（`INF-PRV-004`、§40）。
-  4. `SPEC-140` `SEC-PAY-017` に照合の手順を書く。解析の前に文字列を検査して制御文字（`Cc`）・空白・`\` を含めば不一致、base URLなしで解析でき、scheme `https:`、username・password・portが空、hostが許可集合の要素と完全に一致する場合だけ表示する。
+  4. `SPEC-140` `SEC-PAY-017` に照合の手順を書く。解析の前に文字列を検査して制御文字（`Cc`）・空白・`\` を含めば不一致、base URLなしで解析でき、scheme `https:`、username・password・portが空（URL parserが空へ正規化する既定の `:443` の明示は許可し、それ以外の明示portは不一致）、hostが許可集合の要素と完全に一致する場合だけ表示する。
   5. `SPEC-110` `API-ORD-003` の `receipt` が `{ "url": ... }` になる条件に `SEC-PAY-017` を満たすことを明記する。
 - **理由:** `API-ORD-003` の実装（Pull Request #142）で、許可hostの設定が定義されておらず、URLが `https:` として解析できることしか確かめられなかった（同Pull Requestのレビューの指摘）。設定の形と未設定の扱いを実装者が独自に決めることになる（`SPEC-000` §15.1）。
 - **変更しない場合の影響:** receipt URLがStripe以外のhostを指しても表示される、または実装ごとに設定の形・未設定の扱いが食い違う。誤設定がdeploy時に検知されず、領収書の表示が黙って失われる。
