@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-180
 title: Infrastructure and Deployment Specification
-version: 2.9.1
+version: 2.10.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -839,6 +839,21 @@ Environmentごとにcredential / webhook endpoint / Provider object namespaceを
 
 **INF-PRV-002:** Provider Contract Smokeはstaging/test credentialだけを使用し、Production credentialを使用しない。
 
+### 30.1 Stripe receipt host allowlist
+
+`SPEC-140` `SEC-PAY-017` が照合に使う `STRIPE_RECEIPT_ALLOWED_HOSTS` を定める（`UCR-180-008`）。
+
+| 変数 | 種別 | 内容 |
+|---|---|---|
+| `STRIPE_RECEIPT_ALLOWED_HOSTS` | 環境別の公開設定（Secretではない） | Stripe receipt URLのhostとして許可する正確なhost名のJSON配列 |
+
+- API serviceだけが読む。Web（`VITE_*`、静的artifact）、Email Worker、Reconciliation Worker、Migratorへ置かない。receipt URLを表示する経路は `SPEC-110` `API-ORD-003` の `receipt` だけである。
+- 配列の各要素は、正規形のhost名の文字列とする。正規形は、小文字ASCIIの英数字と `-` だけから成るlabelを `.` でつないだもので、空のlabelと末尾の `.` を持たない。scheme、port、path、query、fragment、userinfo、wildcard（`*`）を含む要素、IP literal（IPv4／IPv6）、`localhost`、`*.localhost`、`*.local`、正規形でない要素（大文字を含む等）は不正とする。要素の重複は1つにまとめる。
+- 実hostは、運営が各EnvironmentのStripe modeで発行されるreceipt URLから確かめる外部事実であり、本書は捏造しない。Environmentごとに値を置き、Production以外の値をProductionへ流用しない（`INF-ENV-002`）。
+- 照合（absolute `https`、userinfoなし、port、制御文字等）は `SPEC-140` `SEC-PAY-017` に従い、APIが応答のたびに行う。保存済みの `stripe_receipt_url`（`SPEC-100`）を照合のために書き換え・削除しない。許可集合の変更は次のdeploymentから既存のURLにも適用される。
+
+**INF-PRV-004:** `STRIPE_RECEIPT_ALLOWED_HOSTS` が未設定（変数がない、または空文字列）なら空集合として扱い、APIはReadyになり、全Orderの `receipt` を `null` とする。値があり、JSONとして解析できない、配列でない、または不正な要素を含む場合は、startup security configuration failureとしてAPIをReadyにしない（`INF-HLT-002`、§40）。不正な値を空集合・部分集合へ読み替えたり、`https` の任意hostを許可したりするfallbackを禁止する。不正な値をlog・error responseへ出さない。
+
 ## 31. Resend environment
 
 Environmentごとに次を分離する。
@@ -1025,6 +1040,7 @@ API additionally:
 - rate limit configuration valid（`RATE_LIMIT_CONFIG` が `SEC-ABU-010` を満たす）
 - `RATE_LIMIT_HMAC_KEY` とversionが存在し、`TRUSTED_PROXY_HOPS` が明示されている
 - `LIST_CURSOR_HMAC_KEY` とversionが存在し、形式が正しい（`INF-SEC-007`）
+- `STRIPE_RECEIPT_ALLOWED_HOSTS` が未設定または §30.1 の形式を満たす（`INF-PRV-004`）
 - rate limit storeへ接続でき、必要なscriptを実行できる
 
 Email Worker additionally:
@@ -1923,6 +1939,7 @@ SPEC-180は次をすべて満たしたとき受入可能とする。
 57. `LIST_CURSOR_HMAC_KEY` がAPI serviceだけに配置され、他serviceやClientへ出ず、他のSecretと共有されず、他のSecretから導出されない。鍵またはversionの欠落・形式不正でAPI readinessがfalseになり、署名しないcursorへfallbackしない（`INF-SEC-007`）。
 58. 旧artifactのreadinessが、後続releaseのmigrationが `INF-HLT-006` 4の許容範囲にある場合はReadyになり、`INF-HLT-006` の1〜4を満たさない場合（後方互換な変更であってもrequired要素の削除・属性の変更に当たるもの（既存CHECKの緩和を含む）、required tableへのNOT NULLでdefault等のない追加列、journalの先頭の不一致・不足、journalが同じ長さでの追加object）はReadyにならない。`SPEC-170` §22 項目9のTestがG2でPassする。
 59. Railwayの各Canonical Environment（`test` はRailway environmentを置く場合だけ。置かない場合は§74.1のCIのephemeral services）が§14の表のRailway environmentに置かれ、`APP_ENV` がCanonical Environment名である。SecretがShared Variablesになく、PR environmentsが無効で、CI/CDのRailway credentialは対象environmentに限定したproject tokenだけであり、Account token・Workspace tokenがCI/CD・GitHub Secret・runtimeにない。複製したenvironmentは、最初のdeployの前に `INF-RWY-009` の1〜3を、利用を始める前に4を満たしている（`INF-RWY-006〜009`）。
+60. `STRIPE_RECEIPT_ALLOWED_HOSTS` がAPI serviceだけに置かれ、Environment別の正規形のhost名のJSON配列である。未設定は空集合で全Orderの `receipt` が `null` になり、値があって不正ならAPI readinessがfalseになる（`INF-PRV-004`）。
 
 ---
 
@@ -1930,7 +1947,7 @@ SPEC-180は次をすべて満たしたとき受入可能とする。
 
 ## 81. 上流仕様変更要求
 
-`UCR-140-003` により本書が受けた変更は §14、§16、§17.1〜§17.2、§26、§28.1〜§28.2、§40、§74.1、§77 に反映済みである。`UCR-RELSCOPE-001`（`SPEC-200 §48`）により本書が受けた変更は §44 に反映済みである。本書が起票する要求は次の6件である。
+`UCR-140-003` により本書が受けた変更は §14、§16、§17.1〜§17.2、§26、§28.1〜§28.2、§40、§74.1、§77 に反映済みである。`UCR-RELSCOPE-001`（`SPEC-200 §48`）により本書が受けた変更は §44 に反映済みである。本書が起票する要求は次の7件である。
 
 ### UCR-180-001 — INCORPORATED
 
@@ -2044,6 +2061,24 @@ SPEC-180は次をすべて満たしたとき受入可能とする。
 - **影響を受ける可能性がある仕様書:** SPEC-090、SPEC-100、SPEC-160、SPEC-170、SPEC-200（いずれも変更した）。SPEC-110（作成Operationを追加しない。`API-PUB-READ-002` は `DB-SEED-001` を参照するだけ）、SPEC-130（管理画面のSlot生成を変えない）、SPEC-020（`FR-KRK-028`・`FR-ADM-010` はAdministratorが一括生成できることを求めるが、他の生成経路を禁じない）は、読んだうえで変更不要と判断した。
 - **反映先:** 本書 §45.3（導入文、`INF-SEED-002〜006`）、§76、§78、§80 項目56。`SPEC-100` v2.6.0 §13.5（`DB-SEED-001〜005`、`DB-SEED-007`）・§48・§70、`SPEC-090` v1.1.0 §8.1（`KRK-GEN-001`）・§8.5（`KRK-GEN-009`）・§53、`SPEC-160` v2.4.0（§20、§35、§37、`OBS-AUD-014`、§60）、`SPEC-170` v2.10.0（§22.1 `TST-SEED-001〜006`、§78 項目56、UCRの一覧）、`SPEC-200` v3.4.0（§4.8、`ACC-INF-023`、`ACC-GEN-032`）。新しい列・制約・Index・Operation・Capability・Domain State・DB roleは追加していない。`target_type` の2値はAudit registry（`SPEC-160 §20`）への追加であり、DBのCHECKを伴わない。
 - **決定（利用者、2026-11-24）:** 予約枠を初期データに含め、`SPEC-090` `KRK-GEN-001` に例外を書く（`API-ADM-KRK-003` はmountしない）。対象ごとに独立に判定し、Goods・Exclusive Scopeは1件以上、Karaoke Sales Configurationは1件（2件以上で `FAILED`）、Slotは同じ実行で作るScopeにだけ作る。Slotが0件の既存のScopeがある場合は、入力の値・`null` にかかわらずコマンドを失敗させ、deploymentを止める（Pull Request #98 のレビューの指摘を受けた利用者の決定、2026-11-25。この状態は本書の外の経路でしか生じず、Slotを補う案と、規則を足さない案は採らなかった）。検証はDBのCHECKと同じ条件だけとし、`currency` を `JPY` に固定せず、名前の空文字・Scope名の重複を拒否する規則は足さない。Goods・Karaoke Sales Configurationは `SUSPENDED`、在庫は0、Slotは `AVAILABLE`、`generation_cause_key` は実行の `operation_execution_id` とする。windowは全Scope共通の配列とし、重なりを禁止し、上限1,000件を本文に書く。4つのkeyは常に必須とし、`goods`・`karaoke` は `null` で保留でき、対象ごとの状態を出力する。Auditは、GoodsはInventoryを含めて1件、Scope・Slotは行ごととし、`target_type` を2つ加える。Productionでは本番の値がすべて確定するまで `goods`・`karaoke` を `null`（保留）とし、作成後に誤りが見つかった場合の訂正の手段（更新Operationのmount）は本改訂では決めない。`INF-SEED-006` の対象に `API-PUB-006`・`008`・`010` を加え、`DEFERRED` の対象を除く（`007`・`009`・`011` は加えない）。各仕様の版はMINORとした（`SPEC-000 §7.2`）。対象の追加と保留は規則の追加であり、Event・Offeringの作成の条件・固定値・Audit・結果の区分を変えない。入力のtop-level keyが4つとも必須になる点は入力の形の変更だが、改訂の時点でdeploy workflowは投入コマンドをまだ呼んでおらず、staging・Productionに既存の入力の運用がないため、既存実装と他の仕様書に大きな再解釈を要求しない（`SPEC-000 §7.1`）。Goods・Karaokeを含む最初のdeployより前に、staging・Productionの入力へ `goods` と `karaoke`（少なくとも `null`）を加える。
+
+### UCR-180-008 — INCORPORATED
+
+- **Status:** `INCORPORATED`（本改訂 v2.10.0、`SPEC-140` v2.7.0、`SPEC-110` v2.20.1）。現在の契約は本文を正とし、本記録は経緯である。
+- **対象:** SPEC-180（§30.1 `INF-PRV-004`、§40、§80 項目60）。`SPEC-140` §52 `SEC-PAY-017`・§96、`SPEC-110` §31 `API-ORD-003` の `receipt` に及ぶ。
+- **現在の仕様（改訂前）:** `SPEC-140` `SEC-PAY-017` は、Stripe receipt URLの表示に「configured `STRIPE_RECEIPT_ALLOWED_HOSTS` exact host allowlistに一致」を求めるが、本書にこの設定の定義がなかった。読むprocess、Secretか否か、値の形と正規化、不正な値・未設定の扱い、Environmentごとの値が決まっていなかった。照合の手順も、absolute `https`・userinfoなし・host一致・制御文字なしの列挙だけで、portの扱いと、URL parserが黙って取り除く・直す文字の扱いが決まっていなかった。
+- **要求する変更:**
+  1. `STRIPE_RECEIPT_ALLOWED_HOSTS` を、API serviceだけが読む環境別の公開設定（Secretではない）とする。
+  2. 値は正規形のhost名のJSON配列とする。wildcard、IP literal、`localhost` 等、port・path等を含む要素、正規形でない要素は不正とし、重複は1つにまとめる。実hostは外部事実として本書に書かない（§13.2 `SPONSOR_IMAGE_ALLOWED_ORIGINS` の前例に揃える）。
+  3. 未設定・空文字列は空集合とし、APIはReadyになり、`receipt` はすべて `null` とする。値があって不正なら、startup security configuration failureとしてAPIをReadyにしない（`INF-PRV-004`、§40）。
+  4. `SPEC-140` `SEC-PAY-017` に照合の手順を書く。解析の前に文字列を検査して制御文字（`Cc`）・空白・`\` を含めば不一致、base URLなしで解析でき、scheme `https:`、username・password・portが空、hostが許可集合の要素と完全に一致する場合だけ表示する。
+  5. `SPEC-110` `API-ORD-003` の `receipt` が `{ "url": ... }` になる条件に `SEC-PAY-017` を満たすことを明記する。
+- **理由:** `API-ORD-003` の実装（Pull Request #142）で、許可hostの設定が定義されておらず、URLが `https:` として解析できることしか確かめられなかった（同Pull Requestのレビューの指摘）。設定の形と未設定の扱いを実装者が独自に決めることになる（`SPEC-000` §15.1）。
+- **変更しない場合の影響:** receipt URLがStripe以外のhostを指しても表示される、または実装ごとに設定の形・未設定の扱いが食い違う。誤設定がdeploy時に検知されず、領収書の表示が黙って失われる。
+- **影響を受ける可能性がある仕様書:** SPEC-140、SPEC-110（いずれも変更した）。SPEC-100（`stripe_receipt_url` の列を変えない）、SPEC-170（`INF-PRV-*` と `SEC-PAY-*` のTest Caseはtraceabilityで割り当て、新しいTest group・gateを要しない）、SPEC-190（変更不要）は、読んだうえで変更不要と判断した。
+- **反映先:** 本書 §30.1（`INF-PRV-004`）、§40、§80 項目60。`SPEC-140` v2.7.0 §52（`SEC-PAY-017`）・§96 項目8・§101.9、`SPEC-110` v2.20.1 §31（`API-ORD-003` の `receipt`）・§66。新しいState・Operation・Capability・error code・DB role・Secretは追加していない。追加した変数は公開設定の `STRIPE_RECEIPT_ALLOWED_HOSTS` だけである。
+- **決定（利用者、2026-12-08）:** 未設定は空集合として起動する（前例どおり）。値があって不正なら起動を失敗させる（§13.2の前例はLogoだけを失敗させるが、receiptはAPIだけが読む設定であり、Railway deploy healthcheck（§41）でdeploy時に誤設定を検知できるため）。その他は本記録の案のとおり。
+- **残作業:** 実装（`packages/config` の設定の解析、`API-ORD-003` の照合）とそのTestは、Pull Request #142 で行う。staging・Productionの値は、運営が各EnvironmentのStripe modeで確かめてから置く。
 
 ### UCR-030-002（SPEC-030起票）
 
