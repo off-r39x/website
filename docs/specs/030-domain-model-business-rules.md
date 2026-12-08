@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-030
 title: Domain Model and Business Rules
-version: 2.5.0
+version: 2.6.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -406,6 +406,7 @@ Role Assignmentの種類とPermission Matrixは `SPEC-060`、Admin / Staff画面
 
 Karaokeの販売Configurationは少なくとも以下を保持する。
 
+- 表示名称
 - 価格 `Money`
 - Sales Period
 - Sale Control State
@@ -464,6 +465,7 @@ sale_available =
 | BR-SAL-007 | retryによって同一Order / 同一Allocationを再評価する場合、同じ確保数量を新規確保として二重計数してはならない。 | FR-TKT-026, FR-XFN-012 | INV-010-10 |
 | BR-SAL-008 | AdministratorがEntry販売数量上限またはGoods販売可能在庫を変更する場合、既存の有効確保数量 + 確定販売数量を下回る値へ通常更新してはならない。既存権利を暗黙に失効させる在庫・容量変更は禁止する。 | FR-ADM-014, FR-ADM-016, FR-ADM-020, FR-XFN-023 | INV-010-01, INV-010-07 |
 | BR-SAL-009 | 当該Event（`SPEC-100` `DB-SEED-001` により高々1件）に属するEntry Ticket Offering、Karaoke Sales Configuration、Goodsの価格 `Money` の `currency` は、すべて同一でなければならない。販売設定の変更は、当該Eventの他の販売設定のいずれの `currency` とも一致しない `currency` への変更を拒否し（`SPEC-110` `API-ADM-ENT-SALES-003`・`API-ADM-KRK-SALES-003`・`API-ADM-GDS-004`）、初期データの投入は、既存の販売設定と異なる `currency` を持つ販売設定を作ってはならず、その要求を拒否する（`SPEC-100` `DB-SEED-003`）。これにより、`currency` が揃った状態から混在を作らず、混在した状態では既にある `currency` へ揃える変更だけを受け付ける。本Ruleに反して `currency` の異なる販売設定が存在する場合も、それらのItemを1つのOrderへ束ねてはならず、Orderを作らずに購入開始を失敗させる（`SPEC-070` `PAY-ORD-006`、`SPEC-110` `API-PUR-CART-001`）。 | FR-ADM-014〜016, FR-CRT-007 | INV-010-09 |
+| BR-SAL-010 | Entry Ticket Offering、Karaoke Sales Configuration、Goodsの表示名称（`SPEC-100` の `name`）と、Order Item Snapshotの名称（`SPEC-100` §17 `item_name_snapshot`）は、次をすべて満たさなければならない。(1) ECMAScript `String.prototype.trim()` 相当で前後の空白を除いた値と等しく、空でない。(2) well-formedなUnicode文字列である（ECMAScript `String.prototype.isWellFormed()` 相当。対になっていないsurrogate code point、すなわちUnicode General Category `Cs` を含まない）。(3) 1〜200 Unicode code pointsである。(4) 制御文字（Unicode General Category `Cc`）を含まない。販売設定の変更と初期データの投入は、入力の名称をtrimしてから (2)〜(4) と空でないことを検証し、trim後の値を保存する。空の値（空白だけの値を含む）と (2)〜(4) に反する値は、切り詰め、置換文字（U+FFFD）への置き換え、該当code pointの除去で補正して保存せず、要求を拒否する（`SPEC-110` `API-ADM-ENT-SALES-003`・`API-ADM-KRK-SALES-003`・`API-ADM-GDS-004`、`SPEC-100` `DB-SEED-003`）。Order Item Snapshotの名称は作成後に変更せず（`BR-SAL-002`）、本Ruleに反する名称のSnapshotを作ってはならない。その場合はOrderを作らずに購入開始を失敗させる（`SPEC-110` §28）。決済Providerへ渡すline itemの名称はSnapshotの名称をそのまま使い、本Ruleを満たす名称を理由に決済の開始を拒否してはならない（`SPEC-070` §8）。 | FR-ADM-014〜016, FR-CRT-007 | - |
 
 ## 11. Order / Order Item Domain
 
@@ -1483,12 +1485,13 @@ SPEC-070の `PAY-ORD-004` と `PAY-CFM-012〜014` は同じ4値Purpose／複合�
 33. CartがDomain Entityではなく、販売確保を行わず、金額・在庫を権威値にしないRuleがある。
 34. Sponsor Logoが公開状態を持ち、`PUBLISHED` だけが公開対象になる。
 35. 当該Eventに属する全販売設定の `currency` が同一であるRule（`BR-SAL-009`）があり、販売設定の変更と初期データの投入がこれに反する状態を作らず、`currency` の異なるItemを1つのOrderへ束ねない。
+36. Entry Ticket Offering、Karaoke Sales Configuration、Goodsの表示名称とOrder Item Snapshotの名称が、trim済みで空でなく、well-formedで、1〜200 Unicode code pointsで、`Cc` を含まないRule（`BR-SAL-010`）があり、販売設定の変更と初期データの投入がこれに反する値を補正せずに拒否し、反する名称のSnapshotを作らず、Ruleを満たす名称を理由に決済の開始を拒否しない。
 
 ## 28. 上流仕様変更要求
 
 他仕様書への未反映のUpstream Change Requestはない。
 
-本書の規則の不足を解消する次の要求を、本文へ取り込んだ（`UCR-030-001` はv2.2.0、`UCR-030-002` はv2.3.0、`UCR-030-003` はv2.4.0、`UCR-030-004` はv2.5.0）。現在の契約は本文を正とし、以下の記録を別の契約として実装しない。
+本書の規則の不足を解消する次の要求を、本文へ取り込んだ（`UCR-030-001` はv2.2.0、`UCR-030-002` はv2.3.0、`UCR-030-003` はv2.4.0、`UCR-030-004` はv2.5.0、`UCR-030-005` はv2.6.0）。現在の契約は本文を正とし、以下の記録を別の契約として実装しない。
 
 ### UCR-030-001 — INCORPORATED
 
@@ -1546,3 +1549,24 @@ SPEC-070の `PAY-ORD-004` と `PAY-CFM-012〜014` は同じ4値Purpose／複合�
 - 影響を受ける可能性がある仕様書: SPEC-090（§23 `KRK-REC-001`。同じ変更で改めた）、SPEC-070（§55 `UCR-070-001` に経緯を記録した）。
 - **本書側反映:** §13 `BR-KRK-007`。
 - **残作業:** 実装はKaraokeの購入経路をmountするPull Requestで行う。
+
+### UCR-030-005 — INCORPORATED
+
+- **Status:** `INCORPORATED`（`SPEC-030 v2.6.0`、`SPEC-100 v2.10.0`、`SPEC-110 v2.21.0`、`SPEC-070 v2.3.0`、`SPEC-130 v2.3.0`、`SPEC-170 v2.14.0`、`SPEC-180 v2.9.2`）。プロジェクト所有者の決定（2026-12-08、`SPEC-000` §8の1）。Pull Request #146（Checkout Attemptの作成・回復）のレビューで、Order Item Snapshotの名称をそのままline itemの名称として渡すと、Stripe Checkoutのアダプターが拒否する名称が仕様上は許されていると指摘されたため。新しいState・reason・error code・Capability・Operation・DB列は追加していない。DBのCHECK制約を4つ追加した（`SPEC-100` `DB-SAL-003`）。
+- 対象: SPEC-030（§10.2、§10.5 `BR-SAL-010`、§27 項目36）。関連: `SPEC-100` §15.1〜§15.3・§17・`DB-SAL-003`・§13.5 `DB-SEED-003`、`SPEC-110` §28・`API-ADM-ENT-SALES-003`・`API-ADM-KRK-SALES-003`・`API-ADM-GDS-004`、`SPEC-070` §8・`PAY-CFM-014`。
+- 現在の仕様（改訂前）: Entry Ticket Offering、Karaoke Sales Configuration、Goodsの `name` と、Order Itemの `item_name_snapshot` は、`SPEC-100` で `text NOT NULL` とされるだけで、空白だけの値、長さ、制御文字、well-formedでない値の扱いを定めていなかった（名称のCHECKは `app.events` の `char_length(name) > 0` だけ）。管理API 3本（`API-ADM-ENT-SALES-003`、`API-ADM-KRK-SALES-003`、`API-ADM-GDS-004`）はBodyに `name` を受けるが、値の条件を定めていなかった。初期データの投入は、名称をDBのCHECKと同じ条件だけで検証し、名前の空文字を拒否する規則を足さないとしていた（`SPEC-180` `UCR-180-007` の2026-11-24の決定）。`SPEC-070` §8 はline itemの金額・数量・currencyをOrder Item Snapshotから作ると定めるが、名称の扱いを定めていなかった。一方、Stripe Checkoutのアダプター（Pull Request #122）は、line itemの名称がtrim後に空、250 UTF-16 code unitsを超える、制御文字（C0とDEL）またはlone surrogateを含む場合に、Stripeを呼ばずに入力不正として拒否する。この条件は実装で決めたもので仕様に根拠がなく、正しく作られた `PREPARED` のOrderでも、名称によってはCheckoutを開始できなかった。
+- 要求する変更:
+  1. 本書に、販売対象3種の表示名称とOrder Item Snapshotの名称の規則を置く（`BR-SAL-010`）。trim後の値と等しく空でないこと、well-formedであること、1〜200 Unicode code pointsであること、`Cc` を含まないこと。§10.2 のKaraoke Sales Configurationの論理情報に、`SPEC-100` §15.2 に既にある表示名称を加える。
+  2. 管理API 3本は、Bodyの `name` をtrimしてから検証し、trim後の値を保存する。反する値は既存の `400 VALIDATION_FAILED` とし、どのfieldも変更しない（`SPEC-110` §48.1・§48.2・§47）。
+  3. 初期データの投入は、入力の販売設定の `name` を同じ規則で検証し、作成する行にはtrim後の値を保存する。反する値は既存の `FAILED` とする（`SPEC-100` `DB-SEED-003`）。`UCR-180-007` の2026-11-24の決定のうち「名前の空文字を拒否する規則は足さない」を、販売設定の名称についてだけ改める。
+  4. DBは、4つの列にCHECK（`char_length` が1〜200、`Cc` の範囲の文字を含まない）を置く（`SPEC-100` `DB-SAL-003`）。空白だけの値とwell-formedでない値はDBのCHECKで表さず、2・3と次の5で拒否する（ECMAScriptの空白の集合をPostgreSQLの正規表現で同じに表せず、UTF-8の `text` はsurrogate code pointを保持できないため。`SPEC-100` §14.1 の前例と同じ）。
+  5. 購入開始は、Order Item Snapshotの名称が規則に反する場合（DBのCHECKで捉えない空白だけの名称など、規則に反して保存された販売対象の名称から作る場合）、Orderを作らずにrollbackし、既存の `500 INTERNAL_ERROR` でfail closedとする（`SPEC-110` §28。`UCR-030-002` と同じ扱い）。`409`・新しいreasonに変換しない。
+  6. `SPEC-070` §8 で、line itemの名称はOrder Item Snapshotの名称をそのまま使い、切り詰め・置換・補完しないこと、決済Provider Adapterは `BR-SAL-010` を満たす名称を拒否しないことを定める。
+  7. 既存の行は、CHECKを検証付きで追加し（`NOT VALID` のまま残さない）、違反する行があればmigrationを失敗させて自動で補正しない（`SPEC-100` §61）。
+- 理由: 名称はStripe Checkoutのline itemとして支払画面に表示され、購入履歴の表示（`SPEC-110` `API-ORD-001`・`API-ORD-003`）にもSnapshotとして使われる。入口（管理APIと初期データの投入）で規則に反する値を拒否し、DBのCHECKと購入開始の検証で守れば、規則に反する名称がOrderまで届かず、アダプターの拒否で支払を始められない状態を作らない。上限は、管理者が入力する必須の表示名称の前例であるSponsor Logoの `display_name`（1〜200 Unicode code points。`SPEC-100` §13.4、`SPEC-110` §47.1）に揃えた。数え方をUnicode code pointsとしたのは、PostgreSQLの `char_length` と一致させ、DBのCHECKで同じ条件を守るためである。Stripeの公開OpenAPI定義（`stripe/openapi` の `spec3.json`、API version `2026-09-30.endive`。2026-12-08に確認）は、Checkout Session作成の `line_items[].price_data.product_data.name` に `maxLength: 5000` を定める。StripeのAPI referenceの本文には上限の記載がなく、`maxLength` の数え方も明記されていないが、200 code pointsはUTF-16で最大400 code units、UTF-8で最大800 bytesであり、どの数え方でも5000を下回る。trim・well-formed・`Cc` の扱いは、Display name（§9.2、`UCR-030-001`）とSponsor Logoの前例に揃えた。
+- 検討した別案: (1) アダプターの条件（250 UTF-16 code units、C0とDEL）を仕様へ昇格させる案。実装で決めた値を根拠なく要件にすることになり、DBの `char_length` と数え方が一致せず、`Cc` のC1を含まないため採らなかった。(2) 上限を1〜80 code points（Display nameと同じ）とする案。商品名として短すぎるおそれがあるため採らなかった。(3) 上限を1〜120 code points（すべて4 bytesの文字でも現在のアダプターの250 code unitsに収まる最大）とする案。前例のない値で、アダプターの都合に合わせることになるため採らなかった。(4) trimせず、前後に空白がある値も拒否する案。Display name・Sponsor Logoと扱いが分かれるため採らなかった。(5) DBのCHECKを足さず、入口の検証だけで守る案（`DB-SEED-007` と同じ方針）。SQLを直接使う経路を防げず、Snapshotの防御がなくなるため採らなかった。(6) 規則に反する名称を切り詰め・置換してStripeへ渡す案。Orderと支払画面の名称が食い違い、黙った補正になるため採らなかった。
+- 範囲外として残す事項: EventとKaraoke Exclusive Scopeの `name` はStripeへ渡らないため、本UCRで変えない（`events.name` は `char_length(name) > 0` のまま、Exclusive Scopeは `text NOT NULL` のまま）。Karaoke Order ItemのSnapshotの名称をどう作るか（販売設定の名称だけとするか、Slotの日時を含めるか）は本UCRで定めず、Karaokeの購入経路をmountする前に定める。どの作り方でも、作る名称は `BR-SAL-010` を満たさなければならない。`description` など名称以外のtext列は対象外とする。
+- 変更しない場合の影響: 管理画面や初期データの投入で、空白だけ、長すぎる、制御文字を含む名称を設定でき、その販売対象を含むOrderは `PREPARED` のままCheckoutを開始できない（アダプターが入力不正として拒否する）。アダプターの条件が実装の推測のまま残り、管理API・初期データ・アダプターのTestの期待値を仕様から導けない。
+- 影響を受ける可能性がある仕様書: SPEC-100（§15.1〜§15.3・§17のCHECK、`DB-SAL-003`、§13.5 `DB-SEED-003`、§70。同じ変更で改めた）、SPEC-110（§28、§47 `API-ADM-GDS-004`、§48.1 `API-ADM-ENT-SALES-003`、§48.2 `API-ADM-KRK-SALES-003`、§61 Acceptance 59、§66。同じ変更で改めた）、SPEC-070（§8、§55。同じ変更で改めた）、SPEC-130（§29.1、§31.2、§32.2、§71 項目43、§78.2。同じ変更で改めた）、SPEC-170（`TST-SEED-003`、§78。同じ変更で改めた。管理API・購入開始・アダプターのTest Case IDは実装のWork Planが割り当てる）、SPEC-180（§45.3の本文は入力の検証を `SPEC-100 §13.5` に委ねており変更不要。`UCR-180-007` の決定の一部を改めたことを §81 に記録した）、SPEC-140（`SEC-API-029` のmass assignmentの拒否とplain textの扱いは変わらない。変更不要）、SPEC-050（名称の表示は変わらない。変更不要）、SPEC-200（個別の検証条件を列挙しておらず変更不要）。
+- **本書側反映:** §10.2、§10.5 `BR-SAL-010`、§27 項目36。
+- **残作業:** 実装は後続のPull Requestで行う。(1) 4つのCHECKのmigration（既存の行の検証を含む）とDrizzle schema。(2) 初期データの投入コマンド（`packages/db/src/initial-data`）の名称の検証とそのTest（`SPEC-170` `TST-SEED-003`）。(3) 管理API 3本の名称の検証（各APIのmount時）。(4) 購入開始でのSnapshotの名称の検証と、反する場合の `500`。(5) Stripe Checkoutのアダプター（`packages/providers/stripe`）の名称の条件を `BR-SAL-010` と同じにする（250 UTF-16 code unitsの上限を200 Unicode code pointsへ改め、`Cc` にC1を含める）ことと、アダプターとの連携のTest。

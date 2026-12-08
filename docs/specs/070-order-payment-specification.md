@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-070
 title: Order and Payment Specification
-version: 2.2.0
+version: 2.3.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -159,6 +159,7 @@ related_specs:
 - Checkout Session `mode = payment`
 - Payment Methodはcardのみ
 - Line item金額・数量・currencyはOrder Item SnapshotからServer-sideで生成
+- Line itemの名称はOrder Item Snapshotの名称（`SPEC-100` §17 `item_name_snapshot`）をそのまま使い、切り詰め・置換・補完・販売設定の現在の名称での置き換えをしない。Snapshotの名称は `SPEC-030` `BR-SAL-010` を満たす（反する名称のSnapshotは作られない。`SPEC-110` §28）。決済Provider Adapterは `BR-SAL-010` を満たす名称を理由にCheckout Sessionの作成を拒否してはならず、Adapterが名称を検証する場合も `BR-SAL-010` より狭い条件を設けない（`UCR-030-005`）
 - Stripe側に存在する価格値、Browser input、query parameterをBusiness DatabaseのOrder amountより優先しない
 - promotion code、subscription、installment、Karaokeを含むcross-domain cartは本仕様のPayment capabilityに含めない
 - `success_url` / `cancel_url` は `SPEC-050` の既存Page / Routeへ接続するだけであり、Order stateの権威入力にはしない
@@ -959,6 +960,8 @@ CSRF / CORS / CSP / rate limit / secret rotation / key management等の詳細は
 - **残作業:** 実装はPR-L1-3bで行う。
 
 ### 他仕様書のUCRの反映
+
+`SPEC-030` `UCR-030-005`（販売対象の表示名称とOrder Item Snapshotの名称の規則 `BR-SAL-010`）を、v2.3.0 で §8 へ反映した。line itemの名称はSnapshotの名称をそのまま使い、決済Provider Adapterは `BR-SAL-010` を満たす名称を拒否しない。`PAY-CFM-014` の「line itemはOrder Item Snapshotから生成する」は名称にも当たり、変更しない。要求・理由・検討した別案は `SPEC-030` §28 に記録した。
 
 `SPEC-030` `UCR-030-003`（支払前に終端したOrderのGoods Order Itemを `CANCELED` にする）を、v2.1.0 で §27の5、`PAY-FLR-004`、`PAY-FLR-008` へ反映した。要求・理由・検討した別案は `SPEC-030` §28 に記録した。§27に、取消のHTTP応答が `SPEC-110` `API-ORD-002`（`UCR-110-020`）にあることを参照として加えた。
 
