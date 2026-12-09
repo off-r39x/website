@@ -126,8 +126,8 @@ export function createStripeLookup(
     return { kind: failure.kind };
   };
   return {
-    checkout(id) {
-      if (!/^cs_[A-Za-z0-9_]+$/.test(id)) return Promise.resolve({ kind: "BLOCKED" });
+    async checkout(id) {
+      if (!/^cs_[A-Za-z0-9_]+$/.test(id)) return { kind: "BLOCKED" };
       return lookup(
         "payment.checkout.provider_call",
         (sdk) => sdk.checkout.sessions.retrieve(id),
@@ -143,8 +143,8 @@ export function createStripeLookup(
         }),
       );
     },
-    refund(id) {
-      if (!/^re_[A-Za-z0-9_]+$/.test(id)) return Promise.resolve({ kind: "BLOCKED" });
+    async refund(id) {
+      if (!/^re_[A-Za-z0-9_]+$/.test(id)) return { kind: "BLOCKED" };
       return lookup(
         "refund.provider_call",
         (sdk) => sdk.refunds.retrieve(id),
