@@ -2,6 +2,8 @@ import { type Context, type Env, Hono, type MiddlewareHandler } from "hono";
 import type { z } from "zod";
 import { envelope } from "./envelope.ts";
 import {
+  type OrderStatusResponse,
+  orderStatusResponseSchema,
   type PurchaseEligibilityList,
   type purchaseEligibilityRequestSchema,
   purchaseEligibilityResponseSchema,
@@ -38,5 +40,30 @@ export function createSelfOrdersRpc<E extends Env>(dependencies: {
           dependencies.requestId(c),
         ),
       ),
+  );
+}
+
+const ORDER_DETAIL = "/api/v1/self/orders/:order_ref";
+
+/**
+ * SPEC-110 §31: the signed-in owner's Order reads. API-ORD-003 (the detail / Purchase Status) only so far; the list
+ * (API-ORD-001) joins this builder when it is mounted. The server mounts this same builder (DEV-API-002).
+ */
+export function createSelfOrderStatusRpc<E extends Env>(dependencies: {
+  requestId: (c: Context<E>) => string;
+  /** API-ORD-003. No query is read. */
+  detail: {
+    guard: MiddlewareHandler<E>;
+    load: (c: Context<E>) => Promise<OrderStatusResponse>;
+  };
+}) {
+  return new Hono<E>().get(ORDER_DETAIL, dependencies.detail.guard, async (c: Context<E>) =>
+    c.json(
+      envelope(
+        orderStatusResponseSchema,
+        await dependencies.detail.load(c),
+        dependencies.requestId(c),
+      ),
+    ),
   );
 }

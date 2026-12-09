@@ -75,6 +75,14 @@ Worker の停止は、新規処理を止めて協調終了を待ち、15秒を�
 - 一覧 route はまだない。route は `requireListCursorKey`（`apps/api/src/api/pagination.ts`）で鍵を取得し、鍵がなければ `503 TEMPORARY_UNAVAILABLE` で fail closed する。
 - デプロイ: この変更を含む artifact は、`api` にこの 2 変数がないと起動しない。deploy 前に置く。旧 artifact は `LIST_CURSOR_HMAC_KEY` を無視するので、変数を置いたまま rollback できる。
 
+## Stripe receipt host allowlist（UCR-180-008）
+
+- `STRIPE_RECEIPT_ALLOWED_HOSTS` は API service だけが読む公開設定（Secret ではない）で、Stripe receipt URL の host として許可する正規形の host 名の JSON 配列とする（SPEC-180 v2.10.0 §30.1）。正規形は、小文字 ASCII の英数字と `-` だけの label を `.` でつないだもので、空の label・末尾の `.`・scheme・port・path・userinfo・wildcard・IP literal（`127.1`・`0x7f.1` のように WHATWG URL が IPv4 として解析するものを含む。`receipt.example.123` のように数で終わっても IPv4 として解析されない名前は IP literal ではないので、この理由では拒否しない）・`localhost`・`*.localhost`・`*.local` を含まない。重複は 1 つにまとめる。`api` の service variable にし、Web・Email Worker・Reconciliation Worker・Migrator には置かない（Worker は読まず、置かれても起動を拒否しない）。
+- 未設定・空文字列は空集合で、API は Ready になり、`API-ORD-003` の `receipt` はすべて `null` になる。値があって不正なら `parseServerConfig` が失敗し、API は起動しない（`INF-PRV-004`）。値は error・log に出さず、部分集合への読み替えもしない。
+- `API-ORD-003` は、保存された receipt URL が `SEC-PAY-017` の照合（解析前に制御文字・空白・`\` がない、base なしで解析できる、`https:`、username・password・port が空（`:443` の明示は parser が空にするので通る）、host が集合の要素と完全一致）をすべて満たすときだけ、保存された文字列のまま `{ url }` を返す。満たさなければ `receipt: null` の 200 とし、他の完了 Binding の URL には移らない。照合は応答のたびに行い、保存済みの URL は書き換えない。
+- 実 host は、運営が各 Environment の Stripe mode で発行される receipt URL から確かめて置く外部事実で、ここにも書かない。Production 以外の値を Production に流用しない。
+- デプロイ: 変数がなくても起動する（領収書のリンクが出ないだけ）。不正な値を置くと起動しないので、deploy healthcheck で誤設定に気づける。
+
 ## 共有 Rate Limit（UCR-140-003）
 
 - 判定ロジック・key導出・Class ID registry・store portは `packages/security/src/rate-limit/`、Redis adapterは `packages/rate-limit-redis/`（Redis clientをimportできる唯一の場所、`pnpm check:boundaries` で検査）。原子的評価のLuaは `packages/rate-limit-redis/src/evaluate.lua` をsource管理し、script hash（EVALSHA）で呼ぶ。`pnpm build:backend` がLuaをbundleへ埋め込む。

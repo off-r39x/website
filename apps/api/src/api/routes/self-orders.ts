@@ -2,13 +2,16 @@
 // read) is always registered. API-PUR-ENTRY-001 (the Entry purchase start) is mounted only when the app has a purchase
 // start dependency, as is API-PUR-CART-001; the other purchase start Operations (-GDS-001, -KRK-001) are not. A route added here
 // must also be in the release registry of ../routes.ts (DEV-RLM-005), and its Browser RPC type is declared through
-// @off-r39x/api-contract (DEV-API-002).
+// @off-r39x/api-contract (DEV-API-002). API-ORD-003 (the owner Order detail) is at the end of the file.
 import {
   cartPurchaseRequestSchema,
   createSelfCartPurchaseRpc,
+  createSelfOrderStatusRpc,
   createSelfOrdersRpc,
   createSelfPurchaseStartRpc,
   entryPurchaseRequestSchema,
+  orderRefParamSchema,
+  orderStatusResponseSchema,
   type PurchaseEligibilityList,
   purchaseEligibilityRequestSchema,
   purchaseEligibilityResponseSchema,
@@ -35,7 +38,9 @@ import {
   type EligibilityResultItem,
   type EntryPurchaseStore,
   evaluateOwnPurchaseEligibility,
+  type OwnerOrderReadStore,
   type PurchaseEligibilityStore,
+  readOwnOrderStatus,
   startCartPurchase,
   startEntryPurchase,
 } from "../services/index.ts";
@@ -362,6 +367,64 @@ export function createCartPurchaseRoutes(dependencies: SelfOrdersRouteDependenci
         if (result.kind === "rejected" && result.code === "STATE_CONFLICT" && result.details)
           throw new ApiFailure("STATE_CONFLICT", { details: result.details });
         throw new ApiFailure(result.code);
+      },
+    },
+  });
+}
+
+export interface OwnerOrderRouteDependencies {
+  readonly app: {
+    readonly auth?: { verifier: TokenVerifier; store: PrincipalStore } | undefined;
+    /** API-ORD-003. Absent => the route fails closed (503). */
+    readonly ownerOrders?: OwnerOrderReadStore | undefined;
+    /** SEC-PAY-017 / INF-PRV-004. Absent => the empty set: no Receipt is shown, the rest is answered (plan R-5). */
+    readonly stripeReceiptAllowedHosts?: readonly string[] | undefined;
+  };
+  readonly principalHooks: PrincipalRateLimitHooks | undefined;
+}
+
+/**
+ * API-ORD-003 (SPEC-110 §31, §24, UCR-110-019): the owner's Order detail / Purchase Status. Order: token, Email,
+ * Business Profile (403 when there is none; nothing is read), `orders.self.read`, then the Path. No query is read
+ * (an unknown one is ignored), nothing is written, and the owner is the verified Principal's Profile only (DEV-API-005).
+ */
+export function createOwnerOrderRoutes(dependencies: OwnerOrderRouteDependencies) {
+  const { principalHooks } = dependencies;
+  const { auth, ownerOrders } = dependencies.app;
+  const receiptAllowedHosts = dependencies.app.stripeReceiptAllowedHosts ?? [];
+  // Fail closed when a dependency is missing, before the Principal store is touched.
+  const guard: MiddlewareHandler<ApiEnvironment> = async (c, next) => {
+    if (!auth || !principalHooks || !ownerOrders) throw new ApiFailure("TEMPORARY_UNAVAILABLE");
+    await requirePrincipal(
+      auth.verifier,
+      auth.store,
+      principalHooks,
+    )(c, async () => {
+      await requireVerifiedEmail()(c, async () => {
+        await requireCapability("orders.self.read")(c, next);
+      });
+    });
+  };
+  return createSelfOrderStatusRpc<ApiEnvironment>({
+    requestId: (c) => c.get("requestId"),
+    detail: {
+      guard,
+      load: async (c) => {
+        if (!ownerOrders) throw new ApiFailure("TEMPORARY_UNAVAILABLE");
+        const orderRef = orderRefParamSchema.safeParse(c.req.param("order_ref"));
+        if (!orderRef.success) throw new ApiFailure("VALIDATION_FAILED");
+        const result = await readOwnOrderStatus(
+          ownerOrders,
+          { profileRef: c.get("principal").profileRef, orderRef: orderRef.data },
+          receiptAllowedHosts,
+        );
+        if (result.kind === "rejected") throw new ApiFailure(result.code);
+        if (result.kind === "temporary") throw new ApiFailure(result.code);
+        if (result.kind !== "success") throw new ApiFailure("INTERNAL_ERROR");
+        // A response the schema refuses is a producer defect (DEV-API-003): fail closed, never send it.
+        const parsed = orderStatusResponseSchema.safeParse(result.data);
+        if (!parsed.success) throw new ApiFailure("INTERNAL_ERROR");
+        return parsed.data;
       },
     },
   });
