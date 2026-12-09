@@ -46,9 +46,9 @@ interface Scenario {
   readonly expectedTransportCalls?: number;
   readonly expected: {
     readonly kind: "FOUND" | "BLOCKED" | "TEMPORARY_FAILURE";
-    readonly level: "INFO" | "WARN";
+    readonly level: "INFO" | "WARN" | "ERROR";
     readonly result: "SUCCESS" | "FAILED";
-    readonly failure_class: "SUCCESS" | "TEMPORARY_FAILURE" | "PERMANENT_FAILURE";
+    readonly failure_class: "SUCCESS" | "TEMPORARY_FAILURE" | "PERMANENT_FAILURE" | null;
     readonly error_code?: string;
   };
 }
