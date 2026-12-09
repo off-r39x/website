@@ -461,7 +461,7 @@ stale timestamp
 previous Authentication Key
 ```
 
-simulatorは `SPEC-120` §56 の公開資料の前提を写す。`OPEN-MAIL-1〜9` で確定していない挙動（error codeの対応、Delivered eventのpayload、署名入力の細部、Email Logs APIの応答）は、確定した事実に合わせてsimulatorとTestを更新し、未確定の挙動を事実として固定しない。
+simulatorは `SPEC-120` §56 の公開資料の前提を写す。`OPEN-MAIL-1〜10` で確定していない挙動（error codeの対応、Delivered eventのpayload、署名入力の細部、Email Logs APIの応答）は、確定した事実に合わせてsimulatorとTestを更新し、未確定の挙動を事実として固定しない。
 
 ### 17.3 Neon Auth simulator
 
