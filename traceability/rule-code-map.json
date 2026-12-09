@@ -157,7 +157,7 @@
         "TC-STACK-008-309",
         "TC-SEC-API-029-201"
       ],
-      "notes": "implementation mapping only: Cache-Control no-store / Pragma on every static response except the canonical paths of content-hashed assets, and Referrer-Policy no-referrer on every static response including content-hashed assets (SEC-WEB-009, SPEC-140 22); verified locally by serve-web-dist and the UI mock E2E; not a Pages deployment check; S8 Mypage (UI mock): implementation mapping only; not API / DB / provider coverage; PR-L1-2e-1a API-ORD-003 owner Order detail (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): Cache-Control and Pragma of the Operation, whatever the status"
+      "notes": "implementation mapping only: Cache-Control no-store / Pragma on every static response except the canonical paths of content-hashed assets, and Referrer-Policy no-referrer on every static response including content-hashed assets (SEC-WEB-009, SPEC-140 22); verified locally by serve-web-dist and the UI mock E2E; not a Pages deployment check; S8 Mypage (UI mock): implementation mapping only; not API / DB / provider coverage; PR-L1-2e-1a API-ORD-003 owner Order detail (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): Cache-Control and Pragma of the Operation, whatever the status; PR-L1-2e-1b API-ORD-001 owner Order list (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): the list carries the same headers"
     },
     {
       "rule_id": "SEC-WEB-004",
@@ -1015,9 +1015,10 @@
         "TC-PAY-BRW-001-102",
         "TC-PAY-BRW-001-613",
         "TC-PAY-BRW-003-201",
-        "TC-API-003-206"
+        "TC-API-003-206",
+        "TC-API-003-208"
       ],
-      "notes": "implementation mapping only: UI mock test double (not API/DB/provider coverage); PR-L1-2e-1a API-ORD-003 owner Order detail (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): REVIEW_REQUIRED is a 200 resource state shown with its own outcome"
+      "notes": "implementation mapping only: UI mock test double (not API/DB/provider coverage); PR-L1-2e-1a API-ORD-003 owner Order detail (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): REVIEW_REQUIRED is a 200 resource state shown with its own outcome; PR-L1-2e-1b API-ORD-001 owner Order list (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): the item outcome follows the state"
     },
     {
       "rule_id": "SEC-WEB-005",
@@ -4164,9 +4165,11 @@
         "TC-API-006-103",
         "TC-API-004-301",
         "TC-API-003-206",
-        "TC-API-003-205"
+        "TC-API-003-205",
+        "TC-API-003-207",
+        "TC-API-003-208"
       ],
-      "notes": "Backend foundation only; does not assert completion of business flows or live Provider contracts; PR-L1-2e-1a API-ORD-003 owner Order detail (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): a response the schema refuses is a 500, never sent"
+      "notes": "Backend foundation only; does not assert completion of business flows or live Provider contracts; PR-L1-2e-1a API-ORD-003 owner Order detail (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): a response the schema refuses is a 500, never sent; PR-L1-2e-1b API-ORD-001 owner Order list (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): a list response the schema refuses is a 500 and is not sent"
     },
     {
       "rule_id": "DEV-API-002",
@@ -4195,7 +4198,7 @@
         "TC-API-009-008",
         "TC-API-004-301"
       ],
-      "notes": "Backend foundation only; does not assert completion of business flows or live Provider contracts; PR-L1-2e-1a API-ORD-003 owner Order detail (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): createSelfOrderStatusRpc is the one builder the server mounts and AppType unions"
+      "notes": "Backend foundation only; does not assert completion of business flows or live Provider contracts; PR-L1-2e-1a API-ORD-003 owner Order detail (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): createSelfOrderStatusRpc is the one builder the server mounts and AppType unions; PR-L1-2e-1b API-ORD-001 owner Order list (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): the list GET is in the same builder"
     },
     {
       "rule_id": "SEC-API-004",
@@ -4507,7 +4510,7 @@
         "TC-API-008-001",
         "TC-REL-DB-009-007"
       ],
-      "notes": "Foundation audit repair; local synthetic evidence does not assert live-provider or release readiness; the initial data seed command logs reliability.retry.exhausted when its connection, seed transaction or re-check retry budget runs out; its retry events carry the cause (query_name for the connection, seed or re-check, sqlstate 40001, 40P01 or 55P03 for a transaction retry), and every retry, the re-check's included, logs reliability.retry.attempted; PR-L1-2e-1a review: a retryable SQLSTATE of the API-ORD-003 notification statement is logged as db.statement.completed with its sqlstate, apart from db.availability.failed"
+      "notes": "Foundation audit repair; local synthetic evidence does not assert live-provider or release readiness; the initial data seed command logs reliability.retry.exhausted when its connection, seed transaction or re-check retry budget runs out; its retry events carry the cause (query_name for the connection, seed or re-check, sqlstate 40001, 40P01 or 55P03 for a transaction retry), and every retry, the re-check's included, logs reliability.retry.attempted; PR-L1-2e-1a review: a retryable SQLSTATE of the API-ORD-003 notification statement is logged as db.statement.completed with its sqlstate, apart from db.availability.failed; PR-L1-2e-1b API-ORD-001 owner Order list (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): a failure of the list statement is logged once under owner_orders.list_orders (logDirectQueryFailure)"
     },
     {
       "rule_id": "OBS-DB-004",
@@ -4552,7 +4555,7 @@
         "TC-API-008-001",
         "TC-REL-DB-009-007"
       ],
-      "notes": "Foundation audit repair; local synthetic evidence does not assert live-provider or release readiness; PR-L1-2e-1a review: a failure of the API-ORD-003 notification statement, absorbed into a 200 with a null summary, is logged once under its query_name with no SQL text or error message (logDirectQueryFailure)"
+      "notes": "Foundation audit repair; local synthetic evidence does not assert live-provider or release readiness; PR-L1-2e-1a review: a failure of the API-ORD-003 notification statement, absorbed into a 200 with a null summary, is logged once under its query_name with no SQL text or error message (logDirectQueryFailure); PR-L1-2e-1b API-ORD-001 owner Order list (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): a failure of the list statement is logged once under owner_orders.list_orders (logDirectQueryFailure)"
     },
     {
       "rule_id": "OBS-DB-002",
@@ -4561,7 +4564,7 @@
         "packages/db/src/transactions/owner-orders.ts"
       ],
       "test_case_ids": ["TC-API-008-001", "TC-REL-DB-009-007"],
-      "notes": "implementation mapping only: PR-L1-2e-1a review (G3 DB, synthetic evidence): a failure of the API-ORD-003 notification statement is logged with its bounded SQLSTATE only, never the database error detail, hint, context or message (reliability.timeout.occurred, db.availability.failed or db.statement.completed)"
+      "notes": "implementation mapping only: PR-L1-2e-1a review (G3 DB, synthetic evidence): a failure of the API-ORD-003 notification statement is logged with its bounded SQLSTATE only, never the database error detail, hint, context or message (reliability.timeout.occurred, db.availability.failed or db.statement.completed); PR-L1-2e-1b API-ORD-001 owner Order list (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): a failure of the list statement is logged once under owner_orders.list_orders (logDirectQueryFailure)"
     },
     {
       "rule_id": "OBS-AUTH-001",
@@ -4797,7 +4800,8 @@
         "apps/api/src/api/middleware/request-context.ts",
         "apps/api/src/api/routes/self-orders.ts",
         "packages/api-contract/src/schemas/orders.ts",
-        "apps/api/src/api/services/order-status.ts"
+        "apps/api/src/api/services/order-status.ts",
+        "apps/api/src/api/services/order-list.ts"
       ],
       "test_case_ids": [
         "TC-API-005-204",
@@ -4821,7 +4825,7 @@
         "TC-API-008-001",
         "TC-API-003-204"
       ],
-      "notes": "implementation mapping only: owner-scoped eligibility in the UI mock test double (no DB / idempotency write) and the browser side (shown to verified owners only, never persisted, re-read on session change); not API coverage (TC-API-005-001 not executed). PR-L1-2b-1: the DB read repository for API-PUR-ELG-001 (packages/db/src/transactions/purchase-eligibility.ts, one lock-free statement); not the route, the domain judgement or the response, and not live PG evidence by itself; PR-L1-2b-2 implementation mapping only: Cache-Control private, no-store on every response of API-PUR-ELG-001 and no write to the business DB (TC-API-005-208 real PG17 runs in CI, not executed locally); not the full SEC-API-029 evidence, G8 not executed; PR-L1-2e-1a API-ORD-003 owner Order detail (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): no internal ID, Stripe ID or address in the body"
+      "notes": "implementation mapping only: owner-scoped eligibility in the UI mock test double (no DB / idempotency write) and the browser side (shown to verified owners only, never persisted, re-read on session change); not API coverage (TC-API-005-001 not executed). PR-L1-2b-1: the DB read repository for API-PUR-ELG-001 (packages/db/src/transactions/purchase-eligibility.ts, one lock-free statement); not the route, the domain judgement or the response, and not live PG evidence by itself; PR-L1-2b-2 implementation mapping only: Cache-Control private, no-store on every response of API-PUR-ELG-001 and no write to the business DB (TC-API-005-208 real PG17 runs in CI, not executed locally); not the full SEC-API-029 evidence, G8 not executed; PR-L1-2e-1a API-ORD-003 owner Order detail (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): no internal ID, Stripe ID or address in the body; PR-L1-2e-1b API-ORD-001 owner Order list (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): an item has no receipt, entitlement, internal ID or other Profile data"
     },
     {
       "rule_id": "SPEC-050-15.0",
@@ -5317,7 +5321,7 @@
         "TC-API-004-306",
         "TC-SEC-API-029-201"
       ],
-      "notes": "Shared rate limit (UCR-140-003) implementation mapping; synthetic evidence only, Railway ingress/Redis external facts (SPEC-180 §17.2) are not asserted; PR-L1-2b-2 implementation mapping only: API-PUR-ELG-001 registered as self_read in the route registry; G8 not executed; PR-L1-2e-1a API-ORD-003 owner Order detail (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): API-ORD-003 registered as self_read"
+      "notes": "Shared rate limit (UCR-140-003) implementation mapping; synthetic evidence only, Railway ingress/Redis external facts (SPEC-180 §17.2) are not asserted; PR-L1-2b-2 implementation mapping only: API-PUR-ELG-001 registered as self_read in the route registry; G8 not executed; PR-L1-2e-1a API-ORD-003 owner Order detail (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): API-ORD-003 registered as self_read; PR-L1-2e-1b API-ORD-001 owner Order list (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): API-ORD-001 registered as self_read"
     },
     {
       "rule_id": "API-RLC-002",
@@ -6032,10 +6036,17 @@
         "packages/db/src/transactions/profile.ts",
         "apps/api/src/api/routes/self-orders.ts",
         "apps/api/src/api/services/order-status.ts",
-        "packages/db/src/transactions/owner-orders.ts"
+        "packages/db/src/transactions/owner-orders.ts",
+        "apps/api/src/api/services/order-list.ts"
       ],
-      "test_case_ids": ["TC-API-007-006", "TC-DB-AUTH-001-006", "TC-API-003-201"],
-      "notes": "implementation mapping only: PR-L2-1a self Profile read and update; synthetic evidence, G8 (production-like E2E) not executed; PR-L1-2e-1a API-ORD-003 owner Order detail (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): the owner is the verified Principal's Profile only"
+      "test_case_ids": [
+        "TC-API-007-006",
+        "TC-DB-AUTH-001-006",
+        "TC-API-003-201",
+        "TC-API-003-202",
+        "TC-API-003-207"
+      ],
+      "notes": "implementation mapping only: PR-L2-1a self Profile read and update; synthetic evidence, G8 (production-like E2E) not executed; PR-L1-2e-1a API-ORD-003 owner Order detail (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): the owner is the verified Principal's Profile only; PR-L1-2e-1b API-ORD-001 owner Order list (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): the list owner is the verified Principal's Profile only"
     },
     {
       "rule_id": "DB-TIM-003",
@@ -6402,28 +6413,44 @@
       "rule_id": "API-QRY-001",
       "code_paths": [
         "packages/api-contract/src/schemas/list.ts",
-        "apps/api/src/api/middleware/query.ts"
+        "apps/api/src/api/middleware/query.ts",
+        "packages/api-contract/src/schemas/orders.ts",
+        "apps/api/src/api/routes/self-orders.ts"
       ],
-      "test_case_ids": ["TC-API-QRY-001-001", "TC-API-QRY-001-002"],
-      "notes": "Strict list query (pageQuery of SPEC-110 section 48.3); unknown query is 400 VALIDATION_FAILED. No list Operation is mounted yet"
+      "test_case_ids": [
+        "TC-API-QRY-001-001",
+        "TC-API-QRY-001-002",
+        "TC-API-003-207",
+        "TC-API-003-208"
+      ],
+      "notes": "Strict list query (pageQuery of SPEC-110 section 48.3); unknown query is 400 VALIDATION_FAILED; PR-L1-2e-1b API-ORD-001 owner Order list (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): the list query is limit and cursor only; any other key is a 400"
     },
     {
       "rule_id": "API-QRY-002",
-      "code_paths": ["packages/api-contract/src/schemas/list.ts"],
-      "test_case_ids": ["TC-API-QRY-002-001"],
-      "notes": "Builder refuses sort/order_by/offset/page; modes are Operation enums"
+      "code_paths": [
+        "packages/api-contract/src/schemas/list.ts",
+        "packages/db/src/transactions/owner-orders.ts"
+      ],
+      "test_case_ids": ["TC-API-QRY-002-001", "TC-API-003-202"],
+      "notes": "Builder refuses sort/order_by/offset/page; modes are Operation enums; PR-L1-2e-1b API-ORD-001 owner Order list (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): the only order is created_at DESC, public_ref DESC"
     },
     {
       "rule_id": "API-QRY-004",
-      "code_paths": ["apps/api/src/api/pagination.ts", "packages/api-contract/src/schemas/list.ts"],
+      "code_paths": [
+        "apps/api/src/api/pagination.ts",
+        "packages/api-contract/src/schemas/list.ts",
+        "apps/api/src/api/routes/self-orders.ts"
+      ],
       "test_case_ids": [
         "TC-API-QRY-004-001",
         "TC-API-QRY-004-002",
         "TC-API-QRY-004-003",
         "TC-API-QRY-004-004",
-        "TC-API-QRY-001-002"
+        "TC-API-QRY-001-002",
+        "TC-API-003-202",
+        "TC-API-003-207"
       ],
-      "notes": "Signed opaque cursor bound to Operation, mode and filters; key from LIST_CURSOR_HMAC_KEY via bootstrap (API-QRY-005)"
+      "notes": "Signed opaque cursor bound to Operation, mode and filters; key from LIST_CURSOR_HMAC_KEY via bootstrap (API-QRY-005); PR-L1-2e-1b API-ORD-001 owner Order list (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): the first list Operation is API-ORD-001: a rejected cursor is a 400, never the first page"
     },
     {
       "rule_id": "SEC-API-018",
@@ -6495,7 +6522,7 @@
         "TC-API-004-311",
         "TC-REL-DB-009-007"
       ],
-      "notes": "Backend foundation; the self profile repository (API-AUTH-002 / API-AUTH-004) is the first business use: pool acquisition timeout, codeless and errno connection failures (EAI_AGAIN included) return unavailable, and the repository and the HTTP boundary share isDatabaseTemporaryFailure; PR-L1-2c Entry purchase start transaction (G3 DB, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): an unreachable database is unavailable, not rejected; since UCR-110-017 the shared predicate also covers a statement timeout (57014, REL-DB-010); PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): an unreachable database is unavailable; PR-L1-2e-1a API-ORD-003 owner Order detail (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): a failed Order read is a 503, never a 404 or a null-summary 200"
+      "notes": "Backend foundation; the self profile repository (API-AUTH-002 / API-AUTH-004) is the first business use: pool acquisition timeout, codeless and errno connection failures (EAI_AGAIN included) return unavailable, and the repository and the HTTP boundary share isDatabaseTemporaryFailure; PR-L1-2c Entry purchase start transaction (G3 DB, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): an unreachable database is unavailable, not rejected; since UCR-110-017 the shared predicate also covers a statement timeout (57014, REL-DB-010); PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): an unreachable database is unavailable; PR-L1-2e-1a API-ORD-003 owner Order detail (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): a failed Order read is a 503, never a 404 or a null-summary 200; PR-L1-2e-1b API-ORD-001 owner Order list (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): a failed list read is a 503, never an empty list"
     },
     {
       "rule_id": "REL-DB-010",
@@ -6528,7 +6555,7 @@
         "TC-OBS-DB-004-001",
         "TC-REL-DB-009-007"
       ],
-      "notes": "57014 is never retried automatically (REL-DB-001 unchanged); before COMMIT it is TEMPORARY_FAILURE (ROLLBACK, nothing written, 503 through isDatabaseTemporaryFailure), on COMMIT it is commit_unknown (UNKNOWN_RESULT, 503, same-key reconciliation); UCR-110-017; background (seed) unchanged; PR-L1-2e-1a API-ORD-003 owner Order detail (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): a 57014 on either statement is observed once"
+      "notes": "57014 is never retried automatically (REL-DB-001 unchanged); before COMMIT it is TEMPORARY_FAILURE (ROLLBACK, nothing written, 503 through isDatabaseTemporaryFailure), on COMMIT it is commit_unknown (UNKNOWN_RESULT, 503, same-key reconciliation); UCR-110-017; background (seed) unchanged; PR-L1-2e-1a API-ORD-003 owner Order detail (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): a 57014 on either statement is observed once; PR-L1-2e-1b API-ORD-001 owner Order list (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): a list statement timeout (57014) is a 503"
     },
     {
       "rule_id": "API-IDM-011",
@@ -7085,7 +7112,8 @@
         "packages/config/src/index.ts",
         "apps/api/src/bootstrap/index.ts",
         "apps/api/src/api/app.ts",
-        "apps/api/src/api/pagination.ts"
+        "apps/api/src/api/pagination.ts",
+        "apps/api/src/api/routes/self-orders.ts"
       ],
       "test_case_ids": [
         "TC-INF-SEC-007-001",
@@ -7095,16 +7123,18 @@
         "TC-INF-SEC-007-005",
         "TC-INF-SEC-007-006",
         "TC-INF-SEC-007-007",
-        "TC-API-QRY-005-001"
+        "TC-API-QRY-005-001",
+        "TC-API-003-207"
       ],
-      "notes": "LIST_CURSOR_HMAC_KEY(_VERSION): API-only startup validation, injected by bootstrap; list routes fail closed without it"
+      "notes": "LIST_CURSOR_HMAC_KEY(_VERSION): API-only startup validation, injected by bootstrap; list routes fail closed without it; PR-L1-2e-1b API-ORD-001 owner Order list (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): the list guard needs the cursor key before the Principal store, first page included (503 without it)"
     },
     {
       "rule_id": "API-QRY-005",
       "code_paths": [
         "apps/api/src/api/pagination.ts",
         "packages/config/src/index.ts",
-        "apps/api/src/bootstrap/index.ts"
+        "apps/api/src/bootstrap/index.ts",
+        "apps/api/src/api/routes/self-orders.ts"
       ],
       "test_case_ids": [
         "TC-INF-SEC-007-001",
@@ -7113,9 +7143,11 @@
         "TC-API-QRY-004-001",
         "TC-API-QRY-004-002",
         "TC-API-QRY-004-003",
-        "TC-API-QRY-001-002"
+        "TC-API-QRY-001-002",
+        "TC-API-QRY-005-002",
+        "TC-API-003-207"
       ],
-      "notes": "Cursor signed with LIST_CURSOR_HMAC_KEY and carrying its version (codec from S0-3b); the public_ref is a SPEC-110 section 9 canonical UUID on encode and decode (UCR-110-014); no list Operation is mounted yet"
+      "notes": "Cursor signed with LIST_CURSOR_HMAC_KEY and carrying its version (codec from S0-3b); the public_ref is a SPEC-110 section 9 canonical UUID on encode and decode (UCR-110-014); PR-L1-2e-1b API-ORD-001 owner Order list (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): the cursor is bound to the Operation and the Profile, and carries the key version"
     },
     {
       "rule_id": "SEC-KEY-006",
@@ -8477,8 +8509,8 @@
         "packages/db/src/transactions/order-release.ts",
         "packages/db/src/transactions/owner-orders.ts"
       ],
-      "test_case_ids": ["TC-DB-SEC-001-201", "TC-API-003-201"],
-      "notes": "PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): the owner condition is in the same query as the Order lock; PR-L1-2e-1a API-ORD-003 owner Order detail (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): the owner condition is in the Order statement"
+      "test_case_ids": ["TC-DB-SEC-001-201", "TC-API-003-201", "TC-API-003-202"],
+      "notes": "PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): the owner condition is in the same query as the Order lock; PR-L1-2e-1a API-ORD-003 owner Order detail (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): the owner condition is in the Order statement; PR-L1-2e-1b API-ORD-001 owner Order list (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): the owner condition is in the list statement"
     },
     {
       "rule_id": "PAY-ORD-001",
@@ -8509,10 +8541,17 @@
       "code_paths": [
         "packages/db/src/transactions/order-release.ts",
         "packages/db/src/transactions/owner-orders.ts",
-        "apps/api/src/api/routes/self-orders.ts"
+        "apps/api/src/api/routes/self-orders.ts",
+        "apps/api/src/api/services/order-list.ts"
       ],
-      "test_case_ids": ["TC-DB-SEC-001-201", "TC-API-003-201", "TC-API-003-205"],
-      "notes": "PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): another Profile's Order is not_found and nothing changes; PR-L1-2e-1a API-ORD-003 owner Order detail (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): owner-scoped Order read"
+      "test_case_ids": [
+        "TC-DB-SEC-001-201",
+        "TC-API-003-201",
+        "TC-API-003-205",
+        "TC-API-003-202",
+        "TC-API-003-207"
+      ],
+      "notes": "PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): another Profile's Order is not_found and nothing changes; PR-L1-2e-1a API-ORD-003 owner Order detail (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): owner-scoped Order read; PR-L1-2e-1b API-ORD-001 owner Order list (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): owner-scoped Order list"
     },
     {
       "rule_id": "AR-OWN-005",
@@ -8521,8 +8560,14 @@
         "packages/db/src/transactions/owner-orders.ts",
         "apps/api/src/api/routes/self-orders.ts"
       ],
-      "test_case_ids": ["TC-DB-SEC-001-201", "TC-API-003-201", "TC-PAY-BRW-002-201"],
-      "notes": "PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): an unowned Order is indistinguishable from a missing one; PR-L1-2e-1a API-ORD-003 owner Order detail (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): the read has no write path"
+      "test_case_ids": [
+        "TC-DB-SEC-001-201",
+        "TC-API-003-201",
+        "TC-PAY-BRW-002-201",
+        "TC-API-003-202",
+        "TC-API-QRY-005-002"
+      ],
+      "notes": "PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): an unowned Order is indistinguishable from a missing one; PR-L1-2e-1a API-ORD-003 owner Order detail (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): the read has no write path; PR-L1-2e-1b API-ORD-001 owner Order list (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): a cursor or reference is never an authorization basis"
     },
     {
       "rule_id": "BR-GDS-002",
@@ -8879,8 +8924,8 @@
         "packages/db/src/transactions/owner-orders.ts",
         "apps/api/src/api/routes/self-orders.ts"
       ],
-      "test_case_ids": ["TC-API-003-201"],
-      "notes": "PR-L1-2e-1a API-ORD-003 owner Order detail (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): the owner condition is in the same statement as the Order read"
+      "test_case_ids": ["TC-API-003-201", "TC-API-QRY-005-002", "TC-API-003-202"],
+      "notes": "PR-L1-2e-1a API-ORD-003 owner Order detail (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): the owner condition is in the same statement as the Order read; PR-L1-2e-1b API-ORD-001 owner Order list (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): another Profile's cursor reads and changes nothing"
     },
     {
       "rule_id": "AR-OWN-003",
@@ -8888,8 +8933,8 @@
         "packages/db/src/transactions/owner-orders.ts",
         "apps/api/src/api/routes/self-orders.ts"
       ],
-      "test_case_ids": ["TC-API-003-201"],
-      "notes": "PR-L1-2e-1a API-ORD-003 owner Order detail (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): the owner condition is in the same statement as the Order read"
+      "test_case_ids": ["TC-API-003-201", "TC-API-QRY-005-002", "TC-API-003-202"],
+      "notes": "PR-L1-2e-1a API-ORD-003 owner Order detail (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): the owner condition is in the same statement as the Order read; PR-L1-2e-1b API-ORD-001 owner Order list (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): a Public Reference in a cursor is no authority"
     },
     {
       "rule_id": "AR-OWN-004",
@@ -8931,7 +8976,7 @@
       "rule_id": "SEC-AUTH-013",
       "code_paths": ["apps/api/src/api/cache-control.ts"],
       "test_case_ids": ["TC-SEC-API-029-201"],
-      "notes": "PR-L1-2e-1a API-ORD-003 owner Order detail (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): Cache-Control no-store, private, max-age=0 and Pragma no-cache on every response of the Operation"
+      "notes": "PR-L1-2e-1a API-ORD-003 owner Order detail (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): Cache-Control no-store, private, max-age=0 and Pragma no-cache on every response of the Operation; PR-L1-2e-1b API-ORD-001 owner Order list (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): the list carries the same headers"
     },
     {
       "rule_id": "OBS-GEN-002",
@@ -8977,6 +9022,28 @@
         "TC-SEC-PAY-017-002"
       ],
       "notes": "PR-L1-2e-1a C-1a-R (UCR-180-008): STRIPE_RECEIPT_ALLOWED_HOSTS is read by the API only; unset or empty is the empty set, an invalid value is a startup configuration failure (no Ready), never echoed"
+    },
+    {
+      "rule_id": "API-ORD-001",
+      "code_paths": [
+        "packages/api-contract/src/schemas/orders.ts",
+        "packages/api-contract/src/self-orders-rpc.ts",
+        "packages/db/src/transactions/owner-orders.ts",
+        "apps/api/src/api/services/order-list.ts",
+        "apps/api/src/api/services/order-status.ts",
+        "apps/api/src/api/routes/self-orders.ts",
+        "apps/api/src/api/routes.ts",
+        "apps/api/src/api/cache-control.ts"
+      ],
+      "test_case_ids": [
+        "TC-API-003-202",
+        "TC-API-003-207",
+        "TC-API-003-208",
+        "TC-API-QRY-005-002",
+        "TC-REL-DB-009-007",
+        "TC-SEC-API-029-201"
+      ],
+      "notes": "PR-L1-2e-1b API-ORD-001 owner Order list (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): the owner Order list: strict limit/cursor query, newest-first keyset paging on the microsecond created_at, a cursor signed and bound to the Operation and the Principal's Profile (400 on any mismatch, never the first page), item of 7 keys with name, kind and quantity of each line, read-only, 503 when the database fails"
     }
   ]
 }
