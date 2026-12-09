@@ -2,22 +2,54 @@ import type { PaymentLookup, PaymentWebhookVerifier } from "@off-r39x/applicatio
 import { DeadlineError, TIMEOUTS, withDeadline } from "@off-r39x/reliability";
 import Stripe from "stripe";
 import { client, type Logger } from "./client";
+import { logCorrelated } from "./log";
 
-function lookupFailure(error: unknown, logger?: Logger): { kind: "BLOCKED" | "TEMPORARY_FAILURE" } {
-  const status = error instanceof Stripe.errors.StripeError ? error.statusCode : undefined;
-  const kind =
-    status && status >= 400 && status < 500 && ![408, 409, 429].includes(status)
-      ? "BLOCKED"
-      : "TEMPORARY_FAILURE";
-  logger?.log({
-    event_name: "security.fail_closed.triggered",
-    level: "WARN",
-    result: "FAILED",
-    is_retry: false,
-    provider: "STRIPE",
-    failure_class: kind === "BLOCKED" ? "PERMANENT_FAILURE" : "TEMPORARY_FAILURE",
-  });
-  return { kind };
+type LookupKind = "BLOCKED" | "TEMPORARY_FAILURE";
+interface LookupFailure {
+  readonly kind: LookupKind;
+  readonly failureClass: "PERMANENT_FAILURE" | "TEMPORARY_FAILURE" | null;
+  readonly errorCode: string;
+  readonly level: "WARN" | "ERROR";
+}
+const temporary = (errorCode: string): LookupFailure => ({
+  kind: "TEMPORARY_FAILURE",
+  failureClass: "TEMPORARY_FAILURE",
+  errorCode,
+  level: "WARN",
+});
+const blocked = (errorCode: string): LookupFailure => ({
+  kind: "BLOCKED",
+  failureClass: "PERMANENT_FAILURE",
+  errorCode,
+  level: "WARN",
+});
+/** SPEC-150 classes for a read-only lookup (section 8, 9); error_code names are the bounded set of the create path. */
+function classifyLookupError(error: unknown): LookupFailure {
+  if (error instanceof DeadlineError) return temporary("STRIPE_TIMEOUT");
+  if (!(error instanceof Stripe.errors.StripeError))
+    return {
+      kind: "TEMPORARY_FAILURE",
+      failureClass: null,
+      errorCode: "UNEXPECTED_INTERNAL_ERROR",
+      level: "ERROR",
+    };
+  const status = error.statusCode;
+  if (status === undefined) {
+    const detail = (error as { detail?: unknown }).detail;
+    return temporary(
+      error.type === "StripeConnectionError" && (detail as { code?: unknown })?.code === "ETIMEDOUT"
+        ? "STRIPE_TIMEOUT"
+        : "STRIPE_CONNECTION_ERROR",
+    );
+  }
+  if (status === 408) return temporary("STRIPE_REQUEST_TIMEOUT");
+  if (status === 409) return temporary("STRIPE_IDEMPOTENCY_IN_USE");
+  if (status === 429) return temporary("STRIPE_RATE_LIMITED");
+  if (status >= 400 && status < 500)
+    return blocked(
+      status === 401 || status === 403 ? "STRIPE_AUTHENTICATION_FAILED" : "STRIPE_REQUEST_REJECTED",
+    );
+  return temporary(status >= 500 ? "STRIPE_SERVER_ERROR" : "STRIPE_INVALID_RESPONSE");
 }
 export function createStripeLookup(
   secret: string,
@@ -40,42 +72,89 @@ export function createStripeLookup(
       return value;
     }, TIMEOUTS.stripeMs);
   };
+  /** One provider_call record per Stripe call, success included; a lookup is never a Security Control (OBS-PAY-010). */
+  const lookup = async <T, R extends { readonly kind: string }>(
+    eventName: "payment.checkout.provider_call" | "refund.provider_call",
+    operation: (sdk: Stripe) => Promise<T>,
+    accept: (value: T) => boolean,
+    found: (value: T) => R,
+  ): Promise<R | { readonly kind: LookupKind }> => {
+    const started = performance.now();
+    const duration = () => {
+      const elapsed = Math.round(performance.now() - started);
+      return Number.isFinite(elapsed) ? Math.max(0, elapsed) : 0;
+    };
+    const common = { provider: "STRIPE", is_retry: false } as const;
+    let failure: LookupFailure;
+    try {
+      const value = await request(operation);
+      if (accept(value)) {
+        logCorrelated(logger, {
+          ...common,
+          event_name: eventName,
+          level: "INFO",
+          result: "SUCCESS",
+          failure_class: "SUCCESS",
+          duration_ms: duration(),
+        });
+        return found(value);
+      }
+      failure = temporary("STRIPE_INVALID_RESPONSE");
+    } catch (error) {
+      failure = classifyLookupError(error);
+    }
+    const duration_ms = duration();
+    logCorrelated(logger, {
+      ...common,
+      event_name: eventName,
+      level: failure.level,
+      result: "FAILED",
+      failure_class: failure.failureClass,
+      error_code: failure.errorCode,
+      duration_ms,
+    });
+    // A system-side deadline overrun is also a reliability.timeout.occurred record (SPEC-160 section 22).
+    if (failure.errorCode === "STRIPE_TIMEOUT")
+      logCorrelated(logger, {
+        ...common,
+        event_name: "reliability.timeout.occurred",
+        level: "WARN",
+        result: "FAILED",
+        failure_class: "TEMPORARY_FAILURE",
+        duration_ms,
+      });
+    return { kind: failure.kind };
+  };
   return {
-    async checkout(id) {
-      if (!/^cs_[A-Za-z0-9_]+$/.test(id)) return { kind: "BLOCKED" };
-      try {
-        const value = await request((sdk) => sdk.checkout.sessions.retrieve(id));
-        if (
-          value.id !== id ||
-          ![null, "open", "complete", "expired"].includes(value.status) ||
-          !["paid", "unpaid", "no_payment_required"].includes(value.payment_status)
-        )
-          return lookupFailure(undefined, logger);
-        return {
+    checkout(id) {
+      if (!/^cs_[A-Za-z0-9_]+$/.test(id)) return Promise.resolve({ kind: "BLOCKED" });
+      return lookup(
+        "payment.checkout.provider_call",
+        (sdk) => sdk.checkout.sessions.retrieve(id),
+        (value) =>
+          value.id === id &&
+          [null, "open", "complete", "expired"].includes(value.status) &&
+          ["paid", "unpaid", "no_payment_required"].includes(value.payment_status),
+        (value) => ({
           kind: "FOUND",
           id: value.id,
           status: value.status,
           paymentStatus: value.payment_status,
-        };
-      } catch (error) {
-        return lookupFailure(error, logger);
-      }
+        }),
+      );
     },
-    async refund(id) {
-      if (!/^re_[A-Za-z0-9_]+$/.test(id)) return { kind: "BLOCKED" };
-      try {
-        const value = await request((sdk) => sdk.refunds.retrieve(id));
-        if (
-          value.id !== id ||
-          ![null, "pending", "requires_action", "succeeded", "failed", "canceled"].includes(
+    refund(id) {
+      if (!/^re_[A-Za-z0-9_]+$/.test(id)) return Promise.resolve({ kind: "BLOCKED" });
+      return lookup(
+        "refund.provider_call",
+        (sdk) => sdk.refunds.retrieve(id),
+        (value) =>
+          value.id === id &&
+          [null, "pending", "requires_action", "succeeded", "failed", "canceled"].includes(
             value.status ?? null,
-          )
-        )
-          return lookupFailure(undefined, logger);
-        return { kind: "FOUND", id: value.id, status: value.status ?? null };
-      } catch (error) {
-        return lookupFailure(error, logger);
-      }
+          ),
+        (value) => ({ kind: "FOUND", id: value.id, status: value.status ?? null }),
+      );
     },
   };
 }
