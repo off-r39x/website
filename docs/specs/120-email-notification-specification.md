@@ -122,7 +122,7 @@ related_specs:
 | Email Delivery Job | 1 Notification Requestに1件対応するEmail配送processing support row。Domain Entityではない |
 | Delivery Attempt | Recipient resolution / render / provider requestを追跡する1回の配送処理履歴 |
 | Provider Acceptance | ZeptoMail Send Mail APIがrequestを受理し `request_id` を返した、または同等事実を署名検証済みWebhook・Provider Result Lookupで再照合できた状態 |
-| Provider Delivery Event | `email.delivered`, `email.bounced` 等、Provider Acceptance後の配送網結果 |
+| Provider Delivery Event | Delivered、Soft bounce、Hard bounce、Feedback loop等（§27）、Provider Acceptance後の配送網結果 |
 | Recipient Snapshot | 初回provider送信前にNeon Authからserver-side解決したverified Email addressのsnapshot |
 | Provider Correlation Key | Delivery Attemptごとに1つ作り、ZeptoMailの `client_reference` としてProviderへ渡す相関key（§25）。Provider側の重複送信抑止（idempotency）を意味しない |
 | Provider Result Lookup | Provider Correlation Keyを使い、ZeptoMailの送信記録（Email Logs API）を読み取り専用で照会すること（§28.3） |
@@ -200,7 +200,7 @@ FAILED_RETRYABLE -> CANCELED
 
 **EML-NTF-001:** `SENT` は「recipient mailboxへ必ず到達した」ことを意味しない。ZeptoMailによるProvider Acceptanceを意味する。
 
-**EML-NTF-002:** `email.bounced` / `email.failed` / `email.suppressed` 等のProvider Delivery EventがProvider Acceptance後に到着しても、`SENT` から `FAILED_RETRYABLE` / `CANCELED` へ遷移させない。
+**EML-NTF-002:** Soft bounce / Hard bounce / Feedback loop等のProvider Delivery Event（§27）がProvider Acceptance後に到着しても、`SENT` から `FAILED_RETRYABLE` / `CANCELED` へ遷移させない。
 
 理由は、`SPEC-030` に `SENT` からの遷移が存在せず、Provider内部の配送結果をBusiness Domain Authorityへ昇格させないためである。
 
@@ -1134,6 +1134,8 @@ Notificationが既に `SENT` の場合:
 
 Notification Domain Stateは変更しない。Hard bounce・Feedback loopの後にZeptoMailが宛先を自動でsuppressするかは `OPEN-MAIL-7` で確認する。
 
+Hard bounceのeventだけで、宛先のEmail addressが無効であると扱わない。受信側のpolicyによる拒否（送信IPのblock list等）も、ZeptoMailでは恒久的な不達（hard bounce）に分類される（2026-12-09のS-1・S-8で観測。`OPEN-MAIL-7`）。
+
 ---
 
 # Part IX — Delivery Worker / Concurrency
@@ -2019,7 +2021,7 @@ SPEC-120 v3.0.0は、ZeptoMail（Zoho CPaaS名義の資料を含む）の公開�
 | `OPEN-MAIL-4` | Webhookのevent名とpayload（特にDelivered）、Webhookの `request_id` がSend Mail応答と同じ値か、`webhook_request_id` が再配信で同じか、`mailagent_key` の値と性質、再配信の有無と間隔（M-2） | S-5 | §24.1、§27、§28.1、§28.2 |
 | `OPEN-MAIL-5` | 署名入力の範囲、bodyのContent-Type、Authentication Keyの文字列からkeyのbyte列への変換、Authentication Keyを変えた直後に届く配信の署名（M-6） | S-6 | §28、`SPEC-140` §64、`SPEC-180` §29 |
 | `OPEN-MAIL-6` | Email Logs APIの認証（OAuthの取得方法とscope）、`client_reference` での一致条件、送信から記録が現れるまでの遅延、`status` の値の意味 | S-7 | §24.1、§28.3、§44、`SPEC-110` `API-ADM-REC-006`、`SPEC-150` §39、`SPEC-180` §31 |
-| `OPEN-MAIL-7` | bounce・complaintの実際の挙動、suppressionの自動登録。2026-12-09のS-1では、Outlook.com宛ての送信が201で受理された後、受信側がZeptoMail（JP）の送信IPをblock listで拒否し（`5.7.1`）、配送されなかった（ZeptoMailのlogでは「ポリシーのエラー」、理由 `ip-issues`）。この不達のhard / softの分類と、宛先がsuppressされたかは未確認 | S-8 | §28.4 |
+| `OPEN-MAIL-7` | bounce・complaintの実際の挙動、suppressionの自動登録。2026-12-09のS-1では、Outlook.com宛ての送信が201で受理された後、受信側がZeptoMail（JP）の送信IPをblock listで拒否し（`5.7.1`）、配送されなかった（ZeptoMailのlogでは「ポリシーのエラー」、理由 `ip-issues`）。ZeptoMailのlogはこの不達を「恒久的な不達」（hard bounce）に分類し、宛先は抑制リストに入らなかった（暫定）。suppressionの自動登録の設定の有無と有効・無効、Webhookのbounce eventのpayloadは未確認 | S-8、S-5 | §28.4 |
 | `OPEN-MAIL-8` | Agentの構成（Environment・用途ごとの数と名前）。2026-12-09時点では登録時の既定のAgentが1つだけあり、Environment・用途ごとのAgentは作られていない | 運営（M-4） | §24 `EML-RSD-003`、`SPEC-180` §31 |
 | `OPEN-MAIL-9` | Neon AuthのSMTPをZeptoMailのSMTPで送れるか（確認メール、Email OTP、Magic Link）。`development` のNeonはFree planであり、Free planで独自のSMTPを設定できるかを最初に確かめる。`staging` はNeonのprojectを作った後に確かめる | S-2 | §5、`SPEC-180` §18.1 |
 | `OPEN-MAIL-10` | 送信ドメインを `production` と `staging` で兼ねるか。2026-12-09時点で認証済みの送信ドメインは `staging` 用である | 運営 | §24.1 `EMAIL_FROM`、`SPEC-180` §31 |
