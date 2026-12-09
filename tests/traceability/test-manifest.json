@@ -40451,7 +40451,7 @@
       "clock_instant": null,
       "concurrency_seed": null,
       "fault_points": ["FP.DB.INSIDE_STATEMENT"],
-      "expected_http": [200, 400, 401, 403, 500, 503],
+      "expected_http": [200, 400, 401, 403, 405, 500, 503],
       "expected_domain_postconditions": [
         "(a) No token and a bad token are 401 AUTHENTICATION_REQUIRED, an unverified Email is 403 EMAIL_VERIFICATION_REQUIRED, a verified Principal with no Business Profile is 403 AUTHORIZATION_DENIED (not an empty 200); in every refusal the store is not read",
         "(b) An app with no ownerOrders dependency and an app with no listCursorKey are 503 TEMPORARY_UNAVAILABLE (retryable, details null), with and without a cursor and for a query that would be 400, without reading the Principal source or the store",
