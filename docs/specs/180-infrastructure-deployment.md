@@ -880,6 +880,8 @@ provider message identifiers
 
 Environmentごと・用途ごとに別のAgentを使う。Business Notification用のAgentと、Neon AuthのSMTP用のAgent（§18.1）を分ける（`SPEC-120` `EML-RSD-003`）。Agentの数と名前は運営が決める外部事実である（`SPEC-120` `OPEN-MAIL-8`）。アカウントのData Centerは日本（JP）であり、`ZEPTOMAIL_API_BASE_URL` は業務通知用AgentのAPI Setupの画面に表示されるhostから設定する（公開資料の例示のhostとは異なる。`SPEC-120` §24.1、`OPEN-MAIL-1` 確認済み）。
 
+ZeptoMailの「自動メール抑制」は、全Environmentの全Agentで無効のままとする（`SPEC-120` `EML-WHK-003`）。Agent・Environmentを作るときに、無効であることを確かめる。
+
 Production Business Email sender domainとnonproduction sender identityを混用しない。送信ドメインを `production` と `staging` で兼ねるかは運営が決める外部事実である（`SPEC-120` `OPEN-MAIL-10`）。
 
 - `ZEPTOMAIL_SEND_MAIL_TOKEN` はEmail Workerの送信だけに使用し、secret managerからEmail Workerのruntimeだけへ渡す。
