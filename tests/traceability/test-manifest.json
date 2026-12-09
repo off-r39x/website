@@ -42452,7 +42452,7 @@
       "suite": "unit",
       "upstream_rule_ids": [
         "OBS-PAY-010",
-        "SPEC-160-25.1",
+        "SPEC-160-25",
         "SPEC-160-17",
         "SPEC-160-22",
         "SPEC-150-9",
@@ -42481,10 +42481,14 @@
         "connection_error",
         "deadline",
         "late_success",
-        "invalid_shape"
+        "invalid_shape",
+        "sdk_timeout",
+        "unexpected_exception"
       ],
       "expected_http": null,
       "expected_domain_postconditions": [
+        "A non-Stripe, non-deadline exception inside request() returns TEMPORARY_FAILURE and writes one provider_call with level ERROR, result FAILED, failure_class null and error_code UNEXPECTED_INTERNAL_ERROR, no reliability.timeout.occurred, and no transport call",
+        "An SDK timeout (transport error code ETIMEDOUT) returns TEMPORARY_FAILURE and writes one WARN/FAILED/TEMPORARY_FAILURE provider_call with STRIPE_TIMEOUT followed by one reliability.timeout.occurred with the same duration_ms",
         "checkout(id) returns the same kind as before for every case and writes exactly one payment.checkout.provider_call per Stripe call: INFO/SUCCESS/SUCCESS on success; WARN/FAILED with failure_class TEMPORARY_FAILURE and STRIPE_INVALID_RESPONSE, STRIPE_RATE_LIMITED, STRIPE_SERVER_ERROR, STRIPE_REQUEST_TIMEOUT, STRIPE_IDEMPOTENCY_IN_USE, STRIPE_CONNECTION_ERROR or STRIPE_TIMEOUT; WARN/FAILED with PERMANENT_FAILURE and STRIPE_REQUEST_REJECTED or STRIPE_AUTHENTICATION_FAILED",
         "The record carries provider STRIPE, is_retry false and an integer duration_ms and none of error_code on success, control_category, target_type, target_ref, provider_object_ref, business_cause_ref, attempt_number",
         "A deadline (including a late success) adds one reliability.timeout.occurred after the provider_call; no other case does",
@@ -42508,7 +42512,7 @@
       "suite": "unit",
       "upstream_rule_ids": [
         "OBS-PAY-010",
-        "SPEC-160-25.1",
+        "SPEC-160-25",
         "SPEC-160-17",
         "SPEC-150-9",
         "SPEC-160-59-74"
@@ -42533,10 +42537,13 @@
         "connection_error",
         "deadline",
         "late_success",
-        "invalid_shape"
+        "invalid_shape",
+        "sdk_timeout",
+        "unexpected_exception"
       ],
       "expected_http": null,
       "expected_domain_postconditions": [
+        "refund(id) also covers the SDK timeout and the unexpected exception cases of TC-OBS-PAY-010-001 with the same values",
         "refund(id) writes exactly one refund.provider_call per Stripe call with the values of TC-OBS-PAY-010-001 (shape cases: another id, an unknown status) and returns the same kind as before",
         "An identifier that is not a Refund id returns BLOCKED, calls neither the transport nor the logger",
         "A Checkout Session lookup and a Refund lookup never use each other's event name"

@@ -41,6 +41,9 @@ interface Scenario {
   readonly only?: Method;
   readonly fakeTimers?: true;
   readonly lateClock?: true;
+  /** The monotonic clock throws on its 2nd read (the start of request()), so a non-Stripe, non-deadline error reaches the catch. */
+  readonly unexpected?: true;
+  readonly expectedTransportCalls?: number;
   readonly expected: {
     readonly kind: "FOUND" | "BLOCKED" | "TEMPORARY_FAILURE";
     readonly level: "INFO" | "WARN";
@@ -147,6 +150,26 @@ const SCENARIOS: readonly Scenario[] = [
     },
     expected: temp("STRIPE_TIMEOUT"),
   },
+  {
+    name: "SDK timeout",
+    transport: () => async () => {
+      throw Object.assign(new Error("synthetic"), { code: "ETIMEDOUT" });
+    },
+    expected: temp("STRIPE_TIMEOUT"),
+  },
+  {
+    name: "unexpected exception",
+    unexpected: true,
+    transport: () => async () => ok("checkout"),
+    expectedTransportCalls: 0,
+    expected: {
+      kind: "TEMPORARY_FAILURE",
+      level: "ERROR",
+      result: "FAILED",
+      failure_class: null,
+      error_code: "UNEXPECTED_INTERNAL_ERROR",
+    },
+  },
 ];
 const applicable = (method: Method) =>
   SCENARIOS.filter((scenario) => scenario.only === undefined || scenario.only === method);
@@ -163,9 +186,16 @@ async function execute(
   id: string = ID[method],
 ): Promise<Outcome> {
   let clock = 0;
+  let reads = 0;
   const spy = scenario.lateClock
     ? vi.spyOn(performance, "now").mockImplementation(() => clock)
-    : undefined;
+    : scenario.unexpected
+      ? vi.spyOn(performance, "now").mockImplementation(() => {
+          reads += 1;
+          if (reads === 2) throw new Error("synthetic clock failure");
+          return 0;
+        })
+      : undefined;
   if (scenario.fakeTimers) vi.useFakeTimers();
   try {
     const transport = vi.fn(
@@ -214,7 +244,7 @@ async function checkScenario(method: Method, scenario: Scenario): Promise<void> 
   const label = `${method} / ${scenario.name}`;
   // The lookup answers as before, and calls the transport once (no retry).
   expect(outcome.settled, label).toEqual({ value: expectedValue(scenario, method) });
-  expect(outcome.transportCalls, label).toBe(1);
+  expect(outcome.transportCalls, label).toBe(scenario.expectedTransportCalls ?? 1);
   // Exactly one provider_call per call; never the fail-closed event.
   expect(rig.of(FAIL_CLOSED_EVENT), label).toEqual([]);
   expect(rig.violations, label).toEqual([]);
