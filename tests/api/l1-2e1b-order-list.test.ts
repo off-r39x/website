@@ -397,7 +397,7 @@ describe("TC-API-003-207 the selector is the verified Principal's Profile only, 
     expect(r.store.calls).toHaveLength(1);
   });
 
-  it("TC-API-003-207 (i) POST, PUT, PATCH and DELETE on the list path are not the Operation (404 or 405) and the store is not read", async () => {
+  it("TC-API-003-207 (i) POST, PUT, PATCH and DELETE on the list path are 405 METHOD_NOT_ALLOWED with Allow listing GET and HEAD, and the store is not read", async () => {
     const r = rigWithRows(threeRows());
     for (const method of ["POST", "PUT", "PATCH", "DELETE"]) {
       const res = await r.send(LIST_PATH, {
@@ -405,7 +405,10 @@ describe("TC-API-003-207 the selector is the verified Principal's Profile only, 
         headers: { ...bearer, Origin: WEB, "Content-Type": "application/json" },
         ...(method === "DELETE" ? {} : { body: "{}" }),
       });
-      expect([404, 405], method).toContain(res.status);
+      expect(res.status, method).toBe(405);
+      expect((await res.json()).error.code, method).toBe("METHOD_NOT_ALLOWED");
+      const allow = (res.headers.get("Allow") ?? "").split(",").map((m) => m.trim());
+      expect(allow, method).toEqual(expect.arrayContaining(["GET", "HEAD"]));
     }
     expect(r.store.listCalls).toEqual([]);
     expect(r.store.calls).toEqual([]);

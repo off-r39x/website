@@ -40460,7 +40460,7 @@
         "(e) A valid cursor reaches the store as the decoded position with the limit of the query; the store is read once for the verified Profile only (a Profile named in a header or the query changes nothing)",
         "(f) A store that is unavailable is 503 DATABASE_TEMPORARY_FAILURE (retryable, no data), one that throws is 500 INTERNAL_ERROR and one that throws SQLSTATE 57014 is 503",
         "(g) A row that fails the response schema (a null kind, quantity 0, an empty name, created_at without milliseconds, a non-integer amount, an unknown Purpose) or a next page whose last sort key is not microseconds in UTC is 500 INTERNAL_ERROR with no data",
-        "(i) The list path never reads one Order and the detail path never lists; POST, PUT, PATCH and DELETE on the list path are 404 or 405 with the store not read"
+        "(i) The list path never reads one Order and the detail path never lists; POST, PUT, PATCH and DELETE on the list path are 405 METHOD_NOT_ALLOWED with Allow listing GET and HEAD, and the store is not read"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
