@@ -43,6 +43,8 @@ interface Scenario {
   readonly lateClock?: true;
   /** The monotonic clock throws on its 2nd read (the start of request()), so a non-Stripe, non-deadline error reaches the catch. */
   readonly unexpected?: true;
+  /** The deadline passed although the error_code is not STRIPE_TIMEOUT (a late failure settled before the timer). */
+  readonly timedOut?: true;
   readonly expectedTransportCalls?: number;
   readonly expected: {
     readonly kind: "FOUND" | "BLOCKED" | "TEMPORARY_FAILURE";
@@ -136,6 +138,16 @@ const SCENARIOS: readonly Scenario[] = [
     expected: temp("STRIPE_CONNECTION_ERROR"),
   },
   {
+    // A received 200 whose body is not JSON is an invalid response, not a connection failure (review F-6).
+    name: "invalid JSON body",
+    transport: () => async () =>
+      new Response("synthetic-not-json", {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      }),
+    expected: temp("STRIPE_INVALID_RESPONSE"),
+  },
+  {
     name: "deadline",
     fakeTimers: true,
     transport: () => () => new Promise<Response>(() => {}),
@@ -149,6 +161,28 @@ const SCENARIOS: readonly Scenario[] = [
       return ok(method);
     },
     expected: temp("STRIPE_TIMEOUT"),
+  },
+  {
+    // A failure that settles after the deadline keeps its own class and error_code, and the deadline is still
+    // recorded (review F-7; same as the create path's timedOut).
+    name: "late failure",
+    lateClock: true,
+    timedOut: true,
+    transport: (_method, setClock) => async () => {
+      setClock(10_001);
+      return errorResponse(503, "api_error");
+    },
+    expected: temp("STRIPE_SERVER_ERROR"),
+  },
+  {
+    name: "late rejection",
+    lateClock: true,
+    timedOut: true,
+    transport: (_method, setClock) => async () => {
+      setClock(10_001);
+      return errorResponse(404, "invalid_request_error");
+    },
+    expected: blocked("STRIPE_REQUEST_REJECTED"),
   },
   {
     name: "SDK timeout",
@@ -269,7 +303,7 @@ async function checkScenario(method: Method, scenario: Scenario): Promise<void> 
   }
   // Only a deadline adds the timeout event, after the provider_call, with the same duration.
   const timeouts = rig.of(TIMEOUT_EVENT);
-  if (error_code === "STRIPE_TIMEOUT") {
+  if (error_code === "STRIPE_TIMEOUT" || scenario.timedOut) {
     expect(timeouts, label).toHaveLength(1);
     expect(timeouts[0], label).toMatchObject({
       level: "WARN",

@@ -40,6 +40,15 @@ const inputs = (): readonly Input[] => {
     { name: "malformed header", raw: RAW, signature: "invalid", ...invalid },
     { name: "no v1 signature", raw: RAW, signature: `t=${t}`, ...invalid },
     { name: "no signature", raw: RAW, signature: undefined as never, ...invalid },
+    // An empty v1 value makes the SDK's comparison throw a plain Error, still a signature refusal (review F-5).
+    { name: "empty v1 signature", raw: RAW, signature: `t=${t},v1=`, ...invalid },
+    { name: "v1 without a value", raw: RAW, signature: `t=${t},v1`, ...invalid },
+    {
+      name: "empty v1 next to a valid one",
+      raw: RAW,
+      signature: `${signedHeader(RAW, SECRET, t)},v1=`,
+      ...invalid,
+    },
     {
       name: "outside the tolerance",
       raw: RAW,
@@ -107,7 +116,7 @@ describe("Stripe Webhook verifier fail-closed records", () => {
       expect(rig.violations, input.name).toEqual([]);
       // Neither the signature, the secrets, the raw body nor the event reach a log.
       const header = typeof input.signature === "string" ? input.signature : "";
-      const hex = header.split("v1=")[1] ?? "synthetic-no-signature";
+      const hex = header.split("v1=")[1]?.split(",")[0] || "synthetic-no-signature";
       for (const line of rig.lines)
         for (const forbidden of [
           hex,

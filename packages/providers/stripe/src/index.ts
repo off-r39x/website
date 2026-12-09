@@ -35,9 +35,12 @@ function classifyLookupError(error: unknown): LookupFailure {
     };
   const status = error.statusCode;
   if (status === undefined) {
+    // Without a status only a StripeConnectionError is a transport failure; any other (a received body that is not
+    // JSON) is an invalid response.
+    if (error.type !== "StripeConnectionError") return temporary("STRIPE_INVALID_RESPONSE");
     const detail = (error as { detail?: unknown }).detail;
     return temporary(
-      error.type === "StripeConnectionError" && (detail as { code?: unknown })?.code === "ETIMEDOUT"
+      (detail as { code?: unknown })?.code === "ETIMEDOUT"
         ? "STRIPE_TIMEOUT"
         : "STRIPE_CONNECTION_ERROR",
     );
@@ -86,6 +89,7 @@ export function createStripeLookup(
     };
     const common = { provider: "STRIPE", is_retry: false } as const;
     let failure: LookupFailure;
+    let late: boolean;
     try {
       const value = await request(operation);
       if (accept(value)) {
@@ -100,8 +104,11 @@ export function createStripeLookup(
         return found(value);
       }
       failure = temporary("STRIPE_INVALID_RESPONSE");
+      late = false;
     } catch (error) {
       failure = classifyLookupError(error);
+      // A failure can settle before the deadline timer although the deadline has passed; it keeps its class.
+      late = performance.now() - started >= TIMEOUTS.stripeMs;
     }
     const duration_ms = duration();
     logCorrelated(logger, {
@@ -113,8 +120,9 @@ export function createStripeLookup(
       error_code: failure.errorCode,
       duration_ms,
     });
-    // A system-side deadline overrun is also a reliability.timeout.occurred record (SPEC-160 section 22).
-    if (failure.errorCode === "STRIPE_TIMEOUT")
+    // A system-side deadline overrun is also a reliability.timeout.occurred record (SPEC-160 section 22), judged apart
+    // from the error_code as on the create path.
+    if (failure.errorCode === "STRIPE_TIMEOUT" || late)
       logCorrelated(logger, {
         ...common,
         event_name: "reliability.timeout.occurred",
@@ -192,14 +200,28 @@ export function createStripeWebhookVerifier(
         // Inputs outside the specified values are refused without a record (the specification gives them none).
         if (!(rawBody instanceof Uint8Array)) return null;
         if (typeof signature !== "string") return invalidSignature();
+        const verifier = sdk.webhooks.signature;
+        if (!verifier) return null;
+        // Everything the signature check throws is a signature refusal: a malformed v1 value makes the SDK's
+        // comparison throw a plain Error rather than StripeSignatureVerificationError.
+        try {
+          verifier.verifyHeader(
+            Buffer.from(rawBody),
+            signature,
+            webhookSecret,
+            sdk.webhooks.DEFAULT_TOLERANCE,
+          );
+        } catch {
+          return invalidSignature();
+        }
+        // Parsed once, after the signature, as constructEvent does; a body that is not JSON gets no record yet.
         let event: Stripe.Event;
         try {
-          event = sdk.webhooks.constructEvent(Buffer.from(rawBody), signature, webhookSecret);
-        } catch (error) {
-          return error instanceof Stripe.errors.StripeSignatureVerificationError
-            ? invalidSignature()
-            : null;
+          event = JSON.parse(new TextDecoder("utf-8").decode(rawBody)) as Stripe.Event;
+        } catch {
+          return null;
         }
+        if (!event || typeof event !== "object") return null;
         if (
           !/^evt_[A-Za-z0-9_]+$/.test(event.id) ||
           event.object !== "event" ||
