@@ -488,10 +488,12 @@ describe("TC-API-003-205 (i) a Karaoke Order (SPEC-110 §31 lines 1045-1049, pla
 });
 
 describe("TC-API-003-205 the path is the registered one only", () => {
-  it("TC-API-003-205 the collection path stays 404 (the list is API-ORD-001, 2e-1b) and a non-GET on the item path is not the Operation", async () => {
+  it("TC-API-003-205 the collection path is API-ORD-001 (PR-L1-2e-1b), not this Operation: it never reads one Order, and a non-GET on the item path is not the Operation", async () => {
+    // The status of the collection path is not asserted here (TC-API-003-207 owns the list). What this Operation owns:
+    // the list never calls readOwnerOrder.
     const r = ownerOrderRig();
-    const collection = await r.send("/api/v1/self/orders", { headers: bearer });
-    expect(collection.status).toBe(404);
+    await r.send("/api/v1/self/orders", { headers: bearer });
+    expect(r.store.calls).toEqual([]);
     for (const method of ["POST", "PUT", "PATCH", "DELETE"]) {
       const res = await r.send(orderPath(ORDER_REF), {
         method,

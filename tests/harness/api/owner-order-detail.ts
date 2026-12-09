@@ -3,18 +3,32 @@
 // points, not SPEC-170 Fault Points) and a createApp rig built like eligibilityRig. Synthetic data only; nothing here
 // is reachable from production code.
 //
+// PR-L1-2e-1b (API-ORD-001, SPEC-110 §31 / §12) adds the list half of the same store (`listOwnerOrders`), the rows and the
+// wire shape of a list item, the signed list cursor of the Operation (so that a test can issue, decode and forge one) and
+// `list()` / `listCursorKey` on the rig. The list contract is declared by PR-L1-2e-1b C1 from the plan's repository section
+// (C3, step 1: OwnerOrderListInput / OwnerOrderListRow / OwnerOrderList); C3 / C4 follow these field names (the DB tests go
+// through HTTP and do not depend on them).
+//
 // The store contract below is declared by PR-L1-2e-1a C1 from the plan's repository section (C3, step 1): the plan
 // names the columns, this file names the fields (camelCase, as the other repositories do). The port is declared
 // here, not imported, because the production type does not exist before C3 / C4. The result shape
 // ({ kind: "found" | "not_found" | "unavailable" }, `notifications`) is the plan's; the field names of the order row are
 // this harness's declaration and C3 / C4 follow them (the DB tests go through HTTP and do not depend on them).
+import { z } from "zod";
 import { createApp } from "../../../apps/api/src/api/app.ts";
+import {
+  type CursorBinding,
+  type CursorKey,
+  defineListCursor,
+  listCursorBinding,
+} from "../../../apps/api/src/api/pagination.ts";
 import {
   AuthFailure,
   type PrincipalRecord,
   type TokenVerifier,
 } from "../../../packages/auth/src/index.ts";
 import { createLogger } from "../../../packages/observability/src/index.ts";
+import { syntheticCursorKey } from "../pagination.ts";
 import { createTestRateLimit, peer, type TestRateLimit } from "../rate-limit/api.ts";
 import { createRecordingPublicContentStore } from "./public-read.ts";
 import {
@@ -35,6 +49,9 @@ export const ref = (n: number): string =>
   `00000000-0000-4000-8000-${n.toString(16).padStart(12, "0")}`;
 export const orderPath = (orderRef: string, query = ""): string =>
   `/api/v1/self/orders/${orderRef}${query}`;
+/** API-ORD-001 (PR-L1-2e-1b). */
+export const LIST_PATH = "/api/v1/self/orders";
+export const listPath = (query = ""): string => `${LIST_PATH}${query}`;
 export const ORDER_REF = ref(0x501);
 /** A reference with hex letters, so that `toUpperCase()` changes it (ORDER_REF has none). */
 export const LETTERED_ORDER_REF = ref(0x5ab);
@@ -269,6 +286,123 @@ export const storedKaraoke = (ownerProfileRef: string = PROFILE_REF): StoredOrde
   notifications: notificationRead([{ type: "KARAOKE_RESERVATION_CONFIRMED", state: "SENT" }]),
 });
 
+// ---- API-ORD-001 (PR-L1-2e-1b) -------------------------------------------------------------------------------------------
+
+export interface OwnerOrderListLineLike {
+  kind: "ENTRY" | "GOODS" | "KARAOKE";
+  name: string;
+  quantity: number;
+}
+export interface OwnerOrderListRowLike {
+  orderRef: string;
+  purpose: PurposeLike;
+  state: OrderStateLike;
+  /** Milliseconds, UTC, `...Z` (`wireTime`): what the item shows. */
+  createdAt: string;
+  /** Microseconds, UTC, `...ffffffZ` (plan D-2): the sort key the cursor carries. */
+  sortKey: string;
+  totalAmount: string;
+  currency: string;
+  lines: OwnerOrderListLineLike[];
+}
+export interface OwnerOrderListInputLike {
+  profileRef: string;
+  after: { createdAt: string; orderRef: string } | undefined;
+  limit: number;
+}
+export type OwnerOrderListLike =
+  | { kind: "listed"; orders: OwnerOrderListRowLike[]; hasMore: boolean }
+  | { kind: "unavailable" };
+/** An Order of the list store: the Public Reference of the Profile that owns it, and the row. */
+export interface StoredListRow {
+  ownerProfileRef: string;
+  row: OwnerOrderListRowLike;
+}
+
+/** The microsecond sort key of a millisecond instant (`...456Z` -> `...456000Z`). */
+export const sortKeyOf = (createdAt: string): string => createdAt.replace(/Z$/, "000Z");
+/** A CONFIRMED ENTRY_GOODS_PURCHASE row of two lines, as the list shows it. */
+export const listRow = (overrides: Partial<OwnerOrderListRowLike> = {}): OwnerOrderListRowLike => ({
+  orderRef: ORDER_REF,
+  purpose: "ENTRY_GOODS_PURCHASE",
+  state: "CONFIRMED",
+  createdAt: CREATED_AT,
+  sortKey: sortKeyOf(overrides.createdAt ?? CREATED_AT),
+  totalAmount: "7500",
+  currency: "JPY",
+  lines: [
+    { kind: "ENTRY", name: "synthetic-entry-ticket", quantity: 2 },
+    { kind: "GOODS", name: "synthetic-goods", quantity: 1 },
+  ],
+  ...overrides,
+});
+const OUTCOME_OF_STATE: Record<OrderStateLike, string> = {
+  PREPARED: "PENDING",
+  AWAITING_PAYMENT: "PENDING",
+  CONFIRMED: "CONFIRMED",
+  PAYMENT_FAILED: "TERMINAL_FAILURE",
+  CANCELED: "TERMINAL_FAILURE",
+  EXPIRED: "TERMINAL_FAILURE",
+  REVIEW_REQUIRED: "REVIEW_REQUIRED",
+};
+/** The wire item (SPEC-110 §31, seven keys) of a list row. */
+export const listItemData = (row: OwnerOrderListRowLike) => ({
+  order_ref: row.orderRef,
+  purpose: row.purpose,
+  state: row.state,
+  outcome: OUTCOME_OF_STATE[row.state],
+  created_at: row.createdAt,
+  total: { amount: row.totalAmount, currency: row.currency },
+  items: row.lines.map(({ kind, name, quantity }) => ({ kind, name, quantity })),
+});
+const fromDetail = (stored: StoredOrder): StoredListRow => ({
+  ownerProfileRef: stored.ownerProfileRef,
+  row: {
+    orderRef: stored.order.orderRef,
+    purpose: stored.order.purpose,
+    state: stored.order.state,
+    createdAt: stored.order.createdAt,
+    sortKey: sortKeyOf(stored.order.createdAt),
+    totalAmount: stored.order.totalAmount,
+    currency: stored.order.currency,
+    lines: stored.order.lines.map(({ kind, name, quantity }) => ({ kind, name, quantity })),
+  },
+});
+
+/** Plan D-2: the cursor's one sort key is the microsecond UTC instant of `created_at`. */
+export const MICRO_UTC = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/;
+/** The cursor definition of API-ORD-001 (plan C-1a-L step 9 of 1b): the Operation ID and the key shape are authenticated. */
+export const orderListCursor = defineListCursor({
+  operationId: "API-ORD-001",
+  keys: z.tuple([z.string().regex(MICRO_UTC)]),
+});
+export const LIST_KEY = syntheticCursorKey(13, 1);
+/** The binding the Operation signs with: the query without `limit` / `cursor`, plus the caller's Business Profile (plan D-3). */
+export const listBinding = (profileRef: string = PROFILE_REF): CursorBinding =>
+  listCursorBinding({ limit: 30 }, { profile_ref: profileRef });
+/** A cursor the Operation would issue for `profileRef` after the row at (`sortKey`, `orderRef`). */
+export const issueListCursor = (
+  position: { sortKey: string; orderRef: string },
+  profileRef: string = PROFILE_REF,
+  key: CursorKey = LIST_KEY,
+): string =>
+  orderListCursor.encode(
+    key,
+    { keys: [position.sortKey], publicRef: position.orderRef },
+    listBinding(profileRef),
+  );
+/** What a cursor of the Operation carries once opened with the right key, Operation and binding (or `undefined`). */
+export const openListCursor = (
+  token: string,
+  profileRef: string = PROFILE_REF,
+  key: CursorKey = LIST_KEY,
+): { sortKey: string; orderRef: string } | undefined => {
+  const result = orderListCursor.decode(key, token, listBinding(profileRef));
+  return result.ok
+    ? { sortKey: result.position.keys[0], orderRef: result.position.publicRef }
+    : undefined;
+};
+
 export type OwnerOrderFaultPoint =
   | "FP.DB.INSIDE_STATEMENT"
   | "ORDER.STORE_THROWS"
@@ -282,10 +416,22 @@ export interface StoredOrder {
 }
 export interface RecordingOwnerOrderStore {
   readonly calls: OwnerOrderReadInputLike[];
+  /** Every call of `listOwnerOrders` (API-ORD-001), in order. The detail's `calls` is not touched by the list. */
+  readonly listCalls: OwnerOrderListInputLike[];
   readOwnerOrder(input: OwnerOrderReadInputLike): Promise<OwnerOrderReadLike>;
+  /**
+   * API-ORD-001: by default the rows of the owner, in plan D-4 order (`sortKey` desc, then `orderRef` desc), after
+   * `input.after` (strictly smaller), `limit + 1` read and `limit` returned with `hasMore`; another Profile's row is
+   * never returned. `setList` / `setListRows` change what it answers.
+   */
+  listOwnerOrders(input: OwnerOrderListInputLike): Promise<OwnerOrderListLike>;
   inject(point: OwnerOrderFaultPoint | undefined): void;
-  /** Replaces the Orders the stub holds (copies). */
+  /** Replaces the Orders the stub holds (copies). The default list rows follow them (one row per detail Order). */
   set(orders: StoredOrder[]): void;
+  /** Replaces the rows the list reads (copies), whatever the detail Orders are. */
+  setListRows(rows: StoredListRow[]): void;
+  /** Makes `listOwnerOrders` answer this result whatever the input is (`undefined` restores the store behaviour). */
+  setList(result: OwnerOrderListLike | undefined): void;
 }
 
 /**
@@ -296,7 +442,10 @@ export function createRecordingOwnerOrderStore(
   initial: StoredOrder[] = [storedConfirmed()],
 ): RecordingOwnerOrderStore {
   let orders: StoredOrder[] = [];
+  let listRows: StoredListRow[] | undefined;
+  let listResult: OwnerOrderListLike | undefined;
   const calls: OwnerOrderReadInputLike[] = [];
+  const listCalls: OwnerOrderListInputLike[] = [];
   let fault: OwnerOrderFaultPoint | undefined;
   const set = (next: StoredOrder[]) => {
     orders = next.map((stored) => structuredClone(stored));
@@ -304,9 +453,51 @@ export function createRecordingOwnerOrderStore(
   set(initial);
   return {
     calls,
+    listCalls,
     set,
+    setListRows: (rows) => {
+      listRows = rows.map((stored) => structuredClone(stored));
+    },
+    setList: (result) => {
+      listResult = result === undefined ? undefined : structuredClone(result);
+    },
     inject: (point) => {
       fault = point;
+    },
+    async listOwnerOrders(input): Promise<OwnerOrderListLike> {
+      listCalls.push({
+        profileRef: input.profileRef,
+        after: input.after === undefined ? undefined : { ...input.after },
+        limit: input.limit,
+      });
+      if (fault === "ORDER.STORE_THROWS") throw new Error("synthetic order store failure");
+      if (fault === "ORDER.STATEMENT_TIMEOUT")
+        throw Object.assign(new Error("synthetic order store failure"), { code: "57014" });
+      if (fault === "FP.DB.INSIDE_STATEMENT") return { kind: "unavailable" };
+      if (listResult !== undefined) return structuredClone(listResult);
+      const rows = (listRows ?? orders.map(fromDetail))
+        .filter((stored) => stored.ownerProfileRef === input.profileRef)
+        .map((stored) => stored.row)
+        .filter(
+          (row) =>
+            input.after === undefined ||
+            row.sortKey < input.after.createdAt ||
+            (row.sortKey === input.after.createdAt && row.orderRef < input.after.orderRef),
+        )
+        .sort((a, b) =>
+          a.sortKey === b.sortKey
+            ? a.orderRef < b.orderRef
+              ? 1
+              : -1
+            : a.sortKey < b.sortKey
+              ? 1
+              : -1,
+        );
+      return {
+        kind: "listed",
+        orders: structuredClone(rows.slice(0, input.limit)),
+        hasMore: rows.length > input.limit,
+      };
     },
     async readOwnerOrder(input): Promise<OwnerOrderReadLike> {
       calls.push({ profileRef: input.profileRef, orderRef: input.orderRef });
@@ -343,6 +534,10 @@ export interface OwnerOrderRigOptions {
   readonly allowedHosts?: readonly string[];
   /** More createApp dependencies (for example a purchaseEligibility store for the control cases). */
   readonly dependencies?: Record<string, unknown>;
+  /** Pass no `listCursorKey` to createApp (API-ORD-001 fails closed: 503, INF-SEC-007). */
+  readonly omitCursorKey?: boolean;
+  /** The app's list cursor key (default: fill 13, version 1). */
+  readonly cursorKey?: CursorKey;
 }
 export interface OwnerOrderRig {
   readonly app: ReturnType<typeof createApp>;
@@ -356,6 +551,8 @@ export interface OwnerOrderRig {
   send(path: string, init?: RequestInit): Promise<Response>;
   /** GET /api/v1/self/orders/{orderRef}{query} with the Bearer token unless `headers` replaces it. */
   get(orderRef: string, query?: string, headers?: Record<string, string>): Promise<Response>;
+  /** GET /api/v1/self/orders{query} (API-ORD-001) with the Bearer token unless `headers` replaces it. */
+  list(query?: string, headers?: Record<string, string>): Promise<Response>;
 }
 
 export function ownerOrderRig(options: OwnerOrderRigOptions = {}): OwnerOrderRig {
@@ -409,6 +606,7 @@ export function ownerOrderRig(options: OwnerOrderRigOptions = {}): OwnerOrderRig
     rateLimit: trs.rateLimit,
     publicContent: createRecordingPublicContentStore(),
     ...(options.omitStore ? {} : { ownerOrders: store }),
+    ...(options.omitCursorKey ? {} : { listCursorKey: options.cursorKey ?? LIST_KEY }),
     ...(options.dependencies ?? {}),
     ...(options.drain ? { draining: () => state.draining } : {}),
     ...(options.allowedHosts ? { allowedHosts: options.allowedHosts } : {}),
@@ -426,6 +624,7 @@ export function ownerOrderRig(options: OwnerOrderRigOptions = {}): OwnerOrderRig
     principalReads: () => principalReads,
     send,
     get: (orderRef, query = "", headers = bearer) => send(orderPath(orderRef, query), { headers }),
+    list: (query = "", headers = bearer) => send(listPath(query), { headers }),
   };
 }
 
