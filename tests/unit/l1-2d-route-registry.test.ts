@@ -48,7 +48,7 @@ describe("TC-API-004-205 releaseRouteRegistry (plan D-7)", () => {
     expect(() => assertRouteRegistry(releaseRouteRegistry({ entryPurchase: false }))).not.toThrow();
   });
 
-  it("TC-API-004-205 no Cart, Goods or Karaoke purchase start and no Checkout or Order Operation is registered in either registry (UCR-RELSCOPE-001)", () => {
+  it("TC-API-004-205 no Cart, Goods or Karaoke purchase start and no Checkout and no Order list or cancel Operation is registered in either registry (UCR-RELSCOPE-001)", () => {
     expect(purchaseOperations(ROUTES)).toEqual(["API-PUR-ELG-001"]);
     expect(purchaseOperations(releaseRouteRegistry({ entryPurchase: true }))).toEqual([
       "API-PUR-ELG-001",
@@ -62,7 +62,6 @@ describe("TC-API-004-205 releaseRouteRegistry (plan D-7)", () => {
       "API-CHK-001",
       "API-ORD-001",
       "API-ORD-002",
-      "API-ORD-003",
     ])
       expect(ids, forbidden).not.toContain(forbidden);
   });

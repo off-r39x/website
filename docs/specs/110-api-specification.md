@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-110
 title: API Specification
-version: 2.19.0
+version: 2.20.1
 status: provisional
 depends_on:
   - SPEC-000
@@ -870,7 +870,7 @@ Karaokeの購入を開始するOperation（`API-PUR-KRK-001`）が、当該relea
 - **Body:** `{ "slot_ref": "uuid" }`
 - **DB transaction A:** Profile `FOR UPDATE` → Slot `FOR UPDATE`; current availability/time predicate; create Hold `ACTIVE` (`hold_expires_at=acquired+45m` generated); Slot conditional `AVAILABLE -> HELD`; Order `PREPARED`; item snapshot。
 - **Constraint:** `ux_karaoke_holds_slot_active`, slot state conditional update, `ex_karaoke_slots_scope_occupancy`。
-- **Payment eligibility before Stripe:** payment deadline=Session success+30m must satisfy `<= hold_expires_at - 5m` and `<= usage_end`。
+- **Payment eligibility before Stripe:** payment deadline=Session success+30m must satisfy `<= hold_expires_at - 5m` and `<= usage_end`。Stripeへ送るSessionの `expires_at`（`SPEC-070` §11）も `<= usage_end - 10m` かつ `<= hold_expires_at` とし、Stripe成功後はStripeの `created` が `>= DBの現在時刻 - 5m` であること（時計のずれの検証）も求める（`SPEC-090` §12.3、`UCR-070-001`）。
 - **Concurrency loser:** `409 SLOT_UNAVAILABLE`。
 - **Trace:** `FR-KRK-007〜018`, `KRK-HLD-*`, `KRK-PAY-*`, `DB-KRK-*`, `INV-010-04`.
 
@@ -898,16 +898,16 @@ Karaokeの購入を開始するOperation（`API-PUR-KRK-001`）が、当該relea
 
 1. owner-safeでOrder取得。
 2. `CONFIRMED`等terminalならnew Checkoutを作らずstate conflict。
-3. Active Checkoutが存在し使用可能ならそのcheckout URLをreuse。
-4. `PREPARED`ならCheckout Attemptを一意Business Causeとして作成 / recovery。
+3. Active Checkoutが存在し使用可能ならそのcheckout URLをreuse。Payment DeadlineがDBの現在時刻以前なら使用可能でなく、URLを返さず `409 STATE_CONFLICT`（`details: null`）とする。使用可能と判定した場合も、URLを返す直前に手順12と同じ確認を行う。processは、判定に使うDBの現在時刻を読むqueryを送る**前**に自processの単調時計を読み、返す直前に、そのDBの現在時刻に単調時計の経過を足した時刻がPayment Deadlineより前であることを確かめる。判定の後の停止や遅延でPayment Deadlineを過ぎていれば、URLを返さず同じ `409 STATE_CONFLICT` とする。Order・Payment Bindingは変えず、失効と解放は `SPEC-150` §42 の `AWAITING_PAYMENT` の照合（Payment Deadline + 5分）に任せる（プロジェクト所有者の決定、2026-12-06。`UCR-070-001`）。
+4. `PREPARED`ならCheckout Attemptを一意Business Causeとして作成 / recovery。Order `FOR UPDATE` → 最新のAttempt `FOR UPDATE` の順でlockしてから判定し、同じOrderの並行要求（同じkey・別のkeyとも）を直列化する（`SPEC-100` §48）。Stripeを呼ぶ場合は、このtransactionでAttemptの `provider_request_started_at` にDBの時刻を記録してから手順5で閉じる（既に値があれば上書きしない。起点が `NULL` の `PENDING` はProviderを呼んでいないので、起点を記録して同じkeyで呼ぶ）。起点が記録済みで、起点から60秒以内（ちょうど60秒を含む）の `PENDING` は、別の要求がProviderを呼んでいる途中として扱う。この要求はProviderを呼ばず、Attempt・Orderを変えずに既存の `424 STRIPE_TEMPORARY_FAILURE`（retryable）を返す。最初の業務commitの前の拒否なので記録（§18.1）を作らない（`API-IDM-004`。同じkeyのreplayでは先の要求の記録をそのまま残す）。再試行は、先の要求のcommit後なら手順3、60秒を過ぎた後なら下記の `UNKNOWN` の規則に収束する。`provider_request_started_at` から60秒を過ぎても `creation_result=PENDING` のAttemptは、同じtransactionで `UNKNOWN` に変える。この要求のkeyに期限内の記録がない場合（`API-IDM-006` の1。別のkeyで購入の継続を求めた場合など）は、この変換のcommitがこの要求の最初の業務更新なので、§18.1 `API-IDM-004` に従い同じtransactionで記録（Idempotency-Key、request digest、結果の参照としてOrderの `public_ref`）を書く。この要求が期限内の記録のあるkeyのreplay（`API-IDM-006` の2。起点を記録した元の要求が停止し、60秒を過ぎた後に同じkey・同じrequest digestで再送した場合を含む）であれば、既存の記録をそのまま保持して変換する。記録を重ねて作らず、request digest・結果の参照・作成時刻を変えない（変換は同じBusiness Causeの未完了の部分を続けるものであり、`API-IDM-006` の2が許す。一意制約の競合で変換をrollbackしない）。同じkeyで別のrequest digest（別のOrderの購入の継続を含む）は、変換をせずに `409 IDEMPOTENCY_KEY_REUSED` とする（`API-IDM-006` の3）。変換をした要求の応答は下記の `424` だが記録は残り、その後の同じkey・同じrequest digestの再送はreplayとして、その時点のOrderとAttemptの状態から手順1以降を改めて行う（Attemptが `UNKNOWN` のままなら変換をせず、同じく `424` を返し、記録を重ねて書かない。§30 と同じく、replayの応答は改めて判定した結果とする）。変換をせずに既に `UNKNOWN` のAttemptを見ただけの要求は業務更新を持たないので、記録を作らない（`API-IDM-004`）。`UNKNOWN`（変えたものを含む）のAttemptを見た要求は、Providerを呼ばず、Attempt・Orderをそれ以上変えずに `424 STRIPE_TEMPORARY_FAILURE`（retryable）を返し、結果の回復を `SPEC-150` §21.2 のscheduled reconciliationに任せる（`SPEC-150` §21.1 の自動再試行は手順6〜7の元の処理だけのもの）。新しいAttempt・新しいStripe idempotency keyを作らない（`SPEC-150` `REL-PAY-013`、`UCR-150-007`）。
 5. DB transactionを閉じる。
-6. Stripe Sessionを**DB transaction外**で作成。同Attemptでは同じStripe idempotency key。
+6. Stripe Sessionを**DB transaction外**で作成。同Attemptでは同じStripe idempotency key。初回を含む各callの直前に `SPEC-150` §21.1 の30秒の期限（基準は手順4のtransactionを始める前に読んだprocessの単調時計）を確かめ、過ぎていれば呼ばずにAttemptを変えず `424 STRIPE_TEMPORARY_FAILURE`（retryable）を返す（`REL-PAY-013`）。
 7. response loss / timeoutでは別keyで新Sessionを作らず同Attemptをretry。
 8. Stripe成功後、DB transaction BでOrder `FOR UPDATE` → Attempt `FOR UPDATE`; KaraokeならHold / Slotもlock。
-9. exact amount/currency、Session created instant + 30分deadline、Karaoke時間条件を再検証。
+9. exact amount/currency、Payment Deadline（Stripeが返したSession作成時刻 `created` + 30分）、Karaoke時間条件を再検証する。Stripeが返した `expires_at` が手順6で送った値（`provider_request_started_at` の秒未満を切り捨てた時刻 + 30分 + 60秒）と一致すること、`created` + 30分が `expires_at` 以下であること、Payment DeadlineがDBの現在時刻より後であることも確かめる（`SPEC-070` §11、`UCR-070-001`）。ここでのDBの現在時刻は、手順8のlockをすべて取得した後、手順10・11の書込みの直前に一度読んだ値（`clock_timestamp()`）とし、transactionや文の開始時刻（`transaction_timestamp()`・`statement_timestamp()`）を使わない。開始の後にlockの待機やprocessの停止があってPayment Deadlineを過ぎても、古い時刻で期限の確認を通さないためである。processは、この値を読むqueryを送る**前**に自processの単調時計を読み、手順12の確認に使う。単調時計を読んでからDBが値を返すまでの通信の遅延やprocessの停止は、手順12で経過として数えられ、判定は実際より遅い時刻（安全側）になる。読んだ後、commitまでの停止で期限を過ぎた場合は、手順12でURLを返さない。Karaokeの時間条件は `payment_deadline_at <= hold_expires_at - 5分`、`payment_deadline_at <= usage_end`、送った `expires_at <= usage_end - 10分`、送った `expires_at <= hold_expires_at`、Stripeが返した `created` >= DBの現在時刻 - 5分（Stripeの時計の遅れの検証）とする（`SPEC-090` §12.3、`SPEC-100` §32）。
 10. Payment Bindingを保存しactive partial uniqueで最大1件。
 11. Order `PREPARED -> AWAITING_PAYMENT` conditional update。
-12. commit後だけCheckout URLをClientへ返す。
+12. commit後だけCheckout URLをClientへ返す。返す直前に、手順9で読んだDBの現在時刻に、そのqueryを送る前に読んだ単調時計からの経過を足した時刻が、Payment Deadlineより前であることを確かめる。過ぎていれば（手順9の後、commitの前後でprocessが停止した場合など）URLを返さず、手順3と同じ `409 STATE_CONFLICT`（`details: null`）とする。commit済みのPayment BindingとOrder `AWAITING_PAYMENT` は変えず、失効と解放は `SPEC-150` §42 の照合に任せる。記録（§18.1）は残り、同じkeyの再送はreplayとして手順3で改めて判定する（`409`）。この確認の後、応答がClientに届くまでの遅れは防げないが、Stripeは失効したSessionの支払を受け付けない（`SPEC-070` `PAY-CHK-007`）。この確認（手順3を含む）は、APIのprocessを動かす環境がマシンごとサスペンドされないことを**前提**とする（プロジェクト所有者の決定、2026-12-07）。GCやCPUの制限、schedulingによるprocessの停止は単調時計の経過に数えられるが、マシンのサスペンドの間は単調時計（Linuxの `CLOCK_MONOTONIC` など）が進まないためである。サスペンドは運用上の障害として扱い、この確認では防がない。その場合も、上の応答の遅れと同じく、Stripeは失効したSessionの支払を受け付けず、Orderは `SPEC-150` §42 の照合で扱う。
 
 Stripe成功後にbinding persistenceが失敗した場合、そのSessionを未追跡のActive Checkoutとして返さない。同じAttempt / Stripe idempotency keyでrecoveryし、必要ならOrder `REVIEW_REQUIRED` / Consistency Reviewへ送る。
 
@@ -1045,7 +1045,7 @@ Responseは `API-ORD-001` のitemの `items` を次の明細に置き換え、`n
 - 明細は `line_no` 昇順。`target_ref` は `ENTRY` ではEntry Ticket Offeringの、`GOODS` ではGoodsの、`KARAOKE` ではKaraoke SlotのPublic Referenceとする（`SPEC-050` §16.4 の「もう一度購入する」は `target_ref` と `quantity` を使う）。`name` は購入時のSnapshot、`unit_price` と `subtotal` は `SPEC-100` §17 の `unit_amount`・`line_total_amount` とOrderの通貨とする。
 - `slot` は `KARAOKE` の明細だけが値を持ち（`SPEC-100` §28 の `usage_start`・`usage_end`）、他の明細は `null` とする（`SPEC-050` §16.2・§18.4）。
 - `outcome` は `API-ORD-001` と同じ対応とする。
-- `receipt` は、Orderが `CONFIRMED` で、支払完了済み（`payment_completed_at` がある）のPayment BindingにReceipt URLがある場合だけ `{ "url": ... }` とし、それ以外は `null` とする。
+- `receipt` は、Orderが `CONFIRMED` で、支払完了済み（`payment_completed_at` がある）のPayment BindingにReceipt URLがあり、そのURLが `SPEC-140` `SEC-PAY-017` の照合をすべて満たす場合だけ `{ "url": ... }` とし、それ以外は `null` とする（`UCR-180-008`）。
 - `entitlements` は、Orderが `CONFIRMED` の場合だけ埋め、それ以外は `entry_ticket_refs: []`、`reservation_ref: null`、`goods_item_refs: []` とする（`BR-ORD-004`）。埋める場合、`entry_ticket_refs` は当該Orderの全Entry Ticket（Ticket Stateを問わない。明細の `line_no`、発行順）、`goods_item_refs` は全Goods Order Item（`line_no` 順）、`reservation_ref` はKaraoke Reservation（`KARAOKE_PURCHASE` 以外は `null`）のPublic Referenceとする。
 - Internal ID、Stripe ID、宛先は返さない（`UCR-110-019`）。
 
@@ -2910,3 +2910,15 @@ retry count / backoff / queue / operator RunbookはSPEC-150。本書§48.5はSPE
 ### UCR-150-006 — INCORPORATED（SPEC-150起票）
 
 - **Status:** `INCORPORATED`（本改訂 v2.19.0）。§30 `API-ORD-002` の `409 CONSISTENCY_REVIEW_REQUIRED`、§48.3.8 の `reason_category` への `ENT_OFFERING_COUNTER_INCONSISTENT` の追加、§61 Acceptance 58へ反映した。要求・理由・検討した別案は `SPEC-150` §67 `UCR-150-006` に記録した。
+
+### UCR-070-001 — INCORPORATED（SPEC-070起票）
+
+- **Status:** `INCORPORATED`（本改訂 v2.20.0）。§28のKaraokeのPayment eligibility、§29 `API-CHK-001` 手順9へ反映した。Pull Request #137 のレビューを受けて、Karaokeの時間条件に送った `expires_at <= hold_expires_at` を加え、続くレビューとプロジェクト所有者の決定（2026-12-06）により、`expires_at <= usage_end - 5分` とStripeの `created` >= DBの現在時刻 - 5分 に改めた（`SPEC-090` §12.3）。さらに続くレビューで、bindの後の時計のずれの変化に余裕が残らないと指摘されたため、プロジェクト所有者の決定（同日）により、`expires_at <= usage_end - 10分` に改めた。続くレビューを受けて、時計のずれの変化の前提の区間を「Sessionの作成から失効まで」とし、検証でDBの時刻を読んだ後の待機を含めた（`SPEC-090` §12.3。条件は変えていない）。続くレビューを受けて、手順9の「DBの現在時刻」を、lockの取得の後、書込みの直前に読む値（`clock_timestamp()`）と定め、transactionの開始の後の待機でPayment Deadlineを過ぎたSessionをbindしないようにした。さらに続くレビューを受けて、プロジェクト所有者の決定（同日）により、手順12でURLを返す直前に、手順9の時刻と単調時計の経過からPayment Deadlineを過ぎていないことを確かめ（単調時計は、続くレビューを受けて、DBの時刻を読むqueryの前に読むと定めた。さらに続くレビューを受けて、手順3で既存のActive CheckoutのURLを再利用する場合にも同じ確認を加え、続くレビューとプロジェクト所有者の決定（2026-12-07）により、APIのprocessの環境がマシンごとサスペンドされないことをこの確認の前提として手順12に明記した）、過ぎていれば `409 STATE_CONFLICT` とし、手順3で既存のActive CheckoutのPayment Deadlineを過ぎている場合も同じ応答とした（失効と解放は `SPEC-150` §42 の照合に任せる。新しいerror code・stateは加えていない）。要求・理由・検討した別案は `SPEC-070` §55 `UCR-070-001` に記録した。
+
+### UCR-150-007 — INCORPORATED（SPEC-150起票）
+
+- **Status:** `INCORPORATED`（本改訂 v2.20.0）。§29 `API-CHK-001` 手順4へ反映した。§30 `API-ORD-002` の表（`PREPARED` でAttemptが `PENDING`・`UNKNOWN` なら `424`）は変えない。Pull Request #137 のレビューを受けて、手順4にlockの順と、起点から60秒以内の `PENDING`（別の要求がProviderを呼んでいる途中）を見た要求はProviderを呼ばず既存の `424 STRIPE_TEMPORARY_FAILURE` を返すことを加えた（`API-ORD-002` が `PREPARED` の `PENDING` に返す応答と同じ。新しいerror code・stateは加えていない）。続くレビューを受けて、手順6に各callの直前の30秒の期限の確認（`SPEC-150` §21.1）を加え、期限を過ぎた元の処理が回復と並んで同じkeyで呼ばないようにした。さらに続くレビューを受けて、手順4で `UNKNOWN` のAttemptを見た要求はProviderを呼ばず `424` を返し、回復を `SPEC-150` §21.2 のscheduled reconciliationに任せることを明記した。また、60秒を過ぎた `PENDING` を `UNKNOWN` に変える要求は、その変換を最初の業務更新として記録（§18.1）を書き、同じkeyの再送をreplayとして扱うことを明記した。続くレビューを受けて、この変換で、keyに期限内の記録がない初回は記録を書き、記録のあるkeyのreplay（起点を記録して停止した元の要求と同じkeyの再送を含む）は既存の記録を保持したまま変換すると分けた（`API-IDM-006`。一意制約の競合で変換をrollbackしない）。要求・理由・検討した別案は `SPEC-150` §67 `UCR-150-007` に記録した。
+
+### UCR-180-008 — INCORPORATED（SPEC-180起票）
+
+- **Status:** `INCORPORATED`（本改訂 v2.20.1）。§31 `API-ORD-003` の `receipt` が `{ "url": ... }` になる条件に、`SPEC-140` `SEC-PAY-017` の照合を満たすことを明記した。改訂前の「`receipt.url`は取得可能な安全なStripe receipt情報だけ」を具体化するだけで、Response shapeは変えない。要求・理由は `SPEC-180` §81 `UCR-180-008` に記録した。
