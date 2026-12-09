@@ -2102,4 +2102,5 @@ Email body全文、recipient Email全文、Secretを通常logへ出さない本�
 - **決定（プロジェクト所有者、2026-11-17）:** M-1 案A（結果が不明でも再送しない。`client_reference` で照合し、未解決はReviewへ回す）。M-5 案A（Rate Limitのclass ID `resend_webhook` と値を変えない）。M-6 ②（受信側でAuthentication Keyのcurrent / previousを併用する）。
 - **決定（利用者、2026-12-09）:** spikeの結果を待ってから本改訂をmergeする。照合の時間割は形を維持し、同じkeyでの再要求を照合（Webhookの受信待ち・Provider Result Lookup）に置き換え、22時間で `BLOCKED` とReviewにし、23時間のcutoffを削除する。Webhookのpathは `/api/v1/webhooks/zeptomail`。設定名は5の案。SPEC-120・SPEC-150はMAJOR、ほかの仕様書はMINORとする（`SPEC-000` §7）。
 - **決定（利用者、2026-12-10）:** ZeptoMailの「自動メール抑制」は無効のままとする（G-d7）。受信側のpolicyによる拒否もhard bounceに分類されるため、有効にすると正しいaddressの宛先が以後送信されなくなるおそれがある（§28.4、`OPEN-MAIL-7`）。
+- **決定（利用者、2026-12-10）:** `SPEC-110` `API-ADM-REC-006` の照合は、Jobが `UNKNOWN_RESULT` の間だけとし、22時間で `BLOCKED` になった後には広げない（G-d6）。`BLOCKED` の後は `EMAIL_PROVIDER_RESULT_UNRESOLVED` のConsistency Reviewで扱う（§25.1）。
 - **残作業:** §56 の `OPEN-MAIL-1〜10` をspike・運営の作業で確定し、本書と関係する仕様書に反映する。実装（`packages/providers/resend` の置き換え、`packages/config` の設定名、Email Worker、Webhook受信）はL3-1aとL3-1b・L3-2で行う。
