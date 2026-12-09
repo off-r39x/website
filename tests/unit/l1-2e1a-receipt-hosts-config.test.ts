@@ -47,6 +47,12 @@ describe("STRIPE_RECEIPT_ALLOWED_HOSTS startup parsing (INF-PRV-004)", () => {
     expect(parseStripeReceiptAllowedHosts(json(["single"]))).toEqual(["single"]);
   });
 
+  it("TC-INF-PRV-004-001 a canonical name that only ends in a number but is not an address the URL parser reads as IPv4 is not an IP literal, so it is accepted (SPEC-180 §30.1 lists IP literals only; review F-1)", () => {
+    // The parser reads none of these as IPv4 (it refuses them as hosts), so they are not IP literals.
+    for (const name of ["receipt.example.123", "a.0x", "a.b.c.d.1"])
+      expect(parseStripeReceiptAllowedHosts(json([name])), name).toEqual([name]);
+  });
+
   it("TC-INF-PRV-004-002 a value that is not a JSON array of canonical host names is a startup failure, with no fallback and no echo", () => {
     const invalid: Record<string, string> = {
       "not JSON": "receipt.example.test",
@@ -73,7 +79,6 @@ describe("STRIPE_RECEIPT_ALLOWED_HOSTS startup parsing (INF-PRV-004)", () => {
       ipv4: json(["192.0.2.10"]),
       "short ipv4": json(["127.1"]),
       "hex ipv4": json(["0x7f.1"]),
-      "numeric last label": json(["receipt.example.123"]),
       ipv6: json(["[2001:db8::1]"]),
       "ipv6 bare": json(["2001:db8::1"]),
       localhost: json(["localhost"]),

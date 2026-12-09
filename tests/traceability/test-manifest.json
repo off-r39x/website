@@ -42824,7 +42824,7 @@
       "fault_points": [],
       "expected_http": null,
       "expected_domain_postconditions": [
-        "STRIPE_RECEIPT_ALLOWED_HOSTS unset, empty or [] is the empty set and the API configuration is valid; a JSON array of canonical host names is read as given with duplicates merged into a frozen array (SPEC-180 v2.10.0 section 30.1)"
+        "STRIPE_RECEIPT_ALLOWED_HOSTS unset, empty or [] is the empty set and the API configuration is valid; a JSON array of canonical host names is read as given with duplicates merged into a frozen array (SPEC-180 v2.10.0 section 30.1); a canonical name that ends in a number but is not read as IPv4 by the URL parser (receipt.example.123, a.0x, a.b.c.d.1) is not an IP literal and is accepted"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -42847,7 +42847,7 @@
       "fault_points": [],
       "expected_http": null,
       "expected_domain_postconditions": [
-        "A value that is not JSON, not an array, or holds a non-string, an empty or non-canonical name (upper case, trailing dot, empty label), a scheme, port, path, query, fragment, userinfo, a wildcard, an IPv4 literal (including 127.1, 0x7f.1 and any name whose last label is numeric), an IPv6 literal, localhost, *.localhost or *.local makes the API configuration invalid (Invalid server configuration), with no fallback to a smaller set and the value in neither message nor stack",
+        "A value that is not JSON, not an array, or holds a non-string, an empty or non-canonical name (upper case, trailing dot, empty label), a scheme, port, path, query, fragment, userinfo, a wildcard, an IPv4 literal (any name the WHATWG URL parser reads as IPv4, including 127.1 and 0x7f.1), an IPv6 literal, localhost, *.localhost or *.local makes the API configuration invalid, with no fallback to a smaller set; the error message is exactly Invalid server configuration, the error has no cause, and a value of 8 characters or more is not in its stack",
         "The Email Worker and the Reconciliation Worker do not read the variable: a valid or invalid value changes nothing and they carry no such setting (plan R-1)"
       ],
       "expected_db_postconditions": [],
