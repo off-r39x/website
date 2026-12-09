@@ -172,12 +172,22 @@ export function parseSponsorImageOrigins(raw: string | undefined): readonly stri
 }
 // SPEC-180 §30.1: lower-case ASCII letters, digits and `-` in labels joined by `.`; no empty label, no trailing dot.
 const CANONICAL_HOST_NAME = /^[a-z0-9-]+(?:\.[a-z0-9-]+)*$/;
-// A name the WHATWG URL parser would read as an IPv4 address ("ends in a number": the last label is decimal digits or
-// 0x-hex), so 192.0.2.1, 127.1 and 0x7f.1 are all IP literals.
+// The WHATWG URL parser tries an IPv4 address only for a host that "ends in a number" (the last label is decimal
+// digits or 0x-hex); such a host that it parses is an IPv4 literal (192.0.2.1, and also 127.1 and 0x7f.1). A name that
+// ends in a number but does not parse (receipt.example.123) is not an IP literal, so it is not refused for that reason.
 const ENDS_IN_A_NUMBER = /(?:^|\.)(?:\d+|0x[0-9a-f]*)$/;
+function isIpv4Literal(value: string): boolean {
+  if (!ENDS_IN_A_NUMBER.test(value)) return false;
+  try {
+    new URL(`https://${value}/`);
+    return true;
+  } catch {
+    return false;
+  }
+}
 function isCanonicalReceiptHost(value: unknown): value is string {
   if (typeof value !== "string" || !CANONICAL_HOST_NAME.test(value)) return false;
-  if (ENDS_IN_A_NUMBER.test(value)) return false;
+  if (isIpv4Literal(value)) return false;
   return !(value === "localhost" || value.endsWith(".localhost") || value.endsWith(".local"));
 }
 /**
