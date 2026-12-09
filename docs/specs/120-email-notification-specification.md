@@ -904,7 +904,7 @@ Email CTAは `SPEC-050` の既存Routeだけを使用する。
 
 Business Email ProviderはZoho ZeptoMail（2026年9月以降はZoho CPaaSの名称でも提供される。以下ZeptoMail）とする（`UCR-120-001`）。
 
-アカウントのData Centerは日本（JP）である。これは運営がアカウント登録時に選んだ外部事実である（2026-12-09確認）。Data Centerごとに異なるhost等の値は §24.1 の設定で与え、本書に書かない。
+アカウントのData Centerは日本（JP）である。これは運営がアカウント登録時に選んだ外部事実である（2026-12-09確認）。Data Centerごとに異なるhost等の値は §24.1 の設定で与え、codeに埋め込まない。
 
 Canonical call boundary:
 
@@ -925,7 +925,7 @@ ZeptoMailのSend Mail token、SMTP password、Webhook Authentication KeyはMail 
 以下をserver-only configurationとする。
 
 - `ZEPTOMAIL_SEND_MAIL_TOKEN`: required。業務通知用AgentのSend Mail token（Secret）
-- `ZEPTOMAIL_API_BASE_URL`: required。AgentのData Centerに対応するZeptoMail APIの `https` origin（Secretではない）。実際の値は外部事実であり本書に書かない（`OPEN-MAIL-1`）
+- `ZEPTOMAIL_API_BASE_URL`: required。AgentのData Centerに対応するZeptoMail APIの `https` origin（Secretではない）。値は業務通知用AgentのAPI Setupの画面に表示されるhostから設定し、公開資料の例示のhostを使わない。2026-12-09のS-1では、JPのAgentの画面に `https://cpaas.zoho.jp` が表示され、公開資料の例示（`api.zeptomail.com`）とは異なった（`OPEN-MAIL-1` 確認済み）
 - `EMAIL_FROM`: required。ZeptoMailでドメイン認証済みのsenderをproject owner / deployment environmentが設定
 - `EMAIL_REPLY_TO`: optional。未設定ならReply-Toを省略
 - `ZEPTOMAIL_WEBHOOK_AUTH_KEY`: webhook利用時required。業務通知用AgentのWebhookに設定したAuthentication Key（Secret）
@@ -941,7 +941,7 @@ Provider Result Lookup（§28.3）に使うcredentialは、`OPEN-MAIL-6` で確�
 
 ### 24.2 Provider request
 
-ZeptoMail Send Mail request（`POST /v1.1/email`）は少なくとも次を含む。
+ZeptoMail Send Mail request（`POST /v1.1/email`）は少なくとも次を含む。`Authorization` headerは `Zoho-enczapikey <ZEPTOMAIL_SEND_MAIL_TOKEN>` とする（管理画面では「API Key」と表示される。`OPEN-MAIL-1` 確認済み）。
 
 - `from` = `EMAIL_FROM`
 - `to` = `[recipient_email_snapshot]`（1件）
@@ -966,6 +966,8 @@ ZeptoMail Send Mail APIの1回のserver request deadlineは **10秒** とする�
 ### 24.4 Provider acceptance
 
 ZeptoMailがsuccess response（2xx）と `request_id` を返した場合、Provider Acceptance候補とする。`request_id` を `provider_message_id` に保存する（§40）。2xxでも `request_id` を読めない場合はUnknown Provider Resultとする。
+
+2026-12-09のS-1で観測した成功応答は **HTTP 201** で、bodyのtop-levelに `request_id` があり、`data[].code` は `EM_104`（Email request received）であった。message IDと `client_reference` は応答に含まれない（`OPEN-MAIL-1` 確認済み）。Provider Acceptanceは「ZeptoMailが受理した」ことであり、受信者への配送を意味しない（受理後に配送されなかった例は `OPEN-MAIL-7`）。
 
 Business Databaseへの `provider_message_id` / attempt result / Notification `SENT` 永続化が成功して初めてlocal処理を完了とする。
 
@@ -1024,6 +1026,15 @@ v2.3.0までの23時間safe cutoffは、ResendのIdempotency Key保持期間（2
 | 上の行への対応が確定していない応答 | `UNKNOWN` | `FAILED_RETRYABLE` | `UNKNOWN_RESULT` | 再送しない。§28.3の照合のみ |
 
 ZeptoMailのerror code（`TM_` で始まるcode等）・HTTP statusと上表の行の対応、rate limit応答の形は `OPEN-MAIL-3` で確定する。確定していない応答は最後の行（`UNKNOWN`）で扱う。
+
+error responseの形は `{"error": {"code", "details": [{"code", "message", "target"}], "message", "request_id"}}` である（`target` と `request_id` は無いことがある。`OPEN-MAIL-1` 確認済み）。分類にはtop-levelの `error.code` とHTTP statusを使う。2026-12-09のS-1で観測した対応は次のとおり。
+
+| 観測した応答 | 上表の行 |
+|---|---|
+| 401、`error.code` = `TM_4001`（Access Denied。不正なSend Mail token。`request_id` なし） | 認証・設定の拒否 |
+| 400、`error.code` = `TM_3201`（Mandatory Field missing。`details[].target` が欠けたfield） | other deterministic request validation 4xx |
+
+成功応答には `x-ratelimit-*` / `retry-after` 等のrate limit headerがなかった。rate limit応答の形は `OPEN-MAIL-3` で確定する。
 
 **EML-RSD-002:** 5xx / timeoutを「送られていない」と仮定して再送しない（同じProvider Correlation Keyでも新しいkeyでも）。
 
@@ -2002,13 +2013,13 @@ SPEC-120 v3.0.0は、ZeptoMail（Zoho CPaaS名義の資料を含む）の公開�
 
 | ID | 未確定の事項 | 確認 | 影響する箇所 |
 |---|---|---|---|
-| `OPEN-MAIL-1` | JPのData CenterのAPI host、`Authorization` headerの形式、最小の送信 | S-1 | §24.1、§24.2、`SPEC-180` §31 |
+| `OPEN-MAIL-1` | **確認済み（2026-12-09、S-1）。** JPのData CenterのAPI host、`Authorization` headerの形式、最小の送信、成功・errorの応答の形。結果は §24.1、§24.2、§24.4、§26 に反映した | S-1 | §24.1、§24.2、§24.4、§26、`SPEC-180` §31 |
 | `OPEN-MAIL-2` | `client_reference` の最大長・使える文字（§25のkeyで送れるか） | S-3 | §25 |
 | `OPEN-MAIL-3` | 重複送信の抑止の有無、5xx・timeoutの実際、error codeと再試行可否の対応、rate limitの応答と値 | S-4、S-9 | §26、`SPEC-150` §39 |
 | `OPEN-MAIL-4` | Webhookのevent名とpayload（特にDelivered）、Webhookの `request_id` がSend Mail応答と同じ値か、`webhook_request_id` が再配信で同じか、`mailagent_key` の値と性質、再配信の有無と間隔（M-2） | S-5 | §24.1、§27、§28.1、§28.2 |
 | `OPEN-MAIL-5` | 署名入力の範囲、bodyのContent-Type、Authentication Keyの文字列からkeyのbyte列への変換、Authentication Keyを変えた直後に届く配信の署名（M-6） | S-6 | §28、`SPEC-140` §64、`SPEC-180` §29 |
 | `OPEN-MAIL-6` | Email Logs APIの認証（OAuthの取得方法とscope）、`client_reference` での一致条件、送信から記録が現れるまでの遅延、`status` の値の意味 | S-7 | §24.1、§28.3、§44、`SPEC-110` `API-ADM-REC-006`、`SPEC-150` §39、`SPEC-180` §31 |
-| `OPEN-MAIL-7` | bounce・complaintの実際の挙動、suppressionの自動登録 | S-8 | §28.4 |
+| `OPEN-MAIL-7` | bounce・complaintの実際の挙動、suppressionの自動登録。2026-12-09のS-1では、Outlook.com宛ての送信が201で受理された後、受信側がZeptoMail（JP）の送信IPをblock listで拒否し（`5.7.1`）、配送されなかった（ZeptoMailのlogでは「ポリシーのエラー」、理由 `ip-issues`）。この不達のhard / softの分類と、宛先がsuppressされたかは未確認 | S-8 | §28.4 |
 | `OPEN-MAIL-8` | Agentの構成（Environment・用途ごとの数と名前）。2026-12-09時点では登録時の既定のAgentが1つだけあり、Environment・用途ごとのAgentは作られていない | 運営（M-4） | §24 `EML-RSD-003`、`SPEC-180` §31 |
 | `OPEN-MAIL-9` | Neon AuthのSMTPをZeptoMailのSMTPで送れるか（確認メール、Email OTP、Magic Link）。`development` のNeonはFree planであり、Free planで独自のSMTPを設定できるかを最初に確かめる。`staging` はNeonのprojectを作った後に確かめる | S-2 | §5、`SPEC-180` §18.1 |
 | `OPEN-MAIL-10` | 送信ドメインを `production` と `staging` で兼ねるか。2026-12-09時点で認証済みの送信ドメインは `staging` 用である | 運営 | §24.1 `EMAIL_FROM`、`SPEC-180` §31 |

@@ -875,7 +875,7 @@ APP_BASE_URL
 provider message identifiers
 ```
 
-Environmentごと・用途ごとに別のAgentを使う。Business Notification用のAgentと、Neon AuthのSMTP用のAgent（§18.1）を分ける（`SPEC-120` `EML-RSD-003`）。Agentの数と名前は運営が決める外部事実である（`SPEC-120` `OPEN-MAIL-8`）。アカウントのData Centerは日本（JP）であり、`ZEPTOMAIL_API_BASE_URL` の実際の値は外部事実として本書に書かない（`SPEC-120` `OPEN-MAIL-1`）。
+Environmentごと・用途ごとに別のAgentを使う。Business Notification用のAgentと、Neon AuthのSMTP用のAgent（§18.1）を分ける（`SPEC-120` `EML-RSD-003`）。Agentの数と名前は運営が決める外部事実である（`SPEC-120` `OPEN-MAIL-8`）。アカウントのData Centerは日本（JP）であり、`ZEPTOMAIL_API_BASE_URL` は業務通知用AgentのAPI Setupの画面に表示されるhostから設定する（公開資料の例示のhostとは異なる。`SPEC-120` §24.1、`OPEN-MAIL-1` 確認済み）。
 
 Production Business Email sender domainとnonproduction sender identityを混用しない。送信ドメインを `production` と `staging` で兼ねるかは運営が決める外部事実である（`SPEC-120` `OPEN-MAIL-10`）。
 
@@ -2100,7 +2100,7 @@ SPEC-180は次をすべて満たしたとき受入可能とする。
 - **Status:** `INCORPORATED`（`SPEC-120 v3.0.0`、`SPEC-180 v2.11.0`）。現在の契約は本文を正とし、本記録は経緯である。
 - **内容:** Email ProviderをResendからZoho ZeptoMailに変えた（プロジェクト所有者の決定、2026-11-17）。設定を `ZEPTOMAIL_SEND_MAIL_TOKEN`、`ZEPTOMAIL_API_BASE_URL`、`ZEPTOMAIL_WEBHOOK_AUTH_KEY`、`ZEPTOMAIL_WEBHOOK_AUTH_KEY_PREVIOUS`、`EXPECTED_ZEPTOMAIL_MAILAGENT_KEY` にし、Webhookのpathを `/api/v1/webhooks/zeptomail` にした（利用者の決定、2026-12-09）。Send Mail tokenはEmail Workerだけに置き、Reconciliation WorkerとAPIには渡さない（Unknown Resultでは再送しないため。`SPEC-120` `EML-IDM-002`）。EnvironmentとBusiness Notification・Neon Auth SMTPの用途ごとにAgentを分ける。Authentication Keyの入れ替えは受信側でcurrent / previousを最大24時間併用する（M-6 ②）。版はMINORとした（`SPEC-000` §7.2。利用者の決定、2026-12-09）。
 - **本書側反映:** §2、§3、§3.1、§5〜§9（§8.1の表を含む）、§13、§18.1、§26（Secret配置表）、§29、§31、§35、§39、§40、§49.2、§56.1、§58、§64.2、§66.2、§67、§75、§77、§79、§80 項目1・18・35・61、§82。
-- **残作業:** Agentの構成（`SPEC-120` `OPEN-MAIL-8`。2026-12-09時点で未作成）、API host（`OPEN-MAIL-1`）、Neon Auth SMTPの可否（`OPEN-MAIL-9`）、Provider Result Lookupのcredential（`OPEN-MAIL-6`）、鍵変更直後の署名（`OPEN-MAIL-5`）、送信ドメインを `production` と `staging` で兼ねるか（`OPEN-MAIL-10`）は、spikeと運営の作業で確定する。実装（`packages/config` の設定名ほか）はL3-1aで行う。
+- **残作業:** Agentの構成（`SPEC-120` `OPEN-MAIL-8`。2026-12-09時点で未作成）、Neon Auth SMTPの可否（`OPEN-MAIL-9`）、Provider Result Lookupのcredential（`OPEN-MAIL-6`）、鍵変更直後の署名（`OPEN-MAIL-5`）、送信ドメインを `production` と `staging` で兼ねるか（`OPEN-MAIL-10`）は、spikeと運営の作業で確定する。実装（`packages/config` の設定名ほか）はL3-1aで行う。
 
 ### UCR-030-002（SPEC-030起票）
 
