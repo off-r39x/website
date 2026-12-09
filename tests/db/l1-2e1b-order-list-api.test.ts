@@ -511,6 +511,35 @@ describe("TC-API-003-202 (e) a page read, then a new Order: the rest of the walk
   });
 });
 
+// PR #151 review (F-3, A-1; SPEC-100 §17 item_name_snapshot is text NOT NULL with no length rule): an empty snapshot name
+// is a valid row, so the page that holds it is a 200 together with the Profile's other Order, and the name stays "".
+// A new Profile keeps the counts of the cases above unchanged.
+describe("TC-API-003-202 (k) an Order whose line has an empty name snapshot is listed (API-ORD-001, DEV-API-003)", () => {
+  it("TC-API-003-202 (k) an Order whose line has item_name_snapshot '' (written by the administrator) is listed with name '' on a 200 page together with the Profile's other Order, and the read changes no row", async () => {
+    const d = await seedOwner(admin);
+    const named = await entryOnlyOrder(d, "AWAITING_PAYMENT");
+    const empty = await seedKaraokeOrder(admin, { profile: d, state: "CONFIRMED", name: "" });
+    const stored = (
+      await admin.query(
+        "SELECT item_name_snapshot AS name FROM app.order_items WHERE order_id = $1::bigint",
+        [empty.id],
+      )
+    ).rows.map((row) => row.name as string);
+    expect(stored).toEqual([""]);
+    const before = await fingerprintAllTables(admin);
+    const pages = await readAll(appFor(d), 100);
+    const items = pages.flatMap((page) => page.items);
+    expect(items.map((item) => item.order_ref).sort()).toEqual([empty.ref, named.ref].sort());
+    expect(items.find((item) => item.order_ref === empty.ref)?.items).toEqual([
+      { kind: "KARAOKE", name: "", quantity: 1 },
+    ]);
+    expect(items.find((item) => item.order_ref === named.ref)?.items).toEqual([
+      { kind: "ENTRY", name: "synthetic-entry-ticket", quantity: 1 },
+    ]);
+    expect(await fingerprintAllTables(admin)).toEqual(before);
+  });
+});
+
 // The injected failures of the list statement, labelled for the test names (the same set as the detail's).
 const STATEMENT_FAULTS: [string, string | undefined][] = [
   ["an error with no SQLSTATE", undefined],

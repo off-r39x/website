@@ -358,17 +358,29 @@ describe("TC-API-003-206 the response schema is strict and every key is required
       expect(parses(body("CONFIRMED", { created_at })), String(created_at)).toBe(false);
   });
 
-  it("TC-API-003-206 a line needs a positive integer line_no and quantity, a non-empty name and a known kind", () => {
+  it("TC-API-003-206 a line needs a positive integer line_no and quantity, a string name and a known kind", () => {
     for (const bad of [
       { line_no: 0 },
       { line_no: 1.5 },
       { quantity: 0 },
       { quantity: -1 },
       { quantity: 1.5 },
-      { name: "" },
+      { name: null },
+      { name: 1 },
       { kind: "TICKET" },
     ])
       expect(parses(body("CONFIRMED", { items: [line(bad)] })), JSON.stringify(bad)).toBe(false);
+    const withoutName: Record<string, unknown> = line();
+    delete withoutName.name;
+    expect(parses(body("CONFIRMED", { items: [withoutName] }))).toBe(false);
+  });
+
+  it("TC-API-003-206 a line whose name is the empty string is accepted and stays empty (SPEC-100 section 17 item_name_snapshot is text NOT NULL with no length rule; PR #151 review)", () => {
+    for (const items of [[line({ name: "" })], [karaokeLine({ name: "" })]]) {
+      const parsed = orderStatusResponseSchema.safeParse(body("CONFIRMED", { items }));
+      expect(parsed.success).toBe(true);
+      if (parsed.success) expect(parsed.data.items[0]?.name).toBe("");
+    }
   });
 
   it("TC-API-003-206 a notification summary status outside the four is refused", () => {

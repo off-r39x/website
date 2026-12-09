@@ -235,15 +235,26 @@ describe("TC-API-003-208 orderListResponseSchema refuses what §31 does not show
       expect(parsesItem(item("CONFIRMED", { created_at })), String(created_at)).toBe(false);
   });
 
-  it("TC-API-003-208 a kind outside ENTRY / GOODS / KARAOKE (null included), a quantity of 0, a fraction or a string, and an empty or missing name are refused", () => {
+  it("TC-API-003-208 a kind outside ENTRY / GOODS / KARAOKE (null included), a quantity of 0, a fraction or a string, and a name that is not a string or is missing are refused", () => {
     for (const kind of ["TICKET", "entry", "", null, undefined])
       expect(parsesItem(item("CONFIRMED", { items: [line({ kind })] })), String(kind)).toBe(false);
     for (const quantity of [0, -1, 1.5, "2", null])
       expect(parsesItem(item("CONFIRMED", { items: [line({ quantity })] })), String(quantity)).toBe(
         false,
       );
-    for (const name of ["", null, 1])
+    for (const name of [null, 1])
       expect(parsesItem(item("CONFIRMED", { items: [line({ name })] })), String(name)).toBe(false);
+    const withoutName: Record<string, unknown> = line();
+    delete withoutName.name;
+    expect(parsesItem(item("CONFIRMED", { items: [withoutName] }))).toBe(false);
+  });
+
+  it("TC-API-003-208 a line whose name is the empty string is accepted and stays empty (SPEC-100 section 17 item_name_snapshot is text NOT NULL with no length rule; PR #151 review)", () => {
+    const parsed = orderListResponseSchema.safeParse(
+      page([item("CONFIRMED", { items: [line({ name: "" })] })]),
+    );
+    expect(parsed.success).toBe(true);
+    if (parsed.success) expect(parsed.data.items[0]?.items[0]?.name).toBe("");
   });
 
   it("TC-API-003-208 has_more must equal next_cursor !== null, and an empty next cursor is refused", () => {

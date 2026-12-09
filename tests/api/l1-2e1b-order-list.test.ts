@@ -335,13 +335,12 @@ describe("TC-API-003-207 failures of the store (SPEC-110 §51, DEV-API-003, REL-
     expect((await errorOf(unavailable)).code).toBe("DATABASE_TEMPORARY_FAILURE");
   });
 
-  it("TC-API-003-207 (g) a row that does not fit the response schema is 500 INTERNAL_ERROR and no data is sent: a null kind, a quantity 0, an empty name, a created_at without milliseconds, a fractional amount, an unknown Purpose", async () => {
+  it("TC-API-003-207 (g) a row that does not fit the response schema is 500 INTERNAL_ERROR and no data is sent: a null kind, a quantity 0, a created_at without milliseconds, a fractional amount, an unknown Purpose", async () => {
     const [line] = listRow().lines;
     if (!line) throw new Error("fixture");
     const bad: OwnerOrderListRowLike[] = [
       rowN(1, { lines: [{ ...line, kind: null as unknown as "ENTRY" }] }),
       rowN(1, { lines: [{ ...line, quantity: 0 }] }),
-      rowN(1, { lines: [{ ...line, name: "" }] }),
       rowN(1, { createdAt: "2026-12-01T01:02:03Z" }),
       rowN(1, { totalAmount: "75.5" }),
       rowN(1, { purpose: "TICKET_PURCHASE" as unknown as "ENTRY_TICKET_PURCHASE" }),
@@ -357,6 +356,23 @@ describe("TC-API-003-207 failures of the store (SPEC-110 §51, DEV-API-003, REL-
       // The whole page is refused: the valid row is not sent either.
       expect(text).not.toContain(ref(0x602));
     }
+  });
+
+  // PR #151 review (F-3, A-1; SPEC-100 §17 item_name_snapshot is text NOT NULL with no length rule): an empty name is a
+  // valid snapshot, so the page is a 200 and the line keeps name "" (no trim, replacement or omission).
+  it("TC-API-003-207 (g) a line whose name is the empty string is a 200 that lists both Orders and keeps name ''", async () => {
+    const [line] = listRow().lines;
+    if (!line) throw new Error("fixture");
+    const r = rigWithRows([own(rowN(2)), own(rowN(1, { lines: [{ ...line, name: "" }] }))]);
+    const res = await r.list();
+    expect(res.status).toBe(200);
+    const items = (await res.json()).data.items as {
+      order_ref: string;
+      items: unknown[];
+    }[];
+    expect(items.map((item) => item.order_ref)).toEqual([ref(0x602), ref(0x601)]);
+    expect(items[1]?.items[0]).toEqual({ kind: line.kind, name: "", quantity: line.quantity });
+    expect(r.store.listCalls).toHaveLength(1);
   });
 
   it("TC-API-003-207 (g) a store that asks for a next page with a last row whose sort key is not microseconds in UTC is 500 INTERNAL_ERROR (a producer defect), not a cursor of a wrong shape", async () => {
@@ -407,10 +423,77 @@ describe("TC-API-003-207 the selector is the verified Principal's Profile only, 
       });
       expect(res.status, method).toBe(405);
       expect((await res.json()).error.code, method).toBe("METHOD_NOT_ALLOWED");
-      const allow = (res.headers.get("Allow") ?? "").split(",").map((m) => m.trim());
-      expect(allow, method).toEqual(expect.arrayContaining(["GET", "HEAD"]));
+      expect(res.headers.get("Allow"), method).toBe("GET, HEAD");
     }
     expect(r.store.listCalls).toEqual([]);
     expect(r.store.calls).toEqual([]);
+  });
+
+  // PR #151 review (F-4, X-1; SPEC-110 §21, SEC-API-022, SEC-ABU-018): no state-changing Operation is registered on the
+  // list path, so a missing Origin does not turn the 405 into a 403 (SPEC-140 §29.2 covers state-changing requests).
+  // Stage 1 evaluates it like any unmatched request. A different Origin is still 403 (SEC-API-005).
+  it("TC-API-003-207 (i) with no Origin, POST, PUT, PATCH and DELETE on the list path are still 405 METHOD_NOT_ALLOWED with Allow: GET, HEAD (no state-changing Operation is on the path), evaluated by Stage 1 like an unmatched request, with no fail-closed event; a different Origin is 403", async () => {
+    const stage1Of = async (rig: ReturnType<typeof rigWithRows>, send: () => Promise<Response>) => {
+      const seen: string[] = [];
+      const evaluate = rig.trs.store.evaluate.bind(rig.trs.store);
+      rig.trs.store.evaluate = async (mode, rules, id) => {
+        seen.push(JSON.stringify({ mode, rules }));
+        return evaluate(mode, rules, id);
+      };
+      await send();
+      return seen;
+    };
+    const missingRig = rigWithRows([]);
+    const missing = await stage1Of(missingRig, () =>
+      missingRig.send("/api/v1/missing", { headers: bearer }),
+    );
+    expect(missing).toHaveLength(1);
+
+    const r = rigWithRows(threeRows());
+    for (const extra of [{}, { "Sec-Fetch-Site": "cross-site" }]) {
+      for (const method of ["POST", "PUT", "PATCH", "DELETE"]) {
+        const label = `${method} ${JSON.stringify(extra)}`;
+        const res = await r.send(LIST_PATH, {
+          method,
+          headers: { ...bearer, ...extra, "Content-Type": "application/json" },
+          ...(method === "DELETE" ? {} : { body: "{}" }),
+        });
+        expect(res.status, label).toBe(405);
+        const error = await errorOf(res);
+        expect(error.code, label).toBe("METHOD_NOT_ALLOWED");
+        expect(error.retryable, label).toBe(false);
+        expect(res.headers.get("Allow"), label).toBe("GET, HEAD");
+      }
+    }
+    expect(r.store.listCalls).toEqual([]);
+    expect(r.store.calls).toEqual([]);
+    expect(r.principalReads()).toBe(0);
+    expect(r.records.filter((l) => l.event_name === "security.fail_closed.triggered")).toEqual([]);
+
+    const listRig = rigWithRows(threeRows());
+    const listStage1 = await stage1Of(listRig, () =>
+      listRig.send(LIST_PATH, {
+        method: "POST",
+        headers: { ...bearer, "Content-Type": "application/json" },
+        body: "{}",
+      }),
+    );
+    expect(listStage1).toEqual(missing);
+
+    const evil = rigWithRows(threeRows());
+    const denied = await evil.send(LIST_PATH, {
+      method: "POST",
+      headers: {
+        ...bearer,
+        Origin: "https://evil.example.com",
+        "Content-Type": "application/json",
+      },
+      body: "{}",
+    });
+    expect(denied.status).toBe(403);
+    expect((await errorOf(denied)).code).toBe("AUTHORIZATION_DENIED");
+    expect(evil.store.listCalls).toEqual([]);
+    expect(evil.store.calls).toEqual([]);
+    expect(evil.principalReads()).toBe(0);
   });
 });

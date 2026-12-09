@@ -47,6 +47,9 @@
 // (TC-TST-OBS-001-001) takes 33 templates and the mounted route list (TC-DEV-API-002-002) gains the three entries. The rig
 // gives the app its list cursor key. These expectations changed by the specification (a new Operation), not by the
 // implementation; every other recorded value is untouched.
+// PR #151 review: SPEC-110 section 21, an unmatched path is 404 whatever the Origin; SPEC-140 section 29.2 applies to
+// state-changing requests only. So a POST to the webhook path (no Operation) with no Origin is 404 (TC-SEC-API-022-001),
+// not 403; a different Origin is still 403. This expectation changed by the specification, not by the implementation.
 import { describe, expect, expectTypeOf, it } from "vitest";
 import {
   type ApiEnvironment,
@@ -587,9 +590,23 @@ describe("TC-SEC-API-022-001 unknown paths and namespace roots (SEC-API-022, SPE
     });
   }
 
-  it("a POST to the webhook path is refused by the Origin check first (403) and is a 404 with the Web origin", async () => {
+  it("a POST to the webhook path, which has no Operation, is 404 with no Origin and with the Web origin, and 403 with a different Origin", async () => {
     const r = fullRig();
-    const refused = await r.send("/api/v1/webhooks/stripe", { method: "POST" });
+    const noOrigin = await r.send("/api/v1/webhooks/stripe", { method: "POST" });
+    expect(noOrigin.status).toBe(404);
+    expect(await noOrigin.json()).toEqual(
+      errorBody(
+        "RESOURCE_NOT_FOUND",
+        NOT_FOUND_MESSAGE,
+        noOrigin.headers.get("X-Request-Id") ?? "",
+        false,
+      ),
+    );
+    expect(noOrigin.headers.get("Allow")).toBeNull();
+    const refused = await r.send("/api/v1/webhooks/stripe", {
+      method: "POST",
+      headers: { Origin: "https://evil.example.test" },
+    });
     expect(refused.status).toBe(403);
     expect(await refused.json()).toEqual(
       errorBody(
