@@ -1,6 +1,7 @@
 import type { RouteRegistration } from "@off-r39x/security";
 import { describe, expect, it } from "vitest";
 import {
+  createRouteClassifier,
   createStateChangingPathMatcher,
   releaseRouteRegistry,
 } from "../../apps/api/src/api/routes.ts";
@@ -171,6 +172,29 @@ describe("TC-SEC-API-022-003 (b) (c) a path with no registration: 404 with no Or
     }
   });
 
+  it("TC-SEC-API-022-003 (b) the trailing-slash spelling of a state-changing path is no registered path: with no Origin it is 404 RESOURCE_NOT_FOUND with no Allow, reads neither the Principal source nor a purchase double and writes no fail-closed event", async () => {
+    const spellings: { method: string; path: string; purchaseStart: boolean }[] = [
+      { method: "PATCH", path: "/api/v1/self/profile/", purchaseStart: false },
+      { method: "POST", path: "/api/v1/self/profile/provision/", purchaseStart: false },
+      { method: "POST", path: "/api/v1/self/purchases/entry/", purchaseStart: true },
+      { method: "POST", path: "/api/v1/self/purchases/cart/", purchaseStart: true },
+    ];
+    for (const { method, path, purchaseStart } of spellings) {
+      const label = `${method} ${path}`;
+      const { rig, purchaseStart: double } = rigFor(purchaseStart);
+      const res = await send(rig, method, path);
+      expect(res.status, label).toBe(404);
+      expect((await errorOf(res)).code, label).toBe("RESOURCE_NOT_FOUND");
+      expect(res.headers.get("Allow"), label).toBeNull();
+      expect(rig.principalReads(), label).toBe(0);
+      expect(double.entryPurchases.calls, label).toEqual([]);
+      expect(double.cartPurchases.calls, label).toEqual([]);
+      expect(double.eligibility.calls, label).toEqual([]);
+      expect(double.checkout.calls, label).toEqual([]);
+      expect(failClosed(rig), label).toEqual([]);
+    }
+  });
+
   it("TC-SEC-API-022-003 (c) the same requests with Origin https://evil.example.com are 403 AUTHORIZATION_DENIED, read nothing and write exactly one request_origin event", async () => {
     for (const { label, path, purchaseStart } of unregistered) {
       const { rig } = rigFor(purchaseStart);
@@ -274,5 +298,36 @@ describe("TC-SEC-API-022-003 (e) the Origin check and the not-found handler agre
       // Both branches were exercised (the loop is not vacuous).
       expect(methodsOnReadPaths).toBeGreaterThan(30);
       expect(methodsOnWritePaths).toBeGreaterThan(0);
+    });
+});
+
+// F-2 of the PR #151 review: pins "every mounted state-changing handler is behind the Origin check" without going through
+// the registry (the route table of the mounted app itself), so a handler mounted without a registration cannot slip by.
+describe("TC-SEC-API-022-003 (f) every mounted state-changing route of the app is refused with no Origin (SEC-API-004, SEC-API-005, DEV-RLM-005)", () => {
+  for (const withPurchaseStart of [false, true])
+    it(`TC-SEC-API-022-003 (f) ${withPurchaseStart ? "with" : "without"} purchaseStart: each /api/v1 route of app.routes that is not GET, ALL, OPTIONS or API-PUR-ELG-001 is 403 with no Origin and never reads the Principal source`, async () => {
+      const classify = createRouteClassifier(
+        releaseRouteRegistry({ entryPurchase: withPurchaseStart, cartPurchase: withPurchaseStart }),
+      );
+      const routes = rigFor(withPurchaseStart).rig.app.routes.filter(
+        (route) =>
+          route.path.startsWith("/api/v1/") &&
+          !["GET", "ALL", "OPTIONS"].includes(route.method) &&
+          classify(route.method, concrete(route.path))?.operationId !== READ_ONLY_POST_OPERATION,
+      );
+      // Never vacuous: the profile PATCH and the provision POST are always mounted, the purchase routes with purchaseStart.
+      expect(routes.length).toBeGreaterThanOrEqual(withPurchaseStart ? 4 : 2);
+      for (const route of routes) {
+        const path = concrete(route.path);
+        const label = `${route.method} ${path}`;
+        const { rig, purchaseStart: double } = rigFor(withPurchaseStart);
+        const res = await send(rig, route.method, path);
+        expect(res.status, label).toBe(403);
+        expect((await errorOf(res)).code, label).toBe("AUTHORIZATION_DENIED");
+        expect(rig.principalReads(), label).toBe(0);
+        expect(double.entryPurchases.calls, label).toEqual([]);
+        expect(double.cartPurchases.calls, label).toEqual([]);
+        expect(double.checkout.calls, label).toEqual([]);
+      }
     });
 });
