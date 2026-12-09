@@ -1132,7 +1132,7 @@ Notificationが既に `SENT` の場合:
 - Hard bounce: bounce classification / allowlisted reasonを保存
 - Feedback loop: complaint eventを保存
 
-Notification Domain Stateは変更しない。Hard bounce・Feedback loopの後にZeptoMailが宛先を自動でsuppressするかは `OPEN-MAIL-7` で確認する。
+Notification Domain Stateは変更しない。Hard bounce・Feedback loopの後にZeptoMailが宛先を自動でsuppressするかは、ZeptoMailの「自動メール抑制」の設定による（2026-12-09時点で無効。有効にするかは `OPEN-MAIL-7` で決める）。本書はProvider側の自動抑制を前提にしない。
 
 Hard bounceのeventだけで、宛先のEmail addressが無効であると扱わない。受信側のpolicyによる拒否（送信IPのblock list等）も、ZeptoMailでは恒久的な不達（hard bounce）に分類される（2026-12-09のS-1・S-8で観測。`OPEN-MAIL-7`）。
 
@@ -2021,7 +2021,7 @@ SPEC-120 v3.0.0は、ZeptoMail（Zoho CPaaS名義の資料を含む）の公開�
 | `OPEN-MAIL-4` | Webhookのevent名とpayload（特にDelivered）、Webhookの `request_id` がSend Mail応答と同じ値か、`webhook_request_id` が再配信で同じか、`mailagent_key` の値と性質、再配信の有無と間隔（M-2） | S-5 | §24.1、§27、§28.1、§28.2 |
 | `OPEN-MAIL-5` | 署名入力の範囲、bodyのContent-Type、Authentication Keyの文字列からkeyのbyte列への変換、Authentication Keyを変えた直後に届く配信の署名（M-6） | S-6 | §28、`SPEC-140` §64、`SPEC-180` §29 |
 | `OPEN-MAIL-6` | Email Logs APIの認証（OAuthの取得方法とscope）、`client_reference` での一致条件、送信から記録が現れるまでの遅延、`status` の値の意味 | S-7 | §24.1、§28.3、§44、`SPEC-110` `API-ADM-REC-006`、`SPEC-150` §39、`SPEC-180` §31 |
-| `OPEN-MAIL-7` | bounce・complaintの実際の挙動、suppressionの自動登録。2026-12-09のS-1では、Outlook.com宛ての送信が201で受理された後、受信側がZeptoMail（JP）の送信IPをblock listで拒否し（`5.7.1`）、配送されなかった（ZeptoMailのlogでは「ポリシーのエラー」、理由 `ip-issues`）。ZeptoMailのlogはこの不達を「恒久的な不達」（hard bounce）に分類し、宛先は抑制リストに入らなかった（暫定）。suppressionの自動登録の設定の有無と有効・無効、Webhookのbounce eventのpayloadは未確認 | S-8、S-5 | §28.4 |
+| `OPEN-MAIL-7` | bounce・complaintの実際の挙動、suppressionの自動登録。2026-12-09のS-1では、Outlook.com宛ての送信が201で受理された後、受信側がZeptoMail（JP）の送信IPをblock listで拒否し（`5.7.1`）、配送されなかった（ZeptoMailのlogでは「ポリシーのエラー」、理由 `ip-issues`）。ZeptoMailのlogはこの不達を「恒久的な不達」（hard bounce）に分類し、宛先は抑制リストに入らなかった。ZeptoMailには「自動メール抑制」の設定があり、2026-12-09の登録直後のアカウントでは無効であった（既定値とみられる）。入らなかったのはこの設定が無効だったためである。この設定を有効にするかは未決定である。有効にした場合にpolicyによる不達も自動抑制の対象になるか、Webhookのbounce eventのpayloadは未確認 | S-8、S-5、運営 | §28.4 |
 | `OPEN-MAIL-8` | Agentの構成（Environment・用途ごとの数と名前）。2026-12-09時点では登録時の既定のAgentが1つだけあり、Environment・用途ごとのAgentは作られていない | 運営（M-4） | §24 `EML-RSD-003`、`SPEC-180` §31 |
 | `OPEN-MAIL-9` | Neon AuthのSMTPをZeptoMailのSMTPで送れるか（確認メール、Email OTP、Magic Link）。`development` のNeonはFree planであり、Free planで独自のSMTPを設定できるかを最初に確かめる。`staging` はNeonのprojectを作った後に確かめる | S-2 | §5、`SPEC-180` §18.1 |
 | `OPEN-MAIL-10` | 送信ドメインを `production` と `staging` で兼ねるか。2026-12-09時点で認証済みの送信ドメインは `staging` 用である | 運営 | §24.1 `EMAIL_FROM`、`SPEC-180` §31 |
