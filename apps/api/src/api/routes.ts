@@ -287,7 +287,7 @@ export function createStateChangingPathMatcher(
 ): (path: string) => boolean {
   const router = new TrieRouter<true>();
   for (const route of routes) {
-    if (route.method === "GET" || route.method === "HEAD") continue;
+    if (route.method === "GET") continue;
     if (route.operationId !== null && READ_ONLY_POST_OPERATIONS.has(route.operationId)) continue;
     router.add("ALL", route.path, true);
   }
