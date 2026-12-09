@@ -1328,7 +1328,7 @@ SPEC-160は少なくとも次のReliability semanticを観測可能にする。
 ### UCR-120-001（SPEC-120起票）
 
 - **Status:** `INCORPORATED`（`SPEC-150 v3.0.0`）
-- 対象: `SPEC-150`（§2、§4、§5、§7、§9、§11、§26、§28、Part XII §37〜§39、§42、§50、§58、§62、§65、Acceptance 26〜28、32、§68）
+- 対象: `SPEC-150`（§2、§3、§4、§5、§7、§9、§11、§26、§28、Part XIIの見出し、§37、§39、§42、§53、§58.1、§59、§63、§65、§66のAcceptance 26〜28・32、§68）
 - 内容: Email ProviderをResendからZeptoMailに変えた。ZeptoMailにはIdempotency Keyが無いため、Email Unknown Resultの「same-key probe」（同じkeyでの再要求）を、同じAttemptのProvider Correlation Keyによる照合（受信済みWebhookの適用確認と、使える場合のProvider Result Lookup）に置き換え、再送しない。時間割（最初4時間に8 probe、その後1時間ごとに18 probe、初回から22時間）は維持し、22時間で`BLOCKED` + `EMAIL_PROVIDER_RESULT_UNRESOLVED`とする。23時間safe cutoffは削除した。Webhookのdedupe keyを`webhook_request_id`にした。MAJORとした（既存の`REL-RTY-004`・`REL-EML-008〜010`の意味が変わり、既存実装の再解釈を要するため。`SPEC-000` §7.1）。
 - **残作業:** Provider Result Lookupの可否と、ZeptoMailのrate limit応答の形は `SPEC-120` §56 の `OPEN-MAIL-3`・`OPEN-MAIL-6` で確定する。実装はL3-1a・L3-1b・L3-2で行う。
 

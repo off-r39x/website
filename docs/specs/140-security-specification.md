@@ -1921,7 +1921,7 @@ QR keyring（`packages/security`）の実装計画で、§55 のAADのbyte列が
 `SPEC-120` が起票したEmail Providerの変更（ResendからZoho ZeptoMailへ。`UCR-120-001`、`SPEC-120` §61）のうち、本書が所有する部分を本改訂（v2.8.0）で反映した。現在の契約は本文を正とする。
 
 - **Status:** `INCORPORATED`（`SPEC-120 v3.0.0`、`SPEC-140 v2.8.0`）
-- **本書側反映:** §1、§2、§4、§5、§7、§8、§26、§33、§43、§44、Part XII（§62 `SEC-EML-005`、§64 `SEC-EML-012〜014`・`SEC-EML-019`、§65 `SEC-EML-016〜017`）、§68の表の説明列、§83、§86、§88、§90、§94、§98 項目6・7・10、§102。Send Mail tokenのreaderをEmail workerだけにした（Provider Result Lookupのcredentialは `SPEC-120` `OPEN-MAIL-6` で確定するまで定義しない）。Webhookの署名を `producer-signature`（HMAC-SHA256）にし、`ts` がMACに含まれないためdedupeを必須とし、`mailagent_key` の照合（`SEC-EML-019`）を加えた。Rate Limitのclass ID `resend_webhook` と値は変えない（歴史的な識別子と注記した）。版はMINORとした（`SPEC-000` §7.2。利用者の決定、2026-12-09）。
+- **本書側反映:** §1、§2、§3、§4、§5、§7、§7.1、§31、§33、§44、§45、Part XII（見出し、§62 `SEC-EML-005`、§64 `SEC-EML-012〜014`・`SEC-EML-019`、§65 `SEC-EML-016〜017`）、§68の表の説明列、§80、§84、§85、§86、§94、§98 項目6・7・10、§102。Send Mail tokenのreaderをEmail workerだけにした（Provider Result Lookupのcredentialは `SPEC-120` `OPEN-MAIL-6` で確定するまで定義しない）。Webhookの署名を `producer-signature`（HMAC-SHA256）にし、`ts` がMACに含まれないためdedupeを必須とし、`mailagent_key` の照合（`SEC-EML-019`）を加えた。Rate Limitのclass ID `resend_webhook` と値は変えない（歴史的な識別子と注記した）。版はMINORとした（`SPEC-000` §7.2。利用者の決定、2026-12-09）。
 - **残作業:** 署名の細部と鍵の入れ替えの挙動は `SPEC-120` `OPEN-MAIL-5` で確定する。実装はL3-1a・L3-2で行う。
 
 ---
