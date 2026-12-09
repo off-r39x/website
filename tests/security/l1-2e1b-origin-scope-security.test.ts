@@ -54,13 +54,12 @@ const matchesTemplate = (template: string, path: string) => {
 const registrationsOn = (registry: readonly RouteRegistration[], path: string) =>
   registry.filter((route) => matchesTemplate(route.path, path));
 const isStateChanging = (route: RouteRegistration) =>
-  route.method !== "GET" &&
-  route.method !== "HEAD" &&
-  route.operationId !== READ_ONLY_POST_OPERATION;
+  // HEAD is never a registered method (RouteRegistration["method"] has no HEAD); it is served by GET.
+  route.method !== "GET" && route.operationId !== READ_ONLY_POST_OPERATION;
 const expectStateChanging = (registry: readonly RouteRegistration[], path: string) =>
   registrationsOn(registry, path).some(isStateChanging);
 const allowOf = (registry: readonly RouteRegistration[], path: string) => {
-  const methods = new Set(registrationsOn(registry, path).map((route) => route.method));
+  const methods = new Set<string>(registrationsOn(registry, path).map((route) => route.method));
   if (methods.has("GET") && !path.startsWith("/auth/")) methods.add("HEAD");
   return [...methods].sort().join(", ");
 };
