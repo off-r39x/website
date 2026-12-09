@@ -9,7 +9,7 @@ const PRIVATE_NO_STORE_OPERATIONS: ReadonlySet<string> = new Set(["API-PUR-ELG-0
  * SPEC-110 §31 (UCR-110-019), SEC-AUTH-013, SEC-WEB-009: the owner Order reads are `no-store, private, max-age=0` and
  * carry `Pragma: no-cache`, whatever the status.
  */
-const ORDER_STATUS_OPERATIONS: ReadonlySet<string> = new Set(["API-ORD-003"]);
+const ORDER_STATUS_OPERATIONS: ReadonlySet<string> = new Set(["API-ORD-001", "API-ORD-003"]);
 
 // The early classification when it ran (a miss included), so the route is not matched again; otherwise looked up by
 // method and path, so it also holds for the responses produced before the rate limit stage (drain, Host mismatch).

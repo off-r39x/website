@@ -168,6 +168,12 @@ export const ROUTES: readonly RouteRegistration[] = Object.freeze([
   },
   {
     method: "GET",
+    path: "/api/v1/self/orders",
+    operationId: "API-ORD-001",
+    rateLimitClass: "self_read",
+  },
+  {
+    method: "GET",
     path: "/api/v1/self/orders/:order_ref",
     operationId: "API-ORD-003",
     rateLimitClass: "self_read",
