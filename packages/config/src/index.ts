@@ -170,6 +170,37 @@ export function parseSponsorImageOrigins(raw: string | undefined): readonly stri
   }
   return Object.freeze(origins);
 }
+// SPEC-180 §30.1: lower-case ASCII letters, digits and `-` in labels joined by `.`; no empty label, no trailing dot.
+const CANONICAL_HOST_NAME = /^[a-z0-9-]+(?:\.[a-z0-9-]+)*$/;
+// A name the WHATWG URL parser would read as an IPv4 address ("ends in a number": the last label is decimal digits or
+// 0x-hex), so 192.0.2.1, 127.1 and 0x7f.1 are all IP literals.
+const ENDS_IN_A_NUMBER = /(?:^|\.)(?:\d+|0x[0-9a-f]*)$/;
+function isCanonicalReceiptHost(value: unknown): value is string {
+  if (typeof value !== "string" || !CANONICAL_HOST_NAME.test(value)) return false;
+  if (ENDS_IN_A_NUMBER.test(value)) return false;
+  return !(value === "localhost" || value.endsWith(".localhost") || value.endsWith(".local"));
+}
+/**
+ * `STRIPE_RECEIPT_ALLOWED_HOSTS` (SPEC-180 §30.1, INF-PRV-004): a JSON array of canonical host names. Unset or empty is
+ * the empty set (no Receipt is shown). Any other invalid value throws, so the API does not start (no Ready); it is never
+ * echoed and never read as a smaller set. Duplicates are merged.
+ */
+export function parseStripeReceiptAllowedHosts(raw: string | undefined): readonly string[] {
+  if (raw === undefined || raw === "") return Object.freeze([]);
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new Error("Invalid STRIPE_RECEIPT_ALLOWED_HOSTS");
+  }
+  if (!Array.isArray(parsed)) throw new Error("Invalid STRIPE_RECEIPT_ALLOWED_HOSTS");
+  const hosts: string[] = [];
+  for (const element of parsed as unknown[]) {
+    if (!isCanonicalReceiptHost(element)) throw new Error("Invalid STRIPE_RECEIPT_ALLOWED_HOSTS");
+    if (!hosts.includes(element)) hosts.push(element);
+  }
+  return Object.freeze(hosts);
+}
 /** INF-SEC-003: only the API service reads the rate limit Secrets. */
 const rateLimitSecrets = ["RATE_LIMIT_REDIS_URL", "RATE_LIMIT_HMAC_KEY"];
 /** INF-SEC-003 / SPEC-180 §26: only the API service reads the list cursor key (INF-SEC-007). */
@@ -353,6 +384,8 @@ function parse(service: Service, env: Readonly<Record<string, string | undefined
     }),
     rateLimit,
     sponsorImageOrigins: parseSponsorImageOrigins(env.SPONSOR_IMAGE_ALLOWED_ORIGINS),
+    // INF-PRV-004: API only; an invalid value makes parseServerConfig throw (startup failure, no Ready).
+    stripeReceiptAllowedHosts: parseStripeReceiptAllowedHosts(env.STRIPE_RECEIPT_ALLOWED_HOSTS),
     listCursor: Object.freeze({
       hmacKey: () => listCursorKey.slice(),
       hmacKeyVersion: listCursorVersion,
