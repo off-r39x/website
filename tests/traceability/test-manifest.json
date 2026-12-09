@@ -42637,6 +42637,93 @@
       ],
       "sensitivity_class": "synthetic",
       "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-SEC-010-008",
+      "level": "Security",
+      "suite": "security",
+      "upstream_rule_ids": [
+        "OBS-SEC-010",
+        "OBS-SEC-011",
+        "OBS-SEC-012",
+        "OBS-WHK-001",
+        "OBS-PAY-002",
+        "SPEC-160-22.2",
+        "SPEC-160-17",
+        "SEC-PAY-005",
+        "SEC-PAY-006",
+        "SEC-PAY-007",
+        "SEC-PAY-012",
+        "TST-OBS-001",
+        "SPEC-160-59-73"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [
+        "API-WHK-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "createStripeWebhookVerifier(sk_test_synthetic, whsec_synthetic, test) with a recording logger that goes through the real createLogger and refuses a fail-closed event without control_category or operation_id; signatures computed with HMAC-SHA256 over a synthetic raw body; refusals are called inside withLogCorrelation with API-WHK-001 and a synthetic execution",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "A signature of another secret, a malformed header, a header without v1, a missing signature and a signature older than the 300 second tolerance each return null and write exactly one security.fail_closed.triggered with control_category webhook_signature, the calling operation_id, operation_execution_id and request_id, WARN, REJECTED, SECURITY_FAILURE, WEBHOOK_SIGNATURE_INVALID, provider STRIPE and is_retry false",
+        "A correctly signed event of the other livemode returns null and writes ERROR, REJECTED, SECURITY_FAILURE, STRIPE_MODE_MISMATCH with the same correlation; 25 repetitions write 25 records (no aggregation)",
+        "A verified event returns the same object as before and writes nothing",
+        "No record carries provider_event_ref, actor_ref or target_ref; no record holds the signature, either secret, the raw body, the event id or the event type"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "security.fail_closed.triggered"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-SEC-010-009",
+      "level": "Security",
+      "suite": "security",
+      "upstream_rule_ids": [
+        "OBS-GEN-003",
+        "OBS-SEC-011",
+        "OBS-GEN-002",
+        "SEC-PAY-005",
+        "SEC-PAY-006",
+        "SEC-PAY-007",
+        "SPEC-160-59-62",
+        "SPEC-160-59-73"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [
+        "API-WHK-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "createStripeWebhookVerifier(sk_test_synthetic, whsec_synthetic, test) with a recording logger that goes through the real createLogger and refuses a fail-closed event without control_category or operation_id; signatures computed with HMAC-SHA256 over a synthetic raw body; refusals are called inside withLogCorrelation with API-WHK-001 and a synthetic execution",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "Outside every correlation, and with a request_id but no operation, every refusal returns null and the logger is not called",
+        "With a logger that throws after validation and with a logger that always throws Invalid log record, every refusal returns null and a verified event returns the same object, and verify never throws",
+        "No fail-closed event without control_category or operation_id reaches a logger in any of these cases",
+        "The verdict of every input equals the verdict of a verifier without a logger"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "security.fail_closed.triggered"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
     }
   ]
 }
