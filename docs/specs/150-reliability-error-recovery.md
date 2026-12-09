@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-150
 title: Reliability, Error and Recovery
-version: 2.7.0
+version: 3.0.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -51,7 +51,7 @@ related_specs:
 - Entry Ticket / Karaoke Ticket / QR token / Check-in
 - Karaoke Slot / Hold / Reservation
 - Goods Allocation / Inventory / Handoff
-- Notification Request / Email Delivery Job / Resend / Resend Webhook
+- Notification Request / Email Delivery Job / ZeptoMail / ZeptoMail Webhook
 - Administrator / Staff mutationのresponse loss / retry
 - scheduled reconciliation / consistency check
 - Consistency Review Caseの作成・再評価・解消判定
@@ -66,7 +66,7 @@ related_specs:
 - Karaoke時間・Hold・no-resale rule: `SPEC-090`
 - Database table / column / constraint: `SPEC-100`
 - HTTP endpoint / status / error envelope: `SPEC-110`
-- Notification Domain / Processing State / Resend idempotency contract: `SPEC-120`
+- Notification Domain / Processing State / ZeptoMail correlation contract: `SPEC-120`
 - Admin / Staff Page / UX contract: `SPEC-130`
 - Security Control / secret / replay tolerance / rate limit: `SPEC-140`
 - log schema / audit event schema / metric / alert / retention: `SPEC-160`
@@ -88,7 +88,7 @@ related_specs:
 | `SPEC-090` | 45分Hold、30分Payment Deadline接続、5分Safety Buffer、no resale、Check-in window |
 | `SPEC-100` | Physical state、constraint、`READ COMMITTED`、lock、`40001` / `40P01` / `55P03`、Review table |
 | `SPEC-110` | API error contract、idempotency、Webhook / Admin operation boundary |
-| `SPEC-120` | Notification / Email Job / Attempt、Resend 10秒deadline、120秒claim、23時間safe cutoff |
+| `SPEC-120` | Notification / Email Job / Attempt、ZeptoMail 10秒deadline、120秒claim、Unknown Resultの22時間照合期限、再送禁止 |
 | `SPEC-130` | Recovery UI、Consistency Review UI、Admin/Staff Handoff semantics、recovery command wiring |
 | `SPEC-140` | Security Fail Closed、300秒Webhook replay tolerance、QR key protection、rate limit |
 
@@ -109,7 +109,7 @@ related_specs:
 | Failure Domain | 他componentへ不整合を伝播させず隔離すべき障害単位 |
 | Business Cause | 同一Domain effectを最大1回へ収束させる業務上の原因 |
 | Transport Idempotency Key | HTTP mutation retryの相関key。Domain authorityではない |
-| Provider Idempotency Key | Stripe / Resendの同一Provider side effectを再送時に相関するkey |
+| Provider Idempotency Key | Stripeの同一Provider side effectを再送時に相関するkey。ZeptoMailには無く、Email AttemptはProvider Correlation Key（`SPEC-120` §25）で相関する |
 | Attempt | 同一Business Cause内で追跡される処理試行。上流がAttempt modelを持つ場合はその定義を使用する |
 | Result Unknown | side effect開始可能性があるが、成功 / 失敗を安全に断定できないprocessing result |
 | Reconciliation | Business DatabaseとProvider Authorityまたは関連Entityを再照合し、安全な既存結果へ収束させる処理 |
@@ -136,8 +136,8 @@ related_specs:
 | `REL-TQR-*` | Ticket / QR / Check-in |
 | `REL-KRK-*` | Karaoke Slot / Hold / Reservation |
 | `REL-GDS-*` | Goods / Inventory / Handoff |
-| `REL-EML-*` | Notification / Resend / Email worker |
-| `REL-WHK-*` | Stripe / Resend Webhook |
+| `REL-EML-*` | Notification / ZeptoMail / Email worker |
+| `REL-WHK-*` | Stripe / ZeptoMail Webhook |
 | `REL-REC-*` | Reconciliation / Consistency Review |
 | `REL-ADM-*` | Administrator / manual recovery |
 | `REL-SEC-*` | Security failure interaction |
@@ -172,13 +172,13 @@ Canonical failure domainは次とする。
 5. Business Database / pool
 6. Stripe API
 7. Stripe Webhook delivery
-8. Resend API
-9. Resend Webhook delivery
+8. ZeptoMail API
+9. ZeptoMail Webhook delivery
 10. Email worker / scheduled reconciliation worker
 11. QR cryptographic key / Secret configuration
 12. Administrator / Staff operational request
 
-**REL-GEN-006:** あるfailure domainの失敗を、別domainの成功として偽装してはならない。例としてResend failureをOrder failureへ、DB outageをsold outへ、Auth outageをauthorization denialへ変換しない。
+**REL-GEN-006:** あるfailure domainの失敗を、別domainの成功として偽装してはならない。例としてZeptoMail failureをOrder failureへ、DB outageをsold outへ、Auth outageをauthorization denialへ変換しない。
 
 ---
 
@@ -228,17 +228,17 @@ SECURITY_FAILURE
 | DB lock wait (`lock_timeout`、各ロック取得ごと) | 1秒 / ロック取得 | SQLSTATE `55P03`。1 transaction attempt内で複数のロックを順に取得する場合、待機の合計は1秒を超えうる。lock conflictとして§11の`55P03`行のpolicyでtransactionを再試行する |
 | normal Business DB transaction wall clock | 8秒 | rollback / unknown commit判定 |
 | Stripe API request | 10秒 | side-effect callは`UNKNOWN_RESULT`、read-only lookupはtemporary failure |
-| Resend Email API request | **10秒** (`SPEC-120`維持) | `UNKNOWN_RESULT` |
+| ZeptoMail Send Mail API request | **10秒** (`SPEC-120`維持) | `UNKNOWN_RESULT` |
 | Email Job Claim Lease | **120秒** (`SPEC-120`維持) | abandoned claim recovery |
 | generic reconciliation item processing | 15秒 | itemのみ延期 / Review判定 |
-| Stripe / Resend webhook handler soft budget | 6秒 | retryable処理を早期終了させる |
-| Stripe / Resend webhook handler hard deadline | 8秒 | response前に安全なreceipt更新を試行し、未完了は5xx |
+| Stripe / ZeptoMail webhook handler soft budget | 6秒 | retryable処理を早期終了させる |
+| Stripe / ZeptoMail webhook handler hard deadline | 8秒 | response前に安全なreceipt更新を試行し、未完了は5xx |
 | Admin manual recovery HTTP request | 15秒 | final result未確定ならpending / unknownを返し同期waitし続けない |
 | Rate limit store operation（1 requestの評価1回） | 250ms | 失敗として扱い `503 TEMPORARY_UNAVAILABLE`。Fail Closed。再試行しない（`REL-SEC-003`） |
 
-**REL-TMO-001:** Stripe Checkout Session lifetime / Payment Deadline 30分、Karaoke Hold 45分、Safety Buffer 5分、Resend 23時間safe cutoff、Webhook replay tolerance 300秒は上流値をそのまま使用する。
+**REL-TMO-001:** Stripe Checkout Session lifetime / Payment Deadline 30分、Karaoke Hold 45分、Safety Buffer 5分、Email Unknown Resultの22時間照合期限、Webhook replay tolerance 300秒は上流値をそのまま使用する。
 
-**REL-TMO-002:** DB transactionをStripe / Resend / Neon Auth remote call中にopenしたままにしない。
+**REL-TMO-002:** DB transactionをStripe / ZeptoMail / Neon Auth remote call中にopenしたままにしない。
 
 **REL-TMO-003:** timeout発生後にcommit成否またはProvider resultが不明なら`UNKNOWN_RESULT`へ分類し、「timeout = failure」と断定しない。
 
@@ -274,15 +274,15 @@ delay = random_uniform(0, cap_n)   # full jitter
 | Stripe read-only lookup | 250ms | 2 | 2s | full | 4 attempts | 15s | scheduled reconciliation |
 | Refund provider write, same-key | 1s | 2 | 5s | full | initial + 2 same-key attempts | 20s | stop provider writes; read-only reconcile |
 | Stripe verified webhook internal processing | 5s | 2 | 5m | full | 6 internal attempts | 30m | Review |
-| Resend 429 clearly not accepted | 30s | 2 | 10m | full | 8 new Delivery Attempts | 45m | `BLOCKED` / Admin retry |
-| Resend 5xx / timeout / connection reset | 30s | 2 | 30m | full, first phase | 8 same-key probes | 4h | long reconciliation phase |
-| Resend Unknown long phase | 1h | fixed | 1h | ±10% | 18 same-key probes | 22h from first call | `BLOCKED` before 23h cutoff |
+| ZeptoMail rate limit clearly not accepted | 30s | 2 | 10m | full | 8 new Delivery Attempts | 45m | `BLOCKED` / Admin retry |
+| ZeptoMail 5xx / timeout / connection reset | 30s | 2 | 30m | full, first phase | 8 reconciliation probes（再送しない） | 4h | long reconciliation phase |
+| ZeptoMail Unknown long phase | 1h | fixed | 1h | ±10% | 18 reconciliation probes（再送しない） | 22h from first call | `BLOCKED` + Review |
 | Notification recipient Auth lookup | 30s | 2 | 15m | full | 10 attempts | 2h | `BLOCKED` if still unavailable |
 | abandoned Email claim before provider call | 30s | 2 | 5m | full | 3 recoveries / 15m | 15m | `BLOCKED` + Review |
-| Resend webhook DB failure internal retry | 5s | 2 | 5m | full | 6 | 30m | Review |
+| ZeptoMail webhook DB failure internal retry | 5s | 2 | 5m | full | 6 | 30m | Review |
 | reconciliation item transient DB/provider read | 30s | 2 | 10m | full | 6 | 1h | manual/review |
 
-**REL-RTY-004:** Resend `5xx` / timeoutは上流どおり`UNKNOWN_RESULT`であり、新Attempt / 新Provider keyへ進まない。表の「same-key probe」は同じDelivery Attempt / keyを使用する。
+**REL-RTY-004:** ZeptoMail `5xx` / timeoutは上流どおり`UNKNOWN_RESULT`であり、新Attempt / 新Provider Correlation Keyへ進まず、Send Mail APIを再度呼ばない。表の「reconciliation probe」は同じDelivery AttemptのProvider Correlation Keyで照合を1回行うことであり（`REL-EML-009`）、送信ではない。
 
 **REL-RTY-005:** Refundが`UNKNOWN_RESULT`になった後、write retry budgetを使い切ったら同一Refundを再作成せず、Stripeのread-only authority lookupとWebhookだけで照合する。
 
@@ -507,11 +507,11 @@ Authority照合結果:
 
 ## 26. Common Webhook Rules
 
-Stripe / Resend共通:
+Stripe / ZeptoMail共通:
 
 **REL-WHK-001:** raw-body signature verification失敗はretryable Business failureではなく`SECURITY_FAILURE`である。Business Receipt / Domain stateを変更しない。
 
-**REL-WHK-002:** verified Event ID / `svix-id`でdedupeする。duplicate deliveryは既存processed resultへ収束する。
+**REL-WHK-002:** verified Event ID（Stripe）/ `webhook_request_id`（ZeptoMail）でdedupeする。duplicate deliveryは既存processed resultへ収束する。
 
 **REL-WHK-003:** handler DB temporary failureでverified receiptを安全にpersistできない場合は5xxを返しProvider retryを許容する。Provider retry回数を外部事実として仮定しない。
 
@@ -529,11 +529,11 @@ Stripe / Resend共通:
 
 **REL-WHK-007:** amount / currency mismatch、unresolved Payment Binding、terminal Orderとpaid resultの矛盾はblind retryではなくConsistency Reviewへ送る。
 
-## 28. Resend Webhook Internal Retry
+## 28. ZeptoMail Webhook Internal Retry
 
-**REL-WHK-008:** Resend Webhook DB temporary failureは同じ`svix-id` receiptへ収束し、5秒 initial、×2、cap5分、6 attempts、30分maxでinternal retryする。
+**REL-WHK-008:** ZeptoMail Webhook DB temporary failureは同じ`webhook_request_id` receiptへ収束し、5秒 initial、×2、cap5分、6 attempts、30分maxでinternal retryする。
 
-**REL-WHK-009:** unmatched provider email ID / attempt correlationは10分ごとに最大6回、1時間まで再照合し、解決しなければCaseを作る。source Business Transactionは変更しない。
+**REL-WHK-009:** unmatched Provider Correlation Key / attempt correlationは10分ごとに最大6回、1時間まで再照合し、解決しなければCaseを作る。source Business Transactionは変更しない。
 
 ---
 
@@ -623,7 +623,7 @@ Stripe / Resend共通:
 
 ---
 
-# Part XII — Notification / Resend Reliability
+# Part XII — Notification / ZeptoMail Reliability
 
 ## 37. Worker Cadence / Claim
 
@@ -633,7 +633,7 @@ Email workerのlogical poll cadenceを**15秒**とする。scheduler製品は`SP
 
 **REL-EML-002:** Claim Leaseは上流どおり120秒。Claim expiry sweeperは30秒cadenceとする。
 
-**REL-EML-003:** `CLAIMED` expiry時、`provider_called_at IS NULL`なら`READY`へ戻す。`provider_called_at IS NOT NULL`かつAcceptance未確定なら`UNKNOWN_RESULT`へ戻しsame Attempt / same keyだけを許可する。
+**REL-EML-003:** `CLAIMED` expiry時、`provider_called_at IS NULL`なら`READY`へ戻す。`provider_called_at IS NOT NULL`かつAcceptance未確定なら`UNKNOWN_RESULT`へ戻し、`SPEC-120` §28.3 の照合だけを許可する（再送しない）。
 
 ## 38. Recipient Resolution / Rendering
 
@@ -643,15 +643,15 @@ Email workerのlogical poll cadenceを**15秒**とする。scheduler製品は`SP
 
 **REL-EML-006:** rendering failureは`BLOCKED` + Consistency Review。空文字や架空値で送信しない。
 
-## 39. Resend Provider Retry
+## 39. ZeptoMail Provider Retry
 
-**REL-EML-007:** Resend 429が「未受理」と明確な場合だけ新Delivery Attempt / new provider keyを作ってよい。30秒 initial、×2、cap10分、8 attempts / 45分を上限とする。
+**REL-EML-007:** ZeptoMailのrate limit応答が「未受理」と明確な場合だけ新Delivery Attempt / 新Provider Correlation Keyを作ってよい（応答の形は `SPEC-120` `OPEN-MAIL-3`）。30秒 initial、×2、cap10分、8 attempts / 45分を上限とする。
 
-**REL-EML-008:** timeout / reset / 5xx / concurrent-idempotent 409は`UNKNOWN_RESULT`であり、same Delivery Attempt / same Provider Idempotency Keyを使用する。
+**REL-EML-008:** timeout / reset / 5xx、および `SPEC-120` §26 で対応が確定していない応答は`UNKNOWN_RESULT`であり、Send Mail APIを再度呼ばず、same Delivery AttemptのProvider Correlation Keyで照合する。
 
-**REL-EML-009:** Unknown Result same-key recoveryは、最初4時間は30秒 exponential cap30分、最大8 probe、その後は1時間fixed ±10% jitterで最大18 probe、初回provider callから22時間までとする。
+**REL-EML-009:** Unknown Resultの照合は、最初4時間は30秒 exponential cap30分、最大8 probe、その後は1時間fixed ±10% jitterで最大18 probe、初回provider callから22時間までとする。各probeは、受信済みの署名検証済みWebhook receiptの適用を確かめ、Provider Result Lookupが使える場合（`SPEC-120` §28.3、`OPEN-MAIL-6`）はそれを1回行う。Lookupで見つからないことを未送信の証拠にしない。
 
-**REL-EML-010:** 22時間で未解決なら自動probeを停止し`BLOCKED` + `EMAIL_PROVIDER_RESULT_UNRESOLVED` Caseとする。上流23時間safe cutoffを超えてnew keyを作らない。
+**REL-EML-010:** 22時間で未解決なら自動probeを停止し`BLOCKED` + `EMAIL_PROVIDER_RESULT_UNRESOLVED` Caseとする。新Attempt / 新Provider Correlation Keyを作らず、再送しない（`SPEC-120` §25.1）。
 
 **REL-EML-011:** `SENT`をblind resendしない。Provider delivery failure / bounceは`SENT`を`FAILED_RETRYABLE`へ戻さない。
 
@@ -696,9 +696,9 @@ Email workerのlogical poll cadenceを**15秒**とする。scheduler製品は`SP
 | Goods Allocation / counter | 10分cadence | terminal HELD releaseだけ | aggregate mismatchはCase |
 | Goods Handoff consistency | 10分cadence | already completed convergenceのみ | impossible stateはCase |
 | Missing Notification Request | 5分cadence | deterministic補完 | context mismatch |
-| Email `UNKNOWN_RESULT` | 15秒worker eligibility + §39 | same-key reconcile | 22h unresolved |
+| Email `UNKNOWN_RESULT` | 15秒worker eligibility + §39 | webhook / Provider Result Lookupで照合（再送しない） | 22h unresolved |
 | Expired Email claim | 30秒cadence | §37 recovery | repeated crash budget exhausted |
-| unmatched Resend webhook | 10分cadence | correlation foundならapply | 1h unresolved |
+| unmatched ZeptoMail webhook | 10分cadence | correlation foundならapply | 1h unresolved |
 | QR key-version migration incomplete | 10分cadence | decrypt+rewrap可能rowのみ | decrypt / digest mismatch |
 
 **REL-REC-004:** `CONFIRMED` Orderに必須Entitlementが欠落する状態は、本来atomic confirmation invariantに反するため、outside-transactionでEntitlementだけを自動生成して正常化しない。
@@ -919,9 +919,9 @@ Result reconciliation専用operationは `API-ADM-REC-005`（`SPEC-110 §48.5`）
 - **Canonical operation:** `API-ADM-REC-006`（`SPEC-110 §48.5`、`SPEC-120 §36.2` のstate / lock / provider / error contractを再利用）
 - **Trigger:** Job `UNKNOWN_RESULT`、22時間automatic probe exhausted
 - **Capability:** `recovery.review`; corrective reconciliation mutationは`recovery.exception.execute`
-- **Authority:** same Attempt / provider key、Resend provider message correlation、verified webhook receipt
+- **Authority:** same AttemptのProvider Correlation Key、Provider Result Lookup（`SPEC-120` §28.3）、verified webhook receipt
 - **Allowed:** same provider resultをlocal persistenceへ反映
-- **Forbidden:** new Provider key、recipient変更、blind resend、`SENT` overwrite
+- **Forbidden:** 新Provider Correlation Key、recipient変更、blind resend、`SENT` overwrite
 - **Success:** Acceptance確定→`SENT/CLOSED`、definitive non-acceptanceが安全に確認され上流が許せばretryable pathへ戻す
 - **Unknown:** `BLOCKED` + Case unresolved
 
@@ -1007,7 +1007,7 @@ rate limitのcontrol semanticsは `SPEC-140` Part XIII、storeのwiringは `SPEC
 
 **REL-SEC-005:** store障害が連続する場合、実装は最大2秒間、storeへ問い合わせず同じ `503 TEMPORARY_UNAVAILABLE` を返す短絡（circuit open）を使用してよい。短絡中もunlimited / process-local counterへ切り替えない。短絡の解除は、storeへの少数の試験呼び出しの成功で行う。
 
-**REL-SEC-006:** store障害中に確定済みBusiness Dataを削除・取消・巻き戻ししない（`SEC-ERR-004`）。Stripe / Resend webhookが `503` で拒否された場合の再送受信と、その後のreconciliationは既存の `REL-WHK-*` に従い、rate limit store障害を理由に新しいBusiness retryを追加しない。
+**REL-SEC-006:** store障害中に確定済みBusiness Dataを削除・取消・巻き戻ししない（`SEC-ERR-004`）。Stripe / ZeptoMail webhookが `503` で拒否された場合の再送受信と、その後のreconciliationは既存の `REL-WHK-*` に従い、rate limit store障害を理由に新しいBusiness retryを追加しない。
 
 **REL-SEC-007:** rate limit store障害は `SECURITY_FAILURE` として分類し、store回復後に元Operationを最初からcurrent authorizationで再評価する（`REL-SEC-001`）。
 
@@ -1022,13 +1022,13 @@ rate limitのcontrol semanticsは `SPEC-140` Part XIII、storeのwiringは `SPEC
 | Neon Auth | 公開情報read。既にBrowserへ表示済み非secret static UI | protected owner read / purchase / Admin / Staff mutation |
 | Business Database |静的公開asset / error page | Order / purchase / status authority / Check-in / Refund / Handoff / Admin mutation |
 | Stripe | existing confirmed Business Database read、Ticket display/check-inはDB/QR条件が成立する限り可 | new Checkout、payment-dependent cancel確定、new Refund |
-| Resend | Purchase / Reservation / Ticket / Refund本体は継続 | Email sendのみqueue / failed stateへ |
+| ZeptoMail | Purchase / Reservation / Ticket / Refund本体は継続 | Email sendのみqueue / failed stateへ |
 | QR key | QRを必要としないowner order/history read | QR display、QR scan、QR rotation / migration |
 | reconciliation worker | foreground safe operationは継続 | stuck自動修復。既存stateは保持しmanual reviewへ |
 
 **REL-GEN-009:** DB unavailable時、Browser / React SPA cacheを購入、Check-in、Refund、Role、InventoryのAuthorityにしない。
 
-**REL-GEN-010:** Resend障害を理由に確定済みBusiness Transactionをrollbackしない。
+**REL-GEN-010:** ZeptoMail障害を理由に確定済みBusiness Transactionをrollbackしない。
 
 ---
 
@@ -1112,7 +1112,7 @@ SPEC-160は少なくとも次のReliability semanticを観測可能にする。
 - Goods allocation / counter inconsistency
 - Notification missing generation repair
 - Email claim expiry / worker repeated crash
-- Resend Unknown Result same-key recovery / 22h cutoff
+- ZeptoMail Unknown Resultの照合（再送しない）/ 22h照合期限
 - Consistency Review created / resolved / stale / recurrence
 - manual recovery開始 /成功 /失敗
 - Security Fail Closedによるoperation停止
@@ -1151,7 +1151,7 @@ SPEC-160は少なくとも次のReliability semanticを観測可能にする。
 | `REL-KRK-*` | `FR-KRK-*`, `BR-KRK-*`, `KRK-*`, `API-ADM-KRK-*`, `DB-KRK-*` |
 | `REL-GDS-*` | `FR-GDS-*`,`FR-STF-*`,`FR-ADM-*`, `BR-GDS-*`, Goods API/DB rules |
 | `REL-EML-*` | `FR-EML-*`, `BR-NTF-*`, `EML-*`, `API-ADM-EML-*`, email support tables, `SEC-EML-*` |
-| `REL-WHK-*` | `PAY-WHK-*`, Resend webhook `EML-*`, `API-WHK-*`, `SEC-PAY-*`,`SEC-EML-*` |
+| `REL-WHK-*` | `PAY-WHK-*`, ZeptoMail webhook `EML-*`, `API-WHK-*`, `SEC-PAY-*`,`SEC-EML-*` |
 | `REL-REC-*` | `BR-ORD-010`, relevant `DI-030-*`, `DB-XFN-002〜004`, `API-REC-001`, `PG-ADM-022〜023`, `ADM-REC-*` |
 | `REL-ADM-*` | `AR-ROLE-014`, `PG-ADM-*`, `ADM-*`, `OPS-*`, existing explicit recovery endpoints |
 | `REL-SEC-*` | `SEC-ERR-004〜006`, `SEC-KEY-*`, `SEC-ABU-*`, `SEC-PAY-*`, `SEC-QR-*` |
@@ -1189,13 +1189,13 @@ SPEC-160は少なくとも次のReliability semanticを観測可能にする。
 23. Goods retryで在庫を二重減算 / 二重回復しない。
 24. Handoff response lossで2回目completionを作らない。
 25. Email worker cadence 15秒、claim lease 120秒、expiry sweep 30秒を実装する。
-26. Resend 429とUnknown Resultを別policyに分類する。
-27. Resend timeout / 5xxでnew provider keyを発行しない。
-28. Resend Unknown Resultを22時間でautomatic停止し、23時間cutoffを超えてblind resendしない。
+26. ZeptoMailのrate limit応答とUnknown Resultを別policyに分類する。
+27. ZeptoMail timeout / 5xxで新Provider Correlation Keyを発行せず、再送しない。
+28. ZeptoMail Unknown Resultを22時間でautomatic停止し、blind resendせずReviewへ送る。
 29. Notification retryで元Business Transactionを再実行しない。
 30. missing Notification Requestを5分cadenceでdeterministicに補完できる。
 31. `SENT` Notificationをblind resendしない。
-32. Stripe / Resend webhook signature invalidをretryable Business failureにしない。
+32. Stripe / ZeptoMail webhook signature invalidをretryable Business failureにしない。
 33. Security Fail ClosedをAvailability都合でskipしない。
 34. cached Administrator RoleをAuth / DB outage fallbackにしない。
 35. rate limiter failureをunlimitedへ切り替えない。
@@ -1325,6 +1325,13 @@ SPEC-160は少なくとも次のReliability semanticを観測可能にする。
 - 内容: Profile再select 0件時のConsistency Review起票とcommit後の409（`REL-AUTH-009`）、`dedupe_key` と `cause_discriminator`（epoch。`REL-REC-016`）、`API-ADM-REC-007` の収束条件（`REL-REC-017`）を定めた。Caseの対象列とCHECKは `SPEC-100` §43、API応答は `SPEC-110` §25 / §48.5 が正である。
 - **残作業:** 実装（Case表、`API-AUTH-003`、`API-ADM-REC-007`）は後続のPRで行う。Identityが残り再provisionされないCaseはresolveできず、`SPEC-160` `OBS-ALT-023/024` のaging alertの対象のままとなる（alertは本改訂で変更しない）。`auth_subject` がout-of-bandに変更（UPDATE）された場合、旧Profileの誤った結び付きは本Caseでは検出・追跡されない（その検出と追跡は本UCRの範囲外。詳細は `SPEC-100` §70）。
 
+### UCR-120-001（SPEC-120起票）
+
+- **Status:** `INCORPORATED`（`SPEC-150 v3.0.0`）
+- 対象: `SPEC-150`（§2、§4、§5、§7、§9、§11、§26、§28、Part XII §37〜§39、§42、§50、§58、§62、§65、Acceptance 26〜28、32、§68）
+- 内容: Email ProviderをResendからZeptoMailに変えた。ZeptoMailにはIdempotency Keyが無いため、Email Unknown Resultの「same-key probe」（同じkeyでの再要求）を、同じAttemptのProvider Correlation Keyによる照合（受信済みWebhookの適用確認と、使える場合のProvider Result Lookup）に置き換え、再送しない。時間割（最初4時間に8 probe、その後1時間ごとに18 probe、初回から22時間）は維持し、22時間で`BLOCKED` + `EMAIL_PROVIDER_RESULT_UNRESOLVED`とする。23時間safe cutoffは削除した。Webhookのdedupe keyを`webhook_request_id`にした。MAJORとした（既存の`REL-RTY-004`・`REL-EML-008〜010`の意味が変わり、既存実装の再解釈を要するため。`SPEC-000` §7.1）。
+- **残作業:** Provider Result Lookupの可否と、ZeptoMailのrate limit応答の形は `SPEC-120` §56 の `OPEN-MAIL-3`・`OPEN-MAIL-6` で確定する。実装はL3-1a・L3-1b・L3-2で行う。
+
 ---
 
 ## 68. 最終確認
@@ -1342,7 +1349,7 @@ SPEC-160は少なくとも次のReliability semanticを観測可能にする。
 - Ticket / Check-in / Handoff重複成立
 - Karaoke sold Slotの再販売
 - Notification retryによる元Business Transaction retry
-- Resend Unknown Resultでnew Provider key blind resend
+- ZeptoMail Unknown Resultでの再送（新Provider Correlation Keyを含む）
 - Security Fail Closedの弱化
 - `recovery.exception.execute`のgeneric bypass化
 - `UCR-130-005`の反映済み仮定（`DEFERRED_NONBLOCKING`、index先取りなし）

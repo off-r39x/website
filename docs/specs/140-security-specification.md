@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-140
 title: Security Specification
-version: 2.7.0
+version: 2.8.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -30,7 +30,7 @@ related_specs:
 
 ## 1. 目的
 
-本書は、**off r39'x in 大阪らへん2027** Webシステムの完成形におけるSecurity Architecture、Trust Boundary、Threat Model、Authentication / Session security、Authorization enforcement、Browser / React SPA security、Hono API security、CSRF / CORS、XSS / Content security、Security Header、Neon PostgreSQL access control、Secret / Key management、Stripe / Resend / Webhook security、Ticket / QR token protection、Administrator / Staff privileged operation security、Personal Data minimization、rate limit / abuse protection、error disclosure、environment separation、およびsecurity failure時のFail Closed behaviorを定義する。
+本書は、**off r39'x in 大阪らへん2027** Webシステムの完成形におけるSecurity Architecture、Trust Boundary、Threat Model、Authentication / Session security、Authorization enforcement、Browser / React SPA security、Hono API security、CSRF / CORS、XSS / Content security、Security Header、Neon PostgreSQL access control、Secret / Key management、Stripe / ZeptoMail / Webhook security、Ticket / QR token protection、Administrator / Staff privileged operation security、Personal Data minimization、rate limit / abuse protection、error disclosure、environment separation、およびsecurity failure時のFail Closed behaviorを定義する。
 
 本書は **Security Control / Security BoundaryのCanonical Owner** である。
 
@@ -70,7 +70,7 @@ Security Controlを理由として、Client申告RoleをAuthorityへ昇格させ
 - Stripe Checkout / Webhook / Refund security
 - QR Token HMAC / encryption / key version / rotation
 - scanner input security
-- Resend / Email / webhook security
+- ZeptoMail / Email / webhook security
 - Administrator / Staff privileged operation security
 - Personal Data minimization / masking / copy boundary
 - rate limit / enumeration / brute-force resistance
@@ -104,7 +104,7 @@ Security Controlを理由として、Client申告RoleをAuthorityへ昇格させ
 | `SPEC-080` | QR format、Token lifecycle、Check-in、single-use、rotation |
 | `SPEC-100` | `app` schema、DB physical columns、QR protected fields、constraint / transaction |
 | `SPEC-110` | `/api/v1`、namespace、Hono RPC、Zod、error、size limit、idempotency、server operation |
-| `SPEC-120` | Resend / Notification / recipient resolution / Email support persistence / webhook |
+| `SPEC-120` | ZeptoMail / Notification / recipient resolution / Email support persistence / webhook |
 | `SPEC-130` | `/admin/*`, `/staff/*`, high-risk action、Minimal Staff Data、Admin/Staff Handoff semantics、authoritative read/filter、recovery UI wiring |
 
 `SPEC-040`, `SPEC-050`, `SPEC-090` はUser Flow / general Page / Karaoke business detailの関連仕様である。本書は、それらのCanonical stateやPageを再定義しない。
@@ -133,7 +133,7 @@ Security Controlを理由として、Client申告RoleをAuthorityへ昇格させ
 | Trust Boundary | 一方の入力をAuthorityとして信頼する前に検証が必要となる境界 |
 | Browser-facing Boundary | BrowserとReact SPA間の境界 |
 | Business API Boundary | Browser内のReact SPA等のcallerとHono API間の境界。SPAをtrusted serverとみなさない |
-| Provider Webhook Boundary | Stripe / ResendからHono APIへ到達する署名付き外部入力境界 |
+| Provider Webhook Boundary | Stripe / ZeptoMailからHono APIへ到達する署名付き外部入力境界 |
 | Authorization Principal | `SPEC-060` のverified Auth Subject + Business Profile + current Role Assignment |
 | Security Fail Closed | Security条件を安全に評価できない場合、権限や成功を推測せずoperationを拒否すること |
 | Sensitive Data | Session token、Secret、raw QR token、recipient Email等、漏えい時にsecurity / privacy影響がある値 |
@@ -160,7 +160,7 @@ Security Controlを理由として、Client申告RoleをAuthorityへ昇格させ
 | `SEC-KEY-*` | Secret / cryptographic key management |
 | `SEC-PAY-*` | Stripe / Payment / Refund |
 | `SEC-QR-*` | Ticket / QR token protection |
-| `SEC-EML-*` | Resend / Email |
+| `SEC-EML-*` | ZeptoMail / Email |
 | `SEC-ADM-*` | Administrator / Staff privileged operation |
 | `SEC-PII-*` | Personal Data / masking / redaction |
 | `SEC-ABU-*` | Abuse / rate limit / enumeration |
@@ -210,10 +210,10 @@ Browser
 Browser / React SPA <-> Neon Auth
 Hono API <-> Neon Auth
 Hono API <-> Stripe
-Hono API / Email Worker <-> Resend
+Hono API / Email Worker <-> ZeptoMail
 
 Stripe -> HTTPS signed webhook -> Hono API
-Resend -> HTTPS signed webhook -> Hono API
+ZeptoMail -> HTTPS signed webhook -> Hono API
 ```
 
 ### 7.1 Boundary rules
@@ -222,7 +222,7 @@ Resend -> HTTPS signed webhook -> Hono API
 
 **SEC-TRU-004:** React SPAはBrowser内のpresentation layerであり、trusted server / BFF / 最終Authorization Authorityではない。Hono APIはprotected requestごとにPrincipalとCapability / Ownershipを再評価する。
 
-**SEC-TRU-005:** Stripe / ResendからのHTTP requestは、署名検証前はInternet上の任意requestと同じuntrusted inputとして扱う。
+**SEC-TRU-005:** Stripe / ZeptoMailからのHTTP requestは、署名検証前はInternet上の任意requestと同じuntrusted inputとして扱う。
 
 **SEC-TRU-006:** Business Database rowはSystem of Recordであるが、DB rowを取得できたこと自体はAuthorization successではない。
 
@@ -617,7 +617,7 @@ Public APIをBrowser direct readへ開放する必要がある場合も、Origin
 
 ## 31. Webhook CSRF boundary
 
-**SEC-API-009:** Stripe / Resend webhookはBrowser Session Cookieを使用しないためBrowser CSRF tokenを要求しない。代わりにProvider signature verificationを唯一のProvider authentication boundaryとする。
+**SEC-API-009:** Stripe / ZeptoMail webhookはBrowser Session Cookieを使用しないためBrowser CSRF tokenを要求しない。代わりにProvider signature verificationを唯一のProvider authentication boundaryとする。
 
 **SEC-API-010:** Webhook routeへCORS success headerを付ける必要はない。Browser Authorization Bearer tokenが存在してもsignature failureをoverrideしない。
 
@@ -642,7 +642,7 @@ Public APIをBrowser direct readへ開放する必要がある場合も、Origin
 | normal JSON | 64 KiB |
 | QR scan body | 4 KiB |
 | Stripe raw webhook | 1 MiB |
-| Resend raw webhook | 256 KiB |
+| ZeptoMail raw webhook | 256 KiB |
 
 **SEC-API-014:** body limitをJSON parse後だけで確認せず、stream / raw body受理段階で超過を停止する。
 
@@ -782,8 +782,9 @@ RLSを追加のdefense-in-depthとして将来採用してよいが、Hono API a
 | Database connection credential | S1 Critical | Hono runtime / migration principal別々 |
 | Stripe secret key | S1 Critical | Hono payment component only |
 | Stripe webhook signing secret | S1 Critical | Hono Stripe webhook verifier only |
-| Resend API key | S1 Critical | Email worker、および `API-ADM-REC-006` のsame-key server-to-server reconciliation lookupに限定したprotected Hono API runtime。両reader以外へ公開せず、Client / log / responseへ出さず、他API用途に使用しない |
-| Resend webhook signing secret | S1 Critical | Hono Resend webhook verifier only |
+| ZeptoMail Send Mail token | S1 Critical | Email worker only。Client / log / responseへ出さず、他API用途に使用しない |
+| ZeptoMail Webhook Authentication Key（current / previous） | S1 Critical | Hono ZeptoMail webhook verifier only |
+| ZeptoMail Provider Result Lookup credential | S1 Critical | `SPEC-120` `OPEN-MAIL-6` で確定するまで定義しない。確定した場合、readerはEmail worker、および `API-ADM-REC-006` のserver-to-server lookupを実行するprotected Hono API runtimeだけとする |
 | QR lookup HMAC key | S1 Critical | Hono QR component only |
 | QR AEAD encryption key | S1 Critical | Hono QR display / rotation component only |
 | Application signing/encryption key | S1 Critical | その用途のserver component only |
@@ -807,7 +808,7 @@ RLSを追加のdefense-in-depthとして将来採用してよいが、Hono API a
 - Neon project / server credential
 - Database runtime credential
 - Stripe secret / webhook secret
-- Resend API / webhook secret
+- ZeptoMail Send Mail token / Webhook Authentication Key
 - QR HMAC / AEAD keys
 - application signing keys
 - Rate limit store credential / Rate limit counter HMAC key
@@ -1064,7 +1065,7 @@ Routine rotation sequenceは次とする。
 
 ---
 
-# Part XII — Resend / Email Security
+# Part XII — ZeptoMail / Email Security
 
 ## 61. Recipient authority
 
@@ -1076,9 +1077,9 @@ Routine rotation sequenceは次とする。
 
 **SEC-EML-004:** `CURRENT_VERIFIED` recipient refreshはAdministrator recovery operationでのみ実行し、current Neon Auth verified Emailを再解決してsnapshot revisionを更新する。`UNKNOWN_RESULT`中は変更しない。
 
-## 62. Resend API / header security
+## 62. ZeptoMail API / header security
 
-**SEC-EML-005:** `RESEND_API_KEY`, `EMAIL_FROM`, `EMAIL_REPLY_TO`はserver configurationからのみ取得し、Client inputを使用しない。`RESEND_API_KEY`のauthorized readerはEmail worker、および `API-ADM-REC-006` のsame-key server-to-server reconciliation lookupを実行するprotected Hono API runtimeだけである。同keyをClient bundle / log / responseへ返さず、`API-ADM-REC-006` 以外のAPI operationから使用せず、新しいworkerやAPI-to-worker同期経路を追加しない。
+**SEC-EML-005:** `ZEPTOMAIL_SEND_MAIL_TOKEN`, `EMAIL_FROM`, `EMAIL_REPLY_TO`はserver configurationからのみ取得し、Client inputを使用しない。`ZEPTOMAIL_SEND_MAIL_TOKEN`のauthorized readerはEmail workerだけである。Provider Result Lookupのcredential（`SPEC-120` `OPEN-MAIL-6`）を定義する場合、そのreaderはEmail worker、および `API-ADM-REC-006` のserver-to-server lookupを実行するprotected Hono API runtimeだけとする。これらをClient bundle / log / responseへ返さず、`API-ADM-REC-006` 以外のAPI operationから使用せず、新しいworkerやAPI-to-worker同期経路を追加しない。open / click trackingを有効にしない（`SPEC-120` `EML-RSD-004`）。
 
 **SEC-EML-006:** recipient address、From、Reply-To、subjectにCR / LFを含む入力をrejectし、header injectionを防止する。
 
@@ -1094,31 +1095,33 @@ Routine rotation sequenceは次とする。
 
 **SEC-EML-011:** CTA pathは `SPEC-120` のallowlisted existing Mypage routeだけを使用し、arbitrary redirect URLをTemplate contextへ持たせない。
 
-## 64. Resend Webhook
+## 64. ZeptoMail Webhook
 
-`POST /api/v1/webhooks/resend` は `SPEC-120` を維持する。
+`POST /api/v1/webhooks/zeptomail` は `SPEC-120` を維持する。
 
-**SEC-EML-012:** max 256 KiB raw bodyをJSON reserialization前にResend/Svix official verifier相当で検証する。
+**SEC-EML-012:** max 256 KiB raw body（受信した未加工のbyte列）をparse / reserialization前に、`SPEC-120` §28 の手順でHMAC-SHA256（keyはAgentのAuthentication Key）により検証する。比較は定数時間で行う。current keyで一致しない場合だけprevious key（設定されている場合）で検証する。previous keyの併用は最大24時間とし（§46.1、`SPEC-180` §29）、key漏えい時は併用せずold keyを即時revokeする。
 
-Required signed headers:
+Required signed header:
 
 ```text
-svix-id
-svix-timestamp
-svix-signature
+producer-signature
 ```
 
-**SEC-EML-013:** webhook timestamp toleranceは **300秒** とし、tolerance外のcaptured requestをreplayとしてrejectする。
+**SEC-EML-013:** webhook timestamp（`producer-signature` の `ts`）toleranceは **300秒** とし、tolerance外のcaptured requestをreplayとしてrejectする。ZeptoMailの署名は `ts` をMACの入力に含まない（公開資料のsample。`SPEC-120` `OPEN-MAIL-5`）ため、timestampの検査だけでreplayを防げるとみなさず、`SEC-EML-014` のdedupeを必須とする。
 
-**SEC-EML-014:** verified `svix-id`を`provider_event_key UNIQUE`でdedupeし、duplicate delivery eventを重複処理しない。
+**SEC-EML-014:** verified `webhook_request_id`を`provider_event_key UNIQUE`でdedupeし、duplicate delivery eventを重複処理しない。
+
+**SEC-EML-019:** 署名検証済みpayloadの `mailagent_key` が業務通知用Agent（`EXPECTED_ZEPTOMAIL_MAILAGENT_KEY`）と一致しないeventを、Notification / Attemptへ適用しない（`SPEC-120` `EML-WHK-002`）。別Environment・別用途のAgentのeventを取り込まないためである。
+
+Rate Limitのclass ID `resend_webhook`（§68）は歴史的な識別子であり、Provider名の意味を持たない。ZeptoMail Webhookに適用する（`UCR-120-001`。class IDと値は変えない）。
 
 **SEC-EML-015:** invalid signatureはNotification / Attempt / source Business stateを変更しない。
 
 ## 65. Provider result unknown
 
-**SEC-EML-016:** `UNKNOWN_RESULT` は成功でも失敗でもない。別Provider Idempotency Keyでblind resendしない。
+**SEC-EML-016:** `UNKNOWN_RESULT` は成功でも失敗でもない。同じProvider Correlation Keyでも新しいkeyでもblind resendしない（`SPEC-120` `EML-IDM-002`）。
 
-**SEC-EML-017:** Unknown Result recoveryは `SPEC-120` のsame Attempt / same Provider Idempotency Key / 23時間safe cutoffを変更しない。
+**SEC-EML-017:** Unknown Result recoveryは `SPEC-120` の「Send Mail APIを再度呼ばず照合だけで確定する」規則と22時間の照合期限（§25.1）を変更しない。
 
 **SEC-EML-018:** Notification retry / cancelからOrder、Ticket、Reservation、Goods、Refundの元Business Transactionを再実行しない。
 
@@ -1212,7 +1215,7 @@ health endpointをrate limitの対象外にする条件として、これらがr
 | Role Assignment | `role_assignment` | per-admin-subject | 3 | 10 | per target profile 5/10min |
 | Refund / QR rotation / Notification recovery | `high_risk_recovery` | per-admin-subject | 2 | 6 | per target resource 2/min and 10/hour |
 | Stripe webhook | `stripe_webhook` | per trusted-derived source IP | 100 | 300 | global 3,000/min |
-| Resend webhook | `resend_webhook` | per trusted-derived source IP | 100 | 300 | global 3,000/min |
+| ZeptoMail webhook | `resend_webhook` | per trusted-derived source IP | 100 | 300 | global 3,000/min |
 | Authentication-failure guard（来場者向け） | `auth_failure_guard_attendee` | per-IP、token検証失敗のみ | 20 | 50 | なし（§68.1） |
 | Authentication-failure guard（運営向け） | `auth_failure_guard_operator` | per-IP、token検証失敗のみ | 20 | 50 | なし（§68.1） |
 
@@ -1440,7 +1443,7 @@ Client response / operational logへ次を含めてはならない。
 - access / refresh token
 - Session Cookie value
 - CSRF token
-- Stripe / Resend / Neon / DB Secret
+- Stripe / ZeptoMail / Neon / DB Secret
 - raw QR payload
 - `protected_token_material`
 - QR HMAC key / digest input
@@ -1505,8 +1508,8 @@ Client response / operational logへ次を含めてはならない。
 | DB unavailable | `503 DATABASE_TEMPORARY_FAILURE` | Provider side effectをblind start |
 | Stripe unavailable | existing Order保持 / temporary failure | paid / failedと断定 |
 | Stripe result unknown | Review / pending | duplicate Checkout / Refund |
-| Resend unavailable | Notification failure only | source Business rollback |
-| Resend result unknown | `UNKNOWN_RESULT` | new provider key blind resend |
+| ZeptoMail unavailable | Notification failure only | source Business rollback |
+| ZeptoMail result unknown | `UNKNOWN_RESULT` | 再送（同じ・新しいProvider Correlation Key） |
 | QR key unavailable | QR display / scan fail closed | plaintext DB fallback / new token自動発行 |
 | Webhook signature invalid | `400` | receipt / Business state mutation |
 | CORS / CSRF failure | `403` | Hono mutation forward |
@@ -1529,7 +1532,7 @@ Production startup / readinessで最低限次を検証する。
 - access token lifetime policyが900秒以下
 - DB TLS required configuration
 - Stripe Secret / webhook secret存在
-- Resend API / webhook secret存在
+- ZeptoMail Send Mail token / Webhook Authentication Key存在
 - current QR key versionとHMAC / AEAD key両方存在
 - duplicate QR key versionなし
 - rate limitがpositiveかつ§68上限以下（`SEC-ABU-010`。全Class IDの値が揃っていること）
@@ -1546,7 +1549,7 @@ Production startup / readinessで最低限次を検証する。
 
 ## 86. Outbound network allowlist
 
-**SEC-DEP-001:** Server-side outbound requestはNeon Auth、Stripe、Resend等、既存Architectureで必要なconfigured Provider endpointに限定する。Client-supplied URLをserver fetchしない。
+**SEC-DEP-001:** Server-side outbound requestはNeon Auth、Stripe、ZeptoMail等、既存Architectureで必要なconfigured Provider endpointに限定する。Client-supplied URLをserver fetchしない。
 
 **SEC-DEP-002:** HTTPS certificate verificationを無効にする`rejectUnauthorized=false`相当をProductionで使用しない。
 
@@ -1655,7 +1658,7 @@ Production startup / readinessで最低限次を検証する。
 2. `frame-ancestors 'none'` + `X-Frame-Options: DENY`でAdmin / Staff clickjackingを防ぐ。
 3. Cookieを使う認証中継はProvider CSRF / state + exact Origin、業務mutationはCookie認証なしのBearer JWT + exact Originを要求する。
 4. Hono protected APIにwildcard credentialed CORSがない。
-5. normal JSON / QR / Stripe / Resend webhook body size limitが適用される。
+5. normal JSON / QR / Stripe / ZeptoMail webhook body size limitが適用される。
 6. all path/query/bodyにRuntime Validationが存在する。
 7. mass assignmentでServer-owned fieldを更新できない。
 8. raw SQL value / identifier injection pathがない。
@@ -1701,10 +1704,11 @@ Production startup / readinessで最低限次を検証する。
 3. Adminにfull recipient Emailを通常表示しない。
 4. Email linkにSecret / raw QR / auth tokenを含めない。
 5. Template contextがZod + escaped renderingを通る。
-6. Resend webhook raw body signature + 300秒timestamp toleranceを検証する。
-7. verified `svix-id`をdedupeする。
+6. ZeptoMail webhook raw body signature + 300秒timestamp toleranceを検証する。
+7. verified `webhook_request_id`をdedupeする。
 8. `UNKNOWN_RESULT`をblind resendしない。
 9. Email failureでBusiness TransactionをRollbackしない。
+10. 業務通知用Agent以外の `mailagent_key` のWebhook eventをNotification / Attemptへ適用しない（`SEC-EML-019`）。
 
 ## 99. Admin / Staff / Privacy acceptance
 
@@ -1912,6 +1916,14 @@ QR keyring（`packages/security`）の実装計画で、§55 のAADのbyte列が
 - **本書側反映:** §52 `SEC-PAY-017` に照合の手順（解析前の文字の検査、base URLなしの解析、port、hostの完全一致、空集合の扱い）と `SPEC-180` への参照を加えた。既定の `:443` 以外の明示portと、空白・`\` を含む文字列を不一致とする点で、改訂前より許可の範囲が狭い（`:443` の明示は許可する。Pull Request #148 のレビューを受けて、手順と本記録の記述を揃えた）。§96 項目8。`SEC-PAY-018` は変更しない。
 - **残作業:** 実装は `SPEC-180` `UCR-180-008` の残作業のとおり。
 
+### 101.10 UCR-120-001 — INCORPORATED
+
+`SPEC-120` が起票したEmail Providerの変更（ResendからZoho ZeptoMailへ。`UCR-120-001`、`SPEC-120` §61）のうち、本書が所有する部分を本改訂（v2.8.0）で反映した。現在の契約は本文を正とする。
+
+- **Status:** `INCORPORATED`（`SPEC-120 v3.0.0`、`SPEC-140 v2.8.0`）
+- **本書側反映:** §1、§2、§4、§5、§7、§8、§26、§33、§43、§44、Part XII（§62 `SEC-EML-005`、§64 `SEC-EML-012〜014`・`SEC-EML-019`、§65 `SEC-EML-016〜017`）、§68の表の説明列、§83、§86、§88、§90、§94、§98 項目6・7・10、§102。Send Mail tokenのreaderをEmail workerだけにした（Provider Result Lookupのcredentialは `SPEC-120` `OPEN-MAIL-6` で確定するまで定義しない）。Webhookの署名を `producer-signature`（HMAC-SHA256）にし、`ts` がMACに含まれないためdedupeを必須とし、`mailagent_key` の照合（`SEC-EML-019`）を加えた。Rate Limitのclass ID `resend_webhook` と値は変えない（歴史的な識別子と注記した）。版はMINORとした（`SPEC-000` §7.2。利用者の決定、2026-12-09）。
+- **残作業:** 署名の細部と鍵の入れ替えの挙動は `SPEC-120` `OPEN-MAIL-5` で確定する。実装はL3-1a・L3-2で行う。
+
 ---
 
 # Part XXII — Final Invariants
@@ -1931,7 +1943,7 @@ QR keyring（`packages/security`）の実装計画で、§55 のAADのbyte列が
 9. Public Referenceをcredentialにしない。
 10. Session / Secret / raw QR tokenをClient-readable persistent storageへ置かない。
 11. Stripe card dataを保存しない。
-12. Stripe / Resend webhook signatureをraw bodyで検証する。
+12. Stripe / ZeptoMail webhook signatureをraw bodyで検証する。
 13. Provider result unknownを成功扱いしない。
 14. CORS wildcard credential policyを使用しない。
 15. state-changing Browser requestにCSRF controlがある。

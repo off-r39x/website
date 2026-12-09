@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-200
 title: System Acceptance Criteria
-version: 3.5.0
+version: 3.6.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -504,7 +504,7 @@ Acceptance Manifest、Release Manifest、最終gate summary、approval reference
 | `ACC-INV-003` | Ticketを二重発行しない | `INV-010-03` + `TQR-TKT-*`, `DB-*` | `TC-INV-010-03-001`; G3/G10 | same cause replay後も正規購入数量を超えるTicketなし | `REJECTED` |
 | `ACC-INV-004` | Karaoke Slotを二重販売しない | `INV-010-04` + `KRK-*`, `DB-KRK-*` | `TC-INV-010-04-001`, `TC-INV-010-04-002`; G2/G3/G10 | `btree_gist` / exclusion、parallel Hold one winner、real PostgreSQL evidence | `REJECTED` |
 | `ACC-INV-005` | QR Ticketを二重利用させない | `INV-010-05` + `TQR-CHK-*`, `TQR-IDM-*`, `SEC-QR-*` | `TC-INV-010-05-001`, `TC-INV-010-05-002`; G3/G4/G5/G8/G10 | parallel scan one consume、response loss rescan convergence、Audit整合 | `REJECTED` |
-| `ACC-INV-006` | Email失敗で購入確定をRollbackしない | `INV-010-06` + `EML-*`, `REL-EML-*` | `TC-INV-010-06-001`; G3/G6 | Resend failureでもOrder / Ticket / Reservation / Goods確定保持 | `REJECTED` |
+| `ACC-INV-006` | Email失敗で購入確定をRollbackしない | `INV-010-06` + `EML-*`, `REL-EML-*` | `TC-INV-010-06-001`; G3/G6 | ZeptoMail failureでもOrder / Ticket / Reservation / Goods確定保持 | `REJECTED` |
 | `ACC-INV-007` | 決済確定と権利発行を中途半端に残さない | `INV-010-07` + `PAY-CFM-*`, `DB-*`, `REL-DB-*` | `TC-INV-010-07-001`, `TC-INV-010-07-002`; G3/G6/G10 | confirmation mid-transaction rollback、commit ack loss reconciliation | `REJECTED` |
 | `ACC-INV-008` | Ownership / AuthorizationをServer-side検証 | `INV-010-08` + `AR-*`, `SEC-AZ-*`, `API-*` | `TC-INV-010-08-001`, `TC-INV-010-08-002`; G4/G5/G8 | IDOR deny、role revoke後retry deny、no side effect | `REJECTED` |
 | `ACC-INV-009` | Client入力だけで金額確定しない | `INV-010-09` + `PAY-ORD-*`, `DB-MNY-*`, `API-*` | `TC-INV-010-09-001`; G1/G3/G4/G5 | tampered amountがAuthorityにならない、server snapshot / provider exact compare | `REJECTED` |
@@ -697,7 +697,7 @@ Acceptance Manifest、Release Manifest、最終gate summary、approval reference
 
 ## 21. Email
 
-**ACC-EML-001:** Business ConfirmationからNotification Requestが永続化され、Resend Provider AcceptanceをBusiness ConfirmationのPreconditionにしない。
+**ACC-EML-001:** Business ConfirmationからNotification Requestが永続化され、ZeptoMail Provider AcceptanceをBusiness ConfirmationのPreconditionにしない。
 
 **ACC-EML-002:** Notification retry / recoveryは元Order / Refund / Reservation / Ticket / Goods transactionを再実行しない。
 
@@ -709,11 +709,11 @@ Acceptance Manifest、Release Manifest、最終gate summary、approval reference
 
 **ACC-EML-006:** Email Workerはclaim lease / `FOR UPDATE SKIP LOCKED` / transaction外Provider callを使用し、duplicate workerが同一jobを重複送信しない。
 
-**ACC-EML-007:** Resend Provider Idempotency Keyをsame Attemptで維持し、timeout / 5xx / response lossをUnknown Resultとしてreconcileする。
+**ACC-EML-007:** ZeptoMailのProvider Correlation Key（`client_reference`）をsame Attemptで維持し、timeout / 5xx / response lossをUnknown Resultとし、Send Mail APIを再度呼ばずwebhook / Provider Result Lookupで照合する。22時間で確定できなければ `BLOCKED` とConsistency Reviewへ送り、再送しない（`SPEC-120` §25.1、`EML-IDM-002`）。
 
 **ACC-EML-008:** Email provider failure時も確定済みBusiness stateは保持され、`TC-INV-010-06-001`を含むCritical EvidenceがPassする。
 
-**ACC-EML-009:** Resend Webhookはraw body signature verificationを行い、provider eventをBusiness Domain Authorityへ誤昇格しない。
+**ACC-EML-009:** ZeptoMail Webhookはraw body signature verification（`producer-signature`）、`webhook_request_id` のdedupe、`mailagent_key` の照合を行い、provider eventをBusiness Domain Authorityへ誤昇格しない。
 
 ---
 
@@ -735,7 +735,7 @@ Acceptance Manifest、Release Manifest、最終gate summary、approval reference
 
 **ACC-API-007:** Transport Idempotency KeyはBusiness Cause / Provider Idempotency Keyと分離される。
 
-**ACC-API-008:** Stripe / Resend webhook routeはraw body preservationとprovider signature verificationを満たし、通常Browser RPC auth modelへ混在させない。
+**ACC-API-008:** Stripe / ZeptoMail webhook routeはraw body preservationとprovider signature verificationを満たし、通常Browser RPC auth modelへ混在させない。
 
 **ACC-API-009:** Admin authoritative read / filterは `SPEC-110 §41 / §48.3` のcanonical Operation ID、Zod allowlist、canonical sort tupleでEvidenceを持ち、public API / client cache / client-side全件filterでの代用をPassとしない。
 
@@ -791,7 +791,7 @@ Security AcceptanceはCritical Blocking Criterionである。
 
 **ACC-SEC-007:** Runtime DB credential、migration credential、audit reader / purger、backup reader、emergency identity等のleast-privilege separationをInfrastructure evidenceで証明する。
 
-**ACC-SEC-008:** Stripe / Resend webhookはraw body署名検証を行い、invalid signature / timestamp / replay conditionをBusiness successへ変換しない。
+**ACC-SEC-008:** Stripe / ZeptoMail webhookはraw body署名検証を行い、invalid signature / timestamp / replay conditionをBusiness successへ変換しない。
 
 **ACC-SEC-009:** QR lookup / protected materialはCurrent `SEC-QR-*` のHMAC / AEAD / key separation / key version / rotation contractを満たす。
 
@@ -921,7 +921,7 @@ G10 hot-concurrency
 
 **ACC-TST-006:** Provider Test DoubleはProvider contract surfaceとfailure injectionに使用し、Provider Contract Smokeの代替にしない。
 
-**ACC-TST-007:** Provider Contract Smokeはprotected nonproduction credentialでStripe / Resend / Neon AuthのCurrent contract surfaceを確認する。
+**ACC-TST-007:** Provider Contract Smokeはprotected nonproduction credentialでStripe / ZeptoMail / Neon AuthのCurrent contract surfaceを確認する。
 
 Pages / Railway / Neonへの移行は `SPEC-170 §18.1` の `TC-STACK-001〜010` を満たすことを必要条件とする。認証4方式の実Provider・Safari互換性、同一Subject連携、Directory最小権限、JWTの最大15分残存、静的SPAのURL / headersと成果物検査をmockで代替しない。未確認の契約はProductionをblockedとし、仕様書だけの改定を実装完了・テストPassと報告しない。
 
@@ -943,7 +943,7 @@ Pages / Railway / Neonへの移行は `SPEC-170 §18.1` の `TC-STACK-001〜010`
 
 ## 28. Environment / runtime identity
 
-**ACC-INF-002:** `production`, `staging`, `development`, `test` のCanonical EnvironmentがCloudflare Pages / Railway / Neon / Stripe / Resend / observability / secretで分離される。
+**ACC-INF-002:** `production`, `staging`, `development`, `test` のCanonical EnvironmentがCloudflare Pages / Railway / Neon / Stripe / ZeptoMail / observability / secretで分離される。
 
 **ACC-INF-003:** deployed Node / PostgreSQL major、extensions、runtime process identityは`SPEC-180`のCurrent Canonical valueと一致する。SPEC-200はmajor version値を所有しない。
 
@@ -985,7 +985,7 @@ Pagesは静的SPAのみとしNode server runtimeを持たない。Node majorはC
 
 **ACC-INF-015:** monthly / quarterly等のCurrent restore rehearsal contractを満たしたlatest required evidenceが有効であり、restore手順がschema / extension / constraint / Audit / financial / entitlement preservationを検証する。
 
-**ACC-INF-016:** restoreでStripe charge / Refund / Resend acceptance等のProvider side effectを巻き戻したとみなさず、post-restore reconciliationへ接続する。
+**ACC-INF-016:** restoreでStripe charge / Refund / ZeptoMail acceptance等のProvider side effectを巻き戻したとみなさず、post-restore reconciliationへ接続する。
 
 認証データはNeon側の7日間の復旧範囲のみを保護対象とし、R2の業務`app` backupには含めない。R2だけで全アカウントを復元できると扱わず、復元後のSession再使用防止・既発行JWTの期限・Auth Subjectと業務所有権の対応確認をProduction再公開前に満たす。
 
@@ -1023,7 +1023,7 @@ Pagesは静的SPAのみとしNode server runtimeを持たない。Node majorはC
 
 **ACC-DEV-005:** Browser / WebからBusiness Database / Drizzle / `pg`へのBusiness direct accessが存在しないことをsource graph / import / code scanで証明する。
 
-**ACC-DEV-006:** DB transaction中にStripe / Resend / Neon Auth等のexternal network callを実行しないことをcode review / static rule / integration evidenceで確認する。
+**ACC-DEV-006:** DB transaction中にStripe / ZeptoMail / Neon Auth等のexternal network callを実行しないことをcode review / static rule / integration evidenceで確認する。
 
 ---
 
@@ -1148,7 +1148,7 @@ failure_outcome
 | `ACC-TQR-001〜009` | Ticket / QR / Check-in | `TQR-*`, `SEC-QR-*` | G3/G4/G5/G8/G10 | QR keyring config validation | Production secret identity | Yes | purpose/single-use/crypto/fail-closed PASS |
 | `ACC-KRK-001〜007` | Karaoke | `KRK-*`, `DB-KRK-*` | G2/G3/G4/G6/G8/G10 | DB extension / sales config validation | schema readiness | Yes | no overlap/double-sale + canonical timing behavior |
 | `ACC-GDS-001〜006` | Goods | `FR-GDS-*`, `BR-GDS-*`, `DB-GDS-*` | G3/G4/G5/G8/G10 | inventory/current-state config | staging/Prod smoke as applicable | Yes | no oversell/double-handoff |
-| `ACC-EML-001〜009` | Email | `EML-*` | G3/G4/G6/G9 | Resend / worker config | Email Worker readiness | Yes | persistence/recipient/idempotency/unknown/no rollback |
+| `ACC-EML-001〜009` | Email | `EML-*` | G3/G4/G6/G9 | ZeptoMail / worker config | Email Worker readiness | Yes | persistence/recipient/idempotency/unknown/no rollback |
 | `ACC-DB-001〜012` | Database | `DB-*` | G2/G3/G10 | extension / role / migration validation | Production migration evidence | Yes | real PostgreSQL contract PASS |
 | `ACC-API-001〜010` | API | `API-*` | G4/G5 | route/schema/auth manifest | API readiness | Yes | current route contract 100% + runtime validation + authoritative read / recovery trace |
 | `ACC-SEC-001〜014` | Security | `SEC-*` | G5 + config scans | secret / headers / crypto / origin validation | Prod environment separation | Yes | all Critical security controls PASS |
@@ -1324,7 +1324,7 @@ NON_BLOCKING_CLARIFICATION
 
 **ACC-TRC-010:** `CURRENT_REQUIREMENT_BLOCKED`が1件でも未解消ならfinal System Acceptanceは`REJECTED`である。
 
-**ACC-TRC-011:** `UCR-130-005` は `NON_BLOCKING_CLARIFICATION`（`DEFERRED_NONBLOCKING`）として記録し、Acceptanceをblockingしない。`UCR-130-001〜004/006`, `UCR-150-001〜002`, `UCR-170-001`, `UCR-RELSCOPE-001` は `INCORPORATED` としてopen listから除外し、対応canonical contractのEvidenceで判定する。
+**ACC-TRC-011:** `UCR-130-005` は `NON_BLOCKING_CLARIFICATION`（`DEFERRED_NONBLOCKING`）として記録し、Acceptanceをblockingしない。`UCR-130-001〜004/006`, `UCR-150-001〜002`, `UCR-170-001`, `UCR-RELSCOPE-001`, `UCR-120-001` は `INCORPORATED` としてopen listから除外し、対応canonical contractのEvidenceで判定する。
 
 ---
 
@@ -1337,7 +1337,7 @@ Acceptance artifact / CI artifact / release noteは次を含めてはならな�
 - raw QR token / payload / decrypted QR material
 - Neon access / refresh token
 - Password / reset / verification token
-- Stripe / Resend / Neon / DB Secret
+- Stripe / ZeptoMail / Neon / DB Secret
 - QR HMAC / AEAD key
 - raw webhook body
 - full provider response / error object
@@ -1423,6 +1423,11 @@ Acceptance artifact / CI artifact / release noteは次を含めてはならな�
 ## 48. 新規Upstream Change Request
 
 本書は `UCR-RELSCOPE-001` を次のとおり記録する。この他に、本書から新規UCRは発行しない。
+
+### UCR-120-001 — INCORPORATED（SPEC-120起票）
+
+- **Status:** `INCORPORATED`（`SPEC-120 v3.0.0`、本書 v3.6.0）。現在の契約は本文を正とし、本記録は経緯である。
+- **内容:** Email ProviderをResendからZoho ZeptoMailに変えた（`SPEC-120` §61 `UCR-120-001`。プロジェクト所有者の決定、2026-11-17）。`ACC-EML-007`（Unknown Resultは再送せずwebhook / Provider Result Lookupで照合し、22時間で確定できなければReviewへ送る）、`ACC-EML-009`（`producer-signature`、`webhook_request_id` のdedupe、`mailagent_key` の照合）、`ACC-TRC-011`、およびProviderの名前を変えた。Acceptanceのgate・判定規則は変えない。版はMINORとした（`SPEC-000` §7.2。利用者の決定、2026-12-09）。
 
 ### UCR-RELSCOPE-001 — INCORPORATED
 

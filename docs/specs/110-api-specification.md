@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-110
 title: API Specification
-version: 2.20.1
+version: 2.21.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -2207,12 +2207,12 @@ SPEC-150 Manual Recovery Runbookとの対応:
 - **Path:** `/api/v1/admin/recovery/notifications/{notification_ref}/reconcile`
 - **Auth:** active `ADMINISTRATOR`; **Capability:** `recovery.exception.execute`
 - **Body:** `{}`
-- **Precondition:** Delivery Job `UNKNOWN_RESULT`、same Attempt / provider key / `business_cause_key`、verified webhook receiptまたはResend server authorityで結果を相関できる。
-- **Provider lookup:** Resend server-to-server照合またはverified webhook receiptの解決はDB transaction外で行う。provider network call中にDB transactionをopenしない。
+- **Precondition:** Delivery Job `UNKNOWN_RESULT`、same AttemptのProvider Correlation Key / `business_cause_key`、verified webhook receiptまたはZeptoMailのProvider Result Lookup（`SPEC-120` §28.3。`OPEN-MAIL-6` で確定するまでは使わない）で結果を相関できる。
+- **Provider lookup:** ZeptoMailのProvider Result Lookupまたはverified webhook receiptの解決はDB transaction外で行う。provider network call中にDB transactionをopenしない。Send Mail APIは呼ばない（`SPEC-120` `EML-IDM-002`）。Provider Result Lookupで見つからないことはdefinitive non-acceptanceではない。
 - **Locks / revalidation:** lookup後に`SPEC-120 §30.1`のcanonical local lock order `email_delivery_jobs -> notification_requests -> email_delivery_attempts`でcurrent stateを再取得・再検証してからconditional persistenceする。Case / browser snapshotをpreconditionにしない。
 - **Allowed:** same provider resultをlocal persistenceへ反映し、`SENT` / `CLOSED`へ、またはdefinitive non-acceptanceが安全に確認され上流が許す場合だけretryable pathへ戻す。
-- **Forbidden:** new provider key、recipient変更、blind resend、`SENT` overwrite、元Business Transaction再実行。
-- **Idempotency:** same Attempt / provider key。Source Order / Reservation stateを変更しない。
+- **Forbidden:** 新Provider Correlation Key、Send Mail APIの呼出し、recipient変更、blind resend、`SENT` overwrite、元Business Transaction再実行。
+- **Idempotency:** same AttemptのProvider Correlation Key。Source Order / Reservation stateを変更しない。
 - **Errors:** `SPEC-120 §37`のNotification error codeを使用。`409 NOTIFICATION_PROVIDER_RESULT_UNKNOWN`等でblind mutationを拒否する。
 - **Response 200:** Notification Domain / Processing State safe summary（`notification_ref`, `state`, `processing_state`, safe provider correlation）。Email本文 / provider body / recipient全文を返さない。
 - **Trace:** `EML-*`, `SPEC-150 §53`.
@@ -2918,6 +2918,11 @@ retry count / backoff / queue / operator RunbookはSPEC-150。本書§48.5はSPE
 ### UCR-150-007 — INCORPORATED（SPEC-150起票）
 
 - **Status:** `INCORPORATED`（本改訂 v2.20.0）。§29 `API-CHK-001` 手順4へ反映した。§30 `API-ORD-002` の表（`PREPARED` でAttemptが `PENDING`・`UNKNOWN` なら `424`）は変えない。Pull Request #137 のレビューを受けて、手順4にlockの順と、起点から60秒以内の `PENDING`（別の要求がProviderを呼んでいる途中）を見た要求はProviderを呼ばず既存の `424 STRIPE_TEMPORARY_FAILURE` を返すことを加えた（`API-ORD-002` が `PREPARED` の `PENDING` に返す応答と同じ。新しいerror code・stateは加えていない）。続くレビューを受けて、手順6に各callの直前の30秒の期限の確認（`SPEC-150` §21.1）を加え、期限を過ぎた元の処理が回復と並んで同じkeyで呼ばないようにした。さらに続くレビューを受けて、手順4で `UNKNOWN` のAttemptを見た要求はProviderを呼ばず `424` を返し、回復を `SPEC-150` §21.2 のscheduled reconciliationに任せることを明記した。また、60秒を過ぎた `PENDING` を `UNKNOWN` に変える要求は、その変換を最初の業務更新として記録（§18.1）を書き、同じkeyの再送をreplayとして扱うことを明記した。続くレビューを受けて、この変換で、keyに期限内の記録がない初回は記録を書き、記録のあるkeyのreplay（起点を記録して停止した元の要求と同じkeyの再送を含む）は既存の記録を保持したまま変換すると分けた（`API-IDM-006`。一意制約の競合で変換をrollbackしない）。要求・理由・検討した別案は `SPEC-150` §67 `UCR-150-007` に記録した。
+
+### UCR-120-001 — INCORPORATED（SPEC-120起票）
+
+- **Status:** `INCORPORATED`（`SPEC-120 v3.0.0`、本書 v2.21.0）。現在の契約は本文を正とし、本記録は経緯である。
+- **内容:** Email ProviderをResendからZoho ZeptoMailに変えた（`SPEC-120` §61 `UCR-120-001`。プロジェクト所有者の決定、2026-11-17）。`API-ADM-REC-006` の照合を、同じkeyでのResendへの照会から、同じAttemptのProvider Correlation KeyによるZeptoMailのProvider Result Lookup（`SPEC-120` §28.3。`OPEN-MAIL-6` で確定するまでは使わない）とverified webhook receiptに置き換え、Send Mail APIを呼ばないことを明記した。route・request・response・Capability・Operation IDは変えない。Rate Limitのclass ID `resend_webhook`（§56.1）は変えない（歴史的な識別子。M-5）。版はMINORとした（`SPEC-000` §7.2。利用者の決定、2026-12-09）。
 
 ### UCR-180-008 — INCORPORATED（SPEC-180起票）
 

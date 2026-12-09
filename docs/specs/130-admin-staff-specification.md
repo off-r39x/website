@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-130
 title: Admin and Staff Specification
-version: 2.2.0
+version: 2.3.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -204,7 +204,7 @@ AdministratorとStaffのRoute namespaceを次とする。
 
 **STF-ROU-001:** Staff Pageは `/staff/*` に配置し、Admin Pageへ受付UIを混在させない。
 
-**ADM-ROU-002:** URLへInternal bigint ID、Stripe secret identifier、QR raw token、Resend secret、Neon credentialを含めてはならない。Entity detail routeはPublic Referenceだけを使用する。
+**ADM-ROU-002:** URLへInternal bigint ID、Stripe secret identifier、QR raw token、ZeptoMail secret、Neon credentialを含めてはならない。Entity detail routeはPublic Referenceだけを使用する。
 
 ## 7. Authentication / Authorization guard
 
@@ -2212,7 +2212,7 @@ Admin / Staffのexplicit target resolutionでは次を区別する。
 
 ## 59. Provider result unknown
 
-Stripe / Resend等の外部Provider callで結果不明が明示された場合:
+Stripe / ZeptoMail等の外部Provider callで結果不明が明示された場合:
 
 - success toast禁止
 - failure terminal toastも禁止
@@ -2240,7 +2240,7 @@ Admin / Staff UIで次を表示・URL化・Client log送信してはならない
 - password reset token / email verification token
 - Stripe secret key
 - raw card data / CVC / Payment Method secret
-- Resend API key / webhook signing secret
+- ZeptoMail Send Mail token / Webhook Authentication Key
 - QR raw token（Staff scan input中のtransient値を除き、result / historyには残さない）
 - QR token protection key / digest / encrypted material
 - Database credential / Railway secret
@@ -2554,7 +2554,7 @@ Trace: `FR-STF-016`, `FR-XFN-004,017,033`, `AR-ROLE-015`, `TQR-SEC-*`, `EML-SEC-
 24. `SENT` Notificationへretry UIを提供しない。
 25. `UNKNOWN_RESULT` Notificationをblind resend / cancelしない。
 26. `202 RETRY_SCHEDULED`を`SENT`として表示しない。
-27. DB / Stripe / Resend / Auth failureをempty / successへ変換しない。
+27. DB / Stripe / ZeptoMail / Auth failureをempty / successへ変換しない。
 28. High-risk actionにconfirmation / submitting / result classificationがある。
 29. `goods_handoff.manage` と `goods_handoff.execute` を同一Capabilityとして扱わず、Administrator → Staff inheritanceを作らない。
 30. Admin Goods Handoffはgeneric state editorではなく、§30の `Administrative Handoff Completion` だけを通常mutationとして提示する。
@@ -2651,6 +2651,11 @@ Trace: `FR-STF-016`, `FR-XFN-004,017,033`, `AR-ROLE-015`, `TQR-SEC-*`, `EML-SEC-
 - **Canonical evidence:** `SPEC-030` `BR-SAL-009`（当該Eventの全販売設定の `currency` は同一）、`SPEC-110` `API-ADM-ENT-SALES-003`・`API-ADM-GDS-004`・`API-ADM-KRK-SALES-003` のCurrency（他の販売設定のいずれの `currency` とも一致しない `currency` への変更は `422 DOMAIN_RULE_VIOLATION`。混在した状態では既にある `currency` へ揃える変更を受け付ける）。
 - **本書側反映:** §29.1、§31.2、§32.2、§71 項目42。画面のfield・Page・Capabilityは変更しない。
 - **残作業:** なし。管理画面の実装は、各管理APIのmountと同じ後続の作業で行う。
+
+## 78.2 UCR-120-001 — Email Providerの変更（SPEC-120起票）
+
+- **Status:** `INCORPORATED`（`SPEC-120 v3.0.0`、本書 v2.3.0）
+- **内容:** Email ProviderをResendからZoho ZeptoMailに変えた（`SPEC-120` §61 `UCR-120-001`。プロジェクト所有者の決定、2026-11-17）。URL・画面へ出さないSecretの名前（§9ほか）と、外部Providerの例示を変えた。画面のfield・Page・Capability、`ADM-EML-*` の規則（`SENT` のmanual resend UIを作らない等）は変えない。版はMINORとした（`SPEC-000` §7.2。利用者の決定、2026-12-09）。
 
 ---
 
