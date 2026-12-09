@@ -20891,7 +20891,8 @@
         "A request_id or profile_ref that is the nil UUID or the max UUID makes GET principal, GET profile, PATCH profile and POST profile/provision answer 500 without the value",
         "createSelfOrdersRpc registers only POST /api/v1/self/purchases/eligibility (guard, body validator and handler entries), answers it with the data/meta envelope built from the injected loader, answers no other method or path (404 from the builder alone) and fails closed (500, no data) for an extra item key, an unordered reason list, a purchasable item with a reason, no item, or a request_id that is not a canonical UUID",
         "PR-L1-2d-2 (API-PUR-CART-001): the runtime surface gains createSelfCartPurchaseRpc, cartPurchaseRequestSchema and cartPurchaseResponseSchema, 33 runtime values in all; createSelfOrdersRpc and createSelfPurchaseStartRpc keep their own routes",
-        "PR-L1-2e-1a (API-ORD-003): the runtime surface gains createSelfOrderStatusRpc, orderOutcomeOf, orderRefParamSchema and orderStatusResponseSchema, 37 runtime values in all"
+        "PR-L1-2e-1a (API-ORD-003): the runtime surface gains createSelfOrderStatusRpc, orderOutcomeOf, orderRefParamSchema and orderStatusResponseSchema, 37 runtime values in all",
+        "PR-L1-2e-1a C-1a-R (SEC-PAY-017, UCR-180-008): the runtime surface gains receiptUrlHost (steps 1-5 of the Receipt URL check), 38 runtime values in all"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
