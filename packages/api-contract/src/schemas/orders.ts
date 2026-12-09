@@ -221,7 +221,8 @@ export const orderDetailLineSchema = z
     line_no: z.number().int().min(1),
     kind: kindSchema,
     target_ref: lowerCaseUuidSchema,
-    name: z.string().min(1),
+    // SPEC-100 §17 item_name_snapshot is text NOT NULL with no length rule (SPEC-110 §31 returns the purchase-time Snapshot as is), so an empty name is valid (PR #151 review). Tighten after UCR-030-005 (PR #147) is incorporated (O-1b-9).
+    name: z.string(),
     quantity: z.number().int().min(1),
     unit_price: moneySchema,
     subtotal: moneySchema,
@@ -322,7 +323,8 @@ export const orderListQuerySchema = listQuerySchema({});
 /** An item's line: the kind, the name at purchase and the quantity only (no slot, reference or price). */
 const orderListLineSchema = z.strictObject({
   kind: kindSchema,
-  name: z.string().min(1),
+  // SPEC-100 §17 item_name_snapshot is text NOT NULL with no length rule (SPEC-110 §31 returns the purchase-time Snapshot as is), so an empty name is valid (PR #151 review). Tighten after UCR-030-005 (PR #147) is incorporated (O-1b-9).
+  name: z.string(),
   quantity: z.number().int().min(1),
 });
 
