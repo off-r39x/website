@@ -271,13 +271,27 @@ export function createRouteClassifier(routes: readonly RouteRegistration[]): Rou
 export const classifyRequest: RouteClassifier = createRouteClassifier(ROUTES);
 
 /**
- * SEC-API-029: paths whose only Operation takes POST but only reads, so no request to them is state-changing and
- * the state-changing Origin check does not apply (an unregistered method there answers 405, SPEC-110 §21).
+ * SEC-API-029: Operations that take POST but only read. The state-changing path matcher does not count them as a
+ * state-changing registration.
  */
 const READ_ONLY_POST_OPERATIONS: ReadonlySet<string> = new Set(["API-PUR-ELG-001"]);
-export function isReadOnlyPostPath(path: string): boolean {
-  const operationId = classifyRequest("POST", path)?.operationId;
-  return operationId != null && READ_ONLY_POST_OPERATIONS.has(operationId);
+
+/**
+ * SPEC-140 §29.2 applies to state-changing requests, decided per path: a path on which the registry has any
+ * state-changing Operation (not GET / HEAD, not a read that takes POST) is checked, including for a method that is
+ * not registered there. A path without one answers 405 / 404 even without an Origin (SPEC-110 §21). `createApp`
+ * passes its own release registry, so the answer agrees with the mounted routes and notFound.
+ */
+export function createStateChangingPathMatcher(
+  routes: readonly RouteRegistration[],
+): (path: string) => boolean {
+  const router = new TrieRouter<true>();
+  for (const route of routes) {
+    if (route.method === "GET" || route.method === "HEAD") continue;
+    if (route.operationId !== null && READ_ONLY_POST_OPERATIONS.has(route.operationId)) continue;
+    router.add("ALL", route.path, true);
+  }
+  return (path) => router.match("ALL", path)[0].length > 0;
 }
 
 export interface MountedRoute {

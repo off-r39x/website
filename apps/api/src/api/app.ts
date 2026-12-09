@@ -22,7 +22,7 @@ import {
   assertMountedAuthRoutes,
   assertMountedRoutesClassified,
   createRouteClassifier,
-  isReadOnlyPostPath,
+  createStateChangingPathMatcher,
   releaseRouteRegistry,
 } from "./routes.ts";
 import { mountRpcRoutes } from "./rpc.ts";
@@ -113,6 +113,8 @@ export function createApp(dependencies: AppDependencies) {
     cartPurchase: dependencies.purchaseStart !== undefined,
   });
   const classify = createRouteClassifier(registry);
+  // The same release registry as `classify`, so it agrees with the mounted routes and notFound.
+  const hasStateChangingOperation = createStateChangingPathMatcher(registry);
   // OBS-SEC-011: every refusal below knows the request's Operation, also one that precedes Stage 1 (the Host check).
   app.use("*", requestContextMiddleware({ logger: dependencies.logger, classify }));
   app.use("*", secureHeaders({ strictTransportSecurity: "max-age=63072000; includeSubDomains" }));
@@ -221,9 +223,11 @@ export function createApp(dependencies: AppDependencies) {
       );
       return c.body(null, 204);
     }
-    // SPEC-140 section 29.2 applies to state-changing requests; a read that takes POST is not one (SEC-API-029).
-    // A present Origin that does not match is still refused above.
-    if (!["GET", "HEAD"].includes(c.req.method) && !isReadOnlyPostPath(c.req.path)) {
+    // SPEC-140 section 29.2 applies to state-changing requests. A path on which this release registers no
+    // state-changing Operation (GET / HEAD only, a read that takes POST (SEC-API-029), or no route at all) answers
+    // 405 / 404 below (SPEC-110 section 21), so a missing Origin is not refused there; a present Origin that does
+    // not match is still refused above.
+    if (!["GET", "HEAD"].includes(c.req.method) && hasStateChangingOperation(c.req.path)) {
       if (
         requestOrigin !== origin ||
         (c.req.header("Sec-Fetch-Site") &&
