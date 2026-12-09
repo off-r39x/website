@@ -4206,10 +4206,11 @@
         "apps/api/src/api",
         "packages/api-contract/src/schemas/errors.ts",
         "apps/api/src/api/fail-closed.ts",
-        "apps/api/src/api/app.ts"
+        "apps/api/src/api/app.ts",
+        "apps/api/src/api/routes.ts"
       ],
-      "test_case_ids": ["TC-DEV-API-003-050", "TC-OBS-SEC-010-004"],
-      "notes": "Backend foundation only; does not assert completion of business flows or live Provider contracts"
+      "test_case_ids": ["TC-DEV-API-003-050", "TC-OBS-SEC-010-004", "TC-SEC-API-022-003"],
+      "notes": "Backend foundation only; does not assert completion of business flows or live Provider contracts; PR-L1-2e-1b review (PR #151): a missing Origin is refused on a path with a state-changing Operation in the release registry (per path)."
     },
     {
       "rule_id": "SEC-API-006",
@@ -4600,7 +4601,8 @@
         "apps/api/src/api/middleware/json.ts",
         "apps/api/src/api/failure.ts",
         "apps/api/src/api/respond.ts",
-        "apps/api/src/api/routes/self-orders.ts"
+        "apps/api/src/api/routes/self-orders.ts",
+        "apps/api/src/api/routes.ts"
       ],
       "test_case_ids": [
         "TC-HTTP-AUDIT-001",
@@ -4608,9 +4610,12 @@
         "TC-HTTP-AUDIT-003",
         "TC-SEC-API-022-001",
         "TC-SEC-API-022-002",
-        "TC-API-004-305"
+        "TC-API-004-305",
+        "TC-SEC-API-022-003",
+        "TC-API-003-205",
+        "TC-API-003-207"
       ],
-      "notes": "Foundation audit repair; local synthetic evidence does not assert live-provider or release readiness"
+      "notes": "Foundation audit repair; local synthetic evidence does not assert live-provider or release readiness; PR-L1-2e-1b review (PR #151): a path with no state-changing Operation answers 405 / 404 even without an Origin, not the Origin 403."
     },
     {
       "rule_id": "AR-SES-003",
@@ -4823,9 +4828,10 @@
         "TC-API-005-209",
         "TC-SEC-API-029-201",
         "TC-API-008-001",
-        "TC-API-003-204"
+        "TC-API-003-204",
+        "TC-SEC-API-022-003"
       ],
-      "notes": "implementation mapping only: owner-scoped eligibility in the UI mock test double (no DB / idempotency write) and the browser side (shown to verified owners only, never persisted, re-read on session change); not API coverage (TC-API-005-001 not executed). PR-L1-2b-1: the DB read repository for API-PUR-ELG-001 (packages/db/src/transactions/purchase-eligibility.ts, one lock-free statement); not the route, the domain judgement or the response, and not live PG evidence by itself; PR-L1-2b-2 implementation mapping only: Cache-Control private, no-store on every response of API-PUR-ELG-001 and no write to the business DB (TC-API-005-208 real PG17 runs in CI, not executed locally); not the full SEC-API-029 evidence, G8 not executed; PR-L1-2e-1a API-ORD-003 owner Order detail (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): no internal ID, Stripe ID or address in the body; PR-L1-2e-1b API-ORD-001 owner Order list (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): an item has no receipt, entitlement, internal ID or other Profile data"
+      "notes": "implementation mapping only: owner-scoped eligibility in the UI mock test double (no DB / idempotency write) and the browser side (shown to verified owners only, never persisted, re-read on session change); not API coverage (TC-API-005-001 not executed). PR-L1-2b-1: the DB read repository for API-PUR-ELG-001 (packages/db/src/transactions/purchase-eligibility.ts, one lock-free statement); not the route, the domain judgement or the response, and not live PG evidence by itself; PR-L1-2b-2 implementation mapping only: Cache-Control private, no-store on every response of API-PUR-ELG-001 and no write to the business DB (TC-API-005-208 real PG17 runs in CI, not executed locally); not the full SEC-API-029 evidence, G8 not executed; PR-L1-2e-1a API-ORD-003 owner Order detail (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): no internal ID, Stripe ID or address in the body; PR-L1-2e-1b API-ORD-001 owner Order list (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): an item has no receipt, entitlement, internal ID or other Profile data; PR-L1-2e-1b review (PR #151): a read that takes POST is not counted as a state-changing registration."
     },
     {
       "rule_id": "SPEC-050-15.0",
@@ -5135,9 +5141,10 @@
         "TC-RLM-004-206",
         "TC-RLM-004-229",
         "TC-RLM-007-201",
-        "TC-RLM-009-204"
+        "TC-RLM-009-204",
+        "TC-SEC-API-022-003"
       ],
-      "notes": "Shared rate limit (UCR-140-003) implementation mapping; synthetic evidence only, Railway ingress/Redis external facts (SPEC-180 §17.2) are not asserted"
+      "notes": "Shared rate limit (UCR-140-003) implementation mapping; synthetic evidence only, Railway ingress/Redis external facts (SPEC-180 §17.2) are not asserted; PR-L1-2e-1b review (PR #151): an Origin-less 405 / 404 is still evaluated only by the Stage 1 public_read per-IP rule."
     },
     {
       "rule_id": "SEC-ABU-019",
@@ -8800,9 +8807,13 @@
     },
     {
       "rule_id": "SEC-API-005",
-      "code_paths": ["apps/api/src/api/fail-closed.ts", "apps/api/src/api/app.ts"],
-      "test_case_ids": ["TC-OBS-SEC-010-004"],
-      "notes": "implementation mapping only: SPEC-160 v2.7.0 (UCR-160-001) PR-A, API emitters only; startup / readiness / worker are PR-B, Stripe is PR-C, the metric is a later PR (log only); synthetic evidence only"
+      "code_paths": [
+        "apps/api/src/api/fail-closed.ts",
+        "apps/api/src/api/app.ts",
+        "apps/api/src/api/routes.ts"
+      ],
+      "test_case_ids": ["TC-OBS-SEC-010-004", "TC-SEC-API-022-003"],
+      "notes": "implementation mapping only: SPEC-160 v2.7.0 (UCR-160-001) PR-A, API emitters only; startup / readiness / worker are PR-B, Stripe is PR-C, the metric is a later PR (log only); synthetic evidence only; PR-L1-2e-1b review (PR #151): that 403 does not reach the Principal source, the store or the purchase doubles."
     },
     {
       "rule_id": "TST-OBS-001",
@@ -8891,7 +8902,7 @@
         "TC-SEC-API-029-201",
         "TC-SEC-PAY-017-002"
       ],
-      "notes": "PR-L1-2e-1a API-ORD-003 owner Order detail (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): the owner-safe Order detail route (one statement for the Order and its entitlements, a separate notification statement, a response schema discriminated by state); no Receipt URL or ticket for a state other than CONFIRMED; Karaoke Orders are read in the same statements (Slot of a KARAOKE line, reservation_ref of a CONFIRMED KARAOKE_PURCHASE, one Reservation per Order)"
+      "notes": "PR-L1-2e-1a API-ORD-003 owner Order detail (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): the owner-safe Order detail route (one statement for the Order and its entitlements, a separate notification statement, a response schema discriminated by state); no Receipt URL or ticket for a state other than CONFIRMED; Karaoke Orders are read in the same statements (Slot of a KARAOKE line, reservation_ref of a CONFIRMED KARAOKE_PURCHASE, one Reservation per Order); PR-L1-2e-1b review (PR #151): the line name is any string including empty (SPEC-100 section 17)."
     },
     {
       "rule_id": "BR-ORD-004",
@@ -9043,7 +9054,7 @@
         "TC-REL-DB-009-007",
         "TC-SEC-API-029-201"
       ],
-      "notes": "PR-L1-2e-1b API-ORD-001 owner Order list (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): the owner Order list: strict limit/cursor query, newest-first keyset paging on the microsecond created_at, a cursor signed and bound to the Operation and the Principal's Profile (400 on any mismatch, never the first page), item of 7 keys with name, kind and quantity of each line, read-only, 503 when the database fails"
+      "notes": "PR-L1-2e-1b API-ORD-001 owner Order list (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): the owner Order list: strict limit/cursor query, newest-first keyset paging on the microsecond created_at, a cursor signed and bound to the Operation and the Principal's Profile (400 on any mismatch, never the first page), item of 7 keys with name, kind and quantity of each line, read-only, 503 when the database fails; PR-L1-2e-1b review (PR #151): the line name is any string including empty (SPEC-100 section 17)."
     }
   ]
 }
