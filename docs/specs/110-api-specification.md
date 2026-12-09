@@ -1046,7 +1046,7 @@ Responseは `API-ORD-001` のitemの `items` を次の明細に置き換え、`n
 - 明細は `line_no` 昇順。`target_ref` は `ENTRY` ではEntry Ticket Offeringの、`GOODS` ではGoodsの、`KARAOKE` ではKaraoke SlotのPublic Referenceとする（`SPEC-050` §16.4 の「もう一度購入する」は `target_ref` と `quantity` を使う）。`name` は購入時のSnapshot、`unit_price` と `subtotal` は `SPEC-100` §17 の `unit_amount`・`line_total_amount` とOrderの通貨とする。
 - `slot` は `KARAOKE` の明細だけが値を持ち（`SPEC-100` §28 の `usage_start`・`usage_end`）、他の明細は `null` とする（`SPEC-050` §16.2・§18.4）。
 - `outcome` は `API-ORD-001` と同じ対応とする。
-- `receipt` は、Orderが `CONFIRMED` で、支払完了済み（`payment_completed_at` がある）のPayment BindingにReceipt URLがある場合だけ `{ "url": ... }` とし、それ以外は `null` とする。
+- `receipt` は、Orderが `CONFIRMED` で、支払完了済み（`payment_completed_at` がある）のPayment BindingにReceipt URLがあり、そのURLが `SPEC-140` `SEC-PAY-017` の照合をすべて満たす場合だけ `{ "url": ... }` とし、それ以外は `null` とする（`UCR-180-008`）。
 - `entitlements` は、Orderが `CONFIRMED` の場合だけ埋め、それ以外は `entry_ticket_refs: []`、`reservation_ref: null`、`goods_item_refs: []` とする（`BR-ORD-004`）。埋める場合、`entry_ticket_refs` は当該Orderの全Entry Ticket（Ticket Stateを問わない。明細の `line_no`、発行順）、`goods_item_refs` は全Goods Order Item（`line_no` 順）、`reservation_ref` はKaraoke Reservation（`KARAOKE_PURCHASE` 以外は `null`）のPublic Referenceとする。
 - Internal ID、Stripe ID、宛先は返さない（`UCR-110-019`）。
 
@@ -2923,6 +2923,10 @@ retry count / backoff / queue / operator RunbookはSPEC-150。本書§48.5はSPE
 ### UCR-150-007 — INCORPORATED（SPEC-150起票）
 
 - **Status:** `INCORPORATED`（本改訂 v2.20.0）。§29 `API-CHK-001` 手順4へ反映した。§30 `API-ORD-002` の表（`PREPARED` でAttemptが `PENDING`・`UNKNOWN` なら `424`）は変えない。Pull Request #137 のレビューを受けて、手順4にlockの順と、起点から60秒以内の `PENDING`（別の要求がProviderを呼んでいる途中）を見た要求はProviderを呼ばず既存の `424 STRIPE_TEMPORARY_FAILURE` を返すことを加えた（`API-ORD-002` が `PREPARED` の `PENDING` に返す応答と同じ。新しいerror code・stateは加えていない）。続くレビューを受けて、手順6に各callの直前の30秒の期限の確認（`SPEC-150` §21.1）を加え、期限を過ぎた元の処理が回復と並んで同じkeyで呼ばないようにした。さらに続くレビューを受けて、手順4で `UNKNOWN` のAttemptを見た要求はProviderを呼ばず `424` を返し、回復を `SPEC-150` §21.2 のscheduled reconciliationに任せることを明記した。また、60秒を過ぎた `PENDING` を `UNKNOWN` に変える要求は、その変換を最初の業務更新として記録（§18.1）を書き、同じkeyの再送をreplayとして扱うことを明記した。続くレビューを受けて、この変換で、keyに期限内の記録がない初回は記録を書き、記録のあるkeyのreplay（起点を記録して停止した元の要求と同じkeyの再送を含む）は既存の記録を保持したまま変換すると分けた（`API-IDM-006`。一意制約の競合で変換をrollbackしない）。要求・理由・検討した別案は `SPEC-150` §67 `UCR-150-007` に記録した。
+
+### UCR-180-008 — INCORPORATED（SPEC-180起票）
+
+- **Status:** `INCORPORATED`（本改訂 v2.20.1）。§31 `API-ORD-003` の `receipt` が `{ "url": ... }` になる条件に、`SPEC-140` `SEC-PAY-017` の照合を満たすことを明記した。改訂前の「`receipt.url`は取得可能な安全なStripe receipt情報だけ」を具体化するだけで、Response shapeは変えない。要求・理由は `SPEC-180` §81 `UCR-180-008` に記録した。
 
 ### UCR-030-005 — INCORPORATED（SPEC-030起票）
 
