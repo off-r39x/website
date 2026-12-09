@@ -94,8 +94,10 @@ describe("STRIPE_RECEIPT_ALLOWED_HOSTS startup parsing (INF-PRV-004)", () => {
       }
       expect(failure, name).toBeInstanceOf(Error);
       expect((failure as Error).message, name).toBe("Invalid server configuration");
-      // INF-PRV-004: an invalid value is not written to logs or error responses.
-      expect(String((failure as Error).stack), name).not.toContain(raw);
+      // INF-PRV-004: an invalid value is not written to logs or error responses. The error carries no cause, and a
+      // distinctive value is not in its stack (a short one such as "1" also occurs in the stack's line numbers).
+      expect((failure as Error).cause, name).toBeUndefined();
+      if (raw.length >= 8) expect(String((failure as Error).stack), name).not.toContain(raw);
     }
     for (const raw of Object.values(invalid)) {
       let failure: unknown;
