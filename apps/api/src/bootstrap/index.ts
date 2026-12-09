@@ -92,6 +92,7 @@ export function bootstrap(
     purchaseEligibility: createPurchaseEligibilityRepository(database.pool),
     ownerOrders: createOwnerOrderReadRepository(database.pool),
     sponsorImageOrigins: config.sponsorImageOrigins,
+    stripeReceiptAllowedHosts: config.stripeReceiptAllowedHosts,
     ...(authProxy ? { authProxy } : {}),
     rateLimit: {
       limiter,

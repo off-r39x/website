@@ -8843,7 +8843,8 @@
         "TC-PAY-BRW-003-201",
         "TC-API-008-001",
         "TC-REL-DB-009-007",
-        "TC-SEC-API-029-201"
+        "TC-SEC-API-029-201",
+        "TC-SEC-PAY-017-002"
       ],
       "notes": "PR-L1-2e-1a API-ORD-003 owner Order detail (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): the owner-safe Order detail route (one statement for the Order and its entitlements, a separate notification statement, a response schema discriminated by state); no Receipt URL or ticket for a state other than CONFIRMED; Karaoke Orders are read in the same statements (Slot of a KARAOKE line, reservation_ref of a CONFIRMED KARAOKE_PURCHASE, one Reservation per Order)"
     },
@@ -8950,6 +8951,32 @@
         "TC-OBS-GEN-002-007"
       ],
       "notes": "implementation mapping only (Issue #127): database log events of an HTTP request carry its request_id, operation_id and operation_execution_id (SPEC-160 sections 8, 9, 15) through an AsyncLocalStorage opened by the request context middleware; a transaction() retry keeps the execution (attempt_number tells attempts apart); an event that names its own operation or execution keeps that pair and takes only request_id; the idle pool error takes none. Workers and the seed have no business database processing through logDatabase yet (synthetic evidence; not a whole-system G7 claim)"
+    },
+    {
+      "rule_id": "SEC-PAY-017",
+      "code_paths": [
+        "packages/api-contract/src/schemas/orders.ts",
+        "apps/api/src/api/services/order-status.ts",
+        "apps/api/src/api/routes/self-orders.ts",
+        "apps/api/src/api/app.ts"
+      ],
+      "test_case_ids": ["TC-SEC-PAY-017-001", "TC-SEC-PAY-017-002", "TC-API-003-204"],
+      "notes": "PR-L1-2e-1a C-1a-R (UCR-180-008): the API-ORD-003 Receipt URL is shown only when it passes SPEC-140 section 52 steps 1-6 (no Cc / white space / backslash before parsing, absolute https, empty userinfo and port, exact host in STRIPE_RECEIPT_ALLOWED_HOSTS); otherwise receipt null with a 200"
+    },
+    {
+      "rule_id": "INF-PRV-004",
+      "code_paths": [
+        "packages/config/src/index.ts",
+        "apps/api/src/bootstrap/index.ts",
+        "apps/api/src/api/app.ts"
+      ],
+      "test_case_ids": [
+        "TC-INF-PRV-004-001",
+        "TC-INF-PRV-004-002",
+        "TC-INF-PRV-004-003",
+        "TC-SEC-PAY-017-002"
+      ],
+      "notes": "PR-L1-2e-1a C-1a-R (UCR-180-008): STRIPE_RECEIPT_ALLOWED_HOSTS is read by the API only; unset or empty is the empty set, an invalid value is a startup configuration failure (no Ready), never echoed"
     }
   ]
 }

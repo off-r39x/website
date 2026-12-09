@@ -1,21 +1,19 @@
 // SPEC-110 §31 API-ORD-003 (UCR-110-019) application service: the signed-in owner's Order detail / Purchase Status.
 // No hono, ApiFailure, routes or middleware here (DEV-DEP-001): the route maps the result to HTTP. The store is a
 // structural port; this layer does not import db.
-import { type OrderStatusResponse, orderOutcomeOf } from "@off-r39x/api-contract";
+import { type OrderStatusResponse, orderOutcomeOf, receiptUrlHost } from "@off-r39x/api-contract";
 import { notificationSummaryOf } from "@off-r39x/application";
 import type { ServiceResult } from "./result.ts";
 
 /**
- * Q14(c): a stored Receipt URL is shown only when it parses as a WHATWG URL whose protocol is `https:`; nothing else is
- * judged (no host list, no query or fragment rule: a Stripe receipt URL may carry a query). The response schema applies
- * the same condition, so a URL refused here is `receipt: null`, never a 500.
+ * SEC-PAY-017 (SPEC-140 §52, SPEC-110 §31, UCR-180-008): the stored Receipt URL is shown, as stored, only when it
+ * passes steps 1-5 and its parsed host is exactly one of `STRIPE_RECEIPT_ALLOWED_HOSTS` (step 6; no suffix or subdomain
+ * match). The response schema applies steps 1-5, so a URL refused here is `receipt: null`, never a 500. The check is
+ * on the one URL the store chose (Q14(b)-A); a refused URL is not replaced by another Binding's (plan C-1a-R, R-6).
  */
-function isHttpsUrl(value: string): boolean {
-  try {
-    return new URL(value).protocol === "https:";
-  } catch {
-    return false;
-  }
+function isShownReceiptUrl(value: string, allowedHosts: readonly string[]): boolean {
+  const host = receiptUrlHost(value);
+  return host !== undefined && allowedHosts.includes(host);
 }
 
 export type OwnerOrderRecord = {
@@ -68,6 +66,8 @@ export interface OwnerOrderReadStore {
 export async function readOwnOrderStatus(
   store: OwnerOrderReadStore,
   input: { profileRef: string; orderRef: string },
+  /** INF-PRV-004: the parsed `STRIPE_RECEIPT_ALLOWED_HOSTS`; empty shows no Receipt. */
+  receiptAllowedHosts: readonly string[],
 ): Promise<ServiceResult<unknown>> {
   const result = await store.readOwnerOrder(input);
   if (result.kind === "not_found") return { kind: "rejected", code: "RESOURCE_NOT_FOUND" };
@@ -111,9 +111,11 @@ export async function readOwnOrderStatus(
                 requests: result.notifications.rows,
               }),
             },
-      // Only a CONFIRMED Order shows a Receipt and its entitlements (BR-ORD-004); a URL that is not https is not shown (Q14(c)).
+      // Only a CONFIRMED Order shows a Receipt and its entitlements (BR-ORD-004); a URL that fails SEC-PAY-017 is not shown.
       receipt:
-        confirmed && order.receiptUrl !== null && isHttpsUrl(order.receiptUrl)
+        confirmed &&
+        order.receiptUrl !== null &&
+        isShownReceiptUrl(order.receiptUrl, receiptAllowedHosts)
           ? { url: order.receiptUrl }
           : null,
       entitlements: confirmed

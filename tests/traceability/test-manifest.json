@@ -20892,7 +20892,8 @@
         "createSelfOrdersRpc registers only POST /api/v1/self/purchases/eligibility (guard, body validator and handler entries), answers it with the data/meta envelope built from the injected loader, answers no other method or path (404 from the builder alone) and fails closed (500, no data) for an extra item key, an unordered reason list, a purchasable item with a reason, no item, or a request_id that is not a canonical UUID",
         "PR-L1-2d-2 (API-PUR-CART-001): the runtime surface gains createSelfCartPurchaseRpc, cartPurchaseRequestSchema and cartPurchaseResponseSchema, 33 runtime values in all; createSelfOrdersRpc and createSelfPurchaseStartRpc keep their own routes",
         "PR-L1-2e-1a (API-ORD-003): the runtime surface gains createSelfOrderStatusRpc, orderOutcomeOf, orderRefParamSchema and orderStatusResponseSchema, 37 runtime values in all",
-        "PR-L1-2e-1b (API-ORD-001): the runtime surface gains orderListQuerySchema and orderListResponseSchema, 39 runtime values in all (orderListItemSchema is not exported)"
+        "PR-L1-2e-1a C-1a-R (SEC-PAY-017, UCR-180-008): the runtime surface gains receiptUrlHost (steps 1-5 of the Receipt URL check), 38 runtime values in all",
+        "PR-L1-2e-1b (API-ORD-001): the runtime surface gains orderListQuerySchema and orderListResponseSchema, 40 runtime values in all (orderListItemSchema is not exported)"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -40286,12 +40287,13 @@
         "PAY-ORD-012",
         "BR-ORD-004",
         "SEC-API-029",
-        "TST-GEN-004"
+        "TST-GEN-004",
+        "SEC-PAY-017"
       ],
       "system_invariant_ids": [],
       "api_operation_ids": ["API-ORD-003"],
       "db_constraint_names": [],
-      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp with createOwnerOrderReadRepository on app_api_runtime over verified TLS (the column privileges of migrations 0013 and 0015 only), a stub Principal source and the in-memory rate limit; Event, Offerings, Goods, Business Profiles, Orders (Items, Allocations, Checkout Attempts), Entry Tickets, completed Payment Bindings and Notification Requests are written by the administrator connection (tests/harness/db/owner-order-fixtures.ts, synthetic rows only: receipt.example.test URLs, cs_test_ strings that do not exist, no Email address) and every result is read back on it; Karaoke Sales Configurations, Scopes, Slots, Order Items, Holds, Reservations and Karaoke Tickets are also written by the administrator connection (seedKaraokeOrder, setReservationState, seedKaraokeTicket in the same harness) and the runtime role reads them through the table-level SELECT of migrations 0004 and 0011, never karaoke_tickets or notification_requests.source_reservation_id",
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp with createOwnerOrderReadRepository on app_api_runtime over verified TLS (the column privileges of migrations 0013 and 0015 only), a stub Principal source and the in-memory rate limit; Event, Offerings, Goods, Business Profiles, Orders (Items, Allocations, Checkout Attempts), Entry Tickets, completed Payment Bindings and Notification Requests are written by the administrator connection (tests/harness/db/owner-order-fixtures.ts, synthetic rows only: receipt.example.test URLs, cs_test_ strings that do not exist, no Email address) and every result is read back on it; Karaoke Sales Configurations, Scopes, Slots, Order Items, Holds, Reservations and Karaoke Tickets are also written by the administrator connection (seedKaraokeOrder, setReservationState, seedKaraokeTicket in the same harness) and the runtime role reads them through the table-level SELECT of migrations 0004 and 0011, never karaoke_tickets or notification_requests.source_reservation_id; createApp is given stripeReceiptAllowedHosts [receipt.example.test]",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -40301,7 +40303,8 @@
         "A CONFIRMED composite Order (two Entry lines, one Goods line) is answered line by line in line_no order with kind, target_ref (Offering / Goods Public Reference), the purchase-time name (unchanged after the Offering and Goods are renamed), quantity, unit_price and subtotal as decimal strings of the Order currency and slot null; created_at is UTC with milliseconds; entry_ticket_refs follow line_no then issuance ordinal whatever the Public References and Ticket states (USED and CANCELED included); goods_item_refs follow line_no whatever the Public References; reservation_ref is null",
         "Receipt: a completed Binding with a URL gives { url }; a Binding with payment_completed_at NULL gives null even with a URL; a completed Binding with no URL gives null with the entitlements still filled (PAY-ORD-012); with several completed Bindings the earliest payment_completed_at wins (not the lowest id, attempt number or URL), at the same instant the first URL in COLLATE \"C\" byte order wins, and a completed Binding without a URL is skipped (Q14(b)-A); a stored URL that is http:, relative, scheme-less or javascript: gives null with a 200, while an absolute https: URL with a query (https://receipt.example.test/r/with-query?s=ap) is returned unchanged as receipt.url (Q14(c)-A)",
         "The body's key set is the schema's; no Internal ID, Stripe ID, Profile column or address is in it; the 200 carries Cache-Control no-store, private, max-age=0 and Pragma no-cache",
-        "Karaoke (SPEC-110 section 31, plan v6.3 C-1a-K): (K1) a CONFIRMED KARAOKE_PURCHASE Order (Reservation CONFIRMED whose usage snapshot differs from the Slot's) is a 200 with one KARAOKE line: target_ref the Slot's Public Reference, quantity 1, the purchase-time name (unchanged after the Sales Configuration is renamed), unit_price and subtotal, and slot { usage_start, usage_end } equal to karaoke_slots (milliseconds, UTC) and not to the Reservation's snapshot; entry_ticket_refs and goods_item_refs are []; reservation_ref is the Reservation's lower-case Public Reference; the Receipt is shown and notification_summary is read (not null); (K2) when an administrator moves the Reservation to CANCELED while the Order stays CONFIRMED the answer is the same 200 with the same reservation_ref; (K3) Q15(a)-A: a CONFIRMED Karaoke Order with no Reservation row is a 200 with reservation_ref null and the same line and slot; (K4) Q15(b)-A: an Order with two Karaoke lines, each with its own Slot, Hold and Reservation, is a 500 INTERNAL_ERROR with no data; (K5) the Karaoke body has no Karaoke Ticket, Hold, Exclusive Scope or Sales Configuration reference (a Karaoke Ticket written by the administrator does not break the read), no internal id, numbers only in line_no and quantity, and slot has exactly usage_start and usage_end"
+        "Karaoke (SPEC-110 section 31, plan v6.3 C-1a-K): (K1) a CONFIRMED KARAOKE_PURCHASE Order (Reservation CONFIRMED whose usage snapshot differs from the Slot's) is a 200 with one KARAOKE line: target_ref the Slot's Public Reference, quantity 1, the purchase-time name (unchanged after the Sales Configuration is renamed), unit_price and subtotal, and slot { usage_start, usage_end } equal to karaoke_slots (milliseconds, UTC) and not to the Reservation's snapshot; entry_ticket_refs and goods_item_refs are []; reservation_ref is the Reservation's lower-case Public Reference; the Receipt is shown and notification_summary is read (not null); (K2) when an administrator moves the Reservation to CANCELED while the Order stays CONFIRMED the answer is the same 200 with the same reservation_ref; (K3) Q15(a)-A: a CONFIRMED Karaoke Order with no Reservation row is a 200 with reservation_ref null and the same line and slot; (K4) Q15(b)-A: an Order with two Karaoke lines, each with its own Slot, Hold and Reservation, is a 500 INTERNAL_ERROR with no data; (K5) the Karaoke body has no Karaoke Ticket, Hold, Exclusive Scope or Sales Configuration reference (a Karaoke Ticket written by the administrator does not break the read), no internal id, numbers only in line_no and quantity, and slot has exactly usage_start and usage_end",
+        "Receipt (vi): a stored https URL that fails SEC-PAY-017 (another host, a prefix, subdomain or suffix of the allowed host, userinfo, a port other than 443, a control character, a space, a backslash) gives null with the entitlements intact, an explicit :443 is shown as stored, and when the Receipt chosen by Q14(b)-A fails the answer is null, not a later Binding's URL (plan C-1a-R, R-6)"
       ],
       "expected_db_postconditions": [
         "The reads need only the column privileges of migrations 0013 and 0015 (a read of payment_bindings.id or a recipient column would fail with 42501); notification_requests.source_reservation_id and karaoke_tickets are not read (a read would fail with 42501, so every Karaoke case above is a 200 or, for (K4), the intended 500)"
@@ -40327,7 +40330,7 @@
       "system_invariant_ids": [],
       "api_operation_ids": ["API-ORD-003"],
       "db_constraint_names": [],
-      "preconditions": "createApp with a stub Principal source, a recording ownerOrders store (tests/harness/api/owner-order-detail.ts) and the in-memory rate limit; the Principal is verified (orders.self.read is AUTHENTICATED, so the 403 that remains is a missing Business Profile)",
+      "preconditions": "createApp with a stub Principal source, a recording ownerOrders store (tests/harness/api/owner-order-detail.ts) and the in-memory rate limit; the Principal is verified (orders.self.read is AUTHENTICATED, so the 403 that remains is a missing Business Profile); stripeReceiptAllowedHosts is [receipt.example.test]",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -42918,6 +42921,126 @@
       ],
       "sensitivity_class": "synthetic",
       "critical": false
+    },
+    {
+      "test_case_id": "TC-SEC-PAY-017-001",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": ["SEC-PAY-017", "API-ORD-003", "DEV-API-003"],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Synthetic URL strings on reserved .test / .example names; no clock, network or database",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "receiptUrlHost returns the parsed (lower-cased) host of an absolute https URL with no userinfo and no port, a query or fragment allowed, and an explicit :443 accepted because the parser empties the default port (SPEC-140 v2.7.0 section 52 steps 1-5, UCR-180-008)",
+        "It returns undefined for a stored string with a control character (Cc), a white space (JavaScript \\s) or a backslash anywhere (checked before parsing), a relative or unparsable string, a scheme other than https:, a non-empty parsed username or password, and a port other than 443; an empty userinfo marker (https://@host) leaves both parsed values empty and is accepted (plan R-4)",
+        "The API-ORD-003 response schema accepts receipt.url only when receiptUrlHost accepts it"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-SEC-PAY-017-002",
+      "level": "API",
+      "suite": "api",
+      "upstream_rule_ids": ["SEC-PAY-017", "INF-PRV-004", "API-ORD-003", "SPEC-110-31"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ORD-003"],
+      "db_constraint_names": [],
+      "preconditions": "createApp with a stub Principal source, a recording ownerOrders store and the in-memory rate limit (tests/harness/api/owner-order-detail.ts); stripeReceiptAllowedHosts is [receipt.example.test] unless the case gives another set or omits it",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [200],
+      "expected_domain_postconditions": [
+        "A CONFIRMED Order whose stored Receipt URL has a host outside the set (another host, a subdomain, a prefix or suffix of an allowed host, the parent domain), userinfo, a port other than 443, a control character, a space or a backslash is a 200 with receipt null, the entitlements intact and the refused URL nowhere in the body",
+        "An explicit :443, an upper-case host and a query on an allowed host are shown as stored; with several hosts each is matched exactly; the empty set and a createApp without the dependency show no Receipt (INF-PRV-004, plan R-5)"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-INF-PRV-004-001",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": ["INF-PRV-004", "SEC-PAY-017"],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Synthetic env from tests/harness/config/api-env.ts; no network, database or Redis",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "STRIPE_RECEIPT_ALLOWED_HOSTS unset, empty or [] is the empty set and the API configuration is valid; a JSON array of canonical host names is read as given with duplicates merged into a frozen array (SPEC-180 v2.10.0 section 30.1); a canonical name that ends in a number but is not read as IPv4 by the URL parser (receipt.example.123, a.0x, a.b.c.d.1) is not an IP literal and is accepted"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-INF-PRV-004-002",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": ["INF-PRV-004", "INF-HLT-002", "SEC-ERR-005"],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Synthetic env from tests/harness/config/api-env.ts; no network, database or Redis",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "A value that is not JSON, not an array, or holds a non-string, an empty or non-canonical name (upper case, trailing dot, empty label), a scheme, port, path, query, fragment, userinfo, a wildcard, an IPv4 literal (any name the WHATWG URL parser reads as IPv4, including 127.1 and 0x7f.1), an IPv6 literal, localhost, *.localhost or *.local makes the API configuration invalid, with no fallback to a smaller set; the error message is exactly Invalid server configuration, the error has no cause, and a value of 8 characters or more is not in its stack",
+        "The Email Worker and the Reconciliation Worker do not read the variable: a valid or invalid value changes nothing and they carry no such setting (plan R-1)"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-INF-PRV-004-003",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": ["INF-PRV-004", "INF-HLT-002", "SEC-ERR-005"],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "bootstrap with @off-r39x/db stubbed (no database), the real createApp wrapped in a spy, a socket-less serve double and the in-memory rate limit store",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "bootstrap passes the parsed set (duplicates merged) to createApp as stripeReceiptAllowedHosts, and the empty set when the variable is unset or empty",
+        "An invalid value stops bootstrap with Invalid server configuration before the database, the app or the server is created, and the value is not in the error"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
     }
   ]
 }

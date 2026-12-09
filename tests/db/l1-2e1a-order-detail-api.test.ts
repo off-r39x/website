@@ -78,7 +78,8 @@ const WEB = "https://web.example.test";
 const API = "https://api.example.test";
 const GOOD = "e30.e30.c2ln";
 const ref = (n: number) => `00000000-0000-4000-8000-${n.toString(16).padStart(12, "0")}`;
-const RECEIPT = (tail: string) => `https://receipt.example.test/r/${tail}`;
+const RECEIPT_HOST = "receipt.example.test";
+const RECEIPT = (tail: string) => `https://${RECEIPT_HOST}/r/${tail}`;
 
 let admin: Client;
 let ca: string;
@@ -131,6 +132,8 @@ function appFor(owner: Owner, pool: Pool = runtime.pool, roles: string[] = []) {
       store: { findByAuthSubject: async () => principalOf(owner, roles) },
     },
     ...{ ownerOrders: createOwnerOrderReadRepository(pool) },
+    // SEC-PAY-017 / INF-PRV-004: the host of RECEIPT(); (vi) stores URLs on other hosts.
+    stripeReceiptAllowedHosts: [RECEIPT_HOST],
   });
   return {
     get: async (orderRef: string, query = "") =>
@@ -591,6 +594,45 @@ describe("TC-API-003-204 the lines, the Receipt and the entitlements of an Order
       expect(data.receipt, stored).toBeNull();
       expect(data.entitlements.entry_ticket_refs, stored).toHaveLength(1);
     }
+  });
+
+  it("TC-API-003-204 receipt (vi) a stored https URL that fails SEC-PAY-017 (a host outside STRIPE_RECEIPT_ALLOWED_HOSTS, a suffix or subdomain of an allowed host, userinfo, a port other than 443, a control character, a space, a backslash) gives null with a 200 and the entitlements intact; an explicit :443 is shown as stored (UCR-180-008)", async () => {
+    for (const stored of [
+      "https://other.example.test/r/foreign-host",
+      "https://evil-receipt.example.test/r/prefix",
+      "https://sub.receipt.example.test/r/subdomain",
+      "https://receipt.example.test.evil.example/r/suffix",
+      "https://user@receipt.example.test/r/userinfo",
+      "https://receipt.example.test:8443/r/port",
+      "https://receipt.example.test/r/control\u0001char",
+      "https://receipt.example.test/r/with space",
+      "https://receipt.example.test\\r\\backslash",
+    ]) {
+      const data = await receiptOf([
+        { attemptNo: 1, completedAt: at(1), receiptUrl: stored, active: true },
+      ]);
+      expect(data.receipt, JSON.stringify(stored)).toBeNull();
+      expect(data.entitlements.entry_ticket_refs, JSON.stringify(stored)).toHaveLength(1);
+    }
+    const explicit = "https://receipt.example.test:443/r/explicit-default-port";
+    const shown = await receiptOf([
+      { attemptNo: 1, completedAt: at(1), receiptUrl: explicit, active: true },
+    ]);
+    expect(shown.receipt).toEqual({ url: explicit });
+  });
+
+  it("TC-API-003-204 receipt (vi) the check applies to the Receipt chosen by Q14(b)-A: when that URL fails, the answer is null, not another Binding's URL (plan C-1a-R, R-6)", async () => {
+    const data = await receiptOf([
+      {
+        attemptNo: 1,
+        completedAt: at(1),
+        receiptUrl: "https://other.example.test/r/earliest",
+        active: true,
+      },
+      { attemptNo: 2, completedAt: at(2), receiptUrl: RECEIPT("later-allowed") },
+    ]);
+    expect(data.receipt).toBeNull();
+    expect(data.entitlements.entry_ticket_refs).toHaveLength(1);
   });
 
   it("TC-API-003-204 the body's key set is the schema's: no Internal ID, no Stripe ID, no Profile column, no address; the 200 carries Cache-Control no-store, private, max-age=0 and Pragma no-cache", async () => {

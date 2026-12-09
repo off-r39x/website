@@ -377,6 +377,8 @@ export interface OwnerOrderRouteDependencies {
     readonly auth?: { verifier: TokenVerifier; store: PrincipalStore } | undefined;
     /** API-ORD-003. Absent => the route fails closed (503). */
     readonly ownerOrders?: OwnerOrderReadStore | undefined;
+    /** SEC-PAY-017 / INF-PRV-004. Absent => the empty set: no Receipt is shown, the rest is answered (plan R-5). */
+    readonly stripeReceiptAllowedHosts?: readonly string[] | undefined;
   };
   readonly principalHooks: PrincipalRateLimitHooks | undefined;
 }
@@ -389,6 +391,7 @@ export interface OwnerOrderRouteDependencies {
 export function createOwnerOrderRoutes(dependencies: OwnerOrderRouteDependencies) {
   const { principalHooks } = dependencies;
   const { auth, ownerOrders } = dependencies.app;
+  const receiptAllowedHosts = dependencies.app.stripeReceiptAllowedHosts ?? [];
   // Fail closed when a dependency is missing, before the Principal store is touched.
   const guard: MiddlewareHandler<ApiEnvironment> = async (c, next) => {
     if (!auth || !principalHooks || !ownerOrders) throw new ApiFailure("TEMPORARY_UNAVAILABLE");
@@ -410,10 +413,11 @@ export function createOwnerOrderRoutes(dependencies: OwnerOrderRouteDependencies
         if (!ownerOrders) throw new ApiFailure("TEMPORARY_UNAVAILABLE");
         const orderRef = orderRefParamSchema.safeParse(c.req.param("order_ref"));
         if (!orderRef.success) throw new ApiFailure("VALIDATION_FAILED");
-        const result = await readOwnOrderStatus(ownerOrders, {
-          profileRef: c.get("principal").profileRef,
-          orderRef: orderRef.data,
-        });
+        const result = await readOwnOrderStatus(
+          ownerOrders,
+          { profileRef: c.get("principal").profileRef, orderRef: orderRef.data },
+          receiptAllowedHosts,
+        );
         if (result.kind === "rejected") throw new ApiFailure(result.code);
         if (result.kind === "temporary") throw new ApiFailure(result.code);
         if (result.kind !== "success") throw new ApiFailure("INTERNAL_ERROR");

@@ -27,6 +27,7 @@ export {
   type PurchaseEligibilityRequest,
   purchaseEligibilityRequestSchema,
   purchaseEligibilityResponseSchema,
+  receiptUrlHost,
 } from "./schemas/orders.ts";
 export {
   type CurrentProfile,

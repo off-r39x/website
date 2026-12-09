@@ -67,7 +67,8 @@ export const RESERVATION_REF = ref(0x541);
 /** The Karaoke Slot's usage window (SPEC-100 §28, milliseconds, UTC, `wireTime`). */
 export const SLOT_START = "2026-12-20T03:00:00.000Z";
 export const SLOT_END = "2026-12-20T03:30:00.000Z";
-export const RECEIPT_URL = "https://receipt.example.test/r/synthetic-order-501";
+export const RECEIPT_HOST = "receipt.example.test";
+export const RECEIPT_URL = `https://${RECEIPT_HOST}/r/synthetic-order-501`;
 export const CREATED_AT = "2026-12-01T01:02:03.456Z";
 
 export type OrderStateLike =
@@ -532,6 +533,13 @@ export interface OwnerOrderRigOptions {
   /** createApp's drain switch; the rig's `state.draining` is read per request. */
   readonly drain?: boolean;
   readonly allowedHosts?: readonly string[];
+  /**
+   * SEC-PAY-017 / INF-PRV-004: the Stripe receipt host allowlist given to createApp. Defaults to the host of
+   * RECEIPT_URL, so the stored URL of the fixtures is shown.
+   */
+  readonly receiptAllowedHosts?: readonly string[];
+  /** Pass no `stripeReceiptAllowedHosts` dependency to createApp (plan C-1a-R, R-5). */
+  readonly omitReceiptHosts?: boolean;
   /** More createApp dependencies (for example a purchaseEligibility store for the control cases). */
   readonly dependencies?: Record<string, unknown>;
   /** Pass no `listCursorKey` to createApp (API-ORD-001 fails closed: 503, INF-SEC-007). */
@@ -607,6 +615,9 @@ export function ownerOrderRig(options: OwnerOrderRigOptions = {}): OwnerOrderRig
     publicContent: createRecordingPublicContentStore(),
     ...(options.omitStore ? {} : { ownerOrders: store }),
     ...(options.omitCursorKey ? {} : { listCursorKey: options.cursorKey ?? LIST_KEY }),
+    ...(options.omitReceiptHosts
+      ? {}
+      : { stripeReceiptAllowedHosts: options.receiptAllowedHosts ?? [RECEIPT_HOST] }),
     ...(options.dependencies ?? {}),
     ...(options.drain ? { draining: () => state.draining } : {}),
     ...(options.allowedHosts ? { allowedHosts: options.allowedHosts } : {}),

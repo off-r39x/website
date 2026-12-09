@@ -18,6 +18,7 @@ import {
   ownerOrderRig,
   PROFILE_REF,
   principalRow,
+  RECEIPT_HOST,
   RECEIPT_URL,
   RESERVATION_REF,
   SLOT_END,
@@ -503,5 +504,88 @@ describe("TC-API-003-205 the path is the registered one only", () => {
       expect([404, 405], method).toContain(res.status);
     }
     expect(r.store.calls).toEqual([]);
+  });
+});
+
+// PR-L1-2e-1a C-1a-R (TC-SEC-PAY-017-002, G4): SEC-PAY-017 on the route (SPEC-140 v2.7.0 §52, SPEC-110 v2.20.1 §31,
+// UCR-180-008). The rig gives createApp stripeReceiptAllowedHosts = [RECEIPT_HOST] unless a case says otherwise. A URL
+// that fails the check is `receipt: null` with a 200 and the rest of the body intact, never a 500. Written before the
+// check exists: today only the https: test runs, so each foreign-host / userinfo / port / character case is shown.
+describe("TC-SEC-PAY-017-002 the Receipt URL is shown only when it passes SEC-PAY-017 against STRIPE_RECEIPT_ALLOWED_HOSTS", () => {
+  const receiptFor = async (
+    receiptUrl: string | null,
+    rig: Parameters<typeof ownerOrderRig>[0] = {},
+  ) => {
+    const r = ownerOrderRig({
+      ...rig,
+      store: createRecordingOwnerOrderStore([stored({ order: confirmedRow({ receiptUrl }) })]),
+    });
+    const res = await r.get(ORDER_REF);
+    expect(res.status, String(receiptUrl)).toBe(200);
+    const data = (await res.json()).data;
+    expect(data.entitlements.entry_ticket_refs, String(receiptUrl)).toHaveLength(2);
+    expect(data.state, String(receiptUrl)).toBe("CONFIRMED");
+    return data.receipt as { url: string } | null;
+  };
+
+  it("TC-SEC-PAY-017-002 step 6: a host outside the set, or only a suffix, prefix or subdomain of an allowed host, gives receipt: null", async () => {
+    for (const url of [
+      "https://other.example.test/r/synthetic-order-501",
+      "https://sub.receipt.example.test/r/synthetic-order-501",
+      "https://xreceipt.example.test/r/synthetic-order-501",
+      "https://receipt.example.test.other.example/r/synthetic-order-501",
+      "https://example.test/r/synthetic-order-501",
+    ])
+      expect(await receiptFor(url), url).toBeNull();
+  });
+
+  it("TC-SEC-PAY-017-002 steps 1, 4 and 5 on an allowed host: userinfo, a port other than 443, a control character, a space or a backslash gives receipt: null", async () => {
+    for (const url of [
+      `https://user@${RECEIPT_HOST}/r/synthetic-order-501`,
+      `https://user:secret@${RECEIPT_HOST}/r/synthetic-order-501`,
+      `https://${RECEIPT_HOST}@other.example.test/r/synthetic-order-501`,
+      `https://${RECEIPT_HOST}:8443/r/synthetic-order-501`,
+      `https://${RECEIPT_HOST}/r/synthetic-order-501\n`,
+      `https://${RECEIPT_HOST}/r/synthetic\u0000order`,
+      `https://${RECEIPT_HOST}/r/synthetic order`,
+      `https://${RECEIPT_HOST}${String.fromCodePoint(0x5c)}r${String.fromCodePoint(0x5c)}synthetic-order-501`,
+    ])
+      expect(await receiptFor(url), JSON.stringify(url)).toBeNull();
+  });
+
+  it("TC-SEC-PAY-017-002 an explicit :443, an upper-case host and a query on an allowed host are shown as stored (plan R-2)", async () => {
+    for (const url of [
+      `https://${RECEIPT_HOST}:443/r/synthetic-order-501`,
+      "https://RECEIPT.example.test/r/synthetic-order-501",
+      `${RECEIPT_URL}?s=ap`,
+    ])
+      expect(await receiptFor(url), url).toEqual({ url });
+  });
+
+  it("TC-SEC-PAY-017-002 the set may hold several hosts: each is matched exactly", async () => {
+    const hosts = ["pay.example.test", RECEIPT_HOST];
+    expect(await receiptFor(RECEIPT_URL, { receiptAllowedHosts: hosts })).toEqual({
+      url: RECEIPT_URL,
+    });
+    const other = "https://pay.example.test/r/synthetic-order-501";
+    expect(await receiptFor(other, { receiptAllowedHosts: hosts })).toEqual({ url: other });
+    expect(await receiptFor(RECEIPT_URL, { receiptAllowedHosts: ["pay.example.test"] })).toBeNull();
+  });
+
+  it("TC-SEC-PAY-017-002 the empty set (INF-PRV-004: unset) and a createApp without the dependency (plan R-5) show no Receipt", async () => {
+    expect(await receiptFor(RECEIPT_URL, { receiptAllowedHosts: [] })).toBeNull();
+    expect(await receiptFor(RECEIPT_URL, { omitReceiptHosts: true })).toBeNull();
+  });
+
+  it("TC-SEC-PAY-017-002 the response does not carry a refused URL anywhere in its body", async () => {
+    const refused = "https://other.example.test/r/refused-synthetic-url";
+    const r = ownerOrderRig({
+      store: createRecordingOwnerOrderStore([
+        stored({ order: confirmedRow({ receiptUrl: refused }) }),
+      ]),
+    });
+    const text = await (await r.get(ORDER_REF)).text();
+    expect(text).not.toContain("refused-synthetic-url");
+    expect(text).not.toContain("other.example.test");
   });
 });

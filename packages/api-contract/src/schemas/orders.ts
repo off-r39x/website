@@ -86,7 +86,13 @@ export type EntryPurchaseRequest = z.infer<typeof entryPurchaseRequestSchema>;
 // declared, module-scoped (as in schemas/public.ts).
 declare const URL: new (
   input: string,
-) => { readonly protocol: string; readonly username: string; readonly password: string };
+) => {
+  readonly protocol: string;
+  readonly username: string;
+  readonly password: string;
+  readonly port: string;
+  readonly hostname: string;
+};
 
 // SPEC-110 §29 shows the Checkout URL only as an https example, so the rule is the minimum: an https absolute URL that
 // parses, no userinfo, no whitespace or control character. A query and a fragment are allowed (a Stripe Checkout URL may
@@ -230,18 +236,35 @@ export const notificationSummarySchema = z.strictObject({
   status: z.enum(["NONE", "PENDING", "SENT", "ATTENTION_REQUIRED"]),
 });
 
-/**
- * Q14(c): a stored Receipt URL is shown only when it parses as a WHATWG URL whose protocol is `https:`. Nothing else is
- * judged (no host list, no query or fragment rule: a Stripe receipt URL may carry a query).
- */
-function isReceiptUrl(value: string): boolean {
+// SEC-PAY-017 step 1: characters URL parsing would strip or repair silently are refused before parsing.
+const RECEIPT_URL_REFUSED_CHARACTER = /[\p{Cc}\s\\]/u;
+/** A WHATWG URL parsed with no base, or `undefined` when parsing fails (a relative URL fails). */
+function parseAbsoluteUrl(value: string) {
   try {
-    return new URL(value).protocol === "https:";
+    return new URL(value);
   } catch {
-    return false;
+    return undefined;
   }
 }
-const receiptSchema = z.strictObject({ url: z.string().refine(isReceiptUrl) });
+/**
+ * SEC-PAY-017 steps 1-5 (SPEC-140 §52, UCR-180-008): the parsed (normalised) host of a stored Receipt URL that has no
+ * control character, white space or backslash, parses with no base URL, is `https:`, and has an empty username,
+ * password and port (an explicit `:443` is emptied by the parser and passes). `undefined` otherwise. A query or a
+ * fragment is not judged (a Stripe receipt URL may carry a query). Step 6, the exact match against
+ * `STRIPE_RECEIPT_ALLOWED_HOSTS`, is the caller's: this module does not know the configured set.
+ */
+export function receiptUrlHost(value: string): string | undefined {
+  if (RECEIPT_URL_REFUSED_CHARACTER.test(value)) return undefined;
+  const url = parseAbsoluteUrl(value);
+  if (url === undefined) return undefined;
+  if (url.protocol !== "https:") return undefined;
+  if (url.username !== "" || url.password !== "") return undefined;
+  if (url.port !== "") return undefined;
+  return url.hostname;
+}
+const receiptSchema = z.strictObject({
+  url: z.string().refine((value) => receiptUrlHost(value) !== undefined),
+});
 
 const confirmedEntitlementsSchema = z.strictObject({
   entry_ticket_refs: z.array(lowerCaseUuidSchema),
