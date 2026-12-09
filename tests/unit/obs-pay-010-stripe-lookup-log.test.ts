@@ -43,7 +43,10 @@ interface Scenario {
   readonly lateClock?: true;
   /** The monotonic clock throws on its 2nd read (the start of request()), so a non-Stripe, non-deadline error reaches the catch. */
   readonly unexpected?: true;
-  /** The deadline passed although the error_code is not STRIPE_TIMEOUT (a late failure settled before the timer). */
+  /**
+   * The 10 second system deadline (SPEC-150 section 9) was exceeded, so reliability.timeout.occurred follows the
+   * provider_call (SPEC-160 section 22). Decided by the deadline only, never by the error_code.
+   */
   readonly timedOut?: true;
   readonly expectedTransportCalls?: number;
   readonly expected: {
@@ -150,12 +153,14 @@ const SCENARIOS: readonly Scenario[] = [
   {
     name: "deadline",
     fakeTimers: true,
+    timedOut: true,
     transport: () => () => new Promise<Response>(() => {}),
     expected: temp("STRIPE_TIMEOUT"),
   },
   {
     name: "late success",
     lateClock: true,
+    timedOut: true,
     transport: (method, setClock) => async () => {
       setClock(10_001);
       return ok(method);
@@ -185,8 +190,23 @@ const SCENARIOS: readonly Scenario[] = [
     expected: blocked("STRIPE_REQUEST_REJECTED"),
   },
   {
-    name: "SDK timeout",
-    transport: () => async () => {
+    // An ETIMEDOUT before the 10 second deadline is a temporary lookup failure (SPEC-150 section 9) but not the
+    // system-side deadline: no reliability.timeout.occurred (SPEC-160 section 22; PR #149 review F-8).
+    name: "SDK timeout before the deadline",
+    lateClock: true,
+    transport: (_method, setClock) => async () => {
+      setClock(9_999);
+      throw Object.assign(new Error("synthetic"), { code: "ETIMEDOUT" });
+    },
+    expected: temp("STRIPE_TIMEOUT"),
+  },
+  {
+    // The SDK's own timeout is the same 10 seconds; settling at the deadline is the deadline.
+    name: "SDK timeout at the deadline",
+    lateClock: true,
+    timedOut: true,
+    transport: (_method, setClock) => async () => {
+      setClock(10_000);
       throw Object.assign(new Error("synthetic"), { code: "ETIMEDOUT" });
     },
     expected: temp("STRIPE_TIMEOUT"),
@@ -301,9 +321,9 @@ async function checkScenario(method: Method, scenario: Scenario): Promise<void> 
     if (key === "error_code" && error_code) continue;
     expect(record, `${label}: ${key}`).not.toHaveProperty(key);
   }
-  // Only a deadline adds the timeout event, after the provider_call, with the same duration.
+  // Only an exceeded deadline adds the timeout event, after the provider_call, with the same duration.
   const timeouts = rig.of(TIMEOUT_EVENT);
-  if (error_code === "STRIPE_TIMEOUT" || scenario.timedOut) {
+  if (scenario.timedOut) {
     expect(timeouts, label).toHaveLength(1);
     expect(timeouts[0], label).toMatchObject({
       level: "WARN",

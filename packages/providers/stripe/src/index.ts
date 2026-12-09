@@ -107,8 +107,9 @@ export function createStripeLookup(
       late = false;
     } catch (error) {
       failure = classifyLookupError(error);
-      // A failure can settle before the deadline timer although the deadline has passed; it keeps its class.
-      late = performance.now() - started >= TIMEOUTS.stripeMs;
+      // Only the 10 second system deadline is a deadline: our timer, or the monotonic clock when a failure settles
+      // before that timer (it keeps its class). An earlier ETIMEDOUT stays a temporary failure.
+      late = error instanceof DeadlineError || performance.now() - started >= TIMEOUTS.stripeMs;
     }
     const duration_ms = duration();
     logCorrelated(logger, {
@@ -120,9 +121,9 @@ export function createStripeLookup(
       error_code: failure.errorCode,
       duration_ms,
     });
-    // A system-side deadline overrun is also a reliability.timeout.occurred record (SPEC-160 section 22), judged apart
-    // from the error_code as on the create path.
-    if (failure.errorCode === "STRIPE_TIMEOUT" || late)
+    // A system-side deadline overrun is also a reliability.timeout.occurred record (SPEC-160 section 22), judged by the
+    // deadline alone, never by the error_code.
+    if (late)
       logCorrelated(logger, {
         ...common,
         event_name: "reliability.timeout.occurred",
