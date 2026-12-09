@@ -167,12 +167,39 @@ export function createStripeWebhookVerifier(
 ): PaymentWebhookVerifier {
   if (expectedMode !== "live" && expectedMode !== "test") throw new Error("Invalid webhook mode");
   const sdk = client(secret);
+  /** SPEC-160 section 22.2 (webhook_signature): the Operation comes from the calling correlation (OBS-SEC-011). */
+  const reject = (level: "WARN" | "ERROR", errorCode: string): null => {
+    logCorrelated(
+      logger,
+      {
+        event_name: "security.fail_closed.triggered",
+        control_category: "webhook_signature",
+        level,
+        result: "REJECTED",
+        is_retry: false,
+        provider: "STRIPE",
+        failure_class: "SECURITY_FAILURE",
+        error_code: errorCode,
+      },
+      { requireOperation: true },
+    );
+    return null;
+  };
+  const invalidSignature = () => reject("WARN", "WEBHOOK_SIGNATURE_INVALID");
   return {
     verify(rawBody, signature) {
       try {
-        if (!(rawBody instanceof Uint8Array) || typeof signature !== "string")
-          throw new Error("Raw webhook bytes required");
-        const event = sdk.webhooks.constructEvent(Buffer.from(rawBody), signature, webhookSecret);
+        // Inputs outside the specified values are refused without a record (the specification gives them none).
+        if (!(rawBody instanceof Uint8Array)) return null;
+        if (typeof signature !== "string") return invalidSignature();
+        let event: Stripe.Event;
+        try {
+          event = sdk.webhooks.constructEvent(Buffer.from(rawBody), signature, webhookSecret);
+        } catch (error) {
+          return error instanceof Stripe.errors.StripeSignatureVerificationError
+            ? invalidSignature()
+            : null;
+        }
         if (
           !/^evt_[A-Za-z0-9_]+$/.test(event.id) ||
           event.object !== "event" ||
@@ -181,23 +208,17 @@ export function createStripeWebhookVerifier(
           !Number.isSafeInteger(event.created) ||
           event.created < 0 ||
           typeof event.livemode !== "boolean" ||
-          event.livemode !== (expectedMode === "live") ||
           !event.data ||
           !event.data.object ||
           typeof event.data.object !== "object" ||
           Array.isArray(event.data.object)
         )
-          throw new Error("Invalid verified event");
+          return null;
+        // A configuration mismatch after a valid signature is never aggregated (OBS-SEC-012, OBS-WHK-004).
+        if (event.livemode !== (expectedMode === "live"))
+          return reject("ERROR", "STRIPE_MODE_MISMATCH");
         return { id: event.id, type: event.type, created: event.created, livemode: event.livemode };
       } catch {
-        logger?.log({
-          event_name: "security.fail_closed.triggered",
-          level: "WARN",
-          result: "REJECTED",
-          is_retry: false,
-          provider: "STRIPE",
-          failure_class: "SECURITY_FAILURE",
-        });
         return null;
       }
     },
