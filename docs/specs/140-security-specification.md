@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-140
 title: Security Specification
-version: 2.6.0
+version: 2.7.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -902,6 +902,17 @@ QR key rotationはPart XIを使用する。Active Tokenが旧versionで存在す
 - configured `STRIPE_RECEIPT_ALLOWED_HOSTS` exact host allowlistに一致
 - control characterなし
 
+照合は次の順に行い、1つでも満たさなければ不一致とする（`UCR-180-008`）。
+
+1. 保存された文字列を解析の前にそのまま検査し、制御文字（Unicode general category `Cc`）、空白、`\` を含まない。URL parserが黙って取り除く・直す文字を、解析後の値で見逃さないためである。
+2. base URLなしでURLとして解析できる（相対URLは不一致）。
+3. schemeが `https:` である。
+4. username・passwordが空である。
+5. portが空である。URL parserはschemeの既定port（`https:` の `443`）の明示を空へ正規化するため、`:443` の明示は許可し、それ以外の明示portは不一致とする。
+6. 解析後のhost（URL parserが正規化した値）が、`SPEC-180` §30.1 の `STRIPE_RECEIPT_ALLOWED_HOSTS` の要素のいずれかと完全に一致する。suffix一致・subdomainの許可を行わない。
+
+許可集合が空なら、すべて不一致とする。設定の形、未設定・不正な値の扱いは `SPEC-180` `INF-PRV-004` に従う。
+
 allowlist不一致時はlinkを非表示とし、provider responseをHTMLとしてproxy / renderしない。
 
 **SEC-PAY-018:** Receipt URLをServer-side fetchしてCustomerへproxyする機能を追加しない。これによりSSRF / content injection boundaryを増やさない。
@@ -1669,6 +1680,7 @@ Production startup / readinessで最低限次を検証する。
 5. verified Event IDをdedupeする。
 6. Refundはfull only + required idempotencyである。
 7. Provider result unknownでduplicate Refundを作らない。
+8. Stripe receipt URLは `SEC-PAY-017` の照合をすべて満たす場合だけ表示し、`STRIPE_RECEIPT_ALLOWED_HOSTS` が空なら表示しない。
 
 ## 97. QR acceptance
 
@@ -1891,6 +1903,14 @@ QR keyring（`packages/security`）の実装計画で、§55 のAADのbyte列が
 - **Status:** `INCORPORATED`（`SPEC-110 v2.16.0` `API-PUR-ENTRY-001`、`SPEC-140 v2.6.0`）
 - **本書側反映:** `SEC-ABU-029`「購入開始の事前確認」(2)。Transactionが返す権威的な不成立の応答を、`409 STATE_CONFLICT`（`item_failures`）に固定せず、各Operationの定めへ委ねた。応答は事前確認ではなくTransactionの結果で決まり、replay・既存の結果への収束が不成立の応答より先であることを明記した。段階3の評価位置・記録の規則と、(1)・(3)〜(5) は変更しない。新しいState、API、Database column、Rule IDは追加しない。
 - **残作業:** なし。
+
+### 101.9 UCR-180-008 — INCORPORATED
+
+`SPEC-180` が起票したStripe receipt host allowlistの設定の要求（`UCR-180-008`、`SPEC-180` §81）のうち、本書が所有する部分を本改訂（v2.7.0）で反映した。現在の契約は本文を正とする。
+
+- **Status:** `INCORPORATED`（`SPEC-180 v2.10.0` §30.1 `INF-PRV-004`、`SPEC-140 v2.7.0`）
+- **本書側反映:** §52 `SEC-PAY-017` に照合の手順（解析前の文字の検査、base URLなしの解析、port、hostの完全一致、空集合の扱い）と `SPEC-180` への参照を加えた。既定の `:443` 以外の明示portと、空白・`\` を含む文字列を不一致とする点で、改訂前より許可の範囲が狭い（`:443` の明示は許可する。Pull Request #148 のレビューを受けて、手順と本記録の記述を揃えた）。§96 項目8。`SEC-PAY-018` は変更しない。
+- **残作業:** 実装は `SPEC-180` `UCR-180-008` の残作業のとおり。
 
 ---
 
