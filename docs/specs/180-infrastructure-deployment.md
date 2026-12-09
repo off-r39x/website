@@ -2133,7 +2133,7 @@ SPEC-180は次をすべて満たしたとき受入可能とする。
 - Neon Managed Auth / JWT / region: https://neon.com/docs/auth/about / https://neon.com/docs/auth/guides/plugins/jwt / https://neon.com/docs/introduction/regions
 - Neon Auth production / SMTP / email customization: https://neon.com/docs/auth/production-checklist / https://neon.com/docs/auth/guides/customize-emails
 - Neon Auth Google / Email OTP / Magic Link: https://neon.com/docs/auth/guides/setup-oauth / https://neon.com/docs/auth/guides/plugins/email-otp / https://neon.com/docs/auth/guides/plugins/magic-link
-- ZeptoMail SMTP / Send Mail API / Webhook / Email Logs API: Zohoの公式ヘルプ（ZeptoMail、Zoho CPaaS。2026-11-17参照。実機の確認は `SPEC-120` §56 の `OPEN-MAIL-1〜9`）
+- ZeptoMail SMTP / Send Mail API / Webhook / Email Logs API: Zohoの公式ヘルプ（ZeptoMail、Zoho CPaaS。2026-11-17参照。実機の確認は `SPEC-120` §56 の `OPEN-MAIL-1〜10`）
 - Cloudflare Pages Direct Upload / preview / rollback: https://developers.cloudflare.com/pages/get-started/direct-upload/ / https://developers.cloudflare.com/pages/configuration/preview-deployments/ / https://developers.cloudflare.com/pages/configuration/rollbacks/
 - Cloudflare Pages headers / SPA routing: https://developers.cloudflare.com/pages/configuration/headers/ / https://developers.cloudflare.com/pages/configuration/serving-pages/
 - Railway regions: https://docs.railway.com/deployments/regions
