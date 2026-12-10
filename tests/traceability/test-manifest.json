@@ -42880,6 +42880,303 @@
       "expected_observability": [],
       "sensitivity_class": "synthetic",
       "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-PAY-010-001",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "OBS-PAY-010",
+        "SPEC-160-25",
+        "SPEC-160-17",
+        "SPEC-160-22",
+        "SPEC-150-9",
+        "OBS-LOG-002",
+        "OBS-PAY-002",
+        "TST-OBS-001",
+        "SPEC-160-59-74"
+      ],
+      "system_invariant_ids": [
+        "INV-010-10"
+      ],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "createStripeLookup with a transport double (vi.fn returning a synthetic Response, a rejection, or a promise that never settles under fake timers) and a recording logger that goes through the real createLogger (tests/harness/providers/stripe-log-rig.ts), which also refuses a fail-closed event without control_category or operation_id; synthetic cs_/re_ identifiers and sk_test_synthetic only",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "status_404",
+        "status_401",
+        "status_403",
+        "status_429",
+        "status_503",
+        "status_408",
+        "status_409",
+        "connection_error",
+        "invalid_json_body",
+        "deadline",
+        "late_success",
+        "late_failure",
+        "late_rejection",
+        "invalid_shape",
+        "sdk_timeout_before_deadline",
+        "sdk_timeout_at_deadline",
+        "unexpected_exception"
+      ],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "A non-Stripe, non-deadline exception inside request() returns TEMPORARY_FAILURE and writes one provider_call with level ERROR, result FAILED, failure_class null and error_code UNEXPECTED_INTERNAL_ERROR, no reliability.timeout.occurred, and no transport call",
+        "An SDK timeout (transport error code ETIMEDOUT) returns TEMPORARY_FAILURE and writes one WARN/FAILED/TEMPORARY_FAILURE provider_call with STRIPE_TIMEOUT; it is followed by one reliability.timeout.occurred with the same duration_ms only when it settles at or after the 10 second deadline (SPEC-150 section 9), not before it",
+        "A 200 whose body is not JSON is STRIPE_INVALID_RESPONSE (TEMPORARY_FAILURE), not STRIPE_CONNECTION_ERROR",
+        "A 503 or a 404 that settles after the deadline keeps STRIPE_SERVER_ERROR / TEMPORARY_FAILURE or STRIPE_REQUEST_REJECTED / BLOCKED and still adds one reliability.timeout.occurred",
+        "checkout(id) returns the same kind as before for every case and writes exactly one payment.checkout.provider_call per Stripe call: INFO/SUCCESS/SUCCESS on success; WARN/FAILED with failure_class TEMPORARY_FAILURE and STRIPE_INVALID_RESPONSE, STRIPE_RATE_LIMITED, STRIPE_SERVER_ERROR, STRIPE_REQUEST_TIMEOUT, STRIPE_IDEMPOTENCY_IN_USE, STRIPE_CONNECTION_ERROR or STRIPE_TIMEOUT; WARN/FAILED with PERMANENT_FAILURE and STRIPE_REQUEST_REJECTED or STRIPE_AUTHENTICATION_FAILED",
+        "The record carries provider STRIPE, is_retry false and an integer duration_ms and none of error_code on success, control_category, target_type, target_ref, provider_object_ref, business_cause_ref, attempt_number",
+        "Only an exceeded 10 second deadline (our timer, a late success, a late failure or an SDK timeout at the deadline) adds one reliability.timeout.occurred after the provider_call; no other case does, whatever its error_code (SPEC-160 section 22)",
+        "An identifier that is not a Checkout Session id returns BLOCKED, calls neither the transport nor the logger",
+        "No security.fail_closed.triggered is written; no record holds the API key, the provider message or the transport error text"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [
+        "The transport is called exactly once per lookup and never for an identifier of the wrong shape; no retry"
+      ],
+      "expected_observability": [
+        "payment.checkout.provider_call",
+        "reliability.timeout.occurred"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-PAY-010-002",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "OBS-PAY-010",
+        "SPEC-160-25",
+        "SPEC-160-17",
+        "SPEC-150-9",
+        "SPEC-160-22",
+        "SPEC-160-59-74"
+      ],
+      "system_invariant_ids": [
+        "INV-010-10"
+      ],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "createStripeLookup with a transport double (vi.fn returning a synthetic Response, a rejection, or a promise that never settles under fake timers) and a recording logger that goes through the real createLogger (tests/harness/providers/stripe-log-rig.ts), which also refuses a fail-closed event without control_category or operation_id; synthetic cs_/re_ identifiers and sk_test_synthetic only",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "status_404",
+        "status_401",
+        "status_403",
+        "status_429",
+        "status_503",
+        "status_408",
+        "status_409",
+        "connection_error",
+        "invalid_json_body",
+        "deadline",
+        "late_success",
+        "late_failure",
+        "late_rejection",
+        "invalid_shape",
+        "sdk_timeout_before_deadline",
+        "sdk_timeout_at_deadline",
+        "unexpected_exception"
+      ],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "refund(id) also covers the SDK timeout (before and at the deadline), the body that is not JSON, the late failures and the unexpected exception cases of TC-OBS-PAY-010-001 with the same values",
+        "refund(id) writes exactly one refund.provider_call per Stripe call with the values of TC-OBS-PAY-010-001 (shape cases: another id, an unknown status) and returns the same kind as before",
+        "An identifier that is not a Refund id returns BLOCKED, calls neither the transport nor the logger",
+        "A Checkout Session lookup and a Refund lookup never use each other's event name"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [
+        "The transport is called exactly once per lookup and never for an identifier of the wrong shape; no retry"
+      ],
+      "expected_observability": [
+        "refund.provider_call",
+        "reliability.timeout.occurred"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-PAY-010-003",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "OBS-PAY-010",
+        "OBS-GEN-002",
+        "SPEC-160-9.1",
+        "SPEC-160-9.2",
+        "SPEC-160-15",
+        "SPEC-160-59-74"
+      ],
+      "system_invariant_ids": [
+        "INV-010-10"
+      ],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "createStripeLookup with a transport double (vi.fn returning a synthetic Response, a rejection, or a promise that never settles under fake timers) and a recording logger that goes through the real createLogger (tests/harness/providers/stripe-log-rig.ts), which also refuses a fail-closed event without control_category or operation_id; synthetic cs_/re_ identifiers and sk_test_synthetic only",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "status_503",
+        "deadline"
+      ],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "Inside a reconciliation item correlation the records (and the timeout event) carry its operation_id and operation_execution_id and no request_id",
+        "Inside an HTTP request correlation all three IDs are written",
+        "Outside every correlation, and when the correlation provider throws, the record is still written without the three IDs and the lookup answer is unchanged",
+        "Every record passes the real log schema (no required-field violation)"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [
+        "The transport is called exactly once per lookup and never for an identifier of the wrong shape; no retry"
+      ],
+      "expected_observability": [
+        "payment.checkout.provider_call",
+        "refund.provider_call",
+        "reliability.timeout.occurred"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-PAY-010-004",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "OBS-GEN-003",
+        "OBS-PAY-010",
+        "SPEC-160-59-62",
+        "SPEC-160-59-74"
+      ],
+      "system_invariant_ids": [
+        "INV-010-10"
+      ],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "createStripeLookup with a transport double (vi.fn returning a synthetic Response, a rejection, or a promise that never settles under fake timers) and a recording logger that goes through the real createLogger (tests/harness/providers/stripe-log-rig.ts), which also refuses a fail-closed event without control_category or operation_id; synthetic cs_/re_ identifiers and sk_test_synthetic only",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "status_404",
+        "status_503",
+        "deadline",
+        "invalid_shape",
+        "log_failure"
+      ],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "With a logger that throws after validation and with a logger that always throws Invalid log record, checkout and refund resolve to exactly the answer they give without a logger (success, invalid shape, 404, 503, deadline) and never reject",
+        "The transport call count equals the count without a logger"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [
+        "The transport is called exactly once per lookup and never for an identifier of the wrong shape; no retry"
+      ],
+      "expected_observability": [
+        "payment.checkout.provider_call",
+        "refund.provider_call"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-SEC-010-008",
+      "level": "Security",
+      "suite": "security",
+      "upstream_rule_ids": [
+        "OBS-SEC-010",
+        "OBS-SEC-011",
+        "OBS-SEC-012",
+        "OBS-WHK-001",
+        "OBS-PAY-002",
+        "SPEC-160-22.2",
+        "SPEC-160-17",
+        "SEC-PAY-005",
+        "SEC-PAY-006",
+        "SEC-PAY-007",
+        "SEC-PAY-012",
+        "TST-OBS-001",
+        "SPEC-160-59-73"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [
+        "API-WHK-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "createStripeWebhookVerifier(sk_test_synthetic, whsec_synthetic, test) with a recording logger that goes through the real createLogger and refuses a fail-closed event without control_category or operation_id; signatures computed with HMAC-SHA256 over a synthetic raw body; refusals are called inside withLogCorrelation with API-WHK-001 and a synthetic execution",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "A signature of another secret, a malformed header, a header without v1, a missing signature and a signature older than the 300 second tolerance each return null and write exactly one security.fail_closed.triggered with control_category webhook_signature, the calling operation_id, operation_execution_id and request_id, WARN, REJECTED, SECURITY_FAILURE, WEBHOOK_SIGNATURE_INVALID, provider STRIPE and is_retry false",
+        "A correctly signed event of the other livemode returns null and writes ERROR, REJECTED, SECURITY_FAILURE, STRIPE_MODE_MISMATCH with the same correlation; 25 repetitions write 25 records (no aggregation)",
+        "A verified event returns the same object as before and writes nothing",
+        "No record carries provider_event_ref, actor_ref or target_ref; no record holds the signature, either secret, the raw body, the event id or the event type"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "security.fail_closed.triggered"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-SEC-010-009",
+      "level": "Security",
+      "suite": "security",
+      "upstream_rule_ids": [
+        "OBS-GEN-003",
+        "OBS-SEC-011",
+        "OBS-GEN-002",
+        "SEC-PAY-005",
+        "SEC-PAY-006",
+        "SEC-PAY-007",
+        "SPEC-160-59-62",
+        "SPEC-160-59-73"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [
+        "API-WHK-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "createStripeWebhookVerifier(sk_test_synthetic, whsec_synthetic, test) with a recording logger that goes through the real createLogger and refuses a fail-closed event without control_category or operation_id; signatures computed with HMAC-SHA256 over a synthetic raw body; refusals are called inside withLogCorrelation with API-WHK-001 and a synthetic execution",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "Outside every correlation, and with a request_id but no operation, every refusal returns null and the logger is not called",
+        "With a logger that throws after validation and with a logger that always throws Invalid log record, every refusal returns null and a verified event returns the same object, and verify never throws",
+        "No fail-closed event without control_category or operation_id reaches a logger in any of these cases",
+        "The verdict of every input equals the verdict of a verifier without a logger"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "security.fail_closed.triggered"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
     }
   ]
 }

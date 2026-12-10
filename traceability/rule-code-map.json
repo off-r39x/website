@@ -3838,8 +3838,11 @@
     },
     {
       "rule_id": "OBS-LOG-002",
-      "code_paths": ["packages/observability/src/index.ts"],
-      "test_case_ids": ["TC-COMMON-005", "TC-COMMON-010"],
+      "code_paths": [
+        "packages/observability/src/index.ts",
+        "packages/providers/stripe/src/index.ts"
+      ],
+      "test_case_ids": ["TC-COMMON-005", "TC-COMMON-010", "TC-OBS-PAY-010-001"],
       "notes": "No automatic request/provider/SQL serialization"
     },
     {
@@ -8645,9 +8648,10 @@
       "rule_id": "OBS-PAY-002",
       "code_paths": [
         "packages/providers/stripe/src/checkout.ts",
-        "packages/providers/stripe/src/same-key-write.ts"
+        "packages/providers/stripe/src/same-key-write.ts",
+        "packages/providers/stripe/src/index.ts"
       ],
-      "test_case_ids": ["TC-OBS-PAY-002-001"],
+      "test_case_ids": ["TC-OBS-PAY-002-001", "TC-OBS-PAY-010-001", "TC-OBS-SEC-010-008"],
       "notes": "PR-L1-3a provider implementation mapping only; Attempt state, transaction B and live Provider contracts are not asserted"
     },
     {
@@ -8715,7 +8719,9 @@
         "apps/api/src/api/middleware/auth.ts",
         "apps/api/src/api/routes/self-orders.ts",
         "apps/api/src/api/routes/self-profile.ts",
-        "packages/db/src/transactions/entry-purchase.ts"
+        "packages/db/src/transactions/entry-purchase.ts",
+        "packages/providers/stripe/src/index.ts",
+        "packages/providers/stripe/src/log.ts"
       ],
       "test_case_ids": [
         "TC-OBS-SEC-010-001",
@@ -8724,7 +8730,9 @@
         "TC-OBS-SEC-010-004",
         "TC-OBS-SEC-010-005",
         "TC-OBS-REC-005-002",
-        "TC-RLM-009-217"
+        "TC-RLM-009-217",
+        "TC-OBS-SEC-010-008",
+        "TC-OBS-SEC-010-009"
       ],
       "notes": "implementation mapping only: SPEC-160 v2.7.0 (UCR-160-001) PR-A, API emitters only; startup / readiness / worker are PR-B, Stripe is PR-C, the metric is a later PR (log only); synthetic evidence only"
     },
@@ -8736,14 +8744,18 @@
         "apps/api/src/api/app.ts",
         "apps/api/src/api/rate-limit.ts",
         "apps/api/src/api/middleware/request-context.ts",
-        "apps/api/src/api/failure.ts"
+        "apps/api/src/api/failure.ts",
+        "packages/providers/stripe/src/index.ts",
+        "packages/providers/stripe/src/log.ts"
       ],
       "test_case_ids": [
         "TC-OBS-SEC-011-001",
         "TC-OBS-SEC-011-002",
         "TC-OBS-SEC-010-003",
         "TC-OBS-SEC-010-004",
-        "TC-OBS-SEC-010-005"
+        "TC-OBS-SEC-010-005",
+        "TC-OBS-SEC-010-008",
+        "TC-OBS-SEC-010-009"
       ],
       "notes": "implementation mapping only: SPEC-160 v2.7.0 (UCR-160-001) PR-A, API emitters only; startup / readiness / worker are PR-B, Stripe is PR-C, the metric is a later PR (log only); synthetic evidence only"
     },
@@ -8762,7 +8774,13 @@
     {
       "rule_id": "TST-OBS-001",
       "code_paths": ["packages/observability/src/index.ts"],
-      "test_case_ids": ["TC-OBS-SEC-010-001", "TC-OBS-SEC-011-001", "TC-OBS-SEC-010-003"],
+      "test_case_ids": [
+        "TC-OBS-SEC-010-001",
+        "TC-OBS-SEC-011-001",
+        "TC-OBS-SEC-010-003",
+        "TC-OBS-PAY-010-001",
+        "TC-OBS-SEC-010-008"
+      ],
       "notes": "implementation mapping only: SPEC-160 v2.7.0 (UCR-160-001) PR-A, API emitters only; startup / readiness / worker are PR-B, Stripe is PR-C, the metric is a later PR (log only); synthetic evidence only"
     },
     {
@@ -8939,7 +8957,8 @@
         "packages/observability/src/log-correlation.ts",
         "packages/db/src/observability.ts",
         "packages/db/src/database.ts",
-        "apps/api/src/api/middleware/request-context.ts"
+        "apps/api/src/api/middleware/request-context.ts",
+        "packages/providers/stripe/src/log.ts"
       ],
       "test_case_ids": [
         "TC-OBS-GEN-002-001",
@@ -8948,9 +8967,31 @@
         "TC-OBS-GEN-002-004",
         "TC-OBS-GEN-002-005",
         "TC-OBS-GEN-002-006",
-        "TC-OBS-GEN-002-007"
+        "TC-OBS-GEN-002-007",
+        "TC-OBS-PAY-010-003",
+        "TC-OBS-SEC-010-009"
       ],
       "notes": "implementation mapping only (Issue #127): database log events of an HTTP request carry its request_id, operation_id and operation_execution_id (SPEC-160 sections 8, 9, 15) through an AsyncLocalStorage opened by the request context middleware; a transaction() retry keeps the execution (attempt_number tells attempts apart); an event that names its own operation or execution keeps that pair and takes only request_id; the idle pool error takes none. Workers and the seed have no business database processing through logDatabase yet (synthetic evidence; not a whole-system G7 claim)"
+    },
+    {
+      "rule_id": "OBS-PAY-010",
+      "code_paths": [
+        "packages/providers/stripe/src/index.ts",
+        "packages/providers/stripe/src/log.ts"
+      ],
+      "test_case_ids": [
+        "TC-OBS-PAY-010-001",
+        "TC-OBS-PAY-010-002",
+        "TC-OBS-PAY-010-003",
+        "TC-OBS-PAY-010-004"
+      ],
+      "notes": "implementation mapping only: SPEC-160 v2.10.0 (UCR-160-004) PR-C: Stripe Checkout Session / Refund lookups emit payment.checkout.provider_call / refund.provider_call once per call with the caller's correlation; no security.fail_closed.triggered; synthetic evidence only"
+    },
+    {
+      "rule_id": "OBS-WHK-001",
+      "code_paths": ["packages/providers/stripe/src/index.ts"],
+      "test_case_ids": ["TC-OBS-SEC-010-008"],
+      "notes": "implementation mapping only: PR-C Stripe webhook verifier refusals carry no signature, secret or raw body; synthetic evidence only"
     },
     {
       "rule_id": "SEC-PAY-017",
