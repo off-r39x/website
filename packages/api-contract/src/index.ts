@@ -19,10 +19,19 @@ export {
   type EntryPurchaseStart,
   entryPurchaseRequestSchema,
   entryPurchaseResponseSchema,
+  type OrderList,
+  type OrderListItem,
+  type OrderStatusResponse,
+  orderListQuerySchema,
+  orderListResponseSchema,
+  orderOutcomeOf,
+  orderRefParamSchema,
+  orderStatusResponseSchema,
   type PurchaseEligibilityList,
   type PurchaseEligibilityRequest,
   purchaseEligibilityRequestSchema,
   purchaseEligibilityResponseSchema,
+  receiptUrlHost,
 } from "./schemas/orders.ts";
 export {
   type CurrentProfile,
@@ -55,5 +64,5 @@ export {
   publicGoodsSchema,
   publicSponsorLogoListSchema,
 } from "./schemas/public.ts";
-export { createSelfOrdersRpc } from "./self-orders-rpc.ts";
+export { createSelfOrderStatusRpc, createSelfOrdersRpc } from "./self-orders-rpc.ts";
 export { createSelfCartPurchaseRpc, createSelfPurchaseStartRpc } from "./self-purchases-rpc.ts";

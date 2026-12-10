@@ -18,7 +18,9 @@ import { createSelfKaraokeRoutes } from "./routes/self-karaoke.ts";
 import {
   createCartPurchaseRoutes,
   createEntryPurchaseRoutes,
+  createOwnerOrderRoutes,
   createSelfOrdersRoutes,
+  type OwnerOrderRouteDependencies,
   type SelfOrdersRouteDependencies,
 } from "./routes/self-orders.ts";
 import {
@@ -35,11 +37,13 @@ export function mountRpcRoutes(
   app: Hono<ApiEnvironment>,
   dependencies: SelfProfileRouteDependencies &
     PublicRouteDependencies &
-    SelfOrdersRouteDependencies,
+    SelfOrdersRouteDependencies &
+    OwnerOrderRouteDependencies,
 ): void {
   app.route("/", createPublicRoutes(dependencies));
   app.route("/", createSelfProfileRoutes(dependencies));
   app.route("/", createSelfOrdersRoutes(dependencies));
+  app.route("/", createOwnerOrderRoutes(dependencies));
   // API-PUR-ENTRY-001 and API-PUR-CART-001 exist only with a purchase start dependency (the registry has them under
   // the same condition).
   if (dependencies.app.purchaseStart) {
