@@ -502,3 +502,74 @@ export async function seedOfferingNamed(
 ): Promise<Seeded> {
   return seedOffering(admin, eventId, { unitAmount: options.unitAmount, name: options.name });
 }
+
+// ---- PR-L1-2e-1b (API-ORD-001, the owner Order list) -------------------------------------------------------------------
+
+/** The microsecond UTC spelling of `created_at` (plan D-2): the sort key of the list cursor. */
+export const MICRO_FORMAT = `'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'`;
+
+/**
+ * Writes an Order's `created_at` as the administrator (the application never does), to an instant given to the
+ * microsecond (`2026-11-01T00:00:00.123456Z`), so that a test can make two Orders tie or differ by microseconds only.
+ * Nothing else of the row changes.
+ */
+export async function setOrderCreatedAt(
+  admin: Client,
+  orderId: string,
+  isoMicros: string,
+): Promise<void> {
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/.test(isoMicros))
+    throw new Error("created_at must be given to the microsecond");
+  await admin.query("UPDATE app.orders SET created_at = $1::timestamptz WHERE id = $2::bigint", [
+    isoMicros,
+    orderId,
+  ]);
+}
+
+/** An instant `days` before the database clock, truncated to the second, as a microsecond UTC string with `.000000`. */
+export async function pastInstant(admin: Client, days: number): Promise<string> {
+  return (
+    await admin.query(
+      `SELECT to_char(date_trunc('second', now() - make_interval(days => $1::int)) AT TIME ZONE 'UTC', ${MICRO_FORMAT}) AS at`,
+      [days],
+    )
+  ).rows[0].at as string;
+}
+
+/** `base` plus `micros` microseconds, as a microsecond UTC string. */
+export const plusMicros = (base: string, micros: number): string => {
+  const millis = Date.parse(base.replace(/\d{3}Z$/, "Z"));
+  const sub = Number(base.slice(-4, -1));
+  const total = BigInt(millis) * 1000n + BigInt(sub) + BigInt(micros);
+  const date = new Date(Number(total / 1000n));
+  const rest = Number(total % 1000n)
+    .toString()
+    .padStart(3, "0");
+  return `${date.toISOString().replace(/Z$/, "")}${rest}Z`;
+};
+
+export type ListedOrderKey = { ref: string; sortKey: string };
+
+/** The Orders of a Profile as the database holds them: Public Reference and the microsecond sort key. */
+export async function ordersOf(admin: Client, profileId: string): Promise<ListedOrderKey[]> {
+  const rows = (
+    await admin.query(
+      `SELECT public_ref::text AS ref, to_char(created_at AT TIME ZONE 'UTC', ${MICRO_FORMAT}) AS sort_key
+         FROM app.orders WHERE customer_profile_id = $1::bigint`,
+      [profileId],
+    )
+  ).rows as { ref: string; sort_key: string }[];
+  return rows.map((row) => ({ ref: row.ref, sortKey: row.sort_key }));
+}
+
+/**
+ * The order SPEC-110 §12 gives the owner Order list: `created_at` descending, and for the same instant `public_ref`
+ * descending. A canonical UUID's byte order is the order of its lower-case spelling, so the strings compare directly.
+ */
+export function expectedListOrder(rows: readonly ListedOrderKey[]): string[] {
+  return [...rows]
+    .sort((a, b) =>
+      a.sortKey === b.sortKey ? (a.ref < b.ref ? 1 : -1) : a.sortKey < b.sortKey ? 1 : -1,
+    )
+    .map((row) => row.ref);
+}

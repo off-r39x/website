@@ -2,7 +2,8 @@
 // read) is always registered. API-PUR-ENTRY-001 (the Entry purchase start) is mounted only when the app has a purchase
 // start dependency, as is API-PUR-CART-001; the other purchase start Operations (-GDS-001, -KRK-001) are not. A route added here
 // must also be in the release registry of ../routes.ts (DEV-RLM-005), and its Browser RPC type is declared through
-// @off-r39x/api-contract (DEV-API-002). API-ORD-003 (the owner Order detail) is at the end of the file.
+// @off-r39x/api-contract (DEV-API-002). API-ORD-003 (the owner Order detail) and API-ORD-001 (the owner Order list) are
+// at the end of the file.
 import {
   cartPurchaseRequestSchema,
   createSelfCartPurchaseRpc,
@@ -10,6 +11,8 @@ import {
   createSelfOrdersRpc,
   createSelfPurchaseStartRpc,
   entryPurchaseRequestSchema,
+  orderListQuerySchema,
+  orderListResponseSchema,
   orderRefParamSchema,
   orderStatusResponseSchema,
   type PurchaseEligibilityList,
@@ -21,11 +24,20 @@ import { AuthFailure, type PrincipalStore, type TokenVerifier } from "@off-r39x/
 import { BusinessProfileNotFoundError } from "@off-r39x/db";
 import type { RouteRegistration } from "@off-r39x/security";
 import type { MiddlewareHandler } from "hono";
+import { z } from "zod";
 import { type ApiEnvironment, ApiFailure } from "../failure.ts";
 import { requireCapability } from "../middleware/capability.ts";
 import { requireTransportIdempotency } from "../middleware/idempotency.ts";
 import { validateJson } from "../middleware/json.ts";
 import { requirePrincipal, requireVerifiedEmail } from "../middleware/principal.ts";
+import { validateQuery } from "../middleware/query.ts";
+import {
+  type CursorKey,
+  defineListCursor,
+  listCursorBinding,
+  readListCursor,
+  requireListCursorKey,
+} from "../pagination.ts";
 import { emitPurchaseStarted } from "../purchase-started.ts";
 import {
   type AppRateLimit,
@@ -38,6 +50,7 @@ import {
   type EligibilityResultItem,
   type EntryPurchaseStore,
   evaluateOwnPurchaseEligibility,
+  listOwnOrders,
   type OwnerOrderReadStore,
   type PurchaseEligibilityStore,
   readOwnOrderStatus,
@@ -372,11 +385,28 @@ export function createCartPurchaseRoutes(dependencies: SelfOrdersRouteDependenci
   });
 }
 
+// API-ORD-001 (D-2): the one sort key is `created_at` to the microsecond (UTC), not the millisecond of the wire value, so
+// Orders in the same millisecond are neither skipped nor repeated.
+const MICROSECOND_UTC = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/;
+const orderListCursor = defineListCursor({
+  operationId: "API-ORD-001",
+  keys: z.tuple([z.string().regex(MICROSECOND_UTC)]),
+});
+
+// The key schema above guarantees a string; the check narrows the type the cursor codec widens to a scalar.
+function sortKeyOf(keys: readonly unknown[]): string {
+  const [key] = keys;
+  if (typeof key !== "string") throw new ApiFailure("VALIDATION_FAILED");
+  return key;
+}
+
 export interface OwnerOrderRouteDependencies {
   readonly app: {
     readonly auth?: { verifier: TokenVerifier; store: PrincipalStore } | undefined;
     /** API-ORD-003. Absent => the route fails closed (503). */
     readonly ownerOrders?: OwnerOrderReadStore | undefined;
+    /** API-ORD-001. Absent => the list fails closed (503), the first page included. */
+    readonly listCursorKey?: CursorKey | undefined;
     /** SEC-PAY-017 / INF-PRV-004. Absent => the empty set: no Receipt is shown, the rest is answered (plan R-5). */
     readonly stripeReceiptAllowedHosts?: readonly string[] | undefined;
   };
@@ -387,10 +417,14 @@ export interface OwnerOrderRouteDependencies {
  * API-ORD-003 (SPEC-110 §31, §24, UCR-110-019): the owner's Order detail / Purchase Status. Order: token, Email,
  * Business Profile (403 when there is none; nothing is read), `orders.self.read`, then the Path. No query is read
  * (an unknown one is ignored), nothing is written, and the owner is the verified Principal's Profile only (DEV-API-005).
+ *
+ * API-ORD-001 (SPEC-110 §12, §31): the owner's Order list. Order: the list cursor key (503 when absent, before the Principal
+ * store), token, Email, Business Profile, `orders.self.read`, then the query, the cursor (400, never the first page) and
+ * the read. The cursor is bound to the Operation and to the Principal's Profile (API-QRY-005).
  */
 export function createOwnerOrderRoutes(dependencies: OwnerOrderRouteDependencies) {
   const { principalHooks } = dependencies;
-  const { auth, ownerOrders } = dependencies.app;
+  const { auth, ownerOrders, listCursorKey } = dependencies.app;
   const receiptAllowedHosts = dependencies.app.stripeReceiptAllowedHosts ?? [];
   // Fail closed when a dependency is missing, before the Principal store is touched.
   const guard: MiddlewareHandler<ApiEnvironment> = async (c, next) => {
@@ -405,8 +439,58 @@ export function createOwnerOrderRoutes(dependencies: OwnerOrderRouteDependencies
       });
     });
   };
+  const listGuard: MiddlewareHandler<ApiEnvironment> = async (c, next) => {
+    if (!auth || !principalHooks || !ownerOrders) throw new ApiFailure("TEMPORARY_UNAVAILABLE");
+    requireListCursorKey(listCursorKey);
+    await requirePrincipal(
+      auth.verifier,
+      auth.store,
+      principalHooks,
+    )(c, async () => {
+      await requireVerifiedEmail()(c, async () => {
+        await requireCapability("orders.self.read")(c, next);
+      });
+    });
+  };
+  const listQuery = validateQuery(orderListQuerySchema);
   return createSelfOrderStatusRpc<ApiEnvironment>({
     requestId: (c) => c.get("requestId"),
+    list: {
+      guard: listGuard,
+      query: listQuery,
+      load: async (c) => {
+        if (!ownerOrders) throw new ApiFailure("TEMPORARY_UNAVAILABLE");
+        const query = listQuery.read(c);
+        const key = requireListCursorKey(listCursorKey);
+        // The owner is the verified Principal's Profile only, and it binds the cursor (DEV-API-005, API-QRY-005).
+        const scope = { profile_ref: c.get("principal").profileRef };
+        // A rejected cursor is a 400 here, before the database: never the first page.
+        const position = readListCursor(orderListCursor, key, query, scope);
+        const result = await listOwnOrders(ownerOrders, {
+          profileRef: scope.profile_ref,
+          after: position && { createdAt: sortKeyOf(position.keys), orderRef: position.publicRef },
+          limit: query.limit,
+        });
+        if (result.kind === "temporary") throw new ApiFailure(result.code);
+        if (result.kind !== "success") throw new ApiFailure("INTERNAL_ERROR");
+        const { items, next } = result.data;
+        // An unencodable position (a sort key of the wrong form) throws: a producer defect, 500.
+        const nextCursor = next
+          ? orderListCursor.encode(
+              key,
+              { keys: [next.createdAt], publicRef: next.orderRef },
+              listCursorBinding(query, scope),
+            )
+          : null;
+        // A response the schema refuses is a producer defect (DEV-API-003): fail closed, never send it.
+        const parsed = orderListResponseSchema.safeParse({
+          items,
+          page: { next_cursor: nextCursor, has_more: nextCursor !== null },
+        });
+        if (!parsed.success) throw new ApiFailure("INTERNAL_ERROR");
+        return parsed.data;
+      },
+    },
     detail: {
       guard,
       load: async (c) => {

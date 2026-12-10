@@ -227,7 +227,8 @@ describe("TC-DEV-API-002-001 public surface of @off-r39x/api-contract", () => {
   // PR-L1-2e-1a: API-ORD-003 adds createSelfOrderStatusRpc, orderOutcomeOf, orderRefParamSchema and orderStatusResponseSchema (thirty-seven).
   // PR-L1-2e-1a C-1a-R: SEC-PAY-017 (UCR-180-008) adds receiptUrlHost, steps 1-5 of the Receipt URL check shared by the
   // response schema and the API-ORD-003 service (thirty-eight).
-  it("exports exactly the thirty-eight runtime values", async () => {
+  // PR-L1-2e-1b: API-ORD-001 adds orderListQuerySchema and orderListResponseSchema (forty). orderListItemSchema is not exported (2e-3 does).
+  it("exports exactly the forty runtime values", async () => {
     const surface = await import("@off-r39x/api-contract");
     expect(Object.keys(surface).sort()).toEqual([
       "announcementRefParamSchema",
@@ -249,6 +250,8 @@ describe("TC-DEV-API-002-001 public surface of @off-r39x/api-contract", () => {
       "goodsRefParamSchema",
       "listDataSchema",
       "listQuerySchema",
+      "orderListQuerySchema",
+      "orderListResponseSchema",
       "orderOutcomeOf",
       "orderRefParamSchema",
       "orderStatusResponseSchema",

@@ -3,6 +3,7 @@
 // structural port; this layer does not import db.
 import { type OrderStatusResponse, orderOutcomeOf, receiptUrlHost } from "@off-r39x/api-contract";
 import { notificationSummaryOf } from "@off-r39x/application";
+import type { OwnerOrderListStore } from "./order-list.ts";
 import type { ServiceResult } from "./result.ts";
 
 /**
@@ -40,7 +41,7 @@ export type OwnerOrderRecord = {
 };
 
 /** Port. Structurally satisfied by the @off-r39x/db repository. */
-export interface OwnerOrderReadStore {
+export interface OwnerOrderReadStore extends OwnerOrderListStore {
   readOwnerOrder(input: { profileRef: string; orderRef: string }): Promise<
     | {
         kind: "found";

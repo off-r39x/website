@@ -270,6 +270,19 @@ describe("TC-API-003-205 failures of the store (SPEC-110 §51, DEV-API-003)", ()
       expect(text).not.toContain(ORDER_REF);
     }
   });
+
+  // PR #151 review (F-3, A-1; SPEC-100 §17 item_name_snapshot is text NOT NULL with no length rule): an empty name is a
+  // valid snapshot and is shown as it is, not refused (500) and not replaced.
+  it("TC-API-003-205 (PR #151 review) a CONFIRMED Order whose line name is the empty string is a 200 that shows name '' and reads the store once", async () => {
+    const [line] = confirmedRow().lines;
+    if (!line) throw new Error("fixture");
+    const r = rigWith(stored({ order: confirmedRow({ lines: [{ ...line, name: "" }] }) }));
+    const res = await r.get(ORDER_REF);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { data: { items: { name: string }[] } };
+    expect(body.data.items[0]?.name).toBe("");
+    expect(r.store.calls).toHaveLength(1);
+  });
 });
 
 describe("TC-API-003-205 the service shows only what the state allows (BR-ORD-004, PAY-BRW-003, PAY-ORD-010..012)", () => {
@@ -489,10 +502,12 @@ describe("TC-API-003-205 (i) a Karaoke Order (SPEC-110 §31 lines 1045-1049, pla
 });
 
 describe("TC-API-003-205 the path is the registered one only", () => {
-  it("TC-API-003-205 the collection path stays 404 (the list is API-ORD-001, 2e-1b) and a non-GET on the item path is not the Operation", async () => {
+  it("TC-API-003-205 the collection path is API-ORD-001 (PR-L1-2e-1b), not this Operation: it never reads one Order, and a non-GET on the item path is not the Operation", async () => {
+    // The status of the collection path is not asserted here (TC-API-003-207 owns the list). What this Operation owns:
+    // the list never calls readOwnerOrder.
     const r = ownerOrderRig();
-    const collection = await r.send("/api/v1/self/orders", { headers: bearer });
-    expect(collection.status).toBe(404);
+    await r.send("/api/v1/self/orders", { headers: bearer });
+    expect(r.store.calls).toEqual([]);
     for (const method of ["POST", "PUT", "PATCH", "DELETE"]) {
       const res = await r.send(orderPath(ORDER_REF), {
         method,
@@ -502,6 +517,46 @@ describe("TC-API-003-205 the path is the registered one only", () => {
       expect([404, 405], method).toContain(res.status);
     }
     expect(r.store.calls).toEqual([]);
+  });
+
+  // PR #151 review (F-4, X-2; SPEC-110 §21, SEC-API-022, SPEC-140 §29.2): the item path registers GET only, so a
+  // state-changing method is 405 with Allow: GET, HEAD, with or without the Origin header, and reads nothing. A
+  // different Origin is still 403 (SEC-API-005).
+  it("TC-API-003-205 (PR #151 review) POST, PUT, PATCH and DELETE on a detail path are 405 METHOD_NOT_ALLOWED with Allow exactly GET, HEAD with or without Origin and read nothing; a different Origin is 403", async () => {
+    for (const origin of [{ Origin: WEB }, {}]) {
+      for (const method of ["POST", "PUT", "PATCH", "DELETE"]) {
+        const label = `${method} ${JSON.stringify(origin)}`;
+        const r = ownerOrderRig();
+        const res = await r.send(orderPath(ORDER_REF), {
+          method,
+          headers: { ...bearer, ...origin, "Content-Type": "application/json" },
+          ...(method === "DELETE" ? {} : { body: "{}" }),
+        });
+        expect(res.status, label).toBe(405);
+        expect(res.headers.get("Allow"), label).toBe("GET, HEAD");
+        const error = await errorOf(res);
+        expect(error.code, label).toBe("METHOD_NOT_ALLOWED");
+        expect(error.retryable, label).toBe(false);
+        expect(r.store.calls, label).toEqual([]);
+        expect(r.store.listCalls, label).toEqual([]);
+        expect(r.principalReads(), label).toBe(0);
+      }
+    }
+    const r = ownerOrderRig();
+    const res = await r.send(orderPath(ORDER_REF), {
+      method: "POST",
+      headers: {
+        ...bearer,
+        Origin: "https://evil.example.com",
+        "Content-Type": "application/json",
+      },
+      body: "{}",
+    });
+    expect(res.status).toBe(403);
+    expect((await errorOf(res)).code).toBe("AUTHORIZATION_DENIED");
+    expect(res.headers.get("Allow")).toBeNull();
+    expect(r.store.calls).toEqual([]);
+    expect(r.principalReads()).toBe(0);
   });
 });
 
