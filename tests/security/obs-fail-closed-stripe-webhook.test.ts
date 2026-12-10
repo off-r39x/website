@@ -79,7 +79,7 @@ const everyTimeInputs = (): readonly Input[] => {
     livemode: false,
     data: { object: { id: "synthetic" } },
   };
-  const without = (key: string): string => {
+  const without = (key: keyof typeof base): string => {
     const { [key]: _omitted, ...rest } = base;
     return JSON.stringify(rest);
   };
