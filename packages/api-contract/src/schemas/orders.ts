@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { isoUtcTimestampSchema, lowerCaseUuidSchema, moneySchema } from "./common.ts";
 import { purchaseReasons } from "./errors.ts";
+import { listDataSchema, listQuerySchema } from "./list.ts";
 import { publicRefParamSchema } from "./public.ts";
 
 // SPEC-110 §28 API-PUR-ELG-001: the own purchase eligibility read. Every object is strict; the owner is
@@ -220,7 +221,8 @@ export const orderDetailLineSchema = z
     line_no: z.number().int().min(1),
     kind: kindSchema,
     target_ref: lowerCaseUuidSchema,
-    name: z.string().min(1),
+    // SPEC-100 §17 item_name_snapshot is text NOT NULL with no length rule (SPEC-110 §31 returns the purchase-time Snapshot as is), so an empty name is valid (PR #151 review). Tighten after UCR-030-005 (PR #147) is incorporated (O-1b-9).
+    name: z.string(),
     quantity: z.number().int().min(1),
     unit_price: moneySchema,
     subtotal: moneySchema,
@@ -314,3 +316,37 @@ export const orderStatusResponseSchema = z.discriminatedUnion("state", [
   unconfirmedBody("REVIEW_REQUIRED"),
 ]);
 export type OrderStatusResponse = z.infer<typeof orderStatusResponseSchema>;
+
+// SPEC-110 §12 / §31 API-ORD-001: the owner's Order list. Only `limit` and `cursor` are accepted (API-QRY-001).
+export const orderListQuerySchema = listQuerySchema({});
+
+/** An item's line: the kind, the name at purchase and the quantity only (no slot, reference or price). */
+const orderListLineSchema = z.strictObject({
+  kind: kindSchema,
+  // SPEC-100 §17 item_name_snapshot is text NOT NULL with no length rule (SPEC-110 §31 returns the purchase-time Snapshot as is), so an empty name is valid (PR #151 review). Tighten after UCR-030-005 (PR #147) is incorporated (O-1b-9).
+  name: z.string(),
+  quantity: z.number().int().min(1),
+});
+
+// `outcome` follows `state` (PAY-BRW-003); the 7 keys are all of an item (SEC-API-029): no receipt or entitlements.
+const orderListItemOf = <S extends OrderStatus>(state: S) =>
+  z.strictObject({
+    ...orderHeadShape,
+    state: z.literal(state),
+    outcome: z.literal(ORDER_OUTCOME_BY_STATE[state]),
+    items: z.array(orderListLineSchema),
+  });
+const orderListItemSchema = z.discriminatedUnion("state", [
+  orderListItemOf("PREPARED"),
+  orderListItemOf("AWAITING_PAYMENT"),
+  orderListItemOf("CONFIRMED"),
+  orderListItemOf("PAYMENT_FAILED"),
+  orderListItemOf("CANCELED"),
+  orderListItemOf("EXPIRED"),
+  orderListItemOf("REVIEW_REQUIRED"),
+]);
+export type OrderListItem = z.infer<typeof orderListItemSchema>;
+
+/** SPEC-110 §12 Response 200 of API-ORD-001: `{ items, page }`. */
+export const orderListResponseSchema = listDataSchema(orderListItemSchema);
+export type OrderList = z.infer<typeof orderListResponseSchema>;

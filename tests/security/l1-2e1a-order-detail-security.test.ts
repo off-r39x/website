@@ -181,8 +181,6 @@ describe("TC-SEC-API-029-201 (b) other Operations keep their values (regression)
       expect(res.headers.get("Cache-Control"), path).toBe("no-store");
       expect(res.headers.get("Pragma"), path).toBeNull();
     }
-    const unknown = await r.send("/api/v1/self/orders", { headers: bearer });
-    expect([unknown.status, ...headersOf(unknown)]).toEqual([404, "no-store", null]);
     const elsewhere = await r.send("/api/v1/missing", { headers: bearer });
     expect([elsewhere.status, ...headersOf(elsewhere)]).toEqual([404, "no-store", null]);
   });
@@ -199,7 +197,7 @@ describe("TC-SEC-API-029-201 (c) the route registry (API-RLC-001, DEV-RLM-005, S
     expect(ROUTES.filter((route) => route.operationId === "API-ORD-003")).toHaveLength(1);
   });
 
-  it("TC-SEC-API-029-201 classifyRequest gives a concrete path self_read and API-ORD-003 for GET only, and the collection path no class", () => {
+  it("TC-SEC-API-029-201 classifyRequest gives a concrete path self_read and API-ORD-003 for GET only, and the collection path API-ORD-001 (PR-L1-2e-1b)", () => {
     expect(classifyRequest("GET", `/api/v1/self/orders/${ORDER_REF}`)).toEqual({
       classId: "self_read",
       operationId: "API-ORD-003",
@@ -213,7 +211,10 @@ describe("TC-SEC-API-029-201 (c) the route registry (API-RLC-001, DEV-RLM-005, S
     });
     for (const method of ["POST", "PUT", "PATCH", "DELETE"])
       expect(classifyRequest(method, `/api/v1/self/orders/${ORDER_REF}`), method).toBeUndefined();
-    expect(classifyRequest("GET", "/api/v1/self/orders")).toBeUndefined();
+    expect(classifyRequest("GET", "/api/v1/self/orders")).toEqual({
+      classId: "self_read",
+      operationId: "API-ORD-001",
+    });
     expect(classifyRequest("GET", `/api/v1/self/orders/${ORDER_REF}/cancel`)).toBeUndefined();
   });
 

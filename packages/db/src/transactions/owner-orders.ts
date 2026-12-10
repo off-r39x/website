@@ -12,6 +12,11 @@
 // Statement 2 reads the notification rows. It is separate on purpose: a failure of it alone leaves the Order readable
 // and the summary null (SPEC-110 §31, §50), so it is answered `failed`, never thrown, and logged here once
 // (`logDirectQueryFailure`; the 200 hides it from the HTTP boundary).
+//
+// SPEC-110 §12 / §31 API-ORD-001: the owner's Order list is ONE autocommit statement (no transaction, no lock, no
+// write). The owner is in its WHERE (DB-SEC-001), the order is `created_at DESC, public_ref DESC` and the next page is a
+// keyset after the (microsecond created_at, public_ref) position; `limit + 1` rows are read to know `hasMore`. Its
+// failure is logged here once under `owner_orders.list_orders`, and a temporary one is `unavailable` (REL-DB-009).
 
 import { performance } from "node:perf_hooks";
 import type { Pool } from "pg";
@@ -78,10 +83,47 @@ export type OwnerOrderReadInput = {
   orderRef: string;
 };
 
+export type OwnerOrderListLineRow = {
+  kind: "ENTRY" | "GOODS" | "KARAOKE";
+  name: string;
+  quantity: number;
+};
+
+export type OwnerOrderListRow = {
+  orderRef: string;
+  purpose: OwnerOrderRow["purpose"];
+  state: OwnerOrderRow["state"];
+  /** `YYYY-MM-DDTHH:mm:ss.sssZ` (SPEC-110 §10). */
+  createdAt: string;
+  /** `YYYY-MM-DDTHH:mm:ss.ffffffZ`: the microsecond position the next page continues from. */
+  sortKey: string;
+  totalAmount: string;
+  currency: string;
+  lines: OwnerOrderListLineRow[];
+};
+
+export type OwnerOrderListInput = {
+  /** The Public Reference of the verified Principal's Business Profile (lowercase UUID). */
+  profileRef: string;
+  /** Continue after this position (`createdAt` is the microsecond sort key); undefined is the first page. */
+  after: { createdAt: string; orderRef: string } | undefined;
+  /** 1 to 100. */
+  limit: number;
+};
+
+export type OwnerOrderList =
+  | { kind: "listed"; orders: OwnerOrderListRow[]; hasMore: boolean }
+  | { kind: "unavailable" };
+
 const ORDER_QUERY = "owner_orders.read_order";
 const NOTIFICATION_QUERY = "owner_orders.read_notification_summary";
+const LIST_QUERY = "owner_orders.list_orders";
 const wireTime = (column: string) =>
   `to_char(${column} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`;
+// The kind of a line: the one reference it has (shared by the detail and the list).
+const LINE_KIND = `CASE WHEN oi.entry_offering_id IS NOT NULL THEN 'ENTRY'
+                     WHEN oi.goods_id IS NOT NULL THEN 'GOODS'
+                     WHEN oi.karaoke_slot_id IS NOT NULL THEN 'KARAOKE' END`;
 
 const ORDER_STATEMENT = `
   SELECT o.id::text AS id, o.public_ref::text AS order_ref, o.purpose, o.state,
@@ -89,9 +131,7 @@ const ORDER_STATEMENT = `
     COALESCE((
       SELECT json_agg(json_build_object(
         'lineNo', oi.line_no,
-        'kind', CASE WHEN oi.entry_offering_id IS NOT NULL THEN 'ENTRY'
-                     WHEN oi.goods_id IS NOT NULL THEN 'GOODS'
-                     WHEN oi.karaoke_slot_id IS NOT NULL THEN 'KARAOKE' END,
+        'kind', ${LINE_KIND},
         'targetRef', COALESCE(eo.public_ref::text, g.public_ref::text, ks.public_ref::text),
         'name', oi.item_name_snapshot,
         'quantity', oi.quantity,
@@ -133,6 +173,35 @@ const NOTIFICATION_STATEMENT = `
       SELECT 1 FROM app.karaoke_reservations r JOIN app.order_items oi ON oi.id = r.order_item_id
       WHERE oi.order_id = $1::bigint AND r.state = 'CANCELED') AS reservation_canceled`;
 
+// API-ORD-001: one statement; `o.id` is not selected. The first page and the next page are two constant texts.
+const LIST_SELECT = `
+  SELECT o.public_ref::text AS order_ref, o.purpose, o.state,
+    ${wireTime("o.created_at")} AS created_at,
+    to_char(o.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS sort_key,
+    o.total_amount::text AS total_amount, o.currency,
+    COALESCE((
+      SELECT json_agg(json_build_object('kind', ${LINE_KIND}, 'name', oi.item_name_snapshot,
+        'quantity', oi.quantity) ORDER BY oi.line_no)
+      FROM app.order_items oi WHERE oi.order_id = o.id), '[]'::json) AS lines
+  FROM app.orders o JOIN app.business_profiles p ON p.id = o.customer_profile_id
+  WHERE p.public_ref = $1::uuid`;
+const LIST_FIRST_PAGE_STATEMENT = `${LIST_SELECT}
+  ORDER BY o.created_at DESC, o.public_ref DESC LIMIT $2::int`;
+const LIST_NEXT_PAGE_STATEMENT = `${LIST_SELECT}
+    AND (o.created_at, o.public_ref) < ($2::timestamptz, $3::uuid)
+  ORDER BY o.created_at DESC, o.public_ref DESC LIMIT $4::int`;
+
+type ListStatementRow = {
+  order_ref: string;
+  purpose: OwnerOrderRow["purpose"];
+  state: OwnerOrderRow["state"];
+  created_at: string;
+  sort_key: string;
+  total_amount: string;
+  currency: string;
+  lines: OwnerOrderListLineRow[];
+};
+
 type OrderStatementRow = {
   id: string;
   order_ref: string;
@@ -150,6 +219,47 @@ type OrderStatementRow = {
 
 export function createOwnerOrderReadRepository(pool: Pool) {
   return {
+    /** API-ORD-001. One page of the owner's Orders, newest first; reads `limit + 1` rows to know whether there is more. */
+    async listOwnerOrders(input: OwnerOrderListInput): Promise<OwnerOrderList> {
+      if (!Number.isInteger(input.limit) || input.limit < 1 || input.limit > 100)
+        throw new RangeError("limit must be an integer from 1 to 100");
+      const startedAt = performance.now();
+      let rows: ListStatementRow[];
+      try {
+        const result = input.after
+          ? await pool.query<ListStatementRow>(LIST_NEXT_PAGE_STATEMENT, [
+              input.profileRef,
+              input.after.createdAt,
+              input.after.orderRef,
+              input.limit + 1,
+            ])
+          : await pool.query<ListStatementRow>(LIST_FIRST_PAGE_STATEMENT, [
+              input.profileRef,
+              input.limit + 1,
+            ]);
+        rows = result.rows;
+      } catch (error) {
+        const typed = typeDirectQueryFailure(error);
+        logDirectQueryFailure(pool, typed, { queryName: LIST_QUERY, startedAt });
+        if (isDatabaseTemporaryFailure(typed)) return { kind: "unavailable" };
+        throw error;
+      }
+      return {
+        kind: "listed",
+        hasMore: rows.length > input.limit,
+        orders: rows.slice(0, input.limit).map((row) => ({
+          orderRef: row.order_ref,
+          purpose: row.purpose,
+          state: row.state,
+          createdAt: row.created_at,
+          sortKey: row.sort_key,
+          totalAmount: row.total_amount,
+          currency: row.currency,
+          lines: row.lines,
+        })),
+      };
+    },
+
     /** API-ORD-003. An Order with more than one Karaoke Reservation is a defect and throws (500, Q15(b)). */
     async readOwnerOrder(input: OwnerOrderReadInput): Promise<OwnerOrderRead> {
       const startedAt = performance.now();

@@ -795,6 +795,44 @@ describe("TC-API-003-204 the lines, the Receipt and the entitlements of an Order
     ]);
   });
 
+  // PR #151 review (F-3, A-1; SPEC-100 §17 item_name_snapshot is text NOT NULL with no length rule): the administrator
+  // writes an empty snapshot name; the line shows name "" (not a 500), the slot and reservation_ref keep the usual shape.
+  it("TC-API-003-204 (PR #151 review) a CONFIRMED Karaoke Order whose line has item_name_snapshot '' is a 200 that shows name '', with the slot and the reservation_ref in the same shape as the other Karaoke cases", async () => {
+    const order = await seedKaraokeOrder(admin, {
+      profile: owner,
+      state: "CONFIRMED",
+      name: "",
+      reservationSnapshot: SNAPSHOT,
+    });
+    const [item] = order.items;
+    if (!item) throw new Error("fixture");
+    const stored = (
+      await admin.query(
+        "SELECT item_name_snapshot AS name FROM app.order_items WHERE id = $1::bigint",
+        [item.itemId],
+      )
+    ).rows[0].name as string;
+    expect(stored).toBe("");
+    const before = await fingerprintAllTables(admin);
+    const res = await appFor(owner).get(order.ref);
+    expect(res.status).toBe(200);
+    const data = await dataOf(res);
+    expect(data.items).toEqual([
+      {
+        line_no: 1,
+        kind: "KARAOKE",
+        target_ref: item.slotRef,
+        name: "",
+        quantity: 1,
+        unit_price: { amount: "3000", currency: "JPY" },
+        subtotal: { amount: "3000", currency: "JPY" },
+        slot: { usage_start: item.usageStart, usage_end: item.usageEnd },
+      },
+    ]);
+    expect(data.entitlements.reservation_ref).toBe(item.reservationRef);
+    expect(await fingerprintAllTables(admin)).toEqual(before);
+  });
+
   it("TC-API-003-204 (K4) Q15(b)-A: an Order with two Karaoke lines, each with its own Slot, Hold and Reservation, is a 500 INTERNAL_ERROR with no data (an Order has one Reservation)", async () => {
     const { order, item } = await confirmedKaraoke({ slots: 2 });
     expect(order.items).toHaveLength(2);
