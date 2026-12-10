@@ -43371,17 +43371,60 @@
         "API-WHK-001"
       ],
       "db_constraint_names": [],
-      "preconditions": "createStripeWebhookVerifier(sk_test_synthetic, whsec_synthetic, test) with a recording logger that goes through the real createLogger and refuses a fail-closed event without control_category or operation_id; signatures computed with HMAC-SHA256 over a synthetic raw body; refusals are called inside withLogCorrelation with API-WHK-001 and a synthetic execution",
+      "preconditions": "createStripeWebhookVerifier(sk_test_synthetic, whsec_synthetic, test) with a recording logger that goes through the real createLogger and refuses a fail-closed event without control_category or operation_id; signatures computed with HMAC-SHA256 over a synthetic raw body; refusals are called inside withLogCorrelation with API-WHK-001 and a synthetic execution; the inputs include the non-bytes inputs and the correctly signed non-JSON payloads and malformed events",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
       "fault_points": [],
       "expected_http": null,
       "expected_domain_postconditions": [
-        "Outside every correlation, and with a request_id but no operation, every refusal returns null and the logger is not called",
-        "With a logger that throws after validation and with a logger that always throws Invalid log record, every refusal returns null and a verified event returns the same object, and verify never throws",
+        "Outside every correlation, and with a request_id but no operation, every refusal, including a non-bytes input and a malformed verified event, returns null and the logger is not called",
+        "With a logger that throws after validation and with a logger that always throws Invalid log record, every refusal, including a non-bytes input and a malformed verified event, returns null and a verified event returns the same object, and verify never throws",
         "No fail-closed event without control_category or operation_id reaches a logger in any of these cases",
         "The verdict of every input equals the verdict of a verifier without a logger"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "security.fail_closed.triggered"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-SEC-010-010",
+      "level": "Security",
+      "suite": "security",
+      "upstream_rule_ids": [
+        "OBS-SEC-010",
+        "OBS-SEC-011",
+        "OBS-SEC-012",
+        "OBS-WHK-001",
+        "OBS-PAY-002",
+        "SPEC-160-22.2",
+        "SPEC-160-17",
+        "SPEC-160-15",
+        "TST-OBS-001",
+        "SPEC-160-59-73"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [
+        "API-WHK-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "createStripeWebhookVerifier(sk_test_synthetic, whsec_synthetic, test) with a recording logger that goes through the real createLogger and refuses a fail-closed event without control_category or operation_id; signatures computed with HMAC-SHA256 over a synthetic raw body; refusals are called inside withLogCorrelation with API-WHK-001 and a synthetic execution; non-bytes inputs are passed as a string, an ArrayBuffer, undefined and null with a well-formed signature header",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "A webhook input that is not raw bytes returns null and writes exactly one security.fail_closed.triggered with control_category webhook_signature, the calling operation_id, operation_execution_id and request_id, ERROR, REJECTED, failure_class null (the item is present with the value null) and UNEXPECTED_INTERNAL_ERROR, provider STRIPE and is_retry false",
+        "A correctly signed payload that is not JSON, and a correctly signed JSON value that is not a provider event (including a non-boolean livemode, which is not a livemode mismatch), return null and write one record with ERROR, REJECTED, SECURITY_FAILURE and WEBHOOK_EVENT_INVALID",
+        "25 repetitions of each kind write 25 records (no aggregation)",
+        "No record carries provider_event_ref, actor_ref or target_ref; no record holds the signature, either secret, the raw body, the event id or the event type"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],

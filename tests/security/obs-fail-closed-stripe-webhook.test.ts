@@ -1,8 +1,9 @@
-// OBS-SEC-010 / OBS-SEC-011 / OBS-SEC-012 (SPEC-160 v2.10.0 section 22.2): every refusal of the Stripe Webhook verifier
+// OBS-SEC-010 / OBS-SEC-011 / OBS-SEC-012 (SPEC-160 v2.11.0 section 22.2): every refusal of the Stripe Webhook verifier
 // is one security.fail_closed.triggered record with control_category=webhook_signature and the Operation the verifier was
-// called in; a log failure never changes the verdict (section 59 items 62, 73). The refusal itself (SEC-PAY-005..007,
-// SEC-PAY-012) is unchanged. Refusals of a non-bytes input and of a malformed verified event are not covered here: the
-// specification gives them no value yet.
+// called in; a log failure never changes the verdict (section 59 items 62, 73). That covers a signature or livemode
+// refusal (TC-OBS-SEC-010-008) and, written every time, a non-bytes input, a correctly signed payload that is not JSON
+// and a correctly signed value that is not a provider event (TC-OBS-SEC-010-010, OBS-SEC-012 items 1 to 3). The refusal
+// itself (SEC-PAY-005..007, SEC-PAY-012) is unchanged.
 import { describe, expect, it } from "vitest";
 import { withLogCorrelation } from "../../packages/observability/src/index.ts";
 import { createStripeWebhookVerifier } from "../../packages/providers/stripe/src/index.ts";
@@ -27,9 +28,12 @@ const now = () => Math.floor(Date.now() / 1000);
 interface Input {
   readonly name: string;
   readonly raw: string;
+  /** A value passed to verify instead of the bytes of raw (a non-bytes input). */
+  readonly body?: unknown;
   readonly signature: string;
   readonly level?: "WARN" | "ERROR";
   readonly error_code?: string;
+  readonly failure_class?: "SECURITY_FAILURE" | null;
   readonly accepted?: true;
 }
 const inputs = (): readonly Input[] => {
@@ -65,6 +69,80 @@ const inputs = (): readonly Input[] => {
     { name: "verified", raw: RAW, signature: signedHeader(RAW, SECRET, t), accepted: true },
   ];
 };
+const everyTimeInputs = (): readonly Input[] => {
+  const t = now();
+  const base = {
+    id: "evt_synthetic",
+    object: "event",
+    type: "synthetic.test",
+    created: 1,
+    livemode: false,
+    data: { object: { id: "synthetic" } },
+  };
+  const without = (key: string): string => {
+    const { [key]: _omitted, ...rest } = base;
+    return JSON.stringify(rest);
+  };
+  const withValue = (changes: Record<string, unknown>): string =>
+    JSON.stringify({ ...base, ...changes });
+  const signed = (name: string, raw: string, fields: Partial<Input>): Input => ({
+    name,
+    raw,
+    signature: signedHeader(raw, SECRET, t),
+    ...fields,
+  });
+  const notBytes = {
+    level: "ERROR",
+    failure_class: null,
+    error_code: "UNEXPECTED_INTERNAL_ERROR",
+  } as const;
+  const malformed = {
+    level: "ERROR",
+    failure_class: "SECURITY_FAILURE",
+    error_code: "WEBHOOK_EVENT_INVALID",
+  } as const;
+  const bytes: [string, unknown][] = [
+    ["R1 string", RAW],
+    ["R1 ArrayBuffer", new TextEncoder().encode(RAW).buffer],
+    ["R1 undefined", undefined],
+    ["R1 null", null],
+  ];
+  const r3: [string, string][] = [
+    ["R3 JSON null", "null"],
+    ["R3 JSON number", "1"],
+    ["R3 JSON string", '"text"'],
+    ["R3 JSON array", "[]"],
+    ["R3 no object", without("object")],
+    ["R3 other object", withValue({ object: "other" })],
+    ["R3 id without evt_", withValue({ id: "synthetic" })],
+    ["R3 no type", without("type")],
+    ["R3 uppercase type", withValue({ type: "Synthetic.Test" })],
+    ["R3 negative created", withValue({ created: -1 })],
+    ["R3 fractional created", withValue({ created: 1.5 })],
+    ["R3 no livemode", without("livemode")],
+    ["R3 string livemode", withValue({ livemode: "true" })],
+    ["R3 no data", without("data")],
+    ["R3 no data.object", withValue({ data: {} })],
+    ["R3 array data.object", withValue({ data: { object: [] } })],
+    ["R3 string data.object", withValue({ data: { object: "text" } })],
+  ];
+  return [
+    ...bytes.map(
+      ([name, body]): Input => ({
+        name,
+        raw: RAW,
+        body,
+        signature: signedHeader(RAW, SECRET, t),
+        ...notBytes,
+      }),
+    ),
+    signed("R2 not json", "not json", malformed),
+    signed("R2 truncated json", '{"id":"evt_synthetic"', malformed),
+    ...r3.map(([name, raw]) => signed(name, raw, malformed)),
+  ];
+};
+const bodyOf = (input: Input): unknown =>
+  Object.hasOwn(input, "body") ? input.body : Buffer.from(input.raw);
 const VERIFIED = { id: "evt_synthetic", type: "synthetic.test", created: 1, livemode: false };
 const correlation = () => ({
   request_id: SYNTHETIC_REQUEST_ID,
@@ -79,10 +157,10 @@ const verifyIn = (
   input: Input,
 ) =>
   settle(() =>
-    withLogCorrelation(provider, () => verifier.verify(Buffer.from(input.raw), input.signature)),
+    withLogCorrelation(provider, () => verifier.verify(bodyOf(input) as never, input.signature)),
   );
 const verifyOutside = (verifier: ReturnType<typeof verifierOf>, input: Input) =>
-  settle(() => verifier.verify(Buffer.from(input.raw), input.signature));
+  settle(() => verifier.verify(bodyOf(input) as never, input.signature));
 
 describe("Stripe Webhook verifier fail-closed records", () => {
   it("TC-OBS-SEC-010-008 records each refusal once as webhook_signature with the calling Operation [OBS-SEC-010] [OBS-SEC-011]", async () => {
@@ -143,8 +221,67 @@ describe("Stripe Webhook verifier fail-closed records", () => {
     ).toBe(true);
   });
 
+  it("TC-OBS-SEC-010-010 records a non-bytes input and a malformed verified event every time as webhook_signature [OBS-SEC-012] [OBS-SEC-010]", async () => {
+    const cases = everyTimeInputs();
+    expect(cases.length).toBeGreaterThan(0);
+    for (const input of cases) {
+      const rig = createStripeLogRig();
+      const settled = await verifyIn(correlation, verifierOf(rig.logger), input);
+      expect(settled, input.name).toEqual({ value: null });
+      const records = rig.of(FAIL_CLOSED_EVENT);
+      expect(records, input.name).toHaveLength(1);
+      expect(rig.records, input.name).toHaveLength(1);
+      expect(records[0], input.name).toMatchObject({
+        control_category: "webhook_signature",
+        operation_id: "API-WHK-001",
+        operation_execution_id: SYNTHETIC_EXECUTION_ID,
+        request_id: SYNTHETIC_REQUEST_ID,
+        level: input.level,
+        result: "REJECTED",
+        error_code: input.error_code,
+        provider: "STRIPE",
+        is_retry: false,
+      });
+      // failure_class is an item with the value null for a non-bytes input, never an omitted item.
+      expect(records[0], input.name).toHaveProperty("failure_class", input.failure_class);
+      // A livemode that is not a boolean is a malformed event, not a livemode mismatch.
+      expect(records[0], input.name).not.toHaveProperty("error_code", "STRIPE_MODE_MISMATCH");
+      for (const key of ["provider_event_ref", "actor_ref", "target_ref"])
+        expect(records[0], `${input.name}: ${key}`).not.toHaveProperty(key);
+      expect(rig.violations, input.name).toEqual([]);
+      const hex = input.signature.split("v1=")[1]?.split(",")[0] ?? "synthetic-no-signature";
+      const raw = input.raw.trim();
+      for (const line of rig.lines)
+        for (const forbidden of [
+          hex,
+          SECRET,
+          SYNTHETIC_API_KEY,
+          "evt_synthetic",
+          "synthetic.test",
+          // A short raw body such as 1 or [] equals other values of the record by chance.
+          ...(raw.length >= 8 ? [raw] : []),
+        ])
+          expect(line, `${input.name}: ${forbidden}`).not.toContain(forbidden);
+    }
+    // Written every time, never aggregated: 25 repetitions of one case of each kind write 25 records.
+    for (const name of ["R1 string", "R2 not json", "R3 string livemode"]) {
+      const input = cases.find((i) => i.name === name) as Input;
+      const rig = createStripeLogRig();
+      const verifier = verifierOf(rig.logger);
+      for (let i = 0; i < 25; i++)
+        expect(await verifyIn(correlation, verifier, input), name).toEqual({ value: null });
+      expect(rig.of(FAIL_CLOSED_EVENT), name).toHaveLength(25);
+      expect(
+        rig
+          .of(FAIL_CLOSED_EVENT)
+          .every((r) => r.level === "ERROR" && r.error_code === input.error_code),
+        name,
+      ).toBe(true);
+    }
+  });
+
   it("TC-OBS-SEC-010-009 writes nothing without an Operation and never changes the verdict when the logger fails [OBS-GEN-003] [OBS-SEC-011]", async () => {
-    const all = inputs();
+    const all = [...inputs(), ...everyTimeInputs()];
     const refused = all.filter((i) => !i.accepted);
     const baseline = new Map<string, unknown>();
     for (const input of all) baseline.set(input.name, await verifyOutside(verifierOf(), input));

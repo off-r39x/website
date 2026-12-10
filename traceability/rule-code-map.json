@@ -8703,7 +8703,12 @@
         "packages/providers/stripe/src/same-key-write.ts",
         "packages/providers/stripe/src/index.ts"
       ],
-      "test_case_ids": ["TC-OBS-PAY-002-001", "TC-OBS-PAY-010-001", "TC-OBS-SEC-010-008"],
+      "test_case_ids": [
+        "TC-OBS-PAY-002-001",
+        "TC-OBS-PAY-010-001",
+        "TC-OBS-SEC-010-008",
+        "TC-OBS-SEC-010-010"
+      ],
       "notes": "PR-L1-3a provider implementation mapping only; Attempt state, transaction B and live Provider contracts are not asserted"
     },
     {
@@ -8784,7 +8789,8 @@
         "TC-OBS-REC-005-002",
         "TC-RLM-009-217",
         "TC-OBS-SEC-010-008",
-        "TC-OBS-SEC-010-009"
+        "TC-OBS-SEC-010-009",
+        "TC-OBS-SEC-010-010"
       ],
       "notes": "implementation mapping only: SPEC-160 v2.7.0 (UCR-160-001) PR-A, API emitters only; startup / readiness / worker are PR-B, Stripe is PR-C, the metric is a later PR (log only); synthetic evidence only"
     },
@@ -8807,7 +8813,8 @@
         "TC-OBS-SEC-010-004",
         "TC-OBS-SEC-010-005",
         "TC-OBS-SEC-010-008",
-        "TC-OBS-SEC-010-009"
+        "TC-OBS-SEC-010-009",
+        "TC-OBS-SEC-010-010"
       ],
       "notes": "implementation mapping only: SPEC-160 v2.7.0 (UCR-160-001) PR-A, API emitters only; startup / readiness / worker are PR-B, Stripe is PR-C, the metric is a later PR (log only); synthetic evidence only"
     },
@@ -8835,7 +8842,8 @@
         "TC-OBS-SEC-011-001",
         "TC-OBS-SEC-010-003",
         "TC-OBS-PAY-010-001",
-        "TC-OBS-SEC-010-008"
+        "TC-OBS-SEC-010-008",
+        "TC-OBS-SEC-010-010"
       ],
       "notes": "implementation mapping only: SPEC-160 v2.7.0 (UCR-160-001) PR-A, API emitters only; startup / readiness / worker are PR-B, Stripe is PR-C, the metric is a later PR (log only); synthetic evidence only"
     },
@@ -9046,7 +9054,7 @@
     {
       "rule_id": "OBS-WHK-001",
       "code_paths": ["packages/providers/stripe/src/index.ts"],
-      "test_case_ids": ["TC-OBS-SEC-010-008"],
+      "test_case_ids": ["TC-OBS-SEC-010-008", "TC-OBS-SEC-010-010"],
       "notes": "implementation mapping only: PR-C Stripe webhook verifier refusals carry no signature, secret or raw body; synthetic evidence only"
     },
     {
