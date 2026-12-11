@@ -83,6 +83,7 @@ export function startWorkerHost(dependencies: WorkerHostDependencies) {
     const startedAt = performance.now();
     clearInterval(interval);
     let forced = false;
+    let settled = false;
     let dependencyClose: Promise<void> | undefined;
     const closeDependencies = () =>
       (dependencyClose ??= Promise.resolve().then(() => dependencies.close()));
@@ -94,7 +95,13 @@ export function startWorkerHost(dependencies: WorkerHostDependencies) {
       // Install the terminal action before any best-effort cleanup can fail.
       setTimeout(() => process.exit(1), TIMEOUTS.poolAcquireMs);
       try {
-        report({ kind: "SHUTDOWN_TIMEOUT", durationMs: Math.floor(performance.now() - startedAt) });
+        // A deadline that fires after the drain settled is not an overrun (OBS-REC-010 3).
+        if (!settled) {
+          report({
+            kind: "SHUTDOWN_TIMEOUT",
+            durationMs: Math.floor(performance.now() - startedAt),
+          });
+        }
       } catch {
         /* Never serialize raw shutdown errors. */
       }
@@ -131,11 +138,13 @@ export function startWorkerHost(dependencies: WorkerHostDependencies) {
           failed = true;
         }
       }
-      // One SHUTDOWN_FAILED per shutdown, however many steps failed (OBS-REC-010).
-      // The drain has settled: a later deadline would report an overrun that did not happen.
-      clearTimeout(deadline);
+      settled = true;
+      // One SHUTDOWN_FAILED per shutdown. A failed drain keeps the deadline armed so the process
+      // still exits (SPEC-180 section 17, INF-RWY-005); a deadline that fires after the drain
+      // settled is not an overrun and reports nothing (OBS-REC-010 3).
       if (failed) report({ kind: "SHUTDOWN_FAILED" });
       if (failed || forced) throw new Error("Worker shutdown failed");
+      clearTimeout(deadline);
     })();
     return drain;
   }
