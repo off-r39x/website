@@ -7,7 +7,7 @@
 // drain keeps the 15 s deadline armed (in process with fake timers and, in a child process, with a handle that
 // remains): the deadline then reports nothing more and ends the process with 1; a clean drain clears it.
 // A listen failure is HEALTH_SERVER_FAILED and then SHUTDOWN_FAILED, in this order (the failed listen starts a stop
-// whose server close fails; plan section 8 S-3, a characterization of the present behavior). What a report
+// whose server close fails; a characterization of the present behavior). What a report
 // holds is a fixed kind (and a duration): never an Error and never a security.fail_closed.triggered equivalent. The
 // shutdown and drain behavior itself is the one of TC-FOUNDATION-RUNTIME-022 (unchanged).
 // Synthetic data only; ports are ephemeral.
@@ -75,7 +75,7 @@ afterEach(() => {
   process.exitCode = exitCodeBefore;
 });
 /**
- * D-22: a drain that fails leaves the 15 s deadline armed (it ends the process with exit(1) two seconds after it
+ * A drain that fails leaves the 15 s deadline armed (SPEC-180 section 17, INF-RWY-005) (it ends the process with exit(1) two seconds after it
  * fires). In process that would call process.exit in the test runner, so those cases fake the timers the host uses
  * (not nextTick / queueMicrotask / performance: server close callbacks arrive on process.nextTick) and spy on exit.
  * Install it before the host starts: the host creates its timers when it starts.
@@ -169,7 +169,7 @@ describe.each(HOSTS)(
           report,
         });
         await vi.waitFor(() => expect(calls).toHaveLength(2));
-        // The failed listen starts a stop whose server close fails (the server is not listening): S-3.
+        // The failed listen starts a stop whose server close fails (the server is not listening): the present behavior, fixed as a characterization.
         await expect(host.stop()).rejects.toThrow("Worker shutdown failed");
         expect(calls).toEqual([{ kind: "HEALTH_SERVER_FAILED" }, { kind: "SHUTDOWN_FAILED" }]);
         expectDeadlineStillEndsProcess(spy, calls);

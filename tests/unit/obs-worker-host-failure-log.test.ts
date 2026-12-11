@@ -85,7 +85,7 @@ const build = (failure: HostFailure): unknown => {
 
 /**
  * A valid worker.host.failed record of the given kind; a rejection below then comes from the field under test. It
- * carries the section 19.2 explicit actor_ref null (V6-4).
+ * carries the section 19.2 explicit actor_ref null (OBS-COR-012).
  */
 const hostFailed = (extra: Record<string, unknown> = {}) => ({
   event_name: WORKER_HOST_FAILED,
@@ -276,7 +276,7 @@ describe("TC-OBS-REC-010-002 Worker host failure records (OBS-REC-010, SPEC-160 
   });
 
   it.each(["JOB_FAILED", "TICK_FAILED", "HEALTH_SERVER_FAILED", "SHUTDOWN_FAILED"] as const)(
-    "TC-OBS-REC-010-002 (b) worker.host.failed %s without actor_ref, or with a worker role as actor_ref, is rejected (V6-4)",
+    "TC-OBS-REC-010-002 (b) worker.host.failed %s without actor_ref, or with a worker role as actor_ref, is rejected (OBS-COR-012)",
     (code) => {
       const valid = code === "JOB_FAILED" ? jobFailed() : hostFailed({ error_code: code });
       accept(valid);
@@ -286,7 +286,7 @@ describe("TC-OBS-REC-010-002 Worker host failure records (OBS-REC-010, SPEC-160 
     },
   );
 
-  it("TC-OBS-REC-010-002 (b) reliability.timeout.occurred and health.readiness.failed without actor_ref are still accepted (other emitters, D-19)", () => {
+  it("TC-OBS-REC-010-002 (b) reliability.timeout.occurred and health.readiness.failed without actor_ref are still accepted (those events are shared with other emitters)", () => {
     const timeout = without(
       build({ kind: "SHUTDOWN_TIMEOUT", durationMs: 15_000 }) as never,
       "actor_ref",
