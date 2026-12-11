@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-070
 title: Order and Payment Specification
-version: 2.3.0
+version: 2.4.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -148,7 +148,7 @@ related_specs:
 
 **PAY-ORD-006:** 1 Order内の全Order Itemは同一currencyでなければならない。複数currencyを含むOrderはCheckoutへ進めない。
 
-**PAY-ORD-007:** Order totalは通貨の最小単位による整数として、各Order ItemのSnapshot amount × quantityの合計から計算する。浮動小数点でPayment totalを確定してはならない。
+**PAY-ORD-007:** Order totalは通貨の最小単位による整数として、各Order ItemのSnapshot amount × quantityの合計から計算する。浮動小数点でPayment totalを確定してはならない。Order Item Snapshotの単価と小計、Order totalは `SPEC-030` `BR-SAL-011` の金額の上限（通貨によらず、通貨の最小単位で99,999,999以下）を満たす。合計が上限を超えるOrderは作らず、購入開始を拒否する（`SPEC-110` §28、`UCR-030-006`）。
 
 **PAY-ORD-008:** 販売ConfigurationがOrder作成後に変更されても、既存Order Item Snapshot、Order total、currencyを暗黙に更新しない。
 
@@ -160,6 +160,7 @@ related_specs:
 - Payment Methodはcardのみ
 - Line item金額・数量・currencyはOrder Item SnapshotからServer-sideで生成
 - Line itemの名称はOrder Item Snapshotの名称（`SPEC-100` §17 `item_name_snapshot`）をそのまま使い、切り詰め・置換・補完・販売設定の現在の名称での置き換えをしない。Snapshotの名称は `SPEC-030` `BR-SAL-010` を満たす（反する名称のSnapshotは作られない。`SPEC-110` §28）。決済Provider Adapterは `BR-SAL-010` を満たす名称を理由にCheckout Sessionの作成を拒否してはならず、Adapterが名称を検証する場合も `BR-SAL-010` より狭い条件を設けない（`UCR-030-005`）
+- Line itemの単価・数量と、Checkout Sessionの `amount_total` が一致すべきOrder totalは、Order Item SnapshotとOrder totalの値をそのまま使い、丸め・切り詰め・分割をしない。これらは `SPEC-030` `BR-SAL-011` の金額の上限（通貨の最小単位で99,999,999以下）を満たし、JavaScriptの安全な整数（2^53 − 1）に収まる。Checkout Sessionの作成の入力を組み立てる変換（DBの `bigint` を数値へ変える処理を含む）と決済Provider Adapterは、`BR-SAL-011` を満たす単価・数量・合計を理由にCheckout Sessionの作成を拒否してはならず、金額を検証する場合も `BR-SAL-011` より狭い条件を設けない。`BR-SAL-011` に反する値（DBのCHECK `SPEC-100` `DB-MNY-003` により通常は存在しない）はStripeへ渡さない（`UCR-030-006`）
 - Stripe側に存在する価格値、Browser input、query parameterをBusiness DatabaseのOrder amountより優先しない
 - promotion code、subscription、installment、Karaokeを含むcross-domain cartは本仕様のPayment capabilityに含めない
 - `success_url` / `cancel_url` は `SPEC-050` の既存Page / Routeへ接続するだけであり、Order stateの権威入力にはしない
@@ -960,6 +961,8 @@ CSRF / CORS / CSP / rate limit / secret rotation / key management等の詳細は
 - **残作業:** 実装はPR-L1-3bで行う。
 
 ### 他仕様書のUCRの反映
+
+`SPEC-030` `UCR-030-006`（金額の上限 `BR-SAL-011`。通貨の最小単位で99,999,999以下）を、v2.4.0 で `PAY-ORD-007` と §8 へ反映した。Order Item Snapshotの単価と小計、Order totalは上限を満たし、合計が上限を超えるOrderは作られない（`SPEC-110` §28）。Checkoutの入力の変換と決済Provider Adapterは上限を満たす金額を拒否しない。`PAY-ORD-009` と `PAY-CFM-014` の照合は変更しない。要求・理由・検討した別案は `SPEC-030` §28 に記録した。
 
 `SPEC-030` `UCR-030-005`（販売対象の表示名称とOrder Item Snapshotの名称の規則 `BR-SAL-010`）を、v2.3.0 で §8 へ反映した。line itemの名称はSnapshotの名称をそのまま使い、決済Provider Adapterは `BR-SAL-010` を満たす名称を拒否しない。`PAY-CFM-014` の「line itemはOrder Item Snapshotから生成する」は名称にも当たり、変更しない。要求・理由・検討した別案は `SPEC-030` §28 に記録した。
 

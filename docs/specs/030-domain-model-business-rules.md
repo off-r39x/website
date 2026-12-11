@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-030
 title: Domain Model and Business Rules
-version: 2.6.0
+version: 2.7.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -217,6 +217,8 @@ erDiagram
 - `currency`: 当該金額の通貨を識別する値
 
 浮動小数点を金額のCanonical表現として使用してはならない。
+
+販売設定の価格、Order Item Snapshotの単価と小計、Orderの合計の `amount` は、通貨によらず、通貨の最小単位で99,999,999以下とする（金額の上限。`BR-SAL-011`）。
 
 購入開始後のOrder / Order Itemは、購入開始時点でServer-sideから決定した価格と通貨のSnapshotを保持し、後から販売設定が変更されても既存Orderの金額を暗黙に書き換えない。
 
@@ -466,6 +468,7 @@ sale_available =
 | BR-SAL-008 | AdministratorがEntry販売数量上限またはGoods販売可能在庫を変更する場合、既存の有効確保数量 + 確定販売数量を下回る値へ通常更新してはならない。既存権利を暗黙に失効させる在庫・容量変更は禁止する。 | FR-ADM-014, FR-ADM-016, FR-ADM-020, FR-XFN-023 | INV-010-01, INV-010-07 |
 | BR-SAL-009 | 当該Event（`SPEC-100` `DB-SEED-001` により高々1件）に属するEntry Ticket Offering、Karaoke Sales Configuration、Goodsの価格 `Money` の `currency` は、すべて同一でなければならない。販売設定の変更は、当該Eventの他の販売設定のいずれの `currency` とも一致しない `currency` への変更を拒否し（`SPEC-110` `API-ADM-ENT-SALES-003`・`API-ADM-KRK-SALES-003`・`API-ADM-GDS-004`）、初期データの投入は、既存の販売設定と異なる `currency` を持つ販売設定を作ってはならず、その要求を拒否する（`SPEC-100` `DB-SEED-003`）。これにより、`currency` が揃った状態から混在を作らず、混在した状態では既にある `currency` へ揃える変更だけを受け付ける。本Ruleに反して `currency` の異なる販売設定が存在する場合も、それらのItemを1つのOrderへ束ねてはならず、Orderを作らずに購入開始を失敗させる（`SPEC-070` `PAY-ORD-006`、`SPEC-110` `API-PUR-CART-001`）。 | FR-ADM-014〜016, FR-CRT-007 | INV-010-09 |
 | BR-SAL-010 | Entry Ticket Offering、Karaoke Sales Configuration、Goodsの表示名称（`SPEC-100` の `name`）と、Order Item Snapshotの名称（`SPEC-100` §17 `item_name_snapshot`）は、次をすべて満たさなければならない。(1) ECMAScript `String.prototype.trim()` 相当で前後の空白を除いた値と等しく、空でない。(2) well-formedなUnicode文字列である（ECMAScript `String.prototype.isWellFormed()` 相当。対になっていないsurrogate code point、すなわちUnicode General Category `Cs` を含まない）。(3) 1〜200 Unicode code pointsである。(4) 制御文字（Unicode General Category `Cc`）を含まない。販売設定の変更と初期データの投入は、入力の名称をtrimしてから (2)〜(4) と空でないことを検証し、trim後の値を保存する。空の値（空白だけの値を含む）と (2)〜(4) に反する値は、切り詰め、置換文字（U+FFFD）への置き換え、該当code pointの除去で補正して保存せず、要求を拒否する（`SPEC-110` `API-ADM-ENT-SALES-003`・`API-ADM-KRK-SALES-003`・`API-ADM-GDS-004`、`SPEC-100` `DB-SEED-003`）。Order Item Snapshotの名称は作成後に変更せず（`BR-SAL-002`）、本Ruleに反する名称のSnapshotを作ってはならない。その場合はOrderを作らずに購入開始を失敗させる（`SPEC-110` §28）。決済Providerへ渡すline itemの名称はSnapshotの名称をそのまま使い、本Ruleを満たす名称を理由に決済の開始を拒否してはならない（`SPEC-070` §8）。 | FR-ADM-014〜016, FR-CRT-007 | - |
+| BR-SAL-011 | Entry Ticket Offering、Karaoke Sales Configuration、Goodsの価格 `Money` の `amount`（`SPEC-100` の `unit_amount`）、Order Item Snapshotの単価（`SPEC-100` §17 `unit_amount`）と小計（`line_total_amount`。単価×数量）、Orderの合計（`SPEC-100` §16 `total_amount`）は、通貨によらず、通貨の最小単位で0以上99,999,999以下の整数でなければならない（以下「金額の上限」）。販売設定の変更と初期データの投入は、金額の上限を超える価格を切り詰めて補正せず、要求を拒否する（`SPEC-110` `API-ADM-ENT-SALES-003`・`API-ADM-KRK-SALES-003`・`API-ADM-GDS-004`、`SPEC-100` `DB-SEED-003`）。金額の上限を超える単価のSnapshotを作ってはならず、その場合はOrderを作らずに購入開始を失敗させる。各単価が金額の上限以内でも、作るOrderの合計が金額の上限を超える場合は、Orderを作らずに購入開始を拒否する。購入者は数量を減らせば購入を開始できる。金額を切り詰めず、Orderを複数に分けない（`SPEC-110` §28）。決済Providerへ渡す金額は本Ruleを満たすOrder Item SnapshotとOrderの合計であり、本Ruleを満たす金額を理由に決済の開始を拒否してはならない（`SPEC-070` §8）。 | FR-ADM-014〜016, FR-CRT-007, FR-XFN-016 | INV-010-09 |
 
 ## 11. Order / Order Item Domain
 
@@ -1486,12 +1489,13 @@ SPEC-070の `PAY-ORD-004` と `PAY-CFM-012〜014` は同じ4値Purpose／複合�
 34. Sponsor Logoが公開状態を持ち、`PUBLISHED` だけが公開対象になる。
 35. 当該Eventに属する全販売設定の `currency` が同一であるRule（`BR-SAL-009`）があり、販売設定の変更と初期データの投入がこれに反する状態を作らず、`currency` の異なるItemを1つのOrderへ束ねない。
 36. Entry Ticket Offering、Karaoke Sales Configuration、Goodsの表示名称とOrder Item Snapshotの名称が、trim済みで空でなく、well-formedで、1〜200 Unicode code pointsで、`Cc` を含まないRule（`BR-SAL-010`）があり、販売設定の変更と初期データの投入がこれに反する値を補正せずに拒否し、反する名称のSnapshotを作らず、Ruleを満たす名称を理由に決済の開始を拒否しない。
+37. 販売設定の価格、Order Item Snapshotの単価と小計、Orderの合計が、通貨によらず通貨の最小単位で99,999,999以下であるRule（`BR-SAL-011`）があり、販売設定の変更と初期データの投入が上限を超える価格を補正せずに拒否し、上限を超える単価のSnapshotと、上限を超える合計のOrderを作らず、上限を満たす金額を理由に決済の開始を拒否しない。
 
 ## 28. 上流仕様変更要求
 
 他仕様書への未反映のUpstream Change Requestはない。
 
-本書の規則の不足を解消する次の要求を、本文へ取り込んだ（`UCR-030-001` はv2.2.0、`UCR-030-002` はv2.3.0、`UCR-030-003` はv2.4.0、`UCR-030-004` はv2.5.0、`UCR-030-005` はv2.6.0）。現在の契約は本文を正とし、以下の記録を別の契約として実装しない。
+本書の規則の不足を解消する次の要求を、本文へ取り込んだ（`UCR-030-001` はv2.2.0、`UCR-030-002` はv2.3.0、`UCR-030-003` はv2.4.0、`UCR-030-004` はv2.5.0、`UCR-030-005` はv2.6.0、`UCR-030-006` はv2.7.0）。現在の契約は本文を正とし、以下の記録を別の契約として実装しない。
 
 ### UCR-030-001 — INCORPORATED
 
@@ -1570,3 +1574,25 @@ SPEC-070の `PAY-ORD-004` と `PAY-CFM-012〜014` は同じ4値Purpose／複合�
 - 影響を受ける可能性がある仕様書: SPEC-100（§15.1〜§15.3・§17のCHECK、`DB-SAL-003`、§13.5 `DB-SEED-003`、§70。同じ変更で改めた）、SPEC-110（§28、§47 `API-ADM-GDS-004`、§48.1 `API-ADM-ENT-SALES-003`、§48.2 `API-ADM-KRK-SALES-003`、§61 Acceptance 59、§66。同じ変更で改めた）、SPEC-070（§8、§55。同じ変更で改めた）、SPEC-130（§29.1、§31.2、§32.2、§71 項目43、§78.2。同じ変更で改めた）、SPEC-170（`TST-SEED-003`、`TST-DB-010`、§78。同じ変更で改めた。管理API・購入開始・アダプターのTest Case IDは実装のWork Planが割り当てる）、SPEC-180（§45.3の本文は入力の検証を `SPEC-100 §13.5` に委ねており変更不要。`UCR-180-007` の決定の一部を改めたことを §81 に記録した）、SPEC-140（`SEC-API-029` のmass assignmentの拒否とplain textの扱いは変わらない。変更不要）、SPEC-050（名称の表示は変わらない。変更不要）、SPEC-200（個別の検証条件を列挙しておらず変更不要）。
 - **本書側反映:** §10.2、§10.5 `BR-SAL-010`、§27 項目36。
 - **残作業:** 実装は後続のPull Requestで行う。(1) 4つのCHECKのmigration（既存の行の検証を含む）とDrizzle schema。(2) 初期データの投入コマンド（`packages/db/src/initial-data`）の名称の検証とそのTest（`SPEC-170` `TST-SEED-003`）。(3) 管理API 3本の名称の検証（各APIのmount時）。(4) 購入開始でのSnapshotの名称の検証と、反する場合の `500`。(5) Stripe Checkoutのアダプター（`packages/providers/stripe`）の名称の条件を `BR-SAL-010` と同じにする（250 UTF-16 code unitsの上限を200 Unicode code pointsへ改め、`Cc` にC1を含める）ことと、アダプターとの連携のTest。
+
+### UCR-030-006 — INCORPORATED
+
+- **Status:** `INCORPORATED`（`SPEC-030 v2.7.0`、`SPEC-100 v2.11.0`、`SPEC-110 v2.22.0`、`SPEC-070 v2.4.0`、`SPEC-050 v2.4.0`、`SPEC-130 v2.4.0`、`SPEC-170 v2.15.0`、`SPEC-180 v2.10.2`）。プロジェクト所有者の決定（2026-12-11、`SPEC-000` §8の1）。Pull Request #146（Checkout Attemptの作成・回復）のレビューで、購入開始は単価と合計を `bigint` の範囲で受け付けるのに、Checkoutの入力の変換とStripe Checkoutのアダプターは JavaScriptの安全な整数の範囲しか扱えず、一部の `PREPARED` のOrderでCheckoutを開始できないと指摘されたため。新しいState・reason・error code・Capability・Operation・DB列は追加していない。DBのCHECK制約を6つ追加した（`SPEC-100` `DB-MNY-003`）。
+- 対象: SPEC-030（§7.1、§10.5 `BR-SAL-011`、§27 項目37）。関連: `SPEC-100` §9 `DB-MNY-003`・§15.1〜§15.3・§16・§17・§13.5 `DB-SEED-003`、`SPEC-110` §28・`API-ADM-ENT-SALES-003`・`API-ADM-KRK-SALES-003`・`API-ADM-GDS-004`、`SPEC-070` `PAY-ORD-007`・§8、`SPEC-050` §14A.1、`SPEC-130` §29.1・§31.2・§32.2。
+- 現在の仕様（改訂前）: §7.1 は `Money` の `amount` を「通貨の最小単位による0以上の整数」とし、上限を定めていなかった。`SPEC-070` `PAY-ORD-007` はOrder totalをSnapshotの単価×数量の合計として整数で計算すると定めるだけで、`SPEC-100` は販売設定3種とOrder Itemの `unit_amount`、Orderの `total_amount` を `bigint` の `>= 0` とし、Order Itemの `line_total_amount` を `unit_amount * quantity::bigint` のgenerated columnとしていた。購入開始の数量は1〜2,147,483,647、Itemは最大50件である（`SPEC-110` `API-PUR-CART-001`）。一方、Checkout Attemptの作成で入力を組み立てる変換（Pull Request #146）は、`unit_amount` がJavaScriptの安全な整数（2^53 − 1）を超えると例外とし、Stripe Checkoutのアダプター（Pull Request #122）は、単価と数量が安全な整数でも、単価×数量の合計が安全な整数を超えると、Stripeを呼ばずに入力不正として拒否する。この条件は実装で決めたもので仕様に根拠がなく、正しく作られた `PREPARED` のOrderでも、金額によってはCheckoutを開始できなかった。さらに、Stripeは1回の支払の金額の桁数に上限を設けており（下の理由）、安全な整数の範囲内でもStripe側で拒否されうる。
+- 要求する変更:
+  1. 本書に、金額の上限の規則を置く（`BR-SAL-011`）。販売設定3種の価格、Order Item Snapshotの単価と小計、Orderの合計は、通貨によらず、通貨の最小単位で0以上99,999,999以下の整数とする。§7.1 に参照を加える。
+  2. 管理API 3本は、Bodyの `unit_amount` が上限を超える値を既存の `400 VALIDATION_FAILED` で拒否し、どのfieldも変更しない（`SPEC-110` §47・§48.1・§48.2）。
+  3. 初期データの投入は、入力の販売設定の `unit_amount` を同じ上限で検証し、反する値を既存の `FAILED` とする（`SPEC-100` `DB-SEED-003`）。
+  4. DBは、販売設定3種とOrder Itemの `unit_amount`、Order Itemの `line_total_amount`、Orderの `total_amount` に、上限のCHECKを置く（`SPEC-100` `DB-MNY-003`）。
+  5. 購入開始は、作るSnapshotの単価が上限を超える場合（規則に反して保存された販売設定から作る場合。4のCHECKが有効なら通常は起きない）、Orderを作らずにrollbackし、既存の `500 INTERNAL_ERROR` でfail closedとする（`UCR-030-005` の名称と同じ扱い）。各単価が上限以内でも、作るOrderの合計が上限を超える場合は、Orderを作らずにrollbackし、既存の `422 DOMAIN_RULE_VIOLATION`（`details: null`）とする（`SPEC-110` §28）。`409 STATE_CONFLICT`・`item_failures`・新しいreasonに変換せず、Orderを分けない。
+  6. Cart画面は、5の `422` を、Orderが作成されていないこと、合計金額が1回の支払いの上限を超えることとして示し、Cart内容を保持して数量の変更・削除を可能にする（`SPEC-050` §14A.1）。
+  7. `SPEC-070` で、Order totalが上限を満たすこと（`PAY-ORD-007`）と、Checkoutの入力の変換と決済Provider Adapterが上限を満たす単価・数量・合計を拒否せず、金額を検証する場合も `BR-SAL-011` より狭い条件を設けないこと（§8）を定める。
+  8. 既存の行は、CHECKを検証付きで追加し（`NOT VALID` のまま残さない）、違反する行が1行でもあればmigrationを失敗させてdeploymentを止め、自動で補正せず、Order Item SnapshotとOrderの合計を変更しない（`SPEC-100` §61、`BR-SAL-002`、`SPEC-070` `PAY-ORD-008`）。違反する行を持つOrderのための新しいState・Operation・回復手順は追加しない。前提（Productionでは本migrationより前に販売設定・Orderの行を作らない）と、合成データだけを持つ環境での解消の手順は `UCR-030-005` の7と同じとする。
+- 理由: Stripeの通貨の文書（`https://docs.stripe.com/currencies` の「最大請求額」。2026-12-11に確認）は、`amount` の上限を桁数で定める。カード決済では、ほとんどのカードが12桁、American Expressがほとんどの通貨で9桁、日本のStripeアカウントで処理するJCB・Diners Club・Discoverが8桁（99,999,999 JPY）であり、カード以外の決済手段では、IDR・COP・INRを除くすべての通貨が8桁（`99999999`）である。本システムの決済はcardだけで（`SPEC-070` §2）、日本で受け付けるカードにはJCB・Diners Club・Discoverが含まれるため、8桁の99,999,999を上限にすれば、受け付けるどのカードでも桁数の上限で拒否されない。通貨は販売設定の値で特定の通貨に固定しない（§7.1）ため、上限は通貨によらない最小単位の値とし、どの通貨でもStripeの桁数の上限以下になる（IDR・COP・INRの上限は本上限より緩い）。Stripeの公開OpenAPI定義（`stripe/openapi` の `spec3.json`、API version `2026-09-30.endive`。2026-12-11に確認）は、Checkout Session作成の `line_items[].price_data.unit_amount` と `line_items[].quantity` を `integer` とするだけで上限を定めず、API referenceの本文にも上限の記載はない。99,999,999はJavaScriptの安全な整数より十分小さく、上限を満たす単価・小計・合計は `Number` で正確に表せるため、Checkoutの入力の変換とアダプターが安全な整数の検査を持っていても、上限を満たすOrderは拒否されない。単価が上限以下なら、数量が `integer` の上限でも小計は `bigint` に収まり、generated columnの計算はoverflowしない（`SPEC-100` `DB-MNY-003`）。合計の超過は購入者が数量を減らせば解消でき、規則に反するデータではないため、`500` ではなく、既存の「syntactically validだがBusiness Rule不成立」の `422 DOMAIN_RULE_VIOLATION`（`SPEC-110` §21）とした。
+- 検討した別案: (1) アダプターの条件（JavaScriptの安全な整数）を仕様へ昇格させる案。実装で決めた条件を根拠なく要件にすることになり、Stripeの桁数の上限を超える金額を許したままになるため採らなかった。(2) 上限を999,999,999（9桁。American Expressの上限）とする案。99,999,999 JPYを超える支払がJCB・Diners Club・Discoverで拒否されうるため採らなかった。(3) 上限を999,999,999,999（12桁。ほとんどのカードの上限）とする案。American Express・JCBなどで拒否されうるため採らなかった。(4) 通貨ごとに上限を変える案。通貨を固定していない仕様で通貨ごとの表を持つことになり、追うべきStripeの値が増えるため採らなかった。(5) 合計の超過を `409 STATE_CONFLICT` の `item_failures` に新しいreasonとして返す案。Itemごとの理由ではないため形が合わず、`API-PUR-ELG-001` の理由集合も変わるため採らなかった。(6) 合計の超過を `500 INTERNAL_ERROR` とする案。正しい入力でも起きるのに内部エラーとなるため採らなかった。(7) DBのCHECKを足さず、入口の検証だけで守る案（`DB-SEED-007` と同じ方針）。SQLを直接使う経路を防げず、Snapshotと合計の防御がなくなるため採らなかった。(8) 上限を超える合計を、複数のOrder・Checkoutへ分ける案。Cartの全Itemを1回の支払いにまとめる規則（`SPEC-110` `API-PUR-CART-001`）に反するため採らなかった。
+- 範囲外として残す事項: 金額の下限（Stripeの最低請求額。JPYは50）と、合計が0のOrderの扱いは本UCRで定めない。Stripeから受け取る金額の列（`app.payment_bindings` の `amount_total` など）とRefundの金額には本規則のCHECKを置かない（Orderの合計との照合は `SPEC-070` `PAY-ORD-009`、`SPEC-100` `DB-MNY-002` が扱う）。カードネットワークや決済手段が桁数より厳しい上限を課す場合（Stripeの文書が言及する）は本規則で予防せず、既存のCheckout開始失敗・支払失敗の扱い（`SPEC-070`）に従う。APIのwireの表現（`SPEC-110` §11 のdecimal string）とDBの型（`bigint`）は変えない。
+- 変更しない場合の影響: 管理画面や初期データの投入で、Checkoutの入力の変換・アダプター・Stripeのいずれかが拒否する価格を設定でき、その販売対象を含むOrderや、合計が大きいOrderは `PREPARED` のままCheckoutを開始できない。アダプターの条件が実装の推測のまま残り、管理API・初期データ・購入開始・アダプターのTestの期待値を仕様から導けない。
+- 影響を受ける可能性がある仕様書: SPEC-100（§9 `DB-MNY-003`、§15.1〜§15.3・§16・§17のCHECK、§13.5 `DB-SEED-003`、§62の対応表、§70。同じ変更で改めた）、SPEC-110（§28、§47 `API-ADM-GDS-004`、§48.1 `API-ADM-ENT-SALES-003`、§48.2 `API-ADM-KRK-SALES-003`、§61 Acceptance 60、§66。同じ変更で改めた）、SPEC-070（`PAY-ORD-007`、§8、§55。同じ変更で改めた）、SPEC-050（§14A.1、§35。同じ変更で改めた）、SPEC-130（§29.1、§31.2、§32.2、§71 項目44、§78.3。同じ変更で改めた）、SPEC-170（`TST-DB-011`、`TST-SEED-003`、§78。同じ変更で改めた。管理API・購入開始・アダプターのTest Case IDは実装のWork Planが割り当てる）、SPEC-180（§45.3の本文は入力の検証を `SPEC-100 §13.5` に委ねており変更不要。記録を §81 に加えた）、SPEC-140（`SEC-ABU-029` の段階3の扱いは変わらない。変更不要）、SPEC-150（`500`・`422` は既存の分類のまま。変更不要）、SPEC-200（個別の検証条件を列挙しておらず変更不要）。
+- **本書側反映:** §7.1、§10.5 `BR-SAL-011`、§27 項目37。
+- **残作業:** 実装は後続のPull Requestで行う。(1) 6つのCHECKのmigration（既存の行の検証を含む）とDrizzle schema。(2) 初期データの投入コマンド（`packages/db/src/initial-data`）の `unit_amount` の検証とそのTest（`SPEC-170` `TST-SEED-003`）。(3) 管理API 3本の `unit_amount` の検証（各APIのmount時）。(4) 購入開始でのSnapshotの単価の検証（`500`）と合計の検証（`422`）、Cart画面の表示（`SPEC-050` §14A.1）。(5) Checkoutの入力の変換（`packages/db/src/transactions/checkout-attempt.ts`）とStripe Checkoutのアダプター（`packages/providers/stripe`）が `BR-SAL-011` を満たす値を拒否しないことの確認と、境界値（99,999,999と100,000,000、合計の境界）を含むアダプターとの連携のTest。上限を超える値をStripeを呼ばずに拒否するかどうかは、実装のWork Planが `SPEC-070` §8 の範囲で決める。
