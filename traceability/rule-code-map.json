@@ -3520,7 +3520,9 @@
         "TC-STARTUP-AUDIT-001",
         "TC-INF-SEC-007-002",
         "TC-INF-SEC-007-003",
-        "TC-INF-SEC-007-006"
+        "TC-INF-SEC-007-006",
+        "TC-OBS-SEC-013-002",
+        "TC-OBS-SEC-013-003"
       ],
       "notes": "Missing deployment mapping/schema/extension/hash/grant not ready"
     },
@@ -3843,7 +3845,12 @@
         "packages/observability/src/index.ts",
         "packages/providers/stripe/src/index.ts"
       ],
-      "test_case_ids": ["TC-COMMON-005", "TC-COMMON-010", "TC-OBS-PAY-010-001"],
+      "test_case_ids": [
+        "TC-COMMON-005",
+        "TC-COMMON-010",
+        "TC-OBS-PAY-010-001",
+        "TC-OBS-SEC-013-001"
+      ],
       "notes": "No automatic request/provider/SQL serialization"
     },
     {
@@ -3893,7 +3900,14 @@
     },
     {
       "rule_id": "SEC-ERR-005",
-      "code_paths": ["packages/config/src/index.ts", "packages/security/src/index.ts"],
+      "code_paths": [
+        "packages/config/src/index.ts",
+        "packages/security/src/index.ts",
+        "apps/api/src/bootstrap/index.ts",
+        "apps/api/src/bootstrap/server.ts",
+        "apps/email-worker/src/main.ts",
+        "apps/reconciliation-worker/src/main.ts"
+      ],
       "test_case_ids": [
         "TC-COMMON-002",
         "TC-COMMON-006",
@@ -3902,7 +3916,8 @@
         "TC-COMMON-012",
         "TC-INF-SEC-007-002",
         "TC-INF-SEC-007-003",
-        "TC-INF-SEC-007-006"
+        "TC-INF-SEC-007-006",
+        "TC-OBS-SEC-011-003"
       ],
       "notes": "No warning-only invalid security configuration"
     },
@@ -4210,9 +4225,15 @@
         "packages/api-contract/src/schemas/errors.ts",
         "apps/api/src/api/fail-closed.ts",
         "apps/api/src/api/app.ts",
-        "apps/api/src/api/routes.ts"
+        "apps/api/src/api/routes.ts",
+        "apps/api/src/api/auth-proxy.ts"
       ],
-      "test_case_ids": ["TC-DEV-API-003-050", "TC-OBS-SEC-010-004", "TC-SEC-API-022-003"],
+      "test_case_ids": [
+        "TC-DEV-API-003-050",
+        "TC-OBS-SEC-010-004",
+        "TC-SEC-API-022-003",
+        "TC-OBS-SEC-010-006"
+      ],
       "notes": "Backend foundation only; does not assert completion of business flows or live Provider contracts; PR-L1-2e-1b review (PR #151): a missing Origin is refused on a path with a state-changing Operation in the release registry (per path)."
     },
     {
@@ -4244,7 +4265,8 @@
         "TC-AUTH-AUDIT-001",
         "TC-AUTH-AUDIT-002",
         "TC-AUTH-AUDIT-003",
-        "TC-OBS-SEC-010-004"
+        "TC-OBS-SEC-010-004",
+        "TC-OBS-SEC-010-006"
       ],
       "notes": "Backend foundation only; does not assert completion of business flows or live Provider contracts"
     },
@@ -4284,9 +4306,10 @@
         "apps/api/src/api",
         "packages/api-contract/src/schemas/errors.ts",
         "apps/api/src/api/fail-closed.ts",
-        "apps/api/src/api/app.ts"
+        "apps/api/src/api/app.ts",
+        "apps/api/src/api/auth-proxy.ts"
       ],
-      "test_case_ids": ["TC-DEV-API-003-050", "TC-OBS-SEC-010-004"],
+      "test_case_ids": ["TC-DEV-API-003-050", "TC-OBS-SEC-010-004", "TC-OBS-SEC-010-006"],
       "notes": "Backend foundation only; does not assert completion of business flows or live Provider contracts"
     },
     {
@@ -5506,7 +5529,8 @@
         "TC-RLM-001-003",
         "TC-RLM-009-120",
         "TC-RLM-009-205",
-        "TC-RLM-004-281"
+        "TC-RLM-004-281",
+        "TC-OBS-SEC-013-003"
       ],
       "notes": "Shared rate limit (UCR-140-003) implementation mapping; synthetic evidence only, Railway ingress/Redis external facts (SPEC-180 §17.2) are not asserted"
     },
@@ -8773,7 +8797,14 @@
         "apps/api/src/api/routes/self-profile.ts",
         "packages/db/src/transactions/entry-purchase.ts",
         "packages/providers/stripe/src/index.ts",
-        "packages/providers/stripe/src/log.ts"
+        "packages/providers/stripe/src/log.ts",
+        "apps/api/src/bootstrap/index.ts",
+        "apps/api/src/bootstrap/server.ts",
+        "apps/api/src/api/auth-proxy.ts",
+        "apps/email-worker/src/main.ts",
+        "apps/reconciliation-worker/src/main.ts",
+        "packages/db/src/readiness.ts",
+        "packages/config/src/index.ts"
       ],
       "test_case_ids": [
         "TC-OBS-SEC-010-001",
@@ -8784,9 +8815,14 @@
         "TC-OBS-REC-005-002",
         "TC-RLM-009-217",
         "TC-OBS-SEC-010-008",
-        "TC-OBS-SEC-010-009"
+        "TC-OBS-SEC-010-009",
+        "TC-OBS-SEC-010-006",
+        "TC-OBS-SEC-011-003",
+        "TC-OBS-SEC-013-001",
+        "TC-OBS-SEC-013-002",
+        "TC-OBS-SEC-013-003"
       ],
-      "notes": "implementation mapping only: SPEC-160 v2.7.0 (UCR-160-001) PR-A, API emitters only; startup / readiness / worker are PR-B, Stripe is PR-C, the metric is a later PR (log only); synthetic evidence only"
+      "notes": "implementation mapping only: SPEC-160 v2.8.0 (UCR-160-001 / UCR-160-004) PR-B1: startup, readiness (OBS-SEC-013) and /auth/* refusals; Worker host (OBS-REC-010) and the required control_category / operation_id are PR-B2, Stripe is PR-C, the metric is a later PR (log only); synthetic evidence only"
     },
     {
       "rule_id": "OBS-SEC-011",
@@ -8798,7 +8834,14 @@
         "apps/api/src/api/middleware/request-context.ts",
         "apps/api/src/api/failure.ts",
         "packages/providers/stripe/src/index.ts",
-        "packages/providers/stripe/src/log.ts"
+        "packages/providers/stripe/src/log.ts",
+        "apps/api/src/bootstrap/index.ts",
+        "apps/api/src/bootstrap/server.ts",
+        "apps/api/src/api/auth-proxy.ts",
+        "apps/email-worker/src/main.ts",
+        "apps/reconciliation-worker/src/main.ts",
+        "packages/db/src/readiness.ts",
+        "packages/config/src/index.ts"
       ],
       "test_case_ids": [
         "TC-OBS-SEC-011-001",
@@ -8807,25 +8850,30 @@
         "TC-OBS-SEC-010-004",
         "TC-OBS-SEC-010-005",
         "TC-OBS-SEC-010-008",
-        "TC-OBS-SEC-010-009"
+        "TC-OBS-SEC-010-009",
+        "TC-OBS-SEC-010-006",
+        "TC-OBS-SEC-011-003",
+        "TC-OBS-SEC-013-001",
+        "TC-OBS-SEC-013-003"
       ],
-      "notes": "implementation mapping only: SPEC-160 v2.7.0 (UCR-160-001) PR-A, API emitters only; startup / readiness / worker are PR-B, Stripe is PR-C, the metric is a later PR (log only); synthetic evidence only"
+      "notes": "implementation mapping only: SPEC-160 v2.8.0 (UCR-160-001 / UCR-160-004) PR-B1: startup, readiness (OBS-SEC-013) and /auth/* refusals; Worker host (OBS-REC-010) and the required control_category / operation_id are PR-B2, Stripe is PR-C, the metric is a later PR (log only); synthetic evidence only"
     },
     {
       "rule_id": "OBS-COR-002",
       "code_paths": ["packages/observability/src/index.ts"],
-      "test_case_ids": ["TC-OBS-SEC-011-001", "TC-OBS-SEC-011-002"],
-      "notes": "implementation mapping only: SPEC-160 v2.7.0 (UCR-160-001) PR-A, API emitters only; startup / readiness / worker are PR-B, Stripe is PR-C, the metric is a later PR (log only); synthetic evidence only"
+      "test_case_ids": ["TC-OBS-SEC-011-001", "TC-OBS-SEC-011-002", "TC-OBS-SEC-013-001"],
+      "notes": "implementation mapping only: SPEC-160 v2.8.0 (UCR-160-001 / UCR-160-004) PR-B1: startup, readiness (OBS-SEC-013) and /auth/* refusals; Worker host (OBS-REC-010) and the required control_category / operation_id are PR-B2, Stripe is PR-C, the metric is a later PR (log only); synthetic evidence only"
     },
     {
       "rule_id": "SEC-API-005",
       "code_paths": [
         "apps/api/src/api/fail-closed.ts",
         "apps/api/src/api/app.ts",
-        "apps/api/src/api/routes.ts"
+        "apps/api/src/api/routes.ts",
+        "apps/api/src/api/auth-proxy.ts"
       ],
-      "test_case_ids": ["TC-OBS-SEC-010-004", "TC-SEC-API-022-003"],
-      "notes": "implementation mapping only: SPEC-160 v2.7.0 (UCR-160-001) PR-A, API emitters only; startup / readiness / worker are PR-B, Stripe is PR-C, the metric is a later PR (log only); synthetic evidence only; PR-L1-2e-1b review (PR #151): that 403 does not reach the Principal source, the store or the purchase doubles."
+      "test_case_ids": ["TC-OBS-SEC-010-004", "TC-SEC-API-022-003", "TC-OBS-SEC-010-006"],
+      "notes": "implementation mapping only: SPEC-160 v2.8.0 (UCR-160-001 / UCR-160-004) PR-B1: startup, readiness (OBS-SEC-013) and /auth/* refusals; Worker host (OBS-REC-010) and the required control_category / operation_id are PR-B2, Stripe is PR-C, the metric is a later PR (log only); synthetic evidence only; PR-L1-2e-1b review (PR #151): that 403 does not reach the Principal source, the store or the purchase doubles."
     },
     {
       "rule_id": "TST-OBS-001",
@@ -8835,9 +8883,10 @@
         "TC-OBS-SEC-011-001",
         "TC-OBS-SEC-010-003",
         "TC-OBS-PAY-010-001",
-        "TC-OBS-SEC-010-008"
+        "TC-OBS-SEC-010-008",
+        "TC-OBS-SEC-013-001"
       ],
-      "notes": "implementation mapping only: SPEC-160 v2.7.0 (UCR-160-001) PR-A, API emitters only; startup / readiness / worker are PR-B, Stripe is PR-C, the metric is a later PR (log only); synthetic evidence only"
+      "notes": "implementation mapping only: SPEC-160 v2.8.0 (UCR-160-001 / UCR-160-004) PR-B1: startup, readiness (OBS-SEC-013) and /auth/* refusals; Worker host (OBS-REC-010) and the required control_category / operation_id are PR-B2, Stripe is PR-C, the metric is a later PR (log only); synthetic evidence only"
     },
     {
       "rule_id": "BR-SAL-009",
@@ -9096,6 +9145,27 @@
         "TC-SEC-API-029-201"
       ],
       "notes": "PR-L1-2e-1b API-ORD-001 owner Order list (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): the owner Order list: strict limit/cursor query, newest-first keyset paging on the microsecond created_at, a cursor signed and bound to the Operation and the Principal's Profile (400 on any mismatch, never the first page), item of 7 keys with name, kind and quantity of each line, read-only, 503 when the database fails; PR-L1-2e-1b review (PR #151): the line name is any string including empty (SPEC-100 section 17)."
+    },
+    {
+      "rule_id": "OBS-SEC-013",
+      "code_paths": [
+        "packages/db/src/readiness.ts",
+        "packages/observability/src/index.ts",
+        "apps/api/src/bootstrap/index.ts"
+      ],
+      "test_case_ids": [
+        "TC-OBS-SEC-013-001",
+        "TC-OBS-SEC-013-002",
+        "TC-OBS-SEC-013-003",
+        "TC-DB-AUDIT-001"
+      ],
+      "notes": "implementation mapping only: SPEC-160 v2.8.0 (UCR-160-001 / UCR-160-004) PR-B1: startup, readiness (OBS-SEC-013) and /auth/* refusals; Worker host (OBS-REC-010) and the required control_category / operation_id are PR-B2, Stripe is PR-C, the metric is a later PR (log only); synthetic evidence only"
+    },
+    {
+      "rule_id": "SEC-DB-005",
+      "code_paths": ["packages/db/src/readiness.ts"],
+      "test_case_ids": ["TC-OBS-SEC-013-001", "TC-OBS-SEC-013-002"],
+      "notes": "implementation mapping only: SPEC-160 v2.8.0 (UCR-160-001 / UCR-160-004) PR-B1: startup, readiness (OBS-SEC-013) and /auth/* refusals; Worker host (OBS-REC-010) and the required control_category / operation_id are PR-B2, Stripe is PR-C, the metric is a later PR (log only); synthetic evidence only"
     }
   ]
 }
