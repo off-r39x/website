@@ -48,10 +48,12 @@ export function startWorkerHost(dependencies: WorkerHostDependencies) {
       .end(ready ? '{"status":"ok"}' : '{"status":"unavailable"}');
   };
   const server = createServer(async (request, response) => {
-    try {
-      await respond(request, response);
-    } catch {
-      // A response that cannot be written is HEALTH_SERVER_FAILED; answer 503 if nothing was sent yet.
+    // A response that cannot be written is HEALTH_SERVER_FAILED, once per response, whether it
+    // fails in the handler or later as an error event (OBS-REC-010); answer 503 if nothing was sent yet.
+    let failed = false;
+    const fail = () => {
+      if (failed) return;
+      failed = true;
       report({ kind: "HEALTH_SERVER_FAILED" });
       try {
         if (!response.headersSent) response.writeHead(503).end('{"status":"unavailable"}');
@@ -59,6 +61,12 @@ export function startWorkerHost(dependencies: WorkerHostDependencies) {
       } catch {
         /* Best effort. */
       }
+    };
+    response.on("error", fail);
+    try {
+      await respond(request, response);
+    } catch {
+      fail();
     }
   });
   server.on("connection", (socket) => {
