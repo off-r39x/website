@@ -23,6 +23,14 @@ const SECRET = "whsec_synthetic";
 const eventRaw = (livemode: boolean): string =>
   `{ "id":"evt_synthetic", "object":"event", "type":"synthetic.test", "created":1, "livemode":${livemode}, "data":{"object":{"id":"synthetic"}} }`;
 const RAW = eventRaw(false);
+const BASE_EVENT = {
+  id: "evt_synthetic",
+  object: "event",
+  type: "synthetic.test",
+  created: 1,
+  livemode: false,
+  data: { object: { id: "synthetic" } },
+};
 const now = () => Math.floor(Date.now() / 1000);
 
 interface Input {
@@ -283,6 +291,69 @@ describe("Stripe Webhook verifier fail-closed records", () => {
         name,
       ).toBe(true);
     }
+  });
+
+  it("TC-OBS-SEC-010-011 records a broken body with an invalid signature as a signature refusal, not as a malformed event [OBS-SEC-012] [OBS-SEC-010]", async () => {
+    // The signature is checked before the body is read: a body that is not JSON or not a provider event, signed with
+    // a wrong secret or carrying a tampered v1, is WARN WEBHOOK_SIGNATURE_INVALID (section 22.2), never ERROR WEBHOOK_EVENT_INVALID.
+    const t = now();
+    const bodies: [string, string][] = [
+      ["not json", "not json"],
+      ["truncated json", '{"id":"evt_synthetic"'],
+      ["object other", JSON.stringify({ ...BASE_EVENT, object: "other" })],
+      ["array id", JSON.stringify({ ...BASE_EVENT, id: ["evt_synthetic"] })],
+      ["string livemode", JSON.stringify({ ...BASE_EVENT, livemode: "true" })],
+    ];
+    const signatures: [string, (raw: string) => string][] = [
+      ["other secret", (raw) => signedHeader(raw, "whsec_other", t)],
+      [
+        "tampered v1",
+        (raw) =>
+          signedHeader(raw, SECRET, t).replace(/v1=(.)/, (_m, c) => `v1=${c === "0" ? "1" : "0"}`),
+      ],
+      ["no v1", () => `t=${t}`],
+    ];
+    for (const [bodyName, raw] of bodies)
+      for (const [signatureName, sign] of signatures) {
+        const name = `${bodyName} / ${signatureName}`;
+        const signature = sign(raw);
+        const rig = createStripeLogRig();
+        const settled = await verifyIn(correlation, verifierOf(rig.logger), {
+          name,
+          raw,
+          signature,
+        });
+        expect(settled, name).toEqual({ value: null });
+        const records = rig.of(FAIL_CLOSED_EVENT);
+        expect(records, name).toHaveLength(1);
+        expect(rig.records, name).toHaveLength(1);
+        expect(records[0], name).toMatchObject({
+          control_category: "webhook_signature",
+          operation_id: "API-WHK-001",
+          operation_execution_id: SYNTHETIC_EXECUTION_ID,
+          request_id: SYNTHETIC_REQUEST_ID,
+          level: "WARN",
+          result: "REJECTED",
+          failure_class: "SECURITY_FAILURE",
+          error_code: "WEBHOOK_SIGNATURE_INVALID",
+          provider: "STRIPE",
+          is_retry: false,
+        });
+        for (const key of ["provider_event_ref", "actor_ref", "target_ref"])
+          expect(records[0], `${name}: ${key}`).not.toHaveProperty(key);
+        expect(rig.violations, name).toEqual([]);
+        const hex = signature.split("v1=")[1]?.split(",")[0] || "synthetic-no-signature";
+        for (const line of rig.lines)
+          for (const forbidden of [
+            hex,
+            SECRET,
+            "whsec_other",
+            SYNTHETIC_API_KEY,
+            "evt_synthetic",
+            raw,
+          ])
+            expect(line, `${name}: ${forbidden}`).not.toContain(forbidden);
+      }
   });
 
   it("TC-OBS-SEC-010-009 writes nothing without an Operation and never changes the verdict when the logger fails [OBS-GEN-003] [OBS-SEC-011]", async () => {

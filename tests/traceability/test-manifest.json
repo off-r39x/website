@@ -43447,6 +43447,47 @@
       "critical": true
     },
     {
+      "test_case_id": "TC-OBS-SEC-010-011",
+      "level": "Security",
+      "suite": "security",
+      "upstream_rule_ids": [
+        "OBS-SEC-010",
+        "OBS-SEC-011",
+        "OBS-SEC-012",
+        "OBS-WHK-001",
+        "OBS-PAY-002",
+        "SPEC-160-22.2",
+        "SPEC-160-17",
+        "SPEC-160-15",
+        "TST-OBS-001",
+        "SPEC-160-59-73"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [
+        "API-WHK-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "createStripeWebhookVerifier(sk_test_synthetic, whsec_synthetic, test) with the same recording logger as TC-OBS-SEC-010-010; bodies that are not JSON, truncated JSON and three JSON values that are not a provider event (object other, id array, livemode string) are each combined with an invalid signature (computed with another secret, a v1 value altered by one character, a header without v1); refusals are called inside withLogCorrelation with API-WHK-001 and a synthetic execution",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "A broken body combined with an invalid signature returns null and writes exactly one security.fail_closed.triggered with control_category webhook_signature, the calling operation_id, operation_execution_id and request_id, WARN, REJECTED, SECURITY_FAILURE and WEBHOOK_SIGNATURE_INVALID, provider STRIPE and is_retry false; the body is not read before the signature, so no WEBHOOK_EVENT_INVALID record is written",
+        "No record carries provider_event_ref, actor_ref or target_ref; no record holds the signature, either secret, the raw body or the event id"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "security.fail_closed.triggered"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
       "test_case_id": "TC-OBS-SEC-013-001",
       "level": "Unit",
       "suite": "unit",
