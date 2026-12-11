@@ -123,23 +123,29 @@ export function startWorkerHost(dependencies: WorkerHostDependencies) {
           error ? reject(new Error("Worker health shutdown failed")) : resolve(),
         ),
       );
+      // One SHUTDOWN_FAILED per shutdown, reported when the first failure is detected: a later
+      // dependency close that hangs must not hold it back until the deadline (OBS-REC-010).
       let failed = false;
+      const fail = () => {
+        if (failed) return;
+        failed = true;
+        report({ kind: "SHUTDOWN_FAILED" });
+      };
       try {
         await Promise.all([dependencies.worker.stop(), closed]);
       } catch {
-        failed = true;
+        fail();
       } finally {
         try {
           await closeDependencies();
         } catch {
-          failed = true;
+          fail();
         }
       }
       settled = true;
-      // One SHUTDOWN_FAILED per shutdown. A failed drain keeps the deadline armed so the process
-      // still exits (SPEC-180 section 17, INF-RWY-005); a deadline that fires after the drain
-      // settled is not an overrun and reports nothing (OBS-REC-010 3).
-      if (failed) report({ kind: "SHUTDOWN_FAILED" });
+      // A failed drain keeps the deadline armed so the process still exits (SPEC-180 section 17,
+      // INF-RWY-005); a deadline that fires after the drain settled is not an overrun and reports
+      // nothing (OBS-REC-010 3).
       if (failed || forced) throw new Error("Worker shutdown failed");
       clearTimeout(deadline);
     })();
