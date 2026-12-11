@@ -2,8 +2,10 @@
 // is one security.fail_closed.triggered record with control_category=webhook_signature and the Operation the verifier was
 // called in; a log failure never changes the verdict (section 59 items 62, 73). That covers a signature or livemode
 // refusal (TC-OBS-SEC-010-008) and, written every time, a non-bytes input, a correctly signed payload that is not JSON
-// and a correctly signed value that is not a provider event (TC-OBS-SEC-010-010, OBS-SEC-012 items 1 to 3). The refusal
-// itself (SEC-PAY-005..007, SEC-PAY-012) is unchanged.
+// and a correctly signed value that is not a provider event (TC-OBS-SEC-010-010, OBS-SEC-012 items 1 to 3); a broken
+// body with an invalid signature is a signature refusal (TC-OBS-SEC-010-011). The refusals (SEC-PAY-005..007,
+// SEC-PAY-012) are unchanged except one: the Event ID must be a string, so a correctly signed event whose id is an array
+// (accepted before, as its string form matched) is now refused as a value that is not a provider event.
 import { describe, expect, it } from "vitest";
 import { withLogCorrelation } from "../../packages/observability/src/index.ts";
 import { createStripeWebhookVerifier } from "../../packages/providers/stripe/src/index.ts";
