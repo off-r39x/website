@@ -9162,15 +9162,21 @@
       "code_paths": [
         "packages/db/src/readiness.ts",
         "packages/observability/src/index.ts",
-        "apps/api/src/bootstrap/index.ts"
+        "apps/api/src/bootstrap/index.ts",
+        "apps/email-worker/src/bootstrap/host.ts",
+        "apps/reconciliation-worker/src/bootstrap/host.ts",
+        "apps/email-worker/src/main.ts",
+        "apps/reconciliation-worker/src/main.ts"
       ],
       "test_case_ids": [
         "TC-OBS-SEC-013-001",
         "TC-OBS-SEC-013-002",
         "TC-OBS-SEC-013-003",
-        "TC-DB-AUDIT-001"
+        "TC-DB-AUDIT-001",
+        "TC-OBS-REC-010-002",
+        "TC-OBS-REC-010-003"
       ],
-      "notes": "implementation mapping only: SPEC-160 v2.8.0 (UCR-160-001 / UCR-160-004) PR-B: startup, readiness (OBS-SEC-013), worker host (OBS-REC-010), /auth/* refusals and the required control_category / operation_id; Stripe is PR-C, the metric is a later PR (log only); synthetic evidence only"
+      "notes": "implementation mapping only: SPEC-160 v2.11.0 (UCR-160-004 / UCR-160-006) PR-B1 / PR-B2: readiness classification in packages/db and the API probe (PR-B1) and the Worker host readiness exception as health.readiness.failed UNEXPECTED_INTERNAL_ERROR (PR-B2); the section 19.2 actor_ref of the PR-B1 readiness events is PR-B3; the metric is a later PR (log only); synthetic evidence only"
     },
     {
       "rule_id": "SEC-DB-005",
@@ -9189,8 +9195,23 @@
         "apps/reconciliation-worker/src/main.ts",
         "packages/observability/src/index.ts"
       ],
-      "test_case_ids": ["TC-OBS-REC-010-001", "TC-OBS-REC-010-002", "TC-OBS-REC-010-003"],
-      "notes": "implementation mapping only: SPEC-160 v2.8.0 (UCR-160-001 / UCR-160-004) PR-B: startup, readiness (OBS-SEC-013), worker host (OBS-REC-010), /auth/* refusals and the required control_category / operation_id; Stripe is PR-C, the metric is a later PR (log only); synthetic evidence only"
+      "test_case_ids": [
+        "TC-OBS-REC-010-001",
+        "TC-OBS-REC-010-002",
+        "TC-OBS-REC-010-003",
+        "TC-OBS-COR-012-001"
+      ],
+      "notes": "implementation mapping only: SPEC-160 v2.11.0 (UCR-160-004 / UCR-160-006) PR-B2: worker.host.failed, the host-generated job execution id, the shutdown deadline overrun as reliability.timeout.occurred (the deadline stays armed when the drain fails) and a host readiness exception as health.readiness.failed, each with the section 19.2 Worker actor; synthetic evidence only"
+    },
+    {
+      "rule_id": "OBS-COR-012",
+      "code_paths": [
+        "packages/observability/src/index.ts",
+        "apps/email-worker/src/main.ts",
+        "apps/reconciliation-worker/src/main.ts"
+      ],
+      "test_case_ids": ["TC-OBS-REC-010-002", "TC-OBS-COR-012-001"],
+      "notes": "implementation mapping only: SPEC-160 v2.11.0 (UCR-160-006) PR-B2: the section 19.2 actor on the Worker host records only (SYSTEM_WORKER / SCHEDULED_RECONCILIATION from the Worker logger context, an explicit actor_ref null on the record); the readiness events of packages/db and the API probe, the API process-level events, process.startup.failed and OBS-SEC-014 are PR-B3; synthetic evidence only"
     }
   ]
 }
