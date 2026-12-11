@@ -809,7 +809,7 @@ Karaokeの購入を開始するOperation（`API-PUR-KRK-001`）が、当該relea
 - Capability `purchase.start`
 - `Idempotency-Key` required
 - Client price / currency / owner / payment result禁止
-- Order Item Snapshotの名称（`UCR-030-005`）: transaction Aで販売条件の判定がすべて成立し、Order Itemを作る時点で、作るSnapshotの名称が `SPEC-030` `BR-SAL-010` に反する場合（DBのCHECK（`SPEC-100` `DB-SAL-003`）で捉えない空白だけの名称など、規則に反して保存された販売対象の名称から作る場合）は、Order・Allocation・Hold・明細・Goods履行拡張を作らず、数量counterとSlotの状態を更新せずにrollbackし、`500 INTERNAL_ERROR`（`details: null`）とする。replay記録（§18.1）も残らない（`API-IDM-004`）。名称を切り詰め・置換・除去で補正してSnapshotを作らず、`409 STATE_CONFLICT`・`item_failures`・新しいreasonに変換しない。段階3（`SPEC-140` `SEC-ABU-029`）を通過して記録されたcounterは、`API-PUR-CART-001` のCurrencyの場合と同じく記録済みのままとなる。販売条件の判定が不成立の場合は、Order Itemを作らないので本項に当たらず、各Operationの不成立の応答とする。
+- Order Item Snapshotの名称（`UCR-030-005`）: transaction Aで販売条件の判定がすべて成立し、Order Itemを作る時点で、作るSnapshotの名称が `SPEC-030` `BR-SAL-010` に反する場合（規則に反して保存された販売対象の名称から作る場合。DBのCHECK（`SPEC-100` `DB-SAL-003`）が有効なら通常は起きないが、Snapshotの作成の前に本検証を行い、CHECKの `23514` を待たない）は、Order・Allocation・Hold・明細・Goods履行拡張を作らず、数量counterとSlotの状態を更新せずにrollbackし、`500 INTERNAL_ERROR`（`details: null`）とする。replay記録（§18.1）も残らない（`API-IDM-004`）。名称を切り詰め・置換・除去で補正してSnapshotを作らず、`409 STATE_CONFLICT`・`item_failures`・新しいreasonに変換しない。段階3（`SPEC-140` `SEC-ABU-029`）を通過して記録されたcounterは、`API-PUR-CART-001` のCurrencyの場合と同じく記録済みのままとなる。販売条件の判定が不成立の場合は、Order Itemを作らないので本項に当たらず、各Operationの不成立の応答とする。
 
 ### API-PUR-CART-001 — Unified Cart purchase start
 

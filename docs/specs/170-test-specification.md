@@ -620,6 +620,8 @@ Migration Testは空DBから全migrationを順番に適用し、次をassertす�
 
 **TST-DB-003:** Down migrationをProduction rollback authorityとして要求しない。Deployment rollbackのschema compatibilityは`SPEC-180`が定義する。
 
+**TST-DB-010:** 名称のCHECK（`SPEC-100` `DB-SAL-003`、`UCR-030-005`）を実PostgreSQLでTestする（G3）。(1) `app.entry_ticket_offerings`・`app.karaoke_sales_configurations`・`app.goods` の `name` と `app.order_items` の `item_name_snapshot` で、空文字、201 Unicode code pointsの値、`Cc`（C0、DEL、C1）を含む値、先頭または末尾にtrimで除かれる文字（U+0020、U+3000、U+00A0、U+FEFF、U+2028など）がある値、空白だけの値をCHECKが拒否し、200 Unicode code points（4 bytesの文字を含む）の値と、内部の空白（U+0020、U+3000）を含む値を受け付けること。(2) 違反する行（空白だけの `item_name_snapshot` を含む）を入れた前のschemaのDBへmigrationを適用すると、migrationが失敗し、その行が変更されず、制約が `NOT VALID` のまま残らないこと。
+
 ### 22.1 Initial data seeding（`SPEC-100 §13.5`、`SPEC-180 §45.3`）
 
 初期データの投入のTestは、実PostgreSQLで行う。fake storeやmockのDBで、transaction・advisory lock・CHECKを代替しない。Test Case IDとmanifestへの登録は、実装のWork Planが `SPEC-190` に従って行う。入力は合成値だけを使い（`DB-SEED-006`）、実在の会場名・日時・価格・個人情報を使わない。
@@ -2103,7 +2105,7 @@ SPEC-170に準拠したTest implementationは、少なくとも次をすべて�
 
 - `UCR-030-001`: `INCORPORATED`（`SPEC-030` §9.2のDisplay name well-formed要件、`SPEC-110` `API-AUTH-004`、本書 `TC-API-007-001`、`SPEC-200` `ACC-BIZ-029`）
 - `UCR-030-002`: `INCORPORATED`（`SPEC-030` `BR-SAL-009`、`SPEC-110` `API-ADM-ENT-SALES-003`・`API-ADM-GDS-004`・`API-ADM-KRK-SALES-003`・`API-PUR-CART-001`、`SPEC-100` `DB-SEED-003`、本書 `TST-SEED-003` と `TST-RLM-004`（通貨混在のcartと段階3）のTest。管理APIとCartのTest Case IDは実装のWork Planが割り当てる）
-- `UCR-030-005`: `INCORPORATED`（`SPEC-030` `BR-SAL-010`、`SPEC-100` `DB-SAL-003`・`DB-SEED-003`、`SPEC-110` §28・`API-ADM-ENT-SALES-003`・`API-ADM-GDS-004`・`API-ADM-KRK-SALES-003`、`SPEC-070` §8、本書 `TST-SEED-003` のTest。名称のCHECKはMigration Test（§22 の4）の対象。管理API・購入開始・Stripe Checkoutのアダプターの名称のTest Case IDは実装のWork Planが割り当てる）
+- `UCR-030-005`: `INCORPORATED`（`SPEC-030` `BR-SAL-010`、`SPEC-100` `DB-SAL-003`・`DB-SEED-003`、`SPEC-110` §28・`API-ADM-ENT-SALES-003`・`API-ADM-GDS-004`・`API-ADM-KRK-SALES-003`、`SPEC-070` §8、本書 `TST-SEED-003`・`TST-DB-010` のTest。名称のCHECKはMigration Test（§22 の4）の対象。管理API・購入開始・Stripe Checkoutのアダプターの名称のTest Case IDは実装のWork Planが割り当てる）
 - `UCR-100-001〜003`: `INCORPORATED`（`SPEC-100` §§13.4,14.1,16〜19,24,39,47〜49）
 - `UCR-110-001`: `INCORPORATED`（`SPEC-110` Cart／eligibility／Logo／Orderサマリー契約、§27.2の個別Case）
 - `UCR-110-004`: `INCORPORATED`（`SPEC-110` `API-PUR-ELG-001`・§27。`UCR-RELSCOPE-001` の一部）

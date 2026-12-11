@@ -643,7 +643,7 @@ Columns:
 
 No shipping address / carrier / tracking columns are added.
 
-**DB-SAL-003:** `app.entry_ticket_offerings`、`app.karaoke_sales_configurations`、`app.goods` の `name` と、`app.order_items` の `item_name_snapshot`（§17）は、`SPEC-030` `BR-SAL-010` の表示名称の規則に従う。DBは次の名前付きCHECKで、長さと制御文字を守る（`<column>` は各列）。
+**DB-SAL-003:** `app.entry_ticket_offerings`、`app.karaoke_sales_configurations`、`app.goods` の `name` と、`app.order_items` の `item_name_snapshot`（§17）は、`SPEC-030` `BR-SAL-010` の表示名称の規則に従う。DBは次の名前付きCHECKで、長さ、制御文字、前後の空白（空白だけの値を含む）を守る（`<column>` は各列）。
 
 ```text
 ck_entry_ticket_offerings_name        (name)
@@ -653,9 +653,11 @@ ck_order_items_item_name_snapshot     (item_name_snapshot)
 
   char_length(<column>) BETWEEN 1 AND 200
   AND <column> !~ '[\u0001-\u001f\u007f-\u009f]'
+  AND <column> !~ '^[\u0009-\u000d\u0020\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]'
+  AND <column> !~ '[\u0009-\u000d\u0020\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]$'
 ```
 
-`char_length` はUnicode code pointsを数え、`BR-SAL-010` の上限の数え方と一致する。正規表現の範囲はUnicode General Category `Cc`（U+0000〜U+001F、U+007F〜U+009F）であり、U+0000は `text` に保存できないため範囲から除く。trim後の値と等しく空でないこと（空白だけの値の拒否を含む）とwell-formedであることは、DBのCHECKで表さない。ECMAScript `String.prototype.trim()` が除く空白の集合をPostgreSQLの正規表現で同じに表せず、UTF-8の `text` はsurrogate code pointを保持できない（DB driverへの送信時にU+FFFDへ置き換わりうる。§14.1）ためである。これらは `SPEC-110` の管理API（`API-ADM-ENT-SALES-003`・`API-ADM-KRK-SALES-003`・`API-ADM-GDS-004`）、§13.5 の初期データの投入（`DB-SEED-003`）、購入開始でOrder Item Snapshotを作るtransaction（`SPEC-110` §28）で検証する。CHECKは最後の防御であり、違反の `23514` を利用者の入力の誤りへ変換しない（`SPEC-110` §50）。既存の行がある環境へは §61 の手順で追加し、検証付きで有効にする（`NOT VALID` のまま残さない）。違反する行があればmigrationを失敗させ、名称を切り詰め・置換して補正しない。Trace: `BR-SAL-010`, `UCR-030-005`。
+`char_length` はUnicode code pointsを数え、`BR-SAL-010` の上限の数え方と一致する。2つ目の正規表現の範囲はUnicode General Category `Cc`（U+0000〜U+001F、U+007F〜U+009F）であり、U+0000は `text` に保存できないため範囲から除く。3つ目と4つ目の正規表現は、値の先頭と末尾がECMAScript `String.prototype.trim()` の除く文字（WhiteSpaceとLineTerminator。U+0009〜U+000D、U+0020、U+00A0、U+1680、U+2000〜U+200A、U+2028、U+2029、U+202F、U+205F、U+3000、U+FEFF）でないこと、すなわち値がtrim後の値と等しいことを表し、1つ目の長さの条件と合わせて、空白だけの値を拒否する。この集合は、`String.prototype.trim()` をNode.js 24（Unicode 16.0）で評価して確かめた25 code pointsであり、Unicode General Category `Zs` の範囲に依存する。実行環境のUnicodeの版が上がって `Zs` が変わった場合は、CHECKと `SPEC-110` 等の入口の検証を同じ仕様変更で揃える。well-formedであることはDBのCHECKで表さない。UTF-8の `text` はsurrogate code pointを保持できない（DB driverへの送信時にU+FFFDへ置き換わりうる。§14.1）ためである。well-formedと、trimしてから保存する入口の正規化は、`SPEC-110` の管理API（`API-ADM-ENT-SALES-003`・`API-ADM-KRK-SALES-003`・`API-ADM-GDS-004`）、§13.5 の初期データの投入（`DB-SEED-003`）、購入開始でOrder Item Snapshotを作るtransaction（`SPEC-110` §28）で行う。CHECKは最後の防御であり、違反の `23514` を利用者の入力の誤りへ変換しない（`SPEC-110` §50）。既存の行がある環境へは §61 の手順で追加し、検証付きで有効にする（`NOT VALID` のまま残さない）。違反する行が1行でもあればmigrationを失敗させてdeploymentを止め、名称を切り詰め・置換して補正せず、Order Item Snapshotを変更しない（`BR-SAL-002`）。違反する行を持つOrderのための新しいState・Operation・回復手順は追加しない。Productionでは本migrationより前に販売設定・Orderの行を作らない（本改訂の時点でProductionは稼働していない）ことを前提とし、合成データだけを持つ環境（development・staging・test）で違反する行がある場合は、そのDBを作り直して解消する。この前提が成り立たない場合（Productionに本migrationより前の行がある場合）は、別の仕様変更で扱う。Trace: `BR-SAL-010`, `UCR-030-005`。
 
 Trace: `BR-SAL-001〜008`, `BR-SAL-010`, `BR-TKT-001〜004`, `BR-KRK-001〜003`, `BR-GDS-001〜003`.
 
