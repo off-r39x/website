@@ -207,7 +207,10 @@ export function readinessFailureRecord(item: ReadinessFailureItem): LogEvent {
   };
 }
 
-/** The record of one Worker host failure (OBS-REC-010). None of them is security.fail_closed.triggered. */
+/**
+ * The record of one Worker host failure (OBS-REC-010). None of them is security.fail_closed.triggered.
+ * Each record carries the section 19.2 process actor_ref null (OBS-COR-012); actor_type comes from the Worker logger context.
+ */
 export function workerHostFailureRecord(failure: WorkerHostFailure): LogEvent {
   switch (failure.kind) {
     case "JOB_FAILED":
@@ -218,6 +221,7 @@ export function workerHostFailureRecord(failure: WorkerHostFailure): LogEvent {
         is_retry: false,
         failure_class: null,
         error_code: "JOB_FAILED",
+        actor_ref: null,
         operation_id: failure.operationId,
         operation_execution_id: failure.operationExecutionId,
       };
@@ -231,6 +235,7 @@ export function workerHostFailureRecord(failure: WorkerHostFailure): LogEvent {
         is_retry: false,
         failure_class: null,
         error_code: failure.kind,
+        actor_ref: null,
       };
     case "SHUTDOWN_TIMEOUT":
       return {
@@ -240,9 +245,13 @@ export function workerHostFailureRecord(failure: WorkerHostFailure): LogEvent {
         is_retry: false,
         failure_class: null,
         duration_ms: failure.durationMs,
+        actor_ref: null,
       };
     case "READINESS_EXCEPTION":
-      return readinessFailureRecord({ event: "other", errorCode: "UNEXPECTED_INTERNAL_ERROR" });
+      return {
+        ...readinessFailureRecord({ event: "other", errorCode: "UNEXPECTED_INTERNAL_ERROR" }),
+        actor_ref: null,
+      };
   }
 }
 
@@ -473,6 +482,7 @@ export function createLogger(
           !(WORKER_HOST_ERROR_CODES as readonly (string | null | undefined)[]).includes(
             value.error_code,
           ) ||
+          value.actor_ref !== null ||
           (jobFailed
             ? !value.operation_id ||
               !NON_HTTP_OPERATION_KEYS.has(value.operation_id) ||
