@@ -15,7 +15,7 @@
 // Written before the implementation: the hosts take `failure()` and not `report(...)`, so a host failure calls an
 // undefined function (an intended failure; this file does not type-check until `report` exists).
 import { spawn } from "node:child_process";
-import { createServer, type Server } from "node:http";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { fileURLToPath } from "node:url";
 import { TIMEOUTS } from "@off-r39x/reliability";
@@ -152,6 +152,40 @@ describe.each(HOSTS)(
         await host.stop();
       }
       expect(calls).toEqual([{ kind: "TICK_FAILED" }]);
+      expectOnlyFixedReports(calls);
+    });
+
+    it("TC-OBS-REC-010-003 (c) a response failure that arrives later as an error event is HEALTH_SERVER_FAILED once per response, and the host keeps serving", async () => {
+      const { calls, report } = reports();
+      const host = startWorkerHost({
+        worker: quietWorker(),
+        port: 0,
+        checkReadiness: async () => true,
+        close: async () => {},
+        report,
+      });
+      // Fault injection: the server-side responses, observed after the host's own request listener. The no-op
+      // listener only keeps an unobserved error from crashing the test runner; it records nothing.
+      const responses: ServerResponse[] = [];
+      host.server.on("request", (_request: IncomingMessage, response: ServerResponse) => {
+        responses.push(response);
+        response.on("error", () => {});
+      });
+      const port = await listening(host);
+      try {
+        expect((await fetch(`http://127.0.0.1:${port}/internal/health/live`)).status).toBe(200);
+        expect(calls).toEqual([]);
+        // A write failure that the socket reports after the handler returned (OBS-REC-010 table: the health
+        // endpoint server fails to respond), twice on the same response: one report.
+        const [response] = responses;
+        response?.emit("error", new Error("Synthetic write failure"));
+        response?.emit("error", new Error("Synthetic write failure"));
+        expect(calls).toEqual([{ kind: "HEALTH_SERVER_FAILED" }]);
+        expect((await fetch(`http://127.0.0.1:${port}/internal/health/live`)).status).toBe(200);
+        expect(calls).toEqual([{ kind: "HEALTH_SERVER_FAILED" }]);
+      } finally {
+        await host.stop();
+      }
       expectOnlyFixedReports(calls);
     });
 
