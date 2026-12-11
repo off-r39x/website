@@ -234,6 +234,7 @@ export function createStripeWebhookVerifier(
         }
         if (!event || typeof event !== "object") return invalidEvent();
         if (
+          typeof event.id !== "string" ||
           !/^evt_[A-Za-z0-9_]+$/.test(event.id) ||
           event.object !== "event" ||
           typeof event.type !== "string" ||
@@ -252,7 +253,7 @@ export function createStripeWebhookVerifier(
           return reject("ERROR", "SECURITY_FAILURE", "STRIPE_MODE_MISMATCH");
         return { id: event.id, type: event.type, created: event.created, livemode: event.livemode };
       } catch {
-        // Defensive: section 22.2 gives no record value for an unreachable internal failure, so none is written.
+        // An internal exception that reaches here has no value in section 22.2, so none is recorded.
         return null;
       }
     },
