@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-110
 title: API Specification
-version: 2.20.1
+version: 2.21.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -809,6 +809,7 @@ Karaokeの購入を開始するOperation（`API-PUR-KRK-001`）が、当該relea
 - Capability `purchase.start`
 - `Idempotency-Key` required
 - Client price / currency / owner / payment result禁止
+- Order Item Snapshotの名称（`UCR-030-005`）: transaction Aで販売条件の判定がすべて成立し、Order Itemを作る時点で、作るSnapshotの名称が `SPEC-030` `BR-SAL-010` に反する場合（規則に反して保存された販売対象の名称から作る場合。DBのCHECK（`SPEC-100` `DB-SAL-003`）が有効なら通常は起きないが、Snapshotの作成の前に本検証を行い、CHECKの `23514` を待たない）は、Order・Allocation・Hold・明細・Goods履行拡張を作らず、数量counterとSlotの状態を更新せずにrollbackし、`500 INTERNAL_ERROR`（`details: null`）とする。replay記録（§18.1）も残らない（`API-IDM-004`）。名称を切り詰め・置換・除去で補正してSnapshotを作らず、`409 STATE_CONFLICT`・`item_failures`・新しいreasonに変換しない。段階3（`SPEC-140` `SEC-ABU-029`）を通過して記録されたcounterは、`API-PUR-CART-001` のCurrencyの場合と同じく記録済みのままとなる。販売条件の判定が不成立の場合は、Order Itemを作らないので本項に当たらず、各Operationの不成立の応答とする。
 
 ### API-PUR-CART-001 — Unified Cart purchase start
 
@@ -1719,6 +1720,7 @@ Capability `goods_inventory.manage`。Goods Inventory mutationはcurrent counter
 - **Body allowlist:** `name`, `description`, `unit_amount`, `currency`, `sales_starts_at`, `sales_ends_at`, `sale_control_state`（`ENABLED|SUSPENDED`）, `purchase_limit`, `expected_updated_at`（optional）。
 - **Forbidden:** Inventory counter（`saleable_capacity` / `held_quantity` / `committed_quantity`）を同PATCHへ混在させない。Inventory変更は`API-ADM-GDS-005`を使用する。
 - **DB:** Goods row `FOR UPDATE`; conditional update; `sales_starts_at < sales_ends_at` CHECK fallback。
+- **Name（`UCR-030-005`）:** Bodyに `name` がある場合、ECMAScript `String.prototype.trim()` 相当で前後の空白を除いてから `SPEC-030` `BR-SAL-010` の規則（空でない、well-formed、1〜200 Unicode code points、`Cc` を含まない）で検証し、trim後の値を保存する。反する値（空白だけの値と `null` を含む）は `400 VALIDATION_FAILED` とし、どのfieldも変更しない。切り詰め、置換文字（U+FFFD）への置き換え、該当code pointの除去で補正しない。DBのCHECK（`SPEC-100` `DB-SAL-003`）は最後の防御であり、本検証の代わりにしない。既存のOrder Item Snapshotの名称は変えない（`BR-SAL-002`）。
 - **Currency（`UCR-030-002`）:** Bodyに `currency` があり、その値が当該Eventの他の販売設定（対象の行を除くEntry Ticket Offering、Karaoke Sales Configuration、Goods）のいずれの `currency` とも一致しない場合は、`422 DOMAIN_RULE_VIOLATION` とし、どのfieldも変更しない（`SPEC-030` `BR-SAL-009`）。他の販売設定の `currency` が揃っていれば、それと異なる値への変更を拒否する。他の販売設定に `currency` が2種類以上ある（規則に反した混在。`SPEC-030` §28 `UCR-030-002`）場合は、そのいずれかと同じ値への変更を受け付け、販売設定を1件ずつ同じ `currency` へ揃えて回復できるようにする。他の販売設定は、対象の行を `FOR UPDATE` した同じtransactionで読む。他の販売設定がなければ、`currency` の値を他と比べない。Bodyに `currency` がない変更では本検証を行わない。
 - **Conflicts:** `409 STATE_CONFLICT` / `422 DOMAIN_RULE_VIOLATION`。
 - **Effect:** 新規purchase判定へ反映し、既存Order Item price snapshotへ遡及しない（`BR-SAL-002`）。
@@ -1824,6 +1826,7 @@ Capability `entry_sales.manage`（`SPEC-060 AR-ROLE-016〜018`）。通常Admini
 - **Zod:** strict object。`held_quantity` / `committed_quantity` / Internal ID / Event ID / Client price authorityを受け取らない。`sales_starts_at < sales_ends_at`、`checkin_opens_at < checkin_closes_at`（both non-null）。
 - **Preconditions / conflicts:** `sales_capacity >= held_quantity + committed_quantity` をserver-sideで再評価。違反は`422 DOMAIN_RULE_VIOLATION`。concurrent updateは`409 STATE_CONFLICT`。`BR-SAL-008`を維持。
 - **DB:** Offering row `FOR UPDATE`; counter / current period再評価; conditional update; `held + committed <= sales_capacity` CHECK fallback。
+- **Name（`UCR-030-005`）:** Bodyに `name` がある場合、ECMAScript `String.prototype.trim()` 相当で前後の空白を除いてから `SPEC-030` `BR-SAL-010` の規則（空でない、well-formed、1〜200 Unicode code points、`Cc` を含まない）で検証し、trim後の値を保存する。反する値（空白だけの値と `null` を含む）は `400 VALIDATION_FAILED` とし、どのfieldも変更しない。切り詰め、置換文字（U+FFFD）への置き換え、該当code pointの除去で補正しない。DBのCHECK（`SPEC-100` `DB-SAL-003`）は最後の防御であり、本検証の代わりにしない。既存のOrder Item Snapshotの名称は変えない（`BR-SAL-002`）。
 - **Currency（`UCR-030-002`）:** Bodyに `currency` があり、その値が当該Eventの他の販売設定（対象の行を除くEntry Ticket Offering、Karaoke Sales Configuration、Goods）のいずれの `currency` とも一致しない場合は、`422 DOMAIN_RULE_VIOLATION` とし、どのfieldも変更しない（`SPEC-030` `BR-SAL-009`）。他の販売設定の `currency` が揃っていれば、それと異なる値への変更を拒否する。他の販売設定に `currency` が2種類以上ある（規則に反した混在。`SPEC-030` §28 `UCR-030-002`）場合は、そのいずれかと同じ値への変更を受け付け、販売設定を1件ずつ同じ `currency` へ揃えて回復できるようにする。他の販売設定は、対象の行を `FOR UPDATE` した同じtransactionで読む。他の販売設定がなければ、`currency` の値を他と比べない。Bodyに `currency` がない変更では本検証を行わない。
 - **Effect:** 新規purchase判定へ反映。既存Order Item snapshotを遡及変更しない（`BR-SAL-002`）。
 - **Transaction:** single DB transaction。External callなし。
@@ -1861,6 +1864,7 @@ Capability `karaoke_sales.manage`（`SPEC-060 AR-ROLE-016〜018`）。`karaoke_s
 - **Preconditions:** `sales_starts_at < sales_ends_at`。current Slot / Hold / Reservation / Ticket / Order snapshotを暗黙変更しない。
 - **Conflicts:** `409 STATE_CONFLICT` / `422 DOMAIN_RULE_VIOLATION`。
 - **DB:** Sales Configuration row `FOR UPDATE`; conditional update。
+- **Name（`UCR-030-005`）:** Bodyに `name` がある場合、ECMAScript `String.prototype.trim()` 相当で前後の空白を除いてから `SPEC-030` `BR-SAL-010` の規則（空でない、well-formed、1〜200 Unicode code points、`Cc` を含まない）で検証し、trim後の値を保存する。反する値（空白だけの値と `null` を含む）は `400 VALIDATION_FAILED` とし、どのfieldも変更しない。切り詰め、置換文字（U+FFFD）への置き換え、該当code pointの除去で補正しない。DBのCHECK（`SPEC-100` `DB-SAL-003`）は最後の防御であり、本検証の代わりにしない。既存のOrder Item Snapshotの名称は変えない（`BR-SAL-002`）。
 - **Currency（`UCR-030-002`）:** Bodyに `currency` があり、その値が当該Eventの他の販売設定（対象の行を除くEntry Ticket Offering、Karaoke Sales Configuration、Goods）のいずれの `currency` とも一致しない場合は、`422 DOMAIN_RULE_VIOLATION` とし、どのfieldも変更しない（`SPEC-030` `BR-SAL-009`）。他の販売設定の `currency` が揃っていれば、それと異なる値への変更を拒否する。他の販売設定に `currency` が2種類以上ある（規則に反した混在。`SPEC-030` §28 `UCR-030-002`）場合は、そのいずれかと同じ値への変更を受け付け、販売設定を1件ずつ同じ `currency` へ揃えて回復できるようにする。他の販売設定は、対象の行を `FOR UPDATE` した同じtransactionで読む。他の販売設定がなければ、`currency` の値を他と比べない。Bodyに `currency` がない変更では本検証を行わない。
 - **Effect:** 新規availability / purchase startへ反映。標準15 + 5 cycleをAdmin UIから変更しない。
 - **Response 200:** updated Sales Configuration（`API-ADM-KRK-SALES-002`と同形、15 / 5 read-onlyを含む）。
@@ -2597,6 +2601,7 @@ resolveConsistencyReviewCase()
 56. `API-ORD-001` と `API-ORD-003` は §31 の形で返す。一覧は `limit` と `cursor` 以外のqueryを `400` とし、cursorを本人のBusiness Profileに結び付け、別のProfileのcursorを `400 VALIDATION_FAILED` とする。`outcome` は §31 の対応で導き、`receipt` は支払完了済みのPayment BindingにReceipt URLがある `CONFIRMED` のOrderだけ、`entitlements` は `CONFIRMED` のOrderだけが値を持つ。Internal ID・Stripe ID・宛先を返さない（`UCR-110-019`）。
 57. `API-ORD-002`（Entry・Goods・複合）は §30 の表のとおり判定する。`PREPARED` はCheckout Attemptが0件か全件 `FAILED` の場合だけProviderを呼ばずに取り消し、それ以外の `PREPARED` とProviderの結果不明は `424 STRIPE_TEMPORARY_FAILURE`、成功Paymentとlock後の前提の変化は `409 STATE_CONFLICT` とし、いずれもOrder・資源を変えず、`REVIEW_REQUIRED` にしない。同じkeyで別の要求の有効な記録があれば、状態別の判定より先に `409 IDEMPOTENCY_KEY_REUSED` とする（§30 手順1）。記録（§18.1）は §30 の手順に従う。`PREPARED` の `424` と、手順1で判定が決まる終端Stateの `409` は記録を作らない。`AWAITING_PAYMENT` で手順2の後に決まる `424`・`409`（Providerの結果不明、成功Payment、lock後の前提の変化）は、手順2で確定した記録を残し、同じkeyの再送はreplayとしてその時点の状態から判定し直す。Provider呼出しはDB transactionの外で行う。`AWAITING_PAYMENT` のOrderでは、Provider呼出しの前に記録だけを書く最小のtransactionで記録を確定し、同じkeyの別の要求（別のOrderを含む。同時要求を含む）はActive Checkoutを失効させずに `409 IDEMPOTENCY_KEY_REUSED` とする。成功は初回・replayとも `200` で、`data` は `API-ORD-001` のitemの形とする（`UCR-110-020`）。
 58. `API-ORD-002` の解放でcounterが不足した場合は、Order・Allocation・counter・Goods Order Itemを変えず、Caseをcommitしてから `409 CONSISTENCY_REVIEW_REQUIRED`（`details: null`）を返し、解放のtransactionでは記録を書かない（§30の手順2で確定した記録は残る。`SPEC-150` `REL-REC-018`、`UCR-150-006`）。
+59. Entry Ticket Offering、Karaoke Sales Configuration、Goodsの `name` は `SPEC-030` `BR-SAL-010` に従う。`API-ADM-ENT-SALES-003`・`API-ADM-KRK-SALES-003`・`API-ADM-GDS-004` は、Bodyの `name` をtrimしてから検証してtrim後の値を保存し、反する値を補正せず `400 VALIDATION_FAILED` で拒否する。購入開始は、作るOrder Item Snapshotの名称が規則に反する場合、Order・Allocation・Hold・replay記録を残さずに `500 INTERNAL_ERROR` とする（§28、`UCR-030-005`）。
 
 ---
 
@@ -2922,3 +2927,12 @@ retry count / backoff / queue / operator RunbookはSPEC-150。本書§48.5はSPE
 ### UCR-180-008 — INCORPORATED（SPEC-180起票）
 
 - **Status:** `INCORPORATED`（本改訂 v2.20.1）。§31 `API-ORD-003` の `receipt` が `{ "url": ... }` になる条件に、`SPEC-140` `SEC-PAY-017` の照合を満たすことを明記した。改訂前の「`receipt.url`は取得可能な安全なStripe receipt情報だけ」を具体化するだけで、Response shapeは変えない。要求・理由は `SPEC-180` §81 `UCR-180-008` に記録した。
+
+### UCR-030-005 — INCORPORATED（SPEC-030起票）
+
+`SPEC-030` が記録した販売対象の表示名称の規則（`UCR-030-005`、`SPEC-030` §28 `BR-SAL-010`。プロジェクト所有者の決定、2026-12-08）のうち、本書が所有する部分を本改訂（v2.21.0）で反映した。現在の契約は本文を正とする。
+
+- `API-ADM-ENT-SALES-003`、`API-ADM-GDS-004`、`API-ADM-KRK-SALES-003`: Bodyの `name` をtrimしてから `BR-SAL-010` で検証し、trim後の値を保存する。反する値は既存の `400 VALIDATION_FAILED` とし、どのfieldも変更しない。
+- §28: 購入開始で作るOrder Item Snapshotの名称が `BR-SAL-010` に反する場合は、既存の `500 INTERNAL_ERROR` でfail closedとし、Order・Allocation・Hold・明細・replay記録を残さない（`UCR-030-002` のCurrencyと同じ扱い）。`API-PUR-ELG-001` のreason、`409` の `item_failures` には加えない。
+- §61 Acceptance 59。
+- 新しいerror code・reason・state・Capability・Operation・DB列は追加していない。名称のCHECKは `SPEC-100` `DB-SAL-003` が所有する。`API-PUR-ELG-001` と、`API-ORD-001`・`API-ORD-003` の `name`（購入時のSnapshot）の本文は変更しない。

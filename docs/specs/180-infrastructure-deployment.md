@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-180
 title: Infrastructure and Deployment Specification
-version: 2.10.0
+version: 2.10.1
 status: provisional
 depends_on:
   - SPEC-000
@@ -2086,6 +2086,13 @@ SPEC-180は次をすべて満たしたとき受入可能とする。
 - **内容:** 初期データの投入で、入力の販売設定（保留の `null` を除く）の `currency` が1種類でない場合と、作成する販売設定の `currency` が当該Eventの既存の販売設定と異なる場合を、入力の検証の失敗として `FAILED` とする（`SPEC-100` `DB-SEED-003`、`SPEC-030` `BR-SAL-009`）。`UCR-180-007` の2026-11-24の決定のうち「検証はDBのCHECKと同じ条件だけとする」を、この点で改めた。`currency` を特定の値に固定しない点は変えない。
 - **本書側反映:** なし。§45.3は入力の検証を `SPEC-100 §13.5` に委ね、`INF-SEED-004` の「入力が不正なときは `FAILED`」がこの検証の失敗にも当たる。結果の区分、終了code、出力項目（`INF-SEED-005`）は変更しない。
 - **残作業:** 投入コマンド（`packages/db/src/initial-data`）の検証とそのTest（`SPEC-170` `TST-SEED-003`）は後続のPull Requestで行う。staging・Productionの入力は、販売設定の `currency` を1種類にそろえる。
+
+### UCR-030-005（SPEC-030起票）
+
+- **Status:** `INCORPORATED`（`SPEC-030 v2.6.0`、`SPEC-100 v2.10.0`。本書は記録の追加だけのv2.10.1。プロジェクト所有者の決定、2026-12-08）
+- **内容:** 初期データの投入で、入力のEntry Ticket Offering、Goods、Karaoke Sales Configurationの `name` をtrimしてから `SPEC-030` `BR-SAL-010`（空でない、well-formed、1〜200 Unicode code points、`Cc` を含まない）で検証し、作成する行にはtrim後の値を保存する。反する値は入力の検証の失敗として `FAILED` とする（`SPEC-100` `DB-SEED-003`）。`UCR-180-007` の2026-11-24の決定のうち「名前の空文字を拒否する規則は足さない」を、販売設定の名称についてだけ改めた。EventとExclusive Scopeの名称、Scope名の重複の扱いは変えない。
+- **本書側反映:** なし。§45.3は入力の検証を `SPEC-100 §13.5` に委ね、`INF-SEED-004` の「入力が不正なときは `FAILED`」がこの検証の失敗にも当たる。結果の区分、終了code、出力項目（`INF-SEED-005`）は変更しない。
+- **残作業:** 投入コマンド（`packages/db/src/initial-data`）の検証とそのTest（`SPEC-170` `TST-SEED-003`）は後続のPull Requestで行う。staging・Productionの入力の販売設定の名称は、`BR-SAL-010` を満たす値にする。
 
 本仕様は、Infrastructure Ownerとして明示的に委譲されたEnvironment、DB principal、Secret placement、scheduler、health、deployment、Audit access/purge、observability backend、backup / restore、Test gateの具体化だけを行っている。
 
