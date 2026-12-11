@@ -1,9 +1,13 @@
 // PR-B C4 (TC-OBS-REC-010-003, G6): what the Worker host reports when it fails outside item processing (SPEC-160
-// v2.8.0 section 22.4 OBS-REC-010 1, 3, 4, 6, SPEC-180 section 17 / INF-RWY-005). Both hosts (Email Worker and
+// v2.11.0 section 22.4 OBS-REC-010 1, 3, 4, 6, SPEC-180 section 17 / INF-RWY-005). Both hosts (Email Worker and
 // Reconciliation Worker) run on a real socket with a `report` double: a readiness exception is READINESS_EXCEPTION
 // (answered 503), a tick that rejects is TICK_FAILED, a port in use is HEALTH_SERVER_FAILED, a dependency close that
 // rejects is SHUTDOWN_FAILED (once per shutdown, never a deadline overrun), and a shutdown that outlives the 15 s
-// deadline (a child process, the real process deadline) reports SHUTDOWN_TIMEOUT with the elapsed time. What a report
+// deadline (a child process, the real process deadline) reports SHUTDOWN_TIMEOUT with the elapsed time. A failed
+// drain keeps the 15 s deadline armed (in process with fake timers and, in a child process, with a handle that
+// remains): the deadline then reports nothing more and ends the process with 1; a clean drain clears it.
+// A listen failure is HEALTH_SERVER_FAILED and then SHUTDOWN_FAILED, in this order (the failed listen starts a stop
+// whose server close fails; plan section 8 S-3, a characterization of the present behavior). What a report
 // holds is a fixed kind (and a duration): never an Error and never a security.fail_closed.triggered equivalent. The
 // shutdown and drain behavior itself is the one of TC-FOUNDATION-RUNTIME-022 (unchanged).
 // Synthetic data only; ports are ephemeral.
@@ -14,7 +18,8 @@ import { spawn } from "node:child_process";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { fileURLToPath } from "node:url";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { TIMEOUTS } from "@off-r39x/reliability";
+import { afterEach, describe, expect, it, type MockInstance, vi } from "vitest";
 import { startWorkerHost as emailHost } from "../../apps/email-worker/src/bootstrap/host.ts";
 import { startWorkerHost as reconciliationHost } from "../../apps/reconciliation-worker/src/bootstrap/host.ts";
 
@@ -61,10 +66,39 @@ function expectOnlyFixedReports(calls: readonly Report[]): void {
 }
 
 const exitCodeBefore = process.exitCode;
+let exitSpy: MockInstance<typeof process.exit> | undefined;
 afterEach(() => {
+  vi.useRealTimers();
+  exitSpy?.mockRestore();
+  exitSpy = undefined;
   // The host sets process.exitCode on a failed listen; the test process must not inherit it.
   process.exitCode = exitCodeBefore;
 });
+/**
+ * D-22: a drain that fails leaves the 15 s deadline armed (it ends the process with exit(1) two seconds after it
+ * fires). In process that would call process.exit in the test runner, so those cases fake the timers the host uses
+ * (not nextTick / queueMicrotask / performance: server close callbacks arrive on process.nextTick) and spy on exit.
+ * Install it before the host starts: the host creates its timers when it starts.
+ */
+function armDeadlineSpies(): MockInstance<typeof process.exit> {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
+  exitSpy = vi.spyOn(process, "exit").mockImplementation((() => undefined) as never);
+  return exitSpy;
+}
+/** The deadline of a failed drain: it fires and reports nothing more, then the process is ended with 1. */
+function expectDeadlineStillEndsProcess(spy: MockInstance<typeof process.exit>, calls: Report[]) {
+  const before = calls.length;
+  vi.advanceTimersByTime(TIMEOUTS.reconciliationItemMs);
+  // The drain has settled: a deadline that fires after it is not a SHUTDOWN_TIMEOUT.
+  expect(calls.some((call) => call.kind === "SHUTDOWN_TIMEOUT")).toBe(false);
+  expect(calls).toHaveLength(before);
+  expect(process.exitCode).toBe(1);
+  expect(spy).not.toHaveBeenCalled();
+  vi.advanceTimersByTime(TIMEOUTS.poolAcquireMs);
+  expect(spy).toHaveBeenCalledTimes(1);
+  expect(spy).toHaveBeenCalledWith(1);
+  expect(calls).toHaveLength(before);
+}
 
 describe.each(HOSTS)(
   "TC-OBS-REC-010-003 %s Worker host failure reports (OBS-REC-010, INF-RWY-005)",
@@ -121,7 +155,8 @@ describe.each(HOSTS)(
       expectOnlyFixedReports(calls);
     });
 
-    it("TC-OBS-REC-010-003 (c) a port that is in use is HEALTH_SERVER_FAILED once", async () => {
+    it("TC-OBS-REC-010-003 (c) a port that is in use is HEALTH_SERVER_FAILED and then SHUTDOWN_FAILED, exactly these two, the stop rejects, and the deadline stays armed", async () => {
+      const spy = armDeadlineSpies();
       const occupied = createServer();
       await new Promise<void>((resolve) => occupied.listen(0, "0.0.0.0", resolve));
       const { calls, report } = reports();
@@ -133,24 +168,20 @@ describe.each(HOSTS)(
           close: async () => {},
           report,
         });
-        await vi.waitFor(() =>
-          expect(calls.filter((call) => call.kind === "HEALTH_SERVER_FAILED")).toHaveLength(1),
-        );
-        await host.stop().catch(() => {});
+        await vi.waitFor(() => expect(calls).toHaveLength(2));
+        // The failed listen starts a stop whose server close fails (the server is not listening): S-3.
+        await expect(host.stop()).rejects.toThrow("Worker shutdown failed");
+        expect(calls).toEqual([{ kind: "HEALTH_SERVER_FAILED" }, { kind: "SHUTDOWN_FAILED" }]);
+        expectDeadlineStillEndsProcess(spy, calls);
       } finally {
         await new Promise<void>((resolve) => occupied.close(() => resolve()));
       }
-      expect(calls.filter((call) => call.kind === "HEALTH_SERVER_FAILED")).toHaveLength(1);
-      // A failed listen is not a readiness, tick or deadline failure.
-      for (const kind of ["READINESS_EXCEPTION", "TICK_FAILED", "SHUTDOWN_TIMEOUT"])
-        expect(
-          calls.some((call) => call.kind === kind),
-          kind,
-        ).toBe(false);
+      expect(calls).toEqual([{ kind: "HEALTH_SERVER_FAILED" }, { kind: "SHUTDOWN_FAILED" }]);
       expectOnlyFixedReports(calls);
     });
 
     it("TC-OBS-REC-010-003 (d) a dependency close that rejects is one SHUTDOWN_FAILED, the stop rejects, and it is not a deadline overrun", async () => {
+      const spy = armDeadlineSpies();
       const { calls, report } = reports();
       const host = startWorkerHost({
         worker: quietWorker(),
@@ -167,9 +198,12 @@ describe.each(HOSTS)(
       expect(calls.some((call) => call.kind === "SHUTDOWN_TIMEOUT")).toBe(false);
       expect(calls).toHaveLength(1);
       expectOnlyFixedReports(calls);
+      // The drain failed: the 15 s deadline stays armed and still ends the process (INF-RWY-005).
+      expectDeadlineStillEndsProcess(spy, calls);
     });
 
     it("TC-OBS-REC-010-003 (d) a worker stop and a dependency close that both reject are still one SHUTDOWN_FAILED per shutdown", async () => {
+      const spy = armDeadlineSpies();
       const { calls, report } = reports();
       const host = startWorkerHost({
         worker: quietWorker({
@@ -190,9 +224,11 @@ describe.each(HOSTS)(
       await expect(host.stop()).rejects.toThrow("Worker shutdown failed");
       expect(calls).toEqual([{ kind: "SHUTDOWN_FAILED" }]);
       expectOnlyFixedReports(calls);
+      expectDeadlineStillEndsProcess(spy, calls);
     });
 
-    it("TC-OBS-REC-010-003 (d) a clean shutdown reports nothing", async () => {
+    it("TC-OBS-REC-010-003 (d) a clean shutdown reports nothing and clears the deadline", async () => {
+      const spy = armDeadlineSpies();
       const { calls, report } = reports();
       const host = startWorkerHost({
         worker: quietWorker(),
@@ -204,6 +240,10 @@ describe.each(HOSTS)(
       await listening(host);
       await host.stop();
       expect(calls).toEqual([]);
+      // The deadline was cleared by the successful drain: nothing fires, nothing ends the process.
+      vi.advanceTimersByTime(TIMEOUTS.reconciliationItemMs + TIMEOUTS.poolAcquireMs);
+      expect(spy).not.toHaveBeenCalled();
+      expect(calls).toEqual([]);
     });
   },
 );
@@ -211,7 +251,7 @@ describe.each(HOSTS)(
 describe.each(["email", "reconciliation"] as const)(
   "TC-OBS-REC-010-003 (e) %s Worker shutdown deadline in a child process (INF-RWY-005)",
   (service) => {
-    async function run(mode: "ignored" | "cooperative") {
+    async function run(mode: "ignored" | "cooperative" | "failed-close") {
       const fixture = fileURLToPath(
         new URL("../harness/providers/runtime-shutdown.mts", import.meta.url),
       );
@@ -233,12 +273,18 @@ describe.each(["email", "reconciliation"] as const)(
       });
       const watchdog = setTimeout(() => child.kill("SIGKILL"), 19_000);
       try {
-        const code = await new Promise<number | null>((resolve, reject) => {
+        const { code, signal } = await new Promise<{
+          code: number | null;
+          signal: NodeJS.Signals | null;
+        }>((resolve, reject) => {
           child.once("error", reject);
-          child.once("close", (exitCode) => resolve(exitCode));
+          child.once("close", (exitCode, exitSignal) =>
+            resolve({ code: exitCode, signal: exitSignal }),
+          );
         });
         return {
           code,
+          signal,
           stdout,
           stderr,
           elapsed: performance.now() - start,
@@ -260,6 +306,9 @@ describe.each(["email", "reconciliation"] as const)(
       expect(match, line).not.toBeNull();
       const durationMs = Number(match?.[1]);
       // The deadline is 15 s from the start of the shutdown (SPEC-180 section 17); the report is made when it expires.
+      // Node timers start and fire on the event loop's cached millisecond clock, while the host measures the elapsed
+      // time with performance.now() and floors it; the reported duration can fall a few ms short of the 15 s
+      // deadline, so the lower bound allows 10 ms.
       expect(durationMs).toBeGreaterThanOrEqual(14_990);
       expect(durationMs).toBeLessThan(19_000);
       // (f) a deadline overrun is not a security event, and no other failure is reported with it.
@@ -272,6 +321,20 @@ describe.each(["email", "reconciliation"] as const)(
       expect(result.code).toBe(0);
       expect(result.reports).toEqual([]);
       expect(result.stdout).toContain("drained");
+    }, 20_000);
+
+    it("TC-OBS-REC-010-003 (g) a dependency close that rejects while a handle remains reports SHUTDOWN_FAILED only and the deadline ends the process with 1", async () => {
+      const result = await run("failed-close");
+      // Ended by the process deadline (exit code 1), not killed by the watchdog (SIGKILL, exit code null).
+      expect(result.signal).toBeNull();
+      expect(result.code).toBe(1);
+      expect(result.elapsed).toBeGreaterThanOrEqual(15_000);
+      expect(result.elapsed).toBeLessThan(19_000);
+      expect(result.reports).toEqual(["report:SHUTDOWN_FAILED"]);
+      expect(result.stdout).toContain("dependency-close");
+      expect(result.stdout).not.toContain("drained");
+      expect(result.stderr).toBe("");
+      expect(result.stdout).not.toContain("security.fail_closed");
     }, 20_000);
   },
 );

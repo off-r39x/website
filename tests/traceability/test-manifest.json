@@ -43618,16 +43618,19 @@
       "upstream_rule_ids": [
         "OBS-REC-010",
         "OBS-COR-002",
+        "OBS-COR-012",
         "OBS-LOG-002",
+        "SPEC-160-19.2",
         "SPEC-160-22.4",
         "SPEC-160-9.1",
         "SPEC-160-59-74",
+        "SPEC-160-59-76",
         "TST-OBS-001"
       ],
       "system_invariant_ids": [],
       "api_operation_ids": [],
       "db_constraint_names": [],
-      "preconditions": "createLogger with a collecting sink; no I/O; synthetic references only",
+      "preconditions": "createLogger with a collecting sink whose context is one of the section 19.2 Worker pairs (EMAIL_WORKER / SYSTEM_WORKER, RECONCILIATION_WORKER / SCHEDULED_RECONCILIATION); no I/O; synthetic references only",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -43638,7 +43641,9 @@
         "JOB_FAILED is worker.host.failed with the job's section 9.1 internal key and the execution id; TICK_FAILED, HEALTH_SERVER_FAILED and SHUTDOWN_FAILED have neither; all are ERROR / FAILED with a null failure_class",
         "A shutdown deadline overrun is reliability.timeout.occurred with duration_ms and no operation_id; a readiness exception is health.readiness.failed UNEXPECTED_INTERNAL_ERROR; none of the six is security.fail_closed.triggered",
         "Rejected with Invalid log record and nothing reaches the sink: an error_code outside the table (UNEXPECTED_INTERNAL_ERROR, JOB_FAILURE, a READINESS_* or response code), WARN or INFO, REJECTED or SUCCESS, an operation_id on TICK_FAILED / HEALTH_SERVER_FAILED / SHUTDOWN_FAILED, JOB_FAILED with an HTTP Operation ID, an internal key, an unregistered key or without its key or execution id, and a field outside the allowlist",
-        "No record holds a message, stack or job input"
+        "No record holds a message, stack or job input",
+        "Each of the six records carries an explicit actor_ref null and no actor_type; written through a Worker logger, its actor_type and service are the section 19.2 pair of that Worker",
+        "worker.host.failed without actor_ref or with a worker role as actor_ref is rejected with Invalid log record and nothing reaches the sink; reliability.timeout.occurred and health.readiness.failed without actor_ref are still accepted"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -43734,7 +43739,7 @@
       "system_invariant_ids": [],
       "api_operation_ids": [],
       "db_constraint_names": [],
-      "preconditions": "Both Worker hosts on a real ephemeral socket with a report double and worker doubles; a port held by another listener; a child process of the shutdown fixture for the 15 s shutdown deadline; synthetic data only",
+      "preconditions": "Both Worker hosts on a real ephemeral socket with a report double and worker doubles; a port held by another listener; a child process of the shutdown fixture for the 15 s shutdown deadline; fake setTimeout / setInterval and a process.exit spy for the in-process cases whose drain fails; a child process of the shutdown fixture whose dependency close rejects while a handle remains; synthetic data only",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -43743,7 +43748,8 @@
         "tick_rejects",
         "listen_port_in_use",
         "dependency_close_rejects",
-        "shutdown_ignores_cancellation"
+        "shutdown_ignores_cancellation",
+        "dependency_close_rejects_with_open_handle"
       ],
       "expected_http": [
         200,
@@ -43751,9 +43757,46 @@
       ],
       "expected_domain_postconditions": [
         "A readiness check that throws is READINESS_EXCEPTION once per evaluation and the answer is 503 unavailable; liveness reports nothing",
-        "A tick that rejects is TICK_FAILED once; a port in use is HEALTH_SERVER_FAILED once; a dependency close that rejects is SHUTDOWN_FAILED once per shutdown (also when the worker stop rejects too) and the stop rejects; a clean shutdown reports nothing",
-        "A shutdown that ignores cancellation reports SHUTDOWN_TIMEOUT once with an elapsed time of at least the 15 s deadline and the process exits 1; a cooperative shutdown reports nothing and exits 0; the shutdown and drain behavior itself is unchanged",
+        "A tick that rejects is TICK_FAILED once; a port in use is HEALTH_SERVER_FAILED then SHUTDOWN_FAILED, exactly these two in this order, and the stop rejects; a dependency close that rejects is SHUTDOWN_FAILED once per shutdown (also when the worker stop rejects too) and the stop rejects; a clean shutdown reports nothing",
+        "A shutdown that ignores cancellation reports SHUTDOWN_TIMEOUT once with an elapsed time of at least 14 990 ms and below 19 000 ms (the 15 s deadline less a 10 ms tolerance: Node timers start and fire on the event loop's cached millisecond clock while the host measures the elapsed time with performance.now() and floors it, so the reported duration can fall a few ms short of 15 000) and the process exits 1; a cooperative shutdown reports nothing and exits 0; the shutdown and drain behavior itself is unchanged",
+        "After a failed drain the shutdown deadline stays armed: when it fires it reports nothing more (no SHUTDOWN_TIMEOUT) and exits the process with 1; after a clean drain it is cleared",
+        "In a child process, a dependency close that rejects while a handle remains reports SHUTDOWN_FAILED only, and the process exits 1 at the deadline (not killed by the watchdog)",
         "A report is a fixed kind (and a duration) only: no Error, no message, and nothing that is a security.fail_closed.triggered equivalent"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "worker.host.failed",
+        "reliability.timeout.occurred",
+        "health.readiness.failed"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-COR-012-001",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "OBS-COR-012",
+        "OBS-REC-010",
+        "SPEC-160-19.2",
+        "SPEC-160-22.4",
+        "SPEC-160-22.3",
+        "SPEC-160-59-76"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "bootstrapEmailWorker / bootstrapReconciliationWorker with synthetic Worker env; createDatabase and checkReadiness stubbed, startWorkerHost a double that records its dependencies, createWorker recording its job failure callback, createLogger with the real schema and a collecting sink; no socket, no database",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "Each Worker writes the six host failure records (four worker.host.failed, one reliability.timeout.occurred, one health.readiness.failed) with its service, the section 19.2 actor_type (EMAIL_WORKER: SYSTEM_WORKER, RECONCILIATION_WORKER: SCHEDULED_RECONCILIATION), an explicit actor_ref null and the validated environment",
+        "No record is security.fail_closed.triggered; no record holds an exception message or a configuration value"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],

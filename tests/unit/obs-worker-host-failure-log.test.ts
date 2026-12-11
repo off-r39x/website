@@ -1,11 +1,13 @@
-// PR-B C1 (TC-OBS-REC-010-002): the Worker host failure records and their schema (SPEC-160 v2.8.0 section 22.4
-// OBS-REC-010, section 9.1 / 9.2, section 22.3, OBS-COR-002, OBS-LOG-002, TST-OBS-001).
+// PR-B C1 (TC-OBS-REC-010-002): the Worker host failure records and their schema (SPEC-160 v2.11.0 section 22.4
+// OBS-REC-010, section 19.2, section 9.1 / 9.2, section 22.3, OBS-COR-002, OBS-COR-012, OBS-LOG-002, TST-OBS-001).
 //
 // workerHostFailureRecord (packages/observability) builds the record of each host failure; the logger accepts
 // exactly the section 22.4 shapes: worker.host.failed with one of four error_code values (ERROR / FAILED), only
 // JOB_FAILED carrying the job's section 9.1 internal key and the execution id the host generated, the shutdown
 // deadline as reliability.timeout.occurred, and a readiness exception as health.readiness.failed. No Worker host
-// failure is security.fail_closed.triggered (OBS-REC-010 6). Synthetic data only.
+// failure is security.fail_closed.triggered (OBS-REC-010 6). Each of the six records is a process-level record of a
+// Worker: it carries an explicit actor_ref null (section 19.2, OBS-COR-012) and the Worker logger's context supplies
+// the actor_type (EMAIL_WORKER / SYSTEM_WORKER or RECONCILIATION_WORKER / SCHEDULED_RECONCILIATION). Synthetic data only.
 //
 // Written before the implementation: WORKER_HOST_ERROR_CODES and workerHostFailureRecord are not exported yet and the
 // event name worker.host.failed is not in the schema, so at run time the imports are undefined and the assertions
@@ -32,18 +34,33 @@ const FAILURES: readonly HostFailure[] = [
   { kind: "READINESS_EXCEPTION" },
 ];
 
-function collecting() {
-  const lines: string[] = [];
-  const logger = createLogger(
-    { service: "RECONCILIATION_WORKER", environment: "test", actor_type: "SYSTEM_WORKER" },
-    (line) => {
-      lines.push(line);
+/** The two Worker contexts of section 19.2: service and process actor_type go together (OBS-COR-012). */
+const WORKER_CONTEXTS = [
+  ["Email Worker", { service: "EMAIL_WORKER", environment: "test", actor_type: "SYSTEM_WORKER" }],
+  [
+    "Reconciliation Worker",
+    {
+      service: "RECONCILIATION_WORKER",
+      environment: "test",
+      actor_type: "SCHEDULED_RECONCILIATION",
     },
-  );
+  ],
+] as const;
+type WorkerContext = (typeof WORKER_CONTEXTS)[number][1];
+const RECONCILIATION_CONTEXT: WorkerContext = WORKER_CONTEXTS[1][1];
+
+function collecting(context: WorkerContext = RECONCILIATION_CONTEXT) {
+  const lines: string[] = [];
+  const logger = createLogger(context, (line) => {
+    lines.push(line);
+  });
   return { lines, logger };
 }
-function accept(record: unknown): Record<string, unknown> {
-  const { lines, logger } = collecting();
+function accept(
+  record: unknown,
+  context: WorkerContext = RECONCILIATION_CONTEXT,
+): Record<string, unknown> {
+  const { lines, logger } = collecting(context);
   expect(() => logger.log(record as LogEvent)).not.toThrow();
   expect(lines).toHaveLength(1);
   return JSON.parse(lines[0] as string) as Record<string, unknown>;
@@ -53,12 +70,23 @@ function reject(record: unknown): void {
   expect(() => logger.log(record as LogEvent)).toThrow("Invalid log record");
   expect(lines).toEqual([]);
 }
+function without<T extends Record<string, unknown>>(
+  record: T,
+  key: string,
+): Record<string, unknown> {
+  const copy: Record<string, unknown> = { ...record };
+  delete copy[key];
+  return copy;
+}
 const build = (failure: HostFailure): unknown => {
   expect(workerHostFailureRecord, "exported by @off-r39x/observability").toBeTypeOf("function");
   return workerHostFailureRecord(failure);
 };
 
-/** A valid worker.host.failed record of the given kind; a rejection below then comes from the field under test. */
+/**
+ * A valid worker.host.failed record of the given kind; a rejection below then comes from the field under test. It
+ * carries the section 19.2 explicit actor_ref null (V6-4).
+ */
 const hostFailed = (extra: Record<string, unknown> = {}) => ({
   event_name: WORKER_HOST_FAILED,
   level: "ERROR",
@@ -66,6 +94,7 @@ const hostFailed = (extra: Record<string, unknown> = {}) => ({
   is_retry: false,
   failure_class: null,
   error_code: "TICK_FAILED",
+  actor_ref: null,
   ...extra,
 });
 const jobFailed = (extra: Record<string, unknown> = {}) =>
@@ -221,5 +250,57 @@ describe("TC-OBS-REC-010-002 Worker host failure records (OBS-REC-010, SPEC-160 
         expect(record, `${failure.kind} ${key}`).not.toHaveProperty(key);
       expect(JSON.stringify(record), failure.kind).not.toContain("Synthetic");
     }
+  });
+
+  it.each(WORKER_CONTEXTS)(
+    "TC-OBS-REC-010-002 (d) %s: each of the six records carries an explicit actor_ref null and no actor_type; the logger writes the section 19.2 pair",
+    (_name, context) => {
+      for (const failure of FAILURES) {
+        const built = build(failure) as Record<string, unknown>;
+        expect("actor_ref" in built, `${failure.kind} actor_ref key`).toBe(true);
+        expect(built.actor_ref, `${failure.kind} actor_ref value`).toBeNull();
+        expect("actor_type" in built, `${failure.kind} actor_type key`).toBe(false);
+        const written = accept(built, context);
+        expect("actor_ref" in written, `${failure.kind} written actor_ref key`).toBe(true);
+        expect(written.actor_ref, `${failure.kind} written actor_ref`).toBeNull();
+        expect(typeof written.actor_ref).not.toBe("string");
+        expect(written.actor_type, failure.kind).toBe(context.actor_type);
+        expect(written.service, failure.kind).toBe(context.service);
+      }
+    },
+  );
+
+  it("TC-OBS-REC-010-002 (b) the actor_ref null baselines of worker.host.failed are accepted", () => {
+    expect(accept(hostFailed())).toMatchObject({ error_code: "TICK_FAILED", actor_ref: null });
+    expect(accept(jobFailed())).toMatchObject({ error_code: "JOB_FAILED", actor_ref: null });
+  });
+
+  it.each(["JOB_FAILED", "TICK_FAILED", "HEALTH_SERVER_FAILED", "SHUTDOWN_FAILED"] as const)(
+    "TC-OBS-REC-010-002 (b) worker.host.failed %s without actor_ref, or with a worker role as actor_ref, is rejected (V6-4)",
+    (code) => {
+      const valid = code === "JOB_FAILED" ? jobFailed() : hostFailed({ error_code: code });
+      accept(valid);
+      reject(without(valid, "actor_ref"));
+      reject({ ...valid, actor_ref: "email-worker" });
+      reject({ ...valid, actor_ref: "reconciliation-worker" });
+    },
+  );
+
+  it("TC-OBS-REC-010-002 (b) reliability.timeout.occurred and health.readiness.failed without actor_ref are still accepted (other emitters, D-19)", () => {
+    const timeout = without(
+      build({ kind: "SHUTDOWN_TIMEOUT", durationMs: 15_000 }) as never,
+      "actor_ref",
+    );
+    expect(timeout).toMatchObject({
+      event_name: "reliability.timeout.occurred",
+      duration_ms: 15_000,
+    });
+    expect(accept(timeout)).toMatchObject({ event_name: "reliability.timeout.occurred" });
+    const readiness = without(build({ kind: "READINESS_EXCEPTION" }) as never, "actor_ref");
+    expect(readiness).toMatchObject({
+      event_name: "health.readiness.failed",
+      error_code: "UNEXPECTED_INTERNAL_ERROR",
+    });
+    expect(accept(readiness)).toMatchObject({ event_name: "health.readiness.failed" });
   });
 });
