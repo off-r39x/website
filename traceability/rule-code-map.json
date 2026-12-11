@@ -8727,7 +8727,12 @@
         "packages/providers/stripe/src/same-key-write.ts",
         "packages/providers/stripe/src/index.ts"
       ],
-      "test_case_ids": ["TC-OBS-PAY-002-001", "TC-OBS-PAY-010-001", "TC-OBS-SEC-010-008"],
+      "test_case_ids": [
+        "TC-OBS-PAY-002-001",
+        "TC-OBS-PAY-010-001",
+        "TC-OBS-SEC-010-008",
+        "TC-OBS-SEC-010-010"
+      ],
       "notes": "PR-L1-3a provider implementation mapping only; Attempt state, transaction B and live Provider contracts are not asserted"
     },
     {
@@ -8820,7 +8825,8 @@
         "TC-OBS-SEC-011-003",
         "TC-OBS-SEC-013-001",
         "TC-OBS-SEC-013-002",
-        "TC-OBS-SEC-013-003"
+        "TC-OBS-SEC-013-003",
+        "TC-OBS-SEC-010-010"
       ],
       "notes": "implementation mapping only: SPEC-160 v2.8.0 (UCR-160-001 / UCR-160-004) PR-B1: startup, readiness (OBS-SEC-013) and /auth/* refusals; Worker host (OBS-REC-010) and the required control_category / operation_id are PR-B2, Stripe is PR-C, the metric is a later PR (log only); synthetic evidence only"
     },
@@ -8854,9 +8860,19 @@
         "TC-OBS-SEC-010-006",
         "TC-OBS-SEC-011-003",
         "TC-OBS-SEC-013-001",
-        "TC-OBS-SEC-013-003"
+        "TC-OBS-SEC-013-003",
+        "TC-OBS-SEC-010-010"
       ],
       "notes": "implementation mapping only: SPEC-160 v2.8.0 (UCR-160-001 / UCR-160-004) PR-B1: startup, readiness (OBS-SEC-013) and /auth/* refusals; Worker host (OBS-REC-010) and the required control_category / operation_id are PR-B2, Stripe is PR-C, the metric is a later PR (log only); synthetic evidence only"
+    },
+    {
+      "rule_id": "OBS-SEC-012",
+      "code_paths": [
+        "packages/providers/stripe/src/index.ts",
+        "packages/providers/stripe/src/log.ts"
+      ],
+      "test_case_ids": ["TC-OBS-SEC-010-008", "TC-OBS-SEC-010-010", "TC-OBS-SEC-010-011"],
+      "notes": "implementation mapping only: maps the parts written every time (a livemode mismatch, an input that is not raw bytes, a payload that is not JSON, a value that is not a provider event) and the individual output of a signature refusal; the section 30.1 aggregation (first 20 individual records, rejection_aggregate) and the metric r39x_security_fail_closed_total are not implemented and are a later PR; synthetic evidence only"
     },
     {
       "rule_id": "OBS-COR-002",
@@ -8884,7 +8900,8 @@
         "TC-OBS-SEC-010-003",
         "TC-OBS-PAY-010-001",
         "TC-OBS-SEC-010-008",
-        "TC-OBS-SEC-013-001"
+        "TC-OBS-SEC-013-001",
+        "TC-OBS-SEC-010-010"
       ],
       "notes": "implementation mapping only: SPEC-160 v2.8.0 (UCR-160-001 / UCR-160-004) PR-B1: startup, readiness (OBS-SEC-013) and /auth/* refusals; Worker host (OBS-REC-010) and the required control_category / operation_id are PR-B2, Stripe is PR-C, the metric is a later PR (log only); synthetic evidence only"
     },
@@ -9095,7 +9112,7 @@
     {
       "rule_id": "OBS-WHK-001",
       "code_paths": ["packages/providers/stripe/src/index.ts"],
-      "test_case_ids": ["TC-OBS-SEC-010-008"],
+      "test_case_ids": ["TC-OBS-SEC-010-008", "TC-OBS-SEC-010-010"],
       "notes": "implementation mapping only: PR-C Stripe webhook verifier refusals carry no signature, secret or raw body; synthetic evidence only"
     },
     {

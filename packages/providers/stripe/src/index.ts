@@ -177,7 +177,11 @@ export function createStripeWebhookVerifier(
   if (expectedMode !== "live" && expectedMode !== "test") throw new Error("Invalid webhook mode");
   const sdk = client(secret);
   /** SPEC-160 section 22.2 (webhook_signature): the Operation comes from the calling correlation (OBS-SEC-011). */
-  const reject = (level: "WARN" | "ERROR", errorCode: string): null => {
+  const reject = (
+    level: "WARN" | "ERROR",
+    failureClass: "SECURITY_FAILURE" | null,
+    errorCode: string,
+  ): null => {
     logCorrelated(
       logger,
       {
@@ -187,21 +191,26 @@ export function createStripeWebhookVerifier(
         result: "REJECTED",
         is_retry: false,
         provider: "STRIPE",
-        failure_class: "SECURITY_FAILURE",
+        failure_class: failureClass,
         error_code: errorCode,
       },
       { requireOperation: true },
     );
     return null;
   };
-  const invalidSignature = () => reject("WARN", "WEBHOOK_SIGNATURE_INVALID");
+  const invalidSignature = () => reject("WARN", "SECURITY_FAILURE", "WEBHOOK_SIGNATURE_INVALID");
+  /** A correctly signed payload that is not JSON or not a provider event (OBS-SEC-012 items 2 and 3). */
+  const invalidEvent = () => reject("ERROR", "SECURITY_FAILURE", "WEBHOOK_EVENT_INVALID");
   return {
     verify(rawBody, signature) {
       try {
-        // Inputs outside the specified values are refused without a record (the specification gives them none).
-        if (!(rawBody instanceof Uint8Array)) return null;
+        // A signature input that is not raw bytes is an unexpected internal error, recorded on every occurrence
+        // with failure_class null (OBS-SEC-012 item 1, section 15).
+        if (!(rawBody instanceof Uint8Array))
+          return reject("ERROR", null, "UNEXPECTED_INTERNAL_ERROR");
         if (typeof signature !== "string") return invalidSignature();
         const verifier = sdk.webhooks.signature;
+        // Defensive: section 22.2 gives no record value for an SDK without a signature helper, so none is written.
         if (!verifier) return null;
         // Everything the signature check throws is a signature refusal: a malformed v1 value makes the SDK's
         // comparison throw a plain Error rather than StripeSignatureVerificationError.
@@ -215,15 +224,17 @@ export function createStripeWebhookVerifier(
         } catch {
           return invalidSignature();
         }
-        // Parsed once, after the signature, as constructEvent does; a body that is not JSON gets no record yet.
+        // Parsed once, after the signature, as constructEvent does; a body that is not JSON, or JSON that is not a provider event,
+        // is recorded every time as WEBHOOK_EVENT_INVALID (OBS-SEC-012 items 2 and 3).
         let event: Stripe.Event;
         try {
           event = JSON.parse(new TextDecoder("utf-8").decode(rawBody)) as Stripe.Event;
         } catch {
-          return null;
+          return invalidEvent();
         }
-        if (!event || typeof event !== "object") return null;
+        if (!event || typeof event !== "object") return invalidEvent();
         if (
+          typeof event.id !== "string" ||
           !/^evt_[A-Za-z0-9_]+$/.test(event.id) ||
           event.object !== "event" ||
           typeof event.type !== "string" ||
@@ -236,12 +247,13 @@ export function createStripeWebhookVerifier(
           typeof event.data.object !== "object" ||
           Array.isArray(event.data.object)
         )
-          return null;
+          return invalidEvent();
         // A configuration mismatch after a valid signature is never aggregated (OBS-SEC-012, OBS-WHK-004).
         if (event.livemode !== (expectedMode === "live"))
-          return reject("ERROR", "STRIPE_MODE_MISMATCH");
+          return reject("ERROR", "SECURITY_FAILURE", "STRIPE_MODE_MISMATCH");
         return { id: event.id, type: event.type, created: event.created, livemode: event.livemode };
       } catch {
+        // An internal exception that reaches here has no value in section 22.2, so none is recorded.
         return null;
       }
     },
