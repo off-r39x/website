@@ -227,6 +227,41 @@ describe.each(HOSTS)(
       expectDeadlineStillEndsProcess(spy, calls);
     });
 
+    it("TC-OBS-REC-010-003 (d) a worker stop that rejects is SHUTDOWN_FAILED at once, even while the dependency close hangs, and the overrun is still SHUTDOWN_TIMEOUT", async () => {
+      const spy = armDeadlineSpies();
+      const { calls, report } = reports();
+      const host = startWorkerHost({
+        worker: quietWorker({
+          stop: async () => {
+            throw new Error("Synthetic worker stop failure");
+          },
+        }),
+        port: 0,
+        checkReadiness: async () => true,
+        // A dependency close that never settles: the drain cannot finish before the deadline.
+        close: () => new Promise<void>(() => {}),
+        report,
+      });
+      await listening(host);
+      void host.stop().catch(() => {});
+      // setImmediate is not faked: the rejected worker stop and the server close callback have run.
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      // The stop already ended with an exception (OBS-REC-010 table): it is reported now, not after the close.
+      expect(calls).toEqual([{ kind: "SHUTDOWN_FAILED" }]);
+      // The drain has not settled when the deadline fires: that is an overrun (OBS-REC-010 3), and the failure
+      // already reported is not reported again.
+      vi.advanceTimersByTime(TIMEOUTS.reconciliationItemMs);
+      expect(calls.map((call) => call.kind)).toEqual(["SHUTDOWN_FAILED", "SHUTDOWN_TIMEOUT"]);
+      expect(process.exitCode).toBe(1);
+      expect(spy).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(TIMEOUTS.poolAcquireMs);
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(spy).toHaveBeenCalledWith(1);
+      expect(calls.filter((call) => call.kind === "SHUTDOWN_FAILED")).toHaveLength(1);
+      expectOnlyFixedReports(calls);
+    });
+
     it("TC-OBS-REC-010-003 (d) a clean shutdown reports nothing and clears the deadline", async () => {
       const spy = armDeadlineSpies();
       const { calls, report } = reports();
