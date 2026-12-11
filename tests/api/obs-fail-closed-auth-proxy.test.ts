@@ -312,10 +312,27 @@ describe("TC-OBS-SEC-010-006 /auth/* requests that are not a Security Control re
 
   it("TC-OBS-SEC-010-006 (g) a method the route does not accept (GET of a POST route): no proxy refusal event of this kind", async () => {
     const res = await rig.send(SIGN_IN, { headers: { Origin: WEB } });
-    expect([404, 405]).toContain(res.status);
-    expect(rig.failClosed().filter((event) => event.control_category === "request_origin")).toEqual(
-      [],
+    expect(res.status).toBe(405);
+    expectNoEvent();
+  });
+
+  it("TC-OBS-SEC-010-006 (g) the proxy alone: a method mismatch is a 405 and never calls refused (SPEC-160 section 22.2; plan acceptance 4)", async () => {
+    const proxy = createAuthProxy(
+      { baseUrl: "https://neon.example.test/auth", publicAuthOrigin: PUBLIC, webOrigin: WEB },
+      ok,
     );
+    const refused: string[] = [];
+    const res = await proxy.handle(
+      new Request(SIGN_IN, { method: "GET", headers: { Origin: WEB } }),
+      {
+        refused: (reason) => {
+          refused.push(reason);
+        },
+      },
+    );
+    expect(res.status).toBe(405);
+    expect(res.headers.get("Allow")).toBe("POST, OPTIONS");
+    expect(refused).toEqual([]);
   });
 });
 

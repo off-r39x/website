@@ -10,6 +10,7 @@ import {
   checkReadiness,
   createCurrentProfileRepository,
   createDatabase,
+  createOwnerOrderReadRepository,
   createPrincipalRepository,
   createPublicContentRepository,
   createPurchaseEligibilityRepository,
@@ -72,7 +73,8 @@ export function bootstrap(
       logger,
     }),
   );
-  const verifier = asSecurityConfiguration(() => createTokenVerifier(config.auth));
+  // parseServerConfig already applies the same JWKS URL check, so a throw here is a defect, not configuration (D-1).
+  const verifier = createTokenVerifier(config.auth);
   const migrationSetHash = getBuildMigrationSetHash();
   const principals = createPrincipalRepository(database.pool);
   const authBaseUrl = config.auth.baseUrl;
@@ -92,8 +94,8 @@ export function bootstrap(
     classIds: RATE_LIMIT_CLASS_IDS,
   });
   const rateLimitStore =
-    overrides.rateLimitStore ??
-    asSecurityConfiguration(() => createRedisRateLimitStore({ url: config.rateLimit.storeUrl }));
+    // parseServerConfig already checks the store URL, so a throw here is a defect (D-1).
+    overrides.rateLimitStore ?? createRedisRateLimitStore({ url: config.rateLimit.storeUrl });
   const limiter = createRateLimiter({
     store: rateLimitStore,
     config: config.rateLimit.config,
@@ -111,7 +113,9 @@ export function bootstrap(
     profiles: createCurrentProfileRepository(database.pool),
     publicContent: createPublicContentRepository(database.pool),
     purchaseEligibility: createPurchaseEligibilityRepository(database.pool),
+    ownerOrders: createOwnerOrderReadRepository(database.pool),
     sponsorImageOrigins: config.sponsorImageOrigins,
+    stripeReceiptAllowedHosts: config.stripeReceiptAllowedHosts,
     ...(authProxy ? { authProxy } : {}),
     rateLimit: {
       limiter,

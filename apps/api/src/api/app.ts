@@ -22,7 +22,7 @@ import {
   assertMountedAuthRoutes,
   assertMountedRoutesClassified,
   createRouteClassifier,
-  isReadOnlyPostPath,
+  createStateChangingPathMatcher,
   releaseRouteRegistry,
 } from "./routes.ts";
 import { mountRpcRoutes } from "./rpc.ts";
@@ -31,6 +31,7 @@ import type {
   CartPurchaseStore,
   CurrentProfileStore,
   EntryPurchaseStore,
+  OwnerOrderReadStore,
   PublicContentStore,
   PurchaseEligibilityStore,
 } from "./services/index.ts";
@@ -66,6 +67,13 @@ export interface AppDependencies {
   profiles?: CurrentProfileStore;
   /** API-PUR-ELG-001. Absent => the route fails closed (503). */
   purchaseEligibility?: PurchaseEligibilityStore;
+  /** API-ORD-003. Absent => the route fails closed (503). */
+  ownerOrders?: OwnerOrderReadStore;
+  /**
+   * SEC-PAY-017 / INF-PRV-004 (SPEC-180 §30.1): the parsed `STRIPE_RECEIPT_ALLOWED_HOSTS`. Absent => the empty set, so
+   * API-ORD-003 shows no Receipt (plan C-1a-R, R-5).
+   */
+  stripeReceiptAllowedHosts?: readonly string[];
   /**
    * API-PUR-ENTRY-001 and API-PUR-CART-001. Both routes are registered and mounted only when all four are given (a
    * partial dependency cannot be built), and the sale kinds of API-PUB-005 / API-PUR-ELG-001 follow (UCR-110-004). Absent => no route (404).
@@ -105,6 +113,8 @@ export function createApp(dependencies: AppDependencies) {
     cartPurchase: dependencies.purchaseStart !== undefined,
   });
   const classify = createRouteClassifier(registry);
+  // The same release registry as `classify`, so it agrees with the mounted routes and notFound.
+  const hasStateChangingOperation = createStateChangingPathMatcher(registry);
   // OBS-SEC-011: every refusal below knows the request's Operation, also one that precedes Stage 1 (the Host check).
   app.use("*", requestContextMiddleware({ logger: dependencies.logger, classify }));
   app.use("*", secureHeaders({ strictTransportSecurity: "max-age=63072000; includeSubDomains" }));
@@ -213,9 +223,11 @@ export function createApp(dependencies: AppDependencies) {
       );
       return c.body(null, 204);
     }
-    // SPEC-140 section 29.2 applies to state-changing requests; a read that takes POST is not one (SEC-API-029).
-    // A present Origin that does not match is still refused above.
-    if (!["GET", "HEAD"].includes(c.req.method) && !isReadOnlyPostPath(c.req.path)) {
+    // SPEC-140 section 29.2 applies to state-changing requests. A path on which this release registers no
+    // state-changing Operation (GET / HEAD only, a read that takes POST (SEC-API-029), or no route at all) answers
+    // 405 / 404 below (SPEC-110 section 21), so a missing Origin is not refused there; a present Origin that does
+    // not match is still refused above.
+    if (!["GET", "HEAD"].includes(c.req.method) && hasStateChangingOperation(c.req.path)) {
       if (
         requestOrigin !== origin ||
         (c.req.header("Sec-Fetch-Site") &&

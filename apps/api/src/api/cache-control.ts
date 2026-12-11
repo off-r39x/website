@@ -6,18 +6,34 @@ import { classifyRequest } from "./routes.ts";
 const PRIVATE_NO_STORE_OPERATIONS: ReadonlySet<string> = new Set(["API-PUR-ELG-001"]);
 
 /**
- * The Cache-Control of a response. Taken from the early classification of the request (the app's route registry),
- * or looked up by method and path when it did not run, so it also holds for the responses produced before the rate
- * limit stage (drain, Host mismatch).
+ * SPEC-110 §31 (UCR-110-019), SEC-AUTH-013, SEC-WEB-009: the owner Order reads are `no-store, private, max-age=0` and
+ * carry `Pragma: no-cache`, whatever the status.
  */
-export function cacheControlFor(c: Context<ApiEnvironment>): string {
-  // The early classification when it ran (a miss included), so the route is not matched again.
+const ORDER_STATUS_OPERATIONS: ReadonlySet<string> = new Set(["API-ORD-001", "API-ORD-003"]);
+
+// The early classification when it ran (a miss included), so the route is not matched again; otherwise looked up by
+// method and path, so it also holds for the responses produced before the rate limit stage (drain, Host mismatch).
+function operationOf(c: Context<ApiEnvironment>): string | undefined {
   const early = c.get("routeClassification");
   const operationId =
     early === undefined
       ? classifyRequest(c.req.method, c.req.path)?.operationId
       : early?.operationId;
+  return operationId ?? undefined;
+}
+
+/** The Cache-Control of a response. */
+export function cacheControlFor(c: Context<ApiEnvironment>): string {
+  const operationId = operationOf(c);
+  if (operationId && ORDER_STATUS_OPERATIONS.has(operationId))
+    return "no-store, private, max-age=0";
   return operationId && PRIVATE_NO_STORE_OPERATIONS.has(operationId)
     ? "private, no-store"
     : "no-store";
+}
+
+/** The Pragma of a response: `no-cache` for the owner Order reads, none otherwise. */
+export function pragmaFor(c: Context<ApiEnvironment>): "no-cache" | undefined {
+  const operationId = operationOf(c);
+  return operationId && ORDER_STATUS_OPERATIONS.has(operationId) ? "no-cache" : undefined;
 }

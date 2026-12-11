@@ -16754,7 +16754,7 @@
       "expected_domain_postconditions": [
         "@off-r39x/db/schema exports exactly app and the fourteen table declarations (announcements, auditEvents, businessProfiles, entryTicketOfferings, events, faqItems, goods, goodsInventory, idempotencyRecords, karaokeExclusiveScopes, karaokeSalesConfigurations, karaokeSlots, roleAssignments, sponsorLogos) with no helper leaking through the barrel",
         "The app schema object and both tables use the schema name app",
-        "@off-r39x/db root exports exactly the 26 runtime names (including BusinessProfileNotFoundError from PR #126 (the typed missing Profile of the Entry purchase transaction), createOrderReleaseRepository from PR-L1-2e-2, createEntryPurchaseRepository from PR-L1-2c, createPurchaseEligibilityRepository from PR-L1-2b-1, enqueueNotificationRequest and openConsistencyReviewCase from PR-L1-1c, createPublicContentRepository from PR-L2-3, createCurrentProfileRepository from PR-L2-1a, classifyDatabaseError, DatabaseUnavailableError and isDatabaseUnavailableCode from PR-S0-3a, and isDatabaseTemporaryFailure and typeDirectQueryFailure from the PR #66 round 6 follow-up) and does not export the schema"
+        "@off-r39x/db root exports exactly the 27 runtime names (including createOwnerOrderReadRepository from PR-L1-2e-1a (the owner Order detail read of API-ORD-003), BusinessProfileNotFoundError from PR #126 (the typed missing Profile of the Entry purchase transaction), createOrderReleaseRepository from PR-L1-2e-2, createEntryPurchaseRepository from PR-L1-2c, createPurchaseEligibilityRepository from PR-L1-2b-1, enqueueNotificationRequest and openConsistencyReviewCase from PR-L1-1c, createPublicContentRepository from PR-L2-3, createCurrentProfileRepository from PR-L2-1a, classifyDatabaseError, DatabaseUnavailableError and isDatabaseUnavailableCode from PR-S0-3a, and isDatabaseTemporaryFailure and typeDirectQueryFailure from the PR #66 round 6 follow-up) and does not export the schema"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -20890,7 +20890,10 @@
         "An upper- or mixed-case profile_ref from the principal or the profile dependency makes the four routes answer 500 without the reference",
         "A request_id or profile_ref that is the nil UUID or the max UUID makes GET principal, GET profile, PATCH profile and POST profile/provision answer 500 without the value",
         "createSelfOrdersRpc registers only POST /api/v1/self/purchases/eligibility (guard, body validator and handler entries), answers it with the data/meta envelope built from the injected loader, answers no other method or path (404 from the builder alone) and fails closed (500, no data) for an extra item key, an unordered reason list, a purchasable item with a reason, no item, or a request_id that is not a canonical UUID",
-        "PR-L1-2d-2 (API-PUR-CART-001): the runtime surface gains createSelfCartPurchaseRpc, cartPurchaseRequestSchema and cartPurchaseResponseSchema, 33 runtime values in all; createSelfOrdersRpc and createSelfPurchaseStartRpc keep their own routes"
+        "PR-L1-2d-2 (API-PUR-CART-001): the runtime surface gains createSelfCartPurchaseRpc, cartPurchaseRequestSchema and cartPurchaseResponseSchema, 33 runtime values in all; createSelfOrdersRpc and createSelfPurchaseStartRpc keep their own routes",
+        "PR-L1-2e-1a (API-ORD-003): the runtime surface gains createSelfOrderStatusRpc, orderOutcomeOf, orderRefParamSchema and orderStatusResponseSchema, 37 runtime values in all",
+        "PR-L1-2e-1a C-1a-R (SEC-PAY-017, UCR-180-008): the runtime surface gains receiptUrlHost (steps 1-5 of the Receipt URL check), 38 runtime values in all",
+        "PR-L1-2e-1b (API-ORD-001): the runtime surface gains orderListQuerySchema and orderListResponseSchema, 40 runtime values in all (orderListItemSchema is not exported)"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -22302,7 +22305,7 @@
       "fault_points": [],
       "expected_http": [403, 404],
       "expected_domain_postconditions": [
-        "Namespace roots, paths under public/self/staff/admin without an Operation, the webhook path and paths outside /api/v1 keep their recorded status and RESOURCE_NOT_FOUND envelope without Allow; empty route modules expose no path"
+        "Namespace roots, paths under public/self/staff/admin without an Operation, the webhook path and paths outside /api/v1 keep their recorded status and RESOURCE_NOT_FOUND envelope without Allow; empty route modules expose no path; PR-L1-2e-1b: /api/v1/self/orders is no longer in the list because it is API-ORD-001 (SPEC-110 section 31, UCR-110-019), a change by the specification (a new Operation), not by the implementation; a POST to the webhook path (no Operation) is 404 with no Origin and with the Web origin, and 403 AUTHORIZATION_DENIED with a different Origin (PR #151 review: the Origin check applies only to a path with a state-changing Operation, SPEC-110 section 21, SPEC-140 section 29.2)"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -22327,7 +22330,9 @@
         "API-PUB-004",
         "API-PUB-005",
         "API-PUB-012",
-        "API-PUR-ELG-001"
+        "API-PUR-ELG-001",
+        "API-ORD-003",
+        "API-ORD-001"
       ],
       "db_constraint_names": [],
       "preconditions": "Synthetic full harness with a recording logger; all SPEC-110 section 23.1 auth routes through a stub transport",
@@ -22338,7 +22343,9 @@
       "expected_http": [200, 400, 401, 404, 405, 503],
       "expected_domain_postconditions": [
         "Each request emits exactly one http.request.completed record, last; http_route is one of the 29 registered templates (2 health, the 8 public read routes, the principal route, the profile route, the profile provision route, the purchase eligibility route and 15 auth routes) or '/' otherwise, with the recorded key set, method, status, level and result",
-        "PR-L1-2d-2: with a purchaseStart dependency POST /api/v1/self/purchases/cart is a registered http_route template, so the list has 31 templates in all (the 30 of PR-L1-2d and the Cart path)"
+        "PR-L1-2d-2: with a purchaseStart dependency POST /api/v1/self/purchases/cart is a registered http_route template, so the list has 31 templates in all (the 30 of PR-L1-2d and the Cart path)",
+        "PR-L1-2e-1a: GET /api/v1/self/orders/:order_ref (API-ORD-003, UCR-110-019) is a registered http_route template of the base registry, so the list has 32 templates in all; the change is by the specification (a new Operation), not by the implementation",
+        "PR-L1-2e-1b: GET /api/v1/self/orders (API-ORD-001, UCR-110-019) is a registered http_route template of the base registry, so the list has 33 templates in all (row 4i, an order list 200); the change is by the specification (a new Operation), not by the implementation"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -22460,7 +22467,9 @@
         "API-PUB-004",
         "API-PUB-005",
         "API-PUB-012",
-        "API-PUR-ELG-001"
+        "API-PUR-ELG-001",
+        "API-ORD-003",
+        "API-ORD-001"
       ],
       "db_constraint_names": [],
       "preconditions": "Static import of apps/api/src/api/app.ts; minimal createApp and createApp with a stub auth proxy and in-memory rate limit",
@@ -22471,8 +22480,10 @@
       "expected_http": null,
       "expected_domain_postconditions": [
         "app.ts exports exactly ApiFailure, createApp, requireCapability, requirePrincipal and requireVerifiedEmail at runtime and keeps its type exports",
-        "The ordered (method, path) list of createApp().routes for both configurations equals the list recorded before the split plus the PR-L2-1a profile entries (GET guard and handler, PATCH guard, body validator and handler), the PR-L2-1b provision entries (POST guard, body validator and handler), the PR-L1-2b purchase eligibility entries (POST guard, body validator and handler, mounted after the profile routes) and the PR-L2-3 public read entries (GET guard, query validator and handler for each of the six public paths, mounted first) and the PR-GK-4 Goods public read entries (the two Goods paths, after API-PUB-012); no staff, admin or webhook path, no public path but the eight public read paths and no self path other than /api/v1/self/principal, /api/v1/self/profile, /api/v1/self/profile/provision and /api/v1/self/purchases/eligibility is mounted",
-        "PR-L1-2d-2: an app given a purchaseStart dependency mounts, besides the four entries of POST /api/v1/self/purchases/entry, the four entries of POST /api/v1/self/purchases/cart (guard, body validator, admission, handler); an app without it has neither, and nothing else changes"
+        "The ordered (method, path) list of createApp().routes for both configurations equals the list recorded before the split plus the PR-L2-1a profile entries (GET guard and handler, PATCH guard, body validator and handler), the PR-L2-1b provision entries (POST guard, body validator and handler), the PR-L1-2b purchase eligibility entries (POST guard, body validator and handler, mounted after the profile routes) and the PR-L2-3 public read entries (GET guard, query validator and handler for each of the six public paths, mounted first) and the PR-GK-4 Goods public read entries (the two Goods paths, after API-PUB-012); no staff, admin or webhook path, no public path but the eight public read paths and no self path other than /api/v1/self/principal, /api/v1/self/profile, /api/v1/self/profile/provision, /api/v1/self/purchases/eligibility and /api/v1/self/orders/:order_ref is mounted",
+        "PR-L1-2e-1a: the base registry mounts GET /api/v1/self/orders/:order_ref (API-ORD-003) as a guard entry and a handler entry (no query validator: the Operation reads no query), after the purchase eligibility entries, for both configurations; the change is by the specification (a new Operation), not by the implementation",
+        "PR-L1-2d-2: an app given a purchaseStart dependency mounts, besides the four entries of POST /api/v1/self/purchases/entry, the four entries of POST /api/v1/self/purchases/cart (guard, body validator, admission, handler); an app without it has neither, and nothing else changes",
+        "PR-L1-2e-1b: the base registry mounts GET /api/v1/self/orders (API-ORD-001) as a guard entry, a query validator entry and a handler entry, after the API-ORD-003 entries (the builder adds the list after the detail), for both configurations, and /api/v1/self/orders joins the self paths that may be mounted; the change is by the specification (a new Operation), not by the implementation"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -30955,7 +30966,7 @@
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [
-        "No readiness fail-closed event"
+        "No readiness failure event"
       ],
       "sensitivity_class": "synthetic",
       "critical": true
@@ -30969,7 +30980,9 @@
         "SPEC-170-22-9",
         "REL-DB-012",
         "INF-RBK-002",
-        "INF-DEP-005"
+        "INF-DEP-005",
+        "OBS-SEC-013",
+        "SPEC-160-22.3"
       ],
       "system_invariant_ids": [],
       "api_operation_ids": [],
@@ -31000,7 +31013,7 @@
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [
-        "Each fault emits security.fail_closed.triggered with query_name readiness.release_schema_contract"
+        "Each fault emits one health.readiness.failed (ERROR / FAILED, error_code READINESS_RELEASE_SCHEMA_CONTRACT, no query_name) per SPEC-160 section 22.3; no security.fail_closed.triggered"
       ],
       "sensitivity_class": "synthetic",
       "critical": true
@@ -31014,7 +31027,9 @@
         "SPEC-170-22-9",
         "REL-DB-012",
         "INF-RBK-002",
-        "INF-DEP-005"
+        "INF-DEP-005",
+        "OBS-SEC-013",
+        "SPEC-160-22.3"
       ],
       "system_invariant_ids": [],
       "api_operation_ids": [],
@@ -31039,7 +31054,7 @@
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [
-        "Each fault emits security.fail_closed.triggered with query_name readiness.migration_hash"
+        "Each fault emits one health.readiness.failed (ERROR / FAILED, error_code READINESS_MIGRATION_HASH, no query_name) per SPEC-160 section 22.3; no security.fail_closed.triggered"
       ],
       "sensitivity_class": "synthetic",
       "critical": true
@@ -31053,7 +31068,9 @@
         "SPEC-170-22-9",
         "REL-DB-012",
         "INF-RBK-002",
-        "INF-DEP-005"
+        "INF-DEP-005",
+        "OBS-SEC-013",
+        "SPEC-160-22.3"
       ],
       "system_invariant_ids": [],
       "api_operation_ids": [],
@@ -31077,7 +31094,7 @@
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [
-        "readiness.migration_hash and readiness.release_schema_contract are logged"
+        "health.readiness.failed is logged with error_code READINESS_MIGRATION_HASH for the shorter journal and with READINESS_RELEASE_SCHEMA_CONTRACT for the extra object (no query_name; SPEC-160 section 22.3)"
       ],
       "sensitivity_class": "synthetic",
       "critical": true
@@ -31121,7 +31138,9 @@
         "REL-DB-012",
         "INF-RBK-002",
         "INF-DEP-005",
-        "REL-DB-011"
+        "REL-DB-011",
+        "OBS-SEC-013",
+        "SPEC-160-22.3"
       ],
       "system_invariant_ids": [],
       "api_operation_ids": [],
@@ -31146,7 +31165,7 @@
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [
-        "Not Ready cases emit security.fail_closed.triggered with query_name readiness.release_schema_contract; the Ready case emits none"
+        "Not Ready cases emit health.readiness.failed with error_code READINESS_RELEASE_SCHEMA_CONTRACT (no query_name; SPEC-160 section 22.3); the Ready case emits no readiness failure event (security.fail_closed.triggered or health.readiness.failed)"
       ],
       "sensitivity_class": "synthetic",
       "critical": true
@@ -31161,7 +31180,9 @@
         "REL-DB-012",
         "INF-RBK-002",
         "INF-DEP-005",
-        "TST-DB-002"
+        "TST-DB-002",
+        "OBS-SEC-013",
+        "SPEC-160-22.3"
       ],
       "system_invariant_ids": [],
       "api_operation_ids": [],
@@ -31184,7 +31205,7 @@
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [
-        "The Not Ready case emits security.fail_closed.triggered with query_name readiness.release_schema_contract"
+        "The Not Ready case emits health.readiness.failed with error_code READINESS_RELEASE_SCHEMA_CONTRACT (no query_name; SPEC-160 section 22.3)"
       ],
       "sensitivity_class": "synthetic",
       "critical": true
@@ -31199,7 +31220,9 @@
         "REL-DB-012",
         "INF-RBK-002",
         "INF-DEP-005",
-        "REL-DB-011"
+        "REL-DB-011",
+        "OBS-SEC-013",
+        "SPEC-160-22.3"
       ],
       "system_invariant_ids": [],
       "api_operation_ids": [],
@@ -31223,7 +31246,7 @@
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [
-        "The beyond-budget case emits security.fail_closed.triggered with query_name readiness.release_schema_contract; the within-budget case emits none"
+        "The beyond-budget case emits health.readiness.failed with error_code READINESS_RELEASE_SCHEMA_CONTRACT (no query_name; SPEC-160 section 22.3); the within-budget case emits no readiness failure event (security.fail_closed.triggered or health.readiness.failed)"
       ],
       "sensitivity_class": "synthetic",
       "critical": true
@@ -32638,7 +32661,7 @@
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [
-        "No readiness fail-closed event"
+        "No readiness failure event"
       ],
       "sensitivity_class": "synthetic",
       "critical": true
@@ -33352,7 +33375,7 @@
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [
-        "No readiness fail-closed event"
+        "No readiness failure event"
       ],
       "sensitivity_class": "synthetic",
       "critical": true
@@ -33386,7 +33409,7 @@
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [
-        "No readiness fail-closed event"
+        "No readiness failure event"
       ],
       "sensitivity_class": "synthetic",
       "critical": true
@@ -33977,7 +34000,7 @@
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [
-        "No readiness fail-closed event"
+        "No readiness failure event"
       ],
       "sensitivity_class": "synthetic",
       "critical": true
@@ -34318,7 +34341,7 @@
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [
-        "No readiness fail-closed event"
+        "No readiness failure event"
       ],
       "sensitivity_class": "synthetic",
       "critical": true
@@ -35171,7 +35194,7 @@
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [
-        "No readiness fail-closed event"
+        "No readiness failure event"
       ],
       "sensitivity_class": "synthetic",
       "critical": true
@@ -36077,7 +36100,7 @@
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [
-        "No readiness fail-closed event"
+        "No readiness failure event"
       ],
       "sensitivity_class": "synthetic",
       "critical": true
@@ -36113,7 +36136,7 @@
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [
-        "No readiness fail-closed event"
+        "No readiness failure event"
       ],
       "sensitivity_class": "synthetic",
       "critical": true
@@ -36149,7 +36172,7 @@
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [
-        "No readiness fail-closed event"
+        "No readiness failure event"
       ],
       "sensitivity_class": "synthetic",
       "critical": true
@@ -36304,7 +36327,7 @@
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [
-        "No readiness fail-closed event"
+        "No readiness failure event"
       ],
       "sensitivity_class": "synthetic",
       "critical": true
@@ -36340,7 +36363,7 @@
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [
-        "No readiness fail-closed event"
+        "No readiness failure event"
       ],
       "sensitivity_class": "synthetic",
       "critical": true
@@ -36419,7 +36442,7 @@
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [
-        "No readiness fail-closed event"
+        "No readiness failure event"
       ],
       "sensitivity_class": "synthetic",
       "critical": true
@@ -38403,7 +38426,7 @@
       "fault_points": [],
       "expected_http": [200, 201, 404],
       "expected_domain_postconditions": [
-        "releaseRouteRegistry({ entryPurchase: false }) is ROUTES itself and ({ entryPurchase: true }) is ROUTES plus exactly POST /api/v1/self/purchases/entry (purchase_checkout, resource reference offering_ref), which passes assertRouteRegistry; no Cart, Goods, Karaoke, Checkout or Order Operation is registered; the base ROUTES and classifier are unchanged",
+        "releaseRouteRegistry({ entryPurchase: false }) is ROUTES itself and ({ entryPurchase: true }) is ROUTES plus exactly POST /api/v1/self/purchases/entry (purchase_checkout, resource reference offering_ref), which passes assertRouteRegistry; no Cart, Goods, Karaoke or Checkout Operation and no Order cancel Operation (API-ORD-002) is registered (API-ORD-001, the Order list, joined the base ROUTES in PR-L1-2e-1b because of UCR-110-019 and is no longer forbidden); the base ROUTES and classifier are unchanged by the purchase routes (API-ORD-003 joined the base ROUTES in PR-L1-2e-1a because of UCR-110-019, and TC-SEC-API-029-201 asserts it)",
         "An app with no purchaseStart dependency mounts the same routes as before, answers POST and GET on the Entry path with 404 RESOURCE_NOT_FOUND without calling anything, and keeps every Entry target SALES_STOPPED in API-PUR-ELG-001 and API-PUB-005",
         "An app with the dependency adds the four entries of the Entry route and the four entries of the Cart route, and follows the sale conditions for ENTRY and GOODS in API-PUR-ELG-001, API-PUB-005 and API-PUB-010 (AVAILABLE, SALES_STOPPED, SOLD_OUT, the period reasons first) while KARAOKE stays stopped; the Goods and Karaoke starts are 404"
       ],
@@ -40224,6 +40247,523 @@
       "critical": true
     },
     {
+      "test_case_id": "TC-API-003-201",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "TST-API-003",
+        "API-ORD-003",
+        "AR-OWN-001",
+        "AR-OWN-002",
+        "AR-OWN-003",
+        "AR-OWN-004",
+        "AR-OWN-005",
+        "AR-OWN-007",
+        "DB-SEC-001",
+        "DEV-API-005",
+        "PAY-AZ-004",
+        "PAY-AZ-005",
+        "PAY-ORD-010",
+        "TST-GEN-004"
+      ],
+      "system_invariant_ids": ["INV-010-08"],
+      "api_operation_ids": ["API-ORD-003"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp with createOwnerOrderReadRepository on app_api_runtime over verified TLS (the column privileges of migrations 0013 and 0015 only), a stub Principal source and the in-memory rate limit; Event, Offerings, Goods, Business Profiles, Orders (Items, Allocations, Checkout Attempts), Entry Tickets, completed Payment Bindings and Notification Requests are written by the administrator connection (tests/harness/db/owner-order-fixtures.ts, synthetic rows only: receipt.example.test URLs, cs_test_ strings that do not exist, no Email address) and every result is read back on it; Karaoke Sales Configurations, Scopes, Slots, Order Items, Holds, Reservations and Karaoke Tickets are also written by the administrator connection (seedKaraokeOrder, setReservationState, seedKaraokeTicket in the same harness) and the runtime role reads them through the table-level SELECT of migrations 0004 and 0011, never karaoke_tickets or notification_requests.source_reservation_id",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [200, 400, 404],
+      "expected_domain_postconditions": [
+        "Another Profile's Order and a missing Order are the same 404 RESOURCE_NOT_FOUND: status and body are equal but for meta.request_id, and neither carries the Order's state, amount, Purpose or Receipt URL; an administrator or staff Principal of another Profile and a Profile named in the query get the same 404",
+        "The owner reads the Order (200); an upper-case reference reads the same Order and the body shows the reference in lower case; a well-formed reference that names no Order is 404 and a malformed one (not-a-uuid, nil, max) is 400 VALIDATION_FAILED",
+        "Another Profile's CONFIRMED Karaoke Order (with a CONFIRMED Reservation and a completed Binding) is the same 404 as a missing Order, equal but for meta.request_id, with no Slot reference, Reservation reference, usage time or Receipt URL in the body; its owner reads it (200) and sees the Reservation's reference"
+      ],
+      "expected_db_postconditions": [
+        "Every table of the app schema has the same content (md5 over every row text) before and after the foreign, missing, owner, upper-case, malformed and selector-in-query reads, and the foreign and owner reads of the Karaoke Order (AR-OWN-005)"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-003-204",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "TST-API-003",
+        "API-ORD-003",
+        "PAY-ORD-010",
+        "PAY-ORD-012",
+        "BR-ORD-004",
+        "SEC-API-029",
+        "TST-GEN-004",
+        "SEC-PAY-017"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ORD-003"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp with createOwnerOrderReadRepository on app_api_runtime over verified TLS (the column privileges of migrations 0013 and 0015 only), a stub Principal source and the in-memory rate limit; Event, Offerings, Goods, Business Profiles, Orders (Items, Allocations, Checkout Attempts), Entry Tickets, completed Payment Bindings and Notification Requests are written by the administrator connection (tests/harness/db/owner-order-fixtures.ts, synthetic rows only: receipt.example.test URLs, cs_test_ strings that do not exist, no Email address) and every result is read back on it; Karaoke Sales Configurations, Scopes, Slots, Order Items, Holds, Reservations and Karaoke Tickets are also written by the administrator connection (seedKaraokeOrder, setReservationState, seedKaraokeTicket in the same harness) and the runtime role reads them through the table-level SELECT of migrations 0004 and 0011, never karaoke_tickets or notification_requests.source_reservation_id; createApp is given stripeReceiptAllowedHosts [receipt.example.test]",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [200, 500],
+      "expected_domain_postconditions": [
+        "A CONFIRMED composite Order (two Entry lines, one Goods line) is answered line by line in line_no order with kind, target_ref (Offering / Goods Public Reference), the purchase-time name (unchanged after the Offering and Goods are renamed), quantity, unit_price and subtotal as decimal strings of the Order currency and slot null; created_at is UTC with milliseconds; entry_ticket_refs follow line_no then issuance ordinal whatever the Public References and Ticket states (USED and CANCELED included); goods_item_refs follow line_no whatever the Public References; reservation_ref is null",
+        "Receipt: a completed Binding with a URL gives { url }; a Binding with payment_completed_at NULL gives null even with a URL; a completed Binding with no URL gives null with the entitlements still filled (PAY-ORD-012); with several completed Bindings the earliest payment_completed_at wins (not the lowest id, attempt number or URL), at the same instant the first URL in COLLATE \"C\" byte order wins, and a completed Binding without a URL is skipped (Q14(b)-A); a stored URL that is http:, relative, scheme-less or javascript: gives null with a 200, while an absolute https: URL with a query (https://receipt.example.test/r/with-query?s=ap) is returned unchanged as receipt.url (Q14(c)-A)",
+        "The body's key set is the schema's; no Internal ID, Stripe ID, Profile column or address is in it; the 200 carries Cache-Control no-store, private, max-age=0 and Pragma no-cache",
+        "Karaoke (SPEC-110 section 31, plan v6.3 C-1a-K): (K1) a CONFIRMED KARAOKE_PURCHASE Order (Reservation CONFIRMED whose usage snapshot differs from the Slot's) is a 200 with one KARAOKE line: target_ref the Slot's Public Reference, quantity 1, the purchase-time name (unchanged after the Sales Configuration is renamed), unit_price and subtotal, and slot { usage_start, usage_end } equal to karaoke_slots (milliseconds, UTC) and not to the Reservation's snapshot; entry_ticket_refs and goods_item_refs are []; reservation_ref is the Reservation's lower-case Public Reference; the Receipt is shown and notification_summary is read (not null); (K2) when an administrator moves the Reservation to CANCELED while the Order stays CONFIRMED the answer is the same 200 with the same reservation_ref; (K3) Q15(a)-A: a CONFIRMED Karaoke Order with no Reservation row is a 200 with reservation_ref null and the same line and slot; (K4) Q15(b)-A: an Order with two Karaoke lines, each with its own Slot, Hold and Reservation, is a 500 INTERNAL_ERROR with no data; (K5) the Karaoke body has no Karaoke Ticket, Hold, Exclusive Scope or Sales Configuration reference (a Karaoke Ticket written by the administrator does not break the read), no internal id, numbers only in line_no and quantity, and slot has exactly usage_start and usage_end; a CONFIRMED Karaoke Order whose line has item_name_snapshot '' is a 200 that shows name '' (PR #151 review)",
+        "Receipt (vi): a stored https URL that fails SEC-PAY-017 (another host, a prefix, subdomain or suffix of the allowed host, userinfo, a port other than 443, a control character, a space, a backslash) gives null with the entitlements intact, an explicit :443 is shown as stored, and when the Receipt chosen by Q14(b)-A fails the answer is null, not a later Binding's URL (plan C-1a-R, R-6)"
+      ],
+      "expected_db_postconditions": [
+        "The reads need only the column privileges of migrations 0013 and 0015 (a read of payment_bindings.id or a recipient column would fail with 42501); notification_requests.source_reservation_id and karaoke_tickets are not read (a read would fail with 42501, so every Karaoke case above is a 200 or, for (K4), the intended 500)"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-003-205",
+      "level": "API",
+      "suite": "api",
+      "upstream_rule_ids": [
+        "TST-API-003",
+        "API-ORD-003",
+        "AR-OWN-001",
+        "DEV-API-003",
+        "DEV-API-005",
+        "SEC-API-029",
+        "SPEC-110-31",
+        "SEC-API-022"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ORD-003"],
+      "db_constraint_names": [],
+      "preconditions": "createApp with a stub Principal source, a recording ownerOrders store (tests/harness/api/owner-order-detail.ts) and the in-memory rate limit; the Principal is verified (orders.self.read is AUTHENTICATED, so the 403 that remains is a missing Business Profile); stripeReceiptAllowedHosts is [receipt.example.test]",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": ["FP.DB.INSIDE_STATEMENT"],
+      "expected_http": [200, 400, 401, 403, 404, 405, 500, 503],
+      "expected_domain_postconditions": [
+        "Success returns { data, meta: { request_id } } in the SPEC-110 section 31 shape and the store is read once with the verified Profile's reference and the lower-case order reference (an upper-case reference is lower-cased; a Profile named in the query or a header changes nothing)",
+        "No token and a bad token are 401 AUTHENTICATION_REQUIRED, an unverified Email is 403 EMAIL_VERIFICATION_REQUIRED, a verified Principal with no Business Profile is 403 AUTHORIZATION_DENIED, a reference that is not a canonical UUID (not-a-uuid, surrounding spaces, nil, max, 37 characters, no hyphens) is 400 VALIDATION_FAILED, and an app with no ownerOrders dependency is 503 TEMPORARY_UNAVAILABLE without reading the Principal source; in every refusal the store is not read",
+        "The query is not read (Q14(a)-A): ?session_id=cs_test_x&foo=1 gives the same 200 body and the same store call; a store that is unavailable is 503 DATABASE_TEMPORARY_FAILURE (retryable, no data), one that throws is 500 INTERNAL_ERROR and one that throws SQLSTATE 57014 is 503; a row that fails the response schema (quantity 0, created_at without milliseconds, a non-integer amount, a slot on an ENTRY line, no slot on a KARAOKE line) is 500 INTERNAL_ERROR with no data",
+        "A state other than CONFIRMED shows receipt null and empty entitlements even when the store returns tickets, goods items and a URL; REVIEW_REQUIRED is a 200 with outcome REVIEW_REQUIRED; a stored URL that is not an absolute https: URL gives receipt null with the entitlements intact (Q14(c)-A); the notification summary is the projection of the rows read and null when only the notification read failed; the body has no support_reference (Q13-A), Internal ID, Stripe ID, Subject or address; the collection path is API-ORD-001 (PR-L1-2e-1b), not this Operation, and never reads one Order",
+        "Karaoke (plan v6.3 C-1a-K): a CONFIRMED KARAOKE_PURCHASE row is a 200 whose KARAOKE line carries slot { usage_start, usage_end } and whose reservation_ref is the store's; in a state other than CONFIRMED reservation_ref is null even when the store has one while slot still shows; a CONFIRMED Order that is not a KARAOKE_PURCHASE shows reservation_ref null even when the store has one; a row with no Reservation is a 200 with reservation_ref null (Q15(a)-A); with the Reservation CANCELED and every confirmation request CANCELED notification_summary is NONE (a missing request or an active Reservation is ATTENTION_REQUIRED); a failed notification read leaves slot and reservation_ref intact",
+        "A line whose name is the empty string is a 200 that shows name '' and reads the store once (PR #151 review)",
+        "POST, PUT, PATCH and DELETE on a detail path are 405 with Allow exactly GET, HEAD with or without Origin and read nothing; a different Origin is 403 (PR #151 review)"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-API-003-206",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "TST-API-003",
+        "API-ORD-003",
+        "DEV-API-003",
+        "BR-ORD-004",
+        "PAY-BRW-003",
+        "SPEC-110-31"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ORD-003"],
+      "db_constraint_names": [],
+      "preconditions": "Static import of the api-contract package; no I/O, clock or database",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "orderOutcomeOf is the SPEC-110 section 31 correspondence for all seven states (PREPARED and AWAITING_PAYMENT PENDING; CONFIRMED; PAYMENT_FAILED, CANCELED and EXPIRED TERMINAL_FAILURE; REVIEW_REQUIRED)",
+        "orderStatusResponseSchema accepts a correct body of each state and refuses an outcome that does not belong to the state, a Receipt or a non-empty entitlement outside CONFIRMED, an unknown key at every level (support_reference included, Q13-A), a missing key (slot, notification_summary and receipt included), an upper-case reference, Money that is a number, created_at without milliseconds, a non-positive line_no or quantity, a line name that is not a string or is missing, a status outside the four and a Receipt URL that is not an absolute https: URL (Q14(c)-A)",
+        "Karaoke (plan v6.3 C-1a-K): accepts a KARAOKE_PURCHASE body of every state whose KARAOKE line has a slot, and a CONFIRMED one with reservation_ref a lower-case UUID or null (Q15(a)-A); refuses a KARAOKE line whose slot is null, an ENTRY or GOODS line that has a slot, a reservation_ref in a CONFIRMED body whose Purpose is not KARAOKE_PURCHASE (SPEC-110 section 31 line 1049), a reservation_ref that is not a lower-case UUID, and a slot with an unknown or missing key or a usage time that is not a UTC instant in milliseconds",
+        "orderRefParamSchema lower-cases an upper-case UUID and refuses the nil UUID, the max UUID, surrounding spaces, 37 characters and non-strings",
+        "A line name may be the empty string (SPEC-100 section 17 item_name_snapshot is text NOT NULL with no length rule; PR #151 review): a CONFIRMED body with an empty name on an Entry line or on a KARAOKE line is accepted and the parsed name stays the empty string, while a name that is not a string or is missing is refused"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-API-003-202",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "TST-API-003",
+        "API-ORD-001",
+        "API-QRY-002",
+        "API-QRY-004",
+        "AR-OWN-001",
+        "AR-OWN-002",
+        "AR-OWN-003",
+        "AR-OWN-005",
+        "DB-SEC-001",
+        "DEV-API-005",
+        "TST-GEN-004"
+      ],
+      "system_invariant_ids": ["INV-010-08"],
+      "api_operation_ids": ["API-ORD-001"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp with createOwnerOrderReadRepository on app_api_runtime over verified TLS (table-level SELECT of migrations 0001 and 0011), a synthetic list cursor key (fill 13, version 1), a stub Principal source and the in-memory rate limit; Profiles A, B and C, Orders of the seven states and the four Purposes (Entry, Goods, Entry + Goods, Karaoke), two Orders of the same created_at to the microsecond and two that differ by microseconds only, written by the administrator connection (tests/harness/db/owner-order-fixtures.ts, synthetic rows only) and every result read back on it",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [200, 400],
+      "expected_domain_postconditions": [
+        "(a) The owner pages through the list two at a time: no page is longer than two, only the last has has_more false and next_cursor null (has_more equals next_cursor !== null on every page), every Order of the owner comes exactly once in created_at DESC, public_ref DESC order (a page of 100 and a walk of 1 give the same order), none of another Profile's Orders comes, and two Orders of the same instant to the microsecond are split across a page boundary without a loss or a repeat",
+        "(b) Two Orders that differ by microseconds only show the same created_at on the wire (milliseconds) and are listed in their real order, newer first, also across a page boundary",
+        "(c) Every item has exactly the seven keys order_ref, purpose, state, outcome, created_at, total and items, equal to what the database holds (state, Purpose, total as a decimal string and currency, created_at in milliseconds UTC); every line has exactly kind, name and quantity and the lines are in line_no order whatever the ids are; name is the purchase-time snapshot (renaming the Offering and the Goods afterwards changes nothing); a Karaoke Order is KARAOKE with quantity 1 and shows no slot or Reservation reference",
+        "(d) The outcome of each of the seven states is the SPEC-110 section 31 correspondence",
+        "(e) An Order created after the first page is read is not in the remaining pages and shifts nothing (no duplicate, no gap); a fresh walk shows it first",
+        "(f) A cursor issued for limit 3 is good for limit 5 (limit is not bound by the cursor)",
+        "(g) A Profile with no Order gets 200 and { items: [], page: { next_cursor: null, has_more: false } }, with both protective headers",
+        "(h) The cursor of A's page is 400 VALIDATION_FAILED (details null, no data, no token or Order reference in the body) for B and the reverse; ?profile_ref= naming another Profile is 400 and never selects that Profile's Orders; a cursor signed for A that names B's Order shows none of B's Orders",
+        "(j) The list is read as the app_api_runtime role with no privilege beyond table-level SELECT",
+        "(k) An Order whose line has item_name_snapshot '' (written by the administrator) is listed with name '' on a 200 page together with the Profile's other Order (PR #151 review)"
+      ],
+      "expected_db_postconditions": [
+        "(i) No read (a first page, every page of a walk, a 400, an empty list) adds, removes or rewrites a row of any table of the app schema: the all-table fingerprint is unchanged and the xmin / ctid fingerprint of every table the cases do not write is the one the setup left"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-003-207",
+      "level": "API",
+      "suite": "api",
+      "upstream_rule_ids": [
+        "TST-API-003",
+        "API-ORD-001",
+        "API-QRY-001",
+        "API-QRY-004",
+        "API-QRY-005",
+        "INF-SEC-007",
+        "AR-OWN-001",
+        "DEV-API-003",
+        "DEV-API-005",
+        "SPEC-110-31",
+        "SEC-API-022"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ORD-001"],
+      "db_constraint_names": [],
+      "preconditions": "createApp with a stub Principal source, a recording ownerOrders store with listOwnerOrders (tests/harness/api/owner-order-detail.ts), the synthetic list cursor key (fill 13, version 1) and the in-memory rate limit; the Principal is verified (orders.self.read is AUTHENTICATED, so the 403 that remains is a missing Business Profile)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": ["FP.DB.INSIDE_STATEMENT"],
+      "expected_http": [200, 400, 401, 403, 405, 500, 503],
+      "expected_domain_postconditions": [
+        "(a) No token and a bad token are 401 AUTHENTICATION_REQUIRED, an unverified Email is 403 EMAIL_VERIFICATION_REQUIRED, a verified Principal with no Business Profile is 403 AUTHORIZATION_DENIED (not an empty 200); in every refusal the store is not read",
+        "(b) An app with no ownerOrders dependency and an app with no listCursorKey are 503 TEMPORARY_UNAVAILABLE (retryable, details null), with and without a cursor and for a query that would be 400, without reading the Principal source or the store",
+        "(c) With no query the store gets limit 30 and no position; limit 1 and 100 are accepted; limit 0, 101, -1, abc, 1.5, empty, an empty or 513-character cursor, a repeated limit or cursor, an unknown query parameter (profile_ref, sort, order_by, offset, page, session_id, foo) and an empty parameter name are 400 VALIDATION_FAILED (details null, not retryable, no data) with the store not read",
+        "(d) The success body is { data: { items, page }, meta: { request_id } } in the SPEC-110 section 31 shape, newest first: each item is seven snake_case keys with the outcome of its state and Money as strings, each line is kind, name and quantity; a Karaoke row shows no slot, Reservation or target reference; has_more is true with a next_cursor that opens, with the same key and Profile, to the last item's sort key and Order reference, and null / false on the last page; an empty store is a 200 with an empty page",
+        "(e) A valid cursor reaches the store as the decoded position with the limit of the query; the store is read once for the verified Profile only (a Profile named in a header or the query changes nothing)",
+        "(f) A store that is unavailable is 503 DATABASE_TEMPORARY_FAILURE (retryable, no data), one that throws is 500 INTERNAL_ERROR and one that throws SQLSTATE 57014 is 503",
+        "(g) A row that fails the response schema (a null kind, quantity 0, created_at without milliseconds, a non-integer amount, an unknown Purpose) or a next page whose last sort key is not microseconds in UTC is 500 INTERNAL_ERROR with no data; a line whose name is the empty string is listed as it is (200, name '') together with the page's other Orders (PR #151 review)",
+        "(i) The list path never reads one Order and the detail path never lists; POST, PUT, PATCH and DELETE on the list path are 405 METHOD_NOT_ALLOWED with Allow exactly GET, HEAD with the Web origin and with no Origin (also with Sec-Fetch-Site cross-site), evaluated by Stage 1 like an unmatched request and with no fail-closed event; a different Origin is 403 AUTHORIZATION_DENIED; none reads the Principal source or the store (PR #151 review: no state-changing Operation is on the path)"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-API-003-208",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "TST-API-003",
+        "API-ORD-001",
+        "API-QRY-001",
+        "DEV-API-003",
+        "PAY-BRW-003",
+        "SPEC-110-31"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ORD-001"],
+      "db_constraint_names": [],
+      "preconditions": "Static import of the api-contract package; no I/O, clock or database",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "orderListQuerySchema: {} is { limit: 30 }; limit is an integer from 1 to 100 coerced from a string (0, 101, -1, 1.5, abc, empty and NaN are refused); an empty cursor and a cursor of 513 characters are refused; any other key (profile_ref, sort, order_by, offset, page, state, session_id, foo) is refused",
+        "orderListResponseSchema accepts a correct item of each of the seven states, the three line kinds, every Purpose, an empty page and 100 items, and refuses an outcome that does not belong to the state, a state or Purpose outside the enums, an unknown key at every level (receipt, notification_summary, entitlements, support_reference on an item; target_ref, line_no, unit_price, subtotal, slot, reservation_ref on a line), a missing key, an upper-case order_ref, Money that is a number, a created_at without milliseconds or with an offset, a kind outside ENTRY / GOODS / KARAOKE, a quantity of 0, a fraction or a string, a name that is not a string or is missing, has_more that differs from next_cursor !== null, an empty next_cursor and 101 items; it accepts a line whose name is the empty string and keeps it (SPEC-100 section 17 item_name_snapshot is text NOT NULL with no length rule; PR #151 review)"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-API-QRY-005-002",
+      "level": "Security",
+      "suite": "security",
+      "upstream_rule_ids": [
+        "API-QRY-005",
+        "API-QRY-004",
+        "API-ORD-001",
+        "AR-OWN-002",
+        "AR-OWN-003",
+        "AR-OWN-005",
+        "INF-SEC-007"
+      ],
+      "system_invariant_ids": ["INV-010-08"],
+      "api_operation_ids": ["API-ORD-001"],
+      "db_constraint_names": [],
+      "preconditions": "createApp with a stub Principal source (Profiles A and B), a recording ownerOrders store with listOwnerOrders and synthetic list cursor keys (fills 13 and 21, versions 1 and 2); cursors are forged with the Operation's own definition or with another one; no database",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [200, 400],
+      "expected_domain_postconditions": [
+        "(a) The next_cursor of Profile A's page is accepted by A and is 400 VALIDATION_FAILED (details null, retryable false, no data, no token in the body) for Profile B, whose store is not read and who is not given a first page instead; B's own first page shows only B's Order",
+        "(b) A cursor with a character of the MAC changed, a payload changed, the tail cut, the MAC alone, a non-canonical spelling of the same bytes, padding, + or / in it, the standard alphabet or text that is not base64url is 400 with the store not read and the token not echoed",
+        "(c) A cursor signed with another key of the same version, with an older key version (the app's key is version 2), for another Operation (API-ADM-ORD-001, same key and binding), with an extra binding key, without the Profile in the binding or with another Profile is 400; the good cursor of the same position is the control",
+        "(d) A cursor signed with the right key, Operation and binding whose sort key is not a microsecond UTC instant (milliseconds only, nanoseconds, an offset, free text, a number, null, two keys, none) is 400 with the store not read; a non-canonical Order reference cannot be signed",
+        "(e) The next_cursor of a 200 opens to exactly v, kv, k (one microsecond UTC instant) and r (the Order's lower-case reference), with no Profile reference and no numeric id, in at most 512 characters",
+        "(f) No 400 is a first page: the body has no items or page and the store is never asked"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-SEC-API-022-003",
+      "level": "Security",
+      "suite": "security",
+      "upstream_rule_ids": [
+        "SEC-API-022",
+        "SEC-API-004",
+        "SEC-API-005",
+        "SEC-API-029",
+        "SEC-ABU-018",
+        "SPEC-110-21"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-ORD-001",
+        "API-ORD-003",
+        "API-PUR-ELG-001",
+        "API-AUTH-003",
+        "API-AUTH-004",
+        "API-PUR-ENTRY-001",
+        "API-PUR-CART-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "createApp (ownerOrderRig of tests/harness/api/owner-order-detail.ts, with syntheticPurchaseStart() of tests/harness/api/purchase-start-rig.ts where a case needs the purchase routes) with a stub Principal source, recording doubles for the store and the purchase ports and the in-memory rate limit; createStateChangingPathMatcher and releaseRouteRegistry of apps/api/src/api/routes.ts for the four release registries (entry and cart purchase on or off); no database",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [403, 404, 405],
+      "expected_domain_postconditions": [
+        "(a) createStateChangingPathMatcher(registry)(path) is true exactly when the path has a registration whose method is not GET or HEAD and whose Operation is not API-PUR-ELG-001, for every registered path of each of the four release registries: the list, detail, principal, public, eligibility, webhook, missing and trailing-slash paths are false, the profile and provision paths are true, and the Entry and Cart purchase paths are true only in a registry that has them",
+        "(b) With no Origin a POST to the webhook path, a missing path, the profile path with a trailing slash and the Entry and Cart purchase paths of an app with no purchaseStart is 404 RESOURCE_NOT_FOUND with no Allow, never reads the Principal source and is evaluated by Stage 1 exactly like GET /api/v1/missing (SEC-ABU-018)",
+        "(c) The same requests with Origin https://evil.example.com are 403 AUTHORIZATION_DENIED with no Allow and without reading the Principal source",
+        "(d) With no Origin, and also with the Web origin and Sec-Fetch-Site cross-site, PATCH /api/v1/self/profile, POST /api/v1/self/profile/provision, PUT and DELETE /api/v1/self/profile and, for an app with purchaseStart, POST /api/v1/self/purchases/entry and /cart are 403 AUTHORIZATION_DENIED; the Principal source, the store and the purchase doubles (entryPurchases, cartPurchases, eligibility, checkout) are not called",
+        "(e) For an app without and an app with purchaseStart, on every registered /api/v1 path, a method the path does not register is 405 METHOD_NOT_ALLOWED with Allow equal to the registered methods (HEAD added when GET is registered, sorted) when the path has no state-changing registration, and 403 AUTHORIZATION_DENIED when it has one, with no Origin; the Principal source is never read",
+        "(b) The trailing-slash spellings PATCH /api/v1/self/profile/, POST /api/v1/self/profile/provision/ (an app with no purchaseStart) and POST /api/v1/self/purchases/entry/ and /cart/ (an app given syntheticPurchaseStart()) are no registered path: with no Origin each is 404 RESOURCE_NOT_FOUND with no Allow, reads neither the Principal source nor a purchase double (entryPurchases, cartPurchases, eligibility, checkout) and writes no fail-closed event",
+        "(f) For an app without and an app with purchaseStart, every route of app.routes under /api/v1/ whose method is not GET, ALL or OPTIONS and whose Operation is not API-PUR-ELG-001 (the mounted table itself, not the registry; at least 2 routes, 4 with purchaseStart, so the case is never vacuous) is 403 AUTHORIZATION_DENIED with no Origin, with the Principal source and the purchase doubles not called. (b) trailing-slash and (f) strengthen the case and pass without an implementation change, so the DEV-TST-010 failure-first check does not apply to them (PR #151 review F-1, F-2)"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "The 405 and 404 answers of (b) and (e) have no security.fail_closed.triggered event; each 403 of (c), (d) and (e) has exactly one, with control_category request_origin"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-PAY-BRW-002-201",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": ["PAY-BRW-002", "API-ORD-003", "AR-OWN-005", "TST-GEN-004"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ORD-003"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp with createOwnerOrderReadRepository on app_api_runtime over verified TLS (the column privileges of migrations 0013 and 0015 only), a stub Principal source and the in-memory rate limit; Event, Offerings, Goods, Business Profiles, Orders (Items, Allocations, Checkout Attempts), Entry Tickets, completed Payment Bindings and Notification Requests are written by the administrator connection (tests/harness/db/owner-order-fixtures.ts, synthetic rows only: receipt.example.test URLs, cs_test_ strings that do not exist, no Email address) and every result is read back on it; Karaoke Sales Configurations, Scopes, Slots, Order Items, Holds, Reservations and Karaoke Tickets are also written by the administrator connection (seedKaraokeOrder, setReservationState, seedKaraokeTicket in the same harness) and the runtime role reads them through the table-level SELECT of migrations 0004 and 0011, never karaoke_tickets or notification_requests.source_reservation_id; not critical: it asserts that a read creates no entitlement or other row; by SPEC-170 section 4 it is an entitlement Test, but TST-TRC-002 asks a Critical Test to name its System Invariant, Security, Reliability or Audit rule and the specification body determines none for it (SPEC-070 section 51 lists INV-010-02 and INV-010-07 for PAY-BRW-001 to 003, whose minimum cases in SPEC-170 section 64 are double confirmation and confirmation atomicity, which this case does not assert), so it is not tracked as Critical; every other case upstream of PAY-BRW-* is not critical either (user decision S-1 B, PR-L1-2e-1a review)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [200],
+      "expected_domain_postconditions": [
+        "Twenty reads of each of the seven Order states (a Goods item in PENDING_PAYMENT, a Checkout Attempt and Payment Binding for AWAITING_PAYMENT, Tickets and a completed Binding for CONFIRMED), half of them with a Checkout return query, are all 200",
+        "The same for a Karaoke Order in each of the seven states (a Hold for each, a CONFIRMED Reservation and a completed Binding for CONFIRMED): twenty reads each are all 200"
+      ],
+      "expected_db_postconditions": [
+        "Every table of the app schema has the same content after the polling, also by a fingerprint with xmin and ctid (so a rewrite of a row with the same values is seen), and the row counts of idempotency_records, audit_events, notification_requests, checkout_attempts, entry_tickets, goods_order_items, consistency_review_cases, orders and payment_bindings are unchanged; the Order states are as seeded; for the Karaoke Orders the row counts and content of karaoke_slots, karaoke_holds, karaoke_reservations and karaoke_tickets, and the Slot, Hold and Reservation states, are unchanged (SPEC-110 section 31 line 1052: polling does not create a Reservation)"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-PAY-BRW-003-201",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "PAY-BRW-001",
+        "PAY-BRW-003",
+        "BR-ORD-004",
+        "BR-GDS-005",
+        "API-ORD-003",
+        "TST-GEN-004"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ORD-003"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp with createOwnerOrderReadRepository on app_api_runtime over verified TLS (the column privileges of migrations 0013 and 0015 only), a stub Principal source and the in-memory rate limit; Event, Offerings, Goods, Business Profiles, Orders (Items, Allocations, Checkout Attempts), Entry Tickets, completed Payment Bindings and Notification Requests are written by the administrator connection (tests/harness/db/owner-order-fixtures.ts, synthetic rows only: receipt.example.test URLs, cs_test_ strings that do not exist, no Email address) and every result is read back on it; Karaoke Sales Configurations, Scopes, Slots, Order Items, Holds, Reservations and Karaoke Tickets are also written by the administrator connection (seedKaraokeOrder, setReservationState, seedKaraokeTicket in the same harness) and the runtime role reads them through the table-level SELECT of migrations 0004 and 0011, never karaoke_tickets or notification_requests.source_reservation_id; not critical: it asserts that an Order other than CONFIRMED shows no entitlement; by SPEC-170 section 4 it is an entitlement Test, but TST-TRC-002 asks a Critical Test to name its System Invariant, Security, Reliability or Audit rule and the specification body determines none for it (SPEC-070 section 51 lists INV-010-02 and INV-010-07 for PAY-BRW-001 to 003, whose minimum cases in SPEC-170 section 64 are double confirmation and confirmation atomicity, which this case does not assert), so it is not tracked as Critical; every other case upstream of PAY-BRW-* is not critical either (user decision S-1 B, PR-L1-2e-1a review); TC-API-003-201 carries INV-010-08",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [200],
+      "expected_domain_postconditions": [
+        "Each of the seven states answers 200 with the SPEC-110 section 31 outcome; a state other than CONFIRMED shows receipt null, entry_ticket_refs [], reservation_ref null and goods_item_refs [] even though an Entry Ticket, a Goods Order Item and a completed Payment Binding with a URL exist; a CONFIRMED Order shows the Receipt, the Ticket and the Goods Order Item",
+        "REVIEW_REQUIRED is a readable 200 with outcome REVIEW_REQUIRED; a Checkout return query (session_id, status) does not change the outcome, which comes from the stored state only (Q14(a)-A)",
+        "A Karaoke Order in each of the seven states (a CONFIRMED Reservation and a completed Binding exist for every one) answers 200 with the same outcome; slot shows the Slot's usage window in every state (it is a line field, not an entitlement); a state other than CONFIRMED shows receipt null and reservation_ref null; CONFIRMED shows the Receipt and the Reservation's reference"
+      ],
+      "expected_db_postconditions": ["No row of any table changes across the reads of each state"],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-API-008-001",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": ["TST-API-008", "EML-NTF-003", "API-ORD-003", "SEC-API-029", "TST-GEN-004", "OBS-DB-001", "OBS-DB-002", "OBS-DB-003"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ORD-003"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp with createOwnerOrderReadRepository on app_api_runtime over verified TLS (the column privileges of migrations 0013 and 0015 only), a stub Principal source and the in-memory rate limit; Event, Offerings, Goods, Business Profiles, Orders (Items, Allocations, Checkout Attempts), Entry Tickets, completed Payment Bindings and Notification Requests are written by the administrator connection (tests/harness/db/owner-order-fixtures.ts, synthetic rows only: receipt.example.test URLs, cs_test_ strings that do not exist, no Email address) and every result is read back on it; Karaoke Sales Configurations, Scopes, Slots, Order Items, Holds, Reservations and Karaoke Tickets are also written by the administrator connection (seedKaraokeOrder, setReservationState, seedKaraokeTicket in the same harness) and the runtime role reads them through the table-level SELECT of migrations 0004 and 0011, never karaoke_tickets or notification_requests.source_reservation_id; the notification statement is made to fail by a Pool wrapper that rejects the statement that reads notification_requests (tests/harness/db/owner-order-faults.ts), and really by an ACCESS EXCLUSIVE lock held by the administrator with a short statement_timeout",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": ["FP.DB.INSIDE_STATEMENT"],
+      "expected_http": [200, 404, 503],
+      "expected_domain_postconditions": [
+        "For each of the four Purposes (Entry, Goods, composite, Karaoke; the Karaoke combinations are in the next entry) the summary is: FAILED_RETRYABLE gives ATTENTION_REQUIRED, PENDING gives PENDING, SENT gives SENT, a CONFIRMED Order with only CANCELED requests or none gives ATTENTION_REQUIRED, an AWAITING_PAYMENT Order with none gives NONE, FAILED_RETRYABLE with SENT gives ATTENTION_REQUIRED, PENDING with SENT gives PENDING, CANCELED with SENT gives SENT, and rows of another Purpose's type (and another Order's rows) are ignored",
+        "Karaoke (own type KARAOKE_RESERVATION_CONFIRMED, rows naming both source_order_id and source_reservation_id; plan v6.3 K-3, K-4): with the Reservation CONFIRMED, SENT gives SENT, PENDING gives PENDING, FAILED_RETRYABLE gives ATTENTION_REQUIRED, no request or only CANCELED ones give ATTENTION_REQUIRED, and the priority rules are those of the other Purposes; with the Reservation CANCELED and every confirmation request CANCELED (a KARAOKE_RESERVATION_CANCELED request, PENDING or SENT, is not counted) the summary is NONE (a legitimate suppression, SPEC-120 sections 32.1 and 34.3); with the Reservation CANCELED and no confirmation request at all, or only a KARAOKE_RESERVATION_CANCELED one, it is ATTENTION_REQUIRED; with the Reservation CANCELED a SENT, PENDING or FAILED_RETRYABLE confirmation request is judged as usual; a Karaoke Order before payment with no request is NONE; Entry, Goods and Karaoke request types do not count for each other's Orders, and another Order's CANCELED Reservation is not looked at (an Entry Order with only CANCELED requests stays ATTENTION_REQUIRED, and a CONFIRMED Karaoke Order of the same owner whose only confirmation request is CANCELED stays ATTENTION_REQUIRED with its own reservation_ref even when the owner's other Karaoke Order has a CANCELED Reservation); in every one of these cases notification_summary is not null (the runtime role reads the Reservation State and the notification rows)",
+        "The summary is { status } only: no recipient, render_context, Provider field or request state is in the body",
+        "(i) When only the notification statement fails (no SQLSTATE, XX000, 42501, 57014, 08006, 40001, P0001) the answer is 200 with notification_summary null and every other field as without the fault; the fault fires once; every failure is observed exactly once with query_name owner_orders.read_notification_summary, result FAILED and a duration, and with no error message or SQL text (SPEC-160 sections 15, 17 and 23, OBS-DB-001 / 002; PR #142 review): a 57014 as reliability.timeout.occurred, no SQLSTATE or 08006 as db.availability.failed (TEMPORARY_FAILURE), 40001 as db.statement.completed at ERROR with TEMPORARY_FAILURE (not retried here; every failure of this statement is ERROR, as transaction() logs a failed attempt), and XX000, 42501 and P0001 as db.statement.completed at ERROR with failure_class null, error_code UNEXPECTED_INTERNAL_ERROR and the SQLSTATE; (ii) a real statement timeout on app.notification_requests alone gives the same 200 null with one 57014 observation and the same pool answers normally after the lock is gone; for a Karaoke Order the same partial failure (i) gives a 200 with notification_summary null while the KARAOKE line, slot and reservation_ref are as without the fault",
+        "The partial failure does not bypass the owner lookup (another Profile's Order is 404 and the notification statement is never sent) nor a failure of the Order itself (app.orders locked gives 503 DATABASE_TEMPORARY_FAILURE with no data, not a 200 with null)"
+      ],
+      "expected_db_postconditions": [
+        "The administrator's lock and the fault leave every table as it was"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": ["reliability.timeout.occurred", "db.availability.failed", "db.statement.completed"],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-008-201",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": ["TST-API-008", "EML-NTF-003"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ORD-003"],
+      "db_constraint_names": [],
+      "preconditions": "Static import of the application package; no I/O, clock or database",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "notificationSummaryOf({ purpose, confirmed, reservationCanceled, requests }) over the four Purposes and both values of reservationCanceled (and both values of confirmed and every subset of the four request states) follows: a FAILED_RETRYABLE gives ATTENTION_REQUIRED; a confirmed Order with no request left once CANCELED rows are removed gives ATTENTION_REQUIRED; PENDING; SENT; otherwise NONE; rows of a type other than the Purpose's own confirmation type are ignored (a FAILED_RETRYABLE one too)",
+        "for the three Purposes without a Reservation reservationCanceled changes nothing (96 combinations equal those with it false); for KARAOKE_PURCHASE (own type KARAOKE_RESERVATION_CONFIRMED; 64 combinations) the one exception to a confirmed Order with no request left once CANCELED rows are removed is a CANCELED Reservation with at least one CANCELED own-type row, which gives NONE (a legitimate suppression, SPEC-120 sections 32.1 and 34.3) while no own-type row at all, an active Reservation, or a live row beside a CANCELED one are judged as usual (K-4), and KARAOKE_RESERVATION_CANCELED rows are never counted; a Purpose outside the four and a request state outside the four are a RangeError; the input array is not changed; the answer is one of the four statuses and never an internal Notification State"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-REL-DB-009-007",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": ["REL-DB-009", "REL-DB-010", "API-ORD-003", "API-ORD-001", "TST-GEN-004", "OBS-DB-001", "OBS-DB-002", "OBS-DB-003"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ORD-003", "API-ORD-001"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp with createOwnerOrderReadRepository on app_api_runtime over verified TLS (the column privileges of migrations 0013 and 0015 only), a stub Principal source and the in-memory rate limit; Event, Offerings, Goods, Business Profiles, Orders (Items, Allocations, Checkout Attempts), Entry Tickets, completed Payment Bindings and Notification Requests are written by the administrator connection (tests/harness/db/owner-order-fixtures.ts, synthetic rows only: receipt.example.test URLs, cs_test_ strings that do not exist, no Email address) and every result is read back on it; PR-L1-2e-1b adds the list route (API-ORD-001, a synthetic list cursor key) and a proxy that fails only the list statement (the one with ORDER BY o.created_at DESC)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": ["FP.DB.BEFORE_TRANSACTION", "FP.DB.INSIDE_STATEMENT"],
+      "expected_http": [503, 500],
+      "expected_domain_postconditions": [
+        "(a) A Pool that cannot connect (a closed loopback port) answers 503 DATABASE_TEMPORARY_FAILURE (retryable, no data, Cache-Control no-store, private, max-age=0), never a 404 or a 200; (b) with app.orders held in ACCESS EXCLUSIVE MODE by the administrator and a short statement_timeout the Order statement is cancelled (57014): 503 DATABASE_TEMPORARY_FAILURE with no data, not a null-summary 200, with one reliability.timeout.occurred (query_name owner_orders.read_order); the same pool answers 200 after the lock is gone",
+        "(c) The Order statement alone fails (injected in front of the real pool) with no SQLSTATE, XX000, 42501, 57014, 08006, 40001 or P0001: a temporary failure (no SQLSTATE, 57014, 08006, 40001) is 503 DATABASE_TEMPORARY_FAILURE (retryable) and any other is 500 INTERNAL_ERROR, with no data, never a 404 or a 200; the notification statement is not sent; the failure is recorded once under query_name owner_orders.read_order through the production logger, as the notification statement's is (TC-API-008-001 (i)): 57014 as reliability.timeout.occurred, no SQLSTATE or 08xxx as db.availability.failed (TEMPORARY_FAILURE, ERROR), 40001 as db.statement.completed with TEMPORARY_FAILURE at ERROR, any other SQLSTATE as db.statement.completed with failure_class null and error_code UNEXPECTED_INTERNAL_ERROR at ERROR; each with result FAILED, is_retry false, attempt_number 1, the SQLSTATE when there is one and duration_ms, and no error message or SQL text (PR #142 review)",
+        "PR-L1-2e-1b (API-ORD-001): (a) a Pool that cannot connect answers the list, with and without a cursor, 503 DATABASE_TEMPORARY_FAILURE (retryable, no data, both protective headers), never a 200 with an empty list; (b) with app.orders held in ACCESS EXCLUSIVE MODE and a short statement_timeout the list statement is cancelled (57014): 503 with no data and one reliability.timeout.occurred (query_name owner_orders.list_orders, sqlstate 57014), and the same pool lists normally after the lock is gone",
+        "PR-L1-2e-1b (c): the list statement alone fails (injected in front of the real pool) with no SQLSTATE, XX000, 42501, 57014, 08006, 40001 or P0001: no SQLSTATE, 57014, 08006 and 40001 are 503 DATABASE_TEMPORARY_FAILURE (retryable) and the others 500 INTERNAL_ERROR, with no data and the fault fired once; the failure is recorded once under query_name owner_orders.list_orders with the same events, levels, failure_class and fields as the Order statement's, and no error message or SQL text"
+      ],
+      "expected_db_postconditions": ["No row of any table changes"],
+      "expected_provider_postconditions": [],
+      "expected_observability": ["reliability.timeout.occurred", "db.availability.failed", "db.statement.completed"],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-SEC-API-029-201",
+      "level": "Security",
+      "suite": "security",
+      "upstream_rule_ids": ["SEC-API-029", "SEC-WEB-009", "SEC-AUTH-013", "API-RLC-001", "API-ORD-003", "API-ORD-001"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ORD-003", "API-ORD-001"],
+      "db_constraint_names": [],
+      "preconditions": "createApp with a stub Principal source, a recording ownerOrders store, the in-memory rate limit, the drain switch and an allowed Host list; the base ROUTES and classifyRequest (detail and list, API-ORD-001 of PR-L1-2e-1b; the list also needs a synthetic listCursorKey)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": ["FP.DB.INSIDE_STATEMENT", "FP.RATELIMIT.STORE_UNAVAILABLE"],
+      "expected_http": [200, 400, 401, 403, 404, 429, 500, 503],
+      "expected_domain_postconditions": [
+        "Every response of API-ORD-003 and of API-ORD-001 (the list: 200 first page, with a cursor and empty; 400 for an unknown query, a limit out of range, a bad cursor and another Profile's cursor; 401, both 403s, the missing-store and missing-key 503, the database and timeout 503, the 500, the 429s, the drain 503, the Host mismatch 400 and the rate limit store 503) carries Cache-Control exactly no-store, private, max-age=0 and Pragma exactly no-cache, one line each: 200, 404 (missing and another Profile's), 400, 401 (no and bad token), both 403s, the missing-dependency, database, timeout and drain 503, the Host mismatch 400, the 500 (thrown and schema mismatch), the Stage 1 and Stage 2 429 and the rate limit store 503",
+        "Other Operations keep their values: the purchase eligibility Operation private, no-store with no Pragma; public reads, health, principal, profile and an unregistered path no-store with no Pragma",
+        "The base ROUTES registers GET /api/v1/self/orders/:order_ref once as API-ORD-003 and GET /api/v1/self/orders once as API-ORD-001, each in class self_read with no resource reference; classifyRequest gives a concrete path (any case) self_read and API-ORD-003 and the collection path self_read and API-ORD-001, for GET only; assertRouteRegistry accepts the registry and both templates are logged http_route values",
+        "The 200 body parses with the response schema, has exactly the ten schema keys, numbers only in line_no and quantity, no key named id or ending in _id, and no string that looks like a Stripe ID or an address; for a Karaoke body (plan v6.3) the same holds, the items' slot has exactly usage_start and usage_end (ENTRY and GOODS lines have slot null), the 200 carries both protective headers, and a Karaoke Order of another Profile is the same 404 with both headers and no usage_start, reservation_ref, KARAOKE or slot in the body",
+        "PR-L1-2e-1b (API-ORD-001): the 200 body of the list has the keys items and page (has_more, next_cursor), each item exactly the seven keys order_ref, purpose, state, outcome, created_at, total and items and each line exactly kind, name and quantity, numbers only in quantity, no key named id or ending in _id, and no string that looks like a Stripe ID or an address, with both protective headers"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
       "test_case_id": "TC-DB-TXN-005-006",
       "level": "DB",
       "suite": "db",
@@ -41838,7 +42378,7 @@
       "fault_points": [],
       "expected_http": null,
       "expected_domain_postconditions": [
-        "releaseRouteRegistry({ entryPurchase, cartPurchase }) adds POST /api/v1/self/purchases/cart (purchase_checkout, resource references offering_ref and goods_ref), which passes assertRouteRegistry; a mounted Cart makes GOODS an ordinary sale while KARAOKE stays SALES_STOPPED; the Cart path is a bounded log template"
+        "releaseRouteRegistry({ entryPurchase, cartPurchase }) adds POST /api/v1/self/purchases/cart (purchase_checkout, resource references offering_ref and goods_ref), which passes assertRouteRegistry; a mounted Cart makes GOODS an ordinary sale while KARAOKE stays SALES_STOPPED; the Cart path is a bounded log template; no Goods, Karaoke or Checkout Operation and no Order cancel Operation (API-ORD-002) is registered (API-ORD-001, the Order list, joined the base ROUTES in PR-L1-2e-1b because of UCR-110-019 and is no longer forbidden) (API-ORD-003 joined the base ROUTES in PR-L1-2e-1a because of UCR-110-019, and TC-SEC-API-029-201 asserts it)"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -42246,6 +42786,624 @@
       "critical": true
     },
     {
+      "test_case_id": "TC-OBS-GEN-002-001",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": ["OBS-GEN-002", "SPEC-160-8", "SPEC-160-9", "SPEC-160-15"],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "withLogCorrelation / currentLogCorrelation of packages/observability (an AsyncLocalStorage holding a provider), no database; synthetic UUIDs",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "Outside every context the correlation is empty; inside it is the provider's request_id, operation_id and operation_execution_id, also after await, and empty again afterwards",
+        "The provider is read when the correlation is asked for, so an operation decided later in the request is seen; a nested context replaces the outer one inside it; two concurrent contexts never see each other's IDs",
+        "Only the three IDs are kept; an operation_id without its execution (or the reverse) is dropped; a provider that throws gives an empty correlation"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-OBS-GEN-002-002",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "OBS-GEN-002",
+        "SPEC-160-8",
+        "SPEC-160-9",
+        "SPEC-160-15",
+        "SPEC-160-23"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "logDatabase / logDatabaseUncorrelated of packages/db/src/observability.ts with a recording logger, and createDatabase with a synthetic connection string whose pool never connects (the error event is emitted by the test); no database",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": ["logger_throws", "provider_throws"],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "logDatabase never throws, whether the correlation provider or the logger throws"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "Inside a context every database event gets request_id, operation_id and operation_execution_id; outside it is unchanged; a value the event sets itself wins",
+        "The uncorrelated path, and the idle pool error event of createDatabase (db.availability.failed), carry none of the three IDs even inside a context, because the socket may belong to an earlier request"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-OBS-GEN-002-003",
+      "level": "API",
+      "suite": "api",
+      "upstream_rule_ids": ["OBS-GEN-002", "SPEC-160-8", "SPEC-160-9", "SPEC-160-15"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-PUR-ENTRY-001"],
+      "db_constraint_names": [],
+      "preconditions": "createApp through purchaseStartRig (recording doubles, no database); the Entry purchase store double logs two database events through logDatabase (one before and one after an await) and answers created or unavailable; and a Hono rig of requestContextMiddleware without a classifier followed by createRateLimitStageOne (the in-memory rate limit), so the Operation is decided after the correlation context opens; synthetic data only",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [201, 503],
+      "expected_domain_postconditions": ["The response is 201 for created and 503 for unavailable"],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "Every database event has request_id equal to the response's X-Request-Id and request_id, operation_id (API-PUR-ENTRY-001) and operation_execution_id equal to http.request.completed, and is a valid log record",
+        "Two concurrent requests: each database event carries the IDs of its own request only",
+        "When the Operation is decided by rate limit Stage 1 after the context opened, the database event logged by the handler still carries the operation_id and operation_execution_id of http.request.completed (the context is read at log time)"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-OBS-GEN-002-004",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "OBS-GEN-002",
+        "SPEC-160-8",
+        "SPEC-160-9",
+        "SPEC-160-15",
+        "SPEC-160-23"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-PUR-ENTRY-001"],
+      "db_constraint_names": [],
+      "preconditions": "Real PostgreSQL 17 (TEST_DATABASE_URL, TEST_DATABASE_CA, own database per file); migrations applied; createApp with createEntryPurchaseRepository and createPurchaseEligibilityRepository on the app_api_runtime role over verified TLS whose pool logger is registered with observeDatabase(), a stub Principal source naming a real Profile row, the in-memory rate limit and a scripted Checkout port; synthetic data only",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [201],
+      "expected_domain_postconditions": ["The Entry purchase answers 201"],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "db.pool.acquire.completed and db.transaction.completed, and every other database event of the request, carry request_id equal to the response's X-Request-Id and the request_id, operation_id (API-PUR-ENTRY-001) and operation_execution_id of http.request.completed, and are valid log records"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-GEN-002-005",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "OBS-GEN-002",
+        "SPEC-160-8",
+        "SPEC-160-9",
+        "SPEC-160-15",
+        "SPEC-160-22",
+        "SPEC-160-23",
+        "OBS-DB-004"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-PUR-ENTRY-001"],
+      "db_constraint_names": [],
+      "preconditions": "As TC-OBS-GEN-002-004; the faults are triggers of the test database (entry-purchase-faults.ts): a 57014 on the Allocation INSERT, a 57014 raised at COMMIT by a deferred constraint trigger, and a 40001 on the first Allocation INSERT only; synthetic data only",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "FP.DB.INSIDE_STATEMENT",
+        "commit_sqlstate_57014",
+        "sqlstate_40001_once"
+      ],
+      "expected_http": [201, 503],
+      "expected_domain_postconditions": [
+        "A 57014 before COMMIT and a 57014 on COMMIT answer 503; the 40001 is retried by transaction() and answers 201"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "For the 57014 before COMMIT, reliability.timeout.occurred, and for the 57014 on COMMIT, reliability.timeout.occurred and reliability.unknown_result.opened, carry the request_id, operation_id and operation_execution_id of the 503's http.request.completed (and the response's X-Request-Id), as does every other database event of the request",
+        "For the 40001, the events of both attempts and db.transaction.retry_scheduled (attempt_number 2) keep the one operation_execution_id of http.request.completed; attempt_number tells the attempts apart"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-GEN-002-006",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": ["OBS-GEN-002", "SPEC-160-8", "SPEC-160-9", "SPEC-160-15"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-PUR-ENTRY-001"],
+      "db_constraint_names": [],
+      "preconditions": "As TC-OBS-GEN-002-004 with two Business Profiles purchasing the same Offering concurrently through two apps on the one observed pool; synthetic data only",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [201],
+      "expected_domain_postconditions": ["Both requests answer 201"],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "The database events split by request_id into exactly the two requests; each request's events carry its own request_id, operation_id and operation_execution_id equal to its http.request.completed"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-GEN-002-007",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "OBS-GEN-002",
+        "SPEC-160-8",
+        "SPEC-160-9",
+        "SPEC-160-15",
+        "SPEC-160-23"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Real PostgreSQL 17 as TC-OBS-GEN-002-004; transaction() is called directly, outside any HTTP request (the shape of a background worker or the seed); synthetic data only",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": ["The transaction commits"],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "db.pool.acquire.completed and db.transaction.completed carry none of request_id, operation_id and operation_execution_id (SPEC-160 section 8: a background worker's request_id is null)"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-SEC-PAY-017-001",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": ["SEC-PAY-017", "API-ORD-003", "DEV-API-003"],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Synthetic URL strings on reserved .test / .example names; no clock, network or database",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "receiptUrlHost returns the parsed (lower-cased) host of an absolute https URL with no userinfo and no port, a query or fragment allowed, and an explicit :443 accepted because the parser empties the default port (SPEC-140 v2.7.0 section 52 steps 1-5, UCR-180-008)",
+        "It returns undefined for a stored string with a control character (Cc), a white space (JavaScript \\s) or a backslash anywhere (checked before parsing), a relative or unparsable string, a scheme other than https:, a non-empty parsed username or password, and a port other than 443; an empty userinfo marker (https://@host) leaves both parsed values empty and is accepted (plan R-4)",
+        "The API-ORD-003 response schema accepts receipt.url only when receiptUrlHost accepts it"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-SEC-PAY-017-002",
+      "level": "API",
+      "suite": "api",
+      "upstream_rule_ids": ["SEC-PAY-017", "INF-PRV-004", "API-ORD-003", "SPEC-110-31"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ORD-003"],
+      "db_constraint_names": [],
+      "preconditions": "createApp with a stub Principal source, a recording ownerOrders store and the in-memory rate limit (tests/harness/api/owner-order-detail.ts); stripeReceiptAllowedHosts is [receipt.example.test] unless the case gives another set or omits it",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [200],
+      "expected_domain_postconditions": [
+        "A CONFIRMED Order whose stored Receipt URL has a host outside the set (another host, a subdomain, a prefix or suffix of an allowed host, the parent domain), userinfo, a port other than 443, a control character, a space or a backslash is a 200 with receipt null, the entitlements intact and the refused URL nowhere in the body",
+        "An explicit :443, an upper-case host and a query on an allowed host are shown as stored; with several hosts each is matched exactly; the empty set and a createApp without the dependency show no Receipt (INF-PRV-004, plan R-5)"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-INF-PRV-004-001",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": ["INF-PRV-004", "SEC-PAY-017"],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Synthetic env from tests/harness/config/api-env.ts; no network, database or Redis",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "STRIPE_RECEIPT_ALLOWED_HOSTS unset, empty or [] is the empty set and the API configuration is valid; a JSON array of canonical host names is read as given with duplicates merged into a frozen array (SPEC-180 v2.10.0 section 30.1); a canonical name that ends in a number but is not read as IPv4 by the URL parser (receipt.example.123, a.0x, a.b.c.d.1) is not an IP literal and is accepted"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-INF-PRV-004-002",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": ["INF-PRV-004", "INF-HLT-002", "SEC-ERR-005"],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Synthetic env from tests/harness/config/api-env.ts; no network, database or Redis",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "A value that is not JSON, not an array, or holds a non-string, an empty or non-canonical name (upper case, trailing dot, empty label), a scheme, port, path, query, fragment, userinfo, a wildcard, an IPv4 literal (any name the WHATWG URL parser reads as IPv4, including 127.1 and 0x7f.1), an IPv6 literal, localhost, *.localhost or *.local makes the API configuration invalid, with no fallback to a smaller set; the error message is exactly Invalid server configuration, the error has no cause, and a value of 8 characters or more is not in its stack",
+        "The Email Worker and the Reconciliation Worker do not read the variable: a valid or invalid value changes nothing and they carry no such setting (plan R-1)"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-INF-PRV-004-003",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": ["INF-PRV-004", "INF-HLT-002", "SEC-ERR-005"],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "bootstrap with @off-r39x/db stubbed (no database), the real createApp wrapped in a spy, a socket-less serve double and the in-memory rate limit store",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "bootstrap passes the parsed set (duplicates merged) to createApp as stripeReceiptAllowedHosts, and the empty set when the variable is unset or empty",
+        "An invalid value stops bootstrap with Invalid server configuration before the database, the app or the server is created, and the value is not in the error"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-PAY-010-001",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "OBS-PAY-010",
+        "SPEC-160-25",
+        "SPEC-160-17",
+        "SPEC-160-22",
+        "SPEC-150-9",
+        "OBS-LOG-002",
+        "OBS-PAY-002",
+        "TST-OBS-001",
+        "SPEC-160-59-74"
+      ],
+      "system_invariant_ids": [
+        "INV-010-10"
+      ],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "createStripeLookup with a transport double (vi.fn returning a synthetic Response, a rejection, or a promise that never settles under fake timers) and a recording logger that goes through the real createLogger (tests/harness/providers/stripe-log-rig.ts), which also refuses a fail-closed event without control_category or operation_id; synthetic cs_/re_ identifiers and sk_test_synthetic only",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "status_404",
+        "status_401",
+        "status_403",
+        "status_429",
+        "status_503",
+        "status_408",
+        "status_409",
+        "connection_error",
+        "invalid_json_body",
+        "deadline",
+        "late_success",
+        "late_failure",
+        "late_rejection",
+        "invalid_shape",
+        "sdk_timeout_before_deadline",
+        "sdk_timeout_at_deadline",
+        "unexpected_exception"
+      ],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "A non-Stripe, non-deadline exception inside request() returns TEMPORARY_FAILURE and writes one provider_call with level ERROR, result FAILED, failure_class null and error_code UNEXPECTED_INTERNAL_ERROR, no reliability.timeout.occurred, and no transport call",
+        "An SDK timeout (transport error code ETIMEDOUT) returns TEMPORARY_FAILURE and writes one WARN/FAILED/TEMPORARY_FAILURE provider_call with STRIPE_TIMEOUT; it is followed by one reliability.timeout.occurred with the same duration_ms only when it settles at or after the 10 second deadline (SPEC-150 section 9), not before it",
+        "A 200 whose body is not JSON is STRIPE_INVALID_RESPONSE (TEMPORARY_FAILURE), not STRIPE_CONNECTION_ERROR",
+        "A 503 or a 404 that settles after the deadline keeps STRIPE_SERVER_ERROR / TEMPORARY_FAILURE or STRIPE_REQUEST_REJECTED / BLOCKED and still adds one reliability.timeout.occurred",
+        "checkout(id) returns the same kind as before for every case and writes exactly one payment.checkout.provider_call per Stripe call: INFO/SUCCESS/SUCCESS on success; WARN/FAILED with failure_class TEMPORARY_FAILURE and STRIPE_INVALID_RESPONSE, STRIPE_RATE_LIMITED, STRIPE_SERVER_ERROR, STRIPE_REQUEST_TIMEOUT, STRIPE_IDEMPOTENCY_IN_USE, STRIPE_CONNECTION_ERROR or STRIPE_TIMEOUT; WARN/FAILED with PERMANENT_FAILURE and STRIPE_REQUEST_REJECTED or STRIPE_AUTHENTICATION_FAILED",
+        "The record carries provider STRIPE, is_retry false and an integer duration_ms and none of error_code on success, control_category, target_type, target_ref, provider_object_ref, business_cause_ref, attempt_number",
+        "Only an exceeded 10 second deadline (our timer, a late success, a late failure or an SDK timeout at the deadline) adds one reliability.timeout.occurred after the provider_call; no other case does, whatever its error_code (SPEC-160 section 22)",
+        "An identifier that is not a Checkout Session id returns BLOCKED, calls neither the transport nor the logger",
+        "No security.fail_closed.triggered is written; no record holds the API key, the provider message or the transport error text"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [
+        "The transport is called exactly once per lookup and never for an identifier of the wrong shape; no retry"
+      ],
+      "expected_observability": [
+        "payment.checkout.provider_call",
+        "reliability.timeout.occurred"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-PAY-010-002",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "OBS-PAY-010",
+        "SPEC-160-25",
+        "SPEC-160-17",
+        "SPEC-150-9",
+        "SPEC-160-22",
+        "SPEC-160-59-74"
+      ],
+      "system_invariant_ids": [
+        "INV-010-10"
+      ],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "createStripeLookup with a transport double (vi.fn returning a synthetic Response, a rejection, or a promise that never settles under fake timers) and a recording logger that goes through the real createLogger (tests/harness/providers/stripe-log-rig.ts), which also refuses a fail-closed event without control_category or operation_id; synthetic cs_/re_ identifiers and sk_test_synthetic only",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "status_404",
+        "status_401",
+        "status_403",
+        "status_429",
+        "status_503",
+        "status_408",
+        "status_409",
+        "connection_error",
+        "invalid_json_body",
+        "deadline",
+        "late_success",
+        "late_failure",
+        "late_rejection",
+        "invalid_shape",
+        "sdk_timeout_before_deadline",
+        "sdk_timeout_at_deadline",
+        "unexpected_exception"
+      ],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "refund(id) also covers the SDK timeout (before and at the deadline), the body that is not JSON, the late failures and the unexpected exception cases of TC-OBS-PAY-010-001 with the same values",
+        "refund(id) writes exactly one refund.provider_call per Stripe call with the values of TC-OBS-PAY-010-001 (shape cases: another id, an unknown status) and returns the same kind as before",
+        "An identifier that is not a Refund id returns BLOCKED, calls neither the transport nor the logger",
+        "A Checkout Session lookup and a Refund lookup never use each other's event name"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [
+        "The transport is called exactly once per lookup and never for an identifier of the wrong shape; no retry"
+      ],
+      "expected_observability": [
+        "refund.provider_call",
+        "reliability.timeout.occurred"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-PAY-010-003",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "OBS-PAY-010",
+        "OBS-GEN-002",
+        "SPEC-160-9.1",
+        "SPEC-160-9.2",
+        "SPEC-160-15",
+        "SPEC-160-59-74"
+      ],
+      "system_invariant_ids": [
+        "INV-010-10"
+      ],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "createStripeLookup with a transport double (vi.fn returning a synthetic Response, a rejection, or a promise that never settles under fake timers) and a recording logger that goes through the real createLogger (tests/harness/providers/stripe-log-rig.ts), which also refuses a fail-closed event without control_category or operation_id; synthetic cs_/re_ identifiers and sk_test_synthetic only",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "status_503",
+        "deadline"
+      ],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "Inside a reconciliation item correlation the records (and the timeout event) carry its operation_id and operation_execution_id and no request_id",
+        "Inside an HTTP request correlation all three IDs are written",
+        "Outside every correlation, and when the correlation provider throws, the record is still written without the three IDs and the lookup answer is unchanged",
+        "Every record passes the real log schema (no required-field violation)"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [
+        "The transport is called exactly once per lookup and never for an identifier of the wrong shape; no retry"
+      ],
+      "expected_observability": [
+        "payment.checkout.provider_call",
+        "refund.provider_call",
+        "reliability.timeout.occurred"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-PAY-010-004",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "OBS-GEN-003",
+        "OBS-PAY-010",
+        "SPEC-160-59-62",
+        "SPEC-160-59-74"
+      ],
+      "system_invariant_ids": [
+        "INV-010-10"
+      ],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "createStripeLookup with a transport double (vi.fn returning a synthetic Response, a rejection, or a promise that never settles under fake timers) and a recording logger that goes through the real createLogger (tests/harness/providers/stripe-log-rig.ts), which also refuses a fail-closed event without control_category or operation_id; synthetic cs_/re_ identifiers and sk_test_synthetic only",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "status_404",
+        "status_503",
+        "deadline",
+        "invalid_shape",
+        "log_failure"
+      ],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "With a logger that throws after validation and with a logger that always throws Invalid log record, checkout and refund resolve to exactly the answer they give without a logger (success, invalid shape, 404, 503, deadline) and never reject",
+        "The transport call count equals the count without a logger"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [
+        "The transport is called exactly once per lookup and never for an identifier of the wrong shape; no retry"
+      ],
+      "expected_observability": [
+        "payment.checkout.provider_call",
+        "refund.provider_call"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-SEC-010-008",
+      "level": "Security",
+      "suite": "security",
+      "upstream_rule_ids": [
+        "OBS-SEC-010",
+        "OBS-SEC-011",
+        "OBS-SEC-012",
+        "OBS-WHK-001",
+        "OBS-PAY-002",
+        "SPEC-160-22.2",
+        "SPEC-160-17",
+        "SEC-PAY-005",
+        "SEC-PAY-006",
+        "SEC-PAY-007",
+        "SEC-PAY-012",
+        "TST-OBS-001",
+        "SPEC-160-59-73"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [
+        "API-WHK-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "createStripeWebhookVerifier(sk_test_synthetic, whsec_synthetic, test) with a recording logger that goes through the real createLogger and refuses a fail-closed event without control_category or operation_id; signatures computed with HMAC-SHA256 over a synthetic raw body; refusals are called inside withLogCorrelation with API-WHK-001 and a synthetic execution",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "A signature of another secret, a malformed header, a header without v1, a missing signature and a signature older than the 300 second tolerance each return null and write exactly one security.fail_closed.triggered with control_category webhook_signature, the calling operation_id, operation_execution_id and request_id, WARN, REJECTED, SECURITY_FAILURE, WEBHOOK_SIGNATURE_INVALID, provider STRIPE and is_retry false",
+        "A correctly signed event of the other livemode returns null and writes ERROR, REJECTED, SECURITY_FAILURE, STRIPE_MODE_MISMATCH with the same correlation; 25 repetitions write 25 records (no aggregation)",
+        "A verified event returns the same object as before and writes nothing",
+        "No record carries provider_event_ref, actor_ref or target_ref; no record holds the signature, either secret, the raw body, the event id or the event type"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "security.fail_closed.triggered"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-SEC-010-009",
+      "level": "Security",
+      "suite": "security",
+      "upstream_rule_ids": [
+        "OBS-GEN-003",
+        "OBS-SEC-011",
+        "OBS-GEN-002",
+        "SEC-PAY-005",
+        "SEC-PAY-006",
+        "SEC-PAY-007",
+        "SPEC-160-59-62",
+        "SPEC-160-59-73"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [
+        "API-WHK-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "createStripeWebhookVerifier(sk_test_synthetic, whsec_synthetic, test) with a recording logger that goes through the real createLogger and refuses a fail-closed event without control_category or operation_id; signatures computed with HMAC-SHA256 over a synthetic raw body; refusals are called inside withLogCorrelation with API-WHK-001 and a synthetic execution",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "Outside every correlation, and with a request_id but no operation, every refusal returns null and the logger is not called",
+        "With a logger that throws after validation and with a logger that always throws Invalid log record, every refusal returns null and a verified event returns the same object, and verify never throws",
+        "No fail-closed event without control_category or operation_id reaches a logger in any of these cases",
+        "The verdict of every input equals the verdict of a verifier without a logger"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "security.fail_closed.triggered"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
       "test_case_id": "TC-OBS-SEC-013-001",
       "level": "Unit",
       "suite": "unit",
@@ -42353,7 +43511,7 @@
       "expected_domain_postconditions": [
         "A rate limit store that cannot be reached records one security.fail_closed.triggered with rate_limit, READINESS.SECURITY_CONFIGURATION and READINESS_RATE_LIMIT_STORE per evaluation; a missing Neon Auth configuration records one security_configuration READINESS_NEON_AUTH_CONFIGURATION; an exception of the database check records one health.readiness.failed UNEXPECTED_INTERNAL_ERROR; none carries an execution id",
         "All items passing records nothing; two evaluations of a failing item record two events; two failing items of one evaluation record one event each; a failure that the database check returns is not recorded a second time by the API",
-        "The readiness verdict is unchanged, also when the log sink throws; no message, connection target, Secret or setting name reaches a log"
+        "The readiness verdict is unchanged, also when the logger throws on every readiness record (the record builder is replaced at the module boundary with a schema-violating record, so the real logger refuses it with Invalid log record on the emit path): probeNow resolves, isReady stays false, and becomes true once the failure is removed; no message, connection target, Secret or setting name reaches a log"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -42430,21 +43588,11 @@
       ],
       "api_operation_ids": [],
       "db_constraint_names": [],
-      "preconditions": "Independent real PG17 database (one isolated database per file) with the migrations, the baseline roles and the synthetic Directory installed; a single-connection pool with TimeZone UTC and the real log schema (createLogger) as the pool's observer; every fault is a reversible statement inside a transaction of that connection; synthetic data only",
+      "preconditions": "Independent real PG17 database (one isolated database per file) with the migrations, the baseline roles and the synthetic Directory installed; a single-connection pool with TimeZone UTC and the real log schema (createLogger) as the pool's observer; every fault is a reversible statement inside a transaction of that connection (no SPEC-170 section 20 Fault Point fits a catalog change; the injected conditions are: directory mapping unconfirmed, release migration hash missing, TimeZone not UTC, runtime role CREATE on schema, Directory PUBLIC grant, deployment marker mismatch or invalid, connection budget exceeded, database unavailable); synthetic data only",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
-      "fault_points": [
-        "directory_mapping_unconfirmed",
-        "release_migration_hash_missing",
-        "timezone_not_utc",
-        "runtime_role_create_on_schema",
-        "directory_public_grant",
-        "deployment_marker_mismatch",
-        "deployment_marker_invalid",
-        "connection_budget_exceeded",
-        "database_unavailable"
-      ],
+      "fault_points": [],
       "expected_http": null,
       "expected_domain_postconditions": [
         "A database that meets every item is Ready and records no readiness event"

@@ -110,6 +110,11 @@ export type {
   CheckoutActivator,
 } from "./checkout-activation.ts";
 export {
+  notificationSummaryOf,
+  type OrderNotificationSummaryStatus,
+  type SummarizablePurpose,
+} from "./order-notification-summary.ts";
+export {
   derivePurchaseCauseKey,
   PURCHASE_CAUSE_NAMESPACE,
   type PurchaseCauseItem,
