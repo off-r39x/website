@@ -2,22 +2,57 @@ import type { PaymentLookup, PaymentWebhookVerifier } from "@off-r39x/applicatio
 import { DeadlineError, TIMEOUTS, withDeadline } from "@off-r39x/reliability";
 import Stripe from "stripe";
 import { client, type Logger } from "./client";
+import { logCorrelated } from "./log";
 
-function lookupFailure(error: unknown, logger?: Logger): { kind: "BLOCKED" | "TEMPORARY_FAILURE" } {
-  const status = error instanceof Stripe.errors.StripeError ? error.statusCode : undefined;
-  const kind =
-    status && status >= 400 && status < 500 && ![408, 409, 429].includes(status)
-      ? "BLOCKED"
-      : "TEMPORARY_FAILURE";
-  logger?.log({
-    event_name: "security.fail_closed.triggered",
-    level: "WARN",
-    result: "FAILED",
-    is_retry: false,
-    provider: "STRIPE",
-    failure_class: kind === "BLOCKED" ? "PERMANENT_FAILURE" : "TEMPORARY_FAILURE",
-  });
-  return { kind };
+type LookupKind = "BLOCKED" | "TEMPORARY_FAILURE";
+interface LookupFailure {
+  readonly kind: LookupKind;
+  readonly failureClass: "PERMANENT_FAILURE" | "TEMPORARY_FAILURE" | null;
+  readonly errorCode: string;
+  readonly level: "WARN" | "ERROR";
+}
+const temporary = (errorCode: string): LookupFailure => ({
+  kind: "TEMPORARY_FAILURE",
+  failureClass: "TEMPORARY_FAILURE",
+  errorCode,
+  level: "WARN",
+});
+const blocked = (errorCode: string): LookupFailure => ({
+  kind: "BLOCKED",
+  failureClass: "PERMANENT_FAILURE",
+  errorCode,
+  level: "WARN",
+});
+/** SPEC-150 classes for a read-only lookup (section 8, 9); error_code names are the bounded set of the create path. */
+function classifyLookupError(error: unknown): LookupFailure {
+  if (error instanceof DeadlineError) return temporary("STRIPE_TIMEOUT");
+  if (!(error instanceof Stripe.errors.StripeError))
+    return {
+      kind: "TEMPORARY_FAILURE",
+      failureClass: null,
+      errorCode: "UNEXPECTED_INTERNAL_ERROR",
+      level: "ERROR",
+    };
+  const status = error.statusCode;
+  if (status === undefined) {
+    // Without a status only a StripeConnectionError is a transport failure; any other (a received body that is not
+    // JSON) is an invalid response.
+    if (error.type !== "StripeConnectionError") return temporary("STRIPE_INVALID_RESPONSE");
+    const detail = (error as { detail?: unknown }).detail;
+    return temporary(
+      (detail as { code?: unknown })?.code === "ETIMEDOUT"
+        ? "STRIPE_TIMEOUT"
+        : "STRIPE_CONNECTION_ERROR",
+    );
+  }
+  if (status === 408) return temporary("STRIPE_REQUEST_TIMEOUT");
+  if (status === 409) return temporary("STRIPE_IDEMPOTENCY_IN_USE");
+  if (status === 429) return temporary("STRIPE_RATE_LIMITED");
+  if (status >= 400 && status < 500)
+    return blocked(
+      status === 401 || status === 403 ? "STRIPE_AUTHENTICATION_FAILED" : "STRIPE_REQUEST_REJECTED",
+    );
+  return temporary(status >= 500 ? "STRIPE_SERVER_ERROR" : "STRIPE_INVALID_RESPONSE");
 }
 export function createStripeLookup(
   secret: string,
@@ -40,42 +75,95 @@ export function createStripeLookup(
       return value;
     }, TIMEOUTS.stripeMs);
   };
+  /** One provider_call record per Stripe call, success included; a lookup is never a Security Control (OBS-PAY-010). */
+  const lookup = async <T, R extends { readonly kind: string }>(
+    eventName: "payment.checkout.provider_call" | "refund.provider_call",
+    operation: (sdk: Stripe) => Promise<T>,
+    accept: (value: T) => boolean,
+    found: (value: T) => R,
+  ): Promise<R | { readonly kind: LookupKind }> => {
+    const started = performance.now();
+    const duration = () => {
+      const elapsed = Math.round(performance.now() - started);
+      return Number.isFinite(elapsed) ? Math.max(0, elapsed) : 0;
+    };
+    const common = { provider: "STRIPE", is_retry: false } as const;
+    let failure: LookupFailure;
+    let late: boolean;
+    try {
+      const value = await request(operation);
+      if (accept(value)) {
+        logCorrelated(logger, {
+          ...common,
+          event_name: eventName,
+          level: "INFO",
+          result: "SUCCESS",
+          failure_class: "SUCCESS",
+          duration_ms: duration(),
+        });
+        return found(value);
+      }
+      failure = temporary("STRIPE_INVALID_RESPONSE");
+      late = false;
+    } catch (error) {
+      failure = classifyLookupError(error);
+      // Only the 10 second system deadline is a deadline: our timer, or the monotonic clock when a failure settles
+      // before that timer (it keeps its class). An earlier ETIMEDOUT stays a temporary failure.
+      late = error instanceof DeadlineError || performance.now() - started >= TIMEOUTS.stripeMs;
+    }
+    const duration_ms = duration();
+    logCorrelated(logger, {
+      ...common,
+      event_name: eventName,
+      level: failure.level,
+      result: "FAILED",
+      failure_class: failure.failureClass,
+      error_code: failure.errorCode,
+      duration_ms,
+    });
+    // A system-side deadline overrun is also a reliability.timeout.occurred record (SPEC-160 section 22), judged by the
+    // deadline alone, never by the error_code.
+    if (late)
+      logCorrelated(logger, {
+        ...common,
+        event_name: "reliability.timeout.occurred",
+        level: "WARN",
+        result: "FAILED",
+        failure_class: "TEMPORARY_FAILURE",
+        duration_ms,
+      });
+    return { kind: failure.kind };
+  };
   return {
     async checkout(id) {
       if (!/^cs_[A-Za-z0-9_]+$/.test(id)) return { kind: "BLOCKED" };
-      try {
-        const value = await request((sdk) => sdk.checkout.sessions.retrieve(id));
-        if (
-          value.id !== id ||
-          ![null, "open", "complete", "expired"].includes(value.status) ||
-          !["paid", "unpaid", "no_payment_required"].includes(value.payment_status)
-        )
-          return lookupFailure(undefined, logger);
-        return {
+      return lookup(
+        "payment.checkout.provider_call",
+        (sdk) => sdk.checkout.sessions.retrieve(id),
+        (value) =>
+          value.id === id &&
+          [null, "open", "complete", "expired"].includes(value.status) &&
+          ["paid", "unpaid", "no_payment_required"].includes(value.payment_status),
+        (value) => ({
           kind: "FOUND",
           id: value.id,
           status: value.status,
           paymentStatus: value.payment_status,
-        };
-      } catch (error) {
-        return lookupFailure(error, logger);
-      }
+        }),
+      );
     },
     async refund(id) {
       if (!/^re_[A-Za-z0-9_]+$/.test(id)) return { kind: "BLOCKED" };
-      try {
-        const value = await request((sdk) => sdk.refunds.retrieve(id));
-        if (
-          value.id !== id ||
-          ![null, "pending", "requires_action", "succeeded", "failed", "canceled"].includes(
+      return lookup(
+        "refund.provider_call",
+        (sdk) => sdk.refunds.retrieve(id),
+        (value) =>
+          value.id === id &&
+          [null, "pending", "requires_action", "succeeded", "failed", "canceled"].includes(
             value.status ?? null,
-          )
-        )
-          return lookupFailure(undefined, logger);
-        return { kind: "FOUND", id: value.id, status: value.status ?? null };
-      } catch (error) {
-        return lookupFailure(error, logger);
-      }
+          ),
+        (value) => ({ kind: "FOUND", id: value.id, status: value.status ?? null }),
+      );
     },
   };
 }
@@ -88,12 +176,53 @@ export function createStripeWebhookVerifier(
 ): PaymentWebhookVerifier {
   if (expectedMode !== "live" && expectedMode !== "test") throw new Error("Invalid webhook mode");
   const sdk = client(secret);
+  /** SPEC-160 section 22.2 (webhook_signature): the Operation comes from the calling correlation (OBS-SEC-011). */
+  const reject = (level: "WARN" | "ERROR", errorCode: string): null => {
+    logCorrelated(
+      logger,
+      {
+        event_name: "security.fail_closed.triggered",
+        control_category: "webhook_signature",
+        level,
+        result: "REJECTED",
+        is_retry: false,
+        provider: "STRIPE",
+        failure_class: "SECURITY_FAILURE",
+        error_code: errorCode,
+      },
+      { requireOperation: true },
+    );
+    return null;
+  };
+  const invalidSignature = () => reject("WARN", "WEBHOOK_SIGNATURE_INVALID");
   return {
     verify(rawBody, signature) {
       try {
-        if (!(rawBody instanceof Uint8Array) || typeof signature !== "string")
-          throw new Error("Raw webhook bytes required");
-        const event = sdk.webhooks.constructEvent(Buffer.from(rawBody), signature, webhookSecret);
+        // Inputs outside the specified values are refused without a record (the specification gives them none).
+        if (!(rawBody instanceof Uint8Array)) return null;
+        if (typeof signature !== "string") return invalidSignature();
+        const verifier = sdk.webhooks.signature;
+        if (!verifier) return null;
+        // Everything the signature check throws is a signature refusal: a malformed v1 value makes the SDK's
+        // comparison throw a plain Error rather than StripeSignatureVerificationError.
+        try {
+          verifier.verifyHeader(
+            Buffer.from(rawBody),
+            signature,
+            webhookSecret,
+            sdk.webhooks.DEFAULT_TOLERANCE,
+          );
+        } catch {
+          return invalidSignature();
+        }
+        // Parsed once, after the signature, as constructEvent does; a body that is not JSON gets no record yet.
+        let event: Stripe.Event;
+        try {
+          event = JSON.parse(new TextDecoder("utf-8").decode(rawBody)) as Stripe.Event;
+        } catch {
+          return null;
+        }
+        if (!event || typeof event !== "object") return null;
         if (
           !/^evt_[A-Za-z0-9_]+$/.test(event.id) ||
           event.object !== "event" ||
@@ -102,23 +231,17 @@ export function createStripeWebhookVerifier(
           !Number.isSafeInteger(event.created) ||
           event.created < 0 ||
           typeof event.livemode !== "boolean" ||
-          event.livemode !== (expectedMode === "live") ||
           !event.data ||
           !event.data.object ||
           typeof event.data.object !== "object" ||
           Array.isArray(event.data.object)
         )
-          throw new Error("Invalid verified event");
+          return null;
+        // A configuration mismatch after a valid signature is never aggregated (OBS-SEC-012, OBS-WHK-004).
+        if (event.livemode !== (expectedMode === "live"))
+          return reject("ERROR", "STRIPE_MODE_MISMATCH");
         return { id: event.id, type: event.type, created: event.created, livemode: event.livemode };
       } catch {
-        logger?.log({
-          event_name: "security.fail_closed.triggered",
-          level: "WARN",
-          result: "REJECTED",
-          is_retry: false,
-          provider: "STRIPE",
-          failure_class: "SECURITY_FAILURE",
-        });
         return null;
       }
     },

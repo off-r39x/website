@@ -1,7 +1,7 @@
 import { performance } from "node:perf_hooks";
 import { currentLogCorrelation, type LogEvent } from "@off-r39x/observability";
 import type { Pool } from "pg";
-import { classifyDatabaseError } from "./errors.ts";
+import { classifyDatabaseError, isSqlstate, sqlState } from "./errors.ts";
 
 export type DatabaseLogger = { log(event: LogEvent): void };
 /**
@@ -66,5 +66,68 @@ export function logDirectQueryTimeout(
     query_name: observation.queryName,
     sqlstate: "57014",
     duration_ms: Math.floor(performance.now() - observation.startedAt),
+  });
+}
+
+/**
+ * Internal (not exported from the package index). A single read sent straight to the pool, outside transaction(), whose
+ * failure nothing else records: one the repository absorbs into a partial answer instead of throwing (SPEC-110 sections
+ * 31 and 50: the Order detail's notification summary is null, and the 200 is no failure at the HTTP boundary), or one
+ * answered 503 / 500, where the HTTP boundary keeps only the status (the Order detail's Order statement). Each one
+ * is recorded exactly once, as `transaction()` records a failed attempt (SPEC-160 sections 15, 17 and 23,
+ * OBS-DB-001 / 002): a statement timeout as `logDirectQueryTimeout` does; an unreachable database (a typed
+ * `DatabaseUnavailableError`, see `typeDirectQueryFailure`, or an unavailable-class SQLSTATE) as
+ * `db.availability.failed`; a retryable SQLSTATE or the deadline as a `db.statement.completed` with
+ * `TEMPORARY_FAILURE`; any other error as a `db.statement.completed` that is not classified (`failure_class` null,
+ * `error_code` `UNEXPECTED_INTERNAL_ERROR`). Every one is at ERROR: the read is not retried, so a temporary failure is
+ * final, and `transaction()` logs a failed attempt (40001 included) at ERROR too (SPEC-160 section 17 does not cover a
+ * single read that is not retried; decided 2026-12-07). `error` is the typed driver error, or the
+ * repository's own Error for an answer of an unexpected shape. Only the source-controlled `queryName`, a SQLSTATE and the
+ * duration are logged; never the error message, its detail or the SQL text.
+ */
+export function logDirectQueryFailure(
+  pool: Pool,
+  error: unknown,
+  observation: { queryName: string; startedAt: number },
+): void {
+  const { kind } = classifyDatabaseError(error);
+  if (kind === "statement_timeout") {
+    logDirectQueryTimeout(pool, error, observation);
+    return;
+  }
+  const code = sqlState(error);
+  const common = {
+    result: "FAILED",
+    is_retry: false,
+    attempt_number: 1,
+    query_name: observation.queryName,
+    ...(isSqlstate(code) ? { sqlstate: code } : {}),
+    duration_ms: Math.floor(performance.now() - observation.startedAt),
+  } as const;
+  const logger = databaseLogger(pool);
+  if (kind === "unavailable") {
+    logDatabase(logger, {
+      event_name: "db.availability.failed",
+      level: "ERROR",
+      failure_class: "TEMPORARY_FAILURE",
+      ...common,
+    });
+    return;
+  }
+  if (kind === "retryable" || kind === "deadline") {
+    logDatabase(logger, {
+      event_name: "db.statement.completed",
+      level: "ERROR",
+      failure_class: "TEMPORARY_FAILURE",
+      ...common,
+    });
+    return;
+  }
+  logDatabase(logger, {
+    event_name: "db.statement.completed",
+    level: "ERROR",
+    failure_class: null,
+    error_code: "UNEXPECTED_INTERNAL_ERROR",
+    ...common,
   });
 }

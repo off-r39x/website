@@ -36,6 +36,20 @@
 // by the same `purchaseStart` dependency, so the http_route list (TC-TST-OBS-001-001) takes 31 templates and the mounted
 // route list of an app with the dependency (TC-DEV-API-002-002) gains the four entries of the Cart route. These
 // expectations changed by the specification (a new Operation), not by the implementation.
+// Revised for PR-L1-2e-1a (API-ORD-003, SPEC-110 §31, UCR-110-019): GET /api/v1/self/orders/:order_ref is a new route of
+// the base registry (a guard and a handler entry, mounted after the purchase eligibility route; no query validator,
+// because the Operation reads no query), so the http_route list (TC-TST-OBS-001-001) takes 32 templates and the mounted
+// route list (TC-DEV-API-002-002) gains the two entries. These expectations changed by the specification (a new
+// Operation), not by the implementation; every other recorded value is untouched.
+// Revised for PR-L1-2e-1b (API-ORD-001, SPEC-110 §31, UCR-110-019): GET /api/v1/self/orders is the first list route of the
+// base registry (mounted after the order detail in the same builder: a guard, a query validator and a handler entry), so
+// `/api/v1/self/orders` is no longer a path without an Operation (TC-SEC-API-022-001), the http_route list
+// (TC-TST-OBS-001-001) takes 33 templates and the mounted route list (TC-DEV-API-002-002) gains the three entries. The rig
+// gives the app its list cursor key. These expectations changed by the specification (a new Operation), not by the
+// implementation; every other recorded value is untouched.
+// PR #151 review: SPEC-110 section 21, an unmatched path is 404 whatever the Origin; SPEC-140 section 29.2 applies to
+// state-changing requests only. So a POST to the webhook path (no Operation) with no Origin is 404 (TC-SEC-API-022-001),
+// not 403; a different Origin is still 403. This expectation changed by the specification, not by the implementation.
 import { describe, expect, expectTypeOf, it } from "vitest";
 import {
   type ApiEnvironment,
@@ -50,12 +64,19 @@ import { createAuthProxy } from "../../apps/api/src/api/auth-proxy.ts";
 import { AuthFailure } from "../../packages/auth/src/index.ts";
 import { createLogger } from "../../packages/observability/src/index.ts";
 import {
+  createRecordingOwnerOrderStore,
+  ORDER_REF,
+  orderPath,
+  storedConfirmed,
+} from "../harness/api/owner-order-detail.ts";
+import {
   createRecordingPublicContentStore,
   DEFAULT_SPONSOR_IMAGE_ORIGINS,
 } from "../harness/api/public-read.ts";
 import { createRecordingPurchaseEligibilityStore } from "../harness/api/purchase-eligibility.ts";
 import { syntheticPurchaseStart } from "../harness/api/purchase-start-rig.ts";
 import { createRecordingProfileStore } from "../harness/api/self-profile.ts";
+import { syntheticCursorKey } from "../harness/pagination.ts";
 import { createTestRateLimit, peer, type TestRateLimit } from "../harness/rate-limit/api.ts";
 
 const WEB = "https://web.example.test";
@@ -161,6 +182,10 @@ function rig(options: RigOptions = {}): Rig {
     publicContent: createRecordingPublicContentStore(),
     // PR-L1-2b: API-PUR-ELG-001 (a recording stub; no database).
     ...{ purchaseEligibility: createRecordingPurchaseEligibilityStore() },
+    // PR-L1-2e-1a: API-ORD-003 (a recording stub of the owner Order read; no database). Spread, so that the file compiles before AppDependencies has it.
+    ...{ ownerOrders: createRecordingOwnerOrderStore([storedConfirmed(PROFILE_REF)]) },
+    // PR-L1-2e-1b: API-ORD-001 signs its cursor with the app's list cursor key (INF-SEC-007). Spread, so that the file compiles before the type is read.
+    ...{ listCursorKey: syntheticCursorKey(13, 1) },
     // PR-L1-2d: API-PUR-ENTRY-001 (recording doubles; no database). Spread, so that the file compiles before AppDependencies has it.
     ...(options.purchaseStart ? { purchaseStart: syntheticPurchaseStart() } : {}),
     sponsorImageOrigins: DEFAULT_SPONSOR_IMAGE_ORIGINS,
@@ -525,7 +550,6 @@ describe("TC-SEC-API-022-001 unknown paths and namespace roots (SEC-API-022, SPE
     "/api/v1/public/",
     "/api/v1/public/events",
     "/api/v1/self",
-    "/api/v1/self/orders",
     "/api/v1/staff",
     "/api/v1/staff/checkins",
     "/api/v1/admin",
@@ -566,9 +590,23 @@ describe("TC-SEC-API-022-001 unknown paths and namespace roots (SEC-API-022, SPE
     });
   }
 
-  it("a POST to the webhook path is refused by the Origin check first (403) and is a 404 with the Web origin", async () => {
+  it("a POST to the webhook path, which has no Operation, is 404 with no Origin and with the Web origin, and 403 with a different Origin", async () => {
     const r = fullRig();
-    const refused = await r.send("/api/v1/webhooks/stripe", { method: "POST" });
+    const noOrigin = await r.send("/api/v1/webhooks/stripe", { method: "POST" });
+    expect(noOrigin.status).toBe(404);
+    expect(await noOrigin.json()).toEqual(
+      errorBody(
+        "RESOURCE_NOT_FOUND",
+        NOT_FOUND_MESSAGE,
+        noOrigin.headers.get("X-Request-Id") ?? "",
+        false,
+      ),
+    );
+    expect(noOrigin.headers.get("Allow")).toBeNull();
+    const refused = await r.send("/api/v1/webhooks/stripe", {
+      method: "POST",
+      headers: { Origin: "https://evil.example.test" },
+    });
     expect(refused.status).toBe(403);
     expect(await refused.json()).toEqual(
       errorBody(
@@ -614,7 +652,7 @@ describe("TC-TST-OBS-001-001 completion log and http_route (TST-OBS-001, SPEC-16
     ["POST", "email-otp/send-verification-otp"],
     ["POST", "email-otp/verify-email"],
   ];
-  /** The 31 values http_route may take; anything else is logged as "/". */
+  /** The 33 values http_route may take; anything else is logged as "/". */
   const ALLOWED_ROUTES = [
     "/internal/health/live",
     "/internal/health/ready",
@@ -632,6 +670,8 @@ describe("TC-TST-OBS-001-001 completion log and http_route (TST-OBS-001, SPEC-16
     "/api/v1/self/purchases/eligibility",
     "/api/v1/self/purchases/entry",
     "/api/v1/self/purchases/cart",
+    "/api/v1/self/orders",
+    "/api/v1/self/orders/:order_ref",
     "/auth/get-session",
     "/auth/token",
     "/auth/verify-email",
@@ -810,6 +850,22 @@ describe("TC-TST-OBS-001-001 completion log and http_route (TST-OBS-001, SPEC-16
         201,
         fullRig({ purchaseStart: true }),
       ),
+      make(
+        "4h order detail 200",
+        orderPath(ORDER_REF),
+        { headers: bearer },
+        "GET",
+        "/api/v1/self/orders/:order_ref",
+        200,
+      ),
+      make(
+        "4i order list 200",
+        "/api/v1/self/orders",
+        { headers: bearer },
+        "GET",
+        "/api/v1/self/orders",
+        200,
+      ),
       ...AUTH_ROUTES.map(([method, path]) =>
         make(
           `auth ${method} ${path}`,
@@ -855,7 +911,7 @@ describe("TC-TST-OBS-001-001 completion log and http_route (TST-OBS-001, SPEC-16
       if (row.route !== "/") seenRoutes.add(row.route);
     }
     expect([...seenRoutes].sort()).toEqual([...ALLOWED_ROUTES].sort());
-    expect(ALLOWED_ROUTES).toHaveLength(31);
+    expect(ALLOWED_ROUTES).toHaveLength(33);
   });
 
   it("a route added after createApp is not in the registry and is logged as '/'", async () => {
@@ -1154,6 +1210,13 @@ describe("TC-DEV-API-002-002 route table and public surface of app.ts (DEV-API-0
     ["POST", "/api/v1/self/purchases/eligibility"],
     ["POST", "/api/v1/self/purchases/eligibility"],
     ["POST", "/api/v1/self/purchases/eligibility"],
+    // API-ORD-003 (guard + handler; no query validator: the Operation reads no query, Q14(a)).
+    ["GET", "/api/v1/self/orders/:order_ref"],
+    ["GET", "/api/v1/self/orders/:order_ref"],
+    // API-ORD-001 (guard + query validator + handler), added to the same builder after the detail (PR-L1-2e-1b).
+    ["GET", "/api/v1/self/orders"],
+    ["GET", "/api/v1/self/orders"],
+    ["GET", "/api/v1/self/orders"],
   ];
   const HEALTH = [
     ["GET", "/internal/health/live"],
@@ -1243,7 +1306,7 @@ describe("TC-DEV-API-002-002 route table and public surface of app.ts (DEV-API-0
     ).toEqual([]);
   });
 
-  it("no staff, admin or webhook path, no public path but the eight public read paths and no self path other than principal, profile and the purchase eligibility is mounted", () => {
+  it("no staff, admin or webhook path, no public path but the eight public read paths and no self path other than principal, profile, the purchase eligibility, the order list and the order detail is mounted", () => {
     const publicReadPaths = [
       "/api/v1/public/event",
       "/api/v1/public/faqs",
@@ -1268,6 +1331,8 @@ describe("TC-DEV-API-002-002 route table and public surface of app.ts (DEV-API-0
             "/api/v1/self/profile",
             "/api/v1/self/profile/provision",
             "/api/v1/self/purchases/eligibility",
+            "/api/v1/self/orders",
+            "/api/v1/self/orders/:order_ref",
           ]).toContain(path);
       }
     }
