@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-140
 title: Security Specification
-version: 2.7.0
+version: 2.8.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -1237,7 +1237,7 @@ Class IDは `SPEC-110` のassignment、runtime configuration、metric label、te
 
 **複数のresourceを持つoperation:** `API-PUR-CART-001` は最大50件のItemを含む。段階3は、bodyの検証（件数、重複、Karaoke混入、型。これらの違反は `400` で、段階3へ到達しない）の後、全Itemのdistinctな参照（ENTRYは `offering_ref`、GOODSは `goods_ref`）を抽出し、`purchase_checkout` のresource ruleを**全てのresourceを含む1回のatomic評価**で行う（`SEC-ABU-013`）。1 requestは、各distinct resourceのcounterに1件ずつ記録する（quantityには依存しない）。どれか1つのresourceでも上限に達していれば、全resourceのcounterを記録せず `429` で拒否する。`Retry-After` は超過した全resourceの中で最長のものとする（`SEC-ABU-007`）。先頭のItemだけを評価して残りを評価しない構成、およびItemごとに別々の評価で記録する構成は、後方のItemのresource上限を回避したり、一部のresourceだけが記録された状態を残したりするため認めない。1回の評価に含めるresource数は、Cartの件数上限と同じ最大50である。実装のportは、1つのruleに複数のresource referenceを渡せなければならない。operationごとのresource referenceは `SPEC-110` `API-RLC-006` が定める。
 
-**購入開始の事前確認:** 購入開始operationは、対象が公開商品で、owner relationを持たず、認可確認が `purchase.start` の確認（認証済み利用者に許可されるCapability。`SPEC-060`）だけである。事前確認と段階3は、`purchase.start` の確認が成功した後に行う（`purchase.start` の確認より前の手順（認証、メール確認、Business Profile解決。`SPEC-110` §24の手順2〜5）または `purchase.start` の確認で拒否されたrequestは、事前確認にも段階3にも到達しない。`SPEC-060` で `purchase.start` がDenyなのはGuestだけである）。段階3を `purchase.start` の確認の直後に評価すると、認証済みの少数の主体が、購入できない数量や未知の参照を指定するだけで、正規の購入者の共有商品枠（60件/分）を使い切り、未知のUUIDで大量のcounter keyも作れる。そこで、段階3の前に、DBを更新もlockもしない読取り専用の購入可否の事前確認（`API-PUR-ELG-001` と同じ判定。Order、Allocation、Hold、counter等を書かない）を全対象に行う。(1) **全対象が購入可能**と判定された場合だけ、その対象の参照について段階3を評価する。(2) 1つでも存在しない、または購入条件を満たさない対象（`purchasable=false`）がある場合は、段階3を評価も記録もせず、そのまま手順8の業務Transactionへ進む。Transactionの結果が権威であり、事前確認の結果から応答を決めない。replay・既存の結果への収束（`SPEC-110` §18.1・§52。例: 先の要求で確保が成立した後に売切れになり、同じkey・同じ内容で再送された場合）に当たる場合は、その規則の応答を返す。Transactionの判定で不成立が確定した場合に、各Operationの定める権威的な不成立の応答（例: `API-PUR-CART-001` は `409 STATE_CONFLICT` の `item_failures`、`API-PUR-ENTRY-001` は `SPEC-110` `API-PUR-ENTRY-001` のConflictの対応）を返す（`UCR-110-016`）。(3) 事前確認は非公開と不存在を区別しない（`NOT_PUBLIC_OR_NOT_FOUND`）。段階3のkeyは存在する公開商品だけから作られ、keyの数はカタログの商品数で抑えられる。(4) 事前確認とTransactionの間に状態が変わりうる。事前確認が購入可能でもTransactionが失敗した場合、段階3は記録されたままである（`SEC-ABU-013`）。事前確認が購入不可でもTransactionが成功した場合、その1件は段階3を通らない。Transactionが権威であり、事前確認は段階3の対象を絞るための補助である。(5) 事前確認のDB readは、段階2のsubject rule（3回/10秒、12回/分）で抑えられる。残る影響: 購入可能な商品を指定する認証済みの複数主体は、共有商品枠を消費できる。これは実際の在庫確保を伴う操作であり、枠の公平性ではなく在庫確保の悪用として別の対策が必要である（`SEC-ABU-032`）。
+**購入開始の事前確認:** 購入開始operationは、対象が公開商品で、owner relationを持たず、認可確認が `purchase.start` の確認（認証済み利用者に許可されるCapability。`SPEC-060`）だけである。事前確認と段階3は、`purchase.start` の確認が成功した後に行う（`purchase.start` の確認より前の手順（認証、メール確認、Business Profile解決。`SPEC-110` §24の手順2〜5）または `purchase.start` の確認で拒否されたrequestは、事前確認にも段階3にも到達しない。`SPEC-060` で `purchase.start` がDenyなのはGuestだけである）。段階3を `purchase.start` の確認の直後に評価すると、認証済みの少数の主体が、購入できない数量や未知の参照を指定するだけで、正規の購入者の共有商品枠（60件/分）を使い切り、未知のUUIDで大量のcounter keyも作れる。そこで、段階3の前に、DBを更新もlockもしない読取り専用の購入可否の事前確認（`API-PUR-ELG-001` と同じ判定。Order、Allocation、Hold、counter等を書かない）を全対象に行う。(1) **全対象が購入可能**と判定され、かつ事前確認で読んだ各対象の現在の単価と要求数量から求めた合計が `SPEC-030` `BR-SAL-011` の金額の上限（通貨の最小単位で99,999,999）以下の場合だけ、その対象の参照について段階3を評価する。合計は、`SPEC-110` §28 と同じく中間値を正確に扱える整数演算で求め、`currency` は見ない（`UCR-030-006`）。(2) 1つでも存在しない、または購入条件を満たさない対象（`purchasable=false`）がある場合、および全対象が購入可能でも (1) の合計が金額の上限を超える場合（`SPEC-110` §28 の `422 DOMAIN_RULE_VIOLATION` となる要求）は、段階3を評価も記録もせず、そのまま手順8の業務Transactionへ進む。Transactionの結果が権威であり、事前確認の結果から応答を決めない。replay・既存の結果への収束（`SPEC-110` §18.1・§52。例: 先の要求で確保が成立した後に売切れになり、同じkey・同じ内容で再送された場合）に当たる場合は、その規則の応答を返す。Transactionの判定で不成立が確定した場合に、各Operationの定める権威的な不成立の応答（例: `API-PUR-CART-001` は `409 STATE_CONFLICT` の `item_failures`、`API-PUR-ENTRY-001` は `SPEC-110` `API-PUR-ENTRY-001` のConflictの対応）を返す（`UCR-110-016`）。(3) 事前確認は非公開と不存在を区別しない（`NOT_PUBLIC_OR_NOT_FOUND`）。段階3のkeyは存在する公開商品だけから作られ、keyの数はカタログの商品数で抑えられる。(4) 事前確認とTransactionの間に状態が変わりうる。事前確認が購入可能でもTransactionが失敗した場合、段階3は記録されたままである（`SEC-ABU-013`）。事前確認が購入不可でもTransactionが成功した場合、その1件は段階3を通らない。Transactionが権威であり、事前確認は段階3の対象を絞るための補助である。(5) 事前確認のDB readは、段階2のsubject rule（3回/10秒、12回/分）で抑えられる。残る影響: 購入可能な商品を指定する認証済みの複数主体は、共有商品枠を消費できる。これは実際の在庫確保を伴う操作であり、枠の公平性ではなく在庫確保の悪用として別の対策が必要である（`SEC-ABU-032`）。
 
 **SEC-ABU-030:** Webhook classのglobal rule（`stripe_webhook`、`resend_webhook` の3,000/分）は、**署名検証が成功した後**にだけ評価・記録する（段階2）。署名検証前（段階1）はwebhook source IPごとのburst / sustained ruleだけを評価する。無効な署名のrequestは、global counterを消費しない。理由は、署名を持たない第三者が複数のsource IPから無効署名のrequestを送ってglobal枠に達し、正規のStripe / Resendイベント（決済確定、Email配信結果）を検証前に `429` で拒否することを防ぐためである。署名検証成功後のglobal上限超過は `429 RATE_LIMIT_EXCEEDED`（`Retry-After`付き）とし、DB accessとReceipt作成の前に返す。Providerのretryを許可する（Receiptを正規Eventとして作らない）。署名検証はDB accessを伴わないため、無効署名のrequestは段階1のsource IP ruleで抑止され、DBへ到達しない。なお `public_read` のglobal rule（10,000/分）は認証のない公開routeのためのものであり、本規則の対象外である。
 
@@ -1725,7 +1725,7 @@ Production startup / readinessで最低限次を検証する。
 15. IP上限を超えているクライアントは、body読取りの接続・memoryを占有できない。公開readiness endpointはDB / Redisへの検査を増やさない。
 16. IPv6はaddressを変えてper-IP ruleを回避できない（/64に集約する）。残余リスクは `SEC-ABU-032` に明示する。
 17. 無効JWTの署名検証の負荷は、構造検査、IPごとの同時検証slot（8件）、署名検証の2つの枠（通常枠、制限枠）で抑える。並行requestがguard counterの記録前の失敗数を読んでも、1つのIPが1つのAPI processの通常枠で同時に実行できる署名検証は8件までである（API processごとの上限で、環境全体ではreplica数倍。guard counterは共有storeで環境全体で1つ。`SEC-ABU-033`）。guardの上限に達したIPでも、有効tokenは制限枠（IPごと、process全体）が尽きていない限り検証される。
-18. 購入不成立の要求は共有商品枠を消費せず、未知のUUIDでcounter keyを増やせない。UUIDの表記揺れは同じcounter keyに集約される。
+18. 購入不成立の要求（全対象が購入可能でも合計が金額の上限を超える要求を含む。`UCR-030-006`）は共有商品枠を消費せず、未知のUUIDでcounter keyを増やせない。UUIDの表記揺れは同じcounter keyに集約される。
 
 ---
 
@@ -1911,6 +1911,14 @@ QR keyring（`packages/security`）の実装計画で、§55 のAADのbyte列が
 - **Status:** `INCORPORATED`（`SPEC-180 v2.10.0` §30.1 `INF-PRV-004`、`SPEC-140 v2.7.0`）
 - **本書側反映:** §52 `SEC-PAY-017` に照合の手順（解析前の文字の検査、base URLなしの解析、port、hostの完全一致、空集合の扱い）と `SPEC-180` への参照を加えた。既定の `:443` 以外の明示portと、空白・`\` を含む文字列を不一致とする点で、改訂前より許可の範囲が狭い（`:443` の明示は許可する。Pull Request #148 のレビューを受けて、手順と本記録の記述を揃えた）。§96 項目8。`SEC-PAY-018` は変更しない。
 - **残作業:** 実装は `SPEC-180` `UCR-180-008` の残作業のとおり。
+
+### 101.10 UCR-030-006 — INCORPORATED
+
+`SPEC-030` が起票した金額の上限（`UCR-030-006`、`SPEC-030` §28 `BR-SAL-011`）のうち、本書が所有する部分を本改訂（v2.8.0）で反映した。現在の契約は本文を正とする。
+
+- **Status:** `INCORPORATED`（`SPEC-030 v2.7.0`、`SPEC-110 v2.22.0` §28、`SPEC-140 v2.8.0`。Pull Request #154 のレビューを受けたプロジェクト所有者の決定、2026-12-12）
+- **本書側反映:** `SEC-ABU-029`「購入開始の事前確認」(1)・(2)、§99 項目18。全対象が購入可能でも、事前確認で読んだ現在の単価と要求数量から求めた合計が金額の上限を超える要求は、段階3を評価も記録もしない。応答（`422 DOMAIN_RULE_VIOLATION`）は事前確認ではなくTransactionの判定で決まり、replay・既存の結果への収束の規則は変えない。事前確認とTransactionの間に価格が変わった場合は (4) のとおりとする。rate limitのclass・ruleの値・counter keyは変えない。
+- **残作業:** 実装は、購入開始で合計を検証する後続のPull Requestで行う（`SPEC-030` `UCR-030-006` の残作業(4)）。
 
 ---
 
