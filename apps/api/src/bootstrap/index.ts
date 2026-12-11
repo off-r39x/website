@@ -1,6 +1,11 @@
 import { serve } from "@hono/node-server";
 import { createTokenVerifier } from "@off-r39x/auth";
-import { getBuildMigrationSetHash, parseServerConfig } from "@off-r39x/config";
+import {
+  asSecurityConfiguration,
+  getBuildMigrationSetHash,
+  parseServerConfig,
+  SecurityConfigurationError,
+} from "@off-r39x/config";
 import {
   checkReadiness,
   createCurrentProfileRepository,
@@ -10,7 +15,13 @@ import {
   createPublicContentRepository,
   createPurchaseEligibilityRepository,
 } from "@off-r39x/db";
-import { createLogger, createRateLimitMetrics } from "@off-r39x/observability";
+import {
+  createLogger,
+  createRateLimitMetrics,
+  type LogEvent,
+  type LogSink,
+  readinessFailureRecord,
+} from "@off-r39x/observability";
 import { createRedisRateLimitStore } from "@off-r39x/rate-limit-redis";
 import {
   createRateLimiter,
@@ -26,6 +37,8 @@ import { startReadinessProbe } from "../api/readiness-probe.ts";
 export interface BootstrapOverrides {
   /** Test seam (DI only): replaces the Redis store adapter. Never reads configuration. */
   readonly rateLimitStore?: RateLimitStore;
+  /** Test seam (DI only): receives the log lines instead of stdout. Never reads configuration. */
+  readonly logSink?: LogSink;
 }
 
 export function bootstrap(
@@ -35,35 +48,44 @@ export function bootstrap(
   const config = parseServerConfig("api", env);
   if (config.service !== "api") throw new Error("Invalid API service configuration");
   const { publicWebOrigin: webOrigin, port } = config.http;
-  const logger = createLogger({
-    service: "API",
-    environment: config.environment,
-    actor_type: "GUEST",
-  });
+  const logger = createLogger(
+    {
+      service: "API",
+      environment: config.environment,
+      actor_type: "GUEST",
+    },
+    overrides.logSink,
+  );
   const databaseUrl = new URL(config.database.connectionString);
   if (
     [...databaseUrl.searchParams].some(
       ([name, value]) => name !== "sslmode" || value !== "verify-full",
     )
   )
-    throw new Error("Unsupported database URL options");
+    throw new SecurityConfigurationError();
   // pg receives verified TLS as explicit connection options, never URL overrides.
   databaseUrl.search = "";
-  const database = createDatabase({
-    connectionString: databaseUrl.href,
-    environment: config.environment,
-    service: "api",
-    logger,
-  });
+  const database = asSecurityConfiguration(() =>
+    createDatabase({
+      connectionString: databaseUrl.href,
+      environment: config.environment,
+      service: "api",
+      logger,
+    }),
+  );
+  // parseServerConfig already applies the same JWKS URL check, so a throw here is a defect, not configuration (D-1).
   const verifier = createTokenVerifier(config.auth);
   const migrationSetHash = getBuildMigrationSetHash();
   const principals = createPrincipalRepository(database.pool);
-  const authProxy = config.auth.baseUrl
-    ? createAuthProxy({
-        baseUrl: config.auth.baseUrl,
-        publicAuthOrigin: config.http.publicAuthOrigin,
-        webOrigin,
-      })
+  const authBaseUrl = config.auth.baseUrl;
+  const authProxy = authBaseUrl
+    ? asSecurityConfiguration(() =>
+        createAuthProxy({
+          baseUrl: authBaseUrl,
+          publicAuthOrigin: config.http.publicAuthOrigin,
+          webOrigin,
+        }),
+      )
     : undefined;
   // UCR-140-003: the shared rate limit is mandatory. Invalid configuration already failed in
   // parseServerConfig; a store outage is reported by readiness (INF-HLT-004) and fails requests closed.
@@ -72,6 +94,7 @@ export function bootstrap(
     classIds: RATE_LIMIT_CLASS_IDS,
   });
   const rateLimitStore =
+    // parseServerConfig already checks the store URL, so a throw here is a defect (D-1).
     overrides.rateLimitStore ?? createRedisRateLimitStore({ url: config.rateLimit.storeUrl });
   const limiter = createRateLimiter({
     store: rateLimitStore,
@@ -111,29 +134,59 @@ export function bootstrap(
   });
   // INF-HLT-005 / INF-HLT-004 / OBS-ALT-042: one background probe (at most every 30 s, one run at a
   // time) runs the readiness checks; its store item feeds r39x_rate_limit_store_ready.
+  // A log failure never changes a readiness answer (the logger refuses a malformed record by throwing).
+  const emit = (record: LogEvent) => {
+    try {
+      logger.log(record);
+    } catch {
+      /* Logging is not readiness authority. */
+    }
+  };
   const readinessProbe = startReadinessProbe({
+    // OBS-SEC-013: one record per failed item. The database items are recorded by checkReadiness itself.
     check: async () => {
-      const storeReady = await limiter.assertReady().then(
-        () => true,
-        () => false,
-      );
-      let ready = false;
       try {
-        const observed = await checkReadiness(database.pool, {
-          environment: config.environment,
-          expectedEnvironmentMarker: config.database.expectedEnvironmentMarker,
-          environmentMarkerSetting: config.database.environmentMarkerSetting,
-          metadata: config.database.metadata,
-          ...(migrationSetHash ? { migrationSetHash } : {}),
-          ...(config.database.directoryMapping
-            ? { directoryMapping: config.database.directoryMapping }
-            : {}),
-        });
-        ready = observed.ready && authProxy !== undefined && storeReady;
+        const storeReady = await limiter.assertReady().then(
+          () => true,
+          () => false,
+        );
+        if (!storeReady)
+          emit(
+            readinessFailureRecord({
+              event: "security",
+              control: "rate_limit",
+              errorCode: "READINESS_RATE_LIMIT_STORE",
+            }),
+          );
+        if (authProxy === undefined)
+          emit(
+            readinessFailureRecord({
+              event: "security",
+              control: "security_configuration",
+              errorCode: "READINESS_NEON_AUTH_CONFIGURATION",
+            }),
+          );
+        let ready = false;
+        try {
+          const observed = await checkReadiness(database.pool, {
+            environment: config.environment,
+            expectedEnvironmentMarker: config.database.expectedEnvironmentMarker,
+            environmentMarkerSetting: config.database.environmentMarkerSetting,
+            metadata: config.database.metadata,
+            ...(migrationSetHash ? { migrationSetHash } : {}),
+            ...(config.database.directoryMapping
+              ? { directoryMapping: config.database.directoryMapping }
+              : {}),
+          });
+          ready = observed.ready && authProxy !== undefined && storeReady;
+        } catch {
+          emit(readinessFailureRecord({ event: "other", errorCode: "UNEXPECTED_INTERNAL_ERROR" }));
+        }
+        return { ready, storeReady };
       } catch {
-        ready = false;
+        emit(readinessFailureRecord({ event: "other", errorCode: "UNEXPECTED_INTERNAL_ERROR" }));
+        return { ready: false, storeReady: false };
       }
-      return { ready, storeReady };
     },
     metrics: rateLimitMetrics,
   });

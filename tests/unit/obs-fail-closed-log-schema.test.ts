@@ -5,7 +5,7 @@
 // only, need no operation_execution_id, and every other operation_id of this event is an API-* Operation ID or an
 // existing section 9.1 internal key. A rejected record throws "Invalid log record" and reaches no sink.
 // PR-A does not make control_category / operation_id required (PR-B does, after every emitter is fixed), so no case
-// here asserts that an absent value is rejected. Synthetic data only.
+// here asserts that an absent value is rejected; TC-OBS-SEC-010-007 asserts that from PR-B on. Synthetic data only.
 //
 // Written before the implementation: FAIL_CLOSED_CONTROL_CATEGORIES is not exported yet, so this file does not
 // type-check until packages/observability exports it (an intended failure). Vitest does not type-check, so at run
@@ -55,6 +55,26 @@ const failClosed = (extra: Record<string, unknown> = {}): LogEvent =>
     failure_class: "SECURITY_FAILURE",
     ...extra,
   }) as unknown as LogEvent;
+
+// SPEC-160 v2.8.0 (PR-B revision of this case, not an adaptation to the implementation): each internal key is used
+// with the control and the error_code its section requires. OBS-SEC-011 3 / OBS-SEC-013 2 and 4: STARTUP.* is
+// security_configuration, READINESS.* is security_configuration (or rate_limit) with a READINESS_* error_code, and
+// HTTP.UNMATCHED_ROUTE keeps the request-time values of PR-A. PR-A used one placeholder pair for all three keys.
+function internalKeyFields(key: (typeof INTERNAL_KEYS)[number]): Record<string, unknown> {
+  if (key === "STARTUP.SECURITY_CONFIGURATION")
+    return {
+      operation_id: key,
+      control_category: "security_configuration",
+      error_code: undefined,
+    };
+  if (key === "READINESS.SECURITY_CONFIGURATION")
+    return {
+      operation_id: key,
+      control_category: "security_configuration",
+      error_code: "READINESS_RUNTIME_ROLES",
+    };
+  return { operation_id: key, control_category: "rate_limit", error_code: "TEMPORARY_UNAVAILABLE" };
+}
 
 // One valid record per other event, written without control_category, to prove that a rejection comes from the
 // field under test and not from another defect of the record.
@@ -214,9 +234,8 @@ describe("TC-OBS-SEC-011-001 operation_id of security.fail_closed.triggered (OBS
     (key) => {
       const record = accept(
         failClosed({
-          operation_id: key,
+          ...internalKeyFields(key),
           operation_execution_id: undefined,
-          control_category: "rate_limit",
         }),
       );
       expect(record.operation_id).toBe(key);
@@ -229,11 +248,11 @@ describe("TC-OBS-SEC-011-001 operation_id of security.fail_closed.triggered (OBS
   it.each(INTERNAL_KEYS)(
     "TC-OBS-SEC-011-001 the internal key %s with an operation_execution_id is rejected on this event",
     (key) => {
+      accept(failClosed({ ...internalKeyFields(key), operation_execution_id: undefined }));
       reject(
         failClosed({
-          operation_id: key,
+          ...internalKeyFields(key),
           operation_execution_id: EXECUTION_ID,
-          control_category: "rate_limit",
         }),
       );
     },

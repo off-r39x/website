@@ -255,12 +255,20 @@ export function createApp(dependencies: AppDependencies) {
         if (
           dependencies.allowedHosts &&
           !dependencies.allowedHosts.includes(new URL(c.req.url).host)
-        )
+        ) {
+          logFailClosed(c, "request_origin", { ...ORIGIN_REFUSAL, errorCode: "MALFORMED_REQUEST" });
           return errorResponse(c, "MALFORMED_REQUEST");
+        }
         const proxy = dependencies.authProxy;
         if (!proxy) throw new ApiFailure("TEMPORARY_UNAVAILABLE");
         // Stage 1 already ran (and failed closed without a limiter) before this handler.
-        return proxy.handle(c.req.raw);
+        return proxy.handle(c.req.raw, {
+          refused: (reason) =>
+            logFailClosed(c, "request_origin", {
+              ...ORIGIN_REFUSAL,
+              errorCode: reason === "origin" ? "AUTHORIZATION_DENIED" : "RESOURCE_NOT_FOUND",
+            }),
+        });
       });
     }
   }

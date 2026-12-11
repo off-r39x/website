@@ -7,6 +7,7 @@
 // request with no socket peer (no Client IP), (c) set the allowed Hosts, and (d) make the logger throw for one
 // event name (a log failure must not change the answer).
 import { createApp } from "../../../apps/api/src/api/app.ts";
+import type { AuthProxy } from "../../../apps/api/src/api/auth-proxy.ts";
 import {
   AuthFailure,
   type PrincipalRecord,
@@ -54,6 +55,8 @@ export interface FailClosedRigOptions {
   readonly purchaseEligibility?: ReturnType<typeof createRecordingPurchaseEligibilityStore>;
   /** Replaces the recording Profile store (to inject a fault point). */
   readonly profiles?: ReturnType<typeof createRecordingProfileStore>;
+  /** Mounts the `/auth/*` transport (PR-B, TC-OBS-SEC-010-006): createAuthProxy with a transport double. */
+  readonly authProxy?: AuthProxy;
 }
 export interface FailClosedRig {
   readonly app: ReturnType<typeof createApp>;
@@ -110,6 +113,7 @@ export function failClosedRig(options: FailClosedRigOptions = {}): FailClosedRig
     purchaseEligibility: options.purchaseEligibility ?? createRecordingPurchaseEligibilityStore(),
     publicContent: createRecordingPublicContentStore(),
     ...(options.allowedHosts ? { allowedHosts: options.allowedHosts } : {}),
+    ...(options.authProxy ? { authProxy: options.authProxy } : {}),
   });
   return {
     app,

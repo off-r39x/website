@@ -1,6 +1,7 @@
 import { performance } from "node:perf_hooks";
 import { setTimeout as sleep } from "node:timers/promises";
 import { isDeepStrictEqual } from "node:util";
+import { type ReadinessFailureItem, readinessFailureRecord } from "@off-r39x/observability";
 import { RETRY_POLICIES, retryDelay } from "@off-r39x/reliability";
 import type { Pool, PoolClient } from "pg";
 import type { DirectorySourceMapping } from "./directory.ts";
@@ -164,6 +165,45 @@ export type ReadinessFailure =
   | "runtime_privileges"
   | "runtime_roles"
   | "timezone";
+type ReadinessClassification = ReadinessFailureItem | { readonly event: "unavailable" };
+const security = (name: string): ReadinessClassification => ({
+  event: "security",
+  control: "security_configuration",
+  errorCode: `READINESS_${name}`,
+});
+const other = (name: string): ReadinessClassification => ({
+  event: "other",
+  errorCode: `READINESS_${name}`,
+});
+/**
+ * SPEC-160 §22.3 OBS-SEC-013: the event of each readiness failure. Runtime role and privilege checks (SEC-DB-005) and
+ * the limited Directory view contract are security items; the other DB contract checks, deployment marker included,
+ * are health.readiness.failed. Every failure name needs a row (the type below enforces it).
+ */
+export const READINESS_FAILURE_CLASSIFICATION = Object.freeze({
+  runtime_roles: security("RUNTIME_ROLES"),
+  runtime_privileges: security("RUNTIME_PRIVILEGES"),
+  directory_view: security("DIRECTORY_VIEW"),
+  directory_columns: security("DIRECTORY_COLUMNS"),
+  directory_mapping_unconfirmed: security("DIRECTORY_MAPPING_UNCONFIRMED"),
+  directory_source_mapping: security("DIRECTORY_SOURCE_MAPPING"),
+  directory_source_integrity: security("DIRECTORY_SOURCE_INTEGRITY"),
+  directory_projection: security("DIRECTORY_PROJECTION"),
+  directory_owner_source_grants: security("DIRECTORY_OWNER_SOURCE_GRANTS"),
+  directory_public_grants: security("DIRECTORY_PUBLIC_GRANTS"),
+  postgres_major: other("POSTGRES_MAJOR"),
+  connection_budget: other("CONNECTION_BUDGET"),
+  deployment_marker_invalid: other("DEPLOYMENT_MARKER_INVALID"),
+  deployment_marker_mismatch: other("DEPLOYMENT_MARKER_MISMATCH"),
+  timezone: other("TIMEZONE"),
+  extensions: other("EXTENSIONS"),
+  migration_hash: other("MIGRATION_HASH"),
+  release_migration_hash: other("RELEASE_MIGRATION_HASH"),
+  release_migration_hash_missing: other("RELEASE_MIGRATION_HASH_MISSING"),
+  release_schema_contract: other("RELEASE_SCHEMA_CONTRACT"),
+  database_contract_unverified: { event: "other", errorCode: "UNEXPECTED_INTERNAL_ERROR" },
+  database_unavailable: { event: "unavailable" },
+} as const satisfies Record<ReadinessFailure, ReadinessClassification>);
 export type DatabaseReadiness = { ready: boolean; failures: ReadinessFailure[] };
 export async function checkReadiness(
   pool: Pool,
@@ -175,17 +215,20 @@ export async function checkReadiness(
   };
   const result = (): DatabaseReadiness => {
     for (const name of new Set(failures)) {
-      logDatabase(databaseLogger(pool), {
-        event_name:
-          name === "database_unavailable"
-            ? "db.availability.failed"
-            : "security.fail_closed.triggered",
-        level: "ERROR",
-        result: "FAILED",
-        is_retry: false,
-        failure_class: name === "database_unavailable" ? "TEMPORARY_FAILURE" : "SECURITY_FAILURE",
-        query_name: `readiness.${name}`,
-      });
+      const classification = READINESS_FAILURE_CLASSIFICATION[name];
+      logDatabase(
+        databaseLogger(pool),
+        classification.event === "unavailable"
+          ? {
+              event_name: "db.availability.failed",
+              level: "ERROR",
+              result: "FAILED",
+              is_retry: false,
+              failure_class: "TEMPORARY_FAILURE",
+              query_name: `readiness.${name}`,
+            }
+          : readinessFailureRecord(classification),
+      );
     }
     return { ready: failures.length === 0, failures };
   };
