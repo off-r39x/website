@@ -43422,7 +43422,7 @@
       "expected_http": null,
       "expected_domain_postconditions": [
         "A webhook input that is not raw bytes returns null and writes exactly one security.fail_closed.triggered with control_category webhook_signature, the calling operation_id, operation_execution_id and request_id, ERROR, REJECTED, failure_class null (the item is present with the value null) and UNEXPECTED_INTERNAL_ERROR, provider STRIPE and is_retry false",
-        "A correctly signed payload that is not JSON, and a correctly signed JSON value that is not a provider event (including a non-boolean livemode, which is not a livemode mismatch), return null and write one record with ERROR, REJECTED, SECURITY_FAILURE and WEBHOOK_EVENT_INVALID",
+        "A correctly signed payload that is not JSON, and a correctly signed JSON value that is not a provider event (including a non-boolean livemode, which is not a livemode mismatch, and an event id that is not a string, such as an array or an object, which is refused rather than coerced), return null and write one record with ERROR, REJECTED, SECURITY_FAILURE and WEBHOOK_EVENT_INVALID",
         "25 repetitions of each kind write 25 records (no aggregation)",
         "No record carries provider_event_ref, actor_ref or target_ref; no record holds the signature, either secret, the raw body, the event id or the event type"
       ],
