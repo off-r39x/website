@@ -31,6 +31,17 @@ export { checkReadiness } from "./readiness.ts";
 export type { TransactionResult } from "./transaction.ts";
 export { transaction, withWorkerAdvisoryLock } from "./transaction.ts";
 export type {
+  BindCheckoutInput,
+  CheckoutAttemptPrepare,
+  CheckoutAttemptRecord,
+  CheckoutBind,
+  CheckoutBindReason,
+  CheckoutProviderRequestSnapshot,
+  PrepareCheckoutAttemptInput,
+  RecordCheckoutAttemptResultInput,
+} from "./transactions/checkout-attempt.ts";
+export { createCheckoutAttemptRepository } from "./transactions/checkout-attempt.ts";
+export type {
   AcquireEntryAllocationInput,
   AcquirePurchaseAllocationInput,
   EntryAllocationOrderCreate,
