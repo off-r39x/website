@@ -22,7 +22,8 @@ describe("TC-FOUNDATION-RUNTIME-012 worker platform sockets", () => {
         close: async () => {
           closed = true;
         },
-        failure: () => {},
+        // OBS-REC-010: the host reports its failures through `report` (it was `failure()`); no failure here.
+        report: () => {},
       });
       await new Promise<void>((resolve) => host.server.once("listening", resolve));
       const address = host.server.address();

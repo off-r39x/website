@@ -3849,7 +3849,8 @@
         "TC-COMMON-005",
         "TC-COMMON-010",
         "TC-OBS-PAY-010-001",
-        "TC-OBS-SEC-013-001"
+        "TC-OBS-SEC-013-001",
+        "TC-OBS-REC-010-002"
       ],
       "notes": "No automatic request/provider/SQL serialization"
     },
@@ -4143,7 +4144,8 @@
         "TC-SEC-ABU-001-050",
         "TC-FOUNDATION-RUNTIME-003",
         "TC-FOUNDATION-RUNTIME-022",
-        "TC-INF-RWY-005-001"
+        "TC-INF-RWY-005-001",
+        "TC-OBS-REC-010-003"
       ],
       "notes": "Backend foundation only; does not assert completion of business flows or live Provider contracts"
     },
@@ -8826,9 +8828,10 @@
         "TC-OBS-SEC-013-001",
         "TC-OBS-SEC-013-002",
         "TC-OBS-SEC-013-003",
-        "TC-OBS-SEC-010-010"
+        "TC-OBS-SEC-010-010",
+        "TC-OBS-SEC-010-007"
       ],
-      "notes": "implementation mapping only: SPEC-160 v2.8.0 (UCR-160-001 / UCR-160-004) PR-B1: startup, readiness (OBS-SEC-013) and /auth/* refusals; Worker host (OBS-REC-010) and the required control_category / operation_id are PR-B2, Stripe is PR-C, the metric is a later PR (log only); synthetic evidence only"
+      "notes": "implementation mapping only: SPEC-160 v2.8.0 (UCR-160-001 / UCR-160-004) PR-B: startup, readiness (OBS-SEC-013), worker host (OBS-REC-010), /auth/* refusals and the required control_category / operation_id; Stripe is PR-C, the metric is a later PR (log only); synthetic evidence only"
     },
     {
       "rule_id": "OBS-SEC-011",
@@ -8861,9 +8864,10 @@
         "TC-OBS-SEC-011-003",
         "TC-OBS-SEC-013-001",
         "TC-OBS-SEC-013-003",
-        "TC-OBS-SEC-010-010"
+        "TC-OBS-SEC-010-010",
+        "TC-OBS-SEC-010-007"
       ],
-      "notes": "implementation mapping only: SPEC-160 v2.8.0 (UCR-160-001 / UCR-160-004) PR-B1: startup, readiness (OBS-SEC-013) and /auth/* refusals; Worker host (OBS-REC-010) and the required control_category / operation_id are PR-B2, Stripe is PR-C, the metric is a later PR (log only); synthetic evidence only"
+      "notes": "implementation mapping only: SPEC-160 v2.8.0 (UCR-160-001 / UCR-160-004) PR-B: startup, readiness (OBS-SEC-013), worker host (OBS-REC-010), /auth/* refusals and the required control_category / operation_id; Stripe is PR-C, the metric is a later PR (log only); synthetic evidence only"
     },
     {
       "rule_id": "OBS-SEC-012",
@@ -8877,8 +8881,13 @@
     {
       "rule_id": "OBS-COR-002",
       "code_paths": ["packages/observability/src/index.ts"],
-      "test_case_ids": ["TC-OBS-SEC-011-001", "TC-OBS-SEC-011-002", "TC-OBS-SEC-013-001"],
-      "notes": "implementation mapping only: SPEC-160 v2.8.0 (UCR-160-001 / UCR-160-004) PR-B1: startup, readiness (OBS-SEC-013) and /auth/* refusals; Worker host (OBS-REC-010) and the required control_category / operation_id are PR-B2, Stripe is PR-C, the metric is a later PR (log only); synthetic evidence only"
+      "test_case_ids": [
+        "TC-OBS-SEC-011-001",
+        "TC-OBS-SEC-011-002",
+        "TC-OBS-SEC-013-001",
+        "TC-OBS-REC-010-002"
+      ],
+      "notes": "implementation mapping only: SPEC-160 v2.8.0 (UCR-160-001 / UCR-160-004) PR-B: startup, readiness (OBS-SEC-013), worker host (OBS-REC-010), /auth/* refusals and the required control_category / operation_id; Stripe is PR-C, the metric is a later PR (log only); synthetic evidence only"
     },
     {
       "rule_id": "SEC-API-005",
@@ -8889,7 +8898,7 @@
         "apps/api/src/api/auth-proxy.ts"
       ],
       "test_case_ids": ["TC-OBS-SEC-010-004", "TC-SEC-API-022-003", "TC-OBS-SEC-010-006"],
-      "notes": "implementation mapping only: SPEC-160 v2.8.0 (UCR-160-001 / UCR-160-004) PR-B1: startup, readiness (OBS-SEC-013) and /auth/* refusals; Worker host (OBS-REC-010) and the required control_category / operation_id are PR-B2, Stripe is PR-C, the metric is a later PR (log only); synthetic evidence only; PR-L1-2e-1b review (PR #151): that 403 does not reach the Principal source, the store or the purchase doubles."
+      "notes": "implementation mapping only: SPEC-160 v2.8.0 (UCR-160-001 / UCR-160-004) PR-B: startup, readiness (OBS-SEC-013), worker host (OBS-REC-010), /auth/* refusals and the required control_category / operation_id; Stripe is PR-C, the metric is a later PR (log only); synthetic evidence only; PR-L1-2e-1b review (PR #151): that 403 does not reach the Principal source, the store or the purchase doubles."
     },
     {
       "rule_id": "TST-OBS-001",
@@ -8901,9 +8910,11 @@
         "TC-OBS-PAY-010-001",
         "TC-OBS-SEC-010-008",
         "TC-OBS-SEC-013-001",
-        "TC-OBS-SEC-010-010"
+        "TC-OBS-SEC-010-010",
+        "TC-OBS-REC-010-002",
+        "TC-OBS-SEC-010-007"
       ],
-      "notes": "implementation mapping only: SPEC-160 v2.8.0 (UCR-160-001 / UCR-160-004) PR-B1: startup, readiness (OBS-SEC-013) and /auth/* refusals; Worker host (OBS-REC-010) and the required control_category / operation_id are PR-B2, Stripe is PR-C, the metric is a later PR (log only); synthetic evidence only"
+      "notes": "implementation mapping only: SPEC-160 v2.8.0 (UCR-160-001 / UCR-160-004) PR-B: startup, readiness (OBS-SEC-013), worker host (OBS-REC-010), /auth/* refusals and the required control_category / operation_id; Stripe is PR-C, the metric is a later PR (log only); synthetic evidence only"
     },
     {
       "rule_id": "BR-SAL-009",
@@ -9168,21 +9179,56 @@
       "code_paths": [
         "packages/db/src/readiness.ts",
         "packages/observability/src/index.ts",
-        "apps/api/src/bootstrap/index.ts"
+        "apps/api/src/bootstrap/index.ts",
+        "apps/email-worker/src/bootstrap/host.ts",
+        "apps/reconciliation-worker/src/bootstrap/host.ts",
+        "apps/email-worker/src/main.ts",
+        "apps/reconciliation-worker/src/main.ts"
       ],
       "test_case_ids": [
         "TC-OBS-SEC-013-001",
         "TC-OBS-SEC-013-002",
         "TC-OBS-SEC-013-003",
-        "TC-DB-AUDIT-001"
+        "TC-DB-AUDIT-001",
+        "TC-OBS-REC-010-002",
+        "TC-OBS-REC-010-003"
       ],
-      "notes": "implementation mapping only: SPEC-160 v2.8.0 (UCR-160-001 / UCR-160-004) PR-B1: startup, readiness (OBS-SEC-013) and /auth/* refusals; Worker host (OBS-REC-010) and the required control_category / operation_id are PR-B2, Stripe is PR-C, the metric is a later PR (log only); synthetic evidence only"
+      "notes": "implementation mapping only: SPEC-160 v2.11.0 (UCR-160-004 / UCR-160-006) PR-B1 / PR-B2: readiness classification in packages/db and the API probe (PR-B1) and the Worker host readiness exception as health.readiness.failed UNEXPECTED_INTERNAL_ERROR (PR-B2); the section 19.2 actor_ref of the PR-B1 readiness events is PR-B3; the metric is a later PR (log only); synthetic evidence only"
     },
     {
       "rule_id": "SEC-DB-005",
       "code_paths": ["packages/db/src/readiness.ts"],
       "test_case_ids": ["TC-OBS-SEC-013-001", "TC-OBS-SEC-013-002"],
-      "notes": "implementation mapping only: SPEC-160 v2.8.0 (UCR-160-001 / UCR-160-004) PR-B1: startup, readiness (OBS-SEC-013) and /auth/* refusals; Worker host (OBS-REC-010) and the required control_category / operation_id are PR-B2, Stripe is PR-C, the metric is a later PR (log only); synthetic evidence only"
+      "notes": "implementation mapping only: SPEC-160 v2.8.0 (UCR-160-001 / UCR-160-004) PR-B: startup, readiness (OBS-SEC-013), worker host (OBS-REC-010), /auth/* refusals and the required control_category / operation_id; Stripe is PR-C, the metric is a later PR (log only); synthetic evidence only"
+    },
+    {
+      "rule_id": "OBS-REC-010",
+      "code_paths": [
+        "packages/application/src/worker.ts",
+        "packages/application/src/reconciliation.ts",
+        "apps/email-worker/src/bootstrap/host.ts",
+        "apps/reconciliation-worker/src/bootstrap/host.ts",
+        "apps/email-worker/src/main.ts",
+        "apps/reconciliation-worker/src/main.ts",
+        "packages/observability/src/index.ts"
+      ],
+      "test_case_ids": [
+        "TC-OBS-REC-010-001",
+        "TC-OBS-REC-010-002",
+        "TC-OBS-REC-010-003",
+        "TC-OBS-COR-012-001"
+      ],
+      "notes": "implementation mapping only: SPEC-160 v2.11.0 (UCR-160-004 / UCR-160-006) PR-B2: worker.host.failed, the host-generated job execution id, the shutdown deadline overrun as reliability.timeout.occurred (the deadline stays armed when the drain fails) and a host readiness exception as health.readiness.failed, each with the section 19.2 Worker actor; synthetic evidence only"
+    },
+    {
+      "rule_id": "OBS-COR-012",
+      "code_paths": [
+        "packages/observability/src/index.ts",
+        "apps/email-worker/src/main.ts",
+        "apps/reconciliation-worker/src/main.ts"
+      ],
+      "test_case_ids": ["TC-OBS-REC-010-002", "TC-OBS-COR-012-001"],
+      "notes": "implementation mapping only: SPEC-160 v2.11.0 (UCR-160-006) PR-B2: the section 19.2 actor on the Worker host records only (SYSTEM_WORKER / SCHEDULED_RECONCILIATION from the Worker logger context, an explicit actor_ref null on the record); the readiness events of packages/db and the API probe, the API process-level events, process.startup.failed and OBS-SEC-014 are PR-B3; synthetic evidence only"
     }
   ]
 }

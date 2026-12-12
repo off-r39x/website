@@ -1,9 +1,16 @@
+import { randomUUID } from "node:crypto";
 import type { Clock } from "@off-r39x/reliability";
 import { TIMEOUTS } from "@off-r39x/reliability";
+/** The operation_execution_id the host generated at the start of one execution of a job (SPEC-160 §9.2). */
+export interface JobExecution {
+  readonly operationExecutionId: string;
+}
 export interface WorkerJob {
+  /** The job's SPEC-160 §9.1 internal key (the logger checks the value); reported when the job fails. */
+  readonly operationId: string;
   readonly cadenceMs: number;
   /** Handler owns its canonical operation key, DB item selection and state authority. */
-  run(signal: AbortSignal): Promise<void>;
+  run(signal: AbortSignal, execution: JobExecution): Promise<void>;
 }
 export interface Worker {
   tick(): Promise<void>;
@@ -14,7 +21,7 @@ export interface Worker {
 export function createWorker(
   clock: Clock,
   jobs: readonly WorkerJob[],
-  failure: () => void = () => {},
+  failure: (job: { operationId: string; operationExecutionId: string }) => void = () => {},
 ): Worker {
   if (
     jobs.some(
@@ -23,6 +30,7 @@ export function createWorker(
     )
   )
     throw new Error("Invalid worker cadence");
+  if (jobs.some((job) => !job.operationId)) throw new Error("Invalid worker job");
   let stopping = false;
   let active: Promise<void> | undefined;
   const shutdown = new AbortController();
@@ -37,10 +45,11 @@ export function createWorker(
           if (stopping) break;
           if (clock.now().getTime() < (next[index] ?? 0)) continue;
           next[index] = clock.now().getTime() + job.cadenceMs;
+          const operationExecutionId = randomUUID();
           try {
-            await job.run(shutdown.signal);
+            await job.run(shutdown.signal, { operationExecutionId });
           } catch {
-            failure();
+            failure({ operationId: job.operationId, operationExecutionId });
           }
         }
       })();

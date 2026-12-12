@@ -76,23 +76,21 @@ describe("common foundation contracts", () => {
         throw new Error("private");
       },
     );
-    expect(() =>
-      logger.log({
-        event_name: "security.fail_closed.triggered",
-        level: "WARN",
-        result: "REJECTED",
-        is_retry: false,
-      }),
-    ).not.toThrow();
-    expect(() =>
-      logger.log({
-        event_name: "security.fail_closed.triggered",
-        level: "WARN",
-        result: "REJECTED",
-        is_retry: false,
-        body: "secret",
-      } as never),
-    ).toThrow("Invalid log record");
+    // SPEC-160 v2.8.0 (PR-B): security.fail_closed.triggered must carry control_category and operation_id
+    // (OBS-SEC-010 / OBS-SEC-011), so the record that must not throw carries both. The case's purpose, a strict
+    // schema and a sink that never leaks its failure, is unchanged.
+    const failClosed = {
+      event_name: "security.fail_closed.triggered",
+      level: "ERROR",
+      result: "FAILED",
+      is_retry: false,
+      control_category: "security_configuration",
+      operation_id: "STARTUP.SECURITY_CONFIGURATION",
+    } as const;
+    expect(() => logger.log(failClosed)).not.toThrow();
+    expect(() => logger.log({ ...failClosed, body: "secret" } as never)).toThrow(
+      "Invalid log record",
+    );
   });
   it("TC-COMMON-006 INF-ENV-006 configuration errors never serialize secret values", () => {
     expect(() => parseServerConfig("api", { APP_ENV: "invalid-sensitive-value" })).toThrow(

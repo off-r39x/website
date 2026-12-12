@@ -5,7 +5,7 @@ import { createWorker, processItems } from "../../../packages/application/src/wo
 const [service, mode] = process.argv.slice(2);
 if (
   !["email", "reconciliation"].includes(service ?? "") ||
-  !["ignored", "cooperative", "health"].includes(mode ?? "")
+  !["ignored", "cooperative", "health", "failed-close"].includes(mode ?? "")
 )
   throw new Error("Invalid synthetic fixture mode");
 async function* items() {
@@ -16,12 +16,15 @@ let enteredItem: () => void = () => {};
 const itemEntered = new Promise<void>((resolve) => {
   enteredItem = resolve;
 });
+// `failed-close` registers no job either: it is the case of TC-OBS-REC-010-003 (g), a dependency close that rejects.
+const noJobs = mode === "health" || mode === "failed-close";
 const worker = createWorker(
   { now: () => new Date(0) },
-  mode === "health"
+  noJobs
     ? []
     : [
         {
+          operationId: "RECON.REFUND",
           cadenceMs: 15_000,
           run: async (signal) =>
             processItems(
@@ -38,6 +41,7 @@ const worker = createWorker(
             ),
         },
         {
+          operationId: "RECON.GOODS_HANDOFF",
           cadenceMs: 15_000,
           run: async () => {
             process.stdout.write("later-job\n");
@@ -58,11 +62,20 @@ const host = (service === "email" ? emailHost : reconciliationHost)({
   },
   close: async () => {
     process.stdout.write("dependency-close\n");
+    if (mode === "failed-close") throw new Error("Synthetic close failure");
   },
-  failure: () => {},
+  // OBS-REC-010: the host's failures are written as `report:<kind>[:<duration_ms>]` lines (TC-OBS-REC-010-003). Only
+  // the fixed kind and the elapsed time are written, never an error message.
+  report: (failure) =>
+    process.stdout.write(
+      `report:${failure.kind}${"durationMs" in failure ? `:${failure.durationMs}` : ""}\n`,
+    ),
 });
 await new Promise<void>((resolve) => host.server.once("listening", resolve));
-if (mode !== "health") await itemEntered;
+// (g) a synthetic handle that is referenced before host.stop() and never released: after a failed drain only the
+// shutdown deadline can end the process (fixture only).
+if (mode === "failed-close") setInterval(() => {}, 60_000);
+if (!noJobs) await itemEntered;
 if (mode === "health") {
   const address = host.server.address();
   if (!address || typeof address === "string") throw new Error("Synthetic listener unavailable");
