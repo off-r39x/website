@@ -9,6 +9,7 @@
 // fails.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createStripeWebhookVerifier } from "../../packages/providers/stripe/src/index.ts";
+import { snapshotOfWebhookEvent } from "../../packages/providers/stripe/src/webhook-snapshot.ts";
 import { SYNTHETIC_API_KEY } from "../harness/providers/stripe-log-rig.ts";
 import {
   checkoutCompletedEvent,
@@ -226,6 +227,17 @@ describe("TC-SEC-PII-007-001 the snapshot of a verified Event is a fixed allowli
       expect(snapshot.object_id).toBe(TEST_SESSION_ID);
     },
   );
+
+  it("TC-SEC-PII-007-001 snapshotOfWebhookEvent leaves its input object unchanged (deep equal to a copy taken before the call)", () => {
+    const event = JSON.parse(rawOf(checkoutCompletedEvent({ account: "acct_synthetic0001" })));
+    const before = structuredClone(event);
+    const result = snapshotOfWebhookEvent(event);
+    expect(result.snapshot.event_id).toBe(TEST_EVENT_ID);
+    expect(event).toEqual(before);
+    // The snapshot is a new object: changing it does not reach the input.
+    (result.snapshot as unknown as Record<string, unknown>).status = "changed";
+    expect(event).toEqual(before);
+  });
 
   it("TC-SEC-PII-007-001 a number that JSON reads as Infinity is not a safe integer and is omitted", () => {
     const raw = withObject({}).replace('"amount_total": 1000', '"amount_total": 1e999');

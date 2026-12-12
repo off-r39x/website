@@ -243,13 +243,13 @@ describe("TC-PAY-WHK-007-002 resolve() checks its whole input before the databas
       ...input(id),
       rawBody: `{"id":"${id}","secret":"${MARKER}"}`,
     } as ResolveWebhookReceiptInput;
-    await repository()
-      .resolve(withRaw)
-      .catch(() => undefined);
+    const result = await repository().resolve(withRaw);
+    expect(result).toEqual({ status: "committed", value: { kind: "created" } });
     const stored = await admin.query(
       `SELECT r::text AS text FROM app.webhook_receipts r WHERE stripe_event_id = $1`,
       [id],
     );
-    for (const row of stored.rows) expect(row.text).not.toContain(MARKER);
+    expect(stored.rows).toHaveLength(1);
+    expect(stored.rows[0].text).not.toContain(MARKER);
   });
 });

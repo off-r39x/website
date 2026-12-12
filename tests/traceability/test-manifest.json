@@ -44219,7 +44219,8 @@
       "expected_http": null,
       "expected_domain_postconditions": [
         "The snapshot is exactly the allowlisted items (event_id, event_type, event_created, livemode, object_type, object_id, status, payment_status, amount_total, amount, currency, object_created, expires_at, payment_intent_id, charge_id) with the Event's values; no key outside it and no excluded name or personal value appears anywhere in it",
-        "A value of the wrong type or shape (a numeric string amount, an upper-case currency or status, an expanded payment_intent object, a too long string, a negative, fractional or non-finite number) is omitted and the Event is still verified; the Event's account is returned as `account` when it has the acct_ shape and never enters the snapshot"
+        "A value of the wrong type or shape (a numeric string amount, an upper-case currency or status, an expanded payment_intent object, a too long string, a negative, fractional or non-finite number) is omitted and the Event is still verified; the Event's account is returned as `account` when it has the acct_ shape and never enters the snapshot",
+        "snapshotOfWebhookEvent does not change its input object: the input is deep equal to a structuredClone taken before the call, also after the returned snapshot is modified"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
