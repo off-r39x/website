@@ -240,8 +240,12 @@ describe("TC-SEC-ERR-001-001 every ApiFailure code produces the section 21 envel
     (code) => code !== "METHOD_NOT_ALLOWED",
   );
 
-  it("covers 25 codes through a thrown ApiFailure", () => {
-    expect(codes).toHaveLength(25);
+  // The 25 codes of the section 21 table other than METHOD_NOT_ALLOWED, plus WEBHOOK_SIGNATURE_INVALID,
+  // which section 32 step 4 and SEC-PAY-007 define but the section 21 table does not list yet
+  // (adding it there is UCR proposal W-2 of PR-L1-4a).
+  it("covers 26 codes through a thrown ApiFailure", () => {
+    expect(codes).toHaveLength(26);
+    expect(codes).toContain("WEBHOOK_SIGNATURE_INVALID");
   });
 
   it.each(codes)("%s", async (code) => {
