@@ -1,0 +1,144 @@
+import { createHash } from "node:crypto";
+import type { PaymentWebhookVerifier, VerifiedWebhook } from "@off-r39x/application";
+import { type createWebhookReceiptRepository, isDatabaseTemporaryFailure } from "@off-r39x/db";
+import type { Context } from "hono";
+import { z } from "zod";
+import type { ApiEnvironment } from "../failure.ts";
+import { errorResponse, successResponse } from "../respond.ts";
+
+// API-WHK-001, the intake boundary of the Stripe Webhook (SPEC-070 section 17.1 steps 1-4, SPEC-110 section 32 steps 1-7).
+// PR-L1-4a only: the route is NOT registered here (PR-L1-4c mounts it, removes the 64 KiB bodyLimit for this path and
+// supplies the dispatch). The order is fixed and each step stops the next:
+//   1. read the raw body up to 1 MiB (413 before anything else; SEC-PAY-005, SEC-API-014),
+//   2. verify the signature over the raw bytes (400 WEBHOOK_SIGNATURE_INVALID, no database access; SEC-PAY-007,
+//      REL-WHK-001, PAY-WHK-005, DEV-API-008), including the rotation overlap and the Stripe mode (SEC-KEY-007,
+//      SEC-PAY-012: the verifier answers null for all of them),
+//   3. the stage 2 hook (SPEC-110 section 24.1),
+//   4. resolve the Receipt of the verified Event ID (PAY-WHK-007), and
+//   5. hand a new or FAILED_RETRYABLE Event to the injected dispatch; a PROCESSED / IGNORED duplicate does no business
+//      work (PAY-WHK-008).
+// A Receipt that cannot be saved because of a temporary database failure is a 5xx so that Stripe retries (REL-WHK-003).
+// The raw body, the signature header, the secrets and the snapshot are never logged, stored or returned (DEV-API-009,
+// OBS-WHK-001, SEC-PII-007): after the digest is taken the bytes are no longer referenced.
+//
+// Not decided yet (UCR proposal W-4, AGENTS.md section 7): a duplicate of a RECEIVED or REVIEW_REQUIRED Receipt. Until
+// the specification PR is merged it fails closed with 500 INTERNAL_ERROR and is not dispatched.
+
+type AppContext = Context<ApiEnvironment>;
+
+/** SPEC-110 section 13, SEC-PAY-005: the Webhook body is at most 1 MiB; a larger one is 413. */
+export const STRIPE_WEBHOOK_BODY_LIMIT = 1_048_576;
+
+export type StripeWebhookDelivery = {
+  readonly event: VerifiedWebhook;
+  /** The Receipt as resolved: a new row is RECEIVED, a reprocessed one is FAILED_RETRYABLE. */
+  readonly receipt: {
+    readonly stripeEventId: string;
+    readonly state: "RECEIVED" | "FAILED_RETRYABLE";
+    readonly created: boolean;
+  };
+};
+
+export type StripeWebhookIntakeDependencies = {
+  readonly verifier: PaymentWebhookVerifier;
+  readonly receipts: Pick<ReturnType<typeof createWebhookReceiptRepository>, "resolve">;
+  /** The business handling and the section 32.2 answer: PR-L1-4c. */
+  readonly dispatch: (c: AppContext, delivery: StripeWebhookDelivery) => Promise<Response>;
+  /** After a verified signature and before the database (SPEC-110 section 24.1, Webhook stage 2). A Response ends the request. */
+  readonly afterVerification?: (
+    c: AppContext,
+    event: VerifiedWebhook,
+  ) => Promise<Response | undefined>;
+};
+
+class BodyTooLarge extends Error {}
+
+/** The raw bytes of the request, read from the stream and abandoned as soon as the total passes the limit. */
+async function readRawBody(request: Request): Promise<Uint8Array> {
+  const declared = request.headers.get("content-length");
+  if (declared !== null && /^\d+$/.test(declared) && Number(declared) > STRIPE_WEBHOOK_BODY_LIMIT)
+    throw new BodyTooLarge();
+  const body = request.body;
+  if (!body) return new Uint8Array(0);
+  const reader = body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > STRIPE_WEBHOOK_BODY_LIMIT) throw new BodyTooLarge();
+      chunks.push(value);
+    }
+  } finally {
+    await reader.cancel().catch(() => {});
+    reader.releaseLock();
+  }
+  return Buffer.concat(chunks);
+}
+
+const temporary = (error: unknown): boolean => isDatabaseTemporaryFailure(error);
+
+export function createStripeWebhookIntake(
+  deps: StripeWebhookIntakeDependencies,
+): (c: AppContext) => Promise<Response> {
+  return async (c) => {
+    let bytes: Uint8Array;
+    try {
+      bytes = await readRawBody(c.req.raw);
+    } catch (error) {
+      if (error instanceof BodyTooLarge) return errorResponse(c, "PAYLOAD_TOO_LARGE");
+      throw error;
+    }
+
+    const event = deps.verifier.verify(bytes, c.req.header("Stripe-Signature") ?? "");
+    // The refusal record is the verifier's; the intake adds none, and nothing reaches the database.
+    if (event === null) return errorResponse(c, "WEBHOOK_SIGNATURE_INVALID");
+
+    if (deps.afterVerification) {
+      const answer = await deps.afterVerification(c, event);
+      if (answer) return answer;
+    }
+
+    const payloadSha256 = createHash("sha256").update(bytes).digest();
+
+    let resolved: Awaited<ReturnType<StripeWebhookIntakeDependencies["receipts"]["resolve"]>>;
+    try {
+      resolved = await deps.receipts.resolve({
+        stripeEventId: event.id,
+        eventType: event.type,
+        stripeObjectId: event.objectId,
+        stripeAccountId: event.account,
+        livemode: event.livemode,
+        payloadSha256,
+        canonicalSnapshot: event.snapshot,
+      });
+    } catch (error) {
+      // REL-WHK-003: a Receipt that could not be saved is a 5xx; Stripe resends. Nothing of the exception is returned.
+      return errorResponse(c, temporary(error) ? "DATABASE_TEMPORARY_FAILURE" : "INTERNAL_ERROR");
+    }
+    // An unknown COMMIT outcome converges on the same row when Stripe resends (the Event ID is unique).
+    if (resolved.status === "commit_unknown") return errorResponse(c, "DATABASE_TEMPORARY_FAILURE");
+
+    const receipt = resolved.value;
+    if (receipt.kind === "created")
+      return await deps.dispatch(c, {
+        event,
+        receipt: { stripeEventId: event.id, state: "RECEIVED", created: true },
+      });
+    switch (receipt.processingState) {
+      case "PROCESSED":
+      case "IGNORED":
+        return successResponse(c, z.strictObject({}), {});
+      case "FAILED_RETRYABLE":
+        return await deps.dispatch(c, {
+          event,
+          receipt: { stripeEventId: event.id, state: "FAILED_RETRYABLE", created: false },
+        });
+      default:
+        // RECEIVED / REVIEW_REQUIRED: undecided (UCR proposal W-4). Fail closed; Stripe resends.
+        return errorResponse(c, "INTERNAL_ERROR");
+    }
+  };
+}

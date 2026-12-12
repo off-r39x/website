@@ -4,6 +4,9 @@ import { lowerCaseUuidSchema } from "./common.ts";
 export const errorStatuses = {
   MALFORMED_REQUEST: 400,
   VALIDATION_FAILED: 400,
+  // SPEC-110 section 32 step 4, SEC-PAY-007: a Provider Webhook whose signature is missing, wrong or outside the
+  // tolerance. Not a row of the section 21 table yet: adding it is UCR proposal W-2 (plan 20261212-l1-4a).
+  WEBHOOK_SIGNATURE_INVALID: 400,
   AUTHENTICATION_REQUIRED: 401,
   EMAIL_VERIFICATION_REQUIRED: 403,
   AUTHORIZATION_DENIED: 403,
@@ -39,6 +42,8 @@ export type ErrorCode = keyof typeof errorStatuses;
 export const errorRetryable = {
   MALFORMED_REQUEST: false,
   VALIDATION_FAILED: false,
+  // REL-WHK-001: a signature failure is not a retryable business failure (outside the section 21 table until W-2).
+  WEBHOOK_SIGNATURE_INVALID: false,
   AUTHENTICATION_REQUIRED: "conditional",
   EMAIL_VERIFICATION_REQUIRED: false,
   AUTHORIZATION_DENIED: false,
@@ -140,6 +145,7 @@ export const errorSchema = z.strictObject({
   error: z.discriminatedUnion("code", [
     fixed("MALFORMED_REQUEST"),
     fixed("VALIDATION_FAILED"),
+    fixed("WEBHOOK_SIGNATURE_INVALID"),
     conditional("AUTHENTICATION_REQUIRED"),
     fixed("EMAIL_VERIFICATION_REQUIRED"),
     fixed("AUTHORIZATION_DENIED"),

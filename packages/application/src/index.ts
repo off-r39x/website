@@ -43,11 +43,41 @@ export interface PaymentLookup {
     | ProviderFailure
   >;
 }
+/** Which webhook secret verified the request (SPEC-140 section 46.1: an internal distinction, never a stored value). */
+export type WebhookSecretSlot = "current" | "previous";
+/**
+ * The minimal, provider-neutral snapshot of a verified Event that a Receipt may keep (SPEC-100 section 22 Payload
+ * retention decision, SEC-PII-007, PAY-SEC-003): Event ID and type, object IDs, status, amount, currency and provider
+ * timestamps only. An item whose value has an unexpected type or shape is absent, never coerced.
+ */
+export interface WebhookEventSnapshot {
+  readonly event_id: string;
+  readonly event_type: string;
+  readonly event_created: number;
+  readonly livemode: boolean;
+  readonly object_type?: string;
+  readonly object_id?: string;
+  readonly status?: string;
+  readonly payment_status?: string;
+  readonly amount_total?: number;
+  readonly amount?: number;
+  readonly currency?: string;
+  readonly object_created?: number;
+  readonly expires_at?: number;
+  readonly payment_intent_id?: string;
+  readonly charge_id?: string;
+}
 export interface VerifiedWebhook {
   readonly id: string;
   readonly type: string;
   readonly created: number;
   readonly livemode: boolean;
+  /** The Event's `account`, only when it is a string of the expected shape. */
+  readonly account: string | null;
+  /** The Event object's ID (`data.object.id`), only when it is a string of the expected shape. */
+  readonly objectId: string | null;
+  readonly snapshot: WebhookEventSnapshot;
+  readonly secretSlot: WebhookSecretSlot;
 }
 export interface PaymentWebhookVerifier {
   verify(rawBody: Uint8Array, signature: string): VerifiedWebhook | null;

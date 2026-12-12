@@ -1,8 +1,13 @@
-import type { PaymentLookup, PaymentWebhookVerifier } from "@off-r39x/application";
+import type {
+  PaymentLookup,
+  PaymentWebhookVerifier,
+  WebhookSecretSlot,
+} from "@off-r39x/application";
 import { DeadlineError, TIMEOUTS, withDeadline } from "@off-r39x/reliability";
 import Stripe from "stripe";
 import { client, type Logger } from "./client";
 import { logCorrelated } from "./log";
+import { snapshotOfWebhookEvent } from "./webhook-snapshot";
 
 type LookupKind = "BLOCKED" | "TEMPORARY_FAILURE";
 interface LookupFailure {
@@ -167,14 +172,27 @@ export function createStripeLookup(
     },
   };
 }
-/** Raw bytes only; verification never mutates provider or business state. */
+/**
+ * Raw bytes only; verification never mutates provider or business state. `webhookSecrets.previous` is the retiring
+ * secret of a rotation overlap (SEC-KEY-007, SPEC-140 section 46.1): a request signed with it is accepted with the same
+ * tolerance and the same checks, and reported as `secretSlot: "previous"`.
+ */
 export function createStripeWebhookVerifier(
   secret: string,
-  webhookSecret: string,
+  webhookSecrets: { readonly current: string; readonly previous?: string },
   expectedMode: "live" | "test",
   logger?: Logger,
 ): PaymentWebhookVerifier {
   if (expectedMode !== "live" && expectedMode !== "test") throw new Error("Invalid webhook mode");
+  // SEC-KEY-006: a malformed or duplicated secret fails at construction; the message never names a value.
+  const { current, previous } = webhookSecrets;
+  if (typeof current !== "string" || current.length === 0)
+    throw new Error("Invalid webhook secret configuration");
+  if (
+    previous !== undefined &&
+    (typeof previous !== "string" || previous.length === 0 || previous === current)
+  )
+    throw new Error("Invalid webhook secret configuration");
   const sdk = client(secret);
   /** SPEC-160 section 22.2 (webhook_signature): the Operation comes from the calling correlation (OBS-SEC-011). */
   const reject = (
@@ -213,17 +231,25 @@ export function createStripeWebhookVerifier(
         // Defensive: section 22.2 gives no record value for an SDK without a signature helper, so none is written.
         if (!verifier) return null;
         // Everything the signature check throws is a signature refusal: a malformed v1 value makes the SDK's
-        // comparison throw a plain Error rather than StripeSignatureVerificationError.
-        try {
-          verifier.verifyHeader(
-            Buffer.from(rawBody),
-            signature,
-            webhookSecret,
-            sdk.webhooks.DEFAULT_TOLERANCE,
-          );
-        } catch {
-          return invalidSignature();
-        }
+        // comparison throw a plain Error rather than StripeSignatureVerificationError. The current secret is tried
+        // first, then the previous one, with the same tolerance; the refusal is recorded once, when both fail.
+        const verifies = (webhookSecret: string): boolean => {
+          try {
+            verifier.verifyHeader(
+              Buffer.from(rawBody),
+              signature,
+              webhookSecret,
+              sdk.webhooks.DEFAULT_TOLERANCE,
+            );
+            return true;
+          } catch {
+            return false;
+          }
+        };
+        let secretSlot: WebhookSecretSlot;
+        if (verifies(current)) secretSlot = "current";
+        else if (previous !== undefined && verifies(previous)) secretSlot = "previous";
+        else return invalidSignature();
         // Parsed once, after the signature, as constructEvent does; a body that is not JSON, or JSON that is not a provider event,
         // is recorded every time as WEBHOOK_EVENT_INVALID (OBS-SEC-012 items 2 and 3).
         let event: Stripe.Event;
@@ -251,7 +277,14 @@ export function createStripeWebhookVerifier(
         // A configuration mismatch after a valid signature is never aggregated (OBS-SEC-012, OBS-WHK-004).
         if (event.livemode !== (expectedMode === "live"))
           return reject("ERROR", "SECURITY_FAILURE", "STRIPE_MODE_MISMATCH");
-        return { id: event.id, type: event.type, created: event.created, livemode: event.livemode };
+        return {
+          id: event.id,
+          type: event.type,
+          created: event.created,
+          livemode: event.livemode,
+          ...snapshotOfWebhookEvent(event),
+          secretSlot,
+        };
       } catch {
         // An internal exception that reaches here has no value in section 22.2, so none is recorded.
         return null;
