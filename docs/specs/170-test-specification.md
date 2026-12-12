@@ -932,6 +932,7 @@ Entry / Karaoke / Goodsそれぞれで次をTestする。
 - Browser returnだけでは`CONFIRMED`にしない
 - duplicate success webhook
 - 同じEvent IDの並行受信: 最初のrequestがReceiptを `RECEIVED` で作って処理している間（最後の更新から8秒以内）に来た同じEvent IDのrequestは、業務処理を呼ばず、Receiptを変えずに `503 TEMPORARY_UNAVAILABLE` を返す。`updated_at` が8秒より古い `RECEIVED` のReceiptに同じEvent IDのrequestが並行して来た場合は、条件付き更新に勝った1つだけが同じEvent / Business Causeとして処理を引き継ぎ、業務処理は1回だけ始まり、他は `503`。race windowはbarrier / lock hookと、`updated_at` を過去の値にしたReceiptで作る（`SPEC-110` §32 手順9、`SPEC-070` `PAY-WHK-008`・`PAY-IDM-003`、`TST-CON-001`）
+- 引き継がれたrequestの遅れた確定: 最初のrequestの処理をhookで止めたまま、`updated_at` を8秒より古くしたReceiptに同じEvent IDのrequestを送って引き継がせる。(1) 引き継いだrequestが `PROCESSED` で確定した後に、最初のrequestを再開して `FAILED_RETRYABLE` の保存（hard deadlineの後の保存）と `PROCESSED` の確定をそれぞれ試みる。(2) 引き継いだrequestが確定する前に、最初のrequestが確定を試み、その後に引き継いだrequestが確定する。どちらも、最初のrequestの確定の条件付き更新は0行で、そのDomainの変更はROLLBACKされ、応答は `503 TEMPORARY_UNAVAILABLE` であり、Receiptは引き継いだrequestの結果になり、業務効果は1回だけである（`SPEC-110` §32 手順16、`SPEC-070` `PAY-WHK-008`・`PAY-IDM-003`、`TST-CON-001`）
 - `REVIEW_REQUIRED` のReceiptがある同じEvent IDの再受信は、業務処理を呼ばず `200`（bodyは `{"data":{},"meta":{"request_id":…}}`）を返し、Receiptを変えない（`SPEC-110` §32 手順8）
 - out-of-order webhook
 - same Order confirmation concurrency
@@ -2132,7 +2133,7 @@ SPEC-170に準拠したTest implementationは、少なくとも次をすべて�
 - `UCR-150-007`: `INCORPORATED`（`SPEC-150` `REL-PAY-013`・§21.1・§21.2・§42、`SPEC-110` §29 手順4、`SPEC-100` §48、本書 §32・§50・§51・§62のTest）
 - `UCR-110-021`: `INCORPORATED`（`SPEC-110` §21・§32・§32.2・§50。Test Case IDは実装のWork Planが §5 に従って割り当てる）
 - `UCR-140-005`: `INCORPORATED`（`SPEC-140` `SEC-PAY-011`・`SEC-PAY-012`、`SPEC-110` §32 手順5、`SPEC-070` §17.1・`PAY-WHK-015`、`SPEC-160` `OBS-SEC-012`、本書 §47 のTest）
-- `UCR-110-022`: `INCORPORATED`（`SPEC-110` §32 手順6・8・9・§32.2、`SPEC-070` `PAY-WHK-008`、本書 §32 のTest）
+- `UCR-110-022`: `INCORPORATED`（`SPEC-110` §32 手順6・8・9・16・§32.2、`SPEC-070` `PAY-WHK-008`、本書 §32 のTest）
 - `UCR-180-009`: `INCORPORATED`（`SPEC-180` §30.2 `INF-PRV-005`・§29・§40、`SPEC-140` §46.1・§85、`SPEC-160` §30 `OBS-WHK-005`、本書 §47 のTest）
 - `UCR-070-003`: `INCORPORATED`（`SPEC-070` §8・§17.1・`PAY-WHK-015`、`SPEC-110` §32 手順5、本書 §47・§18のTest）
 - `UCR-150-006`: `INCORPORATED`（`SPEC-150` `REL-REC-018〜019`・§43、`SPEC-110` §30・§48.3.8、`SPEC-100` §19・§40・§43・§48、本書 `TC-API-004-003` のTest）
