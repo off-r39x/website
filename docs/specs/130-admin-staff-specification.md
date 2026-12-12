@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-130
 title: Admin and Staff Specification
-version: 2.3.0
+version: 2.4.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -907,6 +907,8 @@ currencyは当該Eventの他の販売設定のいずれとも異なる値へ変�
 
 nameは前後の空白を除いた値で、空でなく、1〜200 Unicode code pointsで、制御文字（`Cc`）やwell-formedでない文字列を含まない（`SPEC-030` `BR-SAL-010`）。serverが `400 VALIDATION_FAILED` で拒否した場合、UIはその結果を表示し、値を切り詰め・置換して自動補正・自動再送しない。
 
+価格（`unit_amount`）は通貨の最小単位で0以上99,999,999以下の整数とする（`SPEC-030` `BR-SAL-011`）。serverが `400 VALIDATION_FAILED` で拒否した場合、UIはその結果を表示し、値を上限へ切り詰めて自動補正・自動再送しない。
+
 Inventoryは同PATCHへ混在させず、専用Inventory Adjustment commandを使用する。
 
 ### 29.2 Inventory Adjustment
@@ -1181,6 +1183,7 @@ Trace: `FR-ADM-016〜017,019〜022`, `FR-GDS-014〜015`, `AR-ROLE-012〜015`, `A
 - sales capacityをheld + committed未満へ変更できない
 - currencyを当該Eventの他の販売設定のいずれとも異なる値へ変更できない（`SPEC-030` `BR-SAL-009`。混在した状態では既にある値へ揃える変更はできる。serverが `422 DOMAIN_RULE_VIOLATION` で拒否し、UIは値を自動補正・自動再送しない）
 - nameは `SPEC-030` `BR-SAL-010` に従う（前後の空白を除いた値で、空でなく、1〜200 Unicode code points、`Cc` とwell-formedでない文字列を含まない。serverが `400 VALIDATION_FAILED` で拒否し、UIは値を切り詰め・置換して自動補正・自動再送しない）
+- 価格（`unit_amount`）は `SPEC-030` `BR-SAL-011` に従う（通貨の最小単位で0以上99,999,999以下。serverが `400 VALIDATION_FAILED` で拒否し、UIは値を上限へ切り詰めて自動補正・自動再送しない）
 - current sale state / periodはserver-sideで再評価
 - existing confirmed Order / Ticket snapshotを編集により書き換えない
 - price変更は新規purchase判定へ反映し、既存Order snapshotへ遡及しない
@@ -1211,6 +1214,8 @@ Configuration変更は新規availability / purchase startへ反映する。既�
 currencyは当該Eventの他の販売設定のいずれとも異なる値へ変更できない（`SPEC-030` `BR-SAL-009`。混在した状態では、既にある値へ揃える変更はできる）。serverが `422 DOMAIN_RULE_VIOLATION` で拒否した場合、UIはその結果を表示し、値を自動補正・自動再送しない。
 
 nameは前後の空白を除いた値で、空でなく、1〜200 Unicode code pointsで、制御文字（`Cc`）やwell-formedでない文字列を含まない（`SPEC-030` `BR-SAL-010`）。serverが `400 VALIDATION_FAILED` で拒否した場合、UIはその結果を表示し、値を切り詰め・置換して自動補正・自動再送しない。
+
+価格（`unit_amount`）は通貨の最小単位で0以上99,999,999以下の整数とする（`SPEC-030` `BR-SAL-011`）。serverが `400 VALIDATION_FAILED` で拒否した場合、UIはその結果を表示し、値を上限へ切り詰めて自動補正・自動再送しない。
 
 ### 32.3 API boundary
 
@@ -2576,6 +2581,7 @@ Trace: `FR-STF-016`, `FR-XFN-004,017,033`, `AR-ROLE-015`, `TQR-SEC-*`, `EML-SEC-
 41. Admin authoritative read（Slot / Scope / Goods / Event / FAQ / Announcement）は `SPEC-110` のcanonical read operationだけを使用し、Public APIやBrowser cacheで代用しない。
 42. 販売設定の編集（`PG-ADM-006`、`PG-ADM-012`、`PG-ADM-014`）は、currencyを当該Eventの他の販売設定のいずれとも異なる値へ変更できないこと（`SPEC-030` `BR-SAL-009`）をserverの `422 DOMAIN_RULE_VIOLATION` で扱い、値を自動補正・自動再送しない（`UCR-030-002`）。
 43. 販売設定の編集（`PG-ADM-006`、`PG-ADM-012`、`PG-ADM-014`）は、nameが `SPEC-030` `BR-SAL-010` に反する値をserverの `400 VALIDATION_FAILED` で扱い、値を切り詰め・置換して自動補正・自動再送しない（`UCR-030-005`）。
+44. 販売設定の編集（`PG-ADM-006`、`PG-ADM-012`、`PG-ADM-014`）は、価格（`unit_amount`）が `SPEC-030` `BR-SAL-011` の金額の上限（通貨の最小単位で99,999,999）を超える値をserverの `400 VALIDATION_FAILED` で扱い、値を上限へ切り詰めて自動補正・自動再送しない（`UCR-030-006`）。
 
 ---
 
@@ -2663,6 +2669,13 @@ Trace: `FR-STF-016`, `FR-XFN-004,017,033`, `AR-ROLE-015`, `TQR-SEC-*`, `EML-SEC-
 - **Status:** `INCORPORATED`（本書 v2.3.0、`SPEC-030 v2.6.0`、`SPEC-110 v2.21.0`。プロジェクト所有者の決定、2026-12-08）
 - **Canonical evidence:** `SPEC-030` `BR-SAL-010`（販売対象3種の表示名称とOrder Item Snapshotの名称は、trim済みで空でなく、well-formedで、1〜200 Unicode code pointsで、`Cc` を含まない）、`SPEC-110` `API-ADM-ENT-SALES-003`・`API-ADM-GDS-004`・`API-ADM-KRK-SALES-003` のName（trim後に検証し、反する値は `400 VALIDATION_FAILED`）。
 - **本書側反映:** §29.1、§31.2、§32.2、§71 項目43。画面のfield・Page・Capabilityは変更しない。
+- **残作業:** なし。管理画面の実装は、各管理APIのmountと同じ後続の作業で行う。
+
+## 78.3 UCR-030-006 — 金額の上限（SPEC-030起票）
+
+- **Status:** `INCORPORATED`（本書 v2.4.0、`SPEC-030 v2.7.0`、`SPEC-110 v2.22.0`。プロジェクト所有者の決定、2026-12-11）
+- **Canonical evidence:** `SPEC-030` `BR-SAL-011`（販売設定の価格、Order Item Snapshotの単価と小計、Orderの合計は、通貨によらず通貨の最小単位で0以上99,999,999以下）、`SPEC-110` `API-ADM-ENT-SALES-003`・`API-ADM-GDS-004`・`API-ADM-KRK-SALES-003` のUnit amount（上限を超える値は `400 VALIDATION_FAILED`）。
+- **本書側反映:** §29.1、§31.2、§32.2、§71 項目44。画面のfield・Page・Capabilityは変更しない。
 - **残作業:** なし。管理画面の実装は、各管理APIのmountと同じ後続の作業で行う。
 
 ---
