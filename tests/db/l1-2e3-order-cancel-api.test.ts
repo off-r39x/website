@@ -744,23 +744,18 @@ describe("TC-API-IDM-006-006 a key that another request used is 409 IDEMPOTENCY_
       attempts: ["SUCCEEDED"],
     });
     const { order: e } = await seedUnpaid(me, eventId, "ENTRY", { state: "CANCELED" });
-    // Five requests of one Auth Subject are above the purchase_checkout Burst of 3 (SEC-ABU-013), which is not under test here:
-    // the Burst is raised for this case only. Stage 3 (purchase_checkout.resource, 60 per Order and minute) keeps its value.
-    const r = appFor(me, {
-      overrides: {
-        purchase_checkout: {
-          burst_limit: 10,
-          sustained_limit: 12,
-          additional: { "purchase_checkout.resource": { limit: 60, window_seconds: 60 } },
-        },
-      },
-    });
-    expect((await r.cancel(a.ref)).status).toBe(200);
+    // Five requests of one Auth Subject are above the purchase_checkout Burst of 3 (SEC-ABU-013; the registry ceiling, which the
+    // configuration cannot raise), and the Burst is not under test here. Each request therefore goes through its own app, whose
+    // in-memory rate limit starts empty; the database, the repositories and the Provider port double are the same for all five,
+    // so the record of A's key is the one every later request reads.
+    const closer = createCheckoutClosureDouble();
+    const appOnce = () => appFor(me, { closer });
+    expect((await appOnce().cancel(a.ref)).status).toBe(200);
     const others = [b, c, d, e];
     const before = await observe(others);
     const recordsBefore = await observe([a]);
     for (const order of others) {
-      const res = await r.cancel(order.ref);
+      const res = await appOnce().cancel(order.ref);
       expect(res.status, order.ref).toBe(409);
       const error = await errorOf(res);
       expect(error.code, order.ref).toBe("IDEMPOTENCY_KEY_REUSED");
@@ -769,7 +764,7 @@ describe("TC-API-IDM-006-006 a key that another request used is 409 IDEMPOTENCY_
     expect(await observe(others)).toEqual(before);
     expect((await observe([a])).recordRows).toEqual(recordsBefore.recordRows);
     expect(await recordsOf(admin, me.id)).toHaveLength(1);
-    expect(r.closer.calls).toEqual([]);
+    expect(closer.calls).toEqual([]);
   });
 });
 
