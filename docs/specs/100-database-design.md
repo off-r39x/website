@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-100
 title: Database Design
-version: 2.10.0
+version: 2.11.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -307,7 +307,22 @@ GENERATED ALWAYS AS (unit_amount * quantity::bigint) STORED
 
 **DB-MNY-002:** Stripe `amount_total` / currencyは保存済みOrder snapshotとexact comparisonする。
 
-Trace: `BR-SAL-001〜002`, `BR-ORD-003`, `DI-030-011`, `PAY-ORD-005〜009`.
+**DB-MNY-003:** 金額の上限（`SPEC-030` `BR-SAL-011`。通貨によらず、通貨の最小単位で99,999,999以下）を、次の名前付きCHECKで守る（`UCR-030-006`）。既存の `>= 0` のCHECKは変えない。
+
+```text
+ck_entry_ticket_offerings_unit_amount_limit        (app.entry_ticket_offerings.unit_amount)
+ck_karaoke_sales_configurations_unit_amount_limit  (app.karaoke_sales_configurations.unit_amount)
+ck_goods_unit_amount_limit                         (app.goods.unit_amount)
+ck_order_items_unit_amount_limit                   (app.order_items.unit_amount)
+ck_order_items_line_total_amount_limit             (app.order_items.line_total_amount)
+ck_orders_total_amount_limit                       (app.orders.total_amount)
+
+  <column> <= 99999999
+```
+
+単価が金額の上限以下であれば、数量が `integer` の上限（2,147,483,647）でも、`line_total_amount` の式 `unit_amount * quantity::bigint` は約2.15×10^17で `bigint` の範囲に収まり、generated columnの計算はoverflowしない。Orderの合計はOrder Itemの小計の和であり、Itemの数と数量によっては中間値が `bigint` の範囲を超えうるため、Hono APIは合計を範囲を超えない整数演算（ECMAScriptの `BigInt`、PostgreSQLの `numeric` など）で求め、金額の上限と比べてから保存する（`DB-MNY-001`）。合計が上限を超える場合の応答は `SPEC-110` §28 が定める。金額の上限はJavaScriptの安全な整数の上限（2^53 − 1）より小さく、上限を満たす値は `Number` で正確に表せる。DBの型（`bigint`）とAPIのwireの表現（`SPEC-110` §11 のdecimal string）は変えない。CHECKは最後の防御であり、違反の `23514` を利用者の入力の誤りへ変換しない（`SPEC-110` §50）。Stripeから受け取った金額の列（`app.payment_bindings` の `amount_total` など）には本CHECKを置かない（Orderの合計との不一致は `DB-MNY-002`、`SPEC-070` `PAY-ORD-009` で扱う）。既存の行がある環境へは §61 の手順で追加し、検証付きで有効にする（`NOT VALID` のまま残さない）。違反する行が1行でもあればmigrationを失敗させてdeploymentを止め、金額を補正せず、Order Item SnapshotとOrderの合計を変更しない（`BR-SAL-002`、`SPEC-070` `PAY-ORD-008`）。違反する行を持つOrderのための新しいState・Operation・回復手順は追加しない。Productionでは本migrationより前に販売設定・Orderの行を作らない（本改訂の時点でProductionは稼働していない）ことを前提とし、合成データだけを持つ環境（development・staging・test）で違反する行がある場合は、そのDBを作り直して解消する。この前提が成り立たない場合（Productionに本migrationより前の行がある場合）は、別の仕様変更で扱う。
+
+Trace: `BR-SAL-001〜002`, `BR-SAL-011`, `BR-ORD-003`, `DI-030-011`, `PAY-ORD-005〜009`.
 
 ## 10. State representation
 
@@ -483,7 +498,7 @@ Index: `ix_sponsor_logos_event_state_sort(event_id, state, sort_order, public_re
 
 **DB-SEED-002:** 判定と作成は、1つのDB transactionで行い、`pg_advisory_xact_lock(hashtext('app:initial-data-seed'))` で同時実行を直列化する。lockは、件数の判定（SELECT）より前に取得する。検証に失敗した場合は、全体をrollbackし、一部の行だけを残さない。DB commitの結果が不明な場合（COMMIT送信後、acknowledgement受領前の接続断。`SPEC-150` `REL-DB-006`）は、blind再INSERTをせず、新しい接続で再照合する（`SPEC-150 §20` のUnknown DB commitと同じ）。再照合は1つのDB transactionで行い、同じ `pg_advisory_xact_lock(hashtext('app:initial-data-seed'))` を取得してから、SELECTする（READ COMMITTEDでは、元のtransactionがCOMMITを処理している間は、その行とAudit Eventが見えないため。元の接続がlockを保持している間は、lockの取得が待たされ、元のtransactionの終了後にcommit済みの行とAudit Eventを確認できる）。lockの取得は、`REL-DB-001` のtimeout・retry budget内で待ち、超過した場合は(4)とする。照合の基準は、結果不明になった実行が作る予定だった行（その実行で `CREATED` になる予定だった対象の行）とする。Eventを作る実行はEvent、Offeringを作る実行は当該EventのOffering、Goodsを作る実行は当該EventのGoodsとそのInventory、Karaoke Sales Configurationを作る実行は当該EventのKaraoke Sales Configuration、Exclusive Scopeを作る実行は当該EventのScopeとそのSlotを基準とする（例: Event既存でOfferingだけを作る実行はそのEventに紐づくOffering）。既存のEventだけ、およびその実行で `EXISTING`・`DEFERRED` になる予定だった対象の行だけでは、成功の根拠にしない。(1) この実行の `operation_execution_id` を持つAudit Event（`SPEC-160` `OBS-AUD-014`）があれば、commit済みと判断して `CREATED` とする。(2) この実行のAudit Eventがなく、作る予定だった行が揃っていれば、他の実行が作成済みであり、`NOOP` とする。(3) この実行のAudit Eventがなく、作る予定だった行が揃っていなければ、未commitと確認できたので、`REL-DB-001` のretry budget内で、判定から同じ手順を再試行する（作る予定だった行の一部だけが存在する状態は、この実行のtransactionでは作られない。`DB-SEED-001` に従って判定する）。(4) 再照合ができない場合（接続できない、lockの待ちが超過した）は `UNKNOWN_RESULT` とし（`SPEC-180` `INF-SEED-004`）、commit済みである可能性がある行とAudit Eventを削除・修復せずに残す。外部呼出しを行わない。既存の行を更新しないため、§47のlock順序へ影響しない。
 
-**DB-SEED-003:** 入力のtop-level keyは `event`、`entry_ticket_offerings`、`goods`、`karaoke` の4つとし、常に必須とする。`event` はobject、`entry_ticket_offerings` と `goods` は配列、`karaoke` はkey `sales_configuration`（object）、`exclusive_scopes`（配列）、`slot_windows`（配列）の3つを持つobjectとする。`goods` と `karaoke` だけは、値に `null`（保留。`DB-SEED-001`）を書ける。`event` と `entry_ticket_offerings` の `null` は拒否する。作成の候補（行が0件の対象。Karaoke Slotは含めない）があるときだけ、入力を読んで全体をstrictに検証する（`SPEC-180` `INF-SEED-004`）。候補がなければ入力を要求せず `NOOP` とし、候補があるのに入力が未設定または不正なときは、候補がすべて保留の場合も含めて `FAILED` とする（保留かどうかも入力で決まるため）。keyの欠落と未知のkeyを拒否し、§13.1・§15のCHECKと同じ条件（`starts_at < ends_at`、`sales_starts_at < sales_ends_at`、`checkin_opens_at < checkin_closes_at`、`unit_amount >= 0`、`currency` が大文字3文字、`sales_capacity >= 0`、`purchase_limit > 0` など）をコマンドで検証したうえで、DBのCHECKを最後の防御とする。入力のEntry Ticket Offering、Goods、Karaoke Sales Configurationの `name` は、ECMAScript `String.prototype.trim()` 相当で前後の空白を除いてから、`SPEC-030` `BR-SAL-010` の規則（空でない、well-formed、1〜200 Unicode code points、`Cc` を含まない）で検証し、作成する行にはtrim後の値を保存する（`DB-SAL-003`、`UCR-030-005`）。反する値（空白だけの値を含む）は、切り詰め・置換・除去で補正せず、他の検証の失敗と同じく `FAILED` とし、全体をrollbackする。EventとExclusive Scopeの `name` は本規則の対象外であり、従来どおり §13.1・§27 の条件だけで検証する。販売設定の `currency` は、次も検証する（`SPEC-030` `BR-SAL-009`、`UCR-030-002`）。(a) 入力のEntry Ticket Offering、Goods、Karaoke Sales Configuration（保留の `null` の対象を除く。`EXISTING` となる対象の入力を含む）の `currency` が1種類であること。(b) 作成する販売設定がある場合、その `currency` が、当該Eventの既存のEntry Ticket Offering、Goods、Karaoke Sales Configurationの `currency` と同じであること（既存の行は、件数の判定と同じlockの後に読む。当該Eventの既存の販売設定が0件の場合は比べる相手がないので、(b) を満たすものとする。既存の販売設定の `currency` が既に2種類以上ある場合は、この条件を満たさない）。(a)・(b) に反する場合は、他の検証の失敗と同じく `FAILED` とし、全体をrollbackする（`SPEC-180` `INF-SEED-004`）。作成する販売設定がない場合（販売設定の対象がすべて `EXISTING`・`DEFERRED`）は、(b) を検証しない。この検証のために列・制約を追加しない（`DB-SEED-007`）。Exclusive Scopeの `sort_order` はDBのDEFAULTに頼らず、入力で必須とする。Karaoke Slotのwindowは次を検証する。(1) `window_start < window_end`。windowの開始を丸めない（`SPEC-090` `KRK-GEN-003`）。(2) 各windowが `SPEC-090 §8.2` の候補を1件以上作ること（`window_end` を越える最終cycleは作らない。`KRK-GEN-002`）。(3) 異なるwindowから作る候補のOccupancy Interval `[usage_start, cycle_end)` が重ならないこと（接するのは可。`DB-KRK-002`）。(4) 1回の実行で作るSlotの総数（作るScopeごとの候補数の合計）が1,000件以下であること（transactionの期限（`SPEC-150 §9`）内に収めるため）。同じScopeでのOccupancy Intervalの重なりはコマンドで先に拒否し、排他制約 `ex_karaoke_slots_scope_occupancy`（§28.1）を最後の防御とする。ID（親のIDを含む）、`public_ref`、counter（Goods Inventoryの `saleable_capacity` を含む）、`created_at` / `updated_at`、`business_timezone`、`sale_control_state`、`standard_usage_minutes` / `standard_maintenance_minutes`、Karaoke Slotの `state`・3時刻・`generation_cause_key`・`generation_candidate_no` は入力として受け取らない。`public_ref` はDBが生成する。未設定の項目へ推測値を入れず、nullableな項目は入力になければ `NULL` のままとする（`BR-EVT-001`）。
+**DB-SEED-003:** 入力のtop-level keyは `event`、`entry_ticket_offerings`、`goods`、`karaoke` の4つとし、常に必須とする。`event` はobject、`entry_ticket_offerings` と `goods` は配列、`karaoke` はkey `sales_configuration`（object）、`exclusive_scopes`（配列）、`slot_windows`（配列）の3つを持つobjectとする。`goods` と `karaoke` だけは、値に `null`（保留。`DB-SEED-001`）を書ける。`event` と `entry_ticket_offerings` の `null` は拒否する。作成の候補（行が0件の対象。Karaoke Slotは含めない）があるときだけ、入力を読んで全体をstrictに検証する（`SPEC-180` `INF-SEED-004`）。候補がなければ入力を要求せず `NOOP` とし、候補があるのに入力が未設定または不正なときは、候補がすべて保留の場合も含めて `FAILED` とする（保留かどうかも入力で決まるため）。keyの欠落と未知のkeyを拒否し、§13.1・§15のCHECKと同じ条件（`starts_at < ends_at`、`sales_starts_at < sales_ends_at`、`checkin_opens_at < checkin_closes_at`、`unit_amount >= 0`、`currency` が大文字3文字、`sales_capacity >= 0`、`purchase_limit > 0` など）をコマンドで検証したうえで、DBのCHECKを最後の防御とする。入力のEntry Ticket Offering、Goods、Karaoke Sales Configurationの `unit_amount` は、`SPEC-030` `BR-SAL-011` の金額の上限（99,999,999以下）も検証し（`DB-MNY-003`、`UCR-030-006`）、上限を超える値は切り詰めずに、他の検証の失敗と同じく `FAILED` とし、全体をrollbackする。入力のEntry Ticket Offering、Goods、Karaoke Sales Configurationの `name` は、ECMAScript `String.prototype.trim()` 相当で前後の空白を除いてから、`SPEC-030` `BR-SAL-010` の規則（空でない、well-formed、1〜200 Unicode code points、`Cc` を含まない）で検証し、作成する行にはtrim後の値を保存する（`DB-SAL-003`、`UCR-030-005`）。反する値（空白だけの値を含む）は、切り詰め・置換・除去で補正せず、他の検証の失敗と同じく `FAILED` とし、全体をrollbackする。EventとExclusive Scopeの `name` は本規則の対象外であり、従来どおり §13.1・§27 の条件だけで検証する。販売設定の `currency` は、次も検証する（`SPEC-030` `BR-SAL-009`、`UCR-030-002`）。(a) 入力のEntry Ticket Offering、Goods、Karaoke Sales Configuration（保留の `null` の対象を除く。`EXISTING` となる対象の入力を含む）の `currency` が1種類であること。(b) 作成する販売設定がある場合、その `currency` が、当該Eventの既存のEntry Ticket Offering、Goods、Karaoke Sales Configurationの `currency` と同じであること（既存の行は、件数の判定と同じlockの後に読む。当該Eventの既存の販売設定が0件の場合は比べる相手がないので、(b) を満たすものとする。既存の販売設定の `currency` が既に2種類以上ある場合は、この条件を満たさない）。(a)・(b) に反する場合は、他の検証の失敗と同じく `FAILED` とし、全体をrollbackする（`SPEC-180` `INF-SEED-004`）。作成する販売設定がない場合（販売設定の対象がすべて `EXISTING`・`DEFERRED`）は、(b) を検証しない。この検証のために列・制約を追加しない（`DB-SEED-007`）。Exclusive Scopeの `sort_order` はDBのDEFAULTに頼らず、入力で必須とする。Karaoke Slotのwindowは次を検証する。(1) `window_start < window_end`。windowの開始を丸めない（`SPEC-090` `KRK-GEN-003`）。(2) 各windowが `SPEC-090 §8.2` の候補を1件以上作ること（`window_end` を越える最終cycleは作らない。`KRK-GEN-002`）。(3) 異なるwindowから作る候補のOccupancy Interval `[usage_start, cycle_end)` が重ならないこと（接するのは可。`DB-KRK-002`）。(4) 1回の実行で作るSlotの総数（作るScopeごとの候補数の合計）が1,000件以下であること（transactionの期限（`SPEC-150 §9`）内に収めるため）。同じScopeでのOccupancy Intervalの重なりはコマンドで先に拒否し、排他制約 `ex_karaoke_slots_scope_occupancy`（§28.1）を最後の防御とする。ID（親のIDを含む）、`public_ref`、counter（Goods Inventoryの `saleable_capacity` を含む）、`created_at` / `updated_at`、`business_timezone`、`sale_control_state`、`standard_usage_minutes` / `standard_maintenance_minutes`、Karaoke Slotの `state`・3時刻・`generation_cause_key`・`generation_candidate_no` は入力として受け取らない。`public_ref` はDBが生成する。未設定の項目へ推測値を入れず、nullableな項目は入力になければ `NULL` のままとする（`BR-EVT-001`）。
 
 **DB-SEED-004:** Entry Ticket Offering、Goods、Karaoke Sales Configurationは常に `SUSPENDED` で作り、Goods Inventoryは `saleable_capacity = 0` で作る。Entry Ticket Offeringの販売の開始は、既存の `API-ADM-ENT-SALES-003` による `sale_control_state` の変更で行う。Karaoke Slotは `AVAILABLE` で作る（`SPEC-090 §8.3`、`KRK-GEN-004`）。Slotの `AVAILABLE` は購入できることを意味せず、購入の可否は販売設定を含むavailability predicateで決まる（`SPEC-090 §9`）。
 
@@ -583,7 +598,7 @@ Columns:
 - `event_id bigint NOT NULL FK -> events(id)`
 - `name text NOT NULL`（CHECK `ck_entry_ticket_offerings_name`。`DB-SAL-003`）
 - `description text NULL`
-- `unit_amount bigint NOT NULL CHECK >= 0`
+- `unit_amount bigint NOT NULL CHECK >= 0`（上限のCHECK `ck_entry_ticket_offerings_unit_amount_limit`。`DB-MNY-003`）
 - `currency text NOT NULL`
 - `sales_starts_at timestamptz NOT NULL`
 - `sales_ends_at timestamptz NOT NULL`
@@ -614,7 +629,7 @@ Columns:
 - `public_ref uuid NOT NULL UNIQUE`
 - `event_id bigint NOT NULL FK`
 - `name text NOT NULL`（CHECK `ck_karaoke_sales_configurations_name`。`DB-SAL-003`）
-- `unit_amount bigint NOT NULL CHECK >= 0`
+- `unit_amount bigint NOT NULL CHECK >= 0`（上限のCHECK `ck_karaoke_sales_configurations_unit_amount_limit`。`DB-MNY-003`）
 - `currency text NOT NULL`
 - `sales_starts_at`, `sales_ends_at timestamptz NOT NULL`
 - `sale_control_state text NOT NULL CHECK IN ('ENABLED','SUSPENDED')`
@@ -634,7 +649,7 @@ Columns:
 - `event_id bigint NOT NULL FK`
 - `name text NOT NULL`（CHECK `ck_goods_name`。`DB-SAL-003`）
 - `description text NULL`
-- `unit_amount bigint NOT NULL CHECK >= 0`
+- `unit_amount bigint NOT NULL CHECK >= 0`（上限のCHECK `ck_goods_unit_amount_limit`。`DB-MNY-003`）
 - `currency text NOT NULL`
 - `sales_starts_at`, `sales_ends_at timestamptz NOT NULL`
 - `sale_control_state text NOT NULL CHECK IN ('ENABLED','SUSPENDED')`
@@ -659,7 +674,7 @@ ck_order_items_item_name_snapshot     (item_name_snapshot)
 
 `char_length` はUnicode code pointsを数え、`BR-SAL-010` の上限の数え方と一致する。2つ目の正規表現の範囲はUnicode General Category `Cc`（U+0000〜U+001F、U+007F〜U+009F）であり、U+0000は `text` に保存できないため範囲から除く。3つ目と4つ目の正規表現は、値の先頭と末尾がECMAScript `String.prototype.trim()` の除く文字（WhiteSpaceとLineTerminator。U+0009〜U+000D、U+0020、U+00A0、U+1680、U+2000〜U+200A、U+2028、U+2029、U+202F、U+205F、U+3000、U+FEFF）でないこと、すなわち値がtrim後の値と等しいことを表し、1つ目の長さの条件と合わせて、空白だけの値を拒否する。この集合は、`String.prototype.trim()` をNode.js 24（Unicode 16.0）で評価して確かめた25 code pointsであり、Unicode General Category `Zs` の範囲に依存する。実行環境のUnicodeの版が上がって `Zs` が変わった場合は、CHECKと `SPEC-110` 等の入口の検証を同じ仕様変更で揃える。well-formedであることはDBのCHECKで表さない。UTF-8の `text` はsurrogate code pointを保持できない（DB driverへの送信時にU+FFFDへ置き換わりうる。§14.1）ためである。well-formedと、trimしてから保存する入口の正規化は、`SPEC-110` の管理API（`API-ADM-ENT-SALES-003`・`API-ADM-KRK-SALES-003`・`API-ADM-GDS-004`）、§13.5 の初期データの投入（`DB-SEED-003`）、購入開始でOrder Item Snapshotを作るtransaction（`SPEC-110` §28）で行う。CHECKは最後の防御であり、違反の `23514` を利用者の入力の誤りへ変換しない（`SPEC-110` §50）。既存の行がある環境へは §61 の手順で追加し、検証付きで有効にする（`NOT VALID` のまま残さない）。違反する行が1行でもあればmigrationを失敗させてdeploymentを止め、名称を切り詰め・置換して補正せず、Order Item Snapshotを変更しない（`BR-SAL-002`）。違反する行を持つOrderのための新しいState・Operation・回復手順は追加しない。Productionでは本migrationより前に販売設定・Orderの行を作らない（本改訂の時点でProductionは稼働していない）ことを前提とし、合成データだけを持つ環境（development・staging・test）で違反する行がある場合は、そのDBを作り直して解消する。この前提が成り立たない場合（Productionに本migrationより前の行がある場合）は、別の仕様変更で扱う。Trace: `BR-SAL-010`, `UCR-030-005`。
 
-Trace: `BR-SAL-001〜008`, `BR-SAL-010`, `BR-TKT-001〜004`, `BR-KRK-001〜003`, `BR-GDS-001〜003`.
+Trace: `BR-SAL-001〜008`, `BR-SAL-010〜011`, `BR-TKT-001〜004`, `BR-KRK-001〜003`, `BR-GDS-001〜003`.
 
 ---
 
@@ -678,7 +693,7 @@ Columns:
 | `purpose` | text | No | allowed 4 values |
 | `state` | text | No | canonical Order State |
 | `currency` | text | No | snapshot |
-| `total_amount` | bigint | No | `>= 0` |
+| `total_amount` | bigint | No | `>= 0`、`<= 99999999`（`ck_orders_total_amount_limit`。`DB-MNY-003`） |
 | `confirmed_at` | timestamptz | Yes | CONFIRMED時のみ設定 |
 | `terminal_at` | timestamptz | Yes | PAYMENT_FAILED / CANCELED / EXPIRED時 |
 | `created_at` | timestamptz | No | server timestamp |
@@ -734,9 +749,9 @@ Columns:
 - `purpose text NOT NULL`
 - `line_no integer NOT NULL CHECK > 0`
 - `quantity integer NOT NULL CHECK > 0`
-- `unit_amount bigint NOT NULL CHECK >= 0`
+- `unit_amount bigint NOT NULL CHECK >= 0`（上限のCHECK `ck_order_items_unit_amount_limit`。`DB-MNY-003`）
 - `currency text NOT NULL`
-- `line_total_amount bigint GENERATED ALWAYS AS (unit_amount * quantity::bigint) STORED`
+- `line_total_amount bigint GENERATED ALWAYS AS (unit_amount * quantity::bigint) STORED`（上限のCHECK `ck_order_items_line_total_amount_limit`。`DB-MNY-003`）
 - `item_name_snapshot text NOT NULL`（CHECK `ck_order_items_item_name_snapshot`。`DB-SAL-003`）
 - `entry_offering_id bigint NULL FK -> entry_ticket_offerings`
 - `karaoke_slot_id bigint NULL FK -> karaoke_slots`
@@ -2221,7 +2236,7 @@ Karaoke exclusionやactive Hold unique等を、既存違反を無視してapplic
 | DB-AUTH-001 | Auth Subject → Business Profile最大1 | `AR-ID-*`, `BR-USR-001` |
 | DB-AUTH-002 | RoleはBusiness DB authority | `AR-ROLE-*` |
 | DB-AUTH-003 | 再select 0件を正常扱いしない | `AR-ID-*`, `REL-AUTH-005`, `REL-AUTH-009` |
-| DB-MNY-001〜002 | integer money / Stripe exact comparison | `BR-SAL-*`, `PAY-ORD-*`, `INV-010-09` |
+| DB-MNY-001〜003 | integer money / amount limit / Stripe exact comparison | `BR-SAL-*`, `PAY-ORD-*`, `INV-010-09` |
 | DB-ORD-001〜003 | Order purpose / source / snapshot integrity | `BR-ORD-*`, `DI-030-001〜003` |
 | DB-ENT-001〜003 | Entry capacity / ticket source idempotency | `BR-TKT-*`, `DI-030-004` |
 | DB-PAY-001〜007 | Active Checkout, Stripe IDs, Event / Refund dedupe | `PAY-CHK-*`, `PAY-WHK-*`, `PAY-IDM-*`, `PAY-RFD-*` |
@@ -2447,6 +2462,7 @@ Retry count、backoff、reconciliation、Review Case解消Runbookを定義する
 | UCR-070-001 | INCORPORATED | §32（Karaokeの `expires_at <= slot.usage_end - 10分`、`expires_at <= hold_expires_at`、Stripeの `created` とDBの時計のずれの検証 `created >= 現在時刻 - 5分`。列・CHECK・generated columnの式は変えない）。要求と理由は `SPEC-070` §55 |
 | UCR-110-020 | INCORPORATED | §43.1 `DB-IDM-002`、§48（`API-ORD-002` でProvider操作の前に記録を確定するtransactionの位置。列・CHECK・indexは変えない）。要求と理由は `SPEC-110` §66 |
 | UCR-030-005 | INCORPORATED | §15.1〜§15.3・§17 の名称のCHECK（`DB-SAL-003`。`ck_entry_ticket_offerings_name`、`ck_karaoke_sales_configurations_name`、`ck_goods_name`、`ck_order_items_item_name_snapshot`）、§13.5 `DB-SEED-003` の販売設定の名称の検証（trim後の値の保存）。要求と理由は `SPEC-030` §28 |
+| UCR-030-006 | INCORPORATED | §9 `DB-MNY-003`（金額の上限のCHECK。`ck_entry_ticket_offerings_unit_amount_limit`、`ck_karaoke_sales_configurations_unit_amount_limit`、`ck_goods_unit_amount_limit`、`ck_order_items_unit_amount_limit`、`ck_order_items_line_total_amount_limit`、`ck_orders_total_amount_limit`）、§15.1〜§15.3・§16・§17の列の注記、§13.5 `DB-SEED-003` の販売設定の `unit_amount` の検証。要求と理由は `SPEC-030` §28 |
 
 既存の `UCR-130-005` は引き続き `DEFERRED_NONBLOCKING` であり、運用Indexの先取り追加は行わない。
 
