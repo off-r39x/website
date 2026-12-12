@@ -308,6 +308,26 @@ describe("TC-PAY-FLR-002-202 PREPARED with no Checkout Session is cancelled with
     expect(r.closer.calls).toEqual([]);
   });
 
+  it("TC-PAY-FLR-002-202 (h2) the key of another Order's cancel used for an AWAITING_PAYMENT Order without an active Payment Binding is 409 IDEMPOTENCY_KEY_REUSED, not 500 (SPEC-110 §30 step 1 and the second row of the table, Acceptance 57); nothing changes, the port is not called, the records are the first one's row", async () => {
+    const { eventId, people } = await world();
+    const me = first(people);
+    const { order: a } = await seedUnpaid(me, eventId, "ENTRY");
+    const gone = (
+      await seedUnpaid(me, eventId, "ENTRY", { state: "AWAITING_PAYMENT", attempts: ["SUCCEEDED"] })
+    ).order;
+    await removeBindings(admin, gone.id);
+    const r = appFor(me);
+    expect((await r.cancel(a.ref)).status).toBe(200);
+    const records = await recordsOf(admin, me.id);
+    const before = await observe([gone]);
+    const res = await r.cancel(gone.ref);
+    expect(res.status).toBe(409);
+    expect((await errorOf(res)).code).toBe("IDEMPOTENCY_KEY_REUSED");
+    expect(await observe([gone])).toEqual(before);
+    expect(await recordsOf(admin, me.id)).toEqual(records);
+    expect(r.closer.calls).toEqual([]);
+  });
+
   async function awaiting(variant: Variant = "COMPOSITE") {
     const { eventId, people } = await world();
     const me = first(people);

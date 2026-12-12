@@ -35,11 +35,10 @@ import { testAuthSubjectRef } from "../harness/rate-limit/api.ts";
 // route and the service decide from what the store reports, and that they never reach a store function or the port that
 // the table forbids (TST-GEN-002). Decisions of the user (G-a 2026-12-12): Q-A=A the Provider adapter is not in this PR (the
 // port and its double only; the route is mounted only when the app is given the port), Q-C=A an AWAITING_PAYMENT Order
-// without an active Payment Binding is 500 with no record and no port call, Q-D=A the response carries `Cache-Control:
+// without an active Payment Binding is 500 after the step 1 record read, with no record written and no port call, Q-D=A the response carries `Cache-Control:
 // no-store, private, max-age=0` and `Pragma: no-cache`. Written before the route exists: the path is 404 until C4 (the
-// types of the store are declared in the harness, not imported). TC-API-003-209 is the plan's assignment for the
-// store-result mapping that has no real-database form (a release result the real store reaches only through a race or a
-// defect). Synthetic data only.
+// types of the store are declared in the harness, not imported). TC-API-003-209 covers the store-result
+// mapping that has no real-database form (a release result the real store reaches only through a race or a defect). Synthetic data only.
 
 const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const EVENT = "consistency_review.lifecycle.changed";
@@ -546,16 +545,36 @@ describe("TC-API-003-209 API-ORD-002 maps what the store reports to the SPEC-110
       expect(r.store.calls.release).toEqual([]);
     });
 
-    it("TC-API-003-209 without an active Payment Binding (Q-C=A) it is 500 INTERNAL_ERROR before step 2: no record, no release, no port call", async () => {
-      const r = rigFor(
+    const noBinding = () =>
+      rigFor(
         foundContext("AWAITING_PAYMENT", {
           attempts: [{ ref: ATTEMPT_REF, creationResult: "SUCCEEDED" }],
           activeBinding: null,
         }),
       );
+
+    it("TC-API-003-209 without an active Payment Binding (Q-C=A) it is 500 INTERNAL_ERROR after the step 1 record read and before step 2: one record read, no record, no release, no port call (SPEC-110 §30 step 1 reads before every state decision)", async () => {
+      const r = noBinding();
       await expectFailure(await r.cancel(ORDER_REF), 500, "INTERNAL_ERROR");
       expect(r.store.calls.record).toEqual([]);
-      untouched(r);
+      untouched(r, 1);
+      expect(r.store.sequence).toEqual(["context", "readRecord"]);
+    });
+
+    it("TC-API-003-209 without an active Payment Binding, a record of another request is 409 IDEMPOTENCY_KEY_REUSED (the second row of the table beats every state row, Acceptance 57); nothing is recorded or released, the port is not called", async () => {
+      const r = noBinding();
+      r.store.respond("readRecord", { status: "reused" });
+      await expectFailure(await r.cancel(ORDER_REF), 409, "IDEMPOTENCY_KEY_REUSED");
+      expect(r.store.calls.record).toEqual([]);
+      untouched(r, 1);
+    });
+
+    it("TC-API-003-209 without an active Payment Binding, an unavailable record read is 503 DATABASE_TEMPORARY_FAILURE; nothing is recorded or released, the port is not called", async () => {
+      const r = noBinding();
+      r.store.respond("readRecord", { status: "unavailable" });
+      await expectFailure(await r.cancel(ORDER_REF), 503, "DATABASE_TEMPORARY_FAILURE");
+      expect(r.store.calls.record).toEqual([]);
+      untouched(r, 1);
     });
 
     it("TC-API-003-209 the step 2 record is reused: 409 IDEMPOTENCY_KEY_REUSED, and commit_unknown or unavailable are 503; the port is not called and nothing is released", async () => {
