@@ -399,6 +399,38 @@ describe.each(HOSTS)(
       expectOnlyFixedReports(calls);
     });
 
+    it("TC-OBS-REC-010-003 (d) a dependency close that the deadline starts and that rejects is SHUTDOWN_FAILED after the SHUTDOWN_TIMEOUT, each once", async () => {
+      const spy = armDeadlineSpies();
+      const { calls, report } = reports();
+      const host = startWorkerHost({
+        // A worker stop that never settles: the drain never reaches its own dependency close.
+        worker: quietWorker({ stop: () => new Promise<void>(() => {}) }),
+        port: 0,
+        checkReadiness: async () => true,
+        close: async () => {
+          throw new Error("Synthetic close failure");
+        },
+        report,
+      });
+      await listening(host);
+      void host.stop().catch(() => {});
+      await turn();
+      expect(calls).toEqual([]);
+      // The deadline reports the overrun and starts the dependency close itself (OBS-REC-010 3); that close ends
+      // with an exception, so the shutdown also failed (OBS-REC-010 table, SHUTDOWN_FAILED).
+      vi.advanceTimersByTime(TIMEOUTS.reconciliationItemMs);
+      await turn();
+      await turn();
+      expect(calls.map((call) => call.kind)).toEqual(["SHUTDOWN_TIMEOUT", "SHUTDOWN_FAILED"]);
+      expect(process.exitCode).toBe(1);
+      expect(spy).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(TIMEOUTS.poolAcquireMs);
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(spy).toHaveBeenCalledWith(1);
+      expect(calls.map((call) => call.kind)).toEqual(["SHUTDOWN_TIMEOUT", "SHUTDOWN_FAILED"]);
+      expectOnlyFixedReports(calls);
+    });
+
     it("TC-OBS-REC-010-003 (d) a clean shutdown reports nothing and clears the deadline", async () => {
       const spy = armDeadlineSpies();
       const { calls, report } = reports();
