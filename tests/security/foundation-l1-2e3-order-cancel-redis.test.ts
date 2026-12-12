@@ -49,12 +49,26 @@ const resourceLimit = (limit: number) => ({
   },
 });
 
-/** An app on the real store; `url` may point at a Redis that is not there (a stopped store). */
+/**
+ * An app on the real store; `url` may point at a Redis that is not there (a stopped store). The real store is wrapped only to put
+ * its Stage 3 evaluations into the rig's shared call order (`store:resource`), the way the rig's in-memory store is; the
+ * evaluation itself is the real one.
+ */
 function build(options: { limit?: number; url?: string; missing?: boolean } = {}) {
   const real = createRedisRateLimitStore({ url: options.url ?? session.url, deadlineMs: 500 });
   stores.push(real);
+  const callOrder: { sink: string[] } = { sink: [] };
+  const observed: RateLimitStore = {
+    evaluate: (mode, rules, requestId) => {
+      const stage3 = rules.some((rule) => rule.key.includes("purchase_checkout.resource"));
+      callOrder.sink.push(stage3 ? "store:resource" : `store:${mode}`);
+      return real.evaluate(mode, rules, requestId);
+    },
+    assertReady: () => real.assertReady(),
+    close: () => real.close(),
+  };
   const limiter = createRateLimiter({
-    store: real,
+    store: observed,
     config: parseRateLimitConfig(
       ceilingConfigText(options.limit === undefined ? {} : resourceLimit(options.limit)),
     ),
@@ -64,6 +78,8 @@ function build(options: { limit?: number; url?: string; missing?: boolean } = {}
   const c = fresh();
   const rig = orderCancelRig({
     subject: c.subject,
+    // The owner read after a release answers this case's Order (otherwise the default ORDER_REF is not found and the 200 is 500).
+    ownerOrderRef: c.orderRef,
     rateLimit: {
       limiter,
       trustedProxyHops: 0,
@@ -71,6 +87,7 @@ function build(options: { limit?: number; url?: string; missing?: boolean } = {}
       gate: createVerificationGate(),
     },
   });
+  callOrder.sink = rig.order;
   rig.store.respond(
     "context",
     options.missing ? { kind: "not_found" } : foundContext("PREPARED", { orderRef: c.orderRef }),

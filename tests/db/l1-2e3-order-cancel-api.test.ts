@@ -744,7 +744,17 @@ describe("TC-API-IDM-006-006 a key that another request used is 409 IDEMPOTENCY_
       attempts: ["SUCCEEDED"],
     });
     const { order: e } = await seedUnpaid(me, eventId, "ENTRY", { state: "CANCELED" });
-    const r = appFor(me);
+    // Five requests of one Auth Subject are above the purchase_checkout Burst of 3 (SEC-ABU-013), which is not under test here:
+    // the Burst is raised for this case only. Stage 3 (purchase_checkout.resource, 60 per Order and minute) keeps its value.
+    const r = appFor(me, {
+      overrides: {
+        purchase_checkout: {
+          burst_limit: 10,
+          sustained_limit: 12,
+          additional: { "purchase_checkout.resource": { limit: 60, window_seconds: 60 } },
+        },
+      },
+    });
     expect((await r.cancel(a.ref)).status).toBe(200);
     const others = [b, c, d, e];
     const before = await observe(others);
