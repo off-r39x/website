@@ -1922,7 +1922,7 @@ QR keyring（`packages/security`）の実装計画で、§55 のAADのbyte列が
 
 - **Status:** `INCORPORATED`（`SPEC-120 v3.0.0`、`SPEC-140 v2.8.0`）
 - **本書側反映:** §1、§2、§3、§4、§5、§7、§7.1、§31、§33、§44、§45、Part XII（見出し、§62 `SEC-EML-005`、§64 `SEC-EML-012〜014`・`SEC-EML-019`、§65 `SEC-EML-016〜017`）、§68の表の説明列、§80、§84、§85、§86、§94、§98 項目6・7・10、§102。Send Mail tokenのreaderをEmail workerだけにした（Provider Result Lookupのcredentialは `SPEC-120` `OPEN-MAIL-6` で確定するまで定義しない）。Webhookの署名を `producer-signature`（HMAC-SHA256）にし、`ts` がMACに含まれないためdedupeを必須とし、`mailagent_key` の照合（`SEC-EML-019`）を加えた。Rate Limitのclass ID `resend_webhook` と値は変えない（歴史的な識別子と注記した）。版はMINORとした（`SPEC-000` §7.2。利用者の決定、2026-12-09）。
-- **残作業:** 署名の入力とkeyの変換はS-0で確認した（`SPEC-120` §28）。鍵の入れ替えの挙動、実際の送信のeventの署名、`x-trans-secret` headerの値の性質は `SPEC-120` `OPEN-MAIL-5` で確定する。実装はL3-1a・L3-2で行う。
+- **残作業:** 署名の入力とkeyの変換はS-0で確認した（テスト配信と実際の送信。`SPEC-120` §28）。鍵の入れ替えの挙動、`x-trans-secret`・`subscription-key` headerの値の性質は `SPEC-120` `OPEN-MAIL-5` で確定する。実装はL3-1a・L3-2で行う。
 
 ---
 
