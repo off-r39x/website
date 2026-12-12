@@ -21,8 +21,9 @@ import { errorResponse, successResponse } from "../respond.ts";
 // The raw body, the signature header, the secrets and the snapshot are never logged, stored or returned (DEV-API-009,
 // OBS-WHK-001, SEC-PII-007): after the digest is taken the bytes are no longer referenced.
 //
-// Not decided yet (UCR proposal W-4, AGENTS.md section 7): a duplicate of a RECEIVED or REVIEW_REQUIRED Receipt. Until
-// the specification PR is merged it fails closed with 500 INTERNAL_ERROR and is not dispatched.
+// Not decided yet (UCR proposal W-4, AGENTS.md section 7): a duplicate of a RECEIVED Receipt. Until the specification PR
+// is merged it fails closed with 500 INTERNAL_ERROR and is not dispatched. A duplicate of a REVIEW_REQUIRED Receipt is a
+// 200 without dispatch (SPEC-110 section 32.2).
 
 type AppContext = Context<ApiEnvironment>;
 
@@ -130,6 +131,8 @@ export function createStripeWebhookIntake(
     switch (receipt.processingState) {
       case "PROCESSED":
       case "IGNORED":
+      // SPEC-110 section 32.2: a REVIEW_REQUIRED Receipt is a 200; a resend of the same Event alone does not resolve it.
+      case "REVIEW_REQUIRED":
         return successResponse(c, z.strictObject({}), {});
       case "FAILED_RETRYABLE":
         return await deps.dispatch(c, {
@@ -137,7 +140,7 @@ export function createStripeWebhookIntake(
           receipt: { stripeEventId: event.id, state: "FAILED_RETRYABLE", created: false },
         });
       default:
-        // RECEIVED / REVIEW_REQUIRED: undecided (UCR proposal W-4). Fail closed; Stripe resends.
+        // RECEIVED: undecided (UCR proposal W-4). Fail closed; Stripe resends.
         return errorResponse(c, "INTERNAL_ERROR");
     }
   };
