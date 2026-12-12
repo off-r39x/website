@@ -336,7 +336,7 @@ const orderListItemOf = <S extends OrderStatus>(state: S) =>
     outcome: z.literal(ORDER_OUTCOME_BY_STATE[state]),
     items: z.array(orderListLineSchema),
   });
-const orderListItemSchema = z.discriminatedUnion("state", [
+export const orderListItemSchema = z.discriminatedUnion("state", [
   orderListItemOf("PREPARED"),
   orderListItemOf("AWAITING_PAYMENT"),
   orderListItemOf("CONFIRMED"),
@@ -346,6 +346,12 @@ const orderListItemSchema = z.discriminatedUnion("state", [
   orderListItemOf("REVIEW_REQUIRED"),
 ]);
 export type OrderListItem = z.infer<typeof orderListItemSchema>;
+
+// SPEC-110 §30 API-ORD-002: the body is empty (`{}`), and the 200 `data` is one API-ORD-001 item (§30 Success).
+export const orderCancelRequestSchema = z.strictObject({});
+export type OrderCancelRequest = z.infer<typeof orderCancelRequestSchema>;
+export const orderCancelResponseSchema = orderListItemSchema;
+export type OrderCancelResponse = z.infer<typeof orderCancelResponseSchema>;
 
 /** SPEC-110 §12 Response 200 of API-ORD-001: `{ items, page }`. */
 export const orderListResponseSchema = listDataSchema(orderListItemSchema);

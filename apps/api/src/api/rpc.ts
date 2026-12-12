@@ -16,6 +16,10 @@ import { createPublicRoutes, type PublicRouteDependencies } from "./routes/publi
 import { createSelfGoodsRoutes } from "./routes/self-goods.ts";
 import { createSelfKaraokeRoutes } from "./routes/self-karaoke.ts";
 import {
+  createOrderCancelRoutes,
+  type OrderCancelRouteDependencies,
+} from "./routes/self-order-cancel.ts";
+import {
   createCartPurchaseRoutes,
   createEntryPurchaseRoutes,
   createOwnerOrderRoutes,
@@ -38,7 +42,8 @@ export function mountRpcRoutes(
   dependencies: SelfProfileRouteDependencies &
     PublicRouteDependencies &
     SelfOrdersRouteDependencies &
-    OwnerOrderRouteDependencies,
+    OwnerOrderRouteDependencies &
+    OrderCancelRouteDependencies,
 ): void {
   app.route("/", createPublicRoutes(dependencies));
   app.route("/", createSelfProfileRoutes(dependencies));
@@ -50,6 +55,8 @@ export function mountRpcRoutes(
     app.route("/", createEntryPurchaseRoutes(dependencies));
     app.route("/", createCartPurchaseRoutes(dependencies));
   }
+  // API-ORD-002 exists only with an order cancellation dependency (the registry has it under the same condition).
+  if (dependencies.app.orderCancellation) app.route("/", createOrderCancelRoutes(dependencies));
   app.route("/", createSelfTicketsRoutes());
   app.route("/", createSelfKaraokeRoutes());
   app.route("/", createSelfGoodsRoutes());

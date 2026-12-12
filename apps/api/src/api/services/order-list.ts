@@ -17,6 +17,24 @@ export type OwnerOrderListRecord = {
   lines: readonly { kind: "ENTRY" | "GOODS" | "KARAOKE"; name: string; quantity: number }[];
 };
 
+/**
+ * The API-ORD-001 item (SPEC-110 section 31) of an Order: the seven keys, built field by field. API-ORD-002 answers the
+ * same item for the Order as it is after the cancellation (section 30 Success).
+ */
+export function orderListItemOf(
+  order: Omit<OwnerOrderListRecord, "sortKey">,
+): Record<string, unknown> {
+  return {
+    order_ref: order.orderRef,
+    purpose: order.purpose,
+    state: order.state,
+    outcome: orderOutcomeOf(order.state),
+    created_at: order.createdAt,
+    total: { amount: order.totalAmount, currency: order.currency },
+    items: order.lines.map(({ kind, name, quantity }) => ({ kind, name, quantity })),
+  };
+}
+
 /** Port. Structurally satisfied by the @off-r39x/db repository, which reads `limit + 1` rows. */
 export interface OwnerOrderListStore {
   listOwnerOrders(input: {
@@ -52,15 +70,7 @@ export async function listOwnOrders(
     kind: "success",
     status: 200,
     data: {
-      items: result.orders.map((order) => ({
-        order_ref: order.orderRef,
-        purpose: order.purpose,
-        state: order.state,
-        outcome: orderOutcomeOf(order.state),
-        created_at: order.createdAt,
-        total: { amount: order.totalAmount, currency: order.currency },
-        items: order.lines.map(({ kind, name, quantity }) => ({ kind, name, quantity })),
-      })),
+      items: result.orders.map(orderListItemOf),
       next: result.hasMore && last ? { createdAt: last.sortKey, orderRef: last.orderRef } : null,
     },
   };
