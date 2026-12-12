@@ -883,7 +883,7 @@ QR key rotationはPart XIを使用する。Active Tokenが旧versionで存在す
 
 **SEC-PAY-011:** signatureがvalidでも、Payment Bindingが一意に解決不能、amount / currency mismatch、unexpected stateの場合はBusiness Confirmationを行わずReview boundaryへ送る。Eventの `livemode` が当該環境のStripe modeと一致しない場合と、トップレベルの `account` が欠落・nullのいずれでもない場合（`SPEC-070` §8）は、Review boundaryへ送らず、`SEC-PAY-012` のとおり拒否する。
 
-**SEC-PAY-012:** 各環境で、verified Stripe Eventの `livemode` が当該環境のStripe mode（`SPEC-180` §30 の表のMode。`live` なら `true`、`test` なら `false`）と一致することを要求する。一致しないEventは、署名検証の成功の後にJSONとして読めないEvent、provider eventの形を満たさないEvent、トップレベルの `account` が欠落・nullのいずれでもないEventとともに、`SPEC-110` §32 手順5のとおり `400 WEBHOOK_SIGNATURE_INVALID` で拒否し、Webhook Receiptを作らず、Business Databaseを読み書きせず、Review boundaryへ送らない。Test-mode EventでProduction Orderを更新しない。
+**SEC-PAY-012:** 各環境で、verified Stripe Eventの `livemode` が当該環境のStripe mode（`SPEC-180` §8.1・§30。`production` は `true`、`staging`・`development`・`test` は `false`）と一致することを要求する。一致しないEventは、署名検証の成功の後にJSONとして読めないEvent、provider eventの形を満たさないEvent、トップレベルの `account` が欠落・nullのいずれでもないEventとともに、`SPEC-110` §32 手順5のとおり `400 WEBHOOK_SIGNATURE_INVALID` で拒否し、Webhook Receiptを作らず、Business Databaseを読み書きせず、Review boundaryへ送らない。Test-mode EventでProduction Orderを更新しない。
 
 ## 51. Refund security
 
@@ -1928,10 +1928,10 @@ QR keyring（`packages/security`）の実装計画で、§55 のAADのbyte列が
 Stripe Webhookの受信の実装計画（PR-L1-4a）で、署名検証の成功の後の拒否の扱いが仕様間で食い違うことが分かった。本改訂（v2.9.0）と `SPEC-110 v2.23.0`、`SPEC-070 v2.5.0`、`SPEC-160 v2.12.0`、`SPEC-170 v2.16.0` で次の要求を本文へ取り込んだ。現在の契約は本文を正とし、以下の記録を別の契約として実装しない。
 
 - **Status:** `INCORPORATED`（`SPEC-140 v2.9.0` §50・§96、`SPEC-110 v2.23.0` §32、`SPEC-070 v2.5.0` §17.1・§19・`PAY-WHK-015`、`SPEC-160 v2.12.0` `OBS-SEC-012`。プロジェクト所有者の決定、2026-12-12）
-- 対象: SPEC-140 §50（`SEC-PAY-011`、`SEC-PAY-012`）、§96。SPEC-110 §32。SPEC-070 §17.1 手順3・4、§19 の2、`PAY-WHK-015`、§54。SPEC-160 §22.2（`webhook_signature` の行、`OBS-SEC-012`）、§59 項目73。
+- 対象: SPEC-140 §50（`SEC-PAY-011`、`SEC-PAY-012`）、§96。SPEC-110 §32。SPEC-070 §17.1 手順3、§19 の2、`PAY-WHK-015`、§54。SPEC-160 §22.2（`webhook_signature` の行、`OBS-SEC-012`）、§59 項目73。
 - 現在の仕様（改訂前）: `SPEC-160` `OBS-SEC-012` は、`livemode` の不一致、JSONとして読めないpayload、provider eventの形を満たさないEventを拒否（`result=REJECTED`）として記録すると定めるが、その応答（HTTP status、`SPEC-110` のerror code）は定めないとしていた。`SPEC-110` §32 にもこれらの応答がなかった。一方、本書 `SEC-PAY-011` は「signatureがvalidでもEventがEnvironmentと一致しない場合はReview boundaryへ送る」とし、`SPEC-070` `PAY-WHK-015` もenvironmentの不一致を `REVIEW_REQUIRED` / Consistency Review Caseとしていた。拒否（Receiptなし）とReview（Receiptを作りCaseを開く）が食い違っていた。`SEC-PAY-012` は `livemode` の照合をProductionに限って書き、`SPEC-070` §19 の2 は全環境で「当該システム環境のStripe設定と一致」を求めていた。
 - 要求する変更（決定）: 署名検証の成功の後に、payloadをJSONとして読めない、provider eventの形を満たさない、`livemode` が当該環境のStripe modeと一致しないEventは、いずれも署名検証の失敗と同じ `400 WEBHOOK_SIGNATURE_INVALID` とし、Webhook Receiptを作らず、Business Databaseを読み書きしない（`SPEC-110` §32 手順5）。`SEC-PAY-011` と `PAY-WHK-015` のReview boundaryから `livemode`（environment）の不一致を外す（Payment Bindingの解決不能、amount / currencyの不一致、unexpected stateはReviewのまま）。`livemode` の照合は全環境で当該環境のStripe modeを基準とする。`OBS-SEC-012` の応答の参照先を `SPEC-110` §32 とする。
-- 理由: JSONとして読めないEventと形を満たさないEventはverified Event ID（`SEC-PAY-008`）を得られないので、Receiptを作れない。`livemode` の不一致は、環境ごとに別のStripe accountと別のwebhook秘密を使う構成（`SPEC-180` §8.1、`INF-ENV-002`）では秘密の取り違えでしか起きない構成の事故であり、`SPEC-160` も運用者の対応を要する `ERROR` の拒否として扱っている。Reviewにすると、取り違えのたびに本番にtest-modeのReceiptとCaseが残る。Stripeは2xx以外を再送するので、400でも5xxでも構成を直すまで同じ結果になる点は変わらない。
+- 理由: JSONとして読めないEventと形を満たさないEventはverified Event ID（`SEC-PAY-008`）を得られないので、Receiptを作れない。`livemode` の不一致は、環境ごとに別のStripe accountと別のwebhook秘密を使う構成（`SPEC-180` §8.1、`INF-ENV-002`）では秘密の取り違えでしか起きない構成の事故であり、`SPEC-160` も運用者の対応を要する `ERROR` の拒否として扱っている。Reviewにすると、取り違えのたびに本番にtest-modeのReceiptとCaseが残る。Stripeは2xx以外の応答を再送しうるので、400でも5xxでも、再送が来た場合に構成を直すまで同じ結果になる点は変わらない。
 - 検討した別案: (1) JSONとして読めないEventを `400 MALFORMED_REQUEST`、形を満たさないEventを `400 VALIDATION_FAILED`、`livemode` の不一致を `400 WEBHOOK_SIGNATURE_INVALID` と分ける案。verifierの結果を3通りに分ける必要があり、Stripeに対する応答を分ける利点がないため採らなかった。(2) `livemode` の不一致はReceiptを `REVIEW_REQUIRED` で作り、Consistency Review Caseを開いて `200` とする案（改訂前の `SEC-PAY-011` の文言どおり）。取り違えのたびにCaseとReceiptが増え、本番にtest-modeのReceiptが残るため採らなかった。
 - 変更しない場合の影響: 署名検証の後の拒否の応答とReceiptの有無を仕様から決められず、Webhookの受信の実装とテストが期待値を導けない。
 - 影響を受ける可能性がある仕様書: SPEC-110、SPEC-070、SPEC-160、SPEC-170（いずれも変更した）。SPEC-150（`REL-WHK-001` の署名検証の失敗と同じ扱いになる。変更不要）、SPEC-180（`INF-PRV-001` は本書のlivemode checkを維持するとするだけ。変更不要）、SPEC-200（`ACC-SEC-008` 等の汎用の基準に含まれる。変更不要）。
@@ -1951,7 +1951,7 @@ Stripe Webhookの受信の実装計画（PR-L1-4a）で、署名検証の成功�
 `SPEC-070` が起票したStripe accountの扱い（`UCR-070-003`、`SPEC-070` §55）のうち、本書が所有する部分を本改訂（v2.9.0）で反映した。現在の契約は本文を正とする。
 
 - **Status:** `INCORPORATED`（`SPEC-070 v2.5.0` §8、`SPEC-140 v2.9.0`）
-- **本書側反映:** `SEC-PAY-011`、`SEC-PAY-012`、§96 項目9（トップレベルの `account` を持つEventの拒否）。
+- **本書側反映:** `SEC-PAY-011`、`SEC-PAY-012`、§96 項目9（トップレベルの `account` が欠落・nullのいずれでもないEventの拒否）。
 - **残作業:** 実装は `SPEC-070` `UCR-070-003` の残作業のとおり。
 
 ---

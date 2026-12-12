@@ -740,7 +740,7 @@ Stripe Webhookの次の拒否も、§30.1 の集約の対象外として毎回�
 3. signature検証の成功の後に、Eventがprovider eventの形（Event ID、`object=event`、type、created、booleanの `livemode`、`data.object`）を満たさない: 2と同じ値。`livemode` がbooleanでないEventは本項とし、当該環境のStripe modeと一致しない `livemode` としない。
 4. signature検証の成功の後に、トップレベルの `account` が欠落・nullのいずれでもない（`SPEC-070` §8）: 2と同じ値。
 
-2と3は、verified Event ID（`SPEC-140` `SEC-PAY-008`）を得られないEventを受け付けないWebhook検証のFail Closedである。signature検証の後の崩れはStripeのAPI versionやWebhook endpointの設定の変化を示し、`livemode` の不一致と同じく運用者の対応を要するため、`ERROR` とする（`OBS-WHK-004` の趣旨）。`WEBHOOK_EVENT_INVALID` はlogの `error_code` の値であり、`SPEC-110` の応答のerror codeではない。2・3・4と `livemode` の不一致の応答は `SPEC-110` §32 手順5（`400 WEBHOOK_SIGNATURE_INVALID`、Receiptなし）が定める。1の応答は本節で定めない。
+2と3は、verified Event ID（`SPEC-140` `SEC-PAY-008`）を得られないEventを受け付けないWebhook検証のFail Closedである。signature検証の後の崩れはStripeのAPI versionやWebhook endpointの設定の変化を示し、`livemode` の不一致と同じく運用者の対応を要するため、`ERROR` とする（`OBS-WHK-004` の趣旨）。`WEBHOOK_EVENT_INVALID` はlogの `error_code` の値であり、`SPEC-110` の応答のerror codeではない。2・3・4と `livemode` の不一致の応答は `SPEC-110` §32 手順5（`400 WEBHOOK_SIGNATURE_INVALID`、Receiptなし）が定める。1の応答は本節で定めない。1つのEventが2・3・4と `livemode` の不一致のうち複数に当たる場合は、`SPEC-110` §32 手順5 の評価の順で最初に当たった条件の値で、本eventを1件だけ出力する。
 
 **OBS-SEC-014:** process起動時のSecurity Configuration validationの失敗（`operation_id=STARTUP.SECURITY_CONFIGURATION`）の本eventは、次のとおり出力する。
 

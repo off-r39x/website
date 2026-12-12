@@ -369,7 +369,7 @@ Stripe Eventの到着順序をDomain transition順序として信用しない。
 `checkout.session.completed` を受信しても、以下をすべて検証できるまでPayment successとしてBusiness Confirmationへ進めない。
 
 1. Webhook署名が有効
-2. Event environment（`livemode`）が当該システム環境のStripe modeと一致し、トップレベルの `account` を持たない（§8。いずれも §17.1 手順3で確認する。満たさないEventはReceiptを作らずに拒否され、本節の検証へ進まない。`PAY-WHK-015`）
+2. Event environment（`livemode`）が当該システム環境のStripe modeと一致し、トップレベルの `account` が欠落またはnullである（§8。いずれも §17.1 手順3で確認する。満たさないEventはReceiptを作らずに拒否され、本節の検証へ進まない。`PAY-WHK-015`）
 3. Checkout Session IDが一意なPayment Bindingへ解決
 4. Binding先OrderのPurpose / Customer / Checkout Attemptが整合
 5. Session `mode` がpayment
@@ -930,7 +930,7 @@ CSRF / CORS / CSP / rate limit / secret rotation / key management等の詳細は
 31. Stripe Secret / Webhook Secret / card dataをClientまたはBusiness Databaseへ不適切に露出・保存しない。
 32. API Endpoint / HTTP Status / DB物理設計 / Page / Admin画面 / Recovery Runbook / Audit schemaを下流Canonical Ownerから奪っていない。
 33. `FR-*`, `BR-*`, `DI-030-*`, `UF-*`, `PG-*`, `AR-*`, `INV-010-*` へ追跡可能である。
-34. 署名検証の成功の後に、JSONとして読めない、provider eventの形を満たさない、`livemode` が当該環境のStripe modeと一致しない、トップレベルの `account` を持つEventは、Webhook Receiptを作らずに拒否し、`REVIEW_REQUIRED`・Consistency Review Caseにしない。
+34. 署名検証の成功の後に、JSONとして読めない、provider eventの形を満たさない、`livemode` が当該環境のStripe modeと一致しない、トップレベルの `account` が欠落・nullのいずれでもないEventは、Webhook Receiptを作らずに拒否し、`REVIEW_REQUIRED`・Consistency Review Caseにしない。
 
 ## 55. 上流仕様変更要求
 

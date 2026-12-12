@@ -2138,7 +2138,7 @@ SPEC-180は次をすべて満たしたとき受入可能とする。
 ### UCR-070-003（SPEC-070起票）
 
 - **Status:** `INCORPORATED`（`SPEC-070 v2.5.0`。本書は §30 の1文の追加。v2.11.0）
-- **内容:** 本システムはStripe Connectを使わず、各環境のWebhook endpointを自アカウントのEventを受ける設定にする。トップレベルの `account` を持つEventは `SPEC-110` §32 手順5で拒否する。
+- **内容:** 本システムはStripe Connectを使わず、各環境のWebhook endpointを自アカウントのEventを受ける設定にする。トップレベルの `account` が欠落・nullのいずれでもないEventは `SPEC-110` §32 手順5で拒否する。
 - **本書側反映:** §30。
 
 本仕様は、Infrastructure Ownerとして明示的に委譲されたEnvironment、DB principal、Secret placement、scheduler、health、deployment、Audit access/purge、observability backend、backup / restore、Test gateの具体化だけを行っている。
