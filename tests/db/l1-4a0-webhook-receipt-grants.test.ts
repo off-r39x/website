@@ -29,12 +29,11 @@ import {
 // PR-L1-4a-0 (TC-SEC-DB-001-014): migration 0016 gives app_api_runtime, and only it, the column privileges the Stripe
 // Webhook intake needs on app.webhook_receipts (plan 20261212-l1-4a, step C3a and the approval of 2026-12-12 for W-4;
 // SEC-DB-001..003, SPEC-100 §22 / §53 / §57, SPEC-180 §22.2, PAY-WHK-007):
-//   SELECT (stripe_event_id, processing_state, updated_at)
+//   SELECT (stripe_event_id, processing_state)
 //   INSERT (stripe_event_id, event_type, stripe_object_id, stripe_account_id, livemode, processing_state, payload_sha256,
 //           canonical_snapshot)
-//   UPDATE (updated_at)
-// updated_at is granted for the conditional takeover of a stale RECEIVED Receipt that UCR proposal W-4 recommends; the
-// takeover is not implemented in PR-L1-4a (it waits for the specification PR), only its privilege is part of 0016.
+// No UPDATE of any column, and so no row lock (review of PR #156): the takeover of a stale RECEIVED Receipt (UCR proposal
+// W-4) and the state transitions of PR-L1-4b get their privileges from the migrations of those changes.
 // Real PostgreSQL 17 (TST-GEN-004, TST-DB-001, DEV-TST-003). The expected sets are the hand-written constants of
 // tests/harness/db/webhook-receipt-runtime-grants.ts, never read from the live database or from the migration file. All
 // data is synthetic. A role guards which columns may be written, not their values: the CHECKs and the repository decide the
@@ -164,7 +163,7 @@ const RESOLVE_INSERT = `INSERT INTO app.webhook_receipts
 // ---- TC-SEC-DB-001-014 --------------------------------------------------------------------------
 
 describe("TC-SEC-DB-001-014 migration 0016 grants app_api_runtime exactly the webhook_receipts column privileges of the Stripe Webhook intake (SEC-DB-001..003, SPEC-100 §22 / §53 / §57, SPEC-180 §22.2, PAY-WHK-007, real PostgreSQL 17)", () => {
-  it("TC-SEC-DB-001-014 the 0016 file is three column-level GRANT statements to app_api_runtime only (SELECT, INSERT and UPDATE on webhook_receipts) and follows 0015 in the journal", async () => {
+  it("TC-SEC-DB-001-014 the 0016 file is two column-level GRANT statements to app_api_runtime only (SELECT and INSERT on webhook_receipts) and follows 0015 in the journal", async () => {
     expectGrantFile();
     const files = (await readdir(REPO_MIGRATIONS)).filter((file) => file.endsWith(".sql")).sort();
     const grant = files.findIndex((name) => name.startsWith("0016_"));
@@ -179,9 +178,9 @@ describe("TC-SEC-DB-001-014 migration 0016 grants app_api_runtime exactly the we
       .split(";")
       .map((part) => part.replace(/\s+/g, " ").trim())
       .filter(Boolean);
-    expect(statements).toHaveLength(3);
+    expect(statements).toHaveLength(2);
     for (const statement of statements) {
-      expect(statement, statement).toMatch(/^GRANT (SELECT|INSERT|UPDATE) \(/);
+      expect(statement, statement).toMatch(/^GRANT (SELECT|INSERT) \(/);
       expect(statement, statement).toMatch(/ TO app_api_runtime$/);
     }
     for (const forbidden of [
@@ -196,16 +195,16 @@ describe("TC-SEC-DB-001-014 migration 0016 grants app_api_runtime exactly the we
       /\bALTER\b/i,
       /\bDROP\b/i,
       /\bREVOKE\b/i,
+      /\bUPDATE\b/i,
       /consistency_review_cases|notification_requests|checkout_attempts|payment_bindings|refund_records|orders\b/,
     ])
       expect(body, String(forbidden)).not.toMatch(forbidden);
 
     const parsed: Record<string, string[]> = {};
     for (const statement of statements) {
-      const match =
-        /^GRANT (SELECT|INSERT|UPDATE) \(([^)]*)\) ON app\.([a-z_]+) TO app_api_runtime$/.exec(
-          statement,
-        );
+      const match = /^GRANT (SELECT|INSERT) \(([^)]*)\) ON app\.([a-z_]+) TO app_api_runtime$/.exec(
+        statement,
+      );
       if (!match) throw new Error(`unexpected grant: ${statement}`);
       parsed[`${match[1]} ${match[3]}`] = (match[2] as string)
         .split(",")
@@ -213,7 +212,7 @@ describe("TC-SEC-DB-001-014 migration 0016 grants app_api_runtime exactly the we
         .sort();
     }
     expect(parsed).toEqual({
-      [`SELECT ${WEBHOOK_RECEIPTS}`]: sorted(["stripe_event_id", "processing_state", "updated_at"]),
+      [`SELECT ${WEBHOOK_RECEIPTS}`]: sorted(["stripe_event_id", "processing_state"]),
       [`INSERT ${WEBHOOK_RECEIPTS}`]: sorted([
         "stripe_event_id",
         "event_type",
@@ -224,28 +223,26 @@ describe("TC-SEC-DB-001-014 migration 0016 grants app_api_runtime exactly the we
         "payload_sha256",
         "canonical_snapshot",
       ]),
-      [`UPDATE ${WEBHOOK_RECEIPTS}`]: ["updated_at"],
     });
   });
 
-  it("TC-SEC-DB-001-014 the live privileges equal the plan on webhook_receipts (no difference): column-level SELECT, INSERT and UPDATE for app_api_runtime only, no table-level privilege for anybody, the other three roles and PUBLIC hold nothing, no grant option, no DELETE or TRUNCATE, and no sequence privilege", async () => {
+  it("TC-SEC-DB-001-014 the live privileges equal the plan on webhook_receipts (no difference): column-level SELECT and INSERT for app_api_runtime only (no UPDATE), no table-level privilege for anybody, the other three roles and PUBLIC hold nothing, no grant option, no DELETE or TRUNCATE, and no sequence privilege", async () => {
     expectGrantFile();
     const live = (await liveColumns(admin, WEBHOOK_RECEIPTS)).map((row) => row.column);
     // Every column the plan names exists (a typo cannot make the comparison vacuous).
     for (const column of [
       ...WEBHOOK_API_SELECT_COLUMNS,
       ...WEBHOOK_API_INSERT_COLUMNS,
-      ...WEBHOOK_API_UPDATE_COLUMNS,
       ...WEBHOOK_UNGRANTED_SELECT_SAMPLE,
       ...WEBHOOK_UNGRANTED_INSERT_SAMPLE,
     ])
       expect(live, `${WEBHOOK_RECEIPTS}.${column}`).toContain(column);
-    expect(WEBHOOK_API_SELECT_COLUMNS).toHaveLength(3);
+    expect(WEBHOOK_API_SELECT_COLUMNS).toHaveLength(2);
     expect(WEBHOOK_API_INSERT_COLUMNS).toHaveLength(8);
-    expect(WEBHOOK_API_UPDATE_COLUMNS).toHaveLength(1);
+    expect(WEBHOOK_API_UPDATE_COLUMNS).toHaveLength(0);
     expect(await webhookPrivilegeMismatches(admin)).toEqual([]);
     expect(await columnAclEntries(admin, [WEBHOOK_RECEIPTS])).toEqual(expectedWebhookColumnAcl());
-    expect(expectedWebhookColumnAcl()).toHaveLength(3 + 8 + 1);
+    expect(expectedWebhookColumnAcl()).toHaveLength(2 + 8);
     const acl = await tableAcl(admin, WEBHOOK_RECEIPTS);
     expect(acl.ownerPresent, "owner").toBe(true);
     expect(acl.others).toEqual([]);
@@ -265,20 +262,20 @@ describe("TC-SEC-DB-001-014 migration 0016 grants app_api_runtime exactly the we
       ).toBe(false);
   });
 
-  it("TC-SEC-DB-001-014 0016 adds exactly the 12 column ACL entries of the plan (before 0016 there were none on webhook_receipts), no other table, column or sequence ACL changed, and the catalog after 0016 equals the 0010 required catalog exactly (0016 holds no DDL)", async () => {
+  it("TC-SEC-DB-001-014 0016 adds exactly the 10 column ACL entries of the plan (before 0016 there were none on webhook_receipts), no other table, column or sequence ACL changed, and the catalog after 0016 equals the 0010 required catalog exactly (0016 holds no DDL)", async () => {
     expectGrantFile();
     expect(outsideBefore.length, "the snapshot is not vacuous").toBeGreaterThan(0);
     expect(outsideAfter).toEqual(outsideBefore);
     expect(aclBefore).toEqual([]);
     const aclAfter = await columnAclEntries(admin, [WEBHOOK_RECEIPTS]);
     expect(aclAfter).toEqual(expectedWebhookColumnAcl());
-    expect(aclAfter).toHaveLength(12);
+    expect(aclAfter).toHaveLength(10);
     const catalog = (await admin.query(catalogQuery)).rows[0].catalog;
     const catalog0010 = JSON.parse(await readFile(CATALOG_0010, "utf8"));
     expect(catalogSatisfies(catalog, catalog0010, "exact")).toBe(true);
   });
 
-  it("TC-SEC-DB-001-014 over the runtime TLS pool the statements of the intake pass: INSERT ... ON CONFLICT (stripe_event_id) DO NOTHING RETURNING processing_state creates a row and then returns no row, the following SELECT reads the existing state, the conditional updated_at statement of UCR proposal W-4 and every row lock are accepted, and a rollback leaves nothing", async () => {
+  it("TC-SEC-DB-001-014 over the runtime TLS pool the statements of the intake pass: INSERT ... ON CONFLICT (stripe_event_id) DO NOTHING RETURNING processing_state creates a row and then returns no row, the following SELECT reads the existing state, and a rollback leaves nothing", async () => {
     expectGrantFile();
     const pool = poolOf(API);
     const before = await countRows(WEBHOOK_RECEIPTS);
@@ -305,21 +302,6 @@ describe("TC-SEC-DB-001-014 migration 0016 grants app_api_runtime exactly the we
           ["evt_synthetic_4a0_0001"],
         );
         expect(read.rows).toEqual([{ processing_state: "RECEIVED" }]);
-        // W-4: the conditional update of updated_at (privilege only; the intake does not run it in PR-L1-4a).
-        const takeover = await client.query(
-          `UPDATE app.webhook_receipts SET updated_at = transaction_timestamp()
-            WHERE stripe_event_id = $1 AND processing_state = 'RECEIVED'
-              AND updated_at <= transaction_timestamp() - interval '8 seconds' RETURNING stripe_event_id`,
-          ["evt_synthetic_4a0_0001"],
-        );
-        expect(takeover.rows, "a fresh row is not stale, so nothing is taken over").toEqual([]);
-        for (const clause of ["FOR UPDATE", "FOR NO KEY UPDATE", "FOR SHARE", "FOR KEY SHARE"]) {
-          const locked = await client.query(
-            `SELECT stripe_event_id, processing_state, updated_at FROM app.webhook_receipts WHERE stripe_event_id = $1 ${clause}`,
-            ["evt_synthetic_4a0_0001"],
-          );
-          expect(locked.rows, clause).toHaveLength(1);
-        }
       } finally {
         await client.query("ROLLBACK");
       }
@@ -329,7 +311,7 @@ describe("TC-SEC-DB-001-014 migration 0016 grants app_api_runtime exactly the we
     expect(await countRows(WEBHOOK_RECEIPTS)).toBe(before);
   });
 
-  it("TC-SEC-DB-001-014 every other column and statement is refused to app_api_runtime with 42501: SELECT of every live column but the three granted (id, event_type, stripe_object_id, stripe_account_id, livemode, payload_sha256, canonical_snapshot, received_at, processed_at, last_error_code) and SELECT *, an INSERT naming any other column (processed_at, received_at, last_error_code, updated_at, id), UPDATE of every column but updated_at (processing_state included), DELETE and TRUNCATE", async () => {
+  it("TC-SEC-DB-001-014 every other column and statement is refused to app_api_runtime with 42501: SELECT of every live column but the two granted (id, event_type, stripe_object_id, stripe_account_id, livemode, payload_sha256, canonical_snapshot, received_at, processed_at, last_error_code, updated_at) and SELECT *, an INSERT naming any other column (processed_at, received_at, last_error_code, updated_at, id), UPDATE of every column (updated_at and processing_state included), every row lock, DELETE and TRUNCATE", async () => {
     expectGrantFile();
     const pool = poolOf(API);
     const before = await countRows(WEBHOOK_RECEIPTS);
@@ -349,8 +331,16 @@ describe("TC-SEC-DB-001-014 migration 0016 grants app_api_runtime exactly the we
       "payload_sha256",
       "canonical_snapshot",
       "stripe_event_id",
+      "updated_at",
     ])
       await refused(pool, `UPDATE app.${WEBHOOK_RECEIPTS} SET ${column} = ${column} WHERE false`);
+    // W-4's takeover statement and the row locks are not available before the migration of that change grants them.
+    await refused(
+      pool,
+      `UPDATE app.${WEBHOOK_RECEIPTS} SET updated_at = transaction_timestamp() WHERE processing_state = 'RECEIVED' AND updated_at <= transaction_timestamp() - interval '8 seconds'`,
+    );
+    for (const clause of ["FOR UPDATE", "FOR NO KEY UPDATE", "FOR SHARE", "FOR KEY SHARE"])
+      await refused(pool, `SELECT stripe_event_id FROM app.${WEBHOOK_RECEIPTS} ${clause}`);
     await refused(
       pool,
       `UPDATE app.${WEBHOOK_RECEIPTS} SET updated_at = now(), processing_state = 'PROCESSED' WHERE false`,
