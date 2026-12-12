@@ -1,0 +1,571 @@
+// PR-L1-4a C1 (G3 DB + G4 API + reliability, real PostgreSQL 17): the Stripe Webhook intake with the real Receipt repository
+// (SPEC-070 section 17.1 steps 1-4, SPEC-110 section 32 steps 1-7, SPEC-100 section 22, SPEC-140 SEC-PAY-007 / SEC-KEY-007,
+// SPEC-150 REL-WHK-001 / REL-WHK-003, DEV-API-009, SEC-PII-007). The intake is mounted on a throwaway Hono app (the route
+// is registered by PR-L1-4c); the verifier is the real one with real signatures over raw bytes; the repository runs as
+// app_api_runtime over verified TLS (the column privileges of migration 0016); the dispatch is a spy that answers 202.
+// Every result is read back on the administrator connection (TST-CON "fresh connection"). The signature clock is the Test
+// Clock 2030-01-01T00:00:00Z (only Date is faked). Needs TEST_DATABASE_URL and TEST_DATABASE_CA and fails (it does not
+// skip) without them. Synthetic data only. Written before the implementation: until the intake, the repository and the
+// 0016 grants exist, every case fails.
+//
+// Not covered here, on purpose (user approval of 2026-12-12; the Canonical Owner does not decide them yet): the takeover of a
+// stale RECEIVED Receipt, the REVIEW_REQUIRED duplicate, and the parallel-receipt case TC-PAY-IDM-003-001 (UCR proposal W-4).
+// Until the specification PR is merged the intake fails closed on those Receipts: 500 INTERNAL_ERROR, no dispatch
+// (TC-PAY-WHK-008-002).
+import { readFile } from "node:fs/promises";
+import { createServer } from "node:net";
+import { Client, Pool } from "pg";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { createWebhookReceiptRepository } from "../../packages/db/src/index.ts";
+import { createIntakeRig, errorOf } from "../harness/api/stripe-webhook-intake.ts";
+import { startCommitAcknowledgementDropProxy } from "../harness/db/commit-proxy.ts";
+import { runtimePool } from "../harness/db/entry-purchase-fixtures.ts";
+import { installSyntheticDirectory, prepareFoundationDatabase } from "../harness/db/foundation.ts";
+import { installReceiptInsertFault } from "../harness/db/webhook-receipt-faults.ts";
+import { FAIL_CLOSED_EVENT } from "../harness/providers/stripe-log-rig.ts";
+import {
+  checkoutCompletedEvent,
+  paddedRaw,
+  RAW_MARKERS,
+  rawOf,
+  sha256Of,
+  sign,
+  TEST_NOW,
+  TEST_SESSION_ID,
+  WEBHOOK_SECRET_CURRENT,
+  WEBHOOK_SECRET_OTHER,
+  WEBHOOK_SECRET_PREVIOUS,
+} from "../harness/providers/stripe-webhook-events.ts";
+
+const url = process.env.TEST_DATABASE_URL;
+const caPath = process.env.TEST_DATABASE_CA;
+if (!url || !caPath) throw new Error("Real PG17 requires TEST_DATABASE_URL and TEST_DATABASE_CA");
+
+const BOTH = { current: WEBHOOK_SECRET_CURRENT, previous: WEBHOOK_SECRET_PREVIOUS } as const;
+const ALLOWLIST = [
+  "event_id",
+  "event_type",
+  "event_created",
+  "livemode",
+  "object_type",
+  "object_id",
+  "status",
+  "payment_status",
+  "amount_total",
+  "amount",
+  "currency",
+  "object_created",
+  "expires_at",
+  "payment_intent_id",
+  "charge_id",
+];
+
+let admin: Client;
+let ca: string;
+let pool: Pool;
+
+beforeAll(async () => {
+  admin = new Client({ connectionString: url });
+  await admin.connect();
+  await prepareFoundationDatabase(admin);
+  await installSyntheticDirectory(admin);
+  ca = await readFile(caPath as string, "utf8");
+  pool = runtimePool(url as string, ca, 6);
+});
+afterAll(async () => {
+  await pool?.end();
+  await admin?.end();
+});
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date(TEST_NOW * 1000));
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+let sequence = 0;
+const nextEventId = () => `evt_synthetic_4a_${String(++sequence).padStart(4, "0")}`;
+const bodyFor = (id: string, overrides: Record<string, unknown> = {}) =>
+  rawOf(checkoutCompletedEvent({ id, ...overrides }));
+const rigOn = (on: Pool = pool) =>
+  createIntakeRig({ secrets: BOTH, receipts: createWebhookReceiptRepository(on) });
+const headers = (raw: string, secret = WEBHOOK_SECRET_CURRENT) => ({
+  "Stripe-Signature": sign(raw, secret),
+});
+
+const receiptRows = async (id: string) =>
+  (
+    await admin.query(
+      `SELECT to_jsonb(r) - 'id' AS row FROM app.webhook_receipts r WHERE stripe_event_id = $1`,
+      [id],
+    )
+  ).rows.map((row) => row.row as Record<string, unknown>);
+const receiptCount = async (): Promise<number> =>
+  Number((await admin.query("SELECT count(*) AS n FROM app.webhook_receipts")).rows[0].n);
+
+/** The row count of every table of the app schema, so "nothing was written anywhere" is checked, not assumed. */
+async function tableCounts(): Promise<Record<string, number>> {
+  const tables = (
+    await admin.query(
+      "SELECT tablename FROM pg_tables WHERE schemaname = 'app' ORDER BY tablename COLLATE \"C\"",
+    )
+  ).rows.map((row) => row.tablename as string);
+  expect(tables).toContain("webhook_receipts");
+  expect(tables).toContain("audit_events");
+  const counts: Record<string, number> = {};
+  for (const table of tables)
+    counts[table] = Number((await admin.query(`SELECT count(*) AS n FROM app.${table}`)).rows[0].n);
+  return counts;
+}
+
+/** How many rows of the app schema contain `text` in their text form, summed over every table. */
+async function rowsContaining(text: string): Promise<number> {
+  const tables = (
+    await admin.query("SELECT tablename FROM pg_tables WHERE schemaname = 'app'")
+  ).rows.map((row) => row.tablename as string);
+  let found = 0;
+  for (const table of tables)
+    found += Number(
+      (
+        await admin.query(
+          `SELECT count(*) AS n FROM app.${table} t WHERE t::text LIKE '%' || $1 || '%'`,
+          [text],
+        )
+      ).rows[0].n,
+    );
+  return found;
+}
+
+/** A pool that counts every connection it hands out and every statement sent without one. */
+function countingPool(real: Pool) {
+  const counts = { connect: 0, query: 0 };
+  const proxy = new Proxy(real, {
+    get(target, property) {
+      const value: unknown = Reflect.get(target, property, target);
+      if (typeof value !== "function") return value;
+      if (property === "connect")
+        return (...args: unknown[]) => {
+          counts.connect += 1;
+          return Reflect.apply(value, target, args);
+        };
+      if (property === "query")
+        return (...args: unknown[]) => {
+          counts.query += 1;
+          return Reflect.apply(value, target, args);
+        };
+      return value.bind(target);
+    },
+  });
+  return { pool: proxy as Pool, counts };
+}
+
+describe("TC-SEC-PAY-007-002 a request with a bad signature, the wrong mode or a body that is too large or not an Event leaves nothing in the database and takes no connection (SEC-PAY-007, REL-WHK-001, SEC-PAY-012, INV-010-10, real PostgreSQL 17)", () => {
+  it("TC-SEC-PAY-007-002 refused requests: 400 / 413, the pool is never asked for a connection or a statement, every app table keeps its row count, webhook_receipts has none of their Event IDs, and a valid request then creates one row", async () => {
+    const counted = countingPool(pool);
+    const rig = rigOn(counted.pool);
+    const before = await tableCounts();
+    const receiptsBefore = await receiptCount();
+
+    const ids = Array.from({ length: 8 }, nextEventId);
+    const raw = (n: number) => bodyFor(ids[n] as string);
+    const requests: [string, number, () => Promise<Response>][] = [
+      ["another secret", 400, () => rig.post(raw(0), headers(raw(0), WEBHOOK_SECRET_OTHER))],
+      ["no signature header", 400, () => rig.post(raw(1))],
+      ["a malformed header", 400, () => rig.post(raw(2), { "Stripe-Signature": "invalid" })],
+      ["t= only", 400, () => rig.post(raw(3), { "Stripe-Signature": `t=${TEST_NOW}` })],
+      [
+        "outside the tolerance",
+        400,
+        () =>
+          rig.post(raw(4), {
+            "Stripe-Signature": sign(raw(4), WEBHOOK_SECRET_CURRENT, TEST_NOW - 301),
+          }),
+      ],
+      [
+        "an Event of the other Stripe mode",
+        400,
+        () => {
+          const live = bodyFor(ids[5] as string, { livemode: true });
+          return rig.post(live, headers(live));
+        },
+      ],
+      [
+        "a correctly signed body that is not JSON",
+        400,
+        () => {
+          const broken = `not json ${raw(6)}`;
+          return rig.post(broken, headers(broken));
+        },
+      ],
+      [
+        "a body of 1 MiB + 1",
+        413,
+        () => {
+          const big = paddedRaw(1_048_577, checkoutCompletedEvent({ id: ids[7] }));
+          return rig.post(big, headers(big));
+        },
+      ],
+    ];
+    for (const [name, status, send] of requests) {
+      const response = await send();
+      expect(response.status, name).toBe(status);
+    }
+    expect(counted.counts, "no connection and no statement was taken").toEqual({
+      connect: 0,
+      query: 0,
+    });
+    expect(rig.dispatched).toHaveLength(0);
+    expect(await tableCounts()).toEqual(before);
+    expect(await receiptCount()).toBe(receiptsBefore);
+    const stored = await admin.query(
+      "SELECT count(*)::int AS n FROM app.webhook_receipts WHERE stripe_event_id = ANY($1)",
+      [ids],
+    );
+    expect(stored.rows[0].n).toBe(0);
+
+    // Positive control: the same rig, pool and Event shape with a good signature reaches the database exactly once.
+    const good = bodyFor(nextEventId());
+    expect((await rig.post(good, headers(good))).status).toBe(202);
+    expect(counted.counts.connect).toBeGreaterThan(0);
+    expect(await receiptCount()).toBe(receiptsBefore + 1);
+    expect(rig.dispatched).toHaveLength(1);
+  });
+});
+
+describe("TC-SEC-KEY-007-002 a request signed with the previous secret still goes through the Event ID dedupe: a PROCESSED Receipt is a 200 that does not dispatch and does not change the row (SEC-KEY-007, PAY-WHK-008, SPEC-180 section 29, real PostgreSQL 17)", () => {
+  it("TC-SEC-KEY-007-002 previous-secret request for a PROCESSED Receipt: 200, dispatch 0, the row is exactly as before (state, digest, snapshot, updated_at)", async () => {
+    const id = nextEventId();
+    await admin.query(
+      `INSERT INTO app.webhook_receipts
+         (stripe_event_id, event_type, stripe_object_id, livemode, processing_state, payload_sha256, canonical_snapshot, processed_at, updated_at)
+       VALUES ($1, 'checkout.session.completed', $2, false, 'PROCESSED', $3, '{"event_id":"seeded"}'::jsonb,
+               '2029-12-31T00:00:00Z', '2029-12-31T00:00:00Z')`,
+      [id, TEST_SESSION_ID, Buffer.alloc(32, 5)],
+    );
+    const before = await receiptRows(id);
+    const rig = rigOn();
+    const raw = bodyFor(id);
+    const response = await rig.post(raw, headers(raw, WEBHOOK_SECRET_PREVIOUS));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ data: {}, meta: { request_id: expect.any(String) } });
+    expect(rig.dispatched).toHaveLength(0);
+    expect(await receiptRows(id)).toEqual(before);
+    expect(before[0]).toMatchObject({
+      processing_state: "PROCESSED",
+      updated_at: "2029-12-31T00:00:00+00:00",
+    });
+  });
+
+  it("TC-SEC-KEY-007-002 the previous secret does not extend the tolerance in the database path either: 301 seconds old is 400 and no row is written", async () => {
+    const id = nextEventId();
+    const rig = rigOn();
+    const raw = bodyFor(id);
+    const response = await rig.post(raw, {
+      "Stripe-Signature": sign(raw, WEBHOOK_SECRET_PREVIOUS, TEST_NOW - 301),
+    });
+    expect(response.status).toBe(400);
+    expect(await receiptRows(id)).toEqual([]);
+    expect(rig.dispatched).toHaveLength(0);
+  });
+
+  it("TC-SEC-KEY-007-002 a new Event signed with the previous secret is received like any other: one RECEIVED row and one dispatch", async () => {
+    const id = nextEventId();
+    const rig = rigOn();
+    const raw = bodyFor(id);
+    expect((await rig.post(raw, headers(raw, WEBHOOK_SECRET_PREVIOUS))).status).toBe(202);
+    expect((await receiptRows(id))[0]).toMatchObject({ processing_state: "RECEIVED" });
+    expect(rig.dispatched).toHaveLength(1);
+    expect(rig.of(FAIL_CLOSED_EVENT)).toHaveLength(0);
+  });
+});
+
+describe("TC-PAY-WHK-007-001 a new Event leaves exactly one RECEIVED Receipt with the raw body's digest and a minimal snapshot, and the raw body, the address, the mail address, the card and the metadata are nowhere in the database (PAY-WHK-007, SEC-PAY-008, SEC-PII-007, PAY-SEC-003, DEV-API-009, API-WHK-001, real PostgreSQL 17)", () => {
+  it("TC-PAY-WHK-007-001 a checkout.session.completed Event full of personal data: dispatch once with receipt RECEIVED / created, one row with the plan's columns and a snapshot that is the allowlist with the Event's values", async () => {
+    const id = nextEventId();
+    const rig = rigOn();
+    const raw = bodyFor(id);
+    const response = await rig.post(raw, headers(raw));
+    expect(response.status).toBe(202);
+    expect(rig.dispatched).toHaveLength(1);
+    expect(rig.dispatched[0]?.event.id).toBe(id);
+    expect(rig.dispatched[0]?.receipt).toEqual({
+      stripeEventId: id,
+      state: "RECEIVED",
+      created: true,
+    });
+
+    const rows = (
+      await admin.query(
+        `SELECT stripe_event_id, event_type, stripe_object_id, stripe_account_id, livemode, processing_state,
+                encode(payload_sha256, 'hex') AS digest, canonical_snapshot, canonical_snapshot::text AS snapshot_text,
+                processed_at, last_error_code
+           FROM app.webhook_receipts WHERE stripe_event_id = $1`,
+        [id],
+      )
+    ).rows;
+    expect(rows).toHaveLength(1);
+    const row = rows[0];
+    expect(row).toMatchObject({
+      stripe_event_id: id,
+      event_type: "checkout.session.completed",
+      stripe_object_id: TEST_SESSION_ID,
+      stripe_account_id: null,
+      livemode: false,
+      processing_state: "RECEIVED",
+      digest: sha256Of(raw).toString("hex"),
+      processed_at: null,
+      last_error_code: null,
+    });
+    const snapshot = row.canonical_snapshot as Record<string, unknown>;
+    for (const key of Object.keys(snapshot)) expect(ALLOWLIST).toContain(key);
+    expect(snapshot).toEqual({
+      event_id: id,
+      event_type: "checkout.session.completed",
+      event_created: TEST_NOW - 5,
+      livemode: false,
+      object_type: "checkout.session",
+      object_id: TEST_SESSION_ID,
+      status: "complete",
+      payment_status: "paid",
+      amount_total: 1000,
+      currency: "jpy",
+      object_created: TEST_NOW - 60,
+      expires_at: TEST_NOW + 3600,
+      payment_intent_id: "pi_synthetic0001",
+    });
+    for (const forbidden of [
+      "example.com",
+      "Synthetic",
+      "0000",
+      "order_ref",
+      "customer",
+      "shipping",
+      "billing",
+      "payment_method",
+      "metadata",
+    ])
+      expect(row.snapshot_text, forbidden).not.toContain(forbidden);
+    expect(row.snapshot_text).not.toBe(raw);
+    expect(String(row.snapshot_text).length).toBeLessThan(raw.length);
+  });
+
+  it("TC-PAY-WHK-007-001 neither the raw body nor any of its personal values is in any row of any table of the app schema, and an Event's account is stored in its own column and not in the snapshot", async () => {
+    const id = nextEventId();
+    const rig = rigOn();
+    const raw = bodyFor(id, { account: "acct_synthetic0001" });
+    expect((await rig.post(raw, headers(raw))).status).toBe(202);
+    expect((await receiptRows(id))[0]).toMatchObject({ stripe_account_id: "acct_synthetic0001" });
+    expect((await receiptRows(id))[0]?.canonical_snapshot as object).not.toHaveProperty("account");
+    for (const marker of [
+      ...RAW_MARKERS,
+      '"line1"',
+      "last4",
+      "client_ref_synthetic0001",
+      "cus_synthetic0001",
+      raw.slice(0, 200),
+    ])
+      expect(await rowsContaining(marker), marker).toBe(0);
+  });
+
+  it("TC-PAY-WHK-007-001 a test-mode Event sent to a live-mode intake is refused and leaves nothing, so the livemode column only ever holds the environment's own mode", async () => {
+    const id = nextEventId();
+    const rig = createIntakeRig({
+      secrets: BOTH,
+      mode: "live",
+      receipts: createWebhookReceiptRepository(pool),
+    });
+    const raw = bodyFor(id, { livemode: false });
+    expect((await rig.post(raw, headers(raw))).status).toBe(400);
+    expect(await receiptRows(id)).toEqual([]);
+    const liveId = nextEventId();
+    const liveRaw = bodyFor(liveId, { livemode: true });
+    expect((await rig.post(liveRaw, headers(liveRaw))).status).toBe(202);
+    expect((await receiptRows(liveId))[0]).toMatchObject({ livemode: true });
+  });
+});
+
+describe("TC-PAY-WHK-008-001 a second delivery of an Event ID with a PROCESSED or IGNORED Receipt does no business work and changes no row; FAILED_RETRYABLE is dispatched again as the same Event (PAY-WHK-008, OBS-WHK-002, API-WHK-001, real PostgreSQL 17)", () => {
+  it("TC-PAY-WHK-008-001 created, then PROCESSED and IGNORED: 200 with an empty data object, no dispatch, the row identical (also when the second body differs), and FAILED_RETRYABLE is dispatched with created false and the row untouched", async () => {
+    const id = nextEventId();
+    const rig = rigOn();
+    const raw = bodyFor(id);
+    expect((await rig.post(raw, headers(raw))).status).toBe(202);
+    expect(rig.dispatched).toHaveLength(1);
+    const first = await receiptRows(id);
+
+    for (const state of ["PROCESSED", "IGNORED"] as const) {
+      await admin.query(
+        "UPDATE app.webhook_receipts SET processing_state = $2 WHERE stripe_event_id = $1",
+        [id, state],
+      );
+      const stable = await receiptRows(id);
+      // The same Event again, and the same Event ID with another body (an unsigned-by-first-body difference): both are
+      // answered from the stored Receipt, and neither the digest nor the snapshot is overwritten.
+      for (const delivery of [raw, bodyFor(id, { pending_webhooks: 9 })]) {
+        const response = await rig.post(delivery, headers(delivery));
+        expect(response.status, `${state}`).toBe(200);
+        expect(await response.json()).toEqual({
+          data: {},
+          meta: { request_id: expect.any(String) },
+        });
+        expect(await receiptRows(id)).toEqual(stable);
+      }
+      expect(rig.dispatched, state).toHaveLength(1);
+    }
+    expect((await receiptRows(id))[0]?.payload_sha256).toBe(first[0]?.payload_sha256);
+
+    await admin.query(
+      "UPDATE app.webhook_receipts SET processing_state = 'FAILED_RETRYABLE' WHERE stripe_event_id = $1",
+      [id],
+    );
+    const failed = await receiptRows(id);
+    const retry = await rig.post(raw, headers(raw));
+    expect(retry.status).toBe(202);
+    expect(rig.dispatched).toHaveLength(2);
+    expect(rig.dispatched[1]?.receipt).toEqual({
+      stripeEventId: id,
+      state: "FAILED_RETRYABLE",
+      created: false,
+    });
+    expect(await receiptRows(id)).toEqual(failed);
+  });
+});
+
+describe("TC-PAY-WHK-008-002 until the specification PR (UCR proposal W-4) decides it, a second delivery of a RECEIVED or REVIEW_REQUIRED Receipt fails closed: 500 INTERNAL_ERROR, no dispatch, the row unchanged and no second row (PAY-WHK-008, PAY-IDM-003, API-WHK-001, real PostgreSQL 17)", () => {
+  it("TC-PAY-WHK-008-002 a Receipt that the first delivery created (RECEIVED) and one that is REVIEW_REQUIRED", async () => {
+    const id = nextEventId();
+    const rig = rigOn();
+    const raw = bodyFor(id);
+    expect((await rig.post(raw, headers(raw))).status).toBe(202);
+    for (const state of ["RECEIVED", "REVIEW_REQUIRED"] as const) {
+      await admin.query(
+        "UPDATE app.webhook_receipts SET processing_state = $2 WHERE stripe_event_id = $1",
+        [id, state],
+      );
+      const before = await receiptRows(id);
+      const { status, error, text } = await errorOf(await rig.post(raw, headers(raw)));
+      expect(status, state).toBe(500);
+      expect(error.code, state).toBe("INTERNAL_ERROR");
+      expect(text).not.toContain(id);
+      expect(rig.dispatched, state).toHaveLength(1);
+      expect(await receiptRows(id), state).toEqual(before);
+    }
+  });
+});
+
+describe("TC-REL-WHK-003-001 a Receipt that cannot be saved because of a database failure is a 503 that Stripe retries, nothing is dispatched, and the resent Event converges on one Receipt (REL-WHK-003, REL-DB-006, SPEC-110 section 50, FP.WEBHOOK.BEFORE_RECEIPT_COMMIT, FP.DB.AFTER_COMMIT_SENT_BEFORE_ACK, real PostgreSQL 17)", () => {
+  const expectUnavailable = async (response: Response) => {
+    const { status, error } = await errorOf(response);
+    expect(status).toBe(503);
+    expect(error).toMatchObject({
+      code: "DATABASE_TEMPORARY_FAILURE",
+      retryable: true,
+      details: null,
+    });
+  };
+
+  it("TC-REL-WHK-003-001 a connection that cannot be made: 503, no dispatch, no row", async () => {
+    const closed = await new Promise<number>((resolve, reject) => {
+      const server = createServer();
+      server.once("error", reject);
+      server.listen(0, "127.0.0.1", () => {
+        const { port } = server.address() as { port: number };
+        server.close(() => resolve(port));
+      });
+    });
+    const dead = new Pool({
+      host: "127.0.0.1",
+      port: closed,
+      user: "app_api_runtime",
+      database: "postgres",
+      ssl: false,
+      max: 1,
+      connectionTimeoutMillis: 1500,
+    });
+    dead.on("error", () => undefined);
+    const id = nextEventId();
+    const rig = rigOn(dead);
+    const raw = bodyFor(id);
+    try {
+      await expectUnavailable(await rig.post(raw, headers(raw)));
+    } finally {
+      await dead.end();
+    }
+    expect(rig.dispatched).toHaveLength(0);
+    expect(await receiptRows(id)).toEqual([]);
+  });
+
+  it("TC-REL-WHK-003-001 a statement that fails before COMMIT (a trigger of the test database): 503, no dispatch, no row, the fault fired, and the same request after the fault is removed creates the one Receipt", async () => {
+    const id = nextEventId();
+    const raw = bodyFor(id);
+    const fault = await installReceiptInsertFault(admin);
+    try {
+      const rig = rigOn();
+      await expectUnavailable(await rig.post(raw, headers(raw)));
+      expect(rig.dispatched).toHaveLength(0);
+      expect(await fault.raised()).toBeGreaterThan(0);
+      expect(await receiptRows(id)).toEqual([]);
+    } finally {
+      await fault.remove();
+    }
+    const rig = rigOn();
+    expect((await rig.post(raw, headers(raw))).status).toBe(202);
+    expect(await receiptRows(id)).toHaveLength(1);
+    expect(rig.dispatched).toHaveLength(1);
+  });
+
+  it("TC-REL-WHK-003-001 a COMMIT whose request is lost (drop_request): 503, no dispatch, nothing committed, and the resent Event creates the one Receipt and is dispatched", async () => {
+    const id = nextEventId();
+    const raw = bodyFor(id);
+    const target = new URL(url as string);
+    target.username = "app_api_runtime";
+    target.password = "";
+    const proxy = await startCommitAcknowledgementDropProxy(target, { mode: "drop_request" });
+    const lossy = new Pool({ connectionString: proxy.url, ssl: false, max: 1 });
+    lossy.on("error", () => undefined);
+    try {
+      const rig = rigOn(lossy);
+      await expectUnavailable(await rig.post(raw, headers(raw)));
+      expect(proxy.didDrop()).toBe(true);
+      expect(rig.dispatched).toHaveLength(0);
+    } finally {
+      await lossy.end();
+      await proxy.close();
+    }
+    expect(await receiptRows(id)).toEqual([]);
+    const rig = rigOn();
+    expect((await rig.post(raw, headers(raw))).status).toBe(202);
+    expect(await receiptRows(id)).toHaveLength(1);
+    expect(rig.dispatched).toHaveLength(1);
+  }, 60_000);
+
+  it("TC-REL-WHK-003-001 a COMMIT whose acknowledgement is lost (drop_ack): 503 and no dispatch although the Receipt is committed, and the resent Event does not create a second row (it meets the committed RECEIVED Receipt, which fails closed until UCR proposal W-4 is decided)", async () => {
+    const id = nextEventId();
+    const raw = bodyFor(id);
+    const target = new URL(url as string);
+    target.username = "app_api_runtime";
+    target.password = "";
+    const proxy = await startCommitAcknowledgementDropProxy(target, { mode: "drop_ack" });
+    const lossy = new Pool({ connectionString: proxy.url, ssl: false, max: 1 });
+    lossy.on("error", () => undefined);
+    try {
+      const rig = rigOn(lossy);
+      await expectUnavailable(await rig.post(raw, headers(raw)));
+      expect(proxy.didDrop()).toBe(true);
+      expect(rig.dispatched).toHaveLength(0);
+    } finally {
+      await lossy.end();
+      await proxy.close();
+    }
+    const committed = await receiptRows(id);
+    expect(committed).toHaveLength(1);
+    expect(committed[0]).toMatchObject({ processing_state: "RECEIVED" });
+    const rig = rigOn();
+    const again = await rig.post(raw, headers(raw));
+    // W-4 is open: the committed RECEIVED Receipt is not processed by anybody yet, so the intake does not dispatch.
+    expect(again.status).toBe(500);
+    expect(rig.dispatched).toHaveLength(0);
+    expect(await receiptRows(id)).toEqual(committed);
+  }, 60_000);
+});

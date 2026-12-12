@@ -43771,6 +43771,493 @@
       ],
       "sensitivity_class": "synthetic",
       "critical": true
+    },
+    {
+      "test_case_id": "TC-SEC-PAY-005-001",
+      "level": "API",
+      "suite": "api",
+      "upstream_rule_ids": [
+        "SEC-PAY-005",
+        "SEC-API-014",
+        "PAY-WHK-005",
+        "DEV-API-008",
+        "API-WHK-001"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-WHK-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "The Stripe Webhook intake (apps/api/src/api/webhooks/stripe.ts, route not registered) mounted on a throwaway Hono app with the production request-context middleware and the Operation API-WHK-001 set as the route registry will; the real verifier over raw bytes with real signatures; a fake Receipt repository that records its input; a dispatch spy that answers 202; no database; synthetic Events only",
+      "fixture_ids": [],
+      "clock_instant": "2030-01-01T00:00:00Z (Test Clock: only Date is faked; the signature timestamp is the Test Clock instant)",
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": 413,
+      "expected_domain_postconditions": [
+        "A correctly signed body of exactly 1,048,576 bytes reaches the verifier once and the repository once, with the SHA-256 of the exact raw bytes, and is dispatched",
+        "1,048,577 bytes is 413 PAYLOAD_TOO_LARGE in the shared envelope (retryable false, details null, request_id of the request) and the verifier, the stage 2 hook, the repository and the dispatch are called 0 times",
+        "A chunked body without Content-Length is refused the same way once the accumulated size passes 1 MiB, the reader is cancelled, and an endless stream is read at most a few chunks past the limit; a Content-Length smaller than the real body does not help; a Content-Length above 1 MiB is refused without reading one byte of the body",
+        "The Event re-serialized with JSON.stringify and the original signature is 400 WEBHOOK_SIGNATURE_INVALID with no repository call, while the raw bytes are accepted"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "No record carries the body, the signature or a secret; the refusal records are those of the verifier"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-SEC-PAY-007-001",
+      "level": "API",
+      "suite": "api",
+      "upstream_rule_ids": [
+        "SEC-PAY-007",
+        "REL-WHK-001",
+        "PAY-WHK-003",
+        "PAY-WHK-004",
+        "SEC-API-010",
+        "API-WHK-001"
+      ],
+      "system_invariant_ids": [
+        "INV-010-10"
+      ],
+      "api_operation_ids": [
+        "API-WHK-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "The Stripe Webhook intake (apps/api/src/api/webhooks/stripe.ts, route not registered) mounted on a throwaway Hono app with the production request-context middleware and the Operation API-WHK-001 set as the route registry will; the real verifier over raw bytes with real signatures; a fake Receipt repository that records its input; a dispatch spy that answers 202; no database; synthetic Events only; each refused request is sent to its own rig",
+      "fixture_ids": [],
+      "clock_instant": "2030-01-01T00:00:00Z (Test Clock: only Date is faked; the signature timestamp is the Test Clock instant)",
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": 400,
+      "expected_domain_postconditions": [
+        "Another secret, no Stripe-Signature, a malformed header, t= only, a timestamp 301 seconds old, and another secret with an Authorization: Bearer header are each 400 with error.code WEBHOOK_SIGNATURE_INVALID, retryable false, details null and the request's own request_id",
+        "The repository (resolve), the stage 2 hook and the dispatch are called 0 times for each; 299 and 300 seconds old are accepted and 301 is not; a positive control with the right secret is dispatched once"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "Exactly one security.fail_closed.triggered record per refusal (control_category webhook_signature, operation API-WHK-001, WARN, REJECTED, SECURITY_FAILURE, error_code WEBHOOK_SIGNATURE_INVALID, provider STRIPE), the same values as TC-OBS-SEC-010-008; the intake adds none"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-SEC-PAY-007-002",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "SEC-PAY-007",
+        "REL-WHK-001",
+        "SEC-PAY-012",
+        "INV-010-10",
+        "API-WHK-001"
+      ],
+      "system_invariant_ids": [
+        "INV-010-10"
+      ],
+      "api_operation_ids": [
+        "API-WHK-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator; the intake on a throwaway Hono app with the real verifier and the real Receipt repository on an app_api_runtime pool over verified TLS wrapped by a counting proxy; every refused request is sent to the same rig; fails, never skips, without the settings",
+      "fixture_ids": [],
+      "clock_instant": "2030-01-01T00:00:00Z (Test Clock: only Date is faked; the signature timestamp is the Test Clock instant)",
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": 400,
+      "expected_domain_postconditions": [
+        "Another secret, no header, a malformed header, t= only, 301 seconds old, a livemode mismatch, a correctly signed body that is not JSON (each 400) and a body of 1 MiB + 1 (413) never dispatch"
+      ],
+      "expected_db_postconditions": [
+        "The pool is asked for 0 connections and 0 statements by the refused requests",
+        "The row count of every table of the app schema (audit_events included) is the same before and after, and webhook_receipts holds none of the refused Event IDs",
+        "A valid request through the same rig then creates exactly one webhook_receipts row (positive control)"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-SEC-PAY-007-003",
+      "level": "API",
+      "suite": "api",
+      "upstream_rule_ids": [
+        "SEC-PAY-007",
+        "API-WHK-001"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-WHK-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "The Stripe Webhook intake (apps/api/src/api/webhooks/stripe.ts, route not registered) mounted on a throwaway Hono app with the production request-context middleware and the Operation API-WHK-001 set as the route registry will; the real verifier over raw bytes with real signatures; a fake Receipt repository that records its input; a dispatch spy that answers 202; no database; synthetic Events only; a stage 2 hook is injected through afterVerification",
+      "fixture_ids": [],
+      "clock_instant": "2030-01-01T00:00:00Z (Test Clock: only Date is faked; the signature timestamp is the Test Clock instant)",
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": 429,
+      "expected_domain_postconditions": [
+        "The calls are in the order verify, the stage 2 hook, the repository, the dispatch (SPEC-110 section 24.1 Webhook stage 2: after the signature, before the database), and the hook receives the verified Event",
+        "A Response returned by the hook (a stub 429) is the intake's answer and the repository and the dispatch are called 0 times; a refused signature never reaches the hook"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-SEC-KEY-007-001",
+      "level": "Security",
+      "suite": "security",
+      "upstream_rule_ids": [
+        "SEC-KEY-007",
+        "SEC-KEY-006",
+        "SEC-PAY-006",
+        "SPEC-180-29",
+        "SPEC-140-46.1"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "createStripeWebhookVerifier(apiKey, { current, previous? }, mode, logger) with real signatures over raw bytes; the previous secret is passed as an argument (reading it from the environment is UCR proposal W-1 and is not tested); no database",
+      "fixture_ids": [],
+      "clock_instant": "2030-01-01T00:00:00Z (Test Clock: only Date is faked; the signature timestamp is the Test Clock instant)",
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "A request signed with the current secret is verified with secretSlot current, one signed with the previous secret with secretSlot previous, and a header carrying both v1 values is current",
+        "A third secret is null with exactly one WARN WEBHOOK_SIGNATURE_INVALID record; a request that fails the current secret and passes the previous one writes no refusal record; without a previous secret a previous-signed request is null",
+        "The tolerance is 300 seconds for both secrets (299 and 300 accepted, 301 refused); a re-serialized body and a livemode mismatch are refused with the previous secret too",
+        "The factory throws for an empty current secret, an empty-string previous secret and a previous secret equal to the current one, with no secret in the message; the verified Event carries no secret"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-SEC-KEY-007-002",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "SEC-KEY-007",
+        "PAY-WHK-008",
+        "SPEC-180-29",
+        "API-WHK-001"
+      ],
+      "system_invariant_ids": [
+        "INV-010-10"
+      ],
+      "api_operation_ids": [
+        "API-WHK-001"
+      ],
+      "db_constraint_names": [
+        "uq_webhook_receipts_stripe_event_id"
+      ],
+      "preconditions": "Independent real PG17 database with every migration applied; a PROCESSED webhook_receipts row seeded on the administrator connection with a fixed past updated_at; the real intake with { current, previous } secrets and the real repository as app_api_runtime over verified TLS",
+      "fixture_ids": [],
+      "clock_instant": "2030-01-01T00:00:00Z (Test Clock: only Date is faked; the signature timestamp is the Test Clock instant)",
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": 200,
+      "expected_domain_postconditions": [
+        "A request for the PROCESSED Event signed with the previous secret is 200 with the shared success envelope and an empty data object, and the dispatch is called 0 times"
+      ],
+      "expected_db_postconditions": [
+        "The Receipt row (processing_state, payload_sha256, canonical_snapshot, updated_at) is identical before and after",
+        "A previous-secret request 301 seconds old is 400 and writes no row; a new Event signed with the previous secret is received like any other (one RECEIVED row, one dispatch, no refusal record)"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-SEC-PAY-012-001",
+      "level": "API",
+      "suite": "api",
+      "upstream_rule_ids": [
+        "SEC-PAY-012",
+        "INF-PRV-001",
+        "SEC-PAY-011",
+        "API-WHK-001"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-WHK-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "The Stripe Webhook intake (apps/api/src/api/webhooks/stripe.ts, route not registered) mounted on a throwaway Hono app with the production request-context middleware and the Operation API-WHK-001 set as the route registry will; the real verifier over raw bytes with real signatures; a fake Receipt repository that records its input; a dispatch spy that answers 202; no database; synthetic Events only; UCR proposals W-2 / W-3 are used at their recommended values and W-4 is not decided: a RECEIVED / REVIEW_REQUIRED duplicate fails closed (TC-PAY-WHK-008-002)",
+      "fixture_ids": [],
+      "clock_instant": "2030-01-01T00:00:00Z (Test Clock: only Date is faked; the signature timestamp is the Test Clock instant)",
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": 400,
+      "expected_domain_postconditions": [
+        "A test-mode verifier with a correctly signed livemode:true Event, and a live-mode verifier with a livemode:false Event, are 400 WEBHOOK_SIGNATURE_INVALID (UCR proposal W-3 recommended value; replace the expectation with the decision if it differs) with the stage 2 hook, the repository and the dispatch called 0 times",
+        "A live-mode verifier accepts a livemode:true Event and the repository input carries livemode true"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "One security.fail_closed.triggered record (webhook_signature, ERROR, REJECTED, SECURITY_FAILURE, error_code STRIPE_MODE_MISMATCH) per refused request"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-PAY-WHK-007-001",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "PAY-WHK-007",
+        "SEC-PAY-008",
+        "SEC-PII-007",
+        "PAY-SEC-003",
+        "DEV-API-009",
+        "API-WHK-001"
+      ],
+      "system_invariant_ids": [
+        "INV-010-10"
+      ],
+      "api_operation_ids": [
+        "API-WHK-001"
+      ],
+      "db_constraint_names": [
+        "uq_webhook_receipts_stripe_event_id"
+      ],
+      "preconditions": "Independent real PG17 database with every migration applied; a checkout.session.completed shaped synthetic Event carrying a fictional address, example.com mail address, last4 0000, metadata, shipping and billing data; the real intake and the real repository as app_api_runtime over verified TLS; fails, never skips, without the settings",
+      "fixture_ids": [],
+      "clock_instant": "2030-01-01T00:00:00Z (Test Clock: only Date is faked; the signature timestamp is the Test Clock instant)",
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "The dispatch is called once with the verified Event ID and receipt { state RECEIVED, created true }"
+      ],
+      "expected_db_postconditions": [
+        "Exactly one webhook_receipts row with stripe_event_id, event_type, stripe_object_id = the Checkout Session ID, stripe_account_id NULL (or the Event's account when it has one), livemode false, processing_state RECEIVED, payload_sha256 = SHA-256 of the raw bytes, processed_at and last_error_code NULL",
+        "canonical_snapshot is exactly the allowlisted items with the Event's values (event_id, event_type, event_created, livemode, object_type, object_id, status, payment_status, amount_total, currency, object_created, expires_at, payment_intent_id); its text contains none of example.com, Synthetic, 0000, order_ref, customer, shipping, billing, payment_method, metadata and is not the raw body",
+        "Neither the raw body, nor any personal value of it, nor the card, nor the metadata, nor the client reference is in any row of any table of the app schema",
+        "A test-mode Event sent to a live-mode intake is 400 with no row; a live-mode Event to a live-mode intake stores livemode true"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-PAY-WHK-007-002",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "PAY-WHK-007",
+        "PAY-WHK-008",
+        "REL-WHK-002",
+        "SEC-PAY-008",
+        "DEV-DB-007",
+        "DB-TXN-002"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [
+        "uq_webhook_receipts_stripe_event_id"
+      ],
+      "preconditions": "Independent real PG17 database with every migration applied; createWebhookReceiptRepository on an app_api_runtime pool over verified TLS; a counting fake pool for the input checks; synthetic Event IDs only",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [],
+      "expected_db_postconditions": [
+        "The first resolve is created with one RECEIVED row holding the input's columns; the second is existing / RECEIVED, and a different digest, type, object, account, livemode or snapshot in the second input changes nothing (the whole row, updated_at included, is identical)",
+        "For a row that is PROCESSED, IGNORED, FAILED_RETRYABLE or REVIEW_REQUIRED the result is existing with that state and the row is left as it is",
+        "Eight resolves of the same Event ID at once give exactly 1 created and 7 existing, one row, and no rejection (no 23505 reaches the caller)",
+        "A wrong Event ID, event type, object ID, account ID, livemode, digest length or type, or a snapshot with a key outside the allowlist or that is not an object, is refused with an Error before any connection is taken (counting fake pool), and the message does not contain the value"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-PAY-WHK-008-001",
+      "level": "API",
+      "suite": "api",
+      "upstream_rule_ids": [
+        "PAY-WHK-008",
+        "OBS-WHK-002",
+        "API-WHK-001"
+      ],
+      "system_invariant_ids": [
+        "INV-010-10"
+      ],
+      "api_operation_ids": [
+        "API-WHK-001"
+      ],
+      "db_constraint_names": [
+        "uq_webhook_receipts_stripe_event_id"
+      ],
+      "preconditions": "The Stripe Webhook intake (apps/api/src/api/webhooks/stripe.ts, route not registered) mounted on a throwaway Hono app with the production request-context middleware and the Operation API-WHK-001 set as the route registry will; the real verifier over raw bytes with real signatures; a fake Receipt repository that records its input; a dispatch spy that answers 202; no database; synthetic Events only; the same cases also run on real PG17 with the real repository in db/l1-4a-stripe-webhook-intake-db.test.ts; UCR proposals W-2 / W-3 are used at their recommended values and W-4 is not decided: a RECEIVED / REVIEW_REQUIRED duplicate fails closed (TC-PAY-WHK-008-002)",
+      "fixture_ids": [],
+      "clock_instant": "2030-01-01T00:00:00Z (Test Clock: only Date is faked; the signature timestamp is the Test Clock instant)",
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": 200,
+      "expected_domain_postconditions": [
+        "A new Event ID: the repository gets the Event's ID, type, object ID, account, livemode, the SHA-256 of the raw bytes and the snapshot, and the dispatch gets the verified Event with receipt { state RECEIVED, created true }",
+        "An existing PROCESSED or IGNORED Receipt is 200 with the shared success envelope and an empty data object (UCR proposal W-2 recommended value) and the dispatch is called 0 times",
+        "An existing FAILED_RETRYABLE Receipt is dispatched as the same Event with receipt { state FAILED_RETRYABLE, created false } and the dispatch's response is the answer"
+      ],
+      "expected_db_postconditions": [
+        "(db suite) Created, then PROCESSED, IGNORED and FAILED_RETRYABLE rows: the row is identical after every delivery, also when the second body of the same Event ID differs; the dispatch counts are 1, 1, 1 and 2"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-PAY-WHK-008-002",
+      "level": "API",
+      "suite": "api",
+      "upstream_rule_ids": [
+        "PAY-WHK-008",
+        "PAY-IDM-003",
+        "API-WHK-001"
+      ],
+      "system_invariant_ids": [
+        "INV-010-10"
+      ],
+      "api_operation_ids": [
+        "API-WHK-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "The Stripe Webhook intake (apps/api/src/api/webhooks/stripe.ts, route not registered) mounted on a throwaway Hono app with the production request-context middleware and the Operation API-WHK-001 set as the route registry will; the real verifier over raw bytes with real signatures; a fake Receipt repository that records its input; a dispatch spy that answers 202; no database; synthetic Events only; also run on real PG17 in db/l1-4a-stripe-webhook-intake-db.test.ts. Until the specification PR for UCR proposal W-4 is merged (AGENTS.md section 7) the duplicate of a RECEIVED or REVIEW_REQUIRED Receipt is not specified, so the intake must fail closed; this case is replaced by the decided values and TC-PAY-IDM-003-001 is added after that PR",
+      "fixture_ids": [],
+      "clock_instant": "2030-01-01T00:00:00Z (Test Clock: only Date is faked; the signature timestamp is the Test Clock instant)",
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": 500,
+      "expected_domain_postconditions": [
+        "A second delivery of an Event whose Receipt is RECEIVED or REVIEW_REQUIRED is 500 INTERNAL_ERROR (retryable false, details null, nothing of the Event in the answer) and the dispatch is called 0 times"
+      ],
+      "expected_db_postconditions": [
+        "(db suite) The row is unchanged and no second row exists"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-WHK-003-001",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "REL-WHK-003",
+        "REL-DB-006",
+        "API-WHK-001"
+      ],
+      "system_invariant_ids": [
+        "INV-010-10"
+      ],
+      "api_operation_ids": [
+        "API-WHK-001"
+      ],
+      "db_constraint_names": [
+        "uq_webhook_receipts_stripe_event_id"
+      ],
+      "preconditions": "Independent real PG17 database with every migration applied; the real intake and repository as app_api_runtime; a refused connection, a trigger of the test database that fails INSERT into webhook_receipts with SQLSTATE 57014, and the commit proxy (drop_request and drop_ack) in front of the connection (plain transport; TLS is not carried); a fake repository variant in api/l1-4a-stripe-webhook-intake.test.ts covers 08006, 57014, commit_unknown and a non-database exception",
+      "fixture_ids": [],
+      "clock_instant": "2030-01-01T00:00:00Z (Test Clock: only Date is faked; the signature timestamp is the Test Clock instant)",
+      "concurrency_seed": null,
+      "fault_points": [
+        "FP.WEBHOOK.BEFORE_RECEIPT_COMMIT",
+        "FP.DB.AFTER_COMMIT_SENT_BEFORE_ACK"
+      ],
+      "expected_http": 503,
+      "expected_domain_postconditions": [
+        "Each failure is 503 DATABASE_TEMPORARY_FAILURE (retryable true, details null) and the dispatch is called 0 times; an exception that is not a database failure is 500 INTERNAL_ERROR with nothing of it in the answer"
+      ],
+      "expected_db_postconditions": [
+        "A connection that cannot be made, a failing statement before COMMIT (the fault fired) and a lost COMMIT request (drop_request) leave 0 rows; after the fault is removed or on a healthy pool the resent Event creates exactly one row and is dispatched once",
+        "A lost COMMIT acknowledgement (drop_ack) leaves the one committed RECEIVED row; the resent Event does not create a second row and, until UCR proposal W-4 is decided, fails closed with 500 and no dispatch"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-SEC-PII-007-001",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "SEC-PII-007",
+        "PAY-SEC-003",
+        "SEC-PAY-002",
+        "DEV-API-009"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "The verified Event of createStripeWebhookVerifier observed through its snapshot, objectId and account; a synthetic checkout.session.completed Event with fictional personal data; no database, no network",
+      "fixture_ids": [],
+      "clock_instant": "2030-01-01T00:00:00Z (Test Clock: only Date is faked; the signature timestamp is the Test Clock instant)",
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "The snapshot is exactly the allowlisted items (event_id, event_type, event_created, livemode, object_type, object_id, status, payment_status, amount_total, amount, currency, object_created, expires_at, payment_intent_id, charge_id) with the Event's values; no key outside it and no excluded name or personal value appears anywhere in it",
+        "A value of the wrong type or shape (a numeric string amount, an upper-case currency or status, an expanded payment_intent object, a too long string, a negative, fractional or non-finite number) is omitted and the Event is still verified; the Event's account is returned as `account` when it has the acct_ shape and never enters the snapshot"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-DEV-API-009-001",
+      "level": "Security",
+      "suite": "security",
+      "upstream_rule_ids": [
+        "DEV-API-009",
+        "OBS-WHK-001",
+        "SEC-PII-007"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-WHK-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "The Stripe Webhook intake (apps/api/src/api/webhooks/stripe.ts, route not registered) mounted on a throwaway Hono app with the production request-context middleware and the Operation API-WHK-001 set as the route registry will; the real verifier over raw bytes with real signatures; a fake Receipt repository that records its input; a dispatch spy that answers 202; no database; synthetic Events only; every log line and every answer of each path is observed",
+      "fixture_ids": [],
+      "clock_instant": "2030-01-01T00:00:00Z (Test Clock: only Date is faked; the signature timestamp is the Test Clock instant)",
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "On a new Event, a previous-secret Event, a refused signature, a body of the wrong shape, a body above 1 MiB, a PROCESSED duplicate, a RECEIVED duplicate and a database failure whose exception carries personal values, no log line and no answer contains the raw body, a fragment of it, a Stripe-Signature, a v1 value, a secret, an address, a mail address, a client reference or a customer ID",
+        "The repository input has exactly the keys canonicalSnapshot, eventType, livemode, payloadSha256, stripeAccountId, stripeEventId, stripeObjectId, and neither it nor the dispatched delivery contains the raw body or a personal value"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "No log record has a raw_body, body, signature, headers or payload field"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
     }
   ]
 }
