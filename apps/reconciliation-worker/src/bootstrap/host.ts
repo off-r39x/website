@@ -101,6 +101,15 @@ export function startWorkerHost(dependencies: WorkerHostDependencies) {
     let dependencyClose: Promise<void> | undefined;
     const closeDependencies = () =>
       (dependencyClose ??= Promise.resolve().then(() => dependencies.close()));
+    // One SHUTDOWN_FAILED per shutdown, reported when the first failure is detected, whether the
+    // drain or the deadline started the failing step: a later dependency close that hangs must not
+    // hold it back until the deadline, and a close the deadline started is not discarded (OBS-REC-010).
+    let failed = false;
+    const fail = () => {
+      if (failed) return;
+      failed = true;
+      report({ kind: "SHUTDOWN_FAILED" });
+    };
     // Process deadline: never abandon live work and continue running after timeout.
     const deadline = setTimeout(() => {
       forced = true;
@@ -130,7 +139,7 @@ export function startWorkerHost(dependencies: WorkerHostDependencies) {
           /* Best effort. */
         }
       }
-      void closeDependencies().catch(() => {});
+      void closeDependencies().catch(fail);
     }, TIMEOUTS.reconciliationItemMs);
     drain = (async () => {
       const closed = new Promise<void>((resolve, reject) =>
@@ -138,14 +147,6 @@ export function startWorkerHost(dependencies: WorkerHostDependencies) {
           error ? reject(new Error("Worker health shutdown failed")) : resolve(),
         ),
       );
-      // One SHUTDOWN_FAILED per shutdown, reported when the first failure is detected: a later
-      // dependency close that hangs must not hold it back until the deadline (OBS-REC-010).
-      let failed = false;
-      const fail = () => {
-        if (failed) return;
-        failed = true;
-        report({ kind: "SHUTDOWN_FAILED" });
-      };
       // Each step is followed to its own end: a step that fails early does not settle the drain while
       // another one (such as a server close held by a connection) is still running (OBS-REC-010 3).
       const followed = (step: Promise<void>) => step.then(() => undefined, fail);
