@@ -17,7 +17,7 @@ export const RAW_MARKERS = [
   "buyer@example.com",
   "Synthetic Buyer",
   "1-2-3 Synthetic",
-  "000-0000",
+  "999-0001",
   "order_ref_synthetic0001",
   "https://checkout.stripe.test/c/pay/synthetic",
 ] as const;
@@ -57,13 +57,13 @@ export function checkoutCompletedEvent(
           address: {
             line1: "1-2-3 Synthetic",
             city: "Synthetic City",
-            postal_code: "000-0000",
+            postal_code: "999-0001",
             country: "JP",
           },
         },
         shipping_details: {
           name: "Synthetic Buyer",
-          address: { line1: "1-2-3 Synthetic", postal_code: "000-0000", country: "JP" },
+          address: { line1: "1-2-3 Synthetic", postal_code: "999-0001", country: "JP" },
         },
         billing_details: { name: "Synthetic Buyer" },
         payment_method_details: { card: { last4: "0000", brand: "synthetic" } },

@@ -218,8 +218,12 @@ describe("TC-PAY-WHK-007-002 resolve() checks its whole input before the databas
       const fake = createFakePool();
       const attempt = repository(fake.pool).resolve(input(eventId(), overrides));
       await expect(attempt).rejects.toBeInstanceOf(Error);
-      const error = await attempt.catch((e: unknown) => e as Error);
-      expect(error.message).not.toContain(MARKER);
+      const error: unknown = await attempt.then(
+        () => undefined,
+        (e: unknown) => e,
+      );
+      expect(error).toBeInstanceOf(Error);
+      expect((error as Error).message).not.toContain(MARKER);
       expect(fake.connectAttempts()).toBe(0);
       expect(fake.clients).toHaveLength(0);
     },

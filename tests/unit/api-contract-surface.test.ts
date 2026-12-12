@@ -84,6 +84,8 @@ const PROFILE: CurrentProfile = {
 const EXPECTED_ERROR_STATUSES = [
   ["MALFORMED_REQUEST", 400],
   ["VALIDATION_FAILED", 400],
+  // PR-L1-4a: not in the SPEC-110 section 21 table until UCR proposal W-2 is incorporated; SPEC-110 section 32 step 4 and SEC-PAY-007.
+  ["WEBHOOK_SIGNATURE_INVALID", 400],
   ["AUTHENTICATION_REQUIRED", 401],
   ["EMAIL_VERIFICATION_REQUIRED", 403],
   ["AUTHORIZATION_DENIED", 403],
@@ -305,6 +307,7 @@ describe("TC-DEV-API-002-001 public surface of @off-r39x/api-contract", () => {
     expectTypeOf<ErrorCode>().toEqualTypeOf<
       | "MALFORMED_REQUEST"
       | "VALIDATION_FAILED"
+      | "WEBHOOK_SIGNATURE_INVALID"
       | "AUTHENTICATION_REQUIRED"
       | "EMAIL_VERIFICATION_REQUIRED"
       | "AUTHORIZATION_DENIED"
@@ -680,7 +683,7 @@ describe("TC-DEV-API-002-001 public surface of @off-r39x/api-contract", () => {
 });
 
 describe("TC-DEV-API-003-001 error table and envelope schemas", () => {
-  it("keeps the 26 error codes with their HTTP statuses in order", () => {
+  it("keeps the 27 error codes (the 26 of section 21 and WEBHOOK_SIGNATURE_INVALID) with their HTTP statuses in order", () => {
     expect(Object.entries(errorStatuses)).toEqual(EXPECTED_ERROR_STATUSES);
     expect(errorStatuses.METHOD_NOT_ALLOWED).toBe(405);
     expect(errorStatuses.UNSUPPORTED_MEDIA_TYPE).toBe(415);
