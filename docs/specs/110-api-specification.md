@@ -1085,6 +1085,7 @@ Trace: `PAY-BRW-*`, `UF-XFN-001,003`, `PG-XFN-001`, `PG-MYP-003〜004`.
    - payloadをJSONとして読めない
    - Eventがprovider eventの形（Event ID、`object=event`、type、created、booleanの `livemode`、`data.object`）を満たさない
    - `livemode` が当該環境のStripe mode（`SPEC-180` §30 の表のMode。`live` なら `true`、`test` なら `false`）と一致しない
+   - トップレベルの `account` が欠落・nullのいずれでもない（`SPEC-070` §8。値の形を問わない）
 6. verified Stripe Event IDで `app.webhook_receipts` をresolveする。Receiptがなければ `RECEIVED` で作り、作ったrequestは手順11以降を行う。一意制約（`stripe_event_id`）の競合に負けたrequestは、既存のReceiptを読み直して手順7〜10で判定する（§21 の既知の一意制約の競合。500にしない）。
 7. `PROCESSED/IGNORED`ならBusiness effectを再実行せず200。
 8. `REVIEW_REQUIRED` なら業務処理をせず200（§32.2。修復は `SPEC-150` §42 の照合）。
@@ -3011,3 +3012,7 @@ retry count / backoff / queue / operator RunbookはSPEC-150。本書§48.5はSPE
 ### UCR-180-009 — INCORPORATED（SPEC-180起票）
 
 - **Status:** `INCORPORATED`（本改訂 v2.23.0）。§32 手順3にcurrent / previousの2つの秘密による検証と、`SPEC-160` §30 への記録を加えた。応答とerror codeは変えない。要求・理由は `SPEC-180` §81 `UCR-180-009` に記録した。
+
+### UCR-070-003 — INCORPORATED（SPEC-070起票）
+
+- **Status:** `INCORPORATED`（本改訂 v2.23.0）。§32 手順5にトップレベルの `account` が欠落・nullのいずれでもないEventの拒否を加えた。新しいerror codeは加えていない。要求・理由・検討した別案は `SPEC-070` §55 `UCR-070-003` に記録した。

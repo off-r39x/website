@@ -488,6 +488,7 @@ role/profile lookup independent DB failure
 - Provider SLA、rate、delivery時間をpass条件にしない。
 - Provider UI browser automationを標準contract smokeにしない。
 - Network outageでcontract smokeが失敗しても、Unit / Integration evidenceを成功へ書き換えない。
+- Stripe webhook contract: test modeの自アカウントのEvent（本システムが購読するEvent type）のトップレベルの `account` が欠落またはnullであること（`SPEC-070` §8、`UCR-070-003` の前提）
 
 **TST-PRV-003:** Deployment gateでProvider Contract Smokeを必須にする環境と頻度は`SPEC-180`が決定するが、Production release前の最終staging検証では実行可能でなければならない。
 
@@ -1159,7 +1160,7 @@ Test:
 - Stripe raw body signature + 300秒timestamp tolerance
 - Resend raw body signature + 300秒timestamp tolerance
 - invalid/replay -> no Business state mutation
-- Stripe Webhookの署名検証の成功の後の拒否（JSONとして読めない、provider eventの形を満たさない、`livemode` が当該環境のStripe modeと一致しない）は `400 WEBHOOK_SIGNATURE_INVALID`（§20 のenvelope、`details: null`）で、Webhook Receiptを作らず、Business Databaseに接続・queryしない（`SPEC-110` §32 手順5、`SPEC-140` `SEC-PAY-012`）
+- Stripe Webhookの署名検証の成功の後の拒否（JSONとして読めない、provider eventの形を満たさない、`livemode` が当該環境のStripe modeと一致しない、トップレベルの `account` が欠落・nullのいずれでもない）は `400 WEBHOOK_SIGNATURE_INVALID`（§20 のenvelope、`details: null`）で、Webhook Receiptを作らず、Business Databaseに接続・queryしない（`SPEC-110` §32 手順5、`SPEC-140` `SEC-PAY-012`）
 - Stripe Webhookの旧secret（`STRIPE_WEBHOOK_SECRET_PREVIOUS`）で検証できたrequestも、timestamp tolerance外は拒否し、同じEvent IDはdedupeされる（`SEC-KEY-007`）。logの `signature_secret_slot` が `PREVIOUS`、currentで検証したrequestは `CURRENT` で、どちらもReceiptの列・snapshotに残らない。currentの未設定・空文字列と、previousがcurrentと同じ値でAPIがReadyにならず、previousの未設定・空文字列では起動する（`SPEC-180` `INF-PRV-005`、`SPEC-160` `OBS-WHK-005`）
 - QR key unavailable / unknown version / AEAD auth failure -> Fail Closed
 - Staff scanner raw payload persistent storageなし
@@ -2133,6 +2134,7 @@ SPEC-170に準拠したTest implementationは、少なくとも次をすべて�
 - `UCR-140-005`: `INCORPORATED`（`SPEC-140` `SEC-PAY-011`・`SEC-PAY-012`、`SPEC-110` §32 手順5、`SPEC-070` §17.1・`PAY-WHK-015`、`SPEC-160` `OBS-SEC-012`、本書 §47 のTest）
 - `UCR-110-022`: `INCORPORATED`（`SPEC-110` §32 手順6・8・9・§32.2、`SPEC-070` `PAY-WHK-008`、本書 §32 のTest）
 - `UCR-180-009`: `INCORPORATED`（`SPEC-180` §30.2 `INF-PRV-005`・§29・§40、`SPEC-140` §46.1・§85、`SPEC-160` §30 `OBS-WHK-005`、本書 §47 のTest）
+- `UCR-070-003`: `INCORPORATED`（`SPEC-070` §8・§17.1・`PAY-WHK-015`、`SPEC-110` §32 手順5、本書 §47・§18のTest）
 - `UCR-150-006`: `INCORPORATED`（`SPEC-150` `REL-REC-018〜019`・§43、`SPEC-110` §30・§48.3.8、`SPEC-100` §19・§40・§43・§48、本書 `TC-API-004-003` のTest）
 - `UCR-140-002`: `INCORPORATED`（`SPEC-110` §21の405 / 415、`SPEC-140` `SEC-API-022`、§26のTest）
 - `UCR-140-003`: `INCORPORATED`（`SPEC-140` Part XIII / `SEC-API-030`、`SPEC-110` §21 / §24.1 / §56.1、`SPEC-150` §58.1、`SPEC-160` §24.1 / §42 / `OBS-ALT-041〜042`、`SPEC-180` §17.1〜§17.2 / §28.1〜§28.2、§47.1のTest）

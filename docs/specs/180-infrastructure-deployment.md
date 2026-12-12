@@ -841,6 +841,8 @@ Environmentごとにcredential / webhook endpoint / Provider object namespaceを
 
 **INF-PRV-002:** Provider Contract Smokeはstaging/test credentialだけを使用し、Production credentialを使用しない。
 
+各環境のStripe Webhook endpointは、自アカウントのEventを受ける設定（connected accountのEventを受けない設定）で作る（`SPEC-070` §8、`UCR-070-003`）。
+
 ### 30.1 Stripe receipt host allowlist
 
 `SPEC-140` `SEC-PAY-017` が照合に使う `STRIPE_RECEIPT_ALLOWED_HOSTS` を定める（`UCR-180-008`）。
@@ -2132,6 +2134,12 @@ SPEC-180は次をすべて満たしたとき受入可能とする。
 - **内容:** 初期データの投入で、入力のEntry Ticket Offering、Goods、Karaoke Sales Configurationの `unit_amount` を `SPEC-030` `BR-SAL-011` の金額の上限（通貨の最小単位で99,999,999以下）でも検証し、上限を超える値は入力の検証の失敗として `FAILED` とする（`SPEC-100` `DB-SEED-003`）。DBには金額の上限のCHECKを加える（`SPEC-100` `DB-MNY-003`）。既存の行に違反があればmigrationが失敗してdeploymentが止まり、合成データだけを持つ環境ではそのDBを作り直して解消する。
 - **本書側反映:** なし。§45.3は入力の検証を `SPEC-100 §13.5` に委ね、`INF-SEED-004` の「入力が不正なときは `FAILED`」がこの検証の失敗にも当たる。結果の区分、終了code、出力項目（`INF-SEED-005`）は変更しない。
 - **残作業:** 投入コマンド（`packages/db/src/initial-data`）の検証とそのTest（`SPEC-170` `TST-SEED-003`）は後続のPull Requestで行う。staging・Productionの入力の販売設定の `unit_amount` は、`BR-SAL-011` を満たす値にする。
+
+### UCR-070-003（SPEC-070起票）
+
+- **Status:** `INCORPORATED`（`SPEC-070 v2.5.0`。本書は §30 の1文の追加。v2.11.0）
+- **内容:** 本システムはStripe Connectを使わず、各環境のWebhook endpointを自アカウントのEventを受ける設定にする。トップレベルの `account` を持つEventは `SPEC-110` §32 手順5で拒否する。
+- **本書側反映:** §30。
 
 本仕様は、Infrastructure Ownerとして明示的に委譲されたEnvironment、DB principal、Secret placement、scheduler、health、deployment、Audit access/purge、observability backend、backup / restore、Test gateの具体化だけを行っている。
 

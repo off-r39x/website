@@ -881,9 +881,9 @@ QR key rotationはPart XIを使用する。Active Tokenが旧versionで存在す
 
 ## 50. Webhook stale / replay / livemode
 
-**SEC-PAY-011:** signatureがvalidでも、Payment Bindingが一意に解決不能、amount / currency mismatch、unexpected stateの場合はBusiness Confirmationを行わずReview boundaryへ送る。Eventの `livemode` が当該環境のStripe modeと一致しない場合は、Review boundaryへ送らず、`SEC-PAY-012` のとおり拒否する。
+**SEC-PAY-011:** signatureがvalidでも、Payment Bindingが一意に解決不能、amount / currency mismatch、unexpected stateの場合はBusiness Confirmationを行わずReview boundaryへ送る。Eventの `livemode` が当該環境のStripe modeと一致しない場合と、トップレベルの `account` が欠落・nullのいずれでもない場合（`SPEC-070` §8）は、Review boundaryへ送らず、`SEC-PAY-012` のとおり拒否する。
 
-**SEC-PAY-012:** 各環境で、verified Stripe Eventの `livemode` が当該環境のStripe mode（`SPEC-180` §30 の表のMode。`live` なら `true`、`test` なら `false`）と一致することを要求する。一致しないEventは、署名検証の成功の後にJSONとして読めないEvent、provider eventの形を満たさないEventとともに、`SPEC-110` §32 手順5のとおり `400 WEBHOOK_SIGNATURE_INVALID` で拒否し、Webhook Receiptを作らず、Business Databaseを読み書きせず、Review boundaryへ送らない。Test-mode EventでProduction Orderを更新しない。
+**SEC-PAY-012:** 各環境で、verified Stripe Eventの `livemode` が当該環境のStripe mode（`SPEC-180` §30 の表のMode。`live` なら `true`、`test` なら `false`）と一致することを要求する。一致しないEventは、署名検証の成功の後にJSONとして読めないEvent、provider eventの形を満たさないEvent、トップレベルの `account` が欠落・nullのいずれでもないEventとともに、`SPEC-110` §32 手順5のとおり `400 WEBHOOK_SIGNATURE_INVALID` で拒否し、Webhook Receiptを作らず、Business Databaseを読み書きせず、Review boundaryへ送らない。Test-mode EventでProduction Orderを更新しない。
 
 ## 51. Refund security
 
@@ -1683,7 +1683,7 @@ Production startup / readinessで最低限次を検証する。
 6. Refundはfull only + required idempotencyである。
 7. Provider result unknownでduplicate Refundを作らない。
 8. Stripe receipt URLは `SEC-PAY-017` の照合をすべて満たす場合だけ表示し、`STRIPE_RECEIPT_ALLOWED_HOSTS` が空なら表示しない。
-9. 署名検証の成功の後に、JSONとして読めない、provider eventの形を満たさない、`livemode` が当該環境のStripe modeと一致しないEventは、`400 WEBHOOK_SIGNATURE_INVALID` で拒否し、Webhook Receiptを作らず、Review boundaryへ送らない（`SEC-PAY-012`）。
+9. 署名検証の成功の後に、JSONとして読めない、provider eventの形を満たさない、`livemode` が当該環境のStripe modeと一致しない、トップレベルの `account` が欠落・nullのいずれでもないEventは、`400 WEBHOOK_SIGNATURE_INVALID` で拒否し、Webhook Receiptを作らず、Review boundaryへ送らない（`SEC-PAY-012`）。
 
 ## 97. QR acceptance
 
@@ -1945,6 +1945,14 @@ Stripe Webhookの受信の実装計画（PR-L1-4a）で、署名検証の成功�
 - **Status:** `INCORPORATED`（`SPEC-180 v2.11.0` §30.2 `INF-PRV-005`、`SPEC-140 v2.9.0`）
 - **本書側反映:** §46.1（Stripeの変数、internal metadataの置き場所、24時間の守り方）、§85。§46 のrotation baseline、`SEC-KEY-006`・`SEC-KEY-007` の文は変更しない。
 - **残作業:** 実装は `SPEC-180` `UCR-180-009` の残作業のとおり。
+
+### 101.13 UCR-070-003 — INCORPORATED
+
+`SPEC-070` が起票したStripe accountの扱い（`UCR-070-003`、`SPEC-070` §55）のうち、本書が所有する部分を本改訂（v2.9.0）で反映した。現在の契約は本文を正とする。
+
+- **Status:** `INCORPORATED`（`SPEC-070 v2.5.0` §8、`SPEC-140 v2.9.0`）
+- **本書側反映:** `SEC-PAY-011`、`SEC-PAY-012`、§96 項目9（トップレベルの `account` を持つEventの拒否）。
+- **残作業:** 実装は `SPEC-070` `UCR-070-003` の残作業のとおり。
 
 ---
 
