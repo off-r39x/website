@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-070
 title: Order and Payment Specification
-version: 2.4.0
+version: 2.5.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -341,7 +341,7 @@ Webhookは論理的に次の順序で処理する。
 
 1. raw request bodyとStripe signature headerを受領する。
 2. Stripe Webhook signing secretで署名検証する。失敗時はBusiness処理へ進まない。
-3. Event ID、Event type、environment / accountを検証し、Webhook Receiptを同一Event IDでresolveする。
+3. 署名検証の成功の後、payloadがJSONとして読めること、Eventがprovider eventの形（Event ID、Event type等。`SPEC-110` §32 手順5）を満たすこと、Eventの `livemode` が当該環境のStripe mode（`SPEC-180` §30）と一致することを検証する。満たさないEventはWebhook Receiptを作らずに拒否し、`REVIEW_REQUIRED`・Consistency Review Caseにしない（`PAY-WHK-015`。応答は `SPEC-110` §32）。満たすEventのWebhook Receiptを同一Event IDでresolveする。
 4. `PROCESSED` / `IGNORED` の重複Eventなら既存結果を返して終了する。
 5. Canonical Event typeへrouteする。
 6. Stripe object IDからPayment Binding / Refund Record / OrderをServer-sideでcorrelateする。
@@ -368,7 +368,7 @@ Stripe Eventの到着順序をDomain transition順序として信用しない。
 `checkout.session.completed` を受信しても、以下をすべて検証できるまでPayment successとしてBusiness Confirmationへ進めない。
 
 1. Webhook署名が有効
-2. Event environment / accountが当該システム環境のStripe設定と一致
+2. Event environment（`livemode`）が当該システム環境のStripe modeと一致する（§17.1 手順3で確認する。一致しないEventはReceiptを作らずに拒否され、本節の検証へ進まない。`PAY-WHK-015`）
 3. Checkout Session IDが一意なPayment Bindingへ解決
 4. Binding先OrderのPurpose / Customer / Checkout Attemptが整合
 5. Session `mode` がpayment
@@ -382,7 +382,7 @@ Stripe Eventの到着順序をDomain transition順序として信用しない。
 
 **PAY-WHK-014:** SessionのCustomer email、Browser表示名、Client reference等をOrder Ownerの本人性根拠にしない。
 
-**PAY-WHK-015:** amount / currency / correlation / environmentの不一致は通常成功として補正せず、Orderが許可する場合 `REVIEW_REQUIRED`、Terminal OrderならConsistency Review Caseへ送る。
+**PAY-WHK-015:** amount / currency / correlationの不一致は通常成功として補正せず、Orderが許可する場合 `REVIEW_REQUIRED`、Terminal OrderならConsistency Review Caseへ送る。Eventの `livemode` が当該環境のStripe modeと一致しない場合は、§17.1 手順3で拒否し、Webhook Receiptを作らず、`REVIEW_REQUIRED`・Consistency Review Caseにしない（応答は `SPEC-110` §32）。
 
 ## 20. `checkout.session.expired`
 
@@ -929,6 +929,7 @@ CSRF / CORS / CSP / rate limit / secret rotation / key management等の詳細は
 31. Stripe Secret / Webhook Secret / card dataをClientまたはBusiness Databaseへ不適切に露出・保存しない。
 32. API Endpoint / HTTP Status / DB物理設計 / Page / Admin画面 / Recovery Runbook / Audit schemaを下流Canonical Ownerから奪っていない。
 33. `FR-*`, `BR-*`, `DI-030-*`, `UF-*`, `PG-*`, `AR-*`, `INV-010-*` へ追跡可能である。
+34. 署名検証の成功の後に、JSONとして読めない、provider eventの形を満たさない、`livemode` が当該環境のStripe modeと一致しないEventは、Webhook Receiptを作らずに拒否し、`REVIEW_REQUIRED`・Consistency Review Caseにしない。
 
 ## 55. 上流仕様変更要求
 
@@ -961,6 +962,8 @@ CSRF / CORS / CSP / rate limit / secret rotation / key management等の詳細は
 - **残作業:** 実装はPR-L1-3bで行う。
 
 ### 他仕様書のUCRの反映
+
+`SPEC-140` `UCR-140-005`（署名検証の成功の後の拒否）を、v2.5.0 で §17.1 手順3、§19 の2、`PAY-WHK-015`、§54 項目34へ反映した。`livemode` の不一致は §17.1 手順3でReceiptを作らずに拒否し、Reviewへ送らない。amount / currency / correlationの不一致のReviewは変えない。要求・理由・検討した別案は `SPEC-140` §101.11 に記録した。
 
 `SPEC-030` `UCR-030-006`（金額の上限 `BR-SAL-011`。通貨の最小単位で99,999,999以下）を、v2.4.0 で `PAY-ORD-007` と §8 へ反映した。Order Item Snapshotの単価と小計、Order totalは上限を満たし、合計が上限を超えるOrderは作られない（`SPEC-110` §28）。Checkoutの入力の変換と決済Provider Adapterは上限を満たす金額を拒否しない。`PAY-ORD-009` と `PAY-CFM-014` の照合は変更しない。要求・理由・検討した別案は `SPEC-030` §28 に記録した。
 

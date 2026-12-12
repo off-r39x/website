@@ -498,7 +498,7 @@ listも同じ`data`内に`items/page`を持つ。
 |---:|---|---|---|
 | 400 | `MALFORMED_REQUEST` | JSON / syntax（未対応content typeは415 `UNSUPPORTED_MEDIA_TYPE`） | No |
 | 400 | `VALIDATION_FAILED` | Zod / field validation（`API-IDM-011` の対象Operationの `Idempotency-Key` の欠落・形式不正を含む） | No |
-| 400 | `WEBHOOK_SIGNATURE_INVALID` | Stripe Webhook（§32 `API-WHK-001`）の署名の欠落・不正・timestamp許容時間外 | No |
+| 400 | `WEBHOOK_SIGNATURE_INVALID` | Stripe Webhook（§32 `API-WHK-001`）の署名の欠落・不正・timestamp許容時間外、および署名検証の成功の後の拒否（§32 手順5） | No |
 | 401 | `AUTHENTICATION_REQUIRED` | credentialなし / invalid session | 条件付き |
 | 403 | `EMAIL_VERIFICATION_REQUIRED` | verified email必須 | No |
 | 403 | `AUTHORIZATION_DENIED` | Role / Capability不足 | No |
@@ -1081,17 +1081,21 @@ Trace: `PAY-BRW-*`, `UF-XFN-001,003`, `PG-XFN-001`, `PG-MYP-003〜004`.
 2. Stripe signature header取得。
 3. configured endpoint secretで署名検証。
 4. invalid signatureは`400 WEBHOOK_SIGNATURE_INVALID`。Receiptを正規Eventとして作らない。
-5. verified Stripe Event IDで`app.webhook_receipts` dedupe。
-6. `PROCESSED/IGNORED`ならBusiness effectを再実行せず200。
-7. `FAILED_RETRYABLE`は同Event / Business Causeとしてreprocess。
-8. Payment BindingをStripe Session ID等のserver-side relationから解決。
-9. metadata/client referenceはcross-checkのみ。
-10. current Stripe authorityをserver-to-serverで必要に応じ再取得し、event orderingを信用しない。
-11. amount/currency/environment/payment timeを検証。
-12. PurposeごとのBusiness Confirmation transactionを実行。
-13. Receipt processing resultをDomain transactionと矛盾しない形で確定。
+5. 署名検証の成功の後、次のいずれかに当たる場合も `400 WEBHOOK_SIGNATURE_INVALID`（§21）とする。Webhook Receiptを作らず、`app.webhook_receipts` を含むBusiness Databaseを読み書きせず、Review boundaryへ送らない（`SPEC-140` `SEC-PAY-011`・`SEC-PAY-012`、`SPEC-070` `PAY-WHK-015`）。
+   - payloadをJSONとして読めない
+   - Eventがprovider eventの形（Event ID、`object=event`、type、created、booleanの `livemode`、`data.object`）を満たさない
+   - `livemode` が当該環境のStripe mode（`SPEC-180` §30 の表のMode。`live` なら `true`、`test` なら `false`）と一致しない
+6. verified Stripe Event IDで`app.webhook_receipts` dedupe。
+7. `PROCESSED/IGNORED`ならBusiness effectを再実行せず200。
+8. `FAILED_RETRYABLE`は同Event / Business Causeとしてreprocess。
+9. Payment BindingをStripe Session ID等のserver-side relationから解決。
+10. metadata/client referenceはcross-checkのみ。
+11. current Stripe authorityをserver-to-serverで必要に応じ再取得し、event orderingを信用しない。
+12. amount/currency/payment timeを検証（environmentは手順5で確認済み）。
+13. PurposeごとのBusiness Confirmation transactionを実行。
+14. Receipt processing resultをDomain transactionと矛盾しない形で確定。
 
-**Rate limit:** 手順1〜4（署名検証まで）の前には、webhook source IPごとのburst / sustained ruleだけを評価する（段階1）。`stripe_webhook` のglobal rule（3,000/分）は、手順4の署名検証が成功した後、手順5（`app.webhook_receipts` のdedupe。DB access）の前に評価する（段階2、`SPEC-140` `SEC-ABU-030`）。無効署名（手順4）のrequestはglobal counterを消費せず、超過時は `429 RATE_LIMIT_EXCEEDED` を返してReceiptを作らない。
+**Rate limit:** 手順1〜4（署名検証まで）の前には、webhook source IPごとのburst / sustained ruleだけを評価する（段階1）。`stripe_webhook` のglobal rule（3,000/分）は、手順3の署名検証が成功した後、手順5の確認と手順6（`app.webhook_receipts` のdedupe。DB access）の前に評価する（段階2、`SPEC-140` `SEC-ABU-030`）。手順5で拒否されるrequestは署名検証に成功しているので、global counterを消費する。無効署名（手順4）のrequestはglobal counterを消費せず、超過時は `429 RATE_LIMIT_EXCEEDED` を返してReceiptを作らない。
 
 **応答:** 本routeの応答は §19 / §20 のenvelopeを使う。成功（§32.2のHTTP 200の行）のbodyは `{"data":{},"meta":{"request_id":"<uuid>"}}` とし、`data` に処理結果・Event・Receiptの情報を入れない。errorの `details` は `null` とする。Receiptの作成・読取り・更新がDBの一時障害（接続、timeout、§50 の `57014` を含む）で完了しない場合は `503 DATABASE_TEMPORARY_FAILURE`（retryable。`SPEC-150` `REL-WHK-003`）とし、Receiptを正規に処理済みとして扱わない。`FAILED_RETRYABLE` の `500`（§32.2）は `INTERNAL_ERROR`、`retryable: true` とする（§21）。
 
@@ -1112,14 +1116,14 @@ Trace: `PAY-BRW-*`, `UF-XFN-001,003`, `PG-XFN-001`, `PG-MYP-003〜004`.
 | duplicate processed/ignored | 200 | 不要 |
 | `FAILED_RETRYABLE` | 500 | Stripe retryを促す |
 | `REVIEW_REQUIRED` | 200 | 同じEvent再送だけで自動解決を期待しない |
-| 署名の欠落・不正・tolerance外（手順4） | 400 `WEBHOOK_SIGNATURE_INVALID` | Receiptを作らない。2xxでないためProviderは再送しうるが、構成を直すまで同じ結果になる |
+| 署名の欠落・不正・tolerance外、署名検証の成功の後の拒否（手順4・5） | 400 `WEBHOOK_SIGNATURE_INVALID` | Receiptを作らない。2xxでないためProviderは再送しうるが、構成を直すまで同じ結果になる |
 | Receiptを作成・読取り・更新できないDBの一時障害 | 503 `DATABASE_TEMPORARY_FAILURE` | Stripe retryを促す |
 
 表のHTTPの列の応答のbodyは §32 の **応答** のとおりとする。
 
 `REVIEW_REQUIRED`でProvider retryを無限に誘発しない。内部Consistency Reviewを永続化し運用へ接続する。
 
-Trace: `PAY-WHK-*`, `PAY-CFM-*`, `DB-PAY-005`, `app.webhook_receipts`, `INV-010-02,07,10`.
+Trace: `PAY-WHK-*`, `PAY-CFM-*`, `DB-PAY-005`, `app.webhook_receipts`, `INV-010-02,07,10`, `SEC-PAY-007`, `SEC-PAY-011`, `SEC-PAY-012`.
 
 ---
 
@@ -2614,7 +2618,7 @@ resolveConsistencyReviewCase()
 58. `API-ORD-002` の解放でcounterが不足した場合は、Order・Allocation・counter・Goods Order Itemを変えず、Caseをcommitしてから `409 CONSISTENCY_REVIEW_REQUIRED`（`details: null`）を返し、解放のtransactionでは記録を書かない（§30の手順2で確定した記録は残る。`SPEC-150` `REL-REC-018`、`UCR-150-006`）。
 59. Entry Ticket Offering、Karaoke Sales Configuration、Goodsの `name` は `SPEC-030` `BR-SAL-010` に従う。`API-ADM-ENT-SALES-003`・`API-ADM-KRK-SALES-003`・`API-ADM-GDS-004` は、Bodyの `name` をtrimしてから検証してtrim後の値を保存し、反する値を補正せず `400 VALIDATION_FAILED` で拒否する。購入開始は、作るOrder Item Snapshotの名称が規則に反する場合、Order・Allocation・Hold・replay記録を残さずに `500 INTERNAL_ERROR` とする（§28、`UCR-030-005`）。
 60. 販売設定の価格、Order Item Snapshotの単価と小計、Orderの合計は `SPEC-030` `BR-SAL-011` の金額の上限（通貨の最小単位で99,999,999以下）に従う。`API-ADM-ENT-SALES-003`・`API-ADM-KRK-SALES-003`・`API-ADM-GDS-004` は、上限を超える `unit_amount` を補正せず `400 VALIDATION_FAILED` で拒否する。購入開始は、作るSnapshotの単価が上限を超える場合は `500 INTERNAL_ERROR`、合計が上限を超える場合は `422 DOMAIN_RULE_VIOLATION`（`details: null`）とし、いずれもOrder・Allocation・Hold・replay記録を残さない。合計が上限を超える要求は、購入開始の事前確認で合計の超過が分かれば段階3の共有商品枠を記録しない（§28、§24.1、`UCR-030-006`）。
-61. `API-WHK-001` の応答は §19 / §20 のenvelopeを使い、成功（`PROCESSED`・`IGNORED`・重複・`REVIEW_REQUIRED`）は `200` でbodyが `{"data":{},"meta":{"request_id":…}}`、署名の欠落・不正・tolerance外は `400 WEBHOOK_SIGNATURE_INVALID`（§21、Receiptを作らない）、Receiptを保存できないDBの一時障害は `503 DATABASE_TEMPORARY_FAILURE`、`FAILED_RETRYABLE` は `500 INTERNAL_ERROR`（`retryable: true`）である（`UCR-110-021`）。
+61. `API-WHK-001` の応答は §19 / §20 のenvelopeを使い、成功（`PROCESSED`・`IGNORED`・重複・`REVIEW_REQUIRED`）は `200` でbodyが `{"data":{},"meta":{"request_id":…}}`、署名の欠落・不正・tolerance外と署名検証の成功の後の拒否（§32 手順5）は `400 WEBHOOK_SIGNATURE_INVALID`（§21、Receiptを作らない）、Receiptを保存できないDBの一時障害は `503 DATABASE_TEMPORARY_FAILURE`、`FAILED_RETRYABLE` は `500 INTERNAL_ERROR`（`retryable: true`）である（`UCR-110-021`、`UCR-140-005`）。
 
 ---
 
@@ -2971,3 +2975,7 @@ retry count / backoff / queue / operator RunbookはSPEC-150。本書§48.5はSPE
 - 変更しない場合の影響: error codeの一覧が §21 の表と本文で食い違ったままになり、Webhookの応答の形が実装ごとに揺れる。
 - 影響を受ける可能性がある仕様書: SPEC-140（§83 は §20 のenvelopeを維持するとし、変更不要）、SPEC-150（`REL-WHK-003` の5xxを本書が具体化する。変更不要）、SPEC-120（`API-WHK-EML-001` の400のcodeは本UCRの対象外。§21 の行はStripe Webhookに限る）、SPEC-170（§78 に記録した）。
 - 範囲外として残す事項: SPEC-120 の Resend Webhook の応答。
+
+### UCR-140-005 — INCORPORATED（SPEC-140起票）
+
+- **Status:** `INCORPORATED`（本改訂 v2.23.0）。§32 手順5（署名検証の成功の後の拒否）、§21 の `WEBHOOK_SIGNATURE_INVALID` の行の意味、§32.2、§61 Acceptance 61へ反映した。新しいerror code・state・Capability・Operation・DB列は追加していない。`stripe_webhook` のglobal rule（段階2）は手順5の前に評価し、`SPEC-140` `SEC-ABU-030` を変えていない。要求・理由・検討した別案は `SPEC-140` §101.11 `UCR-140-005` に記録した。
