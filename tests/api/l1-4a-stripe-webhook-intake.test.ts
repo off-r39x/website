@@ -351,6 +351,68 @@ describe("TC-SEC-PAY-012-001 a correctly signed Event of the other Stripe mode i
   });
 });
 
+describe("TC-PAY-WHK-003-001 a correctly signed Event whose account is present but is not an acct_ ID is refused like any Event of the wrong shape: it is never recorded as an Event without an account (PAY-WHK-003, SPEC-070 section 17.1 step 3, OBS-SEC-012, plan Q2 / W-3 recommended value, review of PR #157)", () => {
+  const malformed: [string, unknown][] = [
+    ["an upper-case prefix", "ACCT_synthetic0001"],
+    ["a bare prefix", "acct_"],
+    ["another object's ID", "cus_synthetic0001"],
+    ["an empty string", ""],
+    ["a number", 5],
+    ["an object", { id: "acct_synthetic0001" }],
+    ["an array", ["acct_synthetic0001"]],
+    ["an ID longer than 255 characters", `acct_${"x".repeat(300)}`],
+  ];
+
+  it.each(malformed)(
+    "TC-PAY-WHK-003-001 %s: 400 WEBHOOK_SIGNATURE_INVALID, the stage 2 hook, the repository and the dispatch are not reached, and one WEBHOOK_EVENT_INVALID ERROR record is written",
+    async (_name, account) => {
+      const store = createFakeReceipts();
+      const rig = createIntakeRig({
+        receipts: store.repository,
+        afterVerification: async () => undefined,
+      });
+      const raw = rawOf(checkoutCompletedEvent({ account }));
+      const { status, error, text } = await errorOf(await rig.post(raw, header(raw)));
+      expect(status).toBe(400);
+      expect(error).toMatchObject({
+        code: "WEBHOOK_SIGNATURE_INVALID",
+        retryable: false,
+        details: null,
+      });
+      expect(text).not.toContain(TEST_EVENT_ID);
+      expect(rig.afterCalls()).toBe(0);
+      expect(store.inputs).toHaveLength(0);
+      expect(rig.dispatched).toHaveLength(0);
+      const records = rig.of(FAIL_CLOSED_EVENT);
+      expect(records).toHaveLength(1);
+      expect(records[0]).toMatchObject({
+        control_category: "webhook_signature",
+        level: "ERROR",
+        result: "REJECTED",
+        failure_class: "SECURITY_FAILURE",
+        error_code: "WEBHOOK_EVENT_INVALID",
+      });
+    },
+  );
+
+  it.each([
+    ["no account", {}, null],
+    ["account null", { account: null }, null],
+    ["an acct_ ID", { account: "acct_synthetic0001" }, "acct_synthetic0001"],
+  ] as const)(
+    "TC-PAY-WHK-003-001 positive control, %s: dispatched once and recorded with that stripeAccountId",
+    async (_name, overrides, expected) => {
+      const store = createFakeReceipts();
+      const rig = createIntakeRig({ receipts: store.repository });
+      const raw = rawOf(checkoutCompletedEvent({ ...overrides }));
+      expect((await rig.post(raw, header(raw))).status).toBe(202);
+      expect(store.inputs[0]?.stripeAccountId).toBe(expected);
+      expect(rig.dispatched).toHaveLength(1);
+      expect(rig.of(FAIL_CLOSED_EVENT)).toHaveLength(0);
+    },
+  );
+});
+
 describe("TC-PAY-WHK-008-001 a second delivery of an Event ID that is already PROCESSED or IGNORED does no business work; FAILED_RETRYABLE is handed to the dispatch as the same Event (PAY-WHK-008, OBS-WHK-002, API-WHK-001, SPEC-110 section 32 steps 5-7)", () => {
   const event = checkoutCompletedEvent();
   const raw = rawOf(event);

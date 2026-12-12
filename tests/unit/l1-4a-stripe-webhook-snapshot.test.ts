@@ -143,24 +143,29 @@ describe("TC-SEC-PII-007-001 the snapshot of a verified Event is a fixed allowli
     expect(snapshot.amount).toBe(1000);
   });
 
-  it("TC-SEC-PII-007-001 the Event's account is returned as `account` (for the stripe_account_id column) and never enters the snapshot; a value of the wrong shape is null", () => {
+  it("TC-SEC-PII-007-001 the Event's account is returned as `account` (for the stripe_account_id column) and never enters the snapshot; an absent or null account is null, and an account of the wrong shape is not omitted but refuses the Event (TC-PAY-WHK-003-001)", () => {
     const accountOf = (account: unknown) =>
       verified(rawOf(checkoutCompletedEvent({ account }))).account;
     expect(accountOf("acct_synthetic0001")).toBe("acct_synthetic0001");
     expect(
       verified(rawOf(checkoutCompletedEvent({ account: "acct_synthetic0001" }))).snapshot,
     ).not.toHaveProperty("account");
+    expect(accountOf(null)).toBeNull();
+    expect(verified(rawOf(checkoutCompletedEvent())).account).toBeNull();
+    // Review of PR #157: a malformed account must not look like an absent one.
     for (const bad of [
       "ACCT_x",
       "acct_",
       "synthetic",
+      "",
       5,
-      null,
       {},
       ["acct_x"],
       `acct_${"x".repeat(300)}`,
-    ])
-      expect(accountOf(bad), JSON.stringify(bad)).toBeNull();
+    ]) {
+      const raw = rawOf(checkoutCompletedEvent({ account: bad }));
+      expect(verifier.verify(Buffer.from(raw), sign(raw)), JSON.stringify(bad)).toBeNull();
+    }
   });
 
   it("TC-SEC-PII-007-001 charge_id takes a ch_ or py_ ID that is a string, and objectId follows the same type-prefix shape as object_id", () => {

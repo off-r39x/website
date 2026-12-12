@@ -4465,9 +4465,10 @@
       "test_case_ids": [
         "TC-FOUNDATION-RUNTIME-008",
         "TC-FOUNDATION-RUNTIME-019",
-        "TC-SEC-PAY-007-001"
+        "TC-SEC-PAY-007-001",
+        "TC-PAY-WHK-003-001"
       ],
-      "notes": "Backend foundation only; does not assert completion of business flows or live Provider contracts"
+      "notes": "Backend foundation only; does not assert completion of business flows or live Provider contracts; PR-L1-4a (route not mounted): a signed Event whose account is present but is not an acct_ ID is refused as an Event of the wrong shape and never recorded as one without an account (review of PR #157); the comparison with a configured Stripe account waits for UCR proposal W-5 (specification PR PR-SPEC-WHK)"
     },
     {
       "rule_id": "REL-RTY-005",
