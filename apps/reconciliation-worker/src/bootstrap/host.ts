@@ -23,6 +23,8 @@ export function startWorkerHost(dependencies: WorkerHostDependencies) {
     }
   };
   let stopping = false;
+  // Set when the shutdown deadline cuts the connections itself: those are not health server failures.
+  let cutByDeadline = false;
   let drain: Promise<void> | undefined;
   const sockets = new Set<Socket>();
   const respond = async (request: IncomingMessage, response: ServerResponse) => {
@@ -49,7 +51,8 @@ export function startWorkerHost(dependencies: WorkerHostDependencies) {
   };
   const server = createServer(async (request, response) => {
     // A response that cannot be written is HEALTH_SERVER_FAILED, once per response, whether it
-    // fails in the handler or later as an error event (OBS-REC-010); answer 503 if nothing was sent yet.
+    // fails in the handler, later as an error event, or closes before it finished because the
+    // connection was cut or the socket write failed (OBS-REC-010); answer 503 if nothing was sent yet.
     let failed = false;
     const fail = () => {
       if (failed) return;
@@ -63,6 +66,9 @@ export function startWorkerHost(dependencies: WorkerHostDependencies) {
       }
     };
     response.on("error", fail);
+    response.on("close", () => {
+      if (!response.writableFinished && !cutByDeadline) fail();
+    });
     try {
       await respond(request, response);
     } catch {
@@ -111,6 +117,7 @@ export function startWorkerHost(dependencies: WorkerHostDependencies) {
       } catch {
         /* No raw error serialization. */
       }
+      cutByDeadline = true;
       try {
         server.closeAllConnections();
       } catch {
@@ -139,16 +146,17 @@ export function startWorkerHost(dependencies: WorkerHostDependencies) {
         failed = true;
         report({ kind: "SHUTDOWN_FAILED" });
       };
+      // Each step is followed to its own end: a step that fails early does not settle the drain while
+      // another one (such as a server close held by a connection) is still running (OBS-REC-010 3).
+      const followed = (step: Promise<void>) => step.then(() => undefined, fail);
+      await Promise.all([
+        followed(Promise.resolve().then(() => dependencies.worker.stop())),
+        followed(closed),
+      ]);
       try {
-        await Promise.all([dependencies.worker.stop(), closed]);
+        await closeDependencies();
       } catch {
         fail();
-      } finally {
-        try {
-          await closeDependencies();
-        } catch {
-          fail();
-        }
       }
       settled = true;
       // A failed drain keeps the deadline armed so the process still exits (SPEC-180 section 17,
