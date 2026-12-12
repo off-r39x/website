@@ -50,19 +50,24 @@ const resourceLimit = (limit: number) => ({
 });
 
 /**
- * An app on the real store; `url` may point at a Redis that is not there (a stopped store). The real store is wrapped only to put
- * its Stage 3 evaluations into the rig's shared call order (`store:resource`), the way the rig's in-memory store is; the
- * evaluation itself is the real one.
+ * An app on the real store. The real store is wrapped only to put its Stage 3 evaluations into the rig's shared call order
+ * (`store:resource`), the way the rig's in-memory store is; the evaluation itself is the real one. With `stage3Url`, the Stage 3
+ * evaluation goes to a second real store on that URL (a Redis that is not there), while Stages 1 and 2 stay on the running one.
  */
-function build(options: { limit?: number; url?: string; missing?: boolean } = {}) {
-  const real = createRedisRateLimitStore({ url: options.url ?? session.url, deadlineMs: 500 });
+function build(options: { limit?: number; stage3Url?: string; missing?: boolean } = {}) {
+  const real = createRedisRateLimitStore({ url: session.url, deadlineMs: 500 });
   stores.push(real);
+  const stage3Store =
+    options.stage3Url === undefined
+      ? real
+      : createRedisRateLimitStore({ url: options.stage3Url, deadlineMs: 500 });
+  if (stage3Store !== real) stores.push(stage3Store);
   const callOrder: { sink: string[] } = { sink: [] };
   const observed: RateLimitStore = {
     evaluate: (mode, rules, requestId) => {
       const stage3 = rules.some((rule) => rule.key.includes("purchase_checkout.resource"));
       callOrder.sink.push(stage3 ? "store:resource" : `store:${mode}`);
-      return real.evaluate(mode, rules, requestId);
+      return (stage3 ? stage3Store : real).evaluate(mode, rules, requestId);
     },
     assertReady: () => real.assertReady(),
     close: () => real.close(),
@@ -154,11 +159,16 @@ describe("TC-API-RLC-006-201 the shared limit stops the cancel before the record
     expect(await r.counter(r.orderRef)).toBe(2);
   });
 
-  it("TC-API-RLC-006-201 a store that cannot be reached is 503 TEMPORARY_UNAVAILABLE for the request that needs Stage 3: the lookup was made, nothing was recorded, released or asked of the Provider", async () => {
-    const r = build({ url: "redis://127.0.0.1:1" });
+  it("TC-API-RLC-006-201 a store that cannot be reached at Stage 3 is 503 TEMPORARY_UNAVAILABLE: Stages 1 and 2 and the owner-safe lookup were made, nothing was read from the record, recorded, released or asked of the Provider", async () => {
+    const r = build({ stage3Url: "redis://127.0.0.1:1" });
     const res = await r.cancel(r.orderRef);
     expect(res.status).toBe(503);
     expect((await errorOf(res)).code).toBe("TEMPORARY_UNAVAILABLE");
+    expect(r.store.calls.context).toHaveLength(1);
+    const names = r.order.filter((entry) => entry.startsWith("store:"));
+    expect(names).toContain("store:context");
+    expect(names.indexOf("store:context")).toBeLessThan(names.indexOf("store:resource"));
+    expect(names).not.toContain("store:read-record");
     expect(r.store.calls.readRecord).toEqual([]);
     expect(r.store.writes()).toBe(0);
     expect(r.closer.calls).toEqual([]);

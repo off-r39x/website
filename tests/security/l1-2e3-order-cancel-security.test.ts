@@ -330,7 +330,7 @@ describe("TC-API-003-203 authorization, owner-safety and the Origin of API-ORD-0
     expect(r.store.sequence).toEqual([]);
   });
 
-  it("TC-API-003-203 the other methods of the path are refused: GET and PUT on …/cancel are 404 or 405 and never reach the store; the Operation answers POST only", async () => {
+  it("TC-API-003-203 the other methods of the path are refused: GET, PUT, PATCH and DELETE on …/cancel are 405 METHOD_NOT_ALLOWED with Allow: POST (SPEC-110 §21) and never reach the store; the Operation answers POST only", async () => {
     const r = orderCancelRig();
     for (const method of ["GET", "PUT", "PATCH", "DELETE"]) {
       const res = await r.send(`/api/v1/self/orders/${ORDER_REF}/cancel`, {
@@ -342,7 +342,9 @@ describe("TC-API-003-203 authorization, owner-safety and the Origin of API-ORD-0
         },
         ...(method === "GET" ? {} : { body: "{}" }),
       });
-      expect([404, 405], method).toContain(res.status);
+      expect(res.status, method).toBe(405);
+      expect(res.headers.get("Allow"), method).toBe("POST");
+      expect((await errorOf(res)).code, method).toBe("METHOD_NOT_ALLOWED");
     }
     expect(r.store.sequence).toEqual([]);
   });

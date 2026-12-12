@@ -20894,7 +20894,8 @@
         "PR-L1-2d-2 (API-PUR-CART-001): the runtime surface gains createSelfCartPurchaseRpc, cartPurchaseRequestSchema and cartPurchaseResponseSchema, 33 runtime values in all; createSelfOrdersRpc and createSelfPurchaseStartRpc keep their own routes",
         "PR-L1-2e-1a (API-ORD-003): the runtime surface gains createSelfOrderStatusRpc, orderOutcomeOf, orderRefParamSchema and orderStatusResponseSchema, 37 runtime values in all",
         "PR-L1-2e-1a C-1a-R (SEC-PAY-017, UCR-180-008): the runtime surface gains receiptUrlHost (steps 1-5 of the Receipt URL check), 38 runtime values in all",
-        "PR-L1-2e-1b (API-ORD-001): the runtime surface gains orderListQuerySchema and orderListResponseSchema, 40 runtime values in all (orderListItemSchema is not exported)"
+        "PR-L1-2e-1b (API-ORD-001): the runtime surface gains orderListQuerySchema and orderListResponseSchema, 40 runtime values in all (orderListItemSchema is not exported)",
+        "PR-L1-2e-3 (API-ORD-002): the runtime surface gains createSelfOrderCancelRpc, orderCancelRequestSchema and orderCancelResponseSchema, 43 runtime values in all (orderListItemSchema is still not exported)"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -44029,9 +44030,9 @@
       "clock_instant": null,
       "concurrency_seed": null,
       "fault_points": [],
-      "expected_http": [403, 404],
+      "expected_http": [403, 404, 405],
       "expected_domain_postconditions": [
-        "Another Profile's Order and a missing Order are the same 404 RESOURCE_NOT_FOUND (equal but for request_id and X-Request-Id), consume no Stage 3 counter and call nothing; a Profile named in the query, the body or a header changes nothing; an unverified Email is 403 EMAIL_VERIFICATION_REQUIRED and a missing Business Profile is 403, each before an Idempotency-Key is checked; no Origin, a foreign Origin and a cross-site request are 403 AUTHORIZATION_DENIED before the Principal source is read; without the Provider port the path is 404 whatever the Origin"
+        "Another Profile's Order and a missing Order are the same 404 RESOURCE_NOT_FOUND (equal but for request_id and X-Request-Id), consume no Stage 3 counter and call nothing; a Profile named in the query, the body or a header changes nothing; an unverified Email is 403 EMAIL_VERIFICATION_REQUIRED and a missing Business Profile is 403, each before an Idempotency-Key is checked; no Origin, a foreign Origin and a cross-site request are 403 AUTHORIZATION_DENIED before the Principal source is read; without the Provider port the path is 404 whatever the Origin; with it, GET, PUT, PATCH and DELETE on the path are 405 METHOD_NOT_ALLOWED with Allow: POST (SPEC-110 §21) and reach no store"
       ],
       "expected_db_postconditions": [
         "Every table the Orders touch is as before after the foreign, missing and refused requests; no replay record is written"
@@ -44237,7 +44238,7 @@
       "fault_points": ["FP.RATELIMIT.STORE_UNAVAILABLE"],
       "expected_http": [200, 400, 401, 404, 429, 503],
       "expected_domain_postconditions": [
-        "A missing Order and a request refused before the lookup or by the key create no Stage 3 counter key; an admitted request records one counter entry for its order_ref whatever the key, after the lookup and before the record read; after the limit is used the next request is 429 RATE_LIMIT_EXCEEDED with Retry-After and the record read, the release and the port are not reached again and the counter does not grow; an unreachable store is 503 TEMPORARY_UNAVAILABLE and reaches neither the record, the release nor the port"
+        "A missing Order and a request refused before the lookup or by the key create no Stage 3 counter key; an admitted request records one counter entry for its order_ref whatever the key, after the lookup and before the record read; after the limit is used the next request is 429 RATE_LIMIT_EXCEEDED with Retry-After and the record read, the release and the port are not reached again and the counter does not grow; a store that cannot be reached at Stage 3 (Stages 1 and 2 on the running Redis) is 503 TEMPORARY_UNAVAILABLE after the owner-safe lookup and the Stage 3 evaluation, and reaches neither the record read, the record, the release nor the port"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": ["The Provider port is not called by a refused request"],
