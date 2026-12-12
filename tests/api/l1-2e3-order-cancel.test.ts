@@ -128,9 +128,14 @@ function rigFor(context = foundContext("PREPARED")) {
   r.store.respond("context", context);
   return r;
 }
-const untouched = (r: ReturnType<typeof orderCancelRig>) => {
+/**
+ * Nothing is written, released or asked of the port. `recordReads` is how many times the lock-free record read of SPEC-110 §30
+ * step 1 ran: 0 where the request stops before it (a refusal before or at the lookup), 1 where the Order was found and a
+ * state decision follows (step 1 reads "before the state decision", whatever the State).
+ */
+const untouched = (r: ReturnType<typeof orderCancelRig>, recordReads = 0) => {
   const store = r.store as ReturnType<typeof createRecordingCancellationStore>;
-  expect(store.calls.readRecord, "readRecord").toEqual([]);
+  expect(store.calls.readRecord, "readRecord").toHaveLength(recordReads);
   expect(store.calls.record, "record").toEqual([]);
   expect(store.calls.release, "release").toEqual([]);
   expect(r.closer.calls, "port").toEqual([]);
@@ -157,12 +162,19 @@ describe("TC-API-IDM-011-003 the Idempotency-Key and the request are checked aft
     },
   );
 
-  it("TC-API-IDM-011-003 a valid key and a body of {} pass; a body with a member, a non-object body and malformed JSON are 400 VALIDATION_FAILED before the store is read", async () => {
-    for (const body of ['{"extra":1}', "[]", "null", "{", ""]) {
+  it("TC-API-IDM-011-003 a valid key and a body of {} pass; a body with a member, a non-object body and malformed JSON are 400 before the store is read: VALIDATION_FAILED for a member and a non-object body, MALFORMED_REQUEST for broken JSON (SPEC-110 §21: JSON / syntax)", async () => {
+    const cases: [string, string][] = [
+      ['{"extra":1}', "VALIDATION_FAILED"],
+      ["[]", "VALIDATION_FAILED"],
+      ["null", "VALIDATION_FAILED"],
+      ["{", "MALFORMED_REQUEST"],
+      ["", "MALFORMED_REQUEST"],
+    ];
+    for (const [body, code] of cases) {
       const r = rigFor();
       const res = await r.cancelRaw(ORDER_REF, body);
       expect(res.status, body).toBe(400);
-      expect((await errorOf(res)).code, body).toBe("VALIDATION_FAILED");
+      expect((await errorOf(res)).code, body).toBe(code);
       expect(r.store.calls.context, body).toEqual([]);
       untouched(r);
     }
@@ -270,7 +282,8 @@ describe("TC-API-003-209 API-ORD-002 maps what the store reports to the SPEC-110
 
   it("TC-API-003-209 the lookup is made for the verified Profile and the lower-case reference; an upper-case path gives the same lookup and the same request digest", async () => {
     const lettered = "00000000-0000-4000-8000-0000000007ab";
-    const r = rigFor(foundContext("PREPARED", { orderRef: lettered }));
+    const r = orderCancelRig({ ownerOrderRef: lettered });
+    r.store.respond("context", foundContext("PREPARED", { orderRef: lettered }));
     expect((await r.cancel(lettered.toUpperCase())).status).toBe(200);
     expect(r.store.calls.context).toEqual([{ profileRef: PROFILE_REF, orderRef: lettered }]);
     expect(r.store.calls.readRecord).toEqual([expectedClaim(lettered)]);
@@ -327,7 +340,7 @@ describe("TC-API-003-209 API-ORD-002 maps what the store reports to the SPEC-110
         r.store.respond("readRecord", { status: "reused" });
         await expectFailure(await r.cancel(ORDER_REF), 409, "IDEMPOTENCY_KEY_REUSED");
         expect(r.store.calls.readRecord).toEqual([expectedClaim(ORDER_REF)]);
-        untouched(r);
+        untouched(r, 1);
         // The record is read after the lookup and before the first possible write or Provider call.
         expect(r.store.sequence).toEqual(["context", "readRecord"]);
       },
@@ -343,7 +356,7 @@ describe("TC-API-003-209 API-ORD-002 maps what the store reports to the SPEC-110
       const r = rigFor(awaitingContext());
       r.store.respond("readRecord", { status: "unavailable" });
       await expectFailure(await r.cancel(ORDER_REF), 503, "DATABASE_TEMPORARY_FAILURE");
-      untouched(r);
+      untouched(r, 1);
     });
   });
 
@@ -386,7 +399,7 @@ describe("TC-API-003-209 API-ORD-002 maps what the store reports to the SPEC-110
         const r = rigFor(foundContext(state));
         await expectFailure(await r.cancel(ORDER_REF), 409, "STATE_CONFLICT");
         expect(r.store.calls.record).toEqual([]);
-        untouched(r);
+        untouched(r, 1);
       },
     );
 
@@ -419,7 +432,7 @@ describe("TC-API-003-209 API-ORD-002 maps what the store reports to the SPEC-110
         );
         expect(error.retryable).toBe(true);
         expect(r.store.calls.record).toEqual([]);
-        untouched(r);
+        untouched(r, 1);
       },
     );
   });
@@ -484,8 +497,11 @@ describe("TC-API-003-209 API-ORD-002 maps what the store reports to the SPEC-110
           idempotency: { kind: "RECORDED_BEFORE_PROVIDER" },
         },
       ]);
+      // Stage 1 and the guard also use the rate limit store (`store:check`, `store:admit`), so the order is read from the lookup on.
       const steps = r.order.filter((e) => e.startsWith("store:") || e === "port");
-      expect(steps.filter((e) => e !== "store:resource")).toEqual([
+      expect(
+        steps.slice(steps.indexOf("store:context")).filter((e) => e !== "store:resource"),
+      ).toEqual([
         "store:context",
         "store:read-record",
         "store:record",

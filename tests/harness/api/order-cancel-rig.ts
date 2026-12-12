@@ -260,7 +260,7 @@ export function createRecordingCancellationStore(): RecordingCancellationStore {
       return next<RecordLike>("record");
     },
     async releaseOrderResources(input) {
-      calls.release.push(structuredClone(input));
+      calls.release.push(copyReleaseInput(input));
       return structuredClone(next<ReleaseResultLike>("release"));
     },
   };
@@ -268,15 +268,31 @@ export function createRecordingCancellationStore(): RecordingCancellationStore {
 const copyClaim = (claim: TransportClaimLike): TransportClaimLike => ({
   principalProfileRef: claim.principalProfileRef,
   operationId: claim.operationId,
-  keyDigest: new Uint8Array(claim.keyDigest),
-  requestDigest: new Uint8Array(claim.requestDigest),
+  keyDigest: Buffer.from(claim.keyDigest),
+  requestDigest: Buffer.from(claim.requestDigest),
 });
+/**
+ * A copy of a release input for the call log. structuredClone turns a Buffer into a plain Uint8Array, which `toEqual` tells apart
+ * from the Buffer that `keyDigest()` / `requestDigest()` return, so the digests are put back as Buffers.
+ */
+const copyReleaseInput = <T>(input: T): T => {
+  const copy = structuredClone(input) as {
+    idempotency?: { keyDigest?: Uint8Array; requestDigest?: Uint8Array };
+  };
+  const idem = copy.idempotency;
+  if (idem?.keyDigest) idem.keyDigest = Buffer.from(idem.keyDigest);
+  if (idem?.requestDigest) idem.requestDigest = Buffer.from(idem.requestDigest);
+  return copy as T;
+};
 
 /** The Order the owner read answers after a cancellation: CANCELED, with the seven keys of a list item to show. */
-export const canceledStored = (ownerProfileRef: string = PROFILE_REF): StoredOrder => ({
+export const canceledStored = (
+  ownerProfileRef: string = PROFILE_REF,
+  orderRef: string = ORDER_REF,
+): StoredOrder => ({
   ownerProfileRef,
   order: confirmedRow({
-    orderRef: ORDER_REF,
+    orderRef,
     state: "CANCELED",
     receiptUrl: null,
     entryTicketRefs: [],
@@ -302,6 +318,8 @@ export interface OrderCancelRigOptions {
   /** The store (default: a recording stand-in; pass the real repository over a pool for the DB cases). */
   readonly store?: OrderCancellationStoreLike;
   readonly closer?: CheckoutClosureDouble;
+  /** The reference of the CANCELED Order the default owner read holds (default ORDER_REF). */
+  readonly ownerOrderRef?: string;
   /** The owner Order read (default: a recording one that holds the CANCELED Order). */
   readonly owner?: {
     readOwnerOrder: RecordingOwnerOrderStore["readOwnerOrder"];
@@ -329,7 +347,9 @@ export function orderCancelRig(options: OrderCancelRigOptions = {}) {
   const profileRef = options.profileRef ?? PROFILE_REF;
   const store = options.store ?? createRecordingCancellationStore();
   const closer = options.closer ?? createCheckoutClosureDouble();
-  const ownerStore = createRecordingOwnerOrderStore([canceledStored(profileRef)]);
+  const ownerStore = createRecordingOwnerOrderStore([
+    canceledStored(profileRef, options.ownerOrderRef),
+  ]);
   const owner = options.owner ?? ownerStore;
   const trs: TestRateLimit = createTestRateLimit({ overrides: options.overrides ?? {} });
   const evaluate = trs.store.evaluate.bind(trs.store);

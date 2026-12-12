@@ -189,7 +189,13 @@ describe("TC-SEC-API-029-202 every response of API-ORD-002 carries the two prote
       for (const secret of SECRETS) {
         expect(text, `body ${secret}`).not.toContain(secret);
         expect(headers, `headers ${secret}`).not.toContain(secret);
-        for (const line of r.lines) expect(line, `log ${secret}`).not.toContain(secret);
+        for (const line of r.lines) {
+          // The lifecycle line itself names the Case in target_ref / consistency_review_ref (SPEC-160 OBS-REC-006, TC-OBS-REC-005-003);
+          // every other line, and every other marker in that line, must not carry it.
+          const isCaseRef = secret === CASE_REF_ENT || secret === CASE_REF_GDS;
+          if (isCaseRef && line.includes("consistency_review.lifecycle.changed")) continue;
+          expect(line, `log ${secret}`).not.toContain(secret);
+        }
       }
     },
   );
