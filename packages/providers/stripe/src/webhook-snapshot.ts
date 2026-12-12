@@ -22,6 +22,12 @@ const text = (value: unknown, pattern: RegExp): string | undefined =>
   typeof value === "string" && value.length <= MAX_ID_LENGTH && pattern.test(value)
     ? value
     : undefined;
+/**
+ * An Event's `account` is absent (undefined or null) or an acct_ ID. The verifier refuses an Event with any other value as
+ * an Event of the wrong shape, so a malformed account never looks like an absent one (review of PR #157).
+ */
+export const isAbsentOrAccountId = (value: unknown): boolean =>
+  value === undefined || value === null || text(value, ACCOUNT_ID) !== undefined;
 const count = (value: unknown): number | undefined =>
   typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
 
