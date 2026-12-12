@@ -331,7 +331,7 @@ Webhook Receiptは論理的に少なくとも次の処理状態を区別する�
 
 **PAY-WHK-007:** 署名検証済みEventはEvent ID単位でWebhook Receiptとして重複判定可能に追跡する。
 
-**PAY-WHK-008:** 同じEvent IDを再受信した場合、Receiptが `PROCESSED` / `IGNORED` なら既存結果を再利用し、同一Business effectを再実行しない。`FAILED_RETRYABLE` なら同じEvent / Business Causeとして安全に再処理し、新しいBusiness Causeへ置換しない。
+**PAY-WHK-008:** 同じEvent IDを再受信した場合、Receiptが `PROCESSED` / `IGNORED` なら既存結果を再利用し、同一Business effectを再実行しない。`FAILED_RETRYABLE` なら同じEvent / Business Causeとして安全に再処理し、新しいBusiness Causeへ置換しない。`REVIEW_REQUIRED` なら業務処理をしない（修復は `SPEC-150` §42）。`RECEIVED`（処理中、または処理していたprocessが途中で停止した）なら業務処理を重ねて開始せず、最後の更新から `SPEC-110` §32 手順9が定める時間を過ぎた場合に限り、1つの要求だけが同じEvent / Business Causeとして処理を引き継ぐ。引き継ぎはBusiness Cause単位の冪等性（`PAY-WHK-009`、`PAY-IDM-004`）を置き換えない。HTTP応答は `SPEC-110` §32・§32.2 が定める。
 
 **PAY-WHK-009:** 異なるEvent IDが同じCheckout Session / Refundを指すことがあるため、Event ID冪等性だけでOrder confirmation / Refundを保護してはならない。Business Cause単位の冪等性を追加で適用する。
 
@@ -342,7 +342,7 @@ Webhookは論理的に次の順序で処理する。
 1. raw request bodyとStripe signature headerを受領する。
 2. Stripe Webhook signing secretで署名検証する。失敗時はBusiness処理へ進まない。
 3. 署名検証の成功の後、payloadがJSONとして読めること、Eventがprovider eventの形（Event ID、Event type等。`SPEC-110` §32 手順5）を満たすこと、Eventの `livemode` が当該環境のStripe mode（`SPEC-180` §30）と一致することを検証する。満たさないEventはWebhook Receiptを作らずに拒否し、`REVIEW_REQUIRED`・Consistency Review Caseにしない（`PAY-WHK-015`。応答は `SPEC-110` §32）。満たすEventのWebhook Receiptを同一Event IDでresolveする。
-4. `PROCESSED` / `IGNORED` の重複Eventなら既存結果を返して終了する。
+4. `PROCESSED` / `IGNORED` の重複Eventなら既存結果を返して終了する。`REVIEW_REQUIRED` の重複Eventは業務処理をせずに終了し、`RECEIVED` の重複Eventは `PAY-WHK-008` のとおり扱う。
 5. Canonical Event typeへrouteする。
 6. Stripe object IDからPayment Binding / Refund Record / OrderをServer-sideでcorrelateする。
 7. 必要に応じStripe APIから現在object stateを取得し、Event到着順ではなく現在Authorityを再確認する。
@@ -964,6 +964,8 @@ CSRF / CORS / CSP / rate limit / secret rotation / key management等の詳細は
 ### 他仕様書のUCRの反映
 
 `SPEC-140` `UCR-140-005`（署名検証の成功の後の拒否）を、v2.5.0 で §17.1 手順3、§19 の2、`PAY-WHK-015`、§54 項目34へ反映した。`livemode` の不一致は §17.1 手順3でReceiptを作らずに拒否し、Reviewへ送らない。amount / currency / correlationの不一致のReviewは変えない。要求・理由・検討した別案は `SPEC-140` §101.11 に記録した。
+
+`SPEC-110` `UCR-110-022`（`RECEIVED` / `REVIEW_REQUIRED` のReceiptがある同じEvent IDの再受信）を、v2.5.0 で `PAY-WHK-008` と §17.1 手順4へ反映した。条件付き更新と応答は `SPEC-110` §32 手順8・9・§32.2 にある。要求・理由・検討した別案は `SPEC-110` §66 に記録した。
 
 `SPEC-030` `UCR-030-006`（金額の上限 `BR-SAL-011`。通貨の最小単位で99,999,999以下）を、v2.4.0 で `PAY-ORD-007` と §8 へ反映した。Order Item Snapshotの単価と小計、Order totalは上限を満たし、合計が上限を超えるOrderは作られない（`SPEC-110` §28）。Checkoutの入力の変換と決済Provider Adapterは上限を満たす金額を拒否しない。`PAY-ORD-009` と `PAY-CFM-014` の照合は変更しない。要求・理由・検討した別案は `SPEC-030` §28 に記録した。
 
