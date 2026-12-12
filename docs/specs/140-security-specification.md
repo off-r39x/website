@@ -831,6 +831,8 @@ S1 Secretは次のruleでrotateする。
 
 Routine rotationではcurrent / previous webhook verification secretのdual verificationを最大 **24時間** 許可する。どちらで検証成功したかはinternal metadataとして区別する。
 
+Stripe Webhookでは、current / previousは `SPEC-180` §30.2 の `STRIPE_WEBHOOK_SECRET` / `STRIPE_WEBHOOK_SECRET_PREVIOUS` とする。どちらで検証成功したか（internal metadata）は `SPEC-160` §30 の `signature_secret_slot`（log）に残し、Webhook Receiptの列と `canonical_snapshot` には残さない。24時間は `SPEC-180` §29 の手順で守り、APIは時刻で判定しない。
+
 Compromise rotationではprevious secretを即時revokeし、overlapを許可しない。
 
 **SEC-KEY-007:** old secretで検証できたことを理由にtimestamp / event dedupeをskipしない。
@@ -1528,7 +1530,7 @@ Production startup / readinessで最低限次を検証する。
 - Neon issuer / JWKS configuration存在
 - access token lifetime policyが900秒以下
 - DB TLS required configuration
-- Stripe Secret / webhook secret存在
+- Stripe Secret / webhook secret存在（webhook secretは `SPEC-180` `INF-PRV-005`。currentが存在し、previousがcurrentと同じ値でない）
 - Resend API / webhook secret存在
 - current QR key versionとHMAC / AEAD key両方存在
 - duplicate QR key versionなし
@@ -1935,6 +1937,14 @@ Stripe Webhookの受信の実装計画（PR-L1-4a）で、署名検証の成功�
 - 影響を受ける可能性がある仕様書: SPEC-110、SPEC-070、SPEC-160、SPEC-170（いずれも変更した）。SPEC-150（`REL-WHK-001` の署名検証の失敗と同じ扱いになる。変更不要）、SPEC-180（`INF-PRV-001` は本書のlivemode checkを維持するとするだけ。変更不要）、SPEC-200（`ACC-SEC-008` 等の汎用の基準に含まれる。変更不要）。
 - **本書側反映:** `SEC-PAY-011`、`SEC-PAY-012`、§96 項目9、§102 項目29。新しいState、API、Database column、error codeは追加しない。
 - **残作業:** 実装（intake の分岐、verifierの拒否の応答）とそのTestは PR-L1-4a で行う。
+
+### 101.12 UCR-180-009 — INCORPORATED
+
+`SPEC-180` が起票したStripe webhook signing secretの変数の要求（`UCR-180-009`、`SPEC-180` §81）のうち、本書が所有する部分を本改訂（v2.9.0）で反映した。現在の契約は本文を正とする。
+
+- **Status:** `INCORPORATED`（`SPEC-180 v2.11.0` §30.2 `INF-PRV-005`、`SPEC-140 v2.9.0`）
+- **本書側反映:** §46.1（Stripeの変数、internal metadataの置き場所、24時間の守り方）、§85。§46 のrotation baseline、`SEC-KEY-006`・`SEC-KEY-007` の文は変更しない。
+- **残作業:** 実装は `SPEC-180` `UCR-180-009` の残作業のとおり。
 
 ---
 

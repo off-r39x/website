@@ -1079,7 +1079,7 @@ Trace: `PAY-BRW-*`, `UF-XFN-001,003`, `PG-XFN-001`, `PG-MYP-003〜004`.
 
 1. raw body取得。
 2. Stripe signature header取得。
-3. configured endpoint secretで署名検証。
+3. configured endpoint secretで署名検証。`STRIPE_WEBHOOK_SECRET` で検証できなければ、`STRIPE_WEBHOOK_SECRET_PREVIOUS` が設定されている場合に限りそれで検証する（`SPEC-180` §30.2 `INF-PRV-005`、`SPEC-140` §46.1）。previousで検証したrequestもtimestamp toleranceと手順6のdedupeを省かない（`SPEC-140` `SEC-KEY-007`）。どちらで検証したかは `SPEC-160` §30 の `signature_secret_slot` に記録する。
 4. invalid signatureは`400 WEBHOOK_SIGNATURE_INVALID`。Receiptを正規Eventとして作らない。
 5. 署名検証の成功の後、次のいずれかに当たる場合も `400 WEBHOOK_SIGNATURE_INVALID`（§21）とする。Webhook Receiptを作らず、`app.webhook_receipts` を含むBusiness Databaseを読み書きせず、Review boundaryへ送らない（`SPEC-140` `SEC-PAY-011`・`SEC-PAY-012`、`SPEC-070` `PAY-WHK-015`）。
    - payloadをJSONとして読めない
@@ -3007,3 +3007,7 @@ retry count / backoff / queue / operator RunbookはSPEC-150。本書§48.5はSPE
 - 変更しない場合の影響: 並列の受信の2回目の応答を仕様から決められない。
 - 影響を受ける可能性がある仕様書: SPEC-070（変更した）、SPEC-170（§32 のTestを加えた）、SPEC-150（§9 の値を参照するだけ。§26 `REL-WHK-002` の「既存のprocessed resultへ収束」は、処理中の再受信が `503` の後の再送で収束することと矛盾しない。§42 は変えない。変更不要）、SPEC-100（`updated_at` は既存の列で、index・制約を変えない。変更不要）、SPEC-180（§22.2 の権限の記述に含まれる。変更不要）、SPEC-160（§30 の `duplicate` / `result` の値は、Webhookのeventを実装するPRで確認する。変更不要）。
 - 範囲外として残す事項: ProviderがEventの再送をやめた後に `RECEIVED` のまま残ったReceiptの検出（別案(2)）。`FAILED_RETRYABLE` の再処理と照合workerの再処理が並行する場合の扱い（Business Causeの冪等性で守られる。本UCRでは変えない）。
+
+### UCR-180-009 — INCORPORATED（SPEC-180起票）
+
+- **Status:** `INCORPORATED`（本改訂 v2.23.0）。§32 手順3にcurrent / previousの2つの秘密による検証と、`SPEC-160` §30 への記録を加えた。応答とerror codeは変えない。要求・理由は `SPEC-180` §81 `UCR-180-009` に記録した。
