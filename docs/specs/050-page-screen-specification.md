@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-050
 title: Page and Screen Specification
-version: 2.3.0
+version: 2.4.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -759,6 +759,7 @@ Cart購入開始は `API-PUR-CART-001` を使用する。既存の単品購入AP
 
 - 成功してOrder `PREPARED` が作成された場合、当該OrderのItemをCartから除去し、`PG-XFN-001` へ遷移するか、そのOrderに対応するCheckout開始へ進む。外部Checkoutへ移る直前は「支払い画面を準備中」であり、購入成功表示をしない。
 - 一部のItemが成立しない場合（販売終了、停止、売り切れ、数量不足、Purchase Limit超過、Allocation競合）: Orderは作成されていないこと、「購入は開始されていません」、成立しなかったItemと理由を示す。購入開始時の確保競合は `SOLD_OUT` または `INSUFFICIENT_QUANTITY` として示す（`SPEC-110` `API-PUR-ELG-001` の理由集合）。Cart内容を保持し、数量変更・削除を可能にする。
+- Orderの合計金額が1回の支払いの上限を超える場合（`SPEC-030` `BR-SAL-011`、`SPEC-110` §28 の `422 DOMAIN_RULE_VIOLATION`）: Orderは作成されていないこと、「購入は開始されていません」、合計金額が1回の支払いの上限を超えることを示す。Cart内容を保持し、数量変更・削除を可能にする。数量を自動で減らしたり、複数の支払いに分けて自動再送したりしない（`UCR-030-006`）。
 - Checkout開始前のOrder作成Failure: 外部Checkoutへ進めない。Cart内容を保持する。
 - Checkout開始失敗かつOrder `PREPARED` が存在: `PG-XFN-001` で同一Order retryを提供する。
 - Action実行中: Buttonを処理中状態にし、「購入条件を確認しています」「購入試行を作成しています」等、未確定表示を行う。reload / double clickで複数Orderが無条件に作られない前提でUIも重複送信を抑止する。
@@ -1841,6 +1842,8 @@ SPEC-050では以下だけをCanonicalに定義する。
 ## 35. 上流仕様変更要求
 
 他仕様書への新規Upstream Change Requestはない。上流の `FR-CRT-012` への要求は `UCR-020-001` として `SPEC-020` §22 に記録し、`SPEC-020 v2.1.0` で本文へ取り込んだ。
+
+`SPEC-030` `UCR-030-006`（金額の上限 `BR-SAL-011`）を、v2.4.0で §14A.1 Purchase start resultへ反映した。購入開始で合計が上限を超える場合の `422 DOMAIN_RULE_VIOLATION` を、Orderが作成されていないことと、合計金額が1回の支払いの上限を超えることとして示し、Cart内容を保持する。Page ID・Route・Fieldは変更しない。要求・理由・検討した別案は `SPEC-030` §28 に記録した。
 
 `SPEC-030` `UCR-030-003`（支払前に終端したOrderのGoods Order Itemを `CANCELED` にし、Handoffを作らない）を、v2.3.0で §18.11（Handoffを持たないItem、取消済みの表示）と §18.12（`CANCELED` でHandoffなしの行）へ反映した。要求・理由・検討した別案は `SPEC-030` §28 に記録した。
 
