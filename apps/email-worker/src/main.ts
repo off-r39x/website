@@ -7,7 +7,12 @@ import {
   SecurityConfigurationError,
 } from "@off-r39x/config";
 import { checkReadiness, createDatabase } from "@off-r39x/db";
-import { createLogger, STARTUP_SECURITY_CONFIGURATION_RECORD } from "@off-r39x/observability";
+import {
+  createLogger,
+  STARTUP_SECURITY_CONFIGURATION_RECORD,
+  type WorkerHostFailure,
+  workerHostFailureRecord,
+} from "@off-r39x/observability";
 import { createResendSender } from "@off-r39x/provider-resend";
 import { systemClock } from "@off-r39x/reliability";
 import { startWorkerHost } from "./bootstrap/host.ts";
@@ -33,16 +38,16 @@ export function bootstrapEmailWorker(env: Readonly<Record<string, string | undef
     }),
   );
 
-  const failure = () =>
-    logger.log({
-      event_name: "security.fail_closed.triggered",
-      level: "ERROR",
-      result: "FAILED",
-      failure_class: "TEMPORARY_FAILURE",
-      is_retry: false,
-    });
+  // OBS-REC-010: a Worker host failure is never security.fail_closed.triggered; the record is built in one place.
+  const emit = (failure: WorkerHostFailure) => {
+    try {
+      logger.log(workerHostFailureRecord(failure));
+    } catch {
+      /* Logging is not Worker authority. */
+    }
+  };
   const sender = createResendSender(config.resend.apiKey, fetch, logger);
-  const worker = createWorker(systemClock, [], failure);
+  const worker = createWorker(systemClock, [], (job) => emit({ kind: "JOB_FAILED", ...job }));
   const host = startWorkerHost({
     worker,
     port: config.http.port,
@@ -60,7 +65,7 @@ export function bootstrapEmailWorker(env: Readonly<Record<string, string | undef
         })
       ).ready,
     close: database.close,
-    failure,
+    report: emit,
   });
   // No notification business handlers are registered by this foundation.
   return { ...host, sender, worker };
