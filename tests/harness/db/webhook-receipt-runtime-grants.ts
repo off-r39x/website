@@ -4,11 +4,10 @@
 // database or from the migration, so a grant that is too wide or too narrow shows up as a difference. No database
 // connection of its own: callers pass a pg client.
 //
-// What 0016 grants (and nothing else): SELECT (stripe_event_id, processing_state, updated_at), INSERT (the eight
-// columns of the intake's resolve) and UPDATE (updated_at). updated_at is granted for SELECT and UPDATE because the
-// decision for W-4 lets one request take over a stale RECEIVED Receipt with a conditional update of updated_at; the
-// takeover itself is not implemented here (it waits for the specification PR), only its privilege is. A column-level
-// UPDATE also lets the role take row locks (FOR UPDATE and the others), which PostgreSQL ties to the UPDATE privilege.
+// What 0016 grants (and nothing else): SELECT (stripe_event_id, processing_state) and INSERT (the eight columns of the
+// intake's resolve). No UPDATE of any column, so no row lock either (PostgreSQL ties row locks to the UPDATE privilege):
+// the takeover of a stale RECEIVED Receipt (UCR proposal W-4) and the state transitions of PR-L1-4b get their privileges
+// from the migrations of those changes (review of PR #156).
 import { expect } from "vitest";
 import { liveColumns } from "./checkout-runtime-grants.ts";
 import {
@@ -20,11 +19,7 @@ import {
 } from "./purchase-runtime-grants.ts";
 
 export const WEBHOOK_RECEIPTS = "webhook_receipts";
-export const WEBHOOK_API_SELECT_COLUMNS = [
-  "stripe_event_id",
-  "processing_state",
-  "updated_at",
-] as const;
+export const WEBHOOK_API_SELECT_COLUMNS = ["stripe_event_id", "processing_state"] as const;
 export const WEBHOOK_API_INSERT_COLUMNS = [
   "stripe_event_id",
   "event_type",
@@ -35,7 +30,8 @@ export const WEBHOOK_API_INSERT_COLUMNS = [
   "payload_sha256",
   "canonical_snapshot",
 ] as const;
-export const WEBHOOK_API_UPDATE_COLUMNS = ["updated_at"] as const;
+/** 0016 grants no UPDATE on webhook_receipts. */
+export const WEBHOOK_API_UPDATE_COLUMNS: readonly string[] = [];
 /** A named sample of columns that stay closed for SELECT (the live-catalog loop covers every other column). */
 export const WEBHOOK_UNGRANTED_SELECT_SAMPLE = [
   "id",
@@ -48,6 +44,7 @@ export const WEBHOOK_UNGRANTED_SELECT_SAMPLE = [
   "received_at",
   "processed_at",
   "last_error_code",
+  "updated_at",
 ] as const;
 /** Columns an INSERT of app_api_runtime must refuse (id is identity; the others are defaults or later transitions). */
 export const WEBHOOK_UNGRANTED_INSERT_SAMPLE = [
@@ -74,9 +71,9 @@ export function expectedWebhookColumnPrivilege(
   return false;
 }
 
-/** has_any_column_privilege: app_api_runtime has SELECT, INSERT and UPDATE on some column; REFERENCES on none. */
+/** has_any_column_privilege: app_api_runtime has SELECT and INSERT on some column; UPDATE and REFERENCES on none. */
 export const expectedWebhookAnyColumnPrivilege = (role: string, privilege: string): boolean =>
-  role === PURCHASE_API_ROLE && ["SELECT", "INSERT", "UPDATE"].includes(privilege);
+  role === PURCHASE_API_ROLE && ["SELECT", "INSERT"].includes(privilege);
 
 /** The column ACL (`table.column:grantee:PRIVILEGE:grantable`) the plan expects on webhook_receipts, sorted. */
 export function expectedWebhookColumnAcl(): string[] {
@@ -147,8 +144,8 @@ type PoolLike = { query(text: string): Promise<unknown> };
  * - app_email_runtime and app_reconciliation_runtime: every statement, `SELECT 1` and INSERT DEFAULT VALUES included;
  * - app_api_runtime: the granted SELECT columns read; `SELECT *` and each live column that is not granted are refused;
  *   an INSERT that adds any other live column is refused while the granted columns alone reach NOT NULL (23502); an
- *   UPDATE of a live column other than updated_at is refused while updated_at is accepted; row locks are accepted (they
- *   follow the UPDATE privilege); DELETE and TRUNCATE are refused.
+ *   UPDATE of every live column is refused, and so is every row lock (they follow the UPDATE privilege); DELETE and
+ *   TRUNCATE are refused.
  */
 export async function expectWebhookRuntimePoolBehavior(
   poolOf: (role: string) => PoolLike,
@@ -197,19 +194,11 @@ export async function expectWebhookRuntimePoolBehavior(
         `INSERT INTO app.${WEBHOOK_RECEIPTS} (${[...insert, column].join(", ")}) VALUES (${[...insert.map(() => "NULL"), useDefault ? "DEFAULT" : "NULL"].join(", ")})`,
       );
 
-    const update: string[] = [...WEBHOOK_API_UPDATE_COLUMNS];
-    for (const { column, assignment } of live.filter((row) => !update.includes(row.column)))
+    expect(WEBHOOK_API_UPDATE_COLUMNS, "0016 grants no UPDATE").toEqual([]);
+    for (const { column, assignment } of live)
       await refuse(`UPDATE app.${WEBHOOK_RECEIPTS} SET "${column}" = ${assignment} WHERE false`);
-    for (const column of update)
-      await expect(
-        pool.query(`UPDATE app.${WEBHOOK_RECEIPTS} SET "${column}" = DEFAULT WHERE false`),
-        `${role}: granted UPDATE of ${column}`,
-      ).resolves.toBeDefined();
-    // Row locks follow the UPDATE privilege: with UPDATE (updated_at) granted they are accepted on the SELECT columns.
+    // Row locks follow the UPDATE privilege: without any UPDATE they are refused even on the granted SELECT columns.
     for (const clause of ["FOR UPDATE", "FOR NO KEY UPDATE", "FOR SHARE", "FOR KEY SHARE"])
-      await expect(
-        pool.query(`SELECT stripe_event_id FROM app.${WEBHOOK_RECEIPTS} ${clause}`),
-        `${role}: ${clause}`,
-      ).resolves.toBeDefined();
+      await refuse(`SELECT stripe_event_id FROM app.${WEBHOOK_RECEIPTS} ${clause}`);
   }
 }

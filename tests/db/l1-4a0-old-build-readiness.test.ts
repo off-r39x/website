@@ -22,7 +22,7 @@ import { testSessionOptions } from "../harness/db/session-options.ts";
 // SPEC-180 INF-HLT-006, PR-L1-4a-0 (TC-INF-HLT-006-022): the build released before 0016 bundles the migrations up to 0015
 // and the required catalog of 0010 (schema-contract.json is unchanged by 0011-0016, which only GRANT, so the 0010
 // fixture is also the 0015 catalog; the exact comparison against the live catalog below proves it). Migration 0016 only
-// GRANTs column privileges to app_api_runtime (SELECT, INSERT and UPDATE columns of webhook_receipts; no DDL), so the
+// GRANTs column privileges to app_api_runtime (SELECT and INSERT columns of webhook_receipts; no UPDATE, no DDL), so the
 // required catalog, which records no ACL, does not change. Applying the real 0016 to the database of that build must
 // leave it Ready for the setup, API and Reconciliation identities and keep every row written under 0015, the Webhook
 // Receipts included (SPEC-170 §22 items 8 and 9, INF-RBK-002). Real PostgreSQL 17 (TST-GEN-004, TST-DB-001).
@@ -424,7 +424,8 @@ describe("the build before 0016 stays Ready after 0016 is applied, and the 0015 
       // The scenario is not vacuous: 0016 really took effect.
       expect(await apiMayInsertReceipt()).toBe(true);
       expect(await apiMayReadReceiptState()).toBe(true);
-      expect(await apiMayUpdateReceiptTime()).toBe(true);
+      // 0016 grants no UPDATE (review of PR #156).
+      expect(await apiMayUpdateReceiptTime()).toBe(false);
 
       const pool = new Pool({ connectionString: url, max: 1, options: READINESS_OPTIONS });
       const events: LogEvent[] = [];

@@ -2216,9 +2216,9 @@ describe("TC-DB-FK-002-003 the Order / payment foreign keys restrict deletes and
 // purchase-runtime-grants.ts (0011), never read from the live database. 0013 grants app_api_runtime column-level SELECT on
 // checkout_attempts and payment_bindings; 0015 adds their SELECT / INSERT / UPDATE columns of the Checkout repository (no
 // table-level privilege, no binding UPDATE); 0016 gives webhook_receipts column-level SELECT (stripe_event_id,
-// processing_state, updated_at), INSERT (the eight columns of the intake's resolve) and UPDATE (updated_at) and no
-// table-level privilege (plan 20261212-l1-4a, W-4 approved 2026-12-12); refund_records and every other role stay closed.
-describe("TC-SEC-DB-001-003 app_api_runtime has the 0011 grants plus the 0013 column UPDATE (orders, entry_sales_allocations) and column SELECT, the 0015 column SELECT / INSERT / UPDATE on checkout_attempts and SELECT / INSERT on payment_bindings, and the 0016 column SELECT / INSERT / UPDATE on webhook_receipts, and nothing else; the other runtime roles and PUBLIC have no privilege on the seven Order / payment tables (SEC-DB-001..003, real PostgreSQL 17)", () => {
+// processing_state) and INSERT (the eight columns of the intake's resolve), no UPDATE and no table-level privilege (plan
+// 20261212-l1-4a, review of PR #156); refund_records and every other role stay closed.
+describe("TC-SEC-DB-001-003 app_api_runtime has the 0011 grants plus the 0013 column UPDATE (orders, entry_sales_allocations) and column SELECT, the 0015 column SELECT / INSERT / UPDATE on checkout_attempts and SELECT / INSERT on payment_bindings, and the 0016 column SELECT / INSERT on webhook_receipts, and nothing else; the other runtime roles and PUBLIC have no privilege on the seven Order / payment tables (SEC-DB-001..003, real PostgreSQL 17)", () => {
   const tables = GOLDEN_TABLES.map((g) => ({
     table: g.table,
     columns: g.columns.map((column) => column[0]),
@@ -2245,7 +2245,7 @@ describe("TC-SEC-DB-001-003 app_api_runtime has the 0011 grants plus the 0013 co
     expect(await webhookPrivilegeMismatches(admin)).toEqual([]);
   });
 
-  it("TC-SEC-DB-001-003 the column ACLs hold only the app_api_runtime INSERT, 0013 / 0015 / 0016 UPDATE and 0013 / 0015 / 0016 SELECT columns of the plan (0015 INSERT on the two Checkout tables, 0016 INSERT on webhook_receipts), the table ACLs name app_migrator and the plan's SELECT grant only, and no role may use the seven identity sequences", async () => {
+  it("TC-SEC-DB-001-003 the column ACLs hold only the app_api_runtime INSERT, 0013 / 0015 UPDATE and 0013 / 0015 / 0016 SELECT columns of the plan (0015 INSERT on the two Checkout tables, 0016 INSERT on webhook_receipts), the table ACLs name app_migrator and the plan's SELECT grant only, and no role may use the seven identity sequences", async () => {
     expect(await columnAclEntries(admin, names)).toEqual(
       [
         ...expectedOrderColumnAcl(names.filter((name) => !separateNames.includes(name))),
@@ -2271,7 +2271,7 @@ describe("TC-SEC-DB-001-003 app_api_runtime has the 0011 grants plus the 0013 co
         ).toBe(false);
   });
 
-  it("TC-SEC-DB-001-003 the runtime pools: SELECT succeeds only where granted (table-level, the 0013 columns, the 0015 columns of the two Checkout tables, or the 0016 columns of webhook_receipts); on those the granted INSERT and UPDATE (Attempt; webhook_receipts updated_at, with row locks) pass and a binding row lock is refused; every other SELECT (SELECT 1, SELECT * and each ungranted column on the column-granted tables), INSERT, UPDATE of an ungranted column, DELETE and TRUNCATE (and an INSERT naming an ungranted column) is refused with 42501", async () => {
+  it("TC-SEC-DB-001-003 the runtime pools: SELECT succeeds only where granted (table-level, the 0013 columns, the 0015 columns of the two Checkout tables, or the 0016 columns of webhook_receipts); on those the granted INSERT and UPDATE (Attempt) pass and a binding or webhook_receipts row lock is refused; every other SELECT (SELECT 1, SELECT * and each ungranted column on the column-granted tables), INSERT, UPDATE of an ungranted column, DELETE and TRUNCATE (and an INSERT naming an ungranted column) is refused with 42501", async () => {
     await expectOrderRuntimePoolBehavior(
       (role) => poolOf(role as RuntimeRole),
       GOLDEN_TABLES.filter((g) => !separateNames.includes(g.table)).map((g) => ({
@@ -2283,8 +2283,8 @@ describe("TC-SEC-DB-001-003 app_api_runtime has the 0011 grants plus the 0013 co
     // checkout_attempts and payment_bindings follow the 0013 + 0015 column grants (the 0015 columns are readable, the
     // Attempt is updatable, the binding is not, and an INSERT of the granted columns alone reaches NOT NULL).
     await expectCheckoutRuntimePoolBehavior((role) => poolOf(role as RuntimeRole), admin);
-    // webhook_receipts follows the 0016 column grants (SELECT stripe_event_id, processing_state and updated_at; UPDATE
-    // updated_at only; an INSERT of the eight granted columns alone reaches NOT NULL).
+    // webhook_receipts follows the 0016 column grants (SELECT stripe_event_id and processing_state; no UPDATE and no row
+    // lock; an INSERT of the eight granted columns alone reaches NOT NULL).
     await expectWebhookRuntimePoolBehavior((role) => poolOf(role as RuntimeRole), admin);
     // Positive control: the granted columns alone pass the privilege check and stop at the first NOT NULL (23502).
     for (const table of names.filter((name) => name in PURCHASE_API_INSERT_COLUMNS))
