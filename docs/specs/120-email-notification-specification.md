@@ -1077,15 +1077,17 @@ ZeptoMailの公開仕様には、Resendの `email.sent` / `email.failed` / `emai
 - **Invalid signature / malformed signature input:** `400`
 - **DB temporary failure:** `503` としProvider retryを許可
 
-Signature verification（ZeptoMailの公開資料のsample、2026-11-17閲覧に基づく）:
+Signature verification（ZeptoMailの公開資料のsample（2026-11-17閲覧）と、S-0のテスト配信（2026-12-13）での照合に基づく）:
 
 1. `producer-signature` を解析する。`ts` / `s` / `s-algorithm` の欠落・重複、`s-algorithm` が `HmacSHA256` 以外はmalformedとして `400` を返す。
 2. `ts` とserver時刻の差が300秒を超える場合は拒否する（`SPEC-140` のreplay tolerance）。
-3. raw bodyのbyte列をHMAC-SHA256（keyはAuthentication Key）にかけ、`s` をURL decodeしてからBase64 decodeした値と定数時間で比較する。
+3. raw bodyのbyte列だけをHMAC-SHA256の入力とし（`ts` は入力に含めない）、keyはAuthentication Keyの文字列をUTF-8でencodeしたbyte列とする（Base64としてdecodeしない）。`s` をpercent-decode（`+` を空白に変えない）してからBase64 decodeした値（32 byte）と定数時間で比較する。
 4. currentで一致しない場合、`ZEPTOMAIL_WEBHOOK_AUTH_KEY_PREVIOUS` が設定されているときだけpreviousで比較する。
 5. どちらとも一致しなければ `400` を返す。
 
-`ts` はMACの入力に含まれない。`ts` の改ざんを署名で検出できないため、§28.1 のdedupeを必須とする。署名入力の正確な範囲、bodyのContent-Type、Authentication Keyの文字列からkeyのbyte列への変換、Authentication Keyの変更直後に届く配信の署名は `OPEN-MAIL-5` で確定する。
+`ts` はMACの入力に含まれない（S-0で確認）。`ts` の改ざんを署名で検出できないため、§28.1 のdedupeを必須とする。Authentication Keyの変更直後に届く配信の署名、画面からのテスト配信ではない実際の送信のeventの署名、Authentication Keyの長さ・文字種の制限は `OPEN-MAIL-5` で確定する。
+
+Authentication Keyを設定すると、ZeptoMailは `producer-signature` のほかに `x-mac-algo` と `x-trans-secret` のheaderを付ける（S-0）。`x-trans-secret` の値の性質（Authentication Keyそのものか、別の値か）は未確認のため、確認するまでSecretとして扱い、log・receipt・error・metricsに記録しない。どちらのheaderも認証の判定には使わない（`OPEN-MAIL-5`）。
 
 **Rate limit:** 署名検証の前には、webhook source IPごとのburst / sustained ruleだけを評価する。`resend_webhook` のglobal rule（3,000/分）は、署名検証が成功した後、`webhook_request_id` のreceipt dedupe（DB access）の前に評価する（`SPEC-140` `SEC-ABU-030`）。無効署名のrequestはglobal counterを消費せず、超過時は `429 RATE_LIMIT_EXCEEDED`（Providerのretryを許可）を返してReceiptを作らない。class ID `resend_webhook` は歴史的な識別子であり、Provider名の意味を持たない（`UCR-120-001`、`SPEC-140` §68、`SPEC-110` §56.1）。
 
@@ -2022,8 +2024,8 @@ SPEC-120 v3.0.0は、ZeptoMail（Zoho CPaaS名義の資料を含む）の公開�
 | `OPEN-MAIL-1` | **確認済み（2026-12-09、S-1）。** JPのData CenterのAPI host、`Authorization` headerの形式、最小の送信、成功・errorの応答の形。結果は §24.1、§24.2、§24.4、§26 に反映した | S-1 | §24.1、§24.2、§24.4、§26、`SPEC-180` §31 |
 | `OPEN-MAIL-2` | `client_reference` の最大長・使える文字（§25のkeyで送れるか） | S-3 | §25 |
 | `OPEN-MAIL-3` | 重複送信の抑止の有無、5xx・timeoutの実際、error codeと再試行可否の対応、rate limitの応答と値 | S-4、S-9 | §26、`SPEC-150` §39 |
-| `OPEN-MAIL-4` | Webhookのevent名とpayload（特にDelivered）、Webhookの `request_id` がSend Mail応答と同じ値か、`webhook_request_id` が再配信で同じか、`mailagent_key` の値と性質、再配信の有無と間隔（M-2）。**暫定（2026-12-12、S-0。画面からのテスト配信のsample）:** bodyは `{event_name: [...], event_message: [{email_info: {client_reference, request_id ...}, event_data: [...], request_id}], mailagent_key, webhook_request_id}` の形で、`event_name` と `event_message` は配列（1 requestに複数のeventを載せうる）。event名は小文字（`delivered` 等）。Content-Typeは `application/json; charset=UTF-8` | S-5 | §24.1、§27、§28.1、§28.2 |
-| `OPEN-MAIL-5` | 署名入力の範囲、bodyのContent-Type、Authentication Keyの文字列からkeyのbyte列への変換、Authentication Keyを変えた直後に届く配信の署名（M-6）。**途中経過（2026-12-12、S-0）:** 公開資料では、Webhookの認証は (a) Webhookごとに設定する任意のAuthorization header（名前と値を1組）と、(b) Agentに1つだけ設定するAuthentication Keyの2種類で、併用できる。(b) を設定すると、全てのrequestに `producer-signature` が付く。S-0の最初のテスト配信2件には `producer-signature` がなかったが、(b) を設定していなかったためとみられる（(b) を設定して確かめ直す）。§28は (b) の署名検証を前提とし、(a) は使わない。再配信の条件・間隔・回数と送信元のIPの範囲は、公開資料に記載がない | S-0、S-5、S-6 | §28、`SPEC-140` §64、`SPEC-180` §29 |
+| `OPEN-MAIL-4` | Webhookのevent名とpayload（特にDelivered）、Webhookの `request_id` がSend Mail応答と同じ値か、`webhook_request_id` が再配信で同じか、`mailagent_key` の値と性質、再配信の有無と間隔（M-2）。**暫定（2026-12-12、S-0。画面からのテスト配信のsample）:** bodyは `{event_name: [...], event_message: [{email_info: {client_reference, request_id ...}, event_data: [...], request_id}], mailagent_key, webhook_request_id}` の形で、`event_name` と `event_message` は配列（1 requestに複数のeventを載せうる）。event名は小文字（`delivered` 等）。Content-Typeは `application/json; charset=UTF-8`。2026-12-13のテスト配信2件では、1 requestのeventは1つだった（`event_name`・`event_message` とも1要素。複数を載せる場合があるかは未確認のため、配列として扱う）。送信元は1回の観測でCloudflareのnetwork（1つのIPv4 address）であり、範囲の公開資料はない。送信元が少数のaddressに集まる場合、`SPEC-140` §68 のsource IPごとのruleに当たりうる。2026-12-12に受信側のURLの誤りで `404` を返した実際の送信のDeliveredについて、ZeptoMailの画面に約10分おきの呼び出しが2回記録されており、再配信の可能性があるが未確認 | S-5 | §24.1、§27、§28.1、§28.2 |
+| `OPEN-MAIL-5` | 署名入力の範囲、bodyのContent-Type、Authentication Keyの文字列からkeyのbyte列への変換、Authentication Keyを変えた直後に届く配信の署名（M-6）。公開資料では、Webhookの認証は (a) Webhookごとに設定する任意のAuthorization header（名前と値を1組）と、(b) Agentに1つだけ設定するAuthentication Keyの2種類で、併用できる。§28は (b) の署名検証を前提とし、(a) は使わない。**確認済み（2026-12-13、S-0。画面からのテスト配信2件）:** (b) はAgentの「Webhook」の画面で利用者が値を入れる（自動では作られない）。画面には「暗号化」とあるが、bodyは平文のJSONのままで、署名が付く。header は `producer-signature: ts=<13桁のepoch milliseconds>;s=<Base64>;s-algorithm=HmacSHA256` で、`s` をdecodeすると32 byte。一致したのは「入力はraw bodyだけ」「keyは画面に入れた文字列のUTF-8 byte列」の組み合わせだけで、`ts` を入力に含めたもの、keyをBase64としてdecodeしたものは一致せず、bodyを1 byte変えると一致しなかった。`ts` は受信時刻の78〜302 ms前だった。(b) を設定すると `x-mac-algo` と `x-trans-secret` のheaderも付く（値は記録していない。§28）。最初のテスト配信に署名がなかったのは、(b) を保存する前だったためとみられる。bodyのContent-Typeは `OPEN-MAIL-4` のとおり。**未確認:** Authentication Keyを変えた直後の署名がどちらのkeyによるか（S-6）、実際の送信のeventの署名、keyの長さ・文字種の制限、`s` がpercent-encodeされる場合があるか、`x-trans-secret` の値の性質。再配信の条件・間隔・回数と送信元のIPの範囲は、公開資料に記載がない | S-0、S-5、S-6 | §28、`SPEC-140` §64、`SPEC-180` §29 |
 | `OPEN-MAIL-6` | Email Logs APIの認証（OAuthの取得方法とscope）、`client_reference` での一致条件、送信から記録が現れるまでの遅延、`status` の値の意味 | S-7 | §24.1、§28.3、§44、`SPEC-110` `API-ADM-REC-006`、`SPEC-150` §39、`SPEC-180` §31 |
 | `OPEN-MAIL-7` | bounce・complaintの実際の挙動、suppressionの自動登録。2026-12-09のS-1では、Outlook.com宛ての送信が201で受理された後、受信側がZeptoMail（JP）の送信IPをblock listで拒否し（`5.7.1`）、配送されなかった（ZeptoMailのlogでは「ポリシーのエラー」、理由 `ip-issues`）。同じS-1で、Gmail系と携帯会社のメールには届いた。ZeptoMailのlogはこの不達を「恒久的な不達」（hard bounce）に分類し、宛先は抑制リストに入らなかった。ZeptoMailには「自動メール抑制」の設定があり、2026-12-09の登録直後のアカウントでは無効であった（既定値とみられる）。入らなかったのはこの設定が無効だったためである。この設定は無効のままとすると決定した（§28.4 `EML-WHK-003`、2026-12-10）。Webhookのbounce eventのpayloadは未確認 | S-8、S-5 | §28.4 |
 | `OPEN-MAIL-8` | Agentの構成（Environment・用途ごとの数と名前）。2026-12-09時点では登録時の既定のAgentが1つだけあり、Environment・用途ごとのAgentは作られていない | 運営（M-4） | §24 `EML-RSD-003`、`SPEC-180` §31 |

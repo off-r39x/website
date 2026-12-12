@@ -522,7 +522,7 @@ role/profile lookup independent DB failure
 Webhook Test fixtureはraw bytes + signed headers + parsed expected envelopeを保持する。
 
 - Stripe fixture: test webhook secretで署名。
-- ZeptoMail fixture: test Authentication Keyで、raw bytesにHMAC-SHA256を掛けた `producer-signature`（`ts` / `s` / `s-algorithm`）で署名する。署名入力の細部は `SPEC-120` `OPEN-MAIL-5` で確定する。
+- ZeptoMail fixture: test Authentication Keyで、raw bytesにHMAC-SHA256を掛けた `producer-signature`（`ts` / `s` / `s-algorithm`）で署名する。MACの入力はraw bodyだけ（`ts` を含めない）、keyはtest Authentication Keyの文字列のUTF-8 byte列とする（`SPEC-120` §28。S-0で確認）。
 - raw bodyをJSON parseして再serializeした値では署名検証しない。
 - duplicate / reordered deliveryでは同じProvider event identifierを再利用する。
 - timestampはTest Clockへ連動させ、300秒toleranceの299秒 / 300秒 / 301秒境界をTestする。
