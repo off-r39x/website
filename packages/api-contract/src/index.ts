@@ -26,7 +26,6 @@ export {
   type OrderStatusResponse,
   orderCancelRequestSchema,
   orderCancelResponseSchema,
-  orderListItemSchema,
   orderListQuerySchema,
   orderListResponseSchema,
   orderOutcomeOf,
