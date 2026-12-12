@@ -47,6 +47,12 @@
 // (TC-TST-OBS-001-001) takes 33 templates and the mounted route list (TC-DEV-API-002-002) gains the three entries. The rig
 // gives the app its list cursor key. These expectations changed by the specification (a new Operation), not by the
 // implementation; every other recorded value is untouched.
+// Revised for PR-L1-2e-3 (API-ORD-002, SPEC-110 §30): POST /api/v1/self/orders/{order_ref}/cancel is registered only for an app
+// given an `orderCancellation` dependency (the Provider port and the store, plan D-2 (7), Q8-A), so the http_route list
+// (TC-TST-OBS-001-001) takes 34 templates, the mounted route lists of an app without the dependency are unchanged, and a case
+// for an app with it is added (TC-DEV-API-002-002: POST entries on that path only; their number is the implementation's, so
+// the case asserts that it is at least a guard, a body validator and a handler). These expectations changed by the
+// specification (a new Operation), not by the implementation; every other recorded value is untouched.
 // PR #151 review: SPEC-110 section 21, an unmatched path is 404 whatever the Origin; SPEC-140 section 29.2 applies to
 // state-changing requests only. So a POST to the webhook path (no Operation) with no Origin is 404 (TC-SEC-API-022-001),
 // not 403; a different Origin is still 403. This expectation changed by the specification, not by the implementation.
@@ -63,6 +69,7 @@ import {
 import { createAuthProxy } from "../../apps/api/src/api/auth-proxy.ts";
 import { AuthFailure } from "../../packages/auth/src/index.ts";
 import { createLogger } from "../../packages/observability/src/index.ts";
+import { syntheticOrderCancellation } from "../harness/api/order-cancel-rig.ts";
 import {
   createRecordingOwnerOrderStore,
   ORDER_REF,
@@ -97,6 +104,8 @@ interface RigOptions {
   readonly overrides?: Record<string, unknown>;
   /** PR-L1-2d: pass the `purchaseStart` dependency (the Entry purchase route is registered, plan D-7). */
   readonly purchaseStart?: boolean;
+  /** PR-L1-2e-3: pass the `orderCancellation` dependency (the order cancel route is registered, plan D-2 (7)). */
+  readonly orderCancellation?: boolean;
 }
 interface Rig {
   readonly app: ReturnType<typeof createApp>;
@@ -188,6 +197,8 @@ function rig(options: RigOptions = {}): Rig {
     ...{ listCursorKey: syntheticCursorKey(13, 1) },
     // PR-L1-2d: API-PUR-ENTRY-001 (recording doubles; no database). Spread, so that the file compiles before AppDependencies has it.
     ...(options.purchaseStart ? { purchaseStart: syntheticPurchaseStart() } : {}),
+    // PR-L1-2e-3: API-ORD-002 (a recording store and a scripted port; no database). Spread, so that the file compiles before AppDependencies has it.
+    ...(options.orderCancellation ? { orderCancellation: syntheticOrderCancellation() } : {}),
     sponsorImageOrigins: DEFAULT_SPONSOR_IMAGE_ORIGINS,
     ...(trs ? { rateLimit: trs.rateLimit } : {}),
     ...(options.authProxy ? { authProxy: proxy } : {}),
@@ -652,7 +663,7 @@ describe("TC-TST-OBS-001-001 completion log and http_route (TST-OBS-001, SPEC-16
     ["POST", "email-otp/send-verification-otp"],
     ["POST", "email-otp/verify-email"],
   ];
-  /** The 33 values http_route may take; anything else is logged as "/". */
+  /** The 34 values http_route may take; anything else is logged as "/". */
   const ALLOWED_ROUTES = [
     "/internal/health/live",
     "/internal/health/ready",
@@ -672,6 +683,7 @@ describe("TC-TST-OBS-001-001 completion log and http_route (TST-OBS-001, SPEC-16
     "/api/v1/self/purchases/cart",
     "/api/v1/self/orders",
     "/api/v1/self/orders/:order_ref",
+    "/api/v1/self/orders/:order_ref/cancel",
     "/auth/get-session",
     "/auth/token",
     "/auth/verify-email",
@@ -851,6 +863,23 @@ describe("TC-TST-OBS-001-001 completion log and http_route (TST-OBS-001, SPEC-16
         fullRig({ purchaseStart: true }),
       ),
       make(
+        "4g2 order cancel 200",
+        `${orderPath(ORDER_REF)}/cancel`,
+        {
+          method: "POST",
+          headers: withOrigin({
+            ...bearer,
+            "content-type": "application/json",
+            "idempotency-key": "synthetic-key-0000000001",
+          }),
+          body: "{}",
+        },
+        "POST",
+        "/api/v1/self/orders/:order_ref/cancel",
+        200,
+        fullRig({ orderCancellation: true }),
+      ),
+      make(
         "4h order detail 200",
         orderPath(ORDER_REF),
         { headers: bearer },
@@ -911,7 +940,7 @@ describe("TC-TST-OBS-001-001 completion log and http_route (TST-OBS-001, SPEC-16
       if (row.route !== "/") seenRoutes.add(row.route);
     }
     expect([...seenRoutes].sort()).toEqual([...ALLOWED_ROUTES].sort());
-    expect(ALLOWED_ROUTES).toHaveLength(33);
+    expect(ALLOWED_ROUTES).toHaveLength(34);
   });
 
   it("a route added after createApp is not in the registry and is logged as '/'", async () => {
@@ -1306,6 +1335,27 @@ describe("TC-DEV-API-002-002 route table and public surface of app.ts (DEV-API-0
     ).toEqual([]);
   });
 
+  it("the app with an orderCancellation dependency mounts POST /api/v1/self/orders/:order_ref/cancel (a guard, a body validator and a handler at least, POST only) and nothing else changes; the apps without it never have the path (PR-L1-2e-3)", () => {
+    const CANCEL = "/api/v1/self/orders/:order_ref/cancel";
+    const authRoutes = AUTH_PATHS.flatMap(([method, path]) => [
+      [method, path],
+      ["OPTIONS", path],
+    ]);
+    const withCancel = routesOf(fullRig({ orderCancellation: true }));
+    const onCancel = withCancel.filter(([, path]) => path === CANCEL);
+    expect(onCancel.length).toBeGreaterThanOrEqual(3);
+    for (const [method] of onCancel) expect(method).toBe("POST");
+    expect(withCancel.filter(([, path]) => path !== CANCEL)).toEqual([
+      ...MIDDLEWARE_AND_RPC,
+      ...authRoutes,
+      ...HEALTH,
+    ]);
+    expect(routesOf(minimalRig()).some(([, path]) => path === CANCEL)).toBe(false);
+    expect(routesOf(fullRig({ purchaseStart: true })).some(([, path]) => path === CANCEL)).toBe(
+      false,
+    );
+  });
+
   it("no staff, admin or webhook path, no public path but the eight public read paths and no self path other than principal, profile, the purchase eligibility, the order list and the order detail is mounted", () => {
     const publicReadPaths = [
       "/api/v1/public/event",
@@ -1333,6 +1383,7 @@ describe("TC-DEV-API-002-002 route table and public surface of app.ts (DEV-API-0
             "/api/v1/self/purchases/eligibility",
             "/api/v1/self/orders",
             "/api/v1/self/orders/:order_ref",
+            "/api/v1/self/orders/:order_ref/cancel",
           ]).toContain(path);
       }
     }

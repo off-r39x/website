@@ -155,9 +155,10 @@
         "TC-STACK-008-210",
         "TC-STACK-008-304",
         "TC-STACK-008-309",
-        "TC-SEC-API-029-201"
+        "TC-SEC-API-029-201",
+        "TC-SEC-API-029-202"
       ],
-      "notes": "implementation mapping only: Cache-Control no-store / Pragma on every static response except the canonical paths of content-hashed assets, and Referrer-Policy no-referrer on every static response including content-hashed assets (SEC-WEB-009, SPEC-140 22); verified locally by serve-web-dist and the UI mock E2E; not a Pages deployment check; S8 Mypage (UI mock): implementation mapping only; not API / DB / provider coverage; PR-L1-2e-1a API-ORD-003 owner Order detail (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): Cache-Control and Pragma of the Operation, whatever the status; PR-L1-2e-1b API-ORD-001 owner Order list (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): the list carries the same headers"
+      "notes": "implementation mapping only: Cache-Control no-store / Pragma on every static response except the canonical paths of content-hashed assets, and Referrer-Policy no-referrer on every static response including content-hashed assets (SEC-WEB-009, SPEC-140 22); verified locally by serve-web-dist and the UI mock E2E; not a Pages deployment check; S8 Mypage (UI mock): implementation mapping only; not API / DB / provider coverage; PR-L1-2e-1a API-ORD-003 owner Order detail (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): Cache-Control and Pragma of the Operation, whatever the status; PR-L1-2e-1b API-ORD-001 owner Order list (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): the list carries the same headers; PR-L1-2e-3 API-ORD-002 (G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; the Provider side is a test double, G8 and G9 not executed): Cache-Control no-store, private, max-age=0 and Pragma no-cache on every response of the Operation"
     },
     {
       "rule_id": "SEC-WEB-004",
@@ -4832,7 +4833,9 @@
         "apps/api/src/api/routes/self-orders.ts",
         "packages/api-contract/src/schemas/orders.ts",
         "apps/api/src/api/services/order-status.ts",
-        "apps/api/src/api/services/order-list.ts"
+        "apps/api/src/api/services/order-list.ts",
+        "apps/api/src/api/routes/self-order-cancel.ts",
+        "apps/api/src/api/services/order-cancel.ts"
       ],
       "test_case_ids": [
         "TC-API-005-204",
@@ -4855,9 +4858,10 @@
         "TC-SEC-API-029-201",
         "TC-API-008-001",
         "TC-API-003-204",
-        "TC-SEC-API-022-003"
+        "TC-SEC-API-022-003",
+        "TC-SEC-API-029-202"
       ],
-      "notes": "implementation mapping only: owner-scoped eligibility in the UI mock test double (no DB / idempotency write) and the browser side (shown to verified owners only, never persisted, re-read on session change); not API coverage (TC-API-005-001 not executed). PR-L1-2b-1: the DB read repository for API-PUR-ELG-001 (packages/db/src/transactions/purchase-eligibility.ts, one lock-free statement); not the route, the domain judgement or the response, and not live PG evidence by itself; PR-L1-2b-2 implementation mapping only: Cache-Control private, no-store on every response of API-PUR-ELG-001 and no write to the business DB (TC-API-005-208 real PG17 runs in CI, not executed locally); not the full SEC-API-029 evidence, G8 not executed; PR-L1-2e-1a API-ORD-003 owner Order detail (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): no internal ID, Stripe ID or address in the body; PR-L1-2e-1b API-ORD-001 owner Order list (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): an item has no receipt, entitlement, internal ID or other Profile data; PR-L1-2e-1b review (PR #151): a read that takes POST is not counted as a state-changing registration."
+      "notes": "implementation mapping only: owner-scoped eligibility in the UI mock test double (no DB / idempotency write) and the browser side (shown to verified owners only, never persisted, re-read on session change); not API coverage (TC-API-005-001 not executed). PR-L1-2b-1: the DB read repository for API-PUR-ELG-001 (packages/db/src/transactions/purchase-eligibility.ts, one lock-free statement); not the route, the domain judgement or the response, and not live PG evidence by itself; PR-L1-2b-2 implementation mapping only: Cache-Control private, no-store on every response of API-PUR-ELG-001 and no write to the business DB (TC-API-005-208 real PG17 runs in CI, not executed locally); not the full SEC-API-029 evidence, G8 not executed; PR-L1-2e-1a API-ORD-003 owner Order detail (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): no internal ID, Stripe ID or address in the body; PR-L1-2e-1b API-ORD-001 owner Order list (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): an item has no receipt, entitlement, internal ID or other Profile data; PR-L1-2e-1b review (PR #151): a read that takes POST is not counted as a state-changing registration.; PR-L1-2e-3 API-ORD-002 (G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; the Provider side is a test double, G8 and G9 not executed): no Session ID, Attempt reference, Case reference or Internal ID in a response"
     },
     {
       "rule_id": "SPEC-050-15.0",
@@ -5772,7 +5776,8 @@
         "packages/security/src/rate-limit/keys.ts",
         "apps/api/src/bootstrap/index.ts",
         "apps/api/src/api/middleware/capability.ts",
-        "apps/api/src/api/routes/self-orders.ts"
+        "apps/api/src/api/routes/self-orders.ts",
+        "apps/api/src/api/routes/self-order-cancel.ts"
       ],
       "test_case_ids": [
         "TC-RLM-004-102",
@@ -5809,9 +5814,11 @@
         "TC-API-004-305",
         "TC-API-004-307",
         "TC-API-004-309",
-        "TC-API-004-310"
+        "TC-API-004-310",
+        "TC-API-RLC-006-201",
+        "TC-API-003-203"
       ],
-      "notes": "Shared rate limit (UCR-140-003) implementation mapping; synthetic evidence only, Railway ingress/Redis external facts (SPEC-180 §17.2) are not asserted"
+      "notes": "Shared rate limit (UCR-140-003) implementation mapping; synthetic evidence only, Railway ingress/Redis external facts (SPEC-180 §17.2) are not asserted; PR-L1-2e-3 API-ORD-002 (G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; the Provider side is a test double, G8 and G9 not executed): Stage 3 on order_ref is evaluated after the owner-safe lookup; a 404 does not consume it"
     },
     {
       "rule_id": "SEC-ABU-030",
@@ -5886,7 +5893,8 @@
         "apps/api/src/api/rate-limit.ts",
         "apps/api/src/api/routes.ts",
         "apps/api/src/api/app.ts",
-        "apps/api/src/api/routes/self-orders.ts"
+        "apps/api/src/api/routes/self-orders.ts",
+        "apps/api/src/api/routes/self-order-cancel.ts"
       ],
       "test_case_ids": [
         "TC-RLM-004-259",
@@ -5906,9 +5914,11 @@
         "TC-API-004-304",
         "TC-API-004-305",
         "TC-API-004-307",
-        "TC-API-004-309"
+        "TC-API-004-309",
+        "TC-API-RLC-006-201",
+        "TC-API-003-203"
       ],
-      "notes": "Shared rate limit (UCR-140-003) implementation mapping; synthetic evidence only, Railway ingress/Redis external facts (SPEC-180 §17.2) are not asserted"
+      "notes": "Shared rate limit (UCR-140-003) implementation mapping; synthetic evidence only, Railway ingress/Redis external facts (SPEC-180 §17.2) are not asserted; PR-L1-2e-3 API-ORD-002 (G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; the Provider side is a test double, G8 and G9 not executed): Stage 3 on order_ref is evaluated after the owner-safe lookup; a 404 does not consume it"
     },
     {
       "rule_id": "INF-HLT-005",
@@ -6228,29 +6238,37 @@
       "code_paths": [
         "apps/api/src/api/routes/self-profile.ts",
         "apps/api/src/api/review-lifecycle.ts",
-        "apps/api/src/api/services/self-profile.ts"
+        "apps/api/src/api/services/self-profile.ts",
+        "apps/api/src/api/routes/self-order-cancel.ts"
       ],
       "test_case_ids": [
         "TC-OBS-REC-004-001",
         "TC-OBS-REC-005-002",
         "TC-OBS-REC-007-001",
-        "TC-OBS-REC-007-002"
+        "TC-OBS-REC-007-002",
+        "TC-OBS-REC-005-003",
+        "TC-REL-REC-018-003"
       ],
-      "notes": "implementation mapping only: PR-L2-1d; a convergence on an existing Case is DEDUPE and points at the existing Case Public Reference; it is never written as a new Case; synthetic evidence, G8 (production-like E2E) not executed"
+      "notes": "implementation mapping only: PR-L2-1d; a convergence on an existing Case is DEDUPE and points at the existing Case Public Reference; it is never written as a new Case; synthetic evidence, G8 (production-like E2E) not executed; PR-L1-2e-3 API-ORD-002 (G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; the Provider side is a test double, G8 and G9 not executed): one consistency_review.lifecycle.changed event per committed Case after the release transaction, with the Business Profile public_ref as the actor"
     },
     {
       "rule_id": "OBS-REC-005",
       "code_paths": [
         "apps/api/src/api/services/self-profile.ts",
-        "packages/db/src/transactions/profile.ts"
+        "packages/db/src/transactions/profile.ts",
+        "apps/api/src/api/review-lifecycle.ts",
+        "apps/api/src/api/routes/self-order-cancel.ts",
+        "apps/api/src/api/services/order-cancel.ts"
       ],
       "test_case_ids": [
         "TC-OBS-REC-005-001",
         "TC-OBS-REC-005-002",
         "TC-OBS-REC-007-001",
-        "TC-OBS-REC-004-001"
+        "TC-OBS-REC-004-001",
+        "TC-OBS-REC-005-003",
+        "TC-REL-REC-018-003"
       ],
-      "notes": "implementation mapping only: PR-L2-1d; the db result carries the epoch used; the service decides OPEN (opened, epoch 1), RECURRENCE (opened, epoch >= 2) or DEDUPE (existing); epoch and resolved are not logged; synthetic evidence, G8 (production-like E2E) not executed"
+      "notes": "implementation mapping only: PR-L2-1d; the db result carries the epoch used; the service decides OPEN (opened, epoch 1), RECURRENCE (opened, epoch >= 2) or DEDUPE (existing); epoch and resolved are not logged; synthetic evidence, G8 (production-like E2E) not executed; PR-L1-2e-3 API-ORD-002 (G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; the Provider side is a test double, G8 and G9 not executed): one consistency_review.lifecycle.changed event per committed Case after the release transaction, with the Business Profile public_ref as the actor"
     },
     {
       "rule_id": "OBS-REC-006",
@@ -6262,21 +6280,34 @@
       "rule_id": "OBS-REC-007",
       "code_paths": [
         "apps/api/src/api/routes/self-profile.ts",
-        "apps/api/src/api/review-lifecycle.ts"
+        "apps/api/src/api/review-lifecycle.ts",
+        "apps/api/src/api/routes/self-order-cancel.ts"
       ],
       "test_case_ids": [
         "TC-OBS-REC-007-001",
         "TC-OBS-REC-007-002",
         "TC-OBS-REC-004-001",
-        "TC-OBS-REC-005-002"
+        "TC-OBS-REC-005-002",
+        "TC-OBS-REC-005-003",
+        "TC-REL-REC-018-003"
       ],
-      "notes": "implementation mapping only: PR-L2-1d; the route writes the event once, after transaction() returned a committed review_required result and just before the 409; a failing logger keeps the 409; an unknown COMMIT result, a rollback and retry and a failed opening write none; synthetic evidence, G8 (production-like E2E) not executed"
+      "notes": "implementation mapping only: PR-L2-1d; the route writes the event once, after transaction() returned a committed review_required result and just before the 409; a failing logger keeps the 409; an unknown COMMIT result, a rollback and retry and a failed opening write none; synthetic evidence, G8 (production-like E2E) not executed; PR-L1-2e-3 API-ORD-002 (G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; the Provider side is a test double, G8 and G9 not executed): one consistency_review.lifecycle.changed event per committed Case after the release transaction, with the Business Profile public_ref as the actor"
     },
     {
       "rule_id": "OBS-REC-008",
-      "code_paths": ["apps/api/src/api/review-lifecycle.ts", "packages/observability/src/index.ts"],
-      "test_case_ids": ["TC-OBS-REC-005-001", "TC-OBS-REC-005-002", "TC-OBS-REC-007-001"],
-      "notes": "implementation mapping only: PR-L2-1d; the record lists its fields explicitly: actor is AUTHENTICATED_USER with the auth-subject fingerprint or an explicit null, business_cause_ref is an explicit null, and no Auth Subject, dedupe_key, epoch, Internal ID or details is an input; synthetic evidence, G8 (production-like E2E) not executed"
+      "code_paths": [
+        "apps/api/src/api/review-lifecycle.ts",
+        "packages/observability/src/index.ts",
+        "apps/api/src/api/routes/self-order-cancel.ts"
+      ],
+      "test_case_ids": [
+        "TC-OBS-REC-005-001",
+        "TC-OBS-REC-005-002",
+        "TC-OBS-REC-007-001",
+        "TC-OBS-REC-005-003",
+        "TC-REL-REC-018-003"
+      ],
+      "notes": "implementation mapping only: PR-L2-1d; the record lists its fields explicitly: actor is AUTHENTICATED_USER with the auth-subject fingerprint or an explicit null, business_cause_ref is an explicit null, and no Auth Subject, dedupe_key, epoch, Internal ID or details is an input; synthetic evidence, G8 (production-like E2E) not executed; PR-L1-2e-3 API-ORD-002 (G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; the Provider side is a test double, G8 and G9 not executed): one consistency_review.lifecycle.changed event per committed Case after the release transaction, with the Business Profile public_ref as the actor"
     },
     {
       "rule_id": "OBS-REC-009",
@@ -6537,7 +6568,9 @@
         "apps/api/src/api/services/purchase-start.ts",
         "apps/api/src/api/routes/self-orders.ts",
         "packages/db/src/transactions/order-release.ts",
-        "packages/db/src/transactions/owner-orders.ts"
+        "packages/db/src/transactions/owner-orders.ts",
+        "apps/api/src/api/routes/self-order-cancel.ts",
+        "apps/api/src/api/services/order-cancel.ts"
       ],
       "test_case_ids": [
         "TC-REL-DB-009-001",
@@ -6554,9 +6587,10 @@
         "TC-API-004-302",
         "TC-API-004-305",
         "TC-API-004-311",
-        "TC-REL-DB-009-007"
+        "TC-REL-DB-009-007",
+        "TC-REL-DB-009-008"
       ],
-      "notes": "Backend foundation; the self profile repository (API-AUTH-002 / API-AUTH-004) is the first business use: pool acquisition timeout, codeless and errno connection failures (EAI_AGAIN included) return unavailable, and the repository and the HTTP boundary share isDatabaseTemporaryFailure; PR-L1-2c Entry purchase start transaction (G3 DB, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): an unreachable database is unavailable, not rejected; since UCR-110-017 the shared predicate also covers a statement timeout (57014, REL-DB-010); PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): an unreachable database is unavailable; PR-L1-2e-1a API-ORD-003 owner Order detail (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): a failed Order read is a 503, never a 404 or a null-summary 200; PR-L1-2e-1b API-ORD-001 owner Order list (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): a failed list read is a 503, never an empty list"
+      "notes": "Backend foundation; the self profile repository (API-AUTH-002 / API-AUTH-004) is the first business use: pool acquisition timeout, codeless and errno connection failures (EAI_AGAIN included) return unavailable, and the repository and the HTTP boundary share isDatabaseTemporaryFailure; PR-L1-2c Entry purchase start transaction (G3 DB, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): an unreachable database is unavailable, not rejected; since UCR-110-017 the shared predicate also covers a statement timeout (57014, REL-DB-010); PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): an unreachable database is unavailable; PR-L1-2e-1a API-ORD-003 owner Order detail (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): a failed Order read is a 503, never a 404 or a null-summary 200; PR-L1-2e-1b API-ORD-001 owner Order list (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): a failed list read is a 503, never an empty list; PR-L1-2e-3 API-ORD-002 (G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; the Provider side is a test double, G8 and G9 not executed): a temporary database failure at any step is 503 DATABASE_TEMPORARY_FAILURE and never a business answer"
     },
     {
       "rule_id": "REL-DB-010",
@@ -6595,16 +6629,18 @@
       "rule_id": "API-IDM-011",
       "code_paths": [
         "apps/api/src/api/middleware/idempotency.ts",
-        "apps/api/src/api/routes/self-orders.ts"
+        "apps/api/src/api/routes/self-orders.ts",
+        "apps/api/src/api/routes/self-order-cancel.ts"
       ],
       "test_case_ids": [
         "TC-API-IDM-011-001",
         "TC-API-IDM-011-002",
         "TC-DEV-API-007-001",
         "TC-API-004-204",
-        "TC-API-004-305"
+        "TC-API-004-305",
+        "TC-API-IDM-011-003"
       ],
-      "notes": "implementation mapping only: PR-L1-2d: API-PUR-ENTRY-001 mounts requireTransportIdempotency on the ENTRY purchase start route (synthetic evidence only; real PG17 TC-API-004-206/207 run in CI, G8 and Provider Contract Smoke are not executed); replay record primitives exist in packages/db"
+      "notes": "implementation mapping only: PR-L1-2d: API-PUR-ENTRY-001 mounts requireTransportIdempotency on the ENTRY purchase start route (synthetic evidence only; real PG17 TC-API-004-206/207 run in CI, G8 and Provider Contract Smoke are not executed); replay record primitives exist in packages/db; PR-L1-2e-3 API-ORD-002 (G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; the Provider side is a test double, G8 and G9 not executed): the Idempotency-Key is checked after authentication, authorization and the owner-safe lookup"
     },
     {
       "rule_id": "DEV-API-007",
@@ -6954,7 +6990,8 @@
       "code_paths": [
         "packages/db/src/idempotency-records.ts",
         "packages/db/src/transactions/entry-purchase.ts",
-        "packages/db/src/transactions/order-release.ts"
+        "packages/db/src/transactions/order-release.ts",
+        "packages/db/src/transactions/order-cancellation.ts"
       ],
       "test_case_ids": [
         "TC-DB-IDM-002-001",
@@ -6966,9 +7003,10 @@
         "TC-CON-001-015",
         "TC-CON-001-016",
         "TC-CON-001-020",
-        "TC-DB-IDM-002-002"
+        "TC-DB-IDM-002-002",
+        "TC-API-IDM-009-002"
       ],
-      "notes": "implementation mapping only: claim primitive and its documented call position; each Operation PR places the call; PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): the claim is inserted after the Profile FOR UPDATE and before the Offering locks; PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): the idempotency record has three forms: null (SYSTEM, no record), CLAIM_IN_RELEASE (a PREPARED cancel claims in the release transaction, before any business row lock) and RECORDED_BEFORE_PROVIDER (an AWAITING_PAYMENT cancel whose record was committed before the Provider operation; the release transaction does not read, insert or update it)"
+      "notes": "implementation mapping only: claim primitive and its documented call position; each Operation PR places the call; PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): the claim is inserted after the Profile FOR UPDATE and before the Offering locks; PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): the idempotency record has three forms: null (SYSTEM, no record), CLAIM_IN_RELEASE (a PREPARED cancel claims in the release transaction, before any business row lock) and RECORDED_BEFORE_PROVIDER (an AWAITING_PAYMENT cancel whose record was committed before the Provider operation; the release transaction does not read, insert or update it); PR-L1-2e-3 API-ORD-002 (G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; the Provider side is a test double, G8 and G9 not executed): the step 2 minimal transaction writes the record only, locks no business row and commits before the Provider operation"
     },
     {
       "rule_id": "DB-IDM-003",
@@ -7031,7 +7069,9 @@
         "packages/db/src/transactions/idempotency.ts",
         "packages/db/src/transactions/entry-purchase.ts",
         "packages/db/src/transactions/order-release.ts",
-        "apps/api/src/api/services/purchase-start.ts"
+        "apps/api/src/api/services/purchase-start.ts",
+        "apps/api/src/api/services/order-cancel.ts",
+        "packages/db/src/transactions/order-cancellation.ts"
       ],
       "test_case_ids": [
         "TC-API-IDM-004-001",
@@ -7047,9 +7087,11 @@
         "TC-API-004-001",
         "TC-API-004-302",
         "TC-API-004-310",
-        "TC-DB-TXN-005-007"
+        "TC-DB-TXN-005-007",
+        "TC-API-IDM-006-005",
+        "TC-REL-DB-009-008"
       ],
-      "notes": "implementation mapping only: replay record primitives exist in packages/db; no business Operation mounts them yet; the minimal transaction is for an Operation that succeeds without a business update; PR-L1-2c Entry purchase start transaction (G3 DB, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): the record is written in the business transaction; a lost COMMIT acknowledgement is commit_unknown and the same key converges; PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): an already released Order is a NOOP success that leaves a record; a rejection rolls back to a savepoint and leaves none; the release no longer returns early on a matching record: it judges the current Order state (SPEC-110 section 30)"
+      "notes": "implementation mapping only: replay record primitives exist in packages/db; no business Operation mounts them yet; the minimal transaction is for an Operation that succeeds without a business update; PR-L1-2c Entry purchase start transaction (G3 DB, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): the record is written in the business transaction; a lost COMMIT acknowledgement is commit_unknown and the same key converges; PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): an already released Order is a NOOP success that leaves a record; a rejection rolls back to a savepoint and leaves none; the release no longer returns early on a matching record: it judges the current Order state (SPEC-110 section 30); PR-L1-2e-3 API-ORD-002 (G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; the Provider side is a test double, G8 and G9 not executed): the minimal transactions: the record before the Provider operation and the NOOP success of a CANCELED Order"
     },
     {
       "rule_id": "API-IDM-006",
@@ -7057,7 +7099,9 @@
         "packages/db/src/idempotency-records.ts",
         "packages/db/src/transactions/entry-purchase.ts",
         "apps/api/src/api/services/purchase-start.ts",
-        "packages/db/src/transactions/order-release.ts"
+        "packages/db/src/transactions/order-release.ts",
+        "packages/db/src/transactions/idempotency.ts",
+        "apps/api/src/api/services/order-cancel.ts"
       ],
       "test_case_ids": [
         "TC-API-IDM-006-001",
@@ -7076,9 +7120,12 @@
         "TC-API-004-001",
         "TC-API-004-302",
         "TC-API-004-310",
-        "TC-DB-TXN-005-007"
+        "TC-DB-TXN-005-007",
+        "TC-API-IDM-006-005",
+        "TC-API-IDM-006-006",
+        "TC-API-IDM-006-007"
       ],
-      "notes": "implementation mapping only: replay record primitives exist in packages/db; no business Operation mounts them yet; first, replay and reused decisions; PR-L1-2c Entry purchase start transaction (G3 DB, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): same key and content replay, same key with other content is reused; TC-CON-001-007: five concurrent requests with the same key and different content resolve to reused; PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): the same key and content no longer returns early as a replay: a matching record proceeds to the decision on the current Order state (a terminal state is already_released or state_conflict, not a replay answer); RECORDED_BEFORE_PROVIDER never touches the record; another content is reused"
+      "notes": "implementation mapping only: replay record primitives exist in packages/db; no business Operation mounts them yet; first, replay and reused decisions; PR-L1-2c Entry purchase start transaction (G3 DB, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): same key and content replay, same key with other content is reused; TC-CON-001-007: five concurrent requests with the same key and different content resolve to reused; PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): the same key and content no longer returns early as a replay: a matching record proceeds to the decision on the current Order state (a terminal state is already_released or state_conflict, not a replay answer); RECORDED_BEFORE_PROVIDER never touches the record; another content is reused; PR-L1-2e-3 API-ORD-002 (G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; the Provider side is a test double, G8 and G9 not executed): readTransportIdempotency reads the record without a lock before any state decision; another request digest is 409 IDEMPOTENCY_KEY_REUSED whatever the Order state; an expired record is none"
     },
     {
       "rule_id": "API-IDM-007",
@@ -7124,15 +7171,17 @@
       "code_paths": [
         "packages/db/src/idempotency-records.ts",
         "packages/db/src/transactions/order-release.ts",
-        "apps/api/src/api/services/purchase-start.ts"
+        "apps/api/src/api/services/purchase-start.ts",
+        "apps/api/src/api/services/order-cancel.ts"
       ],
       "test_case_ids": [
         "TC-API-IDM-009-001",
         "TC-API-IDM-006-004",
         "TC-CON-001-015",
-        "TC-API-004-001"
+        "TC-API-004-001",
+        "TC-API-IDM-009-002"
       ],
-      "notes": "implementation mapping only: replay record primitives exist in packages/db; no business Operation mounts them yet; concurrent requests serialised by the unique key; PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): concurrent claims converge without a 23505; a request that waited for the winner finds its record and judges the current Order state instead of returning early"
+      "notes": "implementation mapping only: replay record primitives exist in packages/db; no business Operation mounts them yet; concurrent requests serialised by the unique key; PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): concurrent claims converge without a 23505; a request that waited for the winner finds its record and judges the current Order state instead of returning early; PR-L1-2e-3 API-ORD-002 (G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; the Provider side is a test double, G8 and G9 not executed): the record of the same key is serialized by the step 2 minimal transaction: one request reaches the Provider port, the other is 409 IDEMPOTENCY_KEY_REUSED"
     },
     {
       "rule_id": "TST-IDM-001",
@@ -8560,9 +8609,18 @@
     },
     {
       "rule_id": "REL-PAY-008",
-      "code_paths": ["packages/db/src/transactions/order-release.ts"],
-      "test_case_ids": ["TC-PAY-FLR-002-201", "TC-PAY-FLR-004-201", "TC-PAY-FLR-008-201"],
-      "notes": "PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): an AWAITING_PAYMENT release needs the provider verdict for the latest Attempt"
+      "code_paths": [
+        "packages/db/src/transactions/order-release.ts",
+        "apps/api/src/api/services/order-cancel.ts"
+      ],
+      "test_case_ids": [
+        "TC-PAY-FLR-002-201",
+        "TC-PAY-FLR-004-201",
+        "TC-PAY-FLR-008-201",
+        "TC-PAY-FLR-002-202",
+        "TC-API-003-209"
+      ],
+      "notes": "PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): an AWAITING_PAYMENT release needs the provider verdict for the latest Attempt; PR-L1-2e-3 API-ORD-002 (G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; the Provider side is a test double, G8 and G9 not executed): the port contract: UNPAID_AND_CLOSED only when no successful Payment exists and the Session is closed"
     },
     {
       "rule_id": "PAY-REC-004",
@@ -8576,32 +8634,38 @@
         "packages/db/src/transactions/order-release.ts",
         "packages/db/src/transactions/owner-orders.ts",
         "apps/api/src/api/routes/self-orders.ts",
-        "apps/api/src/api/services/order-list.ts"
+        "apps/api/src/api/services/order-list.ts",
+        "apps/api/src/api/routes/self-order-cancel.ts",
+        "packages/db/src/transactions/order-cancellation.ts"
       ],
       "test_case_ids": [
         "TC-DB-SEC-001-201",
         "TC-API-003-201",
         "TC-API-003-205",
         "TC-API-003-202",
-        "TC-API-003-207"
+        "TC-API-003-207",
+        "TC-API-003-203"
       ],
-      "notes": "PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): another Profile's Order is not_found and nothing changes; PR-L1-2e-1a API-ORD-003 owner Order detail (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): owner-scoped Order read; PR-L1-2e-1b API-ORD-001 owner Order list (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): owner-scoped Order list"
+      "notes": "PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): another Profile's Order is not_found and nothing changes; PR-L1-2e-1a API-ORD-003 owner Order detail (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): owner-scoped Order read; PR-L1-2e-1b API-ORD-001 owner Order list (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): owner-scoped Order list; PR-L1-2e-3 API-ORD-002 (G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; the Provider side is a test double, G8 and G9 not executed): the Order is read for the verified Profile only; another Profile's Order and a missing one are the same 404"
     },
     {
       "rule_id": "AR-OWN-005",
       "code_paths": [
         "packages/db/src/transactions/order-release.ts",
         "packages/db/src/transactions/owner-orders.ts",
-        "apps/api/src/api/routes/self-orders.ts"
+        "apps/api/src/api/routes/self-orders.ts",
+        "apps/api/src/api/routes/self-order-cancel.ts",
+        "packages/db/src/transactions/order-cancellation.ts"
       ],
       "test_case_ids": [
         "TC-DB-SEC-001-201",
         "TC-API-003-201",
         "TC-PAY-BRW-002-201",
         "TC-API-003-202",
-        "TC-API-QRY-005-002"
+        "TC-API-QRY-005-002",
+        "TC-API-003-203"
       ],
-      "notes": "PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): an unowned Order is indistinguishable from a missing one; PR-L1-2e-1a API-ORD-003 owner Order detail (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): the read has no write path; PR-L1-2e-1b API-ORD-001 owner Order list (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): a cursor or reference is never an authorization basis"
+      "notes": "PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): an unowned Order is indistinguishable from a missing one; PR-L1-2e-1a API-ORD-003 owner Order detail (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): the read has no write path; PR-L1-2e-1b API-ORD-001 owner Order list (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): a cursor or reference is never an authorization basis; PR-L1-2e-3 API-ORD-002 (G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; the Provider side is a test double, G8 and G9 not executed): the Order is read for the verified Profile only; another Profile's Order and a missing one are the same 404"
     },
     {
       "rule_id": "BR-GDS-002",
@@ -8671,7 +8735,8 @@
       "rule_id": "REL-PAY-004",
       "code_paths": [
         "packages/providers/stripe/src/same-key-write.ts",
-        "packages/db/src/transactions/order-release.ts"
+        "packages/db/src/transactions/order-release.ts",
+        "apps/api/src/api/services/order-cancel.ts"
       ],
       "test_case_ids": [
         "TC-PAY-CHK-009-001",
@@ -8679,9 +8744,11 @@
         "TC-REL-TMO-003-001",
         "TC-REL-RTY-001-001",
         "TC-PAY-FLR-002-201",
-        "TC-CON-001-017"
+        "TC-CON-001-017",
+        "TC-PAY-FLR-002-202",
+        "TC-API-003-209"
       ],
-      "notes": "PR-L1-3a provider implementation mapping only; Attempt state, transaction B and live Provider contracts are not asserted; PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): no release while a successful payment cannot be excluded"
+      "notes": "PR-L1-3a provider implementation mapping only; Attempt state, transaction B and live Provider contracts are not asserted; PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): no release while a successful payment cannot be excluded; PR-L1-2e-3 API-ORD-002 (G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; the Provider side is a test double, G8 and G9 not executed): a PREPARED Order with an Attempt that is PENDING, UNKNOWN or SUCCEEDED is not cancelled (424)"
     },
     {
       "rule_id": "REL-GEN-008",
@@ -8747,9 +8814,12 @@
     },
     {
       "rule_id": "PAY-FLR-002",
-      "code_paths": ["packages/db/src/transactions/order-release.ts"],
-      "test_case_ids": ["TC-PAY-FLR-002-201"],
-      "notes": "PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): a release needs a payment check that is verified again against the Checkout Attempts after the locks"
+      "code_paths": [
+        "packages/db/src/transactions/order-release.ts",
+        "apps/api/src/api/services/order-cancel.ts"
+      ],
+      "test_case_ids": ["TC-PAY-FLR-002-201", "TC-PAY-FLR-002-202", "TC-API-003-209"],
+      "notes": "PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): a release needs a payment check that is verified again against the Checkout Attempts after the locks; PR-L1-2e-3 API-ORD-002 (G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; the Provider side is a test double, G8 and G9 not executed): an AWAITING_PAYMENT Order is released only when the Provider port answers UNPAID_AND_CLOSED; PAID, UNRESOLVED and a throw release nothing and do not make the Order REVIEW_REQUIRED"
     },
     {
       "rule_id": "PAY-FLR-003",
@@ -8913,9 +8983,12 @@
     },
     {
       "rule_id": "DB-TXN-003",
-      "code_paths": ["apps/api/src/api/services/purchase-start.ts"],
-      "test_case_ids": ["TC-API-004-001"],
-      "notes": "implementation mapping only: PR-L1-2d-2 cart purchase start (G3/G4 synthetic evidence; G8 not executed)"
+      "code_paths": [
+        "apps/api/src/api/services/purchase-start.ts",
+        "apps/api/src/api/services/order-cancel.ts"
+      ],
+      "test_case_ids": ["TC-API-004-001", "TC-PAY-FLR-002-202"],
+      "notes": "implementation mapping only: PR-L1-2d-2 cart purchase start (G3/G4 synthetic evidence; G8 not executed); PR-L1-2e-3 API-ORD-002 (G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; the Provider side is a test double, G8 and G9 not executed): the Provider port is called only between store calls, each of which has closed its own transaction"
     },
     {
       "rule_id": "DB-TXN-004",
@@ -8929,7 +9002,9 @@
         "packages/db/src/transactions/order-release.ts",
         "packages/db/src/consistency-review-cases.ts",
         "packages/application/src/review-case.ts",
-        "packages/db/migrations/0014_order_release_case_grants.sql"
+        "packages/db/migrations/0014_order_release_case_grants.sql",
+        "apps/api/src/api/services/order-cancel.ts",
+        "apps/api/src/api/routes/self-order-cancel.ts"
       ],
       "test_case_ids": [
         "TC-REVIEW-PORT-006",
@@ -8938,9 +9013,10 @@
         "TC-DB-TXN-002-003",
         "TC-REL-REC-018-001",
         "TC-REL-REC-018-002",
-        "TC-CON-001-021"
+        "TC-CON-001-021",
+        "TC-REL-REC-018-003"
       ],
-      "notes": "implementation mapping only: PR-L1-2e-2 releaseOrderResources() checks each counter against the HELD quantity after the locks and before any change; a shortage rolls back to the savepoint (the release writes no record; a record fixed before the Provider operation (RECORDED_BEFORE_PROVIDER) stays), opens the Case (UCR-150-006) and returns consistency_review_required; a 23514 after the check is a defect and throws. Privileges: PR-L1-2e-2a (0014)"
+      "notes": "implementation mapping only: PR-L1-2e-2 releaseOrderResources() checks each counter against the HELD quantity after the locks and before any change; a shortage rolls back to the savepoint (the release writes no record; a record fixed before the Provider operation (RECORDED_BEFORE_PROVIDER) stays), opens the Case (UCR-150-006) and returns consistency_review_required; a 23514 after the check is a defect and throws. Privileges: PR-L1-2e-2a (0014); PR-L1-2e-3 API-ORD-002 (G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; the Provider side is a test double, G8 and G9 not executed): consistency_review_required is 409 CONSISTENCY_REVIEW_REQUIRED with no details; the step 2 record of an AWAITING_PAYMENT Order stays"
     },
     {
       "rule_id": "REL-REC-019",
@@ -9017,61 +9093,73 @@
       "rule_id": "AR-OWN-002",
       "code_paths": [
         "packages/db/src/transactions/owner-orders.ts",
-        "apps/api/src/api/routes/self-orders.ts"
+        "apps/api/src/api/routes/self-orders.ts",
+        "apps/api/src/api/routes/self-order-cancel.ts",
+        "packages/db/src/transactions/order-cancellation.ts"
       ],
-      "test_case_ids": ["TC-API-003-201", "TC-API-QRY-005-002", "TC-API-003-202"],
-      "notes": "PR-L1-2e-1a API-ORD-003 owner Order detail (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): the owner condition is in the same statement as the Order read; PR-L1-2e-1b API-ORD-001 owner Order list (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): another Profile's cursor reads and changes nothing"
+      "test_case_ids": ["TC-API-003-201", "TC-API-QRY-005-002", "TC-API-003-202", "TC-API-003-203"],
+      "notes": "PR-L1-2e-1a API-ORD-003 owner Order detail (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): the owner condition is in the same statement as the Order read; PR-L1-2e-1b API-ORD-001 owner Order list (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): another Profile's cursor reads and changes nothing; PR-L1-2e-3 API-ORD-002 (G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; the Provider side is a test double, G8 and G9 not executed): the Order is read for the verified Profile only; another Profile's Order and a missing one are the same 404"
     },
     {
       "rule_id": "AR-OWN-003",
       "code_paths": [
         "packages/db/src/transactions/owner-orders.ts",
-        "apps/api/src/api/routes/self-orders.ts"
+        "apps/api/src/api/routes/self-orders.ts",
+        "apps/api/src/api/routes/self-order-cancel.ts",
+        "packages/db/src/transactions/order-cancellation.ts"
       ],
-      "test_case_ids": ["TC-API-003-201", "TC-API-QRY-005-002", "TC-API-003-202"],
-      "notes": "PR-L1-2e-1a API-ORD-003 owner Order detail (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): the owner condition is in the same statement as the Order read; PR-L1-2e-1b API-ORD-001 owner Order list (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): a Public Reference in a cursor is no authority"
+      "test_case_ids": ["TC-API-003-201", "TC-API-QRY-005-002", "TC-API-003-202", "TC-API-003-203"],
+      "notes": "PR-L1-2e-1a API-ORD-003 owner Order detail (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): the owner condition is in the same statement as the Order read; PR-L1-2e-1b API-ORD-001 owner Order list (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): a Public Reference in a cursor is no authority; PR-L1-2e-3 API-ORD-002 (G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; the Provider side is a test double, G8 and G9 not executed): the Order is read for the verified Profile only; another Profile's Order and a missing one are the same 404"
     },
     {
       "rule_id": "AR-OWN-004",
       "code_paths": [
         "packages/db/src/transactions/owner-orders.ts",
-        "apps/api/src/api/routes/self-orders.ts"
+        "apps/api/src/api/routes/self-orders.ts",
+        "apps/api/src/api/routes/self-order-cancel.ts",
+        "packages/db/src/transactions/order-cancellation.ts"
       ],
-      "test_case_ids": ["TC-API-003-201"],
-      "notes": "PR-L1-2e-1a API-ORD-003 owner Order detail (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): the owner condition is in the same statement as the Order read"
+      "test_case_ids": ["TC-API-003-201", "TC-API-003-203"],
+      "notes": "PR-L1-2e-1a API-ORD-003 owner Order detail (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): the owner condition is in the same statement as the Order read; PR-L1-2e-3 API-ORD-002 (G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; the Provider side is a test double, G8 and G9 not executed): the Order is read for the verified Profile only; another Profile's Order and a missing one are the same 404"
     },
     {
       "rule_id": "AR-OWN-007",
       "code_paths": [
         "packages/db/src/transactions/owner-orders.ts",
-        "apps/api/src/api/routes/self-orders.ts"
+        "apps/api/src/api/routes/self-orders.ts",
+        "apps/api/src/api/routes/self-order-cancel.ts",
+        "packages/db/src/transactions/order-cancellation.ts"
       ],
-      "test_case_ids": ["TC-API-003-201"],
-      "notes": "PR-L1-2e-1a API-ORD-003 owner Order detail (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): the owner condition is in the same statement as the Order read"
+      "test_case_ids": ["TC-API-003-201", "TC-API-003-203"],
+      "notes": "PR-L1-2e-1a API-ORD-003 owner Order detail (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): the owner condition is in the same statement as the Order read; PR-L1-2e-3 API-ORD-002 (G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; the Provider side is a test double, G8 and G9 not executed): the Order is read for the verified Profile only; another Profile's Order and a missing one are the same 404"
     },
     {
       "rule_id": "PAY-AZ-004",
       "code_paths": [
         "packages/db/src/transactions/owner-orders.ts",
-        "apps/api/src/api/routes/self-orders.ts"
+        "apps/api/src/api/routes/self-orders.ts",
+        "apps/api/src/api/routes/self-order-cancel.ts",
+        "packages/db/src/transactions/order-cancellation.ts"
       ],
-      "test_case_ids": ["TC-API-003-201"],
-      "notes": "PR-L1-2e-1a API-ORD-003 owner Order detail (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): the owner condition is in the same statement as the Order read"
+      "test_case_ids": ["TC-API-003-201", "TC-API-003-203"],
+      "notes": "PR-L1-2e-1a API-ORD-003 owner Order detail (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): the owner condition is in the same statement as the Order read; PR-L1-2e-3 API-ORD-002 (G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; the Provider side is a test double, G8 and G9 not executed): the Order is read for the verified Profile only; another Profile's Order and a missing one are the same 404"
     },
     {
       "rule_id": "PAY-AZ-005",
       "code_paths": [
         "packages/db/src/transactions/owner-orders.ts",
-        "apps/api/src/api/routes/self-orders.ts"
+        "apps/api/src/api/routes/self-orders.ts",
+        "apps/api/src/api/routes/self-order-cancel.ts",
+        "packages/db/src/transactions/order-cancellation.ts"
       ],
-      "test_case_ids": ["TC-API-003-201"],
-      "notes": "PR-L1-2e-1a API-ORD-003 owner Order detail (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): the owner condition is in the same statement as the Order read"
+      "test_case_ids": ["TC-API-003-201", "TC-API-003-203"],
+      "notes": "PR-L1-2e-1a API-ORD-003 owner Order detail (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): the owner condition is in the same statement as the Order read; PR-L1-2e-3 API-ORD-002 (G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; the Provider side is a test double, G8 and G9 not executed): the Order is read for the verified Profile only; another Profile's Order and a missing one are the same 404"
     },
     {
       "rule_id": "SEC-AUTH-013",
       "code_paths": ["apps/api/src/api/cache-control.ts"],
-      "test_case_ids": ["TC-SEC-API-029-201"],
-      "notes": "PR-L1-2e-1a API-ORD-003 owner Order detail (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): Cache-Control no-store, private, max-age=0 and Pragma no-cache on every response of the Operation; PR-L1-2e-1b API-ORD-001 owner Order list (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): the list carries the same headers"
+      "test_case_ids": ["TC-SEC-API-029-201", "TC-SEC-API-029-202"],
+      "notes": "PR-L1-2e-1a API-ORD-003 owner Order detail (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): Cache-Control no-store, private, max-age=0 and Pragma no-cache on every response of the Operation; PR-L1-2e-1b API-ORD-001 owner Order list (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): the list carries the same headers; PR-L1-2e-3 API-ORD-002 (G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; the Provider side is a test double, G8 and G9 not executed): Cache-Control no-store, private, max-age=0 and Pragma no-cache on every response of the Operation"
     },
     {
       "rule_id": "OBS-GEN-002",
@@ -9183,6 +9271,34 @@
       "code_paths": ["packages/db/src/readiness.ts"],
       "test_case_ids": ["TC-OBS-SEC-013-001", "TC-OBS-SEC-013-002"],
       "notes": "implementation mapping only: SPEC-160 v2.8.0 (UCR-160-001 / UCR-160-004) PR-B1: startup, readiness (OBS-SEC-013) and /auth/* refusals; Worker host (OBS-REC-010) and the required control_category / operation_id are PR-B2, Stripe is PR-C, the metric is a later PR (log only); synthetic evidence only"
+    },
+    {
+      "rule_id": "API-ORD-002",
+      "code_paths": [
+        "apps/api/src/api/routes/self-order-cancel.ts",
+        "apps/api/src/api/services/order-cancel.ts",
+        "packages/db/src/transactions/order-cancellation.ts",
+        "packages/application/src/order-cancellation.ts",
+        "packages/api-contract/src/self-order-cancel-rpc.ts",
+        "packages/api-contract/src/schemas/orders.ts",
+        "apps/api/src/api/routes.ts"
+      ],
+      "test_case_ids": [
+        "TC-PAY-FLR-002-202",
+        "TC-API-003-203",
+        "TC-API-IDM-006-005",
+        "TC-API-IDM-006-006",
+        "TC-REL-REC-018-003",
+        "TC-API-003-209",
+        "TC-API-IDM-011-003"
+      ],
+      "notes": "implementation mapping only: PR-L1-2e-3 API-ORD-002 (G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; the Provider side is a test double, G8 and G9 not executed): the owner's cancellation of an unpaid Order; the route is registered and mounted only when the app is given the Provider port and the store; the Stripe adapter is PR-L1-2e-4 and the bootstrap does not pass the dependency"
+    },
+    {
+      "rule_id": "REL-TMO-002",
+      "code_paths": ["apps/api/src/api/services/order-cancel.ts"],
+      "test_case_ids": ["TC-PAY-FLR-002-202"],
+      "notes": "implementation mapping only: PR-L1-2e-3 API-ORD-002 (G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; the Provider side is a test double, G8 and G9 not executed): no DB transaction of the API runtime is open while the Provider port is called, and the step 2 record is committed before it"
     }
   ]
 }

@@ -115,3 +115,116 @@ describe("TC-API-004-205 releaseRouteRegistry (plan D-7)", () => {
     }
   });
 });
+
+// PR-L1-2e-3 C1 (TC-API-004-205, the order cancel part): releaseRouteRegistry({ entryPurchase, cartPurchase, orderCancel })
+// adds API-ORD-002 (POST /api/v1/self/orders/:order_ref/cancel, class purchase_checkout, Stage 3 resource reference order_ref,
+// SPEC-110 §30, §56.1, API-RLC-001 / 006, DEV-RLM-005) only when the option is true; the app passes it from the one
+// `orderCancellation` dependency (plan D-2 (7), Q8-A). Without the option the registries are exactly what the cases above
+// recorded (the same arrays). `orderCancel` is not in the option type before PR-L1-2e-3 C4, so the calls go through a cast
+// and every case that passes it fails until then.
+type RegistryOptions = Parameters<typeof releaseRouteRegistry>[0];
+const withCancel = (
+  options: { entryPurchase: boolean; cartPurchase?: boolean },
+  orderCancel = true,
+) => releaseRouteRegistry({ ...options, orderCancel } as unknown as RegistryOptions);
+const CANCEL_PATH = "/api/v1/self/orders/:order_ref/cancel";
+const CANCEL_CONCRETE = "/api/v1/self/orders/00000000-0000-4000-8000-000000000abc/cancel";
+const CANCEL_ROUTE = {
+  method: "POST",
+  path: CANCEL_PATH,
+  operationId: "API-ORD-002",
+  rateLimitClass: "purchase_checkout",
+  resourceReferences: ["order_ref"],
+};
+
+describe("TC-API-004-205 releaseRouteRegistry with the order cancel (PR-L1-2e-3, plan D-2 (7))", () => {
+  it("TC-API-004-205 with the order cancel alone the registry is ROUTES plus exactly one route: POST /api/v1/self/orders/:order_ref/cancel, purchase_checkout, resource reference order_ref (frozen, passes assertRouteRegistry)", () => {
+    const registry = withCancel({ entryPurchase: false });
+    expect(registry).toHaveLength(ROUTES.length + 1);
+    expect(registry.filter((route) => !ROUTES.includes(route))).toEqual([CANCEL_ROUTE]);
+    for (const route of ROUTES) expect(registry).toContain(route);
+    expect(Object.isFrozen(registry)).toBe(true);
+    expect(() => assertRouteRegistry(registry)).not.toThrow();
+  });
+
+  it("TC-API-004-205 the option is independent of the purchase options and adds one route to each: every combination has the order cancel route once and passes assertRouteRegistry", () => {
+    for (const entryPurchase of [false, true])
+      for (const cartPurchase of [false, true]) {
+        const label = `${entryPurchase}/${cartPurchase}`;
+        const base = releaseRouteRegistry({ entryPurchase, cartPurchase });
+        const registry = withCancel({ entryPurchase, cartPurchase });
+        expect(registry, label).toHaveLength(base.length + 1);
+        for (const route of base) expect(registry, label).toContain(route);
+        expect(
+          registry.filter((route) => route.operationId === "API-ORD-002"),
+          label,
+        ).toEqual([CANCEL_ROUTE]);
+        expect(() => assertRouteRegistry(registry), label).not.toThrow();
+      }
+  });
+
+  it("TC-API-004-205 without the option (omitted or false) the registry is the same array as before: ROUTES itself for { entryPurchase: false }, and no API-ORD-002 in any of them", () => {
+    expect(withCancel({ entryPurchase: false }, false)).toBe(ROUTES);
+    expect(withCancel({ entryPurchase: true }, false)).toBe(
+      releaseRouteRegistry({ entryPurchase: true }),
+    );
+    expect(withCancel({ entryPurchase: true, cartPurchase: true }, false)).toBe(
+      releaseRouteRegistry({ entryPurchase: true, cartPurchase: true }),
+    );
+    for (const registry of [
+      ROUTES,
+      releaseRouteRegistry({ entryPurchase: true, cartPurchase: true }),
+    ])
+      expect(registry.map((route) => route.operationId)).not.toContain("API-ORD-002");
+  });
+
+  it("TC-API-004-205 the classifier of the registry with the order cancel gives the path purchase_checkout and API-ORD-002 (only POST); the base classifier and the one without the option do not know it", () => {
+    const classify = createRouteClassifier(withCancel({ entryPurchase: false }));
+    expect(classify("POST", CANCEL_CONCRETE)).toEqual({
+      classId: "purchase_checkout",
+      operationId: "API-ORD-002",
+    });
+    expect(classify("GET", CANCEL_CONCRETE)).toBeUndefined();
+    expect(classify("PUT", CANCEL_CONCRETE)).toBeUndefined();
+    // The detail path keeps its own Operation.
+    expect(classify("GET", CANCEL_CONCRETE.replace("/cancel", ""))?.operationId).toBe(
+      "API-ORD-003",
+    );
+    expect(classifyRequest("POST", CANCEL_CONCRETE)).toBeUndefined();
+    expect(
+      createRouteClassifier(releaseRouteRegistry({ entryPurchase: true }))("POST", CANCEL_CONCRETE),
+    ).toBeUndefined();
+  });
+
+  it("TC-API-004-205 a mounted cancel route is classified only by a registry that holds it, so the startup check refuses it under the base one (DEV-RLM-005)", () => {
+    const mounted = [{ method: "POST", path: CANCEL_PATH }];
+    expect(() =>
+      assertMountedRoutesClassified(
+        mounted,
+        createRouteClassifier(withCancel({ entryPurchase: false })),
+      ),
+    ).not.toThrow();
+    expect(() => assertMountedRoutesClassified(mounted)).toThrow();
+    expect(() =>
+      assertMountedRoutesClassified(
+        mounted,
+        createRouteClassifier(releaseRouteRegistry({ entryPurchase: true })),
+      ),
+    ).toThrow();
+  });
+
+  it("TC-API-004-205 the cancel path is a bounded log template (SPEC-160 http_route) added with the route, and the purchase paths and every base route stay", () => {
+    expect(LOGGED_ROUTE_TEMPLATES.has(CANCEL_PATH)).toBe(true);
+    expect(LOGGED_ROUTE_TEMPLATES.has(ENTRY_PATH)).toBe(true);
+    for (const route of ROUTES) expect(LOGGED_ROUTE_TEMPLATES.has(route.path)).toBe(true);
+    expect(LOGGED_ROUTE_TEMPLATES.has("/api/v1/self/orders/:order_ref/refund")).toBe(false);
+  });
+
+  it("TC-API-004-205 the order cancel option does not change which sale kinds are mounted (UCR-110-004): ENTRY and GOODS follow the purchase routes only", () => {
+    expect(isPurchaseMounted(withCancel({ entryPurchase: false }), "ENTRY")).toBe(false);
+    expect(isPurchaseMounted(withCancel({ entryPurchase: false }), "GOODS")).toBe(false);
+    expect(isPurchaseMounted(withCancel({ entryPurchase: true }), "ENTRY")).toBe(true);
+    expect(isPurchaseMounted(withCancel({ entryPurchase: true }), "GOODS")).toBe(false);
+    expect(isPurchaseMounted(withCancel({ entryPurchase: false }), "KARAOKE")).toBe(false);
+  });
+});
