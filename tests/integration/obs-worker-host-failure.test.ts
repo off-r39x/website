@@ -15,7 +15,14 @@
 // Written before the implementation: the hosts take `failure()` and not `report(...)`, so a host failure calls an
 // undefined function (an intended failure; this file does not type-check until `report` exists).
 import { spawn } from "node:child_process";
-import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import {
+  type ClientRequest,
+  createServer,
+  type IncomingMessage,
+  request,
+  type Server,
+  type ServerResponse,
+} from "node:http";
 import type { AddressInfo } from "node:net";
 import { fileURLToPath } from "node:url";
 import { TIMEOUTS } from "@off-r39x/reliability";
@@ -49,6 +56,36 @@ async function listening(host: { server: Server }): Promise<number> {
     await new Promise<void>((resolve) => host.server.once("listening", resolve));
   return (host.server.address() as AddressInfo).port;
 }
+/**
+ * A readiness request on a real connection (no fetch: its timers are not faked). The returned promise settles when the
+ * host has received the request and is waiting on the readiness check.
+ */
+function inFlightReadiness(port: number, arrived: Promise<void>): Promise<ClientRequest> {
+  const client = request({ host: "127.0.0.1", port, path: "/internal/health/ready", agent: false });
+  // The connection is cut on purpose (by the test or by the deadline); the client error is expected.
+  client.on("error", () => {});
+  client.end();
+  return arrived.then(() => client);
+}
+/** A readiness check that announces each call and stays pending until released (never, if not released). */
+function gatedReadiness() {
+  let arrive: () => void = () => {};
+  const arrived = new Promise<void>((resolve) => {
+    arrive = resolve;
+  });
+  const pending: Array<(ready: boolean) => void> = [];
+  return {
+    arrived,
+    checkReadiness: () => {
+      arrive();
+      return new Promise<boolean>((resolve) => pending.push(resolve));
+    },
+    release: () => {
+      for (const resolve of pending.splice(0)) resolve(true);
+    },
+  };
+}
+const turn = () => new Promise<void>((resolve) => setImmediate(resolve));
 /** A report double: the failures the host reports, in order. */
 function reports() {
   const calls: Report[] = [];
@@ -189,6 +226,34 @@ describe.each(HOSTS)(
       expectOnlyFixedReports(calls);
     });
 
+    it("TC-OBS-REC-010-003 (c) a connection that is cut before the response is finished is HEALTH_SERVER_FAILED once, and the host keeps serving", async () => {
+      const { calls, report } = reports();
+      const gate = gatedReadiness();
+      const host = startWorkerHost({
+        worker: quietWorker(),
+        port: 0,
+        checkReadiness: gate.checkReadiness,
+        close: async () => {},
+        report,
+      });
+      const port = await listening(host);
+      try {
+        // A real connection cut while the host waits on the readiness check: the response closes before it is
+        // finished, so the health endpoint server failed to respond (OBS-REC-010 table).
+        const client = await inFlightReadiness(port, gate.arrived);
+        client.destroy();
+        await vi.waitFor(() => expect(calls).toEqual([{ kind: "HEALTH_SERVER_FAILED" }]));
+        // The check then completes and the host writes to the closed response: nothing more is reported.
+        gate.release();
+        await turn();
+        expect((await fetch(`http://127.0.0.1:${port}/internal/health/live`)).status).toBe(200);
+        expect(calls).toEqual([{ kind: "HEALTH_SERVER_FAILED" }]);
+      } finally {
+        await host.stop();
+      }
+      expectOnlyFixedReports(calls);
+    });
+
     it("TC-OBS-REC-010-003 (c) a port that is in use is HEALTH_SERVER_FAILED and then SHUTDOWN_FAILED, exactly these two, the stop rejects, and the deadline stays armed", async () => {
       const spy = armDeadlineSpies();
       const occupied = createServer();
@@ -293,6 +358,44 @@ describe.each(HOSTS)(
       expect(spy).toHaveBeenCalledTimes(1);
       expect(spy).toHaveBeenCalledWith(1);
       expect(calls.filter((call) => call.kind === "SHUTDOWN_FAILED")).toHaveLength(1);
+      expectOnlyFixedReports(calls);
+    });
+
+    it("TC-OBS-REC-010-003 (d) a worker stop that rejects while a health response is in flight is SHUTDOWN_FAILED at once, and the server close that outlives the deadline is SHUTDOWN_TIMEOUT", async () => {
+      const spy = armDeadlineSpies();
+      const { calls, report } = reports();
+      const gate = gatedReadiness();
+      const host = startWorkerHost({
+        worker: quietWorker({
+          stop: async () => {
+            throw new Error("Synthetic worker stop failure");
+          },
+        }),
+        port: 0,
+        // Never released: one health response stays in flight, so the server close cannot finish.
+        checkReadiness: gate.checkReadiness,
+        close: async () => {},
+        report,
+      });
+      const port = await listening(host);
+      await inFlightReadiness(port, gate.arrived);
+      void host.stop().catch(() => {});
+      await turn();
+      await turn();
+      expect(calls).toEqual([{ kind: "SHUTDOWN_FAILED" }]);
+      // The worker stop failed, but the server close is still running: the shutdown has not finished when the
+      // deadline fires, so that is an overrun (OBS-REC-010 3).
+      vi.advanceTimersByTime(TIMEOUTS.reconciliationItemMs);
+      expect(calls.map((call) => call.kind)).toEqual(["SHUTDOWN_FAILED", "SHUTDOWN_TIMEOUT"]);
+      // The deadline cuts the in-flight connection itself: that is not a health server failure.
+      await turn();
+      await turn();
+      expect(calls.map((call) => call.kind)).toEqual(["SHUTDOWN_FAILED", "SHUTDOWN_TIMEOUT"]);
+      expect(process.exitCode).toBe(1);
+      expect(spy).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(TIMEOUTS.poolAcquireMs);
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(spy).toHaveBeenCalledWith(1);
       expectOnlyFixedReports(calls);
     });
 
