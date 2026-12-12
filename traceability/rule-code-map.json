@@ -9303,7 +9303,7 @@
     {
       "rule_id": "PAY-WHK-008",
       "code_paths": ["apps/api/src/api/webhooks/stripe.ts"],
-      "test_case_ids": ["TC-PAY-WHK-008-001"],
+      "test_case_ids": ["TC-PAY-WHK-008-001", "TC-PAY-WHK-008-002"],
       "notes": "implementation mapping only: PR-L1-4a intake boundary only; route not mounted; dispatch, confirmation and the section 32.2 mapping are PR-L1-4b/4c; a RECEIVED / REVIEW_REQUIRED duplicate fails closed (UCR proposal W-4 pending); synthetic evidence only"
     },
     {
