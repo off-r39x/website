@@ -185,11 +185,9 @@ export async function cancelOwnOrder(
 ): Promise<CancelOrderResult> {
   const { claim, profileRef, orderRef, context: order } = input;
   const { store, closer } = deps;
-  // Section 30 names no Karaoke purchase here, and an AWAITING_PAYMENT Order with no active Binding has no Session to
-  // ask the Provider about: nothing is read or written for either (SPEC-070 section 6; plan O-24, Q-C).
+  // Section 30 names no Karaoke purchase here: nothing is read or written for it (plan O-24).
   if (order.purpose === "KARAOKE_PURCHASE") return { kind: "internal" };
   const binding = order.activeBinding;
-  if (order.state === "AWAITING_PAYMENT" && binding === null) return { kind: "internal" };
 
   // Step 1: the record of the key, before any state decision and without a lock.
   const existing = await store.readTransportRecord(claim);
@@ -220,6 +218,7 @@ export async function cancelOwnOrder(
       });
     }
     case "AWAITING_PAYMENT": {
+      // No active Binding: there is no Session to ask the Provider about, so nothing is written (SPEC-070 section 6; plan Q-C).
       if (binding === null) return { kind: "internal" };
       // Step 2: the record is committed before the Provider operation, in its own minimal transaction.
       const stopped = await recordResult(deps, claim, orderRef);
