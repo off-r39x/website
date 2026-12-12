@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-170
 title: Test Specification
-version: 2.15.0
+version: 2.16.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -2125,6 +2125,7 @@ SPEC-170に準拠したTest implementationは、少なくとも次をすべて�
 - `UCR-110-019`〜`020`: `INCORPORATED`（`SPEC-110` §30 `API-ORD-002`、§18.1 `API-IDM-004`、§31 `API-ORD-001`・`API-ORD-003`、`SPEC-100` §43.1 `DB-IDM-002`・§48。Provider操作の前の記録による `409 IDEMPOTENCY_KEY_REUSED` と同時要求の直列化を含め、Test Case IDは実装のWork Planが §5 に従って割り当てる）
 - `UCR-070-001`〜`002`: `INCORPORATED`（`SPEC-070` §11・`PAY-CHK-007`・`PAY-CHK-010`、`SPEC-110` §29 手順9、`SPEC-090` §12.3、`SPEC-100` §32、本書 §32・§38のTest。Test Case IDは実装のWork Planが §5 に従って割り当てる）
 - `UCR-150-007`: `INCORPORATED`（`SPEC-150` `REL-PAY-013`・§21.1・§21.2・§42、`SPEC-110` §29 手順4、`SPEC-100` §48、本書 §32・§50・§51・§62のTest）
+- `UCR-110-021`: `INCORPORATED`（`SPEC-110` §21・§32・§32.2・§50。Test Case IDは実装のWork Planが §5 に従って割り当てる）
 - `UCR-150-006`: `INCORPORATED`（`SPEC-150` `REL-REC-018〜019`・§43、`SPEC-110` §30・§48.3.8、`SPEC-100` §19・§40・§43・§48、本書 `TC-API-004-003` のTest）
 - `UCR-140-002`: `INCORPORATED`（`SPEC-110` §21の405 / 415、`SPEC-140` `SEC-API-022`、§26のTest）
 - `UCR-140-003`: `INCORPORATED`（`SPEC-140` Part XIII / `SEC-API-030`、`SPEC-110` §21 / §24.1 / §56.1、`SPEC-150` §58.1、`SPEC-160` §24.1 / §42 / `OBS-ALT-041〜042`、`SPEC-180` §17.1〜§17.2 / §28.1〜§28.2、§47.1のTest）
