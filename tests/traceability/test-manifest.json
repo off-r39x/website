@@ -44142,17 +44142,50 @@
         "API-WHK-001"
       ],
       "db_constraint_names": [],
-      "preconditions": "The Stripe Webhook intake (apps/api/src/api/webhooks/stripe.ts, route not registered) mounted on a throwaway Hono app with the production request-context middleware and the Operation API-WHK-001 set as the route registry will; the real verifier over raw bytes with real signatures; a fake Receipt repository that records its input; a dispatch spy that answers 202; no database; synthetic Events only; also run on real PG17 in db/l1-4a-stripe-webhook-intake-db.test.ts. Until the specification PR for UCR proposal W-4 is merged (AGENTS.md section 7) the duplicate of a RECEIVED or REVIEW_REQUIRED Receipt is not specified, so the intake must fail closed; this case is replaced by the decided values and TC-PAY-IDM-003-001 is added after that PR",
+      "preconditions": "The Stripe Webhook intake (apps/api/src/api/webhooks/stripe.ts, route not registered) mounted on a throwaway Hono app with the production request-context middleware and the Operation API-WHK-001 set as the route registry will; the real verifier over raw bytes with real signatures; a fake Receipt repository that records its input; a dispatch spy that answers 202; no database; synthetic Events only; also run on real PG17 in db/l1-4a-stripe-webhook-intake-db.test.ts. Until the specification PR for UCR proposal W-4 is merged (AGENTS.md section 7) the duplicate of a RECEIVED Receipt is not specified, so the intake must fail closed; this case is replaced by the decided values and TC-PAY-IDM-003-001 is added after that PR",
       "fixture_ids": [],
       "clock_instant": "2030-01-01T00:00:00Z (Test Clock: only Date is faked; the signature timestamp is the Test Clock instant)",
       "concurrency_seed": null,
       "fault_points": [],
       "expected_http": 500,
       "expected_domain_postconditions": [
-        "A second delivery of an Event whose Receipt is RECEIVED or REVIEW_REQUIRED is 500 INTERNAL_ERROR (retryable false, details null, nothing of the Event in the answer) and the dispatch is called 0 times"
+        "A second delivery of an Event whose Receipt is RECEIVED is 500 INTERNAL_ERROR (retryable false, details null, nothing of the Event in the answer) and the dispatch is called 0 times"
       ],
       "expected_db_postconditions": [
         "(db suite) The row is unchanged and no second row exists"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-PAY-WHK-008-003",
+      "level": "API",
+      "suite": "api",
+      "upstream_rule_ids": [
+        "PAY-WHK-008",
+        "API-WHK-001",
+        "SPEC-110-32.2"
+      ],
+      "system_invariant_ids": [
+        "INV-010-10"
+      ],
+      "api_operation_ids": [
+        "API-WHK-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "The Stripe Webhook intake (apps/api/src/api/webhooks/stripe.ts, route not registered) mounted on a throwaway Hono app with the production request-context middleware and the Operation API-WHK-001 set as the route registry will; the real verifier over raw bytes with real signatures; a fake Receipt repository that records its input; a dispatch spy that answers 202; no database; synthetic Events only; also run on real PG17 in db/l1-4a-stripe-webhook-intake-db.test.ts. SPEC-110 section 32.2 already decides a REVIEW_REQUIRED Receipt (200; a resend of the same Event alone is not expected to resolve it), so this case does not wait for UCR proposal W-4 (review of PR #157)",
+      "fixture_ids": [],
+      "clock_instant": "2030-01-01T00:00:00Z (Test Clock: only Date is faked; the signature timestamp is the Test Clock instant)",
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": 200,
+      "expected_domain_postconditions": [
+        "A second delivery of an Event whose Receipt is REVIEW_REQUIRED is 200 with the shared success envelope and an empty data object, the dispatch is called 0 times, and the state stays REVIEW_REQUIRED; the same Event ID with another body is answered the same way"
+      ],
+      "expected_db_postconditions": [
+        "(db suite) The row is unchanged (the digest and the snapshot are not overwritten) and no second row exists"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [],

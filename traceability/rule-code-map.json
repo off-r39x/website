@@ -9241,13 +9241,13 @@
         "packages/providers/stripe/src/index.ts"
       ],
       "test_case_ids": ["TC-SEC-PAY-005-001", "TC-FOUNDATION-RUNTIME-010"],
-      "notes": "implementation mapping only: PR-L1-4a intake boundary only; route not mounted; dispatch, confirmation and the section 32.2 mapping are PR-L1-4b/4c; a RECEIVED / REVIEW_REQUIRED duplicate fails closed (UCR proposal W-4 pending); synthetic evidence only"
+      "notes": "implementation mapping only: PR-L1-4a intake boundary only; route not mounted; dispatch, confirmation and the section 32.2 mapping are PR-L1-4b/4c; a RECEIVED duplicate fails closed (UCR proposal W-4 pending) and a REVIEW_REQUIRED duplicate is 200 without dispatch (SPEC-110 section 32.2); synthetic evidence only"
     },
     {
       "rule_id": "SEC-PAY-006",
       "code_paths": ["packages/providers/stripe/src/index.ts"],
       "test_case_ids": ["TC-SEC-KEY-007-001"],
-      "notes": "implementation mapping only: PR-L1-4a intake boundary only; route not mounted; dispatch, confirmation and the section 32.2 mapping are PR-L1-4b/4c; a RECEIVED / REVIEW_REQUIRED duplicate fails closed (UCR proposal W-4 pending); synthetic evidence only"
+      "notes": "implementation mapping only: PR-L1-4a intake boundary only; route not mounted; dispatch, confirmation and the section 32.2 mapping are PR-L1-4b/4c; a RECEIVED duplicate fails closed (UCR proposal W-4 pending) and a REVIEW_REQUIRED duplicate is 200 without dispatch (SPEC-110 section 32.2); synthetic evidence only"
     },
     {
       "rule_id": "SEC-PAY-007",
@@ -9257,7 +9257,7 @@
         "packages/providers/stripe/src/index.ts"
       ],
       "test_case_ids": ["TC-SEC-PAY-007-001", "TC-SEC-PAY-007-002", "TC-SEC-PAY-007-003"],
-      "notes": "implementation mapping only: PR-L1-4a intake boundary only; route not mounted; dispatch, confirmation and the section 32.2 mapping are PR-L1-4b/4c; a RECEIVED / REVIEW_REQUIRED duplicate fails closed (UCR proposal W-4 pending); synthetic evidence only"
+      "notes": "implementation mapping only: PR-L1-4a intake boundary only; route not mounted; dispatch, confirmation and the section 32.2 mapping are PR-L1-4b/4c; a RECEIVED duplicate fails closed (UCR proposal W-4 pending) and a REVIEW_REQUIRED duplicate is 200 without dispatch (SPEC-110 section 32.2); synthetic evidence only"
     },
     {
       "rule_id": "REL-WHK-001",
@@ -9267,7 +9267,7 @@
         "packages/providers/stripe/src/index.ts"
       ],
       "test_case_ids": ["TC-SEC-PAY-007-001", "TC-SEC-PAY-007-002"],
-      "notes": "implementation mapping only: PR-L1-4a intake boundary only; route not mounted; dispatch, confirmation and the section 32.2 mapping are PR-L1-4b/4c; a RECEIVED / REVIEW_REQUIRED duplicate fails closed (UCR proposal W-4 pending); synthetic evidence only"
+      "notes": "implementation mapping only: PR-L1-4a intake boundary only; route not mounted; dispatch, confirmation and the section 32.2 mapping are PR-L1-4b/4c; a RECEIVED duplicate fails closed (UCR proposal W-4 pending) and a REVIEW_REQUIRED duplicate is 200 without dispatch (SPEC-110 section 32.2); synthetic evidence only"
     },
     {
       "rule_id": "SEC-PAY-012",
@@ -9276,7 +9276,7 @@
         "apps/api/src/api/webhooks/stripe.ts"
       ],
       "test_case_ids": ["TC-SEC-PAY-012-001"],
-      "notes": "implementation mapping only: PR-L1-4a intake boundary only; route not mounted; dispatch, confirmation and the section 32.2 mapping are PR-L1-4b/4c; a RECEIVED / REVIEW_REQUIRED duplicate fails closed (UCR proposal W-4 pending); synthetic evidence only"
+      "notes": "implementation mapping only: PR-L1-4a intake boundary only; route not mounted; dispatch, confirmation and the section 32.2 mapping are PR-L1-4b/4c; a RECEIVED duplicate fails closed (UCR proposal W-4 pending) and a REVIEW_REQUIRED duplicate is 200 without dispatch (SPEC-110 section 32.2); synthetic evidence only"
     },
     {
       "rule_id": "SEC-KEY-007",
@@ -9285,7 +9285,7 @@
         "apps/api/src/api/webhooks/stripe.ts"
       ],
       "test_case_ids": ["TC-SEC-KEY-007-001", "TC-SEC-KEY-007-002"],
-      "notes": "implementation mapping only: PR-L1-4a intake boundary only; route not mounted; dispatch, confirmation and the section 32.2 mapping are PR-L1-4b/4c; a RECEIVED / REVIEW_REQUIRED duplicate fails closed (UCR proposal W-4 pending); synthetic evidence only; W-1 is unresolved: packages/config does not yet read the previous secret (STRIPE_WEBHOOK_SECRET_PREVIOUS) and there is no startup validation, the verifier only accepts current / previous as arguments; the secretSlot the verifier returns (which secret verified the event, SPEC-140 section 46.1 internal metadata) is neither recorded nor stored by the intake, and where it is recorded is decided in the specification PR (W-1)"
+      "notes": "implementation mapping only: PR-L1-4a intake boundary only; route not mounted; dispatch, confirmation and the section 32.2 mapping are PR-L1-4b/4c; a RECEIVED duplicate fails closed (UCR proposal W-4 pending) and a REVIEW_REQUIRED duplicate is 200 without dispatch (SPEC-110 section 32.2); synthetic evidence only; W-1 is unresolved: packages/config does not yet read the previous secret (STRIPE_WEBHOOK_SECRET_PREVIOUS) and there is no startup validation, the verifier only accepts current / previous as arguments; the secretSlot the verifier returns (which secret verified the event, SPEC-140 section 46.1 internal metadata) is neither recorded nor stored by the intake, and where it is recorded is decided in the specification PR (W-1)"
     },
     {
       "rule_id": "PAY-WHK-007",
@@ -9295,7 +9295,7 @@
         "apps/api/src/api/webhooks/stripe.ts"
       ],
       "test_case_ids": ["TC-PAY-WHK-007-001", "TC-PAY-WHK-007-002"],
-      "notes": "implementation mapping only: PR-L1-4a intake boundary only; route not mounted; dispatch, confirmation and the section 32.2 mapping are PR-L1-4b/4c; a RECEIVED / REVIEW_REQUIRED duplicate fails closed (UCR proposal W-4 pending); synthetic evidence only"
+      "notes": "implementation mapping only: PR-L1-4a intake boundary only; route not mounted; dispatch, confirmation and the section 32.2 mapping are PR-L1-4b/4c; a RECEIVED duplicate fails closed (UCR proposal W-4 pending) and a REVIEW_REQUIRED duplicate is 200 without dispatch (SPEC-110 section 32.2); synthetic evidence only"
     },
     {
       "rule_id": "SEC-PAY-008",
@@ -9305,7 +9305,7 @@
         "apps/api/src/api/webhooks/stripe.ts"
       ],
       "test_case_ids": ["TC-PAY-WHK-007-001", "TC-PAY-WHK-007-002"],
-      "notes": "implementation mapping only: PR-L1-4a intake boundary only; route not mounted; dispatch, confirmation and the section 32.2 mapping are PR-L1-4b/4c; a RECEIVED / REVIEW_REQUIRED duplicate fails closed (UCR proposal W-4 pending); synthetic evidence only"
+      "notes": "implementation mapping only: PR-L1-4a intake boundary only; route not mounted; dispatch, confirmation and the section 32.2 mapping are PR-L1-4b/4c; a RECEIVED duplicate fails closed (UCR proposal W-4 pending) and a REVIEW_REQUIRED duplicate is 200 without dispatch (SPEC-110 section 32.2); synthetic evidence only"
     },
     {
       "rule_id": "REL-WHK-002",
@@ -9315,25 +9315,25 @@
         "apps/api/src/api/webhooks/stripe.ts"
       ],
       "test_case_ids": ["TC-PAY-WHK-007-001", "TC-PAY-WHK-007-002"],
-      "notes": "implementation mapping only: PR-L1-4a intake boundary only; route not mounted; dispatch, confirmation and the section 32.2 mapping are PR-L1-4b/4c; a RECEIVED / REVIEW_REQUIRED duplicate fails closed (UCR proposal W-4 pending); synthetic evidence only"
+      "notes": "implementation mapping only: PR-L1-4a intake boundary only; route not mounted; dispatch, confirmation and the section 32.2 mapping are PR-L1-4b/4c; a RECEIVED duplicate fails closed (UCR proposal W-4 pending) and a REVIEW_REQUIRED duplicate is 200 without dispatch (SPEC-110 section 32.2); synthetic evidence only"
     },
     {
       "rule_id": "PAY-WHK-008",
       "code_paths": ["apps/api/src/api/webhooks/stripe.ts"],
-      "test_case_ids": ["TC-PAY-WHK-008-001", "TC-PAY-WHK-008-002"],
-      "notes": "implementation mapping only: PR-L1-4a intake boundary only; route not mounted; dispatch, confirmation and the section 32.2 mapping are PR-L1-4b/4c; a RECEIVED / REVIEW_REQUIRED duplicate fails closed (UCR proposal W-4 pending); synthetic evidence only"
+      "test_case_ids": ["TC-PAY-WHK-008-001", "TC-PAY-WHK-008-002", "TC-PAY-WHK-008-003"],
+      "notes": "implementation mapping only: PR-L1-4a intake boundary only; route not mounted; dispatch, confirmation and the section 32.2 mapping are PR-L1-4b/4c; a RECEIVED duplicate fails closed (UCR proposal W-4 pending) and a REVIEW_REQUIRED duplicate is 200 without dispatch (SPEC-110 section 32.2); synthetic evidence only"
     },
     {
       "rule_id": "REL-WHK-003",
       "code_paths": ["apps/api/src/api/webhooks/stripe.ts"],
       "test_case_ids": ["TC-REL-WHK-003-001"],
-      "notes": "implementation mapping only: PR-L1-4a intake boundary only; route not mounted; dispatch, confirmation and the section 32.2 mapping are PR-L1-4b/4c; a RECEIVED / REVIEW_REQUIRED duplicate fails closed (UCR proposal W-4 pending); synthetic evidence only"
+      "notes": "implementation mapping only: PR-L1-4a intake boundary only; route not mounted; dispatch, confirmation and the section 32.2 mapping are PR-L1-4b/4c; a RECEIVED duplicate fails closed (UCR proposal W-4 pending) and a REVIEW_REQUIRED duplicate is 200 without dispatch (SPEC-110 section 32.2); synthetic evidence only"
     },
     {
       "rule_id": "DEV-API-008",
       "code_paths": ["apps/api/src/api/webhooks/stripe.ts"],
       "test_case_ids": ["TC-SEC-PAY-005-001"],
-      "notes": "implementation mapping only: PR-L1-4a intake boundary only; route not mounted; dispatch, confirmation and the section 32.2 mapping are PR-L1-4b/4c; a RECEIVED / REVIEW_REQUIRED duplicate fails closed (UCR proposal W-4 pending); synthetic evidence only"
+      "notes": "implementation mapping only: PR-L1-4a intake boundary only; route not mounted; dispatch, confirmation and the section 32.2 mapping are PR-L1-4b/4c; a RECEIVED duplicate fails closed (UCR proposal W-4 pending) and a REVIEW_REQUIRED duplicate is 200 without dispatch (SPEC-110 section 32.2); synthetic evidence only"
     },
     {
       "rule_id": "DEV-API-009",
@@ -9342,7 +9342,7 @@
         "packages/providers/stripe/src/webhook-snapshot.ts"
       ],
       "test_case_ids": ["TC-DEV-API-009-001", "TC-SEC-PII-007-001"],
-      "notes": "implementation mapping only: PR-L1-4a intake boundary only; route not mounted; dispatch, confirmation and the section 32.2 mapping are PR-L1-4b/4c; a RECEIVED / REVIEW_REQUIRED duplicate fails closed (UCR proposal W-4 pending); synthetic evidence only"
+      "notes": "implementation mapping only: PR-L1-4a intake boundary only; route not mounted; dispatch, confirmation and the section 32.2 mapping are PR-L1-4b/4c; a RECEIVED duplicate fails closed (UCR proposal W-4 pending) and a REVIEW_REQUIRED duplicate is 200 without dispatch (SPEC-110 section 32.2); synthetic evidence only"
     },
     {
       "rule_id": "SEC-PII-007",
@@ -9351,7 +9351,7 @@
         "packages/db/src/transactions/webhook-receipts.ts"
       ],
       "test_case_ids": ["TC-SEC-PII-007-001", "TC-PAY-WHK-007-001"],
-      "notes": "implementation mapping only: PR-L1-4a intake boundary only; route not mounted; dispatch, confirmation and the section 32.2 mapping are PR-L1-4b/4c; a RECEIVED / REVIEW_REQUIRED duplicate fails closed (UCR proposal W-4 pending); synthetic evidence only"
+      "notes": "implementation mapping only: PR-L1-4a intake boundary only; route not mounted; dispatch, confirmation and the section 32.2 mapping are PR-L1-4b/4c; a RECEIVED duplicate fails closed (UCR proposal W-4 pending) and a REVIEW_REQUIRED duplicate is 200 without dispatch (SPEC-110 section 32.2); synthetic evidence only"
     },
     {
       "rule_id": "PAY-SEC-003",
@@ -9360,13 +9360,13 @@
         "packages/db/src/transactions/webhook-receipts.ts"
       ],
       "test_case_ids": ["TC-SEC-PII-007-001", "TC-PAY-WHK-007-001"],
-      "notes": "implementation mapping only: PR-L1-4a intake boundary only; route not mounted; dispatch, confirmation and the section 32.2 mapping are PR-L1-4b/4c; a RECEIVED / REVIEW_REQUIRED duplicate fails closed (UCR proposal W-4 pending); synthetic evidence only"
+      "notes": "implementation mapping only: PR-L1-4a intake boundary only; route not mounted; dispatch, confirmation and the section 32.2 mapping are PR-L1-4b/4c; a RECEIVED duplicate fails closed (UCR proposal W-4 pending) and a REVIEW_REQUIRED duplicate is 200 without dispatch (SPEC-110 section 32.2); synthetic evidence only"
     },
     {
       "rule_id": "API-WHK-001",
       "code_paths": ["apps/api/src/api/webhooks/stripe.ts"],
       "test_case_ids": ["TC-SEC-PAY-007-001", "TC-PAY-WHK-008-001"],
-      "notes": "implementation mapping only: PR-L1-4a intake boundary only; route not mounted; dispatch, confirmation and the section 32.2 mapping are PR-L1-4b/4c; a RECEIVED / REVIEW_REQUIRED duplicate fails closed (UCR proposal W-4 pending); synthetic evidence only"
+      "notes": "implementation mapping only: PR-L1-4a intake boundary only; route not mounted; dispatch, confirmation and the section 32.2 mapping are PR-L1-4b/4c; a RECEIVED duplicate fails closed (UCR proposal W-4 pending) and a REVIEW_REQUIRED duplicate is 200 without dispatch (SPEC-110 section 32.2); synthetic evidence only"
     },
     {
       "rule_id": "OBS-REC-010",

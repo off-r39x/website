@@ -9,9 +9,9 @@
 // 0016 grants exist, every case fails.
 //
 // Not covered here, on purpose (user approval of 2026-12-12; the Canonical Owner does not decide them yet): the takeover of a
-// stale RECEIVED Receipt, the REVIEW_REQUIRED duplicate, and the parallel-receipt case TC-PAY-IDM-003-001 (UCR proposal W-4).
-// Until the specification PR is merged the intake fails closed on those Receipts: 500 INTERNAL_ERROR, no dispatch
-// (TC-PAY-WHK-008-002).
+// stale RECEIVED Receipt and the parallel-receipt case TC-PAY-IDM-003-001 (UCR proposal W-4). Until the specification PR is
+// merged the intake fails closed on a RECEIVED Receipt: 500 INTERNAL_ERROR, no dispatch (TC-PAY-WHK-008-002). A
+// REVIEW_REQUIRED duplicate is 200 without dispatch, as SPEC-110 section 32.2 already decides (TC-PAY-WHK-008-003).
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { Client, Pool } from "pg";
@@ -432,25 +432,43 @@ describe("TC-PAY-WHK-008-001 a second delivery of an Event ID with a PROCESSED o
   });
 });
 
-describe("TC-PAY-WHK-008-002 until the specification PR (UCR proposal W-4) decides it, a second delivery of a RECEIVED or REVIEW_REQUIRED Receipt fails closed: 500 INTERNAL_ERROR, no dispatch, the row unchanged and no second row (PAY-WHK-008, PAY-IDM-003, API-WHK-001, real PostgreSQL 17)", () => {
-  it("TC-PAY-WHK-008-002 a Receipt that the first delivery created (RECEIVED) and one that is REVIEW_REQUIRED", async () => {
+describe("TC-PAY-WHK-008-002 until the specification PR (UCR proposal W-4) decides it, a second delivery of a RECEIVED Receipt fails closed: 500 INTERNAL_ERROR, no dispatch, the row unchanged and no second row (PAY-WHK-008, PAY-IDM-003, API-WHK-001, real PostgreSQL 17)", () => {
+  it("TC-PAY-WHK-008-002 a Receipt that the first delivery created (RECEIVED)", async () => {
     const id = nextEventId();
     const rig = rigOn();
     const raw = bodyFor(id);
     expect((await rig.post(raw, headers(raw))).status).toBe(202);
-    for (const state of ["RECEIVED", "REVIEW_REQUIRED"] as const) {
-      await admin.query(
-        "UPDATE app.webhook_receipts SET processing_state = $2 WHERE stripe_event_id = $1",
-        [id, state],
-      );
-      const before = await receiptRows(id);
-      const { status, error, text } = await errorOf(await rig.post(raw, headers(raw)));
-      expect(status, state).toBe(500);
-      expect(error.code, state).toBe("INTERNAL_ERROR");
-      expect(text).not.toContain(id);
-      expect(rig.dispatched, state).toHaveLength(1);
-      expect(await receiptRows(id), state).toEqual(before);
+    const before = await receiptRows(id);
+    const { status, error, text } = await errorOf(await rig.post(raw, headers(raw)));
+    expect(status).toBe(500);
+    expect(error.code).toBe("INTERNAL_ERROR");
+    expect(text).not.toContain(id);
+    expect(rig.dispatched).toHaveLength(1);
+    expect(await receiptRows(id)).toEqual(before);
+  });
+});
+
+describe("TC-PAY-WHK-008-003 a second delivery of a REVIEW_REQUIRED Receipt is a 200 that does no business work: no dispatch, the row unchanged and no second row (SPEC-110 section 32.2, PAY-WHK-008, API-WHK-001, real PostgreSQL 17)", () => {
+  it("TC-PAY-WHK-008-003 a Receipt that is REVIEW_REQUIRED: 200 with an empty data object for the same Event and for the same Event ID with another body", async () => {
+    const id = nextEventId();
+    const rig = rigOn();
+    const raw = bodyFor(id);
+    expect((await rig.post(raw, headers(raw))).status).toBe(202);
+    await admin.query(
+      "UPDATE app.webhook_receipts SET processing_state = 'REVIEW_REQUIRED' WHERE stripe_event_id = $1",
+      [id],
+    );
+    const before = await receiptRows(id);
+    for (const delivery of [raw, bodyFor(id, { pending_webhooks: 9 })]) {
+      const response = await rig.post(delivery, headers(delivery));
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({
+        data: {},
+        meta: { request_id: expect.any(String) },
+      });
+      expect(await receiptRows(id)).toEqual(before);
     }
+    expect(rig.dispatched).toHaveLength(1);
   });
 });
 

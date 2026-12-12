@@ -12,9 +12,11 @@
 //   of a duplicate 200, DATABASE_TEMPORARY_FAILURE 503): not yet in the Canonical Owner; the plan's recommended values
 //   are used, as the plan allows ("not blocking").
 // - W-3 (a signed Event of the wrong livemode is a 400 WEBHOOK_SIGNATURE_INVALID with no Receipt): recommended value.
-// - W-4 (a duplicate of a RECEIVED / REVIEW_REQUIRED Receipt): NOT decided. Until the specification PR is merged the
-//   intake must fail closed with 500 INTERNAL_ERROR and must not dispatch (TC-PAY-WHK-008-002). The 503 / 200 values of
-//   the recommended proposal and the parallel-receipt case (TC-PAY-IDM-003-001) are deliberately not asserted here.
+// - W-4 (a duplicate of a RECEIVED Receipt): NOT decided. Until the specification PR is merged the intake must fail
+//   closed with 500 INTERNAL_ERROR and must not dispatch (TC-PAY-WHK-008-002). The 503 value of the recommended proposal
+//   and the parallel-receipt case (TC-PAY-IDM-003-001) are deliberately not asserted here.
+// - A duplicate of a REVIEW_REQUIRED Receipt is already decided by SPEC-110 section 32.2 (200, a resend alone is not
+//   expected to resolve it): 200 and no dispatch (TC-PAY-WHK-008-003, review of PR #157).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { STRIPE_WEBHOOK_BODY_LIMIT } from "../../apps/api/src/api/webhooks/stripe.ts";
 import {
@@ -422,32 +424,47 @@ describe("TC-PAY-WHK-008-001 a second delivery of an Event ID that is already PR
   });
 });
 
-describe("TC-PAY-WHK-008-002 until the specification PR (PR-SPEC-WHK, UCR proposal W-4) decides it, a second delivery of a RECEIVED or REVIEW_REQUIRED Receipt fails closed: 500 INTERNAL_ERROR and no dispatch (PAY-WHK-008, PAY-IDM-003, API-WHK-001)", () => {
-  // The recommended proposal (503 TEMPORARY_UNAVAILABLE for RECEIVED, 200 for REVIEW_REQUIRED, and the takeover of a stale
-  // RECEIVED) is not a contract until it is in the Canonical Owner (AGENTS.md section 7). When it is merged, this case
-  // is replaced by the decided values and TC-PAY-IDM-003-001 is added.
+describe("TC-PAY-WHK-008-002 until the specification PR (PR-SPEC-WHK, UCR proposal W-4) decides it, a second delivery of a RECEIVED Receipt fails closed: 500 INTERNAL_ERROR and no dispatch (PAY-WHK-008, PAY-IDM-003, API-WHK-001)", () => {
+  // The recommended proposal (503 TEMPORARY_UNAVAILABLE, and the takeover of a stale RECEIVED) is not a contract until it
+  // is in the Canonical Owner (AGENTS.md section 7). When it is merged, this case is replaced by the decided values and
+  // TC-PAY-IDM-003-001 is added.
   const raw = rawOf(checkoutCompletedEvent());
 
-  it.each(["RECEIVED", "REVIEW_REQUIRED"] as const)(
-    "TC-PAY-WHK-008-002 an existing %s Receipt: 500 INTERNAL_ERROR (retryable false, details null, nothing of the Event in the answer) and the dispatch is not called",
-    async (state) => {
-      const store = createFakeReceipts({ [TEST_EVENT_ID]: state });
-      const rig = createIntakeRig({ receipts: store.repository });
-      const { status, error, text } = await errorOf(await rig.post(raw, header(raw)));
-      expect(status).toBe(500);
-      expect(error).toEqual({
-        code: "INTERNAL_ERROR",
-        message: expect.any(String),
-        request_id: SYNTHETIC_REQUEST_ID,
-        retryable: false,
-        details: null,
-      });
-      expect(text).not.toContain(TEST_EVENT_ID);
-      expect(store.inputs).toHaveLength(1);
-      expect(rig.dispatched).toHaveLength(0);
-      expect(store.states.get(TEST_EVENT_ID)).toBe(state);
-    },
-  );
+  it("TC-PAY-WHK-008-002 an existing RECEIVED Receipt: 500 INTERNAL_ERROR (retryable false, details null, nothing of the Event in the answer) and the dispatch is not called", async () => {
+    const store = createFakeReceipts({ [TEST_EVENT_ID]: "RECEIVED" });
+    const rig = createIntakeRig({ receipts: store.repository });
+    const { status, error, text } = await errorOf(await rig.post(raw, header(raw)));
+    expect(status).toBe(500);
+    expect(error).toEqual({
+      code: "INTERNAL_ERROR",
+      message: expect.any(String),
+      request_id: SYNTHETIC_REQUEST_ID,
+      retryable: false,
+      details: null,
+    });
+    expect(text).not.toContain(TEST_EVENT_ID);
+    expect(store.inputs).toHaveLength(1);
+    expect(rig.dispatched).toHaveLength(0);
+    expect(store.states.get(TEST_EVENT_ID)).toBe("RECEIVED");
+  });
+});
+
+describe("TC-PAY-WHK-008-003 a second delivery of a REVIEW_REQUIRED Receipt is a 200 that does no business work, so a resend alone does not try to resolve it (SPEC-110 section 32.2, PAY-WHK-008, API-WHK-001)", () => {
+  const raw = rawOf(checkoutCompletedEvent());
+
+  it("TC-PAY-WHK-008-003 an existing REVIEW_REQUIRED Receipt: 200 with the shared success envelope and an empty data object, the dispatch is not called, and the state is left as it is", async () => {
+    const store = createFakeReceipts({ [TEST_EVENT_ID]: "REVIEW_REQUIRED" });
+    const rig = createIntakeRig({ receipts: store.repository });
+    const response = await rig.post(raw, header(raw));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      data: {},
+      meta: { request_id: SYNTHETIC_REQUEST_ID },
+    });
+    expect(store.inputs).toHaveLength(1);
+    expect(rig.dispatched).toHaveLength(0);
+    expect(store.states.get(TEST_EVENT_ID)).toBe("REVIEW_REQUIRED");
+  });
 });
 
 describe("TC-REL-WHK-003-001 a Receipt that cannot be saved because of a database failure is a 5xx that Stripe retries, and nothing is dispatched (REL-WHK-003, REL-DB-006, SPEC-110 section 50; the real PostgreSQL faults are in db/l1-4a-stripe-webhook-intake-db.test.ts)", () => {
