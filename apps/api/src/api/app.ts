@@ -1,4 +1,4 @@
-import type { CheckoutActivator } from "@off-r39x/application";
+import type { CheckoutActivator, CheckoutPaymentCloser } from "@off-r39x/application";
 import { AuthFailure, type PrincipalStore, type TokenVerifier } from "@off-r39x/auth";
 import type { createLogger } from "@off-r39x/observability";
 import { type Context, Hono } from "hono";
@@ -31,6 +31,7 @@ import type {
   CartPurchaseStore,
   CurrentProfileStore,
   EntryPurchaseStore,
+  OrderCancellationStore,
   OwnerOrderReadStore,
   PublicContentStore,
   PurchaseEligibilityStore,
@@ -84,6 +85,11 @@ export interface AppDependencies {
     eligibility: PurchaseEligibilityStore;
     checkout: CheckoutActivator;
   };
+  /**
+   * API-ORD-002 (SPEC-110 §30): the store and the Provider port that ends the payment possibility of an unpaid Checkout.
+   * The route is registered and mounted only when both are given (a partial dependency cannot be built). Absent => no route (404).
+   */
+  orderCancellation?: { store: OrderCancellationStore; closer: CheckoutPaymentCloser };
   /** API-PUB-001..005, 012. Absent => all six fail closed (503). */
   publicContent?: PublicContentStore;
   /** SEC-WEB-026 / SPEC-180 §13.2. Absent or undefined (an invalid setting) => API-PUB-012 fails closed (503). */
@@ -111,6 +117,7 @@ export function createApp(dependencies: AppDependencies) {
   const registry = releaseRouteRegistry({
     entryPurchase: dependencies.purchaseStart !== undefined,
     cartPurchase: dependencies.purchaseStart !== undefined,
+    orderCancel: dependencies.orderCancellation !== undefined,
   });
   const classify = createRouteClassifier(registry);
   // The same release registry as `classify`, so it agrees with the mounted routes and notFound.

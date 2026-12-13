@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-170
 title: Test Specification
-version: 2.15.0
+version: 2.16.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -488,6 +488,7 @@ role/profile lookup independent DB failure
 - Provider SLA、rate、delivery時間をpass条件にしない。
 - Provider UI browser automationを標準contract smokeにしない。
 - Network outageでcontract smokeが失敗しても、Unit / Integration evidenceを成功へ書き換えない。
+- Stripe webhook contract: test modeの自アカウントのEvent（本システムが購読するEvent type）のトップレベルの `account` が欠落またはnullであること（`SPEC-070` §8、`UCR-070-003` の前提）
 
 **TST-PRV-003:** Deployment gateでProvider Contract Smokeを必須にする環境と頻度は`SPEC-180`が決定するが、Production release前の最終staging検証では実行可能でなければならない。
 
@@ -930,6 +931,10 @@ Entry / Karaoke / Goodsそれぞれで次をTestする。
 - 同じOrderの `API-CHK-001` の並行要求（同じkey・別のkey）: 最初の要求が起点を記録してStripeを呼んでいる間（起点から60秒以内の `PENDING`）に来た要求は、Providerを呼ばず、Attempt・Orderを変えず、新しいAttempt・keyを作らずに `424 STRIPE_TEMPORARY_FAILURE` を返す。同じAttemptのProvider callは1要求だけが行う。race windowはbarrier / lock hookで作る（`SPEC-110` §29 手順4、`SPEC-150` `REL-PAY-013`、`TST-CON-001`）
 - Browser returnだけでは`CONFIRMED`にしない
 - duplicate success webhook
+- 同じEvent IDの並行受信: 最初のrequestがReceiptを `RECEIVED` で作って処理している間（最後の更新から8秒以内）に来た同じEvent IDのrequestは、業務処理を呼ばず、Receiptを変えずに `503 TEMPORARY_UNAVAILABLE` を返す。`updated_at` が8秒より古い `RECEIVED` のReceiptに同じEvent IDのrequestが並行して来た場合は、条件付き更新に勝った1つだけが同じEvent / Business Causeとして処理を引き継ぎ、業務処理は1回だけ始まり、他は `503`。race windowはbarrier / lock hookと、`updated_at` を過去の値にしたReceiptで作る（`SPEC-110` §32 手順9、`SPEC-070` `PAY-WHK-008`・`PAY-IDM-003`、`TST-CON-001`）
+- 引き継がれたrequestの遅れた確定: 最初のrequestがReceiptを作った後、その業務処理をhookで止める。期限内の応答と、期限後に残った処理の確定を分けて確かめる。(a) 期限内の応答: 最初のrequestは、hard deadline（8秒、`SPEC-150` §9）までに5xx（§32.2 の行）を返す。(b) 期限後に残った処理: 期限時のReceiptの更新をhookで失敗させてReceiptを `RECEIVED` のまま残し（処理していたprocessが期限の更新を終えられなかった場合）、Receiptの `updated_at` を書き換えずに実時間で8秒を超えて待ってから、同じEvent IDのrequestを送って引き継がせる。テストは、最初のrequestが得た後の `updated_at` を変えない（変えると、引き継ぎが `updated_at` を更新しない欠陥があっても残った処理の確定が0行になり、欠陥を検出できない）。引き継いだ後に、Receiptの `updated_at` が最初のrequestの得た値と異なることも確かめる。(1) 引き継いだrequestが `PROCESSED` で確定した後に、残った処理を再開して `FAILED_RETRYABLE` の保存と `PROCESSED` の確定をそれぞれ試みる。(2) 引き継いだrequestが確定する前に、残った処理が確定を試み、その後に引き継いだrequestが確定する。どちらも、残った処理の確定の条件付き更新は0行で、そのDomainの変更はROLLBACKされ、残った処理は応答を返さず（応答は(a)で終わっている）、Receiptは引き継いだrequestの結果になり、業務効果は1回だけである。(3) 期限時のReceiptの更新が成功して `FAILED_RETRYABLE` になった場合も、その後に残った処理を再開して確定を試みると、条件付き更新は0行で、Receiptは `FAILED_RETRYABLE` のまま変わらない（`SPEC-110` §32 手順16、`SPEC-150` §9、`SPEC-070` `PAY-WHK-008`・`PAY-IDM-003`、`TST-CON-001`）
+- workerと再受信の確定の競合: `FAILED_RETRYABLE` のReceiptを内部retryまたは照合workerが読んで処理している間（hookで止める）に、同じEvent IDの再受信が再処理して `PROCESSED` で確定する。その後にworkerを再開して `FAILED_RETRYABLE` の保存と `PROCESSED` の確定をそれぞれ試み、workerの確定の条件付き更新は0行で、そのDomainの変更はROLLBACKされ、Receiptは `PROCESSED` のまま変わらず、workerのretryは予約されず、業務効果は1回だけであることを確かめる。逆の順（workerが先に確定し、その後に再受信が確定を試みる）では、再受信の確定は0行で `503 TEMPORARY_UNAVAILABLE` となり、Receiptはworkerの結果のまま変わらない（`SPEC-110` §32 手順16、`SPEC-150` `REL-WHK-004`、`SPEC-070` `PAY-IDM-003`、`TST-CON-001`）
+- `REVIEW_REQUIRED` のReceiptがある同じEvent IDの再受信は、業務処理を呼ばず `200`（bodyは `{"data":{},"meta":{"request_id":…}}`）を返し、Receiptを変えない（`SPEC-110` §32 手順8）
 - out-of-order webhook
 - same Order confirmation concurrency
 - Entitlement generation + Order `CONFIRMED` atomicity
@@ -1157,6 +1162,8 @@ Test:
 - Stripe raw body signature + 300秒timestamp tolerance
 - Resend raw body signature + 300秒timestamp tolerance
 - invalid/replay -> no Business state mutation
+- Stripe Webhookの署名検証の成功の後の拒否（JSONとして読めない、provider eventの形を満たさない、`livemode` が当該環境のStripe modeと一致しない、トップレベルの `account` が欠落・nullのいずれでもない）は `400 WEBHOOK_SIGNATURE_INVALID`（§20 のenvelope、`details: null`）で、Webhook Receiptを作らず、Business Databaseに接続・queryしない（`SPEC-110` §32 手順5、`SPEC-140` `SEC-PAY-012`）
+- Stripe Webhookの旧secret（`STRIPE_WEBHOOK_SECRET_PREVIOUS`）で検証できたrequestも、timestamp tolerance外は拒否し、同じEvent IDはdedupeされる（`SEC-KEY-007`）。logの `signature_secret_slot` が `PREVIOUS`、currentで検証したrequestは `CURRENT` で、どちらもReceiptの列・snapshotに残らない。currentの未設定・空文字列と、previousがcurrentと同じ値でAPIがReadyにならず、previousの未設定・空文字列では起動する（`SPEC-180` `INF-PRV-005`、`SPEC-160` `OBS-WHK-005`）
 - QR key unavailable / unknown version / AEAD auth failure -> Fail Closed
 - Staff scanner raw payload persistent storageなし
 - Admin/Staff least privilege
@@ -2125,6 +2132,11 @@ SPEC-170に準拠したTest implementationは、少なくとも次をすべて�
 - `UCR-110-019`〜`020`: `INCORPORATED`（`SPEC-110` §30 `API-ORD-002`、§18.1 `API-IDM-004`、§31 `API-ORD-001`・`API-ORD-003`、`SPEC-100` §43.1 `DB-IDM-002`・§48。Provider操作の前の記録による `409 IDEMPOTENCY_KEY_REUSED` と同時要求の直列化を含め、Test Case IDは実装のWork Planが §5 に従って割り当てる）
 - `UCR-070-001`〜`002`: `INCORPORATED`（`SPEC-070` §11・`PAY-CHK-007`・`PAY-CHK-010`、`SPEC-110` §29 手順9、`SPEC-090` §12.3、`SPEC-100` §32、本書 §32・§38のTest。Test Case IDは実装のWork Planが §5 に従って割り当てる）
 - `UCR-150-007`: `INCORPORATED`（`SPEC-150` `REL-PAY-013`・§21.1・§21.2・§42、`SPEC-110` §29 手順4、`SPEC-100` §48、本書 §32・§50・§51・§62のTest）
+- `UCR-110-021`: `INCORPORATED`（`SPEC-110` §21・§32・§32.2・§50。Test Case IDは実装のWork Planが §5 に従って割り当てる）
+- `UCR-140-005`: `INCORPORATED`（`SPEC-140` `SEC-PAY-011`・`SEC-PAY-012`、`SPEC-110` §32 手順5、`SPEC-070` §17.1・`PAY-WHK-015`、`SPEC-160` `OBS-SEC-012`、本書 §47 のTest）
+- `UCR-110-022`: `INCORPORATED`（`SPEC-110` §32 手順6・8・9・16・§32.2、`SPEC-150` `REL-WHK-004`、`SPEC-070` `PAY-WHK-008`、本書 §32 のTest）
+- `UCR-180-009`: `INCORPORATED`（`SPEC-180` §30.2 `INF-PRV-005`・§29・§40、`SPEC-140` §46.1・§85、`SPEC-160` §30 `OBS-WHK-005`、本書 §47 のTest）
+- `UCR-070-003`: `INCORPORATED`（`SPEC-070` §8・§17.1・`PAY-WHK-015`、`SPEC-110` §32 手順5、本書 §47・§18のTest）
 - `UCR-150-006`: `INCORPORATED`（`SPEC-150` `REL-REC-018〜019`・§43、`SPEC-110` §30・§48.3.8、`SPEC-100` §19・§40・§43・§48、本書 `TC-API-004-003` のTest）
 - `UCR-140-002`: `INCORPORATED`（`SPEC-110` §21の405 / 415、`SPEC-140` `SEC-API-022`、§26のTest）
 - `UCR-140-003`: `INCORPORATED`（`SPEC-140` Part XIII / `SEC-API-030`、`SPEC-110` §21 / §24.1 / §56.1、`SPEC-150` §58.1、`SPEC-160` §24.1 / §42 / `OBS-ALT-041〜042`、`SPEC-180` §17.1〜§17.2 / §28.1〜§28.2、§47.1のTest）

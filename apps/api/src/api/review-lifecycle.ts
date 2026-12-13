@@ -1,4 +1,4 @@
-// SPEC-160 §22.1 consistency_review.lifecycle.changed for API-AUTH-003 (OBS-REC-004..008). Called from the route
+// SPEC-160 §22.1 consistency_review.lifecycle.changed for API-AUTH-003 and API-ORD-002 (OBS-REC-004..008). Called from the route
 // only after the transaction that recorded the Case has committed (OBS-REC-007); never from inside a transaction.
 // Raw Auth Subject, dedupe_key, epoch, Internal ID and details are not inputs here (OBS-REC-008).
 import { type LogEvent, REVIEW_LIFECYCLE_TABLE } from "@off-r39x/observability";
@@ -41,6 +41,8 @@ export function reviewLifecycleRecord(input: ReviewLifecycleInput): LogEvent {
 export function emitReviewLifecycle(
   c: Context<ApiEnvironment>,
   review: { action: ReviewLifecycleInput["action"]; caseRef: string; reasonCode: string },
+  /** The actor reference to record; without it the auth-subject fingerprint of the request (API-AUTH-003). */
+  options?: { actorRef?: string | null },
 ): void {
   try {
     const { operation_id, operation_execution_id } = operationContext(c);
@@ -56,7 +58,8 @@ export function emitReviewLifecycle(
         requestId: c.get("requestId"),
         operationId: operation_id,
         operationExecutionId: operation_execution_id,
-        actorRef: c.get("authSubjectRef") ?? null,
+        actorRef:
+          options?.actorRef !== undefined ? options.actorRef : (c.get("authSubjectRef") ?? null),
       }),
     );
   } catch {
