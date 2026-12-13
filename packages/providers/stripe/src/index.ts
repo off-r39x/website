@@ -7,7 +7,7 @@ import { DeadlineError, TIMEOUTS, withDeadline } from "@off-r39x/reliability";
 import Stripe from "stripe";
 import { client, type Logger } from "./client";
 import { logCorrelated } from "./log";
-import { isAbsentOrAccountId, snapshotOfWebhookEvent } from "./webhook-snapshot";
+import { isAccountAbsent, snapshotOfWebhookEvent } from "./webhook-snapshot";
 
 type LookupKind = "BLOCKED" | "TEMPORARY_FAILURE";
 interface LookupFailure {
@@ -272,7 +272,7 @@ export function createStripeWebhookVerifier(
           !event.data.object ||
           typeof event.data.object !== "object" ||
           Array.isArray(event.data.object) ||
-          !isAbsentOrAccountId((event as { account?: unknown }).account)
+          !isAccountAbsent((event as { account?: unknown }).account)
         )
           return invalidEvent();
         // A configuration mismatch after a valid signature is never aggregated (OBS-SEC-012, OBS-WHK-004).

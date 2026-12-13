@@ -9,7 +9,6 @@ import type { WebhookEventSnapshot } from "@off-r39x/application";
 
 const MAX_ID_LENGTH = 255;
 const OBJECT_ID = /^[a-z]+_[A-Za-z0-9_]+$/;
-const ACCOUNT_ID = /^acct_[A-Za-z0-9_]+$/;
 const PAYMENT_INTENT_ID = /^pi_[A-Za-z0-9_]+$/;
 const CHARGE_ID = /^(?:ch|py)_[A-Za-z0-9_]+$/;
 const OBJECT_TYPE = /^[a-z][a-z0-9_.]{0,63}$/;
@@ -23,11 +22,11 @@ const text = (value: unknown, pattern: RegExp): string | undefined =>
     ? value
     : undefined;
 /**
- * An Event's `account` is absent (undefined or null) or an acct_ ID. The verifier refuses an Event with any other value as
- * an Event of the wrong shape, so a malformed account never looks like an absent one (review of PR #157).
+ * An Event's top-level `account` is absent (undefined or null). This system does not use Stripe Connect, so the verifier
+ * refuses an Event with any other value, a well-formed acct_ ID included, before a Receipt exists (SPEC-070 section 8 and
+ * section 17.1 step 3, SPEC-110 section 32 step 5, UCR-070-003; reviews of PR #157).
  */
-export const isAbsentOrAccountId = (value: unknown): boolean =>
-  value === undefined || value === null || text(value, ACCOUNT_ID) !== undefined;
+export const isAccountAbsent = (value: unknown): boolean => value === undefined || value === null;
 const count = (value: unknown): number | undefined =>
   typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
 
@@ -36,13 +35,16 @@ export interface WebhookSnapshotSource {
   readonly type: string;
   readonly created: number;
   readonly livemode: boolean;
-  readonly account?: unknown;
   readonly data: { readonly object: unknown };
 }
 
-/** The `account`, the object ID and the snapshot of an Event whose shape the verifier has already checked. */
+/**
+ * The `account`, the object ID and the snapshot of an Event whose shape the verifier has already checked. `account` is
+ * always null: an Event with an account never gets this far (isAccountAbsent), and stripe_account_id holds no value
+ * (SPEC-070 section 8).
+ */
 export function snapshotOfWebhookEvent(event: WebhookSnapshotSource): {
-  readonly account: string | null;
+  readonly account: null;
   readonly objectId: string | null;
   readonly snapshot: WebhookEventSnapshot;
 } {
@@ -63,7 +65,7 @@ export function snapshotOfWebhookEvent(event: WebhookSnapshotSource): {
   };
   const present = Object.fromEntries(Object.entries(optional).filter(([, v]) => v !== undefined));
   return {
-    account: text(event.account, ACCOUNT_ID) ?? null,
+    account: null,
     objectId: objectId ?? null,
     snapshot: {
       event_id: event.id,

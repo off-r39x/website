@@ -11,8 +11,9 @@ import { errorResponse, successResponse } from "../respond.ts";
 // supplies the dispatch). The order is fixed and each step stops the next:
 //   1. read the raw body up to 1 MiB (413 before anything else; SEC-PAY-005, SEC-API-014),
 //   2. verify the signature over the raw bytes (400 WEBHOOK_SIGNATURE_INVALID, no database access; SEC-PAY-007,
-//      REL-WHK-001, PAY-WHK-005, DEV-API-008), including the rotation overlap and the Stripe mode (SEC-KEY-007,
-//      SEC-PAY-012: the verifier answers null for all of them),
+//      REL-WHK-001, PAY-WHK-005, DEV-API-008), including the rotation overlap, the Stripe mode and an Event whose
+//      top-level account is present (SEC-KEY-007, SEC-PAY-012, SPEC-070 section 8 / UCR-070-003: no Stripe Connect;
+//      the verifier answers null for all of them, so stripe_account_id is always null),
 //   3. the stage 2 hook (SPEC-110 section 24.1),
 //   4. resolve the Receipt of the verified Event ID (PAY-WHK-007), and
 //   5. hand a new or FAILED_RETRYABLE Event to the injected dispatch; a PROCESSED / IGNORED duplicate does no business

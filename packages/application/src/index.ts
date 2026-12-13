@@ -72,8 +72,8 @@ export interface VerifiedWebhook {
   readonly type: string;
   readonly created: number;
   readonly livemode: boolean;
-  /** The Event's `account`, only when it is a string of the expected shape. */
-  readonly account: string | null;
+  /** Always null: an Event whose top-level `account` is present is refused (no Stripe Connect; SPEC-070 section 8). */
+  readonly account: null;
   /** The Event object's ID (`data.object.id`), only when it is a string of the expected shape. */
   readonly objectId: string | null;
   readonly snapshot: WebhookEventSnapshot;
