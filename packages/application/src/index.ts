@@ -109,6 +109,11 @@ export type {
   CheckoutActivationRequest,
   CheckoutActivator,
 } from "./checkout-activation.ts";
+export type {
+  CheckoutPaymentCloser,
+  CheckoutPaymentClosureRequest,
+  CheckoutPaymentClosureResult,
+} from "./order-cancellation.ts";
 export {
   notificationSummaryOf,
   type OrderNotificationSummaryStatus,

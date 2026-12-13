@@ -227,8 +227,10 @@ describe("TC-DEV-API-002-001 public surface of @off-r39x/api-contract", () => {
   // PR-L1-2e-1a: API-ORD-003 adds createSelfOrderStatusRpc, orderOutcomeOf, orderRefParamSchema and orderStatusResponseSchema (thirty-seven).
   // PR-L1-2e-1a C-1a-R: SEC-PAY-017 (UCR-180-008) adds receiptUrlHost, steps 1-5 of the Receipt URL check shared by the
   // response schema and the API-ORD-003 service (thirty-eight).
-  // PR-L1-2e-1b: API-ORD-001 adds orderListQuerySchema and orderListResponseSchema (forty). orderListItemSchema is not exported (2e-3 does).
-  it("exports exactly the forty runtime values", async () => {
+  // PR-L1-2e-1b: API-ORD-001 adds orderListQuerySchema and orderListResponseSchema (forty). orderListItemSchema is not exported.
+  // PR-L1-2e-3: API-ORD-002 adds createSelfOrderCancelRpc, orderCancelRequestSchema and orderCancelResponseSchema (plan D-2 (4); forty-three).
+  // orderListItemSchema is exported from schemas/orders.ts for the cancel response but is not part of the package index.
+  it("exports exactly the forty-three runtime values", async () => {
     const surface = await import("@off-r39x/api-contract");
     expect(Object.keys(surface).sort()).toEqual([
       "announcementRefParamSchema",
@@ -237,6 +239,7 @@ describe("TC-DEV-API-002-001 public surface of @off-r39x/api-contract", () => {
       "createPublicReadRpc",
       "createPublicRpc",
       "createSelfCartPurchaseRpc",
+      "createSelfOrderCancelRpc",
       "createSelfOrderStatusRpc",
       "createSelfOrdersRpc",
       "createSelfPurchaseStartRpc",
@@ -250,6 +253,8 @@ describe("TC-DEV-API-002-001 public surface of @off-r39x/api-contract", () => {
       "goodsRefParamSchema",
       "listDataSchema",
       "listQuerySchema",
+      "orderCancelRequestSchema",
+      "orderCancelResponseSchema",
       "orderListQuerySchema",
       "orderListResponseSchema",
       "orderOutcomeOf",

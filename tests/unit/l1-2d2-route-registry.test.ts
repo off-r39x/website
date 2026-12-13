@@ -145,3 +145,59 @@ describe("TC-API-004-304 releaseRouteRegistry with the Cart (plan D-6)", () => {
       expect(isPurchaseMounted(registry, "KARAOKE")).toBe(false);
   });
 });
+
+// PR-L1-2e-3 C1 (TC-API-004-304, the order cancel part): the eight combinations of { entryPurchase, cartPurchase, orderCancel }
+// are the catalog of releases (DEV-RLM-005: every registration a release can contain is checked once at load). The three options are
+// independent; `orderCancel` is not in the option type before PR-L1-2e-3 C4, so these cases pass it through a cast and fail until
+// then. A call without it returns the same frozen array as before (no copy), so the existing cases above are unchanged.
+describe("TC-API-004-304 the catalog of releases with the order cancel (PR-L1-2e-3)", () => {
+  const catalog = [false, true].flatMap((entryPurchase) =>
+    [false, true].flatMap((cartPurchase) =>
+      [false, true].map((orderCancel) => ({ entryPurchase, cartPurchase, orderCancel })),
+    ),
+  );
+  const registryOf = (options: {
+    entryPurchase: boolean;
+    cartPurchase: boolean;
+    orderCancel: boolean;
+  }) => releaseRouteRegistry(options as unknown as Parameters<typeof releaseRouteRegistry>[0]);
+
+  it.each(catalog)(
+    "TC-API-004-304 %j: the registry passes assertRouteRegistry, holds API-ORD-002 exactly when orderCancel is true, and the Entry, Cart and base routes exactly as the purchase options say",
+    (options) => {
+      const registry = registryOf(options);
+      expect(() => assertRouteRegistry(registry)).not.toThrow();
+      const ids = registry.map((route) => route.operationId);
+      expect(ids.filter((id) => id === "API-ORD-002")).toHaveLength(options.orderCancel ? 1 : 0);
+      expect(ids.includes("API-PUR-ENTRY-001")).toBe(options.entryPurchase);
+      expect(ids.includes("API-PUR-CART-001")).toBe(options.cartPurchase);
+      const added = [options.entryPurchase, options.cartPurchase, options.orderCancel].filter(
+        Boolean,
+      ).length;
+      expect(registry).toHaveLength(ROUTES.length + added);
+      for (const route of ROUTES) expect(registry).toContain(route);
+      expect(Object.isFrozen(registry)).toBe(true);
+    },
+  );
+
+  it("TC-API-004-304 a call without orderCancel returns the entry that existed before it (the same array, not a copy)", () => {
+    expect(registryOf({ entryPurchase: true, cartPurchase: true, orderCancel: false })).toBe(
+      both(),
+    );
+    expect(registryOf({ entryPurchase: false, cartPurchase: false, orderCancel: false })).toBe(
+      ROUTES,
+    );
+  });
+
+  it("TC-API-004-304 every release's log templates are in LOGGED_ROUTE_TEMPLATES: the path of every route of every combination (SPEC-160 http_route)", () => {
+    for (const options of catalog)
+      for (const route of registryOf(options))
+        expect(
+          LOGGED_ROUTE_TEMPLATES.has(route.path),
+          `${JSON.stringify(options)} ${route.path}`,
+        ).toBe(true);
+    // The Cart and Entry paths are untouched by the new route.
+    expect(LOGGED_ROUTE_TEMPLATES.has(CART_PATH)).toBe(true);
+    expect(LOGGED_ROUTE_TEMPLATES.has(ENTRY_PATH)).toBe(true);
+  });
+});

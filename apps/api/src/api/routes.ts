@@ -201,37 +201,59 @@ export const CART_PURCHASE_ROUTE: RouteRegistration = Object.freeze({
   rateLimitClass: "purchase_checkout",
   resourceReferences: Object.freeze(["offering_ref", "goods_ref"] as const),
 });
-const ROUTES_WITH_ENTRY_PURCHASE: readonly RouteRegistration[] = Object.freeze([
+/** API-ORD-002 (SPEC-110 §30, §56.1, API-RLC-006): registered only in a release that has an order cancellation dependency. */
+export const ORDER_CANCEL_ROUTE: RouteRegistration = Object.freeze({
+  method: "POST",
+  path: "/api/v1/self/orders/:order_ref/cancel",
+  operationId: "API-ORD-002",
+  rateLimitClass: "purchase_checkout",
+  resourceReferences: Object.freeze(["order_ref"] as const),
+});
+// Every registration a release can contain, one frozen array per combination of the three options. The catalog is
+// checked once at load (DEV-RLM-005); a combination without an option is the array that existed before it.
+const registryKey = (entry: boolean, cart: boolean, cancel: boolean) =>
+  `${entry ? 1 : 0}${cart ? 1 : 0}${cancel ? 1 : 0}`;
+const RELEASE_REGISTRIES: ReadonlyMap<string, readonly RouteRegistration[]> = new Map(
+  [false, true].flatMap((entry) =>
+    [false, true].flatMap((cart) =>
+      [false, true].map((cancel): [string, readonly RouteRegistration[]] => {
+        const added = [
+          ...(entry ? [ENTRY_PURCHASE_ROUTE] : []),
+          ...(cart ? [CART_PURCHASE_ROUTE] : []),
+          ...(cancel ? [ORDER_CANCEL_ROUTE] : []),
+        ];
+        const routes = added.length === 0 ? ROUTES : Object.freeze([...ROUTES, ...added]);
+        assertRouteRegistry(routes);
+        return [registryKey(entry, cart, cancel), routes];
+      }),
+    ),
+  ),
+);
+const ROUTES_WITH_ALL_RELEASE_ROUTES = Object.freeze([
   ...ROUTES,
   ENTRY_PURCHASE_ROUTE,
-]);
-const ROUTES_WITH_CART_PURCHASE: readonly RouteRegistration[] = Object.freeze([
-  ...ROUTES,
   CART_PURCHASE_ROUTE,
+  ORDER_CANCEL_ROUTE,
 ]);
-const ROUTES_WITH_ENTRY_AND_CART_PURCHASE: readonly RouteRegistration[] = Object.freeze([
-  ...ROUTES,
-  ENTRY_PURCHASE_ROUTE,
-  CART_PURCHASE_ROUTE,
-]);
-// The catalog (every registration a release can contain) is checked once at load (DEV-RLM-005).
-assertRouteRegistry(ROUTES_WITH_ENTRY_PURCHASE);
-assertRouteRegistry(ROUTES_WITH_CART_PURCHASE);
-assertRouteRegistry(ROUTES_WITH_ENTRY_AND_CART_PURCHASE);
 
 /**
  * The route registry of a release (D-7 of PR-L1-2d): the base ROUTES, plus the Entry purchase when the app is given
- * a purchase start dependency, and the Cart purchase when `cartPurchase` is true (the app passes both from the one
- * dependency, but each is its own option). A route that is not registered is not mounted, and the sale kinds of API-PUB-005 and
- * API-PUR-ELG-001 follow the registry (UCR-110-004), so nothing here is switched by an environment variable.
+ * a purchase start dependency, the Cart purchase when `cartPurchase` is true (the app passes both from the one
+ * dependency, but each is its own option) and the order cancellation (API-ORD-002) when `orderCancel` is true. A route
+ * that is not registered is not mounted, and the sale kinds of API-PUB-005 and API-PUR-ELG-001 follow the registry
+ * (UCR-110-004), so nothing here is switched by an environment variable.
  */
 export function releaseRouteRegistry(options: {
   readonly entryPurchase: boolean;
   readonly cartPurchase?: boolean;
+  readonly orderCancel?: boolean;
 }): readonly RouteRegistration[] {
-  if (options.cartPurchase === true)
-    return options.entryPurchase ? ROUTES_WITH_ENTRY_AND_CART_PURCHASE : ROUTES_WITH_CART_PURCHASE;
-  return options.entryPurchase ? ROUTES_WITH_ENTRY_PURCHASE : ROUTES;
+  const registry = RELEASE_REGISTRIES.get(
+    registryKey(options.entryPurchase, options.cartPurchase === true, options.orderCancel === true),
+  );
+  // Every combination is in the catalog.
+  if (registry === undefined) throw new Error("Unknown release route registry");
+  return registry;
 }
 assertAuthAllowlist(
   ROUTES.filter((route) => route.path.startsWith("/auth/")).map((route) => ({
@@ -245,7 +267,7 @@ assertAuthAllowlist(
 export const LOGGED_ROUTE_TEMPLATES: ReadonlySet<string> = new Set([
   "/internal/health/live",
   "/internal/health/ready",
-  ...ROUTES_WITH_ENTRY_AND_CART_PURCHASE.map((route) => route.path),
+  ...ROUTES_WITH_ALL_RELEASE_ROUTES.map((route) => route.path),
 ]);
 
 export interface RouteClassification {
