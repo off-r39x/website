@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-070
 title: Order and Payment Specification
-version: 2.4.0
+version: 2.5.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -161,6 +161,7 @@ related_specs:
 - Line item金額・数量・currencyはOrder Item SnapshotからServer-sideで生成
 - Line itemの名称はOrder Item Snapshotの名称（`SPEC-100` §17 `item_name_snapshot`）をそのまま使い、切り詰め・置換・補完・販売設定の現在の名称での置き換えをしない。Snapshotの名称は `SPEC-030` `BR-SAL-010` を満たす（反する名称のSnapshotは作られない。`SPEC-110` §28）。決済Provider Adapterは `BR-SAL-010` を満たす名称を理由にCheckout Sessionの作成を拒否してはならず、Adapterが名称を検証する場合も `BR-SAL-010` より狭い条件を設けない（`UCR-030-005`）
 - Line itemの単価・数量と、Checkout Sessionの `amount_total` が一致すべきOrder totalは、Order Item SnapshotとOrder totalの値をそのまま使い、丸め・切り詰め・分割をしない。`SPEC-030` `BR-SAL-011` の金額の上限（通貨の最小単位で99,999,999以下）の対象は、単価、小計（単価×数量）、Order totalの3つの金額だけであり、数量には金額の上限をかけない。数量は既存の範囲（`SPEC-110` `API-PUR-CART-001`・`API-PUR-ENTRY-001` の1〜2,147,483,647。Karaokeは1。`SPEC-100` §17 の `quantity integer`）に従う。単価・小計・Order totalは金額の上限を満たし、数量は `integer` の範囲にあるため、いずれもJavaScriptの安全な整数（2^53 − 1）に収まる。Checkout Sessionの作成の入力を組み立てる変換（DBの `bigint` を数値へ変える処理を含む）と決済Provider Adapterは、`BR-SAL-011` を満たす単価・小計・Order totalと、既存の範囲にある数量を理由にCheckout Sessionの作成を拒否してはならない。金額を検証する場合も `BR-SAL-011` より狭い条件を設けず、数量を検証する場合も既存の範囲より狭い条件を設けない。`BR-SAL-011` に反する金額（DBのCHECK `SPEC-100` `DB-MNY-003` により通常は存在しない）はStripeへ渡さない（`UCR-030-006`）
+- 本システムはStripe Connectを使わない。各環境のStripe Webhook endpointは自アカウントのEventを受ける設定とし、connected accountのEventを受ける設定にしない（`SPEC-180` §30）。Webhookの送信元が当該環境の自アカウントであることは、環境ごとに別のStripe accountと別のwebhook signing secret（`SPEC-180` §8.1、`INF-ENV-002`）による署名検証（§16）で保証する。トップレベルの `account` が欠落・nullのいずれでもないEvent（値の形を問わない）は自アカウントのEventとして扱わず、§17.1 手順3で拒否する（`PAY-WHK-015`）。したがってWebhook Receiptの `stripe_account_id`（`SPEC-100` §22）には値を入れない
 - Stripe側に存在する価格値、Browser input、query parameterをBusiness DatabaseのOrder amountより優先しない
 - promotion code、subscription、installment、Karaokeを含むcross-domain cartは本仕様のPayment capabilityに含めない
 - `success_url` / `cancel_url` は `SPEC-050` の既存Page / Routeへ接続するだけであり、Order stateの権威入力にはしない
@@ -331,7 +332,7 @@ Webhook Receiptは論理的に少なくとも次の処理状態を区別する�
 
 **PAY-WHK-007:** 署名検証済みEventはEvent ID単位でWebhook Receiptとして重複判定可能に追跡する。
 
-**PAY-WHK-008:** 同じEvent IDを再受信した場合、Receiptが `PROCESSED` / `IGNORED` なら既存結果を再利用し、同一Business effectを再実行しない。`FAILED_RETRYABLE` なら同じEvent / Business Causeとして安全に再処理し、新しいBusiness Causeへ置換しない。
+**PAY-WHK-008:** 同じEvent IDを再受信した場合、Receiptが `PROCESSED` / `IGNORED` なら既存結果を再利用し、同一Business effectを再実行しない。`FAILED_RETRYABLE` なら同じEvent / Business Causeとして安全に再処理し、新しいBusiness Causeへ置換しない。`REVIEW_REQUIRED` なら業務処理をしない（修復は `SPEC-150` §42）。`RECEIVED`（処理中、または処理していたprocessが途中で停止した）なら業務処理を重ねて開始せず、最後の更新から `SPEC-110` §32 手順9が定める時間を過ぎた場合に限り、1つの要求だけが同じEvent / Business Causeとして処理を引き継ぐ。引き継ぎはBusiness Cause単位の冪等性（`PAY-WHK-009`、`PAY-IDM-004`）を置き換えない。処理を引き継がれた要求は、Receiptの結果を確定しない（条件は `SPEC-110` §32 手順16）。HTTP応答は `SPEC-110` §32・§32.2 が定める。
 
 **PAY-WHK-009:** 異なるEvent IDが同じCheckout Session / Refundを指すことがあるため、Event ID冪等性だけでOrder confirmation / Refundを保護してはならない。Business Cause単位の冪等性を追加で適用する。
 
@@ -341,8 +342,8 @@ Webhookは論理的に次の順序で処理する。
 
 1. raw request bodyとStripe signature headerを受領する。
 2. Stripe Webhook signing secretで署名検証する。失敗時はBusiness処理へ進まない。
-3. Event ID、Event type、environment / accountを検証し、Webhook Receiptを同一Event IDでresolveする。
-4. `PROCESSED` / `IGNORED` の重複Eventなら既存結果を返して終了する。
+3. 署名検証の成功の後、payloadがJSONとして読めること、Eventがprovider eventの形（Event ID、Event type等。`SPEC-110` §32 手順5）を満たすこと、Eventの `livemode` が当該環境のStripe mode（`SPEC-180` §30）と一致すること、トップレベルの `account` が欠落またはnullであること（§8）を検証する。満たさないEventはWebhook Receiptを作らずに拒否し、`REVIEW_REQUIRED`・Consistency Review Caseにしない（`PAY-WHK-015`。応答は `SPEC-110` §32）。満たすEventのWebhook Receiptを同一Event IDでresolveする。
+4. `PROCESSED` / `IGNORED` の重複Eventなら既存結果を返して終了する。`REVIEW_REQUIRED` の重複Eventは業務処理をせずに終了し、`RECEIVED` の重複Eventは `PAY-WHK-008` のとおり扱う。
 5. Canonical Event typeへrouteする。
 6. Stripe object IDからPayment Binding / Refund Record / OrderをServer-sideでcorrelateする。
 7. 必要に応じStripe APIから現在object stateを取得し、Event到着順ではなく現在Authorityを再確認する。
@@ -368,7 +369,7 @@ Stripe Eventの到着順序をDomain transition順序として信用しない。
 `checkout.session.completed` を受信しても、以下をすべて検証できるまでPayment successとしてBusiness Confirmationへ進めない。
 
 1. Webhook署名が有効
-2. Event environment / accountが当該システム環境のStripe設定と一致
+2. Event environment（`livemode`）が当該システム環境のStripe modeと一致し、トップレベルの `account` が欠落またはnullである（§8。いずれも §17.1 手順3で確認する。満たさないEventはReceiptを作らずに拒否され、本節の検証へ進まない。`PAY-WHK-015`）
 3. Checkout Session IDが一意なPayment Bindingへ解決
 4. Binding先OrderのPurpose / Customer / Checkout Attemptが整合
 5. Session `mode` がpayment
@@ -382,7 +383,7 @@ Stripe Eventの到着順序をDomain transition順序として信用しない。
 
 **PAY-WHK-014:** SessionのCustomer email、Browser表示名、Client reference等をOrder Ownerの本人性根拠にしない。
 
-**PAY-WHK-015:** amount / currency / correlation / environmentの不一致は通常成功として補正せず、Orderが許可する場合 `REVIEW_REQUIRED`、Terminal OrderならConsistency Review Caseへ送る。
+**PAY-WHK-015:** amount / currency / correlationの不一致は通常成功として補正せず、Orderが許可する場合 `REVIEW_REQUIRED`、Terminal OrderならConsistency Review Caseへ送る。Eventの `livemode` が当該環境のStripe modeと一致しない場合と、トップレベルの `account` が欠落・nullのいずれでもない場合（§8）は、§17.1 手順3で拒否し、Webhook Receiptを作らず、`REVIEW_REQUIRED`・Consistency Review Caseにしない（応答は `SPEC-110` §32）。
 
 ## 20. `checkout.session.expired`
 
@@ -929,10 +930,11 @@ CSRF / CORS / CSP / rate limit / secret rotation / key management等の詳細は
 31. Stripe Secret / Webhook Secret / card dataをClientまたはBusiness Databaseへ不適切に露出・保存しない。
 32. API Endpoint / HTTP Status / DB物理設計 / Page / Admin画面 / Recovery Runbook / Audit schemaを下流Canonical Ownerから奪っていない。
 33. `FR-*`, `BR-*`, `DI-030-*`, `UF-*`, `PG-*`, `AR-*`, `INV-010-*` へ追跡可能である。
+34. 署名検証の成功の後に、JSONとして読めない、provider eventの形を満たさない、`livemode` が当該環境のStripe modeと一致しない、トップレベルの `account` が欠落・nullのいずれでもないEventは、Webhook Receiptを作らずに拒否し、`REVIEW_REQUIRED`・Consistency Review Caseにしない。
 
 ## 55. 上流仕様変更要求
 
-本書が起票した上流仕様変更要求は次の2件である。どちらもプロジェクト所有者の決定（2026-12-04。`SPEC-000` §8）により、本改訂（v2.2.0）で本文へ反映した。
+本書が起票した上流仕様変更要求は次の3件である。`UCR-070-001`・`UCR-070-002` はプロジェクト所有者の決定（2026-12-04）により v2.2.0 で、`UCR-070-003` はプロジェクト所有者の決定（2026-12-13）により v2.5.0 で本文へ反映した。
 
 ### UCR-070-001
 
@@ -960,7 +962,25 @@ CSRF / CORS / CSP / rate limit / secret rotation / key management等の詳細は
 - **本書側反映:** `PAY-CHK-010`。
 - **残作業:** 実装はPR-L1-3bで行う。
 
+### UCR-070-003
+
+- **Status:** `INCORPORATED`（`SPEC-070 v2.5.0`、`SPEC-110 v2.23.0`、`SPEC-140 v2.9.0`、`SPEC-160 v2.12.0`、`SPEC-180 v2.11.0`、`SPEC-170 v2.16.0`。プロジェクト所有者の決定、2026-12-13。`SPEC-000` §8）
+- 対象: `SPEC-070`（§8、§17.1 手順3、§19 の2、`PAY-WHK-015`）、`SPEC-110`（§32 手順5）、`SPEC-160`（`OBS-SEC-012`）、`SPEC-140`（`SEC-PAY-011`・`SEC-PAY-012`）、`SPEC-180`（§30）
+- 改訂前の仕様: §17.1 手順3は「environment / accountを検証」し、§19 の2は「Event environment / accountが当該システム環境のStripe設定と一致」を求める。しかし期待するStripe accountを表す設定はどの仕様にもなく、Eventの `account` を何と照合するかが決まっていなかった。Pull Request #157 のレビューで、(a) 形の不正な `account` がnullと区別されない、(b) 設定済みのaccountと照合していない、と指摘された。
+- 要求する変更（決定）: 本システムはStripe Connectを使わず、各環境のWebhook endpointを自アカウントのEventを受ける設定にする。トップレベルの `account` が欠落・nullのいずれでもないEventは、`UCR-140-005` の署名検証の成功の後の拒否と同じく `400 WEBHOOK_SIGNATURE_INVALID` とし、Webhook Receiptを作らずBusiness Databaseを読み書きしない。自アカウントであることは環境ごとのendpointの秘密による署名検証で保証する。`stripe_account_id` には値を入れない。
+- 理由: 照合する期待値のない検証は実装できない。Connectを使わない構成では、自アカウントのEventに別のaccountを示す値が付く理由がなく、付いたEventを拒否すれば (a)(b) の両方が閉じる。期待するaccountの設定を足さずに済む。
+- Stripeの文書の確認（2026-12-12、docs.stripe.com の Event object、Connect webhooks（Accounts v1）、Webhooks）: Eventの `account` はnullableな文字列で、Eventを発生させたconnected accountと説明されている。Connectのwebhookの文書は、connected accountの各Eventに最上位の `account` が含まれるとし、endpointの作成時に `connect` パラメータで自アカウント（false）かconnected account（true）を選ぶとしている。**未確認の前提:** 自アカウントのEventで `account` がnullか欠落か。自アカウントのendpointに `account` 付きのEventが届かないこと（Accounts v2 では、connected account由来のv2 Eventが自アカウントのscopeを使うとの注記があり、その場合の `account` の有無は確かめていない）。値の接頭辞。本書の規則は、これらの前提を断定せず、本システムの構成として定める。自アカウントのEventに `account` が付かないことは、`SPEC-170` §18 のProvider Contract Smokeで確かめる。
+- 検討した別案: (1) `account` を照合せず保存する案。新しい拒否の条件がなく前提に依存しないが、(b) が閉じないため採らなかった。(2) `STRIPE_ACCOUNT_ID` を `SPEC-180` に足し、`account` があるときは一致を必須にする案。前提に依存しにくいが、Connectを使わない本システムでは使い道がなく、環境ごとの外部事実の設定が増えるため採らなかった（前提が崩れた場合の切替先とする）。
+- 変更しない場合の影響: §17.1 手順3を満たしたかを判断できず、Webhookの受信の実装（PR-L1-4a）がaccountの扱いを推測で決める。
+- 影響を受ける可能性がある仕様書: SPEC-110、SPEC-160、SPEC-170、SPEC-140、SPEC-180（いずれも変更した）。SPEC-100（`stripe_account_id` の列は変えない。値が入らないが、列の削除は本UCRで扱わない。変更不要）。
+- **本書側反映:** §8、§17.1 手順3、§19 の2、`PAY-WHK-015`、§54 項目34。
+- **残作業:** 実装（verifierの `account` の扱い）とそのTestは PR-L1-4a で行う。G9のProvider Contract Smokeでの確認は、Stripeのtest credentialが使える環境で行う。
+
 ### 他仕様書のUCRの反映
+
+`SPEC-140` `UCR-140-005`（署名検証の成功の後の拒否）を、v2.5.0 で §17.1 手順3、§19 の2、`PAY-WHK-015`、§54 項目34へ反映した。`livemode` の不一致は §17.1 手順3でReceiptを作らずに拒否し、Reviewへ送らない。amount / currency / correlationの不一致のReviewは変えない。要求・理由・検討した別案は `SPEC-140` §101.11 に記録した。
+
+`SPEC-110` `UCR-110-022`（`RECEIVED` / `REVIEW_REQUIRED` のReceiptがある同じEvent IDの再受信）を、v2.5.0 で `PAY-WHK-008` と §17.1 手順4へ反映した。条件付き更新と応答は `SPEC-110` §32 手順8・9・16・§32.2 にある。要求・理由・検討した別案は `SPEC-110` §66 に記録した。
 
 `SPEC-030` `UCR-030-006`（金額の上限 `BR-SAL-011`。通貨の最小単位で99,999,999以下）を、v2.4.0 で `PAY-ORD-007` と §8 へ反映した。Order Item Snapshotの単価と小計、Order totalは上限を満たし、合計が上限を超えるOrderは作られない（`SPEC-110` §28）。Checkoutの入力の変換と決済Provider Adapterは上限を満たす金額を拒否しない。`PAY-ORD-009` と `PAY-CFM-014` の照合は変更しない。要求・理由・検討した別案は `SPEC-030` §28 に記録した。
 

@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-180
 title: Infrastructure and Deployment Specification
-version: 2.10.2
+version: 2.11.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -711,7 +711,7 @@ Canonical placement:
 | migration credential | No | No | No | No | Yes | No | No | emergency only |
 | 初期データの入力（`INF-SEED-002`） | No | No | No | No | Yes | No | No | No |
 | Stripe secret key | No | Yes | No | Yes | No | No | No | No |
-| Stripe webhook signing secret | No | Yes | No | No | No | No | No | No |
+| Stripe webhook signing secret（current / previous。§30.2） | No | Yes | No | No | No | No | No | No |
 | Resend API key | No | Yes (`API-ADM-REC-006` same-key lookup only) | Yes | Yes same-key reconciliation only | No | No | No | No |
 | Resend webhook signing secret | No | Yes | No | No | No | No | No | No |
 | QR HMAC keyring | No | Yes | No | Yes | No | No | No | emergency inspect prohibited |
@@ -820,6 +820,8 @@ Deployment sequence:
 
 Compromise時はoverlapせずoldを即時revokeする。
 
+Stripe Webhookでは、手順2で `STRIPE_WEBHOOK_SECRET` を新しいsecret、`STRIPE_WEBHOOK_SECRET_PREVIOUS` を旧secretとしてdeployし、手順5で `STRIPE_WEBHOOK_SECRET_PREVIOUS` を削除して再deployする（§30.2）。最大24時間（`SPEC-140` §46.1）は本手順の運用で守り、APIは時刻でpreviousの受付を打ち切らない。Compromise時は `STRIPE_WEBHOOK_SECRET_PREVIOUS` を置かない。
+
 ---
 
 # Part VIII — Stripe / Resend Wiring
@@ -839,6 +841,8 @@ Environmentごとにcredential / webhook endpoint / Provider object namespaceを
 
 **INF-PRV-002:** Provider Contract Smokeはstaging/test credentialだけを使用し、Production credentialを使用しない。
 
+各環境のStripe Webhook endpointは、自アカウントのEventを受ける設定（connected accountのEventを受けない設定）で作る（`SPEC-070` §8、`UCR-070-003`）。
+
 ### 30.1 Stripe receipt host allowlist
 
 `SPEC-140` `SEC-PAY-017` が照合に使う `STRIPE_RECEIPT_ALLOWED_HOSTS` を定める（`UCR-180-008`）。
@@ -853,6 +857,20 @@ Environmentごとにcredential / webhook endpoint / Provider object namespaceを
 - 照合（absolute `https`、userinfoなし、port、制御文字等）は `SPEC-140` `SEC-PAY-017` に従い、APIが応答のたびに行う。保存済みの `stripe_receipt_url`（`SPEC-100`）を照合のために書き換え・削除しない。許可集合の変更は次のdeploymentから既存のURLにも適用される。
 
 **INF-PRV-004:** `STRIPE_RECEIPT_ALLOWED_HOSTS` が未設定（変数がない、または空文字列）なら空集合として扱い、APIはReadyになり、全Orderの `receipt` を `null` とする。値があり、JSONとして解析できない、配列でない、または不正な要素を含む場合は、startup security configuration failureとしてAPIをReadyにしない（`INF-HLT-002`、§40）。不正な値を空集合・部分集合へ読み替えたり、`https` の任意hostを許可したりするfallbackを禁止する。不正な値をlog・error responseへ出さない。
+
+### 30.2 Stripe webhook signing secret
+
+`SPEC-110` `API-WHK-001` の署名検証に使う秘密を定める（`UCR-180-009`）。
+
+| 変数 | 種別 | 内容 |
+|---|---|---|
+| `STRIPE_WEBHOOK_SECRET` | Secret（Railway Sealed Variable） | 当該環境のStripe Webhook endpointの現行のsigning secret。必須 |
+| `STRIPE_WEBHOOK_SECRET_PREVIOUS` | Secret（Railway Sealed Variable） | routine rotation（§29）の重なりの間だけ置く旧secret。任意 |
+
+- API serviceだけが読む（§26）。Environment別（`INF-ENV-002`、`INF-SEC-002`、`SPEC-140` `SEC-KEY-004`）。
+- APIは、`STRIPE_WEBHOOK_SECRET` で検証できなければ、`STRIPE_WEBHOOK_SECRET_PREVIOUS` が設定されている場合に限りそれで検証する。どちらで検証したかは `SPEC-160` §30 の `signature_secret_slot` に記録し、Webhook Receipt（`SPEC-100` §22）の列と `canonical_snapshot` には記録しない（`SPEC-140` §46.1）。previousで検証したrequestも、timestamp toleranceとEvent IDのdedupeを省かない（`SPEC-140` `SEC-KEY-007`）。
+
+**INF-PRV-005:** `STRIPE_WEBHOOK_SECRET` が未設定（変数がない、または空文字列）なら、startup security configuration failureとしてAPIをReadyにしない（`SPEC-140` `SEC-KEY-006`、`INF-HLT-002`、§40）。`STRIPE_WEBHOOK_SECRET_PREVIOUS` が未設定（変数がない、または空文字列）なら重なりなしとし、`STRIPE_WEBHOOK_SECRET` だけで検証する。`STRIPE_WEBHOOK_SECRET_PREVIOUS` が `STRIPE_WEBHOOK_SECRET` と同じ値なら、startup security configuration failureとしてAPIをReadyにしない（`SEC-KEY-006` の重複した設定）。APIはpreviousを受け付ける期間を時刻で判定しない（§29）。値をlog・error response・readinessの応答へ出さない。
 
 ## 31. Resend environment
 
@@ -1036,7 +1054,7 @@ API additionally:
 - QR current key available
 - allowed previous key set valid
 - Neon Auth issuer / audience / JWKS origin config valid syntactically
-- Stripe / Resend webhook verification config present
+- Stripe / Resend webhook verification config present（Stripeは `INF-PRV-005` を満たす）
 - rate limit configuration valid（`RATE_LIMIT_CONFIG` が `SEC-ABU-010` を満たす）
 - `RATE_LIMIT_HMAC_KEY` とversionが存在し、`TRUSTED_PROXY_HOPS` が明示されている
 - `LIST_CURSOR_HMAC_KEY` とversionが存在し、形式が正しい（`INF-SEC-007`）
@@ -1940,6 +1958,7 @@ SPEC-180は次をすべて満たしたとき受入可能とする。
 58. 旧artifactのreadinessが、後続releaseのmigrationが `INF-HLT-006` 4の許容範囲にある場合はReadyになり、`INF-HLT-006` の1〜4を満たさない場合（後方互換な変更であってもrequired要素の削除・属性の変更に当たるもの（既存CHECKの緩和を含む）、required tableへのNOT NULLでdefault等のない追加列、journalの先頭の不一致・不足、journalが同じ長さでの追加object）はReadyにならない。`SPEC-170` §22 項目9のTestがG2でPassする。
 59. Railwayの各Canonical Environment（`test` はRailway environmentを置く場合だけ。置かない場合は§74.1のCIのephemeral services）が§14の表のRailway environmentに置かれ、`APP_ENV` がCanonical Environment名である。SecretがShared Variablesになく、PR environmentsが無効で、CI/CDのRailway credentialは対象environmentに限定したproject tokenだけであり、Account token・Workspace tokenがCI/CD・GitHub Secret・runtimeにない。複製したenvironmentは、最初のdeployの前に `INF-RWY-009` の1〜3を、利用を始める前に4を満たしている（`INF-RWY-006〜009`）。
 60. `STRIPE_RECEIPT_ALLOWED_HOSTS` がAPI serviceだけに置かれ、Environment別の正規形のhost名のJSON配列である。未設定は空集合で全Orderの `receipt` が `null` になり、値があって不正ならAPI readinessがfalseになる（`INF-PRV-004`）。
+61. `STRIPE_WEBHOOK_SECRET`（必須）と `STRIPE_WEBHOOK_SECRET_PREVIOUS`（任意）がAPI serviceだけに置かれ、Environment別である。currentの未設定・空文字列と、previousがcurrentと同じ値の場合にAPI readinessがfalseになる。previousの未設定・空文字列は重なりなしとして起動する。previousの受付の期間は §29 の手順で守り、APIは時刻で判定しない（`INF-PRV-005`）。
 
 ---
 
@@ -1947,7 +1966,7 @@ SPEC-180は次をすべて満たしたとき受入可能とする。
 
 ## 81. 上流仕様変更要求
 
-`UCR-140-003` により本書が受けた変更は §14、§16、§17.1〜§17.2、§26、§28.1〜§28.2、§40、§74.1、§77 に反映済みである。`UCR-RELSCOPE-001`（`SPEC-200 §48`）により本書が受けた変更は §44 に反映済みである。本書が起票する要求は次の7件である。
+`UCR-140-003` により本書が受けた変更は §14、§16、§17.1〜§17.2、§26、§28.1〜§28.2、§40、§74.1、§77 に反映済みである。`UCR-RELSCOPE-001`（`SPEC-200 §48`）により本書が受けた変更は §44 に反映済みである。本書が起票する要求は次の8件である。
 
 ### UCR-180-001 — INCORPORATED
 
@@ -2080,6 +2099,21 @@ SPEC-180は次をすべて満たしたとき受入可能とする。
 - **決定（利用者、2026-12-08）:** 未設定は空集合として起動する（前例どおり）。値があって不正なら起動を失敗させる（§13.2の前例はLogoだけを失敗させるが、receiptはAPIだけが読む設定であり、Railway deploy healthcheck（§41）でdeploy時に誤設定を検知できるため）。その他は本記録の案のとおり。
 - **残作業:** 実装（`packages/config` の設定の解析、`API-ORD-003` の照合）とそのTestは、Pull Request #142 で行う。staging・Productionの値は、運営が各EnvironmentのStripe modeで確かめてから置く。
 
+### UCR-180-009 — INCORPORATED
+
+- **Status:** `INCORPORATED`（本改訂 v2.11.0、`SPEC-140` v2.9.0、`SPEC-160` v2.12.0、`SPEC-110` v2.23.0、`SPEC-170` v2.16.0）。現在の契約は本文を正とし、本記録は経緯である。
+- **対象:** SPEC-180（§26、§29、§30.2 `INF-PRV-005`、§40、§80 項目61）。`SPEC-140` §46.1・§85、`SPEC-160` §30（`OBS-WHK-005`）・§59、`SPEC-110` §32 手順3に及ぶ。
+- **現在の仕様（改訂前）:** `SPEC-140` §46.1 はroutine rotationでcurrent / previousのdual verificationを最大24時間許し、どちらで検証成功したかをinternal metadataとして区別するとする。本書 §29 はcurrent / previousの両方をsealed配置するとする。しかし本書にはStripe webhookの秘密の変数名がなく（§31 には `RESEND_WEBHOOK_SECRET` がある）、previousの未設定時の扱い、起動時の検証（`SEC-KEY-006`）、24時間の守り方、internal metadataの置き場所（log / snapshot / 列）が定められていなかった。
+- **要求する変更:** 1. `STRIPE_WEBHOOK_SECRET`（必須）と `STRIPE_WEBHOOK_SECRET_PREVIOUS`（任意。未設定・空文字列なら重なりなし）を置く（§30.2）。2. previousがcurrentと同じ値なら起動を失敗させる（`INF-PRV-005`、`SEC-KEY-006`、`INF-HLT-002`）。3. 24時間は §29 の手順で守り、APIは時刻で判定しない。4. どちらで検証したかは `SPEC-160` §30 のlogの項目 `signature_secret_slot`（`CURRENT` / `PREVIOUS`）に残し、Webhook Receiptの `canonical_snapshot` と列には残さない。
+- **理由:** 変数名・未設定時・起動時の検証が決まらないと、configのschemaとreadinessを書けない。記録先は `SPEC-160` のtaxonomyの変更で、実装側で決められない。
+- **検討した別案:** (1) `STRIPE_WEBHOOK_SECRET_PREVIOUS_EXPIRES_AT`（UTC時刻）を足し、時刻を過ぎたpreviousを検証に使わずreadinessをfalseにする案。24時間を機械的に守れるが、変数と判定が増えるため採らなかった。(2) どちらで検証したかを `canonical_snapshot` に残す案。DBに残るが、`SPEC-100` §22 の「retry / correlationに必要な最小snapshot」の範囲を広げるため採らなかった。
+- **変更しない場合の影響:** rotationの重なりを運用できず、currentを差し替えた時点から旧secretで署名された配送が400になる。`SPEC-140` §46.1 の「区別する」を満たせない。
+- **影響を受ける可能性がある仕様書:** SPEC-140、SPEC-160、SPEC-110、SPEC-170（いずれも変更した）。SPEC-190（§24 の named secret「Stripe webhook secret」がcurrent / previousを含む。変更不要）、SPEC-100（列を変えない。変更不要）、SPEC-120（Resendの秘密の同じ欠落は本UCRの対象外。理由は「範囲外」）。
+- **反映先:** 本書 §26、§29、§30.2（`INF-PRV-005`）、§40、§80 項目61。`SPEC-140` v2.9.0 §46.1・§85・§101.12、`SPEC-160` v2.12.0 §30（`OBS-WHK-005`）・§59 項目77・§60、`SPEC-110` v2.23.0 §32 手順3・§66、`SPEC-170` v2.16.0 §47・§78。新しいState・Operation・Capability・error code・DB role・DB列は追加していない。追加した変数は上記の2つだけである。
+- **決定（利用者、2026-12-12）:** 本記録の要求する変更のとおり（UCR案W-1の推奨案A）。
+- **範囲外:** `RESEND_WEBHOOK_SECRET`（`SPEC-120` §24.1）のrotationの重なりの変数。Resend Webhookの受信を実装する前に別のUCRで扱う。
+- **残作業:** 実装（`packages/config` のpreviousの読込みと検証、verifierの2つの秘密、log）とそのTestは後続のPull Request（PR-L1-4a、OBSのPR）で行う。
+
 ### UCR-030-002（SPEC-030起票）
 
 - **Status:** `INCORPORATED`（`SPEC-030 v2.3.0`、`SPEC-100 v2.7.0`。本書は記録の追加だけのv2.9.1。プロジェクト所有者の決定、2026-12-01）
@@ -2100,6 +2134,12 @@ SPEC-180は次をすべて満たしたとき受入可能とする。
 - **内容:** 初期データの投入で、入力のEntry Ticket Offering、Goods、Karaoke Sales Configurationの `unit_amount` を `SPEC-030` `BR-SAL-011` の金額の上限（通貨の最小単位で99,999,999以下）でも検証し、上限を超える値は入力の検証の失敗として `FAILED` とする（`SPEC-100` `DB-SEED-003`）。DBには金額の上限のCHECKを加える（`SPEC-100` `DB-MNY-003`）。既存の行に違反があればmigrationが失敗してdeploymentが止まり、合成データだけを持つ環境ではそのDBを作り直して解消する。
 - **本書側反映:** なし。§45.3は入力の検証を `SPEC-100 §13.5` に委ね、`INF-SEED-004` の「入力が不正なときは `FAILED`」がこの検証の失敗にも当たる。結果の区分、終了code、出力項目（`INF-SEED-005`）は変更しない。
 - **残作業:** 投入コマンド（`packages/db/src/initial-data`）の検証とそのTest（`SPEC-170` `TST-SEED-003`）は後続のPull Requestで行う。staging・Productionの入力の販売設定の `unit_amount` は、`BR-SAL-011` を満たす値にする。
+
+### UCR-070-003（SPEC-070起票）
+
+- **Status:** `INCORPORATED`（`SPEC-070 v2.5.0`。本書は §30 の1文の追加。v2.11.0）
+- **内容:** 本システムはStripe Connectを使わず、各環境のWebhook endpointを自アカウントのEventを受ける設定にする。トップレベルの `account` が欠落・nullのいずれでもないEventは `SPEC-110` §32 手順5で拒否する。
+- **本書側反映:** §30。
 
 本仕様は、Infrastructure Ownerとして明示的に委譲されたEnvironment、DB principal、Secret placement、scheduler、health、deployment、Audit access/purge、observability backend、backup / restore、Test gateの具体化だけを行っている。
 
