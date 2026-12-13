@@ -44044,7 +44044,7 @@
         "The dispatch is called once with the verified Event ID and receipt { state RECEIVED, created true }"
       ],
       "expected_db_postconditions": [
-        "Exactly one webhook_receipts row with stripe_event_id, event_type, stripe_object_id = the Checkout Session ID, stripe_account_id NULL (or the Event's account when it has one), livemode false, processing_state RECEIVED, payload_sha256 = SHA-256 of the raw bytes, processed_at and last_error_code NULL",
+        "Exactly one webhook_receipts row with stripe_event_id, event_type, stripe_object_id = the Checkout Session ID, stripe_account_id NULL (always: SPEC-070 section 8, UCR-070-003 of PR #158; an Event with account null is recorded the same and an Event with an acct_ account is 400 with no row), livemode false, processing_state RECEIVED, payload_sha256 = SHA-256 of the raw bytes, processed_at and last_error_code NULL",
         "canonical_snapshot is exactly the allowlisted items with the Event's values (event_id, event_type, event_created, livemode, object_type, object_id, status, payment_status, amount_total, currency, object_created, expires_at, payment_intent_id); its text contains none of example.com, Synthetic, 0000, order_ref, customer, shipping, billing, payment_method, metadata and is not the raw body",
         "Neither the raw body, nor any personal value of it, nor the card, nor the metadata, nor the client reference is in any row of any table of the app schema",
         "A test-mode Event sent to a live-mode intake is 400 with no row; a live-mode Event to a live-mode intake stores livemode true"
@@ -44105,15 +44105,15 @@
         "API-WHK-001"
       ],
       "db_constraint_names": [],
-      "preconditions": "The Stripe Webhook intake (apps/api/src/api/webhooks/stripe.ts, route not registered) mounted on a throwaway Hono app with the production request-context middleware; the real test-mode verifier over raw bytes with real signatures; a fake Receipt repository that records its input; a stage 2 hook spy; a dispatch spy that answers 202; a collecting log sink; no database; synthetic Events only. The comparison of the account with a configured Stripe account is not covered: SPEC-070 section 17.1 step 3 has no configured value yet (UCR proposal W-5, specification PR PR-SPEC-WHK)",
+      "preconditions": "The Stripe Webhook intake (apps/api/src/api/webhooks/stripe.ts, route not registered) mounted on a throwaway Hono app with the production request-context middleware; the real test-mode verifier over raw bytes with real signatures; a fake Receipt repository that records its input; a stage 2 hook spy; a dispatch spy that answers 202; a collecting log sink; no database; synthetic Events only. The account rule is UCR-070-003 of specification PR #158 (SPEC-070 section 8, section 17.1 step 3, SPEC-110 section 32 step 5): this system does not use Stripe Connect, so an Event whose top-level account is neither absent nor null is refused whatever its value",
       "fixture_ids": [],
       "clock_instant": "2030-01-01T00:00:00Z (Test Clock: only Date is faked; the signature timestamp is the Test Clock instant)",
       "concurrency_seed": null,
       "fault_points": [],
       "expected_http": 400,
       "expected_domain_postconditions": [
-        "A correctly signed Event whose account is present but is not a string of the acct_ shape of at most 255 characters (an upper-case prefix, a bare prefix, another object's ID, an empty string, a number, an object, an array, a too long ID) is 400 WEBHOOK_SIGNATURE_INVALID (retryable false, details null, nothing of the Event in the answer); the stage 2 hook, the repository and the dispatch are called 0 times",
-        "Positive control: an Event with no account or with account null is dispatched once and recorded with stripeAccountId null, and one with an acct_ ID is recorded with that ID; no fail-closed record is written for them"
+        "A correctly signed Event whose top-level account is neither absent nor null (two well-formed acct_ IDs, an upper-case prefix, a bare prefix, another object's ID, an empty string, a number, an object, an array, a too long ID) is 400 WEBHOOK_SIGNATURE_INVALID (retryable false, details null, nothing of the Event in the answer); the stage 2 hook, the repository and the dispatch are called 0 times",
+        "Positive control: an Event with no account or with account null is dispatched once and recorded with stripeAccountId null; no fail-closed record is written for them"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -44286,7 +44286,7 @@
       "expected_http": null,
       "expected_domain_postconditions": [
         "The snapshot is exactly the allowlisted items (event_id, event_type, event_created, livemode, object_type, object_id, status, payment_status, amount_total, amount, currency, object_created, expires_at, payment_intent_id, charge_id) with the Event's values; no key outside it and no excluded name or personal value appears anywhere in it",
-        "A value of the wrong type or shape (a numeric string amount, an upper-case currency or status, an expanded payment_intent object, a too long string, a negative, fractional or non-finite number) is omitted and the Event is still verified; the Event's account is returned as `account` when it has the acct_ shape and never enters the snapshot; an absent or null account is null, and an account of any other shape refuses the Event (TC-PAY-WHK-003-001)",
+        "A value of the wrong type or shape (a numeric string amount, an upper-case currency or status, an expanded payment_intent object, a too long string, a negative, fractional or non-finite number) is omitted and the Event is still verified; `account` is null for an Event whose account is absent or null and never enters the snapshot; an Event whose account is present, a well-formed acct_ ID or any other value, is refused (SPEC-070 section 8, UCR-070-003 of PR #158, TC-PAY-WHK-003-001)",
         "snapshotOfWebhookEvent does not change its input object: the input is deep equal to a structuredClone taken before the call, also after the returned snapshot is modified"
       ],
       "expected_db_postconditions": [],

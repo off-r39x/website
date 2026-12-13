@@ -4468,7 +4468,7 @@
         "TC-SEC-PAY-007-001",
         "TC-PAY-WHK-003-001"
       ],
-      "notes": "Backend foundation only; does not assert completion of business flows or live Provider contracts; PR-L1-4a (route not mounted): a signed Event whose account is present but is not an acct_ ID is refused as an Event of the wrong shape and never recorded as one without an account (review of PR #157); the comparison with a configured Stripe account waits for UCR proposal W-5 (specification PR PR-SPEC-WHK)"
+      "notes": "Backend foundation only; does not assert completion of business flows or live Provider contracts; PR-L1-4a (route not mounted): a signed Event whose top-level account is neither absent nor null is refused whatever its value (no Stripe Connect; SPEC-070 section 8 and section 17.1 step 3 as revised by UCR-070-003 of specification PR #158, which this PR merges after; reviews of PR #157), so stripe_account_id is always null"
     },
     {
       "rule_id": "REL-RTY-005",

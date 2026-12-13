@@ -351,8 +351,10 @@ describe("TC-SEC-PAY-012-001 a correctly signed Event of the other Stripe mode i
   });
 });
 
-describe("TC-PAY-WHK-003-001 a correctly signed Event whose account is present but is not an acct_ ID is refused like any Event of the wrong shape: it is never recorded as an Event without an account (PAY-WHK-003, SPEC-070 section 17.1 step 3, OBS-SEC-012, plan Q2 / W-3 recommended value, review of PR #157)", () => {
-  const malformed: [string, unknown][] = [
+describe("TC-PAY-WHK-003-001 a correctly signed Event whose top-level account is neither absent nor null is refused, whatever its value: this system does not use Stripe Connect (PAY-WHK-003, PAY-WHK-015, SPEC-070 section 8 / section 17.1 step 3, SPEC-110 section 32 step 5, OBS-SEC-012, UCR-070-003 in PR #158, review of PR #157)", () => {
+  const present: [string, unknown][] = [
+    ["a well-formed acct_ ID", "acct_synthetic0001"],
+    ["another well-formed acct_ ID", "acct_1SyntheticAccount0002"],
     ["an upper-case prefix", "ACCT_synthetic0001"],
     ["a bare prefix", "acct_"],
     ["another object's ID", "cus_synthetic0001"],
@@ -363,7 +365,7 @@ describe("TC-PAY-WHK-003-001 a correctly signed Event whose account is present b
     ["an ID longer than 255 characters", `acct_${"x".repeat(300)}`],
   ];
 
-  it.each(malformed)(
+  it.each(present)(
     "TC-PAY-WHK-003-001 %s: 400 WEBHOOK_SIGNATURE_INVALID, the stage 2 hook, the repository and the dispatch are not reached, and one WEBHOOK_EVENT_INVALID ERROR record is written",
     async (_name, account) => {
       const store = createFakeReceipts();
@@ -396,17 +398,16 @@ describe("TC-PAY-WHK-003-001 a correctly signed Event whose account is present b
   );
 
   it.each([
-    ["no account", {}, null],
-    ["account null", { account: null }, null],
-    ["an acct_ ID", { account: "acct_synthetic0001" }, "acct_synthetic0001"],
+    ["no account", {}],
+    ["account null", { account: null }],
   ] as const)(
-    "TC-PAY-WHK-003-001 positive control, %s: dispatched once and recorded with that stripeAccountId",
-    async (_name, overrides, expected) => {
+    "TC-PAY-WHK-003-001 positive control, %s: dispatched once and recorded with stripeAccountId null (SPEC-070 section 8: stripe_account_id holds no value)",
+    async (_name, overrides) => {
       const store = createFakeReceipts();
       const rig = createIntakeRig({ receipts: store.repository });
       const raw = rawOf(checkoutCompletedEvent({ ...overrides }));
       expect((await rig.post(raw, header(raw))).status).toBe(202);
-      expect(store.inputs[0]?.stripeAccountId).toBe(expected);
+      expect(store.inputs[0]?.stripeAccountId).toBeNull();
       expect(rig.dispatched).toHaveLength(1);
       expect(rig.of(FAIL_CLOSED_EVENT)).toHaveLength(0);
     },

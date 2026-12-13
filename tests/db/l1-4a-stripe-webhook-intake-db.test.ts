@@ -350,13 +350,17 @@ describe("TC-PAY-WHK-007-001 a new Event leaves exactly one RECEIVED Receipt wit
     expect(String(row.snapshot_text).length).toBeLessThan(raw.length);
   });
 
-  it("TC-PAY-WHK-007-001 neither the raw body nor any of its personal values is in any row of any table of the app schema, and an Event's account is stored in its own column and not in the snapshot", async () => {
+  it("TC-PAY-WHK-007-001 neither the raw body nor any of its personal values is in any row of any table of the app schema; an Event whose account is null leaves stripe_account_id null and puts no account in the snapshot, and an Event with an account makes no row (SPEC-070 section 8, UCR-070-003 in PR #158)", async () => {
     const id = nextEventId();
     const rig = rigOn();
-    const raw = bodyFor(id, { account: "acct_synthetic0001" });
+    const raw = bodyFor(id, { account: null });
     expect((await rig.post(raw, headers(raw))).status).toBe(202);
-    expect((await receiptRows(id))[0]).toMatchObject({ stripe_account_id: "acct_synthetic0001" });
+    expect((await receiptRows(id))[0]).toMatchObject({ stripe_account_id: null });
     expect((await receiptRows(id))[0]?.canonical_snapshot as object).not.toHaveProperty("account");
+    const connectedId = nextEventId();
+    const connected = bodyFor(connectedId, { account: "acct_synthetic0001" });
+    expect((await rig.post(connected, headers(connected))).status).toBe(400);
+    expect(await receiptRows(connectedId)).toHaveLength(0);
     for (const marker of [
       ...RAW_MARKERS,
       '"line1"',

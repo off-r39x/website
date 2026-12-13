@@ -116,12 +116,7 @@ describe("TC-SEC-PII-007-001 the snapshot of a verified Event is a fixed allowli
   });
 
   it("TC-SEC-PII-007-001 no key outside the allowlist, no excluded name and no personal value appears anywhere in the snapshot, whatever the input carries", () => {
-    const raw = rawOf(
-      checkoutCompletedEvent(
-        { account: "acct_synthetic0001" },
-        { charge: "ch_synthetic0001", amount: 1000 },
-      ),
-    );
+    const raw = rawOf(checkoutCompletedEvent({}, { charge: "ch_synthetic0001", amount: 1000 }));
     const snapshot = snapshotOf(raw);
     for (const key of Object.keys(snapshot)) expect(ALLOWLIST).toContain(key);
     const text = JSON.stringify(snapshot);
@@ -143,17 +138,19 @@ describe("TC-SEC-PII-007-001 the snapshot of a verified Event is a fixed allowli
     expect(snapshot.amount).toBe(1000);
   });
 
-  it("TC-SEC-PII-007-001 the Event's account is returned as `account` (for the stripe_account_id column) and never enters the snapshot; an absent or null account is null, and an account of the wrong shape is not omitted but refuses the Event (TC-PAY-WHK-003-001)", () => {
+  it("TC-SEC-PII-007-001 `account` (for the stripe_account_id column) is null for an Event whose account is absent or null and never enters the snapshot; an Event whose account is present, well-formed or not, is refused (SPEC-070 section 8, UCR-070-003 in PR #158, TC-PAY-WHK-003-001)", () => {
     const accountOf = (account: unknown) =>
       verified(rawOf(checkoutCompletedEvent({ account }))).account;
-    expect(accountOf("acct_synthetic0001")).toBe("acct_synthetic0001");
-    expect(
-      verified(rawOf(checkoutCompletedEvent({ account: "acct_synthetic0001" }))).snapshot,
-    ).not.toHaveProperty("account");
     expect(accountOf(null)).toBeNull();
     expect(verified(rawOf(checkoutCompletedEvent())).account).toBeNull();
-    // Review of PR #157: a malformed account must not look like an absent one.
+    expect(verified(rawOf(checkoutCompletedEvent({ account: null }))).snapshot).not.toHaveProperty(
+      "account",
+    );
+    // This system does not use Stripe Connect: any account but absent or null refuses the Event, so neither a
+    // connected account's Event nor a malformed account can look like an Event of this system's own account.
     for (const bad of [
+      "acct_synthetic0001",
+      "acct_1SyntheticAccount0002",
       "ACCT_x",
       "acct_",
       "synthetic",
