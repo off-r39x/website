@@ -13,6 +13,7 @@ import { catalogQuery, requiredCatalog } from "../../packages/db/src/schema-cont
 import { installSyntheticDirectory, prepareFoundationDatabase } from "../harness/db/foundation.ts";
 import { GOLDEN_COLUMNS, GOLDEN_CONSTRAINTS } from "../harness/db/idempotency-golden.ts";
 import { PAYMENT_DEADLINE_EXPRESSION } from "../harness/db/orders-payments-golden.ts";
+import { readinessFailures } from "../harness/db/readiness-events.ts";
 import { testSessionOptions } from "../harness/db/session-options.ts";
 
 // SPEC-180 INF-HLT-006 (Common 7): pg_get_expr and pg_get_constraintdef write interval literals in the
@@ -65,8 +66,6 @@ const goldenExpiryCheck = GOLDEN_CONSTRAINTS.find(
 )?.[2];
 
 const quoteIdent = (value: string) => `"${value.replaceAll('"', '""')}"`;
-const failClosed = (events: readonly LogEvent[]) =>
-  events.filter((event) => event.event_name === "security.fail_closed.triggered");
 
 type Queryable = Pick<Client, "query">;
 
@@ -315,7 +314,7 @@ describe("readiness and the catalog goldens under a non-default IntervalStyle (r
                 ready: true,
                 failures: [],
               });
-              expect(failClosed(events), service).toEqual([]);
+              expect(readinessFailures(events), service).toEqual([]);
             } finally {
               await runtime.close();
             }

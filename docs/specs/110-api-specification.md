@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-110
 title: API Specification
-version: 2.20.1
+version: 2.23.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -498,6 +498,7 @@ listも同じ`data`内に`items/page`を持つ。
 |---:|---|---|---|
 | 400 | `MALFORMED_REQUEST` | JSON / syntax（未対応content typeは415 `UNSUPPORTED_MEDIA_TYPE`） | No |
 | 400 | `VALIDATION_FAILED` | Zod / field validation（`API-IDM-011` の対象Operationの `Idempotency-Key` の欠落・形式不正を含む） | No |
+| 400 | `WEBHOOK_SIGNATURE_INVALID` | Stripe Webhook（§32 `API-WHK-001`）の署名の欠落・不正・timestamp許容時間外、および署名検証の成功の後の拒否（§32 手順5） | No |
 | 401 | `AUTHENTICATION_REQUIRED` | credentialなし / invalid session | 条件付き |
 | 403 | `EMAIL_VERIFICATION_REQUIRED` | verified email必須 | No |
 | 403 | `AUTHORIZATION_DENIED` | Role / Capability不足 | No |
@@ -608,7 +609,7 @@ rate limit（`SPEC-140` Part XIII）は上記の番号付き手順に次の位�
 | 手順2でtokenの構造検査または署名検証に失敗した直後 | 該当するAuthentication-failure guardを1回の評価として評価する。上限内なら1件を記録して `401`、上限に達していれば記録せず `429` を返す（`SEC-ABU-020` / `SEC-ABU-021`）。token検証に成功したrequestは、guardへ記録せず、guardの失敗数そのものを理由には拒否されない。署名検証は検証枠（通常枠または制限枠）の中で行い、失敗数が上限に達したIP、または同時検証slotを超えて並行するIPのtokenは制限枠で検証され、制限枠が尽きている間は `429` になりうる（`SEC-ABU-033`）。cacheのkeyで検証できずJWKSのrefreshも開始できない場合は `503 AUTH_SERVICE_TEMPORARY_FAILURE`（guardに数えない。`SPEC-150` `REL-AUTH-002`） |
 | 手順2の成功後、手順3の前（段階2） | per-auth-subject / per-staff-subject / per-admin-subjectを評価する |
 | Webhookの署名検証の成功後、DB accessとReceipt作成の前（段階2） | webhook classのglobal ruleを評価する（`SEC-ABU-030`）。無効署名のrequestはglobal counterを消費しない |
-| 購入開始（`API-PUR-CART-001`、`API-PUR-ENTRY-001`、`API-PUR-GDS-001`、`API-PUR-KRK-001`）のみ。手順5の後の `purchase.start` の確認（§28。owner relationを持たないため手順6に相当する確認はなく、認可確認はこのCapabilityの確認である）の成功後、段階3の前 | 読取り専用の購入可否の事前確認（`API-PUR-ELG-001` と同じ判定。書込み・lockなし）。`purchase.start` の確認より前の手順（認証、メール確認、Business Profile解決）または `purchase.start` の確認で拒否されたrequestは、事前確認にも段階3にも到達しない。全対象が購入可能な場合だけ段階3を評価し、1つでも不可なら段階3を評価せず手順8のTransactionへ進む（`SEC-ABU-029`） |
+| 購入開始（`API-PUR-CART-001`、`API-PUR-ENTRY-001`、`API-PUR-GDS-001`、`API-PUR-KRK-001`）のみ。手順5の後の `purchase.start` の確認（§28。owner relationを持たないため手順6に相当する確認はなく、認可確認はこのCapabilityの確認である）の成功後、段階3の前 | 読取り専用の購入可否の事前確認（`API-PUR-ELG-001` と同じ判定。書込み・lockなし）。`purchase.start` の確認より前の手順（認証、メール確認、Business Profile解決）または `purchase.start` の確認で拒否されたrequestは、事前確認にも段階3にも到達しない。全対象が購入可能で、読んだ現在の単価と要求数量から求めた合計が `SPEC-030` `BR-SAL-011` の金額の上限以下の場合だけ段階3を評価し、1つでも不可、または合計が上限を超えるなら段階3を評価せず手順8のTransactionへ進む（`SEC-ABU-029`、`UCR-030-006`） |
 | 手順6（owner relation）、手順7（Role + Capability）、または購入開始の `purchase.start` の確認の成功後、手順8の前（段階3） | resource key、QR digest、target resource / target profileを、そのkeyの導出に必要な入力の構文検証後に評価する（`SEC-ABU-029`。参照は `API-RLC-006` / `API-RLC-007`）。owner relationを持つself operationでは、手順6のowner-safeな取得が存在確認を兼ね、存在しない・他人の対象は段階3に到達しない。Staff / Admin operationでは、対象の存在確認（手順8以降の照会）より前に評価する（`API-ADM-ROL-003` だけは、対象profileを読取り専用の照会で解決した後）。複数Itemを持つ `API-PUR-CART-001` は、全Itemのdistinctな参照を1回のatomic評価に含める。手順6 / 7が失敗した（`403` / `404`）requestは、段階3のcounterに記録しない。段階3を通過した後に手順8以降で `404` / `409` 等になったrequestは、段階3のcounterを消費したままになる |
 
 **段階2とDB accessの境界:** 段階2が使うAuth Subject識別子は、手順2で検証済みのtokenのclaimから得る値であり、DB accessを必要としない。手順4の「Auth Subject取得」は、この検証済みの識別子を確定する非DBの手順であり、手順3はこの識別子で照会する。DBを参照する最初の手順は手順3（Email verified check）である。手順3は、Identityの存在と確認済み状態を `SPEC-100` §5.1 の限定ビューの現在状態から判定し、JWTのEmail / verified claimに依存しない（§23、`SPEC-060` §8.3、`SPEC-140` `SEC-AUTH-003`）。手順3と手順5（Business Profile resolution）は同じ1回の読取りで取得してよいが、判定は手順3を手順5より先に行う。Identityが存在しEmailが未確認の場合は、Business Profileの有無・整合性を判定せず `403 EMAIL_VERIFICATION_REQUIRED` とする。実装は、token検証とAuth Subject取得（DBなし）を、Email verified checkとPrincipal / Business Profileの解決（DBあり）から分離し、段階2を両者の間に置く。token検証と同じ処理の中でPrincipalをDBで解決する構成のままでは、DB accessの前にrate limitを評価できないため、実装は段階2を置ける形に分離しなければならない。
@@ -809,6 +810,8 @@ Karaokeの購入を開始するOperation（`API-PUR-KRK-001`）が、当該relea
 - Capability `purchase.start`
 - `Idempotency-Key` required
 - Client price / currency / owner / payment result禁止
+- Order Item Snapshotの名称（`UCR-030-005`）: transaction Aで販売条件の判定がすべて成立し、Order Itemを作る時点で、作るSnapshotの名称が `SPEC-030` `BR-SAL-010` に反する場合（規則に反して保存された販売対象の名称から作る場合。DBのCHECK（`SPEC-100` `DB-SAL-003`）が有効なら通常は起きないが、Snapshotの作成の前に本検証を行い、CHECKの `23514` を待たない）は、Order・Allocation・Hold・明細・Goods履行拡張を作らず、数量counterとSlotの状態を更新せずにrollbackし、`500 INTERNAL_ERROR`（`details: null`）とする。replay記録（§18.1）も残らない（`API-IDM-004`）。名称を切り詰め・置換・除去で補正してSnapshotを作らず、`409 STATE_CONFLICT`・`item_failures`・新しいreasonに変換しない。段階3（`SPEC-140` `SEC-ABU-029`）を通過して記録されたcounterは、`API-PUR-CART-001` のCurrencyの場合と同じく記録済みのままとなる。販売条件の判定が不成立の場合は、Order Itemを作らないので本項に当たらず、各Operationの不成立の応答とする。
+- 金額の上限（`UCR-030-006`）: (1) 単価: transaction Aで販売条件の判定がすべて成立し、Order Itemを作る時点で、作るSnapshotの単価が `SPEC-030` `BR-SAL-011` の金額の上限（通貨の最小単位で99,999,999）を超える場合（規則に反して保存された販売対象の `unit_amount` から作る場合。DBのCHECK（`SPEC-100` `DB-MNY-003`）が有効なら通常は起きないが、Snapshotの作成の前に本検証を行い、CHECKの `23514` を待たない）は、名称の場合と同じく、Order・Allocation・Hold・明細・Goods履行拡張を作らず、数量counterとSlotの状態を更新せずにrollbackし、`500 INTERNAL_ERROR`（`details: null`）とする。(2) 合計: 販売条件の判定がすべて成立し、Snapshotの名称と単価が規則を満たす場合に、作るOrderの合計（各Order Itemの単価×数量の和。`SPEC-070` `PAY-ORD-007`）が金額の上限を超えるときは、Order・Allocation・Hold・明細・Goods履行拡張を作らず、数量counterとSlotの状態を更新せずにrollbackし、`422 DOMAIN_RULE_VIOLATION`（`details: null`）とする。合計は、`bigint` の範囲を超えうる中間値も正確に扱える整数演算で求める（`SPEC-100` `DB-MNY-003`）。(1)・(2) のいずれもreplay記録（§18.1）は残らず（`API-IDM-004`）、同じkeyの再送は初回として判定し直す。金額を切り詰めず、Orderを分けず、`409 STATE_CONFLICT`・`item_failures`・新しいreasonに変換しない。`API-PUR-CART-001` のCurrencyの `500` は本項より先に判定する（通貨が混在し合計が上限を超えるcartは、本項の `422` ではなくCurrencyの `500` となる）。段階3（`SPEC-140` `SEC-ABU-029`）は、購入開始の事前確認で読んだ各対象の現在の単価と要求数量から求めた合計が金額の上限を超える場合、購入不可の対象がある場合と同じく評価も記録もせず、そのままtransaction Aへ進む（§24.1、`SPEC-140` §99 項目18）。事前確認の合計の判定は段階3を評価するかどうかだけに使い、応答を決めない（`422` はtransaction Aの判定で確定する）。事前確認の合計が上限以内で段階3を通過した後に、事前確認とtransaction Aの間の価格の変更などで (1) または (2) となった場合は、段階3のcounterは記録済みのままとなる（`SEC-ABU-029` (4)）。`API-PUR-ELG-001` はItemごとの判定であり、合計を評価しない（reasonを加えない）。Karaokeの購入はOrder Itemが1件で数量が1なので、合計は単価と等しく、(2) に当たらない。
 
 ### API-PUR-CART-001 — Unified Cart purchase start
 
@@ -820,7 +823,7 @@ Karaokeの購入を開始するOperation（`API-PUR-KRK-001`）が、当該relea
 - **Purpose:** Entryだけなら `ENTRY_TICKET_PURCHASE`、Goodsだけなら `GOODS_PURCHASE`、双方なら `ENTRY_GOODS_PURCHASE`。全Itemを単一Order／単一Checkoutへ束ねる。
 - **DB:** `SPEC-100` §§47〜49のProfile→全Offering昇順→全Inventory昇順でlockし、全HELD Allocation・Order・明細・Goods履行拡張・counterを1 Transactionで作成する。1件でも不成立ならOrderを作らず部分確保も残さない。
 - **Business conflict:** rollback後に `409 STATE_CONFLICT`、`error.details = { item_failures: [{ kind, target_ref, reasons }] }`。`reasons` は `API-PUR-ELG-001` と同じ有限集合。不成立と確認できた全Itemを識別し、非公開／不存在を区別しない。判定不能なDB障害は503であり、在庫0や競合に変換しない。
-- **Currency（`UCR-030-002`）:** §18.1 のreplay・`409 IDEMPOTENCY_KEY_REUSED`、§52 の既存Orderへの収束に当たらず、transaction Aでlock後に読めたItem（Entry Ticket Offering、Goods）の `currency` が2種類以上ある場合（`SPEC-030` `BR-SAL-009` に反する状態）は、他のItemの販売条件の判定の結果にかかわらず、Order・Allocation・明細・Goods履行拡張を作らず、数量counterを更新せずにrollbackし、`500 INTERNAL_ERROR`（`details: null`）とする。replay記録（§18.1）も残らない（`API-IDM-004`）。`409 STATE_CONFLICT`・`item_failures`・新しいreasonに変換せず、通貨ごとに別のOrderへ分けない。購入開始の事前確認（`SPEC-140` `SEC-ABU-029`）は `API-PUR-ELG-001` と同じ判定で `currency` を見ないため、段階3の扱いは既存の規則（§24.1）のとおりとする。すなわち、事前確認で全Itemが購入可能と判定された場合は段階3を評価し、上限到達の `429`・判定不能の `503`（上の「Rate limit」、§24.1）で終わればtransaction Aへ進まず、本項に当たらない。段階3を通過した場合だけ、counterが記録された後にtransaction Aで本項の `500` となり、counterは記録済みのままとなる。事前確認で購入不可のItemがあった場合は、段階3を評価・記録せずにtransaction Aへ進み、本項に当たれば `409` の `item_failures` ではなく本項の `500` となる。存在しない参照（lock後に読めなかったItem）は比べる対象に含めない。読めたItemの `currency` が1種類以下（読めたItemが0件の場合を含む）なら本項に当たらず、不存在を含む販売条件の判定は上のBusiness conflictのとおり `409 STATE_CONFLICT` の `item_failures` とする。単一Itemの互換経路（`API-PUR-ENTRY-001`、`API-PUR-GDS-001`）では生じない。
+- **Currency（`UCR-030-002`）:** §18.1 のreplay・`409 IDEMPOTENCY_KEY_REUSED`、§52 の既存Orderへの収束に当たらず、transaction Aでlock後に読めたItem（Entry Ticket Offering、Goods）の `currency` が2種類以上ある場合（`SPEC-030` `BR-SAL-009` に反する状態）は、他のItemの販売条件の判定の結果にかかわらず、Order・Allocation・明細・Goods履行拡張を作らず、数量counterを更新せずにrollbackし、`500 INTERNAL_ERROR`（`details: null`）とする。replay記録（§18.1）も残らない（`API-IDM-004`）。`409 STATE_CONFLICT`・`item_failures`・新しいreasonに変換せず、通貨ごとに別のOrderへ分けない。購入開始の事前確認（`SPEC-140` `SEC-ABU-029`）は `API-PUR-ELG-001` と同じ判定で `currency` を見ないため、段階3の扱いは既存の規則（§24.1）のとおりとする。すなわち、事前確認で全Itemが購入可能と判定され、かつ事前確認の合計（`currency` を見ずに求める。§28 の「金額の上限」、`UCR-030-006`）が金額の上限以下の場合は段階3を評価し、上限到達の `429`・判定不能の `503`（上の「Rate limit」、§24.1）で終わればtransaction Aへ進まず、本項に当たらない。段階3を通過した場合だけ、counterが記録された後にtransaction Aで本項の `500` となり、counterは記録済みのままとなる。事前確認で購入不可のItemがあった場合、および全Itemが購入可能でも事前確認の合計が金額の上限を超える場合（例: 通貨の異なる単価50,000,000のItemを数量1ずつ3件）は、段階3を評価・記録せずにtransaction Aへ進み、本項に当たれば `409` の `item_failures` や金額の上限の `422` ではなく本項の `500` となる。存在しない参照（lock後に読めなかったItem）は比べる対象に含めない。読めたItemの `currency` が1種類以下（読めたItemが0件の場合を含む）なら本項に当たらず、不存在を含む販売条件の判定は上のBusiness conflictのとおり `409 STATE_CONFLICT` の `item_failures` とする。単一Itemの互換経路（`API-PUR-ENTRY-001`、`API-PUR-GDS-001`）では生じない。
 - **Checkout / Response:** DB commit後だけ§29のCheckout orchestrationを行う。新規作成201、同一試行のreplay200、dataは `{ order_ref, purpose, state, checkout }` で既存purchase成功契約に従う。Checkoutだけが失敗した場合も追跡可能な同じOrderを保持し、§29の失敗契約で返す。Cartを除去してよいのはOrder作成が安全に確認できた場合だけ。
 - **Idempotency:** §18のprincipal／Operation／Idempotency-Keyとnormalized request hashを使う。同一keyの異なる内容は409。response loss後は同じOrder／Allocation／Checkoutへ収束させ、新Orderを作らない。
 - **Confirmation / release:** 複合Orderは `SPEC-070 PAY-CFM-012〜014` と `SPEC-100 DB-TXN-005` に従い全Itemを一括確定／一括解放。部分権利を通常成功としない。
@@ -1076,19 +1079,51 @@ Trace: `PAY-BRW-*`, `UF-XFN-001,003`, `PG-XFN-001`, `PG-MYP-003〜004`.
 
 1. raw body取得。
 2. Stripe signature header取得。
-3. configured endpoint secretで署名検証。
+3. configured endpoint secretで署名検証。`STRIPE_WEBHOOK_SECRET` で検証できなければ、`STRIPE_WEBHOOK_SECRET_PREVIOUS` が設定されている場合に限りそれで検証する（`SPEC-180` §30.2 `INF-PRV-005`、`SPEC-140` §46.1）。previousで検証したrequestもtimestamp toleranceと手順6のdedupeを省かない（`SPEC-140` `SEC-KEY-007`）。どちらで検証したかは `SPEC-160` §30 の `signature_secret_slot` に記録する。
 4. invalid signatureは`400 WEBHOOK_SIGNATURE_INVALID`。Receiptを正規Eventとして作らない。
-5. verified Stripe Event IDで`app.webhook_receipts` dedupe。
-6. `PROCESSED/IGNORED`ならBusiness effectを再実行せず200。
-7. `FAILED_RETRYABLE`は同Event / Business Causeとしてreprocess。
-8. Payment BindingをStripe Session ID等のserver-side relationから解決。
-9. metadata/client referenceはcross-checkのみ。
-10. current Stripe authorityをserver-to-serverで必要に応じ再取得し、event orderingを信用しない。
-11. amount/currency/environment/payment timeを検証。
-12. PurposeごとのBusiness Confirmation transactionを実行。
-13. Receipt processing resultをDomain transactionと矛盾しない形で確定。
+5. 署名検証の成功の後、次のいずれかに当たる場合も `400 WEBHOOK_SIGNATURE_INVALID`（§21）とする。Webhook Receiptを作らず、`app.webhook_receipts` を含むBusiness Databaseを読み書きせず、Review boundaryへ送らない（`SPEC-140` `SEC-PAY-011`・`SEC-PAY-012`、`SPEC-070` `PAY-WHK-015`）。
+   - payloadをJSONとして読めない
+   - Eventがprovider eventの形（Event ID、`object=event`、type、created、booleanの `livemode`、`data.object`）を満たさない
+   - トップレベルの `account` が欠落・nullのいずれでもない（`SPEC-070` §8。値の形を問わない）
+   - `livemode` が当該環境のStripe modeと一致しない（`SPEC-180` §8.1・§30。`production` は `true`、`staging`・`development`・`test` は `false`）
 
-**Rate limit:** 手順1〜4（署名検証まで）の前には、webhook source IPごとのburst / sustained ruleだけを評価する（段階1）。`stripe_webhook` のglobal rule（3,000/分）は、手順4の署名検証が成功した後、手順5（`app.webhook_receipts` のdedupe。DB access）の前に評価する（段階2、`SPEC-140` `SEC-ABU-030`）。無効署名（手順4）のrequestはglobal counterを消費せず、超過時は `429 RATE_LIMIT_EXCEEDED` を返してReceiptを作らない。
+   上の箇条を上から順に評価し、最初に当たった条件だけで拒否する。`SPEC-160` `OBS-SEC-012` の本eventも、その条件の値で1件だけ出力する。
+6. verified Stripe Event IDで `app.webhook_receipts` をresolveする。Receiptがなければ `RECEIVED` で作り、作ったrequestは手順11以降を行う。一意制約（`stripe_event_id`）の競合に負けたrequestは、既存のReceiptを読み直して手順7〜10で判定する（§21 の既知の一意制約の競合。500にしない）。
+7. `PROCESSED/IGNORED`ならBusiness effectを再実行せず200。
+8. `REVIEW_REQUIRED` なら業務処理をせず200（§32.2。修復は `SPEC-150` §42 の照合）。
+9. `RECEIVED`（処理中、または処理していたprocessが途中で停止した）なら、業務処理を重ねて開始しない（`SPEC-070` `PAY-WHK-008`、`PAY-IDM-003`）。次の条件付き更新を1文のtransactionで行う。
+
+   ```sql
+   UPDATE app.webhook_receipts
+      SET updated_at = transaction_timestamp()
+    WHERE stripe_event_id = $1
+      AND processing_state = 'RECEIVED'
+      AND updated_at <= transaction_timestamp() - interval '8 seconds'
+   ```
+
+   8秒は `SPEC-150` §9 のStripe Webhook handler hard deadlineである。1行を更新したrequestだけが処理を引き継ぎ、同じEvent / Business Causeとして手順11以降を行う。0行のrequest（最後の更新から8秒を過ぎていない、または並行する引き継ぎに負けた）は業務処理をせず `503 TEMPORARY_UNAVAILABLE`（retryable）とし、Receiptを変えない。引き継ぎは `processing_state` を変えない。引き継ぎにはReceiptの `updated_at` の読取りと条件付き更新が要る（`app_api_runtime` の権限は `SPEC-180` §22.2 の「Business APIに必要なSELECT / INSERT / UPDATE」に当たる）。引き継ぎはBusiness Cause単位の冪等性（`SPEC-070` `PAY-WHK-009`、`PAY-IDM-004`、§32.1）を置き換えない。
+10. `FAILED_RETRYABLE`は同Event / Business Causeとしてreprocess。
+11. Payment BindingをStripe Session ID等のserver-side relationから解決。
+12. metadata/client referenceはcross-checkのみ。
+13. current Stripe authorityをserver-to-serverで必要に応じ再取得し、event orderingを信用しない。
+14. amount/currency/payment timeを検証（environmentは手順5で確認済み）。
+15. PurposeごとのBusiness Confirmation transactionを実行。
+16. Receipt processing resultをDomain transactionと矛盾しない形で確定する。確定（`PROCESSED`・`IGNORED`・`FAILED_RETRYABLE`・`REVIEW_REQUIRED` への更新。`SPEC-150` `REL-WHK-004` の一時失敗による保存と、§9 のhard deadlineを過ぎた後の保存を含む）は、そのrequestが手順6でReceiptを作ったとき、手順9で引き継いだとき、または手順10で読んだときの `processing_state` と `updated_at` をともに条件とする条件付き更新で行う。結果の他の列も同じ文で更新する。
+
+   ```sql
+   UPDATE app.webhook_receipts
+      SET processing_state = $2,
+          updated_at = transaction_timestamp()
+    WHERE stripe_event_id = $1
+      AND processing_state = $3
+      AND updated_at = $4
+   ```
+
+   `$3`・`$4` は、作成・引き継ぎの文の `RETURNING`、または手順6の読取りで得た値とし、`updated_at` はPostgreSQLの精度（マイクロ秒）のまま比較する（ミリ秒へ丸めると一致しない）。Domainの変更（手順15のBusiness Confirmation、Consistency Review Case等）を伴う確定は、その変更と同じtransactionの中で行う。0行のrequestは、別のrequestまたはworkerが処理を引き継いだか結果を確定したので、そのtransactionをROLLBACKし、Receiptを変えずに `503 TEMPORARY_UNAVAILABLE`（retryable）とする。ただし、hard deadline（`SPEC-150` §9）で応答を返した後に残った処理は、応答を返さず、ROLLBACKしてReceiptを変えないだけとする（応答は期限内の5xxで終わっている）。同じ条件付き更新は、`SPEC-150` §27 の内部retryと §42 の照合workerが `FAILED_RETRYABLE` のReceiptを再処理して結果を確定するときにも使う（`SPEC-150` `REL-WHK-004`）。workerの `$3`・`$4` は、そのjobが処理の始めに読んだ値とする。0行のworkerは、Domainの変更をROLLBACKし、Receiptを変えず、そのjobのretryを予約しない（Receiptの現在の状態に従う）。これにより、引き継がれたrequestや古いworkerの遅れた確定は、先に確定した結果を上書きしない（`SPEC-070` `PAY-IDM-003`）。Business Cause単位の冪等性は業務効果の重複を防ぐが、Receiptの状態の逆行は防がないため、この条件を省かない。
+
+**Rate limit:** 手順1〜4（署名検証まで）の前には、webhook source IPごとのburst / sustained ruleだけを評価する（段階1）。`stripe_webhook` のglobal rule（3,000/分）は、手順3の署名検証が成功した後、手順5の確認と手順6（`app.webhook_receipts` のdedupe。DB access）の前に評価する（段階2、`SPEC-140` `SEC-ABU-030`）。手順5で拒否されるrequestは署名検証に成功しているので、global counterを消費する。無効署名（手順4）のrequestはglobal counterを消費せず、超過時は `429 RATE_LIMIT_EXCEEDED` を返してReceiptを作らない。
+
+**応答:** 本routeの応答は §19 / §20 のenvelopeを使う。成功（§32.2のHTTP 200の行）のbodyは `{"data":{},"meta":{"request_id":"<uuid>"}}` とし、`data` に処理結果・Event・Receiptの情報を入れない。errorの `details` は `null` とする。Receiptの作成・読取り・更新がDBの一時障害（接続、timeout、§50 の `57014` を含む）で完了しない場合は `503 DATABASE_TEMPORARY_FAILURE`（retryable。`SPEC-150` `REL-WHK-003`）とし、Receiptを正規に処理済みとして扱わない。`FAILED_RETRYABLE` の `500`（§32.2）は `INTERNAL_ERROR`、`retryable: true` とする（§21）。
 
 ### 32.1 Business Confirmation transaction
 
@@ -1107,10 +1142,18 @@ Trace: `PAY-BRW-*`, `UF-XFN-001,003`, `PG-XFN-001`, `PG-MYP-003〜004`.
 | duplicate processed/ignored | 200 | 不要 |
 | `FAILED_RETRYABLE` | 500 | Stripe retryを促す |
 | `REVIEW_REQUIRED` | 200 | 同じEvent再送だけで自動解決を期待しない |
+| duplicate review_required（手順8） | 200 | 同じEvent再送だけで自動解決を期待しない |
+| duplicate received（手順9の条件付き更新が0行） | 503 `TEMPORARY_UNAVAILABLE` | Stripe retryを促す |
+| duplicate received（手順9で引き継いだ） | 引き継いだ処理の結果の行 | 同左 |
+| 処理を引き継がれた後の確定（手順16の条件付き更新が0行。応答を返す前の場合） | 503 `TEMPORARY_UNAVAILABLE` | Stripe retryを促す。Receiptは引き継いだrequestの結果のまま |
+| 署名の欠落・不正・tolerance外、署名検証の成功の後の拒否（手順4・5） | 400 `WEBHOOK_SIGNATURE_INVALID` | Receiptを作らない。2xxでないためProviderは再送しうるが、構成を直すまで同じ結果になる |
+| Receiptを作成・読取り・更新できないDBの一時障害 | 503 `DATABASE_TEMPORARY_FAILURE` | Stripe retryを促す |
+
+表のHTTPの列の応答のbodyは §32 の **応答** のとおりとする。
 
 `REVIEW_REQUIRED`でProvider retryを無限に誘発しない。内部Consistency Reviewを永続化し運用へ接続する。
 
-Trace: `PAY-WHK-*`, `PAY-CFM-*`, `DB-PAY-005`, `app.webhook_receipts`, `INV-010-02,07,10`.
+Trace: `PAY-WHK-*`, `PAY-CFM-*`, `DB-PAY-005`, `app.webhook_receipts`, `INV-010-02,07,10`, `SEC-PAY-007`, `SEC-PAY-011`, `SEC-PAY-012`.
 
 ---
 
@@ -1719,6 +1762,8 @@ Capability `goods_inventory.manage`。Goods Inventory mutationはcurrent counter
 - **Body allowlist:** `name`, `description`, `unit_amount`, `currency`, `sales_starts_at`, `sales_ends_at`, `sale_control_state`（`ENABLED|SUSPENDED`）, `purchase_limit`, `expected_updated_at`（optional）。
 - **Forbidden:** Inventory counter（`saleable_capacity` / `held_quantity` / `committed_quantity`）を同PATCHへ混在させない。Inventory変更は`API-ADM-GDS-005`を使用する。
 - **DB:** Goods row `FOR UPDATE`; conditional update; `sales_starts_at < sales_ends_at` CHECK fallback。
+- **Unit amount（`UCR-030-006`）:** Bodyに `unit_amount` がある場合、通貨の最小単位で0以上99,999,999以下の整数（`SPEC-030` `BR-SAL-011` の金額の上限）でなければ `400 VALIDATION_FAILED` とし、どのfieldも変更しない。上限へ切り詰めない。DBのCHECK（`SPEC-100` `DB-MNY-003`）は最後の防御であり、本検証の代わりにしない。既存のOrder Item Snapshotの単価とOrderの合計は変えない（`BR-SAL-002`）。
+- **Name（`UCR-030-005`）:** Bodyに `name` がある場合、ECMAScript `String.prototype.trim()` 相当で前後の空白を除いてから `SPEC-030` `BR-SAL-010` の規則（空でない、well-formed、1〜200 Unicode code points、`Cc` を含まない）で検証し、trim後の値を保存する。反する値（空白だけの値と `null` を含む）は `400 VALIDATION_FAILED` とし、どのfieldも変更しない。切り詰め、置換文字（U+FFFD）への置き換え、該当code pointの除去で補正しない。DBのCHECK（`SPEC-100` `DB-SAL-003`）は最後の防御であり、本検証の代わりにしない。既存のOrder Item Snapshotの名称は変えない（`BR-SAL-002`）。
 - **Currency（`UCR-030-002`）:** Bodyに `currency` があり、その値が当該Eventの他の販売設定（対象の行を除くEntry Ticket Offering、Karaoke Sales Configuration、Goods）のいずれの `currency` とも一致しない場合は、`422 DOMAIN_RULE_VIOLATION` とし、どのfieldも変更しない（`SPEC-030` `BR-SAL-009`）。他の販売設定の `currency` が揃っていれば、それと異なる値への変更を拒否する。他の販売設定に `currency` が2種類以上ある（規則に反した混在。`SPEC-030` §28 `UCR-030-002`）場合は、そのいずれかと同じ値への変更を受け付け、販売設定を1件ずつ同じ `currency` へ揃えて回復できるようにする。他の販売設定は、対象の行を `FOR UPDATE` した同じtransactionで読む。他の販売設定がなければ、`currency` の値を他と比べない。Bodyに `currency` がない変更では本検証を行わない。
 - **Conflicts:** `409 STATE_CONFLICT` / `422 DOMAIN_RULE_VIOLATION`。
 - **Effect:** 新規purchase判定へ反映し、既存Order Item price snapshotへ遡及しない（`BR-SAL-002`）。
@@ -1824,6 +1869,8 @@ Capability `entry_sales.manage`（`SPEC-060 AR-ROLE-016〜018`）。通常Admini
 - **Zod:** strict object。`held_quantity` / `committed_quantity` / Internal ID / Event ID / Client price authorityを受け取らない。`sales_starts_at < sales_ends_at`、`checkin_opens_at < checkin_closes_at`（both non-null）。
 - **Preconditions / conflicts:** `sales_capacity >= held_quantity + committed_quantity` をserver-sideで再評価。違反は`422 DOMAIN_RULE_VIOLATION`。concurrent updateは`409 STATE_CONFLICT`。`BR-SAL-008`を維持。
 - **DB:** Offering row `FOR UPDATE`; counter / current period再評価; conditional update; `held + committed <= sales_capacity` CHECK fallback。
+- **Unit amount（`UCR-030-006`）:** Bodyに `unit_amount` がある場合、通貨の最小単位で0以上99,999,999以下の整数（`SPEC-030` `BR-SAL-011` の金額の上限）でなければ `400 VALIDATION_FAILED` とし、どのfieldも変更しない。上限へ切り詰めない。DBのCHECK（`SPEC-100` `DB-MNY-003`）は最後の防御であり、本検証の代わりにしない。既存のOrder Item Snapshotの単価とOrderの合計は変えない（`BR-SAL-002`）。
+- **Name（`UCR-030-005`）:** Bodyに `name` がある場合、ECMAScript `String.prototype.trim()` 相当で前後の空白を除いてから `SPEC-030` `BR-SAL-010` の規則（空でない、well-formed、1〜200 Unicode code points、`Cc` を含まない）で検証し、trim後の値を保存する。反する値（空白だけの値と `null` を含む）は `400 VALIDATION_FAILED` とし、どのfieldも変更しない。切り詰め、置換文字（U+FFFD）への置き換え、該当code pointの除去で補正しない。DBのCHECK（`SPEC-100` `DB-SAL-003`）は最後の防御であり、本検証の代わりにしない。既存のOrder Item Snapshotの名称は変えない（`BR-SAL-002`）。
 - **Currency（`UCR-030-002`）:** Bodyに `currency` があり、その値が当該Eventの他の販売設定（対象の行を除くEntry Ticket Offering、Karaoke Sales Configuration、Goods）のいずれの `currency` とも一致しない場合は、`422 DOMAIN_RULE_VIOLATION` とし、どのfieldも変更しない（`SPEC-030` `BR-SAL-009`）。他の販売設定の `currency` が揃っていれば、それと異なる値への変更を拒否する。他の販売設定に `currency` が2種類以上ある（規則に反した混在。`SPEC-030` §28 `UCR-030-002`）場合は、そのいずれかと同じ値への変更を受け付け、販売設定を1件ずつ同じ `currency` へ揃えて回復できるようにする。他の販売設定は、対象の行を `FOR UPDATE` した同じtransactionで読む。他の販売設定がなければ、`currency` の値を他と比べない。Bodyに `currency` がない変更では本検証を行わない。
 - **Effect:** 新規purchase判定へ反映。既存Order Item snapshotを遡及変更しない（`BR-SAL-002`）。
 - **Transaction:** single DB transaction。External callなし。
@@ -1861,6 +1908,8 @@ Capability `karaoke_sales.manage`（`SPEC-060 AR-ROLE-016〜018`）。`karaoke_s
 - **Preconditions:** `sales_starts_at < sales_ends_at`。current Slot / Hold / Reservation / Ticket / Order snapshotを暗黙変更しない。
 - **Conflicts:** `409 STATE_CONFLICT` / `422 DOMAIN_RULE_VIOLATION`。
 - **DB:** Sales Configuration row `FOR UPDATE`; conditional update。
+- **Unit amount（`UCR-030-006`）:** Bodyに `unit_amount` がある場合、通貨の最小単位で0以上99,999,999以下の整数（`SPEC-030` `BR-SAL-011` の金額の上限）でなければ `400 VALIDATION_FAILED` とし、どのfieldも変更しない。上限へ切り詰めない。DBのCHECK（`SPEC-100` `DB-MNY-003`）は最後の防御であり、本検証の代わりにしない。既存のOrder Item Snapshotの単価とOrderの合計は変えない（`BR-SAL-002`）。
+- **Name（`UCR-030-005`）:** Bodyに `name` がある場合、ECMAScript `String.prototype.trim()` 相当で前後の空白を除いてから `SPEC-030` `BR-SAL-010` の規則（空でない、well-formed、1〜200 Unicode code points、`Cc` を含まない）で検証し、trim後の値を保存する。反する値（空白だけの値と `null` を含む）は `400 VALIDATION_FAILED` とし、どのfieldも変更しない。切り詰め、置換文字（U+FFFD）への置き換え、該当code pointの除去で補正しない。DBのCHECK（`SPEC-100` `DB-SAL-003`）は最後の防御であり、本検証の代わりにしない。既存のOrder Item Snapshotの名称は変えない（`BR-SAL-002`）。
 - **Currency（`UCR-030-002`）:** Bodyに `currency` があり、その値が当該Eventの他の販売設定（対象の行を除くEntry Ticket Offering、Karaoke Sales Configuration、Goods）のいずれの `currency` とも一致しない場合は、`422 DOMAIN_RULE_VIOLATION` とし、どのfieldも変更しない（`SPEC-030` `BR-SAL-009`）。他の販売設定の `currency` が揃っていれば、それと異なる値への変更を拒否する。他の販売設定に `currency` が2種類以上ある（規則に反した混在。`SPEC-030` §28 `UCR-030-002`）場合は、そのいずれかと同じ値への変更を受け付け、販売設定を1件ずつ同じ `currency` へ揃えて回復できるようにする。他の販売設定は、対象の行を `FOR UPDATE` した同じtransactionで読む。他の販売設定がなければ、`currency` の値を他と比べない。Bodyに `currency` がない変更では本検証を行わない。
 - **Effect:** 新規availability / purchase startへ反映。標準15 + 5 cycleをAdmin UIから変更しない。
 - **Response 200:** updated Sales Configuration（`API-ADM-KRK-SALES-002`と同形、15 / 5 read-onlyを含む）。
@@ -2267,7 +2316,7 @@ Consistency Review readは §48.3 `consistencyReviewListQuery` を使用し、de
 - `57014`（`query_canceled`。statement timeoutとcancel requestを区別しない）: Honoは自動retryしない（`SPEC-150` `REL-DB-001`・`REL-DB-010`）。読取りのOperationか、transactionの中かを問わず、次のとおり扱う。
   - **`COMMIT` より前の文:** 明示的なtransactionの中で `COMMIT` より前の文が `57014` で失敗した場合、当該transactionはcommitされない。明示的に `ROLLBACK` し、Order・Allocation・counter・replay記録（§18.1）など当該transactionの書込みは残らない。書込みを含まない読取りの文（transactionを使わない単独の読取りを含む）も、この場合と同じに扱う。
   - **`COMMIT`:** `COMMIT`、または書込みを含み暗黙のtransaction（`BEGIN` なしの単独の文）でcommitされる文が `57014` を返した場合、commitの成否は不明である。PostgreSQLは、commitの完了後に保留中のcancelを処理して `57014` を返すことがある。§51 のcommitの成否が不明な場合（`SPEC-150` `REL-DB-006` の `UNKNOWN_RESULT`）とし、commit済みとも未commitとも断定しない。
-  - **応答:** どちらの場合も、Operationを完了できない（必須のデータを取得できない、業務更新が成立したと確認できない）なら `503 DATABASE_TEMPORARY_FAILURE`（retryable）とし、空の一覧、`404`、在庫0、不成立、`500` に変換しない。ただし、Operationが部分障害の応答を定める場合（§31 `API-ORD-003` の `notification_summary: null`）と、Provider向けの結果の表を持つWebhook route（§32.2。`FAILED_RETRYABLE` は `500`、Receiptを保存できない場合は `SPEC-150` `REL-WHK-003` の5xx）は、その定めに従う。同じOperationで先にcommitしたtransactionの結果は §18.1・§52 のとおり扱う。
+  - **応答:** どちらの場合も、Operationを完了できない（必須のデータを取得できない、業務更新が成立したと確認できない）なら `503 DATABASE_TEMPORARY_FAILURE`（retryable）とし、空の一覧、`404`、在庫0、不成立、`500` に変換しない。ただし、Operationが部分障害の応答を定める場合（§31 `API-ORD-003` の `notification_summary: null`）と、Provider向けの結果の表を持つWebhook route（§32.2。`FAILED_RETRYABLE` は `500`、Receiptを保存できない場合は `SPEC-150` `REL-WHK-003` の `503 DATABASE_TEMPORARY_FAILURE`（§32））は、その定めに従う。同じOperationで先にcommitしたtransactionの結果は §18.1・§52 のとおり扱う。
   - **Clientの再試行:** 他の `503 DATABASE_TEMPORARY_FAILURE` と同じく `SPEC-150` §13 に従い、`57014` だけの再送規則を設けない。
 - `23505`: constraint名を分類。Known idempotent duplicateはexisting resultへ収束、known capacity/active unique loserは409、unknownは500/review。
 - `23514`:通常はimplementation/domain invariant mismatch。Client validation errorへ安易に変換しない。
@@ -2597,6 +2646,10 @@ resolveConsistencyReviewCase()
 56. `API-ORD-001` と `API-ORD-003` は §31 の形で返す。一覧は `limit` と `cursor` 以外のqueryを `400` とし、cursorを本人のBusiness Profileに結び付け、別のProfileのcursorを `400 VALIDATION_FAILED` とする。`outcome` は §31 の対応で導き、`receipt` は支払完了済みのPayment BindingにReceipt URLがある `CONFIRMED` のOrderだけ、`entitlements` は `CONFIRMED` のOrderだけが値を持つ。Internal ID・Stripe ID・宛先を返さない（`UCR-110-019`）。
 57. `API-ORD-002`（Entry・Goods・複合）は §30 の表のとおり判定する。`PREPARED` はCheckout Attemptが0件か全件 `FAILED` の場合だけProviderを呼ばずに取り消し、それ以外の `PREPARED` とProviderの結果不明は `424 STRIPE_TEMPORARY_FAILURE`、成功Paymentとlock後の前提の変化は `409 STATE_CONFLICT` とし、いずれもOrder・資源を変えず、`REVIEW_REQUIRED` にしない。同じkeyで別の要求の有効な記録があれば、状態別の判定より先に `409 IDEMPOTENCY_KEY_REUSED` とする（§30 手順1）。記録（§18.1）は §30 の手順に従う。`PREPARED` の `424` と、手順1で判定が決まる終端Stateの `409` は記録を作らない。`AWAITING_PAYMENT` で手順2の後に決まる `424`・`409`（Providerの結果不明、成功Payment、lock後の前提の変化）は、手順2で確定した記録を残し、同じkeyの再送はreplayとしてその時点の状態から判定し直す。Provider呼出しはDB transactionの外で行う。`AWAITING_PAYMENT` のOrderでは、Provider呼出しの前に記録だけを書く最小のtransactionで記録を確定し、同じkeyの別の要求（別のOrderを含む。同時要求を含む）はActive Checkoutを失効させずに `409 IDEMPOTENCY_KEY_REUSED` とする。成功は初回・replayとも `200` で、`data` は `API-ORD-001` のitemの形とする（`UCR-110-020`）。
 58. `API-ORD-002` の解放でcounterが不足した場合は、Order・Allocation・counter・Goods Order Itemを変えず、Caseをcommitしてから `409 CONSISTENCY_REVIEW_REQUIRED`（`details: null`）を返し、解放のtransactionでは記録を書かない（§30の手順2で確定した記録は残る。`SPEC-150` `REL-REC-018`、`UCR-150-006`）。
+59. Entry Ticket Offering、Karaoke Sales Configuration、Goodsの `name` は `SPEC-030` `BR-SAL-010` に従う。`API-ADM-ENT-SALES-003`・`API-ADM-KRK-SALES-003`・`API-ADM-GDS-004` は、Bodyの `name` をtrimしてから検証してtrim後の値を保存し、反する値を補正せず `400 VALIDATION_FAILED` で拒否する。購入開始は、作るOrder Item Snapshotの名称が規則に反する場合、Order・Allocation・Hold・replay記録を残さずに `500 INTERNAL_ERROR` とする（§28、`UCR-030-005`）。
+60. 販売設定の価格、Order Item Snapshotの単価と小計、Orderの合計は `SPEC-030` `BR-SAL-011` の金額の上限（通貨の最小単位で99,999,999以下）に従う。`API-ADM-ENT-SALES-003`・`API-ADM-KRK-SALES-003`・`API-ADM-GDS-004` は、上限を超える `unit_amount` を補正せず `400 VALIDATION_FAILED` で拒否する。購入開始は、作るSnapshotの単価が上限を超える場合は `500 INTERNAL_ERROR`、合計が上限を超える場合は `422 DOMAIN_RULE_VIOLATION`（`details: null`）とし、いずれもOrder・Allocation・Hold・replay記録を残さない。合計が上限を超える要求は、購入開始の事前確認で合計の超過が分かれば段階3の共有商品枠を記録しない（§28、§24.1、`UCR-030-006`）。
+61. `API-WHK-001` の応答は §19 / §20 のenvelopeを使い、成功（`PROCESSED`・`IGNORED` の処理結果と、`PROCESSED`・`IGNORED`・`REVIEW_REQUIRED` のReceiptがある重複、`REVIEW_REQUIRED` の処理結果）は `200` でbodyが `{"data":{},"meta":{"request_id":…}}`、署名の欠落・不正・tolerance外と署名検証の成功の後の拒否（§32 手順5）は `400 WEBHOOK_SIGNATURE_INVALID`（§21、Receiptを作らない）、Receiptを保存できないDBの一時障害は `503 DATABASE_TEMPORARY_FAILURE`、`FAILED_RETRYABLE` は `500 INTERNAL_ERROR`（`retryable: true`）である（`UCR-110-021`、`UCR-140-005`）。
+62. `API-WHK-001` は、`REVIEW_REQUIRED` のReceiptがある同じEvent IDの再受信に業務処理をせず `200` を返す。`RECEIVED` のReceiptがある同じEvent IDの再受信は業務処理を重ねて開始せず、`updated_at` が8秒（`SPEC-150` §9）より古い場合に限り、条件付き更新に勝った1つのrequestだけが同じEvent / Business Causeとして引き継ぎ、それ以外は `503 TEMPORARY_UNAVAILABLE` とする。Receiptの結果の確定は、作成・引き継ぎ・読取りのときの `processing_state` と `updated_at` を条件とする条件付き更新で行い、0行のrequestは確定せず、Domainの変更をROLLBACKして `503 TEMPORARY_UNAVAILABLE` とする（hard deadlineで応答を返した後に残った処理は、応答を返さない）。`SPEC-150` §27・§42 のworkerの確定も同じ条件による（§32 手順8・9・16、`UCR-110-022`）。
 
 ---
 
@@ -2922,3 +2975,58 @@ retry count / backoff / queue / operator RunbookはSPEC-150。本書§48.5はSPE
 ### UCR-180-008 — INCORPORATED（SPEC-180起票）
 
 - **Status:** `INCORPORATED`（本改訂 v2.20.1）。§31 `API-ORD-003` の `receipt` が `{ "url": ... }` になる条件に、`SPEC-140` `SEC-PAY-017` の照合を満たすことを明記した。改訂前の「`receipt.url`は取得可能な安全なStripe receipt情報だけ」を具体化するだけで、Response shapeは変えない。要求・理由は `SPEC-180` §81 `UCR-180-008` に記録した。
+
+### UCR-030-005 — INCORPORATED（SPEC-030起票）
+
+`SPEC-030` が記録した販売対象の表示名称の規則（`UCR-030-005`、`SPEC-030` §28 `BR-SAL-010`。プロジェクト所有者の決定、2026-12-08）のうち、本書が所有する部分を本改訂（v2.21.0）で反映した。現在の契約は本文を正とする。
+
+- `API-ADM-ENT-SALES-003`、`API-ADM-GDS-004`、`API-ADM-KRK-SALES-003`: Bodyの `name` をtrimしてから `BR-SAL-010` で検証し、trim後の値を保存する。反する値は既存の `400 VALIDATION_FAILED` とし、どのfieldも変更しない。
+- §28: 購入開始で作るOrder Item Snapshotの名称が `BR-SAL-010` に反する場合は、既存の `500 INTERNAL_ERROR` でfail closedとし、Order・Allocation・Hold・明細・replay記録を残さない（`UCR-030-002` のCurrencyと同じ扱い）。`API-PUR-ELG-001` のreason、`409` の `item_failures` には加えない。
+- §61 Acceptance 59。
+- 新しいerror code・reason・state・Capability・Operation・DB列は追加していない。名称のCHECKは `SPEC-100` `DB-SAL-003` が所有する。`API-PUR-ELG-001` と、`API-ORD-001`・`API-ORD-003` の `name`（購入時のSnapshot）の本文は変更しない。
+
+### UCR-030-006 — INCORPORATED（SPEC-030起票）
+
+`SPEC-030` が記録した金額の上限の規則（`UCR-030-006`、`SPEC-030` §28 `BR-SAL-011`。プロジェクト所有者の決定、2026-12-11）のうち、本書が所有する部分を本改訂（v2.22.0）で反映した。現在の契約は本文を正とする。
+
+- `API-ADM-ENT-SALES-003`、`API-ADM-GDS-004`、`API-ADM-KRK-SALES-003`: Bodyの `unit_amount` が通貨の最小単位で0以上99,999,999以下の整数でなければ、既存の `400 VALIDATION_FAILED` とし、どのfieldも変更しない。
+- §28: 購入開始で作るOrder Item Snapshotの単価が上限を超える場合は、既存の `500 INTERNAL_ERROR` でfail closedとする（`UCR-030-005` の名称と同じ扱い）。各単価が上限以内でも、作るOrderの合計が上限を超える場合は、既存の `422 DOMAIN_RULE_VIOLATION`（`details: null`）とする。いずれもOrder・Allocation・Hold・明細・replay記録を残さない。`API-PUR-ELG-001` のreason、`409` の `item_failures` には加えない。
+- §24.1・§28: 購入開始の事前確認で読んだ現在の単価と要求数量から求めた合計が上限を超える場合は、段階3を評価も記録もせずtransaction Aへ進む（`SPEC-140` `SEC-ABU-029`。Pull Request #154 のレビューを受けたプロジェクト所有者の決定、2026-12-12）。
+- §61 Acceptance 60。
+- 新しいerror code・reason・state・Capability・Operation・DB列は追加していない。金額の上限のCHECKは `SPEC-100` `DB-MNY-003` が所有する。§11 のMoneyのwireの表現（decimal string）は変えない。
+
+### UCR-110-021 — INCORPORATED
+
+- **Status:** `INCORPORATED`。本改訂（v2.23.0）で §21、§32（**応答**）、§32.2、§50、§61 Acceptance 61へ反映した（プロジェクト所有者の決定、2026-12-12。`FAILED_RETRYABLE` の `500` のerror codeは2026-12-13。`SPEC-000` §8）。新しいState・Capability・Operation・DB列は追加していない。§21 に加えたcode `WEBHOOK_SIGNATURE_INVALID` は §32 手順4・`SPEC-140` `SEC-PAY-007` が既に定めていたものである。現在の契約は本文を正とし、以下の要求はその経緯の記録である。
+- 対象: SPEC-110 §21、§32、§32.2、§50、§61。
+- 現在の仕様（改訂前）: §32 手順4と `SPEC-140` `SEC-PAY-007` は `400 WEBHOOK_SIGNATURE_INVALID` を定めるが、§21 のCanonical error mappingにこのcodeとRetryableがなかった。Webhookの応答が §19 / §20 のenvelopeを使うか、重複の `200` のbodyを定めていなかった。§50 はReceiptを保存できない場合を「`REL-WHK-003` の5xx」とし、statusとcodeを定めていなかった。§32.2 の `FAILED_RETRYABLE` の `500` もerror codeを定めていなかった。
+- 要求する変更: §21 にStripe Webhookの `400 WEBHOOK_SIGNATURE_INVALID`（Retryable No）を加える。Webhookの応答も §19 / §20 のenvelopeとし、成功のbodyを `{"data":{},"meta":{"request_id":…}}` とする。Receiptを保存できないDBの一時障害を `503 DATABASE_TEMPORARY_FAILURE` とする。`FAILED_RETRYABLE` の `500` を `INTERNAL_ERROR`、`retryable: true` とする。
+- 理由: codeとstatusは本文にあり、Retryableは `SPEC-150` `REL-WHK-001`（署名検証の失敗はretryableな業務失敗ではない）から `No` である。表と本文が食い違うと、error codeの一覧を表から導く実装とtestが本文の応答を返せない。envelopeを分けると `request_id` の返却と応答の組立てが2通りになる。envelopeを使うと `500` にもcodeが要る。`INTERNAL_ERROR` は §21 の既存のcodeで、Retryableが条件付きの行であり、`FAILED_RETRYABLE` は再試行が要る場合に当たる。
+- 検討した別案: Webhookの応答をenvelopeなしのstatusだけにする案（Stripeはbodyを使わない）。専用の応答の組立てと `request_id` の扱いを別に定める必要があるため採らなかった。
+- 変更しない場合の影響: error codeの一覧が §21 の表と本文で食い違ったままになり、Webhookの応答の形が実装ごとに揺れる。
+- 影響を受ける可能性がある仕様書: SPEC-140（§83 は §20 のenvelopeを維持するとし、変更不要）、SPEC-150（`REL-WHK-003` の5xxを本書が具体化する。変更不要）、SPEC-120（`API-WHK-EML-001` の400のcodeは本UCRの対象外。§21 の行はStripe Webhookに限る）、SPEC-170（§78 に記録した）。
+- 範囲外として残す事項: SPEC-120 の Resend Webhook の応答。
+
+### UCR-140-005 — INCORPORATED（SPEC-140起票）
+
+- **Status:** `INCORPORATED`（本改訂 v2.23.0）。§32 手順5（署名検証の成功の後の拒否）、§21 の `WEBHOOK_SIGNATURE_INVALID` の行の意味、§32.2、§61 Acceptance 61へ反映した。新しいerror code・state・Capability・Operation・DB列は追加していない。`stripe_webhook` のglobal rule（段階2）は手順5の前に評価し、`SPEC-140` `SEC-ABU-030` を変えていない。要求・理由・検討した別案は `SPEC-140` §101.11 `UCR-140-005` に記録した。
+
+### UCR-110-022 — INCORPORATED
+
+- **Status:** `INCORPORATED`。本改訂（v2.23.0）で §32 手順6・8・9・16、§32.2、§61 Acceptance 62へ反映した。`SPEC-070` §17・§17.1 手順4（v2.5.0）に再受信の規則を、`SPEC-150` `REL-WHK-004`（v2.8.0）にworkerの確定の条件を加えた（プロジェクト所有者の決定、2026-12-12。`SPEC-000` §8）。新しいState・error code・Capability・Operation・DB列・indexは追加していない。現在の契約は本文を正とし、以下の要求はその経緯の記録である。
+- 対象: SPEC-110 §32、§32.2、§61。`SPEC-070` §17 `PAY-WHK-008`、§17.1 手順4。`SPEC-150` §26 `REL-WHK-004`。`SPEC-150` §9・§42、`SPEC-100` §22 の本文は変更しない。
+- 現在の仕様（改訂前）: `SPEC-070` `PAY-WHK-008` と §32 は、再受信でReceiptが `PROCESSED` / `IGNORED` なら既存結果、`FAILED_RETRYABLE` なら同じEventとして再処理すると定めるが、`RECEIVED`（処理中、または処理していたprocessが途中で停止した）と `REVIEW_REQUIRED` の再受信の扱いとHTTP応答を定めていなかった。§32.2 の `REVIEW_REQUIRED → 200` は処理の結果の行で、再受信の行ではなかった。`SPEC-070` `PAY-IDM-003` は同じEvent IDの並行処理を1つの結果へ収束させるとする。§17.1 の順序ではReceiptの `RECEIVED` は確定より前にcommitされるため、並行する2回目は `RECEIVED` を見る。
+- 要求する変更（決定）: (1) `RECEIVED` の再受信は業務処理を重ねて開始せず、`processing_state = 'RECEIVED' AND updated_at <= transaction_timestamp() - interval '8 seconds'`（`SPEC-150` §9 のhard deadline）を条件とする `updated_at` の条件付き更新に勝った1つのrequestだけが同じEvent / Business Causeとして引き継ぐ。それ以外は `503 TEMPORARY_UNAVAILABLE`。(2) `REVIEW_REQUIRED` の再受信は業務処理をせず `200`（`SPEC-150` `REL-WHK-005`）。(3) §32.2 に再受信の行を加える。(4) 引き継ぎに `updated_at` の条件付き更新（とそのための列の権限）が要ることを本文に書く。migrationと権限の付与の時期は本UCRで定めない。(5) Receiptの結果の確定（§32 手順16）は、作成・引き継ぎ・読取りのときの `processing_state` と `updated_at` を条件とする条件付き更新とし、0行のrequestは確定せず、Domainの変更をROLLBACKして `503 TEMPORARY_UNAVAILABLE` とする。`SPEC-150` §27 の内部retryと §42 の照合workerの確定も同じ条件とし、0行のworkerはDomainの変更をROLLBACKしてReceiptを変えない（2026-12-13、レビューの指摘による追加）。
+- 理由: 既存の列（`updated_at`。`SPEC-100` `DB-TIM-003` によりrepositoryが同じUPDATE文で `transaction_timestamp()` へ更新する）と既存の値（8秒）だけで、新しいState・列・indexを足さずに、並行する2回目の業務処理を防げる。処理していたprocessが落ちた場合は、そのrequestは2xxを返していないのでProviderは再送しうる。再送が来た場合は、8秒を過ぎた後の再送が引き継ぐ。誤って `200` を返すと、最初の処理が途中で落ちたときにProviderの再送が止まり、Eventが `RECEIVED` のまま残る。(5) は、引き継ぎの条件付き更新が引き継ぐrequest同士を排他しても、8秒を過ぎた元のrequestの処理は止まらないためである。元のrequestが、引き継いだrequestの `PROCESSED` の確定の後に `FAILED_RETRYABLE` を保存すると、完了した結果が上書きされ、再送や内部retryが不要な再処理を始める。Business Causeの冪等性は業務効果の重複を防ぐが、Receiptの状態の逆行は防がない。workerについても同じで、workerが `FAILED_RETRYABLE` を読んで処理している間に再受信が `PROCESSED` を確定し、その後にworkerが古い失敗の結果を保存すると、Receiptが `FAILED_RETRYABLE` へ戻る。
+- 検討した別案: (1) `RECEIVED` の再受信を常に同じEventとして再処理する（`FAILED_RETRYABLE` と同じ）案。業務の重複はBusiness Causeの冪等性で防げるが、並列の受信で業務処理が複数回始まるため採らなかった。(2) `RECEIVED` の再受信を常に `503` とし、止まった `RECEIVED` を `SPEC-150` §42 に新しい行を足して照合workerが拾う案。新しい照合の規則と閾値が要るため採らなかった。(3) 確定の前にReceiptを読み直して比べる案。読取りと更新の間に引き継ぎが入りうるため採らなかった（(5) は比較と更新を1文で行う）。
+- 変更しない場合の影響: 並列の受信の2回目の応答を仕様から決められない。
+- 影響を受ける可能性がある仕様書: SPEC-070（変更した）、SPEC-170（§32 のTestを加えた）、SPEC-150（§26 `REL-WHK-004` にworkerの確定の条件を加えた。§9 の値は参照するだけ。§26 `REL-WHK-002` の「既存のprocessed resultへ収束」は、処理中の再受信が `503` の後の再送で収束することと矛盾しない。§42 は変えない）、SPEC-100（`updated_at` は既存の列で、index・制約を変えない。変更不要）、SPEC-180（§22.2 の権限の記述に含まれる。変更不要）、SPEC-160（§30 の `duplicate` / `result` の値は、Webhookのeventを実装するPRで確認する。変更不要）。
+- 範囲外として残す事項: ProviderがEventの再送をやめた後に `RECEIVED` のまま残ったReceiptの検出（別案(2)）。`FAILED_RETRYABLE` の再処理（再受信・内部retry・照合worker）が並行して業務処理を重ねて始めること自体（業務効果の重複はBusiness Causeの冪等性で、Receiptの逆行は(5)で防ぐ。再処理の開始の排他は本UCRでは定めない）。
+
+### UCR-180-009 — INCORPORATED（SPEC-180起票）
+
+- **Status:** `INCORPORATED`（本改訂 v2.23.0）。§32 手順3にcurrent / previousの2つの秘密による検証と、`SPEC-160` §30 への記録を加えた。応答とerror codeは変えない。要求・理由は `SPEC-180` §81 `UCR-180-009` に記録した。
+
+### UCR-070-003 — INCORPORATED（SPEC-070起票）
+
+- **Status:** `INCORPORATED`（本改訂 v2.23.0）。§32 手順5にトップレベルの `account` が欠落・nullのいずれでもないEventの拒否を加えた。新しいerror codeは加えていない。要求・理由・検討した別案は `SPEC-070` §55 `UCR-070-003` に記録した。

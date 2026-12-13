@@ -7,7 +7,10 @@
 // Synthetic data only.
 import { createLogger } from "@off-r39x/observability";
 import { describe, expect, it } from "vitest";
-import { reviewLifecycleRecord } from "../../apps/api/src/api/review-lifecycle.ts";
+import {
+  emitReviewLifecycle,
+  reviewLifecycleRecord,
+} from "../../apps/api/src/api/review-lifecycle.ts";
 import {
   type CurrentProfileStore,
   provisionCurrentProfile,
@@ -144,4 +147,66 @@ describe("TC-OBS-REC-005-001 the pure record of consistency_review.lifecycle.cha
       expect(record.actor_ref).toBeNull();
     },
   );
+});
+
+// PR-L1-2e-3 C1 (TC-OBS-REC-005-001, the actor of the emitting helper, plan O-17 / O-29): `emitReviewLifecycle(c, review, options?)`
+// takes an optional `{ actorRef }`. Without it the line carries the auth-subject fingerprint of the request, as for API-AUTH-003 (the
+// builder's contract above is unchanged); with it the line carries the given reference, which API-ORD-002 sets to the Business
+// Profile's public_ref (SPEC-160 §19.1 prefers it; OBS-COR-010). `actor_type` stays AUTHENTICATED_USER in both. The third argument
+// is not in the signature before PR-L1-2e-3 C4, so the calls go through a cast; the case that passes it fails until then.
+describe("TC-OBS-REC-005-001 the actor of emitReviewLifecycle (OBS-REC-008, OBS-COR-010, SPEC-160 §19.1)", () => {
+  const PROFILE_REF = "00000000-0000-4000-8000-0000000002f1";
+  const FINGERPRINT = "0123456789abcdef0123456789abcdef";
+  type Emit = (
+    c: unknown,
+    review: { action: "OPEN" | "RECURRENCE" | "DEDUPE"; caseRef: string; reasonCode: string },
+    options?: { actorRef?: string | null },
+  ) => void;
+  const emit = emitReviewLifecycle as unknown as Emit;
+  const run = (options?: { actorRef?: string | null }) => {
+    const lines: string[] = [];
+    const logger = createLogger(
+      { service: "API", environment: "test", actor_type: "GUEST" },
+      (line) => {
+        lines.push(line);
+      },
+    );
+    const values: Record<string, unknown> = {
+      logger,
+      requestId: REQUEST_ID,
+      operationId: "API-ORD-002",
+      operationExecutionId: EXECUTION_ID,
+      authSubjectRef: FINGERPRINT,
+    };
+    emit(
+      { get: (key: string) => values[key] },
+      { action: "OPEN", caseRef: CASE_REF, reasonCode: "ENT_OFFERING_COUNTER_INCONSISTENT" },
+      options,
+    );
+    return lines.map((line) => JSON.parse(line) as Record<string, unknown>);
+  };
+
+  it("TC-OBS-REC-005-001 without an actor option the line carries the auth-subject fingerprint (API-AUTH-003 is unchanged)", () => {
+    const [line] = run();
+    expect(line).toMatchObject({
+      actor_type: "AUTHENTICATED_USER",
+      actor_ref: FINGERPRINT,
+      operation_id: "API-ORD-002",
+    });
+  });
+
+  it("TC-OBS-REC-005-001 with { actorRef } the line carries that reference and not the fingerprint, still AUTHENTICATED_USER, with the same fields as before", () => {
+    const lines = run({ actorRef: PROFILE_REF });
+    expect(lines).toHaveLength(1);
+    const [line] = lines;
+    expect(line).toMatchObject({
+      event_name: "consistency_review.lifecycle.changed",
+      actor_type: "AUTHENTICATED_USER",
+      actor_ref: PROFILE_REF,
+      business_cause_ref: null,
+      target_ref: CASE_REF,
+      consistency_review_ref: CASE_REF,
+    });
+    expect(JSON.stringify(line)).not.toContain(FINGERPRINT);
+  });
 });

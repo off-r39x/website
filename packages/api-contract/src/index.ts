@@ -19,9 +19,13 @@ export {
   type EntryPurchaseStart,
   entryPurchaseRequestSchema,
   entryPurchaseResponseSchema,
+  type OrderCancelRequest,
+  type OrderCancelResponse,
   type OrderList,
   type OrderListItem,
   type OrderStatusResponse,
+  orderCancelRequestSchema,
+  orderCancelResponseSchema,
   orderListQuerySchema,
   orderListResponseSchema,
   orderOutcomeOf,
@@ -64,5 +68,6 @@ export {
   publicGoodsSchema,
   publicSponsorLogoListSchema,
 } from "./schemas/public.ts";
+export { createSelfOrderCancelRpc } from "./self-order-cancel-rpc.ts";
 export { createSelfOrderStatusRpc, createSelfOrdersRpc } from "./self-orders-rpc.ts";
 export { createSelfCartPurchaseRpc, createSelfPurchaseStartRpc } from "./self-purchases-rpc.ts";

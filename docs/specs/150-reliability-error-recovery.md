@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-150
 title: Reliability, Error and Recovery
-version: 2.7.0
+version: 2.8.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -515,7 +515,7 @@ Stripe / Resend共通:
 
 **REL-WHK-003:** handler DB temporary failureでverified receiptを安全にpersistできない場合は5xxを返しProvider retryを許容する。Provider retry回数を外部事実として仮定しない。
 
-**REL-WHK-004:** verified receiptをpersist済みだがBusiness processingだけが一時失敗した場合、Receiptを`FAILED_RETRYABLE`相当へ保存し、内部retry queueへ移す。
+**REL-WHK-004:** verified receiptをpersist済みだがBusiness processingだけが一時失敗した場合、Receiptを`FAILED_RETRYABLE`相当へ保存し、内部retry queueへ移す。Stripe WebhookのReceiptの結果の確定（`FAILED_RETRYABLE` の保存を含む）は、Webhook requestでも §27 の内部retryと §42 の照合workerでも、`SPEC-110` §32 手順16 の条件付き更新（処理の始めに作成・引き継ぎ・読取りで得た `processing_state` と `updated_at` を条件とする）で行う。0行の処理は、同じtransactionのDomainの変更をROLLBACKし、Receiptを変えず、そのjobのretryを予約しない（Receiptの現在の状態に従い、`FAILED_RETRYABLE` なら §42 の次の周期が拾う）。
 
 **REL-WHK-005:** permanently inconsistent / poison eventは`REVIEW_REQUIRED`へ永続化できた場合、同一eventをProvider retryだけで無限処理させず成功HTTPを返してinternal reviewへ隔離してよい。
 
@@ -1324,6 +1324,13 @@ SPEC-160は少なくとも次のReliability semanticを観測可能にする。
 - 対象: `SPEC-150`（§18、§44、§55、Acceptance 53）
 - 内容: Profile再select 0件時のConsistency Review起票とcommit後の409（`REL-AUTH-009`）、`dedupe_key` と `cause_discriminator`（epoch。`REL-REC-016`）、`API-ADM-REC-007` の収束条件（`REL-REC-017`）を定めた。Caseの対象列とCHECKは `SPEC-100` §43、API応答は `SPEC-110` §25 / §48.5 が正である。
 - **残作業:** 実装（Case表、`API-AUTH-003`、`API-ADM-REC-007`）は後続のPRで行う。Identityが残り再provisionされないCaseはresolveできず、`SPEC-160` `OBS-ALT-023/024` のaging alertの対象のままとなる（alertは本改訂で変更しない）。`auth_subject` がout-of-bandに変更（UPDATE）された場合、旧Profileの誤った結び付きは本Caseでは検出・追跡されない（その検出と追跡は本UCRの範囲外。詳細は `SPEC-100` §70）。
+
+### UCR-110-022（SPEC-110起票）
+
+- **Status:** `INCORPORATED`（`SPEC-150 v2.8.0`、`SPEC-110 v2.23.0`。プロジェクト所有者の決定、2026-12-12。workerの確定の条件はレビューの指摘により2026-12-13に追加。`SPEC-000` §8）
+- 対象: `SPEC-150`（§26 `REL-WHK-004`）
+- 内容: Stripe WebhookのReceiptの結果の確定を、Webhook requestでも §27 の内部retryと §42 の照合workerでも、処理の始めに得た `processing_state` と `updated_at` を条件とする条件付き更新で行い、0行ならDomainの変更をROLLBACKしてReceiptを変えないこととした。workerが古い失敗の結果を保存して、再受信が確定した `PROCESSED` を `FAILED_RETRYABLE` へ戻すことを防ぐ。条件付き更新の文とHTTP応答は `SPEC-110` §32 手順16・§32.2 が正であり、要求・理由・検討した別案は `SPEC-110` §66 `UCR-110-022` に記録した。§27 のretryの間隔・回数、§42 のcadenceは変えない。
+- **残作業:** 実装（Webhook handler、内部retry、照合worker）は後続のPRで行う。
 
 ---
 

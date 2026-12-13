@@ -88,6 +88,7 @@ async function textWithinLimit(
     reader.releaseLock();
   }
 }
+export type AuthProxyHooks = { readonly refused?: (reason: "origin" | "host") => void };
 export type AuthProxy = ReturnType<typeof createAuthProxy>;
 export function createAuthProxy(
   config: { baseUrl: string; publicAuthOrigin: string; webOrigin: string },
@@ -117,7 +118,15 @@ export function createAuthProxy(
     }
   };
   return {
-    async handle(request: Request): Promise<Response> {
+    /** `hooks.refused` observes a Security Control refusal (a Host or an Origin / CSRF refusal); it never changes the answer. */
+    async handle(request: Request, hooks?: AuthProxyHooks): Promise<Response> {
+      const refused = (reason: "origin" | "host") => {
+        try {
+          hooks?.refused?.(reason);
+        } catch {
+          /* Observation is not authority. */
+        }
+      };
       const headers = new Headers({
         "Cache-Control": "no-store",
         Vary: "Origin",
@@ -130,15 +139,18 @@ export function createAuthProxy(
         );
       const url = new URL(request.url),
         path = url.pathname.replace(/^\/auth\//, "");
-      if (
-        url.host !== publicOrigin.host ||
-        !url.pathname.startsWith("/auth/") ||
-        !Object.hasOwn(AUTH_ROUTES, path)
-      )
+      if (url.host !== publicOrigin.host) {
+        refused("host");
+        return error(404);
+      }
+      if (!url.pathname.startsWith("/auth/") || !Object.hasOwn(AUTH_ROUTES, path))
         return error(404);
       const method = AUTH_ROUTES[path as keyof typeof AUTH_ROUTES];
       const origin = request.headers.get("Origin");
-      if (origin && origin !== web.origin) return error(403);
+      if (origin && origin !== web.origin) {
+        refused("origin");
+        return error(403);
+      }
       if (origin === web.origin) {
         headers.set("Access-Control-Allow-Origin", web.origin);
         headers.set("Access-Control-Allow-Credentials", "true");
@@ -152,8 +164,10 @@ export function createAuthProxy(
             .map((h) => h.trim().toLowerCase())
             .filter(Boolean)
             .some((h) => !["content-type", "x-neon-client-info", "x-csrf-token"].includes(h))
-        )
+        ) {
+          refused("origin");
           return error(403);
+        }
         headers.set("Access-Control-Allow-Methods", method);
         headers.set(
           "Access-Control-Allow-Headers",
@@ -166,9 +180,15 @@ export function createAuthProxy(
         return error(405);
       }
       const navigation = ["verify-email", "magic-link/verify"].includes(path) && method === "GET";
-      if (!navigation && origin !== web.origin) return error(403);
+      if (!navigation && origin !== web.origin) {
+        refused("origin");
+        return error(403);
+      }
       const site = request.headers.get("Sec-Fetch-Site");
-      if (!navigation && site && !["same-origin", "same-site"].includes(site)) return error(403);
+      if (!navigation && site && !["same-origin", "same-site"].includes(site)) {
+        refused("origin");
+        return error(403);
+      }
       try {
         return await withDeadline(
           async (signal) => {

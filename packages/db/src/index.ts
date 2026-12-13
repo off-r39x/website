@@ -59,6 +59,12 @@ export {
   createEntryPurchaseRepository,
 } from "./transactions/entry-purchase.ts";
 export type {
+  OrderCancelAttemptResult,
+  OrderCancelContext,
+  OrderCancelContextInput,
+} from "./transactions/order-cancellation.ts";
+export { createOrderCancellationRepository } from "./transactions/order-cancellation.ts";
+export type {
   OrderReleaseIdempotency,
   OrderReleasePaymentCheck,
   OrderReleaseSourceState,
