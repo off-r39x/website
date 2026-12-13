@@ -1119,7 +1119,7 @@ Trace: `PAY-BRW-*`, `UF-XFN-001,003`, `PG-XFN-001`, `PG-MYP-003〜004`.
       AND updated_at = $4
    ```
 
-   `$3`・`$4` は、作成・引き継ぎの文の `RETURNING`、または手順6の読取りで得た値とし、`updated_at` はPostgreSQLの精度（マイクロ秒）のまま比較する（ミリ秒へ丸めると一致しない）。Domainの変更（手順15のBusiness Confirmation、Consistency Review Case等）を伴う確定は、その変更と同じtransactionの中で行う。0行のrequestは、別のrequestまたはworkerが処理を引き継いだか結果を確定したので、そのtransactionをROLLBACKし、Receiptを変えずに `503 TEMPORARY_UNAVAILABLE`（retryable）とする。同じ条件付き更新は、`SPEC-150` §27 の内部retryと §42 の照合workerが `FAILED_RETRYABLE` のReceiptを再処理して結果を確定するときにも使う（`SPEC-150` `REL-WHK-004`）。workerの `$3`・`$4` は、そのjobが処理の始めに読んだ値とする。0行のworkerは、Domainの変更をROLLBACKし、Receiptを変えず、そのjobのretryを予約しない（Receiptの現在の状態に従う）。これにより、引き継がれたrequestや古いworkerの遅れた確定は、先に確定した結果を上書きしない（`SPEC-070` `PAY-IDM-003`）。Business Cause単位の冪等性は業務効果の重複を防ぐが、Receiptの状態の逆行は防がないため、この条件を省かない。
+   `$3`・`$4` は、作成・引き継ぎの文の `RETURNING`、または手順6の読取りで得た値とし、`updated_at` はPostgreSQLの精度（マイクロ秒）のまま比較する（ミリ秒へ丸めると一致しない）。Domainの変更（手順15のBusiness Confirmation、Consistency Review Case等）を伴う確定は、その変更と同じtransactionの中で行う。0行のrequestは、別のrequestまたはworkerが処理を引き継いだか結果を確定したので、そのtransactionをROLLBACKし、Receiptを変えずに `503 TEMPORARY_UNAVAILABLE`（retryable）とする。ただし、hard deadline（`SPEC-150` §9）で応答を返した後に残った処理は、応答を返さず、ROLLBACKしてReceiptを変えないだけとする（応答は期限内の5xxで終わっている）。同じ条件付き更新は、`SPEC-150` §27 の内部retryと §42 の照合workerが `FAILED_RETRYABLE` のReceiptを再処理して結果を確定するときにも使う（`SPEC-150` `REL-WHK-004`）。workerの `$3`・`$4` は、そのjobが処理の始めに読んだ値とする。0行のworkerは、Domainの変更をROLLBACKし、Receiptを変えず、そのjobのretryを予約しない（Receiptの現在の状態に従う）。これにより、引き継がれたrequestや古いworkerの遅れた確定は、先に確定した結果を上書きしない（`SPEC-070` `PAY-IDM-003`）。Business Cause単位の冪等性は業務効果の重複を防ぐが、Receiptの状態の逆行は防がないため、この条件を省かない。
 
 **Rate limit:** 手順1〜4（署名検証まで）の前には、webhook source IPごとのburst / sustained ruleだけを評価する（段階1）。`stripe_webhook` のglobal rule（3,000/分）は、手順3の署名検証が成功した後、手順5の確認と手順6（`app.webhook_receipts` のdedupe。DB access）の前に評価する（段階2、`SPEC-140` `SEC-ABU-030`）。手順5で拒否されるrequestは署名検証に成功しているので、global counterを消費する。無効署名（手順4）のrequestはglobal counterを消費せず、超過時は `429 RATE_LIMIT_EXCEEDED` を返してReceiptを作らない。
 
@@ -1145,7 +1145,7 @@ Trace: `PAY-BRW-*`, `UF-XFN-001,003`, `PG-XFN-001`, `PG-MYP-003〜004`.
 | duplicate review_required（手順8） | 200 | 同じEvent再送だけで自動解決を期待しない |
 | duplicate received（手順9の条件付き更新が0行） | 503 `TEMPORARY_UNAVAILABLE` | Stripe retryを促す |
 | duplicate received（手順9で引き継いだ） | 引き継いだ処理の結果の行 | 同左 |
-| 処理を引き継がれた後の確定（手順16の条件付き更新が0行） | 503 `TEMPORARY_UNAVAILABLE` | Stripe retryを促す。Receiptは引き継いだrequestの結果のまま |
+| 処理を引き継がれた後の確定（手順16の条件付き更新が0行。応答を返す前の場合） | 503 `TEMPORARY_UNAVAILABLE` | Stripe retryを促す。Receiptは引き継いだrequestの結果のまま |
 | 署名の欠落・不正・tolerance外、署名検証の成功の後の拒否（手順4・5） | 400 `WEBHOOK_SIGNATURE_INVALID` | Receiptを作らない。2xxでないためProviderは再送しうるが、構成を直すまで同じ結果になる |
 | Receiptを作成・読取り・更新できないDBの一時障害 | 503 `DATABASE_TEMPORARY_FAILURE` | Stripe retryを促す |
 
@@ -2649,7 +2649,7 @@ resolveConsistencyReviewCase()
 59. Entry Ticket Offering、Karaoke Sales Configuration、Goodsの `name` は `SPEC-030` `BR-SAL-010` に従う。`API-ADM-ENT-SALES-003`・`API-ADM-KRK-SALES-003`・`API-ADM-GDS-004` は、Bodyの `name` をtrimしてから検証してtrim後の値を保存し、反する値を補正せず `400 VALIDATION_FAILED` で拒否する。購入開始は、作るOrder Item Snapshotの名称が規則に反する場合、Order・Allocation・Hold・replay記録を残さずに `500 INTERNAL_ERROR` とする（§28、`UCR-030-005`）。
 60. 販売設定の価格、Order Item Snapshotの単価と小計、Orderの合計は `SPEC-030` `BR-SAL-011` の金額の上限（通貨の最小単位で99,999,999以下）に従う。`API-ADM-ENT-SALES-003`・`API-ADM-KRK-SALES-003`・`API-ADM-GDS-004` は、上限を超える `unit_amount` を補正せず `400 VALIDATION_FAILED` で拒否する。購入開始は、作るSnapshotの単価が上限を超える場合は `500 INTERNAL_ERROR`、合計が上限を超える場合は `422 DOMAIN_RULE_VIOLATION`（`details: null`）とし、いずれもOrder・Allocation・Hold・replay記録を残さない。合計が上限を超える要求は、購入開始の事前確認で合計の超過が分かれば段階3の共有商品枠を記録しない（§28、§24.1、`UCR-030-006`）。
 61. `API-WHK-001` の応答は §19 / §20 のenvelopeを使い、成功（`PROCESSED`・`IGNORED` の処理結果と、`PROCESSED`・`IGNORED`・`REVIEW_REQUIRED` のReceiptがある重複、`REVIEW_REQUIRED` の処理結果）は `200` でbodyが `{"data":{},"meta":{"request_id":…}}`、署名の欠落・不正・tolerance外と署名検証の成功の後の拒否（§32 手順5）は `400 WEBHOOK_SIGNATURE_INVALID`（§21、Receiptを作らない）、Receiptを保存できないDBの一時障害は `503 DATABASE_TEMPORARY_FAILURE`、`FAILED_RETRYABLE` は `500 INTERNAL_ERROR`（`retryable: true`）である（`UCR-110-021`、`UCR-140-005`）。
-62. `API-WHK-001` は、`REVIEW_REQUIRED` のReceiptがある同じEvent IDの再受信に業務処理をせず `200` を返す。`RECEIVED` のReceiptがある同じEvent IDの再受信は業務処理を重ねて開始せず、`updated_at` が8秒（`SPEC-150` §9）より古い場合に限り、条件付き更新に勝った1つのrequestだけが同じEvent / Business Causeとして引き継ぎ、それ以外は `503 TEMPORARY_UNAVAILABLE` とする。Receiptの結果の確定は、作成・引き継ぎ・読取りのときの `processing_state` と `updated_at` を条件とする条件付き更新で行い、0行のrequestは確定せず、Domainの変更をROLLBACKして `503 TEMPORARY_UNAVAILABLE` とする。`SPEC-150` §27・§42 のworkerの確定も同じ条件による（§32 手順8・9・16、`UCR-110-022`）。
+62. `API-WHK-001` は、`REVIEW_REQUIRED` のReceiptがある同じEvent IDの再受信に業務処理をせず `200` を返す。`RECEIVED` のReceiptがある同じEvent IDの再受信は業務処理を重ねて開始せず、`updated_at` が8秒（`SPEC-150` §9）より古い場合に限り、条件付き更新に勝った1つのrequestだけが同じEvent / Business Causeとして引き継ぎ、それ以外は `503 TEMPORARY_UNAVAILABLE` とする。Receiptの結果の確定は、作成・引き継ぎ・読取りのときの `processing_state` と `updated_at` を条件とする条件付き更新で行い、0行のrequestは確定せず、Domainの変更をROLLBACKして `503 TEMPORARY_UNAVAILABLE` とする（hard deadlineで応答を返した後に残った処理は、応答を返さない）。`SPEC-150` §27・§42 のworkerの確定も同じ条件による（§32 手順8・9・16、`UCR-110-022`）。
 
 ---
 
