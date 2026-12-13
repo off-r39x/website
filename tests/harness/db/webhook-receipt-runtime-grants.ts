@@ -142,7 +142,8 @@ type PoolLike = { query(text: string): Promise<unknown> };
 /**
  * What the three runtime pools see on webhook_receipts once 0016 is applied (SQLSTATE 42501 for each refusal):
  * - app_email_runtime and app_reconciliation_runtime: every statement, `SELECT 1` and INSERT DEFAULT VALUES included;
- * - app_api_runtime: the granted SELECT columns read; `SELECT *` and each live column that is not granted are refused;
+ * - app_api_runtime: the granted SELECT columns read, and so does `SELECT 1` (a SELECT naming no column passes on any
+ *   column privilege); `SELECT *` and each live column that is not granted are refused;
  *   an INSERT that adds any other live column is refused while the granted columns alone reach NOT NULL (23502); an
  *   UPDATE of every live column is refused, and so is every row lock (they follow the UPDATE privilege); DELETE and
  *   TRUNCATE are refused.
@@ -172,6 +173,12 @@ export async function expectWebhookRuntimePoolBehavior(
     await expect(
       pool.query(`SELECT ${select.join(", ")} FROM app.${WEBHOOK_RECEIPTS}`),
       `${role}: SELECT granted columns`,
+    ).resolves.toBeDefined();
+    // A SELECT that names no column needs a SELECT privilege on any one column, so it is not a refusal here (review of
+    // PR #156); only `SELECT *` and the ungranted columns are.
+    await expect(
+      pool.query(`SELECT 1 FROM app.${WEBHOOK_RECEIPTS}`),
+      `${role}: SELECT 1 passes on the column privilege`,
     ).resolves.toBeDefined();
     await refuse(`SELECT * FROM app.${WEBHOOK_RECEIPTS}`);
     const ungrantedSelect = live.filter(({ column }) => !select.includes(column));

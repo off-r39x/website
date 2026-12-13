@@ -311,7 +311,7 @@ describe("TC-SEC-DB-001-014 migration 0016 grants app_api_runtime exactly the we
     expect(await countRows(WEBHOOK_RECEIPTS)).toBe(before);
   });
 
-  it("TC-SEC-DB-001-014 every other column and statement is refused to app_api_runtime with 42501: SELECT of every live column but the two granted (id, event_type, stripe_object_id, stripe_account_id, livemode, payload_sha256, canonical_snapshot, received_at, processed_at, last_error_code, updated_at) and SELECT *, an INSERT naming any other column (processed_at, received_at, last_error_code, updated_at, id), UPDATE of every column (updated_at and processing_state included), every row lock, DELETE and TRUNCATE", async () => {
+  it("TC-SEC-DB-001-014 every ungranted column and the statements below are refused to app_api_runtime with 42501 (SELECT 1, which names no column, passes on the column privilege): SELECT of every live column but the two granted (id, event_type, stripe_object_id, stripe_account_id, livemode, payload_sha256, canonical_snapshot, received_at, processed_at, last_error_code, updated_at) and SELECT *, an INSERT naming any other column (processed_at, received_at, last_error_code, updated_at, id), UPDATE of every column (updated_at and processing_state included), every row lock, DELETE and TRUNCATE", async () => {
     expectGrantFile();
     const pool = poolOf(API);
     const before = await countRows(WEBHOOK_RECEIPTS);
