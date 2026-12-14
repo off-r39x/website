@@ -1,14 +1,22 @@
-// SPEC-070 PAY-WHK-007 / PAY-WHK-008, SPEC-110 section 32 steps 5-7 (API-WHK-001), SPEC-100 section 22 (webhook_receipts,
-// uq_webhook_receipts_stripe_event_id), SEC-PAY-008, REL-WHK-002, DEV-DB-007, DEV-DB-010, DB-TXN-002: resolves the
-// Receipt of a verified Stripe Event ID. A new Event ID gets one RECEIVED row; a known one is reported with its current
-// processing state and is not touched (no column, `updated_at` included, is written for an existing row). Database work
-// only: no provider call is made here. It never receives a raw body: only the SHA-256 of the raw bytes and the minimal
-// snapshot of the verified Event (SEC-PII-007, DEV-API-009).
+// SPEC-070 PAY-WHK-007 / PAY-WHK-008 / PAY-IDM-003, SPEC-110 section 32 steps 6-10 (API-WHK-001), SPEC-100 section 22
+// (webhook_receipts, uq_webhook_receipts_stripe_event_id), SEC-PAY-008, REL-WHK-002, DEV-DB-007, DEV-DB-010, DB-TXN-002:
+// resolves the Receipt of a verified Stripe Event ID, and takes over a stale RECEIVED one. A new Event ID gets one
+// RECEIVED row; a known one is reported with its current processing state and is not touched by resolve (no column,
+// `updated_at` included, is written for an existing row). Database work only: no provider call is made here. It never
+// receives a raw body: only the SHA-256 of the raw bytes and the minimal snapshot of the verified Event (SEC-PII-007,
+// DEV-API-009).
 //
 // The unique index is the arbiter: INSERT ... ON CONFLICT (stripe_event_id) DO NOTHING never raises 23505, so a
-// parallel delivery of the same Event ID is not a retried error but a second `existing` answer. Moving a Receipt to
-// PROCESSED / IGNORED / FAILED_RETRYABLE / REVIEW_REQUIRED belongs to PR-L1-4b (DB-PAY-005). Every input is checked
-// before the database is touched, and a rejection names only a fixed field, never the offending value.
+// parallel delivery of the same Event ID is not a retried error but a second `existing` answer. takeOver is the
+// conditional UPDATE of SPEC-110 section 32 step 9 in a transaction of its own: only the request whose statement updates
+// the row continues as the same Event / Business Cause; PostgreSQL evaluates the condition again on the row a parallel
+// takeover has just updated, so at most one of them wins. Moving a Receipt to PROCESSED / IGNORED / FAILED_RETRYABLE /
+// REVIEW_REQUIRED belongs to PR-L1-4b (DB-PAY-005). Every input is checked before the database is touched, and a
+// rejection names only a fixed field, never the offending value.
+//
+// Both methods report `updated_at` as UTC text with all six fractional digits (`ReceiptVersion`), never as a Date: a
+// JavaScript Date keeps milliseconds only, and the finalisation of section 32 step 16 compares the value at
+// PostgreSQL's precision (`updated_at = $4::timestamptz`).
 
 import type { WebhookEventSnapshot } from "@off-r39x/application";
 import type { Pool } from "pg";
@@ -33,9 +41,24 @@ export type ResolveWebhookReceiptInput = {
   readonly canonicalSnapshot: WebhookEventSnapshot;
 };
 
+/**
+ * A Receipt's `updated_at` as PostgreSQL holds it: `YYYY-MM-DDTHH:MM:SS.ffffffZ` (UTC, microseconds). Passed back as
+ * `$n::timestamptz` it names exactly the same instant (SPEC-110 section 32 step 16).
+ */
+export type ReceiptVersion = string;
+
 export type WebhookReceiptResolution =
-  | { readonly kind: "created" }
-  | { readonly kind: "existing"; readonly processingState: WebhookReceiptProcessingState };
+  | { readonly kind: "created"; readonly updatedAt: ReceiptVersion }
+  | {
+      readonly kind: "existing";
+      readonly processingState: WebhookReceiptProcessingState;
+      readonly updatedAt: ReceiptVersion;
+    };
+
+/** SPEC-110 section 32 step 9: `taken_over` only when this request's conditional UPDATE changed the row. */
+export type WebhookReceiptTakeover =
+  | { readonly kind: "taken_over"; readonly updatedAt: ReceiptVersion }
+  | { readonly kind: "not_taken_over" };
 
 const MAX_ID_LENGTH = 255;
 const EVENT_ID = /^evt_[A-Za-z0-9_]+$/;
@@ -77,6 +100,10 @@ const SNAPSHOT_REQUIRED: readonly string[] = [
   "livemode",
 ];
 
+// UTC with six fractional digits whatever the session's DateStyle / TimeZone; read with the same statement as the row.
+const VERSION_SQL = `to_char(updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
+const VERSION = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/;
+
 const refuse = (field: string): never => {
   throw new Error(`Invalid webhook receipt input: ${field}`);
 };
@@ -117,12 +144,18 @@ function check(input: ResolveWebhookReceiptInput): void {
   checkSnapshot(input.canonicalSnapshot);
 }
 
+const versionOf = (value: unknown): ReceiptVersion => {
+  if (typeof value !== "string" || !VERSION.test(value))
+    throw new Error("Webhook receipt invariant violated");
+  return value;
+};
+
 export function createWebhookReceiptRepository(pool: Pool) {
   return {
     /**
      * The Receipt of a verified Event ID: `created` when this call inserted the RECEIVED row, `existing` with the state of
-     * the row that was already there otherwise. An existing row is never updated. A temporary failure and an unknown
-     * COMMIT outcome reach the caller as `transaction()` reports them.
+     * the row that was already there otherwise, each with the row's `updated_at`. An existing row is never updated. A
+     * temporary failure and an unknown COMMIT outcome reach the caller as `transaction()` reports them.
      */
     async resolve(
       input: ResolveWebhookReceiptInput,
@@ -137,7 +170,7 @@ export function createWebhookReceiptRepository(pool: Pool) {
                 processing_state, payload_sha256, canonical_snapshot)
              VALUES ($1, $2, $3, $4, $5, 'RECEIVED', $6, $7::jsonb)
              ON CONFLICT (stripe_event_id) DO NOTHING
-             RETURNING processing_state`,
+             RETURNING processing_state, ${VERSION_SQL} AS version`,
             [
               input.stripeEventId,
               input.eventType,
@@ -148,18 +181,52 @@ export function createWebhookReceiptRepository(pool: Pool) {
               JSON.stringify(input.canonicalSnapshot),
             ],
           );
-          if (inserted.rows.length > 0) return { kind: "created" };
+          if (inserted.rows.length > 0)
+            return { kind: "created", updatedAt: versionOf(inserted.rows[0]?.version) };
           // READ COMMITTED: this statement takes a new snapshot, so the row the conflicting request committed is visible.
-          const found = await client.query<{ processing_state: string }>(
-            "SELECT processing_state FROM app.webhook_receipts WHERE stripe_event_id = $1",
+          const found = await client.query<{ processing_state: string; version: string }>(
+            `SELECT processing_state, ${VERSION_SQL} AS version FROM app.webhook_receipts WHERE stripe_event_id = $1`,
             [input.stripeEventId],
           );
           const state = found.rows[0]?.processing_state;
           if (found.rows.length !== 1 || state === undefined || !PROCESSING_STATES.includes(state))
             throw new Error("Webhook receipt invariant violated");
-          return { kind: "existing", processingState: state as WebhookReceiptProcessingState };
+          return {
+            kind: "existing",
+            processingState: state as WebhookReceiptProcessingState,
+            updatedAt: versionOf(found.rows[0]?.version),
+          };
         },
         { queryName: "webhook_receipt.resolve" },
+      );
+    },
+
+    /**
+     * SPEC-110 section 32 step 9: the conditional UPDATE of `updated_at` of a RECEIVED Receipt whose last update is at
+     * least 8 seconds (the Stripe Webhook handler hard deadline, SPEC-150 section 9) before this transaction, as the only
+     * statement of its transaction. `taken_over` with the new `updated_at` when it updated the row; `not_taken_over`
+     * when it did not (updated too recently, taken over by a parallel request, in another state, or absent), and then
+     * nothing was changed. The processing state is never changed here.
+     */
+    async takeOver(stripeEventId: string): Promise<TransactionResult<WebhookReceiptTakeover>> {
+      if (!matches(stripeEventId, EVENT_ID)) refuse("stripeEventId");
+      return await transaction(
+        pool,
+        async (client): Promise<WebhookReceiptTakeover> => {
+          const updated = await client.query<{ version: string }>(
+            `UPDATE app.webhook_receipts
+                SET updated_at = transaction_timestamp()
+              WHERE stripe_event_id = $1
+                AND processing_state = 'RECEIVED'
+                AND updated_at <= transaction_timestamp() - interval '8 seconds'
+             RETURNING ${VERSION_SQL} AS version`,
+            [stripeEventId],
+          );
+          if (updated.rows.length === 0) return { kind: "not_taken_over" };
+          if (updated.rows.length !== 1) throw new Error("Webhook receipt invariant violated");
+          return { kind: "taken_over", updatedAt: versionOf(updated.rows[0]?.version) };
+        },
+        { queryName: "webhook_receipt.take_over" },
       );
     },
   };

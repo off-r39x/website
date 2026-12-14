@@ -1,12 +1,16 @@
 import { createHash } from "node:crypto";
 import type { PaymentWebhookVerifier, VerifiedWebhook } from "@off-r39x/application";
-import { type createWebhookReceiptRepository, isDatabaseTemporaryFailure } from "@off-r39x/db";
+import {
+  type createWebhookReceiptRepository,
+  isDatabaseTemporaryFailure,
+  type ReceiptVersion,
+} from "@off-r39x/db";
 import type { Context } from "hono";
 import { z } from "zod";
 import type { ApiEnvironment } from "../failure.ts";
 import { errorResponse, successResponse } from "../respond.ts";
 
-// API-WHK-001, the intake boundary of the Stripe Webhook (SPEC-070 section 17.1 steps 1-4, SPEC-110 section 32 steps 1-7).
+// API-WHK-001, the intake boundary of the Stripe Webhook (SPEC-070 section 17.1 steps 1-4, SPEC-110 section 32 steps 1-10).
 // PR-L1-4a only: the route is NOT registered here (PR-L1-4c mounts it, removes the 64 KiB bodyLimit for this path and
 // supplies the dispatch). The order is fixed and each step stops the next:
 //   1. read the raw body up to 1 MiB (413 before anything else; SEC-PAY-005, SEC-API-014),
@@ -15,16 +19,17 @@ import { errorResponse, successResponse } from "../respond.ts";
 //      top-level account is present (SEC-KEY-007, SEC-PAY-012, SPEC-070 section 8 / UCR-070-003: no Stripe Connect;
 //      the verifier answers null for all of them, so stripe_account_id is always null),
 //   3. the stage 2 hook (SPEC-110 section 24.1),
-//   4. resolve the Receipt of the verified Event ID (PAY-WHK-007), and
-//   5. hand a new or FAILED_RETRYABLE Event to the injected dispatch; a PROCESSED / IGNORED duplicate does no business
-//      work (PAY-WHK-008).
-// A Receipt that cannot be saved because of a temporary database failure is a 5xx so that Stripe retries (REL-WHK-003).
+//   4. resolve the Receipt of the verified Event ID (PAY-WHK-007),
+//   5. for a RECEIVED Receipt that this request did not create, try the takeover of SPEC-110 section 32 step 9: when its
+//      conditional UPDATE changes no row (the Receipt was updated within 8 seconds, or a parallel request took it over)
+//      the answer is 503 TEMPORARY_UNAVAILABLE and nothing is dispatched (PAY-WHK-008, PAY-IDM-003, section 32.2), and
+//   6. hand a new, taken-over or FAILED_RETRYABLE Event to the injected dispatch with the Receipt's updated_at, the
+//      condition of the finalisation of section 32 step 16 (PR-L1-4b); a PROCESSED / IGNORED / REVIEW_REQUIRED duplicate
+//      does no business work and is a 200 (PAY-WHK-008, section 32.2).
+// A Receipt that cannot be saved, read or taken over because of a temporary database failure is a 5xx so that Stripe
+// retries (REL-WHK-003).
 // The raw body, the signature header, the secrets and the snapshot are never logged, stored or returned (DEV-API-009,
 // OBS-WHK-001, SEC-PII-007): after the digest is taken the bytes are no longer referenced.
-//
-// Not decided yet (UCR proposal W-4, AGENTS.md section 7): a duplicate of a RECEIVED Receipt. Until the specification PR
-// is merged it fails closed with 500 INTERNAL_ERROR and is not dispatched. A duplicate of a REVIEW_REQUIRED Receipt is a
-// 200 without dispatch (SPEC-110 section 32.2).
 
 type AppContext = Context<ApiEnvironment>;
 
@@ -33,17 +38,28 @@ export const STRIPE_WEBHOOK_BODY_LIMIT = 1_048_576;
 
 export type StripeWebhookDelivery = {
   readonly event: VerifiedWebhook;
-  /** The Receipt as resolved: a new row is RECEIVED, a reprocessed one is FAILED_RETRYABLE. */
+  /**
+   * The Receipt as this request holds it: RECEIVED and created (this request inserted it), RECEIVED and not created
+   * (this request took it over, SPEC-110 section 32 step 9), or FAILED_RETRYABLE (reprocessed, step 10).
+   */
   readonly receipt: {
     readonly stripeEventId: string;
     readonly state: "RECEIVED" | "FAILED_RETRYABLE";
     readonly created: boolean;
+    /**
+     * The Receipt's updated_at as the creation, the takeover or the read returned it (UTC text, microseconds): with
+     * `state`, the condition of the finalisation of SPEC-110 section 32 step 16.
+     */
+    readonly updatedAt: ReceiptVersion;
   };
 };
 
 export type StripeWebhookIntakeDependencies = {
   readonly verifier: PaymentWebhookVerifier;
-  readonly receipts: Pick<ReturnType<typeof createWebhookReceiptRepository>, "resolve">;
+  readonly receipts: Pick<
+    ReturnType<typeof createWebhookReceiptRepository>,
+    "resolve" | "takeOver"
+  >;
   /** The business handling and the section 32.2 answer: PR-L1-4c. */
   readonly dispatch: (c: AppContext, delivery: StripeWebhookDelivery) => Promise<Response>;
   /** After a verified signature and before the database (SPEC-110 section 24.1, Webhook stage 2). A Response ends the request. */
@@ -127,7 +143,12 @@ export function createStripeWebhookIntake(
     if (receipt.kind === "created")
       return await deps.dispatch(c, {
         event,
-        receipt: { stripeEventId: event.id, state: "RECEIVED", created: true },
+        receipt: {
+          stripeEventId: event.id,
+          state: "RECEIVED",
+          created: true,
+          updatedAt: receipt.updatedAt,
+        },
       });
     switch (receipt.processingState) {
       case "PROCESSED":
@@ -138,11 +159,38 @@ export function createStripeWebhookIntake(
       case "FAILED_RETRYABLE":
         return await deps.dispatch(c, {
           event,
-          receipt: { stripeEventId: event.id, state: "FAILED_RETRYABLE", created: false },
+          receipt: {
+            stripeEventId: event.id,
+            state: "FAILED_RETRYABLE",
+            created: false,
+            updatedAt: receipt.updatedAt,
+          },
         });
-      default:
-        // RECEIVED: undecided (UCR proposal W-4). Fail closed; Stripe resends.
-        return errorResponse(c, "INTERNAL_ERROR");
+      case "RECEIVED":
+        return await takeOver(c, event);
     }
   };
+
+  /** SPEC-110 section 32 step 9: only the request whose conditional UPDATE changed the row continues. */
+  async function takeOver(c: AppContext, event: VerifiedWebhook): Promise<Response> {
+    let attempt: Awaited<ReturnType<StripeWebhookIntakeDependencies["receipts"]["takeOver"]>>;
+    try {
+      attempt = await deps.receipts.takeOver(event.id);
+    } catch (error) {
+      return errorResponse(c, temporary(error) ? "DATABASE_TEMPORARY_FAILURE" : "INTERNAL_ERROR");
+    }
+    // An unknown COMMIT outcome leaves the Receipt RECEIVED either way: a later resend tries the takeover again.
+    if (attempt.status === "commit_unknown") return errorResponse(c, "DATABASE_TEMPORARY_FAILURE");
+    // Updated within 8 seconds, or taken over by a parallel request: no business work, Stripe resends (section 32.2).
+    if (attempt.value.kind === "not_taken_over") return errorResponse(c, "TEMPORARY_UNAVAILABLE");
+    return await deps.dispatch(c, {
+      event,
+      receipt: {
+        stripeEventId: event.id,
+        state: "RECEIVED",
+        created: false,
+        updatedAt: attempt.value.updatedAt,
+      },
+    });
+  }
 }

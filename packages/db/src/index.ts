@@ -106,8 +106,10 @@ export type {
 } from "./transactions/purchase-eligibility.ts";
 export { createPurchaseEligibilityRepository } from "./transactions/purchase-eligibility.ts";
 export type {
+  ReceiptVersion,
   ResolveWebhookReceiptInput,
   WebhookReceiptProcessingState,
   WebhookReceiptResolution,
+  WebhookReceiptTakeover,
 } from "./transactions/webhook-receipts.ts";
 export { createWebhookReceiptRepository } from "./transactions/webhook-receipts.ts";
