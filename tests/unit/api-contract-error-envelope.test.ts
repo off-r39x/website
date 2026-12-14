@@ -23,10 +23,9 @@ const TARGET_A_UPPER = "00000000-0000-4000-8000-00000000000A";
 const SPEC_RETRYABLE: [ErrorCode, boolean | "conditional"][] = [
   ["MALFORMED_REQUEST", false],
   ["VALIDATION_FAILED", false],
-  // PR-L1-4a: not a row of the section 21 table yet. SPEC-110 section 32 step 4 and SEC-PAY-007 fix `400
-  // WEBHOOK_SIGNATURE_INVALID` for a Provider Webhook whose signature is missing, wrong or outside the tolerance;
-  // retryable is false because a signature failure is not a retryable business failure (REL-WHK-001). Adding the row to
-  // the table is UCR proposal W-2 (plan 20261212-l1-4a); until it is incorporated this entry is outside the table.
+  // PR-L1-4a: the section 21 row added by PR #158 (UCR proposal W-2). SPEC-110 section 32 steps 4-5 and SEC-PAY-007 fix
+  // `400 WEBHOOK_SIGNATURE_INVALID` for a Provider Webhook whose signature is missing, wrong or outside the tolerance,
+  // or that is refused after a verified signature; retryable is false (section 21, REL-WHK-001).
   ["WEBHOOK_SIGNATURE_INVALID", false],
   ["AUTHENTICATION_REQUIRED", "conditional"],
   ["EMAIL_VERIFICATION_REQUIRED", false],

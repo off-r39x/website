@@ -4,8 +4,8 @@ import { lowerCaseUuidSchema } from "./common.ts";
 export const errorStatuses = {
   MALFORMED_REQUEST: 400,
   VALIDATION_FAILED: 400,
-  // SPEC-110 section 32 step 4, SEC-PAY-007: a Provider Webhook whose signature is missing, wrong or outside the
-  // tolerance. Not a row of the section 21 table yet: adding it is UCR proposal W-2 (plan 20261212-l1-4a).
+  // SPEC-110 section 21 / section 32 steps 4-5, SEC-PAY-007: a Provider Webhook whose signature is missing, wrong or
+  // outside the tolerance, or that is refused after a verified signature (row added by PR #158).
   WEBHOOK_SIGNATURE_INVALID: 400,
   AUTHENTICATION_REQUIRED: 401,
   EMAIL_VERIFICATION_REQUIRED: 403,
@@ -42,7 +42,7 @@ export type ErrorCode = keyof typeof errorStatuses;
 export const errorRetryable = {
   MALFORMED_REQUEST: false,
   VALIDATION_FAILED: false,
-  // REL-WHK-001: a signature failure is not a retryable business failure (outside the section 21 table until W-2).
+  // SPEC-110 section 21, REL-WHK-001: a signature failure is not a retryable business failure.
   WEBHOOK_SIGNATURE_INVALID: false,
   AUTHENTICATION_REQUIRED: "conditional",
   EMAIL_VERIFICATION_REQUIRED: false,
