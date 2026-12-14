@@ -254,12 +254,24 @@ describe("TC-DEV-API-009-001 the raw body, the Stripe-Signature, the secrets and
         ),
     ],
     [
-      "a duplicate of a RECEIVED Receipt (fails closed)",
-      500,
+      "a duplicate of a RECEIVED Receipt updated within 8 seconds (503 TEMPORARY_UNAVAILABLE, SPEC-110 section 32 step 9)",
+      503,
       (signature) =>
         observe(
           (rig) => rig.post(body, { "Stripe-Signature": signature }),
           (store) => store.states.set(TEST_EVENT_ID, "RECEIVED"),
+        ),
+    ],
+    [
+      "a duplicate of a stale RECEIVED Receipt that this request takes over",
+      202,
+      (signature) =>
+        observe(
+          (rig) => rig.post(body, { "Stripe-Signature": signature }),
+          (store) => {
+            store.states.set(TEST_EVENT_ID, "RECEIVED");
+            store.stale.add(TEST_EVENT_ID);
+          },
         ),
     ],
     [

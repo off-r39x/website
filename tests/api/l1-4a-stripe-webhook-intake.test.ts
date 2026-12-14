@@ -7,14 +7,17 @@
 // the Test Clock 2030-01-01T00:00:00Z (only Date is faked). Synthetic data only. Written before the implementation:
 // until apps/api/src/api/webhooks/stripe.ts exists every case fails because the module is missing.
 //
-// Pending specification decisions (plan 20261212-l1-4a, Open issues, user approval of 2026-12-12):
+// Specification decisions of plan 20261212-l1-4a (Open issues), all incorporated by PR #158:
 // - W-2 (a 400 WEBHOOK_SIGNATURE_INVALID row in SPEC-110 section 21, a shared envelope for the Webhook, `{}` as the data
-//   of a duplicate 200, DATABASE_TEMPORARY_FAILURE 503): not yet in the Canonical Owner; the plan's recommended values
-//   are used, as the plan allows ("not blocking").
-// - W-3 (a signed Event of the wrong livemode is a 400 WEBHOOK_SIGNATURE_INVALID with no Receipt): recommended value.
-// - W-4 (a duplicate of a RECEIVED Receipt): NOT decided. Until the specification PR is merged the intake must fail
-//   closed with 500 INTERNAL_ERROR and must not dispatch (TC-PAY-WHK-008-002). The 503 value of the recommended proposal
-//   and the parallel-receipt case (TC-PAY-IDM-003-001) are deliberately not asserted here.
+//   of a duplicate 200, DATABASE_TEMPORARY_FAILURE 503): SPEC-110 section 21 and section 32 "Response".
+// - W-3 (a signed Event of the wrong livemode is a 400 WEBHOOK_SIGNATURE_INVALID with no Receipt): SPEC-110 section 32
+//   step 5.
+// - W-4 (a duplicate of a RECEIVED Receipt): decided by PR #158 (SPEC-110 section 32 step 9 and section 32.2). The intake
+//   tries the takeover; a takeover that updates no row is 503 TEMPORARY_UNAVAILABLE without dispatch, one that updates the
+//   row dispatches the same Event (TC-PAY-WHK-008-002). The parallel deliveries on real PostgreSQL 17 are
+//   TC-PAY-IDM-003-001 in db/l1-4a-stripe-webhook-intake-db.test.ts.
+// - The dispatch gets the Receipt's `updated_at` as the repository read it (microsecond text), the value the
+//   finalisation of SPEC-110 section 32 step 16 (PR-L1-4b) puts in its condition.
 // - A duplicate of a REVIEW_REQUIRED Receipt is already decided by SPEC-110 section 32.2 (200, a resend alone is not
 //   expected to resolve it): 200 and no dispatch (TC-PAY-WHK-008-003, review of PR #157).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -24,6 +27,7 @@ import {
   createIntakeRig,
   errorOf,
   SYNTHETIC_REQUEST_ID,
+  syntheticReceiptVersion,
 } from "../harness/api/stripe-webhook-intake.ts";
 import { syntheticSqlstateError } from "../harness/db/fake-pool.ts";
 import { FAIL_CLOSED_EVENT } from "../harness/providers/stripe-log-rig.ts";
@@ -418,7 +422,7 @@ describe("TC-PAY-WHK-008-001 a second delivery of an Event ID that is already PR
   const event = checkoutCompletedEvent();
   const raw = rawOf(event);
 
-  it("TC-PAY-WHK-008-001 a new Event ID: the repository gets the Event's own values and the SHA-256 of the raw bytes, and the dispatch gets the verified Event with receipt RECEIVED / created", async () => {
+  it("TC-PAY-WHK-008-001 a new Event ID: the repository gets the Event's own values and the SHA-256 of the raw bytes, and the dispatch gets the verified Event with receipt RECEIVED / created and the updated_at the creation returned", async () => {
     const store = createFakeReceipts();
     const rig = createIntakeRig({ receipts: store.repository });
     const response = await rig.post(raw, header(raw));
@@ -444,7 +448,11 @@ describe("TC-PAY-WHK-008-001 a second delivery of an Event ID that is already PR
       stripeEventId: TEST_EVENT_ID,
       state: "RECEIVED",
       created: true,
+      updatedAt: store.versions.get(TEST_EVENT_ID),
     });
+    expect(rig.dispatched[0]?.receipt.updatedAt).toBe(syntheticReceiptVersion(1));
+    // A Receipt this request created is not taken over.
+    expect(store.takeOverCalls).toEqual([]);
   });
 
   it.each(["PROCESSED", "IGNORED"] as const)(
@@ -463,7 +471,7 @@ describe("TC-PAY-WHK-008-001 a second delivery of an Event ID that is already PR
     },
   );
 
-  it("TC-PAY-WHK-008-001 an existing FAILED_RETRYABLE Receipt: the same Event is dispatched again with receipt FAILED_RETRYABLE / created false, and the dispatch's response is the answer", async () => {
+  it("TC-PAY-WHK-008-001 an existing FAILED_RETRYABLE Receipt: the same Event is dispatched again with receipt FAILED_RETRYABLE / created false and the updated_at the read returned, and the dispatch's response is the answer", async () => {
     const store = createFakeReceipts({ [TEST_EVENT_ID]: "FAILED_RETRYABLE" });
     const rig = createIntakeRig({ receipts: store.repository });
     const response = await rig.post(raw, header(raw));
@@ -474,7 +482,12 @@ describe("TC-PAY-WHK-008-001 a second delivery of an Event ID that is already PR
       stripeEventId: TEST_EVENT_ID,
       state: "FAILED_RETRYABLE",
       created: false,
+      updatedAt: store.versions.get(TEST_EVENT_ID),
     });
+    expect(rig.dispatched[0]?.receipt.updatedAt).toMatch(
+      /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/,
+    );
+    expect(store.takeOverCalls).toEqual([]);
   });
 
   it("TC-PAY-WHK-008-001 two deliveries in a row: the first is dispatched, and once the Receipt is PROCESSED the second is a 200 that does not dispatch again", async () => {
@@ -487,29 +500,75 @@ describe("TC-PAY-WHK-008-001 a second delivery of an Event ID that is already PR
   });
 });
 
-describe("TC-PAY-WHK-008-002 until the specification PR (PR-SPEC-WHK, UCR proposal W-4) decides it, a second delivery of a RECEIVED Receipt fails closed: 500 INTERNAL_ERROR and no dispatch (PAY-WHK-008, PAY-IDM-003, API-WHK-001)", () => {
-  // The recommended proposal (503 TEMPORARY_UNAVAILABLE, and the takeover of a stale RECEIVED) is not a contract until it
-  // is in the Canonical Owner (AGENTS.md section 7). When it is merged, this case is replaced by the decided values and
-  // TC-PAY-IDM-003-001 is added.
+describe("TC-PAY-WHK-008-002 a second delivery of a RECEIVED Receipt starts no business work unless its takeover updates the row: 503 TEMPORARY_UNAVAILABLE without dispatch, or the same Event dispatched once by the request that took it over (SPEC-110 section 32 step 9 / section 32.2, PAY-WHK-008, PAY-IDM-003, API-WHK-001)", () => {
   const raw = rawOf(checkoutCompletedEvent());
 
-  it("TC-PAY-WHK-008-002 an existing RECEIVED Receipt: 500 INTERNAL_ERROR (retryable false, details null, nothing of the Event in the answer) and the dispatch is not called", async () => {
+  it("TC-PAY-WHK-008-002 a RECEIVED Receipt updated within the last 8 seconds (the takeover updates no row): 503 TEMPORARY_UNAVAILABLE (retryable true, details null, nothing of the Event in the answer), the takeover was tried once after the resolve, the dispatch is not called and the Receipt is left as it is", async () => {
     const store = createFakeReceipts({ [TEST_EVENT_ID]: "RECEIVED" });
+    const before = store.versions.get(TEST_EVENT_ID);
     const rig = createIntakeRig({ receipts: store.repository });
     const { status, error, text } = await errorOf(await rig.post(raw, header(raw)));
-    expect(status).toBe(500);
+    expect(status).toBe(503);
     expect(error).toEqual({
-      code: "INTERNAL_ERROR",
+      code: "TEMPORARY_UNAVAILABLE",
       message: expect.any(String),
       request_id: SYNTHETIC_REQUEST_ID,
-      retryable: false,
+      retryable: true,
       details: null,
     });
     expect(text).not.toContain(TEST_EVENT_ID);
     expect(store.inputs).toHaveLength(1);
+    expect(store.takeOverCalls).toEqual([TEST_EVENT_ID]);
+    expect(rig.order).toEqual(["verify", "resolve", "take_over"]);
     expect(rig.dispatched).toHaveLength(0);
     expect(store.states.get(TEST_EVENT_ID)).toBe("RECEIVED");
+    expect(store.versions.get(TEST_EVENT_ID)).toBe(before);
   });
+
+  it("TC-PAY-WHK-008-002 a RECEIVED Receipt last updated more than 8 seconds ago (the takeover updates the row): the same Event is dispatched once with receipt RECEIVED / created false and the updated_at the takeover wrote, and the dispatch's response is the answer", async () => {
+    const store = createFakeReceipts({ [TEST_EVENT_ID]: "RECEIVED" });
+    store.stale.add(TEST_EVENT_ID);
+    const before = store.versions.get(TEST_EVENT_ID);
+    const rig = createIntakeRig({ receipts: store.repository });
+    const response = await rig.post(raw, header(raw));
+    expect(response.status).toBe(202);
+    expect(rig.order).toEqual(["verify", "resolve", "take_over", "dispatch"]);
+    expect(rig.dispatched).toHaveLength(1);
+    expect(rig.dispatched[0]?.event.id).toBe(TEST_EVENT_ID);
+    const after = store.versions.get(TEST_EVENT_ID);
+    expect(after).not.toBe(before);
+    expect(rig.dispatched[0]?.receipt).toEqual({
+      stripeEventId: TEST_EVENT_ID,
+      state: "RECEIVED",
+      created: false,
+      updatedAt: after,
+    });
+    // The takeover does not change the state (SPEC-110 section 32 step 9).
+    expect(store.states.get(TEST_EVENT_ID)).toBe("RECEIVED");
+  });
+
+  it("TC-PAY-WHK-008-002 two later deliveries of a stale RECEIVED Receipt: only the first takes it over and is dispatched; the second finds the row just updated and is 503 TEMPORARY_UNAVAILABLE without dispatch", async () => {
+    const store = createFakeReceipts({ [TEST_EVENT_ID]: "RECEIVED" });
+    store.stale.add(TEST_EVENT_ID);
+    const rig = createIntakeRig({ receipts: store.repository });
+    expect((await rig.post(raw, header(raw))).status).toBe(202);
+    const { status, error } = await errorOf(await rig.post(raw, header(raw)));
+    expect(status).toBe(503);
+    expect(error.code).toBe("TEMPORARY_UNAVAILABLE");
+    expect(store.takeOverCalls).toEqual([TEST_EVENT_ID, TEST_EVENT_ID]);
+    expect(rig.dispatched).toHaveLength(1);
+  });
+
+  it.each(["PROCESSED", "IGNORED", "FAILED_RETRYABLE", "REVIEW_REQUIRED"] as const)(
+    "TC-PAY-WHK-008-002 an existing %s Receipt is never taken over, even when it is old",
+    async (state) => {
+      const store = createFakeReceipts({ [TEST_EVENT_ID]: state });
+      store.stale.add(TEST_EVENT_ID);
+      const rig = createIntakeRig({ receipts: store.repository });
+      await rig.post(raw, header(raw));
+      expect(store.takeOverCalls).toEqual([]);
+    },
+  );
 });
 
 describe("TC-PAY-WHK-008-003 a second delivery of a REVIEW_REQUIRED Receipt is a 200 that does no business work, so a resend alone does not try to resolve it (SPEC-110 section 32.2, PAY-WHK-008, API-WHK-001)", () => {
@@ -565,6 +624,50 @@ describe("TC-REL-WHK-003-001 a Receipt that cannot be saved because of a databas
       expect(rig.of(FAIL_CLOSED_EVENT)).toHaveLength(0);
     },
   );
+
+  it.each([
+    [
+      "a connection failure (SQLSTATE 08006)",
+      { kind: "throw", error: syntheticSqlstateError("08006", SECRET_MARKER) },
+    ],
+    [
+      "a statement timeout (SQLSTATE 57014)",
+      { kind: "throw", error: syntheticSqlstateError("57014", SECRET_MARKER) },
+    ],
+    ["an unknown COMMIT outcome", { kind: "commit_unknown" }],
+  ] as const)(
+    "TC-REL-WHK-003-001 the takeover of a stale RECEIVED Receipt fails with %s: 503 DATABASE_TEMPORARY_FAILURE (retryable true) and the dispatch is not called",
+    async (_name, failure) => {
+      const store = createFakeReceipts({ [TEST_EVENT_ID]: "RECEIVED" });
+      store.stale.add(TEST_EVENT_ID);
+      store.failTakeOverWith(failure);
+      const rig = createIntakeRig({ receipts: store.repository });
+      const { status, error, text } = await errorOf(await rig.post(raw, header(raw)));
+      expect(status).toBe(503);
+      expect(error).toEqual({
+        code: "DATABASE_TEMPORARY_FAILURE",
+        message: expect.any(String),
+        request_id: SYNTHETIC_REQUEST_ID,
+        retryable: true,
+        details: null,
+      });
+      expect(text).not.toContain(SECRET_MARKER);
+      expect(store.takeOverCalls).toEqual([TEST_EVENT_ID]);
+      expect(rig.dispatched).toHaveLength(0);
+    },
+  );
+
+  it("TC-REL-WHK-003-001 a takeover that throws something other than a database failure is 500 INTERNAL_ERROR with nothing of it in the answer, and the dispatch is not called", async () => {
+    const store = createFakeReceipts({ [TEST_EVENT_ID]: "RECEIVED" });
+    store.stale.add(TEST_EVENT_ID);
+    store.failTakeOverWith({ kind: "throw", error: new Error(SECRET_MARKER) });
+    const rig = createIntakeRig({ receipts: store.repository });
+    const { status, error, text } = await errorOf(await rig.post(raw, header(raw)));
+    expect(status).toBe(500);
+    expect(error.code).toBe("INTERNAL_ERROR");
+    expect(text).not.toContain(SECRET_MARKER);
+    expect(rig.dispatched).toHaveLength(0);
+  });
 
   it("TC-REL-WHK-003-001 an exception that is not a database failure is 500 INTERNAL_ERROR with nothing of it in the answer, and the dispatch is not called", async () => {
     const store = createFakeReceipts();

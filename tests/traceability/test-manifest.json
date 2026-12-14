@@ -33338,7 +33338,7 @@
       ],
       "api_operation_ids": [],
       "db_constraint_names": [],
-      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (0011 included); the app_api_runtime, app_email_runtime and app_reconciliation_runtime pools connect over verified TLS with the test CA; the expected privileges are the hand-written constants of tests/harness/db/purchase-runtime-grants.ts (PR-L1-2c0, 0011), tests/harness/db/order-runtime-grants.ts (PR-L1-2e-0, 0013) and tests/harness/db/checkout-runtime-grants.ts (PR-L1-3b-0, 0015 on checkout_attempts and payment_bindings) and tests/harness/db/webhook-receipt-runtime-grants.ts (PR-L1-4a-0, 0016 on webhook_receipts), never read from the live database",
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (0011 included); the app_api_runtime, app_email_runtime and app_reconciliation_runtime pools connect over verified TLS with the test CA; the expected privileges are the hand-written constants of tests/harness/db/purchase-runtime-grants.ts (PR-L1-2c0, 0011), tests/harness/db/order-runtime-grants.ts (PR-L1-2e-0, 0013) and tests/harness/db/checkout-runtime-grants.ts (PR-L1-3b-0, 0015 on checkout_attempts and payment_bindings) and tests/harness/db/webhook-receipt-runtime-grants.ts (PR-L1-4a-0, 0016 and PR-L1-4a, 0017 on webhook_receipts), never read from the live database",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -33346,9 +33346,9 @@
       "expected_http": null,
       "expected_domain_postconditions": [],
       "expected_db_postconditions": [
-        "app_api_runtime has table-level SELECT only (no other table-level privilege) on orders, order_items and entry_sales_allocations, column-level INSERT on exactly the plan's columns of those three tables, and column-level UPDATE on orders (state, terminal_at, updated_at) and entry_sales_allocations (state, released_at) only; it has column-level privileges only (no table-level privilege) on checkout_attempts (SELECT order_id, public_ref, attempt_no, creation_result from 0013 and id, stripe_idempotency_key, provider_request_started_at from 0015; INSERT order_id, attempt_no, stripe_idempotency_key, creation_result, provider_request_started_at; UPDATE creation_result, provider_request_started_at, provider_response_at, last_error_code, updated_at) and payment_bindings (SELECT order_id, payment_completed_at, stripe_receipt_url from 0013 and checkout_attempt_id, stripe_checkout_session_id, payment_deadline_at, is_active from 0015; INSERT order_id, checkout_attempt_id, stripe_checkout_session_id, checkout_session_created_at, amount_total, currency; no UPDATE) and webhook_receipts (0016: SELECT stripe_event_id, processing_state; INSERT stripe_event_id, event_type, stripe_object_id, stripe_account_id, livemode, processing_state, payload_sha256, canonical_snapshot; no UPDATE; no table-level privilege); refund_records is false for every privilege; app_email_runtime, app_reconciliation_runtime, app_runtime and PUBLIC hold nothing on any of the seven tables; has_column_privilege over every column of the seven tables, four roles and PUBLIC differs from the plan in no case",
-        "The column ACLs of the seven tables are exactly the app_api_runtime INSERT columns (0011, 0015 on the two Checkout tables and 0016 on webhook_receipts), UPDATE columns (0013, 0015) and SELECT columns (0013, 0015, 0016) above, none grantable; the table ACLs name app_migrator and app_api_runtime SELECT (three tables) or app_migrator only (four tables) with no grant option; no runtime role may use the seven identity sequences",
-        "app_api_runtime SELECT succeeds on the three table-level tables and on the granted columns of checkout_attempts and payment_bindings; on those two, SELECT * and a SELECT naming each ungranted column (every live column of the table that is not granted, read from the catalog: Stripe payment intent and charge IDs, the response time, error code and the rest) are 42501, an INSERT naming an ungranted column and an UPDATE of an ungranted column (every binding column) are 42501, the granted Attempt UPDATE columns are accepted and the binding rows cannot be locked; on every table its UPDATE of an ungranted column, DELETE, TRUNCATE and an INSERT naming an ungranted column are 42501, and its granted INSERT columns alone reach NOT NULL (23502); every statement of the other two runtime pools (SELECT 1 included) and, on webhook_receipts, the granted columns read and app_api_runtime's SELECT 1 (naming no column) passes because it holds a column privilege, the granted INSERT columns alone reach NOT NULL (23502), and SELECT *, a SELECT naming each ungranted column, an INSERT naming an ungranted column, every UPDATE, every row lock, DELETE and TRUNCATE are 42501; SELECT 1 / INSERT / UPDATE / DELETE / TRUNCATE on refund_records is 42501"
+        "app_api_runtime has table-level SELECT only (no other table-level privilege) on orders, order_items and entry_sales_allocations, column-level INSERT on exactly the plan's columns of those three tables, and column-level UPDATE on orders (state, terminal_at, updated_at) and entry_sales_allocations (state, released_at) only; it has column-level privileges only (no table-level privilege) on checkout_attempts (SELECT order_id, public_ref, attempt_no, creation_result from 0013 and id, stripe_idempotency_key, provider_request_started_at from 0015; INSERT order_id, attempt_no, stripe_idempotency_key, creation_result, provider_request_started_at; UPDATE creation_result, provider_request_started_at, provider_response_at, last_error_code, updated_at) and payment_bindings (SELECT order_id, payment_completed_at, stripe_receipt_url from 0013 and checkout_attempt_id, stripe_checkout_session_id, payment_deadline_at, is_active from 0015; INSERT order_id, checkout_attempt_id, stripe_checkout_session_id, checkout_session_created_at, amount_total, currency; no UPDATE) and webhook_receipts (0016: SELECT stripe_event_id, processing_state; INSERT stripe_event_id, event_type, stripe_object_id, stripe_account_id, livemode, processing_state, payload_sha256, canonical_snapshot; 0017: SELECT and UPDATE updated_at; no other UPDATE; no table-level privilege); refund_records is false for every privilege; app_email_runtime, app_reconciliation_runtime, app_runtime and PUBLIC hold nothing on any of the seven tables; has_column_privilege over every column of the seven tables, four roles and PUBLIC differs from the plan in no case",
+        "The column ACLs of the seven tables are exactly the app_api_runtime INSERT columns (0011, 0015 on the two Checkout tables and 0016 on webhook_receipts), UPDATE columns (0013, 0015, 0017) and SELECT columns (0013, 0015, 0016, 0017) above, none grantable; the table ACLs name app_migrator and app_api_runtime SELECT (three tables) or app_migrator only (four tables) with no grant option; no runtime role may use the seven identity sequences",
+        "app_api_runtime SELECT succeeds on the three table-level tables and on the granted columns of checkout_attempts and payment_bindings; on those two, SELECT * and a SELECT naming each ungranted column (every live column of the table that is not granted, read from the catalog: Stripe payment intent and charge IDs, the response time, error code and the rest) are 42501, an INSERT naming an ungranted column and an UPDATE of an ungranted column (every binding column) are 42501, the granted Attempt UPDATE columns are accepted and the binding rows cannot be locked; on every table its UPDATE of an ungranted column, DELETE, TRUNCATE and an INSERT naming an ungranted column are 42501, and its granted INSERT columns alone reach NOT NULL (23502); every statement of the other two runtime pools (SELECT 1 included) and, on webhook_receipts, the granted columns read and app_api_runtime's SELECT 1 (naming no column) passes because it holds a column privilege, the granted INSERT columns alone reach NOT NULL (23502), the UPDATE of updated_at and the row locks pass (0017 grants an UPDATE column), and SELECT *, a SELECT naming each ungranted column, an INSERT naming an ungranted column, an UPDATE of every other column, DELETE and TRUNCATE are 42501; SELECT 1 / INSERT / UPDATE / DELETE / TRUNCATE on refund_records is 42501"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [],
@@ -36490,8 +36490,50 @@
         "The live table, column and any-column privileges of the four runtime roles and PUBLIC on webhook_receipts equal the plan with no difference: no table-level privilege for anybody; the column ACL is exactly the 10 entries of the plan, none grantable; no runtime role has a sequence privilege on the identity sequence",
         "0016 adds exactly those 10 column ACL entries (webhook_receipts had none before); every other table, column and sequence ACL is identical before and after; the catalog after 0016 equals the 0010 required catalog fixture exactly (0016 holds no DDL)",
         "An app_api_runtime transaction runs INSERT ... ON CONFLICT (stripe_event_id) DO NOTHING RETURNING processing_state (a row, then no row, no 23505), and the following SELECT; after ROLLBACK the row count is unchanged",
-        "SELECT of every live column that is not granted and SELECT *, an INSERT naming any other column (processed_at, received_at, last_error_code, updated_at, id), UPDATE of every column (updated_at, processing_state, processed_at, last_error_code, payload_sha256, canonical_snapshot, stripe_event_id included), the conditional updated_at UPDATE of UCR proposal W-4, FOR UPDATE / FOR NO KEY UPDATE / FOR SHARE / FOR KEY SHARE (row locks follow the UPDATE privilege), DELETE and TRUNCATE are 42501; the granted INSERT columns alone reach NOT NULL (23502); SELECT 1, which names no column, passes because app_api_runtime holds a column privilege",
+        "SELECT of every live column that is not granted and SELECT *, an INSERT naming any other column (processed_at, received_at, last_error_code, updated_at, id), UPDATE of every column (updated_at, processing_state, processed_at, last_error_code, payload_sha256, canonical_snapshot, stripe_event_id included), the conditional updated_at UPDATE of SPEC-110 section 32 step 9 (its privileges come from 0017), FOR UPDATE / FOR NO KEY UPDATE / FOR SHARE / FOR KEY SHARE (row locks follow the UPDATE privilege), DELETE and TRUNCATE are 42501; the granted INSERT columns alone reach NOT NULL (23502); SELECT 1, which names no column, passes because app_api_runtime holds a column privilege",
         "Every SELECT, INSERT, UPDATE, DELETE, TRUNCATE and row lock of app_email_runtime and app_reconciliation_runtime on webhook_receipts is 42501, including the columns granted to app_api_runtime"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-SEC-DB-001-015",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "SEC-DB-001",
+        "SEC-DB-002",
+        "SEC-DB-003",
+        "PAY-WHK-008",
+        "PAY-IDM-003",
+        "SPEC-110-32",
+        "SPEC-100-53",
+        "SPEC-100-57",
+        "SPEC-180-22.2",
+        "TST-GEN-004"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database; the migrations up to and including 0016 applied by app_migrator from a temporary copy of the repository migrations (ACLs snapshotted), then the 0017 file applied with runMigrations from a second temporary copy (nothing later); the app_api_runtime, app_email_runtime and app_reconciliation_runtime pools connect over verified TLS with the test CA; the expected privileges are the hand-written grant sets of tests/harness/db/webhook-receipt-runtime-grants.ts (WEBHOOK_GRANTS_0016 and WEBHOOK_GRANTS_0017), never read from the live database or the migration; synthetic rows only (the intake statements are rolled back; one PROCESSED Receipt is written by the administrator); fails, never skips, without the settings",
+      "fixture_ids": [
+        "tests/fixtures/db/required-catalog-0010.json"
+      ],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [],
+      "expected_db_postconditions": [
+        "0017 is exactly the two statements GRANT SELECT (updated_at) and GRANT UPDATE (updated_at) on app.webhook_receipts to app_api_runtime, with no PUBLIC, other role, sequence, ALL, grant option, INSERT, DELETE, TRUNCATE, other column, other table, DDL or REVOKE, and follows 0016_webhook_receipt_grants in the journal",
+        "The live table, column and any-column privileges of the four runtime roles and PUBLIC on webhook_receipts equal the 0017 grant set with no difference: SELECT stripe_event_id, processing_state, updated_at; the eight INSERT columns of 0016; UPDATE updated_at only; no table-level privilege for anybody; the column ACL equals the plan, none grantable; no runtime role has a sequence privilege on the identity sequence",
+        "Before 0017 the column ACL is exactly the 10 entries of 0016; 0017 adds exactly webhook_receipts.updated_at SELECT and UPDATE for app_api_runtime (12 entries) and removes none; every other table, column and sequence ACL is identical before and after; the catalog after 0017 equals the 0010 required catalog fixture exactly (0017 holds no DDL)",
+        "Over the runtime TLS pool the resolve INSERT ... RETURNING processing_state, updated_at and the SELECT of updated_at pass; the takeover statement of SPEC-110 section 32 step 9 (with RETURNING updated_at) updates no row on a RECEIVED Receipt created in the same transaction, one row on one whose updated_at is 9 seconds older, and no row on a PROCESSED Receipt an hour old, which stays unchanged; after ROLLBACK the row count is unchanged",
+        "SELECT * and SELECT of every column that is not granted (id, event_type, stripe_object_id, stripe_account_id, livemode, payload_sha256, canonical_snapshot, received_at, processed_at, last_error_code), UPDATE of every column but updated_at, an UPDATE that sets updated_at together with processing_state, an INSERT naming updated_at or any other ungranted column, DELETE and TRUNCATE are 42501 for app_api_runtime; UPDATE of updated_at passes and the row locks FOR UPDATE / FOR NO KEY UPDATE / FOR SHARE / FOR KEY SHARE pass (they follow the UPDATE privilege on any column); app_email_runtime and app_reconciliation_runtime are refused every statement, updated_at and the row locks included"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [],
@@ -36526,6 +36568,42 @@
       "expected_db_postconditions": [
         "SPEC-170 section 22 item 8: every table keeps exactly its rows, ids and values after 0016 (webhook_receipts included); no table is added; app_api_runtime holds no INSERT on webhook_receipts.stripe_event_id, no SELECT on processing_state and no UPDATE on updated_at before 0016, and after 0016 holds the INSERT and the SELECT but still no UPDATE",
         "Before and after 0016 the live catalog equals the 0010 fixture exactly (0016 holds no DDL and the required catalog records no ACL); after 0016 the journal has one row beyond the old set, and the old build is Ready with no failures for the setup, API and Reconciliation identities"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "No readiness failure event"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-INF-HLT-006-023",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "INF-HLT-006",
+        "SPEC-170-22-9",
+        "REL-DB-012",
+        "INF-RBK-002",
+        "DB-MIG-003"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database in UTC and READ COMMITTED; only the repository migrations up to 0016_webhook_receipt_grants applied (the build released before 0017); synthetic history committed under 0016 before 0017 runs (Business Profiles, a Role Assignment, an Entry Order with its line, an Entry Allocation, a Checkout Attempt with its payment binding, two Webhook Receipts (PROCESSED and RECEIVED), a Notification Request, a Goods Order with its Goods Order Item and Allocation, Consistency Review Cases); readiness evaluated from a temporary directory holding those migrations, with the fixed 0010 required catalog fixture (0011-0017 hold no DDL; asserted equal to the old live catalog); then 0017, and no later migration, applied by runMigrations from a temporary directory holding the migrations up to 0017",
+      "fixture_ids": [
+        "tests/fixtures/db/required-catalog-0010.json"
+      ],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "No business mutation"
+      ],
+      "expected_db_postconditions": [
+        "SPEC-170 section 22 item 8: every table keeps exactly its rows, ids and values after 0017 (webhook_receipts included); no table is added; under 0016 app_api_runtime holds INSERT on webhook_receipts.stripe_event_id and SELECT on processing_state but neither SELECT nor UPDATE on updated_at, and after 0017 it holds SELECT and UPDATE on updated_at, still no UPDATE on processing_state, and keeps the 0016 privileges",
+        "Before and after 0017 the live catalog equals the 0010 fixture exactly (0017 holds no DDL and the required catalog records no ACL); after 0017 the journal has one row beyond the old set, and the old build is Ready with no failures for the setup, API and Reconciliation identities"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [
@@ -44011,7 +44089,7 @@
         "API-WHK-001"
       ],
       "db_constraint_names": [],
-      "preconditions": "The Stripe Webhook intake (apps/api/src/api/webhooks/stripe.ts, route not registered) mounted on a throwaway Hono app with the production request-context middleware and the Operation API-WHK-001 set as the route registry will; the real verifier over raw bytes with real signatures; a fake Receipt repository that records its input; a dispatch spy that answers 202; no database; synthetic Events only; UCR proposals W-2 / W-3 are used at their recommended values and W-4 is not decided: a RECEIVED / REVIEW_REQUIRED duplicate fails closed (TC-PAY-WHK-008-002)",
+      "preconditions": "The Stripe Webhook intake (apps/api/src/api/webhooks/stripe.ts, route not registered) mounted on a throwaway Hono app with the production request-context middleware and the Operation API-WHK-001 set as the route registry will; the real verifier over raw bytes with real signatures; a fake Receipt repository that records its input; a dispatch spy that answers 202; no database; synthetic Events only; UCR proposals W-2 / W-3 are used at their recommended values; a RECEIVED duplicate follows SPEC-110 section 32 step 9 (TC-PAY-WHK-008-002) and a REVIEW_REQUIRED duplicate section 32.2 (TC-PAY-WHK-008-003)",
       "fixture_ids": [],
       "clock_instant": "2030-01-01T00:00:00Z (Test Clock: only Date is faked; the signature timestamp is the Test Clock instant)",
       "concurrency_seed": null,
@@ -44095,8 +44173,8 @@
       "expected_http": null,
       "expected_domain_postconditions": [],
       "expected_db_postconditions": [
-        "The first resolve is created with one RECEIVED row holding the input's columns; the second is existing / RECEIVED, and a different digest, type, object, account, livemode or snapshot in the second input changes nothing (the whole row, updated_at included, is identical)",
-        "For a row that is PROCESSED, IGNORED, FAILED_RETRYABLE or REVIEW_REQUIRED the result is existing with that state and the row is left as it is",
+        "The first resolve is created with one RECEIVED row holding the input's columns; the second is existing / RECEIVED, and a different digest, type, object, account, livemode or snapshot in the second input changes nothing (the whole row, updated_at included, is identical); created and existing carry the row's updated_at (UTC text with six fractional digits, equal to the row's updated_at at microsecond precision), the same value both times",
+        "For a row that is PROCESSED, IGNORED, FAILED_RETRYABLE or REVIEW_REQUIRED the result is existing with that state and the row is left as it is, with the row's updated_at",
         "Eight resolves of the same Event ID at once give exactly 1 created and 7 existing, one row, and no rejection (no 23505 reaches the caller)",
         "A wrong Event ID, event type, object ID, account ID, livemode, digest length or type, or a snapshot with a key outside the allowlist or that is not an object, is refused with an Error before any connection is taken (counting fake pool), and the message does not contain the value"
       ],
@@ -44157,16 +44235,16 @@
       "db_constraint_names": [
         "uq_webhook_receipts_stripe_event_id"
       ],
-      "preconditions": "The Stripe Webhook intake (apps/api/src/api/webhooks/stripe.ts, route not registered) mounted on a throwaway Hono app with the production request-context middleware and the Operation API-WHK-001 set as the route registry will; the real verifier over raw bytes with real signatures; a fake Receipt repository that records its input; a dispatch spy that answers 202; no database; synthetic Events only; the same cases also run on real PG17 with the real repository in db/l1-4a-stripe-webhook-intake-db.test.ts; UCR proposals W-2 / W-3 are used at their recommended values and W-4 is not decided: a RECEIVED / REVIEW_REQUIRED duplicate fails closed (TC-PAY-WHK-008-002)",
+      "preconditions": "The Stripe Webhook intake (apps/api/src/api/webhooks/stripe.ts, route not registered) mounted on a throwaway Hono app with the production request-context middleware and the Operation API-WHK-001 set as the route registry will; the real verifier over raw bytes with real signatures; a fake Receipt repository that records its input; a dispatch spy that answers 202; no database; synthetic Events only; the same cases also run on real PG17 with the real repository in db/l1-4a-stripe-webhook-intake-db.test.ts; UCR proposals W-2 / W-3 are used at their recommended values; a RECEIVED duplicate follows SPEC-110 section 32 step 9 (TC-PAY-WHK-008-002) and a REVIEW_REQUIRED duplicate section 32.2 (TC-PAY-WHK-008-003)",
       "fixture_ids": [],
       "clock_instant": "2030-01-01T00:00:00Z (Test Clock: only Date is faked; the signature timestamp is the Test Clock instant)",
       "concurrency_seed": null,
       "fault_points": [],
       "expected_http": 200,
       "expected_domain_postconditions": [
-        "A new Event ID: the repository gets the Event's ID, type, object ID, account, livemode, the SHA-256 of the raw bytes and the snapshot, and the dispatch gets the verified Event with receipt { state RECEIVED, created true }",
+        "A new Event ID: the repository gets the Event's ID, type, object ID, account, livemode, the SHA-256 of the raw bytes and the snapshot, and the dispatch gets the verified Event with receipt { state RECEIVED, created true, updatedAt } where updatedAt is the value the creation returned, and no takeover is attempted",
         "An existing PROCESSED or IGNORED Receipt is 200 with the shared success envelope and an empty data object (UCR proposal W-2 recommended value) and the dispatch is called 0 times",
-        "An existing FAILED_RETRYABLE Receipt is dispatched as the same Event with receipt { state FAILED_RETRYABLE, created false } and the dispatch's response is the answer"
+        "An existing FAILED_RETRYABLE Receipt is dispatched as the same Event with receipt { state FAILED_RETRYABLE, created false, updatedAt } where updatedAt is the value the read returned (UTC text with six fractional digits; on real PG17 it names the row's updated_at exactly), and no takeover is attempted and the dispatch's response is the answer"
       ],
       "expected_db_postconditions": [
         "(db suite) Created, then PROCESSED, IGNORED and FAILED_RETRYABLE rows: the row is identical after every delivery, also when the second body of the same Event ID differs; the dispatch counts are 1, 1, 1 and 2"
@@ -44183,7 +44261,8 @@
       "upstream_rule_ids": [
         "PAY-WHK-008",
         "PAY-IDM-003",
-        "API-WHK-001"
+        "API-WHK-001",
+        "SPEC-110-32"
       ],
       "system_invariant_ids": [
         "INV-010-10"
@@ -44192,17 +44271,23 @@
         "API-WHK-001"
       ],
       "db_constraint_names": [],
-      "preconditions": "The Stripe Webhook intake (apps/api/src/api/webhooks/stripe.ts, route not registered) mounted on a throwaway Hono app with the production request-context middleware and the Operation API-WHK-001 set as the route registry will; the real verifier over raw bytes with real signatures; a fake Receipt repository that records its input; a dispatch spy that answers 202; no database; synthetic Events only; also run on real PG17 in db/l1-4a-stripe-webhook-intake-db.test.ts. Until the specification PR for UCR proposal W-4 is merged (AGENTS.md section 7) the duplicate of a RECEIVED Receipt is not specified, so the intake must fail closed; this case is replaced by the decided values and TC-PAY-IDM-003-001 is added after that PR",
+      "preconditions": "The Stripe Webhook intake (apps/api/src/api/webhooks/stripe.ts, route not registered) mounted on a throwaway Hono app with the production request-context middleware and the Operation API-WHK-001 set as the route registry will; the real verifier over raw bytes with real signatures; a fake Receipt repository that records its input and whose takeover succeeds once for a RECEIVED Receipt the case marks as stale; a dispatch spy that answers 202; no database; synthetic Events only. The same values run on real PG17 with the real intake and repository in db/l1-4a-stripe-webhook-intake-db.test.ts (a Receipt's updated_at moved into the past on the administrator connection), and the repository's takeOver() and the microsecond updated_at on real PG17 in db/l1-4a-webhook-receipt-repository.test.ts (eight takeovers queued behind a row lock the administrator holds until pg_stat_activity shows them waiting). SPEC-110 section 32 step 9 and section 32.2 as merged in PR #158",
       "fixture_ids": [],
       "clock_instant": "2030-01-01T00:00:00Z (Test Clock: only Date is faked; the signature timestamp is the Test Clock instant)",
       "concurrency_seed": null,
       "fault_points": [],
-      "expected_http": 500,
+      "expected_http": 503,
       "expected_domain_postconditions": [
-        "A second delivery of an Event whose Receipt is RECEIVED is 500 INTERNAL_ERROR (retryable false, details null, nothing of the Event in the answer) and the dispatch is called 0 times"
+        "A second delivery of a RECEIVED Receipt that was updated within 8 seconds (the takeover updates no row) is 503 TEMPORARY_UNAVAILABLE (retryable true, details null, nothing of the Event in the answer), the takeover is tried once after the resolve and the dispatch is called 0 times",
+        "A second delivery of a RECEIVED Receipt last updated more than 8 seconds ago is taken over: the same Event is dispatched once with receipt { state RECEIVED, created false, updatedAt } where updatedAt is the value the takeover wrote, and the dispatch's response is the answer; a further delivery right after it is 503 TEMPORARY_UNAVAILABLE without dispatch",
+        "A PROCESSED, IGNORED, FAILED_RETRYABLE or REVIEW_REQUIRED Receipt is never taken over, however old"
       ],
       "expected_db_postconditions": [
-        "(db suite) The row is unchanged and no second row exists"
+        "(db suite) A Receipt the first delivery created just now: the second delivery leaves the row exactly as it was; a Receipt whose updated_at is 9 seconds old: the delivery that takes it over leaves the state RECEIVED and changes only updated_at, to the value it handed to the dispatch (updated_at = token::timestamptz)",
+        "(db suite, repository) takeOver() is not_taken_over and changes nothing for a Receipt created just now, one updated 6 seconds ago, a PROCESSED / IGNORED / FAILED_RETRYABLE / REVIEW_REQUIRED one an hour old and an unknown Event ID (no row created); it is taken_over for a RECEIVED Receipt updated 9 seconds ago, with updated_at moved to the statement's time and returned, no other column changed, and an immediate second takeover is not_taken_over",
+        "(db suite, repository) resolve() and takeOver() report updated_at as UTC text with six fractional digits that names the row's updated_at exactly; a Receipt whose updated_at is 2029-12-31T23:59:50.123457Z is read back as exactly that (the value rounded to milliseconds does not name the row)",
+        "(db suite, repository) Eight takeovers of the same stale Receipt released together from a row lock: exactly one taken_over and seven not_taken_over; the row's updated_at is the winner's and the state stays RECEIVED",
+        "(db suite, repository) An Event ID outside the format is refused with an Error before any connection is taken, and the message does not contain the value"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [],
@@ -44243,6 +44328,45 @@
       "critical": true
     },
     {
+      "test_case_id": "TC-PAY-IDM-003-001",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "PAY-IDM-003",
+        "PAY-WHK-007",
+        "PAY-WHK-008",
+        "API-WHK-001",
+        "SPEC-110-32",
+        "TST-CON-001"
+      ],
+      "system_invariant_ids": [
+        "INV-010-10"
+      ],
+      "api_operation_ids": [
+        "API-WHK-001"
+      ],
+      "db_constraint_names": [
+        "uq_webhook_receipts_stripe_event_id"
+      ],
+      "preconditions": "Independent real PG17 database with every migration applied; the real intake (apps/api/src/api/webhooks/stripe.ts, route not registered) and the real Receipt repository on one app_api_runtime pool of 8 connections over verified TLS (lock_timeout 5 s), opened before the race; the real verifier with real signatures; the dispatch spy holds its answer open until the case releases it; synthetic Events only",
+      "fixture_ids": [],
+      "clock_instant": "2030-01-01T00:00:00Z (Test Clock: only Date is faked; the signature timestamp is the Test Clock instant)",
+      "concurrency_seed": "N = 2 and N = 8 identical signed deliveries started together; (a) a new Event ID: the administrator connection holds an uncommitted Receipt of the same Event ID until pg_stat_activity shows N app_api_runtime sessions waiting for a lock, then rolls it back; (b) a RECEIVED Receipt whose updated_at is 30 seconds old: the administrator holds FOR UPDATE on the row until N sessions wait, then commits; no random seed",
+      "fault_points": [],
+      "expected_http": 503,
+      "expected_domain_postconditions": [
+        "(a) Exactly one delivery creates the Receipt and is dispatched with receipt { state RECEIVED, created true }; every other delivery answers 503 TEMPORARY_UNAVAILABLE while the dispatched one is still open, and the dispatch is called once in all",
+        "(b) Exactly one delivery takes the Receipt over and is dispatched with receipt { state RECEIVED, created false }; every other delivery answers 503 TEMPORARY_UNAVAILABLE while the dispatched one is still open, and the dispatch is called once in all"
+      ],
+      "expected_db_postconditions": [
+        "One webhook_receipts row for the Event ID, RECEIVED; its updated_at is the value handed to the dispatch (updated_at = token::timestamptz)"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
       "test_case_id": "TC-REL-WHK-003-001",
       "level": "DB",
       "suite": "db",
@@ -44260,7 +44384,7 @@
       "db_constraint_names": [
         "uq_webhook_receipts_stripe_event_id"
       ],
-      "preconditions": "Independent real PG17 database with every migration applied; the real intake and repository as app_api_runtime; a refused connection, a trigger of the test database that fails INSERT into webhook_receipts with SQLSTATE 57014, and the commit proxy (drop_request and drop_ack) in front of the connection (plain transport; TLS is not carried); a fake repository variant in api/l1-4a-stripe-webhook-intake.test.ts covers 08006, 57014, commit_unknown and a non-database exception",
+      "preconditions": "Independent real PG17 database with every migration applied; the real intake and repository as app_api_runtime; a refused connection, a trigger of the test database that fails INSERT into webhook_receipts with SQLSTATE 57014, and the commit proxy (drop_request and drop_ack) in front of the connection (plain transport; TLS is not carried); a fake repository variant in api/l1-4a-stripe-webhook-intake.test.ts covers 08006, 57014, commit_unknown and a non-database exception for the resolve and for the takeover of a stale RECEIVED Receipt",
       "fixture_ids": [],
       "clock_instant": "2030-01-01T00:00:00Z (Test Clock: only Date is faked; the signature timestamp is the Test Clock instant)",
       "concurrency_seed": null,
@@ -44270,11 +44394,11 @@
       ],
       "expected_http": 503,
       "expected_domain_postconditions": [
-        "Each failure is 503 DATABASE_TEMPORARY_FAILURE (retryable true, details null) and the dispatch is called 0 times; an exception that is not a database failure is 500 INTERNAL_ERROR with nothing of it in the answer"
+        "Each failure is 503 DATABASE_TEMPORARY_FAILURE (retryable true, details null) and the dispatch is called 0 times; an exception that is not a database failure is 500 INTERNAL_ERROR with nothing of it in the answer; the same holds when the takeover of a stale RECEIVED Receipt fails (api suite)"
       ],
       "expected_db_postconditions": [
         "A connection that cannot be made, a failing statement before COMMIT (the fault fired) and a lost COMMIT request (drop_request) leave 0 rows; after the fault is removed or on a healthy pool the resent Event creates exactly one row and is dispatched once",
-        "A lost COMMIT acknowledgement (drop_ack) leaves the one committed RECEIVED row; the resent Event does not create a second row and, until UCR proposal W-4 is decided, fails closed with 500 and no dispatch"
+        "A lost COMMIT acknowledgement (drop_ack) leaves the one committed RECEIVED row; the resent Event does not create a second row and, because the committed Receipt was updated within 8 seconds, is 503 TEMPORARY_UNAVAILABLE with no dispatch and the row unchanged (SPEC-110 section 32 step 9)"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [],
@@ -44332,7 +44456,7 @@
       "fault_points": [],
       "expected_http": null,
       "expected_domain_postconditions": [
-        "On a new Event, a previous-secret Event, a refused signature, a body of the wrong shape, a body above 1 MiB, a PROCESSED duplicate, a RECEIVED duplicate and a database failure whose exception carries personal values, no log line and no answer contains the raw body, a fragment of it, a Stripe-Signature, a v1 value, a secret, an address, a mail address, a client reference or a customer ID",
+        "On a new Event, a previous-secret Event, a refused signature, a body of the wrong shape, a body above 1 MiB, a PROCESSED duplicate, a RECEIVED duplicate (503, and one taken over and dispatched) and a database failure whose exception carries personal values, no log line and no answer contains the raw body, a fragment of it, a Stripe-Signature, a v1 value, a secret, an address, a mail address, a client reference or a customer ID",
         "The repository input has exactly the keys canonicalSnapshot, eventType, livemode, payloadSha256, stripeAccountId, stripeEventId, stripeObjectId, and neither it nor the dispatched delivery contains the raw body or a personal value"
       ],
       "expected_db_postconditions": [],

@@ -2,16 +2,18 @@
 // (SPEC-070 section 17.1 steps 1-4, SPEC-110 section 32 steps 1-7, SPEC-100 section 22, SPEC-140 SEC-PAY-007 / SEC-KEY-007,
 // SPEC-150 REL-WHK-001 / REL-WHK-003, DEV-API-009, SEC-PII-007). The intake is mounted on a throwaway Hono app (the route
 // is registered by PR-L1-4c); the verifier is the real one with real signatures over raw bytes; the repository runs as
-// app_api_runtime over verified TLS (the column privileges of migration 0016); the dispatch is a spy that answers 202.
+// app_api_runtime over verified TLS (the column privileges of migrations 0016 and 0017); the dispatch is a spy that answers 202.
 // Every result is read back on the administrator connection (TST-CON "fresh connection"). The signature clock is the Test
 // Clock 2030-01-01T00:00:00Z (only Date is faked). Needs TEST_DATABASE_URL and TEST_DATABASE_CA and fails (it does not
 // skip) without them. Synthetic data only. Written before the implementation: until the intake, the repository and the
 // 0016 grants exist, every case fails.
 //
-// Not covered here, on purpose (user approval of 2026-12-12; the Canonical Owner does not decide them yet): the takeover of a
-// stale RECEIVED Receipt and the parallel-receipt case TC-PAY-IDM-003-001 (UCR proposal W-4). Until the specification PR is
-// merged the intake fails closed on a RECEIVED Receipt: 500 INTERNAL_ERROR, no dispatch (TC-PAY-WHK-008-002). A
-// REVIEW_REQUIRED duplicate is 200 without dispatch, as SPEC-110 section 32.2 already decides (TC-PAY-WHK-008-003).
+// A second delivery of a RECEIVED Receipt (SPEC-110 section 32 step 9, decided by PR #158): the takeover updates the row
+// only when its last update is more than 8 seconds old; otherwise 503 TEMPORARY_UNAVAILABLE without dispatch
+// (TC-PAY-WHK-008-002). Parallel deliveries of one Event ID start the business work once (TC-PAY-IDM-003-001): the race
+// window is made by a row or index lock that the administrator connection holds until PostgreSQL reports every request
+// waiting on it (TST-CON-001), and the dispatch of the winner is held open until the others have answered. A
+// REVIEW_REQUIRED duplicate is 200 without dispatch, as SPEC-110 section 32.2 decides (TC-PAY-WHK-008-003).
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { Client, Pool } from "pg";
@@ -19,7 +21,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { createWebhookReceiptRepository } from "../../packages/db/src/index.ts";
 import { createIntakeRig, errorOf } from "../harness/api/stripe-webhook-intake.ts";
 import { startCommitAcknowledgementDropProxy } from "../harness/db/commit-proxy.ts";
-import { runtimePool } from "../harness/db/entry-purchase-fixtures.ts";
+import { runtimePool, untilBlocked, warmPool } from "../harness/db/entry-purchase-fixtures.ts";
 import { installSyntheticDirectory, prepareFoundationDatabase } from "../harness/db/foundation.ts";
 import { installReceiptInsertFault } from "../harness/db/webhook-receipt-faults.ts";
 import { FAIL_CLOSED_EVENT } from "../harness/providers/stripe-log-rig.ts";
@@ -101,6 +103,23 @@ const receiptRows = async (id: string) =>
       [id],
     )
   ).rows.map((row) => row.row as Record<string, unknown>);
+/** The repository's format of `updated_at`: UTC, six fractional digits. */
+const VERSION = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/;
+/** True when the token names exactly the row's `updated_at` (compared at PostgreSQL's microsecond precision). */
+const isVersionOf = async (id: string, token: unknown): Promise<boolean> => {
+  expect(token, "updatedAt").toMatch(VERSION);
+  const { rows } = await admin.query(
+    "SELECT updated_at = $2::timestamptz AS same FROM app.webhook_receipts WHERE stripe_event_id = $1",
+    [id, token],
+  );
+  return rows[0]?.same === true;
+};
+/** Moves the Receipt's last update `seconds` into the past on the administrator connection. */
+const ageReceipt = async (id: string, seconds: number) =>
+  await admin.query(
+    "UPDATE app.webhook_receipts SET updated_at = clock_timestamp() - make_interval(secs => $2) WHERE stripe_event_id = $1",
+    [id, seconds],
+  );
 const receiptCount = async (): Promise<number> =>
   Number((await admin.query("SELECT count(*) AS n FROM app.webhook_receipts")).rows[0].n);
 
@@ -293,7 +312,9 @@ describe("TC-PAY-WHK-007-001 a new Event leaves exactly one RECEIVED Receipt wit
       stripeEventId: id,
       state: "RECEIVED",
       created: true,
+      updatedAt: expect.stringMatching(VERSION),
     });
+    expect(await isVersionOf(id, rig.dispatched[0]?.receipt.updatedAt)).toBe(true);
 
     const rows = (
       await admin.query(
@@ -431,25 +452,179 @@ describe("TC-PAY-WHK-008-001 a second delivery of an Event ID with a PROCESSED o
       stripeEventId: id,
       state: "FAILED_RETRYABLE",
       created: false,
+      updatedAt: expect.stringMatching(VERSION),
     });
+    expect(await isVersionOf(id, rig.dispatched[1]?.receipt.updatedAt)).toBe(true);
     expect(await receiptRows(id)).toEqual(failed);
   });
 });
 
-describe("TC-PAY-WHK-008-002 until the specification PR (UCR proposal W-4) decides it, a second delivery of a RECEIVED Receipt fails closed: 500 INTERNAL_ERROR, no dispatch, the row unchanged and no second row (PAY-WHK-008, PAY-IDM-003, API-WHK-001, real PostgreSQL 17)", () => {
-  it("TC-PAY-WHK-008-002 a Receipt that the first delivery created (RECEIVED)", async () => {
+describe("TC-PAY-WHK-008-002 a second delivery of a RECEIVED Receipt starts no business work while the Receipt was updated within 8 seconds (503 TEMPORARY_UNAVAILABLE, the row unchanged), and the delivery that takes over an older one is dispatched as the same Event (SPEC-110 section 32 step 9 / section 32.2, PAY-WHK-008, PAY-IDM-003, API-WHK-001, real PostgreSQL 17)", () => {
+  it("TC-PAY-WHK-008-002 a Receipt the first delivery created just now: 503 TEMPORARY_UNAVAILABLE (retryable, nothing of the Event in the answer), no second dispatch, the row unchanged and no second row", async () => {
     const id = nextEventId();
     const rig = rigOn();
     const raw = bodyFor(id);
     expect((await rig.post(raw, headers(raw))).status).toBe(202);
+    expect(await isVersionOf(id, rig.dispatched[0]?.receipt.updatedAt)).toBe(true);
     const before = await receiptRows(id);
     const { status, error, text } = await errorOf(await rig.post(raw, headers(raw)));
-    expect(status).toBe(500);
-    expect(error.code).toBe("INTERNAL_ERROR");
+    expect(status).toBe(503);
+    expect(error.code).toBe("TEMPORARY_UNAVAILABLE");
+    expect(error.retryable).toBe(true);
+    expect(error.details).toBeNull();
     expect(text).not.toContain(id);
     expect(rig.dispatched).toHaveLength(1);
     expect(await receiptRows(id)).toEqual(before);
   });
+
+  it("TC-PAY-WHK-008-002 a RECEIVED Receipt last updated 9 seconds ago: the next delivery takes it over and is dispatched once with created false and the updated_at the takeover wrote; the state stays RECEIVED and only updated_at changes; a delivery right after it is 503 without dispatch", async () => {
+    const id = nextEventId();
+    const rig = rigOn();
+    const raw = bodyFor(id);
+    expect((await rig.post(raw, headers(raw))).status).toBe(202);
+    await ageReceipt(id, 9);
+    const [aged] = await receiptRows(id);
+    expect((await rig.post(raw, headers(raw))).status).toBe(202);
+    expect(rig.dispatched).toHaveLength(2);
+    expect(rig.dispatched[1]?.receipt).toEqual({
+      stripeEventId: id,
+      state: "RECEIVED",
+      created: false,
+      updatedAt: expect.stringMatching(VERSION),
+    });
+    expect(await isVersionOf(id, rig.dispatched[1]?.receipt.updatedAt)).toBe(true);
+    const [after] = await receiptRows(id);
+    expect(after?.updated_at).not.toEqual(aged?.updated_at);
+    const { updated_at: _a, ...restAfter } = after as Record<string, unknown>;
+    const { updated_at: _b, ...restAged } = aged as Record<string, unknown>;
+    expect(restAfter).toEqual(restAged);
+
+    const { status, error } = await errorOf(await rig.post(raw, headers(raw)));
+    expect(status).toBe(503);
+    expect(error.code).toBe("TEMPORARY_UNAVAILABLE");
+    expect(rig.dispatched).toHaveLength(2);
+    expect(await receiptRows(id)).toEqual([after]);
+  });
+});
+
+describe("TC-PAY-IDM-003-001 parallel deliveries of one Event ID start the business work exactly once: the one that creates the Receipt, or the one that takes over a stale RECEIVED Receipt, is dispatched and every other is 503 TEMPORARY_UNAVAILABLE (PAY-IDM-003, PAY-WHK-007, PAY-WHK-008, SPEC-110 section 32 steps 6 and 9, INV-010-10, TST-CON-001, real PostgreSQL 17)", () => {
+  const racePool = () =>
+    runtimePool(url as string, ca, 8, { lockMs: 5000, applicationName: "r39x/test/api-whk-race" });
+
+  it.each([2, 8])(
+    "TC-PAY-IDM-003-001 %i deliveries of a new Event ID, all waiting on the index entry of an uncommitted Receipt of the same ID until it is rolled back: one created and dispatched, the others 503 TEMPORARY_UNAVAILABLE without dispatch, and one RECEIVED row",
+    async (n) => {
+      const id = nextEventId();
+      const raw = bodyFor(id);
+      const on = racePool();
+      const holder = new Client({ connectionString: url });
+      await holder.connect();
+      let release: () => void = () => undefined;
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      try {
+        await warmPool(on, n);
+        const rig = createIntakeRig({
+          secrets: BOTH,
+          receipts: createWebhookReceiptRepository(on),
+          holdDispatch: held,
+        });
+        await holder.query("BEGIN");
+        await holder.query(
+          `INSERT INTO app.webhook_receipts
+             (stripe_event_id, event_type, stripe_object_id, stripe_account_id, livemode, processing_state, payload_sha256, canonical_snapshot)
+           VALUES ($1, 'checkout.session.completed', NULL, NULL, false, 'RECEIVED', $2, $3::jsonb)`,
+          [id, Buffer.alloc(32, 7), JSON.stringify({ event_id: id })],
+        );
+        const answers = Array.from({ length: n }, () => rig.post(raw, headers(raw)));
+        expect(await untilBlocked(admin, n)).toHaveLength(n);
+        await holder.query("ROLLBACK");
+        // Every request but the one being dispatched answers while the dispatch is still held open.
+        const settled = await Promise.race([
+          Promise.all(answers.map((a) => a.then((r) => r.status))),
+          new Promise<"waiting">((resolve) => setTimeout(() => resolve("waiting"), 3000)),
+        ]);
+        expect(settled, "the dispatched request is still open").toBe("waiting");
+        expect(rig.dispatched).toHaveLength(1);
+        release();
+        const responses = await Promise.all(answers);
+        const statuses = responses.map((r) => r.status).sort();
+        expect(statuses).toEqual([...Array(n - 1).fill(503), 202].sort());
+        for (const response of responses.filter((r) => r.status === 503))
+          expect((await errorOf(response)).error.code).toBe("TEMPORARY_UNAVAILABLE");
+        expect(rig.dispatched).toHaveLength(1);
+        expect(rig.dispatched[0]?.receipt).toMatchObject({ state: "RECEIVED", created: true });
+        const rows = await receiptRows(id);
+        expect(rows).toHaveLength(1);
+        expect(rows[0]).toMatchObject({ processing_state: "RECEIVED" });
+        expect(await isVersionOf(id, rig.dispatched[0]?.receipt.updatedAt)).toBe(true);
+      } finally {
+        release();
+        await holder.query("ROLLBACK").catch(() => undefined);
+        await holder.end();
+        await on.end();
+      }
+    },
+    60_000,
+  );
+
+  it.each([2, 8])(
+    "TC-PAY-IDM-003-001 %i deliveries of an Event ID whose RECEIVED Receipt was last updated 30 seconds ago, all waiting on a row lock until it is released: one takes it over and is dispatched (created false), the others 503 TEMPORARY_UNAVAILABLE without dispatch, and updated_at is the winner's",
+    async (n) => {
+      const id = nextEventId();
+      const raw = bodyFor(id);
+      expect((await rigOn().post(raw, headers(raw))).status).toBe(202);
+      await ageReceipt(id, 30);
+      const on = racePool();
+      const holder = new Client({ connectionString: url });
+      await holder.connect();
+      let release: () => void = () => undefined;
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      try {
+        await warmPool(on, n);
+        const rig = createIntakeRig({
+          secrets: BOTH,
+          receipts: createWebhookReceiptRepository(on),
+          holdDispatch: held,
+        });
+        await holder.query("BEGIN");
+        await holder.query(
+          "SELECT 1 FROM app.webhook_receipts WHERE stripe_event_id = $1 FOR UPDATE",
+          [id],
+        );
+        const answers = Array.from({ length: n }, () => rig.post(raw, headers(raw)));
+        expect(await untilBlocked(admin, n)).toHaveLength(n);
+        await holder.query("COMMIT");
+        const settled = await Promise.race([
+          Promise.all(answers.map((a) => a.then((r) => r.status))),
+          new Promise<"waiting">((resolve) => setTimeout(() => resolve("waiting"), 3000)),
+        ]);
+        expect(settled, "the dispatched request is still open").toBe("waiting");
+        expect(rig.dispatched).toHaveLength(1);
+        release();
+        const responses = await Promise.all(answers);
+        expect(responses.map((r) => r.status).sort()).toEqual(
+          [...Array(n - 1).fill(503), 202].sort(),
+        );
+        for (const response of responses.filter((r) => r.status === 503))
+          expect((await errorOf(response)).error.code).toBe("TEMPORARY_UNAVAILABLE");
+        expect(rig.dispatched[0]?.receipt).toMatchObject({ state: "RECEIVED", created: false });
+        expect(await isVersionOf(id, rig.dispatched[0]?.receipt.updatedAt)).toBe(true);
+        const rows = await receiptRows(id);
+        expect(rows).toHaveLength(1);
+        expect(rows[0]).toMatchObject({ processing_state: "RECEIVED" });
+      } finally {
+        release();
+        await holder.query("ROLLBACK").catch(() => undefined);
+        await holder.end();
+        await on.end();
+      }
+    },
+    60_000,
+  );
 });
 
 describe("TC-PAY-WHK-008-003 a second delivery of a REVIEW_REQUIRED Receipt is a 200 that does no business work: no dispatch, the row unchanged and no second row (SPEC-110 section 32.2, PAY-WHK-008, API-WHK-001, real PostgreSQL 17)", () => {
@@ -562,7 +737,7 @@ describe("TC-REL-WHK-003-001 a Receipt that cannot be saved because of a databas
     expect(rig.dispatched).toHaveLength(1);
   }, 60_000);
 
-  it("TC-REL-WHK-003-001 a COMMIT whose acknowledgement is lost (drop_ack): 503 and no dispatch although the Receipt is committed, and the resent Event does not create a second row (it meets the committed RECEIVED Receipt, which fails closed until UCR proposal W-4 is decided)", async () => {
+  it("TC-REL-WHK-003-001 a COMMIT whose acknowledgement is lost (drop_ack): 503 and no dispatch although the Receipt is committed, and the resent Event does not create a second row (it meets the committed RECEIVED Receipt updated within 8 seconds: 503 TEMPORARY_UNAVAILABLE, SPEC-110 section 32 step 9)", async () => {
     const id = nextEventId();
     const raw = bodyFor(id);
     const target = new URL(url as string);
@@ -584,9 +759,11 @@ describe("TC-REL-WHK-003-001 a Receipt that cannot be saved because of a databas
     expect(committed).toHaveLength(1);
     expect(committed[0]).toMatchObject({ processing_state: "RECEIVED" });
     const rig = rigOn();
-    const again = await rig.post(raw, headers(raw));
-    // W-4 is open: the committed RECEIVED Receipt is not processed by anybody yet, so the intake does not dispatch.
-    expect(again.status).toBe(500);
+    const again = await errorOf(await rig.post(raw, headers(raw)));
+    // The committed RECEIVED Receipt was updated within 8 seconds, so the resend is not dispatched yet; Stripe resends
+    // again, and a delivery after 8 seconds takes it over (TC-PAY-WHK-008-002).
+    expect(again.status).toBe(503);
+    expect(again.error.code).toBe("TEMPORARY_UNAVAILABLE");
     expect(rig.dispatched).toHaveLength(0);
     expect(await receiptRows(id)).toEqual(committed);
   }, 60_000);
