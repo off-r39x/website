@@ -44567,7 +44567,7 @@
         "A total above 99,999,999 (Entry 50,000,000 x 2; two Entry lines; an Entry and a Goods of 50,000,000; a Goods-only Cart; 99,999,999 x 2,147,483,647) returns the repository status total_over_limit, not a throw and not a PostgreSQL 22003 or 23514; the same key sent again is judged as a first request, and once the price is within the limit it creates the Order",
         "A total of exactly 99,999,999 (33,333,333 x 3; 50,000,000 + 49,999,999) is created with total_amount 99999999; a unit price of exactly 99,999,999 and a price of 0 are created",
         "A stored name that breaks BR-SAL-010 (spaces only, empty, an ideographic space only, 201 code points, a trailing no-break space, a leading ideographic space, a C1 character, a tab) in an Entry or a Goods, and a stored unit price of 100,000,000 or the largest bigint, throw a plain error (no code, not a RangeError, no value in the message) about the name or the amount; a name of 200 four-byte characters is created and the Snapshot keeps it unchanged",
-        "The checks come in the order: sale judgement (a target that is not on sale is rejected with its reason even when its name or price breaks the rule), then currency (a mixed-currency Cart whose total is also above the limit throws the currency defect), then name, then unit price (a name defect and an amount defect come before total_over_limit), then the total"
+        "The checks come in the order of SPEC-110 section 28 and API-PUR-CART-001 Currency: currency first (a Cart whose readable items mix currencies throws the currency defect whatever the sale judgement of the other items, also when its total is above the limit), then the sale judgement (a target that is not on sale is rejected with its reason even when its name or price breaks the rule), then name, then unit price (a name defect and an amount defect come before total_over_limit), then the total"
       ],
       "expected_db_postconditions": [
         "After total_over_limit, a name defect, a price defect and a currency defect every table the purchase owns is unchanged (Orders, Items, Allocations, Goods Order Items, Offering counters and updated_at, Inventory counters, replay records)"
@@ -44727,7 +44727,7 @@
         "API-PUR-ENTRY-001"
       ],
       "db_constraint_names": [],
-      "preconditions": "A real Redis (TEST_REDIS_URL, fails and never skips without it), run one file at a time by the backend-redis project; createApp over the real rate limit store with recording purchase, pre-check and Checkout doubles (no database); five authenticated principals over the same Offering and Goods references; every case has its own references and Auth Subjects",
+      "preconditions": "A real Redis (TEST_REDIS_URL, fails and never skips without it), run one file at a time by the backend-redis project; createApp over the real rate limit store with recording purchase, pre-check and Checkout doubles (no database); five authenticated principals over the same Offering and Goods references; every target admits any requested quantity (Offering capacity and purchase limit, Goods saleable capacity and purchase limit at 2,147,483,647), so only the read total can make the pre-check skip Stage 3; Stage 3 evaluations are counted on a recording wrapper of the real Redis store; every case has its own references and Auth Subjects",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -44739,7 +44739,7 @@
         429
       ],
       "expected_domain_postconditions": [
-        "Five principals sending over-limit Carts (and over-limit Entry purchases) three times each get 422 DOMAIN_RULE_VIOLATION every time, and the Stage 3 counters of the Offering and the Goods in Redis (key and members with scores) are identical before and after; the legitimate purchases of the same resources afterwards are 201 until the limit itself is reached (the third is 429), so the counter counts only the legitimate ones; a total of exactly 99,999,999 is recorded, the unit above is not; a Cart with a target that is not purchasable writes no counter"
+        "Five principals sending over-limit Carts (an Entry and a Goods of 50,000,000 each, both purchasable) and over-limit Entry purchases (1,000 x 2,147,483,647) three times each get 422 DOMAIN_RULE_VIOLATION every time, no Stage 3 evaluation reaches the real Redis store, and the Stage 3 counters of the Offering and the Goods in Redis (key and members with scores) are identical before and after; the legitimate purchases of the same resources afterwards are 201 until the limit itself is reached (the third is 429), so the counter counts only the legitimate ones; a total of exactly 99,999,999 is recorded, the unit above is not; a Cart with a target that is not purchasable writes no counter"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],

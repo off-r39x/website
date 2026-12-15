@@ -56,13 +56,26 @@ const resourceLimit = (limit: number) => ({
   },
 });
 
-/** One shared limiter on the real store, and a rig per principal over the same references. */
+/**
+ * One shared limiter on the real store, and a rig per principal over the same references. `stageThree()` counts the Stage 3
+ * resource evaluations that reached the real Redis store (the rig's own memory store is not used when a limiter is given).
+ */
 function world(limit: number) {
   sequence += 1;
   const real = createRedisRateLimitStore({ url: session.url, deadlineMs: 500 });
   stores.push(real);
+  let stageThreeEvaluations = 0;
+  const recording: RateLimitStore = {
+    evaluate: (mode, rules, requestId) => {
+      if (rules.some((rule) => rule.key.includes("purchase_checkout.resource")))
+        stageThreeEvaluations += 1;
+      return real.evaluate(mode, rules, requestId);
+    },
+    assertReady: () => real.assertReady(),
+    close: () => real.close(),
+  };
   const limiter = createRateLimiter({
-    store: real,
+    store: recording,
     config: parseRateLimitConfig(ceilingConfigText(resourceLimit(limit))),
     hmacKey: TEST_HMAC_KEY,
     hmacKeyVersion: session.keyVersion,
@@ -85,7 +98,15 @@ function world(limit: number) {
           salesCapacity: INT_MAX,
         }),
       ],
-      goods: [goodsRow({ publicRef: ids.goods, unitAmount, purchaseLimit: INT_MAX })],
+      // Every target is purchasable at any requested quantity, so only the read total can make the pre-check skip Stage 3.
+      goods: [
+        goodsRow({
+          publicRef: ids.goods,
+          unitAmount,
+          purchaseLimit: INT_MAX,
+          inventory: { saleableCapacity: INT_MAX, heldQuantity: 0, committedQuantity: 0 },
+        }),
+      ],
       karaoke: [],
     });
     return purchaseStartRig({
@@ -103,7 +124,7 @@ function world(limit: number) {
     { kind: "ENTRY", offering_ref: ids.offering, quantity },
     { kind: "GOODS", goods_ref: ids.goods, quantity },
   ];
-  return { ids, observe, rigFor, cartItems };
+  return { ids, observe, rigFor, cartItems, stageThree: () => stageThreeEvaluations };
 }
 
 describe("TC-RLM-004-297 requests whose read total is above 99,999,999 do not spend the Stage 3 limit of the resource (SEC-ABU-029, TST-RLM-004 (iii), BR-SAL-011)", () => {
@@ -111,10 +132,11 @@ describe("TC-RLM-004-297 requests whose read total is above 99,999,999 do not sp
     const w = world(2);
     const before = await w.observe();
     expect(before).toEqual({ offering: [], goods: [] });
-    const quantity = INT_MAX; // 1,000 x 2,147,483,647 is far above the limit
+    // Both lines are purchasable; 50,000,000 + 50,000,000 is one unit above the limit, so only the total is wrong.
+    const quantity = 1;
     for (let round = 0; round < 3; round++) {
       for (let principal = 1; principal <= 5; principal++) {
-        const rig = w.rigFor(principal, "1000");
+        const rig = w.rigFor(principal, "50000000");
         rig.cartStore.respond(OVER);
         const res = await rig.postCart(
           { items: w.cartItems(quantity) },
@@ -127,10 +149,10 @@ describe("TC-RLM-004-297 requests whose read total is above 99,999,999 do not sp
           retryable: false,
           details: null,
         });
-        expect(rig.resourceCalls()).toEqual([]);
         expect(rig.checkout.calls).toEqual([]);
       }
     }
+    expect(w.stageThree(), "Stage 3 was not evaluated on the real store").toBe(0);
     expect(await w.observe(), "the 15 refused requests left no Stage 3 entry").toEqual(before);
 
     // Legitimate purchases of the same resources (a total of 2,000): Stage 3 admits them, up to the limit of 2.
@@ -144,6 +166,7 @@ describe("TC-RLM-004-297 requests whose read total is above 99,999,999 do not sp
     expect(legit.slice(0, 2)).toEqual([201, 201]);
     // The limit is real (the third legitimate request is refused), so the 15 refusals above were not simply uncounted.
     expect(legit[2]).toBe(429);
+    expect(w.stageThree(), "each legitimate request was evaluated on the real store").toBe(3);
     const after = await w.observe();
     expect(after.offering.length / 2).toBe(2);
     expect(after.goods.length / 2).toBe(2);
@@ -154,6 +177,7 @@ describe("TC-RLM-004-297 requests whose read total is above 99,999,999 do not sp
     const before = await w.observe();
     for (let principal = 1; principal <= 5; principal++) {
       for (let round = 0; round < 3; round++) {
+        // The Offering admits INT_MAX; 1,000 x 2,147,483,647 is above the limit, so only the total is wrong.
         const rig = w.rigFor(principal, "1000");
         rig.entryStore.respond(OVER);
         const res = await rig.post(
@@ -161,13 +185,14 @@ describe("TC-RLM-004-297 requests whose read total is above 99,999,999 do not sp
           { "Idempotency-Key": `synthetic-flood-key-${round}-${principal}-bbbb` },
         );
         expect(res.status, `principal ${principal} round ${round}`).toBe(422);
-        expect(rig.resourceKeys()).toEqual([]);
       }
     }
+    expect(w.stageThree(), "Stage 3 was not evaluated on the real store").toBe(0);
     expect(await w.observe()).toEqual(before);
     const rig = w.rigFor(6, "1000");
     rig.entryStore.respond(created());
     expect((await rig.post({ offering_ref: w.ids.offering, quantity: 2 })).status).toBe(201);
+    expect(w.stageThree()).toBe(1);
     expect((await w.observe()).offering.length / 2).toBe(1);
   });
 
@@ -186,6 +211,7 @@ describe("TC-RLM-004-297 requests whose read total is above 99,999,999 do not sp
       items: [{ kind: "ENTRY", offering_ref: w.ids.offering, quantity: 3 }],
     });
     expect(refused.status).toBe(422);
+    expect(w.stageThree(), "only the request at the limit was evaluated").toBe(1);
     expect((await w.observe()).offering.length / 2, "unchanged by the refused one").toBe(1);
   });
 
@@ -212,6 +238,7 @@ describe("TC-RLM-004-297 requests whose read total is above 99,999,999 do not sp
       items: [{ kind: "ENTRY", offering_ref: w.ids.offering, quantity: INT_MAX }],
     });
     expect(res.status).toBe(409);
+    expect(w.stageThree()).toBe(0);
     expect((await w.observe()).offering).toEqual([]);
   });
 });
