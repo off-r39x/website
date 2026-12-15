@@ -224,7 +224,10 @@ export function createStripeCheckoutCreator(
     random: deps.random ?? Math.random,
   };
   return {
-    async createCheckoutSession(request: CheckoutSessionRequest): Promise<CheckoutSessionResult> {
+    async createCheckoutSession(
+      request: CheckoutSessionRequest,
+      options?: { readonly deadlineAt?: number },
+    ): Promise<CheckoutSessionResult> {
       let valid: Valid | null = null;
       try {
         valid = build(request, expectedMode);
@@ -253,6 +256,8 @@ export function createStripeCheckoutCreator(
         targetType: "CHECKOUT_ATTEMPT",
         targetRef: attemptRef.toLowerCase(),
         businessCauseRef: causeRef,
+        // REL-PAY-013, SPEC-150 section 21.1: the caller's absolute deadline, in addition to the 30 second budget.
+        ...(options && "deadlineAt" in options ? { deadlineAt: options.deadlineAt } : {}),
       });
       if (result.kind === "SUCCEEDED")
         return { kind: "SUCCEEDED", ...result.value, invocations: result.invocations };
