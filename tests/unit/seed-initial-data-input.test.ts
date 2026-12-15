@@ -10,6 +10,8 @@ import {
 } from "../../packages/db/src/initial-data/seed.ts";
 import { createLogger, EVENT_NAMES } from "../../packages/observability/src/index.ts";
 import {
+  buildCompleteInitialDataInput,
+  buildGoodsInput,
   buildInitialDataInput,
   type InitialDataInput,
   newMarker,
@@ -117,12 +119,6 @@ describe("TC-TST-SEED-003-001 input validation (DB-SEED-003: strict, same condit
       () => buildInitialDataInput({ event: { ends_at: undefined } }),
     ],
     ["one Offering", () => buildInitialDataInput({ offeringCount: 1 })],
-    // No CHECK on entry_ticket_offerings.name requires a non-empty value (DB-SEED-003: only the
-    // database's own conditions are enforced; ck_events_name covers the Event name alone).
-    [
-      "an empty Offering name (the database has no such CHECK)",
-      () => buildInitialDataInput({ offering: () => ({ name: "" }) }),
-    ],
     ["many Offerings (no upper bound)", () => buildInitialDataInput({ offeringCount: 120 })],
   ];
   for (const [label, build] of accepted) {
@@ -271,6 +267,10 @@ describe("TC-TST-SEED-003-001 input validation (DB-SEED-003: strict, same condit
     ["a two letter currency", (i) => offeringWith(i, { currency: "JP" })],
     ["a numeric currency", (i) => offeringWith(i, { currency: 392 })],
     ["a null Offering name", (i) => offeringWith(i, { name: null })],
+    // UCR-030-005 (SPEC-030 BR-SAL-010, SPEC-100 DB-SEED-003 / DB-SAL-003): a sale name is no longer free of a
+    // length rule. This case accepted an empty Offering name while the database had no CHECK on the name; the
+    // specification now requires 1 to 200 code points, so an empty name is rejected like any other violation.
+    ["an empty Offering name (BR-SAL-010)", (i) => offeringWith(i, { name: "" })],
     [
       "a timestamp without an offset",
       (i) => offeringWith(i, { sales_starts_at: "2030-04-01T00:00:00" }),
@@ -704,6 +704,151 @@ describe("TC-TST-SEED-003-024 a key written twice in one object is rejected, not
     const input = buildInitialDataInput({
       offeringCount: 3,
       event: { summary: '合成データ {"name":"x","name":"y"} \\" "unit_amount":1' },
+    });
+    expect(parseInitialDataInput(JSON.stringify(input)).ok).toBe(true);
+  });
+});
+
+// ---- UCR-030-005 / UCR-030-006 (SPEC-100 DB-SEED-003, DB-SAL-003, DB-MNY-003, SPEC-030 BR-SAL-010 / BR-SAL-011) ------------
+
+type SaleTarget = "offering" | "goods" | "karaoke";
+const SALE_TARGETS: readonly SaleTarget[] = ["offering", "goods", "karaoke"];
+const SMILE = "\u{1F600}";
+
+/** An input that carries `patch` in the Offering, the Goods and the Sales Configuration (one object per kind). */
+function withSaleRow(target: SaleTarget, patch: Record<string, unknown>): InitialDataInput {
+  const marker = newMarker();
+  const base = buildCompleteInitialDataInput({ marker });
+  if (target === "offering") {
+    base.entry_ticket_offerings[0] = { ...base.entry_ticket_offerings[0], ...patch };
+  } else if (target === "goods") {
+    base.goods = (base.goods ?? []).map((row, index) => (index === 0 ? { ...row, ...patch } : row));
+  } else if (base.karaoke !== null) {
+    base.karaoke.sales_configuration = { ...base.karaoke.sales_configuration, ...patch };
+  }
+  return base;
+}
+
+/** The stored name of the first row of `target` after a successful parse. */
+function parsedName(target: SaleTarget, input: InitialDataInput): unknown {
+  const result = parseInitialDataInput(JSON.stringify(input));
+  if (!result.ok) return "REJECTED";
+  if (target === "offering") return result.value.entry_ticket_offerings[0]?.name;
+  if (target === "goods") return result.value.goods?.[0]?.name;
+  return result.value.karaoke?.sales_configuration.name;
+}
+
+describe("TC-TST-SEED-003-029 an Offering, Goods and Karaoke Sales Configuration name is trimmed, then judged by BR-SAL-010, and the trimmed value is kept (DB-SEED-003, DB-SAL-003, UCR-030-005)", () => {
+  const violations: [string, string][] = [
+    ["an empty name", ""],
+    ["a name of spaces only", "   "],
+    ["a name of an ideographic space only", "\u3000"],
+    ["201 code points", "あ".repeat(201)],
+    ["201 four-byte characters", SMILE.repeat(201)],
+    ["a control character inside (U+0001)", "Syn\u0001thetic"],
+    ["a tab inside", "Syn\tthetic"],
+    ["a newline inside", "Syn\nthetic"],
+    ["DEL inside (U+007F)", "Syn\u007Fthetic"],
+    ["a C1 character inside (U+0085)", "Syn\u0085thetic"],
+    ["a C1 character at the start, which trim() does not remove (U+0085)", "\u0085Synthetic"],
+    ["a C1 character at the end, which trim() does not remove (U+009F)", "Synthetic\u009F"],
+    ["a lone surrogate (\\uD800)", "Synthetic\uD800"],
+    ["a lone low surrogate (\\uDC00)", "\uDC00Synthetic"],
+  ];
+
+  for (const target of SALE_TARGETS) {
+    for (const [label, name] of violations) {
+      it(`TC-TST-SEED-003-029 ${target}: ${label} is rejected with an error code only, never repaired`, () => {
+        const input = withSaleRow(target, { name });
+        const result = parseInitialDataInput(JSON.stringify(input));
+        expect(result).toEqual(INVALID);
+        expect(Object.keys(result).sort()).toEqual(["errorCode", "ok"]);
+        const text = JSON.stringify(result);
+        for (const secret of sensitiveValues(input)) expect(text).not.toContain(secret);
+      });
+    }
+
+    it(`TC-TST-SEED-003-029 ${target}: a name that is 200 code points (four-byte characters, 400 UTF-16 units) and a name with an inner space are accepted as they are`, () => {
+      const edge = SMILE.repeat(200);
+      expect(edge.length).toBe(400);
+      expect(parsedName(target, withSaleRow(target, { name: edge }))).toBe(edge);
+      expect(parsedName(target, withSaleRow(target, { name: "合成 入場券\u3000A" }))).toBe(
+        "合成 入場券\u3000A",
+      );
+      expect(parsedName(target, withSaleRow(target, { name: "A" }))).toBe("A");
+    });
+
+    it(`TC-TST-SEED-003-029 ${target}: surrounding white space is removed (String.prototype.trim) and the trimmed value is the one returned, even when the untrimmed value is over 200 code points`, () => {
+      expect(parsedName(target, withSaleRow(target, { name: "\t商品\n" }))).toBe("商品");
+      expect(parsedName(target, withSaleRow(target, { name: " \u3000\u00A0商品\uFEFF " }))).toBe(
+        "商品",
+      );
+      const padded = `  ${"あ".repeat(200)}  `;
+      expect(padded.length).toBeGreaterThan(200);
+      expect(parsedName(target, withSaleRow(target, { name: padded }))).toBe("あ".repeat(200));
+    });
+  }
+
+  it("TC-TST-SEED-003-029 the Event name and the Exclusive Scope name are not under BR-SAL-010: leading and trailing white space is accepted and kept (DB-SEED-003)", () => {
+    const marker = newMarker();
+    const input = buildCompleteInitialDataInput({ marker });
+    input.event = { ...input.event, name: `  ${marker} 合成データ イベント  ` };
+    if (input.karaoke !== null)
+      input.karaoke.exclusive_scopes = input.karaoke.exclusive_scopes.map((scope) => ({
+        ...scope,
+        name: ` ${marker} 合成データ 機材 `,
+      }));
+    const result = parseInitialDataInput(JSON.stringify(input));
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.value.event.name).toBe(`  ${marker} 合成データ イベント  `);
+    expect(result.value.karaoke?.exclusive_scopes[0]?.name).toBe(` ${marker} 合成データ 機材 `);
+  });
+
+  it("TC-TST-SEED-003-029 one invalid name among valid rows rejects the whole input (the second Offering, the second Goods)", () => {
+    const marker = newMarker();
+    const input = buildInitialDataInput({
+      marker,
+      offering: (index) => (index === 1 ? { name: " " } : {}),
+    });
+    expect(parseInitialDataInput(JSON.stringify(input))).toEqual(INVALID);
+    const goods = buildInitialDataInput({
+      marker,
+      goods: [...buildGoodsInput({ marker }), { ...buildGoodsInput({ marker })[0], name: "" }],
+    });
+    expect(parseInitialDataInput(JSON.stringify(goods))).toEqual(INVALID);
+  });
+});
+
+describe("TC-TST-SEED-003-030 unit_amount is 0 to 99,999,999 for an Offering, Goods and Karaoke Sales Configuration (DB-SEED-003, DB-MNY-003, UCR-030-006)", () => {
+  for (const target of SALE_TARGETS) {
+    it(`TC-TST-SEED-003-030 ${target}: 0 and 99,999,999 are accepted`, () => {
+      for (const amount of [0, 1, 99_999_999]) {
+        const result = parseInitialDataInput(
+          JSON.stringify(withSaleRow(target, { unit_amount: amount })),
+        );
+        expect(result.ok, String(amount)).toBe(true);
+      }
+    });
+
+    it(`TC-TST-SEED-003-030 ${target}: 100,000,000 and larger are rejected with an error code only, never cut to the limit`, () => {
+      for (const amount of [100_000_000, 2_147_483_648, Number.MAX_SAFE_INTEGER]) {
+        const input = withSaleRow(target, { unit_amount: amount });
+        const result = parseInitialDataInput(JSON.stringify(input));
+        expect(result, String(amount)).toEqual(INVALID);
+        expect(Object.keys(result).sort()).toEqual(["errorCode", "ok"]);
+        expect(JSON.stringify(result)).not.toContain(String(amount));
+      }
+    });
+  }
+
+  it("TC-TST-SEED-003-030 the limit does not touch the other integer columns: sales_capacity and purchase_limit keep their int4 range", () => {
+    const input = buildInitialDataInput({
+      offering: () => ({
+        unit_amount: 99_999_999,
+        sales_capacity: 2147483647,
+        purchase_limit: 2147483647,
+      }),
     });
     expect(parseInitialDataInput(JSON.stringify(input)).ok).toBe(true);
   });
