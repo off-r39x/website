@@ -5783,7 +5783,9 @@
         "apps/api/src/bootstrap/index.ts",
         "apps/api/src/api/middleware/capability.ts",
         "apps/api/src/api/routes/self-orders.ts",
-        "apps/api/src/api/routes/self-order-cancel.ts"
+        "apps/api/src/api/routes/self-order-cancel.ts",
+        "apps/api/src/api/services/purchase-eligibility.ts",
+        "packages/db/src/transactions/purchase-eligibility.ts"
       ],
       "test_case_ids": [
         "TC-RLM-004-102",
@@ -5822,7 +5824,10 @@
         "TC-API-004-309",
         "TC-API-004-310",
         "TC-API-RLC-006-201",
-        "TC-API-003-203"
+        "TC-API-003-203",
+        "TC-RLM-004-296",
+        "TC-RLM-004-297",
+        "TC-API-004-312"
       ],
       "notes": "Shared rate limit (UCR-140-003) implementation mapping; synthetic evidence only, Railway ingress/Redis external facts (SPEC-180 §17.2) are not asserted; PR-L1-2e-3 API-ORD-002 (G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; the Provider side is a test double, G8 and G9 not executed): Stage 3 on order_ref is evaluated after the owner-safe lookup; a 404 does not consume it"
     },
@@ -7603,7 +7608,10 @@
         "TC-TST-SEED-003-025",
         "TC-TST-SEED-003-026",
         "TC-TST-SEED-003-027",
-        "TC-TST-SEED-003-028"
+        "TC-TST-SEED-003-028",
+        "TC-TST-SEED-003-029",
+        "TC-TST-SEED-003-030",
+        "TC-TST-SEED-003-031"
       ],
       "notes": "implementation mapping only: strict input validation with the same conditions as the CHECK constraints; numbers are checked as written (a plain integer literal only, before JSON.parse rounding); no guessed values; a key written twice in one object is rejected (JSON.parse would keep only its last value)"
     },
@@ -8405,9 +8413,11 @@
         "TC-DI-030-013-001",
         "TC-DB-TXN-005-003",
         "TC-SEC-PAY-003-001",
-        "TC-SEC-PAY-003-002"
+        "TC-SEC-PAY-003-002",
+        "TC-DB-TXN-005-008",
+        "TC-BR-SAL-011-002"
       ],
-      "notes": "implementation mapping only: PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): integer total; an overflowing total throws before any write"
+      "notes": "implementation mapping only: PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): integer total; a total above BR-SAL-011 is rejected (422) before any write"
     },
     {
       "rule_id": "API-PUR-CART-001",
@@ -8445,7 +8455,9 @@
         "TC-API-004-309",
         "TC-API-004-310",
         "TC-API-004-311",
-        "TC-OBS-PAY-006-004"
+        "TC-OBS-PAY-006-004",
+        "TC-API-004-210",
+        "TC-API-004-312"
       ],
       "notes": "implementation mapping only: PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence); PR-L1-2c-2 Goods items; PR-L1-2d-2 API-PUR-CART-001 route, service, schemas and Stage 3 (G1/G3/G4 synthetic evidence; local concurrency supplement, formal G10 (staging) and G8 not executed: the Web is not connected to the real API)"
     },
@@ -8474,7 +8486,9 @@
         "TC-API-004-206",
         "TC-API-004-207",
         "TC-API-004-208",
-        "TC-API-004-209"
+        "TC-API-004-209",
+        "TC-API-004-210",
+        "TC-API-004-312"
       ],
       "notes": "implementation mapping only: PR-L1-2c Entry purchase start transaction (G3 DB, synthetic evidence) and PR-L1-2d: the ENTRY purchase start route is mounted (the route depends on the purchaseStart dependency; without it the route is not registered). Checkout is verified with a port double, real Stripe is L1-3c; real PG17 TC-API-004-206/207 run in CI; G8 and Provider Contract Smoke are not executed"
     },
@@ -8995,6 +9009,52 @@
       "code_paths": ["packages/db/src/transactions/entry-purchase.ts"],
       "test_case_ids": ["TC-API-004-310", "TC-DB-TXN-005-007"],
       "notes": "implementation mapping only: PR-L1-2d-2 cart purchase start (G3/G4 synthetic evidence; G8 not executed)"
+    },
+    {
+      "rule_id": "BR-SAL-010",
+      "code_paths": [
+        "packages/domain/src/sales-limits.ts",
+        "packages/db/src/transactions/entry-purchase.ts",
+        "packages/db/src/initial-data/targets.ts",
+        "packages/db/src/initial-data/input.ts",
+        "packages/providers/stripe/src/checkout.ts"
+      ],
+      "test_case_ids": [
+        "TC-BR-SAL-010-001",
+        "TC-BR-SAL-010-002",
+        "TC-DB-TXN-005-008",
+        "TC-API-004-210",
+        "TC-API-004-312",
+        "TC-TST-SEED-003-029",
+        "TC-TST-SEED-003-031"
+      ],
+      "notes": "implementation mapping only: UCR-030-005 sale name (trimmed, 1 to 200 code points, no Cc, well-formed) as a pure predicate; purchase start throws on a Snapshot name that breaks it (500, nothing written); the initial data trims then checks it; the Stripe Adapter name check uses it (G3 DB, synthetic evidence; the DB CHECKs are PR-SL-2, Stripe contract test G9 not executed)"
+    },
+    {
+      "rule_id": "BR-SAL-011",
+      "code_paths": [
+        "packages/domain/src/sales-limits.ts",
+        "packages/db/src/transactions/entry-purchase.ts",
+        "packages/db/src/initial-data/targets.ts",
+        "packages/db/src/initial-data/input.ts",
+        "packages/providers/stripe/src/checkout.ts",
+        "apps/api/src/api/services/purchase-start.ts",
+        "apps/api/src/api/services/purchase-eligibility.ts",
+        "packages/db/src/transactions/purchase-eligibility.ts",
+        "apps/api/src/api/routes/self-orders.ts"
+      ],
+      "test_case_ids": [
+        "TC-BR-SAL-011-001",
+        "TC-BR-SAL-011-002",
+        "TC-DB-TXN-005-008",
+        "TC-API-004-210",
+        "TC-API-004-312",
+        "TC-RLM-004-296",
+        "TC-RLM-004-297",
+        "TC-TST-SEED-003-030",
+        "TC-TST-SEED-003-031"
+      ],
+      "notes": "implementation mapping only: UCR-030-006 amount limit 0 to 99,999,999 for a unit price, a line total and an Order total, summed as BigInt; purchase start answers 422 DOMAIN_RULE_VIOLATION for a total above it (nothing written, no replay record) and the pre-check skips Stage 3 for it; the initial data caps unit_amount; the Stripe Adapter refuses a larger amount without calling Stripe (G3 DB, G4 API, real Redis, synthetic evidence; the DB CHECKs are PR-SL-2; the conversion boundary of the checkout attempt repository, TC-BR-SAL-011-003, is not yet covered)"
     },
     {
       "rule_id": "DB-TXN-003",
