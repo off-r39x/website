@@ -182,7 +182,10 @@ export type CheckoutBind =
   | {
       readonly status: "not_bound";
       readonly reason: CheckoutBindReason;
-      /** Whether this transaction turned the Attempt into UNKNOWN (plan Q3). */
+      /**
+       * Whether this transaction moved the Attempt from PENDING to UNKNOWN (plan Q3). False for an Attempt that was
+       * already UNKNOWN, whose reason code is only updated, so the caller reports the start of UNKNOWN once.
+       */
       readonly attemptMarkedUnknown: boolean;
       readonly expected?: { readonly amount: string; readonly currency: string };
       readonly observed?: { readonly amount: string; readonly currency: string };
@@ -662,19 +665,24 @@ async function decide(
   }
 }
 
-/** Marks an Attempt UNKNOWN with the reason code, only from PENDING or UNKNOWN. */
+/**
+ * Marks an Attempt UNKNOWN with the reason code, only from PENDING or UNKNOWN. An Attempt that is already UNKNOWN only
+ * takes the latest reason code. The answer is true only when this transaction moved the Attempt from PENDING to
+ * UNKNOWN, the start of the unknown result (SPEC-160 `reliability.unknown_result.opened`). `attempt.creation_result` is
+ * the result read under the Attempt's FOR UPDATE lock in this transaction, so it cannot change before the UPDATE.
+ */
 async function markUnknown(
   run: Run,
-  attemptId: string,
+  attempt: { readonly id: string; readonly creation_result: AttemptRow["creation_result"] },
   reason: CheckoutBindReason,
 ): Promise<boolean> {
   const done = await run(
     `UPDATE app.checkout_attempts
         SET creation_result = 'UNKNOWN', last_error_code = $2, updated_at = transaction_timestamp()
       WHERE id = $1::bigint AND creation_result IN ('PENDING', 'UNKNOWN') RETURNING id`,
-    [attemptId, reason],
+    [attempt.id, reason],
   );
-  return done.length === 1;
+  return done.length === 1 && attempt.creation_result === "PENDING";
 }
 
 export type CheckoutAttemptRepositoryDeps = {
@@ -777,8 +785,7 @@ export function createCheckoutAttemptRepository(pool: Pool, deps?: CheckoutAttem
     const refuse = async (
       reason: CheckoutBindReason,
       amounts?: Parameters<typeof notBound>[2],
-    ): Promise<CheckoutBind> =>
-      notBound(reason, await markUnknown(run, attempt.id, reason), amounts);
+    ): Promise<CheckoutBind> => notBound(reason, await markUnknown(run, attempt, reason), amounts);
 
     // 3. This Attempt already has its Binding: the same Session is the answer again (plan D-6), nothing is written.
     const own = (

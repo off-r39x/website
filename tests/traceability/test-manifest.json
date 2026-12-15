@@ -42687,10 +42687,11 @@
       "fault_points": [],
       "expected_http": null,
       "expected_domain_postconditions": [
-        "An amount one yen above or below the Order total, and another currency, answer not_bound (AMOUNT_MISMATCH or CURRENCY_MISMATCH, attemptMarkedUnknown true) with expected and observed amount (decimal string) and currency; an UNKNOWN Attempt can still be bound by a matching Session"
+        "An amount one yen above or below the Order total, and another currency, answer not_bound (AMOUNT_MISMATCH or CURRENCY_MISMATCH, attemptMarkedUnknown true) with expected and observed amount (decimal string) and currency; an UNKNOWN Attempt can still be bound by a matching Session",
+        "A refusal on an Attempt that was already UNKNOWN before the transaction answers attemptMarkedUnknown false (only the start of UNKNOWN is reported, SPEC-160 reliability.unknown_result.opened), whether the reason is the same or another"
       ],
       "expected_db_postconditions": [
-        "No Binding is written; the Order stays PREPARED with the same updated_at; the Attempt is UNKNOWN with last_error_code equal to the reason and its key unchanged"
+        "No Binding is written; the Order stays PREPARED with the same updated_at; the Attempt is UNKNOWN with last_error_code equal to the reason and its key unchanged; a refusal on an already UNKNOWN Attempt sets last_error_code to the latest reason and changes nothing else"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [],

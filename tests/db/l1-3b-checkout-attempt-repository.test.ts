@@ -1312,6 +1312,51 @@ describe("TC-DB-PAY-004-001 a Session whose amount or currency is not the Order'
     });
   }, 30000);
 
+  it("TC-DB-PAY-004-001 a refusal on an Attempt that is already UNKNOWN does not report a new UNKNOWN (attemptMarkedUnknown false; SPEC-160 reliability.unknown_result.opened is for the start of UNKNOWN only): the reason code is updated, nothing else changes", async () => {
+    const o = await order();
+    const start = await startAttempt(checkout(), o);
+    const mismatched = await sessionFor(admin, o, start, { amountTotal: Number(o.total) + 1 });
+    expect(await bind(o, start.attemptRef, mismatched)).toMatchObject({
+      status: "not_bound",
+      reason: "AMOUNT_MISMATCH",
+      attemptMarkedUnknown: true,
+    });
+    const once = await checkoutState(admin, o);
+
+    // The same mismatched Session again: the Attempt was UNKNOWN before this transaction.
+    expect(await bind(o, start.attemptRef, mismatched)).toEqual({
+      status: "not_bound",
+      reason: "AMOUNT_MISMATCH",
+      attemptMarkedUnknown: false,
+      expected: { amount: o.total, currency: o.currency },
+      observed: { amount: String(Number(o.total) + 1), currency: o.currency },
+    });
+    const twice = await checkoutState(admin, o);
+    expect(twice.bindings).toEqual([]);
+    expect(twice.order).toEqual(once.order);
+    expect(first(twice.attempts)).toMatchObject({
+      result: "UNKNOWN",
+      errorCode: "AMOUNT_MISMATCH",
+      key: first(once.attempts).key,
+    });
+
+    // Another reason on the UNKNOWN Attempt: the code follows the latest refusal, still not a new UNKNOWN.
+    expect(
+      await bind(o, start.attemptRef, await sessionFor(admin, o, start, { currency: "USD" })),
+    ).toMatchObject({
+      status: "not_bound",
+      reason: "CURRENCY_MISMATCH",
+      attemptMarkedUnknown: false,
+    });
+    const third = await checkoutState(admin, o);
+    expect(third.order).toEqual(once.order);
+    expect(first(third.attempts)).toMatchObject({
+      result: "UNKNOWN",
+      errorCode: "CURRENCY_MISMATCH",
+      key: first(once.attempts).key,
+    });
+  }, 60000);
+
   it("TC-DB-PAY-004-001 the UNKNOWN Attempt can still be bound by a Session that matches (the reconciliation path, plan O-5)", async () => {
     const o = await order();
     const start = await startAttempt(checkout(), o);
