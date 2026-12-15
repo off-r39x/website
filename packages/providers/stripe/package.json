@@ -8,6 +8,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@off-r39x/domain": "workspace:*",
     "@off-r39x/reliability": "workspace:*",
     "@off-r39x/observability": "workspace:*",
     "@off-r39x/application": "workspace:*",
