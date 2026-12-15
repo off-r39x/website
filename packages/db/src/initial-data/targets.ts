@@ -14,6 +14,12 @@ export type InputColumn =
       /** Only the Event name has a CHECK (char_length > 0); other text may be empty. */
       readonly nonEmpty?: boolean;
     }
+  | {
+      /** A sale name (BR-SAL-010): trimmed, then judged, and the trimmed value is kept (DB-SEED-003). */
+      readonly name: string;
+      readonly kind: "saleName";
+      readonly required: boolean;
+    }
   | { readonly name: string; readonly kind: "timestamp"; readonly required: boolean }
   | {
       readonly name: string;
@@ -65,6 +71,7 @@ const text = (name: string, required = false, nonEmpty = false): InputColumn => 
   required,
   nonEmpty,
 });
+const saleName = (name: string): InputColumn => ({ name, kind: "saleName", required: true });
 const timestamp = (name: string, required = false): InputColumn => ({
   name,
   kind: "timestamp",
@@ -76,7 +83,7 @@ const amount: InputColumn = {
   kind: "integer",
   required: true,
   min: 0,
-  max: Number.MAX_SAFE_INTEGER,
+  max: 99_999_999, // BR-SAL-011 (DB-MNY-003); only the three sales settings use this column
   sqlType: "bigint",
 };
 const purchaseLimit: InputColumn = {
@@ -118,7 +125,7 @@ export const OFFERING_TARGET: InitialDataTarget = {
   auditTargetType: "ENTRY_TICKET_OFFERING",
   afterState: "SUSPENDED",
   columns: [
-    text("name", true),
+    saleName("name"),
     text("description"),
     amount,
     currency,
@@ -148,7 +155,7 @@ export const GOODS_TARGET: InitialDataTarget = {
   auditTargetType: "GOODS",
   afterState: "SUSPENDED",
   columns: [
-    text("name", true),
+    saleName("name"),
     text("description"),
     amount,
     currency,
@@ -178,7 +185,7 @@ export const KARAOKE_SALES_CONFIGURATION_TARGET: InitialDataTarget = {
   auditTargetType: "KARAOKE_SALES_CONFIGURATION",
   afterState: "SUSPENDED",
   columns: [
-    text("name", true),
+    saleName("name"),
     amount,
     currency,
     timestamp("sales_starts_at", true),
