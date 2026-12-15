@@ -325,6 +325,7 @@ describe("TC-API-004-312 a Cart whose total is above 99,999,999 is 422 DOMAIN_RU
     });
     const checkout = createCheckoutActivationDouble();
     const before = await fingerprintAllTables(admin);
+    const ordersBefore = await orderCount();
     const app = appFor(me, checkout);
     const items = [e(offering), e(second), g(goods)];
     await expect422(await app.postCart({ items }));
@@ -337,7 +338,7 @@ describe("TC-API-004-312 a Cart whose total is above 99,999,999 is 422 DOMAIN_RU
     await expect422(await app.postCart({ items }));
     expect(app.resourceKeys()).toEqual([]);
     expect(await fingerprintAllTables(admin)).toEqual(before);
-    expect(await orderCount()).toBe(0);
+    expect(await orderCount()).toBe(ordersBefore);
   });
 
   it("TC-API-004-312 (a) the Order is not split: a Cart of 100,000,000 creates no Order for part of the Items either", async () => {
