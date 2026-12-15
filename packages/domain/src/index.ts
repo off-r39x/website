@@ -1,7 +1,7 @@
-export { assertNever } from "./assert-never";
-export * from "./order-purpose";
-export * from "./profile";
-export * from "./purchase-eligibility";
-export * from "./sales-availability";
-export * from "./sales-limits";
-export * from "./states";
+export { assertNever } from "./assert-never.ts";
+export * from "./order-purpose.ts";
+export * from "./profile.ts";
+export * from "./purchase-eligibility.ts";
+export * from "./sales-availability.ts";
+export * from "./sales-limits.ts";
+export * from "./states.ts";
