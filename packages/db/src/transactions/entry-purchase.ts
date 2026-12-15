@@ -848,10 +848,12 @@ export function createEntryPurchaseRepository(pool: Pool) {
      * Starts an Entry purchase in one transaction (plan §4.2). `created` is a new Order; `replay` the same
      * key and content again; `existing` the Order the cause key already names (the record was lost);
      * `reused` the same key with other content (nothing written); `rejected` one or more Items cannot be
-     * bought (nothing written, every failing Item listed in input order); `commit_unknown` a lost COMMIT
-     * answer (the caller reconciles by retrying the same key); `unavailable` a temporary database failure.
-     * Defects (malformed input, a missing Profile, mixed currencies, an overflowing total, 23514, a cause key
-     * of another Profile, a missing privilege) throw.
+     * bought (nothing written, every failing Item listed in input order); `total_over_limit` the Order total
+     * would exceed the amount limit (BR-SAL-011; nothing written, no replay record, answered as 422);
+     * `commit_unknown` a lost COMMIT answer (the caller reconciles by retrying the same key); `unavailable` a
+     * temporary database failure. Defects (malformed input, a missing Profile, mixed currencies, a Snapshot
+     * name or unit amount that breaks BR-SAL-010 / BR-SAL-011, 23514, a cause key of another Profile, a
+     * missing privilege) throw.
      */
     async acquireEntryAllocationAndCreateOrder(
       rawInput: AcquireEntryAllocationInput,
