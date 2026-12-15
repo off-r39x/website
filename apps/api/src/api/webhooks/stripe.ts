@@ -14,16 +14,19 @@ import { errorResponse, successResponse } from "../respond.ts";
 // PR-L1-4a only: the route is NOT registered here (PR-L1-4c mounts it, removes the 64 KiB bodyLimit for this path and
 // supplies the dispatch). The order is fixed and each step stops the next:
 //   1. read the raw body up to 1 MiB (413 before anything else; SEC-PAY-005, SEC-API-014),
-//   2. verify the signature over the raw bytes (400 WEBHOOK_SIGNATURE_INVALID, no database access; SEC-PAY-007,
-//      REL-WHK-001, PAY-WHK-005, DEV-API-008), including the rotation overlap, the Stripe mode and an Event whose
-//      top-level account is present (SEC-KEY-007, SEC-PAY-012, SPEC-070 section 8 / UCR-070-003: no Stripe Connect;
-//      the verifier answers null for all of them, so stripe_account_id is always null),
-//   3. the stage 2 hook (SPEC-110 section 24.1),
-//   4. resolve the Receipt of the verified Event ID (PAY-WHK-007),
-//   5. for a RECEIVED Receipt that this request did not create, try the takeover of SPEC-110 section 32 step 9: when its
+//   2. verify the signature over the raw bytes, with the rotation overlap (400 WEBHOOK_SIGNATURE_INVALID, no database
+//      access; SEC-PAY-007, SEC-KEY-007, REL-WHK-001, PAY-WHK-005, DEV-API-008; SPEC-110 section 32 steps 3-4),
+//   3. the stage 2 hook (SPEC-110 section 24.1 and section 32 "Rate limit", SEC-ABU-030): after a verified signature and
+//      before the checks of step 5, so that a correctly signed request that step 5 refuses consumes the global counter
+//      and an invalid signature does not,
+//   4. the checks of section 32 step 5: JSON, the shape of a provider event, a top-level account that is present, the
+//      Stripe mode (400 WEBHOOK_SIGNATURE_INVALID, no database access; SEC-PAY-011, SEC-PAY-012, SPEC-070 section 8 /
+//      UCR-070-003: no Stripe Connect, so stripe_account_id is always null),
+//   5. resolve the Receipt of the verified Event ID (PAY-WHK-007),
+//   6. for a RECEIVED Receipt that this request did not create, try the takeover of SPEC-110 section 32 step 9: when its
 //      conditional UPDATE changes no row (the Receipt was updated within 8 seconds, or a parallel request took it over)
 //      the answer is 503 TEMPORARY_UNAVAILABLE and nothing is dispatched (PAY-WHK-008, PAY-IDM-003, section 32.2), and
-//   6. hand a new, taken-over or FAILED_RETRYABLE Event to the injected dispatch with the Receipt's updated_at, the
+//   7. hand a new, taken-over or FAILED_RETRYABLE Event to the injected dispatch with the Receipt's updated_at, the
 //      condition of the finalisation of section 32 step 16 (PR-L1-4b); a PROCESSED / IGNORED / REVIEW_REQUIRED duplicate
 //      does no business work and is a 200 (PAY-WHK-008, section 32.2).
 // A Receipt that cannot be saved, read or taken over because of a temporary database failure is a 5xx so that Stripe
@@ -62,11 +65,11 @@ export type StripeWebhookIntakeDependencies = {
   >;
   /** The business handling and the section 32.2 answer: PR-L1-4c. */
   readonly dispatch: (c: AppContext, delivery: StripeWebhookDelivery) => Promise<Response>;
-  /** After a verified signature and before the database (SPEC-110 section 24.1, Webhook stage 2). A Response ends the request. */
-  readonly afterVerification?: (
-    c: AppContext,
-    event: VerifiedWebhook,
-  ) => Promise<Response | undefined>;
+  /**
+   * Webhook stage 2 (SPEC-110 section 24.1 and section 32 "Rate limit", SEC-ABU-030): after a verified signature, before
+   * the checks of step 5 and before the database. It gets no Event: none is checked yet. A Response ends the request.
+   */
+  readonly afterVerification?: (c: AppContext) => Promise<Response | undefined>;
 };
 
 class BodyTooLarge extends Error {}
@@ -110,14 +113,18 @@ export function createStripeWebhookIntake(
       throw error;
     }
 
-    const event = deps.verifier.verify(bytes, c.req.header("Stripe-Signature") ?? "");
+    const signed = deps.verifier.verifySignature(bytes, c.req.header("Stripe-Signature") ?? "");
     // The refusal record is the verifier's; the intake adds none, and nothing reaches the database.
-    if (event === null) return errorResponse(c, "WEBHOOK_SIGNATURE_INVALID");
+    if (signed === null) return errorResponse(c, "WEBHOOK_SIGNATURE_INVALID");
 
     if (deps.afterVerification) {
-      const answer = await deps.afterVerification(c, event);
+      const answer = await deps.afterVerification(c);
       if (answer) return answer;
     }
+
+    // Section 32 step 5, after stage 2: the verifier writes the one refusal record, nothing reaches the database.
+    const event = signed.readEvent();
+    if (event === null) return errorResponse(c, "WEBHOOK_SIGNATURE_INVALID");
 
     const payloadSha256 = createHash("sha256").update(bytes).digest();
 

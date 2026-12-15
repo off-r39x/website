@@ -5856,16 +5856,19 @@
       "code_paths": [
         "apps/api/src/api/rate-limit.ts",
         "packages/security/src/rate-limit/limiter.ts",
-        "packages/security/src/rate-limit/registry.ts"
+        "packages/security/src/rate-limit/registry.ts",
+        "apps/api/src/api/webhooks/stripe.ts",
+        "packages/providers/stripe/src/index.ts"
       ],
       "test_case_ids": [
         "TC-RLM-004-102",
         "TC-RLM-004-251",
         "TC-RLM-004-252",
         "TC-RLM-004-253",
-        "TC-RLM-004-256"
+        "TC-RLM-004-256",
+        "TC-SEC-ABU-030-001"
       ],
-      "notes": "Shared rate limit (UCR-140-003) implementation mapping; synthetic evidence only, Railway ingress/Redis external facts (SPEC-180 §17.2) are not asserted"
+      "notes": "Shared rate limit (UCR-140-003) implementation mapping; synthetic evidence only, Railway ingress/Redis external facts (SPEC-180 §17.2) are not asserted; PR-L1-4a API-WHK-001 intake (G4 API, synthetic evidence; the limiter is a stand-in until PR-L1-4c mounts it): the verifier splits the signature (SPEC-110 section 32 steps 3-4) from the checks of step 5 and the stage 2 hook runs between them, so a correctly signed request that step 5 refuses consumes the global counter"
     },
     {
       "rule_id": "API-RLC-004",

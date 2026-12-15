@@ -1,6 +1,8 @@
 import type {
   PaymentLookup,
   PaymentWebhookVerifier,
+  SignedWebhook,
+  VerifiedWebhook,
   WebhookSecretSlot,
 } from "@off-r39x/application";
 import { DeadlineError, TIMEOUTS, withDeadline } from "@off-r39x/reliability";
@@ -176,6 +178,8 @@ export function createStripeLookup(
  * Raw bytes only; verification never mutates provider or business state. `webhookSecrets.previous` is the retiring
  * secret of a rotation overlap (SEC-KEY-007, SPEC-140 section 46.1): a request signed with it is accepted with the same
  * tolerance and the same checks, and reported as `secretSlot: "previous"`.
+ * `verifySignature` is SPEC-110 section 32 steps 3-4 and its `readEvent` is step 5, so that the caller can evaluate stage
+ * 2 of the rate limit between them (section 32 "Rate limit", SEC-ABU-030); `verify` does both at once.
  */
 export function createStripeWebhookVerifier(
   secret: string,
@@ -219,77 +223,96 @@ export function createStripeWebhookVerifier(
   const invalidSignature = () => reject("WARN", "SECURITY_FAILURE", "WEBHOOK_SIGNATURE_INVALID");
   /** A correctly signed payload that is not JSON or not a provider event (OBS-SEC-012 items 2 and 3). */
   const invalidEvent = () => reject("ERROR", "SECURITY_FAILURE", "WEBHOOK_EVENT_INVALID");
-  return {
-    verify(rawBody, signature) {
-      try {
-        // A signature input that is not raw bytes is an unexpected internal error, recorded on every occurrence
-        // with failure_class null (OBS-SEC-012 item 1, section 15).
-        if (!(rawBody instanceof Uint8Array))
-          return reject("ERROR", null, "UNEXPECTED_INTERNAL_ERROR");
-        if (typeof signature !== "string") return invalidSignature();
-        const verifier = sdk.webhooks.signature;
-        // Defensive: section 22.2 gives no record value for an SDK without a signature helper, so none is written.
-        if (!verifier) return null;
-        // Everything the signature check throws is a signature refusal: a malformed v1 value makes the SDK's
-        // comparison throw a plain Error rather than StripeSignatureVerificationError. The current secret is tried
-        // first, then the previous one, with the same tolerance; the refusal is recorded once, when both fail.
-        const verifies = (webhookSecret: string): boolean => {
-          try {
-            verifier.verifyHeader(
-              Buffer.from(rawBody),
-              signature,
-              webhookSecret,
-              sdk.webhooks.DEFAULT_TOLERANCE,
-            );
-            return true;
-          } catch {
-            return false;
-          }
-        };
-        let secretSlot: WebhookSecretSlot;
-        if (verifies(current)) secretSlot = "current";
-        else if (previous !== undefined && verifies(previous)) secretSlot = "previous";
-        else return invalidSignature();
-        // Parsed once, after the signature, as constructEvent does; a body that is not JSON, or JSON that is not a provider event,
-        // is recorded every time as WEBHOOK_EVENT_INVALID (OBS-SEC-012 items 2 and 3).
-        let event: Stripe.Event;
+  const verifySignature = (rawBody: Uint8Array, signature: string): SignedWebhook | null => {
+    try {
+      // A signature input that is not raw bytes is an unexpected internal error, recorded on every occurrence
+      // with failure_class null (OBS-SEC-012 item 1, section 15).
+      if (!(rawBody instanceof Uint8Array))
+        return reject("ERROR", null, "UNEXPECTED_INTERNAL_ERROR");
+      if (typeof signature !== "string") return invalidSignature();
+      // A private copy: the bytes that step 5 reads are the bytes whose signature verified, whatever the caller does
+      // with its own array afterwards.
+      const signed = rawBody.slice();
+      const verifier = sdk.webhooks.signature;
+      // Defensive: section 22.2 gives no record value for an SDK without a signature helper, so none is written.
+      if (!verifier) return null;
+      // Everything the signature check throws is a signature refusal: a malformed v1 value makes the SDK's
+      // comparison throw a plain Error rather than StripeSignatureVerificationError. The current secret is tried
+      // first, then the previous one, with the same tolerance; the refusal is recorded once, when both fail.
+      const verifies = (webhookSecret: string): boolean => {
         try {
-          event = JSON.parse(new TextDecoder("utf-8").decode(rawBody)) as Stripe.Event;
+          verifier.verifyHeader(
+            Buffer.from(signed),
+            signature,
+            webhookSecret,
+            sdk.webhooks.DEFAULT_TOLERANCE,
+          );
+          return true;
         } catch {
-          return invalidEvent();
+          return false;
         }
-        if (!event || typeof event !== "object") return invalidEvent();
-        if (
-          typeof event.id !== "string" ||
-          !/^evt_[A-Za-z0-9_]+$/.test(event.id) ||
-          event.object !== "event" ||
-          typeof event.type !== "string" ||
-          !/^[a-z][a-z0-9_.]{1,127}$/.test(event.type) ||
-          !Number.isSafeInteger(event.created) ||
-          event.created < 0 ||
-          typeof event.livemode !== "boolean" ||
-          !event.data ||
-          !event.data.object ||
-          typeof event.data.object !== "object" ||
-          Array.isArray(event.data.object) ||
-          !isAccountAbsent((event as { account?: unknown }).account)
-        )
-          return invalidEvent();
-        // A configuration mismatch after a valid signature is never aggregated (OBS-SEC-012, OBS-WHK-004).
-        if (event.livemode !== (expectedMode === "live"))
-          return reject("ERROR", "SECURITY_FAILURE", "STRIPE_MODE_MISMATCH");
-        return {
-          id: event.id,
-          type: event.type,
-          created: event.created,
-          livemode: event.livemode,
-          ...snapshotOfWebhookEvent(event),
-          secretSlot,
-        };
+      };
+      let secretSlot: WebhookSecretSlot;
+      if (verifies(current)) secretSlot = "current";
+      else if (previous !== undefined && verifies(previous)) secretSlot = "previous";
+      else return invalidSignature();
+      return { secretSlot, readEvent: () => readEvent(signed, secretSlot) };
+    } catch {
+      // An internal exception that reaches here has no value in section 22.2, so none is recorded.
+      return null;
+    }
+  };
+  /** Step 5, only ever reached through a verified signature over the same bytes. */
+  const readEvent = (
+    rawBody: Uint8Array,
+    secretSlot: WebhookSecretSlot,
+  ): VerifiedWebhook | null => {
+    try {
+      // Parsed once, after the signature, as constructEvent does; a body that is not JSON, or JSON that is not a provider event,
+      // is recorded every time as WEBHOOK_EVENT_INVALID (OBS-SEC-012 items 2 and 3).
+      let event: Stripe.Event;
+      try {
+        event = JSON.parse(new TextDecoder("utf-8").decode(rawBody)) as Stripe.Event;
       } catch {
-        // An internal exception that reaches here has no value in section 22.2, so none is recorded.
-        return null;
+        return invalidEvent();
       }
+      if (!event || typeof event !== "object") return invalidEvent();
+      if (
+        typeof event.id !== "string" ||
+        !/^evt_[A-Za-z0-9_]+$/.test(event.id) ||
+        event.object !== "event" ||
+        typeof event.type !== "string" ||
+        !/^[a-z][a-z0-9_.]{1,127}$/.test(event.type) ||
+        !Number.isSafeInteger(event.created) ||
+        event.created < 0 ||
+        typeof event.livemode !== "boolean" ||
+        !event.data ||
+        !event.data.object ||
+        typeof event.data.object !== "object" ||
+        Array.isArray(event.data.object) ||
+        !isAccountAbsent((event as { account?: unknown }).account)
+      )
+        return invalidEvent();
+      // A configuration mismatch after a valid signature is never aggregated (OBS-SEC-012, OBS-WHK-004).
+      if (event.livemode !== (expectedMode === "live"))
+        return reject("ERROR", "SECURITY_FAILURE", "STRIPE_MODE_MISMATCH");
+      return {
+        id: event.id,
+        type: event.type,
+        created: event.created,
+        livemode: event.livemode,
+        ...snapshotOfWebhookEvent(event),
+        secretSlot,
+      };
+    } catch {
+      // An internal exception that reaches here has no value in section 22.2, so none is recorded.
+      return null;
+    }
+  };
+  return {
+    verifySignature,
+    verify(rawBody, signature) {
+      return verifySignature(rawBody, signature)?.readEvent() ?? null;
     },
   };
 }

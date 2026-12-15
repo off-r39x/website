@@ -79,8 +79,21 @@ export interface VerifiedWebhook {
   readonly snapshot: WebhookEventSnapshot;
   readonly secretSlot: WebhookSecretSlot;
 }
+/**
+ * A request whose signature verified (SPEC-110 section 32 step 3) and whose payload is not checked yet. The checks of
+ * step 5 run only through `readEvent`, bound to the same raw bytes, so that stage 2 of the rate limit can sit between
+ * them (section 32 "Rate limit", SEC-ABU-030).
+ */
+export interface SignedWebhook {
+  readonly secretSlot: WebhookSecretSlot;
+  /** Step 5: the verified Event, or null for a refused payload (the verifier writes the one refusal record). */
+  readEvent(): VerifiedWebhook | null;
+}
 export interface PaymentWebhookVerifier {
+  /** Steps 3-5 at once: the signature and then the payload checks. */
   verify(rawBody: Uint8Array, signature: string): VerifiedWebhook | null;
+  /** Steps 3-4 only: null for a refused signature (the verifier writes the one refusal record). */
+  verifySignature(rawBody: Uint8Array, signature: string): SignedWebhook | null;
 }
 export interface CheckoutLineItem {
   readonly name: string;
