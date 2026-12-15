@@ -93,6 +93,7 @@ describe("PR-L1-3c createCheckoutSession options.deadlineAt", () => {
     expect(first.settledAtMs).toBeLessThanOrEqual(4_000);
 
     // 10 s + 250 ms backoff leaves 1750 ms of a 12 s deadlineAt for the second invocation.
+    vi.setSystemTime(0);
     const later = createHarness();
     later.double.inject({ point: "timeout_before_send" }, "always");
     const second = await runUntil(later, 12_000);
