@@ -20,6 +20,10 @@
 //   finalisation of SPEC-110 section 32 step 16 (PR-L1-4b) puts in its condition.
 // - A duplicate of a REVIEW_REQUIRED Receipt is already decided by SPEC-110 section 32.2 (200, a resend alone is not
 //   expected to resolve it): 200 and no dispatch (TC-PAY-WHK-008-003, review of PR #157).
+// - Stage 2 (the global rule of stripe_webhook) runs after the signature of step 3 and before the checks of step 5
+//   (SPEC-110 section 32 "Rate limit", section 24.1, SEC-ABU-030): a correctly signed request that step 5 refuses has
+//   already reached the hook and consumed the global counter; an invalid signature never reaches it (TC-SEC-ABU-030-001,
+//   review of PR #157).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { STRIPE_WEBHOOK_BODY_LIMIT } from "../../apps/api/src/api/webhooks/stripe.ts";
 import {
@@ -274,23 +278,19 @@ describe("TC-SEC-PAY-007-001 a missing, wrong or expired signature is 400 WEBHOO
   });
 });
 
-describe("TC-SEC-PAY-007-003 the stage 2 hook runs after a verified signature and before the database, and its answer is the intake's answer (SPEC-110 section 24.1, SEC-PAY-007, API-WHK-001, plan Q7)", () => {
+describe("TC-SEC-PAY-007-003 the stage 2 hook runs after a verified signature, before the checks of step 5 and before the database, and its answer is the intake's answer (SPEC-110 section 24.1 and section 32 Rate limit, SEC-PAY-007, SEC-ABU-030, API-WHK-001, plan Q7)", () => {
   const event = checkoutCompletedEvent();
   const raw = rawOf(event);
 
-  it("TC-SEC-PAY-007-003 the order is verify, the stage 2 hook, the repository, the dispatch, and the hook receives the verified Event", async () => {
+  it("TC-SEC-PAY-007-003 the order is the signature, the stage 2 hook, the checks of step 5, the repository, the dispatch, and the hook is called once", async () => {
     const store = createFakeReceipts();
-    const seen: string[] = [];
     const rig = createIntakeRig({
       receipts: store.repository,
-      afterVerification: async (_c, verified) => {
-        seen.push(verified.id);
-        return undefined;
-      },
+      afterVerification: async () => undefined,
     });
     expect((await rig.post(raw, header(raw))).status).toBe(202);
-    expect(rig.order).toEqual(["verify", "after", "resolve", "dispatch"]);
-    expect(seen).toEqual([TEST_EVENT_ID]);
+    expect(rig.order).toEqual(["verify", "after", "read_event", "resolve", "dispatch"]);
+    expect(rig.afterCalls()).toBe(1);
   });
 
   it("TC-SEC-PAY-007-003 a Response from the hook is returned as it is and the repository and the dispatch are never reached", async () => {
@@ -305,6 +305,7 @@ describe("TC-SEC-PAY-007-003 the stage 2 hook runs after a verified signature an
     expect(rig.order).toEqual(["verify", "after"]);
     expect(store.inputs).toHaveLength(0);
     expect(rig.dispatched).toHaveLength(0);
+    expect(rig.of(FAIL_CLOSED_EVENT)).toHaveLength(0);
   });
 });
 
@@ -315,7 +316,7 @@ describe("TC-SEC-PAY-012-001 a correctly signed Event of the other Stripe mode i
   ];
 
   it.each(cases)(
-    "TC-SEC-PAY-012-001 %s: 400 WEBHOOK_SIGNATURE_INVALID, the repository and the dispatch are not reached, and one STRIPE_MODE_MISMATCH ERROR record is written",
+    "TC-SEC-PAY-012-001 %s: 400 WEBHOOK_SIGNATURE_INVALID after the stage 2 hook (the signature is valid, so it counts), the repository and the dispatch are not reached, and one STRIPE_MODE_MISMATCH ERROR record is written",
     async (_name, mode, livemode) => {
       const store = createFakeReceipts();
       const rig = createIntakeRig({
@@ -331,7 +332,8 @@ describe("TC-SEC-PAY-012-001 a correctly signed Event of the other Stripe mode i
         retryable: false,
         details: null,
       });
-      expect(rig.afterCalls()).toBe(0);
+      expect(rig.afterCalls()).toBe(1);
+      expect(rig.order).toEqual(["verify", "after", "read_event"]);
       expect(store.inputs).toHaveLength(0);
       expect(rig.dispatched).toHaveLength(0);
       const records = rig.of(FAIL_CLOSED_EVENT);
@@ -370,7 +372,7 @@ describe("TC-PAY-WHK-003-001 a correctly signed Event whose top-level account is
   ];
 
   it.each(present)(
-    "TC-PAY-WHK-003-001 %s: 400 WEBHOOK_SIGNATURE_INVALID, the stage 2 hook, the repository and the dispatch are not reached, and one WEBHOOK_EVENT_INVALID ERROR record is written",
+    "TC-PAY-WHK-003-001 %s: 400 WEBHOOK_SIGNATURE_INVALID after the stage 2 hook (the signature is valid, so it counts), the repository and the dispatch are not reached, and one WEBHOOK_EVENT_INVALID ERROR record is written",
     async (_name, account) => {
       const store = createFakeReceipts();
       const rig = createIntakeRig({
@@ -386,7 +388,8 @@ describe("TC-PAY-WHK-003-001 a correctly signed Event whose top-level account is
         details: null,
       });
       expect(text).not.toContain(TEST_EVENT_ID);
-      expect(rig.afterCalls()).toBe(0);
+      expect(rig.afterCalls()).toBe(1);
+      expect(rig.order).toEqual(["verify", "after", "read_event"]);
       expect(store.inputs).toHaveLength(0);
       expect(rig.dispatched).toHaveLength(0);
       const records = rig.of(FAIL_CLOSED_EVENT);
@@ -416,6 +419,91 @@ describe("TC-PAY-WHK-003-001 a correctly signed Event whose top-level account is
       expect(rig.of(FAIL_CLOSED_EVENT)).toHaveLength(0);
     },
   );
+});
+
+describe("TC-SEC-ABU-030-001 a correctly signed request that the checks of step 5 refuse has already passed stage 2 and consumed the global counter; an invalid signature does not (SEC-ABU-030, SEC-ABU-013, SPEC-110 section 32 Rate limit and section 24.1, SEC-PAY-011, review of PR #157)", () => {
+  const refused: [string, string, string][] = [
+    ["a body that is not JSON", "{not json", "WEBHOOK_EVENT_INVALID"],
+    [
+      "JSON that is not a provider event",
+      JSON.stringify({ id: TEST_EVENT_ID, object: "list" }),
+      "WEBHOOK_EVENT_INVALID",
+    ],
+    [
+      "an Event with a top-level account",
+      rawOf(checkoutCompletedEvent({ account: "acct_synthetic0001" })),
+      "WEBHOOK_EVENT_INVALID",
+    ],
+    [
+      "an Event of the other Stripe mode",
+      rawOf(checkoutCompletedEvent({ livemode: true })),
+      "STRIPE_MODE_MISMATCH",
+    ],
+  ];
+
+  /** A stand-in for the global rule: admits `limit` requests, then answers 429 (PR-L1-4c mounts the real limiter). */
+  function globalLimit(limit: number) {
+    const state = { consumed: 0 };
+    const hook = async () => {
+      state.consumed += 1;
+      return state.consumed > limit ? new Response("limited", { status: 429 }) : undefined;
+    };
+    return { state, hook };
+  }
+
+  it.each(refused)(
+    "TC-SEC-ABU-030-001 %s: the hook runs once before the checks of step 5, then 400 WEBHOOK_SIGNATURE_INVALID with one refusal record and no Receipt",
+    async (_name, raw, errorCode) => {
+      const store = createFakeReceipts();
+      const limit = globalLimit(10);
+      const rig = createIntakeRig({ receipts: store.repository, afterVerification: limit.hook });
+      const { status, error } = await errorOf(await rig.post(raw, header(raw)));
+      expect(status).toBe(400);
+      expect(error).toMatchObject({ code: "WEBHOOK_SIGNATURE_INVALID", retryable: false });
+      expect(rig.order).toEqual(["verify", "after", "read_event"]);
+      expect(limit.state.consumed).toBe(1);
+      expect(store.inputs).toHaveLength(0);
+      expect(rig.dispatched).toHaveLength(0);
+      const records = rig.of(FAIL_CLOSED_EVENT);
+      expect(records).toHaveLength(1);
+      expect(records[0]).toMatchObject({ error_code: errorCode });
+    },
+  );
+
+  it.each(refused)(
+    "TC-SEC-ABU-030-001 %s over the global limit: the hook's 429 is the answer, the checks of step 5 are not reached and no refusal record is written",
+    async (_name, raw) => {
+      const store = createFakeReceipts();
+      const limit = globalLimit(0);
+      const rig = createIntakeRig({ receipts: store.repository, afterVerification: limit.hook });
+      const response = await rig.post(raw, header(raw));
+      expect(response.status).toBe(429);
+      expect(rig.order).toEqual(["verify", "after"]);
+      expect(limit.state.consumed).toBe(1);
+      expect(store.inputs).toHaveLength(0);
+      expect(rig.of(FAIL_CLOSED_EVENT)).toHaveLength(0);
+    },
+  );
+
+  it("TC-SEC-ABU-030-001 refused Events count toward the global limit, invalid signatures do not: with a limit of 2, two refused Events and any number of invalid signatures leave the next valid Event at 429", async () => {
+    const store = createFakeReceipts();
+    const limit = globalLimit(2);
+    const rig = createIntakeRig({ receipts: store.repository, afterVerification: limit.hook });
+    const answers: number[] = [];
+    for (const [, raw] of refused.slice(0, 2)) {
+      answers.push((await rig.post(raw, header(raw))).status);
+      const bad = rawOf(checkoutCompletedEvent());
+      answers.push(
+        (await rig.post(bad, { "Stripe-Signature": sign(bad, WEBHOOK_SECRET_OTHER) })).status,
+      );
+    }
+    const valid = rawOf(checkoutCompletedEvent());
+    answers.push((await rig.post(valid, header(valid))).status);
+    expect(answers).toEqual([400, 400, 400, 400, 429]);
+    expect(limit.state.consumed).toBe(3);
+    expect(store.inputs).toHaveLength(0);
+    expect(rig.dispatched).toHaveLength(0);
+  });
 });
 
 describe("TC-PAY-WHK-008-001 a second delivery of an Event ID that is already PROCESSED or IGNORED does no business work; FAILED_RETRYABLE is handed to the dispatch as the same Event (PAY-WHK-008, OBS-WHK-002, API-WHK-001, SPEC-110 section 32 steps 5-7)", () => {
@@ -519,7 +607,7 @@ describe("TC-PAY-WHK-008-002 a second delivery of a RECEIVED Receipt starts no b
     expect(text).not.toContain(TEST_EVENT_ID);
     expect(store.inputs).toHaveLength(1);
     expect(store.takeOverCalls).toEqual([TEST_EVENT_ID]);
-    expect(rig.order).toEqual(["verify", "resolve", "take_over"]);
+    expect(rig.order).toEqual(["verify", "read_event", "resolve", "take_over"]);
     expect(rig.dispatched).toHaveLength(0);
     expect(store.states.get(TEST_EVENT_ID)).toBe("RECEIVED");
     expect(store.versions.get(TEST_EVENT_ID)).toBe(before);
@@ -532,7 +620,7 @@ describe("TC-PAY-WHK-008-002 a second delivery of a RECEIVED Receipt starts no b
     const rig = createIntakeRig({ receipts: store.repository });
     const response = await rig.post(raw, header(raw));
     expect(response.status).toBe(202);
-    expect(rig.order).toEqual(["verify", "resolve", "take_over", "dispatch"]);
+    expect(rig.order).toEqual(["verify", "read_event", "resolve", "take_over", "dispatch"]);
     expect(rig.dispatched).toHaveLength(1);
     expect(rig.dispatched[0]?.event.id).toBe(TEST_EVENT_ID);
     const after = store.versions.get(TEST_EVENT_ID);

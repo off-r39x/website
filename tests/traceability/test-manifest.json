@@ -43982,6 +43982,7 @@
       "suite": "api",
       "upstream_rule_ids": [
         "SEC-PAY-007",
+        "SEC-ABU-030",
         "API-WHK-001"
       ],
       "system_invariant_ids": [],
@@ -43996,14 +43997,46 @@
       "fault_points": [],
       "expected_http": 429,
       "expected_domain_postconditions": [
-        "The calls are in the order verify, the stage 2 hook, the repository, the dispatch (SPEC-110 section 24.1 Webhook stage 2: after the signature, before the database), and the hook receives the verified Event",
-        "A Response returned by the hook (a stub 429) is the intake's answer and the repository and the dispatch are called 0 times; a refused signature never reaches the hook"
+        "The calls are in the order: the signature, the stage 2 hook, the checks of SPEC-110 section 32 step 5, the repository, the dispatch (section 24.1 Webhook stage 2 and section 32 Rate limit: after the signature, before step 5 and before the database); the hook is called once and gets no Event",
+        "A Response returned by the hook (a stub 429) is the intake's answer: the checks of step 5, the repository and the dispatch are not reached and no refusal record is written; a refused signature never reaches the hook"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
       "expected_observability": [],
       "sensitivity_class": "synthetic",
       "critical": false
+    },
+    {
+      "test_case_id": "TC-SEC-ABU-030-001",
+      "level": "API",
+      "suite": "api",
+      "upstream_rule_ids": [
+        "SEC-ABU-030",
+        "SEC-ABU-013",
+        "SEC-PAY-011",
+        "API-WHK-001"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-WHK-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "The Stripe Webhook intake (apps/api/src/api/webhooks/stripe.ts, route not registered) mounted on a throwaway Hono app with the production request-context middleware and the Operation API-WHK-001 set as the route registry will; the real verifier over raw bytes with real signatures; a fake Receipt repository that records its input; a dispatch spy that answers 202; no database; synthetic Events only; a stage 2 hook is injected through afterVerification; the stage 2 hook is a counting stand-in for the global rule of stripe_webhook that admits a fixed number of requests and then answers 429 (PR-L1-4c mounts the real limiter)",
+      "fixture_ids": [],
+      "clock_instant": "2030-01-01T00:00:00Z (Test Clock: only Date is faked; the signature timestamp is the Test Clock instant)",
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": 429,
+      "expected_domain_postconditions": [
+        "A correctly signed request that SPEC-110 section 32 step 5 refuses (a body that is not JSON, JSON that is not a provider event, an Event with a top-level account, an Event of the other Stripe mode) reaches the stage 2 hook once before the checks of step 5, then is 400 WEBHOOK_SIGNATURE_INVALID with one refusal record (WEBHOOK_EVENT_INVALID or STRIPE_MODE_MISMATCH) and no Receipt",
+        "Over the global limit the same requests are the hook's 429: the checks of step 5 are not reached, no refusal record is written and no Receipt is created",
+        "With a limit of 2, two refused Events consume the counter and interleaved invalid signatures do not: the next valid Event is 429 and nothing is resolved or dispatched (section 32 Rate limit: an invalid signature does not consume the global counter)"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
     },
     {
       "test_case_id": "TC-SEC-KEY-007-001",
@@ -44082,7 +44115,8 @@
         "SEC-PAY-012",
         "INF-PRV-001",
         "SEC-PAY-011",
-        "API-WHK-001"
+        "API-WHK-001",
+        "SEC-ABU-030"
       ],
       "system_invariant_ids": [],
       "api_operation_ids": [
@@ -44096,7 +44130,7 @@
       "fault_points": [],
       "expected_http": 400,
       "expected_domain_postconditions": [
-        "A test-mode verifier with a correctly signed livemode:true Event, and a live-mode verifier with a livemode:false Event, are 400 WEBHOOK_SIGNATURE_INVALID (UCR proposal W-3 recommended value; replace the expectation with the decision if it differs) with the stage 2 hook, the repository and the dispatch called 0 times",
+        "A test-mode verifier with a correctly signed livemode:true Event, and a live-mode verifier with a livemode:false Event, are 400 WEBHOOK_SIGNATURE_INVALID (SPEC-110 section 32 step 5) after the stage 2 hook, which is called once (the signature is valid, so the request consumes the global counter, section 32 Rate limit), with the repository and the dispatch called 0 times",
         "A live-mode verifier accepts a livemode:true Event and the repository input carries livemode true"
       ],
       "expected_db_postconditions": [],
@@ -44192,7 +44226,8 @@
         "PAY-WHK-004",
         "OBS-SEC-012",
         "SPEC-070-17.1",
-        "API-WHK-001"
+        "API-WHK-001",
+        "SEC-ABU-030"
       ],
       "system_invariant_ids": [],
       "api_operation_ids": [
@@ -44206,7 +44241,7 @@
       "fault_points": [],
       "expected_http": 400,
       "expected_domain_postconditions": [
-        "A correctly signed Event whose top-level account is neither absent nor null (two well-formed acct_ IDs, an upper-case prefix, a bare prefix, another object's ID, an empty string, a number, an object, an array, a too long ID) is 400 WEBHOOK_SIGNATURE_INVALID (retryable false, details null, nothing of the Event in the answer); the stage 2 hook, the repository and the dispatch are called 0 times",
+        "A correctly signed Event whose top-level account is neither absent nor null (two well-formed acct_ IDs, an upper-case prefix, a bare prefix, another object's ID, an empty string, a number, an object, an array, a too long ID) is 400 WEBHOOK_SIGNATURE_INVALID (retryable false, details null, nothing of the Event in the answer); the stage 2 hook is called once before the refusal (the signature is valid, so the request consumes the global counter, SPEC-110 section 32 Rate limit) and the repository and the dispatch are called 0 times",
         "Positive control: an Event with no account or with account null is dispatched once and recorded with stripeAccountId null; no fail-closed record is written for them"
       ],
       "expected_db_postconditions": [],

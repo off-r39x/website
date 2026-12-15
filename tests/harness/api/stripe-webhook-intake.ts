@@ -6,7 +6,7 @@
 // (200, 400, 413, 500, 503) can never be mistaken for one that came from the dispatch; it can be held open (holdDispatch)
 // so that parallel deliveries overlap while the first one is still being handled (TC-PAY-IDM-003-001). Test only;
 // synthetic data only.
-import type { PaymentWebhookVerifier, VerifiedWebhook } from "@off-r39x/application";
+import type { PaymentWebhookVerifier } from "@off-r39x/application";
 import { Hono } from "hono";
 import type { ApiEnvironment } from "../../../apps/api/src/api/failure.ts";
 import { requestContextMiddleware } from "../../../apps/api/src/api/middleware/request-context.ts";
@@ -145,7 +145,10 @@ export interface IntakeRigOptions {
 
 export interface IntakeRig {
   readonly app: Hono<ApiEnvironment>;
-  /** The order of the intake's calls: "verify", "after", "resolve", "take_over", "dispatch". */
+  /**
+   * The order of the intake's calls: "verify" (the signature, SPEC-110 section 32 steps 3-4), "after" (stage 2),
+   * "read_event" (the checks of step 5), "resolve", "take_over", "dispatch".
+   */
   readonly order: string[];
   readonly verifyCalls: () => number;
   readonly afterCalls: () => number;
@@ -178,6 +181,19 @@ export function createIntakeRig(options: IntakeRigOptions = {}): IntakeRig {
       order.push("verify");
       return real.verify(rawBody, signature);
     },
+    verifySignature(rawBody, signature) {
+      verifyCalls++;
+      order.push("verify");
+      const signed = real.verifySignature(rawBody, signature);
+      if (signed === null) return null;
+      return {
+        secretSlot: signed.secretSlot,
+        readEvent: () => {
+          order.push("read_event");
+          return signed.readEvent();
+        },
+      };
+    },
   };
   const fallback = createFakeReceipts();
   const base = options.receipts ?? fallback.repository;
@@ -204,10 +220,10 @@ export function createIntakeRig(options: IntakeRigOptions = {}): IntakeRig {
     },
     ...(afterVerification
       ? {
-          afterVerification: async (c, event: VerifiedWebhook) => {
+          afterVerification: async (c) => {
             afterCalls++;
             order.push("after");
-            return afterVerification(c, event);
+            return afterVerification(c);
           },
         }
       : {}),
