@@ -1,3 +1,4 @@
+import { SALE_AMOUNT_LIMIT } from "@off-r39x/domain";
 import { defineAuditChange } from "../audit-events.ts";
 
 // The initial data targets (SPEC-100 section 13.5 DB-SEED-001..004, SPEC-180 INF-SEED-003, UCR-180-001 and
@@ -83,7 +84,8 @@ const amount: InputColumn = {
   kind: "integer",
   required: true,
   min: 0,
-  max: 99_999_999, // BR-SAL-011 (DB-MNY-003); only the three sales settings use this column
+  // BR-SAL-011 (DB-MNY-003), the same limit the purchase start applies; only the three sales settings use this column
+  max: Number(SALE_AMOUNT_LIMIT),
   sqlType: "bigint",
 };
 const purchaseLimit: InputColumn = {

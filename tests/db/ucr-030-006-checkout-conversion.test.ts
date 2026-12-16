@@ -6,16 +6,17 @@
 // of 0 at the largest quantity 2,147,483,647 (Order total 0, outside UCR-030-006 for the Order itself: this case only shows
 // what the conversion does with it). Each snapshot is then given to the production Stripe Checkout Session creator on the
 // simulator double (the same double as TC-BR-SAL-011-002): SUCCEEDED, one call, and the unit_amount and quantity sent are the
-// stored values (the conversion-to-Adapter link). No DB CHECK of BR-SAL-011 exists yet (PR-SL-2), so the Orders are written
-// by the administrator connection on top of a PREPARED Order the real purchase repository created (the precedent of
-// l1-3b-checkout-attempt-repository.test.ts). Needs TEST_DATABASE_URL and TEST_DATABASE_CA and fails without them.
-// Synthetic data only.
+// stored values (the conversion-to-Adapter link). Every boundary Order is created by the real purchase repository from sale
+// settings of the boundary price and a purchase of the boundary quantity, so its lines and its HELD Allocations are written
+// together and each Allocation.quantity equals its Item.quantity (SPEC-100 DB-TXN-005; nothing is rewritten afterwards,
+// PR #159 review). Needs TEST_DATABASE_URL and TEST_DATABASE_CA and fails without them. Synthetic data only.
 import { readFile } from "node:fs/promises";
 import type { CheckoutSessionRequest } from "@off-r39x/application";
 import { Client, type Pool } from "pg";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createCheckoutAttemptRepository } from "../../packages/db/src/index.ts";
 import {
+  type PreparedOptions,
   type PreparedOrder,
   seedPreparedOrder,
   startAttempt,
@@ -58,43 +59,39 @@ afterEach(() => {
 
 type Stored = { unitAmount: number; quantity: number };
 
-/** Writes the stored lines and the matching Order total on the administrator connection (line_total_amount is generated). */
-async function setStored(order: PreparedOrder, stored: readonly Stored[]): Promise<bigint> {
-  let total = 0n;
-  for (const [index, line] of stored.entries()) {
-    const done = await admin.query(
-      "UPDATE app.order_items SET unit_amount = $2::bigint, quantity = $3::int WHERE order_id = $1::bigint AND line_no = $4",
-      [order.orderId, line.unitAmount, line.quantity, index + 1],
-    );
-    if (done.rowCount !== 1) throw new Error("the Order Item to change was not found");
-    total += BigInt(line.unitAmount) * BigInt(line.quantity);
-  }
-  await admin.query("UPDATE app.orders SET total_amount = $2::bigint WHERE id = $1::bigint", [
-    order.orderId,
-    total.toString(),
-  ]);
-  return total;
+const INT_MAX = 2_147_483_647;
+
+/** Each Order Item's quantity beside the quantity of its own Allocation (Entry or Goods), in line order. */
+async function itemsAndAllocations(
+  order: PreparedOrder,
+): Promise<{ item: number; allocation: number | null }[]> {
+  return (
+    await admin.query(
+      `SELECT oi.quantity AS item, coalesce(ea.quantity, ga.quantity) AS allocation
+         FROM app.order_items oi
+         LEFT JOIN app.entry_sales_allocations ea ON ea.order_item_id = oi.id
+         LEFT JOIN app.goods_sales_allocations ga ON ga.goods_order_item_id = oi.id
+        WHERE oi.order_id = $1::bigint ORDER BY oi.line_no`,
+      [order.orderId],
+    )
+  ).rows as { item: number; allocation: number | null }[];
 }
 
-const lineCountOf = async (order: PreparedOrder): Promise<number> =>
-  Number(
-    (
-      await admin.query("SELECT count(*) AS n FROM app.order_items WHERE order_id = $1::bigint", [
-        order.orderId,
-      ])
-    ).rows[0].n,
-  );
-
-const cases: { label: string; kind: "entry" | "mixed"; stored: Stored[]; total: bigint }[] = [
+const cases: {
+  label: string;
+  options: PreparedOptions;
+  stored: Stored[];
+  total: bigint;
+}[] = [
   {
     label: "a unit price of exactly 99,999,999 x 1 (Order total 99,999,999)",
-    kind: "entry",
+    options: { kind: "entry", unitAmount: 99_999_999, quantity: 1 },
     stored: [{ unitAmount: 99_999_999, quantity: 1 }],
     total: 99_999_999n,
   },
   {
     label: "two lines that sum to exactly 99,999,999 (50,000,000 x 1 and 49,999,999 x 1)",
-    kind: "mixed",
+    options: { kind: "mixed", unitAmount: 50_000_000, quantity: 1, goodsUnitAmount: 49_999_999 },
     stored: [
       { unitAmount: 50_000_000, quantity: 1 },
       { unitAmount: 49_999_999, quantity: 1 },
@@ -103,24 +100,37 @@ const cases: { label: string; kind: "entry" | "mixed"; stored: Stored[]; total: 
   },
   {
     label: "one line whose total is exactly 99,999,999 (33,333,333 x 3)",
-    kind: "entry",
+    options: { kind: "entry", unitAmount: 33_333_333, quantity: 3 },
     stored: [{ unitAmount: 33_333_333, quantity: 3 }],
     total: 99_999_999n,
   },
   {
     label: "a unit price of 0 at the largest quantity 2,147,483,647 (Order total 0)",
-    kind: "entry",
-    stored: [{ unitAmount: 0, quantity: 2_147_483_647 }],
+    options: {
+      kind: "entry",
+      unitAmount: 0,
+      quantity: INT_MAX,
+      capacity: INT_MAX,
+      purchaseLimit: INT_MAX,
+    },
+    stored: [{ unitAmount: 0, quantity: INT_MAX }],
     total: 0n,
   },
 ];
 
 describe("TC-BR-SAL-011-003 the checkout attempt conversion keeps every amount BR-SAL-011 allows (SPEC-070 section 8, PAY-ORD-007, BR-SAL-011)", () => {
-  for (const { label, kind, stored, total } of cases) {
+  for (const { label, options, stored, total } of cases) {
     it(`TC-BR-SAL-011-003 ${label}: prepare starts, the snapshot carries the stored values, and the Stripe Adapter sends them unchanged`, async () => {
-      const order = await seedPreparedOrder(admin, pool, { kind });
-      expect(await lineCountOf(order)).toBe(stored.length);
-      expect(await setStored(order, stored)).toBe(total);
+      // The purchase repository writes the boundary lines, their Allocations and the Order total in one Transaction A.
+      const order = await seedPreparedOrder(admin, pool, options);
+      expect(
+        order.lines.map((line) => ({ unitAmount: line.unitAmount, quantity: line.quantity })),
+      ).toEqual(stored);
+      expect(BigInt(order.total)).toBe(total);
+      // DB-TXN-005: each Allocation.quantity equals its source Item.quantity.
+      expect(await itemsAndAllocations(order)).toEqual(
+        stored.map((line) => ({ item: line.quantity, allocation: line.quantity })),
+      );
 
       const repository = createCheckoutAttemptRepository(pool);
       const start = await startAttempt(repository, order);

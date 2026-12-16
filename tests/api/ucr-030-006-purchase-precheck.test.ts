@@ -37,7 +37,7 @@ import {
   WEB,
 } from "../harness/api/purchase-start-rig.ts";
 
-const OVER = { status: "total_over_limit" } as never;
+const OVER = { status: "total_over_limit" } as const;
 const ALLOWED_KEYS = ["kind", "max_purchasable_quantity", "purchasable", "reasons", "target_ref"];
 const ALL_MOUNTED = { ENTRY: true, GOODS: true, KARAOKE: true } as const;
 

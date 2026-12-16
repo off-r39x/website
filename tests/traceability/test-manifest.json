@@ -45826,7 +45826,7 @@
       "system_invariant_ids": [],
       "api_operation_ids": [],
       "db_constraint_names": [],
-      "preconditions": "Independent real PG17 database with every migration applied by app_migrator; the Checkout Attempt repository (prepareCheckoutAttempt) runs as app_api_runtime over verified TLS; a PREPARED Order is created by the real purchase repository (tests/harness/db/checkout-attempt-fixtures.ts) and its Order Items and total are then set to the boundary amounts on the administrator connection (no BR-SAL-011 DB CHECK exists before PR-SL-2); the snapshot is given to the production Stripe Checkout Session creator on the simulator double (tests/harness/providers/stripe-checkout-support.ts, fake timers); the Stripe contract test (G9) is not run; synthetic data only",
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator; the Checkout Attempt repository (prepareCheckoutAttempt) runs as app_api_runtime over verified TLS; each boundary PREPARED Order is created by the real purchase repository (tests/harness/db/checkout-attempt-fixtures.ts) from an Entry Offering (and, for the two-line case, Goods) whose unit price is the boundary price and a purchase of the boundary quantity (capacity and purchase limit 2,147,483,647 for the largest quantity), so its lines, HELD Allocations and total come from one Transaction A and nothing is rewritten afterwards; the snapshot is given to the production Stripe Checkout Session creator on the simulator double (tests/harness/providers/stripe-checkout-support.ts, fake timers); the Stripe contract test (G9) is not run; synthetic data only",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -45837,7 +45837,7 @@
         "The request snapshot lists the stored lines in line order with unitAmount and quantity equal to the stored values, as safe integers; the Order total in the database equals the exact BigInt sum of the line totals"
       ],
       "expected_db_postconditions": [
-        "Exactly one Checkout Attempt with creation_result PENDING exists for the Order after the start; the stored unit_amount and quantity re-read on the administrator connection are the boundary values"
+        "Before the start each Order Item's quantity equals the quantity of its own Allocation (DB-TXN-005) and the Order total is the boundary total; exactly one Checkout Attempt with creation_result PENDING exists for the Order after the start; the stored unit_amount and quantity re-read on the administrator connection are the boundary values"
       ],
       "expected_provider_postconditions": [
         "The Stripe Adapter given the snapshot is SUCCEEDED with one call and amountTotal equal to the Order total; the unit_amount and quantity sent to the double equal the stored values for every line"

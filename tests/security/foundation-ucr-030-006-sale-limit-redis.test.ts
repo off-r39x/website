@@ -33,7 +33,7 @@ import {
 import { ceilingConfigText, TEST_HMAC_KEY, testAuthSubjectRef } from "../harness/rate-limit/api.ts";
 import { openRedisTestSession, type RedisTestSession } from "../harness/rate-limit/redis.ts";
 
-const OVER = { status: "total_over_limit" } as never;
+const OVER = { status: "total_over_limit" } as const;
 const INT_MAX = 2147483647;
 
 let session: RedisTestSession;
@@ -233,7 +233,7 @@ describe("TC-RLM-004-297 requests whose read total is above 99,999,999 do not sp
     rig.cartStore.respond({
       status: "rejected",
       itemFailures: [{ kind: "ENTRY", targetRef: w.ids.offering, reasons: ["SALES_STOPPED"] }],
-    } as never);
+    });
     const res = await rig.postCart({
       items: [{ kind: "ENTRY", offering_ref: w.ids.offering, quantity: INT_MAX }],
     });
