@@ -194,7 +194,7 @@ describe("TC-OBS-PAY-003-301 an amount or currency mismatch is a CONSISTENCY_FAI
     }
   });
 
-  it("TC-OBS-PAY-003-301 UCR-110-023: a binding that is not the Attempt's own, or a Session ID of another Order, is an ERROR CONSISTENCY_FAILURE record as well (the answer is 500)", async () => {
+  it("TC-OBS-PAY-003-301 UCR-110-023: a binding that is not the Attempt's own, or a Session ID of another Order (SESSION_MISMATCH), is an ERROR CONSISTENCY_FAILURE record as well (the answer is 500); a bind that throws is UNEXPECTED_INTERNAL_ERROR instead", async () => {
     const own = await checkoutRig();
     own.attempts.bind.respond({
       status: "not_bound",
@@ -205,14 +205,27 @@ describe("TC-OBS-PAY-003-301 an amount or currency mismatch is a CONSISTENCY_FAI
     expect(
       own.records.filter((record) => record.failure_class === "CONSISTENCY_FAILURE"),
     ).not.toHaveLength(0);
+    const collided = await checkoutRig();
+    collided.attempts.bind.respond({
+      status: "not_bound",
+      reason: "SESSION_MISMATCH",
+      attemptMarkedUnknown: false,
+    });
+    expect((await collided.post(ORDER_REF)).status).toBe(500);
+    expect(
+      collided.records.filter((record) => record.failure_class === "CONSISTENCY_FAILURE"),
+    ).toHaveLength(1);
+    expect(collided.eventsOf(UNKNOWN)).toHaveLength(0);
+    // A bind that throws is a defect, logged as what it is: UNEXPECTED_INTERNAL_ERROR, not a CONSISTENCY_FAILURE.
     const thrown = await checkoutRig();
-    thrown.attempts.bind.throws(
-      Object.assign(new Error("synthetic unique violation"), { code: "23505" }),
-    );
+    thrown.attempts.bind.throws(new Error("synthetic defect"));
     expect((await thrown.post(ORDER_REF)).status).toBe(500);
     expect(
       thrown.records.filter((record) => record.failure_class === "CONSISTENCY_FAILURE"),
-    ).not.toHaveLength(0);
+    ).toHaveLength(0);
+    expect(
+      thrown.records.filter((record) => record.error_code === "UNEXPECTED_INTERNAL_ERROR"),
+    ).toHaveLength(1);
   });
 });
 

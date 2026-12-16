@@ -553,30 +553,50 @@ describe("TC-REL-PAY-013-301 a request that is still in progress, or an unresolv
     expect(r.eventsOf(EVENT_UNKNOWN)).toHaveLength(0);
   });
 
-  it("TC-REL-PAY-013-301 unresolved (UNKNOWN or SUCCEEDED without an active binding) is 424 and calls no Provider port; reliability.unknown_result.opened is written once, and only when this call turned the Attempt into UNKNOWN (converted)", async () => {
-    for (const [creationResult, converted] of [
-      ["UNKNOWN", true],
-      ["UNKNOWN", false],
-      ["SUCCEEDED", false],
-    ] as const) {
-      {
-        const r = await checkoutRig();
-        r.attempts.prepare.respond({
-          status: "unresolved",
-          attemptRef: ATTEMPT_REF,
-          creationResult,
-          converted,
-        });
-        const res = await r.post(ORDER_REF);
-        const label = `${creationResult}/${converted}`;
-        expect(res.status, label).toBe(424);
-        expect((await errorOf(res)).code, label).toBe("STRIPE_TEMPORARY_FAILURE");
-        expect(r.creator.create.calls, label).toHaveLength(0);
-        expect(r.lookup.lookups.calls, label).toHaveLength(0);
-        expect(r.attempts.record.calls, label).toHaveLength(0);
-        expect(r.eventsOf(EVENT_UNKNOWN), label).toHaveLength(converted ? 1 : 0);
-      }
+  it("TC-REL-PAY-013-301 unresolved UNKNOWN is 424 and calls no Provider port; reliability.unknown_result.opened is written once, and only when this call turned the Attempt into UNKNOWN (converted)", async () => {
+    for (const converted of [true, false]) {
+      const r = await checkoutRig();
+      r.attempts.prepare.respond({
+        status: "unresolved",
+        attemptRef: ATTEMPT_REF,
+        creationResult: "UNKNOWN",
+        converted,
+      });
+      const res = await r.post(ORDER_REF);
+      const label = `UNKNOWN/${converted}`;
+      expect(res.status, label).toBe(424);
+      expect((await errorOf(res)).code, label).toBe("STRIPE_TEMPORARY_FAILURE");
+      expect(r.creator.create.calls, label).toHaveLength(0);
+      expect(r.lookup.lookups.calls, label).toHaveLength(0);
+      expect(r.attempts.record.calls, label).toHaveLength(0);
+      expect(r.eventsOf(EVENT_UNKNOWN), label).toHaveLength(converted ? 1 : 0);
     }
+  });
+
+  it("TC-REL-PAY-013-301 UCR-110-023: unresolved with creationResult SUCCEEDED (a PREPARED Order, a SUCCEEDED Attempt, no Binding) is 500 INTERNAL_ERROR (retryable false, details null) with one CONSISTENCY_FAILURE log, no Provider call, nothing recorded and no unknown_result.opened (UNKNOWN stays 424)", async () => {
+    const r = await checkoutRig();
+    r.attempts.prepare.respond({
+      status: "unresolved",
+      attemptRef: ATTEMPT_REF,
+      creationResult: "SUCCEEDED",
+      converted: false,
+    });
+    const res = await r.post(ORDER_REF);
+    expect(res.status).toBe(500);
+    const error = await errorOf(res);
+    expect(error.code).toBe("INTERNAL_ERROR");
+    expect(error.retryable).toBe(false);
+    expect(error.details).toBeNull();
+    await expectNoSecrets(res);
+    expect(r.creator.create.calls).toHaveLength(0);
+    expect(r.lookup.lookups.calls).toHaveLength(0);
+    expect(r.attempts.record.calls).toHaveLength(0);
+    expect(r.attempts.bind.calls).toHaveLength(0);
+    expect(r.noop.record.calls).toHaveLength(0);
+    expect(r.eventsOf(EVENT_UNKNOWN)).toHaveLength(0);
+    expect(
+      r.records.filter((record) => record.failure_class === "CONSISTENCY_FAILURE"),
+    ).toHaveLength(1);
   });
 
   it("TC-REL-PAY-013-301 reused (the key belongs to another request) is 409 IDEMPOTENCY_KEY_REUSED and nothing else is called; not_found after the owner read is 404; commit_unknown and unavailable are 503", async () => {
@@ -902,11 +922,9 @@ describe("TC-PAY-CHK-003-301 a Session Stripe created but not bound is never ret
     }
   });
 
-  it("TC-PAY-CHK-003-301 UCR-110-023: a bind that throws (a Session ID of another Order, a stray binding) is 500 INTERNAL_ERROR with no URL, no further call of the Provider and a CONSISTENCY_FAILURE ERROR record", async () => {
+  it("TC-PAY-CHK-003-301 UCR-110-023: a bind that throws is a defect: 500 INTERNAL_ERROR, no URL, one ERROR log with error_code UNEXPECTED_INTERNAL_ERROR and no failure_class, no CONSISTENCY_FAILURE and no unknown_result.opened", async () => {
     const r = await checkoutRig();
-    r.attempts.bind.throws(
-      Object.assign(new Error("synthetic unique violation"), { code: "23505" }),
-    );
+    r.attempts.bind.throws(new Error("synthetic defect"));
     const res = await r.post(ORDER_REF);
     expect(res.status).toBe(500);
     expect((await errorOf(res)).code).toBe("INTERNAL_ERROR");
@@ -914,7 +932,31 @@ describe("TC-PAY-CHK-003-301 a Session Stripe created but not bound is never ret
     expect(r.creator.create.calls).toHaveLength(1);
     expect(
       r.records.filter((record) => record.failure_class === "CONSISTENCY_FAILURE"),
-    ).not.toHaveLength(0);
+    ).toHaveLength(0);
+    expect(r.eventsOf(EVENT_UNKNOWN)).toHaveLength(0);
+    const unexpected = r.records.filter(
+      (record) => record.error_code === "UNEXPECTED_INTERNAL_ERROR",
+    );
+    expect(unexpected).toHaveLength(1);
+    expect(unexpected[0]).toMatchObject({ level: "ERROR" });
+    expect(unexpected[0]?.failure_class ?? null).toBeNull();
+  });
+
+  it("TC-PAY-CHK-003-301 UCR-110-023: a Session ID of another Order found by the unique constraint (23505, rolled back) is not_bound / SESSION_MISMATCH / attemptMarkedUnknown false: 500 with one CONSISTENCY_FAILURE log, no unknown_result.opened, nothing recorded", async () => {
+    const r = await checkoutRig();
+    r.attempts.bind.respond({
+      status: "not_bound",
+      reason: "SESSION_MISMATCH",
+      attemptMarkedUnknown: false,
+    });
+    const res = await r.post(ORDER_REF);
+    expect(res.status).toBe(500);
+    expect((await errorOf(res)).retryable).toBe(false);
+    expect(
+      r.records.filter((record) => record.failure_class === "CONSISTENCY_FAILURE"),
+    ).toHaveLength(1);
+    expect(r.eventsOf(EVENT_UNKNOWN)).toHaveLength(0);
+    expect(r.attempts.record.calls).toHaveLength(0);
   });
 });
 
