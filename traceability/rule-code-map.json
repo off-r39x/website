@@ -1741,14 +1741,21 @@
       ],
       "test_case_ids": [
         "TC-BR-ORD-015-101",
-        "TC-PG-MYP-004-101",
-        "TC-PG-MYP-011-101",
-        "TC-PG-XFN-001-623",
         "TC-DEV-WEB-001-805",
-        "TC-PG-MYP-004-622",
-        "TC-PG-MYP-012-622",
+        "TC-PAY-CHK-003-307",
+        "TC-PAY-CHK-003-308",
+        "TC-PAY-CHK-003-309",
+        "TC-PAY-CHK-003-310",
+        "TC-PAY-CHK-009-301",
+        "TC-PAY-CHK-012-304",
         "TC-PG-MYP-001-701",
-        "TC-PG-MYP-004-702"
+        "TC-PG-MYP-004-101",
+        "TC-PG-MYP-004-622",
+        "TC-PG-MYP-004-702",
+        "TC-PG-MYP-011-101",
+        "TC-PG-MYP-012-622",
+        "TC-PG-XFN-001-623",
+        "TC-REL-PAY-013-305"
       ],
       "notes": "implementation mapping only: UI mock test double (not API/DB/provider coverage); S8 Mypage (UI mock): implementation mapping only; not API / DB / provider coverage"
     },
@@ -3493,17 +3500,18 @@
         "packages/db/src/transactions/checkout-attempt.ts"
       ],
       "test_case_ids": [
+        "TC-API-004-001",
+        "TC-API-004-206",
         "TC-DB-FOUNDATION-005",
         "TC-DB-FOUNDATION-009",
+        "TC-DB-PAY-002-002",
         "TC-DB-RETRY-003",
-        "TC-DEV-API-010-001",
-        "TC-DEV-API-010-002",
         "TC-DB-TXN-002-001",
-        "TC-API-004-206",
         "TC-DB-TXN-002-002",
         "TC-DB-TXN-002-003",
-        "TC-API-004-001",
-        "TC-DB-PAY-002-002"
+        "TC-DEV-API-010-001",
+        "TC-DEV-API-010-002",
+        "TC-PAY-CHK-003-309"
       ],
       "notes": "No blind constraint retries; PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): 23514 and other constraint violations are thrown, not retried or turned into SOLD_OUT; PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): a constraint violation (23514) is thrown, not read again; a counter shortage at release is checked under the lock and before any change, and becomes a REL-REC-018 Case; a 23514 after that check is thrown as a defect (500); PR-L1-3b: the checkout transactions throw constraint violations and never retry them; implementation mapping only: PR-L1-3b repository (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-3c, the reconciliation is PR-L1-3d; G8 and Provider Contract Smoke are not executed): a 23505 on the Session ID is thrown, never retried"
     },
@@ -3600,23 +3608,24 @@
         "packages/db/src/transactions/order-release.ts"
       ],
       "test_case_ids": [
+        "TC-API-004-001",
+        "TC-API-004-206",
+        "TC-API-004-302",
+        "TC-API-004-305",
+        "TC-API-IDM-004-003",
+        "TC-API-IDM-004-004",
+        "TC-API-IDM-004-005",
         "TC-DB-FOUNDATION-007",
         "TC-DEV-API-003-004",
+        "TC-OBS-DB-004-001",
+        "TC-PAY-CHK-003-308",
         "TC-REL-DB-009-001",
-        "TC-API-IDM-004-003",
-        "TC-API-004-206",
-        "TC-API-IDM-004-004",
         "TC-REL-DB-010-001",
         "TC-REL-DB-010-002",
         "TC-REL-DB-010-003",
         "TC-REL-DB-010-005",
         "TC-REL-TMO-003-004",
-        "TC-REL-TMO-003-005",
-        "TC-OBS-DB-004-001",
-        "TC-API-IDM-004-005",
-        "TC-API-004-001",
-        "TC-API-004-302",
-        "TC-API-004-305"
+        "TC-REL-TMO-003-005"
       ],
       "notes": "Real COMMIT-ack loss is unknown and discards session; PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): lost COMMIT acknowledgement is commit_unknown and the same key converges; UCR-110-017: a 57014 on COMMIT is commit_unknown; PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): an unknown COMMIT result is commit_unknown and the same call converges"
     },
@@ -5597,14 +5606,15 @@
         "packages/security/src/rate-limit/limiter.ts"
       ],
       "test_case_ids": [
-        "TC-RLM-007-002",
-        "TC-RLM-007-003",
-        "TC-RLM-004-290",
-        "TC-RLM-004-293",
-        "TC-API-007-004",
         "TC-API-004-205",
         "TC-API-004-304",
-        "TC-API-004-306"
+        "TC-API-004-306",
+        "TC-API-007-004",
+        "TC-API-CHK-001-301",
+        "TC-RLM-004-290",
+        "TC-RLM-004-293",
+        "TC-RLM-007-002",
+        "TC-RLM-007-003"
       ],
       "notes": "Shared rate limit (UCR-140-003) implementation mapping; synthetic evidence only, Railway ingress/Redis external facts (SPEC-180 §17.2) are not asserted"
     },
@@ -6995,13 +7005,14 @@
         "packages/db/src/transactions/entry-purchase.ts"
       ],
       "test_case_ids": [
+        "TC-API-IDM-006-002",
+        "TC-API-IDM-007-001",
+        "TC-DB-ENT-002-001",
         "TC-DB-IDM-001-001",
         "TC-DB-IDM-001-002",
         "TC-DB-IDM-001-003",
-        "TC-API-IDM-007-001",
         "TC-DB-IDM-001-004",
-        "TC-DB-ENT-002-001",
-        "TC-API-IDM-006-002"
+        "TC-PAY-CHK-012-304"
       ],
       "notes": "implementation mapping only: only digests and references are stored; no raw key, body, URL, Session ID or Email column; PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): only digests and references reach the record; result is the ORDER type and reference"
     },
@@ -7118,6 +7129,7 @@
         "TC-PAY-CHK-012-301",
         "TC-PAY-CHK-012-302",
         "TC-PAY-CHK-012-303",
+        "TC-PAY-CHK-012-304",
         "TC-REL-DB-009-008",
         "TC-REL-PAY-013-303"
       ],
@@ -7397,10 +7409,11 @@
         "packages/db/src/transactions/checkout-attempt.ts"
       ],
       "test_case_ids": [
-        "TC-DB-PAY-002-001",
-        "TC-DB-PAY-003-003",
         "TC-CON-001-023",
-        "TC-DB-PAY-002-002"
+        "TC-DB-PAY-002-001",
+        "TC-DB-PAY-002-002",
+        "TC-DB-PAY-003-003",
+        "TC-PAY-CHK-003-309"
       ],
       "notes": "implementation mapping only: Session, PaymentIntent and Charge IDs are UNIQUE and an Attempt binds once to its own Order; implementation mapping only: PR-L1-3b repository (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-3c, the reconciliation is PR-L1-3d; G8 and Provider Contract Smoke are not executed): a Session ID binds to one Order only; a Session already bound elsewhere is refused; implementation mapping only: PR-L1-3b repository (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-3c, the reconciliation is PR-L1-3d; G8 and Provider Contract Smoke are not executed): a Session ID bound to another Order hits the unique constraint as the last defence"
     },
@@ -8467,13 +8480,9 @@
         "apps/api/src/api/respond.ts"
       ],
       "test_case_ids": [
-        "TC-DB-ENT-002-001",
-        "TC-API-IDM-006-002",
+        "TC-API-004-001",
         "TC-API-004-202",
         "TC-API-004-203",
-        "TC-DB-GDS-003-002",
-        "TC-DI-030-013-001",
-        "TC-API-004-001",
         "TC-API-004-301",
         "TC-API-004-302",
         "TC-API-004-303",
@@ -8485,6 +8494,11 @@
         "TC-API-004-309",
         "TC-API-004-310",
         "TC-API-004-311",
+        "TC-API-CHK-001-301",
+        "TC-API-IDM-006-002",
+        "TC-DB-ENT-002-001",
+        "TC-DB-GDS-003-002",
+        "TC-DI-030-013-001",
         "TC-OBS-PAY-006-004"
       ],
       "notes": "implementation mapping only: PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence); PR-L1-2c-2 Goods items; PR-L1-2d-2 API-PUR-CART-001 route, service, schemas and Stage 3 (G1/G3/G4 synthetic evidence; local concurrency supplement, formal G10 (staging) and G8 not executed: the Web is not connected to the real API)"
@@ -8504,8 +8518,6 @@
         "packages/api-contract/src/index.ts"
       ],
       "test_case_ids": [
-        "TC-DB-ENT-002-001",
-        "TC-DB-ENT-002-002",
         "TC-API-004-201",
         "TC-API-004-202",
         "TC-API-004-203",
@@ -8514,7 +8526,10 @@
         "TC-API-004-206",
         "TC-API-004-207",
         "TC-API-004-208",
-        "TC-API-004-209"
+        "TC-API-004-209",
+        "TC-API-CHK-001-301",
+        "TC-DB-ENT-002-001",
+        "TC-DB-ENT-002-002"
       ],
       "notes": "implementation mapping only: PR-L1-2c Entry purchase start transaction (G3 DB, synthetic evidence) and PR-L1-2d: the ENTRY purchase start route is mounted (the route depends on the purchaseStart dependency; without it the route is not registered). Checkout is verified with a port double, real Stripe is L1-3c; real PG17 TC-API-004-206/207 run in CI; G8 and Provider Contract Smoke are not executed"
     },
@@ -8771,12 +8786,13 @@
         "packages/db/src/transactions/checkout-attempt.ts"
       ],
       "test_case_ids": [
+        "TC-DB-TXN-003-001",
         "TC-PAY-CHK-009-001",
-        "TC-REL-RTY-001-001",
+        "TC-PAY-CHK-009-301",
         "TC-REL-GEN-008-001",
-        "TC-REL-RTY-006-002",
         "TC-REL-PAY-004-001",
-        "TC-DB-TXN-003-001"
+        "TC-REL-RTY-001-001",
+        "TC-REL-RTY-006-002"
       ],
       "notes": "PR-L1-3a provider implementation mapping only; live Provider contracts are not asserted; implementation mapping only: PR-L1-3b repository (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-3c, the reconciliation is PR-L1-3d; G8 and Provider Contract Smoke are not executed): an unknown Attempt result is recorded and never replaced"
     },
@@ -8820,6 +8836,7 @@
         "TC-CON-001-017",
         "TC-DB-TXN-003-001",
         "TC-PAY-CHK-009-001",
+        "TC-PAY-CHK-009-301",
         "TC-PAY-FLR-002-201",
         "TC-PAY-FLR-002-202",
         "TC-REL-DB-008-001",
@@ -8933,7 +8950,12 @@
         "packages/db/src/transactions/checkout-attempt.ts",
         "apps/api/src/api/services/checkout-activation.ts"
       ],
-      "test_case_ids": ["TC-PAY-CHK-013-001", "TC-PAY-CHK-013-201", "TC-REL-PAY-013-304"],
+      "test_case_ids": [
+        "TC-PAY-CHK-003-307",
+        "TC-PAY-CHK-013-001",
+        "TC-PAY-CHK-013-201",
+        "TC-REL-PAY-013-304"
+      ],
       "notes": "PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): the Allocation release and the terminal transition commit together; no 'released but PREPARED' state; implementation mapping only: PR-L1-3b repository (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-3c, the reconciliation is PR-L1-3d; G8 and Provider Contract Smoke are not executed): Allocations and Goods Order Items re-checked before the start and in transaction B"
     },
     {
@@ -8958,8 +8980,11 @@
         "packages/providers/stripe/src/checkout.ts"
       ],
       "test_case_ids": [
+        "TC-API-CHK-001-301",
         "TC-CON-001-022",
         "TC-CON-CHECKOUT-001",
+        "TC-PAY-CHK-003-307",
+        "TC-PAY-CHK-009-301",
         "TC-REL-PAY-013-001",
         "TC-REL-PAY-013-002",
         "TC-REL-PAY-013-003",
@@ -8967,6 +8992,7 @@
         "TC-REL-PAY-013-302",
         "TC-REL-PAY-013-303",
         "TC-REL-PAY-013-304",
+        "TC-REL-PAY-013-305",
         "TC-REL-TMO-003-301"
       ],
       "notes": "implementation mapping only: PR-L1-3b repository (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-3c, the reconciliation is PR-L1-3d; G8 and Provider Contract Smoke are not executed): a PENDING Attempt past 60 seconds is turned into UNKNOWN in the same transaction (UCR-150-007); the 60-second judgement reads clock_timestamp() in a separate statement after the Order and Attempt locks; the provider-call deadline anchor is read from the monotonic clock before the start transaction (SPEC-150 §21.1)"
@@ -9132,7 +9158,12 @@
         "TC-PAY-CHK-003-303",
         "TC-PAY-CHK-003-304",
         "TC-PAY-CHK-003-305",
-        "TC-PAY-CHK-003-306"
+        "TC-PAY-CHK-003-306",
+        "TC-PAY-CHK-003-307",
+        "TC-PAY-CHK-003-308",
+        "TC-PAY-CHK-003-309",
+        "TC-PAY-CHK-003-310",
+        "TC-REL-PAY-013-305"
       ],
       "notes": "implementation mapping only: PR-L1-3b repository (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-3c, the reconciliation is PR-L1-3d; G8 and Provider Contract Smoke are not executed): transaction B checks the expires_at that was sent, created + 30 min <= expires_at and the Payment Deadline against bind_now (clock_timestamp() read once after every lock, SPEC-070 §11, SPEC-110 §29 step 9, SPEC-100 §32); a failed check binds nothing; the result carries the monotonic URL-return deadline for SPEC-110 §29 steps 3 and 12 (checked by PR-L1-3c)"
     },
@@ -9143,6 +9174,7 @@
         "apps/api/src/api/services/checkout-activation.ts"
       ],
       "test_case_ids": [
+        "TC-PAY-CHK-009-301",
         "TC-PAY-CHK-010-001",
         "TC-PAY-CHK-010-301",
         "TC-PAY-CHK-010-302",
@@ -9176,10 +9208,12 @@
         "TC-CON-001-023",
         "TC-CON-001-025",
         "TC-PAY-CHK-003-003",
+        "TC-PAY-CHK-003-310",
         "TC-PAY-CHK-012-001",
         "TC-PAY-CHK-012-301",
         "TC-PAY-CHK-012-302",
-        "TC-PAY-CHK-012-303"
+        "TC-PAY-CHK-012-303",
+        "TC-PAY-CHK-012-304"
       ],
       "notes": "implementation mapping only: PR-L1-3b repository (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-3c, the reconciliation is PR-L1-3d; G8 and Provider Contract Smoke are not executed): an active Checkout is answered instead of a second one"
     },
@@ -9204,6 +9238,8 @@
         "TC-DB-TXN-003-301",
         "TC-PAY-CHK-003-301",
         "TC-PAY-CHK-003-303",
+        "TC-PAY-CHK-003-308",
+        "TC-PAY-CHK-009-301",
         "TC-PAY-FLR-002-202",
         "TC-REL-DB-008-001"
       ],
@@ -9599,6 +9635,7 @@
       "test_case_ids": [
         "TC-API-001-301",
         "TC-API-003-210",
+        "TC-API-CHK-001-301",
         "TC-API-IDM-004-301",
         "TC-API-IDM-011-301",
         "TC-API-RLC-006-301",
@@ -9616,17 +9653,24 @@
         "TC-PAY-CHK-003-304",
         "TC-PAY-CHK-003-305",
         "TC-PAY-CHK-003-306",
+        "TC-PAY-CHK-003-307",
+        "TC-PAY-CHK-003-308",
+        "TC-PAY-CHK-003-309",
+        "TC-PAY-CHK-003-310",
+        "TC-PAY-CHK-009-301",
         "TC-PAY-CHK-010-301",
         "TC-PAY-CHK-010-302",
         "TC-PAY-CHK-012-301",
         "TC-PAY-CHK-012-302",
         "TC-PAY-CHK-012-303",
+        "TC-PAY-CHK-012-304",
         "TC-REL-PAY-003-301",
         "TC-REL-PAY-003-302",
         "TC-REL-PAY-013-301",
         "TC-REL-PAY-013-302",
         "TC-REL-PAY-013-303",
         "TC-REL-PAY-013-304",
+        "TC-REL-PAY-013-305",
         "TC-SEC-PAY-004-301"
       ],
       "notes": "PR-L1-3c API-CHK-001"
@@ -9634,7 +9678,12 @@
     {
       "rule_id": "OBS-PAY-003",
       "code_paths": ["apps/api/src/api/services/checkout-activation.ts"],
-      "test_case_ids": ["TC-OBS-PAY-003-301", "TC-PAY-CHK-003-301", "TC-PAY-CHK-003-305"],
+      "test_case_ids": [
+        "TC-OBS-PAY-003-301",
+        "TC-PAY-CHK-003-301",
+        "TC-PAY-CHK-003-305",
+        "TC-PAY-CHK-003-307"
+      ],
       "notes": "PR-L1-3c API-CHK-001"
     }
   ]
