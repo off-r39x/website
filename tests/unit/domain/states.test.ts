@@ -60,10 +60,17 @@ describe("TC-DEV-TS-010-002 canonical state constants", () => {
     // adds the purchase eligibility (SPEC-110 API-PUR-ELG-001: PURCHASE_REASONS, evaluatePurchaseEligibility)
     // and the Order Purpose (BR-ORD-013: deriveOrderPurpose). PR-GK-4 adds the public sales state under the
     // name used for Goods too (SPEC-110 section 26.2 API-PUB-GDS-003): evaluatePublicSaleAvailability.
+    // PR-L1-3b adds the Checkout Session timing (SPEC-070 section 11, SPEC-150 section 21.1):
+    // CHECKOUT_SESSION_LIFETIME_SECONDS, CHECKOUT_EXPIRES_AT_MARGIN_SECONDS, CHECKOUT_PROVIDER_CALL_BUDGET_MS and
+    // checkoutSessionExpiresAt.
     expect(Object.keys(domain).sort()).toEqual(
       [
         ...Object.keys(canonical),
         "assertNever",
+        "CHECKOUT_EXPIRES_AT_MARGIN_SECONDS",
+        "CHECKOUT_PROVIDER_CALL_BUDGET_MS",
+        "CHECKOUT_SESSION_LIFETIME_SECONDS",
+        "checkoutSessionExpiresAt",
         "deriveOrderPurpose",
         "DISPLAY_NAME_MAX_CODE_POINTS",
         "evaluatePublicEntryAvailability",
