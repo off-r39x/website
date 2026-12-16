@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-170
 title: Test Specification
-version: 2.16.0
+version: 2.17.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -929,6 +929,7 @@ Entry / Karaoke / Goodsそれぞれで次をTestする。
 - Payment Deadlineの後でも、Sessionから今後支払が成立しないこと（失効済み、または失効の操作の確認）を確かめるまで、Orderを `EXPIRED` にせずAllocation / Holdを解放しない（`SPEC-070` `PAY-FLR-003`、`SPEC-150` `REL-PAY-008`）
 - 同一Attemptの `FAILED` の後の新しいCheckout Attemptは、各明細の販売期間の境界（開始時刻を含み終了時刻を含まない）と販売制御だけで可否が決まり、capacity・在庫・Purchase Limitで当該Order自身の確保を数え込まない。不成立ならAttemptを作らずOrderは `PREPARED` のまま（`SPEC-070` `PAY-CHK-010`、`UCR-070-002`）
 - 同じOrderの `API-CHK-001` の並行要求（同じkey・別のkey）: 最初の要求が起点を記録してStripeを呼んでいる間（起点から60秒以内の `PENDING`）に来た要求は、Providerを呼ばず、Attempt・Orderを変えず、新しいAttempt・keyを作らずに `424 STRIPE_TEMPORARY_FAILURE` を返す。同じAttemptのProvider callは1要求だけが行う。race windowはbarrier / lock hookで作る（`SPEC-110` §29 手順4、`SPEC-150` `REL-PAY-013`、`TST-CON-001`）
+- `API-CHK-001` の分岐の応答（`SPEC-110` §29 の「手順4〜11の分岐の応答」、`UCR-110-023`）: 次をそれぞれ確かめ、どれもURLを返さず、記録（§18.1）を新たに書かない（その要求が手順4で先に書いた記録は残る）。(1) Attemptがない、最新のAttemptが `FAILED`、起点が `NULL` の `PENDING` のOrderで、Allocation / Holdが保持されていない場合と、`FAILED` の後の販売Rule再評価が成立しない場合は `409 STATE_CONFLICT`（`details: null`）で、Attemptを作らず、起点を記録せず、Providerを呼ばず、Orderは `PREPARED` のまま。同じくAllocation / Holdが保持されていないOrderでも、起点が記録済みの `PENDING`（60秒以内のもの、60秒を過ぎたもの）と `UNKNOWN` のAttemptでは `409` にならず `424 STRIPE_TEMPORARY_FAILURE` で、60秒を過ぎた `PENDING` は `UNKNOWN` に変わる。(2) 偽のProviderがSessionを作らずに確定的に拒否した場合は `500 INTERNAL_ERROR`（`retryable: false`、`details: null`）で、Attemptは `FAILED`、Orderは `PREPARED`。同じkeyの以前のcallの結果が不明な後の拒否は `FAILED` にしない。(3) transaction Bで金額・通貨・`expires_at`・`created`・Payment Deadline・Orderの状態・Allocation / Holdのいずれかが不成立の場合は `424 STRIPE_TEMPORARY_FAILURE`（retryable）で、Payment Bindingを保存せず、Attemptは `UNKNOWN`、Orderは `PREPARED`。(4) transaction Bの失敗・commitの成否不明（偽のDB接続で作る）と、Attemptの結果を記録するtransactionの失敗は `503 DATABASE_TEMPORARY_FAILURE` で、Stripeの結果（拒否を含む）によらず同じ。(5) Stripeが返したSession IDが別のOrderのPayment Bindingにある場合は、transaction Bの読取りで見つける場合と、読取りの後に別のtransactionが同じSession IDを保存して一意制約に当たる場合（barrier / lock hookで作る）の両方で `500 INTERNAL_ERROR`（`retryable: false`）となり、Payment Bindingを保存せず、Orderは `PREPARED`。(6) 既存のActive Checkoutの再利用は、偽のProviderのread-onlyの取得が返した `url` を返す。取得したSessionの `status` が `open` でない、または `url` がない場合は `409 STATE_CONFLICT`、取得の一時失敗は `424`、確定的な失敗は `500`（`retryable: false`）で、いずれもNOOPの記録を書かず、Order・Payment Bindingを変えない。取得の遅延（偽のProviderで応答を遅らせる）でPayment Deadlineを越えた場合も `409` となる（`SPEC-110` §29 手順3、`TST-CON-001`）
 - Browser returnだけでは`CONFIRMED`にしない
 - duplicate success webhook
 - 同じEvent IDの並行受信: 最初のrequestがReceiptを `RECEIVED` で作って処理している間（最後の更新から8秒以内）に来た同じEvent IDのrequestは、業務処理を呼ばず、Receiptを変えずに `503 TEMPORARY_UNAVAILABLE` を返す。`updated_at` が8秒より古い `RECEIVED` のReceiptに同じEvent IDのrequestが並行して来た場合は、条件付き更新に勝った1つだけが同じEvent / Business Causeとして処理を引き継ぎ、業務処理は1回だけ始まり、他は `503`。race windowはbarrier / lock hookと、`updated_at` を過去の値にしたReceiptで作る（`SPEC-110` §32 手順9、`SPEC-070` `PAY-WHK-008`・`PAY-IDM-003`、`TST-CON-001`）
@@ -2135,6 +2136,7 @@ SPEC-170に準拠したTest implementationは、少なくとも次をすべて�
 - `UCR-110-021`: `INCORPORATED`（`SPEC-110` §21・§32・§32.2・§50。Test Case IDは実装のWork Planが §5 に従って割り当てる）
 - `UCR-140-005`: `INCORPORATED`（`SPEC-140` `SEC-PAY-011`・`SEC-PAY-012`、`SPEC-110` §32 手順5、`SPEC-070` §17.1・`PAY-WHK-015`、`SPEC-160` `OBS-SEC-012`、本書 §47 のTest）
 - `UCR-110-022`: `INCORPORATED`（`SPEC-110` §32 手順6・8・9・16・§32.2、`SPEC-150` `REL-WHK-004`、`SPEC-070` `PAY-WHK-008`、本書 §32 のTest）
+- `UCR-110-023`: `INCORPORATED`（`SPEC-110` §29 手順3・「手順4〜11の分岐の応答」・§61 Acceptance 63、本書 §32 のTest。Test Case IDは実装のWork Planが §5 に従って割り当てる）
 - `UCR-180-009`: `INCORPORATED`（`SPEC-180` §30.2 `INF-PRV-005`・§29・§40、`SPEC-140` §46.1・§85、`SPEC-160` §30 `OBS-WHK-005`、本書 §47 のTest）
 - `UCR-070-003`: `INCORPORATED`（`SPEC-070` §8・§17.1・`PAY-WHK-015`、`SPEC-110` §32 手順5、本書 §47・§18のTest）
 - `UCR-150-006`: `INCORPORATED`（`SPEC-150` `REL-REC-018〜019`・§43、`SPEC-110` §30・§48.3.8、`SPEC-100` §19・§40・§43・§48、本書 `TC-API-004-003` のTest）
