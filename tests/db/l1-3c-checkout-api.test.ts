@@ -16,6 +16,7 @@ import { Client, type Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createCheckoutAttemptRepository } from "../../packages/db/src/index.ts";
 import {
+  bodyText,
   checkoutBody,
   dataOf,
   errorOf,
@@ -23,6 +24,7 @@ import {
   KEY,
   OTHER_KEY,
   returnUrlOf,
+  WEB,
 } from "../harness/api/checkout-continuation-rig.ts";
 import {
   ageBinding,
@@ -196,7 +198,7 @@ describe("TC-PAY-CHK-001-302 a purchase start reaches AWAITING_PAYMENT through t
       method: "POST",
       headers: {
         Authorization: "Bearer e30.e30.c2ln",
-        Origin: "https://web.example.com",
+        Origin: WEB,
         "Content-Type": "application/json",
         "Idempotency-Key": KEY,
       },
@@ -375,7 +377,7 @@ describe("TC-PAY-CHK-003-303 a Stripe success whose binding cannot be saved is n
       expect(res.status).toBe(503);
       expect((await errorOf(res)).code).toBe("DATABASE_TEMPORARY_FAILURE");
       expect(await fault.raised()).toBeGreaterThanOrEqual(1);
-      const text = await res.clone().text();
+      const text = await bodyText(res);
       for (const forbidden of ["checkout.stripe.com", "cs_test", "r39x-checkout-"])
         expect(text, forbidden).not.toContain(forbidden);
     } finally {
@@ -410,7 +412,7 @@ describe("TC-PAY-CHK-003-304 the URL is returned only before the Payment Deadlin
     const error = await errorOf(res);
     expect(error.code).toBe("STATE_CONFLICT");
     expect(error.details).toBeNull();
-    const text = await res.clone().text();
+    const text = await bodyText(res);
     for (const forbidden of ["checkout.stripe.com", "cs_test"])
       expect(text, forbidden).not.toContain(forbidden);
     expect((await readOrder(admin, order.orderRef)).state).toBe("AWAITING_PAYMENT");
@@ -732,7 +734,7 @@ describe("TC-PAY-CHK-003-305 a Session ID that already belongs to another Order 
     expect(error.code).toBe("INTERNAL_ERROR");
     expect(error.retryable).toBe(false);
     expect(error.details).toBeNull();
-    expect(await res.clone().text()).not.toContain(sessionId);
+    expect(await bodyText(res)).not.toContain(sessionId);
     expect(await readBindings(admin, order.orderId)).toEqual([]);
     expect((await readOrder(admin, order.orderRef)).state).toBe("PREPARED");
     expect((await readAttempts(admin, order.orderId)).map((attempt) => attempt.result)).toEqual([

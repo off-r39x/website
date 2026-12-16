@@ -3,6 +3,7 @@ import {
   ATTEMPT_KEY,
   ATTEMPT_REF,
   activeResult,
+  bodyText,
   checkoutRig,
   errorOf,
   foundSession,
@@ -46,7 +47,7 @@ function headerLines(res: Response): string {
 }
 /** The body and the headers of a response, with the Checkout URL taken out (a Stripe URL may itself carry a Session ID). */
 async function surfaceOf(res: Response): Promise<string> {
-  const text = await res.clone().text();
+  const text = await bodyText(res);
   return `${headerLines(res)}\n${text.split(SYNTHETIC_CHECKOUT_URL).join("<checkout-url>")}`;
 }
 
@@ -131,8 +132,10 @@ describe("TC-SEC-PAY-004-301 the redirect URLs are Routes, not authority, and th
       expect(res.status, name).toBe(Number(name));
       const surface = await surfaceOf(res);
       for (const secret of SECRETS) expect(surface, `${name} ${secret}`).not.toContain(secret);
+      // A log record names the Attempt by its Public Reference as target_ref (SPEC-160 section 10), so only the response is held to ATTEMPT_REF.
       for (const line of r.lines)
-        for (const secret of SECRETS) expect(line, `${name} log ${secret}`).not.toContain(secret);
+        for (const secret of SECRETS.filter((value) => value !== ATTEMPT_REF))
+          expect(line, `${name} log ${secret}`).not.toContain(secret);
     }
   });
 

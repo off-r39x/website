@@ -4,6 +4,7 @@ import {
   ATTEMPT_KEY,
   ATTEMPT_REF,
   activeResult,
+  bodyText,
   boundResult,
   CALL_DEADLINE_MS,
   type CheckoutRig,
@@ -32,6 +33,7 @@ import {
   startResult,
   succeeded,
   URL_RETURN_DEADLINE_MS,
+  WEB,
 } from "../harness/api/checkout-continuation-rig.ts";
 import { ENTRY_REF } from "../harness/api/purchase-eligibility.ts";
 
@@ -54,7 +56,7 @@ const NOT_FOUND = "RESOURCE_NOT_FOUND";
 
 /** A response must not carry a Checkout URL or a Session ID or an Attempt or a Stripe key anywhere. */
 async function expectNoSecrets(res: Response) {
-  const text = await res.clone().text();
+  const text = await bodyText(res);
   for (const forbidden of [
     "checkout.example.com",
     SESSION_ID,
@@ -96,7 +98,8 @@ describe("TC-API-001-301 API-CHK-001 is mounted with the purchase start dependen
     for (const method of ["GET", "PUT"]) {
       const res = await r.send(`/api/v1/self/orders/${ORDER_REF}/checkout`, {
         method,
-        headers: { Authorization: "Bearer e30.e30.c2ln" },
+        // A state-changing method needs the Origin first (SPEC-140 section 29.2): with it, the method is what is refused.
+        headers: { Authorization: "Bearer e30.e30.c2ln", Origin: WEB },
       });
       expect(res.status, method).toBe(405);
       expect(res.headers.get("Allow"), method).toBe("POST");
@@ -134,7 +137,8 @@ describe("TC-API-003-210 an Order that is not the caller's is a 404 before Stage
     expect(foreign.status).toBe(404);
     const [a, b] = [await errorOf(missing), await errorOf(foreign)];
     expect(a.code).toBe(NOT_FOUND);
-    expect(b).toEqual(a);
+    // The two answers are the same apart from the per-request id (message, code, retryable and details are equal).
+    expect({ ...b, request_id: undefined }).toEqual({ ...a, request_id: undefined });
     expect(r.resourceCalls()).toHaveLength(0);
     expect(r.resourceKeys()).toHaveLength(0);
     expectNothingReached(r);
@@ -187,7 +191,6 @@ describe("TC-API-IDM-011-301 the Idempotency-Key is checked after authentication
     ["an empty key", ""],
     ["a 15-character key", "x".repeat(15)],
     ["a 129-character key", "x".repeat(129)],
-    ["a key with a space", "synthetic key 0000001"],
     ["a key with a control character", "synthetic-key-\u0007000001"],
   ])(
     "TC-API-IDM-011-301 %s is 400 VALIDATION_FAILED (details null); Stage 3 and prepare are not reached",
@@ -202,6 +205,20 @@ describe("TC-API-IDM-011-301 the Idempotency-Key is checked after authentication
       expectNothingReached(r);
     },
   );
+
+  it("TC-API-IDM-011-301 a printable ASCII key (0x20-0x7E, 16-128 characters) is valid whatever it contains, a space included: it is not a 400 (SPEC-110 section 61 Acceptance 47)", async () => {
+    for (const key of [
+      "synthetic key 0000001",
+      "x".repeat(16),
+      "x".repeat(128),
+      "~!@#$%^&*()_+ 123",
+    ]) {
+      const r = await checkoutRig();
+      const res = await r.post(ORDER_REF, { "Idempotency-Key": key });
+      expect(res.status, key).toBe(200);
+      expect(r.attempts.prepare.calls, key).toHaveLength(1);
+    }
+  });
 
   it("TC-API-IDM-011-301 authentication and authorization come first (each with a missing key): no token 401, a bad token 401, an unverified Email 403 EMAIL_VERIFICATION_REQUIRED, no Profile 403; nothing is reached", async () => {
     const noKey = { "Idempotency-Key": undefined };
@@ -271,7 +288,7 @@ describe("TC-PAY-CHK-001-301 the first start: prepare, then one Stripe call outs
     const r = await checkoutRig();
     const res = await r.post(ORDER_REF);
     expect(res.status).toBe(200);
-    const text = await res.clone().text();
+    const text = await bodyText(res);
     expect(await dataOf(res)).toEqual(checkoutBody(ORDER_REF, false));
     expect(r.attempts.prepare.calls).toEqual([
       {

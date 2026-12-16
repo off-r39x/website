@@ -40,7 +40,7 @@ describe("TC-API-004-304 releaseRouteRegistry with the Cart (plan D-6)", () => {
     const registry = both();
     expect(registry).toHaveLength(ROUTES.length + 3);
     const added = registry.filter((route) => !ROUTES.includes(route));
-    expect(added.map((route) => route.path).sort()).toEqual([CART_PATH, CHECKOUT_PATH, ENTRY_PATH]);
+    expect(added.map((route) => route.path).sort()).toEqual([CHECKOUT_PATH, CART_PATH, ENTRY_PATH]);
     expect(added.find((route) => route.path === CART_PATH)).toEqual(CART_ROUTE);
     for (const route of ROUTES) expect(registry).toContain(route);
     expect(Object.isFrozen(registry)).toBe(true);

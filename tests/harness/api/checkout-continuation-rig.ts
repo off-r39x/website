@@ -706,14 +706,28 @@ export async function checkoutRig(options: CheckoutRigOptions = {}) {
 }
 export type CheckoutRig = Awaited<ReturnType<typeof checkoutRig>>;
 
+const bodies = new WeakMap<Response, string>();
+/** The body text of a response, read once and cached, so any number of helpers can look at it in any order. */
+export async function bodyText(res: Response): Promise<string> {
+  const known = bodies.get(res);
+  if (known !== undefined) return known;
+  const text = await res.text();
+  bodies.set(res, text);
+  return text;
+}
 export const errorOf = async (res: Response) =>
   (
-    (await res.json()) as {
+    JSON.parse(await bodyText(res)) as {
       error: { code: string; retryable: boolean; details: unknown; message: string };
     }
   ).error;
 export const dataOf = async (res: Response) =>
-  ((await res.json()) as { data: Record<string, unknown>; meta: { request_id: string } }).data;
+  (
+    JSON.parse(await bodyText(res)) as {
+      data: Record<string, unknown>;
+      meta: { request_id: string };
+    }
+  ).data;
 /** The body of a Checkout answer: the three keys of SPEC-110 section 29 and nothing else. */
 export const checkoutBody = (
   orderRef: string,
