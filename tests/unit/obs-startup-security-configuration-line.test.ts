@@ -20,6 +20,21 @@ const PROCESSES = [
   ["EMAIL_WORKER", "SYSTEM_WORKER"],
   ["RECONCILIATION_WORKER", "SCHEDULED_RECONCILIATION"],
 ] as const;
+const STARTUP_LINE_KEYS = [
+  "actor_ref",
+  "actor_type",
+  "control_category",
+  "environment",
+  "event_name",
+  "failure_class",
+  "is_retry",
+  "level",
+  "operation_id",
+  "result",
+  "schema_version",
+  "service",
+  "timestamp",
+];
 const FOUR = ["production", "staging", "development", "test"] as const;
 
 function line(service: (typeof PROCESSES)[number][0], env: Record<string, string | undefined>) {
@@ -39,6 +54,8 @@ describe("TC-OBS-SEC-014-001 startup Security Configuration line (OBS-SEC-014, O
         APP_ENV: "staging",
         EXPECTED_OBSERVABILITY_ENV: "staging",
       });
+      // OBS-SEC-014: exactly these 13 keys, no more.
+      expect(Object.keys(record).sort()).toEqual(STARTUP_LINE_KEYS);
       expect(record).toMatchObject({
         schema_version: 1,
         service,

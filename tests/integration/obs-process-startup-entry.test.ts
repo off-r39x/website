@@ -50,6 +50,21 @@ afterAll(async () => {
   await bundle?.dispose();
 });
 
+const STARTUP_LINE_KEYS = [
+  "actor_ref",
+  "actor_type",
+  "control_category",
+  "environment",
+  "event_name",
+  "failure_class",
+  "is_retry",
+  "level",
+  "operation_id",
+  "result",
+  "schema_version",
+  "service",
+  "timestamp",
+];
 const SECRET_LIKE = "invalid-sensitive-value";
 const DEVELOPMENT = {
   APP_ENV: "development",
@@ -122,6 +137,8 @@ describe.each(Object.keys(ENTRIES) as Service[])(
       const lines = named(outcome, "security.fail_closed.triggered");
       expect(lines).toHaveLength(1);
       const record = lines[0] as Record<string, unknown>;
+      // OBS-SEC-014: exactly these 13 keys, no more.
+      expect(Object.keys(record).sort()).toEqual(STARTUP_LINE_KEYS);
       expect(record).toMatchObject({
         schema_version: 1,
         service,

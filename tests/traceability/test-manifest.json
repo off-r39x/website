@@ -45451,7 +45451,8 @@
         "TST-OBS-001",
         "SPEC-160-22.5",
         "SPEC-160-19.2",
-        "SPEC-160-59-76"
+        "SPEC-160-59-76",
+        "OBS-COR-012"
       ],
       "system_invariant_ids": [],
       "api_operation_ids": [],
@@ -45487,7 +45488,8 @@
         "SPEC-160-22.2",
         "SPEC-160-19.2",
         "SPEC-160-9.1",
-        "SPEC-160-59-76"
+        "SPEC-160-59-76",
+        "OBS-COR-012"
       ],
       "system_invariant_ids": [],
       "api_operation_ids": [],
@@ -45658,12 +45660,14 @@
         "OBS-SEC-011",
         "OBS-LOG-002",
         "SPEC-160-22.5",
-        "SPEC-160-59-76"
+        "SPEC-160-59-76",
+        "OBS-COR-012",
+        "SPEC-160-19.2"
       ],
       "system_invariant_ids": [],
       "api_operation_ids": [],
       "db_constraint_names": [],
-      "preconditions": "Each entry is bundled with esbuild (the options of scripts/build-backend.mts, synthetic define values) into a temporary directory and started as a child process with a controlled synthetic environment (reserved domains only); no database and no Redis is contacted; the test occupies a TCP port and the API is told to listen on it (development environment)",
+      "preconditions": "Each entry is bundled with esbuild (the options of scripts/build-backend.mts, synthetic define values) into a temporary directory and started as a child process with a controlled synthetic environment (reserved domains only); no database and no Redis is contacted; the test occupies a TCP port and the API is told to listen on it (development environment) The child process is started with --disable-warning=DEP0169 (the url.parse deprecation notice of a dependency, ioredis parseURL; it does not suppress any stack or EADDRINUSE assertion), and these variables are removed from its environment: TEST_*, VITEST*, NODE_OPTIONS (the runner's) and CLAUDECODE, CLAUDE_CODE_CHILD_SESSION (the Stripe SDK writes a hint to stderr when it sees them)",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -45691,12 +45695,13 @@
         "OBS-LOG-002",
         "SPEC-160-22.2",
         "SPEC-160-19.2",
-        "SPEC-160-59-76"
+        "SPEC-160-59-76",
+        "OBS-COR-012"
       ],
       "system_invariant_ids": [],
       "api_operation_ids": [],
       "db_constraint_names": [],
-      "preconditions": "Each entry is bundled with esbuild (the options of scripts/build-backend.mts, synthetic define values) into a temporary directory and started as a child process with a controlled synthetic environment (reserved domains only); no database and no Redis is contacted; for each of the API, the Email Worker and the Reconciliation Worker: an invalid APP_ENV, and a valid development environment with a database URL that has an extra option",
+      "preconditions": "Each entry is bundled with esbuild (the options of scripts/build-backend.mts, synthetic define values) into a temporary directory and started as a child process with a controlled synthetic environment (reserved domains only); no database and no Redis is contacted; for each of the API, the Email Worker and the Reconciliation Worker: an invalid APP_ENV, and a valid development environment with a database URL that has an extra option The child process is started with --disable-warning=DEP0169 (the url.parse deprecation notice of a dependency, ioredis parseURL; it does not suppress any stack or EADDRINUSE assertion), and these variables are removed from its environment: TEST_*, VITEST*, NODE_OPTIONS (the runner's) and CLAUDECODE, CLAUDE_CODE_CHILD_SESSION (the Stripe SDK writes a hint to stderr when it sees them)",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
