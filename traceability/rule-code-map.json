@@ -9438,7 +9438,7 @@
         "TC-OBS-COR-012-002",
         "TC-OBS-COR-012-003"
       ],
-      "notes": "implementation mapping only: SPEC-160 v2.11.0 (UCR-160-004 / UCR-160-006) PR-B1 / PR-B2: readiness classification in packages/db and the API probe (PR-B1) and the Worker host readiness exception as health.readiness.failed UNEXPECTED_INTERNAL_ERROR (PR-B2); the section 19.2 actor_ref of the PR-B1 readiness events is PR-B3; the metric is a later PR (log only); synthetic evidence only"
+      "notes": "implementation mapping only: SPEC-160 v2.11.0 (UCR-160-004 / UCR-160-006) PR-B1 / PR-B2: readiness classification in packages/db and the API probe (PR-B1) and the Worker host readiness exception as health.readiness.failed UNEXPECTED_INTERNAL_ERROR (PR-B2); the section 19.2 actor_ref of the readiness events (PR-B3); the metric is a later PR (log only); synthetic evidence only"
     },
     {
       "rule_id": "SEC-DB-005",
@@ -9479,7 +9479,11 @@
         "TC-OBS-REC-010-002",
         "TC-OBS-COR-012-001",
         "TC-OBS-COR-012-002",
-        "TC-OBS-COR-012-003"
+        "TC-OBS-COR-012-003",
+        "TC-OBS-REC-011-001",
+        "TC-OBS-REC-011-004",
+        "TC-OBS-SEC-014-001",
+        "TC-OBS-SEC-014-002"
       ],
       "notes": "implementation mapping only: SPEC-160 v2.12.0 (UCR-160-006) PR-B2 / PR-B3: the section 19.2 actor on the Worker host records, the readiness events of packages/db and the API probe, process.startup.failed and the OBS-SEC-014 startup record (the process logger context actor_type and an explicit actor_ref null); synthetic evidence only"
     },
