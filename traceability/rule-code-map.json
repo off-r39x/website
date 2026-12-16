@@ -9478,7 +9478,7 @@
         "apps/api/src/api/webhooks/stripe.ts",
         "packages/providers/stripe/src/index.ts"
       ],
-      "test_case_ids": ["TC-SEC-PAY-005-001", "TC-FOUNDATION-RUNTIME-010"],
+      "test_case_ids": ["TC-SEC-PAY-005-001", "TC-FOUNDATION-RUNTIME-010", "TC-SEC-PAY-005-002"],
       "notes": "implementation mapping only: PR-L1-4a intake boundary only; route not mounted; dispatch, confirmation and the section 32.2 mapping are PR-L1-4b/4c; a RECEIVED duplicate is taken over by one conditional UPDATE of updated_at only when its last update is at least 8 seconds old, otherwise 503 TEMPORARY_UNAVAILABLE without dispatch (SPEC-110 section 32 step 9, PR #158), and a REVIEW_REQUIRED duplicate is 200 without dispatch (SPEC-110 section 32.2); synthetic evidence only"
     },
     {

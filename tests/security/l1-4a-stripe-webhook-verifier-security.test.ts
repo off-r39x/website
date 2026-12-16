@@ -332,3 +332,79 @@ describe("TC-DEV-API-009-001 the raw body, the Stripe-Signature, the secrets and
     for (const value of [body, ...RAW_MARKERS]) expect(handed).not.toContain(value);
   });
 });
+
+describe("TC-SEC-PAY-005-002 step 5 reads the bytes whose signature verified: changing the caller's array after verifySignature changes nothing that readEvent returns (SEC-PAY-005, SEC-PAY-007, SPEC-110 section 32 steps 3-5)", () => {
+  // The intake hands the verifier a Node.js Buffer (Buffer.concat), whose slice() is a view on the same memory, so a
+  // private copy must not rely on slice(). Each case flips one byte of the Event ID in the caller's array, or wipes it.
+  const signedSetup = () => {
+    const rig = createStripeLogRig();
+    const verifier = createStripeWebhookVerifier(SYNTHETIC_API_KEY, BOTH, "test", rig.logger);
+    return { rig, verifier };
+  };
+  const otherId = `${TEST_EVENT_ID.slice(0, -1)}9`;
+  const tamperId = (bytes: Uint8Array) => {
+    const at = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).indexOf(TEST_EVENT_ID);
+    expect(at, "the Event ID is in the body").toBeGreaterThanOrEqual(0);
+    bytes[at + TEST_EVENT_ID.length - 1] = "9".charCodeAt(0);
+  };
+  const cases: ReadonlyArray<readonly [string, () => Uint8Array]> = [
+    ["a Buffer", () => Buffer.from(raw)],
+    [
+      "a Buffer from Buffer.concat, as the intake builds it",
+      () => Buffer.concat([Buffer.from(raw.slice(0, 10)), Buffer.from(raw.slice(10))]),
+    ],
+    [
+      "a Uint8Array view on a larger ArrayBuffer",
+      () => {
+        const encoded = new TextEncoder().encode(raw);
+        const backing = new Uint8Array(encoded.length + 16);
+        backing.set(encoded, 8);
+        return backing.subarray(8, 8 + encoded.length);
+      },
+    ],
+  ];
+
+  it.each(cases)(
+    "TC-SEC-PAY-005-002 %s changed after verifySignature still reads the verified Event ID",
+    (_name, make) => {
+      const { rig, verifier } = signedSetup();
+      const bytes = make();
+      const signed = withLogCorrelation(correlation, () =>
+        verifier.verifySignature(bytes, sign(raw)),
+      );
+      expect(signed?.secretSlot).toBe("current");
+      tamperId(bytes);
+      expect(new TextDecoder().decode(bytes)).toContain(otherId);
+      const event = withLogCorrelation(correlation, () => signed?.readEvent());
+      expect(event?.id).toBe(TEST_EVENT_ID);
+      expect(rig.records.filter((r) => r.event_name === FAIL_CLOSED_EVENT)).toHaveLength(0);
+    },
+  );
+
+  it.each(cases)(
+    "TC-SEC-PAY-005-002 %s wiped after verifySignature is still read as the verified Event, not refused",
+    (_name, make) => {
+      const { rig, verifier } = signedSetup();
+      const bytes = make();
+      const signed = withLogCorrelation(correlation, () =>
+        verifier.verifySignature(bytes, sign(raw)),
+      );
+      expect(signed).not.toBeNull();
+      bytes.fill(0x20);
+      const event = withLogCorrelation(correlation, () => signed?.readEvent());
+      expect(event?.id).toBe(TEST_EVENT_ID);
+      expect(rig.records.filter((r) => r.event_name === FAIL_CLOSED_EVENT)).toHaveLength(0);
+    },
+  );
+
+  it("TC-SEC-PAY-005-002 the bytes changed before verifySignature are what is verified: a changed Event ID is refused", () => {
+    const { rig, verifier } = signedSetup();
+    const bytes = Buffer.from(raw);
+    tamperId(bytes);
+    const signed = withLogCorrelation(correlation, () =>
+      verifier.verifySignature(bytes, sign(raw)),
+    );
+    expect(signed).toBeNull();
+    expect(rig.records.filter((r) => r.event_name === FAIL_CLOSED_EVENT)).toHaveLength(1);
+  });
+});

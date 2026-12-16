@@ -44870,6 +44870,36 @@
       "critical": false
     },
     {
+      "test_case_id": "TC-SEC-PAY-005-002",
+      "level": "Security",
+      "suite": "security",
+      "upstream_rule_ids": [
+        "SEC-PAY-005",
+        "SEC-PAY-007",
+        "SPEC-110-32"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "createStripeWebhookVerifier(apiKey, { current, previous }, \"test\", logger) with real signatures over raw bytes; the caller's bytes are a Buffer, a Buffer from Buffer.concat (as the intake builds it) and a Uint8Array view on a larger ArrayBuffer; no database",
+      "fixture_ids": [],
+      "clock_instant": "2030-01-01T00:00:00Z (Test Clock: only Date is faked; the signature timestamp is the Test Clock instant)",
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "After verifySignature succeeds, changing one byte of the Event ID in the caller's array, or overwriting the whole array, does not change what readEvent returns: it is the verified Event with the original Event ID, for every kind of caller array",
+        "A change made before verifySignature is what is verified: the changed body is refused as an invalid signature"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "No fail-closed record after a change made after verifySignature; exactly one refusal record for a change made before it"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
       "test_case_id": "TC-SEC-PAY-007-001",
       "level": "API",
       "suite": "api",
