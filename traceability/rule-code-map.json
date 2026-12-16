@@ -9137,9 +9137,10 @@
         "TC-API-004-210",
         "TC-API-004-312",
         "TC-TST-SEED-003-029",
-        "TC-TST-SEED-003-031"
+        "TC-TST-SEED-003-031",
+        "TC-INF-PRV-002-002"
       ],
-      "notes": "implementation mapping only: UCR-030-005 sale name (trimmed, 1 to 200 code points, no Cc, well-formed) as a pure predicate; purchase start throws on a Snapshot name that breaks it (500, nothing written); the initial data trims then checks it; the Stripe Adapter name check uses it (G3 DB, synthetic evidence; the DB CHECKs are PR-SL-2, Stripe contract test G9 not executed)"
+      "notes": "implementation mapping only: UCR-030-005 sale name (trimmed, 1 to 200 code points, no Cc, well-formed) as a pure predicate; purchase start throws on a Snapshot name that breaks it (500, nothing written); the initial data trims then checks it; the Stripe Adapter name check uses it (G3 DB, synthetic evidence; the DB CHECKs are PR-SL-2; the Stripe contract smoke TC-INF-PRV-002-002 (G9, manual, 200 code points) is written but not executed in this PR)"
     },
     {
       "rule_id": "BR-SAL-011",
@@ -9164,9 +9165,10 @@
         "TC-RLM-004-296",
         "TC-RLM-004-297",
         "TC-TST-SEED-003-030",
-        "TC-TST-SEED-003-031"
+        "TC-TST-SEED-003-031",
+        "TC-INF-PRV-002-002"
       ],
-      "notes": "implementation mapping only: UCR-030-006 amount limit 0 to 99,999,999 for a unit price, a line total and an Order total, summed as BigInt; purchase start answers 422 DOMAIN_RULE_VIOLATION for a total above it (nothing written, no replay record) and the pre-check skips Stage 3 for it; the initial data caps unit_amount; the Stripe Adapter refuses a larger amount without calling Stripe (G3 DB, G4 API, real Redis, synthetic evidence; the DB CHECKs are PR-SL-2; the conversion boundary of the checkout attempt repository, TC-BR-SAL-011-003, G3 DB on real PG17 through the Stripe Adapter double)"
+      "notes": "implementation mapping only: UCR-030-006 amount limit 0 to 99,999,999 for a unit price, a line total and an Order total, summed as BigInt; purchase start answers 422 DOMAIN_RULE_VIOLATION for a total above it (nothing written, no replay record) and the pre-check skips Stage 3 for it; the initial data caps unit_amount; the Stripe Adapter refuses a larger amount without calling Stripe (G3 DB, G4 API, real Redis, synthetic evidence; the DB CHECKs are PR-SL-2; the conversion boundary of the checkout attempt repository, TC-BR-SAL-011-003, G3 DB on real PG17 through the Stripe Adapter double; the Stripe contract smoke TC-INF-PRV-002-002 (G9, manual, 99,999,999 JPY) is written but not executed in this PR)"
     },
     {
       "rule_id": "DB-TXN-003",

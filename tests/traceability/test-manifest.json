@@ -39827,6 +39827,40 @@
       "critical": false
     },
     {
+      "test_case_id": "TC-INF-PRV-002-002",
+      "level": "Provider Contract Smoke",
+      "suite": "provider-contract",
+      "upstream_rule_ids": [
+        "INF-PRV-002",
+        "TST-PRV-003",
+        "BR-SAL-010",
+        "BR-SAL-011",
+        "SPEC-070-8",
+        "UCR-030-005",
+        "UCR-030-006"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Manual G9 run with PROVIDER_CONTRACT_STRIPE_SECRET_KEY set to a dedicated test-mode key (sk_test_); the test fails, never skips, when it is missing or not a test key; not part of the PR gates G1..G8 and not run in CI; synthetic boundary name of 200 Unicode code points (supplementary-plane characters, 399 UTF-16 code units, one inner space)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "The Stripe Adapter creates a test-mode Session for a JPY line item with the 200-code-point name and unit price 99,999,999 x 1: SUCCEEDED, livemode false, amountTotal 99,999,999, currency JPY",
+        "The assertion receives only kind, errorCode, livemode, amountTotal and currency, so a failure never prints the Session ID or URL; a failed line item retrieve is reported with a fixed message"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [
+        "The line item stored by Stripe keeps the name exactly as sent (compared as a boolean), unit_amount 99,999,999, quantity 1 and amount_total 99,999,999; if Stripe refuses either boundary value it is a conflict with SPEC-070 section 8 that needs a UCR"
+      ],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
       "test_case_id": "TC-DB-ENT-001-002",
       "level": "DB",
       "suite": "db",
