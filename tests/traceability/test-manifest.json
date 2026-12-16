@@ -45438,6 +45438,150 @@
       "expected_observability": [],
       "sensitivity_class": "synthetic",
       "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-REC-011-001",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "OBS-REC-011",
+        "OBS-LOG-002",
+        "TST-OBS-001",
+        "SPEC-160-22.5",
+        "SPEC-160-19.2",
+        "SPEC-160-59-76"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "createLogger and emitStartupFailure with a collecting sink; no I/O; one case uses the development environment; synthetic references only",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "emitStartupFailure writes exactly one process.startup.failed line for API, EMAIL_WORKER and RECONCILIATION_WORKER: ERROR / FAILED, is_retry false, null failure_class, operation_id, operation_execution_id and request_id null, the STARTUP_* error_code, the validated environment, the section 19.2 actor_type and actor_ref null, no control_category, no message, stack or cause",
+        "STARTUP_ERROR_CODES is the nine STARTUP_* values in order and each, and UNEXPECTED_INTERNAL_ERROR, is accepted",
+        "Rejected with Invalid log record and nothing reaches the sink: a malformed error_code, WARN or INFO, REJECTED or SUCCESS, a failure_class other than null, a retry, an operation_id, an operation_execution_id, a request_id, a control_category, and an actor_ref that is absent or a string",
+        "A throwing or rejecting sink and an invalid step environment never throw; the line holds no environment variable value"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "process.startup.failed"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-SEC-014-001",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "OBS-SEC-014",
+        "OBS-SEC-011",
+        "OBS-LOG-002",
+        "SPEC-160-22.2",
+        "SPEC-160-19.2",
+        "SPEC-160-9.1",
+        "SPEC-160-59-76"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "startupSecurityConfigurationLine and emitStartupFailure without a step, with a collecting sink; no I/O; synthetic environment values only",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "startupSecurityConfigurationLine is one JSON line for each process with the section 15 required fields, the section 19.2 actor_type, actor_ref null, security.fail_closed.triggered ERROR / FAILED / SECURITY_FAILURE, security_configuration and STARTUP.SECURITY_CONFIGURATION, and no error_code, operation_execution_id or request_id",
+        "environment is the value only when APP_ENV and EXPECTED_OBSERVABILITY_ENV are both exactly one of the four values and equal; a missing, mismatched, upper-case, padded or unknown value gives null",
+        "No environment variable value reaches the line",
+        "emitStartupFailure without a step gives the sink this one line and swallows a throwing or rejecting sink"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "security.fail_closed.triggered"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-COR-012-002",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "OBS-COR-012",
+        "OBS-SEC-013",
+        "OBS-LOG-002",
+        "TST-OBS-001",
+        "SPEC-160-19.2",
+        "SPEC-160-22.3",
+        "SPEC-160-59-76"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "The database package stubbed (no database), the real createApp, serve a double (no socket), the in-memory rate limit store with FP.RATELIMIT.STORE_UNAVAILABLE, the real logger schema with a collecting sink",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "FP.RATELIMIT.STORE_UNAVAILABLE"
+      ],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "Both readinessFailureRecord results and the Worker READINESS_EXCEPTION record have an explicit actor_ref null and no actor_type",
+        "The three API readiness events (rate limit store, Neon Auth configuration, an exception of the database check) are written with service API, actor_type GUEST and actor_ref null",
+        "health.readiness.failed and the READINESS.SECURITY_CONFIGURATION security.fail_closed.triggered record without actor_ref, or with a string actor_ref, are rejected with Invalid log record and nothing reaches the sink; db.availability.failed and reliability.timeout.occurred without actor_ref are still accepted"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "security.fail_closed.triggered",
+        "health.readiness.failed"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-COR-012-003",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "OBS-COR-012",
+        "OBS-SEC-013",
+        "OBS-LOG-002",
+        "SPEC-160-19.2",
+        "SPEC-160-22.3",
+        "SPEC-160-59-76"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "checkReadiness with a fake pg pool whose connect rejects or whose query throws (no SQL runs, so no real PostgreSQL is needed), observeDatabase with the real logger schema and a collecting sink",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "A refused connection writes one db.availability.failed with actor_ref null and the logger's actor_type",
+        "A throwing readiness query and an unconfirmed Directory mapping write health.readiness.failed and the READINESS security record, each with actor_ref null and the logger's actor_type; no exception message reaches the output"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "db.availability.failed",
+        "health.readiness.failed",
+        "security.fail_closed.triggered"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
     }
   ]
 }
