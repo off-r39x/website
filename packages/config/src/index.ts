@@ -432,6 +432,45 @@ export function asSecurityConfiguration<T>(build: () => T): T {
     throw new SecurityConfigurationError();
   }
 }
+/** The steps after configuration validation that can fail at startup (SPEC-160 §22.5 OBS-REC-011). */
+export const STARTUP_ERROR_CODES = Object.freeze([
+  "STARTUP_TOKEN_VERIFIER",
+  "STARTUP_RATE_LIMIT_STORE_ADAPTER",
+  "STARTUP_RATE_LIMITER",
+  "STARTUP_HTTP_APP",
+  "STARTUP_READINESS_PROBE",
+  "STARTUP_HTTP_LISTEN",
+  "STARTUP_PROVIDER_ADAPTER",
+  "STARTUP_WORKER_JOBS",
+  "STARTUP_WORKER_HOST",
+] as const);
+export type StartupErrorCode = (typeof STARTUP_ERROR_CODES)[number] | "UNEXPECTED_INTERNAL_ERROR";
+/**
+ * A startup failure after the configuration was validated. It carries only the validated environment and the failed
+ * step: no message, cause or input value, so nothing about the original exception leaves the process through it.
+ */
+export class StartupFailure extends Error {
+  readonly environment: ServerConfig["environment"];
+  readonly errorCode: StartupErrorCode;
+  constructor(environment: ServerConfig["environment"], errorCode: StartupErrorCode) {
+    super();
+    this.environment = environment;
+    this.errorCode = errorCode;
+  }
+}
+/** Runs one startup step. A configuration failure or an already classified step passes through unchanged. */
+export function startupStep<T>(
+  environment: ServerConfig["environment"],
+  errorCode: StartupErrorCode,
+  build: () => T,
+): T {
+  try {
+    return build();
+  } catch (error) {
+    if (error instanceof SecurityConfigurationError || error instanceof StartupFailure) throw error;
+    throw new StartupFailure(environment, errorCode);
+  }
+}
 /** Syntactic startup validation only. DB/provider identity must be checked before readiness. */
 export function parseServerConfig<S extends Service>(
   service: S,
