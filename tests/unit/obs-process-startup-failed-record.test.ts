@@ -127,7 +127,7 @@ describe("TC-OBS-REC-011-001 process.startup.failed record (OBS-REC-011, section
 
   it("TC-OBS-REC-011-001 (b) STARTUP_ERROR_CODES is the nine values in order and each is accepted, UNEXPECTED_INTERNAL_ERROR included", () => {
     expect(STARTUP_ERROR_CODES, "exported by @off-r39x/config").toEqual(EXPECTED_CODES);
-    for (const code of [...EXPECTED_CODES, "UNEXPECTED_INTERNAL_ERROR"]) {
+    for (const code of [...EXPECTED_CODES, "UNEXPECTED_INTERNAL_ERROR"] as const) {
       if (code !== "UNEXPECTED_INTERNAL_ERROR") expect(code).toMatch(/^STARTUP_[A-Z0-9_]+$/);
       const lines: string[] = [];
       emitStartupFailure("API", { environment: "test", errorCode: code }, {}, (line) => {
@@ -201,7 +201,7 @@ describe("TC-OBS-REC-011-001 process.startup.failed record (OBS-REC-011, section
       { environment: "test", errorCode: "STARTUP_WORKER_HOST" },
       {
         APP_ENV: SECRET_LIKE,
-        DATABASE_URL: `postgresql://synthetic:${SECRET_LIKE}@db.example.test/x`,
+        SYNTHETIC_SETTING: `synthetic-${SECRET_LIKE}-setting`,
       },
       (line) => {
         lines.push(line);
@@ -209,6 +209,6 @@ describe("TC-OBS-REC-011-001 process.startup.failed record (OBS-REC-011, section
     );
     expect(lines).toHaveLength(1);
     expect(lines[0]).not.toContain(SECRET_LIKE);
-    expect(lines[0]).not.toContain("db.example.test");
+    expect(lines[0]).not.toContain("-setting");
   });
 });

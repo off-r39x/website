@@ -95,11 +95,11 @@ describe("TC-OBS-SEC-014-001 startup Security Configuration line (OBS-SEC-014, O
     const { text } = line("API", {
       APP_ENV: SECRET_LIKE,
       EXPECTED_OBSERVABILITY_ENV: "test",
-      DATABASE_URL: `postgresql://synthetic:${SECRET_LIKE}@db.example.test/x`,
+      SYNTHETIC_SETTING: `synthetic-${SECRET_LIKE}-setting`,
       STRIPE_SECRET_KEY: `synthetic-${SECRET_LIKE}`,
     });
     expect(text).not.toContain(SECRET_LIKE);
-    expect(text).not.toContain("db.example.test");
+    expect(text).not.toContain("-setting");
     expect(text).not.toContain("synthetic-");
   });
 

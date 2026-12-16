@@ -21,7 +21,7 @@ import * as config from "@off-r39x/config";
 import { createPrincipalRepository } from "@off-r39x/db";
 import { createRedisRateLimitStore } from "@off-r39x/rate-limit-redis";
 import { createRateLimiter } from "@off-r39x/security";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, type Mock, vi } from "vitest";
 import { serve } from "../../apps/api/node_modules/@hono/node-server";
 import { createApp } from "../../apps/api/src/api/app.ts";
 import { startReadinessProbe } from "../../apps/api/src/api/readiness-probe.ts";
@@ -403,7 +403,7 @@ describe.each([
   });
 
   it("startWorkerHost that throws is STARTUP_WORKER_HOST", () => {
-    worker.host.mockImplementationOnce(throwing);
+    (worker.host as unknown as Mock).mockImplementationOnce(throwing);
     const { failure } = attempt(() => worker.boot(workerEnv(worker.service)));
     expectStartupFailure(failure, "STARTUP_WORKER_HOST");
     expectNothingRecorded();

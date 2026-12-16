@@ -70,7 +70,15 @@ function run(service: Service, overrides: Record<string, string | undefined>): P
   const entry = ENTRIES[service];
   const env: Record<string, string | undefined> = { ...process.env };
   for (const key of Object.keys(env))
-    if (key.startsWith("TEST_") || key.startsWith("VITEST") || key === "NODE_OPTIONS")
+    if (
+      key.startsWith("TEST_") ||
+      key.startsWith("VITEST") ||
+      key === "NODE_OPTIONS" ||
+      // The Stripe SDK writes a <claude-code-hint /> line to stderr when it sees these variables (Claude Code's
+      // own environment). That is the SDK's output, not the process's, and must not reach the stderr assertions.
+      key === "CLAUDECODE" ||
+      key === "CLAUDE_CODE_CHILD_SESSION"
+    )
       delete env[key];
   for (const [key, value] of Object.entries(entry.env(overrides))) env[key] = value;
   for (const key of Object.keys(env)) if (env[key] === undefined) delete env[key];
