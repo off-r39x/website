@@ -227,14 +227,20 @@ describe("TC-PAY-CHK-003-309 a Session ID that another Order commits while bind 
       const pending = app.post(order.orderRef, { "Idempotency-Key": KEY });
       await arrived;
       const rows = await recordRowsOf(admin, who.id);
+      let observed = false;
       for (let i = 0; i < 200; i++) {
         const waiting = await admin.query(
           `SELECT count(*)::int AS n FROM pg_stat_activity
             WHERE usename = 'app_api_runtime' AND datname = current_database() AND wait_event_type = 'Lock'`,
         );
-        if (waiting.rows[0].n >= 1) break;
+        if (waiting.rows[0].n >= 1) {
+          observed = true;
+          break;
+        }
         await new Promise((resolve) => setTimeout(resolve, 25));
       }
+      // bind's INSERT must be seen waiting on the unique index before the other transaction commits (F-10).
+      expect(observed).toBe(true);
       await holder.query("COMMIT");
       const res = await pending;
       expect(res.status).toBe(500);

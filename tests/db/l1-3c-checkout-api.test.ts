@@ -1231,9 +1231,13 @@ describe("TC-PAY-CHK-009-301 the Attempt changed between the Provider's answer a
   });
 
   it("TC-PAY-CHK-009-301 (b) a continuation made it UNKNOWN, Stripe was unknown too: the Attempt stays UNKNOWN, 424, the same key does not call the Provider", async () => {
-    const { order, app } = await held("UNKNOWN_5XX", "continued");
+    const { order, app, snapshot } = await held("UNKNOWN_5XX", "continued");
     const state = await checkoutState(admin, order);
     expect(state.attempts.map((attempt) => attempt.result)).toEqual(["UNKNOWN"]);
+    // The recording was allowed (recorded, not refused): the error code is the one of the Provider's unknown result now (F-12).
+    const code = first(state.attempts).errorCode;
+    expect(code).not.toBeNull();
+    expect(code).not.toBe(first(snapshot.attempts).errorCode);
     expect(state.order.state).toBe("PREPARED");
     expect(state.bindings).toEqual([]);
     const created = app.double.requests.length;
