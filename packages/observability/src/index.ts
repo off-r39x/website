@@ -49,6 +49,7 @@ export const EVENT_NAMES = [
   "provision.initial_data_seed.completed",
   "health.readiness.failed",
   "worker.host.failed",
+  "process.startup.failed",
 ] as const;
 
 // SPEC-160 §22.1 OBS-REC-005 / OBS-REC-006: the action of consistency_review.lifecycle.changed and the
@@ -183,6 +184,16 @@ export type ReadinessFailureItem =
 const READINESS_EVENT = "health.readiness.failed";
 const WORKER_HOST_EVENT = "worker.host.failed";
 const readinessCode = /^READINESS_[A-Z0-9_]+$/;
+const STARTUP_EVENT = "process.startup.failed";
+const startupCode = /^STARTUP_[A-Z0-9_]+$/;
+
+/** SPEC-160 §19.2 (OBS-COR-012): the actor_type of each process's own events (actor_ref is always null). */
+export const PROCESS_ACTOR_TYPES = Object.freeze({
+  API: "GUEST",
+  EMAIL_WORKER: "SYSTEM_WORKER",
+  RECONCILIATION_WORKER: "SCHEDULED_RECONCILIATION",
+} as const);
+export type ProcessService = keyof typeof PROCESS_ACTOR_TYPES;
 
 /** The record of one failed readiness item. Emitters use this only: level, result, control and key are decided here. */
 export function readinessFailureRecord(item: ReadinessFailureItem): LogEvent {
@@ -196,6 +207,7 @@ export function readinessFailureRecord(item: ReadinessFailureItem): LogEvent {
       control_category: item.control,
       operation_id: "READINESS.SECURITY_CONFIGURATION",
       error_code: item.errorCode,
+      actor_ref: null,
     };
   return {
     event_name: READINESS_EVENT,
@@ -204,6 +216,7 @@ export function readinessFailureRecord(item: ReadinessFailureItem): LogEvent {
     is_retry: false,
     failure_class: null,
     error_code: item.errorCode,
+    actor_ref: null,
   };
 }
 
@@ -248,10 +261,7 @@ export function workerHostFailureRecord(failure: WorkerHostFailure): LogEvent {
         actor_ref: null,
       };
     case "READINESS_EXCEPTION":
-      return {
-        ...readinessFailureRecord({ event: "other", errorCode: "UNEXPECTED_INTERNAL_ERROR" }),
-        actor_ref: null,
-      };
+      return readinessFailureRecord({ event: "other", errorCode: "UNEXPECTED_INTERNAL_ERROR" });
   }
 }
 
@@ -265,6 +275,79 @@ export const STARTUP_SECURITY_CONFIGURATION_RECORD = Object.freeze({
   control_category: "security_configuration",
   operation_id: "STARTUP.SECURITY_CONFIGURATION",
 } as const);
+
+export type StartupFailureCode = `STARTUP_${string}` | "UNEXPECTED_INTERNAL_ERROR";
+/** SPEC-160 §22.5 OBS-REC-011: a startup step failed after the configuration was validated. */
+export function processStartupFailedRecord(errorCode: StartupFailureCode): LogEvent {
+  return {
+    event_name: STARTUP_EVENT,
+    level: "ERROR",
+    result: "FAILED",
+    is_retry: false,
+    failure_class: null,
+    operation_id: null,
+    operation_execution_id: null,
+    request_id: null,
+    error_code: errorCode,
+    actor_ref: null,
+  };
+}
+
+const ENVIRONMENTS = ["production", "staging", "development", "test"] as const;
+/**
+ * SPEC-160 §22.2 OBS-SEC-014: the one-line record of a configuration failure. It does not go through the logger
+ * (environment is null unless APP_ENV and EXPECTED_OBSERVABILITY_ENV are the same valid value) and reads nothing else.
+ */
+export function startupSecurityConfigurationLine(
+  service: ProcessService,
+  env: Readonly<Record<string, string | undefined>>,
+): string {
+  const appEnv = env.APP_ENV;
+  const environment =
+    appEnv !== undefined &&
+    appEnv === env.EXPECTED_OBSERVABILITY_ENV &&
+    (ENVIRONMENTS as readonly string[]).includes(appEnv)
+      ? appEnv
+      : null;
+  return JSON.stringify({
+    timestamp: new Date().toISOString(),
+    schema_version: 1,
+    service,
+    environment,
+    actor_type: PROCESS_ACTOR_TYPES[service],
+    actor_ref: null,
+    ...STARTUP_SECURITY_CONFIGURATION_RECORD,
+  });
+}
+
+/** Records a startup failure of one process. Never throws: a log failure does not change the exit code. */
+export function emitStartupFailure(
+  service: ProcessService,
+  step:
+    | {
+        readonly environment: LoggerContext["environment"];
+        readonly errorCode: StartupFailureCode;
+      }
+    | undefined,
+  env: Readonly<Record<string, string | undefined>>,
+  sink: LogSink = (line) => {
+    process.stdout.write(`${line}\n`);
+  },
+): void {
+  try {
+    if (step) {
+      const actor_type = PROCESS_ACTOR_TYPES[service];
+      createLogger({ service, environment: step.environment, actor_type }, sink).log(
+        processStartupFailedRecord(step.errorCode),
+      );
+      return;
+    }
+    const result = sink(startupSecurityConfigurationLine(service, env));
+    if (result) void Promise.resolve(result).catch(() => {});
+  } catch {
+    /* Logging is not business authority. */
+  }
+}
 const canonicalUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const safe = z.string().regex(/^[A-Za-z0-9_./:-]{1,128}$/);
 const optionalSafe = safe.nullable().optional();
@@ -445,6 +528,8 @@ export function createLogger(
         )
           throw new Error("Invalid log record");
         // OBS-SEC-011 3 / OBS-SEC-013 2, 4: the key fixes the control (and, for readiness, the item's error_code).
+        if (value.operation_id === "READINESS.SECURITY_CONFIGURATION" && value.actor_ref !== null)
+          throw new Error("Invalid log record");
         if (
           value.operation_id === "STARTUP.SECURITY_CONFIGURATION" &&
           value.control_category !== "security_configuration"
@@ -466,6 +551,7 @@ export function createLogger(
           value.operation_execution_id ||
           value.level !== "ERROR" ||
           value.result !== "FAILED" ||
+          value.actor_ref !== null ||
           !(
             value.error_code === "UNEXPECTED_INTERNAL_ERROR" ||
             readinessCode.test(value.error_code ?? "")
@@ -488,6 +574,24 @@ export function createLogger(
               !NON_HTTP_OPERATION_KEYS.has(value.operation_id) ||
               !value.operation_execution_id
             : value.operation_id || value.operation_execution_id)
+        )
+          throw new Error("Invalid log record");
+      }
+      if (value.event_name === STARTUP_EVENT) {
+        // OBS-REC-011 1, 2: ERROR / FAILED, no operation or request, a STARTUP_* step (or the unexpected code), actor_ref null.
+        if (
+          value.level !== "ERROR" ||
+          value.result !== "FAILED" ||
+          value.is_retry !== false ||
+          value.failure_class !== null ||
+          value.operation_id ||
+          value.operation_execution_id ||
+          value.request_id ||
+          value.actor_ref !== null ||
+          !(
+            value.error_code === "UNEXPECTED_INTERNAL_ERROR" ||
+            startupCode.test(value.error_code ?? "")
+          )
         )
           throw new Error("Invalid log record");
       }
