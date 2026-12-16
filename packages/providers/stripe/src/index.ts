@@ -231,8 +231,9 @@ export function createStripeWebhookVerifier(
         return reject("ERROR", null, "UNEXPECTED_INTERNAL_ERROR");
       if (typeof signature !== "string") return invalidSignature();
       // A private copy: the bytes that step 5 reads are the bytes whose signature verified, whatever the caller does
-      // with its own array afterwards.
-      const signed = rawBody.slice();
+      // with its own array afterwards. Not slice(): on a Node.js Buffer (the intake passes Buffer.concat) it is a
+      // view on the same memory. Uint8Array.from always allocates a new buffer.
+      const signed = Uint8Array.from(rawBody);
       const verifier = sdk.webhooks.signature;
       // Defensive: section 22.2 gives no record value for an SDK without a signature helper, so none is written.
       if (!verifier) return null;
