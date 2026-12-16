@@ -3850,14 +3850,19 @@
       "rule_id": "OBS-LOG-002",
       "code_paths": [
         "packages/observability/src/index.ts",
-        "packages/providers/stripe/src/index.ts"
+        "packages/providers/stripe/src/index.ts",
+        "packages/config/src/index.ts"
       ],
       "test_case_ids": [
         "TC-COMMON-005",
         "TC-COMMON-010",
         "TC-OBS-PAY-010-001",
         "TC-OBS-SEC-013-001",
-        "TC-OBS-REC-010-002"
+        "TC-OBS-REC-010-002",
+        "TC-OBS-REC-011-001",
+        "TC-OBS-REC-011-002",
+        "TC-OBS-REC-011-004",
+        "TC-OBS-SEC-014-001"
       ],
       "notes": "No automatic request/provider/SQL serialization"
     },
@@ -9009,7 +9014,10 @@
         "TC-OBS-SEC-013-001",
         "TC-OBS-SEC-013-003",
         "TC-OBS-SEC-010-010",
-        "TC-OBS-SEC-010-007"
+        "TC-OBS-SEC-010-007",
+        "TC-OBS-REC-011-002",
+        "TC-OBS-REC-011-004",
+        "TC-OBS-SEC-014-002"
       ],
       "notes": "implementation mapping only: SPEC-160 v2.8.0 (UCR-160-001 / UCR-160-004) PR-B: startup, readiness (OBS-SEC-013), worker host (OBS-REC-010), /auth/* refusals and the required control_category / operation_id; Stripe is PR-C, the metric is a later PR (log only); synthetic evidence only"
     },
@@ -9056,7 +9064,8 @@
         "TC-OBS-SEC-013-001",
         "TC-OBS-SEC-010-010",
         "TC-OBS-REC-010-002",
-        "TC-OBS-SEC-010-007"
+        "TC-OBS-SEC-010-007",
+        "TC-OBS-REC-011-001"
       ],
       "notes": "implementation mapping only: SPEC-160 v2.8.0 (UCR-160-001 / UCR-160-004) PR-B: startup, readiness (OBS-SEC-013), worker host (OBS-REC-010), /auth/* refusals and the required control_category / operation_id; Stripe is PR-C, the metric is a later PR (log only); synthetic evidence only"
     },
@@ -9425,7 +9434,9 @@
         "TC-OBS-SEC-013-003",
         "TC-DB-AUDIT-001",
         "TC-OBS-REC-010-002",
-        "TC-OBS-REC-010-003"
+        "TC-OBS-REC-010-003",
+        "TC-OBS-COR-012-002",
+        "TC-OBS-COR-012-003"
       ],
       "notes": "implementation mapping only: SPEC-160 v2.11.0 (UCR-160-004 / UCR-160-006) PR-B1 / PR-B2: readiness classification in packages/db and the API probe (PR-B1) and the Worker host readiness exception as health.readiness.failed UNEXPECTED_INTERNAL_ERROR (PR-B2); the section 19.2 actor_ref of the PR-B1 readiness events is PR-B3; the metric is a later PR (log only); synthetic evidence only"
     },
@@ -9459,10 +9470,47 @@
       "code_paths": [
         "packages/observability/src/index.ts",
         "apps/email-worker/src/main.ts",
+        "apps/reconciliation-worker/src/main.ts",
+        "packages/db/src/readiness.ts",
+        "apps/api/src/bootstrap/index.ts",
+        "apps/api/src/bootstrap/server.ts"
+      ],
+      "test_case_ids": [
+        "TC-OBS-REC-010-002",
+        "TC-OBS-COR-012-001",
+        "TC-OBS-COR-012-002",
+        "TC-OBS-COR-012-003"
+      ],
+      "notes": "implementation mapping only: SPEC-160 v2.12.0 (UCR-160-006) PR-B2 / PR-B3: the section 19.2 actor on the Worker host records, the readiness events of packages/db and the API probe, process.startup.failed and the OBS-SEC-014 startup record (the process logger context actor_type and an explicit actor_ref null); synthetic evidence only"
+    },
+    {
+      "rule_id": "OBS-REC-011",
+      "code_paths": [
+        "packages/config/src/index.ts",
+        "packages/observability/src/index.ts",
+        "apps/api/src/bootstrap/index.ts",
+        "apps/api/src/bootstrap/server.ts",
+        "apps/email-worker/src/main.ts",
         "apps/reconciliation-worker/src/main.ts"
       ],
-      "test_case_ids": ["TC-OBS-REC-010-002", "TC-OBS-COR-012-001"],
-      "notes": "implementation mapping only: SPEC-160 v2.11.0 (UCR-160-006) PR-B2: the section 19.2 actor on the Worker host records only (SYSTEM_WORKER / SCHEDULED_RECONCILIATION from the Worker logger context, an explicit actor_ref null on the record); the readiness events of packages/db and the API probe, the API process-level events, process.startup.failed and OBS-SEC-014 are PR-B3; synthetic evidence only"
+      "test_case_ids": [
+        "TC-OBS-REC-011-001",
+        "TC-OBS-REC-011-002",
+        "TC-OBS-REC-011-003",
+        "TC-OBS-REC-011-004"
+      ],
+      "notes": "implementation mapping only: SPEC-160 v2.12.0 (UCR-160-006) PR-B3: process.startup.failed for API / Worker startup failures after Security Configuration validation, including the API HTTP listen; synthetic evidence only"
+    },
+    {
+      "rule_id": "OBS-SEC-014",
+      "code_paths": [
+        "packages/observability/src/index.ts",
+        "apps/api/src/bootstrap/server.ts",
+        "apps/email-worker/src/main.ts",
+        "apps/reconciliation-worker/src/main.ts"
+      ],
+      "test_case_ids": ["TC-OBS-SEC-014-001", "TC-OBS-SEC-014-002"],
+      "notes": "implementation mapping only: SPEC-160 v2.12.0 (UCR-160-006) PR-B3: the one-line security.fail_closed.triggered (STARTUP.SECURITY_CONFIGURATION) of every process when the configuration is invalid, with the section 19.2 actor; synthetic evidence only"
     },
     {
       "rule_id": "API-ORD-002",
