@@ -426,6 +426,12 @@ export function createCheckoutActivationService(
         return STRIPE_TEMPORARY;
       case "unresolved":
         // Steps 4: an unknown result is never replaced and the Provider is not called (REL-PAY-013, REL-PAY-004).
+        // A SUCCEEDED Attempt on a PREPARED Order without a Binding is a defect, not an unknown result (SPEC-110 section 29
+        // branch 6): 500, nothing sent and nothing changed.
+        if (prepared.creationResult === "SUCCEEDED") {
+          consistencyFailure(prepared.attemptRef, undefined, "ATTEMPT_SUCCEEDED_WITHOUT_BINDING");
+          return INTERNAL;
+        }
         if (prepared.converted) unknownOpened(prepared.attemptRef, undefined);
         return STRIPE_TEMPORARY;
       case "not_activatable":
