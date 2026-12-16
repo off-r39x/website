@@ -202,6 +202,7 @@ const PREPARE_QUERY_NAME = "checkout_attempts.prepare";
 const BIND_QUERY_NAME = "checkout_attempts.bind_and_await_payment";
 const RECORD_QUERY_NAME = "checkout_attempts.record_result";
 const SAVEPOINT = "checkout_attempt_prepare";
+const BIND_SAVEPOINT = "checkout_attempt_bind";
 const RESULT_TYPE = "ORDER";
 const CHECKOUT_OPERATION = "API-CHK-001";
 const KEY_PREFIX = "r39x-checkout-";
@@ -892,23 +893,39 @@ export function createCheckoutAttemptRepository(pool: Pool, deps?: CheckoutAttem
 
     // 10-12. The Binding, the Attempt and the Order change together. A conflict on the same Order cannot happen: the Order
     // lock and the reads above rule it out. A Session ID already bound to another Order is the last defence of
-    // uq_payment_bindings_stripe_checkout_session_id: its 23505 is thrown, never retried (REL-DB-002).
-    const binding = (
-      await run<{ deadline: string }>(
-        `INSERT INTO app.payment_bindings (order_id, checkout_attempt_id, stripe_checkout_session_id,
-                                           checkout_session_created_at, amount_total, currency)
-         VALUES ($1::bigint, $2::bigint, $3, to_timestamp($4::double precision), $5::bigint, $6)
-         RETURNING ${DEADLINE_ISO.replace("%s", "payment_deadline_at")} AS deadline`,
-        [
-          order.id,
-          attempt.id,
-          session.sessionId,
-          session.createdAt,
-          order.total_amount,
-          order.currency,
-        ],
-      )
-    )[0];
+    // uq_payment_bindings_stripe_checkout_session_id: a Session ID that another Order took after the read above (a race) is
+    // answered as `SESSION_MISMATCH` with nothing written and the Attempt unchanged (`attemptMarkedUnknown: false`; SPEC-110
+    // section 29 branch 5), never retried (REL-DB-002). Any other error is thrown.
+    await client.query(`SAVEPOINT ${BIND_SAVEPOINT}`);
+    let binding: { deadline: string } | undefined;
+    try {
+      binding = (
+        await run<{ deadline: string }>(
+          `INSERT INTO app.payment_bindings (order_id, checkout_attempt_id, stripe_checkout_session_id,
+                                             checkout_session_created_at, amount_total, currency)
+           VALUES ($1::bigint, $2::bigint, $3, to_timestamp($4::double precision), $5::bigint, $6)
+           RETURNING ${DEADLINE_ISO.replace("%s", "payment_deadline_at")} AS deadline`,
+          [
+            order.id,
+            attempt.id,
+            session.sessionId,
+            session.createdAt,
+            order.total_amount,
+            order.currency,
+          ],
+        )
+      )[0];
+    } catch (error) {
+      const failure = error as { code?: unknown; constraint?: unknown };
+      if (
+        failure.code === "23505" &&
+        failure.constraint === "uq_payment_bindings_stripe_checkout_session_id"
+      ) {
+        await client.query(`ROLLBACK TO SAVEPOINT ${BIND_SAVEPOINT}`);
+        return notBound("SESSION_MISMATCH", false);
+      }
+      throw error;
+    }
     if (binding === undefined) throw new Error("Payment Binding INSERT returned no row");
     const completed = await run(
       `UPDATE app.checkout_attempts
