@@ -20,6 +20,10 @@ import {
   type OrderCancelRouteDependencies,
 } from "./routes/self-order-cancel.ts";
 import {
+  type CheckoutRouteDependencies,
+  createCheckoutRoutes,
+} from "./routes/self-order-checkout.ts";
+import {
   createCartPurchaseRoutes,
   createEntryPurchaseRoutes,
   createOwnerOrderRoutes,
@@ -43,7 +47,8 @@ export function mountRpcRoutes(
     PublicRouteDependencies &
     SelfOrdersRouteDependencies &
     OwnerOrderRouteDependencies &
-    OrderCancelRouteDependencies,
+    OrderCancelRouteDependencies &
+    CheckoutRouteDependencies,
 ): void {
   app.route("/", createPublicRoutes(dependencies));
   app.route("/", createSelfProfileRoutes(dependencies));
@@ -54,6 +59,10 @@ export function mountRpcRoutes(
   if (dependencies.app.purchaseStart) {
     app.route("/", createEntryPurchaseRoutes(dependencies));
     app.route("/", createCartPurchaseRoutes(dependencies));
+    // API-CHK-001 continues the Order of a purchase start, so it is mounted with it (plan Q4 = A): the bootstrap always passes
+    // `checkoutContinuation` beside the purchase start. A start without it (the earlier tests') has no such path (404).
+    if (dependencies.app.purchaseStart.checkoutContinuation)
+      app.route("/", createCheckoutRoutes(dependencies));
   }
   // API-ORD-002 exists only with an order cancellation dependency (the registry has it under the same condition).
   if (dependencies.app.orderCancellation) app.route("/", createOrderCancelRoutes(dependencies));
