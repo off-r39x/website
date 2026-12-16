@@ -4,12 +4,14 @@ import {
   asSecurityConfiguration,
   getBuildMigrationSetHash,
   parseServerConfig,
-  SecurityConfigurationError,
+  type ServerConfig,
+  StartupFailure,
+  startupStep,
 } from "@off-r39x/config";
 import { checkReadiness, createDatabase } from "@off-r39x/db";
 import {
   createLogger,
-  STARTUP_SECURITY_CONFIGURATION_RECORD,
+  emitStartupFailure,
   type WorkerHostFailure,
   workerHostFailureRecord,
 } from "@off-r39x/observability";
@@ -17,10 +19,17 @@ import { createResendLookup } from "@off-r39x/provider-resend";
 import { createStripeLookup } from "@off-r39x/provider-stripe";
 import { systemClock } from "@off-r39x/reliability";
 import { createAdvisoryLock } from "./bootstrap/advisory-lock.ts";
-import { startWorkerHost } from "./bootstrap/host.ts";
+import { startWorkerHost, type WorkerHostDependencies } from "./bootstrap/host.ts";
 
 export function bootstrapReconciliationWorker(env: Readonly<Record<string, string | undefined>>) {
   const config = parseServerConfig("reconciliation-worker", env);
+  // OBS-REC-011: after the configuration is validated, any other throw is a startup failure.
+  return startupStep(config.environment, "UNEXPECTED_INTERNAL_ERROR", () =>
+    assembleReconciliationWorker(config),
+  );
+}
+
+function assembleReconciliationWorker(config: ServerConfig) {
   const migrationSetHash = getBuildMigrationSetHash();
   if (config.service !== "reconciliation-worker") throw new Error("Worker configuration mismatch");
   // Translate validated verify-full URL syntax into DB factory's explicit TLS contract.
@@ -48,13 +57,15 @@ export function bootstrapReconciliationWorker(env: Readonly<Record<string, strin
       /* Logging is not Worker authority. */
     }
   };
-  const providers = {
+  const providers = startupStep(config.environment, "STARTUP_PROVIDER_ADAPTER", () => ({
     email: createResendLookup(config.resend.apiKey, fetch, logger),
     payment: createStripeLookup(config.stripe.secretKey, logger),
-  };
+  }));
   const locks = createAdvisoryLock(database.pool);
-  const worker = createWorker(systemClock, [], (job) => emit({ kind: "JOB_FAILED", ...job }));
-  const host = startWorkerHost({
+  const worker = startupStep(config.environment, "STARTUP_WORKER_JOBS", () =>
+    createWorker(systemClock, [], (job) => emit({ kind: "JOB_FAILED", ...job })),
+  );
+  const hostDependencies: WorkerHostDependencies = {
     worker,
     port: config.http.port,
     checkReadiness: async () =>
@@ -72,7 +83,10 @@ export function bootstrapReconciliationWorker(env: Readonly<Record<string, strin
       ).ready,
     close: database.close,
     report: emit,
-  });
+  };
+  const host = startupStep(config.environment, "STARTUP_WORKER_HOST", () =>
+    startWorkerHost(hostDependencies),
+  );
   // Empty registry has no invented operation keys, side effects or success metrics.
   return { ...host, providers, worker, locks };
 }
@@ -87,19 +101,11 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     process.once("SIGTERM", stop);
     process.once("SIGINT", stop);
   } catch (error) {
-    const environment = process.env.APP_ENV;
-    if (
-      error instanceof SecurityConfigurationError &&
-      (environment === "production" ||
-        environment === "staging" ||
-        environment === "development" ||
-        environment === "test")
-    )
-      createLogger({
-        service: "RECONCILIATION_WORKER",
-        environment,
-        actor_type: "SCHEDULED_RECONCILIATION",
-      }).log(STARTUP_SECURITY_CONFIGURATION_RECORD);
+    emitStartupFailure(
+      "RECONCILIATION_WORKER",
+      error instanceof StartupFailure ? error : undefined,
+      process.env,
+    );
     process.exitCode = 1;
   }
 }
