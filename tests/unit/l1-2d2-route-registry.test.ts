@@ -31,14 +31,16 @@ const purchaseOperations = (registry: readonly { operationId: string | null }[])
     .map((route) => route.operationId)
     .filter((id): id is string => typeof id === "string" && id.startsWith("API-PUR-"))
     .sort();
+// PR-L1-3c C1 (Q4 = A): API-CHK-001 is added together with the Entry route (see l1-2d-route-registry.test.ts), so the counts below carry it.
+const CHECKOUT_PATH = "/api/v1/self/orders/:order_ref/checkout";
 const both = () => releaseRouteRegistry({ entryPurchase: true, cartPurchase: true });
 
 describe("TC-API-004-304 releaseRouteRegistry with the Cart (plan D-6)", () => {
   it("TC-API-004-304 with the Entry and the Cart purchase the registry is ROUTES plus the Entry route and exactly one Cart route: POST /api/v1/self/purchases/cart, purchase_checkout, resource references offering_ref and goods_ref", () => {
     const registry = both();
-    expect(registry).toHaveLength(ROUTES.length + 2);
+    expect(registry).toHaveLength(ROUTES.length + 3);
     const added = registry.filter((route) => !ROUTES.includes(route));
-    expect(added.map((route) => route.path).sort()).toEqual([CART_PATH, ENTRY_PATH]);
+    expect(added.map((route) => route.path).sort()).toEqual([CART_PATH, CHECKOUT_PATH, ENTRY_PATH]);
     expect(added.find((route) => route.path === CART_PATH)).toEqual(CART_ROUTE);
     for (const route of ROUTES) expect(registry).toContain(route);
     expect(Object.isFrozen(registry)).toBe(true);
@@ -46,7 +48,7 @@ describe("TC-API-004-304 releaseRouteRegistry with the Cart (plan D-6)", () => {
 
   it("TC-API-004-304 the Cart is added by its own option: { entryPurchase: true } alone is as before (no Cart), { entryPurchase: false } is the base ROUTES itself, and an omitted cartPurchase means false", () => {
     const entryOnly = releaseRouteRegistry({ entryPurchase: true });
-    expect(entryOnly).toHaveLength(ROUTES.length + 1);
+    expect(entryOnly).toHaveLength(ROUTES.length + 2);
     expect(entryOnly.some((route) => route.path === CART_PATH)).toBe(false);
     expect(releaseRouteRegistry({ entryPurchase: true, cartPurchase: false })).toEqual(entryOnly);
     expect(releaseRouteRegistry({ entryPurchase: false })).toBe(ROUTES);
@@ -75,8 +77,9 @@ describe("TC-API-004-304 releaseRouteRegistry with the Cart (plan D-6)", () => {
       "API-PUR-ENTRY-001",
     ]);
     const ids = both().map((route) => route.operationId);
-    for (const forbidden of ["API-PUR-GDS-001", "API-PUR-KRK-001", "API-CHK-001", "API-ORD-002"])
+    for (const forbidden of ["API-PUR-GDS-001", "API-PUR-KRK-001", "API-ORD-002"])
       expect(ids, forbidden).not.toContain(forbidden);
+    expect(ids.filter((id) => id === "API-CHK-001")).toHaveLength(1);
     expect(
       both().some(
         (route) =>
@@ -171,9 +174,12 @@ describe("TC-API-004-304 the catalog of releases with the order cancel (PR-L1-2e
       expect(ids.filter((id) => id === "API-ORD-002")).toHaveLength(options.orderCancel ? 1 : 0);
       expect(ids.includes("API-PUR-ENTRY-001")).toBe(options.entryPurchase);
       expect(ids.includes("API-PUR-CART-001")).toBe(options.cartPurchase);
-      const added = [options.entryPurchase, options.cartPurchase, options.orderCancel].filter(
-        Boolean,
-      ).length;
+      // The Entry route brings API-CHK-001 with it (PR-L1-3c, plan Q4 = A).
+      expect(ids.filter((id) => id === "API-CHK-001")).toHaveLength(options.entryPurchase ? 1 : 0);
+      const added =
+        (options.entryPurchase ? 2 : 0) +
+        (options.cartPurchase ? 1 : 0) +
+        (options.orderCancel ? 1 : 0);
       expect(registry).toHaveLength(ROUTES.length + added);
       for (const route of ROUTES) expect(registry).toContain(route);
       expect(Object.isFrozen(registry)).toBe(true);

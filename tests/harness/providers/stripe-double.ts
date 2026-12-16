@@ -153,6 +153,10 @@ export function createStripeDouble(options: StripeDoubleOptions = {}) {
   const sessions: StoredSession[] = [];
   const store = new Map<string, { normalized: string; body: Record<string, unknown> }>();
   const faults: ActiveFault[] = [];
+  // PR-L1-3c: Sessions by ID, and the read-only retrieves (GET /v1/checkout/sessions/{id}) the continuation makes. They are kept
+  // apart from `recorded` (the creations), so a suite that counts creations is not affected by a retrieve.
+  const byId = new Map<string, Record<string, unknown>>();
+  const retrieved: { index: number; atMs: number; id: string; authorization: string }[] = [];
   const firedCount = new Map<FaultPoint, number>();
   let sequence = 0;
 
@@ -201,6 +205,10 @@ export function createStripeDouble(options: StripeDoubleOptions = {}) {
       payment_status: "unpaid",
     };
   }
+  function remember(body: Record<string, unknown>): Record<string, unknown> {
+    byId.set(String(body.id), body);
+    return body;
+  }
 
   function nextFault(): FaultSpec | undefined {
     const active = faults.find((fault) => fault.remaining > 0);
@@ -221,6 +229,25 @@ export function createStripeDouble(options: StripeDoubleOptions = {}) {
 
   /** The transport-independent core. */
   async function handle(request: DoubleRequest): Promise<DoubleResponse> {
+    // A read-only retrieve of one Session. It never takes a fault of the creation and writes nothing.
+    const retrieve =
+      request.method === "GET"
+        ? /^\/v1\/checkout\/sessions\/(cs_[A-Za-z0-9_]+)$/.exec(request.path)
+        : null;
+    if (retrieve) {
+      const id = retrieve[1] ?? "";
+      const authorization = request.headers.authorization ?? "";
+      retrieved.push({
+        index: retrieved.length,
+        atMs: clockMs(),
+        id,
+        authorization: authorization.startsWith("Bearer sk_test_") ? "test" : "other",
+      });
+      const found = byId.get(id);
+      return found
+        ? ok(structuredClone(found), false)
+        : errorResponse(404, "invalid_request_error", "Synthetic no such checkout session");
+    }
     const fault = nextFault();
     if (fault?.point === "timeout_before_send") return { kind: "hang", honorAbort: true };
 
@@ -348,7 +375,7 @@ export function createStripeDouble(options: StripeDoubleOptions = {}) {
       response = ok(body, true);
     } else {
       record(false);
-      body = createSession(form);
+      body = remember(createSession(form));
       sessions.push({ id: String(body.id), idempotencyKey: key ?? "" });
       if (key !== null) store.set(key, { normalized, body });
       response = ok(body, false);
@@ -472,12 +499,24 @@ export function createStripeDouble(options: StripeDoubleOptions = {}) {
     },
     /** Stores a Session for `key` created from `form` (a result for a different payload under the same key). */
     seed(key: string, form: Readonly<Record<string, string>>): void {
-      const body = createSession(form);
+      const body = remember(createSession(form));
       sessions.push({ id: String(body.id), idempotencyKey: key });
       store.set(key, { normalized: normalizeForm(form), body });
     },
     get requests(): readonly RecordedRequest[] {
       return recorded;
+    },
+    /** The read-only retrieves (GET) of a Session, in order. */
+    get retrieves(): readonly { index: number; atMs: number; id: string; authorization: string }[] {
+      return retrieved;
+    },
+    /** Changes the status a later retrieve of the Session shows (a Session that expired or was paid at Stripe); the url goes with `open`. */
+    setSessionStatus(id: string, status: "open" | "complete" | "expired"): void {
+      const found = byId.get(id);
+      if (!found) throw new Error("the Session to change was not found");
+      found.status = status;
+      if (status !== "open") found.url = null;
+      if (status === "complete") found.payment_status = "paid";
     },
     get sessions(): readonly StoredSession[] {
       return sessions;
