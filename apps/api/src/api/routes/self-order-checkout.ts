@@ -31,10 +31,8 @@ export interface CheckoutRouteDependencies {
     readonly rateLimit?: AppRateLimit | undefined;
     /** The owner-safe read of the Order (the same port as API-ORD-003). */
     readonly ownerOrders?: OwnerOrderReadStore | undefined;
-    /** The route is mounted with a purchase start dependency, and answers 503 without its `checkoutContinuation`. */
-    readonly purchaseStart?:
-      | { readonly checkoutContinuation?: CheckoutContinuation | undefined }
-      | undefined;
+    /** The route is mounted with a purchase start dependency, whose `checkoutContinuation` is required (plan Q4 = A). */
+    readonly purchaseStart?: { readonly checkoutContinuation: CheckoutContinuation } | undefined;
   };
   readonly principalHooks: PrincipalRateLimitHooks | undefined;
 }

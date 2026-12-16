@@ -353,8 +353,16 @@ export function createCheckoutActivationService(
         },
       });
     } catch (error) {
-      // A Session ID of another Order (23505), a stray Binding, an Order that is not there: a defect (branch 5).
-      consistencyFailure(started.attemptRef, cause, "BINDING_NOT_SAVED");
+      // A defect or an unclassified failure of the repository (the Session ID collision is an answer, not a throw): it is
+      // logged as what it is, not as a consistency failure (SPEC-160 section 15), and answered 500 by the caller.
+      emit({
+        event_name: "payment.checkout.binding_completed",
+        level: "ERROR",
+        result: "FAILED",
+        error_code: "UNEXPECTED_INTERNAL_ERROR",
+        is_retry: false,
+        ...target(started.attemptRef, cause),
+      });
       throw error;
     }
 

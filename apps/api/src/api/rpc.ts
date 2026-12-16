@@ -54,15 +54,13 @@ export function mountRpcRoutes(
   app.route("/", createSelfProfileRoutes(dependencies));
   app.route("/", createSelfOrdersRoutes(dependencies));
   app.route("/", createOwnerOrderRoutes(dependencies));
-  // API-PUR-ENTRY-001 and API-PUR-CART-001 exist only with a purchase start dependency (the registry has them under
+  // API-PUR-ENTRY-001, API-PUR-CART-001 and API-CHK-001 exist only with a purchase start dependency (the registry has them under
   // the same condition).
   if (dependencies.app.purchaseStart) {
     app.route("/", createEntryPurchaseRoutes(dependencies));
     app.route("/", createCartPurchaseRoutes(dependencies));
-    // API-CHK-001 continues the Order of a purchase start, so it is mounted with it (plan Q4 = A): the bootstrap always passes
-    // `checkoutContinuation` beside the purchase start. A start without it (the earlier tests') has no such path (404).
-    if (dependencies.app.purchaseStart.checkoutContinuation)
-      app.route("/", createCheckoutRoutes(dependencies));
+    // API-CHK-001 continues the Order of a purchase start, so it is mounted with it (plan Q4 = A), as the registry has it.
+    app.route("/", createCheckoutRoutes(dependencies));
   }
   // API-ORD-002 exists only with an order cancellation dependency (the registry has it under the same condition).
   if (dependencies.app.orderCancellation) app.route("/", createOrderCancelRoutes(dependencies));

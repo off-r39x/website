@@ -80,15 +80,15 @@ export interface AppDependencies {
    * API-PUR-ENTRY-001, API-PUR-CART-001 and API-CHK-001. The routes are registered and mounted only when the four purchase
    * dependencies are given (a partial dependency cannot be built), and the sale kinds of API-PUB-005 / API-PUR-ELG-001 follow
    * (UCR-110-004). Absent => no route (404). `checkout` is the activator a purchase start calls; `checkoutContinuation` is
-   * API-CHK-001's service (the same object in production); API-CHK-001 fails closed (503) when it is absent, and it reads the
-   * Order through `ownerOrders`.
+   * API-CHK-001's service (the same object in production), required: API-CHK-001 is registered and mounted with the purchase
+   * start (plan Q4 = A). It reads the Order through `ownerOrders`.
    */
   purchaseStart?: {
     entryPurchases: EntryPurchaseStore;
     cartPurchases: CartPurchaseStore;
     eligibility: PurchaseEligibilityStore;
     checkout: CheckoutActivator;
-    checkoutContinuation?: CheckoutContinuation;
+    checkoutContinuation: CheckoutContinuation;
   };
   /**
    * API-ORD-002 (SPEC-110 §30): the store and the Provider port that ends the payment possibility of an unpaid Checkout.
