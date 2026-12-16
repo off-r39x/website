@@ -3,18 +3,16 @@
 // (production-no-tests).
 //
 // The service under test is the production `createCheckoutActivationService` (apps/api/src/api/services/checkout-activation.ts,
-// PR-L1-3c C4-c). It does not exist before C4, so the rig loads it by a path that is a variable: until then every case that
-// needs it fails with "cannot find module" (an implementation that is missing), and this file still type-checks. The
-// contract the rig relies on is the plan's (ref/planning/20261215-l1-3c-checkout-api.md, "C4-c" and "C4-e"):
+// PR-L1-3c C4-c), imported statically. The contract the rig relies on is the plan's (ref/planning/20261215-l1-3c-checkout-api.md, "C4-c" and "C4-e"):
 //   createCheckoutActivationService({ attempts, noop, creator, lookup, webOrigin, monotonicNow, logger })
 //     -> { activate(request), continueCheckout({ orderRef, principalProfileRef, claim }) }
-// and createApp({ purchaseStart: { entryPurchases, cartPurchases, eligibility, checkout, checkoutContinuation } }). The loader's
-// one cast is the only place that names the module's shape; once C4 has landed it can become a static import.
+// and createApp({ purchaseStart: { entryPurchases, cartPurchases, eligibility, checkout, checkoutContinuation } }).
 //
 // The 3b repository (prepare / record / bind) is a recording double here that returns scripted results of the real types
 // exported by @off-r39x/db. Where a case is about a real database, tests/harness/db/checkout-api.ts builds the real thing.
 import { type AppRateLimit, createApp } from "../../../apps/api/src/api/app.ts";
 import { keyDigest, requestDigest } from "../../../apps/api/src/api/middleware/idempotency.ts";
+import { createCheckoutActivationService } from "../../../apps/api/src/api/services/checkout-activation.ts";
 import type {
   CheckoutSessionRequest,
   CheckoutSessionResult,
@@ -416,17 +414,11 @@ export interface CheckoutServiceDeps {
   monotonicNow: () => number;
   logger: Logger;
 }
-const SERVICE_MODULE = "../../../apps/api/src/api/services/checkout-activation.ts";
-/** The production service (it does not exist before PR-L1-3c C4-c: the import then fails with a missing module). */
+/** The production service. */
 export async function createCheckoutService(
   deps: CheckoutServiceDeps,
 ): Promise<CheckoutServiceLike> {
-  const module = (await import(/* @vite-ignore */ SERVICE_MODULE)) as {
-    createCheckoutActivationService?: (deps: CheckoutServiceDeps) => CheckoutServiceLike;
-  };
-  if (typeof module.createCheckoutActivationService !== "function")
-    throw new Error("createCheckoutActivationService is not exported by the service module");
-  return module.createCheckoutActivationService(deps);
+  return createCheckoutActivationService(deps);
 }
 
 // ---- the owner Order read -----------------------------------------------------------------------------
