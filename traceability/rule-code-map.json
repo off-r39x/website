@@ -8436,7 +8436,8 @@
         "TC-SEC-PAY-003-001",
         "TC-SEC-PAY-003-002",
         "TC-DB-TXN-005-008",
-        "TC-BR-SAL-011-002"
+        "TC-BR-SAL-011-002",
+        "TC-BR-SAL-011-003"
       ],
       "notes": "implementation mapping only: PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): integer total; a total above BR-SAL-011 is rejected (422) before any write"
     },
@@ -9156,6 +9157,7 @@
       "test_case_ids": [
         "TC-BR-SAL-011-001",
         "TC-BR-SAL-011-002",
+        "TC-BR-SAL-011-003",
         "TC-DB-TXN-005-008",
         "TC-API-004-210",
         "TC-API-004-312",
@@ -9164,7 +9166,7 @@
         "TC-TST-SEED-003-030",
         "TC-TST-SEED-003-031"
       ],
-      "notes": "implementation mapping only: UCR-030-006 amount limit 0 to 99,999,999 for a unit price, a line total and an Order total, summed as BigInt; purchase start answers 422 DOMAIN_RULE_VIOLATION for a total above it (nothing written, no replay record) and the pre-check skips Stage 3 for it; the initial data caps unit_amount; the Stripe Adapter refuses a larger amount without calling Stripe (G3 DB, G4 API, real Redis, synthetic evidence; the DB CHECKs are PR-SL-2; the conversion boundary of the checkout attempt repository, TC-BR-SAL-011-003, is not yet covered)"
+      "notes": "implementation mapping only: UCR-030-006 amount limit 0 to 99,999,999 for a unit price, a line total and an Order total, summed as BigInt; purchase start answers 422 DOMAIN_RULE_VIOLATION for a total above it (nothing written, no replay record) and the pre-check skips Stage 3 for it; the initial data caps unit_amount; the Stripe Adapter refuses a larger amount without calling Stripe (G3 DB, G4 API, real Redis, synthetic evidence; the DB CHECKs are PR-SL-2; the conversion boundary of the checkout attempt repository, TC-BR-SAL-011-003, G3 DB on real PG17 through the Stripe Adapter double)"
     },
     {
       "rule_id": "DB-TXN-003",

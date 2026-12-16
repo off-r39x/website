@@ -45778,6 +45778,41 @@
       "critical": true
     },
     {
+      "test_case_id": "TC-BR-SAL-011-003",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "BR-SAL-011",
+        "PAY-ORD-007",
+        "PAY-CHK-010",
+        "DB-MNY-003",
+        "SEC-PAY-003",
+        "UCR-030-006"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator; the Checkout Attempt repository (prepareCheckoutAttempt) runs as app_api_runtime over verified TLS; a PREPARED Order is created by the real purchase repository (tests/harness/db/checkout-attempt-fixtures.ts) and its Order Items and total are then set to the boundary amounts on the administrator connection (no BR-SAL-011 DB CHECK exists before PR-SL-2); the snapshot is given to the production Stripe Checkout Session creator on the simulator double (tests/harness/providers/stripe-checkout-support.ts, fake timers); the Stripe contract test (G9) is not run; synthetic data only",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "A unit price of exactly 99,999,999 x 1, two lines that sum to exactly 99,999,999 (50,000,000 + 49,999,999), one line of 33,333,333 x 3, and a unit price of 0 at the quantity 2,147,483,647 (Order total 0) are not refused by the conversion: prepare returns a start with mode created",
+        "The request snapshot lists the stored lines in line order with unitAmount and quantity equal to the stored values, as safe integers; the Order total in the database equals the exact BigInt sum of the line totals"
+      ],
+      "expected_db_postconditions": [
+        "Exactly one Checkout Attempt with creation_result PENDING exists for the Order after the start; the stored unit_amount and quantity re-read on the administrator connection are the boundary values"
+      ],
+      "expected_provider_postconditions": [
+        "The Stripe Adapter given the snapshot is SUCCEEDED with one call and amountTotal equal to the Order total; the unit_amount and quantity sent to the double equal the stored values for every line"
+      ],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
       "test_case_id": "TC-TST-SEED-003-029",
       "level": "Unit",
       "suite": "unit",
