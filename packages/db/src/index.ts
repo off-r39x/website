@@ -41,6 +41,7 @@ export type {
   RecordCheckoutAttemptResultInput,
 } from "./transactions/checkout-attempt.ts";
 export { createCheckoutAttemptRepository } from "./transactions/checkout-attempt.ts";
+export { createCheckoutContinuationRepository } from "./transactions/checkout-continuation.ts";
 export type {
   AcquireEntryAllocationInput,
   AcquirePurchaseAllocationInput,

@@ -22,6 +22,7 @@ import {
   createOwnerOrderReadRepository,
   createPurchaseEligibilityRepository,
 } from "../../../packages/db/src/index.ts";
+import { createCheckoutContinuationRepository } from "../../../packages/db/src/transactions/checkout-continuation.ts";
 import {
   createStripeCheckoutCreator,
   createStripeLookup,
@@ -35,6 +36,7 @@ import { principalFor } from "../api/purchase-start-rig.ts";
 import { createFakeMonotonicClock, type FakeMonotonicClock } from "../clock/monotonic.ts";
 import { SYNTHETIC_SECRET } from "../providers/stripe-checkout-support.ts";
 import { createStripeDouble, type StripeDouble } from "../providers/stripe-double.ts";
+import { createTestRateLimit } from "../rate-limit/api.ts";
 import type { Seeded } from "./entry-purchase-fixtures.ts";
 
 /** A Business Profile with the Auth Subject the stub Principal source reports. */
@@ -51,17 +53,11 @@ export async function ownerOf(admin: Client, profile: Seeded): Promise<Who> {
   return { ...profile, subject: row.subject };
 }
 
-const CONTINUATION_MODULE = "../../../packages/db/src/transactions/checkout-continuation.ts";
-/** The NOOP record repository of API-CHK-001 (it does not exist before PR-L1-3c C4-b: the import then fails with a missing module). */
+/** The NOOP record repository of API-CHK-001. */
 export async function createContinuationRepository(
   pool: Pool,
 ): Promise<CheckoutServiceDeps["noop"]> {
-  const module = (await import(/* @vite-ignore */ CONTINUATION_MODULE)) as {
-    createCheckoutContinuationRepository?: (pool: Pool) => CheckoutServiceDeps["noop"];
-  };
-  if (typeof module.createCheckoutContinuationRepository !== "function")
-    throw new Error("createCheckoutContinuationRepository is not exported by the module");
-  return module.createCheckoutContinuationRepository(pool);
+  return createCheckoutContinuationRepository(pool);
 }
 
 export type DbCheckoutHooks = {
@@ -92,7 +88,15 @@ export type DbCheckoutOptions = {
 export async function dbCheckoutApp(options: DbCheckoutOptions) {
   const { pool, who } = options;
   const clock = options.clock ?? createFakeMonotonicClock();
-  const double = options.double ?? createStripeDouble();
+  // The Session's `created` is the real time: the repository judges the Payment Deadline (created + 30 minutes) against the
+  // database's own clock, which is real, whatever the fake monotonic clock says (SPEC-110 §29 step 9).
+  // Every double counts its Session IDs from 1 and a Session ID is one Order's only (DB-PAY-002), so each app gets its own prefix.
+  const double =
+    options.double ??
+    createStripeDouble({
+      nowSeconds: () => Math.floor(Date.now() / 1000),
+      sessionIdPrefix: `cs_test_c3${randomBytes(4).toString("hex")}_`,
+    });
   const hooks = options.hooks ?? {};
   const real = createCheckoutAttemptRepository(pool, { monotonicNow: clock.now });
   const seen = { prepare: 0, record: 0, bind: 0 };
@@ -138,6 +142,19 @@ export async function dbCheckoutApp(options: DbCheckoutOptions) {
     double.asFetch(),
   );
   const purchases = createEntryPurchaseRepository(pool);
+  // These cases are about the database and the Provider, not the rate limit (the Redis suite and the API suite are). Ten
+  // concurrent requests of one Principal would otherwise meet the `purchase_checkout` burst limit of 3 (SPEC-140 SEC-ABU), so the
+  // store admits everything unless the case gives `overrides` for the limiter.
+  const permissive = createTestRateLimit({
+    store: {
+      evaluate: async (_mode, rules) => ({
+        allowed: true,
+        rules: rules.map(() => ({ exceeded: false, retryAfterMs: 0 })),
+      }),
+      assertReady: async () => {},
+      close: async () => {},
+    },
+  });
   const built = await assembleCheckoutApp({
     attempts,
     noop: await createContinuationRepository(pool),
@@ -151,7 +168,7 @@ export async function dbCheckoutApp(options: DbCheckoutOptions) {
     subject: who.subject,
     profileRef: who.ref,
     principal: () => principalFor(who.subject, who.ref, who.id),
-    ...(options.overrides ? { overrides: options.overrides } : {}),
+    ...(options.overrides ? { overrides: options.overrides } : { rateLimit: permissive.rateLimit }),
   });
   return { ...built, double, clock, seen, real };
 }

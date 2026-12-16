@@ -11,6 +11,9 @@
 //
 // An unknown result is never replaced: an Attempt that is UNKNOWN, or PENDING for more than 60 seconds (exactly 60 is still in progress)
 // (REL-PAY-013), is answered `unresolved` and no new Attempt or Stripe idempotency key is made (REL-PAY-004).
+// Whether the Order still holds its resources (PAY-CHK-013) and the sales conditions (PAY-CHK-010) are judged only where the call
+// would start the Provider: no Attempt, a FAILED one, a PENDING one whose origin is not recorded. An Attempt with a recorded
+// origin (PENDING, UNKNOWN) is answered from the Attempt whether or not the Allocation is held (SPEC-110 section 29, UCR-110-023).
 // Results carry no Checkout URL and no Internal ID; the Session ID is returned only by the server-internal `active`
 // answer. A Karaoke Order fails closed (an error), because its Hold and Slot are not locked here (plan Q7).
 //
@@ -554,12 +557,7 @@ async function decide(
   );
   if (stray.length > 0) throw new Error("PREPARED Order has an active Payment Binding");
 
-  // 6-7. The resources are still this Order's, and the money adds up.
-  if (!(await resourcesHeld(run, order.id)))
-    return { result: { status: "not_activatable", reason: "RESOURCES_NOT_HELD" }, wrote: false };
-  await requireConsistentTotal(run, order);
-
-  // 8. The newest Attempt, locked after the Order.
+  // 6. The newest Attempt, locked after the Order.
   const latest = (
     await run<AttemptRow>(
       `SELECT ${ATTEMPT_COLUMNS} FROM app.checkout_attempts
@@ -602,11 +600,28 @@ async function decide(
     return started(mode, { publicRef: row.public_ref, key, startedMs: row.started_ms });
   };
 
-  if (latest === undefined) return insertAttempt(1, "created");
+  // 7-8. The resources are still this Order's, and the money adds up. Judged only where this call would start the
+  // Provider (no Attempt, a FAILED one, a PENDING one whose origin is not recorded): an Attempt whose origin is recorded
+  // (PENDING, UNKNOWN) or that has a result is answered from the Attempt, whether or not the Allocation is held
+  // (SPEC-110 section 29, UCR-110-023 branch 1; REL-PAY-013).
+  const startable = async (): Promise<CheckoutAttemptPrepare | undefined> => {
+    if (!(await resourcesHeld(run, order.id)))
+      return { status: "not_activatable", reason: "RESOURCES_NOT_HELD" };
+    await requireConsistentTotal(run, order);
+    return undefined;
+  };
+
+  if (latest === undefined) {
+    const refused = await startable();
+    if (refused !== undefined) return { result: refused, wrote: false };
+    return insertAttempt(1, "created");
+  }
 
   switch (latest.creation_result) {
     case "PENDING": {
       if (latest.started_ms === null) {
+        const refused = await startable();
+        if (refused !== undefined) return { result: refused, wrote: false };
         // The request has not started (the start time is the persisted mark before the call): start it now.
         const row = (
           await run<{ started_ms: string }>(
@@ -656,6 +671,8 @@ async function decide(
         wrote: false,
       };
     case "FAILED": {
+      const refused = await startable();
+      if (refused !== undefined) return { result: refused, wrote: false };
       if (!(await salesConditionsHold(run, order.id)))
         return { result: { status: "not_activatable", reason: "SALES_RULE" }, wrote: false };
       return insertAttempt(latest.attempt_no + 1, "new_attempt");

@@ -133,6 +133,11 @@ export interface StripeDoubleOptions {
   readonly nowSeconds?: () => number;
   /** Monotonic milliseconds recorded as `atMs` (default `Date.now`, which fake timers also control). */
   readonly clockMs?: () => number;
+  /**
+   * The Session ID is `${sessionIdPrefix}${n}` (default `cs_test_synthetic`). A suite that runs several doubles against one
+   * database gives each its own prefix: a Session ID is one Order's only (DB-PAY-002), and every double counts from 1.
+   */
+  readonly sessionIdPrefix?: string;
 }
 
 const JSON_HEADERS = { "content-type": "application/json" } as const;
@@ -149,6 +154,7 @@ function normalizeForm(form: Readonly<Record<string, string>>): string {
 export function createStripeDouble(options: StripeDoubleOptions = {}) {
   const nowSeconds = options.nowSeconds ?? (() => 1_700_000_000);
   const clockMs = options.clockMs ?? (() => Date.now());
+  const sessionIdPrefix = options.sessionIdPrefix ?? "cs_test_synthetic";
   const recorded: RecordedRequest[] = [];
   const sessions: StoredSession[] = [];
   const store = new Map<string, { normalized: string; body: Record<string, unknown> }>();
@@ -177,7 +183,7 @@ export function createStripeDouble(options: StripeDoubleOptions = {}) {
 
   function createSession(form: Readonly<Record<string, string>>): Record<string, unknown> {
     sequence += 1;
-    const id = `cs_test_synthetic${sequence}`;
+    const id = `${sessionIdPrefix}${sequence}`;
     let total = 0;
     for (let i = 0; form[`line_items[${i}][quantity]`] !== undefined; i++) {
       total +=
