@@ -44597,7 +44597,9 @@
         "OBS-SEC-010",
         "SEC-ERR-005",
         "OBS-LOG-002",
+        "OBS-REC-011",
         "SPEC-160-22.2",
+        "SPEC-160-22.5",
         "SPEC-160-9.1",
         "SPEC-160-59-73"
       ],
@@ -44615,7 +44617,7 @@
       "expected_domain_postconditions": [
         "STARTUP_SECURITY_CONFIGURATION_RECORD is ERROR / FAILED / SECURITY_FAILURE with control_category security_configuration and operation_id STARTUP.SECURITY_CONFIGURATION, no error_code and no execution id, and the logger accepts it",
         "A configuration that parseServerConfig refuses, a database URL with an option besides sslmode=verify-full and an auth proxy URL the proxy refuses are a SecurityConfigurationError with the message Invalid server configuration, no cause, no own property and no input value, for the API and both Workers; no server or Worker host is started",
-        "A defect that is not a configuration failure (createApp throws) is thrown as it is and is not a SecurityConfigurationError",
+        "A defect that is not a configuration failure (createApp throws) becomes a StartupFailure with the validated environment and STARTUP_HTTP_APP, no message and no cause, and is not a SecurityConfigurationError",
         "asSecurityConfiguration returns the value and wraps every throw (an Error, a string, an object, null) without its message or value"
       ],
       "expected_db_postconditions": [],
@@ -44787,7 +44789,7 @@
         "Rejected with Invalid log record and nothing reaches the sink: an error_code outside the table (UNEXPECTED_INTERNAL_ERROR, JOB_FAILURE, a READINESS_* or response code), WARN or INFO, REJECTED or SUCCESS, an operation_id on TICK_FAILED / HEALTH_SERVER_FAILED / SHUTDOWN_FAILED, JOB_FAILED with an HTTP Operation ID, an internal key, an unregistered key or without its key or execution id, and a field outside the allowlist",
         "No record holds a message, stack or job input",
         "Each of the six records carries an explicit actor_ref null and no actor_type; written through a Worker logger, its actor_type and service are the section 19.2 pair of that Worker",
-        "worker.host.failed without actor_ref or with a worker role as actor_ref is rejected with Invalid log record and nothing reaches the sink; reliability.timeout.occurred and health.readiness.failed without actor_ref are still accepted"
+        "worker.host.failed without actor_ref or with a worker role as actor_ref is rejected with Invalid log record and nothing reaches the sink; health.readiness.failed without actor_ref is rejected and with actor_ref null accepted (SPEC-160 v2.12.0, PR-B3); reliability.timeout.occurred without actor_ref is still accepted"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -45578,6 +45580,135 @@
       "expected_observability": [
         "db.availability.failed",
         "health.readiness.failed",
+        "security.fail_closed.triggered"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-REC-011-002",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "OBS-REC-011",
+        "OBS-SEC-011",
+        "OBS-LOG-002",
+        "SPEC-160-22.5",
+        "SPEC-160-22.2",
+        "SPEC-160-59-76"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "The database package stubbed (no database), the Redis store adapter, rate limiter, token verifier, createApp, readiness probe, provider adapters, createWorker and the two Worker hosts delegating to the real implementation except for one throw per case (message Synthetic ... invalid-sensitive-value); serve and the Worker hosts are doubles (no socket); the validated environment is development",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "startupStep returns the value; an Error, TypeError, string, object or null thrown becomes a StartupFailure whose own properties are only environment and errorCode, with an empty message, no cause and nothing of the original in message, stack or JSON; a SecurityConfigurationError and a StartupFailure are rethrown as the same instance",
+        "The API bootstrap throws a StartupFailure with the validated environment and STARTUP_TOKEN_VERIFIER, STARTUP_RATE_LIMIT_STORE_ADAPTER, STARTUP_RATE_LIMITER, STARTUP_HTTP_APP, STARTUP_READINESS_PROBE or STARTUP_HTTP_LISTEN (a synchronous serve throw) for the matching step, and UNEXPECTED_INTERNAL_ERROR for another defect after the validation (createPrincipalRepository, a service mismatch); serve is not called before its step",
+        "Both Workers throw STARTUP_PROVIDER_ADAPTER, STARTUP_WORKER_JOBS or STARTUP_WORKER_HOST for the matching step and do not start the host earlier; the Reconciliation Worker service mismatch is UNEXPECTED_INTERNAL_ERROR",
+        "A configuration failure (an invalid APP_ENV, a database URL with an option, an auth base URL with a trailing slash) stays a SecurityConfigurationError and not a StartupFailure for the API and both Workers",
+        "No process.startup.failed and no STARTUP.SECURITY_CONFIGURATION record reaches the logger from the bootstrap functions"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-REC-011-003",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "OBS-REC-011",
+        "OBS-LOG-002",
+        "SPEC-160-22.5",
+        "SPEC-160-59-76"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "serve is a double returning an EventEmitter server that is not listening (or listening), the database package stubbed, the in-memory rate limit store; the validated environment is development",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "An error event before listening rejects runtime.listening with a StartupFailure STARTUP_HTTP_LISTEN (empty message, no cause, nothing of the original) and emitting it does not throw",
+        "A listening event resolves runtime.listening and the bootstrap error listener is removed; a server that already listens resolves it and gets no listener",
+        "A rejected runtime.listening that nobody awaits is not an unhandled rejection"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-REC-011-004",
+      "level": "Integration",
+      "suite": "integration",
+      "upstream_rule_ids": [
+        "OBS-REC-011",
+        "OBS-SEC-011",
+        "OBS-LOG-002",
+        "SPEC-160-22.5",
+        "SPEC-160-59-76"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Each entry is bundled with esbuild (the options of scripts/build-backend.mts, synthetic define values) into a temporary directory and started as a child process with a controlled synthetic environment (reserved domains only); no database and no Redis is contacted; the test occupies a TCP port and the API is told to listen on it (development environment)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "The API process exits with code 1 (no signal) and writes exactly one process.startup.failed line to stdout: STARTUP_HTTP_LISTEN, service API, environment development, actor_type GUEST, actor_ref null, ERROR / FAILED, null failure_class, operation_id, operation_execution_id and request_id null, no control_category",
+        "No security.fail_closed.triggered STARTUP.SECURITY_CONFIGURATION record; stderr is empty; neither stream holds EADDRINUSE, an exception text, a stack line or a configuration value"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "process.startup.failed"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-SEC-014-002",
+      "level": "Integration",
+      "suite": "integration",
+      "upstream_rule_ids": [
+        "OBS-SEC-014",
+        "OBS-SEC-011",
+        "OBS-LOG-002",
+        "SPEC-160-22.2",
+        "SPEC-160-19.2",
+        "SPEC-160-59-76"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Each entry is bundled with esbuild (the options of scripts/build-backend.mts, synthetic define values) into a temporary directory and started as a child process with a controlled synthetic environment (reserved domains only); no database and no Redis is contacted; for each of the API, the Email Worker and the Reconciliation Worker: an invalid APP_ENV, and a valid development environment with a database URL that has an extra option",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "Each process exits with code 1 and writes exactly one security.fail_closed.triggered line to stdout: STARTUP.SECURITY_CONFIGURATION, security_configuration, SECURITY_FAILURE, ERROR / FAILED, the section 19.2 actor_type and actor_ref null, no error_code, operation_execution_id, message, stack or cause",
+        "environment is null for an invalid APP_ENV and development for the valid environment; no process.startup.failed record; stderr is empty; no environment value (the invalid value, the database host, the option) appears"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
         "security.fail_closed.triggered"
       ],
       "sensitivity_class": "synthetic",

@@ -1,0 +1,212 @@
+// PR-B3 T2 (TC-OBS-REC-011-004, TC-OBS-SEC-014-002): the three process entries record a startup failure on stdout,
+// in the shape of SPEC-160 v2.12.0 (section 22.5 OBS-REC-011 1 to 7, section 22.2 OBS-SEC-014 1 to 5, section 15,
+// section 19.2, section 59 item 76, OBS-LOG-002).
+//
+// Each entry (apps/api/src/bootstrap/server.ts and the two Workers' main.ts) is bundled by esbuild into a temporary
+// directory (the options of scripts/build-backend.mts; Node's type stripping cannot load the workspace sources) and
+// started as a child process with `node --disable-warning=DEP0169 <bundle>` (the url.parse deprecation notice of a
+// dependency is runtime output, not the entry's, and would otherwise make the empty-stderr assertion about the runtime) and a controlled synthetic environment. No database and no Redis is contacted: the cases fail before any connection is
+// needed (a configuration failure) or at the HTTP listen of a port the test occupies. The test asserts the exit code,
+// the structured stdout lines and an empty stderr (the API used to write its startup record to stderr, a Worker with an
+// invalid APP_ENV wrote nothing, and a listen failure printed a stack and EADDRINUSE).
+// Synthetic data only: the environment values are reserved-domain placeholders and the invalid value is
+// `invalid-sensitive-value`, which must not appear in any output.
+//
+// Written before the implementation: the entries do not emit process.startup.failed and do not write the
+// OBS-SEC-014 line yet, so the assertions below fail. They do not depend on a Windows-specific port behavior beyond
+// "a second listen on an occupied port fails".
+import { spawn } from "node:child_process";
+import { createServer, type Server } from "node:net";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { syntheticApiEnv, syntheticWorkerEnv } from "../harness/config/api-env.ts";
+import { type BackendBundle, bundleBackendEntries } from "../harness/process/backend-bundle.ts";
+
+const ENTRIES = {
+  API: {
+    path: (bundle: BackendBundle) => bundle.api,
+    actorType: "GUEST",
+    env: (overrides: Record<string, string | undefined>) => syntheticApiEnv(overrides),
+  },
+  EMAIL_WORKER: {
+    path: (bundle: BackendBundle) => bundle.emailWorker,
+    actorType: "SYSTEM_WORKER",
+    env: (overrides: Record<string, string | undefined>) =>
+      syntheticWorkerEnv("email-worker", overrides),
+  },
+  RECONCILIATION_WORKER: {
+    path: (bundle: BackendBundle) => bundle.reconciliationWorker,
+    actorType: "SCHEDULED_RECONCILIATION",
+    env: (overrides: Record<string, string | undefined>) =>
+      syntheticWorkerEnv("reconciliation-worker", overrides),
+  },
+} as const;
+type Service = keyof typeof ENTRIES;
+
+let bundle: BackendBundle;
+beforeAll(async () => {
+  bundle = await bundleBackendEntries();
+}, 60_000);
+afterAll(async () => {
+  await bundle?.dispose();
+});
+
+const SECRET_LIKE = "invalid-sensitive-value";
+const DEVELOPMENT = {
+  APP_ENV: "development",
+  EXPECTED_OBSERVABILITY_ENV: "development",
+  EXPECTED_DATABASE_ENV_MARKER: "development",
+};
+
+interface Outcome {
+  code: number | null;
+  signal: NodeJS.Signals | null;
+  stdout: string;
+  stderr: string;
+  records: Record<string, unknown>[];
+}
+
+/** Starts an entry with a controlled environment (no TEST_*, NODE_OPTIONS or VITEST* of the runner). */
+function run(service: Service, overrides: Record<string, string | undefined>): Promise<Outcome> {
+  const entry = ENTRIES[service];
+  const env: Record<string, string | undefined> = { ...process.env };
+  for (const key of Object.keys(env))
+    if (key.startsWith("TEST_") || key.startsWith("VITEST") || key === "NODE_OPTIONS")
+      delete env[key];
+  for (const [key, value] of Object.entries(entry.env(overrides))) env[key] = value;
+  for (const key of Object.keys(env)) if (env[key] === undefined) delete env[key];
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, ["--disable-warning=DEP0169", entry.path(bundle)], {
+      env: env as NodeJS.ProcessEnv,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let stdout = "";
+    let stderr = "";
+    child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
+      stdout += chunk;
+    });
+    child.stderr.setEncoding("utf8").on("data", (chunk: string) => {
+      stderr += chunk;
+    });
+    const watchdog = setTimeout(() => child.kill("SIGKILL"), 20_000);
+    child.once("error", (error) => {
+      clearTimeout(watchdog);
+      reject(error);
+    });
+    child.once("close", (code, signal) => {
+      clearTimeout(watchdog);
+      const records = stdout
+        .split("\n")
+        .filter((line) => line.startsWith("{"))
+        .map((line) => JSON.parse(line) as Record<string, unknown>);
+      resolve({ code, signal, stdout, stderr, records });
+    });
+  });
+}
+const named = (outcome: Outcome, name: string) =>
+  outcome.records.filter((record) => record.event_name === name);
+
+describe.each(Object.keys(ENTRIES) as Service[])(
+  "TC-OBS-SEC-014-002 %s entry records a startup Security Configuration failure (OBS-SEC-014)",
+  (service) => {
+    const expectOneStartupLine = (outcome: Outcome, environment: string | null) => {
+      expect(outcome.signal).toBeNull();
+      expect(outcome.code).toBe(1);
+      const lines = named(outcome, "security.fail_closed.triggered");
+      expect(lines).toHaveLength(1);
+      const record = lines[0] as Record<string, unknown>;
+      expect(record).toMatchObject({
+        schema_version: 1,
+        service,
+        environment,
+        actor_type: ENTRIES[service].actorType,
+        actor_ref: null,
+        level: "ERROR",
+        result: "FAILED",
+        is_retry: false,
+        failure_class: "SECURITY_FAILURE",
+        control_category: "security_configuration",
+        operation_id: "STARTUP.SECURITY_CONFIGURATION",
+      });
+      expect("environment" in record).toBe(true);
+      expect(record.timestamp).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
+      for (const key of ["error_code", "operation_execution_id", "message", "stack", "cause"])
+        expect(record, key).not.toHaveProperty(key);
+      expect(named(outcome, "process.startup.failed")).toEqual([]);
+      // S-5 / OBS-SEC-014 4: nothing on stderr, and no environment value anywhere.
+      expect(outcome.stderr).toBe("");
+      expect(outcome.stdout).not.toContain(SECRET_LIKE);
+      expect(outcome.stdout).not.toContain("db.example.test");
+    };
+
+    it("TC-OBS-SEC-014-002 (a) an invalid APP_ENV is one line with environment null, exit code 1, empty stderr", async () => {
+      expectOneStartupLine(await run(service, { APP_ENV: SECRET_LIKE }), null);
+    }, 30_000);
+
+    it("TC-OBS-SEC-014-002 (b) a valid environment with another invalid setting (a database URL option) is one line with that environment", async () => {
+      const url = new URL(ENTRIES[service].env({}).DATABASE_URL as string);
+      url.searchParams.set("application_name", "synthetic-option");
+      const outcome = await run(service, { ...DEVELOPMENT, DATABASE_URL: url.href });
+      expectOneStartupLine(outcome, "development");
+      expect(outcome.stdout).not.toContain("synthetic-option");
+    }, 30_000);
+  },
+);
+
+describe("TC-OBS-REC-011-004 API HTTP listen failure (OBS-REC-011 1 to 7)", () => {
+  let occupied: Server | undefined;
+  afterEach(async () => {
+    const server = occupied;
+    occupied = undefined;
+    if (server) await new Promise<void>((resolve) => server.close(() => resolve()));
+  });
+
+  it("TC-OBS-REC-011-004 an occupied port is one process.startup.failed STARTUP_HTTP_LISTEN, exit code 1, empty stderr, no stack", async () => {
+    const server = createServer();
+    occupied = server;
+    await new Promise<void>((resolve, reject) => {
+      server.once("error", reject);
+      server.listen(0, "0.0.0.0", () => resolve());
+    });
+    const address = server.address();
+    const port = typeof address === "object" && address ? address.port : 0;
+    expect(port).toBeGreaterThan(0);
+
+    const outcome = await run("API", { ...DEVELOPMENT, PORT: String(port) });
+    expect(outcome.signal).toBeNull();
+    expect(outcome.code).toBe(1);
+    const failed = named(outcome, "process.startup.failed");
+    expect(failed).toHaveLength(1);
+    expect(failed[0]).toMatchObject({
+      schema_version: 1,
+      service: "API",
+      environment: "development",
+      actor_type: "GUEST",
+      actor_ref: null,
+      level: "ERROR",
+      result: "FAILED",
+      is_retry: false,
+      failure_class: null,
+      operation_id: null,
+      operation_execution_id: null,
+      request_id: null,
+      error_code: "STARTUP_HTTP_LISTEN",
+    });
+    expect(failed[0]).not.toHaveProperty("control_category");
+    // OBS-REC-011 3 / 7: not a Security Configuration failure.
+    expect(
+      named(outcome, "security.fail_closed.triggered").filter(
+        (r) => r.operation_id === "STARTUP.SECURITY_CONFIGURATION",
+      ),
+    ).toEqual([]);
+    // OBS-REC-011 2, 6: no stack, no EADDRINUSE, no exception text, no Secret value, nothing on stderr.
+    expect(outcome.stderr).toBe("");
+    for (const text of [outcome.stdout, outcome.stderr]) {
+      expect(text).not.toContain("EADDRINUSE");
+      expect(text).not.toContain("Synthetic");
+      expect(text).not.toMatch(/^\s+at /m);
+      expect(text).not.toContain(SECRET_LIKE);
+    }
+    for (const value of Object.values(syntheticApiEnv()))
+      if (value && value.length >= 12) expect(outcome.stdout).not.toContain(value);
+  }, 40_000);
+});
