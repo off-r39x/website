@@ -163,6 +163,8 @@ export function createStripeDouble(options: StripeDoubleOptions = {}) {
   // apart from `recorded` (the creations), so a suite that counts creations is not affected by a retrieve.
   const byId = new Map<string, Record<string, unknown>>();
   const retrieved: { index: number; atMs: number; id: string; authorization: string }[] = [];
+  // Faults of the retrieve only (a creation fault never touches a retrieve): the next retrieves answer these errors in order.
+  const retrieveFaults: { status: number; type: string }[] = [];
   const firedCount = new Map<FaultPoint, number>();
   let sequence = 0;
 
@@ -249,6 +251,9 @@ export function createStripeDouble(options: StripeDoubleOptions = {}) {
         id,
         authorization: authorization.startsWith("Bearer sk_test_") ? "test" : "other",
       });
+      const retrieveFault = retrieveFaults.shift();
+      if (retrieveFault)
+        return errorResponse(retrieveFault.status, retrieveFault.type, "Synthetic retrieve fault");
       const found = byId.get(id);
       return found
         ? ok(structuredClone(found), false)
@@ -515,6 +520,14 @@ export function createStripeDouble(options: StripeDoubleOptions = {}) {
     /** The read-only retrieves (GET) of a Session, in order. */
     get retrieves(): readonly { index: number; atMs: number; id: string; authorization: string }[] {
       return retrieved;
+    },
+    /** The next `times` retrieves answer this error (5xx: a temporary failure; 401 / 404: a definitive one). Creations are not affected. */
+    injectRetrieveFault(status: number, times = 1): void {
+      for (let i = 0; i < times; i++)
+        retrieveFaults.push({
+          status,
+          type: status >= 500 ? "api_error" : "invalid_request_error",
+        });
     },
     /** Changes the status a later retrieve of the Session shows (a Session that expired or was paid at Stripe); the url goes with `open`. */
     setSessionStatus(id: string, status: "open" | "complete" | "expired"): void {

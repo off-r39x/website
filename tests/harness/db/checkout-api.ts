@@ -67,6 +67,12 @@ export type DbCheckoutHooks = {
   ) => void | Promise<void>;
   /** Runs after the real transaction B has answered, before the service sees the answer (the clock may be moved here). */
   afterBind?: () => void | Promise<void>;
+  /** Runs before the real recordCheckoutAttemptResult, with its input (after the Provider has answered, outside any transaction). */
+  beforeRecord?: (
+    input: Parameters<CheckoutServiceDeps["attempts"]["recordCheckoutAttemptResult"]>[0],
+  ) => void | Promise<void>;
+  /** Runs before the Session retrieve (GET) of the lookup reaches the double. The creator's fetch is not wrapped. */
+  onRetrieve?: (sessionId: string) => void | Promise<void>;
   /** Runs when the Stripe creator is called, before it sends (look at the database at the moment the Provider is called). */
   onCreate?: () => void | Promise<void>;
 };
@@ -77,6 +83,8 @@ export type DbCheckoutOptions = {
   readonly clock?: FakeMonotonicClock;
   readonly double?: StripeDouble;
   readonly hooks?: DbCheckoutHooks;
+  /** The pool of transaction B only (bind); every other statement uses `pool`. For a lossy COMMIT acknowledgement of transaction B. */
+  readonly bindPool?: Pool;
   readonly overrides?: Record<string, unknown>;
   readonly logger?: Logger;
 };
@@ -99,20 +107,24 @@ export async function dbCheckoutApp(options: DbCheckoutOptions) {
     });
   const hooks = options.hooks ?? {};
   const real = createCheckoutAttemptRepository(pool, { monotonicNow: clock.now });
+  const binder = options.bindPool
+    ? createCheckoutAttemptRepository(options.bindPool, { monotonicNow: clock.now })
+    : real;
   const seen = { prepare: 0, record: 0, bind: 0 };
   const attempts: CheckoutServiceDeps["attempts"] = {
     prepareCheckoutAttempt: (input) => {
       seen.prepare += 1;
       return real.prepareCheckoutAttempt(input);
     },
-    recordCheckoutAttemptResult: (input) => {
+    recordCheckoutAttemptResult: async (input) => {
       seen.record += 1;
+      await hooks.beforeRecord?.(input);
       return real.recordCheckoutAttemptResult(input);
     },
     bindCheckoutAndAwaitPayment: async (input) => {
       seen.bind += 1;
       await hooks.beforeBind?.(input);
-      const answer = await real.bindCheckoutAndAwaitPayment(input);
+      const answer = await binder.bindCheckoutAndAwaitPayment(input);
       await hooks.afterBind?.();
       return answer;
     },
@@ -136,11 +148,15 @@ export async function dbCheckoutApp(options: DbCheckoutOptions) {
       return stripeCreator.createCheckoutSession(request, creatorOptions);
     },
   };
-  const lookup: PaymentLookup = createStripeLookup(
-    SYNTHETIC_SECRET,
-    options.logger,
-    double.asFetch(),
-  );
+  const doubleFetch = double.asFetch();
+  const lookupFetch: typeof doubleFetch = async (input, init) => {
+    const target =
+      typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    const retrieve = /\/v1\/checkout\/sessions\/(cs_[A-Za-z0-9_]+)$/.exec(target);
+    if (retrieve && (init?.method ?? "GET") === "GET") await hooks.onRetrieve?.(retrieve[1] ?? "");
+    return doubleFetch(input, init);
+  };
+  const lookup: PaymentLookup = createStripeLookup(SYNTHETIC_SECRET, options.logger, lookupFetch);
   const purchases = createEntryPurchaseRepository(pool);
   // These cases are about the database and the Provider, not the rate limit (the Redis suite and the API suite are). Ten
   // concurrent requests of one Principal would otherwise meet the `purchase_checkout` burst limit of 3 (SPEC-140 SEC-ABU), so the
@@ -238,14 +254,18 @@ export async function installBindingQueryCanceledFault(admin: Client): Promise<B
  * An UPDATE of an Attempt to FAILED fails with SQLSTATE 57014 (the recording of a definitive refusal cannot be written). Same
  * installation and removal as the Binding fault.
  */
-export async function installAttemptUpdateCanceledFault(admin: Client): Promise<BindingFault> {
+export async function installAttemptUpdateCanceledFault(
+  admin: Client,
+  options: { readonly result?: "FAILED" | "UNKNOWN" } = {},
+): Promise<BindingFault> {
+  const result = options.result ?? "FAILED";
   const schema = `r39x_fault_${randomBytes(6).toString("hex")}`;
   await admin.query(`CREATE SCHEMA ${schema};
     CREATE SEQUENCE ${schema}.raised_seq;
     CREATE FUNCTION ${schema}.fault() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
       SET search_path = pg_catalog, pg_temp AS $fn$
     BEGIN
-      IF NEW.creation_result = 'FAILED' THEN
+      IF NEW.creation_result = '${result}' THEN
         PERFORM nextval('${schema}.raised_seq');
         RAISE EXCEPTION 'synthetic attempt fault' USING ERRCODE = '57014';
       END IF;

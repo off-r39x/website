@@ -12,7 +12,7 @@
 // specification text. Needs TEST_DATABASE_URL and TEST_DATABASE_CA; it fails (it does not skip) without them. Synthetic data only.
 // Written before the route, the service and the NOOP repository exist: until PR-L1-3c C4 every case fails (the modules are missing).
 import { readFile } from "node:fs/promises";
-import { Client, type Pool } from "pg";
+import { Client, Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createCheckoutAttemptRepository } from "../../packages/db/src/index.ts";
 import {
@@ -26,6 +26,7 @@ import {
   returnUrlOf,
   WEB,
 } from "../harness/api/checkout-continuation-rig.ts";
+import { createFakeMonotonicClock } from "../harness/clock/monotonic.ts";
 import {
   ageBinding,
   type DbCheckoutApp,
@@ -42,6 +43,7 @@ import {
   forceAttempt,
   LIFETIME_SECONDS,
   MARGIN_SECONDS,
+  nextSessionId,
   type PreparedOrder,
   readAttempts,
   readBindings,
@@ -53,7 +55,9 @@ import {
   sessionFor,
   setOrderState,
   startAttempt,
+  suspendSale,
 } from "../harness/db/checkout-attempt-fixtures.ts";
+import { startCommitAcknowledgementDropProxy } from "../harness/db/commit-proxy.ts";
 import {
   runtimePool,
   seedEvent,
@@ -775,5 +779,537 @@ describe("TC-PAY-CHK-003-306 an Attempt that is already resolved when transactio
     expect(
       await checkoutState(admin, { orderRef: order.orderRef, orderId: order.orderId }),
     ).toEqual(holder.before);
+  });
+});
+
+// ---- PR-L1-3c v1.3 (reviewer F-6): the branches of SPEC-110 section 29 and SPEC-170 section 32 (1)-(10) --------------------
+
+/** A promise that is settled from outside (a hook that holds a request until the test lets it go). */
+function deferred<T = void>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+const noUrl = async (res: Response) => {
+  const text = await bodyText(res);
+  expect(text).not.toContain('"checkout"');
+  expect(text).not.toContain('"url"');
+  expect(text).not.toContain("checkout.stripe.com");
+};
+const consistencyFailures = (app: DbCheckoutApp) =>
+  app.records.filter((record) => record.failure_class === "CONSISTENCY_FAILURE");
+
+describe("TC-REL-PAY-013-304 (v1.3) a FAILED latest Attempt whose sales Rule no longer holds is 409 (PAY-CHK-010, REL-PAY-013, SPEC-110 section 29 branch 1, SPEC-170 section 32 (1))", () => {
+  it("TC-REL-PAY-013-304 the sale is suspended and the Allocation is still held: 409 STATE_CONFLICT (details null), no Attempt, no Binding, no create, no record for the key", async () => {
+    const { order, who, app } = await prepared();
+    const start = await startAttempt(repo(), order);
+    await forceAttempt(admin, start.attemptRef, { result: "FAILED" });
+    await suspendSale(admin, { kind: "entry", id: (order.offering as { id: string }).id });
+    const before = await checkoutState(admin, order);
+    const rows = await recordRowsOf(admin, who.id);
+    const res = await app.post(order.orderRef, { "Idempotency-Key": OTHER_KEY });
+    expect(res.status).toBe(409);
+    const error = await errorOf(res);
+    expect(error.code).toBe("STATE_CONFLICT");
+    expect(error.details).toBeNull();
+    await noUrl(res);
+    expect(await checkoutState(admin, order)).toEqual(before);
+    expect(before.order.state).toBe("PREPARED");
+    expect(before.bindings).toEqual([]);
+    expect(app.double.requests).toHaveLength(0);
+    expect(await recordRowsOf(admin, who.id)).toEqual(rows);
+  });
+});
+
+describe("TC-PAY-CHK-003-307 transaction B revalidation that fails: 424, Attempt UNKNOWN, no Binding, Order unchanged (PAY-CHK-003, PAY-ORD-009, OBS-PAY-003, PAY-CHK-013, REL-PAY-013, SPEC-110 section 29 branch 3, SPEC-170 section 32 (3))", () => {
+  type Mutation = "amount" | "resources";
+  async function run(change: Mutation, convertedFirst: boolean) {
+    const reached = deferred();
+    const release = deferred();
+    const { order, who, app } = await prepared(
+      {},
+      {
+        hooks: {
+          beforeBind: async (input) => {
+            reached.resolve();
+            await release.promise;
+            // Stripe answered with another amount than the Order's total: the Session of the request is changed, not the Order
+            // (skewing the Order's total is the DB-ORD-003 integrity defect, which bind throws for: TC-DB-ORD-003-002).
+            if (change === "amount") (input.session as { amountTotal: number }).amountTotal += 1;
+          },
+        },
+      },
+    );
+    const pending = app.post(order.orderRef, { "Idempotency-Key": KEY });
+    await reached.promise;
+    const attemptRef = first(await readAttempts(admin, order.orderId)).ref;
+    const originalRows = await recordRowsOf(admin, who.id);
+    if (convertedFirst) {
+      // A purchase continuation while the request is held: the Attempt is older than 60 seconds, so it becomes UNKNOWN.
+      await forceAttempt(admin, attemptRef, { startedSecondsAgo: 90 });
+      const continued = await app.post(order.orderRef, { "Idempotency-Key": OTHER_KEY });
+      expect(continued.status).toBe(424);
+      expect(first(await readAttempts(admin, order.orderId)).result).toBe("UNKNOWN");
+    }
+    if (change === "resources") await releaseAllocations(admin, order);
+    release.resolve();
+    const res = await pending;
+    return { order, who, app, res, originalRows };
+  }
+
+  it.each([
+    ["PENDING, amount", "amount", false],
+    ["PENDING, resources", "resources", false],
+    ["UNKNOWN (converted while held), amount", "amount", true],
+    ["UNKNOWN (converted while held), resources", "resources", true],
+  ] as const)("TC-PAY-CHK-003-307 %s", async (_name, change, convertedFirst) => {
+    const { order, who, app, res, originalRows } = await run(change, convertedFirst);
+    expect(res.status).toBe(424);
+    expect((await errorOf(res)).code).toBe("STRIPE_TEMPORARY_FAILURE");
+    await noUrl(res);
+    expect(await readBindings(admin, order.orderId)).toEqual([]);
+    expect((await readAttempts(admin, order.orderId)).map((attempt) => attempt.result)).toEqual([
+      "UNKNOWN",
+    ]);
+    const orderRow = await readOrder(admin, order.orderRef);
+    expect(orderRow.state).toBe("PREPARED");
+    expect(orderRow.total).toBe(order.total);
+    expect(app.double.requests).toHaveLength(1);
+    expect(consistencyFailures(app)).toHaveLength(change === "amount" ? 1 : 0);
+    const rows = await recordRowsOf(admin, who.id);
+    expect(rows.slice(0, originalRows.length)).toEqual(originalRows);
+    expect(rows).toHaveLength(originalRows.length + (convertedFirst ? 1 : 0));
+  });
+});
+
+describe("TC-PAY-CHK-003-308 an unknown COMMIT of transaction B and a failed UNKNOWN record: 503 (PAY-CHK-003, DB-TXN-003, REL-DB-006, REL-DB-008, SPEC-110 section 29 branch 4, SPEC-170 section 32 (4))", () => {
+  it("TC-PAY-CHK-003-308 (a) the COMMIT of transaction B is made but its acknowledgement is lost: 503, the Attempt stays SUCCEEDED (record(UNKNOWN) is unchanged), one active Binding, AWAITING_PAYMENT; the same key again is 200 reused true with no new create", async () => {
+    const target = new URL(url as string);
+    target.username = "app_api_runtime";
+    target.password = "";
+    const proxy = await startCommitAcknowledgementDropProxy(target, { mode: "drop_ack" });
+    const lossy = new Pool({ connectionString: proxy.url, ssl: false, max: 1 });
+    lossy.on("error", () => undefined);
+    try {
+      const { order, who, app } = await prepared({}, { bindPool: lossy });
+      const res = await app.post(order.orderRef, { "Idempotency-Key": KEY });
+      expect(res.status).toBe(503);
+      expect((await errorOf(res)).code).toBe("DATABASE_TEMPORARY_FAILURE");
+      await noUrl(res);
+      expect(proxy.didDrop()).toBe(true);
+      const state = await checkoutState(admin, order);
+      expect(state.order.state).toBe("AWAITING_PAYMENT");
+      expect(state.attempts.map((attempt) => attempt.result)).toEqual(["SUCCEEDED"]);
+      expect(first(state.attempts).errorCode).toBeNull();
+      expect(state.bindings.filter((binding) => binding.active)).toHaveLength(1);
+      expect(app.seen.record).toBe(1);
+      expect(app.eventsOf(EVENT_UNKNOWN)).toHaveLength(0);
+      const rows = await recordRowsOf(admin, who.id);
+      expect(rows).toHaveLength(1);
+
+      const again = await app.post(order.orderRef, { "Idempotency-Key": KEY });
+      expect(again.status).toBe(200);
+      const data = await dataOf(again);
+      expect((data.checkout as { reused: boolean }).reused).toBe(true);
+      expect((data.checkout as { url: string }).url).toContain(first(app.double.sessions).id);
+      expect(app.double.requests).toHaveLength(1);
+      expect(app.double.retrieves).toHaveLength(1);
+      expect(await readAttempts(admin, order.orderId)).toHaveLength(1);
+      expect(await recordRowsOf(admin, who.id)).toEqual(rows);
+    } finally {
+      await lossy.end().catch(() => undefined);
+      await proxy.close();
+    }
+  });
+
+  it("TC-PAY-CHK-003-308 (b) the update that records UNKNOWN fails (57014): 503, the Attempt stays PENDING, the Order PREPARED, no Binding, the record rows are unchanged", async () => {
+    const { order, who, app } = await prepared();
+    app.double.inject({ point: "status_5xx", status: 503 }, "always");
+    const fault = await installAttemptUpdateCanceledFault(admin, { result: "UNKNOWN" });
+    try {
+      const res = await app.post(order.orderRef, { "Idempotency-Key": KEY });
+      expect(res.status).toBe(503);
+      expect((await errorOf(res)).code).toBe("DATABASE_TEMPORARY_FAILURE");
+      await noUrl(res);
+      expect(await fault.raised()).toBeGreaterThanOrEqual(1);
+    } finally {
+      await fault.remove();
+    }
+    expect((await readAttempts(admin, order.orderId)).map((attempt) => attempt.result)).toEqual([
+      "PENDING",
+    ]);
+    expect((await readOrder(admin, order.orderRef)).state).toBe("PREPARED");
+    expect(await readBindings(admin, order.orderId)).toEqual([]);
+    expect(await recordRowsOf(admin, who.id)).toHaveLength(1);
+  });
+});
+
+describe("TC-PAY-CHK-003-310 an Attempt that is already resolved when transaction B runs: 409 past the Deadline, 500 otherwise, nothing written (PAY-CHK-003, PAY-CHK-012, SPEC-110 section 29 branch 6 and step 12, SPEC-170 section 32 (6))", () => {
+  type Resolve = (ctx: {
+    app: DbCheckoutApp;
+    order: PreparedOrder;
+    input: Parameters<DbCheckoutApp["real"]["bindCheckoutAndAwaitPayment"]>[0];
+  }) => Promise<void>;
+  const cases: [string, 409 | 500, Resolve][] = [
+    [
+      "(a) the same Session is bound and the Payment Deadline has passed",
+      409,
+      async ({ app, order, input }) => {
+        expect((await app.real.bindCheckoutAndAwaitPayment(input)).status).toBe("bound");
+        await ageBinding(admin, order.orderId, 31);
+      },
+    ],
+    [
+      "(b) the Attempt is bound to a different Session ID",
+      500,
+      async ({ app, input }) => {
+        const other = { ...input, session: { ...input.session, sessionId: nextSessionId() } };
+        expect((await app.real.bindCheckoutAndAwaitPayment(other)).status).toBe("bound");
+      },
+    ],
+    [
+      "(c) the Binding is there and the Order is not AWAITING_PAYMENT",
+      500,
+      async ({ app, order, input }) => {
+        expect((await app.real.bindCheckoutAndAwaitPayment(input)).status).toBe("bound");
+        await setOrderState(admin, order.orderRef, "CANCELED");
+      },
+    ],
+    [
+      "(d) the Binding is no longer active",
+      500,
+      async ({ app, order, input }) => {
+        expect((await app.real.bindCheckoutAndAwaitPayment(input)).status).toBe("bound");
+        await admin.query(
+          "UPDATE app.payment_bindings SET is_active = false, deactivated_at = now() WHERE order_id = $1::bigint",
+          [order.orderId],
+        );
+      },
+    ],
+    [
+      "(e) the Attempt is SUCCEEDED and has no Binding",
+      500,
+      async ({ order }) => {
+        await forceAttempt(admin, first(await readAttempts(admin, order.orderId)).ref, {
+          result: "SUCCEEDED",
+          responded: true,
+        });
+      },
+    ],
+    [
+      "(f) the Attempt is FAILED and has no Binding",
+      500,
+      async ({ order }) => {
+        await forceAttempt(admin, first(await readAttempts(admin, order.orderId)).ref, {
+          result: "FAILED",
+        });
+      },
+    ],
+  ];
+  it.each(cases)("TC-PAY-CHK-003-310 %s", async (_name, status, resolveIt) => {
+    const reached = deferred();
+    const release = deferred();
+    const seenState: { value?: Awaited<ReturnType<typeof checkoutState>>; rows?: unknown[] } = {};
+    let handle: DbCheckoutApp | undefined;
+    let held: PreparedOrder | undefined;
+    const { order, who, app } = await prepared(
+      {},
+      {
+        hooks: {
+          beforeBind: async (input) => {
+            await resolveIt({
+              app: handle as DbCheckoutApp,
+              order: held as PreparedOrder,
+              input,
+            });
+            seenState.value = await checkoutState(admin, held as PreparedOrder);
+            seenState.rows = await recordRowsOf(admin, (handle as unknown as { who: Who }).who.id);
+            reached.resolve();
+            await release.promise;
+          },
+        },
+      },
+    );
+    handle = Object.assign(app, { who });
+    held = order;
+    const pending = app.post(order.orderRef, { "Idempotency-Key": KEY });
+    await reached.promise;
+    release.resolve();
+    const res = await pending;
+    expect(res.status).toBe(status);
+    const error = await errorOf(res);
+    expect(error.code).toBe(status === 409 ? "STATE_CONFLICT" : "INTERNAL_ERROR");
+    expect(error.details).toBeNull();
+    if (status === 500) expect(error.retryable).toBe(false);
+    await noUrl(res);
+    expect(consistencyFailures(app)).toHaveLength(status === 409 ? 0 : 1);
+    expect(await checkoutState(admin, order)).toEqual(seenState.value);
+    expect(await recordRowsOf(admin, who.id)).toEqual(seenState.rows);
+    expect(app.double.requests).toHaveLength(1);
+  });
+});
+
+describe("TC-PAY-CHK-012-304 re-use with the real lookup: one read-only retrieve, no automatic retry, no record on a failure (PAY-CHK-012, REL-RTY-012, API-IDM-004, DB-IDM-001, SPEC-110 section 29 step 3, SPEC-170 section 32 (8))", () => {
+  async function active(appOptions: Partial<Parameters<typeof dbCheckoutApp>[0]> = {}) {
+    const made = await prepared({}, appOptions);
+    expect((await made.app.post(made.order.orderRef, { "Idempotency-Key": KEY })).status).toBe(200);
+    return made;
+  }
+  const untouched = async (
+    made: Awaited<ReturnType<typeof active>>,
+    before: unknown,
+    rows: unknown,
+  ) => {
+    expect(await checkoutState(admin, made.order)).toEqual(before);
+    expect(await recordRowsOf(admin, made.who.id)).toEqual(rows);
+    expect(made.app.double.requests).toHaveLength(1);
+  };
+
+  it.each([
+    [
+      "(a) a temporary failure",
+      424,
+      "STRIPE_TEMPORARY_FAILURE",
+      (made: Awaited<ReturnType<typeof active>>) => made.app.double.injectRetrieveFault(503, 1),
+    ],
+    [
+      "(b) a definitive failure",
+      500,
+      "INTERNAL_ERROR",
+      (made: Awaited<ReturnType<typeof active>>) => made.app.double.injectRetrieveFault(404, 1),
+    ],
+    [
+      "(c) a Session that is not open",
+      409,
+      "STATE_CONFLICT",
+      (made: Awaited<ReturnType<typeof active>>) =>
+        made.app.double.setSessionStatus(first(made.app.double.sessions).id, "complete"),
+    ],
+  ] as const)(
+    "TC-PAY-CHK-012-304 %s: %i, no URL, one retrieve, no record, nothing changed",
+    async (_name, status, code, arrange) => {
+      const made = await active();
+      const before = await checkoutState(admin, made.order);
+      const rows = await recordRowsOf(admin, made.who.id);
+      arrange(made);
+      const res = await made.app.post(made.order.orderRef, { "Idempotency-Key": OTHER_KEY });
+      expect(res.status).toBe(status);
+      const error = await errorOf(res);
+      expect(error.code).toBe(code);
+      if (status === 500) expect(error.retryable).toBe(false);
+      if (status === 409) expect(error.details).toBeNull();
+      await noUrl(res);
+      expect(made.app.double.retrieves).toHaveLength(1);
+      await untouched(made, before, rows);
+    },
+  );
+
+  it("TC-PAY-CHK-012-304 (d) the retrieve answers after the Payment Deadline (the clocks move in the hook): 409, the NOOP record stays (ORDER, the Order reference only), the same key again is 409 with no new retrieve", async () => {
+    const clock = createFakeMonotonicClock();
+    const armed = { value: false };
+    const made = await active({
+      clock,
+      hooks: {
+        onRetrieve: async () => {
+          if (!armed.value) return;
+          await ageBinding(admin, held.order.orderId, 31);
+          clock.advance(31 * 60 * 1000);
+        },
+      },
+    });
+    const held = made;
+    const rowsBefore = await recordRowsOf(admin, made.who.id);
+    armed.value = true;
+    const res = await made.app.post(made.order.orderRef, { "Idempotency-Key": OTHER_KEY });
+    expect(res.status).toBe(409);
+    const error = await errorOf(res);
+    expect(error.code).toBe("STATE_CONFLICT");
+    expect(error.details).toBeNull();
+    await noUrl(res);
+    expect(made.app.double.retrieves).toHaveLength(1);
+    const rows = await recordRowsOf(admin, made.who.id);
+    expect(rows).toHaveLength(rowsBefore.length + 1);
+    expect(await recordsOfProfile(made.who)).toEqual([
+      { operationId: "API-CHK-001", type: "ORDER", refs: [made.order.orderRef] },
+      { operationId: "API-CHK-001", type: "ORDER", refs: [made.order.orderRef] },
+    ]);
+    expect(JSON.stringify(rows.slice(-1))).not.toContain(first(made.app.double.sessions).id);
+    const state = await checkoutState(admin, made.order);
+    expect(state.order.state).toBe("AWAITING_PAYMENT");
+    expect(state.bindings.filter((binding) => binding.active)).toHaveLength(1);
+
+    const again = await made.app.post(made.order.orderRef, { "Idempotency-Key": OTHER_KEY });
+    expect(again.status).toBe(409);
+    expect(made.app.double.retrieves).toHaveLength(1);
+    expect(await recordRowsOf(admin, made.who.id)).toEqual(rows);
+  });
+});
+
+describe("TC-PAY-CHK-009-301 the Attempt changed between the Provider's answer and the recording of the result: 424, the changed Attempt is kept (PAY-CHK-009, REL-PAY-004, REL-PAY-013, PAY-CHK-010, DB-TXN-003, SPEC-110 section 29 branch 7, SPEC-170 section 32 (9))", () => {
+  type Provider = "FAILED" | "UNKNOWN_5XX" | "UNKNOWN_LOST";
+  type Change = "continued" | "reconciled_bound" | "reconciled_failed";
+  async function held(provider: Provider, change: Change) {
+    const reached = deferred();
+    const release = deferred();
+    const { order, who, app } = await prepared(
+      {},
+      {
+        hooks: {
+          beforeRecord: async () => {
+            reached.resolve();
+            await release.promise;
+          },
+        },
+      },
+    );
+    if (provider === "FAILED") app.double.inject({ point: "definitive_4xx", status: 401 }, 1);
+    else if (provider === "UNKNOWN_5XX")
+      app.double.inject({ point: "status_5xx", status: 503 }, "always");
+    else app.double.inject({ point: "accepted_then_response_lost", mode: "reset" }, "always");
+    const pending = app.post(order.orderRef, { "Idempotency-Key": KEY });
+    await reached.promise;
+    // Stripe has answered and the result is not recorded yet: no transaction is open.
+    expect(await runtimeBackendsNotIdle(admin)).toEqual([]);
+    const attempt = first(await readAttempts(admin, order.orderId));
+    if (change === "continued") {
+      await forceAttempt(admin, attempt.ref, { startedSecondsAgo: 90 });
+      expect((await app.post(order.orderRef, { "Idempotency-Key": OTHER_KEY })).status).toBe(424);
+      expect(first(await readAttempts(admin, order.orderId)).result).toBe("UNKNOWN");
+    } else if (change === "reconciled_bound") {
+      const startedSec = Number(attempt.startedSec);
+      const sessionId =
+        app.double.sessions.length > 0 ? first(app.double.sessions).id : nextSessionId();
+      const bound = await app.real.bindCheckoutAndAwaitPayment({
+        orderRef: order.orderRef,
+        attemptRef: attempt.ref,
+        session: {
+          sessionId,
+          createdAt: startedSec + 1,
+          expiresAt: startedSec + LIFETIME_SECONDS + MARGIN_SECONDS,
+          amountTotal: Number(order.total),
+          currency: order.currency,
+        },
+      });
+      expect(bound.status).toBe("bound");
+    } else {
+      const recorded = await app.real.recordCheckoutAttemptResult({
+        orderRef: order.orderRef,
+        attemptRef: attempt.ref,
+        result: "FAILED",
+        errorCode: "SYNTHETIC_RECONCILED",
+      });
+      expect(recorded.status).toBe("recorded");
+    }
+    const snapshot = await checkoutState(admin, order);
+    const rows = await recordRowsOf(admin, who.id);
+    release.resolve();
+    const res = await pending;
+    expect(res.status).toBe(424);
+    expect((await errorOf(res)).code).toBe("STRIPE_TEMPORARY_FAILURE");
+    await noUrl(res);
+    expect(app.seen.record).toBe(1);
+    expect(consistencyFailures(app)).toHaveLength(0);
+    return { order, who, app, snapshot, rows };
+  }
+
+  it("TC-PAY-CHK-009-301 (a) a continuation made it UNKNOWN, Stripe refused: record is unchanged{UNKNOWN}; later continuations and the same key stay 424 and create no Attempt", async () => {
+    const { order, who, app, snapshot } = await held("FAILED", "continued");
+    const state = await checkoutState(admin, order);
+    expect(state.attempts.map((attempt) => attempt.result)).toEqual(["UNKNOWN"]);
+    expect(first(state.attempts).errorCode).toBe(first(snapshot.attempts).errorCode);
+    expect(state.order.state).toBe("PREPARED");
+    expect(state.bindings).toEqual([]);
+    const created = app.double.requests.length;
+    for (const key of ["synthetic-key-third-00001", KEY]) {
+      expect((await app.post(order.orderRef, { "Idempotency-Key": key })).status).toBe(424);
+    }
+    expect(await readAttempts(admin, order.orderId)).toHaveLength(1);
+    expect(app.double.requests).toHaveLength(created);
+    expect(who.id).toBeTruthy();
+  });
+
+  it("TC-PAY-CHK-009-301 (b) a continuation made it UNKNOWN, Stripe was unknown too: the Attempt stays UNKNOWN, 424, the same key does not call the Provider", async () => {
+    const { order, app } = await held("UNKNOWN_5XX", "continued");
+    const state = await checkoutState(admin, order);
+    expect(state.attempts.map((attempt) => attempt.result)).toEqual(["UNKNOWN"]);
+    expect(state.order.state).toBe("PREPARED");
+    expect(state.bindings).toEqual([]);
+    const created = app.double.requests.length;
+    expect((await app.post(order.orderRef, { "Idempotency-Key": KEY })).status).toBe(424);
+    expect(app.double.requests).toHaveLength(created);
+  });
+
+  it("TC-PAY-CHK-009-301 (c1) a reconciliation bound the Session (the answer was lost): record is unchanged{SUCCEEDED}, 424, nothing changes; the same key then converges to 200 reused true with no create", async () => {
+    const { order, who, app, snapshot, rows } = await held("UNKNOWN_LOST", "reconciled_bound");
+    expect(await checkoutState(admin, order)).toEqual(snapshot);
+    expect(snapshot.order.state).toBe("AWAITING_PAYMENT");
+    expect(snapshot.bindings.filter((binding) => binding.active)).toHaveLength(1);
+    const created = app.double.requests.length;
+    const again = await app.post(order.orderRef, { "Idempotency-Key": KEY });
+    expect(again.status).toBe(200);
+    expect(((await dataOf(again)).checkout as { reused: boolean }).reused).toBe(true);
+    expect(app.double.requests).toHaveLength(created);
+    expect(app.double.retrieves).toHaveLength(1);
+    expect(await recordRowsOf(admin, who.id)).toEqual(rows);
+  });
+
+  it("TC-PAY-CHK-009-301 (c2) a reconciliation bound a Session while Stripe had refused: record is unchanged{SUCCEEDED}, 424, nothing changes", async () => {
+    const { order, snapshot } = await held("FAILED", "reconciled_bound");
+    expect(await checkoutState(admin, order)).toEqual(snapshot);
+    expect(first(snapshot.attempts).result).toBe("SUCCEEDED");
+  });
+
+  it.each([
+    ["(d1) Stripe was unknown", "UNKNOWN_5XX"],
+    ["(d2) Stripe refused", "FAILED"],
+  ] as const)(
+    "TC-PAY-CHK-009-301 %s and a reconciliation made the Attempt FAILED: record is unchanged{FAILED}, 424, the Attempt, Order and Binding are as the reconciliation left them",
+    async (_name, provider) => {
+      const { order, snapshot } = await held(provider, "reconciled_failed");
+      expect(await checkoutState(admin, order)).toEqual(snapshot);
+      expect(first(snapshot.attempts).result).toBe("FAILED");
+      expect(snapshot.order.state).toBe("PREPARED");
+      expect(snapshot.bindings).toEqual([]);
+    },
+  );
+
+  it("TC-PAY-CHK-009-301 (d2) the same key after a reconciled FAILED starts a new Attempt (PAY-CHK-010): 200 reused false, a second Attempt of another Stripe key, the record unchanged", async () => {
+    const { order, who, app, rows } = await held("FAILED", "reconciled_failed");
+    const created = app.double.requests.length;
+    const again = await app.post(order.orderRef, { "Idempotency-Key": KEY });
+    expect(again.status).toBe(200);
+    expect(((await dataOf(again)).checkout as { reused: boolean }).reused).toBe(false);
+    const attempts = await readAttempts(admin, order.orderId);
+    expect(attempts.map((attempt) => attempt.attemptNo)).toEqual([1, 2]);
+    expect(new Set(attempts.map((attempt) => attempt.key)).size).toBe(2);
+    expect(app.double.requests).toHaveLength(created + 1);
+    expect(await recordRowsOf(admin, who.id)).toEqual(rows);
+  });
+});
+
+describe("TC-REL-PAY-013-305 PREPARED, the latest Attempt SUCCEEDED, no Binding: 500 and nothing is touched (REL-PAY-013, PAY-CHK-003, TST-CON-001, SPEC-110 section 29 branch 8, SPEC-170 section 32 (10))", () => {
+  it("TC-REL-PAY-013-305 500 INTERNAL_ERROR (retryable false, details null), no create and no retrieve, the Attempt, Order and Binding are identical (updated_at too), no record for the key, one CONSISTENCY_FAILURE and no unknown_result.opened", async () => {
+    const { order, who, app } = await prepared();
+    const start = await startAttempt(repo(), order);
+    await forceAttempt(admin, start.attemptRef, { result: "SUCCEEDED", responded: true });
+    const before = await checkoutState(admin, order);
+    expect(before.order.state).toBe("PREPARED");
+    expect(before.bindings).toEqual([]);
+    const rows = await recordRowsOf(admin, who.id);
+    const res = await app.post(order.orderRef, { "Idempotency-Key": OTHER_KEY });
+    expect(res.status).toBe(500);
+    const error = await errorOf(res);
+    expect(error.code).toBe("INTERNAL_ERROR");
+    expect(error.retryable).toBe(false);
+    expect(error.details).toBeNull();
+    await noUrl(res);
+    expect(app.double.requests).toHaveLength(0);
+    expect(app.double.retrieves).toHaveLength(0);
+    expect(await checkoutState(admin, order)).toEqual(before);
+    expect(await recordRowsOf(admin, who.id)).toEqual(rows);
+    expect(consistencyFailures(app)).toHaveLength(1);
+    expect(app.eventsOf(EVENT_UNKNOWN)).toHaveLength(0);
   });
 });
