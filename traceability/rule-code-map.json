@@ -3785,7 +3785,8 @@
         "apps/reconciliation-worker/src/bootstrap/host.ts",
         "packages/providers/stripe/src/index.ts",
         "packages/providers/stripe/src/same-key-write.ts",
-        "apps/api/src/api/services/checkout-activation.ts"
+        "apps/api/src/api/services/checkout-activation.ts",
+        "packages/providers/stripe/src/checkout.ts"
       ],
       "test_case_ids": [
         "TC-COMMON-004",
@@ -8952,7 +8953,9 @@
       "code_paths": [
         "packages/db/src/transactions/checkout-attempt.ts",
         "packages/domain/src/checkout-session.ts",
-        "apps/api/src/api/services/checkout-activation.ts"
+        "apps/api/src/api/services/checkout-activation.ts",
+        "packages/providers/stripe/src/same-key-write.ts",
+        "packages/providers/stripe/src/checkout.ts"
       ],
       "test_case_ids": [
         "TC-CON-001-022",
@@ -9429,7 +9432,8 @@
         "packages/providers/stripe/src/index.ts",
         "packages/providers/stripe/src/log.ts",
         "apps/api/src/api/services/checkout-activation.ts",
-        "packages/observability/src/index.ts"
+        "packages/observability/src/index.ts",
+        "packages/providers/stripe/src/same-key-write.ts"
       ],
       "test_case_ids": [
         "TC-OBS-GEN-002-301",
@@ -9589,7 +9593,8 @@
         "packages/api-contract/src/schemas/orders.ts",
         "apps/api/src/api/routes.ts",
         "apps/api/src/api/rpc.ts",
-        "apps/api/src/bootstrap/index.ts"
+        "apps/api/src/bootstrap/index.ts",
+        "apps/api/src/api/app.ts"
       ],
       "test_case_ids": [
         "TC-API-001-301",
