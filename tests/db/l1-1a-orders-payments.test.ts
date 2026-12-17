@@ -2237,10 +2237,11 @@ describe("TC-SEC-DB-001-003 app_api_runtime has the 0011 grants plus the 0013 co
       await orderPrivilegeMismatches(
         admin,
         tables.filter((entry) => !separateNames.includes(entry.table)),
+        true,
       ),
     ).toEqual([]);
     expect(checkoutNames.sort()).toEqual([...CHECKOUT_TABLES].sort());
-    expect(await checkoutPrivilegeMismatches(admin)).toEqual([]);
+    expect(await checkoutPrivilegeMismatches(admin, true)).toEqual([]);
     expect(webhookNames).toEqual([WEBHOOK_RECEIPTS]);
     expect(await webhookPrivilegeMismatches(admin)).toEqual([]);
   });
@@ -2248,8 +2249,11 @@ describe("TC-SEC-DB-001-003 app_api_runtime has the 0011 grants plus the 0013 co
   it("TC-SEC-DB-001-003 the column ACLs hold only the app_api_runtime INSERT, 0013 / 0015 UPDATE and 0013 / 0015 / 0016 SELECT columns of the plan (0015 INSERT on the two Checkout tables, 0016 INSERT on webhook_receipts), the table ACLs name app_migrator and the plan's SELECT grant only, and no role may use the seven identity sequences", async () => {
     expect(await columnAclEntries(admin, names)).toEqual(
       [
-        ...expectedOrderColumnAcl(names.filter((name) => !separateNames.includes(name))),
-        ...expectedCheckoutColumnAcl(),
+        ...expectedOrderColumnAcl(
+          names.filter((name) => !separateNames.includes(name)),
+          true,
+        ),
+        ...expectedCheckoutColumnAcl(true),
         ...expectedWebhookColumnAcl(),
       ].sort(),
     );
@@ -2279,10 +2283,11 @@ describe("TC-SEC-DB-001-003 app_api_runtime has the 0011 grants plus the 0013 co
         updateColumn: g.columns[1]?.[0] as string,
       })),
       await liveUngrantedSelectColumns(admin),
+      true,
     );
     // checkout_attempts and payment_bindings follow the 0013 + 0015 column grants (the 0015 columns are readable, the
     // Attempt is updatable, the binding is not, and an INSERT of the granted columns alone reaches NOT NULL).
-    await expectCheckoutRuntimePoolBehavior((role) => poolOf(role as RuntimeRole), admin);
+    await expectCheckoutRuntimePoolBehavior((role) => poolOf(role as RuntimeRole), admin, true);
     // webhook_receipts follows the 0016 column grants (SELECT stripe_event_id and processing_state; no UPDATE and no row
     // lock; an INSERT of the eight granted columns alone reaches NOT NULL).
     await expectWebhookRuntimePoolBehavior((role) => poolOf(role as RuntimeRole), admin);

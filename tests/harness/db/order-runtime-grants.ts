@@ -14,6 +14,18 @@ import {
   ungrantedInsertStatement,
   ungrantedProbeColumn,
 } from "./purchase-runtime-grants.ts";
+import {
+  expectedReconColumnAclEntries,
+  RECON_SELECT_COLUMNS,
+  RECON_UPDATE_COLUMNS,
+  RECONCILIATION_ROLE,
+  reconAnyColumnPrivilege,
+  reconColumnPrivilege,
+} from "./reconciliation-runtime-grants.ts";
+
+// The `reconciliation` flag of the functions below is for the tests that run on the whole migration set: once 0018
+// (PR-L1-3d-0) is in the set, app_reconciliation_runtime holds the privileges of reconciliation-runtime-grants.ts on some of
+// these tables. The tests that stop at an earlier migration keep the default (the role holds nothing there).
 
 /** Column-level UPDATE added by 0013 alone: the release transition only (order/allocation state and its time). */
 export const ORDER_0013_UPDATE_COLUMNS: Readonly<Record<string, readonly string[]>> = {
@@ -221,7 +233,10 @@ export function expectedColumnPrivilege(
   table: string,
   column: string,
   privilege: string,
+  reconciliation = false,
 ): boolean {
+  if (reconciliation && role === RECONCILIATION_ROLE)
+    return reconColumnPrivilege(table, column, privilege);
   if (role !== PURCHASE_API_ROLE) return false;
   if (privilege === "SELECT")
     return hasTableSelect(table) || inMap(ORDER_API_SELECT_COLUMNS, table, column);
@@ -234,7 +249,10 @@ export function expectedAnyColumnPrivilege(
   role: string,
   table: string,
   privilege: string,
+  reconciliation = false,
 ): boolean {
+  if (reconciliation && role === RECONCILIATION_ROLE)
+    return reconAnyColumnPrivilege(table, privilege);
   if (role !== PURCHASE_API_ROLE) return false;
   if (privilege === "SELECT") return hasTableSelect(table) || table in ORDER_API_SELECT_COLUMNS;
   if (privilege === "INSERT") return table in PURCHASE_API_INSERT_COLUMNS;
@@ -259,6 +277,7 @@ export interface TableColumns {
 export async function orderPrivilegeMismatches(
   client: Queryable,
   tables: readonly TableColumns[],
+  reconciliation = false,
 ): Promise<string[]> {
   const roles = [...ALL_RUNTIME_ROLES, "public"];
   const columnTables = tables.flatMap(({ table, columns }) => columns.map(() => table));
@@ -300,12 +319,12 @@ export async function orderPrivilegeMismatches(
       for (const privilege of COLUMN_PRIVILEGES) {
         check(
           `${role} any-column ${privilege} on ${table}`,
-          expectedAnyColumnPrivilege(role, table, privilege),
+          expectedAnyColumnPrivilege(role, table, privilege, reconciliation),
         );
         for (const column of columns)
           check(
             `${role} ${privilege} on ${table}.${column}`,
-            expectedColumnPrivilege(role, table, column, privilege),
+            expectedColumnPrivilege(role, table, column, privilege, reconciliation),
           );
       }
     }
@@ -313,8 +332,11 @@ export async function orderPrivilegeMismatches(
 }
 
 /** The column ACL the plan expects on the given tables: 0011 INSERT + 0013/0014 UPDATE + 0013 SELECT, none grantable. */
-export function expectedOrderColumnAcl(tables: readonly string[]): string[] {
-  const entries: string[] = [];
+export function expectedOrderColumnAcl(
+  tables: readonly string[],
+  reconciliation = false,
+): string[] {
+  const entries: string[] = reconciliation ? expectedReconColumnAclEntries(tables) : [];
   for (const table of tables)
     for (const [privilege, map] of [
       ["INSERT", PURCHASE_API_INSERT_COLUMNS],
@@ -371,10 +393,33 @@ export async function expectOrderRuntimePoolBehavior(
   poolOf: (role: string) => PoolLike,
   tables: readonly { table: string; updateColumn: string }[],
   ungrantedSelect: Readonly<Record<string, readonly string[]>>,
+  reconciliation = false,
 ): Promise<void> {
   for (const [role] of RUNTIME_ROLE_SERVICES) {
     const pool = poolOf(role);
     for (const { table, updateColumn } of tables) {
+      if (reconciliation && role === RECONCILIATION_ROLE && table in RECON_SELECT_COLUMNS) {
+        // 0018 gives the reconciliation role column grants here; the full matrix is TC-SEC-DB-001-015's. This keeps the
+        // refusals that do not depend on them: nothing of an ungranted column, no DELETE or TRUNCATE.
+        if (inMap(RECON_UPDATE_COLUMNS, table, updateColumn))
+          throw new Error(
+            `${table}.${updateColumn} is a granted UPDATE column of the reconciliation`,
+          );
+        for (const statement of [
+          `UPDATE app.${table} SET ${updateColumn} = ${updateColumn} WHERE false`,
+          `DELETE FROM app.${table} WHERE false`,
+          `TRUNCATE app.${table}`,
+          `SELECT * FROM app.${table}`,
+        ])
+          await expect(pool.query(statement), `${role}: ${statement}`).rejects.toMatchObject({
+            code: "42501",
+          });
+        await expect(
+          pool.query(`SELECT ${(RECON_SELECT_COLUMNS[table] ?? []).join(", ")} FROM app.${table}`),
+          `${role}: SELECT granted columns of ${table}`,
+        ).resolves.toBeDefined();
+        continue;
+      }
       if (inMap(ORDER_API_UPDATE_COLUMNS, table, updateColumn))
         throw new Error(`${table}.${updateColumn} is a granted UPDATE column`);
       const api = role === PURCHASE_API_ROLE;
