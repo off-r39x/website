@@ -6,7 +6,9 @@
 // directory (the options of scripts/build-backend.mts; Node's type stripping cannot load the workspace sources) and
 // started as a child process with `node --disable-warning=DEP0169 <bundle>` (the url.parse deprecation notice of a
 // dependency is runtime output, not the entry's, and would otherwise make the empty-stderr assertion about the runtime) and a controlled synthetic environment. No database and no Redis is contacted: the cases fail before any connection is
-// needed (a configuration failure) or at the HTTP listen of a port the test occupies. The test asserts the exit code,
+// needed (a configuration failure) or at the HTTP listen of a port the test occupies. The readiness probe starts
+// before the listen, so the listen cases point the rate limit store at a stand-in this test owns (a local TCP server
+// that drops every connection), never at a Redis that may run where the suite runs (review of #162). The test asserts the exit code,
 // the structured stdout lines and an empty stderr (the API used to write its startup record to stderr, a Worker with an
 // invalid APP_ENV wrote nothing, and a listen failure printed a stack and EADDRINUSE).
 // Synthetic data only: the environment values are reserved-domain placeholders and the invalid value is
@@ -80,8 +82,15 @@ interface Outcome {
   records: Record<string, unknown>[];
 }
 
-/** Starts an entry with a controlled environment (no TEST_*, NODE_OPTIONS or VITEST* of the runner). */
-function run(service: Service, overrides: Record<string, string | undefined>): Promise<Outcome> {
+/**
+ * Starts an entry with a controlled environment (no TEST_*, NODE_OPTIONS or VITEST* of the runner). With
+ * `closedStdout`, the read end of the child's stdout is destroyed at once, so its writes fail with EPIPE.
+ */
+function run(
+  service: Service,
+  overrides: Record<string, string | undefined>,
+  options: { closedStdout?: boolean } = {},
+): Promise<Outcome> {
   const entry = ENTRIES[service];
   const env: Record<string, string | undefined> = { ...process.env };
   for (const key of Object.keys(env))
@@ -104,9 +113,11 @@ function run(service: Service, overrides: Record<string, string | undefined>): P
     });
     let stdout = "";
     let stderr = "";
-    child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
-      stdout += chunk;
-    });
+    if (options.closedStdout) child.stdout.destroy();
+    else
+      child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
+        stdout += chunk;
+      });
     child.stderr.setEncoding("utf8").on("data", (chunk: string) => {
       stderr += chunk;
     });
@@ -177,26 +188,39 @@ describe.each(Object.keys(ENTRIES) as Service[])(
   },
 );
 
+/** Listens on an ephemeral port of `host`; every connection is dropped at once. */
+async function listenOn(host: string, servers: Server[]): Promise<number> {
+  const server = createServer((socket) => socket.destroy());
+  servers.push(server);
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, host, () => resolve());
+  });
+  const address = server.address();
+  const port = typeof address === "object" && address ? address.port : 0;
+  expect(port).toBeGreaterThan(0);
+  return port;
+}
+/** An API environment whose HTTP port is occupied and whose rate limit store is this test's stand-in. */
+async function listenFailureEnv(servers: Server[]): Promise<Record<string, string>> {
+  const occupiedPort = await listenOn("0.0.0.0", servers);
+  const storePort = await listenOn("127.0.0.1", servers);
+  return {
+    ...DEVELOPMENT,
+    PORT: String(occupiedPort),
+    RATE_LIMIT_REDIS_URL: `redis://127.0.0.1:${storePort}`,
+  };
+}
+
 describe("TC-OBS-REC-011-004 API HTTP listen failure (OBS-REC-011 1 to 7)", () => {
-  let occupied: Server | undefined;
+  const servers: Server[] = [];
   afterEach(async () => {
-    const server = occupied;
-    occupied = undefined;
-    if (server) await new Promise<void>((resolve) => server.close(() => resolve()));
+    for (const server of servers.splice(0))
+      await new Promise<void>((resolve) => server.close(() => resolve()));
   });
 
   it("TC-OBS-REC-011-004 an occupied port is one process.startup.failed STARTUP_HTTP_LISTEN, exit code 1, empty stderr, no stack", async () => {
-    const server = createServer();
-    occupied = server;
-    await new Promise<void>((resolve, reject) => {
-      server.once("error", reject);
-      server.listen(0, "0.0.0.0", () => resolve());
-    });
-    const address = server.address();
-    const port = typeof address === "object" && address ? address.port : 0;
-    expect(port).toBeGreaterThan(0);
-
-    const outcome = await run("API", { ...DEVELOPMENT, PORT: String(port) });
+    const outcome = await run("API", await listenFailureEnv(servers));
     expect(outcome.signal).toBeNull();
     expect(outcome.code).toBe(1);
     const failed = named(outcome, "process.startup.failed");
@@ -234,4 +258,34 @@ describe("TC-OBS-REC-011-004 API HTTP listen failure (OBS-REC-011 1 to 7)", () =
     for (const value of Object.values(syntheticApiEnv()))
       if (value && value.length >= 12) expect(outcome.stdout).not.toContain(value);
   }, 40_000);
+});
+
+// Review of #162: a write to a closed stdout fails through the stream's error event, outside any try/catch. It must
+// neither reach Node's default handler (a stack on stderr, OBS-REC-011 6) nor change the exit code (OBS-REC-011 5).
+describe("TC-OBS-REC-011-005 a startup record written to a closed stdout (OBS-REC-011 5, 6, OBS-SEC-014)", () => {
+  const servers: Server[] = [];
+  afterEach(async () => {
+    for (const server of servers.splice(0))
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+  });
+
+  // (a) fixes the behavior rather than reproducing a defect: before the guard it already passed, because the flush
+  // callback ended the process before the error event fired. (b) failed before the guard.
+  it("TC-OBS-REC-011-005 (a) the API listen failure exits with code 1 and an empty stderr", async () => {
+    const outcome = await run("API", await listenFailureEnv(servers), { closedStdout: true });
+    expect(outcome.signal).toBeNull();
+    expect(outcome.code).toBe(1);
+    expect(outcome.stderr).toBe("");
+  }, 40_000);
+
+  it.each(Object.keys(ENTRIES) as Service[])(
+    "TC-OBS-REC-011-005 (b) the %s Security Configuration line exits with code 1 and an empty stderr",
+    async (service) => {
+      const outcome = await run(service, { APP_ENV: SECRET_LIKE }, { closedStdout: true });
+      expect(outcome.signal).toBeNull();
+      expect(outcome.code).toBe(1);
+      expect(outcome.stderr).toBe("");
+    },
+    30_000,
+  );
 });

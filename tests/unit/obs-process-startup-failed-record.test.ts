@@ -12,12 +12,16 @@
 // Written before the implementation: emitStartupFailure, PROCESS_ACTOR_TYPES, the event name process.startup.failed
 // and STARTUP_ERROR_CODES are not exported / known yet, so at run time the imports are undefined and the assertions
 // below fail (this file does not type-check until they exist: an intended failure).
+
+import { EventEmitter } from "node:events";
 import { STARTUP_ERROR_CODES } from "@off-r39x/config";
 import {
   createLogger,
   emitStartupFailure,
+  guardStreamErrors,
   type LogEvent,
   PROCESS_ACTOR_TYPES,
+  STARTUP_FAILURE_CODES,
 } from "@off-r39x/observability";
 import { describe, expect, it } from "vitest";
 
@@ -25,6 +29,7 @@ const EVENT = "process.startup.failed";
 const SECRET_LIKE = "invalid-sensitive-value";
 const UUID = "00000000-0000-4000-8000-0000000b3a01";
 const EXPECTED_CODES = [
+  "STARTUP_DATABASE_CLIENT",
   "STARTUP_TOKEN_VERIFIER",
   "STARTUP_RATE_LIMIT_STORE_ADAPTER",
   "STARTUP_RATE_LIMITER",
@@ -125,8 +130,10 @@ describe("TC-OBS-REC-011-001 process.startup.failed record (OBS-REC-011, section
     },
   );
 
-  it("TC-OBS-REC-011-001 (b) STARTUP_ERROR_CODES is the nine values in order and each is accepted, UNEXPECTED_INTERNAL_ERROR included", () => {
+  it("TC-OBS-REC-011-001 (b) STARTUP_ERROR_CODES is the ten values in order and each is accepted, UNEXPECTED_INTERNAL_ERROR included", () => {
     expect(STARTUP_ERROR_CODES, "exported by @off-r39x/config").toEqual(EXPECTED_CODES);
+    // OBS-REC-011 2: the log schema holds the same source-controlled list (observability cannot import config).
+    expect(STARTUP_FAILURE_CODES, "exported by @off-r39x/observability").toEqual(EXPECTED_CODES);
     for (const code of [...EXPECTED_CODES, "UNEXPECTED_INTERNAL_ERROR"] as const) {
       if (code !== "UNEXPECTED_INTERNAL_ERROR") expect(code).toMatch(/^STARTUP_[A-Z0-9_]+$/);
       const lines: string[] = [];
@@ -142,6 +149,7 @@ describe("TC-OBS-REC-011-001 process.startup.failed record (OBS-REC-011, section
   it.each([
     ["a lower-case error_code", { error_code: "startup_http_listen" }],
     ["the bare prefix", { error_code: "STARTUP_" }],
+    ["an unregistered STARTUP_ code", { error_code: "STARTUP_OTHER" }],
     ["a readiness error_code", { error_code: "READINESS_TIMEZONE" }],
     ["a response error_code", { error_code: "TEMPORARY_UNAVAILABLE" }],
     ["no error_code", { error_code: undefined }],
@@ -156,6 +164,9 @@ describe("TC-OBS-REC-011-001 process.startup.failed record (OBS-REC-011, section
     ["an API Operation ID", { operation_id: "API-PUB-001" }],
     ["an operation_execution_id", { operation_execution_id: UUID }],
     ["a request_id", { request_id: UUID }],
+    ["an omitted operation_id", { operation_id: undefined }],
+    ["an omitted operation_execution_id", { operation_execution_id: undefined }],
+    ["an omitted request_id", { request_id: undefined }],
     ["a control_category", { control_category: "security_configuration" }],
     ["no actor_ref", { actor_ref: undefined }],
     ["a string actor_ref", { actor_ref: "api" }],
@@ -210,5 +221,32 @@ describe("TC-OBS-REC-011-001 process.startup.failed record (OBS-REC-011, section
     expect(lines).toHaveLength(1);
     expect(lines[0]).not.toContain(SECRET_LIKE);
     expect(lines[0]).not.toContain("-setting");
+  });
+});
+
+// Review of #162: a write to a closed pipe fails through the stream's error event, outside any try/catch. The guard
+// keeps it from Node's default handler (OBS-REC-011 5, 6); one listener per stream, however often it is called.
+describe("TC-OBS-REC-011-001 (e) guardStreamErrors", () => {
+  it("TC-OBS-REC-011-001 (e) adds one error listener per stream and an error event no longer throws", () => {
+    const stream = new EventEmitter();
+    expect(() => stream.emit("error", new Error(`Synthetic EPIPE ${SECRET_LIKE}`))).toThrow();
+    guardStreamErrors(stream as unknown as NodeJS.WritableStream);
+    guardStreamErrors(stream as unknown as NodeJS.WritableStream);
+    expect(stream.listenerCount("error")).toBe(1);
+    expect(() => stream.emit("error", new Error(`Synthetic EPIPE ${SECRET_LIKE}`))).not.toThrow();
+  });
+
+  it("TC-OBS-REC-011-001 (e) the default stream is process.stdout, guarded once", () => {
+    const before = process.stdout.listenerCount("error");
+    guardStreamErrors();
+    const count = process.stdout.listenerCount("error");
+    // One listener is added unless this module already guarded stdout (a default sink used earlier in the same
+    // module instance): the increase is 0 or 1, never more, and stdout holds at least the guard.
+    expect(count - before).toBeGreaterThanOrEqual(0);
+    expect(count - before).toBeLessThanOrEqual(1);
+    expect(count).toBeGreaterThan(0);
+    guardStreamErrors();
+    guardStreamErrors(process.stdout);
+    expect(process.stdout.listenerCount("error")).toBe(count);
   });
 });

@@ -18,7 +18,7 @@ import { EventEmitter } from "node:events";
 import { createWorker } from "@off-r39x/application/worker";
 import { createTokenVerifier } from "@off-r39x/auth";
 import * as config from "@off-r39x/config";
-import { createPrincipalRepository } from "@off-r39x/db";
+import { createDatabase, createPrincipalRepository } from "@off-r39x/db";
 import { createRedisRateLimitStore } from "@off-r39x/rate-limit-redis";
 import { createRateLimiter } from "@off-r39x/security";
 import { afterEach, describe, expect, it, type Mock, vi } from "vitest";
@@ -208,6 +208,8 @@ afterEach(() => {
     vi.mocked(startReadinessProbe),
     vi.mocked(serve),
     vi.mocked(createPrincipalRepository),
+    // mockReset restores the stub given to vi.fn (Vitest 3); a Once implementation never outlives its case.
+    vi.mocked(createDatabase),
     vi.mocked(createResendSender),
     vi.mocked(createResendLookup),
     vi.mocked(createStripeLookup),
@@ -258,10 +260,10 @@ function expectNothingRecorded(): void {
 }
 
 describe("TC-OBS-REC-011-002 (a) startupStep", () => {
-  it("returns the value and exports the nine codes", () => {
+  it("returns the value and exports the ten codes", () => {
     expect(startupStep, "exported by @off-r39x/config").toBeTypeOf("function");
     expect(startupStep("test", "STARTUP_HTTP_APP", () => 7)).toBe(7);
-    expect(STARTUP_ERROR_CODES).toHaveLength(9);
+    expect(STARTUP_ERROR_CODES).toHaveLength(10);
   });
 
   it.each([
@@ -408,6 +410,31 @@ describe.each([
     expectStartupFailure(failure, "STARTUP_WORKER_HOST");
     expectNothingRecorded();
   });
+});
+
+// Review of #162: the URL and role checks are the configuration (OBS-SEC-011 3); building the pool and the Drizzle
+// client after them is a startup step (OBS-REC-011 2), never STARTUP.SECURITY_CONFIGURATION.
+describe("TC-OBS-REC-011-002 (e) the database client after the configuration checks", () => {
+  it("API: createDatabase that throws is STARTUP_DATABASE_CLIENT and nothing is served", () => {
+    vi.mocked(createDatabase).mockImplementationOnce(throwing);
+    const { failure } = attempt(() => bootstrap(apiEnv(), { rateLimitStore: createMemoryStore() }));
+    expectStartupFailure(failure, "STARTUP_DATABASE_CLIENT");
+    expect(serve).not.toHaveBeenCalled();
+    expectNothingRecorded();
+  });
+  it.each([
+    ["email-worker", bootstrapEmailWorker, emailHost],
+    ["reconciliation-worker", bootstrapReconciliationWorker, reconciliationHost],
+  ] as const)(
+    "%s: createDatabase that throws is STARTUP_DATABASE_CLIENT and the host is not started",
+    (service, boot, host) => {
+      vi.mocked(createDatabase).mockImplementationOnce(throwing);
+      const { failure } = attempt(() => boot(workerEnv(service)));
+      expectStartupFailure(failure, "STARTUP_DATABASE_CLIENT");
+      expect(host).not.toHaveBeenCalled();
+      expectNothingRecorded();
+    },
+  );
 });
 
 describe("TC-OBS-REC-011-002 (c) Reconciliation Worker service mismatch", () => {

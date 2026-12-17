@@ -16756,7 +16756,7 @@
       "expected_domain_postconditions": [
         "@off-r39x/db/schema exports exactly app and the fourteen table declarations (announcements, auditEvents, businessProfiles, entryTicketOfferings, events, faqItems, goods, goodsInventory, idempotencyRecords, karaokeExclusiveScopes, karaokeSalesConfigurations, karaokeSlots, roleAssignments, sponsorLogos) with no helper leaking through the barrel",
         "The app schema object and both tables use the schema name app",
-        "@off-r39x/db root exports exactly the 29 runtime names (including createCheckoutAttemptRepository from PR-L1-3b, createOrderCancellationRepository from PR-L1-2e-3 (the cancel context read, the replay record read and the release of API-ORD-002), createOwnerOrderReadRepository from PR-L1-2e-1a (the owner Order detail read of API-ORD-003), BusinessProfileNotFoundError from PR #126 (the typed missing Profile of the Entry purchase transaction), createOrderReleaseRepository from PR-L1-2e-2, createEntryPurchaseRepository from PR-L1-2c, createPurchaseEligibilityRepository from PR-L1-2b-1, enqueueNotificationRequest and openConsistencyReviewCase from PR-L1-1c, createPublicContentRepository from PR-L2-3, createCurrentProfileRepository from PR-L2-1a, classifyDatabaseError, DatabaseUnavailableError and isDatabaseUnavailableCode from PR-S0-3a, and isDatabaseTemporaryFailure and typeDirectQueryFailure from the PR #66 round 6 follow-up) and does not export the schema",
+        "@off-r39x/db root exports exactly the 30 runtime names (including validateDatabaseOptions from PR-B3 (the URL and role checks of createDatabase on their own), createCheckoutAttemptRepository from PR-L1-3b, createOrderCancellationRepository from PR-L1-2e-3 (the cancel context read, the replay record read and the release of API-ORD-002), createOwnerOrderReadRepository from PR-L1-2e-1a (the owner Order detail read of API-ORD-003), BusinessProfileNotFoundError from PR #126 (the typed missing Profile of the Entry purchase transaction), createOrderReleaseRepository from PR-L1-2e-2, createEntryPurchaseRepository from PR-L1-2c, createPurchaseEligibilityRepository from PR-L1-2b-1, enqueueNotificationRequest and openConsistencyReviewCase from PR-L1-1c, createPublicContentRepository from PR-L2-3, createCurrentProfileRepository from PR-L2-1a, classifyDatabaseError, DatabaseUnavailableError and isDatabaseUnavailableCode from PR-S0-3a, and isDatabaseTemporaryFailure and typeDirectQueryFailure from the PR #66 round 6 follow-up) and does not export the schema",
         "PR-L1-2e-3: the root runtime surface has createOrderCancellationRepository (28 names), a new Operation's read and release (SPEC-110 section 30), not an implementation detail"
       ],
       "expected_db_postconditions": [],
@@ -45465,9 +45465,10 @@
       "expected_http": null,
       "expected_domain_postconditions": [
         "emitStartupFailure writes exactly one process.startup.failed line for API, EMAIL_WORKER and RECONCILIATION_WORKER: ERROR / FAILED, is_retry false, null failure_class, operation_id, operation_execution_id and request_id null, the STARTUP_* error_code, the validated environment, the section 19.2 actor_type and actor_ref null, no control_category, no message, stack or cause",
-        "STARTUP_ERROR_CODES is the nine STARTUP_* values in order and each, and UNEXPECTED_INTERNAL_ERROR, is accepted",
-        "Rejected with Invalid log record and nothing reaches the sink: a malformed error_code, WARN or INFO, REJECTED or SUCCESS, a failure_class other than null, a retry, an operation_id, an operation_execution_id, a request_id, a control_category, and an actor_ref that is absent or a string",
-        "A throwing or rejecting sink and an invalid step environment never throw; the line holds no environment variable value"
+        "STARTUP_ERROR_CODES is the ten STARTUP_* values in order (STARTUP_DATABASE_CLIENT first), STARTUP_FAILURE_CODES of @off-r39x/observability is the same list, and each, and UNEXPECTED_INTERNAL_ERROR, is accepted",
+        "Rejected with Invalid log record and nothing reaches the sink: a malformed error_code, an unregistered STARTUP_* code (STARTUP_OTHER), an omitted operation_id, operation_execution_id or request_id (not an explicit null), WARN or INFO, REJECTED or SUCCESS, a failure_class other than null, a retry, an operation_id, an operation_execution_id, a request_id, a control_category, and an actor_ref that is absent or a string",
+        "A throwing or rejecting sink and an invalid step environment never throw; the line holds no environment variable value",
+        "guardStreamErrors adds exactly one error listener to a fresh stream however often it is called, and an error event on a guarded stream no longer throws; called without a stream it guards process.stdout, whose error listener count rises by 0 or 1 (0 when the module already guarded it) and never again"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -45609,9 +45610,10 @@
       "fault_points": [],
       "expected_http": null,
       "expected_domain_postconditions": [
-        "startupStep returns the value; an Error, TypeError, string, object or null thrown becomes a StartupFailure whose own properties are only environment and errorCode, with an empty message, no cause and nothing of the original in message, stack or JSON; a SecurityConfigurationError and a StartupFailure are rethrown as the same instance",
+        "startupStep returns the value and STARTUP_ERROR_CODES has ten codes; an Error, TypeError, string, object or null thrown becomes a StartupFailure whose own properties are only environment and errorCode, with an empty message, no cause and nothing of the original in message, stack or JSON; a SecurityConfigurationError and a StartupFailure are rethrown as the same instance",
         "The API bootstrap throws a StartupFailure with the validated environment and STARTUP_TOKEN_VERIFIER, STARTUP_RATE_LIMIT_STORE_ADAPTER, STARTUP_RATE_LIMITER, STARTUP_HTTP_APP, STARTUP_READINESS_PROBE or STARTUP_HTTP_LISTEN (a synchronous serve throw) for the matching step, and UNEXPECTED_INTERNAL_ERROR for another defect after the validation (createPrincipalRepository, a service mismatch); serve is not called before its step",
         "Both Workers throw STARTUP_PROVIDER_ADAPTER, STARTUP_WORKER_JOBS or STARTUP_WORKER_HOST for the matching step and do not start the host earlier; the Reconciliation Worker service mismatch is UNEXPECTED_INTERNAL_ERROR",
+        "A createDatabase throw after the URL and role checks (building the pool and the client) is a StartupFailure STARTUP_DATABASE_CLIENT for the API and both Workers, never a SecurityConfigurationError; serve and the Worker hosts are not called",
         "A configuration failure (an invalid APP_ENV, a database URL with an option, an auth base URL with a trailing slash) stays a SecurityConfigurationError and not a StartupFailure for the API and both Workers",
         "No process.startup.failed and no STARTUP.SECURITY_CONFIGURATION record reaches the logger from the bootstrap functions"
       ],
@@ -45667,7 +45669,7 @@
       "system_invariant_ids": [],
       "api_operation_ids": [],
       "db_constraint_names": [],
-      "preconditions": "Each entry is bundled with esbuild (the options of scripts/build-backend.mts, synthetic define values) into a temporary directory and started as a child process with a controlled synthetic environment (reserved domains only); no database and no Redis is contacted; the test occupies a TCP port and the API is told to listen on it (development environment) The child process is started with --disable-warning=DEP0169 (the url.parse deprecation notice of a dependency, ioredis parseURL; it does not suppress any stack or EADDRINUSE assertion), and these variables are removed from its environment: TEST_*, VITEST*, NODE_OPTIONS (the runner's) and CLAUDECODE, CLAUDE_CODE_CHILD_SESSION (the Stripe SDK writes a hint to stderr when it sees them)",
+      "preconditions": "Each entry is bundled with esbuild (the options of scripts/build-backend.mts, synthetic define values) into a temporary directory and started as a child process with a controlled synthetic environment (reserved domains only); no database and no Redis is contacted; the test occupies a TCP port and the API is told to listen on it (development environment), and RATE_LIMIT_REDIS_URL points at a stand-in the test owns (a local TCP server that drops every connection; the readiness probe starts before the listen). The child process is started with --disable-warning=DEP0169 (the url.parse deprecation notice of a dependency, ioredis parseURL; it does not suppress any stack or EADDRINUSE assertion), and these variables are removed from its environment: TEST_*, VITEST*, NODE_OPTIONS (the runner's) and CLAUDECODE, CLAUDE_CODE_CHILD_SESSION (the Stripe SDK writes a hint to stderr when it sees them)",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -45682,6 +45684,64 @@
       "expected_observability": [
         "process.startup.failed"
       ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-REC-011-005",
+      "level": "Integration",
+      "suite": "integration",
+      "upstream_rule_ids": [
+        "OBS-REC-011",
+        "OBS-SEC-014",
+        "OBS-LOG-002",
+        "SPEC-160-22.5",
+        "SPEC-160-22.2",
+        "SPEC-160-59-76"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Each entry is bundled with esbuild (the options of scripts/build-backend.mts, synthetic define values) into a temporary directory and started as a child process with a controlled synthetic environment (reserved domains only); no database and no Redis is contacted; for the API listen failure the test occupies a TCP port and the API is told to listen on it (development environment), and RATE_LIMIT_REDIS_URL points at a stand-in the test owns (a local TCP server that drops every connection; the readiness probe starts before the listen). The child process is started with --disable-warning=DEP0169 (the url.parse deprecation notice of a dependency, ioredis parseURL; it does not suppress any stack or EADDRINUSE assertion), and these variables are removed from its environment: TEST_*, VITEST*, NODE_OPTIONS (the runner's) and CLAUDECODE, CLAUDE_CODE_CHILD_SESSION (the Stripe SDK writes a hint to stderr when it sees them). The read end of the child's stdout is destroyed at once, so the child's writes fail with EPIPE.",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "The API listen failure written to a closed stdout exits with code 1 (no signal) and an empty stderr (a regression guard: it already passed before the guard, because the flush callback ended the process before the error event)",
+        "The OBS-SEC-014 line of each of API, EMAIL_WORKER and RECONCILIATION_WORKER (an invalid APP_ENV) written to a closed stdout exits with code 1 (no signal) and an empty stderr: the EPIPE error event never reaches Node's default handler"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-REC-011-006",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "OBS-REC-011",
+        "SPEC-160-22.5",
+        "SPEC-160-59-76"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "apps/api/src/bootstrap/server.ts imported anew per case with bootstrap replaced by a synchronous throw (a StartupFailure STARTUP_HTTP_LISTEN or a SecurityConfigurationError), emitStartupFailure replaced by a spy, process.exit by a spy that does not exit and process.stdout.write by a spy that calls its callback at once",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "The entry records the failure once and calls process.exit(1) exactly once from the callback of the stdout flush (process.stdout.write(\"\", callback); the write spy completes at once, so the exit does not come from the 2000ms deadline), instead of only setting process.exitCode while the store client or the readiness probe may keep the process alive"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
       "sensitivity_class": "synthetic",
       "critical": true
     },
