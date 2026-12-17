@@ -7,7 +7,8 @@
 // own: callers pass a pg client or pool.
 //
 // What 0018 grants (and nothing else). The Consistency Review Case table is NOT in this migration: its key and foreign
-// keys wait for UCR-150-008, and the Case privileges come with the PR-L1-3d migration.
+// keys wait for a revision of the specification that fixes the Case key and its foreign keys, and the Case privileges come
+// with the PR-L1-3d migration.
 //   orders                  SELECT (id, public_ref, state, purpose, currency, total_amount, purchase_cause_key)
 //                           UPDATE (state, updated_at)       the REVIEW_REQUIRED move, the bind's AWAITING_PAYMENT move and FOR UPDATE
 //   order_items             SELECT (order_id, line_no, quantity, unit_amount, line_total_amount, item_name_snapshot,
@@ -280,7 +281,7 @@ export async function expectReconciliationPoolBehavior(
       await refuse(`SELECT id FROM app.${table} ${clause}`);
     await refuse(
       `INSERT INTO app.${table} (audit_event_type, actor_type, operation_id, operation_execution_id, precondition_result, audit_result)
-       VALUES ('RECOVERY_EXECUTION', 'SCHEDULED_RECONCILIATION', 'synthetic_probe', gen_random_uuid(), 'PASSED', 'COMMITTED') RETURNING id`,
+       VALUES ('RECOVERY_EXECUTION', 'SYSTEM_WORKER', 'synthetic_probe', gen_random_uuid(), 'PASSED', 'COMMITTED') RETURNING id`,
     );
     return;
   }

@@ -6,7 +6,9 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   createCheckoutAttemptRepository,
   createDatabase,
+  insertAuditEvent,
   runMigrations,
+  transaction,
 } from "../../packages/db/src/index.ts";
 import { catalogSatisfies } from "../../packages/db/src/readiness.ts";
 import { catalogQuery } from "../../packages/db/src/schema-contract.ts";
@@ -42,8 +44,9 @@ import {
 // Event table (plan 20261216-l1-3d, "C2: migration"; SEC-DB-001..003, SPEC-180 section 22.4, SPEC-100 section 53 /
 // section 57, REL-PAY-004, REL-PAY-013, OBS-AUD-009). The expected sets are the hand-written constants of
 // tests/harness/db/reconciliation-runtime-grants.ts, never read from the live database or from the migration file.
-// The Consistency Review Case table is deliberately absent: its key and foreign keys wait for UCR-150-008, and its
-// privileges come with the migration of PR-L1-3d (that PR extends this file).
+// The Consistency Review Case table is deliberately absent: its key and foreign keys wait for a revision of the
+// specification that fixes the Case key and its foreign keys, and its privileges come with the migration of PR-L1-3d
+// (that PR extends this file).
 //
 // Real PostgreSQL 17 (TST-GEN-004, TST-DB-001, DEV-TST-003). All data is synthetic. A role guards which columns may be
 // written, not their values: the CHECKs and the repository decide the values, so no case claims that the role protects a
@@ -439,7 +442,7 @@ describe("TC-SEC-DB-001-015 migration 0018 grants app_reconciliation_runtime exa
           const audit = await client.query(
             `INSERT INTO app.${AUDIT_EVENTS} (audit_event_type, actor_type, operation_id, operation_execution_id,
                                             precondition_result, audit_result)
-           VALUES ('RECOVERY_EXECUTION', 'SCHEDULED_RECONCILIATION', 'synthetic_probe', gen_random_uuid(), 'PASSED', 'COMMITTED')`,
+           VALUES ('RECOVERY_EXECUTION', 'SYSTEM_WORKER', 'synthetic_probe', gen_random_uuid(), 'PASSED', 'COMMITTED')`,
           );
           expect(audit.rowCount).toBe(1);
         } finally {
@@ -459,6 +462,45 @@ describe("TC-SEC-DB-001-015 migration 0018 grants app_reconciliation_runtime exa
       });
       expect(before.bindings).toEqual([]);
       expect(await countRows(AUDIT_EVENTS)).toBe(audits);
+    },
+    TIMEOUT,
+  );
+
+  it(
+    "TC-SEC-DB-001-015 the production Audit writer (insertAuditEvent of packages/db) runs inside a transaction() of the reconciliation pool and appends its RECOVERY_EXECUTION row (OBS-AUD-009); the transaction is rolled back and leaves no Audit Event",
+    async () => {
+      expectGrantFile();
+      const audits = await countRows(AUDIT_EVENTS);
+      const executionId = "00000000-0000-4000-8000-0000003d0001";
+      const recoveryId = "00000000-0000-4000-8000-0000003d0002";
+      const rollback = new Error("synthetic rollback");
+      let appended = false;
+      const outcome = await transaction(poolOf(RECONCILIATION_ROLE), async (client) => {
+        await insertAuditEvent(client, {
+          auditEventType: "RECOVERY_EXECUTION",
+          actorType: "SYSTEM_WORKER",
+          actorRef: "checkout-reconciliation",
+          operationId: "RECON.CHECKOUT.UNKNOWN",
+          operationExecutionId: executionId,
+          recoveryExecutionId: recoveryId,
+          preconditionResult: "PASSED",
+          auditResult: "COMMITTED",
+        });
+        appended = true;
+        throw rollback;
+      }).catch((error: unknown) => error);
+      // The writer succeeded under the role (no 42501) and the callback's own error rolled the transaction back.
+      expect(appended).toBe(true);
+      expect(outcome).toBe(rollback);
+      expect(await countRows(AUDIT_EVENTS)).toBe(audits);
+      expect(
+        (
+          await admin.query(
+            "SELECT count(*) AS n FROM app.audit_events WHERE operation_execution_id = $1",
+            [executionId],
+          )
+        ).rows[0].n,
+      ).toBe("0");
     },
     TIMEOUT,
   );
@@ -602,7 +644,7 @@ describe("TC-SEC-DB-001-015 migration 0018 grants app_reconciliation_runtime exa
         await refused(pool, `UPDATE app.orders SET "${column}" = "${column}" WHERE false`);
       await refused(pool, "SELECT customer_profile_id, confirmed_at, terminal_at FROM app.orders");
       // Not granted by 0018 at all: the Profile and Role tables (0001), the Webhook, Refund and Ticket tables, and the Case
-      // table (its privileges come with PR-L1-3d, after UCR-150-008).
+      // table (its privileges come with PR-L1-3d, after the specification revision that fixes the Case key and foreign keys).
       for (const table of [
         "business_profiles",
         "role_assignments",
