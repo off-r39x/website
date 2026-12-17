@@ -3862,7 +3862,8 @@
         "TC-OBS-REC-011-001",
         "TC-OBS-REC-011-002",
         "TC-OBS-REC-011-004",
-        "TC-OBS-SEC-014-001"
+        "TC-OBS-SEC-014-001",
+        "TC-OBS-REC-011-005"
       ],
       "notes": "No automatic request/provider/SQL serialization"
     },
@@ -8999,7 +9000,8 @@
         "apps/email-worker/src/main.ts",
         "apps/reconciliation-worker/src/main.ts",
         "packages/db/src/readiness.ts",
-        "packages/config/src/index.ts"
+        "packages/config/src/index.ts",
+        "packages/db/src/database.ts"
       ],
       "test_case_ids": [
         "TC-OBS-SEC-011-001",
@@ -9492,6 +9494,7 @@
       "code_paths": [
         "packages/config/src/index.ts",
         "packages/observability/src/index.ts",
+        "packages/db/src/database.ts",
         "apps/api/src/bootstrap/index.ts",
         "apps/api/src/bootstrap/server.ts",
         "apps/email-worker/src/main.ts",
@@ -9501,9 +9504,11 @@
         "TC-OBS-REC-011-001",
         "TC-OBS-REC-011-002",
         "TC-OBS-REC-011-003",
-        "TC-OBS-REC-011-004"
+        "TC-OBS-REC-011-004",
+        "TC-OBS-REC-011-005",
+        "TC-OBS-REC-011-006"
       ],
-      "notes": "implementation mapping only: SPEC-160 v2.12.0 (UCR-160-006) PR-B3: process.startup.failed for API / Worker startup failures after Security Configuration validation, including the API HTTP listen; synthetic evidence only"
+      "notes": "implementation mapping only: SPEC-160 v2.12.0 (UCR-160-006) PR-B3: process.startup.failed for API / Worker startup failures after Security Configuration validation, including the API HTTP listen and the database client built after its URL and role checks (STARTUP_DATABASE_CLIENT); the log schema accepts only the registered STARTUP_* codes and explicit null ids, a closed stdout never reaches the runtime's default error handler, and the API ends within the flush deadline after a synchronous startup failure (review of #162); synthetic evidence only"
     },
     {
       "rule_id": "OBS-SEC-014",
@@ -9513,7 +9518,7 @@
         "apps/email-worker/src/main.ts",
         "apps/reconciliation-worker/src/main.ts"
       ],
-      "test_case_ids": ["TC-OBS-SEC-014-001", "TC-OBS-SEC-014-002"],
+      "test_case_ids": ["TC-OBS-SEC-014-001", "TC-OBS-SEC-014-002", "TC-OBS-REC-011-005"],
       "notes": "implementation mapping only: SPEC-160 v2.12.0 (UCR-160-006) PR-B3: the one-line security.fail_closed.triggered (STARTUP.SECURITY_CONFIGURATION) of every process when the configuration is invalid, with the section 19.2 actor; synthetic evidence only"
     },
     {
