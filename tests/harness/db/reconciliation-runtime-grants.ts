@@ -32,6 +32,21 @@ import { COLUMN_PRIVILEGES, TABLE_PRIVILEGES } from "./purchase-runtime-grants.t
 export const RECONCILIATION_ROLE = "app_reconciliation_runtime";
 export const AUDIT_EVENTS = "audit_events";
 
+/**
+ * The file name of this migration with any four-digit number. The tests find the file by its name after the number, never
+ * by the number: the number depends on the order in which this PR and the other grant migrations merge (0017 or 0018),
+ * and a file of another PR that takes the same number must not be taken for this one.
+ */
+export const RECON_MIGRATION_FILE = /^\d{4}_checkout_reconciliation_grants\.sql$/;
+
+/** The index of this migration among the sorted file names, or -1 when it is absent; two matching files are an error. */
+export function reconMigrationIndex(names: readonly string[]): number {
+  const found = names.flatMap((name, index) => (RECON_MIGRATION_FILE.test(name) ? [index] : []));
+  if (found.length > 1)
+    throw new Error(`more than one reconciliation grants migration: ${found.map((i) => names[i])}`);
+  return found[0] ?? -1;
+}
+
 export const RECON_SELECT_COLUMNS: Readonly<Record<string, readonly string[]>> = {
   orders: [
     "id",

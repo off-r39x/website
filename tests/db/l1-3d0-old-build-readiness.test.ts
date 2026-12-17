@@ -17,6 +17,10 @@ import { catalogSatisfies, type ReadinessExpectations } from "../../packages/db/
 import { catalogQuery, requiredCatalog } from "../../packages/db/src/schema-contract.ts";
 import { installSyntheticDirectory, prepareFoundationDatabase } from "../harness/db/foundation.ts";
 import { readinessFailures } from "../harness/db/readiness-events.ts";
+import {
+  RECON_MIGRATION_FILE,
+  reconMigrationIndex,
+} from "../harness/db/reconciliation-runtime-grants.ts";
 import { testSessionOptions } from "../harness/db/session-options.ts";
 
 // SPEC-180 INF-HLT-006, PR-L1-3d-0 (TC-INF-HLT-006-023): the build released before 0018 bundles every migration before the
@@ -33,7 +37,8 @@ import { testSessionOptions } from "../harness/db/session-options.ts";
 // set is a temporary copy of the repository migrations before the 0018 file (readiness runs with that directory as cwd)
 // and its required catalog is the fixed fixture fixtures/db/required-catalog-0010.json. The next release applies the
 // migrations up to 0018 only, from its own temporary copy, so a later migration does not change this scenario. The
-// 0018 file is found by its name prefix.
+// file is found by its name after the number (RECON_MIGRATION_FILE), not by the number "0018", which depends on the
+// merge order with the other grant migrations; renaming it to another number keeps this scenario valid.
 
 const OLD_FIXTURE = "fixtures/db/required-catalog-0010.json";
 
@@ -290,8 +295,8 @@ describe("the build before 0018 stays Ready after 0018 is applied, and the earli
     scenarioUrl.pathname = `/${name}`;
     url = scenarioUrl.href;
     const names = (await readdir(REPO_MIGRATIONS)).filter((file) => file.endsWith(".sql")).sort();
-    const next = names.findIndex((file) => file.startsWith("0018_"));
-    // The old build: every migration before the 0018 file (0017 included when it exists).
+    const next = reconMigrationIndex(names);
+    // The old build: every migration before the reconciliation grants file, whatever its number.
     const oldNames = next < 0 ? names : names.slice(0, next);
     if (oldNames.length < 11)
       throw new Error("the old build must hold at least 0001-0010 and the grant migrations");
@@ -332,7 +337,9 @@ describe("the build before 0018 stays Ready after 0018 is applied, and the earli
     `TC-INF-HLT-006-023 INF-HLT-006 the old build's required catalog (${OLD_FIXTURE}) is exactly a database of the migrations before 0018, and that build is Ready on it`,
     async () => {
       expect(await journal()).toEqual(oldVersions);
-      expect(oldVersions.some((version) => version.startsWith("0018_"))).toBe(false);
+      expect(oldVersions.some((version) => RECON_MIGRATION_FILE.test(`${version}.sql`))).toBe(
+        false,
+      );
       const fixtureTuples = Object.values(requiredCatalog as Record<string, unknown[][]>).flat();
       expect(fixtureTuples.length).toBeGreaterThan(0);
       expect(catalogSatisfies(await liveCatalog(), requiredCatalog, "exact")).toBe(true);
@@ -353,7 +360,7 @@ describe("the build before 0018 stays Ready after 0018 is applied, and the earli
   it(
     "TC-INF-HLT-006-023 INF-HLT-006 INF-RBK-002 after the real 0018 is applied the earlier history is kept row for row, no table is added, and the old build stays Ready for the setup, API and Reconciliation identities",
     async () => {
-      expect(nextRoot, "migration 0018_*.sql exists").toBeDefined();
+      expect(nextRoot, "migration NNNN_checkout_reconciliation_grants.sql exists").toBeDefined();
       // SPEC-170 §22 item 8: history written before 0018 (committed before the migration runs).
       await writeHistory();
       const oldTables = await appTables();

@@ -32,10 +32,12 @@ import {
   RECON_COLUMN_ACL_ENTRY_COUNT,
   RECON_COLUMN_TABLES,
   RECON_INSERT_COLUMNS,
+  RECON_MIGRATION_FILE,
   RECON_SELECT_COLUMNS,
   RECON_TABLES,
   RECON_UPDATE_COLUMNS,
   RECONCILIATION_ROLE,
+  reconMigrationIndex,
   reconPrivilegeMismatches,
 } from "../harness/db/reconciliation-runtime-grants.ts";
 
@@ -56,7 +58,8 @@ import {
 // then the 0018 file is applied from a second temporary copy with the production runner. Later migrations are ignored,
 // so a migration that grants more later does not change what this file checks. The catalog after 0018 is compared with
 // the 0010 fixture (fixtures/db/required-catalog-0010.json): 0011-0018 are GRANT-only and schema-contract.json records
-// no ACL.
+// no ACL. The file is found by its name after the number (RECON_MIGRATION_FILE), not by the number "0018", which depends
+// on the merge order with the other grant migrations; renaming it to another number keeps every case below valid.
 
 const url = process.env.TEST_DATABASE_URL;
 const caPath = process.env.TEST_DATABASE_CA;
@@ -123,9 +126,9 @@ beforeAll(async () => {
     "read committed",
   );
   const names = (await readdir(REPO_MIGRATIONS)).filter((file) => file.endsWith(".sql")).sort();
-  const grant = names.findIndex((file) => file.startsWith("0018_"));
-  // The database as the build before 0018 leaves it (every migration before the 0018 file, 0017 included when it
-  // exists), then 0018 with the production runner. Until the 0018 file exists the cases below fail on missing privileges.
+  const grant = reconMigrationIndex(names);
+  // The database as the build before 0018 leaves it (every migration before the reconciliation grants file, whatever its
+  // number), then that file with the production runner. Until it exists the cases below fail on missing privileges.
   const previous = grant < 0 ? names : names.slice(0, grant);
   previousFile = previous.at(-1);
   await inCwd(await copySet(previous), () => prepareFoundationDatabase(admin));
@@ -185,7 +188,10 @@ afterAll(async () => {
 });
 
 const expectGrantFile = () =>
-  expect(grantFile?.startsWith("0018_"), "migration 0018_*.sql exists (PR-L1-3d-0)").toBe(true);
+  expect(
+    grantFile !== undefined && RECON_MIGRATION_FILE.test(grantFile),
+    "migration NNNN_checkout_reconciliation_grants.sql exists (PR-L1-3d-0)",
+  ).toBe(true);
 
 describe("TC-SEC-DB-001-015 migration 0018 grants app_reconciliation_runtime exactly the Checkout reconciliation privileges (SEC-DB-001..003, SPEC-180 section 22.4, REL-PAY-004, REL-PAY-013, OBS-AUD-009, real PostgreSQL 17)", () => {
   it("TC-SEC-DB-001-015 the 0018 file is eleven GRANT statements to app_reconciliation_runtime only (column-level SELECT on seven tables, UPDATE on two, INSERT on payment_bindings, and the table-level INSERT on audit_events) and follows the previous migration in the journal", async () => {
