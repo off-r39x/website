@@ -36501,6 +36501,54 @@
       "critical": true
     },
     {
+      "test_case_id": "TC-SEC-DB-001-015",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "SEC-DB-001",
+        "SEC-DB-002",
+        "SEC-DB-003",
+        "DB-PAY-001",
+        "DB-PAY-003",
+        "REL-PAY-004",
+        "REL-PAY-013",
+        "OBS-AUD-009",
+        "DB-FK-004",
+        "SPEC-100-53",
+        "SPEC-100-57",
+        "SPEC-180-22.2",
+        "SPEC-180-22.4",
+        "TST-GEN-004"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database; every repository migration before the 0018 file applied by app_migrator from a temporary copy of the repository migrations (ACLs snapshotted), then the 0018 file applied with runMigrations from a second temporary copy (nothing later); the app_api_runtime, app_email_runtime and app_reconciliation_runtime pools connect over verified TLS with the test CA; the expected privileges are the hand-written constants of tests/harness/db/reconciliation-runtime-grants.ts, never read from the live database or the migration; synthetic rows only (PREPARED Entry and mixed Entry and Goods Orders built by the real purchase repository as app_api_runtime, a PENDING Checkout Attempt older than 60 seconds); the Consistency Review Case table is not part of 0018 (its key waits for UCR-150-008); fails, never skips, without the settings",
+      "fixture_ids": [
+        "tests/fixtures/db/required-catalog-0010.json"
+      ],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [],
+      "expected_db_postconditions": [
+        "0018 is exactly eleven GRANT statements to app_reconciliation_runtime (column-level SELECT on orders, order_items, entry_sales_allocations, goods_order_items, goods_sales_allocations, checkout_attempts and payment_bindings; column-level UPDATE on orders (state, updated_at) and checkout_attempts (creation_result, provider_response_at, last_error_code, updated_at); column-level INSERT on payment_bindings (order_id, checkout_attempt_id, stripe_checkout_session_id, checkout_session_created_at, amount_total, currency); table-level INSERT on audit_events) with no PUBLIC, other role, sequence, ALL, grant option, DELETE, TRUNCATE, DDL, REVOKE, consistency_review_cases, business_profiles, role_assignments, webhook_receipts, refund_records or ticket table, no checkout_attempts INSERT, no provider_request_started_at UPDATE and no payment_bindings UPDATE; it follows the previous migration in the journal",
+        "0018 adds exactly 46 ACL entries (45 column entries and INSERT on audit_events; none grantable; the role held none before); every other table, column and sequence ACL of every other role and PUBLIC is identical before and after; the catalog after 0018 equals the 0010 required catalog fixture exactly (0018 holds no DDL)",
+        "The live table, column and any-column privileges of app_reconciliation_runtime and PUBLIC equal the plan on the eight tables with no difference (PUBLIC nothing; the role only the plan's columns and INSERT on audit_events; no DELETE or TRUNCATE; no table-level privilege besides that INSERT); no runtime role has a privilege on any app sequence",
+        "An app_reconciliation_runtime transaction runs the claim (Order then Attempt FOR UPDATE, the clock judgement of the 60 second and 30 minute rules), the PENDING to UNKNOWN conversion, the snapshot, total and resource reads, a Binding INSERT with RETURNING and its read-back, UNKNOWN to FAILED with provider_response_at and last_error_code, the Order move to REVIEW_REQUIRED and an Audit Event INSERT; after ROLLBACK the Order, Attempt, Binding and Audit Event counts and rows are as seeded",
+        "bindCheckoutAndAwaitPayment of PR-L1-3b run on the app_reconciliation_runtime pool answers bound for a mixed Entry and Goods Order (Attempt SUCCEEDED with provider_response_at, one active Binding with the Session ID, the Order AWAITING_PAYMENT) and already_bound for the same input with no change; an AMOUNT_MISMATCH refusal commits the Attempt as UNKNOWN with the reason code and changes nothing else; no Audit Event is written by that bind",
+        "On each of the eight tables SELECT of every live column that is not granted, SELECT *, a statement mixing granted and ungranted columns, an INSERT naming any other live column (identity and generated columns take DEFAULT), UPDATE of every ungranted column, DELETE, TRUNCATE and, where no column is updatable, the four row locks are 42501; the granted INSERT columns alone reach NOT NULL (23502); an INSERT into checkout_attempts, an UPDATE of provider_request_started_at, any payment_bindings UPDATE, an INSERT into audit_events with RETURNING, and any access to business_profiles, role_assignments, webhook_receipts, refund_records, entry_tickets, notification_requests, consistency_review_cases and idempotency_records are 42501; row counts are unchanged",
+        "app_api_runtime keeps INSERT on audit_events and the prepare privileges of checkout_attempts, app_email_runtime, app_runtime and PUBLIC hold nothing on the eight tables, and prepareCheckoutAttempt run on the app_reconciliation_runtime pool fails with 42501 and writes nothing while the same call as app_api_runtime starts the Attempt"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
       "test_case_id": "TC-INF-HLT-006-022",
       "level": "DB",
       "suite": "db",
@@ -36528,6 +36576,42 @@
       "expected_db_postconditions": [
         "SPEC-170 section 22 item 8: every table keeps exactly its rows, ids and values after 0016 (webhook_receipts included); no table is added; app_api_runtime holds no INSERT on webhook_receipts.stripe_event_id, no SELECT on processing_state and no UPDATE on updated_at before 0016, and after 0016 holds the INSERT and the SELECT but still no UPDATE",
         "Before and after 0016 the live catalog equals the 0010 fixture exactly (0016 holds no DDL and the required catalog records no ACL); after 0016 the journal has one row beyond the old set, and the old build is Ready with no failures for the setup, API and Reconciliation identities"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "No readiness failure event"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-INF-HLT-006-023",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "INF-HLT-006",
+        "SPEC-170-22-9",
+        "REL-DB-012",
+        "INF-RBK-002",
+        "DB-MIG-003"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database in UTC and READ COMMITTED; only the repository migrations before the 0018 file applied (the build released before 0018); synthetic history committed before 0018 runs (Business Profiles, a Role Assignment, an Entry Order with its line, an Entry Allocation, a Checkout Attempt with its payment binding, a Notification Request, a Goods Order with its Goods Order Item and Allocation, Consistency Review Cases); readiness evaluated from a temporary directory holding those migrations, with the fixed 0010 required catalog fixture (0011-0018 hold no DDL; asserted equal to the old live catalog); then 0018, and no later migration, applied by runMigrations from a temporary directory holding the migrations up to 0018",
+      "fixture_ids": [
+        "tests/fixtures/db/required-catalog-0010.json"
+      ],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "No business mutation"
+      ],
+      "expected_db_postconditions": [
+        "SPEC-170 section 22 item 8: every table keeps exactly its rows, ids and values after 0018; no table is added; app_reconciliation_runtime holds no UPDATE on orders.state or checkout_attempts.creation_result, no INSERT on payment_bindings.checkout_attempt_id and no INSERT on audit_events before 0018, and holds all four after",
+        "Before and after 0018 the live catalog equals the 0010 fixture exactly (0018 holds no DDL and the required catalog records no ACL); after 0018 the journal has one row beyond the old set, and the old build is Ready with no failures for the setup, API and Reconciliation identities (the Reconciliation identity is the one whose privileges changed)"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [

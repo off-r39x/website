@@ -395,12 +395,14 @@ describe("TC-DB-009-001 runtime privileges on app.audit_events (real PostgreSQL 
   }
   const none = Object.fromEntries(TABLE_PRIVILEGES.map((p) => [p, false]));
 
-  it("TC-DB-009-001 only app_api_runtime has INSERT; no runtime role or PUBLIC has any other privilege", async () => {
+  // 0002 gives app_api_runtime the INSERT; 0018 (PR-L1-3d-0, OBS-AUD-009, SPEC-180 section 22.4) gives
+  // app_reconciliation_runtime the same INSERT for the recovery Audit Event. Nothing else for anybody.
+  it("TC-DB-009-001 only app_api_runtime and app_reconciliation_runtime have INSERT; no runtime role or PUBLIC has any other privilege", async () => {
     expect(await tablePrivileges("app_api_runtime")).toEqual({ ...none, INSERT: true });
     expect(await tablePrivileges("app_email_runtime")).toEqual(none);
-    expect(await tablePrivileges("app_reconciliation_runtime")).toEqual(none);
+    expect(await tablePrivileges("app_reconciliation_runtime")).toEqual({ ...none, INSERT: true });
     expect(await tablePrivileges("app_runtime")).toEqual(none);
-    // PUBLIC (grantee 0) holds nothing, and the ACL names only the owner and app_api_runtime (INSERT).
+    // PUBLIC (grantee 0) holds nothing, and the ACL names only the owner and the two INSERT grantees.
     const acl = (
       await admin.query(
         `SELECT e.grantee = 0 AS is_public,
@@ -414,7 +416,13 @@ describe("TC-DB-009-001 runtime privileges on app.audit_events (real PostgreSQL 
       acl
         .filter((entry) => entry.grantee_name !== "app_migrator")
         .map((entry) => [entry.grantee_name, entry.privilege_type]),
-    ).toEqual([["app_api_runtime", "INSERT"]]);
+    ).toEqual(
+      expect.arrayContaining([
+        ["app_api_runtime", "INSERT"],
+        ["app_reconciliation_runtime", "INSERT"],
+      ]),
+    );
+    expect(acl.filter((entry) => entry.grantee_name !== "app_migrator")).toHaveLength(2);
   });
 
   it("TC-DB-009-001 no role has any privilege on the identity sequence app.audit_events_id_seq", async () => {
@@ -465,18 +473,33 @@ describe("TC-DB-009-001 runtime privileges on app.audit_events (real PostgreSQL 
     expect(rows[0].reason_code).toBeNull();
   });
 
-  it("TC-DB-009-001 app_email_runtime and app_reconciliation_runtime are refused the same INSERT with SQLSTATE 42501", async () => {
-    for (const [role, n] of [
-      ["app_email_runtime", 0x32],
-      ["app_reconciliation_runtime", 0x33],
-    ] as const) {
-      const executionId = uuid(n);
-      const [text, values] = insertStatement(requiredRow(executionId));
-      await expect(poolOf(role).query(text, values), role).rejects.toMatchObject({
-        code: "42501",
-      });
-      expect(await auditRows(executionId), role).toHaveLength(0);
-    }
+  it("TC-DB-009-001 app_email_runtime is refused the same INSERT with SQLSTATE 42501", async () => {
+    const executionId = uuid(0x32);
+    const [text, values] = insertStatement(requiredRow(executionId));
+    await expect(poolOf("app_email_runtime").query(text, values)).rejects.toMatchObject({
+      code: "42501",
+    });
+    expect(await auditRows(executionId)).toHaveLength(0);
+  });
+
+  it("TC-DB-009-001 app_reconciliation_runtime inserts without RETURNING (PR-L1-3d-0) but cannot RETURNING, SELECT, UPDATE, DELETE or TRUNCATE", async () => {
+    const executionId = uuid(0x33);
+    const worker = poolOf("app_reconciliation_runtime");
+    const [text, values] = insertStatement(requiredRow(executionId));
+    expect((await worker.query(text, values)).rowCount).toBe(1);
+    await expect(worker.query(`${text} RETURNING id`, values)).rejects.toMatchObject({
+      code: "42501",
+    });
+    for (const statement of [
+      "SELECT 1 FROM app.audit_events",
+      "UPDATE app.audit_events SET reason_code = 'X'",
+      "DELETE FROM app.audit_events",
+      "TRUNCATE app.audit_events",
+    ])
+      await expect(worker.query(statement), statement).rejects.toMatchObject({ code: "42501" });
+    const rows = await auditRows(executionId);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].reason_code).toBeNull();
   });
 });
 
