@@ -479,7 +479,7 @@ describe("TC-SEC-DB-001-015 migration 0018 grants app_reconciliation_runtime exa
         await insertAuditEvent(client, {
           auditEventType: "RECOVERY_EXECUTION",
           actorType: "SYSTEM_WORKER",
-          actorRef: "checkout-reconciliation",
+          actorRef: "reconciliation-worker",
           operationId: "RECON.CHECKOUT.UNKNOWN",
           operationExecutionId: executionId,
           recoveryExecutionId: recoveryId,
