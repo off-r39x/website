@@ -1,5 +1,5 @@
 import { StartupFailure } from "@off-r39x/config";
-import { emitStartupFailure } from "@off-r39x/observability";
+import { emitStartupFailure, guardStreamErrors } from "@off-r39x/observability";
 import { bootstrap } from "./index.ts";
 
 function reportStartupFailure(error: unknown): void {
@@ -7,6 +7,8 @@ function reportStartupFailure(error: unknown): void {
 }
 
 function finish(code: number): void {
+  // A closed stdout fails the flush through an error event: it must not reach Node's default handler (OBS-REC-011 6).
+  guardStreamErrors(process.stdout);
   const flushDeadline = setTimeout(() => process.exit(code), 2000);
   process.stdout.write("", () => {
     clearTimeout(flushDeadline);
@@ -48,5 +50,7 @@ try {
   // A StartupFailure is a failed step after the configuration was validated (OBS-REC-011). Anything else is a
   // configuration failure, possibly before the environment is known (OBS-SEC-014): no environment is invented.
   reportStartupFailure(error);
-  process.exitCode = 1;
+  // A step may have started the rate limit store client or the readiness probe, whose handles would keep the process
+  // alive: end it within the same deadline as a listen failure (OBS-REC-011 5).
+  finish(1);
 }

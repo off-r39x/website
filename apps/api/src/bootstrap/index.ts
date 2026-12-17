@@ -17,6 +17,8 @@ import {
   createPrincipalRepository,
   createPublicContentRepository,
   createPurchaseEligibilityRepository,
+  type DatabaseOptions,
+  validateDatabaseOptions,
 } from "@off-r39x/db";
 import {
   createLogger,
@@ -75,13 +77,16 @@ function assemble(config: ServerConfig, overrides: BootstrapOverrides) {
     throw new SecurityConfigurationError();
   // pg receives verified TLS as explicit connection options, never URL overrides.
   databaseUrl.search = "";
-  const database = asSecurityConfiguration(() =>
-    createDatabase({
-      connectionString: databaseUrl.href,
-      environment: config.environment,
-      service: "api",
-      logger,
-    }),
+  // OBS-SEC-011 3: the URL and role checks are the configuration; building the pool and the client is a startup step.
+  const databaseOptions: DatabaseOptions = {
+    connectionString: databaseUrl.href,
+    environment: config.environment,
+    service: "api",
+    logger,
+  };
+  asSecurityConfiguration(() => validateDatabaseOptions(databaseOptions));
+  const database = startupStep(config.environment, "STARTUP_DATABASE_CLIENT", () =>
+    createDatabase(databaseOptions),
   );
   // parseServerConfig already applies the same JWKS URL check, so this is not a configuration failure; a throw here is STARTUP_TOKEN_VERIFIER.
   const verifier = startupStep(config.environment, "STARTUP_TOKEN_VERIFIER", () =>

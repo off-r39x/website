@@ -185,7 +185,23 @@ const READINESS_EVENT = "health.readiness.failed";
 const WORKER_HOST_EVENT = "worker.host.failed";
 const readinessCode = /^READINESS_[A-Z0-9_]+$/;
 const STARTUP_EVENT = "process.startup.failed";
-const startupCode = /^STARTUP_[A-Z0-9_]+$/;
+/**
+ * SPEC-160 §22.5 OBS-REC-011 2: the source-controlled STARTUP_* codes, one per startup step. The same list as
+ * @off-r39x/config's STARTUP_ERROR_CODES (this package cannot import config; TC-OBS-REC-011-001 keeps them equal).
+ */
+export const STARTUP_FAILURE_CODES = Object.freeze([
+  "STARTUP_DATABASE_CLIENT",
+  "STARTUP_TOKEN_VERIFIER",
+  "STARTUP_RATE_LIMIT_STORE_ADAPTER",
+  "STARTUP_RATE_LIMITER",
+  "STARTUP_HTTP_APP",
+  "STARTUP_READINESS_PROBE",
+  "STARTUP_HTTP_LISTEN",
+  "STARTUP_PROVIDER_ADAPTER",
+  "STARTUP_WORKER_JOBS",
+  "STARTUP_WORKER_HOST",
+] as const);
+const startupCodes: ReadonlySet<string> = new Set(STARTUP_FAILURE_CODES);
 
 /** SPEC-160 §19.2 (OBS-COR-012): the actor_type of each process's own events (actor_ref is always null). */
 export const PROCESS_ACTOR_TYPES = Object.freeze({
@@ -276,7 +292,9 @@ export const STARTUP_SECURITY_CONFIGURATION_RECORD = Object.freeze({
   operation_id: "STARTUP.SECURITY_CONFIGURATION",
 } as const);
 
-export type StartupFailureCode = `STARTUP_${string}` | "UNEXPECTED_INTERNAL_ERROR";
+export type StartupFailureCode =
+  | (typeof STARTUP_FAILURE_CODES)[number]
+  | "UNEXPECTED_INTERNAL_ERROR";
 /** SPEC-160 §22.5 OBS-REC-011: a startup step failed after the configuration was validated. */
 export function processStartupFailedRecord(errorCode: StartupFailureCode): LogEvent {
   return {
@@ -291,6 +309,23 @@ export function processStartupFailedRecord(errorCode: StartupFailureCode): LogEv
     error_code: errorCode,
     actor_ref: null,
   };
+}
+
+const guardedStreams = new WeakSet<NodeJS.WritableStream>();
+/**
+ * A write to a closed pipe (EPIPE) fails through the stream's `error` event, outside any try/catch. One listener per
+ * stream keeps that failure from Node's default handler (a stack on stderr and a crash, OBS-REC-011 5 and 6): a log
+ * that cannot be written is lost, as a throwing sink is.
+ */
+export function guardStreamErrors(stream: NodeJS.WritableStream = process.stdout): void {
+  if (guardedStreams.has(stream)) return;
+  guardedStreams.add(stream);
+  stream.on("error", () => {});
+}
+/** The default sink: one JSON line on stdout, with stdout's stream errors kept inside the logger. */
+function stdoutSink(line: string): void {
+  guardStreamErrors(process.stdout);
+  process.stdout.write(`${line}\n`);
 }
 
 const ENVIRONMENTS = ["production", "staging", "development", "test"] as const;
@@ -330,9 +365,7 @@ export function emitStartupFailure(
       }
     | undefined,
   env: Readonly<Record<string, string | undefined>>,
-  sink: LogSink = (line) => {
-    process.stdout.write(`${line}\n`);
-  },
+  sink: LogSink = stdoutSink,
 ): void {
   try {
     if (step) {
@@ -451,9 +484,7 @@ export type LogSink = (jsonLine: string) => void | Promise<void>;
 /** Only schema-parsed fields are serialized. Sink failures never escape. */
 export function createLogger(
   input: LoggerContext,
-  sink: LogSink = (line) => {
-    process.stdout.write(`${line}\n`);
-  },
+  sink: LogSink = stdoutSink,
 ): { log(event: LogEvent): void } {
   const parsed = context.safeParse(input);
   if (!parsed.success) throw new Error("Invalid log context");
@@ -584,13 +615,13 @@ export function createLogger(
           value.result !== "FAILED" ||
           value.is_retry !== false ||
           value.failure_class !== null ||
-          value.operation_id ||
-          value.operation_execution_id ||
-          value.request_id ||
+          value.operation_id !== null ||
+          value.operation_execution_id !== null ||
+          value.request_id !== null ||
           value.actor_ref !== null ||
           !(
             value.error_code === "UNEXPECTED_INTERNAL_ERROR" ||
-            startupCode.test(value.error_code ?? "")
+            startupCodes.has(value.error_code ?? "")
           )
         )
           throw new Error("Invalid log record");

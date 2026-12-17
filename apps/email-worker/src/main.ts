@@ -8,7 +8,12 @@ import {
   StartupFailure,
   startupStep,
 } from "@off-r39x/config";
-import { checkReadiness, createDatabase } from "@off-r39x/db";
+import {
+  checkReadiness,
+  createDatabase,
+  type DatabaseOptions,
+  validateDatabaseOptions,
+} from "@off-r39x/db";
 import {
   createLogger,
   emitStartupFailure,
@@ -38,13 +43,16 @@ function assembleEmailWorker(config: ServerConfigFor<"email-worker">) {
   // and deliberately rejects URL TLS overrides. Preserve all other validation.
   const databaseUrl = new URL(config.database.connectionString);
   databaseUrl.searchParams.delete("sslmode");
-  const database = asSecurityConfiguration(() =>
-    createDatabase({
-      connectionString: databaseUrl.toString(),
-      environment: config.environment,
-      service: "email-worker",
-      logger,
-    }),
+  // OBS-SEC-011 3: the URL and role checks are the configuration; building the pool and the client is a startup step.
+  const databaseOptions: DatabaseOptions = {
+    connectionString: databaseUrl.toString(),
+    environment: config.environment,
+    service: "email-worker",
+    logger,
+  };
+  asSecurityConfiguration(() => validateDatabaseOptions(databaseOptions));
+  const database = startupStep(config.environment, "STARTUP_DATABASE_CLIENT", () =>
+    createDatabase(databaseOptions),
   );
 
   // OBS-REC-010: a Worker host failure is never security.fail_closed.triggered; the record is built in one place.

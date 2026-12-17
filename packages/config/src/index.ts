@@ -434,6 +434,7 @@ export function asSecurityConfiguration<T>(build: () => T): T {
 }
 /** The steps after configuration validation that can fail at startup (SPEC-160 §22.5 OBS-REC-011). */
 export const STARTUP_ERROR_CODES = Object.freeze([
+  "STARTUP_DATABASE_CLIENT",
   "STARTUP_TOKEN_VERIFIER",
   "STARTUP_RATE_LIMIT_STORE_ADAPTER",
   "STARTUP_RATE_LIMITER",
