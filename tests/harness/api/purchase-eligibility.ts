@@ -42,6 +42,8 @@ export const OTHER_PROFILE_MARKER = ref(0x99);
 type SaleControl = "ENABLED" | "SUSPENDED";
 export interface EntryTargetRow {
   publicRef: string;
+  /** The read unit price as a decimal string (UCR-030-006: the pre-check sums unit price x quantity, SEC-ABU-029). */
+  unitAmount: string;
   saleControlState: SaleControl;
   salesCapacity: number;
   heldQuantity: number;
@@ -56,6 +58,8 @@ export interface EntryTargetRow {
 }
 export interface GoodsTargetRow {
   publicRef: string;
+  /** The read unit price as a decimal string (UCR-030-006). */
+  unitAmount: string;
   saleControlState: SaleControl;
   purchaseLimit: number;
   salesNotStarted: boolean;
@@ -95,6 +99,7 @@ export type PurchaseTargetsRead =
 /** An Entry Offering inside its period, ENABLED, with room and no own consumption. */
 export const entryRow = (overrides: Partial<EntryTargetRow> = {}): EntryTargetRow => ({
   publicRef: ENTRY_REF,
+  unitAmount: "1000",
   saleControlState: "ENABLED",
   salesCapacity: 10,
   heldQuantity: 0,
@@ -108,6 +113,7 @@ export const entryRow = (overrides: Partial<EntryTargetRow> = {}): EntryTargetRo
 });
 export const goodsRow = (overrides: Partial<GoodsTargetRow> = {}): GoodsTargetRow => ({
   publicRef: GOODS_REF,
+  unitAmount: "1000",
   saleControlState: "ENABLED",
   purchaseLimit: 4,
   salesNotStarted: false,

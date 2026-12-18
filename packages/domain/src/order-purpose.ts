@@ -1,7 +1,7 @@
 // SPEC-030 §11.2, BR-ORD-013 (SPEC-110 API-PUR-CART-001 "Purpose"): the Order Purpose is decided on the
 // server from the Order Items when the Order is created.
 
-import type { OrderPurpose } from "./states";
+import type { OrderPurpose } from "./states.ts";
 
 export type OrderItemKind = "ENTRY" | "GOODS" | "KARAOKE";
 

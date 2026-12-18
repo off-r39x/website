@@ -19431,14 +19431,14 @@
       "system_invariant_ids": [],
       "api_operation_ids": [],
       "db_constraint_names": [],
-      "preconditions": "Unit, no database: parseInitialDataInput on complete synthetic inputs and on variants: goods or karaoke null, a Goods row without description, a missing or unknown top-level or karaoke key, null event or Offerings, empty, non-array or null-element goods, Scopes or windows, an array or null Sales Configuration, and Goods, Sales Configuration or Scope values outside the CHECK conditions (negative or fractional amounts, lower-case or short currency, purchase_limit 0, an empty or reversed sales period, a timestamp without an offset, a missing or non-integer sort_order, a description on the Sales Configuration); a negative sort_order and empty names",
+      "preconditions": "Unit, no database: parseInitialDataInput on complete synthetic inputs and on variants: goods or karaoke null, a Goods row without description, a missing or unknown top-level or karaoke key, null event or Offerings, empty, non-array or null-element goods, Scopes or windows, an array or null Sales Configuration, and Goods, Sales Configuration or Scope values outside the CHECK conditions (negative or fractional amounts, lower-case or short currency, purchase_limit 0, an empty or reversed sales period, a timestamp without an offset, a missing or non-integer sort_order, a description on the Sales Configuration); a negative sort_order and an empty Scope name; an empty Goods name",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
       "fault_points": [],
       "expected_http": null,
       "expected_domain_postconditions": [
-        "Complete inputs and null goods or karaoke are accepted with their values; the variants are rejected with INITIAL_DATA_INPUT_INVALID only, carrying no input value; a negative sort_order and empty names are accepted (no CHECK)"
+        "Complete inputs and null goods or karaoke are accepted with their values; the variants are rejected with INITIAL_DATA_INPUT_INVALID only, carrying no input value; a negative sort_order and an empty Scope name are accepted (no CHECK); an empty Goods or Offering name is rejected (BR-SAL-010, revised for UCR-030-005; the matrix is TC-TST-SEED-003-029)"
       ],
       "expected_db_postconditions": [
         "No database is used"
@@ -37306,7 +37306,7 @@
       "fault_points": [],
       "expected_http": null,
       "expected_domain_postconditions": [
-        "Malformed input (Item count, kind, reference form, duplicate Offering, quantity range, unknown keys such as a price or currency, Operation ID, digest length, cause key) is a RangeError; a missing Principal Profile (BusinessProfileNotFoundError, message unchanged), a Cart of two currencies and a total beyond the largest bigint throw (no new status or reason)",
+        "Malformed input (Item count, kind, reference form, duplicate Offering, quantity range, unknown keys such as a price or currency, Operation ID, digest length, cause key) is a RangeError; a missing Principal Profile (BusinessProfileNotFoundError, message unchanged), a Cart of two currencies throw (no new reason); a total above 99,999,999 (50,000,000 x 2) is no longer a bigint defect that throws but the status total_over_limit with nothing written (revised for UCR-030-006 / BR-SAL-011, the full matrix is TC-DB-TXN-005-008)",
         "The input type has no price, currency or Purpose field (checked by typecheck with @ts-expect-error)"
       ],
       "expected_db_postconditions": [
@@ -38132,7 +38132,7 @@
       "fault_points": ["FP.DB.INSIDE_STATEMENT"],
       "expected_http": null,
       "expected_domain_postconditions": [
-        "The store is read exactly once with the verified subject and the refs split by kind (empty arrays for the others); the result keeps the input order across kinds; a ref with no row (unknown, or of another kind) is NOT_PUBLIC_OR_NOT_FOUND with a maximum of 0; every item has the five fields only",
+        "The store is read exactly once with the verified subject and the refs split by kind (empty arrays for the others); the result keeps the input order across kinds; a ref with no row (unknown, or of another kind) is NOT_PUBLIC_OR_NOT_FOUND with a maximum of 0; every item has the five fields and the internal unitAmount (the decimal string read for the purchase start pre-check, UCR-030-006) only",
         "With no kind mounted every existing target has SALES_STOPPED and a maximum of 0 (UCR-110-004); the flag is per kind; with a kind mounted an in-period ENABLED target with stock is purchasable with max = min(remaining, limit - own held - own committed) (Goods through its Inventory, Karaoke 0 or 1)",
         "The database period flags and the Sale Control State remain reasons when mounted; the Purchase Limit counts the Profile's own HELD / COMMITTED (Karaoke: ACTIVE Holds and confirmed Reservations) and another Profile's consumption acts only through the counters",
         "A store that is unavailable, a missing Profile and a Goods row without an Inventory row are database_unavailable, profile_missing and undeterminable (no item of any kind is returned); a store that throws makes the service throw",
@@ -39699,7 +39699,7 @@
         "A businessCauseRef that is not a UUID string (a non-UUID, null, a number, a trailing newline) is BLOCKED INPUT_INVALID with no transport call; a valid one is accepted and never reaches the Stripe form",
         "A lone UTF-16 surrogate in a line item name, successUrl or cancelUrl is BLOCKED INPUT_INVALID with invocations 0 and no transport call",
         "Every invalid request is BLOCKED with errorCode INPUT_INVALID and invocations 0; no exception escapes",
-        "Boundary values (zero amount, 250-character name, 100 items, 255-character key, upper-case UUID, loopback http in test mode) are accepted"
+        "Boundary values (zero amount, a 200-code-point name of four-byte characters, 100 items, 255-character key, upper-case UUID, loopback http in test mode) are accepted"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [
@@ -41437,7 +41437,7 @@
       "expected_http": null,
       "expected_domain_postconditions": [
         "Malformed input (Karaoke or unknown kinds, a Goods Item with the wrong or an extra key, duplicates per kind, bad quantity, a Goods Item under API-PUR-ENTRY-001, an unmounted Operation ID) is a RangeError and the database is not touched; the same UUID as an Entry Offering and as a Goods is two Items; the existing acquireEntryAllocationAndCreateOrder still refuses a Goods Item; the input has no price, currency, Purpose or Owner field (typecheck)",
-        "Mixed currencies (Entry and Goods, or Goods and Goods), a total beyond bigint and a Goods without an Inventory row are defects that throw before any write, with distinct messages"
+        "Mixed currencies (Entry and Goods, or Goods and Goods), and a Goods without an Inventory row are defects that throw before any write, with distinct messages; a total above 99,999,999 is the status total_over_limit, not a throw (UCR-030-006, TC-DB-TXN-005-008)"
       ],
       "expected_db_postconditions": [
         "After each defect no row is written and no counter changes (snapshot equal)"
@@ -46538,6 +46538,515 @@
       "expected_observability": [
         "One CONSISTENCY_FAILURE ERROR; no reliability.unknown_result.opened"
       ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-INF-PRV-002-002",
+      "level": "Provider Contract Smoke",
+      "suite": "provider-contract",
+      "upstream_rule_ids": [
+        "INF-PRV-002",
+        "TST-PRV-003",
+        "BR-SAL-010",
+        "BR-SAL-011",
+        "SPEC-070-8",
+        "UCR-030-005",
+        "UCR-030-006"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Manual G9 run with PROVIDER_CONTRACT_STRIPE_SECRET_KEY set to a dedicated test-mode key (sk_test_); the test fails, never skips, when it is missing or not a test key; not part of the PR gates G1..G8 and not run in CI; synthetic boundary name of 200 Unicode code points (supplementary-plane characters, 399 UTF-16 code units, one inner space)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "The Stripe Adapter creates a test-mode Session for a JPY line item with the 200-code-point name and unit price 99,999,999 x 1: SUCCEEDED, livemode false, amountTotal 99,999,999, currency JPY",
+        "The assertion receives only kind, errorCode, livemode, amountTotal and currency, so a failure never prints the Session ID or URL; a failed line item retrieve is reported with a fixed message"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [
+        "The line item stored by Stripe keeps the name exactly as sent (compared as a boolean), unit_amount 99,999,999, quantity 1 and amount_total 99,999,999; if Stripe refuses either boundary value it is a conflict with SPEC-070 section 8 that needs a UCR"
+      ],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-BR-SAL-010-001",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "BR-SAL-010",
+        "DB-SAL-003",
+        "UCR-030-005",
+        "TST-UNT-003"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Unit, no database: the pure predicates isSaleName and normalizeSaleName of packages/domain on synthetic strings (a one-character name, 200 and 201 code points of Japanese and of four-byte characters, spaces and an ideographic space only, each of the 25 code points String.prototype.trim() removes at either end and inside, C0, DEL and C1 characters, lone surrogates, a composed and a decomposed character)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "isSaleName accepts a name that is already trimmed, of 1 to 200 Unicode code points (200 four-byte characters, 400 UTF-16 units, are accepted; 201 are not), free of Cc (U+0000-U+001F, U+007F-U+009F) and well-formed; it rejects the empty string, white space only, a value whose first or last character is one of the 25 code points trim() removes, any control character (U+0085 and U+009F at an end are rejected as Cc, not trimmed), and a lone surrogate; it does not trim and applies no Unicode normalization",
+        "normalizeSaleName trims and returns the trimmed value (\"\\t商品\\n\" is \"商品\"), or null when the trimmed value breaks the rule (white space only, 201 code points after trimming, a C1 character at an end, a control character, a lone surrogate)"
+      ],
+      "expected_db_postconditions": [
+        "No database is used"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-BR-SAL-011-001",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "BR-SAL-011",
+        "PAY-ORD-007",
+        "DB-MNY-003",
+        "UCR-030-006",
+        "TST-UNT-003"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Unit, no database: SALE_AMOUNT_LIMIT, isWithinSaleAmountLimit and saleTotal of packages/domain on synthetic BigInt amounts (0, 1, 99,999,999, 100,000,000, a negative amount, the largest bigint and one more, 50 lines of 99,999,999 x 2,147,483,647)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "The limit is the BigInt 99,999,999; 0 to 99,999,999 are within it and 100,000,000, a negative amount and the largest bigint are not",
+        "saleTotal is the exact BigInt sum of unit price x quantity (33,333,333 x 3 is 99,999,999; two lines of 50,000,000 are 100,000,000; 50 lines of 99,999,999 x 2,147,483,647 are summed without a Number error, beyond 2^53 and beyond the largest bigint)"
+      ],
+      "expected_db_postconditions": [
+        "No database is used"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-DB-TXN-005-008",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "DB-TXN-005",
+        "BR-SAL-010",
+        "BR-SAL-011",
+        "PAY-ORD-007",
+        "DB-MNY-001",
+        "API-IDM-004",
+        "REL-DB-002",
+        "INV-010-09"
+      ],
+      "system_invariant_ids": [
+        "INV-010-09"
+      ],
+      "api_operation_ids": [
+        "API-PUR-ENTRY-001",
+        "API-PUR-CART-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator; the purchase repository runs as app_api_runtime over verified TLS (privileges of migrations 0003 and 0011); Event, Offerings, Goods, Inventory rows and Business Profiles are created by the administrator connection and every result is read back on it; the DB-SAL-003 / DB-MNY-003 CHECKs of the file's own isolated database are dropped by tests/harness/db/sale-limit-faults.ts (a no-op until the migration of PR-SL-2) so that a name or a unit price that breaks the rule can be stored; fixtures come from tests/harness/db/entry-purchase-fixtures.ts and goods-purchase-fixtures.ts; synthetic data only (no real Email address, Secret, QR or person)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "A total above 99,999,999 (Entry 50,000,000 x 2; two Entry lines; an Entry and a Goods of 50,000,000; a Goods-only Cart; 99,999,999 x 2,147,483,647) returns the repository status total_over_limit, not a throw and not a PostgreSQL 22003 or 23514; the same key sent again is judged as a first request, and once the price is within the limit it creates the Order",
+        "A total of exactly 99,999,999 (33,333,333 x 3; 50,000,000 + 49,999,999) is created with total_amount 99999999; a unit price of exactly 99,999,999 and a price of 0 are created",
+        "A stored name that breaks BR-SAL-010 (spaces only, empty, an ideographic space only, 201 code points, a trailing no-break space, a leading ideographic space, a C1 character, a tab) in an Entry or a Goods, and a stored unit price of 100,000,000 or the largest bigint, throw a plain error (no code, not a RangeError, no value in the message) about the name or the amount; a name of 200 four-byte characters is created and the Snapshot keeps it unchanged",
+        "The checks come in the order of SPEC-110 section 28 and API-PUR-CART-001 Currency: currency first (a Cart whose readable items mix currencies throws the currency defect whatever the sale judgement of the other items, also when its total is above the limit), then the sale judgement (a target that is not on sale is rejected with its reason even when its name or price breaks the rule), then name, then unit price (a name defect and an amount defect come before total_over_limit), then the total"
+      ],
+      "expected_db_postconditions": [
+        "After total_over_limit, a name defect, a price defect and a currency defect every table the purchase owns is unchanged (Orders, Items, Allocations, Goods Order Items, Offering counters and updated_at, Inventory counters, replay records)"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-004-210",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "TST-API-004",
+        "API-PUR-ENTRY-001",
+        "BR-SAL-010",
+        "BR-SAL-011",
+        "SEC-ABU-029",
+        "API-IDM-004",
+        "TST-RLM-004",
+        "TST-GEN-004",
+        "SPEC-110-24.1"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-PUR-ENTRY-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Real PostgreSQL 17 as in TC-API-004-206 (createApp with the real Entry purchase and pre-check repositories on app_api_runtime over verified TLS, the in-memory rate limit, a scripted Checkout port, a stub Principal source that names a real Business Profile row); the DB-SAL-003 / DB-MNY-003 CHECKs of the file's own isolated database are dropped by tests/harness/db/sale-limit-faults.ts (a no-op until the migration of PR-SL-2)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [
+        201,
+        422,
+        500
+      ],
+      "expected_domain_postconditions": [
+        "A purchase whose total is above 99,999,999 (50,000,000 x 2; 99,999,999 x 2,147,483,647) is 422 DOMAIN_RULE_VIOLATION (retryable false, details null, no amount in the body); Stage 3 is neither evaluated nor recorded (the pre-check total is above the limit); the repository is reached once; no Checkout and no purchase_started record; the same key sent again is again 422, and once the price is within the limit the same key and body create the Order; exactly 99,999,999 is 201 with Stage 3 recorded once and Checkout started after the commit",
+        "A stored name that breaks BR-SAL-010 is 500 INTERNAL_ERROR with details null and no value in the body, Stage 3 stays recorded (the total is within the limit); a stored unit price of 100,000,000 is 500 with Stage 3 not recorded (the pre-check total is already above the limit); the 200-code-point name of four-byte characters is 201 and the Snapshot keeps the name"
+      ],
+      "expected_db_postconditions": [
+        "Every refused request (422 or 500) leaves every table of the app schema unchanged (fingerprint of all tables), including idempotency_records; the port is not called"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-004-312",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "TST-API-004",
+        "API-PUR-CART-001",
+        "BR-SAL-010",
+        "BR-SAL-011",
+        "SEC-ABU-029",
+        "API-IDM-004",
+        "TST-RLM-004",
+        "TST-GEN-004",
+        "SPEC-110-24.1"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-PUR-CART-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Real PostgreSQL 17 as in TC-API-004-001 (Cart); the DB-SAL-003 / DB-MNY-003 CHECKs of the file's own isolated database are dropped by tests/harness/db/sale-limit-faults.ts (a no-op until the migration of PR-SL-2)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [
+        201,
+        409,
+        422,
+        500
+      ],
+      "expected_domain_postconditions": [
+        "(a) Three products of one currency at 50,000,000 x 1 (and an Entry of 60,000,000 with a Goods of 40,000,000) are 422 DOMAIN_RULE_VIOLATION with details null and no item_failures; Stage 3 is neither evaluated nor recorded; the Order is not split; the same key and another key sent again are again 422. (b) A Cart of exactly 99,999,999 (50,000,000 + 49,999,999) is 201 with Stage 3 recorded for both resources. (c) Products of two currencies at 50,000,000 x 1 each are 500 INTERNAL_ERROR, not 422, with Stage 3 neither evaluated nor recorded; two currencies within the limit stay 500 with Stage 3 recorded (TC-API-004-310 (i)). (d) A stored name that breaks BR-SAL-010 in a Goods is 500 with Stage 3 recorded; a stored unit price of 100,000,000 is 500 with Stage 3 not recorded. A Cart with a target that is not purchasable and a total above the limit is the 409 item_failures, not 422"
+      ],
+      "expected_db_postconditions": [
+        "Every refused request leaves every table of the app schema unchanged (fingerprint of all tables): no Order, Item, Allocation, Goods Order Item, counter change or replay record; the port is not called and no payment.order.purchase_started is recorded"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-RLM-004-296",
+      "level": "API",
+      "suite": "api",
+      "upstream_rule_ids": [
+        "TST-RLM-004",
+        "TST-RLM-010",
+        "SEC-ABU-029",
+        "API-PUR-ELG-001",
+        "API-PUR-ENTRY-001",
+        "API-PUR-CART-001",
+        "BR-SAL-011",
+        "SPEC-110-24.1"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-PUR-ENTRY-001",
+        "API-PUR-CART-001",
+        "API-PUR-ELG-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "In-process Hono app with the memory store double; recording purchase, pre-check and Checkout doubles (tests/harness/api); the repository status total_over_limit is queued by the double; no database",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [
+        200,
+        201,
+        409,
+        422,
+        500
+      ],
+      "expected_domain_postconditions": [
+        "passesPurchaseStartPrecheck is true only when every target is purchasable and the BigInt sum of the read unit price x the requested quantity is at most 99,999,999 (exactly 99,999,999 true, 100,000,000 false, 99,999,999 x 2,147,483,647 and 50 such lines false, the currency is not read); a purchasable target without a unit price throws; the service result carries the unit price as a decimal string (null for a Karaoke and a missing target)",
+        "An Entry purchase or a Cart whose read total is above the limit does not evaluate or record Stage 3 and reaches the Transaction once, whose total_over_limit is 422 DOMAIN_RULE_VIOLATION with details null and no Checkout or purchase_started record; a total of exactly 99,999,999 records Stage 3 and its created is 201; a price that changed between the pre-check and the Transaction keeps Stage 3 recorded and is still 422; a target that is not purchasable is the 409 and records no Stage 3",
+        "API-PUR-ELG-001 keeps its five-key items and its Reasons: items whose total is above the limit are still purchasable with reasons [] and no unit price, total or limit in the response"
+      ],
+      "expected_db_postconditions": [
+        "No database is used"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-RLM-004-297",
+      "level": "Security",
+      "suite": "security",
+      "upstream_rule_ids": [
+        "TST-RLM-004",
+        "TST-RLM-002",
+        "SEC-ABU-029",
+        "SEC-ABU-013",
+        "API-RLC-006",
+        "API-PUR-CART-001",
+        "API-PUR-ENTRY-001",
+        "BR-SAL-011"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-PUR-CART-001",
+        "API-PUR-ENTRY-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "A real Redis (TEST_REDIS_URL, fails and never skips without it), run one file at a time by the backend-redis project; createApp over the real rate limit store with recording purchase, pre-check and Checkout doubles (no database); five authenticated principals over the same Offering and Goods references; every target admits any requested quantity (Offering capacity and purchase limit, Goods saleable capacity and purchase limit at 2,147,483,647), so only the read total can make the pre-check skip Stage 3; Stage 3 evaluations are counted on a recording wrapper of the real Redis store; every case has its own references and Auth Subjects",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [
+        201,
+        409,
+        422,
+        429
+      ],
+      "expected_domain_postconditions": [
+        "Five principals sending over-limit Carts (an Entry and a Goods of 50,000,000 each, both purchasable) and over-limit Entry purchases (1,000 x 2,147,483,647) three times each get 422 DOMAIN_RULE_VIOLATION every time, no Stage 3 evaluation reaches the real Redis store, and the Stage 3 counters of the Offering and the Goods in Redis (key and members with scores) are identical before and after; the legitimate purchases of the same resources afterwards are 201 until the limit itself is reached (the third is 429), so the counter counts only the legitimate ones; a total of exactly 99,999,999 is recorded, the unit above is not; a Cart with a target that is not purchasable writes no counter"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-BR-SAL-010-002",
+      "level": "Security",
+      "suite": "security",
+      "upstream_rule_ids": [
+        "BR-SAL-010",
+        "SEC-PAY-003",
+        "PAY-ORD-005",
+        "UCR-030-005"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Stripe simulator double with the production Checkout Session creator (tests/harness/providers/stripe-checkout-support.ts, fake timers); synthetic names only",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "A name of 1 character, 200 Japanese characters, 200 four-byte characters (400 UTF-16 units), 199 letters and one four-byte character, and names with an inner space, ideographic space or no-break space are SUCCEEDED with one Stripe call, and the name sent is the input unchanged, also next to other lines",
+        "201 characters (BMP and four-byte), the empty name, spaces only, an ideographic space only, a leading or trailing space, ideographic space, no-break space, byte order mark or line separator, a C1 character (U+0085, U+009F) at an end or inside, a C0 character, a tab, a newline, DEL and a lone surrogate are BLOCKED INPUT_INVALID with invocations 0; one bad name among 100 lines refuses the whole request"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [
+        "The double records 0 requests and creates 0 Sessions for every refused name; an accepted name is the one the double recorded"
+      ],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-BR-SAL-011-002",
+      "level": "Security",
+      "suite": "security",
+      "upstream_rule_ids": [
+        "BR-SAL-011",
+        "SEC-PAY-003",
+        "PAY-ORD-005",
+        "PAY-ORD-007",
+        "UCR-030-006"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Stripe simulator double with the production Checkout Session creator (tests/harness/providers/stripe-checkout-support.ts, fake timers); synthetic amounts only; the Stripe contract test (G9) is not run (no non-production credential)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "A unit price of 99,999,999 x 1, a line total of exactly 99,999,999, an order total of exactly 99,999,999 across two lines or across 100 lines, and a unit price of 0 at the quantity 2,147,483,647 are SUCCEEDED with one Stripe call and the unit amounts and quantities sent equal to the input",
+        "A unit price of 100,000,000, a line total of 100,000,000 with every unit price within the limit, an order total of 100,000,000 across lines, 99,999,999 x 2,147,483,647, 2^53 and the largest safe integer are BLOCKED INPUT_INVALID with invocations 0; the quantity range is unchanged (0, a fraction and 2^53 are refused, 2,147,483,647 is accepted at a price of 0); a log line carries no refused amount"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [
+        "The double records 0 requests and creates 0 Sessions for every refused amount; an accepted request is recorded with the input values"
+      ],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-BR-SAL-011-003",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "BR-SAL-011",
+        "PAY-ORD-007",
+        "PAY-CHK-010",
+        "DB-MNY-003",
+        "SEC-PAY-003",
+        "UCR-030-006"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator; the Checkout Attempt repository (prepareCheckoutAttempt) runs as app_api_runtime over verified TLS; each boundary PREPARED Order is created by the real purchase repository (tests/harness/db/checkout-attempt-fixtures.ts) from an Entry Offering (and, for the two-line case, Goods) whose unit price is the boundary price and a purchase of the boundary quantity (capacity and purchase limit 2,147,483,647 for the largest quantity), so its lines, HELD Allocations and total come from one Transaction A and nothing is rewritten afterwards; the snapshot is given to the production Stripe Checkout Session creator on the simulator double (tests/harness/providers/stripe-checkout-support.ts, fake timers); the Stripe contract test (G9) is not run; synthetic data only",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "A unit price of exactly 99,999,999 x 1, two lines that sum to exactly 99,999,999 (50,000,000 + 49,999,999), one line of 33,333,333 x 3, and a unit price of 0 at the quantity 2,147,483,647 (Order total 0) are not refused by the conversion: prepare returns a start with mode created",
+        "The request snapshot lists the stored lines in line order with unitAmount and quantity equal to the stored values, as safe integers; the Order total in the database equals the exact BigInt sum of the line totals"
+      ],
+      "expected_db_postconditions": [
+        "Before the start each Order Item's quantity equals the quantity of its own Allocation (DB-TXN-005) and the Order total is the boundary total; exactly one Checkout Attempt with creation_result PENDING exists for the Order after the start; the stored unit_amount and quantity re-read on the administrator connection are the boundary values"
+      ],
+      "expected_provider_postconditions": [
+        "The Stripe Adapter given the snapshot is SUCCEEDED with one call and amountTotal equal to the Order total; the unit_amount and quantity sent to the double equal the stored values for every line"
+      ],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-TST-SEED-003-029",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "DB-SEED-003",
+        "DB-SAL-003",
+        "BR-SAL-010",
+        "TST-SEED-003",
+        "TST-UNT-003",
+        "UCR-030-005"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Unit, no database: parseInitialDataInput on complete synthetic inputs in which the first Offering, the first Goods or the Sales Configuration carries each name of the BR-SAL-010 boundary table (empty, spaces, ideographic space, 201 code points of both widths, control characters, C1 at an end, lone surrogates)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "For each of the three targets a name that is empty, white space only, 201 code points, or contains a control character (a C1 character at an end is not removed by trim) or a lone surrogate is rejected with INITIAL_DATA_INPUT_INVALID only, no input value in the result; 200 code points of four-byte characters and an inner space are accepted unchanged; surrounding white space is removed and the trimmed value is the one returned (\"\\t商品\\n\" is \"商品\"; padding on a 200-code-point name does not count)",
+        "The Event name and the Exclusive Scope name keep their surrounding white space and are not under BR-SAL-010; one invalid name among valid rows rejects the whole input"
+      ],
+      "expected_db_postconditions": [
+        "No database is used"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-TST-SEED-003-030",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "DB-SEED-003",
+        "DB-MNY-003",
+        "BR-SAL-011",
+        "TST-SEED-003",
+        "TST-UNT-003",
+        "UCR-030-006"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Unit, no database: parseInitialDataInput on complete synthetic inputs whose first Offering, Goods or Sales Configuration has the given unit_amount",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "For each of the three targets 0, 1 and 99,999,999 are accepted; 100,000,000, 2,147,483,648 and Number.MAX_SAFE_INTEGER are rejected with INITIAL_DATA_INPUT_INVALID only (never cut to the limit, no amount in the result); sales_capacity and purchase_limit keep their int4 range"
+      ],
+      "expected_db_postconditions": [
+        "No database is used"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-TST-SEED-003-031",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "DB-SEED-003",
+        "DB-SAL-003",
+        "DB-MNY-003",
+        "BR-SAL-010",
+        "BR-SAL-011",
+        "TST-SEED-003",
+        "REL-DB-002",
+        "INF-SEED-004",
+        "INF-SEED-005",
+        "UCR-030-005",
+        "UCR-030-006"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied; seedInitialData and the CLI run as app_migrator (tests/harness/db/initial-data.ts); synthetic values only (DB-SEED-006)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "For each of the three targets a name that breaks BR-SAL-010 (seven violations) or a unit_amount of 100,000,000 is FAILED with PERMANENT_FAILURE and INITIAL_DATA_INPUT_INVALID, the whole input is rolled back and no value reaches the outcome; a name of 200 four-byte characters with a unit_amount of 99,999,999 is CREATED and stored as given; a name of \"\\t商品\\n\" (and with other trimmed white space) is CREATED and the stored name is the trimmed \"商品\", also for 200 characters with padding; the CLI exits with 2 and prints one FAILED line with the error code only, no name or amount in stdout or stderr; the Event and Exclusive Scope names are stored with their surrounding white space"
+      ],
+      "expected_db_postconditions": [
+        "After every FAILED run no row of any target (events, offerings, Goods, Inventory, Sales Configurations, Scopes, Slots) and no Audit Event remains and the whole-table snapshots are equal to those before; the stored name and unit_amount of a CREATED run are the trimmed and given values"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
       "sensitivity_class": "synthetic",
       "critical": true
     }
