@@ -43,14 +43,57 @@ export interface PaymentLookup {
     | ProviderFailure
   >;
 }
+/** Which webhook secret verified the request (SPEC-140 section 46.1: an internal distinction, never a stored value). */
+export type WebhookSecretSlot = "current" | "previous";
+/**
+ * The minimal, provider-neutral snapshot of a verified Event that a Receipt may keep (SPEC-100 section 22 Payload
+ * retention decision, SEC-PII-007, PAY-SEC-003): Event ID and type, object IDs, status, amount, currency and provider
+ * timestamps only. An item whose value has an unexpected type or shape is absent, never coerced.
+ */
+export interface WebhookEventSnapshot {
+  readonly event_id: string;
+  readonly event_type: string;
+  readonly event_created: number;
+  readonly livemode: boolean;
+  readonly object_type?: string;
+  readonly object_id?: string;
+  readonly status?: string;
+  readonly payment_status?: string;
+  readonly amount_total?: number;
+  readonly amount?: number;
+  readonly currency?: string;
+  readonly object_created?: number;
+  readonly expires_at?: number;
+  readonly payment_intent_id?: string;
+  readonly charge_id?: string;
+}
 export interface VerifiedWebhook {
   readonly id: string;
   readonly type: string;
   readonly created: number;
   readonly livemode: boolean;
+  /** Always null: an Event whose top-level `account` is present is refused (no Stripe Connect; SPEC-070 section 8). */
+  readonly account: null;
+  /** The Event object's ID (`data.object.id`), only when it is a string of the expected shape. */
+  readonly objectId: string | null;
+  readonly snapshot: WebhookEventSnapshot;
+  readonly secretSlot: WebhookSecretSlot;
+}
+/**
+ * A request whose signature verified (SPEC-110 section 32 step 3) and whose payload is not checked yet. The checks of
+ * step 5 run only through `readEvent`, bound to the same raw bytes, so that stage 2 of the rate limit can sit between
+ * them (section 32 "Rate limit", SEC-ABU-030).
+ */
+export interface SignedWebhook {
+  readonly secretSlot: WebhookSecretSlot;
+  /** Step 5: the verified Event, or null for a refused payload (the verifier writes the one refusal record). */
+  readEvent(): VerifiedWebhook | null;
 }
 export interface PaymentWebhookVerifier {
+  /** Steps 3-5 at once: the signature and then the payload checks. */
   verify(rawBody: Uint8Array, signature: string): VerifiedWebhook | null;
+  /** Steps 3-4 only: null for a refused signature (the verifier writes the one refusal record). */
+  verifySignature(rawBody: Uint8Array, signature: string): SignedWebhook | null;
 }
 export interface CheckoutLineItem {
   readonly name: string;
