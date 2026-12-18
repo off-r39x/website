@@ -8,8 +8,11 @@ import {
 } from "@off-r39x/config";
 import {
   checkReadiness,
+  createCheckoutAttemptRepository,
+  createCheckoutContinuationRepository,
   createCurrentProfileRepository,
   createDatabase,
+  createEntryPurchaseRepository,
   createOwnerOrderReadRepository,
   createPrincipalRepository,
   createPublicContentRepository,
@@ -22,6 +25,7 @@ import {
   type LogSink,
   readinessFailureRecord,
 } from "@off-r39x/observability";
+import { createStripeCheckoutCreator, createStripeLookup } from "@off-r39x/provider-stripe";
 import { createRedisRateLimitStore } from "@off-r39x/rate-limit-redis";
 import {
   createRateLimiter,
@@ -33,6 +37,7 @@ import { createApp } from "../api/app.ts";
 import { createAuthProxy } from "../api/auth-proxy.ts";
 import { createRateLimitMetricsObserver } from "../api/rate-limit.ts";
 import { startReadinessProbe } from "../api/readiness-probe.ts";
+import { createCheckoutActivationService } from "../api/services/index.ts";
 
 export interface BootstrapOverrides {
   /** Test seam (DI only): replaces the Redis store adapter. Never reads configuration. */
@@ -104,6 +109,26 @@ export function bootstrap(
     observer: createRateLimitMetricsObserver(rateLimitMetrics),
   });
 
+  // SPEC-110 §29: one monotonic clock for the Attempt repository (the 30 second call deadline and the URL return deadline), the
+  // Stripe creator (each call's deadline) and the service (the checks before a call and before a URL is returned).
+  const monotonicNow = () => performance.now();
+  const purchases = createEntryPurchaseRepository(database.pool);
+  const checkout = createCheckoutActivationService({
+    attempts: createCheckoutAttemptRepository(database.pool, { monotonicNow }),
+    noop: createCheckoutContinuationRepository(database.pool),
+    creator: createStripeCheckoutCreator(
+      config.stripe.secretKey,
+      config.stripe.expectedMode,
+      logger,
+      undefined,
+      { now: monotonicNow },
+    ),
+    lookup: createStripeLookup(config.stripe.secretKey, logger),
+    webOrigin,
+    monotonicNow,
+    logger,
+  });
+
   let draining = false;
   const app = createApp({
     webOrigin,
@@ -114,6 +139,14 @@ export function bootstrap(
     publicContent: createPublicContentRepository(database.pool),
     purchaseEligibility: createPurchaseEligibilityRepository(database.pool),
     ownerOrders: createOwnerOrderReadRepository(database.pool),
+    // API-PUR-ENTRY-001, API-PUR-CART-001 and API-CHK-001: the Checkout is started by the same service in both ways.
+    purchaseStart: {
+      entryPurchases: purchases,
+      cartPurchases: purchases,
+      eligibility: createPurchaseEligibilityRepository(database.pool),
+      checkout,
+      checkoutContinuation: checkout,
+    },
     sponsorImageOrigins: config.sponsorImageOrigins,
     stripeReceiptAllowedHosts: config.stripeReceiptAllowedHosts,
     ...(authProxy ? { authProxy } : {}),

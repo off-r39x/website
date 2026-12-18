@@ -33,6 +33,11 @@ export interface PaymentLookup {
         readonly id: string;
         readonly status: string | null;
         readonly paymentStatus: string;
+        /**
+         * The Session's url when it is still open, else null (SPEC-110 section 29 step 3: a re-used Active Checkout
+         * returns the URL read back from Stripe). Additive: callers that only need the status ignore it.
+         */
+        readonly url: string | null;
       }
     | ProviderFailure
   >;
@@ -100,7 +105,15 @@ export type CheckoutSessionResult =
       readonly invocations: number;
     });
 export interface PaymentCheckoutCreator {
-  createCheckoutSession(request: CheckoutSessionRequest): Promise<CheckoutSessionResult>;
+  /**
+   * `options.deadlineAt` is an absolute time (ms) on the creator's own `now` clock; no invocation starts at or after
+   * it, and it never extends the 30 second budget of the creation (SPEC-150 section 21.1, REL-PAY-013, REL-TMO-003).
+   * A `deadlineAt` that is NaN or not finite is refused: nothing is sent (fail closed).
+   */
+  createCheckoutSession(
+    request: CheckoutSessionRequest,
+    options?: { readonly deadlineAt?: number },
+  ): Promise<CheckoutSessionResult>;
 }
 export type {
   ActivatedCheckout,

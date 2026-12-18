@@ -124,6 +124,13 @@ export const entryPurchaseResponseSchema = z.strictObject({
 });
 export type EntryPurchaseStart = z.infer<typeof entryPurchaseResponseSchema>;
 
+// SPEC-110 §29 API-CHK-001: the body is empty (`{}`), and the 200 `data` is the same shape as the purchase start's: the Order is
+// AWAITING_PAYMENT and `checkout` is the URL, the Payment Deadline and whether an existing Checkout was re-used.
+export const checkoutRequestSchema = z.strictObject({});
+export type CheckoutRequest = z.infer<typeof checkoutRequestSchema>;
+export const checkoutResponseSchema = entryPurchaseResponseSchema;
+export type CheckoutResponse = z.infer<typeof checkoutResponseSchema>;
+
 // SPEC-110 API-PUR-CART-001 (Zod): a Cart of 1 to 50 Entry or Goods Items. Karaoke, the owner, price, currency and Purpose
 // are never in the body (§53, §54). Duplicates are judged on (kind, lower-cased ref): the ref schema has lower-cased it.
 const cartQuantitySchema = z.number().int().min(1).max(INT32_MAX);

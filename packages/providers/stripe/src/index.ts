@@ -143,12 +143,15 @@ export function createStripeLookup(
         (value) =>
           value.id === id &&
           [null, "open", "complete", "expired"].includes(value.status) &&
-          ["paid", "unpaid", "no_payment_required"].includes(value.payment_status),
+          ["paid", "unpaid", "no_payment_required"].includes(value.payment_status) &&
+          (value.url == null || typeof value.url === "string"), // a missing url reads as null
         (value) => ({
           kind: "FOUND",
           id: value.id,
           status: value.status,
           paymentStatus: value.payment_status,
+          // SPEC-110 section 29 step 3 (read-only retrieve): the URL only of a Session that is still open.
+          url: typeof value.url === "string" && value.status === "open" ? value.url : null,
         }),
       );
     },
