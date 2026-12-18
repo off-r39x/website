@@ -457,7 +457,7 @@ scheduled reconciliationは、元の処理（§21.1）の30秒の期限を過ぎ
 - 本節の照合は、Sessionの非作成を確定する観測を定めない（Stripeは非作成を権威をもって示す手段を持たない）。上の段落の `400` は、引き続き非作成の確定に使わない。
 - same-key result recoveryがSessionを返さない結果（結果不明、一時失敗、上の `400` を含む要求の拒否、認証の失敗）、lookupの失敗、および `status=expired` でも `payment_status=unpaid` でないSessionでは `FAILED` にしない。起点から30分まで照合を続け、30分で `REL-PAY-005`・`REL-PAY-015` に従う。
 - `FAILED` への変更は、Order `FOR UPDATE` → Attempt `FOR UPDATE` の順（`SPEC-100` §48 のCheckout Bindingの行と同じ順序）でlockした後、Attemptが `UNKNOWN` のままである場合だけ行う。Attemptが既に `SUCCEEDED`・`FAILED` なら何も書かない（`REL-REC-010`）。Order・Allocation・Holdは変えない。新しいAttemptは `PAY-CHK-010` の条件でだけ作られる。
-- 本規則は、そのAttemptに `REL-REC-020` のunresolvedのCaseがあるかによらず適用する（`REL-PAY-015` の即時の判定不能の4でCaseを記録した後に、lookupが `status=expired` かつ `payment_status=unpaid` を返した場合を含む）。その場合も、Caseとそれを記録したときに変えたOrder（`REVIEW_REQUIRED`）は変えない。Caseのresolveは §46・§55 に従う。
+- 本規則は、そのAttemptに `REL-REC-020` のunresolvedのCaseがあるかによらず適用する（`REL-PAY-015` の即時の判定不能の4でCaseを記録した後に、lookupが `status=expired` かつ `payment_status=unpaid` を返した場合を含む）。その場合も、CaseとOrderは変えない（上のとおり）。`FAILED` の後のAttemptは §46 の対象ではなく、Caseは §55 のstale Caseとして `API-ADM-REC-007` でresolveする。
 
 **REL-PAY-015:** 本節の「判定不能」は、次の即時の判定不能と30分の判定不能とし、reason（§43）を次のとおり使い分ける（`UCR-150-008`）。
 
@@ -1275,7 +1275,7 @@ SPEC-160は少なくとも次のReliability semanticを観測可能にする。
 56. 支払前のOrder終端に伴う解放は、counterを変える前に、lockの下で `held_quantity` が当該OrderのHELD数量以上であることを確かめ、不足すればOrder・Allocation・counter・Goods Order Itemを変えず、不足した対象の種類ごとにCaseを1件commitする。同じincidentの再試行は `REL-REC-019` のkeyで既存Caseへ収束し、counterを集計値で上書きせず、自動修復しない（`REL-REC-018`、`UCR-150-006`）。
 57. `provider_request_started_at` は、Stripeを呼ぶためにAttemptを作る、または再利用するtransactionで記録してから最初のprovider callを行い、起点が `NULL` の `PENDING` はProviderを呼んでいないものとして、購入の継続が起点を記録して同じkeyで呼ぶ。`provider_request_started_at` から60秒を過ぎても `creation_result=PENDING` のCheckout Attemptは、購入の継続とscheduled reconciliationが同じtransactionで `UNKNOWN` に変え、新しいAttempt・新しいStripe idempotency keyを作らない。購入の継続は `UNKNOWN` のAttemptについてProviderを呼ばず、60秒を過ぎた後のProvider操作（read-only lookupとsame-key result recovery）はscheduled reconciliationだけが、§21.1 の30秒の期限を適用せず、起点から30分まで行う（§21.2）。同じkey・同じparamsのsame-key result recoveryへのStripeのparameterの拒否（`400` `invalid_request_error`）は、そのkeyの非作成の確定に使わず、Attemptを `UNKNOWN` のまま照合を続け、30分で確定しなければ `REL-PAY-005` に従う（§21.2）。60秒以内の `PENDING` は変えず、それを見た購入の継続はProviderを呼ばない。元の処理は各callの直前に起点からの30秒の期限（基準は起点を記録するtransactionの前に読んだ単調時計）を確かめ、過ぎていれば呼ばない。同じkeyの処理中を示すProviderの `409` は `UNKNOWN_RESULT` とする（`REL-PAY-013`、§21.1、`UCR-150-007`）。
 58. §21.2 の照合は、same-key result recoveryが返したSessionの金額・通貨・`expires_at`・`created` の不成立、別のOrderとのSession IDの衝突（読取りと一意制約の両方）、このAttemptのPayment BindingのSessionの不一致を、起点から30分を待たずに `PAY_BINDING_INCONSISTENT` の判定不能とし、Orderの状態・Payment Deadline・Allocation / Hold・Karaokeの時間条件でbindできずlookupが `open` / `complete` の場合を `PAY_CHECKOUT_RESULT_UNRESOLVED` の判定不能とする。Providerの結果不明・一時失敗・`400` を含む拒否・lookupの失敗は30分まで判定不能とせず、30分の超過はProviderを呼ばずに `PAY_CHECKOUT_RESULT_UNRESOLVED` とする。判定不能はlockの後にAttemptが `UNKNOWN` のままであることを確かめ、同じtransactionでOrderを `PREPARED` / `AWAITING_PAYMENT` なら `REVIEW_REQUIRED` にし、Caseを `r150:<reason_code>:checkout_attempt:<attempt_public_ref>:epoch-<n>`、対象FK `checkout_attempt_id`・`order_id`、`details` は `condition`・`provider_status` だけで記録する。同じincidentの再試行は既存Caseへ収束し、`details` を更新しない。そのAttemptにunresolvedのCaseが（reasonを問わず）あれば新しいCaseを作らないので、即時の判定不能の後に30分を超えてもCaseは1件のままである（`REL-PAY-015`、`REL-REC-020`、`UCR-150-008`）。
-59. §21.2 の照合がAttemptを `FAILED` にするのは、same-key result recoveryが返したSessionをbindできず、そのSessionのread-only lookupが `status=expired` かつ `payment_status=unpaid` を返した場合だけである。Sessionを返さない結果（`400` `invalid_request_error` を含む）とlookupの失敗では `FAILED` にせず、Sessionの非作成を確定しない（`REL-PAY-014`、`UCR-150-009`）。
+59. §21.2 の照合がAttemptを `FAILED` にするのは、same-key result recoveryが返したSessionをbindできず、そのSessionのread-only lookupが `status=expired` かつ `payment_status=unpaid` を返した場合だけである。Sessionを返さない結果（`400` `invalid_request_error` を含む）とlookupの失敗では `FAILED` にせず、Sessionの非作成を確定しない。この基準は、Attemptにunresolvedの `REL-REC-020` のCaseがあるかによらず適用し、CaseとOrderを変えない（`REL-PAY-014`、`UCR-150-009`）。
 
 ---
 
@@ -1368,7 +1368,7 @@ SPEC-160は少なくとも次のReliability semanticを観測可能にする。
 
 ### UCR-150-009
 
-- **Status:** `INCORPORATED`（`SPEC-150 v2.9.0`、`SPEC-170 v2.17.0`。プロジェクト所有者の決定、2026-12-17。`SPEC-000` §8）
+- **Status:** `INCORPORATED`（`SPEC-150 v2.9.0`、`SPEC-170 v2.17.0`。プロジェクト所有者の決定、2026-12-17。unresolvedのCaseがあるときの適用は2026-12-18。`SPEC-000` §8）
 - 対象: `SPEC-150`（§21.2 `REL-PAY-014`、§42の「Checkout Attempt `UNKNOWN`」行、Acceptance 59）。参照: `SPEC-070`（`PAY-CHK-007`、`PAY-CHK-010`）
 - 改訂前の仕様: §21.2 は「Session非作成 / 再利用不能がAuthorityから明確」なら `creation_result=FAILED` とし、`PAY-CHK-010` の新しいAttemptを許すと定めていた。`400` `invalid_request_error` を非作成の確定に使わないことは定めるが、何を「明確」とみなすかを定めていなかった。
 - 要求する変更（決定）: 同じkey・同じparamsのsame-key result recoveryがSessionを返し、そのSessionのread-only lookupが `status=expired` かつ `payment_status=unpaid` を返した場合だけを「再利用不能がAuthorityから明確」とする。§21.2 の照合では、非作成を確定する観測を定めない。それ以外は判定不能として30分まで照合を続け、30分で `REL-PAY-005` に従う。この基準は、Attemptに `UCR-150-008` のunresolvedのCaseがあるかによらず適用し、そのCaseとOrderは変えない（2026-12-18の再レビューを受けて明記。`REL-PAY-014`）。
