@@ -5,8 +5,8 @@
 // compares the instants with statement_timestamp(), so the period and the Karaoke payment window arrive as
 // booleans (no instant is parsed or rounded here).
 
-import { assertNever } from "./assert-never";
-import type { KaraokeSlotState } from "./states";
+import { assertNever } from "./assert-never.ts";
+import type { KaraokeSlotState } from "./states.ts";
 
 /** SPEC-110 API-PUR-ELG-001 Reasons, in the order the Operation lists them. */
 export const PURCHASE_REASONS = [

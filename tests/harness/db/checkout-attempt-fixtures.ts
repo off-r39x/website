@@ -58,6 +58,10 @@ export type PreparedOptions = {
   readonly unitAmount?: number;
   /** The Offering capacity; equal to the quantity makes this Order take the whole capacity. */
   readonly capacity?: number;
+  /** The Offering purchase limit (default 10). */
+  readonly purchaseLimit?: number;
+  /** The Goods unit price of a `goods` or `mixed` Order (default 1500). */
+  readonly goodsUnitAmount?: number;
   readonly eventId?: string;
   readonly profile?: Seeded;
 };
@@ -81,14 +85,14 @@ export async function seedPreparedOrder(
       name: "synthetic-entry-checkout",
       unitAmount: options.unitAmount ?? 3000,
       capacity: options.capacity ?? 10,
-      purchaseLimit: 10,
+      purchaseLimit: options.purchaseLimit ?? 10,
     });
     items.push(entryItem(offering.ref, options.quantity ?? 2));
   }
   if (kind !== "entry") {
     goods = await seedGoods(admin, eventId, {
       name: "synthetic-goods-checkout",
-      unitAmount: 1500,
+      unitAmount: options.goodsUnitAmount ?? 1500,
       capacity: 10,
       purchaseLimit: 10,
     });

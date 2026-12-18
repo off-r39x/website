@@ -3,8 +3,10 @@
 // packages/domain's evaluatePurchaseEligibility; this file only reads the facts once and keeps the input order.
 import {
   evaluatePurchaseEligibility,
+  isWithinSaleAmountLimit,
   type KaraokeSlotState,
   type PurchaseReason,
+  saleTotal,
 } from "@off-r39x/domain";
 
 type SaleControlState = "ENABLED" | "SUSPENDED";
@@ -29,12 +31,16 @@ export type PurchaseEligibilityStore = {
           purchaseLimit: number;
           ownHeldQuantity: number;
           ownCommittedQuantity: number;
+          /** The current unit price, a decimal string. Internal: it never reaches the API-PUR-ELG-001 response. */
+          unitAmount: string;
         })[];
         goods: readonly (Sale & {
           publicRef: string;
           purchaseLimit: number;
           ownHeldQuantity: number;
           ownCommittedQuantity: number;
+          /** The current unit price, a decimal string (see the Entry row). */
+          unitAmount: string;
           /** null: no Inventory row (DB-GDS-001 violated), so nothing can be judged. */
           inventory: {
             saleableCapacity: number;
@@ -63,6 +69,11 @@ export type EligibilityResultItem = {
   purchasable: boolean;
   reasons: PurchaseReason[];
   maxPurchasableQuantity: number;
+  /**
+   * Internal, for the purchase start pre-check total only (SEC-ABU-029, BR-SAL-011): the read unit price as a decimal
+   * string; null for a target that was not found and for a Karaoke. The API-PUR-ELG-001 response does not carry it.
+   */
+  unitAmount: string | null;
 };
 export type OwnPurchaseEligibilityResult =
   | { kind: "ok"; items: EligibilityResultItem[] }
@@ -99,6 +110,7 @@ export async function evaluateOwnPurchaseEligibility(
   for (const { kind, targetRef, requestedQuantity } of items) {
     const purchaseRouteMounted = mounted[kind];
     let judged: ReturnType<typeof evaluatePurchaseEligibility>;
+    let unitAmount: string | null = null;
     if (kind === "KARAOKE") {
       const row = karaoke.get(targetRef);
       judged = evaluatePurchaseEligibility({
@@ -109,6 +121,7 @@ export async function evaluateOwnPurchaseEligibility(
     } else if (kind === "GOODS") {
       const row = goods.get(targetRef);
       if (row && !row.inventory) return { kind: "undeterminable" };
+      unitAmount = row?.unitAmount ?? null;
       judged = evaluatePurchaseEligibility({
         kind,
         requestedQuantity,
@@ -124,13 +137,35 @@ export async function evaluateOwnPurchaseEligibility(
       });
     } else {
       const row = entries.get(targetRef);
+      unitAmount = row?.unitAmount ?? null;
       judged = evaluatePurchaseEligibility({
         kind,
         requestedQuantity,
         target: row ? { ...row, capacity: row.salesCapacity, purchaseRouteMounted } : null,
       });
     }
-    results.push({ kind, targetRef, ...judged });
+    results.push({ kind, targetRef, ...judged, unitAmount });
   }
   return { kind: "ok", items: results };
+}
+
+/**
+ * SEC-ABU-029 / SPEC-110 section 24.1: Stage 3 is evaluated only when every target is purchasable and the sum of the
+ * read unit price x the requested quantity (BigInt; the currency is not read) is at most 99,999,999 (BR-SAL-011).
+ * A larger total reaches Transaction A, which answers 422, without Stage 3 being evaluated or recorded. The sum never
+ * decides a response here. `requested` is in the order of `items` (one request per result item). A purchasable
+ * target without a unit price is an inconsistency and throws (the route answers 500), never a price of 0.
+ */
+export function passesPurchaseStartPrecheck(
+  items: readonly EligibilityResultItem[],
+  requested: readonly EligibilityItem[],
+): boolean {
+  if (!items.every((item) => item.purchasable)) return false;
+  const lines = items.map((item, index) => {
+    const asked = requested[index];
+    if (asked === undefined || item.unitAmount === null)
+      throw new Error("A purchasable target has no unit price");
+    return { unitAmount: BigInt(item.unitAmount), quantity: BigInt(asked.requestedQuantity) };
+  });
+  return isWithinSaleAmountLimit(saleTotal(lines));
 }

@@ -1,3 +1,4 @@
+import { normalizeSaleName } from "@off-r39x/domain";
 import { countWindowCandidates, MAX_SLOTS_PER_RUN, type SlotWindow } from "./slots.ts";
 import {
   EVENT_TARGET,
@@ -11,7 +12,7 @@ import {
 
 // Strict validation of the initial data input (SPEC-100 DB-SEED-003, SPEC-180 INF-SEED-002/005; the
 // Goods and Karaoke part and the deferral null by UCR-180-007).
-// The conditions equal the table CHECKs. Nothing is trimmed, upper-cased or defaulted (no guessed
+// The conditions equal the table CHECKs. Only a sales setting's name is trimmed (DB-SEED-003); nothing else is trimmed, upper-cased or defaulted (no guessed
 // value). A rejection carries an error code only: never a key name, an index, a value or a parser
 // message (INF-SEED-005, TST-UNT-003).
 
@@ -89,6 +90,11 @@ function validValue(column: InputColumn, value: unknown): InputValue | undefined
   switch (column.kind) {
     case "text":
       return isText(value) && (!column.nonEmpty || value.length > 0) ? value : undefined;
+    case "saleName": {
+      // BR-SAL-010 / DB-SEED-003: trim, judge, keep the trimmed value. The text rule above applies first.
+      if (!isText(value)) return undefined;
+      return normalizeSaleName(value) ?? undefined;
+    }
     case "timestamp":
       return typeof value === "string" && timestampMillis(value) !== null ? value : undefined;
     case "currency":

@@ -1243,23 +1243,20 @@ describe("TC-DB-TXN-005-003 malformed input and states that cannot be written ar
     expect(await cartSnapshot(admin, scope)).toEqual(before);
   }, 30000);
 
-  it("TC-DB-TXN-005-003 a total beyond the largest bigint throws before any write, with no SQLSTATE of the database (PAY-ORD-007, DB-MNY-001)", async () => {
+  // UCR-030-006 (SPEC-030 BR-SAL-011, SPEC-110 section 28): see TC-DB-TXN-005-002 in l1-2c-entry-purchase-repository.test.ts.
+  // The Cart form answers an over-limit total with the status total_over_limit and writes nothing.
+  it("TC-DB-TXN-005-003 a total above 99,999,999 (a Goods unit price of 50,000,000 x 2) is total_over_limit before any write: it does not throw, and nothing remains (PAY-ORD-007, DB-MNY-001, UCR-030-006)", async () => {
     const { eventId, profiles } = await world();
     const p = P(profiles, 0);
-    // 2^62 * 2 = 2^63, one more than the largest bigint.
     const g = await seedGoods(admin, eventId, {
-      unitAmount: "4611686018427387904",
+      unitAmount: 50_000_000,
       capacity: 10,
       purchaseLimit: 5,
     });
     const scope = scopeOf(profiles, [], [g]);
     const before = await cartSnapshot(admin, scope);
-    const refusal = await buy(cartInput(p.ref, [goodsItem(g.ref, 2)])).then(
-      () => undefined,
-      (error: Error & { code?: string }) => error,
-    );
-    expect(refusal?.message).toMatch(/Order total exceeds bigint/);
-    expect(refusal?.code).toBeUndefined();
+    const result = await buy(cartInput(p.ref, [goodsItem(g.ref, 2)]));
+    expect((result as { status: string }).status).toBe("total_over_limit");
     expect(await cartSnapshot(admin, scope)).toEqual(before);
   }, 30000);
 
@@ -1278,8 +1275,8 @@ describe("TC-DB-TXN-005-003 malformed input and states that cannot be written ar
     expect(error).not.toBeInstanceOf(RangeError);
     expect(error.code, "it comes from the function, not from the database").toBeUndefined();
     expect(error.message).toMatch(/inventory/i);
-    expect(error.message, "distinct from the currency and total defects").not.toMatch(
-      /one currency|exceeds bigint/,
+    expect(error.message, "distinct from the currency, name and amount defects").not.toMatch(
+      /one currency|name|amount/i,
     );
     expect(await cartSnapshot(admin, scope)).toEqual(before);
   }, 30000);
