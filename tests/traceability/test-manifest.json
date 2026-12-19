@@ -46178,7 +46178,7 @@
       "system_invariant_ids": [],
       "api_operation_ids": [],
       "db_constraint_names": [],
-      "preconditions": "Each entry is bundled with esbuild (the options of scripts/build-backend.mts, synthetic define values) into a temporary directory and started as a child process with a controlled synthetic environment (reserved domains only); no database and no Redis is contacted; the test occupies a TCP port and the API is told to listen on it (development environment), and RATE_LIMIT_REDIS_URL points at a stand-in the test owns (a local TCP server that drops every connection; the readiness probe starts before the listen). The child process is started with --disable-warning=DEP0169 (the url.parse deprecation notice of a dependency, ioredis parseURL; it does not suppress any stack or EADDRINUSE assertion), and these variables are removed from its environment: TEST_*, VITEST*, NODE_OPTIONS (the runner's) and CLAUDECODE, CLAUDE_CODE_CHILD_SESSION (the Stripe SDK writes a hint to stderr when it sees them)",
+      "preconditions": "Each entry is bundled with esbuild (the options of scripts/build-backend.mts, synthetic define values) into a temporary directory and started as a child process with the operating system's variables (PATH, SystemRoot, TEMP and the like) and a synthetic configuration only (reserved domains only); no database and no Redis is contacted; the test occupies a TCP port and the API is told to listen on it (development environment), and RATE_LIMIT_REDIS_URL points at a stand-in the test owns (a local TCP server that drops every connection; the readiness probe starts before the listen). The child process is started with --disable-warning=DEP0169 (the url.parse deprecation notice of a dependency, ioredis parseURL; it does not suppress any stack or EADDRINUSE assertion); no other variable of the runner's environment reaches it (not TEST_*, VITEST* or NODE_OPTIONS, not a configuration variable such as MIGRATION_DATABASE_URL, and not CLAUDECODE or CLAUDE_CODE_CHILD_SESSION, which make the Stripe SDK write a hint to stderr)",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -46186,7 +46186,8 @@
       "expected_http": null,
       "expected_domain_postconditions": [
         "The API process exits with code 1 (no signal) and writes exactly one process.startup.failed line to stdout: STARTUP_HTTP_LISTEN, service API, environment development, actor_type GUEST, actor_ref null, ERROR / FAILED, null failure_class, operation_id, operation_execution_id and request_id null, no control_category",
-        "No security.fail_closed.triggered STARTUP.SECURITY_CONFIGURATION record; stderr is empty; neither stream holds EADDRINUSE, an exception text, a stack line or a configuration value"
+        "No security.fail_closed.triggered STARTUP.SECURITY_CONFIGURATION record; stderr is empty; neither stream holds EADDRINUSE, an exception text, a stack line or a configuration value",
+        "(b) With MIGRATION_DATABASE_URL set in the runner's environment (a synthetic migration URL), the case still ends in exactly one process.startup.failed STARTUP_HTTP_LISTEN and no security.fail_closed.triggered record, and the migration host appears nowhere: the runner's configuration does not reach the child (review of #162)"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -46211,7 +46212,7 @@
       "system_invariant_ids": [],
       "api_operation_ids": [],
       "db_constraint_names": [],
-      "preconditions": "Each entry is bundled with esbuild (the options of scripts/build-backend.mts, synthetic define values) into a temporary directory and started as a child process with a controlled synthetic environment (reserved domains only); no database and no Redis is contacted; for the API listen failure the test occupies a TCP port and the API is told to listen on it (development environment), and RATE_LIMIT_REDIS_URL points at a stand-in the test owns (a local TCP server that drops every connection; the readiness probe starts before the listen). The child process is started with --disable-warning=DEP0169 (the url.parse deprecation notice of a dependency, ioredis parseURL; it does not suppress any stack or EADDRINUSE assertion), and these variables are removed from its environment: TEST_*, VITEST*, NODE_OPTIONS (the runner's) and CLAUDECODE, CLAUDE_CODE_CHILD_SESSION (the Stripe SDK writes a hint to stderr when it sees them). The read end of the child's stdout is destroyed at once, so the child's writes fail with EPIPE.",
+      "preconditions": "Each entry is bundled with esbuild (the options of scripts/build-backend.mts, synthetic define values) into a temporary directory and started as a child process with the operating system's variables (PATH, SystemRoot, TEMP and the like) and a synthetic configuration only (reserved domains only); no database and no Redis is contacted; for the API listen failure the test occupies a TCP port and the API is told to listen on it (development environment), and RATE_LIMIT_REDIS_URL points at a stand-in the test owns (a local TCP server that drops every connection; the readiness probe starts before the listen). The child process is started with --disable-warning=DEP0169 (the url.parse deprecation notice of a dependency, ioredis parseURL; it does not suppress any stack or EADDRINUSE assertion); no other variable of the runner's environment reaches it (not TEST_*, VITEST* or NODE_OPTIONS, not a configuration variable such as MIGRATION_DATABASE_URL, and not CLAUDECODE or CLAUDE_CODE_CHILD_SESSION, which make the Stripe SDK write a hint to stderr). The read end of the child's stdout is destroyed at once, so the child's writes fail with EPIPE.",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -46239,7 +46240,7 @@
       "system_invariant_ids": [],
       "api_operation_ids": [],
       "db_constraint_names": [],
-      "preconditions": "apps/api/src/bootstrap/server.ts imported anew per case with bootstrap replaced by a synchronous throw (a StartupFailure STARTUP_HTTP_LISTEN or a SecurityConfigurationError), emitStartupFailure replaced by a spy, process.exit by a spy that does not exit and process.stdout.write by a spy that calls its callback at once",
+      "preconditions": "apps/api/src/bootstrap/server.ts imported anew per case with bootstrap replaced by a synchronous throw (a StartupFailure STARTUP_HTTP_LISTEN or a SecurityConfigurationError), emitStartupFailure replaced by a spy, process.exit by a spy that does not exit and process.stdout.write by a spy that calls its callback at once; the entry loads the bootstrap module by a dynamic import, so each case waits until process.exit is called",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -46270,7 +46271,7 @@
       "system_invariant_ids": [],
       "api_operation_ids": [],
       "db_constraint_names": [],
-      "preconditions": "Each entry is bundled with esbuild (the options of scripts/build-backend.mts, synthetic define values) into a temporary directory and started as a child process with a controlled synthetic environment (reserved domains only); no database and no Redis is contacted; for each of the API, the Email Worker and the Reconciliation Worker: an invalid APP_ENV, and a valid development environment with a database URL that has an extra option The child process is started with --disable-warning=DEP0169 (the url.parse deprecation notice of a dependency, ioredis parseURL; it does not suppress any stack or EADDRINUSE assertion), and these variables are removed from its environment: TEST_*, VITEST*, NODE_OPTIONS (the runner's) and CLAUDECODE, CLAUDE_CODE_CHILD_SESSION (the Stripe SDK writes a hint to stderr when it sees them)",
+      "preconditions": "Each entry is bundled with esbuild (the options of scripts/build-backend.mts, synthetic define values) into a temporary directory and started as a child process with the operating system's variables (PATH, SystemRoot, TEMP and the like) and a synthetic configuration only (reserved domains only); no database and no Redis is contacted; for each of the API, the Email Worker and the Reconciliation Worker: an invalid APP_ENV, and a valid development environment with a database URL that has an extra option The child process is started with --disable-warning=DEP0169 (the url.parse deprecation notice of a dependency, ioredis parseURL; it does not suppress any stack or EADDRINUSE assertion); no other variable of the runner's environment reaches it (not TEST_*, VITEST* or NODE_OPTIONS, not a configuration variable such as MIGRATION_DATABASE_URL, and not CLAUDECODE or CLAUDE_CODE_CHILD_SESSION, which make the Stripe SDK write a hint to stderr)",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -46283,6 +46284,70 @@
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
       "expected_observability": [
+        "security.fail_closed.triggered"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-SEC-014-003",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "OBS-SEC-014",
+        "OBS-REC-011",
+        "OBS-SEC-011",
+        "SPEC-160-22.2",
+        "SPEC-160-22.5",
+        "SPEC-160-59-76"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "apps/api/src/bootstrap/server.ts imported anew with the bootstrap module replaced by a mock factory that throws (standing in for the route registry and /auth/* allowlist checks that api/routes.ts runs while it initializes); emitStartupFailure replaced by a spy, process.exit by a spy that does not exit and process.stdout.write by a spy that calls its callback at once; bootstrap itself, if it were reached, would throw a StartupFailure",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "The entry records the failure exactly once as the startup Security Configuration failure (emitStartupFailure(\"API\", undefined, process.env): no step, before the environment is validated, whatever the exception) instead of leaving Node's stack on stderr, and calls process.exit(1) exactly once from the callback of the stdout flush"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "security.fail_closed.triggered"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-REC-011-007",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "OBS-REC-011",
+        "OBS-SEC-014",
+        "SPEC-160-22.5",
+        "SPEC-160-52"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "@off-r39x/observability imported anew per case (its once-per-stream memory starts empty); process.stdout.write replaced by a spy; the error listeners a case adds to process.stdout are removed after it",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "A logger built with the default sink writes its line to stdout and adds no error listener to stdout: a process that keeps serving does not silently drop an unavailable log sink (SPEC-160 section 52 requires counting it)",
+        "emitStartupFailure with the default sink, with a step (process.startup.failed) and without one (the OBS-SEC-014 line), writes one line per call and adds exactly one error listener to stdout over two calls: the process exits after the record, so a closed stdout does not reach Node's default handler"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "process.startup.failed",
         "security.fail_closed.triggered"
       ],
       "sensitivity_class": "synthetic",
