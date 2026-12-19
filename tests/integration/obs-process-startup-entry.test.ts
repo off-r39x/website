@@ -5,7 +5,7 @@
 // Each entry (apps/api/src/bootstrap/server.ts and the two Workers' main.ts) is bundled by esbuild into a temporary
 // directory (the options of scripts/build-backend.mts; Node's type stripping cannot load the workspace sources) and
 // started as a child process with `node --disable-warning=DEP0169 <bundle>` (the url.parse deprecation notice of a
-// dependency is runtime output, not the entry's, and would otherwise make the empty-stderr assertion about the runtime) and a controlled synthetic environment. No database and no Redis is contacted: the cases fail before any connection is
+// dependency is runtime output, not the entry's, and would otherwise make the empty-stderr assertion about the runtime) and an environment of the operating system's variables and a synthetic configuration only. No database and no Redis is contacted: the cases fail before any connection is
 // needed (a configuration failure) or at the HTTP listen of a port the test occupies. The readiness probe starts
 // before the listen, so the listen cases point the rate limit store at a stand-in this test owns (a local TCP server
 // that drops every connection), never at a Redis that may run where the suite runs (review of #162). The test asserts the exit code,
@@ -83,7 +83,30 @@ interface Outcome {
 }
 
 /**
- * Starts an entry with a controlled environment (no TEST_*, NODE_OPTIONS or VITEST* of the runner). With
+ * The operating system's variables a child process needs to start (case-insensitive: Windows spells `Path`). Nothing
+ * else of the runner's environment is passed on: not its TEST_*, VITEST* or NODE_OPTIONS, not a configuration
+ * variable such as MIGRATION_DATABASE_URL (review of #162), and not the CLAUDECODE variables the Stripe SDK answers
+ * with a line on stderr.
+ */
+const OS_VARIABLES: ReadonlySet<string> = new Set([
+  "PATH",
+  "PATHEXT",
+  "SYSTEMROOT",
+  "SYSTEMDRIVE",
+  "WINDIR",
+  "COMSPEC",
+  "TEMP",
+  "TMP",
+  "TMPDIR",
+  "HOME",
+  "USERPROFILE",
+  "LANG",
+  "LC_ALL",
+  "TZ",
+]);
+
+/**
+ * Starts an entry with the operating system's variables and the entry's synthetic configuration only. With
  * `closedStdout`, the read end of the child's stdout is destroyed at once, so its writes fail with EPIPE.
  */
 function run(
@@ -92,18 +115,9 @@ function run(
   options: { closedStdout?: boolean } = {},
 ): Promise<Outcome> {
   const entry = ENTRIES[service];
-  const env: Record<string, string | undefined> = { ...process.env };
-  for (const key of Object.keys(env))
-    if (
-      key.startsWith("TEST_") ||
-      key.startsWith("VITEST") ||
-      key === "NODE_OPTIONS" ||
-      // The Stripe SDK writes a <claude-code-hint /> line to stderr when it sees these variables (Claude Code's
-      // own environment). That is the SDK's output, not the process's, and must not reach the stderr assertions.
-      key === "CLAUDECODE" ||
-      key === "CLAUDE_CODE_CHILD_SESSION"
-    )
-      delete env[key];
+  const env: Record<string, string | undefined> = {};
+  for (const [key, value] of Object.entries(process.env))
+    if (OS_VARIABLES.has(key.toUpperCase())) env[key] = value;
   for (const [key, value] of Object.entries(entry.env(overrides))) env[key] = value;
   for (const key of Object.keys(env)) if (env[key] === undefined) delete env[key];
   return new Promise((resolve, reject) => {

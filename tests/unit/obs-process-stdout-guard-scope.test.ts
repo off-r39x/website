@@ -60,13 +60,22 @@ describe("TC-OBS-REC-011-007 only the startup failure path guards stdout (OBS-RE
       { environment: "development", errorCode: "STARTUP_HTTP_LISTEN" } as const,
     ],
     ["no step (the OBS-SEC-014 line)", undefined],
-  ])("TC-OBS-REC-011-007 (b) emitStartupFailure with %s writes one line and guards stdout once", async (_name, step) => {
-    const { emitStartupFailure } = await freshObservability();
-    listenersBefore = process.stdout.listeners("error") as typeof listenersBefore;
-    const write = silenceStdout();
-    emitStartupFailure("API", step, { APP_ENV: "development", EXPECTED_OBSERVABILITY_ENV: "development" });
-    emitStartupFailure("API", step, { APP_ENV: "development", EXPECTED_OBSERVABILITY_ENV: "development" });
-    expect(write).toHaveBeenCalledTimes(2);
-    expect(added()).toBe(1);
-  });
+  ])(
+    "TC-OBS-REC-011-007 (b) emitStartupFailure with %s writes one line and guards stdout once",
+    async (_name, step) => {
+      const { emitStartupFailure } = await freshObservability();
+      listenersBefore = process.stdout.listeners("error") as typeof listenersBefore;
+      const write = silenceStdout();
+      emitStartupFailure("API", step, {
+        APP_ENV: "development",
+        EXPECTED_OBSERVABILITY_ENV: "development",
+      });
+      emitStartupFailure("API", step, {
+        APP_ENV: "development",
+        EXPECTED_OBSERVABILITY_ENV: "development",
+      });
+      expect(write).toHaveBeenCalledTimes(2);
+      expect(added()).toBe(1);
+    },
+  );
 });

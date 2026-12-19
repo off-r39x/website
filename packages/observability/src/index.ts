@@ -315,17 +315,23 @@ const guardedStreams = new WeakSet<NodeJS.WritableStream>();
 /**
  * A write to a closed pipe (EPIPE) fails through the stream's `error` event, outside any try/catch. One listener per
  * stream keeps that failure from Node's default handler (a stack on stderr and a crash, OBS-REC-011 5 and 6): a log
- * that cannot be written is lost, as a throwing sink is.
+ * that cannot be written is lost, as a throwing sink is. Only for a process that is about to exit (a startup failure
+ * record, the exit flush): a process that keeps serving with an unavailable log sink must count the failure
+ * (SPEC-160 §52), so the logger's default sink does not install it.
  */
 export function guardStreamErrors(stream: NodeJS.WritableStream = process.stdout): void {
   if (guardedStreams.has(stream)) return;
   guardedStreams.add(stream);
   stream.on("error", () => {});
 }
-/** The default sink: one JSON line on stdout, with stdout's stream errors kept inside the logger. */
+/** The logger's default sink: one JSON line on stdout. */
 function stdoutSink(line: string): void {
-  guardStreamErrors(process.stdout);
   process.stdout.write(`${line}\n`);
+}
+/** The startup failure record's default sink: the process exits after it, so stdout's stream errors are guarded. */
+function exitingStdoutSink(line: string): void {
+  guardStreamErrors(process.stdout);
+  stdoutSink(line);
 }
 
 const ENVIRONMENTS = ["production", "staging", "development", "test"] as const;
@@ -365,7 +371,7 @@ export function emitStartupFailure(
       }
     | undefined,
   env: Readonly<Record<string, string | undefined>>,
-  sink: LogSink = stdoutSink,
+  sink: LogSink = exitingStdoutSink,
 ): void {
   try {
     if (step) {
