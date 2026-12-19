@@ -104,6 +104,8 @@ const healthReadiness = (extra: Record<string, unknown> = {}) => ({
   is_retry: false,
   failure_class: null,
   error_code: "READINESS_TIMEZONE",
+  // SPEC-160 v2.12.0 section 19.2 / OBS-COR-012 (PR-B3): a readiness record is process-level, actor_ref null is required.
+  actor_ref: null,
   ...extra,
 });
 /** A valid readiness record of the security.fail_closed.triggered event. */
@@ -116,6 +118,7 @@ const securityReadiness = (extra: Record<string, unknown> = {}) => ({
   control_category: "security_configuration",
   operation_id: "READINESS.SECURITY_CONFIGURATION",
   error_code: "READINESS_RUNTIME_ROLES",
+  actor_ref: null,
   ...extra,
 });
 

@@ -1,8 +1,14 @@
-import { SecurityConfigurationError } from "@off-r39x/config";
-import { STARTUP_SECURITY_CONFIGURATION_RECORD } from "@off-r39x/observability";
+import { StartupFailure } from "@off-r39x/config";
+import { emitStartupFailure, guardStreamErrors } from "@off-r39x/observability";
 import { bootstrap } from "./index.ts";
 
+function reportStartupFailure(error: unknown): void {
+  emitStartupFailure("API", error instanceof StartupFailure ? error : undefined, process.env);
+}
+
 function finish(code: number): void {
+  // A closed stdout fails the flush through an error event: it must not reach Node's default handler (OBS-REC-011 6).
+  guardStreamErrors(process.stdout);
   const flushDeadline = setTimeout(() => process.exit(code), 2000);
   process.stdout.write("", () => {
     clearTimeout(flushDeadline);
@@ -12,6 +18,11 @@ function finish(code: number): void {
 
 try {
   const runtime = bootstrap(process.env);
+  // A listen failure leaves the server, probe and pool behind: record it and end the process (OBS-REC-011 6).
+  runtime.listening.catch((error: unknown) => {
+    reportStartupFailure(error);
+    finish(1);
+  });
   let closing = false;
   const shutdown = () => {
     if (closing) return;
@@ -36,11 +47,10 @@ try {
   process.once("SIGTERM", shutdown);
   process.once("SIGINT", shutdown);
 } catch (error) {
-  // Configuration may be invalid: do not invent an environment identity. Only a configuration failure is a
-  // Security Configuration event; a defect exits with code 1 and nothing else (OBS-SEC-011).
-  if (error instanceof SecurityConfigurationError)
-    process.stderr.write(
-      `${JSON.stringify({ ...STARTUP_SECURITY_CONFIGURATION_RECORD, service: "API" })}\n`,
-    );
-  process.exitCode = 1;
+  // A StartupFailure is a failed step after the configuration was validated (OBS-REC-011). Anything else is a
+  // configuration failure, possibly before the environment is known (OBS-SEC-014): no environment is invented.
+  reportStartupFailure(error);
+  // A step may have started the rate limit store client or the readiness probe, whose handles would keep the process
+  // alive: end it within the same deadline as a listen failure (OBS-REC-011 5).
+  finish(1);
 }
