@@ -3,6 +3,7 @@ import type {
   CheckoutSessionResult,
   PaymentCheckoutCreator,
 } from "@off-r39x/application";
+import { isSaleName, isWithinSaleAmountLimit, saleTotal } from "@off-r39x/domain";
 import { RETRY_POLICIES } from "@off-r39x/reliability";
 import type Stripe from "stripe";
 import { client, type Logger } from "./client";
@@ -127,22 +128,28 @@ function build(input: unknown, mode: "live" | "test"): Valid | null {
     !urlOk(cancelUrl, mode)
   )
     return null;
-  let total = 0;
+  let total = 0n;
   const items: Stripe.Checkout.SessionCreateParams.LineItem[] = [];
   for (const item of lineItems as unknown[]) {
     if (!isObject(item) || !hasKeys(item, ITEM_KEYS)) return null;
     const { name, unitAmount, quantity } = item;
     if (
       typeof name !== "string" ||
-      name.trim() === "" ||
-      name.length > 250 ||
-      hasControl(name) ||
+      !isSaleName(name) ||
       !isInt(unitAmount, 0) ||
       !isInt(quantity, 1)
     )
       return null;
-    total += unitAmount * quantity;
-    if (!Number.isSafeInteger(total)) return null;
+    // SPEC-070 section 8, BR-SAL-011: a unit price, a line total and the Order total above 99,999,999 are never sent.
+    // BigInt, so a product beyond 2^53 cannot round into the limit. The values sent stay the Numbers read.
+    const lineTotal = saleTotal([{ unitAmount: BigInt(unitAmount), quantity: BigInt(quantity) }]);
+    total += lineTotal;
+    if (
+      !isWithinSaleAmountLimit(BigInt(unitAmount)) ||
+      !isWithinSaleAmountLimit(lineTotal) ||
+      !isWithinSaleAmountLimit(total)
+    )
+      return null;
     items.push({
       quantity,
       price_data: {

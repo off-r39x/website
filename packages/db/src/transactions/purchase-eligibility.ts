@@ -41,6 +41,8 @@ export type PurchaseEntryTargetRow = {
   salesClosed: boolean;
   ownHeldQuantity: number;
   ownCommittedQuantity: number;
+  /** The current unit price as a decimal string (text, so a bigint keeps its digits). For the SEC-ABU-029 total only. */
+  unitAmount: string;
 };
 export type PurchaseGoodsTargetRow = {
   publicRef: string;
@@ -50,6 +52,8 @@ export type PurchaseGoodsTargetRow = {
   salesClosed: boolean;
   ownHeldQuantity: number;
   ownCommittedQuantity: number;
+  /** The current unit price as a decimal string (see the Entry row). */
+  unitAmount: string;
   /** null when the Goods has no Inventory row (a DB-GDS-001 violation): nothing is filled in. */
   inventory: { saleableCapacity: number; heldQuantity: number; committedQuantity: number } | null;
 };
@@ -106,6 +110,7 @@ type EntryJson = {
   sales_closed: boolean;
   own_held: string;
   own_committed: string;
+  unit_amount: string;
 };
 type GoodsJson = {
   public_ref: string;
@@ -115,6 +120,7 @@ type GoodsJson = {
   sales_closed: boolean;
   own_held: string;
   own_committed: string;
+  unit_amount: string;
   inventory: {
     saleable_capacity: number;
     held_quantity: number;
@@ -176,14 +182,14 @@ export function createPurchaseEligibilityRepository(pool: Pool) {
         ),
         eo AS (
           SELECT o.id, o.public_ref, o.sale_control_state, o.sales_capacity, o.held_quantity,
-            o.committed_quantity, o.purchase_limit,
+            o.committed_quantity, o.purchase_limit, o.unit_amount::text AS unit_amount,
             statement_timestamp() < o.sales_starts_at AS sales_not_started,
             statement_timestamp() >= o.sales_ends_at AS sales_closed
           FROM app.entry_ticket_offerings o
           WHERE o.public_ref = ANY(${uuidArray(input.entryRefs)})
         ),
         go AS (
-          SELECT g.id, g.public_ref, g.sale_control_state, g.purchase_limit,
+          SELECT g.id, g.public_ref, g.sale_control_state, g.purchase_limit, g.unit_amount::text AS unit_amount,
             statement_timestamp() < g.sales_starts_at AS sales_not_started,
             statement_timestamp() >= g.sales_ends_at AS sales_closed,
             i.goods_id AS inventory_goods_id, i.saleable_capacity, i.held_quantity,
@@ -212,7 +218,8 @@ export function createPurchaseEligibilityRepository(pool: Pool) {
           'sales_capacity', eo.sales_capacity, 'held_quantity', eo.held_quantity,
           'committed_quantity', eo.committed_quantity, 'purchase_limit', eo.purchase_limit,
           'sales_not_started', eo.sales_not_started, 'sales_closed', eo.sales_closed,
-          'own_held', ec.own_held::text, 'own_committed', ec.own_committed::text)
+          'own_held', ec.own_held::text, 'own_committed', ec.own_committed::text,
+          'unit_amount', eo.unit_amount)
         FROM me CROSS JOIN eo JOIN ec ON ec.target_id = eo.id
         UNION ALL
         SELECT 'GOODS', jsonb_build_object(
@@ -220,6 +227,7 @@ export function createPurchaseEligibilityRepository(pool: Pool) {
           'purchase_limit', go.purchase_limit, 'sales_not_started', go.sales_not_started,
           'sales_closed', go.sales_closed,
           'own_held', gc.own_held::text, 'own_committed', gc.own_committed::text,
+          'unit_amount', go.unit_amount,
           'inventory', CASE WHEN go.inventory_goods_id IS NULL THEN NULL ELSE jsonb_build_object(
             'saleable_capacity', go.saleable_capacity, 'held_quantity', go.held_quantity,
             'committed_quantity', go.committed_quantity) END)
@@ -252,6 +260,7 @@ export function createPurchaseEligibilityRepository(pool: Pool) {
             salesClosed: r.sales_closed,
             ownHeldQuantity: safeCount(r.own_held),
             ownCommittedQuantity: safeCount(r.own_committed),
+            unitAmount: r.unit_amount,
           });
         } else if (item.kind === "GOODS") {
           const r = item.data;
@@ -263,6 +272,7 @@ export function createPurchaseEligibilityRepository(pool: Pool) {
             salesClosed: r.sales_closed,
             ownHeldQuantity: safeCount(r.own_held),
             ownCommittedQuantity: safeCount(r.own_committed),
+            unitAmount: r.unit_amount,
             inventory: r.inventory && {
               saleableCapacity: r.inventory.saleable_capacity,
               heldQuantity: r.inventory.held_quantity,

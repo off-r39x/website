@@ -49,6 +49,7 @@ export type EntryPurchaseStore = {
       }
     | { status: "reused" }
     | { status: "rejected"; itemFailures: readonly ItemFailure[] }
+    | { status: "total_over_limit" }
     | { status: "commit_unknown" }
     | { status: "unavailable" }
   >;
@@ -92,6 +93,8 @@ export type PurchaseStartOutcome =
       checkout: ActivatedCheckout;
     }
   | { kind: "rejected"; itemFailures: readonly ItemFailure[] }
+  /** The Order total is above BR-SAL-011: no Order exists, so no Checkout starts (a 422 DOMAIN_RULE_VIOLATION). */
+  | { kind: "total_over_limit" }
   | { kind: "reused" }
   | { kind: "checkout_failed"; code: CheckoutActivationFailureCode }
   | { kind: "database_unavailable" }
@@ -110,6 +113,7 @@ type StoreResult<F> =
   | { status: "created" | "replay" | "existing"; order: OrderSummary }
   | { status: "reused" }
   | { status: "rejected"; itemFailures: readonly F[] }
+  | { status: "total_over_limit" }
   | { status: "commit_unknown" }
   | { status: "unavailable" };
 
@@ -123,6 +127,7 @@ type RunOutcome<F> =
       checkout: ActivatedCheckout;
     }
   | { kind: "rejected"; itemFailures: readonly F[] }
+  | { kind: "total_over_limit" }
   | { kind: "reused" }
   | { kind: "checkout_failed"; code: CheckoutActivationFailureCode }
   | { kind: "database_unavailable" }
@@ -149,6 +154,8 @@ async function runPurchase<F>(
   switch (result.status) {
     case "rejected":
       return { kind: "rejected", itemFailures: result.itemFailures };
+    case "total_over_limit":
+      return { kind: "total_over_limit" };
     case "reused":
       return { kind: "reused" };
     case "unavailable":
@@ -295,6 +302,8 @@ export async function startEntryPurchase(
         throw new Error("Entry purchase rejected without exactly one failed Item");
       return { kind: "rejected", code: entryPurchaseFailureCode(failure.reasons) };
     }
+    case "total_over_limit":
+      return { kind: "rejected", code: "DOMAIN_RULE_VIOLATION" };
     case "reused":
       return { kind: "rejected", code: "IDEMPOTENCY_KEY_REUSED" };
     case "checkout_failed":
@@ -425,6 +434,8 @@ export async function startCartPurchase(
         },
       };
     }
+    case "total_over_limit":
+      return { kind: "rejected", code: "DOMAIN_RULE_VIOLATION" };
     case "reused":
       return { kind: "rejected", code: "IDEMPOTENCY_KEY_REUSED" };
     case "checkout_failed":
