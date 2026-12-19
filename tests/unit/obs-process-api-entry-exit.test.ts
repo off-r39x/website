@@ -8,7 +8,14 @@
 // from the callback of the stdout flush. bootstrap is replaced by a throw, process.exit by a spy, and
 // process.stdout.write by a spy that completes at once, so the exit is shown to come from the flush callback and not
 // from the 2000ms deadline. The record itself is the subject of TC-OBS-REC-011-001 and TC-OBS-REC-011-004.
-// Synthetic data only.
+//
+// Review of #162 (TC-OBS-SEC-014-003): the modules the entry loads can throw while they initialize (apps/api/src/api/
+// routes.ts checks the route registry and the /auth/* allowlist at its top level). That happens before the
+// environment is validated, so it is a startup Security Configuration failure whatever the exception (OBS-REC-011 3,
+// OBS-SEC-014): the entry records it once, without a step, and ends the process the same way. A static import would
+// throw before the entry's own code runs, leaving only Node's stack on stderr. The mock factory of the bootstrap
+// module throws to stand in for that initialization. The entry may start the bootstrap asynchronously, so each case
+// waits for process.exit. Synthetic data only.
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({ failure: undefined as unknown, emit: vi.fn() }));
@@ -18,6 +25,7 @@ vi.mock("../../apps/api/src/bootstrap/index.ts", () => ({
     throw state.failure;
   }),
 }));
+const BOOTSTRAP = "../../apps/api/src/bootstrap/index.ts";
 vi.mock("@off-r39x/observability", async (get) => {
   const real = await get<typeof import("@off-r39x/observability")>();
   return { ...real, emitStartupFailure: state.emit };
@@ -33,6 +41,18 @@ afterEach(() => {
   process.exitCode = undefined;
 });
 
+function spyExitAndFlush() {
+  const exit = vi.spyOn(process, "exit").mockImplementation((() => undefined) as never);
+  const write = vi.spyOn(process.stdout, "write").mockImplementation(((
+    _chunk: unknown,
+    done?: unknown,
+  ) => {
+    if (typeof done === "function") done();
+    return true;
+  }) as never);
+  return { exit, write };
+}
+
 describe("TC-OBS-REC-011-006 the API entry ends the process after a synchronous startup failure (OBS-REC-011 5)", () => {
   it.each([
     [
@@ -42,16 +62,31 @@ describe("TC-OBS-REC-011-006 the API entry ends the process after a synchronous 
     ["a SecurityConfigurationError", () => new SecurityConfigurationError()],
   ])("%s is recorded once and process.exit(1) follows the stdout flush", async (_name, make) => {
     state.failure = make();
-    const exit = vi.spyOn(process, "exit").mockImplementation((() => undefined) as never);
-    const write = vi.spyOn(process.stdout, "write").mockImplementation(((
-      _chunk: unknown,
-      done?: unknown,
-    ) => {
-      if (typeof done === "function") done();
-      return true;
-    }) as never);
+    const { exit, write } = spyExitAndFlush();
     await import("../../apps/api/src/bootstrap/server.ts");
+    await vi.waitFor(() => expect(exit).toHaveBeenCalled());
     expect(state.emit).toHaveBeenCalledTimes(1);
+    expect(write).toHaveBeenCalledWith("", expect.any(Function));
+    expect(exit).toHaveBeenCalledTimes(1);
+    expect(exit).toHaveBeenCalledWith(1);
+  });
+});
+
+describe("TC-OBS-SEC-014-003 an exception while the API entry's modules initialize (OBS-REC-011 3, OBS-SEC-014)", () => {
+  it("TC-OBS-SEC-014-003 is recorded once as the startup Security Configuration failure, then process.exit(1) follows the stdout flush", async () => {
+    // vi.resetModules keeps the module mock of the file's vi.mock, so this case registers a factory that throws.
+    // If bootstrap were reached instead, it would throw a StartupFailure and the record would carry that step.
+    state.failure = new StartupFailure("development", "STARTUP_HTTP_LISTEN");
+    vi.doMock(BOOTSTRAP, () => {
+      throw new Error("Synthetic route registry failure invalid-sensitive-value");
+    });
+    const { exit, write } = spyExitAndFlush();
+    // Before the fix the import itself rejects; the assertions below then show that nothing was recorded.
+    await import("../../apps/api/src/bootstrap/server.ts").catch(() => undefined);
+    await vi.waitFor(() => expect(exit).toHaveBeenCalled());
+    expect(state.emit).toHaveBeenCalledTimes(1);
+    // No step: the OBS-SEC-014 line, whose environment comes only from APP_ENV and EXPECTED_OBSERVABILITY_ENV.
+    expect(state.emit).toHaveBeenCalledWith("API", undefined, process.env);
     expect(write).toHaveBeenCalledWith("", expect.any(Function));
     expect(exit).toHaveBeenCalledTimes(1);
     expect(exit).toHaveBeenCalledWith(1);

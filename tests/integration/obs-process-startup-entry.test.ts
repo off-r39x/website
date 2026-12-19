@@ -258,6 +258,27 @@ describe("TC-OBS-REC-011-004 API HTTP listen failure (OBS-REC-011 1 to 7)", () =
     for (const value of Object.values(syntheticApiEnv()))
       if (value && value.length >= 12) expect(outcome.stdout).not.toContain(value);
   }, 40_000);
+
+  // Review of #162: the child gets the operating system's variables and the synthetic configuration only. A
+  // configuration variable of the runner (here a migration URL, which the API refuses) must not turn the listen case
+  // into a configuration failure.
+  it("TC-OBS-REC-011-004 (b) a configuration variable of the runner's environment does not reach the child", async () => {
+    const saved = process.env.MIGRATION_DATABASE_URL;
+    process.env.MIGRATION_DATABASE_URL =
+      "postgresql://app_migrator@migration.example.test:5432/r39x?sslmode=verify-full";
+    try {
+      const outcome = await run("API", await listenFailureEnv(servers));
+      expect(outcome.code).toBe(1);
+      expect(named(outcome, "process.startup.failed").map((r) => r.error_code)).toEqual([
+        "STARTUP_HTTP_LISTEN",
+      ]);
+      expect(named(outcome, "security.fail_closed.triggered")).toEqual([]);
+      expect(outcome.stdout).not.toContain("migration.example.test");
+    } finally {
+      if (saved === undefined) delete process.env.MIGRATION_DATABASE_URL;
+      else process.env.MIGRATION_DATABASE_URL = saved;
+    }
+  }, 40_000);
 });
 
 // Review of #162: a write to a closed stdout fails through the stream's error event, outside any try/catch. It must
