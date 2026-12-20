@@ -75,7 +75,14 @@ function captureStdout() {
     if (typeof done === "function") done();
     return true;
   }) as never);
-  return { exit, lines: () => chunks.join("").split("\n").filter((line) => line !== "") };
+  return {
+    exit,
+    lines: () =>
+      chunks
+        .join("")
+        .split("\n")
+        .filter((line) => line !== ""),
+  };
 }
 
 /** The value-importing module specifiers of a source file (type-only imports are erased and load nothing). */

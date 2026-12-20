@@ -2,7 +2,7 @@
 // in the shape of SPEC-160 v2.12.0 (section 22.5 OBS-REC-011 1 to 7, section 22.2 OBS-SEC-014 1 to 5, section 15,
 // section 19.2, section 59 item 76, OBS-LOG-002).
 //
-// Each entry (apps/api/src/bootstrap/server.ts and the two Workers' main.ts) is bundled by esbuild into a temporary
+// Each entry (apps/api/src/bootstrap/server.ts and the two Workers' entry.ts) is bundled by esbuild into a temporary
 // directory (the options of scripts/build-backend.mts; Node's type stripping cannot load the workspace sources) and
 // started as a child process with `node --disable-warning=DEP0169 <bundle>` (the url.parse deprecation notice of a
 // dependency is runtime output, not the entry's, and would otherwise make the empty-stderr assertion about the runtime) and an environment of the operating system's variables and a synthetic configuration only. No database and no Redis is contacted: the cases fail before any connection is
@@ -22,6 +22,7 @@ import { createServer, type Server } from "node:net";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { syntheticApiEnv, syntheticWorkerEnv } from "../harness/config/api-env.ts";
 import { type BackendBundle, bundleBackendEntries } from "../harness/process/backend-bundle.ts";
+import { parseJsonLines } from "../harness/process/json-lines.ts";
 
 const ENTRIES = {
   API: {
@@ -142,10 +143,14 @@ function run(
     });
     child.once("close", (code, signal) => {
       clearTimeout(watchdog);
-      const records = stdout
-        .split("\n")
-        .filter((line) => line.startsWith("{"))
-        .map((line) => JSON.parse(line) as Record<string, unknown>);
+      // Every non-empty stdout line must be one JSON object; any other line fails the case (review of #162).
+      let records: Record<string, unknown>[];
+      try {
+        records = parseJsonLines(stdout);
+      } catch (error) {
+        reject(error);
+        return;
+      }
       resolve({ code, signal, stdout, stderr, records });
     });
   });

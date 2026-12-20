@@ -1,11 +1,9 @@
-import { pathToFileURL } from "node:url";
 import { createWorker } from "@off-r39x/application/worker";
 import {
   asSecurityConfiguration,
   getBuildMigrationSetHash,
   parseServerConfig,
   type ServerConfig,
-  StartupFailure,
   startupStep,
 } from "@off-r39x/config";
 import {
@@ -16,7 +14,6 @@ import {
 } from "@off-r39x/db";
 import {
   createLogger,
-  emitStartupFailure,
   type WorkerHostFailure,
   workerHostFailureRecord,
 } from "@off-r39x/observability";
@@ -97,23 +94,4 @@ function assembleReconciliationWorker(config: ServerConfig) {
   );
   // Empty registry has no invented operation keys, side effects or success metrics.
   return { ...host, providers, worker, locks };
-}
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  try {
-    const runtime = bootstrapReconciliationWorker(process.env);
-    const stop = () => {
-      void runtime.stop().catch(() => {
-        process.exitCode = 1;
-      });
-    };
-    process.once("SIGTERM", stop);
-    process.once("SIGINT", stop);
-  } catch (error) {
-    emitStartupFailure(
-      "RECONCILIATION_WORKER",
-      error instanceof StartupFailure ? error : undefined,
-      process.env,
-    );
-    process.exitCode = 1;
-  }
 }

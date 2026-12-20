@@ -3,6 +3,23 @@ import { randomBytes } from "node:crypto";
 // scripts and CLIs that import this logger run with native type stripping).
 import { OPERATION_CLASS_ASSIGNMENT } from "@off-r39x/security/operations";
 import { z } from "zod";
+import {
+  emitStartupSecurityConfiguration,
+  exitingStdoutSink,
+  PROCESS_ACTOR_TYPES,
+  type ProcessService,
+} from "./startup.ts";
+
+// The record of a startup Security Configuration failure lives in ./startup.ts, which imports nothing (a process entry
+// loads it before anything that can throw while it initializes, such as the Operation ID table above).
+export {
+  emitStartupSecurityConfiguration,
+  guardStreamErrors,
+  PROCESS_ACTOR_TYPES,
+  type ProcessService,
+  STARTUP_SECURITY_CONFIGURATION_RECORD,
+  startupSecurityConfigurationLine,
+} from "./startup.ts";
 
 export const EVENT_NAMES = [
   "http.request.completed",
@@ -203,14 +220,6 @@ export const STARTUP_FAILURE_CODES = Object.freeze([
 ] as const);
 const startupCodes: ReadonlySet<string> = new Set(STARTUP_FAILURE_CODES);
 
-/** SPEC-160 §19.2 (OBS-COR-012): the actor_type of each process's own events (actor_ref is always null). */
-export const PROCESS_ACTOR_TYPES = Object.freeze({
-  API: "GUEST",
-  EMAIL_WORKER: "SYSTEM_WORKER",
-  RECONCILIATION_WORKER: "SCHEDULED_RECONCILIATION",
-} as const);
-export type ProcessService = keyof typeof PROCESS_ACTOR_TYPES;
-
 /** The record of one failed readiness item. Emitters use this only: level, result, control and key are decided here. */
 export function readinessFailureRecord(item: ReadinessFailureItem): LogEvent {
   if (item.event === "security")
@@ -281,17 +290,6 @@ export function workerHostFailureRecord(failure: WorkerHostFailure): LogEvent {
   }
 }
 
-/** SPEC-160 §22.2: a process that cannot start because its configuration is invalid (no error_code, no execution id). */
-export const STARTUP_SECURITY_CONFIGURATION_RECORD = Object.freeze({
-  event_name: FAIL_CLOSED_EVENT,
-  level: "ERROR",
-  result: "FAILED",
-  is_retry: false,
-  failure_class: "SECURITY_FAILURE",
-  control_category: "security_configuration",
-  operation_id: "STARTUP.SECURITY_CONFIGURATION",
-} as const);
-
 export type StartupFailureCode =
   | (typeof STARTUP_FAILURE_CODES)[number]
   | "UNEXPECTED_INTERNAL_ERROR";
@@ -311,54 +309,9 @@ export function processStartupFailedRecord(errorCode: StartupFailureCode): LogEv
   };
 }
 
-const guardedStreams = new WeakSet<NodeJS.WritableStream>();
-/**
- * A write to a closed pipe (EPIPE) fails through the stream's `error` event, outside any try/catch. One listener per
- * stream keeps that failure from Node's default handler (a stack on stderr and a crash, OBS-REC-011 5 and 6): a log
- * that cannot be written is lost, as a throwing sink is. Only for a process that is about to exit (a startup failure
- * record, the exit flush): a process that keeps serving with an unavailable log sink must count the failure
- * (SPEC-160 §52), so the logger's default sink does not install it.
- */
-export function guardStreamErrors(stream: NodeJS.WritableStream = process.stdout): void {
-  if (guardedStreams.has(stream)) return;
-  guardedStreams.add(stream);
-  stream.on("error", () => {});
-}
 /** The logger's default sink: one JSON line on stdout. */
 function stdoutSink(line: string): void {
   process.stdout.write(`${line}\n`);
-}
-/** The startup failure record's default sink: the process exits after it, so stdout's stream errors are guarded. */
-function exitingStdoutSink(line: string): void {
-  guardStreamErrors(process.stdout);
-  stdoutSink(line);
-}
-
-const ENVIRONMENTS = ["production", "staging", "development", "test"] as const;
-/**
- * SPEC-160 §22.2 OBS-SEC-014: the one-line record of a configuration failure. It does not go through the logger
- * (environment is null unless APP_ENV and EXPECTED_OBSERVABILITY_ENV are the same valid value) and reads nothing else.
- */
-export function startupSecurityConfigurationLine(
-  service: ProcessService,
-  env: Readonly<Record<string, string | undefined>>,
-): string {
-  const appEnv = env.APP_ENV;
-  const environment =
-    appEnv !== undefined &&
-    appEnv === env.EXPECTED_OBSERVABILITY_ENV &&
-    (ENVIRONMENTS as readonly string[]).includes(appEnv)
-      ? appEnv
-      : null;
-  return JSON.stringify({
-    timestamp: new Date().toISOString(),
-    schema_version: 1,
-    service,
-    environment,
-    actor_type: PROCESS_ACTOR_TYPES[service],
-    actor_ref: null,
-    ...STARTUP_SECURITY_CONFIGURATION_RECORD,
-  });
 }
 
 /** Records a startup failure of one process. Never throws: a log failure does not change the exit code. */
@@ -381,8 +334,7 @@ export function emitStartupFailure(
       );
       return;
     }
-    const result = sink(startupSecurityConfigurationLine(service, env));
-    if (result) void Promise.resolve(result).catch(() => {});
+    emitStartupSecurityConfiguration(service, env, sink);
   } catch {
     /* Logging is not business authority. */
   }

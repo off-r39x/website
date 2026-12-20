@@ -1,9 +1,18 @@
-import { StartupFailure } from "@off-r39x/config";
-import { emitStartupFailure, guardStreamErrors } from "@off-r39x/observability";
+// Only the dependency-free startup module is imported statically: every other module can throw while it initializes
+// (the route registry and /auth/* allowlist checks of api/routes.ts, the Operation ID table that
+// @off-r39x/observability imports). That is before the environment is validated, so it is a startup Security
+// Configuration failure whatever the exception (OBS-REC-011 3, OBS-SEC-014). It is recorded and ends the process as a
+// synchronous bootstrap failure does (the catch of start), instead of Node's stack on stderr.
+import {
+  emitStartupSecurityConfiguration,
+  guardStreamErrors,
+} from "@off-r39x/observability/startup";
 
-function reportStartupFailure(error: unknown): void {
-  emitStartupFailure("API", error instanceof StartupFailure ? error : undefined, process.env);
-}
+type Loaded = readonly [
+  typeof import("./index.ts"),
+  typeof import("@off-r39x/config"),
+  typeof import("@off-r39x/observability"),
+];
 
 function finish(code: number): void {
   // A closed stdout fails the flush through an error event: it must not reach Node's default handler (OBS-REC-011 6).
@@ -15,16 +24,18 @@ function finish(code: number): void {
   });
 }
 
-// The bootstrap module is loaded here, not by a static import: its modules can throw while they initialize (the route
-// registry and /auth/* allowlist checks of api/routes.ts). That is before the environment is validated, so it is a
-// startup Security Configuration failure whatever the exception (OBS-REC-011 3, OBS-SEC-014). It is recorded and ends
-// the process as a synchronous bootstrap failure does (the catch of start), instead of Node's stack on stderr.
-void import("./index.ts").then(start, (error: unknown) => {
-  reportStartupFailure(error);
+void Promise.all([
+  import("./index.ts"),
+  import("@off-r39x/config"),
+  import("@off-r39x/observability"),
+] as const).then(start, () => {
+  emitStartupSecurityConfiguration("API", process.env);
   finish(1);
 });
 
-function start({ bootstrap }: typeof import("./index.ts")): void {
+function start([{ bootstrap }, { StartupFailure }, { emitStartupFailure }]: Loaded): void {
+  const reportStartupFailure = (error: unknown) =>
+    emitStartupFailure("API", error instanceof StartupFailure ? error : undefined, process.env);
   try {
     const runtime = bootstrap(process.env);
     // A listen failure leaves the server, probe and pool behind: record it and end the process (OBS-REC-011 6).
