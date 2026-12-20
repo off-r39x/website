@@ -399,7 +399,7 @@ export async function expectOrderRuntimePoolBehavior(
     const pool = poolOf(role);
     for (const { table, updateColumn } of tables) {
       if (reconciliation && role === RECONCILIATION_ROLE && table in RECON_SELECT_COLUMNS) {
-        // 0018 gives the reconciliation role column grants here; the full matrix is TC-SEC-DB-001-015's. This keeps the
+        // 0018 gives the reconciliation role column grants here; the full matrix is TC-SEC-DB-001-016's. This keeps the
         // refusals that do not depend on them: nothing of an ungranted column, no DELETE or TRUNCATE.
         if (inMap(RECON_UPDATE_COLUMNS, table, updateColumn))
           throw new Error(

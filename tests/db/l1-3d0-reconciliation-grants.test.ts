@@ -41,7 +41,7 @@ import {
   reconPrivilegeMismatches,
 } from "../harness/db/reconciliation-runtime-grants.ts";
 
-// PR-L1-3d-0 (TC-SEC-DB-001-015): migration 0018 gives app_reconciliation_runtime, and only it, the privileges the Checkout
+// PR-L1-3d-0 (TC-SEC-DB-001-016): migration 0018 gives app_reconciliation_runtime, and only it, the privileges the Checkout
 // reconciliation (PR-L1-3d) runs on the Order, Checkout Attempt and Payment Binding tables, plus INSERT on the Audit
 // Event table (plan 20261216-l1-3d, "C2: migration"; SEC-DB-001..003, SPEC-180 section 22.4, SPEC-100 section 53 /
 // section 57, REL-PAY-004, REL-PAY-013, OBS-AUD-009). The expected sets are the hand-written constants of
@@ -193,8 +193,8 @@ const expectGrantFile = () =>
     "migration NNNN_checkout_reconciliation_grants.sql exists (PR-L1-3d-0)",
   ).toBe(true);
 
-describe("TC-SEC-DB-001-015 migration 0018 grants app_reconciliation_runtime exactly the Checkout reconciliation privileges (SEC-DB-001..003, SPEC-180 section 22.4, REL-PAY-004, REL-PAY-013, OBS-AUD-009, real PostgreSQL 17)", () => {
-  it("TC-SEC-DB-001-015 the 0018 file is eleven GRANT statements to app_reconciliation_runtime only (column-level SELECT on seven tables, UPDATE on two, INSERT on payment_bindings, and the table-level INSERT on audit_events) and follows the previous migration in the journal", async () => {
+describe("TC-SEC-DB-001-016 migration 0018 grants app_reconciliation_runtime exactly the Checkout reconciliation privileges (SEC-DB-001..003, SPEC-180 section 22.4, REL-PAY-004, REL-PAY-013, OBS-AUD-009, real PostgreSQL 17)", () => {
+  it("TC-SEC-DB-001-016 the 0018 file is eleven GRANT statements to app_reconciliation_runtime only (column-level SELECT on seven tables, UPDATE on two, INSERT on payment_bindings, and the table-level INSERT on audit_events) and follows the previous migration in the journal", async () => {
     expectGrantFile();
     const version = (grantFile as string).slice(0, -4);
     expect(journal.at(-1)).toBe(version);
@@ -256,7 +256,7 @@ describe("TC-SEC-DB-001-015 migration 0018 grants app_reconciliation_runtime exa
     expect(parsed["UPDATE payment_bindings"]).toBeUndefined();
   });
 
-  it("TC-SEC-DB-001-015 0018 adds exactly the 46 ACL entries of the plan (45 column entries and INSERT on audit_events; none grantable, none for any other role, no sequence), changes no other ACL, and the catalog after 0018 equals the 0010 required catalog exactly (0018 holds no DDL)", async () => {
+  it("TC-SEC-DB-001-016 0018 adds exactly the 46 ACL entries of the plan (45 column entries and INSERT on audit_events; none grantable, none for any other role, no sequence), changes no other ACL, and the catalog after 0018 equals the 0010 required catalog exactly (0018 holds no DDL)", async () => {
     expectGrantFile();
     expect(aclBefore.length, "the ACL snapshot is not vacuous").toBeGreaterThan(0);
     // Nothing is taken away (the role already reads app.schema_migrations for the readiness check, and keeps it).
@@ -289,7 +289,7 @@ describe("TC-SEC-DB-001-015 migration 0018 grants app_reconciliation_runtime exa
     expect(catalogSatisfies(catalogAfter, catalog0010, "exact")).toBe(true);
   });
 
-  it("TC-SEC-DB-001-015 the live table, any-column and per-column privileges of app_reconciliation_runtime and PUBLIC equal the plan on the eight tables (no difference): PUBLIC holds nothing, the role holds the plan's columns and INSERT on audit_events, no DELETE or TRUNCATE, no table-level privilege besides that INSERT", async () => {
+  it("TC-SEC-DB-001-016 the live table, any-column and per-column privileges of app_reconciliation_runtime and PUBLIC equal the plan on the eight tables (no difference): PUBLIC holds nothing, the role holds the plan's columns and INSERT on audit_events, no DELETE or TRUNCATE, no table-level privilege besides that INSERT", async () => {
     expectGrantFile();
     expect(RECON_COLUMN_TABLES).toHaveLength(7);
     expect(RECON_TABLES).toHaveLength(8);
@@ -320,7 +320,7 @@ describe("TC-SEC-DB-001-015 migration 0018 grants app_reconciliation_runtime exa
   });
 
   it(
-    "TC-SEC-DB-001-015 over the reconciliation TLS pool the statements of the claim (S1), the 60 second conversion, FAILED (S5) and the Order half of REVIEW_REQUIRED (S6) pass: the Order and the Attempt take FOR UPDATE, the snapshot, the total and the resource reads run, the Attempt moves PENDING -> UNKNOWN -> FAILED with the granted columns, the Order moves to REVIEW_REQUIRED, a Binding is inserted and read back, an Audit Event is appended, and a rollback leaves nothing",
+    "TC-SEC-DB-001-016 over the reconciliation TLS pool the statements of the claim (S1), the 60 second conversion, FAILED (S5) and the Order half of REVIEW_REQUIRED (S6) pass: the Order and the Attempt take FOR UPDATE, the snapshot, the total and the resource reads run, the Attempt moves PENDING -> UNKNOWN -> FAILED with the granted columns, the Order moves to REVIEW_REQUIRED, a Binding is inserted and read back, an Audit Event is appended, and a rollback leaves nothing",
     async () => {
       expectGrantFile();
       const pool = poolOf(RECONCILIATION_ROLE);
@@ -473,7 +473,7 @@ describe("TC-SEC-DB-001-015 migration 0018 grants app_reconciliation_runtime exa
   );
 
   it(
-    "TC-SEC-DB-001-015 the production Audit writer (insertAuditEvent of packages/db) runs inside a transaction() of the reconciliation pool and appends its RECOVERY_EXECUTION row (OBS-AUD-009); the transaction is rolled back and leaves no Audit Event",
+    "TC-SEC-DB-001-016 the production Audit writer (insertAuditEvent of packages/db) runs inside a transaction() of the reconciliation pool and appends its RECOVERY_EXECUTION row (OBS-AUD-009); the transaction is rolled back and leaves no Audit Event",
     async () => {
       expectGrantFile();
       const audits = await countRows(AUDIT_EVENTS);
@@ -512,7 +512,7 @@ describe("TC-SEC-DB-001-015 migration 0018 grants app_reconciliation_runtime exa
   );
 
   it(
-    "TC-SEC-DB-001-015 the bindCheckoutAndAwaitPayment of PR-L1-3b, run on the reconciliation pool, binds a Session (S3): a mixed Entry and Goods Order is bound, the Attempt completes, the Order moves to AWAITING_PAYMENT in one commit, the same input again is already_bound, and a refusal (AMOUNT_MISMATCH) commits the Attempt as UNKNOWN with its reason code and nothing else",
+    "TC-SEC-DB-001-016 the bindCheckoutAndAwaitPayment of PR-L1-3b, run on the reconciliation pool, binds a Session (S3): a mixed Entry and Goods Order is bound, the Attempt completes, the Order moves to AWAITING_PAYMENT in one commit, the same input again is already_bound, and a refusal (AMOUNT_MISMATCH) commits the Attempt as UNKNOWN with its reason code and nothing else",
     async () => {
       expectGrantFile();
       const api = createCheckoutAttemptRepository(poolOf(API));
@@ -575,7 +575,7 @@ describe("TC-SEC-DB-001-015 migration 0018 grants app_reconciliation_runtime exa
   );
 
   it(
-    "TC-SEC-DB-001-015 every other statement is refused to app_reconciliation_runtime with 42501: on each of the eight tables SELECT of every ungranted column and SELECT *, INSERT naming any other column (identity and generated ones with DEFAULT), UPDATE of every ungranted column, row locks where no column is updatable, DELETE and TRUNCATE; named: no new Attempt, no request start, no Binding UPDATE, no INSERT with RETURNING on audit_events",
+    "TC-SEC-DB-001-016 every other statement is refused to app_reconciliation_runtime with 42501: on each of the eight tables SELECT of every ungranted column and SELECT *, INSERT naming any other column (identity and generated ones with DEFAULT), UPDATE of every ungranted column, row locks where no column is updatable, DELETE and TRUNCATE; named: no new Attempt, no request start, no Binding UPDATE, no INSERT with RETURNING on audit_events",
     async () => {
       expectGrantFile();
       const pool = poolOf(RECONCILIATION_ROLE);
@@ -674,7 +674,7 @@ describe("TC-SEC-DB-001-015 migration 0018 grants app_reconciliation_runtime exa
   );
 
   it(
-    "TC-SEC-DB-001-015 the other runtime roles keep their privileges: app_api_runtime still prepares a Checkout Attempt (INSERT, request start) and still has INSERT on audit_events, app_email_runtime and app_runtime hold nothing on the eight tables, and the reconciliation role cannot run the prepare statement of PR-L1-3b (it reads business_profiles)",
+    "TC-SEC-DB-001-016 the other runtime roles keep their privileges: app_api_runtime still prepares a Checkout Attempt (INSERT, request start) and still has INSERT on audit_events, app_email_runtime and app_runtime hold nothing on the eight tables, and the reconciliation role cannot run the prepare statement of PR-L1-3b (it reads business_profiles)",
     async () => {
       expectGrantFile();
       for (const role of ["app_email_runtime", "app_runtime", "public"])

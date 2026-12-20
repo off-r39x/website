@@ -1,5 +1,5 @@
 // PR-L1-3d-0 test harness: the privileges migration 0018 adds for app_reconciliation_runtime (plan
-// 20261216-l1-3d, "C2: migration" and TC-SEC-DB-001-015; SEC-DB-001..003, SPEC-180 section 22.4, SPEC-100 section 53 /
+// 20261216-l1-3d, "C2: migration" and TC-SEC-DB-001-016; SEC-DB-001..003, SPEC-180 section 22.4, SPEC-100 section 53 /
 // section 57, REL-PAY-004, REL-PAY-013, OBS-AUD-009). Written by hand from the plan and from the statements of
 // packages/db/src/transactions/checkout-attempt.ts that the reconciliation runs as that role (S1 claim and the 60 second
 // conversion, S3 bindCheckoutAndAwaitPayment, S5 FAILED, the Order half of S6), never read from the live database or

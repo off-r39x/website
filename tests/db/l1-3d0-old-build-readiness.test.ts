@@ -23,7 +23,7 @@ import {
 } from "../harness/db/reconciliation-runtime-grants.ts";
 import { testSessionOptions } from "../harness/db/session-options.ts";
 
-// SPEC-180 INF-HLT-006, PR-L1-3d-0 (TC-INF-HLT-006-023): the build released before 0018 bundles every migration before the
+// SPEC-180 INF-HLT-006, PR-L1-3d-0 (TC-INF-HLT-006-024): the build released before 0018 bundles every migration before the
 // 0018 file and the required catalog of 0010 (schema-contract.json is unchanged by 0011-0018, which only GRANT, so the
 // 0010 fixture is also the catalog of the build before 0018; the exact comparison against the live catalog below proves
 // it). Migration 0018 only GRANTs privileges to app_reconciliation_runtime (column-level SELECT, UPDATE and INSERT on
@@ -334,7 +334,7 @@ describe("the build before 0018 stays Ready after 0018 is applied, and the earli
   }, TIMEOUT);
 
   it(
-    `TC-INF-HLT-006-023 INF-HLT-006 the old build's required catalog (${OLD_FIXTURE}) is exactly a database of the migrations before 0018, and that build is Ready on it`,
+    `TC-INF-HLT-006-024 INF-HLT-006 the old build's required catalog (${OLD_FIXTURE}) is exactly a database of the migrations before 0018, and that build is Ready on it`,
     async () => {
       expect(await journal()).toEqual(oldVersions);
       expect(oldVersions.some((version) => RECON_MIGRATION_FILE.test(`${version}.sql`))).toBe(
@@ -358,7 +358,7 @@ describe("the build before 0018 stays Ready after 0018 is applied, and the earli
   );
 
   it(
-    "TC-INF-HLT-006-023 INF-HLT-006 INF-RBK-002 after the real 0018 is applied the earlier history is kept row for row, no table is added, and the old build stays Ready for the setup, API and Reconciliation identities",
+    "TC-INF-HLT-006-024 INF-HLT-006 INF-RBK-002 after the real 0018 is applied the earlier history is kept row for row, no table is added, and the old build stays Ready for the setup, API and Reconciliation identities",
     async () => {
       expect(nextRoot, "migration NNNN_checkout_reconciliation_grants.sql exists").toBeDefined();
       // SPEC-170 §22 item 8: history written before 0018 (committed before the migration runs).
