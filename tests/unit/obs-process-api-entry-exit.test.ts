@@ -12,7 +12,8 @@
 // Review of #162 (TC-OBS-SEC-014-003): the modules the entry loads can throw while they initialize (apps/api/src/api/
 // routes.ts checks the route registry and the /auth/* allowlist at its top level). That happens before the
 // environment is validated, so it is a startup Security Configuration failure whatever the exception (OBS-REC-011 3,
-// OBS-SEC-014): the entry records it once, without a step, and ends the process the same way. A static import would
+// OBS-SEC-014): the entry records it once, without a step, and ends the process the same way. The record is the
+// OBS-SEC-014 line of @off-r39x/observability/startup, read from the stdout spy (third review of #162). A static import would
 // throw before the entry's own code runs, leaving only Node's stack on stderr. The mock factory of the bootstrap
 // module throws to stand in for that initialization. The entry may start the bootstrap asynchronously, so each case
 // waits for process.exit. Synthetic data only.
@@ -84,9 +85,21 @@ describe("TC-OBS-SEC-014-003 an exception while the API entry's modules initiali
     // Before the fix the import itself rejects; the assertions below then show that nothing was recorded.
     await import("../../apps/api/src/bootstrap/server.ts").catch(() => undefined);
     await vi.waitFor(() => expect(exit).toHaveBeenCalled());
-    expect(state.emit).toHaveBeenCalledTimes(1);
-    // No step: the OBS-SEC-014 line, whose environment comes only from APP_ENV and EXPECTED_OBSERVABILITY_ENV.
-    expect(state.emit).toHaveBeenCalledWith("API", undefined, process.env);
+    // No step: the OBS-SEC-014 line of the dependency-free startup module (the observability package root may be the
+    // module that failed to load, TC-OBS-SEC-014-004), not emitStartupFailure.
+    expect(state.emit).not.toHaveBeenCalled();
+    const lines = write.mock.calls
+      .map(([chunk]) => String(chunk))
+      .join("")
+      .split("\n")
+      .filter((line) => line !== "");
+    expect(lines).toHaveLength(1);
+    expect(JSON.parse(lines[0] as string)).toMatchObject({
+      service: "API",
+      event_name: "security.fail_closed.triggered",
+      operation_id: "STARTUP.SECURITY_CONFIGURATION",
+    });
+    expect(lines[0]).not.toContain("invalid-sensitive-value");
     expect(write).toHaveBeenCalledWith("", expect.any(Function));
     expect(exit).toHaveBeenCalledTimes(1);
     expect(exit).toHaveBeenCalledWith(1);
