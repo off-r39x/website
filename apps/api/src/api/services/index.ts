@@ -52,6 +52,7 @@ export {
   type OwnPurchaseEligibilityResult,
   type PurchaseEligibilityStore,
   type PurchaseKind,
+  passesPurchaseStartPrecheck,
 } from "./purchase-eligibility.ts";
 export {
   type CartPurchaseItem,

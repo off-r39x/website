@@ -267,12 +267,20 @@ describe("TC-TST-SEED-003-025 Goods, Sales Configuration and Scope values: the s
     });
   }
 
-  it("TC-TST-SEED-003-025 no CHECK limits sort_order or the text: a negative sort_order and an empty name are accepted", () => {
+  // UCR-030-005 (SPEC-030 BR-SAL-010, SPEC-100 DB-SEED-003 / DB-SAL-003): this case accepted an empty Goods name while no
+  // CHECK covered it. A Goods, Offering or Sales Configuration name is now 1 to 200 code points after trim(), so the empty
+  // Goods name is rejected (TC-TST-SEED-003-029 holds the whole matrix). The Exclusive Scope name is not under the rule.
+  it("TC-TST-SEED-003-025 no CHECK limits sort_order or the Scope name: a negative sort_order and an empty Scope name are accepted", () => {
     const input = buildCompleteInitialDataInput();
     scope0(input).sort_order = -1;
     scope0(input).name = "";
-    goods0(input).name = "";
     expectAccepted(input);
+  });
+
+  it("TC-TST-SEED-003-025 an empty Goods name is rejected (BR-SAL-010 applies to the Goods name, not to the Scope name)", () => {
+    const input = buildCompleteInitialDataInput();
+    goods0(input).name = "";
+    expectRejected(input);
   });
 });
 

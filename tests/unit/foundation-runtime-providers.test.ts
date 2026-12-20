@@ -14,12 +14,27 @@ describe("provider foundation", () => {
       '{ "id":"evt_synthetic", "object":"event", "type":"synthetic.test", "created":1, "livemode":false, "data":{"object":{"id":"synthetic"}} }';
     const signature = createHmac("sha256", "whsec_synthetic").update(`${now}.${raw}`).digest("hex");
     const header = `t=${now},v1=${signature}`;
-    const verifier = createStripeWebhookVerifier("sk_test_synthetic", "whsec_synthetic", "test");
+    const verifier = createStripeWebhookVerifier(
+      "sk_test_synthetic",
+      { current: "whsec_synthetic" },
+      "test",
+    );
     expect(verifier.verify(Buffer.from(raw), header)).toEqual({
       id: "evt_synthetic",
       type: "synthetic.test",
       created: 1,
       livemode: false,
+      // PR-L1-4a (SPEC-140 §46.1, SPEC-100 §22): the verified Event also carries what the intake needs. The synthetic
+      // object ID "synthetic" has no type prefix, so it is neither an objectId nor a snapshot item.
+      account: null,
+      objectId: null,
+      snapshot: {
+        event_id: "evt_synthetic",
+        event_type: "synthetic.test",
+        event_created: 1,
+        livemode: false,
+      },
+      secretSlot: "current",
     });
     expect(verifier.verify(Buffer.from(JSON.stringify(JSON.parse(raw))), header)).toBeNull();
   });
@@ -47,7 +62,11 @@ describe("provider foundation", () => {
     }
   });
   it("TC-FOUNDATION-RUNTIME-008 rejects unverified raw webhook bytes [PAY-WHK-003]", () => {
-    const verifier = createStripeWebhookVerifier("sk_test_synthetic", "whsec_synthetic", "test");
+    const verifier = createStripeWebhookVerifier(
+      "sk_test_synthetic",
+      { current: "whsec_synthetic" },
+      "test",
+    );
     expect(verifier.verify(new TextEncoder().encode('{"id":"synthetic"}'), "invalid")).toBeNull();
   });
   it("TC-FOUNDATION-RUNTIME-009 blocks malformed authority lookup IDs without network [REL-RTY-005]", async () => {
@@ -176,7 +195,11 @@ describe("provider foundation", () => {
     }
   });
   it("TC-FOUNDATION-RUNTIME-019 signed wrong-mode and malformed events are rejected [PAY-WHK-003]", () => {
-    const verifier = createStripeWebhookVerifier("sk_test_synthetic", "whsec_synthetic", "test");
+    const verifier = createStripeWebhookVerifier(
+      "sk_test_synthetic",
+      { current: "whsec_synthetic" },
+      "test",
+    );
     const now = Math.floor(Date.now() / 1000);
     for (const event of [
       {
