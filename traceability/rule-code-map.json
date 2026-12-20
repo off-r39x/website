@@ -3298,7 +3298,9 @@
         "packages/db/migrations/0013_order_release_read_grants.sql",
         "packages/db/migrations/0014_order_release_case_grants.sql",
         "packages/db/migrations/0015_checkout_attempt_grants.sql",
-        "packages/db/migrations/0016_webhook_receipt_grants.sql"
+        "packages/db/migrations/0016_webhook_receipt_grants.sql",
+        "packages/db/migrations/0017_webhook_receipt_takeover_grants.sql",
+        "packages/db/migrations/0018_checkout_reconciliation_grants.sql"
       ],
       "test_case_ids": [
         "TC-SEC-DB-001-001",
@@ -3315,9 +3317,11 @@
         "TC-SEC-DB-001-011",
         "TC-SEC-DB-001-012",
         "TC-SEC-DB-001-013",
-        "TC-SEC-DB-001-014"
+        "TC-SEC-DB-001-014",
+        "TC-SEC-DB-001-015",
+        "TC-SEC-DB-001-016"
       ],
-      "notes": "implementation mapping only: runtime role grants on the 0003 and 0004 tables and on app.idempotency_records (app_api_runtime SELECT / INSERT / UPDATE as needed; no DELETE or TRUNCATE for any runtime role); 0006 revokes every runtime privilege on the seven Order / payment tables and grants none (plan U-4); 0007 revokes every runtime privilege on the four Karaoke reservation tables and grants none (plan U-4); 0008 revokes every runtime privilege on the three Goods fulfillment tables and grants none (plan U-5); 0009 revokes every runtime privilege on the three Entry Ticket / QR / Check-in tables and grants none (plan U-5); 0011 grants app_api_runtime table-level SELECT on seven Order / Entry / Goods / Karaoke tables and column-level INSERT on five (PR-L1-2c0); no UPDATE, DELETE or TRUNCATE; 0012 grants app_api_runtime column-level SELECT on five and column-level INSERT on three columns of app.consistency_review_cases only (PR-L2-1d, REL-AUTH-009), no table-level privilege, no UPDATE, DELETE or TRUNCATE, nothing for another role or PUBLIC, and none on notification_requests; 0013 grants app_api_runtime column-level UPDATE on orders (state, terminal_at, updated_at) and on the Entry and Goods Allocations (state, released_at), and column-level SELECT on checkout_attempts, entry_tickets, payment_bindings and notification_requests (PR-L1-2e-0), nothing for another role or PUBLIC, no DELETE or TRUNCATE, no table-level grant, none on Stripe identifier, recipient or body columns, no confirmed_at or committed_at; goods_order_items UPDATE was left to UCR-030-003; 0014 grants app_api_runtime column-level SELECT (order_id) and column-level INSERT (order_id, details) on app.consistency_review_cases (REL-REC-018 / REL-REC-019) and column-level UPDATE (state, updated_at) on goods_order_items (UCR-030-003) (PR-L1-2e-2a), no Case UPDATE, row lock or details SELECT, no DELETE or TRUNCATE, nothing for another role or PUBLIC; the repository that uses them is PR-L1-2e-2; 0015 grants app_api_runtime column-level SELECT / INSERT / UPDATE on app.checkout_attempts and column-level SELECT / INSERT on app.payment_bindings (PR-L1-3b-0), no payment_bindings UPDATE, no Stripe payment intent or charge identifier column, no DELETE or TRUNCATE, nothing for another role or PUBLIC; the repository that uses them is PR-L1-3b; 0016 grants app_api_runtime on app.webhook_receipts column-level SELECT (stripe_event_id, processing_state) and column-level INSERT (the eight intake columns: stripe_event_id, event_type, stripe_object_id, stripe_account_id, livemode, processing_state, payload_sha256, canonical_snapshot) (PR-L1-4a-0); no UPDATE and therefore no row lock (the W-4 stale-RECEIVED takeover and the PR-L1-4b transitions get theirs from later migrations, review of PR #156); no table-level privilege, no DELETE or TRUNCATE, nothing for another role or PUBLIC, no sequence privilege, no grant option; the repository that uses them is PR-L1-4a"
+      "notes": "implementation mapping only: runtime role grants on the 0003 and 0004 tables and on app.idempotency_records (app_api_runtime SELECT / INSERT / UPDATE as needed; no DELETE or TRUNCATE for any runtime role); 0006 revokes every runtime privilege on the seven Order / payment tables and grants none (plan U-4); 0007 revokes every runtime privilege on the four Karaoke reservation tables and grants none (plan U-4); 0008 revokes every runtime privilege on the three Goods fulfillment tables and grants none (plan U-5); 0009 revokes every runtime privilege on the three Entry Ticket / QR / Check-in tables and grants none (plan U-5); 0011 grants app_api_runtime table-level SELECT on seven Order / Entry / Goods / Karaoke tables and column-level INSERT on five (PR-L1-2c0); no UPDATE, DELETE or TRUNCATE; 0012 grants app_api_runtime column-level SELECT on five and column-level INSERT on three columns of app.consistency_review_cases only (PR-L2-1d, REL-AUTH-009), no table-level privilege, no UPDATE, DELETE or TRUNCATE, nothing for another role or PUBLIC, and none on notification_requests; 0013 grants app_api_runtime column-level UPDATE on orders (state, terminal_at, updated_at) and on the Entry and Goods Allocations (state, released_at), and column-level SELECT on checkout_attempts, entry_tickets, payment_bindings and notification_requests (PR-L1-2e-0), nothing for another role or PUBLIC, no DELETE or TRUNCATE, no table-level grant, none on Stripe identifier, recipient or body columns, no confirmed_at or committed_at; goods_order_items UPDATE was left to UCR-030-003; 0014 grants app_api_runtime column-level SELECT (order_id) and column-level INSERT (order_id, details) on app.consistency_review_cases (REL-REC-018 / REL-REC-019) and column-level UPDATE (state, updated_at) on goods_order_items (UCR-030-003) (PR-L1-2e-2a), no Case UPDATE, row lock or details SELECT, no DELETE or TRUNCATE, nothing for another role or PUBLIC; the repository that uses them is PR-L1-2e-2; 0015 grants app_api_runtime column-level SELECT / INSERT / UPDATE on app.checkout_attempts and column-level SELECT / INSERT on app.payment_bindings (PR-L1-3b-0), no payment_bindings UPDATE, no Stripe payment intent or charge identifier column, no DELETE or TRUNCATE, nothing for another role or PUBLIC; the repository that uses them is PR-L1-3b; 0016 grants app_api_runtime on app.webhook_receipts column-level SELECT (stripe_event_id, processing_state) and column-level INSERT (the eight intake columns: stripe_event_id, event_type, stripe_object_id, stripe_account_id, livemode, processing_state, payload_sha256, canonical_snapshot) (PR-L1-4a-0); no UPDATE and therefore no row lock (review of PR #156); 0017 adds column-level SELECT (updated_at) and UPDATE (updated_at) on app.webhook_receipts for app_api_runtime only (PR-L1-4a), the takeover of a stale RECEIVED Receipt (SPEC-110 section 32 step 9), which also lets the role take row locks on that table; no other column becomes writable and the PR-L1-4b transitions get theirs from a later migration; no table-level privilege, no DELETE or TRUNCATE, nothing for another role or PUBLIC, no sequence privilege, no grant option; the repository that uses them is PR-L1-4a; 0018 grants app_reconciliation_runtime (PR-L1-3d-0, SPEC-180 section 22.4) column-level SELECT on orders, order_items, entry_sales_allocations, goods_order_items, goods_sales_allocations, checkout_attempts and payment_bindings, column-level UPDATE on orders (state, updated_at) and checkout_attempts (creation_result, provider_response_at, last_error_code, updated_at), column-level INSERT on payment_bindings and table-level INSERT on audit_events; no checkout_attempts INSERT and no provider_request_started_at UPDATE (REL-PAY-004, REL-PAY-013), no payment_bindings UPDATE, no Consistency Review Case privilege (it comes with PR-L1-3d after the specification that defines the key and the foreign keys of a Case has been revised), no business_profiles, role_assignments, Webhook, Refund or Ticket table, no DELETE or TRUNCATE, nothing for another role or PUBLIC, no sequence privilege, no grant option; the reconciliation that uses them is PR-L1-3d"
     },
     {
       "rule_id": "DB-KRK-001",
@@ -3537,7 +3541,9 @@
         "packages/db/src/readiness.ts",
         "packages/db/src/database.ts",
         "packages/db/src/migrations.ts",
-        "packages/db/migrations/0016_webhook_receipt_grants.sql"
+        "packages/db/migrations/0016_webhook_receipt_grants.sql",
+        "packages/db/migrations/0017_webhook_receipt_takeover_grants.sql",
+        "packages/db/migrations/0018_checkout_reconciliation_grants.sql"
       ],
       "test_case_ids": [
         "TC-INF-HLT-006-001",
@@ -3560,7 +3566,9 @@
         "TC-INF-HLT-006-019",
         "TC-INF-HLT-006-020",
         "TC-INF-HLT-006-021",
-        "TC-INF-HLT-006-022"
+        "TC-INF-HLT-006-022",
+        "TC-INF-HLT-006-023",
+        "TC-INF-HLT-006-024"
       ],
       "notes": "Backward-compatible readiness: journal, catalog, journal read outside a transaction within the SPEC-150 55P03 budget; bundled migration set (byte order) is a prefix of the journal; required catalog contained in the live catalog only when the journal is ahead, exact otherwise; a required constraint validated after NOT VALID is accepted (UCR-180-003); catalog-reading connections fix IntervalStyle=postgres (the notation of the required catalog) with a startup option that overrides database and role defaults"
     },
@@ -3977,9 +3985,12 @@
     },
     {
       "rule_id": "INF-AUD-001",
-      "code_paths": ["packages/db/migrations/0002_audit_events.sql"],
-      "test_case_ids": ["TC-DB-009-001"],
-      "notes": "Only app_api_runtime has INSERT; email/reconciliation runtimes have none until an upstream audit requirement is implemented"
+      "code_paths": [
+        "packages/db/migrations/0002_audit_events.sql",
+        "packages/db/migrations/0018_checkout_reconciliation_grants.sql"
+      ],
+      "test_case_ids": ["TC-DB-009-001", "TC-SEC-DB-001-016"],
+      "notes": "app_api_runtime and app_reconciliation_runtime have INSERT only on audit_events (0002, 0018); app_email_runtime has none until an upstream audit requirement is implemented"
     },
     {
       "rule_id": "SEC-AUTH-001",
@@ -4281,8 +4292,12 @@
     },
     {
       "rule_id": "SEC-API-014",
-      "code_paths": ["apps/api/src/api", "packages/api-contract/src/schemas/errors.ts"],
-      "test_case_ids": ["TC-DEV-API-003-050"],
+      "code_paths": [
+        "apps/api/src/api",
+        "packages/api-contract/src/schemas/errors.ts",
+        "apps/api/src/api/webhooks/stripe.ts"
+      ],
+      "test_case_ids": ["TC-DEV-API-003-050", "TC-SEC-PAY-005-001"],
       "notes": "Backend foundation only; does not assert completion of business flows or live Provider contracts"
     },
     {
@@ -4456,9 +4471,18 @@
     },
     {
       "rule_id": "PAY-WHK-003",
-      "code_paths": ["packages/providers/stripe/src/index.ts", "packages/application/src/index.ts"],
-      "test_case_ids": ["TC-FOUNDATION-RUNTIME-008", "TC-FOUNDATION-RUNTIME-019"],
-      "notes": "Backend foundation only; does not assert completion of business flows or live Provider contracts"
+      "code_paths": [
+        "packages/providers/stripe/src/index.ts",
+        "packages/application/src/index.ts",
+        "apps/api/src/api/webhooks/stripe.ts"
+      ],
+      "test_case_ids": [
+        "TC-FOUNDATION-RUNTIME-008",
+        "TC-FOUNDATION-RUNTIME-019",
+        "TC-SEC-PAY-007-001",
+        "TC-PAY-WHK-003-001"
+      ],
+      "notes": "Backend foundation only; does not assert completion of business flows or live Provider contracts; PR-L1-4a (route not mounted): a signed Event whose top-level account is neither absent nor null is refused whatever its value (no Stripe Connect; SPEC-070 section 8 and section 17.1 step 3 as revised by UCR-070-003 of specification PR #158, which this PR merges after; reviews of PR #157), so stripe_account_id is always null"
     },
     {
       "rule_id": "REL-RTY-005",
@@ -4468,8 +4492,12 @@
     },
     {
       "rule_id": "PAY-WHK-005",
-      "code_paths": ["packages/providers/stripe/src/index.ts", "packages/application/src/index.ts"],
-      "test_case_ids": ["TC-FOUNDATION-RUNTIME-010"],
+      "code_paths": [
+        "packages/providers/stripe/src/index.ts",
+        "packages/application/src/index.ts",
+        "apps/api/src/api/webhooks/stripe.ts"
+      ],
+      "test_case_ids": ["TC-FOUNDATION-RUNTIME-010", "TC-SEC-PAY-007-001", "TC-SEC-PAY-005-001"],
       "notes": "Backend foundation only; does not assert completion of business flows or live Provider contracts"
     },
     {
@@ -4492,8 +4520,12 @@
     },
     {
       "rule_id": "INF-PRV-001",
-      "code_paths": ["packages/providers/stripe/src/index.ts", "packages/application/src/index.ts"],
-      "test_case_ids": ["TC-FOUNDATION-RUNTIME-019"],
+      "code_paths": [
+        "packages/providers/stripe/src/index.ts",
+        "packages/application/src/index.ts",
+        "apps/api/src/api/webhooks/stripe.ts"
+      ],
+      "test_case_ids": ["TC-FOUNDATION-RUNTIME-019", "TC-SEC-PAY-012-001"],
       "notes": "Backend foundation only; does not assert completion of business flows or live Provider contracts"
     },
     {
@@ -5785,7 +5817,9 @@
         "apps/api/src/bootstrap/index.ts",
         "apps/api/src/api/middleware/capability.ts",
         "apps/api/src/api/routes/self-orders.ts",
-        "apps/api/src/api/routes/self-order-cancel.ts"
+        "apps/api/src/api/routes/self-order-cancel.ts",
+        "apps/api/src/api/services/purchase-eligibility.ts",
+        "packages/db/src/transactions/purchase-eligibility.ts"
       ],
       "test_case_ids": [
         "TC-RLM-004-102",
@@ -5824,7 +5858,11 @@
         "TC-API-004-309",
         "TC-API-004-310",
         "TC-API-RLC-006-201",
-        "TC-API-003-203"
+        "TC-API-003-203",
+        "TC-RLM-004-296",
+        "TC-RLM-004-297",
+        "TC-API-004-210",
+        "TC-API-004-312"
       ],
       "notes": "Shared rate limit (UCR-140-003) implementation mapping; synthetic evidence only, Railway ingress/Redis external facts (SPEC-180 §17.2) are not asserted; PR-L1-2e-3 API-ORD-002 (G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; the Provider side is a test double, G8 and G9 not executed): Stage 3 on order_ref is evaluated after the owner-safe lookup; a 404 does not consume it"
     },
@@ -5833,16 +5871,19 @@
       "code_paths": [
         "apps/api/src/api/rate-limit.ts",
         "packages/security/src/rate-limit/limiter.ts",
-        "packages/security/src/rate-limit/registry.ts"
+        "packages/security/src/rate-limit/registry.ts",
+        "apps/api/src/api/webhooks/stripe.ts",
+        "packages/providers/stripe/src/index.ts"
       ],
       "test_case_ids": [
         "TC-RLM-004-102",
         "TC-RLM-004-251",
         "TC-RLM-004-252",
         "TC-RLM-004-253",
-        "TC-RLM-004-256"
+        "TC-RLM-004-256",
+        "TC-SEC-ABU-030-001"
       ],
-      "notes": "Shared rate limit (UCR-140-003) implementation mapping; synthetic evidence only, Railway ingress/Redis external facts (SPEC-180 §17.2) are not asserted"
+      "notes": "Shared rate limit (UCR-140-003) implementation mapping; synthetic evidence only, Railway ingress/Redis external facts (SPEC-180 §17.2) are not asserted; PR-L1-4a API-WHK-001 intake (G4 API, synthetic evidence; the limiter is a stand-in until PR-L1-4c mounts it): the verifier splits the signature (SPEC-110 section 32 steps 3-4) from the checks of step 5 and the stage 2 hook runs between them, so a correctly signed request that step 5 refuses consumes the global counter"
     },
     {
       "rule_id": "API-RLC-004",
@@ -7623,7 +7664,10 @@
         "TC-TST-SEED-003-025",
         "TC-TST-SEED-003-026",
         "TC-TST-SEED-003-027",
-        "TC-TST-SEED-003-028"
+        "TC-TST-SEED-003-028",
+        "TC-TST-SEED-003-029",
+        "TC-TST-SEED-003-030",
+        "TC-TST-SEED-003-031"
       ],
       "notes": "implementation mapping only: strict input validation with the same conditions as the CHECK constraints; numbers are checked as written (a plain integer literal only, before JSON.parse rounding); no guessed values; a key written twice in one object is rejected (JSON.parse would keep only its last value)"
     },
@@ -8425,9 +8469,12 @@
         "TC-DI-030-013-001",
         "TC-DB-TXN-005-003",
         "TC-SEC-PAY-003-001",
-        "TC-SEC-PAY-003-002"
+        "TC-SEC-PAY-003-002",
+        "TC-DB-TXN-005-008",
+        "TC-BR-SAL-011-002",
+        "TC-BR-SAL-011-003"
       ],
-      "notes": "implementation mapping only: PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): integer total; an overflowing total throws before any write"
+      "notes": "implementation mapping only: PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): integer total; a total above BR-SAL-011 is rejected (422) before any write"
     },
     {
       "rule_id": "API-PUR-CART-001",
@@ -8465,7 +8512,8 @@
         "TC-API-004-309",
         "TC-API-004-310",
         "TC-API-004-311",
-        "TC-OBS-PAY-006-004"
+        "TC-OBS-PAY-006-004",
+        "TC-API-004-312"
       ],
       "notes": "implementation mapping only: PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence); PR-L1-2c-2 Goods items; PR-L1-2d-2 API-PUR-CART-001 route, service, schemas and Stage 3 (G1/G3/G4 synthetic evidence; local concurrency supplement, formal G10 (staging) and G8 not executed: the Web is not connected to the real API)"
     },
@@ -8494,7 +8542,8 @@
         "TC-API-004-206",
         "TC-API-004-207",
         "TC-API-004-208",
-        "TC-API-004-209"
+        "TC-API-004-209",
+        "TC-API-004-210"
       ],
       "notes": "implementation mapping only: PR-L1-2c Entry purchase start transaction (G3 DB, synthetic evidence) and PR-L1-2d: the ENTRY purchase start route is mounted (the route depends on the purchaseStart dependency; without it the route is not registered). Checkout is verified with a port double, real Stripe is L1-3c; real PG17 TC-API-004-206/207 run in CI; G8 and Provider Contract Smoke are not executed"
     },
@@ -9108,6 +9157,55 @@
       "notes": "implementation mapping only: PR-L1-2d-2 cart purchase start (G3/G4 synthetic evidence; G8 not executed)"
     },
     {
+      "rule_id": "BR-SAL-010",
+      "code_paths": [
+        "packages/domain/src/sales-limits.ts",
+        "packages/db/src/transactions/entry-purchase.ts",
+        "packages/db/src/initial-data/targets.ts",
+        "packages/db/src/initial-data/input.ts",
+        "packages/providers/stripe/src/checkout.ts"
+      ],
+      "test_case_ids": [
+        "TC-BR-SAL-010-001",
+        "TC-BR-SAL-010-002",
+        "TC-DB-TXN-005-008",
+        "TC-API-004-210",
+        "TC-API-004-312",
+        "TC-TST-SEED-003-029",
+        "TC-TST-SEED-003-031",
+        "TC-INF-PRV-002-002"
+      ],
+      "notes": "implementation mapping only: UCR-030-005 sale name (trimmed, 1 to 200 code points, no Cc, well-formed) as a pure predicate; purchase start throws on a Snapshot name that breaks it (500, nothing written); the initial data trims then checks it; the Stripe Adapter name check uses it (G3 DB, synthetic evidence; the DB CHECKs are PR-SL-2; the Stripe contract smoke TC-INF-PRV-002-002 (G9, manual, 200 code points) is written but not executed in this PR)"
+    },
+    {
+      "rule_id": "BR-SAL-011",
+      "code_paths": [
+        "packages/domain/src/sales-limits.ts",
+        "packages/db/src/transactions/entry-purchase.ts",
+        "packages/db/src/initial-data/targets.ts",
+        "packages/db/src/initial-data/input.ts",
+        "packages/providers/stripe/src/checkout.ts",
+        "apps/api/src/api/services/purchase-start.ts",
+        "apps/api/src/api/services/purchase-eligibility.ts",
+        "packages/db/src/transactions/purchase-eligibility.ts",
+        "apps/api/src/api/routes/self-orders.ts"
+      ],
+      "test_case_ids": [
+        "TC-BR-SAL-011-001",
+        "TC-BR-SAL-011-002",
+        "TC-BR-SAL-011-003",
+        "TC-DB-TXN-005-008",
+        "TC-API-004-210",
+        "TC-API-004-312",
+        "TC-RLM-004-296",
+        "TC-RLM-004-297",
+        "TC-TST-SEED-003-030",
+        "TC-TST-SEED-003-031",
+        "TC-INF-PRV-002-002"
+      ],
+      "notes": "implementation mapping only: UCR-030-006 amount limit 0 to 99,999,999 for a unit price, a line total and an Order total, summed as BigInt; purchase start answers 422 DOMAIN_RULE_VIOLATION for a total above it (nothing written, no replay record) and the pre-check skips Stage 3 for it; the initial data caps unit_amount; the Stripe Adapter refuses a larger amount without calling Stripe (G3 DB, G4 API, real Redis, synthetic evidence; the DB CHECKs are PR-SL-2; the conversion boundary of the checkout attempt repository, TC-BR-SAL-011-003, G3 DB on real PG17 through the Stripe Adapter double; the Stripe contract smoke TC-INF-PRV-002-002 (G9, manual, 99,999,999 JPY) is written but not executed in this PR)"
+    },
+    {
       "rule_id": "DB-TXN-003",
       "code_paths": [
         "apps/api/src/api/services/purchase-start.ts",
@@ -9356,8 +9454,17 @@
     },
     {
       "rule_id": "OBS-WHK-001",
-      "code_paths": ["packages/providers/stripe/src/index.ts"],
-      "test_case_ids": ["TC-OBS-SEC-010-008", "TC-OBS-SEC-010-010"],
+      "code_paths": [
+        "packages/providers/stripe/src/index.ts",
+        "apps/api/src/api/webhooks/stripe.ts",
+        "packages/providers/stripe/src/webhook-snapshot.ts"
+      ],
+      "test_case_ids": [
+        "TC-OBS-SEC-010-008",
+        "TC-OBS-SEC-010-010",
+        "TC-DEV-API-009-001",
+        "TC-SEC-PII-007-001"
+      ],
       "notes": "implementation mapping only: PR-C Stripe webhook verifier refusals carry no signature, secret or raw body; synthetic evidence only"
     },
     {
@@ -9434,6 +9541,154 @@
       "code_paths": ["packages/db/src/readiness.ts"],
       "test_case_ids": ["TC-OBS-SEC-013-001", "TC-OBS-SEC-013-002"],
       "notes": "implementation mapping only: SPEC-160 v2.8.0 (UCR-160-001 / UCR-160-004) PR-B: startup, readiness (OBS-SEC-013), worker host (OBS-REC-010), /auth/* refusals and the required control_category / operation_id; Stripe is PR-C, the metric is a later PR (log only); synthetic evidence only"
+    },
+    {
+      "rule_id": "SEC-PAY-005",
+      "code_paths": [
+        "apps/api/src/api/webhooks/stripe.ts",
+        "packages/providers/stripe/src/index.ts"
+      ],
+      "test_case_ids": ["TC-SEC-PAY-005-001", "TC-FOUNDATION-RUNTIME-010", "TC-SEC-PAY-005-002"],
+      "notes": "implementation mapping only: PR-L1-4a intake boundary only; route not mounted; dispatch, confirmation and the section 32.2 mapping are PR-L1-4b/4c; a RECEIVED duplicate is taken over by one conditional UPDATE of updated_at only when its last update is at least 8 seconds old, otherwise 503 TEMPORARY_UNAVAILABLE without dispatch (SPEC-110 section 32 step 9, PR #158), and a REVIEW_REQUIRED duplicate is 200 without dispatch (SPEC-110 section 32.2); synthetic evidence only"
+    },
+    {
+      "rule_id": "SEC-PAY-006",
+      "code_paths": ["packages/providers/stripe/src/index.ts"],
+      "test_case_ids": ["TC-SEC-KEY-007-001"],
+      "notes": "implementation mapping only: PR-L1-4a intake boundary only; route not mounted; dispatch, confirmation and the section 32.2 mapping are PR-L1-4b/4c; a RECEIVED duplicate is taken over by one conditional UPDATE of updated_at only when its last update is at least 8 seconds old, otherwise 503 TEMPORARY_UNAVAILABLE without dispatch (SPEC-110 section 32 step 9, PR #158), and a REVIEW_REQUIRED duplicate is 200 without dispatch (SPEC-110 section 32.2); synthetic evidence only"
+    },
+    {
+      "rule_id": "SEC-PAY-007",
+      "code_paths": [
+        "apps/api/src/api/webhooks/stripe.ts",
+        "packages/api-contract/src/schemas/errors.ts",
+        "packages/providers/stripe/src/index.ts"
+      ],
+      "test_case_ids": ["TC-SEC-PAY-007-001", "TC-SEC-PAY-007-002", "TC-SEC-PAY-007-003"],
+      "notes": "implementation mapping only: PR-L1-4a intake boundary only; route not mounted; dispatch, confirmation and the section 32.2 mapping are PR-L1-4b/4c; a RECEIVED duplicate is taken over by one conditional UPDATE of updated_at only when its last update is at least 8 seconds old, otherwise 503 TEMPORARY_UNAVAILABLE without dispatch (SPEC-110 section 32 step 9, PR #158), and a REVIEW_REQUIRED duplicate is 200 without dispatch (SPEC-110 section 32.2); synthetic evidence only"
+    },
+    {
+      "rule_id": "REL-WHK-001",
+      "code_paths": [
+        "apps/api/src/api/webhooks/stripe.ts",
+        "packages/api-contract/src/schemas/errors.ts",
+        "packages/providers/stripe/src/index.ts"
+      ],
+      "test_case_ids": ["TC-SEC-PAY-007-001", "TC-SEC-PAY-007-002"],
+      "notes": "implementation mapping only: PR-L1-4a intake boundary only; route not mounted; dispatch, confirmation and the section 32.2 mapping are PR-L1-4b/4c; a RECEIVED duplicate is taken over by one conditional UPDATE of updated_at only when its last update is at least 8 seconds old, otherwise 503 TEMPORARY_UNAVAILABLE without dispatch (SPEC-110 section 32 step 9, PR #158), and a REVIEW_REQUIRED duplicate is 200 without dispatch (SPEC-110 section 32.2); synthetic evidence only"
+    },
+    {
+      "rule_id": "SEC-PAY-012",
+      "code_paths": [
+        "packages/providers/stripe/src/index.ts",
+        "apps/api/src/api/webhooks/stripe.ts"
+      ],
+      "test_case_ids": ["TC-SEC-PAY-012-001"],
+      "notes": "implementation mapping only: PR-L1-4a intake boundary only; route not mounted; dispatch, confirmation and the section 32.2 mapping are PR-L1-4b/4c; a RECEIVED duplicate is taken over by one conditional UPDATE of updated_at only when its last update is at least 8 seconds old, otherwise 503 TEMPORARY_UNAVAILABLE without dispatch (SPEC-110 section 32 step 9, PR #158), and a REVIEW_REQUIRED duplicate is 200 without dispatch (SPEC-110 section 32.2); synthetic evidence only"
+    },
+    {
+      "rule_id": "SEC-KEY-007",
+      "code_paths": [
+        "packages/providers/stripe/src/index.ts",
+        "apps/api/src/api/webhooks/stripe.ts"
+      ],
+      "test_case_ids": ["TC-SEC-KEY-007-001", "TC-SEC-KEY-007-002"],
+      "notes": "implementation mapping only: PR-L1-4a intake boundary only; route not mounted; dispatch, confirmation and the section 32.2 mapping are PR-L1-4b/4c; a RECEIVED duplicate is taken over by one conditional UPDATE of updated_at only when its last update is at least 8 seconds old, otherwise 503 TEMPORARY_UNAVAILABLE without dispatch (SPEC-110 section 32 step 9, PR #158), and a REVIEW_REQUIRED duplicate is 200 without dispatch (SPEC-110 section 32.2); synthetic evidence only; W-1 is unresolved: packages/config does not yet read the previous secret (STRIPE_WEBHOOK_SECRET_PREVIOUS) and there is no startup validation, the verifier only accepts current / previous as arguments; the secretSlot the verifier returns (which secret verified the event, SPEC-140 section 46.1 internal metadata) is neither recorded nor stored by the intake, and where it is recorded is decided in the specification PR (W-1)"
+    },
+    {
+      "rule_id": "PAY-WHK-007",
+      "code_paths": [
+        "packages/db/src/transactions/webhook-receipts.ts",
+        "packages/db/migrations/0016_webhook_receipt_grants.sql",
+        "apps/api/src/api/webhooks/stripe.ts"
+      ],
+      "test_case_ids": ["TC-PAY-WHK-007-001", "TC-PAY-WHK-007-002"],
+      "notes": "implementation mapping only: PR-L1-4a intake boundary only; route not mounted; dispatch, confirmation and the section 32.2 mapping are PR-L1-4b/4c; a RECEIVED duplicate is taken over by one conditional UPDATE of updated_at only when its last update is at least 8 seconds old, otherwise 503 TEMPORARY_UNAVAILABLE without dispatch (SPEC-110 section 32 step 9, PR #158), and a REVIEW_REQUIRED duplicate is 200 without dispatch (SPEC-110 section 32.2); synthetic evidence only"
+    },
+    {
+      "rule_id": "SEC-PAY-008",
+      "code_paths": [
+        "packages/db/src/transactions/webhook-receipts.ts",
+        "packages/db/migrations/0016_webhook_receipt_grants.sql",
+        "apps/api/src/api/webhooks/stripe.ts"
+      ],
+      "test_case_ids": ["TC-PAY-WHK-007-001", "TC-PAY-WHK-007-002"],
+      "notes": "implementation mapping only: PR-L1-4a intake boundary only; route not mounted; dispatch, confirmation and the section 32.2 mapping are PR-L1-4b/4c; a RECEIVED duplicate is taken over by one conditional UPDATE of updated_at only when its last update is at least 8 seconds old, otherwise 503 TEMPORARY_UNAVAILABLE without dispatch (SPEC-110 section 32 step 9, PR #158), and a REVIEW_REQUIRED duplicate is 200 without dispatch (SPEC-110 section 32.2); synthetic evidence only"
+    },
+    {
+      "rule_id": "REL-WHK-002",
+      "code_paths": [
+        "packages/db/src/transactions/webhook-receipts.ts",
+        "packages/db/migrations/0016_webhook_receipt_grants.sql",
+        "apps/api/src/api/webhooks/stripe.ts"
+      ],
+      "test_case_ids": ["TC-PAY-WHK-007-001", "TC-PAY-WHK-007-002"],
+      "notes": "implementation mapping only: PR-L1-4a intake boundary only; route not mounted; dispatch, confirmation and the section 32.2 mapping are PR-L1-4b/4c; a RECEIVED duplicate is taken over by one conditional UPDATE of updated_at only when its last update is at least 8 seconds old, otherwise 503 TEMPORARY_UNAVAILABLE without dispatch (SPEC-110 section 32 step 9, PR #158), and a REVIEW_REQUIRED duplicate is 200 without dispatch (SPEC-110 section 32.2); synthetic evidence only"
+    },
+    {
+      "rule_id": "PAY-WHK-008",
+      "code_paths": [
+        "apps/api/src/api/webhooks/stripe.ts",
+        "packages/db/src/transactions/webhook-receipts.ts",
+        "packages/db/migrations/0017_webhook_receipt_takeover_grants.sql"
+      ],
+      "test_case_ids": ["TC-PAY-WHK-008-001", "TC-PAY-WHK-008-002", "TC-PAY-WHK-008-003"],
+      "notes": "implementation mapping only: PR-L1-4a intake boundary only; route not mounted; dispatch, confirmation and the section 32.2 mapping are PR-L1-4b/4c; a RECEIVED duplicate is taken over by one conditional UPDATE of updated_at only when its last update is at least 8 seconds old, otherwise 503 TEMPORARY_UNAVAILABLE without dispatch (SPEC-110 section 32 step 9, PR #158), and a REVIEW_REQUIRED duplicate is 200 without dispatch (SPEC-110 section 32.2); synthetic evidence only"
+    },
+    {
+      "rule_id": "PAY-IDM-003",
+      "code_paths": [
+        "packages/db/src/transactions/webhook-receipts.ts",
+        "apps/api/src/api/webhooks/stripe.ts",
+        "packages/db/migrations/0017_webhook_receipt_takeover_grants.sql"
+      ],
+      "test_case_ids": ["TC-PAY-IDM-003-001", "TC-PAY-WHK-008-002"],
+      "notes": "implementation mapping only: PR-L1-4a intake boundary only; route not mounted; parallel deliveries of one Event ID start the business work once: the unique index decides which request creates the Receipt (SPEC-110 section 32 step 6), and of the deliveries of a RECEIVED Receipt only the one whose conditional UPDATE of updated_at changes the row takes it over (step 9), the others are 503 TEMPORARY_UNAVAILABLE; the finalisation conditioned on processing_state and updated_at (step 16) is PR-L1-4b, which gets the updated_at from the dispatch; synthetic evidence only"
+    },
+    {
+      "rule_id": "REL-WHK-003",
+      "code_paths": ["apps/api/src/api/webhooks/stripe.ts"],
+      "test_case_ids": ["TC-REL-WHK-003-001"],
+      "notes": "implementation mapping only: PR-L1-4a intake boundary only; route not mounted; dispatch, confirmation and the section 32.2 mapping are PR-L1-4b/4c; a RECEIVED duplicate is taken over by one conditional UPDATE of updated_at only when its last update is at least 8 seconds old, otherwise 503 TEMPORARY_UNAVAILABLE without dispatch (SPEC-110 section 32 step 9, PR #158), and a REVIEW_REQUIRED duplicate is 200 without dispatch (SPEC-110 section 32.2); synthetic evidence only"
+    },
+    {
+      "rule_id": "DEV-API-008",
+      "code_paths": ["apps/api/src/api/webhooks/stripe.ts"],
+      "test_case_ids": ["TC-SEC-PAY-005-001"],
+      "notes": "implementation mapping only: PR-L1-4a intake boundary only; route not mounted; dispatch, confirmation and the section 32.2 mapping are PR-L1-4b/4c; a RECEIVED duplicate is taken over by one conditional UPDATE of updated_at only when its last update is at least 8 seconds old, otherwise 503 TEMPORARY_UNAVAILABLE without dispatch (SPEC-110 section 32 step 9, PR #158), and a REVIEW_REQUIRED duplicate is 200 without dispatch (SPEC-110 section 32.2); synthetic evidence only"
+    },
+    {
+      "rule_id": "DEV-API-009",
+      "code_paths": [
+        "apps/api/src/api/webhooks/stripe.ts",
+        "packages/providers/stripe/src/webhook-snapshot.ts"
+      ],
+      "test_case_ids": ["TC-DEV-API-009-001", "TC-SEC-PII-007-001"],
+      "notes": "implementation mapping only: PR-L1-4a intake boundary only; route not mounted; dispatch, confirmation and the section 32.2 mapping are PR-L1-4b/4c; a RECEIVED duplicate is taken over by one conditional UPDATE of updated_at only when its last update is at least 8 seconds old, otherwise 503 TEMPORARY_UNAVAILABLE without dispatch (SPEC-110 section 32 step 9, PR #158), and a REVIEW_REQUIRED duplicate is 200 without dispatch (SPEC-110 section 32.2); synthetic evidence only"
+    },
+    {
+      "rule_id": "SEC-PII-007",
+      "code_paths": [
+        "packages/providers/stripe/src/webhook-snapshot.ts",
+        "packages/db/src/transactions/webhook-receipts.ts"
+      ],
+      "test_case_ids": ["TC-SEC-PII-007-001", "TC-PAY-WHK-007-001"],
+      "notes": "implementation mapping only: PR-L1-4a intake boundary only; route not mounted; dispatch, confirmation and the section 32.2 mapping are PR-L1-4b/4c; a RECEIVED duplicate is taken over by one conditional UPDATE of updated_at only when its last update is at least 8 seconds old, otherwise 503 TEMPORARY_UNAVAILABLE without dispatch (SPEC-110 section 32 step 9, PR #158), and a REVIEW_REQUIRED duplicate is 200 without dispatch (SPEC-110 section 32.2); synthetic evidence only"
+    },
+    {
+      "rule_id": "PAY-SEC-003",
+      "code_paths": [
+        "packages/providers/stripe/src/webhook-snapshot.ts",
+        "packages/db/src/transactions/webhook-receipts.ts"
+      ],
+      "test_case_ids": ["TC-SEC-PII-007-001", "TC-PAY-WHK-007-001"],
+      "notes": "implementation mapping only: PR-L1-4a intake boundary only; route not mounted; dispatch, confirmation and the section 32.2 mapping are PR-L1-4b/4c; a RECEIVED duplicate is taken over by one conditional UPDATE of updated_at only when its last update is at least 8 seconds old, otherwise 503 TEMPORARY_UNAVAILABLE without dispatch (SPEC-110 section 32 step 9, PR #158), and a REVIEW_REQUIRED duplicate is 200 without dispatch (SPEC-110 section 32.2); synthetic evidence only"
+    },
+    {
+      "rule_id": "API-WHK-001",
+      "code_paths": ["apps/api/src/api/webhooks/stripe.ts"],
+      "test_case_ids": ["TC-SEC-PAY-007-001", "TC-PAY-WHK-008-001"],
+      "notes": "implementation mapping only: PR-L1-4a intake boundary only; route not mounted; dispatch, confirmation and the section 32.2 mapping are PR-L1-4b/4c; a RECEIVED duplicate is taken over by one conditional UPDATE of updated_at only when its last update is at least 8 seconds old, otherwise 503 TEMPORARY_UNAVAILABLE without dispatch (SPEC-110 section 32 step 9, PR #158), and a REVIEW_REQUIRED duplicate is 200 without dispatch (SPEC-110 section 32.2); synthetic evidence only"
     },
     {
       "rule_id": "OBS-REC-010",

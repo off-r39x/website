@@ -1,3 +1,4 @@
+import { SALE_AMOUNT_LIMIT } from "@off-r39x/domain";
 import { defineAuditChange } from "../audit-events.ts";
 
 // The initial data targets (SPEC-100 section 13.5 DB-SEED-001..004, SPEC-180 INF-SEED-003, UCR-180-001 and
@@ -13,6 +14,12 @@ export type InputColumn =
       readonly required: boolean;
       /** Only the Event name has a CHECK (char_length > 0); other text may be empty. */
       readonly nonEmpty?: boolean;
+    }
+  | {
+      /** A sale name (BR-SAL-010): trimmed, then judged, and the trimmed value is kept (DB-SEED-003). */
+      readonly name: string;
+      readonly kind: "saleName";
+      readonly required: boolean;
     }
   | { readonly name: string; readonly kind: "timestamp"; readonly required: boolean }
   | {
@@ -65,6 +72,7 @@ const text = (name: string, required = false, nonEmpty = false): InputColumn => 
   required,
   nonEmpty,
 });
+const saleName = (name: string): InputColumn => ({ name, kind: "saleName", required: true });
 const timestamp = (name: string, required = false): InputColumn => ({
   name,
   kind: "timestamp",
@@ -76,7 +84,8 @@ const amount: InputColumn = {
   kind: "integer",
   required: true,
   min: 0,
-  max: Number.MAX_SAFE_INTEGER,
+  // BR-SAL-011 (DB-MNY-003), the same limit the purchase start applies; only the three sales settings use this column
+  max: Number(SALE_AMOUNT_LIMIT),
   sqlType: "bigint",
 };
 const purchaseLimit: InputColumn = {
@@ -118,7 +127,7 @@ export const OFFERING_TARGET: InitialDataTarget = {
   auditTargetType: "ENTRY_TICKET_OFFERING",
   afterState: "SUSPENDED",
   columns: [
-    text("name", true),
+    saleName("name"),
     text("description"),
     amount,
     currency,
@@ -148,7 +157,7 @@ export const GOODS_TARGET: InitialDataTarget = {
   auditTargetType: "GOODS",
   afterState: "SUSPENDED",
   columns: [
-    text("name", true),
+    saleName("name"),
     text("description"),
     amount,
     currency,
@@ -178,7 +187,7 @@ export const KARAOKE_SALES_CONFIGURATION_TARGET: InitialDataTarget = {
   auditTargetType: "KARAOKE_SALES_CONFIGURATION",
   afterState: "SUSPENDED",
   columns: [
-    text("name", true),
+    saleName("name"),
     amount,
     currency,
     timestamp("sales_starts_at", true),

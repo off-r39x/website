@@ -186,6 +186,8 @@ describe("TC-API-005-207 ENTRY: the Profile's own HELD and COMMITTED are counted
     expect(byRef(result.entries)).toEqual([
       {
         publicRef: ENTRY_A,
+        // UCR-030-006: the read unit price (a decimal string) is part of the row for the purchase start pre-check.
+        unitAmount: "1000",
         saleControlState: "ENABLED",
         salesCapacity: 40,
         heldQuantity: 7,
@@ -198,6 +200,7 @@ describe("TC-API-005-207 ENTRY: the Profile's own HELD and COMMITTED are counted
       },
       {
         publicRef: ENTRY_B,
+        unitAmount: "1000",
         saleControlState: "ENABLED",
         salesCapacity: 40,
         heldQuantity: 9,
@@ -368,6 +371,7 @@ describe("TC-API-005-207 GOODS: the same counting, and the Inventory is not gues
     expect(result.goods).toEqual([
       {
         publicRef: GOODS_A,
+        unitAmount: "300",
         saleControlState: "ENABLED",
         purchaseLimit: 5,
         salesNotStarted: false,

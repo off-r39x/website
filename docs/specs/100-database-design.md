@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-100
 title: Database Design
-version: 2.11.0
+version: 2.12.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -1735,7 +1735,9 @@ WHERE resolved_at IS NULL;
 
 `SPEC-150` `REL-REC-018` のCase（支払前のOrder終端でcounterが不足した場合）は、対象FKに解放しようとしたOrderの `order_id` を使い、`details` は `{"target_refs": [...]}`（不足したEntry Ticket Offering / GoodsのPublic Reference）だけとする（`REL-REC-019`）。本書はOffering / Goodsを指す列を追加しない。
 
-Trace: `BR-ORD-010`, `PAY-REC-*`, `TQR-REC-*`, `KRK-REC-*`, `REL-AUTH-005`, `REL-AUTH-009`, `REL-REC-016〜019`.
+`SPEC-150` `REL-PAY-015` のCase（Checkout Attemptの照合の判定不能）は、対象FKに照合したAttemptの `checkout_attempt_id` と、そのAttemptのOrderの `order_id` の両方を使い、`details` は `{"condition": ..., "provider_status": ...}` だけとする（`REL-REC-020`。値の一覧は同規則）。本書は列・CHECK・indexを追加しない。
+
+Trace: `BR-ORD-010`, `PAY-REC-*`, `TQR-REC-*`, `KRK-REC-*`, `REL-AUTH-005`, `REL-AUTH-009`, `REL-PAY-015`, `REL-REC-016〜020`.
 
 ## 43.1 `app.idempotency_records`
 
@@ -2459,6 +2461,7 @@ Retry count、backoff、reconciliation、Review Case解消Runbookを定義する
 | UCR-030-003 | INCORPORATED | §40、§47、§48（支払前のOrder終端でGoods Order Itemを `PENDING_PAYMENT -> CANCELED`）。要求と理由は `SPEC-030` §28 |
 | UCR-150-006 | INCORPORATED | §19、§40、§43、§48（解放の前のcounterの確認と、Caseの対象・`details`。列・CHECK・indexは変えない）。要求と理由は `SPEC-150` §67 |
 | UCR-150-007 | INCORPORATED | §20（`provider_request_started_at` を記録する時点と、`NULL` の意味。列・CHECKは変えない）、§48（Attemptの作成・回復のlockの順。Pull Request #137 のレビュー）。要求と理由は `SPEC-150` §67 |
+| UCR-150-008 | INCORPORATED | §43（Checkout Attemptの照合のCaseの対象FKと `details`。列・CHECK・indexは変えない）。要求と理由は `SPEC-150` §67 |
 | UCR-070-001 | INCORPORATED | §32（Karaokeの `expires_at <= slot.usage_end - 10分`、`expires_at <= hold_expires_at`、Stripeの `created` とDBの時計のずれの検証 `created >= 現在時刻 - 5分`。列・CHECK・generated columnの式は変えない）。要求と理由は `SPEC-070` §55 |
 | UCR-110-020 | INCORPORATED | §43.1 `DB-IDM-002`、§48（`API-ORD-002` でProvider操作の前に記録を確定するtransactionの位置。列・CHECK・indexは変えない）。要求と理由は `SPEC-110` §66 |
 | UCR-030-005 | INCORPORATED | §15.1〜§15.3・§17 の名称のCHECK（`DB-SAL-003`。`ck_entry_ticket_offerings_name`、`ck_karaoke_sales_configurations_name`、`ck_goods_name`、`ck_order_items_item_name_snapshot`）、§13.5 `DB-SEED-003` の販売設定の名称の検証（trim後の値の保存）。要求と理由は `SPEC-030` §28 |

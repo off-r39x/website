@@ -12,6 +12,17 @@ import {
   RUNTIME_ROLE_SERVICES,
   TABLE_PRIVILEGES,
 } from "./purchase-runtime-grants.ts";
+import {
+  expectedReconColumnAclEntries,
+  expectReconciliationPoolBehavior,
+  RECONCILIATION_ROLE,
+  reconAnyColumnPrivilege,
+  reconColumnPrivilege,
+} from "./reconciliation-runtime-grants.ts";
+
+// The `reconciliation` flag of the functions below is for the tests that run on the whole migration set: once 0018
+// (PR-L1-3d-0) is in the set, app_reconciliation_runtime holds the privileges of reconciliation-runtime-grants.ts on these
+// two tables. The tests that stop at an earlier migration (TC-SEC-DB-001-013) keep the default: the role holds nothing.
 
 export const CHECKOUT_ATTEMPTS = "checkout_attempts";
 export const PAYMENT_BINDINGS = "payment_bindings";
@@ -99,7 +110,10 @@ export function expectedCheckoutColumnPrivilege(
   table: string,
   column: string,
   privilege: string,
+  reconciliation = false,
 ): boolean {
+  if (reconciliation && role === RECONCILIATION_ROLE)
+    return reconColumnPrivilege(table, column, privilege);
   if (role !== PURCHASE_API_ROLE) return false;
   if (privilege === "SELECT") return inMap(CHECKOUT_API_SELECT_COLUMNS, table, column);
   if (privilege === "INSERT") return inMap(CHECKOUT_API_INSERT_COLUMNS, table, column);
@@ -111,7 +125,10 @@ export function expectedCheckoutAnyColumnPrivilege(
   role: string,
   table: string,
   privilege: string,
+  reconciliation = false,
 ): boolean {
+  if (reconciliation && role === RECONCILIATION_ROLE)
+    return reconAnyColumnPrivilege(table, privilege);
   if (role !== PURCHASE_API_ROLE) return false;
   if (privilege === "SELECT") return table in CHECKOUT_API_SELECT_COLUMNS;
   if (privilege === "INSERT") return table in CHECKOUT_API_INSERT_COLUMNS;
@@ -120,8 +137,8 @@ export function expectedCheckoutAnyColumnPrivilege(
 }
 
 /** The column ACL (`table.column:grantee:PRIVILEGE:grantable`) the plan expects on the Checkout tables, sorted. */
-export function expectedCheckoutColumnAcl(): string[] {
-  const entries: string[] = [];
+export function expectedCheckoutColumnAcl(reconciliation = false): string[] {
+  const entries: string[] = reconciliation ? expectedReconColumnAclEntries(CHECKOUT_TABLES) : [];
   for (const table of CHECKOUT_TABLES)
     for (const [privilege, map] of [
       ["SELECT", CHECKOUT_API_SELECT_COLUMNS],
@@ -172,7 +189,10 @@ export async function liveColumns(client: Queryable, table: string): Promise<Liv
  * Every difference between the live privileges and the plan on the two Checkout tables, as readable strings (empty =
  * identical): table, any-column and per-column privileges of the four runtime roles and PUBLIC.
  */
-export async function checkoutPrivilegeMismatches(client: Queryable): Promise<string[]> {
+export async function checkoutPrivilegeMismatches(
+  client: Queryable,
+  reconciliation = false,
+): Promise<string[]> {
   const roles = [...ALL_RUNTIME_ROLES, "public"];
   const columnTables: string[] = [];
   const columnNames: string[] = [];
@@ -224,9 +244,12 @@ export async function checkoutPrivilegeMismatches(client: Queryable): Promise<st
     if (kind === "table") {
       if (allowed !== false) mismatches.push(`${role} ${privilege} on ${tbl} (table): ${allowed}`);
     } else if (kind === "any") {
-      if (allowed !== expectedCheckoutAnyColumnPrivilege(role, tbl, privilege))
+      if (allowed !== expectedCheckoutAnyColumnPrivilege(role, tbl, privilege, reconciliation))
         mismatches.push(`${role} any-column ${privilege} on ${tbl}: ${allowed}`);
-    } else if (allowed !== expectedCheckoutColumnPrivilege(role, tbl, col as string, privilege))
+    } else if (
+      allowed !==
+      expectedCheckoutColumnPrivilege(role, tbl, col as string, privilege, reconciliation)
+    )
       mismatches.push(`${role} ${privilege} on ${tbl}.${col}: ${allowed}`);
   }
   return mismatches;
@@ -245,10 +268,15 @@ type PoolLike = { query(text: string): Promise<unknown> };
 export async function expectCheckoutRuntimePoolBehavior(
   poolOf: (role: string) => PoolLike,
   admin: Queryable,
+  reconciliation = false,
 ): Promise<void> {
   for (const [role] of RUNTIME_ROLE_SERVICES) {
     const pool = poolOf(role);
     for (const table of CHECKOUT_TABLES) {
+      if (reconciliation && role === RECONCILIATION_ROLE) {
+        await expectReconciliationPoolBehavior(pool, admin, table);
+        continue;
+      }
       const live = await liveColumns(admin, table);
       const refuse = (statement: string) =>
         expect(pool.query(statement), `${role}: ${statement}`).rejects.toMatchObject({

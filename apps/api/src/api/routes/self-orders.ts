@@ -53,6 +53,7 @@ import {
   listOwnOrders,
   type OwnerOrderReadStore,
   type PurchaseEligibilityStore,
+  passesPurchaseStartPrecheck,
   readOwnOrderStatus,
   startCartPurchase,
   startEntryPurchase,
@@ -192,10 +193,17 @@ export function createEntryPurchaseRoutes(dependencies: SelfOrdersRouteDependenc
     return requirePurchaseStartRateLimit(rateLimit.limiter, {
       eligibility: async (c) => {
         const request = parse(c);
+        const requested = [
+          {
+            kind: "ENTRY" as const,
+            targetRef: request.offering_ref,
+            requestedQuantity: request.quantity,
+          },
+        ];
         const result = await evaluateOwnPurchaseEligibility(
           eligibility,
           c.get("principal").subject,
-          [{ kind: "ENTRY", targetRef: request.offering_ref, requestedQuantity: request.quantity }],
+          requested,
           mounted,
         );
         // A result that could not be determined is never "not purchasable" (REL-DB-009).
@@ -208,7 +216,8 @@ export function createEntryPurchaseRoutes(dependencies: SelfOrdersRouteDependenc
           throw new ApiFailure("INTERNAL_ERROR", {
             cause: new AuthFailure("consistency", "business_profile"),
           });
-        return result.items.every((item) => item.purchasable);
+        // SEC-ABU-029: all purchasable and the total within BR-SAL-011; a larger total skips Stage 3.
+        return passesPurchaseStartPrecheck(result.items, requested);
       },
       referencesOf: (c) => ({ offering_ref: parse(c).offering_ref }),
     });
@@ -301,14 +310,15 @@ export function createCartPurchaseRoutes(dependencies: SelfOrdersRouteDependenci
     const { eligibility } = purchaseStart;
     return requirePurchaseStartRateLimit(rateLimit.limiter, {
       eligibility: async (c) => {
+        const requested = parse(c).items.map((item) => ({
+          kind: item.kind,
+          targetRef: item.kind === "ENTRY" ? item.offering_ref : item.goods_ref,
+          requestedQuantity: item.quantity,
+        }));
         const result = await evaluateOwnPurchaseEligibility(
           eligibility,
           c.get("principal").subject,
-          parse(c).items.map((item) => ({
-            kind: item.kind,
-            targetRef: item.kind === "ENTRY" ? item.offering_ref : item.goods_ref,
-            requestedQuantity: item.quantity,
-          })),
+          requested,
           mounted,
         );
         // A result that could not be determined is never "not purchasable" (REL-DB-009).
@@ -319,7 +329,8 @@ export function createCartPurchaseRoutes(dependencies: SelfOrdersRouteDependenci
           throw new ApiFailure("INTERNAL_ERROR", {
             cause: new AuthFailure("consistency", "business_profile"),
           });
-        return result.items.every((item) => item.purchasable);
+        // SEC-ABU-029: all purchasable and the total within BR-SAL-011; a larger total skips Stage 3.
+        return passesPurchaseStartPrecheck(result.items, requested);
       },
       // The references are already distinct and lower-cased by the request schema; a kind with none is left out.
       referencesOf: (c) => {
