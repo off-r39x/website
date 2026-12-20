@@ -90,7 +90,7 @@ related_specs:
 | `SPEC-110` | API error contract、idempotency、Webhook / Admin operation boundary |
 | `SPEC-120` | Notification / Email Job / Attempt、ZeptoMail 10秒deadline、120秒claim、Unknown Resultの22時間照合期限、再送禁止 |
 | `SPEC-130` | Recovery UI、Consistency Review UI、Admin/Staff Handoff semantics、recovery command wiring |
-| `SPEC-140` | Security Fail Closed、300秒Webhook replay tolerance、QR key protection、rate limit |
+| `SPEC-140` | Security Fail Closed、Webhook replay tolerance（Stripe 300秒、ZeptoMail 過去24時間・未来300秒）、QR key protection、rate limit |
 
 `SPEC-040` / `SPEC-050` は既存User Flow /一般画面のUX traceに使用する関連仕様であり、本書はそのPage / Routeを再定義しない。
 
@@ -236,7 +236,7 @@ SECURITY_FAILURE
 | Admin manual recovery HTTP request | 15秒 | final result未確定ならpending / unknownを返し同期waitし続けない |
 | Rate limit store operation（1 requestの評価1回） | 250ms | 失敗として扱い `503 TEMPORARY_UNAVAILABLE`。Fail Closed。再試行しない（`REL-SEC-003`） |
 
-**REL-TMO-001:** Stripe Checkout Session lifetime / Payment Deadline 30分、Karaoke Hold 45分、Safety Buffer 5分、Email Unknown Resultの22時間照合期限、Webhook replay tolerance 300秒は上流値をそのまま使用する。
+**REL-TMO-001:** Stripe Checkout Session lifetime / Payment Deadline 30分、Karaoke Hold 45分、Safety Buffer 5分、Email Unknown Resultの22時間照合期限、Webhook replay tolerance（Stripe 300秒、ZeptoMail 過去24時間・未来300秒。`SPEC-140` `SEC-PAY-006`・`SEC-EML-013`）は上流値をそのまま使用する。
 
 **REL-TMO-002:** DB transactionをStripe / ZeptoMail / Neon Auth remote call中にopenしたままにしない。
 
@@ -1330,6 +1330,7 @@ SPEC-160は少なくとも次のReliability semanticを観測可能にする。
 - **Status:** `INCORPORATED`（`SPEC-150 v3.0.0`）
 - 対象: `SPEC-150`（§2、§3、§4、§5、§7、§9、§11、§26、§28、Part XIIの見出し、§37、§39、§42、§53、§58.1、§59、§63、§65、§66のAcceptance 26〜28・32、§68）
 - 内容: Email ProviderをResendからZeptoMailに変えた。ZeptoMailにはIdempotency Keyが無いため、Email Unknown Resultの「same-key probe」（同じkeyでの再要求）を、同じAttemptのProvider Correlation Keyによる照合（受信済みWebhookの適用確認と、使える場合のProvider Result Lookup）に置き換え、再送しない。時間割（最初4時間に8 probe、その後1時間ごとに18 probe、初回から22時間）は維持し、22時間で`BLOCKED` + `EMAIL_PROVIDER_RESULT_UNRESOLVED`とする。23時間safe cutoffは削除した。Webhookのdedupe keyを`webhook_request_id`にした。MAJORとした（既存の`REL-RTY-004`・`REL-EML-008〜010`の意味が変わり、既存実装の再解釈を要するため。`SPEC-000` §7.1）。
+- **追記（G-d9。利用者の決定、2026-12-21）:** §3の表と §9 `REL-TMO-001` のWebhook replay toleranceを、Stripe 300秒、ZeptoMail 過去24時間・未来300秒に分けた（`SPEC-140` `SEC-EML-013`。ZeptoMailの再配信は最初の配信の `ts` のまま届くため）。
 - **残作業:** Provider Result Lookupの可否と、ZeptoMailのrate limit応答の形は `SPEC-120` §56 の `OPEN-MAIL-3`・`OPEN-MAIL-6` で確定する。実装はL3-1a・L3-1b・L3-2で行う。
 
 ---
