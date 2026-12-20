@@ -20,6 +20,7 @@ import {
   WEBHOOK_API_INSERT_COLUMNS,
   WEBHOOK_API_SELECT_COLUMNS,
   WEBHOOK_API_UPDATE_COLUMNS,
+  WEBHOOK_GRANTS_0016,
   WEBHOOK_RECEIPTS,
   WEBHOOK_UNGRANTED_INSERT_SAMPLE,
   WEBHOOK_UNGRANTED_SELECT_SAMPLE,
@@ -240,9 +241,11 @@ describe("TC-SEC-DB-001-014 migration 0016 grants app_api_runtime exactly the we
     expect(WEBHOOK_API_SELECT_COLUMNS).toHaveLength(2);
     expect(WEBHOOK_API_INSERT_COLUMNS).toHaveLength(8);
     expect(WEBHOOK_API_UPDATE_COLUMNS).toHaveLength(0);
-    expect(await webhookPrivilegeMismatches(admin)).toEqual([]);
-    expect(await columnAclEntries(admin, [WEBHOOK_RECEIPTS])).toEqual(expectedWebhookColumnAcl());
-    expect(expectedWebhookColumnAcl()).toHaveLength(2 + 8);
+    expect(await webhookPrivilegeMismatches(admin, WEBHOOK_GRANTS_0016)).toEqual([]);
+    expect(await columnAclEntries(admin, [WEBHOOK_RECEIPTS])).toEqual(
+      expectedWebhookColumnAcl(WEBHOOK_GRANTS_0016),
+    );
+    expect(expectedWebhookColumnAcl(WEBHOOK_GRANTS_0016)).toHaveLength(2 + 8);
     const acl = await tableAcl(admin, WEBHOOK_RECEIPTS);
     expect(acl.ownerPresent, "owner").toBe(true);
     expect(acl.others).toEqual([]);
@@ -268,7 +271,7 @@ describe("TC-SEC-DB-001-014 migration 0016 grants app_api_runtime exactly the we
     expect(outsideAfter).toEqual(outsideBefore);
     expect(aclBefore).toEqual([]);
     const aclAfter = await columnAclEntries(admin, [WEBHOOK_RECEIPTS]);
-    expect(aclAfter).toEqual(expectedWebhookColumnAcl());
+    expect(aclAfter).toEqual(expectedWebhookColumnAcl(WEBHOOK_GRANTS_0016));
     expect(aclAfter).toHaveLength(10);
     const catalog = (await admin.query(catalogQuery)).rows[0].catalog;
     const catalog0010 = JSON.parse(await readFile(CATALOG_0010, "utf8"));
@@ -315,7 +318,7 @@ describe("TC-SEC-DB-001-014 migration 0016 grants app_api_runtime exactly the we
     expectGrantFile();
     const pool = poolOf(API);
     const before = await countRows(WEBHOOK_RECEIPTS);
-    await expectWebhookRuntimePoolBehavior((role) => poolOf(role), admin);
+    await expectWebhookRuntimePoolBehavior((role) => poolOf(role), admin, WEBHOOK_GRANTS_0016);
     for (const column of WEBHOOK_UNGRANTED_SELECT_SAMPLE)
       await refused(pool, `SELECT ${column} FROM app.${WEBHOOK_RECEIPTS}`);
     for (const column of WEBHOOK_UNGRANTED_INSERT_SAMPLE)

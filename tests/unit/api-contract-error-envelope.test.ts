@@ -23,6 +23,10 @@ const TARGET_A_UPPER = "00000000-0000-4000-8000-00000000000A";
 const SPEC_RETRYABLE: [ErrorCode, boolean | "conditional"][] = [
   ["MALFORMED_REQUEST", false],
   ["VALIDATION_FAILED", false],
+  // PR-L1-4a: the section 21 row added by PR #158 (UCR proposal W-2). SPEC-110 section 32 steps 4-5 and SEC-PAY-007 fix
+  // `400 WEBHOOK_SIGNATURE_INVALID` for a Provider Webhook whose signature is missing, wrong or outside the tolerance,
+  // or that is refused after a verified signature; retryable is false (section 21, REL-WHK-001).
+  ["WEBHOOK_SIGNATURE_INVALID", false],
   ["AUTHENTICATION_REQUIRED", "conditional"],
   ["EMAIL_VERIFICATION_REQUIRED", false],
   ["AUTHORIZATION_DENIED", false],
@@ -266,8 +270,8 @@ describe("TC-DEV-API-003-002 errorSchema variants, retryable and details allowli
 
   describe("details of every other code is null only", () => {
     const others = SPEC_RETRYABLE.filter(([code]) => code !== "STATE_CONFLICT");
-    it("covers the 25 other codes", () => {
-      expect(others).toHaveLength(25);
+    it("covers the 26 other codes (the 25 of section 21 and WEBHOOK_SIGNATURE_INVALID of PR-L1-4a)", () => {
+      expect(others).toHaveLength(26);
     });
     it.each(others)("%s rejects item_failures and a field detail", (code, retryable) => {
       const retry = retryable === true;

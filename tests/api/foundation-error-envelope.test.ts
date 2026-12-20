@@ -240,8 +240,11 @@ describe("TC-SEC-ERR-001-001 every ApiFailure code produces the section 21 envel
     (code) => code !== "METHOD_NOT_ALLOWED",
   );
 
-  it("covers 25 codes through a thrown ApiFailure", () => {
-    expect(codes).toHaveLength(25);
+  // The 26 codes of the section 21 table other than METHOD_NOT_ALLOWED; WEBHOOK_SIGNATURE_INVALID (section 32 steps
+  // 4-5, SEC-PAY-007) is one of them since PR #158 added its row.
+  it("covers 26 codes through a thrown ApiFailure", () => {
+    expect(codes).toHaveLength(26);
+    expect(codes).toContain("WEBHOOK_SIGNATURE_INVALID");
   });
 
   it.each(codes)("%s", async (code) => {

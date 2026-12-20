@@ -1176,11 +1176,11 @@ describe("TC-SEC-DB-001-005 app_api_runtime has the 0011 grants plus the 0013 co
 
   it("TC-SEC-DB-001-005 has_table_privilege, has_any_column_privilege and has_column_privilege of the four runtime roles and PUBLIC equal the plan on every table and column (no difference)", async () => {
     expect(names.length).toBeGreaterThan(0);
-    expect(await orderPrivilegeMismatches(admin, tables)).toEqual([]);
+    expect(await orderPrivilegeMismatches(admin, tables, true)).toEqual([]);
   });
 
   it("TC-SEC-DB-001-005 the column ACLs hold only the app_api_runtime INSERT, 0013/0014 UPDATE and 0013 SELECT columns of the plan, the table ACLs name app_migrator and the plan's SELECT grant only, and no role may use the two identity sequences", async () => {
-    expect(await columnAclEntries(admin, names)).toEqual(expectedOrderColumnAcl(names));
+    expect(await columnAclEntries(admin, names)).toEqual(expectedOrderColumnAcl(names, true));
     for (const table of names) {
       const acl = await tableAcl(admin, table);
       expect(acl.ownerPresent, `${table}: owner ACL`).toBe(true);
@@ -1204,6 +1204,7 @@ describe("TC-SEC-DB-001-005 app_api_runtime has the 0011 grants plus the 0013 co
       (role) => poolOf(role as RuntimeRole),
       GOLDEN_TABLES.map((g) => ({ table: g.table, updateColumn: g.columns[1]?.[0] as string })),
       await liveUngrantedSelectColumns(admin),
+      true,
     );
     // Positive control: the granted columns alone pass the privilege check and stop at the first NOT NULL (23502).
     for (const table of names.filter((name) => name in PURCHASE_API_INSERT_COLUMNS))
