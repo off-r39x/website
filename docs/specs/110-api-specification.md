@@ -2207,8 +2207,8 @@ SPEC-150 Manual Recovery Runbookとの対応:
 - **Path:** `/api/v1/admin/recovery/notifications/{notification_ref}/reconcile`
 - **Auth:** active `ADMINISTRATOR`; **Capability:** `recovery.exception.execute`
 - **Body:** `{}`
-- **Precondition:** Delivery Job `UNKNOWN_RESULT`、same AttemptのProvider Correlation Key / `business_cause_key`、verified webhook receiptまたはZeptoMailのProvider Result Lookup（`SPEC-120` §28.3。`OPEN-MAIL-6` で確定するまでは使わない）で結果を相関できる。
-- **Provider lookup:** ZeptoMailのProvider Result Lookupまたはverified webhook receiptの解決はDB transaction外で行う。provider network call中にDB transactionをopenしない。Send Mail APIは呼ばない（`SPEC-120` `EML-IDM-002`）。Provider Result Lookupで見つからないことはdefinitive non-acceptanceではない。
+- **Precondition:** Delivery Job `UNKNOWN_RESULT`、same AttemptのProvider Correlation Key / `business_cause_key`、verified webhook receiptで結果を相関できる。ZeptoMailのProvider Result Lookup（Email Logs API）は使わない（`SPEC-120` §28.3、G-d10。利用者の決定、2026-12-21）。
+- **Provider lookup:** ZeptoMailを照会せず、受信済みのverified webhook receiptだけで判定する（`SPEC-120` §28.3）。Send Mail APIは呼ばない（`SPEC-120` `EML-IDM-002`）。一致するreceiptがないことはdefinitive non-acceptanceではない。
 - **Locks / revalidation:** lookup後に`SPEC-120 §30.1`のcanonical local lock order `email_delivery_jobs -> notification_requests -> email_delivery_attempts`でcurrent stateを再取得・再検証してからconditional persistenceする。Case / browser snapshotをpreconditionにしない。
 - **Allowed:** same provider resultをlocal persistenceへ反映し、`SENT` / `CLOSED`へ、またはdefinitive non-acceptanceが安全に確認され上流が許す場合だけretryable pathへ戻す。
 - **Forbidden:** 新Provider Correlation Key、Send Mail APIの呼出し、recipient変更、blind resend、`SENT` overwrite、元Business Transaction再実行。
@@ -2922,7 +2922,7 @@ retry count / backoff / queue / operator RunbookはSPEC-150。本書§48.5はSPE
 ### UCR-120-001 — INCORPORATED（SPEC-120起票）
 
 - **Status:** `INCORPORATED`（`SPEC-120 v3.0.0`、本書 v2.21.0）。現在の契約は本文を正とし、本記録は経緯である。
-- **内容:** Email ProviderをResendからZoho ZeptoMailに変えた（`SPEC-120` §61 `UCR-120-001`。プロジェクト所有者の決定、2026-11-17）。`API-ADM-REC-006` の照合を、同じkeyでのResendへの照会から、同じAttemptのProvider Correlation KeyによるZeptoMailのProvider Result Lookup（`SPEC-120` §28.3。`OPEN-MAIL-6` で確定するまでは使わない）とverified webhook receiptに置き換え、Send Mail APIを呼ばないことを明記した。route・request・response・Capability・Operation IDは変えない。Rate Limitのclass ID `resend_webhook`（§56.1）は変えない（歴史的な識別子。M-5）。版はMINORとした（`SPEC-000` §7.2。利用者の決定、2026-12-09）。
+- **内容:** Email ProviderをResendからZoho ZeptoMailに変えた（`SPEC-120` §61 `UCR-120-001`。プロジェクト所有者の決定、2026-11-17）。`API-ADM-REC-006` の照合を、同じkeyでのResendへの照会から、同じAttemptのProvider Correlation Keyによるverified webhook receiptの照合に置き換え、Send Mail APIを呼ばないことを明記した。ZeptoMailのProvider Result Lookup（Email Logs API）は、S-7の結果から使わないことにした（`SPEC-120` §28.3、G-d10。利用者の決定、2026-12-21）。route・request・response・Capability・Operation IDは変えない。Rate Limitのclass ID `resend_webhook`（§56.1）は変えない（歴史的な識別子。M-5）。版はMINORとした（`SPEC-000` §7.2。利用者の決定、2026-12-09）。
 
 ### UCR-180-008 — INCORPORATED（SPEC-180起票）
 

@@ -106,7 +106,7 @@ related_specs:
 
 - Canonical Admin API operation（Entry / Karaoke sales management、Admin / Staff Goods Handoff、authoritative read / filter、`API-ADM-REC-003〜007`）は、`SPEC-110` のroute contractを変更せず、既存Hono API serviceのrouteとしてのみ露出する。Browser / React SPAからBusiness Databaseへ直接到達する別経路、専用endpoint、別workerを追加しない。
 - 全canonical Operation IDは `SPEC-110` ownerとし、deployment registry / Application Log / Metric / Dashboard / Audit Eventは `SPEC-160` の `operation_id` / `operation_execution_id` / `request_id` correlation contractへwiringする。Operation IDを推測追加しない。
-- `API-ADM-REC-003〜007` は `SPEC-110 §48.5` のoperation-specific routeとして保護された既存Hono API runtimeで実行し（worker-executed commandではない）、新runtime subsystem / worker / Secret / Key / provider domainを追加せず、APIからworkerへの新しい同期経路も追加しない。Provider credential要件はoperation別である。`API-ADM-REC-003〜005` は既存Stripe provider authority / credentialを既存どおり使用し、`API-ADM-REC-006` だけがZeptoMailのProvider Result Lookup credential（Email Provider変更（`UCR-120-001`）の一部として `SPEC-120` `OPEN-MAIL-6` で定義した場合だけ。§31）を使用し、`API-ADM-REC-007` はprovider credentialを要求しない。既存Secret storeだけを使用し、必要なprovider / secret readinessが不足する場合は該当commandをdeploy gateでblockedとする。
+- `API-ADM-REC-003〜007` は `SPEC-110 §48.5` のoperation-specific routeとして保護された既存Hono API runtimeで実行し（worker-executed commandではない）、新runtime subsystem / worker / Secret / Key / provider domainを追加せず、APIからworkerへの新しい同期経路も追加しない。Provider credential要件はoperation別である。`API-ADM-REC-003〜005` は既存Stripe provider authority / credentialを既存どおり使用し、`API-ADM-REC-006`（受信済みのverified webhook receiptだけで判定する。`SPEC-120` §28.3、G-d10。利用者の決定、2026-12-21）と `API-ADM-REC-007` はprovider credentialを要求しない。既存Secret storeだけを使用し、必要なprovider / secret readinessが不足する場合は該当commandをdeploy gateでblockedとする。
 - 詳細なwiring / smoke適用は §56.1 と §75 に定義する。
 
 ---
@@ -719,7 +719,6 @@ Canonical placement:
 | Stripe webhook signing secret | No | Yes | No | No | No | No | No | No |
 | ZeptoMail Send Mail token | No | No | Yes | No | No | No | No | No |
 | ZeptoMail Webhook Authentication Key（current / previous） | No | Yes | No | No | No | No | No | No |
-| ZeptoMail Provider Result Lookup credential（`SPEC-120` `OPEN-MAIL-6` で定義した場合だけ） | No | Yes (`API-ADM-REC-006` lookup only) | Yes | No | No | No | No | No |
 | QR HMAC keyring | No | Yes | No | Yes | No | No | No | emergency inspect prohibited |
 | QR AEAD keyring | No | Yes | No | Yes | No | No | No | emergency inspect prohibited |
 | `OBS_CORRELATION_HMAC_KEY` | No | Yes | Yes | Yes | No | No | No | No |
@@ -886,8 +885,8 @@ Production Business Email sender domainとnonproduction sender identityを混用
 
 - `ZEPTOMAIL_SEND_MAIL_TOKEN` はEmail Workerの送信だけに使用し、secret managerからEmail Workerのruntimeだけへ渡す。
 - `ZEPTOMAIL_WEBHOOK_AUTH_KEY`（入れ替え中の `ZEPTOMAIL_WEBHOOK_AUTH_KEY_PREVIOUS` を含む。§29）と `EXPECTED_ZEPTOMAIL_MAILAGENT_KEY` はAPI serviceだけへ渡す。
-- `ZEPTOMAIL_API_BASE_URL` はEmail Workerへ渡す。Provider Result Lookupを定義した場合はAPI serviceにも渡す。
-- Provider Result Lookup（`SPEC-120` §28.3、`API-ADM-REC-006`）のcredentialは、`SPEC-120` `OPEN-MAIL-6` で確定するまで定義・配置しない。定義する場合も、Email WorkerとAPI runtimeだけへ渡し、DB transaction外で使い、response / log / trace / fixture / artifactへ出さず、新worker / API→worker同期経路 / 新provider domainを追加しない。
+- `ZEPTOMAIL_API_BASE_URL` はEmail Workerへ渡す。
+- ZeptoMailのProvider Result Lookup（Email Logs API）は使わないため、そのcredential（OAuth）を定義・配置しない（`SPEC-120` §28.3、G-d10。利用者の決定、2026-12-21）。
 
 ZeptoMail webhook target:
 
@@ -1385,10 +1384,10 @@ Canonical化済みAdmin API operation（Entry / Karaoke sales management、Admin
 - **Operation-ID registry / log / metric:** deployment registryは `SPEC-110` のOperation ID manifestをsourceとする。Application Log / Metric / Dashboard / Audit Eventは `SPEC-160` の `operation_id` / `operation_execution_id` / `request_id` correlation contractへwiringし、SPEC-180独自のOperation IDを追加しない。
 - **Recovery runtime:** `API-ADM-REC-003〜007` は保護された既存Hono API runtimeのoperation-specific routeとして実行する（Reconciliation Workerや新規workerが実行するcommandではない）。Provider credential要件はoperation別である。
   - `API-ADM-REC-003〜005`: 既存Stripe provider authority / credentialを既存どおりread-only照合に使用する。
-  - `API-ADM-REC-006`: API runtimeがZeptoMailのProvider Result Lookup（`SPEC-120` §28.3）をDB transaction外で実行する。そのcredentialは `SPEC-120` `OPEN-MAIL-6` で確定してから定義し、secret managerからAPI runtimeへ渡す。確定するまで、`API-ADM-REC-006` はProviderを照会せず、受信済みの署名検証済みWebhook receiptだけで判定する。Send Mail tokenはAPI runtimeへ渡さない。
+  - `API-ADM-REC-006`: Providerを照会せず、受信済みの署名検証済みWebhook receiptだけで判定する（`SPEC-120` §28.3、G-d10。利用者の決定、2026-12-21）。ZeptoMailのcredentialを要求しない。Send Mail tokenはAPI runtimeへ渡さない。
   - `API-ADM-REC-007`: provider credentialを要求しない（DB current authorityのpost-verificationのみ）。
   credentialはresponse / log / trace / fixture / artifactへ出さず、APIからworkerへの新同期経路 / 新worker / 新provider domain / 新Secretを追加しない。既存Secret storeだけを使用し、必要なprovider / secret readinessが不足する場合は該当commandをdeploy gateでblockedとする。
-- **Smoke boundary:** privileged operationのsmokeはbusiness mutation / Provider writeを成立させず、authentication / authorization denial、Zod allowlist reject、route存在、readinessを確認する範囲に限定する。`API-ADM-REC-006` のsmokeはreal ZeptoMail lookup / ZeptoMail credentialを必要としない。Production Secret、PII、raw QR、raw provider body、Production Provider objectをsmoke fixture / artifactへ使用しない（`INF-PRV-002` / `INF-PRV-003`）。
+- **Smoke boundary:** privileged operationのsmokeはbusiness mutation / Provider writeを成立させず、authentication / authorization denial、Zod allowlist reject、route存在、readinessを確認する範囲に限定する。`API-ADM-REC-006` のsmokeはZeptoMail credentialを必要としない。Production Secret、PII、raw QR、raw provider body、Production Provider objectをsmoke fixture / artifactへ使用しない（`INF-PRV-002` / `INF-PRV-003`）。
 
 **INF-OBS-008:** Canonical Admin API operationのdeployment registry / log / metric / Auditは `SPEC-110` Operation IDをexactに使用し、method / pathからOperation IDを推測生成しない。
 
@@ -2105,8 +2104,9 @@ SPEC-180は次をすべて満たしたとき受入可能とする。
 - **Status:** `INCORPORATED`（`SPEC-120 v3.0.0`、`SPEC-180 v2.11.0`）。現在の契約は本文を正とし、本記録は経緯である。
 - **内容:** Email ProviderをResendからZoho ZeptoMailに変えた（プロジェクト所有者の決定、2026-11-17）。設定を `ZEPTOMAIL_SEND_MAIL_TOKEN`、`ZEPTOMAIL_API_BASE_URL`、`ZEPTOMAIL_WEBHOOK_AUTH_KEY`、`ZEPTOMAIL_WEBHOOK_AUTH_KEY_PREVIOUS`、`EXPECTED_ZEPTOMAIL_MAILAGENT_KEY` にし、Webhookのpathを `/api/v1/webhooks/zeptomail` にした（利用者の決定、2026-12-09）。Send Mail tokenはEmail Workerだけに置き、Reconciliation WorkerとAPIには渡さない（Unknown Resultでは再送しないため。`SPEC-120` `EML-IDM-002`）。EnvironmentとBusiness Notification・Neon Auth SMTPの用途ごとにAgentを分ける。Authentication Keyの入れ替えは受信側でcurrent / previousを最大24時間併用する（M-6 ②）。版はMINORとした（`SPEC-000` §7.2。利用者の決定、2026-12-09）。
 - **本書側反映:** §2、§3、§3.1、§5〜§9（§8.1の表を含む）、§13、§18.1、§26（Secret配置表）、§29、§31、§35、§39、§40、§49.2、§56.1、§58、§64.2、§66.2、§67、§75、§77、§79、§80 項目1・18・35・61、§82。
+- **追記（G-d10。利用者の決定、2026-12-21）:** ZeptoMailのProvider Result Lookup（Email Logs API）は使わないため、そのcredentialを定義せず、§3.1・§26・§31・§56.1からLookupとそのcredentialの記述を除いた。`API-ADM-REC-006` は受信済みの署名検証済みWebhook receiptだけで判定し、provider credentialを要求しない（`SPEC-120` §28.3、`OPEN-MAIL-6`）。
 - **追記（G-d9。利用者の決定、2026-12-21）:** §29に、ZeptoMailのoldの鍵はAgentの鍵を変えてから24時間が経つまで削除しないことを加えた（再配信が最初の署名のまま届くため。`SPEC-140` `SEC-EML-013`）。
-- **残作業:** Agentの構成（`SPEC-120` `OPEN-MAIL-8`。2026-12-09時点で未作成）、Neon Auth SMTPの `staging` での確認（`OPEN-MAIL-9`。`development` は確認済み）、Provider Result Lookupのcredential（`OPEN-MAIL-6`）、送信ドメインを `production` と `staging` で兼ねるか（`OPEN-MAIL-10`）は、spikeと運営の作業で確定する。実装（`packages/config` の設定名ほか）はL3-1aで行う。
+- **残作業:** Agentの構成（`SPEC-120` `OPEN-MAIL-8`。2026-12-09時点で未作成）、Neon Auth SMTPの `staging` での確認（`OPEN-MAIL-9`。`development` は確認済み）、送信ドメインを `production` と `staging` で兼ねるか（`OPEN-MAIL-10`）は、spikeと運営の作業で確定する。実装（`packages/config` の設定名ほか）はL3-1aで行う。
 
 ### UCR-030-002（SPEC-030起票）
 

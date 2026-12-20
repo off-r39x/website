@@ -348,7 +348,7 @@ Application Log / Audit Eventのrestricted datasetでは、既に上流DBへ永�
 - Payment Method secret、card number、CVC
 - provider response body全文
 - raw webhook body
-- ZeptoMail Send Mail token / Webhook Authentication Key / Provider Result Lookup credential
+- ZeptoMail Send Mail token / Webhook Authentication Key
 
 **OBS-COR-007:** Provider Referenceはlog / auditのdrill-down用であり、Metric label、alert grouping key、Client-facing error detailへ使用しない。
 
@@ -1166,7 +1166,7 @@ Required observations:
 - `mailagent_key` mismatch（`SPEC-120` `EML-WHK-002`）
 - unmatched webhook
 - Unknown Result age
-- Unknown Result reconciliation probe（webhook / Provider Result Lookup。再送しない）
+- Unknown Result reconciliation probe（webhook。再送しない）
 - 22-hour reconciliation limit approach / exceedance without redefining it（`SPEC-120` §25.1）; `email.unknown.review_warning` uses bounded `review_state=APPROACHING|EXCEEDED`
 - Notification `SENT` / `FAILED_RETRYABLE` / `CANCELED`
 - manual retry / manual reconciliation
@@ -1857,7 +1857,6 @@ Stripe secret key
 Stripe webhook signing secret
 ZeptoMail Send Mail token / SMTP password
 ZeptoMail Webhook Authentication Key
-ZeptoMail Provider Result Lookup credential
 HMAC key
 AES/AEAD key
 raw QR token

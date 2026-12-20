@@ -784,7 +784,6 @@ RLSを追加のdefense-in-depthとして将来採用してよいが、Hono API a
 | Stripe webhook signing secret | S1 Critical | Hono Stripe webhook verifier only |
 | ZeptoMail Send Mail token | S1 Critical | Email worker only。Client / log / responseへ出さず、他API用途に使用しない |
 | ZeptoMail Webhook Authentication Key（current / previous） | S1 Critical | Hono ZeptoMail webhook verifier only |
-| ZeptoMail Provider Result Lookup credential | S1 Critical | `SPEC-120` `OPEN-MAIL-6` で確定するまで定義しない。確定した場合、readerはEmail worker、および `API-ADM-REC-006` のserver-to-server lookupを実行するprotected Hono API runtimeだけとする |
 | QR lookup HMAC key | S1 Critical | Hono QR component only |
 | QR AEAD encryption key | S1 Critical | Hono QR display / rotation component only |
 | Application signing/encryption key | S1 Critical | その用途のserver component only |
@@ -1079,7 +1078,7 @@ Routine rotation sequenceは次とする。
 
 ## 62. ZeptoMail API / header security
 
-**SEC-EML-005:** `ZEPTOMAIL_SEND_MAIL_TOKEN`, `EMAIL_FROM`, `EMAIL_REPLY_TO`はserver configurationからのみ取得し、Client inputを使用しない。`ZEPTOMAIL_SEND_MAIL_TOKEN`のauthorized readerはEmail workerだけである。Provider Result Lookupのcredential（`SPEC-120` `OPEN-MAIL-6`）を定義する場合、そのreaderはEmail worker、および `API-ADM-REC-006` のserver-to-server lookupを実行するprotected Hono API runtimeだけとする。これらをClient bundle / log / responseへ返さず、`API-ADM-REC-006` 以外のAPI operationから使用せず、新しいworkerやAPI-to-worker同期経路を追加しない。open / click trackingを有効にしない（`SPEC-120` `EML-RSD-004`）。
+**SEC-EML-005:** `ZEPTOMAIL_SEND_MAIL_TOKEN`, `EMAIL_FROM`, `EMAIL_REPLY_TO`はserver configurationからのみ取得し、Client inputを使用しない。`ZEPTOMAIL_SEND_MAIL_TOKEN`のauthorized readerはEmail workerだけである。ZeptoMailのProvider Result Lookup（Email Logs API）は使わないため、そのcredentialを定義しない（`SPEC-120` §28.3、G-d10。利用者の決定、2026-12-21）。これらをClient bundle / log / responseへ返さず、新しいworkerやAPI-to-worker同期経路を追加しない。open / click trackingを有効にしない（`SPEC-120` `EML-RSD-004`）。
 
 **SEC-EML-006:** recipient address、From、Reply-To、subjectにCR / LFを含む入力をrejectし、header injectionを防止する。
 
@@ -1921,7 +1920,8 @@ QR keyring（`packages/security`）の実装計画で、§55 のAADのbyte列が
 `SPEC-120` が起票したEmail Providerの変更（ResendからZoho ZeptoMailへ。`UCR-120-001`、`SPEC-120` §61）のうち、本書が所有する部分を本改訂（v2.8.0）で反映した。現在の契約は本文を正とする。
 
 - **Status:** `INCORPORATED`（`SPEC-120 v3.0.0`、`SPEC-140 v2.8.0`）
-- **本書側反映:** §1、§2、§3、§4、§5、§7、§7.1、§31、§33、§44、§45、Part XII（見出し、§62 `SEC-EML-005`、§64 `SEC-EML-012〜014`・`SEC-EML-019`、§65 `SEC-EML-016〜017`）、§68の表の説明列、§80、§84、§85、§86、§94、§98 項目6・7・10、§102。Send Mail tokenのreaderをEmail workerだけにした（Provider Result Lookupのcredentialは `SPEC-120` `OPEN-MAIL-6` で確定するまで定義しない）。Webhookの署名を `producer-signature`（HMAC-SHA256）にし、`ts` がMACに含まれないためdedupeを必須とし、`mailagent_key` の照合（`SEC-EML-019`）を加えた。Rate Limitのclass ID `resend_webhook` と値は変えない（歴史的な識別子と注記した）。版はMINORとした（`SPEC-000` §7.2。利用者の決定、2026-12-09）。
+- **本書側反映:** §1、§2、§3、§4、§5、§7、§7.1、§31、§33、§44、§45、Part XII（見出し、§62 `SEC-EML-005`、§64 `SEC-EML-012〜014`・`SEC-EML-019`、§65 `SEC-EML-016〜017`）、§68の表の説明列、§80、§84、§85、§86、§94、§98 項目6・7・10、§102。Send Mail tokenのreaderをEmail workerだけにした（Provider Result Lookupは使わないため、そのcredentialを定義しない。`SPEC-120` §28.3、G-d10。利用者の決定、2026-12-21）。Webhookの署名を `producer-signature`（HMAC-SHA256）にし、`ts` がMACに含まれないためdedupeを必須とし、`mailagent_key` の照合（`SEC-EML-019`）を加えた。Rate Limitのclass ID `resend_webhook` と値は変えない（歴史的な識別子と注記した）。版はMINORとした（`SPEC-000` §7.2。利用者の決定、2026-12-09）。
+- **追記（G-d10。利用者の決定、2026-12-21）:** ZeptoMailのProvider Result Lookup（Email Logs API）は使わないため、§44の表からそのcredentialの行を除き、`SEC-EML-005` からそのreaderの記述を除いた（`SPEC-120` §28.3、`OPEN-MAIL-6`）。
 - **追記（G-d9。利用者の決定、2026-12-21）:** S-5で、ZeptoMailの再配信は最初の配信の `ts` と署名のまま届くと分かったため、§64 `SEC-EML-013` のtoleranceを過去24時間・未来300秒にし、§98 項目6を合わせた。
 - **残作業:** 署名の入力とkeyの変換はS-0で確認した（テスト配信と実際の送信。`SPEC-120` §28）。鍵の入れ替えの挙動はS-6で確認した（変えた後の新しい配信はnew key、変える前に失敗した配信の再配信はold keyの署名のまま届く）。`x-trans-secret`・`subscription-key` headerの値の性質は `SPEC-120` `OPEN-MAIL-5` で確定する。実装はL3-1a・L3-2で行う。
 

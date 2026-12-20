@@ -455,13 +455,12 @@ webhook Delivered / Soft bounce / Hard bounce / Feedback loop
 webhook_request_id duplicate
 mailagent_key mismatch
 unmatched webhook (client_reference)
-Email Logs API lookup: found / not found / delayed
 invalid signature
 stale timestamp
 previous Authentication Key
 ```
 
-simulatorは `SPEC-120` §56 の公開資料の前提を写す。`OPEN-MAIL-1〜10` で確定していない挙動（error codeの対応、Delivered eventのpayload、署名入力の細部、Email Logs APIの応答）は、確定した事実に合わせてsimulatorとTestを更新し、未確定の挙動を事実として固定しない。
+simulatorは `SPEC-120` §56 の公開資料の前提を写す。`OPEN-MAIL-1〜10` で確定していない挙動（error codeの対応、Delivered eventのpayload、署名入力の細部）は、確定した事実に合わせてsimulatorとTestを更新し、未確定の挙動を事実として固定しない。
 
 ### 17.3 Neon Auth simulator
 
@@ -1100,8 +1099,9 @@ Test:
 - rate limit clearly not accepted -> retryable/new Delivery Attempt per upstream
 - 5xx / timeout / reset / 対応未確定の応答 -> `UNKNOWN_RESULT`
 - `UNKNOWN_RESULT` でSend Mail APIを再度呼ばない（同じ・新しいProvider Correlation Key、新Attemptのいずれも。`EML-IDM-002`）
-- provider acceptance after local response loss -> webhook / Provider Result Lookupで `SENT` へ収束
-- Provider Result Lookupで見つからないことを未送信として扱わない
+- provider acceptance after local response loss -> webhookで `SENT` へ収束
+- webhookが届かないことを未送信として扱わない
+- Email Logs API（Provider Result Lookup）を呼ばない（`SPEC-120` §28.3）
 - 22時間で未解決 -> `BLOCKED` + `EMAIL_PROVIDER_RESULT_UNRESOLVED`、再送なし
 - `SENT` blind resend禁止
 - result `UNKNOWN` のAttemptが残るNotificationのmanual retryは `409 NOTIFICATION_PROVIDER_RESULT_UNKNOWN`

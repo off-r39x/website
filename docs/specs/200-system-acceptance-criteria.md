@@ -709,7 +709,7 @@ Acceptance Manifest、Release Manifest、最終gate summary、approval reference
 
 **ACC-EML-006:** Email Workerはclaim lease / `FOR UPDATE SKIP LOCKED` / transaction外Provider callを使用し、duplicate workerが同一jobを重複送信しない。
 
-**ACC-EML-007:** ZeptoMailのProvider Correlation Key（`client_reference`）をsame Attemptで維持し、timeout / 5xx / response lossをUnknown Resultとし、Send Mail APIを再度呼ばずwebhook / Provider Result Lookupで照合する。22時間で確定できなければ `BLOCKED` とConsistency Reviewへ送り、再送しない（`SPEC-120` §25.1、`EML-IDM-002`）。
+**ACC-EML-007:** ZeptoMailのProvider Correlation Key（`client_reference`）をsame Attemptで維持し、timeout / 5xx / response lossをUnknown Resultとし、Send Mail APIを再度呼ばずwebhookで照合する（Provider Result Lookupは使わない。`SPEC-120` §28.3）。22時間で確定できなければ `BLOCKED` とConsistency Reviewへ送り、再送しない（`SPEC-120` §25.1、`EML-IDM-002`）。
 
 **ACC-EML-008:** Email provider failure時も確定済みBusiness stateは保持され、`TC-INV-010-06-001`を含むCritical EvidenceがPassする。
 
@@ -1427,7 +1427,7 @@ Acceptance artifact / CI artifact / release noteは次を含めてはならな�
 ### UCR-120-001 — INCORPORATED（SPEC-120起票）
 
 - **Status:** `INCORPORATED`（`SPEC-120 v3.0.0`、本書 v3.6.0）。現在の契約は本文を正とし、本記録は経緯である。
-- **内容:** Email ProviderをResendからZoho ZeptoMailに変えた（`SPEC-120` §61 `UCR-120-001`。プロジェクト所有者の決定、2026-11-17）。`ACC-EML-007`（Unknown Resultは再送せずwebhook / Provider Result Lookupで照合し、22時間で確定できなければReviewへ送る）、`ACC-EML-009`（`producer-signature`、`webhook_request_id` のdedupe、`mailagent_key` の照合）、`ACC-TRC-011`、およびProviderの名前を変えた。Acceptanceのgate・判定規則は変えない。版はMINORとした（`SPEC-000` §7.2。利用者の決定、2026-12-09）。
+- **内容:** Email ProviderをResendからZoho ZeptoMailに変えた（`SPEC-120` §61 `UCR-120-001`。プロジェクト所有者の決定、2026-11-17）。`ACC-EML-007`（Unknown Resultは再送せずwebhookで照合し、22時間で確定できなければReviewへ送る。Provider Result Lookupは使わない。G-d10。利用者の決定、2026-12-21）、`ACC-EML-009`（`producer-signature`、`webhook_request_id` のdedupe、`mailagent_key` の照合）、`ACC-TRC-011`、およびProviderの名前を変えた。Acceptanceのgate・判定規則は変えない。版はMINORとした（`SPEC-000` §7.2。利用者の決定、2026-12-09）。
 
 ### UCR-RELSCOPE-001 — INCORPORATED
 

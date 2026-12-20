@@ -64,7 +64,6 @@ related_specs:
 - React EmailによるHTML / plain-text rendering
 - ZeptoMail Send Mail API
 - ZeptoMail Webhook
-- ZeptoMail Email Logs API（Provider Result Lookup。§28.3）
 - provider message ID / delivery event correlation
 - provider response loss / unknown result
 - concurrent worker control
@@ -121,11 +120,11 @@ related_specs:
 | Business Cause Key | `app.notification_requests.business_cause_key` に保存するUUID |
 | Email Delivery Job | 1 Notification Requestに1件対応するEmail配送processing support row。Domain Entityではない |
 | Delivery Attempt | Recipient resolution / render / provider requestを追跡する1回の配送処理履歴 |
-| Provider Acceptance | ZeptoMail Send Mail APIがrequestを受理し `request_id` を返した、または同等事実を署名検証済みWebhook・Provider Result Lookupで再照合できた状態 |
+| Provider Acceptance | ZeptoMail Send Mail APIがrequestを受理し `request_id` を返した、または同等事実を署名検証済みWebhookで再照合できた状態 |
 | Provider Delivery Event | Delivered、Soft bounce、Hard bounce、Feedback loop等（§27）、Provider Acceptance後の配送網結果 |
 | Recipient Snapshot | 初回provider送信前にNeon Authからserver-side解決したverified Email addressのsnapshot |
 | Provider Correlation Key | Delivery Attemptごとに1つ作り、ZeptoMailの `client_reference` としてProviderへ渡す相関key（§25）。Provider側の重複送信抑止（idempotency）を意味しない |
-| Provider Result Lookup | Provider Correlation Keyを使い、ZeptoMailの送信記録（Email Logs API）を読み取り専用で照会すること（§28.3） |
+| Provider Result Lookup | ZeptoMailの送信記録（Email Logs API）を照会すること。本書の照合には使わない（§28.3、G-d10。利用者の決定、2026-12-21） |
 | Transport Idempotency Key | Administrator HTTP mutation retryを相関する `Idempotency-Key` |
 | Unknown Provider Result | Provider requestを開始した可能性があるが、accept / rejectを安全に確定できない状態 |
 | Claim Lease | Workerが同一Delivery Jobを同時処理しないための期限付きprocessing ownership |
@@ -935,7 +934,7 @@ ZeptoMailのSend Mail token、SMTP password、Webhook Authentication KeyはMail 
 - `EXPECTED_ZEPTOMAIL_MAILAGENT_KEY`: webhook利用時required。業務通知用Agentの識別子（`mailagent_key`）。Secretとしては扱わない（§28 `EML-WHK-002`、`OPEN-MAIL-4`）
 - `APP_BASE_URL`: Email CTAのorigin
 
-Provider Result Lookup（§28.3）に使うcredentialは、`OPEN-MAIL-6` で確定するまで定義しない。
+Provider Result Lookup（Email Logs API）は使わないため、そのcredential（OAuth）を定義しない（§28.3、G-d10。利用者の決定、2026-12-21）。
 
 外部契約事実である実際のsender address / verified domain / Agent / hostを本仕様で捏造しない。
 
@@ -1062,7 +1061,7 @@ S-8で、存在しない宛先（`.invalid` のdomain、null MXのdomain、存�
 
 Open / ClickはBusiness requirementがなくprivacy上不要なため購読しない。
 
-ZeptoMailの公開仕様には、Resendの `email.sent` / `email.failed` / `email.delivery_delayed` / `email.suppressed` に相当するeventの記載がない。Provider Acceptanceを「送信受理」eventで確定できないため、§28.3 は配送結果のeventとProvider Result Lookupで照合する。Delivered eventのevent名は `delivered`（小文字）で、payloadは `OPEN-MAIL-4` に記録した（S-0、実際の送信1通）。Hard bounceのevent名は `hardbounce` で、payloadは `OPEN-MAIL-7` に記録した（S-5、2026-12-20）。画面からのテスト配信のsampleでは、Soft bounceのevent名は `softbounce`、Feedback loopは `fbl_compliant` である（S-6、2026-12-20）。Soft bounce / Feedback loopの実際の送信でのpayloadは `OPEN-MAIL-4` で確定する。
+ZeptoMailの公開仕様には、Resendの `email.sent` / `email.failed` / `email.delivery_delayed` / `email.suppressed` に相当するeventの記載がない。Provider Acceptanceを「送信受理」eventで確定できないため、§28.3 は配送結果のeventで照合する。Delivered eventのevent名は `delivered`（小文字）で、payloadは `OPEN-MAIL-4` に記録した（S-0、実際の送信1通）。Hard bounceのevent名は `hardbounce` で、payloadは `OPEN-MAIL-7` に記録した（S-5、2026-12-20）。画面からのテスト配信のsampleでは、Soft bounceのevent名は `softbounce`、Feedback loopは `fbl_compliant` である（S-6、2026-12-20）。Soft bounce / Feedback loopの実際の送信でのpayloadは `OPEN-MAIL-4` で確定する。
 
 ---
 
@@ -1117,18 +1116,17 @@ Webhook correlationは次の順で行う。
 
 ### 28.3 Unknown result reconciliation
 
-Notificationが `PENDING` / `FAILED_RETRYABLE` で、AttemptがUnknown / unresolvedのとき、次のいずれかでProvider Acceptanceを一意に確立できた場合:
+Notificationが `PENDING` / `FAILED_RETRYABLE` で、AttemptがUnknown / unresolvedのとき、次でProvider Acceptanceを一意に確立できた場合:
 
 - 署名検証済みWebhookのDelivered / Soft bounce / Hard bounce / Feedback loop eventが、§28.2 の1でそのAttemptに一致した（配送結果のeventは、Providerがrequestを受理したことを前提にする）
-- Provider Result Lookup: Provider Correlation KeyでZeptoMailのEmail Logs API（`GET /v1.1/email`）を照会し、そのAttemptの送信記録が1件だけ見つかった
 
 - Attemptを `ACCEPTED`
 - Notificationを `SENT`
 - Jobを `CLOSED`
 
-へ進めてよい。`provider_message_id` が未保存なら、確立に使った証拠の `request_id` を、§28.2 の2が使える場合（Lookupでは応答の `request_id`）だけ保存する。
+へ進めてよい。`provider_message_id` が未保存なら、確立に使ったeventの `event_message[].request_id` を保存する（Send Mail応答の `request_id` と同じ値であることは `OPEN-MAIL-4` で確認した。§28.2 の2）。
 
-Provider Result Lookupの認証、`client_reference` での一致条件、送信から記録が現れるまでの遅延、`status` の値の意味は `OPEN-MAIL-6` で確定する。確定するまで、実装はProvider Result Lookupを呼ばず、Webhookだけで照合する。照会で見つからないことを「送られていない」証拠にしない（`EML-RSD-002`）。
+ZeptoMailのEmail Logs API（Provider Result Lookup）は照合に使わない（G-d10。利用者の決定、2026-12-21）。S-7で、ログの行に `client_reference` が載らず、`client_reference` による絞り込みが完全一致ではないため、照会の結果がそのAttemptの送信であることを確かめられないと分かった（`OPEN-MAIL-6`）。Unknown Resultは、受理された送信に届く配送結果のWebhookだけで照合し、22時間で確立できなければ §25.1 によりConsistency Reviewへ送る。Webhookが届かないことを「送られていない」証拠にしない（`EML-RSD-002`）。
 
 Administratorが明示的に実行するoperation-specific HTTP mappingは `SPEC-110` の `API-ADM-REC-006` が所有する。`API-ADM-REC-006` は本書の既存Notification Domain / Processing State（`§7` / `§39`）、`§30.1` のlock order、provider authority、`§37` のerror contractをそのまま再利用し、本書はそのroute / request / response schema / Operation ID semanticsを定義しない。
 
@@ -1230,7 +1228,7 @@ lease expiry後:
 
 - Job `UNKNOWN_RESULT`
 - Notification `FAILED_RETRYABLE`
-- §28.3 の照合（署名検証済みWebhook、Provider Result Lookup）
+- §28.3 の照合（署名検証済みWebhook）
 
 照合でProvider Acceptanceを確立できたらNotification `SENT`へ収束する。
 
@@ -1698,7 +1696,7 @@ SPEC-120 support table migrationは`SPEC-100`のarchitectureに従う。
 | provider permanent rejection before acceptance | `FAILED_RETRYABLE` | `BLOCKED` | 変更なし | recipient/config repair |
 | provider response unknown | `FAILED_RETRYABLE` | `UNKNOWN_RESULT` | 変更なし | §28.3の照合（再送しない） |
 | DB failure before provider call | state維持またはfailed tracking | lease recovery | 変更なし | retry |
-| DB failure after provider acceptance | `FAILED_RETRYABLE` until reconciled | `UNKNOWN_RESULT` | 変更なし | webhook / Provider Result Lookup |
+| DB failure after provider acceptance | `FAILED_RETRYABLE` until reconciled | `UNKNOWN_RESULT` | 変更なし | webhook |
 | duplicate worker | 1 worker only | `SKIP LOCKED` loser skips | 変更なし | none |
 | already `SENT` | `SENT` | `CLOSED` | 変更なし | resend禁止 |
 | `CANCELED` | `CANCELED` | `CLOSED` | 変更なし | resend禁止 |
@@ -1727,7 +1725,6 @@ Server-only:
 
 - ZeptoMail Send Mail token
 - ZeptoMail Webhook Authentication Key（current / previous）
-- Provider Result Lookupのcredential（`OPEN-MAIL-6` で確定した場合）
 - 限定Auth Directory参照を含むworker専用DB credential
 - Provider correlation internals that need not be Client visible
 
@@ -2016,7 +2013,7 @@ SPEC-120 v3.0.0は、ZeptoMail（Zoho CPaaS名義の資料を含む）の公開�
 - Send Mail API（`POST /v1.1/email`）はAgent単位のtokenで認証し、成功時に `request_id` を返す。message IDは返さない
 - 送信requestに任意の `client_reference` を付けられ、Webhookのpayloadに含まれる
 - Email APIにIdempotency Key等の重複送信抑止の記載がない
-- Email Logs API（`GET /v1.1/email`）は `client_reference` / `request_id` を検索条件に持ち、送信用tokenとは別のOAuth 2.0 credentialで認証する。ログは既定で60日保持される
+- Email Logs API（`GET /v1.1/email`）は `client_reference` / `request_id` を検索条件に持ち、送信用tokenとは別のOAuth 2.0 credentialで認証する。ログは既定で60日保持される（本書は照合に使わない。§28.3、`OPEN-MAIL-6`）
 - WebhookはAgent単位で設定し、`producer-signature` header（HMAC-SHA256、keyは利用者がAgentに設定するAuthentication Key）で署名される。Authentication KeyはAgentに1つである
 - Webhook eventはDelivered / Soft bounce / Hard bounce / Feedback loop / Open / Clickである
 
@@ -2031,7 +2028,7 @@ SPEC-120 v3.0.0は、ZeptoMail（Zoho CPaaS名義の資料を含む）の公開�
 | `OPEN-MAIL-3` | 重複送信の抑止の有無、5xx・timeoutの実際、error codeと再試行可否の対応、rate limitの応答と値。**確認済み（S-4。2026-12-21に記録）:** 重複送信の抑止はない。同じ `client_reference`・同じ内容で2回送ると、2回とも `201`、`request_id` は別々で、2通届いた。同じ `client_reference` で内容を変えても、`client_reference` だけを変えても同じだった。接続を確立した後40 msでclient側が打ち切ったrequestは受理・配送され、Deliveredのwebhookの `client_reference` と `request_id` で照合できた（§26）。新しい接続の確立中（50・200・500 ms）に打ち切った3回は届かなかった。不正なtokenは再び `401` `TM_4001`。応答時間は56〜1,322 ms（接続を作る最初のrequestが長い）。spikeの全送信で5xxとProvider側のtimeoutは0回。**S-9（2026-12-21に記録）:** 送信APIの応答26件のheaderに、rate limit・残量・`Retry-After` に当たるものはなかった。`429` は0回（負荷はかけていない）。公開資料には、rate limit、宛先数・大きさの上限、`client_reference` の長さ、error codeの一覧の記載がなく、statusは `201` と `400`（`TM_3004` Invalid request）だけが載っている。spikeで観測したerror codeは `401` `TM_4001` と `413` `TM_8001`（§26）だけで、5xxとProvider側のtimeoutは0回。Agentには送信回数の「ブロックの上限」と「警告の上限」の設定があり、いずれも未設定である。creditは受理された1通ごとに消費され、bounce・抑制（`mailfailure`）になった送信も数え、拒否（`401`・`413`）は数えない（spikeの受理24件と消費24通が一致）。**未確認（資料なし・誘発せず）:** rate limit応答（`429` 等）の形と値、5xxの実際、`TM_4001`・`TM_3201`・`TM_8001` 以外のerror codeと §26 の表の行の対応 | S-4、S-9 | §26、`SPEC-150` §39 |
 | `OPEN-MAIL-4` | Webhookのevent名とpayload（特にDelivered）、Webhookの `request_id` がSend Mail応答と同じ値か、`webhook_request_id` が再配信で同じか、`mailagent_key` の値と性質、再配信の有無と間隔（M-2）。**暫定（2026-12-12、S-0。画面からのテスト配信のsample）:** bodyは `{event_name: [...], event_message: [{email_info: {client_reference, request_id ...}, event_data: [...], request_id}], mailagent_key, webhook_request_id}` の形で、`event_name` と `event_message` は配列（1 requestに複数のeventを載せうる）。event名は小文字（`delivered` 等）。Content-Typeは `application/json; charset=UTF-8`。2026-12-13のテスト配信2件では、1 requestのeventは1つだった（`event_name`・`event_message` とも1要素。複数を載せる場合があるかは未確認のため、配列として扱う）。送信元は1回の観測でCloudflareのnetwork（1つのIPv4 address）であり、範囲の公開資料はない。送信元が少数のaddressに集まる場合、`SPEC-140` §68 のsource IPごとのruleに当たりうる。2026-12-12に受信側のURLの誤りで `404` を返した実際の送信のDeliveredは、下記S-5と同じ間隔で再配信された。**確認済み（2026-12-13、S-0。実際の送信1通のDelivered）:** `email_info.client_reference` は送信時のProvider Correlation Key（§25）と完全に一致し、`event_message[].request_id` はSend Mail応答の `request_id` と完全に一致した（§28.2 の2）。`webhook_request_id` はこれらとは別の値である。event名は `delivered`、`event_data[0].object` は `email_delivery`、`details` は `recipient` と `status`（`DELIVERED`）を持つ。1 requestのeventは1つで、bodyは約1 KB、送信から受信まで約21秒。`email_info` には、テスト配信のsampleにあった `cc`・`bcc`・`reply_to`・`tag` のkeyがなく、Send Mail APIを呼んだ側のIP addressとみられる `remote_ip` があった。送信元はテスト配信と同じ1つのaddressだった。**確認済み（2026-12-20、S-5。Hard bounceのeventで受信側が `503` を返した）:** 2xx以外（`404`・`503` とも）を返すと再配信される。間隔は最初の配信から +10分、+30分、+70分（10・20・40分と倍に増える）で、4回目に `200` を返したため5回目以降の間隔と最大回数は未確認。`200` を返した後の再配信はなかった。4回とも `webhook_request_id`、raw body、`producer-signature` の値（`ts` を含む）はbyte単位で同じであり、**`ts` は最初の配信の時刻のままで、再配信では署名を作り直さない**。そのため受信時刻との差は 約1秒、602秒、1,802秒、4,204秒となり、当初の300秒の許容では2回目以降の正しい再配信を拒否するため、§28 の手順2と `SPEC-140` `SEC-EML-013` の許容を過去24時間・未来300秒にした（G-d9。利用者の決定、2026-12-21）。**未確認:** Soft bounce / Feedback loopの実際の送信でのpayload（event名はテスト配信のsampleで `softbounce`・`fbl_compliant`。S-6）、`mailagent_key` の性質、5回目以降の再配信の間隔と最大回数（24時間以内に終わるか。S-6でも +70分より後は未観測） | S-5 | §24.1、§27、§28.1、§28.2 |
 | `OPEN-MAIL-5` | 署名入力の範囲、bodyのContent-Type、Authentication Keyの文字列からkeyのbyte列への変換、Authentication Keyを変えた直後に届く配信の署名（M-6）。公開資料では、Webhookの認証は (a) Webhookごとに設定する任意のAuthorization header（名前と値を1組）と、(b) Agentに1つだけ設定するAuthentication Keyの2種類で、併用できる。§28は (b) の署名検証を前提とし、(a) は使わない。**確認済み（2026-12-13、S-0。画面からのテスト配信2件）:** (b) はAgentの「Webhook」の画面で利用者が値を入れる（自動では作られない）。画面には「暗号化」とあるが、bodyは平文のJSONのままで、署名が付く。header は `producer-signature: ts=<13桁のepoch milliseconds>;s=<percent-encodeしたBase64>;s-algorithm=HmacSHA256` で、`s` は標準のBase64（`+` `/` `=` を使う形）の `+` `/` `=` を `%2B` `%2F` `%3D` にしたもので（2件とも50文字で、生の `+` `/` `=` を含まなかった）、percent-decodeしてからBase64 decodeすると32 byte。一致したのは「入力はraw bodyだけ」「keyは画面に入れた文字列のUTF-8 byte列」の組み合わせだけで、`ts` を入力に含めたもの、keyをBase64としてdecodeしたものは一致せず、bodyを1 byte変えると一致しなかった。`ts` は受信時刻の78〜302 ms前だった。(b) を設定すると `x-mac-algo` と `x-trans-secret` のheaderも付く（値は記録していない。§28）。最初のテスト配信に署名がなかったのは、(b) を保存する前だったためとみられる。bodyのContent-Typeは `OPEN-MAIL-4` のとおり。**確認済み（2026-12-13、S-0。実際の送信1通のDelivered）:** 署名はテスト配信と同じ組み合わせで一致し、bodyを改ざんすると一致しなかった。`ts` は受信時刻の約2.3秒前だった。実際の送信では `x-mac-algo` が `HmacSHA1` で、`x-trans-secret` は28文字のBase64（decodeすると20 byte）だった。Authentication Keyそのもの、そのBase64、SHA-256（hex・Base64）のどれとも一致しなかった。`subscription-key` のheaderも付いた（値は記録していない）。**確認済み（2026-12-20、S-6）:** Authentication Keyを変えてから1分以内の画面からのテスト配信4件（`softbounce`、`fbl_compliant`、`hardbounce`、`delivered`）は、new keyで署名された。変える前に `503` を返した実際の送信のDeliveredの再配信（+10分、+30分）は、old keyの署名のまま届いた。**未確認:** keyの長さ・文字種の制限、`x-trans-secret` の入力とkey（Authentication Keyでraw body、`ts`+body、`ts`、`mailagent_key` をHMAC-SHA1した値のいずれとも一致しなかった。§28で使わないため、これ以上は調べない）、`subscription-key` の性質（33文字の英小文字・数字・`.` で、Authentication Keyとも `mailagent_key` とも一致しなかった）。再配信の条件・間隔・回数と送信元のIPの範囲は、公開資料に記載がない | S-0、S-5、S-6 | §28、`SPEC-140` §64、`SPEC-180` §29 |
-| `OPEN-MAIL-6` | Email Logs APIの認証（OAuthの取得方法とscope）、`client_reference` での一致条件、送信から記録が現れるまでの遅延、`status` の値の意味。**確認済み（S-7。2026-12-21に記録）:** 認証はZoho OAuthのSelf Client（JPのData Centerのaccounts server）でgrant codeからaccess token（有効期間3,600秒）とrefresh tokenを得て、`Authorization: Zoho-oauthtoken <token>`、scope `Zeptomail.email.READ` で `GET /v1.1/email` を呼ぶ。Send Mail token（`Zoho-enczapikey`）では読めない。応答は50〜100 ms。応答は `{data: {logs: [...]}, metadata: {offset, count}, status}` の形で、各行は `request_id`、`email_info`（`email_reference`・`mail_type`・`subject`・`from`・`to[]`・`processed_time`・`mailagent_key`・`status` ほか）、`email_delivery_details`、`email_tracking_details` を持つ。**行に `client_reference` は載らない。** `client_reference` による絞り込みは完全一致ではなく、keyの先頭30文字だけ、大文字にした値、末尾の語を変えた値（`…/1_a.b:c-d` に対する `…/1_a.b:c-1`）でも同じ行が返った。`…/1` に対する `…/2` は0件だった。同じkeyで2回送った送信（S-4）は2行返った。したがって、keyで照会した結果がそのAttemptの送信であることは、応答からは確かめられない。`request_id` で照会すると1行だけが返る。送信（`201`）からログに現れるまで約65〜74秒かかり（3通）、それまでは0件である。`email_info.status` は全行 `processed` で、15分後も変わらず、配送結果を表さない。配送結果は `email_delivery_details` に出る（配送済みは `{}`、hard bounceは `hardbounce`、抑制は `mailfailure` の配列）。配送済みを積極的に示す項目はない。`is_delivered`・`is_hb`・`is_mailfailure` の絞り込みは効く。`mail_type` はSend Mail APIが `send-mail`、SMTPが `smtp-mail`。1回の件数の上限は50（51以上は `422` `GE_115`）、offsetは効く。日付の絞り込みは `date_from`・`date_to`。約1時間に約270回呼んで `429` は0回、rate limitのheaderはなかった。ログの保持は60日（公開資料）。**未確認:** `mailagent_key` での絞り込み（旧資料の `agent_key` は `400` で使えない） | S-7 | §24.1、§28.3、§44、`SPEC-110` `API-ADM-REC-006`、`SPEC-150` §39、`SPEC-180` §31 |
+| `OPEN-MAIL-6` | Email Logs APIの認証（OAuthの取得方法とscope）、`client_reference` での一致条件、送信から記録が現れるまでの遅延、`status` の値の意味。**決定（G-d10。利用者の決定、2026-12-21）:** 下記のS-7の結果から、本書はEmail Logs APIを照合に使わない（§28.3）。**確認済み（S-7。2026-12-21に記録）:** 認証はZoho OAuthのSelf Client（JPのData Centerのaccounts server）でgrant codeからaccess token（有効期間3,600秒）とrefresh tokenを得て、`Authorization: Zoho-oauthtoken <token>`、scope `Zeptomail.email.READ` で `GET /v1.1/email` を呼ぶ。Send Mail token（`Zoho-enczapikey`）では読めない。応答は50〜100 ms。応答は `{data: {logs: [...]}, metadata: {offset, count}, status}` の形で、各行は `request_id`、`email_info`（`email_reference`・`mail_type`・`subject`・`from`・`to[]`・`processed_time`・`mailagent_key`・`status` ほか）、`email_delivery_details`、`email_tracking_details` を持つ。**行に `client_reference` は載らない。** `client_reference` による絞り込みは完全一致ではなく、keyの先頭30文字だけ、大文字にした値、末尾の語を変えた値（`…/1_a.b:c-d` に対する `…/1_a.b:c-1`）でも同じ行が返った。`…/1` に対する `…/2` は0件だった。同じkeyで2回送った送信（S-4）は2行返った。したがって、keyで照会した結果がそのAttemptの送信であることは、応答からは確かめられない。`request_id` で照会すると1行だけが返る。送信（`201`）からログに現れるまで約65〜74秒かかり（3通）、それまでは0件である。`email_info.status` は全行 `processed` で、15分後も変わらず、配送結果を表さない。配送結果は `email_delivery_details` に出る（配送済みは `{}`、hard bounceは `hardbounce`、抑制は `mailfailure` の配列）。配送済みを積極的に示す項目はない。`is_delivered`・`is_hb`・`is_mailfailure` の絞り込みは効く。`mail_type` はSend Mail APIが `send-mail`、SMTPが `smtp-mail`。1回の件数の上限は50（51以上は `422` `GE_115`）、offsetは効く。日付の絞り込みは `date_from`・`date_to`。約1時間に約270回呼んで `429` は0回、rate limitのheaderはなかった。ログの保持は60日（公開資料）。**未確認:** `mailagent_key` での絞り込み（旧資料の `agent_key` は `400` で使えない） | S-7 | §24.1、§28.3、§44、`SPEC-110` `API-ADM-REC-006`、`SPEC-150` §39、`SPEC-180` §31 |
 | `OPEN-MAIL-7` | bounce・complaintの実際の挙動、suppressionの自動登録。2026-12-09のS-1では、Outlook.com宛ての送信が201で受理された後、受信側がZeptoMail（JP）の送信IPをblock listで拒否し（`5.7.1`）、配送されなかった（ZeptoMailのlogでは「ポリシーのエラー」、理由 `ip-issues`）。同じS-1で、Gmail系と携帯会社のメールには届いた。ZeptoMailのlogはこの不達を「恒久的な不達」（hard bounce）に分類し、宛先は抑制リストに入らなかった。ZeptoMailには「自動メール抑制」の設定があり、2026-12-09の登録直後のアカウントでは無効であった（既定値とみられる）。入らなかったのはこの設定が無効だったためである。この設定は無効のままとすると決定した（§28.4 `EML-WHK-003`、2026-12-10）。**Hard bounceのpayload（2026-12-20、S-5。存在しない宛先への送信）:** event名 `hardbounce`、`event_data[0].object` は `hardbounce`、`details` は `reason`（今回は `bad-mailbox`）・`bounced_recipient`・`time`・`diagnostic_message`（受信側のSMTP応答の文。今回は `5.1.1`）を持ち、送信から約12秒で届いた。`client_reference` と `request_id` は送信時と一致した。`diagnostic_message` は受信側の自由な文でEmail address等を含みうるため、§28.4 のallowlisted reason以外は保存しない。自動メール抑制は無効のままで、hard bounceの後も抑制リストは0件だった。Soft bounce・Feedback loopの実際の送信でのpayloadは未確認（event名は `softbounce`・`fbl_compliant`。§27）。**確認済み（S-8。2026-12-21に記録）:** 存在しない宛先もSend Mail APIは `201` で受理し、2〜3秒後に `hardbounce` のWebhookが届いた（`.invalid` のdomainは `reason` が `uncategorized-bounce` で `5.4.4` のDNS error、null MXのdomainは `uncategorized-bounce` で `5.1.10`、存在しないmailboxは `bad-mailbox` で `5.1.1`）。抑制リストに手で入れた宛先も `201` で受理され、約2秒後に `hardbounce`（`event_data[].object` は `mailfailure`、`reason` は `email-suppression`、`554 5.1.8`）が届いた。§26の「request時に明確拒否」は起きない。自動メール抑制は無効のままで、hard bounceが4件起きても抑制リストへの自動の追加はなかった。Soft bounce・Feedback loopは誘発していない | S-8、S-5 | §28.4 |
 | `OPEN-MAIL-8` | Agentの構成（Environment・用途ごとの数と名前）。2026-12-09時点では登録時の既定のAgentが1つだけあり、Environment・用途ごとのAgentは作られていない | 運営（M-4） | §24 `EML-RSD-003`、`SPEC-180` §31 |
 | `OPEN-MAIL-9` | Neon AuthのSMTPをZeptoMailのSMTPで送れるか（確認メール、Email OTP、Magic Link）。**`development` で確認済み（2026-12-09〜10、S-2）:** Free planでもCustom SMTP providerを設定でき、3種類のメールが届いて完了まで通った（§5、`SPEC-180` §18.1）。未確認: `staging`（Neonのprojectが未作成）、Password resetのメール、port 465、期限切れのMagic Linkの扱い | S-2 | §5、`SPEC-180` §18.1 |
@@ -2110,5 +2107,6 @@ Email body全文、recipient Email全文、Secretを通常logへ出さない本�
 - **決定（利用者、2026-12-09）:** spikeの結果を待ってから本改訂をmergeする。照合の時間割は形を維持し、同じkeyでの再要求を照合（Webhookの受信待ち・Provider Result Lookup）に置き換え、22時間で `BLOCKED` とReviewにし、23時間のcutoffを削除する。Webhookのpathは `/api/v1/webhooks/zeptomail`。設定名は5の案。SPEC-120・SPEC-150はMAJOR、ほかの仕様書はMINORとする（`SPEC-000` §7）。
 - **決定（利用者、2026-12-10）:** ZeptoMailの「自動メール抑制」は無効のままとする（G-d7）。受信側のpolicyによる拒否もhard bounceに分類されるため、有効にすると正しいaddressの宛先が以後送信されなくなるおそれがある（§28.4、`OPEN-MAIL-7`）。
 - **決定（利用者、2026-12-10）:** `SPEC-110` `API-ADM-REC-006` の照合は、Jobが `UNKNOWN_RESULT` の間だけとし、22時間で `BLOCKED` になった後には広げない（G-d6）。`BLOCKED` の後は `EMAIL_PROVIDER_RESULT_UNRESOLVED` のConsistency Reviewで扱う（§25.1）。
+- **決定（利用者、2026-12-21）:** Unknown Resultの照合にZeptoMailのEmail Logs API（Provider Result Lookup）を使わず、署名検証済みWebhookだけで照合する（G-d10）。S-7で、ログの行に `client_reference` が載らず、`client_reference` による絞り込みが完全一致ではないため、照会の結果がそのAttemptの送信であることを確かめられないと分かった。照合が要るのは `request_id` を受け取れなかった場合であり、`request_id` による照会もできない。使う場合は、OAuthのrefresh token（S1 Critical）とZohoのaccounts serverという新しいprovider domainが加わる。受理された送信には配送結果のWebhookが届くことをS-0・S-5・S-8で確認しており、22時間で確立できなければConsistency Reviewへ送る（§25.1）。このため要求する変更の3の「またはEmail Logs APIによるProvider Result Lookup」は採らない（§2、§4、§24.1、§27、§28.3、§31.3、§43、§44、§56、`OPEN-MAIL-6`、`SPEC-110` `API-ADM-REC-006`、`SPEC-140` §44・`SEC-EML-005`、`SPEC-150` `REL-EML-009`・§53、`SPEC-160` §12・§29・§49、`SPEC-170` §17.2・§43、`SPEC-180` §3.1・§26・§31・§56.1、`SPEC-200` `ACC-EML-007`）。
 - **決定（利用者、2026-12-21）:** ZeptoMail Webhookの `ts` の許容を、過去24時間・未来300秒とする（G-d9）。S-5で、再配信は最初の配信の `ts` と署名のまま +10分・+30分・+70分に届くと分かり、300秒では正しい再配信を拒否するためである。許容内のreplayは `webhook_request_id` のdedupeで防ぐ（§28、`SPEC-140` `SEC-EML-013`、`SPEC-150` `REL-TMO-001`、`SPEC-170` §19・§44・§47、`SPEC-180` §29）。Stripeの300秒は変えない。
 - **残作業:** §56 の `OPEN-MAIL-1〜10` をspike・運営の作業で確定し、本書と関係する仕様書に反映する。実装（`packages/providers/resend` の置き換え、`packages/config` の設定名、Email Worker、Webhook受信）はL3-1aとL3-1b・L3-2で行う。
