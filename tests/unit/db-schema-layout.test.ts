@@ -103,9 +103,11 @@ const contract = JSON.parse(readFileSync(contractUrl, "utf8")) as SchemaContract
 // Operation's read, UCR-110-019), not by the implementation. PR-L1-2e-3 adds createOrderCancellationRepository for
 // API-ORD-002 (27 -> 28; SPEC-110 §30): the owner-safe read of the cancel context, the record functions and the release
 // in one repository. This expectation changes by the specification (a new Operation), not by the implementation.
-// PR-L1-3b adds createCheckoutAttemptRepository (28 -> 29). PR-B3 adds validateDatabaseOptions (29 -> 30): the URL and
-// role checks of createDatabase on their own, so that a process classifies a throw there as configuration
-// (SPEC-160 OBS-SEC-011 3) and a throw while building the client as a startup step (OBS-REC-011 2).
+// PR-L1-3b adds createCheckoutAttemptRepository (28 -> 29).
+// PR-L1-4a adds createWebhookReceiptRepository for API-WHK-001 (29 -> 30).
+// PR-B3 adds validateDatabaseOptions (30 -> 31): the URL and role checks of createDatabase on their own, so that a
+// process classifies a throw there as configuration (SPEC-160 OBS-SEC-011 3) and a throw while building the client as a
+// startup step (OBS-REC-011 2).
 const EXPECTED_ROOT_EXPORTS = [
   "BusinessProfileNotFoundError",
   "DatabaseUnavailableError",
@@ -123,6 +125,7 @@ const EXPECTED_ROOT_EXPORTS = [
   "createPrincipalRepository",
   "createPublicContentRepository",
   "createPurchaseEligibilityRepository",
+  "createWebhookReceiptRepository",
   "enqueueNotificationRequest",
   "insertAuditEvent",
   "installBaselineRoles",
@@ -197,13 +200,13 @@ describe("TC-DEV-DB-001-001 db package public surface", () => {
     expect(contract.schemas.map(([name]) => name)).toContain("app");
   });
 
-  it("TC-DEV-DB-001-001 @off-r39x/db root exports exactly the 30 runtime names", async () => {
+  it("TC-DEV-DB-001-001 @off-r39x/db root exports exactly the 31 runtime names", async () => {
     const rootModule = await import("@off-r39x/db");
 
     // (4) runtime exports only; type-only exports are erased and out of scope. Importing the
     // package must not open a connection: createDatabase is never called here.
     expect(Object.keys(rootModule).sort()).toEqual(EXPECTED_ROOT_EXPORTS);
-    expect(EXPECTED_ROOT_EXPORTS).toHaveLength(30);
+    expect(EXPECTED_ROOT_EXPORTS).toHaveLength(31);
     // The schema is intentionally not part of the root surface.
     expect(rootModule).not.toHaveProperty("businessProfiles");
     expect(rootModule).not.toHaveProperty("roleAssignments");
