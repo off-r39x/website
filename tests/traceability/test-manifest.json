@@ -47134,14 +47134,14 @@
       "system_invariant_ids": [],
       "api_operation_ids": [],
       "db_constraint_names": [],
-      "preconditions": "apps/api/src/bootstrap/server.ts imported anew with the bootstrap module replaced by a mock factory that throws (standing in for the route registry and /auth/* allowlist checks that api/routes.ts runs while it initializes); emitStartupFailure replaced by a spy, process.exit by a spy that does not exit and process.stdout.write by a spy that calls its callback at once; bootstrap itself, if it were reached, would throw a StartupFailure",
+      "preconditions": "apps/api/src/bootstrap/server.ts imported anew with the bootstrap module replaced by a mock factory that throws (standing in for the route registry and /auth/* allowlist checks that api/routes.ts runs while it initializes); emitStartupFailure replaced by a spy, process.exit by a spy that does not exit and process.stdout.write by a spy that calls its callback at once; bootstrap itself, if it were reached, would throw a StartupFailure; since the third review of #162 the record comes from the dependency-free @off-r39x/observability/startup module and is read from the stdout spy",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
       "fault_points": [],
       "expected_http": null,
       "expected_domain_postconditions": [
-        "The entry records the failure exactly once as the startup Security Configuration failure (emitStartupFailure(\"API\", undefined, process.env): no step, before the environment is validated, whatever the exception) instead of leaving Node's stack on stderr, and calls process.exit(1) exactly once from the callback of the stdout flush"
+        "The entry records the failure exactly once as the startup Security Configuration failure (one OBS-SEC-014 line with service API on stdout, emitStartupFailure not called: no step, before the environment is validated, whatever the exception, and nothing of the exception in the line) instead of leaving Node's stack on stderr, and calls process.exit(1) exactly once from the callback of the stdout flush"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -47182,6 +47182,70 @@
       ],
       "sensitivity_class": "synthetic",
       "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-SEC-014-004",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "OBS-SEC-014",
+        "OBS-REC-011",
+        "OBS-COR-012",
+        "SEC-ERR-005",
+        "SPEC-160-22.2",
+        "SPEC-160-22.5",
+        "SPEC-160-59-76"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Each process entry (apps/api/src/bootstrap/server.ts, apps/email-worker/src/entry.ts, apps/reconciliation-worker/src/entry.ts) imported anew with @off-r39x/security/operations (the Operation ID table that @off-r39x/observability imports) replaced by a module whose initialization throws an Error carrying invalid-sensitive-value; APP_ENV and EXPECTED_OBSERVABILITY_ENV stubbed to development; process.exit replaced by a spy that does not exit and process.stdout.write by a spy that records the chunks and calls its callback at once; the entry, build and startup module sources read as text",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "Each entry writes exactly one stdout line: the OBS-SEC-014 record with exactly its 13 keys, the entry's service and section 19.2 actor_type, actor_ref null and environment development, and nothing of the exception; the API then calls process.exit(1) exactly once from the flush callback, a Worker sets process.exitCode 1 and calls no process.exit (review of #162, third round)",
+        "Each entry statically imports only @off-r39x/observability/startup, scripts/build-backend.mts and the integration harness bundle the deployed entry from that file, and packages/observability/src/startup.ts imports nothing and is exported as ./startup (browser null)"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "security.fail_closed.triggered"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-REC-011-008",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "OBS-REC-011",
+        "OBS-SEC-014",
+        "OBS-LOG-002",
+        "SPEC-160-22.2",
+        "SPEC-160-22.5"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "parseJsonLines of tests/harness/process/json-lines.ts, which the integration cases of the process entries (TC-OBS-REC-011-004, TC-OBS-REC-011-005, TC-OBS-SEC-014-002) use on the child's stdout and whose throw they return as the case's failure; synthetic stdout text only",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "Empty stdout gives no record and empty lines are ignored; every other line gives one object, in order",
+        "A plain text line next to a valid record, a line that starts with { but is broken JSON, a JSON array and JSON null each throw an error naming the stdout line instead of being skipped or escaping from the child's close listener (review of #162, third round)"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
     }
   ]
 }
