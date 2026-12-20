@@ -824,7 +824,7 @@ Deployment sequence:
 4. Provider deliveryをnewへ切替（ZeptoMailはAgentのAuthentication Keyをnewへ変更する）
 5. 最大24時間以内にoldを削除
 
-ZeptoMailは、Authentication Keyを変えた直後に届く配信の署名と、失敗した配信の再送の有無・間隔（`SPEC-120` `OPEN-MAIL-5`）を確認するまで、手順4（Agentの鍵の変更）を始めない。24時間を超える併用が必要と分かった場合は、本手順を延長せず、仕様の改訂を先に行う（`UCR-120-001`）。ZeptoMailの再配信は最初の配信の署名と `ts` のまま、`ts` の許容（過去24時間。`SPEC-140` `SEC-EML-013`）の間届くため、key漏えい時を除き、手順5ではAgentの鍵を変えてから24時間が経つまでoldを削除しない（G-d9。利用者の決定、2026-12-21）。
+ZeptoMailでは、手順4（Agentの鍵の変更）の後の新しい配信はnewで署名され、変える前に失敗した配信の再配信はoldの署名のまま届く（`SPEC-120` `OPEN-MAIL-5`。S-6で確認、2026-12-20）。再配信の5回目以降の間隔と最大回数は未確認であるが、24時間を超えて届く再配信は `ts` の許容外として拒否される（`SPEC-120` `OPEN-MAIL-4`）。24時間を超える併用が必要と分かった場合は、本手順を延長せず、仕様の改訂を先に行う（`UCR-120-001`）。ZeptoMailの再配信は最初の配信の署名と `ts` のまま、`ts` の許容（過去24時間。`SPEC-140` `SEC-EML-013`）の間届くため、key漏えい時を除き、手順5ではAgentの鍵を変えてから24時間が経つまでoldを削除しない（G-d9。利用者の決定、2026-12-21）。
 
 Compromise時はoverlapせずoldを即時revokeする。
 
@@ -2106,7 +2106,7 @@ SPEC-180は次をすべて満たしたとき受入可能とする。
 - **内容:** Email ProviderをResendからZoho ZeptoMailに変えた（プロジェクト所有者の決定、2026-11-17）。設定を `ZEPTOMAIL_SEND_MAIL_TOKEN`、`ZEPTOMAIL_API_BASE_URL`、`ZEPTOMAIL_WEBHOOK_AUTH_KEY`、`ZEPTOMAIL_WEBHOOK_AUTH_KEY_PREVIOUS`、`EXPECTED_ZEPTOMAIL_MAILAGENT_KEY` にし、Webhookのpathを `/api/v1/webhooks/zeptomail` にした（利用者の決定、2026-12-09）。Send Mail tokenはEmail Workerだけに置き、Reconciliation WorkerとAPIには渡さない（Unknown Resultでは再送しないため。`SPEC-120` `EML-IDM-002`）。EnvironmentとBusiness Notification・Neon Auth SMTPの用途ごとにAgentを分ける。Authentication Keyの入れ替えは受信側でcurrent / previousを最大24時間併用する（M-6 ②）。版はMINORとした（`SPEC-000` §7.2。利用者の決定、2026-12-09）。
 - **本書側反映:** §2、§3、§3.1、§5〜§9（§8.1の表を含む）、§13、§18.1、§26（Secret配置表）、§29、§31、§35、§39、§40、§49.2、§56.1、§58、§64.2、§66.2、§67、§75、§77、§79、§80 項目1・18・35・61、§82。
 - **追記（G-d9。利用者の決定、2026-12-21）:** §29に、ZeptoMailのoldの鍵はAgentの鍵を変えてから24時間が経つまで削除しないことを加えた（再配信が最初の署名のまま届くため。`SPEC-140` `SEC-EML-013`）。
-- **残作業:** Agentの構成（`SPEC-120` `OPEN-MAIL-8`。2026-12-09時点で未作成）、Neon Auth SMTPの `staging` での確認（`OPEN-MAIL-9`。`development` は確認済み）、Provider Result Lookupのcredential（`OPEN-MAIL-6`）、鍵変更直後の署名（`OPEN-MAIL-5`）、送信ドメインを `production` と `staging` で兼ねるか（`OPEN-MAIL-10`）は、spikeと運営の作業で確定する。実装（`packages/config` の設定名ほか）はL3-1aで行う。
+- **残作業:** Agentの構成（`SPEC-120` `OPEN-MAIL-8`。2026-12-09時点で未作成）、Neon Auth SMTPの `staging` での確認（`OPEN-MAIL-9`。`development` は確認済み）、Provider Result Lookupのcredential（`OPEN-MAIL-6`）、送信ドメインを `production` と `staging` で兼ねるか（`OPEN-MAIL-10`）は、spikeと運営の作業で確定する。実装（`packages/config` の設定名ほか）はL3-1aで行う。
 
 ### UCR-030-002（SPEC-030起票）
 
