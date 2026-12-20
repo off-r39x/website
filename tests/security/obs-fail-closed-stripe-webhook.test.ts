@@ -158,14 +158,29 @@ const everyTimeInputs = (): readonly Input[] => {
 };
 const bodyOf = (input: Input): unknown =>
   Object.hasOwn(input, "body") ? input.body : Buffer.from(input.raw);
-const VERIFIED = { id: "evt_synthetic", type: "synthetic.test", created: 1, livemode: false };
+// PR-L1-4a: a verified Event also carries account, objectId, snapshot and secretSlot; the refusal records are unchanged.
+const VERIFIED = {
+  id: "evt_synthetic",
+  type: "synthetic.test",
+  created: 1,
+  livemode: false,
+  account: null,
+  objectId: null,
+  snapshot: {
+    event_id: "evt_synthetic",
+    event_type: "synthetic.test",
+    event_created: 1,
+    livemode: false,
+  },
+  secretSlot: "current",
+};
 const correlation = () => ({
   request_id: SYNTHETIC_REQUEST_ID,
   operation_id: "API-WHK-001",
   operation_execution_id: SYNTHETIC_EXECUTION_ID,
 });
 const verifierOf = (logger?: StripeLogger) =>
-  createStripeWebhookVerifier(SYNTHETIC_API_KEY, SECRET, "test", logger);
+  createStripeWebhookVerifier(SYNTHETIC_API_KEY, { current: SECRET }, "test", logger);
 const verifyIn = (
   provider: () => Record<string, string | undefined>,
   verifier: ReturnType<typeof verifierOf>,
