@@ -36505,6 +36505,97 @@
       "critical": true
     },
     {
+      "test_case_id": "TC-SEC-DB-001-015",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "SEC-DB-001",
+        "SEC-DB-002",
+        "SEC-DB-003",
+        "PAY-WHK-008",
+        "PAY-IDM-003",
+        "SPEC-110-32",
+        "SPEC-100-53",
+        "SPEC-100-57",
+        "SPEC-180-22.2",
+        "TST-GEN-004"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database; the migrations up to and including 0016 applied by app_migrator from a temporary copy of the repository migrations (ACLs snapshotted), then the 0017 file applied with runMigrations from a second temporary copy (nothing later); the app_api_runtime, app_email_runtime and app_reconciliation_runtime pools connect over verified TLS with the test CA; the expected privileges are the hand-written grant sets of tests/harness/db/webhook-receipt-runtime-grants.ts (WEBHOOK_GRANTS_0016 and WEBHOOK_GRANTS_0017), never read from the live database or the migration; synthetic rows only (the intake statements are rolled back; one PROCESSED Receipt is written by the administrator); fails, never skips, without the settings",
+      "fixture_ids": [
+        "tests/fixtures/db/required-catalog-0010.json"
+      ],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [],
+      "expected_db_postconditions": [
+        "0017 is exactly the two statements GRANT SELECT (updated_at) and GRANT UPDATE (updated_at) on app.webhook_receipts to app_api_runtime, with no PUBLIC, other role, sequence, ALL, grant option, INSERT, DELETE, TRUNCATE, other column, other table, DDL or REVOKE, and follows 0016_webhook_receipt_grants in the journal",
+        "The live table, column and any-column privileges of the four runtime roles and PUBLIC on webhook_receipts equal the 0017 grant set with no difference: SELECT stripe_event_id, processing_state, updated_at; the eight INSERT columns of 0016; UPDATE updated_at only; no table-level privilege for anybody; the column ACL equals the plan, none grantable; no runtime role has a sequence privilege on the identity sequence",
+        "Before 0017 the column ACL is exactly the 10 entries of 0016; 0017 adds exactly webhook_receipts.updated_at SELECT and UPDATE for app_api_runtime (12 entries) and removes none; every other table, column and sequence ACL is identical before and after; the catalog after 0017 equals the 0010 required catalog fixture exactly (0017 holds no DDL)",
+        "Over the runtime TLS pool the resolve INSERT ... RETURNING processing_state, updated_at and the SELECT of updated_at pass; the takeover statement of SPEC-110 section 32 step 9 (with RETURNING updated_at) updates no row on a RECEIVED Receipt created in the same transaction, one row on one whose updated_at is 9 seconds older, and no row on a PROCESSED Receipt an hour old, which stays unchanged; after ROLLBACK the row count is unchanged",
+        "SELECT * and SELECT of every column that is not granted (id, event_type, stripe_object_id, stripe_account_id, livemode, payload_sha256, canonical_snapshot, received_at, processed_at, last_error_code), UPDATE of every column but updated_at, an UPDATE that sets updated_at together with processing_state, an INSERT naming updated_at or any other ungranted column, DELETE and TRUNCATE are 42501 for app_api_runtime; UPDATE of updated_at passes and the row locks FOR UPDATE / FOR NO KEY UPDATE / FOR SHARE / FOR KEY SHARE pass (they follow the UPDATE privilege on any column); app_email_runtime and app_reconciliation_runtime are refused every statement, updated_at and the row locks included"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-SEC-DB-001-016",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "SEC-DB-001",
+        "SEC-DB-002",
+        "SEC-DB-003",
+        "DB-PAY-001",
+        "DB-PAY-003",
+        "REL-PAY-004",
+        "REL-PAY-013",
+        "OBS-AUD-009",
+        "DB-FK-004",
+        "SPEC-100-53",
+        "SPEC-100-57",
+        "SPEC-180-22.2",
+        "SPEC-180-22.4",
+        "TST-GEN-004"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database; every repository migration before the 0018 file applied by app_migrator from a temporary copy of the repository migrations (ACLs snapshotted), then the 0018 file applied with runMigrations from a second temporary copy (nothing later); the app_api_runtime, app_email_runtime and app_reconciliation_runtime pools connect over verified TLS with the test CA; the expected privileges are the hand-written constants of tests/harness/db/reconciliation-runtime-grants.ts, never read from the live database or the migration; synthetic rows only (PREPARED Entry and mixed Entry and Goods Orders built by the real purchase repository as app_api_runtime, a PENDING Checkout Attempt older than 60 seconds); the Consistency Review Case table is not part of 0018 (its key and foreign keys wait for a revision of the specification that fixes the Case key and its foreign keys); fails, never skips, without the settings",
+      "fixture_ids": [
+        "tests/fixtures/db/required-catalog-0010.json"
+      ],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [],
+      "expected_db_postconditions": [
+        "0018 is exactly eleven GRANT statements to app_reconciliation_runtime (column-level SELECT on orders, order_items, entry_sales_allocations, goods_order_items, goods_sales_allocations, checkout_attempts and payment_bindings; column-level UPDATE on orders (state, updated_at) and checkout_attempts (creation_result, provider_response_at, last_error_code, updated_at); column-level INSERT on payment_bindings (order_id, checkout_attempt_id, stripe_checkout_session_id, checkout_session_created_at, amount_total, currency); table-level INSERT on audit_events) with no PUBLIC, other role, sequence, ALL, grant option, DELETE, TRUNCATE, DDL, REVOKE, consistency_review_cases, business_profiles, role_assignments, webhook_receipts, refund_records or ticket table, no checkout_attempts INSERT, no provider_request_started_at UPDATE and no payment_bindings UPDATE; it follows the previous migration in the journal",
+        "0018 adds exactly 46 ACL entries (45 column entries and INSERT on audit_events; none grantable; the role held none before); every other table, column and sequence ACL of every other role and PUBLIC is identical before and after; the catalog after 0018 equals the 0010 required catalog fixture exactly (0018 holds no DDL)",
+        "The live table, column and any-column privileges of app_reconciliation_runtime and PUBLIC equal the plan on the eight tables with no difference (PUBLIC nothing; the role only the plan's columns and INSERT on audit_events; no DELETE or TRUNCATE; no table-level privilege besides that INSERT); no runtime role has a privilege on any app sequence",
+        "The production Audit writer insertAuditEvent (RECOVERY_EXECUTION, SYSTEM_WORKER, RECON.CHECKOUT.UNKNOWN, with a recovery execution ID) runs inside a transaction() of the app_reconciliation_runtime pool without 42501; the callback's error rolls it back and the Audit Event count and the row by operation_execution_id are zero",
+        "An app_reconciliation_runtime transaction runs the claim (Order then Attempt FOR UPDATE, the clock judgement of the 60 second and 30 minute rules), the PENDING to UNKNOWN conversion, the snapshot, total and resource reads, a Binding INSERT with RETURNING and its read-back, UNKNOWN to FAILED with provider_response_at and last_error_code, the Order move to REVIEW_REQUIRED and an Audit Event INSERT; after ROLLBACK the Order, Attempt, Binding and Audit Event counts and rows are as seeded",
+        "bindCheckoutAndAwaitPayment of PR-L1-3b run on the app_reconciliation_runtime pool answers bound for a mixed Entry and Goods Order (Attempt SUCCEEDED with provider_response_at, one active Binding with the Session ID, the Order AWAITING_PAYMENT) and already_bound for the same input with no change; an AMOUNT_MISMATCH refusal commits the Attempt as UNKNOWN with the reason code and changes nothing else; no Audit Event is written by that bind",
+        "On each of the eight tables SELECT of every live column that is not granted, SELECT *, a statement mixing granted and ungranted columns, an INSERT naming any other live column (identity and generated columns take DEFAULT), UPDATE of every ungranted column, DELETE, TRUNCATE and, where no column is updatable, the four row locks are 42501; the granted INSERT columns alone reach NOT NULL (23502); an INSERT into checkout_attempts, an UPDATE of provider_request_started_at, any payment_bindings UPDATE, an INSERT into audit_events with RETURNING, and any access to business_profiles, role_assignments, webhook_receipts, refund_records, entry_tickets, notification_requests, consistency_review_cases and idempotency_records are 42501; row counts are unchanged",
+        "app_api_runtime keeps INSERT on audit_events and the prepare privileges of checkout_attempts, app_email_runtime, app_runtime and PUBLIC hold nothing on the eight tables, and prepareCheckoutAttempt run on the app_reconciliation_runtime pool fails with 42501 and writes nothing while the same call as app_api_runtime starts the Attempt"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
       "test_case_id": "TC-INF-HLT-006-022",
       "level": "DB",
       "suite": "db",
@@ -36532,6 +36623,78 @@
       "expected_db_postconditions": [
         "SPEC-170 section 22 item 8: every table keeps exactly its rows, ids and values after 0016 (webhook_receipts included); no table is added; app_api_runtime holds no INSERT on webhook_receipts.stripe_event_id, no SELECT on processing_state and no UPDATE on updated_at before 0016, and after 0016 holds the INSERT and the SELECT but still no UPDATE",
         "Before and after 0016 the live catalog equals the 0010 fixture exactly (0016 holds no DDL and the required catalog records no ACL); after 0016 the journal has one row beyond the old set, and the old build is Ready with no failures for the setup, API and Reconciliation identities"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "No readiness failure event"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-INF-HLT-006-023",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "INF-HLT-006",
+        "SPEC-170-22-9",
+        "REL-DB-012",
+        "INF-RBK-002",
+        "DB-MIG-003"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database in UTC and READ COMMITTED; only the repository migrations up to 0016_webhook_receipt_grants applied (the build released before 0017); synthetic history committed under 0016 before 0017 runs (Business Profiles, a Role Assignment, an Entry Order with its line, an Entry Allocation, a Checkout Attempt with its payment binding, two Webhook Receipts (PROCESSED and RECEIVED), a Notification Request, a Goods Order with its Goods Order Item and Allocation, Consistency Review Cases); readiness evaluated from a temporary directory holding those migrations, with the fixed 0010 required catalog fixture (0011-0017 hold no DDL; asserted equal to the old live catalog); then 0017, and no later migration, applied by runMigrations from a temporary directory holding the migrations up to 0017",
+      "fixture_ids": [
+        "tests/fixtures/db/required-catalog-0010.json"
+      ],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "No business mutation"
+      ],
+      "expected_db_postconditions": [
+        "SPEC-170 section 22 item 8: every table keeps exactly its rows, ids and values after 0017 (webhook_receipts included); no table is added; under 0016 app_api_runtime holds INSERT on webhook_receipts.stripe_event_id and SELECT on processing_state but neither SELECT nor UPDATE on updated_at, and after 0017 it holds SELECT and UPDATE on updated_at, still no UPDATE on processing_state, and keeps the 0016 privileges",
+        "Before and after 0017 the live catalog equals the 0010 fixture exactly (0017 holds no DDL and the required catalog records no ACL); after 0017 the journal has one row beyond the old set, and the old build is Ready with no failures for the setup, API and Reconciliation identities"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "No readiness failure event"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-INF-HLT-006-024",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "INF-HLT-006",
+        "SPEC-170-22-9",
+        "REL-DB-012",
+        "INF-RBK-002",
+        "DB-MIG-003"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database in UTC and READ COMMITTED; only the repository migrations before the 0018 file applied (the build released before 0018); synthetic history committed before 0018 runs (Business Profiles, a Role Assignment, an Entry Order with its line, an Entry Allocation, a Checkout Attempt with its payment binding, a Notification Request, a Goods Order with its Goods Order Item and Allocation, Consistency Review Cases); readiness evaluated from a temporary directory holding those migrations, with the fixed 0010 required catalog fixture (0011-0018 hold no DDL; asserted equal to the old live catalog); then 0018, and no later migration, applied by runMigrations from a temporary directory holding the migrations up to 0018",
+      "fixture_ids": [
+        "tests/fixtures/db/required-catalog-0010.json"
+      ],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "No business mutation"
+      ],
+      "expected_db_postconditions": [
+        "SPEC-170 section 22 item 8: every table keeps exactly its rows, ids and values after 0018; no table is added; app_reconciliation_runtime holds no UPDATE on orders.state or checkout_attempts.creation_result, no INSERT on payment_bindings.checkout_attempt_id and no INSERT on audit_events before 0018, and holds all four after",
+        "Before and after 0018 the live catalog equals the 0010 fixture exactly (0018 holds no DDL and the required catalog records no ACL); after 0018 the journal has one row beyond the old set, and the old build is Ready with no failures for the setup, API and Reconciliation identities (the Reconciliation identity is the one whose privileges changed)"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [
@@ -39827,6 +39990,40 @@
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [
         "a replay returns the same Session; the same key with different params is rejected as idempotency_error"
+      ],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-INF-PRV-002-002",
+      "level": "Provider Contract Smoke",
+      "suite": "provider-contract",
+      "upstream_rule_ids": [
+        "INF-PRV-002",
+        "TST-PRV-003",
+        "BR-SAL-010",
+        "BR-SAL-011",
+        "SPEC-070-8",
+        "UCR-030-005",
+        "UCR-030-006"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Manual G9 run with PROVIDER_CONTRACT_STRIPE_SECRET_KEY set to a dedicated test-mode key (sk_test_); the test fails, never skips, when it is missing or not a test key; not part of the PR gates G1..G8 and not run in CI; synthetic boundary name of 200 Unicode code points (supplementary-plane characters, 399 UTF-16 code units, one inner space)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "The Stripe Adapter creates a test-mode Session for a JPY line item with the 200-code-point name and unit price 99,999,999 x 1: SUCCEEDED, livemode false, amountTotal 99,999,999, currency JPY",
+        "The assertion receives only kind, errorCode, livemode, amountTotal and currency, so a failure never prints the Session ID or URL; a failed line item retrieve is reported with a fixed message"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [
+        "The line item stored by Stripe keeps the name exactly as sent (compared as a boolean), unit_amount 99,999,999, quantity 1 and amount_total 99,999,999; if Stripe refuses either boundary value it is a conflict with SPEC-070 section 8 that needs a UCR"
       ],
       "expected_observability": [],
       "sensitivity_class": "synthetic",
@@ -44759,6 +44956,672 @@
       "critical": true
     },
     {
+      "test_case_id": "TC-SEC-PAY-005-001",
+      "level": "API",
+      "suite": "api",
+      "upstream_rule_ids": [
+        "SEC-PAY-005",
+        "SEC-API-014",
+        "PAY-WHK-005",
+        "DEV-API-008",
+        "API-WHK-001"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-WHK-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "The Stripe Webhook intake (apps/api/src/api/webhooks/stripe.ts, route not registered) mounted on a throwaway Hono app with the production request-context middleware and the Operation API-WHK-001 set as the route registry will; the real verifier over raw bytes with real signatures; a fake Receipt repository that records its input; a dispatch spy that answers 202; no database; synthetic Events only",
+      "fixture_ids": [],
+      "clock_instant": "2030-01-01T00:00:00Z (Test Clock: only Date is faked; the signature timestamp is the Test Clock instant)",
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": 413,
+      "expected_domain_postconditions": [
+        "A correctly signed body of exactly 1,048,576 bytes reaches the verifier once and the repository once, with the SHA-256 of the exact raw bytes, and is dispatched",
+        "1,048,577 bytes is 413 PAYLOAD_TOO_LARGE in the shared envelope (retryable false, details null, request_id of the request) and the verifier, the stage 2 hook, the repository and the dispatch are called 0 times",
+        "A chunked body without Content-Length is refused the same way once the accumulated size passes 1 MiB, the reader is cancelled, and an endless stream is read at most a few chunks past the limit; a Content-Length smaller than the real body does not help; a Content-Length above 1 MiB is refused without reading one byte of the body",
+        "The Event re-serialized with JSON.stringify and the original signature is 400 WEBHOOK_SIGNATURE_INVALID with no repository call, while the raw bytes are accepted"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "No record carries the body, the signature or a secret; the refusal records are those of the verifier"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-SEC-PAY-005-002",
+      "level": "Security",
+      "suite": "security",
+      "upstream_rule_ids": [
+        "SEC-PAY-005",
+        "SEC-PAY-007",
+        "SPEC-110-32"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "createStripeWebhookVerifier(apiKey, { current, previous }, \"test\", logger) with real signatures over raw bytes; the caller's bytes are a Buffer, a Buffer from Buffer.concat (as the intake builds it) and a Uint8Array view on a larger ArrayBuffer; no database",
+      "fixture_ids": [],
+      "clock_instant": "2030-01-01T00:00:00Z (Test Clock: only Date is faked; the signature timestamp is the Test Clock instant)",
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "After verifySignature succeeds, changing one byte of the Event ID in the caller's array, or overwriting the whole array, does not change what readEvent returns: it is the verified Event with the original Event ID, for every kind of caller array",
+        "A change made before verifySignature is what is verified: the changed body is refused as an invalid signature"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "No fail-closed record after a change made after verifySignature; exactly one refusal record for a change made before it"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-SEC-PAY-007-001",
+      "level": "API",
+      "suite": "api",
+      "upstream_rule_ids": [
+        "SEC-PAY-007",
+        "REL-WHK-001",
+        "PAY-WHK-003",
+        "PAY-WHK-004",
+        "SEC-API-010",
+        "API-WHK-001"
+      ],
+      "system_invariant_ids": [
+        "INV-010-10"
+      ],
+      "api_operation_ids": [
+        "API-WHK-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "The Stripe Webhook intake (apps/api/src/api/webhooks/stripe.ts, route not registered) mounted on a throwaway Hono app with the production request-context middleware and the Operation API-WHK-001 set as the route registry will; the real verifier over raw bytes with real signatures; a fake Receipt repository that records its input; a dispatch spy that answers 202; no database; synthetic Events only; each refused request is sent to its own rig",
+      "fixture_ids": [],
+      "clock_instant": "2030-01-01T00:00:00Z (Test Clock: only Date is faked; the signature timestamp is the Test Clock instant)",
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": 400,
+      "expected_domain_postconditions": [
+        "Another secret, no Stripe-Signature, a malformed header, t= only, a timestamp 301 seconds old, and another secret with an Authorization: Bearer header are each 400 with error.code WEBHOOK_SIGNATURE_INVALID, retryable false, details null and the request's own request_id",
+        "The repository (resolve), the stage 2 hook and the dispatch are called 0 times for each; 299 and 300 seconds old are accepted and 301 is not; a positive control with the right secret is dispatched once"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "Exactly one security.fail_closed.triggered record per refusal (control_category webhook_signature, operation API-WHK-001, WARN, REJECTED, SECURITY_FAILURE, error_code WEBHOOK_SIGNATURE_INVALID, provider STRIPE), the same values as TC-OBS-SEC-010-008; the intake adds none"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-SEC-PAY-007-002",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "SEC-PAY-007",
+        "REL-WHK-001",
+        "SEC-PAY-012",
+        "INV-010-10",
+        "API-WHK-001"
+      ],
+      "system_invariant_ids": [
+        "INV-010-10"
+      ],
+      "api_operation_ids": [
+        "API-WHK-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator; the intake on a throwaway Hono app with the real verifier and the real Receipt repository on an app_api_runtime pool over verified TLS wrapped by a counting proxy; every refused request is sent to the same rig; fails, never skips, without the settings",
+      "fixture_ids": [],
+      "clock_instant": "2030-01-01T00:00:00Z (Test Clock: only Date is faked; the signature timestamp is the Test Clock instant)",
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": 400,
+      "expected_domain_postconditions": [
+        "Another secret, no header, a malformed header, t= only, 301 seconds old, a livemode mismatch, a correctly signed body that is not JSON (each 400) and a body of 1 MiB + 1 (413) never dispatch"
+      ],
+      "expected_db_postconditions": [
+        "The pool is asked for 0 connections and 0 statements by the refused requests",
+        "The row count of every table of the app schema (audit_events included) is the same before and after, and webhook_receipts holds none of the refused Event IDs",
+        "A valid request through the same rig then creates exactly one webhook_receipts row (positive control)"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-SEC-PAY-007-003",
+      "level": "API",
+      "suite": "api",
+      "upstream_rule_ids": [
+        "SEC-PAY-007",
+        "SEC-ABU-030",
+        "API-WHK-001"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-WHK-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "The Stripe Webhook intake (apps/api/src/api/webhooks/stripe.ts, route not registered) mounted on a throwaway Hono app with the production request-context middleware and the Operation API-WHK-001 set as the route registry will; the real verifier over raw bytes with real signatures; a fake Receipt repository that records its input; a dispatch spy that answers 202; no database; synthetic Events only; a stage 2 hook is injected through afterVerification",
+      "fixture_ids": [],
+      "clock_instant": "2030-01-01T00:00:00Z (Test Clock: only Date is faked; the signature timestamp is the Test Clock instant)",
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": 429,
+      "expected_domain_postconditions": [
+        "The calls are in the order: the signature, the stage 2 hook, the checks of SPEC-110 section 32 step 5, the repository, the dispatch (section 24.1 Webhook stage 2 and section 32 Rate limit: after the signature, before step 5 and before the database); the hook is called once and gets no Event",
+        "A Response returned by the hook (a stub 429) is the intake's answer: the checks of step 5, the repository and the dispatch are not reached and no refusal record is written; a refused signature never reaches the hook"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-SEC-ABU-030-001",
+      "level": "API",
+      "suite": "api",
+      "upstream_rule_ids": [
+        "SEC-ABU-030",
+        "SEC-ABU-013",
+        "SEC-PAY-011",
+        "API-WHK-001"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-WHK-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "The Stripe Webhook intake (apps/api/src/api/webhooks/stripe.ts, route not registered) mounted on a throwaway Hono app with the production request-context middleware and the Operation API-WHK-001 set as the route registry will; the real verifier over raw bytes with real signatures; a fake Receipt repository that records its input; a dispatch spy that answers 202; no database; synthetic Events only; a stage 2 hook is injected through afterVerification; the stage 2 hook is a counting stand-in for the global rule of stripe_webhook that admits a fixed number of requests and then answers 429 (PR-L1-4c mounts the real limiter)",
+      "fixture_ids": [],
+      "clock_instant": "2030-01-01T00:00:00Z (Test Clock: only Date is faked; the signature timestamp is the Test Clock instant)",
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": 429,
+      "expected_domain_postconditions": [
+        "A correctly signed request that SPEC-110 section 32 step 5 refuses (a body that is not JSON, JSON that is not a provider event, an Event with a top-level account, an Event of the other Stripe mode) reaches the stage 2 hook once before the checks of step 5, then is 400 WEBHOOK_SIGNATURE_INVALID with one refusal record (WEBHOOK_EVENT_INVALID or STRIPE_MODE_MISMATCH) and no Receipt",
+        "Over the global limit the same requests are the hook's 429: the checks of step 5 are not reached, no refusal record is written and no Receipt is created",
+        "With a limit of 2, two refused Events consume the counter and interleaved invalid signatures do not: the next valid Event is 429 and nothing is resolved or dispatched (section 32 Rate limit: an invalid signature does not consume the global counter)"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-SEC-KEY-007-001",
+      "level": "Security",
+      "suite": "security",
+      "upstream_rule_ids": [
+        "SEC-KEY-007",
+        "SEC-KEY-006",
+        "SEC-PAY-006",
+        "SPEC-180-29",
+        "SPEC-140-46.1"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "createStripeWebhookVerifier(apiKey, { current, previous? }, mode, logger) with real signatures over raw bytes; the previous secret is passed as an argument (reading it from the environment is UCR proposal W-1 and is not tested); no database",
+      "fixture_ids": [],
+      "clock_instant": "2030-01-01T00:00:00Z (Test Clock: only Date is faked; the signature timestamp is the Test Clock instant)",
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "A request signed with the current secret is verified with secretSlot current, one signed with the previous secret with secretSlot previous, and a header carrying both v1 values is current",
+        "A third secret is null with exactly one WARN WEBHOOK_SIGNATURE_INVALID record; a request that fails the current secret and passes the previous one writes no refusal record; without a previous secret a previous-signed request is null",
+        "The tolerance is 300 seconds for both secrets (299 and 300 accepted, 301 refused); a re-serialized body and a livemode mismatch are refused with the previous secret too",
+        "The factory throws for an empty current secret, an empty-string previous secret and a previous secret equal to the current one, with no secret in the message; the verified Event carries no secret"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-SEC-KEY-007-002",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "SEC-KEY-007",
+        "PAY-WHK-008",
+        "SPEC-180-29",
+        "API-WHK-001"
+      ],
+      "system_invariant_ids": [
+        "INV-010-10"
+      ],
+      "api_operation_ids": [
+        "API-WHK-001"
+      ],
+      "db_constraint_names": [
+        "uq_webhook_receipts_stripe_event_id"
+      ],
+      "preconditions": "Independent real PG17 database with every migration applied; a PROCESSED webhook_receipts row seeded on the administrator connection with a fixed past updated_at; the real intake with { current, previous } secrets and the real repository as app_api_runtime over verified TLS",
+      "fixture_ids": [],
+      "clock_instant": "2030-01-01T00:00:00Z (Test Clock: only Date is faked; the signature timestamp is the Test Clock instant)",
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": 200,
+      "expected_domain_postconditions": [
+        "A request for the PROCESSED Event signed with the previous secret is 200 with the shared success envelope and an empty data object, and the dispatch is called 0 times"
+      ],
+      "expected_db_postconditions": [
+        "The Receipt row (processing_state, payload_sha256, canonical_snapshot, updated_at) is identical before and after",
+        "A previous-secret request 301 seconds old is 400 and writes no row; a new Event signed with the previous secret is received like any other (one RECEIVED row, one dispatch, no refusal record)"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-SEC-PAY-012-001",
+      "level": "API",
+      "suite": "api",
+      "upstream_rule_ids": [
+        "SEC-PAY-012",
+        "INF-PRV-001",
+        "SEC-PAY-011",
+        "API-WHK-001",
+        "SEC-ABU-030"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-WHK-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "The Stripe Webhook intake (apps/api/src/api/webhooks/stripe.ts, route not registered) mounted on a throwaway Hono app with the production request-context middleware and the Operation API-WHK-001 set as the route registry will; the real verifier over raw bytes with real signatures; a fake Receipt repository that records its input; a dispatch spy that answers 202; no database; synthetic Events only; UCR proposals W-2 / W-3 are used at their recommended values; a RECEIVED duplicate follows SPEC-110 section 32 step 9 (TC-PAY-WHK-008-002) and a REVIEW_REQUIRED duplicate section 32.2 (TC-PAY-WHK-008-003)",
+      "fixture_ids": [],
+      "clock_instant": "2030-01-01T00:00:00Z (Test Clock: only Date is faked; the signature timestamp is the Test Clock instant)",
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": 400,
+      "expected_domain_postconditions": [
+        "A test-mode verifier with a correctly signed livemode:true Event, and a live-mode verifier with a livemode:false Event, are 400 WEBHOOK_SIGNATURE_INVALID (SPEC-110 section 32 step 5) after the stage 2 hook, which is called once (the signature is valid, so the request consumes the global counter, section 32 Rate limit), with the repository and the dispatch called 0 times",
+        "A live-mode verifier accepts a livemode:true Event and the repository input carries livemode true"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "One security.fail_closed.triggered record (webhook_signature, ERROR, REJECTED, SECURITY_FAILURE, error_code STRIPE_MODE_MISMATCH) per refused request"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-PAY-WHK-007-001",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "PAY-WHK-007",
+        "SEC-PAY-008",
+        "SEC-PII-007",
+        "PAY-SEC-003",
+        "DEV-API-009",
+        "API-WHK-001"
+      ],
+      "system_invariant_ids": [
+        "INV-010-10"
+      ],
+      "api_operation_ids": [
+        "API-WHK-001"
+      ],
+      "db_constraint_names": [
+        "uq_webhook_receipts_stripe_event_id"
+      ],
+      "preconditions": "Independent real PG17 database with every migration applied; a checkout.session.completed shaped synthetic Event carrying a fictional address, example.com mail address, last4 0000, metadata, shipping and billing data; the real intake and the real repository as app_api_runtime over verified TLS; fails, never skips, without the settings",
+      "fixture_ids": [],
+      "clock_instant": "2030-01-01T00:00:00Z (Test Clock: only Date is faked; the signature timestamp is the Test Clock instant)",
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "The dispatch is called once with the verified Event ID and receipt { state RECEIVED, created true }"
+      ],
+      "expected_db_postconditions": [
+        "Exactly one webhook_receipts row with stripe_event_id, event_type, stripe_object_id = the Checkout Session ID, stripe_account_id NULL (always: SPEC-070 section 8, UCR-070-003 of PR #158; an Event with account null is recorded the same and an Event with an acct_ account is 400 with no row), livemode false, processing_state RECEIVED, payload_sha256 = SHA-256 of the raw bytes, processed_at and last_error_code NULL",
+        "canonical_snapshot is exactly the allowlisted items with the Event's values (event_id, event_type, event_created, livemode, object_type, object_id, status, payment_status, amount_total, currency, object_created, expires_at, payment_intent_id); its text contains none of example.com, Synthetic, 0000, order_ref, customer, shipping, billing, payment_method, metadata and is not the raw body",
+        "Neither the raw body, nor any personal value of it, nor the card, nor the metadata, nor the client reference is in any row of any table of the app schema",
+        "A test-mode Event sent to a live-mode intake is 400 with no row; a live-mode Event to a live-mode intake stores livemode true"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-PAY-WHK-007-002",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "PAY-WHK-007",
+        "PAY-WHK-008",
+        "REL-WHK-002",
+        "SEC-PAY-008",
+        "DEV-DB-007",
+        "DB-TXN-002"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [
+        "uq_webhook_receipts_stripe_event_id"
+      ],
+      "preconditions": "Independent real PG17 database with every migration applied; createWebhookReceiptRepository on an app_api_runtime pool over verified TLS; a counting fake pool for the input checks; synthetic Event IDs only",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [],
+      "expected_db_postconditions": [
+        "The first resolve is created with one RECEIVED row holding the input's columns; the second is existing / RECEIVED, and a different digest, type, object, account, livemode or snapshot in the second input changes nothing (the whole row, updated_at included, is identical); created and existing carry the row's updated_at (UTC text with six fractional digits, equal to the row's updated_at at microsecond precision), the same value both times",
+        "For a row that is PROCESSED, IGNORED, FAILED_RETRYABLE or REVIEW_REQUIRED the result is existing with that state and the row is left as it is, with the row's updated_at",
+        "Eight resolves of the same Event ID at once give exactly 1 created and 7 existing, one row, and no rejection (no 23505 reaches the caller)",
+        "A wrong Event ID, event type, object ID, account ID, livemode, digest length or type, or a snapshot with a key outside the allowlist or that is not an object, is refused with an Error before any connection is taken (counting fake pool), and the message does not contain the value"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-PAY-WHK-003-001",
+      "level": "API",
+      "suite": "api",
+      "upstream_rule_ids": [
+        "PAY-WHK-003",
+        "PAY-WHK-004",
+        "OBS-SEC-012",
+        "SPEC-070-17.1",
+        "API-WHK-001",
+        "SEC-ABU-030"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-WHK-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "The Stripe Webhook intake (apps/api/src/api/webhooks/stripe.ts, route not registered) mounted on a throwaway Hono app with the production request-context middleware; the real test-mode verifier over raw bytes with real signatures; a fake Receipt repository that records its input; a stage 2 hook spy; a dispatch spy that answers 202; a collecting log sink; no database; synthetic Events only. The account rule is UCR-070-003 of specification PR #158 (SPEC-070 section 8, section 17.1 step 3, SPEC-110 section 32 step 5): this system does not use Stripe Connect, so an Event whose top-level account is neither absent nor null is refused whatever its value",
+      "fixture_ids": [],
+      "clock_instant": "2030-01-01T00:00:00Z (Test Clock: only Date is faked; the signature timestamp is the Test Clock instant)",
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": 400,
+      "expected_domain_postconditions": [
+        "A correctly signed Event whose top-level account is neither absent nor null (two well-formed acct_ IDs, an upper-case prefix, a bare prefix, another object's ID, an empty string, a number, an object, an array, a too long ID) is 400 WEBHOOK_SIGNATURE_INVALID (retryable false, details null, nothing of the Event in the answer); the stage 2 hook is called once before the refusal (the signature is valid, so the request consumes the global counter, SPEC-110 section 32 Rate limit) and the repository and the dispatch are called 0 times",
+        "Positive control: an Event with no account or with account null is dispatched once and recorded with stripeAccountId null; no fail-closed record is written for them"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "Each refused Event writes exactly one security.fail_closed.triggered with control_category webhook_signature, level ERROR, result REJECTED, failure_class SECURITY_FAILURE and error_code WEBHOOK_EVENT_INVALID"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-PAY-WHK-008-001",
+      "level": "API",
+      "suite": "api",
+      "upstream_rule_ids": [
+        "PAY-WHK-008",
+        "OBS-WHK-002",
+        "API-WHK-001"
+      ],
+      "system_invariant_ids": [
+        "INV-010-10"
+      ],
+      "api_operation_ids": [
+        "API-WHK-001"
+      ],
+      "db_constraint_names": [
+        "uq_webhook_receipts_stripe_event_id"
+      ],
+      "preconditions": "The Stripe Webhook intake (apps/api/src/api/webhooks/stripe.ts, route not registered) mounted on a throwaway Hono app with the production request-context middleware and the Operation API-WHK-001 set as the route registry will; the real verifier over raw bytes with real signatures; a fake Receipt repository that records its input; a dispatch spy that answers 202; no database; synthetic Events only; the same cases also run on real PG17 with the real repository in db/l1-4a-stripe-webhook-intake-db.test.ts; UCR proposals W-2 / W-3 are used at their recommended values; a RECEIVED duplicate follows SPEC-110 section 32 step 9 (TC-PAY-WHK-008-002) and a REVIEW_REQUIRED duplicate section 32.2 (TC-PAY-WHK-008-003)",
+      "fixture_ids": [],
+      "clock_instant": "2030-01-01T00:00:00Z (Test Clock: only Date is faked; the signature timestamp is the Test Clock instant)",
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": 200,
+      "expected_domain_postconditions": [
+        "A new Event ID: the repository gets the Event's ID, type, object ID, account, livemode, the SHA-256 of the raw bytes and the snapshot, and the dispatch gets the verified Event with receipt { state RECEIVED, created true, updatedAt } where updatedAt is the value the creation returned, and no takeover is attempted",
+        "An existing PROCESSED or IGNORED Receipt is 200 with the shared success envelope and an empty data object (UCR proposal W-2 recommended value) and the dispatch is called 0 times",
+        "An existing FAILED_RETRYABLE Receipt is dispatched as the same Event with receipt { state FAILED_RETRYABLE, created false, updatedAt } where updatedAt is the value the read returned (UTC text with six fractional digits; on real PG17 it names the row's updated_at exactly), and no takeover is attempted and the dispatch's response is the answer"
+      ],
+      "expected_db_postconditions": [
+        "(db suite) Created, then PROCESSED, IGNORED and FAILED_RETRYABLE rows: the row is identical after every delivery, also when the second body of the same Event ID differs; the dispatch counts are 1, 1, 1 and 2"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-PAY-WHK-008-002",
+      "level": "API",
+      "suite": "api",
+      "upstream_rule_ids": [
+        "PAY-WHK-008",
+        "PAY-IDM-003",
+        "API-WHK-001",
+        "SPEC-110-32"
+      ],
+      "system_invariant_ids": [
+        "INV-010-10"
+      ],
+      "api_operation_ids": [
+        "API-WHK-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "The Stripe Webhook intake (apps/api/src/api/webhooks/stripe.ts, route not registered) mounted on a throwaway Hono app with the production request-context middleware and the Operation API-WHK-001 set as the route registry will; the real verifier over raw bytes with real signatures; a fake Receipt repository that records its input and whose takeover succeeds once for a RECEIVED Receipt the case marks as stale; a dispatch spy that answers 202; no database; synthetic Events only. The same values run on real PG17 with the real intake and repository in db/l1-4a-stripe-webhook-intake-db.test.ts (a Receipt's updated_at moved into the past on the administrator connection), and the repository's takeOver() and the microsecond updated_at on real PG17 in db/l1-4a-webhook-receipt-repository.test.ts (eight takeovers queued behind a row lock the administrator holds until pg_stat_activity shows them waiting). SPEC-110 section 32 step 9 and section 32.2 as merged in PR #158",
+      "fixture_ids": [],
+      "clock_instant": "2030-01-01T00:00:00Z (Test Clock: only Date is faked; the signature timestamp is the Test Clock instant)",
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": 503,
+      "expected_domain_postconditions": [
+        "A second delivery of a RECEIVED Receipt that was updated within 8 seconds (the takeover updates no row) is 503 TEMPORARY_UNAVAILABLE (retryable true, details null, nothing of the Event in the answer), the takeover is tried once after the resolve and the dispatch is called 0 times",
+        "A second delivery of a RECEIVED Receipt last updated more than 8 seconds ago is taken over: the same Event is dispatched once with receipt { state RECEIVED, created false, updatedAt } where updatedAt is the value the takeover wrote, and the dispatch's response is the answer; a further delivery right after it is 503 TEMPORARY_UNAVAILABLE without dispatch",
+        "A PROCESSED, IGNORED, FAILED_RETRYABLE or REVIEW_REQUIRED Receipt is never taken over, however old"
+      ],
+      "expected_db_postconditions": [
+        "(db suite) A Receipt the first delivery created just now: the second delivery leaves the row exactly as it was; a Receipt whose updated_at is 9 seconds old: the delivery that takes it over leaves the state RECEIVED and changes only updated_at, to the value it handed to the dispatch (updated_at = token::timestamptz)",
+        "(db suite, repository) takeOver() is not_taken_over and changes nothing for a Receipt created just now, one updated 6 seconds ago, a PROCESSED / IGNORED / FAILED_RETRYABLE / REVIEW_REQUIRED one an hour old and an unknown Event ID (no row created); it is taken_over for a RECEIVED Receipt updated 9 seconds ago, with updated_at moved to the statement's time and returned, no other column changed, and an immediate second takeover is not_taken_over",
+        "(db suite, repository) resolve() and takeOver() report updated_at as UTC text with six fractional digits that names the row's updated_at exactly; a Receipt whose updated_at is 2029-12-31T23:59:50.123457Z is read back as exactly that (the value rounded to milliseconds does not name the row)",
+        "(db suite, repository) Eight takeovers of the same stale Receipt released together from a row lock: exactly one taken_over and seven not_taken_over; the row's updated_at is the winner's and the state stays RECEIVED",
+        "(db suite, repository) An Event ID outside the format is refused with an Error before any connection is taken, and the message does not contain the value"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-PAY-WHK-008-003",
+      "level": "API",
+      "suite": "api",
+      "upstream_rule_ids": [
+        "PAY-WHK-008",
+        "API-WHK-001",
+        "SPEC-110-32.2"
+      ],
+      "system_invariant_ids": [
+        "INV-010-10"
+      ],
+      "api_operation_ids": [
+        "API-WHK-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "The Stripe Webhook intake (apps/api/src/api/webhooks/stripe.ts, route not registered) mounted on a throwaway Hono app with the production request-context middleware and the Operation API-WHK-001 set as the route registry will; the real verifier over raw bytes with real signatures; a fake Receipt repository that records its input; a dispatch spy that answers 202; no database; synthetic Events only; also run on real PG17 in db/l1-4a-stripe-webhook-intake-db.test.ts. SPEC-110 section 32.2 already decides a REVIEW_REQUIRED Receipt (200; a resend of the same Event alone is not expected to resolve it), so this case does not wait for UCR proposal W-4 (review of PR #157)",
+      "fixture_ids": [],
+      "clock_instant": "2030-01-01T00:00:00Z (Test Clock: only Date is faked; the signature timestamp is the Test Clock instant)",
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": 200,
+      "expected_domain_postconditions": [
+        "A second delivery of an Event whose Receipt is REVIEW_REQUIRED is 200 with the shared success envelope and an empty data object, the dispatch is called 0 times, and the state stays REVIEW_REQUIRED; the same Event ID with another body is answered the same way"
+      ],
+      "expected_db_postconditions": [
+        "(db suite) The row is unchanged (the digest and the snapshot are not overwritten) and no second row exists"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-PAY-IDM-003-001",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "PAY-IDM-003",
+        "PAY-WHK-007",
+        "PAY-WHK-008",
+        "API-WHK-001",
+        "SPEC-110-32",
+        "TST-CON-001"
+      ],
+      "system_invariant_ids": [
+        "INV-010-10"
+      ],
+      "api_operation_ids": [
+        "API-WHK-001"
+      ],
+      "db_constraint_names": [
+        "uq_webhook_receipts_stripe_event_id"
+      ],
+      "preconditions": "Independent real PG17 database with every migration applied; the real intake (apps/api/src/api/webhooks/stripe.ts, route not registered) and the real Receipt repository on one app_api_runtime pool of 8 connections over verified TLS (lock_timeout 5 s), opened before the race; the real verifier with real signatures; the dispatch spy holds its answer open until the case releases it; synthetic Events only",
+      "fixture_ids": [],
+      "clock_instant": "2030-01-01T00:00:00Z (Test Clock: only Date is faked; the signature timestamp is the Test Clock instant)",
+      "concurrency_seed": "N = 2 and N = 8 identical signed deliveries started together; (a) a new Event ID: the administrator connection holds an uncommitted Receipt of the same Event ID until pg_stat_activity shows N app_api_runtime sessions waiting for a lock, then rolls it back; (b) a RECEIVED Receipt whose updated_at is 30 seconds old: the administrator holds FOR UPDATE on the row until N sessions wait, then commits; no random seed",
+      "fault_points": [],
+      "expected_http": 503,
+      "expected_domain_postconditions": [
+        "(a) Exactly one delivery creates the Receipt and is dispatched with receipt { state RECEIVED, created true }; every other delivery answers 503 TEMPORARY_UNAVAILABLE while the dispatched one is still open, and the dispatch is called once in all",
+        "(b) Exactly one delivery takes the Receipt over and is dispatched with receipt { state RECEIVED, created false }; every other delivery answers 503 TEMPORARY_UNAVAILABLE while the dispatched one is still open, and the dispatch is called once in all"
+      ],
+      "expected_db_postconditions": [
+        "One webhook_receipts row for the Event ID, RECEIVED; its updated_at is the value handed to the dispatch (updated_at = token::timestamptz)"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-WHK-003-001",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "REL-WHK-003",
+        "REL-DB-006",
+        "API-WHK-001"
+      ],
+      "system_invariant_ids": [
+        "INV-010-10"
+      ],
+      "api_operation_ids": [
+        "API-WHK-001"
+      ],
+      "db_constraint_names": [
+        "uq_webhook_receipts_stripe_event_id"
+      ],
+      "preconditions": "Independent real PG17 database with every migration applied; the real intake and repository as app_api_runtime; a refused connection, a trigger of the test database that fails INSERT into webhook_receipts with SQLSTATE 57014, and the commit proxy (drop_request and drop_ack) in front of the connection (plain transport; TLS is not carried); a fake repository variant in api/l1-4a-stripe-webhook-intake.test.ts covers 08006, 57014, commit_unknown and a non-database exception for the resolve and for the takeover of a stale RECEIVED Receipt",
+      "fixture_ids": [],
+      "clock_instant": "2030-01-01T00:00:00Z (Test Clock: only Date is faked; the signature timestamp is the Test Clock instant)",
+      "concurrency_seed": null,
+      "fault_points": [
+        "FP.WEBHOOK.BEFORE_RECEIPT_COMMIT",
+        "FP.DB.AFTER_COMMIT_SENT_BEFORE_ACK"
+      ],
+      "expected_http": 503,
+      "expected_domain_postconditions": [
+        "Each failure is 503 DATABASE_TEMPORARY_FAILURE (retryable true, details null) and the dispatch is called 0 times; an exception that is not a database failure is 500 INTERNAL_ERROR with nothing of it in the answer; the same holds when the takeover of a stale RECEIVED Receipt fails (api suite)"
+      ],
+      "expected_db_postconditions": [
+        "A connection that cannot be made, a failing statement before COMMIT (the fault fired) and a lost COMMIT request (drop_request) leave 0 rows; after the fault is removed or on a healthy pool the resent Event creates exactly one row and is dispatched once",
+        "A lost COMMIT acknowledgement (drop_ack) leaves the one committed RECEIVED row; the resent Event does not create a second row and, because the committed Receipt was updated within 8 seconds, is 503 TEMPORARY_UNAVAILABLE with no dispatch and the row unchanged (SPEC-110 section 32 step 9)"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-SEC-PII-007-001",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "SEC-PII-007",
+        "PAY-SEC-003",
+        "SEC-PAY-002",
+        "DEV-API-009"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "The verified Event of createStripeWebhookVerifier observed through its snapshot, objectId and account; a synthetic checkout.session.completed Event with fictional personal data; no database, no network",
+      "fixture_ids": [],
+      "clock_instant": "2030-01-01T00:00:00Z (Test Clock: only Date is faked; the signature timestamp is the Test Clock instant)",
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "The snapshot is exactly the allowlisted items (event_id, event_type, event_created, livemode, object_type, object_id, status, payment_status, amount_total, amount, currency, object_created, expires_at, payment_intent_id, charge_id) with the Event's values; no key outside it and no excluded name or personal value appears anywhere in it",
+        "A value of the wrong type or shape (a numeric string amount, an upper-case currency or status, an expanded payment_intent object, a too long string, a negative, fractional or non-finite number) is omitted and the Event is still verified; `account` is null for an Event whose account is absent or null and never enters the snapshot; an Event whose account is present, a well-formed acct_ ID or any other value, is refused (SPEC-070 section 8, UCR-070-003 of PR #158, TC-PAY-WHK-003-001)",
+        "snapshotOfWebhookEvent does not change its input object: the input is deep equal to a structuredClone taken before the call, also after the returned snapshot is modified"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-DEV-API-009-001",
+      "level": "Security",
+      "suite": "security",
+      "upstream_rule_ids": [
+        "DEV-API-009",
+        "OBS-WHK-001",
+        "SEC-PII-007"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-WHK-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "The Stripe Webhook intake (apps/api/src/api/webhooks/stripe.ts, route not registered) mounted on a throwaway Hono app with the production request-context middleware and the Operation API-WHK-001 set as the route registry will; the real verifier over raw bytes with real signatures; a fake Receipt repository that records its input; a dispatch spy that answers 202; no database; synthetic Events only; every log line and every answer of each path is observed",
+      "fixture_ids": [],
+      "clock_instant": "2030-01-01T00:00:00Z (Test Clock: only Date is faked; the signature timestamp is the Test Clock instant)",
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "On a new Event, a previous-secret Event, a refused signature, a body of the wrong shape, a body above 1 MiB, a PROCESSED duplicate, a RECEIVED duplicate (503, and one taken over and dispatched) and a database failure whose exception carries personal values, no log line and no answer contains the raw body, a fragment of it, a Stripe-Signature, a v1 value, a secret, an address, a mail address, a client reference or a customer ID",
+        "The repository input has exactly the keys canonicalSnapshot, eventType, livemode, payloadSha256, stripeAccountId, stripeEventId, stripeObjectId, and neither it nor the dispatched delivery contains the raw body or a personal value"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "No log record has a raw_body, body, signature, headers or payload field"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
       "test_case_id": "TC-OBS-REC-010-002",
       "level": "Unit",
       "suite": "unit",
@@ -45438,6 +46301,481 @@
       "expected_provider_postconditions": [
         "The port is asked at most once per request, after the step 2 record and before the release, and never for PREPARED"
       ],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-BR-SAL-010-001",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "BR-SAL-010",
+        "DB-SAL-003",
+        "UCR-030-005",
+        "TST-UNT-003"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Unit, no database: the pure predicates isSaleName and normalizeSaleName of packages/domain on synthetic strings (a one-character name, 200 and 201 code points of Japanese and of four-byte characters, spaces and an ideographic space only, each of the 25 code points String.prototype.trim() removes at either end and inside, C0, DEL and C1 characters, lone surrogates, a composed and a decomposed character)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "isSaleName accepts a name that is already trimmed, of 1 to 200 Unicode code points (200 four-byte characters, 400 UTF-16 units, are accepted; 201 are not), free of Cc (U+0000-U+001F, U+007F-U+009F) and well-formed; it rejects the empty string, white space only, a value whose first or last character is one of the 25 code points trim() removes, any control character (U+0085 and U+009F at an end are rejected as Cc, not trimmed), and a lone surrogate; it does not trim and applies no Unicode normalization",
+        "normalizeSaleName trims and returns the trimmed value (\"\\t商品\\n\" is \"商品\"), or null when the trimmed value breaks the rule (white space only, 201 code points after trimming, a C1 character at an end, a control character, a lone surrogate)"
+      ],
+      "expected_db_postconditions": [
+        "No database is used"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-BR-SAL-011-001",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "BR-SAL-011",
+        "PAY-ORD-007",
+        "DB-MNY-003",
+        "UCR-030-006",
+        "TST-UNT-003"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Unit, no database: SALE_AMOUNT_LIMIT, isWithinSaleAmountLimit and saleTotal of packages/domain on synthetic BigInt amounts (0, 1, 99,999,999, 100,000,000, a negative amount, the largest bigint and one more, 50 lines of 99,999,999 x 2,147,483,647)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "The limit is the BigInt 99,999,999; 0 to 99,999,999 are within it and 100,000,000, a negative amount and the largest bigint are not",
+        "saleTotal is the exact BigInt sum of unit price x quantity (33,333,333 x 3 is 99,999,999; two lines of 50,000,000 are 100,000,000; 50 lines of 99,999,999 x 2,147,483,647 are summed without a Number error, beyond 2^53 and beyond the largest bigint)"
+      ],
+      "expected_db_postconditions": [
+        "No database is used"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-DB-TXN-005-008",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "DB-TXN-005",
+        "BR-SAL-010",
+        "BR-SAL-011",
+        "PAY-ORD-007",
+        "DB-MNY-001",
+        "API-IDM-004",
+        "REL-DB-002",
+        "INV-010-09"
+      ],
+      "system_invariant_ids": [
+        "INV-010-09"
+      ],
+      "api_operation_ids": [
+        "API-PUR-ENTRY-001",
+        "API-PUR-CART-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator; the purchase repository runs as app_api_runtime over verified TLS (privileges of migrations 0003 and 0011); Event, Offerings, Goods, Inventory rows and Business Profiles are created by the administrator connection and every result is read back on it; the DB-SAL-003 / DB-MNY-003 CHECKs of the file's own isolated database are dropped by tests/harness/db/sale-limit-faults.ts (a no-op until the migration of PR-SL-2) so that a name or a unit price that breaks the rule can be stored; fixtures come from tests/harness/db/entry-purchase-fixtures.ts and goods-purchase-fixtures.ts; synthetic data only (no real Email address, Secret, QR or person)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "A total above 99,999,999 (Entry 50,000,000 x 2; two Entry lines; an Entry and a Goods of 50,000,000; a Goods-only Cart; 99,999,999 x 2,147,483,647) returns the repository status total_over_limit, not a throw and not a PostgreSQL 22003 or 23514; the same key sent again is judged as a first request, and once the price is within the limit it creates the Order",
+        "A total of exactly 99,999,999 (33,333,333 x 3; 50,000,000 + 49,999,999) is created with total_amount 99999999; a unit price of exactly 99,999,999 and a price of 0 are created",
+        "A stored name that breaks BR-SAL-010 (spaces only, empty, an ideographic space only, 201 code points, a trailing no-break space, a leading ideographic space, a C1 character, a tab) in an Entry or a Goods, and a stored unit price of 100,000,000 or the largest bigint, throw a plain error (no code, not a RangeError, no value in the message) about the name or the amount; a name of 200 four-byte characters is created and the Snapshot keeps it unchanged",
+        "The checks come in the order of SPEC-110 section 28 and API-PUR-CART-001 Currency: currency first (a Cart whose readable items mix currencies throws the currency defect whatever the sale judgement of the other items, also when its total is above the limit), then the sale judgement (a target that is not on sale is rejected with its reason even when its name or price breaks the rule), then name, then unit price (a name defect and an amount defect come before total_over_limit), then the total"
+      ],
+      "expected_db_postconditions": [
+        "After total_over_limit, a name defect, a price defect and a currency defect every table the purchase owns is unchanged (Orders, Items, Allocations, Goods Order Items, Offering counters and updated_at, Inventory counters, replay records)"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-004-210",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "TST-API-004",
+        "API-PUR-ENTRY-001",
+        "BR-SAL-010",
+        "BR-SAL-011",
+        "SEC-ABU-029",
+        "API-IDM-004",
+        "TST-RLM-004",
+        "TST-GEN-004",
+        "SPEC-110-24.1"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-PUR-ENTRY-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Real PostgreSQL 17 as in TC-API-004-206 (createApp with the real Entry purchase and pre-check repositories on app_api_runtime over verified TLS, the in-memory rate limit, a scripted Checkout port, a stub Principal source that names a real Business Profile row); the DB-SAL-003 / DB-MNY-003 CHECKs of the file's own isolated database are dropped by tests/harness/db/sale-limit-faults.ts (a no-op until the migration of PR-SL-2)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [
+        201,
+        422,
+        500
+      ],
+      "expected_domain_postconditions": [
+        "A purchase whose total is above 99,999,999 (50,000,000 x 2; 99,999,999 x 2,147,483,647) is 422 DOMAIN_RULE_VIOLATION (retryable false, details null, no amount in the body); Stage 3 is neither evaluated nor recorded (the pre-check total is above the limit); the repository is reached once; no Checkout and no purchase_started record; the same key sent again is again 422, and once the price is within the limit the same key and body create the Order; exactly 99,999,999 is 201 with Stage 3 recorded once and Checkout started after the commit",
+        "A stored name that breaks BR-SAL-010 is 500 INTERNAL_ERROR with details null and no value in the body, Stage 3 stays recorded (the total is within the limit); a stored unit price of 100,000,000 is 500 with Stage 3 not recorded (the pre-check total is already above the limit); the 200-code-point name of four-byte characters is 201 and the Snapshot keeps the name"
+      ],
+      "expected_db_postconditions": [
+        "Every refused request (422 or 500) leaves every table of the app schema unchanged (fingerprint of all tables), including idempotency_records; the port is not called"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-004-312",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "TST-API-004",
+        "API-PUR-CART-001",
+        "BR-SAL-010",
+        "BR-SAL-011",
+        "SEC-ABU-029",
+        "API-IDM-004",
+        "TST-RLM-004",
+        "TST-GEN-004",
+        "SPEC-110-24.1"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-PUR-CART-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Real PostgreSQL 17 as in TC-API-004-001 (Cart); the DB-SAL-003 / DB-MNY-003 CHECKs of the file's own isolated database are dropped by tests/harness/db/sale-limit-faults.ts (a no-op until the migration of PR-SL-2)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [
+        201,
+        409,
+        422,
+        500
+      ],
+      "expected_domain_postconditions": [
+        "(a) Three products of one currency at 50,000,000 x 1 (and an Entry of 60,000,000 with a Goods of 40,000,000) are 422 DOMAIN_RULE_VIOLATION with details null and no item_failures; Stage 3 is neither evaluated nor recorded; the Order is not split; the same key and another key sent again are again 422. (b) A Cart of exactly 99,999,999 (50,000,000 + 49,999,999) is 201 with Stage 3 recorded for both resources. (c) Products of two currencies at 50,000,000 x 1 each are 500 INTERNAL_ERROR, not 422, with Stage 3 neither evaluated nor recorded; two currencies within the limit stay 500 with Stage 3 recorded (TC-API-004-310 (i)). (d) A stored name that breaks BR-SAL-010 in a Goods is 500 with Stage 3 recorded; a stored unit price of 100,000,000 is 500 with Stage 3 not recorded. A Cart with a target that is not purchasable and a total above the limit is the 409 item_failures, not 422"
+      ],
+      "expected_db_postconditions": [
+        "Every refused request leaves every table of the app schema unchanged (fingerprint of all tables): no Order, Item, Allocation, Goods Order Item, counter change or replay record; the port is not called and no payment.order.purchase_started is recorded"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-RLM-004-296",
+      "level": "API",
+      "suite": "api",
+      "upstream_rule_ids": [
+        "TST-RLM-004",
+        "TST-RLM-010",
+        "SEC-ABU-029",
+        "API-PUR-ELG-001",
+        "API-PUR-ENTRY-001",
+        "API-PUR-CART-001",
+        "BR-SAL-011",
+        "SPEC-110-24.1"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-PUR-ENTRY-001",
+        "API-PUR-CART-001",
+        "API-PUR-ELG-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "In-process Hono app with the memory store double; recording purchase, pre-check and Checkout doubles (tests/harness/api); the repository status total_over_limit is queued by the double; no database",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [
+        200,
+        201,
+        409,
+        422,
+        500
+      ],
+      "expected_domain_postconditions": [
+        "passesPurchaseStartPrecheck is true only when every target is purchasable and the BigInt sum of the read unit price x the requested quantity is at most 99,999,999 (exactly 99,999,999 true, 100,000,000 false, 99,999,999 x 2,147,483,647 and 50 such lines false, the currency is not read); a purchasable target without a unit price throws; the service result carries the unit price as a decimal string (null for a Karaoke and a missing target)",
+        "An Entry purchase or a Cart whose read total is above the limit does not evaluate or record Stage 3 and reaches the Transaction once, whose total_over_limit is 422 DOMAIN_RULE_VIOLATION with details null and no Checkout or purchase_started record; a total of exactly 99,999,999 records Stage 3 and its created is 201; a price that changed between the pre-check and the Transaction keeps Stage 3 recorded and is still 422; a target that is not purchasable is the 409 and records no Stage 3",
+        "API-PUR-ELG-001 keeps its five-key items and its Reasons: items whose total is above the limit are still purchasable with reasons [] and no unit price, total or limit in the response"
+      ],
+      "expected_db_postconditions": [
+        "No database is used"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-RLM-004-297",
+      "level": "Security",
+      "suite": "security",
+      "upstream_rule_ids": [
+        "TST-RLM-004",
+        "TST-RLM-002",
+        "SEC-ABU-029",
+        "SEC-ABU-013",
+        "API-RLC-006",
+        "API-PUR-CART-001",
+        "API-PUR-ENTRY-001",
+        "BR-SAL-011"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-PUR-CART-001",
+        "API-PUR-ENTRY-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "A real Redis (TEST_REDIS_URL, fails and never skips without it), run one file at a time by the backend-redis project; createApp over the real rate limit store with recording purchase, pre-check and Checkout doubles (no database); five authenticated principals over the same Offering and Goods references; every target admits any requested quantity (Offering capacity and purchase limit, Goods saleable capacity and purchase limit at 2,147,483,647), so only the read total can make the pre-check skip Stage 3; Stage 3 evaluations are counted on a recording wrapper of the real Redis store; every case has its own references and Auth Subjects",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [
+        201,
+        409,
+        422,
+        429
+      ],
+      "expected_domain_postconditions": [
+        "Five principals sending over-limit Carts (an Entry and a Goods of 50,000,000 each, both purchasable) and over-limit Entry purchases (1,000 x 2,147,483,647) three times each get 422 DOMAIN_RULE_VIOLATION every time, no Stage 3 evaluation reaches the real Redis store, and the Stage 3 counters of the Offering and the Goods in Redis (key and members with scores) are identical before and after; the legitimate purchases of the same resources afterwards are 201 until the limit itself is reached (the third is 429), so the counter counts only the legitimate ones; a total of exactly 99,999,999 is recorded, the unit above is not; a Cart with a target that is not purchasable writes no counter"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-BR-SAL-010-002",
+      "level": "Security",
+      "suite": "security",
+      "upstream_rule_ids": [
+        "BR-SAL-010",
+        "SEC-PAY-003",
+        "PAY-ORD-005",
+        "UCR-030-005"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Stripe simulator double with the production Checkout Session creator (tests/harness/providers/stripe-checkout-support.ts, fake timers); synthetic names only",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "A name of 1 character, 200 Japanese characters, 200 four-byte characters (400 UTF-16 units), 199 letters and one four-byte character, and names with an inner space, ideographic space or no-break space are SUCCEEDED with one Stripe call, and the name sent is the input unchanged, also next to other lines",
+        "201 characters (BMP and four-byte), the empty name, spaces only, an ideographic space only, a leading or trailing space, ideographic space, no-break space, byte order mark or line separator, a C1 character (U+0085, U+009F) at an end or inside, a C0 character, a tab, a newline, DEL and a lone surrogate are BLOCKED INPUT_INVALID with invocations 0; one bad name among 100 lines refuses the whole request"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [
+        "The double records 0 requests and creates 0 Sessions for every refused name; an accepted name is the one the double recorded"
+      ],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-BR-SAL-011-002",
+      "level": "Security",
+      "suite": "security",
+      "upstream_rule_ids": [
+        "BR-SAL-011",
+        "SEC-PAY-003",
+        "PAY-ORD-005",
+        "PAY-ORD-007",
+        "UCR-030-006"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Stripe simulator double with the production Checkout Session creator (tests/harness/providers/stripe-checkout-support.ts, fake timers); synthetic amounts only; the Stripe contract test (G9) is not run (no non-production credential)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "A unit price of 99,999,999 x 1, a line total of exactly 99,999,999, an order total of exactly 99,999,999 across two lines or across 100 lines, and a unit price of 0 at the quantity 2,147,483,647 are SUCCEEDED with one Stripe call and the unit amounts and quantities sent equal to the input",
+        "A unit price of 100,000,000, a line total of 100,000,000 with every unit price within the limit, an order total of 100,000,000 across lines, 99,999,999 x 2,147,483,647, 2^53 and the largest safe integer are BLOCKED INPUT_INVALID with invocations 0; the quantity range is unchanged (0, a fraction and 2^53 are refused, 2,147,483,647 is accepted at a price of 0); a log line carries no refused amount"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [
+        "The double records 0 requests and creates 0 Sessions for every refused amount; an accepted request is recorded with the input values"
+      ],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-BR-SAL-011-003",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "BR-SAL-011",
+        "PAY-ORD-007",
+        "PAY-CHK-010",
+        "DB-MNY-003",
+        "SEC-PAY-003",
+        "UCR-030-006"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator; the Checkout Attempt repository (prepareCheckoutAttempt) runs as app_api_runtime over verified TLS; each boundary PREPARED Order is created by the real purchase repository (tests/harness/db/checkout-attempt-fixtures.ts) from an Entry Offering (and, for the two-line case, Goods) whose unit price is the boundary price and a purchase of the boundary quantity (capacity and purchase limit 2,147,483,647 for the largest quantity), so its lines, HELD Allocations and total come from one Transaction A and nothing is rewritten afterwards; the snapshot is given to the production Stripe Checkout Session creator on the simulator double (tests/harness/providers/stripe-checkout-support.ts, fake timers); the Stripe contract test (G9) is not run; synthetic data only",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "A unit price of exactly 99,999,999 x 1, two lines that sum to exactly 99,999,999 (50,000,000 + 49,999,999), one line of 33,333,333 x 3, and a unit price of 0 at the quantity 2,147,483,647 (Order total 0) are not refused by the conversion: prepare returns a start with mode created",
+        "The request snapshot lists the stored lines in line order with unitAmount and quantity equal to the stored values, as safe integers; the Order total in the database equals the exact BigInt sum of the line totals"
+      ],
+      "expected_db_postconditions": [
+        "Before the start each Order Item's quantity equals the quantity of its own Allocation (DB-TXN-005) and the Order total is the boundary total; exactly one Checkout Attempt with creation_result PENDING exists for the Order after the start; the stored unit_amount and quantity re-read on the administrator connection are the boundary values"
+      ],
+      "expected_provider_postconditions": [
+        "The Stripe Adapter given the snapshot is SUCCEEDED with one call and amountTotal equal to the Order total; the unit_amount and quantity sent to the double equal the stored values for every line"
+      ],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-TST-SEED-003-029",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "DB-SEED-003",
+        "DB-SAL-003",
+        "BR-SAL-010",
+        "TST-SEED-003",
+        "TST-UNT-003",
+        "UCR-030-005"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Unit, no database: parseInitialDataInput on complete synthetic inputs in which the first Offering, the first Goods or the Sales Configuration carries each name of the BR-SAL-010 boundary table (empty, spaces, ideographic space, 201 code points of both widths, control characters, C1 at an end, lone surrogates)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "For each of the three targets a name that is empty, white space only, 201 code points, or contains a control character (a C1 character at an end is not removed by trim) or a lone surrogate is rejected with INITIAL_DATA_INPUT_INVALID only, no input value in the result; 200 code points of four-byte characters and an inner space are accepted unchanged; surrounding white space is removed and the trimmed value is the one returned (\"\\t商品\\n\" is \"商品\"; padding on a 200-code-point name does not count)",
+        "The Event name and the Exclusive Scope name keep their surrounding white space and are not under BR-SAL-010; one invalid name among valid rows rejects the whole input"
+      ],
+      "expected_db_postconditions": [
+        "No database is used"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-TST-SEED-003-030",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "DB-SEED-003",
+        "DB-MNY-003",
+        "BR-SAL-011",
+        "TST-SEED-003",
+        "TST-UNT-003",
+        "UCR-030-006"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Unit, no database: parseInitialDataInput on complete synthetic inputs whose first Offering, Goods or Sales Configuration has the given unit_amount",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "For each of the three targets 0, 1 and 99,999,999 are accepted; 100,000,000, 2,147,483,648 and Number.MAX_SAFE_INTEGER are rejected with INITIAL_DATA_INPUT_INVALID only (never cut to the limit, no amount in the result); sales_capacity and purchase_limit keep their int4 range"
+      ],
+      "expected_db_postconditions": [
+        "No database is used"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-TST-SEED-003-031",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "DB-SEED-003",
+        "DB-SAL-003",
+        "DB-MNY-003",
+        "BR-SAL-010",
+        "BR-SAL-011",
+        "TST-SEED-003",
+        "REL-DB-002",
+        "INF-SEED-004",
+        "INF-SEED-005",
+        "UCR-030-005",
+        "UCR-030-006"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied; seedInitialData and the CLI run as app_migrator (tests/harness/db/initial-data.ts); synthetic values only (DB-SEED-006)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "For each of the three targets a name that breaks BR-SAL-010 (seven violations) or a unit_amount of 100,000,000 is FAILED with PERMANENT_FAILURE and INITIAL_DATA_INPUT_INVALID, the whole input is rolled back and no value reaches the outcome; a name of 200 four-byte characters with a unit_amount of 99,999,999 is CREATED and stored as given; a name of \"\\t商品\\n\" (and with other trimmed white space) is CREATED and the stored name is the trimmed \"商品\", also for 200 characters with padding; the CLI exits with 2 and prints one FAILED line with the error code only, no name or amount in stdout or stderr; the Event and Exclusive Scope names are stored with their surrounding white space"
+      ],
+      "expected_db_postconditions": [
+        "After every FAILED run no row of any target (events, offerings, Goods, Inventory, Sales Configurations, Scopes, Slots) and no Audit Event remains and the whole-table snapshots are equal to those before; the stored name and unit_amount of a CREATED run are the trimmed and given values"
+      ],
+      "expected_provider_postconditions": [],
       "expected_observability": [],
       "sensitivity_class": "synthetic",
       "critical": true
@@ -46538,1344 +47876,6 @@
       "expected_provider_postconditions": ["No create or retrieve request"],
       "expected_observability": [
         "One CONSISTENCY_FAILURE ERROR; no reliability.unknown_result.opened"
-      ],
-      "sensitivity_class": "synthetic",
-      "critical": true
-    },
-    {
-      "test_case_id": "TC-INF-PRV-002-002",
-      "level": "Provider Contract Smoke",
-      "suite": "provider-contract",
-      "upstream_rule_ids": [
-        "INF-PRV-002",
-        "TST-PRV-003",
-        "BR-SAL-010",
-        "BR-SAL-011",
-        "SPEC-070-8",
-        "UCR-030-005",
-        "UCR-030-006"
-      ],
-      "system_invariant_ids": [],
-      "api_operation_ids": [],
-      "db_constraint_names": [],
-      "preconditions": "Manual G9 run with PROVIDER_CONTRACT_STRIPE_SECRET_KEY set to a dedicated test-mode key (sk_test_); the test fails, never skips, when it is missing or not a test key; not part of the PR gates G1..G8 and not run in CI; synthetic boundary name of 200 Unicode code points (supplementary-plane characters, 399 UTF-16 code units, one inner space)",
-      "fixture_ids": [],
-      "clock_instant": null,
-      "concurrency_seed": null,
-      "fault_points": [],
-      "expected_http": null,
-      "expected_domain_postconditions": [
-        "The Stripe Adapter creates a test-mode Session for a JPY line item with the 200-code-point name and unit price 99,999,999 x 1: SUCCEEDED, livemode false, amountTotal 99,999,999, currency JPY",
-        "The assertion receives only kind, errorCode, livemode, amountTotal and currency, so a failure never prints the Session ID or URL; a failed line item retrieve is reported with a fixed message"
-      ],
-      "expected_db_postconditions": [],
-      "expected_provider_postconditions": [
-        "The line item stored by Stripe keeps the name exactly as sent (compared as a boolean), unit_amount 99,999,999, quantity 1 and amount_total 99,999,999; if Stripe refuses either boundary value it is a conflict with SPEC-070 section 8 that needs a UCR"
-      ],
-      "expected_observability": [],
-      "sensitivity_class": "synthetic",
-      "critical": false
-    },
-    {
-      "test_case_id": "TC-BR-SAL-010-001",
-      "level": "Unit",
-      "suite": "unit",
-      "upstream_rule_ids": [
-        "BR-SAL-010",
-        "DB-SAL-003",
-        "UCR-030-005",
-        "TST-UNT-003"
-      ],
-      "system_invariant_ids": [],
-      "api_operation_ids": [],
-      "db_constraint_names": [],
-      "preconditions": "Unit, no database: the pure predicates isSaleName and normalizeSaleName of packages/domain on synthetic strings (a one-character name, 200 and 201 code points of Japanese and of four-byte characters, spaces and an ideographic space only, each of the 25 code points String.prototype.trim() removes at either end and inside, C0, DEL and C1 characters, lone surrogates, a composed and a decomposed character)",
-      "fixture_ids": [],
-      "clock_instant": null,
-      "concurrency_seed": null,
-      "fault_points": [],
-      "expected_http": null,
-      "expected_domain_postconditions": [
-        "isSaleName accepts a name that is already trimmed, of 1 to 200 Unicode code points (200 four-byte characters, 400 UTF-16 units, are accepted; 201 are not), free of Cc (U+0000-U+001F, U+007F-U+009F) and well-formed; it rejects the empty string, white space only, a value whose first or last character is one of the 25 code points trim() removes, any control character (U+0085 and U+009F at an end are rejected as Cc, not trimmed), and a lone surrogate; it does not trim and applies no Unicode normalization",
-        "normalizeSaleName trims and returns the trimmed value (\"\\t商品\\n\" is \"商品\"), or null when the trimmed value breaks the rule (white space only, 201 code points after trimming, a C1 character at an end, a control character, a lone surrogate)"
-      ],
-      "expected_db_postconditions": [
-        "No database is used"
-      ],
-      "expected_provider_postconditions": [],
-      "expected_observability": [],
-      "sensitivity_class": "synthetic",
-      "critical": false
-    },
-    {
-      "test_case_id": "TC-BR-SAL-011-001",
-      "level": "Unit",
-      "suite": "unit",
-      "upstream_rule_ids": [
-        "BR-SAL-011",
-        "PAY-ORD-007",
-        "DB-MNY-003",
-        "UCR-030-006",
-        "TST-UNT-003"
-      ],
-      "system_invariant_ids": [],
-      "api_operation_ids": [],
-      "db_constraint_names": [],
-      "preconditions": "Unit, no database: SALE_AMOUNT_LIMIT, isWithinSaleAmountLimit and saleTotal of packages/domain on synthetic BigInt amounts (0, 1, 99,999,999, 100,000,000, a negative amount, the largest bigint and one more, 50 lines of 99,999,999 x 2,147,483,647)",
-      "fixture_ids": [],
-      "clock_instant": null,
-      "concurrency_seed": null,
-      "fault_points": [],
-      "expected_http": null,
-      "expected_domain_postconditions": [
-        "The limit is the BigInt 99,999,999; 0 to 99,999,999 are within it and 100,000,000, a negative amount and the largest bigint are not",
-        "saleTotal is the exact BigInt sum of unit price x quantity (33,333,333 x 3 is 99,999,999; two lines of 50,000,000 are 100,000,000; 50 lines of 99,999,999 x 2,147,483,647 are summed without a Number error, beyond 2^53 and beyond the largest bigint)"
-      ],
-      "expected_db_postconditions": [
-        "No database is used"
-      ],
-      "expected_provider_postconditions": [],
-      "expected_observability": [],
-      "sensitivity_class": "synthetic",
-      "critical": false
-    },
-    {
-      "test_case_id": "TC-DB-TXN-005-008",
-      "level": "DB",
-      "suite": "db",
-      "upstream_rule_ids": [
-        "DB-TXN-005",
-        "BR-SAL-010",
-        "BR-SAL-011",
-        "PAY-ORD-007",
-        "DB-MNY-001",
-        "API-IDM-004",
-        "REL-DB-002",
-        "INV-010-09"
-      ],
-      "system_invariant_ids": [
-        "INV-010-09"
-      ],
-      "api_operation_ids": [
-        "API-PUR-ENTRY-001",
-        "API-PUR-CART-001"
-      ],
-      "db_constraint_names": [],
-      "preconditions": "Independent real PG17 database with every migration applied by app_migrator; the purchase repository runs as app_api_runtime over verified TLS (privileges of migrations 0003 and 0011); Event, Offerings, Goods, Inventory rows and Business Profiles are created by the administrator connection and every result is read back on it; the DB-SAL-003 / DB-MNY-003 CHECKs of the file's own isolated database are dropped by tests/harness/db/sale-limit-faults.ts (a no-op until the migration of PR-SL-2) so that a name or a unit price that breaks the rule can be stored; fixtures come from tests/harness/db/entry-purchase-fixtures.ts and goods-purchase-fixtures.ts; synthetic data only (no real Email address, Secret, QR or person)",
-      "fixture_ids": [],
-      "clock_instant": null,
-      "concurrency_seed": null,
-      "fault_points": [],
-      "expected_http": null,
-      "expected_domain_postconditions": [
-        "A total above 99,999,999 (Entry 50,000,000 x 2; two Entry lines; an Entry and a Goods of 50,000,000; a Goods-only Cart; 99,999,999 x 2,147,483,647) returns the repository status total_over_limit, not a throw and not a PostgreSQL 22003 or 23514; the same key sent again is judged as a first request, and once the price is within the limit it creates the Order",
-        "A total of exactly 99,999,999 (33,333,333 x 3; 50,000,000 + 49,999,999) is created with total_amount 99999999; a unit price of exactly 99,999,999 and a price of 0 are created",
-        "A stored name that breaks BR-SAL-010 (spaces only, empty, an ideographic space only, 201 code points, a trailing no-break space, a leading ideographic space, a C1 character, a tab) in an Entry or a Goods, and a stored unit price of 100,000,000 or the largest bigint, throw a plain error (no code, not a RangeError, no value in the message) about the name or the amount; a name of 200 four-byte characters is created and the Snapshot keeps it unchanged",
-        "The checks come in the order of SPEC-110 section 28 and API-PUR-CART-001 Currency: currency first (a Cart whose readable items mix currencies throws the currency defect whatever the sale judgement of the other items, also when its total is above the limit), then the sale judgement (a target that is not on sale is rejected with its reason even when its name or price breaks the rule), then name, then unit price (a name defect and an amount defect come before total_over_limit), then the total"
-      ],
-      "expected_db_postconditions": [
-        "After total_over_limit, a name defect, a price defect and a currency defect every table the purchase owns is unchanged (Orders, Items, Allocations, Goods Order Items, Offering counters and updated_at, Inventory counters, replay records)"
-      ],
-      "expected_provider_postconditions": [],
-      "expected_observability": [],
-      "sensitivity_class": "synthetic",
-      "critical": true
-    },
-    {
-      "test_case_id": "TC-API-004-210",
-      "level": "Integration",
-      "suite": "db",
-      "upstream_rule_ids": [
-        "TST-API-004",
-        "API-PUR-ENTRY-001",
-        "BR-SAL-010",
-        "BR-SAL-011",
-        "SEC-ABU-029",
-        "API-IDM-004",
-        "TST-RLM-004",
-        "TST-GEN-004",
-        "SPEC-110-24.1"
-      ],
-      "system_invariant_ids": [],
-      "api_operation_ids": [
-        "API-PUR-ENTRY-001"
-      ],
-      "db_constraint_names": [],
-      "preconditions": "Real PostgreSQL 17 as in TC-API-004-206 (createApp with the real Entry purchase and pre-check repositories on app_api_runtime over verified TLS, the in-memory rate limit, a scripted Checkout port, a stub Principal source that names a real Business Profile row); the DB-SAL-003 / DB-MNY-003 CHECKs of the file's own isolated database are dropped by tests/harness/db/sale-limit-faults.ts (a no-op until the migration of PR-SL-2)",
-      "fixture_ids": [],
-      "clock_instant": null,
-      "concurrency_seed": null,
-      "fault_points": [],
-      "expected_http": [
-        201,
-        422,
-        500
-      ],
-      "expected_domain_postconditions": [
-        "A purchase whose total is above 99,999,999 (50,000,000 x 2; 99,999,999 x 2,147,483,647) is 422 DOMAIN_RULE_VIOLATION (retryable false, details null, no amount in the body); Stage 3 is neither evaluated nor recorded (the pre-check total is above the limit); the repository is reached once; no Checkout and no purchase_started record; the same key sent again is again 422, and once the price is within the limit the same key and body create the Order; exactly 99,999,999 is 201 with Stage 3 recorded once and Checkout started after the commit",
-        "A stored name that breaks BR-SAL-010 is 500 INTERNAL_ERROR with details null and no value in the body, Stage 3 stays recorded (the total is within the limit); a stored unit price of 100,000,000 is 500 with Stage 3 not recorded (the pre-check total is already above the limit); the 200-code-point name of four-byte characters is 201 and the Snapshot keeps the name"
-      ],
-      "expected_db_postconditions": [
-        "Every refused request (422 or 500) leaves every table of the app schema unchanged (fingerprint of all tables), including idempotency_records; the port is not called"
-      ],
-      "expected_provider_postconditions": [],
-      "expected_observability": [],
-      "sensitivity_class": "synthetic",
-      "critical": true
-    },
-    {
-      "test_case_id": "TC-API-004-312",
-      "level": "Integration",
-      "suite": "db",
-      "upstream_rule_ids": [
-        "TST-API-004",
-        "API-PUR-CART-001",
-        "BR-SAL-010",
-        "BR-SAL-011",
-        "SEC-ABU-029",
-        "API-IDM-004",
-        "TST-RLM-004",
-        "TST-GEN-004",
-        "SPEC-110-24.1"
-      ],
-      "system_invariant_ids": [],
-      "api_operation_ids": [
-        "API-PUR-CART-001"
-      ],
-      "db_constraint_names": [],
-      "preconditions": "Real PostgreSQL 17 as in TC-API-004-001 (Cart); the DB-SAL-003 / DB-MNY-003 CHECKs of the file's own isolated database are dropped by tests/harness/db/sale-limit-faults.ts (a no-op until the migration of PR-SL-2)",
-      "fixture_ids": [],
-      "clock_instant": null,
-      "concurrency_seed": null,
-      "fault_points": [],
-      "expected_http": [
-        201,
-        409,
-        422,
-        500
-      ],
-      "expected_domain_postconditions": [
-        "(a) Three products of one currency at 50,000,000 x 1 (and an Entry of 60,000,000 with a Goods of 40,000,000) are 422 DOMAIN_RULE_VIOLATION with details null and no item_failures; Stage 3 is neither evaluated nor recorded; the Order is not split; the same key and another key sent again are again 422. (b) A Cart of exactly 99,999,999 (50,000,000 + 49,999,999) is 201 with Stage 3 recorded for both resources. (c) Products of two currencies at 50,000,000 x 1 each are 500 INTERNAL_ERROR, not 422, with Stage 3 neither evaluated nor recorded; two currencies within the limit stay 500 with Stage 3 recorded (TC-API-004-310 (i)). (d) A stored name that breaks BR-SAL-010 in a Goods is 500 with Stage 3 recorded; a stored unit price of 100,000,000 is 500 with Stage 3 not recorded. A Cart with a target that is not purchasable and a total above the limit is the 409 item_failures, not 422"
-      ],
-      "expected_db_postconditions": [
-        "Every refused request leaves every table of the app schema unchanged (fingerprint of all tables): no Order, Item, Allocation, Goods Order Item, counter change or replay record; the port is not called and no payment.order.purchase_started is recorded"
-      ],
-      "expected_provider_postconditions": [],
-      "expected_observability": [],
-      "sensitivity_class": "synthetic",
-      "critical": true
-    },
-    {
-      "test_case_id": "TC-RLM-004-296",
-      "level": "API",
-      "suite": "api",
-      "upstream_rule_ids": [
-        "TST-RLM-004",
-        "TST-RLM-010",
-        "SEC-ABU-029",
-        "API-PUR-ELG-001",
-        "API-PUR-ENTRY-001",
-        "API-PUR-CART-001",
-        "BR-SAL-011",
-        "SPEC-110-24.1"
-      ],
-      "system_invariant_ids": [],
-      "api_operation_ids": [
-        "API-PUR-ENTRY-001",
-        "API-PUR-CART-001",
-        "API-PUR-ELG-001"
-      ],
-      "db_constraint_names": [],
-      "preconditions": "In-process Hono app with the memory store double; recording purchase, pre-check and Checkout doubles (tests/harness/api); the repository status total_over_limit is queued by the double; no database",
-      "fixture_ids": [],
-      "clock_instant": null,
-      "concurrency_seed": null,
-      "fault_points": [],
-      "expected_http": [
-        200,
-        201,
-        409,
-        422,
-        500
-      ],
-      "expected_domain_postconditions": [
-        "passesPurchaseStartPrecheck is true only when every target is purchasable and the BigInt sum of the read unit price x the requested quantity is at most 99,999,999 (exactly 99,999,999 true, 100,000,000 false, 99,999,999 x 2,147,483,647 and 50 such lines false, the currency is not read); a purchasable target without a unit price throws; the service result carries the unit price as a decimal string (null for a Karaoke and a missing target)",
-        "An Entry purchase or a Cart whose read total is above the limit does not evaluate or record Stage 3 and reaches the Transaction once, whose total_over_limit is 422 DOMAIN_RULE_VIOLATION with details null and no Checkout or purchase_started record; a total of exactly 99,999,999 records Stage 3 and its created is 201; a price that changed between the pre-check and the Transaction keeps Stage 3 recorded and is still 422; a target that is not purchasable is the 409 and records no Stage 3",
-        "API-PUR-ELG-001 keeps its five-key items and its Reasons: items whose total is above the limit are still purchasable with reasons [] and no unit price, total or limit in the response"
-      ],
-      "expected_db_postconditions": [
-        "No database is used"
-      ],
-      "expected_provider_postconditions": [],
-      "expected_observability": [],
-      "sensitivity_class": "synthetic",
-      "critical": true
-    },
-    {
-      "test_case_id": "TC-RLM-004-297",
-      "level": "Security",
-      "suite": "security",
-      "upstream_rule_ids": [
-        "TST-RLM-004",
-        "TST-RLM-002",
-        "SEC-ABU-029",
-        "SEC-ABU-013",
-        "API-RLC-006",
-        "API-PUR-CART-001",
-        "API-PUR-ENTRY-001",
-        "BR-SAL-011"
-      ],
-      "system_invariant_ids": [],
-      "api_operation_ids": [
-        "API-PUR-CART-001",
-        "API-PUR-ENTRY-001"
-      ],
-      "db_constraint_names": [],
-      "preconditions": "A real Redis (TEST_REDIS_URL, fails and never skips without it), run one file at a time by the backend-redis project; createApp over the real rate limit store with recording purchase, pre-check and Checkout doubles (no database); five authenticated principals over the same Offering and Goods references; every target admits any requested quantity (Offering capacity and purchase limit, Goods saleable capacity and purchase limit at 2,147,483,647), so only the read total can make the pre-check skip Stage 3; Stage 3 evaluations are counted on a recording wrapper of the real Redis store; every case has its own references and Auth Subjects",
-      "fixture_ids": [],
-      "clock_instant": null,
-      "concurrency_seed": null,
-      "fault_points": [],
-      "expected_http": [
-        201,
-        409,
-        422,
-        429
-      ],
-      "expected_domain_postconditions": [
-        "Five principals sending over-limit Carts (an Entry and a Goods of 50,000,000 each, both purchasable) and over-limit Entry purchases (1,000 x 2,147,483,647) three times each get 422 DOMAIN_RULE_VIOLATION every time, no Stage 3 evaluation reaches the real Redis store, and the Stage 3 counters of the Offering and the Goods in Redis (key and members with scores) are identical before and after; the legitimate purchases of the same resources afterwards are 201 until the limit itself is reached (the third is 429), so the counter counts only the legitimate ones; a total of exactly 99,999,999 is recorded, the unit above is not; a Cart with a target that is not purchasable writes no counter"
-      ],
-      "expected_db_postconditions": [],
-      "expected_provider_postconditions": [],
-      "expected_observability": [],
-      "sensitivity_class": "synthetic",
-      "critical": true
-    },
-    {
-      "test_case_id": "TC-BR-SAL-010-002",
-      "level": "Security",
-      "suite": "security",
-      "upstream_rule_ids": [
-        "BR-SAL-010",
-        "SEC-PAY-003",
-        "PAY-ORD-005",
-        "UCR-030-005"
-      ],
-      "system_invariant_ids": [],
-      "api_operation_ids": [],
-      "db_constraint_names": [],
-      "preconditions": "Stripe simulator double with the production Checkout Session creator (tests/harness/providers/stripe-checkout-support.ts, fake timers); synthetic names only",
-      "fixture_ids": [],
-      "clock_instant": null,
-      "concurrency_seed": null,
-      "fault_points": [],
-      "expected_http": null,
-      "expected_domain_postconditions": [
-        "A name of 1 character, 200 Japanese characters, 200 four-byte characters (400 UTF-16 units), 199 letters and one four-byte character, and names with an inner space, ideographic space or no-break space are SUCCEEDED with one Stripe call, and the name sent is the input unchanged, also next to other lines",
-        "201 characters (BMP and four-byte), the empty name, spaces only, an ideographic space only, a leading or trailing space, ideographic space, no-break space, byte order mark or line separator, a C1 character (U+0085, U+009F) at an end or inside, a C0 character, a tab, a newline, DEL and a lone surrogate are BLOCKED INPUT_INVALID with invocations 0; one bad name among 100 lines refuses the whole request"
-      ],
-      "expected_db_postconditions": [],
-      "expected_provider_postconditions": [
-        "The double records 0 requests and creates 0 Sessions for every refused name; an accepted name is the one the double recorded"
-      ],
-      "expected_observability": [],
-      "sensitivity_class": "synthetic",
-      "critical": true
-    },
-    {
-      "test_case_id": "TC-BR-SAL-011-002",
-      "level": "Security",
-      "suite": "security",
-      "upstream_rule_ids": [
-        "BR-SAL-011",
-        "SEC-PAY-003",
-        "PAY-ORD-005",
-        "PAY-ORD-007",
-        "UCR-030-006"
-      ],
-      "system_invariant_ids": [],
-      "api_operation_ids": [],
-      "db_constraint_names": [],
-      "preconditions": "Stripe simulator double with the production Checkout Session creator (tests/harness/providers/stripe-checkout-support.ts, fake timers); synthetic amounts only; the Stripe contract test (G9) is not run (no non-production credential)",
-      "fixture_ids": [],
-      "clock_instant": null,
-      "concurrency_seed": null,
-      "fault_points": [],
-      "expected_http": null,
-      "expected_domain_postconditions": [
-        "A unit price of 99,999,999 x 1, a line total of exactly 99,999,999, an order total of exactly 99,999,999 across two lines or across 100 lines, and a unit price of 0 at the quantity 2,147,483,647 are SUCCEEDED with one Stripe call and the unit amounts and quantities sent equal to the input",
-        "A unit price of 100,000,000, a line total of 100,000,000 with every unit price within the limit, an order total of 100,000,000 across lines, 99,999,999 x 2,147,483,647, 2^53 and the largest safe integer are BLOCKED INPUT_INVALID with invocations 0; the quantity range is unchanged (0, a fraction and 2^53 are refused, 2,147,483,647 is accepted at a price of 0); a log line carries no refused amount"
-      ],
-      "expected_db_postconditions": [],
-      "expected_provider_postconditions": [
-        "The double records 0 requests and creates 0 Sessions for every refused amount; an accepted request is recorded with the input values"
-      ],
-      "expected_observability": [],
-      "sensitivity_class": "synthetic",
-      "critical": true
-    },
-    {
-      "test_case_id": "TC-BR-SAL-011-003",
-      "level": "DB",
-      "suite": "db",
-      "upstream_rule_ids": [
-        "BR-SAL-011",
-        "PAY-ORD-007",
-        "PAY-CHK-010",
-        "DB-MNY-003",
-        "SEC-PAY-003",
-        "UCR-030-006"
-      ],
-      "system_invariant_ids": [],
-      "api_operation_ids": [],
-      "db_constraint_names": [],
-      "preconditions": "Independent real PG17 database with every migration applied by app_migrator; the Checkout Attempt repository (prepareCheckoutAttempt) runs as app_api_runtime over verified TLS; each boundary PREPARED Order is created by the real purchase repository (tests/harness/db/checkout-attempt-fixtures.ts) from an Entry Offering (and, for the two-line case, Goods) whose unit price is the boundary price and a purchase of the boundary quantity (capacity and purchase limit 2,147,483,647 for the largest quantity), so its lines, HELD Allocations and total come from one Transaction A and nothing is rewritten afterwards; the snapshot is given to the production Stripe Checkout Session creator on the simulator double (tests/harness/providers/stripe-checkout-support.ts, fake timers); the Stripe contract test (G9) is not run; synthetic data only",
-      "fixture_ids": [],
-      "clock_instant": null,
-      "concurrency_seed": null,
-      "fault_points": [],
-      "expected_http": null,
-      "expected_domain_postconditions": [
-        "A unit price of exactly 99,999,999 x 1, two lines that sum to exactly 99,999,999 (50,000,000 + 49,999,999), one line of 33,333,333 x 3, and a unit price of 0 at the quantity 2,147,483,647 (Order total 0) are not refused by the conversion: prepare returns a start with mode created",
-        "The request snapshot lists the stored lines in line order with unitAmount and quantity equal to the stored values, as safe integers; the Order total in the database equals the exact BigInt sum of the line totals"
-      ],
-      "expected_db_postconditions": [
-        "Before the start each Order Item's quantity equals the quantity of its own Allocation (DB-TXN-005) and the Order total is the boundary total; exactly one Checkout Attempt with creation_result PENDING exists for the Order after the start; the stored unit_amount and quantity re-read on the administrator connection are the boundary values"
-      ],
-      "expected_provider_postconditions": [
-        "The Stripe Adapter given the snapshot is SUCCEEDED with one call and amountTotal equal to the Order total; the unit_amount and quantity sent to the double equal the stored values for every line"
-      ],
-      "expected_observability": [],
-      "sensitivity_class": "synthetic",
-      "critical": true
-    },
-    {
-      "test_case_id": "TC-TST-SEED-003-029",
-      "level": "Unit",
-      "suite": "unit",
-      "upstream_rule_ids": [
-        "DB-SEED-003",
-        "DB-SAL-003",
-        "BR-SAL-010",
-        "TST-SEED-003",
-        "TST-UNT-003",
-        "UCR-030-005"
-      ],
-      "system_invariant_ids": [],
-      "api_operation_ids": [],
-      "db_constraint_names": [],
-      "preconditions": "Unit, no database: parseInitialDataInput on complete synthetic inputs in which the first Offering, the first Goods or the Sales Configuration carries each name of the BR-SAL-010 boundary table (empty, spaces, ideographic space, 201 code points of both widths, control characters, C1 at an end, lone surrogates)",
-      "fixture_ids": [],
-      "clock_instant": null,
-      "concurrency_seed": null,
-      "fault_points": [],
-      "expected_http": null,
-      "expected_domain_postconditions": [
-        "For each of the three targets a name that is empty, white space only, 201 code points, or contains a control character (a C1 character at an end is not removed by trim) or a lone surrogate is rejected with INITIAL_DATA_INPUT_INVALID only, no input value in the result; 200 code points of four-byte characters and an inner space are accepted unchanged; surrounding white space is removed and the trimmed value is the one returned (\"\\t商品\\n\" is \"商品\"; padding on a 200-code-point name does not count)",
-        "The Event name and the Exclusive Scope name keep their surrounding white space and are not under BR-SAL-010; one invalid name among valid rows rejects the whole input"
-      ],
-      "expected_db_postconditions": [
-        "No database is used"
-      ],
-      "expected_provider_postconditions": [],
-      "expected_observability": [],
-      "sensitivity_class": "synthetic",
-      "critical": false
-    },
-    {
-      "test_case_id": "TC-TST-SEED-003-030",
-      "level": "Unit",
-      "suite": "unit",
-      "upstream_rule_ids": [
-        "DB-SEED-003",
-        "DB-MNY-003",
-        "BR-SAL-011",
-        "TST-SEED-003",
-        "TST-UNT-003",
-        "UCR-030-006"
-      ],
-      "system_invariant_ids": [],
-      "api_operation_ids": [],
-      "db_constraint_names": [],
-      "preconditions": "Unit, no database: parseInitialDataInput on complete synthetic inputs whose first Offering, Goods or Sales Configuration has the given unit_amount",
-      "fixture_ids": [],
-      "clock_instant": null,
-      "concurrency_seed": null,
-      "fault_points": [],
-      "expected_http": null,
-      "expected_domain_postconditions": [
-        "For each of the three targets 0, 1 and 99,999,999 are accepted; 100,000,000, 2,147,483,648 and Number.MAX_SAFE_INTEGER are rejected with INITIAL_DATA_INPUT_INVALID only (never cut to the limit, no amount in the result); sales_capacity and purchase_limit keep their int4 range"
-      ],
-      "expected_db_postconditions": [
-        "No database is used"
-      ],
-      "expected_provider_postconditions": [],
-      "expected_observability": [],
-      "sensitivity_class": "synthetic",
-      "critical": false
-    },
-    {
-      "test_case_id": "TC-TST-SEED-003-031",
-      "level": "DB",
-      "suite": "db",
-      "upstream_rule_ids": [
-        "DB-SEED-003",
-        "DB-SAL-003",
-        "DB-MNY-003",
-        "BR-SAL-010",
-        "BR-SAL-011",
-        "TST-SEED-003",
-        "REL-DB-002",
-        "INF-SEED-004",
-        "INF-SEED-005",
-        "UCR-030-005",
-        "UCR-030-006"
-      ],
-      "system_invariant_ids": [],
-      "api_operation_ids": [],
-      "db_constraint_names": [],
-      "preconditions": "Independent real PG17 database with every migration applied; seedInitialData and the CLI run as app_migrator (tests/harness/db/initial-data.ts); synthetic values only (DB-SEED-006)",
-      "fixture_ids": [],
-      "clock_instant": null,
-      "concurrency_seed": null,
-      "fault_points": [],
-      "expected_http": null,
-      "expected_domain_postconditions": [
-        "For each of the three targets a name that breaks BR-SAL-010 (seven violations) or a unit_amount of 100,000,000 is FAILED with PERMANENT_FAILURE and INITIAL_DATA_INPUT_INVALID, the whole input is rolled back and no value reaches the outcome; a name of 200 four-byte characters with a unit_amount of 99,999,999 is CREATED and stored as given; a name of \"\\t商品\\n\" (and with other trimmed white space) is CREATED and the stored name is the trimmed \"商品\", also for 200 characters with padding; the CLI exits with 2 and prints one FAILED line with the error code only, no name or amount in stdout or stderr; the Event and Exclusive Scope names are stored with their surrounding white space"
-      ],
-      "expected_db_postconditions": [
-        "After every FAILED run no row of any target (events, offerings, Goods, Inventory, Sales Configurations, Scopes, Slots) and no Audit Event remains and the whole-table snapshots are equal to those before; the stored name and unit_amount of a CREATED run are the trimmed and given values"
-      ],
-      "expected_provider_postconditions": [],
-      "expected_observability": [],
-      "sensitivity_class": "synthetic",
-      "critical": true
-    },
-    {
-      "test_case_id": "TC-SEC-DB-001-015",
-      "level": "DB",
-      "suite": "db",
-      "upstream_rule_ids": [
-        "SEC-DB-001",
-        "SEC-DB-002",
-        "SEC-DB-003",
-        "PAY-WHK-008",
-        "PAY-IDM-003",
-        "SPEC-110-32",
-        "SPEC-100-53",
-        "SPEC-100-57",
-        "SPEC-180-22.2",
-        "TST-GEN-004"
-      ],
-      "system_invariant_ids": [
-        "INV-010-08"
-      ],
-      "api_operation_ids": [],
-      "db_constraint_names": [],
-      "preconditions": "Independent real PG17 database; the migrations up to and including 0016 applied by app_migrator from a temporary copy of the repository migrations (ACLs snapshotted), then the 0017 file applied with runMigrations from a second temporary copy (nothing later); the app_api_runtime, app_email_runtime and app_reconciliation_runtime pools connect over verified TLS with the test CA; the expected privileges are the hand-written grant sets of tests/harness/db/webhook-receipt-runtime-grants.ts (WEBHOOK_GRANTS_0016 and WEBHOOK_GRANTS_0017), never read from the live database or the migration; synthetic rows only (the intake statements are rolled back; one PROCESSED Receipt is written by the administrator); fails, never skips, without the settings",
-      "fixture_ids": [
-        "tests/fixtures/db/required-catalog-0010.json"
-      ],
-      "clock_instant": null,
-      "concurrency_seed": null,
-      "fault_points": [],
-      "expected_http": null,
-      "expected_domain_postconditions": [],
-      "expected_db_postconditions": [
-        "0017 is exactly the two statements GRANT SELECT (updated_at) and GRANT UPDATE (updated_at) on app.webhook_receipts to app_api_runtime, with no PUBLIC, other role, sequence, ALL, grant option, INSERT, DELETE, TRUNCATE, other column, other table, DDL or REVOKE, and follows 0016_webhook_receipt_grants in the journal",
-        "The live table, column and any-column privileges of the four runtime roles and PUBLIC on webhook_receipts equal the 0017 grant set with no difference: SELECT stripe_event_id, processing_state, updated_at; the eight INSERT columns of 0016; UPDATE updated_at only; no table-level privilege for anybody; the column ACL equals the plan, none grantable; no runtime role has a sequence privilege on the identity sequence",
-        "Before 0017 the column ACL is exactly the 10 entries of 0016; 0017 adds exactly webhook_receipts.updated_at SELECT and UPDATE for app_api_runtime (12 entries) and removes none; every other table, column and sequence ACL is identical before and after; the catalog after 0017 equals the 0010 required catalog fixture exactly (0017 holds no DDL)",
-        "Over the runtime TLS pool the resolve INSERT ... RETURNING processing_state, updated_at and the SELECT of updated_at pass; the takeover statement of SPEC-110 section 32 step 9 (with RETURNING updated_at) updates no row on a RECEIVED Receipt created in the same transaction, one row on one whose updated_at is 9 seconds older, and no row on a PROCESSED Receipt an hour old, which stays unchanged; after ROLLBACK the row count is unchanged",
-        "SELECT * and SELECT of every column that is not granted (id, event_type, stripe_object_id, stripe_account_id, livemode, payload_sha256, canonical_snapshot, received_at, processed_at, last_error_code), UPDATE of every column but updated_at, an UPDATE that sets updated_at together with processing_state, an INSERT naming updated_at or any other ungranted column, DELETE and TRUNCATE are 42501 for app_api_runtime; UPDATE of updated_at passes and the row locks FOR UPDATE / FOR NO KEY UPDATE / FOR SHARE / FOR KEY SHARE pass (they follow the UPDATE privilege on any column); app_email_runtime and app_reconciliation_runtime are refused every statement, updated_at and the row locks included"
-      ],
-      "expected_provider_postconditions": [],
-      "expected_observability": [],
-      "sensitivity_class": "synthetic",
-      "critical": true
-    },
-    {
-      "test_case_id": "TC-SEC-DB-001-016",
-      "level": "DB",
-      "suite": "db",
-      "upstream_rule_ids": [
-        "SEC-DB-001",
-        "SEC-DB-002",
-        "SEC-DB-003",
-        "DB-PAY-001",
-        "DB-PAY-003",
-        "REL-PAY-004",
-        "REL-PAY-013",
-        "OBS-AUD-009",
-        "DB-FK-004",
-        "SPEC-100-53",
-        "SPEC-100-57",
-        "SPEC-180-22.2",
-        "SPEC-180-22.4",
-        "TST-GEN-004"
-      ],
-      "system_invariant_ids": [
-        "INV-010-08"
-      ],
-      "api_operation_ids": [],
-      "db_constraint_names": [],
-      "preconditions": "Independent real PG17 database; every repository migration before the 0018 file applied by app_migrator from a temporary copy of the repository migrations (ACLs snapshotted), then the 0018 file applied with runMigrations from a second temporary copy (nothing later); the app_api_runtime, app_email_runtime and app_reconciliation_runtime pools connect over verified TLS with the test CA; the expected privileges are the hand-written constants of tests/harness/db/reconciliation-runtime-grants.ts, never read from the live database or the migration; synthetic rows only (PREPARED Entry and mixed Entry and Goods Orders built by the real purchase repository as app_api_runtime, a PENDING Checkout Attempt older than 60 seconds); the Consistency Review Case table is not part of 0018 (its key and foreign keys wait for a revision of the specification that fixes the Case key and its foreign keys); fails, never skips, without the settings",
-      "fixture_ids": [
-        "tests/fixtures/db/required-catalog-0010.json"
-      ],
-      "clock_instant": null,
-      "concurrency_seed": null,
-      "fault_points": [],
-      "expected_http": null,
-      "expected_domain_postconditions": [],
-      "expected_db_postconditions": [
-        "0018 is exactly eleven GRANT statements to app_reconciliation_runtime (column-level SELECT on orders, order_items, entry_sales_allocations, goods_order_items, goods_sales_allocations, checkout_attempts and payment_bindings; column-level UPDATE on orders (state, updated_at) and checkout_attempts (creation_result, provider_response_at, last_error_code, updated_at); column-level INSERT on payment_bindings (order_id, checkout_attempt_id, stripe_checkout_session_id, checkout_session_created_at, amount_total, currency); table-level INSERT on audit_events) with no PUBLIC, other role, sequence, ALL, grant option, DELETE, TRUNCATE, DDL, REVOKE, consistency_review_cases, business_profiles, role_assignments, webhook_receipts, refund_records or ticket table, no checkout_attempts INSERT, no provider_request_started_at UPDATE and no payment_bindings UPDATE; it follows the previous migration in the journal",
-        "0018 adds exactly 46 ACL entries (45 column entries and INSERT on audit_events; none grantable; the role held none before); every other table, column and sequence ACL of every other role and PUBLIC is identical before and after; the catalog after 0018 equals the 0010 required catalog fixture exactly (0018 holds no DDL)",
-        "The live table, column and any-column privileges of app_reconciliation_runtime and PUBLIC equal the plan on the eight tables with no difference (PUBLIC nothing; the role only the plan's columns and INSERT on audit_events; no DELETE or TRUNCATE; no table-level privilege besides that INSERT); no runtime role has a privilege on any app sequence",
-        "The production Audit writer insertAuditEvent (RECOVERY_EXECUTION, SYSTEM_WORKER, RECON.CHECKOUT.UNKNOWN, with a recovery execution ID) runs inside a transaction() of the app_reconciliation_runtime pool without 42501; the callback's error rolls it back and the Audit Event count and the row by operation_execution_id are zero",
-        "An app_reconciliation_runtime transaction runs the claim (Order then Attempt FOR UPDATE, the clock judgement of the 60 second and 30 minute rules), the PENDING to UNKNOWN conversion, the snapshot, total and resource reads, a Binding INSERT with RETURNING and its read-back, UNKNOWN to FAILED with provider_response_at and last_error_code, the Order move to REVIEW_REQUIRED and an Audit Event INSERT; after ROLLBACK the Order, Attempt, Binding and Audit Event counts and rows are as seeded",
-        "bindCheckoutAndAwaitPayment of PR-L1-3b run on the app_reconciliation_runtime pool answers bound for a mixed Entry and Goods Order (Attempt SUCCEEDED with provider_response_at, one active Binding with the Session ID, the Order AWAITING_PAYMENT) and already_bound for the same input with no change; an AMOUNT_MISMATCH refusal commits the Attempt as UNKNOWN with the reason code and changes nothing else; no Audit Event is written by that bind",
-        "On each of the eight tables SELECT of every live column that is not granted, SELECT *, a statement mixing granted and ungranted columns, an INSERT naming any other live column (identity and generated columns take DEFAULT), UPDATE of every ungranted column, DELETE, TRUNCATE and, where no column is updatable, the four row locks are 42501; the granted INSERT columns alone reach NOT NULL (23502); an INSERT into checkout_attempts, an UPDATE of provider_request_started_at, any payment_bindings UPDATE, an INSERT into audit_events with RETURNING, and any access to business_profiles, role_assignments, webhook_receipts, refund_records, entry_tickets, notification_requests, consistency_review_cases and idempotency_records are 42501; row counts are unchanged",
-        "app_api_runtime keeps INSERT on audit_events and the prepare privileges of checkout_attempts, app_email_runtime, app_runtime and PUBLIC hold nothing on the eight tables, and prepareCheckoutAttempt run on the app_reconciliation_runtime pool fails with 42501 and writes nothing while the same call as app_api_runtime starts the Attempt"
-      ],
-      "expected_provider_postconditions": [],
-      "expected_observability": [],
-      "sensitivity_class": "synthetic",
-      "critical": true
-    },
-    {
-      "test_case_id": "TC-INF-HLT-006-023",
-      "level": "DB",
-      "suite": "db",
-      "upstream_rule_ids": [
-        "INF-HLT-006",
-        "SPEC-170-22-9",
-        "REL-DB-012",
-        "INF-RBK-002",
-        "DB-MIG-003"
-      ],
-      "system_invariant_ids": [],
-      "api_operation_ids": [],
-      "db_constraint_names": [],
-      "preconditions": "Independent real PG17 database in UTC and READ COMMITTED; only the repository migrations up to 0016_webhook_receipt_grants applied (the build released before 0017); synthetic history committed under 0016 before 0017 runs (Business Profiles, a Role Assignment, an Entry Order with its line, an Entry Allocation, a Checkout Attempt with its payment binding, two Webhook Receipts (PROCESSED and RECEIVED), a Notification Request, a Goods Order with its Goods Order Item and Allocation, Consistency Review Cases); readiness evaluated from a temporary directory holding those migrations, with the fixed 0010 required catalog fixture (0011-0017 hold no DDL; asserted equal to the old live catalog); then 0017, and no later migration, applied by runMigrations from a temporary directory holding the migrations up to 0017",
-      "fixture_ids": [
-        "tests/fixtures/db/required-catalog-0010.json"
-      ],
-      "clock_instant": null,
-      "concurrency_seed": null,
-      "fault_points": [],
-      "expected_http": null,
-      "expected_domain_postconditions": [
-        "No business mutation"
-      ],
-      "expected_db_postconditions": [
-        "SPEC-170 section 22 item 8: every table keeps exactly its rows, ids and values after 0017 (webhook_receipts included); no table is added; under 0016 app_api_runtime holds INSERT on webhook_receipts.stripe_event_id and SELECT on processing_state but neither SELECT nor UPDATE on updated_at, and after 0017 it holds SELECT and UPDATE on updated_at, still no UPDATE on processing_state, and keeps the 0016 privileges",
-        "Before and after 0017 the live catalog equals the 0010 fixture exactly (0017 holds no DDL and the required catalog records no ACL); after 0017 the journal has one row beyond the old set, and the old build is Ready with no failures for the setup, API and Reconciliation identities"
-      ],
-      "expected_provider_postconditions": [],
-      "expected_observability": [
-        "No readiness failure event"
-      ],
-      "sensitivity_class": "synthetic",
-      "critical": true
-    },
-    {
-      "test_case_id": "TC-INF-HLT-006-024",
-      "level": "DB",
-      "suite": "db",
-      "upstream_rule_ids": [
-        "INF-HLT-006",
-        "SPEC-170-22-9",
-        "REL-DB-012",
-        "INF-RBK-002",
-        "DB-MIG-003"
-      ],
-      "system_invariant_ids": [],
-      "api_operation_ids": [],
-      "db_constraint_names": [],
-      "preconditions": "Independent real PG17 database in UTC and READ COMMITTED; only the repository migrations before the 0018 file applied (the build released before 0018); synthetic history committed before 0018 runs (Business Profiles, a Role Assignment, an Entry Order with its line, an Entry Allocation, a Checkout Attempt with its payment binding, a Notification Request, a Goods Order with its Goods Order Item and Allocation, Consistency Review Cases); readiness evaluated from a temporary directory holding those migrations, with the fixed 0010 required catalog fixture (0011-0018 hold no DDL; asserted equal to the old live catalog); then 0018, and no later migration, applied by runMigrations from a temporary directory holding the migrations up to 0018",
-      "fixture_ids": [
-        "tests/fixtures/db/required-catalog-0010.json"
-      ],
-      "clock_instant": null,
-      "concurrency_seed": null,
-      "fault_points": [],
-      "expected_http": null,
-      "expected_domain_postconditions": [
-        "No business mutation"
-      ],
-      "expected_db_postconditions": [
-        "SPEC-170 section 22 item 8: every table keeps exactly its rows, ids and values after 0018; no table is added; app_reconciliation_runtime holds no UPDATE on orders.state or checkout_attempts.creation_result, no INSERT on payment_bindings.checkout_attempt_id and no INSERT on audit_events before 0018, and holds all four after",
-        "Before and after 0018 the live catalog equals the 0010 fixture exactly (0018 holds no DDL and the required catalog records no ACL); after 0018 the journal has one row beyond the old set, and the old build is Ready with no failures for the setup, API and Reconciliation identities (the Reconciliation identity is the one whose privileges changed)"
-      ],
-      "expected_provider_postconditions": [],
-      "expected_observability": [
-        "No readiness failure event"
-      ],
-      "sensitivity_class": "synthetic",
-      "critical": true
-    },
-    {
-      "test_case_id": "TC-SEC-PAY-005-001",
-      "level": "API",
-      "suite": "api",
-      "upstream_rule_ids": [
-        "SEC-PAY-005",
-        "SEC-API-014",
-        "PAY-WHK-005",
-        "DEV-API-008",
-        "API-WHK-001"
-      ],
-      "system_invariant_ids": [],
-      "api_operation_ids": [
-        "API-WHK-001"
-      ],
-      "db_constraint_names": [],
-      "preconditions": "The Stripe Webhook intake (apps/api/src/api/webhooks/stripe.ts, route not registered) mounted on a throwaway Hono app with the production request-context middleware and the Operation API-WHK-001 set as the route registry will; the real verifier over raw bytes with real signatures; a fake Receipt repository that records its input; a dispatch spy that answers 202; no database; synthetic Events only",
-      "fixture_ids": [],
-      "clock_instant": "2030-01-01T00:00:00Z (Test Clock: only Date is faked; the signature timestamp is the Test Clock instant)",
-      "concurrency_seed": null,
-      "fault_points": [],
-      "expected_http": 413,
-      "expected_domain_postconditions": [
-        "A correctly signed body of exactly 1,048,576 bytes reaches the verifier once and the repository once, with the SHA-256 of the exact raw bytes, and is dispatched",
-        "1,048,577 bytes is 413 PAYLOAD_TOO_LARGE in the shared envelope (retryable false, details null, request_id of the request) and the verifier, the stage 2 hook, the repository and the dispatch are called 0 times",
-        "A chunked body without Content-Length is refused the same way once the accumulated size passes 1 MiB, the reader is cancelled, and an endless stream is read at most a few chunks past the limit; a Content-Length smaller than the real body does not help; a Content-Length above 1 MiB is refused without reading one byte of the body",
-        "The Event re-serialized with JSON.stringify and the original signature is 400 WEBHOOK_SIGNATURE_INVALID with no repository call, while the raw bytes are accepted"
-      ],
-      "expected_db_postconditions": [],
-      "expected_provider_postconditions": [],
-      "expected_observability": [
-        "No record carries the body, the signature or a secret; the refusal records are those of the verifier"
-      ],
-      "sensitivity_class": "synthetic",
-      "critical": false
-    },
-    {
-      "test_case_id": "TC-SEC-PAY-005-002",
-      "level": "Security",
-      "suite": "security",
-      "upstream_rule_ids": [
-        "SEC-PAY-005",
-        "SEC-PAY-007",
-        "SPEC-110-32"
-      ],
-      "system_invariant_ids": [],
-      "api_operation_ids": [],
-      "db_constraint_names": [],
-      "preconditions": "createStripeWebhookVerifier(apiKey, { current, previous }, \"test\", logger) with real signatures over raw bytes; the caller's bytes are a Buffer, a Buffer from Buffer.concat (as the intake builds it) and a Uint8Array view on a larger ArrayBuffer; no database",
-      "fixture_ids": [],
-      "clock_instant": "2030-01-01T00:00:00Z (Test Clock: only Date is faked; the signature timestamp is the Test Clock instant)",
-      "concurrency_seed": null,
-      "fault_points": [],
-      "expected_http": null,
-      "expected_domain_postconditions": [
-        "After verifySignature succeeds, changing one byte of the Event ID in the caller's array, or overwriting the whole array, does not change what readEvent returns: it is the verified Event with the original Event ID, for every kind of caller array",
-        "A change made before verifySignature is what is verified: the changed body is refused as an invalid signature"
-      ],
-      "expected_db_postconditions": [],
-      "expected_provider_postconditions": [],
-      "expected_observability": [
-        "No fail-closed record after a change made after verifySignature; exactly one refusal record for a change made before it"
-      ],
-      "sensitivity_class": "synthetic",
-      "critical": true
-    },
-    {
-      "test_case_id": "TC-SEC-PAY-007-001",
-      "level": "API",
-      "suite": "api",
-      "upstream_rule_ids": [
-        "SEC-PAY-007",
-        "REL-WHK-001",
-        "PAY-WHK-003",
-        "PAY-WHK-004",
-        "SEC-API-010",
-        "API-WHK-001"
-      ],
-      "system_invariant_ids": [
-        "INV-010-10"
-      ],
-      "api_operation_ids": [
-        "API-WHK-001"
-      ],
-      "db_constraint_names": [],
-      "preconditions": "The Stripe Webhook intake (apps/api/src/api/webhooks/stripe.ts, route not registered) mounted on a throwaway Hono app with the production request-context middleware and the Operation API-WHK-001 set as the route registry will; the real verifier over raw bytes with real signatures; a fake Receipt repository that records its input; a dispatch spy that answers 202; no database; synthetic Events only; each refused request is sent to its own rig",
-      "fixture_ids": [],
-      "clock_instant": "2030-01-01T00:00:00Z (Test Clock: only Date is faked; the signature timestamp is the Test Clock instant)",
-      "concurrency_seed": null,
-      "fault_points": [],
-      "expected_http": 400,
-      "expected_domain_postconditions": [
-        "Another secret, no Stripe-Signature, a malformed header, t= only, a timestamp 301 seconds old, and another secret with an Authorization: Bearer header are each 400 with error.code WEBHOOK_SIGNATURE_INVALID, retryable false, details null and the request's own request_id",
-        "The repository (resolve), the stage 2 hook and the dispatch are called 0 times for each; 299 and 300 seconds old are accepted and 301 is not; a positive control with the right secret is dispatched once"
-      ],
-      "expected_db_postconditions": [],
-      "expected_provider_postconditions": [],
-      "expected_observability": [
-        "Exactly one security.fail_closed.triggered record per refusal (control_category webhook_signature, operation API-WHK-001, WARN, REJECTED, SECURITY_FAILURE, error_code WEBHOOK_SIGNATURE_INVALID, provider STRIPE), the same values as TC-OBS-SEC-010-008; the intake adds none"
-      ],
-      "sensitivity_class": "synthetic",
-      "critical": true
-    },
-    {
-      "test_case_id": "TC-SEC-PAY-007-002",
-      "level": "DB",
-      "suite": "db",
-      "upstream_rule_ids": [
-        "SEC-PAY-007",
-        "REL-WHK-001",
-        "SEC-PAY-012",
-        "INV-010-10",
-        "API-WHK-001"
-      ],
-      "system_invariant_ids": [
-        "INV-010-10"
-      ],
-      "api_operation_ids": [
-        "API-WHK-001"
-      ],
-      "db_constraint_names": [],
-      "preconditions": "Independent real PG17 database with every migration applied by app_migrator; the intake on a throwaway Hono app with the real verifier and the real Receipt repository on an app_api_runtime pool over verified TLS wrapped by a counting proxy; every refused request is sent to the same rig; fails, never skips, without the settings",
-      "fixture_ids": [],
-      "clock_instant": "2030-01-01T00:00:00Z (Test Clock: only Date is faked; the signature timestamp is the Test Clock instant)",
-      "concurrency_seed": null,
-      "fault_points": [],
-      "expected_http": 400,
-      "expected_domain_postconditions": [
-        "Another secret, no header, a malformed header, t= only, 301 seconds old, a livemode mismatch, a correctly signed body that is not JSON (each 400) and a body of 1 MiB + 1 (413) never dispatch"
-      ],
-      "expected_db_postconditions": [
-        "The pool is asked for 0 connections and 0 statements by the refused requests",
-        "The row count of every table of the app schema (audit_events included) is the same before and after, and webhook_receipts holds none of the refused Event IDs",
-        "A valid request through the same rig then creates exactly one webhook_receipts row (positive control)"
-      ],
-      "expected_provider_postconditions": [],
-      "expected_observability": [],
-      "sensitivity_class": "synthetic",
-      "critical": true
-    },
-    {
-      "test_case_id": "TC-SEC-PAY-007-003",
-      "level": "API",
-      "suite": "api",
-      "upstream_rule_ids": [
-        "SEC-PAY-007",
-        "SEC-ABU-030",
-        "API-WHK-001"
-      ],
-      "system_invariant_ids": [],
-      "api_operation_ids": [
-        "API-WHK-001"
-      ],
-      "db_constraint_names": [],
-      "preconditions": "The Stripe Webhook intake (apps/api/src/api/webhooks/stripe.ts, route not registered) mounted on a throwaway Hono app with the production request-context middleware and the Operation API-WHK-001 set as the route registry will; the real verifier over raw bytes with real signatures; a fake Receipt repository that records its input; a dispatch spy that answers 202; no database; synthetic Events only; a stage 2 hook is injected through afterVerification",
-      "fixture_ids": [],
-      "clock_instant": "2030-01-01T00:00:00Z (Test Clock: only Date is faked; the signature timestamp is the Test Clock instant)",
-      "concurrency_seed": null,
-      "fault_points": [],
-      "expected_http": 429,
-      "expected_domain_postconditions": [
-        "The calls are in the order: the signature, the stage 2 hook, the checks of SPEC-110 section 32 step 5, the repository, the dispatch (section 24.1 Webhook stage 2 and section 32 Rate limit: after the signature, before step 5 and before the database); the hook is called once and gets no Event",
-        "A Response returned by the hook (a stub 429) is the intake's answer: the checks of step 5, the repository and the dispatch are not reached and no refusal record is written; a refused signature never reaches the hook"
-      ],
-      "expected_db_postconditions": [],
-      "expected_provider_postconditions": [],
-      "expected_observability": [],
-      "sensitivity_class": "synthetic",
-      "critical": false
-    },
-    {
-      "test_case_id": "TC-SEC-ABU-030-001",
-      "level": "API",
-      "suite": "api",
-      "upstream_rule_ids": [
-        "SEC-ABU-030",
-        "SEC-ABU-013",
-        "SEC-PAY-011",
-        "API-WHK-001"
-      ],
-      "system_invariant_ids": [],
-      "api_operation_ids": [
-        "API-WHK-001"
-      ],
-      "db_constraint_names": [],
-      "preconditions": "The Stripe Webhook intake (apps/api/src/api/webhooks/stripe.ts, route not registered) mounted on a throwaway Hono app with the production request-context middleware and the Operation API-WHK-001 set as the route registry will; the real verifier over raw bytes with real signatures; a fake Receipt repository that records its input; a dispatch spy that answers 202; no database; synthetic Events only; a stage 2 hook is injected through afterVerification; the stage 2 hook is a counting stand-in for the global rule of stripe_webhook that admits a fixed number of requests and then answers 429 (PR-L1-4c mounts the real limiter)",
-      "fixture_ids": [],
-      "clock_instant": "2030-01-01T00:00:00Z (Test Clock: only Date is faked; the signature timestamp is the Test Clock instant)",
-      "concurrency_seed": null,
-      "fault_points": [],
-      "expected_http": 429,
-      "expected_domain_postconditions": [
-        "A correctly signed request that SPEC-110 section 32 step 5 refuses (a body that is not JSON, JSON that is not a provider event, an Event with a top-level account, an Event of the other Stripe mode) reaches the stage 2 hook once before the checks of step 5, then is 400 WEBHOOK_SIGNATURE_INVALID with one refusal record (WEBHOOK_EVENT_INVALID or STRIPE_MODE_MISMATCH) and no Receipt",
-        "Over the global limit the same requests are the hook's 429: the checks of step 5 are not reached, no refusal record is written and no Receipt is created",
-        "With a limit of 2, two refused Events consume the counter and interleaved invalid signatures do not: the next valid Event is 429 and nothing is resolved or dispatched (section 32 Rate limit: an invalid signature does not consume the global counter)"
-      ],
-      "expected_db_postconditions": [],
-      "expected_provider_postconditions": [],
-      "expected_observability": [],
-      "sensitivity_class": "synthetic",
-      "critical": true
-    },
-    {
-      "test_case_id": "TC-SEC-KEY-007-001",
-      "level": "Security",
-      "suite": "security",
-      "upstream_rule_ids": [
-        "SEC-KEY-007",
-        "SEC-KEY-006",
-        "SEC-PAY-006",
-        "SPEC-180-29",
-        "SPEC-140-46.1"
-      ],
-      "system_invariant_ids": [],
-      "api_operation_ids": [],
-      "db_constraint_names": [],
-      "preconditions": "createStripeWebhookVerifier(apiKey, { current, previous? }, mode, logger) with real signatures over raw bytes; the previous secret is passed as an argument (reading it from the environment is UCR proposal W-1 and is not tested); no database",
-      "fixture_ids": [],
-      "clock_instant": "2030-01-01T00:00:00Z (Test Clock: only Date is faked; the signature timestamp is the Test Clock instant)",
-      "concurrency_seed": null,
-      "fault_points": [],
-      "expected_http": null,
-      "expected_domain_postconditions": [
-        "A request signed with the current secret is verified with secretSlot current, one signed with the previous secret with secretSlot previous, and a header carrying both v1 values is current",
-        "A third secret is null with exactly one WARN WEBHOOK_SIGNATURE_INVALID record; a request that fails the current secret and passes the previous one writes no refusal record; without a previous secret a previous-signed request is null",
-        "The tolerance is 300 seconds for both secrets (299 and 300 accepted, 301 refused); a re-serialized body and a livemode mismatch are refused with the previous secret too",
-        "The factory throws for an empty current secret, an empty-string previous secret and a previous secret equal to the current one, with no secret in the message; the verified Event carries no secret"
-      ],
-      "expected_db_postconditions": [],
-      "expected_provider_postconditions": [],
-      "expected_observability": [],
-      "sensitivity_class": "synthetic",
-      "critical": true
-    },
-    {
-      "test_case_id": "TC-SEC-KEY-007-002",
-      "level": "DB",
-      "suite": "db",
-      "upstream_rule_ids": [
-        "SEC-KEY-007",
-        "PAY-WHK-008",
-        "SPEC-180-29",
-        "API-WHK-001"
-      ],
-      "system_invariant_ids": [
-        "INV-010-10"
-      ],
-      "api_operation_ids": [
-        "API-WHK-001"
-      ],
-      "db_constraint_names": [
-        "uq_webhook_receipts_stripe_event_id"
-      ],
-      "preconditions": "Independent real PG17 database with every migration applied; a PROCESSED webhook_receipts row seeded on the administrator connection with a fixed past updated_at; the real intake with { current, previous } secrets and the real repository as app_api_runtime over verified TLS",
-      "fixture_ids": [],
-      "clock_instant": "2030-01-01T00:00:00Z (Test Clock: only Date is faked; the signature timestamp is the Test Clock instant)",
-      "concurrency_seed": null,
-      "fault_points": [],
-      "expected_http": 200,
-      "expected_domain_postconditions": [
-        "A request for the PROCESSED Event signed with the previous secret is 200 with the shared success envelope and an empty data object, and the dispatch is called 0 times"
-      ],
-      "expected_db_postconditions": [
-        "The Receipt row (processing_state, payload_sha256, canonical_snapshot, updated_at) is identical before and after",
-        "A previous-secret request 301 seconds old is 400 and writes no row; a new Event signed with the previous secret is received like any other (one RECEIVED row, one dispatch, no refusal record)"
-      ],
-      "expected_provider_postconditions": [],
-      "expected_observability": [],
-      "sensitivity_class": "synthetic",
-      "critical": true
-    },
-    {
-      "test_case_id": "TC-SEC-PAY-012-001",
-      "level": "API",
-      "suite": "api",
-      "upstream_rule_ids": [
-        "SEC-PAY-012",
-        "INF-PRV-001",
-        "SEC-PAY-011",
-        "API-WHK-001",
-        "SEC-ABU-030"
-      ],
-      "system_invariant_ids": [],
-      "api_operation_ids": [
-        "API-WHK-001"
-      ],
-      "db_constraint_names": [],
-      "preconditions": "The Stripe Webhook intake (apps/api/src/api/webhooks/stripe.ts, route not registered) mounted on a throwaway Hono app with the production request-context middleware and the Operation API-WHK-001 set as the route registry will; the real verifier over raw bytes with real signatures; a fake Receipt repository that records its input; a dispatch spy that answers 202; no database; synthetic Events only; UCR proposals W-2 / W-3 are used at their recommended values; a RECEIVED duplicate follows SPEC-110 section 32 step 9 (TC-PAY-WHK-008-002) and a REVIEW_REQUIRED duplicate section 32.2 (TC-PAY-WHK-008-003)",
-      "fixture_ids": [],
-      "clock_instant": "2030-01-01T00:00:00Z (Test Clock: only Date is faked; the signature timestamp is the Test Clock instant)",
-      "concurrency_seed": null,
-      "fault_points": [],
-      "expected_http": 400,
-      "expected_domain_postconditions": [
-        "A test-mode verifier with a correctly signed livemode:true Event, and a live-mode verifier with a livemode:false Event, are 400 WEBHOOK_SIGNATURE_INVALID (SPEC-110 section 32 step 5) after the stage 2 hook, which is called once (the signature is valid, so the request consumes the global counter, section 32 Rate limit), with the repository and the dispatch called 0 times",
-        "A live-mode verifier accepts a livemode:true Event and the repository input carries livemode true"
-      ],
-      "expected_db_postconditions": [],
-      "expected_provider_postconditions": [],
-      "expected_observability": [
-        "One security.fail_closed.triggered record (webhook_signature, ERROR, REJECTED, SECURITY_FAILURE, error_code STRIPE_MODE_MISMATCH) per refused request"
-      ],
-      "sensitivity_class": "synthetic",
-      "critical": true
-    },
-    {
-      "test_case_id": "TC-PAY-WHK-007-001",
-      "level": "DB",
-      "suite": "db",
-      "upstream_rule_ids": [
-        "PAY-WHK-007",
-        "SEC-PAY-008",
-        "SEC-PII-007",
-        "PAY-SEC-003",
-        "DEV-API-009",
-        "API-WHK-001"
-      ],
-      "system_invariant_ids": [
-        "INV-010-10"
-      ],
-      "api_operation_ids": [
-        "API-WHK-001"
-      ],
-      "db_constraint_names": [
-        "uq_webhook_receipts_stripe_event_id"
-      ],
-      "preconditions": "Independent real PG17 database with every migration applied; a checkout.session.completed shaped synthetic Event carrying a fictional address, example.com mail address, last4 0000, metadata, shipping and billing data; the real intake and the real repository as app_api_runtime over verified TLS; fails, never skips, without the settings",
-      "fixture_ids": [],
-      "clock_instant": "2030-01-01T00:00:00Z (Test Clock: only Date is faked; the signature timestamp is the Test Clock instant)",
-      "concurrency_seed": null,
-      "fault_points": [],
-      "expected_http": null,
-      "expected_domain_postconditions": [
-        "The dispatch is called once with the verified Event ID and receipt { state RECEIVED, created true }"
-      ],
-      "expected_db_postconditions": [
-        "Exactly one webhook_receipts row with stripe_event_id, event_type, stripe_object_id = the Checkout Session ID, stripe_account_id NULL (always: SPEC-070 section 8, UCR-070-003 of PR #158; an Event with account null is recorded the same and an Event with an acct_ account is 400 with no row), livemode false, processing_state RECEIVED, payload_sha256 = SHA-256 of the raw bytes, processed_at and last_error_code NULL",
-        "canonical_snapshot is exactly the allowlisted items with the Event's values (event_id, event_type, event_created, livemode, object_type, object_id, status, payment_status, amount_total, currency, object_created, expires_at, payment_intent_id); its text contains none of example.com, Synthetic, 0000, order_ref, customer, shipping, billing, payment_method, metadata and is not the raw body",
-        "Neither the raw body, nor any personal value of it, nor the card, nor the metadata, nor the client reference is in any row of any table of the app schema",
-        "A test-mode Event sent to a live-mode intake is 400 with no row; a live-mode Event to a live-mode intake stores livemode true"
-      ],
-      "expected_provider_postconditions": [],
-      "expected_observability": [],
-      "sensitivity_class": "synthetic",
-      "critical": true
-    },
-    {
-      "test_case_id": "TC-PAY-WHK-007-002",
-      "level": "DB",
-      "suite": "db",
-      "upstream_rule_ids": [
-        "PAY-WHK-007",
-        "PAY-WHK-008",
-        "REL-WHK-002",
-        "SEC-PAY-008",
-        "DEV-DB-007",
-        "DB-TXN-002"
-      ],
-      "system_invariant_ids": [],
-      "api_operation_ids": [],
-      "db_constraint_names": [
-        "uq_webhook_receipts_stripe_event_id"
-      ],
-      "preconditions": "Independent real PG17 database with every migration applied; createWebhookReceiptRepository on an app_api_runtime pool over verified TLS; a counting fake pool for the input checks; synthetic Event IDs only",
-      "fixture_ids": [],
-      "clock_instant": null,
-      "concurrency_seed": null,
-      "fault_points": [],
-      "expected_http": null,
-      "expected_domain_postconditions": [],
-      "expected_db_postconditions": [
-        "The first resolve is created with one RECEIVED row holding the input's columns; the second is existing / RECEIVED, and a different digest, type, object, account, livemode or snapshot in the second input changes nothing (the whole row, updated_at included, is identical); created and existing carry the row's updated_at (UTC text with six fractional digits, equal to the row's updated_at at microsecond precision), the same value both times",
-        "For a row that is PROCESSED, IGNORED, FAILED_RETRYABLE or REVIEW_REQUIRED the result is existing with that state and the row is left as it is, with the row's updated_at",
-        "Eight resolves of the same Event ID at once give exactly 1 created and 7 existing, one row, and no rejection (no 23505 reaches the caller)",
-        "A wrong Event ID, event type, object ID, account ID, livemode, digest length or type, or a snapshot with a key outside the allowlist or that is not an object, is refused with an Error before any connection is taken (counting fake pool), and the message does not contain the value"
-      ],
-      "expected_provider_postconditions": [],
-      "expected_observability": [],
-      "sensitivity_class": "synthetic",
-      "critical": false
-    },
-    {
-      "test_case_id": "TC-PAY-WHK-003-001",
-      "level": "API",
-      "suite": "api",
-      "upstream_rule_ids": [
-        "PAY-WHK-003",
-        "PAY-WHK-004",
-        "OBS-SEC-012",
-        "SPEC-070-17.1",
-        "API-WHK-001",
-        "SEC-ABU-030"
-      ],
-      "system_invariant_ids": [],
-      "api_operation_ids": [
-        "API-WHK-001"
-      ],
-      "db_constraint_names": [],
-      "preconditions": "The Stripe Webhook intake (apps/api/src/api/webhooks/stripe.ts, route not registered) mounted on a throwaway Hono app with the production request-context middleware; the real test-mode verifier over raw bytes with real signatures; a fake Receipt repository that records its input; a stage 2 hook spy; a dispatch spy that answers 202; a collecting log sink; no database; synthetic Events only. The account rule is UCR-070-003 of specification PR #158 (SPEC-070 section 8, section 17.1 step 3, SPEC-110 section 32 step 5): this system does not use Stripe Connect, so an Event whose top-level account is neither absent nor null is refused whatever its value",
-      "fixture_ids": [],
-      "clock_instant": "2030-01-01T00:00:00Z (Test Clock: only Date is faked; the signature timestamp is the Test Clock instant)",
-      "concurrency_seed": null,
-      "fault_points": [],
-      "expected_http": 400,
-      "expected_domain_postconditions": [
-        "A correctly signed Event whose top-level account is neither absent nor null (two well-formed acct_ IDs, an upper-case prefix, a bare prefix, another object's ID, an empty string, a number, an object, an array, a too long ID) is 400 WEBHOOK_SIGNATURE_INVALID (retryable false, details null, nothing of the Event in the answer); the stage 2 hook is called once before the refusal (the signature is valid, so the request consumes the global counter, SPEC-110 section 32 Rate limit) and the repository and the dispatch are called 0 times",
-        "Positive control: an Event with no account or with account null is dispatched once and recorded with stripeAccountId null; no fail-closed record is written for them"
-      ],
-      "expected_db_postconditions": [],
-      "expected_provider_postconditions": [],
-      "expected_observability": [
-        "Each refused Event writes exactly one security.fail_closed.triggered with control_category webhook_signature, level ERROR, result REJECTED, failure_class SECURITY_FAILURE and error_code WEBHOOK_EVENT_INVALID"
-      ],
-      "sensitivity_class": "synthetic",
-      "critical": true
-    },
-    {
-      "test_case_id": "TC-PAY-WHK-008-001",
-      "level": "API",
-      "suite": "api",
-      "upstream_rule_ids": [
-        "PAY-WHK-008",
-        "OBS-WHK-002",
-        "API-WHK-001"
-      ],
-      "system_invariant_ids": [
-        "INV-010-10"
-      ],
-      "api_operation_ids": [
-        "API-WHK-001"
-      ],
-      "db_constraint_names": [
-        "uq_webhook_receipts_stripe_event_id"
-      ],
-      "preconditions": "The Stripe Webhook intake (apps/api/src/api/webhooks/stripe.ts, route not registered) mounted on a throwaway Hono app with the production request-context middleware and the Operation API-WHK-001 set as the route registry will; the real verifier over raw bytes with real signatures; a fake Receipt repository that records its input; a dispatch spy that answers 202; no database; synthetic Events only; the same cases also run on real PG17 with the real repository in db/l1-4a-stripe-webhook-intake-db.test.ts; UCR proposals W-2 / W-3 are used at their recommended values; a RECEIVED duplicate follows SPEC-110 section 32 step 9 (TC-PAY-WHK-008-002) and a REVIEW_REQUIRED duplicate section 32.2 (TC-PAY-WHK-008-003)",
-      "fixture_ids": [],
-      "clock_instant": "2030-01-01T00:00:00Z (Test Clock: only Date is faked; the signature timestamp is the Test Clock instant)",
-      "concurrency_seed": null,
-      "fault_points": [],
-      "expected_http": 200,
-      "expected_domain_postconditions": [
-        "A new Event ID: the repository gets the Event's ID, type, object ID, account, livemode, the SHA-256 of the raw bytes and the snapshot, and the dispatch gets the verified Event with receipt { state RECEIVED, created true, updatedAt } where updatedAt is the value the creation returned, and no takeover is attempted",
-        "An existing PROCESSED or IGNORED Receipt is 200 with the shared success envelope and an empty data object (UCR proposal W-2 recommended value) and the dispatch is called 0 times",
-        "An existing FAILED_RETRYABLE Receipt is dispatched as the same Event with receipt { state FAILED_RETRYABLE, created false, updatedAt } where updatedAt is the value the read returned (UTC text with six fractional digits; on real PG17 it names the row's updated_at exactly), and no takeover is attempted and the dispatch's response is the answer"
-      ],
-      "expected_db_postconditions": [
-        "(db suite) Created, then PROCESSED, IGNORED and FAILED_RETRYABLE rows: the row is identical after every delivery, also when the second body of the same Event ID differs; the dispatch counts are 1, 1, 1 and 2"
-      ],
-      "expected_provider_postconditions": [],
-      "expected_observability": [],
-      "sensitivity_class": "synthetic",
-      "critical": true
-    },
-    {
-      "test_case_id": "TC-PAY-WHK-008-002",
-      "level": "API",
-      "suite": "api",
-      "upstream_rule_ids": [
-        "PAY-WHK-008",
-        "PAY-IDM-003",
-        "API-WHK-001",
-        "SPEC-110-32"
-      ],
-      "system_invariant_ids": [
-        "INV-010-10"
-      ],
-      "api_operation_ids": [
-        "API-WHK-001"
-      ],
-      "db_constraint_names": [],
-      "preconditions": "The Stripe Webhook intake (apps/api/src/api/webhooks/stripe.ts, route not registered) mounted on a throwaway Hono app with the production request-context middleware and the Operation API-WHK-001 set as the route registry will; the real verifier over raw bytes with real signatures; a fake Receipt repository that records its input and whose takeover succeeds once for a RECEIVED Receipt the case marks as stale; a dispatch spy that answers 202; no database; synthetic Events only. The same values run on real PG17 with the real intake and repository in db/l1-4a-stripe-webhook-intake-db.test.ts (a Receipt's updated_at moved into the past on the administrator connection), and the repository's takeOver() and the microsecond updated_at on real PG17 in db/l1-4a-webhook-receipt-repository.test.ts (eight takeovers queued behind a row lock the administrator holds until pg_stat_activity shows them waiting). SPEC-110 section 32 step 9 and section 32.2 as merged in PR #158",
-      "fixture_ids": [],
-      "clock_instant": "2030-01-01T00:00:00Z (Test Clock: only Date is faked; the signature timestamp is the Test Clock instant)",
-      "concurrency_seed": null,
-      "fault_points": [],
-      "expected_http": 503,
-      "expected_domain_postconditions": [
-        "A second delivery of a RECEIVED Receipt that was updated within 8 seconds (the takeover updates no row) is 503 TEMPORARY_UNAVAILABLE (retryable true, details null, nothing of the Event in the answer), the takeover is tried once after the resolve and the dispatch is called 0 times",
-        "A second delivery of a RECEIVED Receipt last updated more than 8 seconds ago is taken over: the same Event is dispatched once with receipt { state RECEIVED, created false, updatedAt } where updatedAt is the value the takeover wrote, and the dispatch's response is the answer; a further delivery right after it is 503 TEMPORARY_UNAVAILABLE without dispatch",
-        "A PROCESSED, IGNORED, FAILED_RETRYABLE or REVIEW_REQUIRED Receipt is never taken over, however old"
-      ],
-      "expected_db_postconditions": [
-        "(db suite) A Receipt the first delivery created just now: the second delivery leaves the row exactly as it was; a Receipt whose updated_at is 9 seconds old: the delivery that takes it over leaves the state RECEIVED and changes only updated_at, to the value it handed to the dispatch (updated_at = token::timestamptz)",
-        "(db suite, repository) takeOver() is not_taken_over and changes nothing for a Receipt created just now, one updated 6 seconds ago, a PROCESSED / IGNORED / FAILED_RETRYABLE / REVIEW_REQUIRED one an hour old and an unknown Event ID (no row created); it is taken_over for a RECEIVED Receipt updated 9 seconds ago, with updated_at moved to the statement's time and returned, no other column changed, and an immediate second takeover is not_taken_over",
-        "(db suite, repository) resolve() and takeOver() report updated_at as UTC text with six fractional digits that names the row's updated_at exactly; a Receipt whose updated_at is 2029-12-31T23:59:50.123457Z is read back as exactly that (the value rounded to milliseconds does not name the row)",
-        "(db suite, repository) Eight takeovers of the same stale Receipt released together from a row lock: exactly one taken_over and seven not_taken_over; the row's updated_at is the winner's and the state stays RECEIVED",
-        "(db suite, repository) An Event ID outside the format is refused with an Error before any connection is taken, and the message does not contain the value"
-      ],
-      "expected_provider_postconditions": [],
-      "expected_observability": [],
-      "sensitivity_class": "synthetic",
-      "critical": true
-    },
-    {
-      "test_case_id": "TC-PAY-WHK-008-003",
-      "level": "API",
-      "suite": "api",
-      "upstream_rule_ids": [
-        "PAY-WHK-008",
-        "API-WHK-001",
-        "SPEC-110-32.2"
-      ],
-      "system_invariant_ids": [
-        "INV-010-10"
-      ],
-      "api_operation_ids": [
-        "API-WHK-001"
-      ],
-      "db_constraint_names": [],
-      "preconditions": "The Stripe Webhook intake (apps/api/src/api/webhooks/stripe.ts, route not registered) mounted on a throwaway Hono app with the production request-context middleware and the Operation API-WHK-001 set as the route registry will; the real verifier over raw bytes with real signatures; a fake Receipt repository that records its input; a dispatch spy that answers 202; no database; synthetic Events only; also run on real PG17 in db/l1-4a-stripe-webhook-intake-db.test.ts. SPEC-110 section 32.2 already decides a REVIEW_REQUIRED Receipt (200; a resend of the same Event alone is not expected to resolve it), so this case does not wait for UCR proposal W-4 (review of PR #157)",
-      "fixture_ids": [],
-      "clock_instant": "2030-01-01T00:00:00Z (Test Clock: only Date is faked; the signature timestamp is the Test Clock instant)",
-      "concurrency_seed": null,
-      "fault_points": [],
-      "expected_http": 200,
-      "expected_domain_postconditions": [
-        "A second delivery of an Event whose Receipt is REVIEW_REQUIRED is 200 with the shared success envelope and an empty data object, the dispatch is called 0 times, and the state stays REVIEW_REQUIRED; the same Event ID with another body is answered the same way"
-      ],
-      "expected_db_postconditions": [
-        "(db suite) The row is unchanged (the digest and the snapshot are not overwritten) and no second row exists"
-      ],
-      "expected_provider_postconditions": [],
-      "expected_observability": [],
-      "sensitivity_class": "synthetic",
-      "critical": true
-    },
-    {
-      "test_case_id": "TC-PAY-IDM-003-001",
-      "level": "DB",
-      "suite": "db",
-      "upstream_rule_ids": [
-        "PAY-IDM-003",
-        "PAY-WHK-007",
-        "PAY-WHK-008",
-        "API-WHK-001",
-        "SPEC-110-32",
-        "TST-CON-001"
-      ],
-      "system_invariant_ids": [
-        "INV-010-10"
-      ],
-      "api_operation_ids": [
-        "API-WHK-001"
-      ],
-      "db_constraint_names": [
-        "uq_webhook_receipts_stripe_event_id"
-      ],
-      "preconditions": "Independent real PG17 database with every migration applied; the real intake (apps/api/src/api/webhooks/stripe.ts, route not registered) and the real Receipt repository on one app_api_runtime pool of 8 connections over verified TLS (lock_timeout 5 s), opened before the race; the real verifier with real signatures; the dispatch spy holds its answer open until the case releases it; synthetic Events only",
-      "fixture_ids": [],
-      "clock_instant": "2030-01-01T00:00:00Z (Test Clock: only Date is faked; the signature timestamp is the Test Clock instant)",
-      "concurrency_seed": "N = 2 and N = 8 identical signed deliveries started together; (a) a new Event ID: the administrator connection holds an uncommitted Receipt of the same Event ID until pg_stat_activity shows N app_api_runtime sessions waiting for a lock, then rolls it back; (b) a RECEIVED Receipt whose updated_at is 30 seconds old: the administrator holds FOR UPDATE on the row until N sessions wait, then commits; no random seed",
-      "fault_points": [],
-      "expected_http": 503,
-      "expected_domain_postconditions": [
-        "(a) Exactly one delivery creates the Receipt and is dispatched with receipt { state RECEIVED, created true }; every other delivery answers 503 TEMPORARY_UNAVAILABLE while the dispatched one is still open, and the dispatch is called once in all",
-        "(b) Exactly one delivery takes the Receipt over and is dispatched with receipt { state RECEIVED, created false }; every other delivery answers 503 TEMPORARY_UNAVAILABLE while the dispatched one is still open, and the dispatch is called once in all"
-      ],
-      "expected_db_postconditions": [
-        "One webhook_receipts row for the Event ID, RECEIVED; its updated_at is the value handed to the dispatch (updated_at = token::timestamptz)"
-      ],
-      "expected_provider_postconditions": [],
-      "expected_observability": [],
-      "sensitivity_class": "synthetic",
-      "critical": true
-    },
-    {
-      "test_case_id": "TC-REL-WHK-003-001",
-      "level": "DB",
-      "suite": "db",
-      "upstream_rule_ids": [
-        "REL-WHK-003",
-        "REL-DB-006",
-        "API-WHK-001"
-      ],
-      "system_invariant_ids": [
-        "INV-010-10"
-      ],
-      "api_operation_ids": [
-        "API-WHK-001"
-      ],
-      "db_constraint_names": [
-        "uq_webhook_receipts_stripe_event_id"
-      ],
-      "preconditions": "Independent real PG17 database with every migration applied; the real intake and repository as app_api_runtime; a refused connection, a trigger of the test database that fails INSERT into webhook_receipts with SQLSTATE 57014, and the commit proxy (drop_request and drop_ack) in front of the connection (plain transport; TLS is not carried); a fake repository variant in api/l1-4a-stripe-webhook-intake.test.ts covers 08006, 57014, commit_unknown and a non-database exception for the resolve and for the takeover of a stale RECEIVED Receipt",
-      "fixture_ids": [],
-      "clock_instant": "2030-01-01T00:00:00Z (Test Clock: only Date is faked; the signature timestamp is the Test Clock instant)",
-      "concurrency_seed": null,
-      "fault_points": [
-        "FP.WEBHOOK.BEFORE_RECEIPT_COMMIT",
-        "FP.DB.AFTER_COMMIT_SENT_BEFORE_ACK"
-      ],
-      "expected_http": 503,
-      "expected_domain_postconditions": [
-        "Each failure is 503 DATABASE_TEMPORARY_FAILURE (retryable true, details null) and the dispatch is called 0 times; an exception that is not a database failure is 500 INTERNAL_ERROR with nothing of it in the answer; the same holds when the takeover of a stale RECEIVED Receipt fails (api suite)"
-      ],
-      "expected_db_postconditions": [
-        "A connection that cannot be made, a failing statement before COMMIT (the fault fired) and a lost COMMIT request (drop_request) leave 0 rows; after the fault is removed or on a healthy pool the resent Event creates exactly one row and is dispatched once",
-        "A lost COMMIT acknowledgement (drop_ack) leaves the one committed RECEIVED row; the resent Event does not create a second row and, because the committed Receipt was updated within 8 seconds, is 503 TEMPORARY_UNAVAILABLE with no dispatch and the row unchanged (SPEC-110 section 32 step 9)"
-      ],
-      "expected_provider_postconditions": [],
-      "expected_observability": [],
-      "sensitivity_class": "synthetic",
-      "critical": true
-    },
-    {
-      "test_case_id": "TC-SEC-PII-007-001",
-      "level": "Unit",
-      "suite": "unit",
-      "upstream_rule_ids": [
-        "SEC-PII-007",
-        "PAY-SEC-003",
-        "SEC-PAY-002",
-        "DEV-API-009"
-      ],
-      "system_invariant_ids": [],
-      "api_operation_ids": [],
-      "db_constraint_names": [],
-      "preconditions": "The verified Event of createStripeWebhookVerifier observed through its snapshot, objectId and account; a synthetic checkout.session.completed Event with fictional personal data; no database, no network",
-      "fixture_ids": [],
-      "clock_instant": "2030-01-01T00:00:00Z (Test Clock: only Date is faked; the signature timestamp is the Test Clock instant)",
-      "concurrency_seed": null,
-      "fault_points": [],
-      "expected_http": null,
-      "expected_domain_postconditions": [
-        "The snapshot is exactly the allowlisted items (event_id, event_type, event_created, livemode, object_type, object_id, status, payment_status, amount_total, amount, currency, object_created, expires_at, payment_intent_id, charge_id) with the Event's values; no key outside it and no excluded name or personal value appears anywhere in it",
-        "A value of the wrong type or shape (a numeric string amount, an upper-case currency or status, an expanded payment_intent object, a too long string, a negative, fractional or non-finite number) is omitted and the Event is still verified; `account` is null for an Event whose account is absent or null and never enters the snapshot; an Event whose account is present, a well-formed acct_ ID or any other value, is refused (SPEC-070 section 8, UCR-070-003 of PR #158, TC-PAY-WHK-003-001)",
-        "snapshotOfWebhookEvent does not change its input object: the input is deep equal to a structuredClone taken before the call, also after the returned snapshot is modified"
-      ],
-      "expected_db_postconditions": [],
-      "expected_provider_postconditions": [],
-      "expected_observability": [],
-      "sensitivity_class": "synthetic",
-      "critical": false
-    },
-    {
-      "test_case_id": "TC-DEV-API-009-001",
-      "level": "Security",
-      "suite": "security",
-      "upstream_rule_ids": [
-        "DEV-API-009",
-        "OBS-WHK-001",
-        "SEC-PII-007"
-      ],
-      "system_invariant_ids": [],
-      "api_operation_ids": [
-        "API-WHK-001"
-      ],
-      "db_constraint_names": [],
-      "preconditions": "The Stripe Webhook intake (apps/api/src/api/webhooks/stripe.ts, route not registered) mounted on a throwaway Hono app with the production request-context middleware and the Operation API-WHK-001 set as the route registry will; the real verifier over raw bytes with real signatures; a fake Receipt repository that records its input; a dispatch spy that answers 202; no database; synthetic Events only; every log line and every answer of each path is observed",
-      "fixture_ids": [],
-      "clock_instant": "2030-01-01T00:00:00Z (Test Clock: only Date is faked; the signature timestamp is the Test Clock instant)",
-      "concurrency_seed": null,
-      "fault_points": [],
-      "expected_http": null,
-      "expected_domain_postconditions": [
-        "On a new Event, a previous-secret Event, a refused signature, a body of the wrong shape, a body above 1 MiB, a PROCESSED duplicate, a RECEIVED duplicate (503, and one taken over and dispatched) and a database failure whose exception carries personal values, no log line and no answer contains the raw body, a fragment of it, a Stripe-Signature, a v1 value, a secret, an address, a mail address, a client reference or a customer ID",
-        "The repository input has exactly the keys canonicalSnapshot, eventType, livemode, payloadSha256, stripeAccountId, stripeEventId, stripeObjectId, and neither it nor the dispatched delivery contains the raw body or a personal value"
-      ],
-      "expected_db_postconditions": [],
-      "expected_provider_postconditions": [],
-      "expected_observability": [
-        "No log record has a raw_body, body, signature, headers or payload field"
       ],
       "sensitivity_class": "synthetic",
       "critical": true
