@@ -89,6 +89,8 @@ type RecordInput = {
   readonly attemptRef: string;
   readonly result: "FAILED" | "UNKNOWN";
   readonly errorCode: string;
+  /** With UNKNOWN: only an Attempt that is still PENDING is changed (branch 4). */
+  readonly onlyIfPending?: true;
 };
 type RecordResult =
   | { readonly status: "recorded" }
@@ -389,13 +391,15 @@ export function createCheckoutActivationService(
       }
       default: {
         // commit_unknown / unavailable: the Binding may or may not exist. Best effort: note the unknown result on the Attempt
-        // (a SUCCEEDED Attempt is left as it is), and never return the URL (DB-TXN-003, branch 4).
+        // only if it is still PENDING (one that is already UNKNOWN or resolved is left as it is), and never return the URL
+        // (DB-TXN-003, branch 4).
         try {
           const noted = await attempts.recordCheckoutAttemptResult({
             orderRef: snapshot.orderRef,
             attemptRef: started.attemptRef,
             result: "UNKNOWN",
             errorCode: "BINDING_NOT_SAVED",
+            onlyIfPending: true,
           });
           if (noted.status === "recorded")
             unknownOpened(started.attemptRef, cause, "BINDING_NOT_SAVED");
@@ -427,7 +431,7 @@ export function createCheckoutActivationService(
       case "unresolved":
         // Steps 4: an unknown result is never replaced and the Provider is not called (REL-PAY-013, REL-PAY-004).
         // A SUCCEEDED Attempt on a PREPARED Order without a Binding is a defect, not an unknown result (SPEC-110 section 29
-        // branch 6): 500, nothing sent and nothing changed.
+        // branch 8): 500, nothing sent and nothing changed.
         if (prepared.creationResult === "SUCCEEDED") {
           consistencyFailure(prepared.attemptRef, undefined, "ATTEMPT_SUCCEEDED_WITHOUT_BINDING");
           return INTERNAL;

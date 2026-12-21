@@ -133,6 +133,11 @@ export type RecordCheckoutAttemptResultInput = {
   readonly result: "FAILED" | "UNKNOWN";
   /** A code token such as a provider error code or a bind reason: ^[A-Z][A-Z0-9_]{0,63}$. */
   readonly errorCode: string;
+  /**
+   * With UNKNOWN only: change nothing unless the Attempt is still PENDING (`unchanged` otherwise). For the note after a failed
+   * transaction B (SPEC-110 section 29 branch 4), not for the provider's own outcome (branch 7).
+   */
+  readonly onlyIfPending?: true;
 };
 
 export type CheckoutAttemptRecord =
@@ -271,7 +276,9 @@ function checkPrepareInput(input: unknown): PrepareCheckoutAttemptInput {
 }
 
 function checkRecordInput(input: unknown): RecordCheckoutAttemptResultInput {
-  requireExactKeys(input, ["orderRef", "attemptRef", "result", "errorCode"], "input");
+  if (!isRecord(input)) throw new RangeError("input must be an object");
+  const keys = ["orderRef", "attemptRef", "result", "errorCode"];
+  requireExactKeys(input, "onlyIfPending" in input ? [...keys, "onlyIfPending"] : keys, "input");
   const value = input as RecordCheckoutAttemptResultInput;
   requireUuid(value.orderRef, "orderRef");
   requireUuid(value.attemptRef, "attemptRef");
@@ -279,6 +286,8 @@ function checkRecordInput(input: unknown): RecordCheckoutAttemptResultInput {
     throw new RangeError("result must be FAILED or UNKNOWN");
   if (typeof value.errorCode !== "string" || !ERROR_CODE.test(value.errorCode))
     throw new RangeError("errorCode must be an upper case code token");
+  if ("onlyIfPending" in value && (value.onlyIfPending !== true || value.result !== "UNKNOWN"))
+    throw new RangeError("onlyIfPending must be true and is for UNKNOWN only");
   return value;
 }
 
@@ -970,8 +979,10 @@ export function createCheckoutAttemptRepository(pool: Pool, deps?: CheckoutAttem
     )[0];
     if (attempt === undefined) throw new Error("Checkout Attempt not found for the Order");
 
-    // FAILED only from PENDING (UNKNOWN to FAILED is the reconciliation's decision); UNKNOWN from PENDING or UNKNOWN.
-    const allowed = input.result === "FAILED" ? ["PENDING"] : ["PENDING", "UNKNOWN"];
+    // FAILED only from PENDING (UNKNOWN to FAILED is the reconciliation's decision); UNKNOWN from PENDING or UNKNOWN, or from
+    // PENDING only when the caller asks for it.
+    const allowed =
+      input.result === "FAILED" || input.onlyIfPending ? ["PENDING"] : ["PENDING", "UNKNOWN"];
     if (!allowed.includes(attempt.creation_result))
       return { status: "unchanged", creationResult: attempt.creation_result };
     const done = await run(
@@ -1022,7 +1033,7 @@ export function createCheckoutAttemptRepository(pool: Pool, deps?: CheckoutAttem
 
     /**
      * Writes the provider's outcome the service received: FAILED (from PENDING only) or UNKNOWN (from PENDING or
-     * UNKNOWN). A decided result is never overwritten (`unchanged`).
+     * UNKNOWN; from PENDING only with `onlyIfPending`). A decided result is never overwritten (`unchanged`).
      */
     async recordCheckoutAttemptResult(
       rawInput: RecordCheckoutAttemptResultInput,

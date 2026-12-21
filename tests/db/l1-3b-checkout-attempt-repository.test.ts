@@ -1808,6 +1808,27 @@ describe("TC-DB-TXN-003-001 recordCheckoutAttemptResult() writes FAILED or UNKNO
     });
   }, 30000);
 
+  it("TC-DB-TXN-003-001 onlyIfPending (the note after a failed transaction B, SPEC-110 section 29 branch 4): PENDING -> UNKNOWN is recorded; an UNKNOWN Attempt is unchanged, updated_at and the error code too", async () => {
+    const o = await order();
+    const start = await startAttempt(checkout(), o);
+    const note = (errorCode: string) =>
+      checkout().recordCheckoutAttemptResult({
+        orderRef: o.orderRef,
+        attemptRef: start.attemptRef,
+        result: "UNKNOWN",
+        errorCode,
+        onlyIfPending: true,
+      });
+    expect(await note("BINDING_NOT_SAVED")).toEqual({ status: "recorded" });
+    const before = await checkoutState(admin, o);
+    expect(first(before.attempts)).toMatchObject({
+      result: "UNKNOWN",
+      errorCode: "BINDING_NOT_SAVED",
+    });
+    expect(await note("OTHER_CODE")).toEqual({ status: "unchanged", creationResult: "UNKNOWN" });
+    expect(await checkoutState(admin, o)).toEqual(before);
+  }, 30000);
+
   it("TC-DB-TXN-003-001 a FAILED and a SUCCEEDED Attempt are unchanged by either result", async () => {
     const failed = await order();
     const startF = await startAttempt(checkout(), failed);
@@ -2364,6 +2385,8 @@ describe("TC-DEV-TS-012-001 inputs are checked exactly before the database is to
     ["an empty error code", { ...goodRecord, errorCode: "" }],
     ["attemptRef is not a UUID", { ...goodRecord, attemptRef: "1" }],
     ["an unknown key", { ...goodRecord, note: "x" }],
+    ["onlyIfPending false", { ...goodRecord, result: "UNKNOWN", onlyIfPending: false }],
+    ["onlyIfPending with FAILED", { ...goodRecord, result: "FAILED", onlyIfPending: true }],
   ];
 
   it("TC-DEV-TS-012-001 prepare, bind and record each reject every invalid input with a RangeError and open no connection", async () => {
