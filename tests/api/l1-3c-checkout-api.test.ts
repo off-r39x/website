@@ -46,9 +46,8 @@ import { ENTRY_REF } from "../harness/api/purchase-eligibility.ts";
 // this file fixes what the route and the service decide from what each dependency reports, and that they never reach a
 // dependency that the table forbids (TST-GEN-002).
 // Decisions of the user (G-a 2026-12-15): Q2 = A (a re-used Checkout's URL is a read-only Stripe retrieve), Q3 = the
-// recommended answers, superseded by UCR-110-023 (SPEC-110 v2.24.0, specification PR not merged yet), Q4 = A (the route follows `purchaseStart`). Q3 is NOT in the specification text yet (the UCR is a
-// separate specification PR): the cases of that branch say "UCR-110-023" in their title; the other cases
-// follow SPEC-110 §29 as written. Written before the route and the service exist: the service module is missing, so every case
+// answers that UCR-110-023 now states in SPEC-110 §29 (v2.24.0), Q4 = A (the route follows `purchaseStart`). The cases of those
+// branches say "UCR-110-023" in their title. Written before the route and the service exist: the service module is missing, so every case
 // that builds the rig fails until C4. Synthetic data only.
 
 const EVENT_UNKNOWN = "reliability.unknown_result.opened";

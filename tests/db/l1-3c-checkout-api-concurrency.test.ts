@@ -18,6 +18,8 @@ import { bodyText, errorOf, KEY } from "../harness/api/checkout-continuation-rig
 import { dbCheckoutApp, ownerOf } from "../harness/db/checkout-api.ts";
 import {
   checkoutState,
+  forceAttempt,
+  pinAttemptStart,
   readAttempts,
   readBindings,
   readOrder,
@@ -182,94 +184,120 @@ describe("TC-CON-CHECKOUT-001 parallel API-CHK-001 requests converge on one Prov
 });
 
 describe("TC-PAY-CHK-003-309 a Session ID that another Order commits while bind waits on the unique index: 500, never retried, nothing bound (PAY-CHK-003, DB-PAY-002, REL-DB-002, SPEC-110 section 29 branch 5, SPEC-170 section 32 (5))", () => {
-  it("TC-PAY-CHK-003-309 500 INTERNAL_ERROR (retryable false, details null) without a URL; this Order has no Binding and stays PREPARED; the Attempt is PENDING (or UNKNOWN if the result was recorded); the other Order keeps its Binding; one bind, one create, one CONSISTENCY_FAILURE, the records unchanged; the same key again is 424", async () => {
-    const other = await seedPreparedOrder(admin, seedPool);
-    const otherStart = await startAttempt(createCheckoutAttemptRepository(seedPool), other);
-    const otherAttemptId = first(
-      (await readAttempts(admin, other.orderId)).filter((a) => a.ref === otherStart.attemptRef),
-    ).id;
-    const order = await seedPreparedOrder(admin, seedPool);
-    const who = await ownerOf(admin, order.profile);
-    const pool = runtimePool(url as string, ca, 4);
-    const holder = new Client({ connectionString: url });
-    await holder.connect();
-    try {
-      await warmPool(pool, 2);
-      const reached: { resolve?: () => void } = {};
-      const arrived = new Promise<void>((resolve) => {
-        reached.resolve = resolve;
-      });
-      const app = await dbCheckoutApp({
-        pool,
-        who,
-        hooks: {
-          beforeBind: async (input) => {
-            // The other Order's Binding with the same Session ID is inserted and left uncommitted: bind's own read sees nothing,
-            // and its INSERT waits on the unique index.
-            await holder.query("BEGIN");
-            await holder.query(
-              `INSERT INTO app.payment_bindings(order_id, checkout_attempt_id, stripe_checkout_session_id,
+  it.each([
+    ["", false],
+    [
+      " [a continuation made the Attempt UNKNOWN while the request was held: it is still UNKNOWN after the rollback, with nothing written]",
+      true,
+    ],
+  ] as const)(
+    "TC-PAY-CHK-003-309 500 INTERNAL_ERROR (retryable false, details null) without a URL; this Order has no Binding and stays PREPARED; the Attempt is PENDING (or UNKNOWN if the result was recorded); the other Order keeps its Binding; one bind, one create, one CONSISTENCY_FAILURE, the records unchanged; the same key again is 424%s",
+    async (_name, convertedFirst) => {
+      const other = await seedPreparedOrder(admin, seedPool);
+      const otherStart = await startAttempt(createCheckoutAttemptRepository(seedPool), other);
+      const otherAttemptId = first(
+        (await readAttempts(admin, other.orderId)).filter((a) => a.ref === otherStart.attemptRef),
+      ).id;
+      const order = await seedPreparedOrder(admin, seedPool);
+      const who = await ownerOf(admin, order.profile);
+      const pool = runtimePool(url as string, ca, 4);
+      const holder = new Client({ connectionString: url });
+      await holder.connect();
+      try {
+        await warmPool(pool, 2);
+        const reached: { resolve?: () => void } = {};
+        const arrived = new Promise<void>((resolve) => {
+          reached.resolve = resolve;
+        });
+        const seenState: { value?: Awaited<ReturnType<typeof checkoutState>> } = {};
+        const app = await dbCheckoutApp({
+          pool,
+          who,
+          hooks: {
+            beforeBind: async (input) => {
+              if (convertedFirst) {
+                // Older than 60 seconds for the continuation only; the expiry that was sent derives from the real start.
+                const attempt = first(await readAttempts(admin, order.orderId));
+                await forceAttempt(admin, attempt.ref, { startedSecondsAgo: 90 });
+                const continued = await app.post(order.orderRef, {
+                  "Idempotency-Key": "synthetic-key-other-0001",
+                });
+                expect(continued.status).toBe(424);
+                await pinAttemptStart(admin, attempt.ref, attempt.startedAt as string);
+              }
+              seenState.value = await checkoutState(admin, order);
+              // The other Order's Binding with the same Session ID is inserted and left uncommitted: bind's own read sees nothing,
+              // and its INSERT waits on the unique index.
+              await holder.query("BEGIN");
+              await holder.query(
+                `INSERT INTO app.payment_bindings(order_id, checkout_attempt_id, stripe_checkout_session_id,
                                                 checkout_session_created_at, amount_total, currency)
                VALUES ($1::bigint, $2::bigint, $3, to_timestamp($4::double precision), $5::bigint, $6)`,
-              [
-                other.orderId,
-                otherAttemptId,
-                input.session.sessionId,
-                input.session.createdAt,
-                other.total,
-                other.currency,
-              ],
-            );
-            reached.resolve?.();
+                [
+                  other.orderId,
+                  otherAttemptId,
+                  input.session.sessionId,
+                  input.session.createdAt,
+                  other.total,
+                  other.currency,
+                ],
+              );
+              reached.resolve?.();
+            },
           },
-        },
-      });
-      const pending = app.post(order.orderRef, { "Idempotency-Key": KEY });
-      await arrived;
-      const rows = await recordRowsOf(admin, who.id);
-      let observed = false;
-      for (let i = 0; i < 200; i++) {
-        const waiting = await admin.query(
-          `SELECT count(*)::int AS n FROM pg_stat_activity
+        });
+        const pending = app.post(order.orderRef, { "Idempotency-Key": KEY });
+        await arrived;
+        const rows = await recordRowsOf(admin, who.id);
+        let observed = false;
+        for (let i = 0; i < 200; i++) {
+          const waiting = await admin.query(
+            `SELECT count(*)::int AS n FROM pg_stat_activity
             WHERE usename = 'app_api_runtime' AND datname = current_database() AND wait_event_type = 'Lock'`,
-        );
-        if (waiting.rows[0].n >= 1) {
-          observed = true;
-          break;
+          );
+          if (waiting.rows[0].n >= 1) {
+            observed = true;
+            break;
+          }
+          await new Promise((resolve) => setTimeout(resolve, 25));
         }
-        await new Promise((resolve) => setTimeout(resolve, 25));
+        // bind's INSERT must be seen waiting on the unique index before the other transaction commits (F-10).
+        expect(observed).toBe(true);
+        await holder.query("COMMIT");
+        const res = await pending;
+        expect(res.status).toBe(500);
+        const error = await errorOf(res);
+        expect(error.code).toBe("INTERNAL_ERROR");
+        expect(error.retryable).toBe(false);
+        expect(error.details).toBeNull();
+        const text = await bodyText(res);
+        expect(text).not.toContain('"url"');
+        expect(await readBindings(admin, order.orderId)).toEqual([]);
+        expect((await readOrder(admin, order.orderRef)).state).toBe("PREPARED");
+        const attempts = await readAttempts(admin, order.orderId);
+        expect(attempts).toHaveLength(1);
+        expect(["PENDING", "UNKNOWN"]).toContain(first(attempts).result);
+        if (convertedFirst) {
+          expect(first(attempts).result).toBe("UNKNOWN");
+          expect(await checkoutState(admin, order)).toEqual(seenState.value);
+        }
+        if (app.seen.record === 0 && !convertedFirst)
+          expect(first(attempts).result).toBe("PENDING");
+        expect(await readBindings(admin, other.orderId)).toHaveLength(1);
+        expect(app.seen.bind).toBe(1);
+        expect(app.double.requests).toHaveLength(1);
+        expect(
+          app.records.filter((record) => record.failure_class === "CONSISTENCY_FAILURE"),
+        ).toHaveLength(1);
+        expect(await recordRowsOf(admin, who.id)).toEqual(rows);
+        const again = await app.post(order.orderRef, { "Idempotency-Key": KEY });
+        expect(again.status).toBe(424);
+        expect(app.double.requests).toHaveLength(1);
+      } finally {
+        await holder.query("ROLLBACK").catch(() => undefined);
+        await holder.end();
+        await pool.end();
       }
-      // bind's INSERT must be seen waiting on the unique index before the other transaction commits (F-10).
-      expect(observed).toBe(true);
-      await holder.query("COMMIT");
-      const res = await pending;
-      expect(res.status).toBe(500);
-      const error = await errorOf(res);
-      expect(error.code).toBe("INTERNAL_ERROR");
-      expect(error.retryable).toBe(false);
-      expect(error.details).toBeNull();
-      const text = await bodyText(res);
-      expect(text).not.toContain('"url"');
-      expect(await readBindings(admin, order.orderId)).toEqual([]);
-      expect((await readOrder(admin, order.orderRef)).state).toBe("PREPARED");
-      const attempts = await readAttempts(admin, order.orderId);
-      expect(attempts).toHaveLength(1);
-      expect(["PENDING", "UNKNOWN"]).toContain(first(attempts).result);
-      if (app.seen.record === 0) expect(first(attempts).result).toBe("PENDING");
-      expect(await readBindings(admin, other.orderId)).toHaveLength(1);
-      expect(app.seen.bind).toBe(1);
-      expect(app.double.requests).toHaveLength(1);
-      expect(
-        app.records.filter((record) => record.failure_class === "CONSISTENCY_FAILURE"),
-      ).toHaveLength(1);
-      expect(await recordRowsOf(admin, who.id)).toEqual(rows);
-      const again = await app.post(order.orderRef, { "Idempotency-Key": KEY });
-      expect(again.status).toBe(424);
-      expect(app.double.requests).toHaveLength(1);
-    } finally {
-      await holder.query("ROLLBACK").catch(() => undefined);
-      await holder.end();
-      await pool.end();
-    }
-  });
+    },
+  );
 });

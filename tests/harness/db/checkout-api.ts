@@ -11,7 +11,8 @@
 // The NOOP record repository (`createCheckoutContinuationRepository`, PR-L1-3c C4-b) is loaded by a path that is a variable, so that
 // this file type-checks before it exists; until C4 every case that builds the app fails with "cannot find module".
 import { randomBytes } from "node:crypto";
-import type { Client, Pool } from "pg";
+import { createServer } from "node:net";
+import { type Client, Pool } from "pg";
 import type {
   PaymentCheckoutCreator,
   PaymentLookup,
@@ -288,6 +289,27 @@ export async function installAttemptUpdateCanceledFault(
       );
     },
   };
+}
+
+/**
+ * A pool whose every connection is refused (a loopback port that was just closed): transaction B fails before it takes a lock
+ * (SPEC-110 section 29 branch 4). The caller ends it.
+ */
+export async function unreachablePool(): Promise<Pool> {
+  const server = createServer();
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  if (address === null || typeof address === "string") throw new Error("no port was assigned");
+  await new Promise<void>((resolve) => server.close(() => resolve()));
+  const pool = new Pool({
+    host: "127.0.0.1",
+    port: address.port,
+    user: "app_api_runtime",
+    database: "unreachable",
+    max: 1,
+  });
+  pool.on("error", () => undefined);
+  return pool;
 }
 
 /**

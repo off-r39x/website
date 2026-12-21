@@ -7,9 +7,8 @@
 // Every Order, Attempt and Binding is written (when a state is seeded) and read back on the administrator connection (TST-CON "fresh
 // connection"); each case owns its Event, Offerings and Profiles. The Provider side is evidence by a test double (TST-PRV-001), not a
 // Provider contract (G9 is not executed). Expectations come from SPEC-110 §28, §29, §18.1, SPEC-070 §11-§13, SPEC-100 §20-§21,
-// SPEC-150 §21, REL-PAY-013 and the Rule IDs named in each title, not from the implementation. The branches the specification does not
-// state (plan Q3) say "UCR-110-023": they follow the user's recommended answers of 2026-12-15 until the UCR is in the
-// specification text. Needs TEST_DATABASE_URL and TEST_DATABASE_CA; it fails (it does not skip) without them. Synthetic data only.
+// SPEC-150 §21, REL-PAY-013 and the Rule IDs named in each title, not from the implementation. The branches of
+// SPEC-110 §29 "UCR-110-023" (SPEC-110 v2.24.0) say so. Needs TEST_DATABASE_URL and TEST_DATABASE_CA; it fails (it does not skip) without them. Synthetic data only.
 // Written before the route, the service and the NOOP repository exist: until PR-L1-3c C4 every case fails (the modules are missing).
 import { readFile } from "node:fs/promises";
 import { Client, Pool } from "pg";
@@ -35,6 +34,7 @@ import {
   installBindingQueryCanceledFault,
   ownerOf,
   runtimeBackendsNotIdle,
+  unreachablePool,
   type Who,
 } from "../harness/db/checkout-api.ts";
 import {
@@ -45,6 +45,7 @@ import {
   MARGIN_SECONDS,
   nextSessionId,
   type PreparedOrder,
+  pinAttemptStart,
   readAttempts,
   readBindings,
   readOrder,
@@ -1291,6 +1292,215 @@ describe("TC-PAY-CHK-009-301 the Attempt changed between the Provider's answer a
     expect(app.double.requests).toHaveLength(created + 1);
     expect(await recordRowsOf(admin, who.id)).toEqual(rows);
   });
+});
+
+describe("TC-PAY-CHK-003-311 transaction B fails after another continuation (and a reconciliation) changed the Attempt: 503, the Attempt is as they left it (PAY-CHK-003, DB-TXN-003, REL-PAY-013, SPEC-110 section 29 branch 4, SPEC-170 section 32 (4))", () => {
+  type Change = "continued" | "reconciled_bound" | "reconciled_failed";
+  /**
+   * Holds the request between Stripe's answer and transaction B, applies the change, then lets transaction B fail. The Attempt's
+   * start is moved back 90 seconds only for the continuation and is put back after it: the expiry that was sent derives from it.
+   */
+  async function failAfter(change: Change, bindPool?: Pool) {
+    const reached = deferred();
+    const release = deferred();
+    const sent: { input?: Parameters<DbCheckoutApp["real"]["bindCheckoutAndAwaitPayment"]>[0] } =
+      {};
+    const { order, who, app } = await prepared(
+      {},
+      {
+        ...(bindPool ? { bindPool } : {}),
+        hooks: {
+          beforeBind: async (input) => {
+            sent.input = input;
+            reached.resolve();
+            await release.promise;
+          },
+        },
+      },
+    );
+    const pending = app.post(order.orderRef, { "Idempotency-Key": KEY });
+    await reached.promise;
+    const attempt = first(await readAttempts(admin, order.orderId));
+    expect(attempt.result).toBe("PENDING");
+    await forceAttempt(admin, attempt.ref, { startedSecondsAgo: 90 });
+    expect((await app.post(order.orderRef, { "Idempotency-Key": OTHER_KEY })).status).toBe(424);
+    await pinAttemptStart(admin, attempt.ref, attempt.startedAt as string);
+    expect(first(await readAttempts(admin, order.orderId)).result).toBe("UNKNOWN");
+    if (change === "reconciled_bound") {
+      const bound = await app.real.bindCheckoutAndAwaitPayment(
+        sent.input as NonNullable<typeof sent.input>,
+      );
+      expect(bound.status).toBe("bound");
+    } else if (change === "reconciled_failed") {
+      await forceAttempt(admin, attempt.ref, {
+        result: "FAILED",
+        errorCode: "SYNTHETIC_RECONCILED",
+        responded: true,
+      });
+    }
+    const before = await checkoutState(admin, order);
+    const rows = await recordRowsOf(admin, who.id);
+    release.resolve();
+    const res = await pending;
+    expect(res.status).toBe(503);
+    expect((await errorOf(res)).code).toBe("DATABASE_TEMPORARY_FAILURE");
+    await noUrl(res);
+    // Identical rows, updated_at and the error code too: only a PENDING Attempt may be recorded UNKNOWN after transaction B failed.
+    expect(await checkoutState(admin, order)).toEqual(before);
+    expect(await recordRowsOf(admin, who.id)).toEqual(rows);
+    expect(app.double.requests).toHaveLength(1);
+    expect(consistencyFailures(app)).toHaveLength(0);
+    // The unknown result was opened once, by the continuation.
+    expect(app.eventsOf(EVENT_UNKNOWN)).toHaveLength(1);
+    return before;
+  }
+
+  it("TC-PAY-CHK-003-311 (a) a continuation made it UNKNOWN, then the Binding INSERT fails (57014): 503, after the rollback the Attempt stays UNKNOWN and is not written again", async () => {
+    const fault = await installBindingQueryCanceledFault(admin);
+    try {
+      const before = await failAfter("continued");
+      expect(await fault.raised()).toBeGreaterThanOrEqual(1);
+      expect(first(before.attempts).result).toBe("UNKNOWN");
+      expect(before.order.state).toBe("PREPARED");
+      expect(before.bindings).toEqual([]);
+    } finally {
+      await fault.remove();
+    }
+  });
+
+  it.each([
+    ["(b) a reconciliation then bound the same Session", "reconciled_bound", "SUCCEEDED"],
+    ["(c) a reconciliation then settled it as not created", "reconciled_failed", "FAILED"],
+  ] as const)(
+    "TC-PAY-CHK-003-311 %s and transaction B fails before its locks (no connection): 503, the Attempt, Binding and Order stay as resolved",
+    async (_name, change, result) => {
+      const broken = await unreachablePool();
+      try {
+        const before = await failAfter(change, broken);
+        expect(first(before.attempts).result).toBe(result);
+        expect(before.order.state).toBe(
+          change === "reconciled_bound" ? "AWAITING_PAYMENT" : "PREPARED",
+        );
+        expect(before.bindings.filter((binding) => binding.active)).toHaveLength(
+          change === "reconciled_bound" ? 1 : 0,
+        );
+      } finally {
+        await broken.end();
+      }
+    },
+  );
+});
+
+describe("TC-PAY-CHK-010-303 the replay of a purchase start whose latest Attempt is FAILED (PAY-CHK-010, PAY-CHK-013, API-IDM-006, API-PUR-ENTRY-001, API-PUR-CART-001, SPEC-110 section 28, SPEC-170 section 32 (7))", () => {
+  type Kind = "entry" | "cart";
+  /** A purchase start whose Checkout Stripe refused: the Order is PREPARED, its only Attempt FAILED. */
+  async function refusedPurchase(kind: Kind) {
+    const eventId = await seedEvent(admin);
+    const who = await ownerOf(admin, first(await seedProfiles(admin, 1)));
+    const offering = await seedOffering(admin, eventId, {
+      unitAmount: 3000,
+      capacity: 10,
+      purchaseLimit: 4,
+    });
+    const goods = await seedGoods(admin, eventId, {
+      unitAmount: 1500,
+      capacity: 10,
+      purchaseLimit: 4,
+    });
+    const app = await dbCheckoutApp({ pool, who });
+    const buy = () =>
+      kind === "entry"
+        ? app.postEntry({ offering_ref: offering.ref, quantity: 2 }, { "Idempotency-Key": KEY })
+        : app.send("/api/v1/self/purchases/cart", {
+            method: "POST",
+            headers: {
+              Authorization: "Bearer e30.e30.c2ln",
+              Origin: WEB,
+              "Content-Type": "application/json",
+              "Idempotency-Key": KEY,
+            },
+            body: JSON.stringify({
+              items: [
+                { kind: "ENTRY", offering_ref: offering.ref, quantity: 2 },
+                { kind: "GOODS", goods_ref: goods.ref, quantity: 1 },
+              ],
+            }),
+          });
+    app.double.inject({ point: "definitive_4xx", status: 401 }, 1);
+    const refused = await buy();
+    expect(refused.status).toBe(500);
+    const orders = (
+      await admin.query(
+        `SELECT o.id::text AS "orderId", o.public_ref::text AS "orderRef"
+           FROM app.orders o WHERE o.customer_profile_id = $1::bigint`,
+        [who.id],
+      )
+    ).rows as { orderId: string; orderRef: string }[];
+    expect(orders).toHaveLength(1);
+    const order = first(orders);
+    const state = await checkoutState(admin, order);
+    expect(state.order.state).toBe("PREPARED");
+    expect(state.attempts.map((attempt) => attempt.result)).toEqual(["FAILED"]);
+    return { app, who, offering, order, buy };
+  }
+  /** What a replay must not add to or change: the Orders, Allocations and counters, and every record of the Profile. */
+  const resourcesOf = async (who: Who, orderId: string) =>
+    (
+      await admin.query(
+        `SELECT (SELECT count(*)::int FROM app.orders WHERE customer_profile_id = $1::bigint) AS orders,
+                (SELECT jsonb_agg(to_jsonb(a) ORDER BY a.id) FROM app.entry_sales_allocations a WHERE a.order_id = $2::bigint) AS entry,
+                (SELECT jsonb_agg(to_jsonb(g) ORDER BY g.id) FROM app.goods_sales_allocations g
+                   JOIN app.goods_order_items i ON i.order_item_id = g.goods_order_item_id WHERE i.order_id = $2::bigint) AS goods,
+                (SELECT jsonb_agg(to_jsonb(r) ORDER BY r.id) FROM app.idempotency_records r
+                  WHERE r.principal_profile_id = $1::bigint) AS records`,
+        [who.id, orderId],
+      )
+    ).rows[0] as unknown;
+
+  it.each(["entry", "cart"] as const)(
+    "TC-PAY-CHK-010-303 %s: the same key and body start a second Attempt of the same Order and reach the Checkout; no new Order, Allocation or record",
+    async (kind) => {
+      const { app, who, order, buy } = await refusedPurchase(kind);
+      const before = await resourcesOf(who, order.orderId);
+      const res = await buy();
+      expect(res.status).toBe(200);
+      const data = await dataOf(res);
+      expect(data.order_ref).toBe(order.orderRef);
+      expect(data.state).toBe("AWAITING_PAYMENT");
+      expect((data.checkout as { reused: boolean }).reused).toBe(false);
+      const state = await checkoutState(admin, order);
+      expect(state.order.state).toBe("AWAITING_PAYMENT");
+      expect(state.attempts.map((attempt) => attempt.result)).toEqual(["FAILED", "SUCCEEDED"]);
+      expect(new Set(state.attempts.map((attempt) => attempt.key)).size).toBe(2);
+      expect(state.bindings.filter((binding) => binding.active)).toHaveLength(1);
+      expect(app.double.requests).toHaveLength(2);
+      expect(app.double.sessionsCreated).toBe(1);
+      expect(await resourcesOf(who, order.orderId)).toEqual(before);
+    },
+  );
+
+  it.each([
+    ["the Allocation is released", "released"],
+    ["the sale is suspended", "suspended"],
+  ] as const)(
+    "TC-PAY-CHK-010-303 entry, %s: 409 STATE_CONFLICT (details null), no Attempt, no Provider call, nothing changed",
+    async (_name, change) => {
+      const { app, who, offering, order, buy } = await refusedPurchase("entry");
+      if (change === "released") await releaseAllocations(admin, order as PreparedOrder);
+      else await suspendSale(admin, { kind: "entry", id: offering.id });
+      const before = await checkoutState(admin, order);
+      const resources = await resourcesOf(who, order.orderId);
+      const res = await buy();
+      expect(res.status).toBe(409);
+      const error = await errorOf(res);
+      expect(error.code).toBe("STATE_CONFLICT");
+      expect(error.details).toBeNull();
+      await noUrl(res);
+      expect(await checkoutState(admin, order)).toEqual(before);
+      expect(await resourcesOf(who, order.orderId)).toEqual(resources);
+      expect(app.double.requests).toHaveLength(1);
+    },
+  );
 });
 
 describe("TC-REL-PAY-013-305 PREPARED, the latest Attempt SUCCEEDED, no Binding: 500 and nothing is touched (REL-PAY-013, PAY-CHK-003, TST-CON-001, SPEC-110 section 29 branch 8, SPEC-170 section 32 (10))", () => {

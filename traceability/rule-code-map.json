@@ -1755,7 +1755,9 @@
         "TC-PG-MYP-011-101",
         "TC-PG-MYP-012-622",
         "TC-PG-XFN-001-623",
-        "TC-REL-PAY-013-305"
+        "TC-REL-PAY-013-305",
+        "TC-PAY-CHK-003-311",
+        "TC-PAY-CHK-010-303"
       ],
       "notes": "implementation mapping only: UI mock test double (not API/DB/provider coverage); S8 Mypage (UI mock): implementation mapping only; not API / DB / provider coverage"
     },
@@ -7184,7 +7186,9 @@
         "apps/api/src/api/services/purchase-start.ts",
         "packages/db/src/transactions/order-release.ts",
         "packages/db/src/transactions/idempotency.ts",
-        "apps/api/src/api/services/order-cancel.ts"
+        "apps/api/src/api/services/order-cancel.ts",
+        "packages/db/src/transactions/checkout-attempt.ts",
+        "apps/api/src/api/services/checkout-activation.ts"
       ],
       "test_case_ids": [
         "TC-API-IDM-006-001",
@@ -7206,7 +7210,9 @@
         "TC-DB-TXN-005-007",
         "TC-API-IDM-006-005",
         "TC-API-IDM-006-006",
-        "TC-API-IDM-006-007"
+        "TC-API-IDM-006-007",
+        "TC-PAY-CHK-010-303",
+        "TC-PAY-CHK-010-302"
       ],
       "notes": "implementation mapping only: replay record primitives exist in packages/db; no business Operation mounts them yet; first, replay and reused decisions; PR-L1-2c Entry purchase start transaction (G3 DB, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): same key and content replay, same key with other content is reused; TC-CON-001-007: five concurrent requests with the same key and different content resolve to reused; PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): the same key and content no longer returns early as a replay: a matching record proceeds to the decision on the current Order state (a terminal state is already_released or state_conflict, not a replay answer); RECORDED_BEFORE_PROVIDER never touches the record; another content is reused; PR-L1-2e-3 API-ORD-002 (G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; the Provider side is a test double, G8 and G9 not executed): readTransportIdempotency reads the record without a lock before any state decision; another request digest is 409 IDEMPOTENCY_KEY_REUSED whatever the Order state; an expired record is none"
     },
@@ -8547,7 +8553,8 @@
         "TC-DB-ENT-002-001",
         "TC-DB-GDS-003-002",
         "TC-DI-030-013-001",
-        "TC-OBS-PAY-006-004"
+        "TC-OBS-PAY-006-004",
+        "TC-PAY-CHK-010-303"
       ],
       "notes": "implementation mapping only: PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence); PR-L1-2c-2 Goods items; PR-L1-2d-2 API-PUR-CART-001 route, service, schemas and Stage 3 (G1/G3/G4 synthetic evidence; local concurrency supplement, formal G10 (staging) and G8 not executed: the Web is not connected to the real API)"
     },
@@ -8578,7 +8585,8 @@
         "TC-API-004-210",
         "TC-API-CHK-001-301",
         "TC-DB-ENT-002-001",
-        "TC-DB-ENT-002-002"
+        "TC-DB-ENT-002-002",
+        "TC-PAY-CHK-010-303"
       ],
       "notes": "implementation mapping only: PR-L1-2c Entry purchase start transaction (G3 DB, synthetic evidence) and PR-L1-2d: the ENTRY purchase start route is mounted (the route depends on the purchaseStart dependency; without it the route is not registered). Checkout is verified with a port double, real Stripe is L1-3c; real PG17 TC-API-004-206/207 run in CI; G8 and Provider Contract Smoke are not executed"
     },
@@ -9003,7 +9011,8 @@
         "TC-PAY-CHK-003-307",
         "TC-PAY-CHK-013-001",
         "TC-PAY-CHK-013-201",
-        "TC-REL-PAY-013-304"
+        "TC-REL-PAY-013-304",
+        "TC-PAY-CHK-010-303"
       ],
       "notes": "PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): the Allocation release and the terminal transition commit together; no 'released but PREPARED' state; implementation mapping only: PR-L1-3b repository (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-3c, the reconciliation is PR-L1-3d; G8 and Provider Contract Smoke are not executed): Allocations and Goods Order Items re-checked before the start and in transaction B"
     },
@@ -9042,7 +9051,8 @@
         "TC-REL-PAY-013-303",
         "TC-REL-PAY-013-304",
         "TC-REL-PAY-013-305",
-        "TC-REL-TMO-003-301"
+        "TC-REL-TMO-003-301",
+        "TC-PAY-CHK-003-311"
       ],
       "notes": "implementation mapping only: PR-L1-3b repository (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-3c, the reconciliation is PR-L1-3d; G8 and Provider Contract Smoke are not executed): a PENDING Attempt past 60 seconds is turned into UNKNOWN in the same transaction (UCR-150-007); the 60-second judgement reads clock_timestamp() in a separate statement after the Order and Attempt locks; the provider-call deadline anchor is read from the monotonic clock before the start transaction (SPEC-150 §21.1)"
     },
@@ -9212,7 +9222,8 @@
         "TC-PAY-CHK-003-308",
         "TC-PAY-CHK-003-309",
         "TC-PAY-CHK-003-310",
-        "TC-REL-PAY-013-305"
+        "TC-REL-PAY-013-305",
+        "TC-PAY-CHK-003-311"
       ],
       "notes": "implementation mapping only: PR-L1-3b repository (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-3c, the reconciliation is PR-L1-3d; G8 and Provider Contract Smoke are not executed): transaction B checks the expires_at that was sent, created + 30 min <= expires_at and the Payment Deadline against bind_now (clock_timestamp() read once after every lock, SPEC-070 §11, SPEC-110 §29 step 9, SPEC-100 §32); a failed check binds nothing; the result carries the monotonic URL-return deadline for SPEC-110 §29 steps 3 and 12 (checked by PR-L1-3c)"
     },
@@ -9227,7 +9238,8 @@
         "TC-PAY-CHK-010-001",
         "TC-PAY-CHK-010-301",
         "TC-PAY-CHK-010-302",
-        "TC-REL-PAY-013-304"
+        "TC-REL-PAY-013-304",
+        "TC-PAY-CHK-010-303"
       ],
       "notes": "implementation mapping only: PR-L1-3b repository (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-3c, the reconciliation is PR-L1-3d; G8 and Provider Contract Smoke are not executed): a new Attempt after a FAILED one only while the sales period and Sale Control hold (UCR-070-002); judged with clock_timestamp() read once after the locks"
     },
@@ -9290,7 +9302,8 @@
         "TC-PAY-CHK-003-308",
         "TC-PAY-CHK-009-301",
         "TC-PAY-FLR-002-202",
-        "TC-REL-DB-008-001"
+        "TC-REL-DB-008-001",
+        "TC-PAY-CHK-003-311"
       ],
       "notes": "implementation mapping only: PR-L1-2d-2 cart purchase start (G3/G4 synthetic evidence; G8 not executed); implementation mapping only: PR-L1-3b repository (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-3c, the reconciliation is PR-L1-3d; G8 and Provider Contract Smoke are not executed): no external call inside a transaction; a refusal commits the Attempt as UNKNOWN; PR-L1-2e-3 API-ORD-002 (G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; the Provider side is a test double, G8 and G9 not executed): the Provider port is called only between store calls, each of which has closed its own transaction"
     },
@@ -9877,7 +9890,8 @@
         "TC-REL-PAY-013-303",
         "TC-REL-PAY-013-304",
         "TC-REL-PAY-013-305",
-        "TC-SEC-PAY-004-301"
+        "TC-SEC-PAY-004-301",
+        "TC-PAY-CHK-003-311"
       ],
       "notes": "PR-L1-3c API-CHK-001"
     },
