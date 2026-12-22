@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-150
 title: Reliability, Error and Recovery
-version: 2.9.0
+version: 2.10.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -273,6 +273,7 @@ delay = random_uniform(0, cap_n)   # full jitter
 | Stripe Checkout creation, explicit temporary / same-key recovery | 500ms | 2 | 5s | full | initial + 4 same-key attempts | 30s | `UNKNOWN` / Review path |
 | Stripe read-only lookup | 250ms | 2 | 2s | full | 4 attempts | 15s | scheduled reconciliation |
 | Refund provider write, same-key | 1s | 2 | 5s | full | initial + 2 same-key attempts | 20s | stop provider writes; read-only reconcile |
+| Stripe Checkout Session expire（支払可能性の終了。`REL-PAY-016`） | — | — | — | — | 1 call（自動retryなし。前後のread-only lookupも各1 call） | 1 callにつき10s（1回の処理で最大3 call） | read-only lookup 1回で判定し、確定しなければcallerの「結果不明」（`SPEC-110` §30 では `424`）。再試行はcallerの次の処理（同じTransport `Idempotency-Key` のreplay）が手順を最初から行う |
 | Stripe verified webhook internal processing | 5s | 2 | 5m | full | 6 internal attempts | 30m | Review |
 | Resend 429 clearly not accepted | 30s | 2 | 10m | full | 8 new Delivery Attempts | 45m | `BLOCKED` / Admin retry |
 | Resend 5xx / timeout / connection reset | 30s | 2 | 30m | full, first phase | 8 same-key probes | 4h | long reconciliation phase |
@@ -479,6 +480,25 @@ scheduled reconciliationは、元の処理（§21.1）の30秒の期限を過ぎ
 **REL-PAY-007:** Customer success redirectはstatus readだけを行い、Payment Confirmationを開始するauthorityにしない。
 
 **REL-PAY-008:** Payment Deadline経過後も、支払成功の可能性をStripe Authorityで否定できるまでAllocation / Holdを解放しない。Sessionの `expires_at` より前は、Sessionが失効済みであること、またはProviderの操作で支払可能性を終了させたことを確認できない限り、支払成功の可能性を否定できたことにならない（`SPEC-070` `PAY-CHK-007`・`PAY-FLR-003`、`UCR-070-001`）。
+
+**REL-PAY-016:** bind済みのCheckout Session（有効なPayment BindingのSession ID）の支払可能性の終了（`SPEC-070` §27 の2・3、`SPEC-110` §30 手順3）は、1回の処理を次の手順で行う（`UCR-150-010`）。Providerの呼出しはすべてDB transactionの外で行い（`REL-TMO-002`）、各callのdeadlineは §9 のStripe API request 10秒とする。
+
+1. そのSessionのread-only lookupを1回行い、次のとおり判定する。
+   - `status=complete` かつ `payment_status=paid`: **成功Paymentあり**とする。失効を呼ばない。
+   - `status=expired` かつ `payment_status=unpaid`: **終了を確認**したとする（`REL-PAY-014` と同じ基準。`expired` のSessionは `complete` にならない。`SPEC-070` `PAY-CHK-007`）。失効を呼ばない。
+   - `status=open`: 2へ進む。
+   - それ以外（lookupの失敗、応答の形の不一致、`complete` で `payment_status` が `paid` でない、`expired` で `payment_status` が `unpaid` でない）: **未確定**とする。失効を呼ばない。
+2. StripeのCheckout Sessionの失効（expire）を1回呼ぶ。Stripe idempotency keyは、そのSessionのPayment BindingのCheckout Attemptの `public_ref`（小文字のUUID）から `checkout-expire:<public_ref>` として導出し、DBに保存しない。同じSessionの失効は、replayと別の要求を含め、常にこのkeyで呼ぶ（§8 の `UNKNOWN_RESULT` の「Provider key: 必ず同じ」、`REL-GEN-008`）。同じAttemptの同じStripe idempotency keyで作られるSessionは高々1つなので（`REL-PAY-003`・`REL-PAY-013`）、このkeyとSessionは1対1である。
+   - 応答が同じSession IDのSessionを返し、`status=expired` かつ `payment_status=unpaid`: **終了を確認**したとする（1と同じ基準を失効の応答に当てる）。
+   - それ以外（結果不明、一時失敗、要求の拒否（Sessionが `open` でないことによる拒否を含む）、認証の失敗、応答の形の不一致）: 拒否の理由（error code）で判定せず、3へ進む。Stripeは `open` でないSessionの失効を拒否するが、その拒否のerror codeを公開していないため、拒否を成功Payment・終了・失敗のいずれの根拠にもしない。
+3. そのSessionのread-only lookupを1回行い、1と同じ基準で判定する。ただし `status=open` は**未確定**とし、失効を再び呼ばない。
+
+- 本手順の失効とread-only lookupは自動retryしない（§11 の「Stripe Checkout Session expire」行。本手順のlookupには §11 の「Stripe read-only lookup」行を適用しない）。1回の処理のProviderの呼出しは最大3回である。
+- 結果は「成功Paymentあり」「終了を確認」「未確定」の3つとする。未確定は、callerにとっての「Providerの照会・失効の一時失敗、または結果不明」であり、Allocation / Holdを解放しない（`SPEC-070` `PAY-FLR-002`、`REL-PAY-008`）。再試行は、callerの次の処理（`SPEC-110` §30 では同じTransport `Idempotency-Key` のreplay。`REL-RTY-007`）が本手順を1から行う。失効は `open` から `expired` への一方向の変化なので、本手順を繰り返しても重複した副作用は生じない（`REL-RTY-001`）。
+- 失効の呼出しのfailure classは、timeout（§9）・応答の喪失・`5xx` を `UNKNOWN_RESULT`、`429` と送信前に失敗したことが明らかな接続の失敗を `TEMPORARY_FAILURE`、その他の `4xx`（`open` でないことによる拒否、認証の失敗を含む）を `PERMANENT_FAILURE` とする（記録は `SPEC-160` `OBS-PAY-010`）。どの分類でも、判定は3のlookupで行う。
+- Stripeは、endpointの実行が始まった後の最初の結果を（`500` を含めて）少なくとも24時間保存し、同じkeyの再送に返す。最初の失効の結果が保存されて終了を確認できない場合も、Sessionの `expires_at`（`SPEC-070` §11）の後は1のlookupが `status=expired` を返すため、本手順は失効を呼ばずに終了を確認できる。
+- `complete` で `payment_status` が `paid` でないSession（決済処理が続いている場合がある）は、成功Paymentとも終了とも扱わず、未確定とする。cardだけを扱う本システム（`SPEC-070` §8）では通常生じない。
+- 本規則は `SPEC-110` §30 手順3（Entry・Goods・複合のOrderの `API-ORD-002`）に適用する。`SPEC-090` §12.5（時間条件を満たさないKaraokeのSessionの支払可能性の終了）と、照合（§42 等）が行う支払可能性の終了への適用は、その経路を実装する前に後続のUCRで定める。
 
 ## 23. Payment Confirmation Recovery
 
@@ -1198,7 +1218,7 @@ SPEC-160は少なくとも次のReliability semanticを観測可能にする。
 | Reliability group | Primary upstream trace |
 |---|---|
 | `REL-AUTH-*` | `FR-AUTH-*`, relevant `FR-ADM-*`,`FR-STF-*`, `AR-*`, `SEC-AUTH-*`,`SEC-AZ-*` |
-| `REL-PAY-*` | Payment / Ticket / Karaoke / Goods `FR-*`, `BR-ORD-*`, relevant `DI-030-*`, `PAY-CHK-*`,`PAY-WHK-*`,`PAY-CFM-*`,`API-ORD-*`,`DB-PAY-*` |
+| `REL-PAY-*` | Payment / Ticket / Karaoke / Goods `FR-*`, `BR-ORD-*`, relevant `DI-030-*`, `PAY-CHK-*`,`PAY-WHK-*`,`PAY-CFM-*`,`PAY-FLR-*`,`API-ORD-*`,`DB-PAY-*` |
 | `REL-RFD-*` | `FR-ADM-*`,`FR-XFN-*`, `PAY-RFD-*`, `API-ADM-PAY-001`, `DB-PAY-006〜007` |
 | `REL-TQR-*` | Ticket / Staff `FR-*`, `BR-CHK-*`, `TQR-*`, `API-*CHECKIN*`, `DB-TQR-*`, `SEC-QR-*` |
 | `REL-KRK-*` | `FR-KRK-*`, `BR-KRK-*`, `KRK-*`, `API-ADM-KRK-*`, `DB-KRK-*` |
@@ -1276,6 +1296,7 @@ SPEC-160は少なくとも次のReliability semanticを観測可能にする。
 57. `provider_request_started_at` は、Stripeを呼ぶためにAttemptを作る、または再利用するtransactionで記録してから最初のprovider callを行い、起点が `NULL` の `PENDING` はProviderを呼んでいないものとして、購入の継続が起点を記録して同じkeyで呼ぶ。`provider_request_started_at` から60秒を過ぎても `creation_result=PENDING` のCheckout Attemptは、購入の継続とscheduled reconciliationが同じtransactionで `UNKNOWN` に変え、新しいAttempt・新しいStripe idempotency keyを作らない。購入の継続は `UNKNOWN` のAttemptについてProviderを呼ばず、60秒を過ぎた後のProvider操作（read-only lookupとsame-key result recovery）はscheduled reconciliationだけが、§21.1 の30秒の期限を適用せず、起点から30分まで行う（§21.2）。同じkey・同じparamsのsame-key result recoveryへのStripeのparameterの拒否（`400` `invalid_request_error`）は、そのkeyの非作成の確定に使わず、Attemptを `UNKNOWN` のまま照合を続け、30分で確定しなければ `REL-PAY-005` に従う（§21.2）。60秒以内の `PENDING` は変えず、それを見た購入の継続はProviderを呼ばない。元の処理は各callの直前に起点からの30秒の期限（基準は起点を記録するtransactionの前に読んだ単調時計）を確かめ、過ぎていれば呼ばない。同じkeyの処理中を示すProviderの `409` は `UNKNOWN_RESULT` とする（`REL-PAY-013`、§21.1、`UCR-150-007`）。
 58. §21.2 の照合は、same-key result recoveryが返したSessionの金額・通貨・`expires_at`・`created` の不成立、別のOrderとのSession IDの衝突（読取りと一意制約の両方）、このAttemptのPayment BindingのSessionの不一致を、起点から30分を待たずに `PAY_BINDING_INCONSISTENT` の判定不能とし、Orderの状態・Payment Deadline・Allocation / Hold・Karaokeの時間条件でbindできずlookupが `open` / `complete` の場合を `PAY_CHECKOUT_RESULT_UNRESOLVED` の判定不能とする。Providerの結果不明・一時失敗・`400` を含む拒否・lookupの失敗は30分まで判定不能とせず、30分の超過はProviderを呼ばずに `PAY_CHECKOUT_RESULT_UNRESOLVED` とする。判定不能はlockの後にAttemptが `UNKNOWN` のままであることを確かめ、同じtransactionでOrderを `PREPARED` / `AWAITING_PAYMENT` なら `REVIEW_REQUIRED` にし、Caseを `r150:<reason_code>:checkout_attempt:<attempt_public_ref>:epoch-<n>`、対象FK `checkout_attempt_id`・`order_id`、`details` は `condition`・`provider_status` だけで記録する。同じincidentの再試行は既存Caseへ収束し、`details` を更新しない。そのAttemptにunresolvedのCaseが（reasonを問わず）あれば新しいCaseを作らないので、即時の判定不能の後に30分を超えてもCaseは1件のままである（`REL-PAY-015`、`REL-REC-020`、`UCR-150-008`）。
 59. §21.2 の照合は、same-key result recoveryが返したSessionを、bindの前のread-only lookupが `open` または `complete` を返した場合だけbindする（応答だけでbindしない）。`open` の結果でbindするのは、lookupを送る前に読んだ単調時計からtransaction Bのlockの取得後までの経過が §9 の15秒以下の場合だけで、超えればbindも `FAILED` もせずitemを延期する。§21.2 の照合がAttemptを `FAILED` にするのは、same-key result recoveryが返したSessionをbindせず、そのSessionのread-only lookupが `status=expired` かつ `payment_status=unpaid` を返した場合だけである。Sessionを返さない結果（`400` `invalid_request_error` を含む）とlookupの失敗では `FAILED` にせず、Sessionの非作成を確定しない。この基準は、Attemptにunresolvedの `REL-REC-020` のCaseがあるかによらず適用し、CaseとOrderを変えない。その後のOrder `REVIEW_REQUIRED` は、Payment Bindingが1行もなく、Checkout Attemptがすべて `FAILED` なら、§42 の照合がProviderを呼ばずに `PAYMENT_FAILED` へ進めて解放し（`API-ADM-REC-004` は使わない）、CaseはOrderが終端へ収束した後にだけ、Providerを呼ばずに `REL-REC-020` の `FAILED` の場合の条件で確かめて `API-ADM-REC-007` でresolveする（`REL-PAY-014`、`UCR-150-009`）。
+60. `API-ORD-002` の支払可能性の終了は `REL-PAY-016` の手順で行う。最初のlookupが `open` を返した場合だけ失効を1回呼び、失効の応答で終了を確認できなければlookupを1回行う。失効とlookupを自動retryせず、失効のStripe idempotency keyを同じAttemptについて常に同じ値（`checkout-expire:<Checkout Attemptの public_ref>`）で導出し、失効の拒否・結果不明を成功Payment・終了・失敗の根拠にせず、`status=expired` かつ `payment_status=unpaid` の確認がない限りAllocation / Holdを解放しない。
 
 ---
 
@@ -1379,6 +1400,20 @@ SPEC-160は少なくとも次のReliability semanticを観測可能にする。
 - 範囲外として残す事項: 手動の回復（`SPEC-110` §48.5 `API-ADM-REC-003`、本書 §46、`SPEC-130` のRecovery UI）は「Provider非作成が明確」な場合だけAttemptを `FAILED` にできると定めている。本UCRは非作成を確定する観測を定めないため、30分のReviewの後にSessionが失効したAttemptは、手動の回復でも `FAILED` にできず、Caseも解決できない。手動の回復にも「非作成 / 再利用不能」（`REL-PAY-014` と同じ基準）を許すか、30分の後にSessionをどう得るか（`REL-PAY-005` との関係）、`SPEC-110` §30 の表の「Session非作成が確定」の書き方は、別のUCRで定める。
 - **本書側反映:** §21.2 `REL-PAY-014`、§42（「Checkout Attempt `UNKNOWN`」行と「Order `REVIEW_REQUIRED`」行）、Acceptance 59。
 - **残作業:** 実装（照合の `FAILED` の分岐）はPR-L1-3dで行う。§42 のOrder `REVIEW_REQUIRED` の照合のうち本UCRの遷移は、その照合を実装するPRで行う。
+
+### UCR-150-010
+
+- **Status:** `INCORPORATED`（`SPEC-150 v2.10.0`、`SPEC-110 v2.25.0`、`SPEC-070 v2.6.0`、`SPEC-160 v2.13.0`、`SPEC-170 v2.19.0`。プロジェクト所有者の決定、2026-12-22。`SPEC-000` §8）
+- 対象: `SPEC-150`（§11 の「Stripe Checkout Session expire」行、§22 `REL-PAY-016`、Acceptance 60）、`SPEC-110`（§30 手順3と表）、`SPEC-070`（§11、§27 の3、§30）、`SPEC-160`（`OBS-PAY-010`）、`SPEC-170`（§17.1、§18、§32）
+- 改訂前の仕様: `SPEC-070` §27 は、`AWAITING_PAYMENT` の明示cancelで「Active Checkoutの支払可能性を終了させるProvider operationを行い、その結果を確認する」と定め、`SPEC-110` §30 は照会・失効の一時失敗または結果不明を `424 STRIPE_TEMPORARY_FAILURE` とする。§9 はStripeの副作用のある呼出しのtimeoutを `UNKNOWN_RESULT` とするが、§11 の表にCheckout Sessionの失効（支払可能性の終了）の行がなく、自動retryの回数・間隔・期限、失効のStripe idempotency key（`SPEC-100` §20 の `stripe_idempotency_key` はSessionの作成用であり、`SPEC-070` §30 の一覧にも失効の行がない）、Sessionが `open` でないことによるStripeの拒否の扱い、結果の確認に何を使うか、失効の呼出しの記録が定められていなかった。
+- 要求する変更（決定）: (1) 1回の処理を「lookup → `open` のときだけ失効を1回 → 失効の応答で確認できなければlookup」とし、結果を「成功Paymentあり」「終了を確認」「未確定」の3つにする（`REL-PAY-016`）。(2) 失効とlookupは自動retryせず、再試行はcallerの次の処理（`API-ORD-002` では同じTransport keyのreplay）に任せる（§11 の行）。(3) 失効のStripe idempotency keyは、Checkout Attemptの `public_ref` から `checkout-expire:<public_ref>` として導出し、DBに保存しない。(4) 失効の応答が同じSessionを `status=expired` かつ `payment_status=unpaid` で返せば、それを確認とする。(5) 失効の拒否（`open` でないことによるものを含む）・結果不明・一時失敗は、拒否の理由で判定せず、lookupの結果だけで判定する。(6) Sessionの作成で失効後の回復（`after_expiration.recovery`）を有効にしない（`SPEC-070` §11）。(7) 終了の確認の後、解放のtransactionより先に `checkout.session.expired` のWebhookがOrderを `EXPIRED` にした場合は、`SPEC-110` §30 の既存の「手順4で前提が変わった」行（`409 STATE_CONFLICT`）とし、新しい応答を設けない。新しいState、API、Capability、error code、DBの列は追加しない。
+- 理由: 失効の回数・期限やkeyを実装が決めると、§8 の分類と `REL-RTY-001` を実装が解釈することになる。`API-ORD-002` は同期のHTTP要求なので、Providerの呼出しを最大3回（約30秒）に抑え、retryの層をClientのreplayの1層に保つ（`REL-RTY-006`・`REL-RTY-007`）。失効は `open` から `expired` への一方向の変化で、replayで繰り返しても重複した副作用がない。keyを導出すれば §8 の「Provider key: 必ず同じ」を列の追加なしに満たし、port（Checkout Attemptの `public_ref` を受け取る）の形も変わらない。Stripeは `open` でないSessionの失効を拒否するが、拒否のerror codeを公開していないため、codeに頼らずlookupで判定する。拒否を失敗と扱うと支払済みのSessionを見落としうる。`expired` のSessionは以後の処理が起きないため（`PAY-CHK-007`）、失効の応答の `expired` かつ `unpaid` は確認に使える。失効後の回復を有効にすると、失効させたSessionの複製としてbindされていない別のSessionが作られ、取消・失効の後に支払が成立しうる。
+- 検討した別案: (1) 要求の中で同じkeyの失効を自動retryする案（例: 初回 + 2回）。`424` の頻度は下がるが、要求が50秒前後に延び、§11 の値を新しく決める必要があるため採らなかった。(2) 失効にStripe idempotency keyを使わない案。状態で冪等なので重複の害はないが、§8 の「必ず同じkey」の例外を設けることになるため採らなかった。導出したkeyでは、最初の結果が `500` で保存されると同じ結果が返り続けるが、Sessionの `expires_at`（作成から約31分）の後は最初のlookupで終了を確認できる。(3) keyをDBに保存する案。列の追加とmigrationが要るため採らなかった。(4) 失効の応答によらず常にlookupで確認する案。呼出しが1回増えるだけで、応答と同じ基準の確認になるため採らなかった。(5) 特定のerror codeのときだけlookupし、他の `4xx` は未確定とする案。Stripeの非公開のcodeに依存するため採らなかった。(6) (7) の場合に `200` を返す案。`CANCELED` でないOrderに `200` を返すことになり、応答の意味を変えるため採らなかった。
+- 変更しない場合の影響: `API-ORD-002` の `AWAITING_PAYMENT` の取消をStripeへ配線できない（PR-L1-2e-4 のadapterの回数・key・拒否の扱いが決まらない）。
+- 影響を受ける可能性がある仕様書: `SPEC-110`（§30。手順3と表の対応、表の下の注。応答・error codeは変えない。同じ変更で改めた）、`SPEC-070`（§11、§27 の3、§30。同じ変更で改めた）、`SPEC-160`（`OBS-PAY-010`。新しいevent名・項目は加えない。同じ変更で改めた）、`SPEC-170`（§17.1、§18、§32のTest。同じ変更で改めた）、`SPEC-100`（列を加えない。変更不要）、`SPEC-090`（§12.5 は下記の範囲外の事項）。
+- 範囲外として残す事項: (1) `SPEC-090` §12.5（時間条件を満たさないKaraokeのSessionの終了）と、照合（§42 等）が行う支払可能性の終了への `REL-PAY-016` の適用。その経路を実装する前に後続のUCRで定める。(2) 取消の後のPayment Bindingの `is_active`（仕様に変更の要求がない）。(3) `KARAOKE_PURCHASE` のOrderの取消（`SPEC-110` §30 が後続のUCRに回している）。
+- **本書側反映:** §11 の「Stripe Checkout Session expire」行、§22 `REL-PAY-016`、Acceptance 60。
+- **残作業:** 実装（Stripeの失効のadapter、`API-ORD-002` のbootstrapの配線、Provider Contract Smoke）はPR-L1-2e-4で行う。
 
 ### UCR-070-001（SPEC-070起票）
 

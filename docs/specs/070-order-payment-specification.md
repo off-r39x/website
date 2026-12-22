@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-070
 title: Order and Payment Specification
-version: 2.5.0
+version: 2.6.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -219,6 +219,7 @@ Checkout SessionとOrderのcorrelationはServer-sideで次を満たす。
 - 上の確認がcommit前に成立してOrderを `AWAITING_PAYMENT` へ進めた後、Checkout URLを返す直前にPayment Deadlineを過ぎていた場合（commitの前後の停止など）は、URLを返さず `409 STATE_CONFLICT` とする。既存のActive CheckoutのURLを再利用する場合も、返す直前に同じ確認を行う。このときcommit済みのPayment BindingとOrder `AWAITING_PAYMENT` は変えず、失効と解放は `SPEC-150` §42 の照合に任せる（`SPEC-110` §29 手順3・12）。
 - このため、Stripe上のSessionの失効（`expires_at`）はPayment Deadlineと同じか、それより後になる。
 - 起点から60秒を過ぎた後の同じkeyの再送（`SPEC-150` §21.2 のsame-key result recovery）は、そのkeyの保存済みの結果がなければ、送る `expires_at` が作成時点から30分未満になるため、下記のminimum expiry制約によりStripeに拒否される。この拒否は、そのkeyでSessionが作られていないことの確定に使わない（以前の呼出しで作られていても、保存済みの結果が検証より先に返ることをStripeの公開の契約は保証していない）。扱いは `SPEC-150` §21.2 による。
+- Sessionの作成で、失効後の回復（Stripeの `after_expiration.recovery`）を有効にしない。有効にすると、失効したSessionの複製として、Payment Bindingのない別のSessionが作られ、明示cancel（§27）やExpiration（§28）の後に支払が成立しうる（`UCR-150-010`）。
 - Stripe側のminimum expiry制約が変更され、30分を設定できなくなった場合は本仕様のPayment semanticsへ影響するため、単なる実装変更として吸収せずSPEC-070の変更対象とする。
 - Karaoke Checkoutを開始する時点で、対応Karaoke Holdは少なくともPayment Deadlineまで支払権利を保持可能でなければならない。Holdの具体時間は `SPEC-090` が定義する。
 - Entry / Goods AllocationもPayment Deadlineまで正規のPayment attemptを支えられる有効性を持たなければならない。
@@ -506,7 +507,7 @@ Customerによる明示cancelはOwner authorizationを通過した同一Orderに
 
 1. Orderが `PREPARED` / `AWAITING_PAYMENT` であることを確認する。
 2. `AWAITING_PAYMENT` ではStripe側に成功PaymentがないことをServer-sideで再確認する。
-3. Active Checkoutがある場合、支払可能性を終了させるProvider operationを行い、その結果を確認する。
+3. Active Checkoutがある場合、支払可能性を終了させるProvider operationを行い、その結果を確認する。手順（照会、失効、確認）、自動retry、Stripe idempotency keyは `SPEC-150` `REL-PAY-016` が定める（`UCR-150-010`）。
 4. 支払成功がないことを確認できた場合だけOrderを `CANCELED` へ進める。
 5. 対応Entry / Goods Allocationを `RELEASED`、当該Orderの `PENDING_PAYMENT` のGoods Order Itemを `CANCELED`（`SPEC-030` §16.3）、Karaoke Holdを `RELEASED` とし、Slotは `SPEC-030` / `SPEC-090` のRuleに従って戻す。
 
@@ -540,6 +541,7 @@ Entry・Goods・複合Orderの取消のHTTP応答（`PREPARED` でCheckout Attem
 |---|---|---|---|
 | Checkout Session生成 | `(Order, Checkout Attempt)` | 同一Stripe idempotency key、同一Session結果 | 不明結果のまま別Session |
 | Checkout start double-click | 同一 `PREPARED` Orderの有効Attempt | Active Checkout / Attempt | 新Order、新Allocation、新Hold |
+| Checkout Session失効（支払可能性の終了） | `(Order, Checkout Attempt)` の有効なPayment BindingのSession | 同一Stripe idempotency key（`checkout-expire:<Checkout Attemptの public_ref>`。`SPEC-150` `REL-PAY-016`）、同一Session | 別keyによる同じSessionの失効、終了の確認がないままの解放 |
 | Webhook delivery | Stripe Event ID | Webhook Receipt処理結果 | 同Event由来の再更新 |
 | Payment confirmation | `(Order, authoritative Payment result)` | 既存 `CONFIRMED` result、既存Entitlement | 重複Ticket / Reservation / Inventory commit |
 | Status reload | Order reference + verified owner | 同一Order current state | 新Order / Checkout / Entitlement |
@@ -977,6 +979,8 @@ CSRF / CORS / CSP / rate limit / secret rotation / key management等の詳細は
 - **残作業:** 実装（verifierの `account` の扱い）とそのTestは PR-L1-4a で行う。G9のProvider Contract Smokeでの確認は、Stripeのtest credentialが使える環境で行う。
 
 ### 他仕様書のUCRの反映
+
+`SPEC-150` `UCR-150-010`（Checkout Sessionの失効による支払可能性の終了）を、v2.6.0 で §11（失効後の回復を有効にしない）、§27 の3（`SPEC-150` `REL-PAY-016` への参照）、§30（Checkout Session失効の行）へ反映した。§27 の手順とState、`PAY-FLR-002` は変えない。要求・理由・検討した別案は `SPEC-150` §67 に記録した。
 
 `SPEC-140` `UCR-140-005`（署名検証の成功の後の拒否）を、v2.5.0 で §17.1 手順3、§19 の2、`PAY-WHK-015`、§54 項目34へ反映した。`livemode` の不一致は §17.1 手順3でReceiptを作らずに拒否し、Reviewへ送らない。amount / currency / correlationの不一致のReviewは変えない。要求・理由・検討した別案は `SPEC-140` §101.11 に記録した。
 

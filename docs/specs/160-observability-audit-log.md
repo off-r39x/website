@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-160
 title: Observability and Audit Log
-version: 2.12.0
+version: 2.13.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -983,7 +983,9 @@ Required observations:
 
 **OBS-PAY-010:** StripeのCheckout SessionとRefundの照会（retrieve。reconciliation等がProvider Authorityの現在の状態を読む呼出し）は、作成と同じeventで記録する。Checkout Sessionの照会は `payment.checkout.provider_call`、Refundの照会は `refund.provider_call` とし、呼出し1回につき1件（成功を含む）出力する。`provider=STRIPE`、`operation_id` は照会を呼び出したoperationの値（reconciliationでは §9.1 のinternal key）、`level` は本ruleの次の段落、`failure_class` は `SPEC-150` の分類に従う。応答の形が期待と一致しない場合も、照会の失敗として本eventで記録する。照会の失敗はSecurity Controlの失敗ではないため、`security.fail_closed.triggered` を出さない。照会のために新しいevent名や項目を追加しない。
 
-Stripeの `payment.checkout.provider_call` と `refund.provider_call`（作成と照会）の `level` は、呼出し1回の結果により次のとおりとする。§17 の表にProviderの呼出しが恒久的に失敗した場合の行がないため、本ruleで定める。
+StripeのCheckout Sessionの失効（expire。`SPEC-150` `REL-PAY-016` の支払可能性の終了）も、作成・照会と同じ `payment.checkout.provider_call` で記録し、呼出し1回につき1件（成功を含む）出力する。`provider`・`operation_id` は照会と同じとし、`failure_class` は `REL-PAY-016` の失効の分類（timeout・応答の喪失・`5xx` は `UNKNOWN_RESULT`、`429` と送信前に失敗したことが明らかな接続の失敗は `TEMPORARY_FAILURE`、その他の `4xx` は `PERMANENT_FAILURE`）に従う。Sessionが `open` でないことによる拒否も、失効の失敗として本eventで記録し（`PERMANENT_FAILURE`）、`security.fail_closed.triggered` を出さない。Stripe idempotency keyと応答のbodyは出力しない（`OBS-PAY-002`）。失効のために新しいevent名や項目を追加しない（`UCR-150-010`）。
+
+Stripeの `payment.checkout.provider_call` と `refund.provider_call`（作成と照会、Checkout Sessionの失効）の `level` は、呼出し1回の結果により次のとおりとする。§17 の表にProviderの呼出しが恒久的に失敗した場合の行がないため、本ruleで定める。
 
 - 成功: `INFO`。
 - `failure_class` が `TEMPORARY_FAILURE`、`UNKNOWN_RESULT`、`PERMANENT_FAILURE` の失敗: `WARN`。
@@ -2277,6 +2279,10 @@ Implementation MUST satisfy all of the following.
 - `UCR-130-001〜004/006`、`UCR-150-001〜002` はCanonical化済みであり、`UCR-130-005` のみ未反映として存在しないoperationを発明していない。
 
 Canonical化済みのRecovery command（`API-ADM-REC-003〜007`）は、本書の `OBS-AUD-011`、`OBS-AUD-012`、`OBS-REC-*`、Correlation、Metric、Alert contractをそのexact Operation IDへ適用する。SPEC-160側でgeneric Recovery APIを追加しない。
+
+### UCR-150-010 — INCORPORATED（SPEC-150起票、v2.13.0）
+
+- 反映: `OBS-PAY-010` に、Checkout Sessionの失効（`SPEC-150` `REL-PAY-016`）を `payment.checkout.provider_call` で呼出し1回につき1件記録することと、その `failure_class` と `level` の扱いを加えた。新しいevent名、項目、metric、alertは追加しない。要求・理由・検討した別案は `SPEC-150` §67 `UCR-150-010` に記録した。
 
 ### UCR-070-003 — INCORPORATED（SPEC-070起票、v2.12.0）
 
