@@ -833,6 +833,8 @@ Routine rotationではcurrent / previous webhook verification secretのdual veri
 
 Stripe Webhookでは、current / previousは `SPEC-180` §30.2 の `STRIPE_WEBHOOK_SECRET` / `STRIPE_WEBHOOK_SECRET_PREVIOUS` とする。どちらで検証成功したか（internal metadata）は `SPEC-160` §30 の `signature_secret_slot`（log）に残し、Webhook Receiptの列と `canonical_snapshot` には残さない。24時間は `SPEC-180` §29 の手順で守り、APIは時刻で判定しない。
 
+ZeptoMail Webhookでは、24時間を `SPEC-180` §29 の手順4（Agentの鍵の変更）から数える。手順2から手順4までは、Agentが署名に使う鍵はまだold（previousに置いた鍵）であり、previousは現に使われている鍵であるため、併用期間に数えない。手順2から手順4までは続けて行う。oldは手順4から24時間が経った後に削除する。手順4の後にoldで署名された配信は、`ts` が手順4より前であるため、手順4から24時間を過ぎると `SEC-EML-013` のtoleranceで必ず拒否される。そのため、oldで受け付ける範囲は手順4から24時間を超えない（G-d9）。
+
 Compromise rotationではprevious secretを即時revokeし、overlapを許可しない。
 
 **SEC-KEY-007:** old secretで検証できたことを理由にtimestamp / event dedupeをskipしない。
@@ -1100,7 +1102,7 @@ Routine rotation sequenceは次とする。
 
 `POST /api/v1/webhooks/zeptomail` は `SPEC-120` を維持する。
 
-**SEC-EML-012:** max 256 KiB raw body（受信した未加工のbyte列）をparse / reserialization前に、`SPEC-120` §28 の手順でHMAC-SHA256（keyはAgentのAuthentication Key）により検証する。比較は定数時間で行う。current keyで一致しない場合だけprevious key（設定されている場合）で検証する。previous keyの併用は最大24時間とし（§46.1、`SPEC-180` §29）、key漏えい時は併用せずold keyを即時revokeする。
+**SEC-EML-012:** max 256 KiB raw body（受信した未加工のbyte列）をparse / reserialization前に、`SPEC-120` §28 の手順でHMAC-SHA256（keyはAgentのAuthentication Key）により検証する。比較は定数時間で行う。current keyで一致しない場合だけprevious key（設定されている場合）で検証する。previous keyの併用は、Agentの鍵を変えてから（`SPEC-180` §29 の手順4）24時間とし（§46.1）、key漏えい時は併用せずold keyを即時revokeする。
 
 Required signed header:
 
@@ -1965,6 +1967,7 @@ Stripe Webhookの受信の実装計画（PR-L1-4a）で、署名検証の成功�
 - **本書側反映:** §1、§2、§3、§4、§5、§7、§7.1、§31、§33、§44、§45、Part XII（見出し、§62 `SEC-EML-005`、§64 `SEC-EML-012〜014`・`SEC-EML-019`、§65 `SEC-EML-016〜017`）、§68の表の説明列、§80、§84、§85、§86、§94、§98 項目6・7・10、§102。Send Mail tokenのreaderをEmail workerだけにした（Provider Result Lookupは使わないため、そのcredentialを定義しない。`SPEC-120` §28.3、G-d10。利用者の決定、2026-12-21）。Webhookの署名を `producer-signature`（HMAC-SHA256）にし、`ts` がMACに含まれないためdedupeを必須とし、`mailagent_key` の照合（`SEC-EML-019`）を加えた。Rate Limitのclass ID `resend_webhook` と値は変えない（歴史的な識別子と注記した）。版はMINORとした（`SPEC-000` §7.2。利用者の決定、2026-12-09）。
 - **追記（G-d10。利用者の決定、2026-12-21）:** ZeptoMailのProvider Result Lookup（Email Logs API）は使わないため、§44の表からそのcredentialの行を除き、`SEC-EML-005` からそのreaderの記述を除いた（`SPEC-120` §28.3、`OPEN-MAIL-6`）。
 - **追記（PR #166 のレビューによるspikeの記録の訂正、利用者の決定、2026-12-22）:** §64 `SEC-EML-013` の再配信の記述を、S-5で観測した範囲（`404`・`503` の応答、+70分までの3回）に改めた。toleranceは変えない。
+- **追記（PR #165 のレビュー、2026-12-22）:** §46.1 と `SEC-EML-012` で、ZeptoMailの併用の24時間を `SPEC-180` §29 の手順4（Agentの鍵の変更）から数えるとした。手順2〜4の間はAgentがoldで署名しているため併用に数えず、手順4から24時間を過ぎたoldの署名は `SEC-EML-013` のtoleranceで拒否される。最大24時間と、鍵を変えてから24時間はoldを削除しないこと（G-d9）が両立しなかったためである。
 - **追記（PR #165 のレビュー、利用者の決定、2026-12-22）:** `SPEC-120` がWebhookのreceiptをeventごとにしたため、§64 `SEC-EML-014` のdedupeのUNIQUEを `(provider_event_key, event_index)` にした（`SPEC-120` §28.1、§41）。
 - **追記（G-d9。利用者の決定、2026-12-21）:** S-5で、ZeptoMailの再配信は最初の配信の `ts` と署名のまま届くと分かったため、§64 `SEC-EML-013` のtoleranceを過去24時間・未来300秒にし、§98 項目6を合わせた。
 - **残作業:** 署名の入力とkeyの変換はS-0で確認した（テスト配信と実際の送信。`SPEC-120` §28）。鍵の入れ替えの挙動はS-6で確認した（変えた後の新しい配信はnew key、変える前に失敗した配信の再配信はold keyの署名のまま届く）。`x-trans-secret`・`subscription-key` headerの値の性質は `SPEC-120` `OPEN-MAIL-5` で確定する。実装はL3-1a・L3-2で行う。

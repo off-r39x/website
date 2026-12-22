@@ -813,7 +813,7 @@ Startup validation:
 
 ## 29. Provider webhook Secret rotation
 
-`SPEC-140` のcurrent + previous最大24時間をそのまま実装する。
+`SPEC-140` のcurrent + previous最大24時間をそのまま実装する（ZeptoMailは24時間を手順4から数える。`SPEC-140` §46.1）。
 
 Deployment sequence:
 
@@ -821,9 +821,9 @@ Deployment sequence:
 2. appにcurrent / previous両方をsealed配置
 3. verifierがどちらでもtimestamp / event dedupeを維持して検証
 4. Provider deliveryをnewへ切替（ZeptoMailはAgentのAuthentication Keyをnewへ変更する）
-5. 最大24時間以内にoldを削除
+5. oldを削除する（Stripeは手順2から最大24時間以内。ZeptoMailは手順4から24時間が経った後。下記）
 
-ZeptoMailでは、手順4（Agentの鍵の変更）の後の新しい配信はnewで署名され、変える前に失敗した配信の再配信はoldの署名のまま届く（`SPEC-120` `OPEN-MAIL-5`。S-6で確認、2026-12-20）。`ts` の許容は過去24時間であり（`SPEC-140` `SEC-EML-013`）、24時間を超えて届く再配信は、どちらの鍵で署名されていても受け付けない。そのため、再配信の回数・期間によらず24時間の併用で足りる（S-5では、再配信は最初の配信から +70分までの3回だった。`SPEC-120` `OPEN-MAIL-4`）。ZeptoMailの再配信は最初の配信の署名と `ts` のまま、`ts` の許容（過去24時間。`SPEC-140` `SEC-EML-013`）の間届くため、key漏えい時を除き、手順5ではAgentの鍵を変えてから24時間が経つまでoldを削除しない（G-d9。利用者の決定、2026-12-21）。
+ZeptoMailでは、手順4（Agentの鍵の変更）の後の新しい配信はnewで署名され、変える前に失敗した配信の再配信はoldの署名のまま届く（`SPEC-120` `OPEN-MAIL-5`。S-6で確認、2026-12-20）。`ts` の許容は過去24時間であり（`SPEC-140` `SEC-EML-013`）、24時間を超えて届く再配信は、どちらの鍵で署名されていても受け付けない。そのため、再配信の回数・期間によらず24時間の併用で足りる（S-5では、再配信は最初の配信から +70分までの3回だった。`SPEC-120` `OPEN-MAIL-4`）。ZeptoMailの再配信は最初の配信の署名と `ts` のまま、`ts` の許容（過去24時間。`SPEC-140` `SEC-EML-013`）の間届くため、key漏えい時を除き、手順5ではAgentの鍵を変えてから24時間が経つまでoldを削除しない（G-d9。利用者の決定、2026-12-21）。手順2から手順4までは同じ作業の中で続けて行う。その間はAgentがoldで署名しており、previousは現に使われている鍵であるため、併用期間に数えない（`SPEC-140` §46.1）。手順4から24時間を過ぎると、oldで署名された配信は `ts` の許容で必ず拒否されるため、手順5の削除が遅れても、oldで受け付ける範囲は手順4から24時間を超えない。
 
 Compromise時はoverlapせずoldを即時revokeする。
 
@@ -1977,7 +1977,7 @@ SPEC-180は次をすべて満たしたとき受入可能とする。
 59. Railwayの各Canonical Environment（`test` はRailway environmentを置く場合だけ。置かない場合は§74.1のCIのephemeral services）が§14の表のRailway environmentに置かれ、`APP_ENV` がCanonical Environment名である。SecretがShared Variablesになく、PR environmentsが無効で、CI/CDのRailway credentialは対象environmentに限定したproject tokenだけであり、Account token・Workspace tokenがCI/CD・GitHub Secret・runtimeにない。複製したenvironmentは、最初のdeployの前に `INF-RWY-009` の1〜3を、利用を始める前に4を満たしている（`INF-RWY-006〜009`）。
 60. `STRIPE_RECEIPT_ALLOWED_HOSTS` がAPI serviceだけに置かれ、Environment別の正規形のhost名のJSON配列である。未設定は空集合で全Orderの `receipt` が `null` になり、値があって不正ならAPI readinessがfalseになる（`INF-PRV-004`）。
 61. `STRIPE_WEBHOOK_SECRET`（必須）と `STRIPE_WEBHOOK_SECRET_PREVIOUS`（任意）がAPI serviceだけに置かれ、Environment別である。currentの未設定・空文字列と、previousがcurrentと同じ値の場合にAPI readinessがfalseになる。previousの未設定・空文字列は重なりなしとして起動する。previousの受付の期間は §29 の手順で守り、APIは時刻で判定しない（`INF-PRV-005`）。
-62. ZeptoMailのSend Mail tokenがEmail Workerだけに、Webhook Authentication Key（current / previous）と `EXPECTED_ZEPTOMAIL_MAILAGENT_KEY` がAPI serviceだけに置かれ、EnvironmentごとにBusiness Notification用とNeon Auth SMTP用のAgentが分かれている。Authentication Keyの併用は最大24時間で、key漏えい時を除き、Agentの鍵を変えてから24時間が経つまでoldを削除していない（§29、§31、`UCR-120-001`）。
+62. ZeptoMailのSend Mail tokenがEmail Workerだけに、Webhook Authentication Key（current / previous）と `EXPECTED_ZEPTOMAIL_MAILAGENT_KEY` がAPI serviceだけに置かれ、EnvironmentごとにBusiness Notification用とNeon Auth SMTP用のAgentが分かれている。Authentication Keyの併用はAgentの鍵を変えてから24時間で（§29 の手順2〜4は続けて行う）、key漏えい時を除き、Agentの鍵を変えてから24時間が経つまでoldを削除していない（§29、§31、`UCR-120-001`）。
 
 ---
 
@@ -2124,6 +2124,7 @@ SPEC-180は次をすべて満たしたとき受入可能とする。
 - **内容:** Email ProviderをResendからZoho ZeptoMailに変えた（プロジェクト所有者の決定、2026-11-17）。設定を `ZEPTOMAIL_SEND_MAIL_TOKEN`、`ZEPTOMAIL_API_BASE_URL`、`ZEPTOMAIL_WEBHOOK_AUTH_KEY`、`ZEPTOMAIL_WEBHOOK_AUTH_KEY_PREVIOUS`、`EXPECTED_ZEPTOMAIL_MAILAGENT_KEY` にし、Webhookのpathを `/api/v1/webhooks/zeptomail` にした（利用者の決定、2026-12-09）。Send Mail tokenはEmail Workerだけに置き、Reconciliation WorkerとAPIには渡さない（Unknown Resultでは再送しないため。`SPEC-120` `EML-IDM-002`）。EnvironmentとBusiness Notification・Neon Auth SMTPの用途ごとにAgentを分ける。Authentication Keyの入れ替えは受信側でcurrent / previousを最大24時間併用する（M-6 ②）。版はMINORとした（`SPEC-000` §7.2。利用者の決定、2026-12-09）。
 - **本書側反映:** §2、§3、§3.1、§5〜§9（§8.1の表を含む）、§13、§18.1、§26（Secret配置表）、§29、§31、§35、§39、§40、§49.2、§56.1、§58、§64.2、§66.2、§67、§75、§77、§79、§80 項目1・18・35・62、§82。
 - **追記（dev への取り込み、2026-12-22）:** `UCR-180-009` が範囲外として残したEmail Webhookの秘密の重なりの変数は、本UCRの `ZEPTOMAIL_WEBHOOK_AUTH_KEY_PREVIOUS`（§29、§31）で定めた。§80 の本UCRの項目は、`UCR-180-009` が61を使ったため62とした。
+- **追記（PR #165 のレビュー、2026-12-22）:** §29 と §80 項目62で、ZeptoMailの併用の24時間を手順4（Agentの鍵の変更）から数え、手順2〜4を続けて行うとした（`SPEC-140` §46.1）。
 - **追記（PR #165 のレビュー、利用者の決定、2026-12-22）:** §67 の手順7・8と §80 項目35を、ZeptoMailを照会せず、Email Workerを止めたまま `CLOSED` 以外のJobを `BLOCKED` + Reviewにする手順に改めた（`SPEC-120` §25.2）。
 - **追記（PR #166 のレビューによるspikeの記録の訂正、利用者の決定、2026-12-22）:** §29 の「24時間の併用で足りる」の根拠を、再配信が3回で終わることから、`ts` の許容（過去24時間）を超えた再配信はどちらの鍵でも受け付けないことに改めた。
 - **追記（G-d10。利用者の決定、2026-12-21）:** ZeptoMailのProvider Result Lookup（Email Logs API）は使わないため、そのcredentialを定義せず、§3.1・§26・§31・§56.1からLookupとそのcredentialの記述を除いた。`API-ADM-REC-006` は受信済みの署名検証済みWebhook receiptだけで判定し、provider credentialを要求しない（`SPEC-120` §28.3、`OPEN-MAIL-6`）。
