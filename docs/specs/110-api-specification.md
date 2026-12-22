@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-110
 title: API Specification
-version: 2.24.0
+version: 2.25.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -1827,7 +1827,12 @@ Capability `role_assignment.manage`。
 - `GET /api/v1/admin/role-assignments`
 - **Capability:** `role_assignment.manage`
 - **Query:** §48.3 `roleAssignmentListQuery`。
-- **Response 200:** list envelope。各itemは`role_assignment_ref`, target profile public ref, `role`（`STAFF|ADMINISTRATOR`）, `state`（`ACTIVE|REVOKED`）, granted / revoked time, safe actor summary。
+- **Response 200:** list envelope。各itemは次の **Role Assignment summary**（`UCR-110-024`）とする。ROL-002 / ROL-003 の応答も同じobjectを返す。
+
+  `{ role_assignment_ref: uuid, target_profile_ref: uuid, role: "STAFF" | "ADMINISTRATOR", state: "ACTIVE" | "REVOKED", granted_at: isoUtc, revoked_at: isoUtc | null, granted_by_profile_ref: uuid | null, revoked_by_profile_ref: uuid | null }`
+
+  - すべてのkeyを常に返す（strict object）。`target_profile_ref` は対象のBusiness ProfileのPublic Reference。
+  - safe actor summaryは、付与者（`granted_by_profile_ref`）と解除者（`revoked_by_profile_ref`）のBusiness Profile Public Referenceだけとする。Email、表示名、Auth Subject、Internal IDは返さない。付与者が記録されていない行（`SPEC-150` §20 の初期Administrator bootstrapなど、通常APIの外で作られた行）は `granted_by_profile_ref: null`。`state=ACTIVE` の行は `revoked_at` と `revoked_by_profile_ref` が `null`。
 - **Trace:** `FR-ADM-001`, `PG-ADM-021`, `DB-AUTH-002`.
 
 ### API-ADM-ROL-002 — Grant Role Assignment
@@ -1836,8 +1841,12 @@ Capability `role_assignment.manage`。
 - **Capability:** `role_assignment.manage`; **Idempotency-Key:** required
 - **Body:** `{ "target_profile_ref": "uuid", "role": "STAFF|ADMINISTRATOR" }`。strict object。Client permission union / capability checkbox値は受け取らない。
 - **DB:** target Profile relationを解決; assignment `FOR UPDATE`; Administrator set変更時は`SPEC-100`のadvisory lock; active partial unique `ux_role_assignments_profile_role_active`。
-- **Conflicts:** duplicate active assignmentは2件目を作らず既存result / `409 STATE_CONFLICT`。self `ADMINISTRATOR` grant / last-administrator loss / target mismatchは通常操作で成立させない（`AR-ROLE-004〜009`）。
-- **Response 201:** created assignment summary（new）、または200 existing active assignment（replay）。
+- **Conflicts:** duplicate active assignmentは2件目を作らず既存result / `409 STATE_CONFLICT`。self `ADMINISTRATOR` grant / last-administrator loss / target mismatchは通常操作で成立させない（`AR-ROLE-004〜009`）。応答は次のとおりとする（`UCR-110-024`）。
+  - 同じProfile・同じRoleの `ACTIVE` なassignmentが既にある場合（別の `Idempotency-Key`、partial uniqueの競合で負けた場合を含む）は、2件目を作らず、`200` で既存のassignmentのsummaryを返す（§52 の existing assignment reuse）。`409` にはしない。
+  - Actor自身のBusiness Profileを対象とする付与は、Roleを問わず `403 AUTHORIZATION_DENIED`（`details: null`）とする（`SPEC-140` `SEC-AZ-011`、`SPEC-060` Acceptance 7。`AR-ROLE-008` の `ADMINISTRATOR` を含む）。
+  - 対象のBusiness Profileが存在しない場合と、対象にNeon AuthのAuth Identity（`auth_read.identity_directory` の行）がない場合は `404 RESOURCE_NOT_FOUND`（`SPEC-060` §22.2、`SPEC-130` §39.4 の target mismatch / stale ref）。Email確認済みかは付与の条件にしない。
+  - `ADMINISTRATOR` の付与は `SPEC-100` §14.2 のadvisory lockを取る（`STAFF` の付与は取らない）。付与のtransactionの中で（`ADMINISTRATOR` の付与はlockの後に）、Actor自身の `ADMINISTRATOR` assignmentが今も `ACTIVE` かを再評価し、`ACTIVE` でなければ `403 AUTHORIZATION_DENIED`（`details: null`）とする（`AR-ROLE-005`、`SPEC-170` §30）。
+- **Response 201:** created assignment summary（new）、または200 existing active assignment（replay、および上のduplicate）。
 - **Audit:** assignment ref、target profile ref、role、result。
 - **Trace:** `FR-ADM-001`, `AR-ROLE-004〜015`, `ADM-ROL-001〜003`, `DB-AUTH-002`.
 
@@ -1848,7 +1857,12 @@ Capability `role_assignment.manage`。
 - **Precondition:** current `ACTIVE`。already `REVOKED` replayは200 existing result。
 - **Effects:** assignment `ACTIVE -> REVOKED`; 次privileged requestからCapability失効。Session / ownership data自体は削除しない。
 - **Forbidden:** self `ADMINISTRATOR` revoke / last active Administrator lossを通常UIで成立させない。
-- **Conflicts:** `409 STATE_CONFLICT` / `403 AUTHORIZATION_DENIED`。
+- **Conflicts:** `409 STATE_CONFLICT` / `403 AUTHORIZATION_DENIED`。どちらを返すかは次のとおりとする（`UCR-110-024`）。
+  - pathの `role_assignment_ref` に該当するassignmentがない場合は `404 RESOURCE_NOT_FOUND`。
+  - Actor自身のBusiness Profileのassignmentの解除は、Roleを問わず `403 AUTHORIZATION_DENIED`（`details: null`）。
+  - 解除のtransactionの中で、Actor自身の `ADMINISTRATOR` assignmentが今も `ACTIVE` かを再評価し、`ACTIVE` でなければ `403 AUTHORIZATION_DENIED`（`details: null`）とする（`AR-ROLE-005`、`SPEC-170` §30）。
+  - `ADMINISTRATOR` の解除は `SPEC-100` §14.2 のadvisory lockを取り（`STAFF` の解除は取らない）、lockの中で上のActorの再評価を行った後、対象を除いた `ACTIVE` な `ADMINISTRATOR` が1件以上あるかを再評価する。0件なら（最後の有効Administratorを失わせる解除）`409 STATE_CONFLICT`（`details: null`）とする。どちらの拒否でもassignmentを変えない。
+  - 既に `REVOKED` の場合は、上のPreconditionのとおり `200` で既存の結果を返す。
 - **Response 200:** updated assignment summary（`state=REVOKED`）、またはreplay existing result。
 - **Audit:** assignment ref、target profile ref、role、from / to state、result。
 - **Trace:** `FR-ADM-001`, `AR-ROLE-004〜015`, `DB-AUTH-002`.
@@ -2665,6 +2679,7 @@ resolveConsistencyReviewCase()
 61. `API-WHK-001` の応答は §19 / §20 のenvelopeを使い、成功（`PROCESSED`・`IGNORED` の処理結果と、`PROCESSED`・`IGNORED`・`REVIEW_REQUIRED` のReceiptがある重複、`REVIEW_REQUIRED` の処理結果）は `200` でbodyが `{"data":{},"meta":{"request_id":…}}`、署名の欠落・不正・tolerance外と署名検証の成功の後の拒否（§32 手順5）は `400 WEBHOOK_SIGNATURE_INVALID`（§21、Receiptを作らない）、Receiptを保存できないDBの一時障害は `503 DATABASE_TEMPORARY_FAILURE`、`FAILED_RETRYABLE` は `500 INTERNAL_ERROR`（`retryable: true`）である（`UCR-110-021`、`UCR-140-005`）。
 62. `API-WHK-001` は、`REVIEW_REQUIRED` のReceiptがある同じEvent IDの再受信に業務処理をせず `200` を返す。`RECEIVED` のReceiptがある同じEvent IDの再受信は業務処理を重ねて開始せず、`updated_at` が8秒（`SPEC-150` §9）より古い場合に限り、条件付き更新に勝った1つのrequestだけが同じEvent / Business Causeとして引き継ぎ、それ以外は `503 TEMPORARY_UNAVAILABLE` とする。Receiptの結果の確定は、作成・引き継ぎ・読取りのときの `processing_state` と `updated_at` を条件とする条件付き更新で行い、0行のrequestは確定せず、Domainの変更をROLLBACKして `503 TEMPORARY_UNAVAILABLE` とする（hard deadlineで応答を返した後に残った処理は、応答を返さない）。`SPEC-150` §27・§42 のworkerの確定も同じ条件による（§32 手順8・9・16、`UCR-110-022`）。
 63. `API-CHK-001` は §29 の「手順4〜11の分岐の応答」のとおり返す。新しいAttemptを作るか起点を記録してStripeを呼ぶ場合にAllocation / Holdが有効でない、または `FAILED` の後の販売Rule再評価が成立しない場合は `409 STATE_CONFLICT`、起点が記録済みの `PENDING` と `UNKNOWN` のAttemptはAllocation / Holdの有無によらず `424`、Sessionが作られないことが確定した失敗は `500 INTERNAL_ERROR`（`retryable: false`。同じkeyの以前のcallの結果が不明なら `UNKNOWN` として `424`）、`PENDING`・`UNKNOWN` のAttemptのtransaction Bの再検証の不成立は `424 STRIPE_TEMPORARY_FAILURE`、transaction BとAttemptの結果を記録するtransactionの失敗・成否不明は `503 DATABASE_TEMPORARY_FAILURE`、別のOrderとのSession IDの衝突は読取りと一意制約のどちらで見つけても `500 INTERNAL_ERROR`（`retryable: false`）、この要求のAttemptが同じSessionで既にbindされ `AWAITING_PAYMENT` なら手順12の確認の後に `200`（`reused: true`）、その他の解決済みのAttemptは `500 INTERNAL_ERROR`（`retryable: false`）、手順6〜7の結果の記録（Order → Attemptのlockの後、`FAILED` は `PENDING` からだけ、`UNKNOWN` は `PENDING`・`UNKNOWN` からだけ変える）でAttemptが既に変わっていた場合はAttemptを変えずに `424 STRIPE_TEMPORARY_FAILURE`、手順4でOrderが `PREPARED` で最新のAttemptが `SUCCEEDED` かつそのPayment Bindingがない場合はProviderを呼ばずに `500 INTERNAL_ERROR`（`retryable: false`）とし、記録（§18.1）を新たに書かない。`FAILED` の後の同じkeyのreplay（購入開始（§28）のreplayを含む）は `PAY-CHK-010` に従い新しいAttemptを作りうる。既存のActive Checkoutの再利用は、StripeのSessionのDB transactionの外の1回のread-onlyの取得の `url` を返し、`open` でなければ `409 STATE_CONFLICT`、取得の一時失敗は `424`、確定的な失敗は `500`（`retryable: false`）とし、取得が失敗した場合と `open` でない場合はNOOPの記録を書かない（§29 手順3、`UCR-110-023`）。
+64. `API-ADM-ROL-001`〜`003` は §48 のRole Assignment summaryを返す。同じProfile・Roleのactiveなassignmentへの別keyの付与は `200` の既存結果、Actor自身を対象とする付与・解除とtransactionの中で失効が分かったActorは `403 AUTHORIZATION_DENIED`、最後の有効Administratorを失わせる解除は `409 STATE_CONFLICT`、対象のProfile・Auth Identity・assignmentがない場合は `404 RESOURCE_NOT_FOUND` とする（`UCR-110-024`）。
 
 ---
 
@@ -3058,3 +3073,21 @@ retry count / backoff / queue / operator RunbookはSPEC-150。本書§48.5はSPE
 - 影響を受ける可能性がある仕様書: SPEC-070（§12・§13。`PAY-CHK-009`〜`PAY-CHK-013` と §13 の「同一OrderのCheckout retryを許可する」を参照するだけ。変更不要）、SPEC-150（§8・§9・§11・§21.1・§21.2・`REL-PAY-013`・`REL-GEN-008`。分類と回復を参照するだけで、判定の順序を変えない。変更不要）、SPEC-050（`PG-XFN-001` §16.4・§16.6 はOrderの状態とAllocation / Holdの有効性で再試行を表示する。購入開始の失敗応答は §20 のenvelopeで `order_ref` を持たないため、retryableでない応答（(2)・(5)・(6) の `500`、`409`）の後は、Webは `API-ORD-001`（Mypage）で `PREPARED` のOrderを見つける前提とする。既存の `424`・`503` の後に同じkeyで再送しない場合も同じ。変更不要）、SPEC-100（§21 の列、`DB-PAY-002` を参照するだけ。`DB-TXN-003` の「binding保存に失敗した場合はAttemptを `UNKNOWN` で追跡」は、(4)・(5) で後続のtransactionが `PENDING` のままのAttemptを `UNKNOWN` と記録してよいこと、記録できなければ `REL-PAY-013` の60秒で `UNKNOWN` になることで満たす。変更不要）、SPEC-160（`OBS-PAY-003` を参照するだけ。変更不要）、SPEC-170（§32 のTestを加えた）。先にmergeされた `UCR-150-008`・`UCR-150-009`（`SPEC-150` v2.9.0）に合わせ、3・5の照合の判定不能（`REL-PAY-015` の即時の判定不能は30分を待たない）と、7の照合の `FAILED`（非作成 / 再利用不能の確定。基準は `REL-PAY-014`）の記述をそろえた（応答は変えない）。
 - 範囲外として残す事項: 上の分岐以外の予期しない不整合は §21 の `500 INTERNAL_ERROR` の一般の扱いのままとする。(5) のCaseの起票とOrder `REVIEW_REQUIRED` は §21.2 の照合（PR-L1-3d）が扱う。(6) の `500` と (9) のAttemptは `SUCCEEDED`・`FAILED` で §21.2 の対象（`UNKNOWN` と60秒を過ぎた `PENDING`）に入らないため、これらの不整合をどの照合が検出し、Caseを起票するか（`SPEC-150` §42 のOrder `PREPARED` の行など）はPR-L1-3dで確かめる。購入開始（§28）の失敗応答に `order_ref` を載せるかは、必要なら別のUCRで扱う（単品の購入開始の `409 STATE_CONFLICT` が、Orderを作らなかった販売条件の不成立と、Orderを作った後の手順12・(6) の `409` のどちらかをWebが区別できないことを含む）。(6) の `200` は手順6で得た `url` をStripe上のSessionの状態を確かめずに返すため、照合のbindの後に別の要求が支払を済ませていれば完了済みのSessionのURLを返しうる（二重の支払にはならない）。Orderが `CONFIRMED` まで進んでいれば (6) の `500` と `CONSISTENCY_FAILURE` のlogになり、実害のない順序の違いによる誤検知となる。これらは本UCRでは扱わない。
 - **残作業:** 実装（PR-L1-3c）。merge済みのPR-L1-3b（#146）のprepareはAttemptの分類の前にAllocation / Holdを確かめるので、(1) の範囲に合わせて確認の位置を移す修正が要る。bindの結果は、transaction Bの読取りで見つけたSession IDの衝突（`SESSION_MISMATCH` でAttemptを `UNKNOWN` にしたもの）を (5) の `500`、`already_bound` を (6) の `200`（手順12の確認の後）、`ATTEMPT_NOT_BINDABLE` と自Attemptの `SESSION_MISMATCH` を (6) の `500` に写す。結果の記録の `unchanged` は (8)（本文の7）の `424` に写す（merge済みの記録は既に (8) の条件で変える）。prepareの `unresolved`（`creationResult: SUCCEEDED`）は (9)（本文の8）の `500` に写す。
+
+### UCR-110-024 — INCORPORATED
+
+- **Status:** `INCORPORATED`。本改訂（v2.25.0）で §48（`API-ADM-ROL-001`〜`003`）と §61 Acceptance 64へ反映した（プロジェクト所有者の決定、2026-12-22。`SPEC-000` §8）。新しいState・Capability・Operation・error code・DB列は追加していない。現在の契約は本文を正とし、以下の要求はその経緯の記録である。
+- 対象: SPEC-110 §48 `API-ADM-ROL-001`〜`003` のResponseとConflicts、§61。
+- 現在の仕様（改訂前）: ROL-001のitemは「`role_assignment_ref`、target profile public ref、`role`、`state`、granted / revoked time、safe actor summary」とだけあり、JSONのkey名とsafe actor summaryの中身が定義されていなかった。ROL-002のConflictsは「duplicate active assignmentは2件目を作らず既存result / `409 STATE_CONFLICT`」で、どちらを返すかが決まっていなかった。self grant / last-administrator lossは「通常操作で成立させない」とあるが、HTTP statusとerror codeがなかった。ROL-003のConflictsは「`409 STATE_CONFLICT` / `403 AUTHORIZATION_DENIED`」で、どちらがどの場合かが書かれていなかった。
+- 要求する変更（決定）:
+  1. itemとROL-002 / ROL-003の応答を同じstrict objectのRole Assignment summaryとする（key: `role_assignment_ref`、`target_profile_ref`、`role`、`state`、`granted_at`、`revoked_at`、`granted_by_profile_ref`、`revoked_by_profile_ref`）。safe actor summaryは付与者・解除者のBusiness Profile Public Referenceだけとし、Email・表示名は返さない。
+  2. 別のkeyによる二重付与は `200` で既存のassignmentを返す（§52 の existing assignment reuse）。
+  3. Actor自身を対象とする付与・解除は、Roleを問わず `403 AUTHORIZATION_DENIED`（`SEC-AZ-011`、`SPEC-060` Acceptance 7）。
+  4. 付与・解除のtransactionの中で（`ADMINISTRATOR` の付与・解除はadvisory lockの後に）Actor自身の `ADMINISTRATOR` が `ACTIVE` かを再評価し、失効していれば `403 AUTHORIZATION_DENIED`。advisory lockは `ADMINISTRATOR` の付与・解除だけで取り、`STAFF` では取らない。
+  5. 最後の有効Administratorを失わせる解除は `409 STATE_CONFLICT`。
+  6. 対象のBusiness Profile・Auth Identity・assignmentがない場合は `404 RESOURCE_NOT_FOUND`。
+- 理由: 応答のkeyがないと、api-contractのschemaとRPCの型、Web（`PG-ADM-021`）との契約を確定できない。statusとcodeがないと、Testの期待値（`SPEC-170` §30、`TST-CON-002`）を仕様から決められない。2は、記録の喪失後の同じkeyの再送と別keyの重複を区別できないため（`TST-IDM-008`）、§52 と同じ既存結果へ収束させる。3は、`AR-ROLE-008` が `ADMINISTRATOR` だけを挙げる一方、`SEC-AZ-011`・`SPEC-130` §38.2・`SPEC-060` Acceptance 7がRoleを限定していないため、すべてを同時に満たす側に揃えた。4は、`SPEC-170` §30「Role Assignment create/revokeは `role_assignment.manage` とcurrent stateを再評価」に従い、3人以上のAdministratorが互いを同時に解除する場合に、先に解除されたActorの要求が成立しないようにするため。5の最後のAdministratorの保護は、Actorの権限不足ではなく現在の状態による不成立なので `409` とした。
+- 検討した別案: 2を `409 STATE_CONFLICT` とする案（同じkeyの再送が記録の期限後に `409` になり、Clientが成功を判定できない）。3を `ADMINISTRATOR` に限る案（Administratorが自分に `STAFF` を付けられるが、`SEC-AZ-011` と食い違う）。4を行わず人数の再評価だけにする案（2人のAdministratorの相互解除では1人が残るが、3人以上では失効済みのActorの解除が成立しうる）。5を `422 DOMAIN_RULE_VIOLATION` とする案（現在の状態に依存する不成立を表す既存の `409` と分かれる）。
+- 変更しない場合の影響: keyとcodeを実装者が独自に決めることになり、Web（PR-W-6x）との契約とTestの期待値が後から変わる。
+- 影響を受ける可能性がある仕様書: SPEC-130（§37.2の表示項目、§38.3「`409` / existing resultに応じて『already active』と表示」、§39.4。いずれも本改訂の応答で表示でき、変更不要）、SPEC-060（§22、Acceptance 7。変更不要）、SPEC-140（`SEC-AZ-010`〜`012`。変更不要）、SPEC-160（§36.3、§37のAudit。変更不要）、SPEC-170（§30の項目を本改訂の応答で検証する。本文の変更は不要で、Test Case IDは実装のWork Planが割り当てる）、SPEC-100（§14.2。変更不要）。
+- 範囲外として残す事項: §48.3の日時rangeの `Asia/Tokyo` 業務日の正規化と `z.string().datetime()` の関係（Admin list共通の論点）。
