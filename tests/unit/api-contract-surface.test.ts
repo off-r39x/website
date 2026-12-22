@@ -232,12 +232,17 @@ describe("TC-DEV-API-002-001 public surface of @off-r39x/api-contract", () => {
   // PR-L1-2e-1b: API-ORD-001 adds orderListQuerySchema and orderListResponseSchema (forty). orderListItemSchema is not exported.
   // PR-L1-2e-3: API-ORD-002 adds createSelfOrderCancelRpc, orderCancelRequestSchema and orderCancelResponseSchema (plan D-2 (4); forty-three).
   // orderListItemSchema is exported from schemas/orders.ts for the cancel response but is not part of the package index.
-  it("exports exactly the forty-three runtime values", async () => {
+  // PR-L2-4a: API-ADM-ROL-001 adds createAdminRolesRpc, roleAssignmentListQuerySchema and roleAssignmentListResponseSchema (plan C4;
+  // forty-six). The summary schema is not exported (PR-L2-4b exports what the grant and the deactivation need). The compile-time
+  // check that AppType carries GET /api/v1/admin/role-assignments cannot be written before the builder exists (it would not
+  // compile); PR-L2-4a C4 adds it next to the other expectTypeOf lines below.
+  it("exports exactly the forty-six runtime values", async () => {
     const surface = await import("@off-r39x/api-contract");
     expect(Object.keys(surface).sort()).toEqual([
       "announcementRefParamSchema",
       "cartPurchaseRequestSchema",
       "cartPurchaseResponseSchema",
+      "createAdminRolesRpc",
       "createPublicReadRpc",
       "createPublicRpc",
       "createSelfCartPurchaseRpc",
@@ -276,6 +281,8 @@ describe("TC-DEV-API-002-001 public surface of @off-r39x/api-contract", () => {
       "purchaseEligibilityRequestSchema",
       "purchaseEligibilityResponseSchema",
       "receiptUrlHost",
+      "roleAssignmentListQuerySchema",
+      "roleAssignmentListResponseSchema",
       "successSchema",
       "updateCurrentProfileRequestSchema",
     ]);
