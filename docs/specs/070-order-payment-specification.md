@@ -131,7 +131,7 @@ related_specs:
 | `CONFIRMED` | Payment Authorityと必須Domain effectが一貫して成立済み | read、Receipt、Refund。再確定は禁止 |
 | `PAYMENT_FAILED` | 当該Orderの支払が成立しないことが権威的かつ最終的に確定済み | readのみ。再購入は新Order |
 | `CANCELED` | 支払確定前に正規の取消が成立し、支払可能性と一時確保を終了済み | readのみ。再購入は新Order |
-| `EXPIRED` | Payment Deadlineまたは支払前資源有効期限が終了し、一時確保を終了済み | readのみ。再購入は新Order |
+| `EXPIRED` | Payment Deadline、支払前資源有効期限、またはCheckout Sessionの有効期限（Payment Deadlineの前のSessionの失効を含む。`PAY-FLR-003`）が終了し、一時確保を終了済み | readのみ。再購入は新Order |
 | `REVIEW_REQUIRED` | 支払または内部反映を安全に自動確定できない | 状態照合、専用Recovery。通常Checkout再開は禁止 |
 
 **PAY-ORD-001:** `CONFIRMED` / `PAYMENT_FAILED` / `CANCELED` / `EXPIRED` を通常処理で `PREPARED` / `AWAITING_PAYMENT` へ戻してはならない。
@@ -981,7 +981,7 @@ CSRF / CORS / CSP / rate limit / secret rotation / key management等の詳細は
 
 ### 他仕様書のUCRの反映
 
-`SPEC-150` `UCR-150-010`（Checkout Sessionの失効による支払可能性の終了）を、v2.6.0 で §11（失効後の回復を有効にしない）、§25 の表と `PAY-FLR-003`（Payment Deadlineの前に失効したSession（明示cancelの失効によるものを含む）の `checkout.session.expired` を処理し、未支払と失効を確かめた場合は、Payment Deadlineの前でも `EXPIRED`）、§27 の3（`SPEC-150` `REL-PAY-016` への参照）、§30（Checkout Session失効の行）へ反映した。§20 のWebhookの処理、§27 の手順とState、`PAY-FLR-002` は変えない。要求・理由・検討した別案は `SPEC-150` §67 に記録した。
+`SPEC-150` `UCR-150-010`（Checkout Sessionの失効による支払可能性の終了）を、v2.6.0 で §6 の `EXPIRED` の定義（Checkout Sessionの有効期限の終了を含める）、§11（失効後の回復を有効にしない）、§25 の表と `PAY-FLR-003`（Payment Deadlineの前に失効したSession（明示cancelの失効によるものを含む）の `checkout.session.expired` を処理し、未支払と失効を確かめた場合は、Payment Deadlineの前でも `EXPIRED`）、§27 の3（`SPEC-150` `REL-PAY-016` への参照）、§30（Checkout Session失効の行）へ反映した。§20 のWebhookの処理、§27 の手順とState、`PAY-FLR-002` は変えない。要求・理由・検討した別案は `SPEC-150` §67 に記録した。
 
 `SPEC-140` `UCR-140-005`（署名検証の成功の後の拒否）を、v2.5.0 で §17.1 手順3、§19 の2、`PAY-WHK-015`、§54 項目34へ反映した。`livemode` の不一致は §17.1 手順3でReceiptを作らずに拒否し、Reviewへ送らない。amount / currency / correlationの不一致のReviewは変えない。要求・理由・検討した別案は `SPEC-140` §101.11 に記録した。
 
