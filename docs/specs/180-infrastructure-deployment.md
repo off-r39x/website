@@ -1683,7 +1683,7 @@ Procedure:
 5. Secretはcloneせず新規発行 / 再配置
 6. schema / Audit / invariants verify
 7. Stripe current authorityを**read-only**再照合（ZeptoMailは照会しない。`SPEC-120` §28.3）
-8. unknown Payment / Refundを`SPEC-150` reconciliationへ送る。Emailは、Email Workerを止めたまま、`CLOSED` 以外のJobを `BLOCKED` + `EMAIL_PROVIDER_RESULT_UNRESOLVED` Consistency Reviewにする（`SPEC-120` §25.2）。完了するまでEmail Workerを起動しない
+8. unknown Payment / Refundを`SPEC-150` reconciliationへ送る。Emailは、Email WorkerとMissing Notification Request recoveryを止めたまま、復元したDBの業務事象の欠けた通知を `BLOCKED` として補完し、`CLOSED` 以外のJobを `BLOCKED` + `EML_PROVIDER_RESULT_UNRESOLVED` Consistency Reviewにする（`SPEC-120` §25.2）。完了するまでEmail Workerを起動しない
 9. DNS / API / Web cutover
 10. post-restore reconciliation完了までhigh-risk mutationを必要に応じfail closed
 11. old productionをread-only/frozen保持してincident close後に処理

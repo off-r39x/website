@@ -1114,8 +1114,8 @@ Test:
 - provider acceptance after local response loss -> webhookで `SENT` へ収束
 - webhookが届かないことを未送信として扱わない
 - Email Logs API（Provider Result Lookup）を呼ばない（`SPEC-120` §28.3）
-- 22時間で未解決 -> `BLOCKED` + `EMAIL_PROVIDER_RESULT_UNRESOLVED`、再送なし
-- Business DBの復元後: Email Workerはclaimせず、`CLOSED` 以外のJobは `BLOCKED`（`PENDING` のNotificationは `FAILED_RETRYABLE`）+ `EMAIL_PROVIDER_RESULT_UNRESOLVED` Case（同じ対象のunresolved Caseは増えない）になり、新しいAttemptは作られない。`API-ADM-EML-004` はresult `UNKNOWN` のAttemptが残るJobを `409` で拒否する（`SPEC-120` §25.2）
+- 22時間で未解決 -> `BLOCKED` + `EML_PROVIDER_RESULT_UNRESOLVED`、再送なし
+- Business DBの復元後: Email Workerはclaimせず、`CLOSED` 以外のJobは `BLOCKED`（`PENDING` のNotificationは `FAILED_RETRYABLE`）+ `EML_PROVIDER_RESULT_UNRESOLVED` Case（同じ対象のunresolved Caseは増えない）になり、新しいAttemptは作られない。`API-ADM-EML-004` はresult `UNKNOWN` のAttemptが残るJobを `409` で拒否する。復元したDBにNotification Requestが欠けたsource Business stateがあると、生成漏れrecoveryはJobを `READY` にせず `BLOCKED` + Caseとして補完し、Email Workerはそれを送らない（`SPEC-120` §25.2）
 - `BLOCKED` の後に一致したverified webhook event（`UNMATCHED` の再照合を含む）は、Attempt / Notification / Jobを変えず、receiptを `IGNORED`（`email_delivery_attempt_id` あり）で保存する。lock取得後の再検証で、適用の直前に `BLOCKED` になったJobにも適用しない
 - `SENT` blind resend禁止
 - result `UNKNOWN` のAttemptが残るNotificationのmanual retryは `409 NOTIFICATION_PROVIDER_RESULT_UNKNOWN`
