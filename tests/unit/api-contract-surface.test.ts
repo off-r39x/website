@@ -233,9 +233,8 @@ describe("TC-DEV-API-002-001 public surface of @off-r39x/api-contract", () => {
   // PR-L1-2e-3: API-ORD-002 adds createSelfOrderCancelRpc, orderCancelRequestSchema and orderCancelResponseSchema (plan D-2 (4); forty-three).
   // orderListItemSchema is exported from schemas/orders.ts for the cancel response but is not part of the package index.
   // PR-L2-4a: API-ADM-ROL-001 adds createAdminRolesRpc, roleAssignmentListQuerySchema and roleAssignmentListResponseSchema (plan C4;
-  // forty-six). The summary schema is not exported (PR-L2-4b exports what the grant and the deactivation need). The compile-time
-  // check that AppType carries GET /api/v1/admin/role-assignments cannot be written before the builder exists (it would not
-  // compile); PR-L2-4a C4 adds it next to the other expectTypeOf lines below.
+  // forty-six). The summary schema is not exported (PR-L2-4b exports what the grant and the deactivation need). AppType carries
+  // GET /api/v1/admin/role-assignments (the expectTypeOf line below).
   it("exports exactly the forty-six runtime values", async () => {
     const surface = await import("@off-r39x/api-contract");
     expect(Object.keys(surface).sort()).toEqual([
@@ -370,6 +369,7 @@ describe("TC-DEV-API-002-001 public surface of @off-r39x/api-contract", () => {
     expectTypeOf(client.api.v1.public["sponsor-logos"].$get).toBeFunction();
     expectTypeOf(client.api.v1.public.goods.$get).toBeFunction();
     expectTypeOf(client.api.v1.public.goods[":goods_ref"].$get).toBeFunction();
+    expectTypeOf(client.api.v1.admin["role-assignments"].$get).toBeFunction();
     expectTypeOf(client.api.v1.self.profile.provision.$post).toBeFunction();
     // PR-L1-2b: API-PUR-ELG-001 is part of AppType.
     expectTypeOf(client.api.v1.self.purchases.eligibility.$post).toBeFunction();

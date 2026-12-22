@@ -66,11 +66,8 @@ const connect = async (): Promise<Client> => {
 };
 
 /** The Role Assignment repository on `pool` (named by the plan, C3: createRoleAssignmentRepository(pool)). */
-function repositoryFor(pool: Pool): unknown {
-  const create = (dbPackage as unknown as Record<string, unknown>).createRoleAssignmentRepository;
-  if (typeof create !== "function")
-    throw new Error("@off-r39x/db does not export createRoleAssignmentRepository yet");
-  return (create as (pool: Pool) => unknown)(pool);
+function repositoryFor(pool: Pool): ReturnType<typeof dbPackage.createRoleAssignmentRepository> {
+  return dbPackage.createRoleAssignmentRepository(pool);
 }
 
 beforeAll(async () => {
