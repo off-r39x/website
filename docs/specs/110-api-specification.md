@@ -1846,7 +1846,7 @@ Capability `role_assignment.manage`。
   - Actor自身のBusiness Profileを対象とする付与は、Roleを問わず `403 AUTHORIZATION_DENIED`（`details: null`）とする（`SPEC-140` `SEC-AZ-011`、`SPEC-060` Acceptance 7。`AR-ROLE-008` の `ADMINISTRATOR` を含む）。
   - 対象のBusiness Profileが存在しない場合と、対象にNeon AuthのAuth Identity（`auth_read.identity_directory` の行）がない場合は `404 RESOURCE_NOT_FOUND`（`SPEC-060` §22.2、`SPEC-130` §39.4 の target mismatch / stale ref）。Email確認済みかは付与の条件にしない。
   - `ADMINISTRATOR` の付与は `SPEC-100` §14.2 のadvisory lockを取る（`STAFF` の付与は取らない）。付与のtransactionの中で（`ADMINISTRATOR` の付与はlockの後に）、Actor自身の `ADMINISTRATOR` assignmentが今も `ACTIVE` かを再評価し、`ACTIVE` でなければ `403 AUTHORIZATION_DENIED`（`details: null`）とする（`AR-ROLE-005`、`SPEC-170` §30）。
-  - **判定の順序:** 上の条件が重なる場合は、(1) 対象のBusiness Profile・Auth Identityがない（`404`）、(2) Actor自身が対象（`403`）、(3) `ADMINISTRATOR` ならadvisory lockを取った後、Actorの再評価（`403`）、(4) 同じProfile・Roleの `ACTIVE` なassignmentがある（`200` の既存結果）、(5) 新規作成（`201`）の順に判定し、最初に当たったものを返す。権限による拒否を、状態による既存結果より先に判定する。同じ `Idempotency-Key` のreplayは §18.1 のとおり。
+  - **判定の順序:** 上の条件が重なる場合は、(1) 対象のBusiness Profile・Auth Identityがない（`404`）、(2) Actor自身が対象（`403`）、(3) Actorの再評価（`403`。`ADMINISTRATOR` はadvisory lockを取った後）、(4) 同じProfile・Roleの `ACTIVE` なassignmentがある（`200` の既存結果）、(5) 新規作成（`201`）の順に判定し、最初に当たったものを返す。権限による拒否を、状態による既存結果より先に判定する。同じ `Idempotency-Key` のreplayは §18.1 のとおり。
 - **Response 201:** created assignment summary（new）、または200 existing active assignment（replay、および上のduplicate）。
 - **Audit:** assignment ref、target profile ref、role、result。
 - **Trace:** `FR-ADM-001`, `AR-ROLE-004〜015`, `ADM-ROL-001〜003`, `DB-AUTH-002`.
@@ -1864,7 +1864,7 @@ Capability `role_assignment.manage`。
   - 解除のtransactionの中で、Actor自身の `ADMINISTRATOR` assignmentが今も `ACTIVE` かを再評価し、`ACTIVE` でなければ `403 AUTHORIZATION_DENIED`（`details: null`）とする（`AR-ROLE-005`、`SPEC-170` §30）。
   - `ADMINISTRATOR` の解除は `SPEC-100` §14.2 のadvisory lockを取り（`STAFF` の解除は取らない）、lockの中で上のActorの再評価を行った後、対象を除いた `ACTIVE` な `ADMINISTRATOR` が1件以上あるかを再評価する。0件なら（最後の有効Administratorを失わせる解除）`409 STATE_CONFLICT`（`details: null`）とする。どちらの拒否でもassignmentを変えない。
   - 既に `REVOKED` の場合は、上のPreconditionのとおり `200` で既存の結果を返す。
-  - **判定の順序:** 上の条件が重なる場合は、(1) assignmentがない（`404`）、(2) Actor自身のassignment（`403`。既に `REVOKED` でも）、(3) `ADMINISTRATOR` ならadvisory lockを取った後、Actorの再評価（`403`）、(4) 既に `REVOKED`（`200` の既存結果）、(5) `ADMINISTRATOR` の最後の有効Administrator（`409`）、(6) 解除（`200`）の順に判定し、最初に当たったものを返す。権限による拒否を、状態による既存結果と `409` より先に判定する。同じ `Idempotency-Key` のreplayは §18.1 のとおり。
+  - **判定の順序:** 上の条件が重なる場合は、(1) assignmentがない（`404`）、(2) Actor自身のassignment（`403`。既に `REVOKED` でも）、(3) Actorの再評価（`403`。`ADMINISTRATOR` はadvisory lockを取った後）、(4) 既に `REVOKED`（`200` の既存結果）、(5) `ADMINISTRATOR` の最後の有効Administrator（`409`）、(6) 解除（`200`）の順に判定し、最初に当たったものを返す。権限による拒否を、状態による既存結果と `409` より先に判定する。同じ `Idempotency-Key` のreplayは §18.1 のとおり。
 - **Response 200:** updated assignment summary（`state=REVOKED`）、またはreplay existing result。
 - **Audit:** assignment ref、target profile ref、role、from / to state、result。
 - **Trace:** `FR-ADM-001`, `AR-ROLE-004〜015`, `DB-AUTH-002`.
