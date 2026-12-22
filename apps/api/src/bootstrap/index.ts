@@ -17,6 +17,7 @@ import {
   createPrincipalRepository,
   createPublicContentRepository,
   createPurchaseEligibilityRepository,
+  createRoleAssignmentRepository,
   type DatabaseOptions,
   validateDatabaseOptions,
 } from "@off-r39x/db";
@@ -136,6 +137,7 @@ function assemble(config: ServerConfig, overrides: BootstrapOverrides) {
     publicContent: createPublicContentRepository(database.pool),
     purchaseEligibility: createPurchaseEligibilityRepository(database.pool),
     ownerOrders: createOwnerOrderReadRepository(database.pool),
+    roleAssignments: createRoleAssignmentRepository(database.pool),
     sponsorImageOrigins: config.sponsorImageOrigins,
     stripeReceiptAllowedHosts: config.stripeReceiptAllowedHosts,
     ...(authProxy ? { authProxy } : {}),

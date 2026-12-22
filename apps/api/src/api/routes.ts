@@ -178,6 +178,12 @@ export const ROUTES: readonly RouteRegistration[] = Object.freeze([
     operationId: "API-ORD-003",
     rateLimitClass: "self_read",
   },
+  {
+    method: "GET",
+    path: "/api/v1/admin/role-assignments",
+    operationId: "API-ADM-ROL-001",
+    rateLimitClass: "self_read",
+  },
   ...authTransportRoutes,
 ]);
 assertRouteRegistry(ROUTES);

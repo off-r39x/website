@@ -9,7 +9,7 @@ import { createAdminHandoffsRoutes } from "./routes/admin-handoffs.ts";
 import { createAdminKaraokeRoutes } from "./routes/admin-karaoke.ts";
 import { createAdminOrdersRoutes } from "./routes/admin-orders.ts";
 import { createAdminRecoveryRoutes } from "./routes/admin-recovery.ts";
-import { createAdminRolesRoutes } from "./routes/admin-roles.ts";
+import { type AdminRolesRouteDependencies, createAdminRolesRoutes } from "./routes/admin-roles.ts";
 import { createAdminSalesRoutes } from "./routes/admin-sales.ts";
 import { createAdminTicketsRoutes } from "./routes/admin-tickets.ts";
 import { createPublicRoutes, type PublicRouteDependencies } from "./routes/public.ts";
@@ -43,7 +43,8 @@ export function mountRpcRoutes(
     PublicRouteDependencies &
     SelfOrdersRouteDependencies &
     OwnerOrderRouteDependencies &
-    OrderCancelRouteDependencies,
+    OrderCancelRouteDependencies &
+    AdminRolesRouteDependencies,
 ): void {
   app.route("/", createPublicRoutes(dependencies));
   app.route("/", createSelfProfileRoutes(dependencies));
@@ -69,6 +70,6 @@ export function mountRpcRoutes(
   app.route("/", createAdminGoodsRoutes());
   app.route("/", createAdminHandoffsRoutes());
   app.route("/", createAdminContentRoutes());
-  app.route("/", createAdminRolesRoutes());
+  app.route("/", createAdminRolesRoutes(dependencies));
   app.route("/", createAdminRecoveryRoutes());
 }

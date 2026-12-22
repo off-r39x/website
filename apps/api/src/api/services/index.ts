@@ -70,6 +70,14 @@ export {
 } from "./purchase-start.ts";
 export type { RejectionCode, ServiceResult, TemporaryCode } from "./result.ts";
 export {
+  listRoleAssignments,
+  type RoleAssignmentListFilter,
+  type RoleAssignmentListPosition,
+  type RoleAssignmentListRecord,
+  type RoleAssignmentListStore,
+  roleAssignmentSummaryOf,
+} from "./role-assignment-list.ts";
+export {
   type CurrentProfileStore,
   type ProfileRecord,
   type ProvisionCurrentProfileResult,
