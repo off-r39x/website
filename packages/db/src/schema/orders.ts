@@ -14,11 +14,12 @@ import { app } from "./app-schema.ts";
 import { internalId, publicRef, timestamptz, timestamptzNow } from "./common.ts";
 import { businessProfiles } from "./identity.ts";
 import { karaokeSlots } from "./karaoke.ts";
-import { entryTicketOfferings, goods } from "./sales.ts";
+import { entryTicketOfferings, goods, saleAmountLimitRule, saleNameRule } from "./sales.ts";
 
 // SPEC-100 §16 `app.orders`, §17 `app.order_items` and §18 `app.entry_sales_allocations` (Part V Order /
 // Allocation). These declarations exist for types and queries; the DDL source of truth is
-// migrations/0006_orders_payments.sql (SPEC-100 §57, DB-MIG-002). Every constraint carries its explicit name
+// migrations/0006_orders_payments.sql, and 0019_sale_name_amount_limits.sql for the DB-SAL-003 / DB-MNY-003
+// CHECKs (SPEC-100 §57, DB-MIG-002). Every constraint carries its explicit name
 // (DB-ARC-007) and the SQL text equals the migration's. State and Purpose names are SPEC-030's (DB-STA-001); the
 // DB CHECK guards the allowed values and the repository guards transitions with conditional updates (DB-STA-002).
 
@@ -78,6 +79,7 @@ export const orders = app.table(
       sql`${t.currency} = upper(${t.currency}) AND ${t.currency} ~ '^[A-Z]{3}$'`,
     ),
     check("ck_orders_total_amount", sql`${t.totalAmount} >= 0`),
+    check("ck_orders_total_amount_limit", saleAmountLimitRule(t.totalAmount)),
     check(
       "ck_orders_confirmed_at",
       sql`(${t.state} = 'CONFIRMED') = (${t.confirmedAt} IS NOT NULL)`,
@@ -155,6 +157,9 @@ export const orderItems = app.table(
     check("ck_order_items_line_no", sql`${t.lineNo} > 0`),
     check("ck_order_items_quantity", sql`${t.quantity} > 0`),
     check("ck_order_items_unit_amount", sql`${t.unitAmount} >= 0`),
+    check("ck_order_items_unit_amount_limit", saleAmountLimitRule(t.unitAmount)),
+    check("ck_order_items_line_total_amount_limit", saleAmountLimitRule(t.lineTotalAmount)),
+    check("ck_order_items_item_name_snapshot", saleNameRule(t.itemNameSnapshot)),
     check(
       "ck_order_items_currency",
       sql`${t.currency} = upper(${t.currency}) AND ${t.currency} ~ '^[A-Z]{3}$'`,

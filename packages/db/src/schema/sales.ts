@@ -1,4 +1,4 @@
-import { sql } from "drizzle-orm";
+import { type SQLWrapper, sql } from "drizzle-orm";
 import {
   bigint,
   check,
@@ -13,8 +13,21 @@ import { app } from "./app-schema.ts";
 import { internalId, publicRef, timestamptz, timestamptzNow } from "./common.ts";
 import { events } from "./public-content.ts";
 
+/**
+ * SPEC-100 DB-SAL-003 (SPEC-030 BR-SAL-010): 1 to 200 code points, no Unicode General Category Cc character (U+0000 is
+ * not storable in text), and no leading or trailing character that ECMAScript String.prototype.trim() removes. The text
+ * is the CHECK of migration 0019 (the doubled backslashes reach SQL as single ones); Drizzle generates no DDL from it
+ * (DB-MIG-002). The constraint names stay in each table definition (DB-ARC-007).
+ */
+export const saleNameRule = (column: SQLWrapper) =>
+  sql`char_length(${column}) BETWEEN 1 AND 200 AND ${column} !~ '[\\u0001-\\u001f\\u007f-\\u009f]' AND ${column} !~ '^[\\u0009-\\u000d\\u0020\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff]' AND ${column} !~ '[\\u0009-\\u000d\\u0020\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff]$'`;
+
+/** SPEC-100 DB-MNY-003 (SPEC-030 BR-SAL-011): the amount limit, 99,999,999 in the minor unit of any currency. */
+export const saleAmountLimitRule = (column: SQLWrapper) => sql`${column} <= 99999999`;
+
 // SPEC-100 §15.1-15.3 sales configuration tables. These declarations exist for types and queries; the
-// DDL source of truth is migrations/0003_public_content_sales.sql (SPEC-100 §57, DB-MIG-002). Every
+// DDL source of truth is migrations/0003_public_content_sales.sql, and 0019_sale_name_amount_limits.sql for
+// the DB-SAL-003 / DB-MNY-003 CHECKs (SPEC-100 §57, DB-MIG-002). Every
 // constraint carries its explicit name (DB-ARC-007) and the SQL text equals the migration's. The
 // Entry Ticket counters are protected by ck_entry_ticket_offerings_capacity (DI-030-004).
 
@@ -49,6 +62,8 @@ export const entryTicketOfferings = app.table(
       foreignColumns: [events.id],
     }).onDelete("restrict"),
     check("ck_entry_ticket_offerings_unit_amount", sql`${t.unitAmount} >= 0`),
+    check("ck_entry_ticket_offerings_unit_amount_limit", saleAmountLimitRule(t.unitAmount)),
+    check("ck_entry_ticket_offerings_name", saleNameRule(t.name)),
     check(
       "ck_entry_ticket_offerings_currency",
       sql`${t.currency} = upper(${t.currency}) AND ${t.currency} ~ '^[A-Z]{3}$'`,
@@ -100,6 +115,8 @@ export const karaokeSalesConfigurations = app.table(
       foreignColumns: [events.id],
     }).onDelete("restrict"),
     check("ck_karaoke_sales_configurations_unit_amount", sql`${t.unitAmount} >= 0`),
+    check("ck_karaoke_sales_configurations_unit_amount_limit", saleAmountLimitRule(t.unitAmount)),
+    check("ck_karaoke_sales_configurations_name", saleNameRule(t.name)),
     check(
       "ck_karaoke_sales_configurations_currency",
       sql`${t.currency} = upper(${t.currency}) AND ${t.currency} ~ '^[A-Z]{3}$'`,
@@ -150,6 +167,8 @@ export const goods = app.table(
       foreignColumns: [events.id],
     }).onDelete("restrict"),
     check("ck_goods_unit_amount", sql`${t.unitAmount} >= 0`),
+    check("ck_goods_unit_amount_limit", saleAmountLimitRule(t.unitAmount)),
+    check("ck_goods_name", saleNameRule(t.name)),
     check(
       "ck_goods_currency",
       sql`${t.currency} = upper(${t.currency}) AND ${t.currency} ~ '^[A-Z]{3}$'`,
