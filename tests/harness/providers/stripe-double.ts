@@ -537,6 +537,12 @@ export function createStripeDouble(options: StripeDoubleOptions = {}) {
       if (status !== "open") found.url = null;
       if (status === "complete") found.payment_status = "paid";
     },
+    /** Changes the url a later retrieve of an open Session shows (a malformed answer of the read-only lookup). */
+    setSessionUrl(id: string, url: string | null): void {
+      const found = byId.get(id);
+      if (!found) throw new Error("the Session to change was not found");
+      found.url = url;
+    },
     get sessions(): readonly StoredSession[] {
       return sessions;
     },

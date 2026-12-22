@@ -39989,7 +39989,7 @@
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [
-        "a replay returns the same Session; the same key with different params is rejected as idempotency_error"
+        "a replay returns the same Session; the same key with different params is rejected as idempotency_error; createStripeLookup().checkout() of the created Session (the re-use read of SPEC-110 section 29 step 3) is FOUND, open, with an https url equal to the created one"
       ],
       "expected_observability": [],
       "sensitivity_class": "synthetic",
@@ -42894,7 +42894,7 @@
         "A refusal on an Attempt that was already UNKNOWN before the transaction answers attemptMarkedUnknown false (only the start of UNKNOWN is reported, SPEC-160 reliability.unknown_result.opened), whether the reason is the same or another"
       ],
       "expected_db_postconditions": [
-        "No Binding is written; the Order stays PREPARED with the same updated_at; the Attempt is UNKNOWN with last_error_code equal to the reason and its key unchanged; a refusal on an already UNKNOWN Attempt sets last_error_code to the latest reason and changes nothing else"
+        "No Binding is written; the Order stays PREPARED with the same updated_at; the Attempt is UNKNOWN with last_error_code equal to the reason and its key unchanged; a refusal on an already UNKNOWN Attempt changes nothing, last_error_code and updated_at included (SPEC-110 section 29 branches 3 and 5)"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [],
@@ -42995,7 +42995,7 @@
         "recordCheckoutAttemptResult records PENDING to FAILED (response time, error code) and PENDING or UNKNOWN to UNKNOWN (error code, no response time); with onlyIfPending an UNKNOWN Attempt is unchanged; UNKNOWN is not turned into FAILED, and FAILED and SUCCEEDED Attempts answer unchanged with the current result; an Attempt of another Order throws"
       ],
       "expected_db_postconditions": [
-        "Only the Attempt's state, response time, error code and updated_at change; the Order and Bindings are never touched; an unchanged answer writes nothing"
+        "Only the Attempt's state, response time, error code and updated_at change; the Order and Bindings are never touched; an unchanged answer writes nothing; recorded tells the result before it (previous PENDING, or UNKNOWN for UNKNOWN again)"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [],
@@ -47312,7 +47312,7 @@
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [
-        "The lookup is a read-only retrieve: exactly one transport call and one payment.checkout.provider_call per lookup"
+        "The lookup is a read-only retrieve: exactly one transport call and one payment.checkout.provider_call per lookup; an open Session whose url fails the Checkout URL rule of a created Session (http, spaces, no authority, userinfo, another scheme, empty) is TEMPORARY_FAILURE with a FAILED provider_call of STRIPE_INVALID_RESPONSE, not FOUND"
       ],
       "expected_observability": [
         "The lookup provider_call and the creator provider_call carry request_id, operation_id and operation_execution_id of the calling operation inside withLogCorrelation, and none of the three outside it",
@@ -47783,7 +47783,7 @@
         "A Session ID that already belongs to another Order's Binding found when transaction B reads is 500 INTERNAL_ERROR (retryable false, details null) without a URL: no Binding for this Order, Order PREPARED, this Attempt UNKNOWN, the other Order keeps its Binding, one CONSISTENCY_FAILURE log, and the same key again is 424. The unique violation 23505 variant is covered at API level and by TC-PAY-CHK-003-301 (the Attempt is unchanged there)"
       ],
       "expected_db_postconditions": [
-        "No payment_bindings row for this Order; this Attempt UNKNOWN; the other Binding unchanged"
+        "No payment_bindings row for this Order; this Attempt UNKNOWN; the other Binding unchanged; an Attempt a continuation made UNKNOWN before the read is kept as it is (last_error_code and updated_at)"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": ["One CONSISTENCY_FAILURE log"],
@@ -48133,11 +48133,11 @@
         "A request held before transaction B whose Order loses its resources or whose Session shows another amount, with the Attempt PENDING or already turned UNKNOWN by a purchase continuation while it was held, is 424 STRIPE_TEMPORARY_FAILURE without a URL (SPEC-110 section 29 branch 3; the UNKNOWN-and-amount and UNKNOWN-and-resources cases depend on the bind answering for an already UNKNOWN Attempt, plan Q15)"
       ],
       "expected_db_postconditions": [
-        "No Binding; the Attempt is UNKNOWN; the Order is PREPARED with its total unchanged; the record rows are those of the prepare (plus the continuation's own row)"
+        "No Binding; the Attempt is UNKNOWN; the Order is PREPARED with its total unchanged; the record rows are those of the prepare (plus the continuation's own row); an Attempt the continuation made UNKNOWN keeps its last_error_code and updated_at"
       ],
       "expected_provider_postconditions": ["One create request"],
       "expected_observability": [
-        "One CONSISTENCY_FAILURE ERROR for an amount mismatch and none for a resources failure"
+        "One CONSISTENCY_FAILURE ERROR for an amount mismatch and none for a resources failure; one reliability.unknown_result.opened in all, by the request that moved the Attempt from PENDING"
       ],
       "sensitivity_class": "synthetic",
       "critical": true
@@ -48272,7 +48272,7 @@
       "expected_db_postconditions": [
         "Order AWAITING_PAYMENT, one active Binding and one Attempt unchanged in every case"
       ],
-      "expected_provider_postconditions": ["One create request and one retrieve per re-use request"],
+      "expected_provider_postconditions": ["One create request and one retrieve per re-use request; an open Session with an http url is 424 STRIPE_TEMPORARY_FAILURE with no NOOP record"],
       "expected_observability": [],
       "sensitivity_class": "synthetic",
       "critical": true
@@ -48310,7 +48310,9 @@
       "expected_provider_postconditions": [
         "At most the one create request of the held request, and one more only for the new Attempt after FAILED"
       ],
-      "expected_observability": [],
+      "expected_observability": [
+        "A continuation that opened the unknown result before the record of the Provider's unknown result: one reliability.unknown_result.opened in all"
+      ],
       "sensitivity_class": "synthetic",
       "critical": true
     },

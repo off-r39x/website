@@ -93,7 +93,7 @@ type RecordInput = {
   readonly onlyIfPending?: true;
 };
 type RecordResult =
-  | { readonly status: "recorded" }
+  | { readonly status: "recorded"; readonly previous: "PENDING" | "UNKNOWN" }
   | { readonly status: "unchanged" }
   | { readonly status: "commit_unknown" }
   | { readonly status: "unavailable" };
@@ -334,7 +334,9 @@ export function createCheckoutActivationService(
       });
       if (recorded.status === "commit_unknown" || recorded.status === "unavailable")
         return DATABASE_TEMPORARY;
-      if (recorded.status === "recorded" && result === "UNKNOWN")
+      // Branch 7 lets an UNKNOWN Attempt take UNKNOWN again (its error code only): the unknown result opened before, so
+      // only a record from PENDING opens one (SPEC-160 section 22).
+      if (recorded.status === "recorded" && result === "UNKNOWN" && recorded.previous === "PENDING")
         unknownOpened(started.attemptRef, cause, created.errorCode);
       if (recorded.status === "recorded" && created.kind === "BLOCKED") return INTERNAL;
       return STRIPE_TEMPORARY;

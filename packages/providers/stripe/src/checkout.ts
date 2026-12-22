@@ -76,7 +76,7 @@ function urlOk(value: unknown, mode: "live" | "test"): value is string {
  * checkoutUrlSchema): the URL parser would repair "https:host", surrounding spaces or an empty authority, and the
  * adapter returns the raw string.
  */
-function sessionUrlOk(value: unknown): value is string {
+export function sessionUrlOk(value: unknown): value is string {
   if (typeof value !== "string" || /[\s\p{Cc}]/u.test(value) || hasControl(value)) return false;
   if (!/^https:\/\/[^/?#\\@]+(?:[/?#]|$)/i.test(value)) return false;
   return urlOk(value, "live");

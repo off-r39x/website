@@ -258,7 +258,7 @@ export function createRecordingAttempts(trace: string[]): RecordingAttempts {
   const record = scripted<RecordCheckoutAttemptResultInput, CheckoutAttemptRecord>(
     "record",
     trace,
-    { status: "recorded" },
+    { status: "recorded", previous: "PENDING" },
   );
   const bind = scripted<BindCheckoutInput, CheckoutBind>("bind", trace, boundResult());
   return {

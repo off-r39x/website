@@ -898,7 +898,7 @@ describe("TC-PAY-CHK-003-301 a Session Stripe created but not bound is never ret
   it("TC-PAY-CHK-003-301 UCR-110-023: a bind whose commit is unknown or that is unavailable is 503 DATABASE_TEMPORARY_FAILURE with no URL, and one record(UNKNOWN) of the Attempt is tried (best effort; an unchanged answer is harmless)", async () => {
     for (const status of ["commit_unknown", "unavailable"] as const) {
       for (const recorded of [
-        { status: "recorded" },
+        { status: "recorded", previous: "PENDING" },
         { status: "unchanged", creationResult: "SUCCEEDED" },
         { status: "unavailable" },
       ] as const) {

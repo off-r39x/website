@@ -141,7 +141,14 @@ export type RecordCheckoutAttemptResultInput = {
 };
 
 export type CheckoutAttemptRecord =
-  | { readonly status: "recorded" }
+  | {
+      readonly status: "recorded";
+      /**
+       * The result before this record: PENDING, or UNKNOWN for an UNKNOWN record on an Attempt that was already UNKNOWN
+       * (SPEC-110 section 29 branch 7). Only a record from PENDING to UNKNOWN opens an unknown result (SPEC-160 section 22).
+       */
+      readonly previous: "PENDING" | "UNKNOWN";
+    }
   | {
       readonly status: "unchanged";
       readonly creationResult: "PENDING" | "SUCCEEDED" | "FAILED" | "UNKNOWN";
@@ -693,23 +700,25 @@ async function decide(
 }
 
 /**
- * Marks an Attempt UNKNOWN with the reason code, only from PENDING or UNKNOWN. An Attempt that is already UNKNOWN only
- * takes the latest reason code. The answer is true only when this transaction moved the Attempt from PENDING to
- * UNKNOWN, the start of the unknown result (SPEC-160 `reliability.unknown_result.opened`). `attempt.creation_result` is
- * the result read under the Attempt's FOR UPDATE lock in this transaction, so it cannot change before the UPDATE.
+ * Marks a PENDING Attempt UNKNOWN with the reason code. An Attempt that is already UNKNOWN is left as it is (its reason
+ * code and updated_at too: SPEC-110 section 29 branches 3 and 5, "既に UNKNOWN ならそのまま"). The answer is true only when
+ * this transaction moved the Attempt from PENDING to UNKNOWN, the start of the unknown result (SPEC-160
+ * `reliability.unknown_result.opened`). `attempt.creation_result` is the result read under the Attempt's FOR UPDATE lock in
+ * this transaction, so it cannot change before the UPDATE.
  */
 async function markUnknown(
   run: Run,
   attempt: { readonly id: string; readonly creation_result: AttemptRow["creation_result"] },
   reason: CheckoutBindReason,
 ): Promise<boolean> {
+  if (attempt.creation_result !== "PENDING") return false;
   const done = await run(
     `UPDATE app.checkout_attempts
         SET creation_result = 'UNKNOWN', last_error_code = $2, updated_at = transaction_timestamp()
-      WHERE id = $1::bigint AND creation_result IN ('PENDING', 'UNKNOWN') RETURNING id`,
+      WHERE id = $1::bigint AND creation_result = 'PENDING' RETURNING id`,
     [attempt.id, reason],
   );
-  return done.length === 1 && attempt.creation_result === "PENDING";
+  return done.length === 1;
 }
 
 export type CheckoutAttemptRepositoryDeps = {
@@ -997,7 +1006,10 @@ export function createCheckoutAttemptRepository(pool: Pool, deps?: CheckoutAttem
       [attempt.id, input.errorCode],
     );
     if (done.length !== 1) throw new Error("Checkout Attempt result update matched no row");
-    return { status: "recorded" };
+    return {
+      status: "recorded",
+      previous: attempt.creation_result === "UNKNOWN" ? "UNKNOWN" : "PENDING",
+    };
   }
 
   async function single<T extends { status: string }>(

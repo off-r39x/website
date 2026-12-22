@@ -66,6 +66,33 @@ describe("PR-L1-3c createStripeLookup().checkout() url", () => {
     }
   });
 
+  it("TC-OBS-PAY-010-301 an open Session whose url is not a Checkout URL is an invalid response (a temporary failure, one FAILED provider_call), not a Session to re-use", async () => {
+    const malformed: readonly string[] = [
+      "http://checkout.stripe.test/c/pay/synthetic",
+      " https://checkout.stripe.com/c/pay/cs_test_synthetic1",
+      "https://checkout.stripe.com/c/pay/cs test",
+      "https:checkout.stripe.com/c/pay/cs_test_synthetic1",
+      "https://user@checkout.example.com/c/pay/cs_test_synthetic1",
+      "javascript:alert(1)",
+      "",
+    ];
+    for (const url of malformed) {
+      const rig = createStripeLogRig();
+      const lookup = createStripeLookup(SYNTHETIC_API_KEY, rig.logger, async () =>
+        session({ url }),
+      );
+      const answer = await lookup.checkout(SESSION_ID);
+      expect(answer, JSON.stringify(url)).toEqual({ kind: "TEMPORARY_FAILURE" });
+      const records = rig.of(EVENT);
+      expect(records, JSON.stringify(url)).toHaveLength(1);
+      expect(records[0], JSON.stringify(url)).toMatchObject({
+        result: "FAILED",
+        error_code: "STRIPE_INVALID_RESPONSE",
+      });
+      expect(JSON.stringify(records), JSON.stringify(url)).not.toContain("checkout.stripe");
+    }
+  });
+
   it("TC-OBS-PAY-010-301 the lookup provider_call takes the calling operation's correlation and never contains the url", async () => {
     const rig = createStripeLogRig();
     const lookup = createStripeLookup(SYNTHETIC_API_KEY, rig.logger, async () => session({}));

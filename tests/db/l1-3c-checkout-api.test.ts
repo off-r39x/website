@@ -751,6 +751,42 @@ describe("TC-PAY-CHK-003-305 a Session ID that already belongs to another Order 
     ).toHaveLength(1);
     expect((await app.post(order.orderRef)).status).toBe(424);
   });
+
+  it("TC-PAY-CHK-003-305 found when transaction B reads after a continuation made the Attempt UNKNOWN: 500, the UNKNOWN Attempt is kept as it is (error code and updated_at), no second unknown_result.opened", async () => {
+    const reached = deferred();
+    const release = deferred();
+    let sessionId = "";
+    const { order, app } = await prepared(
+      {},
+      {
+        hooks: {
+          beforeBind: async (input) => {
+            sessionId = input.session.sessionId;
+            reached.resolve();
+            await release.promise;
+          },
+        },
+      },
+    );
+    const pending = app.post(order.orderRef, { "Idempotency-Key": KEY });
+    await reached.promise;
+    await otherOrderWith(sessionId);
+    await forceAttempt(admin, first(await readAttempts(admin, order.orderId)).ref, {
+      startedSecondsAgo: 90,
+    });
+    expect((await app.post(order.orderRef, { "Idempotency-Key": OTHER_KEY })).status).toBe(424);
+    const converted = first(await readAttempts(admin, order.orderId));
+    expect(converted.result).toBe("UNKNOWN");
+    release.resolve();
+    const res = await pending;
+    expect(res.status).toBe(500);
+    expect((await errorOf(res)).code).toBe("INTERNAL_ERROR");
+    await noUrl(res);
+    expect(await readBindings(admin, order.orderId)).toEqual([]);
+    expect(await readAttempts(admin, order.orderId)).toEqual([converted]);
+    expect(app.eventsOf(EVENT_UNKNOWN)).toHaveLength(1);
+    expect(consistencyFailures(app)).toHaveLength(1);
+  });
 });
 
 describe("TC-PAY-CHK-003-306 an Attempt that is already resolved when transaction B runs (PAY-CHK-003, SPEC-110 §29 branch 6, UCR-110-023)", () => {
@@ -847,17 +883,19 @@ describe("TC-PAY-CHK-003-307 transaction B revalidation that fails: 424, Attempt
     await reached.promise;
     const attemptRef = first(await readAttempts(admin, order.orderId)).ref;
     const originalRows = await recordRowsOf(admin, who.id);
+    let converted: Awaited<ReturnType<typeof readAttempts>>[number] | undefined;
     if (convertedFirst) {
       // A purchase continuation while the request is held: the Attempt is older than 60 seconds, so it becomes UNKNOWN.
       await forceAttempt(admin, attemptRef, { startedSecondsAgo: 90 });
       const continued = await app.post(order.orderRef, { "Idempotency-Key": OTHER_KEY });
       expect(continued.status).toBe(424);
-      expect(first(await readAttempts(admin, order.orderId)).result).toBe("UNKNOWN");
+      converted = first(await readAttempts(admin, order.orderId));
+      expect(converted.result).toBe("UNKNOWN");
     }
     if (change === "resources") await releaseAllocations(admin, order);
     release.resolve();
     const res = await pending;
-    return { order, who, app, res, originalRows };
+    return { order, who, app, res, originalRows, converted };
   }
 
   it.each([
@@ -866,7 +904,7 @@ describe("TC-PAY-CHK-003-307 transaction B revalidation that fails: 424, Attempt
     ["UNKNOWN (converted while held), amount", "amount", true],
     ["UNKNOWN (converted while held), resources", "resources", true],
   ] as const)("TC-PAY-CHK-003-307 %s", async (_name, change, convertedFirst) => {
-    const { order, who, app, res, originalRows } = await run(change, convertedFirst);
+    const { order, who, app, res, originalRows, converted } = await run(change, convertedFirst);
     expect(res.status).toBe(424);
     expect((await errorOf(res)).code).toBe("STRIPE_TEMPORARY_FAILURE");
     await noUrl(res);
@@ -882,6 +920,14 @@ describe("TC-PAY-CHK-003-307 transaction B revalidation that fails: 424, Attempt
     const rows = await recordRowsOf(admin, who.id);
     expect(rows.slice(0, originalRows.length)).toEqual(originalRows);
     expect(rows).toHaveLength(originalRows.length + (convertedFirst ? 1 : 0));
+    // Branch 3: an Attempt that is already UNKNOWN stays as it is (its error code and updated_at too), and the unknown
+    // result opens once, by whichever request moved the Attempt from PENDING (the review of #161).
+    if (converted !== undefined) {
+      const after = first(await readAttempts(admin, order.orderId));
+      expect(after.errorCode).toBe(converted.errorCode);
+      expect(after.updatedAt).toBe(converted.updatedAt);
+    }
+    expect(app.eventsOf(EVENT_UNKNOWN)).toHaveLength(1);
   });
 });
 
@@ -1088,6 +1134,16 @@ describe("TC-PAY-CHK-012-304 re-use with the real lookup: one read-only retrieve
       (made: Awaited<ReturnType<typeof active>>) =>
         made.app.double.setSessionStatus(first(made.app.double.sessions).id, "complete"),
     ],
+    [
+      "(e) an open Session whose url is not a Checkout URL (http, as the review of #161 found)",
+      424,
+      "STRIPE_TEMPORARY_FAILURE",
+      (made: Awaited<ReturnType<typeof active>>) =>
+        made.app.double.setSessionUrl(
+          first(made.app.double.sessions).id,
+          "http://checkout.stripe.test/c/pay/synthetic",
+        ),
+    ],
   ] as const)(
     "TC-PAY-CHK-012-304 %s: %i, no URL, one retrieve, no record, nothing changed",
     async (_name, status, code, arrange) => {
@@ -1205,6 +1261,7 @@ describe("TC-PAY-CHK-009-301 the Attempt changed between the Provider's answer a
     }
     const snapshot = await checkoutState(admin, order);
     const rows = await recordRowsOf(admin, who.id);
+    const unknownOpenedBefore = app.eventsOf(EVENT_UNKNOWN).length;
     release.resolve();
     const res = await pending;
     expect(res.status).toBe(424);
@@ -1212,7 +1269,7 @@ describe("TC-PAY-CHK-009-301 the Attempt changed between the Provider's answer a
     await noUrl(res);
     expect(app.seen.record).toBe(1);
     expect(consistencyFailures(app)).toHaveLength(0);
-    return { order, who, app, snapshot, rows };
+    return { order, who, app, snapshot, rows, unknownOpenedBefore };
   }
 
   it("TC-PAY-CHK-009-301 (a) a continuation made it UNKNOWN, Stripe refused: record is unchanged{UNKNOWN}; later continuations and the same key stay 424 and create no Attempt", async () => {
@@ -1232,7 +1289,11 @@ describe("TC-PAY-CHK-009-301 the Attempt changed between the Provider's answer a
   });
 
   it("TC-PAY-CHK-009-301 (b) a continuation made it UNKNOWN, Stripe was unknown too: the Attempt stays UNKNOWN, 424, the same key does not call the Provider", async () => {
-    const { order, app, snapshot } = await held("UNKNOWN_5XX", "continued");
+    const { order, app, snapshot, unknownOpenedBefore } = await held("UNKNOWN_5XX", "continued");
+    // The continuation opened the unknown result; the later record of the Provider's unknown result opens none (SPEC-160
+    // section 22, the review of #161).
+    expect(unknownOpenedBefore).toBe(1);
+    expect(app.eventsOf(EVENT_UNKNOWN)).toHaveLength(1);
     const state = await checkoutState(admin, order);
     expect(state.attempts.map((attempt) => attempt.result)).toEqual(["UNKNOWN"]);
     // The recording was allowed (recorded, not refused): the error code is the one of the Provider's unknown result now (F-12).

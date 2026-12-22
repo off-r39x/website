@@ -7,6 +7,7 @@ import type {
 } from "@off-r39x/application";
 import { DeadlineError, TIMEOUTS, withDeadline } from "@off-r39x/reliability";
 import Stripe from "stripe";
+import { sessionUrlOk } from "./checkout";
 import { client, type Logger } from "./client";
 import { logCorrelated } from "./log";
 import { isAccountAbsent, snapshotOfWebhookEvent } from "./webhook-snapshot";
@@ -151,7 +152,12 @@ export function createStripeLookup(
           value.id === id &&
           [null, "open", "complete", "expired"].includes(value.status) &&
           ["paid", "unpaid", "no_payment_required"].includes(value.payment_status) &&
-          (value.url == null || typeof value.url === "string"), // a missing url reads as null
+          // A missing url reads as null. An open Session's url is what step 3 returns, so it must meet the same Checkout URL
+          // rule as a created one (the response contract's checkoutUrlSchema); otherwise it is an invalid response, before
+          // the caller writes any record.
+          (value.url == null ||
+            (typeof value.url === "string" &&
+              (value.status !== "open" || sessionUrlOk(value.url)))),
         (value) => ({
           kind: "FOUND",
           id: value.id,
