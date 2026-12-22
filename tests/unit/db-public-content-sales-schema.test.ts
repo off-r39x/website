@@ -1,6 +1,12 @@
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { describe, expect, it } from "vitest";
+import {
+  saleAmountLimitDeclared,
+  saleAmountLimitDefinition,
+  saleNameDeclared,
+  saleNameDefinition,
+} from "../harness/db/sale-limit-golden.ts";
 
 // PR-L2-2 C1: pins the Drizzle declaration of the eight public content / sales tables (SPEC-100
 // §13.1-13.4, §15.1-15.3, §38) against the reviewed schema-contract.json and against goldens written by
@@ -203,6 +209,13 @@ function salesChecks(table: string): GoldenConstraint[] {
       `ck_${table}_sales_period`,
       "CHECK ((sales_starts_at < sales_ends_at))",
       "sales_starts_at < sales_ends_at",
+    ),
+    // PR-SL-2 (migration 0019): SPEC-100 DB-SAL-003 and DB-MNY-003.
+    check(`ck_${table}_name`, saleNameDefinition("name"), saleNameDeclared("name")),
+    check(
+      `ck_${table}_unit_amount_limit`,
+      saleAmountLimitDefinition("unit_amount"),
+      saleAmountLimitDeclared("unit_amount"),
     ),
   ];
 }
@@ -543,7 +556,7 @@ const GOLDEN_TABLES: GoldenTable[] = [
 // SPEC-100 §13.1-13.4 / §15 / §38 table sizes, written by hand: 13+10+9+11+18+14+13+5 columns,
 // 5+4+4+9+13+10+8+6 constraints and 2+3+3+3+2+2+2+1 indexes.
 const SPEC_COLUMN_COUNTS = [13, 10, 9, 11, 18, 14, 13, 5];
-const SPEC_CONSTRAINT_COUNTS = [5, 4, 4, 9, 13, 10, 8, 6];
+const SPEC_CONSTRAINT_COUNTS = [5, 4, 4, 9, 15, 12, 10, 6];
 const SPEC_INDEX_COUNTS = [2, 3, 3, 3, 2, 2, 2, 1];
 const SPEC_SEQUENCES = [
   "announcements_id_seq",
@@ -626,12 +639,12 @@ const contractRows = (table: string) => ({
 // ---- tests -------------------------------------------------------------------------------------
 
 describe("TC-DB-ARC-007-003 the contract describes the eight public content / sales tables", () => {
-  it("TC-DB-ARC-007-003 the hand-written goldens have the SPEC-100 table sizes and 93 / 59 / 18 / 7 in total", () => {
+  it("TC-DB-ARC-007-003 the hand-written goldens have the SPEC-100 table sizes and 93 / 65 / 18 / 7 in total", () => {
     expect(GOLDEN_TABLES.map((g) => g.columns.length)).toEqual(SPEC_COLUMN_COUNTS);
     expect(GOLDEN_TABLES.map((g) => g.constraints.length)).toEqual(SPEC_CONSTRAINT_COUNTS);
     expect(GOLDEN_TABLES.map((g) => g.indexes.length)).toEqual(SPEC_INDEX_COUNTS);
     expect(SPEC_COLUMN_COUNTS.reduce((a, b) => a + b, 0)).toBe(93);
-    expect(SPEC_CONSTRAINT_COUNTS.reduce((a, b) => a + b, 0)).toBe(59);
+    expect(SPEC_CONSTRAINT_COUNTS.reduce((a, b) => a + b, 0)).toBe(65);
     expect(SPEC_INDEX_COUNTS.reduce((a, b) => a + b, 0)).toBe(18);
     expect(SPEC_SEQUENCES).toHaveLength(7);
   });

@@ -173,7 +173,7 @@ async function seedAll(anchorMs: number): Promise<void> {
     capacity: 8881,
     held: 12,
     committed: 3,
-    unitAmount: "9007199254740993",
+    unitAmount: "99999999",
   });
   await insertOffering(admin, eventId, {
     createdAt: "2030-01-02T00:00:00.000Z",
@@ -332,7 +332,7 @@ describe("TC-API-009-006 API-PUB-001..005 from HTTP to PostgreSQL (SPEC-110 §26
         offering(
           0xc2,
           "Synthetic ticket in the period",
-          "9007199254740993",
+          "99999999",
           anchor - DAY,
           anchor + DAY,
           "SALES_STOPPED",

@@ -484,7 +484,7 @@ describe("TC-DB-ARC-007-007 migration 0006 and the catalog of the seven Order / 
     expect([...sqlText.matchAll(/\bREVOKE\s+ALL\b/gi)]).toHaveLength(1);
   });
 
-  it("TC-DB-ARC-007-007 the hand-written goldens have the SPEC-100 sizes (89 columns, 69 constraints, 41 indexes)", () => {
+  it("TC-DB-ARC-007-007 the hand-written goldens have the SPEC-100 sizes (89 columns, 73 constraints, 41 indexes)", () => {
     expect(GOLDEN_TABLES.map((g) => g.table)).toEqual([...ORDER_PAYMENT_TABLES]);
     expect(GOLDEN_TABLES.map((g) => g.columns.length)).toEqual(SPEC_COLUMN_COUNTS);
     expect(GOLDEN_TABLES.map((g) => g.constraints.length)).toEqual(SPEC_CONSTRAINT_COUNTS);
@@ -541,7 +541,7 @@ describe("TC-DB-ARC-007-007 migration 0006 and the catalog of the seven Order / 
         ]);
       }
     }
-    expect(total).toBe(69);
+    expect(total).toBe(73);
   });
 
   it("TC-DB-ARC-007-007 exactly 41 valid indexes equal the goldens, with only the nine section 45 indexes besides PK and UNIQUE", async () => {
@@ -1173,11 +1173,12 @@ describe("TC-DB-ORD-003-001 the composite foreign key keeps each item's purpose 
       const orderId = await seed.newOrder("GOODS_PURCHASE");
       const [statement, values] = insertStatement(
         ORDER_ITEMS,
-        seed.item(orderId, "GOODS_PURCHASE", { unit_amount: "3000000000", quantity: 3 }),
+        // Within the DB-MNY-003 limit (migration 0019): 20,000,000 x 3, then 4.
+        seed.item(orderId, "GOODS_PURCHASE", { unit_amount: "20000000", quantity: 3 }),
         "id, line_total_amount",
       );
       const created = (await admin.query(statement, values)).rows[0];
-      expect(created.line_total_amount).toBe("9000000000");
+      expect(created.line_total_amount).toBe("60000000");
       expect(
         (
           await tryInsert(
@@ -1202,7 +1203,9 @@ describe("TC-DB-ORD-003-001 the composite foreign key keeps each item's purpose 
             created.id,
           ])
         ).rows[0].line_total_amount,
-      ).toBe("12000000000");
+      ).toBe("80000000");
+      // The generated column is computed before any CHECK, so a product outside bigint is still 22003, not the 23514
+      // of the DB-MNY-003 limits (which the unit price 2^62 would also break).
       expect(
         (
           await tryInsert(

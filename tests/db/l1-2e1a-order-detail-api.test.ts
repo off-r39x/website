@@ -795,13 +795,16 @@ describe("TC-API-003-204 the lines, the Receipt and the entitlements of an Order
     ]);
   });
 
-  // PR #151 review (F-3, A-1; SPEC-100 §17 item_name_snapshot is text NOT NULL with no length rule): the administrator
-  // writes an empty snapshot name; the line shows name "" (not a 500), the slot and reservation_ref keep the usual shape.
-  it("TC-API-003-204 (PR #151 review) a CONFIRMED Karaoke Order whose line has item_name_snapshot '' is a 200 that shows name '', with the slot and the reservation_ref in the same shape as the other Karaoke cases", async () => {
+  // PR #151 review (F-3, A-1), revised by PR-SL-2: SPEC-100 DB-SAL-003 (migration 0019) refuses an empty Snapshot name, so
+  // the case now stores the longest name BR-SAL-010 allows (200 code points with four-byte characters and inner U+0020 /
+  // U+3000); the read shows it unchanged (no trimming, no truncation), the slot and reservation_ref keep the usual shape.
+  it("TC-API-003-204 (PR #151 review) a CONFIRMED Karaoke Order whose line has a 200-code-point item_name_snapshot with four-byte characters and inner spaces is a 200 that shows the name unchanged, with the slot and the reservation_ref in the same shape as the other Karaoke cases", async () => {
+    const boundaryName = `合成 カラオケ\u3000枠${"\u{1F600}".repeat(191)}`;
+    expect([...boundaryName]).toHaveLength(200);
     const order = await seedKaraokeOrder(admin, {
       profile: owner,
       state: "CONFIRMED",
-      name: "",
+      name: boundaryName,
       reservationSnapshot: SNAPSHOT,
     });
     const [item] = order.items;
@@ -812,7 +815,7 @@ describe("TC-API-003-204 the lines, the Receipt and the entitlements of an Order
         [item.itemId],
       )
     ).rows[0].name as string;
-    expect(stored).toBe("");
+    expect(stored).toBe(boundaryName);
     const before = await fingerprintAllTables(admin);
     const res = await appFor(owner).get(order.ref);
     expect(res.status).toBe(200);
@@ -822,7 +825,7 @@ describe("TC-API-003-204 the lines, the Receipt and the entitlements of an Order
         line_no: 1,
         kind: "KARAOKE",
         target_ref: item.slotRef,
-        name: "",
+        name: boundaryName,
         quantity: 1,
         unit_price: { amount: "3000", currency: "JPY" },
         subtotal: { amount: "3000", currency: "JPY" },
