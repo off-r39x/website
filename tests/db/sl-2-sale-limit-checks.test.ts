@@ -52,6 +52,9 @@ const TRIMMED = [
   "\u0009",
   "\u1680",
   "\u205f",
+  "\u2000",
+  "\u200a",
+  "\u202f",
 ];
 const hex = (value: string) =>
   `U+${(value.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, "0")}`;
@@ -67,6 +70,7 @@ const REFUSED_NAMES: readonly (readonly [string, string])[] = [
   ["C0 U+0001 inside", "合成\u0001名称"],
   ["a tab inside", "合成\t名称"],
   ["a line feed inside", "合成\n名称"],
+  ["C0 U+001F inside", "合成\u001f名称"],
   ["DEL inside", "合成\u007f名称"],
   ["C1 U+0080 inside", "合成\u0080名称"],
   ["C1 U+0085 inside", "合成\u0085名称"],

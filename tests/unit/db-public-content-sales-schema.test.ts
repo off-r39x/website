@@ -554,7 +554,7 @@ const GOLDEN_TABLES: GoldenTable[] = [
 ];
 
 // SPEC-100 §13.1-13.4 / §15 / §38 table sizes, written by hand: 13+10+9+11+18+14+13+5 columns,
-// 5+4+4+9+13+10+8+6 constraints and 2+3+3+3+2+2+2+1 indexes.
+// 5+4+4+9+15+12+10+6 constraints and 2+3+3+3+2+2+2+1 indexes.
 const SPEC_COLUMN_COUNTS = [13, 10, 9, 11, 18, 14, 13, 5];
 const SPEC_CONSTRAINT_COUNTS = [5, 4, 4, 9, 15, 12, 10, 6];
 const SPEC_INDEX_COUNTS = [2, 3, 3, 3, 2, 2, 2, 1];

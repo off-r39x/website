@@ -410,8 +410,8 @@ describe("the build before 0019 stays Ready after the sale limit CHECKs are adde
         await pool.end();
       }
 
-      // The new column grants must not break the old build's runtime-privilege checks (no DELETE, no DDL; INF-HLT-006
-      // known constraint (d)) for each runtime identity.
+      // 0019 adds CHECKs only and changes no runtime privilege: the old build's runtime-privilege checks (no DELETE,
+      // no DDL; INF-HLT-006 known constraint (d)) still pass for each runtime identity.
       const ca = await readFile(caPath as string, "utf8");
       for (const [service, role] of [
         ["api", "app_api_runtime"],

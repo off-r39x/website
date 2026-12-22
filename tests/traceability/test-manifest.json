@@ -19777,7 +19777,7 @@
       "expected_http": null,
       "expected_domain_postconditions": [
         "For each of events, faq_items, announcements, sponsor_logos, entry_ticket_offerings, karaoke_sales_configurations, goods and goods_inventory the Drizzle table name, schema app, column order, SQL type, NOT NULL, identity always (none on goods_inventory) and default expressions equal the hand written golden and schema-contract.json",
-        "The CHECK expressions equal the golden text exactly and match the contract definitions by column, literal, number and NULL test; constraint counts per table are 5, 4, 4, 9, 13, 10, 8 and 6, all named",
+        "The CHECK expressions equal the golden text exactly and match the contract definitions by column, literal, number and NULL test; constraint counts per table are 5, 4, 4, 9, 15, 12, 10 and 6 (migration 0019 adds the DB-SAL-003 name CHECK and the DB-MNY-003 unit_amount limit CHECK to each of the three sales configuration tables), all named",
         "Foreign keys reference events(id) or goods(id) with ON DELETE RESTRICT; the three section 13 indexes carry the golden columns and the published_at DESC order and equal the contract pg_get_indexdef strings",
         "Every bigint column (id, event_id, unit_amount, goods_id) is lossless PgBigInt64; contract rows of the eight tables and the seven identity sequences equal the golden"
       ],
@@ -36708,10 +36708,9 @@
         "TST-DB-010",
         "DB-SAL-003",
         "BR-SAL-010",
-        "SEC-PAY-003",
         "TST-DB-005"
       ],
-      "system_invariant_ids": [],
+      "system_invariant_ids": ["INV-010-09"],
       "api_operation_ids": [],
       "db_constraint_names": [
         "ck_entry_ticket_offerings_name",
@@ -36729,7 +36728,7 @@
         "No business mutation"
       ],
       "expected_db_postconditions": [
-        "On entry_ticket_offerings.name, karaoke_sales_configurations.name, goods.name and order_items.item_name_snapshot, by INSERT and by UPDATE of a valid row: an empty value, U+0020 only, U+3000 only, spaces only, 201 code points (also 201 four-byte characters), C0 (U+0001, an inner tab or line feed), DEL, C1 (U+0080, U+0085, U+009F) and a leading or trailing U+0020, U+3000, U+00A0, U+FEFF, U+2028, U+2029, U+0009, U+1680 or U+205F are refused with 23514 naming that column's CHECK",
+        "On entry_ticket_offerings.name, karaoke_sales_configurations.name, goods.name and order_items.item_name_snapshot, by INSERT and by UPDATE of a valid row: an empty value, U+0020 only, U+3000 only, spaces only, 201 code points (also 201 four-byte characters), C0 (U+0001, an inner tab or line feed, U+001F), DEL, C1 (U+0080, U+0085, U+009F) and a leading or trailing U+0020, U+3000, U+00A0, U+FEFF, U+2028, U+2029, U+0009, U+1680, U+205F, U+2000, U+200A or U+202F are refused with 23514 naming that column's CHECK",
         "One character, 200 four-byte characters (400 UTF-16 code units), 200 code points mixing four-byte characters, and inner U+0020, U+3000 and U+00A0 are accepted by INSERT and UPDATE and stored unchanged (char_length equals the code point count); server_encoding is UTF8"
       ],
       "expected_provider_postconditions": [],
