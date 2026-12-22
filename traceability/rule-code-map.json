@@ -6540,31 +6540,44 @@
         "packages/api-contract/src/schemas/list.ts",
         "apps/api/src/api/middleware/query.ts",
         "packages/api-contract/src/schemas/orders.ts",
-        "apps/api/src/api/routes/self-orders.ts"
+        "apps/api/src/api/routes/self-orders.ts",
+        "packages/api-contract/src/schemas/role-assignment.ts",
+        "apps/api/src/api/routes/admin-roles.ts"
       ],
       "test_case_ids": [
         "TC-API-QRY-001-001",
         "TC-API-QRY-001-002",
         "TC-API-003-207",
-        "TC-API-003-208"
+        "TC-API-003-208",
+        "TC-API-ADM-READ-001-001",
+        "TC-API-ADM-ROL-001-007"
       ],
-      "notes": "Strict list query (pageQuery of SPEC-110 section 48.3); unknown query is 400 VALIDATION_FAILED; PR-L1-2e-1b API-ORD-001 owner Order list (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): the list query is limit and cursor only; any other key is a 400"
+      "notes": "Strict list query (pageQuery of SPEC-110 section 48.3); unknown query is 400 VALIDATION_FAILED; PR-L1-2e-1b API-ORD-001 owner Order list (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): the list query is limit and cursor only; any other key is a 400; PR-L2-4a API-ADM-ROL-001 Role Assignment list (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): strict allowlisted query"
     },
     {
       "rule_id": "API-QRY-002",
       "code_paths": [
         "packages/api-contract/src/schemas/list.ts",
-        "packages/db/src/transactions/owner-orders.ts"
+        "packages/db/src/transactions/owner-orders.ts",
+        "packages/api-contract/src/schemas/role-assignment.ts",
+        "packages/db/src/transactions/role-assignments.ts"
       ],
-      "test_case_ids": ["TC-API-QRY-002-001", "TC-API-003-202"],
-      "notes": "Builder refuses sort/order_by/offset/page; modes are Operation enums; PR-L1-2e-1b API-ORD-001 owner Order list (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): the only order is created_at DESC, public_ref DESC"
+      "test_case_ids": [
+        "TC-API-QRY-002-001",
+        "TC-API-003-202",
+        "TC-API-ADM-READ-001-001",
+        "TC-API-ADM-ROL-001-004"
+      ],
+      "notes": "Builder refuses sort/order_by/offset/page; modes are Operation enums; PR-L1-2e-1b API-ORD-001 owner Order list (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): the only order is created_at DESC, public_ref DESC; PR-L2-4a API-ADM-ROL-001 Role Assignment list (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): the only order is granted_at DESC, public_ref DESC"
     },
     {
       "rule_id": "API-QRY-004",
       "code_paths": [
         "apps/api/src/api/pagination.ts",
         "packages/api-contract/src/schemas/list.ts",
-        "apps/api/src/api/routes/self-orders.ts"
+        "apps/api/src/api/routes/self-orders.ts",
+        "packages/api-contract/src/schemas/role-assignment.ts",
+        "apps/api/src/api/routes/admin-roles.ts"
       ],
       "test_case_ids": [
         "TC-API-QRY-004-001",
@@ -6573,9 +6586,11 @@
         "TC-API-QRY-004-004",
         "TC-API-QRY-001-002",
         "TC-API-003-202",
-        "TC-API-003-207"
+        "TC-API-003-207",
+        "TC-API-ADM-ROL-001-002",
+        "TC-API-ADM-ROL-001-005"
       ],
-      "notes": "Signed opaque cursor bound to Operation, mode and filters; key from LIST_CURSOR_HMAC_KEY via bootstrap (API-QRY-005); PR-L1-2e-1b API-ORD-001 owner Order list (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): the first list Operation is API-ORD-001: a rejected cursor is a 400, never the first page"
+      "notes": "Signed opaque cursor bound to Operation, mode and filters; key from LIST_CURSOR_HMAC_KEY via bootstrap (API-QRY-005); PR-L1-2e-1b API-ORD-001 owner Order list (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): the first list Operation is API-ORD-001: a rejected cursor is a 400, never the first page; PR-L2-4a API-ADM-ROL-001 Role Assignment list (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): cursor bound to the Operation and the normalized filter"
     },
     {
       "rule_id": "SEC-API-018",
@@ -7279,7 +7294,8 @@
         "apps/api/src/api/pagination.ts",
         "packages/config/src/index.ts",
         "apps/api/src/bootstrap/index.ts",
-        "apps/api/src/api/routes/self-orders.ts"
+        "apps/api/src/api/routes/self-orders.ts",
+        "apps/api/src/api/routes/admin-roles.ts"
       ],
       "test_case_ids": [
         "TC-INF-SEC-007-001",
@@ -7290,9 +7306,11 @@
         "TC-API-QRY-004-003",
         "TC-API-QRY-001-002",
         "TC-API-QRY-005-002",
-        "TC-API-003-207"
+        "TC-API-003-207",
+        "TC-API-QRY-005-003",
+        "TC-API-ADM-ROL-001-002"
       ],
-      "notes": "Cursor signed with LIST_CURSOR_HMAC_KEY and carrying its version (codec from S0-3b); the public_ref is a SPEC-110 section 9 canonical UUID on encode and decode (UCR-110-014); PR-L1-2e-1b API-ORD-001 owner Order list (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): the cursor is bound to the Operation and the Profile, and carries the key version"
+      "notes": "Cursor signed with LIST_CURSOR_HMAC_KEY and carrying its version (codec from S0-3b); the public_ref is a SPEC-110 section 9 canonical UUID on encode and decode (UCR-110-014); PR-L1-2e-1b API-ORD-001 owner Order list (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): the cursor is bound to the Operation and the Profile, and carries the key version; PR-L2-4a API-ADM-ROL-001 Role Assignment list (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): the list fails closed without the cursor key before the Principal store"
     },
     {
       "rule_id": "SEC-KEY-006",
@@ -9836,6 +9854,48 @@
       "code_paths": ["apps/api/src/api/services/order-cancel.ts"],
       "test_case_ids": ["TC-PAY-FLR-002-202"],
       "notes": "implementation mapping only: PR-L1-2e-3 API-ORD-002 (G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; the Provider side is a test double, G8 and G9 not executed): no DB transaction of the API runtime is open while the Provider port is called, and the step 2 record is committed before it"
+    },
+    {
+      "rule_id": "API-ADM-ROL-001",
+      "code_paths": [
+        "apps/api/src/api/routes/admin-roles.ts",
+        "packages/api-contract/src/schemas/role-assignment.ts",
+        "packages/api-contract/src/admin-roles-rpc.ts",
+        "packages/db/src/transactions/role-assignments.ts",
+        "apps/api/src/api/services/role-assignment-list.ts",
+        "apps/api/src/api/routes.ts"
+      ],
+      "test_case_ids": [
+        "TC-API-ADM-ROL-001-001",
+        "TC-API-ADM-ROL-001-002",
+        "TC-API-ADM-ROL-001-003",
+        "TC-API-ADM-ROL-001-004",
+        "TC-API-ADM-ROL-001-005",
+        "TC-API-ADM-ROL-001-006",
+        "TC-API-ADM-ROL-001-007",
+        "TC-API-ADM-ROL-001-008",
+        "TC-SEC-API-029-203",
+        "TC-REL-DB-009-009"
+      ],
+      "notes": "PR-L2-4a API-ADM-ROL-001 Role Assignment list (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): GET /api/v1/admin/role-assignments behind role_assignment.manage; the Role Assignment summary of eight keys with the Public References of the granter and the revoker only (no Email, display name, Auth Subject or Internal ID); read-only; 503 when the database or the cursor key is unavailable; the response is checked against the schema before it is sent. The grant and the deactivation (API-ADM-ROL-002 / 003) are not implemented"
+    },
+    {
+      "rule_id": "API-ADM-READ-001",
+      "code_paths": ["packages/api-contract/src/schemas/role-assignment.ts"],
+      "test_case_ids": ["TC-API-ADM-READ-001-001"],
+      "notes": "PR-L2-4a API-ADM-ROL-001 Role Assignment list (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): the Administrator list query is strict"
+    },
+    {
+      "rule_id": "API-ADM-READ-003",
+      "code_paths": ["packages/api-contract/src/schemas/role-assignment.ts"],
+      "test_case_ids": ["TC-API-ADM-READ-001-001"],
+      "notes": "PR-L2-4a API-ADM-ROL-001 Role Assignment list (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): API-ADM-ROL-001 uses roleAssignmentListQuery of SPEC-110 section 48.3.7"
+    },
+    {
+      "rule_id": "AR-ROLE-006",
+      "code_paths": ["apps/api/src/api/routes/admin-roles.ts"],
+      "test_case_ids": ["TC-AR-ROLE-006-001"],
+      "notes": "PR-L2-4a API-ADM-ROL-001 Role Assignment list (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): a Principal without an active ADMINISTRATOR Role (STAFF only, no Role) is 403 AUTHORIZATION_DENIED before the store is read"
     }
   ]
 }
