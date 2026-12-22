@@ -979,7 +979,7 @@ Trace: `PAY-CHK-001〜013`, `DB-PAY-*`, `ux_payment_bindings_order_active`, `DB-
 | `PREPARED` で、上記以外（Attemptが `PENDING`・`UNKNOWN`、または `SUCCEEDED` でPayment Bindingがない） | しない | `424 STRIPE_TEMPORARY_FAILURE`（retryable） |
 | `AWAITING_PAYMENT` で、成功Paymentがなく、Sessionの支払可能性が終わったことをProviderで確認できた（`REL-PAY-016` の「終了を確認」） | する | `200` |
 | `AWAITING_PAYMENT` で、成功Paymentがあった（`REL-PAY-016` の「成功Paymentあり」） | しない（確定はWebhookか照合が行う） | `409 STATE_CONFLICT`（`details: null`） |
-| `AWAITING_PAYMENT` で、Providerの照会・失効が一時失敗、または結果不明（`REL-PAY-016` の「未確定」。失効の後もSessionが `open` のまま、失効の拒否の後の照会で確定しない場合を含む） | しない。`REVIEW_REQUIRED` にせず、資源を解放しない（`SPEC-070` `PAY-FLR-002`） | `424 STRIPE_TEMPORARY_FAILURE`（retryable） |
+| `AWAITING_PAYMENT` で、Providerの照会・失効が一時失敗、または結果不明（`REL-PAY-016` の「未確定」。照会の失敗、Sessionが `complete` で `paid` でない、`expired` で `unpaid` でない、失効の後もSessionが `open` のまま、失効の拒否の後の照会で確定しない場合を含む） | しない。`REVIEW_REQUIRED` にせず、資源を解放しない（`SPEC-070` `PAY-FLR-002`） | `424 STRIPE_TEMPORARY_FAILURE`（retryable） |
 | 手順4でOrderのlockの後に読み直した前提が変わった（Provider確認の後に新しいCheckout Attemptがある、Stateが変わった） | しない | `409 STATE_CONFLICT`（`details: null`）。読み直したStateが `CANCELED` なら下の `CANCELED` の行 |
 | 手順5でcounterが不足した（`SPEC-150` `REL-REC-018`） | しない。Caseをcommitする | `409 CONSISTENCY_REVIEW_REQUIRED`（`details: null`。§49） |
 | `CANCELED` | しない（既存の結果） | `200` |

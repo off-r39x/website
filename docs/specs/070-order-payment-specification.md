@@ -489,6 +489,7 @@ Payment successのBusiness Causeは **`(Order, authoritative Stripe payment resu
 | 支払不成立が権威的かつ最終的に確定 | `PAYMENT_FAILED` |
 | Customerが支払前に明示cancelし、Stripe側支払可能性も停止確認済み | `CANCELED` |
 | Checkout / Payment Deadline経過、未支払かつSessionから今後支払が成立しないことを確認済み（`PAY-FLR-003`） | `EXPIRED` |
+| 明示cancelの失効（§27 の3）による `checkout.session.expired`（§20）を取消の確定より先に処理し、未支払を確認済み（`PAY-FLR-003`） | `EXPIRED`（Payment Deadlineの前でもよい） |
 | Webhook反映待ち | `AWAITING_PAYMENT` |
 | Stripe successだが内部必須更新不可 | `REVIEW_REQUIRED` またはConsistency Review Case |
 | Stripe/Auth一時障害で安全に最終判断不能 | 現在stateを保持、必要に応じ `REVIEW_REQUIRED` |
@@ -517,7 +518,7 @@ Entry・Goods・複合Orderの取消のHTTP応答（`PREPARED` でCheckout Attem
 
 ## 28. Expiration
 
-**PAY-FLR-003:** Payment Deadline到達後、Stripe Session / PaymentをServer-sideで照合し、成功Paymentがなく、かつ当該Sessionから今後支払が成立しないこと（Sessionが失効済みであること、またはProviderの操作で支払可能性を終了させたことをStripeで確認できた）を確かめてからOrderを `EXPIRED` とする。Payment Deadlineの後もSessionの `expires_at` までは期限内の支払が成立しうるため（`PAY-CHK-007`）、成功Paymentがないことだけを根拠に `EXPIRED` としない。確かめられない間はOrderを `AWAITING_PAYMENT` のまま保ち、`PAY-FLR-004` の解放を行わない（`SPEC-150` `REL-PAY-008`、`UCR-070-001`）。
+**PAY-FLR-003:** Payment Deadline到達後、Stripe Session / PaymentをServer-sideで照合し、成功Paymentがなく、かつ当該Sessionから今後支払が成立しないこと（Sessionが失効済みであること、またはProviderの操作で支払可能性を終了させたことをStripeで確認できた）を確かめてからOrderを `EXPIRED` とする。Payment Deadlineの後もSessionの `expires_at` までは期限内の支払が成立しうるため（`PAY-CHK-007`）、成功Paymentがないことだけを根拠に `EXPIRED` としない。確かめられない間はOrderを `AWAITING_PAYMENT` のまま保ち、`PAY-FLR-004` の解放を行わない（`SPEC-150` `REL-PAY-008`、`UCR-070-001`）。Payment Deadlineの前でも、明示cancel（§27 の3）の失効によってSessionが失効し、その `checkout.session.expired`（§20）を取消の確定（`CANCELED`）より先に処理して、成功Paymentがないことと失効を確かめた場合は、そのEventの処理でOrderを `EXPIRED` とし、`PAY-FLR-004` の解放を同じBusiness operationで行う。このOrderは `CANCELED` にならず、取消の要求は `SPEC-110` §30 の「手順4で前提が変わった」行または終端Stateの行になる（`UCR-150-010`）。
 
 **PAY-FLR-004:** `EXPIRED` 成立と同じBusiness operationで、Entry / Goods Allocationを `RELEASED`、当該Orderの `PENDING_PAYMENT` のGoods Order Itemを `CANCELED`（`SPEC-030` §16.3）、Karaoke Holdを `EXPIRED` または上流Ruleに従う解放状態へ進める。
 
@@ -980,7 +981,7 @@ CSRF / CORS / CSP / rate limit / secret rotation / key management等の詳細は
 
 ### 他仕様書のUCRの反映
 
-`SPEC-150` `UCR-150-010`（Checkout Sessionの失効による支払可能性の終了）を、v2.6.0 で §11（失効後の回復を有効にしない）、§27 の3（`SPEC-150` `REL-PAY-016` への参照）、§30（Checkout Session失効の行）へ反映した。§27 の手順とState、`PAY-FLR-002` は変えない。要求・理由・検討した別案は `SPEC-150` §67 に記録した。
+`SPEC-150` `UCR-150-010`（Checkout Sessionの失効による支払可能性の終了）を、v2.6.0 で §11（失効後の回復を有効にしない）、§25 の表と `PAY-FLR-003`（明示cancelの失効による `checkout.session.expired` を取消の確定より先に処理した場合は、Payment Deadlineの前でも `EXPIRED`）、§27 の3（`SPEC-150` `REL-PAY-016` への参照）、§30（Checkout Session失効の行）へ反映した。§20 のWebhookの処理、§27 の手順とState、`PAY-FLR-002` は変えない。要求・理由・検討した別案は `SPEC-150` §67 に記録した。
 
 `SPEC-140` `UCR-140-005`（署名検証の成功の後の拒否）を、v2.5.0 で §17.1 手順3、§19 の2、`PAY-WHK-015`、§54 項目34へ反映した。`livemode` の不一致は §17.1 手順3でReceiptを作らずに拒否し、Reviewへ送らない。amount / currency / correlationの不一致のReviewは変えない。要求・理由・検討した別案は `SPEC-140` §101.11 に記録した。
 
