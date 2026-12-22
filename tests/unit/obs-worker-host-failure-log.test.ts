@@ -286,7 +286,10 @@ describe("TC-OBS-REC-010-002 Worker host failure records (OBS-REC-010, SPEC-160 
     },
   );
 
-  it("TC-OBS-REC-010-002 (b) reliability.timeout.occurred and health.readiness.failed without actor_ref are still accepted (those events are shared with other emitters)", () => {
+  // SPEC-160 v2.12.0 section 19.2 / OBS-COR-012 (PR-B3, plan Q-B3-1 A): every emitter of health.readiness.failed now
+  // writes the process-level actor_ref null, so the schema requires it. B2 left this open (D-19) because the readiness
+  // records of PR-B1 had no actor_ref yet. reliability.timeout.occurred is shared with other emitters and stays open.
+  it("TC-OBS-REC-010-002 (b) reliability.timeout.occurred without actor_ref is still accepted; health.readiness.failed without actor_ref is rejected and with actor_ref null accepted", () => {
     const timeout = without(
       build({ kind: "SHUTDOWN_TIMEOUT", durationMs: 15_000 }) as never,
       "actor_ref",
@@ -296,11 +299,13 @@ describe("TC-OBS-REC-010-002 Worker host failure records (OBS-REC-010, SPEC-160 
       duration_ms: 15_000,
     });
     expect(accept(timeout)).toMatchObject({ event_name: "reliability.timeout.occurred" });
-    const readiness = without(build({ kind: "READINESS_EXCEPTION" }) as never, "actor_ref");
-    expect(readiness).toMatchObject({
+    const withActor = build({ kind: "READINESS_EXCEPTION" }) as Record<string, unknown>;
+    expect(withActor).toMatchObject({
       event_name: "health.readiness.failed",
       error_code: "UNEXPECTED_INTERNAL_ERROR",
+      actor_ref: null,
     });
-    expect(accept(readiness)).toMatchObject({ event_name: "health.readiness.failed" });
+    expect(accept(withActor)).toMatchObject({ event_name: "health.readiness.failed" });
+    reject(without(withActor, "actor_ref"));
   });
 });

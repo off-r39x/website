@@ -5,6 +5,9 @@ import {
   getBuildMigrationSetHash,
   parseServerConfig,
   SecurityConfigurationError,
+  type ServerConfig,
+  StartupFailure,
+  startupStep,
 } from "@off-r39x/config";
 import {
   checkReadiness,
@@ -17,6 +20,8 @@ import {
   createPrincipalRepository,
   createPublicContentRepository,
   createPurchaseEligibilityRepository,
+  type DatabaseOptions,
+  validateDatabaseOptions,
 } from "@off-r39x/db";
 import {
   createLogger,
@@ -33,10 +38,10 @@ import {
   RATE_LIMIT_CLASS_IDS,
   type RateLimitStore,
 } from "@off-r39x/security";
-import { createApp } from "../api/app.ts";
+import { type AppDependencies, createApp } from "../api/app.ts";
 import { createAuthProxy } from "../api/auth-proxy.ts";
 import { createRateLimitMetricsObserver } from "../api/rate-limit.ts";
-import { startReadinessProbe } from "../api/readiness-probe.ts";
+import { type ReadinessProbeOptions, startReadinessProbe } from "../api/readiness-probe.ts";
 import { createCheckoutActivationService } from "../api/services/index.ts";
 
 export interface BootstrapOverrides {
@@ -51,6 +56,13 @@ export function bootstrap(
   overrides: BootstrapOverrides = {},
 ) {
   const config = parseServerConfig("api", env);
+  // OBS-REC-011: after the configuration is validated, any other throw is a startup failure (a classified step or unexpected).
+  return startupStep(config.environment, "UNEXPECTED_INTERNAL_ERROR", () =>
+    assemble(config, overrides),
+  );
+}
+
+function assemble(config: ServerConfig, overrides: BootstrapOverrides) {
   if (config.service !== "api") throw new Error("Invalid API service configuration");
   const { publicWebOrigin: webOrigin, port } = config.http;
   const logger = createLogger(
@@ -70,16 +82,21 @@ export function bootstrap(
     throw new SecurityConfigurationError();
   // pg receives verified TLS as explicit connection options, never URL overrides.
   databaseUrl.search = "";
-  const database = asSecurityConfiguration(() =>
-    createDatabase({
-      connectionString: databaseUrl.href,
-      environment: config.environment,
-      service: "api",
-      logger,
-    }),
+  // OBS-SEC-011 3: the URL and role checks are the configuration; building the pool and the client is a startup step.
+  const databaseOptions: DatabaseOptions = {
+    connectionString: databaseUrl.href,
+    environment: config.environment,
+    service: "api",
+    logger,
+  };
+  asSecurityConfiguration(() => validateDatabaseOptions(databaseOptions));
+  const database = startupStep(config.environment, "STARTUP_DATABASE_CLIENT", () =>
+    createDatabase(databaseOptions),
   );
-  // parseServerConfig already applies the same JWKS URL check, so a throw here is a defect, not configuration (D-1).
-  const verifier = createTokenVerifier(config.auth);
+  // parseServerConfig already applies the same JWKS URL check, so this is not a configuration failure; a throw here is STARTUP_TOKEN_VERIFIER.
+  const verifier = startupStep(config.environment, "STARTUP_TOKEN_VERIFIER", () =>
+    createTokenVerifier(config.auth),
+  );
   const migrationSetHash = getBuildMigrationSetHash();
   const principals = createPrincipalRepository(database.pool);
   const authBaseUrl = config.auth.baseUrl;
@@ -99,15 +116,20 @@ export function bootstrap(
     classIds: RATE_LIMIT_CLASS_IDS,
   });
   const rateLimitStore =
-    // parseServerConfig already checks the store URL, so a throw here is a defect (D-1).
-    overrides.rateLimitStore ?? createRedisRateLimitStore({ url: config.rateLimit.storeUrl });
-  const limiter = createRateLimiter({
-    store: rateLimitStore,
-    config: config.rateLimit.config,
-    hmacKey: config.rateLimit.hmacKey(),
-    hmacKeyVersion: config.rateLimit.hmacKeyVersion,
-    observer: createRateLimitMetricsObserver(rateLimitMetrics),
-  });
+    // parseServerConfig already checks the store URL, so a throw here is STARTUP_RATE_LIMIT_STORE_ADAPTER.
+    overrides.rateLimitStore ??
+    startupStep(config.environment, "STARTUP_RATE_LIMIT_STORE_ADAPTER", () =>
+      createRedisRateLimitStore({ url: config.rateLimit.storeUrl }),
+    );
+  const limiter = startupStep(config.environment, "STARTUP_RATE_LIMITER", () =>
+    createRateLimiter({
+      store: rateLimitStore,
+      config: config.rateLimit.config,
+      hmacKey: config.rateLimit.hmacKey(),
+      hmacKeyVersion: config.rateLimit.hmacKeyVersion,
+      observer: createRateLimitMetricsObserver(rateLimitMetrics),
+    }),
+  );
 
   // SPEC-110 §29: one monotonic clock for the Attempt repository (the 30 second call deadline and the URL return deadline), the
   // Stripe creator (each call's deadline) and the service (the checks before a call and before a URL is returned).
@@ -130,7 +152,7 @@ export function bootstrap(
   });
 
   let draining = false;
-  const app = createApp({
+  const appDependencies: AppDependencies = {
     webOrigin,
     allowedHosts: config.http.allowedHosts,
     logger,
@@ -164,7 +186,8 @@ export function bootstrap(
     draining: () => draining,
     // INF-HLT-005: the readiness answer is the snapshot of the background probe; it runs no check.
     ready: () => !draining && readinessProbe.isReady(),
-  });
+  };
+  const app = startupStep(config.environment, "STARTUP_HTTP_APP", () => createApp(appDependencies));
   // INF-HLT-005 / INF-HLT-004 / OBS-ALT-042: one background probe (at most every 30 s, one run at a
   // time) runs the readiness checks; its store item feeds r39x_rate_limit_store_ready.
   // A log failure never changes a readiness answer (the logger refuses a malformed record by throwing).
@@ -175,7 +198,7 @@ export function bootstrap(
       /* Logging is not readiness authority. */
     }
   };
-  const readinessProbe = startReadinessProbe({
+  const readinessOptions: ReadinessProbeOptions = {
     // OBS-SEC-013: one record per failed item. The database items are recorded by checkReadiness itself.
     check: async () => {
       try {
@@ -222,8 +245,26 @@ export function bootstrap(
       }
     },
     metrics: rateLimitMetrics,
-  });
-  const server = serve({ fetch: app.fetch, port, hostname: "0.0.0.0" });
+  };
+  const readinessProbe = startupStep(config.environment, "STARTUP_READINESS_PROBE", () =>
+    startReadinessProbe(readinessOptions),
+  );
+  const server = startupStep(config.environment, "STARTUP_HTTP_LISTEN", () =>
+    serve({ fetch: app.fetch, port, hostname: "0.0.0.0" }),
+  );
+  // OBS-REC-011 6: a listen failure arrives as an error event before listening. The listener keeps Node's default
+  // handler (a stack on stderr) out of it; it is removed once listening so later errors are not ours (OBS-REC-011 9).
+  const listening = server.listening
+    ? Promise.resolve()
+    : new Promise<void>((resolve, reject) => {
+        const failed = () => reject(new StartupFailure(config.environment, "STARTUP_HTTP_LISTEN"));
+        server.once("error", failed);
+        server.once("listening", () => {
+          server.off("error", failed);
+          resolve();
+        });
+      });
+  listening.catch(() => {});
   const close = async () => {
     readinessProbe.stop();
     await new Promise<void>((resolve, reject) =>
@@ -245,5 +286,6 @@ export function bootstrap(
     principals,
     rateLimitMetrics,
     readinessProbe,
+    listening,
   };
 }

@@ -16756,9 +16756,9 @@
       "expected_domain_postconditions": [
         "@off-r39x/db/schema exports exactly app and the fourteen table declarations (announcements, auditEvents, businessProfiles, entryTicketOfferings, events, faqItems, goods, goodsInventory, idempotencyRecords, karaokeExclusiveScopes, karaokeSalesConfigurations, karaokeSlots, roleAssignments, sponsorLogos) with no helper leaking through the barrel",
         "The app schema object and both tables use the schema name app",
-        "@off-r39x/db root exports exactly the 30 runtime names (including createWebhookReceiptRepository from PR-L1-4a (the Receipt resolve and the takeover of API-WHK-001), createCheckoutAttemptRepository from PR-L1-3b, createOrderCancellationRepository from PR-L1-2e-3 (the cancel context read, the replay record read and the release of API-ORD-002), createOwnerOrderReadRepository from PR-L1-2e-1a (the owner Order detail read of API-ORD-003), BusinessProfileNotFoundError from PR #126 (the typed missing Profile of the Entry purchase transaction), createOrderReleaseRepository from PR-L1-2e-2, createEntryPurchaseRepository from PR-L1-2c, createPurchaseEligibilityRepository from PR-L1-2b-1, enqueueNotificationRequest and openConsistencyReviewCase from PR-L1-1c, createPublicContentRepository from PR-L2-3, createCurrentProfileRepository from PR-L2-1a, classifyDatabaseError, DatabaseUnavailableError and isDatabaseUnavailableCode from PR-S0-3a, and isDatabaseTemporaryFailure and typeDirectQueryFailure from the PR #66 round 6 follow-up) and does not export the schema",
+        "@off-r39x/db root exports exactly the 31 runtime names (including validateDatabaseOptions from PR-B3 (the URL and role checks of createDatabase on their own), createWebhookReceiptRepository from PR-L1-4a (the Receipt resolve and the takeover of API-WHK-001), createCheckoutAttemptRepository from PR-L1-3b, createOrderCancellationRepository from PR-L1-2e-3 (the cancel context read, the replay record read and the release of API-ORD-002), createOwnerOrderReadRepository from PR-L1-2e-1a (the owner Order detail read of API-ORD-003), BusinessProfileNotFoundError from PR #126 (the typed missing Profile of the Entry purchase transaction), createOrderReleaseRepository from PR-L1-2e-2, createEntryPurchaseRepository from PR-L1-2c, createPurchaseEligibilityRepository from PR-L1-2b-1, enqueueNotificationRequest and openConsistencyReviewCase from PR-L1-1c, createPublicContentRepository from PR-L2-3, createCurrentProfileRepository from PR-L2-1a, classifyDatabaseError, DatabaseUnavailableError and isDatabaseUnavailableCode from PR-S0-3a, and isDatabaseTemporaryFailure and typeDirectQueryFailure from the PR #66 round 6 follow-up) and does not export the schema",
         "PR-L1-2e-3: the root runtime surface has createOrderCancellationRepository (28 names), a new Operation's read and release (SPEC-110 section 30), not an implementation detail",
-        "PR-L1-3c: @off-r39x/db also exports createCheckoutContinuationRepository (the NOOP record of API-CHK-001), 31 runtime names in all"
+        "PR-L1-3c: @off-r39x/db also exports createCheckoutContinuationRepository (the NOOP record of API-CHK-001), 32 runtime names in all"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -44797,7 +44797,9 @@
         "OBS-SEC-010",
         "SEC-ERR-005",
         "OBS-LOG-002",
+        "OBS-REC-011",
         "SPEC-160-22.2",
+        "SPEC-160-22.5",
         "SPEC-160-9.1",
         "SPEC-160-59-73"
       ],
@@ -44815,7 +44817,7 @@
       "expected_domain_postconditions": [
         "STARTUP_SECURITY_CONFIGURATION_RECORD is ERROR / FAILED / SECURITY_FAILURE with control_category security_configuration and operation_id STARTUP.SECURITY_CONFIGURATION, no error_code and no execution id, and the logger accepts it",
         "A configuration that parseServerConfig refuses, a database URL with an option besides sslmode=verify-full and an auth proxy URL the proxy refuses are a SecurityConfigurationError with the message Invalid server configuration, no cause, no own property and no input value, for the API and both Workers; no server or Worker host is started",
-        "A defect that is not a configuration failure (createApp throws) is thrown as it is and is not a SecurityConfigurationError",
+        "A defect that is not a configuration failure (createApp throws) becomes a StartupFailure with the validated environment and STARTUP_HTTP_APP, no message and no cause, and is not a SecurityConfigurationError",
         "asSecurityConfiguration returns the value and wraps every throw (an Error, a string, an object, null) without its message or value"
       ],
       "expected_db_postconditions": [],
@@ -45653,7 +45655,7 @@
         "Rejected with Invalid log record and nothing reaches the sink: an error_code outside the table (UNEXPECTED_INTERNAL_ERROR, JOB_FAILURE, a READINESS_* or response code), WARN or INFO, REJECTED or SUCCESS, an operation_id on TICK_FAILED / HEALTH_SERVER_FAILED / SHUTDOWN_FAILED, JOB_FAILED with an HTTP Operation ID, an internal key, an unregistered key or without its key or execution id, and a field outside the allowlist",
         "No record holds a message, stack or job input",
         "Each of the six records carries an explicit actor_ref null and no actor_type; written through a Worker logger, its actor_type and service are the section 19.2 pair of that Worker",
-        "worker.host.failed without actor_ref or with a worker role as actor_ref is rejected with Invalid log record and nothing reaches the sink; reliability.timeout.occurred and health.readiness.failed without actor_ref are still accepted"
+        "worker.host.failed without actor_ref or with a worker role as actor_ref is rejected with Invalid log record and nothing reaches the sink; health.readiness.failed without actor_ref is rejected and with actor_ref null accepted (SPEC-160 v2.12.0, PR-B3); reliability.timeout.occurred without actor_ref is still accepted"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -46779,6 +46781,473 @@
       "expected_observability": [],
       "sensitivity_class": "synthetic",
       "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-REC-011-001",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "OBS-REC-011",
+        "OBS-LOG-002",
+        "TST-OBS-001",
+        "SPEC-160-22.5",
+        "SPEC-160-19.2",
+        "SPEC-160-59-76",
+        "OBS-COR-012"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "createLogger and emitStartupFailure with a collecting sink; no I/O; one case uses the development environment; synthetic references only",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "emitStartupFailure writes exactly one process.startup.failed line for API, EMAIL_WORKER and RECONCILIATION_WORKER: ERROR / FAILED, is_retry false, null failure_class, operation_id, operation_execution_id and request_id null, the STARTUP_* error_code, the validated environment, the section 19.2 actor_type and actor_ref null, no control_category, no message, stack or cause",
+        "STARTUP_ERROR_CODES is the ten STARTUP_* values in order (STARTUP_DATABASE_CLIENT first), STARTUP_FAILURE_CODES of @off-r39x/observability is the same list, and each, and UNEXPECTED_INTERNAL_ERROR, is accepted",
+        "Rejected with Invalid log record and nothing reaches the sink: a malformed error_code, an unregistered STARTUP_* code (STARTUP_OTHER), an omitted operation_id, operation_execution_id or request_id (not an explicit null), WARN or INFO, REJECTED or SUCCESS, a failure_class other than null, a retry, an operation_id, an operation_execution_id, a request_id, a control_category, and an actor_ref that is absent or a string",
+        "A throwing or rejecting sink and an invalid step environment never throw; the line holds no environment variable value",
+        "guardStreamErrors adds exactly one error listener to a fresh stream however often it is called, and an error event on a guarded stream no longer throws; called without a stream it guards process.stdout, whose error listener count rises by 0 or 1 (0 when the module already guarded it) and never again"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "process.startup.failed"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-SEC-014-001",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "OBS-SEC-014",
+        "OBS-SEC-011",
+        "OBS-LOG-002",
+        "SPEC-160-22.2",
+        "SPEC-160-19.2",
+        "SPEC-160-9.1",
+        "SPEC-160-59-76",
+        "OBS-COR-012"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "startupSecurityConfigurationLine and emitStartupFailure without a step, with a collecting sink; no I/O; synthetic environment values only",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "startupSecurityConfigurationLine is one JSON line for each process with the section 15 required fields, the section 19.2 actor_type, actor_ref null, security.fail_closed.triggered ERROR / FAILED / SECURITY_FAILURE, security_configuration and STARTUP.SECURITY_CONFIGURATION, and no error_code, operation_execution_id or request_id",
+        "environment is the value only when APP_ENV and EXPECTED_OBSERVABILITY_ENV are both exactly one of the four values and equal; a missing, mismatched, upper-case, padded or unknown value gives null",
+        "No environment variable value reaches the line",
+        "emitStartupFailure without a step gives the sink this one line and swallows a throwing or rejecting sink"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "security.fail_closed.triggered"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-COR-012-002",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "OBS-COR-012",
+        "OBS-SEC-013",
+        "OBS-LOG-002",
+        "TST-OBS-001",
+        "SPEC-160-19.2",
+        "SPEC-160-22.3",
+        "SPEC-160-59-76"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "The database package stubbed (no database), the real createApp, serve a double (no socket), the in-memory rate limit store with FP.RATELIMIT.STORE_UNAVAILABLE, the real logger schema with a collecting sink",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "FP.RATELIMIT.STORE_UNAVAILABLE"
+      ],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "Both readinessFailureRecord results and the Worker READINESS_EXCEPTION record have an explicit actor_ref null and no actor_type",
+        "The three API readiness events (rate limit store, Neon Auth configuration, an exception of the database check) are written with service API, actor_type GUEST and actor_ref null",
+        "health.readiness.failed and the READINESS.SECURITY_CONFIGURATION security.fail_closed.triggered record without actor_ref, or with a string actor_ref, are rejected with Invalid log record and nothing reaches the sink; db.availability.failed and reliability.timeout.occurred without actor_ref are still accepted"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "security.fail_closed.triggered",
+        "health.readiness.failed"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-COR-012-003",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "OBS-COR-012",
+        "OBS-SEC-013",
+        "OBS-LOG-002",
+        "SPEC-160-19.2",
+        "SPEC-160-22.3",
+        "SPEC-160-59-76"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "checkReadiness with a fake pg pool whose connect rejects or whose query throws (no SQL runs, so no real PostgreSQL is needed), observeDatabase with the real logger schema and a collecting sink",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "A refused connection writes one db.availability.failed with actor_ref null and the logger's actor_type",
+        "A throwing readiness query and an unconfirmed Directory mapping write health.readiness.failed and the READINESS security record, each with actor_ref null and the logger's actor_type; no exception message reaches the output"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "db.availability.failed",
+        "health.readiness.failed",
+        "security.fail_closed.triggered"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-REC-011-002",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "OBS-REC-011",
+        "OBS-SEC-011",
+        "OBS-LOG-002",
+        "SPEC-160-22.5",
+        "SPEC-160-22.2",
+        "SPEC-160-59-76"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "The database package stubbed (no database), the Redis store adapter, rate limiter, token verifier, createApp, readiness probe, provider adapters, createWorker and the two Worker hosts delegating to the real implementation except for one throw per case (message Synthetic ... invalid-sensitive-value); serve and the Worker hosts are doubles (no socket); the validated environment is development",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "startupStep returns the value and STARTUP_ERROR_CODES has ten codes; an Error, TypeError, string, object or null thrown becomes a StartupFailure whose own properties are only environment and errorCode, with an empty message, no cause and nothing of the original in message, stack or JSON; a SecurityConfigurationError and a StartupFailure are rethrown as the same instance",
+        "The API bootstrap throws a StartupFailure with the validated environment and STARTUP_TOKEN_VERIFIER, STARTUP_RATE_LIMIT_STORE_ADAPTER, STARTUP_RATE_LIMITER, STARTUP_HTTP_APP, STARTUP_READINESS_PROBE or STARTUP_HTTP_LISTEN (a synchronous serve throw) for the matching step, and UNEXPECTED_INTERNAL_ERROR for another defect after the validation (createPrincipalRepository, a service mismatch); serve is not called before its step",
+        "Both Workers throw STARTUP_PROVIDER_ADAPTER, STARTUP_WORKER_JOBS or STARTUP_WORKER_HOST for the matching step and do not start the host earlier; the Reconciliation Worker service mismatch is UNEXPECTED_INTERNAL_ERROR",
+        "A createDatabase throw after the URL and role checks (building the pool and the client) is a StartupFailure STARTUP_DATABASE_CLIENT for the API and both Workers, never a SecurityConfigurationError; serve and the Worker hosts are not called",
+        "A configuration failure (an invalid APP_ENV, a database URL with an option, an auth base URL with a trailing slash) stays a SecurityConfigurationError and not a StartupFailure for the API and both Workers",
+        "No process.startup.failed and no STARTUP.SECURITY_CONFIGURATION record reaches the logger from the bootstrap functions"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-REC-011-003",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "OBS-REC-011",
+        "OBS-LOG-002",
+        "SPEC-160-22.5",
+        "SPEC-160-59-76"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "serve is a double returning an EventEmitter server that is not listening (or listening), the database package stubbed, the in-memory rate limit store; the validated environment is development",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "An error event before listening rejects runtime.listening with a StartupFailure STARTUP_HTTP_LISTEN (empty message, no cause, nothing of the original) and emitting it does not throw",
+        "A listening event resolves runtime.listening and the bootstrap error listener is removed; a server that already listens resolves it and gets no listener",
+        "A rejected runtime.listening that nobody awaits is not an unhandled rejection"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-REC-011-004",
+      "level": "Integration",
+      "suite": "integration",
+      "upstream_rule_ids": [
+        "OBS-REC-011",
+        "OBS-SEC-011",
+        "OBS-LOG-002",
+        "SPEC-160-22.5",
+        "SPEC-160-59-76",
+        "OBS-COR-012",
+        "SPEC-160-19.2"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Each entry is bundled with esbuild (the options of scripts/build-backend.mts, synthetic define values) into a temporary directory and started as a child process with the operating system's variables (PATH, SystemRoot, TEMP and the like) and a synthetic configuration only (reserved domains only); no database and no Redis is contacted; the test occupies a TCP port and the API is told to listen on it (development environment), and RATE_LIMIT_REDIS_URL points at a stand-in the test owns (a local TCP server that drops every connection; the readiness probe starts before the listen). The child process is started with --disable-warning=DEP0169 (the url.parse deprecation notice of a dependency, ioredis parseURL; it does not suppress any stack or EADDRINUSE assertion); no other variable of the runner's environment reaches it (not TEST_*, VITEST* or NODE_OPTIONS, not a configuration variable such as MIGRATION_DATABASE_URL, and not CLAUDECODE or CLAUDE_CODE_CHILD_SESSION, which make the Stripe SDK write a hint to stderr)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "The API process exits with code 1 (no signal) and writes exactly one process.startup.failed line to stdout: STARTUP_HTTP_LISTEN, service API, environment development, actor_type GUEST, actor_ref null, ERROR / FAILED, null failure_class, operation_id, operation_execution_id and request_id null, no control_category",
+        "No security.fail_closed.triggered STARTUP.SECURITY_CONFIGURATION record; stderr is empty; neither stream holds EADDRINUSE, an exception text, a stack line or a configuration value",
+        "(b) With MIGRATION_DATABASE_URL set in the runner's environment (a synthetic migration URL), the case still ends in exactly one process.startup.failed STARTUP_HTTP_LISTEN and no security.fail_closed.triggered record, and the migration host appears nowhere: the runner's configuration does not reach the child (review of #162)"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "process.startup.failed"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-REC-011-005",
+      "level": "Integration",
+      "suite": "integration",
+      "upstream_rule_ids": [
+        "OBS-REC-011",
+        "OBS-SEC-014",
+        "OBS-LOG-002",
+        "SPEC-160-22.5",
+        "SPEC-160-22.2",
+        "SPEC-160-59-76"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Each entry is bundled with esbuild (the options of scripts/build-backend.mts, synthetic define values) into a temporary directory and started as a child process with the operating system's variables (PATH, SystemRoot, TEMP and the like) and a synthetic configuration only (reserved domains only); no database and no Redis is contacted; for the API listen failure the test occupies a TCP port and the API is told to listen on it (development environment), and RATE_LIMIT_REDIS_URL points at a stand-in the test owns (a local TCP server that drops every connection; the readiness probe starts before the listen). The child process is started with --disable-warning=DEP0169 (the url.parse deprecation notice of a dependency, ioredis parseURL; it does not suppress any stack or EADDRINUSE assertion); no other variable of the runner's environment reaches it (not TEST_*, VITEST* or NODE_OPTIONS, not a configuration variable such as MIGRATION_DATABASE_URL, and not CLAUDECODE or CLAUDE_CODE_CHILD_SESSION, which make the Stripe SDK write a hint to stderr). The read end of the child's stdout is destroyed at once, so the child's writes fail with EPIPE.",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "The API listen failure written to a closed stdout exits with code 1 (no signal) and an empty stderr (a regression guard: it already passed before the guard, because the flush callback ended the process before the error event)",
+        "The OBS-SEC-014 line of each of API, EMAIL_WORKER and RECONCILIATION_WORKER (an invalid APP_ENV) written to a closed stdout exits with code 1 (no signal) and an empty stderr: the EPIPE error event never reaches Node's default handler"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-REC-011-006",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "OBS-REC-011",
+        "SPEC-160-22.5",
+        "SPEC-160-59-76"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "apps/api/src/bootstrap/server.ts imported anew per case with bootstrap replaced by a synchronous throw (a StartupFailure STARTUP_HTTP_LISTEN or a SecurityConfigurationError), emitStartupFailure replaced by a spy, process.exit by a spy that does not exit and process.stdout.write by a spy that calls its callback at once; the entry loads the bootstrap module by a dynamic import, so each case waits until process.exit is called",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "The entry records the failure once and calls process.exit(1) exactly once from the callback of the stdout flush (process.stdout.write(\"\", callback); the write spy completes at once, so the exit does not come from the 2000ms deadline), instead of only setting process.exitCode while the store client or the readiness probe may keep the process alive"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-SEC-014-002",
+      "level": "Integration",
+      "suite": "integration",
+      "upstream_rule_ids": [
+        "OBS-SEC-014",
+        "OBS-SEC-011",
+        "OBS-LOG-002",
+        "SPEC-160-22.2",
+        "SPEC-160-19.2",
+        "SPEC-160-59-76",
+        "OBS-COR-012"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Each entry is bundled with esbuild (the options of scripts/build-backend.mts, synthetic define values) into a temporary directory and started as a child process with the operating system's variables (PATH, SystemRoot, TEMP and the like) and a synthetic configuration only (reserved domains only); no database and no Redis is contacted; for each of the API, the Email Worker and the Reconciliation Worker: an invalid APP_ENV, and a valid development environment with a database URL that has an extra option The child process is started with --disable-warning=DEP0169 (the url.parse deprecation notice of a dependency, ioredis parseURL; it does not suppress any stack or EADDRINUSE assertion); no other variable of the runner's environment reaches it (not TEST_*, VITEST* or NODE_OPTIONS, not a configuration variable such as MIGRATION_DATABASE_URL, and not CLAUDECODE or CLAUDE_CODE_CHILD_SESSION, which make the Stripe SDK write a hint to stderr)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "Each process exits with code 1 and writes exactly one security.fail_closed.triggered line to stdout: STARTUP.SECURITY_CONFIGURATION, security_configuration, SECURITY_FAILURE, ERROR / FAILED, the section 19.2 actor_type and actor_ref null, no error_code, operation_execution_id, message, stack or cause",
+        "environment is null for an invalid APP_ENV and development for the valid environment; no process.startup.failed record; stderr is empty; no environment value (the invalid value, the database host, the option) appears"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "security.fail_closed.triggered"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-SEC-014-003",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "OBS-SEC-014",
+        "OBS-REC-011",
+        "OBS-SEC-011",
+        "SPEC-160-22.2",
+        "SPEC-160-22.5",
+        "SPEC-160-59-76"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "apps/api/src/bootstrap/server.ts imported anew with the bootstrap module replaced by a mock factory that throws (standing in for the route registry and /auth/* allowlist checks that api/routes.ts runs while it initializes); emitStartupFailure replaced by a spy, process.exit by a spy that does not exit and process.stdout.write by a spy that calls its callback at once; bootstrap itself, if it were reached, would throw a StartupFailure; since the third review of #162 the record comes from the dependency-free @off-r39x/observability/startup module and is read from the stdout spy",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "The entry records the failure exactly once as the startup Security Configuration failure (one OBS-SEC-014 line with service API on stdout, emitStartupFailure not called: no step, before the environment is validated, whatever the exception, and nothing of the exception in the line) instead of leaving Node's stack on stderr, and calls process.exit(1) exactly once from the callback of the stdout flush"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "security.fail_closed.triggered"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-REC-011-007",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "OBS-REC-011",
+        "OBS-SEC-014",
+        "SPEC-160-22.5",
+        "SPEC-160-52"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "@off-r39x/observability imported anew per case (its once-per-stream memory starts empty); process.stdout.write replaced by a spy; the error listeners a case adds to process.stdout are removed after it",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "A logger built with the default sink writes its line to stdout and adds no error listener to stdout: a process that keeps serving does not silently drop an unavailable log sink (SPEC-160 section 52 requires counting it)",
+        "emitStartupFailure with the default sink, with a step (process.startup.failed) and without one (the OBS-SEC-014 line), writes one line per call and adds exactly one error listener to stdout over two calls: the process exits after the record, so a closed stdout does not reach Node's default handler"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "process.startup.failed",
+        "security.fail_closed.triggered"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-SEC-014-004",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "OBS-SEC-014",
+        "OBS-REC-011",
+        "OBS-COR-012",
+        "SEC-ERR-005",
+        "SPEC-160-22.2",
+        "SPEC-160-22.5",
+        "SPEC-160-59-76"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Each process entry (apps/api/src/bootstrap/server.ts, apps/email-worker/src/entry.ts, apps/reconciliation-worker/src/entry.ts) imported anew with @off-r39x/security/operations (the Operation ID table that @off-r39x/observability imports) replaced by a module whose initialization throws an Error carrying invalid-sensitive-value; APP_ENV and EXPECTED_OBSERVABILITY_ENV stubbed to development; process.exit replaced by a spy that does not exit and process.stdout.write by a spy that records the chunks and calls its callback at once; the entry, build and startup module sources read as text",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "Each entry writes exactly one stdout line: the OBS-SEC-014 record with exactly its 13 keys, the entry's service and section 19.2 actor_type, actor_ref null and environment development, and nothing of the exception; the API then calls process.exit(1) exactly once from the flush callback, a Worker sets process.exitCode 1 and calls no process.exit (review of #162, third round)",
+        "Each entry statically imports only @off-r39x/observability/startup, scripts/build-backend.mts and the integration harness bundle the deployed entry from that file, and packages/observability/src/startup.ts imports nothing and is exported as ./startup (browser null)"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "security.fail_closed.triggered"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-REC-011-008",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "OBS-REC-011",
+        "OBS-SEC-014",
+        "OBS-LOG-002",
+        "SPEC-160-22.2",
+        "SPEC-160-22.5"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "parseJsonLines of tests/harness/process/json-lines.ts, which the integration cases of the process entries (TC-OBS-REC-011-004, TC-OBS-REC-011-005, TC-OBS-SEC-014-002) use on the child's stdout and whose throw they return as the case's failure; synthetic stdout text only",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "Empty stdout gives no record and empty lines are ignored; every other line gives one object, in order",
+        "A plain text line next to a valid record, a line that starts with { but is broken JSON, a JSON array and JSON null each throw an error naming the stdout line instead of being skipped or escaping from the child's close listener (review of #162, third round)"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
     },
     {
       "test_case_id": "TC-REL-TMO-003-301",
