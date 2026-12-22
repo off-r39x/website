@@ -1682,8 +1682,8 @@ Procedure:
 4. restore targetをProduction-class quarantineとして作成
 5. Secretはcloneせず新規発行 / 再配置
 6. schema / Audit / invariants verify
-7. Stripe / ZeptoMail current authorityを**read-only**再照合
-8. unknown Payment / Refund / Emailを`SPEC-150` reconciliationへ送る
+7. Stripe current authorityを**read-only**再照合（ZeptoMailは照会しない。`SPEC-120` §28.3）
+8. unknown Payment / Refundを`SPEC-150` reconciliationへ送る。Emailは、Email Workerを止めたまま、`CLOSED` 以外のJobを `BLOCKED` + `EMAIL_PROVIDER_RESULT_UNRESOLVED` Consistency Reviewにする（`SPEC-120` §25.2）。完了するまでEmail Workerを起動しない
 9. DNS / API / Web cutover
 10. post-restore reconciliation完了までhigh-risk mutationを必要に応じfail closed
 11. old productionをread-only/frozen保持してincident close後に処理
@@ -1950,7 +1950,7 @@ SPEC-180は次をすべて満たしたとき受入可能とする。
 32. Production PITR configurationとoff-site encrypted backupが存在する。
 33. backup workerがbackup decrypt private keyを持たない。
 34. restore rehearsalがProduction Dataをdevelopment/testへコピーしない。
-35. restore後にStripe / ZeptoMail Authorityとのreconciliationが可能である。
+35. restore後にStripe Authorityとのreconciliationが可能であり、Emailは復元したDBから自動で再送されない（`SPEC-120` §25.2）。
 36. rollbackでProvider side effectを消したことにしない。
 37. Cloudflare Pages / Railway application rollbackがschema backward compatibilityを検証する。
 38. Production releaseはsame commit / artifact manifest / migration hashへ追跡できる。
@@ -2124,6 +2124,7 @@ SPEC-180は次をすべて満たしたとき受入可能とする。
 - **内容:** Email ProviderをResendからZoho ZeptoMailに変えた（プロジェクト所有者の決定、2026-11-17）。設定を `ZEPTOMAIL_SEND_MAIL_TOKEN`、`ZEPTOMAIL_API_BASE_URL`、`ZEPTOMAIL_WEBHOOK_AUTH_KEY`、`ZEPTOMAIL_WEBHOOK_AUTH_KEY_PREVIOUS`、`EXPECTED_ZEPTOMAIL_MAILAGENT_KEY` にし、Webhookのpathを `/api/v1/webhooks/zeptomail` にした（利用者の決定、2026-12-09）。Send Mail tokenはEmail Workerだけに置き、Reconciliation WorkerとAPIには渡さない（Unknown Resultでは再送しないため。`SPEC-120` `EML-IDM-002`）。EnvironmentとBusiness Notification・Neon Auth SMTPの用途ごとにAgentを分ける。Authentication Keyの入れ替えは受信側でcurrent / previousを最大24時間併用する（M-6 ②）。版はMINORとした（`SPEC-000` §7.2。利用者の決定、2026-12-09）。
 - **本書側反映:** §2、§3、§3.1、§5〜§9（§8.1の表を含む）、§13、§18.1、§26（Secret配置表）、§29、§31、§35、§39、§40、§49.2、§56.1、§58、§64.2、§66.2、§67、§75、§77、§79、§80 項目1・18・35・62、§82。
 - **追記（dev への取り込み、2026-12-22）:** `UCR-180-009` が範囲外として残したEmail Webhookの秘密の重なりの変数は、本UCRの `ZEPTOMAIL_WEBHOOK_AUTH_KEY_PREVIOUS`（§29、§31）で定めた。§80 の本UCRの項目は、`UCR-180-009` が61を使ったため62とした。
+- **追記（PR #165 のレビュー、利用者の決定、2026-12-22）:** §67 の手順7・8と §80 項目35を、ZeptoMailを照会せず、Email Workerを止めたまま `CLOSED` 以外のJobを `BLOCKED` + Reviewにする手順に改めた（`SPEC-120` §25.2）。
 - **追記（G-d10。利用者の決定、2026-12-21）:** ZeptoMailのProvider Result Lookup（Email Logs API）は使わないため、そのcredentialを定義せず、§3.1・§26・§31・§56.1からLookupとそのcredentialの記述を除いた。`API-ADM-REC-006` は受信済みの署名検証済みWebhook receiptだけで判定し、provider credentialを要求しない（`SPEC-120` §28.3、`OPEN-MAIL-6`）。
 - **追記（G-d9。利用者の決定、2026-12-21）:** §29に、ZeptoMailのoldの鍵はAgentの鍵を変えてから24時間が経つまで削除しないことを加えた（再配信が最初の署名のまま届くため。`SPEC-140` `SEC-EML-013`）。
 - **残作業:** Agentの構成（`SPEC-120` `OPEN-MAIL-8`。2026-12-09時点で未作成）、Neon Auth SMTPの `staging` での確認（`OPEN-MAIL-9`。`development` は確認済み）、送信ドメインを `production` と `staging` で兼ねるか（`OPEN-MAIL-10`）は、spikeと運営の作業で確定する。実装（`packages/config` の設定名ほか）はL3-1aで行う。
