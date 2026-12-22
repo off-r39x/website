@@ -453,8 +453,8 @@ provider accepted then response loss
 unmapped error response -> UNKNOWN_RESULT
 webhook Delivered / Soft bounce / Hard bounce / Feedback loop
 webhook_request_id duplicate
-multiple events in one request (event_index)
-event_name / event_message count mismatch -> IGNORED (UNPAIRED)
+multiple events in one request -> IGNORED (UNPAIRED), receipts per event_index
+webhook arrives while Job CLAIMED (before Send Mail response is persisted)
 mailagent_key mismatch
 unmatched webhook (client_reference)
 invalid signature
@@ -1129,8 +1129,8 @@ Test:
 - `ts` のtolerance（過去24時間・未来300秒）
 - 最初の配信に `503` を返した後、同じ `ts` のまま +70分に届いた再配信を受け付けて処理し、その後の同じ再配信をdedupeする
 - verified `webhook_request_id` と `event_index` の組のUNIQUE dedupe。同じ `webhook_request_id` のrequestは全体をduplicateにする
-- 1 requestに2つのevent（別々のAttempt）が載ると、eventごとにreceiptを保存し、それぞれのAttemptへ適用する。一方が一致しなくても他方を処理する
-- `event_name` と `event_message` の要素数が違うrequestは、どの要素も適用せず、receiptを `IGNORED`（`event_type='UNPAIRED'`）で保存する
+- 1 requestに2つ以上のeventが載ると、eventごとにreceiptを保存するが、どの要素もNotification / Attemptへ適用せず、receiptを `IGNORED`（`event_type='UNPAIRED'`）にする
+- 競合: Jobが `CLAIMED` の間に一致するWebhookが届くと、receiptは `email_delivery_attempt_id` 付きの `UNMATCHED` で保存され、状態は変わらない。その後Send Mail応答が失われてJobが `UNKNOWN_RESULT` になると、次の `REL-EML-009` のprobeがそのreceiptを適用して `ACCEPTED` / `SENT` / `CLOSED` へ進め、receiptを `PROCESSED` にする。応答が成功して `SENT` になった場合は、`REL-WHK-009` の再照合が §28.4 を適用して `PROCESSED` にする
 - `ts` だけを書き換えたreplayがdedupeで重複処理されない
 - `mailagent_key` mismatch -> `IGNORED`、状態変更なし
 - `client_reference` によるAttempt correlation、複数一致はReview
@@ -2165,7 +2165,7 @@ SPEC-170に準拠したTest implementationは、少なくとも次をすべて�
 - `UCR-180-001`: `INCORPORATED`（`SPEC-180 §45.3` `INF-SEED-001〜006`、`SPEC-100 §13.5` `DB-SEED-001〜007`、`SPEC-160 §37` `OBS-AUD-014`、本書 §22.1 `TST-SEED-001〜006`のTest）
 - `UCR-180-003`: `INCORPORATED`（`SPEC-180 §40` `INF-HLT-006`、本書 §22 項目9のTest、§16 `TST-DB-002` のreadiness用の接続に限る例外）
 - `UCR-180-007`: `INCORPORATED`（`SPEC-180 §45.3` `INF-SEED-002〜006`、`SPEC-100 §13.5` `DB-SEED-001〜005`、`SPEC-090` `KRK-GEN-001`、`SPEC-160 §37` `OBS-AUD-014`、本書 §22.1 `TST-SEED-001〜006`のTest）
-- `UCR-120-001`: `INCORPORATED`（`SPEC-120 v3.0.0`、本書 v2.19.0。Email ProviderをZoho ZeptoMailに変えた。§2、§3、§5、§7、§8、§13、§17.2のsimulator、§18〜§21（§19のWebhook fixture、Fault Pointの名前 `FP.EMAIL.DURING_PROVIDER_CALL`）、§23、§40、Part XIIの§43・§44、§47、§47.1、§49〜§51、§56、§59、§63〜§65、§73、§77、§78を書き換えた。Unknown Resultでは再送せず照合だけで確定すること、22時間の照合期限、`webhook_request_id` のdedupe、`mailagent_key` の照合をTestする。`SPEC-120` §56 の `OPEN-MAIL-1〜10` の挙動は、確定した事実だけをfixtureとsimulatorへ写す。版はMINORとした（利用者の決定、2026-12-09）。G-d9。利用者の決定、2026-12-21で、§19・§44・§47のZeptoMailの `ts` の許容を過去24時間・未来300秒にし、再配信のfixtureとTestを加えた。PR #165 のレビュー（利用者の決定、2026-12-22）で、§19・§23・§44に、eventごとのreceipt（`event_index`）と `provider_correlation_key` による再照合のTestを加えた。同じレビューで、`BLOCKED` の後に一致したeventを適用しないTestと、Business DBの復元後に自動で再送しないTestを加えた。PR #166 のレビューによるspikeの記録の訂正（利用者の決定、2026-12-22）で、§19 の再配信fixtureを「その後は届けない」から、それより後の再配信を前提にしない書き方に改めた）
+- `UCR-120-001`: `INCORPORATED`（`SPEC-120 v3.0.0`、本書 v2.19.0。Email ProviderをZoho ZeptoMailに変えた。§2、§3、§5、§7、§8、§13、§17.2のsimulator、§18〜§21（§19のWebhook fixture、Fault Pointの名前 `FP.EMAIL.DURING_PROVIDER_CALL`）、§23、§40、Part XIIの§43・§44、§47、§47.1、§49〜§51、§56、§59、§63〜§65、§73、§77、§78を書き換えた。Unknown Resultでは再送せず照合だけで確定すること、22時間の照合期限、`webhook_request_id` のdedupe、`mailagent_key` の照合をTestする。`SPEC-120` §56 の `OPEN-MAIL-1〜10` の挙動は、確定した事実だけをfixtureとsimulatorへ写す。版はMINORとした（利用者の決定、2026-12-09）。G-d9。利用者の決定、2026-12-21で、§19・§44・§47のZeptoMailの `ts` の許容を過去24時間・未来300秒にし、再配信のfixtureとTestを加えた。PR #165 のレビュー（利用者の決定、2026-12-22）で、§19・§23・§44に、eventごとのreceipt（`event_index`）と `provider_correlation_key` による再照合のTestを加えた。同じレビューで、`BLOCKED` の後に一致したeventを適用しないTestと、Business DBの復元後に自動で再送しないTestと、provider callの途中に届いたWebhookの競合のTestを加え、複数eventのrequestを適用しないTestに改めた。PR #166 のレビューによるspikeの記録の訂正（利用者の決定、2026-12-22）で、§19 の再配信fixtureを「その後は届けない」から、それより後の再配信を前提にしない書き方に改めた）
 
 Canonical化済みoperationは §27.1／§27.2 のoperation-family Test対象とし、上記既知UCRのうち `UCR-130-005` のみ未反映として期待値を先取りしない。反映済みoperationへTest Caseを追加し、存在しないoperationを発明しない。新たなUCRはOwner本文への反映状況を個別確認し、自動的にINCORPORATEDと推定しない。
 
