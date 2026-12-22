@@ -150,7 +150,7 @@ describe("TC-API-ADM-ROL-001-001 success: the SPEC-110 §48 page of Role Assignm
     }
   });
 
-  it("TC-API-ADM-ROL-001-001 (e) each filter reaches the store as the normalized value and the page holds only the matching rows: role, state, the target Profile (an upper-case reference is lower-cased) and the two instants", async () => {
+  it("TC-API-ADM-ROL-001-001 (e) each filter reaches the store as the normalized value and the page holds only the matching rows: role, state, the target Profile (an upper-case reference is lower-cased) and the two instants as UTC strings of six fractional digits (plan v1.2 F-1)", async () => {
     const rows = [
       assignmentRow(1, { role: "ADMINISTRATOR", targetProfileRef: ref(0x8a1) }),
       assignmentRow(2, { role: "STAFF", state: "ACTIVE", targetProfileRef: ref(0x8ab) }),
@@ -173,13 +173,17 @@ describe("TC-API-ADM-ROL-001-001 success: the SPEC-110 §48 page of Role Assignm
       [`?target_profile_ref=${ref(0x8ab).toUpperCase()}`, { targetProfileRef: ref(0x8ab) }, [3, 2]],
       [
         "?granted_from=2026-12-01T00:00:02.000Z",
-        { grantedFrom: "2026-12-01T00:00:02.000Z" },
+        { grantedFrom: "2026-12-01T00:00:02.000000Z" },
         [4, 3, 2],
       ],
-      ["?granted_to=2026-12-01T00:00:02.000Z", { grantedTo: "2026-12-01T00:00:02.000Z" }, [2, 1]],
+      [
+        "?granted_to=2026-12-01T00:00:02.000Z",
+        { grantedTo: "2026-12-01T00:00:02.000000Z" },
+        [2, 1],
+      ],
       [
         "?granted_from=2026-12-01T00:00:02.000Z&granted_to=2026-12-01T00:00:03.000Z",
-        { grantedFrom: "2026-12-01T00:00:02.000Z", grantedTo: "2026-12-01T00:00:03.000Z" },
+        { grantedFrom: "2026-12-01T00:00:02.000000Z", grantedTo: "2026-12-01T00:00:03.000000Z" },
         [3, 2],
       ],
       [
@@ -188,8 +192,8 @@ describe("TC-API-ADM-ROL-001-001 success: the SPEC-110 §48 page of Role Assignm
           role: "STAFF",
           state: "REVOKED",
           targetProfileRef: ref(0x8ab),
-          grantedFrom: "2026-12-01T00:00:00.000Z",
-          grantedTo: "2026-12-01T00:00:09.000Z",
+          grantedFrom: "2026-12-01T00:00:00.000000Z",
+          grantedTo: "2026-12-01T00:00:09.000000Z",
         },
         [3],
       ],
@@ -201,6 +205,110 @@ describe("TC-API-ADM-ROL-001-001 success: the SPEC-110 §48 page of Role Assignm
       expect(r.roles.listCalls, query).toHaveLength(1);
       expect(r.roles.listCalls[0]?.filter, query).toEqual(filter);
       expect(idsOf(await res.json()), query).toEqual(expected.map((n) => ref(0x700 + n)));
+    }
+  });
+
+  it("TC-API-ADM-ROL-001-001 (e2) the store gets the canonical instant (plan v1.2 F-1): granted_from rounded up and granted_to rounded down to the microsecond as `YYYY-MM-DDTHH:MM:SS.ffffffZ` in UTC, so one instant spelled with whole seconds or any number of fractional digits reaches the store as one string, a carry crosses second, day and year, and the page is what the instant itself selects", async () => {
+    // [as sent, granted_from as the store gets it, granted_to as the store gets it]
+    const spellings: [string, string, string][] = [
+      ["2026-12-01T00:00:00Z", "2026-12-01T00:00:00.000000Z", "2026-12-01T00:00:00.000000Z"],
+      ["2026-12-01T00:00:00.0Z", "2026-12-01T00:00:00.000000Z", "2026-12-01T00:00:00.000000Z"],
+      ["2026-12-01T00:00:00.000Z", "2026-12-01T00:00:00.000000Z", "2026-12-01T00:00:00.000000Z"],
+      ["2026-12-01T00:00:00.000000Z", "2026-12-01T00:00:00.000000Z", "2026-12-01T00:00:00.000000Z"],
+      [
+        "2026-12-01T00:00:00.0000000Z",
+        "2026-12-01T00:00:00.000000Z",
+        "2026-12-01T00:00:00.000000Z",
+      ],
+      ["2026-12-01T00:00:00.5Z", "2026-12-01T00:00:00.500000Z", "2026-12-01T00:00:00.500000Z"],
+      ["2026-12-01T00:00:00.123Z", "2026-12-01T00:00:00.123000Z", "2026-12-01T00:00:00.123000Z"],
+      ["2026-12-01T00:00:00.123456Z", "2026-12-01T00:00:00.123456Z", "2026-12-01T00:00:00.123456Z"],
+      // Nine digits whose last three are zero: no rounding.
+      [
+        "2026-12-01T00:00:00.123456000Z",
+        "2026-12-01T00:00:00.123456Z",
+        "2026-12-01T00:00:00.123456Z",
+      ],
+      // An excess below the microsecond: from goes up to the next microsecond, to drops to the one below.
+      [
+        "2026-12-01T00:00:00.0000001Z",
+        "2026-12-01T00:00:00.000001Z",
+        "2026-12-01T00:00:00.000000Z",
+      ],
+      [
+        "2026-12-01T00:00:00.0000009Z",
+        "2026-12-01T00:00:00.000001Z",
+        "2026-12-01T00:00:00.000000Z",
+      ],
+      [
+        "2026-12-01T00:00:00.1234561Z",
+        "2026-12-01T00:00:00.123457Z",
+        "2026-12-01T00:00:00.123456Z",
+      ],
+      [
+        "2026-12-01T00:00:00.123456999Z",
+        "2026-12-01T00:00:00.123457Z",
+        "2026-12-01T00:00:00.123456Z",
+      ],
+      // The carry of the round-up: .9999991 is the next second, then the next day, then the next year.
+      [
+        "2026-12-01T00:00:00.9999991Z",
+        "2026-12-01T00:00:01.000000Z",
+        "2026-12-01T00:00:00.999999Z",
+      ],
+      [
+        "2026-12-01T23:59:59.9999999Z",
+        "2026-12-02T00:00:00.000000Z",
+        "2026-12-01T23:59:59.999999Z",
+      ],
+      [
+        "2026-12-31T23:59:59.9999999Z",
+        "2027-01-01T00:00:00.000000Z",
+        "2026-12-31T23:59:59.999999Z",
+      ],
+    ];
+    for (const [sent, from, to] of spellings) {
+      const r = rigWithRows(threeAssignments());
+      expect((await r.listRoles(`?granted_from=${sent}`)).status, sent).toBe(200);
+      expect((await r.listRoles(`?granted_to=${sent}`)).status, sent).toBe(200);
+      expect((await r.listRoles(`?granted_from=${sent}&granted_to=${sent}`)).status, sent).toBe(
+        200,
+      );
+      expect(
+        r.roles.listCalls.map((call) => call.filter),
+        sent,
+      ).toEqual([{ grantedFrom: from }, { grantedTo: to }, { grantedFrom: from, grantedTo: to }]);
+    }
+    // The page is what the instant selects: row 2 is granted at 00:00:02.000. A range that ends 0.9 microsecond after it
+    // keeps it; a range that starts 0.1 microsecond after it drops it.
+    const r = rigWithRows(threeAssignments());
+    const upTo = await r.listRoles("?granted_to=2026-12-01T00:00:02.0000009Z");
+    expect(idsOf(await upTo.json())).toEqual([ref(0x702), ref(0x701)]);
+    const from = await r.listRoles("?granted_from=2026-12-01T00:00:02.0000001Z");
+    expect(idsOf(await from.json())).toEqual([ref(0x703)]);
+  });
+
+  it("TC-API-ADM-ROL-001-001 (e3) an instant that is not a UTC `Z` datetime is still 400 VALIDATION_FAILED and the store is not read: an offset (also `+00:00`) with whole seconds, milliseconds or more than six digits, no zone, a date alone, hours and minutes alone, an empty fraction, a space for the T and an hour or month out of range (plan v1.2 F-1 changes nothing about what is accepted)", async () => {
+    for (const sent of [
+      "2026-12-01T09:00:00+09:00",
+      "2026-12-01T09:00:00.000+09:00",
+      "2026-12-01T00:00:00.0000001+00:00",
+      "2026-12-01T00:00:00.000000-00:00",
+      "2026-12-01T00:00:00.000000",
+      "2026-12-01T00:00:00",
+      "2026-12-01",
+      "2026-12-01T00:00Z",
+      "2026-12-01T00:00:00.Z",
+      "2026-12-01 00:00:00Z",
+      "2026-12-01T24:00:00Z",
+      "2026-13-01T00:00:00Z",
+    ]) {
+      const encoded = sent.replaceAll("+", "%2B");
+      for (const name of ["granted_from", "granted_to"]) {
+        const r = rigWithRows(threeAssignments());
+        await badRequest(await r.listRoles(`?${name}=${encoded}`));
+        expect(r.roles.listCalls, `${name}=${sent}`).toEqual([]);
+      }
     }
   });
 
@@ -352,15 +460,111 @@ describe("TC-API-ADM-ROL-001-002 the cursor is signed and bound to the Operation
       grantedAt: POSITION.sortKey,
       roleAssignmentRef: POSITION.roleAssignmentRef,
     });
+    // The binding is the canonical instant: UTC with six fractional digits (plan v1.2 F-1).
     const dates = {
-      granted_from: "2026-12-01T00:00:00.000Z",
-      granted_to: "2026-12-01T00:00:09.000Z",
+      granted_from: "2026-12-01T00:00:00.000000Z",
+      granted_to: "2026-12-01T00:00:09.000000Z",
     };
     const dated = issueRoleCursor(POSITION, dates);
     const sameDates = await r.listRoles(
-      `?granted_from=${dates.granted_from}&granted_to=${dates.granted_to}&cursor=${dated}`,
+      `?granted_from=2026-12-01T00:00:00.000Z&granted_to=2026-12-01T00:00:09.000Z&cursor=${dated}`,
     );
     expect(sameDates.status).toBe(200);
+  });
+
+  it("TC-API-ADM-ROL-001-002 (b) a cursor is good for the same instant however it is spelled (whole seconds, 1 to 9 fractional digits, a sub-microsecond excess that rounds to the same canonical value) and the store gets the canonical instant and the decoded position; another instant is 400 and the store is not read (plan v1.2 F-1, API-QRY-005)", async () => {
+    const dates = {
+      granted_from: "2026-12-01T00:00:00.000000Z",
+      granted_to: "2026-12-01T00:00:09.000000Z",
+    };
+    const token = issueRoleCursor(POSITION, dates);
+    const fromSpellings = [
+      "2026-12-01T00:00:00Z",
+      "2026-12-01T00:00:00.0Z",
+      "2026-12-01T00:00:00.000Z",
+      "2026-12-01T00:00:00.000000Z",
+      "2026-12-01T00:00:00.000000000Z",
+      // Rounded up: one nanosecond is the next microsecond, not this one, so these are another instant (checked below).
+    ];
+    const toSpellings = [
+      "2026-12-01T00:00:09Z",
+      "2026-12-01T00:00:09.0Z",
+      "2026-12-01T00:00:09.000Z",
+      "2026-12-01T00:00:09.000000Z",
+      "2026-12-01T00:00:09.000000000Z",
+      // Rounded down: 0.9 microsecond past the second is the same microsecond.
+      "2026-12-01T00:00:09.0000009Z",
+      "2026-12-01T00:00:09.000000999Z",
+    ];
+    const r = rigWithRows(threeAssignments());
+    for (const from of fromSpellings)
+      for (const to of toSpellings) {
+        const res = await r.listRoles(`?granted_from=${from}&granted_to=${to}&cursor=${token}`);
+        expect(res.status, `${from} ${to}`).toBe(200);
+      }
+    expect(r.roles.listCalls).toHaveLength(fromSpellings.length * toSpellings.length);
+    for (const call of r.roles.listCalls) {
+      expect(call.filter).toEqual({
+        grantedFrom: "2026-12-01T00:00:00.000000Z",
+        grantedTo: "2026-12-01T00:00:09.000000Z",
+      });
+      expect(call.page.after).toEqual({
+        grantedAt: POSITION.sortKey,
+        roleAssignmentRef: POSITION.roleAssignmentRef,
+      });
+    }
+    // Each of these is another instant (or the same instant in the other direction of rounding): 400, nothing read.
+    const others = [
+      "granted_from=2026-12-01T00:00:00.000001Z&granted_to=2026-12-01T00:00:09.000000Z",
+      "granted_from=2026-12-01T00:00:00.0000001Z&granted_to=2026-12-01T00:00:09.000000Z",
+      "granted_from=2026-12-01T00:00:00.000000Z&granted_to=2026-12-01T00:00:09.000001Z",
+      "granted_from=2026-12-01T00:00:00.000000Z&granted_to=2026-12-01T00:00:08.999999Z",
+      "granted_from=2026-12-01T00:00:01Z&granted_to=2026-12-01T00:00:09Z",
+      "granted_from=2026-12-01T00:00:00Z&granted_to=2026-12-01T00:00:10Z",
+      "granted_from=2026-11-30T23:59:59.9999999Z&granted_to=2026-12-01T00:00:09Z",
+    ];
+    for (const query of others) {
+      const rejected = rigWithRows(threeAssignments());
+      const text = await badRequest(await rejected.listRoles(`?${query}&cursor=${token}`));
+      expect(text, query).not.toContain(token);
+      expect(rejected.roles.listCalls, query).toEqual([]);
+    }
+    // Rounding up carries into the second: 00:00:00.9999999 is 00:00:01, the same binding as a cursor issued for 00:00:01.
+    const carried = issueRoleCursor(POSITION, { granted_from: "2026-12-01T00:00:01.000000Z" });
+    const carry = rigWithRows(threeAssignments());
+    expect(
+      (await carry.listRoles(`?granted_from=2026-12-01T00:00:00.9999999Z&cursor=${carried}`))
+        .status,
+    ).toBe(200);
+    // A cursor issued by the API for one spelling opens for another: the walk does not depend on how the client writes the instant.
+    const walk = rigWithRows(threeAssignments());
+    const first = await walk.listRoles(
+      "?limit=1&granted_from=2026-12-01T00:00:00Z&granted_to=2026-12-01T00:00:09.0000001Z",
+    );
+    expect(first.status).toBe(200);
+    const next = (await first.json()).data.page.next_cursor as string;
+    expect(typeof next).toBe("string");
+    expect(
+      openRoleCursor(next, {
+        granted_from: "2026-12-01T00:00:00.000000Z",
+        granted_to: "2026-12-01T00:00:09.000000Z",
+      }),
+    ).toBeDefined();
+    for (const [from, to] of [
+      ["2026-12-01T00:00:00.000Z", "2026-12-01T00:00:09.0000009Z"],
+      ["2026-12-01T00:00:00.000000Z", "2026-12-01T00:00:09Z"],
+    ] as const) {
+      const again = await walk.listRoles(
+        `?limit=1&granted_from=${from}&granted_to=${to}&cursor=${next}`,
+      );
+      expect(again.status, `${from} ${to}`).toBe(200);
+    }
+    const wrong = rigWithRows(threeAssignments());
+    await badRequest(
+      await wrong.listRoles(
+        `?limit=1&granted_from=2026-12-01T00:00:00Z&granted_to=2026-12-01T00:00:09.000001Z&cursor=${next}`,
+      ),
+    );
   });
 
   it("TC-API-ADM-ROL-001-002 a cursor reused with another filter is 400 VALIDATION_FAILED (details null, no data, no token echoed): a changed role, state, target Profile or instant, an added filter and a dropped one; the store is not read and the first page is not returned instead", async () => {
@@ -389,7 +593,7 @@ describe("TC-API-ADM-ROL-001-002 the cursor is signed and bound to the Operation
     const target = issueRoleCursor(POSITION, { target_profile_ref: ref(0x8ab) });
     const another = rigWithRows(threeAssignments());
     await badRequest(await another.listRoles(`?target_profile_ref=${ref(0x8ac)}&cursor=${target}`));
-    const from = issueRoleCursor(POSITION, { granted_from: "2026-12-01T00:00:00.000Z" });
+    const from = issueRoleCursor(POSITION, { granted_from: "2026-12-01T00:00:00.000000Z" });
     await badRequest(
       await another.listRoles(`?granted_from=2026-12-01T00:00:01.000Z&cursor=${from}`),
     );

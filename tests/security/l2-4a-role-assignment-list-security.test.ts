@@ -267,13 +267,13 @@ describe("TC-API-QRY-005-003 a cursor of API-ADM-ROL-001 is signed for this Oper
     expect((await v1.listRoles(`?cursor=${issueRoleCursor(POSITION)}`)).status).toBe(200);
   });
 
-  it("TC-API-QRY-005-003 (c) a cursor is bound to the normalized filter: every other value of role, state, target Profile, granted_from or granted_to, an added filter and a dropped one are 400 and the store is not read", async () => {
+  it("TC-API-QRY-005-003 (c) a cursor is bound to the normalized filter (the canonical UTC instant of six fractional digits for the two dates, plan v1.2 F-1): every other value of role, state, target Profile, granted_from or granted_to, an added filter and a dropped one are 400 and the store is not read", async () => {
     const filters: Record<string, string>[] = [
       { role: "STAFF" },
       { state: "ACTIVE" },
       { target_profile_ref: ref(0x8ab) },
-      { granted_from: "2026-12-01T00:00:00.000Z" },
-      { granted_to: "2026-12-01T00:00:09.000Z" },
+      { granted_from: "2026-12-01T00:00:00.000000Z" },
+      { granted_to: "2026-12-01T00:00:09.000000Z" },
       { role: "STAFF", state: "REVOKED", target_profile_ref: ref(0x8ab) },
     ];
     const queryOf = (filter: Record<string, string>, token: string) =>
@@ -295,8 +295,8 @@ describe("TC-API-QRY-005-003 a cursor of API-ADM-ROL-001 is signed for this Oper
         { ...filter, role: filter.role === "STAFF" ? "ADMINISTRATOR" : "STAFF" },
         { ...filter, state: filter.state === "ACTIVE" ? "REVOKED" : "ACTIVE" },
         { ...filter, target_profile_ref: ref(0x8ac) },
-        { ...filter, granted_from: "2026-12-01T00:00:01.000Z" },
-        { ...filter, granted_to: "2026-12-01T00:00:08.000Z" },
+        { ...filter, granted_from: "2026-12-01T00:00:01.000000Z" },
+        { ...filter, granted_to: "2026-12-01T00:00:08.000000Z" },
       ].filter((candidate) => JSON.stringify(candidate) !== JSON.stringify(filter));
       for (const other of changed) {
         const r = rigWithRows(threeAssignments());
@@ -306,6 +306,79 @@ describe("TC-API-QRY-005-003 a cursor of API-ADM-ROL-001 is signed for this Oper
         );
       }
     }
+  });
+
+  it("TC-API-QRY-005-003 (c2) the binding of the two dates is the canonical instant (granted_from rounded up, granted_to rounded down to the microsecond), so a cursor is good for every spelling of the same instant (whole seconds, 1 to 9 fractional digits) in every combination with the other filters, and is 400 with the store not read for another instant, whatever the spelling (plan v1.2 F-1, API-QRY-005, SEC-API-029)", async () => {
+    const same: Record<string, string[]> = {
+      granted_from: [
+        "2026-12-01T00:00:00Z",
+        "2026-12-01T00:00:00.0Z",
+        "2026-12-01T00:00:00.000Z",
+        "2026-12-01T00:00:00.000000Z",
+        "2026-12-01T00:00:00.000000000Z",
+        "2026-11-30T23:59:59.9999999Z",
+      ],
+      granted_to: [
+        "2026-12-01T00:00:09Z",
+        "2026-12-01T00:00:09.0Z",
+        "2026-12-01T00:00:09.000Z",
+        "2026-12-01T00:00:09.000000Z",
+        "2026-12-01T00:00:09.0000009Z",
+        "2026-12-01T00:00:09.000000999Z",
+      ],
+    };
+    // [canonical value, spellings that are another instant]
+    const other: Record<string, string[]> = {
+      granted_from: [
+        "2026-12-01T00:00:00.000001Z",
+        "2026-12-01T00:00:00.0000001Z",
+        "2026-12-01T00:00:01Z",
+        "2026-11-30T23:59:59.999999Z",
+        "2026-11-30T23:59:59.9999990Z",
+      ],
+      granted_to: [
+        "2026-12-01T00:00:09.000001Z",
+        "2026-12-01T00:00:08.999999Z",
+        "2026-12-01T00:00:08.9999999Z",
+        "2026-12-01T00:00:10Z",
+      ],
+    };
+    const canonical = {
+      granted_from: "2026-12-01T00:00:00.000000Z",
+      granted_to: "2026-12-01T00:00:09.000000Z",
+    };
+    for (const name of ["granted_from", "granted_to"] as const) {
+      const token = issueRoleCursor(POSITION, { role: "STAFF", [name]: canonical[name] });
+      for (const spelling of same[name] ?? []) {
+        const r = rigWithRows(threeAssignments());
+        const res = await r.listRoles(`?role=STAFF&${name}=${spelling}&cursor=${token}`);
+        expect(res.status, `${name}=${spelling}`).toBe(200);
+        expect(r.roles.listCalls, `${name}=${spelling}`).toHaveLength(1);
+        expect(r.roles.listCalls[0]?.filter, `${name}=${spelling}`).toEqual({
+          role: "STAFF",
+          [name === "granted_from" ? "grantedFrom" : "grantedTo"]: canonical[name],
+        });
+      }
+      for (const spelling of other[name] ?? []) {
+        const r = rigWithRows(threeAssignments());
+        const text = await forgedBody(
+          await r.listRoles(`?role=STAFF&${name}=${spelling}&cursor=${token}`),
+        );
+        expect(text, `${name}=${spelling}`).not.toContain(token);
+        expect(r.roles.listCalls, `${name}=${spelling}`).toEqual([]);
+      }
+    }
+    // Both dates together, each spelled differently from the instant the cursor was issued for.
+    const both = issueRoleCursor(POSITION, canonical);
+    const r = rigWithRows(threeAssignments());
+    const res = await r.listRoles(
+      `?granted_from=2026-12-01T00:00:00Z&granted_to=2026-12-01T00:00:09.0000009Z&cursor=${both}`,
+    );
+    expect(res.status).toBe(200);
+    // A cursor for a bound and a request that sends none, or the other bound only, is another filter.
+    const dropped = rigWithRows(threeAssignments());
+    await forgedBody(await dropped.listRoles(`?granted_from=2026-12-01T00:00:00Z&cursor=${both}`));
+    expect(dropped.roles.listCalls).toEqual([]);
   });
 
   it("TC-API-QRY-005-003 (d) a cursor signed with the right key, Operation and filter whose sort key is not a microsecond UTC instant (milliseconds only, nanoseconds, an offset, free text, a number, null, two keys, none) is 400 and the store is not read; a non-canonical reference cannot be signed", async () => {

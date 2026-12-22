@@ -3,8 +3,8 @@
 // tests/db/l1-2e1b-order-list-api.test.ts: createApp with the Role Assignment repository on the app_api_runtime role
 // (verified TLS), the in-memory rate limit and a synthetic list cursor key; the Principal source is a stub that names a real
 // Business Profile as an Administrator (the real Neon Auth is not under test; the Role Assignments it lists are real rows).
-// The runtime role needs only the table-level SELECT of migration 0001 (role_assignments, business_profiles): the privilege is
-// not worked around (no admin pool in the reads). The list's order is `granted_at DESC, public_ref DESC` (§48.3.7);
+// The runtime role holds SELECT, INSERT and UPDATE on role_assignments and business_profiles (migration 0001, SPEC-180 22.2) and
+// the list only reads: no admin pool is used in the reads, and (j) asserts the privileges with has_table_privilege. The list's order is `granted_at DESC, public_ref DESC` (§48.3.7);
 // `granted_at` is a timestamptz with microseconds and the wire shows milliseconds (§10), so the tests make rows that tie to
 // the microsecond and rows that differ by microseconds only, and filter instants that fall between them (the filters compare
 // instants as they are, both ends inclusive: plan G-8). SPEC-100 role_assignments, REL-DB-009 / 010, OBS-DB-001..003,
@@ -455,6 +455,83 @@ describe("TC-API-ADM-ROL-001-004 the Role Assignments, newest first, page by pag
     );
   });
 
+  it("TC-API-ADM-ROL-001-004 (e2) a bound with more than six fractional digits selects what the instant itself selects, not what PostgreSQL's rounding of the text to a microsecond selects: granted_from rounds up and granted_to rounds down to the microsecond (plan v1.2 F-1, G-8)", async () => {
+    const list = async (query: string) =>
+      (await pageOf(await appFor(adm1).list(`?limit=100${query}`))).items.map(
+        (item) => item.role_assignment_ref,
+      );
+    const newest = expectedRefs(() => true);
+    const ref = (seeded: Seeded | undefined) => seeded?.ref as string;
+    // The rows are at 06T00:00:00.499999 (before), .500000 (at) and .500001 (after).
+    const olderThan = (...excluded: (Seeded | undefined)[]) =>
+      newest.filter((r) => !excluded.map(ref).includes(r) && r !== ref(row.after));
+    // from: 0.1 microsecond above the row `at` is above it, so only the row one microsecond later is in (rounding the text would keep `at`).
+    expect(await list("&granted_from=2026-11-06T00:00:00.5000001Z")).toEqual([ref(row.after)]);
+    expect(await list("&granted_from=2026-11-06T00:00:00.5000009Z")).toEqual([ref(row.after)]);
+    // from: 0.1 microsecond above the row `before` is above it (rounding the text would keep `before`).
+    expect(await list("&granted_from=2026-11-06T00:00:00.4999991Z")).toEqual([
+      ref(row.after),
+      ref(row.at),
+    ]);
+    expect(await list("&granted_from=2026-11-06T00:00:00.4999999Z")).toEqual([
+      ref(row.after),
+      ref(row.at),
+    ]);
+    // from: nine digits that are exactly the instant of `at` are not rounded.
+    expect(await list("&granted_from=2026-11-06T00:00:00.500000000Z")).toEqual([
+      ref(row.after),
+      ref(row.at),
+    ]);
+    // to: 0.9 microsecond above the row `at` is below the row `after` (rounding the text would let `after` in).
+    expect(await list("&granted_to=2026-11-06T00:00:00.5000009Z")).toEqual(olderThan());
+    expect((await list("&granted_to=2026-11-06T00:00:00.5000009Z")).slice(0, 2)).toEqual([
+      ref(row.at),
+      ref(row.before),
+    ]);
+    // to: 0.9 microsecond above the row `before` is below the row `at` (rounding the text would let `at` in).
+    expect(await list("&granted_to=2026-11-06T00:00:00.4999999Z")).toEqual(olderThan(row.at));
+    expect((await list("&granted_to=2026-11-06T00:00:00.4999999Z")).slice(0, 1)).toEqual([
+      ref(row.before),
+    ]);
+    // to: 0.1 microsecond above `at` still keeps `at` and drops `after`.
+    expect(await list("&granted_to=2026-11-06T00:00:00.5000001Z")).toEqual(olderThan());
+    // Both: a range inside one microsecond holds no row (rounding both texts would give `at` and `after`).
+    expect(
+      await list(
+        "&granted_from=2026-11-06T00:00:00.5000001Z&granted_to=2026-11-06T00:00:00.5000009Z",
+      ),
+    ).toEqual([]);
+    // Both: the exact instant of `at` written with nine digits is `at` alone.
+    expect(
+      await list(
+        "&granted_from=2026-11-06T00:00:00.500000000Z&granted_to=2026-11-06T00:00:00.500000000Z",
+      ),
+    ).toEqual([ref(row.at)]);
+    // The same instant spelled with a longer fraction gives the same page as the short spelling.
+    for (const spelled of [
+      "2026-11-06T00:00:00.500Z",
+      "2026-11-06T00:00:00.500000Z",
+      "2026-11-06T00:00:00.5000000Z",
+      "2026-11-06T00:00:00.500000000Z",
+    ])
+      expect(await list(`&granted_from=${spelled}&granted_to=${spelled}`), spelled).toEqual([
+        ref(row.at),
+      ]);
+    // A page walk with a 7-digit bound pages through the rows the instant selects, once each, with the cursor it issued.
+    const walked = await readAll(
+      appFor(adm1),
+      1,
+      "&granted_from=2026-11-06T00:00:00.4999991Z&granted_to=2026-11-06T00:00:00.5000009Z",
+    );
+    expect(refsOf(walked)).toEqual([ref(row.at)]);
+    const wide = await readAll(
+      appFor(adm1),
+      1,
+      "&granted_from=2026-11-06T00:00:00.4999991Z&granted_to=2026-11-06T00:00:00.5000019Z",
+    );
+    expect(refsOf(wide)).toEqual([ref(row.after), ref(row.at)]);
+  });
+
   it("TC-API-ADM-ROL-001-004 (f) a cursor of a filtered page is good for the same filter and any limit and is 400 VALIDATION_FAILED (details null, no data) for another filter, for none and for another Operation's key; a filtered walk shows exactly the filtered rows once", async () => {
     const app = appFor(adm1);
     const first = await pageOf(await app.list("?limit=2&role=STAFF"));
@@ -552,6 +629,67 @@ describe("TC-API-ADM-ROL-001-004 the Role Assignments, newest first, page by pag
       await admin.query("DELETE FROM app.role_assignments WHERE id = $1::bigint", [added.id]);
       await admin.query("DELETE FROM app.business_profiles WHERE id = $1::bigint", [newcomer.id]);
     }
+  });
+
+  it("TC-API-ADM-ROL-001-004 (j) the list is read as app_api_runtime, whose privileges on the two tables it reads are what migration 0001 and SPEC-180 22.2 give it: table-level SELECT, INSERT and UPDATE and no DELETE, TRUNCATE, REFERENCES or TRIGGER; no CREATE in the app schema; the Business API's other runtime roles have none (has_table_privilege, the pool is that role)", async () => {
+    const PRIVILEGES = [
+      "SELECT",
+      "INSERT",
+      "UPDATE",
+      "DELETE",
+      "TRUNCATE",
+      "REFERENCES",
+      "TRIGGER",
+    ];
+    const privilegesOf = async (role: string, table: string) =>
+      Object.fromEntries(
+        await Promise.all(
+          PRIVILEGES.map(async (privilege) => [
+            privilege,
+            (
+              await admin.query("SELECT has_table_privilege($1, $2, $3) AS allowed", [
+                role,
+                table,
+                privilege,
+              ])
+            ).rows[0].allowed as boolean,
+          ]),
+        ),
+      );
+    const only = (granted: string[]) =>
+      Object.fromEntries(PRIVILEGES.map((privilege) => [privilege, granted.includes(privilege)]));
+    for (const table of ["app.role_assignments", "app.business_profiles"]) {
+      expect(await privilegesOf("app_api_runtime", table), table).toEqual(
+        only(["SELECT", "INSERT", "UPDATE"]),
+      );
+      for (const role of ["app_email_runtime", "app_reconciliation_runtime"])
+        expect(await privilegesOf(role, table), `${role} ${table}`).toEqual(only([]));
+    }
+    expect(
+      (
+        await admin.query(
+          "SELECT has_schema_privilege('app_api_runtime', 'app', 'CREATE') AS can_create",
+        )
+      ).rows[0].can_create,
+    ).toBe(false);
+    // The connection the list uses is that role, is no superuser and cannot DELETE (the statement matches no row, so
+    // nothing is deleted even if the privilege were there).
+    const who = await runtime.pool.query(
+      `SELECT current_user AS name, r.rolsuper, r.rolcreaterole, r.rolcreatedb, r.rolbypassrls
+         FROM pg_roles r WHERE r.rolname = current_user`,
+    );
+    expect(who.rows).toEqual([
+      {
+        name: "app_api_runtime",
+        rolsuper: false,
+        rolcreaterole: false,
+        rolcreatedb: false,
+        rolbypassrls: false,
+      },
+    ]);
+    await expect(
+      runtime.pool.query("DELETE FROM app.role_assignments WHERE false"),
+    ).rejects.toMatchObject({ code: "42501" });
   });
 });
 

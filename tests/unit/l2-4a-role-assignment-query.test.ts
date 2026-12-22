@@ -109,6 +109,8 @@ describe("TC-API-ADM-READ-001-001 roleAssignmentListQuerySchema is the SPEC-110 
       "2026-11-01T00:00:00.500Z",
       "2026-11-01T00:00:00Z",
       "2026-11-01T00:00:00.500123Z",
+      "2026-11-01T00:00:00.0000001Z",
+      "2026-11-01T00:00:00.123456789Z",
     ]) {
       expect(querySchema().safeParse({ granted_from: value }).success, value).toBe(true);
       expect(querySchema().safeParse({ granted_to: value }).success, value).toBe(true);
@@ -116,6 +118,9 @@ describe("TC-API-ADM-READ-001-001 roleAssignmentListQuerySchema is the SPEC-110 
     for (const value of [
       "2026-11-01T09:00:00.000+09:00",
       "2026-11-01T00:00:00.000+00:00",
+      "2026-11-01T00:00:00.0000001+00:00",
+      "2026-11-01T00:00Z",
+      "2026-11-01T00:00:00.Z",
       "2026-11-01",
       "2026-11-01T00:00:00",
       "2026-11-01 00:00:00Z",
