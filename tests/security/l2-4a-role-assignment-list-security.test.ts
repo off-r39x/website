@@ -381,6 +381,34 @@ describe("TC-API-QRY-005-003 a cursor of API-ADM-ROL-001 is signed for this Oper
     expect(dropped.roles.listCalls).toEqual([]);
   });
 
+  it("TC-API-QRY-005-003 (c3) a bound outside the years 0001 to 9999 once canonical (year 0000, a granted_from that rounds up into year 10000) is 400 whether or not a cursor comes with it, never a first page, the token is not echoed and the store is not read; the edges and a granted_to that rounds down into year 9999 are 200 and a cursor bound to the canonical edge is good for them (plan v1.3 F-4, API-QRY-005)", async () => {
+    const token = issueRoleCursor(POSITION, { granted_to: "9999-12-31T23:59:59.999999Z" });
+    for (const query of [
+      "?granted_from=0000-01-01T00:00:00Z",
+      "?granted_to=0000-01-01T00:00:00Z",
+      "?granted_from=9999-12-31T23:59:59.9999999Z",
+      `?granted_from=9999-12-31T23:59:59.9999999Z&cursor=${token}`,
+      `?granted_to=0000-01-01T00:00:00Z&cursor=${token}`,
+    ]) {
+      const r = rigWithRows(threeAssignments());
+      const text = await forgedBody(await r.listRoles(query));
+      expect(text, query).not.toContain(token);
+      expect(r.roles.listCalls, query).toEqual([]);
+    }
+    const edge = rigWithRows(threeAssignments());
+    const res = await edge.listRoles(`?granted_to=9999-12-31T23:59:59.9999999Z&cursor=${token}`);
+    expect(res.status).toBe(200);
+    expect(edge.roles.listCalls[0]?.filter).toEqual({ grantedTo: "9999-12-31T23:59:59.999999Z" });
+    const both = rigWithRows(threeAssignments());
+    expect(
+      (
+        await both.listRoles(
+          "?granted_from=0001-01-01T00:00:00Z&granted_to=9999-12-31T23:59:59.999999Z",
+        )
+      ).status,
+    ).toBe(200);
+  });
+
   it("TC-API-QRY-005-003 (d) a cursor signed with the right key, Operation and filter whose sort key is not a microsecond UTC instant (milliseconds only, nanoseconds, an offset, free text, a number, null, two keys, none) is 400 and the store is not read; a non-canonical reference cannot be signed", async () => {
     const one = z.tuple([z.string()]);
     const cases: [string, string][] = [

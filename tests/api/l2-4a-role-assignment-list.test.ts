@@ -312,6 +312,41 @@ describe("TC-API-ADM-ROL-001-001 success: the SPEC-110 §48 page of Role Assignm
     }
   });
 
+  it("TC-API-ADM-ROL-001-001 (e4) a bound whose canonical instant leaves the years 0001 to 9999 is 400 VALIDATION_FAILED (details null, no data) and the store is not read: year 0000, and a granted_from that rounds up into year 10000; the edges themselves and a granted_to that rounds down into year 9999 are 200 (plan v1.3 F-4)", async () => {
+    for (const query of [
+      "?granted_from=0000-01-01T00:00:00Z",
+      "?granted_to=0000-01-01T00:00:00Z",
+      "?granted_from=0000-12-31T23:59:59.9999999Z",
+      "?granted_to=0000-12-31T23:59:59.999999Z",
+      "?granted_from=9999-12-31T23:59:59.9999999Z",
+      "?granted_from=9999-12-31T23:59:59.9999991Z",
+      "?granted_from=0001-01-01T00:00:00Z&granted_to=0000-01-01T00:00:00Z",
+      "?granted_from=9999-12-31T23:59:59.9999999Z&granted_to=9999-12-31T23:59:59.999999Z",
+    ]) {
+      const r = rigWithRows(threeAssignments());
+      await badRequest(await r.listRoles(query));
+      expect(r.roles.listCalls, query).toEqual([]);
+    }
+    const accepted: [string, Record<string, string>][] = [
+      ["?granted_to=9999-12-31T23:59:59.9999999Z", { grantedTo: "9999-12-31T23:59:59.999999Z" }],
+      ["?granted_to=9999-12-31T23:59:59.999999Z", { grantedTo: "9999-12-31T23:59:59.999999Z" }],
+      ["?granted_from=9999-12-31T23:59:59.999999Z", { grantedFrom: "9999-12-31T23:59:59.999999Z" }],
+      ["?granted_from=9999-12-31T23:59:59Z", { grantedFrom: "9999-12-31T23:59:59.000000Z" }],
+      ["?granted_from=0001-01-01T00:00:00Z", { grantedFrom: "0001-01-01T00:00:00.000000Z" }],
+      ["?granted_to=0001-01-01T00:00:00Z", { grantedTo: "0001-01-01T00:00:00.000000Z" }],
+      [
+        "?granted_from=0001-01-01T00:00:00Z&granted_to=9999-12-31T23:59:59.999999Z",
+        { grantedFrom: "0001-01-01T00:00:00.000000Z", grantedTo: "9999-12-31T23:59:59.999999Z" },
+      ],
+    ];
+    for (const [query, filter] of accepted) {
+      const r = rigWithRows(threeAssignments());
+      expect((await r.listRoles(query)).status, query).toBe(200);
+      expect(r.roles.listCalls, query).toHaveLength(1);
+      expect(r.roles.listCalls[0]?.filter, query).toEqual(filter);
+    }
+  });
+
   it("TC-API-ADM-ROL-001-001 (e') a range whose granted_from is after its granted_to is not a 400: the store is asked and the answer is an empty page (no refusal is specified, plan G-8)", async () => {
     const r = rigWithRows(threeAssignments());
     const res = await r.listRoles(

@@ -532,6 +532,50 @@ describe("TC-API-ADM-ROL-001-004 the Role Assignments, newest first, page by pag
     expect(refsOf(wide)).toEqual([ref(row.after), ref(row.at)]);
   });
 
+  it("TC-API-ADM-ROL-001-004 (e3) the edges of the calendar are not a 500: granted_from 0001-01-01 and granted_to 9999-12-31T23:59:59.999999 (also 9999-12-31T23:59:59.9999999, which rounds down) are 200 and select every row, and a bound that is canonically outside the years 0001 to 9999 (year 0000, a granted_from that rounds up into year 10000) is 400 VALIDATION_FAILED with no data and no statement on role_assignments (plan v1.3 F-4)", async () => {
+    const watched = failingStatement(runtime.pool, /(?!)/, sqlstateError("XX000"));
+    const app = appFor(adm1, watched.pool);
+    const everyRow = expectedRefs(() => true);
+    for (const query of [
+      "&granted_from=0001-01-01T00:00:00Z",
+      "&granted_from=0001-01-01T00:00:00.000000Z",
+      "&granted_to=9999-12-31T23:59:59.999999Z",
+      "&granted_to=9999-12-31T23:59:59.9999999Z",
+      "&granted_from=0001-01-01T00:00:00Z&granted_to=9999-12-31T23:59:59.999999Z",
+    ]) {
+      const page = await pageOf(await app.list(`?limit=100${query}`));
+      expect(
+        page.items.map((item) => item.role_assignment_ref),
+        query,
+      ).toEqual(everyRow);
+    }
+    // Nothing is selected below year 1 or above year 9999.
+    expect(
+      (await pageOf(await app.list("?limit=100&granted_to=0001-01-01T00:00:00Z"))).items,
+    ).toEqual([]);
+    expect(
+      (await pageOf(await app.list("?limit=100&granted_from=9999-12-31T23:59:59.999999Z"))).items,
+    ).toEqual([]);
+    const before = watched.statements().filter((text) => /role_assignments/.test(text)).length;
+    for (const query of [
+      "&granted_from=0000-01-01T00:00:00Z",
+      "&granted_to=0000-01-01T00:00:00Z",
+      "&granted_from=9999-12-31T23:59:59.9999999Z",
+    ]) {
+      const res = await app.list(`?limit=100${query}`);
+      expect(res.status, query).toBe(400);
+      const body = (await res.json()) as {
+        data?: unknown;
+        error: { code: string; details: unknown };
+      };
+      expect(body.error, query).toMatchObject({ code: "VALIDATION_FAILED", details: null });
+      expect(body, query).not.toHaveProperty("data");
+    }
+    expect(watched.statements().filter((text) => /role_assignments/.test(text)).length).toBe(
+      before,
+    );
+  });
+
   it("TC-API-ADM-ROL-001-004 (f) a cursor of a filtered page is good for the same filter and any limit and is 400 VALIDATION_FAILED (details null, no data) for another filter, for none and for another Operation's key; a filtered walk shows exactly the filtered rows once", async () => {
     const app = appFor(adm1);
     const first = await pageOf(await app.list("?limit=2&role=STAFF"));
