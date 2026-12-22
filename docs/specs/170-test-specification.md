@@ -525,7 +525,7 @@ Webhook Test fixtureはraw bytes + signed headers + parsed expected envelopeを�
 - raw bodyをJSON parseして再serializeした値では署名検証しない。
 - duplicate / reordered deliveryでは同じProvider event identifierを再利用する。
 - timestampはTest Clockへ連動させ、境界をTestする。Stripeは300秒toleranceの299秒 / 300秒 / 301秒、ZeptoMailは過去側の24時間（86,399秒 / 86,400秒 / 86,401秒）と未来側の300秒（299秒 / 300秒 / 301秒）である（`SPEC-140` `SEC-EML-013`）。
-- ZeptoMailの再配信fixtureは、最初の配信と同じraw body・同じ `producer-signature`（同じ `ts`）・同じ `webhook_request_id` を、Test Clockで +10分・+30分・+70分に届ける。
+- ZeptoMailの再配信fixtureは、最初の配信と同じraw body・同じ `producer-signature`（同じ `ts`）・同じ `webhook_request_id` を、Test Clockで +10分・+30分・+70分に届け、その後は届けない（`SPEC-120` `OPEN-MAIL-4`）。
 - recorded production webhookをfixture化しない。
 
 **TST-PRV-004:** Fixture fileへfull Email、raw QR、Production provider IDsを含めない。
