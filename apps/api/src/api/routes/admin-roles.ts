@@ -21,7 +21,7 @@ import {
   requireListCursorKey,
 } from "../pagination.ts";
 import type { PrincipalRateLimitHooks } from "../rate-limit.ts";
-import { canonicalInstant } from "../role-assignment-instant.ts";
+import { canonicalInstant, InstantOutOfRangeError } from "../role-assignment-instant.ts";
 import { listRoleAssignments, type RoleAssignmentListStore } from "../services/index.ts";
 
 // API-ADM-ROL-001: the one sort key is `granted_at` to the microsecond (UTC), not the millisecond of the wire value, so rows
@@ -82,11 +82,18 @@ export function createAdminRolesRoutes(dependencies: AdminRolesRouteDependencies
         if (!roleAssignments) throw new ApiFailure("TEMPORARY_UNAVAILABLE");
         const wire = listQuery.read(c);
         // The two dates are the canonical microsecond instants from here on: the cursor binding and the database comparison.
-        const query = {
-          ...wire,
-          granted_from: canonicalInstant(wire.granted_from, "up"),
-          granted_to: canonicalInstant(wire.granted_to, "down"),
-        };
+        // An instant outside the years 0001 to 9999 is 400, before the cursor and the store (plan v1.3 F-4).
+        let query: typeof wire;
+        try {
+          query = {
+            ...wire,
+            granted_from: canonicalInstant(wire.granted_from, "up"),
+            granted_to: canonicalInstant(wire.granted_to, "down"),
+          };
+        } catch (error) {
+          if (error instanceof InstantOutOfRangeError) throw new ApiFailure("VALIDATION_FAILED");
+          throw error;
+        }
         const key = requireListCursorKey(listCursorKey);
         const binding = listCursorBinding(query);
         // A rejected cursor is a 400 here, before the database: never the first page.
