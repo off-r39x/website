@@ -117,6 +117,15 @@ export type {
 } from "./transactions/purchase-eligibility.ts";
 export { createPurchaseEligibilityRepository } from "./transactions/purchase-eligibility.ts";
 export type {
+  RoleAssignmentList,
+  RoleAssignmentListFilter,
+  RoleAssignmentListPage,
+  RoleAssignmentRoleValue,
+  RoleAssignmentRow,
+  RoleAssignmentStateValue,
+} from "./transactions/role-assignments.ts";
+export { createRoleAssignmentRepository } from "./transactions/role-assignments.ts";
+export type {
   ReceiptVersion,
   ResolveWebhookReceiptInput,
   WebhookReceiptProcessingState,
