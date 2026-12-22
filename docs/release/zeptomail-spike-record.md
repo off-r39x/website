@@ -271,10 +271,10 @@ OPEN-MAIL-8（Agent の構成）と OPEN-MAIL-10（送信ドメインを Product
 |---|---|
 | S-2 で作った合成の利用者 3 人の削除 | 済み（2026-12-10） |
 | OAuth の refresh token の失効 | 済み（実行のたびに失効させた） |
-| OAuth の Self Client の削除 | 未 |
-| `spike-business` の Webhook の登録の削除 | 未 |
-| 受信口の Worker と KV の削除、Cloudflare からの logout | 未 |
-| spike で使った送信 token と認証キーの無効化 | 未 |
-| 保存した raw body と結果ファイルの削除 | 未（本書の PR のマージ後） |
+| OAuth の Self Client の削除 | 済み（2026-12-22） |
+| `spike-business` の Webhook の登録の削除 | 済み（2026-12-22） |
+| 受信口の Worker と KV の削除、Cloudflare からの logout | 済み（2026-12-22。KV に置いた raw body も消えた） |
+| spike で使った送信 token と認証キーの無効化 | 済み（2026-12-22） |
+| 手元に保存した raw body と結果ファイルの削除 | 未（本書の PR のマージ後） |
 | 抑制リストの `s8-nullmx@example.com` | 残す（予約ドメインの合成アドレス） |
 | dev の Neon Auth の SMTP の設定 | 残す（dev で使い続ける） |
