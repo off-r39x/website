@@ -2104,7 +2104,7 @@ Email body全文、recipient Email全文、Secretを通常logへ出さない本�
 - **理由:** プロジェクト所有者が、メール配信ProviderをResendからZeptoMailに変えると決めた（2026-11-17）。ZeptoMailの公開資料にはIdempotency Keyの記載がなく、同じkeyでの再要求による収束が成立しない。
 - **変更しない場合の影響:** 実装がResendの冪等性を前提にしたままZeptoMailを呼び、結果が不明なときの再要求で購入確認等が二重に届く。Webhookの署名を検証できない。
 - **影響を受ける可能性がある仕様書:** SPEC-000、010、020、040、050、060、100、110、130、140、150、160、170、180、190、200（「反映先」のとおり。SPEC-000は変更しない）。
-- **反映先:** 本書 v3.0.0、`SPEC-150 v3.0.0`、`SPEC-140 v2.8.0`、`SPEC-180 v2.11.0`、`SPEC-160 v2.11.0`、`SPEC-170 v2.14.0`、`SPEC-110 v2.21.0`、`SPEC-200 v3.6.0`、`SPEC-130 v2.3.0`、`SPEC-190 v2.4.0`、`SPEC-010 v2.1.0`、`SPEC-100 v2.10.0`、`SPEC-020 v2.2.0`、`SPEC-040 v2.2.0`、`SPEC-050 v2.4.0`、`SPEC-060 v2.2.0`。`SPEC-000` §23は初期参考資料の内容を記録した経緯の節なので変更しない。
+- **反映先:** 本書 v3.0.0、`SPEC-150 v3.0.0`、`SPEC-140 v2.10.0`、`SPEC-180 v2.12.0`、`SPEC-160 v2.13.0`、`SPEC-170 v2.19.0`、`SPEC-110 v2.25.0`、`SPEC-200 v3.6.0`、`SPEC-130 v2.5.0`、`SPEC-190 v2.4.0`、`SPEC-010 v2.1.0`、`SPEC-100 v2.13.0`、`SPEC-020 v2.2.0`、`SPEC-040 v2.2.0`、`SPEC-050 v2.5.0`、`SPEC-060 v2.2.0`。`SPEC-000` §23は初期参考資料の内容を記録した経緯の節なので変更しない。
 - **決定（プロジェクト所有者、2026-11-17）:** M-1 案A（結果が不明でも再送しない。`client_reference` で照合し、未解決はReviewへ回す）。M-5 案A（Rate Limitのclass ID `resend_webhook` と値を変えない）。M-6 ②（受信側でAuthentication Keyのcurrent / previousを併用する）。
 - **決定（利用者、2026-12-09）:** spikeの結果を待ってから本改訂をmergeする。照合の時間割は形を維持し、同じkeyでの再要求を照合（Webhookの受信待ち・Provider Result Lookup）に置き換え、22時間で `BLOCKED` とReviewにし、23時間のcutoffを削除する。Webhookのpathは `/api/v1/webhooks/zeptomail`。設定名は5の案。SPEC-120・SPEC-150はMAJOR、ほかの仕様書はMINORとする（`SPEC-000` §7）。
 - **決定（利用者、2026-12-10）:** ZeptoMailの「自動メール抑制」は無効のままとする（G-d7）。受信側のpolicyによる拒否もhard bounceに分類されるため、有効にすると正しいaddressの宛先が以後送信されなくなるおそれがある（§28.4、`OPEN-MAIL-7`）。

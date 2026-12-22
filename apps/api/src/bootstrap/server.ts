@@ -1,3 +1,5 @@
+import { SecurityConfigurationError } from "@off-r39x/config";
+import { STARTUP_SECURITY_CONFIGURATION_RECORD } from "@off-r39x/observability";
 import { bootstrap } from "./index.ts";
 
 function finish(code: number): void {
@@ -33,10 +35,12 @@ try {
   };
   process.once("SIGTERM", shutdown);
   process.once("SIGINT", shutdown);
-} catch {
-  // Configuration may be invalid: do not invent an environment identity.
-  process.stderr.write(
-    `${JSON.stringify({ event_name: "security.fail_closed.triggered", service: "API", level: "ERROR", result: "FAILED", is_retry: false, error_code: "TEMPORARY_UNAVAILABLE", failure_class: "SECURITY_FAILURE" })}\n`,
-  );
+} catch (error) {
+  // Configuration may be invalid: do not invent an environment identity. Only a configuration failure is a
+  // Security Configuration event; a defect exits with code 1 and nothing else (OBS-SEC-011).
+  if (error instanceof SecurityConfigurationError)
+    process.stderr.write(
+      `${JSON.stringify({ ...STARTUP_SECURITY_CONFIGURATION_RECORD, service: "API" })}\n`,
+    );
   process.exitCode = 1;
 }

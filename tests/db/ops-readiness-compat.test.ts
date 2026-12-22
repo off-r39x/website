@@ -17,6 +17,7 @@ import { observeDatabase } from "../../packages/db/src/observability.ts";
 import { catalogSatisfies, type ReadinessExpectations } from "../../packages/db/src/readiness.ts";
 import { catalogQuery, requiredCatalog } from "../../packages/db/src/schema-contract.ts";
 import { installSyntheticDirectory, prepareFoundationDatabase } from "../harness/db/foundation.ts";
+import { readinessErrorCodes, readinessFailures } from "../harness/db/readiness-events.ts";
 import { testSessionOptions } from "../harness/db/session-options.ts";
 
 // SPEC-180 INF-HLT-006 (UCR-180-003): an old build (bundled migration set = the repository set) stays
@@ -246,10 +247,6 @@ function observe(pool: Pool): LogEvent[] {
   observeDatabase(pool, { log: (event) => events.push(event) });
   return events;
 }
-const failClosed = (events: readonly LogEvent[]) =>
-  events.filter((event) => event.event_name === "security.fail_closed.triggered");
-const queryNames = (events: readonly LogEvent[]) =>
-  failClosed(events).map((event) => (event as { query_name?: string }).query_name);
 
 /**
  * Wraps the pool `checkReadiness` gets (Proxy, not a patched SDK): the returned client records each
@@ -351,7 +348,7 @@ describe("old build readiness after a backward-compatible expand (real PostgreSQ
       const events = observe(pool);
       try {
         expect(await oldBuildReadiness(expanded, pool)).toEqual({ ready: true, failures: [] });
-        expect(failClosed(events)).toEqual([]);
+        expect(readinessFailures(events)).toEqual([]);
       } finally {
         await pool.end();
       }
@@ -378,7 +375,7 @@ describe("old build readiness after a backward-compatible expand (real PostgreSQ
             ready: true,
             failures: [],
           });
-          expect(failClosed(runtimeEvents), service).toEqual([]);
+          expect(readinessFailures(runtimeEvents), service).toEqual([]);
         } finally {
           await runtime.close();
         }
@@ -455,7 +452,9 @@ describe("old build readiness after a backward-compatible expand (real PostgreSQ
             const result = await oldBuildReadiness(expanded, pool);
             expect(result.ready, label).toBe(false);
             expect(result.failures, label).toContain("release_schema_contract");
-            expect(queryNames(events), label).toContain("readiness.release_schema_contract");
+            expect(readinessErrorCodes(events), label).toContain(
+              "READINESS_RELEASE_SCHEMA_CONTRACT",
+            );
           } finally {
             await pool.query("ROLLBACK");
           }
@@ -464,7 +463,7 @@ describe("old build readiness after a backward-compatible expand (real PostgreSQ
             ready: true,
             failures: [],
           });
-          expect(failClosed(events), label).toEqual([]);
+          expect(readinessFailures(events), label).toEqual([]);
         }
 
         // Control: additional objects only (no required object touched) stay Ready.
@@ -552,7 +551,7 @@ describe("old build readiness after a backward-compatible expand (real PostgreSQ
             const result = await oldBuildReadiness(expanded, pool);
             expect(result.ready, label).toBe(false);
             expect(result.failures, label).toContain("migration_hash");
-            expect(queryNames(events), label).toContain("readiness.migration_hash");
+            expect(readinessErrorCodes(events), label).toContain("READINESS_MIGRATION_HASH");
           } finally {
             await pool.query("ROLLBACK");
           }
@@ -584,7 +583,7 @@ describe("old build readiness after a backward-compatible expand (real PostgreSQ
           const result = await oldBuildReadiness(expanded, pool);
           expect(result.ready).toBe(false);
           expect(result.failures).toContain("migration_hash");
-          expect(queryNames(events)).toContain("readiness.migration_hash");
+          expect(readinessErrorCodes(events)).toContain("READINESS_MIGRATION_HASH");
         } finally {
           await pool.query("ROLLBACK");
         }
@@ -627,7 +626,7 @@ describe("readiness when the journal is behind or the set is the same (real Post
         expect(behind.ready).toBe(false);
         expect(behind.failures).toContain("migration_hash");
         expect(behind.failures).not.toContain("release_schema_contract");
-        expect(queryNames(events)).toContain("readiness.migration_hash");
+        expect(readinessErrorCodes(events)).toContain("READINESS_MIGRATION_HASH");
 
         // The same DB is Ready for the repository-set build (the baseline for (b)).
         events.length = 0;
@@ -643,7 +642,7 @@ describe("readiness when the journal is behind or the set is the same (real Post
           expect(result.ready).toBe(false);
           expect(result.failures).toContain("release_schema_contract");
           expect(result.failures).not.toContain("migration_hash");
-          expect(queryNames(events)).toContain("readiness.release_schema_contract");
+          expect(readinessErrorCodes(events)).toContain("READINESS_RELEASE_SCHEMA_CONTRACT");
         } finally {
           await pool.query("ROLLBACK");
         }
@@ -707,7 +706,7 @@ describe("readiness reads while a migration commits (real PostgreSQL 17)", () =>
         "journal re-read after the commit",
       ).toBeGreaterThanOrEqual(3);
       expect(result).toEqual({ ready: true, failures: [] });
-      expect(failClosed(events)).toEqual([]);
+      expect(readinessFailures(events)).toEqual([]);
       expect(
         instrumented.statements.some((sql) => /^\s*(BEGIN|START\s+TRANSACTION)/i.test(sql)),
       ).toBe(false);
@@ -744,7 +743,7 @@ describe("readiness reads while a migration commits (real PostgreSQL 17)", () =>
       expect(result.ready).toBe(false);
       expect(result.failures).toContain("release_schema_contract");
       expect(result.failures).not.toContain("migration_hash");
-      expect(queryNames(events)).toContain("readiness.release_schema_contract");
+      expect(readinessErrorCodes(events)).toContain("READINESS_RELEASE_SCHEMA_CONTRACT");
       expect(
         instrumented.statements.some((sql) => /^\s*(BEGIN|START\s+TRANSACTION)/i.test(sql)),
       ).toBe(false);
@@ -787,8 +786,8 @@ describe("readiness reads while a migration commits (real PostgreSQL 17)", () =>
         expect(result.ready).toBe(false);
         expect(result.failures).toContain("release_schema_contract");
         expect(result.failures).not.toContain("migration_hash");
-        expect(queryNames(events)).toContain("readiness.release_schema_contract");
-        expect(queryNames(events)).not.toContain("readiness.migration_hash");
+        expect(readinessErrorCodes(events)).toContain("READINESS_RELEASE_SCHEMA_CONTRACT");
+        expect(readinessErrorCodes(events)).not.toContain("READINESS_MIGRATION_HASH");
 
         // Nothing is committed during the next check: the journal is ahead and the catalog contains
         // the required one, so the old build is Ready again.
@@ -888,7 +887,7 @@ describe("readiness while a migration's COMMIT is delayed (real PostgreSQL 17)",
       try {
         expect(run.waited, "the readiness connection must have waited for a lock").toBe(true);
         expect(run.result).toEqual({ ready: true, failures: [] });
-        expect(failClosed(run.events)).toEqual([]);
+        expect(readinessFailures(run.events)).toEqual([]);
       } finally {
         await run.pool.end();
         await run.scenario.close();
@@ -910,14 +909,14 @@ describe("readiness while a migration's COMMIT is delayed (real PostgreSQL 17)",
         expect(run.result.ready).toBe(false);
         expect(run.result.failures).toContain("release_schema_contract");
         expect(run.result.failures).not.toContain("migration_hash");
-        expect(queryNames(run.events)).toContain("readiness.release_schema_contract");
+        expect(readinessErrorCodes(run.events)).toContain("READINESS_RELEASE_SCHEMA_CONTRACT");
         // The COMMIT has happened (journal ahead, catalog contains the required one): Ready.
         run.events.length = 0;
         expect(await oldBuildReadiness(run.scenario, run.pool)).toEqual({
           ready: true,
           failures: [],
         });
-        expect(failClosed(run.events)).toEqual([]);
+        expect(readinessFailures(run.events)).toEqual([]);
       } finally {
         await run.pool.end();
         await run.scenario.close();

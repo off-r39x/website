@@ -20,6 +20,7 @@ import {
   KARAOKE_RESERVATION_SEQUENCES,
   KARAOKE_RESERVATION_TABLES,
 } from "../harness/db/karaoke-reservations-golden.ts";
+import { readinessFailures } from "../harness/db/readiness-events.ts";
 import { testSessionOptions } from "../harness/db/session-options.ts";
 
 // SPEC-180 INF-HLT-006 (UCR-180-003), PR-GK-2: the build released before GK-2 bundles 0001-0006 and the
@@ -94,9 +95,6 @@ async function expectUtcReadCommitted(client: Client): Promise<void> {
     "read committed",
   );
 }
-
-const failClosed = (events: readonly LogEvent[]) =>
-  events.filter((event) => event.event_name === "security.fail_closed.triggered");
 
 describe("the build before GK-2 stays Ready after 0007 is applied (real PostgreSQL 17)", () => {
   const name = `r39x_gk2_old_${randomUUID().replaceAll("-", "")}`;
@@ -320,7 +318,7 @@ describe("the build before GK-2 stays Ready after 0007 is applied (real PostgreS
       observeDatabase(pool, { log: (event) => events.push(event) });
       try {
         expect(await oldBuildReadiness(pool)).toEqual({ ready: true, failures: [] });
-        expect(failClosed(events)).toEqual([]);
+        expect(readinessFailures(events)).toEqual([]);
       } finally {
         await pool.end();
       }
@@ -380,7 +378,7 @@ describe("the build before GK-2 stays Ready after 0007 is applied (real PostgreS
       observeDatabase(pool, { log: (event) => events.push(event) });
       try {
         expect(await oldBuildReadiness(pool)).toEqual({ ready: true, failures: [] });
-        expect(failClosed(events)).toEqual([]);
+        expect(readinessFailures(events)).toEqual([]);
       } finally {
         await pool.end();
       }
@@ -409,7 +407,7 @@ describe("the build before GK-2 stays Ready after 0007 is applied (real PostgreS
             ready: true,
             failures: [],
           });
-          expect(failClosed(runtimeEvents), service).toEqual([]);
+          expect(readinessFailures(runtimeEvents), service).toEqual([]);
         } finally {
           await runtime.close();
         }

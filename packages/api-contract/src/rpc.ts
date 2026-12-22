@@ -10,7 +10,8 @@ import {
   type provisionCurrentProfileRequestSchema,
   type updateCurrentProfileRequestSchema,
 } from "./schemas/profile.ts";
-import type { createSelfOrdersRpc } from "./self-orders-rpc.ts";
+import type { createSelfOrderCancelRpc } from "./self-order-cancel-rpc.ts";
+import type { createSelfOrderStatusRpc, createSelfOrdersRpc } from "./self-orders-rpc.ts";
 import type {
   createSelfCartPurchaseRpc,
   createSelfPurchaseStartRpc,
@@ -108,6 +109,8 @@ export type AppType = Hono<
   | SchemaOf<ReturnType<typeof createPublicRpc>>
   | SchemaOf<ReturnType<typeof createPublicReadRpc>>
   | SchemaOf<ReturnType<typeof createSelfOrdersRpc>>
+  | SchemaOf<ReturnType<typeof createSelfOrderStatusRpc>>
+  | SchemaOf<ReturnType<typeof createSelfOrderCancelRpc>>
   | SchemaOf<ReturnType<typeof createSelfPurchaseStartRpc>>
   | SchemaOf<ReturnType<typeof createSelfCartPurchaseRpc>>,
   "/"

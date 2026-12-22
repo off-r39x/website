@@ -537,24 +537,22 @@ describe("TC-DB-TXN-005-002 malformed input and states that cannot be written ar
     expect(await snapshot(admin, scope)).toEqual(before);
   }, 30000);
 
-  it("TC-DB-TXN-005-002 a total beyond the largest bigint throws before any write (Q9, PAY-ORD-007, DB-MNY-001)", async () => {
+  // UCR-030-006 (SPEC-030 BR-SAL-011, SPEC-110 section 28): a total above 99,999,999 is no longer an "Order total
+  // exceeds bigint" defect that throws; it is a business result (422 at the API) with a status of its own and nothing
+  // written. The same Test Case ID is kept; the full matrix (Cart, exactly 99,999,999, price defects, order of the
+  // checks) is TC-DB-TXN-005-008 in ucr-030-005-006-purchase-start-repository.test.ts.
+  it("TC-DB-TXN-005-002 a total above 99,999,999 (a unit price of 50,000,000 x 2) is total_over_limit before any write: it does not throw, and no Order, Item, Allocation, counter change or replay record remains (Q9 superseded by UCR-030-006, PAY-ORD-007, DB-MNY-001)", async () => {
     const { eventId, profiles } = await world();
     const p = P(profiles, 0);
-    // 2^62 * 2 = 2^63, one more than the largest bigint.
     const o = await seedOffering(admin, eventId, {
-      unitAmount: "4611686018427387904",
+      unitAmount: 50_000_000,
       capacity: 10,
       purchaseLimit: 5,
     });
     const scope = { profileIds: [p.id], offeringIds: [o.id] };
     const before = await snapshot(admin, scope);
-    // The refusal comes from the function before any write: it carries no SQLSTATE of the database.
-    const refusal = await buy(purchaseInput(p.ref, [entryItem(o.ref, 2)])).then(
-      () => undefined,
-      (error: Error & { code?: string }) => error,
-    );
-    expect(refusal?.message).toMatch(/Order total exceeds bigint/);
-    expect(refusal?.code).toBeUndefined();
+    const result = await buy(purchaseInput(p.ref, [entryItem(o.ref, 2)]));
+    expect((result as { status: string }).status).toBe("total_over_limit");
     expect(await snapshot(admin, scope)).toEqual(before);
   }, 30000);
 });

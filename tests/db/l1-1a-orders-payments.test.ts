@@ -52,6 +52,12 @@ import {
   PURCHASE_API_INSERT_COLUMNS,
   tableAcl,
 } from "../harness/db/purchase-runtime-grants.ts";
+import {
+  expectedWebhookColumnAcl,
+  expectWebhookRuntimePoolBehavior,
+  WEBHOOK_GRANTS_0017,
+  webhookPrivilegeMismatches,
+} from "../harness/db/webhook-receipt-runtime-grants.ts";
 
 // PR-L1-1a C1: the seven Order / payment tables of migration 0006 (app.orders, app.order_items,
 // app.entry_sales_allocations, app.checkout_attempts, app.payment_bindings, app.webhook_receipts and
@@ -2204,14 +2210,18 @@ describe("TC-DB-FK-002-003 the Order / payment foreign keys restrict deletes and
 
 // ---- TC-SEC-DB-001-003 --------------------------------------------------------------------------
 
-// PR-L1-2c0 (0011), PR-L1-2e-0 (0013) and PR-L1-3b-0 (0015) grant these privileges to app_api_runtime; the expectation
-// changes with the grant, not with the implementation. The expected sets are the hand-written ones of
+// PR-L1-2c0 (0011), PR-L1-2e-0 (0013), PR-L1-3b-0 (0015), PR-L1-4a-0 (0016) and PR-L1-4a (0017) grant these privileges to app_api_runtime;
+// the expectation changes with the grant, not with the implementation. The expected sets are the hand-written ones of
 // tests/harness/db/order-runtime-grants.ts (0011 + 0013), checkout-runtime-grants.ts (checkout_attempts and
-// payment_bindings: 0013 + 0015) and purchase-runtime-grants.ts (0011), never read from the live database. 0013 grants
-// app_api_runtime column-level SELECT on checkout_attempts and payment_bindings; 0015 adds their SELECT / INSERT / UPDATE
-// columns of the Checkout repository (no table-level privilege, no binding UPDATE); webhook_receipts and refund_records,
-// and every other role, stay closed.
-describe("TC-SEC-DB-001-003 app_api_runtime has the 0011 grants plus the 0013 column UPDATE (orders, entry_sales_allocations) and column SELECT, and the 0015 column SELECT / INSERT / UPDATE on checkout_attempts and SELECT / INSERT on payment_bindings, and nothing else; the other runtime roles and PUBLIC have no privilege on the seven Order / payment tables (SEC-DB-001..003, real PostgreSQL 17)", () => {
+// payment_bindings: 0013 + 0015), webhook-receipt-runtime-grants.ts (webhook_receipts: 0016 + 0017) and
+// purchase-runtime-grants.ts (0011), never read from the live database. 0013 grants app_api_runtime column-level SELECT on
+// checkout_attempts and payment_bindings; 0015 adds their SELECT / INSERT / UPDATE columns of the Checkout repository (no
+// table-level privilege, no binding UPDATE); 0016 gives webhook_receipts column-level SELECT (stripe_event_id,
+// processing_state) and INSERT (the eight columns of the intake's resolve), no table-level privilege (plan
+// 20261212-l1-4a, review of PR #156); 0017 adds SELECT (updated_at) and UPDATE (updated_at) for the takeover of SPEC-110
+// section 32 step 9, which also lets the role take row locks on webhook_receipts; refund_records and every other role
+// stay closed.
+describe("TC-SEC-DB-001-003 app_api_runtime has the 0011 grants plus the 0013 column UPDATE (orders, entry_sales_allocations) and column SELECT, the 0015 column SELECT / INSERT / UPDATE on checkout_attempts and SELECT / INSERT on payment_bindings, and the 0016 + 0017 column SELECT / INSERT / UPDATE (updated_at) on webhook_receipts, and nothing else; the other runtime roles and PUBLIC have no privilege on the seven Order / payment tables (SEC-DB-001..003, real PostgreSQL 17)", () => {
   const tables = GOLDEN_TABLES.map((g) => ({
     table: g.table,
     columns: g.columns.map((column) => column[0]),
@@ -2220,24 +2230,34 @@ describe("TC-SEC-DB-001-003 app_api_runtime has the 0011 grants plus the 0013 co
   const checkoutNames: string[] = names.filter((name) =>
     (CHECKOUT_TABLES as readonly string[]).includes(name),
   );
+  // webhook_receipts follows its own hand-written grants (0016 + 0017), not the Order constants.
+  const webhookNames: string[] = names.filter((name) => name === WEBHOOK_RECEIPTS);
+  const separateNames = [...checkoutNames, ...webhookNames];
 
   it("TC-SEC-DB-001-003 has_table_privilege, has_any_column_privilege and has_column_privilege of the four runtime roles and PUBLIC equal the plan on every table and column (no difference)", async () => {
     expect(names.length).toBeGreaterThan(0);
     expect(
       await orderPrivilegeMismatches(
         admin,
-        tables.filter((entry) => !checkoutNames.includes(entry.table)),
+        tables.filter((entry) => !separateNames.includes(entry.table)),
+        true,
       ),
     ).toEqual([]);
     expect(checkoutNames.sort()).toEqual([...CHECKOUT_TABLES].sort());
-    expect(await checkoutPrivilegeMismatches(admin)).toEqual([]);
+    expect(await checkoutPrivilegeMismatches(admin, true)).toEqual([]);
+    expect(webhookNames).toEqual([WEBHOOK_RECEIPTS]);
+    expect(await webhookPrivilegeMismatches(admin, WEBHOOK_GRANTS_0017)).toEqual([]);
   });
 
-  it("TC-SEC-DB-001-003 the column ACLs hold only the app_api_runtime INSERT, 0013 / 0015 UPDATE and 0013 / 0015 SELECT columns of the plan (0015 INSERT on the two Checkout tables), the table ACLs name app_migrator and the plan's SELECT grant only, and no role may use the seven identity sequences", async () => {
+  it("TC-SEC-DB-001-003 the column ACLs hold only the app_api_runtime INSERT, 0013 / 0015 / 0017 UPDATE and 0013 / 0015 / 0016 / 0017 SELECT columns of the plan (0015 INSERT on the two Checkout tables, 0016 INSERT on webhook_receipts), the table ACLs name app_migrator and the plan's SELECT grant only, and no role may use the seven identity sequences", async () => {
     expect(await columnAclEntries(admin, names)).toEqual(
       [
-        ...expectedOrderColumnAcl(names.filter((name) => !checkoutNames.includes(name))),
-        ...expectedCheckoutColumnAcl(),
+        ...expectedOrderColumnAcl(
+          names.filter((name) => !separateNames.includes(name)),
+          true,
+        ),
+        ...expectedCheckoutColumnAcl(true),
+        ...expectedWebhookColumnAcl(WEBHOOK_GRANTS_0017),
       ].sort(),
     );
     for (const table of names) {
@@ -2258,18 +2278,26 @@ describe("TC-SEC-DB-001-003 app_api_runtime has the 0011 grants plus the 0013 co
         ).toBe(false);
   });
 
-  it("TC-SEC-DB-001-003 the runtime pools: SELECT succeeds only where granted (table-level, the 0013 columns, or the 0015 columns of the two Checkout tables); on those two the granted INSERT and UPDATE (Attempt) pass and a binding row lock is refused; every other SELECT (SELECT 1, SELECT * and each ungranted column on the column-granted tables), INSERT, UPDATE of an ungranted column, DELETE and TRUNCATE (and an INSERT naming an ungranted column) is refused with 42501", async () => {
+  it("TC-SEC-DB-001-003 the runtime pools: SELECT succeeds only where granted (table-level, the 0013 columns, the 0015 columns of the two Checkout tables, or the 0016 / 0017 columns of webhook_receipts); on those the granted INSERT and UPDATE (Attempt, webhook_receipts.updated_at) pass, a binding row lock is refused and a webhook_receipts row lock passes (0017 grants an UPDATE column); SELECT 1 on a table where the role holds no privilege, SELECT * and a SELECT naming each ungranted column on the column-granted tables (where SELECT 1 passes, because a column privilege exists), INSERT, UPDATE of an ungranted column, DELETE and TRUNCATE (and an INSERT naming an ungranted column) is refused with 42501", async () => {
     await expectOrderRuntimePoolBehavior(
       (role) => poolOf(role as RuntimeRole),
-      GOLDEN_TABLES.filter((g) => !checkoutNames.includes(g.table)).map((g) => ({
+      GOLDEN_TABLES.filter((g) => !separateNames.includes(g.table)).map((g) => ({
         table: g.table,
         updateColumn: g.columns[1]?.[0] as string,
       })),
       await liveUngrantedSelectColumns(admin),
+      true,
     );
     // checkout_attempts and payment_bindings follow the 0013 + 0015 column grants (the 0015 columns are readable, the
     // Attempt is updatable, the binding is not, and an INSERT of the granted columns alone reaches NOT NULL).
-    await expectCheckoutRuntimePoolBehavior((role) => poolOf(role as RuntimeRole), admin);
+    await expectCheckoutRuntimePoolBehavior((role) => poolOf(role as RuntimeRole), admin, true);
+    // webhook_receipts follows the 0016 + 0017 column grants (SELECT stripe_event_id, processing_state and updated_at;
+    // UPDATE of updated_at only, so the row locks pass; an INSERT of the eight granted columns alone reaches NOT NULL).
+    await expectWebhookRuntimePoolBehavior(
+      (role) => poolOf(role as RuntimeRole),
+      admin,
+      WEBHOOK_GRANTS_0017,
+    );
     // Positive control: the granted columns alone pass the privilege check and stop at the first NOT NULL (23502).
     for (const table of names.filter((name) => name in PURCHASE_API_INSERT_COLUMNS))
       await expect(

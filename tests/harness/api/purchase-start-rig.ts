@@ -5,9 +5,15 @@
 // (the real repositories of PR-L1-2b / 2c on a real PostgreSQL 17 pool; the Principal source is a stub that names a
 // real row). Both pass the `purchaseStart` dependency `{ entryPurchases, cartPurchases, eligibility, checkout }`
 // (PR-L1-2d-2 plan D-5: `cartPurchases` is the fourth, required member).
-// The store contract is declared here, not imported, because services/purchase-start.ts does not exist before
-// PR-L1-2d C4. Synthetic data only; nothing here is reachable from production code (production-no-tests).
+// The store inputs are declared here; the store results are derived from the production ports (EntryPurchaseStore,
+// CartPurchaseStore in services/purchase-start.ts), so a status the port adds, renames or reshapes (such as
+// `total_over_limit`, BR-SAL-011) is type-checked in every test that answers it (PR #159 review).
+// Synthetic data only; nothing here is reachable from production code (production-no-tests).
 import { type AppRateLimit, createApp } from "../../../apps/api/src/api/app.ts";
+import type {
+  CartPurchaseStore,
+  EntryPurchaseStore,
+} from "../../../apps/api/src/api/services/purchase-start.ts";
 import {
   AuthFailure,
   type PrincipalRecord,
@@ -74,15 +80,10 @@ export interface OrderSummaryRow {
   currency: string;
   totalAmount: string;
 }
-export type EntryPurchaseStoreResult =
-  | { status: "created" | "replay" | "existing"; order: OrderSummaryRow }
-  | { status: "reused" }
-  | {
-      status: "rejected";
-      itemFailures: { kind: "ENTRY"; targetRef: string; reasons: PurchaseReasonName[] }[];
-    }
-  | { status: "commit_unknown" }
-  | { status: "unavailable" };
+/** What the production EntryPurchaseStore port answers (created/replay/existing, reused, rejected, total_over_limit, ...). */
+export type EntryPurchaseStoreResult = Awaited<
+  ReturnType<EntryPurchaseStore["acquireEntryAllocationAndCreateOrder"]>
+>;
 
 export const orderSummary = (overrides: Partial<OrderSummaryRow> = {}): OrderSummaryRow => ({
   orderRef: ORDER_REF,
@@ -166,19 +167,10 @@ export interface CartPurchaseStoreInput {
     requestDigest: Uint8Array;
   };
 }
-export type CartPurchaseStoreResult =
-  | { status: "created" | "replay" | "existing"; order: OrderSummaryRow }
-  | { status: "reused" }
-  | {
-      status: "rejected";
-      itemFailures: {
-        kind: "ENTRY" | "GOODS";
-        targetRef: string;
-        reasons: PurchaseReasonName[];
-      }[];
-    }
-  | { status: "commit_unknown" }
-  | { status: "unavailable" };
+/** What the production CartPurchaseStore port answers. */
+export type CartPurchaseStoreResult = Awaited<
+  ReturnType<CartPurchaseStore["acquirePurchaseAllocationsAndCreateOrder"]>
+>;
 
 export const cartCreated = (purpose = "ENTRY_GOODS_PURCHASE"): CartPurchaseStoreResult => ({
   status: "created",

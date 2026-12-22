@@ -4,6 +4,26 @@
 // packages/domain and use-case contracts to packages/application.
 export { type ConstraintTable, resolveConstraintViolation } from "./constraint-violation.ts";
 export {
+  type CancelClaim,
+  type CancelContext,
+  type CancelOrderResult,
+  type CancelReview,
+  cancelOwnOrder,
+  type OrderCancellationDeps,
+  type OrderCancellationStore,
+} from "./order-cancel.ts";
+export {
+  listOwnOrders,
+  type OwnerOrderListRecord,
+  type OwnerOrderListStore,
+  orderListItemOf,
+} from "./order-list.ts";
+export {
+  type OwnerOrderReadStore,
+  type OwnerOrderRecord,
+  readOwnOrderStatus,
+} from "./order-status.ts";
+export {
   type AnnouncementSummaryRecord,
   type EntryOfferingSaleRecord,
   type GoodsSaleRecord,
@@ -32,6 +52,7 @@ export {
   type OwnPurchaseEligibilityResult,
   type PurchaseEligibilityStore,
   type PurchaseKind,
+  passesPurchaseStartPrecheck,
 } from "./purchase-eligibility.ts";
 export {
   type CartPurchaseItem,

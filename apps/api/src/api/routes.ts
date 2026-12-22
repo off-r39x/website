@@ -166,6 +166,18 @@ export const ROUTES: readonly RouteRegistration[] = Object.freeze([
     operationId: "API-PUR-ELG-001",
     rateLimitClass: "self_read",
   },
+  {
+    method: "GET",
+    path: "/api/v1/self/orders",
+    operationId: "API-ORD-001",
+    rateLimitClass: "self_read",
+  },
+  {
+    method: "GET",
+    path: "/api/v1/self/orders/:order_ref",
+    operationId: "API-ORD-003",
+    rateLimitClass: "self_read",
+  },
   ...authTransportRoutes,
 ]);
 assertRouteRegistry(ROUTES);
@@ -189,37 +201,59 @@ export const CART_PURCHASE_ROUTE: RouteRegistration = Object.freeze({
   rateLimitClass: "purchase_checkout",
   resourceReferences: Object.freeze(["offering_ref", "goods_ref"] as const),
 });
-const ROUTES_WITH_ENTRY_PURCHASE: readonly RouteRegistration[] = Object.freeze([
+/** API-ORD-002 (SPEC-110 §30, §56.1, API-RLC-006): registered only in a release that has an order cancellation dependency. */
+export const ORDER_CANCEL_ROUTE: RouteRegistration = Object.freeze({
+  method: "POST",
+  path: "/api/v1/self/orders/:order_ref/cancel",
+  operationId: "API-ORD-002",
+  rateLimitClass: "purchase_checkout",
+  resourceReferences: Object.freeze(["order_ref"] as const),
+});
+// Every registration a release can contain, one frozen array per combination of the three options. The catalog is
+// checked once at load (DEV-RLM-005); a combination without an option is the array that existed before it.
+const registryKey = (entry: boolean, cart: boolean, cancel: boolean) =>
+  `${entry ? 1 : 0}${cart ? 1 : 0}${cancel ? 1 : 0}`;
+const RELEASE_REGISTRIES: ReadonlyMap<string, readonly RouteRegistration[]> = new Map(
+  [false, true].flatMap((entry) =>
+    [false, true].flatMap((cart) =>
+      [false, true].map((cancel): [string, readonly RouteRegistration[]] => {
+        const added = [
+          ...(entry ? [ENTRY_PURCHASE_ROUTE] : []),
+          ...(cart ? [CART_PURCHASE_ROUTE] : []),
+          ...(cancel ? [ORDER_CANCEL_ROUTE] : []),
+        ];
+        const routes = added.length === 0 ? ROUTES : Object.freeze([...ROUTES, ...added]);
+        assertRouteRegistry(routes);
+        return [registryKey(entry, cart, cancel), routes];
+      }),
+    ),
+  ),
+);
+const ROUTES_WITH_ALL_RELEASE_ROUTES = Object.freeze([
   ...ROUTES,
   ENTRY_PURCHASE_ROUTE,
-]);
-const ROUTES_WITH_CART_PURCHASE: readonly RouteRegistration[] = Object.freeze([
-  ...ROUTES,
   CART_PURCHASE_ROUTE,
+  ORDER_CANCEL_ROUTE,
 ]);
-const ROUTES_WITH_ENTRY_AND_CART_PURCHASE: readonly RouteRegistration[] = Object.freeze([
-  ...ROUTES,
-  ENTRY_PURCHASE_ROUTE,
-  CART_PURCHASE_ROUTE,
-]);
-// The catalog (every registration a release can contain) is checked once at load (DEV-RLM-005).
-assertRouteRegistry(ROUTES_WITH_ENTRY_PURCHASE);
-assertRouteRegistry(ROUTES_WITH_CART_PURCHASE);
-assertRouteRegistry(ROUTES_WITH_ENTRY_AND_CART_PURCHASE);
 
 /**
  * The route registry of a release (D-7 of PR-L1-2d): the base ROUTES, plus the Entry purchase when the app is given
- * a purchase start dependency, and the Cart purchase when `cartPurchase` is true (the app passes both from the one
- * dependency, but each is its own option). A route that is not registered is not mounted, and the sale kinds of API-PUB-005 and
- * API-PUR-ELG-001 follow the registry (UCR-110-004), so nothing here is switched by an environment variable.
+ * a purchase start dependency, the Cart purchase when `cartPurchase` is true (the app passes both from the one
+ * dependency, but each is its own option) and the order cancellation (API-ORD-002) when `orderCancel` is true. A route
+ * that is not registered is not mounted, and the sale kinds of API-PUB-005 and API-PUR-ELG-001 follow the registry
+ * (UCR-110-004), so nothing here is switched by an environment variable.
  */
 export function releaseRouteRegistry(options: {
   readonly entryPurchase: boolean;
   readonly cartPurchase?: boolean;
+  readonly orderCancel?: boolean;
 }): readonly RouteRegistration[] {
-  if (options.cartPurchase === true)
-    return options.entryPurchase ? ROUTES_WITH_ENTRY_AND_CART_PURCHASE : ROUTES_WITH_CART_PURCHASE;
-  return options.entryPurchase ? ROUTES_WITH_ENTRY_PURCHASE : ROUTES;
+  const registry = RELEASE_REGISTRIES.get(
+    registryKey(options.entryPurchase, options.cartPurchase === true, options.orderCancel === true),
+  );
+  // Every combination is in the catalog.
+  if (registry === undefined) throw new Error("Unknown release route registry");
+  return registry;
 }
 assertAuthAllowlist(
   ROUTES.filter((route) => route.path.startsWith("/auth/")).map((route) => ({
@@ -233,7 +267,7 @@ assertAuthAllowlist(
 export const LOGGED_ROUTE_TEMPLATES: ReadonlySet<string> = new Set([
   "/internal/health/live",
   "/internal/health/ready",
-  ...ROUTES_WITH_ENTRY_AND_CART_PURCHASE.map((route) => route.path),
+  ...ROUTES_WITH_ALL_RELEASE_ROUTES.map((route) => route.path),
 ]);
 
 export interface RouteClassification {
@@ -259,13 +293,27 @@ export function createRouteClassifier(routes: readonly RouteRegistration[]): Rou
 export const classifyRequest: RouteClassifier = createRouteClassifier(ROUTES);
 
 /**
- * SEC-API-029: paths whose only Operation takes POST but only reads, so no request to them is state-changing and
- * the state-changing Origin check does not apply (an unregistered method there answers 405, SPEC-110 §21).
+ * SEC-API-029: Operations that take POST but only read. The state-changing path matcher does not count them as a
+ * state-changing registration.
  */
 const READ_ONLY_POST_OPERATIONS: ReadonlySet<string> = new Set(["API-PUR-ELG-001"]);
-export function isReadOnlyPostPath(path: string): boolean {
-  const operationId = classifyRequest("POST", path)?.operationId;
-  return operationId != null && READ_ONLY_POST_OPERATIONS.has(operationId);
+
+/**
+ * SPEC-140 §29.2 applies to state-changing requests, decided per path: a path on which the registry has any
+ * state-changing Operation (not GET / HEAD, not a read that takes POST) is checked, including for a method that is
+ * not registered there. A path without one answers 405 / 404 even without an Origin (SPEC-110 §21). `createApp`
+ * passes its own release registry, so the answer agrees with the mounted routes and notFound.
+ */
+export function createStateChangingPathMatcher(
+  routes: readonly RouteRegistration[],
+): (path: string) => boolean {
+  const router = new TrieRouter<true>();
+  for (const route of routes) {
+    if (route.method === "GET") continue;
+    if (route.operationId !== null && READ_ONLY_POST_OPERATIONS.has(route.operationId)) continue;
+    router.add("ALL", route.path, true);
+  }
+  return (path) => router.match("ALL", path)[0].length > 0;
 }
 
 export interface MountedRoute {

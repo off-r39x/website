@@ -105,7 +105,11 @@ describe("TC-API-005-203 evaluateOwnPurchaseEligibility reads once and keeps the
       });
   });
 
-  it("TC-API-005-203 every item has the five fields only", async () => {
+  // UCR-030-006 (plan S-3): the service result carries the read unit price as an internal sixth field (`unitAmount`,
+  // a decimal string, null for a target with no row and for a Karaoke) for the purchase start pre-check. The five fields
+  // are unchanged and the HTTP response of API-PUR-ELG-001 still has the five keys only (TC-API-005-209 and
+  // TC-RLM-004-296 assert the response).
+  it("TC-API-005-203 every item has the five fields and the internal unitAmount, nothing else", async () => {
     const store = createRecordingPurchaseEligibilityStore();
     const items = ok(
       await evaluateOwnPurchaseEligibility(
@@ -117,7 +121,14 @@ describe("TC-API-005-203 evaluateOwnPurchaseEligibility reads once and keeps the
     );
     for (const entry of items)
       expect(Object.keys(entry).sort()).toEqual(
-        ["kind", "maxPurchasableQuantity", "purchasable", "reasons", "targetRef"].sort(),
+        [
+          "kind",
+          "maxPurchasableQuantity",
+          "purchasable",
+          "reasons",
+          "targetRef",
+          "unitAmount",
+        ].sort(),
       );
   });
 });
@@ -159,6 +170,7 @@ describe("TC-API-005-203 the mount flag decides SALES_STOPPED (UCR-110-004, SPEC
         purchasable: true,
         reasons: [],
         maxPurchasableQuantity: 4,
+        unitAmount: "1000",
       },
     ]);
   });

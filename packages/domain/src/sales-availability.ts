@@ -5,8 +5,8 @@
 // purchase eligibility (API-PUR-ELG-001, ./purchase-eligibility): the public state is its first reason
 // without the per-user and quantity conditions, with the remaining stock read as a flag (no counter).
 
-import { assertNever } from "./assert-never";
-import type { PurchaseSaleConditions } from "./purchase-eligibility";
+import { assertNever } from "./assert-never.ts";
+import type { PurchaseSaleConditions } from "./purchase-eligibility.ts";
 
 export type PublicEntryUnavailableReason =
   | "SALES_NOT_STARTED"

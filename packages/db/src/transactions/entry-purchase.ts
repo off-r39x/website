@@ -21,7 +21,13 @@
 // savepoint taken before the claim, so a rejection writes no record (API-IDM-004).
 
 import type { OrderState, PurchaseReason } from "@off-r39x/domain";
-import { deriveOrderPurpose, evaluatePurchaseEligibility, ORDER_STATES } from "@off-r39x/domain";
+import {
+  deriveOrderPurpose,
+  evaluatePurchaseEligibility,
+  isSaleName,
+  isWithinSaleAmountLimit,
+  ORDER_STATES,
+} from "@off-r39x/domain";
 import { DrizzleQueryError, eq, Param, sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { PgDialect } from "drizzle-orm/pg-core";
@@ -115,6 +121,8 @@ export type PurchaseAllocationOrderCreate =
     }
   | { readonly status: "reused" }
   | { readonly status: "rejected"; readonly itemFailures: readonly PurchaseStartItemFailure[] }
+  /** The Order total is above BR-SAL-011 (UCR-030-006). Nothing was written and no replay record is kept. */
+  | { readonly status: "total_over_limit" }
   | { readonly status: "commit_unknown" }
   | { readonly status: "unavailable" };
 
@@ -130,6 +138,7 @@ export type EntryAllocationOrderCreate =
   | { readonly status: "existing"; readonly order: PurchaseOrderSummary }
   | { readonly status: "reused" }
   | { readonly status: "rejected"; readonly itemFailures: readonly PurchaseItemFailure[] }
+  | { readonly status: "total_over_limit" }
   | { readonly status: "commit_unknown" }
   | { readonly status: "unavailable" };
 
@@ -147,7 +156,6 @@ const ENTRY_PURPOSE = "ENTRY_TICKET_PURCHASE";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const MAX_ITEMS = 50;
 const MAX_QUANTITY = 2147483647;
-const MAX_BIGINT = 9223372036854775807n;
 const GOODS_READ_ATTEMPTS = 3;
 const OPERATION_IDS: readonly string[] = ["API-PUR-ENTRY-001", "API-PUR-CART-001"];
 const dialect = new PgDialect();
@@ -627,25 +635,35 @@ export function createEntryPurchaseRepository(pool: Pool) {
       return { status: "rejected", itemFailures: failures };
     }
 
-    // 8. A state that cannot be written is a defect and throws before any write: a total within bigint
-    // (PAY-ORD-007, plan Q9). Every line's row was checked for one currency in step 6c.
+    // 8. A state that cannot be written is a defect and throws before any write (SPEC-110 section 28): a Snapshot
+    // name (BR-SAL-010) and a unit price (BR-SAL-011) are checked here rather than left to a CHECK's 23514, and the
+    // messages carry no value. The order is currency (6c), judgement (7), name, unit price, then the total. Every
+    // line's row was checked for one currency in step 6c.
     const lines: Line[] = input.items.map((item) => {
       const row =
         item.kind === "GOODS" ? goodsByRef.get(item.goodsRef) : byRef.get(item.offeringRef);
       if (row === undefined) throw new Error("Item target vanished under its lock");
+      if (!isSaleName(row.name)) throw new Error("A sale name breaks BR-SAL-010");
+      const unitAmount = BigInt(row.unit_amount);
+      if (!isWithinSaleAmountLimit(unitAmount)) throw new Error("A unit amount breaks BR-SAL-011");
       return {
         item,
         id: row.id,
         name: row.name,
         unitAmount: row.unit_amount,
         currency: row.currency,
-        amount: BigInt(row.unit_amount) * BigInt(item.quantity),
+        amount: unitAmount * BigInt(item.quantity),
       };
     });
     const currency = lines[0]?.currency;
     if (currency === undefined) throw new Error("An Order has no Item");
     const total = lines.reduce((sum, line) => sum + line.amount, 0n);
-    if (total > MAX_BIGINT) throw new Error("Order total exceeds bigint");
+    if (!isWithinSaleAmountLimit(total)) {
+      // UCR-030-006: back to before the claim like a rejection, so no replay record stays and a resend with the
+      // same key is judged again as a first request. The Order is never split.
+      await client.query(`ROLLBACK TO SAVEPOINT ${SAVEPOINT}`);
+      return { status: "total_over_limit" };
+    }
     const derived = deriveOrderPurpose(lines.map((line) => line.item.kind));
     const purpose = PURPOSES.find((value) => value === derived);
     if (purpose === undefined || (options.entryOnly && purpose !== ENTRY_PURPOSE))
@@ -830,10 +848,12 @@ export function createEntryPurchaseRepository(pool: Pool) {
      * Starts an Entry purchase in one transaction (plan §4.2). `created` is a new Order; `replay` the same
      * key and content again; `existing` the Order the cause key already names (the record was lost);
      * `reused` the same key with other content (nothing written); `rejected` one or more Items cannot be
-     * bought (nothing written, every failing Item listed in input order); `commit_unknown` a lost COMMIT
-     * answer (the caller reconciles by retrying the same key); `unavailable` a temporary database failure.
-     * Defects (malformed input, a missing Profile, mixed currencies, an overflowing total, 23514, a cause key
-     * of another Profile, a missing privilege) throw.
+     * bought (nothing written, every failing Item listed in input order); `total_over_limit` the Order total
+     * would exceed the amount limit (BR-SAL-011; nothing written, no replay record, answered as 422);
+     * `commit_unknown` a lost COMMIT answer (the caller reconciles by retrying the same key); `unavailable` a
+     * temporary database failure. Defects (malformed input, a missing Profile, mixed currencies, a Snapshot
+     * name or unit amount that breaks BR-SAL-010 / BR-SAL-011, 23514, a cause key of another Profile, a
+     * missing privilege) throw.
      */
     async acquireEntryAllocationAndCreateOrder(
       rawInput: AcquireEntryAllocationInput,

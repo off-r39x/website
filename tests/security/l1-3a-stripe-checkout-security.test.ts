@@ -93,6 +93,7 @@ describe("PR-L1-3a input validation", () => {
   const cases: [string, (r: Mutable) => unknown, ("live" | "test")?][] = [
     ["unitAmount 1.5", (r) => with0(r, { unitAmount: 1.5 })],
     ["unitAmount -1", (r) => with0(r, { unitAmount: -1 })],
+    // The next two stay refused, now also as amounts above BR-SAL-011 (TC-BR-SAL-011-002 holds the limit's own boundary).
     ["unitAmount above MAX_SAFE_INTEGER", (r) => with0(r, { unitAmount: 2 ** 53 })],
     ["unitAmount NaN", (r) => with0(r, { unitAmount: Number.NaN })],
     ["unitAmount as a string", (r) => with0(r, { unitAmount: "3000" })],
@@ -118,7 +119,8 @@ describe("PR-L1-3a input validation", () => {
     ["name blank", (r) => with0(r, { name: "   " })],
     ["name with a control character", (r) => with0(r, { name: "Bad\u0007Name" })],
     ["name with a newline", (r) => with0(r, { name: "Bad\nName" })],
-    ["name 251 characters", (r) => with0(r, { name: "あ".repeat(251) })],
+    // UCR-030-005 (SPEC-030 BR-SAL-010, SPEC-070 section 8): the limit is 200 Unicode code points, not 250 UTF-16 units.
+    ["name 201 characters (code points)", (r) => with0(r, { name: "あ".repeat(201) })],
     ["name not a string", (r) => with0(r, { name: 7 })],
     ["orderRef not a UUID", (r) => ({ ...r, orderRef: "order-1" })],
     ["attemptRef not a UUID", (r) => ({ ...r, attemptRef: "not-a-uuid" })],
@@ -205,7 +207,7 @@ describe("PR-L1-3a input validation", () => {
     expect(harness.transport.calls).toBe(0);
   });
 
-  it("TC-SEC-PAY-003-002 accepts the boundary values (zero amount, 250-character name, 100 items, 255-character key, upper-case UUID, loopback http in test mode)", async () => {
+  it("TC-SEC-PAY-003-002 accepts the boundary values (zero amount, 200-code-point name of four-byte characters, 100 items, 255-character key, upper-case UUID, loopback http in test mode)", async () => {
     const harness = createHarness();
     const request = validRequest();
     request.idempotencyKey = "k".repeat(255);
@@ -213,7 +215,8 @@ describe("PR-L1-3a input validation", () => {
     request.successUrl = "http://localhost:5173/checkout/success";
     request.cancelUrl = "http://127.0.0.1:5173/checkout/cancel";
     request.lineItems = Array.from({ length: 100 }, (_, i) => ({
-      name: i === 0 ? "あ".repeat(250) : `Synthetic item ${i}`,
+      // 200 code points of four bytes each (400 UTF-16 units): the UTF-16 length of the old 250 limit would refuse it.
+      name: i === 0 ? "\u{1F600}".repeat(200) : `Synthetic item ${i}`,
       unitAmount: i === 0 ? 0 : 1,
       quantity: 1,
     }));

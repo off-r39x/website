@@ -1,8 +1,18 @@
 import { pathToFileURL } from "node:url";
 import { createWorker } from "@off-r39x/application/worker";
-import { getBuildMigrationSetHash, parseServerConfig } from "@off-r39x/config";
+import {
+  asSecurityConfiguration,
+  getBuildMigrationSetHash,
+  parseServerConfig,
+  SecurityConfigurationError,
+} from "@off-r39x/config";
 import { checkReadiness, createDatabase } from "@off-r39x/db";
-import { createLogger } from "@off-r39x/observability";
+import {
+  createLogger,
+  STARTUP_SECURITY_CONFIGURATION_RECORD,
+  type WorkerHostFailure,
+  workerHostFailureRecord,
+} from "@off-r39x/observability";
 import { createResendLookup } from "@off-r39x/provider-resend";
 import { createStripeLookup } from "@off-r39x/provider-stripe";
 import { systemClock } from "@off-r39x/reliability";
@@ -21,27 +31,29 @@ export function bootstrapReconciliationWorker(env: Readonly<Record<string, strin
   });
   const databaseUrl = new URL(config.database.connectionString);
   databaseUrl.searchParams.delete("sslmode");
-  const database = createDatabase({
-    connectionString: databaseUrl.toString(),
-    environment: config.environment,
-    service: "reconciliation-worker",
-    logger,
-  });
+  const database = asSecurityConfiguration(() =>
+    createDatabase({
+      connectionString: databaseUrl.toString(),
+      environment: config.environment,
+      service: "reconciliation-worker",
+      logger,
+    }),
+  );
 
-  const failure = () =>
-    logger.log({
-      event_name: "security.fail_closed.triggered",
-      level: "ERROR",
-      result: "FAILED",
-      failure_class: "TEMPORARY_FAILURE",
-      is_retry: false,
-    });
+  // OBS-REC-010: a Worker host failure is never security.fail_closed.triggered; the record is built in one place.
+  const emit = (failure: WorkerHostFailure) => {
+    try {
+      logger.log(workerHostFailureRecord(failure));
+    } catch {
+      /* Logging is not Worker authority. */
+    }
+  };
   const providers = {
     email: createResendLookup(config.resend.apiKey, fetch, logger),
     payment: createStripeLookup(config.stripe.secretKey, logger),
   };
   const locks = createAdvisoryLock(database.pool);
-  const worker = createWorker(systemClock, [], failure);
+  const worker = createWorker(systemClock, [], (job) => emit({ kind: "JOB_FAILED", ...job }));
   const host = startWorkerHost({
     worker,
     port: config.http.port,
@@ -59,7 +71,7 @@ export function bootstrapReconciliationWorker(env: Readonly<Record<string, strin
         })
       ).ready,
     close: database.close,
-    failure,
+    report: emit,
   });
   // Empty registry has no invented operation keys, side effects or success metrics.
   return { ...host, providers, worker, locks };
@@ -74,25 +86,20 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     };
     process.once("SIGTERM", stop);
     process.once("SIGINT", stop);
-  } catch {
+  } catch (error) {
     const environment = process.env.APP_ENV;
     if (
-      environment === "production" ||
-      environment === "staging" ||
-      environment === "development" ||
-      environment === "test"
+      error instanceof SecurityConfigurationError &&
+      (environment === "production" ||
+        environment === "staging" ||
+        environment === "development" ||
+        environment === "test")
     )
       createLogger({
         service: "RECONCILIATION_WORKER",
         environment,
         actor_type: "SCHEDULED_RECONCILIATION",
-      }).log({
-        event_name: "security.fail_closed.triggered",
-        level: "ERROR",
-        result: "FAILED",
-        failure_class: "SECURITY_FAILURE",
-        is_retry: false,
-      });
+      }).log(STARTUP_SECURITY_CONFIGURATION_RECORD);
     process.exitCode = 1;
   }
 }

@@ -98,7 +98,13 @@ const contract = JSON.parse(readFileSync(contractUrl, "utf8")) as SchemaContract
 // createPurchaseEligibilityRepository for API-PUR-ELG-001 (22 -> 23); this expectation changed by the
 // specification (a new Operation's read), not by the implementation.
 // PR-L1-2c adds createEntryPurchaseRepository (23 -> 24). PR #126 adds BusinessProfileNotFoundError
-// (24 -> 25) and PR-L1-2e-2 adds createOrderReleaseRepository (25 -> 26).
+// (24 -> 25) and PR-L1-2e-2 adds createOrderReleaseRepository (25 -> 26). PR-L1-2e-1a adds
+// createOwnerOrderReadRepository for API-ORD-003 (26 -> 27); this expectation changed by the specification (a new
+// Operation's read, UCR-110-019), not by the implementation. PR-L1-2e-3 adds createOrderCancellationRepository for
+// API-ORD-002 (27 -> 28; SPEC-110 §30): the owner-safe read of the cancel context, the record functions and the release
+// in one repository. This expectation changes by the specification (a new Operation), not by the implementation.
+// PR-L1-3b adds createCheckoutAttemptRepository (28 -> 29).
+// PR-L1-4a adds createWebhookReceiptRepository for API-WHK-001 (29 -> 30).
 const EXPECTED_ROOT_EXPORTS = [
   "BusinessProfileNotFoundError",
   "DatabaseUnavailableError",
@@ -106,13 +112,17 @@ const EXPECTED_ROOT_EXPORTS = [
   "checkReadiness",
   "classifyDatabaseError",
   "computeMigrationSetHash",
+  "createCheckoutAttemptRepository",
   "createCurrentProfileRepository",
   "createDatabase",
   "createEntryPurchaseRepository",
+  "createOrderCancellationRepository",
   "createOrderReleaseRepository",
+  "createOwnerOrderReadRepository",
   "createPrincipalRepository",
   "createPublicContentRepository",
   "createPurchaseEligibilityRepository",
+  "createWebhookReceiptRepository",
   "enqueueNotificationRequest",
   "insertAuditEvent",
   "installBaselineRoles",
@@ -186,13 +196,13 @@ describe("TC-DEV-DB-001-001 db package public surface", () => {
     expect(contract.schemas.map(([name]) => name)).toContain("app");
   });
 
-  it("TC-DEV-DB-001-001 @off-r39x/db root exports exactly the 26 runtime names", async () => {
+  it("TC-DEV-DB-001-001 @off-r39x/db root exports exactly the 30 runtime names", async () => {
     const rootModule = await import("@off-r39x/db");
 
     // (4) runtime exports only; type-only exports are erased and out of scope. Importing the
     // package must not open a connection: createDatabase is never called here.
     expect(Object.keys(rootModule).sort()).toEqual(EXPECTED_ROOT_EXPORTS);
-    expect(EXPECTED_ROOT_EXPORTS).toHaveLength(26);
+    expect(EXPECTED_ROOT_EXPORTS).toHaveLength(30);
     // The schema is intentionally not part of the root surface.
     expect(rootModule).not.toHaveProperty("businessProfiles");
     expect(rootModule).not.toHaveProperty("roleAssignments");

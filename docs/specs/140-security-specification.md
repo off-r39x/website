@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-140
 title: Security Specification
-version: 2.8.0
+version: 2.10.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -831,6 +831,8 @@ S1 Secretは次のruleでrotateする。
 
 Routine rotationではcurrent / previous webhook verification secretのdual verificationを最大 **24時間** 許可する。どちらで検証成功したかはinternal metadataとして区別する。
 
+Stripe Webhookでは、current / previousは `SPEC-180` §30.2 の `STRIPE_WEBHOOK_SECRET` / `STRIPE_WEBHOOK_SECRET_PREVIOUS` とする。どちらで検証成功したか（internal metadata）は `SPEC-160` §30 の `signature_secret_slot`（log）に残し、Webhook Receiptの列と `canonical_snapshot` には残さない。24時間は `SPEC-180` §29 の手順で守り、APIは時刻で判定しない。
+
 Compromise rotationではprevious secretを即時revokeし、overlapを許可しない。
 
 **SEC-KEY-007:** old secretで検証できたことを理由にtimestamp / event dedupeをskipしない。
@@ -879,9 +881,9 @@ QR key rotationはPart XIを使用する。Active Tokenが旧versionで存在す
 
 ## 50. Webhook stale / replay / livemode
 
-**SEC-PAY-011:** signatureがvalidでも、EventがEnvironmentと一致しない、Payment Bindingが一意に解決不能、amount / currency mismatch、unexpected stateの場合はBusiness Confirmationを行わずReview boundaryへ送る。
+**SEC-PAY-011:** signatureがvalidでも、Payment Bindingが一意に解決不能、amount / currency mismatch、unexpected stateの場合はBusiness Confirmationを行わずReview boundaryへ送る。Eventの `livemode` が当該環境のStripe modeと一致しない場合と、トップレベルの `account` が欠落・nullのいずれでもない場合（`SPEC-070` §8）は、Review boundaryへ送らず、`SEC-PAY-012` のとおり拒否する。
 
-**SEC-PAY-012:** Productionではverified Stripe Eventの`livemode`がProduction configurationと一致することを要求する。Test-mode EventでProduction Orderを更新しない。
+**SEC-PAY-012:** 各環境で、verified Stripe Eventの `livemode` が当該環境のStripe mode（`SPEC-180` §8.1・§30。`production` は `true`、`staging`・`development`・`test` は `false`）と一致することを要求する。一致しないEventは、署名検証の成功の後にJSONとして読めないEvent、provider eventの形を満たさないEvent、トップレベルの `account` が欠落・nullのいずれでもないEventとともに、`SPEC-110` §32 手順5のとおり `400 WEBHOOK_SIGNATURE_INVALID` で拒否し、Webhook Receiptを作らず、Business Databaseを読み書きせず、Review boundaryへ送らない。Test-mode EventでProduction Orderを更新しない。
 
 ## 51. Refund security
 
@@ -1239,7 +1241,7 @@ Class IDは `SPEC-110` のassignment、runtime configuration、metric label、te
 
 **複数のresourceを持つoperation:** `API-PUR-CART-001` は最大50件のItemを含む。段階3は、bodyの検証（件数、重複、Karaoke混入、型。これらの違反は `400` で、段階3へ到達しない）の後、全Itemのdistinctな参照（ENTRYは `offering_ref`、GOODSは `goods_ref`）を抽出し、`purchase_checkout` のresource ruleを**全てのresourceを含む1回のatomic評価**で行う（`SEC-ABU-013`）。1 requestは、各distinct resourceのcounterに1件ずつ記録する（quantityには依存しない）。どれか1つのresourceでも上限に達していれば、全resourceのcounterを記録せず `429` で拒否する。`Retry-After` は超過した全resourceの中で最長のものとする（`SEC-ABU-007`）。先頭のItemだけを評価して残りを評価しない構成、およびItemごとに別々の評価で記録する構成は、後方のItemのresource上限を回避したり、一部のresourceだけが記録された状態を残したりするため認めない。1回の評価に含めるresource数は、Cartの件数上限と同じ最大50である。実装のportは、1つのruleに複数のresource referenceを渡せなければならない。operationごとのresource referenceは `SPEC-110` `API-RLC-006` が定める。
 
-**購入開始の事前確認:** 購入開始operationは、対象が公開商品で、owner relationを持たず、認可確認が `purchase.start` の確認（認証済み利用者に許可されるCapability。`SPEC-060`）だけである。事前確認と段階3は、`purchase.start` の確認が成功した後に行う（`purchase.start` の確認より前の手順（認証、メール確認、Business Profile解決。`SPEC-110` §24の手順2〜5）または `purchase.start` の確認で拒否されたrequestは、事前確認にも段階3にも到達しない。`SPEC-060` で `purchase.start` がDenyなのはGuestだけである）。段階3を `purchase.start` の確認の直後に評価すると、認証済みの少数の主体が、購入できない数量や未知の参照を指定するだけで、正規の購入者の共有商品枠（60件/分）を使い切り、未知のUUIDで大量のcounter keyも作れる。そこで、段階3の前に、DBを更新もlockもしない読取り専用の購入可否の事前確認（`API-PUR-ELG-001` と同じ判定。Order、Allocation、Hold、counter等を書かない）を全対象に行う。(1) **全対象が購入可能**と判定された場合だけ、その対象の参照について段階3を評価する。(2) 1つでも存在しない、または購入条件を満たさない対象（`purchasable=false`）がある場合は、段階3を評価も記録もせず、そのまま手順8の業務Transactionへ進む。Transactionの結果が権威であり、事前確認の結果から応答を決めない。replay・既存の結果への収束（`SPEC-110` §18.1・§52。例: 先の要求で確保が成立した後に売切れになり、同じkey・同じ内容で再送された場合）に当たる場合は、その規則の応答を返す。Transactionの判定で不成立が確定した場合に、各Operationの定める権威的な不成立の応答（例: `API-PUR-CART-001` は `409 STATE_CONFLICT` の `item_failures`、`API-PUR-ENTRY-001` は `SPEC-110` `API-PUR-ENTRY-001` のConflictの対応）を返す（`UCR-110-016`）。(3) 事前確認は非公開と不存在を区別しない（`NOT_PUBLIC_OR_NOT_FOUND`）。段階3のkeyは存在する公開商品だけから作られ、keyの数はカタログの商品数で抑えられる。(4) 事前確認とTransactionの間に状態が変わりうる。事前確認が購入可能でもTransactionが失敗した場合、段階3は記録されたままである（`SEC-ABU-013`）。事前確認が購入不可でもTransactionが成功した場合、その1件は段階3を通らない。Transactionが権威であり、事前確認は段階3の対象を絞るための補助である。(5) 事前確認のDB readは、段階2のsubject rule（3回/10秒、12回/分）で抑えられる。残る影響: 購入可能な商品を指定する認証済みの複数主体は、共有商品枠を消費できる。これは実際の在庫確保を伴う操作であり、枠の公平性ではなく在庫確保の悪用として別の対策が必要である（`SEC-ABU-032`）。
+**購入開始の事前確認:** 購入開始operationは、対象が公開商品で、owner relationを持たず、認可確認が `purchase.start` の確認（認証済み利用者に許可されるCapability。`SPEC-060`）だけである。事前確認と段階3は、`purchase.start` の確認が成功した後に行う（`purchase.start` の確認より前の手順（認証、メール確認、Business Profile解決。`SPEC-110` §24の手順2〜5）または `purchase.start` の確認で拒否されたrequestは、事前確認にも段階3にも到達しない。`SPEC-060` で `purchase.start` がDenyなのはGuestだけである）。段階3を `purchase.start` の確認の直後に評価すると、認証済みの少数の主体が、購入できない数量や未知の参照を指定するだけで、正規の購入者の共有商品枠（60件/分）を使い切り、未知のUUIDで大量のcounter keyも作れる。そこで、段階3の前に、DBを更新もlockもしない読取り専用の購入可否の事前確認（`API-PUR-ELG-001` と同じ判定。Order、Allocation、Hold、counter等を書かない）を全対象に行う。(1) **全対象が購入可能**と判定され、かつ事前確認で読んだ各対象の現在の単価と要求数量から求めた合計が `SPEC-030` `BR-SAL-011` の金額の上限（通貨の最小単位で99,999,999）以下の場合だけ、その対象の参照について段階3を評価する。合計は、`SPEC-110` §28 と同じく中間値を正確に扱える整数演算で求め、`currency` は見ない（通貨が混在していても単価と数量の積を合算する。通貨の混在は手順8で `SPEC-110` `API-PUR-CART-001` のCurrencyの `500` となる。`UCR-030-006`）。(2) 1つでも存在しない、または購入条件を満たさない対象（`purchasable=false`）がある場合、および全対象が購入可能でも (1) の合計が金額の上限を超える場合（`SPEC-110` §28 の `422 DOMAIN_RULE_VIOLATION` となる要求）は、段階3を評価も記録もせず、そのまま手順8の業務Transactionへ進む。Transactionの結果が権威であり、事前確認の結果から応答を決めない。replay・既存の結果への収束（`SPEC-110` §18.1・§52。例: 先の要求で確保が成立した後に売切れになり、同じkey・同じ内容で再送された場合）に当たる場合は、その規則の応答を返す。Transactionの判定で不成立が確定した場合に、各Operationの定める権威的な不成立の応答（例: `API-PUR-CART-001` は `409 STATE_CONFLICT` の `item_failures`、`API-PUR-ENTRY-001` は `SPEC-110` `API-PUR-ENTRY-001` のConflictの対応）を返す（`UCR-110-016`）。(3) 事前確認は非公開と不存在を区別しない（`NOT_PUBLIC_OR_NOT_FOUND`）。段階3のkeyは存在する公開商品だけから作られ、keyの数はカタログの商品数で抑えられる。(4) 事前確認とTransactionの間に状態が変わりうる。事前確認が購入可能でもTransactionが失敗した場合、段階3は記録されたままである（`SEC-ABU-013`）。事前確認が購入不可でもTransactionが成功した場合、その1件は段階3を通らない。Transactionが権威であり、事前確認は段階3の対象を絞るための補助である。(5) 事前確認のDB readは、段階2のsubject rule（3回/10秒、12回/分）で抑えられる。残る影響: 購入可能な商品を指定する認証済みの複数主体は、共有商品枠を消費できる。これは実際の在庫確保を伴う操作であり、枠の公平性ではなく在庫確保の悪用として別の対策が必要である（`SEC-ABU-032`）。
 
 **SEC-ABU-030:** Webhook classのglobal rule（`stripe_webhook`、`resend_webhook` の3,000/分）は、**署名検証が成功した後**にだけ評価・記録する（段階2）。署名検証前（段階1）はwebhook source IPごとのburst / sustained ruleだけを評価する。無効な署名のrequestは、global counterを消費しない。理由は、署名を持たない第三者が複数のsource IPから無効署名のrequestを送ってglobal枠に達し、正規のStripe / Resendイベント（決済確定、Email配信結果）を検証前に `429` で拒否することを防ぐためである。署名検証成功後のglobal上限超過は `429 RATE_LIMIT_EXCEEDED`（`Retry-After`付き）とし、DB accessとReceipt作成の前に返す。Providerのretryを許可する（Receiptを正規Eventとして作らない）。署名検証はDB accessを伴わないため、無効署名のrequestは段階1のsource IP ruleで抑止され、DBへ到達しない。なお `public_read` のglobal rule（10,000/分）は認証のない公開routeのためのものであり、本規則の対象外である。
 
@@ -1530,7 +1532,7 @@ Production startup / readinessで最低限次を検証する。
 - Neon issuer / JWKS configuration存在
 - access token lifetime policyが900秒以下
 - DB TLS required configuration
-- Stripe Secret / webhook secret存在
+- Stripe Secret / webhook secret存在（webhook secretは `SPEC-180` `INF-PRV-005`。currentが存在し、previousがcurrentと同じ値でない）
 - ZeptoMail Send Mail token / Webhook Authentication Key存在
 - current QR key versionとHMAC / AEAD key両方存在
 - duplicate QR key versionなし
@@ -1683,6 +1685,7 @@ Production startup / readinessで最低限次を検証する。
 6. Refundはfull only + required idempotencyである。
 7. Provider result unknownでduplicate Refundを作らない。
 8. Stripe receipt URLは `SEC-PAY-017` の照合をすべて満たす場合だけ表示し、`STRIPE_RECEIPT_ALLOWED_HOSTS` が空なら表示しない。
+9. 署名検証の成功の後に、JSONとして読めない、provider eventの形を満たさない、`livemode` が当該環境のStripe modeと一致しない、トップレベルの `account` が欠落・nullのいずれでもないEventは、`400 WEBHOOK_SIGNATURE_INVALID` で拒否し、Webhook Receiptを作らず、Review boundaryへ送らない（`SEC-PAY-012`）。
 
 ## 97. QR acceptance
 
@@ -1728,7 +1731,7 @@ Production startup / readinessで最低限次を検証する。
 15. IP上限を超えているクライアントは、body読取りの接続・memoryを占有できない。公開readiness endpointはDB / Redisへの検査を増やさない。
 16. IPv6はaddressを変えてper-IP ruleを回避できない（/64に集約する）。残余リスクは `SEC-ABU-032` に明示する。
 17. 無効JWTの署名検証の負荷は、構造検査、IPごとの同時検証slot（8件）、署名検証の2つの枠（通常枠、制限枠）で抑える。並行requestがguard counterの記録前の失敗数を読んでも、1つのIPが1つのAPI processの通常枠で同時に実行できる署名検証は8件までである（API processごとの上限で、環境全体ではreplica数倍。guard counterは共有storeで環境全体で1つ。`SEC-ABU-033`）。guardの上限に達したIPでも、有効tokenは制限枠（IPごと、process全体）が尽きていない限り検証される。
-18. 購入不成立の要求は共有商品枠を消費せず、未知のUUIDでcounter keyを増やせない。UUIDの表記揺れは同じcounter keyに集約される。
+18. 購入不成立の要求（全対象が購入可能でも合計が金額の上限を超える要求を含む。`UCR-030-006`）は共有商品枠を消費せず、未知のUUIDでcounter keyを増やせない。UUIDの表記揺れは同じcounter keyに集約される。
 
 ---
 
@@ -1915,11 +1918,50 @@ QR keyring（`packages/security`）の実装計画で、§55 のAADのbyte列が
 - **本書側反映:** §52 `SEC-PAY-017` に照合の手順（解析前の文字の検査、base URLなしの解析、port、hostの完全一致、空集合の扱い）と `SPEC-180` への参照を加えた。既定の `:443` 以外の明示portと、空白・`\` を含む文字列を不一致とする点で、改訂前より許可の範囲が狭い（`:443` の明示は許可する。Pull Request #148 のレビューを受けて、手順と本記録の記述を揃えた）。§96 項目8。`SEC-PAY-018` は変更しない。
 - **残作業:** 実装は `SPEC-180` `UCR-180-008` の残作業のとおり。
 
-### 101.10 UCR-120-001 — INCORPORATED
+### 101.10 UCR-030-006 — INCORPORATED
 
-`SPEC-120` が起票したEmail Providerの変更（ResendからZoho ZeptoMailへ。`UCR-120-001`、`SPEC-120` §61）のうち、本書が所有する部分を本改訂（v2.8.0）で反映した。現在の契約は本文を正とする。
+`SPEC-030` が起票した金額の上限（`UCR-030-006`、`SPEC-030` §28 `BR-SAL-011`）のうち、本書が所有する部分を本改訂（v2.8.0）で反映した。現在の契約は本文を正とする。
 
-- **Status:** `INCORPORATED`（`SPEC-120 v3.0.0`、`SPEC-140 v2.8.0`）
+- **Status:** `INCORPORATED`（`SPEC-030 v2.7.0`、`SPEC-110 v2.22.0` §28、`SPEC-140 v2.8.0`。Pull Request #154 のレビューを受けたプロジェクト所有者の決定、2026-12-12）
+- **本書側反映:** `SEC-ABU-029`「購入開始の事前確認」(1)・(2)、§99 項目18。全対象が購入可能でも、事前確認で読んだ現在の単価と要求数量から求めた合計が金額の上限を超える要求は、段階3を評価も記録もしない。応答（`422 DOMAIN_RULE_VIOLATION`）は事前確認ではなくTransactionの判定で決まり、replay・既存の結果への収束の規則は変えない。事前確認とTransactionの間に価格が変わった場合は (4) のとおりとする。rate limitのclass・ruleの値・counter keyは変えない。
+- **残作業:** 実装は、購入開始で合計を検証する後続のPull Requestで行う（`SPEC-030` `UCR-030-006` の残作業(4)）。
+
+### 101.11 UCR-140-005 — INCORPORATED
+
+Stripe Webhookの受信の実装計画（PR-L1-4a）で、署名検証の成功の後の拒否の扱いが仕様間で食い違うことが分かった。本改訂（v2.9.0）と `SPEC-110 v2.23.0`、`SPEC-070 v2.5.0`、`SPEC-160 v2.12.0`、`SPEC-170 v2.16.0` で次の要求を本文へ取り込んだ。現在の契約は本文を正とし、以下の記録を別の契約として実装しない。
+
+- **Status:** `INCORPORATED`（`SPEC-140 v2.9.0` §50・§96、`SPEC-110 v2.23.0` §32、`SPEC-070 v2.5.0` §17.1・§19・`PAY-WHK-015`、`SPEC-160 v2.12.0` `OBS-SEC-012`。プロジェクト所有者の決定、2026-12-12）
+- 対象: SPEC-140 §50（`SEC-PAY-011`、`SEC-PAY-012`）、§96。SPEC-110 §32。SPEC-070 §17.1 手順3、§19 の2、`PAY-WHK-015`、§54。SPEC-160 §22.2（`webhook_signature` の行、`OBS-SEC-012`）、§59 項目73。
+- 現在の仕様（改訂前）: `SPEC-160` `OBS-SEC-012` は、`livemode` の不一致、JSONとして読めないpayload、provider eventの形を満たさないEventを拒否（`result=REJECTED`）として記録すると定めるが、その応答（HTTP status、`SPEC-110` のerror code）は定めないとしていた。`SPEC-110` §32 にもこれらの応答がなかった。一方、本書 `SEC-PAY-011` は「signatureがvalidでもEventがEnvironmentと一致しない場合はReview boundaryへ送る」とし、`SPEC-070` `PAY-WHK-015` もenvironmentの不一致を `REVIEW_REQUIRED` / Consistency Review Caseとしていた。拒否（Receiptなし）とReview（Receiptを作りCaseを開く）が食い違っていた。`SEC-PAY-012` は `livemode` の照合をProductionに限って書き、`SPEC-070` §19 の2 は全環境で「当該システム環境のStripe設定と一致」を求めていた。
+- 要求する変更（決定）: 署名検証の成功の後に、payloadをJSONとして読めない、provider eventの形を満たさない、`livemode` が当該環境のStripe modeと一致しないEventは、いずれも署名検証の失敗と同じ `400 WEBHOOK_SIGNATURE_INVALID` とし、Webhook Receiptを作らず、Business Databaseを読み書きしない（`SPEC-110` §32 手順5）。`SEC-PAY-011` と `PAY-WHK-015` のReview boundaryから `livemode`（environment）の不一致を外す（Payment Bindingの解決不能、amount / currencyの不一致、unexpected stateはReviewのまま）。`livemode` の照合は全環境で当該環境のStripe modeを基準とする。`OBS-SEC-012` の応答の参照先を `SPEC-110` §32 とする。
+- 理由: JSONとして読めないEventと形を満たさないEventはverified Event ID（`SEC-PAY-008`）を得られないので、Receiptを作れない。`livemode` の不一致は、環境ごとに別のStripe accountと別のwebhook秘密を使う構成（`SPEC-180` §8.1、`INF-ENV-002`）では秘密の取り違えでしか起きない構成の事故であり、`SPEC-160` も運用者の対応を要する `ERROR` の拒否として扱っている。Reviewにすると、取り違えのたびに本番にtest-modeのReceiptとCaseが残る。Stripeは2xx以外の応答を再送しうるので、400でも5xxでも、再送が来た場合に構成を直すまで同じ結果になる点は変わらない。
+- 検討した別案: (1) JSONとして読めないEventを `400 MALFORMED_REQUEST`、形を満たさないEventを `400 VALIDATION_FAILED`、`livemode` の不一致を `400 WEBHOOK_SIGNATURE_INVALID` と分ける案。verifierの結果を3通りに分ける必要があり、Stripeに対する応答を分ける利点がないため採らなかった。(2) `livemode` の不一致はReceiptを `REVIEW_REQUIRED` で作り、Consistency Review Caseを開いて `200` とする案（改訂前の `SEC-PAY-011` の文言どおり）。取り違えのたびにCaseとReceiptが増え、本番にtest-modeのReceiptが残るため採らなかった。
+- 変更しない場合の影響: 署名検証の後の拒否の応答とReceiptの有無を仕様から決められず、Webhookの受信の実装とテストが期待値を導けない。
+- 影響を受ける可能性がある仕様書: SPEC-110、SPEC-070、SPEC-160、SPEC-170（いずれも変更した）。SPEC-150（`REL-WHK-001` の署名検証の失敗と同じ扱いになる。変更不要）、SPEC-180（`INF-PRV-001` は本書のlivemode checkを維持するとするだけ。変更不要）、SPEC-200（`ACC-SEC-008` 等の汎用の基準に含まれる。変更不要）。
+- **本書側反映:** `SEC-PAY-011`、`SEC-PAY-012`、§96 項目9、§102 項目29。新しいState、API、Database column、error codeは追加しない。
+- **残作業:** 実装（intake の分岐、verifierの拒否の応答）とそのTestは PR-L1-4a で行う。
+
+### 101.12 UCR-180-009 — INCORPORATED
+
+`SPEC-180` が起票したStripe webhook signing secretの変数の要求（`UCR-180-009`、`SPEC-180` §81）のうち、本書が所有する部分を本改訂（v2.9.0）で反映した。現在の契約は本文を正とする。
+
+- **Status:** `INCORPORATED`（`SPEC-180 v2.11.0` §30.2 `INF-PRV-005`、`SPEC-140 v2.9.0`）
+- **本書側反映:** §46.1（Stripeの変数、internal metadataの置き場所、24時間の守り方）、§85。§46 のrotation baseline、`SEC-KEY-006`・`SEC-KEY-007` の文は変更しない。
+- **残作業:** 実装は `SPEC-180` `UCR-180-009` の残作業のとおり。
+
+### 101.13 UCR-070-003 — INCORPORATED
+
+`SPEC-070` が起票したStripe accountの扱い（`UCR-070-003`、`SPEC-070` §55）のうち、本書が所有する部分を本改訂（v2.9.0）で反映した。現在の契約は本文を正とする。
+
+- **Status:** `INCORPORATED`（`SPEC-070 v2.5.0` §8、`SPEC-140 v2.9.0`）
+- **本書側反映:** `SEC-PAY-011`、`SEC-PAY-012`、§96 項目9（トップレベルの `account` が欠落・nullのいずれでもないEventの拒否）。
+- **残作業:** 実装は `SPEC-070` `UCR-070-003` の残作業のとおり。
+
+### 101.14 UCR-120-001 — INCORPORATED
+
+`SPEC-120` が起票したEmail Providerの変更（ResendからZoho ZeptoMailへ。`UCR-120-001`、`SPEC-120` §61）のうち、本書が所有する部分を本改訂（v2.10.0）で反映した。現在の契約は本文を正とする。
+
+- **Status:** `INCORPORATED`（`SPEC-120 v3.0.0`、`SPEC-140 v2.10.0`）
 - **本書側反映:** §1、§2、§3、§4、§5、§7、§7.1、§31、§33、§44、§45、Part XII（見出し、§62 `SEC-EML-005`、§64 `SEC-EML-012〜014`・`SEC-EML-019`、§65 `SEC-EML-016〜017`）、§68の表の説明列、§80、§84、§85、§86、§94、§98 項目6・7・10、§102。Send Mail tokenのreaderをEmail workerだけにした（Provider Result Lookupは使わないため、そのcredentialを定義しない。`SPEC-120` §28.3、G-d10。利用者の決定、2026-12-21）。Webhookの署名を `producer-signature`（HMAC-SHA256）にし、`ts` がMACに含まれないためdedupeを必須とし、`mailagent_key` の照合（`SEC-EML-019`）を加えた。Rate Limitのclass ID `resend_webhook` と値は変えない（歴史的な識別子と注記した）。版はMINORとした（`SPEC-000` §7.2。利用者の決定、2026-12-09）。
 - **追記（G-d10。利用者の決定、2026-12-21）:** ZeptoMailのProvider Result Lookup（Email Logs API）は使わないため、§44の表からそのcredentialの行を除き、`SEC-EML-005` からそのreaderの記述を除いた（`SPEC-120` §28.3、`OPEN-MAIL-6`）。
 - **追記（G-d9。利用者の決定、2026-12-21）:** S-5で、ZeptoMailの再配信は最初の配信の `ts` と署名のまま届くと分かったため、§64 `SEC-EML-013` のtoleranceを過去24時間・未来300秒にし、§98 項目6を合わせた。
@@ -1961,5 +2003,5 @@ QR keyring（`packages/security`）の実装計画で、§55 のAADのbyte列が
 26. rate limit failureでDomain stateを変更しない。
 27. Security controlを安全に評価できない場合はFail Closedとする。
 28. Security failureで確定済みBusiness Dataを削除しない。
-29. `UCR-130-001〜004/006`、`UCR-150-001〜002`（SPEC-130該当範囲）、および `UCR-170-001` はCanonical化済みとして扱う。`UCR-140-002`、`UCR-140-003` および `UCR-140-004` もCanonical化済みである。`UCR-130-005` のみ未反映として扱う。
+29. `UCR-130-001〜004/006`、`UCR-150-001〜002`（SPEC-130該当範囲）、および `UCR-170-001` はCanonical化済みとして扱う。`UCR-140-002`、`UCR-140-003`、`UCR-140-004` および `UCR-140-005` もCanonical化済みである。`UCR-130-005` のみ未反映として扱う。
 30. `INV-010-01〜10` を維持する。

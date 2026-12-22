@@ -84,6 +84,8 @@ const PROFILE: CurrentProfile = {
 const EXPECTED_ERROR_STATUSES = [
   ["MALFORMED_REQUEST", 400],
   ["VALIDATION_FAILED", 400],
+  // PR-L1-4a: the SPEC-110 section 21 row added by PR #158 (UCR proposal W-2); section 32 steps 4-5 and SEC-PAY-007.
+  ["WEBHOOK_SIGNATURE_INVALID", 400],
   ["AUTHENTICATION_REQUIRED", 401],
   ["EMAIL_VERIFICATION_REQUIRED", 403],
   ["AUTHORIZATION_DENIED", 403],
@@ -224,7 +226,13 @@ describe("TC-DEV-API-002-001 public surface of @off-r39x/api-contract", () => {
   // schemas (twenty-seven runtime values with PR-GK-4). These expectations changed by the specification.
   // PR-L1-2d: API-PUR-ENTRY-001 adds createSelfPurchaseStartRpc and the two Entry purchase schemas (thirty).
   // PR-L1-2d-2: API-PUR-CART-001 adds createSelfCartPurchaseRpc and the two Cart purchase schemas (thirty-three).
-  it("exports exactly the thirty-three runtime values", async () => {
+  // PR-L1-2e-1a: API-ORD-003 adds createSelfOrderStatusRpc, orderOutcomeOf, orderRefParamSchema and orderStatusResponseSchema (thirty-seven).
+  // PR-L1-2e-1a C-1a-R: SEC-PAY-017 (UCR-180-008) adds receiptUrlHost, steps 1-5 of the Receipt URL check shared by the
+  // response schema and the API-ORD-003 service (thirty-eight).
+  // PR-L1-2e-1b: API-ORD-001 adds orderListQuerySchema and orderListResponseSchema (forty). orderListItemSchema is not exported.
+  // PR-L1-2e-3: API-ORD-002 adds createSelfOrderCancelRpc, orderCancelRequestSchema and orderCancelResponseSchema (plan D-2 (4); forty-three).
+  // orderListItemSchema is exported from schemas/orders.ts for the cancel response but is not part of the package index.
+  it("exports exactly the forty-three runtime values", async () => {
     const surface = await import("@off-r39x/api-contract");
     expect(Object.keys(surface).sort()).toEqual([
       "announcementRefParamSchema",
@@ -233,6 +241,8 @@ describe("TC-DEV-API-002-001 public surface of @off-r39x/api-contract", () => {
       "createPublicReadRpc",
       "createPublicRpc",
       "createSelfCartPurchaseRpc",
+      "createSelfOrderCancelRpc",
+      "createSelfOrderStatusRpc",
       "createSelfOrdersRpc",
       "createSelfPurchaseStartRpc",
       "currentProfileSchema",
@@ -245,6 +255,13 @@ describe("TC-DEV-API-002-001 public surface of @off-r39x/api-contract", () => {
       "goodsRefParamSchema",
       "listDataSchema",
       "listQuerySchema",
+      "orderCancelRequestSchema",
+      "orderCancelResponseSchema",
+      "orderListQuerySchema",
+      "orderListResponseSchema",
+      "orderOutcomeOf",
+      "orderRefParamSchema",
+      "orderStatusResponseSchema",
       "pageQuery",
       "principalNavigationSchema",
       "provisionCurrentProfileRequestSchema",
@@ -258,6 +275,7 @@ describe("TC-DEV-API-002-001 public surface of @off-r39x/api-contract", () => {
       "publicSponsorLogoListSchema",
       "purchaseEligibilityRequestSchema",
       "purchaseEligibilityResponseSchema",
+      "receiptUrlHost",
       "successSchema",
       "updateCurrentProfileRequestSchema",
     ]);
@@ -294,6 +312,7 @@ describe("TC-DEV-API-002-001 public surface of @off-r39x/api-contract", () => {
     expectTypeOf<ErrorCode>().toEqualTypeOf<
       | "MALFORMED_REQUEST"
       | "VALIDATION_FAILED"
+      | "WEBHOOK_SIGNATURE_INVALID"
       | "AUTHENTICATION_REQUIRED"
       | "EMAIL_VERIFICATION_REQUIRED"
       | "AUTHORIZATION_DENIED"
@@ -669,7 +688,7 @@ describe("TC-DEV-API-002-001 public surface of @off-r39x/api-contract", () => {
 });
 
 describe("TC-DEV-API-003-001 error table and envelope schemas", () => {
-  it("keeps the 26 error codes with their HTTP statuses in order", () => {
+  it("keeps the 27 error codes of section 21 (WEBHOOK_SIGNATURE_INVALID included since PR #158) with their HTTP statuses in order", () => {
     expect(Object.entries(errorStatuses)).toEqual(EXPECTED_ERROR_STATUSES);
     expect(errorStatuses.METHOD_NOT_ALLOWED).toBe(405);
     expect(errorStatuses.UNSUPPORTED_MEDIA_TYPE).toBe(415);
