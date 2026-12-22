@@ -552,9 +552,9 @@ Stripe / ZeptoMail共通:
 
 ## 28. ZeptoMail Webhook Internal Retry
 
-**REL-WHK-008:** ZeptoMail Webhook DB temporary failureは同じ`webhook_request_id` receiptへ収束し、5秒 initial、×2、cap5分、6 attempts、30分maxでinternal retryする。
+**REL-WHK-008:** ZeptoMail Webhook DB temporary failureは同じ`webhook_request_id`のreceipt（`event_message` の要素ごと。`SPEC-120` §28.1）へ収束し、5秒 initial、×2、cap5分、6 attempts、30分maxでinternal retryする。
 
-**REL-WHK-009:** unmatched Provider Correlation Key / attempt correlationは10分ごとに最大6回、1時間まで再照合し、解決しなければCaseを作る。source Business Transactionは変更しない。
+**REL-WHK-009:** unmatched Provider Correlation Key / attempt correlationは10分ごとに最大6回、1時間まで再照合し、解決しなければCaseを作る。再照合は、receiptに保存した `provider_correlation_key` と `provider_message_id` で `SPEC-120` §28.2 の順に行う。source Business Transactionは変更しない。
 
 ---
 
@@ -1415,6 +1415,7 @@ SPEC-160は少なくとも次のReliability semanticを観測可能にする。
 - 内容: Email ProviderをResendからZeptoMailに変えた。ZeptoMailにはIdempotency Keyが無いため、Email Unknown Resultの「same-key probe」（同じkeyでの再要求）を、同じAttemptのProvider Correlation Keyによる照合（受信済みWebhookの適用確認。Provider Result Lookupは使わない。G-d10。利用者の決定、2026-12-21）に置き換え、再送しない。時間割（最初4時間に8 probe、その後1時間ごとに18 probe、初回から22時間）は維持し、22時間で`BLOCKED` + `EMAIL_PROVIDER_RESULT_UNRESOLVED`とする。23時間safe cutoffは削除した。Webhookのdedupe keyを`webhook_request_id`にした。MAJORとした（既存の`REL-RTY-004`・`REL-EML-008〜010`の意味が変わり、既存実装の再解釈を要するため。`SPEC-000` §7.1）。
 - **追記（G-d9。利用者の決定、2026-12-21）:** §3の表と §9 `REL-TMO-001` のWebhook replay toleranceを、Stripe 300秒、ZeptoMail 過去24時間・未来300秒に分けた（`SPEC-140` `SEC-EML-013`。ZeptoMailの再配信は最初の配信の `ts` のまま届くため）。
 - **追記（G-d10。利用者の決定、2026-12-21）:** S-7で、ZeptoMailのEmail Logs APIはログの行に `client_reference` を載せず、`client_reference` による絞り込みが完全一致ではないと分かったため、`REL-EML-009` と §53 からProvider Result Lookupを除き、Webhookだけで照合するとした（`SPEC-120` §28.3、`OPEN-MAIL-6`）。
+- **追記（PR #165 のレビュー、利用者の決定、2026-12-22）:** `SPEC-120` がWebhookのreceiptをeventごとにし、`provider_correlation_key` を保存するようにしたため、`REL-WHK-008` の収束先と、`REL-WHK-009` の再照合に使う値を書いた（`SPEC-120` §28.1、§28.2、§41）。
 - **追記（PR #165 のレビュー）:** §53 のTriggerを、`API-ADM-REC-006` のprecondition（Job `UNKNOWN_RESULT`）と `REL-EML-010` に合わせ、22時間以内の操作と、22時間後の `BLOCKED` + Caseに分けて書いた（G-d6）。
 - **残作業:** ZeptoMailのrate limit応答の形は `SPEC-120` §56 の `OPEN-MAIL-3` で確定する。実装はL3-1a・L3-1b・L3-2で行う。
 

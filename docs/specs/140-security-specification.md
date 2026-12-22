@@ -1110,7 +1110,7 @@ producer-signature
 
 **SEC-EML-013:** webhook timestamp（`producer-signature` の `ts`）のtoleranceは、server時刻より過去へ **24時間**、未来へ **300秒** とし、tolerance外のcaptured requestをreplayとしてrejectする。ZeptoMailは2xx以外の応答に対して、最初の配信と同じraw body・同じ `producer-signature`（`ts` は最初の配信の時刻のまま）で再配信する（最初の配信から +10分・+30分・+70分の3回で終わる。`SPEC-120` `OPEN-MAIL-4`、S-5で確認）。過去側を300秒にすると正しい再配信を拒否し、受信側の一時的な失敗のeventを取り込めなくなるため、過去側だけを24時間とする（G-d9。利用者の決定、2026-12-21、`UCR-120-001`）。24時間は、previous keyの併用期間（`SEC-EML-012`）と、Email Unknown Resultの22時間の照合期限（`SPEC-150`）を覆う値である。Stripe（`SEC-PAY-006`）の300秒は変えない。ZeptoMailの署名は `ts` をMACの入力に含まない（公開資料のsampleと、S-0のテスト配信で確認。`SPEC-120` §28、`OPEN-MAIL-5`）ため、timestampの検査だけでreplayを防げるとみなさず、`SEC-EML-014` のdedupeを必須とする。tolerance内のreplay（同じ `webhook_request_id`）は、`SEC-EML-014` のreceiptで重複として扱い、Notification / Attemptを再び変えない。そのため、receiptはtolerance（24時間）より早く削除しない。
 
-**SEC-EML-014:** verified `webhook_request_id`を`provider_event_key UNIQUE`でdedupeし、duplicate delivery eventを重複処理しない。
+**SEC-EML-014:** verified `webhook_request_id`（`provider_event_key`）と `event_message` の中の位置（`event_index`）の組をUNIQUEとしてdedupeし、duplicate delivery eventを重複処理しない。同じ `webhook_request_id` のreceiptが既にあるrequestは、全体をduplicateとして扱う（`SPEC-120` §28.1、§41）。
 
 **SEC-EML-019:** 署名検証済みpayloadの `mailagent_key` が業務通知用Agent（`EXPECTED_ZEPTOMAIL_MAILAGENT_KEY`）と一致しないeventを、Notification / Attemptへ適用しない（`SPEC-120` `EML-WHK-002`）。別Environment・別用途のAgentのeventを取り込まないためである。
 
@@ -1964,6 +1964,7 @@ Stripe Webhookの受信の実装計画（PR-L1-4a）で、署名検証の成功�
 - **Status:** `INCORPORATED`（`SPEC-120 v3.0.0`、`SPEC-140 v2.10.0`）
 - **本書側反映:** §1、§2、§3、§4、§5、§7、§7.1、§31、§33、§44、§45、Part XII（見出し、§62 `SEC-EML-005`、§64 `SEC-EML-012〜014`・`SEC-EML-019`、§65 `SEC-EML-016〜017`）、§68の表の説明列、§80、§84、§85、§86、§94、§98 項目6・7・10、§102。Send Mail tokenのreaderをEmail workerだけにした（Provider Result Lookupは使わないため、そのcredentialを定義しない。`SPEC-120` §28.3、G-d10。利用者の決定、2026-12-21）。Webhookの署名を `producer-signature`（HMAC-SHA256）にし、`ts` がMACに含まれないためdedupeを必須とし、`mailagent_key` の照合（`SEC-EML-019`）を加えた。Rate Limitのclass ID `resend_webhook` と値は変えない（歴史的な識別子と注記した）。版はMINORとした（`SPEC-000` §7.2。利用者の決定、2026-12-09）。
 - **追記（G-d10。利用者の決定、2026-12-21）:** ZeptoMailのProvider Result Lookup（Email Logs API）は使わないため、§44の表からそのcredentialの行を除き、`SEC-EML-005` からそのreaderの記述を除いた（`SPEC-120` §28.3、`OPEN-MAIL-6`）。
+- **追記（PR #165 のレビュー、利用者の決定、2026-12-22）:** `SPEC-120` がWebhookのreceiptをeventごとにしたため、§64 `SEC-EML-014` のdedupeのUNIQUEを `(provider_event_key, event_index)` にした（`SPEC-120` §28.1、§41）。
 - **追記（G-d9。利用者の決定、2026-12-21）:** S-5で、ZeptoMailの再配信は最初の配信の `ts` と署名のまま届くと分かったため、§64 `SEC-EML-013` のtoleranceを過去24時間・未来300秒にし、§98 項目6を合わせた。
 - **残作業:** 署名の入力とkeyの変換はS-0で確認した（テスト配信と実際の送信。`SPEC-120` §28）。鍵の入れ替えの挙動はS-6で確認した（変えた後の新しい配信はnew key、変える前に失敗した配信の再配信はold keyの署名のまま届く）。`x-trans-secret`・`subscription-key` headerの値の性質は `SPEC-120` `OPEN-MAIL-5` で確定する。実装はL3-1a・L3-2で行う。
 

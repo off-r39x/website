@@ -453,6 +453,8 @@ provider accepted then response loss
 unmapped error response -> UNKNOWN_RESULT
 webhook Delivered / Soft bounce / Hard bounce / Feedback loop
 webhook_request_id duplicate
+multiple events in one request (event_index)
+event_name / event_message count mismatch -> IGNORED (UNPAIRED)
 mailagent_key mismatch
 unmatched webhook (client_reference)
 invalid signature
@@ -664,7 +666,7 @@ Migration Testは空DBから全migrationを順番に適用し、次をassertす�
 - source-to-entitlement unique relation / ticket issuance ordinal unique
 - webhook event dedupe unique
 - Notification business cause unique
-- ZeptoMail `provider_event_key` unique
+- ZeptoMail `(provider_event_key, event_index)` unique
 - Goods / Entry allocation uniqueness and safe counters
 
 **TST-DB-004:** Constraint loserはconstraint名を取得してexpected `CONFLICT_LOSER` / duplicate / consistency classificationへmapできることをAPI/Integration Testと組み合わせて検証する。
@@ -1124,12 +1126,14 @@ Test:
 - current / previous Authentication Key
 - `ts` のtolerance（過去24時間・未来300秒）
 - 最初の配信に `503` を返した後、同じ `ts` のまま +70分に届いた再配信を受け付けて処理し、その後の同じ再配信をdedupeする
-- verified `webhook_request_id` UNIQUE dedupe
+- verified `webhook_request_id` と `event_index` の組のUNIQUE dedupe。同じ `webhook_request_id` のrequestは全体をduplicateにする
+- 1 requestに2つのevent（別々のAttempt）が載ると、eventごとにreceiptを保存し、それぞれのAttemptへ適用する。一方が一致しなくても他方を処理する
+- `event_name` と `event_message` の要素数が違うrequestは、どの要素も適用せず、receiptを `IGNORED`（`event_type='UNPAIRED'`）で保存する
 - `ts` だけを書き換えたreplayがdedupeで重複処理されない
 - `mailagent_key` mismatch -> `IGNORED`、状態変更なし
 - `client_reference` によるAttempt correlation、複数一致はReview
 - duplicate webhook no duplicate Domain effect
-- unmatched webhook tracking
+- unmatched webhook tracking。`UNMATCHED` のreceiptに §25 の形式の `client_reference` だけが `provider_correlation_key` として残り、形式に合わない値はNULLになる。後からAttemptが見つかると、保存した `provider_correlation_key` / `provider_message_id` で再照合して適用する（`SPEC-150` `REL-WHK-009`）
 - invalid signature no state change
 - out-of-order delivery event
 
@@ -2159,7 +2163,7 @@ SPEC-170に準拠したTest implementationは、少なくとも次をすべて�
 - `UCR-180-001`: `INCORPORATED`（`SPEC-180 §45.3` `INF-SEED-001〜006`、`SPEC-100 §13.5` `DB-SEED-001〜007`、`SPEC-160 §37` `OBS-AUD-014`、本書 §22.1 `TST-SEED-001〜006`のTest）
 - `UCR-180-003`: `INCORPORATED`（`SPEC-180 §40` `INF-HLT-006`、本書 §22 項目9のTest、§16 `TST-DB-002` のreadiness用の接続に限る例外）
 - `UCR-180-007`: `INCORPORATED`（`SPEC-180 §45.3` `INF-SEED-002〜006`、`SPEC-100 §13.5` `DB-SEED-001〜005`、`SPEC-090` `KRK-GEN-001`、`SPEC-160 §37` `OBS-AUD-014`、本書 §22.1 `TST-SEED-001〜006`のTest）
-- `UCR-120-001`: `INCORPORATED`（`SPEC-120 v3.0.0`、本書 v2.19.0。Email ProviderをZoho ZeptoMailに変えた。§2、§3、§5、§7、§8、§13、§17.2のsimulator、§18〜§21（§19のWebhook fixture、Fault Pointの名前 `FP.EMAIL.DURING_PROVIDER_CALL`）、§23、§40、Part XIIの§43・§44、§47、§47.1、§49〜§51、§56、§59、§63〜§65、§73、§77、§78を書き換えた。Unknown Resultでは再送せず照合だけで確定すること、22時間の照合期限、`webhook_request_id` のdedupe、`mailagent_key` の照合をTestする。`SPEC-120` §56 の `OPEN-MAIL-1〜10` の挙動は、確定した事実だけをfixtureとsimulatorへ写す。版はMINORとした（利用者の決定、2026-12-09）。G-d9。利用者の決定、2026-12-21で、§19・§44・§47のZeptoMailの `ts` の許容を過去24時間・未来300秒にし、再配信のfixtureとTestを加えた）
+- `UCR-120-001`: `INCORPORATED`（`SPEC-120 v3.0.0`、本書 v2.19.0。Email ProviderをZoho ZeptoMailに変えた。§2、§3、§5、§7、§8、§13、§17.2のsimulator、§18〜§21（§19のWebhook fixture、Fault Pointの名前 `FP.EMAIL.DURING_PROVIDER_CALL`）、§23、§40、Part XIIの§43・§44、§47、§47.1、§49〜§51、§56、§59、§63〜§65、§73、§77、§78を書き換えた。Unknown Resultでは再送せず照合だけで確定すること、22時間の照合期限、`webhook_request_id` のdedupe、`mailagent_key` の照合をTestする。`SPEC-120` §56 の `OPEN-MAIL-1〜10` の挙動は、確定した事実だけをfixtureとsimulatorへ写す。版はMINORとした（利用者の決定、2026-12-09）。G-d9。利用者の決定、2026-12-21で、§19・§44・§47のZeptoMailの `ts` の許容を過去24時間・未来300秒にし、再配信のfixtureとTestを加えた。PR #165 のレビュー（利用者の決定、2026-12-22）で、§19・§23・§44に、eventごとのreceipt（`event_index`）と `provider_correlation_key` による再照合のTestを加えた）
 
 Canonical化済みoperationは §27.1／§27.2 のoperation-family Test対象とし、上記既知UCRのうち `UCR-130-005` のみ未反映として期待値を先取りしない。反映済みoperationへTest Caseを追加し、存在しないoperationを発明しない。新たなUCRはOwner本文への反映状況を個別確認し、自動的にINCORPORATEDと推定しない。
 
