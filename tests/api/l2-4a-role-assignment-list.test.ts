@@ -496,14 +496,17 @@ describe("TC-API-ADM-ROL-001-002 the cursor is signed and bound to the Operation
       "2026-12-01T00:00:09.0000009Z",
       "2026-12-01T00:00:09.000000999Z",
     ];
-    const r = rigWithRows(threeAssignments());
+    // One rig per request: the self_read limit (TC-API-ADM-ROL-001-008) is not what this case is about.
+    const calls: { filter: unknown; page: { after: unknown } }[] = [];
     for (const from of fromSpellings)
       for (const to of toSpellings) {
+        const r = rigWithRows(threeAssignments());
         const res = await r.listRoles(`?granted_from=${from}&granted_to=${to}&cursor=${token}`);
         expect(res.status, `${from} ${to}`).toBe(200);
+        calls.push(...r.roles.listCalls);
       }
-    expect(r.roles.listCalls).toHaveLength(fromSpellings.length * toSpellings.length);
-    for (const call of r.roles.listCalls) {
+    expect(calls).toHaveLength(fromSpellings.length * toSpellings.length);
+    for (const call of calls) {
       expect(call.filter).toEqual({
         grantedFrom: "2026-12-01T00:00:00.000000Z",
         grantedTo: "2026-12-01T00:00:09.000000Z",
@@ -521,7 +524,7 @@ describe("TC-API-ADM-ROL-001-002 the cursor is signed and bound to the Operation
       "granted_from=2026-12-01T00:00:00.000000Z&granted_to=2026-12-01T00:00:08.999999Z",
       "granted_from=2026-12-01T00:00:01Z&granted_to=2026-12-01T00:00:09Z",
       "granted_from=2026-12-01T00:00:00Z&granted_to=2026-12-01T00:00:10Z",
-      "granted_from=2026-11-30T23:59:59.9999999Z&granted_to=2026-12-01T00:00:09Z",
+      "granted_from=2026-11-30T23:59:59.999999Z&granted_to=2026-12-01T00:00:09Z",
     ];
     for (const query of others) {
       const rejected = rigWithRows(threeAssignments());

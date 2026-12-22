@@ -244,8 +244,9 @@ export function createRecordingRoleAssignmentStore(
         });
       if (fault === "FP.DB.INSIDE_STATEMENT") return { kind: "unavailable" };
       if (listResult !== undefined) return structuredClone(listResult);
-      const from = filter.grantedFrom === undefined ? undefined : Date.parse(filter.grantedFrom);
-      const to = filter.grantedTo === undefined ? undefined : Date.parse(filter.grantedTo);
+      // Microsecond precision: the canonical instants and the sort keys are UTC strings of six fractional digits.
+      const from = filter.grantedFrom;
+      const to = filter.grantedTo;
       const matched = rows
         .filter(
           (row) =>
@@ -253,8 +254,8 @@ export function createRecordingRoleAssignmentStore(
             (filter.state === undefined || row.state === filter.state) &&
             (filter.targetProfileRef === undefined ||
               row.targetProfileRef === filter.targetProfileRef) &&
-            (from === undefined || Date.parse(row.grantedAt) >= from) &&
-            (to === undefined || Date.parse(row.grantedAt) <= to),
+            (from === undefined || row.sortKey >= from) &&
+            (to === undefined || row.sortKey <= to),
         )
         .filter(
           (row) =>
