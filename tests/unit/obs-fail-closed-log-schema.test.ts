@@ -72,6 +72,8 @@ function internalKeyFields(key: (typeof INTERNAL_KEYS)[number]): Record<string, 
       operation_id: key,
       control_category: "security_configuration",
       error_code: "READINESS_RUNTIME_ROLES",
+      // SPEC-160 v2.12.0 section 19.2 / OBS-COR-012 (PR-B3): a readiness record is process-level, actor_ref null is required.
+      actor_ref: null,
     };
   return { operation_id: key, control_category: "rate_limit", error_code: "TEMPORARY_UNAVAILABLE" };
 }

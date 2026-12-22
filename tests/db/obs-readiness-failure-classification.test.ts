@@ -70,6 +70,8 @@ const SECURITY_ITEM = {
   failure_class: "SECURITY_FAILURE",
   control_category: "security_configuration",
   operation_id: "READINESS.SECURITY_CONFIGURATION",
+  // SPEC-160 v2.12.0 section 19.2 / OBS-COR-012 (PR-B3): a readiness evaluation is process-level.
+  actor_ref: null,
 };
 /** The shape of an other readiness item (OBS-SEC-013 3): no operation_id, null failure_class. */
 const OTHER_ITEM = {
@@ -77,6 +79,7 @@ const OTHER_ITEM = {
   level: "ERROR",
   result: "FAILED",
   is_retry: false,
+  actor_ref: null,
 };
 function expectSecurityItem(event: Record<string, unknown> | undefined, errorCode: string): void {
   expect(event).toMatchObject({ ...SECURITY_ITEM, error_code: errorCode });
@@ -289,6 +292,7 @@ describe("TC-OBS-SEC-013-002 readiness failure events on PostgreSQL 17 (OBS-SEC-
       result: "FAILED",
       failure_class: "TEMPORARY_FAILURE",
       query_name: "readiness.database_unavailable",
+      actor_ref: null,
     });
     expect(other(log.events())).toEqual([]);
     expect(security(log.events())).toEqual([]);

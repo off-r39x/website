@@ -1,12 +1,15 @@
 // PR-B C2 (TC-OBS-SEC-011-003): startup Security Configuration failures (SPEC-160 v2.8.0 section 22.2 OBS-SEC-010 /
 // OBS-SEC-011 3, section 9.1 STARTUP.SECURITY_CONFIGURATION, section 59 item 73, SEC-ERR-005, OBS-LOG-002).
 //
+// (PR-B3: SPEC-160 v2.12.0 section 22.5 OBS-REC-011 and section 22.2 OBS-SEC-014 now also record what happens after
+// the validation; this file keeps the configuration side, and the startup step failure of case (d) is checked here.)
 // A failure of the configuration validation that stops an API or Worker process at startup is a
 // SecurityConfigurationError (message `Invalid server configuration`, no `cause`, no input value) and is recorded as
 // security.fail_closed.triggered with control_category security_configuration and operation_id
 // STARTUP.SECURITY_CONFIGURATION (STARTUP_SECURITY_CONFIGURATION_RECORD). A failure that is not a configuration
-// failure (a defect in createApp's route registry, a service mismatch) is not that error and is not recorded as one
-// (plan Q11 A). The process entries (server.ts, the two main.ts `catch`) cannot be called without starting a process;
+// failure (a defect in createApp's route registry, a service mismatch) is not that error and is not recorded as one:
+// it is a StartupFailure (message empty, no cause) that the entry records as process.startup.failed (OBS-REC-011).
+// The process entries (server.ts, the two main.ts `catch`) cannot be called without starting a process;
 // this case asserts the record and the error class, and the entry wiring is left to review (plan section 7).
 // The database package is stubbed for the API (no database); the Worker cases need the real createDatabase to refuse a
 // URL with an extra query; startWorkerHost is a double so no socket is opened. Synthetic data only.
@@ -18,6 +21,7 @@ import {
   asSecurityConfiguration,
   parseServerConfig,
   SecurityConfigurationError,
+  StartupFailure,
 } from "@off-r39x/config";
 import { createDatabase } from "@off-r39x/db";
 import {
@@ -187,15 +191,24 @@ describe("TC-OBS-SEC-011-003 startup Security Configuration failure (OBS-SEC-010
 
   it("TC-OBS-SEC-011-003 (d) a defect that is not a configuration failure is not a SecurityConfigurationError", async () => {
     expect(SecurityConfigurationError, "exported by @off-r39x/config").toBeTypeOf("function");
+    expect(StartupFailure, "exported by @off-r39x/config").toBeTypeOf("function");
     vi.mocked(createApp).mockImplementationOnce(() => {
       throw new Error("Synthetic defect");
     });
     const { failure } = attempt(() =>
       bootstrap(syntheticApiEnv(), { rateLimitStore: createMemoryStore() }),
     );
-    expect(failure).toBeInstanceOf(Error);
-    expect((failure as Error).message).toBe("Synthetic defect");
+    // SPEC-160 v2.12.0 section 22.5 OBS-REC-011 2 and OBS-SEC-011 3: a StartupFailure (the validated environment and
+    // STARTUP_HTTP_APP), not a SecurityConfigurationError, with no message, no cause and nothing of the original.
+    expect(failure).toBeInstanceOf(StartupFailure);
     expect(failure).not.toBeInstanceOf(SecurityConfigurationError);
+    const error = failure as Error & { environment?: string; errorCode?: string };
+    expect(error.environment).toBe("test");
+    expect(error.errorCode).toBe("STARTUP_HTTP_APP");
+    expect(error.message).toBe("");
+    expect("cause" in error).toBe(false);
+    expect(error.stack ?? "").not.toContain("Synthetic defect");
+    expect(JSON.stringify(error)).not.toContain("Synthetic defect");
     expect(serve).not.toHaveBeenCalled();
   });
 
