@@ -1841,7 +1841,7 @@ Capability `role_assignment.manage`。
 - **Capability:** `role_assignment.manage`; **Idempotency-Key:** required
 - **Body:** `{ "target_profile_ref": "uuid", "role": "STAFF|ADMINISTRATOR" }`。strict object。Client permission union / capability checkbox値は受け取らない。
 - **DB:** target Profile relationを解決; assignment `FOR UPDATE`; Administrator set変更時は`SPEC-100`のadvisory lock; active partial unique `ux_role_assignments_profile_role_active`。
-- **Conflicts:** duplicate active assignmentは2件目を作らず既存result / `409 STATE_CONFLICT`。self `ADMINISTRATOR` grant / last-administrator loss / target mismatchは通常操作で成立させない（`AR-ROLE-004〜009`）。応答は次のとおりとする（`UCR-110-024`）。
+- **Conflicts:** duplicate active assignmentは2件目を作らず既存resultへ収束する。self `ADMINISTRATOR` grant / last-administrator loss / target mismatchは通常操作で成立させない（`AR-ROLE-004〜009`）。応答は次のとおりとする（`UCR-110-024`）。
   - 同じProfile・同じRoleの `ACTIVE` なassignmentが既にある場合（別の `Idempotency-Key`、partial uniqueの競合で負けた場合を含む）は、2件目を作らず、`200` で既存のassignmentのsummaryを返す（§52 の existing assignment reuse）。`409` にはしない。
   - Actor自身のBusiness Profileを対象とする付与は、Roleを問わず `403 AUTHORIZATION_DENIED`（`details: null`）とする（`SPEC-140` `SEC-AZ-011`、`SPEC-060` Acceptance 7。`AR-ROLE-008` の `ADMINISTRATOR` を含む）。
   - 対象のBusiness Profileが存在しない場合と、対象にNeon AuthのAuth Identity（`auth_read.identity_directory` の行）がない場合は `404 RESOURCE_NOT_FOUND`（`SPEC-060` §22.2、`SPEC-130` §39.4 の target mismatch / stale ref）。Email確認済みかは付与の条件にしない。
@@ -3076,7 +3076,7 @@ retry count / backoff / queue / operator RunbookはSPEC-150。本書§48.5はSPE
 
 ### UCR-110-024 — INCORPORATED
 
-- **Status:** `INCORPORATED`。本改訂（v2.25.0）で §48（`API-ADM-ROL-001`〜`003`）と §61 Acceptance 64へ反映した（プロジェクト所有者の決定、2026-12-22。`SPEC-000` §8）。新しいState・Capability・Operation・error code・DB列は追加していない。現在の契約は本文を正とし、以下の要求はその経緯の記録である。
+- **Status:** `INCORPORATED`。本改訂（v2.25.0）で §48（`API-ADM-ROL-001`〜`003`）と §61 Acceptance 64へ反映した（プロジェクト所有者の決定、2026-12-22。`SPEC-000` §8）。ROL-002のConflictsの冒頭にあった「/ `409 STATE_CONFLICT`」は、要求2と食い違うため削った。新しいState・Capability・Operation・error code・DB列は追加していない。現在の契約は本文を正とし、以下の要求はその経緯の記録である。
 - 対象: SPEC-110 §48 `API-ADM-ROL-001`〜`003` のResponseとConflicts、§61。
 - 現在の仕様（改訂前）: ROL-001のitemは「`role_assignment_ref`、target profile public ref、`role`、`state`、granted / revoked time、safe actor summary」とだけあり、JSONのkey名とsafe actor summaryの中身が定義されていなかった。ROL-002のConflictsは「duplicate active assignmentは2件目を作らず既存result / `409 STATE_CONFLICT`」で、どちらを返すかが決まっていなかった。self grant / last-administrator lossは「通常操作で成立させない」とあるが、HTTP statusとerror codeがなかった。ROL-003のConflictsは「`409 STATE_CONFLICT` / `403 AUTHORIZATION_DENIED`」で、どちらがどの場合かが書かれていなかった。
 - 要求する変更（決定）:
