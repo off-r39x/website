@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-110
 title: API Specification
-version: 2.25.0
+version: 2.26.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -1855,6 +1855,7 @@ Capability `role_assignment.manage`。
 
 - `POST /api/v1/admin/role-assignments/{role_assignment_ref}/deactivate`
 - **Capability:** `role_assignment.manage`; **Idempotency-Key:** required
+- **Body:** `{}`。target state、Role、Capability、解除者の値を受け取らない（§54。`UCR-110-026`）。
 - **Precondition:** current `ACTIVE`。already `REVOKED` replayは200 existing result。
 - **Effects:** assignment `ACTIVE -> REVOKED`; 次privileged requestからCapability失効。Session / ownership data自体は削除しない。
 - **Forbidden:** self `ADMINISTRATOR` revoke / last active Administrator lossを通常UIで成立させない。
@@ -2682,6 +2683,7 @@ resolveConsistencyReviewCase()
 62. `API-WHK-001` は、`REVIEW_REQUIRED` のReceiptがある同じEvent IDの再受信に業務処理をせず `200` を返す。`RECEIVED` のReceiptがある同じEvent IDの再受信は業務処理を重ねて開始せず、`updated_at` が8秒（`SPEC-150` §9）より古い場合に限り、条件付き更新に勝った1つのrequestだけが同じEvent / Business Causeとして引き継ぎ、それ以外は `503 TEMPORARY_UNAVAILABLE` とする。Receiptの結果の確定は、作成・引き継ぎ・読取りのときの `processing_state` と `updated_at` を条件とする条件付き更新で行い、0行のrequestは確定せず、Domainの変更をROLLBACKして `503 TEMPORARY_UNAVAILABLE` とする（hard deadlineで応答を返した後に残った処理は、応答を返さない）。`SPEC-150` §27・§42 のworkerの確定も同じ条件による（§32 手順8・9・16、`UCR-110-022`）。
 63. `API-CHK-001` は §29 の「手順4〜11の分岐の応答」のとおり返す。新しいAttemptを作るか起点を記録してStripeを呼ぶ場合にAllocation / Holdが有効でない、または `FAILED` の後の販売Rule再評価が成立しない場合は `409 STATE_CONFLICT`、起点が記録済みの `PENDING` と `UNKNOWN` のAttemptはAllocation / Holdの有無によらず `424`、Sessionが作られないことが確定した失敗は `500 INTERNAL_ERROR`（`retryable: false`。同じkeyの以前のcallの結果が不明なら `UNKNOWN` として `424`）、`PENDING`・`UNKNOWN` のAttemptのtransaction Bの再検証の不成立は `424 STRIPE_TEMPORARY_FAILURE`、transaction BとAttemptの結果を記録するtransactionの失敗・成否不明は `503 DATABASE_TEMPORARY_FAILURE`、別のOrderとのSession IDの衝突は読取りと一意制約のどちらで見つけても `500 INTERNAL_ERROR`（`retryable: false`）、この要求のAttemptが同じSessionで既にbindされ `AWAITING_PAYMENT` なら手順12の確認の後に `200`（`reused: true`）、その他の解決済みのAttemptは `500 INTERNAL_ERROR`（`retryable: false`）、手順6〜7の結果の記録（Order → Attemptのlockの後、`FAILED` は `PENDING` からだけ、`UNKNOWN` は `PENDING`・`UNKNOWN` からだけ変える）でAttemptが既に変わっていた場合はAttemptを変えずに `424 STRIPE_TEMPORARY_FAILURE`、手順4でOrderが `PREPARED` で最新のAttemptが `SUCCEEDED` かつそのPayment Bindingがない場合はProviderを呼ばずに `500 INTERNAL_ERROR`（`retryable: false`）とし、記録（§18.1）を新たに書かない。`FAILED` の後の同じkeyのreplay（購入開始（§28）のreplayを含む）は `PAY-CHK-010` に従い新しいAttemptを作りうる。既存のActive Checkoutの再利用は、StripeのSessionのDB transactionの外の1回のread-onlyの取得の `url` を返し、`open` でなければ `409 STATE_CONFLICT`、取得の一時失敗は `424`、確定的な失敗は `500`（`retryable: false`）とし、取得が失敗した場合と `open` でない場合はNOOPの記録を書かない（§29 手順3、`UCR-110-023`）。
 64. `API-ADM-ROL-001`〜`003` は §48 のRole Assignment summaryを返す。同じProfile・Roleのactiveなassignmentへの別keyの付与は `200` の既存結果、Actor自身を対象とする付与・解除とtransactionの中で失効が分かったActorは `403 AUTHORIZATION_DENIED`、最後の有効Administratorを失わせる解除は `409 STATE_CONFLICT`、対象のProfile・Auth Identity・assignmentがない場合は `404 RESOURCE_NOT_FOUND` とし、条件が重なる場合は §48 の判定の順序に従う（`UCR-110-024`）。
+65. `API-ADM-ROL-003` のbodyは `{}` のstrict objectとし、未知のfieldは `400 VALIDATION_FAILED`、JSONでないbodyは `400 MALFORMED_REQUEST`、JSONでないContent-Typeは `415 UNSUPPORTED_MEDIA_TYPE` とする（§21、§54）。bodyの検証はRole + Capabilityの確認の後、pathの検証とassignmentの照会の前に行い、bodyの誤りはassignmentを照会せず、段階3を記録しない（`UCR-110-026`）。
 
 ---
 
@@ -3094,3 +3096,19 @@ retry count / backoff / queue / operator RunbookはSPEC-150。本書§48.5はSPE
 - 変更しない場合の影響: keyとcodeを実装者が独自に決めることになり、Web（PR-W-6x）との契約とTestの期待値が後から変わる。
 - 影響を受ける可能性がある仕様書: SPEC-130（§37.2の表示項目、§38.3「`409` / existing resultに応じて『already active』と表示」、§39.4。いずれも本改訂の応答で表示でき、変更不要）、SPEC-060（§22、Acceptance 7。変更不要）、SPEC-140（`SEC-AZ-010`〜`012`。変更不要）、SPEC-160（§36.3、§37のAudit。変更不要）、SPEC-170（§30の項目を本改訂の応答で検証する。本文の変更は不要で、Test Case IDは実装のWork Planが割り当てる）、SPEC-100（§14.2。変更不要）。
 - 範囲外として残す事項: §48.3の日時rangeの `Asia/Tokyo` 業務日の正規化と `z.string().datetime()` の関係（Admin list共通の論点）。
+
+### UCR-110-026 — INCORPORATED
+
+- **Status:** `INCORPORATED`。本改訂（v2.26.0）で §48 `API-ADM-ROL-003` と §61 Acceptance 65へ反映した（プロジェクト所有者の決定、2026-12-23。`SPEC-000` §8）。新しいerror code・State・Capability・Operation・DB列は追加していない（`415 UNSUPPORTED_MEDIA_TYPE`・`400 MALFORMED_REQUEST`・`400 VALIDATION_FAILED` は §21 の既存のcodeである）。現在の契約は本文を正とし、以下の要求はその経緯の記録である。
+- 対象: SPEC-110 §48 `API-ADM-ROL-003`、§61。
+- 現在の仕様（改訂前）: `API-ADM-ROL-003` にBodyの定義がなかった。§54 はPATCH / POSTのbodyをoperationごとにstrictなobjectで定義し、未知のfieldを拒否するよう求めている。同じく対象をpathで指定するPOST（`API-ORD-002`、`API-ADM-HOF-003`、`API-ADM-REC-003`〜`007` など）は `Body: {}` を明記している。PR-L2-4b（`API-ADM-ROL-002` / `003`）の内部レビューで、bodyを検査するか読まないかが仕様から決まらないと指摘された。
+- 要求する変更（決定）:
+  1. `API-ADM-ROL-003` のBodyを `{}` とし、strict objectとする。target state、Role、Capability、解除者の値を受け取らない。
+  2. 未知のfieldは `400 VALIDATION_FAILED`、JSONでないbody（空のbodyと重複したkeyを含む）は `400 MALFORMED_REQUEST`、JSONでないContent-Typeは `415 UNSUPPORTED_MEDIA_TYPE` とする（§21 の既存の対応）。
+  3. bodyの検証は、Role + Capabilityの確認（`403`）の後、pathの検証とassignmentの照会の前に行う（`API-ORD-002` と同じ）。bodyの誤りはassignmentを照会せず、段階3（§24.1）を記録しない。
+  4. Transport Idempotencyのrequest digest（§18.1）のbodyは検証後の値（`{}`）とする。改訂前の実装が固定の `{}` をdigestに使っていた記録とも一致する。
+- 理由: §54 のstrictな定義の対象が `API-ADM-ROL-003` だけ定まっていなかった。同じ形のPOSTと揃え、Clientが送ったstateやRoleを黙って無視しない（mass assignmentの防御の層を欠かさない）。bodyの検証を照会の前に置くのは、形の不正な要求でDBを読まず、段階3のcounterを消費しないためである（`SPEC-140` `SEC-ABU-029`）。
+- 検討した別案: (A) bodyがない要求と `{}` の両方を受け付ける案（同じ形のPOSTと受け付ける要求が異なり、Clientの実装が2通りになる）。(B) 改訂前のとおりbodyを読まない案（§54 と食い違い、Clientが送った値を黙って無視する）。いずれも採らなかった。
+- 変更しない場合の影響: `API-ADM-ROL-003` だけがbodyを検査しないPOSTになり、§54 と食い違う。管理画面（`SPEC-130` §39）が送るbodyの契約が曖昧なままになる。
+- 影響を受ける可能性がある仕様書: SPEC-130（§39 の解除の操作。管理画面は `{}` を送る。変更不要）、SPEC-140（`SEC-ABU-029`。段階3の位置は変えない。変更不要）、SPEC-170（Testの期待値は実装のWork PlanがTest Case IDを割り当てる。本文の変更は不要）。
+- 範囲外として残す事項: Bodyの行がない他のaction型のPOST（`API-ADM-CNT-007` / `008`、`API-ADM-KRK-004` / `005` など）。いずれも未実装で、それぞれの実装の作業で扱う。
