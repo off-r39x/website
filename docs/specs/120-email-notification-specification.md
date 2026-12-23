@@ -1297,7 +1297,7 @@ lease expiry後:
 
 ### 32.1 Suppression before provider call
 
-`KARAOKE_RESERVATION_CONFIRMED` でsource Reservationが既に `CANCELED` の場合のみ、本仕様で定義したsuperseded suppressionを適用できる。
+`KARAOKE_RESERVATION_CONFIRMED` でsource Reservationが既に `CANCELED` の場合のみ、本仕様で定義したsuperseded suppressionを適用できる。Jobの `last_failure_class` が `RESTORE_UNVERIFIED`（§25.2）のときは適用しない（§34.2）。
 
 - Provider call未開始: Notification `CANCELED`
 - Job `CLOSED`
@@ -1363,8 +1363,9 @@ Admin / suppression cancellationはJob / Notificationをlockし、次のとき�
 - Provider Acceptance済みAttemptがない
 - result `UNKNOWN` のまま確定していないAttemptがない（§25.1 の22時間の期限、§25.2 のrestoreで `BLOCKED` になったJobを含む）
 - Admin cancellationで、Jobの `last_failure_class` が `RESTORE_UNVERIFIED`（§25.2）なら、requestの `restore_unsent_confirmed = true`（Administratorが、復元点より後にそのNotificationを送っていないことを確かめたという明示）
+- suppression cancellation（§32.1）では、Jobの `last_failure_class` が `RESTORE_UNVERIFIED` でない（自動の処理は送っていないことを確かめられず、明示もできないため）
 
-`CLAIMED` / `UNKNOWN_RESULT` では `409 NOTIFICATION_IN_FLIGHT` または `409 NOTIFICATION_PROVIDER_RESULT_UNKNOWN` とし、cancelを成立させない。result `UNKNOWN` のAttemptが残るJobも、`BLOCKED` であっても `409 NOTIFICATION_PROVIDER_RESULT_UNKNOWN` とする。受理されていた可能性があり、`CANCELED` / `CLOSED` にすると、後から見つかったreceiptを §28.3 で照合できなくなるためである。`RESTORE_UNVERIFIED` のJobで `restore_unsent_confirmed = true` がないcancelも、同じ理由で `409 NOTIFICATION_PROVIDER_RESULT_UNKNOWN` とする（復元点より後の送信の記録は復元したDBに残らず、Attemptがなくても送られていたおそれがある）。
+`CLAIMED` / `UNKNOWN_RESULT` では `409 NOTIFICATION_IN_FLIGHT` または `409 NOTIFICATION_PROVIDER_RESULT_UNKNOWN` とし、cancelを成立させない。result `UNKNOWN` のAttemptが残るJobも、`BLOCKED` であっても `409 NOTIFICATION_PROVIDER_RESULT_UNKNOWN` とする。受理されていた可能性があり、`CANCELED` / `CLOSED` にすると、後から見つかったreceiptを §28.3 で照合できなくなるためである。`RESTORE_UNVERIFIED` のJobで `restore_unsent_confirmed = true` がないcancelも、同じ理由で `409 NOTIFICATION_PROVIDER_RESULT_UNKNOWN` とする（復元点より後の送信の記録は復元したDBに残らず、Attemptがなくても送られていたおそれがある）。suppression cancellationは `RESTORE_UNVERIFIED` のJobを取り消さず、Jobを `BLOCKED`、Caseをunresolvedのまま残す。source Reservationが `CANCELED` でも同じとし、取り消すかはAdministratorが §25.2 の5のとおり確かめてから `API-ADM-EML-005` で決める。
 
 **EML-CAN-001:** Providerへ受理された可能性がある通知を「cancelしたから送られていない」と偽装しない。
 
@@ -2175,4 +2176,5 @@ Email body全文、recipient Email全文、Secretを通常logへ出さない本�
 - **追記（PR #165 のレビュー、2026-12-23）:** §30 で `UNKNOWN_RESULT` のJobをclaimしないことにした。照合のprobeはProviderを呼ばないためleaseを要さず、Jobを `CLAIMED` にすると §28.3 の再検証（Jobが `UNKNOWN_RESULT`）を満たせないためである。probeは `FOR UPDATE SKIP LOCKED` で行を取得し、1つのshort transactionで照合する。§31.2・§32 に、`provider_called_at` を記録するtransactionでclaimの所有権と期限を確かめ、失っていれば送信を中止することを加えた。§34.2 のcancelの条件に、result `UNKNOWN` のAttemptがないことを加えた（`BLOCKED` のJobを含む）。State・API・Capability・error codeは追加しない（`SPEC-130` §43.6、`SPEC-150` `REL-EML-001`・`REL-EML-003`、`SPEC-170` §42・§43、`SPEC-180` §33）。
 - **追記（PR #165 のレビュー、2026-12-23）:** `EML-WHK-002` の `mailagent_key` 不一致のreceiptを `event_type='AGENT_MISMATCH'` とし、照合に使う3列（`email_delivery_attempt_id`・`provider_message_id`・`provider_correlation_key`）をNULLにして、自動の照合と `API-ADM-REC-006` のどちらの根拠にもしないことにした（§28.3 の「`BLOCKED` のJobの照合」）。§30 に、22時間の期限の処理をprobeの回数と切り離し、次のprobeの予定をcadenceの次の時刻と期限の時刻の早い方にすることを加えた（`SPEC-140` `SEC-EML-019`、`SPEC-150` `REL-EML-009`、`SPEC-170` §43・§44）。State・API・Capabilityは追加しない。
 - **追記（PR #165 のレビュー、2026-12-23）:** `RESTORE_UNVERIFIED` のJobのcancel（`API-ADM-EML-005`）にも、retryと同じく `restore_unsent_confirmed: true` を必須とした（ないと `409 NOTIFICATION_PROVIDER_RESULT_UNKNOWN`。§34.2）。復元点より後の送信の記録は残らないため、Attemptがなくても送られていたおそれがあり、確かめずに `CANCELED` / `CLOSED` にすると、送られていた通知を未送信と確定し、後から届いたreceiptも照合できなくなるためである（`EML-CAN-001`）。送っていた、または確かめられない場合は、Jobを `BLOCKED`、Caseをunresolvedのまま残すことを §25.2 に明記した（`SPEC-130` §43.6、`SPEC-150` §52、`SPEC-170` §43）。
+- **追記（PR #165 のレビュー、2026-12-23）:** §32.1・§34.2 に、suppression cancellationは `RESTORE_UNVERIFIED` のJobを取り消さないことを加えた。自動の処理は復元点より後に送っていないことを確かめられないためで、Jobは `BLOCKED` + Case unresolvedのまま、Administratorが確かめてから `API-ADM-EML-005` で取り消す（`EML-CAN-001`、`SPEC-170` §43）。
 - **残作業:** §56 の `OPEN-MAIL-1〜10` をspike・運営の作業で確定し、本書と関係する仕様書に反映する。実装（`packages/providers/resend` の置き換え、`packages/config` の設定名、Email Worker、Webhook受信）はL3-1aとL3-1b・L3-2で行う。
