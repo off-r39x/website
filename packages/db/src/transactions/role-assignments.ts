@@ -670,7 +670,7 @@ export function createRoleAssignmentRepository(pool: Pool) {
 
     /**
      * SPEC-160 §36.3: the denial Audit Event of a refusal, in its own short transaction (one INSERT) after the business
-     * transaction ended. Any failure is `failed` (classified `temporary` for a temporary database failure, else `unexpected`), never a throw: the caller answers the original refusal and logs the failure.
+     * transaction ended. Any failure is `failed` (classified `temporary` for a temporary database failure or a lost COMMIT answer (`commit_unknown`), else `unexpected`), never a throw: the caller answers the original refusal and logs the failure.
      */
     async recordDenial(input: RoleDenialInput): Promise<RoleDenialResult> {
       try {
@@ -707,7 +707,7 @@ export function createRoleAssignmentRepository(pool: Pool) {
         );
         return done.status === "committed"
           ? { status: "written" }
-          : { status: "failed", failure: "unexpected" };
+          : { status: "failed", failure: "temporary" };
       } catch (error) {
         return {
           status: "failed",
