@@ -4,8 +4,8 @@
 // app_api_runtime (verified TLS), a stub verifier and Principal source (tests/harness/api/role-assignment-rig.ts `roleDbApp`) and a
 // recording logger. What each request wrote is read back by the setup identity in its own SQL (the runtime role cannot read the
 // Audit Event or the replay record). Needs TEST_DATABASE_URL and TEST_DATABASE_CA; it fails (it does not skip) without them.
-// Written before the repository's grant / deactivate and the routes exist: every case fails (404 / 405 from the router, no function)
-// until PR-L2-4b C3 / C4. Synthetic data only; the Auth Identities are synthetic-provider rows with reserved example.test addresses.
+// Rule IDs and fixtures: see tests/traceability/test-manifest.json.
+// Synthetic data only; the Auth Identities are synthetic-provider rows with reserved example.test addresses.
 import { readFile } from "node:fs/promises";
 import { Client } from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -146,6 +146,7 @@ describe("TC-API-ADM-ROL-002-003 a grant to a member creates one ACTIVE Role Ass
       transport_idempotency_fp: null,
       times_equal: true,
     });
+    expect(audits[0]?.safe_change_summary).toEqual({ role: "STAFF", target_profile_ref: t.ref });
     expect(audits[0]?.operation_execution_id).toMatch(UUID);
     expect(await auditShareTransactionWithRow(admin, row.ref, "granted_at")).toBe(true);
     const records = await roleRecords(admin, "API-ADM-ROL-002");
@@ -265,6 +266,7 @@ describe("TC-API-ADM-ROL-002-005 a grant to someone who already holds the Role i
       after_state: "ACTIVE",
       changed_fields: [],
     });
+    expect(audits[1]?.safe_change_summary).toEqual({ role: "STAFF", target_profile_ref: t.ref });
   });
 
   it("TC-API-ADM-ROL-002-005 (b) a member whose assignment of that Role was REVOKED is granted it again as a new ACTIVE row; the REVOKED row stays", async () => {
@@ -352,6 +354,11 @@ describe("TC-AR-ROLE-008-001 nobody grants a Role to themselves (SPEC-060 AR-ROL
         before_state: null,
         after_state: null,
       });
+    for (const [index, role] of (["STAFF", "ADMINISTRATOR"] as const).entries())
+      expect(audits[index]?.safe_change_summary, role).toEqual({
+        role,
+        target_profile_ref: a.ref,
+      });
     expect(JSON.stringify(audits)).not.toContain("example.");
     expect((await appFor(a).grant({ target_profile_ref: t.ref, role: "STAFF" })).status).toBe(201);
   });
@@ -394,6 +401,7 @@ describe("TC-API-ADM-ROL-003-003 an Administrator deactivates another member's a
       transport_idempotency_fp: null,
       times_equal: true,
     });
+    expect(audits[0]?.safe_change_summary).toEqual({ role: "STAFF", target_profile_ref: t.ref });
     expect(await auditShareTransactionWithRow(admin, staff.ref, "revoked_at")).toBe(true);
     expect(await roleRecords(admin, "API-ADM-ROL-003")).toEqual([
       expect.objectContaining({
@@ -456,6 +464,7 @@ describe("TC-API-ADM-ROL-003-004 the other outcomes of a deactivation (SPEC-110 
       after_state: "REVOKED",
       changed_fields: [],
     });
+    expect(audits[0]?.safe_change_summary).toEqual({ role: "STAFF", target_profile_ref: t.ref });
   });
 
   it("TC-API-ADM-ROL-003-004 (b) an assignment that does not exist is 404 RESOURCE_NOT_FOUND with nothing written (the row of a Profile is not an assignment reference)", async () => {
@@ -495,6 +504,7 @@ describe("TC-AR-ROLE-008-002 nobody deactivates their own assignment, whatever e
     app: RoleDbApp,
     target: string,
     count: number,
+    summary: { role: string; target_profile_ref: string },
   ) => {
     expect(res.status).toBe(403);
     const body = await bodyOf(res);
@@ -511,13 +521,17 @@ describe("TC-AR-ROLE-008-002 nobody deactivates their own assignment, whatever e
       operation_id: "API-ADM-ROL-003",
       target_ref: target,
     });
+    expect(audits.at(-1)?.safe_change_summary).toEqual(summary);
   };
 
   it("TC-AR-ROLE-008-002 (a) A and B are Administrators and A deactivates A's own Administrator row: 403, A stays ACTIVE", async () => {
     const { a, t, aRole } = await scene();
     await giveRole(admin, t, "ADMINISTRATOR");
     const app = appFor(a);
-    await expectSelfDenial(a, await app.deactivate(aRole.ref), app, aRole.ref, 1);
+    await expectSelfDenial(a, await app.deactivate(aRole.ref), app, aRole.ref, 1, {
+      role: "ADMINISTRATOR",
+      target_profile_ref: a.ref,
+    });
     expect((await rowsOf(a, "ADMINISTRATOR"))[0]?.state).toBe("ACTIVE");
   });
 
@@ -525,14 +539,20 @@ describe("TC-AR-ROLE-008-002 nobody deactivates their own assignment, whatever e
     const { a } = await scene();
     const revoked = await giveRevokedRole(admin, a, "STAFF");
     const app = appFor(a);
-    await expectSelfDenial(a, await app.deactivate(revoked.ref), app, revoked.ref, 1);
+    await expectSelfDenial(a, await app.deactivate(revoked.ref), app, revoked.ref, 1, {
+      role: "STAFF",
+      target_profile_ref: a.ref,
+    });
     expect((await rowsOf(a, "STAFF"))[0]?.state).toBe("REVOKED");
   });
 
   it("TC-AR-ROLE-008-002 (c) A is the only Administrator and deactivates A's own row: 403 (not 409), no last-Administrator event, A stays ACTIVE", async () => {
     const { a, aRole } = await scene();
     const app = appFor(a);
-    await expectSelfDenial(a, await app.deactivate(aRole.ref), app, aRole.ref, 1);
+    await expectSelfDenial(a, await app.deactivate(aRole.ref), app, aRole.ref, 1, {
+      role: "ADMINISTRATOR",
+      target_profile_ref: a.ref,
+    });
     expect((await rowsOf(a, "ADMINISTRATOR"))[0]?.state).toBe("ACTIVE");
   });
 });
@@ -547,6 +567,13 @@ describe("TC-AR-ROLE-005-001 the Actor's Role is read again inside the transacti
     const revoked = await giveRevokedRole(admin, x, "ADMINISTRATOR");
     await revokeDirectly(admin, aRole.id);
     const before = await storedRoleAssignments(admin);
+    const summaries = [
+      { role: "STAFF", target_profile_ref: t.ref },
+      { role: "ADMINISTRATOR", target_profile_ref: t.ref },
+      { role: "STAFF", target_profile_ref: x.ref },
+      { role: "ADMINISTRATOR", target_profile_ref: other.ref },
+      { role: "ADMINISTRATOR", target_profile_ref: x.ref },
+    ];
     const requests: ((app: RoleDbApp) => Promise<Response>)[] = [
       (app) => app.grant({ target_profile_ref: t.ref, role: "STAFF" }),
       (app) => app.grant({ target_profile_ref: t.ref, role: "ADMINISTRATOR" }),
@@ -570,10 +597,34 @@ describe("TC-AR-ROLE-005-001 the Actor's Role is read again inside the transacti
         reason_code: "AUTHORIZATION_DENIED",
         actor_ref: a.ref,
       });
+      expect(audits.at(-1)?.safe_change_summary, `case ${index + 1}`).toEqual(summaries[index]);
     }
     expect(await storedRoleAssignments(admin)).toEqual(before);
     expect(await roleRecords(admin, "API-ADM-ROL-002")).toEqual([]);
     expect(await roleRecords(admin, "API-ADM-ROL-003")).toEqual([]);
+  });
+});
+
+describe("TC-AR-ROLE-005-001 the Actor's Role is checked before the target's state (SPEC-110 §48 ROL-002 step 3 before step 4, SPEC-060 AR-ROLE-005)", () => {
+  it("TC-AR-ROLE-005-001 (iv) with A's Administrator row revoked outside the API, a grant of STAFF to X, who already holds an ACTIVE STAFF, is 403 AUTHORIZATION_DENIED (not the NOOP 200): one denial Audit Event, no NOOP Audit Event, no ROL-002 record, X's STAFF stays one ACTIVE row", async () => {
+    const { a, aRole } = await scene();
+    const x = await seedMember(admin);
+    await giveRole(admin, x, "STAFF");
+    await revokeDirectly(admin, aRole.id);
+    const res = await appFor(a).grant({ target_profile_ref: x.ref, role: "STAFF" });
+    expect(res.status).toBe(403);
+    const body = await bodyOf(res);
+    expect(body.error).toMatchObject({ code: "AUTHORIZATION_DENIED", details: null });
+    expect(body).not.toHaveProperty("data");
+    const audits = await roleAuditRows(admin, ADMIN_OPS);
+    expect(audits.filter((row) => row.audit_result === "NOOP")).toHaveLength(0);
+    const denials = audits.filter((row) => row.audit_event_type === "PRIVILEGED_OPERATION_DENIED");
+    expect(denials).toHaveLength(1);
+    expect(denials[0]).toMatchObject({ reason_code: "AUTHORIZATION_DENIED", actor_ref: a.ref });
+    expect(denials[0]?.safe_change_summary).toEqual({ role: "STAFF", target_profile_ref: x.ref });
+    expect(audits).toHaveLength(1);
+    expect(await roleRecords(admin, "API-ADM-ROL-002")).toEqual([]);
+    expect((await rowsOf(x, "STAFF")).filter((row) => row.state === "ACTIVE")).toHaveLength(1);
   });
 });
 
@@ -638,6 +689,10 @@ describe("TC-OBS-AUTH-004-002 the last Administrator's protection on a real Post
       operation_id: "API-ADM-ROL-003",
       target_ref: bRole.ref,
     });
+    expect(audits[0]?.safe_change_summary).toEqual({
+      role: "ADMINISTRATOR",
+      target_profile_ref: t.ref,
+    });
     expect(lastAdminProtections(app.records)).toHaveLength(1);
     const sent = fault.statements();
     const at = (pattern: RegExp) => sent.findIndex((text) => pattern.test(text));
@@ -670,7 +725,11 @@ describe("TC-TST-OBS-005-002 an Audit Event that cannot be written leaves the re
       await admin.query("GRANT INSERT ON app.audit_events TO app_api_runtime");
     }
     expect(await roleWorldCounts(admin)).toEqual(before);
-    expect(auditWriteFailures(app.records)).toHaveLength(1);
+    const failures = auditWriteFailures(app.records);
+    expect(failures).toHaveLength(1);
+    // SPEC-160 section 15: a 42501 is not a classifiable failure, so the class is absent and the code is UNEXPECTED_INTERNAL_ERROR.
+    expect(failures[0]?.failure_class ?? null).toBeNull();
+    expect(failures[0]?.error_code).toBe("UNEXPECTED_INTERNAL_ERROR");
     expect(
       (
         await admin.query(

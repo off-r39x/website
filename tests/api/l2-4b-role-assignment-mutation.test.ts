@@ -729,6 +729,20 @@ describe("TC-RLM-004-298 Stage 3 of the real routes: the role_assignment.profile
 describe("TC-TST-OBS-005-001 a denial audit that cannot be written does not change the answer: the refusal stays what it was and observability.audit.write_failed is logged once per refusal (SPEC-160 §36.3, TST-OBS-005, TST-FLT-002)", () => {
   const FAULTS = ["ROLE.DENIAL_UNAVAILABLE", "ROLE.DENIAL_THROWS"] as const;
 
+  /** SPEC-160 section 15: a classifiable failure carries its failure_class; an unexpected error is UNEXPECTED_INTERNAL_ERROR with no class. */
+  const expectClassified = (
+    failure: Record<string, unknown> | undefined,
+    fault: (typeof FAULTS)[number],
+    label: string,
+  ) => {
+    if (fault === "ROLE.DENIAL_UNAVAILABLE") {
+      expect(failure?.failure_class, label).toBe("TEMPORARY_FAILURE");
+    } else {
+      expect(failure?.failure_class ?? null, label).toBeNull();
+      expect(failure?.error_code, label).toBe("UNEXPECTED_INTERNAL_ERROR");
+    }
+  };
+
   const refusals: {
     name: string;
     run: (r: ReturnType<typeof rigOf>) => Promise<Response>;
@@ -792,6 +806,7 @@ describe("TC-TST-OBS-005-001 a denial audit that cannot be written does not chan
           event_name: "observability.audit.write_failed",
           level: "ERROR",
         });
+        expectClassified(failures[0], fault, refusal.name);
         // The security event of the last Administrator's protection does not depend on the audit being written.
         expect(lastAdminProtections(r.records), refusal.name).toHaveLength(
           refusal.code === "STATE_CONFLICT" ? 1 : 0,
@@ -818,6 +833,7 @@ describe("TC-TST-OBS-005-001 a denial audit that cannot be written does not chan
           });
           expect(r.roles.denialCalls, `${kind} ${index}`).toHaveLength(1);
           expect(auditWriteFailures(r.records), `${kind} ${index}`).toHaveLength(1);
+          expectClassified(auditWriteFailures(r.records)[0], fault, `${kind} ${index}`);
           expect(
             r.roles.sequence.filter((call) => call !== "denial"),
             `${kind} ${index}`,

@@ -343,7 +343,9 @@ export interface RoleDenialInputLike {
   /** `role` and `target_profile_ref` of the safe summary, or null for a Capability denial. */
   summary: { role: RoleLike; targetProfileRef: string } | null;
 }
-export type RoleDenialResultLike = { status: "written" } | { status: "failed" };
+export type RoleDenialResultLike =
+  | { status: "written" }
+  | { status: "failed"; failure: "temporary" | "unexpected" };
 export type RoleStoreCall = "list" | "grant" | "deactivate" | "lookup" | "denial";
 
 /** A copy of a mutation input for the call log (structuredClone turns a Buffer into a plain Uint8Array; the digests are put back). */
@@ -453,7 +455,7 @@ export function createRecordingRoleAssignmentStore(
       sequence.push("denial");
       denialCalls.push(structuredClone(input));
       if (fault === "ROLE.DENIAL_THROWS") throw new Error("synthetic denial audit failure");
-      if (fault === "ROLE.DENIAL_UNAVAILABLE") return { status: "failed" };
+      if (fault === "ROLE.DENIAL_UNAVAILABLE") return { status: "failed", failure: "temporary" };
       return structuredClone(denialResult ?? { status: "written" });
     },
     setRows,
