@@ -1114,7 +1114,7 @@ producer-signature
 
 **SEC-EML-014:** verified `webhook_request_id`（`provider_event_key`）と `event_message` の中の位置（`event_index`）の組をUNIQUEとしてdedupeし、duplicate delivery eventを重複処理しない。同じ `webhook_request_id` のreceiptが既にあるrequestは、全体をduplicateとして扱う（`SPEC-120` §28.1、§41）。
 
-**SEC-EML-019:** 署名検証済みpayloadの `mailagent_key` が業務通知用Agent（`EXPECTED_ZEPTOMAIL_MAILAGENT_KEY`）と一致しないeventを、Notification / Attemptへ適用しない（`SPEC-120` `EML-WHK-002`）。別Environment・別用途のAgentのeventを取り込まないためである。
+**SEC-EML-019:** 署名検証済みpayloadの `mailagent_key` が業務通知用Agent（`EXPECTED_ZEPTOMAIL_MAILAGENT_KEY`）と一致しないeventを、Notification / Attemptへ適用しない（`SPEC-120` `EML-WHK-002`）。別Environment・別用途のAgentのeventを取り込まないためである。そのreceiptは `event_type='AGENT_MISMATCH'` とし、照合に使う値（`email_delivery_attempt_id`・`provider_message_id`・`provider_correlation_key`）を残さず、Administratorの照合（`SPEC-110` `API-ADM-REC-006`）でも根拠にしない。
 
 Rate Limitのclass ID `resend_webhook`（§68）は歴史的な識別子であり、Provider名の意味を持たない。ZeptoMail Webhookに適用する（`UCR-120-001`。class IDと値は変えない）。
 
@@ -1967,6 +1967,7 @@ Stripe Webhookの受信の実装計画（PR-L1-4a）で、署名検証の成功�
 - **本書側反映:** §1、§2、§3、§4、§5、§7、§7.1、§31、§33、§44、§45、Part XII（見出し、§62 `SEC-EML-005`、§64 `SEC-EML-012〜014`・`SEC-EML-019`、§65 `SEC-EML-016〜017`）、§68の表の説明列、§80、§84、§85、§86、§94、§98 項目6・7・10、§102。Send Mail tokenのreaderをEmail workerだけにした（Provider Result Lookupは使わないため、そのcredentialを定義しない。`SPEC-120` §28.3、G-d10。利用者の決定、2026-12-21）。Webhookの署名を `producer-signature`（HMAC-SHA256）にし、`ts` がMACに含まれないためdedupeを必須とし、`mailagent_key` の照合（`SEC-EML-019`）を加えた。Rate Limitのclass ID `resend_webhook` と値は変えない（歴史的な識別子と注記した）。版はMINORとした（`SPEC-000` §7.2。利用者の決定、2026-12-09）。
 - **追記（G-d10。利用者の決定、2026-12-21）:** ZeptoMailのProvider Result Lookup（Email Logs API）は使わないため、§44の表からそのcredentialの行を除き、`SEC-EML-005` からそのreaderの記述を除いた（`SPEC-120` §28.3、`OPEN-MAIL-6`）。
 - **追記（PR #166 のレビューによるspikeの記録の訂正、利用者の決定、2026-12-22）:** §64 `SEC-EML-013` の再配信の記述を、S-5で観測した範囲（`404`・`503` の応答、+70分までの3回）に改めた。toleranceは変えない。
+- **追記（PR #165 のレビュー、2026-12-23）:** `SEC-EML-019` に、`mailagent_key` 不一致のreceiptを `AGENT_MISMATCH` とし、照合に使う値を残さず、Administratorの照合でも根拠にしないことを加えた（`SPEC-120` `EML-WHK-002`）。
 - **追記（PR #165 のレビュー、2026-12-22）:** §46.1 と `SEC-EML-012` で、ZeptoMailの併用の24時間を `SPEC-180` §29 の手順4（Agentの鍵の変更）から数えるとした。手順2〜4の間はAgentがoldで署名しているため併用に数えず、手順4から24時間を過ぎたoldの署名は `SEC-EML-013` のtoleranceで拒否される。最大24時間と、鍵を変えてから24時間はoldを削除しないこと（G-d9）が両立しなかったためである。
 - **追記（PR #165 のレビュー、利用者の決定、2026-12-22）:** `SPEC-120` がWebhookのreceiptをeventごとにしたため、§64 `SEC-EML-014` のdedupeのUNIQUEを `(provider_event_key, event_index)` にした（`SPEC-120` §28.1、§41）。
 - **追記（G-d9。利用者の決定、2026-12-21）:** S-5で、ZeptoMailの再配信は最初の配信の `ts` と署名のまま届くと分かったため、§64 `SEC-EML-013` のtoleranceを過去24時間・未来300秒にし、§98 項目6を合わせた。

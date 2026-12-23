@@ -1111,7 +1111,7 @@ Authentication Keyを設定すると、ZeptoMailは `producer-signature` のほ�
 
 **EML-WHK-001:** raw bodyをparse → reserializeした値で署名検証してはならない。
 
-**EML-WHK-002:** 署名検証済みpayloadの `mailagent_key` が `EXPECTED_ZEPTOMAIL_MAILAGENT_KEY` と一致しないeventは、Notification / Attemptへ適用せず、receiptを `IGNORED` として記録する。
+**EML-WHK-002:** 署名検証済みpayloadの `mailagent_key` が `EXPECTED_ZEPTOMAIL_MAILAGENT_KEY` と一致しないeventは、Notification / Attemptへ適用せず、receiptを `processing_result='IGNORED'`、`event_type='AGENT_MISMATCH'` として記録する。このreceiptの `email_delivery_attempt_id`・`provider_message_id`・`provider_correlation_key` はNULLとし（別のAgentの値を照合に使える形で残さない）、§28.2 の照合、`SPEC-150` `REL-WHK-009` の再照合、§28.3（`SPEC-110` `API-ADM-REC-006` を含む）のいずれの根拠にもしない。
 
 ### 28.1 Webhook dedupe
 
@@ -1156,7 +1156,7 @@ Notificationが `PENDING` / `FAILED_RETRYABLE`、Jobが `UNKNOWN_RESULT`、Attem
 
 **`BLOCKED` のJobの照合（`API-ADM-REC-006` だけ）:** Jobが `BLOCKED`、Notificationが `FAILED_RETRYABLE` で、Jobにresult `UNKNOWN` のAttemptが残る（§25.1 の22時間の期限、または §25.2 のrestoreで `BLOCKED` になった）場合、22時間の期限によらず、本節の冒頭と同じeventでそのAttemptのProvider Acceptanceを一意に確立できたときは、Attemptを `ACCEPTED`、Notificationを `SENT`、Jobを `CLOSED` へ進めてよい（G-d6の変更。利用者の決定、2026-12-23）。
 
-- 根拠にするのは、そのAttemptに §28.2 の1で一致した署名検証済みのreceipt（`email_delivery_attempt_id` がそのAttemptである `IGNORED` / `UNMATCHED`、または `provider_correlation_key` がそのAttemptの値と一致する `UNMATCHED`）だけとする。`event_type='UNPAIRED'` のreceipt（§28.1）と、別のAttemptに一致したreceiptは使わない。
+- 根拠にするのは、そのAttemptに §28.2 の1で一致した署名検証済みのreceipt（`email_delivery_attempt_id` がそのAttemptである `IGNORED` / `UNMATCHED`、または `provider_correlation_key` がそのAttemptの値と一致する `UNMATCHED`）だけとする。`event_type` が `UNPAIRED`（§28.1）・`AGENT_MISMATCH`（`EML-WHK-002`）のreceiptと、別のAttemptに一致したreceiptは使わない。
 - §30.1 のlock orderで行を取得した後に、Job・Notification・Attemptの状態を再検証してから適用する。`provider_message_id` が未保存なら、本節の冒頭と同じく保存する。使ったreceiptが `UNMATCHED` なら、§28.2 のとおり `email_delivery_attempt_id` を設定して `PROCESSED` にする。`IGNORED` のreceiptは変えない。
 - 確立できなければ何も変えず、Jobは `BLOCKED` のままとする。retryable pathへは戻さない。
 - Webhookの受信、`SPEC-150` `REL-WHK-009` の再照合、`REL-EML-009` のprobeは、`BLOCKED` のJobへ適用しない（G-d6のうち、自動で適用しないことは変えない）。
@@ -1227,6 +1227,8 @@ Claim transaction:
 外部network call前にclaim transactionを閉じる。
 
 `UNKNOWN_RESULT` のJobはclaimしない。Unknown Resultの照合（§28.3、`SPEC-150` `REL-EML-009` のprobe）はProviderを呼ばず、受信済みのreceiptだけを見るため、leaseを要しない。probeは、Notification Stateが `PENDING` / `FAILED_RETRYABLE`、Jobが `processing_state='UNKNOWN_RESULT'` かつ `next_attempt_at <= transaction_timestamp()` の行を、§30.1 のlock orderで `FOR UPDATE SKIP LOCKED` により取得し、1つのshort transactionで、§28.3 の適用、次のprobeの `next_attempt_at` の設定、または §25.1 の22時間の期限による `BLOCKED` のいずれかを行う。Jobを `CLAIMED` にしないので、§28.3 の再検証（Jobが `UNKNOWN_RESULT`）はprobeでも成り立つ。
+
+§25.1 の22時間の期限の処理は、probeの回数によらず行う。probeが次の予定を決めるときは、`next_attempt_at` を、`SPEC-150` `REL-EML-009` のcadenceによる次の時刻と、期限の時刻（そのAttemptの `provider_called_at` + 22時間）のうち早い方とし、cadenceのprobeを使い切った場合は期限の時刻とする。Jobを `UNKNOWN_RESULT` にするとき（§26、§31.1）の最初の `next_attempt_at` も同じ規則で決める。期限の時刻以後に実行したprobeは、§28.3 を適用できなければ、§25.1 によりJobを `BLOCKED` とし、Caseを作る。
 
 **EML-CLM-001:** `FOR UPDATE SKIP LOCKED` を使用し、同一rowでworker同士を長時間blockさせない。
 
@@ -2168,4 +2170,5 @@ Email body全文、recipient Email全文、Secretを通常logへ出さない本�
 - **追記（PR #165 のレビュー、2026-12-23）:** §25.2 の2に、復元したDBのresult `PREPARED` のAttemptを `UNKNOWN` にすることを加えた。復元点より後にそのProvider Correlation Keyで送信されていたおそれがあり、`PREPARED` のままでは、受理を示すreceiptが届いても §28.3 の「`BLOCKED` のJobの照合」で収束できないためである（`provider_called_at` の有無は復元点の時点の値であり、その後の送信を否定しない）。§28.3 に、22時間の期限を過ぎてから期限の処理が `BLOCKED` にするまでの間に届いて一致したeventも、適用せずに `IGNORED`（`email_delivery_attempt_id` あり）として残すことを加えた。State・API・Capabilityは追加しない（`SPEC-150` `REL-EML-010`・§39、`SPEC-170` §43、`SPEC-180` §67）。
 - **追記（PR #165 のレビュー、利用者の決定、2026-12-23）:** Business DBの復元後に、Review の判断だけに頼らず、`API-ADM-EML-004` の側でも再送を止めるようにした。§25.2 の2・3で `BLOCKED` にしたJobの `last_failure_class` を `RESTORE_UNVERIFIED` とし、そのJobのretryには、Administratorが復元点より後に送っていないことを確かめたという明示（requestの `restore_unsent_confirmed: true`）を必須とした（ないと `409 NOTIFICATION_NOT_RETRYABLE_NOW`）。retryが成立したら印を消す。検討した別案: 印のあるJobのretryを常に拒否する案。二重送信は確実に防げるが、復元点で送られていなかった通知を確かめた後でも送れなくなるため採らなかった。State・Case reason・Capability・error codeは追加しない。`last_failure_class` の値 `RESTORE_UNVERIFIED` と、`API-ADM-EML-004` のrequestの欄を加えた（`SPEC-130` §43.3、`SPEC-150` §39・§52、`SPEC-170` §43、`SPEC-180` §67）。
 - **追記（PR #165 のレビュー、2026-12-23）:** §30 で `UNKNOWN_RESULT` のJobをclaimしないことにした。照合のprobeはProviderを呼ばないためleaseを要さず、Jobを `CLAIMED` にすると §28.3 の再検証（Jobが `UNKNOWN_RESULT`）を満たせないためである。probeは `FOR UPDATE SKIP LOCKED` で行を取得し、1つのshort transactionで照合する。§31.2・§32 に、`provider_called_at` を記録するtransactionでclaimの所有権と期限を確かめ、失っていれば送信を中止することを加えた。§34.2 のcancelの条件に、result `UNKNOWN` のAttemptがないことを加えた（`BLOCKED` のJobを含む）。State・API・Capability・error codeは追加しない（`SPEC-130` §43.6、`SPEC-150` `REL-EML-001`・`REL-EML-003`、`SPEC-170` §42・§43、`SPEC-180` §33）。
+- **追記（PR #165 のレビュー、2026-12-23）:** `EML-WHK-002` の `mailagent_key` 不一致のreceiptを `event_type='AGENT_MISMATCH'` とし、照合に使う3列（`email_delivery_attempt_id`・`provider_message_id`・`provider_correlation_key`）をNULLにして、自動の照合と `API-ADM-REC-006` のどちらの根拠にもしないことにした（§28.3 の「`BLOCKED` のJobの照合」）。§30 に、22時間の期限の処理をprobeの回数と切り離し、次のprobeの予定をcadenceの次の時刻と期限の時刻の早い方にすることを加えた（`SPEC-140` `SEC-EML-019`、`SPEC-150` `REL-EML-009`、`SPEC-170` §43・§44）。State・API・Capabilityは追加しない。
 - **残作業:** §56 の `OPEN-MAIL-1〜10` をspike・運営の作業で確定し、本書と関係する仕様書に反映する。実装（`packages/providers/resend` の置き換え、`packages/config` の設定名、Email Worker、Webhook受信）はL3-1aとL3-1b・L3-2で行う。

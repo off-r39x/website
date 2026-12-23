@@ -670,7 +670,7 @@ Email workerのlogical poll cadenceを**15秒**とする。scheduler製品は`SP
 
 **REL-EML-008:** timeout / reset / 5xx、および `SPEC-120` §26 で対応が確定していない応答は`UNKNOWN_RESULT`であり、Send Mail APIを再度呼ばず、same Delivery AttemptのProvider Correlation Keyで照合する。
 
-**REL-EML-009:** Unknown Resultの照合は、最初4時間は30秒 exponential cap30分、最大8 probe、その後は1時間fixed ±10% jitterで最大18 probe、初回provider callから22時間までとする。各probeは、受信済みの署名検証済みWebhook receiptの適用を確かめる（そのAttemptに一致する `UNMATCHED` のreceiptを含む。provider callの途中に届いたreceiptはここで適用される。`SPEC-120` §28.2・§28.3）。ZeptoMailのProvider Result Lookup（Email Logs API）は使わない（`SPEC-120` §28.3、G-d10。利用者の決定、2026-12-21）。receiptがないことを未送信の証拠にしない。
+**REL-EML-009:** Unknown Resultの照合は、最初4時間は30秒 exponential cap30分、最大8 probe、その後は1時間fixed ±10% jitterで最大18 probe、初回provider callから22時間までとする。各probeは、受信済みの署名検証済みWebhook receiptの適用を確かめる（そのAttemptに一致する `UNMATCHED` のreceiptを含む。provider callの途中に届いたreceiptはここで適用される。`SPEC-120` §28.2・§28.3）。ZeptoMailのProvider Result Lookup（Email Logs API）は使わない（`SPEC-120` §28.3、G-d10。利用者の決定、2026-12-21）。receiptがないことを未送信の証拠にしない。22時間の期限の処理（`REL-EML-010`）はprobeの回数によらず行う。次のprobeの予定は、上のcadenceの次の時刻と期限の時刻（初回provider call + 22時間）のうち早い方とし、cadenceのprobeを使い切ったら期限の時刻とする（`SPEC-120` §30）。
 
 **REL-EML-010:** 22時間で未解決なら自動probeを停止し`BLOCKED` + `EML_PROVIDER_RESULT_UNRESOLVED` Caseとする。新Attempt / 新Provider Correlation Keyを作らず、再送しない（`SPEC-120` §25.1）。`BLOCKED` の後、または22時間を過ぎて `BLOCKED` にする前に照合されたverified webhook eventは、Attempt / Notification / Jobへ自動で適用せず、receiptを残してCaseの根拠にする（`SPEC-120` §28.3、G-d6）。Administratorが §53 の `API-ADM-REC-006` を明示的に実行した場合だけ、同じAttemptに一致したそのreceiptでProvider Acceptanceを確立し、`SENT` / `CLOSED` へ進めてよい（G-d6の変更。利用者の決定、2026-12-23）。
 
@@ -1423,6 +1423,7 @@ SPEC-160は少なくとも次のReliability semanticを観測可能にする。
 - **追記（PR #165 のレビュー、利用者の決定、2026-12-22）:** §39 に、Business DBの復元後はEmail Workerを止めたまま `CLOSED` 以外のJobを `BLOCKED` + Caseにすることを書いた（`SPEC-120` §25.2）。
 - **追記（PR #165 のレビュー、2026-12-22）:** `REL-EML-010` に、`BLOCKED` の後に照合されたeventを自動で適用しないことを書いた（`SPEC-120` §28.3、G-d6）。
 - **追記（PR #165 のレビュー、利用者の決定、2026-12-22）:** `SPEC-120` がWebhookのreceiptをeventごとにし、`provider_correlation_key` を保存するようにしたため、`REL-WHK-008` の収束先と、`REL-WHK-009` の再照合に使う値を書いた（`SPEC-120` §28.1、§28.2、§41）。
+- **追記（PR #165 のレビュー、2026-12-23）:** `REL-EML-009` に、22時間の期限の処理をprobeの回数と切り離し、期限の時刻を必ず予定に入れることを加えた（`SPEC-120` §30）。
 - **追記（PR #165 のレビュー、2026-12-23）:** `REL-EML-001` を、`UNKNOWN_RESULT` のJobをclaimせずにprobeで照合する形に改め、`REL-EML-003` に、markerを記録する前のclaimの所有権の確認を加えた（`SPEC-120` §30・§31.2）。
 - **追記（PR #165 のレビュー、利用者の決定、2026-12-23）:** §39 と §52 に、Business DBの復元後のJobを `RESTORE_UNVERIFIED` とし、そのretryに `restore_unsent_confirmed: true` を必須とすることを書いた（`SPEC-120` §25.2・`API-ADM-EML-004`）。
 - **追記（PR #165 のレビュー、2026-12-23）:** §39 に、復元したDBのresult `PREPARED` のAttemptを `UNKNOWN` にすることを、`REL-EML-010` に、22時間を過ぎて `BLOCKED` にする前に照合されたeventも適用しないことを書いた（`SPEC-120` §25.2・§28.3）。
