@@ -1016,10 +1016,10 @@ v2.3.0までの23時間safe cutoffは、ResendのIdempotency Key保持期間（2
 Business DBを過去の時点へ復元した場合（`SPEC-180` §67）、復元点より後のprovider call・Attempt・Webhook receiptは、復元したDBに残らない。ZeptoMailには重複送信の抑止がなく（§25）、Provider Result Lookupも使わない（§28.3）ため、復元したDBの状態だけからは、あるNotificationを復元点より後に送ったかを判定できない。そのため、復元したDBでは次を行う。
 
 1. Email Workerと §8.4 の生成漏れrecovery（`SPEC-150` §54）は、2〜4が完了するまで起動しない（Jobをclaimせず、Notification Requestを補完しない）。
-2. `CLOSED` 以外のすべてのJob（`READY` / `CLAIMED` / `UNKNOWN_RESULT` / `BLOCKED`）を `BLOCKED` とし、Notificationが `PENDING` なら `FAILED_RETRYABLE` とする。そのJobにresult `PREPARED` のAttemptがあれば、`provider_called_at` の有無によらず、resultを `UNKNOWN` とする。Provider Correlation KeyはAttemptの作成時に保存されており（§40）、復元点より後にそのkeyで送信されていたおそれがあるためである（§31.1・§31.2 と同じく、送信を始めた可能性があるAttemptはUnknownとして扱う）。新しいAttempt / Provider Correlation Keyを作らない。
-3. 復元したDBにcommit済みのsource Business stateについて、§8.4 の検出を1回行う。欠けているNotification Requestを補完する場合は、Jobを作った同じtransactionでJobを `BLOCKED`、Notificationを `FAILED_RETRYABLE` とする。復元点より前の業務事象の通知は、復元点より後に補完・送信されていたおそれがあり、その記録は復元したDBに残らないためである。
+2. `CLOSED` 以外のすべてのJob（`READY` / `CLAIMED` / `UNKNOWN_RESULT` / `BLOCKED`）を `BLOCKED` とし、Notificationが `PENDING` なら `FAILED_RETRYABLE` とし、Jobの `last_failure_class` を `RESTORE_UNVERIFIED`（復元点より後の送信を確かめていない印。5と §36 の `API-ADM-EML-004` が参照する）とする。そのJobにresult `PREPARED` のAttemptがあれば、`provider_called_at` の有無によらず、resultを `UNKNOWN` とする。Provider Correlation KeyはAttemptの作成時に保存されており（§40）、復元点より後にそのkeyで送信されていたおそれがあるためである（§31.1・§31.2 と同じく、送信を始めた可能性があるAttemptはUnknownとして扱う）。新しいAttempt / Provider Correlation Keyを作らない。
+3. 復元したDBにcommit済みのsource Business stateについて、§8.4 の検出を1回行う。欠けているNotification Requestを補完する場合は、Jobを作った同じtransactionでJobを `BLOCKED`（`last_failure_class='RESTORE_UNVERIFIED'`）、Notificationを `FAILED_RETRYABLE` とする。復元点より前の業務事象の通知は、復元点より後に補完・送信されていたおそれがあり、その記録は復元したDBに残らないためである。
 4. 2・3で `BLOCKED` とした各Jobのsource Order / Reservationを対象に `EML_PROVIDER_RESULT_UNRESOLVED` Consistency Reviewを作る。同じ対象のunresolved Caseが既にあれば増やさない。
-5. 自動の送信・retryをしない。Administratorは、Reviewで復元点より後にそのNotificationを送っていないと判断できた場合だけ、`API-ADM-EML-004` でretryしてよい。同APIのpreconditionはそのまま適用し、result `UNKNOWN` のAttemptが残るJobはretryできない（`EML-IDM-002`）。そのJobは、そのAttemptに一致した署名検証済みのWebhook receiptがあれば、`SPEC-110` `API-ADM-REC-006` で照合する（§28.3 の「`BLOCKED` のJobの照合」）。
+5. 自動の送信・retryをしない。Administratorは、Reviewで復元点より後にそのNotificationを送っていないことを確かめた場合だけ（例: ZeptoMailの管理画面の送信の記録）、`API-ADM-EML-004` に `restore_unsent_confirmed: true` を指定してretryしてよい。`last_failure_class='RESTORE_UNVERIFIED'` のJobでは、同APIはこの指定がなければ `409 NOTIFICATION_NOT_RETRYABLE_NOW` で拒否する（利用者の決定、2026-12-23）。同APIのpreconditionはそのまま適用し、result `UNKNOWN` のAttemptが残るJobはretryできない（`EML-IDM-002`）。そのJobは、そのAttemptに一致した署名検証済みのWebhook receiptがあれば、`SPEC-110` `API-ADM-REC-006` で照合する（§28.3 の「`BLOCKED` のJobの照合」）。
 
 復元点の時点で送られていなかったNotificationも、自動では送らない。重複送信を避けることを、送信の遅れより優先する（M-1 案A）。2〜4の完了後に起動した §8.4 のrecoveryは、通常どおり補完してよい。復元したDBのsource Business stateの通知は3で補完済みであり、その後に欠けているのは復元後にcommitされた業務事象の通知だけである。
 
@@ -1438,7 +1438,8 @@ Zod:
 
 ```ts
 z.object({
-  recipient_mode: z.enum(["SNAPSHOT", "CURRENT_VERIFIED"]).default("SNAPSHOT")
+  recipient_mode: z.enum(["SNAPSHOT", "CURRENT_VERIFIED"]).default("SNAPSHOT"),
+  restore_unsent_confirmed: z.boolean().default(false)
 })
 ```
 
@@ -1450,12 +1451,14 @@ Preconditions:
 - no accepted provider attempt
 - result `UNKNOWN` のまま確定していないAttemptがない（`EML-IDM-002`、§25.1。違反は `409 NOTIFICATION_PROVIDER_RESULT_UNKNOWN`）
 - `CURRENT_VERIFIED` は15.3の追加条件を満たす
+- Jobの `last_failure_class` が `RESTORE_UNVERIFIED`（§25.2）なら `restore_unsent_confirmed = true`（Administratorが、復元点より後にそのNotificationを送っていないことを確かめたという明示）。違反は `409 NOTIFICATION_NOT_RETRYABLE_NOW`。`RESTORE_UNVERIFIED` でないJobでは、この欄を判定に使わない（利用者の決定、2026-12-23）
 
 Effect:
 
 - 元Business Cause / Notification rowを維持
 - 必要ならrecipient snapshot revision更新
 - Job `READY`
+- Jobの `last_failure_class` が `RESTORE_UNVERIFIED` なら、`NULL` に戻す
 - `next_attempt_at = transaction_timestamp()`
 - Provider network callはadmin request内で実行しない
 
@@ -2158,4 +2161,5 @@ Email body全文、recipient Email全文、Secretを通常logへ出さない本�
 - **追記（PR #165 のレビュー、利用者の決定、2026-12-22）:** Webhookのreceiptを `event_message` の要素ごとに1行とし、`(provider_event_key, event_index)` でUNIQUEにした（§28.1、§41）。1 requestに複数のeventが載ってもeventごとに保存・照合する。receiptに `provider_correlation_key`（§25 の形式に合う `client_reference` だけ）を加え、`UNMATCHED` のreceiptを後から照合し直せるようにした（§28.2、`SPEC-150` `REL-WHK-009`）。State・API・Capabilityは追加・変更しない。
 - **追記（PR #165 のレビュー、利用者の決定、2026-12-23）:** G-d6を変えた。22時間の期限、またはBusiness DBのrestoreで `BLOCKED` になったJobに、同じAttemptに一致した署名検証済みのWebhook receiptがある場合、Administratorが `SPEC-110` `API-ADM-REC-006` を明示的に実行したときだけ、Attemptを `ACCEPTED`、Notificationを `SENT`、Jobを `CLOSED` へ進めてよいとした（§25.1、§25.2、§28.3 の「`BLOCKED` のJobの照合」、§36.2）。それまでは、受理の証拠が見つかってもNotificationを `SENT` へ収束させる操作がなかった。自動で適用しないこと、retryable pathへ戻さないこと、Caseを `API-ADM-REC-007` でresolveすることは変えない。State・Case reason・API・Capabilityは追加しない（`SPEC-110` `API-ADM-REC-006`、`SPEC-130` §41・§43.8、`SPEC-150` `REL-EML-010`・§53、`SPEC-170` §43）。
 - **追記（PR #165 のレビュー、2026-12-23）:** §25.2 の2に、復元したDBのresult `PREPARED` のAttemptを `UNKNOWN` にすることを加えた。復元点より後にそのProvider Correlation Keyで送信されていたおそれがあり、`PREPARED` のままでは、受理を示すreceiptが届いても §28.3 の「`BLOCKED` のJobの照合」で収束できないためである（`provider_called_at` の有無は復元点の時点の値であり、その後の送信を否定しない）。§28.3 に、22時間の期限を過ぎてから期限の処理が `BLOCKED` にするまでの間に届いて一致したeventも、適用せずに `IGNORED`（`email_delivery_attempt_id` あり）として残すことを加えた。State・API・Capabilityは追加しない（`SPEC-150` `REL-EML-010`・§39、`SPEC-170` §43、`SPEC-180` §67）。
+- **追記（PR #165 のレビュー、利用者の決定、2026-12-23）:** Business DBの復元後に、Review の判断だけに頼らず、`API-ADM-EML-004` の側でも再送を止めるようにした。§25.2 の2・3で `BLOCKED` にしたJobの `last_failure_class` を `RESTORE_UNVERIFIED` とし、そのJobのretryには、Administratorが復元点より後に送っていないことを確かめたという明示（requestの `restore_unsent_confirmed: true`）を必須とした（ないと `409 NOTIFICATION_NOT_RETRYABLE_NOW`）。retryが成立したら印を消す。検討した別案: 印のあるJobのretryを常に拒否する案。二重送信は確実に防げるが、復元点で送られていなかった通知を確かめた後でも送れなくなるため採らなかった。State・Case reason・Capability・error codeは追加しない。`last_failure_class` の値 `RESTORE_UNVERIFIED` と、`API-ADM-EML-004` のrequestの欄を加えた（`SPEC-130` §43.3、`SPEC-150` §39・§52、`SPEC-170` §43、`SPEC-180` §67）。
 - **残作業:** §56 の `OPEN-MAIL-1〜10` をspike・運営の作業で確定し、本書と関係する仕様書に反映する。実装（`packages/providers/resend` の置き換え、`packages/config` の設定名、Email Worker、Webhook受信）はL3-1aとL3-1b・L3-2で行う。
