@@ -1214,7 +1214,7 @@ Claim transaction:
 1. isolation=`READ COMMITTED`
 2. candidate条件:
    - Notification State IN (`PENDING`,`FAILED_RETRYABLE`)
-   - Job `processing_state IN ('READY','UNKNOWN_RESULT')`
+   - Job `processing_state = 'READY'`
    - `next_attempt_at IS NULL OR next_attempt_at <= transaction_timestamp()`
 3. `ORDER BY next_attempt_at NULLS FIRST, notification_requests.created_at, email_delivery_jobs.id`
 4. `FOR UPDATE OF email_delivery_jobs, notification_requests SKIP LOCKED`
@@ -1225,6 +1225,8 @@ Claim transaction:
 9. commit
 
 外部network call前にclaim transactionを閉じる。
+
+`UNKNOWN_RESULT` のJobはclaimしない。Unknown Resultの照合（§28.3、`SPEC-150` `REL-EML-009` のprobe）はProviderを呼ばず、受信済みのreceiptだけを見るため、leaseを要しない。probeは、Notification Stateが `PENDING` / `FAILED_RETRYABLE`、Jobが `processing_state='UNKNOWN_RESULT'` かつ `next_attempt_at <= transaction_timestamp()` の行を、§30.1 のlock orderで `FOR UPDATE SKIP LOCKED` により取得し、1つのshort transactionで、§28.3 の適用、次のprobeの `next_attempt_at` の設定、または §25.1 の22時間の期限による `BLOCKED` のいずれかを行う。Jobを `CLAIMED` にしないので、§28.3 の再検証（Jobが `UNKNOWN_RESULT`）はprobeでも成り立つ。
 
 **EML-CLM-001:** `FOR UPDATE SKIP LOCKED` を使用し、同一rowでworker同士を長時間blockさせない。
 
@@ -1253,6 +1255,8 @@ Job `CLAIMED` のleaseが期限切れし、active attemptに `provider_called_at
 ### 31.2 Crash after provider call marker / before network call
 
 `provider_called_at` はnetwork call直前のshort transactionで記録する。
+
+このtransactionでは、Job行を §30.1 のlock orderで `FOR UPDATE` により取得し、Jobが `CLAIMED`、`claim_token` が自分のtoken、`claim_expires_at > transaction_timestamp()` のすべてを満たす場合だけ `provider_called_at` を記録してcommitする。1つでも満たさなければ（leaseが期限切れになり、§31.1 によりclaimが解放された・別のworkerがclaimした場合を含む）、markerを記録せず、Send Mail APIを呼ばずに処理を中止する。そのAttemptは `provider_called_at IS NULL` のまま残り、送信されていない。これにより、停止していた元のworkerが復帰しても、新しいworkerと同じNotificationを重複して送らない。
 
 その直後にcrashした場合、実際には未送信であってもlocal側は「送信開始可能性あり」と扱う。
 
@@ -1283,7 +1287,7 @@ lease expiry後:
 5. React Email HTML / text render
 6. Delivery Attempt作成
 7. request payload hash保存
-8. `provider_called_at` をDB commit
+8. claimの所有権と期限を確かめ、`provider_called_at` をDB commit（§31.2。所有権を失っていれば中止し、9へ進まない）
 9. DB transaction外でZeptoMail Send Mail API call
 10. Provider response分類
 11. short DB transactionでAttempt / Notification / Job更新
@@ -1355,8 +1359,9 @@ Admin / suppression cancellationはJob / Notificationをlockし、次のとき�
 - active `CLAIMED` でない
 - `UNKNOWN_RESULT` でない
 - Provider Acceptance済みAttemptがない
+- result `UNKNOWN` のまま確定していないAttemptがない（§25.1 の22時間の期限、§25.2 のrestoreで `BLOCKED` になったJobを含む）
 
-`CLAIMED` / `UNKNOWN_RESULT` では `409 NOTIFICATION_IN_FLIGHT` または `409 NOTIFICATION_PROVIDER_RESULT_UNKNOWN` とし、cancelを成立させない。
+`CLAIMED` / `UNKNOWN_RESULT` では `409 NOTIFICATION_IN_FLIGHT` または `409 NOTIFICATION_PROVIDER_RESULT_UNKNOWN` とし、cancelを成立させない。result `UNKNOWN` のAttemptが残るJobも、`BLOCKED` であっても `409 NOTIFICATION_PROVIDER_RESULT_UNKNOWN` とする。受理されていた可能性があり、`CANCELED` / `CLOSED` にすると、後から見つかったreceiptを §28.3 で照合できなくなるためである。
 
 **EML-CAN-001:** Providerへ受理された可能性がある通知を「cancelしたから送られていない」と偽装しない。
 
@@ -2162,4 +2167,5 @@ Email body全文、recipient Email全文、Secretを通常logへ出さない本�
 - **追記（PR #165 のレビュー、利用者の決定、2026-12-23）:** G-d6を変えた。22時間の期限、またはBusiness DBのrestoreで `BLOCKED` になったJobに、同じAttemptに一致した署名検証済みのWebhook receiptがある場合、Administratorが `SPEC-110` `API-ADM-REC-006` を明示的に実行したときだけ、Attemptを `ACCEPTED`、Notificationを `SENT`、Jobを `CLOSED` へ進めてよいとした（§25.1、§25.2、§28.3 の「`BLOCKED` のJobの照合」、§36.2）。それまでは、受理の証拠が見つかってもNotificationを `SENT` へ収束させる操作がなかった。自動で適用しないこと、retryable pathへ戻さないこと、Caseを `API-ADM-REC-007` でresolveすることは変えない。State・Case reason・API・Capabilityは追加しない（`SPEC-110` `API-ADM-REC-006`、`SPEC-130` §41・§43.8、`SPEC-150` `REL-EML-010`・§53、`SPEC-170` §43）。
 - **追記（PR #165 のレビュー、2026-12-23）:** §25.2 の2に、復元したDBのresult `PREPARED` のAttemptを `UNKNOWN` にすることを加えた。復元点より後にそのProvider Correlation Keyで送信されていたおそれがあり、`PREPARED` のままでは、受理を示すreceiptが届いても §28.3 の「`BLOCKED` のJobの照合」で収束できないためである（`provider_called_at` の有無は復元点の時点の値であり、その後の送信を否定しない）。§28.3 に、22時間の期限を過ぎてから期限の処理が `BLOCKED` にするまでの間に届いて一致したeventも、適用せずに `IGNORED`（`email_delivery_attempt_id` あり）として残すことを加えた。State・API・Capabilityは追加しない（`SPEC-150` `REL-EML-010`・§39、`SPEC-170` §43、`SPEC-180` §67）。
 - **追記（PR #165 のレビュー、利用者の決定、2026-12-23）:** Business DBの復元後に、Review の判断だけに頼らず、`API-ADM-EML-004` の側でも再送を止めるようにした。§25.2 の2・3で `BLOCKED` にしたJobの `last_failure_class` を `RESTORE_UNVERIFIED` とし、そのJobのretryには、Administratorが復元点より後に送っていないことを確かめたという明示（requestの `restore_unsent_confirmed: true`）を必須とした（ないと `409 NOTIFICATION_NOT_RETRYABLE_NOW`）。retryが成立したら印を消す。検討した別案: 印のあるJobのretryを常に拒否する案。二重送信は確実に防げるが、復元点で送られていなかった通知を確かめた後でも送れなくなるため採らなかった。State・Case reason・Capability・error codeは追加しない。`last_failure_class` の値 `RESTORE_UNVERIFIED` と、`API-ADM-EML-004` のrequestの欄を加えた（`SPEC-130` §43.3、`SPEC-150` §39・§52、`SPEC-170` §43、`SPEC-180` §67）。
+- **追記（PR #165 のレビュー、2026-12-23）:** §30 で `UNKNOWN_RESULT` のJobをclaimしないことにした。照合のprobeはProviderを呼ばないためleaseを要さず、Jobを `CLAIMED` にすると §28.3 の再検証（Jobが `UNKNOWN_RESULT`）を満たせないためである。probeは `FOR UPDATE SKIP LOCKED` で行を取得し、1つのshort transactionで照合する。§31.2・§32 に、`provider_called_at` を記録するtransactionでclaimの所有権と期限を確かめ、失っていれば送信を中止することを加えた。§34.2 のcancelの条件に、result `UNKNOWN` のAttemptがないことを加えた（`BLOCKED` のJobを含む）。State・API・Capability・error codeは追加しない（`SPEC-130` §43.6、`SPEC-150` `REL-EML-001`・`REL-EML-003`、`SPEC-170` §42・§43、`SPEC-180` §33）。
 - **残作業:** §56 の `OPEN-MAIL-1〜10` をspike・運営の作業で確定し、本書と関係する仕様書に反映する。実装（`packages/providers/resend` の置き換え、`packages/config` の設定名、Email Worker、Webhook受信）はL3-1aとL3-1b・L3-2で行う。

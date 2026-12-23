@@ -650,11 +650,11 @@ Stripe / ZeptoMail共通:
 
 Email workerのlogical poll cadenceを**15秒**とする。scheduler製品は`SPEC-180`へ委譲する。
 
-**REL-EML-001:** `READY` / `UNKNOWN_RESULT`かつ`next_attempt_at <= now`だけをclaim候補とし、`FOR UPDATE SKIP LOCKED`を使用する。
+**REL-EML-001:** `READY`かつ`next_attempt_at <= now`だけをclaim候補とし、`FOR UPDATE SKIP LOCKED`を使用する。`UNKNOWN_RESULT` のJobはclaimせず、`REL-EML-009` のprobeが `next_attempt_at <= now` の行を `FOR UPDATE SKIP LOCKED` で取得し、`CLAIMED` にせずに1つのshort transactionで照合する（`SPEC-120` §30）。
 
 **REL-EML-002:** Claim Leaseは上流どおり120秒。Claim expiry sweeperは30秒cadenceとする。
 
-**REL-EML-003:** `CLAIMED` expiry時、`provider_called_at IS NULL`なら`READY`へ戻す。`provider_called_at IS NOT NULL`かつAcceptance未確定なら`UNKNOWN_RESULT`へ戻し、`SPEC-120` §28.3 の照合だけを許可する（再送しない）。
+**REL-EML-003:** `CLAIMED` expiry時、`provider_called_at IS NULL`なら`READY`へ戻す。`provider_called_at IS NOT NULL`かつAcceptance未確定なら`UNKNOWN_RESULT`へ戻し、`SPEC-120` §28.3 の照合だけを許可する（再送しない）。workerは `provider_called_at` を記録するtransactionでclaimの所有権（`claim_token`）と期限を確かめ、失っていればmarkerを記録せずSend Mail APIを呼ばない（`SPEC-120` §31.2）。
 
 ## 38. Recipient Resolution / Rendering
 
@@ -1423,6 +1423,7 @@ SPEC-160は少なくとも次のReliability semanticを観測可能にする。
 - **追記（PR #165 のレビュー、利用者の決定、2026-12-22）:** §39 に、Business DBの復元後はEmail Workerを止めたまま `CLOSED` 以外のJobを `BLOCKED` + Caseにすることを書いた（`SPEC-120` §25.2）。
 - **追記（PR #165 のレビュー、2026-12-22）:** `REL-EML-010` に、`BLOCKED` の後に照合されたeventを自動で適用しないことを書いた（`SPEC-120` §28.3、G-d6）。
 - **追記（PR #165 のレビュー、利用者の決定、2026-12-22）:** `SPEC-120` がWebhookのreceiptをeventごとにし、`provider_correlation_key` を保存するようにしたため、`REL-WHK-008` の収束先と、`REL-WHK-009` の再照合に使う値を書いた（`SPEC-120` §28.1、§28.2、§41）。
+- **追記（PR #165 のレビュー、2026-12-23）:** `REL-EML-001` を、`UNKNOWN_RESULT` のJobをclaimせずにprobeで照合する形に改め、`REL-EML-003` に、markerを記録する前のclaimの所有権の確認を加えた（`SPEC-120` §30・§31.2）。
 - **追記（PR #165 のレビュー、利用者の決定、2026-12-23）:** §39 と §52 に、Business DBの復元後のJobを `RESTORE_UNVERIFIED` とし、そのretryに `restore_unsent_confirmed: true` を必須とすることを書いた（`SPEC-120` §25.2・`API-ADM-EML-004`）。
 - **追記（PR #165 のレビュー、2026-12-23）:** §39 に、復元したDBのresult `PREPARED` のAttemptを `UNKNOWN` にすることを、`REL-EML-010` に、22時間を過ぎて `BLOCKED` にする前に照合されたeventも適用しないことを書いた（`SPEC-120` §25.2・§28.3）。
 - **追記（PR #165 のレビュー、利用者の決定、2026-12-23）:** G-d6を変え、§53 のTriggerと `REL-EML-010` に、result `UNKNOWN` のAttemptが残る `BLOCKED` のJobを、Administratorが `API-ADM-REC-006` を明示的に実行したときだけ照合して `SENT` / `CLOSED` へ進めることを加えた（`SPEC-110` `API-ADM-REC-006`、`SPEC-120` §28.3）。Caseは本operationで変えず、`API-ADM-REC-007` のpost-verificationでresolveする。

@@ -1097,12 +1097,14 @@ Test:
 
 ## 42. Email claim / worker
 
-- `READY` / `UNKNOWN_RESULT` queue eligibility
+- `READY` queue eligibility（`UNKNOWN_RESULT` のJobはclaimされない）
+- `UNKNOWN_RESULT` のJobのprobeは、Jobを `CLAIMED` にせずに `FOR UPDATE SKIP LOCKED` で取得し、一致した `UNMATCHED` のreceiptを適用して `SENT` / `CLOSED` へ進める（`SPEC-120` §30・§28.3）
 - `FOR UPDATE ... SKIP LOCKED`
 - `CLAIMED` lease 120秒
 - parallel worker claim winner 1
 - claim expiry before provider call -> safe READY recovery
 - claim expiry after `provider_called_at` -> `UNKNOWN_RESULT`
+- leaseの期限切れで別のworkerがclaimした後に元のworkerが復帰すると、元のworkerはmarkerを記録せずSend Mail APIを呼ばない。期限切れの後、別のworkerがclaimする前に復帰した場合も同じ。ZeptoMail simulatorへのSend Mailの呼出しはNotificationにつき1回（`SPEC-120` §31.2）
 - no nested retry
 
 ## 43. ZeptoMail result
@@ -1122,6 +1124,7 @@ Test:
 - result `UNKNOWN` のAttemptが残るNotificationのmanual retryは `409 NOTIFICATION_PROVIDER_RESULT_UNKNOWN`
 - manual retry preconditions
 - cancel only unsent/non-in-flight
+- result `UNKNOWN` のAttemptが残る `BLOCKED` のJob（22時間の期限、Business DBの復元）のcancelは `409 NOTIFICATION_PROVIDER_RESULT_UNKNOWN` で、Notification / Jobは変わらない（`SPEC-120` §34.2）
 
 ## 44. ZeptoMail webhook
 
@@ -2166,7 +2169,7 @@ SPEC-170に準拠したTest implementationは、少なくとも次をすべて�
 - `UCR-180-001`: `INCORPORATED`（`SPEC-180 §45.3` `INF-SEED-001〜006`、`SPEC-100 §13.5` `DB-SEED-001〜007`、`SPEC-160 §37` `OBS-AUD-014`、本書 §22.1 `TST-SEED-001〜006`のTest）
 - `UCR-180-003`: `INCORPORATED`（`SPEC-180 §40` `INF-HLT-006`、本書 §22 項目9のTest、§16 `TST-DB-002` のreadiness用の接続に限る例外）
 - `UCR-180-007`: `INCORPORATED`（`SPEC-180 §45.3` `INF-SEED-002〜006`、`SPEC-100 §13.5` `DB-SEED-001〜005`、`SPEC-090` `KRK-GEN-001`、`SPEC-160 §37` `OBS-AUD-014`、本書 §22.1 `TST-SEED-001〜006`のTest）
-- `UCR-120-001`: `INCORPORATED`（`SPEC-120 v3.0.0`、本書 v2.19.0。Email ProviderをZoho ZeptoMailに変えた。§2、§3、§5、§7、§8、§13、§17.2のsimulator、§18〜§21（§19のWebhook fixture、Fault Pointの名前 `FP.EMAIL.DURING_PROVIDER_CALL`）、§23、§40、Part XIIの§43・§44、§47、§47.1、§49〜§51、§56、§59、§63〜§65、§73、§77、§78を書き換えた。Unknown Resultでは再送せず照合だけで確定すること、22時間の照合期限、`webhook_request_id` のdedupe、`mailagent_key` の照合をTestする。`SPEC-120` §56 の `OPEN-MAIL-1〜10` の挙動は、確定した事実だけをfixtureとsimulatorへ写す。版はMINORとした（利用者の決定、2026-12-09）。G-d9。利用者の決定、2026-12-21で、§19・§44・§47のZeptoMailの `ts` の許容を過去24時間・未来300秒にし、再配信のfixtureとTestを加えた。PR #165 のレビュー（利用者の決定、2026-12-22）で、§19・§23・§44に、eventごとのreceipt（`event_index`）と `provider_correlation_key` による再照合のTestを加えた。同じレビューで、`BLOCKED` の後に一致したeventを自動で適用しないTestと、Business DBの復元後に自動で再送しないTestと、provider callの途中に届いたWebhookの競合のTestを加え、複数eventのrequestを適用しないTestに改めた。PR #166 のレビューによるspikeの記録の訂正（利用者の決定、2026-12-22）で、§19 の再配信fixtureを「その後は届けない」から、それより後の再配信を前提にしない書き方に改めた。PR #165 のレビュー（利用者の決定、2026-12-23）で、§43 に、`BLOCKED` のJobを `API-ADM-REC-006` で照合するTestと、復元時に `PREPARED` のAttemptを `UNKNOWN` にするTestと、復元後のJobのretryに `restore_unsent_confirmed` を必須とするTestと、22時間を過ぎて `BLOCKED` にする前に届いたeventを `IGNORED` で残すTestを加えた）
+- `UCR-120-001`: `INCORPORATED`（`SPEC-120 v3.0.0`、本書 v2.19.0。Email ProviderをZoho ZeptoMailに変えた。§2、§3、§5、§7、§8、§13、§17.2のsimulator、§18〜§21（§19のWebhook fixture、Fault Pointの名前 `FP.EMAIL.DURING_PROVIDER_CALL`）、§23、§40、Part XIIの§43・§44、§47、§47.1、§49〜§51、§56、§59、§63〜§65、§73、§77、§78を書き換えた。Unknown Resultでは再送せず照合だけで確定すること、22時間の照合期限、`webhook_request_id` のdedupe、`mailagent_key` の照合をTestする。`SPEC-120` §56 の `OPEN-MAIL-1〜10` の挙動は、確定した事実だけをfixtureとsimulatorへ写す。版はMINORとした（利用者の決定、2026-12-09）。G-d9。利用者の決定、2026-12-21で、§19・§44・§47のZeptoMailの `ts` の許容を過去24時間・未来300秒にし、再配信のfixtureとTestを加えた。PR #165 のレビュー（利用者の決定、2026-12-22）で、§19・§23・§44に、eventごとのreceipt（`event_index`）と `provider_correlation_key` による再照合のTestを加えた。同じレビューで、`BLOCKED` の後に一致したeventを自動で適用しないTestと、Business DBの復元後に自動で再送しないTestと、provider callの途中に届いたWebhookの競合のTestを加え、複数eventのrequestを適用しないTestに改めた。PR #166 のレビューによるspikeの記録の訂正（利用者の決定、2026-12-22）で、§19 の再配信fixtureを「その後は届けない」から、それより後の再配信を前提にしない書き方に改めた。PR #165 のレビュー（利用者の決定、2026-12-23）で、§43 に、`BLOCKED` のJobを `API-ADM-REC-006` で照合するTestと、復元時に `PREPARED` のAttemptを `UNKNOWN` にするTestと、復元後のJobのretryに `restore_unsent_confirmed` を必須とするTestと、`UNKNOWN_RESULT` のJobをclaimせずにprobeで照合するTestと、leaseを失ったworkerが送信しないTestと、result `UNKNOWN` のAttemptが残るJobをcancelできないTestと、22時間を過ぎて `BLOCKED` にする前に届いたeventを `IGNORED` で残すTestを加えた）
 
 Canonical化済みoperationは §27.1／§27.2 のoperation-family Test対象とし、上記既知UCRのうち `UCR-130-005` のみ未反映として期待値を先取りしない。反映済みoperationへTest Caseを追加し、存在しないoperationを発明しない。新たなUCRはOwner本文への反映状況を個別確認し、自動的にINCORPORATEDと推定しない。
 
