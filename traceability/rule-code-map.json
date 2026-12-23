@@ -3978,6 +3978,16 @@
       "notes": "Append-only app.audit_events: runtime INSERT only, no UPDATE/DELETE/SELECT; no correction path"
     },
     {
+      "rule_id": "OBS-AUD-005",
+      "code_paths": [
+        "apps/api/src/api/routes/admin-roles.ts",
+        "apps/api/src/api/services/role-assignment-mutation.ts",
+        "packages/db/src/transactions/role-assignments.ts"
+      ],
+      "test_case_ids": ["TC-AR-ROLE-007-001", "TC-API-ADM-ROL-002-002", "TC-API-ADM-ROL-003-002"],
+      "notes": "PR-L2-4b Role Assignment grant / deactivation (G1 unit / G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; G8 not executed): the denial Audit Event is written by the server operation after the current Authentication / Authorization evaluation: the guard's Capability denial only once a Business Profile is resolved, the service's refusals after the in-transaction decision; never on a client's say-so"
+    },
+    {
       "rule_id": "OBS-AUD-006",
       "code_paths": [
         "packages/db/src/audit-events.ts",
@@ -10063,15 +10073,13 @@
     },
     {
       "rule_id": "DB-AUTH-002",
-      "code_paths": ["packages/db/src/transactions/role-assignments.ts"],
-      "test_case_ids": [
-        "TC-CON-ROLE-REVOKE-001",
-        "TC-AR-ROLE-009-001",
-        "TC-SEC-AZ-012-001",
-        "TC-OBS-AUTH-004-002",
-        "TC-AR-ROLE-008-002"
+      "code_paths": [
+        "packages/api-contract/src/schemas/role-assignment.ts",
+        "apps/api/src/api/routes/admin-roles.ts",
+        "packages/db/src/transactions/role-assignments.ts"
       ],
-      "notes": "PR-L2-4b Role Assignment grant / deactivation (G1 unit / G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; G8 not executed): Role Assignment writes are one transaction with the Audit Event and the replay record"
+      "test_case_ids": ["TC-API-ADM-ROL-002-001", "TC-API-ADM-ROL-002-003", "TC-AR-ROLE-007-001"],
+      "notes": "PR-L2-4b Role Assignment grant / deactivation (G1 unit / G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; G8 not executed): a client role claim is never authority: the strict grant body refuses capabilities, profile ids, state and the granter; the guard's Role is read from the database, never from a token claim, header, body or query; granted_by / revoked_by come from the Actor's ACTIVE ADMINISTRATOR row read FOR SHARE"
     },
     {
       "rule_id": "OBS-AUTH-004",
@@ -10088,17 +10096,6 @@
       "code_paths": ["packages/db/src/principals.ts", "apps/api/src/api/routes/admin-roles.ts"],
       "test_case_ids": ["TC-INV-010-08-002"],
       "notes": "PR-L2-4b Role Assignment grant / deactivation (G1 unit / G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; G8 not executed): the Actor's Role is read from the database on every request; a revoked Administrator is 403 from the guard, never a replay"
-    },
-    {
-      "rule_id": "OBS-AUD-009",
-      "code_paths": ["packages/db/src/transactions/role-assignments.ts"],
-      "test_case_ids": [
-        "TC-API-ADM-ROL-002-003",
-        "TC-API-ADM-ROL-003-003",
-        "TC-DB-008-002",
-        "TC-CON-AUDIT-001"
-      ],
-      "notes": "PR-L2-4b Role Assignment grant / deactivation (G1 unit / G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; G8 not executed): implementation mapping only: Audit Events of the Role Assignment Operations"
     }
   ]
 }
