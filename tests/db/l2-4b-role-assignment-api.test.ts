@@ -730,7 +730,8 @@ describe("TC-TST-OBS-005-002 an Audit Event that cannot be written leaves the re
     expect(await roleWorldCounts(admin)).toEqual(before);
     const failures = auditWriteFailures(app.records);
     expect(failures).toHaveLength(1);
-    // SPEC-160 section 15: a 42501 is not a classifiable failure, so the class is absent and the code is UNEXPECTED_INTERNAL_ERROR.
+    // SPEC-160 section 15: a 42501 is not a classifiable failure, so the key failure_class is present and null and the code is
+    // UNEXPECTED_INTERNAL_ERROR.
     expect(failures[0]).toHaveProperty("failure_class", null);
     expect(failures[0]?.error_code).toBe("UNEXPECTED_INTERNAL_ERROR");
     expect(

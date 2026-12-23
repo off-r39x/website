@@ -47931,11 +47931,11 @@
       "system_invariant_ids": [],
       "api_operation_ids": ["API-ADM-ROL-001", "API-ADM-ROL-002", "API-ADM-ROL-003"],
       "db_constraint_names": [],
-      "preconditions": "createApp with a stub Principal source, the in-memory rate limit, a recording logger and the recording Role Assignment store of tests/harness/api/role-assignment-rig.ts (the mutation store contract is declared by the harness, not imported); no database, clock or provider; ROLE.* fault points are this harness's own injection points, not SPEC-170 section 20 Fault Points",
+      "preconditions": "createApp with a stub Principal source, the in-memory rate limit, a recording logger and the recording Role Assignment store of tests/harness/api/role-assignment-rig.ts (the mutation store contract is declared by the harness, not imported); no database, clock or provider; ROLE.* fault points are this harness's own injection points, not SPEC-170 section 20 Fault Points; the failed/unexpected case is the store's setDenial result, not an injection point",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
-      "fault_points": ["ROLE.DENIAL_UNAVAILABLE", "ROLE.DENIAL_THROWS", "ROLE.DENIAL_FAILED_UNEXPECTED"],
+      "fault_points": ["ROLE.DENIAL_UNAVAILABLE", "ROLE.DENIAL_THROWS"],
       "expected_http": [403, 409],
       "expected_domain_postconditions": [
         "With recordDenial unavailable, throwing or answering failed/unexpected (the store setDenial, no throw), self 403, actor-revoked 403, last-Administrator 409 and the guard's Capability 403 keep status, code and details null; one denial is tried per refusal; a refusal that is not the Actor's (reused, not_found) tries none"
@@ -48329,7 +48329,10 @@
         "(b) repository recordDenial called directly, never throwing: under the REVOKE it answers failed/unexpected (b-1); on a Pool whose connect() rejects without a SQLSTATE it answers failed/temporary (b-2); after the GRANT is back it answers written and the Audit row count rises by one (b-3); on a lost COMMIT answer (commit_unknown) it answers failed/temporary (b-4)"
       ],
       "expected_db_postconditions": [
-        "No row, record or Audit Event is written; the privilege is back afterwards; in (b-1) and (b-2) the app.audit_events row count does not change; in (b-4) the denial row was committed before the answer was lost (count +1)"
+        "(a) No row, record or Audit Event is written; the privilege is back afterwards",
+        "(b-1) and (b-2) the app.audit_events row count does not change",
+        "(b-3) the app.audit_events row count rises by one",
+        "(b-4) the denial row was committed before the answer was lost: the app.audit_events row count rises by one"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": ["One observability.audit.write_failed (ERROR) with failure_class null and error_code UNEXPECTED_INTERNAL_ERROR (a 42501 is not classifiable, SPEC-160 section 15)"],
