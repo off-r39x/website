@@ -1019,7 +1019,7 @@ Business DBを過去の時点へ復元した場合（`SPEC-180` §67）、復元
 2. `CLOSED` 以外のすべてのJob（`READY` / `CLAIMED` / `UNKNOWN_RESULT` / `BLOCKED`）を `BLOCKED` とし、Notificationが `PENDING` なら `FAILED_RETRYABLE` とし、Jobの `last_failure_class` を `RESTORE_UNVERIFIED`（復元点より後の送信を確かめていない印。5と §36 の `API-ADM-EML-004` が参照する）とする。そのJobにresult `PREPARED` のAttemptがあれば、`provider_called_at` の有無によらず、resultを `UNKNOWN` とする。Provider Correlation KeyはAttemptの作成時に保存されており（§40）、復元点より後にそのkeyで送信されていたおそれがあるためである（§31.1・§31.2 と同じく、送信を始めた可能性があるAttemptはUnknownとして扱う）。新しいAttempt / Provider Correlation Keyを作らない。
 3. 復元したDBにcommit済みのsource Business stateについて、§8.4 の検出を1回行う。欠けているNotification Requestを補完する場合は、Jobを作った同じtransactionでJobを `BLOCKED`（`last_failure_class='RESTORE_UNVERIFIED'`）、Notificationを `FAILED_RETRYABLE` とする。復元点より前の業務事象の通知は、復元点より後に補完・送信されていたおそれがあり、その記録は復元したDBに残らないためである。
 4. 2・3で `BLOCKED` とした各Jobのsource Order / Reservationを対象に `EML_PROVIDER_RESULT_UNRESOLVED` Consistency Reviewを作る。同じ対象のunresolved Caseが既にあれば増やさない。
-5. 自動の送信・retryをしない。Administratorは、Reviewで復元点より後にそのNotificationを送っていないことを確かめた場合だけ（例: ZeptoMailの管理画面の送信の記録）、`API-ADM-EML-004` に `restore_unsent_confirmed: true` を指定してretryしてよい。`last_failure_class='RESTORE_UNVERIFIED'` のJobでは、同APIはこの指定がなければ `409 NOTIFICATION_NOT_RETRYABLE_NOW` で拒否する（利用者の決定、2026-12-23）。同APIのpreconditionはそのまま適用し、result `UNKNOWN` のAttemptが残るJobはretryできない（`EML-IDM-002`）。そのJobは、そのAttemptに一致した署名検証済みのWebhook receiptがあれば、`SPEC-110` `API-ADM-REC-006` で照合する（§28.3 の「`BLOCKED` のJobの照合」）。
+5. 自動の送信・retryをしない。Administratorは、Reviewで復元点より後にそのNotificationを送っていないことを確かめた場合だけ（例: ZeptoMailの管理画面の送信の記録）、`API-ADM-EML-004` に `restore_unsent_confirmed: true` を指定してretryしてよい。`last_failure_class='RESTORE_UNVERIFIED'` のJobでは、同APIはこの指定がなければ `409 NOTIFICATION_NOT_RETRYABLE_NOW` で拒否する（利用者の決定、2026-12-23）。`API-ADM-EML-005` のcancelも同じく、`restore_unsent_confirmed: true` の指定がなければ `409 NOTIFICATION_PROVIDER_RESULT_UNKNOWN` で拒否する（§34.2）。送っていた、または送ったかを確かめられない場合は、retryもcancelもせず、Jobを `BLOCKED`、Notificationを `FAILED_RETRYABLE` のまま、Caseをunresolvedのまま残す。送っていたことを記録する操作は設けない（その後、そのAttemptに一致した署名検証済みのreceiptが見つかれば、`API-ADM-REC-006` で照合できる）。同APIのpreconditionはそのまま適用し、result `UNKNOWN` のAttemptが残るJobはretryできない（`EML-IDM-002`）。そのJobは、そのAttemptに一致した署名検証済みのWebhook receiptがあれば、`SPEC-110` `API-ADM-REC-006` で照合する（§28.3 の「`BLOCKED` のJobの照合」）。
 
 復元点の時点で送られていなかったNotificationも、自動では送らない。重複送信を避けることを、送信の遅れより優先する（M-1 案A）。2〜4の完了後に起動した §8.4 のrecoveryは、通常どおり補完してよい。復元したDBのsource Business stateの通知は3で補完済みであり、その後に欠けているのは復元後にcommitされた業務事象の通知だけである。
 
@@ -1362,8 +1362,9 @@ Admin / suppression cancellationはJob / Notificationをlockし、次のとき�
 - `UNKNOWN_RESULT` でない
 - Provider Acceptance済みAttemptがない
 - result `UNKNOWN` のまま確定していないAttemptがない（§25.1 の22時間の期限、§25.2 のrestoreで `BLOCKED` になったJobを含む）
+- Admin cancellationで、Jobの `last_failure_class` が `RESTORE_UNVERIFIED`（§25.2）なら、requestの `restore_unsent_confirmed = true`（Administratorが、復元点より後にそのNotificationを送っていないことを確かめたという明示）
 
-`CLAIMED` / `UNKNOWN_RESULT` では `409 NOTIFICATION_IN_FLIGHT` または `409 NOTIFICATION_PROVIDER_RESULT_UNKNOWN` とし、cancelを成立させない。result `UNKNOWN` のAttemptが残るJobも、`BLOCKED` であっても `409 NOTIFICATION_PROVIDER_RESULT_UNKNOWN` とする。受理されていた可能性があり、`CANCELED` / `CLOSED` にすると、後から見つかったreceiptを §28.3 で照合できなくなるためである。
+`CLAIMED` / `UNKNOWN_RESULT` では `409 NOTIFICATION_IN_FLIGHT` または `409 NOTIFICATION_PROVIDER_RESULT_UNKNOWN` とし、cancelを成立させない。result `UNKNOWN` のAttemptが残るJobも、`BLOCKED` であっても `409 NOTIFICATION_PROVIDER_RESULT_UNKNOWN` とする。受理されていた可能性があり、`CANCELED` / `CLOSED` にすると、後から見つかったreceiptを §28.3 で照合できなくなるためである。`RESTORE_UNVERIFIED` のJobで `restore_unsent_confirmed = true` がないcancelも、同じ理由で `409 NOTIFICATION_PROVIDER_RESULT_UNKNOWN` とする（復元点より後の送信の記録は復元したDBに残らず、Attemptがなくても送られていたおそれがある）。
 
 **EML-CAN-001:** Providerへ受理された可能性がある通知を「cancelしたから送られていない」と偽装しない。
 
@@ -1491,6 +1492,8 @@ Success:
 ```
 
 `reason` はallowlisted operational reason codeとし、free textを必須にしない。
+
+`restore_unsent_confirmed`（boolean、既定 `false`）は、Jobの `last_failure_class` が `RESTORE_UNVERIFIED` のときだけ判定に使い、§34.2 の条件とする（`API-ADM-EML-004` と同じ意味）。cancelが成立しても `RESTORE_UNVERIFIED` は変えない（復元後に取り消したことが分かるように残す）。
 
 Preconditionsは34章に従う。
 
@@ -2171,4 +2174,5 @@ Email body全文、recipient Email全文、Secretを通常logへ出さない本�
 - **追記（PR #165 のレビュー、利用者の決定、2026-12-23）:** Business DBの復元後に、Review の判断だけに頼らず、`API-ADM-EML-004` の側でも再送を止めるようにした。§25.2 の2・3で `BLOCKED` にしたJobの `last_failure_class` を `RESTORE_UNVERIFIED` とし、そのJobのretryには、Administratorが復元点より後に送っていないことを確かめたという明示（requestの `restore_unsent_confirmed: true`）を必須とした（ないと `409 NOTIFICATION_NOT_RETRYABLE_NOW`）。retryが成立したら印を消す。検討した別案: 印のあるJobのretryを常に拒否する案。二重送信は確実に防げるが、復元点で送られていなかった通知を確かめた後でも送れなくなるため採らなかった。State・Case reason・Capability・error codeは追加しない。`last_failure_class` の値 `RESTORE_UNVERIFIED` と、`API-ADM-EML-004` のrequestの欄を加えた（`SPEC-130` §43.3、`SPEC-150` §39・§52、`SPEC-170` §43、`SPEC-180` §67）。
 - **追記（PR #165 のレビュー、2026-12-23）:** §30 で `UNKNOWN_RESULT` のJobをclaimしないことにした。照合のprobeはProviderを呼ばないためleaseを要さず、Jobを `CLAIMED` にすると §28.3 の再検証（Jobが `UNKNOWN_RESULT`）を満たせないためである。probeは `FOR UPDATE SKIP LOCKED` で行を取得し、1つのshort transactionで照合する。§31.2・§32 に、`provider_called_at` を記録するtransactionでclaimの所有権と期限を確かめ、失っていれば送信を中止することを加えた。§34.2 のcancelの条件に、result `UNKNOWN` のAttemptがないことを加えた（`BLOCKED` のJobを含む）。State・API・Capability・error codeは追加しない（`SPEC-130` §43.6、`SPEC-150` `REL-EML-001`・`REL-EML-003`、`SPEC-170` §42・§43、`SPEC-180` §33）。
 - **追記（PR #165 のレビュー、2026-12-23）:** `EML-WHK-002` の `mailagent_key` 不一致のreceiptを `event_type='AGENT_MISMATCH'` とし、照合に使う3列（`email_delivery_attempt_id`・`provider_message_id`・`provider_correlation_key`）をNULLにして、自動の照合と `API-ADM-REC-006` のどちらの根拠にもしないことにした（§28.3 の「`BLOCKED` のJobの照合」）。§30 に、22時間の期限の処理をprobeの回数と切り離し、次のprobeの予定をcadenceの次の時刻と期限の時刻の早い方にすることを加えた（`SPEC-140` `SEC-EML-019`、`SPEC-150` `REL-EML-009`、`SPEC-170` §43・§44）。State・API・Capabilityは追加しない。
+- **追記（PR #165 のレビュー、2026-12-23）:** `RESTORE_UNVERIFIED` のJobのcancel（`API-ADM-EML-005`）にも、retryと同じく `restore_unsent_confirmed: true` を必須とした（ないと `409 NOTIFICATION_PROVIDER_RESULT_UNKNOWN`。§34.2）。復元点より後の送信の記録は残らないため、Attemptがなくても送られていたおそれがあり、確かめずに `CANCELED` / `CLOSED` にすると、送られていた通知を未送信と確定し、後から届いたreceiptも照合できなくなるためである（`EML-CAN-001`）。送っていた、または確かめられない場合は、Jobを `BLOCKED`、Caseをunresolvedのまま残すことを §25.2 に明記した（`SPEC-130` §43.6、`SPEC-150` §52、`SPEC-170` §43）。
 - **残作業:** §56 の `OPEN-MAIL-1〜10` をspike・運営の作業で確定し、本書と関係する仕様書に反映する。実装（`packages/providers/resend` の置き換え、`packages/config` の設定名、Email Worker、Webhook受信）はL3-1aとL3-1b・L3-2で行う。

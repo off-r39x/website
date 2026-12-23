@@ -1708,6 +1708,8 @@ Cancel候補:
 - Provider Acceptance済みattemptなし
 - result `UNKNOWN` のattemptなし（`BLOCKED` のJobを含む。`SPEC-120` §34.2）
 
+Jobの `last_failure_class` が `RESTORE_UNVERIFIED` なら、§43.3 と同じ確認の欄（「復元点より後にこの通知を送っていないことを確かめた」。既定では選ばない）を表示し、選ぶまでCancelを実行できないようにする。選んだ場合だけ `restore_unsent_confirmed: true` を送る。
+
 Confirmation:
 
 - Notification ref / type
@@ -2684,7 +2686,7 @@ Trace: `FR-STF-016`, `FR-XFN-004,017,033`, `AR-ROLE-015`, `TQR-SEC-*`, `EML-SEC-
 ## 78.4 UCR-120-001 — Email Providerの変更（SPEC-120起票）
 
 - **Status:** `INCORPORATED`（`SPEC-120 v3.0.0`、本書 v2.5.0）
-- **内容:** Email ProviderをResendからZoho ZeptoMailに変えた（`SPEC-120` §61 `UCR-120-001`。プロジェクト所有者の決定、2026-11-17）。URL・画面へ出さないSecretの名前（§9ほか）と、外部Providerの例示を変えた。画面のfield・Page・Capability、`ADM-EML-*` の規則（`SENT` のmanual resend UIを作らない等）は変えない。版はMINORとした（`SPEC-000` §7.2。利用者の決定、2026-12-09）。PR #165 のレビュー（利用者の決定、2026-12-23）で、`SPEC-110` `API-ADM-REC-006` のpreconditionが広がったため、§41 の表と §43.8 の候補表示に、result `UNKNOWN` のAttemptが残るJob `BLOCKED` を加えた。画面のfield・Page・Capabilityは変えない。同じレビュー（2026-12-23）で、§43.6 のCancel候補に、result `UNKNOWN` のattemptがないことを加えた（`SPEC-120` §34.2）。同じレビュー（利用者の決定、2026-12-23）で、§43.3 に、Business DBの復元後のJob（`RESTORE_UNVERIFIED`）のRetryに確認の欄を加えた（`SPEC-120` §25.2・`API-ADM-EML-004`）。
+- **内容:** Email ProviderをResendからZoho ZeptoMailに変えた（`SPEC-120` §61 `UCR-120-001`。プロジェクト所有者の決定、2026-11-17）。URL・画面へ出さないSecretの名前（§9ほか）と、外部Providerの例示を変えた。画面のfield・Page・Capability、`ADM-EML-*` の規則（`SENT` のmanual resend UIを作らない等）は変えない。版はMINORとした（`SPEC-000` §7.2。利用者の決定、2026-12-09）。PR #165 のレビュー（利用者の決定、2026-12-23）で、`SPEC-110` `API-ADM-REC-006` のpreconditionが広がったため、§41 の表と §43.8 の候補表示に、result `UNKNOWN` のAttemptが残るJob `BLOCKED` を加えた。画面のfield・Page・Capabilityは変えない。同じレビュー（2026-12-23）で、§43.6 のCancel候補に、result `UNKNOWN` のattemptがないことと、`RESTORE_UNVERIFIED` のJobの確認の欄を加えた（`SPEC-120` §34.2）。同じレビュー（利用者の決定、2026-12-23）で、§43.3 に、Business DBの復元後のJob（`RESTORE_UNVERIFIED`）のRetryに確認の欄を加えた（`SPEC-120` §25.2・`API-ADM-EML-004`）。
 
 ---
 

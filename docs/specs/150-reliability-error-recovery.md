@@ -964,7 +964,7 @@ Result reconciliation専用operationは `API-ADM-REC-005`（`SPEC-110 §48.5`）
 - **Trigger:** Notification `FAILED_RETRYABLE` + Job `BLOCKED`
 - **Capability:** `recovery.review` + retry時`recovery.exception.execute`
 - **Authority:** Notification / Job / Attempts、current verified recipient when allowed、source Business state
-- **Allowed:** existing `API-ADM-EML-004` retry with `SNAPSHOT`; `CURRENT_VERIFIED`は`SPEC-120`条件だけ。Jobが `RESTORE_UNVERIFIED`（§39）なら、復元点より後に送っていないことを確かめた場合だけ `restore_unsent_confirmed: true` を指定してretryする（`SPEC-120` §25.2）。`API-ADM-EML-005` cancelはProvider Acceptance前のみ
+- **Allowed:** existing `API-ADM-EML-004` retry with `SNAPSHOT`; `CURRENT_VERIFIED`は`SPEC-120`条件だけ。Jobが `RESTORE_UNVERIFIED`（§39）なら、復元点より後に送っていないことを確かめた場合だけ `restore_unsent_confirmed: true` を指定してretryまたはcancelする。送っていた、または確かめられない場合は、どちらもせず `BLOCKED` + Case unresolvedのまま残す（`SPEC-120` §25.2・§34.2）。`API-ADM-EML-005` cancelはProvider Acceptance前のみ
 - **Forbidden:** source Business retry、`SENT` resend、`UNKNOWN_RESULT`中recipient変更
 - **Success:** Job `READY` scheduled、または後続Provider Acceptanceで`SENT`
 - **Failure:** `BLOCKED`維持
@@ -1423,6 +1423,7 @@ SPEC-160は少なくとも次のReliability semanticを観測可能にする。
 - **追記（PR #165 のレビュー、利用者の決定、2026-12-22）:** §39 に、Business DBの復元後はEmail Workerを止めたまま `CLOSED` 以外のJobを `BLOCKED` + Caseにすることを書いた（`SPEC-120` §25.2）。
 - **追記（PR #165 のレビュー、2026-12-22）:** `REL-EML-010` に、`BLOCKED` の後に照合されたeventを自動で適用しないことを書いた（`SPEC-120` §28.3、G-d6）。
 - **追記（PR #165 のレビュー、利用者の決定、2026-12-22）:** `SPEC-120` がWebhookのreceiptをeventごとにし、`provider_correlation_key` を保存するようにしたため、`REL-WHK-008` の収束先と、`REL-WHK-009` の再照合に使う値を書いた（`SPEC-120` §28.1、§28.2、§41）。
+- **追記（PR #165 のレビュー、2026-12-23）:** §52 に、`RESTORE_UNVERIFIED` のJobのcancelにも `restore_unsent_confirmed: true` が要ることと、確かめられない場合の扱いを書いた（`SPEC-120` §25.2・§34.2）。
 - **追記（PR #165 のレビュー、2026-12-23）:** `REL-EML-009` に、22時間の期限の処理をprobeの回数と切り離し、期限の時刻を必ず予定に入れることを加えた（`SPEC-120` §30）。
 - **追記（PR #165 のレビュー、2026-12-23）:** `REL-EML-001` を、`UNKNOWN_RESULT` のJobをclaimせずにprobeで照合する形に改め、`REL-EML-003` に、markerを記録する前のclaimの所有権の確認を加えた（`SPEC-120` §30・§31.2）。
 - **追記（PR #165 のレビュー、利用者の決定、2026-12-23）:** §39 と §52 に、Business DBの復元後のJobを `RESTORE_UNVERIFIED` とし、そのretryに `restore_unsent_confirmed: true` を必須とすることを書いた（`SPEC-120` §25.2・`API-ADM-EML-004`）。
