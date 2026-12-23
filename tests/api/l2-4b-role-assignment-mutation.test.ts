@@ -860,18 +860,31 @@ describe("TC-RLM-004-298 (vi) the body of a deactivation is refused before Stage
 });
 
 describe("TC-TST-OBS-005-001 a denial audit that cannot be written does not change the answer: the refusal stays what it was and observability.audit.write_failed is logged once per refusal (SPEC-160 §36.3, TST-OBS-005, TST-FLT-002)", () => {
-  const FAULTS = ["ROLE.DENIAL_UNAVAILABLE", "ROLE.DENIAL_THROWS"] as const;
+  // "FAILED_UNEXPECTED" is the store answering {status:"failed", failure:"unexpected"} without throwing (the db repository's own
+  // classification of a 42501 and the like); the other two are harness points.
+  const FAULTS = ["ROLE.DENIAL_UNAVAILABLE", "ROLE.DENIAL_THROWS", "FAILED_UNEXPECTED"] as const;
+  type Fault = (typeof FAULTS)[number];
+  const arm = (r: ReturnType<typeof rigOf>, fault: Fault) => {
+    if (fault === "FAILED_UNEXPECTED")
+      r.roles.setDenial({ status: "failed", failure: "unexpected" });
+    else r.roles.inject(fault);
+  };
 
-  /** SPEC-160 section 15: a classifiable failure carries its failure_class; an unexpected error is UNEXPECTED_INTERNAL_ERROR with no class. */
+  /**
+   * SPEC-160 section 15: a temporary failure carries its failure_class and no error_code; an unexpected error has the key
+   * failure_class explicitly null and error_code UNEXPECTED_INTERNAL_ERROR (plan C6, v1.5).
+   */
   const expectClassified = (
     failure: Record<string, unknown> | undefined,
-    fault: (typeof FAULTS)[number],
+    fault: Fault,
     label: string,
   ) => {
+    expect(failure, label).toBeDefined();
     if (fault === "ROLE.DENIAL_UNAVAILABLE") {
       expect(failure?.failure_class, label).toBe("TEMPORARY_FAILURE");
+      expect(failure?.error_code, label).toBeUndefined();
     } else {
-      expect(failure?.failure_class ?? null, label).toBeNull();
+      expect(failure, label).toHaveProperty("failure_class", null);
       expect(failure?.error_code, label).toBe("UNEXPECTED_INTERNAL_ERROR");
     }
   };
@@ -926,7 +939,7 @@ describe("TC-TST-OBS-005-001 a denial audit that cannot be written does not chan
       for (const refusal of refusals) {
         const r = rigOf();
         refusal.arrange?.(r);
-        r.roles.inject(fault);
+        arm(r, fault);
         const res = await refusal.run(r);
         expect(res.status, refusal.name).toBe(refusal.status);
         const body = await bodyOf(res);
@@ -957,7 +970,7 @@ describe("TC-TST-OBS-005-001 a denial audit that cannot be written does not chan
         ];
         for (const [index, request] of requests.entries()) {
           const r = rigOf({ principal: () => rolePrincipal(kind) });
-          r.roles.inject(fault);
+          arm(r, fault);
           const res = await request(r);
           expect(res.status, `${kind} ${index}`).toBe(403);
           expect((await bodyOf(res)).error, `${kind} ${index}`).toMatchObject({

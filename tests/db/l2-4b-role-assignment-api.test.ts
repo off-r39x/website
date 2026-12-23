@@ -6,8 +6,10 @@
 // Audit Event or the replay record). Needs TEST_DATABASE_URL and TEST_DATABASE_CA; it fails (it does not skip) without them.
 // Rule IDs and fixtures: see tests/traceability/test-manifest.json.
 // Synthetic data only; the Auth Identities are synthetic-provider rows with reserved example.test addresses.
+import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { Client } from "pg";
+import { createServer } from "node:net";
+import { Client, Pool } from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import * as dbPackage from "../../packages/db/src/index.ts";
 import {
@@ -18,6 +20,7 @@ import {
   type RoleDbApp,
   roleDbApp,
 } from "../harness/api/role-assignment-rig.ts";
+import { startCommitAcknowledgementDropProxy } from "../harness/db/commit-proxy.ts";
 import { installSyntheticDirectory, prepareFoundationDatabase } from "../harness/db/foundation.ts";
 import { substituteStatementResult } from "../harness/db/role-assignment-faults.ts";
 import {
@@ -728,7 +731,7 @@ describe("TC-TST-OBS-005-002 an Audit Event that cannot be written leaves the re
     const failures = auditWriteFailures(app.records);
     expect(failures).toHaveLength(1);
     // SPEC-160 section 15: a 42501 is not a classifiable failure, so the class is absent and the code is UNEXPECTED_INTERNAL_ERROR.
-    expect(failures[0]?.failure_class ?? null).toBeNull();
+    expect(failures[0]).toHaveProperty("failure_class", null);
     expect(failures[0]?.error_code).toBe("UNEXPECTED_INTERNAL_ERROR");
     expect(
       (
@@ -737,5 +740,96 @@ describe("TC-TST-OBS-005-002 an Audit Event that cannot be written leaves the re
         )
       ).rows[0].allowed,
     ).toBe(true);
+  });
+
+  /** A Capability denial of a Staff member (no target, no summary): the simplest valid input of `recordDenial`. */
+  const denialOf = (profileRef: string) => ({
+    operationId: "API-ADM-ROL-002" as const,
+    requestId: randomUUID(),
+    operationExecutionId: randomUUID(),
+    actorType: "STAFF" as const,
+    actorProfileRef: profileRef,
+    effectiveRole: null,
+    reasonCode: "CAPABILITY_DENIED" as const,
+    targetRef: null,
+    summary: null,
+  });
+  const auditCount = async () =>
+    (await admin.query("SELECT count(*)::int AS n FROM app.audit_events")).rows[0].n as number;
+
+  it("TC-TST-OBS-005-002 (b) the repository's recordDenial classifies its own failure and never throws: 42501 is unexpected, a connection without a SQLSTATE is temporary, neither writes a row, and once the privilege is back it is written (b-1..b-3)", async () => {
+    const { a } = await scene();
+    const repository = dbPackage.createRoleAssignmentRepository(runtime.pool);
+    const start = await auditCount();
+    await admin.query("REVOKE INSERT ON app.audit_events FROM app_api_runtime");
+    try {
+      // (b-1) the INSERT is refused by the database with 42501, which is not a temporary failure.
+      await expect(repository.recordDenial(denialOf(a.ref))).resolves.toEqual({
+        status: "failed",
+        failure: "unexpected",
+      });
+      expect(await auditCount()).toBe(start);
+    } finally {
+      await admin.query("GRANT INSERT ON app.audit_events TO app_api_runtime");
+    }
+    expect(
+      (
+        await admin.query(
+          "SELECT has_table_privilege('app_api_runtime', 'app.audit_events', 'INSERT') AS allowed",
+        )
+      ).rows[0].allowed,
+    ).toBe(true);
+
+    // (b-2) a Pool whose connect() rejects with a driver error that has no SQLSTATE (a closed loopback port): transaction()
+    // types a database-originated failure without a SQLSTATE as DatabaseUnavailableError, which is temporary.
+    const port = await new Promise<number>((resolve) => {
+      const server = createServer();
+      server.listen(0, "127.0.0.1", () => {
+        const address = server.address();
+        const free = typeof address === "object" && address ? address.port : 0;
+        server.close(() => resolve(free));
+      });
+    });
+    const closed = new Pool({
+      host: "127.0.0.1",
+      port,
+      user: "app_api_runtime",
+      database: "synthetic",
+      connectionTimeoutMillis: 500,
+    });
+    closed.on("error", () => undefined);
+    try {
+      await expect(
+        dbPackage.createRoleAssignmentRepository(closed).recordDenial(denialOf(a.ref)),
+      ).resolves.toEqual({ status: "failed", failure: "temporary" });
+    } finally {
+      await closed.end();
+    }
+    expect(await auditCount()).toBe(start);
+
+    // (b-3) with the privilege back, the same call writes one row.
+    await expect(repository.recordDenial(denialOf(a.ref))).resolves.toEqual({ status: "written" });
+    expect(await auditCount()).toBe(start + 1);
+  });
+
+  it("TC-TST-OBS-005-002 (b-4) a lost COMMIT answer (transaction() returns commit_unknown) is failed temporary, not a throw and not written; the row was committed before the answer was lost (K-5)", async () => {
+    const { a } = await scene();
+    const start = await auditCount();
+    const target = new URL(url as string);
+    target.username = "app_api_runtime";
+    target.password = "";
+    const proxy = await startCommitAcknowledgementDropProxy(target, { mode: "drop_ack" });
+    const lossy = new Pool({ connectionString: proxy.url, ssl: false, max: 1 });
+    lossy.on("error", () => undefined);
+    try {
+      await expect(
+        dbPackage.createRoleAssignmentRepository(lossy).recordDenial(denialOf(a.ref)),
+      ).resolves.toEqual({ status: "failed", failure: "temporary" });
+      expect(proxy.didDrop()).toBe(true);
+    } finally {
+      await lossy.end();
+      await proxy.close();
+    }
+    expect(await auditCount()).toBe(start + 1);
   });
 });

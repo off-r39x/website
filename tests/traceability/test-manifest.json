@@ -47935,15 +47935,15 @@
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
-      "fault_points": ["ROLE.DENIAL_UNAVAILABLE", "ROLE.DENIAL_THROWS"],
+      "fault_points": ["ROLE.DENIAL_UNAVAILABLE", "ROLE.DENIAL_THROWS", "ROLE.DENIAL_FAILED_UNEXPECTED"],
       "expected_http": [403, 409],
       "expected_domain_postconditions": [
-        "With recordDenial unavailable or throwing, self 403, actor-revoked 403, last-Administrator 409 and the guard's Capability 403 keep status, code and details null; one denial is tried per refusal; a refusal that is not the Actor's (reused, not_found) tries none"
+        "With recordDenial unavailable, throwing or answering failed/unexpected (the store setDenial, no throw), self 403, actor-revoked 403, last-Administrator 409 and the guard's Capability 403 keep status, code and details null; one denial is tried per refusal; a refusal that is not the Actor's (reused, not_found) tries none"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
       "expected_observability": [
-        "One observability.audit.write_failed (ERROR) per refusal; failure_class TEMPORARY_FAILURE when the denial store answers failed/temporary (ROLE.DENIAL_UNAVAILABLE); failure_class null and error_code UNEXPECTED_INTERNAL_ERROR when it throws (ROLE.DENIAL_THROWS), SPEC-160 section 15; the last-Administrator security event is still emitted once"
+        "One observability.audit.write_failed (ERROR) per refusal; failure_class TEMPORARY_FAILURE and no error_code for a temporary failure (ROLE.DENIAL_UNAVAILABLE), failure_class null (the key present) and error_code UNEXPECTED_INTERNAL_ERROR for any other failure (a failed unexpected result, ROLE.DENIAL_THROWS); the last-Administrator security event is still emitted once"
       ],
       "sensitivity_class": "synthetic",
       "critical": true
@@ -48318,17 +48318,18 @@
       "system_invariant_ids": [],
       "api_operation_ids": ["API-ADM-ROL-002"],
       "db_constraint_names": [],
-      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp with the Role Assignment repository on app_api_runtime over verified TLS, a stub verifier and Principal source (tests/harness/api/role-assignment-rig.ts roleDbApp), the in-memory rate limit (one per app) and a recording logger; synthetic Business Profiles and synthetic-provider Auth Identities with example.test addresses written by the administrator connection (tests/harness/db/role-assignment-fixtures.ts); every result is read back on the administrator connection",
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp with the Role Assignment repository on app_api_runtime over verified TLS, a stub verifier and Principal source (tests/harness/api/role-assignment-rig.ts roleDbApp), the in-memory rate limit (one per app) and a recording logger; synthetic Business Profiles and synthetic-provider Auth Identities with example.test addresses written by the administrator connection (tests/harness/db/role-assignment-fixtures.ts); every result is read back on the administrator connection; (b) calls createRoleAssignmentRepository(pool).recordDenial directly: with the runtime Pool, with a Pool on a closed loopback port (connect() rejects with a driver error without a SQLSTATE, which transaction() types as DatabaseUnavailableError, a temporary failure), and with a Pool through the commit-acknowledgement drop proxy (tests/harness/db/commit-proxy.ts, drop_ack: transaction() returns commit_unknown, K-5; reusable because recordDenial only needs a Pool)",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
-      "fault_points": ["FP.AUDIT.INSERT_FAILURE"],
+      "fault_points": ["FP.AUDIT.INSERT_FAILURE", "FP.DB.AFTER_COMMIT_SENT_BEFORE_ACK"],
       "expected_http": [403],
       "expected_domain_postconditions": [
-        "With INSERT on app.audit_events revoked from the runtime role (restored in finally), a grant to oneself is still 403 AUTHORIZATION_DENIED"
+        "With INSERT on app.audit_events revoked from the runtime role (restored in finally), a grant to oneself is still 403 AUTHORIZATION_DENIED",
+        "(b) repository recordDenial called directly, never throwing: under the REVOKE it answers failed/unexpected (b-1); on a Pool whose connect() rejects without a SQLSTATE it answers failed/temporary (b-2); after the GRANT is back it answers written and the Audit row count rises by one (b-3); on a lost COMMIT answer (commit_unknown) it answers failed/temporary (b-4)"
       ],
       "expected_db_postconditions": [
-        "No row, record or Audit Event is written; the privilege is back afterwards"
+        "No row, record or Audit Event is written; the privilege is back afterwards; in (b-1) and (b-2) the app.audit_events row count does not change; in (b-4) the denial row was committed before the answer was lost (count +1)"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": ["One observability.audit.write_failed (ERROR) with failure_class null and error_code UNEXPECTED_INTERNAL_ERROR (a 42501 is not classifiable, SPEC-160 section 15)"],
