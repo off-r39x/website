@@ -2270,13 +2270,14 @@ SPEC-150 Manual Recovery Runbookとの対応:
 - **Path:** `/api/v1/admin/recovery/notifications/{notification_ref}/reconcile`
 - **Auth:** active `ADMINISTRATOR`; **Capability:** `recovery.exception.execute`
 - **Body:** `{}`
-- **Precondition:** Delivery Job `UNKNOWN_RESULT`、same AttemptのProvider Correlation Key / `business_cause_key`、verified webhook receiptで結果を相関できる。ZeptoMailのProvider Result Lookup（Email Logs API）は使わない（`SPEC-120` §28.3、G-d10。利用者の決定、2026-12-21）。
+- **Precondition:** Delivery Jobが次のいずれかであり、same AttemptのProvider Correlation Key / `business_cause_key`、verified webhook receiptで結果を相関できる。(a) `UNKNOWN_RESULT`。(b) `BLOCKED` で、result `UNKNOWN` のAttemptが残る（`SPEC-120` §25.1 の22時間の期限、または §25.2 のBusiness DB restoreで `BLOCKED` になったJob）。(b) は本operationをAdministratorが明示的に実行したときだけ照合し、自動では適用しない（`SPEC-120` §28.3。G-d6の変更、利用者の決定、2026-12-23）。Consistency Review Caseの有無・内容はpreconditionにしない。ZeptoMailのProvider Result Lookup（Email Logs API）は使わない（`SPEC-120` §28.3、G-d10。利用者の決定、2026-12-21）。
 - **Provider lookup:** ZeptoMailを照会せず、受信済みのverified webhook receiptだけで判定する（`SPEC-120` §28.3）。Send Mail APIは呼ばない（`SPEC-120` `EML-IDM-002`）。一致するreceiptがないことはdefinitive non-acceptanceではない。
 - **Locks / revalidation:** lookup後に`SPEC-120 §30.1`のcanonical local lock order `email_delivery_jobs -> notification_requests -> email_delivery_attempts`でcurrent stateを再取得・再検証してからconditional persistenceする。Case / browser snapshotをpreconditionにしない。
-- **Allowed:** same provider resultをlocal persistenceへ反映し、`SENT` / `CLOSED`へ、またはdefinitive non-acceptanceが安全に確認され上流が許す場合だけretryable pathへ戻す。
+- **Allowed:** same provider resultをlocal persistenceへ反映し、`SENT` / `CLOSED`へ、またはdefinitive non-acceptanceが安全に確認され上流が許す場合だけretryable pathへ戻す。(b) の `BLOCKED` のJobは、Provider Acceptanceを確立できた場合の `SENT` / `CLOSED` だけとし、retryable pathへは戻さない。
 - **Forbidden:** 新Provider Correlation Key、Send Mail APIの呼出し、recipient変更、blind resend、`SENT` overwrite、元Business Transaction再実行。
 - **Idempotency:** same AttemptのProvider Correlation Key。Source Order / Reservation stateを変更しない。
-- **Errors:** `SPEC-120 §37`のNotification error codeを使用。`409 NOTIFICATION_PROVIDER_RESULT_UNKNOWN`等でblind mutationを拒否する。
+- **Errors:** `SPEC-120 §37`のNotification error codeを使用。`409 NOTIFICATION_PROVIDER_RESULT_UNKNOWN`等でblind mutationを拒否する。(b) でAcceptanceを確立できなければ `409 NOTIFICATION_PROVIDER_RESULT_UNKNOWN` とし、Jobは `BLOCKED` のまま変えない。
+- **Case:** 本operationはConsistency Review Caseを変えない。`EML_PROVIDER_RESULT_UNRESOLVED` Caseは、本operationの成功後に `API-ADM-REC-007` のpost-verificationでresolveする（`SPEC-150` §53）。
 - **Response 200:** Notification Domain / Processing State safe summary（`notification_ref`, `state`, `processing_state`, safe provider correlation）。Email本文 / provider body / recipient全文を返さない。
 - **Trace:** `EML-*`, `SPEC-150 §53`.
 
@@ -2990,7 +2991,7 @@ retry count / backoff / queue / operator RunbookはSPEC-150。本書§48.5はSPE
 ### UCR-120-001 — INCORPORATED（SPEC-120起票）
 
 - **Status:** `INCORPORATED`（`SPEC-120 v3.0.0`、本書 v2.25.0）。現在の契約は本文を正とし、本記録は経緯である。
-- **内容:** Email ProviderをResendからZoho ZeptoMailに変えた（`SPEC-120` §61 `UCR-120-001`。プロジェクト所有者の決定、2026-11-17）。`API-ADM-REC-006` の照合を、同じkeyでのResendへの照会から、同じAttemptのProvider Correlation Keyによるverified webhook receiptの照合に置き換え、Send Mail APIを呼ばないことを明記した。ZeptoMailのProvider Result Lookup（Email Logs API）は、S-7の結果から使わないことにした（`SPEC-120` §28.3、G-d10。利用者の決定、2026-12-21）。route・request・response・Capability・Operation IDは変えない。Rate Limitのclass ID `resend_webhook`（§56.1）は変えない（歴史的な識別子。M-5）。版はMINORとした（`SPEC-000` §7.2。利用者の決定、2026-12-09）。
+- **内容:** Email ProviderをResendからZoho ZeptoMailに変えた（`SPEC-120` §61 `UCR-120-001`。プロジェクト所有者の決定、2026-11-17）。`API-ADM-REC-006` の照合を、同じkeyでのResendへの照会から、同じAttemptのProvider Correlation Keyによるverified webhook receiptの照合に置き換え、Send Mail APIを呼ばないことを明記した。ZeptoMailのProvider Result Lookup（Email Logs API）は、S-7の結果から使わないことにした（`SPEC-120` §28.3、G-d10。利用者の決定、2026-12-21）。route・request・response・Capability・Operation IDは変えない。Rate Limitのclass ID `resend_webhook`（§56.1）は変えない（歴史的な識別子。M-5）。版はMINORとした（`SPEC-000` §7.2。利用者の決定、2026-12-09）。PR #165 のレビュー（利用者の決定、2026-12-23）で、G-d6を変え、`API-ADM-REC-006` のpreconditionに、result `UNKNOWN` のAttemptが残る `BLOCKED` のJobを加えた（Administratorの明示的な実行だけ。`SENT` / `CLOSED` だけへ進め、Caseは変えない）。route・request・response・Capability・Operation IDは変えない。
 
 ### UCR-180-008 — INCORPORATED（SPEC-180起票）
 

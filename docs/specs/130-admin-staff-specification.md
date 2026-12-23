@@ -1542,7 +1542,7 @@ Caseが他operationにより解消済みと再取得で判明した場合はread
 | Checkout Attempt result reconcile | `API-ADM-REC-003` | Unknown Checkout Attemptをsame cause / same Stripe keyでreconcile | Order detail（Checkout Attempt section）/ `PG-ADM-023` | Attempt `creation_result=UNKNOWN` unresolved、Order `PREPARED\|REVIEW_REQUIRED` | exactly 1 Active CheckoutまたはProvider非作成確定 |
 | Payment Confirmation reconcile | `API-ADM-REC-004` | paid authorityとconfirmation未成立のOrderを同一Business Confirmation transactionで確定 | Order detail / `PG-ADM-023` | Order `REVIEW_REQUIRED` または paid-unconfirmed | Order `CONFIRMED` または未支払terminal |
 | Refund result reconcile | `API-ADM-REC-005` | existing Refund Recordへprovider resultをcorrelate | Order detail Refund section / `PG-ADM-023` | live full Refund `REQUESTED\|PENDING\|REVIEW_REQUIRED` | Refund state確定（`SUCCEEDED` / `FAILED` / 継続pending） |
-| Notification unknown result reconcile | `API-ADM-REC-006` | same Attempt / provider keyのresultをlocal persistenceへ反映 | Notification detail §43 / `PG-ADM-023` | Job `UNKNOWN_RESULT` | `SENT` / `CLOSED` またはretryableへ復帰 |
+| Notification unknown result reconcile | `API-ADM-REC-006` | same Attempt / provider keyのresultをlocal persistenceへ反映 | Notification detail §43 / `PG-ADM-023` | Job `UNKNOWN_RESULT`、またはresult `UNKNOWN` のAttemptが残るJob `BLOCKED` | `SENT` / `CLOSED` またはretryableへ復帰（`BLOCKED` からは `SENT` / `CLOSED` だけ） |
 | Consistency Review post-verification resolve | `API-ADM-REC-007` | current authority再検証後のみCaseをresolve | `PG-ADM-023` | Case unresolved + Authority / Invariant再検証成立 | `case_ref` + `resolved_at` |
 
 **ADM-REC-001:** Consistency ReviewをOrder/Notificationの正常成功badgeへ混ぜない。
@@ -1727,7 +1727,7 @@ Confirmation:
 
 ### 43.8 Unknown Result reconciliation action
 
-`API-ADM-REC-006` はJob `UNKNOWN_RESULT` だけに候補表示する。`NOTIFICATION_PROVIDER_RESULT_UNKNOWN` / `UNKNOWN_RESULT` を理由にblind resend / new provider key / recipient変更 / cancelを提供しない。§41.5 の共通UI contractを適用し、successは `SENT` / `CLOSED` または上流が許すretryable復帰だけを表示し、conflict / unknown時はcurrent Notification detailをreloadする。
+`API-ADM-REC-006` は、Job `UNKNOWN_RESULT` と、result `UNKNOWN` のAttemptが残るJob `BLOCKED`（`SPEC-120` §25.1・§25.2）だけに候補表示する。`BLOCKED` のJobでのsuccessは `SENT` / `CLOSED` だけとし、Consistency Reviewのresolveは `API-ADM-REC-007` で別に行う。`NOTIFICATION_PROVIDER_RESULT_UNKNOWN` / `UNKNOWN_RESULT` を理由にblind resend / new provider key / recipient変更 / cancelを提供しない。§41.5 の共通UI contractを適用し、successは `SENT` / `CLOSED` または上流が許すretryable復帰だけを表示し、conflict / unknown時はcurrent Notification detailをreloadする。
 
 **ADM-EML-001:** `SENT` Notificationのmanual resend UIを作らない。
 
@@ -2681,7 +2681,7 @@ Trace: `FR-STF-016`, `FR-XFN-004,017,033`, `AR-ROLE-015`, `TQR-SEC-*`, `EML-SEC-
 ## 78.4 UCR-120-001 — Email Providerの変更（SPEC-120起票）
 
 - **Status:** `INCORPORATED`（`SPEC-120 v3.0.0`、本書 v2.5.0）
-- **内容:** Email ProviderをResendからZoho ZeptoMailに変えた（`SPEC-120` §61 `UCR-120-001`。プロジェクト所有者の決定、2026-11-17）。URL・画面へ出さないSecretの名前（§9ほか）と、外部Providerの例示を変えた。画面のfield・Page・Capability、`ADM-EML-*` の規則（`SENT` のmanual resend UIを作らない等）は変えない。版はMINORとした（`SPEC-000` §7.2。利用者の決定、2026-12-09）。
+- **内容:** Email ProviderをResendからZoho ZeptoMailに変えた（`SPEC-120` §61 `UCR-120-001`。プロジェクト所有者の決定、2026-11-17）。URL・画面へ出さないSecretの名前（§9ほか）と、外部Providerの例示を変えた。画面のfield・Page・Capability、`ADM-EML-*` の規則（`SENT` のmanual resend UIを作らない等）は変えない。版はMINORとした（`SPEC-000` §7.2。利用者の決定、2026-12-09）。PR #165 のレビュー（利用者の決定、2026-12-23）で、`SPEC-110` `API-ADM-REC-006` のpreconditionが広がったため、§41 の表と §43.8 の候補表示に、result `UNKNOWN` のAttemptが残るJob `BLOCKED` を加えた。画面のfield・Page・Capabilityは変えない。
 
 ---
 

@@ -1007,6 +1007,8 @@ Unknown Provider Resultの自動照合は、初回provider callから **22時間
 4. source Order / Reservationを対象に `EML_PROVIDER_RESULT_UNRESOLVED` Consistency Reviewを作成する。
 5. Administratorによるblind resendを禁止する。
 
+22時間の後に、そのAttemptに一致した署名検証済みのWebhook receiptが見つかった場合は、Administratorが `SPEC-110` `API-ADM-REC-006` で照合し、`SENT` / `CLOSED` へ進める（§28.3 の「`BLOCKED` のJobの照合」。利用者の決定、2026-12-23）。自動では適用しない。
+
 v2.3.0までの23時間safe cutoffは、ResendのIdempotency Key保持期間（24時間）を根拠にしていたため削除した。22時間は、自動照合を止めてReviewへ回す時点として維持する（`UCR-120-001`）。
 
 ### 25.2 Business DB restore後の送信
@@ -1017,7 +1019,7 @@ Business DBを過去の時点へ復元した場合（`SPEC-180` §67）、復元
 2. `CLOSED` 以外のすべてのJob（`READY` / `CLAIMED` / `UNKNOWN_RESULT` / `BLOCKED`）を `BLOCKED` とし、Notificationが `PENDING` なら `FAILED_RETRYABLE` とする。新しいAttempt / Provider Correlation Keyを作らない。
 3. 復元したDBにcommit済みのsource Business stateについて、§8.4 の検出を1回行う。欠けているNotification Requestを補完する場合は、Jobを作った同じtransactionでJobを `BLOCKED`、Notificationを `FAILED_RETRYABLE` とする。復元点より前の業務事象の通知は、復元点より後に補完・送信されていたおそれがあり、その記録は復元したDBに残らないためである。
 4. 2・3で `BLOCKED` とした各Jobのsource Order / Reservationを対象に `EML_PROVIDER_RESULT_UNRESOLVED` Consistency Reviewを作る。同じ対象のunresolved Caseが既にあれば増やさない。
-5. 自動の送信・retryをしない。Administratorは、Reviewで復元点より後にそのNotificationを送っていないと判断できた場合だけ、`API-ADM-EML-004` でretryしてよい。同APIのpreconditionはそのまま適用し、result `UNKNOWN` のAttemptが残るJobはretryできない（`EML-IDM-002`）。
+5. 自動の送信・retryをしない。Administratorは、Reviewで復元点より後にそのNotificationを送っていないと判断できた場合だけ、`API-ADM-EML-004` でretryしてよい。同APIのpreconditionはそのまま適用し、result `UNKNOWN` のAttemptが残るJobはretryできない（`EML-IDM-002`）。そのJobは、そのAttemptに一致した署名検証済みのWebhook receiptがあれば、`SPEC-110` `API-ADM-REC-006` で照合する（§28.3 の「`BLOCKED` のJobの照合」）。
 
 復元点の時点で送られていなかったNotificationも、自動では送らない。重複送信を避けることを、送信の遅れより優先する（M-1 案A）。2〜4の完了後に起動した §8.4 のrecoveryは、通常どおり補完してよい。復元したDBのsource Business stateの通知は3で補完済みであり、その後に欠けているのは復元後にcommitされた業務事象の通知だけである。
 
@@ -1146,11 +1148,19 @@ Notificationが `PENDING` / `FAILED_RETRYABLE`、Jobが `UNKNOWN_RESULT`、Attem
 
 へ進めてよい。`provider_message_id` が未保存なら、確立に使ったeventの `event_message[].request_id` を保存する（Send Mail応答の `request_id` と同じ値であることは `OPEN-MAIL-4` で確認した。§28.2 の2）。
 
-この条件（Job・Notification・Attemptの状態と22時間の期限）は、§30.1 のlock order `email_delivery_jobs -> notification_requests -> email_delivery_attempts` で行を取得した後に再検証してから適用する。Webhookの受信、§41 の `UNMATCHED` の再照合（`SPEC-150` `REL-WHK-009`）、`REL-EML-009` のprobe、`SPEC-110` `API-ADM-REC-006` のいずれから適用する場合も同じとする。
+この条件（Job・Notification・Attemptの状態と22時間の期限）は、§30.1 のlock order `email_delivery_jobs -> notification_requests -> email_delivery_attempts` で行を取得した後に再検証してから適用する。Webhookの受信、§41 の `UNMATCHED` の再照合（`SPEC-150` `REL-WHK-009`）、`REL-EML-009` のprobe、`SPEC-110` `API-ADM-REC-006` のいずれから適用する場合も同じとする（`BLOCKED` のJobへの `API-ADM-REC-006` は、下の「`BLOCKED` のJobの照合」による）。
 
 `REL-EML-009` の各probeは、そのAttemptに `email_delivery_attempt_id` または `provider_correlation_key` が一致する `UNMATCHED` のreceiptを探し、本節の条件で適用する。provider callの途中に届いて未適用のままのreceipt（§28.2）も、JobがUnknownへ移った後のprobeで適用される。
 
-再検証の時点でJobが既に `BLOCKED`（§25.1 の22時間の期限を過ぎた）であれば、Attempt / Notification / Jobを変えない（G-d6。利用者の決定、2026-12-10）。receiptは、一致したAttemptを `email_delivery_attempt_id` に設定し、`processing_result='IGNORED'` として保存する。このreceiptは、§25.1 で作られた `EML_PROVIDER_RESULT_UNRESOLVED` Consistency Reviewが、同じAttemptのverified webhook receiptとして参照する根拠であり、自動では `SENT` / `CLOSED` へ進めない。
+再検証の時点でJobが既に `BLOCKED`（§25.1 の22時間の期限を過ぎた）であれば、Attempt / Notification / Jobを変えない（G-d6。利用者の決定、2026-12-10）。receiptは、一致したAttemptを `email_delivery_attempt_id` に設定し、`processing_result='IGNORED'` として保存する。このreceiptは、§25.1 で作られた `EML_PROVIDER_RESULT_UNRESOLVED` Consistency Reviewが、同じAttemptのverified webhook receiptとして参照する根拠であり、自動では `SENT` / `CLOSED` へ進めない。Administratorが `SPEC-110` `API-ADM-REC-006` を明示的に実行した場合だけ、次の「`BLOCKED` のJobの照合」で適用する。
+
+**`BLOCKED` のJobの照合（`API-ADM-REC-006` だけ）:** Jobが `BLOCKED`、Notificationが `FAILED_RETRYABLE` で、Jobにresult `UNKNOWN` のAttemptが残る（§25.1 の22時間の期限、または §25.2 のrestoreで `BLOCKED` になった）場合、22時間の期限によらず、本節の冒頭と同じeventでそのAttemptのProvider Acceptanceを一意に確立できたときは、Attemptを `ACCEPTED`、Notificationを `SENT`、Jobを `CLOSED` へ進めてよい（G-d6の変更。利用者の決定、2026-12-23）。
+
+- 根拠にするのは、そのAttemptに §28.2 の1で一致した署名検証済みのreceipt（`email_delivery_attempt_id` がそのAttemptである `IGNORED` / `UNMATCHED`、または `provider_correlation_key` がそのAttemptの値と一致する `UNMATCHED`）だけとする。`event_type='UNPAIRED'` のreceipt（§28.1）と、別のAttemptに一致したreceiptは使わない。
+- §30.1 のlock orderで行を取得した後に、Job・Notification・Attemptの状態を再検証してから適用する。`provider_message_id` が未保存なら、本節の冒頭と同じく保存する。使ったreceiptが `UNMATCHED` なら、§28.2 のとおり `email_delivery_attempt_id` を設定して `PROCESSED` にする。`IGNORED` のreceiptは変えない。
+- 確立できなければ何も変えず、Jobは `BLOCKED` のままとする。retryable pathへは戻さない。
+- Webhookの受信、`SPEC-150` `REL-WHK-009` の再照合、`REL-EML-009` のprobeは、`BLOCKED` のJobへ適用しない（G-d6のうち、自動で適用しないことは変えない）。
+- Consistency Review Caseは本照合で変えない。Caseは `SPEC-150` §53 のとおり `API-ADM-REC-007` のpost-verificationでresolveする。
 
 ZeptoMailのEmail Logs API（Provider Result Lookup）は照合に使わない（G-d10。利用者の決定、2026-12-21）。S-7で、ログの行に `client_reference` が載らず、`client_reference` による絞り込みが完全一致ではないため、照会の結果がそのAttemptの送信であることを確かめられないと分かった（`OPEN-MAIL-6`）。Unknown Resultは、受理された送信に届く配送結果のWebhookだけで照合し、22時間で確立できなければ §25.1 によりConsistency Reviewへ送る。Webhookが届かないことを「送られていない」証拠にしない（`EML-RSD-002`）。
 
@@ -1493,7 +1503,7 @@ Admin retry / cancelは `SPEC-110` のTransport Idempotency semanticsを使用�
 
 Unknown Result reconciliationのAdministrator向けoperation-specific HTTP mappingは `SPEC-110` の `API-ADM-REC-006` がCanonical Ownerとして定義する。本書は次を提供する側であり、`API-ADM-REC-006` はそれらを変更せず再利用する。
 
-- 既存Notification Domain State / Processing State（`§7` / `§39`、`UNKNOWN_RESULT` / `SENT` / `CLOSED`）
+- 既存Notification Domain State / Processing State（`§7` / `§39`、`UNKNOWN_RESULT` / `BLOCKED` / `SENT` / `CLOSED`）
 - `§30.1` のcanonical local lock order
 - Provider Correlation Keyによるprovider authority（§28.3）
 - `§37` のNotification error code contract
@@ -2137,7 +2147,7 @@ Email body全文、recipient Email全文、Secretを通常logへ出さない本�
 - **決定（プロジェクト所有者、2026-11-17）:** M-1 案A（結果が不明でも再送しない。`client_reference` で照合し、未解決はReviewへ回す）。M-5 案A（Rate Limitのclass ID `resend_webhook` と値を変えない）。M-6 ②（受信側でAuthentication Keyのcurrent / previousを併用する）。
 - **決定（利用者、2026-12-09）:** spikeの結果を待ってから本改訂をmergeする。照合の時間割は形を維持し、同じkeyでの再要求を照合（Webhookの受信待ち・Provider Result Lookup）に置き換え、22時間で `BLOCKED` とReviewにし、23時間のcutoffを削除する。Webhookのpathは `/api/v1/webhooks/zeptomail`。設定名は5の案。SPEC-120・SPEC-150はMAJOR、ほかの仕様書はMINORとする（`SPEC-000` §7）。
 - **決定（利用者、2026-12-10）:** ZeptoMailの「自動メール抑制」は無効のままとする（G-d7）。受信側のpolicyによる拒否もhard bounceに分類されるため、有効にすると正しいaddressの宛先が以後送信されなくなるおそれがある（§28.4、`OPEN-MAIL-7`）。
-- **決定（利用者、2026-12-10）:** `SPEC-110` `API-ADM-REC-006` の照合は、Jobが `UNKNOWN_RESULT` の間だけとし、22時間で `BLOCKED` になった後には広げない（G-d6）。`BLOCKED` の後は `EML_PROVIDER_RESULT_UNRESOLVED` のConsistency Reviewで扱う（§25.1）。
+- **決定（利用者、2026-12-10）:** `SPEC-110` `API-ADM-REC-006` の照合は、Jobが `UNKNOWN_RESULT` の間だけとし、22時間で `BLOCKED` になった後には広げない（G-d6）。`BLOCKED` の後は `EML_PROVIDER_RESULT_UNRESOLVED` のConsistency Reviewで扱う（§25.1）。（2026-12-23に変更。下の追記）
 - **決定（利用者、2026-12-21）:** Unknown Resultの照合にZeptoMailのEmail Logs API（Provider Result Lookup）を使わず、署名検証済みWebhookだけで照合する（G-d10）。S-7で、ログの行に `client_reference` が載らず、`client_reference` による絞り込みが完全一致ではないため、照会の結果がそのAttemptの送信であることを確かめられないと分かった。照合が要るのは `request_id` を受け取れなかった場合であり、`request_id` による照会もできない。使う場合は、OAuthのrefresh token（S1 Critical）とZohoのaccounts serverという新しいprovider domainが加わる。受理された送信には配送結果のWebhookが届くことをS-0・S-5・S-8で確認しており、22時間で確立できなければConsistency Reviewへ送る（§25.1）。Webhookの再配信は、S-5（2026-12-22）では最初の配信から +70分までの3回で、その後約30.7時間届かなかった。受信側が止まった間のeventが後から届くことを前提にせず、その間のUnknown ResultもReviewで扱う（§28.3）。このため要求する変更の3の「またはEmail Logs APIによるProvider Result Lookup」は採らない（§2、§4、§24.1、§27、§28.3、§31.3、§43、§44、§56、`OPEN-MAIL-6`、`SPEC-110` `API-ADM-REC-006`、`SPEC-140` §44・`SEC-EML-005`、`SPEC-150` `REL-EML-009`・§53、`SPEC-160` §12・§29・§49、`SPEC-170` §17.2・§43、`SPEC-180` §3.1・§26・§31・§56.1、`SPEC-200` `ACC-EML-007`）。
 - **決定（利用者、2026-12-21）:** ZeptoMail Webhookの `ts` の許容を、過去24時間・未来300秒とする（G-d9）。S-5で、再配信は最初の配信の `ts` と署名のまま +10分・+30分・+70分に届くと分かり、300秒では正しい再配信を拒否するためである。許容内のreplayは `webhook_request_id` のdedupeで防ぐ（§28、`SPEC-140` `SEC-EML-013`、`SPEC-150` `REL-TMO-001`、`SPEC-170` §19・§44・§47、`SPEC-180` §29）。Stripeの300秒は変えない。
 - **追記（PR #165 のレビュー、利用者の決定、2026-12-22）:** §25.2 を加え、Business DBを復元した後は、Email Workerを止めたまま `CLOSED` 以外のJobを `BLOCKED` とし、`EML_PROVIDER_RESULT_UNRESOLVED` Consistency Reviewへ送るとした。復元点より後の送信の記録は復元したDBに残らず、ZeptoMailには重複送信の抑止もProvider Result Lookupもないため、復元したDBだけから再送してよいかを判定できない。State・Case reason・API・Capabilityは追加・変更しない。
@@ -2146,4 +2156,5 @@ Email body全文、recipient Email全文、Secretを通常logへ出さない本�
 - **追記（PR #165 のレビュー、2026-12-22）:** §25.2 に、復元後は §8.4 の生成漏れrecoveryも止め、復元したDBのsource Business stateの欠けた通知は1回の検出で `BLOCKED` として補完することを加えた。Consistency Reviewの理由コードを、Canonical Owner（`SPEC-150` §43）の `EML_PROVIDER_RESULT_UNRESOLVED` に揃えた（それまでの §25.1、§28.3 等にあった、`EML_` ではなく `EMAIL_` で始まる表記は誤記）。
 - **追記（PR #165 のレビュー、2026-12-22）:** §28.3 の自動の適用に、Jobが `UNKNOWN_RESULT` で22時間の期限内であることを加え、§30.1 のlock orderで再検証してから適用するとした。期限を過ぎて `BLOCKED` になったJobには、遅れて照合されたeventを自動で適用せず、receiptを `IGNORED` として残し、Consistency Reviewの根拠にする（G-d6）。
 - **追記（PR #165 のレビュー、利用者の決定、2026-12-22）:** Webhookのreceiptを `event_message` の要素ごとに1行とし、`(provider_event_key, event_index)` でUNIQUEにした（§28.1、§41）。1 requestに複数のeventが載ってもeventごとに保存・照合する。receiptに `provider_correlation_key`（§25 の形式に合う `client_reference` だけ）を加え、`UNMATCHED` のreceiptを後から照合し直せるようにした（§28.2、`SPEC-150` `REL-WHK-009`）。State・API・Capabilityは追加・変更しない。
+- **追記（PR #165 のレビュー、利用者の決定、2026-12-23）:** G-d6を変えた。22時間の期限、またはBusiness DBのrestoreで `BLOCKED` になったJobに、同じAttemptに一致した署名検証済みのWebhook receiptがある場合、Administratorが `SPEC-110` `API-ADM-REC-006` を明示的に実行したときだけ、Attemptを `ACCEPTED`、Notificationを `SENT`、Jobを `CLOSED` へ進めてよいとした（§25.1、§25.2、§28.3 の「`BLOCKED` のJobの照合」、§36.2）。それまでは、受理の証拠が見つかってもNotificationを `SENT` へ収束させる操作がなかった。自動で適用しないこと、retryable pathへ戻さないこと、Caseを `API-ADM-REC-007` でresolveすることは変えない。State・Case reason・API・Capabilityは追加しない（`SPEC-110` `API-ADM-REC-006`、`SPEC-130` §41・§43.8、`SPEC-150` `REL-EML-010`・§53、`SPEC-170` §43）。
 - **残作業:** §56 の `OPEN-MAIL-1〜10` をspike・運営の作業で確定し、本書と関係する仕様書に反映する。実装（`packages/providers/resend` の置き換え、`packages/config` の設定名、Email Worker、Webhook受信）はL3-1aとL3-1b・L3-2で行う。
