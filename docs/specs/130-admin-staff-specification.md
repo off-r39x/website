@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-130
 title: Admin and Staff Specification
-version: 2.4.0
+version: 2.5.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -1962,6 +1962,8 @@ Default `limit` はAPI default 30を使用する。
 
 本章はUIに必要なfilter semanticsをCanonicalに定義し、API query allowlist / canonical sortは `SPEC-110 §48.3` のZod schemaをexactに参照する。本章のUI filterはそのallowlist parameterだけを送出し、任意column / raw SQL / arbitrary sort / client-side全件filterを提供しない。`SPEC-110 §48.3` がCanonical sort tupleのOwnerであり、本書はsort tupleを再定義しない。
 
+日時のrange（from / to）を日付で入力させる場合、Webはfromの日の始まり（00:00:00.000000）とtoの日の終わり（23:59:59.999999）を `Asia/Tokyo` で求め、UTC instantへ変換して `SPEC-110 §48.3` の `*_from` / `*_to` に送る。serverは受け取ったinstantを両端に含めて比較し、業務日へ広げない。Date-onlyのfilter（§51.3 usage date）はそのまま日付で送り、serverが `Asia/Tokyo` の業務日として解釈する（`SPEC-110` `UCR-110-025`）。
+
 ### 51.1 Order
 
 | Filter | Type | UI default |
@@ -2677,6 +2679,13 @@ Trace: `FR-STF-016`, `FR-XFN-004,017,033`, `AR-ROLE-015`, `TQR-SEC-*`, `EML-SEC-
 - **Canonical evidence:** `SPEC-030` `BR-SAL-011`（販売設定の価格、Order Item Snapshotの単価と小計、Orderの合計は、通貨によらず通貨の最小単位で0以上99,999,999以下）、`SPEC-110` `API-ADM-ENT-SALES-003`・`API-ADM-GDS-004`・`API-ADM-KRK-SALES-003` のUnit amount（上限を超える値は `400 VALIDATION_FAILED`）。
 - **本書側反映:** §29.1、§31.2、§32.2、§71 項目44。画面のfield・Page・Capabilityは変更しない。
 - **残作業:** なし。管理画面の実装は、各管理APIのmountと同じ後続の作業で行う。
+
+## 78.4 UCR-110-025 — Admin listの日時rangeの解釈（SPEC-110起票）
+
+- **Status:** `INCORPORATED`（本書 v2.5.0、`SPEC-110 v2.25.0`。プロジェクト所有者の決定、2026-12-23）
+- **Canonical evidence:** `SPEC-110` §48.3 の共通の段落（`z.string().datetime()` の日時rangeはUTC instantとして両端を含めて比較し、serverで業務日へ広げない。Date-onlyの `usage_date` はserverが `Asia/Tokyo` の業務日として解釈する）。
+- **本書側反映:** §51 の冒頭。filter・Page・Capabilityは変更しない。
+- **残作業:** なし。管理画面の日付の入力は、各Admin listの画面の実装で行う。
 
 ---
 
