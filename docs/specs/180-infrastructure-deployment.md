@@ -1683,7 +1683,7 @@ Procedure:
 5. Secretはcloneせず新規発行 / 再配置
 6. schema / Audit / invariants verify
 7. Stripe current authorityを**read-only**再照合（ZeptoMailは照会しない。`SPEC-120` §28.3）
-8. unknown Payment / Refundを`SPEC-150` reconciliationへ送る。Emailは、Email WorkerとMissing Notification Request recoveryを止めたまま、復元したDBの業務事象の欠けた通知を `BLOCKED` として補完し、`CLOSED` 以外のJobを `BLOCKED` + `EML_PROVIDER_RESULT_UNRESOLVED` Consistency Reviewにする（`SPEC-120` §25.2）。完了するまでEmail Workerを起動しない
+8. unknown Payment / Refundを`SPEC-150` reconciliationへ送る。Emailは、Email WorkerとMissing Notification Request recoveryを止めたまま、復元したDBの業務事象の欠けた通知を `BLOCKED` として補完し、`CLOSED` 以外のJobを `BLOCKED` + `EML_PROVIDER_RESULT_UNRESOLVED` Consistency Reviewにし、result `PREPARED` のAttemptを `UNKNOWN` にする（`SPEC-120` §25.2）。完了するまでEmail Workerを起動しない
 9. DNS / API / Web cutover
 10. post-restore reconciliation完了までhigh-risk mutationを必要に応じfail closed
 11. old productionをread-only/frozen保持してincident close後に処理
@@ -2124,6 +2124,7 @@ SPEC-180は次をすべて満たしたとき受入可能とする。
 - **内容:** Email ProviderをResendからZoho ZeptoMailに変えた（プロジェクト所有者の決定、2026-11-17）。設定を `ZEPTOMAIL_SEND_MAIL_TOKEN`、`ZEPTOMAIL_API_BASE_URL`、`ZEPTOMAIL_WEBHOOK_AUTH_KEY`、`ZEPTOMAIL_WEBHOOK_AUTH_KEY_PREVIOUS`、`EXPECTED_ZEPTOMAIL_MAILAGENT_KEY` にし、Webhookのpathを `/api/v1/webhooks/zeptomail` にした（利用者の決定、2026-12-09）。Send Mail tokenはEmail Workerだけに置き、Reconciliation WorkerとAPIには渡さない（Unknown Resultでは再送しないため。`SPEC-120` `EML-IDM-002`）。EnvironmentとBusiness Notification・Neon Auth SMTPの用途ごとにAgentを分ける。Authentication Keyの入れ替えは受信側でcurrent / previousを最大24時間併用する（M-6 ②）。版はMINORとした（`SPEC-000` §7.2。利用者の決定、2026-12-09）。
 - **本書側反映:** §2、§3、§3.1、§5〜§9（§8.1の表を含む）、§13、§18.1、§26（Secret配置表）、§29、§31、§35、§39、§40、§49.2、§56.1、§58、§64.2、§66.2、§67、§75、§77、§79、§80 項目1・18・35・62、§82。
 - **追記（dev への取り込み、2026-12-22）:** `UCR-180-009` が範囲外として残したEmail Webhookの秘密の重なりの変数は、本UCRの `ZEPTOMAIL_WEBHOOK_AUTH_KEY_PREVIOUS`（§29、§31）で定めた。§80 の本UCRの項目は、`UCR-180-009` が61を使ったため62とした。
+- **追記（PR #165 のレビュー、2026-12-23）:** §67 の手順8に、復元したDBのresult `PREPARED` のAttemptを `UNKNOWN` にすることを書いた（`SPEC-120` §25.2）。
 - **追記（PR #165 のレビュー、2026-12-22）:** §29 と §80 項目62で、ZeptoMailの併用の24時間を手順4（Agentの鍵の変更）から数え、手順2〜4を続けて行うとした（`SPEC-140` §46.1）。
 - **追記（PR #165 のレビュー、利用者の決定、2026-12-22）:** §67 の手順7・8と §80 項目35を、ZeptoMailを照会せず、Email Workerを止めたまま `CLOSED` 以外のJobを `BLOCKED` + Reviewにする手順に改めた（`SPEC-120` §25.2）。
 - **追記（PR #166 のレビューによるspikeの記録の訂正、利用者の決定、2026-12-22）:** §29 の「24時間の併用で足りる」の根拠を、再配信が3回で終わることから、`ts` の許容（過去24時間）を超えた再配信はどちらの鍵でも受け付けないことに改めた。

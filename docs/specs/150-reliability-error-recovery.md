@@ -672,9 +672,9 @@ Email workerのlogical poll cadenceを**15秒**とする。scheduler製品は`SP
 
 **REL-EML-009:** Unknown Resultの照合は、最初4時間は30秒 exponential cap30分、最大8 probe、その後は1時間fixed ±10% jitterで最大18 probe、初回provider callから22時間までとする。各probeは、受信済みの署名検証済みWebhook receiptの適用を確かめる（そのAttemptに一致する `UNMATCHED` のreceiptを含む。provider callの途中に届いたreceiptはここで適用される。`SPEC-120` §28.2・§28.3）。ZeptoMailのProvider Result Lookup（Email Logs API）は使わない（`SPEC-120` §28.3、G-d10。利用者の決定、2026-12-21）。receiptがないことを未送信の証拠にしない。
 
-**REL-EML-010:** 22時間で未解決なら自動probeを停止し`BLOCKED` + `EML_PROVIDER_RESULT_UNRESOLVED` Caseとする。新Attempt / 新Provider Correlation Keyを作らず、再送しない（`SPEC-120` §25.1）。`BLOCKED` の後に照合されたverified webhook eventは、Attempt / Notification / Jobへ自動で適用せず、receiptを残してCaseの根拠にする（`SPEC-120` §28.3、G-d6）。Administratorが §53 の `API-ADM-REC-006` を明示的に実行した場合だけ、同じAttemptに一致したそのreceiptでProvider Acceptanceを確立し、`SENT` / `CLOSED` へ進めてよい（G-d6の変更。利用者の決定、2026-12-23）。
+**REL-EML-010:** 22時間で未解決なら自動probeを停止し`BLOCKED` + `EML_PROVIDER_RESULT_UNRESOLVED` Caseとする。新Attempt / 新Provider Correlation Keyを作らず、再送しない（`SPEC-120` §25.1）。`BLOCKED` の後、または22時間を過ぎて `BLOCKED` にする前に照合されたverified webhook eventは、Attempt / Notification / Jobへ自動で適用せず、receiptを残してCaseの根拠にする（`SPEC-120` §28.3、G-d6）。Administratorが §53 の `API-ADM-REC-006` を明示的に実行した場合だけ、同じAttemptに一致したそのreceiptでProvider Acceptanceを確立し、`SENT` / `CLOSED` へ進めてよい（G-d6の変更。利用者の決定、2026-12-23）。
 
-Business DBの復元（`SPEC-180` §67）の後は、Email Workerと §54 のMissing Notification Request recoveryを止めたまま、復元したDBのsource Business stateの欠けた通知を `BLOCKED` として1回補完し（`SPEC-120` §25.2 の3）、`CLOSED` 以外のすべてのJobを `BLOCKED` + `EML_PROVIDER_RESULT_UNRESOLVED` Caseにし、自動で送信・retryしない（`SPEC-120` §25.2）。復元点より後の送信の記録は復元したDBに残らないため、restore後のreconciliationでEmailを再送してよいと判定しない。
+Business DBの復元（`SPEC-180` §67）の後は、Email Workerと §54 のMissing Notification Request recoveryを止めたまま、復元したDBのsource Business stateの欠けた通知を `BLOCKED` として1回補完し（`SPEC-120` §25.2 の3）、`CLOSED` 以外のすべてのJobを `BLOCKED` + `EML_PROVIDER_RESULT_UNRESOLVED` Caseにし（result `PREPARED` のAttemptは `UNKNOWN` にする）、自動で送信・retryしない（`SPEC-120` §25.2）。復元点より後の送信の記録は復元したDBに残らないため、restore後のreconciliationでEmailを再送してよいと判定しない。
 
 **REL-EML-011:** `SENT`をblind resendしない。Provider delivery failure / bounceは`SENT`を`FAILED_RETRYABLE`へ戻さない。
 
@@ -1423,6 +1423,7 @@ SPEC-160は少なくとも次のReliability semanticを観測可能にする。
 - **追記（PR #165 のレビュー、利用者の決定、2026-12-22）:** §39 に、Business DBの復元後はEmail Workerを止めたまま `CLOSED` 以外のJobを `BLOCKED` + Caseにすることを書いた（`SPEC-120` §25.2）。
 - **追記（PR #165 のレビュー、2026-12-22）:** `REL-EML-010` に、`BLOCKED` の後に照合されたeventを自動で適用しないことを書いた（`SPEC-120` §28.3、G-d6）。
 - **追記（PR #165 のレビュー、利用者の決定、2026-12-22）:** `SPEC-120` がWebhookのreceiptをeventごとにし、`provider_correlation_key` を保存するようにしたため、`REL-WHK-008` の収束先と、`REL-WHK-009` の再照合に使う値を書いた（`SPEC-120` §28.1、§28.2、§41）。
+- **追記（PR #165 のレビュー、2026-12-23）:** §39 に、復元したDBのresult `PREPARED` のAttemptを `UNKNOWN` にすることを、`REL-EML-010` に、22時間を過ぎて `BLOCKED` にする前に照合されたeventも適用しないことを書いた（`SPEC-120` §25.2・§28.3）。
 - **追記（PR #165 のレビュー、利用者の決定、2026-12-23）:** G-d6を変え、§53 のTriggerと `REL-EML-010` に、result `UNKNOWN` のAttemptが残る `BLOCKED` のJobを、Administratorが `API-ADM-REC-006` を明示的に実行したときだけ照合して `SENT` / `CLOSED` へ進めることを加えた（`SPEC-110` `API-ADM-REC-006`、`SPEC-120` §28.3）。Caseは本operationで変えず、`API-ADM-REC-007` のpost-verificationでresolveする。
 - **追記（PR #165 のレビュー）:** §53 のTriggerを、`API-ADM-REC-006` のprecondition（Job `UNKNOWN_RESULT`）と `REL-EML-010` に合わせ、22時間以内の操作と、22時間後の `BLOCKED` + Caseに分けて書いた（G-d6）。
 - **残作業:** ZeptoMailのrate limit応答の形は `SPEC-120` §56 の `OPEN-MAIL-3` で確定する。実装はL3-1a・L3-1b・L3-2で行う。
