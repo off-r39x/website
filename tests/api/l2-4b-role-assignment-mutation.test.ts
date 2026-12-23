@@ -260,8 +260,8 @@ describe("TC-API-ADM-ROL-002-002 the grant answers what the store reports: 201, 
     expect(body).not.toHaveProperty("data");
   });
 
-  it("TC-API-ADM-ROL-002-002 (j) an invalid body is 400 VALIDATION_FAILED before the store: an extra field, a Role that is not STAFF or ADMINISTRATOR, a missing key, a non-UUID target, a body that is not JSON and an empty body; no store function is called", async () => {
-    const bad: [string, string][] = [
+  it("TC-API-ADM-ROL-002-002 (j) an invalid body is 400 before the store: VALIDATION_FAILED for an extra field, a Role that is not STAFF or ADMINISTRATOR, a missing key, a non-UUID target and an array, MALFORMED_REQUEST for a body that is not JSON and an empty body (SPEC-110 §21); no store function is called", async () => {
+    const bad: [string, string, string?][] = [
       ["extra", JSON.stringify({ ...GRANT_BODY, capabilities: ["role_assignment.manage"] })],
       ["role", JSON.stringify({ ...GRANT_BODY, role: "OWNER" })],
       ["lower role", JSON.stringify({ ...GRANT_BODY, role: "staff" })],
@@ -275,17 +275,17 @@ describe("TC-API-ADM-ROL-002-002 the grant answers what the store reports: 201, 
           role: "STAFF",
         }),
       ],
-      ["not json", "{target_profile_ref"],
-      ["empty", ""],
+      ["not json", "{target_profile_ref", "MALFORMED_REQUEST"],
+      ["empty", "", "MALFORMED_REQUEST"],
       ["array", JSON.stringify([GRANT_BODY])],
     ];
-    for (const [name, text] of bad) {
+    for (const [name, text, code = "VALIDATION_FAILED"] of bad) {
       // One rig per request: the Stage 2 burst of the class is not what this case is about.
       const r = rigOf();
       const res = await r.grantRaw(text);
       expect(res.status, name).toBe(400);
       const body = await bodyOf(res);
-      expect(body.error, name).toMatchObject({ code: "VALIDATION_FAILED", details: null });
+      expect(body.error, name).toMatchObject({ code, details: null });
       expect(body, name).not.toHaveProperty("data");
       expect(r.roles.sequence, name).toEqual([]);
     }

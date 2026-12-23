@@ -47801,7 +47801,7 @@
       "expected_http": [201, 200, 409, 404, 403, 503, 500, 400],
       "expected_domain_postconditions": [
         "(a) created is 201 with the eight-key summary and no-store; the store gets the claim, the Actor, the lower-cased target, the role and the audit context once; (b) existing, replay and a replay of a REVOKED row are 200; (c) reused is 409 IDEMPOTENCY_KEY_REUSED; (d) not_found is 404; (e) self and actor_revoked are 403 AUTHORIZATION_DENIED with details null and one recordDenial (AUTHORIZATION_DENIED, no target, summary role and target Profile)",
-        "(f) unavailable and commit_unknown are 503 DATABASE_TEMPORARY_FAILURE; (g) a summary that does not fit the schema is 500; (h) a store that throws is 500 and SQLSTATE 57014 is 503; (i) no store dependency is 503; (j) an invalid body is 400 before the store"
+        "(f) unavailable and commit_unknown are 503 DATABASE_TEMPORARY_FAILURE; (g) a summary that does not fit the schema is 500; (h) a store that throws is 500 and SQLSTATE 57014 is 503; (i) no store dependency is 503; (j) an invalid body is 400 before the store: VALIDATION_FAILED for an extra field, a Role outside STAFF / ADMINISTRATOR, a missing key, a non-UUID target and an array, MALFORMED_REQUEST for a body that is not JSON and an empty body (SPEC-110 §21)"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],

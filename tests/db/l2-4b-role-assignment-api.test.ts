@@ -199,10 +199,11 @@ describe("TC-API-ADM-ROL-002-004 the same key replays the recorded outcome (API-
     const { a, t } = await scene();
     const first = await appFor(a).grant({ target_profile_ref: t.ref, role: "STAFF" });
     expect(first.status).toBe(201);
+    const firstBody = await bodyOf(first);
     const before = await roleWorldCounts(admin);
     const second = await appFor(a).grant({ target_profile_ref: t.ref, role: "STAFF" });
     expect(second.status).toBe(200);
-    expect((await bodyOf(second)).data).toEqual((await bodyOf(first)).data);
+    expect((await bodyOf(second)).data).toEqual(firstBody.data);
     expect(await roleWorldCounts(admin)).toEqual(before);
   });
 
@@ -246,10 +247,11 @@ describe("TC-API-ADM-ROL-002-005 a grant to someone who already holds the Role i
   it("TC-API-ADM-ROL-002-005 (a) another key on an ACTIVE assignment is 200 with that assignment; no row is added, and one NOOP Audit Event (before = after, no changed field) records it", async () => {
     const { a, t } = await scene();
     const first = await appFor(a).grant({ target_profile_ref: t.ref, role: "STAFF" });
-    const ref = (await bodyOf(first)).data?.role_assignment_ref as string;
+    const firstBody = await bodyOf(first);
+    const ref = firstBody.data?.role_assignment_ref as string;
     const res = await appFor(a).grant({ target_profile_ref: t.ref, role: "STAFF" }, OTHER_KEY);
     expect(res.status).toBe(200);
-    expect((await bodyOf(res)).data).toEqual((await bodyOf(first)).data);
+    expect((await bodyOf(res)).data).toEqual(firstBody.data);
     expect(await rowsOf(t)).toHaveLength(1);
     const audits = await roleAuditRows(admin, ADMIN_OPS);
     expect(audits.map((row) => row.audit_result)).toEqual(["COMMITTED", "NOOP"]);
@@ -423,10 +425,11 @@ describe("TC-API-ADM-ROL-003-003 an Administrator deactivates another member's a
     const { a, t } = await scene();
     const staff = await giveRole(admin, t, "STAFF");
     const first = await appFor(a).deactivate(staff.ref);
+    const firstBody = await bodyOf(first);
     const before = await roleWorldCounts(admin);
     const second = await appFor(a).deactivate(staff.ref);
     expect(second.status).toBe(200);
-    expect((await bodyOf(second)).data).toEqual((await bodyOf(first)).data);
+    expect((await bodyOf(second)).data).toEqual(firstBody.data);
     expect(await roleWorldCounts(admin)).toEqual(before);
   });
 });

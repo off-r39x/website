@@ -159,25 +159,26 @@ describe("TC-DB-008-002 an Audit Event that cannot be written fails the whole Ro
     await giveRole(admin, actor, "ADMINISTRATOR");
     const otherRole = await giveRole(admin, other, "STAFF");
     const before = await roleWorldCounts(admin);
-    const app = roleDbApp({
-      store: dbPackage.createRoleAssignmentRepository(runtime.pool),
-      actor,
-    });
+    // One app per request: the Stage 2 burst of the class role_assignment (3 per 10 s) is not what this case is about.
+    const appFor = () =>
+      roleDbApp({ store: dbPackage.createRoleAssignmentRepository(runtime.pool), actor });
     await withoutAuditInsert(async () => {
-      const grant = await app.grant({ target_profile_ref: target.ref, role: "STAFF" });
+      const grant = await appFor().grant({ target_profile_ref: target.ref, role: "STAFF" });
       expect(grant.status).toBe(500);
       const grantBody = (await grant.json()) as { data?: unknown; error: Record<string, unknown> };
       expect(grantBody.error).toMatchObject({ code: "INTERNAL_ERROR", details: null });
       expect(grantBody).not.toHaveProperty("data");
-      const deactivate = await app.deactivate(otherRole.ref);
+      const deactivate = await appFor().deactivate(otherRole.ref);
       expect(deactivate.status).toBe(500);
       expect(((await deactivate.json()) as { error: { code: string } }).error.code).toBe(
         "INTERNAL_ERROR",
       );
     });
     expect(await roleWorldCounts(admin)).toEqual(before);
-    expect((await app.grant({ target_profile_ref: target.ref, role: "STAFF" })).status).toBe(201);
-    expect((await app.deactivate(otherRole.ref)).status).toBe(200);
+    expect((await appFor().grant({ target_profile_ref: target.ref, role: "STAFF" })).status).toBe(
+      201,
+    );
+    expect((await appFor().deactivate(otherRole.ref)).status).toBe(200);
   });
 });
 
