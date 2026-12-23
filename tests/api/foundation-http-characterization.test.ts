@@ -1249,7 +1249,7 @@ describe("TC-DEV-API-002-002 route table and public surface of app.ts (DEV-API-0
   const ROL_ENTRIES = [
     ...[1, 2, 3].map(() => ["GET", ROL_PATH]),
     ...[1, 2, 3, 4].map(() => ["POST", ROL_PATH]),
-    ...[1, 2, 3, 4].map(() => ["POST", DEACTIVATE_PATH]),
+    ...[1, 2, 3, 4, 5].map(() => ["POST", DEACTIVATE_PATH]),
   ];
   const isAdminPath = (path: string | undefined) => (path ?? "").startsWith("/api/v1/admin");
   const MIDDLEWARE_AND_RPC = [
@@ -1305,8 +1305,8 @@ describe("TC-DEV-API-002-002 route table and public surface of app.ts (DEV-API-0
     ["GET", "/api/v1/self/orders"],
     ["GET", "/api/v1/self/orders"],
     // PR-L2-4a / PR-L2-4b: the admin Role Assignment builder, in this order: API-ADM-ROL-001 (guard, query validator,
-    // handler), API-ADM-ROL-002 (guard, body validator, admission, handler) and API-ADM-ROL-003 (guard, reference check,
-    // admission, handler). Always mounted: the app without its Role Assignment store answers 503.
+    // handler), API-ADM-ROL-002 (guard, body validator, admission, handler) and API-ADM-ROL-003 (guard, body validator,
+    // reference check, admission, handler; the body since UCR-110-026). Always mounted: the app without its Role Assignment store answers 503.
     ...ROL_ENTRIES,
   ];
   const SELF_AND_BEFORE = MIDDLEWARE_AND_RPC.filter(([, path]) => !isAdminPath(path));
