@@ -372,6 +372,23 @@ async function back(client: PoolClient): Promise<void> {
   await client.query(`ROLLBACK TO SAVEPOINT ${SAVEPOINT}`);
 }
 
+/**
+ * A replay is still the Actor's request: step (3), the Actor's re-evaluation (under the Administrator-set lock for an Administrator
+ * Role), comes before the recorded outcome, as the permission denial comes before every state-based answer (SPEC-110 §48 ROL-002 /
+ * ROL-003, §18.1 API-IDM-007: the Operation's rules are not overridden by the record). Steps (1) and (2) passed when the record was
+ * written. When the Actor is still an Administrator the replay shows the assignment the first execution named, as it is now; nothing
+ * else is decided again and no Audit Event is written. When not, the transaction goes back to its SAVEPOINT and the answer is 403.
+ */
+async function actorStillAdministrator(
+  client: PoolClient,
+  input: { actorProfileRef: string; role: RoleAssignmentRoleValue },
+): Promise<boolean> {
+  if (input.role === "ADMINISTRATOR") await lockAdministratorSet(client);
+  if ((await lockActor(client, input.actorProfileRef)) !== undefined) return true;
+  await back(client);
+  return false;
+}
+
 /** One pass of the grant, from the SAVEPOINT to the answer (the caller goes back and tries again once on a lost race). */
 async function grantOnce(client: PoolClient, input: RoleGrantInput): Promise<RoleGrantResult> {
   await client.query(`SAVEPOINT ${SAVEPOINT}`);
@@ -380,9 +397,10 @@ async function grantOnce(client: PoolClient, input: RoleGrantInput): Promise<Rol
     await back(client);
     return { status: "reused" };
   }
-  // A replay shows the assignment the first execution named, as it is now; nothing is decided again and no Audit Event is written.
-  if (claim.status === "replay")
+  if (claim.status === "replay") {
+    if (!(await actorStillAdministrator(client, input))) return { status: "actor_revoked" };
     return { status: "replay", assignment: await replayed(client, claim.result) };
+  }
   const handle: TransportIdempotencyHandle = claim.handle;
 
   // (1) The target: a Business Profile the directory knows (the Email's verification is not looked at).
@@ -472,8 +490,10 @@ async function deactivateOnce(
     await back(client);
     return { status: "reused" };
   }
-  if (claim.status === "replay")
+  if (claim.status === "replay") {
+    if (!(await actorStillAdministrator(client, input))) return { status: "actor_revoked" };
     return { status: "replay", assignment: await replayed(client, claim.result) };
+  }
   const handle: TransportIdempotencyHandle = claim.handle;
 
   // (2) Nobody deactivates their own assignment: whatever its Role and state (a REVOKED one is no exception).
