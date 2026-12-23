@@ -631,6 +631,71 @@ describe("TC-AR-ROLE-005-001 the Actor's Role is checked before the target's sta
   });
 });
 
+describe("TC-AR-ROLE-005-002 a replay of the same key is the Actor's request too: when the Actor's Administrator row was revoked after the first execution, the replay is 403, not the recorded outcome (SPEC-110 §48 ROL-002 / ROL-003 step 3, §18.1 API-IDM-007, SPEC-060 AR-ROLE-005)", () => {
+  /** The first execution with KEY succeeds; then A's Administrator row is revoked outside the API while the stub Principal still says Administrator; the same key and body again must be refused. */
+  async function expectReplayRefused(
+    a: SeededProfile,
+    aRoleId: string,
+    operationId: "API-ADM-ROL-002" | "API-ADM-ROL-003",
+    request: (app: RoleDbApp) => Promise<Response>,
+    firstStatus: number,
+    summary: Record<string, unknown>,
+  ) {
+    expect((await request(appFor(a))).status).toBe(firstStatus);
+    await revokeDirectly(admin, aRoleId);
+    const assignments = await storedRoleAssignments(admin);
+    const records = await roleRecords(admin, operationId);
+    expect(records).toHaveLength(1);
+    const audits = await roleAuditRows(admin, ADMIN_OPS);
+    const res = await request(appFor(a));
+    expect(res.status).toBe(403);
+    const body = await bodyOf(res);
+    expect(body.error).toMatchObject({ code: "AUTHORIZATION_DENIED", details: null });
+    expect(body).not.toHaveProperty("data");
+    // Nothing the first execution wrote is changed, and no record is added.
+    expect(await storedRoleAssignments(admin)).toEqual(assignments);
+    expect(await roleRecords(admin, operationId)).toEqual(records);
+    const after = await roleAuditRows(admin, ADMIN_OPS);
+    expect(after).toHaveLength(audits.length + 1);
+    expect(after.at(-1)).toMatchObject({
+      audit_event_type: "PRIVILEGED_OPERATION_DENIED",
+      reason_code: "AUTHORIZATION_DENIED",
+      actor_ref: a.ref,
+    });
+    expect(after.at(-1)?.safe_change_summary).toEqual(summary);
+  }
+
+  for (const role of ["STAFF", "ADMINISTRATOR"] as const) {
+    it(`TC-AR-ROLE-005-002 (grant ${role}) A grants ${role} to T with key K (201); A's Administrator row is revoked; the same K and body is 403 AUTHORIZATION_DENIED with one denial Audit Event; T's assignment and the record stay as the first execution left them`, async () => {
+      const { a, t, aRole } = await scene();
+      await expectReplayRefused(
+        a,
+        aRole.id,
+        "API-ADM-ROL-002",
+        (app) => app.grant({ target_profile_ref: t.ref, role }),
+        201,
+        { role, target_profile_ref: t.ref },
+      );
+      expect((await rowsOf(t, role)).map((row) => row.state)).toEqual(["ACTIVE"]);
+    });
+
+    it(`TC-AR-ROLE-005-002 (deactivate ${role}) A deactivates X's ${role} with key K (200); A's Administrator row is revoked; the same K is 403 AUTHORIZATION_DENIED with one denial Audit Event; X's row stays REVOKED by A and the record is unchanged`, async () => {
+      const { a, aRole } = await scene();
+      const x = await seedMember(admin);
+      const target = await giveRole(admin, x, role);
+      await expectReplayRefused(
+        a,
+        aRole.id,
+        "API-ADM-ROL-003",
+        (app) => app.deactivate(target.ref),
+        200,
+        { role, target_profile_ref: x.ref },
+      );
+      expect((await rowsOf(x, role)).map((row) => row.state)).toEqual(["REVOKED"]);
+    });
+  }
+});
+
 describe("TC-INV-010-08-002 the guard reads the Actor's Role from the database on every request: after the Administrator Role is revoked the next request is 403 before the repository, whatever the earlier answer was (INV-010-08, SPEC-010 §8, AR-ROLE-005, AR-ROLE-010, SEC-AZ-010)", () => {
   it("TC-INV-010-08-002 with the real Principal source, A grants with key K (201); B revokes A's Administrator row (200); then A's list, a new grant and the retry of K are 403 AUTHORIZATION_DENIED from the guard (Capability denied, no data), and the Role Assignments are as B left them", async () => {
     const a = await seedMember(admin);
