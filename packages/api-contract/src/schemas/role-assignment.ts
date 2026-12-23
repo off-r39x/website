@@ -42,3 +42,16 @@ export type RoleAssignmentSummary = z.infer<typeof roleAssignmentSummarySchema>;
 /** SPEC-110 §12 list envelope of API-ADM-ROL-001. */
 export const roleAssignmentListResponseSchema = listDataSchema(roleAssignmentSummarySchema);
 export type RoleAssignmentList = z.infer<typeof roleAssignmentListResponseSchema>;
+
+/**
+ * SPEC-110 §48 API-ADM-ROL-002 body: exactly `{ target_profile_ref, role }` (strict). `target_profile_ref` is a Public Reference
+ * of any case (`publicRefInput`, lower-cased). No Client permission union, capability checkbox, state or granter is accepted.
+ */
+export const roleAssignmentGrantRequestSchema = z.strictObject({
+  target_profile_ref: publicRefParamSchema,
+  role: z.enum(["STAFF", "ADMINISTRATOR"]),
+});
+export type RoleAssignmentGrantRequest = z.infer<typeof roleAssignmentGrantRequestSchema>;
+
+/** SPEC-110 §48 API-ADM-ROL-003 path parameter `role_assignment_ref` (`publicRefInput`, lower-cased). */
+export const roleAssignmentRefParamSchema = publicRefParamSchema;

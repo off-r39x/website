@@ -70,10 +70,13 @@ export {
   publicSponsorLogoListSchema,
 } from "./schemas/public.ts";
 export {
+  type RoleAssignmentGrantRequest,
   type RoleAssignmentList,
   type RoleAssignmentSummary,
+  roleAssignmentGrantRequestSchema,
   roleAssignmentListQuerySchema,
   roleAssignmentListResponseSchema,
+  roleAssignmentRefParamSchema,
 } from "./schemas/role-assignment.ts";
 export { createSelfOrderCancelRpc } from "./self-order-cancel-rpc.ts";
 export { createSelfOrderStatusRpc, createSelfOrdersRpc } from "./self-orders-rpc.ts";

@@ -35,7 +35,7 @@ import type {
   OwnerOrderReadStore,
   PublicContentStore,
   PurchaseEligibilityStore,
-  RoleAssignmentListStore,
+  RoleAssignmentStore,
 } from "./services/index.ts";
 
 export { type ApiEnvironment, ApiFailure } from "./failure.ts";
@@ -71,8 +71,8 @@ export interface AppDependencies {
   purchaseEligibility?: PurchaseEligibilityStore;
   /** API-ORD-003. Absent => the route fails closed (503). */
   ownerOrders?: OwnerOrderReadStore;
-  /** API-ADM-ROL-001. Absent => the route fails closed (503). */
-  roleAssignments?: RoleAssignmentListStore;
+  /** API-ADM-ROL-001 / 002 / 003. Absent => the routes fail closed (503). */
+  roleAssignments?: RoleAssignmentStore;
   /**
    * SEC-PAY-017 / INF-PRV-004 (SPEC-180 §30.1): the parsed `STRIPE_RECEIPT_ALLOWED_HOSTS`. Absent => the empty set, so
    * API-ORD-003 shows no Receipt (plan C-1a-R, R-5).

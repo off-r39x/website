@@ -33,6 +33,7 @@ export const EVENT_NAMES = [
   "auth.email_verified_resolution.completed",
   "auth.business_profile_resolution.completed",
   "authorization.role_resolution.completed",
+  "authorization.last_admin_protection.triggered",
   "db.transaction.retry_scheduled",
   "payment.order.purchase_started",
   "payment.checkout.provider_call",
