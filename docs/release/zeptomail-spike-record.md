@@ -190,13 +190,15 @@ OPEN-MAIL-8（Agent の構成）と OPEN-MAIL-10（送信ドメインを Product
 
 - `request_id` での検索は、1 行だけが一致した。
 - 送信からログに載るまで 64.9、73.9、74.0 秒（3 通）。**送信の直後にログにないことは、受理されなかったことを意味しない。**
-- `email_info.status` は全行 `processed` で、配送の結果を表さない。結果は `email_delivery_details` で見分ける。
+- `email_info.status` は全行 `processed` で、配送の結果を表さない。観測した 25 行では、`email_delivery_details` が次の形だった。
 
-| 結果 | `email_delivery_details` | 行数 |
+| 行の結果 | `email_delivery_details` | 行数 |
 |---|---|---|
-| 配信済み | 空の object | 19 |
+| 配信済み（`is_delivered=true` の絞り込みで返った行） | 空の object | 19 |
 | hard bounce | `hardbounce[]` | 5 |
 | 抑制 | `mailfailure[]` | 1 |
+
+- 配信済みの行には、配送済みを積極的に示す項目がなかった。配送を待っている行や、結果が出る前の行を、それと分かる形では観測していない。**空の object だけで配送済みと確定できるかは未確認である。**
 
 - `limit` の上限は 50（51 以上は 422 `GE_115`）。`offset`、日付、`is_delivered` の絞り込みは効く。`agent_key` は使えない（400 `TM_3301`）。`mailagent_key` での絞り込みは未確認。
 - 含意: 応答を受け取れなかった送信（`request_id` が分からない送信）は、ログ API だけでは確定できない。
@@ -257,6 +259,7 @@ OPEN-MAIL-8（Agent の構成）と OPEN-MAIL-10（送信ドメインを Product
 | **Outlook.com への到達** | Microsoft が送信 IP をブロックしている | Production の前。Zoho のサポートへの問い合わせが要る（未送信） |
 | staging の Neon Auth の SMTP | staging の Neon が未作成 | staging の作成後 |
 | Webhook の再配信の上限と、404・503 以外の応答での挙動 | 観測は 503 を返し続けた 1 件（約 30.7 時間）と 404 だけ。資料に記載がない | 受信処理と鍵の入れ替えを設計するとき。それまでは上限がないものとして扱う。Zoho のサポートに問い合わせる手もある |
+| ログ API で、配送の結果が出る前の行の形（`email_delivery_details` が空の object になるか） | 配送を待っている行を、それと分かる形で観測していない | ログ API を使うことになったとき |
 | 5xx と 429 の応答の形 | 起こす手段がない | 発生したときに記録する。それまでは結果不明として扱う |
 | soft bounce と苦情の実際の配信 | 起こす手段がない | 同上。テスト配信の形だけを確認した |
 | クレジットの消費の 1 通の差 | 決め手がない | 購入量を見積もるとき |
