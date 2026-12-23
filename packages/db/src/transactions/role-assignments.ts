@@ -146,7 +146,9 @@ export type RoleDenialInput = {
   /** `role` and `target_profile_ref` of the safe summary, or null for a Capability denial. */
   summary: { role: RoleAssignmentRoleValue; targetProfileRef: string } | null;
 };
-export type RoleDenialResult = { status: "written" } | { status: "failed" };
+export type RoleDenialResult =
+  | { status: "written" }
+  | { status: "failed"; failure: "temporary" | "unexpected" };
 
 // SPEC-160 §35: role, assignment state and the target profile's Public Reference only.
 const ROLE_AUDIT_CHANGE = defineAuditChange({
@@ -668,7 +670,7 @@ export function createRoleAssignmentRepository(pool: Pool) {
 
     /**
      * SPEC-160 §36.3: the denial Audit Event of a refusal, in its own short transaction (one INSERT) after the business
-     * transaction ended. Any failure is `failed`, never a throw: the caller answers the original refusal and logs the failure.
+     * transaction ended. Any failure is `failed` (classified `temporary` for a temporary database failure, else `unexpected`), never a throw: the caller answers the original refusal and logs the failure.
      */
     async recordDenial(input: RoleDenialInput): Promise<RoleDenialResult> {
       try {
@@ -703,9 +705,14 @@ export function createRoleAssignmentRepository(pool: Pool) {
             }),
           { queryName: DENIAL_QUERY },
         );
-        return done.status === "committed" ? { status: "written" } : { status: "failed" };
-      } catch {
-        return { status: "failed" };
+        return done.status === "committed"
+          ? { status: "written" }
+          : { status: "failed", failure: "unexpected" };
+      } catch (error) {
+        return {
+          status: "failed",
+          failure: isDatabaseTemporaryFailure(error) ? "temporary" : "unexpected",
+        };
       }
     },
   };

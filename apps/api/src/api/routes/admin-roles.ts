@@ -88,11 +88,17 @@ export function createAdminRolesRoutes(dependencies: AdminRolesRouteDependencies
   const { principalHooks } = dependencies;
   const { auth, roleAssignments, listCursorKey, rateLimit } = dependencies.app;
   // SPEC-160 §36.3: a failed denial Audit Event is an ERROR observability failure; the answer does not change.
-  const auditWriteFailed = (c: Context<ApiEnvironment>): void => {
+  const auditWriteFailed = (
+    c: Context<ApiEnvironment>,
+    failure: "temporary" | "unexpected",
+  ): void => {
     c.get("logger")?.log({
       event_name: "observability.audit.write_failed",
       level: "ERROR",
       result: "FAILED",
+      ...(failure === "temporary"
+        ? { failure_class: "TEMPORARY_FAILURE" as const }
+        : { error_code: "UNEXPECTED_INTERNAL_ERROR" }),
       is_retry: false,
       request_id: c.get("requestId"),
       ...operationContext(c),
@@ -120,7 +126,7 @@ export function createAdminRolesRoutes(dependencies: AdminRolesRouteDependencies
           error instanceof AuthFailure &&
           error.kind === "denied"
         ) {
-          const written = await recordRoleDenial(roleAssignments, {
+          const failure = await recordRoleDenial(roleAssignments, {
             operationId,
             requestId: c.get("requestId"),
             operationExecutionId: executionIdOf(c),
@@ -131,7 +137,7 @@ export function createAdminRolesRoutes(dependencies: AdminRolesRouteDependencies
             targetRef: null,
             summary: null,
           });
-          if (!written) auditWriteFailed(c);
+          if (failure !== null) auditWriteFailed(c, failure);
         }
         throw error;
       }
@@ -201,7 +207,7 @@ export function createAdminRolesRoutes(dependencies: AdminRolesRouteDependencies
         // Never a success; the same key's replay settles it.
         throw new ApiFailure("DATABASE_TEMPORARY_FAILURE");
       case "denied":
-        if (!result.denialWritten) auditWriteFailed(c);
+        if (result.denialFailure !== null) auditWriteFailed(c, result.denialFailure);
         if (result.reasonCode === "LAST_ADMINISTRATOR_PROTECTION")
           securityEvent(
             c,

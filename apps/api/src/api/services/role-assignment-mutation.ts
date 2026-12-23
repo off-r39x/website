@@ -85,7 +85,9 @@ export interface RoleAssignmentMutationStore {
     | { kind: "not_found" }
     | { kind: "unavailable" }
   >;
-  recordDenial(input: RoleDenialStoreInput): Promise<{ status: "written" | "failed" }>;
+  recordDenial(
+    input: RoleDenialStoreInput,
+  ): Promise<{ status: "written" } | { status: "failed"; failure: "temporary" | "unexpected" }>;
 }
 
 /** The Role Assignment summary of the answer (unvalidated: the route checks it against the schema, DEV-API-003). */
@@ -94,7 +96,7 @@ export type RoleMutationSummary = { summary: Record<string, unknown> };
 /**
  * What a mutation answers: a `ServiceResult` (a success with the summary, a refusal that is not the Actor's, a temporary failure,
  * an unknown outcome) or a `denied` refusal of the Actor: 403 AUTHORIZATION_DENIED, or 409 STATE_CONFLICT for the last
- * Administrator. `denialWritten` is false when the denial Audit Event could not be written (the answer is unchanged).
+ * Administrator. `denialFailure` is null when the denial Audit Event was written, else the class of the failure (the answer is unchanged).
  */
 export type RoleMutationResult =
   | ServiceResult<RoleMutationSummary>
@@ -102,20 +104,24 @@ export type RoleMutationResult =
       kind: "denied";
       code: "AUTHORIZATION_DENIED" | "STATE_CONFLICT";
       reasonCode: "AUTHORIZATION_DENIED" | "LAST_ADMINISTRATOR_PROTECTION";
-      denialWritten: boolean;
+      denialFailure: DenialFailure;
     };
 
 type Actor = { profileRef: string; requestId: string; operationExecutionId: string };
 
-/** Never throws: any failure of the denial Audit Event (a result `failed` or an exception) is `false`. */
+/** Null when the denial Audit Event was written, else why not (SPEC-160 section 15: a temporary failure is classified). */
+export type DenialFailure = null | "temporary" | "unexpected";
+
+/** Never throws: a failure of the denial Audit Event is its class; an exception is `unexpected`. */
 export async function recordRoleDenial(
   store: Pick<RoleAssignmentMutationStore, "recordDenial">,
   input: RoleDenialStoreInput,
-): Promise<boolean> {
+): Promise<DenialFailure> {
   try {
-    return (await store.recordDenial(input)).status === "written";
+    const result = await store.recordDenial(input);
+    return result.status === "written" ? null : result.failure;
   } catch {
-    return false;
+    return "unexpected";
   }
 }
 
@@ -133,7 +139,7 @@ async function denied(
       input.reasonCode === "LAST_ADMINISTRATOR_PROTECTION"
         ? input.reasonCode
         : "AUTHORIZATION_DENIED",
-    denialWritten: await recordRoleDenial(store, input),
+    denialFailure: await recordRoleDenial(store, input),
   };
 }
 
