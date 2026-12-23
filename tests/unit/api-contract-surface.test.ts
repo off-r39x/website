@@ -232,15 +232,19 @@ describe("TC-DEV-API-002-001 public surface of @off-r39x/api-contract", () => {
   // PR-L1-2e-1b: API-ORD-001 adds orderListQuerySchema and orderListResponseSchema (forty). orderListItemSchema is not exported.
   // PR-L1-2e-3: API-ORD-002 adds createSelfOrderCancelRpc, orderCancelRequestSchema and orderCancelResponseSchema (plan D-2 (4); forty-three).
   // orderListItemSchema is exported from schemas/orders.ts for the cancel response but is not part of the package index.
-  it("exports exactly the forty-three runtime values", async () => {
+  // PR-L1-3c: API-CHK-001 adds createSelfCheckoutRpc, checkoutRequestSchema and checkoutResponseSchema (plan C4-b; forty-six).
+  it("exports exactly the forty-six runtime values", async () => {
     const surface = await import("@off-r39x/api-contract");
     expect(Object.keys(surface).sort()).toEqual([
       "announcementRefParamSchema",
       "cartPurchaseRequestSchema",
       "cartPurchaseResponseSchema",
+      "checkoutRequestSchema",
+      "checkoutResponseSchema",
       "createPublicReadRpc",
       "createPublicRpc",
       "createSelfCartPurchaseRpc",
+      "createSelfCheckoutRpc",
       "createSelfOrderCancelRpc",
       "createSelfOrderStatusRpc",
       "createSelfOrdersRpc",
