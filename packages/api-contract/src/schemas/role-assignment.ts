@@ -53,5 +53,11 @@ export const roleAssignmentGrantRequestSchema = z.strictObject({
 });
 export type RoleAssignmentGrantRequest = z.infer<typeof roleAssignmentGrantRequestSchema>;
 
+/**
+ * SPEC-110 §48 API-ADM-ROL-003 body (UCR-110-026): exactly `{}` (strict). No target state, Role, Capability or revoker is accepted.
+ */
+export const roleAssignmentDeactivateRequestSchema = z.strictObject({});
+export type RoleAssignmentDeactivateRequest = z.infer<typeof roleAssignmentDeactivateRequestSchema>;
+
 /** SPEC-110 §48 API-ADM-ROL-003 path parameter `role_assignment_ref` (`publicRefInput`, lower-cased). */
 export const roleAssignmentRefParamSchema = publicRefParamSchema;

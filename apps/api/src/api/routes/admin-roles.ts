@@ -4,6 +4,7 @@
 import { randomUUID } from "node:crypto";
 import {
   createAdminRolesRpc,
+  roleAssignmentDeactivateRequestSchema,
   roleAssignmentGrantRequestSchema,
   roleAssignmentListQuerySchema,
   roleAssignmentListResponseSchema,
@@ -312,13 +313,16 @@ export function createAdminRolesRoutes(dependencies: AdminRolesRouteDependencies
     },
     deactivate: {
       guard: adminGuard("API-ADM-ROL-003"),
+      // UCR-110-026: the empty strict body is checked after the guard and before the path and the lookup, so a malformed
+      // request never reads the database or spends Stage 3.
+      body: validateJson(roleAssignmentDeactivateRequestSchema),
       param: async (c, next) => {
         roleAssignmentRefOf(c);
         await next();
       },
       admission: async (c, next) => {
-        // API-ADM-ROL-003 (plan D-6b, like API-ORD-002): the lookup (404 and 503 end the request before Stage 3), the
-        // Idempotency-Key, then Stage 3 on the target Profile the lookup found.
+        // API-ADM-ROL-003 (plan D-6b, like API-ORD-002). Order: guard, body, path (400), the lookup (404 and 503 end the
+        // request before Stage 3), the Idempotency-Key, then Stage 3 on the target Profile the lookup found.
         if (!roleAssignments) throw new ApiFailure("TEMPORARY_UNAVAILABLE");
         const found = await roleAssignments.findForDeactivation(roleAssignmentRefOf(c));
         if (found.kind === "unavailable") throw new ApiFailure("DATABASE_TEMPORARY_FAILURE");
@@ -327,7 +331,7 @@ export function createAdminRolesRoutes(dependencies: AdminRolesRouteDependencies
         await requireTransportIdempotency("API-ADM-ROL-003", () => ({
           params: { role_assignment_ref: roleAssignmentRefOf(c) },
           query: {},
-          body: {},
+          body: roleAssignmentDeactivateRequestSchema.parse(c.get("validatedJson")),
         }))(c, async () => {
           await stageThree(() => ({ target_profile_ref: found.targetProfileRef }))(c, next);
         });

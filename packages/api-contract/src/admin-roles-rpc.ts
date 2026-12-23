@@ -3,6 +3,7 @@ import type { z } from "zod";
 import { envelope } from "./envelope.ts";
 import {
   type RoleAssignmentList,
+  type roleAssignmentDeactivateRequestSchema,
   type roleAssignmentGrantRequestSchema,
   type roleAssignmentListQuerySchema,
   roleAssignmentListResponseSchema,
@@ -15,6 +16,10 @@ type RoleAssignmentListQueryInput = {
 };
 // API-ADM-ROL-002: only `in` is declared, as for the other bodies (validateJson stores the parsed body outside Hono's validated data).
 type RoleAssignmentGrantInput = { in: { json: z.input<typeof roleAssignmentGrantRequestSchema> } };
+// API-ADM-ROL-003: the empty strict body, declared the same way.
+type RoleAssignmentDeactivateInput = {
+  in: { json: z.input<typeof roleAssignmentDeactivateRequestSchema> };
+};
 const ROLE_ASSIGNMENTS = "/api/v1/admin/role-assignments";
 const DEACTIVATE = "/api/v1/admin/role-assignments/:role_assignment_ref/deactivate";
 
@@ -43,12 +48,15 @@ export function createAdminRolesRpc<E extends Env>(dependencies: {
       c: Context<E, typeof ROLE_ASSIGNMENTS, RoleAssignmentGrantInput>,
     ) => Promise<{ created: boolean; data: unknown }>;
   };
-  /** API-ADM-ROL-003. `param` validates the path reference after the guard. */
+  /** API-ADM-ROL-003. `body` validates the empty strict body after the guard, then `param` the path reference. */
   deactivate: {
     guard: MiddlewareHandler<E>;
+    body: MiddlewareHandler<E, typeof DEACTIVATE, RoleAssignmentDeactivateInput>;
     param: MiddlewareHandler<E>;
     admission: MiddlewareHandler<E>;
-    deactivate: (c: Context<E, typeof DEACTIVATE>) => Promise<unknown>;
+    deactivate: (
+      c: Context<E, typeof DEACTIVATE, RoleAssignmentDeactivateInput>,
+    ) => Promise<unknown>;
   };
 }) {
   return new Hono<E>()
@@ -81,9 +89,10 @@ export function createAdminRolesRpc<E extends Env>(dependencies: {
     .post(
       DEACTIVATE,
       dependencies.deactivate.guard,
+      dependencies.deactivate.body,
       dependencies.deactivate.param,
       dependencies.deactivate.admission,
-      async (c: Context<E, typeof DEACTIVATE>) =>
+      async (c: Context<E, typeof DEACTIVATE, RoleAssignmentDeactivateInput>) =>
         c.json(
           envelope(
             roleAssignmentSummarySchema,

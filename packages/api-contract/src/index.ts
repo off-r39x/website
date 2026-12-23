@@ -70,9 +70,11 @@ export {
   publicSponsorLogoListSchema,
 } from "./schemas/public.ts";
 export {
+  type RoleAssignmentDeactivateRequest,
   type RoleAssignmentGrantRequest,
   type RoleAssignmentList,
   type RoleAssignmentSummary,
+  roleAssignmentDeactivateRequestSchema,
   roleAssignmentGrantRequestSchema,
   roleAssignmentListQuerySchema,
   roleAssignmentListResponseSchema,
