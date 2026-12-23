@@ -427,6 +427,108 @@ describe("TC-API-ADM-ROL-003-002 the deactivation answers what the store reports
     }
   });
 
+  /** The body of a deactivation is refused before the lookup, the store and Stage 3 (F-1 case A, SPEC-110 UCR-110-026). */
+  const expectBodyRefused = (r: ReturnType<typeof rigOf>, label: string) => {
+    expect(r.roles.lookupCalls, label).toEqual([]);
+    expect(r.roles.deactivateCalls, label).toEqual([]);
+    expect(r.roles.denialCalls, label).toEqual([]);
+    expect(r.roles.sequence, label).toEqual([]);
+    expect(r.stage3Keys(), label).toEqual([]);
+  };
+
+  it("TC-API-ADM-ROL-003-002 (i) a Content-Type that is missing or not JSON is 415 UNSUPPORTED_MEDIA_TYPE before the lookup; application/json with a charset and {} is accepted (SPEC-110 §21)", async () => {
+    for (const [name, contentType] of [
+      ["missing", undefined],
+      ["text/plain", "text/plain"],
+    ] as const) {
+      const r = rigOf();
+      const res = await r.deactivateRaw(ASSIGNMENT_REF, "{}", KEY, { "Content-Type": contentType });
+      expect(res.status, name).toBe(415);
+      const body = await bodyOf(res);
+      expect(body.error, name).toMatchObject({ code: "UNSUPPORTED_MEDIA_TYPE", details: null });
+      expect(body, name).not.toHaveProperty("data");
+      expectBodyRefused(r, name);
+    }
+    const ok = rigOf();
+    const res = await ok.deactivateRaw(ASSIGNMENT_REF, "{}", KEY, {
+      "Content-Type": "application/json; charset=utf-8",
+    });
+    expect(res.status).toBe(200);
+    expect(ok.roles.deactivateCalls).toHaveLength(1);
+  });
+
+  it("TC-API-ADM-ROL-003-002 (j) a body that is not JSON, an empty body and a body with a duplicate key are 400 MALFORMED_REQUEST before the lookup: nothing is read, nothing is written, no Stage 3 counter", async () => {
+    for (const [name, text] of [
+      ["not json", "{state"],
+      ["empty", ""],
+      ["duplicate key", '{"a":1,"a":2}'],
+    ] as const) {
+      const r = rigOf();
+      const res = await r.deactivateRaw(ASSIGNMENT_REF, text);
+      expect(res.status, name).toBe(400);
+      const body = await bodyOf(res);
+      expect(body.error, name).toMatchObject({ code: "MALFORMED_REQUEST", details: null });
+      expect(body, name).not.toHaveProperty("data");
+      expectBodyRefused(r, name);
+    }
+  });
+
+  it("TC-API-ADM-ROL-003-002 (k) a field the strict {} does not have, an array and null are 400 VALIDATION_FAILED (details null, no data) before the lookup: nothing is read, nothing is written, no Stage 3 counter", async () => {
+    for (const [name, text] of [
+      ["state", JSON.stringify({ state: "REVOKED" })],
+      ["role", JSON.stringify({ role: "ADMINISTRATOR" })],
+      ["revoker", JSON.stringify({ revoked_by_profile_ref: TARGET_PROFILE_REF })],
+      ["array", "[]"],
+      ["null", "null"],
+    ] as const) {
+      const r = rigOf();
+      const res = await r.deactivateRaw(ASSIGNMENT_REF, text);
+      expect(res.status, name).toBe(400);
+      const body = await bodyOf(res);
+      expect(body.error, name).toMatchObject({ code: "VALIDATION_FAILED", details: null });
+      expect(body, name).not.toHaveProperty("data");
+      expectBodyRefused(r, name);
+    }
+  });
+
+  it("TC-API-ADM-ROL-003-002 (l) the order is the guard, the body, the path, the lookup: a bad body wins over a bad path, a bad body for an assignment that does not exist is 400 (not 404), and {} with a bad path is the 400 of (f)", async () => {
+    const bad = "not-a-uuid";
+    const cases = [
+      [
+        "415 over path",
+        {
+          raw: "{}",
+          headers: { "Content-Type": "text/plain" },
+          status: 415,
+          code: "UNSUPPORTED_MEDIA_TYPE",
+        },
+      ],
+      ["malformed over path", { raw: "{x", headers: {}, status: 400, code: "MALFORMED_REQUEST" }],
+      [
+        "unknown field over path",
+        { raw: '{"state":"REVOKED"}', headers: {}, status: 400, code: "VALIDATION_FAILED" },
+      ],
+    ] as const;
+    for (const [name, c] of cases) {
+      const r = rigOf();
+      const res = await r.deactivateRaw(bad, c.raw, KEY, c.headers);
+      expect(res.status, name).toBe(c.status);
+      expect((await bodyOf(res)).error?.code, name).toBe(c.code);
+      expectBodyRefused(r, name);
+    }
+    const missing = rigOf();
+    missing.roles.setLookup({ kind: "not_found" });
+    const res = await missing.deactivateRaw(ASSIGNMENT_REF, '{"state":"REVOKED"}');
+    expect(res.status).toBe(400);
+    expect((await bodyOf(res)).error?.code).toBe("VALIDATION_FAILED");
+    expectBodyRefused(missing, "missing assignment");
+    const path = rigOf();
+    const pathRes = await path.deactivateRaw(bad, "{}");
+    expect(pathRes.status).toBe(400);
+    expect((await bodyOf(pathRes)).error?.code).toBe("VALIDATION_FAILED");
+    expect(path.roles.sequence).toEqual([]);
+  });
+
   it("TC-API-ADM-ROL-003-002 (g) a row that does not fit the summary schema is 500 INTERNAL_ERROR with no data, and a store that throws is 500 while SQLSTATE 57014 is 503", async () => {
     const bad = grantedRow({ revokedAt: "2026-12-01T00:00:09.000Z" });
     for (const status of ["revoked", "already_revoked", "replay"] as const) {
@@ -723,6 +825,37 @@ describe("TC-RLM-004-298 Stage 3 of the real routes: the role_assignment.profile
         )
       ).status,
     ).toBe(429);
+  });
+});
+
+describe("TC-RLM-004-298 (vi) the body of a deactivation is refused before Stage 3 (F-1 case A, SEC-ABU-029)", () => {
+  it("TC-RLM-004-298 (vi) a 415, a MALFORMED_REQUEST and a VALIDATION_FAILED body of ROL-003 consume no role_assignment.profile counter: afterwards the target still has all five of its allowed requests", async () => {
+    const r = rigOf();
+    const later = () => r.trs.store.advance(11_000);
+    const refused: [string, string, Record<string, string | undefined>][] = [
+      ["415", "{}", { "Content-Type": "text/plain" }],
+      ["malformed", "{x", {}],
+      ["unknown field", '{"state":"REVOKED"}', {}],
+    ];
+    for (const [i, [name, raw, headers]] of refused.entries()) {
+      later();
+      const res = await r.deactivateRaw(
+        ASSIGNMENT_REF,
+        raw,
+        `synthetic-key-body-${i}-00000000`,
+        headers,
+      );
+      expect(res.status, name).toBeGreaterThanOrEqual(400);
+      expect(res.status, name).toBeLessThan(500);
+    }
+    expect(r.stage3Keys()).toEqual([]);
+    expect(r.roles.sequence).toEqual([]);
+    for (let i = 0; i < 5; i += 1) {
+      later();
+      const res = await r.deactivateRole(ASSIGNMENT_REF, `synthetic-key-ok-${i}-0000000000`);
+      expect(res.status, `${i}`).toBe(200);
+    }
+    expect(r.stage3Keys()).not.toEqual([]);
   });
 });
 

@@ -20,6 +20,7 @@ const schemaOf = (name: string): z.ZodType => {
 };
 const body = () => schemaOf("roleAssignmentGrantRequestSchema");
 const refParam = () => schemaOf("roleAssignmentRefParamSchema");
+const deactivateBody = () => schemaOf("roleAssignmentDeactivateRequestSchema");
 
 const ref = (n: number) => `00000000-0000-4000-8000-${n.toString(16).padStart(12, "0")}`;
 const NIL_UUID = "00000000-0000-0000-0000-000000000000";
@@ -123,6 +124,32 @@ describe("TC-API-ADM-ROL-002-001 roleAssignmentGrantRequestSchema is the strict 
       ["", "x"],
     ] as const)
       expect(body().safeParse({ ...base, [key]: value }).success, `extra key ${key}`).toBe(false);
+  });
+});
+
+describe("TC-API-ADM-ROL-002-001 roleAssignmentDeactivateRequestSchema is the strict empty body of API-ADM-ROL-003 (SPEC-110 §48, UCR-110-026, TST-API-002, DB-AUTH-002)", () => {
+  it("TC-API-ADM-ROL-002-001 (F-1) { } is the only value it accepts, and the parsed value is an empty object", () => {
+    expect(deactivateBody().parse({})).toEqual({});
+  });
+
+  it("TC-API-ADM-ROL-002-001 (F-1) a target state, a Role, a revoker, a Capability list and any other field are refused, and so are an array, null, a string and a number", () => {
+    for (const value of [
+      { state: "REVOKED" },
+      { role: "STAFF" },
+      { revoked_by_profile_ref: ref(0x900) },
+      { capabilities: [] },
+      { target_profile_ref: TARGET },
+      { "": "x" },
+      [],
+      [{}],
+      null,
+      "",
+      "{}",
+      0,
+      true,
+      undefined,
+    ])
+      expect(deactivateBody().safeParse(value).success, JSON.stringify(value)).toBe(false);
   });
 });
 

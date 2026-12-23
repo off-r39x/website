@@ -161,6 +161,22 @@ describe("TC-AR-ROLE-007-001 only an active Administrator with role_assignment.m
     });
   }
 
+  it("TC-AR-ROLE-007-001 (g) the guard comes before the body of ROL-003 (F-1 case A): a Staff-only Principal sending a malformed body, an unknown field or a text/plain Content-Type gets 403 AUTHORIZATION_DENIED, never 400 or 415, and no store function is called", async () => {
+    for (const [name, raw, headers] of [
+      ["malformed", "{x", {}],
+      ["unknown field", '{"state":"REVOKED"}', {}],
+      ["empty", "", {}],
+      ["text/plain", "{}", { "Content-Type": "text/plain" }],
+    ] as const) {
+      const r = rigFor("staff_only");
+      const res = await r.deactivateRaw(ASSIGNMENT_REF, raw, KEY, headers);
+      expect(res.status, name).toBe(403);
+      expect((await errorBody(res)).error.code, name).toBe("AUTHORIZATION_DENIED");
+      storeUntouched(r);
+      expect(r.stage3Keys(), name).toEqual([]);
+    }
+  });
+
   it("TC-AR-ROLE-007-001 (f) what the request says does not decide who the Actor is: a header, a body field or a query naming a Role, a Capability or another Profile does not turn a Staff-only Principal into an Administrator (DEV-API-005, AR-ROLE-004, TST-API-002)", async () => {
     const r = rigFor("staff_only");
     const headers = {

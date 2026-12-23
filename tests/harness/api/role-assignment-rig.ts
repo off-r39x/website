@@ -559,6 +559,13 @@ export interface RoleAssignmentRig extends OwnerOrderRig {
     key?: string | null,
     headers?: Record<string, string | undefined>,
   ): Promise<Response>;
+  /** The same with a raw string body (PR-L2-4b F-1: an empty body, duplicate keys, a field the strict `{}` refuses). */
+  deactivateRaw(
+    roleAssignmentRef: string,
+    body: string,
+    key?: string | null,
+    headers?: Record<string, string | undefined>,
+  ): Promise<Response>;
   /** Stage 3 counters written for the role_assignment class (SEC-ABU-029: none for a request refused before Stage 3). */
   stage3Keys(): string[];
 }
@@ -607,6 +614,12 @@ export function roleAssignmentRig(options: RoleAssignmentRigOptions = {}): RoleA
         method: "POST",
         headers: mutationHeaders(key, headers),
         body: "{}",
+      }),
+    deactivateRaw: (roleAssignmentRef, body, key = KEY, headers = {}) =>
+      base.send(deactivatePath(roleAssignmentRef), {
+        method: "POST",
+        headers: mutationHeaders(key, headers),
+        body,
       }),
     stage3Keys: () =>
       base.trs.store

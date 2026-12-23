@@ -47741,7 +47741,8 @@
       "expected_http": null,
       "expected_domain_postconditions": [
         "roleAssignmentGrantRequestSchema is the strict body { target_profile_ref, role }: STAFF and ADMINISTRATOR parse; an upper-case target is lower-cased; nil, max, non-UUID, padded and empty targets, other, lower-case, padded and list roles, missing keys, arrays, null and any extra field (capabilities, profile id, state, granter) are refused",
-        "roleAssignmentRefParamSchema parses a canonical UUID of any case to lower case and refuses nil, max, non-UUID, empty, padded, other-version and non-string values"
+        "roleAssignmentRefParamSchema parses a canonical UUID of any case to lower case and refuses nil, max, non-UUID, empty, padded, other-version and non-string values",
+        "roleAssignmentDeactivateRequestSchema (F-1, UCR-110-026) accepts only { } and refuses state, role, revoker and Capability fields, arrays, null, strings and numbers"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -47824,7 +47825,8 @@
         "SEC-API-011",
         "DEV-API-003",
         "OBS-AUD-005",
-        "SEC-AZ-011"
+        "SEC-AZ-011",
+        "TST-API-002"
       ],
       "system_invariant_ids": [],
       "api_operation_ids": ["API-ADM-ROL-003"],
@@ -47834,9 +47836,9 @@
       "clock_instant": null,
       "concurrency_seed": null,
       "fault_points": ["ROLE.STORE_THROWS", "ROLE.STATEMENT_TIMEOUT"],
-      "expected_http": [200, 409, 404, 403, 503, 500, 400],
+      "expected_http": [200, 409, 404, 403, 503, 500, 400, 415],
       "expected_domain_postconditions": [
-        "(a) a lookup not_found is 404 with neither deactivate nor recordDenial called; (b) revoked, already_revoked and replay are 200 and the store gets the claim, the Actor, the reference, the target and the Role the lookup found; (c) reused is 409; (d) self and actor_revoked are 403 with one recordDenial (target is the assignment); (e) unavailable lookup and unavailable / unknown outcomes are 503; (f) a non-UUID, nil or max path is 400 before the lookup; (g) a bad summary is 500; a throwing store is 500 and 57014 is 503; (h) no store dependency is 503"
+        "(a) a lookup not_found is 404 with neither deactivate nor recordDenial called; (b) revoked, already_revoked and replay are 200 and the store gets the claim, the Actor, the reference, the target and the Role the lookup found; (c) reused is 409; (d) self and actor_revoked are 403 with one recordDenial (target is the assignment); (e) unavailable lookup and unavailable / unknown outcomes are 503; (f) a non-UUID, nil or max path is 400 before the lookup; (g) a bad summary is 500; a throwing store is 500 and 57014 is 503; (h) no store dependency is 503; (i) a missing or text/plain Content-Type is 415 and application/json with a charset is accepted; (j) a non-JSON, empty or duplicate-key body is 400 MALFORMED_REQUEST; (k) an unknown field, an array or null is 400 VALIDATION_FAILED; (i)-(k) call neither the lookup, deactivate nor recordDenial and record no Stage 3 counter; (l) the body is checked before the path and the lookup: a bad body wins over a bad path and gives 400 for a missing assignment, {} with a bad path is the 400 of (f)"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -47911,9 +47913,9 @@
       "clock_instant": null,
       "concurrency_seed": null,
       "fault_points": [],
-      "expected_http": [403, 404, 201, 200, 429],
+      "expected_http": [403, 404, 201, 200, 429, 400, 415],
       "expected_domain_postconditions": [
-        "A caller who may not manage Role Assignments is 403 and consumes no role_assignment.profile counter (five grants still pass afterwards); a ROL-003 lookup not_found is 404 and records no Stage 3 counter; ROL-002 and ROL-003 naming one target Profile share 5 per 600 s and the sixth is 429 with Retry-After whichever it is; a 429 reaches no store function that writes and writes no denial; another target and the upper-case spelling behave as the lower-case reference"
+        "A caller who may not manage Role Assignments is 403 and consumes no role_assignment.profile counter (five grants still pass afterwards); a ROL-003 lookup not_found is 404 and records no Stage 3 counter; ROL-002 and ROL-003 naming one target Profile share 5 per 600 s and the sixth is 429 with Retry-After whichever it is; a 429 reaches no store function that writes and writes no denial; another target and the upper-case spelling behave as the lower-case reference; (vi) a 415, MALFORMED_REQUEST or VALIDATION_FAILED body of ROL-003 is refused before Stage 3 and consumes no counter"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -47969,7 +47971,7 @@
       "fault_points": [],
       "expected_http": [403, 401],
       "expected_domain_postconditions": [
-        "For ROL-001, ROL-002 and ROL-003 a Staff-only or no-Role Principal is 403 AUTHORIZATION_DENIED (details null, no reference echoed), no store function is called and no Stage 3 counter is consumed; one recordDenial with CAPABILITY_DENIED, actor_type STAFF or AUTHENTICATED_USER, effective_role null, no target and no summary; an Administrator (also with Staff) is allowed; 401, an unverified Email and a Principal with no Business Profile write no denial; the Role is evaluated on every request; headers, body and query naming a Role or Capability change nothing"
+        "For ROL-001, ROL-002 and ROL-003 a Staff-only or no-Role Principal is 403 AUTHORIZATION_DENIED (details null, no reference echoed), no store function is called and no Stage 3 counter is consumed; one recordDenial with CAPABILITY_DENIED, actor_type STAFF or AUTHENTICATED_USER, effective_role null, no target and no summary; an Administrator (also with Staff) is allowed; 401, an unverified Email and a Principal with no Business Profile write no denial; the Role is evaluated on every request; headers, body and query naming a Role or Capability change nothing; (g) a Staff-only Principal sending ROL-003 a malformed, unknown-field, empty or text/plain body is 403, not 400 or 415 (the guard is before the body), with no store call and no Stage 3 counter"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
