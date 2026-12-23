@@ -47553,6 +47553,31 @@
       "critical": false
     },
     {
+      "test_case_id": "TC-API-ADM-ROL-001-009",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": ["API-ADM-ROL-001", "API-QRY-001", "TST-GEN-004"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ROL-001"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp with the Role Assignment repository on app_api_runtime over verified TLS, a synthetic list cursor key and a stub Administrator Principal; five ACTIVE Staff Role Assignments granted at the last microsecond of the Asia/Tokyo day 2026-12-21, the first and the last microsecond of 2026-12-22, UTC midnight 2026-12-22 and the first microsecond of 2026-12-23 (the only rows in December), written by the administrator connection (synthetic rows only)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [200, 400],
+      "expected_domain_postconditions": [
+        "(a) granted_from=2026-12-21T15:00:00.000000Z and granted_to=2026-12-22T14:59:59.999999Z (the Tokyo day 2026-12-22 as the Web sends it) select exactly the three rows of that day, both ends included, also walked one row at a time; the last microsecond of the 21st and the first of the 23rd are out (SPEC-110 section 48.3, UCR-110-025)",
+        "(b) A bound at UTC midnight 2026-12-22 is that instant and is not widened to the Tokyo business day: as granted_from it leaves out the Tokyo morning rows before it, as granted_to it leaves out the rows after it up to the end of the Tokyo day, and the two together select only the row at the instant",
+        "(c) A business date (granted_from=2026-12-22, granted_to=2026-12-22) and an instant with a +09:00 offset are 400 VALIDATION_FAILED: the server never guesses a business day"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
       "test_case_id": "TC-AR-ROLE-006-001",
       "level": "Security",
       "suite": "security",

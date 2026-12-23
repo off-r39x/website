@@ -948,3 +948,80 @@ describe("TC-REL-DB-009-009 a failure of the Role Assignment list read is a 503,
       expect(logged).not.toMatch(/select|from app\./i);
     });
 });
+
+describe("TC-API-ADM-ROL-001-009 an Asia/Tokyo business day is the instants the Web sends, and the server does not widen a bound to a business day (API-ADM-ROL-001, API-QRY-001, SPEC-110 §48.3, UCR-110-025)", () => {
+  // Tokyo is UTC+9 with no daylight saving: the business day 2026-12-22 is 2026-12-21T15:00:00.000000Z to
+  // 2026-12-22T14:59:59.999999Z. These rows are the only ones in December, so the December ranges below see nothing else.
+  const TOKYO_22_FIRST = "2026-12-21T15:00:00.000000Z";
+  const TOKYO_22_LAST = "2026-12-22T14:59:59.999999Z";
+  let actor: SeededProfile;
+  const row: Record<string, Seeded> = {};
+
+  beforeAll(async () => {
+    actor = await seedNamedProfile(admin, `${NAME_MARKER}-tokyo-actor`);
+    const instants: [string, string][] = [
+      ["tokyo21Last", "2026-12-21T14:59:59.999999Z"],
+      ["tokyo22First", TOKYO_22_FIRST],
+      ["utcMidnight22", "2026-12-22T00:00:00.000000Z"],
+      ["tokyo22Last", TOKYO_22_LAST],
+      ["tokyo23First", "2026-12-22T15:00:00.000000Z"],
+    ];
+    for (const [name, grantedAt] of instants) {
+      const profile = await seedNamedProfile(admin, `${NAME_MARKER}-tokyo-${name}`);
+      row[name] = await seedRoleAssignment(admin, {
+        profile,
+        role: "STAFF",
+        state: "ACTIVE",
+        grantedBy: null,
+        grantedAt,
+      });
+    }
+  });
+
+  const ref = (name: string): string => (row[name] as Seeded).ref;
+  const list = async (query: string) =>
+    (await pageOf(await appFor(actor).list(`?limit=100${query}`))).items.map(
+      (item) => item.role_assignment_ref,
+    );
+
+  it("TC-API-ADM-ROL-001-009 (a) the first and the last instant of the Tokyo day 2026-12-22, sent as UTC instants, select exactly the rows of that day, both ends included: not the last microsecond of the 21st nor the first of the 23rd", async () => {
+    expect(await list(`&granted_from=${TOKYO_22_FIRST}&granted_to=${TOKYO_22_LAST}`)).toEqual([
+      ref("tokyo22Last"),
+      ref("utcMidnight22"),
+      ref("tokyo22First"),
+    ]);
+    // The same day walked one row at a time: each row once, in order.
+    const pages = await readAll(
+      appFor(actor),
+      1,
+      `&granted_from=${TOKYO_22_FIRST}&granted_to=${TOKYO_22_LAST}`,
+    );
+    expect(refsOf(pages)).toEqual([ref("tokyo22Last"), ref("utcMidnight22"), ref("tokyo22First")]);
+  });
+
+  it("TC-API-ADM-ROL-001-009 (b) a bound at UTC midnight is that instant, not the Tokyo business day around it: granted_from=2026-12-22T00:00:00Z leaves out the rows of the Tokyo morning before it, granted_to=2026-12-22T00:00:00Z leaves out the rows after it up to the end of the Tokyo day, and the two together select the one row at the instant", async () => {
+    expect(await list("&granted_from=2026-12-22T00:00:00Z")).toEqual([
+      ref("tokyo23First"),
+      ref("tokyo22Last"),
+      ref("utcMidnight22"),
+    ]);
+    expect(
+      await list("&granted_from=2026-12-01T00:00:00Z&granted_to=2026-12-22T00:00:00Z"),
+    ).toEqual([ref("utcMidnight22"), ref("tokyo22First"), ref("tokyo21Last")]);
+    expect(
+      await list("&granted_from=2026-12-22T00:00:00Z&granted_to=2026-12-22T00:00:00Z"),
+    ).toEqual([ref("utcMidnight22")]);
+  });
+
+  it("TC-API-ADM-ROL-001-009 (c) a business date or an instant with a +09:00 offset is not a bound: 400 VALIDATION_FAILED with no data, so the server never guesses a business day", async () => {
+    for (const query of [
+      "?granted_from=2026-12-22",
+      "?granted_to=2026-12-22",
+      "?granted_from=2026-12-22T00:00:00%2B09:00",
+    ]) {
+      const res = await appFor(actor).list(query);
+      expect(res.status, query).toBe(400);
+      expect((await errorOf(res)).code, query).toBe("VALIDATION_FAILED");
+    }
+  });
+});

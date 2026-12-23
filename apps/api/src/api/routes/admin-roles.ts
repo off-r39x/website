@@ -82,6 +82,7 @@ export function createAdminRolesRoutes(dependencies: AdminRolesRouteDependencies
         if (!roleAssignments) throw new ApiFailure("TEMPORARY_UNAVAILABLE");
         const wire = listQuery.read(c);
         // The two dates are the canonical microsecond instants from here on: the cursor binding and the database comparison.
+        // They are compared as sent, never widened to an Asia/Tokyo business day (SPEC-110 §48.3, UCR-110-025).
         // An instant outside the years 0001 to 9999 is 400, before the cursor and the store (plan v1.3 F-4).
         let query: typeof wire;
         try {
