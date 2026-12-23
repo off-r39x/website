@@ -99,7 +99,7 @@ export function createAdminRolesRoutes(dependencies: AdminRolesRouteDependencies
       result: "FAILED",
       ...(failure === "temporary"
         ? { failure_class: "TEMPORARY_FAILURE" as const }
-        : { error_code: "UNEXPECTED_INTERNAL_ERROR" }),
+        : { failure_class: null, error_code: "UNEXPECTED_INTERNAL_ERROR" }),
       is_retry: false,
       request_id: c.get("requestId"),
       ...operationContext(c),
