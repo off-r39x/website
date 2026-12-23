@@ -235,7 +235,11 @@ describe("TC-DEV-API-002-001 public surface of @off-r39x/api-contract", () => {
   // PR-L2-4a: API-ADM-ROL-001 adds createAdminRolesRpc, roleAssignmentListQuerySchema and roleAssignmentListResponseSchema (plan C4;
   // forty-six). The summary schema is not exported (PR-L2-4b exports what the grant and the deactivation need). AppType carries
   // GET /api/v1/admin/role-assignments (the expectTypeOf line below).
-  it("exports exactly the forty-six runtime values", async () => {
+  // PR-L2-4b: API-ADM-ROL-002 / 003 add roleAssignmentGrantRequestSchema and roleAssignmentRefParamSchema (plan C4; forty-eight). The
+  // summary schema stays internal (the builder validates the response with it). AppType carries POST /api/v1/admin/role-assignments and
+  // POST /api/v1/admin/role-assignments/:role_assignment_ref/deactivate (the expectTypeOf lines below). These expectations changed by
+  // the specification (SPEC-110 §48), not by the implementation.
+  it("exports exactly the forty-eight runtime values", async () => {
     const surface = await import("@off-r39x/api-contract");
     expect(Object.keys(surface).sort()).toEqual([
       "announcementRefParamSchema",
@@ -280,8 +284,10 @@ describe("TC-DEV-API-002-001 public surface of @off-r39x/api-contract", () => {
       "purchaseEligibilityRequestSchema",
       "purchaseEligibilityResponseSchema",
       "receiptUrlHost",
+      "roleAssignmentGrantRequestSchema",
       "roleAssignmentListQuerySchema",
       "roleAssignmentListResponseSchema",
+      "roleAssignmentRefParamSchema",
       "successSchema",
       "updateCurrentProfileRequestSchema",
     ]);
@@ -370,6 +376,11 @@ describe("TC-DEV-API-002-001 public surface of @off-r39x/api-contract", () => {
     expectTypeOf(client.api.v1.public.goods.$get).toBeFunction();
     expectTypeOf(client.api.v1.public.goods[":goods_ref"].$get).toBeFunction();
     expectTypeOf(client.api.v1.admin["role-assignments"].$get).toBeFunction();
+    // PR-L2-4b: API-ADM-ROL-002 and API-ADM-ROL-003 are part of AppType.
+    expectTypeOf(client.api.v1.admin["role-assignments"].$post).toBeFunction();
+    expectTypeOf(
+      client.api.v1.admin["role-assignments"][":role_assignment_ref"].deactivate.$post,
+    ).toBeFunction();
     expectTypeOf(client.api.v1.self.profile.provision.$post).toBeFunction();
     // PR-L1-2b: API-PUR-ELG-001 is part of AppType.
     expectTypeOf(client.api.v1.self.purchases.eligibility.$post).toBeFunction();

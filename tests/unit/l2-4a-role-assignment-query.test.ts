@@ -323,14 +323,21 @@ describe("TC-API-ADM-ROL-001-006 the route registry holds API-ADM-ROL-001 (SPEC-
     expect(ROUTES.filter((route) => route.operationId === "API-ADM-ROL-001")).toHaveLength(1);
   });
 
-  it("TC-API-ADM-ROL-001-006 no other admin Operation is registered by this change: the admin routes of ROUTES are the one Role Assignment list (the grant and the deactivation are PR-L2-4b)", () => {
+  // PR-L2-4b (plan O-5): the grant and the deactivation of SPEC-110 §48 join the list, so the three Role Assignment Operations are the
+  // admin routes. The meaning of the case does not change: no route that exists only in a UCR or a draft is added (every other
+  // admin Operation is still absent).
+  it("TC-API-ADM-ROL-001-006 no other admin Operation is registered: the admin routes of ROUTES are the three Role Assignment Operations of SPEC-110 §48 (the list, the grant and the deactivation, PR-L2-4b)", () => {
     expect(
       ROUTES.filter((route) => route.path.startsWith("/api/v1/admin")).map((route) => [
         route.method,
         route.path,
         route.operationId,
       ]),
-    ).toEqual([["GET", ROL_PATH, "API-ADM-ROL-001"]]);
+    ).toEqual([
+      ["GET", ROL_PATH, "API-ADM-ROL-001"],
+      ["POST", ROL_PATH, "API-ADM-ROL-002"],
+      ["POST", `${ROL_PATH}/:role_assignment_ref/deactivate`, "API-ADM-ROL-003"],
+    ]);
   });
 
   it("TC-API-ADM-ROL-001-006 classifyRequest gives the path self_read and API-ADM-ROL-001 for GET; a trailing slash, a path with a reference and an unregistered admin path are unclassified", () => {
