@@ -153,10 +153,15 @@ async function internalIds(): Promise<string[]> {
       ids.push(String(row.id));
   return ids;
 }
-const leaks = async (text: string) => {
+const leaks = async (res: Response, text: string) => {
   for (const id of await internalIds()) expect(text).not.toContain(`"${id}"`);
+  // meta.request_id is a random UUID (the X-Request-Id of this request), so its digits can match a
+  // counter by chance: search for the values in the body without it. meta carries nothing else.
+  const { meta, ...rest } = JSON.parse(text) as { meta: unknown };
+  expect(meta).toEqual({ request_id: res.headers.get("X-Request-Id") });
+  const withoutRequestId = JSON.stringify(rest);
   for (const value of ["7771", "8881", "held", "committed", "saleable", "sale_control_state"])
-    expect(text).not.toContain(value);
+    expect(withoutRequestId).not.toContain(value);
 };
 
 describe("TC-API-010-005 API-PUB-010 on a real PG17 (API-PUB-GDS-001..003)", () => {
@@ -168,7 +173,7 @@ describe("TC-API-010-005 API-PUB-010 on a real PG17 (API-PUB-GDS-001..003)", () 
     expect(res.headers.get("Cache-Control")).toBe("no-store");
     const text = await res.text();
     expect((JSON.parse(text) as { data: unknown }).data).toEqual({ items: expected(anchor) });
-    await leaks(text);
+    await leaks(res, text);
   });
 
   it("no Event and no Goods are both 200 with items: []; two Events are 500 with no row", async () => {
@@ -217,7 +222,7 @@ describe("TC-API-010-005 API-PUB-011 on a real PG17 (API-PUB-GDS-001..003, SPEC-
       expect(res.status, goods.goods_ref).toBe(200);
       const text = await res.text();
       expect((JSON.parse(text) as { data: unknown }).data).toEqual(goods);
-      await leaks(text);
+      await leaks(res, text);
     }
   });
 

@@ -406,8 +406,13 @@ describe("TC-API-009-006 API-PUB-001..005 from HTTP to PostgreSQL (SPEC-110 §26
       expect(text, path).not.toMatch(
         /held_quantity|committed_quantity|sales_capacity|sale_control_state/,
       );
+      // meta.request_id is a random UUID (the X-Request-Id of this request), so its digits can match
+      // a counter by chance: search for the counters in the body without it. meta carries nothing else.
+      const { meta, ...rest } = JSON.parse(text) as { meta: unknown };
+      expect(meta, path).toEqual({ request_id: res.headers.get("X-Request-Id") });
+      const withoutRequestId = JSON.stringify(rest);
       for (const counter of ["8881", "7771", "6661", "6660"])
-        expect(text, `${path} ${counter}`).not.toContain(counter);
+        expect(withoutRequestId, `${path} ${counter}`).not.toContain(counter);
       // An Internal ID (a decimal integer) is never a JSON string value either.
       for (const id of ids) expect(text, `${path} id ${id}`).not.toContain(`":"${id}"`);
     }
