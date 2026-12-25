@@ -34,6 +34,9 @@ const detail = (ref: string) => `/api/v1/public/goods/${ref}`;
 const EVENT_REF = "00000000-0000-4000-8000-0000000000e1";
 const EVENT_REF_2 = "00000000-0000-4000-8000-0000000000e2";
 const ref = (n: number) => `00000000-0000-4000-8000-${n.toString(16).padStart(12, "0")}`;
+// A valid X-Request-Id that holds both counters the seed uses: the response echoes it in meta.request_id,
+// so every run checks that the counter search does not read the request ID (CI run 51292508294).
+const REQUEST_ID = "88817771-6661-4000-8000-666000000000";
 const DAY = 86_400_000;
 const iso = (ms: number) => new Date(ms).toISOString();
 
@@ -70,7 +73,8 @@ function makeApp(pool: Pool = runtime.pool) {
     sponsorImageOrigins: ["https://logos.example.test"],
   });
   return {
-    get: (path: string) => app.request(`${API}${path}`, {}, peer()),
+    get: (path: string, headers: Record<string, string> = {}) =>
+      app.request(`${API}${path}`, { headers }, peer()),
   };
 }
 const dataOf = async (res: Response) => ((await res.json()) as { data: unknown }).data;
@@ -153,22 +157,29 @@ async function internalIds(): Promise<string[]> {
       ids.push(String(row.id));
   return ids;
 }
-const leaks = async (text: string) => {
+const leaks = async (res: Response, text: string) => {
   for (const id of await internalIds()) expect(text).not.toContain(`"${id}"`);
+  // meta.request_id is the X-Request-Id (random when none is sent), so its digits can match a counter:
+  // search for the values in the body without it. meta carries nothing else.
+  expect(res.headers.get("X-Request-Id")).toBe(REQUEST_ID);
+  const { meta, ...rest } = JSON.parse(text) as { meta: unknown };
+  expect(meta).toEqual({ request_id: REQUEST_ID });
+  const withoutRequestId = JSON.stringify(rest);
+  for (const value of ["7771", "8881"]) expect(REQUEST_ID, value).toContain(value);
   for (const value of ["7771", "8881", "held", "committed", "saleable", "sale_control_state"])
-    expect(text).not.toContain(value);
+    expect(withoutRequestId).not.toContain(value);
 };
 
 describe("TC-API-010-005 API-PUB-010 on a real PG17 (API-PUB-GDS-001..003)", () => {
   it("returns every Goods of the Event (SUSPENDED and not yet on sale too) in created_at order with the sales state of this release, and no Internal ID or counter", async () => {
     const anchor = (await dbNow(admin)).getTime();
     await seed(anchor);
-    const res = await makeApp().get(LIST);
+    const res = await makeApp().get(LIST, { "X-Request-Id": REQUEST_ID });
     expect(res.status).toBe(200);
     expect(res.headers.get("Cache-Control")).toBe("no-store");
     const text = await res.text();
     expect((JSON.parse(text) as { data: unknown }).data).toEqual({ items: expected(anchor) });
-    await leaks(text);
+    await leaks(res, text);
   });
 
   it("no Event and no Goods are both 200 with items: []; two Events are 500 with no row", async () => {
@@ -213,11 +224,13 @@ describe("TC-API-010-005 API-PUB-011 on a real PG17 (API-PUB-GDS-001..003, SPEC-
     await seed(anchor);
     const app = makeApp();
     for (const goods of expected(anchor)) {
-      const res = await app.get(detail(goods.goods_ref.toUpperCase()));
+      const res = await app.get(detail(goods.goods_ref.toUpperCase()), {
+        "X-Request-Id": REQUEST_ID,
+      });
       expect(res.status, goods.goods_ref).toBe(200);
       const text = await res.text();
       expect((JSON.parse(text) as { data: unknown }).data).toEqual(goods);
-      await leaks(text);
+      await leaks(res, text);
     }
   });
 

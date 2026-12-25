@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-130
 title: Admin and Staff Specification
-version: 2.5.0
+version: 2.6.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -1967,6 +1967,8 @@ Default `limit` はAPI default 30を使用する。
 
 本章はUIに必要なfilter semanticsをCanonicalに定義し、API query allowlist / canonical sortは `SPEC-110 §48.3` のZod schemaをexactに参照する。本章のUI filterはそのallowlist parameterだけを送出し、任意column / raw SQL / arbitrary sort / client-side全件filterを提供しない。`SPEC-110 §48.3` がCanonical sort tupleのOwnerであり、本書はsort tupleを再定義しない。
 
+日時のrange（from / to）を日付で入力させる場合、Webはfromの日の始まり（00:00:00.000000）とtoの日の終わり（23:59:59.999999）を `Asia/Tokyo` で求め、UTC instantへ変換して `SPEC-110 §48.3` の `*_from` / `*_to` に送る。serverは受け取ったinstantを両端に含めて比較し、業務日へ広げない。Date-onlyのfilter（§51.3 usage date）はそのまま日付で送り、serverが `Asia/Tokyo` の業務日として解釈する（`SPEC-110` `UCR-110-025`）。
+
 ### 51.1 Order
 
 | Filter | Type | UI default |
@@ -2687,6 +2689,13 @@ Trace: `FR-STF-016`, `FR-XFN-004,017,033`, `AR-ROLE-015`, `TQR-SEC-*`, `EML-SEC-
 
 - **Status:** `INCORPORATED`（`SPEC-120 v3.0.0`、本書 v2.5.0）
 - **内容:** Email ProviderをResendからZoho ZeptoMailに変えた（`SPEC-120` §61 `UCR-120-001`。プロジェクト所有者の決定、2026-11-17）。URL・画面へ出さないSecretの名前（§9ほか）と、外部Providerの例示を変えた。画面のfield・Page・Capability、`ADM-EML-*` の規則（`SENT` のmanual resend UIを作らない等）は変えない。版はMINORとした（`SPEC-000` §7.2。利用者の決定、2026-12-09）。PR #165 のレビュー（利用者の決定、2026-12-23）で、`SPEC-110` `API-ADM-REC-006` のpreconditionが広がったため、§41 の表と §43.8 の候補表示に、result `UNKNOWN` のAttemptが残るJob `BLOCKED` を加えた。画面のfield・Page・Capabilityは変えない。同じレビュー（2026-12-23）で、§43.6 のCancel候補に、result `UNKNOWN` のattemptがないことと、`RESTORE_UNVERIFIED` のJobの確認の欄を加えた（`SPEC-120` §34.2）。同じレビュー（利用者の決定、2026-12-23）で、§43.3 に、Business DBの復元後のJob（`RESTORE_UNVERIFIED`）のRetryに確認の欄を加えた（`SPEC-120` §25.2・`API-ADM-EML-004`）。
+
+## 78.5 UCR-110-025 — Admin listの日時rangeの解釈（SPEC-110起票）
+
+- **Status:** `INCORPORATED`（本書 v2.6.0、`SPEC-110 v2.27.0`。プロジェクト所有者の決定、2026-12-23）
+- **Canonical evidence:** `SPEC-110` §48.3 の共通の段落（`z.string().datetime()` の日時rangeはUTC instantとして両端を含めて比較し、serverで業務日へ広げない。Date-onlyの `usage_date` はserverが `Asia/Tokyo` の業務日として解釈する）。
+- **本書側反映:** §51 の冒頭。filter・Page・Capabilityは変更しない。
+- **残作業:** なし。管理画面の日付の入力は、各Admin listの画面の実装で行う。
 
 ---
 
