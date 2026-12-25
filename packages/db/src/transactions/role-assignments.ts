@@ -373,11 +373,13 @@ async function back(client: PoolClient): Promise<void> {
 }
 
 /**
- * A replay is still the Actor's request: step (3), the Actor's re-evaluation (under the Administrator-set lock for an Administrator
- * Role), comes before the recorded outcome, as the permission denial comes before every state-based answer (SPEC-110 §48 ROL-002 /
- * ROL-003, §18.1 API-IDM-007: the Operation's rules are not overridden by the record). Steps (1) and (2) passed when the record was
- * written. When the Actor is still an Administrator the replay shows the assignment the first execution named, as it is now; nothing
- * else is decided again and no Audit Event is written. When not, the transaction goes back to its SAVEPOINT and the answer is 403.
+ * A replay is still the Actor's request: the steps that can change after the record was written come again, in their order,
+ * before the recorded outcome (SPEC-110 §48 ROL-002 / ROL-003, §18.1 API-IDM-007: the Operation's rules are not overridden by the
+ * record). For a grant, step (1) resolves the target again (grantOnce); for a deactivation, step (1) is the route's lookup, which
+ * every request makes. Step (2) compares two references the request digest fixes, so it cannot change. Step (3), here, is the
+ * Actor's re-evaluation (under the Administrator-set lock for an Administrator Role). When every step still passes the replay shows
+ * the assignment the first execution named, as it is now; nothing else is decided again and no Audit Event is written. When the
+ * Actor is not an Administrator any more, the transaction goes back to its SAVEPOINT and the answer is 403.
  */
 async function actorStillAdministrator(
   client: PoolClient,
@@ -389,6 +391,23 @@ async function actorStillAdministrator(
   return false;
 }
 
+/** Step (1) of a grant: a Business Profile the Identity Directory knows (the Email's verification is not looked at). */
+async function resolveTarget(
+  client: PoolClient,
+  targetProfileRef: string,
+): Promise<{ id: string; ref: string } | undefined> {
+  const target = (
+    await client.query<{ id: string; ref: string; has_identity: boolean }>(
+      `SELECT p.id::text AS id, p.public_ref::text AS ref, (d.auth_subject IS NOT NULL) AS has_identity
+         FROM app.business_profiles p
+         LEFT JOIN auth_read.identity_directory d ON d.auth_subject = p.auth_subject
+        WHERE p.public_ref = $1::uuid`,
+      [targetProfileRef],
+    )
+  ).rows[0];
+  return target?.has_identity ? { id: target.id, ref: target.ref } : undefined;
+}
+
 /** One pass of the grant, from the SAVEPOINT to the answer (the caller goes back and tries again once on a lost race). */
 async function grantOnce(client: PoolClient, input: RoleGrantInput): Promise<RoleGrantResult> {
   await client.query(`SAVEPOINT ${SAVEPOINT}`);
@@ -398,22 +417,19 @@ async function grantOnce(client: PoolClient, input: RoleGrantInput): Promise<Rol
     return { status: "reused" };
   }
   if (claim.status === "replay") {
+    // (1) again: the target may have left the Identity Directory since the record was written (404 before the Actor's 403).
+    if ((await resolveTarget(client, input.targetProfileRef)) === undefined) {
+      await back(client);
+      return { status: "not_found" };
+    }
     if (!(await actorStillAdministrator(client, input))) return { status: "actor_revoked" };
     return { status: "replay", assignment: await replayed(client, claim.result) };
   }
   const handle: TransportIdempotencyHandle = claim.handle;
 
   // (1) The target: a Business Profile the directory knows (the Email's verification is not looked at).
-  const target = (
-    await client.query<{ id: string; ref: string; has_identity: boolean }>(
-      `SELECT p.id::text AS id, p.public_ref::text AS ref, (d.auth_subject IS NOT NULL) AS has_identity
-         FROM app.business_profiles p
-         LEFT JOIN auth_read.identity_directory d ON d.auth_subject = p.auth_subject
-        WHERE p.public_ref = $1::uuid`,
-      [input.targetProfileRef],
-    )
-  ).rows[0];
-  if (target === undefined || !target.has_identity) {
+  const target = await resolveTarget(client, input.targetProfileRef);
+  if (target === undefined) {
     await back(client);
     return { status: "not_found" };
   }
