@@ -2692,7 +2692,7 @@ Trace: `FR-STF-016`, `FR-XFN-004,017,033`, `AR-ROLE-015`, `TQR-SEC-*`, `EML-SEC-
 
 ## 78.5 UCR-110-025 — Admin listの日時rangeの解釈（SPEC-110起票）
 
-- **Status:** `INCORPORATED`（本書 v2.6.0、`SPEC-110 v2.26.0`。プロジェクト所有者の決定、2026-12-23）
+- **Status:** `INCORPORATED`（本書 v2.6.0、`SPEC-110 v2.27.0`。プロジェクト所有者の決定、2026-12-23）
 - **Canonical evidence:** `SPEC-110` §48.3 の共通の段落（`z.string().datetime()` の日時rangeはUTC instantとして両端を含めて比較し、serverで業務日へ広げない。Date-onlyの `usage_date` はserverが `Asia/Tokyo` の業務日として解釈する）。
 - **本書側反映:** §51 の冒頭。filter・Page・Capabilityは変更しない。
 - **残作業:** なし。管理画面の日付の入力は、各Admin listの画面の実装で行う。
