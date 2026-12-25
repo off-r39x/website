@@ -711,6 +711,41 @@ describe("TC-API-ADM-ROL-001-002 the cursor is signed and bound to the Operation
     expect(payload.r).toBe(ref(0x702));
     expect(bytes.subarray(32).toString("utf8")).not.toContain(ADMIN_PROFILE_REF);
   });
+
+  it("TC-API-ADM-ROL-001-002 (e) a reversed range (granted_from after granted_to) is checked like any other filter first: a cursor issued for another filter is 400 VALIDATION_FAILED and the store is not read; a cursor issued for the reversed range itself, and no cursor, reach the store with the canonical values (SPEC-110 §48.3, UCR-110-025 items 2 and 6, Acceptance 48 / 64)", async () => {
+    const reversed = {
+      granted_from: "2026-12-01T00:00:09.000000Z",
+      granted_to: "2026-12-01T00:00:00.000000Z",
+    };
+    const query = `granted_from=${reversed.granted_from}&granted_to=${reversed.granted_to}`;
+    // A cursor of the range before it was reversed, of no range, and of the range rounded the other way: all another filter.
+    for (const filter of [
+      { granted_from: reversed.granted_to, granted_to: reversed.granted_from },
+      {},
+      { granted_from: "2026-12-01T00:00:09.000001Z", granted_to: reversed.granted_to },
+    ]) {
+      const token = issueRoleCursor(POSITION, filter);
+      const r = rigWithRows(threeAssignments());
+      const text = await badRequest(await r.listRoles(`?${query}&cursor=${token}`));
+      expect(text, JSON.stringify(filter)).not.toContain(token);
+      expect(r.roles.listCalls, JSON.stringify(filter)).toEqual([]);
+    }
+    // The same reversed range, spelled with sub-microsecond digits that round to it, keeps its own cursor.
+    const own = issueRoleCursor(POSITION, reversed);
+    const withOwn = rigWithRows(threeAssignments());
+    const res = await withOwn.listRoles(
+      `?granted_from=2026-12-01T00:00:08.9999999Z&granted_to=2026-12-01T00:00:00.0000009Z&cursor=${own}`,
+    );
+    expect(res.status).toBe(200);
+    expect(withOwn.roles.listCalls).toHaveLength(1);
+    expect(withOwn.roles.listCalls[0]?.filter).toEqual({
+      grantedFrom: reversed.granted_from,
+      grantedTo: reversed.granted_to,
+    });
+    const noCursor = rigWithRows(threeAssignments());
+    expect((await noCursor.listRoles(`?${query}`)).status).toBe(200);
+    expect(noCursor.roles.listCalls).toHaveLength(1);
+  });
 });
 
 describe("TC-API-ADM-ROL-001-003 failures of the store and of the configuration are 5xx and never an empty list (SPEC-110 §51, §21, DEV-API-003, REL-DB-009)", () => {
