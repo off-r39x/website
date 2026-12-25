@@ -37,6 +37,9 @@ const BASE = "/api/v1/public";
 const EVENT_REF = "00000000-0000-4000-8000-0000000000e1";
 const EVENT_REF_2 = "00000000-0000-4000-8000-0000000000e2";
 const ref = (n: number) => `00000000-0000-4000-8000-${n.toString(16).padStart(12, "0")}`;
+// A valid X-Request-Id that holds every counter the seed uses: the response echoes it in meta.request_id,
+// so every run checks that the counter search does not read the request ID (CI run 51292508294).
+const REQUEST_ID = "88817771-6661-4000-8000-666000000000";
 const DAY = 86_400_000;
 const iso = (ms: number) => new Date(ms).toISOString();
 
@@ -398,21 +401,24 @@ describe("TC-API-009-006 API-PUB-001..005 from HTTP to PostgreSQL (SPEC-110 §26
     const app = makeApp();
     const ids = await internalValues();
     for (const path of ALL_PATHS) {
-      const res = await app.get(path);
+      const res = await app.get(path, { "X-Request-Id": REQUEST_ID });
       expect(res.status, path).toBe(200);
+      expect(res.headers.get("X-Request-Id"), path).toBe(REQUEST_ID);
       const text = await res.text();
       expect(text, path).not.toContain(MARKER);
       expect(text, path).not.toMatch(/"(id|event_id|state|created_at|updated_at|checkin_[a-z_]+)"/);
       expect(text, path).not.toMatch(
         /held_quantity|committed_quantity|sales_capacity|sale_control_state/,
       );
-      // meta.request_id is a random UUID (the X-Request-Id of this request), so its digits can match
-      // a counter by chance: search for the counters in the body without it. meta carries nothing else.
+      // meta.request_id is the X-Request-Id (random when none is sent), so its digits can match a counter:
+      // search for the counters in the body without it. meta carries nothing else.
       const { meta, ...rest } = JSON.parse(text) as { meta: unknown };
-      expect(meta, path).toEqual({ request_id: res.headers.get("X-Request-Id") });
+      expect(meta, path).toEqual({ request_id: REQUEST_ID });
       const withoutRequestId = JSON.stringify(rest);
-      for (const counter of ["8881", "7771", "6661", "6660"])
+      for (const counter of ["8881", "7771", "6661", "6660"]) {
+        expect(REQUEST_ID, counter).toContain(counter);
         expect(withoutRequestId, `${path} ${counter}`).not.toContain(counter);
+      }
       // An Internal ID (a decimal integer) is never a JSON string value either.
       for (const id of ids) expect(text, `${path} id ${id}`).not.toContain(`":"${id}"`);
     }
