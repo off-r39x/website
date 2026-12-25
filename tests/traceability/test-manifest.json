@@ -49417,6 +49417,37 @@
       "critical": true
     },
     {
+      "test_case_id": "TC-API-ADM-ROL-002-008",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "API-ADM-ROL-002",
+        "API-IDM-007",
+        "SPEC-110-18",
+        "SPEC-060-22",
+        "SEC-AZ-012"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ROL-002"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp with the Role Assignment repository on app_api_runtime over verified TLS, a stub verifier and Principal source (tests/harness/api/role-assignment-rig.ts roleDbApp), the in-memory rate limit (one per app) and a recording logger; synthetic Business Profiles and synthetic-provider Auth Identities with example.test addresses written by the administrator connection (tests/harness/db/role-assignment-fixtures.ts); every result is read back on the administrator connection; the target's Auth Identity is removed from the synthetic provider (so from auth_read.identity_directory) by the administrator connection after the first execution",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [201, 404],
+      "expected_domain_postconditions": [
+        "A first grant (STAFF, ADMINISTRATOR) with key K is 201; after the target's Auth Identity is removed, the same K and body is 404 RESOURCE_NOT_FOUND (details null, no data), not the recorded outcome; with the Actor's Administrator row revoked as well, the replay is still 404 (step 1 before step 3)"
+      ],
+      "expected_db_postconditions": [
+        "The replay changes no Role Assignment, leaves the one record of the first execution as it was and writes no Audit Event (no denial Audit Event in the order case)"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
       "test_case_id": "TC-API-ADM-ROL-003-003",
       "level": "Integration",
       "suite": "db",

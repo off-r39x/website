@@ -696,6 +696,48 @@ describe("TC-AR-ROLE-005-002 a replay of the same key is the Actor's request too
   }
 });
 
+describe("TC-API-ADM-ROL-002-008 a replay of a grant resolves the target again: when the target's Auth Identity has left the Identity Directory after the first execution, the replay is 404, not the recorded outcome, and 404 comes before the Actor's re-evaluation (SPEC-110 §48 ROL-002 steps 1 and 3, §18.1 API-IDM-007)", () => {
+  const removeIdentity = async (profile: SeededProfile) => {
+    await admin.query("DELETE FROM synthetic_provider.identities WHERE subject = $1::uuid", [
+      profile.authSubject,
+    ]);
+  };
+
+  for (const role of ["STAFF", "ADMINISTRATOR"] as const) {
+    it(`TC-API-ADM-ROL-002-008 (${role}) A grants ${role} to T with key K (201); T's Auth Identity is removed; the same K and body is 404 RESOURCE_NOT_FOUND (details null, no data); T's row and the record stay as the first execution left them and no Audit Event is added`, async () => {
+      const { a, t } = await scene();
+      const request = () => appFor(a).grant({ target_profile_ref: t.ref, role });
+      expect((await request()).status).toBe(201);
+      await removeIdentity(t);
+      const assignments = await storedRoleAssignments(admin);
+      const records = await roleRecords(admin, "API-ADM-ROL-002");
+      expect(records).toHaveLength(1);
+      const audits = await roleAuditRows(admin, ADMIN_OPS);
+      const res = await request();
+      expect(res.status).toBe(404);
+      const body = await bodyOf(res);
+      expect(body.error).toMatchObject({ code: "RESOURCE_NOT_FOUND", details: null });
+      expect(body).not.toHaveProperty("data");
+      expect(await storedRoleAssignments(admin)).toEqual(assignments);
+      expect(await roleRecords(admin, "API-ADM-ROL-002")).toEqual(records);
+      expect(await roleAuditRows(admin, ADMIN_OPS)).toEqual(audits);
+    });
+  }
+
+  it("TC-API-ADM-ROL-002-008 (order) with T's Auth Identity removed and A's Administrator row revoked as well, the replay is 404 (step 1), not 403 (step 3): no denial Audit Event is written", async () => {
+    const { a, t, aRole } = await scene();
+    const request = () => appFor(a).grant({ target_profile_ref: t.ref, role: "STAFF" });
+    expect((await request()).status).toBe(201);
+    await removeIdentity(t);
+    await revokeDirectly(admin, aRole.id);
+    const audits = await roleAuditRows(admin, ADMIN_OPS);
+    const res = await request();
+    expect(res.status).toBe(404);
+    expect((await bodyOf(res)).error).toMatchObject({ code: "RESOURCE_NOT_FOUND", details: null });
+    expect(await roleAuditRows(admin, ADMIN_OPS)).toEqual(audits);
+  });
+});
+
 describe("TC-INV-010-08-002 the guard reads the Actor's Role from the database on every request: after the Administrator Role is revoked the next request is 403 before the repository, whatever the earlier answer was (INV-010-08, SPEC-010 §8, AR-ROLE-005, AR-ROLE-010, SEC-AZ-010)", () => {
   it("TC-INV-010-08-002 with the real Principal source, A grants with key K (201); B revokes A's Administrator row (200); then A's list, a new grant and the retry of K are 403 AUTHORIZATION_DENIED from the guard (Capability denied, no data), and the Role Assignments are as B left them", async () => {
     const a = await seedMember(admin);
