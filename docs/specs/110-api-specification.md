@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-110
 title: API Specification
-version: 2.25.0
+version: 2.26.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -2270,13 +2270,14 @@ SPEC-150 Manual Recovery Runbookとの対応:
 - **Path:** `/api/v1/admin/recovery/notifications/{notification_ref}/reconcile`
 - **Auth:** active `ADMINISTRATOR`; **Capability:** `recovery.exception.execute`
 - **Body:** `{}`
-- **Precondition:** Delivery Job `UNKNOWN_RESULT`、same Attempt / provider key / `business_cause_key`、verified webhook receiptまたはResend server authorityで結果を相関できる。
-- **Provider lookup:** Resend server-to-server照合またはverified webhook receiptの解決はDB transaction外で行う。provider network call中にDB transactionをopenしない。
+- **Precondition:** Delivery Jobが次のいずれかであり、same AttemptのProvider Correlation Key / `business_cause_key`、verified webhook receiptで結果を相関できる。(a) `UNKNOWN_RESULT`。(b) `BLOCKED` で、result `UNKNOWN` のAttemptが残る（`SPEC-120` §25.1 の22時間の期限、または §25.2 のBusiness DB restoreで `BLOCKED` になったJob）。(b) は本operationをAdministratorが明示的に実行したときだけ照合し、自動では適用しない（`SPEC-120` §28.3。G-d6の変更、利用者の決定、2026-12-23）。Consistency Review Caseの有無・内容はpreconditionにしない。ZeptoMailのProvider Result Lookup（Email Logs API）は使わない（`SPEC-120` §28.3、G-d10。利用者の決定、2026-12-21）。
+- **Provider lookup:** ZeptoMailを照会せず、受信済みのverified webhook receiptだけで判定する（`SPEC-120` §28.3）。Send Mail APIは呼ばない（`SPEC-120` `EML-IDM-002`）。一致するreceiptがないことはdefinitive non-acceptanceではない。
 - **Locks / revalidation:** lookup後に`SPEC-120 §30.1`のcanonical local lock order `email_delivery_jobs -> notification_requests -> email_delivery_attempts`でcurrent stateを再取得・再検証してからconditional persistenceする。Case / browser snapshotをpreconditionにしない。
-- **Allowed:** same provider resultをlocal persistenceへ反映し、`SENT` / `CLOSED`へ、またはdefinitive non-acceptanceが安全に確認され上流が許す場合だけretryable pathへ戻す。
-- **Forbidden:** new provider key、recipient変更、blind resend、`SENT` overwrite、元Business Transaction再実行。
-- **Idempotency:** same Attempt / provider key。Source Order / Reservation stateを変更しない。
-- **Errors:** `SPEC-120 §37`のNotification error codeを使用。`409 NOTIFICATION_PROVIDER_RESULT_UNKNOWN`等でblind mutationを拒否する。
+- **Allowed:** same provider resultをlocal persistenceへ反映し、`SENT` / `CLOSED`へ、またはdefinitive non-acceptanceが安全に確認され上流が許す場合だけretryable pathへ戻す。(b) の `BLOCKED` のJobは、Provider Acceptanceを確立できた場合の `SENT` / `CLOSED` だけとし、retryable pathへは戻さない。
+- **Forbidden:** 新Provider Correlation Key、Send Mail APIの呼出し、recipient変更、blind resend、`SENT` overwrite、元Business Transaction再実行。
+- **Idempotency:** same AttemptのProvider Correlation Key。Source Order / Reservation stateを変更しない。
+- **Errors:** `SPEC-120 §37`のNotification error codeを使用。`409 NOTIFICATION_PROVIDER_RESULT_UNKNOWN`等でblind mutationを拒否する。(b) でAcceptanceを確立できなければ `409 NOTIFICATION_PROVIDER_RESULT_UNKNOWN` とし、Jobは `BLOCKED` のまま変えない。
+- **Case:** 本operationはConsistency Review Caseを変えない。`EML_PROVIDER_RESULT_UNRESOLVED` Caseは、本operationの成功後に `API-ADM-REC-007` のpost-verificationでresolveする（`SPEC-150` §53）。
 - **Response 200:** Notification Domain / Processing State safe summary（`notification_ref`, `state`, `processing_state`, safe provider correlation）。Email本文 / provider body / recipient全文を返さない。
 - **Trace:** `EML-*`, `SPEC-150 §53`.
 
@@ -2988,6 +2989,11 @@ retry count / backoff / queue / operator RunbookはSPEC-150。本書§48.5はSPE
 
 - **Status:** `INCORPORATED`（本改訂 v2.20.0）。§29 `API-CHK-001` 手順4へ反映した。§30 `API-ORD-002` の表（`PREPARED` でAttemptが `PENDING`・`UNKNOWN` なら `424`）は変えない。Pull Request #137 のレビューを受けて、手順4にlockの順と、起点から60秒以内の `PENDING`（別の要求がProviderを呼んでいる途中）を見た要求はProviderを呼ばず既存の `424 STRIPE_TEMPORARY_FAILURE` を返すことを加えた（`API-ORD-002` が `PREPARED` の `PENDING` に返す応答と同じ。新しいerror code・stateは加えていない）。続くレビューを受けて、手順6に各callの直前の30秒の期限の確認（`SPEC-150` §21.1）を加え、期限を過ぎた元の処理が回復と並んで同じkeyで呼ばないようにした。さらに続くレビューを受けて、手順4で `UNKNOWN` のAttemptを見た要求はProviderを呼ばず `424` を返し、回復を `SPEC-150` §21.2 のscheduled reconciliationに任せることを明記した。また、60秒を過ぎた `PENDING` を `UNKNOWN` に変える要求は、その変換を最初の業務更新として記録（§18.1）を書き、同じkeyの再送をreplayとして扱うことを明記した。続くレビューを受けて、この変換で、keyに期限内の記録がない初回は記録を書き、記録のあるkeyのreplay（起点を記録して停止した元の要求と同じkeyの再送を含む）は既存の記録を保持したまま変換すると分けた（`API-IDM-006`。一意制約の競合で変換をrollbackしない）。要求・理由・検討した別案は `SPEC-150` §67 `UCR-150-007` に記録した。
 
+### UCR-120-001 — INCORPORATED（SPEC-120起票）
+
+- **Status:** `INCORPORATED`（`SPEC-120 v3.0.0`、本書 v2.25.0）。現在の契約は本文を正とし、本記録は経緯である。
+- **内容:** Email ProviderをResendからZoho ZeptoMailに変えた（`SPEC-120` §61 `UCR-120-001`。プロジェクト所有者の決定、2026-11-17）。`API-ADM-REC-006` の照合を、同じkeyでのResendへの照会から、同じAttemptのProvider Correlation Keyによるverified webhook receiptの照合に置き換え、Send Mail APIを呼ばないことを明記した。ZeptoMailのProvider Result Lookup（Email Logs API）は、S-7の結果から使わないことにした（`SPEC-120` §28.3、G-d10。利用者の決定、2026-12-21）。route・request・response・Capability・Operation IDは変えない。Rate Limitのclass ID `resend_webhook`（§56.1）は変えない（歴史的な識別子。M-5）。版はMINORとした（`SPEC-000` §7.2。利用者の決定、2026-12-09）。PR #165 のレビュー（利用者の決定、2026-12-23）で、G-d6を変え、`API-ADM-REC-006` のpreconditionに、result `UNKNOWN` のAttemptが残る `BLOCKED` のJobを加えた（Administratorの明示的な実行だけ。`SENT` / `CLOSED` だけへ進め、Caseは変えない）。route・request・response・Capability・Operation IDは変えない。
+
 ### UCR-180-008 — INCORPORATED（SPEC-180起票）
 
 - **Status:** `INCORPORATED`（本改訂 v2.20.1）。§31 `API-ORD-003` の `receipt` が `{ "url": ... }` になる条件に、`SPEC-140` `SEC-PAY-017` の照合を満たすことを明記した。改訂前の「`receipt.url`は取得可能な安全なStripe receipt情報だけ」を具体化するだけで、Response shapeは変えない。要求・理由は `SPEC-180` §81 `UCR-180-008` に記録した。
@@ -3062,7 +3068,7 @@ retry count / backoff / queue / operator RunbookはSPEC-150。本書§48.5はSPE
 
 ### UCR-110-025 — INCORPORATED
 
-- **Status:** `INCORPORATED`。本改訂（v2.25.0）で §48.3 の共通の段落と §61 Acceptance 64へ反映し、`SPEC-130` §51（v2.5.0）にWebの変換を加えた（プロジェクト所有者の決定、2026-12-23。要求する変更の5・6は Pull Request #170 のレビューを受けた2026-12-24の決定。`SPEC-000` §8）。§48.3 の各schema（`z.string().datetime()`）は変えていない。新しいerror code・State・Capability・Operation・DB列は追加していない。現在の契約は本文を正とし、以下の要求はその経緯の記録である。
+- **Status:** `INCORPORATED`。本改訂（v2.26.0）で §48.3 の共通の段落と §61 Acceptance 64へ反映し、`SPEC-130` §51（v2.6.0）にWebの変換を加えた（プロジェクト所有者の決定、2026-12-23。要求する変更の5・6は Pull Request #170 のレビューを受けた2026-12-24の決定。`SPEC-000` §8）。§48.3 の各schema（`z.string().datetime()`）は変えていない。新しいerror code・State・Capability・Operation・DB列は追加していない。現在の契約は本文を正とし、以下の要求はその経緯の記録である。
 - 対象: SPEC-110 §48.3（Admin listの日時range。§48.3.1 `created_from` / `created_to`、§48.3.2 `issued_from` / `issued_to`、§48.3.3・§48.3.4 `usage_from` / `usage_to`、§48.3.6 `created_from` / `created_to`・`completed_from` / `completed_to`、§48.3.7 `granted_from` / `granted_to`、§48.3.8 `opened_from` / `opened_to`）、§61。
 - 現在の仕様（改訂前）: §48.3 の共通の段落は「日時rangeは`from` inclusion / `to` inclusionとし、serverで`Asia/Tokyo`業務日をinstantへ正規化する」と定める。一方、各schemaの日時rangeは `z.string().datetime()` で、UTC instant（`Z`）だけを受け付け、日付だけの値やoffset付きの値を受け付けない。serverが業務日をどのinstantへ正規化するのか（入力のinstantをその業務日の始まり・終わりへ広げるのか、そのまま比較するのか）と、`from` が `to` より後の場合の応答が書かれていなかった。PR-L2-4a（`API-ADM-ROL-001`）のレビュー（Pull Request #168）で、契約を確定するよう指摘された。
 - 要求する変更（決定）:
@@ -3075,5 +3081,5 @@ retry count / backoff / queue / operator RunbookはSPEC-150。本書§48.5はSPE
 - 理由: 各schemaはUTC instantしか受け付けないので、serverが業務日へ広げると、Webが送ったinstantと異なる範囲を比べることになり、送った範囲の外の行が含まれる（例えば `to=2026-12-22T00:00:00Z` を東京の2026-12-22の終わりまで広げると、東京の2026-12-22 09:00より後の行も含まれる）。入力のinstantをそのまま比べれば、境界の扱いはWebが決めた範囲と一致し、cursorのbinding（§12 `API-QRY-005`）もその値に結び付けられる。業務日の境界は、画面で日付を入力させるWeb（`SPEC-130` §51）が `Asia/Tokyo` で求めれば足りる。2は、filterの組み合わせとして矛盾していても要求の形式は正しく、該当なしは空の一覧で表せるため。5は、入力をそのまま `timestamptz` へ変換すると最も近いmicrosecondへ丸められ、`to` が切り上がって指定した上限より後の行が含まれうるため（`from` が切り下がれば下限より前の行が含まれうる）。6は、cursorの検証を範囲の逆転より先に行わなければ、変更前のfilterのcursorが黙って受け付けられ、Acceptance 48 と食い違うため。
 - 検討した別案: (A) schemaを日付（`YYYY-MM-DD`）に変え、serverが `Asia/Tokyo` の業務日の始まりから翌日の始まりの前までへ広げる案（すべてのAdmin listのschemaが変わり、時刻の単位で絞り込めなくなる）。(B) 日付とinstantの両方を受け付け、日付だけを業務日へ広げる案（schemaとcursorのbindingの規則が増え、同じ範囲を2通りに書ける）。(C) 入力のinstantを含む業務日の始まり・終わりへserverが広げる案（送ったinstantと比べる範囲が異なり、Webが時刻で絞り込めない）。`from` が `to` より後の場合を `400 VALIDATION_FAILED` とする案（要求の形式は正しく、空の一覧で表せる）。小数秒が7桁以上の値を `400 VALIDATION_FAILED` とする案（すべてのAdmin listのschemaに精度の制約を加えることになり、DBが表せる範囲では5で同じ比較結果を得られる）。いずれも採らなかった。
 - 変更しない場合の影響: serverが業務日へ広げるかどうかを実装ごとに決めることになり、Admin listごとに東京の日付の境界の行の扱いが変わる。Web（`SPEC-130` §51）が何を送ればよいかと、Testの期待値（境界の行を含むか）が仕様から決まらない。
-- 影響を受ける可能性がある仕様書: SPEC-130（§51 に、日付のrangeをWebがinstantへ変換して送ることを加えた。v2.5.0）、SPEC-050（Admin pageの日付の入力。`SPEC-130` §51 を参照するだけで、変更不要）、SPEC-170（日時rangeの境界のTestは、実装のWork PlanがTest Case IDを割り当てる。本文の変更は不要）、SPEC-100（各列は `timestamptz` で、変更不要）。
+- 影響を受ける可能性がある仕様書: SPEC-130（§51 に、日付のrangeをWebがinstantへ変換して送ることを加えた。v2.6.0）、SPEC-050（Admin pageの日付の入力。`SPEC-130` §51 を参照するだけで、変更不要）、SPEC-170（日時rangeの境界のTestは、実装のWork PlanがTest Case IDを割り当てる。本文の変更は不要）、SPEC-100（各列は `timestamptz` で、変更不要）。
 - 範囲外として残す事項: 日付の入力欄・既定の範囲などの画面の表示（`SPEC-130` の画面の章）。

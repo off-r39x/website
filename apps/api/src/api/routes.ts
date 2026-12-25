@@ -201,6 +201,18 @@ export const CART_PURCHASE_ROUTE: RouteRegistration = Object.freeze({
   rateLimitClass: "purchase_checkout",
   resourceReferences: Object.freeze(["offering_ref", "goods_ref"] as const),
 });
+/**
+ * API-CHK-001 (SPEC-110 §29, §56.1, API-RLC-006): registered with the Entry route, i.e. in a release that has a purchase start
+ * dependency (PR-L1-3c, plan Q4 = A). A purchase start that answers 424 leaves its Order PREPARED, and this is the route that
+ * continues that same Order, so the two exist together.
+ */
+export const CHECKOUT_ROUTE: RouteRegistration = Object.freeze({
+  method: "POST",
+  path: "/api/v1/self/orders/:order_ref/checkout",
+  operationId: "API-CHK-001",
+  rateLimitClass: "purchase_checkout",
+  resourceReferences: Object.freeze(["order_ref"] as const),
+});
 /** API-ORD-002 (SPEC-110 §30, §56.1, API-RLC-006): registered only in a release that has an order cancellation dependency. */
 export const ORDER_CANCEL_ROUTE: RouteRegistration = Object.freeze({
   method: "POST",
@@ -220,6 +232,7 @@ const RELEASE_REGISTRIES: ReadonlyMap<string, readonly RouteRegistration[]> = ne
         const added = [
           ...(entry ? [ENTRY_PURCHASE_ROUTE] : []),
           ...(cart ? [CART_PURCHASE_ROUTE] : []),
+          ...(entry ? [CHECKOUT_ROUTE] : []),
           ...(cancel ? [ORDER_CANCEL_ROUTE] : []),
         ];
         const routes = added.length === 0 ? ROUTES : Object.freeze([...ROUTES, ...added]);
@@ -233,13 +246,14 @@ const ROUTES_WITH_ALL_RELEASE_ROUTES = Object.freeze([
   ...ROUTES,
   ENTRY_PURCHASE_ROUTE,
   CART_PURCHASE_ROUTE,
+  CHECKOUT_ROUTE,
   ORDER_CANCEL_ROUTE,
 ]);
 
 /**
  * The route registry of a release (D-7 of PR-L1-2d): the base ROUTES, plus the Entry purchase when the app is given
- * a purchase start dependency, the Cart purchase when `cartPurchase` is true (the app passes both from the one
- * dependency, but each is its own option) and the order cancellation (API-ORD-002) when `orderCancel` is true. A route
+ * a purchase start dependency (and API-CHK-001 with it), the Cart purchase when `cartPurchase` is true (the app passes both
+ * from the one dependency, but each is its own option) and the order cancellation (API-ORD-002) when `orderCancel` is true. A route
  * that is not registered is not mounted, and the sale kinds of API-PUB-005 and API-PUR-ELG-001 follow the registry
  * (UCR-110-004), so nothing here is switched by an environment variable.
  */

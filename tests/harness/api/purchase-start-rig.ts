@@ -236,13 +236,23 @@ export function createRecordingCartPurchaseStore(): RecordingCartPurchaseStore {
  */
 export type PurchaseStartDependency = NonNullable<Parameters<typeof createApp>[0]["purchaseStart"]>;
 
+/** The API-CHK-001 port of a `purchaseStart` dependency for a test that does not call the Checkout route: it answers nothing. */
+export function unusedCheckoutContinuation(): PurchaseStartDependency["checkoutContinuation"] {
+  return {
+    continueCheckout: async () => {
+      throw new Error("the Checkout continuation was not expected to be called");
+    },
+  };
+}
+
 /** A fully synthetic `purchaseStart` dependency (all doubles), for tests that only need the route mounted. */
 export function syntheticPurchaseStart() {
   const entryPurchases = createRecordingEntryPurchaseStore();
   const cartPurchases = createRecordingCartPurchaseStore();
   const eligibility = createRecordingPurchaseEligibilityStore();
   const checkout = createCheckoutActivationDouble();
-  return { entryPurchases, cartPurchases, eligibility, checkout };
+  const checkoutContinuation = unusedCheckoutContinuation();
+  return { entryPurchases, cartPurchases, eligibility, checkout, checkoutContinuation };
 }
 
 /** The Principal source of a verified Email and a Business Profile (the reference the service must pass on). */
@@ -366,7 +376,15 @@ function assemble(options: AssembleOptions) {
     publicContent: createRecordingPublicContentStore(),
     ...(options.omitPurchaseStart
       ? {}
-      : { purchaseStart: { entryPurchases, cartPurchases, eligibility, checkout } }),
+      : {
+          purchaseStart: {
+            entryPurchases,
+            cartPurchases,
+            eligibility,
+            checkout,
+            checkoutContinuation: unusedCheckoutContinuation(),
+          },
+        }),
     ...(options.omitEligibilityRoute ? {} : { purchaseEligibility: eligibility }),
     ...(options.drain ? { draining: () => state.draining } : {}),
     ...(options.allowedHosts ? { allowedHosts: options.allowedHosts } : {}),

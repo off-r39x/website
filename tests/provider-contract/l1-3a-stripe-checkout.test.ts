@@ -5,7 +5,10 @@
 import { randomUUID } from "node:crypto";
 import { expect, it } from "vitest";
 import { client } from "../../packages/providers/stripe/src/client.ts";
-import { createStripeCheckoutCreator } from "../../packages/providers/stripe/src/index.ts";
+import {
+  createStripeCheckoutCreator,
+  createStripeLookup,
+} from "../../packages/providers/stripe/src/index.ts";
 
 const KEY_VARIABLE = "PROVIDER_CONTRACT_STRIPE_SECRET_KEY";
 
@@ -17,7 +20,7 @@ function requireTestKey(): string {
   return value;
 }
 
-it("TC-INF-PRV-002-001 creates a test-mode Checkout Session that offers card, replays the same key to the same Session and rejects a changed payload under the same key", async () => {
+it("TC-INF-PRV-002-001 creates a test-mode Checkout Session that offers card, reads its URL back with the re-use lookup, replays the same key to the same Session and rejects a changed payload under the same key", async () => {
   const key = requireTestKey();
   const creator = createStripeCheckoutCreator(key, "test");
   const nowSeconds = () => Math.floor(Date.now() / 1000);
@@ -48,6 +51,17 @@ it("TC-INF-PRV-002-001 creates a test-mode Checkout Session that offers card, re
   expect(created.payment_method_types).toEqual(["card"]);
   // adaptive_pricing.enabled=false was accepted: no buyer is charged in another currency.
   expect(created.adaptive_pricing?.enabled === true).toBe(false);
+
+  // PR-L1-3c (SPEC-110 section 29 step 3): re-using an Active Checkout reads the open Session back with the lookup and
+  // returns its url. The real retrieve must give an open Session whose url passes the lookup's Checkout URL rule (the same
+  // as a created one) and is the URL the creation returned. Booleans only, so a failure never prints the Session ID or URL.
+  const read = await createStripeLookup(key).checkout(first.sessionId);
+  expect({
+    kind: read.kind,
+    open: read.kind === "FOUND" && read.status === "open",
+    url: read.kind === "FOUND" && typeof read.url === "string" && read.url.startsWith("https://"),
+    sameUrl: read.kind === "FOUND" && read.url === first.url,
+  }).toEqual({ kind: "FOUND", open: true, url: true, sameUrl: true });
 
   const replay = await creator.createCheckoutSession(base);
   expect(replay.kind).toBe("SUCCEEDED");

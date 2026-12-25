@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-050
 title: Page and Screen Specification
-version: 2.4.0
+version: 2.5.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -777,7 +777,7 @@ Cart購入開始は `API-PUR-CART-001` を使用する。既存の単品購入AP
 
 ### 15.0 認証方式共通仕様
 
-`PG-AUTH-001` と `PG-AUTH-003` はEmail+Password、Google、Email OTP、Magic Linkの4方式を共通提供する。全方式で初回登録を許可し、方式切替でContinuation Intentを失わない。GitHub/Discord等は表示しない。方式成功表示だけで業務認可済みとはしない。認証EmailはNeon標準TemplateをResend SMTPで配送し、独自本文Webhookを用いない。メール受信者・到達状況は画面上の本人性・認可根拠ではない。
+`PG-AUTH-001` と `PG-AUTH-003` はEmail+Password、Google、Email OTP、Magic Linkの4方式を共通提供する。全方式で初回登録を許可し、方式切替でContinuation Intentを失わない。GitHub/Discord等は表示しない。方式成功表示だけで業務認可済みとはしない。認証EmailはNeon標準TemplateをZeptoMail SMTPで配送し、独自本文Webhookを用いない。メール受信者・到達状況は画面上の本人性・認可根拠ではない。
 
 - Email+Password: EmailとPasswordを入力。既存Password制約12〜128文字を維持し、登録では確認入力も求める。
 - Google: Google認証開始Button。取消・閉じるはGuestのまま同画面へ戻し、別方式を選べる。
@@ -1848,6 +1848,11 @@ SPEC-050では以下だけをCanonicalに定義する。
 `SPEC-030` `UCR-030-003`（支払前に終端したOrderのGoods Order Itemを `CANCELED` にし、Handoffを作らない）を、v2.3.0で §18.11（Handoffを持たないItem、取消済みの表示）と §18.12（`CANCELED` でHandoffなしの行）へ反映した。要求・理由・検討した別案は `SPEC-030` §28 に記録した。
 
 本書内の記述の不整合と不足を解消する次の要求を本文へ取り込んだ（`UCR-050-001` / `UCR-050-002` は v2.1.1、`UCR-050-003` は v2.2.0）。現在の契約は本文を正とし、以下の記録を別の契約として実装しない。
+
+### UCR-120-001 — INCORPORATED（SPEC-120起票）
+
+- **Status:** `INCORPORATED`（`SPEC-120 v3.0.0`、本書 v2.5.0）。現在の契約は本文を正とし、本記録は経緯である。
+- **内容:** Email ProviderをResendからZoho ZeptoMailに変えた（`SPEC-120` §61 `UCR-120-001`。プロジェクト所有者の決定、2026-11-17）。認証EmailのSMTPの名前を変えた（Neon標準Templateと独自本文Webhookを用いないことは変えない）。版はMINORとした（`SPEC-000` §7.2。利用者の決定、2026-12-09）。
 
 ### UCR-050-001 — INCORPORATED
 

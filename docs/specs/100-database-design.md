@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-100
 title: Database Design
-version: 2.12.0
+version: 2.13.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -88,7 +88,7 @@ Business Databaseは `SPEC-010` のとおり **Neon PostgreSQL** とし、Hono A
 
 **DB-ARC-005:** Stripeは外部Payment Authorityであり、`app` schemaはcard number、CVC、raw payment method secretを保存しない。
 
-**DB-ARC-006:** DB transactionをStripe / Resend等のnetwork call中に長時間openしない。外部処理の結果不明はCheckout Attempt、Webhook Receipt、Refund Record等の追跡rowで表現し、Business ConfirmationだけをDB内atomic transactionとして成立させる。
+**DB-ARC-006:** DB transactionをStripe / ZeptoMail等のnetwork call中に長時間openしない。外部処理の結果不明はCheckout Attempt、Webhook Receipt、Refund Record等の追跡rowで表現し、Business ConfirmationだけをDB内atomic transactionとして成立させる。
 
 Trace: `INV-010-01`, `INV-010-07〜10`, `BR-ORD-001〜010`, `PAY-CHK-*`, `PAY-CFM-*`.
 
@@ -1919,7 +1919,7 @@ Order -> Allocation/Hold -> Capacity/Inventory/Slot -> Entitlement
 
 とする。各operationの具体順は次表を優先する。
 
-Entry／Goodsの全購入開始経路（単品互換APIを含む）は、Profile → 全Offering（ID昇順）→ 全Goods Inventory（goods_id昇順）を共通順とする。既存Orderの複合確定／解放はOrder → 全Entry Allocation（ID昇順）→ 全Goods Allocation（ID昇順）→ 全Offering（ID昇順）→ 全Inventory（goods_id昇順）→ 全権利の順でlockする。支払前の解放（Goods単独を含む）では、権利の位置で当該OrderのGoods Order Item（`order_item_id` 昇順）を更新する（`SPEC-030` §16.3）。同じTransaction内でこの資源順を逆転させない。Stripe／Resend呼出しはlock保持中に行わない。`Idempotency-Key` を受けるOperationは、`app.idempotency_records` の行のINSERT位置も同じ順序に従う（§43.1 `DB-IDM-002`。Business Profileを `FOR UPDATE` するOperationではその後、しないOperationでは他の業務rowのlockより前）。
+Entry／Goodsの全購入開始経路（単品互換APIを含む）は、Profile → 全Offering（ID昇順）→ 全Goods Inventory（goods_id昇順）を共通順とする。既存Orderの複合確定／解放はOrder → 全Entry Allocation（ID昇順）→ 全Goods Allocation（ID昇順）→ 全Offering（ID昇順）→ 全Inventory（goods_id昇順）→ 全権利の順でlockする。支払前の解放（Goods単独を含む）では、権利の位置で当該OrderのGoods Order Item（`order_item_id` 昇順）を更新する（`SPEC-030` §16.3）。同じTransaction内でこの資源順を逆転させない。Stripe／ZeptoMail呼出しはlock保持中に行わない。`Idempotency-Key` を受けるOperationは、`app.idempotency_records` の行のINSERT位置も同じ順序に従う（§43.1 `DB-IDM-002`。Business Profileを `FOR UPDATE` するOperationではその後、しないOperationでは他の業務rowのlockより前）。
 
 ## 48. Business Transaction matrix
 
@@ -2468,6 +2468,11 @@ Retry count、backoff、reconciliation、Review Case解消Runbookを定義する
 | UCR-030-006 | INCORPORATED | §9 `DB-MNY-003`（金額の上限のCHECK。`ck_entry_ticket_offerings_unit_amount_limit`、`ck_karaoke_sales_configurations_unit_amount_limit`、`ck_goods_unit_amount_limit`、`ck_order_items_unit_amount_limit`、`ck_order_items_line_total_amount_limit`、`ck_orders_total_amount_limit`）、§15.1〜§15.3・§16・§17の列の注記、§13.5 `DB-SEED-003` の販売設定の `unit_amount` の検証。要求と理由は `SPEC-030` §28 |
 
 既存の `UCR-130-005` は引き続き `DEFERRED_NONBLOCKING` であり、運用Indexの先取り追加は行わない。
+
+### UCR-120-001 — INCORPORATED（SPEC-120起票）
+
+- **Status:** `INCORPORATED`（`SPEC-120 v3.0.0`、本書 v2.13.0）。現在の契約は本文を正とし、本記録は経緯である。
+- **内容:** Email ProviderをResendからZoho ZeptoMailに変えた（`SPEC-120` §61 `UCR-120-001`。プロジェクト所有者の決定、2026-11-17）。`DB-ARC-006` とlock順の節のnetwork callの例示を変えた。Email delivery support tableは `SPEC-120` §38〜§41 が所有する（`provider` のCHECKは `ZEPTOMAIL`、列 `provider_correlation_key`）。本書の表・制約は変えない。版はMINORとした（`SPEC-000` §7.2。利用者の決定、2026-12-09）。
 
 ### UCR-100-004
 
