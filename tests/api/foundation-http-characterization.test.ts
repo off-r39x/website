@@ -1374,7 +1374,7 @@ describe("TC-DEV-API-002-002 route table and public surface of app.ts (DEV-API-0
     }
   });
 
-  it("the app with a purchaseStart dependency mounts the recorded list plus the four entries of POST /api/v1/self/purchases/entry and of POST /api/v1/self/purchases/cart (guard, body validator, admission, handler each), and nothing else changes (PR-L1-2d, PR-L1-2d-2)", () => {
+  it("the app with a purchaseStart dependency mounts the recorded list plus the four entries of POST /api/v1/self/purchases/entry, of POST /api/v1/self/purchases/cart and of POST /api/v1/self/orders/:order_ref/checkout (guard, body validator, admission, handler each), and nothing else changes (PR-L1-2d, PR-L1-2d-2)", () => {
     const ENTRY = "/api/v1/self/purchases/entry";
     const CART = "/api/v1/self/purchases/cart";
     const authRoutes = AUTH_PATHS.flatMap(([method, path]) => [
@@ -1394,11 +1394,16 @@ describe("TC-DEV-API-002-002 route table and public surface of app.ts (DEV-API-0
       ["POST", CART],
       ["POST", CART],
     ]);
-    expect(withEntry.filter(([, path]) => path !== ENTRY && path !== CART)).toEqual([
-      ...SELF_AND_BEFORE,
-      ...authRoutes,
-      ...HEALTH,
+    const CHECKOUT = "/api/v1/self/orders/:order_ref/checkout";
+    expect(withEntry.filter(([, path]) => path === CHECKOUT)).toEqual([
+      ["POST", CHECKOUT],
+      ["POST", CHECKOUT],
+      ["POST", CHECKOUT],
+      ["POST", CHECKOUT],
     ]);
+    expect(
+      withEntry.filter(([, path]) => path !== ENTRY && path !== CART && path !== CHECKOUT),
+    ).toEqual([...SELF_AND_BEFORE, ...authRoutes, ...HEALTH]);
     // The minimal app (no purchase start dependency) never has the route; no other purchase start path exists.
     expect(routesOf(minimalRig()).some(([, path]) => path === ENTRY || path === CART)).toBe(false);
     expect(

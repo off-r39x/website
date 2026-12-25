@@ -145,6 +145,9 @@ importers:
       '@off-r39x/observability':
         specifier: workspace:*
         version: link:../../packages/observability
+      '@off-r39x/provider-stripe':
+        specifier: workspace:*
+        version: link:../../packages/providers/stripe
       '@off-r39x/rate-limit-redis':
         specifier: workspace:*
         version: link:../../packages/rate-limit-redis

@@ -36,6 +36,8 @@ export const EVENT_NAMES = [
   "authorization.last_admin_protection.triggered",
   "db.transaction.retry_scheduled",
   "payment.order.purchase_started",
+  "payment.checkout.attempt_created",
+  "payment.checkout.binding_completed",
   "payment.checkout.provider_call",
   "payment.confirmation.completed",
   "refund.provider_call",

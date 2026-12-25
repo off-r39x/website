@@ -24,6 +24,16 @@ const ENTRY_ROUTE = {
   rateLimitClass: "purchase_checkout",
   resourceReferences: ["offering_ref"],
 };
+// PR-L1-3c C1 (Q4 = A): API-CHK-001 is registered with the purchase start (the app passes one flag), so an Entry-registered release holds
+// it too: the catalog stays eight combinations. This file reads that as "the route is added together with the Entry route".
+const CHECKOUT_PATH = "/api/v1/self/orders/:order_ref/checkout";
+const CHECKOUT_ROUTE = {
+  method: "POST",
+  path: CHECKOUT_PATH,
+  operationId: "API-CHK-001",
+  rateLimitClass: "purchase_checkout",
+  resourceReferences: ["order_ref"],
+};
 const purchaseOperations = (registry: readonly { operationId: string | null }[]) =>
   registry
     .map((route) => route.operationId)
@@ -35,10 +45,13 @@ describe("TC-API-004-205 releaseRouteRegistry (plan D-7)", () => {
     expect(releaseRouteRegistry({ entryPurchase: false })).toBe(ROUTES);
   });
 
-  it("TC-API-004-205 with an Entry purchase the registry is ROUTES plus exactly one route: POST /api/v1/self/purchases/entry, purchase_checkout, resource reference offering_ref", () => {
+  it("TC-API-004-205 with an Entry purchase the registry is ROUTES plus exactly two routes: POST /api/v1/self/purchases/entry (purchase_checkout, offering_ref) and API-CHK-001 POST /api/v1/self/orders/:order_ref/checkout (purchase_checkout, order_ref; PR-L1-3c, plan Q4 = A)", () => {
     const registry = releaseRouteRegistry({ entryPurchase: true });
-    expect(registry).toHaveLength(ROUTES.length + 1);
-    expect(registry.filter((route) => !ROUTES.includes(route))).toEqual([ENTRY_ROUTE]);
+    expect(registry).toHaveLength(ROUTES.length + 2);
+    expect(registry.filter((route) => !ROUTES.includes(route))).toEqual([
+      ENTRY_ROUTE,
+      CHECKOUT_ROUTE,
+    ]);
     for (const route of ROUTES) expect(registry).toContain(route);
     expect(Object.isFrozen(registry)).toBe(true);
   });
@@ -48,7 +61,7 @@ describe("TC-API-004-205 releaseRouteRegistry (plan D-7)", () => {
     expect(() => assertRouteRegistry(releaseRouteRegistry({ entryPurchase: false }))).not.toThrow();
   });
 
-  it("TC-API-004-205 no Cart, Goods or Karaoke purchase start and no Checkout and no Order cancel Operation is registered in either registry (UCR-RELSCOPE-001)", () => {
+  it("TC-API-004-205 no Cart, Goods or Karaoke purchase start and no Order cancel Operation is registered in either registry, and API-CHK-001 only with the Entry purchase (UCR-RELSCOPE-001, PR-L1-3c)", () => {
     expect(purchaseOperations(ROUTES)).toEqual(["API-PUR-ELG-001"]);
     expect(purchaseOperations(releaseRouteRegistry({ entryPurchase: true }))).toEqual([
       "API-PUR-ELG-001",
@@ -59,10 +72,11 @@ describe("TC-API-004-205 releaseRouteRegistry (plan D-7)", () => {
       "API-PUR-CART-001",
       "API-PUR-GDS-001",
       "API-PUR-KRK-001",
-      "API-CHK-001",
       "API-ORD-002",
     ])
       expect(ids, forbidden).not.toContain(forbidden);
+    expect(ids.filter((id) => id === "API-CHK-001")).toHaveLength(1);
+    expect(ROUTES.map((route) => route.operationId)).not.toContain("API-CHK-001");
   });
 
   it("TC-API-004-205 the base ROUTES has no purchase start Operation and its classifier does not know the Entry path (classifyRequest, cache-control and the read-only POST list are unchanged)", () => {

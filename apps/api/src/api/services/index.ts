@@ -7,6 +7,17 @@ import type { RoleAssignmentMutationStore } from "./role-assignment-mutation.ts"
 
 /** What the app needs of the Role Assignment repository: the list (API-ADM-ROL-001) and the mutations (002 / 003). */
 export type RoleAssignmentStore = RoleAssignmentListStore & RoleAssignmentMutationStore;
+
+export {
+  type CheckoutActivationDeps,
+  type CheckoutAttemptStore,
+  type CheckoutClaim,
+  type CheckoutContinuation,
+  type CheckoutContinuationData,
+  type CheckoutNoopRecord,
+  type ContinueCheckoutResult,
+  createCheckoutActivationService,
+} from "./checkout-activation.ts";
 export { type ConstraintTable, resolveConstraintViolation } from "./constraint-violation.ts";
 export {
   type CancelClaim,

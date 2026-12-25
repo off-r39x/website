@@ -529,11 +529,13 @@ describe("TC-CON-001-025 a bind and a start on the same Order at the same time e
 
 // ---- TC-DB-PAY-002-002 --------------------------------------------------------------------------------
 
-describe("TC-DB-PAY-002-002 another Order that commits the same Stripe Session ID after bind's own read makes the Binding INSERT fail with 23505, which is thrown and never retried (DB-PAY-002, REL-DB-002, PAY-CHK-005, SPEC-110 §29 step 11)", () => {
+describe("TC-DB-PAY-002-002 another Order that commits the same Stripe Session ID after bind's own read makes the Binding INSERT fail with 23505, which bind takes back to its savepoint and answers as not_bound SESSION_MISMATCH (attemptMarkedUnknown false), never retried (DB-PAY-002, REL-DB-002, PAY-CHK-005, SPEC-110 §29 step 11)", () => {
   // Unlike TC-DB-PAY-003-003 (the other Order's Binding is already committed when bind reads, so step 4 answers
   // not_bound SESSION_MISMATCH and marks the Attempt UNKNOWN), here the other Binding is uncommitted at that read, so the
   // read sees nothing and bind reaches its INSERT, which waits on the unique index until the other transaction commits.
-  it("TC-DB-PAY-002-002 bind rejects with 23505 on uq_payment_bindings_stripe_checkout_session_id, the transaction runs once (no retry), and this Order's Binding, Attempt and Order do not change", async () => {
+  // The 23505 does not abort the transaction: bind rolls back to its savepoint, writes nothing, and the transaction ends with the
+  // not_bound answer, so this Order's Attempt, Order and Bindings are as they were (UCR-110-023 branch 5).
+  it("TC-DB-PAY-002-002 bind answers not_bound / SESSION_MISMATCH / attemptMarkedUnknown false for the 23505 on uq_payment_bindings_stripe_checkout_session_id, the transaction runs once (no retry), and this Order's Binding, Attempt and Order do not change", async () => {
     const other = await seedPreparedOrder(admin, seedPool);
     const otherStart = await startAttempt(createCheckoutAttemptRepository(seedPool), other);
     const otherAttemptId = first(
@@ -564,12 +566,15 @@ describe("TC-DB-PAY-002-002 another Order that commits the same Stripe Session I
 
     expect(result.outcomes).toHaveLength(1);
     const outcome = first(result.outcomes);
-    if (outcome.settled !== "error")
-      throw new Error(
-        `bind resolved (${JSON.stringify(Object.keys(outcome.value))}) instead of throwing`,
-      );
-    expect(outcome.code).toBe("23505");
-    expect(outcome.message).toContain("uq_payment_bindings_stripe_checkout_session_id");
+    // UCR-110-023 branch 5: the unique violation is not thrown. It is rolled back and answered as a Session ID collision that
+    // did not mark this Attempt (the transaction rolled back, so the Attempt is unchanged).
+    if (outcome.settled === "error")
+      throw new Error(`bind threw (${outcome.code}) instead of answering not_bound`);
+    expect(outcome.value).toEqual({
+      status: "not_bound",
+      reason: "SESSION_MISMATCH",
+      attemptMarkedUnknown: false,
+    });
     expect(result.retries, "a unique violation is not retried").toBe(0);
     expect(result.deadlockRetries).toBe(0);
     expect(result.auditAfter, "no audit event is written").toBe(result.auditBefore);

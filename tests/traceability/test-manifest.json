@@ -16758,7 +16758,8 @@
         "The app schema object and both tables use the schema name app",
         "@off-r39x/db root exports exactly the 31 runtime names (including validateDatabaseOptions from PR-B3 (the URL and role checks of createDatabase on their own), createWebhookReceiptRepository from PR-L1-4a (the Receipt resolve and the takeover of API-WHK-001), createCheckoutAttemptRepository from PR-L1-3b, createOrderCancellationRepository from PR-L1-2e-3 (the cancel context read, the replay record read and the release of API-ORD-002), createOwnerOrderReadRepository from PR-L1-2e-1a (the owner Order detail read of API-ORD-003), BusinessProfileNotFoundError from PR #126 (the typed missing Profile of the Entry purchase transaction), createOrderReleaseRepository from PR-L1-2e-2, createEntryPurchaseRepository from PR-L1-2c, createPurchaseEligibilityRepository from PR-L1-2b-1, enqueueNotificationRequest and openConsistencyReviewCase from PR-L1-1c, createPublicContentRepository from PR-L2-3, createCurrentProfileRepository from PR-L2-1a, classifyDatabaseError, DatabaseUnavailableError and isDatabaseUnavailableCode from PR-S0-3a, and isDatabaseTemporaryFailure and typeDirectQueryFailure from the PR #66 round 6 follow-up) and does not export the schema",
         "PR-L1-2e-3: the root runtime surface has createOrderCancellationRepository (28 names), a new Operation's read and release (SPEC-110 section 30), not an implementation detail",
-        "PR-L2-4a: @off-r39x/db root also exports createRoleAssignmentRepository (the Role Assignment list of API-ADM-ROL-001), so it exports exactly the 32 runtime names"
+        "PR-L1-3c: @off-r39x/db also exports createCheckoutContinuationRepository (the NOOP record of API-CHK-001), 32 runtime names in all",
+        "PR-L2-4a: @off-r39x/db root also exports createRoleAssignmentRepository (the Role Assignment list of API-ADM-ROL-001), so it exports exactly the 33 runtime names (with createCheckoutContinuationRepository of PR-L1-3c)"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -20900,7 +20901,8 @@
         "PR-L1-2e-1a C-1a-R (SEC-PAY-017, UCR-180-008): the runtime surface gains receiptUrlHost (steps 1-5 of the Receipt URL check), 38 runtime values in all",
         "PR-L1-2e-1b (API-ORD-001): the runtime surface gains orderListQuerySchema and orderListResponseSchema, 40 runtime values in all (orderListItemSchema is not exported)",
         "PR-L1-2e-3 (API-ORD-002): the runtime surface gains createSelfOrderCancelRpc, orderCancelRequestSchema and orderCancelResponseSchema, 43 runtime values in all (orderListItemSchema is still not exported)",
-        "PR-L2-4a: @off-r39x/api-contract also exports createAdminRolesRpc, roleAssignmentListQuerySchema and roleAssignmentListResponseSchema for API-ADM-ROL-001 (46 runtime values in all); the compile-time check that AppType carries GET /api/v1/admin/role-assignments is added with the builder in PR-L2-4a C4"
+        "PR-L1-3c (API-CHK-001): the runtime surface gains checkoutRequestSchema, checkoutResponseSchema and createSelfCheckoutRpc, 46 runtime values in all",
+        "PR-L2-4a: @off-r39x/api-contract also exports createAdminRolesRpc, roleAssignmentListQuerySchema and roleAssignmentListResponseSchema for API-ADM-ROL-001 (49 runtime values in all, with the three of PR-L1-3c); the compile-time check that AppType carries GET /api/v1/admin/role-assignments is added with the builder in PR-L2-4a C4"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -22501,6 +22503,7 @@
         "PR-L1-2d-2: an app given a purchaseStart dependency mounts, besides the four entries of POST /api/v1/self/purchases/entry, the four entries of POST /api/v1/self/purchases/cart (guard, body validator, admission, handler); an app without it has neither, and nothing else changes",
         "PR-L1-2e-1b: the base registry mounts GET /api/v1/self/orders (API-ORD-001) as a guard entry, a query validator entry and a handler entry, after the API-ORD-003 entries (the builder adds the list after the detail), for both configurations, and /api/v1/self/orders joins the self paths that may be mounted; the change is by the specification (a new Operation), not by the implementation",
         "PR-L1-2e-3: an app with the orderCancellation dependency mounts POST entries (a guard, a body validator and a handler at least) on /api/v1/self/orders/:order_ref/cancel and nothing else changes; apps without it never have the path",
+        "PR-L1-3c review F-1: an app given purchaseStart (which now requires checkoutContinuation) also mounts the four entries (guard, body, admission, handler) of POST /api/v1/self/orders/:order_ref/checkout (API-CHK-001) with the Entry and Cart entries; every other route is unchanged",
         "PR-L2-4a: the base registry mounts GET /api/v1/admin/role-assignments (API-ADM-ROL-001) for both configurations as at least a guard, a query validator and a handler entry, GET only, right after the self routes and before the auth proxy (the app without its Role Assignment store answers 503, so the route is not conditional); it is the only admin path mounted; the change is by the specification (a new Operation), not by the implementation",
         "PR-L2-4b: the same builder mounts, after the list entries, POST /api/v1/admin/role-assignments (API-ADM-ROL-002: a guard, a body validator, an admission and a handler) and POST /api/v1/admin/role-assignments/:role_assignment_ref/deactivate (API-ADM-ROL-003: a guard, a reference check, an admission and a handler) for both configurations, so the admin paths are exactly ROL-001, ROL-002 and ROL-003 (3, 4 and 4 entries, in this order); the change is by the specification (new Operations), not by the implementation"
       ],
@@ -38690,7 +38693,9 @@
         "releaseRouteRegistry({ entryPurchase: false }) is ROUTES itself and ({ entryPurchase: true }) is ROUTES plus exactly POST /api/v1/self/purchases/entry (purchase_checkout, resource reference offering_ref), which passes assertRouteRegistry; no Cart, Goods, Karaoke or Checkout Operation and no Order cancel Operation (API-ORD-002) is registered by the entryPurchase option alone (it is added only by the separate orderCancel option, PR-L1-2e-3) (API-ORD-001, the Order list, joined the base ROUTES in PR-L1-2e-1b because of UCR-110-019 and is no longer forbidden); the base ROUTES and classifier are unchanged by the purchase routes (API-ORD-003 joined the base ROUTES in PR-L1-2e-1a because of UCR-110-019, and TC-SEC-API-029-201 asserts it)",
         "An app with no purchaseStart dependency mounts the same routes as before, answers POST and GET on the Entry path with 404 RESOURCE_NOT_FOUND without calling anything, and keeps every Entry target SALES_STOPPED in API-PUR-ELG-001 and API-PUB-005",
         "An app with the dependency adds the four entries of the Entry route and the four entries of the Cart route, and follows the sale conditions for ENTRY and GOODS in API-PUR-ELG-001, API-PUB-005 and API-PUB-010 (AVAILABLE, SALES_STOPPED, SOLD_OUT, the period reasons first) while KARAOKE stays stopped; the Goods and Karaoke starts are 404",
-        "PR-L1-2e-3: releaseRouteRegistry({ entryPurchase, cartPurchase, orderCancel }) adds exactly POST /api/v1/self/orders/:order_ref/cancel (API-ORD-002, purchase_checkout, resource reference order_ref) when orderCancel is true, passes assertRouteRegistry in every combination, returns the same array as before when it is omitted or false, gives the path to the classifier for POST only, and the path is a bounded log template"
+        "PR-L1-2e-3: releaseRouteRegistry({ entryPurchase, cartPurchase, orderCancel }) adds exactly POST /api/v1/self/orders/:order_ref/cancel (API-ORD-002, purchase_checkout, resource reference order_ref) when orderCancel is true, passes assertRouteRegistry in every combination, returns the same array as before when it is omitted or false, gives the path to the classifier for POST only, and the path is a bounded log template",
+        "PR-L1-3c: releaseRouteRegistry({ entryPurchase: true }) is ROUTES plus the Entry route and exactly POST /api/v1/self/orders/:order_ref/checkout (API-CHK-001, purchase_checkout, resource reference order_ref), which passes assertRouteRegistry; the checkout path is a bounded log template and is registered only with the Entry route (reading of SPEC-110 section 29 and the plan Q4, pending the implementation)",
+        "PR-L1-3c review F-1: an app given purchaseStart (which now requires checkoutContinuation) also mounts the four entries (guard, body, admission, handler) of POST /api/v1/self/orders/:order_ref/checkout (API-CHK-001) with the Entry and Cart entries; every other route is unchanged"
       ],
       "expected_db_postconditions": [],
       "critical": false
@@ -39990,7 +39995,7 @@
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [
-        "a replay returns the same Session; the same key with different params is rejected as idempotency_error"
+        "a replay returns the same Session; the same key with different params is rejected as idempotency_error; createStripeLookup().checkout() of the created Session (the re-use read of SPEC-110 section 29 step 3) is FOUND, open, with an https url equal to the created one"
       ],
       "expected_observability": [],
       "sensitivity_class": "synthetic",
@@ -42895,7 +42900,7 @@
         "A refusal on an Attempt that was already UNKNOWN before the transaction answers attemptMarkedUnknown false (only the start of UNKNOWN is reported, SPEC-160 reliability.unknown_result.opened), whether the reason is the same or another"
       ],
       "expected_db_postconditions": [
-        "No Binding is written; the Order stays PREPARED with the same updated_at; the Attempt is UNKNOWN with last_error_code equal to the reason and its key unchanged; a refusal on an already UNKNOWN Attempt sets last_error_code to the latest reason and changes nothing else"
+        "No Binding is written; the Order stays PREPARED with the same updated_at; the Attempt is UNKNOWN with last_error_code equal to the reason and its key unchanged; a refusal on an already UNKNOWN Attempt changes nothing, last_error_code and updated_at included (SPEC-110 section 29 branches 3 and 5)"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [],
@@ -42993,10 +42998,10 @@
       "fault_points": [],
       "expected_http": null,
       "expected_domain_postconditions": [
-        "recordCheckoutAttemptResult records PENDING to FAILED (response time, error code) and PENDING or UNKNOWN to UNKNOWN (error code, no response time); UNKNOWN is not turned into FAILED, and FAILED and SUCCEEDED Attempts answer unchanged with the current result; an Attempt of another Order throws"
+        "recordCheckoutAttemptResult records PENDING to FAILED (response time, error code) and PENDING or UNKNOWN to UNKNOWN (error code, no response time); with onlyIfPending an UNKNOWN Attempt is unchanged; UNKNOWN is not turned into FAILED, and FAILED and SUCCEEDED Attempts answer unchanged with the current result; an Attempt of another Order throws"
       ],
       "expected_db_postconditions": [
-        "Only the Attempt's state, response time, error code and updated_at change; the Order and Bindings are never touched; an unchanged answer writes nothing"
+        "Only the Attempt's state, response time, error code and updated_at change; the Order and Bindings are never touched; an unchanged answer writes nothing; recorded tells the result before it (previous PENDING, or UNKNOWN for UNKNOWN again)"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [],
@@ -43361,12 +43366,7 @@
       "test_case_id": "TC-DB-PAY-002-002",
       "level": "Concurrency",
       "suite": "db",
-      "upstream_rule_ids": [
-        "DB-PAY-002",
-        "REL-DB-002",
-        "PAY-CHK-005",
-        "SPEC-110-29"
-      ],
+      "upstream_rule_ids": ["DB-PAY-002", "REL-DB-002", "PAY-CHK-005", "SPEC-110-29", "UCR-110-023"],
       "system_invariant_ids": [
         "INV-010-10"
       ],
@@ -43383,7 +43383,7 @@
       "fault_points": [],
       "expected_http": null,
       "expected_domain_postconditions": [
-        "bindCheckoutAndAwaitPayment rejects (it does not resolve to not_bound) with SQLSTATE 23505 naming uq_payment_bindings_stripe_checkout_session_id when another Order commits the same Session ID after bind's own read"
+        "bindCheckoutAndAwaitPayment resolves to not_bound / SESSION_MISMATCH / attemptMarkedUnknown false (UCR-110-023 branch 5; it does not throw) for the SQLSTATE 23505 on uq_payment_bindings_stripe_checkout_session_id when another Order commits the same Session ID after bind's own read"
       ],
       "expected_db_postconditions": [
         "The transaction runs once: db.transaction.retry_scheduled is 0 (no deadlock retry either), no audit event is written; this Order's Binding, Attempt (still PENDING) and Order (still PREPARED) are unchanged by the rollback; the other Order keeps its one committed Binding"
@@ -43642,7 +43642,8 @@
       "expected_http": null,
       "expected_domain_postconditions": [
         "releaseRouteRegistry({ entryPurchase, cartPurchase }) adds POST /api/v1/self/purchases/cart (purchase_checkout, resource references offering_ref and goods_ref), which passes assertRouteRegistry; a mounted Cart makes GOODS an ordinary sale while KARAOKE stays SALES_STOPPED; the Cart path is a bounded log template; no Goods, Karaoke or Checkout Operation and no Order cancel Operation (API-ORD-002) is registered (API-ORD-001, the Order list, joined the base ROUTES in PR-L1-2e-1b because of UCR-110-019 and is no longer forbidden) (API-ORD-003 joined the base ROUTES in PR-L1-2e-1a because of UCR-110-019, and TC-SEC-API-029-201 asserts it)",
-        "PR-L1-2e-3: the eight combinations of entryPurchase, cartPurchase and orderCancel each pass assertRouteRegistry, hold API-ORD-002 exactly when orderCancel is true and the purchase routes exactly as their options say; a call without orderCancel returns the earlier array; every route path of every combination is a logged route template"
+        "PR-L1-2e-3: the eight combinations of entryPurchase, cartPurchase and orderCancel each pass assertRouteRegistry, hold API-ORD-002 exactly when orderCancel is true and the purchase routes exactly as their options say; a call without orderCancel returns the earlier array; every route path of every combination is a logged route template",
+        "PR-L1-3c: the eight combinations still pass assertRouteRegistry; API-CHK-001 is present exactly when entryPurchase is true, and every route path of every combination is a logged route template"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -43733,7 +43734,8 @@
         404
       ],
       "expected_domain_postconditions": [
-        "An app without the dependency has no Cart route (404) and every Goods stays SALES_STOPPED in API-PUR-ELG-001, API-PUB-010 and API-PUB-011; with it the four entries of the Cart route are added and GOODS follows the sale conditions while KARAOKE stays SALES_STOPPED"
+        "An app without the dependency has no Cart route (404) and every Goods stays SALES_STOPPED in API-PUR-ELG-001, API-PUB-010 and API-PUB-011; with it the four entries of the Cart route are added and GOODS follows the sale conditions while KARAOKE stays SALES_STOPPED",
+        "PR-L1-3c review F-1: an app given purchaseStart (which now requires checkoutContinuation) also mounts the four entries (guard, body, admission, handler) of POST /api/v1/self/orders/:order_ref/checkout (API-CHK-001) with the Entry and Cart entries; every other route is unchanged"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -47252,6 +47254,1201 @@
       "expected_observability": [],
       "sensitivity_class": "synthetic",
       "critical": false
+    },
+    {
+      "test_case_id": "TC-REL-TMO-003-301",
+      "level": "Integration",
+      "suite": "integration",
+      "upstream_rule_ids": [
+        "REL-TMO-003",
+        "REL-PAY-013",
+        "SPEC-150-21"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "PR-L1-3c C1-a. The production Stripe Checkout creator on the Stripe simulator double (tests/harness/providers/stripe-checkout-support.ts) with fake timers (virtual Date.now from 0) and an injected sleep; createCheckoutSession(request, { deadlineAt }) with a deadlineAt in the past, before t0 + 30s, after t0 + 30s, NaN or not finite; synthetic data and sk_test_synthetic only",
+      "fixture_ids": [],
+      "clock_instant": "virtual clock starting at 0 ms (fake timers)",
+      "concurrency_seed": null,
+      "fault_points": [
+        "timeout_before_send",
+        "status_409_in_use"
+      ],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "A deadlineAt at or before the call time (or NaN, Infinity, -Infinity) sends nothing: result {TEMPORARY_FAILURE, STRIPE_TIMEOUT, invocations 0}, no transport call, no sleep",
+        "A deadlineAt before t0 + 30s caps each invocation deadline at min(10 s, deadlineAt - started) and starts no invocation at or after deadlineAt; the result stays UNKNOWN_RESULT when a request may have reached Stripe",
+        "A same-key 409 idempotency_key_in_use followed by an exhausted deadlineAt is UNKNOWN_RESULT (STRIPE_IDEMPOTENCY_IN_USE), never FAILED, and is not re-sent past deadlineAt",
+        "A deadlineAt after t0 + 30s never extends the 30 second budget; a future deadlineAt does not change a successful first invocation"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [
+        "Every recorded request carries the same Idempotency-Key; no new key is created",
+        "With a deadlineAt already reached, the double receives 0 requests and creates 0 Sessions"
+      ],
+      "expected_observability": [
+        "A deadlineAt already reached writes no payment.checkout.provider_call"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-PAY-010-301",
+      "level": "Integration",
+      "suite": "integration",
+      "upstream_rule_ids": [
+        "OBS-PAY-010",
+        "OBS-GEN-002",
+        "SPEC-110-29"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-CHK-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "PR-L1-3c C1-a. createStripeLookup().checkout() with a transport double answering a synthetic Session (open, complete, expired, open without url) and a recording logger through the real createLogger (stripe-log-rig.ts); the production Checkout creator on the Stripe simulator double with a logger, both called inside withLogCorrelation (request_id, operation_id API-CHK-001 and its execution) and outside any correlation; synthetic data and sk_test_synthetic only",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "checkout(id) of an open Session with a url returns FOUND with that url; complete, expired and open-without-url Sessions are FOUND with url null (not usable for re-use)"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [
+        "The lookup is a read-only retrieve: exactly one transport call and one payment.checkout.provider_call per lookup; an open Session whose url fails the Checkout URL rule of a created Session (http, spaces, no authority, userinfo, another scheme, empty) is TEMPORARY_FAILURE with a FAILED provider_call of STRIPE_INVALID_RESPONSE, not FOUND"
+      ],
+      "expected_observability": [
+        "The lookup provider_call and the creator provider_call carry request_id, operation_id and operation_execution_id of the calling operation inside withLogCorrelation, and none of the three outside it",
+        "No log line contains the Checkout URL, the Session ID or the Stripe secret"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-001-301",
+      "level": "Unit",
+      "suite": "api",
+      "upstream_rule_ids": ["TST-API-001", "API-CHK-001", "DEV-RLM-005", "SPEC-110-29"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-CHK-001"],
+      "db_constraint_names": [],
+      "preconditions": "createApp with the production checkout service over recording doubles of the 3b repository, the NOOP record and the Stripe creator and lookup ports, one fake monotonic clock, a recording logger and the in-memory rate limit (tests/harness/api/checkout-continuation-rig.ts); no database, Redis or network; synthetic data only",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [200, 404, 405],
+      "expected_domain_postconditions": [
+        "With a purchaseStart that carries the checkout parts, POST /api/v1/self/orders/{order_ref}/checkout is mounted with class purchase_checkout and Stage 3 key order_ref; without purchaseStart it is 404; GET is 405 with Allow: POST; the path is a bounded log template (LOGGED_ROUTE_TEMPLATES)"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-API-003-210",
+      "level": "Unit",
+      "suite": "api",
+      "upstream_rule_ids": ["TST-API-003", "API-RLC-006", "PAY-AZ-004", "PAY-AZ-005", "SPEC-110-29", "INV-010-08", "SEC-ABU-029"],
+      "system_invariant_ids": ["INV-010-08"],
+      "api_operation_ids": ["API-CHK-001"],
+      "db_constraint_names": [],
+      "preconditions": "createApp with the production checkout service over recording doubles of the 3b repository, the NOOP record and the Stripe creator and lookup ports, one fake monotonic clock, a recording logger and the in-memory rate limit (tests/harness/api/checkout-continuation-rig.ts); no database, Redis or network; synthetic data only",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [400, 404],
+      "expected_domain_postconditions": [
+        "A missing Order and another Profile's Order are the same 404 RESOURCE_NOT_FOUND; prepare, the creator and the lookup are called 0 times and no Stage 3 counter is consumed; an order_ref that is not canonical is 400 before the existence check"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": ["The Provider ports are not called"],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-IDM-011-301",
+      "level": "Unit",
+      "suite": "api",
+      "upstream_rule_ids": ["API-IDM-011", "SPEC-110-29", "SPEC-110-61"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-CHK-001"],
+      "db_constraint_names": [],
+      "preconditions": "createApp with the production checkout service over recording doubles of the 3b repository, the NOOP record and the Stripe creator and lookup ports, one fake monotonic clock, a recording logger and the in-memory rate limit (tests/harness/api/checkout-continuation-rig.ts); no database, Redis or network; synthetic data only",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [400, 401, 403],
+      "expected_domain_postconditions": [
+        "A missing or malformed Idempotency-Key is 400 VALIDATION_FAILED with details null, after 401/403 and the owner-safe read; prepare is called 0 times"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-PAY-CHK-001-301",
+      "level": "Unit",
+      "suite": "api",
+      "upstream_rule_ids": ["PAY-CHK-001", "PAY-BRW-001", "SPEC-110-29", "PAY-CHK-003", "INV-010-09"],
+      "system_invariant_ids": ["INV-010-09"],
+      "api_operation_ids": ["API-CHK-001"],
+      "db_constraint_names": [],
+      "preconditions": "createApp with the production checkout service over recording doubles of the 3b repository, the NOOP record and the Stripe creator and lookup ports, one fake monotonic clock, a recording logger and the in-memory rate limit (tests/harness/api/checkout-continuation-rig.ts); no database, Redis or network; synthetic data only",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [200],
+      "expected_domain_postconditions": [
+        "start(created) calls the creator once with the Snapshot, successUrl and cancelUrl equal to PUBLIC_WEB_ORIGIN + /purchase/orders/{order_ref} and deadlineAt = the call deadline, then bind once, then answers 200 with exactly {order_ref, state AWAITING_PAYMENT, checkout:{url, payment_deadline, reused:false}}; the order of calls is prepare, creator, bind"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-PAY-CHK-012-301",
+      "level": "Unit",
+      "suite": "api",
+      "upstream_rule_ids": ["PAY-CHK-012", "API-IDM-004", "SPEC-110-29"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-CHK-001"],
+      "db_constraint_names": [],
+      "preconditions": "createApp with the production checkout service over recording doubles of the 3b repository, the NOOP record and the Stripe creator and lookup ports, one fake monotonic clock, a recording logger and the in-memory rate limit (tests/harness/api/checkout-continuation-rig.ts); no database, Redis or network; synthetic data only",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [200],
+      "expected_domain_postconditions": [
+        "active and usable: one lookup of the bound Session before the NOOP record, one NOOP record for the claim, 200 with reused true and the URL the lookup returned; the creator and bind are not called"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-PAY-CHK-012-302",
+      "level": "Unit",
+      "suite": "api",
+      "upstream_rule_ids": ["PAY-CHK-012", "API-IDM-004", "SPEC-110-29", "UCR-110-023", "INV-010-07", "REL-PAY-013"],
+      "system_invariant_ids": ["INV-010-07"],
+      "api_operation_ids": ["API-CHK-001"],
+      "db_constraint_names": [],
+      "preconditions": "createApp with the production checkout service over recording doubles of the 3b repository, the NOOP record and the Stripe creator and lookup ports, one fake monotonic clock, a recording logger and the in-memory rate limit (tests/harness/api/checkout-continuation-rig.ts); no database, Redis or network; synthetic data only",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [200, 409, 424, 500, 503],
+      "expected_domain_postconditions": [
+        "Not usable (Payment Deadline passed) and state_conflict are 409 STATE_CONFLICT with details null; the lookup is made once: a temporary failure is 424, a definitive one 500 INTERNAL_ERROR (retryable false, details null), a Session that is not open or has no url 409; a failed or not-open lookup writes no record; the NOOP record answers reused 409 IDEMPOTENCY_KEY_REUSED and unavailable / commit_unknown 503; a clock at urlReturnDeadlineMs after the record is 409 and the record is not undone"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-PAY-CHK-012-303",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": ["PAY-CHK-012", "API-IDM-004", "DB-IDM-001", "SPEC-110-29", "INV-010-07"],
+      "system_invariant_ids": ["INV-010-07"],
+      "api_operation_ids": ["API-CHK-001"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp over the real PR-L1-2c, PR-L1-3b and API-CHK-001 NOOP repositories on app_api_runtime over verified TLS, the production Stripe creator and lookup over the Stripe double, one fake monotonic clock, the in-memory rate limit and a stub Principal source (tests/harness/db/checkout-api.ts); states are seeded and read back on the administrator connection; synthetic rows only (example.com addresses, cs_test_ strings, sk_test_ fake key)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [200, 409],
+      "expected_domain_postconditions": [
+        "On an AWAITING_PAYMENT Order another key answers 200 reused true with the Session's URL: no Attempt or Binding is added, the Provider got no create and one retrieve, one API-CHK-001 record with the Order's reference only exists (no URL or Session ID), and the same key again adds no row; a Session that Stripe shows as expired is 409 with no record"
+      ],
+      "expected_db_postconditions": [
+        "idempotency_records holds one API-CHK-001 row; checkout_attempts and payment_bindings are unchanged"
+      ],
+      "expected_provider_postconditions": ["One retrieve and no create request"],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-PAY-013-301",
+      "level": "Unit",
+      "suite": "api",
+      "upstream_rule_ids": ["REL-PAY-013", "SPEC-110-29", "INV-010-07", "UCR-110-023"],
+      "system_invariant_ids": ["INV-010-07"],
+      "api_operation_ids": ["API-CHK-001"],
+      "db_constraint_names": [],
+      "preconditions": "createApp with the production checkout service over recording doubles of the 3b repository, the NOOP record and the Stripe creator and lookup ports, one fake monotonic clock, a recording logger and the in-memory rate limit (tests/harness/api/checkout-continuation-rig.ts); no database, Redis or network; synthetic data only",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [424],
+      "expected_domain_postconditions": [
+        "in_progress is 424 STRIPE_TEMPORARY_FAILURE with no creator call, no lookup, no record of an Attempt, no bind and no NOOP; unresolved UNKNOWN (converted or not) is 424 with no creator call and one reliability.unknown_result.opened only when converted; unresolved SUCCEEDED (PREPARED Order, SUCCEEDED Attempt, no Binding) is 500 INTERNAL_ERROR (retryable false, details null) with one CONSISTENCY_FAILURE log, no Provider call, no record and no unknown_result.opened (UCR-110-023)"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": ["reliability.unknown_result.opened when the Attempt was converted"],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-PAY-013-302",
+      "level": "Unit",
+      "suite": "api",
+      "upstream_rule_ids": ["REL-PAY-013", "REL-TMO-003", "SPEC-110-29", "INV-010-07"],
+      "system_invariant_ids": ["INV-010-07"],
+      "api_operation_ids": ["API-CHK-001"],
+      "db_constraint_names": [],
+      "preconditions": "createApp with the production checkout service over recording doubles of the 3b repository, the NOOP record and the Stripe creator and lookup ports, one fake monotonic clock, a recording logger and the in-memory rate limit (tests/harness/api/checkout-continuation-rig.ts); no database, Redis or network; synthetic data only",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [424],
+      "expected_domain_postconditions": [
+        "After start, a clock at the call deadline means the creator is not called, nothing is recorded and the answer is 424; a creator answering TEMPORARY_FAILURE with invocations 0 records nothing and is 424"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-PAY-003-301",
+      "level": "Unit",
+      "suite": "api",
+      "upstream_rule_ids": ["REL-PAY-003", "REL-PAY-004", "PAY-CHK-009", "SPEC-110-29", "INV-010-07"],
+      "system_invariant_ids": ["INV-010-07"],
+      "api_operation_ids": ["API-CHK-001"],
+      "db_constraint_names": [],
+      "preconditions": "createApp with the production checkout service over recording doubles of the 3b repository, the NOOP record and the Stripe creator and lookup ports, one fake monotonic clock, a recording logger and the in-memory rate limit (tests/harness/api/checkout-continuation-rig.ts); no database, Redis or network; synthetic data only",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [424],
+      "expected_domain_postconditions": [
+        "A creator UNKNOWN_RESULT records UNKNOWN once and answers 424 with one reliability.unknown_result.opened; the creator is called once (the service never re-sends; the re-send is inside 3a)"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": ["reliability.unknown_result.opened"],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-PAY-CHK-010-301",
+      "level": "Unit",
+      "suite": "api",
+      "upstream_rule_ids": ["PAY-CHK-010", "SPEC-150-8", "SPEC-110-29", "UCR-110-023", "INV-010-07", "REL-GEN-008"],
+      "system_invariant_ids": ["INV-010-07"],
+      "api_operation_ids": ["API-CHK-001"],
+      "db_constraint_names": [],
+      "preconditions": "createApp with the production checkout service over recording doubles of the 3b repository, the NOOP record and the Stripe creator and lookup ports, one fake monotonic clock, a recording logger and the in-memory rate limit (tests/harness/api/checkout-continuation-rig.ts); no database, Redis or network; synthetic data only",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [424, 500, 503],
+      "expected_domain_postconditions": [
+        "TEMPORARY_FAILURE with invocations of at least 1 records FAILED and answers 424 (0 invocations records nothing); BLOCKED records FAILED and answers 500 INTERNAL_ERROR (retryable false, details null); a record that is unavailable or commit_unknown is 503 DATABASE_TEMPORARY_FAILURE; one that answers unchanged is 424"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-PAY-CHK-003-301",
+      "level": "Unit",
+      "suite": "api",
+      "upstream_rule_ids": ["PAY-CHK-003", "DB-TXN-003", "OBS-PAY-003", "SPEC-110-29", "UCR-110-023", "INV-010-09", "INV-010-07"],
+      "system_invariant_ids": ["INV-010-09", "INV-010-07"],
+      "api_operation_ids": ["API-CHK-001"],
+      "db_constraint_names": [],
+      "preconditions": "createApp with the production checkout service over recording doubles of the 3b repository, the NOOP record and the Stripe creator and lookup ports, one fake monotonic clock, a recording logger and the in-memory rate limit (tests/harness/api/checkout-continuation-rig.ts); no database, Redis or network; synthetic data only",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [200, 424, 500, 503],
+      "expected_domain_postconditions": [
+        "bound answers 200; not_bound that marked the Attempt UNKNOWN is 424 with one unknown_result.opened; SESSION_MISMATCH (a Session ID of another Order or the Attempt's own differing Binding) and any not_bound that did not mark the Attempt, including the 23505 collision answered as not_bound / SESSION_MISMATCH / attemptMarkedUnknown false, are 500 INTERNAL_ERROR (retryable false, details null) with one CONSISTENCY_FAILURE log and no unknown_result.opened; a bind that throws is a defect: 500 with one ERROR log of error_code UNEXPECTED_INTERNAL_ERROR (no failure_class, no CONSISTENCY_FAILURE); commit_unknown and unavailable are 503 and one record(UNKNOWN) is tried; no answer carries a URL; an amount or currency mismatch writes one ERROR CONSISTENCY_FAILURE record"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "One ERROR record with failure_class CONSISTENCY_FAILURE for an amount or currency mismatch"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-PAY-CHK-003-302",
+      "level": "Unit",
+      "suite": "api",
+      "upstream_rule_ids": ["PAY-CHK-003", "SPEC-110-29", "SPEC-070-11", "INV-010-07", "REL-PAY-013"],
+      "system_invariant_ids": ["INV-010-07"],
+      "api_operation_ids": ["API-CHK-001"],
+      "db_constraint_names": [],
+      "preconditions": "createApp with the production checkout service over recording doubles of the 3b repository, the NOOP record and the Stripe creator and lookup ports, one fake monotonic clock, a recording logger and the in-memory rate limit (tests/harness/api/checkout-continuation-rig.ts); no database, Redis or network; synthetic data only",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [200, 409],
+      "expected_domain_postconditions": [
+        "When the monotonic clock reaches urlReturnDeadlineMs inside bind (bound or already_bound) the answer is 409 STATE_CONFLICT (details null) with no URL, and one tick earlier it is 200; activate() answers failed STATE_CONFLICT"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-PAY-CHK-001-303",
+      "level": "Unit",
+      "suite": "api",
+      "upstream_rule_ids": ["PAY-CHK-001", "SPEC-110-28", "API-PUR-ENTRY-001", "API-PUR-CART-001", "UCR-110-023", "INV-010-01", "INV-010-07"],
+      "system_invariant_ids": ["INV-010-01", "INV-010-07"],
+      "api_operation_ids": ["API-PUR-ENTRY-001", "API-PUR-CART-001"],
+      "db_constraint_names": [],
+      "preconditions": "createApp with the production checkout service over recording doubles of the 3b repository, the NOOP record and the Stripe creator and lookup ports, one fake monotonic clock, a recording logger and the in-memory rate limit (tests/harness/api/checkout-continuation-rig.ts); no database, Redis or network; synthetic data only",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [201, 409, 424, 500, 503],
+      "expected_domain_postconditions": [
+        "activate() maps every outcome of the Checkout continuation to the purchase start result of SPEC-110 section 28; the outcomes that are defects (not_found, reused, BLOCKED, a not_bound that did not mark the Attempt, a bind that throws) throw so that the purchase start answers 500 while the Order record stays"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-PAY-CHK-001-302",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": ["PAY-CHK-001", "PAY-CHK-011", "DB-PAY-003", "API-PUR-ENTRY-001", "API-PUR-CART-001", "INV-010-09"],
+      "system_invariant_ids": ["INV-010-09"],
+      "api_operation_ids": ["API-PUR-ENTRY-001", "API-PUR-CART-001"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp over the real PR-L1-2c, PR-L1-3b and API-CHK-001 NOOP repositories on app_api_runtime over verified TLS, the production Stripe creator and lookup over the Stripe double, one fake monotonic clock, the in-memory rate limit and a stub Principal source (tests/harness/db/checkout-api.ts); states are seeded and read back on the administrator connection; synthetic rows only (example.com addresses, cs_test_ strings, sk_test_ fake key)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [201],
+      "expected_domain_postconditions": [
+        "An Entry and a Cart purchase start through the real activator leaves the Order AWAITING_PAYMENT, one SUCCEEDED Attempt and one active Binding; the Stripe double got one request with the Attempt's key (r39x-checkout- prefix), expires_at = floor(origin) + 30 minutes + 60 seconds, client_reference_id = order_ref, the success and cancel URLs and the Snapshot lines; idempotency_records holds only the purchase's own row"
+      ],
+      "expected_db_postconditions": [
+        "One Order AWAITING_PAYMENT, one Attempt SUCCEEDED, one active payment_bindings row"
+      ],
+      "expected_provider_postconditions": ["One Checkout Session create request"],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-PAY-013-303",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": ["REL-PAY-013", "API-IDM-004", "API-IDM-006", "SPEC-110-50", "INV-010-07"],
+      "system_invariant_ids": ["INV-010-07"],
+      "api_operation_ids": ["API-CHK-001"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp over the real PR-L1-2c, PR-L1-3b and API-CHK-001 NOOP repositories on app_api_runtime over verified TLS, the production Stripe creator and lookup over the Stripe double, one fake monotonic clock, the in-memory rate limit and a stub Principal source (tests/harness/db/checkout-api.ts); states are seeded and read back on the administrator connection; synthetic rows only (example.com addresses, cs_test_ strings, sk_test_ fake key)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [409, 424],
+      "expected_domain_postconditions": [
+        "A PENDING Attempt whose origin is older than 60 seconds becomes UNKNOWN: (a) a new key writes one record and answers 424 with no create; (b) the key that started it leaves the stored record unchanged and answers 424; (c) the same key for another request is 409 IDEMPOTENCY_KEY_REUSED and the Attempt is not converted"
+      ],
+      "expected_db_postconditions": ["Attempt UNKNOWN; record rows unchanged for (b) and (c)"],
+      "expected_provider_postconditions": ["No create request"],
+      "expected_observability": ["reliability.unknown_result.opened once for (a)"],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-PAY-013-304",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": ["REL-PAY-013", "PAY-CHK-013", "PAY-CHK-010", "SPEC-110-29", "UCR-110-023", "INV-010-07"],
+      "system_invariant_ids": ["INV-010-07"],
+      "api_operation_ids": ["API-CHK-001"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp over the real PR-L1-2c, PR-L1-3b and API-CHK-001 NOOP repositories on app_api_runtime over verified TLS, the production Stripe creator and lookup over the Stripe double, one fake monotonic clock, the in-memory rate limit and a stub Principal source (tests/harness/db/checkout-api.ts); states are seeded and read back on the administrator connection; synthetic rows only (example.com addresses, cs_test_ strings, sk_test_ fake key)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [409, 424],
+      "expected_domain_postconditions": [
+        "With a RELEASED Allocation: a PENDING Attempt with a recorded origin (older or newer than 60 seconds) and an UNKNOWN Attempt are 424 (the old PENDING is converted to UNKNOWN) and the Provider is not called; a PENDING Attempt whose origin is NULL, no Attempt, and a FAILED latest Attempt are 409 STATE_CONFLICT (details null) with no origin recorded, no Attempt created and no record",
+        "v1.3: a FAILED latest Attempt with a suspended sale and a still held Allocation is 409 STATE_CONFLICT (details null): no Attempt is created, the Order stays PREPARED, no Binding, no create request and no record row for the key (SPEC-110 section 29 branch 1, sales Rule re-evaluation)"
+      ],
+      "expected_db_postconditions": ["Attempt results as stated; no record row for the 409 cases"],
+      "expected_provider_postconditions": ["No create request"],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-PAY-CHK-003-303",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": ["PAY-CHK-003", "DB-TXN-003", "SPEC-110-50", "UCR-110-023", "INV-010-07"],
+      "system_invariant_ids": ["INV-010-07"],
+      "api_operation_ids": ["API-CHK-001"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp over the real PR-L1-2c, PR-L1-3b and API-CHK-001 NOOP repositories on app_api_runtime over verified TLS, the production Stripe creator and lookup over the Stripe double, one fake monotonic clock, the in-memory rate limit and a stub Principal source (tests/harness/db/checkout-api.ts); states are seeded and read back on the administrator connection; synthetic rows only (example.com addresses, cs_test_ strings, sk_test_ fake key)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": ["FP.DB.INSIDE_STATEMENT"],
+      "expected_http": [503, 424],
+      "expected_domain_postconditions": [
+        "A temporary database failure in transaction B is 503 DATABASE_TEMPORARY_FAILURE without a URL; the Order stays PREPARED, no Binding is saved, the Attempt is UNKNOWN, and the same key again is 424 with no further create"
+      ],
+      "expected_db_postconditions": ["No payment_bindings row; Attempt UNKNOWN; Order PREPARED"],
+      "expected_provider_postconditions": ["One create request in all"],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-PAY-CHK-003-304",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": ["PAY-CHK-003", "SPEC-110-29", "SPEC-170-32", "SPEC-070-11", "INV-010-07"],
+      "system_invariant_ids": ["INV-010-07"],
+      "api_operation_ids": ["API-CHK-001"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp over the real PR-L1-2c, PR-L1-3b and API-CHK-001 NOOP repositories on app_api_runtime over verified TLS, the production Stripe creator and lookup over the Stripe double, one fake monotonic clock, the in-memory rate limit and a stub Principal source (tests/harness/db/checkout-api.ts); states are seeded and read back on the administrator connection; synthetic rows only (example.com addresses, cs_test_ strings, sk_test_ fake key)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [409],
+      "expected_domain_postconditions": [
+        "When the clock passes the Payment Deadline after transaction B the answer is 409 STATE_CONFLICT (details null) with no URL while the Binding and AWAITING_PAYMENT stay committed; the same key again is 409"
+      ],
+      "expected_db_postconditions": ["Binding active and Order AWAITING_PAYMENT after the 409"],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-PAY-CHK-003-305",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": ["PAY-CHK-003", "DB-PAY-002", "OBS-PAY-003", "SPEC-110-29", "UCR-110-023", "INV-010-07"],
+      "system_invariant_ids": ["INV-010-07"],
+      "api_operation_ids": ["API-CHK-001"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp over the real PR-L1-2c, PR-L1-3b and API-CHK-001 NOOP repositories on app_api_runtime over verified TLS, the production Stripe creator and lookup over the Stripe double, one fake monotonic clock, the in-memory rate limit and a stub Principal source (tests/harness/db/checkout-api.ts); states are seeded and read back on the administrator connection; synthetic rows only (example.com addresses, cs_test_ strings, sk_test_ fake key)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [500, 424],
+      "expected_domain_postconditions": [
+        "A Session ID that already belongs to another Order's Binding found when transaction B reads is 500 INTERNAL_ERROR (retryable false, details null) without a URL: no Binding for this Order, Order PREPARED, this Attempt UNKNOWN, the other Order keeps its Binding, one CONSISTENCY_FAILURE log, and the same key again is 424. The unique violation 23505 variant is covered at API level and by TC-PAY-CHK-003-301 (the Attempt is unchanged there)"
+      ],
+      "expected_db_postconditions": [
+        "No payment_bindings row for this Order; this Attempt UNKNOWN; the other Binding unchanged; an Attempt a continuation made UNKNOWN before the read is kept as it is (last_error_code and updated_at)"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": ["One CONSISTENCY_FAILURE log"],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-PAY-CHK-003-306",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": ["PAY-CHK-003", "SPEC-110-29", "UCR-110-023", "INV-010-07"],
+      "system_invariant_ids": ["INV-010-07"],
+      "api_operation_ids": ["API-CHK-001"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp over the real PR-L1-2c, PR-L1-3b and API-CHK-001 NOOP repositories on app_api_runtime over verified TLS, the production Stripe creator and lookup over the Stripe double, one fake monotonic clock, the in-memory rate limit and a stub Principal source (tests/harness/db/checkout-api.ts); states are seeded and read back on the administrator connection; synthetic rows only (example.com addresses, cs_test_ strings, sk_test_ fake key)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [200],
+      "expected_domain_postconditions": [
+        "When the same Session is already bound to this request's Attempt and the Order is AWAITING_PAYMENT by the time transaction B runs, the answer is 200 with reused true and this request's URL and nothing is written (the checkout state equals the state before the request's own bind)"
+      ],
+      "expected_db_postconditions": ["Checkout state unchanged by the request's own transaction B"],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-PAY-CHK-010-302",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": ["PAY-CHK-010", "PAY-CHK-011", "API-IDM-006", "SPEC-110-29", "UCR-110-023", "INV-010-07"],
+      "system_invariant_ids": ["INV-010-07"],
+      "api_operation_ids": ["API-CHK-001"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp over the real PR-L1-2c, PR-L1-3b and API-CHK-001 NOOP repositories on app_api_runtime over verified TLS, the production Stripe creator and lookup over the Stripe double, one fake monotonic clock, the in-memory rate limit and a stub Principal source (tests/harness/db/checkout-api.ts); states are seeded and read back on the administrator connection; synthetic rows only (example.com addresses, cs_test_ strings, sk_test_ fake key)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [200, 424, 500, 503],
+      "expected_domain_postconditions": [
+        "A definitive 401 answers 500 INTERNAL_ERROR (retryable false, details null) and marks the Attempt FAILED with the Order PREPARED; the same key and body then start a second Attempt and reach 200 with one Binding while the stored record is unchanged; a refusal after an earlier call of the same key that may have created a Session leaves the Attempt UNKNOWN (424); a FAILED record that cannot be written is 503"
+      ],
+      "expected_db_postconditions": [
+        "Attempts FAILED then SUCCEEDED; one Binding; record rows unchanged"
+      ],
+      "expected_provider_postconditions": ["Create requests of the same key then of a new key"],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-PAY-003-302",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": ["REL-PAY-003", "PAY-CHK-008", "SPEC-110-50", "INV-010-07"],
+      "system_invariant_ids": ["INV-010-07"],
+      "api_operation_ids": ["API-CHK-001"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp over the real PR-L1-2c, PR-L1-3b and API-CHK-001 NOOP repositories on app_api_runtime over verified TLS, the production Stripe creator and lookup over the Stripe double, one fake monotonic clock, the in-memory rate limit and a stub Principal source (tests/harness/db/checkout-api.ts); states are seeded and read back on the administrator connection; synthetic rows only (example.com addresses, cs_test_ strings, sk_test_ fake key)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [200, 424],
+      "expected_domain_postconditions": [
+        "Two request timeouts then success: one Session, one key on every request, the Binding saved, 200; a Provider that always answers 5xx leaves the Attempt UNKNOWN with 424, the Order PREPARED and the one key on every request; every call 429 marks the Attempt FAILED with 424"
+      ],
+      "expected_db_postconditions": ["Attempt SUCCEEDED / UNKNOWN / FAILED as stated"],
+      "expected_provider_postconditions": ["The same Idempotency-Key on every request"],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-IDM-004-301",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "API-IDM-004",
+        "API-IDM-006",
+        "API-IDM-009",
+        "DB-IDM-001",
+        "UCR-110-023"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-CHK-001"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp over the real PR-L1-2c, PR-L1-3b and API-CHK-001 NOOP repositories on app_api_runtime over verified TLS, the production Stripe creator and lookup over the Stripe double, one fake monotonic clock, the in-memory rate limit and a stub Principal source (tests/harness/db/checkout-api.ts); states are seeded and read back on the administrator connection; synthetic rows only (example.com addresses, cs_test_ strings, sk_test_ fake key)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [200, 409, 424],
+      "expected_domain_postconditions": [
+        "created writes one record; an in-progress 424, a terminal 409 and a past-deadline 409 write none; a re-used Checkout writes one; the key of another request is 409 IDEMPOTENCY_KEY_REUSED and changes nothing; the API level part asserts the same through the recording doubles"
+      ],
+      "expected_db_postconditions": ["idempotency_records rows as stated"],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-DB-TXN-003-301",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": ["DB-TXN-003", "DB-ARC-006", "SPEC-110-61", "INV-010-07"],
+      "system_invariant_ids": ["INV-010-07"],
+      "api_operation_ids": ["API-CHK-001"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp over the real PR-L1-2c, PR-L1-3b and API-CHK-001 NOOP repositories on app_api_runtime over verified TLS, the production Stripe creator and lookup over the Stripe double, one fake monotonic clock, the in-memory rate limit and a stub Principal source (tests/harness/db/checkout-api.ts); states are seeded and read back on the administrator connection; synthetic rows only (example.com addresses, cs_test_ strings, sk_test_ fake key)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [200],
+      "expected_domain_postconditions": [
+        "At the moment the creator is called, and between its answer and transaction B, no backend of the runtime role is inside a transaction"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": ["The create request is sent outside any transaction"],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-CON-CHECKOUT-001",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": ["TST-CON-001", "PAY-CHK-011", "REL-PAY-013", "SPEC-170-62", "INV-010-07"],
+      "system_invariant_ids": ["INV-010-07"],
+      "api_operation_ids": ["API-CHK-001"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp over the real PR-L1-2c, PR-L1-3b and API-CHK-001 NOOP repositories on app_api_runtime over verified TLS, the production Stripe creator and lookup over the Stripe double, one fake monotonic clock, the in-memory rate limit and a stub Principal source (tests/harness/db/checkout-api.ts); states are seeded and read back on the administrator connection; synthetic rows only (example.com addresses, cs_test_ strings, sk_test_ fake key)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [200, 424],
+      "expected_domain_postconditions": [
+        "Ten concurrent API-CHK-001 requests (the same and different keys) for one PREPARED Order create one Attempt, one create key and one active Binding with no deadlock, the others answering 424; an activate() racing five API requests ends the same way"
+      ],
+      "expected_db_postconditions": ["One Attempt, one active Binding"],
+      "expected_provider_postconditions": ["One create key"],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-SEC-PAY-004-301",
+      "level": "Security",
+      "suite": "security",
+      "upstream_rule_ids": ["SEC-PAY-004", "PAY-BRW-001", "PAY-AZ-005", "SEC-API-029", "SPEC-110-29", "INV-010-09"],
+      "system_invariant_ids": ["INV-010-09"],
+      "api_operation_ids": ["API-CHK-001"],
+      "db_constraint_names": [],
+      "preconditions": "createApp with the production checkout service over recording doubles of the 3b repository, the NOOP record and the Stripe creator and lookup ports, one fake monotonic clock, a recording logger and the in-memory rate limit (tests/harness/api/checkout-continuation-rig.ts); no database, Redis or network; synthetic data only",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [200, 400, 404, 409, 424, 500, 503],
+      "expected_domain_postconditions": [
+        "No answer (success or error) carries a Session ID, Attempt reference, Provider key or Secret in the body or a header; the success and cancel URLs are exactly the Web Origin + /purchase/orders/{order_ref} with no query, fragment or placeholder and never made from a client value; any body field (amount, currency, URL, Session ID, owner) is 400 before prepare"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-PAY-AZ-002-301",
+      "level": "Security",
+      "suite": "security",
+      "upstream_rule_ids": ["PAY-AZ-001", "PAY-AZ-002", "PAY-AZ-004", "SEC-API-004", "SEC-API-005", "SPEC-110-29", "INV-010-08"],
+      "system_invariant_ids": ["INV-010-08"],
+      "api_operation_ids": ["API-CHK-001"],
+      "db_constraint_names": [],
+      "preconditions": "createApp with the production checkout service over recording doubles of the 3b repository, the NOOP record and the Stripe creator and lookup ports, one fake monotonic clock, a recording logger and the in-memory rate limit (tests/harness/api/checkout-continuation-rig.ts); no database, Redis or network; synthetic data only",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [401, 403],
+      "expected_domain_postconditions": [
+        "No token and a bad token are 401, an unverified Email 403 EMAIL_VERIFICATION_REQUIRED, no Business Profile 403; a missing, foreign or cross-site Origin is 403 first; the Order is looked up by the verified Profile only; no case reaches the owner read, prepare or a Provider port. The Capability-less case cannot be built because orders.self.read is AUTHENTICATED"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-RLC-006-301",
+      "level": "Security",
+      "suite": "security",
+      "upstream_rule_ids": ["API-RLC-006", "SEC-ABU-029", "SEC-ABU-013", "TST-RLM-001", "TST-RLM-004", "SPEC-110-24.1", "INV-010-08"],
+      "system_invariant_ids": ["INV-010-08"],
+      "api_operation_ids": ["API-CHK-001"],
+      "db_constraint_names": [],
+      "preconditions": "A real Redis (TEST_REDIS_URL, fails and never skips without it), run one file at a time by the backend-redis project; createApp over the real rate limit store with the recording doubles (no database); a Redis that is not there is redis://127.0.0.1:1; every case has its own Order reference and Auth Subject",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": ["FP.RATELIMIT.STORE_UNAVAILABLE"],
+      "expected_http": [200, 400, 401, 404, 429, 503],
+      "expected_domain_postconditions": [
+        "A missing Order and a request refused before the lookup or by the key create no Stage 3 counter key; an admitted request records one counter entry for order_ref after the owner read and before prepare; after the limit the next request is 429 RATE_LIMIT_EXCEEDED with Retry-After and prepare and the ports are not reached again; a store that cannot be reached at Stage 3 is 503 TEMPORARY_UNAVAILABLE after the owner read and reaches neither prepare, the NOOP record nor the Provider"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-PAY-002-301",
+      "level": "Observability",
+      "suite": "observability",
+      "upstream_rule_ids": ["OBS-PAY-001", "OBS-PAY-002", "OBS-LOG-004", "SEC-API-029"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-CHK-001"],
+      "db_constraint_names": [],
+      "preconditions": "createApp with the production checkout service over recording doubles of the 3b repository, the NOOP record and the Stripe creator and lookup ports, one fake monotonic clock, a recording logger and the in-memory rate limit (tests/harness/api/checkout-continuation-rig.ts); no database, Redis or network; synthetic data only",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "No log line of any path (started, re-used, unknown, FAILED, refused, in progress, unresolved, mismatch, bind failure, thrown error, late URL) carries a Checkout URL, a Provider key, a Session ID, a Secret or a Bearer value, and no record carries card or full Stripe object fields"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": ["No forbidden value in any log line"],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-PAY-003-301",
+      "level": "Observability",
+      "suite": "observability",
+      "upstream_rule_ids": ["OBS-PAY-003", "PAY-ORD-009"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-CHK-001"],
+      "db_constraint_names": [],
+      "preconditions": "createApp with the production checkout service over recording doubles of the 3b repository, the NOOP record and the Stripe creator and lookup ports, one fake monotonic clock, a recording logger and the in-memory rate limit (tests/harness/api/checkout-continuation-rig.ts); no database, Redis or network; synthetic data only",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [424, 500],
+      "expected_domain_postconditions": [
+        "An amount or currency mismatch writes exactly one ERROR record with failure_class CONSISTENCY_FAILURE on payment.checkout.binding_completed with result FAILED for the Attempt; other bind failures are not a CONSISTENCY_FAILURE unless the Session belongs to another Order (SESSION_MISMATCH) or the Attempt is not bindable; a bind that throws is logged as UNEXPECTED_INTERNAL_ERROR, not as a CONSISTENCY_FAILURE"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": ["One CONSISTENCY_FAILURE ERROR record"],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-GEN-002-301",
+      "level": "Observability",
+      "suite": "observability",
+      "upstream_rule_ids": ["OBS-GEN-002", "OBS-PAY-010", "SPEC-160-25"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-CHK-001"],
+      "db_constraint_names": [],
+      "preconditions": "createApp with the production checkout service over recording doubles of the 3b repository, the NOOP record and the Stripe creator and lookup ports, one fake monotonic clock, a recording logger and the in-memory rate limit (tests/harness/api/checkout-continuation-rig.ts); no database, Redis or network; synthetic data only",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "payment.checkout.attempt_created and payment.checkout.binding_completed (INFO) and reliability.unknown_result.opened (WARN) carry request_id, operation_id API-CHK-001 (API-PUR-* on the purchase start path), an operation_execution_id and the CHECKOUT_ATTEMPT target; attempt_created only when the request created an Attempt and binding_completed only for a bind of this request"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": ["Canonical events as stated"],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-CHK-001-301",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "API-CHK-001",
+        "DEV-RLM-005",
+        "REL-PAY-013",
+        "API-PUR-ENTRY-001",
+        "API-PUR-CART-001",
+        "SPEC-110-29"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-CHK-001", "API-PUR-ENTRY-001", "API-PUR-CART-001"],
+      "db_constraint_names": [],
+      "preconditions": "bootstrap() with the synthetic API env (a sk_test_ fake Stripe key, example.test origins), the in-memory rate limit store, the database package and the server as doubles (no socket, no database); createApp, the 3b repository factory, the 3a creator factory and the activation service factory are the real ones wrapped in spies that record their options; no production seam is needed",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "The app that bootstrap builds mounts POST /api/v1/self/orders/:order_ref/checkout, /api/v1/self/purchases/entry and /api/v1/self/purchases/cart (at least a guard, a validator and a handler each) and no neighbouring path; purchaseStart.checkoutContinuation is the same service as purchaseStart.checkout",
+        "The 3b Attempt repository (monotonicNow option), the 3a Stripe creator (now dependency) and the activation service (monotonicNow) receive the very same function, and it reads performance.now; the creator gets the configured key and mode"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-PAY-CHK-003-307",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "PAY-CHK-003",
+        "PAY-ORD-009",
+        "OBS-PAY-003",
+        "PAY-CHK-013",
+        "REL-PAY-013",
+        "INV-010-07",
+        "SPEC-110-29",
+        "SPEC-170-32",
+        "UCR-110-023"
+      ],
+      "system_invariant_ids": ["INV-010-07"],
+      "api_operation_ids": ["API-CHK-001"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp over the real PR-L1-2c, PR-L1-3b and API-CHK-001 NOOP repositories on app_api_runtime over verified TLS, the production Stripe creator and lookup over the Stripe double, one fake monotonic clock, the in-memory rate limit and a stub Principal source (tests/harness/db/checkout-api.ts); states are seeded and read back on the administrator connection; synthetic rows only (example.com addresses, cs_test_ strings, sk_test_ fake key)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [424],
+      "expected_domain_postconditions": [
+        "A request held before transaction B whose Order loses its resources or whose Session shows another amount, with the Attempt PENDING or already turned UNKNOWN by a purchase continuation while it was held, is 424 STRIPE_TEMPORARY_FAILURE without a URL (SPEC-110 section 29 branch 3; the UNKNOWN-and-amount and UNKNOWN-and-resources cases depend on the bind answering for an already UNKNOWN Attempt, plan Q15)"
+      ],
+      "expected_db_postconditions": [
+        "No Binding; the Attempt is UNKNOWN; the Order is PREPARED with its total unchanged; the record rows are those of the prepare (plus the continuation's own row); an Attempt the continuation made UNKNOWN keeps its last_error_code and updated_at"
+      ],
+      "expected_provider_postconditions": ["One create request"],
+      "expected_observability": [
+        "One CONSISTENCY_FAILURE ERROR for an amount mismatch and none for a resources failure; one reliability.unknown_result.opened in all, by the request that moved the Attempt from PENDING"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-PAY-CHK-003-308",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "PAY-CHK-003",
+        "DB-TXN-003",
+        "REL-DB-006",
+        "REL-DB-008",
+        "INV-010-07",
+        "SPEC-110-29",
+        "SPEC-170-32",
+        "UCR-110-023"
+      ],
+      "system_invariant_ids": ["INV-010-07"],
+      "api_operation_ids": ["API-CHK-001"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp over the real PR-L1-2c, PR-L1-3b and API-CHK-001 NOOP repositories on app_api_runtime over verified TLS, the production Stripe creator and lookup over the Stripe double, one fake monotonic clock, the in-memory rate limit and a stub Principal source (tests/harness/db/checkout-api.ts); states are seeded and read back on the administrator connection; synthetic rows only (example.com addresses, cs_test_ strings, sk_test_ fake key)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": ["FP.DB.AFTER_COMMIT_SENT_BEFORE_ACK", "FP.DB.INSIDE_STATEMENT"],
+      "expected_http": [200, 503],
+      "expected_domain_postconditions": [
+        "(a) a COMMIT of transaction B whose acknowledgement is lost is 503 DATABASE_TEMPORARY_FAILURE without a URL; the Attempt stays SUCCEEDED (record(UNKNOWN) is unchanged), the Binding is active and the Order AWAITING_PAYMENT; the same key again is 200 reused true with no new create and one retrieve. (b) a failed UPDATE that records UNKNOWN (57014) is 503 and leaves the Attempt PENDING, the Order PREPARED and no Binding"
+      ],
+      "expected_db_postconditions": [
+        "(a) one SUCCEEDED Attempt, one active Binding, Order AWAITING_PAYMENT, record rows unchanged by the re-send; (b) Attempt PENDING, no Binding, Order PREPARED"
+      ],
+      "expected_provider_postconditions": ["(a) one create request and one retrieve"],
+      "expected_observability": ["No reliability.unknown_result.opened for (a)"],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-PAY-CHK-003-309",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "PAY-CHK-003",
+        "DB-PAY-002",
+        "REL-DB-002",
+        "INV-010-07",
+        "SPEC-110-29",
+        "SPEC-170-32",
+        "UCR-110-023"
+      ],
+      "system_invariant_ids": ["INV-010-07"],
+      "api_operation_ids": ["API-CHK-001"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp over the real PR-L1-2c, PR-L1-3b and API-CHK-001 NOOP repositories on app_api_runtime over verified TLS, the production Stripe creator and lookup over the Stripe double, one fake monotonic clock, the in-memory rate limit and a stub Principal source (tests/harness/db/checkout-api.ts); states are seeded and read back on the administrator connection; synthetic rows only (example.com addresses, cs_test_ strings, sk_test_ fake key); this case is in tests/db/l1-3c-checkout-api-concurrency.test.ts and holds the other Order's INSERT in an uncommitted administrator transaction",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [500, 424],
+      "expected_domain_postconditions": [
+        "A Session ID that another Order commits while bind waits on the unique index is 500 INTERNAL_ERROR (retryable false, details null) without a URL; one bind, one create, one CONSISTENCY_FAILURE; the same key again is 424. The same when a continuation made the Attempt UNKNOWN while the request was held: it stays UNKNOWN after the rollback, with nothing written"
+      ],
+      "expected_db_postconditions": [
+        "This Order has no Binding and stays PREPARED; its Attempt is PENDING (or UNKNOWN if the result was recorded); the other Order keeps its Binding; the record rows are unchanged"
+      ],
+      "expected_provider_postconditions": ["One create request"],
+      "expected_observability": ["One CONSISTENCY_FAILURE ERROR"],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-PAY-CHK-003-310",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "PAY-CHK-003",
+        "PAY-CHK-012",
+        "INV-010-07",
+        "SPEC-110-29",
+        "SPEC-170-32",
+        "UCR-110-023"
+      ],
+      "system_invariant_ids": ["INV-010-07"],
+      "api_operation_ids": ["API-CHK-001"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp over the real PR-L1-2c, PR-L1-3b and API-CHK-001 NOOP repositories on app_api_runtime over verified TLS, the production Stripe creator and lookup over the Stripe double, one fake monotonic clock, the in-memory rate limit and a stub Principal source (tests/harness/db/checkout-api.ts); states are seeded and read back on the administrator connection; synthetic rows only (example.com addresses, cs_test_ strings, sk_test_ fake key)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [409, 500],
+      "expected_domain_postconditions": [
+        "When the request's Attempt was resolved before transaction B ran: the same Session bound past the Payment Deadline is 409 STATE_CONFLICT (details null); a different Session ID, a Binding with the Order not AWAITING_PAYMENT, an inactive Binding, a SUCCEEDED or a FAILED Attempt without a Binding are 500 INTERNAL_ERROR (retryable false, details null) with one CONSISTENCY_FAILURE; none returns a URL"
+      ],
+      "expected_db_postconditions": [
+        "The Attempt, Order and Binding are exactly as the other path left them (updated_at included); the record rows are unchanged"
+      ],
+      "expected_provider_postconditions": ["One create request"],
+      "expected_observability": [
+        "One CONSISTENCY_FAILURE ERROR for the 500 cases, none for the 409"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-PAY-CHK-012-304",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "PAY-CHK-012",
+        "REL-RTY-012",
+        "API-IDM-004",
+        "DB-IDM-001",
+        "INV-010-07",
+        "SPEC-110-29",
+        "SPEC-170-32",
+        "UCR-110-023"
+      ],
+      "system_invariant_ids": ["INV-010-07"],
+      "api_operation_ids": ["API-CHK-001"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp over the real PR-L1-2c, PR-L1-3b and API-CHK-001 NOOP repositories on app_api_runtime over verified TLS, the production Stripe creator and lookup over the Stripe double, one fake monotonic clock, the in-memory rate limit and a stub Principal source (tests/harness/db/checkout-api.ts); states are seeded and read back on the administrator connection; synthetic rows only (example.com addresses, cs_test_ strings, sk_test_ fake key); retrieve faults come from StripeDouble.injectRetrieveFault, and the Deadline is crossed by the onRetrieve hook moving the Binding and the fake clock",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [409, 424, 500],
+      "expected_domain_postconditions": [
+        "Re-use reads the Session once and never retries: a temporary failure is 424, a definitive failure 500 (retryable false), a Session that is not open 409 (details null), none with a URL and none writes a record; a retrieve answered after the Payment Deadline is 409 and the NOOP record stays (ORDER, the Order reference only), the same key again is 409 with no new retrieve"
+      ],
+      "expected_db_postconditions": [
+        "Order AWAITING_PAYMENT, one active Binding and one Attempt unchanged in every case"
+      ],
+      "expected_provider_postconditions": ["One create request and one retrieve per re-use request; an open Session with an http url is 424 STRIPE_TEMPORARY_FAILURE with no NOOP record"],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-PAY-CHK-009-301",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "PAY-CHK-009",
+        "REL-PAY-004",
+        "REL-PAY-013",
+        "PAY-CHK-010",
+        "DB-TXN-003",
+        "INV-010-07",
+        "SPEC-110-29",
+        "SPEC-170-32",
+        "UCR-110-023"
+      ],
+      "system_invariant_ids": ["INV-010-07"],
+      "api_operation_ids": ["API-CHK-001"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp over the real PR-L1-2c, PR-L1-3b and API-CHK-001 NOOP repositories on app_api_runtime over verified TLS, the production Stripe creator and lookup over the Stripe double, one fake monotonic clock, the in-memory rate limit and a stub Principal source (tests/harness/db/checkout-api.ts); states are seeded and read back on the administrator connection; synthetic rows only (example.com addresses, cs_test_ strings, sk_test_ fake key); the recording is held by the beforeRecord hook",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [200, 424],
+      "expected_domain_postconditions": [
+        "When another path changed the Attempt (continuation to UNKNOWN, reconciliation to SUCCEEDED or FAILED) between the Provider's answer and the recording of the result, the request answers 424 without a URL, the recording is unchanged and the Attempt, Order and Binding stay as the other path left them; no transaction is open while it waits; the same key then follows the Attempt (424 for UNKNOWN, 200 reused true for a bound Session, a new Attempt for FAILED) without a new record row"
+      ],
+      "expected_db_postconditions": [
+        "Attempt, Order and Binding equal the state right after the other path's change (updated_at included)"
+      ],
+      "expected_provider_postconditions": [
+        "At most the one create request of the held request, and one more only for the new Attempt after FAILED"
+      ],
+      "expected_observability": [
+        "A continuation that opened the unknown result before the record of the Provider's unknown result: one reliability.unknown_result.opened in all"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-PAY-013-305",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "REL-PAY-013",
+        "PAY-CHK-003",
+        "TST-CON-001",
+        "INV-010-07",
+        "SPEC-110-29",
+        "SPEC-170-32",
+        "UCR-110-023"
+      ],
+      "system_invariant_ids": ["INV-010-07"],
+      "api_operation_ids": ["API-CHK-001"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp over the real PR-L1-2c, PR-L1-3b and API-CHK-001 NOOP repositories on app_api_runtime over verified TLS, the production Stripe creator and lookup over the Stripe double, one fake monotonic clock, the in-memory rate limit and a stub Principal source (tests/harness/db/checkout-api.ts); states are seeded and read back on the administrator connection; synthetic rows only (example.com addresses, cs_test_ strings, sk_test_ fake key)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [500],
+      "expected_domain_postconditions": [
+        "A PREPARED Order whose latest Attempt is SUCCEEDED without a Binding is 500 INTERNAL_ERROR (retryable false, details null) with no URL, no create and no retrieve, one CONSISTENCY_FAILURE and no unknown_result.opened"
+      ],
+      "expected_db_postconditions": [
+        "The Attempt, Order and Binding are identical before and after (updated_at included); no record row for the key"
+      ],
+      "expected_provider_postconditions": ["No create or retrieve request"],
+      "expected_observability": [
+        "One CONSISTENCY_FAILURE ERROR; no reliability.unknown_result.opened"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-PAY-CHK-003-311",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "PAY-CHK-003",
+        "DB-TXN-003",
+        "REL-PAY-013",
+        "INV-010-07",
+        "SPEC-110-29",
+        "SPEC-170-32",
+        "UCR-110-023"
+      ],
+      "system_invariant_ids": [
+        "INV-010-07"
+      ],
+      "api_operation_ids": [
+        "API-CHK-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp over the real PR-L1-2c, PR-L1-3b and API-CHK-001 NOOP repositories on app_api_runtime over verified TLS, the production Stripe creator and lookup over the Stripe double, one fake monotonic clock, the in-memory rate limit and a stub Principal source (tests/harness/db/checkout-api.ts); states are seeded and read back on the administrator connection; synthetic rows only (example.com addresses, cs_test_ strings, sk_test_ fake key)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "FP.DB.INSIDE_STATEMENT"
+      ],
+      "expected_http": [
+        424,
+        503
+      ],
+      "expected_domain_postconditions": [
+        "While the request is held after Stripe answered, another continuation makes the Attempt older than 60 seconds UNKNOWN (424); transaction B then fails and the answer is 503 DATABASE_TEMPORARY_FAILURE without a URL. (a) the Binding INSERT fails (57014): the Attempt stays UNKNOWN. (b) a reconciliation bound the same Session (SUCCEEDED) and (c) a reconciliation settled it as FAILED, and transaction B fails before its locks (the connection is refused): the Attempt stays as resolved"
+      ],
+      "expected_db_postconditions": [
+        "The Order, Attempts (error code and updated_at too), Bindings and API-CHK-001 record rows are identical before and after the failed transaction B"
+      ],
+      "expected_provider_postconditions": [
+        "One create request"
+      ],
+      "expected_observability": [
+        "One reliability.unknown_result.opened, by the continuation; no CONSISTENCY_FAILURE"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-PAY-CHK-010-303",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "PAY-CHK-010",
+        "PAY-CHK-013",
+        "API-IDM-006",
+        "API-PUR-ENTRY-001",
+        "API-PUR-CART-001",
+        "INV-010-07",
+        "SPEC-110-28",
+        "SPEC-110-29",
+        "SPEC-170-32",
+        "UCR-110-023"
+      ],
+      "system_invariant_ids": [
+        "INV-010-07"
+      ],
+      "api_operation_ids": [
+        "API-PUR-ENTRY-001",
+        "API-PUR-CART-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp over the real PR-L1-2c, PR-L1-3b and API-CHK-001 NOOP repositories on app_api_runtime over verified TLS, the production Stripe creator and lookup over the Stripe double, one fake monotonic clock, the in-memory rate limit and a stub Principal source (tests/harness/db/checkout-api.ts); states are seeded and read back on the administrator connection; synthetic rows only (example.com addresses, cs_test_ strings, sk_test_ fake key)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [
+        200,
+        409,
+        500
+      ],
+      "expected_domain_postconditions": [
+        "A purchase start whose Checkout Stripe refused (500) leaves a PREPARED Order with one FAILED Attempt; the same key and body then start a second Attempt of the same Order and answer 200 with the Checkout (reused false), for an Entry and for a Cart purchase. When the Allocation is released or the sale is suspended the replay is 409 STATE_CONFLICT (details null)"
+      ],
+      "expected_db_postconditions": [
+        "Attempts FAILED then SUCCEEDED with two keys and one active Binding; no new Order or Allocation and the idempotency record rows are unchanged; for 409 the Order, Attempts, Bindings, Allocations and records are unchanged"
+      ],
+      "expected_provider_postconditions": [
+        "Two create requests and one Session; one create request for 409"
+      ],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
     },
     {
       "test_case_id": "TC-API-ADM-READ-001-001",

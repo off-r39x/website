@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-110
 title: API Specification
-version: 2.26.0
+version: 2.28.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -964,7 +964,7 @@ Trace: `PAY-CHK-001〜013`, `DB-PAY-*`, `ux_payment_bindings_order_active`, `DB-
 
 1. owner-safeでOrderを取得する。続けて、下の表の状態別の判定より**前**に、同じ一意キー（`API-IDM-005`）の有効な記録をlockせずに読み、`API-IDM-006` で判定する。request digestが一致しない記録（別のOrderの取消に使ったkeyを含む）があれば、Orderの状態を問わず `409 IDEMPOTENCY_KEY_REUSED` を返し、何も変えず、Providerを呼ばない。一致する記録があればreplayとして、記録がなければ初回として、状態別の判定へ進む。この読取りの後に同じkeyの記録が別の要求によってcommitされた場合は、記録を書く位置（手順2の最小のtransaction、解放のtransaction、`CANCELED` のNOOPの最小のtransaction）で `API-IDM-009` に従って判定する。記録を書かずに返す応答（`PREPARED` の `424`、終端Stateの `409`）は、何も変えず外部の効果も持たないので、読取りの後にcommitされた記録とは照合しない。
 2. Orderが `AWAITING_PAYMENT` で手順3のProvider operationを行う場合は、その**前**に、記録（§18.1）だけを書く最小のtransactionで、key・request digest・結果の参照（当該OrderのPublic Reference）を確定する（`API-IDM-004`）。このtransactionは業務rowをlockせず、Provider呼出しの前にcommitする。判定は `API-IDM-006` に従う。同じkeyで別の要求（path の `order_ref` が異なる要求を含む）の記録があれば `409 IDEMPOTENCY_KEY_REUSED` を返し、Providerを呼ばない。同じkeyの同時要求はこのtransactionのUNIQUEで直列化され（`API-IDM-009`）、後の要求は先の記録で判定する（一致すればreplayとして手順3へ進み、一致しなければ `409 IDEMPOTENCY_KEY_REUSED`）。`PREPARED` と、手順1で判定が決まるState（`CANCELED` と他の終端State）では、Providerを呼ばないので、このtransactionを置かず、記録は `API-IDM-004` の通常の位置（手順4〜6の解放のtransaction、または `CANCELED` のNOOPの最小のtransaction）で書く。
-3. 下の表に従い、必要な場合だけStripeへ照会し、Active Checkoutの支払可能性を終了させるProvider operationを行い、その結果を確認する（`SPEC-070` §27）。Provider呼出しは**DB transaction外**で行う。
+3. 下の表に従い、必要な場合だけ、`SPEC-150` `REL-PAY-016` の手順で、Active Checkout（有効なPayment BindingのSession）についてStripeへ照会し、支払可能性を終了させるProvider operationを行い、その結果を確認する（`SPEC-070` §27、`UCR-150-010`）。結果は「成功Paymentあり」「終了を確認」「未確定」の3つで、下の表の `AWAITING_PAYMENT` の3行に対応する。Provider呼出しは**DB transaction外**で行う。
 4. 解放のtransactionで、`SPEC-100` §47の既存Order共通順（Order → 全Entry Allocation → 全Goods Allocation → 全Offering → 全Inventory → Goods Order Item）にlockし、Order lockの後にOrderのStateとCheckout Attemptを読み直して、手順3の前提が変わっていないことを確かめる。手順2で記録を確定した場合は、このtransactionで記録を重ねて書かない。
 5. counterを下げる前に `SPEC-150` `REL-REC-018` の確認を行う。
 6. `HELD` Allocationだけを `RELEASED` にしてcounterを条件更新し、`PENDING_PAYMENT` のGoods Order Itemを `CANCELED` にし（`SPEC-030` §16.3）、Orderを `CANCELED` にする。全て成立するか何も成立しない（`SPEC-100` §48）。
@@ -977,9 +977,9 @@ Trace: `PAY-CHK-001〜013`, `DB-PAY-*`, `ux_payment_bindings_order_active`, `DB-
 | 手順1の読取り、または手順2で、同じkeyに別の要求の記録がある（同時要求で先に記録を確定した要求を含む）。下の状態別の行より優先する | しない。Providerを呼ばない | `409 IDEMPOTENCY_KEY_REUSED`（`API-IDM-006` の3） |
 | `PREPARED` で、Checkout Attemptが0件、または全件 `FAILED`（Session非作成が確定） | する。Providerを呼ばない | `200` |
 | `PREPARED` で、上記以外（Attemptが `PENDING`・`UNKNOWN`、または `SUCCEEDED` でPayment Bindingがない） | しない | `424 STRIPE_TEMPORARY_FAILURE`（retryable） |
-| `AWAITING_PAYMENT` で、成功Paymentがなく、Sessionの支払可能性が終わったことをProviderで確認できた | する | `200` |
-| `AWAITING_PAYMENT` で、成功Paymentがあった | しない（確定はWebhookか照合が行う） | `409 STATE_CONFLICT`（`details: null`） |
-| `AWAITING_PAYMENT` で、Providerの照会・失効が一時失敗、または結果不明 | しない。`REVIEW_REQUIRED` にせず、資源を解放しない（`SPEC-070` `PAY-FLR-002`） | `424 STRIPE_TEMPORARY_FAILURE`（retryable） |
+| `AWAITING_PAYMENT` で、成功Paymentがなく、Sessionの支払可能性が終わったことをProviderで確認できた（`REL-PAY-016` の「終了を確認」） | する | `200` |
+| `AWAITING_PAYMENT` で、成功Paymentがあった（`REL-PAY-016` の「成功Paymentあり」） | しない（確定はWebhookか照合が行う） | `409 STATE_CONFLICT`（`details: null`） |
+| `AWAITING_PAYMENT` で、Providerの照会・失効が一時失敗、または結果不明（`REL-PAY-016` の「未確定」。照会の失敗、Sessionが `complete` で `paid` でない、`expired` で `unpaid` でない、失効の後もSessionが `open` のまま、失効の拒否の後の照会で確定しない場合を含む） | しない。`REVIEW_REQUIRED` にせず、資源を解放しない（`SPEC-070` `PAY-FLR-002`） | `424 STRIPE_TEMPORARY_FAILURE`（retryable） |
 | 手順4でOrderのlockの後に読み直した前提が変わった（Provider確認の後に新しいCheckout Attemptがある、Stateが変わった） | しない | `409 STATE_CONFLICT`（`details: null`）。読み直したStateが `CANCELED` なら下の `CANCELED` の行 |
 | 手順5でcounterが不足した（`SPEC-150` `REL-REC-018`） | しない。Caseをcommitする | `409 CONSISTENCY_REVIEW_REQUIRED`（`details: null`。§49） |
 | `CANCELED` | しない（既存の結果） | `200` |
@@ -987,10 +987,11 @@ Trace: `PAY-CHK-001〜013`, `DB-PAY-*`, `ux_payment_bindings_order_active`, `DB-
 | DB障害、retry上限の超過、commitの成否不明 | 不明 | `503 DATABASE_TEMPORARY_FAILURE`（§50、§51） |
 
 - `424` と `409` は、Order・Allocation・counter・Goods Order Itemを変えない。手順2の記録を確定する前に決まる `424`・`409`（`PREPARED` の `424`、手順1で判定が決まる終端Stateの `409`）は記録（§18.1）を作らず、同じkeyの再送は初回として再判定する（最初の業務commitが成立していない。`API-IDM-004`）。手順2で記録を確定した後の `424`・`409`（Providerの結果不明、成功Payment、lockの後の前提の変化、counterの不足）では記録が残り、同じkeyの再送はreplayとして、その時点のOrderの状態から手順1以降を改めて行う（`API-IDM-006` の2の、同じBusiness Causeの未完了の部分の継続。Providerの照会・失効は同じOrderについて繰り返しても効果が変わらない）。このreplayの応答は改めて判定した結果とし、`200` に限らない（`API-IDM-007` のとおり、本節の規則を優先する）。`409 CONSISTENCY_REVIEW_REQUIRED` のCaseの起票は業務更新に当たらず、解放のtransactionでは記録を書かない（`SPEC-150` `REL-REC-018`）。
+- `AWAITING_PAYMENT` で終了を確認した後、手順4の解放のtransactionより先に、Stripeの `checkout.session.expired` のWebhook（本システムの失効によるものを含む。`SPEC-070` §20）がOrderを `EXPIRED` にした場合は、手順4で読み直したStateが変わっているため、表の「手順4でOrderのlockの後に読み直した前提が変わった」行の `409 STATE_CONFLICT` とする。Orderは `EXPIRED` のままとし（資源の解放はWebhookの処理が行う）、新しい応答を設けない（`UCR-150-010`）。
 - 解放しなかった `PREPARED` / `AWAITING_PAYMENT` のOrderは、既存のreconciliationが扱う（`PREPARED` のCheckout Attemptは `SPEC-150` §21.2、`AWAITING_PAYMENT` は `SPEC-150` §42）。
 - **Success:** 初回・replayとも、取り消した場合と既に `CANCELED` の場合は `200`。`data` は `API-ORD-001` のitemと同じ形とし、取消後の現在の状態から作る（`API-IDM-007`）。
 - **Idempotency:** terminal `CANCELED` replayは200 existing result。既に `CANCELED` のOrderの `200` も記録を書く（`API-IDM-004` のNOOP）。Provider operationの前の記録（手順2）により、別のOrderや別の内容に同じkeyを使った要求は、Active Checkoutを失効させる前に `409 IDEMPOTENCY_KEY_REUSED` になる。
-- **Trace:** `PAY-FLR-*`, `KRK-HLD-*`, `BR-GDS-006`, `REL-REC-018`, `DB-TXN Payment failure / cancel / expiry resource release`.
+- **Trace:** `PAY-FLR-*`, `KRK-HLD-*`, `BR-GDS-006`, `REL-REC-018`, `REL-PAY-016`, `DB-TXN Payment failure / cancel / expiry resource release`.
 
 ## 31. Owner Order APIs
 
@@ -2287,13 +2288,14 @@ SPEC-150 Manual Recovery Runbookとの対応:
 - **Path:** `/api/v1/admin/recovery/notifications/{notification_ref}/reconcile`
 - **Auth:** active `ADMINISTRATOR`; **Capability:** `recovery.exception.execute`
 - **Body:** `{}`
-- **Precondition:** Delivery Job `UNKNOWN_RESULT`、same Attempt / provider key / `business_cause_key`、verified webhook receiptまたはResend server authorityで結果を相関できる。
-- **Provider lookup:** Resend server-to-server照合またはverified webhook receiptの解決はDB transaction外で行う。provider network call中にDB transactionをopenしない。
+- **Precondition:** Delivery Jobが次のいずれかであり、same AttemptのProvider Correlation Key / `business_cause_key`、verified webhook receiptで結果を相関できる。(a) `UNKNOWN_RESULT`。(b) `BLOCKED` で、result `UNKNOWN` のAttemptが残る（`SPEC-120` §25.1 の22時間の期限、または §25.2 のBusiness DB restoreで `BLOCKED` になったJob）。(b) は本operationをAdministratorが明示的に実行したときだけ照合し、自動では適用しない（`SPEC-120` §28.3。G-d6の変更、利用者の決定、2026-12-23）。Consistency Review Caseの有無・内容はpreconditionにしない。ZeptoMailのProvider Result Lookup（Email Logs API）は使わない（`SPEC-120` §28.3、G-d10。利用者の決定、2026-12-21）。
+- **Provider lookup:** ZeptoMailを照会せず、受信済みのverified webhook receiptだけで判定する（`SPEC-120` §28.3）。Send Mail APIは呼ばない（`SPEC-120` `EML-IDM-002`）。一致するreceiptがないことはdefinitive non-acceptanceではない。
 - **Locks / revalidation:** lookup後に`SPEC-120 §30.1`のcanonical local lock order `email_delivery_jobs -> notification_requests -> email_delivery_attempts`でcurrent stateを再取得・再検証してからconditional persistenceする。Case / browser snapshotをpreconditionにしない。
-- **Allowed:** same provider resultをlocal persistenceへ反映し、`SENT` / `CLOSED`へ、またはdefinitive non-acceptanceが安全に確認され上流が許す場合だけretryable pathへ戻す。
-- **Forbidden:** new provider key、recipient変更、blind resend、`SENT` overwrite、元Business Transaction再実行。
-- **Idempotency:** same Attempt / provider key。Source Order / Reservation stateを変更しない。
-- **Errors:** `SPEC-120 §37`のNotification error codeを使用。`409 NOTIFICATION_PROVIDER_RESULT_UNKNOWN`等でblind mutationを拒否する。
+- **Allowed:** same provider resultをlocal persistenceへ反映し、`SENT` / `CLOSED`へ、またはdefinitive non-acceptanceが安全に確認され上流が許す場合だけretryable pathへ戻す。(b) の `BLOCKED` のJobは、Provider Acceptanceを確立できた場合の `SENT` / `CLOSED` だけとし、retryable pathへは戻さない。
+- **Forbidden:** 新Provider Correlation Key、Send Mail APIの呼出し、recipient変更、blind resend、`SENT` overwrite、元Business Transaction再実行。
+- **Idempotency:** same AttemptのProvider Correlation Key。Source Order / Reservation stateを変更しない。
+- **Errors:** `SPEC-120 §37`のNotification error codeを使用。`409 NOTIFICATION_PROVIDER_RESULT_UNKNOWN`等でblind mutationを拒否する。(b) でAcceptanceを確立できなければ `409 NOTIFICATION_PROVIDER_RESULT_UNKNOWN` とし、Jobは `BLOCKED` のまま変えない。
+- **Case:** 本operationはConsistency Review Caseを変えない。`EML_PROVIDER_RESULT_UNRESOLVED` Caseは、本operationの成功後に `API-ADM-REC-007` のpost-verificationでresolveする（`SPEC-150` §53）。
 - **Response 200:** Notification Domain / Processing State safe summary（`notification_ref`, `state`, `processing_state`, safe provider correlation）。Email本文 / provider body / recipient全文を返さない。
 - **Trace:** `EML-*`, `SPEC-150 §53`.
 
@@ -3006,6 +3008,11 @@ retry count / backoff / queue / operator RunbookはSPEC-150。本書§48.5はSPE
 
 - **Status:** `INCORPORATED`（本改訂 v2.20.0）。§29 `API-CHK-001` 手順4へ反映した。§30 `API-ORD-002` の表（`PREPARED` でAttemptが `PENDING`・`UNKNOWN` なら `424`）は変えない。Pull Request #137 のレビューを受けて、手順4にlockの順と、起点から60秒以内の `PENDING`（別の要求がProviderを呼んでいる途中）を見た要求はProviderを呼ばず既存の `424 STRIPE_TEMPORARY_FAILURE` を返すことを加えた（`API-ORD-002` が `PREPARED` の `PENDING` に返す応答と同じ。新しいerror code・stateは加えていない）。続くレビューを受けて、手順6に各callの直前の30秒の期限の確認（`SPEC-150` §21.1）を加え、期限を過ぎた元の処理が回復と並んで同じkeyで呼ばないようにした。さらに続くレビューを受けて、手順4で `UNKNOWN` のAttemptを見た要求はProviderを呼ばず `424` を返し、回復を `SPEC-150` §21.2 のscheduled reconciliationに任せることを明記した。また、60秒を過ぎた `PENDING` を `UNKNOWN` に変える要求は、その変換を最初の業務更新として記録（§18.1）を書き、同じkeyの再送をreplayとして扱うことを明記した。続くレビューを受けて、この変換で、keyに期限内の記録がない初回は記録を書き、記録のあるkeyのreplay（起点を記録して停止した元の要求と同じkeyの再送を含む）は既存の記録を保持したまま変換すると分けた（`API-IDM-006`。一意制約の競合で変換をrollbackしない）。要求・理由・検討した別案は `SPEC-150` §67 `UCR-150-007` に記録した。
 
+### UCR-120-001 — INCORPORATED（SPEC-120起票）
+
+- **Status:** `INCORPORATED`（`SPEC-120 v3.0.0`、本書 v2.25.0）。現在の契約は本文を正とし、本記録は経緯である。
+- **内容:** Email ProviderをResendからZoho ZeptoMailに変えた（`SPEC-120` §61 `UCR-120-001`。プロジェクト所有者の決定、2026-11-17）。`API-ADM-REC-006` の照合を、同じkeyでのResendへの照会から、同じAttemptのProvider Correlation Keyによるverified webhook receiptの照合に置き換え、Send Mail APIを呼ばないことを明記した。ZeptoMailのProvider Result Lookup（Email Logs API）は、S-7の結果から使わないことにした（`SPEC-120` §28.3、G-d10。利用者の決定、2026-12-21）。route・request・response・Capability・Operation IDは変えない。Rate Limitのclass ID `resend_webhook`（§56.1）は変えない（歴史的な識別子。M-5）。版はMINORとした（`SPEC-000` §7.2。利用者の決定、2026-12-09）。PR #165 のレビュー（利用者の決定、2026-12-23）で、G-d6を変え、`API-ADM-REC-006` のpreconditionに、result `UNKNOWN` のAttemptが残る `BLOCKED` のJobを加えた（Administratorの明示的な実行だけ。`SENT` / `CLOSED` だけへ進め、Caseは変えない）。route・request・response・Capability・Operation IDは変えない。
+
 ### UCR-180-008 — INCORPORATED（SPEC-180起票）
 
 - **Status:** `INCORPORATED`（本改訂 v2.20.1）。§31 `API-ORD-003` の `receipt` が `{ "url": ... }` になる条件に、`SPEC-140` `SEC-PAY-017` の照合を満たすことを明記した。改訂前の「`receipt.url`は取得可能な安全なStripe receipt情報だけ」を具体化するだけで、Response shapeは変えない。要求・理由は `SPEC-180` §81 `UCR-180-008` に記録した。
@@ -3078,9 +3085,13 @@ retry count / backoff / queue / operator RunbookはSPEC-150。本書§48.5はSPE
 - 範囲外として残す事項: 上の分岐以外の予期しない不整合は §21 の `500 INTERNAL_ERROR` の一般の扱いのままとする。(5) のCaseの起票とOrder `REVIEW_REQUIRED` は §21.2 の照合（PR-L1-3d）が扱う。(6) の `500` と (9) のAttemptは `SUCCEEDED`・`FAILED` で §21.2 の対象（`UNKNOWN` と60秒を過ぎた `PENDING`）に入らないため、これらの不整合をどの照合が検出し、Caseを起票するか（`SPEC-150` §42 のOrder `PREPARED` の行など）はPR-L1-3dで確かめる。購入開始（§28）の失敗応答に `order_ref` を載せるかは、必要なら別のUCRで扱う（単品の購入開始の `409 STATE_CONFLICT` が、Orderを作らなかった販売条件の不成立と、Orderを作った後の手順12・(6) の `409` のどちらかをWebが区別できないことを含む）。(6) の `200` は手順6で得た `url` をStripe上のSessionの状態を確かめずに返すため、照合のbindの後に別の要求が支払を済ませていれば完了済みのSessionのURLを返しうる（二重の支払にはならない）。Orderが `CONFIRMED` まで進んでいれば (6) の `500` と `CONSISTENCY_FAILURE` のlogになり、実害のない順序の違いによる誤検知となる。これらは本UCRでは扱わない。
 - **残作業:** 実装（PR-L1-3c）。merge済みのPR-L1-3b（#146）のprepareはAttemptの分類の前にAllocation / Holdを確かめるので、(1) の範囲に合わせて確認の位置を移す修正が要る。bindの結果は、transaction Bの読取りで見つけたSession IDの衝突（`SESSION_MISMATCH` でAttemptを `UNKNOWN` にしたもの）を (5) の `500`、`already_bound` を (6) の `200`（手順12の確認の後）、`ATTEMPT_NOT_BINDABLE` と自Attemptの `SESSION_MISMATCH` を (6) の `500` に写す。結果の記録の `unchanged` は (8)（本文の7）の `424` に写す（merge済みの記録は既に (8) の条件で変える）。prepareの `unresolved`（`creationResult: SUCCEEDED`）は (9)（本文の8）の `500` に写す。
 
+### UCR-150-010 — INCORPORATED（SPEC-150起票）
+
+- **Status:** `INCORPORATED`（本改訂 v2.26.0）。§30 `API-ORD-002` の手順3に `SPEC-150` `REL-PAY-016` の手順を参照として加え、表の `AWAITING_PAYMENT` の3行（`200`・`409 STATE_CONFLICT`・`424 STRIPE_TEMPORARY_FAILURE`）を `REL-PAY-016` の3つの結果に対応づけ、表の下に、終了の確認の後に `checkout.session.expired` のWebhookが先にOrderを `EXPIRED` にした場合は既存の `409 STATE_CONFLICT` の行になることを加えた。応答、error code、記録（§18.1）の位置は変えない。要求・理由・検討した別案は `SPEC-150` §67 `UCR-150-010` に記録した。
+
 ### UCR-110-024 — INCORPORATED
 
-- **Status:** `INCORPORATED`。本改訂（v2.25.0）で §48（`API-ADM-ROL-001`〜`003`）と §61 Acceptance 64へ反映した（プロジェクト所有者の決定、2026-12-22。`SPEC-000` §8）。ROL-002のConflictsの冒頭にあった「/ `409 STATE_CONFLICT`」は、要求2と食い違うため削った。新しいState・Capability・Operation・error code・DB列は追加していない。現在の契約は本文を正とし、以下の要求はその経緯の記録である。
+- **Status:** `INCORPORATED`。本改訂（v2.27.0）で §48（`API-ADM-ROL-001`〜`003`）と §61 Acceptance 64へ反映した（プロジェクト所有者の決定、2026-12-22。`SPEC-000` §8）。ROL-002のConflictsの冒頭にあった「/ `409 STATE_CONFLICT`」は、要求2と食い違うため削った。新しいState・Capability・Operation・error code・DB列は追加していない。現在の契約は本文を正とし、以下の要求はその経緯の記録である。
 - 対象: SPEC-110 §48 `API-ADM-ROL-001`〜`003` のResponseとConflicts、§61。
 - 現在の仕様（改訂前）: ROL-001のitemは「`role_assignment_ref`、target profile public ref、`role`、`state`、granted / revoked time、safe actor summary」とだけあり、JSONのkey名とsafe actor summaryの中身が定義されていなかった。ROL-002のConflictsは「duplicate active assignmentは2件目を作らず既存result / `409 STATE_CONFLICT`」で、どちらを返すかが決まっていなかった。self grant / last-administrator lossは「通常操作で成立させない」とあるが、HTTP statusとerror codeがなかった。ROL-003のConflictsは「`409 STATE_CONFLICT` / `403 AUTHORIZATION_DENIED`」で、どちらがどの場合かが書かれていなかった。
 - 要求する変更（決定）:
@@ -3099,7 +3110,7 @@ retry count / backoff / queue / operator RunbookはSPEC-150。本書§48.5はSPE
 
 ### UCR-110-026 — INCORPORATED
 
-- **Status:** `INCORPORATED`。本改訂（v2.26.0）で §48 `API-ADM-ROL-003` と §61 Acceptance 65へ反映した（プロジェクト所有者の決定、2026-12-23。`SPEC-000` §8）。新しいerror code・State・Capability・Operation・DB列は追加していない（`415 UNSUPPORTED_MEDIA_TYPE`・`400 MALFORMED_REQUEST`・`400 VALIDATION_FAILED` は §21 の既存のcodeである）。現在の契約は本文を正とし、以下の要求はその経緯の記録である。
+- **Status:** `INCORPORATED`。本改訂（v2.28.0）で §48 `API-ADM-ROL-003` と §61 Acceptance 65へ反映した（プロジェクト所有者の決定、2026-12-23。`SPEC-000` §8）。新しいerror code・State・Capability・Operation・DB列は追加していない（`415 UNSUPPORTED_MEDIA_TYPE`・`400 MALFORMED_REQUEST`・`400 VALIDATION_FAILED` は §21 の既存のcodeである）。現在の契約は本文を正とし、以下の要求はその経緯の記録である。
 - 対象: SPEC-110 §48 `API-ADM-ROL-003`、§61。
 - 現在の仕様（改訂前）: `API-ADM-ROL-003` にBodyの定義がなかった。§54 はPATCH / POSTのbodyをoperationごとにstrictなobjectで定義し、未知のfieldを拒否するよう求めている。同じく対象をpathで指定するPOST（`API-ORD-002`、`API-ADM-HOF-003`、`API-ADM-REC-003`〜`007` など）は `Body: {}` を明記している。PR-L2-4b（`API-ADM-ROL-002` / `003`）の内部レビューで、bodyを検査するか読まないかが仕様から決まらないと指摘された。
 - 要求する変更（決定）:
