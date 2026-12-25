@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-130
 title: Admin and Staff Specification
-version: 2.4.0
+version: 2.5.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -204,7 +204,7 @@ AdministratorとStaffのRoute namespaceを次とする。
 
 **STF-ROU-001:** Staff Pageは `/staff/*` に配置し、Admin Pageへ受付UIを混在させない。
 
-**ADM-ROU-002:** URLへInternal bigint ID、Stripe secret identifier、QR raw token、Resend secret、Neon credentialを含めてはならない。Entity detail routeはPublic Referenceだけを使用する。
+**ADM-ROU-002:** URLへInternal bigint ID、Stripe secret identifier、QR raw token、ZeptoMail secret、Neon credentialを含めてはならない。Entity detail routeはPublic Referenceだけを使用する。
 
 ## 7. Authentication / Authorization guard
 
@@ -1542,7 +1542,7 @@ Caseが他operationにより解消済みと再取得で判明した場合はread
 | Checkout Attempt result reconcile | `API-ADM-REC-003` | Unknown Checkout Attemptをsame cause / same Stripe keyでreconcile | Order detail（Checkout Attempt section）/ `PG-ADM-023` | Attempt `creation_result=UNKNOWN` unresolved、Order `PREPARED\|REVIEW_REQUIRED` | exactly 1 Active CheckoutまたはProvider非作成確定 |
 | Payment Confirmation reconcile | `API-ADM-REC-004` | paid authorityとconfirmation未成立のOrderを同一Business Confirmation transactionで確定 | Order detail / `PG-ADM-023` | Order `REVIEW_REQUIRED` または paid-unconfirmed | Order `CONFIRMED` または未支払terminal |
 | Refund result reconcile | `API-ADM-REC-005` | existing Refund Recordへprovider resultをcorrelate | Order detail Refund section / `PG-ADM-023` | live full Refund `REQUESTED\|PENDING\|REVIEW_REQUIRED` | Refund state確定（`SUCCEEDED` / `FAILED` / 継続pending） |
-| Notification unknown result reconcile | `API-ADM-REC-006` | same Attempt / provider keyのresultをlocal persistenceへ反映 | Notification detail §43 / `PG-ADM-023` | Job `UNKNOWN_RESULT` | `SENT` / `CLOSED` またはretryableへ復帰 |
+| Notification unknown result reconcile | `API-ADM-REC-006` | same Attempt / provider keyのresultをlocal persistenceへ反映 | Notification detail §43 / `PG-ADM-023` | Job `UNKNOWN_RESULT`、またはresult `UNKNOWN` のAttemptが残るJob `BLOCKED` | `SENT` / `CLOSED` またはretryableへ復帰（`BLOCKED` からは `SENT` / `CLOSED` だけ） |
 | Consistency Review post-verification resolve | `API-ADM-REC-007` | current authority再検証後のみCaseをresolve | `PG-ADM-023` | Case unresolved + Authority / Invariant再検証成立 | `case_ref` + `resolved_at` |
 
 **ADM-REC-001:** Consistency ReviewをOrder/Notificationの正常成功badgeへ混ぜない。
@@ -1664,6 +1664,8 @@ Precondition UI:
 - Job != `UNKNOWN_RESULT`
 - Provider Acceptance済みattemptなし
 
+Jobの `last_failure_class` が `RESTORE_UNVERIFIED`（Business DBの復元。`SPEC-120` §25.2）なら、「復元点より後にこの通知を送っていないことを確かめた」という確認の欄を表示し、選ぶまでRetryを実行できないようにする。選んだ場合だけ `restore_unsent_confirmed: true` を送る。確認の欄を既定で選んだ状態にしない。
+
 `SENT` / `CANCELED` へRetry buttonを出さない。
 
 ### 43.4 `CURRENT_VERIFIED` retry
@@ -1704,6 +1706,9 @@ Cancel候補:
 - active `CLAIMED`でない
 - `UNKNOWN_RESULT`でない
 - Provider Acceptance済みattemptなし
+- result `UNKNOWN` のattemptなし（`BLOCKED` のJobを含む。`SPEC-120` §34.2）
+
+Jobの `last_failure_class` が `RESTORE_UNVERIFIED` なら、§43.3 と同じ確認の欄（「復元点より後にこの通知を送っていないことを確かめた」。既定では選ばない）を表示し、選ぶまでCancelを実行できないようにする。選んだ場合だけ `restore_unsent_confirmed: true` を送る。
 
 Confirmation:
 
@@ -1727,7 +1732,7 @@ Confirmation:
 
 ### 43.8 Unknown Result reconciliation action
 
-`API-ADM-REC-006` はJob `UNKNOWN_RESULT` だけに候補表示する。`NOTIFICATION_PROVIDER_RESULT_UNKNOWN` / `UNKNOWN_RESULT` を理由にblind resend / new provider key / recipient変更 / cancelを提供しない。§41.5 の共通UI contractを適用し、successは `SENT` / `CLOSED` または上流が許すretryable復帰だけを表示し、conflict / unknown時はcurrent Notification detailをreloadする。
+`API-ADM-REC-006` は、Job `UNKNOWN_RESULT` と、result `UNKNOWN` のAttemptが残るJob `BLOCKED`（`SPEC-120` §25.1・§25.2）だけに候補表示する。`BLOCKED` のJobでのsuccessは `SENT` / `CLOSED` だけとし、Consistency Reviewのresolveは `API-ADM-REC-007` で別に行う。`NOTIFICATION_PROVIDER_RESULT_UNKNOWN` / `UNKNOWN_RESULT` を理由にblind resend / new provider key / recipient変更 / cancelを提供しない。§41.5 の共通UI contractを適用し、successは `SENT` / `CLOSED` または上流が許すretryable復帰だけを表示し、conflict / unknown時はcurrent Notification detailをreloadする。
 
 **ADM-EML-001:** `SENT` Notificationのmanual resend UIを作らない。
 
@@ -2222,7 +2227,7 @@ Admin / Staffのexplicit target resolutionでは次を区別する。
 
 ## 59. Provider result unknown
 
-Stripe / Resend等の外部Provider callで結果不明が明示された場合:
+Stripe / ZeptoMail等の外部Provider callで結果不明が明示された場合:
 
 - success toast禁止
 - failure terminal toastも禁止
@@ -2250,7 +2255,7 @@ Admin / Staff UIで次を表示・URL化・Client log送信してはならない
 - password reset token / email verification token
 - Stripe secret key
 - raw card data / CVC / Payment Method secret
-- Resend API key / webhook signing secret
+- ZeptoMail Send Mail token / Webhook Authentication Key
 - QR raw token（Staff scan input中のtransient値を除き、result / historyには残さない）
 - QR token protection key / digest / encrypted material
 - Database credential / Railway secret
@@ -2564,7 +2569,7 @@ Trace: `FR-STF-016`, `FR-XFN-004,017,033`, `AR-ROLE-015`, `TQR-SEC-*`, `EML-SEC-
 24. `SENT` Notificationへretry UIを提供しない。
 25. `UNKNOWN_RESULT` Notificationをblind resend / cancelしない。
 26. `202 RETRY_SCHEDULED`を`SENT`として表示しない。
-27. DB / Stripe / Resend / Auth failureをempty / successへ変換しない。
+27. DB / Stripe / ZeptoMail / Auth failureをempty / successへ変換しない。
 28. High-risk actionにconfirmation / submitting / result classificationがある。
 29. `goods_handoff.manage` と `goods_handoff.execute` を同一Capabilityとして扱わず、Administrator → Staff inheritanceを作らない。
 30. Admin Goods Handoffはgeneric state editorではなく、§30の `Administrative Handoff Completion` だけを通常mutationとして提示する。
@@ -2677,6 +2682,11 @@ Trace: `FR-STF-016`, `FR-XFN-004,017,033`, `AR-ROLE-015`, `TQR-SEC-*`, `EML-SEC-
 - **Canonical evidence:** `SPEC-030` `BR-SAL-011`（販売設定の価格、Order Item Snapshotの単価と小計、Orderの合計は、通貨によらず通貨の最小単位で0以上99,999,999以下）、`SPEC-110` `API-ADM-ENT-SALES-003`・`API-ADM-GDS-004`・`API-ADM-KRK-SALES-003` のUnit amount（上限を超える値は `400 VALIDATION_FAILED`）。
 - **本書側反映:** §29.1、§31.2、§32.2、§71 項目44。画面のfield・Page・Capabilityは変更しない。
 - **残作業:** なし。管理画面の実装は、各管理APIのmountと同じ後続の作業で行う。
+
+## 78.4 UCR-120-001 — Email Providerの変更（SPEC-120起票）
+
+- **Status:** `INCORPORATED`（`SPEC-120 v3.0.0`、本書 v2.5.0）
+- **内容:** Email ProviderをResendからZoho ZeptoMailに変えた（`SPEC-120` §61 `UCR-120-001`。プロジェクト所有者の決定、2026-11-17）。URL・画面へ出さないSecretの名前（§9ほか）と、外部Providerの例示を変えた。画面のfield・Page・Capability、`ADM-EML-*` の規則（`SENT` のmanual resend UIを作らない等）は変えない。版はMINORとした（`SPEC-000` §7.2。利用者の決定、2026-12-09）。PR #165 のレビュー（利用者の決定、2026-12-23）で、`SPEC-110` `API-ADM-REC-006` のpreconditionが広がったため、§41 の表と §43.8 の候補表示に、result `UNKNOWN` のAttemptが残るJob `BLOCKED` を加えた。画面のfield・Page・Capabilityは変えない。同じレビュー（2026-12-23）で、§43.6 のCancel候補に、result `UNKNOWN` のattemptがないことと、`RESTORE_UNVERIFIED` のJobの確認の欄を加えた（`SPEC-120` §34.2）。同じレビュー（利用者の決定、2026-12-23）で、§43.3 に、Business DBの復元後のJob（`RESTORE_UNVERIFIED`）のRetryに確認の欄を加えた（`SPEC-120` §25.2・`API-ADM-EML-004`）。
 
 ---
 

@@ -226,6 +226,7 @@ export async function checkReadiness(
               is_retry: false,
               failure_class: "TEMPORARY_FAILURE",
               query_name: `readiness.${name}`,
+              actor_ref: null,
             }
           : readinessFailureRecord(classification),
       );

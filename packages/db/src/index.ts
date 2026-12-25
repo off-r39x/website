@@ -3,7 +3,7 @@ export { insertAuditEvent } from "./audit-events.ts";
 export type { ConsistencyReviewCaseOpenResult } from "./consistency-review-cases.ts";
 export { openConsistencyReviewCase } from "./consistency-review-cases.ts";
 export type { DatabaseOptions } from "./database.ts";
-export { createDatabase } from "./database.ts";
+export { createDatabase, validateDatabaseOptions } from "./database.ts";
 export type { DirectorySourceMapping } from "./directory.ts";
 export { installIdentityDirectory } from "./directory.ts";
 export type { DatabaseErrorClass } from "./errors.ts";
@@ -41,6 +41,7 @@ export type {
   RecordCheckoutAttemptResultInput,
 } from "./transactions/checkout-attempt.ts";
 export { createCheckoutAttemptRepository } from "./transactions/checkout-attempt.ts";
+export { createCheckoutContinuationRepository } from "./transactions/checkout-continuation.ts";
 export type {
   AcquireEntryAllocationInput,
   AcquirePurchaseAllocationInput,

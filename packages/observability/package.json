@@ -7,6 +7,10 @@
     ".": {
       "browser": null,
       "default": "./src/index.ts"
+    },
+    "./startup": {
+      "browser": null,
+      "default": "./src/startup.ts"
     }
   },
   "scripts": {

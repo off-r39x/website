@@ -20,7 +20,13 @@ export type DatabaseOptions = {
   ca?: string;
   logger?: DatabaseLogger;
 };
-export function createDatabase(options: DatabaseOptions) {
+/**
+ * The configuration checks of a database URL: a direct PostgreSQL URL without TLS overrides, owned by the service's
+ * runtime role. A throw is a configuration failure (SPEC-160 OBS-SEC-011 3); building the client after it is not.
+ */
+export function validateDatabaseOptions(
+  options: Pick<DatabaseOptions, "connectionString" | "service">,
+): URL {
   const url = new URL(options.connectionString);
   if (
     !/^postgres(ql)?:$/.test(url.protocol) ||
@@ -29,7 +35,6 @@ export function createDatabase(options: DatabaseOptions) {
     url.search
   )
     throw new Error("Direct PostgreSQL URL without TLS query overrides required");
-  const api = options.service === "api";
   const expectedUser = {
     api: "app_api_runtime",
     "email-worker": "app_email_runtime",
@@ -37,6 +42,12 @@ export function createDatabase(options: DatabaseOptions) {
   }[options.service];
   if (decodeURIComponent(url.username) !== expectedUser)
     throw new Error("Database runtime role mismatch");
+  return url;
+}
+
+export function createDatabase(options: DatabaseOptions) {
+  const url = validateDatabaseOptions(options);
+  const api = options.service === "api";
   const max =
     options.environment === "production"
       ? api

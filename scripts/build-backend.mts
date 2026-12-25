@@ -22,8 +22,8 @@ await build({
   absWorkingDir: root,
   entryPoints: {
     "apps/api/server": "apps/api/src/bootstrap/server.ts",
-    "workers/email-worker": "apps/email-worker/src/main.ts",
-    "workers/reconciliation-worker": "apps/reconciliation-worker/src/main.ts",
+    "workers/email-worker": "apps/email-worker/src/entry.ts",
+    "workers/reconciliation-worker": "apps/reconciliation-worker/src/entry.ts",
   },
   outdir,
   bundle: true,

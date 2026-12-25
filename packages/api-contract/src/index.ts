@@ -13,8 +13,12 @@ export { type ListData, listDataSchema, listQuerySchema, pageQuery } from "./sch
 export {
   type CartPurchaseRequest,
   type CartPurchaseStart,
+  type CheckoutRequest,
+  type CheckoutResponse,
   cartPurchaseRequestSchema,
   cartPurchaseResponseSchema,
+  checkoutRequestSchema,
+  checkoutResponseSchema,
   type EntryPurchaseRequest,
   type EntryPurchaseStart,
   entryPurchaseRequestSchema,
@@ -68,6 +72,7 @@ export {
   publicGoodsSchema,
   publicSponsorLogoListSchema,
 } from "./schemas/public.ts";
+export { createSelfCheckoutRpc } from "./self-checkout-rpc.ts";
 export { createSelfOrderCancelRpc } from "./self-order-cancel-rpc.ts";
 export { createSelfOrderStatusRpc, createSelfOrdersRpc } from "./self-orders-rpc.ts";
 export { createSelfCartPurchaseRpc, createSelfPurchaseStartRpc } from "./self-purchases-rpc.ts";
