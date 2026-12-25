@@ -2,6 +2,17 @@
 // inside the API process (application services).
 // It must not import hono, routes/, middleware/ or respond.ts (DEV-DEP-001). Business decisions belong to
 // packages/domain and use-case contracts to packages/application.
+
+export {
+  type CheckoutActivationDeps,
+  type CheckoutAttemptStore,
+  type CheckoutClaim,
+  type CheckoutContinuation,
+  type CheckoutContinuationData,
+  type CheckoutNoopRecord,
+  type ContinueCheckoutResult,
+  createCheckoutActivationService,
+} from "./checkout-activation.ts";
 export { type ConstraintTable, resolveConstraintViolation } from "./constraint-violation.ts";
 export {
   type CancelClaim,

@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-020
 title: Functional Requirements
-version: 2.1.0
+version: 2.2.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -397,7 +397,7 @@ FR-CRT-012 の外部完了認証の規則は次のとおりとする。外部完
 | FR-XFN-017 | 公開識別子または内部識別子を知っていることだけを根拠に、他者のOrder、Ticket、Reservation、Profile、Goods購入情報へアクセスさせてはならない。 |
 | FR-XFN-018 | Entry QRとKaraoke QRは別の権利・用途として検証し、相互利用を許可してはならない。 |
 | FR-XFN-019 | Business Transactionが確定した後のEmail配送失敗は通知処理の失敗として分離し、確定済み業務状態をRollbackしてはならない。 |
-| FR-XFN-020 | Stripe、Resend、Neon Authその他外部Serviceの一時障害が発生しても、既にBusiness Databaseへ確定済みの業務データを障害の副作用として削除または消失させてはならない。 |
+| FR-XFN-020 | Stripe、ZeptoMail、Neon Authその他外部Serviceの一時障害が発生しても、既にBusiness Databaseへ確定済みの業務データを障害の副作用として削除または消失させてはならない。 |
 | FR-XFN-021 | 外部Service呼び出しを含む処理で単一Database Transactionに収められない非同期状態が生じる場合、後続仕様で再試行・再同期・運用確認できる追跡可能な業務状態を持たなければならない。 |
 | FR-XFN-022 | システムは、運営側が決める外部事実および販売条件を変更可能な業務データまたは運用設定として保持・適用できなければならない。 |
 | FR-XFN-023 | Administratorが変更可能な外部事実・販売条件について、変更後の値は新規の公開表示および新規業務判定へ反映できなければならない。既存確定権利への影響ルールは各Domain Canonical Ownerが定義する。 |
@@ -535,6 +535,11 @@ FR-CRT-012 の外部完了認証の規則は次のとおりとする。外部完
 他仕様書への新規Upstream Change Requestはない。
 
 本書の要件の不足を解消する次の要求を、本改訂（v2.1.0）で本文へ取り込んだ。現在の契約は本文を正とし、以下の記録を別の契約として実装しない。
+
+### UCR-120-001 — INCORPORATED（SPEC-120起票）
+
+- **Status:** `INCORPORATED`（`SPEC-120 v3.0.0`、本書 v2.2.0）。現在の契約は本文を正とし、本記録は経緯である。
+- **内容:** Email ProviderをResendからZoho ZeptoMailに変えた（`SPEC-120` §61 `UCR-120-001`。プロジェクト所有者の決定、2026-11-17）。`FR-XFN-020` の外部Serviceの例示を変えた。要件は変えない。版はMINORとした（`SPEC-000` §7.2。利用者の決定、2026-12-09）。
 
 ### UCR-020-001 — INCORPORATED
 

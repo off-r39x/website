@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-040
 title: User Flows
-version: 2.1.0
+version: 2.2.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -1328,7 +1328,7 @@ Userは現在のCanonical Order stateを認識でき、未確定を確定済み�
 
 - **Flow ID:** `UF-XFN-002`
 - **Primary Actor:** Customer
-- **Secondary Actor / External System:** Notification subsystem / Resend / Hono API / Business Database
+- **Secondary Actor / External System:** Notification subsystem / ZeptoMail / Hono API / Business Database
 - **Entry Point:** Entry / Karaoke / GoodsのBusiness Transaction確定後
 - **Precondition:** Order等のBusiness Transactionが正常Commit済み
 - **Trigger:** 購入完了通知の送信要求が処理される
@@ -1425,7 +1425,7 @@ Notification `FAILED_RETRYABLE`。元Business Transactionは確定済みのま�
 
 - **Flow ID:** `UF-XFN-004`
 - **Primary Actor:** Guest / Authenticated User / Customer
-- **Secondary Actor / External System:** Neon Auth / Stripe / Resend等
+- **Secondary Actor / External System:** Neon Auth / Stripe / ZeptoMail等
 - **Entry Point:** 各利用者Flow中の外部Service依存箇所
 - **Precondition:** 外部Serviceが一時的に利用不能または不確定
 - **Trigger:** Userが依存操作を行う
@@ -1436,7 +1436,7 @@ Notification `FAILED_RETRYABLE`。元Business Transactionは確定済みのま�
 2. 当該操作の成功条件を検証できない場合、未確定処理を成功として表示しない。
 3. Stripe Checkout開始前の障害は、作成済みOrderを `PREPARED` 等の追跡可能Stateに保持する。
 4. 支払確定反映に関する障害は `AWAITING_PAYMENT` または安全な場合に `REVIEW_REQUIRED` として追跡する。
-5. Resend障害はNotification failureとして `UF-XFN-002` へ分離する。
+5. ZeptoMail障害はNotification failureとして `UF-XFN-002` へ分離する。
 6. Neon Auth障害は `UF-AUTH-007` へ分離する。
 7. 既に `CONFIRMED` 等で確定済みのBusiness Dataを外部Service障害の副作用で削除・取消しない。
 8. Service回復後のretryは対象Domainのretry ruleに従い、同一業務原因から重複権利・重複販売・重複Check-inを作らない。
@@ -1734,3 +1734,8 @@ Entry / Karaoke受付の参加者側境界を `UF-CHK-001` / `UF-CHK-002` で扱
 ## 40. 上流仕様変更要求
 
 本書が起票した上流仕様変更要求はない。`SPEC-030` `UCR-030-003`（支払前に終端したOrderのGoods Order Itemを `CANCELED` にする）を、本改訂（v2.1.0）で §30.2 のGoods・複合の行へ反映した。要求・理由・検討した別案は `SPEC-030` §28 に記録した。
+
+### UCR-120-001 — INCORPORATED（SPEC-120起票）
+
+- **Status:** `INCORPORATED`（`SPEC-120 v3.0.0`、本書 v2.2.0）。現在の契約は本文を正とし、本記録は経緯である。
+- **内容:** Email ProviderをResendからZoho ZeptoMailに変えた（`SPEC-120` §61 `UCR-120-001`。プロジェクト所有者の決定、2026-11-17）。`UF-XFN-*` のSecondary Actorと例示を変えた。User Flowは変えない。版はMINORとした（`SPEC-000` §7.2。利用者の決定、2026-12-09）。

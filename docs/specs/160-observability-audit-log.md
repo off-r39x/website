@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-160
 title: Observability and Audit Log
-version: 2.12.0
+version: 2.13.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -62,8 +62,8 @@ related_specs:
 - Entry Ticket / Karaoke Ticket / QR / Check-in
 - Karaoke Slot / Hold / Reservation
 - Goods / Inventory / Allocation / Handoff
-- Notification Request / Email Delivery Job / Delivery Attempt / Resend
-- Resend Webhook
+- Notification Request / Email Delivery Job / Delivery Attempt / ZeptoMail
+- ZeptoMail Webhook
 - Administrator / Staff privileged operation
 - scheduled reconciliation / automatic repair / stuck detection
 - Consistency Review / manual recovery
@@ -97,7 +97,7 @@ related_specs:
 | `SPEC-090` | Karaoke Slot / Hold / Reservation、期限・no-resale・time predicate |
 | `SPEC-100` | physical schema、Public Reference、Payment / Webhook / Refund / Review persistence、§44 Audit persistence delegation |
 | `SPEC-110` | API Operation ID、`request_id`、HTTP error、idempotency、Admin / Staff server operation |
-| `SPEC-120` | Notification / Email Job / Attempt / Resend idempotency / webhook / Unknown Result |
+| `SPEC-120` | Notification / Email Job / Attempt / ZeptoMail correlation / webhook / Unknown Result |
 | `SPEC-130` | Admin / Staff operation、Audit-ready context、Recovery UI、Admin/Staff Handoff semantics、authoritative read/filter、recovery wiring |
 | `SPEC-140` | Secret / PII / raw QR redaction、Provider data boundary、Security Fail Closed、abuse control |
 | `SPEC-150` | failure class、timeout、retry、reconciliation、stuck、Consistency Review、Recovery Runbook、canonical recovery command mapping |
@@ -133,7 +133,7 @@ related_specs:
 | Operation Execution ID | 1回のserver operation / worker item実行を表すUUID。retryごとに別値 |
 | Business Cause | 上流仕様が定義する、同じDomain effectを最大1回へ収束させる原因 |
 | Correlation Fingerprint | replay可能なIdempotency Key等をrawで記録せず安全に同一性だけ確認するHMAC fingerprint |
-| Provider Reference | Stripe / Resendのallowlisted non-secret operational identifier |
+| Provider Reference | Stripe / ZeptoMailのallowlisted non-secret operational identifier |
 | Consistency Review Reference | `app.consistency_review_cases.public_ref` |
 | Recovery Execution ID | 1回のautomatic / manual recovery executionを一意に識別するUUID |
 | Security Event | Security Controlの拒否、Fail Closed、abuse、configuration failure等を表す観測event |
@@ -157,7 +157,7 @@ related_specs:
 | `OBS-TQR-*` | Ticket / QR / Check-in observability |
 | `OBS-KRK-*` | Karaoke observability |
 | `OBS-GDS-*` | Goods / Inventory / Handoff observability |
-| `OBS-EML-*` | Notification / Resend observability |
+| `OBS-EML-*` | Notification / ZeptoMail observability |
 | `OBS-WHK-*` | Webhook observability |
 | `OBS-REC-*` | Retry / reconciliation / recovery observability |
 | `OBS-SEC-*` | Security / redaction / sampling / environment |
@@ -226,8 +226,8 @@ Applicationコードは各layerで自由文を出すのではなく、本書のe
 ### 9.1 `operation_id`
 
 - API: `SPEC-110` の `API-*` Operation IDをexactに使用する。
-- Resend Admin API: `SPEC-120` が定義した `API-ADM-EML-*` を使用する。
-- Resend Webhook: `SPEC-120` が定義した `API-WHK-EML-001` を使用する。
+- Notification Admin API: `SPEC-120` が定義した `API-ADM-EML-*` を使用する。
+- ZeptoMail Webhook: `SPEC-120` が定義した `API-WHK-EML-001` を使用する。
 - 非HTTP内部処理は次のbounded internal keyだけを使用する。
 
 ```text
@@ -246,8 +246,8 @@ RECON.KARAOKE_RELATION
 RECON.GOODS_INVENTORY
 RECON.GOODS_HANDOFF
 RECON.NOTIFICATION_MISSING
-RECON.RESEND_UNKNOWN
-RECON.RESEND_WEBHOOK
+RECON.ZEPTOMAIL_UNKNOWN
+RECON.ZEPTOMAIL_WEBHOOK
 RECON.QR_KEY_MIGRATION
 RECOVERY.AUTOMATIC
 RECOVERY.MANUAL
@@ -286,7 +286,7 @@ READINESS.SECURITY_CONFIGURATION
 
 ## 11. Idempotency Keyの安全なfingerprint
 
-Transport `Idempotency-Key`、Stripe idempotency key、Resend Provider Idempotency Keyは通常log / Audit Eventへrawで保存しない。
+Transport `Idempotency-Key`、Stripe idempotency key、ZeptoMailのProvider Correlation Key（`SPEC-120` §25）は通常log / Audit Eventへrawで保存しない。
 
 Canonical fingerprint:
 
@@ -304,7 +304,7 @@ Domain separation string:
 ```text
 r39x/obs/v1/transport-idempotency
 r39x/obs/v1/stripe-idempotency
-r39x/obs/v1/resend-idempotency
+r39x/obs/v1/zeptomail-correlation
 r39x/obs/v1/network-source
 r39x/obs/v1/auth-subject
 ```
@@ -318,6 +318,8 @@ Fields:
 - `correlation_key_version`
 
 `correlation_key_version` はbounded integerであり、Secretではない。
+
+`provider_idempotency_fp` は、Stripeではidempotency key（domain `stripe-idempotency`）、ZeptoMailではProvider Correlation Key（domain `zeptomail-correlation`）のfingerprintを入れる。列名は既存のAudit schemaとの互換のため変えない（`UCR-120-001`）。
 
 **OBS-COR-005:** fingerprintは同一値のcorrelationにのみ使用し、認可、Idempotency判定、Provider retry authority、Business Cause生成に使用しない。
 
@@ -335,10 +337,10 @@ Application Log / Audit Eventのrestricted datasetでは、既に上流DBへ永�
 - Charge ID
 - Refund ID
 
-### Resend / Svix
+### ZeptoMail
 
-- Resend provider message ID
-- verified `svix-id` / provider event key
+- ZeptoMail `request_id`（`provider_message_id`）
+- verified `webhook_request_id` / provider event key
 
 禁止:
 
@@ -346,7 +348,7 @@ Application Log / Audit Eventのrestricted datasetでは、既に上流DBへ永�
 - Payment Method secret、card number、CVC
 - provider response body全文
 - raw webhook body
-- Resend API key / webhook secret
+- ZeptoMail Send Mail token / Webhook Authentication Key
 
 **OBS-COR-007:** Provider Referenceはlog / auditのdrill-down用であり、Metric label、alert grouping key、Client-facing error detailへ使用しない。
 
@@ -406,7 +408,7 @@ Application Logは1 event = 1 JSON objectのstructured logとする。
 | `is_retry` | boolean | Yes | 初回false |
 | `business_cause_ref` | string/null | No | §10 |
 | `transport_idempotency_fp` | hex32/null | No | §11 |
-| `provider` | `STRIPE\|RESEND\|NEON_AUTH\|NEON_DB`/null | No | bounded |
+| `provider` | `STRIPE\|ZEPTOMAIL\|NEON_AUTH\|NEON_DB`/null | No | bounded |
 | `provider_event_ref` | string/null | No | §12 |
 | `provider_object_ref` | string/null | No | §12 |
 | `provider_idempotency_fp` | hex32/null | No | §11 |
@@ -458,7 +460,7 @@ payment.checkout.provider_call
 payment.confirmation.completed
 refund.provider_call
 webhook.stripe.received
-webhook.resend.completed
+webhook.zeptomail.completed
 ticket.issuance.completed
 qr.rotation.completed
 checkin.entry.completed
@@ -545,7 +547,7 @@ INFRASTRUCTURE_OPERATOR
 - Business Profile未解決だがAuth Subject correlationが必要なsecurity event、およびBusiness Profileを持たないPrincipalのConsistency Review lifecycle event（`OBS-REC-008`）: raw Auth Subjectではなく§11 `r39x/obs/v1/auth-subject` fingerprint
 - `SYSTEM_WORKER`: bounded worker role (`email-worker`, `recovery-worker`等)。instance hostnameをactor identityにしない
 - `SCHEDULED_RECONCILIATION`: bounded reconciliation key
-- `EXTERNAL_PROVIDER`: `STRIPE` または `RESEND`。Provider webhookを人間Actorとして扱わない
+- `EXTERNAL_PROVIDER`: `STRIPE` または `ZEPTOMAIL`。Provider webhookを人間Actorとして扱わない
 - `INFRASTRUCTURE_OPERATOR`: emergency bootstrap等、`SPEC-150` が認めるout-of-band operationと、初期データの投入（`SPEC-180 §45.3`、`OBS-AUD-014`）だけ。deployment環境が提供するstable non-secret audit subjectを使用し、個人Email等を直接入れない
 
 **OBS-COR-010:** Role / CapabilityはActor Typeの名前だけから推測せず、Audit Eventでは実際に評価されたRole / Capabilityを別fieldへ保存する。
@@ -758,7 +760,7 @@ readiness（`SPEC-180` §40）の評価で失敗した項目は、次の表の�
 
 | 区分 | readinessの項目（`SPEC-180` §40） | event |
 |---|---|---|
-| security項目 | Commonの1（environment identity）、3（required Secret）、5（TLS）、10（security configuration）。API additionallyのうち、rate limit storeへの接続とscript実行を除く全項目（QR current key、allowed previous key set、Neon Auth issuer / audience / JWKS origin、Stripe / Resend webhook検証設定、rate limit configuration、`RATE_LIMIT_HMAC_KEY` と `TRUSTED_PROXY_HOPS`、`LIST_CURSOR_HMAC_KEY`）。Email Worker additionallyの全項目（Resend API key、限定Directory viewのcontract / read privilegeと元認証tableへの権限の不在）。Reconciliation Worker additionallyの全項目（Stripe / Resend reconciliation credential、QR keyring）。runtime roleの存在とprivilege（`SPEC-140` `SEC-DB-005`） | `security.fail_closed.triggered`（`control_category=security_configuration`、`operation_id=READINESS.SECURITY_CONFIGURATION`） |
+| security項目 | Commonの1（environment identity）、3（required Secret）、5（TLS）、10（security configuration）。API additionallyのうち、rate limit storeへの接続とscript実行を除く全項目（QR current key、allowed previous key set、Neon Auth issuer / audience / JWKS origin、Stripe / ZeptoMail webhook検証設定、rate limit configuration、`RATE_LIMIT_HMAC_KEY` と `TRUSTED_PROXY_HOPS`、`LIST_CURSOR_HMAC_KEY`）。Email Worker additionallyの全項目（ZeptoMail Send Mail tokenと `ZEPTOMAIL_API_BASE_URL`、限定Directory viewのcontract / read privilegeと元認証tableへの権限の不在）。Reconciliation Worker additionallyの全項目（Stripe reconciliation credential、QR keyring）。runtime roleの存在とprivilege（`SPEC-140` `SEC-DB-005`） | `security.fail_closed.triggered`（`control_category=security_configuration`、`operation_id=READINESS.SECURITY_CONFIGURATION`） |
 | rate limit store | API additionallyのrate limit storeへの接続とscript実行（`SPEC-180` `INF-HLT-004`） | `security.fail_closed.triggered`（`control_category=rate_limit`、`operation_id=READINESS.SECURITY_CONFIGURATION`） |
 | DB到達不能 | Commonの4（DB connectionの取得） | `db.availability.failed`（§23） |
 | その他 | Commonの2（required configとZod validation。security configurationを除く）、6（`app` schema）、7（migration hash / schema。`INF-HLT-006`）、8（extension）、9（DB timezone）、上記以外のDB contractの検査（PostgreSQLのmajor version、connection budget、deployment marker等）、readiness検査自体の予期しない例外 | `health.readiness.failed` |
@@ -1145,7 +1147,7 @@ ADMINISTRATIVE_CAPACITY_ADJUSTMENT
 
 **OBS-GDS-005:** `ADMINISTRATIVE_CAPACITY_ADJUSTMENT` is the only reason code defined for `API-ADM-GDS-005`. This rule MUST NOT add a business purpose, Capability, Domain State, UI control, or API field, and MUST NOT define additional reason values for future cases; any such value requires its own Canonical owner change.
 
-## 29. Notification / Resend observability
+## 29. Notification / ZeptoMail observability
 
 Canonical events:
 
@@ -1158,10 +1160,10 @@ email.delivery.attempt_created
 email.delivery.recipient_resolution_completed
 email.delivery.render_completed
 email.delivery.provider_call
-email.unknown.cutoff_warning
+email.unknown.review_warning
 email.provider_acceptance.completed
-webhook.resend.received
-webhook.resend.processing_completed
+webhook.zeptomail.received
+webhook.zeptomail.processing_completed
 notification.state_changed
 notification.manual_retry.completed
 notification.manual_reconciliation.completed
@@ -1175,15 +1177,16 @@ Required observations:
 - Delivery Attempt and attempt number
 - recipient resolution failure
 - rendering failure
-- Resend 429
-- Resend 5xx
+- ZeptoMail rate limit応答
+- ZeptoMail 5xx
 - network timeout / reset
-- Provider Acceptance and provider message ID
-- verified Resend webhook and `svix-id`
+- Provider Acceptance and `request_id`（`provider_message_id`）
+- verified ZeptoMail webhook and `webhook_request_id`
+- `mailagent_key` mismatch（`SPEC-120` `EML-WHK-002`）
 - unmatched webhook
 - Unknown Result age
-- same-key recovery
-- 23-hour safe cutoff approach / exceedance without redefining it; `email.unknown.cutoff_warning` uses bounded `cutoff_state=APPROACHING|EXCEEDED`
+- Unknown Result reconciliation probe（webhook。再送しない）
+- 22-hour reconciliation limit approach / exceedance without redefining it（`SPEC-120` §25.1）; `email.unknown.review_warning` uses bounded `review_state=APPROACHING|EXCEEDED`
 - Notification `SENT` / `FAILED_RETRYABLE` / `CANCELED`
 - manual retry / manual reconciliation
 
@@ -1191,15 +1194,15 @@ Required observations:
 
 **OBS-EML-002:** Admin-facing incident correlation MAY use the Notification Request, Email Delivery Job and Delivery Attempt Public References plus masked Email produced by the `SPEC-140` masking algorithm. The masked Email MUST NOT be a metric label.
 
-**OBS-EML-003:** Resend Provider Idempotency Key is logged only via `provider_idempotency_fp` and the exact same key semantics from `SPEC-120` are preserved.
+**OBS-EML-003:** ZeptoMail Provider Correlation Key is logged only via `provider_idempotency_fp`（domain `zeptomail-correlation`）and the key semantics from `SPEC-120` §25 are preserved.
 
 **OBS-EML-004:** `UNKNOWN_RESULT` MUST preserve the same Delivery Attempt and key fingerprint. A new Attempt is not created by Observability.
 
-**OBS-EML-005:** Safe-cutoff warning MUST use age derived from `provider_called_at`; it does not alter the 23-hour cutoff or `SPEC-150` worker cadence.
+**OBS-EML-005:** Reconciliation-limit warning MUST use age derived from `provider_called_at`; it does not alter the 22-hour reconciliation limit（`SPEC-120` §25.1）or `SPEC-150` worker cadence.
 
 ## 30. Webhook observability
 
-Stripe and Resend share the following event semantics:
+Stripe and ZeptoMail share the following event semantics:
 
 ```text
 webhook.<provider>.received
@@ -1329,7 +1332,7 @@ UNKNOWN
 | `request_id` | uuid | Yes | HTTP operation when present |
 | `business_cause_ref` | text | Yes | safe cause reference |
 | `transport_idempotency_fp` | char(32) | Yes | §11 fingerprint |
-| `provider` | text | Yes | `STRIPE\|RESEND\|NEON_AUTH\|NEON_DB` |
+| `provider` | text | Yes | `STRIPE\|ZEPTOMAIL\|NEON_AUTH\|NEON_DB` |
 | `provider_event_ref` | text | Yes | allowlisted exact provider event ID |
 | `provider_object_ref` | text | Yes | allowlisted operational provider object ID |
 | `provider_idempotency_fp` | char(32) | Yes | §11 fingerprint |
@@ -1450,7 +1453,7 @@ For operations such as Refund or Provider recovery that contain an external side
 3. Persist Provider result and final Audit Event in the same local result transaction.
 4. If step 3 fails after Provider may have succeeded, do **not** roll back or repeat the Provider side effect blindly. Classify according to `SPEC-150` as Unknown / reconciliation-required and emit Application Log evidence if available.
 
-**OBS-AUD-008:** Audit persistence failure after a possible Provider side effect MUST never cause a new Refund, Checkout, Resend Attempt or new Provider Idempotency Key.
+**OBS-AUD-008:** Audit persistence failure after a possible Provider side effect MUST never cause a new Refund, Checkout, Email Delivery Attempt, ZeptoMail send, new Provider Idempotency Key or new Provider Correlation Key.
 
 ### 36.3 Rejection / denial
 
@@ -1646,13 +1649,13 @@ For **every** metric below, forbidden labels are exactly the high-cardinality/se
 | `r39x_db_transaction_duration_seconds` | Histogram | seconds | transaction wall time | `environment,operation,result` | bounded |
 | `r39x_db_transaction_retries_total` | Counter | retries | retry due to `40001`,`40P01`, lock timeout | `environment,operation,reason_category` | low |
 | `r39x_db_unavailable_total` | Counter | failures | DB unavailable / connection class failure | `environment,service` | low |
-| `r39x_provider_calls_total` | Counter | calls | Stripe/Resend/Auth provider calls | `environment,provider,operation,result` | bounded |
+| `r39x_provider_calls_total` | Counter | calls | Stripe/ZeptoMail/Auth provider calls | `environment,provider,operation,result` | bounded |
 | `r39x_provider_call_duration_seconds` | Histogram | seconds | provider call wall time | `environment,provider,operation,result` | bounded |
 | `r39x_payment_unknown_results_total` | Counter | transitions | Checkout/Payment unknown opened or resolved | `environment,operation,result` | low |
 | `r39x_payment_unknown_current` | Gauge | items | current unresolved payment/checkout unknown items | `environment,operation` | low |
 | `r39x_refund_unknown_results_total` | Counter | transitions | Refund unknown opened/resolved | `environment,result` | low |
 | `r39x_refund_unknown_current` | Gauge | items | unresolved Refund unknown/review requiring provider resolution | `environment,state` | bounded state |
-| `r39x_webhook_receipts_total` | Counter | events | Stripe/Resend received incl duplicate/rejected | `environment,provider,result` | low |
+| `r39x_webhook_receipts_total` | Counter | events | Stripe/ZeptoMail received incl duplicate/rejected | `environment,provider,result` | low |
 | `r39x_webhook_processing_duration_seconds` | Histogram | seconds | verified webhook processing duration | `environment,provider,result` | low |
 | `r39x_checkin_outcomes_total` | Counter | attempts | Entry/Karaoke check-in outcomes | `environment,purpose,result` | bounded outcomes |
 | `r39x_karaoke_holds_current` | Gauge | holds | current hold operational categories | `environment,state` | bounded |
@@ -1661,8 +1664,8 @@ For **every** metric below, forbidden labels are exactly the high-cardinality/se
 | `r39x_goods_inventory_consistency_failures_total` | Counter | failures | inventory counter/allocation mismatch | `environment,reason_category` | low |
 | `r39x_notification_requests_current` | Gauge | requests | Notification Requests by Domain State | `environment,state` | 4 states |
 | `r39x_email_jobs_current` | Gauge | jobs | Email Jobs by Processing State | `environment,processing_state` | 5 states |
-| `r39x_email_provider_calls_total` | Counter | calls | Resend provider attempts | `environment,result` | bounded |
-| `r39x_email_unknown_current` | Gauge | attempts | unresolved Resend unknown result | `environment,state` | low |
+| `r39x_email_provider_calls_total` | Counter | calls | ZeptoMail provider attempts | `environment,result` | bounded |
+| `r39x_email_unknown_current` | Gauge | attempts | unresolved ZeptoMail unknown result | `environment,state` | low |
 | `r39x_notification_missing_total` | Counter | detections | missing Notification Request detection / repair | `environment,result` | low |
 | `r39x_reconciliation_runs_total` | Counter | runs | reconciliation run completed | `environment,operation,result` | bounded |
 | `r39x_reconciliation_items_total` | Counter | items | individual item result | `environment,operation,result,failure_class` | bounded |
@@ -1692,7 +1695,7 @@ The following additional Gauges/Counters are canonical because specific alert ru
 |---|---|---|---|---|
 | `r39x_payment_unknown_oldest_age_seconds` | Gauge | seconds | `environment,operation` | oldest unresolved Checkout/Payment unknown age |
 | `r39x_refund_unknown_oldest_age_seconds` | Gauge | seconds | `environment,state` | oldest unresolved Refund provider-result age |
-| `r39x_email_unknown_oldest_age_seconds` | Gauge | seconds | `environment` | oldest Resend Unknown Result age |
+| `r39x_email_unknown_oldest_age_seconds` | Gauge | seconds | `environment` | oldest ZeptoMail Unknown Result age |
 | `r39x_email_claim_expired_total` | Counter | events | `environment,result` | claim lease expirations / recovery result |
 | `r39x_qr_security_failures_total` | Counter | events | `environment,reason_category` | key unavailable, decrypt auth failure, digest mismatch |
 | `r39x_notification_missing_current` | Gauge | requests | `environment` | detected source events still missing expected Notification Request |
@@ -1779,7 +1782,7 @@ For rate-based alerts, a window MUST meet both rate/threshold and minimum-event-
 | `OBS-ALT-009` Refund Unknown aging | oldest unresolved Refund provider result > **30m** | 2 consecutive 5m evaluations | HIGH |
 | `OBS-ALT-010` Refund manual-boundary aging | Refund provider result unresolved >= **6h** | 1 evaluation | CRITICAL |
 | `OBS-ALT-011` Stripe webhook processing failure | verified Stripe webhook `FAILED_RETRYABLE` >=5 | 5m | HIGH |
-| `OBS-ALT-012` Webhook consistency failure | any verified Stripe/Resend webhook enters Review/Consistency Failure | 1 event | HIGH |
+| `OBS-ALT-012` Webhook consistency failure | any verified Stripe/ZeptoMail webhook enters Review/Consistency Failure | 1 event | HIGH |
 | `OBS-ALT-013` QR key unavailable / crypto failure | any `KEY_UNAVAILABLE`, decrypt auth failure, digest mismatch | 1 event | CRITICAL |
 | `OBS-ALT-014` Security configuration invalid | Production service not Ready due required security config/Secret/key failure | 1 readiness evaluation | CRITICAL |
 | `OBS-ALT-015` Check-in consistency abnormal | any Ticket/Check-in atomicity Consistency Failure | 1 event | HIGH; 3 in 10m -> CRITICAL |
@@ -1787,8 +1790,8 @@ For rate-based alerts, a window MUST meet both rate/threshold and minimum-event-
 | `OBS-ALT-017` Karaoke reconciliation failure | same Karaoke reconciliation operation fails 3 consecutive runs | within `max(3 × upstream cadence, 10m)` | HIGH |
 | `OBS-ALT-018` Inventory inconsistency | unresolved Goods inventory counter inconsistency >=1 | continuous 5m | HIGH |
 | `OBS-ALT-019` Email claim expiry anomaly | claim expiry >=5 | 10m | HIGH |
-| `OBS-ALT-020` Resend Unknown aging | oldest Email Unknown > **1h** | 2 consecutive 5m evaluations | HIGH |
-| `OBS-ALT-021` Resend cutoff risk | oldest Email Unknown >= **21h** | 1 evaluation | CRITICAL |
+| `OBS-ALT-020` Email Unknown aging | oldest Email Unknown > **1h** | 2 consecutive 5m evaluations | HIGH |
+| `OBS-ALT-021` Email Unknown review risk（22時間の照合期限の前） | oldest Email Unknown >= **21h** | 1 evaluation | CRITICAL |
 | `OBS-ALT-022` Missing Notification Request | missing current >=1 | continuous 10m | HIGH |
 | `OBS-ALT-023` Consistency Review aging | oldest unresolved Case > **2h** | continuous 10m | HIGH |
 | `OBS-ALT-024` Consistency Review severe aging | oldest unresolved Case > **6h** | 1 evaluation | CRITICAL |
@@ -1874,8 +1877,8 @@ Neon management / Auth SMTP / OAuth credential
 Database password / connection string
 Stripe secret key
 Stripe webhook signing secret
-Resend API key
-Resend webhook signing secret
+ZeptoMail Send Mail token / SMTP password
+ZeptoMail Webhook Authentication Key
 HMAC key
 AES/AEAD key
 raw QR token
@@ -2098,8 +2101,8 @@ Can determine:
 - render result
 - Delivery Attempt(s)
 - provider call/Acceptance/Unknown state
-- claim expiry / retry / cutoff age
-- verified Resend webhook correlation
+- claim expiry / retry / reconciliation-limit age
+- verified ZeptoMail webhook correlation
 - manual retry/reconciliation Audit Event
 
 ### 56.9 Consistency Review / Recovery
@@ -2157,7 +2160,7 @@ Can determine:
 | `OBS-KRK-*` | `FR-KRK-*`, `BR-KRK-*`, `KRK-*`, Karaoke API/DB rules, `REL-KRK-*` |
 | `OBS-GDS-*` | `FR-GDS-*`,`FR-STF-*`,`FR-ADM-*`, `BR-GDS-*`, Goods API/DB rules, `REL-GDS-*` |
 | `OBS-EML-*` | `FR-EML-*`, `BR-NTF-*`, `EML-*`, email support tables, `API-ADM-EML-*`, `SEC-EML-*`, `REL-EML-*` |
-| `OBS-WHK-*` | `PAY-WHK-*`, Resend webhook `EML-*`, `API-WHK-*`, `SEC-PAY-*`,`SEC-EML-*`, `REL-WHK-*` |
+| `OBS-WHK-*` | `PAY-WHK-*`, ZeptoMail webhook `EML-*`, `API-WHK-*`, `SEC-PAY-*`,`SEC-EML-*`, `REL-WHK-*` |
 | `OBS-REC-*` | `BR-ORD-010`, relevant `DI-030-*`, `DB-XFN-*`, `API-REC-*`, `ADM-REC-*`, `REL-REC-*`,`REL-ADM-*` |
 | `OBS-AUD-*` | `FR-ADM-022`, `FR-XFN-024`, `AR-ROLE-*`, `PG-ADM-*`,`PG-STF-*`, `ADM-*`,`STF-*`,`OPS-AUD-*`, `SEC-ADM-*`, `REL-ADM-*` |
 | `OBS-SEC-*` | `SEC-*`, `REL-SEC-*`, `FR-XFN-*` |
@@ -2186,13 +2189,13 @@ Implementation MUST satisfy all of the following.
 1. Every HTTP request has a valid `request_id` and returns the same ID in the response boundary required by `SPEC-110`.
 2. `request_id` is never used as Business Cause or Idempotency Authority.
 3. Every server operation has a bounded Operation ID and one Operation Execution ID.
-4. Transport/Stripe/Resend Idempotency Keys are never normally logged raw.
+4. Transport/Stripe Idempotency Keys and ZeptoMail Provider Correlation Keys are never normally logged raw.
 5. Idempotency correlation fingerprint uses HMAC-SHA-256, domain separation, 16-byte truncation and lowercase hex.
 6. Correlation HMAC key is environment-separated and never logged.
 7. Internal bigint IDs are absent from normal log/audit correlation and Client-facing observability context.
 8. Public References are preferred for addressable Business entities.
 9. Stripe Event/Checkout/PaymentIntent/Charge/Refund IDs are allowed only in restricted logs/audit, never metric labels.
-10. Resend provider message ID / verified Svix event ID are allowed only in restricted logs/audit, never metric labels.
+10. ZeptoMail `request_id` / verified `webhook_request_id` are allowed only in restricted logs/audit, never metric labels.
 11. Structured Application Log uses allowlisted JSON schema and event naming rules.
 12. Request/response bodies are not dumped wholesale.
 13. SQL text/bind parameters are not dumped wholesale.
@@ -2232,7 +2235,7 @@ Implementation MUST satisfy all of the following.
 47. Ticket issuance, QR provision/rotation/key version/migration/crypto failure and Check-in outcomes are traceable without raw QR.
 48. Karaoke Slot/Hold/Reservation/cancellation/stuck/payment uncertainty is traceable.
 49. Goods Allocation/Inventory/Handoff/adjustment/consistency is traceable.
-50. Notification generation/missing repair/Job state/Attempt/Resend/Webhook/Unknown/cutoff/manual recovery is traceable.
+50. Notification generation/missing repair/Job state/Attempt/ZeptoMail/Webhook/Unknown/reconciliation limit/manual recovery is traceable.
 51. Metric names/types/units/allowed labels match §§39–43.
 52. Metric labels never contain request/entity/user/Email/provider-event/raw URL/raw error/raw QR identifiers.
 53. Every required dashboard in §45 is implementable from canonical metrics/logs/audit.
@@ -2277,6 +2280,15 @@ Implementation MUST satisfy all of the following.
 - `UCR-130-001〜004/006`、`UCR-150-001〜002` はCanonical化済みであり、`UCR-130-005` のみ未反映として存在しないoperationを発明していない。
 
 Canonical化済みのRecovery command（`API-ADM-REC-003〜007`）は、本書の `OBS-AUD-011`、`OBS-AUD-012`、`OBS-REC-*`、Correlation、Metric、Alert contractをそのexact Operation IDへ適用する。SPEC-160側でgeneric Recovery APIを追加しない。
+
+### UCR-120-001 — INCORPORATED（v2.13.0。SPEC-120起票）
+
+- 対象: SPEC-160（§2〜§5、§9.1のOperation ID、§11のfingerprint domain、§12、§15・§33.1の `provider` 値、§16、§19.1の `EXTERNAL_PROVIDER`、§22.3、§29、§30、§36.2、§42、§43、§47、§49、§56.8、§58、§59）
+- 要求する変更（決定）: Email ProviderをResendからZoho ZeptoMailに変えた（`SPEC-120` §61。プロジェクト所有者の決定、2026-11-17）。`provider` の値 `RESEND` を `ZEPTOMAIL`、Operation ID `RECON.RESEND_UNKNOWN` / `RECON.RESEND_WEBHOOK` を `RECON.ZEPTOMAIL_UNKNOWN` / `RECON.ZEPTOMAIL_WEBHOOK`、event `webhook.resend.*` を `webhook.zeptomail.*`、fingerprint domain `r39x/obs/v1/resend-idempotency` を `r39x/obs/v1/zeptomail-correlation` にした。Audit schemaの列 `provider_idempotency_fp` は既存のmigrationとの互換のため名前を変えず、ZeptoMailではProvider Correlation Keyのfingerprintを入れる。23時間safe cutoffの削除（`SPEC-120` §25.1）に合わせ、`email.unknown.cutoff_warning` を `email.unknown.review_warning`（`review_state`）にし、`OBS-ALT-021` を22時間の照合期限の前の警告にした（閾値21時間は変えない）。版はMINORとした（`SPEC-000` §7.2。利用者の決定、2026-12-09）。
+- 理由: ZeptoMailにはIdempotency Keyが無く、Email AttemptはProvider Correlation Key（`client_reference`）で相関する。Resendの名前のままでは、実装が別のProviderの値を記録する。
+- 影響を受ける可能性がある仕様書: `SPEC-120`、`SPEC-150`（改訂した）。
+- 反映: 本改訂（v2.13.0）。新しいmetric・alert・Audit列は追加していない。`webhook.zeptomail.*` に加えて記録する `mailagent_key` の不一致は、既存の `webhook.<provider>.processing_completed` の結果（receiptの `IGNORED`）で表し、新eventを追加しない。
+- 残作業: 実装（`packages/observability`、`packages/db` の `AUDIT_PROVIDERS` とOperation ID、`packages/security` のfingerprint domain、`packages/application`）とそのTestはL3-1aで行う。
 
 ### UCR-070-003 — INCORPORATED（SPEC-070起票、v2.12.0）
 

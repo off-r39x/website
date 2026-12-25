@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-190
 title: AI Development Guidelines
-version: 2.3.0
+version: 2.4.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -48,7 +48,7 @@ related_specs:
 - package / layer dependency direction
 - TypeScript、React SPA、Hono、Zod、Drizzle ORM、`pg`、React Emailの実装規約
 - Database transaction / migration実装境界
-- Neon Auth / Stripe / Resend provider adapter実装境界
+- Neon Auth / Stripe / ZeptoMail provider adapter実装境界
 - Secret / Configuration reader boundary
 - Reliability / recovery / observability support code
 - Production sourceとTest Harnessの分離
@@ -74,7 +74,7 @@ related_specs:
 | `SPEC-080` | QR protection / check-in concurrency | QR crypto helper、check-in repository境界 | `TQR-*`、QR format / lifecycle |
 | `SPEC-100` | Physical DB schema / transaction / constraint / migration | `packages/db`、repository、migration | `DB-*`、table/constraint/lock semantics |
 | `SPEC-110` | Hono route / RPC / Zod / Operation ID | API package route→service layering | `API-*` canonical Operation ID manifest、method/path/response/error contract |
-| `SPEC-120` | Notification / worker / Resend / React Email | email package / worker / provider adapter | `EML-*`、Notification lifecycle |
+| `SPEC-120` | Notification / worker / ZeptoMail / React Email | email package / worker / provider adapter | `EML-*`、Notification lifecycle |
 | `SPEC-140` | Security / secret / fail-closed | server-only config / secret / redaction / crypto | `SEC-*`、control values |
 | `SPEC-150` | timeout / retry / unknown / reconciliation / graceful shutdown | reliability registry / worker boundary | `REL-*`、retry/cadence values |
 | `SPEC-160` | log / metric / audit / correlation | structured emitter / audit repository / validators | `OBS-*` taxonomy / threshold / retention |
@@ -113,7 +113,7 @@ related_specs:
 | `DEV-RLM-*` | Rate limit implementation |
 | `DEV-PAY-*` | Stripe / payment |
 | `DEV-TQR-*` | Ticket / QR / Check-in |
-| `DEV-EML-*` | Email / React Email / Resend |
+| `DEV-EML-*` | Email / React Email / ZeptoMail |
 | `DEV-REL-*` | Reliability / recovery |
 | `DEV-OBS-*` | Observability / Audit |
 | `DEV-INF-*` | Infrastructure boundary |
@@ -165,7 +165,7 @@ Rule IDはrepository内で一意とし、別意味へ再利用しない。
 │  ├─ auth/                        # Neon Auth server verification / principal construction
 │  ├─ providers/
 │  │  ├─ stripe/
-│  │  ├─ resend/
+│  │  ├─ zeptomail/
 │  │  └─ neon-auth/
 │  ├─ email/                       # React Email templates + renderer contracts
 │  │  ├─ templates/
@@ -220,7 +220,7 @@ Rule IDはrepository内で一意とし、別意味へ再利用しない。
 - `api-contract`: HTTP/RPC wire schema、Hono RPC public type。DB entity / provider SDK typeをexportしない。
 - `db`: physical schema、repository adapter、transaction / lock helper。HTTP / Reactへ依存しない。
 - `auth`: verified principal構築。UI stateへ依存しない。
-- `providers`: Stripe / Resend / Neon AuthのSDK adapter。Domain Stateを独自に定義しない。
+- `providers`: Stripe / ZeptoMail / Neon AuthのSDK adapter。Domain Stateを独自に定義しない。
 - `security`: keyring / encryption / HMAC / redaction、およびrate limitの判定ロジックとstore port。raw secretを返す汎用dump APIを持たない。
 - `reliability`: timeout / retry / Clock / classification。Canonical値はSPEC-150 registryからcode constantへ写像する。
 - `observability`: schema-validated log / metric / audit helper。Business authorityを持たない。
@@ -251,7 +251,7 @@ worker entrypoint
 
 **DEV-DEP-003:** React componentからrepository、provider SDK、secret readerへ直接依存してはならない。
 
-**DEV-DEP-004:** domain packageへStripe / Resend / Neon SDK、Hono、React SPA、Drizzle、`pg`をimportしてはならない。
+**DEV-DEP-004:** domain packageへStripe / ZeptoMail / Neon SDK、Hono、React SPA、Drizzle、`pg`をimportしてはならない。
 
 **DEV-DEP-005:** package間circular importは禁止する。
 
@@ -377,7 +377,7 @@ route registration
 
 Authentication/validation orderingでSecurity上必要な先行処理がSPEC-110/140に定義される場合はそのCanonical orderを優先する。
 
-**DEV-API-001:** route handlerへBusiness Logic、raw SQL、Stripe/Resend SDK sequenceを埋め込まない。handlerはtransport変換とservice呼出しに限定する。
+**DEV-API-001:** route handlerへBusiness Logic、raw SQL、Stripe/ZeptoMail SDK sequenceを埋め込まない。handlerはtransport変換とservice呼出しに限定する。
 
 **DEV-API-002:** Hono RPC public type exportは `packages/api-contract` から行い、Webhook、internal health、worker internalsをBrowser RPC contractへ含めない。
 
@@ -413,7 +413,7 @@ rate limitのControlは `SPEC-140` Part XIII、評価位置と割当は `SPEC-11
 
 **DEV-API-007:** Transport Idempotency KeyはSPEC-110対象operationだけで受理し、Business Cause / provider idempotencyの代替としない。
 
-**DEV-API-008:** Stripe / Resend Webhookはsignature verificationに必要なraw bodyを専用boundaryで保持し、通常JSON middlewareで改変してから検証しない。
+**DEV-API-008:** Stripe / ZeptoMail Webhookはsignature verificationに必要なraw bodyを専用boundaryで保持し、通常JSON middlewareで改変してから検証しない。
 
 **DEV-API-009:** Webhook raw bodyはsignature verification後もApplication Log、trace、snapshot、failure artifactへ保存しない。
 
@@ -447,7 +447,7 @@ rate limitのControlは `SPEC-140` Part XIII、評価位置と割当は `SPEC-11
 
 **DEV-DB-009:** row lock順序、advisory lock、`FOR UPDATE SKIP LOCKED`はSPEC-100/120/150の対象処理どおりに実装し、performance理由で削除しない。
 
-**DEV-DB-010:** DB transaction中にStripe、Resend、Neon Authその他remote network callを実行しない。
+**DEV-DB-010:** DB transaction中にStripe、ZeptoMail、Neon Authその他remote network callを実行しない。
 
 **DEV-DB-011:** commit応答喪失等でcommit result unknownとなった場合は同一transactionを無条件再送せず、Business Cause / current state / provider correlationからSPEC-150のreconciliationへ移行する。
 
@@ -515,8 +515,8 @@ DB migration credential
 Neon Auth server credential / verifier config
 Stripe API secret
 Stripe webhook secret
-Resend API secret
-Resend webhook secret
+ZeptoMail Send Mail token
+ZeptoMail Webhook Authentication Key
 QR HMAC / AEAD keyring
 OBS_CORRELATION_HMAC_KEY
 Rate limit store connection credential / RATE_LIMIT_HMAC_KEY
@@ -576,7 +576,7 @@ QR keyring representationは `current_version`, `allowed_previous_versions`, `ke
 
 ## 27. Notification generation / worker
 
-**DEV-EML-001:** Notification Request生成とBusiness Transactionを分離し、Resend送信成功をBusiness Confirmation条件にしない。
+**DEV-EML-001:** Notification Request生成とBusiness Transactionを分離し、ZeptoMail送信成功をBusiness Confirmation条件にしない。
 
 **DEV-EML-002:** recipient authorityはSPEC-120のBusiness Profile→Auth Subject→Neon Auth server lookupから解決し、Client / Stripe Emailをauthorityにしない。
 
@@ -969,6 +969,8 @@ SPEC-190は以下を全て満たすとき受入可能である。
 
 なし。
 
+本書が受けた変更: `UCR-120-001`（`SPEC-120 v3.0.0`、本書 v2.4.0）。Email ProviderをResendからZoho ZeptoMailに変えた（`SPEC-120` §61 `UCR-120-001`。プロジェクト所有者の決定、2026-11-17）。provider adapterの配置（`zeptomail/`）、Secretの例示、禁止事項（§44）を変えた。版はMINORとした（`SPEC-000` §7.2。利用者の決定、2026-12-09）。
+
 本書は `UCR-130-001〜004/006`, `UCR-150-001〜002`, `UCR-170-001` のcanonical operation familyをcanonical化済みの現行実装要件として扱い（実装完了は §37 / §39 のworkflow evidenceを要する）、`UCR-130-005`（deferred operational index）と将来のnoncanonical proposalだけを未反映として扱う。`UCR-130-005` を新規要求として再提出しない。
 
 ## 44. 最終禁止事項
@@ -979,10 +981,10 @@ SPEC-190は以下を全て満たすとき受入可能である。
 - Browser / React SPAからBusiness DBへBusiness mutationを追加する。
 - `ADMINISTRATOR`へ暗黙`STAFF`権限を与える。
 - Provider SDKをDomain decision layerへ持ち込む。
-- DB transaction内にStripe / Resend / Neon Auth callを置く。
+- DB transaction内にStripe / ZeptoMail / Neon Auth callを置く。
 - `23505` / `23P01`をblind retryする。
 - startupでmigrationを実行する。
-- Payment / Email Unknown Resultへnew provider idempotency keyでblind retryする。
+- Payment Unknown Resultへnew provider idempotency keyでblind retryする。Email Unknown Resultで再送する（新Provider Correlation Keyを含む。`SPEC-120` `EML-IDM-002`）。
 - raw QR、Secret、Session credential、raw webhook body、full provider error objectをlogする。
 - Test用public worker endpointをProductionに追加する。
 - Critical Testをretry / quarantineで緑にする。
