@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-110
 title: API Specification
-version: 2.29.0
+version: 2.30.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -678,10 +678,10 @@ rate limit（`SPEC-140` Part XIII）は上記の番号付き手順に次の位�
 | `API-PUB-003` | `GET /public/announcements` | Published list | `FR-PUB-006` |
 | `API-PUB-004` | `GET /public/announcements/{announcement_ref}` | Published detail | `PG-PUB-003` |
 | `API-PUB-005` | `GET /public/entry-offerings` | Entry sale data | `FR-PUB-007`, `FR-TKT-001〜002` |
-| `API-PUB-006` | `GET /public/karaoke/sales` | Karaoke sales guide | `FR-PUB-008`, `KRK-AVL-*` |
-| `API-PUB-007` | `GET /public/karaoke/days/{date}/buckets` | 1-hour buckets | `PG-KRK-002`, `KRK-AVL-*` |
-| `API-PUB-008` | `GET /public/karaoke/days/{date}/slots` | slots | `UF-KRK-001` |
-| `API-PUB-009` | `GET /public/karaoke/slots/{slot_ref}` | Slot detail / availability | `PG-KRK-003` |
+| `API-PUB-006` | `GET /public/karaoke/sales` | Karaoke sales guide（§26.3） | `FR-PUB-008`, `PG-KRK-001`, `KRK-AVL-*` |
+| `API-PUB-007` | `GET /public/karaoke/days/{date}/buckets` | 1-hour buckets（§26.3） | `PG-KRK-002`, `KRK-AVL-*` |
+| `API-PUB-008` | `GET /public/karaoke/days/{date}/slots` | slots（§26.3） | `UF-KRK-001`, `PG-KRK-002` |
+| `API-PUB-009` | `GET /public/karaoke/slots/{slot_ref}` | Slot detail / availability（§26.3） | `PG-KRK-003` |
 | `API-PUB-010` | `GET /public/goods` | Goods list（§26.2） | `FR-PUB-009`, `FR-GDS-001〜002`, `PG-GDS-001` |
 | `API-PUB-011` | `GET /public/goods/{goods_ref}` | Goods detail（§26.2） | `FR-PUB-009`, `PG-GDS-002` |
 | `API-PUB-012` | `GET /public/sponsor-logos` | PUBLISHED Logo list | `FR-PUB-015`, `BR-EVT-005`, `app.sponsor_logos` |
@@ -692,7 +692,7 @@ Public queryは`DRAFT` / `ARCHIVED`を返さない。availability query failure�
 
 ## 26.1 Public read contract（`API-PUB-001`〜`API-PUB-005`）
 
-`UCR-110-013`。本節は `API-PUB-001`〜`API-PUB-005` の入力・応答・失敗を定め、共通規則（`API-PUB-READ-001`〜`006`）は `API-PUB-012` にも適用する。新しいState・error code・Capability・DB列は追加しない。Karaoke（`API-PUB-006`〜`009`）とGoods（`API-PUB-010`〜`011`）の応答は本節の対象外である（Goodsは §26.2 が定め、共通規則の適用範囲もそこで定める）。
+`UCR-110-013`。本節は `API-PUB-001`〜`API-PUB-005` の入力・応答・失敗を定め、共通規則（`API-PUB-READ-001`〜`006`）は `API-PUB-012` にも適用する。新しいState・error code・Capability・DB列は追加しない。Karaoke（`API-PUB-006`〜`009`）とGoods（`API-PUB-010`〜`011`）の応答は本節の対象外である（Goodsは §26.2、Karaokeは §26.3 が定め、共通規則の適用範囲もそれぞれの節で定める）。
 
 **API-PUB-READ-001（入力）:** Queryは6 Operationとも空のstrict objectとし、未知または重複したquery parameterは `400 VALIDATION_FAILED`（`details: null`）とする。公開namespace（§6）では `Authorization` headerとCookieを読まず、付いていても応答を変えない。
 
@@ -778,6 +778,60 @@ Public queryは`DRAFT` / `ARCHIVED`を返さない。availability query failure�
 - **Meaning:** `API-PUB-010` と同じ。
 - **Trace:** `FR-PUB-009〜010`, `BR-GDS-001`, `BR-SAL-003〜005`, `PG-GDS-002`, `SPEC-100` §15.3・§38.
 
+## 26.3 Karaoke public read contract（`API-PUB-006`〜`API-PUB-009`）
+
+`UCR-110-027`。本節は `API-PUB-006`〜`009` の入力・応答・失敗を定め、§27 のSlotの形・公開しない情報・購入Operationが登録されないreleaseの扱いを具体化する。新しいState・error code・Capability・DB列・Operationは追加しない。
+
+**API-PUB-KRK-001（共通規則と公開の範囲）:** §26.1 の `API-PUB-READ-001`（空のstrict query、`Authorization` headerとCookieを読まない）、`API-PUB-READ-002`（Eventの件数）、`API-PUB-READ-004`（未設定値）、`API-PUB-READ-006`（失敗と `Cache-Control`）を本節の4 Operationにも適用する。当該EventのKaraoke Sales Configuration（`SPEC-100` §15.2）が1件の場合に限り、それを「当該Karaoke販売設定」とする。Eventが0件、または当該EventのKaraoke Sales Configurationが0件（`SPEC-180` `INF-SEED-006` の保留を含む）の場合、`API-PUB-006`・`009` は `404 RESOURCE_NOT_FOUND`、`API-PUB-007`・`008` は `items: []` とする。Eventが2件以上、または当該EventのKaraoke Sales Configurationが2件以上の場合は、4 Operationとも行を選ばず `500 INTERNAL_ERROR` とする。Karaoke Sales ConfigurationとExclusive ScopeはPublication Stateを持たない（`SPEC-030` §8.2、`SPEC-100` §15.2・§27）ため、当該EventのExclusive Scopeに属するSlotを、Slotの `state` によらず公開対象とし、`state` は販売状態（`API-PUB-KRK-004`）で表す（`SPEC-050` §13.2）。
+
+**API-PUB-KRK-002（業務日・hour・Path）:** 業務日とhourは `Asia/Tokyo` で解釈する（§10、`SPEC-090` `KRK-TIM-004`）。Slotの業務日とhourは、`usage_start` を `Asia/Tokyo` で表した日付とhour（0〜23）とし、1つのSlotを1つの業務日・1つのhourにだけ分類する（`SPEC-090` §9.3）。`usage_end` / `cycle_end` が次のhourや翌日に入っても、別のhour・業務日に重ねて分類しない。Path `{date}`（`API-PUB-007`・`008`）は §10 のDate-only（`YYYY-MM-DD`）で、年0001〜9999の実在する暦日とし、形式の違う値と実在しない日付（例: `2027-02-30`）は照会前に `400 VALIDATION_FAILED`（`details: null`）とする。Slotが1件もない業務日は `404` にせず、`200` の `items: []` とする（`SPEC-050` §13.2 の「正常取得してSlotが0件」）。販売対象日（`API-PUB-006` の `sale_dates`）は、当該EventのSlot（全 `state`、過去のSlotを含む）の業務日を重複なく昇順に並べたものとする。
+
+**API-PUB-KRK-003（販売案内の販売状態）:** `API-PUB-006` の判定時刻は、行を読む同じSQL文の `statement_timestamp()` とする。次の順で最初に当てはまるものを `unavailable_reason` とし、どれにも当てはまらなければ `AVAILABLE` とする（`API-PUB-005`・`API-PUB-GDS-003` と同じ順。Slotの状態は含めない）。(1) 判定時刻 < `sales_starts_at` なら `SALES_NOT_STARTED`。(2) 判定時刻 >= `sales_ends_at` なら `SALES_CLOSED`（`BR-SAL-003`）。(3) `sale_control_state = 'SUSPENDED'`、またはKaraokeの購入を開始できるOperation（`API-PUR-KRK-001`）が当該releaseのroute registry（`API-RLC-001`）に登録されない場合は `SALES_STOPPED`（`UCR-110-004`）。
+
+**API-PUB-KRK-004（Slotの販売状態）:** §27 の販売状態の判定時刻は、行を読む同じSQL文の `statement_timestamp()` とする。次の順で最初に当てはまるものを `unavailable_reason` とし、どれにも当てはまらなければ `AVAILABLE` とする。(1) Slotの `state = 'HELD'` なら `HELD`。(2) `state = 'SOLD'` なら `SOLD`。(3) `state = 'SALES_STOPPED'`、または `API-PUR-KRK-001` が当該releaseのroute registryに登録されない場合は `SALES_STOPPED`（§27、`UCR-110-004`）。(4) 判定時刻 < 当該Karaoke販売設定の `sales_starts_at` なら `SALES_NOT_STARTED`。(5) 判定時刻 >= `sales_ends_at` なら `SALES_CLOSED`。(6) 当該Karaoke販売設定の `sale_control_state = 'SUSPENDED'` なら `SALES_STOPPED`。(7) 判定時刻 >= `usage_end - 30分` なら `PAYMENT_WINDOW_TOO_SHORT`（`SPEC-090` §9.2 の5）。`HELD` はSlotの `state` で判定し、Holdの期限・所有者を読まない（`SPEC-090` §11.2 により、期限の後も確定までSlotが `HELD` のことがある）。`SPEC-090` §9.2 の条件のうち、4（同一Scopeのoverlap invariant）は `SPEC-100` §28.1 の排他制約により保存されたSlotで常に成立するため評価しない。6（Purchase Limit）は本人の条件であり、公開readでは評価しない（`SPEC-090` `KRK-AVL-003`）。7（correlation不整合またはConsistency Reviewによる販売隔離）は本節では評価しない。`API-PUR-KRK-001` をroute registryに登録する変更は、7の評価（入力とその表し方）を同じ変更か先行する変更で定めなければならない。
+
+**API-PUB-KRK-005（応答の形）:** `unit_price` は §11、時刻は §10 のUTCとする。`availability = "AVAILABLE"` のとき `unavailable_reason` は `null`、`"UNAVAILABLE"` のとき非nullとする。
+
+- `API-PUB-006`: `{ name: string, unit_price: Money, sales_starts_at: isoUtc, sales_ends_at: isoUtc, purchase_limit: integer, standard_usage_minutes: integer, standard_maintenance_minutes: integer, availability: "AVAILABLE" | "UNAVAILABLE", unavailable_reason: "SALES_NOT_STARTED" | "SALES_CLOSED" | "SALES_STOPPED" | null, sale_dates: date[] }`。`sale_dates` の各要素は §10 のDate-only。
+- `API-PUB-007`: `{ items: [{ hour: integer, total_count: integer, available_count: integer }] }`。`hour` は0〜23。指定の業務日にSlotが1件以上あるhourだけを `hour ASC` で返し、Slotのないhourを0件のitemとして返さない。`total_count` は `state` によらない当該hourのSlot数、`available_count` はそのうち `API-PUB-KRK-004` で `AVAILABLE` となるSlot数とする（`SPEC-090` `KRK-AVL-004`）。
+- `API-PUB-008`: `{ items: [Slot] }`。`Slot` は §27 の形。指定の業務日のSlotを `usage_start ASC, public_ref ASC` の順で全件返し、Clientから順序を受けず、cursorとlimitを持たない。
+- `API-PUB-009`: §27 の形に、当該Karaoke販売設定の `unit_price: Money` と `purchase_limit: integer` を加えたもの。
+
+**API-PUB-KRK-006（公開しない情報と失敗）:** §27 の他Customer、Hold owner、Order、Reservationの情報に加え、Slotの `state`、`cycle_end`（`SPEC-090` `KRK-TIM-003`）、Exclusive Scope、`generation_cause_key` / `generation_candidate_no`、`sale_control_state`、Karaoke Sales ConfigurationのPublic Reference、`created_at` / `updated_at`、Internal IDは返さない（§9、§55）。DBの一時障害は `503 DATABASE_TEMPORARY_FAILURE`、DBから読んだ行が応答schemaを満たさない場合は `503 TEMPORARY_UNAVAILABLE` とし、空の一覧、`available_count: 0`、`404` に変換しない（`SPEC-090` `KRK-AVL-005`、`API-PUB-READ-006`）。
+
+### API-PUB-006 — Karaoke sales guide
+
+- **Method / Path:** `GET /api/v1/public/karaoke/sales`
+- **Response 200:** `API-PUB-KRK-005` の `API-PUB-006` の形。
+- **Not found:** Event、または当該EventのKaraoke Sales Configurationが0件なら `404 RESOURCE_NOT_FOUND`（`API-PUB-KRK-001`）。
+- **Meaning:** 表示用の公開情報であり、確保・価格保証・購入の認可ではない。本人別の上限・購入可否は `API-PUR-ELG-001` が返し、購入開始時に全条件を再検証する（`SPEC-090` `KRK-AVL-002`・`003`、`BR-SAL-005`）。
+- **Trace:** `FR-PUB-008`, `FR-PUB-010`, `FR-KRK-001〜002`, `FR-KRK-006〜007`, `PG-KRK-001`, `SPEC-090` §7.2・§9, `SPEC-100` §15.2.
+
+### API-PUB-007 — Karaoke 1-hour buckets
+
+- **Method / Path:** `GET /api/v1/public/karaoke/days/{date}/buckets`
+- **Path:** `{date}` は `API-PUB-KRK-002` のとおり。
+- **Response 200:** `API-PUB-KRK-005` の `API-PUB-007` の形。
+- **Meaning:** `API-PUB-006` と同じ。
+- **Trace:** `FR-KRK-002〜003`, `PG-KRK-002`, `SPEC-090` §9.3・`KRK-AVL-004`・`KRK-AVL-005`.
+
+### API-PUB-008 — Karaoke slots of a business date
+
+- **Method / Path:** `GET /api/v1/public/karaoke/days/{date}/slots`
+- **Path:** `{date}` は `API-PUB-KRK-002` のとおり。
+- **Response 200:** `API-PUB-KRK-005` の `API-PUB-008` の形。
+- **Meaning:** `API-PUB-006` と同じ。
+- **Trace:** `FR-KRK-002〜005`, `UF-KRK-001`, `PG-KRK-002`, `SPEC-090` §9.1・`KRK-AVL-001`, `SPEC-100` §28.
+
+### API-PUB-009 — Karaoke Slot detail
+
+- **Method / Path:** `GET /api/v1/public/karaoke/slots/{slot_ref}`
+- **Path:** `slot_ref` は §9 のrequest用schema（`publicRefInput`）。大文字を含むUUIDは小文字のcanonical形式へ正規化して照会する。canonical UUIDでない値（nil UUID・max UUIDを含む）は照会前に `400 VALIDATION_FAILED`（`details: null`）。
+- **Response 200:** `API-PUB-KRK-005` の `API-PUB-009` の形。
+- **Not found:** 存在しない、または当該EventのExclusive Scopeに属さないSlotは、区別せず `404 RESOURCE_NOT_FOUND` とする。Event、または当該EventのKaraoke Sales Configurationが0件の場合も `404`（`API-PUB-KRK-001`）。
+- **Meaning:** `API-PUB-006` と同じ。
+- **Trace:** `FR-KRK-004`, `FR-KRK-007`, `PG-KRK-003`, `SPEC-090` §9.1・§9.2, `SPEC-100` §28.
+
 ## 27. Karaoke public availability schema
 
 ```json
@@ -786,9 +840,11 @@ Public queryは`DRAFT` / `ARCHIVED`を返さない。availability query failure�
   "usage_start": "2027-...Z",
   "usage_end": "2027-...Z",
   "availability": "AVAILABLE|UNAVAILABLE",
-  "unavailable_reason": "HELD|SOLD|SALES_STOPPED|SALES_CLOSED|PAYMENT_WINDOW_TOO_SHORT|null"
+  "unavailable_reason": "HELD|SOLD|SALES_STOPPED|SALES_NOT_STARTED|SALES_CLOSED|PAYMENT_WINDOW_TOO_SHORT|null"
 }
 ```
+
+`unavailable_reason` の判定時刻と判定順、公開の範囲は §26.3（`API-PUB-KRK-001`・`004`）が定める。
 
 Public responseでは他Customer、Hold owner、Order、Reservation情報を返さない。
 
@@ -2687,6 +2743,7 @@ resolveConsistencyReviewCase()
 64. §48.3 の日時range（`z.string().datetime()` の `*_from` / `*_to`）はUTC instantとして受け、入力のinstantそのものを両端に含めて比較し、serverで `Asia/Tokyo` の業務日へ広げない。小数秒がmicrosecondより細かい入力は、`from` を切り上げ、`to` を切り下げてから比較し、cursorのfilterの照合（Acceptance 48）にも切り上げ・切り下げの後の値を使う。`from` が `to` より後の場合は、cursorを含む他の検証（Acceptance 48）をすべて通過したときに限り、`400` にせず該当なしのpageを返す。変更前のfilterで発行されたcursorを付けた要求は、範囲が逆転していても Acceptance 48 のとおり `400 VALIDATION_FAILED` とする。`Asia/Tokyo` の業務日での絞り込みはWebが業務日の始まりと終わりのinstantへ変換して送り、Date-onlyの `usage_date`（§48.3.3）はserverが業務日として解釈する（`UCR-110-025`）。
 65. `API-ADM-ROL-001`〜`003` は §48 のRole Assignment summaryを返す。同じProfile・Roleのactiveなassignmentへの別keyの付与は `200` の既存結果、Actor自身を対象とする付与・解除とtransactionの中で失効が分かったActorは `403 AUTHORIZATION_DENIED`、最後の有効Administratorを失わせる解除は `409 STATE_CONFLICT`、対象のProfile・Auth Identity・assignmentがない場合は `404 RESOURCE_NOT_FOUND` とし、条件が重なる場合は §48 の判定の順序に従う（`UCR-110-024`）。
 66. `API-ADM-ROL-003` のbodyは `{}` のstrict objectとし、未知のfieldは `400 VALIDATION_FAILED`、JSONでないbodyは `400 MALFORMED_REQUEST`、JSONでないContent-Typeは `415 UNSUPPORTED_MEDIA_TYPE` とする（§21、§54）。bodyの検証はRole + Capabilityの確認の後、pathの検証とassignmentの照会の前に行い、bodyの誤りはassignmentを照会せず、段階3を記録しない（`UCR-110-026`）。
+67. `API-PUB-006`〜`009` は §26.3 のとおり返す。当該EventのSlotは `state` によらず返し、Slotの販売状態は `API-PUB-KRK-004` の判定順で決める。Karaokeの購入Operation（`API-PUR-KRK-001`）がroute registryにないreleaseでは、`HELD`・`SOLD` 以外のSlotを販売期間・販売設定によらず `SALES_STOPPED` とし、`API-PUB-007` の `available_count` は0になる（販売案内の `API-PUB-006` は `API-PUB-KRK-003` の順で、販売期間外の理由が先に当てはまる）。Slotの業務日とhourは `usage_start` の `Asia/Tokyo` で1つだけに分類する。Eventまたは当該EventのKaraoke Sales Configurationが0件のとき `006`・`009` は `404`、`007`・`008` は `items: []`、いずれかが2件以上なら4 Operationとも `500`。実在しない暦日・形式の違う `{date}` とcanonical UUIDでない `slot_ref` は照会前に `400`、Slotのない業務日は `items: []`、存在しないSlotは `404`。Slotの `state`・`cycle_end`・Exclusive Scope・Hold・Order・Reservationの情報は返さない。DB障害は `503 DATABASE_TEMPORARY_FAILURE`、schemaを満たさない行は `503 TEMPORARY_UNAVAILABLE` であり、空成功や `available_count: 0` に偽装しない。
 
 ---
 
@@ -3142,3 +3199,21 @@ retry count / backoff / queue / operator RunbookはSPEC-150。本書§48.5はSPE
 - 変更しない場合の影響: `API-ADM-ROL-003` だけがbodyを検査しないPOSTになり、§54 と食い違う。管理画面（`SPEC-130` §39）が送るbodyの契約が曖昧なままになる。
 - 影響を受ける可能性がある仕様書: SPEC-130（§39 の解除の操作。管理画面は `{}` を送る。変更不要）、SPEC-140（`SEC-ABU-029`。段階3の位置は変えない。変更不要）、SPEC-170（Testの期待値は実装のWork PlanがTest Case IDを割り当てる。本文の変更は不要）。
 - 範囲外として残す事項: Bodyの行がない他のaction型のPOST（`API-ADM-CNT-007` / `008`、`API-ADM-KRK-004` / `005` など）。いずれも未実装で、それぞれの実装の作業で扱う。
+
+### UCR-110-027 — INCORPORATED
+
+- **Status:** `INCORPORATED`。本改訂（v2.30.0）で §26（表の「主なResponse」とTrace）、§26.1 の冒頭（Karaokeは §26.3 が定めることの参照）、§26.3（新設。`API-PUB-KRK-001`〜`006`、`API-PUB-006`〜`009`）、§27（`unavailable_reason` の列挙への `SALES_NOT_STARTED` の追加と §26.3 の参照）、§61 Acceptance 67へ反映した（プロジェクト所有者の決定、2026-12-26。`SPEC-000` §8）。新しいerror code・State・Capability・Operation・DB列は追加していない（`SALES_NOT_STARTED` は `API-PUR-ELG-001`・`API-PUB-005` の既存のreasonである）。現在の契約は本文を正とし、以下の要求はその経緯の記録である。
+- 対象: SPEC-110 §26、§26.1 の冒頭、§26.3（新設）、§27、§61。§26.1・§26.2 の各Rule、`API-PUR-ELG-001`、`API-PUR-KRK-001` の本文は変更しない。
+- 現在の仕様（改訂前）: §26 は `API-PUB-006`〜`009` を「Karaoke sales guide」「1-hour buckets」「slots」「Slot detail / availability」とするだけで、§26.1 はKaraokeの応答を対象外としていた。§27 はSlot 1件の形、公開しない情報、bucketの集約の基準と取得失敗、購入Operationがないreleaseの `SALES_STOPPED` だけを定めていた。販売案内の応答、bucketの形、Path `{date}` の形式と検証、Slotのない日の応答、Slot一覧の順序、Slot詳細の形とNot found、EventとKaraoke Sales Configurationの件数の扱い、販売開始前の表し方（§27 の列挙に `SALES_NOT_STARTED` がなかった）、判定順と判定時刻、失敗のcodeが定まっていなかった。`SPEC-090` §32 はこれらを本書に委ねている。
+- 要求する変更（決定）:
+  1. §26.1 の共通規則（`API-PUB-READ-001`・`002`・`004`・`006`）を4 Operationに適用する。Eventまたは当該EventのKaraoke Sales Configurationが0件（`SPEC-180` `INF-SEED-006` の保留を含む）なら、単一resourceの `006`・`009` は `404`、一覧の `007`・`008` は `items: []`、いずれかが2件以上なら4 Operationとも `500`。
+  2. Karaoke Sales ConfigurationとExclusive ScopeはPublication Stateを持たないため、当該EventのSlotを `state` によらず公開対象とし、`state` は販売状態で表す。
+  3. Slotの業務日とhourは `usage_start` の `Asia/Tokyo` で1つだけに分類する。`{date}` は実在する暦日（年0001〜9999）だけを受け、それ以外は照会前に `400`。Slotのない業務日は `200` の `items: []`。販売対象日は当該Eventの全Slot（全 `state`、過去を含む）の業務日の重複のない昇順。
+  4. 販売案内（`006`）の販売状態は `API-PUB-005`・`API-PUB-GDS-003` と同じ順（開始前 → 終了 → 停止・未登録）とする。
+  5. Slotの販売状態は、§27 の既存の規則（購入Operationがないreleaseでは `HELD`・`SOLD` 以外を販売設定によらず `SALES_STOPPED`）を変えず、`HELD` → `SOLD` → Slotの停止・未登録 → 開始前 → 終了 → `SUSPENDED` → 支払時間不足（`usage_end - 30分`）の順とする。販売開始前を区別するため、§27 の列挙に既存のreason `SALES_NOT_STARTED` を加える。判定時刻は行を読む同じSQL文の `statement_timestamp()`。`HELD` はSlotの `state` で判定する。
+  6. 応答の形: `006` は販売設定の名前・価格・販売期間・`purchase_limit`・標準の利用分数と整備分数・販売状態・販売対象日。`007` は `{ hour, total_count, available_count }` をSlotのあるhourだけ。`008` は §27 の形を `usage_start ASC, public_ref ASC` で全件。`009` は §27 の形に価格と `purchase_limit` を加える。Exclusive Scope、Slotの `state`・`cycle_end` は返さない。
+  7. `SPEC-090` §9.2 の4（overlap）は排他制約で常に成立するため評価せず、7（販売隔離）は公開readでは評価しない。`API-PUR-KRK-001` をroute registryに登録する変更は、7の評価を同じ変更か先行する変更で定める。
+- 検討した別案: 販売設定が0件のとき `006` を `200` のnullableな形（例: `{ sales: null }`）で返す案（§19 のdataをOperationごとにnullableにする前例になる。単一resourceの `001`・`004`・`011` の `404` と揃えた）。2件以上を `503 TEMPORARY_UNAVAILABLE` とする案（再試行で直らない前提の破れであり、Eventの2件以上と揃えた）。Slotの判定で販売期間を未登録より先にする案（§27 の「販売設定の現在値によらず」の書き換えになる）。販売開始前を `SALES_STOPPED` で表す案（`SPEC-050` §13.1 の開始前と停止の区別をSlotで失う）。SlotにExclusive ScopeのPublic Referenceと名前を返す案（`PG-KRK-002`・`003` の表示項目になく、§55 の最小化に従って返さない。必要になればfieldの追加で足せる）。Slotの生の `state` を返す案。bucketのhourを開始のinstantで返す案、24 hourをすべて返す案（Slotのないhourを「空き0」と読ませるおそれ）。販売対象日を未来のSlotや `AVAILABLE` のSlotがある日に限る案（今のreleaseでは空になり「対象日なし」に見える）。§9.2 の7をConsistency Review Caseから評価する案（新しいgrantとreasonの意味づけが要る）。いずれも採らなかった。
+- 理由: 応答の形がないと、実装は §16 / `SPEC-190` `DEV-API-003` のZod応答schemaを仕様なしに決めることになり、Web（`PG-KRK-001`〜`003`）が接続先の形を決められない。応答fieldはDB列（`SPEC-100` §15.2・§28）から管理専用の列と占有の情報を除いたもので、§55 の範囲に収まる。§27 の既存の規則と `API-PUB-005`・`API-PUB-GDS-003` の語彙を使い、新しいreasonを作らない。
+- 変更しない場合の影響: `API-PUB-006`〜`009` を実装・試験できない（期待値を仕様から導けない）。`UCR-RELSCOPE-001` の「Karaokeの枠が見えて、すべて購入できない」（`SPEC-200` §48）の根拠になるAPIの契約がなく、`SPEC-170` `TST-SEED-001` (3) の `006`・`008` の確認ができない。
+- 影響を受ける可能性がある仕様書: SPEC-170（§27.2 に `TST-API-011` を同じ改訂で追加）、SPEC-090（§9・§32。変更不要。§9.2 の7の扱いは本UCRが `API-PUR-KRK-001` の前提として記録した）、SPEC-050（§13.1〜13.3。変更不要。前後の販売対象日はWebが `006` の `sale_dates` から求める）、SPEC-180（`INF-SEED-006`。変更不要）、SPEC-100（変更不要）、SPEC-140（変更不要）、SPEC-200（`ACC-BIZ-010`・`014`。変更不要）。

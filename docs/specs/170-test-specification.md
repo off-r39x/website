@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-170
 title: Test Specification
-version: 2.20.0
+version: 2.21.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -851,6 +851,10 @@ Release Manifestの `mounted_operation_ids`（`SPEC-180 §44`）に含まれるO
 **TST-API-010:** Goodsの公開読取（`SPEC-110` §26.2）は当該EventのGoodsを全件返し、販売状態をserver-sideで導出し、counter・件数・障害を推測や空成功に置き換えない。
 
 `TC-API-010-001`: `API-PUB-010〜011`, `API-PUB-GDS-001〜004`, `API-PUB-READ-001〜002`・`004`・`006`, `UCR-110-004`, `BR-SAL-003〜005`, `BR-GDS-001`, `FR-PUB-009〜010`, `FR-GDS-001〜002`。`ENABLED`・`SUSPENDED`・販売期間外・在庫0のGoodsが一覧と詳細に出ること、0件の空配列、順序（`created_at ASC, public_ref ASC`）と同値時の安定順、Eventの0件（一覧は空、詳細は404）と2件以上（行を選ばず500）、`description` の `null` がそのまま返り一覧でも短縮されないこと、存在しない `goods_ref` の404、大文字の `goods_ref` が同じGoodsを返すこと、canonical UUIDでない `goods_ref`（nil UUID・max UUIDを含む）が照会前に `400 VALIDATION_FAILED` になること、未知queryの400、販売状態の判定順と境界（開始時刻を含み終了時刻を含まない、`SUSPENDED`、購入Operation未登録時の `SALES_STOPPED`、在庫0の `SOLD_OUT`）、counter・残数・`sale_control_state`・Internal IDを返さないこと、Goods Inventory行の欠落とschemaを満たさない行の `503 TEMPORARY_UNAVAILABLE`、DB障害の `503 DATABASE_TEMPORARY_FAILURE`、Rate Limit class `public_read` をreal PostgreSQLで検証する。G1/G3/G4/G5/G8 → `ACC-BIZ-010`。
+
+**TST-API-011:** Karaokeの公開読取（`SPEC-110` §26.3）は当該EventのSlotを `state` によらず返し、販売状態と1時間bucketをserver-sideで導出し、件数・障害を推測や空成功・空き0に置き換えない。
+
+`TC-API-011-001`: `API-PUB-006〜009`, `API-PUB-KRK-001〜006`, `API-PUB-READ-001〜002`・`004`・`006`, `UCR-110-004`, `KRK-AVL-001〜005`, `KRK-TIM-003〜004`, `BR-SAL-003〜005`, `FR-PUB-008`, `FR-KRK-001〜007`。販売案内の形と販売状態の判定順・境界（開始時刻を含み終了時刻を含まない、`SUSPENDED`、購入Operation未登録時の `SALES_STOPPED`）、`sale_dates` が全 `state`・過去のSlotを含む業務日の重複のない昇順であること、Slotの販売状態の判定順（`HELD`・`SOLD`・Slotの `SALES_STOPPED`・購入Operation未登録・開始前・終了・`SUSPENDED`・`usage_end - 30分` の境界の `PAYMENT_WINDOW_TOO_SHORT`。購入Operationの登録を切り替えた構成でも確かめる）、業務日とhourを `usage_start` の `Asia/Tokyo` で1つだけに分類すること（UTCの日付・hourとずれる時刻と、`usage_end` が次のhour・翌日に入るSlotを含む）、bucketの `total_count`・`available_count` とSlotのないhourを返さないこと、Slot一覧の順序（`usage_start ASC, public_ref ASC`）、Slotのない業務日の `items: []`、形式の違う値・実在しない暦日の `{date}` が照会前に `400 VALIDATION_FAILED` になること、存在しない `slot_ref` の404、大文字の `slot_ref` が同じSlotを返すこと、canonical UUIDでない `slot_ref`（nil UUID・max UUIDを含む）が照会前に400になること、Eventの0件・Karaoke Sales Configurationの0件（`006`・`009` は404、`007`・`008` は空）と2件以上（4 Operationとも行を選ばず500）、未知queryの400、Slotの `state`・`cycle_end`・Exclusive Scope・Hold・Order・Reservation・Internal IDを返さないこと、DB障害の `503 DATABASE_TEMPORARY_FAILURE` とschemaを満たさない行の `503 TEMPORARY_UNAVAILABLE`（`available_count: 0` や空の一覧にならないこと）、Rate Limit class `public_read` をreal PostgreSQLで検証する。G1/G3/G4/G5/G8 → `ACC-BIZ-010`。
 
 ## 28. Transport Idempotency
 
@@ -2150,6 +2154,7 @@ SPEC-170に準拠したTest implementationは、少なくとも次をすべて�
 - `UCR-110-001`: `INCORPORATED`（`SPEC-110` Cart／eligibility／Logo／Orderサマリー契約、§27.2の個別Case）
 - `UCR-110-004`: `INCORPORATED`（`SPEC-110` `API-PUR-ELG-001`・§27。`UCR-RELSCOPE-001` の一部）
 - `UCR-110-015`: `INCORPORATED`（`SPEC-110` §26.2 `API-PUB-GDS-001〜004`、`API-PUB-010〜011`、本書 §27.2 `TST-API-010`のTest）
+- `UCR-110-027`: `INCORPORATED`（`SPEC-110` §26.3 `API-PUB-KRK-001〜006`、`API-PUB-006〜009`、§27、本書 §27.2 `TST-API-011`のTest）
 - `UCR-RELSCOPE-001`: `INCORPORATED`（`SPEC-200 §7.5`、`SPEC-180 §44`、本書 §27・§74・§79.1）
 - `UCR-110-003`: `INCORPORATED`（`SPEC-110 §18.1` `API-IDM-003〜010`、`SPEC-100 §43.1` `DB-IDM-001〜003`、本書 §28.1 `TST-IDM-004〜008`のTest）
 - `UCR-100-005`: `INCORPORATED`（`SPEC-100 §43.1` の `created_at` / `expires_at` の保証の主体と手段、本書 §28.1 `TST-IDM-004` (1) のTest）
