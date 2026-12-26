@@ -964,10 +964,11 @@ describe("TC-REL-REC-002-401 the item has a 15 second budget: nothing new starts
     expect(lookupDeadline).toBeLessThanOrEqual(itemStart + 15_000);
   });
 
-  it("TC-REL-REC-002-401 (real clock) with performance.now as the one clock and the options forwarded to the production lookup (review F-6), the lookup's deadlineAt is an absolute performance.now value no later than start + 30 minutes (about 2 seconds away) and the item's 15 seconds: the item binds well inside them", async () => {
+  it("TC-REL-REC-002-401 (real clock) with performance.now as the one clock and the options forwarded to the production lookup (review F-6), the lookup's deadlineAt is an absolute performance.now value fixed by the item's 15 seconds, far from start + 30 minutes: it lies in [call start + 15 s, call end + 15 s] and well below providerCallDeadlineMs (the 30 minute side is pinned deterministically by the fake-clock cases above)", async () => {
+    // 2 minutes after the start: the 30 minute limit is about 28 minutes away, so no slow machine can reach it (TST-CON-001).
     const attempt = await seedReconAttempt(admin, seedPool, {
       result: "UNKNOWN",
-      startedSecondsAgo: 1798,
+      startedSecondsAgo: 120,
     });
     const rig = buildReconciliationRig({
       storePool: reconPool,
@@ -980,16 +981,15 @@ describe("TC-REL-REC-002-401 the item has a 15 second budget: nothing new starts
       status: "bound",
       orderRef: attempt.order.orderRef,
     });
+    const endedAt = performance.now();
     const lookupDeadline = (first(rig.lookupOptions) as { deadlineAt: number }).deadlineAt;
-    expect(lookupDeadline).toBeLessThanOrEqual(rig.providerCallDeadlineMs());
-    expect(lookupDeadline).toBeLessThanOrEqual(startedAt + 15_000);
-    expect(lookupDeadline, "it is a value of this process's performance.now").toBeGreaterThan(
-      startedAt,
-    );
+    // The item's budget starts on entry (between startedAt and endedAt), so its 15 seconds end in this window.
+    expect(lookupDeadline).toBeGreaterThanOrEqual(startedAt + 15_000);
+    expect(lookupDeadline).toBeLessThanOrEqual(endedAt + 15_000);
     expect(
-      rig.providerCallDeadlineMs() - startedAt,
-      "about 2 seconds of the 30 minutes are left",
-    ).toBeLessThan(3_000);
+      rig.providerCallDeadlineMs() - lookupDeadline,
+      "the 30 minute side is not the limit here",
+    ).toBeGreaterThan(1_000_000);
     expect(rig.double.retrieves).toHaveLength(1);
   }, 30_000);
 

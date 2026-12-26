@@ -48999,7 +48999,7 @@
       ],
       "expected_db_postconditions": ["The aborted and budget-spent items write nothing"],
       "expected_provider_postconditions": [
-        "The lookup is bounded by start + 30 minutes too (REL-PAY-005): its deadlineAt is no later than providerCallDeadlineMs; when the clock has reached providerCallDeadlineMs after the creator no lookup is sent and no bind follows (still_unknown ITEM_DEADLINE, nothing written); with performance.now as the one clock and the options forwarded to the production lookup the deadlineAt is an absolute performance.now value inside both limits, and a lookup whose deadline passes before it is sent sends nothing and is still_unknown ITEM_DEADLINE, not LOOKUP_FAILED",
+        "The lookup is bounded by start + 30 minutes too (REL-PAY-005): its deadlineAt is no later than providerCallDeadlineMs; when the clock has reached providerCallDeadlineMs after the creator no lookup is sent and no bind follows (still_unknown ITEM_DEADLINE, nothing written); with performance.now as the one clock and the options forwarded to the production lookup the deadlineAt is an absolute performance.now value fixed by the item's 15 seconds (the Attempt is far from its 30 minutes, so no slow machine changes the result), and a lookup whose deadline passes before it is sent sends nothing and is still_unknown ITEM_DEADLINE, not LOOKUP_FAILED",
         "The production lookup ends at deadlineAt with a temporary failure; a deadline in the past sends nothing"
       ],
       "expected_observability": [],
