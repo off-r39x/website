@@ -780,7 +780,7 @@ Public queryは`DRAFT` / `ARCHIVED`を返さない。availability query failure�
 
 ## 26.3 Karaoke public read contract（`API-PUB-006`〜`API-PUB-009`）
 
-`UCR-110-027`。本節は `API-PUB-006`〜`009` の入力・応答・失敗を定め、§27 のSlotの形・公開しない情報・購入Operationが登録されないreleaseの扱いを具体化する。新しいState・error code・Capability・DB列・Operationは追加しない。
+`UCR-110-029`。本節は `API-PUB-006`〜`009` の入力・応答・失敗を定め、§27 のSlotの形・公開しない情報・購入Operationが登録されないreleaseの扱いを具体化する。新しいState・error code・Capability・DB列・Operationは追加しない。
 
 **API-PUB-KRK-001（共通規則と公開の範囲）:** §26.1 の `API-PUB-READ-001`（空のstrict query、`Authorization` headerとCookieを読まない）、`API-PUB-READ-002`（Eventの件数）、`API-PUB-READ-004`（未設定値）、`API-PUB-READ-006`（失敗と `Cache-Control`）を本節の4 Operationにも適用する。当該EventのKaraoke Sales Configuration（`SPEC-100` §15.2）が1件の場合に限り、それを「当該Karaoke販売設定」とする。Eventが0件、または当該EventのKaraoke Sales Configurationが0件（`SPEC-180` `INF-SEED-006` の保留を含む）の場合、`API-PUB-006`・`009` は `404 RESOURCE_NOT_FOUND`、`API-PUB-007`・`008` は `items: []` とする。Eventが2件以上、または当該EventのKaraoke Sales Configurationが2件以上の場合は、4 Operationとも行を選ばず `500 INTERNAL_ERROR` とする。EventとKaraoke Sales Configurationの件数の判定は、Slotの照会（Not found、Slotのない業務日の `items: []`）より先に行う（Pathの `400` はさらに先。`API-PUB-KRK-002`、`API-PUB-009`）。Karaoke Sales ConfigurationとExclusive ScopeはPublication Stateを持たない（`SPEC-030` §8.2、`SPEC-100` §15.2・§27）ため、当該EventのExclusive Scopeに属するSlotを、Slotの `state` によらず公開対象とし、`state` は販売状態（`API-PUB-KRK-004`）で表す（`SPEC-050` §13.2）。
 
@@ -3200,7 +3200,7 @@ retry count / backoff / queue / operator RunbookはSPEC-150。本書§48.5はSPE
 - 影響を受ける可能性がある仕様書: SPEC-130（§39 の解除の操作。管理画面は `{}` を送る。変更不要）、SPEC-140（`SEC-ABU-029`。段階3の位置は変えない。変更不要）、SPEC-170（Testの期待値は実装のWork PlanがTest Case IDを割り当てる。本文の変更は不要）。
 - 範囲外として残す事項: Bodyの行がない他のaction型のPOST（`API-ADM-CNT-007` / `008`、`API-ADM-KRK-004` / `005` など）。いずれも未実装で、それぞれの実装の作業で扱う。
 
-### UCR-110-027 — INCORPORATED
+### UCR-110-029 — INCORPORATED
 
 - **Status:** `INCORPORATED`。本改訂（v2.30.0）で §26（表の「主なResponse」とTrace）、§26.1 の冒頭（Karaokeは §26.3 が定めることの参照）、§26.3（新設。`API-PUB-KRK-001`〜`006`、`API-PUB-006`〜`009`）、§27（`unavailable_reason` の列挙への `SALES_NOT_STARTED` の追加と §26.3 の参照）、§61 Acceptance 67へ反映した（プロジェクト所有者の決定、2026-12-26。`SPEC-000` §8）。新しいerror code・State・Capability・Operation・DB列は追加していない（`SALES_NOT_STARTED` は `API-PUR-ELG-001`・`API-PUB-005` の既存のreasonである）。現在の契約は本文を正とし、以下の要求はその経緯の記録である。
 - 対象: SPEC-110 §26、§26.1 の冒頭、§26.3（新設）、§27、§61。§26.1・§26.2 の各Rule、`API-PUR-ELG-001`、`API-PUR-KRK-001` の本文は変更しない。
