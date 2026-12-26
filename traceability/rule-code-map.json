@@ -3312,7 +3312,8 @@
         "packages/db/migrations/0015_checkout_attempt_grants.sql",
         "packages/db/migrations/0016_webhook_receipt_grants.sql",
         "packages/db/migrations/0017_webhook_receipt_takeover_grants.sql",
-        "packages/db/migrations/0018_checkout_reconciliation_grants.sql"
+        "packages/db/migrations/0018_checkout_reconciliation_grants.sql",
+        "packages/db/migrations/0019_checkout_reconciliation_case_grants.sql"
       ],
       "test_case_ids": [
         "TC-SEC-DB-001-001",
@@ -3331,7 +3332,8 @@
         "TC-SEC-DB-001-013",
         "TC-SEC-DB-001-014",
         "TC-SEC-DB-001-015",
-        "TC-SEC-DB-001-016"
+        "TC-SEC-DB-001-016",
+        "TC-SEC-DB-001-017"
       ],
       "notes": "implementation mapping only: runtime role grants on the 0003 and 0004 tables and on app.idempotency_records (app_api_runtime SELECT / INSERT / UPDATE as needed; no DELETE or TRUNCATE for any runtime role); 0006 revokes every runtime privilege on the seven Order / payment tables and grants none (plan U-4); 0007 revokes every runtime privilege on the four Karaoke reservation tables and grants none (plan U-4); 0008 revokes every runtime privilege on the three Goods fulfillment tables and grants none (plan U-5); 0009 revokes every runtime privilege on the three Entry Ticket / QR / Check-in tables and grants none (plan U-5); 0011 grants app_api_runtime table-level SELECT on seven Order / Entry / Goods / Karaoke tables and column-level INSERT on five (PR-L1-2c0); no UPDATE, DELETE or TRUNCATE; 0012 grants app_api_runtime column-level SELECT on five and column-level INSERT on three columns of app.consistency_review_cases only (PR-L2-1d, REL-AUTH-009), no table-level privilege, no UPDATE, DELETE or TRUNCATE, nothing for another role or PUBLIC, and none on notification_requests; 0013 grants app_api_runtime column-level UPDATE on orders (state, terminal_at, updated_at) and on the Entry and Goods Allocations (state, released_at), and column-level SELECT on checkout_attempts, entry_tickets, payment_bindings and notification_requests (PR-L1-2e-0), nothing for another role or PUBLIC, no DELETE or TRUNCATE, no table-level grant, none on Stripe identifier, recipient or body columns, no confirmed_at or committed_at; goods_order_items UPDATE was left to UCR-030-003; 0014 grants app_api_runtime column-level SELECT (order_id) and column-level INSERT (order_id, details) on app.consistency_review_cases (REL-REC-018 / REL-REC-019) and column-level UPDATE (state, updated_at) on goods_order_items (UCR-030-003) (PR-L1-2e-2a), no Case UPDATE, row lock or details SELECT, no DELETE or TRUNCATE, nothing for another role or PUBLIC; the repository that uses them is PR-L1-2e-2; 0015 grants app_api_runtime column-level SELECT / INSERT / UPDATE on app.checkout_attempts and column-level SELECT / INSERT on app.payment_bindings (PR-L1-3b-0), no payment_bindings UPDATE, no Stripe payment intent or charge identifier column, no DELETE or TRUNCATE, nothing for another role or PUBLIC; the repository that uses them is PR-L1-3b; 0016 grants app_api_runtime on app.webhook_receipts column-level SELECT (stripe_event_id, processing_state) and column-level INSERT (the eight intake columns: stripe_event_id, event_type, stripe_object_id, stripe_account_id, livemode, processing_state, payload_sha256, canonical_snapshot) (PR-L1-4a-0); no UPDATE and therefore no row lock (review of PR #156); 0017 adds column-level SELECT (updated_at) and UPDATE (updated_at) on app.webhook_receipts for app_api_runtime only (PR-L1-4a), the takeover of a stale RECEIVED Receipt (SPEC-110 section 32 step 9), which also lets the role take row locks on that table; no other column becomes writable and the PR-L1-4b transitions get theirs from a later migration; no table-level privilege, no DELETE or TRUNCATE, nothing for another role or PUBLIC, no sequence privilege, no grant option; the repository that uses them is PR-L1-4a; 0018 grants app_reconciliation_runtime (PR-L1-3d-0, SPEC-180 section 22.4) column-level SELECT on orders, order_items, entry_sales_allocations, goods_order_items, goods_sales_allocations, checkout_attempts and payment_bindings, column-level UPDATE on orders (state, updated_at) and checkout_attempts (creation_result, provider_response_at, last_error_code, updated_at), column-level INSERT on payment_bindings and table-level INSERT on audit_events; no checkout_attempts INSERT and no provider_request_started_at UPDATE (REL-PAY-004, REL-PAY-013), no payment_bindings UPDATE, no Consistency Review Case privilege (it comes with PR-L1-3d after the specification that defines the key and the foreign keys of a Case has been revised), no business_profiles, role_assignments, Webhook, Refund or Ticket table, no DELETE or TRUNCATE, nothing for another role or PUBLIC, no sequence privilege, no grant option; the reconciliation that uses them is PR-L1-3d"
     },
@@ -4014,9 +4016,10 @@
       "rule_id": "INF-AUD-001",
       "code_paths": [
         "packages/db/migrations/0002_audit_events.sql",
-        "packages/db/migrations/0018_checkout_reconciliation_grants.sql"
+        "packages/db/migrations/0018_checkout_reconciliation_grants.sql",
+        "packages/db/src/transactions/checkout-reconciliation.ts"
       ],
-      "test_case_ids": ["TC-DB-009-001", "TC-SEC-DB-001-016"],
+      "test_case_ids": ["TC-DB-009-001", "TC-SEC-DB-001-016", "TC-OBS-AUD-009-401"],
       "notes": "app_api_runtime and app_reconciliation_runtime have INSERT only on audit_events (0002, 0018); app_email_runtime has none until an upstream audit requirement is implemented"
     },
     {
@@ -4493,9 +4496,11 @@
       "code_paths": [
         "packages/application/src/worker.ts",
         "apps/email-worker/src/main.ts",
-        "apps/reconciliation-worker/src/main.ts"
+        "apps/reconciliation-worker/src/main.ts",
+        "packages/application/src/checkout-reconciliation.ts",
+        "packages/db/src/transactions/checkout-reconciliation.ts"
       ],
-      "test_case_ids": ["TC-FOUNDATION-RUNTIME-005"],
+      "test_case_ids": ["TC-FOUNDATION-RUNTIME-005", "TC-REL-REC-002-401"],
       "notes": "Backend foundation only; does not assert completion of business flows or live Provider contracts"
     },
     {
@@ -6321,7 +6326,9 @@
         "apps/api/src/api/routes/self-profile.ts",
         "apps/api/src/api/review-lifecycle.ts",
         "apps/api/src/api/services/self-profile.ts",
-        "apps/api/src/api/routes/self-order-cancel.ts"
+        "apps/api/src/api/routes/self-order-cancel.ts",
+        "packages/application/src/checkout-reconciliation.ts",
+        "packages/db/src/consistency-review-cases.ts"
       ],
       "test_case_ids": [
         "TC-OBS-REC-004-001",
@@ -6329,7 +6336,8 @@
         "TC-OBS-REC-007-001",
         "TC-OBS-REC-007-002",
         "TC-OBS-REC-005-003",
-        "TC-REL-REC-018-003"
+        "TC-REL-REC-018-003",
+        "TC-REL-REC-020-401"
       ],
       "notes": "implementation mapping only: PR-L2-1d; a convergence on an existing Case is DEDUPE and points at the existing Case Public Reference; it is never written as a new Case; synthetic evidence, G8 (production-like E2E) not executed; PR-L1-2e-3 API-ORD-002 (G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; the Provider side is a test double, G8 and G9 not executed): one consistency_review.lifecycle.changed event per committed Case after the release transaction, with the Business Profile public_ref as the actor"
     },
@@ -6340,7 +6348,9 @@
         "packages/db/src/transactions/profile.ts",
         "apps/api/src/api/review-lifecycle.ts",
         "apps/api/src/api/routes/self-order-cancel.ts",
-        "apps/api/src/api/services/order-cancel.ts"
+        "apps/api/src/api/services/order-cancel.ts",
+        "packages/application/src/checkout-reconciliation.ts",
+        "packages/db/src/consistency-review-cases.ts"
       ],
       "test_case_ids": [
         "TC-OBS-REC-005-001",
@@ -6348,14 +6358,25 @@
         "TC-OBS-REC-007-001",
         "TC-OBS-REC-004-001",
         "TC-OBS-REC-005-003",
-        "TC-REL-REC-018-003"
+        "TC-REL-REC-018-003",
+        "TC-REL-REC-020-401"
       ],
       "notes": "implementation mapping only: PR-L2-1d; the db result carries the epoch used; the service decides OPEN (opened, epoch 1), RECURRENCE (opened, epoch >= 2) or DEDUPE (existing); epoch and resolved are not logged; synthetic evidence, G8 (production-like E2E) not executed; PR-L1-2e-3 API-ORD-002 (G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; the Provider side is a test double, G8 and G9 not executed): one consistency_review.lifecycle.changed event per committed Case after the release transaction, with the Business Profile public_ref as the actor"
     },
     {
       "rule_id": "OBS-REC-006",
-      "code_paths": ["packages/observability/src/index.ts", "apps/api/src/api/review-lifecycle.ts"],
-      "test_case_ids": ["TC-OBS-REC-006-001", "TC-OBS-REC-005-001", "TC-OBS-REC-007-001"],
+      "code_paths": [
+        "packages/observability/src/index.ts",
+        "apps/api/src/api/review-lifecycle.ts",
+        "packages/application/src/checkout-reconciliation.ts",
+        "packages/db/src/consistency-review-cases.ts"
+      ],
+      "test_case_ids": [
+        "TC-OBS-REC-006-001",
+        "TC-OBS-REC-005-001",
+        "TC-OBS-REC-007-001",
+        "TC-REL-REC-020-401"
+      ],
       "notes": "implementation mapping only: PR-L2-1d; one table of level, result and failure_class per action shared by the logger check and the record builder; RESOLVE is an enum value and a table row only, with no emit site (API-ADM-REC-007 is not implemented); synthetic evidence, G8 (production-like E2E) not executed"
     },
     {
@@ -6363,7 +6384,9 @@
       "code_paths": [
         "apps/api/src/api/routes/self-profile.ts",
         "apps/api/src/api/review-lifecycle.ts",
-        "apps/api/src/api/routes/self-order-cancel.ts"
+        "apps/api/src/api/routes/self-order-cancel.ts",
+        "packages/application/src/checkout-reconciliation.ts",
+        "packages/db/src/consistency-review-cases.ts"
       ],
       "test_case_ids": [
         "TC-OBS-REC-007-001",
@@ -6371,7 +6394,8 @@
         "TC-OBS-REC-004-001",
         "TC-OBS-REC-005-002",
         "TC-OBS-REC-005-003",
-        "TC-REL-REC-018-003"
+        "TC-REL-REC-018-003",
+        "TC-REL-REC-020-401"
       ],
       "notes": "implementation mapping only: PR-L2-1d; the route writes the event once, after transaction() returned a committed review_required result and just before the 409; a failing logger keeps the 409; an unknown COMMIT result, a rollback and retry and a failed opening write none; synthetic evidence, G8 (production-like E2E) not executed; PR-L1-2e-3 API-ORD-002 (G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; the Provider side is a test double, G8 and G9 not executed): one consistency_review.lifecycle.changed event per committed Case after the release transaction, with the Business Profile public_ref as the actor"
     },
@@ -7464,14 +7488,16 @@
       "code_paths": [
         "packages/db/migrations/0006_orders_payments.sql",
         "packages/db/src/schema/payments.ts",
-        "packages/db/src/transactions/checkout-attempt.ts"
+        "packages/db/src/transactions/checkout-attempt.ts",
+        "packages/db/src/transactions/checkout-reconciliation.ts"
       ],
       "test_case_ids": [
         "TC-CON-001-023",
         "TC-DB-PAY-002-001",
         "TC-DB-PAY-002-002",
         "TC-DB-PAY-003-003",
-        "TC-PAY-CHK-003-309"
+        "TC-PAY-CHK-003-309",
+        "TC-REL-PAY-015-402"
       ],
       "notes": "implementation mapping only: Session, PaymentIntent and Charge IDs are UNIQUE and an Attempt binds once to its own Order; implementation mapping only: PR-L1-3b repository (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-3c, the reconciliation is PR-L1-3d; G8 and Provider Contract Smoke are not executed): a Session ID binds to one Order only; a Session already bound elsewhere is refused; implementation mapping only: PR-L1-3b repository (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-3c, the reconciliation is PR-L1-3d; G8 and Provider Contract Smoke are not executed): a Session ID bound to another Order hits the unique constraint as the last defence"
     },
@@ -8851,7 +8877,9 @@
       "code_paths": [
         "packages/providers/stripe/src/same-key-write.ts",
         "packages/providers/stripe/src/checkout.ts",
-        "packages/db/src/transactions/checkout-attempt.ts"
+        "packages/db/src/transactions/checkout-attempt.ts",
+        "packages/application/src/checkout-reconciliation.ts",
+        "packages/db/src/transactions/checkout-reconciliation.ts"
       ],
       "test_case_ids": [
         "TC-DB-TXN-003-001",
@@ -8860,7 +8888,9 @@
         "TC-REL-GEN-008-001",
         "TC-REL-PAY-004-001",
         "TC-REL-RTY-001-001",
-        "TC-REL-RTY-006-002"
+        "TC-REL-RTY-006-002",
+        "TC-PAY-CHK-009-401",
+        "TC-PAY-CHK-009-402"
       ],
       "notes": "PR-L1-3a provider implementation mapping only; live Provider contracts are not asserted; implementation mapping only: PR-L1-3b repository (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-3c, the reconciliation is PR-L1-3d; G8 and Provider Contract Smoke are not executed): an unknown Attempt result is recorded and never replaced"
     },
@@ -8876,7 +8906,9 @@
         "packages/providers/stripe/src/same-key-write.ts",
         "packages/providers/stripe/src/checkout.ts",
         "packages/db/src/transactions/checkout-attempt.ts",
-        "apps/api/src/api/services/checkout-activation.ts"
+        "apps/api/src/api/services/checkout-activation.ts",
+        "packages/application/src/checkout-reconciliation.ts",
+        "packages/db/src/transactions/checkout-reconciliation.ts"
       ],
       "test_case_ids": [
         "TC-CON-001-022",
@@ -8886,7 +8918,8 @@
         "TC-REL-PAY-003-001",
         "TC-REL-PAY-003-002",
         "TC-REL-PAY-003-301",
-        "TC-REL-PAY-003-302"
+        "TC-REL-PAY-003-302",
+        "TC-REL-PAY-003-401"
       ],
       "notes": "PR-L1-3a provider implementation mapping only; live Provider contracts are not asserted; PR-L1-3b: Attempt state and transaction B asserted on real PG17; the service wiring is PR-L1-3c; implementation mapping only: PR-L1-3b repository (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-3c, the reconciliation is PR-L1-3d; G8 and Provider Contract Smoke are not executed): the same Attempt and key are reused"
     },
@@ -8897,7 +8930,9 @@
         "packages/db/src/transactions/order-release.ts",
         "apps/api/src/api/services/order-cancel.ts",
         "packages/db/src/transactions/checkout-attempt.ts",
-        "apps/api/src/api/services/checkout-activation.ts"
+        "apps/api/src/api/services/checkout-activation.ts",
+        "packages/application/src/checkout-reconciliation.ts",
+        "packages/db/src/transactions/checkout-reconciliation.ts"
       ],
       "test_case_ids": [
         "TC-API-003-209",
@@ -8912,7 +8947,10 @@
         "TC-REL-PAY-003-301",
         "TC-REL-PAY-004-001",
         "TC-REL-RTY-001-001",
-        "TC-REL-TMO-003-001"
+        "TC-REL-TMO-003-001",
+        "TC-REL-PAY-004-401",
+        "TC-REL-PAY-004-402",
+        "TC-REL-PAY-004-403"
       ],
       "notes": "PR-L1-3a provider implementation mapping only; live Provider contracts are not asserted; PR-L1-3b: Attempt state and transaction B asserted on real PG17; the service wiring is PR-L1-3c; implementation mapping only: PR-L1-3b repository (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-3c, the reconciliation is PR-L1-3d; G8 and Provider Contract Smoke are not executed): UNKNOWN and an old PENDING Attempt never get a new Attempt or key; PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): no release while a successful payment cannot be excluded; PR-L1-2e-3 API-ORD-002 (G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; the Provider side is a test double, G8 and G9 not executed): a PREPARED Order with an Attempt that is PENDING, UNKNOWN or SUCCEEDED is not cancelled (424)"
     },
@@ -8933,9 +8971,16 @@
       "code_paths": [
         "packages/providers/stripe/src/client.ts",
         "packages/providers/stripe/src/same-key-write.ts",
-        "packages/providers/stripe/src/index.ts"
+        "packages/providers/stripe/src/index.ts",
+        "packages/application/src/checkout-reconciliation.ts",
+        "packages/providers/stripe/src/checkout.ts"
       ],
-      "test_case_ids": ["TC-REL-RTY-006-001", "TC-REL-RTY-006-002", "TC-REL-RTY-006-003"],
+      "test_case_ids": [
+        "TC-REL-RTY-006-001",
+        "TC-REL-RTY-006-002",
+        "TC-REL-RTY-006-003",
+        "TC-REL-RTY-006-401"
+      ],
       "notes": "PR-L1-3a provider implementation mapping only; Attempt state, transaction B and live Provider contracts are not asserted"
     },
     {
@@ -9046,7 +9091,9 @@
         "packages/domain/src/checkout-session.ts",
         "apps/api/src/api/services/checkout-activation.ts",
         "packages/providers/stripe/src/same-key-write.ts",
-        "packages/providers/stripe/src/checkout.ts"
+        "packages/providers/stripe/src/checkout.ts",
+        "packages/application/src/checkout-reconciliation.ts",
+        "packages/db/src/transactions/checkout-reconciliation.ts"
       ],
       "test_case_ids": [
         "TC-API-CHK-001-301",
@@ -9063,7 +9110,9 @@
         "TC-REL-PAY-013-304",
         "TC-REL-PAY-013-305",
         "TC-REL-TMO-003-301",
-        "TC-PAY-CHK-003-311"
+        "TC-PAY-CHK-003-311",
+        "TC-REL-PAY-013-401",
+        "TC-REL-PAY-013-402"
       ],
       "notes": "implementation mapping only: PR-L1-3b repository (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-3c, the reconciliation is PR-L1-3d; G8 and Provider Contract Smoke are not executed): a PENDING Attempt past 60 seconds is turned into UNKNOWN in the same transaction (UCR-150-007); the 60-second judgement reads clock_timestamp() in a separate statement after the Order and Attempt locks; the provider-call deadline anchor is read from the monotonic clock before the start transaction (SPEC-150 §21.1)"
     },
@@ -9253,7 +9302,8 @@
       "rule_id": "PAY-CHK-010",
       "code_paths": [
         "packages/db/src/transactions/checkout-attempt.ts",
-        "apps/api/src/api/services/checkout-activation.ts"
+        "apps/api/src/api/services/checkout-activation.ts",
+        "packages/application/src/checkout-reconciliation.ts"
       ],
       "test_case_ids": [
         "TC-PAY-CHK-009-301",
@@ -9261,7 +9311,8 @@
         "TC-PAY-CHK-010-301",
         "TC-PAY-CHK-010-302",
         "TC-REL-PAY-013-304",
-        "TC-PAY-CHK-010-303"
+        "TC-PAY-CHK-010-303",
+        "TC-PAY-CHK-009-401"
       ],
       "notes": "implementation mapping only: PR-L1-3b repository (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-3c, the reconciliation is PR-L1-3d; G8 and Provider Contract Smoke are not executed): a new Attempt after a FAILED one only while the sales period and Sale Control hold (UCR-070-002); judged with clock_timestamp() read once after the locks"
     },
@@ -10044,6 +10095,94 @@
         "TC-PAY-CHK-003-307"
       ],
       "notes": "PR-L1-3c API-CHK-001"
+    },
+    {
+      "rule_id": "REL-PAY-005",
+      "code_paths": [
+        "packages/application/src/checkout-reconciliation.ts",
+        "packages/db/src/transactions/checkout-reconciliation.ts",
+        "packages/providers/stripe/src/checkout.ts",
+        "packages/providers/stripe/src/same-key-write.ts",
+        "packages/providers/stripe/src/index.ts"
+      ],
+      "test_case_ids": ["TC-REL-PAY-005-401", "TC-REL-PAY-005-402"],
+      "notes": "implementation mapping only: PR-L1-3d reconcileCheckoutAttempt (G3 DB / G10 concurrency, synthetic evidence; the worker scan and cadence are PR-L3-4; G8 and Provider Contract Smoke are not executed)"
+    },
+    {
+      "rule_id": "REL-PAY-014",
+      "code_paths": [
+        "packages/application/src/checkout-reconciliation.ts",
+        "packages/db/src/transactions/checkout-reconciliation.ts"
+      ],
+      "test_case_ids": [
+        "TC-REL-PAY-014-401",
+        "TC-REL-PAY-014-402",
+        "TC-REL-PAY-014-403",
+        "TC-REL-PAY-014-404"
+      ],
+      "notes": "implementation mapping only: PR-L1-3d reconcileCheckoutAttempt (G3 DB / G10 concurrency, synthetic evidence; the worker scan and cadence are PR-L3-4; G8 and Provider Contract Smoke are not executed)"
+    },
+    {
+      "rule_id": "REL-PAY-015",
+      "code_paths": [
+        "packages/application/src/checkout-reconciliation.ts",
+        "packages/db/src/transactions/checkout-reconciliation.ts",
+        "packages/db/src/consistency-review-cases.ts"
+      ],
+      "test_case_ids": [
+        "TC-REL-PAY-015-401",
+        "TC-REL-PAY-015-402",
+        "TC-REL-PAY-015-403",
+        "TC-REL-PAY-015-404",
+        "TC-REL-PAY-015-405"
+      ],
+      "notes": "implementation mapping only: PR-L1-3d reconcileCheckoutAttempt (G3 DB / G10 concurrency, synthetic evidence; the worker scan and cadence are PR-L3-4; G8 and Provider Contract Smoke are not executed)"
+    },
+    {
+      "rule_id": "REL-REC-020",
+      "code_paths": [
+        "packages/application/src/checkout-reconciliation.ts",
+        "packages/db/src/transactions/checkout-reconciliation.ts",
+        "packages/db/src/consistency-review-cases.ts"
+      ],
+      "test_case_ids": ["TC-REL-REC-020-401", "TC-CON-REVIEW-401"],
+      "notes": "implementation mapping only: PR-L1-3d reconcileCheckoutAttempt (G3 DB / G10 concurrency, synthetic evidence; the worker scan and cadence are PR-L3-4; G8 and Provider Contract Smoke are not executed)"
+    },
+    {
+      "rule_id": "PAY-CHK-007",
+      "code_paths": [
+        "packages/application/src/checkout-reconciliation.ts",
+        "packages/db/src/transactions/checkout-reconciliation.ts"
+      ],
+      "test_case_ids": ["TC-REL-PAY-014-401", "TC-REL-PAY-014-402"],
+      "notes": "implementation mapping only: PR-L1-3d reconcileCheckoutAttempt (G3 DB / G10 concurrency, synthetic evidence; the worker scan and cadence are PR-L3-4; G8 and Provider Contract Smoke are not executed)"
+    },
+    {
+      "rule_id": "PAY-REC-001",
+      "code_paths": ["packages/db/src/transactions/checkout-reconciliation.ts"],
+      "test_case_ids": ["TC-REL-PAY-015-401", "TC-REL-PAY-015-403"],
+      "notes": "implementation mapping only: PR-L1-3d reconcileCheckoutAttempt (G3 DB / G10 concurrency, synthetic evidence; the worker scan and cadence are PR-L3-4; G8 and Provider Contract Smoke are not executed)"
+    },
+    {
+      "rule_id": "PAY-REC-002",
+      "code_paths": ["packages/db/src/transactions/checkout-reconciliation.ts"],
+      "test_case_ids": ["TC-OBS-AUD-009-401", "TC-REL-PAY-015-403"],
+      "notes": "implementation mapping only: PR-L1-3d reconcileCheckoutAttempt (G3 DB / G10 concurrency, synthetic evidence; the worker scan and cadence are PR-L3-4; G8 and Provider Contract Smoke are not executed)"
+    },
+    {
+      "rule_id": "OBS-AUD-009",
+      "code_paths": ["packages/db/src/transactions/checkout-reconciliation.ts"],
+      "test_case_ids": ["TC-OBS-AUD-009-401"],
+      "notes": "implementation mapping only: PR-L1-3d reconcileCheckoutAttempt (G3 DB / G10 concurrency, synthetic evidence; the worker scan and cadence are PR-L3-4; G8 and Provider Contract Smoke are not executed)"
+    },
+    {
+      "rule_id": "REL-REC-007",
+      "code_paths": [
+        "packages/application/src/checkout-reconciliation.ts",
+        "packages/db/src/transactions/checkout-reconciliation.ts"
+      ],
+      "test_case_ids": ["TC-REL-DB-008-401"],
+      "notes": "implementation mapping only: PR-L1-3d reconcileCheckoutAttempt (G3 DB / G10 concurrency, synthetic evidence; the worker scan and cadence are PR-L3-4; G8 and Provider Contract Smoke are not executed)"
     }
   ]
 }
