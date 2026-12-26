@@ -38,6 +38,7 @@ export const EVENT_NAMES = [
   "payment.checkout.attempt_created",
   "payment.checkout.binding_completed",
   "payment.checkout.provider_call",
+  "payment.order.review_required",
   "payment.confirmation.completed",
   "refund.provider_call",
   "webhook.stripe.received",

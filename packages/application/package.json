@@ -8,12 +8,14 @@
     "./worker": "./src/worker.ts",
     "./reconciliation": "./src/reconciliation.ts",
     "./notification": "./src/notification.ts",
-    "./review-case": "./src/review-case.ts"
+    "./review-case": "./src/review-case.ts",
+    "./checkout-reconciliation": "./src/checkout-reconciliation.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@off-r39x/observability": "workspace:*",
     "@off-r39x/reliability": "workspace:*",
     "zod": "4.6.7"
   },

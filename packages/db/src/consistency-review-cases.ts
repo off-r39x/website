@@ -4,7 +4,7 @@ import {
   type ReviewCaseOpenInput,
   reviewCaseOpenInputSchema,
 } from "@off-r39x/application/review-case";
-import { DrizzleQueryError, eq, sql } from "drizzle-orm";
+import { DrizzleQueryError, eq, type SQL, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { PgDialect } from "drizzle-orm/pg-core";
 import type { PoolClient } from "pg";
@@ -72,7 +72,13 @@ export async function openConsistencyReviewCase(
 
 type CaseTarget =
   | { readonly column: "authSubject"; readonly value: string }
-  | { readonly column: "orderDetails"; readonly orderId: bigint; readonly details: string };
+  | { readonly column: "orderDetails"; readonly orderId: bigint; readonly details: string }
+  | {
+      readonly column: "checkoutAttempt";
+      readonly orderId: bigint;
+      readonly checkoutAttemptId: bigint;
+      readonly details: string;
+    };
 
 // The INSERT and the reselect the two openers share. The INSERT is an `sql` template over the table declaration's
 // identifiers (a DEV-DB-004 exception) naming only the columns app_api_runtime may write, and the reselect is a Drizzle
@@ -91,14 +97,23 @@ async function insertOrReselect(
     // privilege on it (42501); claimTransportIdempotency is the precedent (0005). Identifiers come from the table
     // declaration (the column list is unqualified, as INSERT requires) and values are bound. It is sent in array row
     // mode, as every Drizzle statement of the transaction is.
-    const columns =
-      target.column === "authSubject"
-        ? sql`${sql.identifier(t.authSubject.name)}`
-        : sql`${sql.identifier(t.orderId.name)}, ${sql.identifier(t.details.name)}`;
-    const values =
-      target.column === "authSubject"
-        ? sql`${target.value}`
-        : sql`${target.orderId.toString()}::bigint, ${target.details}::jsonb`;
+    let columns: SQL;
+    let values: SQL;
+    switch (target.column) {
+      case "authSubject":
+        columns = sql`${sql.identifier(t.authSubject.name)}`;
+        values = sql`${target.value}`;
+        break;
+      case "orderDetails":
+        columns = sql`${sql.identifier(t.orderId.name)}, ${sql.identifier(t.details.name)}`;
+        values = sql`${target.orderId.toString()}::bigint, ${target.details}::jsonb`;
+        break;
+      case "checkoutAttempt":
+        // REL-REC-020: the two target foreign keys of a Checkout Case, and the details snapshot.
+        columns = sql`${sql.identifier(t.orderId.name)}, ${sql.identifier(t.checkoutAttemptId.name)}, ${sql.identifier(t.details.name)}`;
+        values = sql`${target.orderId.toString()}::bigint, ${target.checkoutAttemptId.toString()}::bigint, ${target.details}::jsonb`;
+        break;
+    }
     const insert = new PgDialect().sqlToQuery(
       sql`INSERT INTO ${t} (${sql.identifier(t.dedupeKey.name)}, ${sql.identifier(t.reasonCode.name)}, ${columns})
           VALUES (${dedupeKey}, ${reasonCode}, ${values})
@@ -143,5 +158,87 @@ export async function openOrderReleaseCounterCase(
     column: "orderDetails",
     orderId: checked.orderId,
     details: JSON.stringify({ target_refs: checked.targetRefs }),
+  });
+}
+
+/** SPEC-150 REL-REC-020: the two reasons and the conditions of a Checkout reconciliation Case, and the `provider_status` values. */
+export const CHECKOUT_RECONCILIATION_REASONS = [
+  "PAY_BINDING_INCONSISTENT",
+  "PAY_CHECKOUT_RESULT_UNRESOLVED",
+] as const;
+export const CHECKOUT_RECONCILIATION_CONDITIONS = [
+  "AMOUNT_MISMATCH",
+  "CURRENCY_MISMATCH",
+  "EXPIRES_AT_MISMATCH",
+  "CREATED_EXPIRY_WINDOW_MISMATCH",
+  "SESSION_BOUND_TO_OTHER_ORDER",
+  "ATTEMPT_BINDING_SESSION_MISMATCH",
+  "ORDER_NOT_PREPARED",
+  "PAYMENT_DEADLINE_PASSED",
+  "RESOURCES_NOT_HELD",
+  "KARAOKE_TIME_CONDITION_FAILED",
+  "UNRESOLVED_AFTER_30_MINUTES",
+] as const;
+export const CHECKOUT_RECONCILIATION_PROVIDER_STATUSES = [
+  "open",
+  "complete",
+  "expired",
+  "unavailable",
+] as const;
+
+export type CheckoutReconciliationCaseInput = {
+  readonly orderId: bigint;
+  readonly checkoutAttemptId: bigint;
+  /** The Attempt's public_ref (a lowercase canonical UUID). */
+  readonly checkoutAttemptRef: string;
+  readonly reasonCode: (typeof CHECKOUT_RECONCILIATION_REASONS)[number];
+  /** One of CHECKOUT_RECONCILIATION_CONDITIONS; checked at run time (a value outside the REL-REC-020 table is refused). */
+  readonly condition: string;
+  readonly providerStatus: (typeof CHECKOUT_RECONCILIATION_PROVIDER_STATUSES)[number];
+  /** Resolved Cases of the same reason and Attempt + 1, counted by the caller under the Order -> Attempt locks. */
+  readonly epoch: number;
+};
+
+const CANONICAL_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/**
+ * REL-REC-020 (UCR-150-008): records the Case of a Checkout reconciliation that could not decide (REL-PAY-015), or converges
+ * on the Case of the same dedupe key, resolved or not (REL-DB-002). The key is
+ * `r150:<reason>:checkout_attempt:<attempt_public_ref>:epoch-<n>`; the caller counts `<n>` (resolved Cases of the same reason
+ * and Attempt plus one) under the Order -> Attempt row locks. The targets are `order_id` and `checkout_attempt_id` only, and
+ * `details` is `{condition, provider_status}` only: no Session ID, URL, amount or key. Details of an existing Case are never
+ * updated. Like the other openers it works on the caller's transaction and never retries or logs.
+ */
+export async function recordCheckoutReconciliationCase(
+  tx: PoolClient,
+  input: CheckoutReconciliationCaseInput,
+): Promise<ConsistencyReviewCaseOpenResult> {
+  const checked = input as Partial<CheckoutReconciliationCaseInput> | null;
+  if (
+    typeof checked !== "object" ||
+    checked === null ||
+    typeof checked.orderId !== "bigint" ||
+    typeof checked.checkoutAttemptId !== "bigint" ||
+    typeof checked.checkoutAttemptRef !== "string" ||
+    !CANONICAL_UUID.test(checked.checkoutAttemptRef) ||
+    !(CHECKOUT_RECONCILIATION_REASONS as readonly unknown[]).includes(checked.reasonCode) ||
+    !(CHECKOUT_RECONCILIATION_CONDITIONS as readonly unknown[]).includes(checked.condition) ||
+    !(CHECKOUT_RECONCILIATION_PROVIDER_STATUSES as readonly unknown[]).includes(
+      checked.providerStatus,
+    ) ||
+    typeof checked.epoch !== "number" ||
+    !Number.isSafeInteger(checked.epoch) ||
+    checked.epoch < 1
+  )
+    throw new Error("Invalid consistency review case input");
+  const dedupeKey = `r150:${input.reasonCode}:checkout_attempt:${input.checkoutAttemptRef}:epoch-${input.epoch}`;
+  return insertOrReselect(tx, dedupeKey, input.reasonCode, {
+    column: "checkoutAttempt",
+    orderId: input.orderId,
+    checkoutAttemptId: input.checkoutAttemptId,
+    details: JSON.stringify({
+      condition: input.condition,
+      provider_status: input.providerStatus,
+    }),
   });
 }

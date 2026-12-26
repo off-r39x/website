@@ -27,7 +27,15 @@ export interface EmailLookup {
   >;
 }
 export interface PaymentLookup {
-  checkout(id: string): Promise<
+  /**
+   * `options.deadlineAt` is an absolute time (ms) on `performance.now()`: the call is limited to the 10 second request deadline
+   * or to what is left until it, whichever is shorter, and nothing is sent when none is left (a temporary failure). Without it the
+   * 10 second deadline applies, as before (SPEC-150 section 9, 21.2; plan PR-L1-3d Q-B).
+   */
+  checkout(
+    id: string,
+    options?: { readonly deadlineAt?: number },
+  ): Promise<
     | {
         readonly kind: "FOUND";
         readonly id: string;
@@ -152,10 +160,13 @@ export interface PaymentCheckoutCreator {
    * `options.deadlineAt` is an absolute time (ms) on the creator's own `now` clock; no invocation starts at or after
    * it, and it never extends the 30 second budget of the creation (SPEC-150 section 21.1, REL-PAY-013, REL-TMO-003).
    * A `deadlineAt` that is NaN or not finite is refused: nothing is sent (fail closed).
+   * `options.maxInvocations` (a positive integer) limits the creation to that many invocations of the one same-key retry layer
+   * (REL-RTY-006): the scheduled reconciliation passes 1 (SPEC-150 section 21.2). A value that is not a positive integer sends
+   * nothing. Without it the retry policy of the creation applies, as before.
    */
   createCheckoutSession(
     request: CheckoutSessionRequest,
-    options?: { readonly deadlineAt?: number },
+    options?: { readonly deadlineAt?: number; readonly maxInvocations?: number },
   ): Promise<CheckoutSessionResult>;
 }
 export type {
