@@ -1,0 +1,461 @@
+// PR-L2-6 C1 (TC-API-ADM-ENT-SALES-003-012, TC-DB-008-003, TC-OBS-AUD-012-002, TC-API-ADM-ENT-SALES-003-016 and
+// TC-API-ADM-ENT-SALES-003-017, G3 / G4 on a real PostgreSQL 17): the Entry Ticket Offering repository of API-ADM-ENT-SALES-003
+// (SPEC-110 §48.1, UCR-110-028, §50), on the app_api_runtime role (verified TLS).
+//
+// TC-API-ADM-ENT-SALES-003-012 (SPEC-110 §50, SPEC-150 REL-DB-002, SPEC-100 ck_entry_ticket_offerings_capacity, G-2): a CHECK
+// violation (23514) after the lock and the re-evaluation is a defect of the judgement, not an input error: the repository throws,
+// the API answers 500 INTERNAL_ERROR (not 422), and nothing is written. The fault is a test-only BEFORE UPDATE trigger that corrupts
+// the counter of the row being written (tests/harness/db/entry-sales-fixtures.ts installCounterCorruption; plan said to replace a
+// statement result, which cannot be done without knowing the repository's column aliases).
+// TC-DB-008-003 (SPEC-170 TST-DB-008, FP.AUDIT.INSERT_FAILURE, OBS-AUD-007): when the Audit Event cannot be written the transaction
+// does not succeed. TC-OBS-AUD-012-002: the denial audit of a 409 / 422 / 403 is its own short transaction and never throws.
+// TC-API-ADM-ENT-SALES-003-016 (DB-IDM-002, SPEC-100 §47, SEC-API-013, DB-TIM-003 / UCR-100-007): the order and the shape of the
+// statements. TC-API-ADM-ENT-SALES-003-017 (SEC-DB-001): the runtime role cannot insert or delete an Offering.
+// Needs TEST_DATABASE_URL and TEST_DATABASE_CA; it fails (it does not skip) without them. Synthetic data only. Written before the
+// repository exists, so each case fails until PR-L2-6 C3 / C4.
+import { readFile } from "node:fs/promises";
+import { Client, Pool } from "pg";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import * as dbPackage from "../../packages/db/src/index.ts";
+import {
+  denialInput,
+  OTHER_KEY,
+  type SalesDenialInputLike,
+  type SalesUpdateInputLike,
+  salesDbApp,
+  updateInput,
+} from "../harness/api/entry-sales-rig.ts";
+import { startCommitAcknowledgementDropProxy } from "../harness/db/commit-proxy.ts";
+import {
+  installCounterCorruption,
+  OPERATION_ID,
+  resetSalesWorld,
+  salesAuditRows,
+  salesRecords,
+  salesWorldCounts,
+  seedAdministrator,
+  seedEvent,
+  seedSalesOffering,
+  storedOffering,
+} from "../harness/db/entry-sales-fixtures.ts";
+import { installSyntheticDirectory, prepareFoundationDatabase } from "../harness/db/foundation.ts";
+import { recordingPool } from "../harness/db/role-assignment-faults.ts";
+
+const url = process.env.TEST_DATABASE_URL;
+const caPath = process.env.TEST_DATABASE_CA;
+if (!url || !caPath) throw new Error("Real PG17 requires TEST_DATABASE_URL and TEST_DATABASE_CA");
+
+vi.setConfig({ testTimeout: 60000 });
+
+let admin: Client;
+let runtime: ReturnType<typeof dbPackage.createDatabase>;
+
+type Repository = {
+  update(input: SalesUpdateInputLike): Promise<{ status: string }>;
+  recordDenial(input: SalesDenialInputLike): Promise<{ status: string; failure?: string }>;
+};
+const repositoryFor = (pool: Pool): Repository =>
+  (
+    dbPackage as unknown as { createEntryOfferingAdminRepository(pool: Pool): Repository }
+  ).createEntryOfferingAdminRepository(pool);
+const storeFor = (pool: Pool): unknown =>
+  (
+    dbPackage as unknown as { createEntryOfferingAdminRepository(pool: Pool): unknown }
+  ).createEntryOfferingAdminRepository(pool);
+
+beforeAll(async () => {
+  admin = new Client({ connectionString: url });
+  await admin.connect();
+  await prepareFoundationDatabase(admin);
+  await installSyntheticDirectory(admin);
+  const ca = await readFile(caPath as string, "utf8");
+  const runtimeUrl = new URL(url as string);
+  runtimeUrl.username = "app_api_runtime";
+  runtimeUrl.password = "";
+  runtimeUrl.search = "";
+  runtime = dbPackage.createDatabase({
+    connectionString: runtimeUrl.href,
+    environment: "test",
+    service: "api",
+    ca,
+  });
+});
+afterAll(async () => {
+  await runtime?.close();
+  await admin?.end();
+});
+beforeEach(async () => {
+  await resetSalesWorld(admin);
+});
+
+async function scene(seed: Parameters<typeof seedSalesOffering>[2] = {}) {
+  const actor = await seedAdministrator(admin);
+  const eventId = await seedEvent(admin);
+  const offering = await seedSalesOffering(admin, eventId, {
+    capacity: 10,
+    held: 5,
+    committed: 0,
+    ...seed,
+  });
+  return { actor, eventId, offering };
+}
+const appFor = (actor: { ref: string; authSubject: string }, pool: Pool = runtime.pool) =>
+  salesDbApp({ store: storeFor(pool), actor });
+
+const privilegeAllowed = async (table: string, privilege: string): Promise<boolean> =>
+  (
+    await admin.query("SELECT has_table_privilege('app_api_runtime', $1, $2) AS allowed", [
+      table,
+      privilege,
+    ])
+  ).rows[0].allowed as boolean;
+
+/** Runs `work` with INSERT on app.audit_events taken from the runtime role (FP.AUDIT.INSERT_FAILURE) and gives it back. */
+async function withoutAuditInsert<T>(work: () => Promise<T>): Promise<T> {
+  await admin.query("REVOKE INSERT ON app.audit_events FROM app_api_runtime");
+  try {
+    expect(await privilegeAllowed("app.audit_events", "INSERT")).toBe(false);
+    return await work();
+  } finally {
+    await admin.query("GRANT INSERT ON app.audit_events TO app_api_runtime");
+    expect(await privilegeAllowed("app.audit_events", "INSERT")).toBe(true);
+  }
+}
+
+describe("TC-API-ADM-ENT-SALES-003-012 a CHECK violation after the lock and the re-evaluation is a defect: the repository throws 23514, the API answers 500, nothing is written (SPEC-110 §50, REL-DB-002, TST-DB-005, G-2)", () => {
+  it("TC-API-ADM-ENT-SALES-003-012 (a) the repository's update rejects with SQLSTATE 23514 naming ck_entry_ticket_offerings_capacity (it is neither a result nor a 422): the Offering, the replay record and the Audit Events are as they were; the fault fired", async () => {
+    const { actor, offering } = await scene();
+    const before = await storedOffering(admin, offering.id);
+    const counts = await salesWorldCounts(admin);
+    const fault = await installCounterCorruption(admin);
+    try {
+      await expect(
+        repositoryFor(runtime.pool).update(
+          updateInput(actor.ref, offering.ref, { salesCapacity: 8 }, { sales_capacity: 8 }),
+        ),
+      ).rejects.toMatchObject({ code: "23514", constraint: "ck_entry_ticket_offerings_capacity" });
+      expect(await fault.fired()).toBeGreaterThanOrEqual(1);
+    } finally {
+      await fault.remove();
+    }
+    expect(await storedOffering(admin, offering.id)).toEqual(before);
+    expect(await salesWorldCounts(admin)).toEqual(counts);
+  });
+
+  it("TC-API-ADM-ENT-SALES-003-012 (b) over HTTP it is 500 INTERNAL_ERROR (details null, no data; never 422, 400 or 503), nothing is written and no denial audit is written; the same key succeeds once the fault is gone", async () => {
+    const { actor, offering } = await scene();
+    const before = await storedOffering(admin, offering.id);
+    const fault = await installCounterCorruption(admin);
+    try {
+      const res = await appFor(actor).update(offering.ref, { sales_capacity: 8 });
+      expect(res.status).toBe(500);
+      const body = (await res.json()) as { data?: unknown; error: Record<string, unknown> };
+      expect(body.error).toMatchObject({ code: "INTERNAL_ERROR", details: null });
+      expect(body).not.toHaveProperty("data");
+    } finally {
+      await fault.remove();
+    }
+    expect(await storedOffering(admin, offering.id)).toEqual(before);
+    expect(await salesWorldCounts(admin)).toEqual({ records: 0, audits: 0 });
+    expect((await appFor(actor).update(offering.ref, { sales_capacity: 8 })).status).toBe(200);
+  });
+});
+
+describe("TC-DB-008-003 an Audit Event that cannot be written fails the whole Offering transaction (SPEC-170 TST-DB-008, TST-OBS-003, FP.AUDIT.INSERT_FAILURE, OBS-AUD-007, SPEC-160 §36.1)", () => {
+  it("TC-DB-008-003 (a) the repository's update rejects with SQLSTATE 42501: the Offering is not changed (counters, capacity, updated_at) and no replay record is left; once the privilege is back the same request with the same key succeeds", async () => {
+    const { actor, offering } = await scene();
+    const before = await storedOffering(admin, offering.id);
+    await withoutAuditInsert(async () => {
+      await expect(
+        repositoryFor(runtime.pool).update(
+          updateInput(actor.ref, offering.ref, { salesCapacity: 8 }, { sales_capacity: 8 }),
+        ),
+      ).rejects.toMatchObject({ code: "42501" });
+    });
+    expect(await storedOffering(admin, offering.id)).toEqual(before);
+    expect(await salesRecords(admin, OPERATION_ID)).toEqual([]);
+    expect(await salesWorldCounts(admin)).toEqual({ records: 0, audits: 0 });
+    const retry = await repositoryFor(runtime.pool).update(
+      updateInput(actor.ref, offering.ref, { salesCapacity: 8 }, { sales_capacity: 8 }),
+    );
+    expect(retry).toMatchObject({ status: "updated" });
+    expect((await storedOffering(admin, offering.id)).salesCapacity).toBe(8);
+    expect(await salesRecords(admin, OPERATION_ID)).toHaveLength(1);
+  });
+
+  it("TC-DB-008-003 (b) over HTTP the update is 500 INTERNAL_ERROR (42501 is not a temporary failure, so no 503, and no success is reported) and nothing is written; a request that changes nothing writes a NOOP Audit Event too, so it fails the same way", async () => {
+    const { actor, offering } = await scene();
+    const before = await storedOffering(admin, offering.id);
+    await withoutAuditInsert(async () => {
+      const res = await appFor(actor).update(offering.ref, { sales_capacity: 8 });
+      expect(res.status).toBe(500);
+      expect(((await res.json()) as { error: { code: string } }).error.code).toBe("INTERNAL_ERROR");
+      const noop = await appFor(actor).update(offering.ref, { sales_capacity: 10 }, OTHER_KEY);
+      expect(noop.status).toBe(500);
+    });
+    expect(await storedOffering(admin, offering.id)).toEqual(before);
+    expect(await salesWorldCounts(admin)).toEqual({ records: 0, audits: 0 });
+    expect((await appFor(actor).update(offering.ref, { sales_capacity: 8 })).status).toBe(200);
+  });
+});
+
+describe("TC-OBS-AUD-012-002 the denial audit of PATCH is its own short transaction and never throws (SPEC-160 §36.3, §37 UCR-160-008, OBS-AUD-012, TST-OBS-005)", () => {
+  it("TC-OBS-AUD-012-002 (a) a STATE_CONFLICT, a DOMAIN_RULE_VIOLATION with the four counters and a CAPABILITY_DENIED write one PRIVILEGED_OPERATION_DENIED / REJECTED event each with the columns UCR-160-008 fixes; no Offering and no replay record is touched", async () => {
+    const { actor, offering } = await scene();
+    const before = await storedOffering(admin, offering.id);
+    const repo = repositoryFor(runtime.pool);
+    const counters = {
+      salesCapacityBefore: 10,
+      salesCapacityAfter: 4,
+      heldQuantity: 5,
+      committedQuantity: 0,
+    };
+    for (const input of [
+      denialInput(actor.ref, offering.ref, "STATE_CONFLICT"),
+      denialInput(actor.ref, offering.ref, "DOMAIN_RULE_VIOLATION", counters),
+      { ...denialInput(actor.ref, null, "CAPABILITY_DENIED"), actorType: "STAFF" as const },
+    ])
+      expect(await repo.recordDenial(input)).toEqual({ status: "written" });
+    const audits = await salesAuditRows(admin, [OPERATION_ID]);
+    expect(audits).toHaveLength(3);
+    for (const audit of audits)
+      expect(audit).toMatchObject({
+        audit_event_type: "PRIVILEGED_OPERATION_DENIED",
+        audit_result: "REJECTED",
+        precondition_result: "FAILED",
+        operation_id: OPERATION_ID,
+        capability: "entry_sales.manage",
+        actor_ref: actor.ref,
+        request_id: "00000000-0000-4000-8000-0000000000e3",
+        times_equal: true,
+      });
+    expect(audits[0]).toMatchObject({
+      reason_code: "STATE_CONFLICT",
+      target_ref: offering.ref,
+      actor_type: "ADMINISTRATOR",
+      effective_role: "ADMINISTRATOR",
+    });
+    expect(audits[1]).toMatchObject({
+      reason_code: "DOMAIN_RULE_VIOLATION",
+      target_ref: offering.ref,
+    });
+    expect(audits[1]?.safe_change_summary).toEqual({
+      sales_capacity_before: 10,
+      sales_capacity_after: 4,
+      held_quantity: 5,
+      committed_quantity: 0,
+    });
+    expect(audits[2]).toMatchObject({
+      reason_code: "CAPABILITY_DENIED",
+      target_ref: null,
+      actor_type: "STAFF",
+      effective_role: null,
+    });
+    expect(audits[0]?.safe_change_summary).toEqual({});
+    expect(audits[2]?.safe_change_summary).toEqual({});
+    expect(await storedOffering(admin, offering.id)).toEqual(before);
+    expect((await salesWorldCounts(admin)).records).toBe(0);
+  });
+
+  it("TC-OBS-AUD-012-002 (b) a denial that cannot be written does not throw: a missing INSERT privilege is { status: failed, failure: unexpected }, a COMMIT whose answer is lost is { status: failed, failure: temporary } (the row was committed before the answer was lost)", async () => {
+    const { actor, offering } = await scene();
+    await withoutAuditInsert(async () => {
+      await expect(
+        repositoryFor(runtime.pool).recordDenial(
+          denialInput(actor.ref, offering.ref, "STATE_CONFLICT"),
+        ),
+      ).resolves.toEqual({ status: "failed", failure: "unexpected" });
+    });
+    expect(await salesWorldCounts(admin)).toEqual({ records: 0, audits: 0 });
+    const target = new URL(url as string);
+    target.username = "app_api_runtime";
+    target.password = "";
+    const proxy = await startCommitAcknowledgementDropProxy(target, { mode: "drop_ack" });
+    const lossy = new Pool({ connectionString: proxy.url, ssl: false, max: 1 });
+    lossy.on("error", () => undefined);
+    try {
+      await expect(
+        repositoryFor(lossy).recordDenial(denialInput(actor.ref, offering.ref, "STATE_CONFLICT")),
+      ).resolves.toEqual({ status: "failed", failure: "temporary" });
+      expect(proxy.didDrop()).toBe(true);
+    } finally {
+      await lossy.end();
+      await proxy.close();
+    }
+    expect((await salesWorldCounts(admin)).audits).toBe(1);
+  });
+
+  it("TC-OBS-AUD-012-002 (c) an update whose COMMIT answer is lost is commit_unknown (never a success); the commit was durable, so the same key and body on a healthy pool is a replay: one row change, one Audit Event, one record", async () => {
+    const { actor, offering } = await scene();
+    const target = new URL(url as string);
+    target.username = "app_api_runtime";
+    target.password = "";
+    const proxy = await startCommitAcknowledgementDropProxy(target, { mode: "drop_ack" });
+    const lossy = new Pool({ connectionString: proxy.url, ssl: false, max: 1 });
+    lossy.on("error", () => undefined);
+    const input = updateInput(actor.ref, offering.ref, { salesCapacity: 8 }, { sales_capacity: 8 });
+    try {
+      await expect(repositoryFor(lossy).update(input)).resolves.toMatchObject({
+        status: "commit_unknown",
+      });
+      expect(proxy.didDrop()).toBe(true);
+    } finally {
+      await lossy.end();
+      await proxy.close();
+    }
+    expect((await storedOffering(admin, offering.id)).salesCapacity).toBe(8);
+    const replay = await repositoryFor(runtime.pool).update(input);
+    expect(replay).toMatchObject({ status: "replay" });
+    expect(await salesWorldCounts(admin)).toEqual({ records: 1, audits: 1 });
+  });
+});
+
+// ---- TC-API-ADM-ENT-SALES-003-016 / 017 --------------------------------------------------------------------------------
+
+const LABELS: [string, RegExp][] = [
+  ["SAVEPOINT", /^\s*savepoint\b/i],
+  ["CLAIM", /insert\s+into\s+app\.idempotency_records/i],
+  ["RESULT", /update\s+app\.idempotency_records/i],
+  ["AUDIT", /insert\s+into\s+"?app"?\."?audit_events"?/i],
+  ["OTHERS", /karaoke_sales_configurations/i],
+  ["UPDATE", /^\s*update\s+app\.entry_ticket_offerings/i],
+  ["LOCK", /for\s+update/i],
+];
+const labelOf = (text: string): string | undefined =>
+  LABELS.find(([, pattern]) => pattern.test(text))?.[0];
+const ALLOWED_SET = new Set([
+  "name",
+  "description",
+  "unit_amount",
+  "currency",
+  "sales_starts_at",
+  "sales_ends_at",
+  "sale_control_state",
+  "sales_capacity",
+  "purchase_limit",
+  "checkin_opens_at",
+  "checkin_closes_at",
+  "updated_at",
+]);
+/** The columns assigned in the SET clause of an UPDATE statement (up to its WHERE). */
+const setColumns = (text: string): string[] => {
+  const set = /\bset\b([\s\S]*?)\bwhere\b/i.exec(text)?.[1] ?? "";
+  return [...set.matchAll(/(?:^|,)\s*"?([a-z_]+)"?\s*=/gi)].map((match) =>
+    (match[1] ?? "").toLowerCase(),
+  );
+};
+
+describe("TC-API-ADM-ENT-SALES-003-016 the statements of the transaction come in the order DB-IDM-002 and SPEC-100 §47 give, lock one row, read the others without a lock and write a column allowlist (DB-IDM-002, SPEC-100 §47, SEC-API-013, REL-DB-001)", () => {
+  async function run(
+    body: Record<string, unknown>,
+    seed: Parameters<typeof seedSalesOffering>[2] = {},
+  ) {
+    const { actor, eventId, offering } = await scene(seed);
+    const recording = recordingPool(runtime.pool);
+    const res = await salesDbApp({ store: storeFor(recording.pool), actor }).update(
+      offering.ref,
+      body,
+    );
+    return { res, recording, offering, eventId };
+  }
+
+  it("TC-API-ADM-ENT-SALES-003-016 (a) a change with a currency sends: SAVEPOINT, the replay record, the Offering FOR UPDATE, the read of the other sales settings, the UPDATE, the Audit Event, the record's result; the read of the others has neither FOR UPDATE nor FOR SHARE", async () => {
+    const { res, recording } = await run({ sales_capacity: 8, currency: "JPY" });
+    expect(res.status).toBe(200);
+    const statements = recording.statements();
+    expect(statements.map(labelOf).filter((label) => label !== undefined)).toEqual([
+      "SAVEPOINT",
+      "CLAIM",
+      "LOCK",
+      "OTHERS",
+      "UPDATE",
+      "AUDIT",
+      "RESULT",
+    ]);
+    const lock = statements.find((text) => labelOf(text) === "LOCK") ?? "";
+    expect(lock).toMatch(/app\.entry_ticket_offerings/i);
+    expect(lock).not.toMatch(/karaoke_sales_configurations|app\.goods/i);
+    const others = statements.find((text) => labelOf(text) === "OTHERS") ?? "";
+    expect(others).toMatch(/app\.goods/i);
+    expect(others).not.toMatch(/for\s+(update|share|no\s+key\s+update|key\s+share)/i);
+  });
+
+  it("TC-API-ADM-ENT-SALES-003-016 (b) a change without a currency reads no other sales setting: SAVEPOINT, the record, the lock, the UPDATE, the Audit Event, the record's result", async () => {
+    const { res, recording } = await run({ sales_capacity: 8 });
+    expect(res.status).toBe(200);
+    expect(
+      recording
+        .statements()
+        .map(labelOf)
+        .filter((label) => label !== undefined),
+    ).toEqual(["SAVEPOINT", "CLAIM", "LOCK", "UPDATE", "AUDIT", "RESULT"]);
+  });
+
+  it("TC-API-ADM-ENT-SALES-003-016 (c) the UPDATE assigns only the changed columns and updated_at (a field sent with its current value is not assigned), never a counter, an identifier or created_at, and updated_at is greatest(transaction_timestamp(), date_trunc('milliseconds', old) + 1 ms) (DB-TIM-004)", async () => {
+    const { res, recording } = await run(
+      { sales_capacity: 8, name: "合成 入場券", unit_amount: 3500 },
+      { name: "合成 入場券" },
+    );
+    expect(res.status).toBe(200);
+    const update = recording.statements().find((text) => labelOf(text) === "UPDATE") ?? "";
+    const columns = setColumns(update);
+    expect([...columns].sort()).toEqual(["sales_capacity", "unit_amount", "updated_at"]);
+    for (const column of columns) expect(ALLOWED_SET.has(column), column).toBe(true);
+    for (const forbidden of [
+      "held_quantity",
+      "committed_quantity",
+      "event_id",
+      "id",
+      "public_ref",
+      "created_at",
+    ])
+      expect(columns).not.toContain(forbidden);
+    expect(update).toMatch(/greatest\s*\(/i);
+    expect(update).toMatch(/transaction_timestamp\s*\(\)/i);
+    expect(update).toMatch(/date_trunc\s*\(\s*'milliseconds'/i);
+  });
+
+  it("TC-API-ADM-ENT-SALES-003-016 (d) a refusal stops before the write: a stale expected_updated_at sends the SAVEPOINT, the record and the lock, then no UPDATE, no Audit Event and no result in the transaction (the denial audit is a later, separate transaction)", async () => {
+    const { res, recording } = await run({
+      sales_capacity: 8,
+      expected_updated_at: "2000-01-01T00:00:00.000Z",
+    });
+    expect(res.status).toBe(409);
+    const labels = recording
+      .statements()
+      .map(labelOf)
+      .filter((label) => label !== undefined);
+    expect(labels.slice(0, 3)).toEqual(["SAVEPOINT", "CLAIM", "LOCK"]);
+    expect(labels.filter((label) => label === "UPDATE")).toEqual([]);
+    expect(labels.filter((label) => label === "RESULT")).toEqual([]);
+    expect(labels.filter((label) => label === "AUDIT")).toHaveLength(1);
+    expect(await salesRecords(admin, OPERATION_ID)).toEqual([]);
+  });
+});
+
+describe("TC-API-ADM-ENT-SALES-003-017 the runtime role can read and update an Offering and nothing else: no INSERT, no DELETE, and the repository sends neither (SEC-DB-001, SEC-DB-003, TST-DB-006)", () => {
+  it("TC-API-ADM-ENT-SALES-003-017 app_api_runtime has SELECT and UPDATE and no INSERT, DELETE or TRUNCATE on app.entry_ticket_offerings; it has no UPDATE on goods or karaoke_sales_configurations; no statement of a successful update inserts into or deletes from an Offering", async () => {
+    for (const [privilege, expected] of [
+      ["SELECT", true],
+      ["UPDATE", true],
+      ["INSERT", false],
+      ["DELETE", false],
+      ["TRUNCATE", false],
+    ] as const)
+      expect(await privilegeAllowed("app.entry_ticket_offerings", privilege), privilege).toBe(
+        expected,
+      );
+    for (const table of ["app.goods", "app.karaoke_sales_configurations"])
+      expect(await privilegeAllowed(table, "UPDATE"), table).toBe(false);
+    const { actor, offering } = await scene();
+    const recording = recordingPool(runtime.pool);
+    expect(
+      (await appFor(actor, recording.pool).update(offering.ref, { sales_capacity: 8 })).status,
+    ).toBe(200);
+    for (const text of recording.statements()) {
+      expect(text).not.toMatch(/delete\s+from/i);
+      expect(text).not.toMatch(/insert\s+into\s+app\.entry_ticket_offerings/i);
+      expect(text).not.toMatch(/update\s+app\.(goods|karaoke_sales_configurations)/i);
+    }
+  });
+});
