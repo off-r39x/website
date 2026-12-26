@@ -20,6 +20,7 @@ import { createApp } from "../../apps/api/src/api/app.ts";
 import type { PrincipalRecord } from "../../packages/auth/src/index.ts";
 import * as dbPackage from "../../packages/db/src/index.ts";
 import { observeDatabase } from "../../packages/db/src/observability.ts";
+import { postgresInstant } from "../../packages/db/src/transactions/role-assignments.ts";
 import { issueRoleCursor, SUMMARY_KEYS } from "../harness/api/role-assignment-rig.ts";
 import { prepareFoundationDatabase } from "../harness/db/foundation.ts";
 import { runtimePool } from "../harness/db/order-release-fixtures.ts";
@@ -532,15 +533,17 @@ describe("TC-API-ADM-ROL-001-004 the Role Assignments, newest first, page by pag
     expect(refsOf(wide)).toEqual([ref(row.after), ref(row.at)]);
   });
 
-  it("TC-API-ADM-ROL-001-004 (e3) the edges of the calendar are not a 500: granted_from 0001-01-01 and granted_to 9999-12-31T23:59:59.999999 (also 9999-12-31T23:59:59.9999999, which rounds down) are 200 and select every row, and a bound that is canonically outside the years 0001 to 9999 (year 0000, a granted_from that rounds up into year 10000) is 400 VALIDATION_FAILED with no data and no statement on role_assignments (plan v1.3 F-4)", async () => {
-    const watched = failingStatement(runtime.pool, /(?!)/, sqlstateError("XX000"));
-    const app = appFor(adm1, watched.pool);
+  it("TC-API-ADM-ROL-001-004 (e3) the edges of the calendar are bounds the database compares, never a 400 or a 500: granted_from 0000-01-01 (1 BC) or 0001-01-01 and granted_to 9999-12-31T23:59:59.999999 (also .9999999, which rounds down) select every row; granted_to in year 0000 or at 0001-01-01 and a granted_from that rounds up into year 10000 select none; a reversed range among them is an empty page (SPEC-110 §48.3, UCR-110-025 item 5)", async () => {
+    const app = appFor(adm1);
     const everyRow = expectedRefs(() => true);
     for (const query of [
+      "&granted_from=0000-01-01T00:00:00Z",
+      "&granted_from=0000-12-31T23:59:59.9999999Z",
       "&granted_from=0001-01-01T00:00:00Z",
       "&granted_from=0001-01-01T00:00:00.000000Z",
       "&granted_to=9999-12-31T23:59:59.999999Z",
       "&granted_to=9999-12-31T23:59:59.9999999Z",
+      "&granted_from=0000-01-01T00:00:00Z&granted_to=9999-12-31T23:59:59.9999999Z",
       "&granted_from=0001-01-01T00:00:00Z&granted_to=9999-12-31T23:59:59.999999Z",
     ]) {
       const page = await pageOf(await app.list(`?limit=100${query}`));
@@ -549,31 +552,63 @@ describe("TC-API-ADM-ROL-001-004 the Role Assignments, newest first, page by pag
         query,
       ).toEqual(everyRow);
     }
-    // Nothing is selected below year 1 or above year 9999.
-    expect(
-      (await pageOf(await app.list("?limit=100&granted_to=0001-01-01T00:00:00Z"))).items,
-    ).toEqual([]);
-    expect(
-      (await pageOf(await app.list("?limit=100&granted_from=9999-12-31T23:59:59.999999Z"))).items,
-    ).toEqual([]);
-    const before = watched.statements().filter((text) => /role_assignments/.test(text)).length;
     for (const query of [
-      "&granted_from=0000-01-01T00:00:00Z",
       "&granted_to=0000-01-01T00:00:00Z",
+      "&granted_to=0000-02-29T12:00:00Z",
+      "&granted_to=0000-12-31T23:59:59.9999999Z",
+      "&granted_to=0001-01-01T00:00:00Z",
+      "&granted_from=9999-12-31T23:59:59.999999Z",
+      "&granted_from=9999-12-31T23:59:59.9999991Z",
       "&granted_from=9999-12-31T23:59:59.9999999Z",
+      "&granted_from=0001-01-01T00:00:00Z&granted_to=0000-01-01T00:00:00Z",
+      "&granted_from=9999-12-31T23:59:59.9999999Z&granted_to=9999-12-31T23:59:59.999999Z",
     ]) {
-      const res = await app.list(`?limit=100${query}`);
-      expect(res.status, query).toBe(400);
-      const body = (await res.json()) as {
-        data?: unknown;
-        error: { code: string; details: unknown };
-      };
-      expect(body.error, query).toMatchObject({ code: "VALIDATION_FAILED", details: null });
-      expect(body, query).not.toHaveProperty("data");
+      const page = await pageOf(await app.list(`?limit=100${query}`));
+      expect(page, query).toEqual({ items: [], page: { next_cursor: null, has_more: false } });
     }
-    expect(watched.statements().filter((text) => /role_assignments/.test(text)).length).toBe(
-      before,
+  });
+
+  it("TC-API-ADM-ROL-001-004 (e4) a bound in year 0000 or 10000 is a statement, not a refusal, and the store's conversion of the canonical instant is the instant PostgreSQL holds: 0000-12-31T23:59:59.999999 is the last microsecond of 1 BC, 0000-02-29 exists, 0001-01-01 is after 1 BC and 10000-01-01T00:00:00 is after 9999-12-31T23:59:59.999999 (compared by PostgreSQL)", async () => {
+    const watched = failingStatement(runtime.pool, /(?!)/, sqlstateError("XX000"));
+    const app = appFor(adm1, watched.pool);
+    const statementsBefore = watched
+      .statements()
+      .filter((text) => /role_assignments/.test(text)).length;
+    const status = async (query: string) => (await app.list(`?limit=100${query}`)).status;
+    for (const query of [
+      "&granted_to=0000-12-31T23:59:59.999999Z",
+      "&granted_from=0000-12-31T23:59:59.999999Z",
+      "&granted_from=9999-12-31T23:59:59.9999991Z",
+    ])
+      expect(await status(query), query).toBe(200);
+    // Every bound reached the database: one statement each.
+    expect(
+      watched.statements().filter((text) => /role_assignments/.test(text)).length -
+        statementsBefore,
+    ).toBe(3);
+    // The bound each spelling becomes, compared by PostgreSQL itself with the store's own conversion of the canonical instant.
+    const holds = async (canonical: string, op: ">=" | "<=", row: string) =>
+      (
+        await admin.query<{ ok: boolean }>(`SELECT $1::timestamptz ${op} $2::timestamptz AS ok`, [
+          row,
+          postgresInstant(canonical),
+        ])
+      ).rows[0]?.ok;
+    const lastOf1Bc = "0001-12-31 23:59:59.999999+00 BC";
+    expect(await holds("0000-12-31T23:59:59.999999Z", "<=", lastOf1Bc)).toBe(true);
+    expect(await holds("0000-12-31T23:59:59.999999Z", ">=", lastOf1Bc)).toBe(true);
+    expect(await holds("0001-01-01T00:00:00.000000Z", ">=", lastOf1Bc)).toBe(false);
+    expect(await holds("0000-01-01T00:00:00.000000Z", ">=", "0001-01-01 00:00:00+00 BC")).toBe(
+      true,
     );
+    expect(await holds("0000-02-29T00:00:00.000000Z", "<=", "0001-02-29 00:00:00+00 BC")).toBe(
+      true,
+    );
+    expect(await holds("10000-01-01T00:00:00.000000Z", ">=", "10000-01-01 00:00:00+00")).toBe(true);
+    expect(await holds("10000-01-01T00:00:00.000000Z", ">=", "9999-12-31 23:59:59.999999+00")).toBe(
+      false,
+    );
+    expect(await holds("9999-12-31T23:59:59.999999Z", "<=", "10000-01-01 00:00:00+00")).toBe(false);
   });
 
   it("TC-API-ADM-ROL-001-004 (f) a cursor of a filtered page is good for the same filter and any limit and is 400 VALIDATION_FAILED (details null, no data) for another filter, for none and for another Operation's key; a filtered walk shows exactly the filtered rows once", async () => {

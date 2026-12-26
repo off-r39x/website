@@ -1,21 +1,31 @@
-// API-ADM-ROL-001 / API-QRY-005 (SPEC-110 §48, plan v1.2 F-1): the canonical form of the two date filters. `granted_from` is
+// API-ADM-ROL-001 / API-QRY-005 (SPEC-110 §48.3, UCR-110-025): the canonical form of the two date filters. `granted_from` is
 // rounded up and `granted_to` is rounded down to the microsecond (the precision of `granted_at`) and written as UTC with six
 // fractional digits, so one instant has one string for the cursor binding and for the database comparison. The arithmetic is on
 // the text and on whole seconds, never on a Date millisecond, so no digit below the millisecond is lost.
+//
+// Every instant the schema accepts is a bound (UCR-110-025 item 5: no 400 for seven or more fractional digits, the comparison
+// kept for every instant the database holds): year 0000 (1 BC in the proleptic Gregorian calendar) stays as written, and the
+// round-up of 9999-12-31T23:59:59.999999x carries into 10000-01-01T00:00:00.000000Z, the one canonical value with five year
+// digits. PostgreSQL holds both; the store writes them in its own input form (postgresInstant in @off-r39x/db).
 const WIRE_INSTANT = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d+))?Z$/;
 
-const MIN_INSTANT = "0001-01-01T00:00:00.000000Z";
-const MAX_INSTANT = "9999-12-31T23:59:59.999999Z";
-
-/** A canonical instant outside the years 0001 to 9999 (year 0000, or a round-up into year 10000): not a valid bound. */
-export class InstantOutOfRangeError extends Error {}
-
 export type InstantRounding = "up" | "down";
+
+/** The next whole second of `YYYY-MM-DDTHH:MM:SS` (years 0000 to 9999), with at least four year digits. */
+function nextSecond(seconds: string): string {
+  const next = new Date(`${seconds}Z`);
+  next.setUTCSeconds(next.getUTCSeconds() + 1);
+  const two = (n: number) => String(n).padStart(2, "0");
+  return (
+    `${String(next.getUTCFullYear()).padStart(4, "0")}-${two(next.getUTCMonth() + 1)}-${two(next.getUTCDate())}` +
+    `T${two(next.getUTCHours())}:${two(next.getUTCMinutes())}:${two(next.getUTCSeconds())}`
+  );
+}
 
 /**
  * Canonical `YYYY-MM-DDTHH:MM:SS.ffffffZ` of a UTC `Z` datetime that roleAssignmentListQuerySchema already accepted (any
  * number of fractional digits). Undefined stays undefined. A string of another form throws: the schema should have refused it.
- * A result outside 0001-01-01T00:00:00.000000Z to 9999-12-31T23:59:59.999999Z throws InstantOutOfRangeError.
+ * The result is 0000-01-01T00:00:00.000000Z to 10000-01-01T00:00:00.000000Z (the latter only from a round-up).
  */
 export function canonicalInstant(
   value: string | undefined,
@@ -25,8 +35,6 @@ export function canonicalInstant(
   const match = WIRE_INSTANT.exec(value);
   const seconds = match?.[1];
   if (!seconds) throw new Error("Not a UTC instant");
-  // Year 0000 is out of range as written, whatever it rounds to (0000-12-31T23:59:59.9999999Z would round up into 0001).
-  if (seconds < "0001-01-01T00:00:00") throw new InstantOutOfRangeError("Instant out of range");
   const fraction = match[2] ?? "";
   const micro = fraction.slice(0, 6).padEnd(6, "0");
   const excess = /[1-9]/.test(fraction.slice(6));
@@ -36,14 +44,8 @@ export function canonicalInstant(
     microsecond += 1;
     if (microsecond === 1_000_000) {
       microsecond = 0;
-      const next = new Date(`${seconds}Z`);
-      next.setUTCSeconds(next.getUTCSeconds() + 1);
-      wholeSeconds = next.toISOString().slice(0, 19);
+      wholeSeconds = nextSecond(seconds);
     }
   }
-  // An extended-year string (`+010000-...`) of toISOString never reaches the result: the shape is checked first.
-  const result = `${wholeSeconds}.${String(microsecond).padStart(6, "0")}Z`;
-  if (!/^\d{4}-/.test(result) || result < MIN_INSTANT || result > MAX_INSTANT)
-    throw new InstantOutOfRangeError("Instant out of range");
-  return result;
+  return `${wholeSeconds}.${String(microsecond).padStart(6, "0")}Z`;
 }

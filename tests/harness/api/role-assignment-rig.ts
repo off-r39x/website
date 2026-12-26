@@ -480,9 +480,11 @@ export function createRecordingRoleAssignmentStore(
         });
       if (fault === "FP.DB.INSIDE_STATEMENT") return { kind: "unavailable" };
       if (listResult !== undefined) return structuredClone(listResult);
-      // Microsecond precision: the canonical instants and the sort keys are UTC strings of six fractional digits.
-      const from = filter.grantedFrom;
-      const to = filter.grantedTo;
+      // Microsecond precision: the canonical instants and the sort keys are UTC strings of six fractional digits. A granted_from
+      // rounded up past year 9999 has five year digits: padding every year to five keeps the text order the time order.
+      const asKey = (instant: string): string => instant.padStart(28, "0");
+      const from = filter.grantedFrom === undefined ? undefined : asKey(filter.grantedFrom);
+      const to = filter.grantedTo === undefined ? undefined : asKey(filter.grantedTo);
       const matched = rows
         .filter(
           (row) =>
@@ -490,8 +492,8 @@ export function createRecordingRoleAssignmentStore(
             (filter.state === undefined || row.state === filter.state) &&
             (filter.targetProfileRef === undefined ||
               row.targetProfileRef === filter.targetProfileRef) &&
-            (from === undefined || row.sortKey >= from) &&
-            (to === undefined || row.sortKey <= to),
+            (from === undefined || asKey(row.sortKey) >= from) &&
+            (to === undefined || asKey(row.sortKey) <= to),
         )
         .filter(
           (row) =>

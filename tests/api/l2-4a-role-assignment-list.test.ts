@@ -312,22 +312,25 @@ describe("TC-API-ADM-ROL-001-001 success: the SPEC-110 §48 page of Role Assignm
     }
   });
 
-  it("TC-API-ADM-ROL-001-001 (e4) a bound whose canonical instant leaves the years 0001 to 9999 is 400 VALIDATION_FAILED (details null, no data) and the store is not read: year 0000, and a granted_from that rounds up into year 10000; the edges themselves and a granted_to that rounds down into year 9999 are 200 (plan v1.3 F-4)", async () => {
-    for (const query of [
-      "?granted_from=0000-01-01T00:00:00Z",
-      "?granted_to=0000-01-01T00:00:00Z",
-      "?granted_from=0000-12-31T23:59:59.9999999Z",
-      "?granted_to=0000-12-31T23:59:59.999999Z",
-      "?granted_from=9999-12-31T23:59:59.9999999Z",
-      "?granted_from=9999-12-31T23:59:59.9999991Z",
-      "?granted_from=0001-01-01T00:00:00Z&granted_to=0000-01-01T00:00:00Z",
-      "?granted_from=9999-12-31T23:59:59.9999999Z&granted_to=9999-12-31T23:59:59.999999Z",
-    ]) {
-      const r = rigWithRows(threeAssignments());
-      await badRequest(await r.listRoles(query));
-      expect(r.roles.listCalls, query).toEqual([]);
-    }
+  it("TC-API-ADM-ROL-001-001 (e4) every instant the schema accepts is a bound, at the edges of the four-digit years too: year 0000 (1 BC) is kept as written, a granted_from that rounds up past 9999-12-31T23:59:59.999999 is 10000-01-01T00:00:00.000000Z, and none of them is a 400; a reversed range among them is asked of the store like any other (SPEC-110 §48.3, UCR-110-025 item 5: no 400 for seven or more fractional digits, the comparison is kept for every instant the database can hold)", async () => {
     const accepted: [string, Record<string, string>][] = [
+      ["?granted_from=0000-01-01T00:00:00Z", { grantedFrom: "0000-01-01T00:00:00.000000Z" }],
+      ["?granted_to=0000-01-01T00:00:00Z", { grantedTo: "0000-01-01T00:00:00.000000Z" }],
+      // 0000 is a leap year (1 BC in the proleptic Gregorian calendar).
+      ["?granted_to=0000-02-29T12:00:00.5Z", { grantedTo: "0000-02-29T12:00:00.500000Z" }],
+      [
+        "?granted_from=0000-12-31T23:59:59.9999999Z",
+        { grantedFrom: "0001-01-01T00:00:00.000000Z" },
+      ],
+      ["?granted_to=0000-12-31T23:59:59.9999999Z", { grantedTo: "0000-12-31T23:59:59.999999Z" }],
+      [
+        "?granted_from=9999-12-31T23:59:59.9999999Z",
+        { grantedFrom: "10000-01-01T00:00:00.000000Z" },
+      ],
+      [
+        "?granted_from=9999-12-31T23:59:59.9999991Z",
+        { grantedFrom: "10000-01-01T00:00:00.000000Z" },
+      ],
       ["?granted_to=9999-12-31T23:59:59.9999999Z", { grantedTo: "9999-12-31T23:59:59.999999Z" }],
       ["?granted_to=9999-12-31T23:59:59.999999Z", { grantedTo: "9999-12-31T23:59:59.999999Z" }],
       ["?granted_from=9999-12-31T23:59:59.999999Z", { grantedFrom: "9999-12-31T23:59:59.999999Z" }],
@@ -335,8 +338,17 @@ describe("TC-API-ADM-ROL-001-001 success: the SPEC-110 §48 page of Role Assignm
       ["?granted_from=0001-01-01T00:00:00Z", { grantedFrom: "0001-01-01T00:00:00.000000Z" }],
       ["?granted_to=0001-01-01T00:00:00Z", { grantedTo: "0001-01-01T00:00:00.000000Z" }],
       [
-        "?granted_from=0001-01-01T00:00:00Z&granted_to=9999-12-31T23:59:59.999999Z",
-        { grantedFrom: "0001-01-01T00:00:00.000000Z", grantedTo: "9999-12-31T23:59:59.999999Z" },
+        "?granted_from=0000-01-01T00:00:00Z&granted_to=9999-12-31T23:59:59.9999999Z",
+        { grantedFrom: "0000-01-01T00:00:00.000000Z", grantedTo: "9999-12-31T23:59:59.999999Z" },
+      ],
+      // Reversed: an empty page, not a 400.
+      [
+        "?granted_from=0001-01-01T00:00:00Z&granted_to=0000-01-01T00:00:00Z",
+        { grantedFrom: "0001-01-01T00:00:00.000000Z", grantedTo: "0000-01-01T00:00:00.000000Z" },
+      ],
+      [
+        "?granted_from=9999-12-31T23:59:59.9999999Z&granted_to=9999-12-31T23:59:59.999999Z",
+        { grantedFrom: "10000-01-01T00:00:00.000000Z", grantedTo: "9999-12-31T23:59:59.999999Z" },
       ],
     ];
     for (const [query, filter] of accepted) {
@@ -345,6 +357,18 @@ describe("TC-API-ADM-ROL-001-001 success: the SPEC-110 §48 page of Role Assignm
       expect(r.roles.listCalls, query).toHaveLength(1);
       expect(r.roles.listCalls[0]?.filter, query).toEqual(filter);
     }
+    // A year-0000 bound is bound to its cursor like any other: the cursor is good for every spelling of the same canonical
+    // instant and 400 for another (Acceptance 48).
+    const r = rigWithRows(threeAssignments());
+    const first = await r.listRoles("?limit=1&granted_from=0000-01-01T00:00:00Z");
+    const token = (await first.json()).data.page.next_cursor as string;
+    expect(token).toEqual(expect.any(String));
+    expect(
+      (await r.listRoles(`?limit=1&granted_from=0000-01-01T00:00:00.0Z&cursor=${token}`)).status,
+    ).toBe(200);
+    await badRequest(
+      await r.listRoles(`?limit=1&granted_from=0001-01-01T00:00:00Z&cursor=${token}`),
+    );
   });
 
   it("TC-API-ADM-ROL-001-001 (e') a range whose granted_from is after its granted_to is not a 400: the store is asked and the answer is an empty page (no refusal is specified, plan G-8)", async () => {
