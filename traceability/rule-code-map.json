@@ -9717,9 +9717,11 @@
         "TC-OBS-PAY-010-003",
         "TC-OBS-PAY-010-004",
         "TC-OBS-PAY-010-301",
-        "TC-OBS-PAY-010-201"
+        "TC-OBS-PAY-010-201",
+        "TC-OBS-PAY-010-202",
+        "TC-OBS-PAY-010-203"
       ],
-      "notes": "implementation mapping only: SPEC-160 v2.10.0 (UCR-160-004) PR-C: Stripe Checkout Session / Refund lookups emit payment.checkout.provider_call / refund.provider_call once per call with the caller's correlation; no security.fail_closed.triggered; synthetic evidence only"
+      "notes": "implementation mapping only: SPEC-160 v2.10.0 (UCR-160-004) PR-C: Stripe Checkout Session / Refund lookups emit payment.checkout.provider_call / refund.provider_call once per call with the caller's correlation; no security.fail_closed.triggered; synthetic evidence only. PR-L1-2e-4: a lookup whose body is a JSON scalar settles as TEMPORARY_FAILURE STRIPE_INVALID_RESPONSE without reaching the SDK (no unhandled rejection)"
     },
     {
       "rule_id": "OBS-WHK-001",
