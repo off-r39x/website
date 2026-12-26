@@ -403,8 +403,19 @@ describe("TC-SEC-AZ-009-001 the guard of the public content administration refus
       const res = await r.send();
       expect(res.status, kind).toBe(403);
       expect((r.thrown[0] as AuthFailure).kind, kind).toBe("denied");
-      expect(r.denials.calls, kind).toHaveLength(1);
-      expect(r.denials.calls[0]?.targetRef, kind).toBeNull();
+      expect(r.thrown, kind).toHaveLength(1);
+      expect(r.denials.calls, kind).toEqual([
+        {
+          operationId: "API-ADM-CNT-007",
+          capability: "public_content.manage",
+          requestId: res.headers.get("X-Request-Id"),
+          operationExecutionId: EXECUTION_ID,
+          actorType: kind === "staff_only" ? "STAFF" : "AUTHENTICATED_USER",
+          actorProfileRef: PROFILE_REF,
+          targetType: "PUBLIC_CONTENT",
+          targetRef: null,
+        },
+      ]);
       expect(writeFailures(r.records), kind).toHaveLength(0);
       expect(r.order, kind).not.toContain("handler");
     }

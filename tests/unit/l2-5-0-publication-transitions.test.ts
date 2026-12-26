@@ -61,7 +61,7 @@ describe("TC-SPEC-030-8-2-001 the Publication State transitions are exactly the 
       expect(isAllowedPublicationTransition(state, state), state).toBe(false);
   });
 
-  it("TC-SPEC-030-8-2-001 (d) publicationSourcesOf gives the states a target is reached from: PUBLISHED from DRAFT only, DRAFT from PUBLISHED and ARCHIVED, ARCHIVED from DRAFT and PUBLISHED (frozen arrays)", () => {
+  it("TC-SPEC-030-8-2-001 (d) publicationSourcesOf gives the states a target is reached from, in the order of the table: PUBLISHED from [DRAFT], DRAFT from [PUBLISHED, ARCHIVED], ARCHIVED from [PUBLISHED, DRAFT] (frozen arrays)", () => {
     const sources = (to: PublicationState) => [...publicationSourcesOf(to)].sort();
     expect(sources("PUBLISHED")).toEqual(["DRAFT"]);
     expect(sources("DRAFT")).toEqual(["ARCHIVED", "PUBLISHED"]);

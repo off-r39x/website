@@ -1400,15 +1400,23 @@ describe("TC-DEV-API-002-002 route table and public surface of app.ts (DEV-API-0
     expect(routesOf(fullRig())).toEqual([...SELF_AND_BEFORE, ...authRoutes, ...HEALTH]);
   });
 
-  it("every app mounts the three admin Role Assignment routes, GET and POST on /api/v1/admin/role-assignments and POST on its deactivate path (3, 4 and 4 entries), right after the self routes and before the auth proxy, and no other path under /api/v1/admin/role-assignments: the app without its Role Assignment store answers 503, so they are not conditional (PR-L2-4a, PR-L2-4b)", () => {
+  it("every app mounts the three admin Role Assignment routes, GET and POST on /api/v1/admin/role-assignments and POST on its deactivate path (3, 4 and 4 entries) as one contiguous block after the last self route and before the auth proxy (admin routes of other resources may sit in between), and no other path under /api/v1/admin/role-assignments: the app without its Role Assignment store answers 503, so they are not conditional (PR-L2-4a, PR-L2-4b)", () => {
     for (const r of [minimalRig(), fullRig()]) {
-      const all = allRoutesOf(r);
+      // Admin routes of other resources (PR-L2-5a to PR-L2-5d) may be mounted between the self routes and the auth proxy;
+      // they are left out so the position is read relative to the self routes and the auth proxy, not as an absolute index.
+      const all = allRoutesOf(r).filter(([, path]) => !isAdminPath(path) || isRolPath(path));
       const onRoleAssignments = all.filter(([, path]) => isRolPath(path));
       expect(onRoleAssignments).toEqual(ROL_ENTRIES);
-      const start = MIDDLEWARE_AND_RPC.length - ROL_ENTRIES.length;
+      // The twelve entries are contiguous.
+      const start = all.findIndex(([, path]) => isRolPath(path));
       expect(all.slice(start, start + ROL_ENTRIES.length)).toEqual(ROL_ENTRIES);
       // Directly before them is the last self route (the order list); directly after, the auth proxy or the health routes.
       expect(all[start - 1]).toEqual(["GET", "/api/v1/self/orders"]);
+      expect(
+        all
+          .slice(start + ROL_ENTRIES.length)
+          .some(([, path]) => (path ?? "").startsWith("/api/v1/self")),
+      ).toBe(false);
     }
   });
 
