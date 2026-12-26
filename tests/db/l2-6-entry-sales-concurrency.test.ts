@@ -66,6 +66,8 @@ beforeEach(async () => {
 });
 
 const lockOffering = "SELECT id FROM app.entry_ticket_offerings WHERE id = $1::bigint FOR UPDATE";
+const lockOfferings =
+  "SELECT id FROM app.entry_ticket_offerings WHERE id = ANY($1::bigint[]) ORDER BY id FOR UPDATE";
 const audits = () => salesAuditRows(admin, [OPERATION_ID]);
 
 /** A warmed pool for `requests` concurrent calls, with the retry events of the database layer recorded. */
@@ -91,7 +93,11 @@ const appOf = (pool: Pool, actor: SeededProfile) =>
     ).createEntryOfferingAdminRepository(pool),
     actor,
   });
-type Body = { data?: Record<string, unknown>; error?: { code: string } };
+type Body = {
+  data?: Record<string, unknown>;
+  meta?: { request_id?: string };
+  error?: { code: string };
+};
 const respond = async (call: Promise<Response>) => {
   const res = await call;
   return { status: res.status, body: (await res.json()) as Body };
@@ -204,7 +210,7 @@ describe("TC-BR-SAL-008-002 purchases and a capacity lowered at the same moment 
     try {
       const purchases = dbPackage.createEntryPurchaseRepository(pool);
       await holder.query("BEGIN");
-      await holder.query(lockOffering, [a.id]);
+      await holder.query(lockOfferings, [[a.id, b.id]]);
       const cart = buyers.map((buyer, index) =>
         settle(
           purchases.acquireEntryAllocationAndCreateOrder(
@@ -220,9 +226,8 @@ describe("TC-BR-SAL-008-002 purchases and a capacity lowered at the same moment 
       const patchA = respond(appOf(pool, actor).update(a.ref, { sales_capacity: 3 }));
       const patchB = respond(appOf(pool, actor).update(b.ref, { sales_capacity: 3 }, OTHER_KEY));
       calls = [...cart, patchA, patchB];
-      // The holder keeps only A (the first Offering in id order): the four purchases and the PATCH of A wait on it. The PATCH of B
-      // takes only B, which nobody holds, so it is not blocked: the barrier is five backends, not six.
-      await untilBlocked(admin, 5);
+      // The holder keeps both A and B (locked in id order): the four purchases and the two PATCHes all wait on it, six backends.
+      await untilBlocked(admin, 6);
       await holder.query("COMMIT");
       const outcomes = await Promise.all(cart);
       const [ra, rb] = await Promise.all([patchA, patchB]);
@@ -334,12 +339,17 @@ describe("TC-API-ADM-ENT-SALES-003-018 two administrators changing one Offering 
       expect(results.map((result) => result.status)).toEqual([200, 200]);
       const rows = await audits();
       expect(rows.map((entry) => entry.audit_result)).toEqual(["COMMITTED", "COMMITTED"]);
-      const last = rows[rows.length - 1];
       const row = await storedOffering(admin, offering.id);
-      // The later Audit Event is the later transaction: its request wrote the final name.
-      const lastResult = results.find((result) => result.body.data?.name === row.name);
-      expect(lastResult).toBeDefined();
-      expect(last?.request_id).toBeDefined();
+      // DB-TIM-004 makes the two updated_at values strictly increasing, so the larger one is the later transaction: its name is the
+      // final row's, and the later COMMITTED Audit Event is the one that carries its request_id.
+      const [early, late] = [...results].sort((x, y) =>
+        String(x.body.data?.updated_at) < String(y.body.data?.updated_at) ? -1 : 1,
+      ) as [(typeof results)[number], (typeof results)[number]];
+      expect(String(late.body.data?.updated_at) > String(early.body.data?.updated_at)).toBe(true);
+      expect(late.body.data?.name).toBe(row.name);
+      expect(early.body.data?.name).not.toBe(row.name);
+      expect(rows[rows.length - 1]?.request_id).toBe(late.body.meta?.request_id);
+      expect(rows[0]?.request_id).toBe(early.body.meta?.request_id);
       expect(await salesRecords(admin, OPERATION_ID)).toHaveLength(2);
       expect(row.updatedAtMicro > "2026-12-05T01:02:03.456789Z").toBe(true);
     } finally {

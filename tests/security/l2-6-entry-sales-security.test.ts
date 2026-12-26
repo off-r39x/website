@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { capabilityAuthorities } from "../../packages/auth/src/index.ts";
 import {
   auditWriteFailures,
@@ -21,6 +21,24 @@ import {
 // 002 (GET .../{offering_ref}) and 003 (PATCH) on createApp with a recording Offering store (no database). Every refusal asserts that
 // no store function that reads or writes an Offering was called (TST-GEN-002) and that Stage 3 was not consumed. Written before the
 // routes exist: the paths are 404 until PR-L2-6 C4. Synthetic data only.
+
+// The Capability judgement stand-in (TC-AR-ROLE-017-001 / 018-001): while `only` is set, hasCapability answers true for exactly those
+// Capabilities, whatever the Principal's Roles are. The Capability table gives every administrative Capability to ADMINISTRATOR, so a
+// Principal holding tickets.manage.read or recovery.exception.execute but not entry_sales.manage cannot be built from Roles alone.
+const heldCapabilities = vi.hoisted(() => ({ only: null as readonly string[] | null }));
+vi.mock("../../packages/auth/src/index.ts", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../packages/auth/src/index.ts")>();
+  return {
+    ...actual,
+    hasCapability: (principal: Parameters<typeof actual.hasCapability>[0], capability: string) =>
+      heldCapabilities.only === null
+        ? actual.hasCapability(principal, capability as Parameters<typeof actual.hasCapability>[1])
+        : heldCapabilities.only.includes(capability),
+  };
+});
+afterEach(() => {
+  heldCapabilities.only = null;
+});
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const rigFor = (kind: RolePrincipalKind, options: EntrySalesRigOptions = {}) =>
@@ -182,6 +200,39 @@ describe("TC-AR-ROLE-017-001 / TC-AR-ROLE-018-001 no other Capability is an auth
     const source = route();
     expect(source).toContain("entry_sales.manage");
     expect(source).not.toContain("recovery.exception.execute");
+  });
+});
+
+describe("TC-AR-ROLE-017-001 / TC-AR-ROLE-018-001 a Principal that holds another Capability but not entry_sales.manage is refused (SPEC-060 AR-ROLE-017 / 018, SPEC-140 SEC-API-013, SPEC-110 §48.1)", () => {
+  for (const [id, capability] of [
+    ["TC-AR-ROLE-017-001", "tickets.manage.read"],
+    ["TC-AR-ROLE-018-001", "recovery.exception.execute"],
+  ] as const)
+    for (const { operationId, send } of OPERATIONS)
+      it(`${id} (dynamic) ${operationId}: a Principal whose only Capability is ${capability} (the Administrator Role does not matter) is 403 AUTHORIZATION_DENIED; no store function that reads or writes is called, no Stage 3 counter is written and one CAPABILITY_DENIED event is logged`, async () => {
+        heldCapabilities.only = [capability];
+        const r = rigFor("admin");
+        const res = await send(r);
+        expect(res.status).toBe(403);
+        expect((await errorBody(res)).error).toMatchObject({
+          code: "AUTHORIZATION_DENIED",
+          details: null,
+          retryable: false,
+        });
+        storeUntouched(r);
+        expect(r.stage3Keys()).toEqual([]);
+        expect(capabilityDenials(r.records)).toHaveLength(1);
+      });
+
+  it("TC-AR-ROLE-017-001 control: the same Principal with entry_sales.manage as its only Capability is allowed on all three Operations, so the refusals above come from the missing Capability", async () => {
+    for (const { operationId, send } of OPERATIONS) {
+      heldCapabilities.only = ["entry_sales.manage"];
+      const r = rigFor("admin");
+      const res = await send(r);
+      expect(res.status, operationId).toBeLessThan(300);
+      expect(capabilityDenials(r.records), operationId).toEqual([]);
+      expect(r.sales.sequence.length, operationId).toBeGreaterThan(0);
+    }
   });
 });
 

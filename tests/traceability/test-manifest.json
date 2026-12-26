@@ -49894,7 +49894,8 @@
       "expected_domain_postconditions": [
         "TC-BR-SAL-010-101 the name of API-ADM-ENT-SALES-003 is trimmed and then judged by BR-SAL-010 (SPEC-030 BR-SAL-010, UCR-030-005, SPEC-100 DB-SAL-003)",
         "TC-BR-SAL-010-101 the parsed name is the trimmed value, for each of the 25 trimmed code points on both sides; 200 code points (with a surrogate pair) pass",
-        "TC-BR-SAL-010-101 an empty or white-space-only name, null, 201 code points, a Cc inside (U+0000, U+0085, a tab), a lone surrogate and a non-string are refused, never repaired"
+        "TC-BR-SAL-010-101 an empty or white-space-only name, null, 201 code points, a Cc inside (U+0000, U+0085, a tab), a lone surrogate and a non-string are refused, never repaired",
+        "TC-BR-SAL-010-101 the request schema and the domain normalizeSaleName agree on every value of this set (api-contract keeps its own copy of the rule and does not import the domain, so a divergence must fail here): the same accept / refuse and, when accepted, the same trimmed name"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -50028,8 +50029,8 @@
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
-      "fault_points": [],
-      "expected_http": null,
+      "fault_points": ["FP.DB.INSIDE_STATEMENT", "SALES.STORE_THROWS"],
+      "expected_http": [200, 400, 500, 503],
       "expected_domain_postconditions": [
         "TC-API-ADM-ENT-SALES-001-001 the list: shape, filter, signed cursor, fail closed (SPEC-110 §48.1, §48.3.11, §12 API-QRY-004 / 005, REL-DB-009)",
         "TC-API-ADM-ENT-SALES-001-001 (a) the list is 200 with ten-key items, newest first, the counters included and no Internal ID; an empty store is a 200 with an empty list",
@@ -50056,8 +50057,8 @@
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
-      "fault_points": [],
-      "expected_http": null,
+      "fault_points": ["FP.DB.INSIDE_STATEMENT", "SALES.STORE_THROWS"],
+      "expected_http": [200, 400, 404, 500, 503],
       "expected_domain_postconditions": [
         "TC-API-ADM-ENT-SALES-002-001 the detail: path, 404, 503, no query (SPEC-110 §48.1)",
         "TC-API-ADM-ENT-SALES-002-001 a stored Offering is 200 with the fourteen-key detail; the reference is lower-cased for the store; the query is not read",
@@ -50082,7 +50083,7 @@
       "clock_instant": null,
       "concurrency_seed": null,
       "fault_points": [],
-      "expected_http": null,
+      "expected_http": [200, 400, 401, 403, 415, 503],
       "expected_domain_postconditions": [
         "TC-API-ADM-ENT-SALES-003-004 the order of the checks of PATCH: caller, body, path, Stage 3, Idempotency-Key, store (SPEC-110 §24, §24.1, API-IDM-011, plan D-4)",
         "TC-API-ADM-ENT-SALES-003-004 (a) no token is 401, an unverified Email is 403 EMAIL_VERIFICATION_REQUIRED and a Principal with no Business Profile is 403: the store is not reached and no Stage 3 counter is written",
@@ -50111,8 +50112,13 @@
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
-      "fault_points": [],
-      "expected_http": null,
+      "fault_points": [
+        "FP.DB.INSIDE_STATEMENT",
+        "SALES.STORE_THROWS",
+        "SALES.STATEMENT_TIMEOUT",
+        "SALES.CHECK_VIOLATION"
+      ],
+      "expected_http": [200, 404, 409, 422, 500, 503],
       "expected_domain_postconditions": [
         "TC-API-ADM-ENT-SALES-003-005 PATCH answers what the store reports (SPEC-110 §21, §48.1, §50, §51, API-IDM-006, REL-DB-002, UCR-110-028)",
         "TC-API-ADM-ENT-SALES-003-005 (a) updated, noop and replay are 200 with the fourteen-key detail of the row the store returns and Cache-Control no-store",
@@ -50140,7 +50146,7 @@
       "clock_instant": null,
       "concurrency_seed": null,
       "fault_points": [],
-      "expected_http": null,
+      "expected_http": [200, 500],
       "expected_domain_postconditions": [
         "TC-API-ADM-ENT-SALES-003-006 the 200 body is the detail schema and nothing else (SPEC-110 §48.1, DEV-API-003)",
         "TC-API-ADM-ENT-SALES-003-006 the 200 carries exactly the fourteen keys, no Internal ID, no event_id, no created_at; unit_price is { amount, currency } with a decimal-text amount; the instants are milliseconds",
@@ -50166,7 +50172,7 @@
       "clock_instant": null,
       "concurrency_seed": null,
       "fault_points": [],
-      "expected_http": null,
+      "expected_http": [200],
       "expected_domain_postconditions": [
         "TC-API-ADM-ENT-SALES-003-007 the request digest is of the validated request, so that the same meaning is the same request (API-IDM-005, API-IDM-006)",
         "TC-API-ADM-ENT-SALES-003-007 a different key order, spaces around the name and an upper-case path give the same digest; another value, another field, another Offering and expected_updated_at present or not give another one"
@@ -50190,7 +50196,7 @@
       "clock_instant": null,
       "concurrency_seed": null,
       "fault_points": [],
-      "expected_http": null,
+      "expected_http": [200, 400, 403, 404, 429],
       "expected_domain_postconditions": [
         "TC-RLM-004-299 Stage 3 of the real routes: the admin_mutation.resource counter is consumed after the authorization check, by the Offering of the path (SPEC-110 §24.1, §56.1, API-RLC-005, API-RLC-007, SEC-ABU-013, SEC-ABU-029, TST-RLM-004)",
         "TC-RLM-004-299 (a) a caller who may not manage Entry sales (Staff only, no Role) and a request with a bad body or path consume no counter: afterwards the Administrator still has the whole allowance",
@@ -50215,8 +50221,8 @@
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
-      "fault_points": [],
-      "expected_http": null,
+      "fault_points": ["SALES.STORE_THROWS"],
+      "expected_http": [400, 409, 422, 500],
       "expected_domain_postconditions": [
         "TC-OBS-AUD-012-003 the refusals of PATCH that are audited are exactly the 409 STATE_CONFLICT and the 422 DOMAIN_RULE_VIOLATION after the guard (SPEC-160 §37 UCR-160-008, OBS-AUD-012, §34, §36.3)",
         "TC-OBS-AUD-012-003 (a) a stale expected_updated_at writes one denial: reason STATE_CONFLICT, the Offering as the target, the Administrator as actor and effective role, no summary",
@@ -50241,14 +50247,14 @@
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
-      "fault_points": [],
-      "expected_http": null,
+      "fault_points": ["SALES.DENIAL_UNAVAILABLE", "SALES.DENIAL_THROWS", "FAILED_UNEXPECTED"],
+      "expected_http": [409, 422],
       "expected_domain_postconditions": [
         "TC-OBS-AUD-012-004 a denial audit that cannot be written does not change the answer of PATCH (SPEC-160 §36.3, TST-OBS-005)"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
-      "expected_observability": [],
+      "expected_observability": ["observability.audit.write_failed"],
       "sensitivity_class": "synthetic",
       "critical": true
     },
@@ -50269,7 +50275,7 @@
       "clock_instant": null,
       "concurrency_seed": null,
       "fault_points": [],
-      "expected_http": null,
+      "expected_http": [200, 401, 403],
       "expected_domain_postconditions": [
         "TC-AR-ROLE-016-001 only an active Administrator with entry_sales.manage reaches API-ADM-ENT-SALES-001 / 002 / 003; every other signed-in caller is 403 AUTHORIZATION_DENIED before any Offering is read or written (AR-ROLE-005, AR-ROLE-016, SEC-AZ-009, TST-AUTH-002)",
         "TC-AR-ROLE-016-001 (d) what the request says does not decide who the Actor is: a header, a body field or a query naming a Role, a Capability or another Profile does not turn a Staff-only Principal into an Administrator (DEV-API-005, AR-ROLE-004, TST-API-002)",
@@ -50277,7 +50283,7 @@
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
-      "expected_observability": [],
+      "expected_observability": ["authorization.decision.completed"],
       "sensitivity_class": "synthetic",
       "critical": true
     },
@@ -50298,14 +50304,16 @@
       "clock_instant": null,
       "concurrency_seed": null,
       "fault_points": [],
-      "expected_http": null,
+      "expected_http": [200, 403],
       "expected_domain_postconditions": [
         "TC-AR-ROLE-017-001 / TC-AR-ROLE-018-001 no other Capability is an authority for Entry sales (SPEC-060 AR-ROLE-017 / 018, SPEC-110 §48.1)",
-        "TC-AR-ROLE-017-001 the Capability table keeps entry_sales.manage as its own Capability of ADMINISTRATOR, different from tickets.manage.read and karaoke_sales.manage, and the route module names entry_sales.manage and no tickets.manage.read"
+        "TC-AR-ROLE-017-001 the Capability table keeps entry_sales.manage as its own Capability of ADMINISTRATOR, different from tickets.manage.read and karaoke_sales.manage, and the route module names entry_sales.manage and no tickets.manage.read",
+        "TC-AR-ROLE-017-001 (dynamic) API-ADM-ENT-SALES-001 / 002 / 003: a Principal whose only Capability is tickets.manage.read (the Administrator Role does not matter) is 403 AUTHORIZATION_DENIED; no store function that reads or writes is called, no Stage 3 counter is written and one CAPABILITY_DENIED event is logged",
+        "TC-AR-ROLE-017-001 control: the same Principal with entry_sales.manage as its only Capability is allowed on all three Operations, so the refusals above come from the missing Capability"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
-      "expected_observability": [],
+      "expected_observability": ["authorization.decision.completed"],
       "sensitivity_class": "synthetic",
       "critical": true
     },
@@ -50326,13 +50334,14 @@
       "clock_instant": null,
       "concurrency_seed": null,
       "fault_points": [],
-      "expected_http": null,
+      "expected_http": [403],
       "expected_domain_postconditions": [
-        "TC-AR-ROLE-018-001 the route module names no recovery Capability: recovery.exception.execute is not an authority for the Operations, and it is not read from the request"
+        "TC-AR-ROLE-018-001 the route module names no recovery Capability: recovery.exception.execute is not an authority for the Operations, and it is not read from the request",
+        "TC-AR-ROLE-018-001 (dynamic) API-ADM-ENT-SALES-001 / 002 / 003: a Principal whose only Capability is recovery.exception.execute (the Administrator Role does not matter) is 403 AUTHORIZATION_DENIED; no store function that reads or writes is called, no Stage 3 counter is written and one CAPABILITY_DENIED event is logged"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
-      "expected_observability": [],
+      "expected_observability": ["authorization.decision.completed"],
       "sensitivity_class": "synthetic",
       "critical": true
     },
@@ -50348,14 +50357,14 @@
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
-      "fault_points": [],
-      "expected_http": null,
+      "fault_points": ["SALES.DENIAL_UNAVAILABLE", "SALES.DENIAL_THROWS", "FAILED_UNEXPECTED"],
+      "expected_http": [403],
       "expected_domain_postconditions": [
         "TC-OBS-AUD-012-001 the Capability denial of a signed-in Actor is written as one denial audit, and a denial that cannot be written does not change the 403 (SPEC-160 §34 / §36.3 / §37 UCR-160-008, OBS-AUD-012, TST-OBS-005)"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
-      "expected_observability": [],
+      "expected_observability": ["observability.audit.write_failed"],
       "sensitivity_class": "synthetic",
       "critical": true
     },
@@ -50372,7 +50381,7 @@
       "clock_instant": null,
       "concurrency_seed": null,
       "fault_points": [],
-      "expected_http": null,
+      "expected_http": [200, 400],
       "expected_domain_postconditions": [
         "TC-API-ADM-ENT-SALES-003-008 mass assignment: the Client's counters, identifiers and prices are not an authority (SEC-API-012, SEC-API-013, BR-SAL-008, SPEC-110 §48.1 Zod, §53)",
         "TC-API-ADM-ENT-SALES-003-008 a body with held_quantity, committed_quantity, event_id, an Internal ID, the reference or a unit_price object is 400 VALIDATION_FAILED (details null, no data, the value is not echoed) and the store is not called, with or without a valid field; the Stage 3 counter is not consumed",
@@ -50388,16 +50397,16 @@
       "test_case_id": "TC-API-ADM-ENT-SALES-003-012",
       "level": "DB",
       "suite": "db",
-      "upstream_rule_ids": ["API-ADM-ENT-SALES-003", "TST-DB-007"],
+      "upstream_rule_ids": ["API-ADM-ENT-SALES-003", "TST-DB-007", "REL-DB-002"],
       "system_invariant_ids": [],
       "api_operation_ids": ["API-ADM-ENT-SALES-003"],
-      "db_constraint_names": [],
+      "db_constraint_names": ["ck_entry_ticket_offerings_capacity"],
       "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); the Offering repository and routes as app_api_runtime over verified TLS (tests/harness/api/entry-sales-rig.ts salesDbApp, tests/harness/db/entry-sales-fixtures.ts); synthetic rows (reserved example.test addresses) written by the administrator connection; every result is read back on the administrator connection; written before the implementation (PR-L2-6 C1)",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
-      "fault_points": [],
-      "expected_http": null,
+      "fault_points": ["entry_sales.counter_corruption_trigger"],
+      "expected_http": [200, 500],
       "expected_domain_postconditions": [
         "TC-API-ADM-ENT-SALES-003-012 a CHECK violation after the lock and the re-evaluation is a defect: the repository throws 23514, the API answers 500, nothing is written (SPEC-110 §50, REL-DB-002, TST-DB-005, G-2)",
         "TC-API-ADM-ENT-SALES-003-012 (a) the repository's update rejects with SQLSTATE 23514 naming ck_entry_ticket_offerings_capacity (it is neither a result nor a 422): the Offering, the replay record and the Audit Events are as they were; the fault fired",
@@ -50425,8 +50434,8 @@
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
-      "fault_points": [],
-      "expected_http": null,
+      "fault_points": ["FP.AUDIT.INSERT_FAILURE"],
+      "expected_http": [200, 500],
       "expected_domain_postconditions": [
         "TC-DB-008-003 an Audit Event that cannot be written fails the whole Offering transaction (SPEC-170 TST-DB-008, TST-OBS-003, FP.AUDIT.INSERT_FAILURE, OBS-AUD-007, SPEC-160 §36.1)",
         "TC-DB-008-003 (a) the repository's update rejects with SQLSTATE 42501: the Offering is not changed (counters, capacity, updated_at) and no replay record is left; once the privilege is back the same request with the same key succeeds",
@@ -50454,7 +50463,7 @@
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
-      "fault_points": [],
+      "fault_points": ["FP.AUDIT.INSERT_FAILURE", "FP.DB.AFTER_COMMIT_SENT_BEFORE_ACK"],
       "expected_http": null,
       "expected_domain_postconditions": [
         "TC-OBS-AUD-012-002 the denial audit of PATCH is its own short transaction and never throws (SPEC-160 §36.3, §37 UCR-160-008, OBS-AUD-012, TST-OBS-005)",
@@ -50477,7 +50486,7 @@
       "test_case_id": "TC-API-ADM-ENT-SALES-003-016",
       "level": "DB",
       "suite": "db",
-      "upstream_rule_ids": ["API-ADM-ENT-SALES-003", "DB-IDM-002", "DB-TIM-003"],
+      "upstream_rule_ids": ["API-ADM-ENT-SALES-003", "DB-IDM-002", "DB-TIM-003", "SEC-API-013"],
       "system_invariant_ids": [],
       "api_operation_ids": ["API-ADM-ENT-SALES-003"],
       "db_constraint_names": [],
@@ -50486,7 +50495,7 @@
       "clock_instant": null,
       "concurrency_seed": null,
       "fault_points": [],
-      "expected_http": null,
+      "expected_http": [200, 409],
       "expected_domain_postconditions": [
         "TC-API-ADM-ENT-SALES-003-016 the statements of the transaction come in the order DB-IDM-002 and SPEC-100 §47 give, lock one row, read the others without a lock and write a column allowlist (DB-IDM-002, SPEC-100 §47, SEC-API-013, REL-DB-001)",
         "TC-API-ADM-ENT-SALES-003-016 (a) a change with a currency sends: SAVEPOINT, the replay record, the Offering FOR UPDATE, the read of the other sales settings, the UPDATE, the Audit Event, the record's result; the read of the others has neither FOR UPDATE nor FOR SHARE",
@@ -50519,7 +50528,7 @@
       "clock_instant": null,
       "concurrency_seed": null,
       "fault_points": [],
-      "expected_http": null,
+      "expected_http": [200],
       "expected_domain_postconditions": [
         "TC-API-ADM-ENT-SALES-003-017 the runtime role can read and update an Offering and nothing else: no INSERT, no DELETE, and the repository sends neither (SEC-DB-001, SEC-DB-003, TST-DB-006)",
         "TC-API-ADM-ENT-SALES-003-017 app_api_runtime has SELECT and UPDATE and no INSERT, DELETE or TRUNCATE on app.entry_ticket_offerings; it has no UPDATE on goods or karaoke_sales_configurations; no statement of a successful update inserts into or deletes from an Offering"
@@ -50546,7 +50555,7 @@
       "clock_instant": null,
       "concurrency_seed": null,
       "fault_points": [],
-      "expected_http": null,
+      "expected_http": [200, 400],
       "expected_domain_postconditions": [
         "TC-API-ADM-ENT-SALES-001-002 the list is sorted created_at DESC, public_ref DESC, filtered and paged without a gap or a repeat, and shows the counters (SPEC-110 §48.1, §48.3.11, API-QRY-002 / 005)",
         "TC-API-ADM-ENT-SALES-001-002 (a) walking the pages with limit 3 gives every Offering of the database once in the order the database defines, including rows with the same created_at; each item is the ten-key item of its row",
@@ -50575,7 +50584,7 @@
       "clock_instant": null,
       "concurrency_seed": null,
       "fault_points": [],
-      "expected_http": null,
+      "expected_http": [200, 404],
       "expected_domain_postconditions": [
         "TC-API-ADM-ENT-SALES-002-002 the detail is the row, in the wire formats (SPEC-110 §48.1, §10, §11)",
         "TC-API-ADM-ENT-SALES-002-002 the detail equals what the database holds: unit_price.amount is a decimal text, the instants are milliseconds (updated_at truncated, not rounded), description and check-in are nullable, and the counters are the row's; an unknown reference is 404 RESOURCE_NOT_FOUND"
@@ -50607,7 +50616,7 @@
       "clock_instant": null,
       "concurrency_seed": null,
       "fault_points": [],
-      "expected_http": null,
+      "expected_http": [200],
       "expected_domain_postconditions": [
         "TC-API-ADM-ENT-SALES-003-009 a change updates the row, writes one COMMITTED Audit Event and one replay record in one transaction (SPEC-110 §48.1, SPEC-160 §35 / §37 UCR-160-008, OBS-AUD-005 / 006 / 007, TST-DB-007)",
         "TC-API-ADM-ENT-SALES-003-009 (a) a change of the name and the capacity is 200 with the detail of the new row; the row, the Audit Event and the record agree: changed field names without values, sale_control_state before and after, the four counters, the Offering as target, the record naming it",
@@ -50638,7 +50647,7 @@
       "clock_instant": null,
       "concurrency_seed": null,
       "fault_points": [],
-      "expected_http": null,
+      "expected_http": [200, 422],
       "expected_domain_postconditions": [
         "TC-API-ADM-ENT-SALES-003-010 the period is judged on the locked row merged with the body (SPEC-110 §48.1, UCR-110-028, SPEC-030 BR-SAL-003, SPEC-100 §15.1 CHECK)",
         "TC-API-ADM-ENT-SALES-003-010 (a) sales_starts_at alone at or after the current end, and sales_ends_at alone at or before the current start, are 422 and change nothing",
@@ -50671,7 +50680,7 @@
       "clock_instant": null,
       "concurrency_seed": null,
       "fault_points": [],
-      "expected_http": null,
+      "expected_http": [200, 404, 409],
       "expected_domain_postconditions": [
         "TC-API-ADM-ENT-SALES-003-011 expected_updated_at is compared with updated_at truncated to milliseconds, and an update always moves updated_at forward by at least a millisecond (SPEC-110 §48.1, UCR-110-028, DB-TIM-004)",
         "TC-API-ADM-ENT-SALES-003-011 (a) the value of the detail is accepted (200) and the old value is then 409 STATE_CONFLICT: the row is unchanged by the 409, only the first record is left and a REJECTED Audit Event with reason STATE_CONFLICT is written",
@@ -50706,7 +50715,7 @@
       "clock_instant": null,
       "concurrency_seed": null,
       "fault_points": [],
-      "expected_http": null,
+      "expected_http": [200],
       "expected_domain_postconditions": [
         "TC-API-ADM-ENT-SALES-003-013 a request that changes nothing is 200, updates nothing and is recorded as NOOP (SPEC-110 §48.1, UCR-110-028, SPEC-160 UCR-160-008 (2))",
         "TC-API-ADM-ENT-SALES-003-013 sending the current values (also a name with spaces around the current name, and the current currency) is 200 with the unchanged detail; updated_at and the row do not change; one NOOP Audit Event with no changed field and the unchanged capacity as before and after is written, and the key is recorded"
@@ -50733,7 +50742,7 @@
       "clock_instant": null,
       "concurrency_seed": null,
       "fault_points": [],
-      "expected_http": null,
+      "expected_http": [200, 409],
       "expected_domain_postconditions": [
         "TC-API-ADM-ENT-SALES-003-014 the same key replays the recorded outcome and shows the current Offering; another body under the same key is 409 (API-IDM-004 .. 007, SPEC-110 §18.1, §52, plan D-9)",
         "TC-API-ADM-ENT-SALES-003-014 (a) the same key and body again is 200 with the CURRENT Offering (a name changed meanwhile by another request is shown); no row, no Audit Event and no record is added, and the decision is not made again",
@@ -50769,7 +50778,7 @@
       "clock_instant": null,
       "concurrency_seed": null,
       "fault_points": [],
-      "expected_http": null,
+      "expected_http": [400],
       "expected_domain_postconditions": [
         "TC-API-ADM-ENT-SALES-003-015 a value the API refuses changes nothing, whatever the database would do (SPEC-110 §48.1, BR-SAL-010 / 011, SEC-API-012)",
         "TC-API-ADM-ENT-SALES-003-015 a name that is empty, 201 code points or has a control character, an amount of 100,000,000, a string amount, held_quantity and an empty body are 400 VALIDATION_FAILED: the row, the records and the Audit Events are as they were"
@@ -50822,8 +50831,8 @@
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": "barrier on the Offering row lock held by a setup session; waits are PostgreSQL's own (untilBlocked); no random seed",
-      "fault_points": [],
-      "expected_http": null,
+      "fault_points": ["row_lock_held"],
+      "expected_http": [200, 409],
       "expected_domain_postconditions": [
         "TC-API-ADM-ENT-SALES-003-022 a purchase that waited for the lock cannot take updated_at back to the value an administrator read, so that a stale expected_updated_at is 409 (the lost update, plan v1.3 (b), DB-TIM-004, SPEC-110 §47.1)",
         "TC-API-ADM-ENT-SALES-003-022 the purchase starts and waits for the Offering lock; the holder sets updated_at to the purchase transaction's own millisecond (what the administrator A read) and commits; the purchase then writes: the millisecond notation moves forward, A's PATCH with the value A read is 409 STATE_CONFLICT, and the purchase's counter change is not overwritten by a PATCH that thinks nothing changed"
@@ -50850,7 +50859,7 @@
       "clock_instant": null,
       "concurrency_seed": null,
       "fault_points": [],
-      "expected_http": null,
+      "expected_http": [200],
       "expected_domain_postconditions": [
         "TC-BR-SAL-002-001 an Order Item keeps the name and the price it was made with, whatever the Offering becomes (SPEC-030 BR-SAL-001 / 002, INV-010-09, SPEC-110 §48.1 Effect)",
         "TC-BR-SAL-002-001 after a purchase, changing the name and the unit_amount is 200 and leaves item_name_snapshot, unit_amount, line_total_amount, the Order total and its currency as they were; a purchase after the change uses the new name and price"
@@ -50877,7 +50886,7 @@
       "clock_instant": null,
       "concurrency_seed": null,
       "fault_points": [],
-      "expected_http": null,
+      "expected_http": [200],
       "expected_domain_postconditions": [
         "TC-BR-SAL-004-001 SUSPENDED stops new purchases only: the Orders, the Allocations and the counters are untouched (SPEC-030 BR-SAL-004, INV-010-01)",
         "TC-BR-SAL-004-001 after a purchase, SUSPENDED is 200 and the HELD Allocation, the Order and held_quantity are as they were; a new purchase is rejected and creates nothing; ENABLED again lets a purchase through"
@@ -50904,7 +50913,7 @@
       "clock_instant": null,
       "concurrency_seed": null,
       "fault_points": [],
-      "expected_http": null,
+      "expected_http": [200, 422],
       "expected_domain_postconditions": [
         "TC-BR-SAL-008-003 the capacity is never set below held + committed, judged on the counters read after the lock (SPEC-030 BR-SAL-008, SPEC-110 §48.1, OBS-AUD-012)",
         "TC-BR-SAL-008-003 (a) with held 3 and committed 2 a capacity of 5 is 200 and a capacity of 4 is 422 DOMAIN_RULE_VIOLATION (details null, no data)",
@@ -50935,7 +50944,7 @@
       "clock_instant": null,
       "concurrency_seed": null,
       "fault_points": [],
-      "expected_http": null,
+      "expected_http": [200, 422],
       "expected_domain_postconditions": [
         "TC-BR-SAL-009-002 the currency of a change is compared with the other sales settings of the Event (SPEC-030 BR-SAL-009, UCR-030-002, SPEC-110 §48.1 Currency, Acceptance 55)",
         "TC-BR-SAL-009-002 (a) the others are all JPY (an Offering, a Karaoke Sales Configuration and a Goods): USD is 422 and the row is unchanged with one REJECTED Audit Event, JPY (the same value) is 200",
@@ -50968,7 +50977,7 @@
       "clock_instant": null,
       "concurrency_seed": null,
       "fault_points": [],
-      "expected_http": null,
+      "expected_http": [200],
       "expected_domain_postconditions": [
         "TC-IDM-008-001 a request repeated after its record is gone is not a second business effect (SPEC-170 TST-IDM-008, API-IDM-010)",
         "TC-IDM-008-001 with the record deleted by the setup identity (as expiry would), the same request under another key finds the values already in place: 200, NOOP, updated_at unchanged, the capacity as it was; it is never 409 IDEMPOTENCY_KEY_REUSED"
@@ -50995,7 +51004,7 @@
       "clock_instant": null,
       "concurrency_seed": null,
       "fault_points": [],
-      "expected_http": null,
+      "expected_http": [200, 400, 403, 404, 409],
       "expected_domain_postconditions": [
         "TC-OBS-AUD-012-005 the authenticated refusals are audited and the others are not, end to end (SPEC-160 §34, §37 UCR-160-008, OBS-AUD-012)",
         "TC-OBS-AUD-012-005 (a) a Staff-only Principal is 403 and one CAPABILITY_DENIED event is written (actor type STAFF, no effective role, no target); the Offering is untouched and no record is left",
@@ -51023,8 +51032,8 @@
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": "barrier on the Offering row lock held by a setup session; waits are PostgreSQL's own (untilBlocked); no random seed",
-      "fault_points": [],
-      "expected_http": null,
+      "fault_points": ["row_lock_held"],
+      "expected_http": [200, 409],
       "expected_domain_postconditions": [
         "TC-API-ADM-ENT-SALES-003-018 two administrators changing one Offering are serialized by its row lock (SPEC-110 §48.1, UCR-110-028, plan G-7 / D-8)",
         "TC-API-ADM-ENT-SALES-003-018 (a) with the same expected_updated_at exactly one is 200 and the other 409 STATE_CONFLICT (not a 500, not both 200); the row is the winner's, one COMMITTED and one REJECTED Audit Event, one record",
@@ -51052,8 +51061,8 @@
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": "barrier on the Offering row lock held by a setup session; waits are PostgreSQL's own (untilBlocked); no random seed",
-      "fault_points": [],
-      "expected_http": null,
+      "fault_points": ["role_claim_insert_barrier"],
+      "expected_http": [200],
       "expected_domain_postconditions": [
         "TC-API-ADM-ENT-SALES-003-019 two requests with the same key and body at the same moment make one change (DB-IDM-002, TST-IDM-007, SPEC-110 §18.1)",
         "TC-API-ADM-ENT-SALES-003-019 both are held at the record INSERT by a barrier, then released together: both are 200 with the same Offering, one replay record, one COMMITTED Audit Event (the loser replays and writes none), and the row changed once"
@@ -51084,8 +51093,8 @@
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": "barrier on the Offering row lock held by a setup session; waits are PostgreSQL's own (untilBlocked); no random seed",
-      "fault_points": [],
-      "expected_http": null,
+      "fault_points": ["row_lock_held"],
+      "expected_http": [200, 422],
       "expected_domain_postconditions": [
         "TC-BR-SAL-008-002 purchases and a capacity lowered at the same moment never leave more sold than the capacity (SPEC-030 BR-SAL-008, SPEC-110 §48.1, INV-010-01, DB-ENT-002, TST-CON-001..003)",
         "TC-BR-SAL-008-002 capacity 10 and 8 purchases of one ticket meet a PATCH to 5, all waiting on the Offering lock together: either the PATCH is 200 and exactly 5 purchases are created and 3 are SOLD_OUT (the capacity ends at 5 with held 5), or the PATCH is 422 and all 8 are created (the capacity stays 10 with held 8); held + committed never exceeds the capacity, the counters equal the Allocations and the Orders, nothing is 500 / 503 / unavailable, and no deadlock occurs"
@@ -51095,7 +51104,7 @@
         "TC-BR-SAL-008-002 capacity 10 and 8 purchases of one ticket meet a PATCH to 5, all waiting on the Offering lock together: either the PATCH is 200 and exactly 5 purchases are created and 3 are SOLD_OUT (the capacity ends at 5 with held 5), or the PATCH is 422 and all 8 are created (the capacity stays 10 with held 8); held + committed never exceeds the capacity, the counters equal the Allocations and the Orders, nothing is 500 / 503 / unavailable, and no deadlock occurs"
       ],
       "expected_provider_postconditions": [],
-      "expected_observability": [],
+      "expected_observability": ["db.transaction.retry_scheduled"],
       "sensitivity_class": "synthetic",
       "critical": true
     },
@@ -51111,8 +51120,8 @@
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": "barrier on the Offering row lock held by a setup session; waits are PostgreSQL's own (untilBlocked); no random seed",
-      "fault_points": [],
-      "expected_http": null,
+      "fault_points": ["row_lock_held"],
+      "expected_http": [200, 422],
       "expected_domain_postconditions": [
         "TC-BR-SAL-008-004 a cart purchase of two Offerings (A, B) and two PATCHes, one on each, waiting together never deadlock: the purchase takes the Offerings in id order and the PATCH only one row, so every request ends 200, 422 or created and the counters equal the Allocations"
       ],
@@ -51120,7 +51129,7 @@
         "TC-BR-SAL-008-004 a cart purchase of two Offerings (A, B) and two PATCHes, one on each, waiting together never deadlock: the purchase takes the Offerings in id order and the PATCH only one row, so every request ends 200, 422 or created and the counters equal the Allocations"
       ],
       "expected_provider_postconditions": [],
-      "expected_observability": [],
+      "expected_observability": ["db.transaction.retry_scheduled"],
       "sensitivity_class": "synthetic",
       "critical": false
     }

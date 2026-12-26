@@ -1,4 +1,5 @@
 import * as contract from "@off-r39x/api-contract";
+import { normalizeSaleName } from "@off-r39x/domain";
 import { assertRouteRegistry } from "@off-r39x/security";
 import { describe, expect, it } from "vitest";
 import type { z } from "zod";
@@ -330,6 +331,36 @@ describe("TC-BR-SAL-010-101 the name of API-ADM-ENT-SALES-003 is trimmed and the
       ["a"],
     ])
       expect(ok({ name: value }), JSON.stringify(value)).toBe(false);
+  });
+
+  it("TC-BR-SAL-010-101 the request schema and the domain normalizeSaleName agree on every value of this set (api-contract keeps its own copy of the rule and does not import the domain, so a divergence must fail here): the same accept / refuse and, when accepted, the same trimmed name", () => {
+    const values = [
+      "",
+      "   ",
+      ...TRIMMED,
+      ...TRIMMED.map((space) => `${space}合成${space}`),
+      "合成",
+      " 合成 ",
+      "a".repeat(200),
+      "a".repeat(201),
+      `${"😀".repeat(100)}${"a".repeat(100)}`,
+      `${"😀".repeat(100)}${"a".repeat(101)}`,
+      "a\u0000b",
+      "a\u0085b",
+      "a\tb",
+      "a\u007fb",
+      "\ud800",
+      "ab\udc00",
+      " \ud800 ",
+      "a\u200bb",
+    ];
+    for (const value of values) {
+      const parsed = body().safeParse({ name: value });
+      const normalized = normalizeSaleName(value);
+      expect(parsed.success, JSON.stringify(value)).toBe(normalized !== null);
+      if (parsed.success)
+        expect((parsed.data as { name: string }).name, JSON.stringify(value)).toBe(normalized);
+    }
   });
 });
 
