@@ -21,9 +21,9 @@ export type RoleAssignmentListFilter = {
   state?: RoleAssignmentStateValue | undefined;
   /** The Public Reference of the target Business Profile, lower case. */
   targetProfileRef?: string | undefined;
-  /** An instant as the client sent it; the comparison is inclusive. */
+  /** An instant as the client sent it (year 0000 is 1 BC: postgresInstant); the comparison is inclusive. */
   grantedFrom?: string | undefined;
-  /** An instant as the client sent it; the comparison is inclusive. */
+  /** An instant as the client sent it (year 0000 is 1 BC: postgresInstant); the comparison is inclusive. */
   grantedTo?: string | undefined;
 };
 
@@ -56,6 +56,15 @@ export type RoleAssignmentList =
 const LIST_QUERY = "role_assignments.list";
 const wireTime = (column: string, precision: "MS" | "US") =>
   `to_char(${column} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.${precision}"Z"')`;
+
+/**
+ * The PostgreSQL input form of a canonical filter instant (`YYYY-MM-DDTHH:MM:SS.ffffffZ`, or `10000-01-01T00:00:00.000000Z`
+ * after a round-up). PostgreSQL reads a year of five digits as written but has no year 0: ISO 8601 year 0000 is 1 BC, written
+ * `0001-...Z BC`. Every other year is passed as written (SPEC-110 §48.3, UCR-110-025 item 5).
+ */
+export function postgresInstant(canonical: string): string {
+  return canonical.startsWith("0000-") ? `0001-${canonical.slice(5)} BC` : canonical;
+}
 
 const LIST_STATEMENT = `
   SELECT ra.public_ref::text AS role_assignment_ref, t.public_ref::text AS target_profile_ref, ra.role, ra.state,
@@ -104,8 +113,8 @@ export function createRoleAssignmentRepository(pool: Pool) {
           filter.role ?? null,
           filter.state ?? null,
           filter.targetProfileRef ?? null,
-          filter.grantedFrom ?? null,
-          filter.grantedTo ?? null,
+          filter.grantedFrom === undefined ? null : postgresInstant(filter.grantedFrom),
+          filter.grantedTo === undefined ? null : postgresInstant(filter.grantedTo),
           page.after?.grantedAt ?? null,
           page.after?.roleAssignmentRef ?? null,
           page.limit + 1,
