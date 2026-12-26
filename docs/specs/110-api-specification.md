@@ -212,7 +212,7 @@ YYYY-MM-DDTHH:mm:ss.sssZ
 - UTC `Z` 形式をcanonical responseとする。
 - requestでoffset付きISO 8601を許可するoperationでも、serverでinstantへ正規化する。
 - responseの絶対時刻は、DBの値（microsecond）をmillisecondへ切り捨てて表す。四捨五入しない。
-- `expected_updated_at`（楽観的な前提条件）を受け取るoperationは、対象の行の `updated_at` をmillisecondへ切り捨てた値と、要求の値をinstantへ正規化した値が一致するときに前提を満たすとし、一致しなければ各operationの定めのとおり `409 STATE_CONFLICT` とする。Clientは受け取った `updated_at` をそのまま送る。millisecondより細かい0でない桁を持つ要求の値は一致しない。そのoperationによる更新は、`updated_at` をmillisecondの表記で前値より必ず進める（`SPEC-100` `DB-TIM-004`、`UCR-100-007`）。
+- Bodyに `expected_updated_at`（楽観的な前提条件）を定めるoperationは、その値を本節のcanonical形式（`YYYY-MM-DDTHH:mm:ss.sssZ`。小数部はちょうど3桁、末尾は `Z`）だけで受け、それ以外（offset付き、小数部の桁数が3でない値を含む）は `400 VALIDATION_FAILED` とする。各operationの「optional datetime」などの記述も、この形式を指す。対象の行の `updated_at` をmillisecondへ切り捨てた値と要求の値が一致するときに前提を満たすとし、一致しなければ各operationの定めのとおり `409 STATE_CONFLICT` とする。Clientは受け取った `updated_at` をそのまま送る。その表の行の `updated_at` は、そのoperationに限らず更新のたびに、millisecondの表記でも前値より必ず進む（`SPEC-100` `DB-TIM-004`、`UCR-100-007`）。
 
 Date-only:
 
@@ -2689,7 +2689,7 @@ resolveConsistencyReviewCase()
 64. §48.3 の日時range（`z.string().datetime()` の `*_from` / `*_to`）はUTC instantとして受け、入力のinstantそのものを両端に含めて比較し、serverで `Asia/Tokyo` の業務日へ広げない。小数秒がmicrosecondより細かい入力は、`from` を切り上げ、`to` を切り下げてから比較し、cursorのfilterの照合（Acceptance 48）にも切り上げ・切り下げの後の値を使う。`from` が `to` より後の場合は、cursorを含む他の検証（Acceptance 48）をすべて通過したときに限り、`400` にせず該当なしのpageを返す。変更前のfilterで発行されたcursorを付けた要求は、範囲が逆転していても Acceptance 48 のとおり `400 VALIDATION_FAILED` とする。`Asia/Tokyo` の業務日での絞り込みはWebが業務日の始まりと終わりのinstantへ変換して送り、Date-onlyの `usage_date`（§48.3.3）はserverが業務日として解釈する（`UCR-110-025`）。
 65. `API-ADM-ROL-001`〜`003` は §48 のRole Assignment summaryを返す。同じProfile・Roleのactiveなassignmentへの別keyの付与は `200` の既存結果、Actor自身を対象とする付与・解除とtransactionの中で失効が分かったActorは `403 AUTHORIZATION_DENIED`、最後の有効Administratorを失わせる解除は `409 STATE_CONFLICT`、対象のProfile・Auth Identity・assignmentがない場合は `404 RESOURCE_NOT_FOUND` とし、条件が重なる場合は §48 の判定の順序に従う（`UCR-110-024`）。
 66. `API-ADM-ROL-003` のbodyは `{}` のstrict objectとし、未知のfieldは `400 VALIDATION_FAILED`、JSONでないbodyは `400 MALFORMED_REQUEST`、JSONでないContent-Typeは `415 UNSUPPORTED_MEDIA_TYPE` とする（§21、§54）。bodyの検証はRole + Capabilityの確認の後、pathの検証とassignmentの照会の前に行い、bodyの誤りはassignmentを照会せず、段階3を記録しない（`UCR-110-026`）。
-67. `expected_updated_at` を受け取るoperationは、`updated_at` をmillisecondへ切り捨てた値と要求の値の一致で前提を判定し、responseの絶対時刻はmillisecondへ切り捨てて返し、更新では `updated_at` をmillisecondの表記で前値より必ず進める（§10、`SPEC-100` `DB-TIM-004`、`UCR-100-007`）。
+67. Bodyに `expected_updated_at` を定めるoperationは、その値を §10 のcanonical形式だけで受け（それ以外は `400 VALIDATION_FAILED`）、`updated_at` をmillisecondへ切り捨てた値と要求の値の一致で前提を判定する。responseの絶対時刻はmillisecondへ切り捨てて返す。その表の行の `updated_at` は、どの更新でもmillisecondの表記で前値より必ず進む（§10、`SPEC-100` `DB-TIM-004`、`UCR-100-007`）。
 
 ---
 
@@ -3148,4 +3148,4 @@ retry count / backoff / queue / operator RunbookはSPEC-150。本書§48.5はSPE
 
 ### UCR-100-007 — INCORPORATED（SPEC-100起票）
 
-- **Status:** `INCORPORATED`（本改訂 v2.30.0、`SPEC-100` v2.14.0）。§10 に、responseの絶対時刻をmillisecondへ切り捨てて表すこと、`expected_updated_at` をmillisecondへ切り捨てた `updated_at` と照合すること、その更新で `updated_at` をmillisecondの表記で前値より必ず進めることを加え、§61 Acceptance 67を追加した。§47.1 の「`updated_at` は必ず前値より進め」は `SPEC-100` `DB-TIM-004` で満たされるので本文を変えていない。新しいerror code・state・Capability・Operationは追加していない。要求・理由・検討した別案は `SPEC-100` §70 `UCR-100-007` に記録した。
+- **Status:** `INCORPORATED`（本改訂 v2.30.0、`SPEC-100` v2.14.0）。§10 に、responseの絶対時刻をmillisecondへ切り捨てて表すこと、`expected_updated_at` を §10 のcanonical形式だけで受けること、millisecondへ切り捨てた `updated_at` と照合すること、その表の行の `updated_at` がどの更新でもmillisecondの表記で前値より必ず進むことを加え、§61 Acceptance 67を追加した。§47.1 の「`updated_at` は必ず前値より進め」は `SPEC-100` `DB-TIM-004` で満たされるので本文を変えていない。新しいerror code・state・Capability・Operationは追加していない。要求・理由・検討した別案・範囲外の事項は `SPEC-100` §70 `UCR-100-007` に記録した。
