@@ -49978,10 +49978,11 @@
       "fault_points": [],
       "expected_http": null,
       "expected_domain_postconditions": [
-        "bind with an open lookup exactly 15000 ms after the clock was read -> bound; 15001 ms -> stale_lookup; a complete lookup is bound after 20 s; markFailed is not time-limited; through the orchestration the stale item is still_unknown STALE_LOOKUP and the next call binds"
+        "bind with an open lookup exactly 15000 ms after the clock was read -> bound; 15001 ms -> stale_lookup; a complete lookup is bound after 20 s; markFailed is not time-limited; through the orchestration (the time passing between the last deadline check and the bind transaction) the stale item is still_unknown STALE_LOOKUP and the next call binds",
+        "The freshness is judged after REL-PAY-015 items 1 to 3 and before item 4 (PR #175 review, plan v2.4): an open lookup of 15001 ms with the Order AWAITING_PAYMENT -> stale_lookup; of exactly 15000 ms -> review_required ORDER_NOT_PREPARED (provider_status open); a complete lookup of 20 s with the Order AWAITING_PAYMENT -> review_required (provider_status complete); an open lookup of 15001 ms with item 3 found in transaction B -> review_required ATTEMPT_BINDING_SESSION_MISMATCH (provider_status open)"
       ],
       "expected_db_postconditions": [
-        "A stale_lookup writes nothing (Order, Attempts, Bindings, Cases and the Audit Event count equal before and after); the bound case leaves Attempt SUCCEEDED, one active Binding, the Order AWAITING_PAYMENT; markFailed leaves the Order and the Cases as they were"
+        "A stale_lookup writes nothing (Order, Attempts, Bindings, Cases and the Audit Event count equal before and after), also when item 4 holds (no Case, the Order not moved to REVIEW_REQUIRED); the bound case leaves Attempt SUCCEEDED, one active Binding, the Order AWAITING_PAYMENT; markFailed leaves the Order and the Cases as they were"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [],
@@ -50315,9 +50316,10 @@
       "fault_points": [],
       "expected_http": null,
       "expected_domain_postconditions": [
-        "An aborted signal starts no transaction and no Provider call (ITEM_DEADLINE); after the creator the item does not go on; the creator gets maxInvocations 1 and deadlineAt <= start + 15 s; the lookup gets the remaining time as deadlineAt; a spent budget skips the lookup"
+        "An aborted signal starts no transaction and no Provider call (ITEM_DEADLINE); after the creator the item does not go on; the creator gets maxInvocations 1 and deadlineAt <= start + 15 s; the lookup gets the remaining time as deadlineAt; a spent budget skips the lookup",
+        "A lookup that answers expired, open or complete after the item's 15 seconds ended on the monotonic clock, with the signal not aborted, starts neither markFailed nor bind (ITEM_DEADLINE); 1 ms before the end the bind still runs (PR #175 review)"
       ],
-      "expected_db_postconditions": ["The aborted and budget-spent items write nothing"],
+      "expected_db_postconditions": ["The aborted and budget-spent items write nothing, including a lookup answered after the item's deadline"],
       "expected_provider_postconditions": [
         "The lookup is bounded by start + 30 minutes too (REL-PAY-005): its deadlineAt is no later than providerCallDeadlineMs; when the clock has reached providerCallDeadlineMs after the creator no lookup is sent and no bind follows (still_unknown ITEM_DEADLINE, nothing written); with performance.now as the one clock and the options forwarded to the production lookup the deadlineAt is an absolute performance.now value fixed by the item's 15 seconds (the Attempt is far from its 30 minutes, so no slow machine changes the result), and a lookup whose deadline passes before it is sent sends nothing and is still_unknown ITEM_DEADLINE, not LOOKUP_FAILED",
         "The production lookup ends at deadlineAt with a temporary failure; a deadline in the past sends nothing"

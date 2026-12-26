@@ -576,19 +576,25 @@ export function createCheckoutReconciliationRepository(
     const { session } = input;
     const providerStatus = input.lookup.status;
 
-    // Items 1 to 3 again (a Binding can appear after the pre-check), then item 4: every one of them is an unresolved outcome (R).
-    const finding =
-      (await immediateFinding(run, locked, session)) ?? (await bindBlocker(run, locked, session));
-    if (finding !== undefined)
-      return recordReview(client, run, locked, input.execution, { ...finding, providerStatus });
+    // Items 1 to 3 again (a Binding can appear after the pre-check): they follow from the answer and the Bindings, not from the
+    // lookup, so a stale lookup does not hide them; the Case carries the lookup's status (SPEC-150 section 43 provider_status).
+    const immediate = await immediateFinding(run, locked, session);
+    if (immediate !== undefined)
+      return recordReview(client, run, locked, input.execution, { ...immediate, providerStatus });
 
-    // REL-PAY-014: an `open` lookup is bound only within 15 seconds of the monotonic value read before it was sent, judged after
-    // every lock and before anything is written. A stale one writes nothing: the item is deferred (not FAILED, not a Case).
+    // REL-PAY-014: an `open` lookup is used only within 15 seconds of the monotonic value read before it was sent, judged after
+    // every lock and before anything else is written. A stale one writes nothing: the item is deferred (not FAILED, not a Case).
+    // This comes before item 4, which rests on the lookup's current status (PR #175 review, plan v2.4).
     if (
       providerStatus === "open" &&
       readMonotonic(monotonic) - input.lookupStartedAtMs > LOOKUP_FRESHNESS_MS
     )
       return { status: "stale_lookup" };
+
+    // Item 4: the Order, the Payment Deadline or the resources no longer allow the bind of a Session the lookup says is open or complete.
+    const blocker = await bindBlocker(run, locked, session);
+    if (blocker !== undefined)
+      return recordReview(client, run, locked, input.execution, { ...blocker, providerStatus });
 
     // The Binding, the Attempt and the Order change together. A Session ID another Order took after the reads is the last
     // defence of uq_payment_bindings_stripe_checkout_session_id (REL-PAY-015 item 2, REL-DB-002): an outcome, never a throw.

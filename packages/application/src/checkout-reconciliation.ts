@@ -484,7 +484,9 @@ async function reconcile(
   const read = await lookup.checkout(session.sessionId, {
     deadlineAt: Math.min(providerDeadlineMs, itemDeadlineMs),
   });
-  if (signal.aborted) return done(still("ITEM_DEADLINE"));
+  // REL-REC-002: no new transaction (T3, T4) starts once the item's 15 seconds are over on the monotonic clock, even when the
+  // abort has not been delivered yet (the lookup answered just before the deadline and the item then fell behind).
+  if (outOfTime()) return done(still("ITEM_DEADLINE"));
   if (read.kind !== "FOUND")
     // A lookup the deadline stopped (also one never sent) is the item's deadline, not a failure of the Provider.
     return done(still(outOfTime() || pastProviderDeadline() ? "ITEM_DEADLINE" : "LOOKUP_FAILED"));
