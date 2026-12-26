@@ -78,7 +78,13 @@ export function createPublicContentGuard(dependencies: PublicContentGuardDepende
           } catch (error) {
             const principal = c.get("principal");
             if (principal && error instanceof AuthFailure && error.kind === "denied") {
-              const supplied = options.denialTargetRef?.(c);
+              // The resource side may throw; the original refusal still wins, and the thrown value is never logged.
+              let supplied: string | null | undefined = null;
+              try {
+                supplied = options.denialTargetRef?.(c);
+              } catch {
+                supplied = null;
+              }
               const failure = await auditCapabilityDenial(capabilityDenials, {
                 operationId,
                 capability: CAPABILITY,
