@@ -9,7 +9,7 @@
 // verified TLS, the in-memory rate limit, a scripted Checkout port, and a stub Principal source that names a real Business
 // Profile row (the real Neon Auth is not under test), as in l1-2d-entry-purchase-api.test.ts and l1-2d2-cart-purchase-api.test.ts.
 // The cases that need a stored name or unit price that breaks the rule drop the DB-SAL-003 / DB-MNY-003 CHECKs of this
-// file's own isolated test database (tests/harness/db/sale-limit-faults.ts; a no-op while they do not exist, PR-SL-1).
+// file's own isolated test database (tests/harness/db/sale-limit-faults.ts; migration 0019, PR-SL-2, adds them).
 // Every result is read back on a fresh administrator connection (TST-CON "fresh connection"). Needs TEST_DATABASE_URL and
 // TEST_DATABASE_CA; it fails (it does not skip) without them. Synthetic data only. The Web is not connected to the real API,
 // so G8 is not run. Written before the implementation: until the Transaction and the pre-check apply the limits, a request

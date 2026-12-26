@@ -7,6 +7,13 @@
 // import: the unit test of the Drizzle declaration and the real PG17 test both use this file. State names are those
 // of SPEC-030 (Order, Allocation) and SPEC-070 §17 / §37 (Webhook Receipt, Refund).
 
+import {
+  saleAmountLimitDeclared,
+  saleAmountLimitDefinition,
+  saleNameDeclared,
+  saleNameDefinition,
+} from "./sale-limit-golden.ts";
+
 const TSTZ = "timestamp with time zone";
 const NOW = "transaction_timestamp()";
 
@@ -154,6 +161,13 @@ const check = (name: string, definition: string, declared: string): GoldenConstr
   definition: `CHECK (${definition})`,
   declared,
 });
+/** A CHECK whose pg_get_constraintdef text is given whole (sale-limit-golden.ts). */
+const saleCheck = (name: string, definition: string, declared: string): GoldenConstraint => ({
+  name,
+  kind: "c",
+  definition,
+  declared,
+});
 const list = (values: readonly string[]) => values.map((v) => `'${v}'::text`).join(", ");
 const declaredList = (values: readonly string[]) => values.map((v) => `'${v}'`).join(",");
 const allowlist = (name: string, column: string, values: readonly string[]): GoldenConstraint =>
@@ -254,6 +268,12 @@ const ordersTable = table(
       allowlist("ck_orders_state", "state", ORDER_STATES),
       currencyCheck(ORDERS),
       check("ck_orders_total_amount", "(total_amount >= 0)", "total_amount >= 0"),
+      // PR-SL-2 (migration 0019): SPEC-100 DB-MNY-003.
+      saleCheck(
+        "ck_orders_total_amount_limit",
+        saleAmountLimitDefinition("total_amount"),
+        saleAmountLimitDeclared("total_amount"),
+      ),
       check(
         "ck_orders_confirmed_at",
         "((state = 'CONFIRMED'::text) = (confirmed_at IS NOT NULL))",
@@ -366,6 +386,22 @@ const orderItemsTable = table(
       check("ck_order_items_unit_amount", "(unit_amount >= 0)", "unit_amount >= 0"),
       currencyCheck(ORDER_ITEMS),
       check("ck_order_items_source", SOURCE_DEFINITION, SOURCE_DECLARED),
+      // PR-SL-2 (migration 0019): SPEC-100 DB-SAL-003 and DB-MNY-003.
+      saleCheck(
+        "ck_order_items_item_name_snapshot",
+        saleNameDefinition("item_name_snapshot"),
+        saleNameDeclared("item_name_snapshot"),
+      ),
+      saleCheck(
+        "ck_order_items_unit_amount_limit",
+        saleAmountLimitDefinition("unit_amount"),
+        saleAmountLimitDeclared("unit_amount"),
+      ),
+      saleCheck(
+        "ck_order_items_line_total_amount_limit",
+        saleAmountLimitDefinition("line_total_amount"),
+        saleAmountLimitDeclared("line_total_amount"),
+      ),
     ],
   },
 );
@@ -666,10 +702,11 @@ export const GOLDEN_TABLES: readonly GoldenTable[] = [
 
 /**
  * Sizes counted by hand from SPEC-100 §16-§18 and §20-§23 and the plan (guards against empty comparisons):
- * columns, constraints (PK + UNIQUE + FK + CHECK) and indexes (PK + UNIQUE + the §45 indexes) per table.
+ * columns, constraints (PK + UNIQUE + FK + CHECK; migration 0019 adds the four DB-SAL-003 / DB-MNY-003 CHECKs of
+ * orders and order_items) and indexes (PK + UNIQUE + the §45 indexes) per table.
  */
 export const SPEC_COLUMN_COUNTS = [12, 13, 10, 11, 15, 13, 15];
-export const SPEC_CONSTRAINT_COUNTS = [13, 17, 8, 8, 10, 4, 9];
+export const SPEC_CONSTRAINT_COUNTS = [14, 20, 8, 8, 10, 4, 9];
 export const SPEC_INDEX_COUNTS = [9, 8, 3, 6, 7, 3, 5];
 
 /** The separately created indexes of 0006 (SPEC-100 §45.1-§45.3, §45.7, §21-§23), in name order. */

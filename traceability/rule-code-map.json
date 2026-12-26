@@ -3199,6 +3199,27 @@
       "notes": "implementation mapping only: sponsor_logos display name, image URL and link URL length CHECKs and the published_at requirement; URL shape validation belongs to the API; PR-L2-3: the PUBLISHED condition of the Sponsor Logo read (API-PUB-012)"
     },
     {
+      "rule_id": "DB-SAL-003",
+      "code_paths": [
+        "packages/db/migrations/0019_sale_name_amount_limits.sql",
+        "packages/db/src/schema/sales.ts",
+        "packages/db/src/schema/orders.ts",
+        "packages/db/src/schema-contract.json"
+      ],
+      "test_case_ids": [
+        "TC-DB-010-001",
+        "TC-DB-010-002",
+        "TC-INF-HLT-006-025",
+        "TC-DB-ARC-007-003",
+        "TC-DB-ARC-007-004",
+        "TC-DB-ARC-007-007",
+        "TC-DB-ARC-007-008",
+        "TC-API-003-204",
+        "TC-API-003-202"
+      ],
+      "notes": "implementation mapping only: PR-SL-2 (UCR-030-005) migration 0019 adds ck_entry_ticket_offerings_name, ck_karaoke_sales_configurations_name, ck_goods_name and ck_order_items_item_name_snapshot (char_length 1 to 200, no Cc, no leading or trailing character that String.prototype.trim() removes) validated, without NOT VALID; a stored row that breaks one fails the migration with 23514 and corrects nothing; the Drizzle schema declares the same text and the required catalog lists them (G3 DB on real PG17, synthetic evidence; the dev environment's database is checked by its operator before 0019 is applied there)"
+    },
+    {
       "rule_id": "DB-FK-002",
       "code_paths": [
         "packages/db/migrations/0003_public_content_sales.sql",
@@ -3559,7 +3580,8 @@
         "packages/db/src/migrations.ts",
         "packages/db/migrations/0016_webhook_receipt_grants.sql",
         "packages/db/migrations/0017_webhook_receipt_takeover_grants.sql",
-        "packages/db/migrations/0018_checkout_reconciliation_grants.sql"
+        "packages/db/migrations/0018_checkout_reconciliation_grants.sql",
+        "packages/db/migrations/0019_sale_name_amount_limits.sql"
       ],
       "test_case_ids": [
         "TC-INF-HLT-006-001",
@@ -3584,7 +3606,8 @@
         "TC-INF-HLT-006-021",
         "TC-INF-HLT-006-022",
         "TC-INF-HLT-006-023",
-        "TC-INF-HLT-006-024"
+        "TC-INF-HLT-006-024",
+        "TC-INF-HLT-006-025"
       ],
       "notes": "Backward-compatible readiness: journal, catalog, journal read outside a transaction within the SPEC-150 55P03 budget; bundled migration set (byte order) is a prefix of the journal; required catalog contained in the live catalog only when the journal is ahead, exact otherwise; a required constraint validated after NOT VALID is accepted (UCR-180-003); catalog-reading connections fix IntervalStyle=postgres (the notation of the required catalog) with a startup option that overrides database and role defaults"
     },
@@ -7531,6 +7554,27 @@
       "notes": "implementation mapping only (no repository code yet): bigint amounts, currency CHECKs and generated line totals; PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): bigint arithmetic; total equals the sum of line totals"
     },
     {
+      "rule_id": "DB-MNY-003",
+      "code_paths": [
+        "packages/db/migrations/0019_sale_name_amount_limits.sql",
+        "packages/db/src/schema/sales.ts",
+        "packages/db/src/schema/orders.ts",
+        "packages/db/src/schema-contract.json"
+      ],
+      "test_case_ids": [
+        "TC-DB-011-001",
+        "TC-DB-011-002",
+        "TC-INF-HLT-006-025",
+        "TC-DB-ARC-007-003",
+        "TC-DB-ARC-007-004",
+        "TC-DB-ARC-007-007",
+        "TC-DB-ARC-007-008",
+        "TC-DB-ORD-003-001",
+        "TC-DB-005-001"
+      ],
+      "notes": "implementation mapping only: PR-SL-2 (UCR-030-006) migration 0019 adds the <= 99999999 CHECKs on the three sales unit_amount columns, order_items.unit_amount and line_total_amount, and orders.total_amount validated, without NOT VALID; the existing >= 0 CHECKs are unchanged; an over-limit line is 23514, not the generated-column overflow 22003; a stored row that breaks one fails the migration with 23514 and corrects nothing (G3 DB on real PG17, synthetic evidence; the dev environment's database is checked by its operator before 0019 is applied there)"
+    },
+    {
       "rule_id": "DB-PAY-001",
       "code_paths": [
         "packages/db/migrations/0006_orders_payments.sql",
@@ -9404,9 +9448,11 @@
         "TC-API-004-312",
         "TC-TST-SEED-003-029",
         "TC-TST-SEED-003-031",
-        "TC-INF-PRV-002-002"
+        "TC-INF-PRV-002-002",
+        "TC-DB-010-001",
+        "TC-DB-010-002"
       ],
-      "notes": "implementation mapping only: UCR-030-005 sale name (trimmed, 1 to 200 code points, no Cc, well-formed) as a pure predicate; purchase start throws on a Snapshot name that breaks it (500, nothing written); the initial data trims then checks it; the Stripe Adapter name check uses it (G3 DB, synthetic evidence; the DB CHECKs are PR-SL-2; the Stripe contract smoke TC-INF-PRV-002-002 (G9, manual, 200 code points) is written but not executed in this PR)"
+      "notes": "implementation mapping only: UCR-030-005 sale name (trimmed, 1 to 200 code points, no Cc, well-formed) as a pure predicate; purchase start throws on a Snapshot name that breaks it (500, nothing written); the initial data trims then checks it; the Stripe Adapter name check uses it (G3 DB, synthetic evidence; the DB CHECKs are migration 0019 (DB-SAL-003 / DB-MNY-003, PR-SL-2); the Stripe contract smoke TC-INF-PRV-002-002 (G9, manual, 200 code points) is written but not executed in this PR)"
     },
     {
       "rule_id": "BR-SAL-011",
@@ -9432,9 +9478,11 @@
         "TC-RLM-004-297",
         "TC-TST-SEED-003-030",
         "TC-TST-SEED-003-031",
-        "TC-INF-PRV-002-002"
+        "TC-INF-PRV-002-002",
+        "TC-DB-011-001",
+        "TC-DB-011-002"
       ],
-      "notes": "implementation mapping only: UCR-030-006 amount limit 0 to 99,999,999 for a unit price, a line total and an Order total, summed as BigInt; purchase start answers 422 DOMAIN_RULE_VIOLATION for a total above it (nothing written, no replay record) and the pre-check skips Stage 3 for it; the initial data caps unit_amount; the Stripe Adapter refuses a larger amount without calling Stripe (G3 DB, G4 API, real Redis, synthetic evidence; the DB CHECKs are PR-SL-2; the conversion boundary of the checkout attempt repository, TC-BR-SAL-011-003, G3 DB on real PG17 through the Stripe Adapter double; the Stripe contract smoke TC-INF-PRV-002-002 (G9, manual, 99,999,999 JPY) is written but not executed in this PR)"
+      "notes": "implementation mapping only: UCR-030-006 amount limit 0 to 99,999,999 for a unit price, a line total and an Order total, summed as BigInt; purchase start answers 422 DOMAIN_RULE_VIOLATION for a total above it (nothing written, no replay record) and the pre-check skips Stage 3 for it; the initial data caps unit_amount; the Stripe Adapter refuses a larger amount without calling Stripe (G3 DB, G4 API, real Redis, synthetic evidence; the DB CHECKs are migration 0019 (DB-SAL-003 / DB-MNY-003, PR-SL-2); the conversion boundary of the checkout attempt repository, TC-BR-SAL-011-003, G3 DB on real PG17 through the Stripe Adapter double; the Stripe contract smoke TC-INF-PRV-002-002 (G9, manual, 99,999,999 JPY) is written but not executed in this PR)"
     },
     {
       "rule_id": "DB-TXN-003",

@@ -511,27 +511,34 @@ describe("TC-API-003-202 (e) a page read, then a new Order: the rest of the walk
   });
 });
 
-// PR #151 review (F-3, A-1; SPEC-100 §17 item_name_snapshot is text NOT NULL with no length rule): an empty snapshot name
-// is a valid row, so the page that holds it is a 200 together with the Profile's other Order, and the name stays "".
+// PR #151 review (F-3, A-1), revised by PR-SL-2: SPEC-100 DB-SAL-003 (migration 0019) refuses an empty Snapshot name, so
+// the case now stores the longest name BR-SAL-010 allows (200 code points with four-byte characters and inner U+0020 /
+// U+3000): the page that holds it is a 200 together with the Profile's other Order, and the name is shown unchanged.
 // A new Profile keeps the counts of the cases above unchanged.
-describe("TC-API-003-202 (k) an Order whose line has an empty name snapshot is listed (API-ORD-001, DEV-API-003)", () => {
-  it("TC-API-003-202 (k) an Order whose line has item_name_snapshot '' (written by the administrator) is listed with name '' on a 200 page together with the Profile's other Order, and the read changes no row", async () => {
+describe("TC-API-003-202 (k) an Order whose line has a boundary name snapshot is listed unchanged (API-ORD-001, DEV-API-003)", () => {
+  it("TC-API-003-202 (k) an Order whose line has a 200-code-point item_name_snapshot with four-byte characters and inner spaces is listed with that name unchanged on a 200 page together with the Profile's other Order, and the read changes no row", async () => {
+    const boundaryName = `合成 カラオケ\u3000枠${"\u{1F600}".repeat(191)}`;
+    expect([...boundaryName]).toHaveLength(200);
     const d = await seedOwner(admin);
     const named = await entryOnlyOrder(d, "AWAITING_PAYMENT");
-    const empty = await seedKaraokeOrder(admin, { profile: d, state: "CONFIRMED", name: "" });
+    const boundary = await seedKaraokeOrder(admin, {
+      profile: d,
+      state: "CONFIRMED",
+      name: boundaryName,
+    });
     const stored = (
       await admin.query(
         "SELECT item_name_snapshot AS name FROM app.order_items WHERE order_id = $1::bigint",
-        [empty.id],
+        [boundary.id],
       )
     ).rows.map((row) => row.name as string);
-    expect(stored).toEqual([""]);
+    expect(stored).toEqual([boundaryName]);
     const before = await fingerprintAllTables(admin);
     const pages = await readAll(appFor(d), 100);
     const items = pages.flatMap((page) => page.items);
-    expect(items.map((item) => item.order_ref).sort()).toEqual([empty.ref, named.ref].sort());
-    expect(items.find((item) => item.order_ref === empty.ref)?.items).toEqual([
-      { kind: "KARAOKE", name: "", quantity: 1 },
+    expect(items.map((item) => item.order_ref).sort()).toEqual([boundary.ref, named.ref].sort());
+    expect(items.find((item) => item.order_ref === boundary.ref)?.items).toEqual([
+      { kind: "KARAOKE", name: boundaryName, quantity: 1 },
     ]);
     expect(items.find((item) => item.order_ref === named.ref)?.items).toEqual([
       { kind: "ENTRY", name: "synthetic-entry-ticket", quantity: 1 },

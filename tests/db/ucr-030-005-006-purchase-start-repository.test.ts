@@ -9,7 +9,7 @@
 //
 // A name or a unit price that breaks the rule can only be read when such a row is stored, so the cases that need one drop
 // the DB-SAL-003 / DB-MNY-003 CHECKs of this file's own isolated test database first (tests/harness/db/sale-limit-faults.ts;
-// they do not exist yet in PR-SL-1, so this is a no-op there, and the cases keep working after the migration of PR-SL-2).
+// migration 0019, PR-SL-2, adds them; the helper first asserts that they exist, so the drop is never vacuous).
 // The status of an over-limit total is named `total_over_limit` here: it is a discriminant of the repository result, not an
 // API error code or reason (plan S-2).
 //

@@ -2344,6 +2344,15 @@
     ],
     [
       "entry_ticket_offerings",
+      "ck_entry_ticket_offerings_name",
+      "c",
+      "CHECK ((((char_length(name) >= 1) AND (char_length(name) <= 200)) AND (name !~ '[\\u0001-\\u001f\\u007f-\\u009f]'::text) AND (name !~ '^[\\u0009-\\u000d\\u0020\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff]'::text) AND (name !~ '[\\u0009-\\u000d\\u0020\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff]$'::text)))",
+      true,
+      false,
+      false
+    ],
+    [
+      "entry_ticket_offerings",
       "ck_entry_ticket_offerings_purchase_limit",
       "c",
       "CHECK ((purchase_limit > 0))",
@@ -2383,6 +2392,15 @@
       "ck_entry_ticket_offerings_unit_amount",
       "c",
       "CHECK ((unit_amount >= 0))",
+      true,
+      false,
+      false
+    ],
+    [
+      "entry_ticket_offerings",
+      "ck_entry_ticket_offerings_unit_amount_limit",
+      "c",
+      "CHECK ((unit_amount <= 99999999))",
       true,
       false,
       false
@@ -2538,6 +2556,15 @@
       false,
       false
     ],
+    [
+      "goods",
+      "ck_goods_name",
+      "c",
+      "CHECK ((((char_length(name) >= 1) AND (char_length(name) <= 200)) AND (name !~ '[\\u0001-\\u001f\\u007f-\\u009f]'::text) AND (name !~ '^[\\u0009-\\u000d\\u0020\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff]'::text) AND (name !~ '[\\u0009-\\u000d\\u0020\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff]$'::text)))",
+      true,
+      false,
+      false
+    ],
     ["goods", "ck_goods_purchase_limit", "c", "CHECK ((purchase_limit > 0))", true, false, false],
     [
       "goods",
@@ -2558,6 +2585,15 @@
       false
     ],
     ["goods", "ck_goods_unit_amount", "c", "CHECK ((unit_amount >= 0))", true, false, false],
+    [
+      "goods",
+      "ck_goods_unit_amount_limit",
+      "c",
+      "CHECK ((unit_amount <= 99999999))",
+      true,
+      false,
+      false
+    ],
     [
       "goods",
       "fk_goods_event",
@@ -3089,6 +3125,15 @@
     ],
     [
       "karaoke_sales_configurations",
+      "ck_karaoke_sales_configurations_name",
+      "c",
+      "CHECK ((((char_length(name) >= 1) AND (char_length(name) <= 200)) AND (name !~ '[\\u0001-\\u001f\\u007f-\\u009f]'::text) AND (name !~ '^[\\u0009-\\u000d\\u0020\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff]'::text) AND (name !~ '[\\u0009-\\u000d\\u0020\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff]$'::text)))",
+      true,
+      false,
+      false
+    ],
+    [
+      "karaoke_sales_configurations",
       "ck_karaoke_sales_configurations_purchase_limit",
       "c",
       "CHECK ((purchase_limit > 0))",
@@ -3137,6 +3182,15 @@
       "ck_karaoke_sales_configurations_unit_amount",
       "c",
       "CHECK ((unit_amount >= 0))",
+      true,
+      false,
+      false
+    ],
+    [
+      "karaoke_sales_configurations",
+      "ck_karaoke_sales_configurations_unit_amount_limit",
+      "c",
+      "CHECK ((unit_amount <= 99999999))",
       true,
       false,
       false
@@ -3368,7 +3422,25 @@
       false,
       false
     ],
+    [
+      "order_items",
+      "ck_order_items_item_name_snapshot",
+      "c",
+      "CHECK ((((char_length(item_name_snapshot) >= 1) AND (char_length(item_name_snapshot) <= 200)) AND (item_name_snapshot !~ '[\\u0001-\\u001f\\u007f-\\u009f]'::text) AND (item_name_snapshot !~ '^[\\u0009-\\u000d\\u0020\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff]'::text) AND (item_name_snapshot !~ '[\\u0009-\\u000d\\u0020\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff]$'::text)))",
+      true,
+      false,
+      false
+    ],
     ["order_items", "ck_order_items_line_no", "c", "CHECK ((line_no > 0))", true, false, false],
+    [
+      "order_items",
+      "ck_order_items_line_total_amount_limit",
+      "c",
+      "CHECK ((line_total_amount <= 99999999))",
+      true,
+      false,
+      false
+    ],
     ["order_items", "ck_order_items_quantity", "c", "CHECK ((quantity > 0))", true, false, false],
     [
       "order_items",
@@ -3384,6 +3456,15 @@
       "ck_order_items_unit_amount",
       "c",
       "CHECK ((unit_amount >= 0))",
+      true,
+      false,
+      false
+    ],
+    [
+      "order_items",
+      "ck_order_items_unit_amount_limit",
+      "c",
+      "CHECK ((unit_amount <= 99999999))",
       true,
       false,
       false
@@ -3510,6 +3591,15 @@
       false
     ],
     ["orders", "ck_orders_total_amount", "c", "CHECK ((total_amount >= 0))", true, false, false],
+    [
+      "orders",
+      "ck_orders_total_amount_limit",
+      "c",
+      "CHECK ((total_amount <= 99999999))",
+      true,
+      false,
+      false
+    ],
     [
       "orders",
       "fk_orders_customer_profile",

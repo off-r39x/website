@@ -5,6 +5,7 @@ import { createDatabase, runMigrations } from "../../packages/db/src/index.ts";
 import { migrationIdentities } from "../../packages/db/src/migrations.ts";
 import { catalogQuery, requiredCatalog } from "../../packages/db/src/schema-contract.ts";
 import { installSyntheticDirectory, prepareFoundationDatabase } from "../harness/db/foundation.ts";
+import { saleAmountLimitDefinition, saleNameDefinition } from "../harness/db/sale-limit-golden.ts";
 
 // PR-L2-2 C1: the eight public content / sales tables of migration 0003 on a real PostgreSQL 17
 // (SPEC-100 §13.1-13.4, §15.1-15.3, §38; SPEC-170 §22-§23, TST-DB-001, TST-DB-005). Constraints,
@@ -137,6 +138,9 @@ function salesChecks(table: string): GoldenConstraint[] {
     ),
     ck(`ck_${table}_purchase_limit`, "CHECK ((purchase_limit > 0))"),
     ck(`ck_${table}_sales_period`, "CHECK ((sales_starts_at < sales_ends_at))"),
+    // PR-SL-2 (migration 0019): SPEC-100 DB-SAL-003 and DB-MNY-003.
+    ck(`ck_${table}_name`, saleNameDefinition("name")),
+    ck(`ck_${table}_unit_amount_limit`, saleAmountLimitDefinition("unit_amount")),
   ];
 }
 
@@ -664,7 +668,7 @@ describe("TC-DB-ARC-007-004 migration 0003 and the catalog of the eight tables (
     }
   });
 
-  it("TC-DB-ARC-007-004 constraints of the eight tables equal the goldens by name, kind and definition (59 in total)", async () => {
+  it("TC-DB-ARC-007-004 constraints of the eight tables equal the goldens by name, kind and definition (65 in total)", async () => {
     let total = 0;
     for (const golden of GOLDEN_TABLES) {
       const rows = (
@@ -687,7 +691,7 @@ describe("TC-DB-ARC-007-004 migration 0003 and the catalog of the eight tables (
         ]);
       }
     }
-    expect(total).toBe(59);
+    expect(total).toBe(65);
   });
 
   it("TC-DB-ARC-007-004 exactly 18 valid indexes equal the goldens, with only the three SPEC-100 section 13 indexes besides PK and UNIQUE", async () => {
@@ -1077,19 +1081,20 @@ async function onlyViolation(
 }
 
 describe("TC-DB-005-001 amount, currency, purchase limit and counter CHECK constraints (real PostgreSQL 17)", () => {
-  it("TC-DB-005-001 unit_amount is a lossless bigint >= 0, currency is three upper case letters and purchase_limit > 0 on all three sales tables", async () => {
+  it("TC-DB-005-001 unit_amount is a bigint >= 0 read back unchanged up to the amount limit, currency is three upper case letters and purchase_limit > 0 on all three sales tables", async () => {
     await inRolledBackTransaction(async () => {
       const eventId = await insertRow("events", eventRow());
       for (const [table, build] of SALES_FACTORIES) {
         await expectAccepted(table, build(eventId, { unit_amount: 0 }), `${table} unit_amount 0`);
-        // Above 2^53: a float column would round this value.
+        // The largest amount DB-MNY-003 allows (migration 0019) is stored and read back unchanged; the amount limit
+        // CHECKs themselves are TC-DB-011-001 (sl-2-sale-limit-checks.test.ts), and the bigint type is the catalog golden.
         const [statement, values] = insertStatement(
           table,
-          build(eventId, { unit_amount: "9007199254740993" }),
+          build(eventId, { unit_amount: "99999999" }),
           "unit_amount::text AS amount",
         );
         expect((await admin.query(statement, values)).rows[0].amount, `${table} bigint`).toBe(
-          "9007199254740993",
+          "99999999",
         );
         await expectRejected(
           table,
