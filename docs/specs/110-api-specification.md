@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-110
 title: API Specification
-version: 2.29.0
+version: 2.30.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -1614,6 +1614,7 @@ Publication commandは`POST .../{command}`の命令subresourceとし、任意Sta
 - **Query:** §48.3 `faqListQuery`。
 - **Response 200:** list envelope。各itemは`faq_ref`, question summary, `state`, `sort_order`, `published_at`, `updated_at`。`DRAFT|PUBLISHED|ARCHIVED`をAdmin authorization後に返す。
 - **Sort:** `sort_order ASC, public_ref ASC`。
+- **共通契約:** §46.1 の9（question summaryのkeyは `question`。当該Eventの行だけ）（`UCR-110-027`）。
 - **Trace:** `FR-ADM-018`, `PG-ADM-019`.
 
 ### API-ADM-CNT-004 — FAQ detail
@@ -1623,6 +1624,7 @@ Publication commandは`POST .../{command}`の命令subresourceとし、任意Sta
 - **Capability:** `public_content.manage`
 - **Response 200:** `faq_ref`, question, answer, `state`, `sort_order`, `published_at`, `updated_at`。
 - **404:** unknown ref。
+- **共通契約:** §46.1 の9（当該Eventの行だけ）（`UCR-110-027`）。
 - **Trace:** `FR-ADM-018`, `PG-ADM-019`.
 
 ### API-ADM-CNT-005 — Create FAQ draft
@@ -1633,6 +1635,7 @@ Publication commandは`POST .../{command}`の命令subresourceとし、任意Sta
 - **Idempotency-Key:** required
 - **Body allowlist:** `question`, `answer`。strict object。`state`は受け取らず、serverが`DRAFT`で作成する。
 - **Success:** `201` newly created draft。
+- **共通契約:** §46.1 の7・8・10（項目の制約、当該Event、`201` / replay `200`、Audit）（`UCR-110-027`）。
 - **Trace:** `FR-ADM-018`, `PG-ADM-019`, `BR-EVT-002`.
 
 ### API-ADM-CNT-006 — Update FAQ
@@ -1641,9 +1644,10 @@ Publication commandは`POST .../{command}`の命令subresourceとし、任意Sta
 - **Path:** `/api/v1/admin/faqs/{faq_ref}`
 - **Capability:** `public_content.manage`
 - **Idempotency-Key:** required
-- **Body allowlist:** `question`, `answer`, `sort_order`。`state` / Internal IDは受け取らない。`state`変更はcommand operationを使用する。
-- **Precondition:** current stateがedit可能。`ARCHIVED`の直接`PUBLISHED`化は行わない。
-- **Conflict:** `409 STATE_CONFLICT`。
+- **Body allowlist:** `question`, `answer`, `sort_order`, `expected_updated_at`（必須）。`state` / Internal IDは受け取らない。`state`変更はcommand operationを使用する。編集Fieldを1つ以上要求する（§46.1 の2）。
+- **Precondition:** current stateが`DRAFT`または`PUBLISHED`。`ARCHIVED`は編集できない。`ARCHIVED`の直接`PUBLISHED`化は行わない。
+- **Conflict:** `409 STATE_CONFLICT`（current stateが`ARCHIVED`、または`expected_updated_at`の不一致。§46.1 の2・3）。
+- **共通契約:** §46.1 の2・3・6・7・10（`UCR-110-027`）。
 - **Response 200:** updated FAQ（`API-ADM-CNT-004`と同形）。
 - **Trace:** `FR-ADM-018,020`, `PG-ADM-019`.
 
@@ -1655,6 +1659,7 @@ Publication commandは`POST .../{command}`の命令subresourceとし、任意Sta
 - **Effect:** `DRAFT -> PUBLISHED`; `published_at`をserverが設定。既存Order / Ticket / Reservation / Goods権利を変更しない。
 - **Conflict:** 上記以外のcurrent stateは`409 STATE_CONFLICT`。
 - **Response 200:** updated FAQ（Publication Stateを含む）。
+- **共通契約:** §46.1（Body `{ expected_updated_at }`、判定の順序、既に`PUBLISHED`のNOOP、`published_at`、Audit）（`UCR-110-027`）。
 - **Trace:** `FR-ADM-018`, `BR-EVT-002,003`, `ADM-CNT-001`.
 
 ### API-ADM-CNT-008 — Archive FAQ
@@ -1664,6 +1669,7 @@ Publication commandは`POST .../{command}`の命令subresourceとし、任意Sta
 - **Precondition:** current `DRAFT|PUBLISHED`。`ARCHIVED` replayは200 existing result。
 - **Effect:** `-> ARCHIVED`。publicから除外。
 - **Response 200:** updated FAQ（`state=ARCHIVED`）。
+- **共通契約:** §46.1（Body `{ expected_updated_at }`、判定の順序、既に`ARCHIVED`のNOOP、`published_at`、Audit）（`UCR-110-027`）。
 - **Trace:** `FR-ADM-018`, `BR-EVT-002`.
 
 ### API-ADM-CNT-009 — Announcement list
@@ -1673,7 +1679,8 @@ Publication commandは`POST .../{command}`の命令subresourceとし、任意Sta
 - **Capability:** `public_content.manage`
 - **Query:** §48.3 `announcementListQuery`。
 - **Response 200:** list envelope。各itemは`announcement_ref`, `title`, `state`, `published_at`, `updated_at`。Admin authorization後に`DRAFT|PUBLISHED|ARCHIVED`を返す。
-- **Sort:** `published_at DESC, public_ref DESC`。
+- **Sort:** `published_at DESC, public_ref DESC`（`published_at` がNULLの行は先頭。§46.1 の9、§48.3.10）。
+- **共通契約:** §46.1 の9（`UCR-110-027`）。
 - **Trace:** `FR-ADM-018`, `PG-ADM-020`.
 
 ### API-ADM-CNT-010 — Announcement detail
@@ -1683,6 +1690,7 @@ Publication commandは`POST .../{command}`の命令subresourceとし、任意Sta
 - **Capability:** `public_content.manage`
 - **Response 200:** `announcement_ref`, `title`, `body`, `state`, `published_at`, `updated_at`。
 - **404:** unknown ref。
+- **共通契約:** §46.1 の9（当該Eventの行だけ）（`UCR-110-027`）。
 - **Trace:** `FR-ADM-018`, `PG-ADM-020`.
 
 ### API-ADM-CNT-011 — Create Announcement draft
@@ -1691,14 +1699,17 @@ Publication commandは`POST .../{command}`の命令subresourceとし、任意Sta
 - **Capability:** `public_content.manage`; **Idempotency-Key:** required
 - **Body allowlist:** `title`, `body`。serverが`DRAFT`で作成。`state`は受け取らない。
 - **Success:** `201`。
+- **共通契約:** §46.1 の7・8・10（項目の制約、当該Event、`201` / replay `200`、Audit）（`UCR-110-027`）。
 - **Trace:** `FR-ADM-018`, `PG-ADM-020`.
 
 ### API-ADM-CNT-012 — Update Announcement
 
 - `PATCH /api/v1/admin/announcements/{announcement_ref}`
 - **Capability:** `public_content.manage`; **Idempotency-Key:** required
-- **Body allowlist:** `title`, `body`。`state`変更はcommand operationを使用する。
-- **Conflict:** `409 STATE_CONFLICT`。
+- **Body allowlist:** `title`, `body`, `expected_updated_at`（必須）。`state`変更はcommand operationを使用する。編集Fieldを1つ以上要求する（§46.1 の2）。
+- **Precondition:** current stateが`DRAFT`または`PUBLISHED`。`ARCHIVED`は編集できない。
+- **Conflict:** `409 STATE_CONFLICT`（current stateが`ARCHIVED`、または`expected_updated_at`の不一致。§46.1 の2・3）。
+- **共通契約:** §46.1 の2・3・6・7・10（`UCR-110-027`）。
 - **Response 200:** updated Announcement（`API-ADM-CNT-010`と同形）。
 - **Trace:** `FR-ADM-018,020`, `PG-ADM-020`.
 
@@ -1709,6 +1720,7 @@ Publication commandは`POST .../{command}`の命令subresourceとし、任意Sta
 - **Precondition:** current `DRAFT`。`PUBLISHED` replayは200 existing result。`ARCHIVED`から直接publishしない。
 - **Effect:** `DRAFT -> PUBLISHED`; `published_at`をserverが設定。
 - **Response 200:** updated Announcement（Publication Stateを含む）。
+- **共通契約:** §46.1（Body `{ expected_updated_at }`、判定の順序、既に`PUBLISHED`のNOOP、`published_at`、Audit）（`UCR-110-027`）。
 - **Trace:** `FR-ADM-018`, `BR-EVT-002,003`.
 
 ### API-ADM-CNT-014 — Archive Announcement
@@ -1718,6 +1730,7 @@ Publication commandは`POST .../{command}`の命令subresourceとし、任意Sta
 - **Precondition:** current `DRAFT|PUBLISHED`。`ARCHIVED` replayは200 existing result。
 - **Effect:** `-> ARCHIVED`。
 - **Response 200:** updated Announcement（`state=ARCHIVED`）。
+- **共通契約:** §46.1（Body `{ expected_updated_at }`、判定の順序、既に`ARCHIVED`のNOOP、`published_at`、Audit）（`UCR-110-027`）。
 - **Trace:** `FR-ADM-018`, `BR-EVT-002`.
 
 ### API-ADM-CNT-015 — Restore FAQ to draft
@@ -1728,6 +1741,7 @@ Publication commandは`POST .../{command}`の命令subresourceとし、任意Sta
 - **Effect:** `PUBLISHED|ARCHIVED -> DRAFT`（`SPEC-030 §8.2`）。`DRAFT`はpublicへ出さない。
 - **Forbidden:** `ARCHIVED -> PUBLISHED` をdirect actionとして提供しない。
 - **Response 200:** updated FAQ（`state=DRAFT`）。
+- **共通契約:** §46.1（Body `{ expected_updated_at }`、判定の順序、既に`DRAFT`のNOOP、`published_at`は保持、Audit）（`UCR-110-027`）。
 - **Trace:** `FR-ADM-018`, `BR-EVT-002`.
 
 ### API-ADM-CNT-016 — Restore Announcement to draft
@@ -1737,9 +1751,45 @@ Publication commandは`POST .../{command}`の命令subresourceとし、任意Sta
 - **Precondition:** current `PUBLISHED|ARCHIVED`。`DRAFT` replayは200 existing result。
 - **Effect:** `PUBLISHED|ARCHIVED -> DRAFT`。
 - **Response 200:** updated Announcement（`state=DRAFT`）。
+- **共通契約:** §46.1（Body `{ expected_updated_at }`、判定の順序、既に`DRAFT`のNOOP、`published_at`は保持、Audit）（`UCR-110-027`）。
 - **Trace:** `FR-ADM-018`, `BR-EVT-002`.
 
 Content safety: raw HTML / scriptをAdmin preview / detailでtrustedとして実行しない。sanitization contractは`SPEC-140`。
+
+## 46.1 Public content administration common contract
+
+`UCR-110-027`。FAQ（`API-ADM-CNT-003`〜`008`、`015`）とAnnouncement（`API-ADM-CNT-009`〜`014`、`016`）の管理Operation（以下「FAQ・Announcement」）の共通の規則を定める。新しいerror code・State・Capability・DB列は追加しない（`409 STATE_CONFLICT` など §21 の既存のcodeを使う）。
+
+1. **Body（命令POST）:** `API-ADM-CNT-007`・`008`・`015`・`013`・`014`・`016` のBodyは `{ expected_updated_at: isoUtc }` のstrict objectとし、`expected_updated_at` は必須とする。target state、`published_at`、その他のfieldを受け取らない（§54）。未知のfieldは `400 VALIDATION_FAILED`、JSONでないbody（空のbodyと重複したkeyを含む）は `400 MALFORMED_REQUEST`、JSONでないContent-Typeは `415 UNSUPPORTED_MEDIA_TYPE` とする（§21）。bodyの検証はRole + Capabilityの確認の後、pathの検証と対象の照会の前に行い、bodyの誤りは対象を照会せず、段階3（§24.1）を記録しない。Transport Idempotencyのrequest digest（§18.1）のbodyは検証後の値とする。
+2. **PATCH（`API-ADM-CNT-006`・`012`）:** 編集Field（FAQは `question`・`answer`・`sort_order`、Announcementは `title`・`body`）を1つ以上要求し、必須の `expected_updated_at: isoUtc` を加えたstrict objectとする。編集Fieldがない（`expected_updated_at` だけの）要求は `400 VALIDATION_FAILED` とする。編集Fieldの `null` は受け付けず、省略は変更なしとする。`state`、`published_at`、Internal IDは受け取らない。PATCHできるcurrent stateは `DRAFT` と `PUBLISHED` で、`ARCHIVED` は `409 STATE_CONFLICT`（先に `restore-draft`）とする。PATCHは `state` と `published_at` を変えない。PATCHにNOOPはなく、判定を通った要求は常に更新する。
+3. **`expected_updated_at` と `updated_at`:** 行の `updated_at` との比較と、`updated_at` の進め方は `SPEC-100` `DB-TIM-003`（`UCR-100-007`）に従い、本書はAPI側の規則だけを定める。Bodyの `expected_updated_at` は §10 のmillisecond精度のUTC instantとし、`DB-TIM-003` の比較（DBのmicrosecondの `updated_at` をmillisecondへ切り捨てた値との照合）で一致しなければ `409 STATE_CONFLICT`（`details: null`）とし、行を変えない。Clientは最新の値を再取得し、local変更を自動で再送しない。応答の `updated_at` はmillisecond精度（§10）である。FAQ・Announcementでは `expected_updated_at` はPATCHと命令POSTの両方で必須とする。行を変えないNOOP（5）は `updated_at` を変えない。
+4. **判定の順序（transaction内）:** Role + Capabilityの確認、bodyとpathの検証、段階3（§24.1）、Idempotency-Keyの判定（§18.1）の後に、同じtransactionで次の順に判定する。同時の更新は条件付き更新で検出し、負けた側は `409 STATE_CONFLICT` とする。
+   - 命令POST: (1) 対象がなければ `404 RESOURCE_NOT_FOUND`。(2) current stateが命令の目標stateと同じなら5のNOOP（`200`）。(3) current stateが命令の許可stateでなければ `409 STATE_CONFLICT`。(4) `expected_updated_at` が一致しなければ `409 STATE_CONFLICT`。(5) 遷移する。
+   - PATCH: (1) 対象がなければ `404`。(2) current stateが `ARCHIVED` なら `409`。(3) `expected_updated_at` が一致しなければ `409`。(4) 更新する。
+
+   | Operation | 命令 | 許可するcurrent state | 目標state（NOOP） |
+   |---|---|---|---|
+   | `API-ADM-CNT-007`・`013` | `publish` | `DRAFT` | `PUBLISHED` |
+   | `API-ADM-CNT-008`・`014` | `archive` | `DRAFT`・`PUBLISHED` | `ARCHIVED` |
+   | `API-ADM-CNT-015`・`016` | `restore-draft` | `PUBLISHED`・`ARCHIVED` | `DRAFT` |
+
+   許可しないcurrent state（`ARCHIVED` の `publish` など）は `409 STATE_CONFLICT` とし、`ARCHIVED -> PUBLISHED` の直接遷移を提供しない。
+5. **NOOP:** current stateが命令の目標stateと同じ場合は、`Idempotency-Key` が同じでも別でも、`expected_updated_at` を照合せず `200` で現在の詳細を返す（応答を失った後の別keyの再送が `409` にならない）。行を変えず（`updated_at`・`published_at` を含む）、記録（§18.1）は `API-IDM-004` のNOOPとして書き、Auditは `NOOP`（10）とする。同じkeyで別の内容の要求は、§18.1 のとおり `409 IDEMPOTENCY_KEY_REUSED` とする。
+6. **`published_at`:** `publish` は遷移のたびに `published_at` をtransactionの時刻（`transaction_timestamp()`）へ設定する（再公開でも設定し直す）。`restore-draft`・`archive`・PATCHは `published_at` を変えない。公開したことのない行は `NULL` のままで、`restore-draft` または `archive` の後の `DRAFT`・`ARCHIVED` の行は直近の公開時刻を保持する。管理のdetail・listは全stateで `published_at` を返す。公開read（`API-PUB-002`・`003`）は `PUBLISHED` だけを返し、そこでは `published_at` は常にNULLでない。`SPEC-100` §13.2・§13.3 に `published_at` のCHECKは加えない。
+7. **項目の制約:** 前後の空白をECMAScript `String.prototype.trim()` 相当で除いてから検証し、trim後の値を保存する。いずれもwell-formedなUnicode文字列（lone surrogateを含まない）に限り、反する値（空白だけの値と `null` を含む）は補正せず `400 VALIDATION_FAILED` とし、どのfieldも変更しない。切り詰め、U+FFFDへの置き換え、該当code pointの除去をしない。DBにCHECKは追加しない。
+
+   | 資源 | Field | 規則 |
+   |---|---|---|
+   | FAQ | `question` | trim後1〜200 Unicode code points、`Cc` を含まない |
+   | FAQ | `answer` | trim後1〜5000 Unicode code points。`Cc` のうち U+000A（改行）だけ許可する |
+   | FAQ | `sort_order` | 0〜2147483647の整数。PATCHだけで受け、作成は受けず `0`（DBの既定値）で作る |
+   | Announcement | `title` | trim後1〜200 Unicode code points、`Cc` を含まない |
+   | Announcement | `body` | trim後1〜10000 Unicode code points。`Cc` のうち U+000A（改行）だけ許可する |
+
+   Announcementに `sort_order` はない（`SPEC-100` §13.3）。
+8. **作成（`API-ADM-CNT-005`・`011`）:** Bodyはstrict object（FAQは `question`・`answer`、Announcementは `title`・`body`）で、`state`・`sort_order`・`published_at`・`event_id` を受け取らない。作成する行は、当該Event（9と同じ前提。`API-PUB-READ-002`）に属し、`state=DRAFT`、`published_at=NULL` とする。Eventが0件なら `409 STATE_CONFLICT`、2件以上なら `500 INTERNAL_ERROR` とし、行・記録・Auditを作らない。成功は `201` で詳細（`API-ADM-CNT-004`・`010` と同形）を返し、同じkeyのreplayは `200` で同じ詳細を返す（§18.1）。
+9. **管理のlist・detailと当該Event:** 管理のlist・detail（`API-ADM-CNT-003`・`004`・`009`・`010`）は当該Event（`API-PUB-READ-002`）の行だけを返す。Eventが0件ならlistは `items: []`、detailは `404 RESOURCE_NOT_FOUND`、2件以上ならいずれも `500 INTERNAL_ERROR` とする。FAQのlistのquestion summaryは、keyを `question` とし全文を返す（7の上限200 code points以下）。Announcementのlistの `published_at DESC, public_ref DESC`（§48.3.10）は、`published_at` がNULLの行（一度も公開していない `DRAFT`・`ARCHIVED`）を先頭に置く（`NULLS FIRST`。PostgreSQLの `DESC` の既定で、`ix_announcements_event_state_published` の並びと一致する）。`restore-draft` は `published_at` を保持するので、`DRAFT` でも `published_at` がNULLでない行がありうる。cursorは `published_at` をNULLでありうる値として符号化し（NULLと非NULLを区別して署名の対象とする）、NULLの区間（`public_ref DESC`）、続いて非NULLの区間（`published_at DESC, public_ref DESC`）の順にkeysetで辿る。cursorは§12 `API-QRY-005` のとおりOperation ID・`state` filterに結び付ける。公開API（`API-PUB-003`）は `PUBLISHED` だけを返し、`published_at` は常に非NULLなので、この順序の影響を受けない。
+10. **Audit:** 作成・PATCH・`publish`・`archive`・`restore-draft`（FAQの `API-ADM-CNT-005`〜`008`・`015`、Announcementの `011`〜`014`・`016`）は、いずれも業務更新（NOOPでは記録の書込み）と同じtransactionで `PRIVILEGED_OPERATION` のAudit Eventを書き、Auditの書込みが失敗した場合はtransaction全体をrollbackして成功を返さない（`SPEC-160` §36.1）。Auditには、Actor、`public_content.manage`、Operation ID、`target_type=PUBLIC_CONTENT`、`target_ref`（`faq_ref`・`announcement_ref`）、`before_state`・`after_state`（作成の `before_state` はなし）、`changed_fields`（作成とPATCHはBodyで指定した編集Fieldの名前、`publish` は `state` と `published_at`、`archive`・`restore-draft` は `state`。NOOPは空）、`audit_result`（遷移・更新は `COMMITTED`、NOOPは `NOOP`）だけを記録する。`question`・`answer`・`title`・`body` の値、Idempotency-Key、`expected_updated_at` の値を、Audit・logへコピーしない（`SPEC-160` `OBS-AUD-006`）。`safe_change_summary` は `{}` とする。権限不足の拒否は `SPEC-160` §36.3 に従う。Event（`API-ADM-CNT-002`）とSponsor Logo（`API-ADM-CNT-019`〜`021`）のAuditは、それぞれの本文のとおりで、`SPEC-160` §37 の表に加える。
 
 ## 47. Goods inventory manage
 
@@ -2133,7 +2183,7 @@ z.object({
 }).strict();
 ```
 
-Sort: `published_at DESC, public_ref DESC`（`app.announcements.published_at`、`ix_announcements_event_state_published`）。`SPEC-110 §12`のAnnouncement canonical sortを維持する。
+Sort: `published_at DESC, public_ref DESC`（`app.announcements.published_at`、`ix_announcements_event_state_published`）。`SPEC-110 §12`のAnnouncement canonical sortを維持する。`published_at` がNULLの行（一度も公開していない `DRAFT`・`ARCHIVED`）は先頭（`NULLS FIRST`）に置き、cursorは `published_at` のNULLの有無を含めて結び付ける（§46.1 の9、`UCR-110-027`）。
 
 ### 48.3.11 Entry Ticket Offering list (`API-ADM-ENT-SALES-001`, `entryOfferingListQuery`)
 
@@ -2687,6 +2737,7 @@ resolveConsistencyReviewCase()
 64. §48.3 の日時range（`z.string().datetime()` の `*_from` / `*_to`）はUTC instantとして受け、入力のinstantそのものを両端に含めて比較し、serverで `Asia/Tokyo` の業務日へ広げない。小数秒がmicrosecondより細かい入力は、`from` を切り上げ、`to` を切り下げてから比較し、cursorのfilterの照合（Acceptance 48）にも切り上げ・切り下げの後の値を使う。`from` が `to` より後の場合は、cursorを含む他の検証（Acceptance 48）をすべて通過したときに限り、`400` にせず該当なしのpageを返す。変更前のfilterで発行されたcursorを付けた要求は、範囲が逆転していても Acceptance 48 のとおり `400 VALIDATION_FAILED` とする。`Asia/Tokyo` の業務日での絞り込みはWebが業務日の始まりと終わりのinstantへ変換して送り、Date-onlyの `usage_date`（§48.3.3）はserverが業務日として解釈する（`UCR-110-025`）。
 65. `API-ADM-ROL-001`〜`003` は §48 のRole Assignment summaryを返す。同じProfile・Roleのactiveなassignmentへの別keyの付与は `200` の既存結果、Actor自身を対象とする付与・解除とtransactionの中で失効が分かったActorは `403 AUTHORIZATION_DENIED`、最後の有効Administratorを失わせる解除は `409 STATE_CONFLICT`、対象のProfile・Auth Identity・assignmentがない場合は `404 RESOURCE_NOT_FOUND` とし、条件が重なる場合は §48 の判定の順序に従う（`UCR-110-024`）。
 66. `API-ADM-ROL-003` のbodyは `{}` のstrict objectとし、未知のfieldは `400 VALIDATION_FAILED`、JSONでないbodyは `400 MALFORMED_REQUEST`、JSONでないContent-Typeは `415 UNSUPPORTED_MEDIA_TYPE` とする（§21、§54）。bodyの検証はRole + Capabilityの確認の後、pathの検証とassignmentの照会の前に行い、bodyの誤りはassignmentを照会せず、段階3を記録しない（`UCR-110-026`）。
+67. FAQ・Announcementの管理mutation（`API-ADM-CNT-005`〜`008`・`015`、`011`〜`014`・`016`）は §46.1 の共通契約に従う。命令POSTのBodyは `{ expected_updated_at }` のstrict objectで、PATCHの `expected_updated_at` とともに必須とし、不一致は `409 STATE_CONFLICT` で行を変えない（比較と `updated_at` の進め方は `SPEC-100` `DB-TIM-003`、`UCR-100-007`）。命令の判定の順序は、`404`、目標stateと同じなら `200` のNOOP（行を変えず、記録を書き、AuditはNOOP）、許可stateでなければ `409`、`expected_updated_at` の不一致の `409`、遷移とする。PATCHできるstateは `DRAFT`・`PUBLISHED` で、`ARCHIVED` は `409`。`published_at` は `publish` のたびに設定し直し、`restore-draft`・`archive`・PATCHは保持する。作成・PATCH・3つの命令は同じtransactionで本文を写さないAuditを書き、失敗したらrollbackする。項目の制約、作成の当該Event（0件は `409`、2件以上は `500`）、Announcementのlistの `published_at` がNULLの行を先頭（`NULLS FIRST`）にするsortとcursorは §46.1 のとおりとする（`UCR-110-027`）。
 
 ---
 
@@ -3142,3 +3193,26 @@ retry count / backoff / queue / operator RunbookはSPEC-150。本書§48.5はSPE
 - 変更しない場合の影響: `API-ADM-ROL-003` だけがbodyを検査しないPOSTになり、§54 と食い違う。管理画面（`SPEC-130` §39）が送るbodyの契約が曖昧なままになる。
 - 影響を受ける可能性がある仕様書: SPEC-130（§39 の解除の操作。管理画面は `{}` を送る。変更不要）、SPEC-140（`SEC-ABU-029`。段階3の位置は変えない。変更不要）、SPEC-170（Testの期待値は実装のWork PlanがTest Case IDを割り当てる。本文の変更は不要）。
 - 範囲外として残す事項: Bodyの行がない他のaction型のPOST（`API-ADM-CNT-007` / `008`、`API-ADM-KRK-004` / `005` など）。いずれも未実装で、それぞれの実装の作業で扱う。
+
+### UCR-110-027 — INCORPORATED
+
+- **Status:** `INCORPORATED`。本改訂（SPEC-110 v2.30.0、SPEC-160 v2.15.0）で §46.1、§46 の各Operation、§48.3.10、§61 Acceptance 67、`SPEC-160` §36.1・§37・§59 へ反映した（プロジェクト所有者の決定、2026-12-26。`SPEC-000` §8）。新しいerror code・State・Capability・Operation・DB列は追加していない（`409 STATE_CONFLICT`・`400 VALIDATION_FAILED`・`400 MALFORMED_REQUEST`・`415 UNSUPPORTED_MEDIA_TYPE`・`500 INTERNAL_ERROR` は §21 の既存のcodeである）。Auditの列・`audit_event_type`・`audit_result` は `SPEC-160` §32・§33 の既存のallowlistの値だけを使う。`expected_updated_at` の比較と `updated_at` の進め方は、`SPEC-100` `DB-TIM-003` を改訂する `UCR-100-007`（別の変更）が定め、本改訂は `SPEC-100` を変えない。現在の契約は本文を正とし、以下の要求はその経緯の記録である。
+- 対象: SPEC-110 §46（`API-ADM-CNT-003`、`005`〜`009`、`011`〜`016`）、§48.3.10、§61。関連して SPEC-160 §36.1・§37。
+- 現在の仕様（改訂前）: §46 は、FAQ・Announcementの命令POST（`007`・`008`・`015`、`013`・`014`・`016`）のBodyを定めなかった（`UCR-110-026` が範囲外とした）。PATCH（`006`・`012`）のallowlistに `expected_updated_at` がなく、Conflictの検出対象と「edit可能なstate」が定まらなかった。既に目標stateの要求の「200 existing result」で、行・記録・Auditをどう扱うかが書かれていなかった。`question`・`answer`（`title`・`body`）の長さ・文字の規則、`sort_order` の範囲、空のPATCH、作成の応答の形、作成時の `event_id` の決め方、管理のlist・detailのEventの範囲、一覧のquestion summaryのkeyがなかった。`published_at` を `restore-draft`・`archive`・PATCHで変えるかが書かれていなかった。Announcementのlistのsort `published_at DESC` で `published_at` がNULLの行の位置が定まらなかった（`published_at` は `NULL` 可。`SPEC-100` §13.3）。`SPEC-160` §36.1・§37 の必須Auditは「Public Content publish/archive」だけで、作成・編集・`restore-draft` の扱いがなかった。
+- 要求する変更（決定）:
+  1. §46.1 を新設し、FAQ・Announcementの管理Operationの共通の規則を置く。各Operationから §46.1 を参照する。
+  2. 命令POSTのBodyを `{ expected_updated_at: isoUtc }` のstrict objectとする（必須）。未知のfieldは `400 VALIDATION_FAILED`、JSONでないbodyは `400 MALFORMED_REQUEST`、JSONでないContent-Typeは `415`。bodyの検証はRole + Capabilityの後、照会の前に行う（`UCR-110-026` と同じ）。
+  3. PATCHのallowlistに必須の `expected_updated_at` を加え、編集Fieldを1つ以上要求する（なければ `400`）。PATCHできるstateは `DRAFT`・`PUBLISHED`、`ARCHIVED` は `409 STATE_CONFLICT`。PATCHは `state`・`published_at` を変えない。
+  4. `expected_updated_at` の比較と `updated_at` の進め方は `SPEC-100` `DB-TIM-003`（`UCR-100-007`）に従う。API側の規則として、不一致は `409 STATE_CONFLICT`（`details: null`）で行を変えず、wireの `updated_at` と `expected_updated_at` はmillisecond精度（§10）とする。
+  5. 命令の判定の順序は、対象がなければ `404`、current stateが目標stateと同じなら `Idempotency-Key` を問わず `200`（行を変えない、`API-IDM-004` のNOOPの記録を書く、AuditはNOOP）、命令の許可stateでなければ `409 STATE_CONFLICT`、`expected_updated_at` の不一致の `409 STATE_CONFLICT`、遷移の順とする。
+  6. `publish` は `published_at` をtransactionの時刻へ設定する（再公開でも設定し直す）。`restore-draft`・`archive`・PATCHは `published_at` を変えない。
+  7. 項目: FAQの `question` はtrim後1〜200 Unicode code points（`Cc` 禁止）、`answer` はtrim後1〜5000 code points（`Cc` のうち U+000A だけ許可）、Announcementの `title` はtrim後1〜200 code points（`Cc` 禁止）、`body` はtrim後1〜10000 code points（`Cc` のうち U+000A だけ許可）、いずれもwell-formedで、反する値は補正せず `400 VALIDATION_FAILED`。`sort_order`（FAQだけ）は0〜2147483647の整数。作成は `sort_order` を受けず `0`。
+  8. 作成は単一の当該Event（`API-PUB-READ-002` と同じ前提）に属させる。Eventが0件なら `409 STATE_CONFLICT`、2件以上なら `500 INTERNAL_ERROR` とし、行・記録・Auditを作らない。管理のlist・detailも当該Eventの行だけを返し、0件は `items: []` / `404`、2件以上は `500`。作成の応答は詳細（`004`・`010`）と同形の `201`、同じkeyのreplayは `200`。
+  9. FAQのlist（`003`）のquestion summaryは、keyを `question` とし全文を返す。Announcementのlist（`009`）は、`published_at` がNULLの行を先頭（`NULLS FIRST`）に置き、cursorは `published_at` のNULLの有無を含めて結び付ける。`restore-draft` は `published_at` を保持するので、`DRAFT` でも `published_at` がNULLでない行がありうる。公開APIは `PUBLISHED` だけを返し `published_at` は常に非NULLなので、影響を受けない。
+  10. 作成・PATCH・`publish`・`archive`・`restore-draft` はいずれも、同じtransactionで `PRIVILEGED_OPERATION` のAuditを書き、失敗時はrollbackする。記録するのはActor、Capability、Operation ID、`target_type=PUBLIC_CONTENT`、`target_ref`、`before_state`・`after_state`、`changed_fields`（名前だけ）、`audit_result` だけとし、本文を写さない（`OBS-AUD-006`）。`SPEC-160` §36.1・§37 を合わせて改訂する。
+  11. §61 に Acceptance 67 として上記を要約する。
+- 理由: §54 のstrictな定義と、`UCR-110-026` が残したaction型POSTのBodyを定めるため。管理者が確認した内容と公開される内容の食い違い（他の管理者の直前の変更）と、PATCHの上書き（lost update）を検出するため（`SPEC-130` §34.4、§36.2）。応答を失った後の別keyの再送を `409` にしないため（§46 の「replayは200 existing result」）。Announcementの `published_at` は `NULL` 可で、`DESC` の既定（`NULLS FIRST`）と既存のindexの並びが一致する。Testの期待値（`SPEC-170` §27.1 のContent manage family）を仕様から決めるため。FAQとAnnouncementで同じ規則を1か所に置き、食い違いを防ぐため。
+- 検討した別案: 命令POSTのBodyを `{}` とする案（確認と公開の間の変更を検出できない）、`expected_updated_at` を任意とする案（検出がClient次第になる）、PATCHを `DRAFT` のみとする案（誤字の修正のたびに公開ページからFAQが消える）、`published_at` を `restore-draft`・`archive` でNULLに戻す案、初回の `publish` だけ設定する案（再公開で最後に公開した時刻を示せない）、Announcementの `NULLS LAST` とする案（`DESC` の既定とindexの並びに反する）、Auditを `publish`・`archive` だけに限る案。いずれも採らなかった。
+- 変更しない場合の影響: 各実装がBody・競合・NOOP・Audit・項目の制約を独自に決め、FAQ・Announcementで管理APIの振る舞いが揃わない。Web（`PG-ADM-019`・`020`）との契約とTestの期待値が後から変わる。
+- 影響を受ける可能性がある仕様書: SPEC-100（`DB-TIM-003` は `UCR-100-007` で改訂する別の変更。本改訂では変えない。`published_at` のCHECKは加えない）、SPEC-160（§36.1・§37・§59。本改訂で反映）、SPEC-130（§34.4・§35・§36。`expected_updated_at` を送る。変更不要）、SPEC-140（`SEC-API-012`。変更不要）、SPEC-170（§27.1。本文の変更は不要で、Test Case IDは実装のWork Planが割り当てる）、SPEC-030（§8.2。変更不要）。
+- 範囲外として残す事項: 実装とそのTest、`published_at` のCHECK（別の `SPEC-100` 改訂が要る）、`expected_updated_at` の比較の適用範囲（Event・Logo・Goods・販売設定。`UCR-100-007`）。
