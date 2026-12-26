@@ -319,7 +319,7 @@ describe("TC-BR-SAL-010-101 the name of API-ADM-ENT-SALES-003 is trimmed and the
       ...TRIMMED,
       null,
       "a".repeat(201),
-      `${"😀".repeat(101)}`,
+      `${"😀".repeat(100)}${"a".repeat(101)}`,
       "a\u0000b",
       "a\u0085b",
       "a\tb",

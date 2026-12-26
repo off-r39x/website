@@ -98,6 +98,7 @@ import {
 } from "../harness/api/public-read.ts";
 import { createRecordingPurchaseEligibilityStore } from "../harness/api/purchase-eligibility.ts";
 import { syntheticPurchaseStart } from "../harness/api/purchase-start-rig.ts";
+import { createRecordingEntrySalesStore } from "../harness/api/entry-sales-rig.ts";
 import { createRecordingRoleAssignmentStore } from "../harness/api/role-assignment-rig.ts";
 import { createRecordingProfileStore } from "../harness/api/self-profile.ts";
 import { syntheticCursorKey } from "../harness/pagination.ts";
@@ -214,6 +215,8 @@ function rig(options: RigOptions = {}): Rig {
     ...{ listCursorKey: syntheticCursorKey(13, 1) },
     // PR-L2-4a: API-ADM-ROL-001 (a recording stub of the Role Assignment list; no database). Spread, so that the file compiles before AppDependencies has it.
     ...{ roleAssignments: createRecordingRoleAssignmentStore() },
+    // PR-L2-6: API-ADM-ENT-SALES-001/002 (a recording store of the Entry Ticket Offering admin; no database). Without it the routes are 503 (plan D-2).
+    ...{ entryOfferingsAdmin: createRecordingEntrySalesStore() },
     // PR-L1-2d: API-PUR-ENTRY-001 (recording doubles; no database). Spread, so that the file compiles before AppDependencies has it.
     ...(options.purchaseStart ? { purchaseStart: syntheticPurchaseStart() } : {}),
     // PR-L1-2e-3: API-ORD-002 (a recording store and a scripted port; no database). Spread, so that the file compiles before AppDependencies has it.
