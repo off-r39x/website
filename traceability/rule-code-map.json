@@ -3808,7 +3808,8 @@
         "packages/providers/stripe/src/index.ts",
         "packages/providers/stripe/src/same-key-write.ts",
         "apps/api/src/api/services/checkout-activation.ts",
-        "packages/providers/stripe/src/checkout.ts"
+        "packages/providers/stripe/src/checkout.ts",
+        "packages/providers/stripe/src/checkout-closure.ts"
       ],
       "test_case_ids": [
         "TC-COMMON-004",
@@ -3830,7 +3831,8 @@
         "TC-REL-TMO-003-301",
         "TC-STRIPE-AUDIT-001",
         "TC-STRIPE-AUDIT-002",
-        "TC-STRIPE-AUDIT-003"
+        "TC-STRIPE-AUDIT-003",
+        "TC-REL-PAY-016-001"
       ],
       "notes": "Abort-aware bounded caller deadline; transaction(): a deadline (the 8 s wall clock or a retry-budget-shortened one) reached while COMMIT is in flight records reliability.timeout.occurred as UNKNOWN_RESULT / PENDING, without sqlstate, just before reliability.unknown_result.opened, and no retry exhaustion"
     },
@@ -8831,14 +8833,16 @@
       "rule_id": "REL-PAY-008",
       "code_paths": [
         "packages/db/src/transactions/order-release.ts",
-        "apps/api/src/api/services/order-cancel.ts"
+        "apps/api/src/api/services/order-cancel.ts",
+        "packages/providers/stripe/src/checkout-closure.ts"
       ],
       "test_case_ids": [
         "TC-PAY-FLR-002-201",
         "TC-PAY-FLR-004-201",
         "TC-PAY-FLR-008-201",
         "TC-PAY-FLR-002-202",
-        "TC-API-003-209"
+        "TC-API-003-209",
+        "TC-REL-PAY-016-001"
       ],
       "notes": "PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): an AWAITING_PAYMENT release needs the provider verdict for the latest Attempt; PR-L1-2e-3 API-ORD-002 (G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; the Provider side is a test double, G8 and G9 not executed): the port contract: UNPAID_AND_CLOSED only when no successful Payment exists and the Session is closed"
     },
@@ -8941,7 +8945,8 @@
         "TC-REL-GEN-008-001",
         "TC-REL-PAY-004-001",
         "TC-REL-RTY-001-001",
-        "TC-REL-RTY-006-002"
+        "TC-REL-RTY-006-002",
+        "TC-PAY-CHK-009-302"
       ],
       "notes": "PR-L1-3a provider implementation mapping only; live Provider contracts are not asserted; implementation mapping only: PR-L1-3b repository (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-3c, the reconciliation is PR-L1-3d; G8 and Provider Contract Smoke are not executed): an unknown Attempt result is recorded and never replaced"
     },
@@ -8999,8 +9004,11 @@
     },
     {
       "rule_id": "REL-GEN-008",
-      "code_paths": ["packages/providers/stripe/src/same-key-write.ts"],
-      "test_case_ids": ["TC-REL-GEN-008-001", "TC-REL-GEN-008-002"],
+      "code_paths": [
+        "packages/providers/stripe/src/same-key-write.ts",
+        "packages/providers/stripe/src/checkout-closure.ts"
+      ],
+      "test_case_ids": ["TC-REL-GEN-008-001", "TC-REL-GEN-008-002", "TC-REL-PAY-016-002"],
       "notes": "PR-L1-3a provider implementation mapping only; Attempt state, transaction B and live Provider contracts are not asserted"
     },
     {
@@ -9014,9 +9022,15 @@
       "code_paths": [
         "packages/providers/stripe/src/client.ts",
         "packages/providers/stripe/src/same-key-write.ts",
-        "packages/providers/stripe/src/index.ts"
+        "packages/providers/stripe/src/index.ts",
+        "packages/providers/stripe/src/checkout-closure.ts"
       ],
-      "test_case_ids": ["TC-REL-RTY-006-001", "TC-REL-RTY-006-002", "TC-REL-RTY-006-003"],
+      "test_case_ids": [
+        "TC-REL-RTY-006-001",
+        "TC-REL-RTY-006-002",
+        "TC-REL-RTY-006-003",
+        "TC-REL-PAY-016-003"
+      ],
       "notes": "PR-L1-3a provider implementation mapping only; Attempt state, transaction B and live Provider contracts are not asserted"
     },
     {
@@ -9039,13 +9053,16 @@
       "code_paths": [
         "packages/providers/stripe/src/checkout.ts",
         "packages/providers/stripe/src/same-key-write.ts",
-        "packages/providers/stripe/src/index.ts"
+        "packages/providers/stripe/src/index.ts",
+        "packages/providers/stripe/src/checkout-closure.ts"
       ],
       "test_case_ids": [
         "TC-OBS-PAY-002-001",
         "TC-OBS-PAY-010-001",
         "TC-OBS-SEC-010-008",
-        "TC-OBS-SEC-010-010"
+        "TC-OBS-SEC-010-010",
+        "TC-OBS-PAY-002-201",
+        "TC-OBS-PAY-010-201"
       ],
       "notes": "PR-L1-3a provider implementation mapping only; Attempt state, transaction B and live Provider contracts are not asserted"
     },
@@ -9063,9 +9080,16 @@
       "rule_id": "PAY-FLR-002",
       "code_paths": [
         "packages/db/src/transactions/order-release.ts",
-        "apps/api/src/api/services/order-cancel.ts"
+        "apps/api/src/api/services/order-cancel.ts",
+        "packages/providers/stripe/src/checkout-closure.ts"
       ],
-      "test_case_ids": ["TC-PAY-FLR-002-201", "TC-PAY-FLR-002-202", "TC-API-003-209"],
+      "test_case_ids": [
+        "TC-PAY-FLR-002-201",
+        "TC-PAY-FLR-002-202",
+        "TC-API-003-209",
+        "TC-REL-PAY-016-001",
+        "TC-PAY-FLR-002-203"
+      ],
       "notes": "PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): a release needs a payment check that is verified again against the Checkout Attempts after the locks; PR-L1-2e-3 API-ORD-002 (G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; the Provider side is a test double, G8 and G9 not executed): an AWAITING_PAYMENT Order is released only when the Provider port answers UNPAID_AND_CLOSED; PAID, UNRESOLVED and a throw release nothing and do not make the Order REVIEW_REQUIRED"
     },
     {
@@ -9683,7 +9707,8 @@
         "packages/providers/stripe/src/log.ts",
         "apps/api/src/api/services/checkout-activation.ts",
         "packages/observability/src/index.ts",
-        "packages/providers/stripe/src/same-key-write.ts"
+        "packages/providers/stripe/src/same-key-write.ts",
+        "packages/providers/stripe/src/checkout-closure.ts"
       ],
       "test_case_ids": [
         "TC-OBS-GEN-002-301",
@@ -9691,9 +9716,12 @@
         "TC-OBS-PAY-010-002",
         "TC-OBS-PAY-010-003",
         "TC-OBS-PAY-010-004",
-        "TC-OBS-PAY-010-301"
+        "TC-OBS-PAY-010-301",
+        "TC-OBS-PAY-010-201",
+        "TC-OBS-PAY-010-202",
+        "TC-OBS-PAY-010-203"
       ],
-      "notes": "implementation mapping only: SPEC-160 v2.10.0 (UCR-160-004) PR-C: Stripe Checkout Session / Refund lookups emit payment.checkout.provider_call / refund.provider_call once per call with the caller's correlation; no security.fail_closed.triggered; synthetic evidence only"
+      "notes": "implementation mapping only: SPEC-160 v2.10.0 (UCR-160-004) PR-C: Stripe Checkout Session / Refund lookups emit payment.checkout.provider_call / refund.provider_call once per call with the caller's correlation; no security.fail_closed.triggered; synthetic evidence only. PR-L1-2e-4: a lookup whose body is a JSON scalar settles as TEMPORARY_FAILURE STRIPE_INVALID_RESPONSE without reaching the SDK (no unhandled rejection)"
     },
     {
       "rule_id": "OBS-WHK-001",
@@ -10039,7 +10067,9 @@
         "packages/application/src/order-cancellation.ts",
         "packages/api-contract/src/self-order-cancel-rpc.ts",
         "packages/api-contract/src/schemas/orders.ts",
-        "apps/api/src/api/routes.ts"
+        "apps/api/src/api/routes.ts",
+        "apps/api/src/bootstrap/index.ts",
+        "packages/providers/stripe/src/checkout-closure.ts"
       ],
       "test_case_ids": [
         "TC-PAY-FLR-002-202",
@@ -10048,14 +10078,18 @@
         "TC-API-IDM-006-006",
         "TC-REL-REC-018-003",
         "TC-API-003-209",
-        "TC-API-IDM-011-003"
+        "TC-API-IDM-011-003",
+        "TC-API-003-211",
+        "TC-API-003-212",
+        "TC-PAY-FLR-002-203",
+        "TC-API-IDM-009-003"
       ],
-      "notes": "implementation mapping only: PR-L1-2e-3 API-ORD-002 (G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; the Provider side is a test double, G8 and G9 not executed): the owner's cancellation of an unpaid Order; the route is registered and mounted only when the app is given the Provider port and the store; the Stripe adapter is PR-L1-2e-4 and the bootstrap does not pass the dependency"
+      "notes": "implementation mapping only: PR-L1-2e-3 API-ORD-002 (G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; the Provider side is a test double, G8 and G9 not executed): the owner's cancellation of an unpaid Order; the route is registered and mounted only when the app is given the Provider port and the store; PR-L1-2e-4: the Stripe adapter (REL-PAY-016) is wired by the bootstrap; G9 not executed"
     },
     {
       "rule_id": "REL-TMO-002",
       "code_paths": ["apps/api/src/api/services/order-cancel.ts"],
-      "test_case_ids": ["TC-PAY-FLR-002-202"],
+      "test_case_ids": ["TC-PAY-FLR-002-202", "TC-PAY-FLR-002-203"],
       "notes": "implementation mapping only: PR-L1-2e-3 API-ORD-002 (G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; the Provider side is a test double, G8 and G9 not executed): no DB transaction of the API runtime is open while the Provider port is called, and the step 2 record is committed before it"
     },
     {
@@ -10304,6 +10338,22 @@
         "TC-PAY-CHK-003-307"
       ],
       "notes": "PR-L1-3c API-CHK-001"
+    },
+    {
+      "rule_id": "REL-PAY-016",
+      "code_paths": [
+        "packages/providers/stripe/src/checkout-closure.ts",
+        "apps/api/src/bootstrap/index.ts"
+      ],
+      "test_case_ids": [
+        "TC-REL-PAY-016-001",
+        "TC-REL-PAY-016-002",
+        "TC-REL-PAY-016-003",
+        "TC-API-003-211",
+        "TC-PAY-FLR-002-203",
+        "TC-API-IDM-009-003"
+      ],
+      "notes": "implementation mapping only: PR-L1-2e-4 (G1 unit / G4 API / G3 DB / G10 concurrency, synthetic evidence from the Provider double); the Stripe closure of an unpaid Checkout Session, wired by the bootstrap; Provider Contract Smoke (G9, TC-INF-PRV-002-003) is not executed"
     }
   ]
 }
