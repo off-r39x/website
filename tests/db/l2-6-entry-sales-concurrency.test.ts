@@ -220,7 +220,9 @@ describe("TC-BR-SAL-008-002 purchases and a capacity lowered at the same moment 
       const patchA = respond(appOf(pool, actor).update(a.ref, { sales_capacity: 3 }));
       const patchB = respond(appOf(pool, actor).update(b.ref, { sales_capacity: 3 }, OTHER_KEY));
       calls = [...cart, patchA, patchB];
-      await untilBlocked(admin, 6);
+      // The holder keeps only A (the first Offering in id order): the four purchases and the PATCH of A wait on it. The PATCH of B
+      // takes only B, which nobody holds, so it is not blocked: the barrier is five backends, not six.
+      await untilBlocked(admin, 5);
       await holder.query("COMMIT");
       const outcomes = await Promise.all(cart);
       const [ra, rb] = await Promise.all([patchA, patchB]);

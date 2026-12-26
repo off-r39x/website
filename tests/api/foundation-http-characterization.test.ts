@@ -85,6 +85,7 @@ import {
 import { createAuthProxy } from "../../apps/api/src/api/auth-proxy.ts";
 import { AuthFailure } from "../../packages/auth/src/index.ts";
 import { createLogger } from "../../packages/observability/src/index.ts";
+import { createRecordingEntrySalesStore } from "../harness/api/entry-sales-rig.ts";
 import { syntheticOrderCancellation } from "../harness/api/order-cancel-rig.ts";
 import {
   createRecordingOwnerOrderStore,
@@ -98,7 +99,6 @@ import {
 } from "../harness/api/public-read.ts";
 import { createRecordingPurchaseEligibilityStore } from "../harness/api/purchase-eligibility.ts";
 import { syntheticPurchaseStart } from "../harness/api/purchase-start-rig.ts";
-import { createRecordingEntrySalesStore } from "../harness/api/entry-sales-rig.ts";
 import { createRecordingRoleAssignmentStore } from "../harness/api/role-assignment-rig.ts";
 import { createRecordingProfileStore } from "../harness/api/self-profile.ts";
 import { syntheticCursorKey } from "../harness/pagination.ts";
