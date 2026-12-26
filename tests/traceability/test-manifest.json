@@ -416,7 +416,8 @@
       "expected_http": null,
       "expected_domain_postconditions": [
         "each exported constant equals the canonical set with no duplicates",
-        "no extra exports beyond assertNever, the SPEC-030 9.2 display-name policy (DISPLAY_NAME_MAX_CODE_POINTS, normalizeDisplayName), the PR-L2-3 public Entry sales state function evaluatePublicEntryAvailability, and the PR-L1-2a purchase eligibility (PURCHASE_REASONS, evaluatePurchaseEligibility) and Order Purpose (deriveOrderPurpose), the PR-GK-4 public Goods sales state function evaluatePublicSaleAvailability, and the PR-L1-3b Checkout Session expiry (CHECKOUT_SESSION_LIFETIME_SECONDS, CHECKOUT_EXPIRES_AT_MARGIN_SECONDS, checkoutSessionExpiresAt) and provider call budget (CHECKOUT_PROVIDER_CALL_BUDGET_MS)"
+        "no extra exports beyond assertNever, the SPEC-030 9.2 display-name policy (DISPLAY_NAME_MAX_CODE_POINTS, normalizeDisplayName), the PR-L2-3 public Entry sales state function evaluatePublicEntryAvailability, and the PR-L1-2a purchase eligibility (PURCHASE_REASONS, evaluatePurchaseEligibility) and Order Purpose (deriveOrderPurpose), the PR-GK-4 public Goods sales state function evaluatePublicSaleAvailability, and the PR-L1-3b Checkout Session expiry (CHECKOUT_SESSION_LIFETIME_SECONDS, CHECKOUT_EXPIRES_AT_MARGIN_SECONDS, checkoutSessionExpiresAt) and provider call budget (CHECKOUT_PROVIDER_CALL_BUDGET_MS)",
+        "PR-L2-5-0 (SPEC-030 section 8.2): @off-r39x/domain also exports PUBLICATION_TRANSITIONS, isAllowedPublicationTransition and publicationSourcesOf (the Publication State transition table)"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -16759,7 +16760,8 @@
         "@off-r39x/db root exports exactly the 31 runtime names (including validateDatabaseOptions from PR-B3 (the URL and role checks of createDatabase on their own), createWebhookReceiptRepository from PR-L1-4a (the Receipt resolve and the takeover of API-WHK-001), createCheckoutAttemptRepository from PR-L1-3b, createOrderCancellationRepository from PR-L1-2e-3 (the cancel context read, the replay record read and the release of API-ORD-002), createOwnerOrderReadRepository from PR-L1-2e-1a (the owner Order detail read of API-ORD-003), BusinessProfileNotFoundError from PR #126 (the typed missing Profile of the Entry purchase transaction), createOrderReleaseRepository from PR-L1-2e-2, createEntryPurchaseRepository from PR-L1-2c, createPurchaseEligibilityRepository from PR-L1-2b-1, enqueueNotificationRequest and openConsistencyReviewCase from PR-L1-1c, createPublicContentRepository from PR-L2-3, createCurrentProfileRepository from PR-L2-1a, classifyDatabaseError, DatabaseUnavailableError and isDatabaseUnavailableCode from PR-S0-3a, and isDatabaseTemporaryFailure and typeDirectQueryFailure from the PR #66 round 6 follow-up) and does not export the schema",
         "PR-L1-2e-3: the root runtime surface has createOrderCancellationRepository (28 names), a new Operation's read and release (SPEC-110 section 30), not an implementation detail",
         "PR-L1-3c: @off-r39x/db also exports createCheckoutContinuationRepository (the NOOP record of API-CHK-001), 32 runtime names in all",
-        "PR-L2-4a: @off-r39x/db root also exports createRoleAssignmentRepository (the Role Assignment list of API-ADM-ROL-001), so it exports exactly the 33 runtime names (with createCheckoutContinuationRepository of PR-L1-3c)"
+        "PR-L2-4a: @off-r39x/db root also exports createRoleAssignmentRepository (the Role Assignment list of API-ADM-ROL-001), so it exports exactly the 33 runtime names (with createCheckoutContinuationRepository of PR-L1-3c)",
+        "PR-L2-5-0: @off-r39x/db root also exports createCapabilityDenialRepository (the Capability denial Audit of API-ADM-CNT-*, SPEC-160 section 36.3), so it exports exactly the 34 runtime names; the DB-TIM-004 fragments of packages/db/src/updated-at.ts are internal to packages/db and not exported from the root"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -20902,7 +20904,8 @@
         "PR-L1-2e-1b (API-ORD-001): the runtime surface gains orderListQuerySchema and orderListResponseSchema, 40 runtime values in all (orderListItemSchema is not exported)",
         "PR-L1-2e-3 (API-ORD-002): the runtime surface gains createSelfOrderCancelRpc, orderCancelRequestSchema and orderCancelResponseSchema, 43 runtime values in all (orderListItemSchema is still not exported)",
         "PR-L1-3c (API-CHK-001): the runtime surface gains checkoutRequestSchema, checkoutResponseSchema and createSelfCheckoutRpc, 46 runtime values in all",
-        "PR-L2-4a: @off-r39x/api-contract also exports createAdminRolesRpc, roleAssignmentListQuerySchema and roleAssignmentListResponseSchema for API-ADM-ROL-001 (49 runtime values in all, with the three of PR-L1-3c); the compile-time check that AppType carries GET /api/v1/admin/role-assignments is added with the builder in PR-L2-4a C4"
+        "PR-L2-4a: @off-r39x/api-contract also exports createAdminRolesRpc, roleAssignmentListQuerySchema and roleAssignmentListResponseSchema for API-ADM-ROL-001 (49 runtime values in all, with the three of PR-L1-3c); the compile-time check that AppType carries GET /api/v1/admin/role-assignments is added with the builder in PR-L2-4a C4",
+        "PR-L2-5-0 (SPEC-110 section 46.1, UCR-110-027): the runtime surface gains expectedUpdatedAtSchema, publicationCommandRequestSchema and publicContentTextSchema, 55 runtime values in all"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -49028,7 +49031,7 @@
       "fault_points": [],
       "expected_http": null,
       "expected_domain_postconditions": [
-        "The base ROUTES has GET /api/v1/admin/role-assignments once, as API-ADM-ROL-001 in class self_read with no resource reference (SPEC-110 section 56.1); the admin routes of ROUTES are the three Role Assignment Operations: the list, the grant (API-ADM-ROL-002) and the deactivation (API-ADM-ROL-003, PR-L2-4b)",
+        "The base ROUTES has GET /api/v1/admin/role-assignments once, as API-ADM-ROL-001 in class self_read with no resource reference (SPEC-110 section 56.1); the routes under /api/v1/admin/role-assignments are exactly the three Role Assignment Operations: the list, the grant (API-ADM-ROL-002) and the deactivation (API-ADM-ROL-003, PR-L2-4b); no other API-ADM-ROL-* Operation is registered (PR-L2-5-0: admin routes of other resources, such as API-ADM-CNT-*, are outside this case)",
         "classifyRequest gives the path self_read and API-ADM-ROL-001 for GET; a trailing slash, a path with a reference, a PUT, a PATCH, a DELETE, a GET of the deactivate path and an unregistered admin path are unclassified; assertRouteRegistry accepts the base ROUTES and the path is one of the logged http_route values"
       ],
       "expected_db_postconditions": [],
@@ -49314,7 +49317,7 @@
       "fault_points": [],
       "expected_http": null,
       "expected_domain_postconditions": [
-        "The base ROUTES has POST /api/v1/admin/role-assignments once as API-ADM-ROL-002 and POST /api/v1/admin/role-assignments/:role_assignment_ref/deactivate once as API-ADM-ROL-003, both in class role_assignment with the Stage 3 reference target_profile_ref; the admin routes are exactly ROL-001, ROL-002 and ROL-003",
+        "The base ROUTES has POST /api/v1/admin/role-assignments once as API-ADM-ROL-002 and POST /api/v1/admin/role-assignments/:role_assignment_ref/deactivate once as API-ADM-ROL-003, both in class role_assignment with the Stage 3 reference target_profile_ref; the routes under /api/v1/admin/role-assignments are exactly ROL-001, ROL-002 and ROL-003 and no other API-ADM-ROL-* Operation is registered (PR-L2-5-0: other admin resources are outside this case)",
         "classifyRequest gives each method and path its class and Operation and only that method; assertRouteRegistry accepts the base ROUTES and both paths are logged http_route values (TC-API-ADM-ROL-001-006 and the api-contract surface are updated with it, plan O-5)"
       ],
       "expected_db_postconditions": [],
@@ -50715,6 +50718,175 @@
       "expected_observability": [],
       "sensitivity_class": "synthetic",
       "critical": false
+    },
+    {
+      "test_case_id": "TC-SPEC-030-8-2-001",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": ["SPEC-030-8.2", "SPEC-110-46.1-4"],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Static import of @off-r39x/domain (packages/domain/src/publication.ts); no I/O, clock, database or provider",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "PR-L2-5-0 L2-5 common helper (G1 unit, synthetic evidence; G8 not executed): PUBLICATION_TRANSITIONS is exactly the five transitions of SPEC-030 section 8.2 (DRAFT to PUBLISHED, PUBLISHED to DRAFT, PUBLISHED to ARCHIVED, DRAFT to ARCHIVED, ARCHIVED to DRAFT) as a frozen array",
+        "Of the nine (from, to) pairs isAllowedPublicationTransition is true for those five only; ARCHIVED to PUBLISHED is false and no state is a transition to itself",
+        "publicationSourcesOf gives PUBLISHED from DRAFT only, DRAFT from PUBLISHED and ARCHIVED, ARCHIVED from DRAFT and PUBLISHED (frozen arrays); PublicationSourceOf<'PUBLISHED'> is 'DRAFT' only at compile time; the allowed current states of publish, archive and restore-draft of SPEC-110 section 46.1 item 4 are a subset of the table"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-SPEC-110-46-1-001",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "SPEC-110-46.1-1",
+        "SPEC-110-46.1-3",
+        "SPEC-110-46.1-7",
+        "SEC-API-011",
+        "SEC-API-012"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Static import of @off-r39x/api-contract (packages/api-contract/src/schemas/admin-content-common.ts); schemas only, no I/O, clock or database",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "PR-L2-5-0 L2-5 common helper (G1 unit, synthetic evidence; G8 not executed): expectedUpdatedAtSchema accepts a real instant in the canonical form YYYY-MM-DDTHH:mm:ss.sssZ only and returns it unchanged; a fraction that is not three digits (microseconds included), an offset, a lower-case z, a missing zone, an impossible instant (02-30, 24:00), surrounding whitespace, an empty string, null, a number and a Date are refused (400 VALIDATION_FAILED at the route, never a 409)",
+        "publicationCommandRequestSchema is the strict { expected_updated_at } body: {}, null, a missing or null expected_updated_at, state, published_at, action, ids and unknown keys are refused",
+        "publicContentTextSchema({ maxCodePoints, allowLineFeed }) trims as String.prototype.trim, counts Unicode code points after the trim (1 and max accepted, max + 1 refused, astral characters count once), refuses an empty or space-only text and a non-string, refuses every Cc character (NUL, TAB, CR, U+0085, ESC, DEL) and U+000A unless allowLineFeed, refuses a lone surrogate without replacing it, and throws at definition for a maxCodePoints that is not an integer of at least 1"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-DB-TIM-004-001",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": ["DB-TIM-004", "SEC-API-018", "SEC-API-019"],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Static import of packages/db/src/updated-at.ts (internal to packages/db, not exported from the root); string functions only, no database connection",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "PR-L2-5-0 L2-5 common helper (G1 unit, synthetic evidence; G8 not executed): advanceUpdatedAtSql, expectedUpdatedAtMatchSql and updatedAtWireSql return exactly greatest(transaction_timestamp(), date_trunc('milliseconds', <column>) + interval '1 millisecond'), (date_trunc('milliseconds', <column>) = $n::timestamptz) and to_char(date_trunc('milliseconds', <column>) AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"')",
+        "The only dollar sign of a fragment is the placeholder of the match; a column other than updated_at or a lower-case <alias>.updated_at of at most 63 characters, and a parameter that is not an integer from 1 to 65535, throw an Error whose fixed message holds no value; no fragment holds a semicolon or a comment"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-DB-TIM-004-002",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": ["DB-TIM-004", "SPEC-110-46.1-3", "SPEC-110-46.1-5"],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); synthetic Event and FAQ rows written and positioned at a microsecond instant by the administrator connection (tests/harness/db/public-content-rows.ts, tests/harness/db/updated-at.ts); the fragments of packages/db/src/updated-at.ts run as app_api_runtime over verified TLS inside a transaction that is rolled back",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "PR-L2-5-0 L2-5 common helper (G3 DB, synthetic evidence; G8 not executed): for a row at ...12.123999 the match is true for ...12.123, false for ...12.124 and ...12.122, and NULL for a NULL expectation; the wire value truncates (...12.999999 is ...12.999)",
+        "An UPDATE with the advance fragment sets ...124000 from ...123999 and, in the same transaction, ...125000; the wire value changes every time and the value held before no longer matches; from ...123000 and ...123500 the result is ...124000; a row in the past is set to transaction_timestamp() and a second UPDATE in the same transaction still moves the wire value forward"
+      ],
+      "expected_db_postconditions": [
+        "A statement that does not UPDATE (the lock-and-judge SELECT of a NOOP) leaves updated_at unchanged to the microsecond; the harness sets and reads updated_at to the microsecond on app.events, app.faq_items, app.announcements and app.sponsor_logos"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-SEC-AZ-009-001",
+      "level": "Security",
+      "suite": "security",
+      "upstream_rule_ids": [
+        "SEC-AZ-009",
+        "SPEC-160-36.3",
+        "OBS-AUD-005",
+        "AR-ROLE-012",
+        "SEC-ABU-029"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "A small Hono app with the request context middleware, createPublicContentGuard and an onError that records the thrown ApiFailure / AuthFailure; a stub token verifier and Principal source, a no-op rate limit hook set, a recording logger and the recording Capability denial store of tests/harness/api/capability-denial-store.ts (the port is declared by the harness, not imported); no database, clock or provider",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": ["synthetic_exception"],
+      "expected_http": [403, 401, 503, 200],
+      "expected_domain_postconditions": [
+        "PR-L2-5-0 L2-5 common helper (G5 security, synthetic evidence; G8 not executed): a missing dependency or a failed resource prerequisite is 503 before any token is verified or Principal read and writes no denial; no token (401), an Email that is not verified and a verified Principal with no Business Profile are refused with no denial",
+        "A Staff-only Principal and a Principal with no Role get the existing AuthFailure denied (403) rethrown and the store is called exactly once with the Operation given to the guard, public_content.manage, the response's request id, an execution id, actor type STAFF or AUTHENTICATED_USER, the Actor's Business Profile, target type PUBLIC_CONTENT and a target reference only when the route supplies a lower-case canonical UUID (otherwise null); the input holds no body, query or header value",
+        "A store that answers failed temporary, failed unexpected or throws leaves the refusal unchanged and logs observability.audit.write_failed once at ERROR; an Administrator (also with Staff) reaches the handler with authorizationConfirmed set and no denial; the Role is read on every request; a 400, 404 or 409 thrown after the guard writes no denial; request headers, query and body naming a Role change nothing"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "One CAPABILITY_DENIED security event per refusal; observability.audit.write_failed once per failed denial audit"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-SPEC-160-36-3-001",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": ["SPEC-160-36.3", "OBS-AUD-004", "OBS-AUD-006", "SEC-AZ-009"],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createCapabilityDenialRepository on app_api_runtime over verified TLS (a pool on a closed port and the commit-acknowledgement proxy of tests/harness/db/commit-proxy.ts for the temporary failures); every row read back on the administrator connection (tests/harness/db/role-assignment-fixtures.ts roleAuditRows)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "FP.AUDIT.INSERT_FAILURE",
+        "FP.DB.AFTER_COMMIT_SENT_BEFORE_ACK",
+        "database_unreachable"
+      ],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "PR-L2-5-0 L2-5 common helper (G3 DB, synthetic evidence; G8 not executed): recordCapabilityDenial answers written for a denial of a Staff Actor or a plain signed-in Actor, never throws, and answers failed unexpected for an input the writer refuses or a 42501 from the database, and failed temporary for an unreachable database and a lost COMMIT answer"
+      ],
+      "expected_db_postconditions": [
+        "One audit_events row: PRIVILEGED_OPERATION_DENIED, actor_type and actor_ref of the input, effective_role NULL, capability public_content.manage, the Operation ID of the input, target_type PUBLIC_CONTENT, target_ref NULL or the supplied UUID, precondition FAILED, audit_result REJECTED, failure_class SECURITY_FAILURE, reason_code CAPABILITY_DENIED, before_state and after_state NULL, changed_fields empty, safe_change_summary {}, transport_idempotency_fp NULL; no e-mail address or request text in any column",
+        "A failed unexpected or failed temporary attempt leaves no row, except a lost COMMIT answer, which was committed"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
     }
   ]
 }
