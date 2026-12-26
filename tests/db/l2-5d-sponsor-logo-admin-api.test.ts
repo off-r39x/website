@@ -19,7 +19,7 @@ import { createApp } from "../../apps/api/src/api/app.ts";
 import type { PrincipalRecord } from "../../packages/auth/src/index.ts";
 import * as dbPackage from "../../packages/db/src/index.ts";
 import { issueLogoCursor } from "../harness/api/sponsor-logo-admin-rig.ts";
-import { prepareFoundationDatabase } from "../harness/db/foundation.ts";
+import { installSyntheticDirectory, prepareFoundationDatabase } from "../harness/db/foundation.ts";
 import { failingStatement, sqlstateError } from "../harness/db/owner-order-faults.ts";
 import { insertEvent, resetPublicContent } from "../harness/db/public-content-rows.ts";
 import { fingerprintAllTables } from "../harness/db/purchase-eligibility-rows.ts";
@@ -62,6 +62,7 @@ beforeAll(async () => {
   admin = new Client({ connectionString: url });
   await admin.connect();
   await prepareFoundationDatabase(admin);
+  await installSyntheticDirectory(admin);
   ca = await readFile(caPath as string, "utf8");
   const runtimeUrl = new URL(url as string);
   runtimeUrl.username = "app_api_runtime";
@@ -146,7 +147,7 @@ const refsOf = (pages: Page[]): string[] =>
   pages.flatMap((page) => page.items.map((item) => item.logo_ref));
 
 const LEGACY_IMAGE = "http://legacy.example.com/old.png";
-const LONG_IMAGE = `https://logos.example.com/${"a".repeat(2024)}`;
+const LONG_IMAGE = `https://logos.example.com/${"a".repeat(2022)}`;
 
 describe("TC-API-006-501 the Sponsor Logos of the Event, every Publication State, in sort_order then reference order, page by page, as the database holds them (API-ADM-CNT-017, API-ADM-CNT-018, API-ADM-READ-002, API-QRY-002, API-QRY-004, API-QRY-005, OBS-AUD-013)", () => {
   let actor: SeededProfile;

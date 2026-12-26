@@ -1,3 +1,4 @@
+import { createHmac } from "node:crypto";
 import * as contract from "@off-r39x/api-contract";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
@@ -252,7 +253,8 @@ describe("TC-API-006-002 API-ADM-CNT-017 and 018: the SPEC-110 §47.1 list and d
   });
 
   it("TC-API-006-002 (f2) an upper-case reference is the same Logo: the store gets the lower-case reference", async () => {
-    const row = logoRow(0xb);
+    // A reference with hex letters; logoRow(n) is for n 1..9 only (its instants are built from n).
+    const row = logoRow(1, { logoRef: ref(0xa0b) });
     const r = rigWithRows([row]);
     const res = await r.getLogo(row.logoRef.toUpperCase());
     expect(res.status).toBe(200);
@@ -265,7 +267,7 @@ describe("TC-API-006-002 API-ADM-CNT-017 and 018: the SPEC-110 §47.1 list and d
       imageUrl: "http://legacy.example.com/old.png",
       linkUrl: "https://www.example.com/a?utm=1",
     });
-    const long = logoRow(2, { imageUrl: `https://logos.example.com/${"a".repeat(2024)}` });
+    const long = logoRow(2, { imageUrl: `https://logos.example.com/${"a".repeat(2022)}` });
     expect(long.imageUrl).toHaveLength(2048);
     const r = rigWithRows([legacy, long]);
     for (const row of [legacy, long]) {
@@ -337,6 +339,29 @@ const forgedBody = async (res: Response) => {
   return text;
 };
 const keyOf = (value: unknown[]) => value as never;
+/** A token the app's own cursor would refuse to issue (a sort key that is not a safe integer), signed as the app verifies it. */
+const forgedCursor = (
+  operationId: string,
+  keys: unknown[],
+  binding = logoListBinding(),
+): string => {
+  const payload = Buffer.from(
+    JSON.stringify({ v: 1, kv: LIST_KEY.version, k: keys, r: POSITION.logoRef }),
+    "utf8",
+  );
+  const part = payload.toString("base64url");
+  const canonical = JSON.stringify(
+    Object.fromEntries(
+      Object.entries(binding)
+        .filter(([, value]) => value !== undefined)
+        .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+    ),
+  );
+  const mac = createHmac("sha256", LIST_KEY.key)
+    .update(JSON.stringify(["r39x/list-cursor/v1", operationId, canonical, part]), "utf8")
+    .digest();
+  return Buffer.concat([mac, payload]).toString("base64url");
+};
 const asOperation = (
   operationId: string,
   keys: z.ZodType<readonly (string | number | null)[]>,
@@ -469,7 +494,8 @@ describe("TC-API-006-002 the cursor of 017 is signed and bound to the Operation 
       ["a text key", asOperation("API-ADM-CNT-017", z.tuple([z.string()]), ["20"])],
       ["a negative key", asOperation("API-ADM-CNT-017", z.tuple([z.number()]), [-1])],
       ["2147483648", asOperation("API-ADM-CNT-017", z.tuple([z.number()]), [2147483648])],
-      ["a fraction", asOperation("API-ADM-CNT-017", z.tuple([z.number()]), [1.5])],
+      // The shared cursor refuses to sign a non-integer, so this token is forged with the MAC the app checks.
+      ["a fraction", forgedCursor("API-ADM-CNT-017", [1.5])],
       ["null", asOperation("API-ADM-CNT-017", z.tuple([z.null()]), [null])],
       ["two keys", asOperation("API-ADM-CNT-017", z.tuple([z.number(), z.number()]), [20, 1])],
       ["no key", asOperation("API-ADM-CNT-017", z.tuple([]), [])],
@@ -572,7 +598,9 @@ describe("TC-API-006-002 failures of the store and of the configuration are 5xx 
       expect(body.error.code).toBe("INTERNAL_ERROR");
       expect(body).not.toHaveProperty("data");
       expect(text).not.toContain(ref(0xa02));
+      // The route lower-cases the path, so a row stored with an upper-case reference is handed over by the store, not looked up.
       const one = rigWithRows([row]);
+      one.logos.setDetail({ kind: "found", logo: row });
       const detail = await one.getLogo(row.logoRef.toLowerCase());
       expect(detail.status, JSON.stringify(row)).toBe(500);
       expect(await detail.json()).not.toHaveProperty("data");
