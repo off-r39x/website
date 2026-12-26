@@ -225,13 +225,13 @@ const ERROR_CODE = /^[A-Z][A-Z0-9_]{0,63}$/;
 const MAX_SESSION_ID_LENGTH = 255;
 /** SPEC-150 REL-PAY-013: a PENDING Attempt strictly older than this (exactly this long is still in progress) is an unknown result. */
 const STALE_PENDING_SECONDS = 60;
-const SERVED_PURPOSES = ["ENTRY_TICKET_PURCHASE", "GOODS_PURCHASE", "ENTRY_GOODS_PURCHASE"];
+export const SERVED_PURPOSES = ["ENTRY_TICKET_PURCHASE", "GOODS_PURCHASE", "ENTRY_GOODS_PURCHASE"];
 const DEADLINE_ISO = `to_char(%s AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`;
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
+export const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-function requireExactKeys(value: unknown, keys: readonly string[], field: string): void {
+export function requireExactKeys(value: unknown, keys: readonly string[], field: string): void {
   if (!isRecord(value)) throw new RangeError(`${field} must be an object`);
   const actual = Object.keys(value).sort();
   const expected = [...keys].sort();
@@ -239,7 +239,7 @@ function requireExactKeys(value: unknown, keys: readonly string[], field: string
     throw new RangeError(`${field} has an unexpected or missing field`);
 }
 
-const requireUuid = (value: unknown, field: string): string => {
+export const requireUuid = (value: unknown, field: string): string => {
   if (typeof value !== "string" || !UUID.test(value))
     throw new RangeError(`${field} must be a lowercase UUID`);
   return value;
@@ -250,7 +250,7 @@ const requireDigest = (value: unknown, field: string): void => {
     throw new RangeError(`${field} must be 32 bytes`);
 };
 
-const requireSafeInteger = (value: unknown, field: string, minimum: number): number => {
+export const requireSafeInteger = (value: unknown, field: string, minimum: number): number => {
   if (typeof value !== "number" || !Number.isSafeInteger(value) || value < minimum)
     throw new RangeError(`${field} must be a safe integer of at least ${minimum}`);
   return value;
@@ -326,9 +326,9 @@ function checkBindInput(input: unknown): BindCheckoutInput {
 
 // ---- row helpers ----
 
-type Run = <Row extends object>(text: string, values: unknown[]) => Promise<Row[]>;
+export type Run = <Row extends object>(text: string, values: unknown[]) => Promise<Row[]>;
 
-type OrderRow = {
+export type OrderRow = {
   id: string;
   public_ref: string;
   state: string;
@@ -338,7 +338,7 @@ type OrderRow = {
   purchase_cause_key: string;
 };
 
-const ORDER_COLUMNS = `o.id::text AS id, o.public_ref::text AS public_ref, o.state, o.purpose, o.currency,
+export const ORDER_COLUMNS = `o.id::text AS id, o.public_ref::text AS public_ref, o.state, o.purpose, o.currency,
        o.total_amount::text AS total_amount, o.purchase_cause_key::text AS purchase_cause_key`;
 
 function toOrderState(value: string): OrderState {
@@ -354,7 +354,7 @@ function requireServedPurpose(order: OrderRow): void {
 }
 
 /** DB-ORD-003: the Order total is the sum of its Items, and there is at least one Item. A difference is a defect. */
-async function requireConsistentTotal(run: Run, order: OrderRow): Promise<void> {
+export async function requireConsistentTotal(run: Run, order: OrderRow): Promise<void> {
   const sum = (
     await run<{ total: string | null; items: number }>(
       `SELECT sum(line_total_amount)::text AS total, count(*)::int AS items
@@ -370,7 +370,7 @@ async function requireConsistentTotal(run: Run, order: OrderRow): Promise<void> 
  * Every Entry Allocation and Goods Allocation of the Order is HELD and every Goods Order Item is PENDING_PAYMENT,
  * one to one with the Order Items (PAY-CHK-013). Read under the Order lock, which the release path takes too.
  */
-async function resourcesHeld(run: Run, orderId: string): Promise<boolean> {
+export async function resourcesHeld(run: Run, orderId: string): Promise<boolean> {
   const row = (
     await run<{ held: boolean }>(
       `SELECT (entry_items = entry_allocations AND entry_items = entry_held
@@ -423,7 +423,7 @@ async function salesConditionsHold(run: Run, orderId: string): Promise<boolean> 
   return row.failing === 0;
 }
 
-type AttemptRow = {
+export type AttemptRow = {
   id: string;
   public_ref: string;
   attempt_no: number;
@@ -432,7 +432,7 @@ type AttemptRow = {
   started_ms: string | null;
 };
 
-const ATTEMPT_COLUMNS = `id::text AS id, public_ref::text AS public_ref, attempt_no, creation_result,
+export const ATTEMPT_COLUMNS = `id::text AS id, public_ref::text AS public_ref, attempt_no, creation_result,
        stripe_idempotency_key,
        floor(extract(epoch FROM provider_request_started_at) * 1000)::text AS started_ms`;
 
@@ -456,10 +456,10 @@ async function pendingIsStale(run: Run, attemptId: string): Promise<boolean> {
 }
 
 /** The time left (ms, cut down; negative when past) from the database's clock_timestamp() to a deadline, one value. */
-const REMAINING_MS = `floor(extract(epoch FROM (%d - n.now)) * 1000)::bigint::text`;
-const remainingMs = (deadline: string): string => REMAINING_MS.replace("%d", deadline);
+export const REMAINING_MS = `floor(extract(epoch FROM (%d - n.now)) * 1000)::bigint::text`;
+export const remainingMs = (deadline: string): string => REMAINING_MS.replace("%d", deadline);
 
-const toMs = (text: string | null, field: string): number => {
+export const toMs = (text: string | null, field: string): number => {
   const value = Number(text);
   if (text === null || !Number.isSafeInteger(value))
     throw new Error(`${field} is not a safe integer`);
@@ -467,7 +467,7 @@ const toMs = (text: string | null, field: string): number => {
 };
 
 /** The provider input of an Attempt that was started (plan step 9): the Order Items as stored, in line order. */
-async function requestSnapshot(
+export async function requestSnapshot(
   run: Run,
   order: OrderRow,
   attempt: { publicRef: string; key: string; startedMs: number },
@@ -494,10 +494,10 @@ async function requestSnapshot(
 
 type Outcome = { result: CheckoutAttemptPrepare; wrote: boolean };
 
-type Monotonic = () => number;
+export type Monotonic = () => number;
 
 /** A clock that does not return a finite number is a defect (plan D-10). */
-function readMonotonic(monotonic: Monotonic): number {
+export function readMonotonic(monotonic: Monotonic): number {
   const value = monotonic();
   if (typeof value !== "number" || !Number.isFinite(value))
     throw new Error("monotonicNow returned a value that is not a finite number");

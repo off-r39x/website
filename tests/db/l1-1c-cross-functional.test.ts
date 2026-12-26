@@ -30,6 +30,11 @@ import {
   liveUngrantedSelectColumns,
   ORDER_API_SELECT_COLUMNS,
 } from "../harness/db/order-runtime-grants.ts";
+import {
+  expectedReconCaseAclSnapshotAdditions,
+  RECON_CASE_INSERT_COLUMNS,
+  RECON_CASE_SELECT_COLUMNS,
+} from "../harness/db/reconciliation-runtime-grants.ts";
 
 // PR-L1-1c C1: the two cross-functional tables of migration 0010 (app.notification_requests and
 // app.consistency_review_cases) and the two repository functions that write them on the caller's transaction
@@ -1560,7 +1565,9 @@ describe("TC-DB-FK-002-007 the cross-functional foreign keys restrict deletes an
 // PR-L2-1d: migration 0012 opens the Case table to app_api_runtime by column privileges only (TC-SEC-DB-001-009 checks
 // them one by one). What this block keeps is that nothing else opened the two 0010 tables: no table-level privilege for
 // anybody, nothing for the other roles and PUBLIC, notification_requests open to app_api_runtime only through the three 0013 SELECT columns (closed to every other runtime role), and the column
-// ACL of the Case table is exactly the eleven entries of 0012 and 0014 (hand-written below).
+// ACL of the Case table is exactly the eleven entries of 0012 and 0014 (hand-written below) plus, since PR-L1-3d (0019), the
+// ten column entries of app_reconciliation_runtime (SELECT 5, INSERT 5; the single hand-written source is
+// tests/harness/db/reconciliation-runtime-grants.ts, RECON_CASE_*, checked on its own by TC-SEC-DB-001-017).
 const API_CASE_COLUMN_ACL = [
   // PR-L2-1d (0012) and PR-L1-2e-2a (0014), in column order. 0014 adds: the epoch count by Order (SELECT order_id) and the
   // Case of a counter shortage (INSERT order_id, details).
@@ -1581,7 +1588,12 @@ const API_CASE_COLUMN_ACL = [
   "notification_requests.state:app_api_runtime:SELECT:false",
 ];
 
-describe("TC-SEC-DB-001-007 no runtime role has a table-level privilege on the two cross-functional tables, and only the Case-table column privileges of 0012 and 0014 and 0013's notification_requests column privileges of app_api_runtime are open (plan U-7, PR-L2-1d, real PostgreSQL 17)", () => {
+// 0019 (PR-L1-3d): the ACL entries of app_reconciliation_runtime on the Case table, in this file's `table.column:role:privilege:grantable` form.
+const RECON_CASE_COLUMN_ACL = expectedReconCaseAclSnapshotAdditions().map((entry) =>
+  entry.replace(/^column:/, ""),
+);
+
+describe("TC-SEC-DB-001-007 no runtime role has a table-level privilege on the two cross-functional tables, and only the Case-table column privileges of 0012 and 0014 and 0019 (app_reconciliation_runtime: SELECT 5, INSERT 5) and 0013's notification_requests column privileges of app_api_runtime are open (plan U-7, PR-L2-1d, PR-L1-3d, real PostgreSQL 17)", () => {
   const PRIVILEGES = [
     "SELECT",
     "INSERT",
@@ -1618,7 +1630,7 @@ describe("TC-SEC-DB-001-007 no runtime role has a table-level privilege on the t
     }
   });
 
-  it("TC-SEC-DB-001-007 the table ACLs name only app_migrator, the only column ACL is the eleven entries of 0012 and 0014 on the Case table and the three 0013 SELECT entries on notification_requests, all of app_api_runtime, and no role may use the two identity sequences", async () => {
+  it("TC-SEC-DB-001-007 the table ACLs name only app_migrator, the only column ACL is the eleven entries of 0012 and 0014 on the Case table and the three 0013 SELECT entries on notification_requests, all of app_api_runtime, plus the ten 0019 entries of app_reconciliation_runtime on the Case table, and no role may use the two identity sequences", async () => {
     const withAcl = (
       await admin.query(
         `SELECT c.relname || '.' || a.attname || ':' ||
@@ -1632,7 +1644,10 @@ describe("TC-SEC-DB-001-007 no runtime role has a table-level privilege on the t
     ).rows
       .map((row) => row.entry as string)
       .sort();
-    expect(withAcl).toEqual([...API_CASE_COLUMN_ACL].sort());
+    expect(RECON_CASE_COLUMN_ACL).toHaveLength(
+      RECON_CASE_SELECT_COLUMNS.length + RECON_CASE_INSERT_COLUMNS.length,
+    );
+    expect(withAcl).toEqual([...API_CASE_COLUMN_ACL, ...RECON_CASE_COLUMN_ACL].sort());
     for (const table of CROSS_FUNCTIONAL_TABLES) {
       const grantees = (
         await admin.query(
@@ -1656,13 +1671,30 @@ describe("TC-SEC-DB-001-007 no runtime role has a table-level privilege on the t
         ).toBe(false);
   });
 
-  it("TC-SEC-DB-001-007 the three runtime pools are refused SELECT 1, INSERT, UPDATE, DELETE and TRUNCATE on both tables with 42501, except that app_api_runtime keeps its 0012 and 0014 column privileges on the Case table and reads its three 0013 notification_requests columns (SELECT * and every ungranted notification_requests column stay 42501; UPDATE, DELETE and TRUNCATE stay refused)", async () => {
+  it("TC-SEC-DB-001-007 the three runtime pools are refused SELECT 1, INSERT, UPDATE, DELETE and TRUNCATE on both tables with 42501, except that app_api_runtime keeps its 0012 and 0014 column privileges on the Case table, app_reconciliation_runtime holds only the 0019 Case columns (those read and insert; SELECT *, every ungranted column, an INSERT naming another column, UPDATE, DELETE and TRUNCATE stay 42501) and app_api_runtime reads its three 0013 notification_requests columns (SELECT * and every ungranted notification_requests column stay 42501; UPDATE, DELETE and TRUNCATE stay refused)", async () => {
     const ungrantedSelect = await liveUngrantedSelectColumns(admin);
+    const liveColumnNames = async (table: string): Promise<string[]> =>
+      (
+        await admin.query(
+          `SELECT a.attname FROM pg_attribute a
+            WHERE a.attrelid = $1::regclass AND a.attnum > 0 AND NOT a.attisdropped ORDER BY a.attnum`,
+          [`app.${table}`],
+        )
+      ).rows.map((row) => row.attname as string);
     for (const [role] of RUNTIME_SERVICES) {
       const pool = poolOf(role);
       for (const golden of GOLDEN_TABLES) {
         const column = golden.columns[1]?.[0] as string;
         const opened = role === "app_api_runtime" && golden.table === CONSISTENCY_REVIEW_CASES;
+        const reconCase =
+          role === "app_reconciliation_runtime" && golden.table === CONSISTENCY_REVIEW_CASES;
+        if (reconCase)
+          await expect(
+            pool.query(
+              `SELECT ${RECON_CASE_SELECT_COLUMNS.join(", ")} FROM app.${golden.table} WHERE false`,
+            ),
+            `${role}: granted 0019 columns of ${golden.table}`,
+          ).resolves.toBeDefined();
         // 0013 opens three notification_requests columns to app_api_runtime only: there `SELECT 1` passes, so `SELECT *`
         // and each ungranted column are checked instead, and the granted columns must read.
         const granted =
@@ -1673,19 +1705,29 @@ describe("TC-SEC-DB-001-007 no runtime role has a table-level privilege on the t
             `${role}: granted columns of ${golden.table}`,
           ).resolves.toBeDefined();
         for (const statement of [
-          ...(opened
-            ? []
-            : [
-                ...(granted.length > 0
-                  ? [
-                      `SELECT * FROM app.${golden.table}`,
-                      ...(ungrantedSelect[golden.table] ?? []).map(
-                        (name) => `SELECT "${name}" FROM app.${golden.table}`,
-                      ),
-                    ]
-                  : [`SELECT 1 FROM app.${golden.table}`]),
-                `INSERT INTO app.${golden.table} DEFAULT VALUES`,
-              ]),
+          ...(reconCase
+            ? [
+                `SELECT * FROM app.${golden.table}`,
+                ...(await liveColumnNames(golden.table))
+                  .filter((name) => !RECON_CASE_SELECT_COLUMNS.includes(name))
+                  .map((name) => `SELECT "${name}" FROM app.${golden.table}`),
+                ...(await liveColumnNames(golden.table))
+                  .filter((name) => !RECON_CASE_INSERT_COLUMNS.includes(name))
+                  .map((name) => `INSERT INTO app.${golden.table} ("${name}") VALUES (DEFAULT)`),
+              ]
+            : opened
+              ? []
+              : [
+                  ...(granted.length > 0
+                    ? [
+                        `SELECT * FROM app.${golden.table}`,
+                        ...(ungrantedSelect[golden.table] ?? []).map(
+                          (name) => `SELECT "${name}" FROM app.${golden.table}`,
+                        ),
+                      ]
+                    : [`SELECT 1 FROM app.${golden.table}`]),
+                  `INSERT INTO app.${golden.table} DEFAULT VALUES`,
+                ]),
           `UPDATE app.${golden.table} SET ${column} = ${column} WHERE false`,
           `DELETE FROM app.${golden.table} WHERE false`,
           `TRUNCATE app.${golden.table}`,

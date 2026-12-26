@@ -110,28 +110,110 @@ export const RECON_TABLES = [...RECON_COLUMN_TABLES, AUDIT_EVENTS];
 /** The number of column ACL entries 0018 adds: 33 SELECT + 6 UPDATE + 6 INSERT; plus one table ACL entry on audit_events. */
 export const RECON_COLUMN_ACL_ENTRY_COUNT = 45;
 
+// ---- PR-L1-3d: migration 0019 (the Consistency Review Case privileges, REL-REC-020; plan C2) ---------------------------------------
+// 0019 is found by its name, `NNNN_checkout_reconciliation_case_grants.sql` (RECON_CASE_MIGRATION_FILE), never by the number 0019: the
+// number depends on the order in which this PR and the other grant migrations merge (#163 did the same for 0018). It is GRANT-only
+// (expand-only, schema-contract.json unchanged). What it grants app_reconciliation_runtime on app.consistency_review_cases, and nothing else:
+//   SELECT (public_ref, dedupe_key, reason_code, checkout_attempt_id, resolved_at)
+//       the unresolved-Case check (any reason, by Attempt), the epoch count (resolved Cases of the same reason and Attempt), the re-select
+//       after a 23505, and the RETURNING of the INSERT;
+//   INSERT (dedupe_key, reason_code, order_id, checkout_attempt_id, details)
+//       REL-REC-020's two target foreign keys and the `{condition, provider_status}` snapshot; no other target FK, no auth_subject.
+// Never granted: UPDATE of any column (resolving a Case is API-ADM-REC-007's; `details` of an existing Case is never changed, REL-REC-020),
+// DELETE, TRUNCATE, the other FK columns, auth_subject, opened_at, resolution_note, the grant option, any other role.
+// The plan allows 0019 to add a column that T2 / T4 need on a table 0018 already covers ("0018 で足りない列があれば足す"); the only column the
+// tests accept is a SELECT of payment_bindings.order_id (RECON_0019_ALLOWED_EXTRA_ACL_ENTRIES). Anything else is a failure to be explained.
+export const RECON_CASES = "consistency_review_cases";
+export const RECON_CASE_MIGRATION_FILE = /^\d{4}_checkout_reconciliation_case_grants\.sql$/;
+export const RECON_CASE_SELECT_COLUMNS: readonly string[] = [
+  "public_ref",
+  "dedupe_key",
+  "reason_code",
+  "checkout_attempt_id",
+  "resolved_at",
+];
+export const RECON_CASE_INSERT_COLUMNS: readonly string[] = [
+  "dedupe_key",
+  "reason_code",
+  "order_id",
+  "checkout_attempt_id",
+  "details",
+];
+/** 5 SELECT + 5 INSERT column entries (review F-8: no statement reads order_id of the Case table, so it is not granted). */
+export const RECON_CASE_ACL_ENTRY_COUNT = 10;
+/** ACL entries (aclSnapshot form) 0019 may add besides the Case entries. */
+export const RECON_0019_ALLOWED_EXTRA_ACL_ENTRIES: readonly string[] = [
+  `column:payment_bindings.order_id:${RECONCILIATION_ROLE}:SELECT:false`,
+];
+
+/** The privileges of the role as a set of maps; the default of every function below is what 0018 gave (the PR-L1-3d-0 test pins it). */
+export type ReconGrants = {
+  readonly select: Readonly<Record<string, readonly string[]>>;
+  readonly insert: Readonly<Record<string, readonly string[]>>;
+  readonly update: Readonly<Record<string, readonly string[]>>;
+  /** Tables with a table-level INSERT. */
+  readonly tableInsert: readonly string[];
+};
+export const RECON_GRANTS_0018: ReconGrants = {
+  select: RECON_SELECT_COLUMNS,
+  insert: RECON_INSERT_COLUMNS,
+  update: RECON_UPDATE_COLUMNS,
+  tableInsert: [AUDIT_EVENTS],
+};
+/** After 0018 and 0019: the Case table is added, nothing else changes. */
+export const RECON_GRANTS_AFTER_0019: ReconGrants = {
+  select: { ...RECON_SELECT_COLUMNS, [RECON_CASES]: RECON_CASE_SELECT_COLUMNS },
+  insert: { ...RECON_INSERT_COLUMNS, [RECON_CASES]: RECON_CASE_INSERT_COLUMNS },
+  update: RECON_UPDATE_COLUMNS,
+  tableInsert: [AUDIT_EVENTS],
+};
+/** The nine tables of RECON_GRANTS_AFTER_0019. */
+export const RECON_TABLES_AFTER_0019 = [...RECON_TABLES, RECON_CASES];
+
+/** The ACL entries (aclSnapshot form, sorted) 0019 adds for the Case table. */
+export function expectedReconCaseAclSnapshotAdditions(): string[] {
+  const entries: string[] = [];
+  for (const column of RECON_CASE_SELECT_COLUMNS)
+    entries.push(`column:${RECON_CASES}.${column}:${RECONCILIATION_ROLE}:SELECT:false`);
+  for (const column of RECON_CASE_INSERT_COLUMNS)
+    entries.push(`column:${RECON_CASES}.${column}:${RECONCILIATION_ROLE}:INSERT:false`);
+  return entries.sort();
+}
+
 const inMap = (map: Readonly<Record<string, readonly string[]>>, table: string, column: string) =>
   map[table]?.includes(column) ?? false;
 
 /** has_table_privilege of app_reconciliation_runtime: only INSERT on audit_events. */
-export const reconTablePrivilege = (table: string, privilege: string): boolean =>
-  table === AUDIT_EVENTS && privilege === "INSERT";
+export const reconTablePrivilege = (
+  table: string,
+  privilege: string,
+  grants: ReconGrants = RECON_GRANTS_0018,
+): boolean => privilege === "INSERT" && grants.tableInsert.includes(table);
 
 /** has_column_privilege (the table-level INSERT on audit_events covers each column). */
-export function reconColumnPrivilege(table: string, column: string, privilege: string): boolean {
-  if (reconTablePrivilege(table, privilege)) return true;
-  if (privilege === "SELECT") return inMap(RECON_SELECT_COLUMNS, table, column);
-  if (privilege === "INSERT") return inMap(RECON_INSERT_COLUMNS, table, column);
-  if (privilege === "UPDATE") return inMap(RECON_UPDATE_COLUMNS, table, column);
+export function reconColumnPrivilege(
+  table: string,
+  column: string,
+  privilege: string,
+  grants: ReconGrants = RECON_GRANTS_0018,
+): boolean {
+  if (reconTablePrivilege(table, privilege, grants)) return true;
+  if (privilege === "SELECT") return inMap(grants.select, table, column);
+  if (privilege === "INSERT") return inMap(grants.insert, table, column);
+  if (privilege === "UPDATE") return inMap(grants.update, table, column);
   return false;
 }
 
 /** has_any_column_privilege. */
-export function reconAnyColumnPrivilege(table: string, privilege: string): boolean {
-  if (reconTablePrivilege(table, privilege)) return true;
-  if (privilege === "SELECT") return table in RECON_SELECT_COLUMNS;
-  if (privilege === "INSERT") return table in RECON_INSERT_COLUMNS;
-  if (privilege === "UPDATE") return table in RECON_UPDATE_COLUMNS;
+export function reconAnyColumnPrivilege(
+  table: string,
+  privilege: string,
+  grants: ReconGrants = RECON_GRANTS_0018,
+): boolean {
+  if (reconTablePrivilege(table, privilege, grants)) return true;
+  if (privilege === "SELECT") return table in grants.select;
+  if (privilege === "INSERT") return table in grants.insert;
+  if (privilege === "UPDATE") return table in grants.update;
   return false;
 }
 
@@ -197,6 +279,7 @@ export async function reconLiveColumns(client: Queryable, table: string): Promis
 export async function reconPrivilegeMismatches(
   client: Queryable,
   tables: readonly string[],
+  grants: ReconGrants = RECON_GRANTS_0018,
 ): Promise<string[]> {
   const roles = [RECONCILIATION_ROLE, "public"];
   const columnTables: string[] = [];
@@ -244,16 +327,19 @@ export async function reconPrivilegeMismatches(
     for (const role of roles) {
       const recon = role === RECONCILIATION_ROLE;
       for (const privilege of TABLE_PRIVILEGES)
-        check(`${role} ${privilege} on ${table}`, recon && reconTablePrivilege(table, privilege));
+        check(
+          `${role} ${privilege} on ${table}`,
+          recon && reconTablePrivilege(table, privilege, grants),
+        );
       for (const privilege of COLUMN_PRIVILEGES) {
         check(
           `${role} any-column ${privilege} on ${table}`,
-          recon && reconAnyColumnPrivilege(table, privilege),
+          recon && reconAnyColumnPrivilege(table, privilege, grants),
         );
         for (const column of names.get(table) ?? [])
           check(
             `${role} ${privilege} on ${table}.${column}`,
-            recon && reconColumnPrivilege(table, column, privilege),
+            recon && reconColumnPrivilege(table, column, privilege, grants),
           );
       }
     }
@@ -277,6 +363,7 @@ export async function expectReconciliationPoolBehavior(
   pool: PoolLike,
   admin: Queryable,
   table: string,
+  grants: ReconGrants = RECON_GRANTS_0018,
 ): Promise<void> {
   const live = await reconLiveColumns(admin, table);
   const refuse = (statement: string) =>
@@ -301,9 +388,9 @@ export async function expectReconciliationPoolBehavior(
     return;
   }
 
-  const select = [...(RECON_SELECT_COLUMNS[table] ?? [])];
-  const insert = [...(RECON_INSERT_COLUMNS[table] ?? [])];
-  const update = [...(RECON_UPDATE_COLUMNS[table] ?? [])];
+  const select = [...(grants.select[table] ?? [])];
+  const insert = [...(grants.insert[table] ?? [])];
+  const update = [...(grants.update[table] ?? [])];
   const columns = live.map((row) => row.column);
   for (const column of [...select, ...insert, ...update])
     expect(columns, `${table}.${column} exists`).toContain(column);

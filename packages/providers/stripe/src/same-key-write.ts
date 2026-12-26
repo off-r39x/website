@@ -332,8 +332,18 @@ export async function runSameKeyWrite<T>(options: {
    * SPEC-150 section 21.1). A value that is not a finite number sends nothing (fail closed).
    */
   readonly deadlineAt?: number | undefined;
+  /**
+   * At most this many invocations (a positive safe integer; the caller checks it), on top of `policy.maxAttempts`. The scheduled
+   * reconciliation (SPEC-150 section 21.2, REL-RTY-006) passes 1: the 1 minute cadence is the only retry layer there. Without it the
+   * policy decides, as before.
+   */
+  readonly maxInvocations?: number | undefined;
 }): Promise<WriteResult<T>> {
   const { deps, callEvent, policy } = options;
+  const maxAttempts =
+    options.maxInvocations === undefined
+      ? policy.maxAttempts
+      : Math.min(policy.maxAttempts, options.maxInvocations);
   const emit = (
     event: Omit<LogEvent, "provider" | "target_type" | "target_ref" | "business_cause_ref">,
   ) => {
@@ -365,14 +375,17 @@ export async function runSameKeyWrite<T>(options: {
   // Only an unchanged key and params may be retried; an unknown outcome is never downgraded.
   const exhausted = (attempt: number, errorCode: WriteErrorCode): WriteResult<T> => {
     const kind = reached ? "UNKNOWN_RESULT" : "TEMPORARY_FAILURE";
-    emit({
-      event_name: "reliability.retry.exhausted",
-      level: "ERROR",
-      result: "FAILED",
-      is_retry: attempt > 1,
-      attempt_number: attempt,
-      failure_class: kind,
-    });
+    // With `maxInvocations` the retry budget is the scheduled reconciliation's whole cadence (REL-RTY-006): its exhaustion is
+    // recorded by the 30 minute Review, not here (plan v2.3).
+    if (options.maxInvocations === undefined)
+      emit({
+        event_name: "reliability.retry.exhausted",
+        level: "ERROR",
+        result: "FAILED",
+        is_retry: attempt > 1,
+        attempt_number: attempt,
+        failure_class: kind,
+      });
     return { kind, errorCode, invocations: attempt };
   };
   for (let attempt = 1; ; attempt++) {
@@ -446,7 +459,7 @@ export async function runSameKeyWrite<T>(options: {
     if (outcome.class === "TERMINAL_UNKNOWN") return finish("UNKNOWN_RESULT");
     if (outcome.class === "DEFINITIVE") return finish(reached ? "UNKNOWN_RESULT" : "BLOCKED");
     previous = outcome;
-    if (attempt >= policy.maxAttempts) return exhausted(attempt, outcome.errorCode);
+    if (attempt >= maxAttempts) return exhausted(attempt, outcome.errorCode);
     // Retry-After is what is left of it now, counted from when the headers arrived.
     const retryAfter =
       outcome.retryAt === undefined

@@ -67,7 +67,7 @@ export function createStripeLookup(
   logger?: Logger,
   transport?: typeof fetch,
 ): PaymentLookup {
-  const request = <T>(operation: (sdk: Stripe) => Promise<T>) => {
+  const request = <T>(operation: (sdk: Stripe) => Promise<T>, budgetMs: number) => {
     const started = performance.now();
     return withDeadline(async (signal) => {
       const value = await operation(
@@ -79,9 +79,9 @@ export function createStripeLookup(
         ),
       );
       // A delayed event loop/JSON parse must never turn a late response into success.
-      if (performance.now() - started >= TIMEOUTS.stripeMs) throw new DeadlineError();
+      if (performance.now() - started >= budgetMs) throw new DeadlineError();
       return value;
-    }, TIMEOUTS.stripeMs);
+    }, budgetMs);
   };
   /** One provider_call record per Stripe call, success included; a lookup is never a Security Control (OBS-PAY-010). */
   const lookup = async <T, R extends { readonly kind: string }>(
@@ -89,6 +89,8 @@ export function createStripeLookup(
     operation: (sdk: Stripe) => Promise<T>,
     accept: (value: T) => boolean,
     found: (value: T) => R,
+    /** The call's deadline in ms: the 10 second request deadline, or less when the caller has less time (PaymentLookup.checkout `deadlineAt`). */
+    budgetMs: number = TIMEOUTS.stripeMs,
   ): Promise<R | { readonly kind: LookupKind }> => {
     const started = performance.now();
     const duration = () => {
@@ -99,7 +101,7 @@ export function createStripeLookup(
     let failure: LookupFailure;
     let late: boolean;
     try {
-      const value = await request(operation);
+      const value = await request(operation, budgetMs);
       if (accept(value)) {
         logCorrelated(logger, {
           ...common,
@@ -117,7 +119,7 @@ export function createStripeLookup(
       failure = classifyLookupError(error);
       // Only the 10 second system deadline is a deadline: our timer, or the monotonic clock when a failure settles
       // before that timer (it keeps its class). An earlier ETIMEDOUT stays a temporary failure.
-      late = error instanceof DeadlineError || performance.now() - started >= TIMEOUTS.stripeMs;
+      late = error instanceof DeadlineError || performance.now() - started >= budgetMs;
     }
     const duration_ms = duration();
     logCorrelated(logger, {
@@ -143,8 +145,16 @@ export function createStripeLookup(
     return { kind: failure.kind };
   };
   return {
-    async checkout(id) {
+    async checkout(id, options) {
       if (!/^cs_[A-Za-z0-9_]+$/.test(id)) return { kind: "BLOCKED" };
+      // The caller's absolute deadline (performance.now()) only shortens the 10 second deadline; with no time left, or a value that is
+      // not a finite number, nothing is sent (fail closed) and no call is recorded because none was made.
+      let budgetMs: number = TIMEOUTS.stripeMs;
+      if (options !== undefined && options.deadlineAt !== undefined) {
+        const left = Math.floor(options.deadlineAt - performance.now());
+        if (!Number.isFinite(left) || left < 1) return { kind: "TEMPORARY_FAILURE" };
+        budgetMs = Math.min(budgetMs, left);
+      }
       return lookup(
         "payment.checkout.provider_call",
         (sdk) => sdk.checkout.sessions.retrieve(id),
@@ -166,6 +176,7 @@ export function createStripeLookup(
           // SPEC-110 section 29 step 3 (read-only retrieve): the URL only of a Session that is still open.
           url: typeof value.url === "string" && value.status === "open" ? value.url : null,
         }),
+        budgetMs,
       );
     },
     async refund(id) {

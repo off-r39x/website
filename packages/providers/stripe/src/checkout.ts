@@ -233,8 +233,16 @@ export function createStripeCheckoutCreator(
   return {
     async createCheckoutSession(
       request: CheckoutSessionRequest,
-      options?: { readonly deadlineAt?: number },
+      options?: { readonly deadlineAt?: number; readonly maxInvocations?: number },
     ): Promise<CheckoutSessionResult> {
+      // The scheduled reconciliation's one invocation (SPEC-150 section 21.2): a value that is not a positive integer sends nothing.
+      if (
+        options !== undefined &&
+        "maxInvocations" in options &&
+        options.maxInvocations !== undefined &&
+        !isInt(options.maxInvocations, 1)
+      )
+        return INVALID;
       let valid: Valid | null = null;
       try {
         valid = build(request, expectedMode);
@@ -265,6 +273,9 @@ export function createStripeCheckoutCreator(
         businessCauseRef: causeRef,
         // REL-PAY-013, SPEC-150 section 21.1: the caller's absolute deadline, in addition to the 30 second budget.
         ...(options && "deadlineAt" in options ? { deadlineAt: options.deadlineAt } : {}),
+        ...(options && options.maxInvocations !== undefined
+          ? { maxInvocations: options.maxInvocations }
+          : {}),
       });
       if (result.kind === "SUCCEEDED")
         return { kind: "SUCCEEDED", ...result.value, invocations: result.invocations };

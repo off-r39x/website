@@ -35997,7 +35997,7 @@
       ],
       "api_operation_ids": [],
       "db_constraint_names": [],
-      "preconditions": "Independent real PG17 database with every migration applied by app_migrator; the app_api_runtime, app_email_runtime and app_reconciliation_runtime pools connect over verified TLS with the test CA; migrations 0012 (PR-L2-1d) and 0014 (PR-L1-2e-2a) open consistency_review_cases to app_api_runtime by column privileges only, which this case keeps to exactly those entries (TC-SEC-DB-001-009 checks the 0012 ones and TC-SEC-DB-001-012 the 0014 ones column by column)",
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator; the app_api_runtime, app_email_runtime and app_reconciliation_runtime pools connect over verified TLS with the test CA; migrations 0012 (PR-L2-1d) and 0014 (PR-L1-2e-2a) open consistency_review_cases to app_api_runtime by column privileges only, which this case keeps to exactly those entries (TC-SEC-DB-001-009 checks the 0012 ones and TC-SEC-DB-001-012 the 0014 ones column by column); migration 0019 (PR-L1-3d) adds the ten Case column entries of app_reconciliation_runtime, whose single hand-written source is tests/harness/db/reconciliation-runtime-grants.ts (RECON_CASE_*, checked by TC-SEC-DB-001-017)",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -36006,8 +36006,8 @@
       "expected_domain_postconditions": [],
       "expected_db_postconditions": [
         "has_table_privilege is false for every privilege of app_api_runtime, app_email_runtime, app_reconciliation_runtime, app_runtime and PUBLIC on the two tables (no table-level privilege for anybody); the table ACLs name only app_migrator and no runtime role may use the two identity sequences",
-        "The only column ACL entries on the two tables are the eleven entries of app_api_runtime on consistency_review_cases (0012: SELECT on public_ref, dedupe_key, reason_code, auth_subject and resolved_at, INSERT on dedupe_key, reason_code and auth_subject; 0014: SELECT on order_id, INSERT on order_id and details; none grantable); notification_requests has only the three 0013 SELECT entries of app_api_runtime (source_order_id, notification_type, state; none grantable)",
-        "SELECT 1, INSERT, UPDATE, DELETE and TRUNCATE from the three runtime pools are 42501 on both tables, except that app_api_runtime keeps its 0012 and 0014 column privileges on consistency_review_cases (its UPDATE, DELETE and TRUNCATE stay 42501) and reads the three granted notification_requests columns; there SELECT * and a SELECT naming each ungranted column (every live notification_requests column that is not granted, read from the catalog) are 42501, and INSERT, UPDATE, DELETE and TRUNCATE stay 42501"
+        "The only column ACL entries on the two tables are the eleven entries of app_api_runtime on consistency_review_cases (0012: SELECT on public_ref, dedupe_key, reason_code, auth_subject and resolved_at, INSERT on dedupe_key, reason_code and auth_subject; 0014: SELECT on order_id, INSERT on order_id and details; none grantable) and, since 0019, the ten entries of app_reconciliation_runtime on consistency_review_cases (SELECT on public_ref, dedupe_key, reason_code, checkout_attempt_id and resolved_at; INSERT on dedupe_key, reason_code, order_id, checkout_attempt_id and details; none grantable); notification_requests has only the three 0013 SELECT entries of app_api_runtime (source_order_id, notification_type, state; none grantable)",
+        "SELECT 1, INSERT, UPDATE, DELETE and TRUNCATE from the three runtime pools are 42501 on both tables, except that app_api_runtime keeps its 0012 and 0014 column privileges on consistency_review_cases (its UPDATE, DELETE and TRUNCATE stay 42501) and reads the three granted notification_requests columns; there SELECT * and a SELECT naming each ungranted column (every live notification_requests column that is not granted, read from the catalog) are 42501, and INSERT, UPDATE, DELETE and TRUNCATE stay 42501; app_reconciliation_runtime reads and inserts only its 0019 columns on consistency_review_cases (the granted SELECT columns read), where SELECT *, a SELECT naming each ungranted column, an INSERT naming each non-granted column, UPDATE, DELETE and TRUNCATE are 42501, and every statement on notification_requests stays 42501"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [],
@@ -49760,6 +49760,867 @@
       "expected_provider_postconditions": [],
       "expected_observability": [
         "No authorization.last_admin_protection.triggered event in (a) and (b)"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-PAY-013-401",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "REL-PAY-013",
+        "SPEC-150-21",
+        "SPEC-170-50",
+        "TST-GEN-004",
+        "INF-WRK-003"
+      ],
+      "system_invariant_ids": ["INV-010-10"],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (through the PR-L1-3d grants migration, *_checkout_reconciliation_case_grants.sql); the transactions run as app_reconciliation_runtime over verified TLS (privileges of 0018 and the Case grants of 0019); states are written and read back on the administrator connection (fixtures of tests/harness/db/checkout-reconciliation-fixtures.ts and checkout-attempt-fixtures.ts; the PREPARED Order and the request start come from the real 3b/purchase repositories as app_api_runtime); synthetic data only (Session IDs cs_test_..., example.com, sk_test_synthetic; no real Stripe ID, Email address or Secret); fails, never skips, without TEST_DATABASE_URL and TEST_DATABASE_CA; the boundary Attempts start at 2031-06-15 12:00:00 UTC and the pool of the store reads a controlled clock_timestamp() (withControlledClockTimestamp)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "claim of a PENDING Attempt 59.999999 s and exactly 60 s after the request start is not_target PENDING_IN_PROGRESS; 60.000001 s converts it to UNKNOWN in the same transaction (converted true), the next claim answers converted false; no request start is moved",
+        "a PENDING Attempt with no request start is NOT_STARTED, an unknown reference NOT_FOUND, a SUCCEEDED or FAILED Attempt already_resolved, a Karaoke Order UNSUPPORTED_PURPOSE; through the orchestration none of them calls the creator or the lookup"
+      ],
+      "expected_db_postconditions": [
+        "Through the orchestration a committed PENDING -> UNKNOWN conversion logs exactly one reliability.unknown_result.opened after the claim transaction returned, for a bound item and for a still_unknown one, and none for an Attempt that was UNKNOWN already (OBS-REC-002)",
+        "Nothing is written for a not_target or already_resolved result (Order, Attempts, Bindings, Cases and the Audit Event count are equal before and after); the conversion writes no Audit Event",
+        "The claim snapshot equals the original request (key, Order, Attempt, currency, line items, expires_at = start + 1860, business cause) and carries no URL"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "reconciliation.item.completed is written once per call, including the not_target and already_resolved results"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-PAY-003-401",
+      "level": "Integration",
+      "suite": "integration",
+      "upstream_rule_ids": [
+        "REL-PAY-003",
+        "REL-PAY-004",
+        "PAY-CHK-008",
+        "SPEC-150-21",
+        "SPEC-170-50",
+        "TST-GEN-004"
+      ],
+      "system_invariant_ids": ["INV-010-10"],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database (isolated-database.ts) with every migration applied by app_migrator; the production reconcileCheckoutAttempt (@off-r39x/application/checkout-reconciliation) over the real createCheckoutReconciliationRepository as app_reconciliation_runtime, the production Stripe checkout creator and lookup over the Stripe double (tests/harness/providers/stripe-double.ts), one fake monotonic clock shared by the store, the creator and the orchestration, a recording logger through the real log schema; states by administrator writes (tests/harness/db/checkout-reconciliation-fixtures.ts and checkout-reconciliation-rig.ts); synthetic data only (cs_test_... Session IDs, example.com, sk_test_synthetic); not G8 and not live Provider coverage; fails, never skips, without TEST_DATABASE_URL and TEST_DATABASE_CA",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "checkoutReturnUrl(origin, orderRef) equals ${origin}/purchase/orders/${orderRef}, the string 3c sends"
+      ],
+      "expected_db_postconditions": [
+        "One Attempt with its original key after the reconciliation; no new Attempt, no new key"
+      ],
+      "expected_provider_postconditions": [
+        "The re-send of an original that reached Stripe is a replay (Idempotent-Replayed) with the same key, line items, expires_at, success and cancel URL, client_reference_id and metadata, and no after_expiration field; one Session exists; an original that never reached Stripe is created by the re-send with the Attempt's own key"
+      ],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-PAY-CHK-009-401",
+      "level": "Integration",
+      "suite": "integration",
+      "upstream_rule_ids": [
+        "PAY-CHK-009",
+        "REL-PAY-014",
+        "REL-PAY-004",
+        "OBS-REC-002",
+        "OBS-PAY-001",
+        "SPEC-150-21",
+        "SPEC-170-50"
+      ],
+      "system_invariant_ids": ["INV-010-10"],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database (isolated-database.ts) with every migration applied by app_migrator; the production reconcileCheckoutAttempt (@off-r39x/application/checkout-reconciliation) over the real createCheckoutReconciliationRepository as app_reconciliation_runtime, the production Stripe checkout creator and lookup over the Stripe double (tests/harness/providers/stripe-double.ts), one fake monotonic clock shared by the store, the creator and the orchestration, a recording logger through the real log schema; states by administrator writes (tests/harness/db/checkout-reconciliation-fixtures.ts and checkout-reconciliation-rig.ts); synthetic data only (cs_test_... Session IDs, example.com, sk_test_synthetic); not G8 and not live Provider coverage; fails, never skips, without TEST_DATABASE_URL and TEST_DATABASE_CA",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "open answer, open lookup, transaction B passes -> bound { orderRef } (no Session ID or URL in the result); a Session already complete is bound without a freshness limit"
+      ],
+      "expected_db_postconditions": [
+        "Attempt SUCCEEDED, exactly one active Payment Binding with the Session ID, amount and currency of the Order, the Order AWAITING_PAYMENT, no Case, one RECOVERY_EXECUTION Audit Event (SYSTEM_WORKER, RECON.CHECKOUT.UNKNOWN, the item's operation_execution_id, a recovery_execution_id, COMMITTED)"
+      ],
+      "expected_provider_postconditions": [
+        "Order of work: claim, creation, pre-check, one read-only lookup, bind; no Provider call is inside a transaction; exactly one retrieve"
+      ],
+      "expected_observability": [
+        "reliability.unknown_result.resolved, payment.checkout.binding_completed, recovery.automatic.completed and reconciliation.item.completed once each"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-PAY-CHK-009-402",
+      "level": "Integration",
+      "suite": "integration",
+      "upstream_rule_ids": [
+        "PAY-CHK-009",
+        "REL-PAY-004",
+        "TST-REC-003",
+        "INF-WRK-003",
+        "SPEC-150-21",
+        "SPEC-170-50"
+      ],
+      "system_invariant_ids": ["INV-010-10"],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database (isolated-database.ts) with every migration applied by app_migrator; the production reconcileCheckoutAttempt (@off-r39x/application/checkout-reconciliation) over the real createCheckoutReconciliationRepository as app_reconciliation_runtime, the production Stripe checkout creator and lookup over the Stripe double (tests/harness/providers/stripe-double.ts), one fake monotonic clock shared by the store, the creator and the orchestration, a recording logger through the real log schema; states by administrator writes (tests/harness/db/checkout-reconciliation-fixtures.ts and checkout-reconciliation-rig.ts); synthetic data only (cs_test_... Session IDs, example.com, sk_test_synthetic); not G8 and not live Provider coverage; fails, never skips, without TEST_DATABASE_URL and TEST_DATABASE_CA",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "The second call right after bound is already_resolved(SUCCEEDED)"
+      ],
+      "expected_db_postconditions": [
+        "The Order, Attempt, Binding, Case rows and the Audit Event count are unchanged by the second call"
+      ],
+      "expected_provider_postconditions": [
+        "The second call makes no creation and no lookup request"
+      ],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-PAY-014-401",
+      "level": "Integration",
+      "suite": "integration",
+      "upstream_rule_ids": [
+        "REL-PAY-014",
+        "PAY-CHK-007",
+        "PAY-CHK-009",
+        "PAY-CHK-010",
+        "PAY-CHK-011",
+        "SPEC-150-21",
+        "SPEC-170-50"
+      ],
+      "system_invariant_ids": ["INV-010-10"],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database (isolated-database.ts) with every migration applied by app_migrator; the production reconcileCheckoutAttempt (@off-r39x/application/checkout-reconciliation) over the real createCheckoutReconciliationRepository as app_reconciliation_runtime, the production Stripe checkout creator and lookup over the Stripe double (tests/harness/providers/stripe-double.ts), one fake monotonic clock shared by the store, the creator and the orchestration, a recording logger through the real log schema; states by administrator writes (tests/harness/db/checkout-reconciliation-fixtures.ts and checkout-reconciliation-rig.ts); synthetic data only (cs_test_... Session IDs, example.com, sk_test_synthetic); not G8 and not live Provider coverage; fails, never skips, without TEST_DATABASE_URL and TEST_DATABASE_CA",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "answer open and lookup expired + unpaid -> failed { orderRef }; a following purchase continuation (3b prepare) makes a new Attempt (new_attempt, a new key)"
+      ],
+      "expected_db_postconditions": [
+        "Attempt FAILED, no Binding, the Order unchanged (PREPARED with resources held; a CANCELED Order stays CANCELED), no Case, one Audit Event"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-PAY-014-402",
+      "level": "Integration",
+      "suite": "integration",
+      "upstream_rule_ids": ["REL-PAY-014", "SPEC-150-21", "REL-RTY-006", "SPEC-170-50"],
+      "system_invariant_ids": ["INV-010-10"],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database (isolated-database.ts) with every migration applied by app_migrator; the production reconcileCheckoutAttempt (@off-r39x/application/checkout-reconciliation) over the real createCheckoutReconciliationRepository as app_reconciliation_runtime, the production Stripe checkout creator and lookup over the Stripe double (tests/harness/providers/stripe-double.ts), one fake monotonic clock shared by the store, the creator and the orchestration, a recording logger through the real log schema; states by administrator writes (tests/harness/db/checkout-reconciliation-fixtures.ts and checkout-reconciliation-rig.ts); synthetic data only (cs_test_... Session IDs, example.com, sk_test_synthetic); not G8 and not live Provider coverage; fails, never skips, without TEST_DATABASE_URL and TEST_DATABASE_CA",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "A lookup 5xx or 404 -> still_unknown LOOKUP_FAILED; an expired Session whose payment_status is paid -> still_unknown LOOKUP_UNSETTLED"
+      ],
+      "expected_db_postconditions": [
+        "Neither bound nor FAILED: Order, Attempts, Bindings, Cases and the Audit Event count are unchanged"
+      ],
+      "expected_provider_postconditions": ["One lookup per item, no retry"],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-PAY-014-403",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": ["REL-PAY-014", "SPEC-110-29", "SPEC-150-21", "SPEC-170-50"],
+      "system_invariant_ids": ["INV-010-10"],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (through the PR-L1-3d grants migration, *_checkout_reconciliation_case_grants.sql); the transactions run as app_reconciliation_runtime over verified TLS (privileges of 0018 and the Case grants of 0019); states are written and read back on the administrator connection (fixtures of tests/harness/db/checkout-reconciliation-fixtures.ts and checkout-attempt-fixtures.ts; the PREPARED Order and the request start come from the real 3b/purchase repositories as app_api_runtime); synthetic data only (Session IDs cs_test_..., example.com, sk_test_synthetic; no real Stripe ID, Email address or Secret); fails, never skips, without TEST_DATABASE_URL and TEST_DATABASE_CA; a fake monotonic clock read before the lookup and before the bind (createFakeMonotonicClock)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "bind with an open lookup exactly 15000 ms after the clock was read -> bound; 15001 ms -> stale_lookup; a complete lookup is bound after 20 s; markFailed is not time-limited; through the orchestration (the time passing between the last deadline check and the bind transaction) the stale item is still_unknown STALE_LOOKUP and the next call binds",
+        "The freshness is judged after REL-PAY-015 items 1 to 3 and before item 4 (PR #175 review, plan v2.4): an open lookup of 15001 ms with the Order AWAITING_PAYMENT -> stale_lookup; of exactly 15000 ms -> review_required ORDER_NOT_PREPARED (provider_status open); a complete lookup of 20 s with the Order AWAITING_PAYMENT -> review_required (provider_status complete); an open lookup of 15001 ms with item 3 found in transaction B -> review_required ATTEMPT_BINDING_SESSION_MISMATCH (provider_status open)"
+      ],
+      "expected_db_postconditions": [
+        "A stale_lookup writes nothing (Order, Attempts, Bindings, Cases and the Audit Event count equal before and after), also when item 4 holds (no Case, the Order not moved to REVIEW_REQUIRED); the bound case leaves Attempt SUCCEEDED, one active Binding, the Order AWAITING_PAYMENT; markFailed leaves the Order and the Cases as they were"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-PAY-014-404",
+      "level": "Integration",
+      "suite": "integration",
+      "upstream_rule_ids": [
+        "REL-PAY-014",
+        "REL-PAY-015",
+        "UCR-150-009",
+        "SPEC-150-21",
+        "SPEC-170-50"
+      ],
+      "system_invariant_ids": ["INV-010-10"],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database (isolated-database.ts) with every migration applied by app_migrator; the production reconcileCheckoutAttempt (@off-r39x/application/checkout-reconciliation) over the real createCheckoutReconciliationRepository as app_reconciliation_runtime, the production Stripe checkout creator and lookup over the Stripe double (tests/harness/providers/stripe-double.ts), one fake monotonic clock shared by the store, the creator and the orchestration, a recording logger through the real log schema; states by administrator writes (tests/harness/db/checkout-reconciliation-fixtures.ts and checkout-reconciliation-rig.ts); synthetic data only (cs_test_... Session IDs, example.com, sk_test_synthetic); not G8 and not live Provider coverage; fails, never skips, without TEST_DATABASE_URL and TEST_DATABASE_CA",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "After a Review (unresolved Case) within 30 minutes, a lookup of expired + unpaid -> failed"
+      ],
+      "expected_db_postconditions": [
+        "The FAILED RECOVERY_EXECUTION Audit Event has consistency_review_ref equal to the existing unresolved Case's public_ref (SPEC-160 section 37); TC-REL-PAY-014-401 (no Case) has it null",
+        "Attempt FAILED, the Case unchanged and unresolved, the Order still REVIEW_REQUIRED (section 42 moves it, not this reconciliation), no Binding, one more Audit Event"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-PAY-015-401",
+      "level": "Integration",
+      "suite": "integration",
+      "upstream_rule_ids": [
+        "REL-PAY-015",
+        "REL-REC-020",
+        "REL-REC-008",
+        "OBS-PAY-003",
+        "SPEC-150-21",
+        "SPEC-170-50"
+      ],
+      "system_invariant_ids": ["INV-010-10"],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database (isolated-database.ts) with every migration applied by app_migrator; the production reconcileCheckoutAttempt (@off-r39x/application/checkout-reconciliation) over the real createCheckoutReconciliationRepository as app_reconciliation_runtime, the production Stripe checkout creator and lookup over the Stripe double (tests/harness/providers/stripe-double.ts), one fake monotonic clock shared by the store, the creator and the orchestration, a recording logger through the real log schema; states by administrator writes (tests/harness/db/checkout-reconciliation-fixtures.ts and checkout-reconciliation-rig.ts); synthetic data only (cs_test_... Session IDs, example.com, sk_test_synthetic); not G8 and not live Provider coverage; fails, never skips, without TEST_DATABASE_URL and TEST_DATABASE_CA",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "Amount, currency, expires_at and created + 30 minutes that disagree with the Order (four cases) -> review_required PAY_BINDING_INCONSISTENT with condition AMOUNT_MISMATCH, CURRENCY_MISMATCH, EXPIRES_AT_MISMATCH, CREATED_EXPIRY_WINDOW_MISMATCH, OPEN, the Order moved, without waiting 30 minutes"
+      ],
+      "expected_db_postconditions": [
+        "One Case with key r150:PAY_BINDING_INCONSISTENT:checkout_attempt:<ref>:epoch-1, order_id and checkout_attempt_id only, details exactly {condition, provider_status: open}; the Attempt stays UNKNOWN, the Order PREPARED -> REVIEW_REQUIRED, no Binding, one Audit Event"
+      ],
+      "expected_provider_postconditions": ["The lookup is not called (zero retrieves)"],
+      "expected_observability": [
+        "Amount and currency mismatches write one CONSISTENCY_FAILURE record at ERROR; expires_at and created mismatches write none; no observed value is in the result or in the Case details"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-PAY-015-402",
+      "level": "Integration",
+      "suite": "integration",
+      "upstream_rule_ids": [
+        "REL-PAY-015",
+        "REL-REC-020",
+        "DB-PAY-002",
+        "UCR-110-023",
+        "SPEC-150-21",
+        "SPEC-170-50"
+      ],
+      "system_invariant_ids": ["INV-010-10"],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database (isolated-database.ts) with every migration applied by app_migrator; the production reconcileCheckoutAttempt (@off-r39x/application/checkout-reconciliation) over the real createCheckoutReconciliationRepository as app_reconciliation_runtime, the production Stripe checkout creator and lookup over the Stripe double (tests/harness/providers/stripe-double.ts), one fake monotonic clock shared by the store, the creator and the orchestration, a recording logger through the real log schema; states by administrator writes (tests/harness/db/checkout-reconciliation-fixtures.ts and checkout-reconciliation-rig.ts); synthetic data only (cs_test_... Session IDs, example.com, sk_test_synthetic); not G8 and not live Provider coverage; fails, never skips, without TEST_DATABASE_URL and TEST_DATABASE_CA; a Binding INSERT fault trigger (SQLSTATE 23505 path) installed by the setup identity in the test database only",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": ["FP.DB.INSIDE_STATEMENT"],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "A Session ID bound to another Order found by the pre-check (provider_status open), found by transaction B after the lookup (provider_status complete when the answer was open), and met as a 23505 on the Binding INSERT (savepoint, provider_status complete) are the same Review SESSION_BOUND_TO_OTHER_ORDER and never an exception; the Attempt's own Binding of another Session ID is ATTEMPT_BINDING_SESSION_MISMATCH"
+      ],
+      "expected_db_postconditions": [
+        "A Case remains with details {condition, provider_status}, the Order REVIEW_REQUIRED, the Attempt UNKNOWN, no Binding for this Attempt; the helper row of the fault is undone with the failed statement"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-PAY-015-403",
+      "level": "Integration",
+      "suite": "integration",
+      "upstream_rule_ids": [
+        "REL-PAY-015",
+        "REL-REC-020",
+        "PAY-REC-001",
+        "PAY-REC-002",
+        "SPEC-150-21",
+        "SPEC-170-50"
+      ],
+      "system_invariant_ids": ["INV-010-10"],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database (isolated-database.ts) with every migration applied by app_migrator; the production reconcileCheckoutAttempt (@off-r39x/application/checkout-reconciliation) over the real createCheckoutReconciliationRepository as app_reconciliation_runtime, the production Stripe checkout creator and lookup over the Stripe double (tests/harness/providers/stripe-double.ts), one fake monotonic clock shared by the store, the creator and the orchestration, a recording logger through the real log schema; states by administrator writes (tests/harness/db/checkout-reconciliation-fixtures.ts and checkout-reconciliation-rig.ts); synthetic data only (cs_test_... Session IDs, example.com, sk_test_synthetic); not G8 and not live Provider coverage; fails, never skips, without TEST_DATABASE_URL and TEST_DATABASE_CA",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "Order AWAITING_PAYMENT with a lookup of open or complete -> PAY_CHECKOUT_RESULT_UNRESOLVED ORDER_NOT_PREPARED (provider_status is the lookup's); a Payment Deadline in the past -> PAYMENT_DEADLINE_PASSED; Allocations released -> RESOURCES_NOT_HELD"
+      ],
+      "expected_db_postconditions": [
+        "One Case, the Order (AWAITING_PAYMENT or PREPARED) moved to REVIEW_REQUIRED with one Audit Event, the Attempt UNKNOWN, no Binding"
+      ],
+      "expected_provider_postconditions": ["The lookup is called once before the judgement"],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-PAY-015-404",
+      "level": "Integration",
+      "suite": "integration",
+      "upstream_rule_ids": [
+        "REL-PAY-015",
+        "PAY-REC-002",
+        "REL-REC-020",
+        "SPEC-150-21",
+        "SPEC-170-50"
+      ],
+      "system_invariant_ids": ["INV-010-10"],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database (isolated-database.ts) with every migration applied by app_migrator; the production reconcileCheckoutAttempt (@off-r39x/application/checkout-reconciliation) over the real createCheckoutReconciliationRepository as app_reconciliation_runtime, the production Stripe checkout creator and lookup over the Stripe double (tests/harness/providers/stripe-double.ts), one fake monotonic clock shared by the store, the creator and the orchestration, a recording logger through the real log schema; states by administrator writes (tests/harness/db/checkout-reconciliation-fixtures.ts and checkout-reconciliation-rig.ts); synthetic data only (cs_test_... Session IDs, example.com, sk_test_synthetic); not G8 and not live Provider coverage; fails, never skips, without TEST_DATABASE_URL and TEST_DATABASE_CA",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "A CANCELED, EXPIRED or REVIEW_REQUIRED Order -> review_required ORDER_NOT_PREPARED with orderMovedToReview false"
+      ],
+      "expected_db_postconditions": [
+        "The Order row is unchanged, one Case, no Audit Event, the Attempt UNKNOWN"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": ["No payment.order.review_required event; one lifecycle event"],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-PAY-015-405",
+      "level": "Integration",
+      "suite": "integration",
+      "upstream_rule_ids": ["REL-PAY-015", "REL-REC-020", "SPEC-150-21", "SPEC-170-50"],
+      "system_invariant_ids": ["INV-010-10"],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database (isolated-database.ts) with every migration applied by app_migrator; the production reconcileCheckoutAttempt (@off-r39x/application/checkout-reconciliation) over the real createCheckoutReconciliationRepository as app_reconciliation_runtime, the production Stripe checkout creator and lookup over the Stripe double (tests/harness/providers/stripe-double.ts), one fake monotonic clock shared by the store, the creator and the orchestration, a recording logger through the real log schema; states by administrator writes (tests/harness/db/checkout-reconciliation-fixtures.ts and checkout-reconciliation-rig.ts); synthetic data only (cs_test_... Session IDs, example.com, sk_test_synthetic); not G8 and not live Provider coverage; fails, never skips, without TEST_DATABASE_URL and TEST_DATABASE_CA",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "A CANCELED Order and a mismatching amount -> PAY_BINDING_INCONSISTENT / AMOUNT_MISMATCH (items 1 to 3 before 4), the Order stays CANCELED"
+      ],
+      "expected_db_postconditions": ["One Case with provider_status open; no lookup"],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-PAY-005-401",
+      "level": "Integration",
+      "suite": "integration",
+      "upstream_rule_ids": [
+        "REL-PAY-005",
+        "REL-PAY-015",
+        "REL-REC-020",
+        "OBS-REC-004",
+        "OBS-REC-007",
+        "PAY-REC-001",
+        "SPEC-150-21",
+        "SPEC-170-50"
+      ],
+      "system_invariant_ids": ["INV-010-10"],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database (isolated-database.ts) with every migration applied by app_migrator; the production reconcileCheckoutAttempt (@off-r39x/application/checkout-reconciliation) over the real createCheckoutReconciliationRepository as app_reconciliation_runtime, the production Stripe checkout creator and lookup over the Stripe double (tests/harness/providers/stripe-double.ts), one fake monotonic clock shared by the store, the creator and the orchestration, a recording logger through the real log schema; states by administrator writes (tests/harness/db/checkout-reconciliation-fixtures.ts and checkout-reconciliation-rig.ts); synthetic data only (cs_test_... Session IDs, example.com, sk_test_synthetic); not G8 and not live Provider coverage; fails, never skips, without TEST_DATABASE_URL and TEST_DATABASE_CA",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "An UNKNOWN Attempt 31 minutes after its request start -> review_required PAY_CHECKOUT_RESULT_UNRESOLVED / UNRESOLVED_AFTER_30_MINUTES, OPEN, the Order moved"
+      ],
+      "expected_db_postconditions": [
+        "One Case with provider_status unavailable, the Order PREPARED -> REVIEW_REQUIRED, one Audit Event, the Attempt UNKNOWN"
+      ],
+      "expected_provider_postconditions": [
+        "Neither the creator nor the lookup is called (zero requests)"
+      ],
+      "expected_observability": [
+        "payment.order.review_required is level WARN, result SUCCESS and has no failure_class (user decision, plan v2.3)",
+        "payment.order.review_required and consistency_review.lifecycle.changed(OPEN) are written once each, after the store transaction returned"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-PAY-005-402",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "REL-PAY-005",
+        "REL-PAY-015",
+        "REL-REC-020",
+        "SPEC-150-21",
+        "SPEC-170-50"
+      ],
+      "system_invariant_ids": ["INV-010-10"],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (through the PR-L1-3d grants migration, *_checkout_reconciliation_case_grants.sql); the transactions run as app_reconciliation_runtime over verified TLS (privileges of 0018 and the Case grants of 0019); states are written and read back on the administrator connection (fixtures of tests/harness/db/checkout-reconciliation-fixtures.ts and checkout-attempt-fixtures.ts; the PREPARED Order and the request start come from the real 3b/purchase repositories as app_api_runtime); synthetic data only (Session IDs cs_test_..., example.com, sk_test_synthetic; no real Stripe ID, Email address or Secret); fails, never skips, without TEST_DATABASE_URL and TEST_DATABASE_CA; the pool of the store reads a controlled clock_timestamp() around a request start of 2031-06-15 12:00:00 UTC",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "Exactly start + 30 minutes the claim proceeds to the Provider; start + 30 minutes + 1 microsecond is review_required UNRESOLVED_AFTER_30_MINUTES; a PENDING Attempt older than 30 minutes is converted and judged in the same transaction"
+      ],
+      "expected_db_postconditions": [
+        "Through the orchestration the claim at exactly start + 30 minutes proceeds (providerCallDeadlineMs is the moment of the claim, no time left) and the item is still_unknown ITEM_DEADLINE (plan v2.3: 0 invocation because of the deadline, the item's 15 seconds or start + 30 minutes; a 429 stays PROVIDER_TEMPORARY) with no creation request from the item, no pre-check, no lookup, and no Case, Order move or Audit Event; a PENDING Attempt converted past 30 minutes logs exactly one reliability.unknown_result.opened after the claim transaction returned, with no Provider call",
+        "The 30 minute Review records one Case (details {condition: UNRESOLVED_AFTER_30_MINUTES, provider_status: unavailable}, two FKs), moves the Order to REVIEW_REQUIRED, leaves the Attempt UNKNOWN and writes one Audit Event"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-PAY-004-401",
+      "level": "Integration",
+      "suite": "integration",
+      "upstream_rule_ids": [
+        "REL-PAY-004",
+        "REL-PAY-014",
+        "SPEC-150-21",
+        "SPEC-170-50",
+        "REL-RTY-006"
+      ],
+      "system_invariant_ids": ["INV-010-10"],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database (isolated-database.ts) with every migration applied by app_migrator; the production reconcileCheckoutAttempt (@off-r39x/application/checkout-reconciliation) over the real createCheckoutReconciliationRepository as app_reconciliation_runtime, the production Stripe checkout creator and lookup over the Stripe double (tests/harness/providers/stripe-double.ts), one fake monotonic clock shared by the store, the creator and the orchestration, a recording logger through the real log schema; states by administrator writes (tests/harness/db/checkout-reconciliation-fixtures.ts and checkout-reconciliation-rig.ts); synthetic data only (cs_test_... Session IDs, example.com, sk_test_synthetic); not G8 and not live Provider coverage; fails, never skips, without TEST_DATABASE_URL and TEST_DATABASE_CA",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": ["FP.PROVIDER.TIMEOUT", "FP.PROVIDER.RESPONSE_LOST"],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "A 503, 408, connection reset, 409 in_use or malformed 200 -> still_unknown PROVIDER_UNKNOWN; a 429 -> PROVIDER_TEMPORARY; a 400 (minimum expiry), 401, 403 or an idempotency mismatch -> PROVIDER_REJECTED; the Attempt is never FAILED by them"
+      ],
+      "expected_db_postconditions": [
+        "Nothing is written: the Attempt stays UNKNOWN, no Case, one Attempt only, the same key"
+      ],
+      "expected_provider_postconditions": ["One creation request per item, no lookup"],
+      "expected_observability": [
+        "An idempotency mismatch (the re-send differs from the original) is logged at ERROR"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-RTY-006-401",
+      "level": "Integration",
+      "suite": "integration",
+      "upstream_rule_ids": ["REL-RTY-006", "TST-REL-002", "SPEC-150-21", "REL-REC-002"],
+      "system_invariant_ids": ["INV-010-10"],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database (isolated-database.ts) with every migration applied by app_migrator; the production reconcileCheckoutAttempt (@off-r39x/application/checkout-reconciliation) over the real createCheckoutReconciliationRepository as app_reconciliation_runtime, the production Stripe checkout creator and lookup over the Stripe double (tests/harness/providers/stripe-double.ts), one fake monotonic clock shared by the store, the creator and the orchestration, a recording logger through the real log schema; states by administrator writes (tests/harness/db/checkout-reconciliation-fixtures.ts and checkout-reconciliation-rig.ts); synthetic data only (cs_test_... Session IDs, example.com, sk_test_synthetic); not G8 and not live Provider coverage; fails, never skips, without TEST_DATABASE_URL and TEST_DATABASE_CA",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": ["FP.PROVIDER.SERVER_ERROR"],
+      "expected_http": null,
+      "expected_domain_postconditions": [],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [
+        "A reconciliation creation (maxInvocations 1) that ends in a 5xx, 409, 429, timeout or malformed answer logs no reliability.retry.exhausted (user decision, plan v2.3), in the orchestrated matrix of TC-REL-PAY-004-401 too; the default path (no maxInvocations) still logs it once after its five invocations",
+        "maxInvocations 1 sends one request on a 5xx while the default policy of 3a is unchanged; a re-send 5xx is one POST and no GET; a lookup 5xx is one GET (no retry inside the item)"
+      ],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-REC-002-401",
+      "level": "Integration",
+      "suite": "integration",
+      "upstream_rule_ids": ["REL-REC-002", "REL-REC-001", "SPEC-150-9", "SPEC-170-50"],
+      "system_invariant_ids": ["INV-010-10"],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database (isolated-database.ts) with every migration applied by app_migrator; the production reconcileCheckoutAttempt (@off-r39x/application/checkout-reconciliation) over the real createCheckoutReconciliationRepository as app_reconciliation_runtime, the production Stripe checkout creator and lookup over the Stripe double (tests/harness/providers/stripe-double.ts), one fake monotonic clock shared by the store, the creator and the orchestration, a recording logger through the real log schema; states by administrator writes (tests/harness/db/checkout-reconciliation-fixtures.ts and checkout-reconciliation-rig.ts); synthetic data only (cs_test_... Session IDs, example.com, sk_test_synthetic); not G8 and not live Provider coverage; fails, never skips, without TEST_DATABASE_URL and TEST_DATABASE_CA",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "An aborted signal starts no transaction and no Provider call (ITEM_DEADLINE); after the creator the item does not go on; the creator gets maxInvocations 1 and deadlineAt <= start + 15 s; the lookup gets the remaining time as deadlineAt; a spent budget skips the lookup",
+        "A lookup that answers expired, open or complete after the item's 15 seconds ended on the monotonic clock, with the signal not aborted, starts neither markFailed nor bind (ITEM_DEADLINE); 1 ms before the end the bind still runs (PR #175 review)"
+      ],
+      "expected_db_postconditions": ["The aborted and budget-spent items write nothing, including a lookup answered after the item's deadline"],
+      "expected_provider_postconditions": [
+        "The lookup is bounded by start + 30 minutes too (REL-PAY-005): its deadlineAt is no later than providerCallDeadlineMs; when the clock has reached providerCallDeadlineMs after the creator no lookup is sent and no bind follows (still_unknown ITEM_DEADLINE, nothing written); with performance.now as the one clock and the options forwarded to the production lookup the deadlineAt is an absolute performance.now value fixed by the item's 15 seconds (the Attempt is far from its 30 minutes, so no slow machine changes the result), and a lookup whose deadline passes before it is sent sends nothing and is still_unknown ITEM_DEADLINE, not LOOKUP_FAILED",
+        "The production lookup ends at deadlineAt with a temporary failure; a deadline in the past sends nothing"
+      ],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-REC-020-401",
+      "level": "Integration",
+      "suite": "integration",
+      "upstream_rule_ids": [
+        "REL-REC-020",
+        "REL-REC-013",
+        "REL-PAY-015",
+        "OBS-REC-004",
+        "OBS-REC-005",
+        "SPEC-150-21",
+        "SPEC-170-50"
+      ],
+      "system_invariant_ids": ["INV-010-10"],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database (isolated-database.ts) with every migration applied by app_migrator; the production reconcileCheckoutAttempt (@off-r39x/application/checkout-reconciliation) over the real createCheckoutReconciliationRepository as app_reconciliation_runtime, the production Stripe checkout creator and lookup over the Stripe double (tests/harness/providers/stripe-double.ts), one fake monotonic clock shared by the store, the creator and the orchestration, a recording logger through the real log schema; states by administrator writes (tests/harness/db/checkout-reconciliation-fixtures.ts and checkout-reconciliation-rig.ts); synthetic data only (cs_test_... Session IDs, example.com, sk_test_synthetic); not G8 and not live Provider coverage; fails, never skips, without TEST_DATABASE_URL and TEST_DATABASE_CA",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "The same incident again (unresolved Case) is review_already_open: no new Case, the Order not changed, details unchanged, no Audit Event, no lifecycle or review_required event; a resolved Case makes the next Case epoch-2 (RECURRENCE); 30 minutes later an unresolved Case still means no third Case and no Provider call; the epoch counts resolved Cases of the same reason only"
+      ],
+      "expected_db_postconditions": [
+        "Case keys r150:<reason>:checkout_attempt:<ref>:epoch-<n>; two Cases after the recurrence"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "lifecycle actions OPEN then RECURRENCE; none for review_already_open"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-CON-REVIEW-401",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "REL-REC-020",
+        "REL-DB-002",
+        "REL-PAY-015",
+        "TST-CON-001",
+        "TST-CON-003",
+        "SPEC-170-50",
+        "REL-REC-013"
+      ],
+      "system_invariant_ids": ["INV-010-10"],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (through the PR-L1-3d grants migration, *_checkout_reconciliation_case_grants.sql); the transactions run as app_reconciliation_runtime over verified TLS (privileges of 0018 and the Case grants of 0019); states are written and read back on the administrator connection (fixtures of tests/harness/db/checkout-reconciliation-fixtures.ts and checkout-attempt-fixtures.ts; the PREPARED Order and the request start come from the real 3b/purchase repositories as app_api_runtime); synthetic data only (Session IDs cs_test_..., example.com, sk_test_synthetic; no real Stripe ID, Email address or Secret); fails, never skips, without TEST_DATABASE_URL and TEST_DATABASE_CA; two transactions on two connections (the Case helper directly: no Order lock), and two reconciliations queued behind a setup session holding the Order row",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": "fixed barrier (PostgreSQL pg_stat_activity wait_event_type Lock), no random seed",
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "The second INSERT of the same key waits for the first, then converges (existing, same Case reference); two reconciliations of an Attempt past 30 minutes end review_required (OPEN) and review_already_open"
+      ],
+      "expected_db_postconditions": [
+        "One Case row (details of the first), the Order moved to REVIEW_REQUIRED once, one Audit Event"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-PAY-004-402",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "REL-PAY-004",
+        "PAY-CHK-011",
+        "DB-PAY-001",
+        "TST-CON-001",
+        "TST-CON-003",
+        "SPEC-150-21",
+        "SPEC-170-50"
+      ],
+      "system_invariant_ids": ["INV-010-10"],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (through the PR-L1-3d grants migration, *_checkout_reconciliation_case_grants.sql); the transactions run as app_reconciliation_runtime over verified TLS (privileges of 0018 and the Case grants of 0019); states are written and read back on the administrator connection (fixtures of tests/harness/db/checkout-reconciliation-fixtures.ts and checkout-attempt-fixtures.ts; the PREPARED Order and the request start come from the real 3b/purchase repositories as app_api_runtime); synthetic data only (Session IDs cs_test_..., example.com, sk_test_synthetic; no real Stripe ID, Email address or Secret); fails, never skips, without TEST_DATABASE_URL and TEST_DATABASE_CA; two orchestrations share one Stripe double and wait at the lookup (barrier) until a setup session holds the Order row, then queue at transaction B",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": "fixed barrier (PostgreSQL pg_stat_activity wait_event_type Lock), no random seed",
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "One reconciliation answers bound and the other already_resolved(SUCCEEDED)"
+      ],
+      "expected_db_postconditions": [
+        "One Attempt SUCCEEDED, exactly one active Binding, the Order AWAITING_PAYMENT, no Case, one Audit Event across both executions"
+      ],
+      "expected_provider_postconditions": [
+        "One Session is created at the Provider (the second request is a replay)"
+      ],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-PAY-004-403",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "REL-PAY-004",
+        "REL-REC-010",
+        "UCR-110-023",
+        "TST-CON-002",
+        "SPEC-170-50"
+      ],
+      "system_invariant_ids": ["INV-010-10"],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (through the PR-L1-3d grants migration, *_checkout_reconciliation_case_grants.sql); the transactions run as app_reconciliation_runtime over verified TLS (privileges of 0018 and the Case grants of 0019); states are written and read back on the administrator connection (fixtures of tests/harness/db/checkout-reconciliation-fixtures.ts and checkout-attempt-fixtures.ts; the PREPARED Order and the request start come from the real 3b/purchase repositories as app_api_runtime); synthetic data only (Session IDs cs_test_..., example.com, sk_test_synthetic; no real Stripe ID, Email address or Secret); fails, never skips, without TEST_DATABASE_URL and TEST_DATABASE_CA; another path (an administrator write or the real 3b transaction B) settles the Attempt between two steps of the orchestration",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": "fixed barrier (PostgreSQL pg_stat_activity wait_event_type Lock), no random seed",
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "After a lookup of expired + unpaid, a settled Attempt makes T3 already_resolved(FAILED); after an open lookup, a Session bound by 3b's transaction B makes T4 already_resolved(SUCCEEDED); after a mismatching answer, a settled Attempt makes the Review already_resolved"
+      ],
+      "expected_db_postconditions": [
+        "The losing reconciliation writes nothing: the rows equal what the other path left, no Case, no Order move, no Audit Event"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-PAY-013-402",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": ["REL-PAY-013", "SPEC-110-29", "TST-CON-001", "SPEC-170-50"],
+      "system_invariant_ids": ["INV-010-10"],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (through the PR-L1-3d grants migration, *_checkout_reconciliation_case_grants.sql); the transactions run as app_reconciliation_runtime over verified TLS (privileges of 0018 and the Case grants of 0019); states are written and read back on the administrator connection (fixtures of tests/harness/db/checkout-reconciliation-fixtures.ts and checkout-attempt-fixtures.ts; the PREPARED Order and the request start come from the real 3b/purchase repositories as app_api_runtime); synthetic data only (Session IDs cs_test_..., example.com, sk_test_synthetic; no real Stripe ID, Email address or Secret); fails, never skips, without TEST_DATABASE_URL and TEST_DATABASE_CA; the reconciliation claim and a 3b prepare (API-CHK-001 continuation) of the same stale PENDING Attempt queue behind a setup session holding the Order row",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": "fixed barrier (PostgreSQL pg_stat_activity wait_event_type Lock), no random seed",
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "Exactly one of the two reports converted: true; both see the same UNKNOWN Attempt (claim proceed, prepare unresolved)"
+      ],
+      "expected_db_postconditions": ["One Attempt, UNKNOWN once, same request start, no Case"],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-AUD-009-401",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "OBS-AUD-009",
+        "TST-REC-001",
+        "TST-REC-003",
+        "PAY-REC-002",
+        "SPEC-150-21",
+        "SPEC-170-50"
+      ],
+      "system_invariant_ids": ["INV-010-10"],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (through the PR-L1-3d grants migration, *_checkout_reconciliation_case_grants.sql); the transactions run as app_reconciliation_runtime over verified TLS (privileges of 0018 and the Case grants of 0019); states are written and read back on the administrator connection (fixtures of tests/harness/db/checkout-reconciliation-fixtures.ts and checkout-attempt-fixtures.ts; the PREPARED Order and the request start come from the real 3b/purchase repositories as app_api_runtime); synthetic data only (Session IDs cs_test_..., example.com, sk_test_synthetic; no real Stripe ID, Email address or Secret); fails, never skips, without TEST_DATABASE_URL and TEST_DATABASE_CA; the Audit insert fault is a trigger installed by the setup identity in the test database only",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": ["FP.AUDIT.INSERT_FAILURE"],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "still_unknown, already_resolved, review_already_open and a Review that does not move the Order write no Audit Event; bound, failed and a Review that moves the Order write exactly one"
+      ],
+      "expected_db_postconditions": [
+        "A FAILED Audit Event carries the consistency_review_ref of the Attempt's unresolved Case (not of a resolved one of an earlier incident), and null when there is none; the Case is not changed",
+        "The Audit Event is RECOVERY_EXECUTION, SYSTEM_WORKER, RECON.CHECKOUT.UNKNOWN, with the item's operation_execution_id and recovery_execution_id, PASSED, COMMITTED and no Session ID or URL; when the Audit INSERT fails the bind and the Review answer unavailable and leave Order, Attempt, Bindings and Cases as they were, and the same calls converge once the fault is removed"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-DB-008-401",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "REL-DB-008",
+        "REL-DB-006",
+        "REL-PAY-004",
+        "REL-REC-020",
+        "SPEC-170-50"
+      ],
+      "system_invariant_ids": ["INV-010-10"],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (through the PR-L1-3d grants migration, *_checkout_reconciliation_case_grants.sql); the transactions run as app_reconciliation_runtime over verified TLS (privileges of 0018 and the Case grants of 0019); states are written and read back on the administrator connection (fixtures of tests/harness/db/checkout-reconciliation-fixtures.ts and checkout-attempt-fixtures.ts; the PREPARED Order and the request start come from the real 3b/purchase repositories as app_api_runtime); synthetic data only (Session IDs cs_test_..., example.com, sk_test_synthetic; no real Stripe ID, Email address or Secret); fails, never skips, without TEST_DATABASE_URL and TEST_DATABASE_CA; the lost COMMIT acknowledgement is the plain commit-proxy fixture (drop_ack) in front of the reconciliation role",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": ["FP.DB.AFTER_COMMIT_SENT_BEFORE_ACK"],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "T3, T4 and a Review each answer commit_unknown when the COMMIT acknowledgement is lost; the next call converges from the current state: already_resolved(FAILED), already_resolved(SUCCEEDED), review_already_open"
+      ],
+      "expected_db_postconditions": [
+        "Never a second Binding, a second Case or a second Audit Event; the committed rows are what the next call finds"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-SEC-DB-001-017",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "SEC-DB-001",
+        "SEC-DB-002",
+        "SEC-DB-003",
+        "REL-REC-008",
+        "REL-REC-020",
+        "DB-FK-004",
+        "SPEC-100-43",
+        "SPEC-100-53",
+        "SPEC-100-57",
+        "SPEC-180-22.4",
+        "TST-GEN-004"
+      ],
+      "system_invariant_ids": ["INV-010-08"],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database; every repository migration before the *_checkout_reconciliation_case_grants.sql file applied by app_migrator from a temporary copy (ACLs snapshotted), then that file applied with runMigrations from a second copy (nothing later); the app_api_runtime, app_email_runtime and app_reconciliation_runtime pools connect over verified TLS; the expected privileges are the hand-written constants of tests/harness/db/reconciliation-runtime-grants.ts (RECON_CASE_*, RECON_GRANTS_AFTER_0019), never read from the live database or the migration; the 0018 test (TC-SEC-DB-001-016) stays pinned at its own migration; synthetic rows only; fails, never skips, without the settings",
+      "fixture_ids": ["tests/fixtures/db/required-catalog-0010.json"],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [],
+      "expected_db_postconditions": [
+        "0019 is GRANT statements to app_reconciliation_runtime only: column-level SELECT (public_ref, dedupe_key, reason_code, checkout_attempt_id, resolved_at; not order_id, which no statement reads) and INSERT (dedupe_key, reason_code, order_id, checkout_attempt_id, details) on consistency_review_cases, with no UPDATE, DELETE, TRUNCATE, PUBLIC, other role, sequence, grant option, auth_subject or DDL, and at most a SELECT of payment_bindings.order_id besides",
+        "0019 adds exactly the 10 Case column ACL entries (SELECT on public_ref, dedupe_key, reason_code, checkout_attempt_id and resolved_at, never order_id, which no statement reads; INSERT on dedupe_key, reason_code, order_id, checkout_attempt_id and details; none grantable, none table-level), changes no other ACL (app_api_runtime's Case grants included) and the catalog stays the 0010 required catalog exactly",
+        "The live table, any-column and per-column privileges of the role and PUBLIC equal the plan on the nine tables; every other statement on the Case table (ungranted SELECT, order_id included, and SELECT *, other-FK and auth_subject INSERT, any UPDATE including resolved_at and details, row locks, DELETE, TRUNCATE) is 42501 and the granted INSERT columns alone reach NOT NULL (23502)",
+        "Over the TLS pool the unresolved-Case check, the epoch count, the INSERT ... ON CONFLICT DO NOTHING RETURNING public_ref and the re-select run, and a rollback leaves the Case count unchanged; app_email_runtime, app_runtime and PUBLIC hold nothing on the Case table"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-PAY-010-401",
+      "level": "Observability",
+      "suite": "observability",
+      "upstream_rule_ids": [
+        "OBS-PAY-010",
+        "OBS-COR-008",
+        "OBS-PAY-001",
+        "OBS-REC-004",
+        "OBS-REC-005",
+        "OBS-REC-007",
+        "OBS-GEN-003",
+        "SPEC-150-21"
+      ],
+      "system_invariant_ids": ["INV-010-10"],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "The production reconcileCheckoutAttempt over a scripted store (the results of the real repository), the production Stripe checkout creator and lookup over the Stripe double, the real log schema (createLogger) through the recording rig (stripe-log-rig.ts); no database; synthetic data only; there is no metric registry yet, so the metric-label half is Not executed",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "The result of a bound item has only status and orderRef; the store receives the item's operation_execution_id, one recovery_execution_id for the whole item, Session facts without a URL, and the monotonic value read before the lookup"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [
+        "One payment.checkout.provider_call for the creation and one for the lookup, each with provider STRIPE, operation_id RECON.CHECKOUT.UNKNOWN and the item's operation_execution_id; a failed lookup is one FAILED call at WARN"
+      ],
+      "expected_observability": [
+        "payment.order.review_required is level WARN, result SUCCESS and has no failure_class (user decision, plan v2.3)",
+        "No log line contains a Session ID, a Checkout URL, an idempotency key, a Secret, an Authorization value, a dedupe key or Case details",
+        "reconciliation.item.completed once per call for the Attempt; payment.order.review_required and lifecycle(OPEN) only when the Order moved; lifecycle(DEDUPE) on a convergence; none for review_already_open; none for commit_unknown; a failing logger never changes the result"
       ],
       "sensitivity_class": "synthetic",
       "critical": true
