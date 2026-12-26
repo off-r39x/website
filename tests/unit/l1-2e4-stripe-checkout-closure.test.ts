@@ -957,17 +957,31 @@ const ROWS: readonly Row[] = [
     arrange: post({ kind: "stalled_body", status: 503 }),
     expected: unknown("STRIPE_SERVER_ERROR", { timeout: true }),
   },
+  // B13 (PR #181 review): a 4xx whose body is not finished at the deadline is a timeout of the call (REL-PAY-016: timeout is
+  // UNKNOWN_RESULT), not the class of its status: the answer was never received whole.
   {
     row: "B13",
     name: "a 429 whose body is not finished at the deadline",
     arrange: post({ kind: "stalled_body", status: 429 }),
-    expected: temporary("STRIPE_RATE_LIMITED", { timeout: true }),
+    expected: unknown("STRIPE_TIMEOUT", { timeout: true }),
   },
   {
     row: "B13",
     name: "a 400 whose body is not finished at the deadline",
     arrange: post({ kind: "stalled_body", status: 400 }),
-    expected: { ...permanent("STRIPE_REQUEST_REJECTED"), timeout: true },
+    expected: unknown("STRIPE_TIMEOUT", { timeout: true }),
+  },
+  {
+    row: "B13",
+    name: "a 401 whose body is not finished at the deadline",
+    arrange: post({ kind: "stalled_body", status: 401 }),
+    expected: unknown("STRIPE_TIMEOUT", { timeout: true }),
+  },
+  {
+    row: "B13",
+    name: "a 409 whose body is not finished at the deadline",
+    arrange: post({ kind: "stalled_body", status: 409 }),
+    expected: unknown("STRIPE_TIMEOUT", { timeout: true }),
   },
   {
     row: "B14",

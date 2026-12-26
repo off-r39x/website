@@ -135,6 +135,8 @@ const EXPIRE: [string, ClosureFault][] = [
   ["a hang", { kind: "hang" }],
   ["a late 2xx", { kind: "latency", ms: 10_001 }],
   ["a stalled 503", { kind: "stalled_body", status: 503 }],
+  ["a stalled 429", { kind: "stalled_body", status: 429 }],
+  ["a stalled 400", { kind: "stalled_body", status: 400 }],
   ["a refused connection", { kind: "connection_error", code: "ECONNREFUSED" }],
   ["a reset connection", { kind: "connection_error", code: "ECONNRESET" }],
   ["a lost answer", { kind: "lost", mode: "reset" }],
