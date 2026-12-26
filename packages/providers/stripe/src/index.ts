@@ -327,3 +327,4 @@ export function createStripeWebhookVerifier(
   };
 }
 export { createStripeCheckoutCreator } from "./checkout";
+export { createStripeCheckoutCloser } from "./checkout-closure";
