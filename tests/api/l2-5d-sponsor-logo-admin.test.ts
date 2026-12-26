@@ -505,6 +505,15 @@ describe("TC-API-006-002 the cursor of 017 is signed and bound to the Operation 
       await forgedBody(await r.listLogos(`?cursor=${token}`));
       expect(r.logos.listCalls, label).toEqual([]);
     }
+    // Control: the same forged framing with an integer key is accepted, so the 400 of "a fraction" comes from the key, not from a framing that no longer matches the app's MAC.
+    const control = rigWithRows(sevenLogos());
+    expect(
+      (await control.listLogos(`?cursor=${forgedCursor("API-ADM-CNT-017", [20])}`)).status,
+    ).toBe(200);
+    expect(control.logos.listCalls[0]?.page.after).toEqual({
+      sortOrder: 20,
+      logoRef: POSITION.logoRef,
+    });
     expect(() =>
       asOperation(
         "API-ADM-CNT-017",

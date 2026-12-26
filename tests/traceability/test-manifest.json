@@ -22363,7 +22363,8 @@
         "PR-L1-2e-1b: GET /api/v1/self/orders (API-ORD-001, UCR-110-019) is a registered http_route template of the base registry, so the list has 33 templates in all (row 4i, an order list 200); the change is by the specification (a new Operation), not by the implementation",
         "PR-L1-2e-3: http_route takes the 34th template /api/v1/self/orders/:order_ref/cancel, logged for an app given the orderCancellation dependency (POST 200)",
         "PR-L2-4a: GET /api/v1/admin/role-assignments (API-ADM-ROL-001, UCR-110-024) is a registered http_route template of the base registry, so the list has 35 templates in all (row 4j, an admin role assignment list 403 for a verified Principal with no Role); the change is by the specification (a new Operation), not by the implementation",
-        "PR-L2-4b: POST /api/v1/admin/role-assignments (API-ADM-ROL-002) shares the list's http_route template (row 4l, a grant 403 for a verified Principal with no Role) and POST /api/v1/admin/role-assignments/:role_assignment_ref/deactivate (API-ADM-ROL-003) is the 36th template (row 4k, a deactivation 403); the change is by the specification (new Operations), not by the implementation"
+        "PR-L2-4b: POST /api/v1/admin/role-assignments (API-ADM-ROL-002) shares the list's http_route template (row 4l, a grant 403 for a verified Principal with no Role) and POST /api/v1/admin/role-assignments/:role_assignment_ref/deactivate (API-ADM-ROL-003) is the 36th template (row 4k, a deactivation 403); the change is by the specification (new Operations), not by the implementation",
+        "PR-L2-5d-1: GET /api/v1/admin/sponsor-logos (API-ADM-CNT-017) and GET /api/v1/admin/sponsor-logos/:logo_ref (API-ADM-CNT-018) are the 37th and 38th templates, so the list has 38 templates in all (rows 4m and 4n); the change is by the specification (new Operations), not by the implementation"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -39013,7 +39014,13 @@
     },
     {
       "system_invariant_ids": [],
-      "api_operation_ids": ["API-ORD-002", "API-PUR-CART-001", "API-PUR-ENTRY-001"],
+      "api_operation_ids": [
+        "API-ORD-002",
+        "API-PUR-CART-001",
+        "API-PUR-ENTRY-001",
+        "API-ADM-CNT-017",
+        "API-ADM-CNT-018"
+      ],
       "db_constraint_names": [],
       "fixture_ids": [],
       "clock_instant": null,
@@ -39035,7 +39042,10 @@
         "ACC-GEN-029",
         "API-PUR-CART-001",
         "API-ORD-002",
-        "SPEC-110-30"
+        "SPEC-110-30",
+        "API-ADM-CNT-017",
+        "API-ADM-CNT-018",
+        "SPEC-110-47.1"
       ],
       "preconditions": "releaseRouteRegistry, ROUTES and the classifiers (unit); createApp with and without the purchaseStart dependency, with the recording public content store and the recording pre-check store (API); not critical (SPEC-170 section 4 (Canonical Terms) Critical Test): it asserts which routes are mounted and how API-PUB-005 / API-PUR-ELG-001 show the sale, with no authorization, money or concurrency outcome",
       "fault_points": [],
@@ -39046,6 +39056,7 @@
         "An app with the dependency adds the four entries of the Entry route and the four entries of the Cart route, and follows the sale conditions for ENTRY and GOODS in API-PUR-ELG-001, API-PUB-005 and API-PUB-010 (AVAILABLE, SALES_STOPPED, SOLD_OUT, the period reasons first) while KARAOKE stays stopped; the Goods and Karaoke starts are 404",
         "PR-L1-2e-3: releaseRouteRegistry({ entryPurchase, cartPurchase, orderCancel }) adds exactly POST /api/v1/self/orders/:order_ref/cancel (API-ORD-002, purchase_checkout, resource reference order_ref) when orderCancel is true, passes assertRouteRegistry in every combination, returns the same array as before when it is omitted or false, gives the path to the classifier for POST only, and the path is a bounded log template",
         "PR-L1-3c: releaseRouteRegistry({ entryPurchase: true }) is ROUTES plus the Entry route and exactly POST /api/v1/self/orders/:order_ref/checkout (API-CHK-001, purchase_checkout, resource reference order_ref), which passes assertRouteRegistry; the checkout path is a bounded log template and is registered only with the Entry route (reading of SPEC-110 section 29 and the plan Q4, pending the implementation)",
+        "PR-L2-5d-1: the base ROUTES holds the two Sponsor Logo reads once each in class self_read and every release registry holds the same entries",
         "PR-L1-3c review F-1: an app given purchaseStart (which now requires checkoutContinuation) also mounts the four entries (guard, body, admission, handler) of POST /api/v1/self/orders/:order_ref/checkout (API-CHK-001) with the Entry and Cart entries; every other route is unchanged"
       ],
       "expected_db_postconditions": [],
@@ -51029,6 +51040,8 @@
         "TST-API-006",
         "API-ADM-CNT-017",
         "API-ADM-CNT-018",
+        "FR-ADM-018",
+        "INF-SEC-007",
         "API-ADM-READ-001",
         "API-ADM-READ-002",
         "API-ADM-READ-003",
@@ -51240,6 +51253,7 @@
         "TST-GEN-004",
         "API-ADM-CNT-017",
         "API-ADM-CNT-018",
+        "FR-ADM-018",
         "API-ADM-READ-002",
         "API-QRY-002",
         "API-QRY-004",
