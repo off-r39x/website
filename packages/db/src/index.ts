@@ -43,6 +43,26 @@ export type {
 export { createCheckoutAttemptRepository } from "./transactions/checkout-attempt.ts";
 export { createCheckoutContinuationRepository } from "./transactions/checkout-continuation.ts";
 export type {
+  EntryOfferingAdminRow,
+  EntryOfferingAuditContext,
+  EntryOfferingChanges,
+  EntryOfferingCounters,
+  EntryOfferingDenialInput,
+  EntryOfferingDenialReason,
+  EntryOfferingDenialResult,
+  EntryOfferingList,
+  EntryOfferingListFilter,
+  EntryOfferingListPage,
+  EntryOfferingOperationId,
+  EntryOfferingRead,
+  EntryOfferingRule,
+  EntryOfferingTransportClaim,
+  EntryOfferingUpdateInput,
+  EntryOfferingUpdateResult,
+  SaleControlStateValue,
+} from "./transactions/entry-offerings-admin.ts";
+export { createEntryOfferingAdminRepository } from "./transactions/entry-offerings-admin.ts";
+export type {
   AcquireEntryAllocationInput,
   AcquirePurchaseAllocationInput,
   EntryAllocationOrderCreate,

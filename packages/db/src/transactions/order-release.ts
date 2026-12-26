@@ -497,7 +497,8 @@ export function createOrderReleaseRepository(pool: Pool) {
       if (changed.rowCount !== held.length) throw new Error("Allocation count mismatch");
       const counted = await client.query(
         `UPDATE app.${counterTable} c
-            SET held_quantity = c.held_quantity - v.qty, updated_at = transaction_timestamp()
+            SET held_quantity = c.held_quantity - v.qty,
+                updated_at = greatest(transaction_timestamp(), date_trunc('milliseconds', c.updated_at) + interval '1 millisecond')
            FROM unnest($1::bigint[], $2::int[]) AS v(id, qty) WHERE c.${counterKey} = v.id`,
         [totals.ids, totals.quantities],
       );
