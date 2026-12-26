@@ -1,9 +1,17 @@
 import { copyFile, mkdir, mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import {
+  type NotificationEnqueueInput,
+  notificationBusinessCauseKey,
+} from "@off-r39x/application/notification";
 import { Client, type Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createDatabase, runMigrations } from "../../packages/db/src/index.ts";
+import {
+  createDatabase,
+  enqueueNotificationRequest,
+  runMigrations,
+} from "../../packages/db/src/index.ts";
 import { catalogQuery } from "../../packages/db/src/schema-contract.ts";
 import {
   CHECKOUT_API_INSERT_COLUMNS,
@@ -508,7 +516,7 @@ describe("TC-SEC-DB-001-017 the confirmation grants migration gives app_api_runt
   });
 
   it(
-    "TC-SEC-DB-001-017 over the API TLS pool every statement of the confirmation transaction passes in the order of plan section 1.1 (Order -> Allocation -> Offering): the Binding's amount and currency read by Session ID, the Order FOR UPDATE, the Allocations FOR UPDATE in id order, the Offering FOR UPDATE, the Order Items and the Event name read, the Allocation moved HELD -> COMMITTED with committed_at and the Offering counters moved by its quantity, two Tickets inserted (RETURNING only the 0013 columns), the Order moved to CONFIRMED with confirmed_at, the ENTRY_PURCHASE_CONFIRMED request inserted with ON CONFLICT (business_cause_key) DO NOTHING and read back for the SPEC-120 section 8.3 recheck, the Receipt moved to PROCESSED with processed_at and last_error_code (SPEC-110 section 32 step 16); a rollback leaves nothing",
+    "TC-SEC-DB-001-017 over the API TLS pool every statement of the confirmation transaction passes in the order of plan section 1.1 (Order -> Allocation -> Offering): the Binding's amount and currency read by Session ID, the Order FOR UPDATE, the Allocations FOR UPDATE in id order, the Offering FOR UPDATE, the Order Items and the Event name read, the Allocation moved HELD -> COMMITTED with committed_at and the Offering counters moved by its quantity, two Tickets inserted (RETURNING only the 0013 columns), the Order moved to CONFIRMED with confirmed_at, the ENTRY_PURCHASE_CONFIRMED request written by enqueueNotificationRequest itself (created, then existing for the same input, source_reservation_id NULL), the Receipt moved to FAILED_RETRYABLE under a rolled-back savepoint and then to PROCESSED, each conditional on the handed-over processing_state and updated_at (SPEC-110 section 32 step 16); a rollback leaves nothing",
     async () => {
       expectGrantFile();
       const before = await snapshot();
@@ -635,26 +643,35 @@ describe("TC-SEC-DB-001-017 the confirmation grants migration gives app_api_runt
             [world.orderId],
           );
           expect(confirmed.rows).toEqual([{ state: "CONFIRMED" }]);
-          // Plan step 8: the ENTRY_PURCHASE_CONFIRMED request (SPEC-120 section 10), idempotent by Business Cause, and
-          // its recheck (SPEC-120 section 8.3).
-          const cause = "00000000-0000-4000-8000-0000004b0003";
-          const context = JSON.stringify({
-            event_name: eventName.rows[0]?.name,
-            order_ref: world.orderRef,
-            confirmed_at: "2030-01-01T01:00:00.000Z",
-            total: { amount: 2000, currency: "JPY" },
-            entry_items: items.rows.map((row) => ({
-              offering_name: row.item_name_snapshot,
-              quantity: row.quantity,
-            })),
+          // Plan step 8: the ENTRY_PURCHASE_CONFIRMED request (SPEC-120 section 10), written by the repository helper the
+          // confirmation calls (enqueueNotificationRequest, DB-XFN-001) on this app_api_runtime transaction, so that the
+          // statement it really sends meets the column grants (PostgreSQL also asks for the privilege of a column written
+          // as DEFAULT or NULL). The same input again converges on the row through the SPEC-120 section 8.3 recheck.
+          const input = {
+            notificationType: "ENTRY_PURCHASE_CONFIRMED",
+            recipientProfileId: BigInt(world.profileId),
+            sourceOrderId: BigInt(world.orderId),
+            sourceReservationId: null,
+            renderContext: {
+              event_name: eventName.rows[0]?.name,
+              order_ref: world.orderRef,
+              confirmed_at: "2030-01-01T01:00:00.000Z",
+              total: { amount: "2000", currency: "JPY" },
+              entry_items: items.rows.map((row) => ({
+                offering_name: row.item_name_snapshot,
+                quantity: row.quantity,
+              })),
+            },
+          } as NotificationEnqueueInput;
+          const cause = notificationBusinessCauseKey(input);
+          expect(await enqueueNotificationRequest(client, input)).toEqual({
+            status: "created",
+            businessCauseKey: cause,
           });
-          const enqueue = `INSERT INTO app.notification_requests
-               (business_cause_key, notification_type, recipient_profile_id, source_order_id, state, render_context)
-             VALUES ($1::uuid, 'ENTRY_PURCHASE_CONFIRMED', $2::bigint, $3::bigint, 'PENDING', $4::jsonb)
-             ON CONFLICT (business_cause_key) DO NOTHING RETURNING business_cause_key::text AS cause`;
-          const values = [cause, world.profileId, world.orderId, context];
-          expect((await client.query(enqueue, values)).rows).toEqual([{ cause }]);
-          expect((await client.query(enqueue, values)).rows).toEqual([]);
+          expect(await enqueueNotificationRequest(client, input)).toEqual({
+            status: "existing",
+            businessCauseKey: cause,
+          });
           const recheck = await client.query(
             `SELECT business_cause_key::text AS cause, notification_type, recipient_profile_id::text AS recipient,
                     source_order_id::text AS order_id, source_reservation_id, state, render_context
@@ -669,30 +686,28 @@ describe("TC-SEC-DB-001-017 the confirmation grants migration gives app_api_runt
               order_id: world.orderId,
               source_reservation_id: null,
               state: "PENDING",
-              render_context: JSON.parse(context),
+              render_context: input.renderContext,
             },
           ]);
-          // Plan step 9 (SPEC-110 section 32 step 16): the Receipt and the other result columns in the same statement,
-          // conditional on the state and updated_at the intake handed over.
-          const finalised = await client.query(
-            `UPDATE app.webhook_receipts
-                SET processing_state = 'PROCESSED', processed_at = transaction_timestamp(), last_error_code = NULL,
-                    updated_at = transaction_timestamp()
-              WHERE stripe_event_id = $1 AND processing_state = $2 AND updated_at = $3::timestamptz
-              RETURNING processing_state`,
-            [world.eventId, handedOver[0]?.processing_state, handedOver[0]?.updated_at],
-          );
-          expect(finalised.rows).toEqual([{ processing_state: "PROCESSED" }]);
-          // The other outcome of SPEC-110 section 32 step 16 writes the error code (FAILED_RETRYABLE), again in one
-          // statement.
-          const retry = await client.query(
-            `UPDATE app.webhook_receipts
-                SET processing_state = 'FAILED_RETRYABLE', processed_at = NULL, last_error_code = 'SYNTHETIC_4B0',
-                    updated_at = transaction_timestamp()
-              WHERE stripe_event_id = $1 RETURNING processing_state`,
-            [world.eventId],
-          );
+          // Plan step 9 (SPEC-110 section 32 step 16): the Receipt and the other result columns in one statement,
+          // conditional on the state and updated_at the intake handed over (no statement above touched the Receipt).
+          // Both outcomes are run from that same handed-over state: the failure (FAILED_RETRYABLE with the error code)
+          // under a savepoint that is rolled back, then the success (PROCESSED).
+          const resultUpdate = (state: string, processedAt: string, errorCode: string) =>
+            client.query(
+              `UPDATE app.webhook_receipts
+                  SET processing_state = '${state}', processed_at = ${processedAt}, last_error_code = ${errorCode},
+                      updated_at = transaction_timestamp()
+                WHERE stripe_event_id = $1 AND processing_state = $2 AND updated_at = $3::timestamptz
+                RETURNING processing_state`,
+              [world.eventId, handedOver[0]?.processing_state, handedOver[0]?.updated_at],
+            );
+          await client.query("SAVEPOINT receipt_failure_outcome");
+          const retry = await resultUpdate("FAILED_RETRYABLE", "NULL", "'SYNTHETIC_4B0'");
           expect(retry.rows).toEqual([{ processing_state: "FAILED_RETRYABLE" }]);
+          await client.query("ROLLBACK TO SAVEPOINT receipt_failure_outcome");
+          const finalised = await resultUpdate("PROCESSED", "transaction_timestamp()", "NULL");
+          expect(finalised.rows).toEqual([{ processing_state: "PROCESSED" }]);
         } finally {
           await client.query("ROLLBACK");
         }

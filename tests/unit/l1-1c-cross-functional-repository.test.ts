@@ -10,9 +10,10 @@ import { describe, expect, it } from "vitest";
 // (DB-XFN-004, DEV-TS-005); it is NOT evidence of PostgreSQL behaviour (TST-DB-001): the UNIQUE convergence, the
 // constraint checks and the two-connection races are tests/db/l1-1c-cross-functional.test.ts on real PostgreSQL 17.
 // The module is read through a string-keyed record so that this file type-checks before the functions exist (C1 is
-// committed as a failing test). All values are synthetic. The statements are built from the Drizzle table
-// declarations (DEV-DB-004), so the stand-in answers as node-postgres does for drizzle-orm: a query config with
-// rowMode "array" and the bound values, rows as arrays in select-list order.
+// committed as a failing test). All values are synthetic. The reselects are Drizzle builder statements and the INSERTs
+// are `sql` templates over the table declarations' identifiers (DEV-DB-004 exceptions for the column grants), all sent
+// as node-postgres receives them from drizzle-orm, so the stand-in answers that way: a query config with rowMode
+// "array" and the bound values, rows as arrays in select-list order.
 
 type QueryArgument = string | { text: string; rowMode?: string };
 type Call = { text: string; normalized: string; rowMode: string | undefined; values: unknown[] };
@@ -89,11 +90,49 @@ const entryInput = (overrides: Record<string, unknown> = {}) =>
     ...overrides,
   }) as unknown as NotificationEnqueueInput;
 
+const RESERVATION_REF = "00000000-0000-4000-8000-00000000c104";
+
+/** KARAOKE_RESERVATION_CONFIRMED: both sources are set (SPEC-120 section 11). */
+const karaokeConfirmedInput = () =>
+  ({
+    notificationType: "KARAOKE_RESERVATION_CONFIRMED",
+    recipientProfileId: 11n,
+    sourceOrderId: 12n,
+    sourceReservationId: 13n,
+    renderContext: {
+      event_name: "合成イベント",
+      order_ref: ORDER_REF,
+      reservation_ref: RESERVATION_REF,
+      confirmed_at: "2030-01-01T03:00:00.000Z",
+      usage_start: "2030-01-01T05:00:00.000Z",
+      usage_end: "2030-01-01T05:15:00.000Z",
+      total: { amount: "500", currency: "JPY" },
+      slot_display_name: null,
+    },
+  }) as unknown as NotificationEnqueueInput;
+
+/** KARAOKE_RESERVATION_CANCELED without an Order: the Reservation is the only source (SPEC-120 section 13). */
+const karaokeCanceledInput = () =>
+  ({
+    notificationType: "KARAOKE_RESERVATION_CANCELED",
+    recipientProfileId: 11n,
+    sourceOrderId: null,
+    sourceReservationId: 13n,
+    renderContext: {
+      event_name: "合成イベント",
+      reservation_ref: RESERVATION_REF,
+      canceled_at: "2030-01-01T04:00:00.000Z",
+      usage_start: "2030-01-01T05:00:00.000Z",
+      usage_end: "2030-01-01T05:15:00.000Z",
+      cancellation_reason_label: null,
+    },
+  }) as unknown as NotificationEnqueueInput;
+
 const authInput = (epoch = 1) =>
   ({ reasonCode: AUTH_REASON, authSubject: AUTH_SUBJECT, epoch }) as unknown as ReviewCaseOpenInput;
 
 describe("TC-DB-XFN-001-004 enqueueNotificationRequest writes one PENDING row keyed by the Business Cause on the caller's transaction (DB-XFN-001, EML-GEN-003)", () => {
-  it("TC-DB-XFN-001-004 a new Business Cause is one INSERT ... ON CONFLICT DO NOTHING with the derived key, PENDING and the context as JSON; the result is created", async () => {
+  it("TC-DB-XFN-001-004 a new Business Cause is one INSERT ... ON CONFLICT DO NOTHING with the derived key, PENDING and the context as JSON, and an Entry cause binds no Reservation source; the result is created", async () => {
     const { enqueue } = await load();
     const input = entryInput();
     const key = notificationBusinessCauseKey(input);
@@ -104,17 +143,55 @@ describe("TC-DB-XFN-001-004 enqueueNotificationRequest writes one PENDING row ke
     expect(insert?.normalized).toMatch(/^insert into app\.notification_requests\b/);
     expect(insert?.normalized).toMatch(/on conflict \(business_cause_key\) do nothing/);
     expect(insert?.normalized).not.toMatch(/\b(begin|commit|rollback|savepoint)\b/);
+    // A NULL source is not written at all (app_api_runtime holds no INSERT on source_reservation_id, migration 0020),
+    // so the Entry cause binds six values and no null.
     expect(sent(insert)).toEqual([
       key,
       "ENTRY_PURCHASE_CONFIRMED",
       "11",
       "12",
-      null,
       "PENDING",
       expect.any(String),
     ]);
+    expect(insert?.normalized).not.toMatch(/source_reservation_id/);
     const json = insert?.values.find((v) => typeof v === "string" && v.startsWith("{"));
     expect(JSON.parse(json as string)).toEqual(input.renderContext);
+  });
+
+  it("TC-DB-XFN-001-004 a Reservation source is written only when it is set, and an Order source only when it is set", async () => {
+    const { enqueue } = await load();
+    const confirmed = karaokeConfirmedInput();
+    const confirmedKey = notificationBusinessCauseKey(confirmed);
+    const both = recorder([{ rows: [[confirmedKey]] }]);
+    expect(await enqueue(both.client, confirmed)).toEqual({
+      status: "created",
+      businessCauseKey: confirmedKey,
+    });
+    expect(sent(both.calls[0])).toEqual([
+      confirmedKey,
+      "KARAOKE_RESERVATION_CONFIRMED",
+      "11",
+      "12",
+      "13",
+      "PENDING",
+      expect.any(String),
+    ]);
+    const canceled = karaokeCanceledInput();
+    const canceledKey = notificationBusinessCauseKey(canceled);
+    const reservationOnly = recorder([{ rows: [[canceledKey]] }]);
+    expect(await enqueue(reservationOnly.client, canceled)).toEqual({
+      status: "created",
+      businessCauseKey: canceledKey,
+    });
+    expect(sent(reservationOnly.calls[0])).toEqual([
+      canceledKey,
+      "KARAOKE_RESERVATION_CANCELED",
+      "11",
+      "13",
+      "PENDING",
+      expect.any(String),
+    ]);
+    expect(reservationOnly.calls[0]?.normalized).not.toMatch(/source_order_id/);
   });
 
   it("TC-DB-XFN-001-004 an existing Business Cause is reselected by a separate statement; the same content is existing and a different one is conflict", async () => {
@@ -279,12 +356,18 @@ describe("TC-REL-REC-016-001 openConsistencyReviewCase opens only the AUTH reaso
   });
 });
 
-// PR #100 review (DEV-DB-004): both statements of each function come from the Drizzle table declarations of
-// packages/db/src/schema/cross-functional.ts. drizzle-orm sends a query config in array row mode and lists every
-// column of an INSERT, with `default` for those it does not set; a hand-written statement does neither. Only the
-// comparison expressions of the reselect are SQL fragments, and their values are bound.
-const ENQUEUE_INSERT =
-  /^insert into app\.notification_requests \(id, business_cause_key, notification_type, recipient_profile_id, source_order_id, source_reservation_id, state, render_context, created_at, sent_at, updated_at\) values \(default, \$1, \$2, \$3, \$4, \$5, \$6, \$7, default, default, default\) on conflict \(business_cause_key\) do nothing returning business_cause_key$/;
+// PR #100 review (DEV-DB-004): the reselect of each function is a Drizzle builder statement over the table declarations
+// of packages/db/src/schema/cross-functional.ts; only its comparison expressions are SQL fragments, with every value
+// bound. Both INSERTs are DEV-DB-004 exceptions: drizzle-orm lists every column of an INSERT, with `default` for those
+// it does not set (and NULL for a null value), and PostgreSQL asks for the INSERT privilege of each listed column, while
+// app_api_runtime holds INSERT on a few columns only. PR #174 review: the Notification Request INSERT is therefore an
+// `sql` template over the declaration's identifiers naming the five columns always written (migration 0020) and a
+// source column only when its value is set; every value is bound, and all statements go in array row mode.
+const ENQUEUE_INSERT_TAIL =
+  "on conflict (business_cause_key) do nothing returning business_cause_key";
+const ENQUEUE_INSERT_ENTRY = `insert into app.notification_requests (business_cause_key, notification_type, recipient_profile_id, source_order_id, state, render_context) values ($1, $2, $3::bigint, $4::bigint, $5, $6::jsonb) ${ENQUEUE_INSERT_TAIL}`;
+const ENQUEUE_INSERT_BOTH_SOURCES = `insert into app.notification_requests (business_cause_key, notification_type, recipient_profile_id, source_order_id, source_reservation_id, state, render_context) values ($1, $2, $3::bigint, $4::bigint, $5::bigint, $6, $7::jsonb) ${ENQUEUE_INSERT_TAIL}`;
+const ENQUEUE_INSERT_RESERVATION_ONLY = `insert into app.notification_requests (business_cause_key, notification_type, recipient_profile_id, source_reservation_id, state, render_context) values ($1, $2, $3::bigint, $4::bigint, $5, $6::jsonb) ${ENQUEUE_INSERT_TAIL}`;
 const column = (table: string, name: string) => `(?:(?:app\\.)?${table}\\.)?${name}`;
 const nr = (name: string) => column("notification_requests", name);
 const ENQUEUE_RESELECT = new RegExp(
@@ -300,13 +383,20 @@ const OPEN_RESELECT = new RegExp(
   `^select ${crc("public_ref")}, \\(?${crc("resolved_at")} is not null\\)? from app\\.consistency_review_cases where ${crc("dedupe_key")} = \\$1$`,
 );
 
-describe("TC-DB-XFN-001-005 enqueueNotificationRequest builds both statements from the Drizzle table declaration (DEV-DB-004, DB-XFN-001)", () => {
-  it("TC-DB-XFN-001-005 the INSERT lists every column, binds the seven written values and is sent in array row mode", async () => {
+describe("TC-DB-XFN-001-005 enqueueNotificationRequest names only the written columns in its INSERT (DEV-DB-004 exception for the column grants of migration 0020) and builds the reselect from the Drizzle table declaration (DEV-DB-004, DB-XFN-001)", () => {
+  it("TC-DB-XFN-001-005 the INSERT names the key, the type, the recipient, the state, the context and each source that is set, binds exactly those values and is sent in array row mode", async () => {
     const { enqueue } = await load();
-    const tx = recorder([{ rows: [[notificationBusinessCauseKey(entryInput())]] }]);
-    await enqueue(tx.client, entryInput());
-    expect(tx.calls[0]?.normalized).toMatch(ENQUEUE_INSERT);
-    expect(tx.calls[0]?.rowMode).toBe("array");
+    for (const [input, statement] of [
+      [entryInput(), ENQUEUE_INSERT_ENTRY],
+      [karaokeConfirmedInput(), ENQUEUE_INSERT_BOTH_SOURCES],
+      [karaokeCanceledInput(), ENQUEUE_INSERT_RESERVATION_ONLY],
+    ] as const) {
+      const tx = recorder([{ rows: [[notificationBusinessCauseKey(input)]] }]);
+      await enqueue(tx.client, input);
+      expect(tx.calls[0]?.normalized, input.notificationType).toBe(statement);
+      expect(tx.calls[0]?.rowMode).toBe("array");
+      expect(tx.calls[0]?.values).not.toContain(null);
+    }
   });
 
   it("TC-DB-XFN-001-005 the reselect compares the columns with bound values only, the context as jsonb, by the Business Cause key", async () => {
