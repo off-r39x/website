@@ -150,18 +150,19 @@ function classifyFailure(
       status >= 500 ? "STRIPE_SERVER_ERROR" : outcome.errorCode,
       timedOut,
     );
-  const timeout = outcome.timedOut === true;
-  if (status === 409) return { ...classify409(seen.text), timeout };
-  if (status === 429) return fail("TEMPORARY_FAILURE", "STRIPE_RATE_LIMITED", timeout);
-  if (status === 408) return fail("PERMANENT_FAILURE", "STRIPE_REQUEST_TIMEOUT", timeout);
+  // A 4xx whose body did not finish before the deadline was never received whole: the call timed out, and REL-PAY-016 classifies
+  // a timeout as UNKNOWN_RESULT whatever the status said.
+  if (outcome.timedOut === true) return fail("UNKNOWN_RESULT", "STRIPE_TIMEOUT", true);
+  if (status === 409) return classify409(seen.text);
+  if (status === 429) return fail("TEMPORARY_FAILURE", "STRIPE_RATE_LIMITED");
+  if (status === 408) return fail("PERMANENT_FAILURE", "STRIPE_REQUEST_TIMEOUT");
   if (status === 401 || status === 403)
-    return fail("PERMANENT_FAILURE", "STRIPE_AUTHENTICATION_FAILED", timeout);
+    return fail("PERMANENT_FAILURE", "STRIPE_AUTHENTICATION_FAILED");
   return fail(
     "PERMANENT_FAILURE",
     status === 400 && outcome.errorCode === "STRIPE_IDEMPOTENCY_MISMATCH"
       ? "STRIPE_IDEMPOTENCY_MISMATCH"
       : "STRIPE_REQUEST_REJECTED",
-    timeout,
   );
 }
 
