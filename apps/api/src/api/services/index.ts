@@ -2,6 +2,11 @@
 // inside the API process (application services).
 // It must not import hono, routes/, middleware/ or respond.ts (DEV-DEP-001). Business decisions belong to
 // packages/domain and use-case contracts to packages/application.
+import type { RoleAssignmentListStore } from "./role-assignment-list.ts";
+import type { RoleAssignmentMutationStore } from "./role-assignment-mutation.ts";
+
+/** What the app needs of the Role Assignment repository: the list (API-ADM-ROL-001) and the mutations (002 / 003). */
+export type RoleAssignmentStore = RoleAssignmentListStore & RoleAssignmentMutationStore;
 
 export {
   type CheckoutActivationDeps,
@@ -88,6 +93,21 @@ export {
   type RoleAssignmentListStore,
   roleAssignmentSummaryOf,
 } from "./role-assignment-list.ts";
+export {
+  deactivateRoleAssignment,
+  grantRoleAssignment,
+  type RoleAssignmentMutationStore,
+  type RoleDeactivateStoreInput,
+  type RoleDenialReasonCode,
+  type RoleDenialStoreInput,
+  type RoleGrantStoreInput,
+  type RoleMutationAudit,
+  type RoleMutationClaim,
+  type RoleMutationResult,
+  type RoleName,
+  type RoleOperationId,
+  recordRoleDenial,
+} from "./role-assignment-mutation.ts";
 export {
   type CurrentProfileStore,
   type ProfileRecord,
