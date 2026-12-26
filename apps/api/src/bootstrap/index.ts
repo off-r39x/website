@@ -20,6 +20,7 @@ import {
   createPrincipalRepository,
   createPublicContentRepository,
   createPurchaseEligibilityRepository,
+  createRoleAssignmentRepository,
   type DatabaseOptions,
   validateDatabaseOptions,
 } from "@off-r39x/db";
@@ -161,6 +162,7 @@ function assemble(config: ServerConfig, overrides: BootstrapOverrides) {
     publicContent: createPublicContentRepository(database.pool),
     purchaseEligibility: createPurchaseEligibilityRepository(database.pool),
     ownerOrders: createOwnerOrderReadRepository(database.pool),
+    roleAssignments: createRoleAssignmentRepository(database.pool),
     // API-PUR-ENTRY-001, API-PUR-CART-001 and API-CHK-001: the Checkout is started by the same service in both ways.
     purchaseStart: {
       entryPurchases: purchases,

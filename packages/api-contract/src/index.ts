@@ -1,3 +1,4 @@
+export { createAdminRolesRpc } from "./admin-roles-rpc.ts";
 export { createPublicReadRpc } from "./public-rpc.ts";
 export { type AppType, createPublicRpc } from "./rpc.ts";
 export { successSchema } from "./schemas/common.ts";
@@ -72,6 +73,17 @@ export {
   publicGoodsSchema,
   publicSponsorLogoListSchema,
 } from "./schemas/public.ts";
+export {
+  type RoleAssignmentDeactivateRequest,
+  type RoleAssignmentGrantRequest,
+  type RoleAssignmentList,
+  type RoleAssignmentSummary,
+  roleAssignmentDeactivateRequestSchema,
+  roleAssignmentGrantRequestSchema,
+  roleAssignmentListQuerySchema,
+  roleAssignmentListResponseSchema,
+  roleAssignmentRefParamSchema,
+} from "./schemas/role-assignment.ts";
 export { createSelfCheckoutRpc } from "./self-checkout-rpc.ts";
 export { createSelfOrderCancelRpc } from "./self-order-cancel-rpc.ts";
 export { createSelfOrderStatusRpc, createSelfOrdersRpc } from "./self-orders-rpc.ts";
