@@ -512,7 +512,7 @@ describe("TC-API-011-005 a value the contract cannot carry is 503 TEMPORARY_UNAV
       });
       await insertKaraokeSlot(admin, {
         ref: ref(0x68),
-        scopeId: ids.scopeB,
+        scopeId: ids.scopeA,
         configurationId: ids.configId,
         state: "PAUSED",
         usageStart: "2030-07-02T01:00:00.000Z",

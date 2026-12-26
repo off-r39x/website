@@ -825,7 +825,7 @@ describe("TC-API-011-004 values the contract cannot carry are passed on, not thr
       });
       await insertKaraokeSlot(admin, {
         ref: ref(0x68),
-        scopeId: ids.scopeB,
+        scopeId: ids.scopeA,
         configurationId: ids.configId,
         state: "PAUSED",
         usageStart: "2030-06-17T01:00:00.000Z",

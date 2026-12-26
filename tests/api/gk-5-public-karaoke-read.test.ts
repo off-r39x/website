@@ -298,7 +298,8 @@ describe.each(KARAOKE_OPERATIONS)(
       // A bucket carries no reference, so a malformed reference is only a failure for the Slot reads.
       const badRefs = [
         row(1, { publicRef: "00000000-0000-0000-0000-000000000000" }),
-        row(1, { publicRef: KARAOKE_SLOT_REFS[1].toUpperCase() }),
+        // A reference with hex letters, so that upper-casing changes it.
+        row(1, { publicRef: "00000000-0000-4000-8000-00000000abcd".toUpperCase() }),
       ];
       for (const bad of [
         row(1, { state: "PAUSED" as unknown as "AVAILABLE" }),
