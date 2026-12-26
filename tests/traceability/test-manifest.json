@@ -33344,7 +33344,7 @@
       ],
       "api_operation_ids": [],
       "db_constraint_names": [],
-      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (0011 included); the app_api_runtime, app_email_runtime and app_reconciliation_runtime pools connect over verified TLS with the test CA; the expected privileges are the hand-written constants of tests/harness/db/purchase-runtime-grants.ts (PR-L1-2c0, 0011), tests/harness/db/order-runtime-grants.ts (PR-L1-2e-0, 0013) and tests/harness/db/checkout-runtime-grants.ts (PR-L1-3b-0, 0015 on checkout_attempts and payment_bindings) and tests/harness/db/webhook-receipt-runtime-grants.ts (PR-L1-4a-0, 0016 and PR-L1-4a, 0017 on webhook_receipts), never read from the live database",
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (0011 included); the app_api_runtime, app_email_runtime and app_reconciliation_runtime pools connect over verified TLS with the test CA; the expected privileges are the hand-written constants of tests/harness/db/purchase-runtime-grants.ts (PR-L1-2c0, 0011), tests/harness/db/order-runtime-grants.ts (PR-L1-2e-0, 0013) and tests/harness/db/checkout-runtime-grants.ts (PR-L1-3b-0, 0015 on checkout_attempts and payment_bindings) and tests/harness/db/webhook-receipt-runtime-grants.ts (PR-L1-4a-0, 0016 and PR-L1-4a, 0017 on webhook_receipts) and tests/harness/db/confirmation-runtime-grants.ts (PR-L1-4b-0, the confirmation grants on orders, entry_sales_allocations, payment_bindings and webhook_receipts; matrix owned by TC-SEC-DB-001-017), never read from the live database",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -33352,9 +33352,9 @@
       "expected_http": null,
       "expected_domain_postconditions": [],
       "expected_db_postconditions": [
-        "app_api_runtime has table-level SELECT only (no other table-level privilege) on orders, order_items and entry_sales_allocations, column-level INSERT on exactly the plan's columns of those three tables, and column-level UPDATE on orders (state, terminal_at, updated_at) and entry_sales_allocations (state, released_at) only; it has column-level privileges only (no table-level privilege) on checkout_attempts (SELECT order_id, public_ref, attempt_no, creation_result from 0013 and id, stripe_idempotency_key, provider_request_started_at from 0015; INSERT order_id, attempt_no, stripe_idempotency_key, creation_result, provider_request_started_at; UPDATE creation_result, provider_request_started_at, provider_response_at, last_error_code, updated_at) and payment_bindings (SELECT order_id, payment_completed_at, stripe_receipt_url from 0013 and checkout_attempt_id, stripe_checkout_session_id, payment_deadline_at, is_active from 0015; INSERT order_id, checkout_attempt_id, stripe_checkout_session_id, checkout_session_created_at, amount_total, currency; no UPDATE) and webhook_receipts (0016: SELECT stripe_event_id, processing_state; INSERT stripe_event_id, event_type, stripe_object_id, stripe_account_id, livemode, processing_state, payload_sha256, canonical_snapshot; 0017: SELECT and UPDATE updated_at; no other UPDATE; no table-level privilege); refund_records is false for every privilege; app_email_runtime, app_runtime and PUBLIC hold nothing on any of the seven tables; app_reconciliation_runtime holds exactly the 0018 columns (matrix owned by TC-SEC-DB-001-016) and nothing on webhook_receipts and refund_records; has_column_privilege over every column of the seven tables, four roles and PUBLIC differs from the plan in no case",
-        "The column ACLs of the seven tables are exactly the app_api_runtime INSERT columns (0011, 0015 on the two Checkout tables and 0016 on webhook_receipts), UPDATE columns (0013, 0015, 0017) and SELECT columns (0013, 0015, 0016, 0017) above plus the app_reconciliation_runtime columns of 0018 (TC-SEC-DB-001-016), none grantable; the table ACLs name app_migrator and app_api_runtime SELECT (three tables) or app_migrator only (four tables) with no grant option; no runtime role may use the seven identity sequences",
-        "app_api_runtime SELECT succeeds on the three table-level tables and on the granted columns of checkout_attempts and payment_bindings; on those two, SELECT * and a SELECT naming each ungranted column (every live column of the table that is not granted, read from the catalog: Stripe payment intent and charge IDs, the response time, error code and the rest) are 42501, an INSERT naming an ungranted column and an UPDATE of an ungranted column (every binding column) are 42501, the granted Attempt UPDATE columns are accepted and the binding rows cannot be locked; on every table its UPDATE of an ungranted column, DELETE, TRUNCATE and an INSERT naming an ungranted column are 42501, and its granted INSERT columns alone reach NOT NULL (23502); every statement of app_email_runtime (SELECT 1 included) is 42501 on all seven tables; app_reconciliation_runtime holds 0018 columns on five of the seven tables: on orders, order_items and entry_sales_allocations it only reads its granted columns and is refused SELECT *, an UPDATE of an ungranted column, DELETE and TRUNCATE (the full matrix of those tables is TC-SEC-DB-001-016), on checkout_attempts and payment_bindings it runs the full per-table check of expectReconciliationPoolBehavior shared with TC-SEC-DB-001-016 (the granted SELECT columns read, an INSERT of the granted columns alone reaches NOT NULL, a granted UPDATE column passes the privilege check and the row locks pass where a column is updatable; SELECT *, SELECT, INSERT and UPDATE of every ungranted column, row locks where no column is updatable, DELETE and TRUNCATE are 42501), and on webhook_receipts and refund_records every statement of the role is 42501; on webhook_receipts, the granted columns read and app_api_runtime's SELECT 1 (naming no column) passes because it holds a column privilege, the granted INSERT columns alone reach NOT NULL (23502), the UPDATE of updated_at and the row locks pass (0017 grants an UPDATE column), and SELECT *, a SELECT naming each ungranted column, an INSERT naming an ungranted column, an UPDATE of every other column, DELETE and TRUNCATE are 42501; SELECT 1 / INSERT / UPDATE / DELETE / TRUNCATE on refund_records is 42501"
+        "app_api_runtime has table-level SELECT only (no other table-level privilege) on orders, order_items and entry_sales_allocations, column-level INSERT on exactly the plan's columns of those three tables, and column-level UPDATE on orders (state, terminal_at, updated_at; confirmed_at from the confirmation grants) and entry_sales_allocations (state, released_at; committed_at from the confirmation grants) only; it has column-level privileges only (no table-level privilege) on checkout_attempts (SELECT order_id, public_ref, attempt_no, creation_result from 0013 and id, stripe_idempotency_key, provider_request_started_at from 0015; INSERT order_id, attempt_no, stripe_idempotency_key, creation_result, provider_request_started_at; UPDATE creation_result, provider_request_started_at, provider_response_at, last_error_code, updated_at) and payment_bindings (SELECT order_id, payment_completed_at, stripe_receipt_url from 0013 and checkout_attempt_id, stripe_checkout_session_id, payment_deadline_at, is_active from 0015 and amount_total, currency from the confirmation grants; INSERT order_id, checkout_attempt_id, stripe_checkout_session_id, checkout_session_created_at, amount_total, currency; no UPDATE) and webhook_receipts (0016: SELECT stripe_event_id, processing_state; INSERT stripe_event_id, event_type, stripe_object_id, stripe_account_id, livemode, processing_state, payload_sha256, canonical_snapshot; 0017: SELECT and UPDATE updated_at; the confirmation grants: UPDATE processing_state, processed_at, last_error_code; no other UPDATE; no table-level privilege); refund_records is false for every privilege; app_email_runtime, app_runtime and PUBLIC hold nothing on any of the seven tables; app_reconciliation_runtime holds exactly the 0018 columns (matrix owned by TC-SEC-DB-001-016) and nothing on webhook_receipts and refund_records; has_column_privilege over every column of the seven tables, four roles and PUBLIC differs from the plan in no case",
+        "The column ACLs of the seven tables are exactly the app_api_runtime INSERT columns (0011, 0015 on the two Checkout tables and 0016 on webhook_receipts), UPDATE columns (0013, 0015, 0017, confirmation grants) and SELECT columns (0013, 0015, 0016, 0017, confirmation grants) above plus the app_reconciliation_runtime columns of 0018 (TC-SEC-DB-001-016), none grantable; the table ACLs name app_migrator and app_api_runtime SELECT (three tables) or app_migrator only (four tables) with no grant option; no runtime role may use the seven identity sequences",
+        "app_api_runtime SELECT succeeds on the three table-level tables and on the granted columns of checkout_attempts and payment_bindings; on those two, SELECT * and a SELECT naming each ungranted column (every live column of the table that is not granted, read from the catalog: Stripe payment intent and charge IDs, the response time, error code and the rest) are 42501, an INSERT naming an ungranted column and an UPDATE of an ungranted column (every binding column) are 42501, the granted Attempt UPDATE columns are accepted and the binding rows cannot be locked; on every table its UPDATE of an ungranted column, DELETE, TRUNCATE and an INSERT naming an ungranted column are 42501, and its granted INSERT columns alone reach NOT NULL (23502); every statement of app_email_runtime (SELECT 1 included) is 42501 on all seven tables; app_reconciliation_runtime holds 0018 columns on five of the seven tables: on orders, order_items and entry_sales_allocations it only reads its granted columns and is refused SELECT *, an UPDATE of an ungranted column, DELETE and TRUNCATE (the full matrix of those tables is TC-SEC-DB-001-016), on checkout_attempts and payment_bindings it runs the full per-table check of expectReconciliationPoolBehavior shared with TC-SEC-DB-001-016 (the granted SELECT columns read, an INSERT of the granted columns alone reaches NOT NULL, a granted UPDATE column passes the privilege check and the row locks pass where a column is updatable; SELECT *, SELECT, INSERT and UPDATE of every ungranted column, row locks where no column is updatable, DELETE and TRUNCATE are 42501), and on webhook_receipts and refund_records every statement of the role is 42501; on webhook_receipts, the granted columns read and app_api_runtime's SELECT 1 (naming no column) passes because it holds a column privilege, the granted INSERT columns alone reach NOT NULL (23502), the UPDATE of updated_at, processing_state, processed_at and last_error_code and the row locks pass (0017 and the confirmation grants give UPDATE columns), and SELECT *, a SELECT naming each ungranted column, an INSERT naming an ungranted column, an UPDATE of every other column, DELETE and TRUNCATE are 42501; SELECT 1 / INSERT / UPDATE / DELETE / TRUNCATE on refund_records is 42501"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [],
@@ -35171,8 +35171,8 @@
       "expected_http": null,
       "expected_domain_postconditions": [],
       "expected_db_postconditions": [
-        "has_table_privilege is false for every privilege of app_api_runtime, app_email_runtime, app_reconciliation_runtime, app_runtime and PUBLIC on the three tables; the table ACLs name only app_migrator, the only column ACL entries are the four 0013 SELECT entries of app_api_runtime on entry_tickets (public_ref, order_id, order_item_id, issuance_ordinal; none grantable, per tests/harness/db/order-runtime-grants.ts) and no runtime role may use the three identity sequences",
-        "SELECT 1, INSERT, UPDATE, DELETE and TRUNCATE from the three runtime pools are 42501 on every table, except that app_api_runtime reads the four granted entry_tickets columns; there SELECT * and a SELECT naming each ungranted column (every live entry_tickets column that is not granted, read from the catalog) are 42501, and INSERT, UPDATE, DELETE and TRUNCATE stay 42501"
+        "has_table_privilege is false for every privilege of app_api_runtime, app_email_runtime, app_reconciliation_runtime, app_runtime and PUBLIC on the three tables; the table ACLs name only app_migrator, the only column ACL entries are the four 0013 SELECT entries of app_api_runtime on entry_tickets (public_ref, order_id, order_item_id, issuance_ordinal) and its six INSERT entries of the confirmation grants (order_id, order_item_id, order_purpose, owner_profile_id, issuance_ordinal, state; PR-L1-4b-0), none grantable, per tests/harness/db/order-runtime-grants.ts and confirmation-runtime-grants.ts and no runtime role may use the three identity sequences",
+        "SELECT 1, INSERT, UPDATE, DELETE and TRUNCATE from the three runtime pools are 42501 on every table, except that app_api_runtime reads the four granted entry_tickets columns and inserts the six confirmation columns; there SELECT * and a SELECT naming each ungranted column (every live entry_tickets column that is not granted, read from the catalog) are 42501, the six granted INSERT columns alone reach NOT NULL (23502), an INSERT that adds valid_from is 42501, and UPDATE, DELETE and TRUNCATE stay 42501"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [],
@@ -36000,8 +36000,8 @@
       "expected_domain_postconditions": [],
       "expected_db_postconditions": [
         "has_table_privilege is false for every privilege of app_api_runtime, app_email_runtime, app_reconciliation_runtime, app_runtime and PUBLIC on the two tables (no table-level privilege for anybody); the table ACLs name only app_migrator and no runtime role may use the two identity sequences",
-        "The only column ACL entries on the two tables are the eleven entries of app_api_runtime on consistency_review_cases (0012: SELECT on public_ref, dedupe_key, reason_code, auth_subject and resolved_at, INSERT on dedupe_key, reason_code and auth_subject; 0014: SELECT on order_id, INSERT on order_id and details; none grantable); notification_requests has only the three 0013 SELECT entries of app_api_runtime (source_order_id, notification_type, state; none grantable)",
-        "SELECT 1, INSERT, UPDATE, DELETE and TRUNCATE from the three runtime pools are 42501 on both tables, except that app_api_runtime keeps its 0012 and 0014 column privileges on consistency_review_cases (its UPDATE, DELETE and TRUNCATE stay 42501) and reads the three granted notification_requests columns; there SELECT * and a SELECT naming each ungranted column (every live notification_requests column that is not granted, read from the catalog) are 42501, and INSERT, UPDATE, DELETE and TRUNCATE stay 42501"
+        "The only column ACL entries on the two tables are the eleven entries of app_api_runtime on consistency_review_cases (0012: SELECT on public_ref, dedupe_key, reason_code, auth_subject and resolved_at, INSERT on dedupe_key, reason_code and auth_subject; 0014: SELECT on order_id, INSERT on order_id and details; none grantable); notification_requests has only the three 0013 SELECT entries of app_api_runtime (source_order_id, notification_type, state) and the ten of the confirmation grants (PR-L1-4b-0: INSERT on business_cause_key, notification_type, recipient_profile_id, source_order_id, state and render_context; SELECT on business_cause_key, recipient_profile_id, source_reservation_id and render_context), none grantable",
+        "SELECT 1, INSERT, UPDATE, DELETE and TRUNCATE from the three runtime pools are 42501 on both tables, except that app_api_runtime keeps its 0012 and 0014 column privileges on consistency_review_cases (its UPDATE, DELETE and TRUNCATE stay 42501) and reads the seven granted notification_requests columns (0013 and the confirmation grants) and inserts the six confirmation columns; there SELECT * and a SELECT naming each ungranted column (every live notification_requests column that is not granted, read from the catalog) are 42501, the six granted INSERT columns alone reach NOT NULL (23502), an INSERT that adds source_reservation_id is 42501, and UPDATE, DELETE and TRUNCATE stay 42501"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [],
@@ -36596,6 +36596,49 @@
       "critical": true
     },
     {
+      "test_case_id": "TC-SEC-DB-001-017",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "SEC-DB-001",
+        "SEC-DB-002",
+        "SEC-DB-003",
+        "DB-PAY-005",
+        "DB-ENT-001",
+        "DB-TQR-001",
+        "DB-XFN-001",
+        "DB-FK-004",
+        "SPEC-100-53",
+        "SPEC-100-57",
+        "SPEC-180-22.2",
+        "TST-GEN-004"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database; every repository migration before the confirmation grants file (NNNN_confirmation_grants.sql, found by name, not by number) applied by app_migrator from a temporary copy of the repository migrations (ACLs and catalog snapshotted), then that file applied with runMigrations from a second temporary copy (nothing later); the app_api_runtime, app_email_runtime and app_reconciliation_runtime pools connect over verified TLS with the test CA; the expected privileges are the hand-written constants of tests/harness/db/confirmation-runtime-grants.ts and of the earlier grant harness files, never read from the live database or the migration; synthetic rows written by the administrator (an AWAITING_PAYMENT Entry Order of two tickets with its HELD Allocation, Checkout Attempt and active payment binding, and a RECEIVED Webhook Receipt); consistency_review_cases is not part of the migration (plan U-1); fails, never skips, without the settings",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [],
+      "expected_db_postconditions": [
+        "The file is exactly seven column-level GRANT statements to app_api_runtime: UPDATE (confirmed_at) on orders, UPDATE (committed_at) on entry_sales_allocations, INSERT (order_id, order_item_id, order_purpose, owner_profile_id, issuance_ordinal, state) on entry_tickets, SELECT (amount_total, currency) on payment_bindings, INSERT (business_cause_key, notification_type, recipient_profile_id, source_order_id, state, render_context) and SELECT (business_cause_key, recipient_profile_id, source_reservation_id, render_context) on notification_requests, UPDATE (processing_state, processed_at, last_error_code) on webhook_receipts; with no PUBLIC, other role, sequence, ALL, grant option, DELETE, TRUNCATE, DDL, REVOKE, Case / Profile / Role / Refund / Audit / Checkout Attempt / Goods / Karaoke / QR table, Stripe identifier, receipt or completion column, Ticket validity or time column, sent_at, or Webhook digest, snapshot or Event ID; no payment_bindings, notification_requests or entry_tickets UPDATE; it follows the previous migration in the journal",
+        "The migration adds exactly 23 column ACL entries (6 SELECT, 12 INSERT, 5 UPDATE; all app_api_runtime, none grantable, no table ACL entry), takes none away, and every ACL entry of the other tables and of every other role and PUBLIC is identical before and after; the catalog is the same before and after and equals the release schema contract (requiredCatalog) exactly (the file holds no DDL)",
+        "The live table, any-column and per-column privileges of app_api_runtime, app_email_runtime, app_reconciliation_runtime, app_runtime and PUBLIC on orders, entry_sales_allocations, entry_tickets, payment_bindings (with checkout_attempts), notification_requests and webhook_receipts equal the plan with no difference: app_api_runtime holds the earlier grants plus the confirmation columns, app_reconciliation_runtime exactly its 0018 columns and nothing on entry_tickets, notification_requests and webhook_receipts, the others nothing; no runtime role has a privilege on the identity sequences of the six tables",
+        "An app_api_runtime transaction reads the Binding's amount_total and currency by Session ID, locks the Order and the Receipt FOR UPDATE, moves the Allocation HELD to COMMITTED with committed_at, inserts two VALID Tickets (ordinals 1 and 2, RETURNING public_ref and issuance_ordinal only), moves the Order AWAITING_PAYMENT to CONFIRMED with confirmed_at, inserts the ORDER_CONFIRMATION request with ON CONFLICT (business_cause_key) DO NOTHING (a second identical INSERT returns no row) and reads it back with source_reservation_id and render_context, and moves the Receipt to PROCESSED (processed_at, last_error_code NULL, conditional on its updated_at) and to FAILED_RETRYABLE with last_error_code in one statement each; after ROLLBACK every row of the six tables and the Offering is as seeded",
+        "On each of the six tables app_api_runtime is refused with 42501: SELECT of every live column it does not hold, SELECT * and a statement mixing a granted and an ungranted column (where there is no table-level SELECT), an INSERT naming any other live column (identity and generated ones with DEFAULT), UPDATE of every ungranted column alone or with a granted one, row locks where no column is updatable (entry_tickets, payment_bindings, notification_requests), DELETE and TRUNCATE; the granted INSERT columns alone reach NOT NULL (23502), each granted UPDATE column passes the privilege check and the row locks pass on orders, entry_sales_allocations and webhook_receipts; named: every payment_bindings UPDATE (activation, completion, Stripe IDs, receipt URL, amount, currency) and the Stripe ID read, an entry_tickets INSERT with valid_from, valid_until, issued_at, state_changed_at or public_ref and any Ticket UPDATE, a notification_requests INSERT with source_reservation_id, sent_at, created_at or updated_at and any UPDATE or sent_at read, UPDATE of the Order money, owner, purpose and reference and of the Allocation quantity, Offering, hold time and Order, UPDATE of the Webhook Event ID, digest, snapshot, type and receipt time and the read of processed_at and last_error_code, and no INSERT or SELECT on the Case target columns payment_binding_id, entry_ticket_id and checkout_attempt_id; row counts are unchanged",
+        "app_email_runtime and app_reconciliation_runtime are refused with 42501 the UPDATE of confirmed_at, committed_at, processing_state, processed_at and last_error_code, the INSERT of the confirmation columns into entry_tickets and notification_requests, and the SELECT of amount_total, currency, business_cause_key and render_context"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
       "test_case_id": "TC-INF-HLT-006-022",
       "level": "DB",
       "suite": "db",
@@ -36695,6 +36738,40 @@
       "expected_db_postconditions": [
         "SPEC-170 section 22 item 8: every table keeps exactly its rows, ids and values after 0018; no table is added; app_reconciliation_runtime holds no UPDATE on orders.state or checkout_attempts.creation_result, no INSERT on payment_bindings.checkout_attempt_id and no INSERT on audit_events before 0018, and holds all four after",
         "Before and after 0018 the live catalog equals the 0010 fixture exactly (0018 holds no DDL and the required catalog records no ACL); after 0018 the journal has one row beyond the old set, and the old build is Ready with no failures for the setup, API and Reconciliation identities (the Reconciliation identity is the one whose privileges changed)"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "No readiness failure event"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-INF-HLT-006-026",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "INF-HLT-006",
+        "SPEC-170-22-9",
+        "REL-DB-012",
+        "INF-RBK-002",
+        "DB-MIG-003"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database in UTC and READ COMMITTED; only the repository migrations before the confirmation grants file (NNNN_confirmation_grants.sql, found by name, not by number) applied (the build released before it); synthetic history committed before the file runs (Business Profiles, a Role Assignment, a CONFIRMED Entry Order with its COMMITTED Allocation, two Entry Tickets and an Order Confirmation request, an AWAITING_PAYMENT Entry Order with its HELD Allocation, Checkout Attempt and payment binding, two Webhook Receipts (PROCESSED and RECEIVED), a Consistency Review Case); readiness evaluated from a temporary directory holding those migrations, with the release schema contract as the old build's required catalog (the file holds no DDL, so the schema contract is the same for both builds; asserted equal to the old live catalog; the 0010 fixture is not used because a migration before the file may hold DDL); then the file, and no later migration, applied by runMigrations from a temporary directory holding the migrations up to it",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "No business mutation"
+      ],
+      "expected_db_postconditions": [
+        "SPEC-170 section 22 item 8: every table keeps exactly its rows, ids and values after the confirmation grants; no table is added; app_api_runtime holds none of UPDATE on orders.confirmed_at, entry_sales_allocations.committed_at and webhook_receipts.processing_state, INSERT on entry_tickets.owner_profile_id and notification_requests.business_cause_key, SELECT on payment_bindings.amount_total and notification_requests.render_context before the file, and all seven after; it still holds no UPDATE on payment_bindings.stripe_payment_intent_id and no INSERT on entry_tickets.valid_from or notification_requests.source_reservation_id",
+        "Before and after the file the live catalog equals the release schema contract exactly (no DDL; the required catalog records no ACL); after it the journal has one row beyond the old set, and the old build is Ready with no failures for the setup, API and Reconciliation identities (the API identity is the one whose privileges changed)"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [
