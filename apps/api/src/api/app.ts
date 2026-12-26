@@ -28,6 +28,7 @@ import {
 import { mountRpcRoutes } from "./rpc.ts";
 import type { ErrorCode } from "./schemas/common.ts";
 import type {
+  CapabilityDenialStore,
   CartPurchaseStore,
   CheckoutContinuation,
   CurrentProfileStore,
@@ -74,6 +75,8 @@ export interface AppDependencies {
   ownerOrders?: OwnerOrderReadStore;
   /** API-ADM-ROL-001 / 002 / 003. Absent => the routes fail closed (503). */
   roleAssignments?: RoleAssignmentStore;
+  /** SPEC-160 §36.3: the Audit of a Capability denial of `API-ADM-CNT-*`. Absent => those routes fail closed (503). */
+  capabilityDenials?: CapabilityDenialStore;
   /**
    * SEC-PAY-017 / INF-PRV-004 (SPEC-180 §30.1): the parsed `STRIPE_RECEIPT_ALLOWED_HOSTS`. Absent => the empty set, so
    * API-ORD-003 shows no Receipt (plan C-1a-R, R-5).
