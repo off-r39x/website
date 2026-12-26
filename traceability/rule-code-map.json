@@ -10368,10 +10368,18 @@
       "rule_id": "API-QRY-003",
       "code_paths": [
         "apps/api/src/api/routes/admin-roles.ts",
-        "packages/api-contract/src/schemas/role-assignment.ts"
+        "packages/api-contract/src/schemas/role-assignment.ts",
+        "packages/api-contract/src/schemas/sponsor-logo.ts",
+        "apps/api/src/api/routes/admin-sponsor-logos.ts",
+        "packages/db/src/transactions/admin-sponsor-logos.ts"
       ],
-      "test_case_ids": ["TC-API-ADM-ROL-001-007"],
-      "notes": "PR-L2-4a API-ADM-ROL-001 Role Assignment list (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): the list query is the allowlist of SPEC-110 48.3.7 (limit, cursor, role, state, target_profile_ref, granted_from, granted_to); any other parameter, a repeated one or an empty one is 400 VALIDATION_FAILED before the store"
+      "test_case_ids": [
+        "TC-API-ADM-ROL-001-007",
+        "TC-API-006-201",
+        "TC-API-006-002",
+        "TC-API-006-501"
+      ],
+      "notes": "PR-L2-4a API-ADM-ROL-001 Role Assignment list (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): the list query is the allowlist of SPEC-110 48.3.7 (limit, cursor, role, state, target_profile_ref, granted_from, granted_to); any other parameter, a repeated one or an empty one is 400 VALIDATION_FAILED before the store; PR-L2-5d-1 API-ADM-CNT-017 / 018 Sponsor Logo admin reads (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): the state filter and the keyset pagination run server-side in one statement of the repository, and the client never filters a page"
     },
     {
       "rule_id": "API-ADM-READ-001",

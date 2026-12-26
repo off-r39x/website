@@ -50971,6 +50971,7 @@
         "API-ADM-READ-001",
         "API-QRY-001",
         "API-QRY-002",
+        "API-QRY-003",
         "SPEC-110-48.3.13"
       ],
       "system_invariant_ids": [
@@ -51047,6 +51048,7 @@
         "API-ADM-READ-003",
         "API-QRY-001",
         "API-QRY-002",
+        "API-QRY-003",
         "API-QRY-004",
         "API-QRY-005",
         "ADM-CNT-004",
@@ -51256,6 +51258,7 @@
         "FR-ADM-018",
         "API-ADM-READ-002",
         "API-QRY-002",
+        "API-QRY-003",
         "API-QRY-004",
         "API-QRY-005",
         "OBS-AUD-013",
