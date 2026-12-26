@@ -161,6 +161,9 @@ type Settled = {
 type Review = CheckoutReviewRequired | CheckoutReviewAlreadyOpen;
 type Unsure = { readonly status: "commit_unknown" } | { readonly status: "unavailable" };
 
+/** A Review answered by claim: `converted` is internal (the PENDING -> UNKNOWN conversion committed in the same transaction); it is not in the public result. */
+type ClaimReview = Review & { readonly converted: boolean };
+
 export type CheckoutClaimResult =
   | {
       readonly status: "proceed";
@@ -172,7 +175,7 @@ export type CheckoutClaimResult =
     }
   | { readonly status: "not_target"; readonly reason: CheckoutNotTargetReason }
   | Settled
-  | Review
+  | ClaimReview
   | Unsure;
 export type CheckoutPrecheckResult = { readonly status: "continue" } | Settled | Review | Unsure;
 export type CheckoutMarkFailedResult =
@@ -211,7 +214,11 @@ export interface CheckoutReconciliationDeps {
   readonly lookup: Pick<PaymentLookup, "checkout">;
   /** PUBLIC_WEB_ORIGIN (an exact origin): the success and the cancel URL are `checkoutReturnUrl(webOrigin, orderRef)`. */
   readonly webOrigin: string;
-  /** The process's monotonic clock in ms; the same function the store and the creator read. */
+  /**
+   * The process's monotonic clock in ms: the same clock as `performance.now()` (absolute values, not durations). Every `deadlineAt`
+   * this module hands to the creator and to `PaymentLookup.checkout` is an absolute value on this clock, and the store and the
+   * creator read the same function.
+   */
   readonly monotonicNow: () => number;
   readonly logger: { log(event: LogEvent): void };
 }
@@ -283,6 +290,9 @@ async function reconcile(
 
   /** No new Provider call or transaction once the item's signal aborted or its 15 seconds are used (REL-REC-002). */
   const outOfTime = (): boolean => signal.aborted || itemDeadlineMs - monotonicNow() < 1;
+  /** REL-PAY-005: no Provider call at or after the request start + 30 minutes (`providerCallDeadlineMs`, set once claim has answered). */
+  let providerDeadlineMs = Number.POSITIVE_INFINITY;
+  const pastProviderDeadline = (): boolean => providerDeadlineMs - monotonicNow() < 1;
   const still = (reason: CheckoutStillUnknownReason): Still => ({
     status: "still_unknown",
     converted,
@@ -319,6 +329,8 @@ async function reconcile(
       is_retry: false,
     });
     if (result.orderMovedToReview) {
+      // WARN / SUCCESS with no failure_class: SPEC-160 section 25 does not define this event's level, so these values are chosen
+      // here (user decision, plan v2.3). The ERROR for the same incident is the Case lifecycle record above (OBS-REC-006).
       emit({
         event_name: "payment.order.review_required",
         level: "WARN",
@@ -340,6 +352,17 @@ async function reconcile(
       });
     }
   };
+  /** OBS-REC-002: once for every call in which the PENDING -> UNKNOWN conversion committed, whatever the result. */
+  const reportOpened = (): void =>
+    emit({
+      event_name: "reliability.unknown_result.opened",
+      level: "WARN",
+      result: "PENDING",
+      failure_class: "UNKNOWN_RESULT",
+      provider: "STRIPE",
+      is_retry: false,
+      ...subject(),
+    });
   const reportResolved = (): void => {
     emit({
       event_name: "reliability.unknown_result.resolved",
@@ -385,24 +408,20 @@ async function reconcile(
     case "unavailable":
       return done(claimed);
     case "review_required":
-    case "review_already_open":
-      reportReview(claimed);
-      return done(claimed);
+    case "review_already_open": {
+      const { converted: wasConverted, ...publicResult } = claimed;
+      converted = wasConverted;
+      if (wasConverted) reportOpened();
+      reportReview(publicResult);
+      return done(publicResult);
+    }
     default:
       return unexpected("claim", (claimed as { status?: unknown }).status);
   }
   converted = claimed.converted;
   cause = claimed.request.businessCauseRef;
-  if (converted)
-    emit({
-      event_name: "reliability.unknown_result.opened",
-      level: "WARN",
-      result: "PENDING",
-      failure_class: "UNKNOWN_RESULT",
-      provider: "STRIPE",
-      is_retry: false,
-      ...subject(),
-    });
+  providerDeadlineMs = claimed.providerCallDeadlineMs;
+  if (converted) reportOpened();
 
   // ---- P1: the same-key result recovery, one invocation, outside any transaction (REL-PAY-001, REL-RTY-006) ----
   if (outOfTime()) return done(still("ITEM_DEADLINE"));
@@ -424,7 +443,11 @@ async function reconcile(
     if (created.kind === "BLOCKED") return done(still("PROVIDER_REJECTED"));
     if (created.kind === "UNKNOWN_RESULT") return done(still("PROVIDER_UNKNOWN"));
     return done(
-      still(created.invocations === 0 && outOfTime() ? "ITEM_DEADLINE" : "PROVIDER_TEMPORARY"),
+      still(
+        created.invocations === 0 && (outOfTime() || pastProviderDeadline())
+          ? "ITEM_DEADLINE"
+          : "PROVIDER_TEMPORARY",
+      ),
     );
   }
   if (outOfTime()) return done(still("ITEM_DEADLINE"));
@@ -454,11 +477,17 @@ async function reconcile(
   }
 
   // ---- P2: one read-only lookup (REL-PAY-014). The monotonic clock is read before it is sent. ----
-  if (outOfTime()) return done(still("ITEM_DEADLINE"));
+  // REL-PAY-005, SPEC-150 section 21.2: the lookup is a Provider call too, so it is bounded by the item's 15 seconds and by the
+  // request start + 30 minutes: past either, nothing is sent.
+  if (outOfTime() || pastProviderDeadline()) return done(still("ITEM_DEADLINE"));
   const lookupStartedAtMs = monotonicNow();
-  const read = await lookup.checkout(session.sessionId, { deadlineAt: itemDeadlineMs });
+  const read = await lookup.checkout(session.sessionId, {
+    deadlineAt: Math.min(providerDeadlineMs, itemDeadlineMs),
+  });
   if (signal.aborted) return done(still("ITEM_DEADLINE"));
-  if (read.kind !== "FOUND") return done(still("LOOKUP_FAILED"));
+  if (read.kind !== "FOUND")
+    // A lookup the deadline stopped (also one never sent) is the item's deadline, not a failure of the Provider.
+    return done(still(outOfTime() || pastProviderDeadline() ? "ITEM_DEADLINE" : "LOOKUP_FAILED"));
 
   // ---- T3: the Session is over for good (PAY-CHK-007): only expired and unpaid ends the Attempt ----
   if (read.status === "expired" && read.paymentStatus === "unpaid") {

@@ -375,14 +375,17 @@ export async function runSameKeyWrite<T>(options: {
   // Only an unchanged key and params may be retried; an unknown outcome is never downgraded.
   const exhausted = (attempt: number, errorCode: WriteErrorCode): WriteResult<T> => {
     const kind = reached ? "UNKNOWN_RESULT" : "TEMPORARY_FAILURE";
-    emit({
-      event_name: "reliability.retry.exhausted",
-      level: "ERROR",
-      result: "FAILED",
-      is_retry: attempt > 1,
-      attempt_number: attempt,
-      failure_class: kind,
-    });
+    // With `maxInvocations` the retry budget is the scheduled reconciliation's whole cadence (REL-RTY-006): its exhaustion is
+    // recorded by the 30 minute Review, not here (plan v2.3).
+    if (options.maxInvocations === undefined)
+      emit({
+        event_name: "reliability.retry.exhausted",
+        level: "ERROR",
+        result: "FAILED",
+        is_retry: attempt > 1,
+        attempt_number: attempt,
+        failure_class: kind,
+      });
     return { kind, errorCode, invocations: attempt };
   };
   for (let attempt = 1; ; attempt++) {

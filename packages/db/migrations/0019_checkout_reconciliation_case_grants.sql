@@ -13,9 +13,9 @@
 --    (resolved_at, resolution_note: API-ADM-REC-007) and never rewrites one (REL-REC-008: `details` is the snapshot of the
 --    Case's creation and is not updated when a retry converges on an existing Case). Concurrent records of the same
 --    incident are serialized by the Order row lock (SPEC-100 §48) and, past it, by UNIQUE(dedupe_key) (REL-DB-002).
---  - SELECT on id, details, opened_at, resolution_note and every target foreign key other than the two below
+--  - SELECT on id, details, opened_at, resolution_note, order_id and every target foreign key other than checkout_attempt_id
 --    (auth_subject, payment_binding_id, refund_record_id, karaoke_*, entry_ticket_id, goods_order_item_id): the
---    reconciliation reads only what it needs.
+--    reconciliation reads only what it needs (no statement reads order_id).
 --  - INSERT on auth_subject and on every target foreign key other than order_id and checkout_attempt_id, on opened_at,
 --    resolved_at, resolution_note and on the identity: the Auth Subject Case belongs to the Profile path
 --    (REL-REC-016), and the rest are database defaults.
@@ -23,15 +23,14 @@
 --  - Any other role and PUBLIC (SPEC-180 §22.3-22.4).
 --  - Sequence privileges: identity values are generated without them.
 --  - The grant option (SEC-DB-002): the runtime cannot pass a privilege on.
---  - payment_bindings(order_id): REL-PAY-015 items 2 and 3 are judged from the Session ID and the Attempt, which
---    migration 0018 already lets the role read (a Binding of the same Session ID under another Attempt is another
---    Order's, because an Attempt belongs to one Order).
+--  - payment_bindings(order_id): REL-PAY-015 items 2 and 3 are judged from the Session ID and the Attempt; the Order
+--    of a Binding is read through its Attempt (checkout_attempts.order_id), which migration 0018 already lets the role read.
 
 -- REL-PAY-015: does the Attempt already have an unresolved Case, of any reason (checkout_attempt_id, resolved_at); the
 -- epoch of REL-REC-020 (resolved Cases of the same reason and Attempt: reason_code, resolved_at); the re-select after
--- INSERT ... ON CONFLICT (dedupe_key) DO NOTHING (dedupe_key, resolved_at) and the Case Public Reference (public_ref); the
--- Case's Order (order_id).
-GRANT SELECT (public_ref, dedupe_key, reason_code, order_id, checkout_attempt_id, resolved_at)
+-- INSERT ... ON CONFLICT (dedupe_key) DO NOTHING (dedupe_key, resolved_at) and the Case Public Reference (public_ref). No
+-- statement reads order_id, so it is not granted.
+GRANT SELECT (public_ref, dedupe_key, reason_code, checkout_attempt_id, resolved_at)
   ON app.consistency_review_cases TO app_reconciliation_runtime;
 -- REL-REC-020: the Case itself, with its two target foreign keys and {condition, provider_status}.
 GRANT INSERT (dedupe_key, reason_code, order_id, checkout_attempt_id, details)

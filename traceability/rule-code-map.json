@@ -9653,7 +9653,8 @@
         "packages/providers/stripe/src/log.ts",
         "apps/api/src/api/services/checkout-activation.ts",
         "packages/observability/src/index.ts",
-        "packages/providers/stripe/src/same-key-write.ts"
+        "packages/providers/stripe/src/same-key-write.ts",
+        "packages/application/src/checkout-reconciliation.ts"
       ],
       "test_case_ids": [
         "TC-OBS-GEN-002-301",
@@ -9661,7 +9662,8 @@
         "TC-OBS-PAY-010-002",
         "TC-OBS-PAY-010-003",
         "TC-OBS-PAY-010-004",
-        "TC-OBS-PAY-010-301"
+        "TC-OBS-PAY-010-301",
+        "TC-OBS-PAY-010-401"
       ],
       "notes": "implementation mapping only: SPEC-160 v2.10.0 (UCR-160-004) PR-C: Stripe Checkout Session / Refund lookups emit payment.checkout.provider_call / refund.provider_call once per call with the caller's correlation; no security.fail_closed.triggered; synthetic evidence only"
     },
@@ -10087,12 +10089,16 @@
     },
     {
       "rule_id": "OBS-PAY-003",
-      "code_paths": ["apps/api/src/api/services/checkout-activation.ts"],
+      "code_paths": [
+        "apps/api/src/api/services/checkout-activation.ts",
+        "packages/application/src/checkout-reconciliation.ts"
+      ],
       "test_case_ids": [
         "TC-OBS-PAY-003-301",
         "TC-PAY-CHK-003-301",
         "TC-PAY-CHK-003-305",
-        "TC-PAY-CHK-003-307"
+        "TC-PAY-CHK-003-307",
+        "TC-REL-PAY-015-401"
       ],
       "notes": "PR-L1-3c API-CHK-001"
     },
@@ -10166,7 +10172,7 @@
     {
       "rule_id": "PAY-REC-002",
       "code_paths": ["packages/db/src/transactions/checkout-reconciliation.ts"],
-      "test_case_ids": ["TC-OBS-AUD-009-401", "TC-REL-PAY-015-403"],
+      "test_case_ids": ["TC-OBS-AUD-009-401", "TC-REL-PAY-015-404"],
       "notes": "implementation mapping only: PR-L1-3d reconcileCheckoutAttempt (G3 DB / G10 concurrency, synthetic evidence; the worker scan and cadence are PR-L3-4; G8 and Provider Contract Smoke are not executed)"
     },
     {

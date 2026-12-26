@@ -28,7 +28,7 @@ export interface EmailLookup {
 }
 export interface PaymentLookup {
   /**
-   * `options.deadlineAt` is an absolute time (ms) on `performance.now()`: the call is limited to the 10 second request deadline
+   * `options.deadlineAt` is an absolute time (ms) on the same clock as `performance.now()` (the reconciliation's `monotonicNow`): the call is limited to the 10 second request deadline
    * or to what is left until it, whichever is shorter, and nothing is sent when none is left (a temporary failure). Without it the
    * 10 second deadline applies, as before (SPEC-150 section 9, 21.2; plan PR-L1-3d Q-B).
    */
@@ -141,6 +141,8 @@ export type CheckoutProviderErrorCode =
   | "UNEXPECTED_INTERNAL_ERROR";
 export type CheckoutSessionResult =
   | {
+      // The provider's parseSession accepts only a response whose status is `open`, so SUCCEEDED always means an open Session
+      // (the premise of provider_status=open in the reconciliation's T2).
       readonly kind: "SUCCEEDED";
       readonly sessionId: string;
       readonly url: string;

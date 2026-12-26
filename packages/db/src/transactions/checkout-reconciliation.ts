@@ -350,14 +350,17 @@ async function immediateFinding(
   if (session.createdAt + CHECKOUT_SESSION_LIFETIME_SECONDS > session.expiresAt)
     return inconsistent("CREATED_EXPIRY_WINDOW_MISMATCH");
 
-  const bindings = await run<{ attempt_id: string; session_id: string }>(
-    `SELECT checkout_attempt_id::text AS attempt_id, stripe_checkout_session_id AS session_id
-       FROM app.payment_bindings
-      WHERE stripe_checkout_session_id = $1 OR checkout_attempt_id = $2::bigint`,
+  // The Order of a Binding is read through its Attempt (app.checkout_attempts.order_id, which migration 0018 lets the role read).
+  const bindings = await run<{ attempt_id: string; session_id: string; order_id: string }>(
+    `SELECT b.checkout_attempt_id::text AS attempt_id, b.stripe_checkout_session_id AS session_id,
+            a.order_id::text AS order_id
+       FROM app.payment_bindings b
+       JOIN app.checkout_attempts a ON a.id = b.checkout_attempt_id
+      WHERE b.stripe_checkout_session_id = $1 OR b.checkout_attempt_id = $2::bigint`,
     [session.sessionId, attempt.id],
   );
-  // A Session ID is one Order's only (DB-PAY-002) and an Attempt belongs to one Order, so a row of this Session under another Attempt is another Order's.
-  if (bindings.some((row) => row.session_id === session.sessionId && row.attempt_id !== attempt.id))
+  // A Session ID is one Order's only (DB-PAY-002): a row of this Session whose Attempt belongs to another Order is another Order's.
+  if (bindings.some((row) => row.session_id === session.sessionId && row.order_id !== order.id))
     return inconsistent("SESSION_BOUND_TO_OTHER_ORDER");
   const own = bindings.find((row) => row.attempt_id === attempt.id);
   if (own !== undefined) {
@@ -466,11 +469,14 @@ export function createCheckoutReconciliationRepository(
     const unknown: Locked = { order, attempt: { ...attempt, creation_result: "UNKNOWN" } };
     if (timing.past_limit)
       // REL-PAY-005 / REL-PAY-015: past 30 minutes the Provider is not called; the result is unresolved.
-      return recordReview(client, run, unknown, input.execution, {
-        reason: "PAY_CHECKOUT_RESULT_UNRESOLVED",
-        condition: "UNRESOLVED_AFTER_30_MINUTES",
-        providerStatus: "unavailable",
-      });
+      return {
+        ...(await recordReview(client, run, unknown, input.execution, {
+          reason: "PAY_CHECKOUT_RESULT_UNRESOLVED",
+          condition: "UNRESOLVED_AFTER_30_MINUTES",
+          providerStatus: "unavailable",
+        })),
+        converted,
+      };
     return {
       status: "proceed",
       converted,
@@ -527,10 +533,20 @@ export function createCheckoutReconciliationRepository(
       [attempt.id, FAILED_ERROR_CODE],
     );
     if (done.length !== 1) throw new Error("Checkout Attempt FAILED update matched no row");
+    // SPEC-160 section 37: an unresolved Case of the Attempt (REL-PAY-014 leaves it as it is) is named in the Audit Event.
+    const openCase = (
+      await run<{ public_ref: string }>(
+        `SELECT public_ref::text AS public_ref FROM app.consistency_review_cases
+          WHERE checkout_attempt_id = $1::bigint AND resolved_at IS NULL
+          ORDER BY dedupe_key LIMIT 1`,
+        [attempt.id],
+      )
+    )[0];
     await writeRecoveryAudit(client, {
       execution: input.execution,
       order,
       attempt,
+      ...(openCase === undefined ? {} : { caseRef: openCase.public_ref }),
       target: "CHECKOUT_ATTEMPT",
       kind: "CHECKOUT_FAILED",
       beforeState: "UNKNOWN",
