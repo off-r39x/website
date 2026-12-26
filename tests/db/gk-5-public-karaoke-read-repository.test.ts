@@ -410,7 +410,7 @@ describe("TC-API-011-004 listKaraokeDaySlots (API-PUB-007 / 008, API-PUB-KRK-001
     expect(result.items).toEqual([]);
   });
 
-  it("the row has exactly the nine public fields: no id, cycle end, Scope, generation key, Hold, Order, Reservation or counter, whatever is stored for the Slot", async () => {
+  it("the row has exactly the seven public fields: no id, cycle end, Scope, generation key, Hold, Order, Reservation or counter, whatever is stored for the Slot", async () => {
     await seedSlots(await base((await dbNow(admin)).getTime()));
     const result = await okList("2030-06-15");
     for (const item of result.items)
