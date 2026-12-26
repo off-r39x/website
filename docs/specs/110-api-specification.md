@@ -3158,7 +3158,7 @@ retry count / backoff / queue / operator RunbookはSPEC-150。本書§48.5はSPE
   1. Bodyの型と範囲: `unit_amount` はJSONの整数（0〜99,999,999。`SPEC-030` `BR-SAL-011`）。`sales_capacity` は0〜2,147,483,647、`purchase_limit` は1〜2,147,483,647の整数。`currency` は `^[A-Z]{3}$`。日時（`sales_*`・`checkin_*`・`expected_updated_at`）は応答と同じisoUtc（ミリ秒3桁と `Z`）だけを受ける。`description`・`checkin_opens_at`・`checkin_closes_at` だけが `null` を受け（`null` で値を消す）、他のfieldの `null` は拒否する。`description` はtrimせず、well-formedでない値とU+0000を含む値（PostgreSQLの `text` が保持できない）を拒否する。違反は `400 VALIDATION_FAILED`。
   2. 編集field（`expected_updated_at` 以外）が1つもないbodyは `400 VALIDATION_FAILED`（`API-ADM-CNT-020` の「1つ以上」と同じ）。
   3. 対象の行をlockした後、現在の値とbodyの値を合わせた値で期間を再評価し、違反は `422 DOMAIN_RULE_VIOLATION`（`details: null`）とする。両方のfieldがbodyにある場合の違反は、改訂前のとおりZodの `400`。
-  4. `expected_updated_at` は、lockした行の `updated_at` をミリ秒へ切り捨てた値と比べ、不一致は `409 STATE_CONFLICT`。購入の開始・解放・確定でも `updated_at` が進むこと（`SPEC-100` `DB-TIM-003`）を明記する。`updated_at` の進め方（`transaction_timestamp()`）は変えない。
+  4. `expected_updated_at` は、lockした行の `updated_at` をミリ秒へ切り捨てた値と比べ、不一致は `409 STATE_CONFLICT`。購入の開始・解放・確定でも `updated_at` が進むこと（`SPEC-100` `DB-TIM-003`）を明記する。本Operationの更新で `updated_at` をどう進めるかは本UCRでは定めず、`expected_updated_at` を受けるOperationに共通の規則として `SPEC-100` が定める（別のUCR）。
   5. 判定の順序: Transport Idempotency → `404` → `409 STATE_CONFLICT` → `422`（期間 → 定員 → 通貨）→ 成功。
   6. 値が1つも変わらない要求は、行（`updated_at` を含む）を更新せず、`200` で現在のOfferingを返す。
   7. Bodyに `currency` があれば、対象の行の現在の値と同じでも、他の販売設定と比べる（改訂前の文言どおり）。他の販売設定の行はlockしない。
