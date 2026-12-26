@@ -72,6 +72,12 @@
 // templates (the grant shares the list's path template) and the mounted route list (TC-DEV-API-002-002) gains the entries of the two paths (a guard, a body validator, an
 // admission and a handler for the grant; a guard, a reference check, an admission and a handler for the deactivation). The admin
 // paths are exactly those three. These expectations changed by the specification (new Operations), not by the implementation.
+// Revised for PR-L2-5d-1 (API-ADM-CNT-017 / API-ADM-CNT-018, SPEC-110 §47.1): GET /api/v1/admin/sponsor-logos and
+// GET /api/v1/admin/sponsor-logos/:logo_ref are mounted by the admin content builder, before the Role Assignment builder (always
+// mounted: the app without its Sponsor Logo store answers 503), so the http_route list (TC-TST-OBS-001-001) takes 38 templates
+// and the mounted route list (TC-DEV-API-002-002) gains the entries of the two paths (their number is the implementation's, so a
+// case asserts that each has at least a guard and a handler and that the methods are GET only). The admin paths are those five.
+// These expectations changed by the specification (new Operations), not by the implementation.
 // PR #151 review: SPEC-110 section 21, an unmatched path is 404 whatever the Origin; SPEC-140 section 29.2 applies to
 // state-changing requests only. So a POST to the webhook path (no Operation) with no Origin is 404 (TC-SEC-API-022-001),
 // not 403; a different Origin is still 403. This expectation changed by the specification, not by the implementation.
@@ -103,6 +109,7 @@ import { createRecordingPurchaseEligibilityStore } from "../harness/api/purchase
 import { syntheticPurchaseStart } from "../harness/api/purchase-start-rig.ts";
 import { createRecordingRoleAssignmentStore } from "../harness/api/role-assignment-rig.ts";
 import { createRecordingProfileStore } from "../harness/api/self-profile.ts";
+import { createRecordingSponsorLogoStore } from "../harness/api/sponsor-logo-admin-rig.ts";
 import { syntheticCursorKey } from "../harness/pagination.ts";
 import { createTestRateLimit, peer, type TestRateLimit } from "../harness/rate-limit/api.ts";
 
@@ -217,6 +224,8 @@ function rig(options: RigOptions = {}): Rig {
     ...{ listCursorKey: syntheticCursorKey(13, 1) },
     // PR-L2-4a: API-ADM-ROL-001 (a recording stub of the Role Assignment list; no database). Spread, so that the file compiles before AppDependencies has it.
     ...{ roleAssignments: createRecordingRoleAssignmentStore() },
+    // PR-L2-5d-1: API-ADM-CNT-017 / 018 (a recording stub of the Sponsor Logo reads; no database). Spread, so that the file compiles before AppDependencies has it.
+    ...{ sponsorLogos: createRecordingSponsorLogoStore() },
     // PR-L1-2d: API-PUR-ENTRY-001 (recording doubles; no database). Spread, so that the file compiles before AppDependencies has it.
     ...(options.purchaseStart ? { purchaseStart: syntheticPurchaseStart() } : {}),
     // PR-L1-2e-3: API-ORD-002 (a recording store and a scripted port; no database). Spread, so that the file compiles before AppDependencies has it.
@@ -685,7 +694,7 @@ describe("TC-TST-OBS-001-001 completion log and http_route (TST-OBS-001, SPEC-16
     ["POST", "email-otp/send-verification-otp"],
     ["POST", "email-otp/verify-email"],
   ];
-  /** The 40 values http_route may take (36 before PR-GK-5, UCR-110-029); anything else is logged as "/". */
+  /** The 42 values http_route may take (36 before PR-GK-5, UCR-110-029; 40 before PR-L2-5d-1); anything else is logged as "/". */
   const ALLOWED_ROUTES = [
     "/internal/health/live",
     "/internal/health/ready",
@@ -711,6 +720,8 @@ describe("TC-TST-OBS-001-001 completion log and http_route (TST-OBS-001, SPEC-16
     "/api/v1/self/orders",
     "/api/v1/self/orders/:order_ref",
     "/api/v1/self/orders/:order_ref/cancel",
+    "/api/v1/admin/sponsor-logos",
+    "/api/v1/admin/sponsor-logos/:logo_ref",
     "/api/v1/admin/role-assignments",
     "/api/v1/admin/role-assignments/:role_assignment_ref/deactivate",
     "/auth/get-session",
@@ -973,6 +984,22 @@ describe("TC-TST-OBS-001-001 completion log and http_route (TST-OBS-001, SPEC-16
         "/api/v1/admin/role-assignments",
         403,
       ),
+      make(
+        "4m admin sponsor logo list 403 (a verified Principal with no Role)",
+        "/api/v1/admin/sponsor-logos",
+        { headers: bearer },
+        "GET",
+        "/api/v1/admin/sponsor-logos",
+        403,
+      ),
+      make(
+        "4n admin sponsor logo detail 403 (a verified Principal with no Role)",
+        "/api/v1/admin/sponsor-logos/00000000-0000-4000-8000-000000000a01",
+        { headers: bearer },
+        "GET",
+        "/api/v1/admin/sponsor-logos/:logo_ref",
+        403,
+      ),
       ...AUTH_ROUTES.map(([method, path]) =>
         make(
           `auth ${method} ${path}`,
@@ -1018,8 +1045,8 @@ describe("TC-TST-OBS-001-001 completion log and http_route (TST-OBS-001, SPEC-16
       if (row.route !== "/") seenRoutes.add(row.route);
     }
     expect([...seenRoutes].sort()).toEqual([...ALLOWED_ROUTES].sort());
-    // 仕様による変更（UCR-110-029）: 36 + the four Karaoke public read templates.
-    expect(ALLOWED_ROUTES).toHaveLength(40);
+    // 仕様による変更（UCR-110-029）: 36 + the four Karaoke public read templates; PR-L2-5d-1 adds the two Sponsor Logo admin reads.
+    expect(ALLOWED_ROUTES).toHaveLength(42);
   });
 
   it("a route added after createApp is not in the registry and is logged as '/'", async () => {
@@ -1280,11 +1307,14 @@ describe("TC-DEV-API-002-002 route table and public surface of app.ts (DEV-API-0
     ...[1, 2, 3, 4].map(() => ["POST", ROL_PATH]),
     ...[1, 2, 3, 4, 5].map(() => ["POST", DEACTIVATE_PATH]),
   ];
+  const LOGO_PATH = "/api/v1/admin/sponsor-logos";
+  const LOGO_DETAIL_PATH = "/api/v1/admin/sponsor-logos/:logo_ref";
   const isAdminPath = (path: string | undefined) => (path ?? "").startsWith("/api/v1/admin");
   // Only the Role Assignment routes are asserted here (API-ADM-ROL-*); the admin routes of other resources are the subject of
   // their own cases (PR-L2-5a to PR-L2-5d), so a route added under another admin path does not change this list.
   const isRolPath = (path: string | undefined) =>
     path === ROL_PATH || (path ?? "").startsWith(`${ROL_PATH}/`);
+  const isLogoPath = (path: string | undefined) => path === LOGO_PATH || path === LOGO_DETAIL_PATH;
   const MIDDLEWARE_AND_RPC = [
     ["ALL", "/*"],
     ["ALL", "/*"],
@@ -1400,7 +1430,7 @@ describe("TC-DEV-API-002-002 route table and public surface of app.ts (DEV-API-0
     expect(routesOf(fullRig())).toEqual([...SELF_AND_BEFORE, ...authRoutes, ...HEALTH]);
   });
 
-  it("every app mounts the three admin Role Assignment routes, GET and POST on /api/v1/admin/role-assignments and POST on its deactivate path (3, 4 and 4 entries) as one contiguous block after the last self route and before the auth proxy (admin routes of other resources may sit in between), and no other path under /api/v1/admin/role-assignments: the app without its Role Assignment store answers 503, so they are not conditional (PR-L2-4a, PR-L2-4b)", () => {
+  it("every app mounts the three admin Role Assignment routes, GET and POST on /api/v1/admin/role-assignments and POST on its deactivate path (3, 4 and 4 entries) as one contiguous block after the last self route and before the auth proxy (admin routes of other resources may sit in between), and no other path under /api/v1/admin/role-assignments, and the two Sponsor Logo reads, GET on /api/v1/admin/sponsor-logos and on /api/v1/admin/sponsor-logos/:logo_ref (at least a guard and a handler each, GET only; PR-L2-5d-1), after the self routes: the apps without their stores answer 503, so they are not conditional (PR-L2-4a, PR-L2-4b, PR-L2-5d-1)", () => {
     for (const r of [minimalRig(), fullRig()]) {
       // Admin routes of other resources (PR-L2-5a to PR-L2-5d) may be mounted between the self routes and the auth proxy;
       // they are left out so the position is read relative to the self routes and the auth proxy, not as an absolute index.
@@ -1410,6 +1440,17 @@ describe("TC-DEV-API-002-002 route table and public surface of app.ts (DEV-API-0
       // The twelve entries are contiguous.
       const start = all.findIndex(([, path]) => isRolPath(path));
       expect(all.slice(start, start + ROL_ENTRIES.length)).toEqual(ROL_ENTRIES);
+      // The Sponsor Logo reads are read from the unfiltered list.
+      const every = allRoutesOf(r);
+      const onLogos = every.filter(([, path]) => isLogoPath(path));
+      for (const path of [LOGO_PATH, LOGO_DETAIL_PATH]) {
+        const own = onLogos.filter(([, entry]) => entry === path);
+        expect(own.length, path).toBeGreaterThanOrEqual(2);
+        for (const [method] of own) expect(method, path).toBe("GET");
+      }
+      // The admin routes follow the last self route (the order list).
+      const first = every.findIndex(([, path]) => isAdminPath(path));
+      expect(every[first - 1]).toEqual(["GET", "/api/v1/self/orders"]);
       // Directly before them is the last self route (the order list); directly after, the auth proxy or the health routes.
       expect(all[start - 1]).toEqual(["GET", "/api/v1/self/orders"]);
       expect(
@@ -1484,7 +1525,7 @@ describe("TC-DEV-API-002-002 route table and public surface of app.ts (DEV-API-0
     );
   });
 
-  it("no staff or webhook path, no path under /api/v1/admin/role-assignments but the three Role Assignment routes (GET and POST /api/v1/admin/role-assignments, POST its deactivate path), no public path but the twelve public read paths (the eight of PR-L2-3 / PR-GK-4 and the four Karaoke ones of PR-GK-5, UCR-110-029) and no self path other than principal, profile, the purchase eligibility, the order list and the order detail is mounted", () => {
+  it("no staff or webhook path, no path under /api/v1/admin/role-assignments but the three Role Assignment routes (GET and POST /api/v1/admin/role-assignments, POST its deactivate path) and no Sponsor Logo path but the two reads (GET only), no public path but the twelve public read paths (the eight of PR-L2-3 / PR-GK-4 and the four Karaoke ones of PR-GK-5, UCR-110-029) and no self path other than principal, profile, the purchase eligibility, the order list and the order detail is mounted", () => {
     const publicReadPaths = [
       "/api/v1/public/event",
       "/api/v1/public/faqs",
@@ -1506,6 +1547,7 @@ describe("TC-DEV-API-002-002 route table and public surface of app.ts (DEV-API-0
           expect([ROL_PATH, DEACTIVATE_PATH], path).toContain(path);
           expect(path === ROL_PATH ? ["GET", "POST"] : ["POST"], path).toContain(method);
         }
+        if (isLogoPath(path)) expect(method, path).toBe("GET");
         if (path.startsWith("/api/v1/public")) {
           expect(publicReadPaths, path).toContain(path);
           expect(method, path).toBe("GET");
