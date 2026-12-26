@@ -164,7 +164,8 @@ function rig(options: RigOptions = {}) {
     if (token) headers.set("Authorization", `Bearer ${GOOD}`);
     return Promise.resolve(
       app.request(`https://api.example.test${path}`, {
-        method: path.endsWith("/publish") ? "POST" : "GET",
+        // The method follows the path without its query: a POST command may carry a query string.
+        method: (path.split("?")[0] ?? "").endsWith("/publish") ? "POST" : "GET",
         ...rest,
         headers,
       }),

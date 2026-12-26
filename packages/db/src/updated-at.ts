@@ -11,7 +11,7 @@ const COLUMN = /^(?:[a-z][a-z0-9_]{0,62}\.)?updated_at$/;
 
 function checkedColumn(column: string): string {
   if (typeof column !== "string" || !COLUMN.test(column))
-    throw new Error("Invalid updated_at SQL fragment: column");
+    throw new Error("Invalid timestamp SQL fragment: column");
   return column;
 }
 
@@ -24,7 +24,7 @@ export function advanceUpdatedAtSql(column: UpdatedAtColumn = "updated_at"): str
 export function expectedUpdatedAtMatchSql(column: UpdatedAtColumn, parameter: number): string {
   const checked = checkedColumn(column);
   if (!Number.isInteger(parameter) || parameter < 1 || parameter > 65535)
-    throw new Error("Invalid updated_at SQL fragment: parameter");
+    throw new Error("Invalid timestamp SQL fragment: parameter");
   return `(date_trunc('milliseconds', ${checked}) = $${parameter}::timestamptz)`;
 }
 

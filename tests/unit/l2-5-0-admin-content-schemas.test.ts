@@ -206,7 +206,7 @@ describe("TC-SPEC-110-46-1-001 publicContentTextSchema trims, then accepts a wel
   it("TC-SPEC-110-46-1-001 (m) U+000A is allowed inside the text only when allowLineFeed is true, and is kept as it is; at the ends it is trimmed first", () => {
     expect(accepts(single, "a\nb")).toBe(false);
     expect(output(long, "a\nb")).toBe("a\nb");
-    expect(output(long, "line1\n\nline3")).toBe("line1\n\nline3");
+    expect(output(long, "a\n\nb")).toBe("a\n\nb");
     // The line feed counts as a code point.
     expect(output(long, "ab\ncd")).toBe("ab\ncd");
     expect(output(long, "ab\ncde")).toBe("REFUSED");
