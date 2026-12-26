@@ -381,12 +381,24 @@ describe("TC-API-QRY-005-003 a cursor of API-ADM-ROL-001 is signed for this Oper
     expect(dropped.roles.listCalls).toEqual([]);
   });
 
-  it("TC-API-QRY-005-003 (c3) a bound outside the years 0001 to 9999 once canonical (year 0000, a granted_from that rounds up into year 10000) is 400 whether or not a cursor comes with it, never a first page, the token is not echoed and the store is not read; the edges and a granted_to that rounds down into year 9999 are 200 and a cursor bound to the canonical edge is good for them (plan v1.3 F-4, API-QRY-005)", async () => {
+  it("TC-API-QRY-005-003 (c3) a bound in year 0000 or one that rounds up into year 10000 is an ordinary bound (UCR-110-025 item 5; plan v1.8 replaces v1.3 F-4): without a cursor it is 200 with the canonical value in the store; a cursor bound to another filter is still 400 with it, never a first page, the token not echoed and the store not read; a cursor bound to the canonical 10000-01-01T00:00:00.000000Z or 0000-01-01T00:00:00.000000Z is good for every spelling that rounds to it and 400 for the neighbouring instant (API-QRY-005)", async () => {
+    for (const [query, filter] of [
+      ["?granted_from=0000-01-01T00:00:00Z", { grantedFrom: "0000-01-01T00:00:00.000000Z" }],
+      ["?granted_to=0000-01-01T00:00:00Z", { grantedTo: "0000-01-01T00:00:00.000000Z" }],
+      [
+        "?granted_from=9999-12-31T23:59:59.9999999Z",
+        { grantedFrom: "10000-01-01T00:00:00.000000Z" },
+      ],
+    ] as const) {
+      const r = rigWithRows(threeAssignments());
+      expect((await r.listRoles(query)).status, query).toBe(200);
+      expect(
+        r.roles.listCalls.map((call) => call.filter),
+        query,
+      ).toEqual([filter]);
+    }
     const token = issueRoleCursor(POSITION, { granted_to: "9999-12-31T23:59:59.999999Z" });
     for (const query of [
-      "?granted_from=0000-01-01T00:00:00Z",
-      "?granted_to=0000-01-01T00:00:00Z",
-      "?granted_from=9999-12-31T23:59:59.9999999Z",
       `?granted_from=9999-12-31T23:59:59.9999999Z&cursor=${token}`,
       `?granted_to=0000-01-01T00:00:00Z&cursor=${token}`,
     ]) {
@@ -399,6 +411,26 @@ describe("TC-API-QRY-005-003 a cursor of API-ADM-ROL-001 is signed for this Oper
     const res = await edge.listRoles(`?granted_to=9999-12-31T23:59:59.9999999Z&cursor=${token}`);
     expect(res.status).toBe(200);
     expect(edge.roles.listCalls[0]?.filter).toEqual({ grantedTo: "9999-12-31T23:59:59.999999Z" });
+    const carried = issueRoleCursor(POSITION, { granted_from: "10000-01-01T00:00:00.000000Z" });
+    for (const sent of ["9999-12-31T23:59:59.9999991Z", "9999-12-31T23:59:59.9999999Z"]) {
+      const r = rigWithRows(threeAssignments());
+      expect((await r.listRoles(`?granted_from=${sent}&cursor=${carried}`)).status, sent).toBe(200);
+    }
+    const before = rigWithRows(threeAssignments());
+    await forgedBody(
+      await before.listRoles(`?granted_from=9999-12-31T23:59:59.999999Z&cursor=${carried}`),
+    );
+    expect(before.roles.listCalls).toEqual([]);
+    const yearZero = issueRoleCursor(POSITION, { granted_to: "0000-01-01T00:00:00.000000Z" });
+    const zero = rigWithRows(threeAssignments());
+    expect(
+      (await zero.listRoles(`?granted_to=0000-01-01T00:00:00.0000009Z&cursor=${yearZero}`)).status,
+    ).toBe(200);
+    const after = rigWithRows(threeAssignments());
+    await forgedBody(
+      await after.listRoles(`?granted_to=0000-01-01T00:00:00.000001Z&cursor=${yearZero}`),
+    );
+    expect(after.roles.listCalls).toEqual([]);
     const both = rigWithRows(threeAssignments());
     expect(
       (
