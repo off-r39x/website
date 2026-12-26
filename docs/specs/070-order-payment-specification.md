@@ -386,6 +386,8 @@ Stripe Eventの到着順序をDomain transition順序として信用しない。
 
 **PAY-WHK-015:** amount / currency / correlationの不一致は通常成功として補正せず、Orderが許可する場合 `REVIEW_REQUIRED`、Terminal OrderならConsistency Review Caseへ送る。Eventの `livemode` が当該環境のStripe modeと一致しない場合と、トップレベルの `account` が欠落・nullのいずれでもない場合（§8）は、§17.1 手順3で拒否し、Webhook Receiptを作らず、`REVIEW_REQUIRED`・Consistency Review Caseにしない（応答は `SPEC-110` §32）。
 
+**PAY-WHK-017:** 上の1〜10は、Business Confirmation transactionの前に確かめる（`SPEC-110` §32 手順3〜14）。11と12はBusiness Databaseの中の状態で、並行する確定・解放と競合するためlockの下でしか正しく判定できないので、Business Confirmation transactionがlockの取得の後に `SPEC-150` `REL-PAY-017` で確かめる（11は `PAYMENT_REFERENCE_CONFLICT`、12はEntryでは `ALLOCATION_NOT_HELD`・`OFFERING_COUNTER_INSUFFICIENT`。Karaoke・Goods・複合の12は、それぞれの確定の前に同条の表へ加える `condition`）。transactionの前の検証は、11・12を理由に確定を止めない。11・12が成り立たない場合は、確定せず、Order・Consistency Review Case・Webhook Receiptを `REL-PAY-017` に従って記録する（`UCR-150-011`）。11のうちCheckout Sessionが別のOrderに使われていないことは、Payment Bindingの一意性（`SPEC-100` `DB-PAY-002`）により3で確かめられる。
+
 ## 20. `checkout.session.expired`
 
 `checkout.session.expired` 受信時は、対象Orderがまだ未確定であり、Stripe上に成功Paymentが存在しないことを確認する。
@@ -855,7 +857,7 @@ CSRF / CORS / CSP / rate limit / secret rotation / key management等の詳細は
 | `PAY-ORD-003〜008` | `FR-TKT-004〜008`, `FR-KRK-013〜014`, `FR-GDS-005〜007`, `FR-XFN-003`, `FR-XFN-016〜017`, `BR-SAL-001〜002`, `BR-ORD-002〜003`, `BR-ORD-011〜012`, `AR-ID-*`, `AR-AZ-012`, `DI-030-010〜011`, `INV-010-08〜09` |
 | `PAY-CHK-001〜013` | `FR-TKT-007〜010`, `FR-KRK-010〜016`, `FR-GDS-007〜008`, `FR-XFN-009`, `FR-XFN-026〜027`, `BR-ORD-001`, `BR-ORD-009`, `BR-TKT-002〜004`, `BR-KRK-003〜007`, `BR-GDS-002〜003`, `UF-TKT-001`, `UF-KRK-002`, `UF-GDS-001`, `UF-XFN-004`, `DI-030-001`, `DI-030-004〜006`, `DI-030-012`, `INV-010-01`, `INV-010-04`, `INV-010-10` |
 | `PAY-BRW-001〜003` | `FR-TKT-011`, `FR-TKT-017〜018`, `FR-KRK-017`, `FR-KRK-027`, `FR-GDS-009`, `FR-XFN-010`, `FR-XFN-028〜029`, `BR-ORD-004〜005`, `UF-XFN-001`, `PG-XFN-001`, `PG-MYP-003〜004`, `AR-OWN-*`, `INV-010-02`, `INV-010-07` |
-| `PAY-WHK-001〜016` | `FR-TKT-012〜013`, `FR-KRK-017`, `FR-KRK-020`, `FR-GDS-009〜010`, `FR-XFN-010〜013`, `FR-XFN-020〜021`, `BR-ORD-005〜010`, `UF-XFN-001`, `UF-XFN-003〜004`, `DI-030-002`, `DI-030-009`, `DI-030-012`, `INV-010-02`, `INV-010-07`, `INV-010-10` |
+| `PAY-WHK-001〜017` | `FR-TKT-012〜013`, `FR-KRK-017`, `FR-KRK-020`, `FR-GDS-009〜010`, `FR-XFN-010〜013`, `FR-XFN-020〜021`, `BR-ORD-005〜010`, `UF-XFN-001`, `UF-XFN-003〜004`, `DI-030-002`, `DI-030-009`, `DI-030-012`, `INV-010-02`, `INV-010-07`, `INV-010-10` |
 | `PAY-CFM-001〜005` | `BR-ORD-005〜007`, `DI-030-002〜003`, `DI-030-009`, `DI-030-012`, `INV-010-02〜03`, `INV-010-07`, `INV-010-10` |
 | `PAY-CFM-006〜007` | `FR-TKT-014〜016`, `FR-TKT-025〜026`, `BR-TKT-003〜007`, `UF-TKT-001`, `PG-TKT-001`, `DI-030-003〜004`, `DI-030-009`, `INV-010-03`, `INV-010-07` |
 | `PAY-CFM-008〜009` | `FR-KRK-017〜023`, `BR-KRK-004〜009`, `BR-KRK-013〜020`, `UF-KRK-002`, `PG-KRK-003`, `DI-030-003`, `DI-030-005`, `DI-030-009`, `INV-010-03〜04`, `INV-010-07` |
@@ -1002,6 +1004,8 @@ CSRF / CORS / CSP / rate limit / secret rotation / key management等の詳細は
 ### 他仕様書のUCRの反映
 
 `SPEC-150` `UCR-150-010`（Checkout Sessionの失効による支払可能性の終了）を、v2.6.0 で §6 の `EXPIRED` の定義（Checkout Sessionの有効期限の終了を含める）、§26（期限前の失効では一時確保を保持しない）、§11（失効後の回復を有効にしない）、§25 の表と `PAY-FLR-003`（Payment Deadlineの前に失効したSession（明示cancelの失効によるものを含む）の `checkout.session.expired` を処理し、未支払と失効を確かめた場合は、Payment Deadlineの前でも `EXPIRED`）、§27 の3（`SPEC-150` `REL-PAY-016` への参照）、§30（Checkout Session失効の行）へ反映した。§20 のWebhookの処理、§27 の手順とState、`PAY-FLR-002` は変えない。要求・理由・検討した別案は `SPEC-150` §67 に記録した。
+
+`SPEC-150` `UCR-150-011`（Business Confirmation transactionの前提とConsistency Review Case）を、v2.7.0 で §19 `PAY-WHK-017` へ反映した。§19 の11・12は、transactionの前ではなく、確定のtransactionがlockの後に `SPEC-150` `REL-PAY-017` で確かめる（Pull Request #173 のレビューを受けて、§19 の「すべて検証できるまでBusiness Confirmationへ進めない」と、transactionの中でCaseを記録する規則の順序を合わせた）。要求・理由・検討した別案は `SPEC-150` §67 に記録した。
 
 `SPEC-140` `UCR-140-005`（署名検証の成功の後の拒否）を、v2.5.0 で §17.1 手順3、§19 の2、`PAY-WHK-015`、§54 項目34へ反映した。`livemode` の不一致は §17.1 手順3でReceiptを作らずに拒否し、Reviewへ送らない。amount / currency / correlationの不一致のReviewは変えない。要求・理由・検討した別案は `SPEC-140` §101.11 に記録した。
 
