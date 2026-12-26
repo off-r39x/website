@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-110
 title: API Specification
-version: 2.29.0
+version: 2.30.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -1880,7 +1880,7 @@ Capability `entry_sales.manage`（`SPEC-060 AR-ROLE-016〜018`）。通常Admini
 - `GET /api/v1/admin/entry-offerings`
 - **Auth:** verified Identity + active `ADMINISTRATOR`; **Capability:** `entry_sales.manage`
 - **Query:** §48.3 `entryOfferingListQuery`。
-- **Response 200:** list envelope。各itemは`offering_ref`, `name`, `unit_price`, sales period, `sale_control_state`, `sales_capacity`, `held_quantity`, `committed_quantity`, `purchase_limit`。
+- **Response 200:** list envelope。各itemは`offering_ref`, `name`, `unit_price`（§11 Money）, `sales_starts_at`, `sales_ends_at`（sales period。isoUtc）, `sale_control_state`, `sales_capacity`, `held_quantity`, `committed_quantity`, `purchase_limit`（`UCR-110-028`）。counterは0以上の整数。
 - **Sort:** `created_at DESC, public_ref DESC`。
 - **Trace:** `FR-ADM-014`, `PG-ADM-006`.
 
@@ -1889,7 +1889,7 @@ Capability `entry_sales.manage`（`SPEC-060 AR-ROLE-016〜018`）。通常Admini
 - `GET /api/v1/admin/entry-offerings/{offering_ref}`
 - **Capability:** `entry_sales.manage`
 - **Response 200:** `offering_ref`, `name`, `description`, `unit_price`, `sales_starts_at`, `sales_ends_at`, `sale_control_state`, `sales_capacity`, `held_quantity`, `committed_quantity`, `purchase_limit`, `checkin_opens_at`, `checkin_closes_at`, `updated_at`。
-- **404:** unknown ref。`held_quantity` / `committed_quantity`はread-only counter。
+- **404:** unknown ref。`held_quantity` / `committed_quantity`はread-only counter。`unit_price` は §11 Money、日時はisoUtc。`description`・`checkin_opens_at`・`checkin_closes_at` は `null` になりうる（`UCR-110-028`）。
 - **Trace:** `FR-ADM-014`, `PG-ADM-006`, `SPEC-130 §31.1`.
 
 ### API-ADM-ENT-SALES-003 — Update Entry Ticket Offering sales conditions
@@ -1898,16 +1898,21 @@ Capability `entry_sales.manage`（`SPEC-060 AR-ROLE-016〜018`）。通常Admini
 - **Auth:** verified Identity + active `ADMINISTRATOR`; **Capability:** `entry_sales.manage`
 - **Idempotency-Key:** required
 - **Body allowlist:** `name`, `description`, `unit_amount`, `currency`, `sales_starts_at`, `sales_ends_at`, `sale_control_state`（`ENABLED|SUSPENDED`）, `sales_capacity`, `purchase_limit`, `checkin_opens_at`, `checkin_closes_at`, `expected_updated_at`（optional）。
-- **Zod:** strict object。`held_quantity` / `committed_quantity` / Internal ID / Event ID / Client price authorityを受け取らない。`sales_starts_at < sales_ends_at`、`checkin_opens_at < checkin_closes_at`（both non-null）。
-- **Preconditions / conflicts:** `sales_capacity >= held_quantity + committed_quantity` をserver-sideで再評価。違反は`422 DOMAIN_RULE_VIOLATION`。concurrent updateは`409 STATE_CONFLICT`。`BR-SAL-008`を維持。
-- **DB:** Offering row `FOR UPDATE`; counter / current period再評価; conditional update; `held + committed <= sales_capacity` CHECK fallback。
+- **Body types（`UCR-110-028`）:** `name` は string（下記Name）。`description` は string または `null`（`null` で値を消す。trimしない。well-formedでない値とU+0000を含む値は拒否する）。`unit_amount` はJSONの整数（下記Unit amount。文字列・小数は拒否）。`currency` は `^[A-Z]{3}$`。`sales_starts_at` / `sales_ends_at` はisoUtc（§10 の `YYYY-MM-DDTHH:mm:ss.sssZ`。ミリ秒3桁と `Z` の形だけを受け、offset付き・他の桁数の値は拒否する）。`sale_control_state` は `ENABLED|SUSPENDED`。`sales_capacity` は0以上2,147,483,647以下、`purchase_limit` は1以上2,147,483,647以下の整数。`checkin_opens_at` / `checkin_closes_at` はisoUtcまたは `null`（`null` で値を消す）。`expected_updated_at` はisoUtc（`null` は不可）。`description`・`checkin_opens_at`・`checkin_closes_at` 以外のfieldの `null` は拒否する。編集field（`expected_updated_at` 以外）が1つもないbodyも拒否する。違反はいずれも `400 VALIDATION_FAILED` とし、どのfieldも変更しない。
+- **Zod:** strict object。`held_quantity` / `committed_quantity` / Internal ID / Event ID / Client price authorityを受け取らない。`sales_starts_at < sales_ends_at`、`checkin_opens_at < checkin_closes_at`（both non-null）。この2つは、両方のfieldがbodyにある場合にZodで検証し、違反は `400 VALIDATION_FAILED` とする。
+- **Preconditions / conflicts:** 判定の順序は、Transport Idempotency（replay、`409 IDEMPOTENCY_KEY_REUSED`）→ 対象のOfferingがない `404` → `expected_updated_at` の不一致 `409 STATE_CONFLICT` → `422 DOMAIN_RULE_VIOLATION`（期間 → 定員 → 通貨）→ 成功とする（`UCR-110-028`）。
+  - `expected_updated_at`（optional）は、lockした行の `updated_at` をミリ秒へ切り捨てた値と比べ、一致しなければ `409 STATE_CONFLICT` とする。`updated_at` は購入の開始・解放・確定でも進む（`SPEC-100` `DB-TIM-003`）。concurrent updateの `409 STATE_CONFLICT` は、`expected_updated_at` で検出した場合の応答である。`expected_updated_at` のない要求は行のlockで直列に処理し、後に処理した要求の値が残る。
+  - 期間: lockした行の現在の値とbodyの値を合わせた値で、`sales_starts_at < sales_ends_at` と、両方がnon-nullの場合の `checkin_opens_at < checkin_closes_at` を再評価する。片方だけをbodyで送り、現在の値と合わせて違反になる場合は `422 DOMAIN_RULE_VIOLATION`（`details: null`）とする。`checkin_*` の片方を `null` にして他方だけが値を持つ状態は受け付ける（`SPEC-100` §15.1 のCHECKと同じ）。
+  - 定員: `sales_capacity >= held_quantity + committed_quantity` を、lockした後に読んだcounterでserver-sideで再評価する。違反は`422 DOMAIN_RULE_VIOLATION`。`BR-SAL-008`を維持。
+  - 値が1つも変わらない要求（現在の値と同じ値だけを送った要求）は、行（`updated_at` を含む）を更新せず、`200` で現在のOfferingを返す。
+- **DB:** Offering row `FOR UPDATE`; counter / current period再評価; conditional update; `held + committed <= sales_capacity` CHECK fallback。lockするのは対象のOffering 1行だけとする。lockと再評価の後に発生したCHECK違反（`23514`）は判定の欠陥であり、§50 に従い入力の誤り（`400` / `422`）へ変換しない。
 - **Unit amount（`UCR-030-006`）:** Bodyに `unit_amount` がある場合、通貨の最小単位で0以上99,999,999以下の整数（`SPEC-030` `BR-SAL-011` の金額の上限）でなければ `400 VALIDATION_FAILED` とし、どのfieldも変更しない。上限へ切り詰めない。DBのCHECK（`SPEC-100` `DB-MNY-003`）は最後の防御であり、本検証の代わりにしない。既存のOrder Item Snapshotの単価とOrderの合計は変えない（`BR-SAL-002`）。
 - **Name（`UCR-030-005`）:** Bodyに `name` がある場合、ECMAScript `String.prototype.trim()` 相当で前後の空白を除いてから `SPEC-030` `BR-SAL-010` の規則（空でない、well-formed、1〜200 Unicode code points、`Cc` を含まない）で検証し、trim後の値を保存する。反する値（空白だけの値と `null` を含む）は `400 VALIDATION_FAILED` とし、どのfieldも変更しない。切り詰め、置換文字（U+FFFD）への置き換え、該当code pointの除去で補正しない。DBのCHECK（`SPEC-100` `DB-SAL-003`）は最後の防御であり、本検証の代わりにしない。既存のOrder Item Snapshotの名称は変えない（`BR-SAL-002`）。
-- **Currency（`UCR-030-002`）:** Bodyに `currency` があり、その値が当該Eventの他の販売設定（対象の行を除くEntry Ticket Offering、Karaoke Sales Configuration、Goods）のいずれの `currency` とも一致しない場合は、`422 DOMAIN_RULE_VIOLATION` とし、どのfieldも変更しない（`SPEC-030` `BR-SAL-009`）。他の販売設定の `currency` が揃っていれば、それと異なる値への変更を拒否する。他の販売設定に `currency` が2種類以上ある（規則に反した混在。`SPEC-030` §28 `UCR-030-002`）場合は、そのいずれかと同じ値への変更を受け付け、販売設定を1件ずつ同じ `currency` へ揃えて回復できるようにする。他の販売設定は、対象の行を `FOR UPDATE` した同じtransactionで読む。他の販売設定がなければ、`currency` の値を他と比べない。Bodyに `currency` がない変更では本検証を行わない。
+- **Currency（`UCR-030-002`）:** Bodyに `currency` があり、その値が当該Eventの他の販売設定（対象の行を除くEntry Ticket Offering、Karaoke Sales Configuration、Goods）のいずれの `currency` とも一致しない場合は、`422 DOMAIN_RULE_VIOLATION` とし、どのfieldも変更しない（`SPEC-030` `BR-SAL-009`）。他の販売設定の `currency` が揃っていれば、それと異なる値への変更を拒否する。他の販売設定に `currency` が2種類以上ある（規則に反した混在。`SPEC-030` §28 `UCR-030-002`）場合は、そのいずれかと同じ値への変更を受け付け、販売設定を1件ずつ同じ `currency` へ揃えて回復できるようにする。他の販売設定は、対象の行を `FOR UPDATE` した同じtransactionで読む（他の販売設定の行はlockしない）。他の販売設定がなければ、`currency` の値を他と比べない。Bodyに `currency` がない変更では本検証を行わない。Bodyの `currency` が対象の行の現在の値と同じ場合も、本検証を行う（`UCR-110-028`）。
 - **Effect:** 新規purchase判定へ反映。既存Order Item snapshotを遡及変更しない（`BR-SAL-002`）。
 - **Transaction:** single DB transaction。External callなし。
 - **Response 200:** updated Offering（`API-ADM-ENT-SALES-002`と同形、read-only counterを含む）。
-- **Audit:** offering ref、changed field names、result。
+- **Audit:** `SPEC-160` §35・§37 に従う（`UCR-160-008`）。offering ref、changed field names（値は含めない）、`sale_control_state` の前後、`sales_capacity` の前後とlockした時点の `held_quantity` / `committed_quantity`、result。値が変わらない成功は `NOOP`、`409 STATE_CONFLICT` と `422 DOMAIN_RULE_VIOLATION` の拒否も記録する。
 - **Trace:** `FR-ADM-014,020`, `BR-SAL-001,002,004,008`, `SPEC-130 §31.2`, `app.entry_ticket_offerings`, `held_quantity + committed_quantity <= sales_capacity` CHECK.
 
 ## 48.2 Karaoke Sales Configuration manage
@@ -2687,6 +2692,7 @@ resolveConsistencyReviewCase()
 64. §48.3 の日時range（`z.string().datetime()` の `*_from` / `*_to`）はUTC instantとして受け、入力のinstantそのものを両端に含めて比較し、serverで `Asia/Tokyo` の業務日へ広げない。小数秒がmicrosecondより細かい入力は、`from` を切り上げ、`to` を切り下げてから比較し、cursorのfilterの照合（Acceptance 48）にも切り上げ・切り下げの後の値を使う。`from` が `to` より後の場合は、cursorを含む他の検証（Acceptance 48）をすべて通過したときに限り、`400` にせず該当なしのpageを返す。変更前のfilterで発行されたcursorを付けた要求は、範囲が逆転していても Acceptance 48 のとおり `400 VALIDATION_FAILED` とする。`Asia/Tokyo` の業務日での絞り込みはWebが業務日の始まりと終わりのinstantへ変換して送り、Date-onlyの `usage_date`（§48.3.3）はserverが業務日として解釈する（`UCR-110-025`）。
 65. `API-ADM-ROL-001`〜`003` は §48 のRole Assignment summaryを返す。同じProfile・Roleのactiveなassignmentへの別keyの付与は `200` の既存結果、Actor自身を対象とする付与・解除とtransactionの中で失効が分かったActorは `403 AUTHORIZATION_DENIED`、最後の有効Administratorを失わせる解除は `409 STATE_CONFLICT`、対象のProfile・Auth Identity・assignmentがない場合は `404 RESOURCE_NOT_FOUND` とし、条件が重なる場合は §48 の判定の順序に従う（`UCR-110-024`）。
 66. `API-ADM-ROL-003` のbodyは `{}` のstrict objectとし、未知のfieldは `400 VALIDATION_FAILED`、JSONでないbodyは `400 MALFORMED_REQUEST`、JSONでないContent-Typeは `415 UNSUPPORTED_MEDIA_TYPE` とする（§21、§54）。bodyの検証はRole + Capabilityの確認の後、pathの検証とassignmentの照会の前に行い、bodyの誤りはassignmentを照会せず、段階3を記録しない（`UCR-110-026`）。
+67. `API-ADM-ENT-SALES-003` は、bodyの型・範囲（§48.1 Body types）に反する値と、編集fieldが1つもないbodyを `400 VALIDATION_FAILED` とし、日時はisoUtc（ミリ秒3桁と `Z`）だけを受ける。lockした行の現在の値とbodyを合わせた期間の違反は `422 DOMAIN_RULE_VIOLATION`、`expected_updated_at` はlockした行の `updated_at` をミリ秒へ切り捨てた値と比べ、不一致は `409 STATE_CONFLICT` とする。判定の順序は Transport Idempotency → `404` → `409 STATE_CONFLICT` → `422`（期間 → 定員 → 通貨）とし、値が変わらない要求は行を更新せず `200` で現在のOfferingを返す（`UCR-110-028`）。
 
 ---
 
@@ -3142,3 +3148,23 @@ retry count / backoff / queue / operator RunbookはSPEC-150。本書§48.5はSPE
 - 変更しない場合の影響: `API-ADM-ROL-003` だけがbodyを検査しないPOSTになり、§54 と食い違う。管理画面（`SPEC-130` §39）が送るbodyの契約が曖昧なままになる。
 - 影響を受ける可能性がある仕様書: SPEC-130（§39 の解除の操作。管理画面は `{}` を送る。変更不要）、SPEC-140（`SEC-ABU-029`。段階3の位置は変えない。変更不要）、SPEC-170（Testの期待値は実装のWork PlanがTest Case IDを割り当てる。本文の変更は不要）。
 - 範囲外として残す事項: Bodyの行がない他のaction型のPOST（`API-ADM-CNT-007` / `008`、`API-ADM-KRK-004` / `005` など）。いずれも未実装で、それぞれの実装の作業で扱う。
+
+### UCR-110-028 — INCORPORATED
+
+- **Status:** `INCORPORATED`。本改訂（v2.30.0）で §48.1（`API-ADM-ENT-SALES-001`〜`003`）と §61 Acceptance 67へ反映した（プロジェクト所有者の決定、2026-12-26。`SPEC-000` §8）。新しいerror code・State・Capability・Operation・DB列は追加していない（`400 VALIDATION_FAILED`・`409 STATE_CONFLICT`・`422 DOMAIN_RULE_VIOLATION` は §21 の既存のcodeである）。現在の契約は本文を正とし、以下の要求はその経緯の記録である。
+- 対象: SPEC-110 §48.1 `API-ADM-ENT-SALES-001`〜`003`、§61。
+- 現在の仕様（改訂前）: `API-ADM-ENT-SALES-003` のBody allowlistはfield名だけで、`name`・`unit_amount` 以外の型・範囲が定まっていなかった。Zodは期間の前後を「両方がbodyにある」場合だけ定め、片方だけを送って現在の値と前後が逆になる場合のstatusがなかった。空のbody、値が変わらない要求、`expected_updated_at` の形式と比較の精度（応答の `updated_at` は §10 のミリ秒、DBはマイクロ秒）、`409` と `422` の判定の順序が定まっていなかった。`API-ADM-ENT-SALES-001` のitemの「sales period」のkey名がなかった。PR-L2-6（`API-ADM-ENT-SALES-001`〜`003` の実装）の計画で、api-contractのschema、Web（`SPEC-130` `PG-ADM-006`）との契約、Testの期待値を仕様から決められないと分かった。
+- 要求する変更（決定）:
+  1. Bodyの型と範囲: `unit_amount` はJSONの整数（0〜99,999,999。`SPEC-030` `BR-SAL-011`）。`sales_capacity` は0〜2,147,483,647、`purchase_limit` は1〜2,147,483,647の整数。`currency` は `^[A-Z]{3}$`。日時（`sales_*`・`checkin_*`・`expected_updated_at`）は応答と同じisoUtc（ミリ秒3桁と `Z`）だけを受ける。`description`・`checkin_opens_at`・`checkin_closes_at` だけが `null` を受け（`null` で値を消す）、他のfieldの `null` は拒否する。`description` はtrimせず、well-formedでない値とU+0000を含む値（PostgreSQLの `text` が保持できない）を拒否する。違反は `400 VALIDATION_FAILED`。
+  2. 編集field（`expected_updated_at` 以外）が1つもないbodyは `400 VALIDATION_FAILED`（`API-ADM-CNT-020` の「1つ以上」と同じ）。
+  3. 対象の行をlockした後、現在の値とbodyの値を合わせた値で期間を再評価し、違反は `422 DOMAIN_RULE_VIOLATION`（`details: null`）とする。両方のfieldがbodyにある場合の違反は、改訂前のとおりZodの `400`。
+  4. `expected_updated_at` は、lockした行の `updated_at` をミリ秒へ切り捨てた値と比べ、不一致は `409 STATE_CONFLICT`。購入の開始・解放・確定でも `updated_at` が進むこと（`SPEC-100` `DB-TIM-003`）を明記する。`updated_at` の進め方（`transaction_timestamp()`）は変えない。
+  5. 判定の順序: Transport Idempotency → `404` → `409 STATE_CONFLICT` → `422`（期間 → 定員 → 通貨）→ 成功。
+  6. 値が1つも変わらない要求は、行（`updated_at` を含む）を更新せず、`200` で現在のOfferingを返す。
+  7. Bodyに `currency` があれば、対象の行の現在の値と同じでも、他の販売設定と比べる（改訂前の文言どおり）。他の販売設定の行はlockしない。
+  8. `API-ADM-ENT-SALES-001` のitemのsales periodは `sales_starts_at`・`sales_ends_at` の2つのkeyとし、`unit_price` は §11 Moneyとする。
+- 理由: 型とstatusがないと、api-contractのschemaとRPCの型、Webとの契約、Testの期待値を仕様から決められない。3は、合成後の値の検証が現在のDBの状態に依存する業務規則の判定であり（§21 の `422`）、CHECKの `23514`（§50。利用者の入力の誤りへ変換しない）に頼らないため。4は、Clientが持てる値はミリ秒の応答だけで、マイクロ秒で比べると常に不一致になるため。日時の形式は、公開情報の管理（`API-ADM-CNT-002`・`020`）の実装と揃える。6は、値の変わらない再送のたびに `updated_at` が進み、他の管理者の `expected_updated_at` を不要に `409` にすることを避けるため。7で他の行をlockしないのは、Cartの購入（OfferingをID昇順でlock）や確定のlockの順序と食い違うlockを作らないためである（`SPEC-100` §47）。規則は「他のいずれかと一致すれば可」なので、lockしなくても同時の変更で通貨の混在は増えない。
+- 検討した別案: (A) 3を `400` とする案（同じ誤りが、送ったfieldによって `400` と `422` に分かれる点は変わらず、bodyだけでは決まらない判定を入力の誤りとして扱うことになる）。(B) 4で応答の `updated_at` をマイクロ秒にする案（§10 のcanonicalな形式に反する）。(C) 日時をoffset付きや小数秒0〜6桁でも受ける案（保存した値と応答の値が一致しない場合があり、公開情報の管理と形式が分かれる）。(D) 2を `200` のNOOPとする案。(E) 他の販売設定を `FOR SHARE` で読む案（deadlockの経路を作る）。いずれも採らなかった。
+- 変更しない場合の影響: 実装者が型・statusを決めることになり、Webの契約とTestの期待値が後から変わる。
+- 影響を受ける可能性がある仕様書: SPEC-130（§31。表示と再取得の流れは変えない。変更不要）、SPEC-160（Auditは `UCR-160-008` で改訂した）、SPEC-170（Test Case IDは実装のWork Planが割り当てる。本文の変更は不要）。
+- 範囲外として残す事項: `API-ADM-KRK-SALES-003`・`API-ADM-GDS-004` にも同じ論点があるが、それぞれの実装の作業で扱う。
