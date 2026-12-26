@@ -31,6 +31,22 @@ const blocked = (errorCode: string): LookupFailure => ({
   errorCode,
   level: "WARN",
 });
+/** Internal mark of a body that is a JSON scalar; never logged or returned. */
+class JsonScalarBody extends Error {
+  constructor() {
+    super("scalar body");
+  }
+}
+const NULL_BODY_STATUS: ReadonlySet<number> = new Set([101, 204, 205, 304]);
+/** Same definition as `inspectBody` (same-key-write.ts): JSON that is null or not an object. */
+function isJsonScalar(text: string): boolean {
+  try {
+    const value: unknown = JSON.parse(text);
+    return value === null || typeof value !== "object";
+  } catch {
+    return false;
+  }
+}
 /** SPEC-150 classes for a read-only lookup (section 8, 9); error_code names are the bounded set of the create path. */
 function classifyLookupError(error: unknown): LookupFailure {
   if (error instanceof DeadlineError) return temporary("STRIPE_TIMEOUT");
@@ -47,6 +63,7 @@ function classifyLookupError(error: unknown): LookupFailure {
     // JSON) is an invalid response.
     if (error.type !== "StripeConnectionError") return temporary("STRIPE_INVALID_RESPONSE");
     const detail = (error as { detail?: unknown }).detail;
+    if (detail instanceof JsonScalarBody) return temporary("STRIPE_INVALID_RESPONSE");
     return temporary(
       (detail as { code?: unknown })?.code === "ETIMEDOUT"
         ? "STRIPE_TIMEOUT"
@@ -71,12 +88,20 @@ export function createStripeLookup(
     const started = performance.now();
     return withDeadline(async (signal) => {
       const value = await operation(
-        client(secret, (url, init) =>
-          (transport ?? fetch)(url, {
+        client(secret, async (url, init) => {
+          const response = await (transport ?? fetch)(url, {
             ...init,
             signal: init?.signal ? AbortSignal.any([signal, init.signal]) : signal,
-          }),
-        ),
+          });
+          // The SDK never settles on a scalar body; read it first and keep the scalar away from the SDK.
+          const text = await response.text();
+          if (isJsonScalar(text)) throw new JsonScalarBody();
+          return new Response(NULL_BODY_STATUS.has(response.status) ? null : text, {
+            status: response.status,
+            statusText: response.statusText,
+            headers: response.headers,
+          });
+        }),
       );
       // A delayed event loop/JSON parse must never turn a late response into success.
       if (performance.now() - started >= TIMEOUTS.stripeMs) throw new DeadlineError();
