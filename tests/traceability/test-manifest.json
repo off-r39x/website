@@ -49790,7 +49790,7 @@
       ],
       "api_operation_ids": [],
       "db_constraint_names": [],
-      "preconditions": "createStripeCheckoutCloser (SPEC-150 REL-PAY-016) with the production createStripeLookup on the Stripe closure double (tests/harness/providers/stripe-closure-double.ts: GET and POST expire of one Checkout Session, an Idempotency-Key store, per-call scripts, hooks) and the recording logger that goes through the real createLogger (tests/harness/providers/stripe-log-rig.ts); fake timers for setTimeout and Date; synthetic cs_test_ Session IDs, synthetic UUID refs and sk_test_synthetic only; written before PR-L1-2e-4 C2, so every case fails until createStripeCheckoutCloser exists",
+      "preconditions": "createStripeCheckoutCloser (SPEC-150 REL-PAY-016) with the production createStripeLookup on the Stripe closure double (tests/harness/providers/stripe-closure-double.ts: GET and POST expire of one Checkout Session, an Idempotency-Key store, per-call scripts, hooks) and the recording logger that goes through the real createLogger (tests/harness/providers/stripe-log-rig.ts); fake timers for setTimeout and Date; synthetic cs_test_ Session IDs, synthetic UUID refs and sk_test_synthetic only; written before PR-L1-2e-4 C2, so every case fails until createStripeCheckoutCloser exists; for a 2xx processed after the deadline the clock of deps.now passes the deadline as soon as the double answered the expire; for an exception that is not a Stripe error the SDK client of the Provider package is replaced (vi.mock of client.ts, this file only) and the lookups are stubs",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -49807,14 +49807,17 @@
         "redirect_307",
         "stalled_body",
         "abort_ignored_deadline",
-        "accepted_then_response_lost"
+        "accepted_then_response_lost",
+        "status_409_idempotency_other",
+        "late_invalid_response",
+        "unexpected_exception"
       ],
       "expected_http": null,
       "expected_domain_postconditions": [
         "(A0) an Attempt ref that is not a lowercase canonical UUID (an uppercase one is not lowered) and a Session id that is not cs_ + [A-Za-z0-9_]+ give UNRESOLVED with no Provider call and no record",
         "(a) a first lookup that shows complete and paid is PAID, one that shows expired and unpaid is UNPAID_AND_CLOSED, each with one GET and no expire",
         "(b) an open Session is expired once and a 2xx answer for the same Session that is expired and unpaid is UNPAID_AND_CLOSED with GET, POST expire only (no last lookup)",
-        "(c) every other answer of the expire (2xx of another id, a shape that is wrong, not expired and unpaid, JSON scalar, non-JSON, 3xx, 5xx, 409 in use or unreadable or of another error, 429, 401, 403, 400, 408, 404, a deadline, a lost answer, a refused or reset connection, a cut body) is followed by exactly one more lookup (GET, POST expire, GET) that alone decides: expired and unpaid is UNPAID_AND_CLOSED, complete and paid is PAID, anything else (open, complete and unpaid, complete and no_payment_required, expired and paid, expired and no_payment_required, no status, a failed lookup, a bad URL, another Session id) is UNRESOLVED, and the expire is never repeated",
+        "(c) every other answer of the expire (2xx of another id, a shape that is wrong, not expired and unpaid, JSON scalar, non-JSON, 3xx, 5xx, 409 in use or unreadable or of another error or an idempotency_error that is not in use (with another code or without a code), 429, 401, 403, 400, 408, 404, a deadline, a lost answer, a refused or reset connection, a cut body, a 2xx of a wrong shape that is processed after the deadline, an exception that is not a Stripe error before any answer (the SDK client replaced in that case only)) is followed by exactly one more lookup (GET, POST expire, GET) that alone decides: expired and unpaid is UNPAID_AND_CLOSED, complete and paid is PAID, anything else (open, complete and unpaid, complete and no_payment_required, expired and paid, expired and no_payment_required, no status, a failed lookup, a bad URL, another Session id) is UNRESOLVED, and the expire is never repeated",
         "(d) a first lookup that fails (5xx, 401, 404, 429, a hang, a lost connection, another Session id, an open Session whose URL is not a Checkout URL) or shows complete and unpaid, complete and no_payment_required, expired and paid, expired and no_payment_required or no status is UNRESOLVED with one GET and no expire; a Session the Provider does not know is UNRESOLVED",
         "(e) one closure sends at most three calls and at most one expire; every call is aborted 10000 ms after it started and the closure settles within 30 seconds; no timer sends anything again; the expire is sent with redirect manual",
         "The port never throws: a lookup that throws, rejects or answers nothing, a logger that throws or refuses every record, give UNRESOLVED (or the decided result); the Order ref is neither checked nor sent; repeating the closure of a closed Session is UNPAID_AND_CLOSED again with a lookup only"
@@ -49888,7 +49891,7 @@
       ],
       "api_operation_ids": [],
       "db_constraint_names": [],
-      "preconditions": "createStripeCheckoutCloser (SPEC-150 REL-PAY-016) with the production createStripeLookup on the Stripe closure double (tests/harness/providers/stripe-closure-double.ts: GET and POST expire of one Checkout Session, an Idempotency-Key store, per-call scripts, hooks) and the recording logger that goes through the real createLogger (tests/harness/providers/stripe-log-rig.ts); fake timers for setTimeout and Date; synthetic cs_test_ Session IDs, synthetic UUID refs and sk_test_synthetic only; written before PR-L1-2e-4 C2, so every case fails until createStripeCheckoutCloser exists; a clock of deps.now with scripted values (the deadline is reached before the request leaves) and a clock that throws after the expire request reached Stripe",
+      "preconditions": "createStripeCheckoutCloser (SPEC-150 REL-PAY-016) with the production createStripeLookup on the Stripe closure double (tests/harness/providers/stripe-closure-double.ts: GET and POST expire of one Checkout Session, an Idempotency-Key store, per-call scripts, hooks) and the recording logger that goes through the real createLogger (tests/harness/providers/stripe-log-rig.ts); fake timers for setTimeout and Date; synthetic cs_test_ Session IDs, synthetic UUID refs and sk_test_synthetic only; written before PR-L1-2e-4 C2, so every case fails until createStripeCheckoutCloser exists; a clock of deps.now with scripted values (the deadline is reached before the request leaves), a clock that throws after the expire request reached Stripe, a clock that passes the deadline as soon as the double answered the expire (an answer processed late), and, for an exception that is not a Stripe error before any answer, the SDK client of the Provider package replaced (vi.mock of client.ts, this file only) with stub lookups",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -49907,12 +49910,14 @@
         "abort_ignored_deadline",
         "latency",
         "not_sent_deadline",
-        "unexpected_exception"
+        "unexpected_exception",
+        "status_409_idempotency_other",
+        "late_invalid_response"
       ],
       "expected_http": null,
       "expected_domain_postconditions": [
-        "(g) every Provider call of a closure is one payment.checkout.provider_call (the lookups unchanged: no target; the expire also when it was never sent) and the expire's record is classified by REL-PAY-016: success INFO/SUCCESS/SUCCESS; 2xx of a wrong shape and 1xx/3xx WARN/PENDING/UNKNOWN_RESULT STRIPE_INVALID_RESPONSE; 5xx UNKNOWN_RESULT STRIPE_SERVER_ERROR; 409 in use or unreadable UNKNOWN_RESULT STRIPE_IDEMPOTENCY_IN_USE; 409 of another error, 400, 404, a 4xx without a type or with an unreadable body PERMANENT_FAILURE STRIPE_REQUEST_REJECTED; 429 TEMPORARY_FAILURE STRIPE_RATE_LIMITED; 401 and 403 PERMANENT_FAILURE STRIPE_AUTHENTICATION_FAILED; 400 idempotency_error PERMANENT_FAILURE STRIPE_IDEMPOTENCY_MISMATCH; 408 PERMANENT_FAILURE STRIPE_REQUEST_TIMEOUT; no status and the deadline UNKNOWN_RESULT STRIPE_TIMEOUT; a connection refused, a name not found or a name resolution failure without a status and an expire that was not sent TEMPORARY_FAILURE (STRIPE_CONNECTION_ERROR, STRIPE_TIMEOUT for not sent); another connection failure UNKNOWN_RESULT STRIPE_CONNECTION_ERROR; an unexpected exception ERROR/FAILED/failure_class null UNEXPECTED_INTERNAL_ERROR",
-        "The expire's record carries target_type CHECKOUT_ATTEMPT and target_ref of the Attempt, provider STRIPE, is_retry false, an integer duration_ms and the request_id, operation_id and operation_execution_id of the calling processing; it carries no provider_idempotency_fp, attempt_number, business_cause_ref or control_category; reliability.timeout.occurred follows it right after, with the same class and duration, only for a deadline of the call (hang, late 2xx, a status whose body is not finished, not sent)",
+        "(g) every Provider call of a closure is one payment.checkout.provider_call (the lookups unchanged: no target; the expire also when it was never sent) and the expire's record is classified by REL-PAY-016: success INFO/SUCCESS/SUCCESS; 2xx of a wrong shape and 1xx/3xx WARN/PENDING/UNKNOWN_RESULT STRIPE_INVALID_RESPONSE; 5xx UNKNOWN_RESULT STRIPE_SERVER_ERROR; 409 in use or unreadable UNKNOWN_RESULT STRIPE_IDEMPOTENCY_IN_USE; 409 idempotency_error that is not in use (another code or no code, B6a) PERMANENT_FAILURE STRIPE_IDEMPOTENCY_MISMATCH; 409 of another Stripe error (B6b), 400, 404, a 4xx without a type or with an unreadable body PERMANENT_FAILURE STRIPE_REQUEST_REJECTED; a 4xx other than 400 and 409 whose body is an idempotency_error is decided by its status (404 and 422 STRIPE_REQUEST_REJECTED, 403 STRIPE_AUTHENTICATION_FAILED, 408 STRIPE_REQUEST_TIMEOUT, 429 TEMPORARY_FAILURE STRIPE_RATE_LIMITED) and a 400 idempotency_key_in_use is STRIPE_REQUEST_REJECTED; a 2xx of a wrong shape (another id, a JSON scalar) processed after the deadline UNKNOWN_RESULT PENDING STRIPE_INVALID_RESPONSE with one reliability.timeout.occurred (B2-late), and a 2xx of a valid shape processed after the deadline UNKNOWN_RESULT STRIPE_TIMEOUT with one; 429 TEMPORARY_FAILURE STRIPE_RATE_LIMITED; 401 and 403 PERMANENT_FAILURE STRIPE_AUTHENTICATION_FAILED; 400 idempotency_error PERMANENT_FAILURE STRIPE_IDEMPOTENCY_MISMATCH; 408 PERMANENT_FAILURE STRIPE_REQUEST_TIMEOUT; no status and the deadline UNKNOWN_RESULT STRIPE_TIMEOUT; a connection refused, a name not found or a name resolution failure without a status and an expire that was not sent TEMPORARY_FAILURE (STRIPE_CONNECTION_ERROR, STRIPE_TIMEOUT for not sent); another connection failure UNKNOWN_RESULT STRIPE_CONNECTION_ERROR; an unexpected exception ERROR/FAILED/failure_class null UNEXPECTED_INTERNAL_ERROR, both when the clock throws after the request reached Stripe (B17 (1)) and when an exception that is not a Stripe error reaches the invocation before any answer (B17 (2): the expire of the SDK rejects, or building the SDK client throws; no timeout event, one last lookup, no exception text in a line)",
+        "The expire's record carries target_type CHECKOUT_ATTEMPT and target_ref of the Attempt, provider STRIPE, is_retry false, an integer duration_ms and the request_id, operation_id and operation_execution_id of the calling processing; it carries no provider_idempotency_fp, attempt_number, business_cause_ref or control_category; reliability.timeout.occurred follows it right after, with the same class and duration, only for a deadline of the call (hang, late 2xx, a 2xx of a wrong shape processed late, a status whose body is not finished, not sent)",
         "No security.fail_closed.triggered and no reliability.unknown_result.opened; a logger that refuses or throws changes no result; no line holds the Secret, checkout-expire:, the Session ID, the Provider's message, a body or a connection error text"
       ],
       "expected_db_postconditions": [],
@@ -49920,6 +49925,88 @@
       "expected_observability": [
         "payment.checkout.provider_call",
         "reliability.timeout.occurred"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-PAY-010-202",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "OBS-PAY-010",
+        "OBS-PAY-002",
+        "SPEC-160-25",
+        "SPEC-150-9",
+        "REL-GEN-003",
+        "TST-OBS-001",
+        "INV-010-10"
+      ],
+      "system_invariant_ids": [
+        "INV-010-10"
+      ],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "The production createStripeLookup(sk_test_synthetic, the recording logger through the real createLogger, a vi.fn transport that answers a synthetic Response with content-type application/json) and its Checkout Session (checkout(id)) lookup; real timers (a lookup that does not settle by itself would wait its 10 second deadline, so each case is bounded to 5 seconds of its own and to 15 seconds as a case); a process.on unhandledRejection listener per case; synthetic ids only; written before PR-L1-2e-4 C6, so the scalar cases fail until the lookup reads the body before the SDK (they wait the deadline, record STRIPE_TIMEOUT and make vitest report an unhandled error)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "json_scalar",
+        "invalid_json_body",
+        "status_5xx",
+        "definitive_4xx"
+      ],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "A 200 whose body is true, 1, a string or null, and a 404 and a 503 whose body is true, give { kind: TEMPORARY_FAILURE } with one transport call, no unhandled rejection and no wait for the 10 second deadline",
+        "A valid object body is FOUND, a body that is not JSON is TEMPORARY_FAILURE STRIPE_INVALID_RESPONSE, a 404 Stripe error object is BLOCKED STRIPE_REQUEST_REJECTED and a 503 Stripe error object is TEMPORARY_FAILURE STRIPE_SERVER_ERROR, as before; a logger that throws changes no result"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "payment.checkout.provider_call: exactly one record for a scalar body (WARN, FAILED, failure_class TEMPORARY_FAILURE, error_code STRIPE_INVALID_RESPONSE, an integer duration_ms below 10000, no target_type, no target_ref); no reliability.timeout.occurred, no security.fail_closed.triggered, no record of the other lookup event; no line holds the body or the Secret"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-PAY-010-203",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "OBS-PAY-010",
+        "OBS-PAY-002",
+        "SPEC-160-25",
+        "SPEC-150-9",
+        "REL-GEN-003",
+        "TST-OBS-001",
+        "INV-010-10"
+      ],
+      "system_invariant_ids": [
+        "INV-010-10"
+      ],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "The production createStripeLookup(sk_test_synthetic, the recording logger through the real createLogger, a vi.fn transport that answers a synthetic Response with content-type application/json) and its Refund (refund(id)) lookup; real timers (a lookup that does not settle by itself would wait its 10 second deadline, so each case is bounded to 5 seconds of its own and to 15 seconds as a case); a process.on unhandledRejection listener per case; synthetic ids only; written before PR-L1-2e-4 C6, so the scalar cases fail until the lookup reads the body before the SDK (they wait the deadline, record STRIPE_TIMEOUT and make vitest report an unhandled error)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "json_scalar",
+        "invalid_json_body",
+        "status_5xx",
+        "definitive_4xx"
+      ],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "A 200 whose body is true, 1, a string or null, and a 404 and a 503 whose body is true, give { kind: TEMPORARY_FAILURE } with one transport call, no unhandled rejection and no wait for the 10 second deadline",
+        "A valid object body is FOUND, a body that is not JSON is TEMPORARY_FAILURE STRIPE_INVALID_RESPONSE, a 404 Stripe error object is BLOCKED STRIPE_REQUEST_REJECTED and a 503 Stripe error object is TEMPORARY_FAILURE STRIPE_SERVER_ERROR, as before; a logger that throws changes no result"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "refund.provider_call: exactly one record for a scalar body (WARN, FAILED, failure_class TEMPORARY_FAILURE, error_code STRIPE_INVALID_RESPONSE, an integer duration_ms below 10000, no target_type, no target_ref); no reliability.timeout.occurred, no security.fail_closed.triggered, no record of the other lookup event; no line holds the body or the Secret"
       ],
       "sensitivity_class": "synthetic",
       "critical": true
@@ -50000,7 +50087,8 @@
         "REL-PAY-016",
         "REL-RTY-006",
         "TST-REL-001",
-        "SPEC-150-9"
+        "SPEC-150-9",
+        "INV-010-10"
       ],
       "system_invariant_ids": [
         "INV-010-10"
@@ -50049,7 +50137,7 @@
       ],
       "api_operation_ids": [],
       "db_constraint_names": [],
-      "preconditions": "The production closure and lookup on the Stripe closure double with the recording logger through the real createLogger; every first lookup (A0..A9 states and failures) and every answer of the expire and of the last lookup (B1..B17) of the plan is run, with a test-mode Secret and a live-prefixed synthetic one (built from parts so the source holds no key-shaped literal); synthetic data only; written before PR-L1-2e-4 C2",
+      "preconditions": "The production closure and lookup on the Stripe closure double with the recording logger through the real createLogger; every first lookup (A0..A9 states and failures) and every answer of the expire and of the last lookup (B1..B17 of the plan, with B6a, B16, B17 (1) and (2) and B2-late each run as a case of its own: B16 by a clock that reaches the deadline before the request leaves, B17 (1) by a clock that throws after the expire reached the Provider, B17 (2) by an SDK client replaced in this file only (vi.mock of client.ts) with stub lookups, B2-late by a clock that passes the deadline once the double answered the expire) is run, with a test-mode Secret and a live-prefixed synthetic one (built from parts so the source holds no key-shaped literal); synthetic data only; written before PR-L1-2e-4 C2; a JSON scalar answer of the last lookup must not leave an unhandled error",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -50066,11 +50154,15 @@
         "redirect_307",
         "stalled_body",
         "latency",
-        "abort_ignored_deadline"
+        "abort_ignored_deadline",
+        "not_sent_deadline",
+        "unexpected_exception",
+        "status_409_idempotency_other",
+        "late_invalid_response"
       ],
       "expected_http": null,
       "expected_domain_postconditions": [
-        "The closure never throws and returns exactly {kind}; no log line and no result holds the Stripe Secret (test or live), checkout-expire:, the Session ID, the Provider's message, a body fragment, the Checkout URL, Bearer or Authorization or a connection error text; no security.fail_closed.triggered is written and the schema refuses no record; the Provider sees the key only as a Bearer token of the right kind and an Idempotency-Key only on the expire; the expire's record names the Attempt (target CHECKOUT_ATTEMPT) and no other identifier of the Provider call; an input the adapter does not use (an uppercase or malformed Attempt ref, a Session id with a path, a key-shaped Session id) gives UNRESOLVED with no call and no log line; the Session id is only in the path"
+        "The closure never throws and returns exactly {kind}; no log line and no result holds the Stripe Secret (test or live), checkout-expire:, the Session ID, the Provider's message, a body fragment, the Checkout URL, Bearer or Authorization or a connection error text; no security.fail_closed.triggered is written and the schema refuses no record; the Provider sees the key only as a Bearer token of the right kind and an Idempotency-Key only on the expire; the expire's record names the Attempt (target CHECKOUT_ATTEMPT) and no other identifier of the Provider call; an input the adapter does not use (an uppercase or malformed Attempt ref, a Session id with a path, a key-shaped Session id) gives UNRESOLVED with no call and no log line; the Session id is only in the path; the same non-output holds for B16, B17 (1), B17 (2) (the text of the exception that is not a Stripe error is in no line; its record is failure_class null, ERROR, UNEXPECTED_INTERNAL_ERROR) and B2-late (one UNKNOWN_RESULT record and one timeout event, no body)"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],

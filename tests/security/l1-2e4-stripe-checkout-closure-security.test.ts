@@ -6,12 +6,22 @@
 // the raw Idempotency-Key, the Session ID, the Provider's message, the body of an answer and the text of a connection error.
 // Authorization is also checked at the Provider side: it is the key as a Bearer token and nothing else is stored by the double.
 // Written before the adapter exists: every case fails until PR-L1-2e-4 C2. Synthetic data only.
+//
+// PR-L1-2e-4 C5 (plan F-3): the script set also holds B16 (the expire is not sent: the deadline is reached before the request leaves),
+// B17 (1) (an exception of the clock after the expire reached the Provider), B17 (2) (an exception that is not a Stripe error before
+// any answer; the SDK client is replaced in that case only, see `sdkOverride`), B6a (a 409 idempotency_error that is not "in use") and
+// B2-late (a 2xx of a wrong shape that is processed after the deadline). The same non-output holds in each of them, and a message of
+// the replaced SDK client (a synthetic text) is searched for as well.
+import type { PaymentLookup } from "@off-r39x/application";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { withLogCorrelation } from "../../packages/observability/src/index.ts";
+import { createStripeCheckoutCloser } from "../../packages/providers/stripe/src/index.ts";
 import type { ClosureFault, SessionState } from "../harness/providers/stripe-closure-double.ts";
 import { createStripeClosureDouble } from "../harness/providers/stripe-closure-double.ts";
 import {
   ATTEMPT_REF,
+  clockJumpingWhen,
+  clockThrowingWhen,
   closeRequest,
   closerOn,
   drive,
@@ -19,6 +29,7 @@ import {
   FAKE_TIMERS,
   SECRET,
   SESSION_ID,
+  scriptedClock,
 } from "../harness/providers/stripe-closure-support.ts";
 import {
   createStripeLogRig,
@@ -27,11 +38,27 @@ import {
   SYNTHETIC_REQUEST_ID,
 } from "../harness/providers/stripe-log-rig.ts";
 
+// The SDK client of the Provider package is the real one unless a case sets `sdkOverride.current` (B17 (2): an error that is not a
+// Stripe error, which no transport can raise because the SDK wraps a transport's error). Test only; production code gets no seam.
+const sdkOverride = vi.hoisted(() => ({
+  current: undefined as ((...args: unknown[]) => unknown) | undefined,
+}));
+vi.mock("../../packages/providers/stripe/src/client.ts", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("../../packages/providers/stripe/src/client.ts")>();
+  return {
+    ...actual,
+    client: (...args: Parameters<typeof actual.client>) =>
+      sdkOverride.current ? sdkOverride.current(...args) : actual.client(...args),
+  };
+});
+
 beforeEach(() => {
   vi.useFakeTimers(FAKE_TIMERS);
 });
 afterEach(() => {
   vi.useRealTimers();
+  sdkOverride.current = undefined;
 });
 
 const LIVE_SECRET = ["sk", "live", "synthetic"].join("_");
@@ -91,6 +118,12 @@ const EXPIRE: [string, ClosureFault][] = [
   ["a 409 in use", err(409, "idempotency_error", "idempotency_key_in_use")],
   ["a 409 with an HTML body", { kind: "raw", status: 409, body: "<html>synthetic</html>" }],
   ["a 409 of another error", err(409, "invalid_request_error")],
+  [
+    "a 409 idempotency error that is not in use (B6a)",
+    err(409, "idempotency_error", "synthetic_other_code"),
+  ],
+  ["a 409 idempotency error without a code (B6a)", err(409, "idempotency_error")],
+  ["a 404 idempotency error", err(404, "idempotency_error", "synthetic_other_code")],
   ["a 429", err(429, "rate_limit_error")],
   ["a 401", err(401, "authentication_error")],
   ["a 403", err(403, "invalid_request_error")],
@@ -108,16 +141,28 @@ const EXPIRE: [string, ClosureFault][] = [
   ["a cut body", { kind: "stalled_body", status: 200, cutOff: true }],
 ];
 
+interface RunOptions {
+  /** The monotonic clock of the closure, built with the double (so that it can follow the double's events). */
+  readonly now?: (double: ReturnType<typeof createStripeClosureDouble>) => () => number;
+  /** A lookup that is not the production one (B17 (2): the SDK client is replaced, so the production lookup could not be used). */
+  readonly lookup?: PaymentLookup;
+}
 async function runAll(
   secret: string,
   arrange: (double: ReturnType<typeof createStripeClosureDouble>) => void,
   request = closeRequest(),
+  options: RunOptions = {},
 ) {
   const double = createStripeClosureDouble();
   double.addSession(SESSION_ID);
   arrange(double);
   const rig = createStripeLogRig();
-  const { closer } = closerOn(double, rig.logger, { secret });
+  const now = options.now?.(double);
+  const closer = options.lookup
+    ? createStripeCheckoutCloser(secret, options.lookup, rig.logger, double.asFetch(), {
+        now: now ?? (() => Date.now()),
+      })
+    : closerOn(double, rig.logger, { secret, ...(now ? { now } : {}) }).closer;
   let outcome: { value: unknown } | { thrown: string };
   try {
     outcome = {
@@ -136,7 +181,12 @@ async function runAll(
   return { double, rig, outcome };
 }
 
-function expectClean(label: string, run: Awaited<ReturnType<typeof runAll>>, secret: string) {
+function expectClean(
+  label: string,
+  run: Awaited<ReturnType<typeof runAll>>,
+  secret: string,
+  extraForbidden: readonly string[] = [],
+) {
   // The adapter never throws; its result is one of the three kinds and carries nothing else.
   expect("thrown" in run.outcome, `${label}: threw`).toBe(false);
   const value = "value" in run.outcome ? run.outcome.value : undefined;
@@ -146,7 +196,7 @@ function expectClean(label: string, run: Awaited<ReturnType<typeof runAll>>, sec
   expect(Object.keys(value as object), label).toEqual(["kind"]);
   const haystacks = [...run.rig.lines, JSON.stringify(value)];
   for (const text of haystacks)
-    for (const forbidden of [...FORBIDDEN, secret])
+    for (const forbidden of [...FORBIDDEN, ...extraForbidden, secret])
       expect(text, `${label}: ${forbidden}`).not.toContain(forbidden);
   // A Provider call is not a Security Control (OBS-PAY-010); the schema refused nothing.
   expect(run.rig.of(FAIL_CLOSED_EVENT), label).toEqual([]);
@@ -192,6 +242,124 @@ describe("TC-OBS-PAY-002-201 the closure leaks no Secret, key, Session ID or Pro
         double.queue("GET", fault);
       });
       expectClean(name, run, SECRET);
+    },
+  );
+
+  // ---- B16, B17 and B2-late (F-3): the rows that were not in the script set ---------------------------------------------------
+
+  const expireRecord = (run: Awaited<ReturnType<typeof runAll>>) =>
+    run.rig.of("payment.checkout.provider_call")[1];
+
+  it("TC-OBS-PAY-002-201 B16: the deadline is reached before the expire leaves (nothing is sent): the closure ends with the last lookup, the record names the Attempt only, and nothing leaks", async () => {
+    const run = await runAll(SECRET, () => {}, closeRequest(), {
+      now: () => scriptedClock([0, 0, 10_000]),
+    });
+    expectClean("B16", run, SECRET);
+    expect(run.double.expires).toHaveLength(0);
+    expect(expireRecord(run)).toMatchObject({
+      target_type: "CHECKOUT_ATTEMPT",
+      target_ref: ATTEMPT_REF,
+      failure_class: "TEMPORARY_FAILURE",
+      error_code: "STRIPE_TIMEOUT",
+    });
+    expect(run.rig.of("reliability.timeout.occurred")).toHaveLength(1);
+  });
+
+  it("TC-OBS-PAY-002-201 B17 (1): the clock throws after the expire reached the Provider: the closure still answers, the record is an unexpected internal error and carries no exception text", async () => {
+    const run = await runAll(SECRET, () => {}, closeRequest(), {
+      now: (double) => {
+        let sent = false;
+        double.afterCall((info) => {
+          if (info.expire) sent = true;
+        });
+        return clockThrowingWhen(() => sent);
+      },
+    });
+    expectClean("B17 (1)", run, SECRET, ["synthetic clock failure"]);
+    expect(expireRecord(run)).toMatchObject({
+      target_type: "CHECKOUT_ATTEMPT",
+      target_ref: ATTEMPT_REF,
+      failure_class: null,
+      level: "ERROR",
+      error_code: "UNEXPECTED_INTERNAL_ERROR",
+    });
+  });
+
+  it.each([
+    [
+      "the expire of the SDK rejects with an Error that is not a Stripe error",
+      () => () => ({
+        checkout: {
+          sessions: { expire: () => Promise.reject(new Error("synthetic non-stripe failure")) },
+        },
+      }),
+    ],
+    [
+      "building the SDK client throws",
+      () => () => {
+        throw new Error("synthetic non-stripe failure");
+      },
+    ],
+  ] as const)(
+    "TC-OBS-PAY-002-201 B17 (2): %s: the closure answers without the exception text, the Secret, the key or the Session ID in a log line",
+    async (_name, install) => {
+      sdkOverride.current = install();
+      const lookup = {
+        checkout: vi
+          .fn()
+          .mockResolvedValueOnce({
+            kind: "FOUND",
+            id: SESSION_ID,
+            status: "open",
+            paymentStatus: "unpaid",
+            url: null,
+          })
+          .mockResolvedValueOnce({ kind: "TEMPORARY_FAILURE" }),
+      } as unknown as PaymentLookup;
+      const run = await runAll(SECRET, () => {}, closeRequest(), { lookup });
+      expectClean("B17 (2)", run, SECRET, ["synthetic non-stripe failure"]);
+      expect(run.double.calls).toEqual([]);
+      expect(run.rig.of("payment.checkout.provider_call")).toHaveLength(1);
+      expect(expireRecord(run)).toBeUndefined();
+      expect(run.rig.of("payment.checkout.provider_call")[0]).toMatchObject({
+        target_type: "CHECKOUT_ATTEMPT",
+        target_ref: ATTEMPT_REF,
+        failure_class: null,
+        level: "ERROR",
+        error_code: "UNEXPECTED_INTERNAL_ERROR",
+      });
+    },
+  );
+
+  it.each([
+    [
+      "a 2xx of another Session",
+      {
+        kind: "malformed_success",
+        mutate: (b: Record<string, unknown>) => ({ ...b, id: "cs_test_other00000000000001" }),
+      } satisfies ClosureFault,
+    ],
+    ["a 200 with a JSON scalar", { kind: "json_scalar" } satisfies ClosureFault],
+  ])(
+    "TC-OBS-PAY-002-201 B2-late: %s that is processed after the deadline: one record of UNKNOWN_RESULT with one timeout event, and no body or Session ID in a log line",
+    async (name, fault) => {
+      let late = false;
+      const run = await runAll(SECRET, (double) => double.queue("POST", fault), closeRequest(), {
+        now: (double) => {
+          double.afterCall((info) => {
+            if (info.expire) late = true;
+          });
+          return clockJumpingWhen(() => late, 10_000);
+        },
+      });
+      expectClean(name, run, SECRET);
+      expect(expireRecord(run)).toMatchObject({
+        target_type: "CHECKOUT_ATTEMPT",
+        target_ref: ATTEMPT_REF,
+        failure_class: "UNKNOWN_RESULT",
+        error_code: "STRIPE_INVALID_RESPONSE",
+      });
+      expect(run.rig.of("reliability.timeout.occurred")).toHaveLength(1);
     },
   );
 

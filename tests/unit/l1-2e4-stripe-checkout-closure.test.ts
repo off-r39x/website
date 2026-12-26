@@ -17,7 +17,7 @@
 //    reads are at or after the deadline, so the invocation is NOT_SENT.
 //  - TC-OBS-PAY-010-201 B17: after the expire request reached Stripe the clock of `deps.now` throws on every read. The adapter must
 //    still write the record of the call (UNEXPECTED_INTERNAL_ERROR) and answer, so it must not need `deps.now` to log or to answer.
-import type { CheckoutPaymentCloser } from "@off-r39x/application";
+import type { CheckoutPaymentCloser, PaymentLookup } from "@off-r39x/application";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { withLogCorrelation } from "../../packages/observability/src/index.ts";
 import {
@@ -29,6 +29,7 @@ import {
   ATTEMPT_REF,
   type Closed,
   type ClosureHarness,
+  clockJumpingWhen,
   clockThrowingWhen,
   closeRequest,
   createClosureHarness,
@@ -50,11 +51,28 @@ import {
   SYNTHETIC_REQUEST_ID,
 } from "../harness/providers/stripe-log-rig.ts";
 
+// PR-L1-2e-4 C5 (B17 (2)): the SDK client of the Provider package is the real one in every case of this file except the ones that set
+// `sdkOverride.current`; those make `client()` (or the SDK's `expire`) fail with an error that is not a Stripe error, which no transport
+// can do (the SDK wraps a transport's error in a StripeConnectionError). Test only; production code gets no seam.
+const sdkOverride = vi.hoisted(() => ({
+  current: undefined as ((...args: unknown[]) => unknown) | undefined,
+}));
+vi.mock("../../packages/providers/stripe/src/client.ts", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("../../packages/providers/stripe/src/client.ts")>();
+  return {
+    ...actual,
+    client: (...args: Parameters<typeof actual.client>) =>
+      sdkOverride.current ? sdkOverride.current(...args) : actual.client(...args),
+  };
+});
+
 beforeEach(() => {
   vi.useFakeTimers(FAKE_TIMERS);
 });
 afterEach(() => {
   vi.useRealTimers();
+  sdkOverride.current = undefined;
 });
 
 const CALL = "payment.checkout.provider_call";
@@ -149,6 +167,16 @@ const POST_FAULTS: readonly { name: string; fault: ClosureFault; changes: boolea
   {
     name: "409 of another Stripe error",
     fault: stripeError(409, "invalid_request_error"),
+    changes: false,
+  },
+  {
+    name: "409 idempotency_error of another code (B6a)",
+    fault: stripeError(409, "idempotency_error", "synthetic_other_code"),
+    changes: false,
+  },
+  {
+    name: "409 idempotency_error without a code (B6a)",
+    fault: stripeError(409, "idempotency_error"),
     changes: false,
   },
   { name: "429", fault: stripeError(429, "rate_limit_error"), changes: false },
@@ -303,6 +331,81 @@ describe("TC-REL-PAY-016-001 the decision of the closure (REL-PAY-016, SPEC-150 
         else h.double.queue("GET", { kind: "state", state: last });
         expect(await close(h)).toBe(expected);
         expect(sequence(h)).toEqual(["GET", "POST expire", "GET"]);
+      },
+    );
+
+    // B2-late (F-4): an answer of a wrong shape that is processed at or after the deadline (by the invocation's clock, without the 10
+    // second timer having aborted the call) is one more expire that did not confirm the closure: the last lookup alone decides.
+    const LATE_FAULTS: [string, ClosureFault, boolean][] = [
+      ["a 2xx of another Session id", mutate({ id: "cs_test_other00000000000001" }), true],
+      ["a 200 with a JSON scalar", { kind: "json_scalar" }, false],
+    ];
+    const LATE_CASES = LATE_FAULTS.flatMap(([name, fault, changes]) =>
+      (["nothing", "closed", "paid"] as const).map((meanwhile) => ({
+        name,
+        fault,
+        changes,
+        meanwhile,
+      })),
+    );
+    it.each(LATE_CASES)(
+      "TC-REL-PAY-016-001 (c) B2-late: $name that is processed after the deadline, Session meanwhile: $meanwhile: GET, one POST expire, GET; the last lookup decides",
+      async ({ fault, changes, meanwhile }) => {
+        let late = false;
+        const h = createClosureHarness({ now: clockJumpingWhen(() => late, 10_000) });
+        h.double.queue("POST", fault);
+        h.double.afterCall((info) => {
+          if (!info.expire) return;
+          late = true;
+          if (meanwhile === "closed") h.double.setSession(SESSION_ID, CLOSED_STATE);
+          if (meanwhile === "paid") h.double.setSession(SESSION_ID, PAID_STATE);
+        });
+        const expected: Closed =
+          meanwhile === "paid"
+            ? "PAID"
+            : meanwhile === "closed" || changes
+              ? "UNPAID_AND_CLOSED"
+              : "UNRESOLVED";
+        expect(await close(h)).toBe(expected);
+        expect(sequence(h)).toEqual(["GET", "POST expire", "GET"]);
+        expect(h.double.expires).toHaveLength(1);
+      },
+    );
+
+    // B17 (2): an exception that is not a Stripe error reaches the invocation before any answer. The expire is not repeated and the
+    // last lookup alone decides (the lookups are stubs: the SDK is replaced in this case only, see `sdkOverride`).
+    it.each([
+      [
+        "closed",
+        { kind: "FOUND", status: "expired", paymentStatus: "unpaid" },
+        "UNPAID_AND_CLOSED",
+      ],
+      ["paid", { kind: "FOUND", status: "complete", paymentStatus: "paid" }, "PAID"],
+      ["still open", { kind: "FOUND", status: "open", paymentStatus: "unpaid" }, "UNRESOLVED"],
+      ["unavailable", { kind: "TEMPORARY_FAILURE" }, "UNRESOLVED"],
+    ] as const)(
+      "TC-REL-PAY-016-001 (c) B17 (2): the expire fails with an error that is not a Stripe error and the last lookup finds the Session %s: %s is decided by the last lookup, one lookup after the expire, the expire is not repeated",
+      async (_name, last, expected) => {
+        const expire = vi.fn(() => Promise.reject(new Error("synthetic non-stripe failure")));
+        sdkOverride.current = () => ({ checkout: { sessions: { expire } } });
+        const answers = [
+          { kind: "FOUND", id: SESSION_ID, status: "open", paymentStatus: "unpaid", url: null },
+          { id: SESSION_ID, ...last },
+        ];
+        const checkout = vi.fn(async () => answers.shift() as never);
+        const h = createClosureHarness();
+        const closer = createStripeCheckoutCloser(
+          SECRET,
+          { checkout } as unknown as PaymentLookup,
+          h.rig.logger,
+          h.double.asFetch(),
+          { now: () => Date.now() },
+        );
+        const result = await drive(vi, closer.closeUnpaidCheckout(closeRequest()));
+        expect(result).toEqual({ kind: expected });
+        expect(checkout).toHaveBeenCalledTimes(2);
+        expect(expire).toHaveBeenCalledTimes(1);
+        expect(h.double.calls).toEqual([]);
       },
     );
   });
@@ -599,6 +702,14 @@ const post =
   (fault: ClosureFault) =>
   (h: ClosureHarness): void =>
     h.double.queue("POST", fault);
+/** The clock of the invocation passes the deadline as soon as the expire was answered (the answer is processed late). */
+const lateClock = (h: ClosureHarness): (() => number) => {
+  let answered = false;
+  h.double.afterCall((info) => {
+    if (info.expire) answered = true;
+  });
+  return clockJumpingWhen(() => answered, 10_000);
+};
 const ROWS: readonly Row[] = [
   {
     row: "B1",
@@ -685,9 +796,64 @@ const ROWS: readonly Row[] = [
     expected: unknown("STRIPE_IDEMPOTENCY_IN_USE"),
   },
   {
-    row: "B6",
-    name: "409 of another Stripe error",
+    row: "B6a",
+    name: "409 idempotency_error of another code than idempotency_key_in_use (the user's decision F-2: the mismatch code, as the creation path)",
+    arrange: post(stripeError(409, "idempotency_error", "synthetic_other_code")),
+    expected: permanent("STRIPE_IDEMPOTENCY_MISMATCH"),
+  },
+  {
+    row: "B6a",
+    name: "409 idempotency_error without a code",
+    arrange: post(stripeError(409, "idempotency_error")),
+    expected: permanent("STRIPE_IDEMPOTENCY_MISMATCH"),
+  },
+  {
+    row: "B6b",
+    name: "409 of another Stripe error (not an idempotency_error)",
     arrange: post(stripeError(409, "invalid_request_error")),
+    expected: permanent("STRIPE_REQUEST_REJECTED"),
+  },
+  {
+    row: "B6b",
+    name: "409 of a Stripe error without a type",
+    arrange: post(stripeError(409)),
+    expected: permanent("STRIPE_REQUEST_REJECTED"),
+  },
+  // A 4xx other than 400 and 409 is decided by its status even when its body is an idempotency_error (the status decides first).
+  {
+    row: "B11",
+    name: "404 whose body is an idempotency_error (the status decides)",
+    arrange: post(stripeError(404, "idempotency_error", "synthetic_other_code")),
+    expected: permanent("STRIPE_REQUEST_REJECTED"),
+  },
+  {
+    row: "B11",
+    name: "422 whose body is an idempotency_error (the status decides)",
+    arrange: post(stripeError(422, "idempotency_error", "synthetic_other_code")),
+    expected: permanent("STRIPE_REQUEST_REJECTED"),
+  },
+  {
+    row: "B8",
+    name: "403 whose body is an idempotency_error (the status decides)",
+    arrange: post(stripeError(403, "idempotency_error", "synthetic_other_code")),
+    expected: permanent("STRIPE_AUTHENTICATION_FAILED"),
+  },
+  {
+    row: "B10",
+    name: "408 whose body is an idempotency_error (the status decides)",
+    arrange: post(stripeError(408, "idempotency_error", "synthetic_other_code")),
+    expected: permanent("STRIPE_REQUEST_TIMEOUT"),
+  },
+  {
+    row: "B7",
+    name: "429 whose body is an idempotency_error (the status decides)",
+    arrange: post(stripeError(429, "idempotency_error", "synthetic_other_code")),
+    expected: temporary("STRIPE_RATE_LIMITED"),
+  },
+  {
+    row: "B11",
+    name: "400 idempotency_error idempotency_key_in_use (in progress is a 409 only; a 400 is a rejection)",
+    arrange: post(stripeError(400, "idempotency_error", "idempotency_key_in_use")),
     expected: permanent("STRIPE_REQUEST_REJECTED"),
   },
   {
@@ -761,6 +927,29 @@ const ROWS: readonly Row[] = [
     name: "a 2xx that arrives after the deadline",
     arrange: post({ kind: "latency", ms: 10_001 }),
     expected: unknown("STRIPE_TIMEOUT", { timeout: true }),
+  },
+  // B2-late (F-4): an answer of a wrong shape that is processed at or after the deadline by the invocation's clock (the 10 second
+  // timer did not abort the call): the shape decides (STRIPE_INVALID_RESPONSE, UNKNOWN_RESULT) and the deadline is still recorded.
+  {
+    row: "B2-late",
+    name: "a 2xx of another Session id that is processed after the deadline",
+    arrange: post(mutate({ id: "cs_test_other00000000000001" })),
+    expected: unknown("STRIPE_INVALID_RESPONSE", { timeout: true }),
+    clock: lateClock,
+  },
+  {
+    row: "B2-late",
+    name: "a 200 with a JSON scalar that is processed after the deadline",
+    arrange: post({ kind: "json_scalar" }),
+    expected: unknown("STRIPE_INVALID_RESPONSE", { timeout: true }),
+    clock: lateClock,
+  },
+  {
+    row: "B12",
+    name: "a 2xx of a valid shape that is processed after the deadline (a late success is a timeout, not a success)",
+    arrange: () => {},
+    expected: unknown("STRIPE_TIMEOUT", { timeout: true }),
+    clock: lateClock,
   },
   {
     row: "B13",
@@ -958,6 +1147,85 @@ describe("TC-OBS-PAY-010-201 every Provider call of the closure is one payment.c
         expect(line, `${row.name}: ${secret}`).not.toContain(secret);
     }
   });
+
+  // B17 (2) (F-1): an exception that is neither a Stripe error nor the deadline reaches invokeStripeWrite before any answer (the SDK is
+  // replaced in these cases only, see `sdkOverride`; the lookups are stubs because the replaced client would also be theirs). The
+  // record is the one of an unexpected internal exception: failure_class null, ERROR, FAILED, UNEXPECTED_INTERNAL_ERROR, no timeout
+  // event; and the last lookup is still made once (the same as every other expire that did not confirm the closure).
+  const SDK_FAILURES: [string, () => (...args: unknown[]) => unknown][] = [
+    [
+      "the expire of the SDK rejects with an Error that is not a Stripe error",
+      () => () => ({
+        checkout: {
+          sessions: { expire: () => Promise.reject(new Error("synthetic non-stripe failure")) },
+        },
+      }),
+    ],
+    [
+      "building the SDK client throws",
+      () => () => {
+        throw new Error("synthetic non-stripe failure");
+      },
+    ],
+  ];
+  it.each(SDK_FAILURES)(
+    "TC-OBS-PAY-010-201 (g) B17 (2): %s: one provider_call with failure_class null, ERROR, FAILED, UNEXPECTED_INTERNAL_ERROR, no timeout event, one last lookup",
+    async (_name, install) => {
+      sdkOverride.current = install();
+      const h = createClosureHarness();
+      const lookup = {
+        checkout: vi
+          .fn()
+          .mockResolvedValueOnce({
+            kind: "FOUND",
+            id: SESSION_ID,
+            status: "open",
+            paymentStatus: "unpaid",
+            url: null,
+          })
+          .mockResolvedValueOnce({ kind: "TEMPORARY_FAILURE" }),
+      };
+      const closer = createStripeCheckoutCloser(
+        SECRET,
+        lookup as unknown as PaymentLookup,
+        h.rig.logger,
+        h.double.asFetch(),
+        { now: () => Date.now() },
+      );
+      const result = await withLogCorrelation(
+        () => CORRELATION,
+        () => drive(vi, closer.closeUnpaidCheckout(closeRequest())),
+      );
+      expect(result).toEqual({ kind: "UNRESOLVED" });
+      expect(lookup.checkout).toHaveBeenCalledTimes(2);
+      expect(h.double.calls).toEqual([]);
+      const calls = h.rig.of(CALL);
+      expect(calls).toHaveLength(1);
+      expect(calls[0]).toMatchObject({
+        event_name: CALL,
+        provider: "STRIPE",
+        is_retry: false,
+        target_type: "CHECKOUT_ATTEMPT",
+        target_ref: ATTEMPT_REF,
+        ...CORRELATION,
+        failure_class: null,
+        level: "ERROR",
+        result: "FAILED",
+        error_code: "UNEXPECTED_INTERNAL_ERROR",
+      });
+      expect(h.rig.of(TIMEOUT)).toEqual([]);
+      expect(h.rig.of(FAIL_CLOSED_EVENT)).toEqual([]);
+      expect(h.rig.violations).toEqual([]);
+      for (const line of h.rig.lines)
+        for (const forbidden of [
+          SECRET,
+          EXPIRE_KEY_PREFIX,
+          SESSION_ID,
+          "synthetic non-stripe failure",
+        ])
+          expect(line, forbidden).not.toContain(forbidden);
+    },
+  );
 
   it("TC-OBS-PAY-010-201 (g) a logger that refuses or throws changes no answer: the same results for every row", async () => {
     for (const row of ROWS) {

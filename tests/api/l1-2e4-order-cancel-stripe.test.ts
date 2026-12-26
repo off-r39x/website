@@ -197,12 +197,14 @@ describe("TC-API-003-211 API-ORD-002 with the Stripe closure: 409 for a payment,
   });
 
   it("TC-API-003-211 (f) the key of the expire is the same for a first request, a replay of its Transport key and a request with another Transport key", async () => {
-    // The first three expires fail (500, the Session stays open); the fourth succeeds.
+    // Three requests only: a fourth request on the same Order would reach the stage 3 resource rate limit of the owner's
+    // cancellation (429, SPEC-110 section 30 Rate limit), which is the specified behaviour and not what this case is about.
+    // The first two expires fail (500, the Session stays open); the third succeeds.
     const { r, double } = rigWith((d) =>
       d.queue(
         "POST",
         { kind: "stripe_error", status: 500, type: "api_error", message: "Synthetic" },
-        3,
+        2,
       ),
     );
     expect((await r.cancel(ORDER_REF)).status).toBe(424);
@@ -210,13 +212,13 @@ describe("TC-API-003-211 API-ORD-002 with the Stripe closure: 409 for a payment,
     r.store.respond("readRecord", { status: "replay" });
     r.store.respond("record", { status: "replay", result: null });
     expect((await r.cancel(ORDER_REF, { "Idempotency-Key": KEY })).status).toBe(424);
+    // Another Transport key: a new record, and the closure starts again with the same Attempt (this expire succeeds).
     r.store.respond("readRecord", { status: "none" });
     r.store.respond("record", { status: "recorded" });
-    expect((await r.cancel(ORDER_REF, { "Idempotency-Key": OTHER_KEY })).status).toBe(424);
     expect((await r.cancel(ORDER_REF, { "Idempotency-Key": OTHER_KEY })).status).toBe(200);
     const keys = double.expires.map((call) => call.idempotencyKey);
-    expect(keys).toHaveLength(4);
-    expect(keys).toEqual(Array(4).fill(expireKeyOf(ATTEMPT_REF)));
+    expect(keys).toHaveLength(3);
+    expect(keys).toEqual(Array(3).fill(expireKeyOf(ATTEMPT_REF)));
   });
 
   it("TC-API-003-211 (g) every Provider call of the request is one payment.checkout.provider_call with the request's request_id and API-ORD-002, written before http.request.completed; the expire's record names the Attempt, not the Session", async () => {

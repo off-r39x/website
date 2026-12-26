@@ -174,6 +174,15 @@ export function scriptedClock(values: readonly number[]): () => number {
     return value;
   };
 }
+/**
+ * A clock that reads Date.now() until `armed()` is true and answers `jumpTo` on every read after that. It models a response that
+ * was received in time to be read but whose processing ends at or after the invocation's deadline (the event loop was late), so the
+ * adapter sees a late answer without the 10 second timer having aborted the call (PR-L1-2e-4 B2-late). The count of reads of the
+ * clock does not matter: the jump is tied to an event of the Provider double, not to a read count.
+ */
+export function clockJumpingWhen(armed: () => boolean, jumpTo: number): () => number {
+  return () => (armed() ? jumpTo : Date.now());
+}
 /** A clock that reads Date.now() until `armed()` is true and throws on every read after that. */
 export function clockThrowingWhen(armed: () => boolean): () => number {
   return () => {
