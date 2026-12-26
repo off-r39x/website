@@ -11,7 +11,8 @@
 // WITHOUT a lock (only when the body has a currency), the conditional UPDATE of the changed columns, the Audit Event, the record's
 // result. A refusal rolls back to the SAVEPOINT (the transaction commits empty: no record, no Audit Event, API-IDM-004); the denial
 // Audit Event is written by `recordDenial` in its own short transaction afterwards (SPEC-160 section 36.3). A 23514 after the
-// re-evaluation is a defect of the judgement: it is thrown (500), never turned into a 422 (SPEC-110 section 50). The body is never
+// re-evaluation is a defect of the judgement: it is thrown (500, rolled back), never turned into a 422 (SPEC-110 section 50); this repository writes no log of its own for it
+// (the generic `transaction()` log carries the sqlstate; naming the constraint there is a follow-up). The body is never
 // spread into the statement: the columns come from the table of FIELDS below.
 
 import { performance } from "node:perf_hooks";

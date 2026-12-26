@@ -3514,9 +3514,11 @@
         "apps/api/src/api/services/purchase-start.ts",
         "apps/api/src/api/routes/self-orders.ts",
         "packages/db/src/transactions/order-release.ts",
-        "packages/db/src/transactions/checkout-attempt.ts"
+        "packages/db/src/transactions/checkout-attempt.ts",
+        "packages/db/src/transactions/entry-offerings-admin.ts"
       ],
       "test_case_ids": [
+        "TC-API-ADM-ENT-SALES-003-012",
         "TC-API-004-001",
         "TC-API-004-206",
         "TC-DB-FOUNDATION-005",
@@ -8830,9 +8832,16 @@
       "rule_id": "SEC-API-013",
       "code_paths": [
         "packages/api-contract/src/schemas/orders.ts",
-        "apps/api/src/api/services/purchase-start.ts"
+        "apps/api/src/api/services/purchase-start.ts",
+        "packages/db/src/transactions/entry-offerings-admin.ts",
+        "apps/api/src/api/routes/admin-sales.ts"
       ],
-      "test_case_ids": ["TC-API-004-208", "TC-API-004-301", "TC-API-004-308"],
+      "test_case_ids": [
+        "TC-API-004-208",
+        "TC-API-004-301",
+        "TC-API-004-308",
+        "TC-API-ADM-ENT-SALES-003-016"
+      ],
       "notes": "implementation mapping only: PR-L1-2d purchase start (API-PUR-ENTRY-001), synthetic evidence only: Checkout is verified with a port double (real Stripe is L1-3c); real PG17 TC-API-004-206/207 run in CI; G8 and Provider Contract Smoke are not executed"
     },
     {

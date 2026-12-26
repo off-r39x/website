@@ -24,9 +24,9 @@ const purchaseLimitSchema = z.number().int().min(1).max(INT4_MAX);
 /** An instant of a request: §10 isoUtc, years 0001..9999 (PostgreSQL has no year 0 in this notation). */
 const requestInstantSchema = isoUtcTimestampSchema.refine((value) => !value.startsWith("0000-"));
 
-// SPEC-030 BR-SAL-010 (trim, then well-formed, no Cc, 1..200 code points). The rule is @off-r39x/domain `normalizeSaleName`; this
-// package does not depend on the domain package (the contract package carries no server-side package), so the same four checks
-// are written here and tests/unit/l2-6-entry-offering-body.test.ts (TC-BR-SAL-010-101) holds the two together.
+// SPEC-030 BR-SAL-010 (trim, then well-formed, no Cc, 1..200 code points). The rule is @off-r39x/domain `normalizeSaleName`; by
+// convention this package does not import the domain package, so the same checks are copied here. That this copy agrees with
+// `normalizeSaleName` is confirmed by a unit test (added by the tester), not by the code itself.
 const LONE_SURROGATE = /\p{Cs}/u;
 const CONTROL = /\p{Cc}/u;
 const isSaleName = (value: string): boolean => {
