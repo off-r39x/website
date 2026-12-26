@@ -196,6 +196,26 @@ describe("TC-API-ADM-ENT-SALES-003-002 the type and range of each field (SPEC-11
     }
   });
 
+  it("TC-API-ADM-ENT-SALES-003-002 the year of every instant is 0001 to 9999 (UCR-110-028): year 0000 is refused, and 0001-01-01 and the end of 9999 are accepted, for the sales, the check-in and the expected_updated_at fields", () => {
+    for (const field of [
+      "sales_starts_at",
+      "sales_ends_at",
+      "checkin_opens_at",
+      "checkin_closes_at",
+      "expected_updated_at",
+    ]) {
+      const extra = field === "expected_updated_at" ? { name: "合成" } : {};
+      for (const value of [
+        "0000-12-10T00:00:00.000Z",
+        "0000-01-01T00:00:00.000Z",
+        "0000-12-31T23:59:59.999Z",
+      ])
+        expect(ok({ ...extra, [field]: value }), `${field} ${value}`).toBe(false);
+      for (const value of ["0001-01-01T00:00:00.000Z", "9999-12-31T23:59:59.999Z"])
+        expect(ok({ ...extra, [field]: value }), `${field} ${value}`).toBe(true);
+    }
+  });
+
   it("TC-API-ADM-ENT-SALES-003-002 null is refused for name, unit_amount, currency, sales_*, sale_control_state, sales_capacity, purchase_limit and expected_updated_at, and accepted for description, checkin_opens_at and checkin_closes_at (null clears the value)", () => {
     for (const field of [
       "name",
