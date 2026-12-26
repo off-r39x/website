@@ -3199,10 +3199,11 @@
       "code_paths": [
         "packages/db/migrations/0003_public_content_sales.sql",
         "packages/db/src/schema/public-content.ts",
-        "packages/db/src/transactions/public-content.ts"
+        "packages/db/src/transactions/public-content.ts",
+        "packages/db/src/transactions/admin-sponsor-logos.ts"
       ],
-      "test_case_ids": ["TC-DB-SAL-002-001", "TC-API-006-101", "TC-API-006-102"],
-      "notes": "implementation mapping only: sponsor_logos display name, image URL and link URL length CHECKs and the published_at requirement; URL shape validation belongs to the API; PR-L2-3: the PUBLISHED condition of the Sponsor Logo read (API-PUB-012)"
+      "test_case_ids": ["TC-DB-SAL-002-001", "TC-API-006-101", "TC-API-006-102", "TC-API-006-501"],
+      "notes": "implementation mapping only: sponsor_logos display name, image URL and link URL length CHECKs and the published_at requirement; URL shape validation belongs to the API; PR-L2-3: the PUBLISHED condition of the Sponsor Logo read (API-PUB-012); PR-L2-5d-1 API-ADM-CNT-017 / 018 Sponsor Logo admin reads (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): the admin reads show a row as stored, including one the public read refuses"
     },
     {
       "rule_id": "DB-FK-002",
@@ -7422,7 +7423,8 @@
         "apps/api/src/bootstrap/index.ts",
         "apps/api/src/api/routes/self-orders.ts",
         "apps/api/src/api/routes/admin-roles.ts",
-        "apps/api/src/api/role-assignment-instant.ts"
+        "apps/api/src/api/role-assignment-instant.ts",
+        "packages/db/src/transactions/admin-sponsor-logos.ts"
       ],
       "test_case_ids": [
         "TC-INF-SEC-007-001",
@@ -7435,9 +7437,10 @@
         "TC-API-QRY-005-002",
         "TC-API-003-207",
         "TC-API-QRY-005-003",
-        "TC-API-ADM-ROL-001-002"
+        "TC-API-ADM-ROL-001-002",
+        "TC-API-006-501"
       ],
-      "notes": "Cursor signed with LIST_CURSOR_HMAC_KEY and carrying its version (codec from S0-3b); the public_ref is a SPEC-110 section 9 canonical UUID on encode and decode (UCR-110-014); PR-L1-2e-1b API-ORD-001 owner Order list (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): the cursor is bound to the Operation and the Profile, and carries the key version; PR-L2-4a API-ADM-ROL-001 Role Assignment list (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): the list fails closed without the cursor key before the Principal store"
+      "notes": "Cursor signed with LIST_CURSOR_HMAC_KEY and carrying its version (codec from S0-3b); the public_ref is a SPEC-110 section 9 canonical UUID on encode and decode (UCR-110-014); PR-L1-2e-1b API-ORD-001 owner Order list (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): the cursor is bound to the Operation and the Profile, and carries the key version; PR-L2-4a API-ADM-ROL-001 Role Assignment list (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): the list fails closed without the cursor key before the Principal store; PR-L2-5d-1 API-ADM-CNT-017 / 018 Sponsor Logo admin reads (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): keyset after (sort_order, public_ref) over limit + 1 rows"
     },
     {
       "rule_id": "SEC-KEY-006",
@@ -10355,15 +10358,21 @@
     },
     {
       "rule_id": "API-ADM-READ-001",
-      "code_paths": ["packages/api-contract/src/schemas/role-assignment.ts"],
-      "test_case_ids": ["TC-API-ADM-READ-001-001"],
-      "notes": "PR-L2-4a API-ADM-ROL-001 Role Assignment list (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): the Administrator list query is strict"
+      "code_paths": [
+        "packages/api-contract/src/schemas/role-assignment.ts",
+        "packages/api-contract/src/schemas/sponsor-logo.ts"
+      ],
+      "test_case_ids": ["TC-API-ADM-READ-001-001", "TC-API-006-201"],
+      "notes": "PR-L2-4a API-ADM-ROL-001 Role Assignment list (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): the Administrator list query is strict; PR-L2-5d-1 API-ADM-CNT-017 / 018 Sponsor Logo admin reads (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): the list query is strict"
     },
     {
       "rule_id": "API-ADM-READ-003",
-      "code_paths": ["packages/api-contract/src/schemas/role-assignment.ts"],
-      "test_case_ids": ["TC-API-ADM-READ-001-001"],
-      "notes": "PR-L2-4a API-ADM-ROL-001 Role Assignment list (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): API-ADM-ROL-001 uses roleAssignmentListQuery of SPEC-110 section 48.3.7"
+      "code_paths": [
+        "packages/api-contract/src/schemas/role-assignment.ts",
+        "packages/api-contract/src/schemas/sponsor-logo.ts"
+      ],
+      "test_case_ids": ["TC-API-ADM-READ-001-001", "TC-API-006-201"],
+      "notes": "PR-L2-4a API-ADM-ROL-001 Role Assignment list (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): API-ADM-ROL-001 uses roleAssignmentListQuery of SPEC-110 section 48.3.7; PR-L2-5d-1 API-ADM-CNT-017 / 018 Sponsor Logo admin reads (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): API-ADM-CNT-017 uses sponsorLogoListQuery of SPEC-110 section 48.3.13"
     },
     {
       "rule_id": "AR-ROLE-006",
@@ -10655,6 +10664,32 @@
       "code_paths": ["apps/api/src/api/middleware/public-content-guard.ts"],
       "test_case_ids": ["TC-SEC-AZ-009-001"],
       "notes": "PR #186 review: the target reference of the Capability denial Audit is validated and lower-cased as a publicRefInput (synthetic evidence; G8 not executed)"
+    },
+    {
+      "rule_id": "API-ADM-CNT-017",
+      "code_paths": [
+        "packages/api-contract/src/admin-sponsor-logos-rpc.ts",
+        "packages/api-contract/src/schemas/sponsor-logo.ts",
+        "packages/db/src/transactions/admin-sponsor-logos.ts"
+      ],
+      "test_case_ids": ["TC-API-006-201", "TC-API-006-206", "TC-API-006-002", "TC-API-006-501"],
+      "notes": "PR-L2-5d-1 API-ADM-CNT-017 / 018 Sponsor Logo admin reads (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): GET /api/v1/admin/sponsor-logos; every Publication State, sort_order ASC then public_ref ASC, keyset after (sort_order, public_ref); the route, service and guard are added after PR-L2-5-0"
+    },
+    {
+      "rule_id": "API-ADM-CNT-018",
+      "code_paths": [
+        "packages/api-contract/src/admin-sponsor-logos-rpc.ts",
+        "packages/api-contract/src/schemas/sponsor-logo.ts",
+        "packages/db/src/transactions/admin-sponsor-logos.ts"
+      ],
+      "test_case_ids": ["TC-API-006-206", "TC-API-006-002", "TC-API-006-501"],
+      "notes": "PR-L2-5d-1 API-ADM-CNT-017 / 018 Sponsor Logo admin reads (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): GET /api/v1/admin/sponsor-logos/{logo_ref}; one nine-key detail by Public Reference, URLs shown as stored"
+    },
+    {
+      "rule_id": "API-ADM-READ-002",
+      "code_paths": ["packages/db/src/transactions/admin-sponsor-logos.ts"],
+      "test_case_ids": ["TC-API-006-501"],
+      "notes": "PR-L2-5d-1 API-ADM-CNT-017 / 018 Sponsor Logo admin reads (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): DRAFT and ARCHIVED rows are returned by the admin reads only"
     }
   ]
 }
