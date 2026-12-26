@@ -149,6 +149,109 @@ function defineCases(testCaseId: string, method: Method): void {
     CASE_TIMEOUT_MS,
   );
 
+  // Regression controls of the plan's D-9 table: a body that is cut or stalled keeps its own result and record (the fix reads the
+  // body first and must not change how a failure of the body is classified).
+  it(
+    `${testCaseId} a body cut after its first chunk (ECONNRESET) is TEMPORARY_FAILURE STRIPE_CONNECTION_ERROR with one transport call, no timeout event, no unhandled rejection`,
+    async () => {
+      const rejections: unknown[] = [];
+      const onRejection = (reason: unknown) => rejections.push(reason);
+      process.on("unhandledRejection", onRejection);
+      try {
+        const rig = createStripeLogRig();
+        let pulls = 0;
+        const transport = vi.fn(async () => {
+          const body = new ReadableStream<Uint8Array>({
+            pull(controller) {
+              pulls += 1;
+              if (pulls === 1) {
+                controller.enqueue(new TextEncoder().encode('{"id":'));
+                return;
+              }
+              controller.error(Object.assign(new Error("synthetic reset"), { code: "ECONNRESET" }));
+            },
+          });
+          return new Response(body, {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          });
+        });
+        const lookup = createStripeLookup(SYNTHETIC_API_KEY, rig.logger, transport as typeof fetch);
+        expect(await lookup[method](ID[method])).toEqual({ kind: "TEMPORARY_FAILURE" });
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        expect(transport).toHaveBeenCalledTimes(1);
+        expect(rejections).toEqual([]);
+        const calls = rig.of(EVENT[method]);
+        expect(calls).toHaveLength(1);
+        expect(calls[0]).toMatchObject({
+          level: "WARN",
+          result: "FAILED",
+          failure_class: "TEMPORARY_FAILURE",
+          error_code: "STRIPE_CONNECTION_ERROR",
+        });
+        expect(rig.of(TIMEOUT_EVENT)).toEqual([]);
+        expect(rig.of(FAIL_CLOSED_EVENT)).toEqual([]);
+        expect(rig.violations).toEqual([]);
+        for (const line of rig.lines) expect(line).not.toContain(SYNTHETIC_API_KEY);
+      } finally {
+        process.off("unhandledRejection", onRejection);
+      }
+    },
+    CASE_TIMEOUT_MS,
+  );
+
+  it(
+    `${testCaseId} a body that never ends is TEMPORARY_FAILURE STRIPE_TIMEOUT at the 10 second deadline with exactly one reliability.timeout.occurred`,
+    async () => {
+      const rejections: unknown[] = [];
+      const onRejection = (reason: unknown) => rejections.push(reason);
+      process.on("unhandledRejection", onRejection);
+      vi.useFakeTimers();
+      try {
+        const rig = createStripeLogRig();
+        const transport = vi.fn(async (_input: unknown, init?: RequestInit) => {
+          const signal = init?.signal;
+          const body = new ReadableStream<Uint8Array>({
+            start(controller) {
+              const fail = () =>
+                controller.error(
+                  Object.assign(new Error("synthetic abort"), { name: "AbortError" }),
+                );
+              if (signal?.aborted) fail();
+              else signal?.addEventListener("abort", fail, { once: true });
+            },
+          });
+          return new Response(body, {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          });
+        });
+        const lookup = createStripeLookup(SYNTHETIC_API_KEY, rig.logger, transport as typeof fetch);
+        const pending = lookup[method](ID[method]);
+        await vi.advanceTimersByTimeAsync(10_001);
+        expect(await pending).toEqual({ kind: "TEMPORARY_FAILURE" });
+        vi.useRealTimers();
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        expect(rejections).toEqual([]);
+        const calls = rig.of(EVENT[method]);
+        expect(calls).toHaveLength(1);
+        expect(calls[0]).toMatchObject({
+          level: "WARN",
+          result: "FAILED",
+          failure_class: "TEMPORARY_FAILURE",
+          error_code: "STRIPE_TIMEOUT",
+        });
+        expect(rig.of(TIMEOUT_EVENT)).toHaveLength(1);
+        expect(rig.of(FAIL_CLOSED_EVENT)).toEqual([]);
+        expect(rig.violations).toEqual([]);
+        for (const line of rig.lines) expect(line).not.toContain(SYNTHETIC_API_KEY);
+      } finally {
+        process.off("unhandledRejection", onRejection);
+      }
+    },
+    CASE_TIMEOUT_MS,
+  );
+
   // The same lookup for everything that is not a scalar keeps its result and its record (a control for the fix).
   it(`${testCaseId} a body that is a valid object is FOUND with one SUCCESS record, as before`, async () => {
     const run = await lookupOnce(method, () =>
