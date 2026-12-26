@@ -1,7 +1,18 @@
 export { createAdminRolesRpc } from "./admin-roles-rpc.ts";
+export { createAdminSalesRpc } from "./admin-sales-rpc.ts";
 export { createPublicReadRpc } from "./public-rpc.ts";
 export { type AppType, createPublicRpc } from "./rpc.ts";
 export { successSchema } from "./schemas/common.ts";
+export {
+  type EntryOfferingDetail,
+  type EntryOfferingList,
+  type EntryOfferingListItem,
+  type EntryOfferingUpdateRequest,
+  entryOfferingListQuerySchema,
+  entryOfferingListResponseSchema,
+  entryOfferingRefParamSchema,
+  entryOfferingUpdateRequestSchema,
+} from "./schemas/entry-offering-admin.ts";
 export {
   type ErrorCode,
   type ErrorDetails,

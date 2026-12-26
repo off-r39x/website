@@ -241,7 +241,11 @@ describe("TC-DEV-API-002-001 public surface of @off-r39x/api-contract", () => {
   // summary schema stays internal (the builder validates the response with it). AppType carries POST /api/v1/admin/role-assignments and
   // POST /api/v1/admin/role-assignments/:role_assignment_ref/deactivate (the expectTypeOf lines below). These expectations changed by
   // the specification (SPEC-110 §48), not by the implementation.
-  it("exports exactly the fifty-two runtime values", async () => {
+  // PR-L2-6: API-ADM-ENT-SALES-001 / 002 / 003 add createAdminSalesRpc, entryOfferingListQuerySchema, entryOfferingListResponseSchema,
+  // entryOfferingRefParamSchema and entryOfferingUpdateRequestSchema (plan C4; fifty-seven). The item and the detail schemas stay internal
+  // (the builder validates the responses with them). AppType carries GET /api/v1/admin/entry-offerings, GET and PATCH
+  // /api/v1/admin/entry-offerings/:offering_ref (the expectTypeOf lines below).
+  it("exports exactly the fifty-seven runtime values", async () => {
     const surface = await import("@off-r39x/api-contract");
     expect(Object.keys(surface).sort()).toEqual([
       "announcementRefParamSchema",
@@ -250,6 +254,7 @@ describe("TC-DEV-API-002-001 public surface of @off-r39x/api-contract", () => {
       "checkoutRequestSchema",
       "checkoutResponseSchema",
       "createAdminRolesRpc",
+      "createAdminSalesRpc",
       "createPublicReadRpc",
       "createPublicRpc",
       "createSelfCartPurchaseRpc",
@@ -260,6 +265,10 @@ describe("TC-DEV-API-002-001 public surface of @off-r39x/api-contract", () => {
       "createSelfPurchaseStartRpc",
       "currentProfileSchema",
       "emptyPublicQuerySchema",
+      "entryOfferingListQuerySchema",
+      "entryOfferingListResponseSchema",
+      "entryOfferingRefParamSchema",
+      "entryOfferingUpdateRequestSchema",
       "entryPurchaseRequestSchema",
       "entryPurchaseResponseSchema",
       "errorRetryable",
@@ -387,6 +396,10 @@ describe("TC-DEV-API-002-001 public surface of @off-r39x/api-contract", () => {
     expectTypeOf(
       client.api.v1.admin["role-assignments"][":role_assignment_ref"].deactivate.$post,
     ).toBeFunction();
+    // PR-L2-6: API-ADM-ENT-SALES-001, 002 and 003 are part of AppType.
+    expectTypeOf(client.api.v1.admin["entry-offerings"].$get).toBeFunction();
+    expectTypeOf(client.api.v1.admin["entry-offerings"][":offering_ref"].$get).toBeFunction();
+    expectTypeOf(client.api.v1.admin["entry-offerings"][":offering_ref"].$patch).toBeFunction();
     expectTypeOf(client.api.v1.self.profile.provision.$post).toBeFunction();
     // PR-L1-2b: API-PUR-ELG-001 is part of AppType.
     expectTypeOf(client.api.v1.self.purchases.eligibility.$post).toBeFunction();

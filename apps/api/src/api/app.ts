@@ -31,6 +31,7 @@ import type {
   CartPurchaseStore,
   CheckoutContinuation,
   CurrentProfileStore,
+  EntryOfferingAdminStore,
   EntryPurchaseStore,
   OrderCancellationStore,
   OwnerOrderReadStore,
@@ -74,6 +75,8 @@ export interface AppDependencies {
   ownerOrders?: OwnerOrderReadStore;
   /** API-ADM-ROL-001 / 002 / 003. Absent => the routes fail closed (503). */
   roleAssignments?: RoleAssignmentStore;
+  /** API-ADM-ENT-SALES-001 / 002 / 003. Absent => the routes fail closed (503). */
+  entryOfferingsAdmin?: EntryOfferingAdminStore;
   /**
    * SEC-PAY-017 / INF-PRV-004 (SPEC-180 §30.1): the parsed `STRIPE_RECEIPT_ALLOWED_HOSTS`. Absent => the empty set, so
    * API-ORD-003 shows no Receipt (plan C-1a-R, R-5).
