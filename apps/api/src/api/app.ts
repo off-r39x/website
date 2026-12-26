@@ -38,6 +38,7 @@ import type {
   PublicContentStore,
   PurchaseEligibilityStore,
   RoleAssignmentStore,
+  SponsorLogoAdminStore,
 } from "./services/index.ts";
 
 export { type ApiEnvironment, ApiFailure } from "./failure.ts";
@@ -77,6 +78,8 @@ export interface AppDependencies {
   roleAssignments?: RoleAssignmentStore;
   /** SPEC-160 §36.3: the Audit of a Capability denial of `API-ADM-CNT-*`. Absent => those routes fail closed (503). */
   capabilityDenials?: CapabilityDenialStore;
+  /** API-ADM-CNT-017 / 018. Absent => the routes fail closed (503). */
+  sponsorLogos?: SponsorLogoAdminStore;
   /**
    * SPEC-160 §36.3 / §42 (`r39x_audit_write_failures_total`): counts a denial Audit that could not be written. Absent => not
    * counted.

@@ -10670,19 +10670,44 @@
       "code_paths": [
         "packages/api-contract/src/admin-sponsor-logos-rpc.ts",
         "packages/api-contract/src/schemas/sponsor-logo.ts",
-        "packages/db/src/transactions/admin-sponsor-logos.ts"
+        "packages/db/src/transactions/admin-sponsor-logos.ts",
+        "apps/api/src/api/routes/admin-sponsor-logos.ts",
+        "apps/api/src/api/routes/admin-content.ts",
+        "apps/api/src/api/services/sponsor-logo-admin.ts",
+        "apps/api/src/api/routes.ts"
       ],
-      "test_case_ids": ["TC-API-006-201", "TC-API-006-206", "TC-API-006-002", "TC-API-006-501"],
-      "notes": "PR-L2-5d-1 API-ADM-CNT-017 / 018 Sponsor Logo admin reads (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): GET /api/v1/admin/sponsor-logos; every Publication State, sort_order ASC then public_ref ASC, keyset after (sort_order, public_ref); the route, service and guard are added after PR-L2-5-0"
+      "test_case_ids": [
+        "TC-API-006-201",
+        "TC-API-006-206",
+        "TC-API-006-002",
+        "TC-API-006-302",
+        "TC-API-006-401",
+        "TC-API-006-402",
+        "TC-API-006-501",
+        "TC-API-004-205"
+      ],
+      "notes": "PR-L2-5d-1 API-ADM-CNT-017 / 018 Sponsor Logo admin reads (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): GET /api/v1/admin/sponsor-logos; every Publication State, sort_order ASC then public_ref ASC, keyset after (sort_order, public_ref); the route and service use the shared guard and Capability denial Audit of PR-L2-5-0; no Cache-Control other than no-store; a temporary database failure is 503, two Events are 500"
     },
     {
       "rule_id": "API-ADM-CNT-018",
       "code_paths": [
         "packages/api-contract/src/admin-sponsor-logos-rpc.ts",
         "packages/api-contract/src/schemas/sponsor-logo.ts",
-        "packages/db/src/transactions/admin-sponsor-logos.ts"
+        "packages/db/src/transactions/admin-sponsor-logos.ts",
+        "apps/api/src/api/routes/admin-sponsor-logos.ts",
+        "apps/api/src/api/routes/admin-content.ts",
+        "apps/api/src/api/services/sponsor-logo-admin.ts",
+        "apps/api/src/api/routes.ts"
       ],
-      "test_case_ids": ["TC-API-006-206", "TC-API-006-002", "TC-API-006-501"],
+      "test_case_ids": [
+        "TC-API-006-206",
+        "TC-API-006-002",
+        "TC-API-006-302",
+        "TC-API-006-401",
+        "TC-API-006-402",
+        "TC-API-006-501",
+        "TC-API-004-205"
+      ],
       "notes": "PR-L2-5d-1 API-ADM-CNT-017 / 018 Sponsor Logo admin reads (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): GET /api/v1/admin/sponsor-logos/{logo_ref}; one nine-key detail by Public Reference, URLs shown as stored"
     },
     {
