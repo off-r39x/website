@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-100
 title: Database Design
-version: 2.13.0
+version: 2.14.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -267,6 +267,8 @@ Sales Period、Karaoke usage、occupancy、check-in windowは上流どおり開�
 **DB-TIM-002:** `created_at` のdefaultは `transaction_timestamp()` とし、Client timestampを権威値にしない。
 
 **DB-TIM-003:** mutable rowの `updated_at` はHono repositoryが同一UPDATE文で `transaction_timestamp()` へ更新する。Business logicを隠す汎用updated-at triggerは採用しない。
+
+**DB-TIM-004:** `SPEC-110` が `expected_updated_at`（楽観的な前提条件）を受け取るOperationは、`DB-TIM-003` の同一UPDATE文で、対象の行の `updated_at` を `greatest(transaction_timestamp(), date_trunc('milliseconds', updated_at) + interval '1 millisecond')`（右辺の `updated_at` は更新前の値）へ更新する。これにより、そのOperationが書く値は、millisecondへ切り捨てた表記でも前値より必ず大きくなり、同じtimestampで別の変更を識別不能にしない（`SPEC-110` §47.1）。`expected_updated_at` との照合は、`date_trunc('milliseconds', updated_at)` と要求の値（`SPEC-110` §10 のinstant）が一致するかで行う。列はmicrosecondの精度のまま保存し、millisecondへ丸めて保存しない。行を変えないOperation（値が変わらない更新をUPDATEせずに終える場合など、各Operationの定めによる）は `updated_at` を進めない。同じ行を `expected_updated_at` を受け取らない文（販売のcounterの更新など）が更新する場合は `DB-TIM-003` のままとし、本規則の対象にしない（`UCR-100-007`）。
 
 Trace: `BR-XFN-001〜004`, `KRK-TIM-*`, `KRK-CHK-*`.
 
@@ -2366,6 +2368,7 @@ Karaoke exclusionやactive Hold unique等を、既存違反を無視してapplic
 38. SPEC-110がowner-safe detail、purchase start、status、availability、webhook、QR lookup、atomic check-in、admin search、recovery lookupを推測なしで実装できる。
 39. Transport Idempotency replay記録は `app.idempotency_records` に、`(principal_profile_id, operation_id, key_digest)` のUNIQUEで保存され、raw key・応答body・Checkout URL・個人情報を保存しない。記録のINSERTは業務更新と同じtransactionで、INSERT失敗時は全体をrollbackする。保持期間は24時間で、Business APIは行をDELETEしない。
 40. Profile relation不整合のConsistency Review Caseは `auth_subject` を対象として保存でき、`auth_subject` はreasonと組み合わせたCHECKで守られ、Business DBの外へ出ない。
+41. `expected_updated_at` を受け取るOperationの更新は、`updated_at` をmillisecondへ切り捨てた表記で前値より必ず進め、`expected_updated_at` との照合はmillisecondへ切り捨てた値で行う（`DB-TIM-004`）。
 
 ---
 
@@ -2457,6 +2460,7 @@ Retry count、backoff、reconciliation、Review Case解消Runbookを定義する
 | UCR-100-004 | INCORPORATED | §14.1 `DB-AUTH-003`、§43 `auth_subject` / CHECK / `DB-XFN-004`、§48、§62、§67、SPEC-110 §61 Acceptance 49、SPEC-150 §66 Acceptance 53、SPEC-150 `REL-AUTH-009` / `REL-REC-016〜017`、SPEC-110 `API-AUTH-003` / `API-ADM-REC-007` / §49 |
 | UCR-100-005 | INCORPORATED | §43.1 `app.idempotency_records` の `created_at` / `expires_at`（時刻を決める主体、Clientの範囲、時刻の列の保護を `app_api_runtime` の権限に求めないこと）、SPEC-170 §28.1 `TST-IDM-004` (1)、SPEC-170 §78 |
 | UCR-100-006 | INCORPORATED | §21 `payment_deadline_at`・§30 `hold_expires_at` のgenerated columnの式（`AT TIME ZONE 'UTC'` を挟むIMMUTABLEな式）、§57 |
+| UCR-100-007 | INCORPORATED | §8.4 `DB-TIM-004`（`expected_updated_at` を受け取るOperationの `updated_at` の式と照合の精度）、§67 Acceptance 41、SPEC-110 §10・§61 Acceptance 67 |
 | UCR-030-002 | INCORPORATED | §13.5 `DB-SEED-003` の販売設定の `currency` の検証（入力の販売設定が1種類、作成する販売設定と当該Eventの既存の販売設定が同じ）、`SPEC-030` `BR-SAL-009`、`SPEC-180 §45.3` |
 | UCR-030-003 | INCORPORATED | §40、§47、§48（支払前のOrder終端でGoods Order Itemを `PENDING_PAYMENT -> CANCELED`）。要求と理由は `SPEC-030` §28 |
 | UCR-150-006 | INCORPORATED | §19、§40、§43、§48（解放の前のcounterの確認と、Caseの対象・`details`。列・CHECK・indexは変えない）。要求と理由は `SPEC-150` §67 |
@@ -2506,3 +2510,19 @@ Retry count、backoff、reconciliation、Review Case解消Runbookを定義する
 - 変更しない場合の影響: §21・§30の表をmigrationで作れない。実装は仕様と異なる式を推測で使うか、generated columnをやめて §32・§67 Acceptance 23・24の「DB上で固定」を満たせなくなる。PR #92（PR-L1-1a、migration 0006）は §21に本UCRの式をすでに使っており、本UCRの反映を前提とする。
 - 影響を受ける可能性がある仕様書: SPEC-070（Payment Deadlineを作成の30分後と定めるだけで式を定めないので変更不要）、SPEC-090（Holdの45分を定めるだけで式を定めないので変更不要）、SPEC-110（§28の `hold_expires_at=acquired+45m` generatedは値の記述なので変更不要）、SPEC-170（generated columnの式を定めないので変更不要。Test Case IDとmanifestは実装のWork Planが `SPEC-170` §5 に従って割り当てる）、SPEC-180（`INF-HLT-006` のrequired catalogは実装のmigrationから作る記録であり、本文に式を書かないので変更不要）、SPEC-200（変更不要）。ほかの仕様書に `+ interval '30 minutes'` / `'45 minutes'` をgenerated columnとして書いた箇所はない。
 - 範囲外として残す事項: 実装（`app.payment_bindings` のmigrationとDrizzle schemaはPR #92（PR-L1-1a）、`app.karaoke_holds` はPR-GK-2）とそのTestは、それぞれの実装PRで行う。
+
+### UCR-100-007
+
+- **Status:** `INCORPORATED`。本改訂（SPEC-100 v2.14.0、SPEC-110 v2.30.0）で §8.4 `DB-TIM-004`、§67 Acceptance 41、SPEC-110 §10・§61 Acceptance 67へ反映した（プロジェクト所有者の決定、2026-12-26。PR-L2-5d（Sponsor Logoの管理）の計画で見つかり、Event・FAQ・Announcement・Sponsor Logo・販売設定の管理に共通の1本とすることを選んだ。`SPEC-000` §8）。表の列・型・既定値・CHECK・indexは変えていない。新しいerror code・state・Capability・Operation・trigger・DB関数は追加していない。現在の契約は本文を正とし、以下の要求はその経緯の記録である。
+- 対象: SPEC-100 §8.4（`DB-TIM-003` に続く `DB-TIM-004` を新設）、§67。SPEC-110 §10、§47.1（Sponsor Logoの「`updated_at` は必ず前値より進め」）、§61。
+- 現在の仕様（改訂前）: `DB-TIM-003` は、mutable rowの `updated_at` をHono repositoryが同一UPDATE文で `transaction_timestamp()` へ更新すると定める。一方 SPEC-110 §47.1 は、Sponsor Logoの各変更の `updated_at` を必ず前値より進め、同じtimestampで別の変更を識別不能にしないと定める。`transaction_timestamp()` はtransactionの開始時刻であり、行のlockを待ったtransactionや同じmicrosecondに始まったtransactionでは前値より進むことを保証しない。また、応答の `updated_at` と要求の `expected_updated_at`（`API-ADM-CNT-002`、§47.1、§48.1、§48.2 など）はSPEC-110 §10 のmillisecondの形式であるのに対し、列はmicrosecondの精度であり、両者を比べる精度が定められていなかった。microsecondのまま比べると、Clientが受け取った `updated_at` をそのまま送っても一致しない。
+- 要求する変更（決定）:
+  1. `expected_updated_at` を受け取るOperationが行を更新するときは、同一UPDATE文で `updated_at` を `greatest(transaction_timestamp(), date_trunc('milliseconds', 更新前のupdated_at) + interval '1 millisecond')` とする（`DB-TIM-004`）。
+  2. `expected_updated_at` との照合は、列をmillisecondへ切り捨てた値（`date_trunc('milliseconds', updated_at)`）と要求の値の一致で行う。
+  3. 応答の絶対時刻は、列の値をmillisecondへ切り捨てて表す（SPEC-110 §10。四捨五入しない。node-postgresの `timestamptz` の既定のparserと同じ）。
+  4. 列はmicrosecondのまま保存する。`expected_updated_at` を受け取らない文が同じ行を更新する場合は `DB-TIM-003` のままとする。
+- 理由: 1は、triggerを使わず同一UPDATE文で時刻を決める `DB-TIM-003` の趣旨と、Clientの時刻を権威にしない `DB-TIM-002` の趣旨を保ったまま、§47.1 の「必ず前値より進め」を満たす。millisecondの表記で前値より大きくなるので、Clientが受け取る値でも別の変更を区別できる。2と3は、Clientが受け取った値をそのまま送れば一致し、受け取った後に別の変更があれば一致しないことを保証する。`date_trunc` のmillisecondの切り捨ては、sessionの `TimeZone` に依存しない（offsetは秒の単位であるため）。
+- 検討した別案: (B) 列をmillisecondへ丸めて保存する（INSERT・UPDATEとも `date_trunc('milliseconds', ...)`）。`created_at` の既定値（`DB-TIM-002`）と精度が揃わず、既存の表の既定値を変えることになるので採らなかった。(C) `DB-TIM-003` のまま `transaction_timestamp()` を使い、まれに前値より進まない場合を受け入れる。§47.1 に反するので採らなかった。(D) `expected_updated_at` を受け取らない文（販売のcounterの更新など）にも1の式を求める。既存の購入・解放の処理を変えることになり、各表の管理の作業（PR-L2-6など）が要否を判断すべき事項なので、本UCRには含めなかった。
+- 変更しない場合の影響: `updated_at` の式と照合の精度を実装者が決めることになり、Event・FAQ・Announcement・Sponsor Logo・販売設定の管理の各作業で挙動が分かれうる。同じmillisecondの2回の変更をClientが区別できず、§47.1 を満たせない。
+- 影響を受ける可能性がある仕様書: SPEC-110（本改訂で §10 と §61 Acceptance 67へ反映。§47.1 は本規則で満たされるので本文の変更は不要）、SPEC-130（管理画面の競合の扱いは変えない。変更不要）、SPEC-170（Test Case IDとmanifestは実装のWork Planが割り当てる。本文の変更は不要）、SPEC-200（変更不要）。
+- 範囲外として残す事項: `expected_updated_at` を受け取らない文が同じ行の `updated_at` を `transaction_timestamp()` へ更新した場合に、`updated_at` が前値より戻りうること（販売のcounterの更新とEntry Ticket Offeringなどの管理の更新が同じ行に及ぶ場合）。その扱いは、その表の管理の作業で判断する。実装（各OperationのUPDATE文とTest）は、それぞれの実装PRで行う。
