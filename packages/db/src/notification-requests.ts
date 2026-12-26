@@ -54,6 +54,12 @@ function driverError(error: unknown): unknown {
  * a few columns only (migration 0020, SEC-DB-001; no source_reservation_id yet), and PostgreSQL asks for the privilege
  * of every listed column, including one written as `default` or NULL, which Drizzle's insert lists for every column
  * (42501). The precedents are claimTransportIdempotency (0005) and the Consistency Review Case INSERT (0012).
+ *
+ * Runtime privileges as of migration 0020: only app_api_runtime may INSERT here (app_email_runtime and
+ * app_reconciliation_runtime hold no INSERT on the table), and only for causes without a Reservation. An input with a
+ * Reservation (KARAOKE_RESERVATION_CONFIRMED, KARAOKE_RESERVATION_CANCELED, ORDER_REFUND_SUCCEEDED with a Reservation)
+ * lists source_reservation_id and is refused with 42501 on that connection; the PR that adds such a caller grants
+ * INSERT (source_reservation_id) in its own migration.
  */
 export async function enqueueNotificationRequest(
   tx: PoolClient,
