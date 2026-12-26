@@ -1,7 +1,9 @@
 -- PR-L1-4b-0: runtime privileges for the Entry purchase confirmation transaction (PR-L1-4b): the Allocation commit, the
 -- Ticket issuance, the CONFIRMED move, the Order Confirmation request and the Webhook Receipt result, committed together
--- (SPEC-110 section 32 steps 5-9 and 16, SPEC-070 section 17.1, SPEC-120 section 8.2 / 8.3, DB-PAY-005, DB-ENT-001,
--- DB-TQR-001, DB-XFN-001; plan 20261226-l1-4b-confirm-entry-purchase section 3.7, "the confirmed list").
+-- (SPEC-110 section 32 step 15, the Business Confirmation transaction of section 32.1, and step 16, the Receipt result;
+-- SPEC-070 section 17.1, SPEC-120 section 8.2 / 8.3, DB-PAY-005, DB-ENT-001, DB-TQR-001, DB-XFN-001; plan
+-- 20261226-l1-4b-confirm-entry-purchase section 3.7, "the confirmed list"). "Plan step n" below is a step of the plan's
+-- section 1.1 (steps 1-8 run inside SPEC-110 section 32 step 15; plan step 9 is SPEC-110 section 32 step 16).
 -- Grants only: no table, column, constraint, index or sequence changes (expand-only, SPEC-100 section 60), so the
 -- required catalog (schema-contract.json, which records no ACL) is unchanged and a build that bundles an earlier
 -- migration set stays Ready (INF-HLT-006). SPEC-100 section 57 / section 67 item 35: privileges are managed by versioned
@@ -36,21 +38,26 @@
 --  - Sequence privileges: identity values are generated without them.
 --  - The grant option (SEC-DB-002): the runtime cannot pass a privilege on.
 
--- Step 7: the CONFIRMED move writes confirmed_at with state and updated_at (0013); ck_orders_confirmed_at pairs them.
+-- Plan step 7 (SPEC-110 section 32 step 15): the CONFIRMED move writes confirmed_at with state and updated_at (0013);
+-- ck_orders_confirmed_at pairs them.
 GRANT UPDATE (confirmed_at) ON app.orders TO app_api_runtime;
--- Step 5: HELD -> COMMITTED writes committed_at with state (0013); ck_entry_sales_allocations_state_times pairs them.
+-- Plan step 5 (SPEC-110 section 32 step 15): HELD -> COMMITTED writes committed_at with state (0013);
+-- ck_entry_sales_allocations_state_times pairs them.
 GRANT UPDATE (committed_at) ON app.entry_sales_allocations TO app_api_runtime;
--- Step 6: one VALID Ticket per ordinal 1..N of the Order Item (DB-TQR-001); RETURNING names the 0013 columns only.
+-- Plan step 6 (SPEC-110 section 32 step 15): one VALID Ticket per ordinal 1..N of the Order Item (DB-TQR-001);
+-- RETURNING names the 0013 columns only.
 GRANT INSERT (order_id, order_item_id, order_purpose, owner_profile_id, issuance_ordinal, state)
   ON app.entry_tickets TO app_api_runtime;
--- Step 1 and the amount check: the Binding of the Session, with the amount and currency it was created for.
+-- Plan step 1 and the amount check of plan section 3.4 (SPEC-110 section 32 step 15): the Binding of the Session, with
+-- the amount and currency it was created for.
 GRANT SELECT (amount_total, currency) ON app.payment_bindings TO app_api_runtime;
--- Step 8: INSERT ... ON CONFLICT (business_cause_key) DO NOTHING of the Order Confirmation request (DB-XFN-001), and the
--- recheck of a row of the same Business Cause (SPEC-120 section 8.3: recipient, source and render context).
+-- Plan step 8 (SPEC-110 section 32 step 15): INSERT ... ON CONFLICT (business_cause_key) DO NOTHING of the Order
+-- Confirmation request (DB-XFN-001), and the recheck of a row of the same Business Cause (SPEC-120 section 8.3:
+-- recipient, source and render context).
 GRANT INSERT (business_cause_key, notification_type, recipient_profile_id, source_order_id, state, render_context)
   ON app.notification_requests TO app_api_runtime;
 GRANT SELECT (business_cause_key, recipient_profile_id, source_reservation_id, render_context)
   ON app.notification_requests TO app_api_runtime;
--- Step 9 (SPEC-110 section 32 step 16): the Receipt result and its other columns in the same statement as updated_at
--- (0017), in the confirmation transaction (DB-PAY-005).
+-- Plan step 9 (SPEC-110 section 32 step 16): the Receipt result and its other columns in the same statement as
+-- updated_at (0017), in the confirmation transaction (DB-PAY-005).
 GRANT UPDATE (processing_state, processed_at, last_error_code) ON app.webhook_receipts TO app_api_runtime;
