@@ -8,7 +8,7 @@ import type { LogEvent } from "@off-r39x/observability";
 import { TIMEOUTS } from "@off-r39x/reliability";
 import { client, type Logger } from "./client";
 import { logCorrelated } from "./log";
-import { invokeStripeWrite, type WrapTransport } from "./same-key-write";
+import { invokeStripeWrite, type WrapTransport, type WriteErrorCode } from "./same-key-write";
 
 // SPEC-150 REL-PAY-016: end the Checkout Session of an unpaid Order with Stripe. One lookup, one expire only when the Session is
 // open, and one more lookup when the expire response did not confirm the end. No automatic retry (SPEC-150 section 11); the
@@ -25,7 +25,7 @@ type Failure = {
   readonly failureClass: "TEMPORARY_FAILURE" | "PERMANENT_FAILURE" | "UNKNOWN_RESULT" | null;
   readonly level: "WARN" | "ERROR";
   readonly result: "PENDING" | "FAILED";
-  readonly errorCode: string;
+  readonly errorCode: WriteErrorCode;
   readonly timeout: boolean;
 };
 /** What the transport saw of the one expire call, outside the SDK. */
@@ -34,7 +34,7 @@ type Expired = { readonly status: string; readonly paymentStatus: string };
 
 const fail = (
   failureClass: Failure["failureClass"],
-  errorCode: string,
+  errorCode: WriteErrorCode,
   timeout = false,
 ): Failure => ({
   failureClass,
@@ -121,9 +121,18 @@ function classify409(text: string): Failure {
 
 /** The REL-PAY-016 classes of one expire call (plan table B), decided by what was seen, not by the Stripe error code. */
 function classifyFailure(
-  outcome: { readonly errorCode: string; readonly timedOut?: boolean | undefined },
+  outcome: { readonly errorCode: WriteErrorCode; readonly timedOut?: boolean | undefined },
   seen: Seen,
 ): Failure {
+  // Not a Stripe error and not the deadline (OBS-PAY-010): an internal error, whatever was seen.
+  if (outcome.errorCode === "UNEXPECTED_INTERNAL_ERROR")
+    return {
+      failureClass: null,
+      level: "ERROR",
+      result: "FAILED",
+      errorCode: "UNEXPECTED_INTERNAL_ERROR",
+      timeout: false,
+    };
   const { status } = seen;
   const timedOut = outcome.timedOut === true || outcome.errorCode === "STRIPE_TIMEOUT";
   if (status === undefined) {
