@@ -236,6 +236,11 @@ describe("TC-OBS-PAY-010-401 every Provider call of the reconciliation is one pa
     expect(r.double.retrieves).toHaveLength(0);
     expect(r.log.of(PROVIDER_CALL)).toHaveLength(0);
     expect(r.log.of("payment.order.review_required")).toHaveLength(1);
+    expect(r.log.of("payment.order.review_required")[0]).toMatchObject({
+      level: "WARN",
+      result: "SUCCESS",
+    });
+    expect(r.log.of("payment.order.review_required")[0]?.failure_class ?? null).toBeNull();
     const lifecycle = r.log.of("consistency_review.lifecycle.changed");
     expect(lifecycle).toHaveLength(1);
     expect(lifecycle[0]).toMatchObject({ review_lifecycle_action: "OPEN" });

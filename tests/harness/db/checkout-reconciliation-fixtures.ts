@@ -343,6 +343,8 @@ export type AuditRow = {
   readonly operationId: string;
   readonly executionId: string;
   readonly recoveryId: string | null;
+  /** consistency_review_ref: the Case the Audit Event refers to (SPEC-160 section 37 "repaired target + Case when present"), or null. */
+  readonly reviewRef: string | null;
   readonly preconditionResult: string;
   readonly auditResult: string;
   readonly beforeState: string | null;
@@ -356,6 +358,7 @@ export async function readAudits(admin: Client, executionId: string): Promise<Au
     await admin.query(
       `SELECT audit_event_type AS type, actor_type AS "actorType", operation_id AS "operationId",
               operation_execution_id::text AS "executionId", recovery_execution_id::text AS "recoveryId",
+              consistency_review_ref::text AS "reviewRef",
               precondition_result AS "preconditionResult", audit_result AS "auditResult",
               before_state AS "beforeState", after_state AS "afterState", safe_change_summary::text AS summary
          FROM app.audit_events WHERE operation_execution_id = $1::uuid ORDER BY id`,

@@ -229,7 +229,7 @@ describe("TC-SEC-DB-001-017 migration 0019 grants app_reconciliation_runtime exa
       expect(parsed["SELECT payment_bindings"]).toEqual(["order_id"]);
   });
 
-  it("TC-SEC-DB-001-017 0019 adds exactly the 11 Case column ACL entries of the plan (6 SELECT and 5 INSERT, none grantable, none for another role, no table-level entry, no sequence), changes no other ACL, and the catalog after 0019 equals the 0010 required catalog exactly (0019 holds no DDL)", async () => {
+  it("TC-SEC-DB-001-017 0019 adds exactly the 10 Case column ACL entries of the plan (5 SELECT and 5 INSERT, no SELECT of order_id: no statement reads it (review F-8), none grantable, none for another role, no table-level entry, no sequence), changes no other ACL, and the catalog after 0019 equals the 0010 required catalog exactly (0019 holds no DDL)", async () => {
     expectGrantFile();
     expect(aclBefore.length, "the ACL snapshot is not vacuous").toBeGreaterThan(0);
     expect(aclBefore.filter((entry) => !aclAfter.includes(entry))).toEqual([]);
@@ -363,6 +363,7 @@ describe("TC-SEC-DB-001-017 migration 0019 grants app_reconciliation_runtime exa
           pool,
           `INSERT INTO app.${RECON_CASES} (dedupe_key, reason_code, order_id, ${column}) VALUES ('synthetic-key', 'PAY_BINDING_INCONSISTENT', NULL, NULL)`,
         );
+      await refused(pool, `SELECT order_id FROM app.${RECON_CASES}`);
       await refused(pool, `SELECT details FROM app.${RECON_CASES}`);
       await refused(pool, `SELECT opened_at, auth_subject FROM app.${RECON_CASES}`);
       expect(await countRows(RECON_CASES)).toBe(cases);

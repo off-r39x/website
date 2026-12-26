@@ -266,6 +266,52 @@ describe("TC-REL-PAY-013-401 the claim (T1) judges the 60 second rule and the Or
     expect(rig.providerCalls()).toEqual({ posts: 0, gets: 0 });
     // One reconciliation.item.completed per call, the result of each (SPEC-160 section 25, plan "log の分担").
     expect(rig.eventsOf("reconciliation.item.completed")).toHaveLength(3);
+    expect(rig.eventsOf("reliability.unknown_result.opened")).toEqual([]);
+  });
+
+  it("TC-REL-PAY-013-401 through the orchestration a committed conversion PENDING -> UNKNOWN is reported once, whatever the result (OBS-REC-002, review F-2): reliability.unknown_result.opened is logged after the claim returned for a bound item and for a still_unknown one, and not for an Attempt that was UNKNOWN already", async () => {
+    const stale = await seedReconAttempt(admin, seedPool, {
+      result: "PENDING",
+      startedSecondsAgo: 120,
+    });
+    const bound = buildReconciliationRig({
+      storePool: reconPool,
+      createdAtSec: (stale.startedSec ?? 0) + 1,
+    });
+    await originalReachedStripe(bound.double, stale);
+    expect(await bound.run(stale.ref)).toEqual({ status: "bound", orderRef: stale.order.orderRef });
+    const opened = bound.eventsOf("reliability.unknown_result.opened");
+    expect(opened).toHaveLength(1);
+    expect(first(opened)).toMatchObject({ operation_id: "RECON.CHECKOUT.UNKNOWN" });
+    expect(bound.trace.indexOf("log:reliability.unknown_result.opened")).toBeGreaterThan(
+      bound.trace.indexOf("store:claim:returned"),
+    );
+    expect(bound.eventsOf("reliability.unknown_result.resolved")).toHaveLength(1);
+
+    const unsure = await seedReconAttempt(admin, seedPool, {
+      result: "PENDING",
+      startedSecondsAgo: 120,
+    });
+    const refused = buildReconciliationRig({ storePool: reconPool });
+    refused.double.inject({ point: "status_5xx", status: 503 }, "always");
+    expect(await refused.run(unsure.ref)).toEqual({
+      status: "still_unknown",
+      converted: true,
+      reason: "PROVIDER_UNKNOWN",
+    });
+    expect(refused.eventsOf("reliability.unknown_result.opened")).toHaveLength(1);
+
+    const already = await seedReconAttempt(admin, seedPool, {
+      result: "UNKNOWN",
+      startedSecondsAgo: 120,
+    });
+    const quiet = buildReconciliationRig({
+      storePool: reconPool,
+      createdAtSec: (already.startedSec ?? 0) + 1,
+    });
+    await originalReachedStripe(quiet.double, already);
+    expect((await quiet.run(already.ref)).status).toBe("bound");
+    expect(quiet.eventsOf("reliability.unknown_result.opened")).toEqual([]);
   });
 });
 
@@ -280,6 +326,32 @@ describe("TC-REL-PAY-005-402 the 30 minute boundary is judged with the database'
     expect(outcome).toMatchObject({ status: "proceed", converted: false });
     expect(await readCases(admin, attempt)).toEqual([]);
     expect((await readOrder(admin, attempt.order.orderRef)).state).toBe("PREPARED");
+  });
+
+  it("TC-REL-PAY-005-402 through the orchestration the claim at exactly start + 30 minutes proceeds but no time is left (providerCallDeadlineMs is the moment of the claim): the creator sends nothing and the item is still_unknown ITEM_DEADLINE (plan v2.3: no Provider call could be started within the deadline, the item's 15 seconds or start + 30 minutes); no Case, no Order move, no Audit Event (REL-PAY-005 forbids a call after 30 minutes; a call at exactly 30 is allowed, not required; review F-9)", async () => {
+    const attempt = await attemptAtS("UNKNOWN");
+    const before = await reconState(admin, attempt);
+    let rigOf: ReturnType<typeof buildReconciliationRig> | undefined;
+    const result = await atClock("30 minutes", async (pool) => {
+      rigOf = buildReconciliationRig({ storePool: pool, createdAtSec: S_SEC + 1 });
+      await originalReachedStripe(rigOf.double, attempt);
+      return rigOf.run(attempt.ref);
+    });
+    const rig = rigOf as ReturnType<typeof buildReconciliationRig>;
+    expect(first(rig.results).result).toMatchObject({ status: "proceed", converted: false });
+    expect(rig.providerCallDeadlineMs()).toBeLessThanOrEqual(rig.clock.now());
+    expect(result).toEqual({
+      status: "still_unknown",
+      converted: false,
+      reason: "ITEM_DEADLINE",
+    });
+    expect(
+      rig.double.requests.length,
+      "the one POST of the original request, none from the item",
+    ).toBe(1);
+    expect(rig.double.retrieves).toHaveLength(0);
+    expect(rig.calls.precheck).toBe(0);
+    expect(await reconState(admin, attempt)).toEqual(before);
   });
 
   it("TC-REL-PAY-005-402 30 minutes and 1 microsecond after the start the Provider is not called: the Order moves PREPARED -> REVIEW_REQUIRED and one PAY_CHECKOUT_RESULT_UNRESOLVED Case (UNRESOLVED_AFTER_30_MINUTES, provider_status unavailable) is recorded with one Audit Event (REL-REC-020)", async () => {
@@ -299,6 +371,8 @@ describe("TC-REL-PAY-005-402 the 30 minute boundary is judged with the database'
       condition: "UNRESOLVED_AFTER_30_MINUTES",
       caseLifecycle: "OPEN",
       orderMovedToReview: true,
+      // The store-level claim also reports whether it converted a PENDING Attempt (plan v2.3 / F-2); the orchestration strips it from the public result.
+      converted: false,
     });
     expect(row).toMatchObject({
       key: caseKey("PAY_CHECKOUT_RESULT_UNRESOLVED", attempt.ref, 1),
@@ -342,6 +416,28 @@ describe("TC-REL-PAY-005-402 the 30 minute boundary is judged with the database'
     });
     expect(first(await readAttempts(admin, attempt.order.orderId)).result).toBe("UNKNOWN");
     expect(await readCases(admin, attempt)).toHaveLength(1);
+  });
+
+  it("TC-REL-PAY-005-402 through the orchestration the conversion of a PENDING Attempt older than 30 minutes is reported: exactly one reliability.unknown_result.opened (OBS-REC-002), after the claim transaction returned, whatever the result (here the Review), with the Provider never called (review F-2)", async () => {
+    const attempt = await attemptAtS("PENDING");
+    let rigOf: ReturnType<typeof buildReconciliationRig> | undefined;
+    const result = await atClock("31 minutes", async (pool) => {
+      rigOf = buildReconciliationRig({ storePool: pool });
+      return rigOf.run(attempt.ref);
+    });
+    const rig = rigOf as ReturnType<typeof buildReconciliationRig>;
+    expect(result).toMatchObject({
+      status: "review_required",
+      condition: "UNRESOLVED_AFTER_30_MINUTES",
+    });
+    expect(first(await readAttempts(admin, attempt.order.orderId)).result).toBe("UNKNOWN");
+    const opened = rig.eventsOf("reliability.unknown_result.opened");
+    expect(opened).toHaveLength(1);
+    expect(first(opened)).toMatchObject({ operation_id: "RECON.CHECKOUT.UNKNOWN" });
+    expect(rig.trace.indexOf("log:reliability.unknown_result.opened")).toBeGreaterThan(
+      rig.trace.indexOf("store:claim:returned"),
+    );
+    expect(rig.providerCalls()).toEqual({ posts: 0, gets: 0 });
   });
 });
 
@@ -544,6 +640,39 @@ describe("TC-OBS-AUD-009-401 an Audit Event (RECOVERY_EXECUTION) is written exac
       });
       expect(first(audits).summary, name).not.toMatch(/cs_|https?:|r39x-checkout/);
     }
+    expect(
+      first(await readAudits(admin, idsFailed.operationExecutionId)).reviewRef,
+      "a FAILED with no Case has no consistency_review_ref",
+    ).toBeNull();
+  });
+
+  it("TC-OBS-AUD-009-401 the FAILED Audit Event refers to the Attempt's unresolved Case when there is one (SPEC-160 section 37 \"repaired target + Case when present\", review F-3): consistency_review_ref is that Case's public_ref, and the Case itself is not changed; a resolved Case of an earlier incident is not referred to", async () => {
+    const store = storeOf(reconPool);
+    const open = await seedReconAttempt(admin, seedPool);
+    const caseRef = await insertCase(admin, open, {
+      reason: "PAY_BINDING_INCONSISTENT",
+      epoch: 1,
+      resolved: false,
+    });
+    const casesBefore = await readCases(admin, open);
+    const ids = execution();
+    expect(await store.markFailed({ checkoutAttemptRef: open.ref, execution: ids })).toMatchObject({
+      status: "failed",
+    });
+    expect(first(await readAudits(admin, ids.operationExecutionId)).reviewRef).toBe(caseRef);
+    expect(await readCases(admin, open)).toEqual(casesBefore);
+
+    const earlier = await seedReconAttempt(admin, seedPool);
+    await insertCase(admin, earlier, {
+      reason: "PAY_BINDING_INCONSISTENT",
+      epoch: 1,
+      resolved: true,
+    });
+    const idsEarlier = execution();
+    expect(
+      await store.markFailed({ checkoutAttemptRef: earlier.ref, execution: idsEarlier }),
+    ).toMatchObject({ status: "failed" });
+    expect(first(await readAudits(admin, idsEarlier.operationExecutionId)).reviewRef).toBeNull();
   });
 
   it("TC-OBS-AUD-009-401 when the Audit Event cannot be written (FP.AUDIT.INSERT_FAILURE) the business change rolls back with it: bind and a Review both answer unavailable and leave the Order, the Attempt, the Bindings and the Cases as they were; once the fault is gone the same calls converge", async () => {
@@ -688,6 +817,7 @@ describe("TC-REL-DB-008-401 a lost COMMIT acknowledgement of T3, T4 and a Review
       status: "review_already_open",
       orderRef: attempt.order.orderRef,
       caseRef: first(committed.cases).ref,
+      converted: false,
     });
     expect(await reconState(admin, attempt)).toEqual(committed);
     expect(keysOf(next)).not.toContain("sessionId");

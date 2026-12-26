@@ -51,6 +51,7 @@ import { runtimePool } from "../harness/db/entry-purchase-fixtures.ts";
 import { installSyntheticDirectory, prepareFoundationDatabase } from "../harness/db/foundation.ts";
 import { SYNTHETIC_SECRET, validRequest } from "../harness/providers/stripe-checkout-support.ts";
 import { createStripeDouble, mutatedSuccess } from "../harness/providers/stripe-double.ts";
+import { createStripeLogRig } from "../harness/providers/stripe-log-rig.ts";
 
 // PR-L1-3d C1 (integration: the application orchestration over the real repositories on PostgreSQL 17, and the production Stripe creator and
 // lookup over the Stripe double). The scheduled reconciliation of ONE Checkout Attempt: same-key result recovery, the read-only lookup before the
@@ -287,7 +288,12 @@ describe("TC-REL-PAY-014-401 a lookup of expired + unpaid ends the Checkout for 
     expect(state.bindings).toEqual([]);
     expect(state.order.state).toBe("PREPARED");
     expect(await readCases(admin, attempt)).toEqual([]);
-    expect(await readAudits(admin, ids)).toHaveLength(1);
+    const failedAudits = await readAudits(admin, ids);
+    expect(failedAudits).toHaveLength(1);
+    expect(
+      first(failedAudits).reviewRef,
+      "no Case exists: the Audit Event has no consistency_review_ref (SPEC-160 section 37)",
+    ).toBeNull();
 
     // PAY-CHK-010: the Order may continue with a new Attempt (a new key); PAY-CHK-011 holds because the FAILED Session is not payable.
     const next = await createCheckoutAttemptRepository(seedPool).prepareCheckoutAttempt({
@@ -371,7 +377,10 @@ describe("TC-REL-PAY-014-404 the FAILED rule applies whether or not an unresolve
     ).toBe("REVIEW_REQUIRED");
     expect(await readCases(admin, attempt)).toEqual(caseRows);
     expect(state.bindings).toEqual([]);
-    expect(await readAudits(admin, ids)).toHaveLength(1);
+    const audits = await readAudits(admin, ids);
+    expect(audits).toHaveLength(1);
+    // SPEC-160 section 37 "repaired target + Case when present": the Case that already exists is the Audit Event's consistency_review_ref.
+    expect(first(audits).reviewRef).toBe(first(caseRows).ref);
   });
 });
 
@@ -681,6 +690,10 @@ describe("TC-REL-PAY-005-401 past 30 minutes from the request start the Provider
     expect(first(state.attempts).result).toBe("UNKNOWN");
     expect(await readAudits(admin, ids)).toHaveLength(1);
     expect(rig.eventsOf("payment.order.review_required")).toHaveLength(1);
+    // User decision (plan v2.3): payment.order.review_required is WARN / SUCCESS with no failure_class (SPEC-160 section 25 does not define more).
+    const reviewEvent = first(rig.eventsOf("payment.order.review_required"));
+    expect(reviewEvent).toMatchObject({ level: "WARN", result: "SUCCESS" });
+    expect(reviewEvent.failure_class ?? null).toBeNull();
     const lifecycle = rig.eventsOf("consistency_review.lifecycle.changed");
     expect(lifecycle).toHaveLength(1);
     expect(first(lifecycle)).toMatchObject({ review_lifecycle_action: "OPEN" });
@@ -767,6 +780,10 @@ describe("TC-REL-PAY-004-401 a same-key re-send that returns no Session leaves t
       expect(await readAttempts(admin, attempt.order.orderId)).toHaveLength(1);
       expect(rig.double.retrieves).toHaveLength(0);
       expect(rig.double.requests, "one invocation for the item (REL-RTY-006)").toHaveLength(1);
+      expect(
+        rig.eventsOf("reliability.retry.exhausted"),
+        "no retry budget is exhausted by a single-invocation reconciliation creation (plan v2.3)",
+      ).toEqual([]);
       expect(rig.createRequests.every((request) => request.idempotencyKey === attempt.key)).toBe(
         true,
       );
@@ -785,10 +802,14 @@ describe("TC-REL-RTY-006-401 one layer retries (the 1 minute cadence): inside on
   it("TC-REL-RTY-006-401 the creator with maxInvocations 1 sends one request on a 5xx (invocations 1); without the option the default of 3a (initial + 4) is unchanged", async () => {
     const double = createStripeDouble();
     double.inject({ point: "status_5xx", status: 500 }, "always");
+    const rigLog = createStripeLogRig({
+      service: "RECONCILIATION_WORKER",
+      actor_type: "SCHEDULED_RECONCILIATION",
+    });
     const creator = createStripeCheckoutCreator(
       SYNTHETIC_SECRET,
       "test",
-      undefined,
+      rigLog.logger,
       double.asFetch(),
       {
         sleep: async () => undefined,
@@ -798,7 +819,14 @@ describe("TC-REL-RTY-006-401 one layer retries (the 1 minute cadence): inside on
     const limited = await creator.createCheckoutSession(validRequest(), { maxInvocations: 1 });
     expect(limited).toMatchObject({ kind: "UNKNOWN_RESULT", invocations: 1 });
     expect(double.requests).toHaveLength(1);
+    // User decision (plan v2.3): a reconciliation creation with maxInvocations 1 never reaches a retry budget, so it logs no
+    // reliability.retry.exhausted (REL-RTY-006, SPEC-160 section 22), however it ends.
+    expect(rigLog.of("reliability.retry.exhausted")).toHaveLength(0);
     const unlimited = await creator.createCheckoutSession(validRequest());
+    expect(
+      rigLog.of("reliability.retry.exhausted"),
+      "the default (3c) path still logs it once its five invocations are used",
+    ).toHaveLength(1);
     expect(unlimited.kind).toBe("UNKNOWN_RESULT");
     expect(
       double.requests.length - 1,
@@ -903,6 +931,98 @@ describe("TC-REL-REC-002-401 the item has a 15 second budget: nothing new starts
     expect(rig.calls.bind).toBe(0);
     expect(await reconState(admin, attempt)).toEqual(before);
   });
+
+  it("TC-REL-REC-002-401 the lookup is bounded by start + 30 minutes too (REL-PAY-005, SPEC-150 section 21.2, review F-1): the creator is handed deadlineAt <= providerCallDeadlineMs, and when the clock has reached providerCallDeadlineMs after the creator the lookup is not sent, no bind follows and nothing is written: still_unknown ITEM_DEADLINE", async () => {
+    // The Attempt started 1795 seconds ago, so about 5 seconds of the 30 minutes are left when the claim proceeds, and the item's own 15 seconds are not used up.
+    const { attempt, rig } = await scenario({ reached: true, startedSecondsAgo: 1795 });
+    rig.hooks.afterCreate = () => {
+      rig.clock.set(rig.providerCallDeadlineMs());
+    };
+    const before = await reconState(admin, attempt);
+    const result = await rig.run(attempt.ref);
+    const deadline = rig.providerCallDeadlineMs();
+    expect((first(rig.createOptions) as { deadlineAt: number }).deadlineAt).toBeLessThanOrEqual(
+      deadline,
+    );
+    expect(result).toEqual({ status: "still_unknown", converted: false, reason: "ITEM_DEADLINE" });
+    expect(rig.calls.lookup, "no Provider call at or after start + 30 minutes").toBe(0);
+    expect(rig.double.retrieves).toHaveLength(0);
+    expect(rig.calls.bind).toBe(0);
+    expect(rig.calls.markFailed).toBe(0);
+    expect(await reconState(admin, attempt)).toEqual(before);
+  });
+
+  it("TC-REL-REC-002-401 inside the 30 minutes the lookup's deadlineAt is no later than providerCallDeadlineMs (and no later than the item's 15 seconds): the item still binds", async () => {
+    const { attempt, rig } = await scenario({ reached: true, startedSecondsAgo: 1795 });
+    const itemStart = rig.clock.now();
+    expect(await rig.run(attempt.ref)).toEqual({
+      status: "bound",
+      orderRef: attempt.order.orderRef,
+    });
+    const lookupDeadline = (first(rig.lookupOptions) as { deadlineAt: number }).deadlineAt;
+    expect(lookupDeadline).toBeLessThanOrEqual(rig.providerCallDeadlineMs());
+    expect(lookupDeadline).toBeLessThanOrEqual(itemStart + 15_000);
+  });
+
+  it("TC-REL-REC-002-401 (real clock) with performance.now as the one clock and the options forwarded to the production lookup (review F-6), the lookup's deadlineAt is an absolute performance.now value no later than start + 30 minutes (about 2 seconds away) and the item's 15 seconds: the item binds well inside them", async () => {
+    const attempt = await seedReconAttempt(admin, seedPool, {
+      result: "UNKNOWN",
+      startedSecondsAgo: 1798,
+    });
+    const rig = buildReconciliationRig({
+      storePool: reconPool,
+      realMonotonicClock: true,
+      createdAtSec: (attempt.startedSec ?? 0) + 1,
+    });
+    await originalReachedStripe(rig.double, attempt);
+    const startedAt = performance.now();
+    expect(await rig.run(attempt.ref)).toEqual({
+      status: "bound",
+      orderRef: attempt.order.orderRef,
+    });
+    const lookupDeadline = (first(rig.lookupOptions) as { deadlineAt: number }).deadlineAt;
+    expect(lookupDeadline).toBeLessThanOrEqual(rig.providerCallDeadlineMs());
+    expect(lookupDeadline).toBeLessThanOrEqual(startedAt + 15_000);
+    expect(lookupDeadline, "it is a value of this process's performance.now").toBeGreaterThan(
+      startedAt,
+    );
+    expect(
+      rig.providerCallDeadlineMs() - startedAt,
+      "about 2 seconds of the 30 minutes are left",
+    ).toBeLessThan(3_000);
+    expect(rig.double.retrieves).toHaveLength(1);
+  }, 30_000);
+
+  it("TC-REL-REC-002-401 (real clock) a lookup that the deadline ends before anything is sent is still_unknown ITEM_DEADLINE, not LOOKUP_FAILED: the deadline passes while the item is between the orchestration's check and the send, and the double sees no GET (review F-6)", async () => {
+    const attempt = await seedReconAttempt(admin, seedPool, {
+      result: "UNKNOWN",
+      startedSecondsAgo: 1798,
+    });
+    const rig = buildReconciliationRig({
+      storePool: reconPool,
+      realMonotonicClock: true,
+      createdAtSec: (attempt.startedSec ?? 0) + 1,
+    });
+    await originalReachedStripe(rig.double, attempt);
+    rig.hooks.onRetrieve = async () => {
+      const deadline = (first(rig.lookupOptions) as { deadlineAt: number }).deadlineAt;
+      await new Promise((resolve) =>
+        setTimeout(resolve, Math.max(0, deadline - performance.now()) + 50),
+      );
+    };
+    const before = await reconState(admin, attempt);
+    expect(await rig.run(attempt.ref)).toEqual({
+      status: "still_unknown",
+      converted: false,
+      reason: "ITEM_DEADLINE",
+    });
+    expect(
+      rig.double.retrieves,
+      "the production lookup sent nothing after its deadline",
+    ).toHaveLength(0);
+    expect(rig.calls.bind).toBe(0);
+    expect(await reconState(admin, attempt)).toEqual(before);
+  }, 30_000);
 
   it("TC-REL-REC-002-401 the production lookup honours `deadlineAt` (an absolute time on performance.now): a stalled answer ends at the deadline with a temporary failure, a deadline in the past sends nothing", async () => {
     let calls = 0;

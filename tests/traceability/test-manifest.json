@@ -35991,7 +35991,7 @@
       ],
       "api_operation_ids": [],
       "db_constraint_names": [],
-      "preconditions": "Independent real PG17 database with every migration applied by app_migrator; the app_api_runtime, app_email_runtime and app_reconciliation_runtime pools connect over verified TLS with the test CA; migrations 0012 (PR-L2-1d) and 0014 (PR-L1-2e-2a) open consistency_review_cases to app_api_runtime by column privileges only, which this case keeps to exactly those entries (TC-SEC-DB-001-009 checks the 0012 ones and TC-SEC-DB-001-012 the 0014 ones column by column); migration 0019 (PR-L1-3d) adds the eleven Case column entries of app_reconciliation_runtime, whose single hand-written source is tests/harness/db/reconciliation-runtime-grants.ts (RECON_CASE_*, checked by TC-SEC-DB-001-017)",
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator; the app_api_runtime, app_email_runtime and app_reconciliation_runtime pools connect over verified TLS with the test CA; migrations 0012 (PR-L2-1d) and 0014 (PR-L1-2e-2a) open consistency_review_cases to app_api_runtime by column privileges only, which this case keeps to exactly those entries (TC-SEC-DB-001-009 checks the 0012 ones and TC-SEC-DB-001-012 the 0014 ones column by column); migration 0019 (PR-L1-3d) adds the ten Case column entries of app_reconciliation_runtime, whose single hand-written source is tests/harness/db/reconciliation-runtime-grants.ts (RECON_CASE_*, checked by TC-SEC-DB-001-017)",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -36000,7 +36000,7 @@
       "expected_domain_postconditions": [],
       "expected_db_postconditions": [
         "has_table_privilege is false for every privilege of app_api_runtime, app_email_runtime, app_reconciliation_runtime, app_runtime and PUBLIC on the two tables (no table-level privilege for anybody); the table ACLs name only app_migrator and no runtime role may use the two identity sequences",
-        "The only column ACL entries on the two tables are the eleven entries of app_api_runtime on consistency_review_cases (0012: SELECT on public_ref, dedupe_key, reason_code, auth_subject and resolved_at, INSERT on dedupe_key, reason_code and auth_subject; 0014: SELECT on order_id, INSERT on order_id and details; none grantable) and, since 0019, the eleven entries of app_reconciliation_runtime on consistency_review_cases (SELECT on public_ref, dedupe_key, reason_code, order_id, checkout_attempt_id and resolved_at; INSERT on dedupe_key, reason_code, order_id, checkout_attempt_id and details; none grantable); notification_requests has only the three 0013 SELECT entries of app_api_runtime (source_order_id, notification_type, state; none grantable)",
+        "The only column ACL entries on the two tables are the eleven entries of app_api_runtime on consistency_review_cases (0012: SELECT on public_ref, dedupe_key, reason_code, auth_subject and resolved_at, INSERT on dedupe_key, reason_code and auth_subject; 0014: SELECT on order_id, INSERT on order_id and details; none grantable) and, since 0019, the ten entries of app_reconciliation_runtime on consistency_review_cases (SELECT on public_ref, dedupe_key, reason_code, checkout_attempt_id and resolved_at; INSERT on dedupe_key, reason_code, order_id, checkout_attempt_id and details; none grantable); notification_requests has only the three 0013 SELECT entries of app_api_runtime (source_order_id, notification_type, state; none grantable)",
         "SELECT 1, INSERT, UPDATE, DELETE and TRUNCATE from the three runtime pools are 42501 on both tables, except that app_api_runtime keeps its 0012 and 0014 column privileges on consistency_review_cases (its UPDATE, DELETE and TRUNCATE stay 42501) and reads the three granted notification_requests columns; there SELECT * and a SELECT naming each ungranted column (every live notification_requests column that is not granted, read from the catalog) are 42501, and INSERT, UPDATE, DELETE and TRUNCATE stay 42501; app_reconciliation_runtime reads and inserts only its 0019 columns on consistency_review_cases (the granted SELECT columns read), where SELECT *, a SELECT naming each ungranted column, an INSERT naming each non-granted column, UPDATE, DELETE and TRUNCATE are 42501, and every statement on notification_requests stays 42501"
       ],
       "expected_provider_postconditions": [],
@@ -48469,6 +48469,7 @@
         "a PENDING Attempt with no request start is NOT_STARTED, an unknown reference NOT_FOUND, a SUCCEEDED or FAILED Attempt already_resolved, a Karaoke Order UNSUPPORTED_PURPOSE; through the orchestration none of them calls the creator or the lookup"
       ],
       "expected_db_postconditions": [
+        "Through the orchestration a committed PENDING -> UNKNOWN conversion logs exactly one reliability.unknown_result.opened after the claim transaction returned, for a bound item and for a still_unknown one, and none for an Attempt that was UNKNOWN already (OBS-REC-002)",
         "Nothing is written for a not_target or already_resolved result (Order, Attempts, Bindings, Cases and the Audit Event count are equal before and after); the conversion writes no Audit Event",
         "The claim snapshot equals the original request (key, Order, Attempt, currency, line items, expires_at = start + 1860, business cause) and carries no URL"
       ],
@@ -48691,6 +48692,7 @@
         "After a Review (unresolved Case) within 30 minutes, a lookup of expired + unpaid -> failed"
       ],
       "expected_db_postconditions": [
+        "The FAILED RECOVERY_EXECUTION Audit Event has consistency_review_ref equal to the existing unresolved Case's public_ref (SPEC-160 section 37); TC-REL-PAY-014-401 (no Case) has it null",
         "Attempt FAILED, the Case unchanged and unresolved, the Order still REVIEW_REQUIRED (section 42 moves it, not this reconciliation), no Binding, one more Audit Event"
       ],
       "expected_provider_postconditions": [],
@@ -48883,6 +48885,7 @@
         "Neither the creator nor the lookup is called (zero requests)"
       ],
       "expected_observability": [
+        "payment.order.review_required is level WARN, result SUCCESS and has no failure_class (user decision, plan v2.3)",
         "payment.order.review_required and consistency_review.lifecycle.changed(OPEN) are written once each, after the store transaction returned"
       ],
       "sensitivity_class": "synthetic",
@@ -48912,6 +48915,7 @@
         "Exactly start + 30 minutes the claim proceeds to the Provider; start + 30 minutes + 1 microsecond is review_required UNRESOLVED_AFTER_30_MINUTES; a PENDING Attempt older than 30 minutes is converted and judged in the same transaction"
       ],
       "expected_db_postconditions": [
+        "Through the orchestration the claim at exactly start + 30 minutes proceeds (providerCallDeadlineMs is the moment of the claim, no time left) and the item is still_unknown ITEM_DEADLINE (plan v2.3: 0 invocation because of the deadline, the item's 15 seconds or start + 30 minutes; a 429 stays PROVIDER_TEMPORARY) with no creation request from the item, no pre-check, no lookup, and no Case, Order move or Audit Event; a PENDING Attempt converted past 30 minutes logs exactly one reliability.unknown_result.opened after the claim transaction returned, with no Provider call",
         "The 30 minute Review records one Case (details {condition: UNRESOLVED_AFTER_30_MINUTES, provider_status: unavailable}, two FKs), moves the Order to REVIEW_REQUIRED, leaves the Attempt UNKNOWN and writes one Audit Event"
       ],
       "expected_provider_postconditions": [],
@@ -48969,6 +48973,7 @@
       "expected_domain_postconditions": [],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [
+        "A reconciliation creation (maxInvocations 1) that ends in a 5xx, 409, 429, timeout or malformed answer logs no reliability.retry.exhausted (user decision, plan v2.3), in the orchestrated matrix of TC-REL-PAY-004-401 too; the default path (no maxInvocations) still logs it once after its five invocations",
         "maxInvocations 1 sends one request on a 5xx while the default policy of 3a is unchanged; a re-send 5xx is one POST and no GET; a lookup 5xx is one GET (no retry inside the item)"
       ],
       "expected_observability": [],
@@ -48994,6 +48999,7 @@
       ],
       "expected_db_postconditions": ["The aborted and budget-spent items write nothing"],
       "expected_provider_postconditions": [
+        "The lookup is bounded by start + 30 minutes too (REL-PAY-005): its deadlineAt is no later than providerCallDeadlineMs; when the clock has reached providerCallDeadlineMs after the creator no lookup is sent and no bind follows (still_unknown ITEM_DEADLINE, nothing written); with performance.now as the one clock and the options forwarded to the production lookup the deadlineAt is an absolute performance.now value inside both limits, and a lookup whose deadline passes before it is sent sends nothing and is still_unknown ITEM_DEADLINE, not LOOKUP_FAILED",
         "The production lookup ends at deadlineAt with a temporary failure; a deadline in the past sends nothing"
       ],
       "expected_observability": [],
@@ -49182,6 +49188,7 @@
         "still_unknown, already_resolved, review_already_open and a Review that does not move the Order write no Audit Event; bound, failed and a Review that moves the Order write exactly one"
       ],
       "expected_db_postconditions": [
+        "A FAILED Audit Event carries the consistency_review_ref of the Attempt's unresolved Case (not of a resolved one of an earlier incident), and null when there is none; the Case is not changed",
         "The Audit Event is RECOVERY_EXECUTION, SYSTEM_WORKER, RECON.CHECKOUT.UNKNOWN, with the item's operation_execution_id and recovery_execution_id, PASSED, COMMITTED and no Session ID or URL; when the Audit INSERT fails the bind and the Review answer unavailable and leave Order, Attempt, Bindings and Cases as they were, and the same calls converge once the fault is removed"
       ],
       "expected_provider_postconditions": [],
@@ -49248,9 +49255,9 @@
       "expected_http": null,
       "expected_domain_postconditions": [],
       "expected_db_postconditions": [
-        "0019 is GRANT statements to app_reconciliation_runtime only: column-level SELECT (public_ref, dedupe_key, reason_code, order_id, checkout_attempt_id, resolved_at) and INSERT (dedupe_key, reason_code, order_id, checkout_attempt_id, details) on consistency_review_cases, with no UPDATE, DELETE, TRUNCATE, PUBLIC, other role, sequence, grant option, auth_subject or DDL, and at most a SELECT of payment_bindings.order_id besides",
-        "0019 adds exactly the 11 Case column ACL entries (none grantable, none table-level), changes no other ACL (app_api_runtime's Case grants included) and the catalog stays the 0010 required catalog exactly",
-        "The live table, any-column and per-column privileges of the role and PUBLIC equal the plan on the nine tables; every other statement on the Case table (ungranted SELECT and SELECT *, other-FK and auth_subject INSERT, any UPDATE including resolved_at and details, row locks, DELETE, TRUNCATE) is 42501 and the granted INSERT columns alone reach NOT NULL (23502)",
+        "0019 is GRANT statements to app_reconciliation_runtime only: column-level SELECT (public_ref, dedupe_key, reason_code, checkout_attempt_id, resolved_at; not order_id, which no statement reads) and INSERT (dedupe_key, reason_code, order_id, checkout_attempt_id, details) on consistency_review_cases, with no UPDATE, DELETE, TRUNCATE, PUBLIC, other role, sequence, grant option, auth_subject or DDL, and at most a SELECT of payment_bindings.order_id besides",
+        "0019 adds exactly the 10 Case column ACL entries (SELECT on public_ref, dedupe_key, reason_code, checkout_attempt_id and resolved_at, never order_id, which no statement reads; INSERT on dedupe_key, reason_code, order_id, checkout_attempt_id and details; none grantable, none table-level), changes no other ACL (app_api_runtime's Case grants included) and the catalog stays the 0010 required catalog exactly",
+        "The live table, any-column and per-column privileges of the role and PUBLIC equal the plan on the nine tables; every other statement on the Case table (ungranted SELECT, order_id included, and SELECT *, other-FK and auth_subject INSERT, any UPDATE including resolved_at and details, row locks, DELETE, TRUNCATE) is 42501 and the granted INSERT columns alone reach NOT NULL (23502)",
         "Over the TLS pool the unresolved-Case check, the epoch count, the INSERT ... ON CONFLICT DO NOTHING RETURNING public_ref and the re-select run, and a rollback leaves the Case count unchanged; app_email_runtime, app_runtime and PUBLIC hold nothing on the Case table"
       ],
       "expected_provider_postconditions": [],
@@ -49289,6 +49296,7 @@
         "One payment.checkout.provider_call for the creation and one for the lookup, each with provider STRIPE, operation_id RECON.CHECKOUT.UNKNOWN and the item's operation_execution_id; a failed lookup is one FAILED call at WARN"
       ],
       "expected_observability": [
+        "payment.order.review_required is level WARN, result SUCCESS and has no failure_class (user decision, plan v2.3)",
         "No log line contains a Session ID, a Checkout URL, an idempotency key, a Secret, an Authorization value, a dedupe key or Case details",
         "reconciliation.item.completed once per call for the Attempt; payment.order.review_required and lifecycle(OPEN) only when the Order moved; lifecycle(DEDUPE) on a convergence; none for review_already_open; none for commit_unknown; a failing logger never changes the result"
       ],

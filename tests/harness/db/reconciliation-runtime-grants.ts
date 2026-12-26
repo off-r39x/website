@@ -114,7 +114,7 @@ export const RECON_COLUMN_ACL_ENTRY_COUNT = 45;
 // 0019 is found by its name, `NNNN_checkout_reconciliation_case_grants.sql` (RECON_CASE_MIGRATION_FILE), never by the number 0019: the
 // number depends on the order in which this PR and the other grant migrations merge (#163 did the same for 0018). It is GRANT-only
 // (expand-only, schema-contract.json unchanged). What it grants app_reconciliation_runtime on app.consistency_review_cases, and nothing else:
-//   SELECT (public_ref, dedupe_key, reason_code, order_id, checkout_attempt_id, resolved_at)
+//   SELECT (public_ref, dedupe_key, reason_code, checkout_attempt_id, resolved_at)
 //       the unresolved-Case check (any reason, by Attempt), the epoch count (resolved Cases of the same reason and Attempt), the re-select
 //       after a 23505, and the RETURNING of the INSERT;
 //   INSERT (dedupe_key, reason_code, order_id, checkout_attempt_id, details)
@@ -129,7 +129,6 @@ export const RECON_CASE_SELECT_COLUMNS: readonly string[] = [
   "public_ref",
   "dedupe_key",
   "reason_code",
-  "order_id",
   "checkout_attempt_id",
   "resolved_at",
 ];
@@ -140,8 +139,8 @@ export const RECON_CASE_INSERT_COLUMNS: readonly string[] = [
   "checkout_attempt_id",
   "details",
 ];
-/** 6 SELECT + 5 INSERT column entries. */
-export const RECON_CASE_ACL_ENTRY_COUNT = 11;
+/** 5 SELECT + 5 INSERT column entries (review F-8: no statement reads order_id of the Case table, so it is not granted). */
+export const RECON_CASE_ACL_ENTRY_COUNT = 10;
 /** ACL entries (aclSnapshot form) 0019 may add besides the Case entries. */
 export const RECON_0019_ALLOWED_EXTRA_ACL_ENTRIES: readonly string[] = [
   `column:payment_bindings.order_id:${RECONCILIATION_ROLE}:SELECT:false`,

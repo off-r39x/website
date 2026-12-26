@@ -109,6 +109,7 @@ const contract = JSON.parse(readFileSync(contractUrl, "utf8")) as SchemaContract
 // process classifies a throw there as configuration (SPEC-160 OBS-SEC-011 3) and a throw while building the client as a
 // startup step (OBS-REC-011 2).
 // PR-L1-3c adds createCheckoutContinuationRepository, the NOOP record of API-CHK-001 (31 -> 32; plan C4-b).
+// PR-L1-3d adds createCheckoutReconciliationRepository (32 -> 33), the four transactions of the Checkout Attempt reconciliation.
 const EXPECTED_ROOT_EXPORTS = [
   "BusinessProfileNotFoundError",
   "DatabaseUnavailableError",
@@ -118,6 +119,7 @@ const EXPECTED_ROOT_EXPORTS = [
   "computeMigrationSetHash",
   "createCheckoutAttemptRepository",
   "createCheckoutContinuationRepository",
+  "createCheckoutReconciliationRepository",
   "createCurrentProfileRepository",
   "createDatabase",
   "createEntryPurchaseRepository",
@@ -202,13 +204,13 @@ describe("TC-DEV-DB-001-001 db package public surface", () => {
     expect(contract.schemas.map(([name]) => name)).toContain("app");
   });
 
-  it("TC-DEV-DB-001-001 @off-r39x/db root exports exactly the 32 runtime names", async () => {
+  it("TC-DEV-DB-001-001 @off-r39x/db root exports exactly the 33 runtime names", async () => {
     const rootModule = await import("@off-r39x/db");
 
     // (4) runtime exports only; type-only exports are erased and out of scope. Importing the
     // package must not open a connection: createDatabase is never called here.
     expect(Object.keys(rootModule).sort()).toEqual(EXPECTED_ROOT_EXPORTS);
-    expect(EXPECTED_ROOT_EXPORTS).toHaveLength(32);
+    expect(EXPECTED_ROOT_EXPORTS).toHaveLength(33);
     // The schema is intentionally not part of the root surface.
     expect(rootModule).not.toHaveProperty("businessProfiles");
     expect(rootModule).not.toHaveProperty("roleAssignments");

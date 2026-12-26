@@ -1566,7 +1566,7 @@ describe("TC-DB-FK-002-007 the cross-functional foreign keys restrict deletes an
 // them one by one). What this block keeps is that nothing else opened the two 0010 tables: no table-level privilege for
 // anybody, nothing for the other roles and PUBLIC, notification_requests open to app_api_runtime only through the three 0013 SELECT columns (closed to every other runtime role), and the column
 // ACL of the Case table is exactly the eleven entries of 0012 and 0014 (hand-written below) plus, since PR-L1-3d (0019), the
-// eleven column entries of app_reconciliation_runtime (SELECT 6, INSERT 5; the single hand-written source is
+// ten column entries of app_reconciliation_runtime (SELECT 5, INSERT 5; the single hand-written source is
 // tests/harness/db/reconciliation-runtime-grants.ts, RECON_CASE_*, checked on its own by TC-SEC-DB-001-017).
 const API_CASE_COLUMN_ACL = [
   // PR-L2-1d (0012) and PR-L1-2e-2a (0014), in column order. 0014 adds: the epoch count by Order (SELECT order_id) and the
@@ -1593,7 +1593,7 @@ const RECON_CASE_COLUMN_ACL = expectedReconCaseAclSnapshotAdditions().map((entry
   entry.replace(/^column:/, ""),
 );
 
-describe("TC-SEC-DB-001-007 no runtime role has a table-level privilege on the two cross-functional tables, and only the Case-table column privileges of 0012 and 0014 and 0019 (app_reconciliation_runtime: SELECT 6, INSERT 5) and 0013's notification_requests column privileges of app_api_runtime are open (plan U-7, PR-L2-1d, PR-L1-3d, real PostgreSQL 17)", () => {
+describe("TC-SEC-DB-001-007 no runtime role has a table-level privilege on the two cross-functional tables, and only the Case-table column privileges of 0012 and 0014 and 0019 (app_reconciliation_runtime: SELECT 5, INSERT 5) and 0013's notification_requests column privileges of app_api_runtime are open (plan U-7, PR-L2-1d, PR-L1-3d, real PostgreSQL 17)", () => {
   const PRIVILEGES = [
     "SELECT",
     "INSERT",
@@ -1630,7 +1630,7 @@ describe("TC-SEC-DB-001-007 no runtime role has a table-level privilege on the t
     }
   });
 
-  it("TC-SEC-DB-001-007 the table ACLs name only app_migrator, the only column ACL is the eleven entries of 0012 and 0014 on the Case table and the three 0013 SELECT entries on notification_requests, all of app_api_runtime, plus the eleven 0019 entries of app_reconciliation_runtime on the Case table, and no role may use the two identity sequences", async () => {
+  it("TC-SEC-DB-001-007 the table ACLs name only app_migrator, the only column ACL is the eleven entries of 0012 and 0014 on the Case table and the three 0013 SELECT entries on notification_requests, all of app_api_runtime, plus the ten 0019 entries of app_reconciliation_runtime on the Case table, and no role may use the two identity sequences", async () => {
     const withAcl = (
       await admin.query(
         `SELECT c.relname || '.' || a.attname || ':' ||

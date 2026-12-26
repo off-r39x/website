@@ -68,10 +68,27 @@ export type ReconciliationRigOptions = {
   readonly hooks?: RigHooks;
   readonly webOrigin?: string;
   readonly log?: StripeLogRig;
+  /**
+   * The variant of PR-L1-3d review F-6: the process's real monotonic clock (`performance.now`, the clock a lookup's `deadlineAt` is an absolute
+   * value of) for the store, the creator and the orchestration, and the lookup options are FORWARDED to the real `createStripeLookup`. `clock.advance`
+   * does nothing then (a case waits for real).
+   */
+  readonly realMonotonicClock?: boolean;
 };
 
 export function buildReconciliationRig(options: ReconciliationRigOptions) {
-  const clock = options.clock ?? createFakeMonotonicClock();
+  const clock: FakeMonotonicClock =
+    options.clock ??
+    (options.realMonotonicClock
+      ? {
+          now: () => performance.now(),
+          reads: () => 0,
+          advance: () => undefined,
+          set: () => undefined,
+          stepPerRead: () => undefined,
+          onRead: () => undefined,
+        }
+      : createFakeMonotonicClock());
   const state = { createdAtSec: options.createdAtSec ?? Math.floor(Date.now() / 1000) };
   const double = options.double ?? reconciliationDouble(() => state.createdAtSec);
   const hooks: RigHooks = options.hooks ?? {};
@@ -83,6 +100,8 @@ export function buildReconciliationRig(options: ReconciliationRigOptions) {
     });
   const trace: string[] = [];
   const calls = { claim: 0, precheck: 0, markFailed: 0, bind: 0, create: 0, lookup: 0 };
+  /** Every store answer in order (a case reads providerCallDeadlineMs of the claim here). */
+  const results: { method: StoreMethod; result: unknown }[] = [];
   const createOptions: unknown[] = [];
   const lookupOptions: unknown[] = [];
   const createRequests: CheckoutSessionRequest[] = [];
@@ -103,6 +122,7 @@ export function buildReconciliationRig(options: ReconciliationRigOptions) {
       trace.push(`store:${method}`);
       await hooks.beforeStore?.(method);
       const result = await (realStore[method] as (value: unknown) => Promise<unknown>)(input);
+      results.push({ method, result });
       trace.push(`store:${method}:returned`);
       await hooks.afterStore?.(method, result);
       return result;
@@ -146,8 +166,10 @@ export function buildReconciliationRig(options: ReconciliationRigOptions) {
       trace.push("lookup");
       lookupOptions.push(lookupOpts);
       await hooks.onRetrieve?.(id);
-      // The options are recorded, not forwarded: they are on the fake clock, the real lookup counts on performance.now().
-      const result = await realLookup.checkout(id);
+      // On the fake clock the options are recorded, not forwarded (the real lookup counts on performance.now()); with the real clock they are forwarded.
+      const result = options.realMonotonicClock
+        ? await realLookup.checkout(id, lookupOpts as never)
+        : await realLookup.checkout(id);
       await hooks.afterLookup?.(result);
       return result;
     },
@@ -169,6 +191,16 @@ export function buildReconciliationRig(options: ReconciliationRigOptions) {
     hooks,
     trace,
     calls,
+    results,
+    /** The claim's providerCallDeadlineMs (the monotonic value of start + 30 minutes), when the claim proceeded. */
+    providerCallDeadlineMs(): number {
+      const claim = results.find((entry) => entry.method === "claim")?.result as
+        | { providerCallDeadlineMs?: number }
+        | undefined;
+      if (typeof claim?.providerCallDeadlineMs !== "number")
+        throw new Error("the claim did not proceed");
+      return claim.providerCallDeadlineMs;
+    },
     createOptions,
     lookupOptions,
     createRequests,
