@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-100
 title: Database Design
-version: 2.13.0
+version: 2.14.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -975,7 +975,9 @@ is_active = false -> deactivated_at IS NOT NULL
 
 **DB-PAY-004:** Payment Bindingのamount / currencyはOrder snapshotとbinding transaction内で一致確認する。
 
-Trace: `PAY-CHK-004〜012`, `PAY-WHK-014〜015`, `PAY-IDM-001〜005`.
+**DB-PAY-008:** `stripe_payment_intent_id`・`stripe_charge_id`・`payment_completed_at`・`stripe_receipt_url` は、Bindingの作成（`SPEC-110` §29 transaction B）では `NULL` とし、Business Confirmation transaction（§48 の各Confirmation行）がOrderを `CONFIRMED` にするのと同じtransactionで、確定の根拠のPayment Bindingの行に書く（`SPEC-070` `PAY-CFM-015`、`UCR-070-004`）。値は呼出し側が確定の前にStripeからserver-to-serverで取り直した値とし、`stripe_payment_intent_id` はCheckout SessionのPaymentIntentのID、`stripe_charge_id` はそのPaymentIntentの `latest_charge` のChargeのID（PaymentIntentとそのChargeの `status` がともに `succeeded` の場合だけ。そうでなければ確定へ進まない。`PAY-CFM-015`）、`payment_completed_at` はそのChargeのStripe上の作成時刻（`created`）、`stripe_receipt_url` はそのChargeのReceipt URL（Stripeが返さなければ `NULL`）とする。Payment Bindingの行はOrderのrow lockの下で更新する（Bindingの作成も §48 のCheckout Bindingの行のとおりOrderを先にlockする）。確定の前提（`SPEC-150` `REL-PAY-017`）として、この行の `stripe_payment_intent_id`・`stripe_charge_id` が `NULL` か渡された値と同じであること、別のPayment Bindingが同じ値を持たないことを、UPDATEの前に読取りで確かめる（`DB-PAY-002`）。一意制約（`23505`）はその後の最後の防御であり、発火した場合の扱いは `SPEC-150` `REL-PAY-017` による（consistency failureとして全体をrollbackし、Caseを作らない）。既に `CONFIRMED` のOrder（`PAY-CFM-005` の再試行）では書かない。`stripe_receipt_url` は保存の時に `SPEC-140` `SEC-PAY-017` の照合をせず、書き換えない（照合は表示のたびに行う。`SPEC-180` §30.1）。
+
+Trace: `PAY-CHK-004〜012`, `PAY-WHK-014〜015`, `PAY-IDM-001〜005`, `PAY-CFM-015`.
 
 ## 22. `app.webhook_receipts`
 
@@ -1737,7 +1739,9 @@ WHERE resolved_at IS NULL;
 
 `SPEC-150` `REL-PAY-015` のCase（Checkout Attemptの照合の判定不能）は、対象FKに照合したAttemptの `checkout_attempt_id` と、そのAttemptのOrderの `order_id` の両方を使い、`details` は `{"condition": ..., "provider_status": ...}` だけとする（`REL-REC-020`。値の一覧は同規則）。本書は列・CHECK・indexを追加しない。
 
-Trace: `BR-ORD-010`, `PAY-REC-*`, `TQR-REC-*`, `KRK-REC-*`, `REL-AUTH-005`, `REL-AUTH-009`, `REL-PAY-015`, `REL-REC-016〜020`.
+`SPEC-150` `REL-PAY-017` のCase（Business Confirmation transactionで前提が成り立たず確定しない場合）は、対象FKに確定しようとしたOrderの `order_id` と、確定の根拠のPayment Bindingの `payment_binding_id` の両方を使い、`details` は `{"condition": ...}` だけとする（`REL-REC-021`。値の一覧は `REL-PAY-017`）。本書は列・CHECK・indexを追加しない。
+
+Trace: `BR-ORD-010`, `PAY-REC-*`, `TQR-REC-*`, `KRK-REC-*`, `REL-AUTH-005`, `REL-AUTH-009`, `REL-PAY-015`, `REL-PAY-017`, `REL-REC-016〜021`.
 
 ## 43.1 `app.idempotency_records`
 
@@ -2241,7 +2245,7 @@ Karaoke exclusionやactive Hold unique等を、既存違反を無視してapplic
 | DB-MNY-001〜003 | integer money / amount limit / Stripe exact comparison | `BR-SAL-*`, `PAY-ORD-*`, `INV-010-09` |
 | DB-ORD-001〜003 | Order purpose / source / snapshot integrity | `BR-ORD-*`, `DI-030-001〜003` |
 | DB-ENT-001〜003 | Entry capacity / ticket source idempotency | `BR-TKT-*`, `DI-030-004` |
-| DB-PAY-001〜007 | Active Checkout, Stripe IDs, Event / Refund dedupe | `PAY-CHK-*`, `PAY-WHK-*`, `PAY-IDM-*`, `PAY-RFD-*` |
+| DB-PAY-001〜008 | Active Checkout, Stripe IDs, Event / Refund dedupe, confirmation correlation | `PAY-CHK-*`, `PAY-WHK-*`, `PAY-IDM-*`, `PAY-RFD-*`, `PAY-CFM-015` |
 | DB-TQR-001〜006 | Ticket source unique、QR active cardinality、Check-in max1 | `TQR-*`, `DI-030-007` |
 | DB-KRK-001〜020 | Slot overlap、Hold max1、45m/5m/30m、Reservation/Ticket cardinality、no resale | `KRK-*`, `DI-030-005` |
 | DB-GDS-001〜005 | Inventory non-negative、allocation / handoff exactly-once | `BR-GDS-*`, `DI-030-006` |
@@ -2462,6 +2466,8 @@ Retry count、backoff、reconciliation、Review Case解消Runbookを定義する
 | UCR-150-006 | INCORPORATED | §19、§40、§43、§48（解放の前のcounterの確認と、Caseの対象・`details`。列・CHECK・indexは変えない）。要求と理由は `SPEC-150` §67 |
 | UCR-150-007 | INCORPORATED | §20（`provider_request_started_at` を記録する時点と、`NULL` の意味。列・CHECKは変えない）、§48（Attemptの作成・回復のlockの順。Pull Request #137 のレビュー）。要求と理由は `SPEC-150` §67 |
 | UCR-150-008 | INCORPORATED | §43（Checkout Attemptの照合のCaseの対象FKと `details`。列・CHECK・indexは変えない）。要求と理由は `SPEC-150` §67 |
+| UCR-150-011 | INCORPORATED | §43（Business Confirmation transactionで確定しない場合のCaseの対象FKと `details`。列・CHECK・indexは変えない）。要求と理由は `SPEC-150` §67 |
+| UCR-070-004 | INCORPORATED | §21 `DB-PAY-008`（`stripe_payment_intent_id`・`stripe_charge_id`・`payment_completed_at`・`stripe_receipt_url` を書くtransactionと値。列・CHECK・indexは変えない）。要求と理由は `SPEC-070` §55 |
 | UCR-070-001 | INCORPORATED | §32（Karaokeの `expires_at <= slot.usage_end - 10分`、`expires_at <= hold_expires_at`、Stripeの `created` とDBの時計のずれの検証 `created >= 現在時刻 - 5分`。列・CHECK・generated columnの式は変えない）。要求と理由は `SPEC-070` §55 |
 | UCR-110-020 | INCORPORATED | §43.1 `DB-IDM-002`、§48（`API-ORD-002` でProvider操作の前に記録を確定するtransactionの位置。列・CHECK・indexは変えない）。要求と理由は `SPEC-110` §66 |
 | UCR-030-005 | INCORPORATED | §15.1〜§15.3・§17 の名称のCHECK（`DB-SAL-003`。`ck_entry_ticket_offerings_name`、`ck_karaoke_sales_configurations_name`、`ck_goods_name`、`ck_order_items_item_name_snapshot`）、§13.5 `DB-SEED-003` の販売設定の名称の検証（trim後の値の保存）。要求と理由は `SPEC-030` §28 |

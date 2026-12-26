@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-070
 title: Order and Payment Specification
-version: 2.6.0
+version: 2.7.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -386,6 +386,8 @@ Stripe Eventの到着順序をDomain transition順序として信用しない。
 
 **PAY-WHK-015:** amount / currency / correlationの不一致は通常成功として補正せず、Orderが許可する場合 `REVIEW_REQUIRED`、Terminal OrderならConsistency Review Caseへ送る。Eventの `livemode` が当該環境のStripe modeと一致しない場合と、トップレベルの `account` が欠落・nullのいずれでもない場合（§8）は、§17.1 手順3で拒否し、Webhook Receiptを作らず、`REVIEW_REQUIRED`・Consistency Review Caseにしない（応答は `SPEC-110` §32）。
 
+**PAY-WHK-017:** 上の1〜10は、Business Confirmation transactionの前に確かめる（`SPEC-110` §32 手順3〜14）。11と12はBusiness Databaseの中の状態で、並行する確定・解放と競合するためlockの下でしか正しく判定できないので、Business Confirmation transactionがlockの取得の後に `SPEC-150` `REL-PAY-017` で確かめる（11は `PAYMENT_REFERENCE_CONFLICT`、12はEntryでは `ALLOCATION_NOT_HELD`・`OFFERING_COUNTER_INSUFFICIENT`。Karaoke・Goods・複合の12は、それぞれの確定の前に同条の表へ加える `condition`）。transactionの前の検証は、11・12を理由に確定を止めない。11・12が成り立たない場合は、確定せず、Order・Consistency Review Case・Webhook Receiptを `REL-PAY-017` に従って記録する（`UCR-150-011`）。11のうちCheckout Sessionが別のOrderに使われていないことは、Payment Bindingの一意性（`SPEC-100` `DB-PAY-002`）により3で確かめられる。
+
 ## 20. `checkout.session.expired`
 
 `checkout.session.expired` 受信時は、対象Orderがまだ未確定であり、Stripe上に成功Paymentが存在しないことを確認する。
@@ -413,6 +415,8 @@ Payment successのBusiness Causeは **`(Order, authoritative Stripe payment resu
 **PAY-CFM-004:** 必須Domain effectの一部が成立しない場合、部分成功を `CONFIRMED` としてCommitしない。
 
 **PAY-CFM-005:** 既存の正規Ticket / Reservation / Allocation / Goods stateが既に同じBusiness Causeから成立している場合、retryはそれを再利用し、新しい重複Entityを作らない。
+
+**PAY-CFM-015:** Order `CONFIRMED` と同じtransactionで、確定の根拠のPayment Bindingに、Stripe上の成功Payment（PaymentIntentとCharge）とのcorrelation、支払の完了時刻、Receipt URLを記録する（`SPEC-100` `DB-PAY-008`、`UCR-070-004`）。値は、確定を呼ぶ経路（`SPEC-110` §32 手順13のWebhook、`SPEC-150` §42 の照合、`SPEC-110` `API-ADM-REC-004`）が、確定の前にStripeからserver-to-serverで取り直したCheckout Sessionと、そのPaymentIntent、そのPaymentIntentの `latest_charge` のChargeの値とする。Browserの戻り、Clientの入力、Webhookのpayloadだけの値を使わない。Checkout Sessionが支払済みで完了している（`PAY-CHK-007`）のに、PaymentIntentがない、PaymentIntentの `status` が `succeeded` でない、`latest_charge` がない、またはそのChargeの `status` が `succeeded` でない場合は、成功Paymentを確かめられないものとして確定へ進めない（一時失敗として扱い、Orderを変えない。Webhookでは `SPEC-150` §27 の内部retry、照合では次のcadenceで再評価する）。既に別の値が記録されている場合と、同じPaymentIntent・Chargeが別のPayment Bindingにある場合は、確定せずReviewとする（`SPEC-150` `REL-PAY-017`）。既に `CONFIRMED` のOrder（`PAY-CFM-005`）の再試行では記録し直さない。
 
 ## 22. Entry Ticket confirmation
 
@@ -739,6 +743,8 @@ Order
 
 **PAY-ORD-012:** Stripe Receiptが一時取得不能でも、既存 `CONFIRMED` Order / Ticket / Reservation / Goods entitlementを削除・取消しない。
 
+Payment Bindingの成功Payment（PaymentIntent・Charge）とのcorrelation、支払の完了時刻、Receipt URLは、Order `CONFIRMED` と同じtransactionで記録する（`PAY-CFM-015`）。§38 の「Orderへ正規の成功Paymentが一意にcorrelate済み」と、`SPEC-110` `API-ORD-003` の `receipt` は、この記録を使う。
+
 # Part X — Authentication / Authorization
 
 ## 43. Purchase authorization
@@ -851,11 +857,12 @@ CSRF / CORS / CSP / rate limit / secret rotation / key management等の詳細は
 | `PAY-ORD-003〜008` | `FR-TKT-004〜008`, `FR-KRK-013〜014`, `FR-GDS-005〜007`, `FR-XFN-003`, `FR-XFN-016〜017`, `BR-SAL-001〜002`, `BR-ORD-002〜003`, `BR-ORD-011〜012`, `AR-ID-*`, `AR-AZ-012`, `DI-030-010〜011`, `INV-010-08〜09` |
 | `PAY-CHK-001〜013` | `FR-TKT-007〜010`, `FR-KRK-010〜016`, `FR-GDS-007〜008`, `FR-XFN-009`, `FR-XFN-026〜027`, `BR-ORD-001`, `BR-ORD-009`, `BR-TKT-002〜004`, `BR-KRK-003〜007`, `BR-GDS-002〜003`, `UF-TKT-001`, `UF-KRK-002`, `UF-GDS-001`, `UF-XFN-004`, `DI-030-001`, `DI-030-004〜006`, `DI-030-012`, `INV-010-01`, `INV-010-04`, `INV-010-10` |
 | `PAY-BRW-001〜003` | `FR-TKT-011`, `FR-TKT-017〜018`, `FR-KRK-017`, `FR-KRK-027`, `FR-GDS-009`, `FR-XFN-010`, `FR-XFN-028〜029`, `BR-ORD-004〜005`, `UF-XFN-001`, `PG-XFN-001`, `PG-MYP-003〜004`, `AR-OWN-*`, `INV-010-02`, `INV-010-07` |
-| `PAY-WHK-001〜016` | `FR-TKT-012〜013`, `FR-KRK-017`, `FR-KRK-020`, `FR-GDS-009〜010`, `FR-XFN-010〜013`, `FR-XFN-020〜021`, `BR-ORD-005〜010`, `UF-XFN-001`, `UF-XFN-003〜004`, `DI-030-002`, `DI-030-009`, `DI-030-012`, `INV-010-02`, `INV-010-07`, `INV-010-10` |
+| `PAY-WHK-001〜017` | `FR-TKT-012〜013`, `FR-KRK-017`, `FR-KRK-020`, `FR-GDS-009〜010`, `FR-XFN-010〜013`, `FR-XFN-020〜021`, `BR-ORD-005〜010`, `UF-XFN-001`, `UF-XFN-003〜004`, `DI-030-002`, `DI-030-009`, `DI-030-012`, `INV-010-02`, `INV-010-07`, `INV-010-10` |
 | `PAY-CFM-001〜005` | `BR-ORD-005〜007`, `DI-030-002〜003`, `DI-030-009`, `DI-030-012`, `INV-010-02〜03`, `INV-010-07`, `INV-010-10` |
 | `PAY-CFM-006〜007` | `FR-TKT-014〜016`, `FR-TKT-025〜026`, `BR-TKT-003〜007`, `UF-TKT-001`, `PG-TKT-001`, `DI-030-003〜004`, `DI-030-009`, `INV-010-03`, `INV-010-07` |
 | `PAY-CFM-008〜009` | `FR-KRK-017〜023`, `BR-KRK-004〜009`, `BR-KRK-013〜020`, `UF-KRK-002`, `PG-KRK-003`, `DI-030-003`, `DI-030-005`, `DI-030-009`, `INV-010-03〜04`, `INV-010-07` |
 | `PAY-CFM-010〜011` | `FR-GDS-009〜017`, `BR-GDS-003〜007`, `UF-GDS-001`, `PG-GDS-002`, `DI-030-006`, `DI-030-009`, `INV-010-07`, `INV-010-10` |
+| `PAY-CFM-015` | `FR-TKT-022`, `FR-MYP-010`, `INV-010-02`, `INV-010-07`, `INV-010-10` |
 | `PAY-CFM-012〜014` | `FR-CRT-007〜010`, `BR-ORD-013〜018`, `UF-CRT-001`, `PG-CRT-001`, `DI-030-009`, `DI-030-013`, `INV-010-07`, `INV-010-10` |
 | `PAY-FLR-001〜008` | `BR-ORD-008〜010`, `BR-TKT-002〜003`, `BR-KRK-006〜007`, `BR-GDS-006`, `UF-TKT-001`, `UF-KRK-002`, `UF-GDS-001`, `UF-XFN-001`, `UF-XFN-003〜004`, `FR-XFN-027〜029`, `INV-010-01`, `INV-010-04`, `INV-010-07`, `INV-010-10` |
 | `PAY-IDM-001〜009` | `FR-TKT-013〜015`, `FR-KRK-020〜023`, `FR-GDS-010〜011`, `FR-XFN-012〜014`, `BR-SAL-007`, `BR-ORD-006`, `BR-TKT-006`, `BR-KRK-014`, `BR-KRK-020`, `BR-GDS-003`, `DI-030-002〜006`, `DI-030-012`, `INV-010-02〜04`, `INV-010-10` |
@@ -979,9 +986,26 @@ CSRF / CORS / CSP / rate limit / secret rotation / key management等の詳細は
 - **本書側反映:** §8、§17.1 手順3、§19 の2、`PAY-WHK-015`、§54 項目34。
 - **残作業:** 実装（verifierの `account` の扱い）とそのTestは PR-L1-4a で行う。G9のProvider Contract Smokeでの確認は、Stripeのtest credentialが使える環境で行う。
 
+### UCR-070-004
+
+- **Status:** `INCORPORATED`（`SPEC-070 v2.7.0`、`SPEC-100 v2.14.0`、`SPEC-110 v2.28.0`、`SPEC-150 v3.2.0`、`SPEC-170 v2.21.0`。プロジェクト所有者の決定、2026-12-26。`SPEC-000` §8）
+- 対象: `SPEC-070`（§21 `PAY-CFM-015`、§42、§51）、`SPEC-100`（§21 `DB-PAY-008`）、`SPEC-110`（§32 手順13・15、§32.1、`API-ADM-REC-004`）、`SPEC-150`（§23 `REL-PAY-017` の `PAYMENT_REFERENCE_CONFLICT`）、`SPEC-170`（§32）
+- 改訂前の仕様: `SPEC-100` §21 はPayment Bindingに `stripe_payment_intent_id`・`stripe_charge_id`・`payment_completed_at`・`stripe_receipt_url` の列を持ち、`DB-PAY-002` はPaymentIntent・Chargeを複数のOrderへbindしないと定めるが、どのtransactionが、どの値を書くかを定めていなかった。一方で、§38 の返金の前提は「Orderへ正規の成功Paymentが一意にcorrelate済み」を求め、`SPEC-110` `API-ORD-003` の `receipt` は `payment_completed_at` とReceipt URLがあるPayment Bindingを前提としていた。
+- 要求する変更（決定）: (1) 4つの列は、Business Confirmation transactionがOrderを `CONFIRMED` にするのと同じtransactionで、確定の根拠のPayment Bindingに書く（`PAY-CFM-015`、`DB-PAY-008`）。Bindingの作成では `NULL` とする。(2) 値は、確定を呼ぶ経路（Webhook、照合、`API-ADM-REC-004`）が確定の前にStripeからserver-to-serverで取り直した値とする。`stripe_payment_intent_id` はCheckout Sessionの `payment_intent`、`stripe_charge_id` はそのPaymentIntentの `latest_charge`（PaymentIntentとそのChargeの `status` がともに `succeeded`）、`payment_completed_at` はそのChargeの `created`、`stripe_receipt_url` はそのChargeの `receipt_url`（`null` なら `NULL`）とする。Checkout Sessionの取得で `payment_intent.latest_charge` を展開すれば、`SPEC-110` §32 手順13の取得のほかにStripeを呼ばない。(3) PaymentIntent・Chargeが得られない、または `succeeded` でない場合は確定へ進めない（一時失敗）。(4) 既に別の値がある場合と、別のPayment Bindingが同じ値を持つ場合は、確定せず `SPEC-150` `REL-PAY-017` の `PAYMENT_REFERENCE_CONFLICT` とする。(5) 既に `CONFIRMED` のOrderの再試行では書き直さない。
+- 理由: 確定と別のtransactionで書くと、`CONFIRMED` なのに成功Paymentとのcorrelationがない期間ができ、processの停止で欠けたまま残る。補うには新しい照合が要り、その間は返金の前提とReceiptの表示が成り立たない。同じtransactionで書けば、`DB-PAY-002` の確認も確定の前にOrderのlockの下で行える。`payment_completed_at` は、Stripeが支払の完了時刻の専用の項目を持たないため（Checkout Sessionは `created`・`expires_at`、PaymentIntentは `created`・`canceled_at` だけ）、成功したChargeの作成時刻とする。経路（Webhook・照合・管理者の復旧）によらず同じ値になり、Eventの `created` のように照合の経路で得られない値に依存しない。確定の時刻はOrderの `confirmed_at` が持つ。
+- Stripeの文書の確認（2026-12-26、docs.stripe.com の Checkout Session object、PaymentIntent object、Charge object、Expanding responses）: Checkout Sessionの `payment_intent` はnullableでexpand可能、PaymentIntentの `latest_charge` はnullable（確認が試行されるまで `null`）でexpand可能、Chargeの `receipt_url` はnullable、`created` はobjectの作成時刻、`status` は `succeeded`・`pending`・`failed`。expandは4段まで再帰的に指定できる。Sessionが `complete`・`paid` のときに `payment_intent` が必ずあるとは書かれていないため、(3) で取り直せない場合を扱う。
+- 検討した別案: (1) 確定の後の別のtransaction（Webhookの後処理、または新しい照合）で書く案。上の理由で採らなかった。(2) Bindingの作成（`SPEC-110` §29 transaction B）で書く案。支払の前にはPaymentIntentのChargeが確定していないため採らなかった。(3) `payment_completed_at` を確定のtransactionの時刻にする案。Orderの `confirmed_at` と同じ値になり、Stripe上の支払の時刻を表さないため採らなかった。(4) Webhookの場合にEventの `created` を使う案。照合と管理者の復旧の経路にEventがないため採らなかった。
+- 変更しない場合の影響: PR-L1-4b の確定のtransactionが4つの列を書かず、`API-ORD-003` の `receipt` が常に `null` になり、返金（PR-L1-7）の前提「成功Paymentが一意にcorrelate済み」をどの値で確かめるかが決まらない。
+- 影響を受ける可能性がある仕様書: `SPEC-100`（§21。列・CHECK・indexは変えない。同じ変更で改めた）、`SPEC-110`（§32、§32.1、`API-ADM-REC-004`。応答は変えない。同じ変更で改めた）、`SPEC-150`（`REL-PAY-017`。同じ変更で改めた）、`SPEC-140`（`SEC-PAY-017` は表示のたびの照合であり、保存の時には照合しない。変更不要）、`SPEC-160`（`OBS-PAY-001` はPaymentIntent・ChargeのIDをrestricted logに許す。変更不要）、`SPEC-180`（§30.1 は保存済みの `stripe_receipt_url` を書き換えない。変更不要）、`SPEC-170`（§32のTest。同じ変更で改めた）。
+- 範囲外として残す事項: 返金（§39）でStripeへ渡すPaymentIntent・Chargeの選び方と、Refundの照合での使い方。返金の実装（PR-L1-7）の前に確かめる。
+- **本書側反映:** §21 `PAY-CFM-015`、§42、§51。
+- **残作業:** 実装（確定のtransactionの入力と書込み）はPR-L1-4bで、Stripeからの取り直し（展開を含む）はPR-L1-4c・4dで行う。
+
 ### 他仕様書のUCRの反映
 
 `SPEC-150` `UCR-150-010`（Checkout Sessionの失効による支払可能性の終了）を、v2.6.0 で §6 の `EXPIRED` の定義（Checkout Sessionの有効期限の終了を含める）、§26（期限前の失効では一時確保を保持しない）、§11（失効後の回復を有効にしない）、§25 の表と `PAY-FLR-003`（Payment Deadlineの前に失効したSession（明示cancelの失効によるものを含む）の `checkout.session.expired` を処理し、未支払と失効を確かめた場合は、Payment Deadlineの前でも `EXPIRED`）、§27 の3（`SPEC-150` `REL-PAY-016` への参照）、§30（Checkout Session失効の行）へ反映した。§20 のWebhookの処理、§27 の手順とState、`PAY-FLR-002` は変えない。要求・理由・検討した別案は `SPEC-150` §67 に記録した。
+
+`SPEC-150` `UCR-150-011`（Business Confirmation transactionの前提とConsistency Review Case）を、v2.7.0 で §19 `PAY-WHK-017` へ反映した。§19 の11・12は、transactionの前ではなく、確定のtransactionがlockの後に `SPEC-150` `REL-PAY-017` で確かめる（Pull Request #173 のレビューを受けて、§19 の「すべて検証できるまでBusiness Confirmationへ進めない」と、transactionの中でCaseを記録する規則の順序を合わせた）。要求・理由・検討した別案は `SPEC-150` §67 に記録した。
 
 `SPEC-140` `UCR-140-005`（署名検証の成功の後の拒否）を、v2.5.0 で §17.1 手順3、§19 の2、`PAY-WHK-015`、§54 項目34へ反映した。`livemode` の不一致は §17.1 手順3でReceiptを作らずに拒否し、Reviewへ送らない。amount / currency / correlationの不一致のReviewは変えない。要求・理由・検討した別案は `SPEC-140` §101.11 に記録した。
 
