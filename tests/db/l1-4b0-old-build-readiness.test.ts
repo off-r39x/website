@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import type { LogEvent } from "@off-r39x/observability";
 import { Client, Pool } from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { INTERVAL_STYLE_OPTION } from "../../packages/db/src/database.ts";
 import {
   checkReadiness,
@@ -24,23 +24,41 @@ import { readinessFailures } from "../harness/db/readiness-events.ts";
 import { testSessionOptions } from "../harness/db/session-options.ts";
 
 // SPEC-180 INF-HLT-006, PR-L1-4b-0 (TC-INF-HLT-006-026): the build released before the confirmation grants migration
-// bundles every migration before that file and the required catalog of the release schema contract. The confirmation
-// grants migration only GRANTs column privileges to app_api_runtime (UPDATE on orders, entry_sales_allocations and
-// webhook_receipts, INSERT on entry_tickets and notification_requests, SELECT on payment_bindings and
-// notification_requests; no DDL), so schema-contract.json, which records no ACL, is the same for that build and this one:
-// the current requiredCatalog is the old build's required catalog (the exact comparison against the live catalog of the
-// old migration set below proves it). The 0010 fixture is not used, unlike the earlier grant cases: a migration before
-// this file may hold DDL of its own (the sale limit CHECKs of PR-SL-2, depending on the merge order), and then the 0010
-// fixture is no longer the catalog of the build before this file. Applying the real file to the database of that build
-// must leave it Ready for the setup, API and Reconciliation identities (the API identity is the one whose privileges
-// change, and the readiness runtime-privilege check must still accept it: no DELETE, no DDL) and keep every row written
-// before (SPEC-170 section 22 items 8 and 9, INF-RBK-002). Real PostgreSQL 17 (TST-GEN-004, TST-DB-001).
+// bundles every migration before that file and the required catalog of that time, the fixed fixture
+// fixtures/db/required-catalog-0010.json. The migrations from 0011 up to the one before this file only GRANT, so
+// schema-contract.json at that build is still the catalog of 0010 (byte for byte at the time of writing; the exact
+// comparison against the live catalog of the old migration set below proves it). The confirmation grants migration only
+// GRANTs column privileges to app_api_runtime (UPDATE on orders, entry_sales_allocations and webhook_receipts, INSERT on
+// entry_tickets and notification_requests, SELECT on payment_bindings and notification_requests; no DDL), so the required
+// catalog, which records no ACL, does not change. Applying the real file to the database of that build must leave it
+// Ready for the setup, API and Reconciliation identities (the API identity is the one whose privileges change, and the
+// readiness runtime-privilege check must still accept it: no DELETE, no DDL) and keep every row written before
+// (SPEC-170 section 22 items 8 and 9, INF-RBK-002). Real PostgreSQL 17 (TST-GEN-004, TST-DB-001).
 //
 // The old build is reproduced without a production test hook, as in l1-3d0-old-build-readiness.test.ts: its migration
 // set is a temporary copy of the repository migrations before the confirmation grants file (readiness runs with that
-// directory as cwd). The next release applies the migrations up to that file only, from its own temporary copy, so a
-// later migration does not change this scenario. The file is found by its name after the number
-// (CONFIRMATION_MIGRATION_FILE), not by the number "0020", which depends on the merge order with the other migrations.
+// directory as cwd) and its required catalog is the fixed fixture above (vi.mock below), not the current
+// schema-contract.json, which a later migration with DDL (PR-L3-1, for example) changes. The next release applies the
+// migrations up to that file only, from its own temporary copy, so a later migration does not change this scenario. The
+// file is found by its name after the number (CONFIRMATION_MIGRATION_FILE), not by the number "0020", which depends on
+// the merge order with the other migrations.
+//
+// Merge order: if a migration with DDL is merged before this file (the sale limit CHECKs of PR-SL-2, for example), the
+// catalog of the build before this file is no longer the 0010 fixture and the first case below fails. The PR merged
+// later then adds the fixture of the build before this file (fixtures/db/required-catalog-<that migration's number>.json,
+// the schema-contract.json of that time) and points OLD_FIXTURE and the vi.mock path to it.
+
+const OLD_FIXTURE = "fixtures/db/required-catalog-0010.json";
+
+vi.mock("../../packages/db/src/schema-contract.ts", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../packages/db/src/schema-contract.ts")>();
+  const { readFileSync } = await import("node:fs");
+  const { resolve: resolvePath } = await import("node:path");
+  // cwd is tests/ (the backend runner), as REPO_MIGRATIONS below assumes.
+  // The path is repeated here because vi.mock is hoisted above OLD_FIXTURE.
+  const fixture = resolvePath(process.cwd(), "fixtures/db/required-catalog-0010.json");
+  return { ...actual, requiredCatalog: JSON.parse(readFileSync(fixture, "utf8")) };
+});
 
 const sourceUrl = process.env.TEST_DATABASE_URL;
 const caPath = process.env.TEST_DATABASE_CA;
@@ -178,7 +196,7 @@ describe("the build before the confirmation grants stays Ready after they are ap
       });
     await insert("notification_requests", {
       business_cause_key: subject(30),
-      notification_type: "ORDER_CONFIRMATION",
+      notification_type: "ENTRY_PURCHASE_CONFIRMED",
       recipient_profile_id: profile,
       source_order_id: confirmed.order,
       state: "PENDING",
@@ -299,14 +317,15 @@ describe("the build before the confirmation grants stays Ready after they are ap
   }, TIMEOUT);
 
   it(
-    "TC-INF-HLT-006-026 INF-HLT-006 the old build's required catalog (the release schema contract) is exactly a database of the migrations before the confirmation grants, and that build is Ready on it",
+    "TC-INF-HLT-006-026 INF-HLT-006 the old build's required catalog (the fixed fixture of the build before the confirmation grants) is exactly a database of the migrations before them, and that build is Ready on it",
     async () => {
       expect(await journal()).toEqual(oldVersions);
       expect(
         oldVersions.some((version) => CONFIRMATION_MIGRATION_FILE.test(`${version}.sql`)),
       ).toBe(false);
-      const contractTuples = Object.values(requiredCatalog as Record<string, unknown[][]>).flat();
-      expect(contractTuples.length).toBeGreaterThan(0);
+      // requiredCatalog is the mocked fixture, not the current schema-contract.json.
+      const fixtureTuples = Object.values(requiredCatalog as Record<string, unknown[][]>).flat();
+      expect(fixtureTuples.length, OLD_FIXTURE).toBeGreaterThan(0);
       expect(catalogSatisfies(await liveCatalog(), requiredCatalog, "exact")).toBe(true);
 
       const pool = new Pool({ connectionString: url, max: 1, options: READINESS_OPTIONS });
@@ -379,8 +398,8 @@ describe("the build before the confirmation grants stays Ready after they are ap
       // Every table keeps exactly its rows, ids and values (generated columns included); the grants add no table.
       expect(await history(oldTables)).toEqual(before);
       expect(await appTables()).toEqual(oldTables);
-      // The grants hold no DDL: the catalog is still exactly the old build's required catalog, so only the longer
-      // journal makes INF-HLT-006 item 4 judge the old build.
+      // The grants hold no DDL: the catalog is still exactly the old build's fixture, so only the longer journal makes
+      // INF-HLT-006 item 4 judge the old build.
       expect(catalogSatisfies(await liveCatalog(), requiredCatalog, "exact")).toBe(true);
       // The scenario is not vacuous: the grants really took effect, and still nothing the plan leaves out.
       expect(await apiProbes()).toEqual(probes.map(() => true));

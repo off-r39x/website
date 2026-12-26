@@ -1564,8 +1564,11 @@ describe("TC-DB-FK-002-007 the cross-functional foreign keys restrict deletes an
 
 // PR-L2-1d: migration 0012 opens the Case table to app_api_runtime by column privileges only (TC-SEC-DB-001-009 checks
 // them one by one). What this block keeps is that nothing else opened the two 0010 tables: no table-level privilege for
-// anybody, nothing for the other roles and PUBLIC, notification_requests open to app_api_runtime only through the three 0013 SELECT columns (closed to every other runtime role), and the column
-// ACL of the Case table is exactly the eleven entries of 0012 and 0014 (hand-written below).
+// anybody, nothing for the other roles and PUBLIC, notification_requests open to app_api_runtime only through the three
+// 0013 SELECT columns and the confirmation grants (TC-SEC-DB-001-017: INSERT of six columns, never
+// source_reservation_id, and SELECT of four more columns; no UPDATE) and closed to every other runtime role, and the
+// column ACL of the two tables is exactly the eleven Case entries of 0012 and 0014 and the thirteen notification_requests
+// entries of 0013 and the confirmation grants (hand-written below).
 const API_CASE_COLUMN_ACL = [
   // PR-L2-1d (0012) and PR-L1-2e-2a (0014), in column order. 0014 adds: the epoch count by Order (SELECT order_id) and the
   // Case of a counter shortage (INSERT order_id, details).

@@ -1,21 +1,24 @@
 // PR-L1-4b-0 test harness: the privileges the confirmation grants migration adds for app_api_runtime (plan
 // 20261226-l1-4b-confirm-entry-purchase, section 3.7 "the confirmed list"; SEC-DB-001..003, SPEC-100 section 53 / section
-// 57, SPEC-180 section 22.2, SPEC-110 section 32 steps 5-9 / 16, DB-PAY-005, DB-ENT-001, DB-TQR-001, DB-XFN-001). Written
-// by hand from the plan, never read from the live database or from the migration, so a grant that is too wide or too
-// narrow shows up as a difference. No database connection of its own: callers pass a pg client or pool.
+// 57, SPEC-180 section 22.2, SPEC-110 section 32 step 15 (the Business Confirmation transaction of section 32.1) and step
+// 16 (the Receipt result), DB-PAY-005, DB-ENT-001, DB-TQR-001, DB-XFN-001). Written by hand from the plan, never read from
+// the live database or from the migration, so a grant that is too wide or too narrow shows up as a difference. No
+// database connection of its own: callers pass a pg client or pool. "plan step n" below is a step of the plan's section
+// 1.1: plan steps 1-8 run inside SPEC-110 section 32 step 15, and plan step 9 is SPEC-110 section 32 step 16.
 //
 // What the migration grants (and nothing else), to app_api_runtime only, column level, no grant option:
-//   orders                   UPDATE (confirmed_at)                                     step 7, the CONFIRMED move
-//   entry_sales_allocations  UPDATE (committed_at)                                     step 5, HELD -> COMMITTED
+//   orders                   UPDATE (confirmed_at)                                     plan step 7, CONFIRMED
+//   entry_sales_allocations  UPDATE (committed_at)                                     plan step 5, COMMITTED
 //   entry_tickets            INSERT (order_id, order_item_id, order_purpose, owner_profile_id, issuance_ordinal, state)
-//                                                                                      step 6, ticket issuance
-//   payment_bindings         SELECT (amount_total, currency)                           step 1 and the amount check
+//                                                                                      plan step 6, tickets
+//   payment_bindings         SELECT (amount_total, currency)                           plan step 1, amount check
 //   notification_requests    INSERT (business_cause_key, notification_type, recipient_profile_id, source_order_id,
 //                                    state, render_context)
 //                            SELECT (business_cause_key, recipient_profile_id, source_reservation_id, render_context)
-//                                                                                      step 8 and the SPEC-120 section
-//                                                                                      8.3 recheck
-//   webhook_receipts         UPDATE (processing_state, processed_at, last_error_code)  step 9 (SPEC-110 section 32 step 16)
+//                                                                                      plan step 8 and the SPEC-120
+//                                                                                      section 8.3 recheck
+//   webhook_receipts         UPDATE (processing_state, processed_at, last_error_code)  plan step 9 (SPEC-110
+//                                                                                      section 32 step 16)
 // Not granted, on purpose: payment_bindings UPDATE and its Stripe identifier columns (plan Q6 / U-2), entry_tickets
 // valid_from / valid_until (plan Q5: NULL) and every other Ticket column, notification_requests INSERT of
 // source_reservation_id, sent_at and any UPDATE, consistency_review_cases (plan U-1: the PR-L1-4b migration), any other
@@ -163,7 +166,7 @@ interface Queryable {
 }
 type PoolLike = { query(text: string): Promise<unknown> };
 
-type LiveColumn = { column: string; useDefault: boolean; assignment: string };
+type LiveColumn = { column: string; useDefault: boolean };
 
 async function liveColumnsOf(client: Queryable, table: string): Promise<LiveColumn[]> {
   const rows = (
@@ -179,7 +182,6 @@ async function liveColumnsOf(client: Queryable, table: string): Promise<LiveColu
   return rows.map((row) => ({
     column: row.column_name,
     useDefault: row.use_default,
-    assignment: row.use_default ? "DEFAULT" : `"${row.column_name}"`,
   }));
 }
 
@@ -192,8 +194,10 @@ async function liveColumnsOf(client: Queryable, table: string): Promise<LiveColu
  *   adds any other live column (identity and generated ones take DEFAULT; the privilege check still comes first) is
  *   refused;
  * - UPDATE: each granted column passes the privilege check (`= DEFAULT WHERE false`), each live column outside the set is
- *   refused, and so is a granted column set together with an ungranted one; the four row locks pass because some column
- *   is updatable (PostgreSQL ties them to the UPDATE privilege) and are refused where none is;
+ *   refused, and so is a granted column set together with an ungranted one; every UPDATE assigns DEFAULT, never the
+ *   column itself, so it needs no SELECT privilege and a refusal is the missing UPDATE privilege, not a missing SELECT;
+ *   the four row locks pass because some column is updatable (PostgreSQL ties them to the UPDATE privilege) and are
+ *   refused where none is;
  * - DELETE and TRUNCATE: refused.
  * Nothing is written: every statement that passes the privilege check is `WHERE false` or fails on a constraint.
  */
@@ -249,11 +253,11 @@ export async function expectApiTableBehavior(
     await refuse(insertOf(row));
 
   const update = [...grants.update];
-  for (const { column, assignment } of live.filter((row) => !update.includes(row.column))) {
-    await refuse(`UPDATE app.${table} SET "${column}" = ${assignment} WHERE false`);
+  for (const { column } of live.filter((row) => !update.includes(row.column))) {
+    await refuse(`UPDATE app.${table} SET "${column}" = DEFAULT WHERE false`);
     if (update.length > 0)
       await refuse(
-        `UPDATE app.${table} SET "${update[0]}" = DEFAULT, "${column}" = ${assignment} WHERE false`,
+        `UPDATE app.${table} SET "${update[0]}" = DEFAULT, "${column}" = DEFAULT WHERE false`,
       );
   }
   for (const column of update)

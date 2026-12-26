@@ -4,8 +4,7 @@ import { join, resolve } from "node:path";
 import { Client, type Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createDatabase, runMigrations } from "../../packages/db/src/index.ts";
-import { catalogSatisfies } from "../../packages/db/src/readiness.ts";
-import { catalogQuery, requiredCatalog } from "../../packages/db/src/schema-contract.ts";
+import { catalogQuery } from "../../packages/db/src/schema-contract.ts";
 import {
   CHECKOUT_API_INSERT_COLUMNS,
   CHECKOUT_API_SELECT_COLUMNS,
@@ -56,13 +55,15 @@ import {
 
 // PR-L1-4b-0 (TC-SEC-DB-001-017): the confirmation grants migration gives app_api_runtime, and only it, the column
 // privileges the Entry purchase confirmation transaction of PR-L1-4b runs (plan 20261226-l1-4b-confirm-entry-purchase,
-// section 3.7 "the confirmed list"; SPEC-110 section 32 steps 5-9 / 16, SPEC-070 section 17.1, SPEC-120 section 8.2 /
-// 8.3; SEC-DB-001..003, SPEC-100 section 53 / section 57, SPEC-180 section 22.2; DB-PAY-005, DB-ENT-001, DB-TQR-001,
-// DB-XFN-001): UPDATE (confirmed_at) on orders, UPDATE (committed_at) on entry_sales_allocations, INSERT of six columns on
-// entry_tickets, SELECT (amount_total, currency) on payment_bindings, INSERT of six and SELECT of four columns on
-// notification_requests, and UPDATE (processing_state, processed_at, last_error_code) on webhook_receipts. The expected
-// sets are the hand-written constants of tests/harness/db/confirmation-runtime-grants.ts and of the harness files of the
-// earlier grants, never read from the live database or from the migration file.
+// section 3.7 "the confirmed list"; SPEC-110 section 32 step 15, the Business Confirmation transaction of section 32.1,
+// and step 16, the Receipt result; SPEC-070 section 17.1, SPEC-120 section 8.2 / 8.3 / 10; SEC-DB-001..003, SPEC-100
+// section 53 / section 57, SPEC-180 section 22.2; DB-PAY-005, DB-ENT-001, DB-ENT-002, DB-TQR-001, DB-XFN-001): UPDATE
+// (confirmed_at) on orders, UPDATE (committed_at) on entry_sales_allocations, INSERT of six columns on entry_tickets,
+// SELECT (amount_total, currency) on payment_bindings, INSERT of six and SELECT of four columns on notification_requests,
+// and UPDATE (processing_state, processed_at, last_error_code) on webhook_receipts. The expected sets are the
+// hand-written constants of tests/harness/db/confirmation-runtime-grants.ts and of the harness files of the earlier
+// grants, never read from the live database or from the migration file. "Plan step n" below is a step of the plan's
+// section 1.1: plan steps 1-8 run inside SPEC-110 section 32 step 15, and plan step 9 is SPEC-110 section 32 step 16.
 //
 // Deliberately absent: payment_bindings UPDATE and its Stripe identifier columns (plan Q6, UCR U-2), entry_tickets
 // valid_from / valid_until (plan Q5: NULL), notification_requests source_reservation_id INSERT, sent_at and UPDATE, and
@@ -76,11 +77,11 @@ import {
 //
 // The database is first built from a temporary copy of the migrations before the confirmation grants file (the ACLs and
 // the catalog are snapshotted), then that file is applied from a second temporary copy with the production runner. Later
-// migrations are ignored, so a migration that grants more later does not change what this file checks. The file is found
-// by its name after the number (CONFIRMATION_MIGRATION_FILE), not by the number "0020", which depends on the merge order
-// with the other migrations; renaming it to another number keeps every case below valid. The catalog is compared with the
-// one before the file and with the release schema contract (requiredCatalog), not with the 0010 fixture: the migrations
-// before this file may hold DDL of their own (the sale limit CHECKs of PR-SL-2, for example), and this file holds none.
+// migrations are ignored, so a migration that grants more or changes the schema later does not change what this file
+// checks. The file is found by its name after the number (CONFIRMATION_MIGRATION_FILE), not by the number "0020", which
+// depends on the merge order with the other migrations; renaming it to another number keeps every case below valid. That
+// the file holds no DDL is shown by the catalog being the same before and after it; the catalog is not compared with the
+// release schema contract (requiredCatalog), which a later migration with DDL (PR-L3-1, for example) changes.
 
 const url = process.env.TEST_DATABASE_URL;
 const caPath = process.env.TEST_DATABASE_CA;
@@ -107,7 +108,10 @@ let aclAfter: string[] = [];
 let catalogBefore: unknown;
 let catalogAfter: unknown;
 
-/** The synthetic Entry Order the positive case confirms (and rolls back): AWAITING_PAYMENT, two tickets, one Binding. */
+/**
+ * The synthetic Entry Order the positive case confirms (and rolls back): AWAITING_PAYMENT, two tickets on one HELD
+ * Allocation whose quantity the Offering holds, one Binding and one RECEIVED Receipt.
+ */
 interface World {
   readonly profileId: string;
   readonly orderId: string;
@@ -115,6 +119,9 @@ interface World {
   readonly itemId: string;
   readonly sessionId: string;
   readonly eventId: string;
+  readonly eventRowId: string;
+  readonly offeringId: string;
+  readonly allocationId: string;
 }
 let world: World;
 
@@ -149,9 +156,9 @@ async function seedWorld(): Promise<World> {
   const profileId = await insert("business_profiles", {
     auth_subject: "00000000-0000-4000-8000-0000004b0001",
   });
-  const event = await insert("events", { name: "合成イベント 4b0" });
-  const offering = await insert("entry_ticket_offerings", {
-    event_id: event,
+  const eventRowId = await insert("events", { name: "合成イベント 4b0" });
+  const offeringId = await insert("entry_ticket_offerings", {
+    event_id: eventRowId,
     currency: "JPY",
     sales_starts_at: "2030-01-01T00:00:00Z",
     sales_ends_at: "2030-01-02T00:00:00Z",
@@ -160,6 +167,8 @@ async function seedWorld(): Promise<World> {
     sale_control_state: "ENABLED",
     sales_capacity: 100,
     purchase_limit: 4,
+    // The Offering holds the HELD quantity of the Allocation below (DB-ENT-002).
+    held_quantity: 2,
   });
   const orderId = await insert("orders", {
     purchase_cause_key: "00000000-0000-4000-8000-0000004b0002",
@@ -180,13 +189,13 @@ async function seedWorld(): Promise<World> {
     unit_amount: 1000,
     currency: "JPY",
     item_name_snapshot: "合成明細 4b0",
-    entry_offering_id: offering,
+    entry_offering_id: offeringId,
   });
-  await insert("entry_sales_allocations", {
+  const allocationId = await insert("entry_sales_allocations", {
     order_item_id: itemId,
     order_id: orderId,
     purpose: "ENTRY_TICKET_PURCHASE",
-    offering_id: offering,
+    offering_id: offeringId,
     quantity: 2,
     state: "HELD",
   });
@@ -215,7 +224,17 @@ async function seedWorld(): Promise<World> {
     payload_sha256: DIGEST,
     canonical_snapshot: JSON.stringify({ event_id: eventId }),
   });
-  return { profileId, orderId, orderRef, itemId, sessionId, eventId };
+  return {
+    profileId,
+    orderId,
+    orderRef,
+    itemId,
+    sessionId,
+    eventId,
+    eventRowId,
+    offeringId,
+    allocationId,
+  };
 }
 
 /** Every row of the six tables (and the Offering counters), as jsonb, in a stable order: the before / after of a rollback. */
@@ -411,7 +430,7 @@ describe("TC-SEC-DB-001-017 the confirmation grants migration gives app_api_runt
     expect(parsed[`UPDATE ${ENTRY_TICKETS}`]).toBeUndefined();
   });
 
-  it("TC-SEC-DB-001-017 the migration adds exactly the 23 column ACL entries of the plan (none grantable, all app_api_runtime, no table ACL entry), takes none away, changes no other table, column or sequence ACL, and the catalog is unchanged and equals the release schema contract exactly (the file holds no DDL)", async () => {
+  it("TC-SEC-DB-001-017 the migration adds exactly the 23 column ACL entries of the plan (none grantable, all app_api_runtime, no table ACL entry), takes none away, changes no other table, column or sequence ACL, and the catalog is the same before and after the file (it holds no DDL)", async () => {
     expectGrantFile();
     expect(aclBefore.length, "the ACL snapshot is not vacuous").toBeGreaterThan(0);
     expect(aclBefore.filter((entry) => !aclAfter.includes(entry))).toEqual([]);
@@ -440,8 +459,11 @@ describe("TC-SEC-DB-001-017 the confirmation grants migration gives app_api_runt
     expect(outside(aclAfter)).toEqual(outside(aclBefore));
     const others = (acl: string[]) => acl.filter((entry) => !entry.includes(`:${API}:`));
     expect(others(aclAfter)).toEqual(others(aclBefore));
+    // The file holds no DDL: the catalog is the same before and after it.
+    expect(Object.values(catalogBefore as Record<string, unknown[]>).flat().length).toBeGreaterThan(
+      0,
+    );
     expect(catalogAfter).toEqual(catalogBefore);
-    expect(catalogSatisfies(catalogAfter, requiredCatalog, "exact")).toBe(true);
   });
 
   it("TC-SEC-DB-001-017 the live table, any-column and per-column privileges of the four runtime roles and PUBLIC equal the plan on the six tables (no difference): app_api_runtime holds the earlier grants plus the confirmation columns, app_reconciliation_runtime keeps exactly its 0018 columns, app_email_runtime, app_runtime and PUBLIC hold nothing; no runtime role may use the identity sequences of the six tables (the ACL snapshot case proves no sequence ACL changed)", async () => {
@@ -486,15 +508,27 @@ describe("TC-SEC-DB-001-017 the confirmation grants migration gives app_api_runt
   });
 
   it(
-    "TC-SEC-DB-001-017 over the API TLS pool the statements of the confirmation transaction pass: the Binding's amount and currency read by Session ID, the Order and the Receipt take FOR UPDATE, the Allocation moves HELD -> COMMITTED with committed_at, two Tickets are inserted (RETURNING only the 0013 columns), the Order moves to CONFIRMED with confirmed_at, the Order Confirmation request is inserted with ON CONFLICT (business_cause_key) DO NOTHING and read back for the SPEC-120 section 8.3 recheck, the Receipt moves to PROCESSED with processed_at and last_error_code; a rollback leaves nothing",
+    "TC-SEC-DB-001-017 over the API TLS pool every statement of the confirmation transaction passes in the order of plan section 1.1 (Order -> Allocation -> Offering): the Binding's amount and currency read by Session ID, the Order FOR UPDATE, the Allocations FOR UPDATE in id order, the Offering FOR UPDATE, the Order Items and the Event name read, the Allocation moved HELD -> COMMITTED with committed_at and the Offering counters moved by its quantity, two Tickets inserted (RETURNING only the 0013 columns), the Order moved to CONFIRMED with confirmed_at, the ENTRY_PURCHASE_CONFIRMED request inserted with ON CONFLICT (business_cause_key) DO NOTHING and read back for the SPEC-120 section 8.3 recheck, the Receipt moved to PROCESSED with processed_at and last_error_code (SPEC-110 section 32 step 16); a rollback leaves nothing",
     async () => {
       expectGrantFile();
       const before = await snapshot();
+      // The Receipt's state and updated_at as the intake hands them to the dispatch (SPEC-110 section 32 steps 6 / 9 /
+      // 10): the step 16 update is conditional on both. Read outside the transaction, as the intake did.
+      const handedOver = (
+        await poolOf(API).query(
+          `SELECT processing_state, updated_at::text AS updated_at
+             FROM app.webhook_receipts WHERE stripe_event_id = $1`,
+          [world.eventId],
+        )
+      ).rows;
+      expect(handedOver).toHaveLength(1);
+      expect(handedOver[0]?.processing_state).toBe("RECEIVED");
       const client = await poolOf(API).connect();
       try {
         await client.query("BEGIN");
         try {
-          // Step 1: the Binding of the Session, with the amount that the confirmation compares.
+          // Plan step 1: the Binding of the Session, with the amount that the confirmation compares (plan section 3.4),
+          // then its Order FOR UPDATE.
           const binding = await client.query(
             `SELECT order_id::text AS order_id, amount_total::text AS amount_total, currency, is_active
                FROM app.payment_bindings WHERE stripe_checkout_session_id = $1`,
@@ -504,33 +538,88 @@ describe("TC-SEC-DB-001-017 the confirmation grants migration gives app_api_runt
             { order_id: world.orderId, amount_total: "2000", currency: "JPY", is_active: true },
           ]);
           const order = await client.query(
-            `SELECT state, total_amount::text AS total_amount, currency, customer_profile_id::text AS owner
+            `SELECT state, public_ref::text AS ref, total_amount::text AS total_amount, currency,
+                    customer_profile_id::text AS owner, purpose
                FROM app.orders WHERE id = $1::bigint FOR UPDATE`,
             [world.orderId],
           );
           expect(order.rows).toEqual([
             {
               state: "AWAITING_PAYMENT",
+              ref: world.orderRef,
               total_amount: "2000",
               currency: "JPY",
               owner: world.profileId,
+              purpose: "ENTRY_TICKET_PURCHASE",
             },
           ]);
-          const receipt = await client.query(
-            `SELECT processing_state, updated_at::text AS updated_at
-               FROM app.webhook_receipts WHERE stripe_event_id = $1 FOR UPDATE`,
-            [world.eventId],
-          );
-          expect(receipt.rows).toHaveLength(1);
-          // Step 5: the Allocation is committed.
-          const committed = await client.query(
-            `UPDATE app.entry_sales_allocations SET state = 'COMMITTED', committed_at = transaction_timestamp()
-              WHERE order_id = $1::bigint AND state = 'HELD'
-              RETURNING order_item_id::text AS item, quantity`,
+          // Plan step 2: the Entry Allocations of the Order in id order, FOR UPDATE.
+          const allocations = await client.query(
+            `SELECT id::text AS id, order_item_id::text AS item, offering_id::text AS offering, quantity, state
+               FROM app.entry_sales_allocations WHERE order_id = $1::bigint ORDER BY id FOR UPDATE`,
             [world.orderId],
           );
-          expect(committed.rows).toEqual([{ item: world.itemId, quantity: 2 }]);
-          // Step 6: the Tickets (valid_from / valid_until stay NULL, plan Q5); RETURNING names 0013 columns only.
+          expect(allocations.rows).toEqual([
+            {
+              id: world.allocationId,
+              item: world.itemId,
+              offering: world.offeringId,
+              quantity: 2,
+              state: "HELD",
+            },
+          ]);
+          // Plan step 3: their Offerings in id order, FOR UPDATE (SPEC-100 section 19 / 47 / 48).
+          const offerings = await client.query(
+            `SELECT id::text AS id, event_id::text AS event_id, held_quantity, committed_quantity
+               FROM app.entry_ticket_offerings WHERE id = ANY($1::bigint[]) ORDER BY id FOR UPDATE`,
+            [allocations.rows.map((row) => row.offering)],
+          );
+          expect(offerings.rows).toEqual([
+            {
+              id: world.offeringId,
+              event_id: world.eventRowId,
+              held_quantity: 2,
+              committed_quantity: 0,
+            },
+          ]);
+          // Plan step 4 (the checks of plan sections 3.3 / 3.4) and the render context of plan section 3.5: the Order
+          // Items in line order and the Event name.
+          const items = await client.query(
+            `SELECT id::text AS id, line_no, quantity, unit_amount::text AS unit_amount, currency, item_name_snapshot
+               FROM app.order_items WHERE order_id = $1::bigint ORDER BY line_no`,
+            [world.orderId],
+          );
+          expect(items.rows).toEqual([
+            {
+              id: world.itemId,
+              line_no: 1,
+              quantity: 2,
+              unit_amount: "1000",
+              currency: "JPY",
+              item_name_snapshot: "合成明細 4b0",
+            },
+          ]);
+          const eventName = await client.query(
+            "SELECT name FROM app.events WHERE id = $1::bigint",
+            [offerings.rows[0]?.event_id],
+          );
+          expect(eventName.rows).toEqual([{ name: "合成イベント 4b0" }]);
+          // Plan step 5: the Allocation is committed, and the Offering counters move by the committed quantity.
+          const committed = await client.query(
+            `UPDATE app.entry_sales_allocations SET state = 'COMMITTED', committed_at = transaction_timestamp()
+              WHERE id = ANY($1::bigint[]) AND state = 'HELD'
+              RETURNING offering_id::text AS offering, quantity`,
+            [allocations.rows.map((row) => row.id)],
+          );
+          expect(committed.rows).toEqual([{ offering: world.offeringId, quantity: 2 }]);
+          const counters = await client.query(
+            `UPDATE app.entry_ticket_offerings
+                SET held_quantity = held_quantity - $2::integer, committed_quantity = committed_quantity + $2::integer
+              WHERE id = $1::bigint RETURNING held_quantity, committed_quantity`,
+            [world.offeringId, committed.rows[0]?.quantity],
+          );
+          expect(counters.rows).toEqual([{ held_quantity: 0, committed_quantity: 2 }]);
+          // Plan step 6: the Tickets (valid_from / valid_until stay NULL, plan Q5); RETURNING names 0013 columns only.
           const tickets = await client.query(
             `INSERT INTO app.entry_tickets (order_id, order_item_id, order_purpose, owner_profile_id, issuance_ordinal, state)
              SELECT $1::bigint, $2::bigint, 'ENTRY_TICKET_PURCHASE', $3::bigint, n, 'VALID' FROM generate_series(1, 2) n
@@ -538,7 +627,7 @@ describe("TC-SEC-DB-001-017 the confirmation grants migration gives app_api_runt
             [world.orderId, world.itemId, world.profileId],
           );
           expect(tickets.rows.map((row) => row.issuance_ordinal).sort()).toEqual([1, 2]);
-          // Step 7: the Order is confirmed.
+          // Plan step 7: the Order is confirmed.
           const confirmed = await client.query(
             `UPDATE app.orders SET state = 'CONFIRMED', confirmed_at = transaction_timestamp(),
                     updated_at = transaction_timestamp()
@@ -546,12 +635,22 @@ describe("TC-SEC-DB-001-017 the confirmation grants migration gives app_api_runt
             [world.orderId],
           );
           expect(confirmed.rows).toEqual([{ state: "CONFIRMED" }]);
-          // Step 8: the Order Confirmation request, idempotent by Business Cause, and its recheck (SPEC-120 section 8.3).
+          // Plan step 8: the ENTRY_PURCHASE_CONFIRMED request (SPEC-120 section 10), idempotent by Business Cause, and
+          // its recheck (SPEC-120 section 8.3).
           const cause = "00000000-0000-4000-8000-0000004b0003";
-          const context = JSON.stringify({ order_ref: world.orderRef, total: { amount: 2000 } });
+          const context = JSON.stringify({
+            event_name: eventName.rows[0]?.name,
+            order_ref: world.orderRef,
+            confirmed_at: "2030-01-01T01:00:00.000Z",
+            total: { amount: 2000, currency: "JPY" },
+            entry_items: items.rows.map((row) => ({
+              offering_name: row.item_name_snapshot,
+              quantity: row.quantity,
+            })),
+          });
           const enqueue = `INSERT INTO app.notification_requests
                (business_cause_key, notification_type, recipient_profile_id, source_order_id, state, render_context)
-             VALUES ($1::uuid, 'ORDER_CONFIRMATION', $2::bigint, $3::bigint, 'PENDING', $4::jsonb)
+             VALUES ($1::uuid, 'ENTRY_PURCHASE_CONFIRMED', $2::bigint, $3::bigint, 'PENDING', $4::jsonb)
              ON CONFLICT (business_cause_key) DO NOTHING RETURNING business_cause_key::text AS cause`;
           const values = [cause, world.profileId, world.orderId, context];
           expect((await client.query(enqueue, values)).rows).toEqual([{ cause }]);
@@ -565,7 +664,7 @@ describe("TC-SEC-DB-001-017 the confirmation grants migration gives app_api_runt
           expect(recheck.rows).toEqual([
             {
               cause,
-              notification_type: "ORDER_CONFIRMATION",
+              notification_type: "ENTRY_PURCHASE_CONFIRMED",
               recipient: world.profileId,
               order_id: world.orderId,
               source_reservation_id: null,
@@ -573,17 +672,19 @@ describe("TC-SEC-DB-001-017 the confirmation grants migration gives app_api_runt
               render_context: JSON.parse(context),
             },
           ]);
-          // Step 9 (SPEC-110 section 32 step 16): the Receipt and the other result columns in the same statement.
+          // Plan step 9 (SPEC-110 section 32 step 16): the Receipt and the other result columns in the same statement,
+          // conditional on the state and updated_at the intake handed over.
           const finalised = await client.query(
             `UPDATE app.webhook_receipts
                 SET processing_state = 'PROCESSED', processed_at = transaction_timestamp(), last_error_code = NULL,
                     updated_at = transaction_timestamp()
-              WHERE stripe_event_id = $1 AND processing_state = 'RECEIVED' AND updated_at = $2::timestamptz
+              WHERE stripe_event_id = $1 AND processing_state = $2 AND updated_at = $3::timestamptz
               RETURNING processing_state`,
-            [world.eventId, receipt.rows[0]?.updated_at],
+            [world.eventId, handedOver[0]?.processing_state, handedOver[0]?.updated_at],
           );
           expect(finalised.rows).toEqual([{ processing_state: "PROCESSED" }]);
-          // The other outcome of step 16 writes the error code (FAILED_RETRYABLE), again in one statement.
+          // The other outcome of SPEC-110 section 32 step 16 writes the error code (FAILED_RETRYABLE), again in one
+          // statement.
           const retry = await client.query(
             `UPDATE app.webhook_receipts
                 SET processing_state = 'FAILED_RETRYABLE', processed_at = NULL, last_error_code = 'SYNTHETIC_4B0',
@@ -598,7 +699,7 @@ describe("TC-SEC-DB-001-017 the confirmation grants migration gives app_api_runt
       } finally {
         client.release();
       }
-      // The rollback left nothing.
+      // The rollback left nothing (the Offering counters included).
       expect(await snapshot()).toEqual(before);
     },
     TIMEOUT,
@@ -656,7 +757,8 @@ describe("TC-SEC-DB-001-017 the confirmation grants migration gives app_api_runt
       ])
         await refused(pool, `UPDATE app.notification_requests SET ${assignment} WHERE false`);
       await refused(pool, "SELECT sent_at FROM app.notification_requests");
-      // orders and the Allocations: the money, the owner and the identity stay fixed.
+      // orders and the Allocations: the money, the owner and the identity stay fixed. Each UPDATE below assigns DEFAULT,
+      // so it needs no SELECT and the 42501 is the missing UPDATE privilege itself.
       for (const column of [
         "total_amount",
         "currency",
@@ -664,11 +766,11 @@ describe("TC-SEC-DB-001-017 the confirmation grants migration gives app_api_runt
         "purpose",
         "public_ref",
       ])
-        await refused(pool, `UPDATE app.orders SET "${column}" = "${column}" WHERE false`);
+        await refused(pool, `UPDATE app.orders SET "${column}" = DEFAULT WHERE false`);
       for (const column of ["quantity", "offering_id", "held_at", "order_id"])
         await refused(
           pool,
-          `UPDATE app.entry_sales_allocations SET "${column}" = "${column}" WHERE false`,
+          `UPDATE app.entry_sales_allocations SET "${column}" = DEFAULT WHERE false`,
         );
       // webhook_receipts: the Event, its digest and snapshot never change.
       for (const column of [
@@ -678,10 +780,7 @@ describe("TC-SEC-DB-001-017 the confirmation grants migration gives app_api_runt
         "event_type",
         "received_at",
       ])
-        await refused(
-          pool,
-          `UPDATE app.webhook_receipts SET "${column}" = "${column}" WHERE false`,
-        );
+        await refused(pool, `UPDATE app.webhook_receipts SET "${column}" = DEFAULT WHERE false`);
       await refused(pool, "SELECT processed_at, last_error_code FROM app.webhook_receipts");
       // The Case table is not part of this migration (plan U-1): no target column beyond 0012 / 0014.
       for (const column of ["payment_binding_id", "entry_ticket_id", "checkout_attempt_id"])
