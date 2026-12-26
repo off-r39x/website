@@ -5,7 +5,7 @@
 // resource cases of PR-L2-5a to PR-L2-5d. Synthetic data only; nothing here is reachable from production code.
 //
 // The table is one of a closed union that only test code writes (never a client value), so interpolating it is not an injection
-// path. Use it with the setup (administrator) connection; a runtime connection may read inside its own transaction.
+// path. Use it with the setup (administrator) connection, or with a runtime connection inside a transaction that is rolled back.
 import type { ClientBase } from "pg";
 
 /** The tables whose rows an administrator edits with an `expected_updated_at` (DB-TIM-004). */

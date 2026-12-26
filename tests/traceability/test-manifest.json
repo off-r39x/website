@@ -22501,14 +22501,14 @@
       "expected_http": null,
       "expected_domain_postconditions": [
         "app.ts exports exactly ApiFailure, createApp, requireCapability, requirePrincipal and requireVerifiedEmail at runtime and keeps its type exports",
-        "The ordered (method, path) list of createApp().routes for both configurations equals the list recorded before the split plus the PR-L2-1a profile entries (GET guard and handler, PATCH guard, body validator and handler), the PR-L2-1b provision entries (POST guard, body validator and handler), the PR-L1-2b purchase eligibility entries (POST guard, body validator and handler, mounted after the profile routes) and the PR-L2-3 public read entries (GET guard, query validator and handler for each of the six public paths, mounted first) and the PR-GK-4 Goods public read entries (the two Goods paths, after API-PUB-012); no staff, admin or webhook path, no public path but the eight public read paths and no self path other than /api/v1/self/principal, /api/v1/self/profile, /api/v1/self/profile/provision, /api/v1/self/purchases/eligibility and /api/v1/self/orders/:order_ref is mounted",
+        "The ordered (method, path) list of createApp().routes for both configurations equals the list recorded before the split plus the PR-L2-1a profile entries (GET guard and handler, PATCH guard, body validator and handler), the PR-L2-1b provision entries (POST guard, body validator and handler), the PR-L1-2b purchase eligibility entries (POST guard, body validator and handler, mounted after the profile routes) and the PR-L2-3 public read entries (GET guard, query validator and handler for each of the six public paths, mounted first) and the PR-GK-4 Goods public read entries (the two Goods paths, after API-PUB-012); no staff or webhook path, no path under /api/v1/admin/role-assignments but the three Role Assignment routes, no public path but the eight public read paths and no self path other than /api/v1/self/principal, /api/v1/self/profile, /api/v1/self/profile/provision, /api/v1/self/purchases/eligibility and /api/v1/self/orders/:order_ref is mounted",
         "PR-L1-2e-1a: the base registry mounts GET /api/v1/self/orders/:order_ref (API-ORD-003) as a guard entry and a handler entry (no query validator: the Operation reads no query), after the purchase eligibility entries, for both configurations; the change is by the specification (a new Operation), not by the implementation",
         "PR-L1-2d-2: an app given a purchaseStart dependency mounts, besides the four entries of POST /api/v1/self/purchases/entry, the four entries of POST /api/v1/self/purchases/cart (guard, body validator, admission, handler); an app without it has neither, and nothing else changes",
         "PR-L1-2e-1b: the base registry mounts GET /api/v1/self/orders (API-ORD-001) as a guard entry, a query validator entry and a handler entry, after the API-ORD-003 entries (the builder adds the list after the detail), for both configurations, and /api/v1/self/orders joins the self paths that may be mounted; the change is by the specification (a new Operation), not by the implementation",
         "PR-L1-2e-3: an app with the orderCancellation dependency mounts POST entries (a guard, a body validator and a handler at least) on /api/v1/self/orders/:order_ref/cancel and nothing else changes; apps without it never have the path",
         "PR-L1-3c review F-1: an app given purchaseStart (which now requires checkoutContinuation) also mounts the four entries (guard, body, admission, handler) of POST /api/v1/self/orders/:order_ref/checkout (API-CHK-001) with the Entry and Cart entries; every other route is unchanged",
-        "PR-L2-4a: the base registry mounts GET /api/v1/admin/role-assignments (API-ADM-ROL-001) for both configurations as at least a guard, a query validator and a handler entry, GET only, right after the self routes and before the auth proxy (the app without its Role Assignment store answers 503, so the route is not conditional); it is the only admin path mounted; the change is by the specification (a new Operation), not by the implementation",
-        "PR-L2-4b: the same builder mounts, after the list entries, POST /api/v1/admin/role-assignments (API-ADM-ROL-002: a guard, a body validator, an admission and a handler) and POST /api/v1/admin/role-assignments/:role_assignment_ref/deactivate (API-ADM-ROL-003: a guard, a reference check, an admission and a handler) for both configurations, so the admin paths are exactly ROL-001, ROL-002 and ROL-003 (3, 4 and 4 entries, in this order); the change is by the specification (new Operations), not by the implementation"
+        "PR-L2-4a: the base registry mounts GET /api/v1/admin/role-assignments (API-ADM-ROL-001) for both configurations as at least a guard, a query validator and a handler entry, GET only, right after the self routes and before the auth proxy (the app without its Role Assignment store answers 503, so the route is not conditional); it is the only path under /api/v1/admin/role-assignments mounted; the change is by the specification (a new Operation), not by the implementation",
+        "PR-L2-4b: the same builder mounts, after the list entries, POST /api/v1/admin/role-assignments (API-ADM-ROL-002: a guard, a body validator, an admission and a handler) and POST /api/v1/admin/role-assignments/:role_assignment_ref/deactivate (API-ADM-ROL-003: a guard, a reference check, an admission and a handler) for both configurations, so the routes under /api/v1/admin/role-assignments (API-ADM-ROL-*) are exactly ROL-001, ROL-002 and ROL-003 (3, 4 and 4 entries, in this order); the admin routes of other resources are outside this case; the change is by the specification (new Operations), not by the implementation"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -50834,7 +50834,8 @@
         "SPEC-160-36.3",
         "OBS-AUD-005",
         "AR-ROLE-012",
-        "SEC-ABU-029"
+        "SEC-ABU-029",
+        "SPEC-110-46.1-10"
       ],
       "system_invariant_ids": [],
       "api_operation_ids": [],
@@ -50844,11 +50845,11 @@
       "clock_instant": null,
       "concurrency_seed": null,
       "fault_points": ["synthetic_exception"],
-      "expected_http": [403, 401, 503, 200],
+      "expected_http": [403, 401, 503, 200, 400, 404, 409],
       "expected_domain_postconditions": [
         "PR-L2-5-0 L2-5 common helper (G5 security, synthetic evidence; G8 not executed): a missing dependency or a failed resource prerequisite is 503 before any token is verified or Principal read and writes no denial; no token (401), an Email that is not verified and a verified Principal with no Business Profile are refused with no denial",
         "A Staff-only Principal and a Principal with no Role get the existing AuthFailure denied (403) rethrown and the store is called exactly once with the Operation given to the guard, public_content.manage, the response's request id, an execution id, actor type STAFF or AUTHENTICATED_USER, the Actor's Business Profile, target type PUBLIC_CONTENT and a target reference only when the route supplies a lower-case canonical UUID (otherwise null); the input holds no body, query or header value",
-        "A store that answers failed temporary, failed unexpected or throws leaves the refusal unchanged and logs observability.audit.write_failed once at ERROR; an Administrator (also with Staff) reaches the handler with authorizationConfirmed set and no denial; the Role is read on every request; a 400, 404 or 409 thrown after the guard writes no denial; request headers, query and body naming a Role change nothing"
+        "A store that answers failed temporary, failed unexpected or throws leaves the refusal unchanged and logs observability.audit.write_failed once at ERROR; an Administrator (also with Staff) reaches the handler with authorizationConfirmed set and no denial; the Role is read on every request; a 400, 404 or 409 thrown after the guard writes no denial; request headers, query and body naming a Role change nothing; a denialTargetRef of the route that throws leaves the answer a 403 denied, the store is called once with a null target and no audit failure is logged"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],

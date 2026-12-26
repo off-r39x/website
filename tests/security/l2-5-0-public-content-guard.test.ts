@@ -391,6 +391,25 @@ describe("TC-SEC-AZ-009-001 the guard of the public content administration refus
       }
     });
 
+  it("TC-SEC-AZ-009-001 (d-3) a denialTargetRef of the route that throws changes nothing: the answer is still the 403 denied, the store is called once with a null target, and no audit failure is logged", async () => {
+    for (const kind of ["staff_only", "no_role"] as const) {
+      const r = rig({
+        kind,
+        withExecution: true,
+        denialTargetRef: () => {
+          throw new Error("synthetic target failure");
+        },
+      });
+      const res = await r.send();
+      expect(res.status, kind).toBe(403);
+      expect((r.thrown[0] as AuthFailure).kind, kind).toBe("denied");
+      expect(r.denials.calls, kind).toHaveLength(1);
+      expect(r.denials.calls[0]?.targetRef, kind).toBeNull();
+      expect(writeFailures(r.records), kind).toHaveLength(0);
+      expect(r.order, kind).not.toContain("handler");
+    }
+  });
+
   it("TC-SEC-AZ-009-001 (d-2) auditCapabilityDenial never throws: null when written, the class of a failed answer, and `unexpected` for an exception of the store", async () => {
     const input = {
       operationId: "API-ADM-CNT-007",

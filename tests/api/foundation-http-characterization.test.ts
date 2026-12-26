@@ -1281,6 +1281,10 @@ describe("TC-DEV-API-002-002 route table and public surface of app.ts (DEV-API-0
     ...[1, 2, 3, 4, 5].map(() => ["POST", DEACTIVATE_PATH]),
   ];
   const isAdminPath = (path: string | undefined) => (path ?? "").startsWith("/api/v1/admin");
+  // Only the Role Assignment routes are asserted here (API-ADM-ROL-*); the admin routes of other resources are the subject of
+  // their own cases (PR-L2-5a to PR-L2-5d), so a route added under another admin path does not change this list.
+  const isRolPath = (path: string | undefined) =>
+    path === ROL_PATH || (path ?? "").startsWith(`${ROL_PATH}/`);
   const MIDDLEWARE_AND_RPC = [
     ["ALL", "/*"],
     ["ALL", "/*"],
@@ -1366,7 +1370,7 @@ describe("TC-DEV-API-002-002 route table and public surface of app.ts (DEV-API-0
     ["POST", "/auth/email-otp/verify-email"],
   ];
   const allRoutesOf = (r: Rig) => r.app.routes.map(({ method, path }) => [method, path]);
-  /** The mounted routes without the admin entries (they are asserted in order by the case on the admin paths below). */
+  /** The mounted routes without the admin entries (the Role Assignment ones are asserted in order by the case below). */
   const routesOf = (r: Rig) => allRoutesOf(r).filter(([, path]) => !isAdminPath(path));
 
   it("exports exactly the five runtime names and keeps the three type exports", async () => {
@@ -1396,11 +1400,11 @@ describe("TC-DEV-API-002-002 route table and public surface of app.ts (DEV-API-0
     expect(routesOf(fullRig())).toEqual([...SELF_AND_BEFORE, ...authRoutes, ...HEALTH]);
   });
 
-  it("every app mounts the three admin Role Assignment routes, GET and POST on /api/v1/admin/role-assignments and POST on its deactivate path (3, 4 and 4 entries), right after the self routes and before the auth proxy, and no other admin path: the app without its Role Assignment store answers 503, so they are not conditional (PR-L2-4a, PR-L2-4b)", () => {
+  it("every app mounts the three admin Role Assignment routes, GET and POST on /api/v1/admin/role-assignments and POST on its deactivate path (3, 4 and 4 entries), right after the self routes and before the auth proxy, and no other path under /api/v1/admin/role-assignments: the app without its Role Assignment store answers 503, so they are not conditional (PR-L2-4a, PR-L2-4b)", () => {
     for (const r of [minimalRig(), fullRig()]) {
       const all = allRoutesOf(r);
-      const onAdmin = all.filter(([, path]) => isAdminPath(path));
-      expect(onAdmin).toEqual(ROL_ENTRIES);
+      const onRoleAssignments = all.filter(([, path]) => isRolPath(path));
+      expect(onRoleAssignments).toEqual(ROL_ENTRIES);
       const start = MIDDLEWARE_AND_RPC.length - ROL_ENTRIES.length;
       expect(all.slice(start, start + ROL_ENTRIES.length)).toEqual(ROL_ENTRIES);
       // Directly before them is the last self route (the order list); directly after, the auth proxy or the health routes.
@@ -1472,7 +1476,7 @@ describe("TC-DEV-API-002-002 route table and public surface of app.ts (DEV-API-0
     );
   });
 
-  it("no staff or webhook path, no admin path but the three Role Assignment routes (GET and POST /api/v1/admin/role-assignments, POST its deactivate path), no public path but the twelve public read paths (the eight of PR-L2-3 / PR-GK-4 and the four Karaoke ones of PR-GK-5, UCR-110-029) and no self path other than principal, profile, the purchase eligibility, the order list and the order detail is mounted", () => {
+  it("no staff or webhook path, no path under /api/v1/admin/role-assignments but the three Role Assignment routes (GET and POST /api/v1/admin/role-assignments, POST its deactivate path), no public path but the twelve public read paths (the eight of PR-L2-3 / PR-GK-4 and the four Karaoke ones of PR-GK-5, UCR-110-029) and no self path other than principal, profile, the purchase eligibility, the order list and the order detail is mounted", () => {
     const publicReadPaths = [
       "/api/v1/public/event",
       "/api/v1/public/faqs",
@@ -1490,7 +1494,7 @@ describe("TC-DEV-API-002-002 route table and public surface of app.ts (DEV-API-0
     ];
     for (const r of [minimalRig(), fullRig()]) {
       for (const [method, path] of allRoutesOf(r) as [string, string][]) {
-        if (path.startsWith("/api/v1/admin")) {
+        if (isRolPath(path)) {
           expect([ROL_PATH, DEACTIVATE_PATH], path).toContain(path);
           expect(path === ROL_PATH ? ["GET", "POST"] : ["POST"], path).toContain(method);
         }

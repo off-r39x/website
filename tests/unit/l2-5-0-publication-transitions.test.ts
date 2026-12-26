@@ -66,6 +66,10 @@ describe("TC-SPEC-030-8-2-001 the Publication State transitions are exactly the 
     expect(sources("PUBLISHED")).toEqual(["DRAFT"]);
     expect(sources("DRAFT")).toEqual(["ARCHIVED", "PUBLISHED"]);
     expect(sources("ARCHIVED")).toEqual(["DRAFT", "PUBLISHED"]);
+    // The order is the table's, not an alphabetical one (no sort here).
+    expect([...publicationSourcesOf("PUBLISHED")]).toEqual(["DRAFT"]);
+    expect([...publicationSourcesOf("DRAFT")]).toEqual(["PUBLISHED", "ARCHIVED"]);
+    expect([...publicationSourcesOf("ARCHIVED")]).toEqual(["PUBLISHED", "DRAFT"]);
     for (const to of STATES) {
       expect(Object.isFrozen(publicationSourcesOf(to)), to).toBe(true);
       // Every source is a transition of the table, and every transition of the table to `to` is a source.
