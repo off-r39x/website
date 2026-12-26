@@ -79,14 +79,8 @@ afterAll(async () => {
   await admin?.end();
 });
 
-/** The Sponsor Logo repository on `pool` (named by the plan, C3: createSponsorLogoAdminRepository(pool)). */
-function repositoryFor(pool: Pool): unknown {
-  const factory = (dbPackage as unknown as Record<string, unknown>)
-    .createSponsorLogoAdminRepository;
-  if (typeof factory !== "function")
-    throw new Error("@off-r39x/db does not export createSponsorLogoAdminRepository yet");
-  return factory(pool);
-}
+/** The Sponsor Logo repository on `pool` (createSponsorLogoAdminRepository(pool), PR-L2-5d-1 C3). */
+const repositoryFor = (pool: Pool) => dbPackage.createSponsorLogoAdminRepository(pool);
 
 const principalOf = (profile: SeededProfile, roles: string[]): PrincipalRecord => ({
   directory: { authSubject: profile.authSubject, emailVerified: true },
@@ -109,7 +103,10 @@ function appFor(
       verifier: { verify: async () => ({ subject: actor.authSubject }) },
       store: { findByAuthSubject: async () => principalOf(actor, roles) },
     },
-    ...{ sponsorLogos: repositoryFor(pool), listCursorKey: KEY },
+    // The Capability denial Audit is the shared repository of PR-L2-5-0 (SPEC-160 §36.3), not a Sponsor Logo function.
+    capabilityDenials: dbPackage.createCapabilityDenialRepository(pool),
+    sponsorLogos: repositoryFor(pool),
+    listCursorKey: KEY,
   });
   const send = (path: string) =>
     app.request(`${API}${path}`, { headers: { Authorization: `Bearer ${GOOD}` } }, peer());
@@ -310,7 +307,7 @@ describe("TC-API-006-501 the Sponsor Logos of the Event, every Publication State
     expect(await roleAuditRows(admin, ["API-ADM-CNT-017", "API-ADM-CNT-018"])).toEqual([]);
   });
 
-  it("TC-API-006-501 (f) the database decides nothing about who may read: a Staff-only Principal and a Principal with no Role are 403 AUTHORIZATION_DENIED and no sponsor_logos statement is sent; each refusal is one denial Audit Event (PRIVILEGED_OPERATION_DENIED, CAPABILITY_DENIED, the Actor's Profile, no Role used, no target, an empty summary) naming the Operation, and nothing else is written", async () => {
+  it("TC-API-006-501 (f) the database decides nothing about who may read: a Staff-only Principal and a Principal with no Role are 403 AUTHORIZATION_DENIED and no sponsor_logos statement is sent; each refusal is one denial Audit Event written by the shared createCapabilityDenialRepository (PRIVILEGED_OPERATION_DENIED, CAPABILITY_DENIED, capability public_content.manage, target type PUBLIC_CONTENT, the Actor's Profile, no Role used, no target reference, an empty summary) naming the Operation, and nothing else is written", async () => {
     const before = await readSideCounts(admin);
     const watched = failingStatement(runtime.pool, /(?!)/, sqlstateError("XX000"));
     const staff = await appFor(actor, watched.pool, ["STAFF"]).list();
@@ -328,8 +325,11 @@ describe("TC-API-006-501 the Sponsor Logos of the Event, every Publication State
       actor_type: "STAFF",
       actor_ref: actor.ref,
       effective_role: null,
+      capability: "public_content.manage",
       operation_id: "API-ADM-CNT-017",
+      target_type: "PUBLIC_CONTENT",
       target_ref: null,
+      audit_result: "REJECTED",
       before_state: null,
       after_state: null,
     });
@@ -339,8 +339,11 @@ describe("TC-API-006-501 the Sponsor Logos of the Event, every Publication State
       actor_type: "AUTHENTICATED_USER",
       actor_ref: actor.ref,
       effective_role: null,
+      capability: "public_content.manage",
       operation_id: "API-ADM-CNT-018",
+      target_type: "PUBLIC_CONTENT",
       target_ref: null,
+      audit_result: "REJECTED",
     });
     for (const audit of audits) expect(audit.safe_change_summary).toEqual({});
     const after = await readSideCounts(admin);

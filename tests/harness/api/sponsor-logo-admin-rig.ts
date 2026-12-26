@@ -4,15 +4,16 @@
 // forge one) and a createApp rig built on the owner Order rig (tests/harness/api/owner-order-detail.ts). Synthetic data only;
 // nothing here is reachable from production code.
 //
-// The store contract below is declared by PR-L2-5d-1 C1 from the plan's repository section (C3: `list(filter, page)`,
-// `detail(ref)` and `recordDenial(input)` of `createSponsorLogoAdminRepository`): the plan names the functions, this file names
-// the fields (camelCase, as the other repositories do). The port is declared here, not imported, because the production type
+// The store contract below is declared by PR-L2-5d-1 C1 from the plan's repository section (C3: `list(filter, page)` and
+// `detail(ref)` of `createSponsorLogoAdminRepository`): the plan names the functions, this file names the fields (camelCase, as the other repositories do). The port is declared here, not imported, because the production type
 // does not exist before C3 / C4. The result shapes ({ kind: "listed" | "found" | ... }) and the app dependency name
 // (`sponsorLogos`) follow the Role Assignment list (PR-L2-4a); the field names of the row are this harness's declaration and
 // C3 / C4 follow them (the DB tests go through HTTP and do not depend on them).
 //
 // The mutation half of the store (create / update / changePublication, API-ADM-CNT-019..021) is added by PR-L2-5d-2 and
-// PR-L2-5d-3 to this file; PR-L2-5d-1 declares only what the two reads and the Capability denial of all five Operations need.
+// PR-L2-5d-3 to this file; PR-L2-5d-1 declares only what the two reads need. The Capability denial Audit of the five Operations is
+// the shared one of PR-L2-5-0 (SPEC-110 §46.1 item 10, SPEC-160 §36.3): the rig wires a recording `capabilityDenials` store
+// (tests/harness/api/capability-denial-store.ts) next to `sponsorLogos`, and no Sponsor Logo store function writes a denial.
 import { z } from "zod";
 import {
   type CursorKey,
@@ -20,6 +21,11 @@ import {
   listCursorBinding,
 } from "../../../apps/api/src/api/pagination.ts";
 import type { PrincipalRecord } from "../../../packages/auth/src/index.ts";
+import {
+  type CapabilityDenialMode,
+  createRecordingCapabilityDenialStore,
+  type RecordingCapabilityDenialStore,
+} from "./capability-denial-store.ts";
 import {
   API,
   bearer,
@@ -40,12 +46,13 @@ import {
   rolePrincipal,
 } from "./role-assignment-rig.ts";
 
-export type { RolePrincipalKind };
+export type { CapabilityDenialMode, RecordingCapabilityDenialStore, RolePrincipalKind };
 export {
   API,
   auditWriteFailures,
   bearer,
   capabilityDenials,
+  createRecordingCapabilityDenialStore,
   failClosedOf,
   GOOD,
   LIST_KEY,
@@ -108,26 +115,6 @@ export type LogoOperationId =
   | "API-ADM-CNT-019"
   | "API-ADM-CNT-020"
   | "API-ADM-CNT-021";
-/**
- * The Capability denial Audit Event (SPEC-160 §34, §36.3; plan G-d-7: written for all five Operations). The Actor is the
- * Principal's Business Profile, STAFF when the Principal holds the Staff Role, else AUTHENTICATED_USER; no Role was used to
- * authorize (effectiveRole null, OBS-COR-010); the request names no target (a reference of the path is not trusted before the
- * guard) and the Event carries no summary.
- */
-export interface LogoDenialInputLike {
-  operationId: LogoOperationId;
-  requestId: string;
-  operationExecutionId: string;
-  actorType: "STAFF" | "AUTHENTICATED_USER";
-  actorProfileRef: string;
-  effectiveRole: null;
-  reasonCode: "CAPABILITY_DENIED";
-  targetRef: null;
-}
-export type LogoDenialResultLike =
-  | { status: "written" }
-  | { status: "failed"; failure: "temporary" | "unexpected" };
-
 const at = (n: number) => `2026-12-01T00:00:0${n}.123Z`;
 const touchedAt = (n: number) => `2026-12-02T00:00:0${n}.456Z`;
 const LETTERS = "ABCDEFGHIJ";
@@ -233,20 +220,15 @@ export const openLogoCursor = (
 export type LogoFaultPoint =
   | "FP.DB.INSIDE_STATEMENT"
   | "LOGO.STORE_THROWS"
-  | "LOGO.STATEMENT_TIMEOUT"
-  /** `recordDenial` answers `failed` temporary (the denial Audit Event could not be written; harness own point). */
-  | "LOGO.DENIAL_UNAVAILABLE"
-  /** `recordDenial` throws (harness own point). */
-  | "LOGO.DENIAL_THROWS";
+  | "LOGO.STATEMENT_TIMEOUT";
 
-export type LogoStoreCall = "list" | "detail" | "denial";
+export type LogoStoreCall = "list" | "detail";
 
 export interface RecordingSponsorLogoStore {
-  /** Every call of `list` / `detail` / `recordDenial`, in order (copies). */
+  /** Every call of `list` / `detail`, in order (copies). */
   readonly listCalls: SponsorLogoListInputLike[];
   readonly detailCalls: string[];
-  readonly denialCalls: LogoDenialInputLike[];
-  /** The three functions by name, in call order. */
+  /** The two functions by name, in call order. */
   readonly sequence: LogoStoreCall[];
   /** `list` + `detail`: the calls that read a Logo. */
   reads(): number;
@@ -258,7 +240,6 @@ export interface RecordingSponsorLogoStore {
   list(filter: SponsorLogoFilterLike, page: SponsorLogoPageLike): Promise<SponsorLogoListLike>;
   /** By default the stored row of the reference (a lower-case Public Reference), else `not_found`. */
   detail(logoRef: string): Promise<SponsorLogoDetailLike>;
-  recordDenial(input: LogoDenialInputLike): Promise<LogoDenialResultLike>;
   inject(point: LogoFaultPoint | undefined): void;
   /** Replaces the rows the stub holds (copies). */
   setRows(rows: SponsorLogoRowLike[]): void;
@@ -266,8 +247,6 @@ export interface RecordingSponsorLogoStore {
   setList(result: SponsorLogoListLike | undefined): void;
   /** Makes `detail` answer this result whatever the input is (`undefined` restores the store behaviour). */
   setDetail(result: SponsorLogoDetailLike | undefined): void;
-  /** Makes `recordDenial` answer this result; `undefined` restores `written`. */
-  setDenial(result: LogoDenialResultLike | undefined): void;
 }
 
 export function createRecordingSponsorLogoStore(
@@ -276,11 +255,9 @@ export function createRecordingSponsorLogoStore(
   let rows: SponsorLogoRowLike[] = [];
   let listResult: SponsorLogoListLike | undefined;
   let detailResult: SponsorLogoDetailLike | undefined;
-  let denialResult: LogoDenialResultLike | undefined;
   let fault: LogoFaultPoint | undefined;
   const listCalls: SponsorLogoListInputLike[] = [];
   const detailCalls: string[] = [];
-  const denialCalls: LogoDenialInputLike[] = [];
   const sequence: LogoStoreCall[] = [];
   const throwsIfInjected = () => {
     if (fault === "LOGO.STORE_THROWS") throw new Error("synthetic sponsor logo store failure");
@@ -294,7 +271,6 @@ export function createRecordingSponsorLogoStore(
   return {
     listCalls,
     detailCalls,
-    denialCalls,
     sequence,
     reads: () => listCalls.length + detailCalls.length,
     setRows,
@@ -303,9 +279,6 @@ export function createRecordingSponsorLogoStore(
     },
     setDetail: (result) => {
       detailResult = result === undefined ? undefined : structuredClone(result);
-    },
-    setDenial: (result) => {
-      denialResult = result === undefined ? undefined : structuredClone(result);
     },
     inject: (point) => {
       fault = point;
@@ -348,13 +321,6 @@ export function createRecordingSponsorLogoStore(
       const found = rows.find((row) => row.logoRef === logoRef);
       return found ? { kind: "found", logo: structuredClone(found) } : { kind: "not_found" };
     },
-    async recordDenial(input): Promise<LogoDenialResultLike> {
-      sequence.push("denial");
-      denialCalls.push(structuredClone(input));
-      if (fault === "LOGO.DENIAL_THROWS") throw new Error("synthetic denial audit failure");
-      if (fault === "LOGO.DENIAL_UNAVAILABLE") return { status: "failed", failure: "temporary" };
-      return structuredClone(denialResult ?? { status: "written" });
-    },
   };
 }
 
@@ -364,6 +330,8 @@ export interface SponsorLogoRigOptions {
   /** Pass no `sponsorLogos` dependency to createApp (fail-closed case: 503). */
   readonly omitStore?: boolean;
   readonly store?: RecordingSponsorLogoStore;
+  /** The Capability denial store the app is given (default: a recording store that answers `written`). */
+  readonly denials?: RecordingCapabilityDenialStore;
   /** The Principal source's answer (default: a verified Administrator). */
   readonly principal?: () => PrincipalRecord;
   /** Pass no `listCursorKey` to createApp (the list fails closed: 503, INF-SEC-007). */
@@ -376,6 +344,8 @@ export interface SponsorLogoRigOptions {
 }
 export interface SponsorLogoRig extends OwnerOrderRig {
   readonly logos: RecordingSponsorLogoStore;
+  /** The `capabilityDenials` store of the app (PR-L2-5-0): every denial Audit input the guard handed it. */
+  readonly denials: RecordingCapabilityDenialStore;
   /** GET /api/v1/admin/sponsor-logos{query} (API-ADM-CNT-017) with the Bearer token unless `headers` replaces it. */
   listLogos(query?: string, headers?: Record<string, string>): Promise<Response>;
   /** GET /api/v1/admin/sponsor-logos/{logoRef}{query} (API-ADM-CNT-018) with the Bearer token unless `headers` replaces it. */
@@ -385,6 +355,7 @@ export interface SponsorLogoRig extends OwnerOrderRig {
 /** createApp with a recording Sponsor Logo store, the in-memory rate limit and a stub Principal source. */
 export function sponsorLogoRig(options: SponsorLogoRigOptions = {}): SponsorLogoRig {
   const logos = options.store ?? createRecordingSponsorLogoStore();
+  const denials = options.denials ?? createRecordingCapabilityDenialStore();
   const base = ownerOrderRig({
     principal: options.principal ?? (() => rolePrincipal("admin")),
     ...(options.omitCursorKey === undefined ? {} : { omitCursorKey: options.omitCursorKey }),
@@ -393,11 +364,14 @@ export function sponsorLogoRig(options: SponsorLogoRigOptions = {}): SponsorLogo
     ...(options.drain === undefined ? {} : { drain: options.drain }),
     ...(options.allowedHosts === undefined ? {} : { allowedHosts: options.allowedHosts }),
     // Spread through `dependencies`, so that this file compiles before AppDependencies has `sponsorLogos` (PR-L2-5d-1 C4).
-    dependencies: options.omitStore ? {} : { sponsorLogos: logos },
+    dependencies: options.omitStore
+      ? { capabilityDenials: denials }
+      : { sponsorLogos: logos, capabilityDenials: denials },
   });
   return {
     ...base,
     logos,
+    denials,
     listLogos: (query = "", headers = bearer) => base.send(logoListPath(query), { headers }),
     getLogo: (logoRef, query = "", headers = bearer) =>
       base.send(logoPath(logoRef, query), { headers }),

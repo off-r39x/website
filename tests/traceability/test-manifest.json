@@ -16762,7 +16762,8 @@
         "PR-L1-3c: @off-r39x/db also exports createCheckoutContinuationRepository (the NOOP record of API-CHK-001), 32 runtime names in all",
         "PR-L2-4a: @off-r39x/db root also exports createRoleAssignmentRepository (the Role Assignment list of API-ADM-ROL-001), so it exports exactly the 33 runtime names (with createCheckoutContinuationRepository of PR-L1-3c)",
         "PR-L2-5-0: @off-r39x/db root also exports createCapabilityDenialRepository (the Capability denial Audit of API-ADM-CNT-*, SPEC-160 section 36.3), so it exports exactly the 34 runtime names; the DB-TIM-004 functions of packages/db/src/updated-at.ts (advanceUpdatedAtSql, expectedUpdatedAtMatchSql, updatedAtWireSql, timestampWireSql) are internal to packages/db and not exported from the root",
-        "PR #186 review: expectedUpdatedAtParameter of packages/db/src/updated-at.ts is not exported from the root either"
+        "PR #186 review: expectedUpdatedAtParameter of packages/db/src/updated-at.ts is not exported from the root either",
+        "PR-L2-5d-1: @off-r39x/db root also exports createSponsorLogoAdminRepository (the Sponsor Logo reads of API-ADM-CNT-017 / 018), so it exports exactly the 35 runtime names"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -20906,7 +20907,8 @@
         "PR-L1-2e-3 (API-ORD-002): the runtime surface gains createSelfOrderCancelRpc, orderCancelRequestSchema and orderCancelResponseSchema, 43 runtime values in all (orderListItemSchema is still not exported)",
         "PR-L1-3c (API-CHK-001): the runtime surface gains checkoutRequestSchema, checkoutResponseSchema and createSelfCheckoutRpc, 46 runtime values in all",
         "PR-L2-4a: @off-r39x/api-contract also exports createAdminRolesRpc, roleAssignmentListQuerySchema and roleAssignmentListResponseSchema for API-ADM-ROL-001 (49 runtime values in all, with the three of PR-L1-3c); the compile-time check that AppType carries GET /api/v1/admin/role-assignments is added with the builder in PR-L2-4a C4",
-        "PR-L2-5-0 (SPEC-110 section 46.1, UCR-110-027): the runtime surface gains expectedUpdatedAtSchema, publicationCommandRequestSchema and publicContentTextSchema, 62 runtime values in all with the seven of PR-GK-5"
+        "PR-L2-5-0 (SPEC-110 section 46.1, UCR-110-027): the runtime surface gains expectedUpdatedAtSchema, publicationCommandRequestSchema and publicContentTextSchema, 62 runtime values in all with the seven of PR-GK-5",
+        "PR-L2-5d-1 (SPEC-110 section 47.1): the runtime surface gains createAdminSponsorLogosRpc, sponsorLogoDetailSchema, sponsorLogoListQuerySchema, sponsorLogoListResponseSchema and sponsorLogoRefParamSchema, 67 runtime values in all; AppType carries GET /api/v1/admin/sponsor-logos and GET /api/v1/admin/sponsor-logos/:logo_ref"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -51050,7 +51052,7 @@
         "API-ADM-CNT-018"
       ],
       "db_constraint_names": [],
-      "preconditions": "createApp with a recording Sponsor Logo store (AppDependencies.sponsorLogos: list, detail, recordDenial) with DI fault injection (FP.DB.INSIDE_STATEMENT; LOGO.STORE_THROWS and LOGO.STATEMENT_TIMEOUT are this harness's own injection points, not SPEC-170 Fault Points), a stub Principal source (a verified Administrator), the synthetic list cursor key (fill 13, version 1) and the in-memory rate limit; no database; the real DB is TC-API-006-501; G8 (E2E) is not executed: the Web is not changed by PR-L2-5d-1",
+      "preconditions": "createApp with a recording Sponsor Logo store (AppDependencies.sponsorLogos: list, detail) with DI fault injection (FP.DB.INSIDE_STATEMENT; LOGO.STORE_THROWS and LOGO.STATEMENT_TIMEOUT are this harness's own injection points, not SPEC-170 Fault Points), a stub Principal source (a verified Administrator), the synthetic list cursor key (fill 13, version 1) and the in-memory rate limit; no database; the real DB is TC-API-006-501; G8 (E2E) is not executed: the Web is not changed by PR-L2-5d-1",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -51117,7 +51119,7 @@
       ],
       "expected_domain_postconditions": [
         "The registry holds GET /api/v1/admin/sponsor-logos as API-ADM-CNT-017 and GET /api/v1/admin/sponsor-logos/:logo_ref as API-ADM-CNT-018 once each in class self_read with no resource reference and no other Sponsor Logo route; both templates are logged http_route values; the classifier gives a trailing slash, a sub-path, a sibling path and a DELETE or PUT nothing",
-        "The mounted routes of the two paths are GET only (no DELETE, PUT or catch-all); PUT, PATCH and DELETE on the collection and PUT, POST and DELETE on a Logo are 405 METHOD_NOT_ALLOWED with an Allow header that names the methods of the path and never DELETE or PUT, never reach the store and leave every Logo as it was; .../{ref}/delete, .../{ref}/remove, .../{ref}/extra and the singular path are 404 RESOURCE_NOT_FOUND; the repository returned by createSponsorLogoAdminRepository has list, detail and recordDenial and no function that deletes, removes or purges a Logo, and the package root exports none"
+        "The mounted routes of the two paths are GET only (no DELETE, PUT or catch-all); PUT, PATCH and DELETE on the collection and PUT, POST and DELETE on a Logo are 405 METHOD_NOT_ALLOWED with an Allow header that names the methods of the path and never DELETE or PUT, never reach the store and leave every Logo as it was; .../{ref}/delete, .../{ref}/remove, .../{ref}/extra and the singular path are 404 RESOURCE_NOT_FOUND; the repository returned by createSponsorLogoAdminRepository has list and detail (the Capability denial Audit is the shared createCapabilityDenialRepository of PR-L2-5-0, so it has no recordDenial) and no function that deletes, removes or purges a Logo, and the package root exports none"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -51142,7 +51144,9 @@
         "API-ADM-CNT-017",
         "API-ADM-CNT-018",
         "SPEC-110-24",
-        "SPEC-110-47.1"
+        "SPEC-110-47.1",
+        "SPEC-110-46.1-10",
+        "SPEC-160-36.3"
       ],
       "system_invariant_ids": [
         "INV-010-08"
@@ -51152,7 +51156,7 @@
         "API-ADM-CNT-018"
       ],
       "db_constraint_names": [],
-      "preconditions": "createApp with a stub Principal source (Administrator, Administrator with Staff, Staff only, no Role, an unverified Email, no Business Profile), a recording sponsorLogos store with recordDenial and the in-memory rate limit; no database; the real denial Audit Event is in TC-API-006-501 (f); PR-L2-5d-1 covers 017 and 018 and PR-L2-5d-2 / 5d-3 append 019..021 to the same cases; G8 (E2E) is not executed: the Web is not changed by PR-L2-5d-1",
+      "preconditions": "createApp with a stub Principal source (Administrator, Administrator with Staff, Staff only, no Role, an unverified Email, no Business Profile), a recording sponsorLogos store, the recording capabilityDenials store of tests/harness/api/capability-denial-store.ts (PR-L2-5-0) and the in-memory rate limit; no database; the real denial Audit Event is in TC-API-006-501 (f); PR-L2-5d-1 covers 017 and 018 and PR-L2-5d-2 / 5d-3 append 019..021 to the same cases; G8 (E2E) is not executed: the Web is not changed by PR-L2-5d-1",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -51166,8 +51170,8 @@
       ],
       "expected_domain_postconditions": [
         "(a) A Staff-only Principal and a Principal with no Role are 403 AUTHORIZATION_DENIED (details null, retryable false, no data, no Logo in the body) before any Logo is read; (d) no token, a token that does not verify (401 AUTHENTICATION_REQUIRED), an unverified Email (403 EMAIL_VERIFICATION_REQUIRED) and a verified Principal with no Business Profile are refused with no denial audit and no Principal or store read",
-        "(b) Each Capability denial is one denial audit input: the Operation ID, the Actor's Business Profile, actor type STAFF for a Staff-only Principal and AUTHENTICATED_USER for none, no effective role, no target, the request id of the response; (c) an active Administrator, with or without Staff, is allowed with no denial; (e) the Role is evaluated on every request: after the Administrator Role is revoked the next request is 403 and the store is not read again",
-        "(f) A denial audit that cannot be written (a temporary failure, a throw, an unexpected failure) leaves the refusal 403 AUTHORIZATION_DENIED; (g) the Capability is judged before the query, the cursor and the path (never 400); (h) a header, a query or a path naming a Role, a Capability or another Profile does not make a Staff-only Principal an Administrator; (i) a refused request leaves the store as it was"
+        "(b) Each Capability denial is one denial audit input: the Operation ID, the Actor's Business Profile, actor type STAFF for a Staff-only Principal and AUTHENTICATED_USER for none, the capability public_content.manage, target type PUBLIC_CONTENT and no target reference, the request id of the response; (c) an active Administrator, with or without Staff, is allowed with no denial; (e) the Role is evaluated on every request: after the Administrator Role is revoked the next request is 403 and the store is not read again",
+        "(f) A denial audit that cannot be written (the capabilityDenials store answers failed temporary, failed unexpected or throws) leaves the refusal 403 AUTHORIZATION_DENIED; (g) the Capability is judged before the query, the cursor and the path (never 400); (h) a header, a query or a path naming a Role, a Capability or another Profile does not make a Staff-only Principal an Administrator; (i) a refused request leaves the store as it was"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -51245,7 +51249,8 @@
         "ADM-CNT-004",
         "REL-DB-009",
         "SPEC-110-47.1",
-        "SPEC-110-48.3.13"
+        "SPEC-110-48.3.13",
+        "SPEC-160-36.3"
       ],
       "system_invariant_ids": [
         "INV-010-08"
@@ -51276,7 +51281,7 @@
       ],
       "expected_domain_postconditions": [
         "(a) Pages of two hold every Logo once, every state, in sort_order then public_ref order, and every item equals what the database holds key by key; (a2) a walk of 1, 2 or 3 and a page of 100 give the same rows; (b) the state filter returns exactly the rows in that state and a cursor of a filtered page is 400 for another state or none; (c) 018 shows every key as stored, milliseconds truncated from microseconds, published_at kept for a DRAFT published once, link_url null; (c2) a row the public read refuses and a 2048 character URL are shown as stored",
-        "(d) An unknown reference is 404, a malformed one and a query on 018 are 400; (f) a Staff-only Principal and a Principal with no Role are 403 with no sponsor_logos statement sent and one denial Audit Event each (PRIVILEGED_OPERATION_DENIED, CAPABILITY_DENIED, the Operation ID, the Actor's Profile, no effective role, no target, an empty summary); (g) a Logo inserted after the first page shifts nothing; (h) a cursor of a position that is in no row is a keyset over the values; (i) another Administrator reads the same rows",
+        "(d) An unknown reference is 404, a malformed one and a query on 018 are 400; (f) a Staff-only Principal and a Principal with no Role are 403 with no sponsor_logos statement sent and one denial Audit Event each, written by createCapabilityDenialRepository (PRIVILEGED_OPERATION_DENIED, CAPABILITY_DENIED, capability public_content.manage, target type PUBLIC_CONTENT, the Operation ID, the Actor's Profile, no effective role, no target reference, an empty summary); (g) a Logo inserted after the first page shifts nothing; (h) a cursor of a position that is in no row is a keyset over the values; (i) another Administrator reads the same rows",
         "(k) With no Event the list is 200 with items [] and 018 is 404, with one Event and no Logo the list is empty, with two Events the list is 500 INTERNAL_ERROR with no data and 018 still reads a Logo; (l) a Pool that cannot connect and a statement failing with no SQLSTATE, XX000, 42501, 57014, 08006 or 40001 are 503 DATABASE_TEMPORARY_FAILURE (temporary classes) or 500 INTERNAL_ERROR, never a 404 or an empty 200, with no data"
       ],
       "expected_db_postconditions": [

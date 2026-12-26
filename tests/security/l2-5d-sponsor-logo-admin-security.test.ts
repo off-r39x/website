@@ -30,7 +30,8 @@ import {
 // OBS-AUD-005 / OBS-AUD-006 (the Capability denial of a signed-in Actor is audited and the Audit Event and the logs carry no name or
 // URL) for API-ADM-CNT-017 and 018, on createApp with a recording Sponsor Logo store (no database). Every refusal asserts the store
 // did not read a Logo (TST-GEN-002); the Capability denial of an Actor who has a Business Profile is written as one denial audit
-// (plan G-d-7) and the refusals that come before an Actor can be resolved (401, Email not verified, no Profile) write none.
+// through the shared `capabilityDenials` store of PR-L2-5-0 (plan G-d-7; target_type PUBLIC_CONTENT, no target reference) and the
+// refusals that come before an Actor can be resolved (401, Email not verified, no Profile) write none.
 // OPERATIONS holds the Operations of PR-L2-5d-1; PR-L2-5d-2 / 5d-3 append API-ADM-CNT-019 / 020 / 021 so that the five Operations
 // share every case. Written before the routes exist, so each case fails until PR-L2-5d-1 C4. Synthetic data only.
 
@@ -58,9 +59,8 @@ const errorBody = async (res: Response) =>
     data?: unknown;
     error: { code: string; request_id: string; retryable: boolean; details: unknown };
   };
-/** No store function that reads a Logo was called, except that the denial audit may have been (it is all a refusal may write). */
-const storeUntouched = (r: Rig) =>
-  expect(r.logos.sequence.filter((call) => call !== "denial")).toEqual([]);
+/** No store function that reads a Logo was called (the denial audit goes to the separate `capabilityDenials` store). */
+const storeUntouched = (r: Rig) => expect(r.logos.sequence).toEqual([]);
 
 describe("TC-API-006-401 only an active Administrator with public_content.manage reaches the Sponsor Logo Operations; every other signed-in caller is 403 AUTHORIZATION_DENIED before any Logo is read, and the denial is audited once (AR-ROLE-017, SEC-AZ-009, SEC-AZ-010, SEC-AUTH-014, SEC-AUTH-015, TST-AUTH-002, OBS-AUD-005)", () => {
   for (const { operationId, send } of OPERATIONS) {
@@ -87,7 +87,7 @@ describe("TC-API-006-401 only an active Administrator with public_content.manage
       }
     });
 
-    it(`TC-API-006-401 (b) ${operationId}: the Capability denial is written as one denial audit: the Operation ID, the Actor's Business Profile, actor type STAFF for a Staff-only Principal and AUTHENTICATED_USER for one with no Role, no effective role (no Role was used to authorize), no target, the request id of the response and an execution id`, async () => {
+    it(`TC-API-006-401 (b) ${operationId}: the Capability denial is written as one denial audit: the Operation ID, the Actor's Business Profile, actor type STAFF for a Staff-only Principal and AUTHENTICATED_USER for one with no Role, target type PUBLIC_CONTENT and no target reference, the request id of the response and an execution id`, async () => {
       for (const [kind, actorType] of [
         ["staff_only", "STAFF"],
         ["no_role", "AUTHENTICATED_USER"],
@@ -95,15 +95,15 @@ describe("TC-API-006-401 only an active Administrator with public_content.manage
         const r = rigFor(kind);
         const res = await send(r);
         const body = await errorBody(res);
-        expect(r.logos.denialCalls, kind).toEqual([
+        expect(r.denials.calls, kind).toEqual([
           {
             operationId,
+            capability: "public_content.manage",
             requestId: body.error.request_id,
             operationExecutionId: expect.stringMatching(UUID_TEXT),
             actorType,
             actorProfileRef: PROFILE_REF,
-            effectiveRole: null,
-            reasonCode: "CAPABILITY_DENIED",
+            targetType: "PUBLIC_CONTENT",
             targetRef: null,
           },
         ]);
@@ -117,7 +117,7 @@ describe("TC-API-006-401 only an active Administrator with public_content.manage
         expect(res.status, kind).toBe(200);
         expect(capabilityDenials(r.records), kind).toEqual([]);
         expect(failClosedOf(r.records), kind).toEqual([]);
-        expect(r.logos.denialCalls, kind).toEqual([]);
+        expect(r.denials.calls, kind).toEqual([]);
         expect(r.logos.sequence, kind).toHaveLength(1);
       }
     });
@@ -129,7 +129,7 @@ describe("TC-API-006-401 only an active Administrator with public_content.manage
       expect((await errorBody(unauthenticated)).error.code).toBe("AUTHENTICATION_REQUIRED");
       const bad = await send(none, { Authorization: "Bearer e30.e30.YmFk" });
       expect(bad.status).toBe(401);
-      expect(none.logos.denialCalls).toEqual([]);
+      expect(none.denials.calls).toEqual([]);
       storeUntouched(none);
       expect(none.principalReads()).toBe(0);
 
@@ -137,14 +137,14 @@ describe("TC-API-006-401 only an active Administrator with public_content.manage
       const email = await send(unverified);
       expect(email.status).toBe(403);
       expect((await errorBody(email)).error.code).toBe("EMAIL_VERIFICATION_REQUIRED");
-      expect(unverified.logos.denialCalls).toEqual([]);
+      expect(unverified.denials.calls).toEqual([]);
       storeUntouched(unverified);
 
       const noProfile = rigFor("admin_no_profile");
       const profile = await send(noProfile);
       expect(profile.status).toBe(403);
       expect((await errorBody(profile)).error.code).toBe("AUTHORIZATION_DENIED");
-      expect(noProfile.logos.denialCalls).toEqual([]);
+      expect(noProfile.denials.calls).toEqual([]);
       storeUntouched(noProfile);
     });
 
@@ -162,21 +162,20 @@ describe("TC-API-006-401 only an active Administrator with public_content.manage
       const after = await send(r);
       expect(after.status).toBe(403);
       expect((await errorBody(after)).error.code).toBe("AUTHORIZATION_DENIED");
-      expect(r.logos.sequence.filter((call) => call !== "denial")).toHaveLength(reached);
-      expect(r.logos.denialCalls).toHaveLength(1);
+      expect(r.logos.sequence).toHaveLength(reached);
+      expect(r.denials.calls).toHaveLength(1);
       expect(r.principalReads()).toBe(2);
       kind = "admin";
       r.trs.store.advance(11_000);
       expect((await send(r)).status).toBe(200);
     });
 
-    const FAULTS = ["LOGO.DENIAL_UNAVAILABLE", "LOGO.DENIAL_THROWS", "FAILED_UNEXPECTED"] as const;
+    // The failure modes of the shared denial store: a `failed` temporary result, a `failed` unexpected result and an exception.
+    const FAULTS = ["temporary", "throws", "unexpected"] as const;
     for (const fault of FAULTS)
       it(`TC-API-006-401 (f) ${operationId}: a denial audit that cannot be written (${fault}) does not change the answer: the refusal stays 403 AUTHORIZATION_DENIED and observability.audit.write_failed is logged once (SPEC-160 §36.3, TST-OBS-005, FP.AUDIT.INSERT_FAILURE)`, async () => {
         const r = rigFor("staff_only");
-        if (fault === "FAILED_UNEXPECTED")
-          r.logos.setDenial({ status: "failed", failure: "unexpected" });
-        else r.logos.inject(fault);
+        r.denials.setMode(fault);
         const res = await send(r);
         expect(res.status).toBe(403);
         expect((await errorBody(res)).error).toMatchObject({
@@ -186,7 +185,8 @@ describe("TC-API-006-401 only an active Administrator with public_content.manage
         storeUntouched(r);
         const failures = auditWriteFailures(r.records);
         expect(failures).toHaveLength(1);
-        if (fault === "LOGO.DENIAL_UNAVAILABLE") {
+        expect(r.denials.calls).toHaveLength(1);
+        if (fault === "temporary") {
           expect(failures[0]?.failure_class).toBe("TEMPORARY_FAILURE");
           expect(failures[0]?.error_code).toBeUndefined();
         } else {
@@ -243,10 +243,7 @@ describe("TC-API-006-401 only an active Administrator with public_content.manage
     const one = await r.getLogo(ref(0xa01), "", headers);
     expect(one.status).toBe(403);
     storeUntouched(r);
-    expect(r.logos.denialCalls.map((call) => call.actorProfileRef)).toEqual([
-      PROFILE_REF,
-      PROFILE_REF,
-    ]);
+    expect(r.denials.calls.map((call) => call.actorProfileRef)).toEqual([PROFILE_REF, PROFILE_REF]);
   });
 
   it("TC-API-006-401 (i) role_assignment.manage is not public_content.manage and a Staff Role grants neither: a Principal whose only authority is a Staff Role reads no Logo, and the refusals leave the store as it was for the next Administrator", async () => {
@@ -363,7 +360,7 @@ describe("TC-API-006-402 no log line and no error body carries a Logo's name, im
     const res = await r.getLogo(ref(0xa01), "");
     expect(res.status).toBe(403);
     const text = await res.text();
-    const audit = JSON.stringify(r.logos.denialCalls);
+    const audit = JSON.stringify(r.denials.calls);
     const logged = r.lines.join("\n");
     for (const marker of [...MARKERS, ref(0xa01)]) {
       expect(text, marker).not.toContain(marker);

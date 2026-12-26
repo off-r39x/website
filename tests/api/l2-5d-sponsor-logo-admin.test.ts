@@ -845,7 +845,7 @@ describe("TC-API-006-302 the routes of API-ADM-CNT-017 / 018 and the methods the
     }
   });
 
-  it("TC-API-006-302 (h) the repository has no function that deletes a Logo (SPEC-110 §7, TST-DB-006): the object createSponsorLogoAdminRepository returns holds the reads and the denial, and no name that removes, deletes or purges; the package root exports no such function either", () => {
+  it("TC-API-006-302 (h) the repository has no function that deletes a Logo (SPEC-110 §7, TST-DB-006): the object createSponsorLogoAdminRepository returns holds the reads (the Capability denial Audit is the shared createCapabilityDenialRepository of PR-L2-5-0, not a Sponsor Logo function), and no name that removes, deletes or purges; the package root exports no such function either", () => {
     const factory = (dbPackage as unknown as Record<string, unknown>)
       .createSponsorLogoAdminRepository as ((pool: unknown) => Record<string, unknown>) | undefined;
     if (factory === undefined)
@@ -859,8 +859,8 @@ describe("TC-API-006-302 the routes of API-ADM-CNT-017 / 018 and the methods the
       },
     });
     const names = Object.keys(repository);
-    for (const name of ["list", "detail", "recordDenial"])
-      expect(typeof repository[name], name).toBe("function");
+    for (const name of ["list", "detail"]) expect(typeof repository[name], name).toBe("function");
+    expect(repository).not.toHaveProperty("recordDenial");
     expect(names.filter((name) => /delete|remove|purge|destroy|drop|truncate/i.test(name))).toEqual(
       [],
     );
