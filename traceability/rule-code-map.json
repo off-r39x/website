@@ -10613,7 +10613,7 @@
       "rule_id": "SPEC-110-46.1-10",
       "code_paths": ["apps/api/src/api/middleware/public-content-guard.ts"],
       "test_case_ids": ["TC-SEC-AZ-009-001"],
-      "notes": "PR-L2-5-0 L2-5 common helper (G1 unit / G3 DB / G5 security, synthetic evidence; G8 not executed): the guard order of the public content administration is dependencies, resource prerequisite, token, Principal, Email, then public_content.manage"
+      "notes": "PR-L2-5-0 L2-5 common helper (G1 unit / G3 DB / G5 security, synthetic evidence; G8 not executed): the Capability denial of the public content administration is audited as PRIVILEGED_OPERATION_DENIED, and no Audit is written after authorization for 400 / 404 / 409"
     },
     {
       "rule_id": "DB-TIM-004",
