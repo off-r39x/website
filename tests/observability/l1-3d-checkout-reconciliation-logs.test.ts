@@ -1,0 +1,337 @@
+import { randomUUID } from "node:crypto";
+import { describe, expect, it } from "vitest";
+import {
+  type CheckoutReconciliationDeps,
+  type CheckoutReconciliationResult,
+  reconcileCheckoutAttempt,
+} from "../../packages/application/src/checkout-reconciliation.ts";
+import {
+  createStripeCheckoutCreator,
+  createStripeLookup,
+} from "../../packages/providers/stripe/src/index.ts";
+import { createFakeMonotonicClock } from "../harness/clock/monotonic.ts";
+import {
+  ATTEMPT_REF,
+  IDEMPOTENCY_KEY,
+  ORDER_REF,
+  SYNTHETIC_SECRET,
+  validRequest,
+} from "../harness/providers/stripe-checkout-support.ts";
+import { createStripeDouble } from "../harness/providers/stripe-double.ts";
+import { createStripeLogRig } from "../harness/providers/stripe-log-rig.ts";
+
+// PR-L1-3d C1 (TC-OBS-PAY-010-401, G7 observability): what the Checkout reconciliation writes to the log (SPEC-160 OBS-PAY-010, OBS-COR-008,
+// OBS-REC-002 and OBS-REC-004 to OBS-REC-007, OBS-PAY-001, section 25 `payment.order.review_required`, section 22.1
+// `consistency_review.lifecycle.changed`, SPEC-150 section 21.2). The orchestration is the production `reconcileCheckoutAttempt`; the creator and the
+// lookup are the production Stripe adapter over the Stripe double; the store is a scripted double that returns the results of the real repository
+// (no database here: the real-database cases are in tests/db and tests/integration). The logger is the real log schema (createLogger), so a record that
+// the schema refuses is a failure of the case. Plan: ref/planning/20261216-l1-3d-reconcile-checkout-attempt.md ("log の分担"). Written before the
+// implementation: the module is missing, and `payment.order.review_required` is not in the event catalog until C4-e. Synthetic data only.
+//
+// There is no metric registry in the repository yet, so "the Session ID is not a metric label" (plan TC-OBS-PAY-010-401) is checked on the log only and the
+// metric half is Not executed until a metrics module exists (SPEC-160 section 42).
+
+const OPERATION_ID = "RECON.CHECKOUT.UNKNOWN";
+const PROVIDER_CALL = "payment.checkout.provider_call";
+const WEB = "https://web.example.com";
+const PROCEED = {
+  status: "proceed",
+  converted: false,
+  orderRef: ORDER_REF,
+  request: {
+    idempotencyKey: IDEMPOTENCY_KEY,
+    orderRef: ORDER_REF,
+    attemptRef: ATTEMPT_REF,
+    currency: validRequest().currency,
+    lineItems: validRequest().lineItems,
+    expiresAt: validRequest().expiresAt,
+    businessCauseRef: "33333333-3333-5333-8333-33333333333c",
+  },
+  providerCallDeadlineMs: 1_000_000 + 30 * 60_000,
+} as const;
+const FORBIDDEN = [
+  "cs_test_",
+  "checkout.stripe.com",
+  "sk_test_",
+  "Bearer",
+  IDEMPOTENCY_KEY,
+  "r150:",
+  "epoch-",
+  "dedupe",
+];
+
+type StoreCall = { method: string; input: Record<string, unknown> };
+
+function scripted(results: {
+  claim: unknown;
+  precheck?: unknown;
+  markFailed?: unknown;
+  bind?: unknown;
+}) {
+  const calls: StoreCall[] = [];
+  const answer =
+    (method: "claim" | "precheck" | "markFailed" | "bind") => async (input: unknown) => {
+      calls.push({ method, input: input as Record<string, unknown> });
+      const value = results[method];
+      if (value === undefined)
+        throw new Error(`the store was not expected to be called: ${method}`);
+      return value;
+    };
+  return {
+    calls,
+    store: {
+      claim: answer("claim"),
+      precheck: answer("precheck"),
+      markFailed: answer("markFailed"),
+      bind: answer("bind"),
+    } as unknown as CheckoutReconciliationDeps["store"],
+  };
+}
+
+function rig(results: Parameters<typeof scripted>[0]) {
+  const log = createStripeLogRig({
+    service: "RECONCILIATION_WORKER",
+    actor_type: "SCHEDULED_RECONCILIATION",
+  });
+  const double = createStripeDouble();
+  const clock = createFakeMonotonicClock();
+  const { store, calls } = scripted(results);
+  const creator = createStripeCheckoutCreator(
+    SYNTHETIC_SECRET,
+    "test",
+    log.logger,
+    double.asFetch(),
+    {
+      now: clock.now,
+      sleep: async (ms: number) => clock.advance(ms),
+      random: () => 0.5,
+    },
+  );
+  const lookup = createStripeLookup(SYNTHETIC_SECRET, log.logger, double.asFetch());
+  const deps: CheckoutReconciliationDeps = {
+    store,
+    creator,
+    lookup,
+    webOrigin: WEB,
+    monotonicNow: clock.now,
+    logger: log.logger,
+  };
+  const operationExecutionId = randomUUID();
+  const run = (): Promise<CheckoutReconciliationResult> =>
+    reconcileCheckoutAttempt(
+      deps,
+      { checkoutAttemptRef: ATTEMPT_REF },
+      { operationExecutionId, signal: new AbortController().signal },
+    );
+  return { log, double, calls, run, operationExecutionId };
+}
+
+const noForbidden = (lines: readonly string[]): void => {
+  for (const line of lines)
+    for (const forbidden of FORBIDDEN) expect(line).not.toContain(forbidden);
+};
+
+describe("TC-OBS-PAY-010-401 every Provider call of the reconciliation is one payment.checkout.provider_call of the reconciliation operation, and nothing the Provider returned reaches a log or a result (OBS-PAY-010, OBS-COR-008, OBS-PAY-001, SPEC-150 section 21.2)", () => {
+  it("TC-OBS-PAY-010-401 a bound item: one provider_call for the creation and one for the lookup, each with operation_id RECON.CHECKOUT.UNKNOWN and the item's operation_execution_id; no Session ID, URL, key, Secret or Authorization value in any line or in the result", async () => {
+    const r = rig({
+      claim: PROCEED,
+      precheck: { status: "continue" },
+      bind: { status: "bound", orderRef: ORDER_REF },
+    });
+    const result = await r.run();
+    expect(result).toEqual({ status: "bound", orderRef: ORDER_REF });
+    expect(Object.keys(result).sort()).toEqual(["orderRef", "status"]);
+    const calls = r.log.of(PROVIDER_CALL);
+    expect(calls).toHaveLength(2);
+    for (const record of calls)
+      expect(record).toMatchObject({
+        provider: "STRIPE",
+        operation_id: OPERATION_ID,
+        operation_execution_id: r.operationExecutionId,
+        level: "INFO",
+        result: "SUCCESS",
+      });
+    expect(r.double.requests).toHaveLength(1);
+    expect(r.double.retrieves).toHaveLength(1);
+    noForbidden(r.log.lines);
+    expect(JSON.stringify(result)).not.toMatch(/cs_|https?:/);
+    // The item is reported once, for the Attempt (reconciliation.item.completed), with the reconciliation's own correlation.
+    const items = r.log.of("reconciliation.item.completed");
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({
+      operation_id: OPERATION_ID,
+      operation_execution_id: r.operationExecutionId,
+      target_type: "CHECKOUT_ATTEMPT",
+      target_ref: ATTEMPT_REF,
+    });
+  });
+
+  it("TC-OBS-PAY-010-401 what the orchestration hands the store: the item's operation_execution_id, one recovery_execution_id for the whole item, the Session facts without a URL, and the monotonic value read before the lookup", async () => {
+    const r = rig({
+      claim: PROCEED,
+      precheck: { status: "continue" },
+      bind: { status: "bound", orderRef: ORDER_REF },
+    });
+    await r.run();
+    expect(r.calls.map((call) => call.method)).toEqual(["claim", "precheck", "bind"]);
+    const executions = r.calls.map((call) => call.input.execution as Record<string, string>);
+    for (const execution of executions)
+      expect(execution).toEqual({
+        operationExecutionId: r.operationExecutionId,
+        recoveryExecutionId: executions[0]?.recoveryExecutionId,
+      });
+    expect(executions[0]?.recoveryExecutionId).toMatch(/^[0-9a-f-]{36}$/);
+    expect(executions[0]?.recoveryExecutionId).not.toBe(r.operationExecutionId);
+    for (const call of r.calls) expect(call.input.checkoutAttemptRef).toBe(ATTEMPT_REF);
+    const [, precheck, bind] = r.calls;
+    const session = precheck?.input.session as Record<string, unknown>;
+    expect(Object.keys(session).sort()).toEqual([
+      "amountTotal",
+      "createdAt",
+      "currency",
+      "expiresAt",
+      "sessionId",
+    ]);
+    expect(session.amountTotal).toBe(7500);
+    expect(bind?.input.session).toEqual(session);
+    expect(bind?.input.lookup).toEqual({ status: "open" });
+    expect(typeof bind?.input.lookupStartedAtMs).toBe("number");
+  });
+
+  it("TC-OBS-PAY-010-401 a lookup that fails is one FAILED provider_call (WARN) and a still_unknown result; no URL or Session ID is logged", async () => {
+    const r = rig({ claim: PROCEED, precheck: { status: "continue" } });
+    r.double.injectRetrieveFault(503);
+    expect(await r.run()).toEqual({
+      status: "still_unknown",
+      converted: false,
+      reason: "LOOKUP_FAILED",
+    });
+    const calls = r.log.of(PROVIDER_CALL);
+    expect(calls).toHaveLength(2);
+    expect(calls[1]).toMatchObject({
+      operation_id: OPERATION_ID,
+      operation_execution_id: r.operationExecutionId,
+      result: "FAILED",
+      level: "WARN",
+    });
+    expect(r.log.of("reconciliation.item.completed")).toHaveLength(1);
+    noForbidden(r.log.lines);
+  });
+
+  it("TC-OBS-PAY-010-401 a Review that moved the Order writes payment.order.review_required and one lifecycle(OPEN) event, after the store answered; none of them carries a dedupe key, details, a Session ID, an amount or an Internal ID", async () => {
+    const r = rig({
+      claim: {
+        status: "review_required",
+        orderRef: ORDER_REF,
+        caseRef: "44444444-4444-4444-8444-444444444444",
+        reason: "PAY_CHECKOUT_RESULT_UNRESOLVED",
+        condition: "UNRESOLVED_AFTER_30_MINUTES",
+        caseLifecycle: "OPEN",
+        orderMovedToReview: true,
+      },
+    });
+    const result = await r.run();
+    expect(result).toMatchObject({ status: "review_required", caseLifecycle: "OPEN" });
+    expect(r.double.requests).toHaveLength(0);
+    expect(r.double.retrieves).toHaveLength(0);
+    expect(r.log.of(PROVIDER_CALL)).toHaveLength(0);
+    expect(r.log.of("payment.order.review_required")).toHaveLength(1);
+    const lifecycle = r.log.of("consistency_review.lifecycle.changed");
+    expect(lifecycle).toHaveLength(1);
+    expect(lifecycle[0]).toMatchObject({ review_lifecycle_action: "OPEN" });
+    for (const record of [...r.log.of("payment.order.review_required"), ...lifecycle])
+      expect(record).toMatchObject({
+        operation_id: OPERATION_ID,
+        operation_execution_id: r.operationExecutionId,
+      });
+    noForbidden(r.log.lines);
+    expect(r.log.of("reconciliation.item.completed")).toHaveLength(1);
+  });
+
+  it("TC-OBS-PAY-010-401 the other Review outcomes: a convergence (DEDUPE) writes a lifecycle(DEDUPE) event and no review_required event when the Order did not move; review_already_open writes neither (REL-PAY-015: it does not touch the Case)", async () => {
+    const converged = rig({
+      claim: PROCEED,
+      precheck: {
+        status: "review_required",
+        orderRef: ORDER_REF,
+        caseRef: "44444444-4444-4444-8444-444444444444",
+        reason: "PAY_BINDING_INCONSISTENT",
+        condition: "AMOUNT_MISMATCH",
+        caseLifecycle: "DEDUPE",
+        orderMovedToReview: false,
+      },
+    });
+    expect((await converged.run()).status).toBe("review_required");
+    expect(
+      converged.log
+        .of("consistency_review.lifecycle.changed")
+        .map((e) => e.review_lifecycle_action),
+    ).toEqual(["DEDUPE"]);
+    expect(converged.log.of("payment.order.review_required")).toHaveLength(0);
+
+    const open = rig({
+      claim: {
+        status: "review_already_open",
+        orderRef: ORDER_REF,
+        caseRef: "44444444-4444-4444-8444-444444444444",
+      },
+    });
+    expect(await open.run()).toEqual({
+      status: "review_already_open",
+      orderRef: ORDER_REF,
+      caseRef: "44444444-4444-4444-8444-444444444444",
+    });
+    expect(open.log.of("consistency_review.lifecycle.changed")).toHaveLength(0);
+    expect(open.log.of("payment.order.review_required")).toHaveLength(0);
+    expect(open.log.of("reconciliation.item.completed")).toHaveLength(1);
+    noForbidden([...converged.log.lines, ...open.log.lines]);
+  });
+
+  it("TC-OBS-PAY-010-401 a store that cannot tell whether the commit happened (commit_unknown) is reported as such and writes no Case, review or resolved event (OBS-REC-007: an unknown COMMIT is never logged as a Case)", async () => {
+    const r = rig({ claim: { status: "commit_unknown" } });
+    expect(await r.run()).toEqual({ status: "commit_unknown" });
+    expect(r.log.of("consistency_review.lifecycle.changed")).toHaveLength(0);
+    expect(r.log.of("payment.order.review_required")).toHaveLength(0);
+    expect(r.log.of("reliability.unknown_result.resolved")).toHaveLength(0);
+    expect(r.log.of("reconciliation.item.completed")).toHaveLength(1);
+  });
+
+  it("TC-OBS-PAY-010-401 a logger that fails never changes the result (OBS-GEN-003): the item is still bound", async () => {
+    const throwing = createStripeLogRig({
+      service: "RECONCILIATION_WORKER",
+      actor_type: "SCHEDULED_RECONCILIATION",
+      throwAlways: true,
+    });
+    const double = createStripeDouble();
+    const clock = createFakeMonotonicClock();
+    const { store } = scripted({
+      claim: PROCEED,
+      precheck: { status: "continue" },
+      bind: { status: "bound", orderRef: ORDER_REF },
+    });
+    const result = await reconcileCheckoutAttempt(
+      {
+        store,
+        creator: createStripeCheckoutCreator(
+          SYNTHETIC_SECRET,
+          "test",
+          undefined,
+          double.asFetch(),
+          {
+            now: clock.now,
+            sleep: async () => undefined,
+            random: () => 0.5,
+          },
+        ),
+        lookup: createStripeLookup(SYNTHETIC_SECRET, undefined, double.asFetch()),
+        webOrigin: WEB,
+        monotonicNow: clock.now,
+        logger: throwing.logger,
+      },
+      { checkoutAttemptRef: ATTEMPT_REF },
+      { operationExecutionId: randomUUID(), signal: new AbortController().signal },
+    );
+    expect(result).toEqual({ status: "bound", orderRef: ORDER_REF });
+    expect(throwing.calls).toBeGreaterThan(0);
+  });
+});
