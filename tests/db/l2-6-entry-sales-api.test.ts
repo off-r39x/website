@@ -94,6 +94,11 @@ const T_START = "2026-12-10T00:00:00.000Z";
 const T_END = "2026-12-20T00:00:00.000Z";
 const C_OPEN = "2026-12-20T00:00:00.000Z";
 const C_CLOSE = "2026-12-20T09:00:00.000Z";
+/** A sales period that is open whenever the test runs: a purchase is refused outside it (BR-SAL-003), whatever the clock of the day. */
+const ON_SALE = {
+  salesStartsAt: "2020-01-01T00:00:00.000Z",
+  salesEndsAt: "2099-12-31T00:00:00.000Z",
+} as const;
 const OLD_UPDATED = "2026-12-05T01:02:03.456789Z";
 const MISSING = "00000000-0000-4000-8000-0000000fffff";
 
@@ -452,7 +457,8 @@ describe("TC-API-ADM-ENT-SALES-003-010 the period is judged on the locked row me
     });
     expect(await storedOffering(admin, offering.id)).toEqual(before);
     expect(await salesRecords(admin, OPERATION_ID)).toEqual([]);
-    const rows = await audits();
+    // Each call of refused() builds its own scene in the same database: judge only the Audit Events of this Offering.
+    const rows = (await audits()).filter((row) => row.target_ref === offering.ref);
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({
       audit_result: "REJECTED",
@@ -489,11 +495,21 @@ describe("TC-API-ADM-ENT-SALES-003-010 the period is judged on the locked row me
     ).toBe(200);
     const after = await storedOffering(admin, closes.offering.id);
     expect([after.checkinOpensAt, after.checkinClosesAt]).toEqual([C_OPEN, null]);
-    const opens = await scene({ checkinOpensAt: null, checkinClosesAt: C_CLOSE });
+    // The CHECK compares only when both ends are set: an opening far after the closing of a window whose closing is null is 200,
+    // and an opening one millisecond before the closing of a window whose opening is null is 200.
+    const opens = await scene({ checkinOpensAt: null, checkinClosesAt: null });
     expect(
       (
         await appFor(opens.actor).update(opens.offering.ref, {
           checkin_opens_at: "2026-12-25T00:00:00.000Z",
+        })
+      ).status,
+    ).toBe(200);
+    const inside = await scene({ checkinOpensAt: null, checkinClosesAt: C_CLOSE });
+    expect(
+      (
+        await appFor(inside.actor).update(inside.offering.ref, {
+          checkin_opens_at: "2026-12-20T08:59:59.999Z",
         })
       ).status,
     ).toBe(200);
@@ -687,6 +703,7 @@ describe("TC-API-ADM-ENT-SALES-003-021 a purchase and a release also move update
   it("TC-API-ADM-ENT-SALES-003-021 with updated_at in the future, the purchase's UPDATE of held_quantity writes exactly the old value truncated to the millisecond plus one millisecond, and the release of the Order does the same again; the millisecond notation of updated_at is larger after each", async () => {
     const { offering } = await scene({
       updatedAt: "2099-01-01T00:00:00.123456Z",
+      ...ON_SALE,
       held: 0,
       committed: 0,
       capacity: 10,
@@ -716,6 +733,7 @@ describe("TC-API-ADM-ENT-SALES-003-021 a purchase and a release also move update
 describe("TC-API-ADM-ENT-SALES-003-022 a purchase that waited for the lock cannot take updated_at back to the value an administrator read, so that a stale expected_updated_at is 409 (the lost update, plan v1.3 (b), DB-TIM-004, SPEC-110 §47.1)", () => {
   it("TC-API-ADM-ENT-SALES-003-022 the purchase starts and waits for the Offering lock; the holder sets updated_at to the purchase transaction's own millisecond (what the administrator A read) and commits; the purchase then writes: the millisecond notation moves forward, A's PATCH with the value A read is 409 STATE_CONFLICT, and the purchase's counter change is not overwritten by a PATCH that thinks nothing changed", async () => {
     const { actor, offering } = await scene({
+      ...ON_SALE,
       held: 0,
       committed: 0,
       capacity: 10,
@@ -894,6 +912,7 @@ describe("TC-IDM-008-001 a request repeated after its record is gone is not a se
 describe("TC-BR-SAL-002-001 an Order Item keeps the name and the price it was made with, whatever the Offering becomes (SPEC-030 BR-SAL-001 / 002, INV-010-09, SPEC-110 §48.1 Effect)", () => {
   it("TC-BR-SAL-002-001 after a purchase, changing the name and the unit_amount is 200 and leaves item_name_snapshot, unit_amount, line_total_amount, the Order total and its currency as they were; a purchase after the change uses the new name and price", async () => {
     const { actor, offering } = await scene({
+      ...ON_SALE,
       held: 0,
       committed: 0,
       capacity: 10,
@@ -942,6 +961,7 @@ describe("TC-BR-SAL-002-001 an Order Item keeps the name and the price it was ma
 describe("TC-BR-SAL-004-001 SUSPENDED stops new purchases only: the Orders, the Allocations and the counters are untouched (SPEC-030 BR-SAL-004, INV-010-01)", () => {
   it("TC-BR-SAL-004-001 after a purchase, SUSPENDED is 200 and the HELD Allocation, the Order and held_quantity are as they were; a new purchase is rejected and creates nothing; ENABLED again lets a purchase through", async () => {
     const { actor, offering } = await scene({
+      ...ON_SALE,
       held: 0,
       committed: 0,
       capacity: 10,
