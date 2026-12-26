@@ -16758,7 +16758,8 @@
         "The app schema object and both tables use the schema name app",
         "@off-r39x/db root exports exactly the 31 runtime names (including validateDatabaseOptions from PR-B3 (the URL and role checks of createDatabase on their own), createWebhookReceiptRepository from PR-L1-4a (the Receipt resolve and the takeover of API-WHK-001), createCheckoutAttemptRepository from PR-L1-3b, createOrderCancellationRepository from PR-L1-2e-3 (the cancel context read, the replay record read and the release of API-ORD-002), createOwnerOrderReadRepository from PR-L1-2e-1a (the owner Order detail read of API-ORD-003), BusinessProfileNotFoundError from PR #126 (the typed missing Profile of the Entry purchase transaction), createOrderReleaseRepository from PR-L1-2e-2, createEntryPurchaseRepository from PR-L1-2c, createPurchaseEligibilityRepository from PR-L1-2b-1, enqueueNotificationRequest and openConsistencyReviewCase from PR-L1-1c, createPublicContentRepository from PR-L2-3, createCurrentProfileRepository from PR-L2-1a, classifyDatabaseError, DatabaseUnavailableError and isDatabaseUnavailableCode from PR-S0-3a, and isDatabaseTemporaryFailure and typeDirectQueryFailure from the PR #66 round 6 follow-up) and does not export the schema",
         "PR-L1-2e-3: the root runtime surface has createOrderCancellationRepository (28 names), a new Operation's read and release (SPEC-110 section 30), not an implementation detail",
-        "PR-L1-3c: @off-r39x/db also exports createCheckoutContinuationRepository (the NOOP record of API-CHK-001), 32 runtime names in all"
+        "PR-L1-3c: @off-r39x/db also exports createCheckoutContinuationRepository (the NOOP record of API-CHK-001), 32 runtime names in all",
+        "PR-L2-4a: @off-r39x/db root also exports createRoleAssignmentRepository (the Role Assignment list of API-ADM-ROL-001), so it exports exactly the 33 runtime names (with createCheckoutContinuationRepository of PR-L1-3c)"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -20900,7 +20901,8 @@
         "PR-L1-2e-1a C-1a-R (SEC-PAY-017, UCR-180-008): the runtime surface gains receiptUrlHost (steps 1-5 of the Receipt URL check), 38 runtime values in all",
         "PR-L1-2e-1b (API-ORD-001): the runtime surface gains orderListQuerySchema and orderListResponseSchema, 40 runtime values in all (orderListItemSchema is not exported)",
         "PR-L1-2e-3 (API-ORD-002): the runtime surface gains createSelfOrderCancelRpc, orderCancelRequestSchema and orderCancelResponseSchema, 43 runtime values in all (orderListItemSchema is still not exported)",
-        "PR-L1-3c (API-CHK-001): the runtime surface gains checkoutRequestSchema, checkoutResponseSchema and createSelfCheckoutRpc, 46 runtime values in all"
+        "PR-L1-3c (API-CHK-001): the runtime surface gains checkoutRequestSchema, checkoutResponseSchema and createSelfCheckoutRpc, 46 runtime values in all",
+        "PR-L2-4a: @off-r39x/api-contract also exports createAdminRolesRpc, roleAssignmentListQuerySchema and roleAssignmentListResponseSchema for API-ADM-ROL-001 (49 runtime values in all, with the three of PR-L1-3c); the compile-time check that AppType carries GET /api/v1/admin/role-assignments is added with the builder in PR-L2-4a C4"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -22353,7 +22355,9 @@
         "PR-L1-2d-2: with a purchaseStart dependency POST /api/v1/self/purchases/cart is a registered http_route template, so the list has 31 templates in all (the 30 of PR-L1-2d and the Cart path)",
         "PR-L1-2e-1a: GET /api/v1/self/orders/:order_ref (API-ORD-003, UCR-110-019) is a registered http_route template of the base registry, so the list has 32 templates in all; the change is by the specification (a new Operation), not by the implementation",
         "PR-L1-2e-1b: GET /api/v1/self/orders (API-ORD-001, UCR-110-019) is a registered http_route template of the base registry, so the list has 33 templates in all (row 4i, an order list 200); the change is by the specification (a new Operation), not by the implementation",
-        "PR-L1-2e-3: http_route takes the 34th template /api/v1/self/orders/:order_ref/cancel, logged for an app given the orderCancellation dependency (POST 200)"
+        "PR-L1-2e-3: http_route takes the 34th template /api/v1/self/orders/:order_ref/cancel, logged for an app given the orderCancellation dependency (POST 200)",
+        "PR-L2-4a: GET /api/v1/admin/role-assignments (API-ADM-ROL-001, UCR-110-024) is a registered http_route template of the base registry, so the list has 35 templates in all (row 4j, an admin role assignment list 403 for a verified Principal with no Role); the change is by the specification (a new Operation), not by the implementation",
+        "PR-L2-4b: POST /api/v1/admin/role-assignments (API-ADM-ROL-002) shares the list's http_route template (row 4l, a grant 403 for a verified Principal with no Role) and POST /api/v1/admin/role-assignments/:role_assignment_ref/deactivate (API-ADM-ROL-003) is the 36th template (row 4k, a deactivation 403); the change is by the specification (new Operations), not by the implementation"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -22499,7 +22503,9 @@
         "PR-L1-2d-2: an app given a purchaseStart dependency mounts, besides the four entries of POST /api/v1/self/purchases/entry, the four entries of POST /api/v1/self/purchases/cart (guard, body validator, admission, handler); an app without it has neither, and nothing else changes",
         "PR-L1-2e-1b: the base registry mounts GET /api/v1/self/orders (API-ORD-001) as a guard entry, a query validator entry and a handler entry, after the API-ORD-003 entries (the builder adds the list after the detail), for both configurations, and /api/v1/self/orders joins the self paths that may be mounted; the change is by the specification (a new Operation), not by the implementation",
         "PR-L1-2e-3: an app with the orderCancellation dependency mounts POST entries (a guard, a body validator and a handler at least) on /api/v1/self/orders/:order_ref/cancel and nothing else changes; apps without it never have the path",
-        "PR-L1-3c review F-1: an app given purchaseStart (which now requires checkoutContinuation) also mounts the four entries (guard, body, admission, handler) of POST /api/v1/self/orders/:order_ref/checkout (API-CHK-001) with the Entry and Cart entries; every other route is unchanged"
+        "PR-L1-3c review F-1: an app given purchaseStart (which now requires checkoutContinuation) also mounts the four entries (guard, body, admission, handler) of POST /api/v1/self/orders/:order_ref/checkout (API-CHK-001) with the Entry and Cart entries; every other route is unchanged",
+        "PR-L2-4a: the base registry mounts GET /api/v1/admin/role-assignments (API-ADM-ROL-001) for both configurations as at least a guard, a query validator and a handler entry, GET only, right after the self routes and before the auth proxy (the app without its Role Assignment store answers 503, so the route is not conditional); it is the only admin path mounted; the change is by the specification (a new Operation), not by the implementation",
+        "PR-L2-4b: the same builder mounts, after the list entries, POST /api/v1/admin/role-assignments (API-ADM-ROL-002: a guard, a body validator, an admission and a handler) and POST /api/v1/admin/role-assignments/:role_assignment_ref/deactivate (API-ADM-ROL-003: a guard, a reference check, an admission and a handler) for both configurations, so the admin paths are exactly ROL-001, ROL-002 and ROL-003 (3, 4 and 4 entries, in this order); the change is by the specification (new Operations), not by the implementation"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -48441,6 +48447,1320 @@
         "Two create requests and one Session; one create request for 409"
       ],
       "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-ADM-READ-001-001",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "API-ADM-READ-001",
+        "API-ADM-READ-003",
+        "API-QRY-001",
+        "API-QRY-002",
+        "API-QRY-004",
+        "SEC-API-011",
+        "SEC-API-018",
+        "TST-API-002"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ROL-001"],
+      "db_constraint_names": [],
+      "preconditions": "Static import of the api-contract package; no I/O, clock or database",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "roleAssignmentListQuerySchema (SPEC-110 section 48.3.7): {} is { limit: 30 }; limit is an integer from 1 to 100 coerced from a string (0, 101, -1, 1.5, abc, empty and NaN are refused); an empty cursor and a cursor of 513 characters are refused, 512 is not",
+        "Any other key (sort, order_by, order, offset, page, fields, email, display_name, profile_ref, target_profile_id, profile_id, granted_by_profile_ref, revoked_by_profile_ref, capability, foo) is refused; role is STAFF or ADMINISTRATOR and state is ACTIVE or REVOKED, nothing else (no lower case, no empty value, no list, no repeated value)",
+        "target_profile_ref is a canonical UUID of any case, lower-cased; nil, max, a non-UUID, an empty value, a plain-hex form, a trailing space and a UUID with another version or variant digit are refused (publicRefInput, SPEC-110 section 9)",
+        "granted_from and granted_to are UTC instants (Z): milliseconds, whole seconds, microseconds and longer fractions (7 and 9 digits) are accepted; an offset (also +00:00, also with a 7-digit fraction), hours and minutes alone, an empty fraction, a date alone, a local time, a space-separated time, free text, an empty value and an impossible date or hour are refused; every filter with a cursor and a limit is one valid query and a range whose from is after its to is not a schema failure (the answer is an empty page, plan G-8)"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-ADM-ROL-001-001",
+      "level": "API",
+      "suite": "api",
+      "upstream_rule_ids": [
+        "API-ADM-ROL-001",
+        "API-QRY-004",
+        "API-QRY-002",
+        "AR-ROLE-004",
+        "SEC-AZ-010",
+        "DEV-API-005",
+        "SPEC-110-48"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ROL-001"],
+      "db_constraint_names": [],
+      "preconditions": "createApp with a stub Principal source (a verified Administrator), a recording roleAssignments store with list (tests/harness/api/role-assignment-rig.ts), the synthetic list cursor key (fill 13, version 1) and the in-memory rate limit",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [200, 403, 400],
+      "expected_domain_postconditions": [
+        "(a) An active Administrator gets 200 { data: { items, page }, meta: { request_id } }, newest first, with Cache-Control no-store; the body passes roleAssignmentListResponseSchema; the store is read once with an empty filter, limit 30 and no position; the guard order is the token, then the Principal, then the store",
+        "(b) Every item has exactly the eight keys of the Role Assignment summary (UCR-110-024); the bootstrap row shows granted_by_profile_ref null, an ACTIVE row shows revoked_at and revoked_by_profile_ref null, a REVOKED row shows both and the granter and the revoker are not swapped",
+        "(c) An Administrator who also holds Staff gets the same list; an empty store is a 200 with an empty page, not a 404; limit 1 and 100 reach the store as numbers",
+        "(e) role, state, the target Profile (an upper-case reference is lower-cased) and granted_from / granted_to each reach the store as the normalized value and the page holds only the matching rows; a range whose from is after its to is a 200 with an empty page (the store is asked); granted_from reaches the store rounded up and granted_to rounded down to the microsecond as a UTC string of six fractional digits (YYYY-MM-DDTHH:MM:SS.ffffffZ; plan v1.2 F-1), so whole seconds and any number of fractional digits of one instant give one string, a carry crosses second, day and year, and the page is what the instant itself selects; an offset, no zone, a date alone, hours and minutes alone and an empty fraction are still 400 with the store not read; (e4) every instant the schema accepts is a bound and none is a 400 (SPEC-110 section 48.3, UCR-110-025 item 5; plan v1.8 replaces v1.3 F-4): year 0000 (1 BC, a leap year) reaches the store as written, a granted_from that rounds up past 9999-12-31T23:59:59.999999 reaches it as 10000-01-01T00:00:00.000000Z, the edges 0001-01-01 and 9999-12-31T23:59:59.999999 are kept, a reversed range among them is asked of the store, and a year-0000 cursor binding is good for every spelling of its instant and 400 for another",
+        "(f) A page with more rows has has_more true and a next_cursor that opens, with the same key and filter, to the last item sort key and Role Assignment reference; the last page has null / false; the cursor of a filtered page is bound to that filter",
+        "(h) A header or a query naming a Role, a Capability or a Profile does not make a Staff-only Principal an Administrator (403, the store is not read)"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-ADM-ROL-001-002",
+      "level": "API",
+      "suite": "api",
+      "upstream_rule_ids": [
+        "API-QRY-005",
+        "API-QRY-004",
+        "API-ADM-ROL-001",
+        "SEC-API-011",
+        "INF-SEC-007",
+        "SPEC-110-61"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ROL-001"],
+      "db_constraint_names": [],
+      "preconditions": "createApp with a stub Principal source (a verified Administrator), a recording roleAssignments store and synthetic list cursor keys (fills 13 and 21, versions 1 and 2); cursors are forged with the Operation own definition or with another one; no database",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [200, 400],
+      "expected_domain_postconditions": [
+        "(a) A valid cursor reaches the store as the decoded position with the limit of the query; a cursor issued under one limit is good for any other (limit is not bound by the cursor); a cursor of a filtered query is good for the same filter however it is spelled (an upper-case target reference is the same filter)",
+        "(a2) The cursor binding of granted_from and granted_to is the canonical instant of plan v1.2 F-1 (granted_from rounded up, granted_to rounded down to the microsecond, six fractional digits, UTC): a cursor is good for every spelling of the same instant (whole seconds, 1 to 9 fractional digits, a sub-microsecond excess that rounds to the same value) and the store gets the canonical filter and the decoded position; another instant (one microsecond more or less, a carry into the second) is 400 with the store not read; a cursor the API issued opens for another spelling of the same bounds",
+        "(b) A cursor reused with another filter (another role, state, target Profile or instant, an added or a dropped filter) is 400 VALIDATION_FAILED (details null, no data, no token echoed) with the store not read and no first page returned",
+        "(c) A tampered cursor (a MAC character, a payload character, the tail cut, text that is not base64url, +), a cursor of another Operation (API-ADM-ORD-001, API-ORD-001, API-ADM-ROL-002), one signed with another key or an older key version is 400 with the store not read; the good cursor is the control",
+        "(d) The next_cursor of a 200 carries only v, kv, k (one microsecond UTC instant) and r (the Role Assignment lower-case reference), with no Profile reference, in at most 512 characters",
+        "(e) A reversed range (granted_from after granted_to, UCR-110-025 items 2 and 6) is checked like any other filter first: a cursor issued for the range before the reversal, for no range or for a value that rounds differently is 400 with the store not read; its own cursor (also for spellings that round to it) and no cursor reach the store with the canonical values"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-ADM-ROL-001-003",
+      "level": "API",
+      "suite": "api",
+      "upstream_rule_ids": [
+        "API-ADM-ROL-001",
+        "REL-DB-009",
+        "INF-SEC-007",
+        "DEV-API-003",
+        "SPEC-110-51"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ROL-001"],
+      "db_constraint_names": [],
+      "preconditions": "createApp with a stub Principal source (a verified Administrator), a recording roleAssignments store with DI fault injection (FP.DB.INSIDE_STATEMENT; ROLE.STORE_THROWS and ROLE.STATEMENT_TIMEOUT are the harness own points) and the in-memory rate limit",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": ["FP.DB.INSIDE_STATEMENT"],
+      "expected_http": [200, 500, 503],
+      "expected_domain_postconditions": [
+        "(a) An unavailable store is 503 DATABASE_TEMPORARY_FAILURE (retryable, no data, never an empty list); a store that throws is 500 INTERNAL_ERROR and one that throws SQLSTATE 57014 is 503",
+        "(c) A row that fails the response schema (an ACTIVE row with revoked_at, an upper-case reference, a granted_at without milliseconds, an unknown Role, a REVOKED row with no revoked_at) is 500 INTERNAL_ERROR with no data and the page valid rows are not sent either; a next page whose last sort key is not microseconds in UTC is 500",
+        "(e) An app with no roleAssignments dependency is 503 TEMPORARY_UNAVAILABLE (retryable, details null) for an Administrator, with and without a cursor",
+        "(f) An app with no listCursorKey is 503 TEMPORARY_UNAVAILABLE for every query and every Principal (also one that would be 400 or 403), and neither the Principal source nor the store is read (the key is checked before the guard)"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-ADM-ROL-001-004",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "API-ADM-ROL-001",
+        "API-QRY-002",
+        "API-QRY-004",
+        "API-QRY-005",
+        "AR-ROLE-006",
+        "SEC-AZ-010",
+        "DB-AUTH-002",
+        "TST-GEN-004"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ROL-001"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp with the Role Assignment repository on app_api_runtime over verified TLS (SELECT / INSERT / UPDATE of migration 0001; the list statements only read), a synthetic list cursor key (fill 13, version 1), a stub Principal source and the in-memory rate limit; eleven Role Assignments of both Roles and both States, a bootstrap row with no granter, rows that tie to the microsecond, rows that differ by one microsecond and rows one microsecond either side of 2026-11-06T00:00:00.500Z, written by the administrator connection (tests/harness/db/role-assignment-fixtures.ts, synthetic rows only) and every result read back on it",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [200, 400, 403],
+      "expected_domain_postconditions": [
+        "(a) An Administrator pages through the list two at a time: no page is longer than two, only the last has has_more false and next_cursor null, every row comes exactly once, REVOKED rows included, in granted_at DESC, public_ref DESC order, and every item equals what the database holds key by key; one page of 100 and one of the default size give the same order, with Cache-Control no-store",
+        "(b) Two rows of the same granted_at to the microsecond are ordered by public_ref DESC and a page boundary between them loses and repeats nothing; the row one microsecond later is listed before both although the wire shows the same millisecond",
+        "(c) An ACTIVE row shows revoked_at and revoked_by_profile_ref null, a REVOKED row shows both with the granter and the revoker not swapped (target, granter and revoker are three different Profiles), the bootstrap Administrator shows granted_by_profile_ref null with every key present, and a Profile with two rows (an old REVOKED one and an ACTIVE one) is listed twice",
+        "(d) role, state and the target Profile (an upper-case reference is the same filter) each filter and together narrow: the page holds exactly the rows the database holds for the filter (2 Administrator rows, 9 Staff rows, 2 REVOKED rows), a Profile with no row and a combination with no row are an empty 200",
+        "(e) granted_from and granted_to compare the instant as sent with both ends inclusive to the microsecond (a row at the instant is in, a row one microsecond before from and one after to are out, a bound between two milliseconds is not rounded, whole seconds are accepted) and from after to is an empty 200, also paged one at a time with a role; (e2) a bound of seven or more fractional digits selects what the instant itself selects (plan v1.2 F-1): granted_from=...00.5000001Z starts at the row one microsecond after the row at .500000 and granted_from=...00.4999991Z at the row at .500000, granted_to=...00.5000009Z ends at the row at .500000 and granted_to=...00.4999999Z at the row at .499999, a range inside one microsecond is empty, nine digits that equal the instant are not rounded, every spelling of one instant gives one page and a walk one row at a time with such bounds shows the rows once; (e3) the edges of the calendar are bounds the database compares, never a 400 or a 500 (UCR-110-025 item 5; plan v1.8 replaces v1.3 F-4): granted_from in year 0000 or at 0001-01-01 and granted_to 9999-12-31T23:59:59.999999 (also with seven digits) select every row; granted_to in year 0000 or at 0001-01-01 and a granted_from at 9999-12-31T23:59:59.999999 or rounding up into year 10000 select none; a reversed range among them is an empty page; (e4) a bound in year 0000 or 10000 runs one statement, and the store's conversion of the canonical instant is the instant PostgreSQL holds (0000-12-31T23:59:59.999999 is the last microsecond of 1 BC, 0000-02-29 exists, 0001-01-01 is after 1 BC, 10000-01-01 is after 9999-12-31T23:59:59.999999)",
+        "(f) A cursor of a filtered page is good for the same filter and any limit and is 400 VALIDATION_FAILED (details null, no data, no token echoed) for another filter, for none and for another key; a filtered walk shows exactly the filtered rows once; another Administrator sees the same rows",
+        "(g) No Email, display name, Auth Subject or Internal ID is in any page: the display-name marker and every Auth Subject written to the database are absent, and every value is a UUID, an enum, an instant or null",
+        "(h) A Staff-only Principal and a Principal with no Role are 403 AUTHORIZATION_DENIED and no Role Assignment statement is sent; (i) a row inserted after the first page is read is not in the remaining pages and shifts nothing; a fresh walk shows it first",
+        "(j) The list is read as app_api_runtime, whose privileges on app.role_assignments and app.business_profiles are those of migration 0001 and SPEC-180 section 22.2 (Business API SELECT / INSERT / UPDATE, no generic DELETE, no DDL / GRANT; SPEC-100 DB-IDM-003 refers to the same section): has_table_privilege on the administrator connection is true for SELECT, INSERT and UPDATE and false for DELETE, TRUNCATE, REFERENCES and TRIGGER, the role has no CREATE on schema app, app_email_runtime and app_reconciliation_runtime have no privilege on the two tables, the pool of the list is app_api_runtime (no superuser, createrole, createdb or bypassrls) and a DELETE on it is refused with SQLSTATE 42501; that the list writes nothing is the unchanged all-table fingerprint, not a privilege"
+      ],
+      "expected_db_postconditions": [
+        "No read (a first page, every page of a walk, a 400, an empty list) adds, removes or rewrites a row of any table of the app schema: the all-table fingerprint is unchanged"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-ADM-ROL-001-005",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "API-ADM-ROL-001",
+        "API-QRY-004",
+        "SEC-API-011",
+        "SPEC-110-10",
+        "SPEC-110-55",
+        "TST-GEN-002"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ROL-001"],
+      "db_constraint_names": [],
+      "preconditions": "Static import of the api-contract package; no I/O, clock or database",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "roleAssignmentListResponseSchema accepts an ACTIVE row (revoked_at and revoked_by_profile_ref null) and a REVOKED row (both set) of each Role, a row with granted_by_profile_ref null (the bootstrap Administrator), an empty page, a page with a next cursor and a page of 100 items",
+        "It refuses an unknown key at the item, the page and the envelope level (email, display_name, auth_subject, id, profile_id, granted_by_profile_id, a nested granted_by, capabilities, created_at, assignment_ref, total), a missing key (an absent key is not a null) for each of the eight keys, an upper-case, nil, max or non-UUID reference, a null where only a string is allowed, an unknown Role or State, granted_at or revoked_at that is not UTC with milliseconds (whole seconds, microseconds, an offset, a date alone, a number, null granted_at)",
+        "It refuses an ACTIVE row with revoked_at or revoked_by_profile_ref set and a REVOKED row without revoked_at (SPEC-110 section 48 wording; the CHECK ck_role_assignments_revocation is the same rule), has_more that differs from next_cursor !== null, an empty next_cursor and 101 items"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-ADM-ROL-001-006",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "API-ADM-ROL-001",
+        "API-RLC-001",
+        "DEV-RLM-005",
+        "TST-API-001",
+        "SEC-AZ-010"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ROL-001"],
+      "db_constraint_names": [],
+      "preconditions": "Static import of apps/api/src/api/routes.ts; no I/O, clock or database",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "The base ROUTES has GET /api/v1/admin/role-assignments once, as API-ADM-ROL-001 in class self_read with no resource reference (SPEC-110 section 56.1); the admin routes of ROUTES are the three Role Assignment Operations: the list, the grant (API-ADM-ROL-002) and the deactivation (API-ADM-ROL-003, PR-L2-4b)",
+        "classifyRequest gives the path self_read and API-ADM-ROL-001 for GET; a trailing slash, a path with a reference, a PUT, a PATCH, a DELETE, a GET of the deactivate path and an unregistered admin path are unclassified; assertRouteRegistry accepts the base ROUTES and the path is one of the logged http_route values"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-ADM-ROL-001-007",
+      "level": "API",
+      "suite": "api",
+      "upstream_rule_ids": [
+        "API-ADM-ROL-001",
+        "API-ADM-READ-001",
+        "API-QRY-001",
+        "API-QRY-002",
+        "API-QRY-003",
+        "SEC-API-011",
+        "TST-API-002"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ROL-001"],
+      "db_constraint_names": [],
+      "preconditions": "createApp with a stub Principal source (a verified Administrator), a recording roleAssignments store and the in-memory rate limit",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [400],
+      "expected_domain_postconditions": [
+        "limit 0, 101, -1, abc, 1.5 and empty, an empty or 513-character cursor, a repeated limit, cursor, role, state or target_profile_ref, an unknown role (lower case, ADMIN, empty, a list), an unknown state, a non-UUID, nil or max target_profile_ref, a date alone, an offset, free text or an empty granted_from or granted_to, sort, order_by, order, offset, page, email, display_name, profile_ref, target_profile_id, an unknown parameter and an empty parameter name are 400 VALIDATION_FAILED (details null, not retryable, no data) with the store not read",
+        "The Principal is read before the query is judged: an Administrator with a bad query is 400 and the Principal source was read once"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-ADM-ROL-001-008",
+      "level": "API",
+      "suite": "api",
+      "upstream_rule_ids": [
+        "API-ADM-ROL-001",
+        "API-RLC-001",
+        "SEC-ABU-017",
+        "SPEC-110-24"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ROL-001"],
+      "db_constraint_names": [],
+      "preconditions": "createApp with a stub Principal source (a verified Administrator), a recording roleAssignments store and the in-memory rate limit with a self_read burst of 1 (Stage 2) or a per-IP limit of 1 (Stage 1)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [200, 429],
+      "expected_domain_postconditions": [
+        "With a burst of 1 the second request of the same Administrator is 429 (not 403, not 400) and the store was read once; with a per-IP limit of 1 the second request is refused in Stage 1, before the Principal source is read, and the store was read once"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-API-ADM-ROL-001-009",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": ["API-ADM-ROL-001", "API-QRY-001", "TST-GEN-004"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ROL-001"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp with the Role Assignment repository on app_api_runtime over verified TLS, a synthetic list cursor key and a stub Administrator Principal; five ACTIVE Staff Role Assignments granted at the last microsecond of the Asia/Tokyo day 2026-12-21, the first and the last microsecond of 2026-12-22, UTC midnight 2026-12-22 and the first microsecond of 2026-12-23 (the only rows in December), written by the administrator connection (synthetic rows only)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [200, 400],
+      "expected_domain_postconditions": [
+        "(a) granted_from=2026-12-21T15:00:00.000000Z and granted_to=2026-12-22T14:59:59.999999Z (the Tokyo day 2026-12-22 as the Web sends it) select exactly the three rows of that day, both ends included, also walked one row at a time; the last microsecond of the 21st and the first of the 23rd are out (SPEC-110 section 48.3, UCR-110-025)",
+        "(b) A bound at UTC midnight 2026-12-22 is that instant and is not widened to the Tokyo business day: as granted_from it leaves out the Tokyo morning rows before it, as granted_to it leaves out the rows after it up to the end of the Tokyo day, and the two together select only the row at the instant",
+        "(c) A business date (granted_from=2026-12-22, granted_to=2026-12-22) and an instant with a +09:00 offset are 400 VALIDATION_FAILED: the server never guesses a business day"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-AR-ROLE-006-001",
+      "level": "Security",
+      "suite": "security",
+      "upstream_rule_ids": [
+        "AR-ROLE-006",
+        "AR-ROLE-007",
+        "AR-ROLE-005",
+        "AR-ROLE-010",
+        "AR-ROLE-012",
+        "SEC-AZ-009",
+        "SEC-AZ-010",
+        "SEC-AUTH-015",
+        "TST-AUTH-002",
+        "SPEC-110-24"
+      ],
+      "system_invariant_ids": ["INV-010-08"],
+      "api_operation_ids": ["API-ADM-ROL-001"],
+      "db_constraint_names": [],
+      "preconditions": "createApp with a stub Principal source (Administrator, Administrator with Staff, Staff only, no Role, an unverified Email, no Business Profile), a recording roleAssignments store and the in-memory rate limit; no database",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [200, 401, 403],
+      "expected_domain_postconditions": [
+        "(a) No token and a bad token are 401 AUTHENTICATION_REQUIRED and read neither the Principal source nor the store; an Administrator whose Email is not verified is 403 EMAIL_VERIFICATION_REQUIRED (step 3 before the Role)",
+        "(c) A verified Authenticated User with no Role and a Staff-only Principal (ADMINISTRATOR is not inherited the other way) are 403 AUTHORIZATION_DENIED (details null, retryable false, no data), the store is not read, one CAPABILITY_DENIED authorization event and one authorization fail-closed event are written; (d) no Business Profile is 403 even with an Administrator row",
+        "(e) The Capability is judged before the query and the cursor: a caller without it gets 403 (never 400) for a bad query, an unknown parameter, a forged cursor and a good cursor",
+        "(f) An active Administrator, with or without Staff, is allowed: no CAPABILITY_DENIED and no fail-closed event, one successful decision event, the store read once; (g) the Role is evaluated on every request: after the Administrator Role is revoked the next request is 403 and the store is not read again; (h) a refused request does not change the answer to the next Administrator"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "authorization.decision.completed with error_code CAPABILITY_DENIED once per refused Role-less or Staff-only request and not for an Administrator; security.fail_closed.triggered with control_category authorization and error_code AUTHORIZATION_DENIED once per such refusal"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-QRY-005-003",
+      "level": "Security",
+      "suite": "security",
+      "upstream_rule_ids": [
+        "API-QRY-005",
+        "API-QRY-004",
+        "API-ADM-ROL-001",
+        "SEC-API-011",
+        "INF-SEC-007",
+        "SPEC-110-61"
+      ],
+      "system_invariant_ids": ["INV-010-08"],
+      "api_operation_ids": ["API-ADM-ROL-001"],
+      "db_constraint_names": [],
+      "preconditions": "createApp with a stub Principal source (a verified Administrator), a recording roleAssignments store and synthetic list cursor keys (fills 13 and 21, versions 1 and 2); cursors are forged with the Operation own definition or with another one; no database",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [200, 400],
+      "expected_domain_postconditions": [
+        "(a) A cursor with a character of the MAC changed, a payload changed, the tail cut, the MAC alone, a non-canonical spelling of the same bytes, padding, + or /, the standard alphabet or text that is not base64url is 400 with the store not read and the token not echoed",
+        "(b) A cursor signed with another key of the same version, with an older key version, for another Operation (the owner Order list, the Admin Order list, the grant), with an extra binding key or with a Profile scope in the binding is 400; the good cursor of the same position is the control",
+        "(c) A cursor is bound to the normalized filter (the canonical UTC instant of six fractional digits for granted_from and granted_to, plan v1.2 F-1): every other value of role, state, target Profile, granted_from or granted_to, an added filter and a dropped one are 400 with the store not read; (c2) every spelling of the same instant (whole seconds, 1 to 9 fractional digits, a sub-microsecond excess that rounds to the same canonical value) is good for the same cursor and reaches the store as the canonical value, and another instant in any spelling is 400 with the store not read and the token not echoed; (c3) a bound in year 0000 or rounding up into year 10000 is an ordinary bound (UCR-110-025 item 5; plan v1.8 replaces v1.3 F-4): 200 with the canonical value in the store without a cursor, 400 with a cursor bound to another filter (never a first page, the token not echoed, the store not read), and a cursor bound to 10000-01-01T00:00:00.000000Z or 0000-01-01T00:00:00.000000Z is good for every spelling that rounds to it and 400 for the neighbouring instant",
+        "(d) A cursor signed with the right key, Operation and filter whose sort key is not a microsecond UTC instant (milliseconds only, nanoseconds, an offset, free text, a number, null, two keys, none) is 400; a non-canonical Role Assignment reference cannot be signed",
+        "(e) No 400 is a first page: the body has no items or page and the store is never asked"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-SEC-API-029-203",
+      "level": "Security",
+      "suite": "security",
+      "upstream_rule_ids": [
+        "API-ADM-ROL-001",
+        "SEC-API-029",
+        "SEC-AZ-009",
+        "SPEC-110-55",
+        "SPEC-110-48"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ROL-001"],
+      "db_constraint_names": [],
+      "preconditions": "createApp with a stub Principal source (a verified Administrator), a recording roleAssignments store and the in-memory rate limit; no database",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [200],
+      "expected_domain_postconditions": [
+        "The 200 body has the keys data (items, page) and meta only, every item has the eight keys of the summary, no value is a number, no string is an Email or looks like a Stripe ID, no key names an Email, name, Auth Subject, Internal ID or address, and the strings email, display_name and auth_subject do not appear in the body"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-DB-009-009",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "REL-DB-009",
+        "REL-DB-010",
+        "OBS-DB-001",
+        "OBS-DB-002",
+        "OBS-DB-003",
+        "API-ADM-ROL-001",
+        "SPEC-110-51",
+        "TST-GEN-004"
+      ],
+      "system_invariant_ids": ["INV-010-08"],
+      "api_operation_ids": ["API-ADM-ROL-001"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp with the Role Assignment repository on app_api_runtime over verified TLS, a stub Principal source naming a real Administrator and the in-memory rate limit; a closed loopback port, an ACCESS EXCLUSIVE lock held by the administrator with a short statement_timeout and statements failed by a wrapped Pool (tests/harness/db/owner-order-faults.ts)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": ["FP.DB.INSIDE_STATEMENT"],
+      "expected_http": [503, 500],
+      "expected_domain_postconditions": [
+        "(a) A Pool that cannot connect answers 503 DATABASE_TEMPORARY_FAILURE for the list with and without a cursor, retryable, with no data and Cache-Control no-store: a bad connection is not an empty list",
+        "(b) With app.role_assignments locked and a statement_timeout the list statement is cancelled (57014): 503 with one timeout observation under role_assignments.list, not an empty 200, and the pool answers normally once the lock is gone",
+        "(c) A list statement that fails with no SQLSTATE, XX000, 42501, 57014, 08006, 40001 or P0001 is 503 for a temporary failure and 500 INTERNAL_ERROR otherwise, never a 404 or a 200, and is recorded once under role_assignments.list with its class"
+      ],
+      "expected_db_postconditions": [
+        "No failed read adds, removes or rewrites a row of any table of the app schema: the all-table fingerprint is unchanged"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "One reliability.timeout.occurred, db.availability.failed or db.statement.completed event per failed read with query_name role_assignments.list, failure_class by SQLSTATE, no SQL text and no row data"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-ADM-ROL-002-001",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "API-ADM-ROL-002",
+        "API-ADM-ROL-003",
+        "TST-API-002",
+        "DB-AUTH-002",
+        "SEC-AZ-010"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ROL-002", "API-ADM-ROL-003"],
+      "db_constraint_names": [],
+      "preconditions": "Static import of the api-contract package; no I/O, clock or database",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "roleAssignmentGrantRequestSchema is the strict body { target_profile_ref, role }: STAFF and ADMINISTRATOR parse; an upper-case target is lower-cased; nil, max, non-UUID, padded and empty targets, other, lower-case, padded and list roles, missing keys, arrays, null and any extra field (capabilities, profile id, state, granter) are refused",
+        "roleAssignmentRefParamSchema parses a canonical UUID of any case to lower case and refuses nil, max, non-UUID, empty, padded, other-version and non-string values",
+        "roleAssignmentDeactivateRequestSchema (F-1, UCR-110-026) accepts only { } and refuses state, role, revoker and Capability fields, arrays, null, strings and numbers"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-ADM-ROL-003-001",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "API-ADM-ROL-002",
+        "API-ADM-ROL-003",
+        "API-RLC-007",
+        "TST-API-001",
+        "SEC-AZ-010"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ROL-002", "API-ADM-ROL-003"],
+      "db_constraint_names": [],
+      "preconditions": "Static import of apps/api/src/api/routes.ts; no I/O, clock or database",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "The base ROUTES has POST /api/v1/admin/role-assignments once as API-ADM-ROL-002 and POST /api/v1/admin/role-assignments/:role_assignment_ref/deactivate once as API-ADM-ROL-003, both in class role_assignment with the Stage 3 reference target_profile_ref; the admin routes are exactly ROL-001, ROL-002 and ROL-003",
+        "classifyRequest gives each method and path its class and Operation and only that method; assertRouteRegistry accepts the base ROUTES and both paths are logged http_route values (TC-API-ADM-ROL-001-006 and the api-contract surface are updated with it, plan O-5)"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-ADM-ROL-002-002",
+      "level": "API",
+      "suite": "api",
+      "upstream_rule_ids": [
+        "API-ADM-ROL-002",
+        "API-IDM-006",
+        "API-IDM-007",
+        "SEC-API-011",
+        "DEV-API-003",
+        "OBS-AUD-005",
+        "SEC-AZ-011"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ROL-002"],
+      "db_constraint_names": [],
+      "preconditions": "createApp with a stub Principal source, the in-memory rate limit, a recording logger and the recording Role Assignment store of tests/harness/api/role-assignment-rig.ts (the mutation store contract is declared by the harness, not imported); no database, clock or provider",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": ["ROLE.STORE_THROWS", "ROLE.STATEMENT_TIMEOUT", "FP.DB.INSIDE_STATEMENT"],
+      "expected_http": [201, 200, 409, 404, 403, 503, 500, 400],
+      "expected_domain_postconditions": [
+        "(a) created is 201 with the eight-key summary and no-store; the store gets the claim, the Actor, the lower-cased target, the role and the audit context once; (b) existing, replay and a replay of a REVOKED row are 200; (c) reused is 409 IDEMPOTENCY_KEY_REUSED; (d) not_found is 404; (e) self and actor_revoked are 403 AUTHORIZATION_DENIED with details null and one recordDenial (AUTHORIZATION_DENIED, no target, summary role and target Profile)",
+        "(f) unavailable and commit_unknown are 503 DATABASE_TEMPORARY_FAILURE; (g) a summary that does not fit the schema is 500; (h) a store that throws is 500 and SQLSTATE 57014 is 503; (i) no store dependency is 503; (j) an invalid body is 400 before the store: VALIDATION_FAILED for an extra field, a Role outside STAFF / ADMINISTRATOR, a missing key, a non-UUID target and an array, MALFORMED_REQUEST for a body that is not JSON and an empty body (SPEC-110 §21)"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "No last-Administrator event for any grant outcome; recordDenial is called only for the two 403 outcomes"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-ADM-ROL-003-002",
+      "level": "API",
+      "suite": "api",
+      "upstream_rule_ids": [
+        "API-ADM-ROL-003",
+        "API-IDM-006",
+        "API-IDM-007",
+        "SEC-API-011",
+        "DEV-API-003",
+        "OBS-AUD-005",
+        "SEC-AZ-011",
+        "TST-API-002"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ROL-003"],
+      "db_constraint_names": [],
+      "preconditions": "createApp with a stub Principal source, the in-memory rate limit, a recording logger and the recording Role Assignment store of tests/harness/api/role-assignment-rig.ts (the mutation store contract is declared by the harness, not imported); no database, clock or provider",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": ["ROLE.STORE_THROWS", "ROLE.STATEMENT_TIMEOUT"],
+      "expected_http": [200, 409, 404, 403, 503, 500, 400, 415],
+      "expected_domain_postconditions": [
+        "(a) a lookup not_found is 404 with neither deactivate nor recordDenial called; (b) revoked, already_revoked and replay are 200 and the store gets the claim, the Actor, the reference, the target and the Role the lookup found; (c) reused is 409; (d) self and actor_revoked are 403 with one recordDenial (target is the assignment); (e) unavailable lookup and unavailable / unknown outcomes are 503; (f) a non-UUID, nil or max path is 400 before the lookup; (g) a bad summary is 500; a throwing store is 500 and 57014 is 503; (h) no store dependency is 503; (i) a missing or text/plain Content-Type is 415 and application/json with a charset is accepted; (j) a non-JSON, empty or duplicate-key body is 400 MALFORMED_REQUEST; (k) an unknown field, an array or null is 400 VALIDATION_FAILED; (i)-(k) call neither the lookup, deactivate nor recordDenial and record no Stage 3 counter; (l) the body is checked before the path and the lookup: a bad body wins over a bad path and gives 400 for a missing assignment, {} with a bad path is the 400 of (f)"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": ["recordDenial only for the two 403 outcomes"],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-AUTH-004-001",
+      "level": "API",
+      "suite": "api",
+      "upstream_rule_ids": ["OBS-AUTH-004", "AR-ROLE-009", "SEC-AZ-012"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ROL-003"],
+      "db_constraint_names": [],
+      "preconditions": "createApp with a stub Principal source, the in-memory rate limit, a recording logger and the recording Role Assignment store of tests/harness/api/role-assignment-rig.ts (the mutation store contract is declared by the harness, not imported); no database, clock or provider",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [409, 403],
+      "expected_domain_postconditions": [
+        "A last_administrator outcome is 409 STATE_CONFLICT with details null and no data; one recordDenial with LAST_ADMINISTRATOR_PROTECTION, the assignment as the target and the Role ADMINISTRATOR and the target Profile as the summary; no other refusal emits the event"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "Exactly one authorization.last_admin_protection.triggered (WARN, REJECTED, error_code LAST_ADMINISTRATOR_PROTECTION, failure_class SECURITY_FAILURE, operation API-ADM-ROL-003, the response's request id) without Email, token or key"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-ADM-ROL-002-007",
+      "level": "API",
+      "suite": "api",
+      "upstream_rule_ids": ["API-IDM-011", "API-ADM-ROL-002", "API-ADM-ROL-003", "SEC-AZ-010"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ROL-002", "API-ADM-ROL-003"],
+      "db_constraint_names": [],
+      "preconditions": "createApp with a stub Principal source, the in-memory rate limit, a recording logger and the recording Role Assignment store of tests/harness/api/role-assignment-rig.ts (the mutation store contract is declared by the harness, not imported); no database, clock or provider",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [400, 401, 403, 201, 200],
+      "expected_domain_postconditions": [
+        "A missing, empty, 15-character, 129-character, non-ASCII or control-character Idempotency-Key is 400 VALIDATION_FAILED (details null, no data) for both Operations and no store mutation is called; 16 and 128 printable ASCII characters are accepted; 401 and the Staff-only 403 come first"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-RLM-004-298",
+      "level": "API",
+      "suite": "api",
+      "upstream_rule_ids": [
+        "TST-RLM-004",
+        "API-RLC-007",
+        "SEC-ABU-008",
+        "SEC-ABU-013",
+        "SEC-ABU-029"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ROL-002", "API-ADM-ROL-003"],
+      "db_constraint_names": [],
+      "preconditions": "createApp with a stub Principal source, the in-memory rate limit, a recording logger and the recording Role Assignment store of tests/harness/api/role-assignment-rig.ts (the mutation store contract is declared by the harness, not imported); no database, clock or provider",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [403, 404, 201, 200, 429, 400, 415],
+      "expected_domain_postconditions": [
+        "A caller who may not manage Role Assignments is 403 and consumes no role_assignment.profile counter (five grants still pass afterwards); a ROL-003 lookup not_found is 404 and records no Stage 3 counter; ROL-002 and ROL-003 naming one target Profile share 5 per 600 s and the sixth is 429 with Retry-After whichever it is; a 429 reaches no store function that writes and writes no denial; another target and the upper-case spelling behave as the lower-case reference; (vi) a 415, MALFORMED_REQUEST or VALIDATION_FAILED body of ROL-003 is refused before Stage 3 and consumes no counter"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-TST-OBS-005-001",
+      "level": "API",
+      "suite": "api",
+      "upstream_rule_ids": ["TST-OBS-005", "SEC-AZ-010"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ROL-001", "API-ADM-ROL-002", "API-ADM-ROL-003"],
+      "db_constraint_names": [],
+      "preconditions": "createApp with a stub Principal source, the in-memory rate limit, a recording logger and the recording Role Assignment store of tests/harness/api/role-assignment-rig.ts (the mutation store contract is declared by the harness, not imported); no database, clock or provider; ROLE.* fault points are this harness's own injection points, not SPEC-170 section 20 Fault Points; the failed/unexpected case is the store's setDenial result, not an injection point",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": ["ROLE.DENIAL_UNAVAILABLE", "ROLE.DENIAL_THROWS"],
+      "expected_http": [403, 409],
+      "expected_domain_postconditions": [
+        "With recordDenial unavailable, throwing or answering failed/unexpected (the store setDenial, no throw), self 403, actor-revoked 403, last-Administrator 409 and the guard's Capability 403 keep status, code and details null; one denial is tried per refusal; a refusal that is not the Actor's (reused, not_found) tries none"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "One observability.audit.write_failed (ERROR) per refusal; failure_class TEMPORARY_FAILURE and no error_code for a temporary failure (ROLE.DENIAL_UNAVAILABLE), failure_class null (the key present) and error_code UNEXPECTED_INTERNAL_ERROR for any other failure (a failed unexpected result, ROLE.DENIAL_THROWS); the last-Administrator security event is still emitted once"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-AR-ROLE-007-001",
+      "level": "Security",
+      "suite": "security",
+      "upstream_rule_ids": [
+        "AR-ROLE-006",
+        "AR-ROLE-007",
+        "SEC-AZ-009",
+        "SEC-AZ-010",
+        "TST-AUTH-002",
+        "OBS-AUD-005",
+        "DB-AUTH-002"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ROL-001", "API-ADM-ROL-002", "API-ADM-ROL-003"],
+      "db_constraint_names": [],
+      "preconditions": "createApp with a stub Principal source, the in-memory rate limit, a recording logger and the recording Role Assignment store of tests/harness/api/role-assignment-rig.ts (the mutation store contract is declared by the harness, not imported); no database, clock or provider",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [403, 401],
+      "expected_domain_postconditions": [
+        "For ROL-001, ROL-002 and ROL-003 a Staff-only or no-Role Principal is 403 AUTHORIZATION_DENIED (details null, no reference echoed), no store function is called and no Stage 3 counter is consumed; one recordDenial with CAPABILITY_DENIED, actor_type STAFF or AUTHENTICATED_USER, effective_role null, no target and no summary; an Administrator (also with Staff) is allowed; 401, an unverified Email and a Principal with no Business Profile write no denial; the Role is evaluated on every request; headers, body and query naming a Role or Capability change nothing; (g) a Staff-only Principal sending ROL-003 a malformed, unknown-field, empty or text/plain body is 403, not 400 or 415 (the guard is before the body), with no store call and no Stage 3 counter"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "One CAPABILITY_DENIED security event per refusal; the denial audit is one PRIVILEGED_OPERATION_DENIED"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-ADM-ROL-002-003",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "API-ADM-ROL-002",
+        "OBS-AUD-006",
+        "OBS-AUD-007",
+        "TST-DB-007",
+        "DB-AUTH-002"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ROL-002"],
+      "db_constraint_names": ["ux_role_assignments_profile_role_active"],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp with the Role Assignment repository on app_api_runtime over verified TLS, a stub verifier and Principal source (tests/harness/api/role-assignment-rig.ts roleDbApp), the in-memory rate limit (one per app) and a recording logger; synthetic Business Profiles and synthetic-provider Auth Identities with example.test addresses written by the administrator connection (tests/harness/db/role-assignment-fixtures.ts); every result is read back on the administrator connection",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [201],
+      "expected_domain_postconditions": [
+        "A Staff grant and an Administrator grant are 201 with the eight-key summary; the granter is the verified Actor whatever the request names; a member who holds STAFF gets ADMINISTRATOR as a separate ACTIVE row"
+      ],
+      "expected_db_postconditions": [
+        "One ACTIVE row with granted_by = the Actor, revoked_* null; one COMMITTED Audit Event (PRIVILEGED_OPERATION, PASSED, ADMINISTRATOR, role_assignment.manage, ROLE_ASSIGNMENT, before null, after ACTIVE, changed_fields [role,state], transport fingerprint null) whose occurred_at is the row's granted_at; one record of ROLE_ASSIGNMENT naming the row; no Email, Auth Subject or key in the Audit Event"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": ["One COMMITTED Audit Event per grant"],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-ADM-ROL-002-004",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "API-IDM-006",
+        "API-IDM-007",
+        "API-ADM-ROL-002",
+        "SPEC-110-18",
+        "SEC-AZ-012"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ROL-002"],
+      "db_constraint_names": ["ux_role_assignments_profile_role_active"],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp with the Role Assignment repository on app_api_runtime over verified TLS, a stub verifier and Principal source (tests/harness/api/role-assignment-rig.ts roleDbApp), the in-memory rate limit (one per app) and a recording logger; synthetic Business Profiles and synthetic-provider Auth Identities with example.test addresses written by the administrator connection (tests/harness/db/role-assignment-fixtures.ts); every result is read back on the administrator connection",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [201, 200, 409],
+      "expected_domain_postconditions": [
+        "The same key and body again is 200 with the same summary; after a deactivation the replay is 200 with the REVOKED summary (S-3); the same key with another role or target is 409 IDEMPOTENCY_KEY_REUSED"
+      ],
+      "expected_db_postconditions": [
+        "No row, Audit Event or record is added by a replay or by a reused key; no new ACTIVE row after the deactivation"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-ADM-ROL-002-005",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": ["API-ADM-ROL-002", "API-IDM-004", "SEC-AZ-012"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ROL-002"],
+      "db_constraint_names": ["ux_role_assignments_profile_role_active"],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp with the Role Assignment repository on app_api_runtime over verified TLS, a stub verifier and Principal source (tests/harness/api/role-assignment-rig.ts roleDbApp), the in-memory rate limit (one per app) and a recording logger; synthetic Business Profiles and synthetic-provider Auth Identities with example.test addresses written by the administrator connection (tests/harness/db/role-assignment-fixtures.ts); every result is read back on the administrator connection",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [201, 200],
+      "expected_domain_postconditions": [
+        "Another key on an ACTIVE assignment is 200 with the existing summary; a member whose assignment of that Role was REVOKED gets a new ACTIVE row (201)"
+      ],
+      "expected_db_postconditions": [
+        "ACTIVE stays one; one NOOP Audit Event (target = the existing ref, before = after = ACTIVE, changed_fields []); the REVOKED row stays"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": ["One COMMITTED then one NOOP Audit Event"],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-ADM-ROL-002-006",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": ["API-ADM-ROL-002", "SPEC-060-22", "SEC-AZ-012"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ROL-002"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp with the Role Assignment repository on app_api_runtime over verified TLS, a stub verifier and Principal source (tests/harness/api/role-assignment-rig.ts roleDbApp), the in-memory rate limit (one per app) and a recording logger; synthetic Business Profiles and synthetic-provider Auth Identities with example.test addresses written by the administrator connection (tests/harness/db/role-assignment-fixtures.ts); every result is read back on the administrator connection",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [404, 201],
+      "expected_domain_postconditions": [
+        "A Profile that does not exist and a Profile with no Identity Directory row are 404 RESOURCE_NOT_FOUND; an unverified-Email member is granted (201)"
+      ],
+      "expected_db_postconditions": [
+        "A 404 writes no row, record or Audit Event (counts unchanged, no denial audit)"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-TST-IDM-008-001",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": ["TST-IDM-008", "API-IDM-001", "API-IDM-010", "SEC-AZ-012"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ROL-002"],
+      "db_constraint_names": ["ux_role_assignments_profile_role_active"],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp with the Role Assignment repository on app_api_runtime over verified TLS, a stub verifier and Principal source (tests/harness/api/role-assignment-rig.ts roleDbApp), the in-memory rate limit (one per app) and a recording logger; synthetic Business Profiles and synthetic-provider Auth Identities with example.test addresses written by the administrator connection (tests/harness/db/role-assignment-fixtures.ts); every result is read back on the administrator connection",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [200],
+      "expected_domain_postconditions": [
+        "After the record is deleted, and after it is moved past its 24 hours, the same key and body is 200 with the existing summary"
+      ],
+      "expected_db_postconditions": ["ACTIVE stays one (partial unique index and decision step 4)"],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-AR-ROLE-008-001",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": ["AR-ROLE-008", "SEC-AZ-011", "TST-OBS-005"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ROL-002"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp with the Role Assignment repository on app_api_runtime over verified TLS, a stub verifier and Principal source (tests/harness/api/role-assignment-rig.ts roleDbApp), the in-memory rate limit (one per app) and a recording logger; synthetic Business Profiles and synthetic-provider Auth Identities with example.test addresses written by the administrator connection (tests/harness/db/role-assignment-fixtures.ts); every result is read back on the administrator connection",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [403, 201],
+      "expected_domain_postconditions": [
+        "A grant naming the Actor is 403 AUTHORIZATION_DENIED for STAFF and ADMINISTRATOR (details null, no data); the same key then succeeds for another target"
+      ],
+      "expected_db_postconditions": [
+        "No row and no record is written by the refusal; the Actor's rows are unchanged"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "One PRIVILEGED_OPERATION_DENIED / REJECTED / FAILED Audit Event per attempt (SECURITY_FAILURE, reason AUTHORIZATION_DENIED, Actor ADMINISTRATOR, no target, no before or after); no Email in it"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-AR-ROLE-008-002",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": ["AR-ROLE-008", "SEC-AZ-011", "AR-ROLE-009"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ROL-003"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp with the Role Assignment repository on app_api_runtime over verified TLS, a stub verifier and Principal source (tests/harness/api/role-assignment-rig.ts roleDbApp), the in-memory rate limit (one per app) and a recording logger; synthetic Business Profiles and synthetic-provider Auth Identities with example.test addresses written by the administrator connection (tests/harness/db/role-assignment-fixtures.ts); every result is read back on the administrator connection",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [403],
+      "expected_domain_postconditions": [
+        "A deactivating her own Administrator row is 403 (also while B is an Administrator, also as the only Administrator, and also for her own already REVOKED row: step 2 comes before steps 4 and 5)"
+      ],
+      "expected_db_postconditions": [
+        "Rows unchanged, no record; one denial Audit Event per case (AUTHORIZATION_DENIED, target = the own assignment)"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": ["No authorization.last_admin_protection.triggered event"],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-AR-ROLE-005-001",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": ["AR-ROLE-005", "SEC-AZ-010", "SPEC-170-30"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ROL-002", "API-ADM-ROL-003"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp with the Role Assignment repository on app_api_runtime over verified TLS, a stub verifier and Principal source (tests/harness/api/role-assignment-rig.ts roleDbApp), the in-memory rate limit (one per app) and a recording logger; synthetic Business Profiles and synthetic-provider Auth Identities with example.test addresses written by the administrator connection (tests/harness/db/role-assignment-fixtures.ts); every result is read back on the administrator connection",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [403],
+      "expected_domain_postconditions": [
+        "With A's Administrator row revoked outside the API while the stub Principal still says Administrator: a Staff grant, an Administrator grant, a Staff deactivation, an Administrator deactivation and a deactivation of an already REVOKED row are each 403 AUTHORIZATION_DENIED; a Staff grant to X who already holds an ACTIVE STAFF is also 403 (the Actor check comes before the NOOP answer)"
+      ],
+      "expected_db_postconditions": [
+        "No row changes, no record; one denial Audit Event per request (AUTHORIZATION_DENIED, Actor A) whose safe_change_summary is exactly {role, target_profile_ref}; the grant to X with an ACTIVE STAFF writes no NOOP Audit Event and leaves one ACTIVE STAFF"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-AR-ROLE-005-002",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": ["AR-ROLE-005", "API-IDM-007", "SPEC-110-18", "SEC-AZ-010"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ROL-002", "API-ADM-ROL-003"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp with the Role Assignment repository on app_api_runtime over verified TLS, a stub verifier and Principal source (tests/harness/api/role-assignment-rig.ts roleDbApp), the in-memory rate limit (one per app) and a recording logger; synthetic Business Profiles and synthetic-provider Auth Identities with example.test addresses written by the administrator connection (tests/harness/db/role-assignment-fixtures.ts); every result is read back on the administrator connection",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [201, 200, 403],
+      "expected_domain_postconditions": [
+        "A first grant (STAFF, ADMINISTRATOR) with key K is 201 and a first deactivation (STAFF, ADMINISTRATOR) with K is 200; after A's Administrator row is revoked outside the API while the stub Principal still says Administrator, the same K and body is 403 AUTHORIZATION_DENIED (details null, no data), not the recorded outcome"
+      ],
+      "expected_db_postconditions": [
+        "The replay changes no Role Assignment and leaves the one record of the first execution as it was; one denial Audit Event (PRIVILEGED_OPERATION_DENIED, AUTHORIZATION_DENIED, Actor A) whose safe_change_summary is exactly {role, target_profile_ref}"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-ADM-ROL-002-008",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "API-ADM-ROL-002",
+        "API-IDM-007",
+        "SPEC-110-18",
+        "SPEC-060-22",
+        "SEC-AZ-012"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ROL-002"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp with the Role Assignment repository on app_api_runtime over verified TLS, a stub verifier and Principal source (tests/harness/api/role-assignment-rig.ts roleDbApp), the in-memory rate limit (one per app) and a recording logger; synthetic Business Profiles and synthetic-provider Auth Identities with example.test addresses written by the administrator connection (tests/harness/db/role-assignment-fixtures.ts); every result is read back on the administrator connection; the target's Auth Identity is removed from the synthetic provider (so from auth_read.identity_directory) by the administrator connection after the first execution",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [201, 404],
+      "expected_domain_postconditions": [
+        "A first grant (STAFF, ADMINISTRATOR) with key K is 201; after the target's Auth Identity is removed, the same K and body is 404 RESOURCE_NOT_FOUND (details null, no data), not the recorded outcome; with the Actor's Administrator row revoked as well, the replay is still 404 (step 1 before step 3)"
+      ],
+      "expected_db_postconditions": [
+        "The replay changes no Role Assignment, leaves the one record of the first execution as it was and writes no Audit Event (no denial Audit Event in the order case)"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-ADM-ROL-003-003",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "API-ADM-ROL-003",
+        "TST-DB-006",
+        "TST-DB-007",
+        "OBS-AUD-007"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ROL-003"],
+      "db_constraint_names": ["ck_role_assignments_revocation"],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp with the Role Assignment repository on app_api_runtime over verified TLS, a stub verifier and Principal source (tests/harness/api/role-assignment-rig.ts roleDbApp), the in-memory rate limit (one per app) and a recording logger; synthetic Business Profiles and synthetic-provider Auth Identities with example.test addresses written by the administrator connection (tests/harness/db/role-assignment-fixtures.ts); every result is read back on the administrator connection",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [200],
+      "expected_domain_postconditions": [
+        "A Staff assignment and another Administrator's assignment are deactivated: 200 with the REVOKED summary; the same key again is 200 with the same summary"
+      ],
+      "expected_db_postconditions": [
+        "state REVOKED with revoked_at (transaction time) and revoked_by = the Actor; no row is deleted; one COMMITTED Audit Event ACTIVE to REVOKED (changed_fields [state], transport fingerprint null) at the row's revoked_at; one record of ROLE_ASSIGNMENT; the Actor's own row untouched; a replay adds nothing"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": ["One COMMITTED Audit Event per deactivation"],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-ADM-ROL-003-004",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "API-ADM-ROL-003",
+        "API-IDM-004",
+        "API-IDM-006",
+        "API-IDM-007",
+        "SEC-AZ-012"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ROL-003"],
+      "db_constraint_names": ["ck_role_assignments_revocation"],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp with the Role Assignment repository on app_api_runtime over verified TLS, a stub verifier and Principal source (tests/harness/api/role-assignment-rig.ts roleDbApp), the in-memory rate limit (one per app) and a recording logger; synthetic Business Profiles and synthetic-provider Auth Identities with example.test addresses written by the administrator connection (tests/harness/db/role-assignment-fixtures.ts); every result is read back on the administrator connection",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [200, 404, 409],
+      "expected_domain_postconditions": [
+        "An already REVOKED assignment is 200 and unchanged; a missing assignment or a Profile reference is 404; a key used for another assignment is 409"
+      ],
+      "expected_db_postconditions": [
+        "One NOOP Audit Event (REVOKED to REVOKED, changed_fields []) for the REVOKED case; a 404 writes nothing; the second assignment stays ACTIVE after the 409"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": ["One NOOP Audit Event"],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-INV-010-08-002",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": ["INV-010-08", "AR-ROLE-010", "SEC-AZ-013"],
+      "system_invariant_ids": ["INV-010-08"],
+      "api_operation_ids": ["API-ADM-ROL-002", "API-ADM-ROL-003", "API-ADM-ROL-001"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp with the Role Assignment repository on app_api_runtime over verified TLS, a stub verifier and Principal source (tests/harness/api/role-assignment-rig.ts roleDbApp), the in-memory rate limit (one per app) and a recording logger; synthetic Business Profiles and synthetic-provider Auth Identities with example.test addresses written by the administrator connection (tests/harness/db/role-assignment-fixtures.ts); every result is read back on the administrator connection",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [201, 200, 403],
+      "expected_domain_postconditions": [
+        "With the real Principal source: A grants (201), B revokes A's Administrator row (200); then A's list, a new grant and the retry of the first key are 403 AUTHORIZATION_DENIED (no replay)"
+      ],
+      "expected_db_postconditions": ["Role Assignments are as B left them"],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-AUTH-004-002",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "OBS-AUTH-004",
+        "AR-ROLE-009",
+        "SEC-AZ-012",
+        "TST-FLT-001",
+        "TST-FLT-003"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ROL-003"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp with the Role Assignment repository on app_api_runtime over verified TLS, a stub verifier and Principal source (tests/harness/api/role-assignment-rig.ts roleDbApp), the in-memory rate limit (one per app) and a recording logger; synthetic Business Profiles and synthetic-provider Auth Identities with example.test addresses written by the administrator connection (tests/harness/db/role-assignment-fixtures.ts); every result is read back on the administrator connection; ROLE.* fault points are this harness's own injection points, not SPEC-170 section 20 Fault Points",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": ["ROLE.ADMIN_COUNT_ZERO"],
+      "expected_http": [409, 200],
+      "expected_domain_postconditions": [
+        "With only the count statement's result replaced by n = 0, A's deactivation of B's Administrator row is 409 STATE_CONFLICT (details null); the same key then succeeds without the fault"
+      ],
+      "expected_db_postconditions": [
+        "B stays ACTIVE (revoked_* null); no record; no UPDATE of app.role_assignments is sent; the advisory lock, FOR SHARE and FOR UPDATE statements precede the count; the fault fires once"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "One PRIVILEGED_OPERATION_DENIED Audit Event (LAST_ADMINISTRATOR_PROTECTION, target = B's assignment); one authorization.last_admin_protection.triggered event"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-TST-OBS-005-002",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": ["TST-OBS-005", "OBS-AUD-007"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ROL-002"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp with the Role Assignment repository on app_api_runtime over verified TLS, a stub verifier and Principal source (tests/harness/api/role-assignment-rig.ts roleDbApp), the in-memory rate limit (one per app) and a recording logger; synthetic Business Profiles and synthetic-provider Auth Identities with example.test addresses written by the administrator connection (tests/harness/db/role-assignment-fixtures.ts); every result is read back on the administrator connection; (b) calls createRoleAssignmentRepository(pool).recordDenial directly: with the runtime Pool, with a Pool on a closed loopback port (connect() rejects with a driver error without a SQLSTATE, which transaction() types as DatabaseUnavailableError, a temporary failure), and with a Pool through the commit-acknowledgement drop proxy (tests/harness/db/commit-proxy.ts, drop_ack: transaction() returns commit_unknown, K-5; reusable because recordDenial only needs a Pool)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": ["FP.AUDIT.INSERT_FAILURE", "FP.DB.AFTER_COMMIT_SENT_BEFORE_ACK"],
+      "expected_http": [403],
+      "expected_domain_postconditions": [
+        "With INSERT on app.audit_events revoked from the runtime role (restored in finally), a grant to oneself is still 403 AUTHORIZATION_DENIED",
+        "(b) repository recordDenial called directly, never throwing: under the REVOKE it answers failed/unexpected (b-1); on a Pool whose connect() rejects without a SQLSTATE it answers failed/temporary (b-2); after the GRANT is back it answers written and the Audit row count rises by one (b-3); on a lost COMMIT answer (commit_unknown) it answers failed/temporary (b-4)"
+      ],
+      "expected_db_postconditions": [
+        "(a) No row, record or Audit Event is written; the privilege is back afterwards",
+        "(b-1) and (b-2) the app.audit_events row count does not change",
+        "(b-3) the app.audit_events row count rises by one",
+        "(b-4) the denial row was committed before the answer was lost: the app.audit_events row count rises by one"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": ["One observability.audit.write_failed (ERROR) with failure_class null and error_code UNEXPECTED_INTERNAL_ERROR (a 42501 is not classifiable, SPEC-160 section 15)"],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-DB-008-002",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": ["TST-DB-008", "TST-OBS-003", "OBS-AUD-007"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ROL-002", "API-ADM-ROL-003"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp with the Role Assignment repository on app_api_runtime over verified TLS, a stub verifier and Principal source (tests/harness/api/role-assignment-rig.ts roleDbApp), the in-memory rate limit (one per app) and a recording logger; synthetic Business Profiles and synthetic-provider Auth Identities with example.test addresses written by the administrator connection (tests/harness/db/role-assignment-fixtures.ts); every result is read back on the administrator connection",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": ["FP.AUDIT.INSERT_FAILURE"],
+      "expected_http": [500, 201, 200],
+      "expected_domain_postconditions": [
+        "The repository's grant and deactivate reject with SQLSTATE 42501 when the Audit Event cannot be written; over HTTP both are 500 INTERNAL_ERROR (details null, no data); the same requests succeed when the privilege is back"
+      ],
+      "expected_db_postconditions": [
+        "No row changes and no replay record is left (counts unchanged); the Staff and the Administrator assignments stay ACTIVE"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-SEC-AZ-012-001",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": ["SEC-AZ-012", "DB-IDM-002", "AR-ROLE-009"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ROL-002", "API-ADM-ROL-003"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp with the Role Assignment repository on app_api_runtime over verified TLS, a stub verifier and Principal source (tests/harness/api/role-assignment-rig.ts roleDbApp), the in-memory rate limit (one per app) and a recording logger; synthetic Business Profiles and synthetic-provider Auth Identities with example.test addresses written by the administrator connection (tests/harness/db/role-assignment-fixtures.ts); every result is read back on the administrator connection",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [200, 201, 403],
+      "expected_domain_postconditions": [
+        "Administrator deactivation: SAVEPOINT, record, advisory lock, FOR SHARE, FOR UPDATE, count, UPDATE, Audit, record result; Staff deactivation has no lock and no count; Administrator grant: SAVEPOINT, record, target resolution, lock, FOR SHARE, FOR UPDATE, INSERT, Audit, result; Staff grant has no lock; a self deactivation stops after the record",
+        "The count the server answers is 1 for A (ACTIVE Administrator Actor), B (target), C (REVOKED Administrator) and D (ACTIVE Staff): the target, REVOKED rows and Staff are not counted"
+      ],
+      "expected_db_postconditions": [
+        "The recording pool passes every statement through unchanged; a refused request leaves no record"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-CON-ROLE-CREATE-001",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "TST-CON-001",
+        "TST-CON-002",
+        "TST-CON-003",
+        "AR-ROLE-004",
+        "DB-IDM-002",
+        "SPEC-170-24",
+        "SPEC-170-30",
+        "SEC-AZ-012"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ROL-002"],
+      "db_constraint_names": ["ux_role_assignments_profile_role_active"],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp with the Role Assignment repository on app_api_runtime over verified TLS, a stub verifier and Principal source (tests/harness/api/role-assignment-rig.ts roleDbApp), the in-memory rate limit (one per app) and a recording logger; synthetic Business Profiles and synthetic-provider Auth Identities with example.test addresses written by the administrator connection (tests/harness/db/role-assignment-fixtures.ts); every result is read back on the administrator connection; Two barriers (tests/harness/db/role-assignment-faults.ts): installRoleClaimBarrier on the replay record INSERT (shared advisory lock held by the administrator) and installAssignmentWriteBarrier on app.role_assignments INSERT/UPDATE (exclusive lock); waits are PostgreSQL's own (untilBlockedAny, administratorSetLockWaiters), lock_timeout stays 1 s",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": "barriers: role claim (API-ADM-ROL-002) and role_assignments write; N = 2 and 8; no random seed",
+      "fault_points": [],
+      "expected_http": [201, 200],
+      "expected_domain_postconditions": [
+        "(a) The same Staff grant under two keys is one 201 and one 200 with the same reference, never a 500; (b) two Administrator grants wait on the Administrator-set lock (one waiter) and are both 201; (c) 2 and 8 requests with one key and body are one 201 and the rest 200 with the same reference"
+      ],
+      "expected_db_postconditions": [
+        "One ACTIVE row for the Role; (a) one COMMITTED and one NOOP Audit Event and two records naming the same row; (c) one Audit Event and one record; no deadlock in the deadlockCount delta"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": ["Audit Events as stated; no 5xx"],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-CON-ROLE-REVOKE-001",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "TST-CON-001",
+        "TST-CON-002",
+        "TST-CON-003",
+        "AR-ROLE-009",
+        "SEC-AZ-012",
+        "ACC-AUTH-007"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ROL-003"],
+      "db_constraint_names": ["ck_role_assignments_revocation"],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp with the Role Assignment repository on app_api_runtime over verified TLS, a stub verifier and Principal source (tests/harness/api/role-assignment-rig.ts roleDbApp), the in-memory rate limit (one per app) and a recording logger; synthetic Business Profiles and synthetic-provider Auth Identities with example.test addresses written by the administrator connection (tests/harness/db/role-assignment-fixtures.ts); every result is read back on the administrator connection; Two barriers (tests/harness/db/role-assignment-faults.ts): installRoleClaimBarrier on the replay record INSERT (shared advisory lock held by the administrator) and installAssignmentWriteBarrier on app.role_assignments INSERT/UPDATE (exclusive lock); waits are PostgreSQL's own (untilBlockedAny, administratorSetLockWaiters), lock_timeout stays 1 s",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": "barriers: role claim (API-ADM-ROL-003) and role_assignments write (all rows, or the row of B or C); fixed order in (b) and (b2)",
+      "fault_points": [],
+      "expected_http": [200, 403],
+      "expected_domain_postconditions": [
+        "(a) A to B and B to A at once: one 200 and one 403 AUTHORIZATION_DENIED after waiting on the Administrator-set lock; (b) A to B held after its UPDATE, then B to C waits on the lock: 200 and 403; (b2) B to C held, then A to B: both 200 and only A stays ACTIVE; the active Administrator count is never zero and no 409 is returned (plan: 409 is unreachable through the API)"
+      ],
+      "expected_db_postconditions": [
+        "Active Administrators remain (one in (a), A and C in (b), A in (b2)); one COMMITTED and one DENIED Audit Event in (a) and (b) (the loser as the Actor, AUTHORIZATION_DENIED, target = the other's assignment), two COMMITTED in (b2); no LAST_ADMINISTRATOR_PROTECTION audit or event; no deadlock"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": ["No authorization.last_admin_protection.triggered event"],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-CON-AUDIT-001",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": ["TST-CON-003", "OBS-AUD-007", "SEC-AZ-012"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ROL-003"],
+      "db_constraint_names": ["ck_role_assignments_revocation"],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp with the Role Assignment repository on app_api_runtime over verified TLS, a stub verifier and Principal source (tests/harness/api/role-assignment-rig.ts roleDbApp), the in-memory rate limit (one per app) and a recording logger; synthetic Business Profiles and synthetic-provider Auth Identities with example.test addresses written by the administrator connection (tests/harness/db/role-assignment-fixtures.ts); every result is read back on the administrator connection; Two barriers (tests/harness/db/role-assignment-faults.ts): installRoleClaimBarrier on the replay record INSERT (shared advisory lock held by the administrator) and installAssignmentWriteBarrier on app.role_assignments INSERT/UPDATE (exclusive lock); waits are PostgreSQL's own (untilBlockedAny, administratorSetLockWaiters), lock_timeout stays 1 s",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": "barrier: role claim (API-ADM-ROL-003); N = 2 and 8",
+      "fault_points": [],
+      "expected_http": [200],
+      "expected_domain_postconditions": [
+        "Two deactivations of one Staff or Administrator assignment under two keys are both 200 with the same REVOKED summary; eight deactivations of eight Staff assignments are eight 200"
+      ],
+      "expected_db_postconditions": [
+        "One revoked_at / revoked_by pair; two records; (many) eight REVOKED rows and exactly eight COMMITTED Audit Events, one per assignment, each at its row's transaction time"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "One COMMITTED and one NOOP Audit Event for the same assignment; one COMMITTED per assignment in the many case"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-AR-ROLE-009-001",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": ["AR-ROLE-009", "AR-ROLE-005", "SEC-AZ-012", "ACC-AUTH-007"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ROL-003"],
+      "db_constraint_names": ["ck_role_assignments_revocation"],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp with the Role Assignment repository on app_api_runtime over verified TLS, a stub verifier and Principal source (tests/harness/api/role-assignment-rig.ts roleDbApp), the in-memory rate limit (one per app) and a recording logger; synthetic Business Profiles and synthetic-provider Auth Identities with example.test addresses written by the administrator connection (tests/harness/db/role-assignment-fixtures.ts); every result is read back on the administrator connection; Two barriers (tests/harness/db/role-assignment-faults.ts): installRoleClaimBarrier on the replay record INSERT (shared advisory lock held by the administrator) and installAssignmentWriteBarrier on app.role_assignments INSERT/UPDATE (exclusive lock); waits are PostgreSQL's own (untilBlockedAny, administratorSetLockWaiters), lock_timeout stays 1 s",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": "holder connection and the role_assignments write barrier on B's row; no random seed",
+      "fault_points": [],
+      "expected_http": [403, 200],
+      "expected_domain_postconditions": [
+        "(a) The revocation of A's row committed before the request: 403; (b) an uncommitted external revocation (holder) the request waits on, then COMMIT: 403; (b') the holder ROLLBACK: 200 and B REVOKED; (c) while the request holds the lock, A's row FOR SHARE and B's row, an external UPDATE of A's row is refused with 55P03 (lock_timeout 200 ms) and the request is 200 with B REVOKED and A ACTIVE"
+      ],
+      "expected_db_postconditions": [
+        "(a) and (b): B stays ACTIVE, no record, one denial Audit Event (Actor A, AUTHORIZATION_DENIED, target = B's assignment); (b') and (c): B REVOKED, A ACTIVE"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "No authorization.last_admin_protection.triggered event in (a) and (b)"
+      ],
       "sensitivity_class": "synthetic",
       "critical": true
     }

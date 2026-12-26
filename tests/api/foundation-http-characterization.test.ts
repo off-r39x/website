@@ -53,6 +53,19 @@
 // for an app with it is added (TC-DEV-API-002-002: POST entries on that path only; their number is the implementation's, so
 // the case asserts that it is at least a guard, a body validator and a handler). These expectations changed by the
 // specification (a new Operation), not by the implementation; every other recorded value is untouched.
+// Revised for PR-L2-4a (API-ADM-ROL-001, SPEC-110 §48, UCR-110-024): GET /api/v1/admin/role-assignments is the first admin
+// route of the base registry (mounted after the self routes, before the auth proxy; always, as the app without its store answers
+// 503), so `/api/v1/admin/role-assignments` is no longer a path without an Operation, the http_route list (TC-TST-OBS-001-001)
+// takes 35 templates and the mounted route list (TC-DEV-API-002-002) gains the entries of that one path (their number is the
+// implementation's, so a case asserts that it is at least a guard, a query validator and a handler, GET only). The rig gives
+// the app a Role Assignment store. These expectations changed by the specification (a new Operation), not by the
+// implementation; every other recorded value is untouched.
+// Revised for PR-L2-4b (API-ADM-ROL-002 / API-ADM-ROL-003, SPEC-110 §48, UCR-110-024): POST /api/v1/admin/role-assignments and
+// POST /api/v1/admin/role-assignments/:role_assignment_ref/deactivate are registered after the list in the same admin builder
+// (always mounted: the app without its Role Assignment store answers 503), so the http_route list (TC-TST-OBS-001-001) takes 36
+// templates (the grant shares the list's path template) and the mounted route list (TC-DEV-API-002-002) gains the entries of the two paths (a guard, a body validator, an
+// admission and a handler for the grant; a guard, a reference check, an admission and a handler for the deactivation). The admin
+// paths are exactly those three. These expectations changed by the specification (new Operations), not by the implementation.
 // PR #151 review: SPEC-110 section 21, an unmatched path is 404 whatever the Origin; SPEC-140 section 29.2 applies to
 // state-changing requests only. So a POST to the webhook path (no Operation) with no Origin is 404 (TC-SEC-API-022-001),
 // not 403; a different Origin is still 403. This expectation changed by the specification, not by the implementation.
@@ -82,6 +95,7 @@ import {
 } from "../harness/api/public-read.ts";
 import { createRecordingPurchaseEligibilityStore } from "../harness/api/purchase-eligibility.ts";
 import { syntheticPurchaseStart } from "../harness/api/purchase-start-rig.ts";
+import { createRecordingRoleAssignmentStore } from "../harness/api/role-assignment-rig.ts";
 import { createRecordingProfileStore } from "../harness/api/self-profile.ts";
 import { syntheticCursorKey } from "../harness/pagination.ts";
 import { createTestRateLimit, peer, type TestRateLimit } from "../harness/rate-limit/api.ts";
@@ -195,6 +209,8 @@ function rig(options: RigOptions = {}): Rig {
     ...{ ownerOrders: createRecordingOwnerOrderStore([storedConfirmed(PROFILE_REF)]) },
     // PR-L1-2e-1b: API-ORD-001 signs its cursor with the app's list cursor key (INF-SEC-007). Spread, so that the file compiles before the type is read.
     ...{ listCursorKey: syntheticCursorKey(13, 1) },
+    // PR-L2-4a: API-ADM-ROL-001 (a recording stub of the Role Assignment list; no database). Spread, so that the file compiles before AppDependencies has it.
+    ...{ roleAssignments: createRecordingRoleAssignmentStore() },
     // PR-L1-2d: API-PUR-ENTRY-001 (recording doubles; no database). Spread, so that the file compiles before AppDependencies has it.
     ...(options.purchaseStart ? { purchaseStart: syntheticPurchaseStart() } : {}),
     // PR-L1-2e-3: API-ORD-002 (a recording store and a scripted port; no database). Spread, so that the file compiles before AppDependencies has it.
@@ -663,7 +679,7 @@ describe("TC-TST-OBS-001-001 completion log and http_route (TST-OBS-001, SPEC-16
     ["POST", "email-otp/send-verification-otp"],
     ["POST", "email-otp/verify-email"],
   ];
-  /** The 34 values http_route may take; anything else is logged as "/". */
+  /** The 36 values http_route may take; anything else is logged as "/". */
   const ALLOWED_ROUTES = [
     "/internal/health/live",
     "/internal/health/ready",
@@ -684,6 +700,8 @@ describe("TC-TST-OBS-001-001 completion log and http_route (TST-OBS-001, SPEC-16
     "/api/v1/self/orders",
     "/api/v1/self/orders/:order_ref",
     "/api/v1/self/orders/:order_ref/cancel",
+    "/api/v1/admin/role-assignments",
+    "/api/v1/admin/role-assignments/:role_assignment_ref/deactivate",
     "/auth/get-session",
     "/auth/token",
     "/auth/verify-email",
@@ -895,6 +913,38 @@ describe("TC-TST-OBS-001-001 completion log and http_route (TST-OBS-001, SPEC-16
         "/api/v1/self/orders",
         200,
       ),
+      make(
+        "4j admin role assignment list 403 (a verified Principal with no Role)",
+        "/api/v1/admin/role-assignments",
+        { headers: bearer },
+        "GET",
+        "/api/v1/admin/role-assignments",
+        403,
+      ),
+      make(
+        "4k admin role assignment deactivation 403 (a verified Principal with no Role)",
+        "/api/v1/admin/role-assignments/00000000-0000-4000-8000-0000000007f1/deactivate",
+        {
+          method: "POST",
+          headers: withOrigin({ ...bearer, "content-type": "application/json" }),
+          body: "{}",
+        },
+        "POST",
+        "/api/v1/admin/role-assignments/:role_assignment_ref/deactivate",
+        403,
+      ),
+      make(
+        "4l admin role assignment grant 403 (a verified Principal with no Role; the path template is the list's)",
+        "/api/v1/admin/role-assignments",
+        {
+          method: "POST",
+          headers: withOrigin({ ...bearer, "content-type": "application/json" }),
+          body: "{}",
+        },
+        "POST",
+        "/api/v1/admin/role-assignments",
+        403,
+      ),
       ...AUTH_ROUTES.map(([method, path]) =>
         make(
           `auth ${method} ${path}`,
@@ -940,7 +990,7 @@ describe("TC-TST-OBS-001-001 completion log and http_route (TST-OBS-001, SPEC-16
       if (row.route !== "/") seenRoutes.add(row.route);
     }
     expect([...seenRoutes].sort()).toEqual([...ALLOWED_ROUTES].sort());
-    expect(ALLOWED_ROUTES).toHaveLength(34);
+    expect(ALLOWED_ROUTES).toHaveLength(36);
   });
 
   it("a route added after createApp is not in the registry and is logged as '/'", async () => {
@@ -1194,6 +1244,14 @@ describe("TC-SEC-ABU-017-001 authentication pipeline order (SEC-ABU-017, SPEC-11
 });
 
 describe("TC-DEV-API-002-002 route table and public surface of app.ts (DEV-API-002, DEV-RLM-005, SPEC-110 §14/§15)", () => {
+  const ROL_PATH = "/api/v1/admin/role-assignments";
+  const DEACTIVATE_PATH = "/api/v1/admin/role-assignments/:role_assignment_ref/deactivate";
+  const ROL_ENTRIES = [
+    ...[1, 2, 3].map(() => ["GET", ROL_PATH]),
+    ...[1, 2, 3, 4].map(() => ["POST", ROL_PATH]),
+    ...[1, 2, 3, 4, 5].map(() => ["POST", DEACTIVATE_PATH]),
+  ];
+  const isAdminPath = (path: string | undefined) => (path ?? "").startsWith("/api/v1/admin");
   const MIDDLEWARE_AND_RPC = [
     ["ALL", "/*"],
     ["ALL", "/*"],
@@ -1246,7 +1304,12 @@ describe("TC-DEV-API-002-002 route table and public surface of app.ts (DEV-API-0
     ["GET", "/api/v1/self/orders"],
     ["GET", "/api/v1/self/orders"],
     ["GET", "/api/v1/self/orders"],
+    // PR-L2-4a / PR-L2-4b: the admin Role Assignment builder, in this order: API-ADM-ROL-001 (guard, query validator,
+    // handler), API-ADM-ROL-002 (guard, body validator, admission, handler) and API-ADM-ROL-003 (guard, body validator,
+    // reference check, admission, handler; the body since UCR-110-026). Always mounted: the app without its Role Assignment store answers 503.
+    ...ROL_ENTRIES,
   ];
+  const SELF_AND_BEFORE = MIDDLEWARE_AND_RPC.filter(([, path]) => !isAdminPath(path));
   const HEALTH = [
     ["GET", "/internal/health/live"],
     ["GET", "/internal/health/ready"],
@@ -1268,7 +1331,9 @@ describe("TC-DEV-API-002-002 route table and public surface of app.ts (DEV-API-0
     ["POST", "/auth/email-otp/send-verification-otp"],
     ["POST", "/auth/email-otp/verify-email"],
   ];
-  const routesOf = (r: Rig) => r.app.routes.map(({ method, path }) => [method, path]);
+  const allRoutesOf = (r: Rig) => r.app.routes.map(({ method, path }) => [method, path]);
+  /** The mounted routes without the admin entries (they are asserted in order by the case on the admin paths below). */
+  const routesOf = (r: Rig) => allRoutesOf(r).filter(([, path]) => !isAdminPath(path));
 
   it("exports exactly the five runtime names and keeps the three type exports", async () => {
     const module = await import("../../apps/api/src/api/app.ts");
@@ -1286,7 +1351,7 @@ describe("TC-DEV-API-002-002 route table and public surface of app.ts (DEV-API-0
   });
 
   it("the minimal app mounts the recorded (method, path) list", () => {
-    expect(routesOf(minimalRig())).toEqual([...MIDDLEWARE_AND_RPC, ...HEALTH]);
+    expect(routesOf(minimalRig())).toEqual([...SELF_AND_BEFORE, ...HEALTH]);
   });
 
   it("the app with an auth proxy and a rate limit mounts the recorded (method, path) list", () => {
@@ -1294,7 +1359,19 @@ describe("TC-DEV-API-002-002 route table and public surface of app.ts (DEV-API-0
       [method, path],
       ["OPTIONS", path],
     ]);
-    expect(routesOf(fullRig())).toEqual([...MIDDLEWARE_AND_RPC, ...authRoutes, ...HEALTH]);
+    expect(routesOf(fullRig())).toEqual([...SELF_AND_BEFORE, ...authRoutes, ...HEALTH]);
+  });
+
+  it("every app mounts the three admin Role Assignment routes, GET and POST on /api/v1/admin/role-assignments and POST on its deactivate path (3, 4 and 4 entries), right after the self routes and before the auth proxy, and no other admin path: the app without its Role Assignment store answers 503, so they are not conditional (PR-L2-4a, PR-L2-4b)", () => {
+    for (const r of [minimalRig(), fullRig()]) {
+      const all = allRoutesOf(r);
+      const onAdmin = all.filter(([, path]) => isAdminPath(path));
+      expect(onAdmin).toEqual(ROL_ENTRIES);
+      const start = MIDDLEWARE_AND_RPC.length - ROL_ENTRIES.length;
+      expect(all.slice(start, start + ROL_ENTRIES.length)).toEqual(ROL_ENTRIES);
+      // Directly before them is the last self route (the order list); directly after, the auth proxy or the health routes.
+      expect(all[start - 1]).toEqual(["GET", "/api/v1/self/orders"]);
+    }
   });
 
   it("the app with a purchaseStart dependency mounts the recorded list plus the four entries of POST /api/v1/self/purchases/entry, of POST /api/v1/self/purchases/cart and of POST /api/v1/self/orders/:order_ref/checkout (guard, body validator, admission, handler each), and nothing else changes (PR-L1-2d, PR-L1-2d-2)", () => {
@@ -1326,7 +1403,7 @@ describe("TC-DEV-API-002-002 route table and public surface of app.ts (DEV-API-0
     ]);
     expect(
       withEntry.filter(([, path]) => path !== ENTRY && path !== CART && path !== CHECKOUT),
-    ).toEqual([...MIDDLEWARE_AND_RPC, ...authRoutes, ...HEALTH]);
+    ).toEqual([...SELF_AND_BEFORE, ...authRoutes, ...HEALTH]);
     // The minimal app (no purchase start dependency) never has the route; no other purchase start path exists.
     expect(routesOf(minimalRig()).some(([, path]) => path === ENTRY || path === CART)).toBe(false);
     expect(
@@ -1351,7 +1428,7 @@ describe("TC-DEV-API-002-002 route table and public surface of app.ts (DEV-API-0
     expect(onCancel.length).toBeGreaterThanOrEqual(3);
     for (const [method] of onCancel) expect(method).toBe("POST");
     expect(withCancel.filter(([, path]) => path !== CANCEL)).toEqual([
-      ...MIDDLEWARE_AND_RPC,
+      ...SELF_AND_BEFORE,
       ...authRoutes,
       ...HEALTH,
     ]);
@@ -1361,7 +1438,7 @@ describe("TC-DEV-API-002-002 route table and public surface of app.ts (DEV-API-0
     );
   });
 
-  it("no staff, admin or webhook path, no public path but the eight public read paths and no self path other than principal, profile, the purchase eligibility, the order list and the order detail is mounted", () => {
+  it("no staff or webhook path, no admin path but the three Role Assignment routes (GET and POST /api/v1/admin/role-assignments, POST its deactivate path), no public path but the eight public read paths and no self path other than principal, profile, the purchase eligibility, the order list and the order detail is mounted", () => {
     const publicReadPaths = [
       "/api/v1/public/event",
       "/api/v1/public/faqs",
@@ -1373,12 +1450,16 @@ describe("TC-DEV-API-002-002 route table and public surface of app.ts (DEV-API-0
       "/api/v1/public/goods/:goods_ref",
     ];
     for (const r of [minimalRig(), fullRig()]) {
-      for (const [method, path] of routesOf(r) as [string, string][]) {
+      for (const [method, path] of allRoutesOf(r) as [string, string][]) {
+        if (path.startsWith("/api/v1/admin")) {
+          expect([ROL_PATH, DEACTIVATE_PATH], path).toContain(path);
+          expect(path === ROL_PATH ? ["GET", "POST"] : ["POST"], path).toContain(method);
+        }
         if (path.startsWith("/api/v1/public")) {
           expect(publicReadPaths, path).toContain(path);
           expect(method, path).toBe("GET");
         }
-        for (const prefix of ["/api/v1/staff", "/api/v1/admin", "/api/v1/webhooks"])
+        for (const prefix of ["/api/v1/staff", "/api/v1/webhooks"])
           expect(path.startsWith(prefix), path).toBe(false);
         if (path.startsWith("/api/v1/self/"))
           expect([
