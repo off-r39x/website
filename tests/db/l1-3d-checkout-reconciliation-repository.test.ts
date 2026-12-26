@@ -44,9 +44,11 @@ import {
   readBindings,
   readOrder,
   seedKaraokeOrder,
+  setOrderState,
   shifted,
 } from "../harness/db/checkout-attempt-fixtures.ts";
 import {
+  bindOwnAttemptElsewhere,
   caseKey,
   insertCase,
   keysOf,
@@ -447,12 +449,14 @@ describe("TC-REL-PAY-014-403 the freshness of an `open` lookup is judged inside 
   async function bindWith(
     lookupStatus: "open" | "complete",
     elapsedMs: number,
+    prepare?: (attempt: ReconAttempt) => Promise<void>,
   ): Promise<{
     outcome: Outcome;
     attempt: ReconAttempt;
     before: Awaited<ReturnType<typeof reconState>>;
   }> {
     const attempt = await seedReconAttempt(admin, seedPool);
+    await prepare?.(attempt);
     const clock = createFakeMonotonicClock();
     const store = storeOf(reconPool, clock.now);
     const lookupStartedAtMs = clock.now();
@@ -485,6 +489,61 @@ describe("TC-REL-PAY-014-403 the freshness of an `open` lookup is judged inside 
     expect(first(before.checkout.attempts).result).toBe("UNKNOWN");
   });
 
+  it("TC-REL-PAY-014-403 open and 15001 ms while the Order no longer allows the bind (AWAITING_PAYMENT, REL-PAY-015 item 4): the freshness is judged before item 4, so nothing is written and the item is deferred (stale_lookup); no Case, the Order is not moved, no Audit Event (PR #175 review, plan v2.4)", async () => {
+    const { outcome, attempt, before } = await bindWith("open", 15_001, (made) =>
+      setOrderState(admin, made.order.orderRef, "AWAITING_PAYMENT"),
+    );
+    expect(outcome).toEqual({ status: "stale_lookup" });
+    expect(await reconState(admin, attempt)).toEqual(before);
+    expect(before.checkout.order.state).toBe("AWAITING_PAYMENT");
+    expect(await readCases(admin, attempt)).toEqual([]);
+  });
+
+  it("TC-REL-PAY-014-403 open and exactly 15000 ms while the Order is AWAITING_PAYMENT: the lookup is still fresh, so item 4 is a Review (ORDER_NOT_PREPARED, provider_status open)", async () => {
+    const { outcome, attempt } = await bindWith("open", 15_000, (made) =>
+      setOrderState(admin, made.order.orderRef, "AWAITING_PAYMENT"),
+    );
+    expect(outcome).toMatchObject({
+      status: "review_required",
+      reason: "PAY_CHECKOUT_RESULT_UNRESOLVED",
+      condition: "ORDER_NOT_PREPARED",
+    });
+    expect(first(await readCases(admin, attempt)).details).toEqual({
+      condition: "ORDER_NOT_PREPARED",
+      provider_status: "open",
+    });
+  });
+
+  it("TC-REL-PAY-014-403 complete and 20000 ms while the Order is AWAITING_PAYMENT: a `complete` lookup is never stale, so item 4 is still a Review (provider_status complete)", async () => {
+    const { outcome, attempt } = await bindWith("complete", 20_000, (made) =>
+      setOrderState(admin, made.order.orderRef, "AWAITING_PAYMENT"),
+    );
+    expect(outcome).toMatchObject({
+      status: "review_required",
+      reason: "PAY_CHECKOUT_RESULT_UNRESOLVED",
+      condition: "ORDER_NOT_PREPARED",
+    });
+    expect(first(await readCases(admin, attempt)).details).toEqual({
+      condition: "ORDER_NOT_PREPARED",
+      provider_status: "complete",
+    });
+  });
+
+  it("TC-REL-PAY-014-403 open and 15001 ms with REL-PAY-015 item 3 found in transaction B (the Attempt has a Binding of another Session): items 1 to 3 do not depend on the lookup and come before the freshness, so the Review is recorded with the lookup's status (SPEC-150 section 43 provider_status)", async () => {
+    const { outcome, attempt } = await bindWith("open", 15_001, (made) =>
+      bindOwnAttemptElsewhere(admin, made),
+    );
+    expect(outcome).toMatchObject({
+      status: "review_required",
+      reason: "PAY_BINDING_INCONSISTENT",
+      condition: "ATTEMPT_BINDING_SESSION_MISMATCH",
+    });
+    expect(first(await readCases(admin, attempt)).details).toEqual({
+      condition: "ATTEMPT_BINDING_SESSION_MISMATCH",
+      provider_status: "open",
+    });
+  });
+
   it("TC-REL-PAY-014-403 a `complete` lookup is never stale: 20 seconds later it is still bound (PAY-CHK-007: a Session that is complete stays complete)", async () => {
     const { outcome, attempt } = await bindWith("complete", 20_000);
     expect(outcome).toEqual({ status: "bound", orderRef: attempt.order.orderRef });
@@ -508,7 +567,7 @@ describe("TC-REL-PAY-014-403 the freshness of an `open` lookup is judged inside 
     expect(await readAudits(admin, ids.operationExecutionId)).toHaveLength(1);
   });
 
-  it("TC-REL-PAY-014-403 through the orchestration: the lookup answers open, the clock then moves 15001 ms -> still_unknown STALE_LOOKUP with nothing written; the next call starts over (same key, new lookup) and binds", async () => {
+  it("TC-REL-PAY-014-403 through the orchestration: the lookup answers open within the item's 15 seconds, and 15001 ms pass between the orchestration's last deadline check and the locks of the bind transaction (a lock wait, a stalled process) -> still_unknown STALE_LOOKUP with nothing written; the next call starts over (same key, new lookup) and binds. (Time that passes before that check is the item's deadline instead, TC-REL-REC-002-401.)", async () => {
     const attempt = await seedReconAttempt(admin, seedPool);
     const rig = buildReconciliationRig({
       storePool: reconPool,
@@ -516,14 +575,16 @@ describe("TC-REL-PAY-014-403 the freshness of an `open` lookup is judged inside 
     });
     await originalReachedStripe(rig.double, attempt);
     const before = await reconState(admin, attempt);
-    rig.hooks.afterLookup = () => rig.clock.advance(15_001);
+    rig.hooks.beforeStore = (method) => {
+      if (method === "bind") rig.clock.advance(15_001);
+    };
     expect(await rig.run(attempt.ref)).toEqual({
       status: "still_unknown",
       converted: false,
       reason: "STALE_LOOKUP",
     });
     expect(await reconState(admin, attempt)).toEqual(before);
-    delete rig.hooks.afterLookup;
+    delete rig.hooks.beforeStore;
     expect(await rig.run(attempt.ref)).toEqual({
       status: "bound",
       orderRef: attempt.order.orderRef,

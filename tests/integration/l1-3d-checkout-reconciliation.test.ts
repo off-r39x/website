@@ -244,10 +244,12 @@ describe("TC-PAY-CHK-009-401 an UNKNOWN Attempt whose Session exists and can be 
     expect(rig.eventsOf("reconciliation.item.completed")).toHaveLength(1);
   });
 
-  it("TC-PAY-CHK-009-401 a Session that is already complete at Stripe (paid after the answer was lost) is bound too, and the lookup says so (no freshness limit for complete)", async () => {
+  it("TC-PAY-CHK-009-401 a Session that is already complete at Stripe (paid after the answer was lost) is bound too, and the lookup says so (no freshness limit for complete: 60 seconds pass between the orchestration's last deadline check and the locks of the bind transaction)", async () => {
     const { attempt, rig } = await scenario({ reached: true });
     rig.double.setSessionStatus(sessionIdOf(rig, attempt), "complete");
-    rig.hooks.afterLookup = () => rig.clock.advance(60_000);
+    rig.hooks.beforeStore = (method) => {
+      if (method === "bind") rig.clock.advance(60_000);
+    };
     expect(await rig.run(attempt.ref)).toEqual({
       status: "bound",
       orderRef: attempt.order.orderRef,
@@ -930,6 +932,37 @@ describe("TC-REL-REC-002-401 the item has a 15 second budget: nothing new starts
     expect(rig.calls.lookup).toBe(0);
     expect(rig.calls.bind).toBe(0);
     expect(await reconState(admin, attempt)).toEqual(before);
+  });
+
+  for (const lookup of ["expired", "open", "complete"] as const)
+    it(`TC-REL-REC-002-401 the lookup answers ${lookup} but the item's 15 seconds have passed on the monotonic clock while the signal has not aborted yet (the abort not delivered): no new transaction starts (no markFailed, no bind), still_unknown ITEM_DEADLINE, nothing is written (PR #175 review)`, async () => {
+      const { attempt, rig } = await scenario({ reached: true });
+      if (lookup !== "open") rig.double.setSessionStatus(sessionIdOf(rig, attempt), lookup);
+      const controller = new AbortController();
+      const itemStart = rig.clock.now();
+      rig.hooks.afterLookup = () => rig.clock.set(itemStart + 15_000);
+      const before = await reconState(admin, attempt);
+      expect(await rig.run(attempt.ref, { signal: controller.signal })).toEqual({
+        status: "still_unknown",
+        converted: false,
+        reason: "ITEM_DEADLINE",
+      });
+      expect(controller.signal.aborted, "the signal itself never aborted").toBe(false);
+      expect(rig.calls.lookup).toBe(1);
+      expect(rig.calls.markFailed).toBe(0);
+      expect(rig.calls.bind).toBe(0);
+      expect(await reconState(admin, attempt)).toEqual(before);
+    });
+
+  it("TC-REL-REC-002-401 the lookup answers open 1 ms before the item's 15 seconds end: the bind transaction still starts and binds (the check is the item's deadline, not more)", async () => {
+    const { attempt, rig } = await scenario({ reached: true });
+    const itemStart = rig.clock.now();
+    rig.hooks.afterLookup = () => rig.clock.set(itemStart + 14_999);
+    expect(await rig.run(attempt.ref)).toEqual({
+      status: "bound",
+      orderRef: attempt.order.orderRef,
+    });
+    expect(rig.calls.bind).toBe(1);
   });
 
   it("TC-REL-REC-002-401 the lookup is bounded by start + 30 minutes too (REL-PAY-005, SPEC-150 section 21.2, review F-1): the creator is handed deadlineAt <= providerCallDeadlineMs, and when the clock has reached providerCallDeadlineMs after the creator the lookup is not sent, no bind follows and nothing is written: still_unknown ITEM_DEADLINE", async () => {
