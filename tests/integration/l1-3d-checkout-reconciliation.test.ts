@@ -438,9 +438,11 @@ describe("TC-REL-PAY-015-401 a Session whose answer disagrees with the Order is 
       expect(rig.double.retrieves).toHaveLength(0);
       expect(await readAudits(admin, ids)).toHaveLength(1);
       // OBS-PAY-003 / PAY-ORD-009: an amount or currency that differs from the Order is a CONSISTENCY_FAILURE record; the observed values are
-      // only ever in the log (never in the result or in the Case).
+      // only ever in the log (never in the result or in the Case). The lifecycle event (OPEN) is also CONSISTENCY_FAILURE by OBS-REC-006, so it is excluded by event_name.
       const consistency = rig.log.records.filter(
-        (record) => record.failure_class === "CONSISTENCY_FAILURE",
+        (record) =>
+          record.failure_class === "CONSISTENCY_FAILURE" &&
+          record.event_name === "payment.checkout.binding_completed",
       );
       expect(consistency).toHaveLength(
         mismatch.condition === "AMOUNT_MISMATCH" || mismatch.condition === "CURRENCY_MISMATCH"

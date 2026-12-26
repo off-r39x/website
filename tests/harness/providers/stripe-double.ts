@@ -388,7 +388,7 @@ export function createStripeDouble(options: StripeDoubleOptions = {}) {
       record(false);
       body = remember(createSession(form));
       sessions.push({ id: String(body.id), idempotencyKey: key ?? "" });
-      if (key !== null) store.set(key, { normalized, body });
+      if (key !== null) store.set(key, { normalized, body: structuredClone(body) });
       response = ok(body, false);
     }
 
@@ -512,7 +512,7 @@ export function createStripeDouble(options: StripeDoubleOptions = {}) {
     seed(key: string, form: Readonly<Record<string, string>>): void {
       const body = remember(createSession(form));
       sessions.push({ id: String(body.id), idempotencyKey: key });
-      store.set(key, { normalized: normalizeForm(form), body });
+      store.set(key, { normalized: normalizeForm(form), body: structuredClone(body) });
     },
     get requests(): readonly RecordedRequest[] {
       return recorded;
@@ -549,8 +549,7 @@ export function createStripeDouble(options: StripeDoubleOptions = {}) {
     },
     /**
      * PR-L1-3d (REL-PAY-015 item 1): overwrites fields of the stored Session, so that a later retrieve shows another amount_total,
-     * currency, expires_at or created than the answer of the creation did (the stored creation answer is shared, so a later same-key
-     * replay shows it too). Use `mutatedSuccess` for the answer of the creation alone.
+     * currency, expires_at or created than the answer of the creation did (a same-key replay still returns the original creation answer, as the real Stripe does). Use `mutatedSuccess` for the answer of the creation alone.
      */
     setSessionFields(
       id: string,

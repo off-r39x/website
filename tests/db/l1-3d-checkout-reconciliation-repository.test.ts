@@ -414,7 +414,10 @@ describe("TC-REL-PAY-014-403 the freshness of an `open` lookup is judged inside 
 
   it("TC-REL-PAY-014-403 through the orchestration: the lookup answers open, the clock then moves 15001 ms -> still_unknown STALE_LOOKUP with nothing written; the next call starts over (same key, new lookup) and binds", async () => {
     const attempt = await seedReconAttempt(admin, seedPool);
-    const rig = buildReconciliationRig({ storePool: reconPool });
+    const rig = buildReconciliationRig({
+      storePool: reconPool,
+      createdAtSec: (attempt.startedSec ?? 0) + 1,
+    });
     await originalReachedStripe(rig.double, attempt);
     const before = await reconState(admin, attempt);
     rig.hooks.afterLookup = () => rig.clock.advance(15_001);
