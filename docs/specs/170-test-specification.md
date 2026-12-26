@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-170
 title: Test Specification
-version: 2.20.0
+version: 2.21.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -952,6 +952,8 @@ Entry / Karaoke / Goodsそれぞれで次をTestする。
 - same Order confirmation concurrency
 - Entitlement generation + Order `CONFIRMED` atomicity
 - confirmation mid-transaction fault -> all rollback
+- 確定の前提（`SPEC-150` `REL-PAY-017`、`REL-REC-021`、`UCR-150-011`）: Entryの確定について、fixtureで次をそれぞれ作り、確定しないことを確かめる。(a) OrderのPurposeが `ENTRY_TICKET_PURCHASE` でない（合成のGoods・複合のOrderをEntryの確定へ渡す）: `ORDER_PURPOSE_MISMATCH`、(b) Order Itemの小計の合計とOrder totalが違う: `ORDER_TOTAL_MISMATCH`、(c) Payment Bindingの `amount_total`・`currency` がOrderと違う: `BINDING_AMOUNT_MISMATCH`、(d) Itemに対応するAllocationがない・`HELD` でない・数量が違う: `ALLOCATION_NOT_HELD`、(e) Offeringの `held_quantity` が当該Orderの `HELD` 数量の合計より少ない: `OFFERING_COUNTER_INSUFFICIENT`、(f) Payment Bindingに別のPaymentIntent・ChargeのIDがある、または別のPayment Bindingが同じIDを持つ: `PAYMENT_REFERENCE_CONFLICT`。いずれも、Order `AWAITING_PAYMENT` は `REVIEW_REQUIRED` になり（`REVIEW_REQUIRED` のOrderは変わらず）、同じtransactionでreason `PAY_CONFIRMATION_INCONSISTENT`、`dedupe_key` `r150:PAY_CONFIRMATION_INCONSISTENT:order:<order_public_ref>:epoch-1`、対象FK `order_id`・`payment_binding_id`、`details` が `{"condition": ...}` だけのCaseが1件でき、Webhookから呼んだ場合はReceiptが `REVIEW_REQUIRED`（HTTP 200）になる。Allocation・counter・Entry Ticket・Notification Request・Payment Bindingの4列は変わらない。複数の条件が同時に成り立つ場合は `REL-PAY-017` の表の上の行の `condition` になる。同じincidentを、同じEventの再受信、同じSessionを指す別のEvent、照合、`API-ADM-REC-004` の経路で繰り返しても、Caseは1件のままで `details` は変わらず、Receiptの記録は一意制約の競合で失われない（並行の再試行はbarrier / lock hookで作る。`TST-CON-001`）。resolvedの同じreason・同じOrderのCaseをfixtureで作った後の再発は `epoch-2` の新しいCase（`RECURRENCE`）になる（resolveの条件の `CONFIRMED`・終端のOrderは本規則の確認に入らないため、通常の遷移では作れない）。`API-ADM-REC-004` から呼んだ場合は、Caseがcommitされ `409 CONSISTENCY_REVIEW_REQUIRED`（`details: null`）が返り、Transport Idempotencyの記録がない。§42 の照合から呼んだ場合は、そのitemが完了し他のitemが続く。Orderが `PREPARED` なら、Order・Allocation・counter・権利・Payment Bindingが変わらず、本規則のCaseもできない（Webhookの場合のReceiptの結果は別のUCRで定める）。Payment Bindingの更新を一意制約（`23505`）で失敗させると（lock hookで別のBindingに同じIDを書く）、何も残らずCaseもできず、WebhookではReceiptが `FAILED_RETRYABLE`、再処理で `PAYMENT_REFERENCE_CONFLICT` になる。Receiptの条件付き更新が0行なら、Order・Caseを含めて何も残らない。Test Case IDは実装のWork Planが §5 に従って割り当てる
+- 成功Paymentとのcorrelationの記録（`SPEC-070` `PAY-CFM-015`、`SPEC-100` `DB-PAY-008`、`UCR-070-004`）: 確定と同じtransactionで、Payment Bindingの `stripe_payment_intent_id`・`stripe_charge_id`・`payment_completed_at`（Chargeの `created`）・`stripe_receipt_url`（Chargeの `receipt_url`。`null` なら `NULL`）が、Provider doubleが返した値になり、確定のtransactionがrollbackすれば4列も `NULL` のまま残る。`CONFIRMED` の後の再試行（同じEvent、別のEvent、照合）は4列を書き直さない。Sessionが `complete`・`paid` でも、PaymentIntentがない、PaymentIntentかその `latest_charge` のChargeの `status` が `succeeded` でない場合は確定せず、Orderは変わらず、Receiptは `FAILED_RETRYABLE` になる。`API-ORD-003` の `receipt` は確定の直後から（`SEC-PAY-017` の照合を満たせば）URLを返す。Test Case IDは実装のWork Planが §5 に従って割り当てる
 - replay後にexactly-once entitlement
 
 **TST-PAY-002:** Payment AuthorityとOrder amount/currency mismatchはBusiness ConfirmationせずConsistency Failureへ分類する。
@@ -2169,6 +2171,8 @@ SPEC-170に準拠したTest implementationは、少なくとも次をすべて�
 - `UCR-180-009`: `INCORPORATED`（`SPEC-180` §30.2 `INF-PRV-005`・§29・§40、`SPEC-140` §46.1・§85、`SPEC-160` §30 `OBS-WHK-005`、本書 §47 のTest）
 - `UCR-070-003`: `INCORPORATED`（`SPEC-070` §8・§17.1・`PAY-WHK-015`、`SPEC-110` §32 手順5、本書 §47・§18のTest）
 - `UCR-150-006`: `INCORPORATED`（`SPEC-150` `REL-REC-018〜019`・§43、`SPEC-110` §30・§48.3.8、`SPEC-100` §19・§40・§43・§48、本書 `TC-API-004-003` のTest）
+- `UCR-150-011`: `INCORPORATED`（`SPEC-150` `REL-PAY-017`・`REL-REC-021`・§43、`SPEC-100` §43、`SPEC-110` §32 手順15・§32.1・`API-ADM-REC-004`・§61 Acceptance 65、本書 §32のTest。Test Case IDは実装のWork Planが §5 に従って割り当てる）
+- `UCR-070-004`: `INCORPORATED`（`SPEC-070` `PAY-CFM-015`・§42、`SPEC-100` `DB-PAY-008`、`SPEC-110` §32・§32.1・`API-ADM-REC-004`、本書 §32のTest。Test Case IDは実装のWork Planが §5 に従って割り当てる）
 - `UCR-150-008`〜`009`: `INCORPORATED`（`SPEC-150` `REL-PAY-014`・`REL-PAY-015`・`REL-REC-020`・§21.2・§42・§43、`SPEC-100` §43、本書 §50・§51のTest。Test Case IDは実装のWork Planが §5 に従って割り当てる）
 - `UCR-150-010`: `INCORPORATED`（`SPEC-150` `REL-PAY-016`・§11、`SPEC-110` §30 手順3と表、`SPEC-070` §6・§11・§25・§27・`PAY-FLR-003`・§30、`SPEC-160` `OBS-PAY-010`・§59 の74、本書 §17.1・§18・§32のTest（Payment Deadlineの前の `checkout.session.expired` の処理を含む）、§49のmirror。Test Case IDは実装のWork Planが §5 に従って割り当てる）
 - `UCR-140-002`: `INCORPORATED`（`SPEC-110` §21の405 / 415、`SPEC-140` `SEC-API-022`、§26のTest）

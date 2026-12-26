@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-110
 title: API Specification
-version: 2.27.0
+version: 2.28.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -1120,9 +1120,9 @@ Trace: `PAY-BRW-*`, `UF-XFN-001,003`, `PG-XFN-001`, `PG-MYP-003〜004`.
 10. `FAILED_RETRYABLE`は同Event / Business Causeとしてreprocess。
 11. Payment BindingをStripe Session ID等のserver-side relationから解決。
 12. metadata/client referenceはcross-checkのみ。
-13. current Stripe authorityをserver-to-serverで必要に応じ再取得し、event orderingを信用しない。
+13. current Stripe authorityをserver-to-serverで必要に応じ再取得し、event orderingを信用しない。支払成功のEventでは、Checkout SessionのPaymentIntentと、その `latest_charge` のChargeも取得する（Sessionの取得で `payment_intent.latest_charge` を展開する。`SPEC-070` `PAY-CFM-015`、`UCR-070-004`）。
 14. amount/currency/payment timeを検証（environmentは手順5で確認済み）。
-15. PurposeごとのBusiness Confirmation transactionを実行。
+15. PurposeごとのBusiness Confirmation transactionを実行。手順13で得たPaymentIntentのID、`latest_charge` のChargeのID・作成時刻・Receipt URLを渡し（PaymentIntentとChargeの `status` がともに `succeeded` でなければ確定へ進まない。`SPEC-070` `PAY-CFM-015`）、transactionはOrder `CONFIRMED` と同じtransactionでPayment Bindingに記録する（`SPEC-100` `DB-PAY-008`）。transactionはlockの後に前提（`SPEC-150` `REL-PAY-017`）を確かめ、成り立たなければ確定せず、Order・Case・Receiptを同条に従って記録する（Receiptは `REVIEW_REQUIRED`）。
 16. Receipt processing resultをDomain transactionと矛盾しない形で確定する。確定（`PROCESSED`・`IGNORED`・`FAILED_RETRYABLE`・`REVIEW_REQUIRED` への更新。`SPEC-150` `REL-WHK-004` の一時失敗による保存と、§9 のhard deadlineを過ぎた後の保存を含む）は、そのrequestが手順6でReceiptを作ったとき、手順9で引き継いだとき、または手順10で読んだときの `processing_state` と `updated_at` をともに条件とする条件付き更新で行う。結果の他の列も同じ文で更新する。
 
    ```sql
@@ -1148,6 +1148,8 @@ Trace: `PAY-BRW-*`, `UF-XFN-001,003`, `PG-XFN-001`, `PG-MYP-003〜004`.
 
 全て`READ COMMITTED` + explicit locks + conditional update + DB unique/check fallback。
 
+各transactionは、lockの後、状態を変える前に `SPEC-150` `REL-PAY-017` の前提を確かめ、Order `CONFIRMED` と同じtransactionで確定の根拠のPayment Bindingに成功Paymentとのcorrelationを記録する（`SPEC-070` `PAY-CFM-015`、`SPEC-100` `DB-PAY-008`）。Webhook（本route、`SPEC-150` §27 の内部retry、§42 の照合worker）、`SPEC-150` §42 の照合、`API-ADM-REC-004` は、同じtransactionを同じ入力（確定の前にStripeから取り直した値）で呼ぶ。
+
 ### 32.2 Webhook processing result / HTTP result
 
 | Processing result | HTTP | Provider retry |
@@ -1168,7 +1170,7 @@ Trace: `PAY-BRW-*`, `UF-XFN-001,003`, `PG-XFN-001`, `PG-MYP-003〜004`.
 
 `REVIEW_REQUIRED`でProvider retryを無限に誘発しない。内部Consistency Reviewを永続化し運用へ接続する。
 
-Trace: `PAY-WHK-*`, `PAY-CFM-*`, `DB-PAY-005`, `app.webhook_receipts`, `INV-010-02,07,10`, `SEC-PAY-007`, `SEC-PAY-011`, `SEC-PAY-012`.
+Trace: `PAY-WHK-*`, `PAY-CFM-*`, `DB-PAY-005`, `DB-PAY-008`, `REL-PAY-017`, `app.webhook_receipts`, `INV-010-02,07,10`, `SEC-PAY-007`, `SEC-PAY-011`, `SEC-PAY-012`.
 
 ---
 
@@ -2239,15 +2241,16 @@ SPEC-150 Manual Recovery Runbookとの対応:
 - **Path:** `/api/v1/admin/recovery/orders/{order_ref}/reconcile-payment-confirmation`
 - **Auth:** active `ADMINISTRATOR`; **Capability:** `recovery.exception.execute`
 - **Body:** `{}`
-- **Precondition:** verified Stripe current paid authorityとBusiness Confirmation未成立、またはOrder `REVIEW_REQUIRED`。same Business Cause / Payment Binding。
+- **Precondition:** verified Stripe current paid authorityとBusiness Confirmation未成立、またはOrder `REVIEW_REQUIRED`。same Business Cause / Payment Binding。Stripe current authorityは、DB transactionの前にserver-to-serverで取得したCheckout Session、そのPaymentIntentと `latest_charge` のChargeとし、確定のtransactionへその値を渡す（`SPEC-070` `PAY-CFM-015`）。
 - **Transaction / Locks:** `API-WHK-001 §32.1` のPurpose別Business Confirmation transactionをそのまま再利用する。Entry: Order → Allocation → Offering; Karaoke: Order → Hold → Slot; Goods: Order → Allocation → Inventory → Goods Order Item（`SPEC-100 §48` Payment Confirmation行）。本operation専用の別lock順序を定義せず、同じEntitlement・同じtransactionで確定する。
 - **Allowed:** 上流`REVIEW_REQUIRED -> CONFIRMED`を同じBusiness Confirmation transaction（`API-WHK-001 §32.1`）で成立させる、または未支払が確定した場合だけ上流許可terminalへ進める。
 - **Forbidden:** terminal `CANCELED|EXPIRED|PAYMENT_FAILED -> CONFIRMED`、missing entitlementをtransaction外で個別生成、resource奪回。amount / currency / environment不一致のまま確定しない。
 - **Idempotency:** existing Order / payment binding / entitlement uniques。
 - **Unknown:** mutationなし、Case unresolved維持。
+- **Review:** 確定のtransactionの前提（`SPEC-150` `REL-PAY-017`）が成り立たない場合は、確定せず、同じtransactionでOrderを `AWAITING_PAYMENT` なら `REVIEW_REQUIRED` にし（`REVIEW_REQUIRED` なら変えない）、Caseを `SPEC-150` `REL-REC-021` で記録（既存Caseへの収束を含む）してcommitしてから `409 CONSISTENCY_REVIEW_REQUIRED`（`details: null`。§49）を返す。errorを返すことを理由にrollbackしない。Transport Idempotencyの記録（§18.1）は書かない（`UCR-150-011`）。Payment Bindingの更新が一意制約（`23505`）に当たった場合は、Caseを作らず全体をrollbackして `500 INTERNAL_ERROR` とする（`SPEC-150` `REL-PAY-017`）。
 - **Response 200:** Order current state、state transition result、entitlement summary safe refs。provider raw bodyを返さない。
 - **Post verification:** `INV-010-02,03,04,07,10`。
-- **Trace:** `PAY-CFM-*`, `SPEC-150 §47`.
+- **Trace:** `PAY-CFM-*`, `SPEC-150 §47`, `REL-PAY-017`, `REL-REC-021`, `DB-PAY-008`.
 
 ### API-ADM-REC-005 — Reconcile Refund result
 
@@ -2668,6 +2671,7 @@ resolveConsistencyReviewCase()
 62. `API-WHK-001` は、`REVIEW_REQUIRED` のReceiptがある同じEvent IDの再受信に業務処理をせず `200` を返す。`RECEIVED` のReceiptがある同じEvent IDの再受信は業務処理を重ねて開始せず、`updated_at` が8秒（`SPEC-150` §9）より古い場合に限り、条件付き更新に勝った1つのrequestだけが同じEvent / Business Causeとして引き継ぎ、それ以外は `503 TEMPORARY_UNAVAILABLE` とする。Receiptの結果の確定は、作成・引き継ぎ・読取りのときの `processing_state` と `updated_at` を条件とする条件付き更新で行い、0行のrequestは確定せず、Domainの変更をROLLBACKして `503 TEMPORARY_UNAVAILABLE` とする（hard deadlineで応答を返した後に残った処理は、応答を返さない）。`SPEC-150` §27・§42 のworkerの確定も同じ条件による（§32 手順8・9・16、`UCR-110-022`）。
 63. `API-CHK-001` は §29 の「手順4〜11の分岐の応答」のとおり返す。新しいAttemptを作るか起点を記録してStripeを呼ぶ場合にAllocation / Holdが有効でない、または `FAILED` の後の販売Rule再評価が成立しない場合は `409 STATE_CONFLICT`、起点が記録済みの `PENDING` と `UNKNOWN` のAttemptはAllocation / Holdの有無によらず `424`、Sessionが作られないことが確定した失敗は `500 INTERNAL_ERROR`（`retryable: false`。同じkeyの以前のcallの結果が不明なら `UNKNOWN` として `424`）、`PENDING`・`UNKNOWN` のAttemptのtransaction Bの再検証の不成立は `424 STRIPE_TEMPORARY_FAILURE`、transaction BとAttemptの結果を記録するtransactionの失敗・成否不明は `503 DATABASE_TEMPORARY_FAILURE`、別のOrderとのSession IDの衝突は読取りと一意制約のどちらで見つけても `500 INTERNAL_ERROR`（`retryable: false`）、この要求のAttemptが同じSessionで既にbindされ `AWAITING_PAYMENT` なら手順12の確認の後に `200`（`reused: true`）、その他の解決済みのAttemptは `500 INTERNAL_ERROR`（`retryable: false`）、手順6〜7の結果の記録（Order → Attemptのlockの後、`FAILED` は `PENDING` からだけ、`UNKNOWN` は `PENDING`・`UNKNOWN` からだけ変える）でAttemptが既に変わっていた場合はAttemptを変えずに `424 STRIPE_TEMPORARY_FAILURE`、手順4でOrderが `PREPARED` で最新のAttemptが `SUCCEEDED` かつそのPayment Bindingがない場合はProviderを呼ばずに `500 INTERNAL_ERROR`（`retryable: false`）とし、記録（§18.1）を新たに書かない。`FAILED` の後の同じkeyのreplay（購入開始（§28）のreplayを含む）は `PAY-CHK-010` に従い新しいAttemptを作りうる。既存のActive Checkoutの再利用は、StripeのSessionのDB transactionの外の1回のread-onlyの取得の `url` を返し、`open` でなければ `409 STATE_CONFLICT`、取得の一時失敗は `424`、確定的な失敗は `500`（`retryable: false`）とし、取得が失敗した場合と `open` でない場合はNOOPの記録を書かない（§29 手順3、`UCR-110-023`）。
 64. §48.3 の日時range（`z.string().datetime()` の `*_from` / `*_to`）はUTC instantとして受け、入力のinstantそのものを両端に含めて比較し、serverで `Asia/Tokyo` の業務日へ広げない。小数秒がmicrosecondより細かい入力は、`from` を切り上げ、`to` を切り下げてから比較し、cursorのfilterの照合（Acceptance 48）にも切り上げ・切り下げの後の値を使う。`from` が `to` より後の場合は、cursorを含む他の検証（Acceptance 48）をすべて通過したときに限り、`400` にせず該当なしのpageを返す。変更前のfilterで発行されたcursorを付けた要求は、範囲が逆転していても Acceptance 48 のとおり `400 VALIDATION_FAILED` とする。`Asia/Tokyo` の業務日での絞り込みはWebが業務日の始まりと終わりのinstantへ変換して送り、Date-onlyの `usage_date`（§48.3.3）はserverが業務日として解釈する（`UCR-110-025`）。
+65. `API-ADM-REC-004` は、確定のtransactionの前提（`SPEC-150` `REL-PAY-017`）が成り立たない場合、確定せず、Orderを `AWAITING_PAYMENT` なら `REVIEW_REQUIRED` にし、Caseを `SPEC-150` `REL-REC-021` で記録してcommitしてから `409 CONSISTENCY_REVIEW_REQUIRED`（`details: null`）を返し、Transport Idempotencyの記録を書かない。Payment Bindingの更新の一意制約（`23505`）では、何も残さず `500 INTERNAL_ERROR` を返す（`UCR-150-011`）。
 
 ---
 
@@ -3070,6 +3074,14 @@ retry count / backoff / queue / operator RunbookはSPEC-150。本書§48.5はSPE
 ### UCR-150-010 — INCORPORATED（SPEC-150起票）
 
 - **Status:** `INCORPORATED`（本改訂 v2.26.0）。§30 `API-ORD-002` の手順3に `SPEC-150` `REL-PAY-016` の手順を参照として加え、表の `AWAITING_PAYMENT` の3行（`200`・`409 STATE_CONFLICT`・`424 STRIPE_TEMPORARY_FAILURE`）を `REL-PAY-016` の3つの結果に対応づけ、表の下に、終了の確認の後に `checkout.session.expired` のWebhookが先にOrderを `EXPIRED` にした場合は既存の `409 STATE_CONFLICT` の行になることを加えた。応答、error code、記録（§18.1）の位置は変えない。要求・理由・検討した別案は `SPEC-150` §67 `UCR-150-010` に記録した。
+
+### UCR-070-004 — INCORPORATED（SPEC-070起票）
+
+- **Status:** `INCORPORATED`（本改訂 v2.28.0）。§32 手順13・15、§32.1、`API-ADM-REC-004` のPreconditionに、確定の前にStripeからPaymentIntentと `latest_charge` のChargeを取り直し、Business Confirmation transactionがOrder `CONFIRMED` と同じtransactionでPayment Bindingに記録することを加えた。§32.1 に、確定の前提（`SPEC-150` `REL-PAY-017`、`UCR-150-011`）の確認を参照として加えた。HTTP応答・error code・Operationは変えない。要求・理由・検討した別案は `SPEC-070` §55 `UCR-070-004` と `SPEC-150` §67 `UCR-150-011` に記録した。
+
+### UCR-150-011 — INCORPORATED（SPEC-150起票）
+
+- **Status:** `INCORPORATED`（本改訂 v2.28.0）。§32 手順15と §32.1 に、確定のtransactionの前提の確認と、成り立たない場合のOrder・Case・Receipt（`REVIEW_REQUIRED`）の記録を参照として加えた。`API-ADM-REC-004` と §61 Acceptance 65 に、前提が成り立たない場合はCaseをcommitしてから既存の `409 CONSISTENCY_REVIEW_REQUIRED` を返し、Transport Idempotencyの記録を書かないことを加えた（`SPEC-150` `REL-REC-018` の `API-ORD-002` と同じ扱い）。新しいOperation・error code・Stateは加えない。要求・理由・検討した別案は `SPEC-150` §67 `UCR-150-011` に記録した。
 
 ### UCR-110-025 — INCORPORATED
 

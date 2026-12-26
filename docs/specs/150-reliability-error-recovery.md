@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-150
 title: Reliability, Error and Recovery
-version: 3.1.0
+version: 3.2.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -510,6 +510,29 @@ scheduled reconciliationは、元の処理（§21.1）の30秒の期限を過ぎ
 
 **REL-PAY-012:** late WebhookでPayment completionが期限内（`SPEC-070` `PAY-CHK-007`）と確認できても、Allocation / Holdが他取引へ再利用済みならEntitlementを奪い返さずReviewへ送る。
 
+**REL-PAY-017:** Business Confirmation transaction（`SPEC-110` §32.1、`SPEC-100` §48 の各Confirmation行）は、`SPEC-100` §48 のlockをすべて取得した後、Order・Allocation・counter・権利・Payment Bindingを変える前に、次の前提を確かめる。1つでも成り立たなければ確定しない（`REL-PAY-009`、`REL-PAY-011`、`UCR-150-011`）。
+
+| `condition` | 成り立たない前提 | 根拠 |
+|---|---|---|
+| `ORDER_PURPOSE_MISMATCH` | OrderのPurposeが、呼ばれたBusiness Confirmation transactionのPurposeと同じである | `SPEC-070` `PAY-ORD-004`、`SPEC-110` §32 手順15 |
+| `ORDER_TOTAL_MISMATCH` | Order Itemの小計（`line_total_amount`）の合計がOrderのtotalと同じである | `SPEC-100` `DB-ORD-003` |
+| `BINDING_AMOUNT_MISMATCH` | 確定の根拠のPayment Bindingの `amount_total`・`currency` がOrderのtotal・currencyと同じである | `SPEC-100` `DB-PAY-004`、`SPEC-070` `PAY-ORD-009` |
+| `ALLOCATION_NOT_HELD` | Entry Ticket Order Itemごとに、そのItemの数量と同じ数量の `HELD` のEntry Sales Allocationが当該Orderにある（Allocationがない、`HELD` でない、数量が違う、のいずれもない） | `SPEC-070` §22 の1、`PAY-CFM-006` |
+| `OFFERING_COUNTER_INSUFFICIENT` | 各Entry Ticket Offeringの `held_quantity` が、当該OrderのそのOfferingの `HELD` Allocationの数量の合計以上である | `PAY-CFM-006`、`SPEC-100` `DB-ENT-002`（`REL-REC-018` と同じ確認） |
+| `PAYMENT_REFERENCE_CONFLICT` | 確定の根拠のPayment Bindingの `stripe_payment_intent_id`・`stripe_charge_id` が `NULL` か、呼出し側が渡した値と同じであり、別のPayment Bindingが同じ値を持たない | `SPEC-070` `PAY-CFM-015`、`SPEC-100` `DB-PAY-002` |
+
+- 複数が成り立たない場合は、表の上の行を使う。
+- 表のAllocationとcounterの行はEntryの確定（`SPEC-070` §22）の前提である。Karaoke・Goods・複合の確定の前提（`PAY-CFM-008`〜`010`、`PAY-CFM-012`）の `condition` は、それぞれの確定の実装の前にUCRで本表へ加える。
+- 確定しないときは、同じtransactionで次を行い、Allocation・counter・Ticket・Reservation・Goods Order Item・Notification Request・Payment Bindingを変えない（`PAY-CFM-004`）。
+  - Orderが `AWAITING_PAYMENT` なら `REVIEW_REQUIRED` にする（`SPEC-070` `PAY-REC-001`）。既に `REVIEW_REQUIRED` なら変えない。
+  - Caseを `REL-REC-021` の `dedupe_key` で記録する。
+  - Webhook（`SPEC-110` `API-WHK-001`、§27 の内部retry、§42 の照合worker）から呼ばれた場合は、Receiptを `SPEC-110` §32 手順16 の条件付き更新で `REVIEW_REQUIRED` にする。0行なら、Order・Caseを含むtransaction全体をROLLBACKする（`REL-WHK-004`）。HTTP応答は `SPEC-110` §32.2 の `REVIEW_REQUIRED` の行とする（`REL-WHK-005`）。照合と `API-ADM-REC-004` はReceiptを持たない。
+  - §42 の照合（上のWebhookの照合workerを除く）から呼ばれた場合は、OrderとCaseをcommitしたitemを完了として扱い、他のitemを続ける（`REL-REC-002`）。その後のOrder `REVIEW_REQUIRED` は §42 の「Order `REVIEW_REQUIRED`」の行が扱う。
+  - `SPEC-110` `API-ADM-REC-004` から呼ばれた場合は、OrderとCaseを同じtransactionでcommitしてから `409 CONSISTENCY_REVIEW_REQUIRED`（`details: null`。`SPEC-110` §49）を返す。errorを返すことを理由にrollbackしない（`REL-REC-018` と同じ）。Reviewの記録は当該Operationの確定ではないため、Transport Idempotencyの記録（`SPEC-110` §18.1）を書かない。同じkeyの再送は現在の状態で評価し直され、同じCaseへ収束する。
+- lockの後に読んだOrderが `CONFIRMED` なら `PAY-CFM-005` に、終端のStateなら `PAY-WHK-013` に従い（そのCaseは本規則の対象外）、本規則の確認に入らない。`PREPARED` なら確定へ進まず、Order・資源・権利・Payment Bindingを変えず、本規則のCaseを作らない。そのCaseと、Webhookから呼ばれた場合のReceiptの結果・HTTP応答は本規則の対象外とする（`UCR-150-011` の範囲外の事項 (3)）。
+- 確認の後に、Payment Bindingの `stripe_payment_intent_id`・`stripe_charge_id` の更新が一意制約（`23505`）に当たった場合（読取りと更新の間に別のBindingが同じ値を得た場合だけで、通常は生じない）は、`REL-DB-002` のconsistency failureとしてtransaction全体をrollbackし、Caseを作らない。Webhookでは `REL-WHK-004` に従いReceiptを `FAILED_RETRYABLE` に保存し（`SPEC-110` §32.2 の `FAILED_RETRYABLE` の行）、§42 の照合はそのitemを失敗として扱い、`API-ADM-REC-004` は `500 INTERNAL_ERROR` とする。再処理では、本規則の確認が先に重複を見つけて `PAYMENT_REFERENCE_CONFLICT` になる。
+- 本規則の前提は、いずれも通常の操作では崩れない（購入開始・Checkoutのbind・解放がlockの下で保つ）。成り立たないのは欠陥か、out-of-bandな変更の後である。自動修復はしない（`REL-REC-003`）。
+
 ---
 
 # Part VII — Refund Reliability
@@ -786,6 +809,8 @@ SECURITY_KEY_VERSION_INCONSISTENT
 
 §21.2 の照合での `PAY_CHECKOUT_RESULT_UNRESOLVED` と `PAY_BINDING_INCONSISTENT` の使い分けは `REL-PAY-015`、その `dedupe_key` は `REL-REC-020` とする。
 
+Business Confirmation transactionで前提が成り立たず確定しない場合（`REL-PAY-017`）は `PAY_CONFIRMATION_INCONSISTENT` とし、その `dedupe_key` は `REL-REC-021` とする。
+
 ## 44. Dedupe / Snapshot / Lifecycle
 
 **REL-REC-007:** `dedupe_key`は同一incidentのretryで同じCaseへ収束するdeterministic keyとする。
@@ -873,6 +898,20 @@ r150:<reason_code>:checkout_attempt:<attempt_public_ref>:epoch-<n>
 - `provider_status` は `open`・`complete`・`expired`・`unavailable` のいずれかとし、そのitemでread-only lookupが `status` を返していればその `status`、返していなければsame-key result recoveryの応答の `status` を入れる（lookupはsame-key result recoveryの後に呼ぶので、そのitemで最後に得た `status` になる。鮮度の確認（`REL-PAY-014`）で15秒を超えたlookupも、`status` を返していればその値とする）。`REL-PAY-015` の1〜3をlookupの前に判定した場合はsame-key result recoveryの応答の `status`、2・3をlookupの後（transaction Bの読取り、またはPayment Bindingの保存の一意制約（`23505`））で見つけた場合と4はlookupの `status` になる。たとえば応答が `open` でlookupが `complete` なら `complete` とする。same-key result recoveryの応答は保存済みの結果であり、現在の状態とは限らない。そのitemでSessionを得ていない場合（30分を超えてProviderを呼ばなかった場合を含む）は `unavailable` とする。
 - `details` はCaseを作ったときのsnapshotであり（`REL-REC-008`）、同じkeyの既存Caseへ収束した再試行では更新しない。調査とpost-verification（`REL-REC-010`〜`REL-REC-012`）は、`details` によらず、対象FKのAttemptとOrderのcurrent stateとStripe Authorityを確かめる。ただし、Attemptが `creation_result=FAILED` の場合は、`FAILED` がStripe Authorityから確定した結果（`REL-PAY-014`。Sessionが `expired` かつ `unpaid` で、`complete` にならない）であり、そのSession IDは保存されず、起点から30分を過ぎた後のProvider操作も行わない（`REL-PAY-005`）ため、Providerを呼ばない。この場合のpost-verificationは、`API-ADM-REC-007` のtransactionで対象FKのOrder → Attemptの順に読み、Attemptが `FAILED` であり、そのAttemptのPayment Bindingの行がなく、Orderが終端のState（`CONFIRMED`・`PAYMENT_FAILED`・`CANCELED`・`EXPIRED`）であることを確かめ、成立すれば収束済みとしてresolveする（`REL-REC-011`）。成立しなければresolveせず `409 CONSISTENCY_REVIEW_REQUIRED` とする（`SPEC-110` `API-ADM-REC-007`）。Attemptが `UNKNOWN` のままのCaseは、この条件ではresolveしない。
 - 他の経路がAttemptをprimary entityとして同じreasonのCaseを作る場合も、このkeyを使う（epochの件数を食い違わせないため）。
+
+**REL-REC-021:** `REL-PAY-017` のCase（Business Confirmation transactionで前提が成り立たず確定しない場合）の `dedupe_key` は次の形とする（`REL-REC-007` の具体化。`UCR-150-011`）。
+
+```text
+r150:PAY_CONFIRMATION_INCONSISTENT:order:<order_public_ref>:epoch-<n>
+```
+
+- primary entityは確定しようとしたOrderとし、Caseの対象FKは `order_id` と、確定の根拠のPayment Bindingの `payment_binding_id` の両方とする（`SPEC-100` §43）。Payment successのBusiness Causeは `(Order, authoritative Stripe payment result)`（`SPEC-070` §21）であり、1つのOrderの確定は1回だけなので、Orderをprimary entityにする。同じOrderへの同じincidentの再試行（同じEventの再受信、同じSessionを指す別のEvent、照合、`API-ADM-REC-004`）は、経路によらず同じCaseへ収束する。
+- `<order_public_ref>` は小文字のcanonical UUIDとする。`<n>` は、同じreason・同じOrderのresolved Case（`resolved_at IS NOT NULL`）の件数 + 1（10進、先頭0なし）とし、Orderのrow lockを保持したまま、Caseを記録するtransactionの中で数える。同じOrderの確定はOrderのrow lockで直列化され、unresolvedの間は同じ値になる。resolve後の再発は `<n>+1` で新しいCaseになり、`<n>` が2以上の新しいCaseは `SPEC-160` `OBS-REC-005` の `RECURRENCE` とする（`REL-REC-013`）。
+- CaseのINSERTは、`UNIQUE(dedupe_key)` の競合でtransactionを中止しない形（`ON CONFLICT (dedupe_key) DO NOTHING` に当たる文）で行い、既存Caseへ収束したうえで（INSERTしなかった場合は、同じtransactionで既存Caseを `dedupe_key` で読み、`SPEC-160` `OBS-REC-004`・`OBS-REC-005` の `DEDUPE` の参照先とする）、同じtransactionでOrderとReceiptの記録（`REL-PAY-017`）を続ける。`REL-REC-020` と違い、競合をrollbackで終えない（Webhookから呼ばれた場合、Receiptの `REVIEW_REQUIRED` が残らず、同じEventの再処理が続くため）。既存Caseがresolvedでも結果は同じとする（後続の再試行はcurrent stateで評価し直す）。
+- `details` は `{"condition": <condition>}` だけとし、`<condition>` は `REL-PAY-017` の表の値とする（`REL-REC-008`）。金額・数量・counterの値、Offeringなどの対象のPublic Reference、StripeのID、URLは入れない（金額の観測値は `SPEC-160` `OBS-PAY-003` のlogにだけ出す）。
+- `condition` は `dedupe_key` に含めない。同じincidentの再試行で観測した `condition` が変わってもCaseを増やさない（`REL-REC-013`）。`details` はCaseを作ったときのsnapshotであり（`REL-REC-008`）、同じkeyの既存Caseへ収束した再試行では更新しない。
+- 調査とpost-verification（`REL-REC-010`〜`REL-REC-012`）は、`details` によらず、対象FKのOrderとPayment Binding、そのOrderのAllocation・counter・権利のcurrent stateとStripe Authorityを確かめる。Orderが `CONFIRMED` で §47 のPost verification（`INV-010-02/03/04/07/10`）を満たすか、Orderが終端のStateへ収束した後（§55 のstale Case）にだけresolveする。Orderが `REVIEW_REQUIRED` の間はresolveしない。
+- 他の経路がOrderをprimary entityとして同じreasonのCaseを作る場合も、このkeyを使う（epochの件数を食い違わせないため）。その経路の `condition` は、UCRで `REL-PAY-017` の表へ加えてから使う。
 
 ---
 
@@ -1300,6 +1339,7 @@ SPEC-160は少なくとも次のReliability semanticを観測可能にする。
 58. §21.2 の照合は、same-key result recoveryが返したSessionの金額・通貨・`expires_at`・`created` の不成立、別のOrderとのSession IDの衝突（読取りと一意制約の両方）、このAttemptのPayment BindingのSessionの不一致を、起点から30分を待たずに `PAY_BINDING_INCONSISTENT` の判定不能とし、Orderの状態・Payment Deadline・Allocation / Hold・Karaokeの時間条件でbindできずlookupが `open` / `complete` の場合を `PAY_CHECKOUT_RESULT_UNRESOLVED` の判定不能とする。Providerの結果不明・一時失敗・`400` を含む拒否・lookupの失敗は30分まで判定不能とせず、30分の超過はProviderを呼ばずに `PAY_CHECKOUT_RESULT_UNRESOLVED` とする。判定不能はlockの後にAttemptが `UNKNOWN` のままであることを確かめ、同じtransactionでOrderを `PREPARED` / `AWAITING_PAYMENT` なら `REVIEW_REQUIRED` にし、Caseを `r150:<reason_code>:checkout_attempt:<attempt_public_ref>:epoch-<n>`、対象FK `checkout_attempt_id`・`order_id`、`details` は `condition`・`provider_status` だけで記録する。同じincidentの再試行は既存Caseへ収束し、`details` を更新しない。そのAttemptにunresolvedのCaseが（reasonを問わず）あれば新しいCaseを作らないので、即時の判定不能の後に30分を超えてもCaseは1件のままである（`REL-PAY-015`、`REL-REC-020`、`UCR-150-008`）。
 59. §21.2 の照合は、same-key result recoveryが返したSessionを、bindの前のread-only lookupが `open` または `complete` を返した場合だけbindする（応答だけでbindしない）。`open` の結果でbindするのは、lookupを送る前に読んだ単調時計からtransaction Bのlockの取得後までの経過が §9 の15秒以下の場合だけで、超えればbindも `FAILED` もせずitemを延期する。§21.2 の照合がAttemptを `FAILED` にするのは、same-key result recoveryが返したSessionをbindせず、そのSessionのread-only lookupが `status=expired` かつ `payment_status=unpaid` を返した場合だけである。Sessionを返さない結果（`400` `invalid_request_error` を含む）とlookupの失敗では `FAILED` にせず、Sessionの非作成を確定しない。この基準は、Attemptにunresolvedの `REL-REC-020` のCaseがあるかによらず適用し、CaseとOrderを変えない。その後のOrder `REVIEW_REQUIRED` は、Payment Bindingが1行もなく、Checkout Attemptがすべて `FAILED` なら、§42 の照合がProviderを呼ばずに `PAYMENT_FAILED` へ進めて解放し（`API-ADM-REC-004` は使わない）、CaseはOrderが終端へ収束した後にだけ、Providerを呼ばずに `REL-REC-020` の `FAILED` の場合の条件で確かめて `API-ADM-REC-007` でresolveする（`REL-PAY-014`、`UCR-150-009`）。
 60. `API-ORD-002` の支払可能性の終了は `REL-PAY-016` の手順で行う。最初のlookupが `open` を返した場合だけ失効を1回呼び、失効の応答で終了を確認できなければlookupを1回行う。失効とlookupを自動retryせず、失効のStripe idempotency keyを同じAttemptについて常に同じ値（`checkout-expire:<Checkout Attemptの public_ref>`）で導出し、失効の拒否・結果不明を成功Payment・終了・失敗の根拠にせず、`status=expired` かつ `payment_status=unpaid` の確認がない限りAllocation / Holdを解放しない。
+61. Business Confirmation transactionは、lockの取得の後、状態を変える前に、OrderのPurpose、Order totalとOrder Itemの合計、Payment Bindingの金額・通貨、`HELD` Allocationの数量、Offeringの `held_quantity`、Payment BindingのPaymentIntent・Chargeの値を確かめ、成り立たなければ確定せず、同じtransactionでOrderを `AWAITING_PAYMENT` なら `REVIEW_REQUIRED` にし、Caseを `r150:PAY_CONFIRMATION_INCONSISTENT:order:<order_public_ref>:epoch-<n>`、対象FK `order_id`・`payment_binding_id`、`details` は `condition` だけで記録し、Webhookから呼ばれた場合はReceiptを `REVIEW_REQUIRED` にする。Allocation・counter・権利・Notification Request・Payment Bindingは変えない。同じincidentの再試行は経路によらず既存Caseへ収束し、一意制約の競合でtransactionを中止せずReceiptの記録を続け、`details` を更新しない。`API-ADM-REC-004` はCaseをcommitしてから `409 CONSISTENCY_REVIEW_REQUIRED` を返し、Transport Idempotencyの記録を書かない（`REL-PAY-017`、`REL-REC-021`、`UCR-150-011`）。
 
 ---
 
@@ -1418,12 +1458,33 @@ SPEC-160は少なくとも次のReliability semanticを観測可能にする。
 - **本書側反映:** §11 の「Stripe Checkout Session expire（`REL-PAY-016` の手順）」行、§22 `REL-PAY-016`、§65 の `REL-PAY-*` の行（`PAY-FLR-*` を加えた）、Acceptance 60。
 - **残作業:** 実装（Stripeの失効のadapter、`API-ORD-002` のbootstrapの配線、Provider Contract Smoke）はPR-L1-2e-4で行う。
 
+### UCR-150-011
+
+- **Status:** `INCORPORATED`（`SPEC-150 v3.2.0`、`SPEC-100 v2.14.0`、`SPEC-110 v2.28.0`、`SPEC-170 v2.21.0`。プロジェクト所有者の決定、2026-12-26。`API-ADM-REC-004` の応答はレビューを受けて同日に決定。`SPEC-000` §8）
+- 対象: `SPEC-150`（§23 `REL-PAY-017`、§43、§44 `REL-REC-021`、Acceptance 61）、`SPEC-100`（§43）、`SPEC-110`（§32 手順15、§32.1、`API-ADM-REC-004`）、`SPEC-170`（§32）
+- 改訂前の仕様: `REL-PAY-011` は、constraint inconsistencyやresource reuseで安全なConfirmationができない場合、Orderを `REVIEW_REQUIRED` へ進められるなら進め、Caseを作ると定め、`SPEC-070` `PAY-CFM-006` はAllocationの不足やcapacity invariantを満たせない場合にRecoveryへ送ると定めていた。`SPEC-100` `DB-ORD-003` は確定の時にOrder totalとOrder Itemの合計を再計算するとしていた。しかし、確定のtransactionの中で何を前提として確かめるか、そのときのreason・`dedupe_key`・対象FK・`details`・Webhook Receiptの状態が決まっていなかった（§44 の `REL-REC-007` の具体化は `REL-REC-016`・`019`・`020` だけだった）。`SPEC-110` §32 手順15 は「PurposeごとのBusiness Confirmation transaction」を求めるが、呼ばれたtransactionとOrderのPurposeが食い違った場合の扱いもなかった。
+- 要求する変更（決定）: (1) Business Confirmation transactionは、lockの取得の後、状態を変える前に、OrderのPurpose、Order totalとOrder Itemの合計、Payment Bindingの金額・通貨、Entry Ticket Order ItemごとのHELD Allocation、Offeringの `held_quantity`、Payment BindingのPaymentIntent・Charge（`SPEC-070` `UCR-070-004`）を確かめ、成り立たなければ確定しない（`REL-PAY-017`）。(2) そのとき、同じtransactionでOrderを `AWAITING_PAYMENT` なら `REVIEW_REQUIRED` にし（既に `REVIEW_REQUIRED` なら変えない）、Caseを記録し、Webhookから呼ばれた場合はReceiptを `REVIEW_REQUIRED` にする。Allocation・counter・権利・Notification Request・Payment Bindingは変えない。(3) reasonは既存の `PAY_CONFIRMATION_INCONSISTENT` とし、`dedupe_key` は `r150:PAY_CONFIRMATION_INCONSISTENT:order:<order_public_ref>:epoch-<n>`、`<n>` は同じreason・同じOrderのresolved Caseの件数 + 1をOrderのrow lockの下で数える。(4) 対象FKは `order_id` と `payment_binding_id`。(5) `details` は有限の列挙の `condition` だけとする。(6) CaseのINSERTは一意制約の競合でtransactionを中止しない形で行い、Receiptの記録を続ける（`REL-REC-021`）。(7) §42 の照合から呼ばれた場合は、記録したitemを完了として扱う。`API-ADM-REC-004` から呼ばれた場合は、`REL-REC-018` と同じく、Caseをcommitしてから既存の `409 CONSISTENCY_REVIEW_REQUIRED` を返し、Transport Idempotencyの記録を書かない。(8) Orderが `PREPARED` なら確定へ進まず何も変えない。Payment Bindingの更新の一意制約（`23505`）はconsistency failureとして全体をrollbackし、Caseを作らない（`REL-PAY-017`）。
+- 理由: Caseの起票の場所とkeyを実装ごとに推測すると、同じincidentの再試行（同じEventの再受信、同じSessionを指す別のEvent、照合、`API-ADM-REC-004`）でCaseが増えるか、別のincidentが同じCaseに潰れる。Payment successのBusiness Causeは `(Order, Stripeの支払)` で、1つのOrderの確定は1回だけなので、Orderをprimary entityにする（Checkout Attemptと違い、1つのOrderに複数の確定はない）。Webhookからの確定では、Caseの一意制約の競合でtransactionが中止されると、Receiptの `REVIEW_REQUIRED` が残らず、同じEventを再処理し続ける。
+- 計画メモの事項（R-6）の扱い: release計画のメモ（仕様ではない）は「Entry以外の目的のOrderが確定に来たら確定せずReview」とする暫定の扱いを求めていた。本書 §1 は実装段階でReliabilityを分断しないと定め、`SPEC-200` `UCR-RELSCOPE-001` も仕様本文の段階表現なしに受入判定できる形を選んでおり、Goods・複合の確定（`SPEC-070` §24・§24.1）は通常の振る舞いである。このため「暫定」の規則は書かず、段階によらない `ORDER_PURPOSE_MISMATCH`（呼ばれた確定のtransactionとOrderのPurposeの食い違い。完成形でも振り分けの欠陥として起こりうる）を前提に加えた。GoodsのOrderをEntryの確定のtransactionへ渡した場合は、この前提で確定せずReviewになる（`SPEC-110` §32 手順15 は、Purposeごとのtransactionへ渡すことを求める）。Goodsの確定がないbuildでGoodsのOrderが確定に来ないようにすることは、仕様ではなくrelease計画（手順書）の条件として扱う（Goodsの販売を開けない）。
+- 検討した別案: (1) `condition` ごとに別のreasonを使う案（counterの不足を `ENT_OFFERING_COUNTER_INCONSISTENT` にして `REL-REC-019` のCaseと同じkeyに収束させる、など）。`REL-REC-018` は**未払い**のOrderの解放であり、確定は**支払済み**のOrderで、復旧の手順（`API-ADM-REC-004`、返金）が違うため採らなかった。(2) `details` に不足したOfferingのPublic Reference（`target_refs`）を入れる案。調査とpost-verificationはcurrent stateで行うため採らなかった。(3) `condition` を `dedupe_key` に含める案。同じincidentの再試行で観測が変わるとCaseが増え、`REL-REC-013` に反するため採らなかった。(4) 計画メモのとおり「Goodsの確定を実装するまで」の暫定の規則を本文に書く案。段階表現になるため採らなかった。(5) 競合を `REL-REC-020` と同じくrollbackで終える案。Receiptの記録が残らないため採らなかった。(6) `API-ADM-REC-004` で新しいerror codeを設ける案。既存の `409 CONSISTENCY_REVIEW_REQUIRED` が「通常競合でなくreviewが必要」を表すため採らなかった。
+- 変更しない場合の影響: PR-L1-4b のReviewの分岐を実装できず、PR-L1-4c・4d・`API-ADM-REC-004` がそれぞれ別のkeyを作るおそれがある。
+- 影響を受ける可能性がある仕様書: `SPEC-100`（§43の対象FKと `details`。列・CHECK・indexは変えない。同じ変更で改めた）、`SPEC-110`（§32 手順15、§32.1、`API-ADM-REC-004` の応答。同じ変更で改めた。§32.2 は既存の `REVIEW_REQUIRED`・`FAILED_RETRYABLE` の行を使い、§48.3.8 は `PAY_CONFIRMATION_INCONSISTENT` を既にallowlistに持ち、§49 は `details` と `dedupe_key` を返さない。変更不要）、`SPEC-070`（`PAY-CFM-006`・`PAY-REC-001` を参照するだけ。変更不要）、`SPEC-160`（`OBS-REC-005` の一般の条件で `RECURRENCE` を判定でき、金額の観測値は `OBS-PAY-003` のlogに出す。変更不要）、`SPEC-130`（Consistency Reviewの一覧はreasonを表示するだけ。変更不要）、`SPEC-170`（§32のTest。同じ変更で改めた）。
+- 範囲外として残す事項: (1) Karaoke・Goods・複合の確定の前提の `condition`（`PAY-CFM-008`〜`010`、`PAY-CFM-012`）。それぞれの確定の実装の前にUCRで `REL-PAY-017` の表へ加える。(2) 終端のOrderへの支払成功（`SPEC-070` `PAY-WHK-013`、`REL-PAY-012`）のCaseのreasonとkey。(3) 有効なPayment BindingがあるのにOrderが `PREPARED` の場合（`SPEC-070` §20 の考え方）のCaseと、Webhookから呼ばれた場合のReceiptの結果・HTTP応答（`SPEC-110` §32 手順16・§32.2）。(4) 確定のtransactionの前の検証（`SPEC-110` §32 手順14。amount / currency / correlationの不一致、`SPEC-070` `PAY-WHK-015`）のCaseのreasonとkey。(2)〜(4) はWebhookの振り分け（PR-L1-4c）の前にUCRで定める。(5) `CONFIRMED` の後の再試行で、取り直したPaymentIntent・Chargeが保存済みの値と違う場合の扱い（`PAY-CFM-005` の再試行として何も変えない現在の規則で足りるか）。(6) Notification Requestの同じBusiness Causeの内容の食い違い（`SPEC-120` §8.3）のCaseのreasonとkey（どのUCRにも割り当てていない。`UCR-150-004` はOffering / Goods全体のcounterの照合のCaseの予約であり、これとは別）。(7) 本規則のCaseのうち `ORDER_PURPOSE_MISMATCH` 以外は、支払済みのOrderが `REVIEW_REQUIRED` のまま残り、`API-ADM-REC-004` も同じ前提で確定できず、返金（`SPEC-070` §38）は `CONFIRMED` を前提とするため、現在の仕様では回復の操作がなく、Caseはresolveできないまま残り、`SPEC-160` のaging alertの対象になる（Entry Ticket Offeringのcounterの手動の修復のRunbookもない。§56 はGoodsだけを定める）。回復の操作は別のUCRで定める。
+- **本書側反映:** §23 `REL-PAY-017`、§43、§44 `REL-REC-021`、Acceptance 61。
+- **残作業:** 実装（確定のtransactionの前提の確認とCaseの記録、Case表への権限）はPR-L1-4b（権限はPR-L1-4b-0）で行う。
+
 ### UCR-070-001（SPEC-070起票）
 
 - **Status:** `INCORPORATED`（`SPEC-150 v2.7.0`、`SPEC-070 v2.2.0`。プロジェクト所有者の決定、2026-12-04。`SPEC-000` §8）
 - 対象: `SPEC-150`（`REL-PAY-008`、`REL-PAY-012`）
 - 内容: Stripeへ送るSessionの `expires_at` をPayment Deadlineより後（DBとStripeの時計が一致していれば最大で約60秒後。Stripeの時計がDBより遅れていればその分さらに後）とし、その前にStripeが受け付けた支払を期限内の支払とした（`SPEC-070` `PAY-CHK-007`。Pull Request #137 のレビューを受けて、期限内かどうかは時刻の比較ではなく、当該Sessionが支払済みで完了したかで判定する形に改めた）。`REL-PAY-008` に、Sessionの `expires_at` より前は失効済みまたは失効の操作を確認できない限り支払成功の可能性を否定できないことを、`REL-PAY-012` に期限内の判定を加えた。§42 の閾値（Payment Deadline + 5分）は変えない。要求・理由・検討した別案は `SPEC-070` §55 `UCR-070-001` に記録した。
 - **残作業:** なし（実装はPR-L1-3b以降で行う）。
+
+### UCR-070-004（SPEC-070起票）
+
+- **Status:** `INCORPORATED`（`SPEC-150 v3.2.0`）
+- 対象: `SPEC-150`（§23 `REL-PAY-017` の `PAYMENT_REFERENCE_CONFLICT`）
+- 内容: Payment Bindingの `stripe_payment_intent_id`・`stripe_charge_id`・`payment_completed_at`・`stripe_receipt_url` を、Business Confirmation transactionが確定と同じtransactionで、呼出し側がStripeから取り直した値で書くこととした（`SPEC-070` `PAY-CFM-015`）。既に別の値がある場合と、別のPayment Bindingが同じ値を持つ場合は、確定せず `REL-PAY-017` の `PAYMENT_REFERENCE_CONFLICT` とする。要求・理由・検討した別案は `SPEC-070` §55 に記録した。
 
 ### UCR-110-017（SPEC-110起票）
 
