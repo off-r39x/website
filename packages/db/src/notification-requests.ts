@@ -5,6 +5,7 @@ import {
 } from "@off-r39x/application/notification";
 import { DrizzleQueryError, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
+import { PgDialect } from "drizzle-orm/pg-core";
 import type { PoolClient } from "pg";
 import { notificationRequests } from "./schema/cross-functional.ts";
 
@@ -13,9 +14,11 @@ import { notificationRequests } from "./schema/cross-functional.ts";
 //
 // It works on the caller's Business transaction, as `insertAuditEvent` and `claimTransportIdempotency` do: it never
 // opens a connection or a transaction, never retries and never logs, and makes no Resend, Neon Auth or Stripe call
-// (EML-GEN-002). Both statements are built from the Drizzle table declaration (DEV-DB-004); only the comparison of
-// the reselect is an SQL fragment, with every value bound. A failure from PostgreSQL is rethrown as the driver's own
-// error so that `transaction()` can classify it by SQLSTATE and retry the whole callback. The input is checked
+// (EML-GEN-002). The reselect is a Drizzle builder statement over the table declaration (DEV-DB-004); only its
+// comparison is an SQL fragment, with every value bound. The INSERT is an `sql` template over the declaration's
+// identifiers that names only the columns it writes (a DEV-DB-004 exception for the column grants of migration 0020,
+// explained in enqueueNotificationRequest), with every value bound. A failure from PostgreSQL is rethrown as the
+// driver's own error so that `transaction()` can classify it by SQLSTATE and retry the whole callback. The input is checked
 // before anything reaches the database, and a rejection names no value. The Email delivery Job of SPEC-120 §8.1
 // step 6 is not written here: app.email_delivery_jobs comes with PR-L3-1, which adds it to the same transaction by
 // this function's Business Cause key.
@@ -44,6 +47,13 @@ function driverError(error: unknown): unknown {
  * holds the same key; the reselect is a separate statement, so under READ COMMITTED it sees that transaction's
  * committed row (the reason of SPEC-100 `DB-AUTH-003`). A reselect that finds nothing is an error, never a second
  * INSERT.
+ *
+ * The INSERT names the Business Cause key, the type, the recipient, the state and the render context, and a source
+ * column only when its value is set (an Entry cause has no Reservation, a cancellation may have no Order); the other
+ * columns keep their defaults, and an omitted source stays NULL. DEV-DB-004 exception: app_api_runtime holds INSERT on
+ * a few columns only (migration 0020, SEC-DB-001; no source_reservation_id yet), and PostgreSQL asks for the privilege
+ * of every listed column, including one written as `default` or NULL, which Drizzle's insert lists for every column
+ * (42501). The precedents are claimTransportIdempotency (0005) and the Consistency Review Case INSERT (0012).
  */
 export async function enqueueNotificationRequest(
   tx: PoolClient,
@@ -56,19 +66,40 @@ export async function enqueueNotificationRequest(
   const t = notificationRequests;
   const db = drizzle(tx);
   try {
-    const inserted = await db
-      .insert(t)
-      .values({
-        businessCauseKey,
-        notificationType: checked.notificationType,
-        recipientProfileId: checked.recipientProfileId,
-        sourceOrderId: checked.sourceOrderId,
-        sourceReservationId: checked.sourceReservationId,
-        state: "PENDING",
-        renderContext: checked.renderContext,
-      })
-      .onConflictDoNothing({ target: t.businessCauseKey })
-      .returning({ businessCauseKey: t.businessCauseKey });
+    // Identifiers come from the table declaration (the column list is unqualified, as INSERT requires); every value is
+    // bound, bigint and jsonb with a cast. It is sent in array row mode, as every Drizzle statement of the transaction is.
+    const written = [
+      sql`${sql.identifier(t.businessCauseKey.name)}`,
+      sql`${sql.identifier(t.notificationType.name)}`,
+      sql`${sql.identifier(t.recipientProfileId.name)}`,
+    ];
+    const values = [
+      sql`${businessCauseKey}`,
+      sql`${checked.notificationType}`,
+      sql`${checked.recipientProfileId.toString()}::bigint`,
+    ];
+    if (checked.sourceOrderId !== null) {
+      written.push(sql`${sql.identifier(t.sourceOrderId.name)}`);
+      values.push(sql`${checked.sourceOrderId.toString()}::bigint`);
+    }
+    if (checked.sourceReservationId !== null) {
+      written.push(sql`${sql.identifier(t.sourceReservationId.name)}`);
+      values.push(sql`${checked.sourceReservationId.toString()}::bigint`);
+    }
+    written.push(
+      sql`${sql.identifier(t.state.name)}`,
+      sql`${sql.identifier(t.renderContext.name)}`,
+    );
+    values.push(sql`${"PENDING"}`, sql`${JSON.stringify(checked.renderContext)}::jsonb`);
+    const insert = new PgDialect().sqlToQuery(
+      sql`INSERT INTO ${t} (${sql.join(written, sql`, `)})
+          VALUES (${sql.join(values, sql`, `)})
+          ON CONFLICT (${sql.identifier(t.businessCauseKey.name)}) DO NOTHING
+          RETURNING ${sql.identifier(t.businessCauseKey.name)}`,
+    );
+    const inserted = (
+      await tx.query<[string]>({ text: insert.sql, rowMode: "array" }, insert.params)
+    ).rows;
     if (inserted.length === 1) return { status: "created", businessCauseKey };
     // SPEC-120 §8.3: the existing row is compared on the type, the recipient, the source relation and the render
     // context. jsonb equality compares JSON values, independent of key order and whitespace, so it is the

@@ -6492,7 +6492,7 @@
         "TC-DB-XFN-001-005",
         "TC-DB-XFN-002-004"
       ],
-      "notes": "implementation mapping only: the self Profile SELECT, UPDATE ... RETURNING and the provisioning INSERT ... ON CONFLICT DO NOTHING RETURNING and reselect are built from the Drizzle table declaration; transaction_timestamp() stays an SQL expression in the same UPDATE; the Notification Request enqueue and the Consistency Review Case open (INSERT ... ON CONFLICT DO NOTHING RETURNING and reselect) are built from the cross-functional table declarations, with only the reselect comparison as an SQL fragment; exception (PR-L2-1d): the INSERT of consistency-review-cases.ts is an sql template that names only the three columns dedupe_key, reason_code and auth_subject (identifiers from the table declaration, values bound), because PostgreSQL asks for the INSERT privilege of a column written as DEFAULT and migration 0012 grants those three columns only"
+      "notes": "implementation mapping only: the self Profile SELECT, UPDATE ... RETURNING and the provisioning INSERT ... ON CONFLICT DO NOTHING RETURNING and reselect are built from the Drizzle table declaration; transaction_timestamp() stays an SQL expression in the same UPDATE; the reselects of the Notification Request enqueue and of the Consistency Review Case open are built from the cross-functional table declarations, with only the comparison as an SQL fragment; exception (PR-L2-1d): the INSERT of consistency-review-cases.ts is an sql template that names only the three columns dedupe_key, reason_code and auth_subject (identifiers from the table declaration, values bound), because PostgreSQL asks for the INSERT privilege of a column written as DEFAULT and migration 0012 grants those three columns only; exception (PR #174 review): the INSERT ... ON CONFLICT DO NOTHING RETURNING of notification-requests.ts is an sql template that names the business_cause_key, notification_type, recipient_profile_id, state and render_context and a source column only when its value is set (identifiers from the table declaration, values bound), because migration 0020 grants app_api_runtime INSERT on those columns and source_order_id only"
     },
     {
       "rule_id": "DEV-API-010",
@@ -8056,9 +8056,10 @@
         "TC-DB-XFN-001-003",
         "TC-DB-XFN-001-004",
         "TC-EML-GEN-004-001",
-        "TC-DB-XFN-001-005"
+        "TC-DB-XFN-001-005",
+        "TC-SEC-DB-001-017"
       ],
-      "notes": "implementation mapping only: one Notification Request per Business Cause (UNIQUE) and the enqueue that converges on it"
+      "notes": "implementation mapping only: one Notification Request per Business Cause (UNIQUE) and the enqueue that converges on it; TC-SEC-DB-001-017 runs the enqueue as app_api_runtime under the column grants of migration 0020"
     },
     {
       "rule_id": "DB-XFN-002",
