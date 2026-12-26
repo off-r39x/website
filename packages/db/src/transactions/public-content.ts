@@ -1,5 +1,6 @@
 // SPEC-100 §55: read-only modules for the public content (API-PUB-001..005, API-PUB-012; SPEC-110 §26.1)
-// and the public Goods (API-PUB-010..011; SPEC-110 §26.2).
+// the public Goods (API-PUB-010..011; SPEC-110 §26.2) and the public Karaoke reads (API-PUB-006..009;
+// SPEC-110 §26.3).
 // One use case per function, database work only. Every function is exactly one plain statement on the
 // pool (an autocommit statement is one snapshot; DEV-DB-008): no transaction, no write, no row lock.
 // The rows, the Event count and, for the Entry read, the sales period judgement (statement_timestamp()
@@ -128,6 +129,76 @@ export type PublicEntryOfferingsRead =
   | { status: "multiple_events" }
   | { status: "unavailable" };
 
+/** A Karaoke Slot state as ck_karaoke_slots_state allows it; an unknown stored value is passed on as it is. */
+type PublicKaraokeSlotState = "AVAILABLE" | "HELD" | "SOLD" | "SALES_STOPPED";
+/**
+ * The Karaoke Sales Configuration of the Event, as stored (API-PUB-KRK-005, plan 5.3). Instants are
+ * `YYYY-MM-DDTHH:mm:ss.sssZ`, or the text of a non-finite value (`infinity`) which the service refuses
+ * (API-PUB-KRK-006). `saleControlState` is passed on even when it is outside the CHECK list.
+ */
+export type PublicKaraokeConfigurationRow = {
+  name: string;
+  /** bigint as a decimal string (lossless, DEV-DB-006). */
+  unitAmount: string;
+  currency: string;
+  salesStartsAt: IsoUtc;
+  salesEndsAt: IsoUtc;
+  saleControlState: "ENABLED" | "SUSPENDED";
+  purchaseLimit: number;
+  standardUsageMinutes: number;
+  standardMaintenanceMinutes: number;
+  /** `statement_timestamp() < sales_starts_at`, judged in SQL on timestamptz (API-PUB-KRK-003). */
+  salesNotStarted: boolean;
+  /** `statement_timestamp() >= sales_ends_at`, judged in SQL on timestamptz (API-PUB-KRK-003). */
+  salesClosed: boolean;
+};
+/**
+ * One Slot (API-PUB-KRK-005). `businessDate` and `hour` are `usage_start` in Asia/Tokyo; both are `null` when the
+ * Slot has no business date (a non-finite `usage_start`, or a JST date outside years 0001..9999).
+ */
+export type PublicKaraokeSlotRow = {
+  publicRef: string;
+  state: PublicKaraokeSlotState;
+  usageStart: IsoUtc;
+  usageEnd: IsoUtc;
+  /** `statement_timestamp() >= usage_end - 30 minutes`, judged in SQL on timestamptz (API-PUB-KRK-004 (7)). */
+  paymentWindowTooShort: boolean;
+  businessDate: string | null;
+  hour: number | null;
+};
+export type PublicKaraokeCountStatus =
+  | { status: "no_configuration" }
+  | { status: "multiple_events" }
+  | { status: "multiple_configurations" }
+  | { status: "unavailable" };
+export type PublicKaraokeSalesRead =
+  | {
+      status: "ok";
+      configuration: PublicKaraokeConfigurationRow;
+      /** The distinct business dates of every Slot of the Event, ascending. */
+      saleDates: string[];
+      /** Any Slot of the Event has no business date, a non-finite `usage_end` or a `state` outside the four. */
+      hasInvalidSlot: boolean;
+    }
+  | PublicKaraokeCountStatus;
+export type PublicKaraokeDaySlotsRead =
+  | {
+      status: "ok";
+      configuration: PublicKaraokeConfigurationRow;
+      /** Any Slot of the Event has no business date, whatever the requested date is. */
+      hasUndatableSlot: boolean;
+      items: PublicKaraokeSlotRow[];
+    }
+  | PublicKaraokeCountStatus;
+export type PublicKaraokeSlotRead =
+  | {
+      status: "found";
+      configuration: PublicKaraokeConfigurationRow;
+      slot: PublicKaraokeSlotRow;
+    }
+  | { status: "not_found"; configuration: PublicKaraokeConfigurationRow }
+  | PublicKaraokeCountStatus;
+
 // node-postgres's own timestamptz parser (pg-types / postgres-date), as in transactions/profile.ts: it
 // keeps the year, the offset and the BC era of the text PostgreSQL sends.
 const parseTimestamptz = types.getTypeParser(types.builtins.TIMESTAMPTZ) as (text: string) => Date;
@@ -227,6 +298,180 @@ function goodsRowsOf(rows: GoodsStatementRow[]): PublicGoodsRow[] {
         salesClosed: present(row.sales_closed),
       });
   return items;
+}
+
+// API-PUB-006..009 (SPEC-110 §26.3). One statement per read, built from the same parts:
+//   * `cnt` (Events, 0 / 1 / 2 or more) and `cc` (Karaoke Sales Configurations of the single Event, 0 / 1 / 2 or
+//     more) are counted before any Slot is read: Slots are selected only when both counts are exactly one
+//     (API-PUB-KRK-001), so a count problem never depends on which Slot or date was asked for;
+//   * the configuration row and its two period flags come out of the same statement as the Slots, judged with
+//     this statement's own statement_timestamp() on timestamptz (no millisecond rounding);
+//   * a Slot's business date and hour are `usage_start AT TIME ZONE 'Asia/Tokyo'` (KRK-TIM-004). A Slot has no
+//     business date when `usage_start` is not finite or its JST date is outside years 0001..9999; that is
+//     `usage_start < lo OR usage_start >= hi` on the instants of JST 0001-01-01 00:00 and JST 10000-01-01 00:00
+//     (-infinity is below every finite value and infinity above, so one condition catches both kinds, and
+//     ix_karaoke_slots_usage_start serves it). A Slot like that is never filtered away by a date range: the
+//     range of any valid business date lies inside [lo, hi), and the flag is read by its own EXISTS;
+//   * a value the contract cannot carry (a non-finite instant, an unknown state or control state) is passed on
+//     as it is, never thrown and never dropped (the service answers 503, API-PUB-KRK-006).
+// No Internal ID, cycle end, Scope, generation key, Hold, Order, Reservation, counter or timestamp is selected.
+const KARAOKE_SLOT_STATES_SQL = sql`('AVAILABLE', 'HELD', 'SOLD', 'SALES_STOPPED')`;
+const KARAOKE_DATABLE_FROM: SQL = sql`(SELECT lo FROM bounds)`;
+const KARAOKE_DATABLE_TO: SQL = sql`(SELECT hi FROM bounds)`;
+const karaokeDatable = (alias: string): SQL =>
+  sql`(${sql.raw(alias)}.usage_start >= ${KARAOKE_DATABLE_FROM} AND ${sql.raw(alias)}.usage_start < ${KARAOKE_DATABLE_TO})`;
+const karaokeUndatable = (alias: string): SQL =>
+  sql`(${sql.raw(alias)}.usage_start < ${KARAOKE_DATABLE_FROM} OR ${sql.raw(alias)}.usage_start >= ${KARAOKE_DATABLE_TO})`;
+const karaokeBusinessDate = (alias: string): SQL =>
+  sql`CASE WHEN ${karaokeDatable(alias)} THEN to_char(${sql.raw(alias)}.usage_start AT TIME ZONE 'Asia/Tokyo', 'YYYY-MM-DD') END`;
+const karaokeHour = (alias: string): SQL =>
+  sql`CASE WHEN ${karaokeDatable(alias)} THEN extract(hour FROM ${sql.raw(alias)}.usage_start AT TIME ZONE 'Asia/Tokyo')::int END`;
+
+// The Event and configuration counts and the configuration row. `cfg` is empty unless there is exactly one
+// Event with exactly one configuration.
+const KARAOKE_HEAD: SQL = sql`
+  WITH ${EVENT_SCOPE},
+  bounds AS (
+    SELECT make_timestamp(1, 1, 1, 0, 0, 0) AT TIME ZONE 'Asia/Tokyo' AS lo,
+      make_timestamp(10000, 1, 1, 0, 0, 0) AT TIME ZONE 'Asia/Tokyo' AS hi),
+  cfgs AS (
+    SELECT c.id AS id FROM app.karaoke_sales_configurations c
+    WHERE (SELECT event_count FROM cnt) = 1 AND c.event_id = (SELECT event_id FROM cnt)
+    ORDER BY c.id LIMIT 2),
+  cc AS (SELECT count(*)::int AS configuration_count, min(id) AS configuration_id FROM cfgs),
+  cfg AS (
+    SELECT c.name AS name, c.unit_amount AS unit_amount, c.currency AS currency,
+      c.sales_starts_at AS sales_starts_at, c.sales_ends_at AS sales_ends_at,
+      c.sale_control_state AS sale_control_state, c.purchase_limit AS purchase_limit,
+      c.standard_usage_minutes AS standard_usage_minutes,
+      c.standard_maintenance_minutes AS standard_maintenance_minutes,
+      statement_timestamp() < c.sales_starts_at AS sales_not_started,
+      statement_timestamp() >= c.sales_ends_at AS sales_closed
+    FROM app.karaoke_sales_configurations c
+    WHERE (SELECT configuration_count FROM cc) = 1 AND c.id = (SELECT configuration_id FROM cc))`;
+// The Slots of the single Event (a Slot belongs to an Event through its Exclusive Scope).
+const KARAOKE_SLOT_SCOPE: SQL = sql`
+    JOIN app.karaoke_exclusive_scopes x ON x.id = s.exclusive_scope_id
+    WHERE (SELECT configuration_count FROM cc) = 1 AND x.event_id = (SELECT event_id FROM cnt)`;
+const KARAOKE_SLOT_CTE = (filter: SQL): SQL => sql`
+  sl AS (
+    SELECT s.public_ref AS public_ref, s.state AS state, s.usage_start AS usage_start,
+      s.usage_end AS usage_end,
+      statement_timestamp() >= s.usage_end - interval '30 minutes' AS payment_window_too_short,
+      ${karaokeBusinessDate("s")} AS business_date, ${karaokeHour("s")} AS slot_hour
+    FROM app.karaoke_slots s${KARAOKE_SLOT_SCOPE} AND ${filter})`;
+const KARAOKE_COLUMNS: SQL = sql`
+  cnt.event_count AS event_count, cc.configuration_count AS configuration_count,
+  cfg.name AS name, cfg.unit_amount::text AS unit_amount, cfg.currency AS currency,
+  cfg.sales_starts_at::text AS sales_starts_at, cfg.sales_ends_at::text AS sales_ends_at,
+  cfg.sale_control_state AS sale_control_state, cfg.purchase_limit AS purchase_limit,
+  cfg.standard_usage_minutes AS standard_usage_minutes,
+  cfg.standard_maintenance_minutes AS standard_maintenance_minutes,
+  cfg.sales_not_started AS sales_not_started, cfg.sales_closed AS sales_closed`;
+const KARAOKE_SLOT_COLUMNS: SQL = sql`
+  sl.public_ref::text AS slot_ref, sl.state AS slot_state, sl.usage_start::text AS slot_usage_start,
+  sl.usage_end::text AS slot_usage_end, sl.payment_window_too_short AS payment_window_too_short,
+  sl.business_date AS business_date, sl.slot_hour AS slot_hour`;
+
+// API-PUB-006: the configuration, the distinct business dates of every Slot and the invalid-Slot flag.
+const karaokeSalesStatement = (): SQL => sql`
+  ${KARAOKE_HEAD},
+  all_slots AS (
+    SELECT s.state AS state, s.usage_end AS usage_end, ${karaokeBusinessDate("s")} AS business_date
+    FROM app.karaoke_slots s${KARAOKE_SLOT_SCOPE}),
+  agg AS (
+    SELECT coalesce(
+        (SELECT array_agg(d.business_date) FROM (
+          SELECT DISTINCT a.business_date AS business_date FROM all_slots a
+          WHERE a.business_date IS NOT NULL) d),
+        ARRAY[]::text[]) AS sale_dates,
+      EXISTS (
+        SELECT 1 FROM all_slots a
+        WHERE a.business_date IS NULL OR NOT isfinite(a.usage_end)
+          OR a.state NOT IN ${KARAOKE_SLOT_STATES_SQL}) AS has_invalid_slot)
+  SELECT ${KARAOKE_COLUMNS}, agg.sale_dates AS sale_dates, agg.has_invalid_slot AS has_invalid_slot
+  FROM cnt CROSS JOIN cc LEFT JOIN cfg ON true CROSS JOIN agg`;
+
+// API-PUB-007 / 008: the Slots of one business date (`date` is a bound parameter) in `usage_start ASC,
+// public_ref ASC` order, and whether the Event has any Slot without a business date.
+const karaokeDaySlotsStatement = (date: string): SQL => sql`
+  ${KARAOKE_HEAD},
+  ${KARAOKE_SLOT_CTE(sql`s.usage_start >= (${date}::date::timestamp AT TIME ZONE 'Asia/Tokyo')
+      AND s.usage_start < ((${date}::date + 1)::timestamp AT TIME ZONE 'Asia/Tokyo')`)},
+  und AS (
+    SELECT EXISTS (
+      SELECT 1 FROM app.karaoke_slots s${KARAOKE_SLOT_SCOPE} AND ${karaokeUndatable("s")}
+    ) AS has_undatable_slot)
+  SELECT ${KARAOKE_COLUMNS}, und.has_undatable_slot AS has_undatable_slot, ${KARAOKE_SLOT_COLUMNS}
+  FROM cnt CROSS JOIN cc LEFT JOIN cfg ON true CROSS JOIN und LEFT JOIN sl ON true
+  ORDER BY sl.usage_start ASC, sl.public_ref ASC`;
+
+// API-PUB-009: the Slot of one ref (a bound parameter) of the single Event, with its business date or null.
+const karaokeSlotStatement = (slotRef: string): SQL => sql`
+  ${KARAOKE_HEAD},
+  ${KARAOKE_SLOT_CTE(sql`s.public_ref = ${slotRef}::uuid`)}
+  SELECT ${KARAOKE_COLUMNS}, ${KARAOKE_SLOT_COLUMNS}
+  FROM cnt CROSS JOIN cc LEFT JOIN cfg ON true LEFT JOIN sl ON true`;
+
+type KaraokeStatementRow = EventCount & {
+  configuration_count: number;
+  name: string | null;
+  unit_amount: string | null;
+  currency: string | null;
+  sales_starts_at: string | null;
+  sales_ends_at: string | null;
+  sale_control_state: "ENABLED" | "SUSPENDED" | null;
+  purchase_limit: number | null;
+  standard_usage_minutes: number | null;
+  standard_maintenance_minutes: number | null;
+  sales_not_started: boolean | null;
+  sales_closed: boolean | null;
+  sale_dates?: string[];
+  has_invalid_slot?: boolean;
+  has_undatable_slot?: boolean;
+  slot_ref?: string | null;
+  slot_state?: PublicKaraokeSlotState | null;
+  slot_usage_start?: string | null;
+  slot_usage_end?: string | null;
+  payment_window_too_short?: boolean | null;
+  business_date?: string | null;
+  slot_hour?: number | null;
+};
+
+/** The count outcome of a Karaoke statement (API-PUB-KRK-001): `undefined` when exactly one Event and one configuration. */
+function karaokeCountStatus(row: KaraokeStatementRow): PublicKaraokeCountStatus | undefined {
+  if (row.event_count > 1) return { status: "multiple_events" };
+  if (row.event_count === 0 || row.configuration_count === 0) return { status: "no_configuration" };
+  if (row.configuration_count > 1) return { status: "multiple_configurations" };
+  return undefined;
+}
+function karaokeConfigurationOf(row: KaraokeStatementRow): PublicKaraokeConfigurationRow {
+  return {
+    name: present(row.name),
+    unitAmount: present(row.unit_amount),
+    currency: present(row.currency),
+    salesStartsAt: iso(present(row.sales_starts_at)),
+    salesEndsAt: iso(present(row.sales_ends_at)),
+    saleControlState: present(row.sale_control_state),
+    purchaseLimit: present(row.purchase_limit),
+    standardUsageMinutes: present(row.standard_usage_minutes),
+    standardMaintenanceMinutes: present(row.standard_maintenance_minutes),
+    salesNotStarted: present(row.sales_not_started),
+    salesClosed: present(row.sales_closed),
+  };
+}
+/** The Slot of a row of the Slot statements, or `undefined` for the row that carries none (the LEFT JOIN row). */
+function karaokeSlotOf(row: KaraokeStatementRow): PublicKaraokeSlotRow | undefined {
+  if (row.slot_ref === undefined || row.slot_ref === null) return undefined;
+  return {
+    publicRef: row.slot_ref,
+    state: present(row.slot_state ?? null),
+    usageStart: iso(present(row.slot_usage_start ?? null)),
+    usageEnd: iso(present(row.slot_usage_end ?? null)),
+    paymentWindowTooShort: present(row.payment_window_too_short ?? null),
+    businessDate: row.business_date ?? null,
+    hour: row.slot_hour ?? null,
+  };
 }
 
 export function createPublicContentRepository(pool: Pool) {
@@ -512,6 +757,79 @@ export function createPublicContentRepository(pool: Pool) {
       if (rows.some((row) => row.event_count > 1)) return { status: "multiple_events" };
       const [goods] = goodsRowsOf(rows);
       return goods ? { status: "found", goods } : { status: "not_found" };
+    },
+
+    /**
+     * API-PUB-006. The configuration with its period flags, the distinct business dates of every Slot of the
+     * Event (all states, ascending) and whether any Slot is one the response cannot carry (no business date, a
+     * non-finite `usage_end`, an unknown state). No Slot field leaves here.
+     */
+    async readKaraokeSales(): Promise<PublicKaraokeSalesRead> {
+      const rows = await run<KaraokeStatementRow>(
+        "public_content.read_karaoke_sales",
+        karaokeSalesStatement(),
+      );
+      if (!rows) return { status: "unavailable" };
+      const [row] = rows;
+      if (!row) throw new Error("The Karaoke sales statement returned no row");
+      const counted = karaokeCountStatus(row);
+      if (counted) return counted;
+      return {
+        status: "ok",
+        configuration: karaokeConfigurationOf(row),
+        // ISO dates sort as text; the order does not depend on the database collation.
+        saleDates: [...(row.sale_dates ?? [])].sort(),
+        hasInvalidSlot: present(row.has_invalid_slot ?? null),
+      };
+    },
+
+    /**
+     * API-PUB-007 / 008. Every Slot of the business date `date` (a validated `YYYY-MM-DD`; it is a bound
+     * parameter), whatever its state, in `usage_start ASC, public_ref ASC` order. A date without a Slot is
+     * `ok` with no items and still carries the configuration (the service validates it first, A-1).
+     */
+    async listKaraokeDaySlots(date: string): Promise<PublicKaraokeDaySlotsRead> {
+      const rows = await run<KaraokeStatementRow>(
+        "public_content.list_karaoke_day_slots",
+        karaokeDaySlotsStatement(date),
+      );
+      if (!rows) return { status: "unavailable" };
+      const [first] = rows;
+      if (!first) throw new Error("The Karaoke day statement returned no row");
+      const counted = karaokeCountStatus(first);
+      if (counted) return counted;
+      const items: PublicKaraokeSlotRow[] = [];
+      for (const row of rows) {
+        const slot = karaokeSlotOf(row);
+        if (slot) items.push(slot);
+      }
+      return {
+        status: "ok",
+        configuration: karaokeConfigurationOf(first),
+        hasUndatableSlot: present(first.has_undatable_slot ?? null),
+        items,
+      };
+    },
+
+    /**
+     * API-PUB-009. The Slot of that ref in the single Event, with the same row shape as the list. A ref that is
+     * absent (or not of the Event) is `not_found` and still carries the configuration (A-1).
+     */
+    async readKaraokeSlot(slotRef: string): Promise<PublicKaraokeSlotRead> {
+      const rows = await run<KaraokeStatementRow>(
+        "public_content.read_karaoke_slot",
+        karaokeSlotStatement(slotRef),
+      );
+      if (!rows) return { status: "unavailable" };
+      const [row] = rows;
+      if (!row) throw new Error("The Karaoke slot statement returned no row");
+      const counted = karaokeCountStatus(row);
+      if (counted) return counted;
+      const slot = karaokeSlotOf(row);
+      const configuration = karaokeConfigurationOf(row);
+      return slot
+        ? { status: "found", configuration, slot }
+        : { status: "not_found", configuration };
     },
 
     /** API-PUB-012. Order: `sort_order ASC, public_ref ASC`. */
