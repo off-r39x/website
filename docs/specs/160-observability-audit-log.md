@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-160
 title: Observability and Audit Log
-version: 2.15.0
+version: 2.17.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -2268,7 +2268,7 @@ Implementation MUST satisfy all of the following.
 75. Every attempt of a `SPEC-150` `REL-DB-001` automatic transaction retry within one server operation of an HTTP request carries the same `operation_execution_id` and is distinguished by `attempt_number`. An automatic transaction retry within a worker item, a reconciliation item or the initial data seed (`PROVISION.INITIAL_DATA_SEED`) gets a new `operation_execution_id` for each attempt, and a Client resend or replay and a re-execution of a worker item or reconciliation item start a new execution with a new `operation_execution_id` (§9.2).
 76. An API / Worker process that fails and exits after startup Security Configuration validation succeeded and before it starts accepting requests or jobs (including the API HTTP listen) emits exactly one `process.startup.failed` before it exits, with `level=ERROR`, `result=FAILED`, `failure_class=null`, no `operation_id` / `operation_execution_id` / `request_id`, the validated `environment`, and a fixed `STARTUP_*` `error_code` per startup step or `UNEXPECTED_INTERNAL_ERROR` when the step cannot be identified; it carries no exception message, stack, cause, configuration value or Secret, never emits `security.fail_closed.triggered` and changes no exit code (`OBS-REC-011`). A startup Security Configuration validation failure emits exactly one `security.fail_closed.triggered` under `STARTUP.SECURITY_CONFIGURATION` from the API and from each Worker, even when the logger cannot be built, with every §15 required field and no `error_code`; its `environment` is null unless `APP_ENV` and `EXPECTED_OBSERVABILITY_ENV` are both canonical values and equal (`OBS-SEC-014`). These two events, the section 22.3 readiness failure events and `worker.host.failed` carry the section 19.2 per-process actor: `GUEST` for the API, `SYSTEM_WORKER` for the Email Worker and `SCHEDULED_RECONCILIATION` for the Reconciliation Worker, each with `actor_ref=null` (`OBS-COR-012`).
 77. A Stripe webhook request whose signature was verified records `signature_secret_slot` (`CURRENT` / `PREVIOUS`) on its `webhook.stripe.*` events and on the `security.fail_closed.triggered` of a rejection after signature verification; the value is not stored in `app.webhook_receipts` and is not a Metric label (`OBS-WHK-005`).
-78. `API-ADM-ENT-SALES-003` records its Audit Events as §37 (`UCR-160-008`): a committed change and a no-change success in the business transaction with only the §35 values (changed field names, `sale_control_state` before/after, `sales_capacity` before/after and the locked `held_quantity` / `committed_quantity`), never the name, description, price, currency or time values; a `409 STATE_CONFLICT` or `422 DOMAIN_RULE_VIOLATION` after authorization as `PRIVILEGED_OPERATION_DENIED` in a short dedicated transaction; no Audit Event for a replay.
+79. `API-ADM-ENT-SALES-003` records its Audit Events as §37 (`UCR-160-008`): a committed change and a no-change success in the business transaction with only the §35 values (changed field names, `sale_control_state` before/after, `sales_capacity` before/after and the locked `held_quantity` / `committed_quantity`), never the name, description, price, currency or time values; a `409 STATE_CONFLICT` or `422 DOMAIN_RULE_VIOLATION` after authorization as `PRIVILEGED_OPERATION_DENIED` in a short dedicated transaction; no Audit Event for a replay.
 
 ---
 
@@ -2287,7 +2287,7 @@ Implementation MUST satisfy all of the following.
 
 Canonical化済みのRecovery command（`API-ADM-REC-003〜007`）は、本書の `OBS-AUD-011`、`OBS-AUD-012`、`OBS-REC-*`、Correlation、Metric、Alert contractをそのexact Operation IDへ適用する。SPEC-160側でgeneric Recovery APIを追加しない。
 
-### UCR-160-008 — INCORPORATED（v2.15.0）
+### UCR-160-008 — INCORPORATED（v2.17.0）
 
 - 対象: SPEC-160 §35（Before / after allowlist）、§37（Required Audit operations）の `API-ADM-ENT-SALES-003` の行、§59。関連: `SPEC-110` §48.1 `API-ADM-ENT-SALES-003` のAudit、`OBS-AUD-012`、§36.3。
 - 現在の仕様（改訂前）: §37 は `API-ADM-ENT-SALES-003` のrequired correlationに「before/after capacity safe counters」を挙げていたが、§35 のallowlistに本Operationの行がなく、§33.1 は `safe_change_summary` を §35 で許された値に限っていた。どのcounterを記録するか、`before_state` / `after_state` に何を入れるか、値が変わらない要求と拒否をどう記録するかが定まっていなかった。`SPEC-110` §48.1 のAuditはcounterを挙げていなかった。PR-L2-6（`API-ADM-ENT-SALES-003` の実装）の計画で、Testの期待値（`SPEC-170` §27.1「Audit Event correlation」）を仕様から決められないと分かった。
@@ -2296,7 +2296,7 @@ Canonical化済みのRecovery command（`API-ADM-REC-003〜007`）は、本書�
 - 検討した別案: (A) counterを記録しない（§37 に反する）。(B) `sales_capacity` だけを記録する（上の確認ができない）。(C) `409` / `422` をAuditしない（`OBS-AUD-012` の「authenticated rejection」に反する）。いずれも採らなかった。
 - 変更しない場合の影響: 実装ごとにAuditの中身が決まり、§33.1 のallowlistが崩れる。
 - 影響を受ける可能性がある仕様書: `SPEC-110`（§48.1 のAuditの文言。`UCR-110-028` と同じ改訂で改めた）、`SPEC-170`（§27.1 のTest。本文の変更は不要）、`SPEC-130`（変更不要）。
-- 反映: 本改訂（v2.15.0）で §35 の行、§37 の `API-ADM-ENT-SALES-003` の行と記録の範囲の段落、§59 の78を追加・変更した。新しい `audit_event_type`・`audit_result`・`target_type`・event名・metric・alertは追加しない。(1)〜(3) は利用者の判断による（2026-12-26。`SPEC-000` §8）。
+- 反映: 本改訂（v2.17.0）で §35 の行、§37 の `API-ADM-ENT-SALES-003` の行と記録の範囲の段落、§59 の79を追加・変更した。新しい `audit_event_type`・`audit_result`・`target_type`・event名・metric・alertは追加しない。(1)〜(3) は利用者の判断による（2026-12-26。`SPEC-000` §8）。
 
 ### UCR-150-010 — INCORPORATED（SPEC-150起票、v2.14.0）
 

@@ -4,6 +4,14 @@
 // difference. No database connection of its own: callers pass a pg client.
 import { expect } from "vitest";
 import {
+  CONFIRMATION_INSERT_COLUMNS,
+  CONFIRMATION_UNGRANTED_INSERT_PROBE,
+  confirmationAnyColumnPrivilege,
+  confirmationColumnPrivilege,
+  confirmationColumns,
+  expectedConfirmationColumnAclEntries,
+} from "./confirmation-runtime-grants.ts";
+import {
   ALL_RUNTIME_ROLES,
   COLUMN_PRIVILEGES,
   PURCHASE_API_INSERT_COLUMNS,
@@ -26,6 +34,9 @@ import {
 // The `reconciliation` flag of the functions below is for the tests that run on the whole migration set: once 0018
 // (PR-L1-3d-0) is in the set, app_reconciliation_runtime holds the privileges of reconciliation-runtime-grants.ts on some of
 // these tables. The tests that stop at an earlier migration keep the default (the role holds nothing there).
+// The `confirmation` flag is the same for the confirmation grants migration (PR-L1-4b-0, confirmation-runtime-grants.ts):
+// once it is in the set, app_api_runtime also holds its columns on orders, entry_sales_allocations, entry_tickets and
+// notification_requests. The tests that stop before it keep the default, so their expectations do not change.
 
 /** Column-level UPDATE added by 0013 alone: the release transition only (order/allocation state and its time). */
 export const ORDER_0013_UPDATE_COLUMNS: Readonly<Record<string, readonly string[]>> = {
@@ -155,6 +166,7 @@ export const ORDER_API_UNGRANTED_SELECT_COLUMNS: Readonly<Record<string, readonl
  */
 export async function liveUngrantedSelectColumns(
   client: Queryable,
+  confirmation = false,
 ): Promise<Record<string, string[]>> {
   const tables = Object.keys(ORDER_API_SELECT_COLUMNS);
   const rows = (
@@ -168,7 +180,10 @@ export async function liveUngrantedSelectColumns(
   ).rows as { table_name: string; column_name: string }[];
   const result: Record<string, string[]> = {};
   for (const table of tables) {
-    const granted = ORDER_API_SELECT_COLUMNS[table] ?? [];
+    const granted = [
+      ...(ORDER_API_SELECT_COLUMNS[table] ?? []),
+      ...(confirmation ? confirmationColumns(table, "SELECT") : []),
+    ];
     const live = rows.filter((row) => row.table_name === table).map((row) => row.column_name);
     for (const column of granted) expect(live, `${table}.${column} exists`).toContain(column);
     result[table] = live.filter((column) => !granted.includes(column));
@@ -234,10 +249,12 @@ export function expectedColumnPrivilege(
   column: string,
   privilege: string,
   reconciliation = false,
+  confirmation = false,
 ): boolean {
   if (reconciliation && role === RECONCILIATION_ROLE)
     return reconColumnPrivilege(table, column, privilege);
   if (role !== PURCHASE_API_ROLE) return false;
+  if (confirmation && confirmationColumnPrivilege(table, column, privilege)) return true;
   if (privilege === "SELECT")
     return hasTableSelect(table) || inMap(ORDER_API_SELECT_COLUMNS, table, column);
   if (privilege === "INSERT") return inMap(PURCHASE_API_INSERT_COLUMNS, table, column);
@@ -250,10 +267,12 @@ export function expectedAnyColumnPrivilege(
   table: string,
   privilege: string,
   reconciliation = false,
+  confirmation = false,
 ): boolean {
   if (reconciliation && role === RECONCILIATION_ROLE)
     return reconAnyColumnPrivilege(table, privilege);
   if (role !== PURCHASE_API_ROLE) return false;
+  if (confirmation && confirmationAnyColumnPrivilege(table, privilege)) return true;
   if (privilege === "SELECT") return hasTableSelect(table) || table in ORDER_API_SELECT_COLUMNS;
   if (privilege === "INSERT") return table in PURCHASE_API_INSERT_COLUMNS;
   if (privilege === "UPDATE") return table in ORDER_API_UPDATE_COLUMNS;
@@ -278,6 +297,7 @@ export async function orderPrivilegeMismatches(
   client: Queryable,
   tables: readonly TableColumns[],
   reconciliation = false,
+  confirmation = false,
 ): Promise<string[]> {
   const roles = [...ALL_RUNTIME_ROLES, "public"];
   const columnTables = tables.flatMap(({ table, columns }) => columns.map(() => table));
@@ -319,24 +339,31 @@ export async function orderPrivilegeMismatches(
       for (const privilege of COLUMN_PRIVILEGES) {
         check(
           `${role} any-column ${privilege} on ${table}`,
-          expectedAnyColumnPrivilege(role, table, privilege, reconciliation),
+          expectedAnyColumnPrivilege(role, table, privilege, reconciliation, confirmation),
         );
         for (const column of columns)
           check(
             `${role} ${privilege} on ${table}.${column}`,
-            expectedColumnPrivilege(role, table, column, privilege, reconciliation),
+            expectedColumnPrivilege(role, table, column, privilege, reconciliation, confirmation),
           );
       }
     }
   return mismatches;
 }
 
-/** The column ACL the plan expects on the given tables: 0011 INSERT + 0013/0014 UPDATE + 0013 SELECT, none grantable. */
+/**
+ * The column ACL the plan expects on the given tables: 0011 INSERT + 0013/0014 UPDATE + 0013 SELECT, none grantable, plus
+ * the reconciliation (0018) and confirmation (PR-L1-4b-0) columns when the flags say the set holds them.
+ */
 export function expectedOrderColumnAcl(
   tables: readonly string[],
   reconciliation = false,
+  confirmation = false,
 ): string[] {
-  const entries: string[] = reconciliation ? expectedReconColumnAclEntries(tables) : [];
+  const entries: string[] = [
+    ...(reconciliation ? expectedReconColumnAclEntries(tables) : []),
+    ...(confirmation ? expectedConfirmationColumnAclEntries(tables) : []),
+  ];
   for (const table of tables)
     for (const [privilege, map] of [
       ["INSERT", PURCHASE_API_INSERT_COLUMNS],
@@ -387,13 +414,14 @@ type PoolLike = { query(text: string): Promise<unknown> };
  * - app_api_runtime on a select-only table (column grants only): the granted columns read; `SELECT *` (a partial column
  *   grant lets `SELECT 1` through, so `SELECT *` is used only here), a SELECT naming each ungranted column (`ungrantedSelect`, from liveUngrantedSelectColumns), INSERT,
  *   UPDATE, DELETE and TRUNCATE are refused.
- * `updateColumn` must be a column 0013 does not open for UPDATE.
+ * `updateColumn` must be a column 0013 does not open for UPDATE (nor the confirmation grants, when `confirmation` is set).
  */
 export async function expectOrderRuntimePoolBehavior(
   poolOf: (role: string) => PoolLike,
   tables: readonly { table: string; updateColumn: string }[],
   ungrantedSelect: Readonly<Record<string, readonly string[]>>,
   reconciliation = false,
+  confirmation = false,
 ): Promise<void> {
   for (const [role] of RUNTIME_ROLE_SERVICES) {
     const pool = poolOf(role);
@@ -420,11 +448,27 @@ export async function expectOrderRuntimePoolBehavior(
         ).resolves.toBeDefined();
         continue;
       }
-      if (inMap(ORDER_API_UPDATE_COLUMNS, table, updateColumn))
+      if (
+        inMap(ORDER_API_UPDATE_COLUMNS, table, updateColumn) ||
+        (confirmation && confirmationColumnPrivilege(table, updateColumn, "UPDATE"))
+      )
         throw new Error(`${table}.${updateColumn} is a granted UPDATE column`);
       const api = role === PURCHASE_API_ROLE;
       const tableSelect = api && hasTableSelect(table);
-      const columnSelect = api ? (ORDER_API_SELECT_COLUMNS[table] ?? []) : [];
+      const columnSelect = api
+        ? [
+            ...(ORDER_API_SELECT_COLUMNS[table] ?? []),
+            ...(confirmation ? confirmationColumns(table, "SELECT") : []),
+          ]
+        : [];
+      // The confirmation grants open INSERT columns on two select-only tables (entry_tickets, notification_requests):
+      // there INSERT DEFAULT VALUES passes the "any column" privilege check (23502), so an INSERT of the granted columns
+      // plus the plan's ungranted probe column is the refusal instead. The full matrix is TC-SEC-DB-001-017's.
+      const confirmationInsert =
+        api && confirmation ? (CONFIRMATION_INSERT_COLUMNS[table] ?? []) : [];
+      const confirmationProbe = CONFIRMATION_UNGRANTED_INSERT_PROBE[table];
+      if (confirmationInsert.length > 0 && !confirmationProbe)
+        throw new Error(`no ungranted INSERT probe column for ${table}`);
       const probe = ungrantedProbeColumn(table);
       const refused = [
         `UPDATE app.${table} SET ${updateColumn} = ${updateColumn} WHERE false`,
@@ -432,7 +476,11 @@ export async function expectOrderRuntimePoolBehavior(
         `TRUNCATE app.${table}`,
         ...(tableSelect
           ? [probe ? ungrantedInsertStatement(table, probe) : ""].filter(Boolean)
-          : [`INSERT INTO app.${table} DEFAULT VALUES`]),
+          : confirmationInsert.length > 0
+            ? [
+                `INSERT INTO app.${table} (${[...confirmationInsert, confirmationProbe].join(", ")}) VALUES (${[...confirmationInsert, confirmationProbe].map(() => "NULL").join(", ")})`,
+              ]
+            : [`INSERT INTO app.${table} DEFAULT VALUES`]),
         ...(tableSelect
           ? []
           : columnSelect.length > 0
