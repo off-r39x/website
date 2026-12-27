@@ -3,7 +3,7 @@
 // OBS-AUD-009, SPEC-170 section 50 item 10, TST-GEN-004, DEV-TST-003). Plan: ref/planning/20261216-l1-3d-reconcile-checkout-attempt.md
 // ("1 行の処理の流れ", "担当2と合意すべき型", Test plan). Written before the implementation: until
 // packages/db/src/transactions/checkout-reconciliation.ts and packages/application/src/checkout-reconciliation.ts exist, every case fails on the
-// missing module, and until migration 0019 (name: *_checkout_reconciliation_case_grants.sql) grants the Case columns it fails on 42501.
+// missing module, and until migration 0021 (name: *_checkout_reconciliation_case_grants.sql) grants the Case columns it fails on 42501.
 //
 // THE CONTRACT THESE TESTS FIX (the coder implements to it; where the plan was silent it follows the 3b repository and 3c service shapes)
 //

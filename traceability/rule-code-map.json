@@ -3317,7 +3317,7 @@
         "packages/db/migrations/0017_webhook_receipt_takeover_grants.sql",
         "packages/db/migrations/0018_checkout_reconciliation_grants.sql",
         "packages/db/migrations/0020_confirmation_grants.sql",
-        "packages/db/migrations/0019_checkout_reconciliation_case_grants.sql"
+        "packages/db/migrations/0021_checkout_reconciliation_case_grants.sql"
       ],
       "test_case_ids": [
         "TC-SEC-DB-001-001",

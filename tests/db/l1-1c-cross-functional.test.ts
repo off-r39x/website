@@ -1573,7 +1573,7 @@ describe("TC-DB-FK-002-007 the cross-functional foreign keys restrict deletes an
 // 0013 SELECT columns and the confirmation grants (TC-SEC-DB-001-017: INSERT of six columns, never
 // source_reservation_id, and SELECT of four more columns; no UPDATE) and closed to every other runtime role, and the
 // column ACL of the two tables is exactly the eleven Case entries of 0012 and 0014 and the thirteen notification_requests
-// entries of 0013 and the confirmation grants (hand-written below) plus, since PR-L1-3d (0019), the ten Case column
+// entries of 0013 and the confirmation grants (hand-written below) plus, since PR-L1-3d (0021), the ten Case column
 // entries of app_reconciliation_runtime (SELECT 5, INSERT 5; the single hand-written source is
 // tests/harness/db/reconciliation-runtime-grants.ts, RECON_CASE_*, checked on its own by TC-SEC-DB-001-018).
 const API_CASE_COLUMN_ACL = [
@@ -1609,12 +1609,12 @@ const API_CASE_COLUMN_ACL = [
   "notification_requests.state:app_api_runtime:INSERT:false",
 ];
 
-// 0019 (PR-L1-3d): the ACL entries of app_reconciliation_runtime on the Case table, in this file's `table.column:role:privilege:grantable` form.
+// 0021 (PR-L1-3d): the ACL entries of app_reconciliation_runtime on the Case table, in this file's `table.column:role:privilege:grantable` form.
 const RECON_CASE_COLUMN_ACL = expectedReconCaseAclSnapshotAdditions().map((entry) =>
   entry.replace(/^column:/, ""),
 );
 
-describe("TC-SEC-DB-001-007 no runtime role has a table-level privilege on the two cross-functional tables, and only the Case-table column privileges of 0012 and 0014 and 0019 (app_reconciliation_runtime: SELECT 5, INSERT 5) and the notification_requests column privileges of 0013 and the confirmation grants of app_api_runtime are open (plan U-7, PR-L2-1d, PR-L1-4b-0, PR-L1-3d, real PostgreSQL 17)", () => {
+describe("TC-SEC-DB-001-007 no runtime role has a table-level privilege on the two cross-functional tables, and only the Case-table column privileges of 0012 and 0014 and 0021 (app_reconciliation_runtime: SELECT 5, INSERT 5) and the notification_requests column privileges of 0013 and the confirmation grants of app_api_runtime are open (plan U-7, PR-L2-1d, PR-L1-4b-0, PR-L1-3d, real PostgreSQL 17)", () => {
   const PRIVILEGES = [
     "SELECT",
     "INSERT",
@@ -1651,7 +1651,7 @@ describe("TC-SEC-DB-001-007 no runtime role has a table-level privilege on the t
     }
   });
 
-  it("TC-SEC-DB-001-007 the table ACLs name only app_migrator, the only column ACL is the eleven entries of 0012 and 0014 on the Case table, the three 0013 SELECT entries and the ten confirmation entries (six INSERT, four SELECT) on notification_requests, all of app_api_runtime, plus the ten 0019 entries of app_reconciliation_runtime on the Case table, and no role may use the two identity sequences", async () => {
+  it("TC-SEC-DB-001-007 the table ACLs name only app_migrator, the only column ACL is the eleven entries of 0012 and 0014 on the Case table, the three 0013 SELECT entries and the ten confirmation entries (six INSERT, four SELECT) on notification_requests, all of app_api_runtime, plus the ten 0021 entries of app_reconciliation_runtime on the Case table, and no role may use the two identity sequences", async () => {
     const withAcl = (
       await admin.query(
         `SELECT c.relname || '.' || a.attname || ':' ||
@@ -1692,7 +1692,7 @@ describe("TC-SEC-DB-001-007 no runtime role has a table-level privilege on the t
         ).toBe(false);
   });
 
-  it("TC-SEC-DB-001-007 the three runtime pools are refused SELECT 1, INSERT, UPDATE, DELETE and TRUNCATE on both tables with 42501, except that app_api_runtime keeps its 0012 and 0014 column privileges on the Case table and reads its 0013 and confirmation notification_requests columns and inserts its six confirmation columns (SELECT * and every ungranted notification_requests column, an INSERT that adds source_reservation_id, UPDATE, DELETE and TRUNCATE stay 42501), and app_reconciliation_runtime holds only the 0019 Case columns (those read and insert; SELECT *, every ungranted column, an INSERT naming another column, UPDATE, DELETE and TRUNCATE stay 42501)", async () => {
+  it("TC-SEC-DB-001-007 the three runtime pools are refused SELECT 1, INSERT, UPDATE, DELETE and TRUNCATE on both tables with 42501, except that app_api_runtime keeps its 0012 and 0014 column privileges on the Case table and reads its 0013 and confirmation notification_requests columns and inserts its six confirmation columns (SELECT * and every ungranted notification_requests column, an INSERT that adds source_reservation_id, UPDATE, DELETE and TRUNCATE stay 42501), and app_reconciliation_runtime holds only the 0021 Case columns (those read and insert; SELECT *, every ungranted column, an INSERT naming another column, UPDATE, DELETE and TRUNCATE stay 42501)", async () => {
     const ungrantedSelect = await liveUngrantedSelectColumns(admin, true);
     const liveColumnNames = async (table: string): Promise<string[]> =>
       (
@@ -1714,7 +1714,7 @@ describe("TC-SEC-DB-001-007 no runtime role has a table-level privilege on the t
             pool.query(
               `SELECT ${RECON_CASE_SELECT_COLUMNS.join(", ")} FROM app.${golden.table} WHERE false`,
             ),
-            `${role}: granted 0019 columns of ${golden.table}`,
+            `${role}: granted 0021 columns of ${golden.table}`,
           ).resolves.toBeDefined();
         // 0013 opens three notification_requests columns to app_api_runtime only: there `SELECT 1` passes, so `SELECT *`
         // and each ungranted column are checked instead, and the granted columns must read.

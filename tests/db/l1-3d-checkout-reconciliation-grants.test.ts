@@ -14,21 +14,21 @@ import { RUNTIME_ROLE_SERVICES } from "../harness/db/purchase-runtime-grants.ts"
 import {
   expectedReconCaseAclSnapshotAdditions,
   expectReconciliationPoolBehavior,
-  RECON_0019_ALLOWED_EXTRA_ACL_ENTRIES,
+  RECON_0021_ALLOWED_EXTRA_ACL_ENTRIES,
   RECON_CASE_ACL_ENTRY_COUNT,
   RECON_CASE_INSERT_COLUMNS,
   RECON_CASE_MIGRATION_FILE,
   RECON_CASE_SELECT_COLUMNS,
   RECON_CASES,
-  RECON_GRANTS_AFTER_0019,
+  RECON_GRANTS_AFTER_0021,
   RECON_MIGRATION_FILE,
-  RECON_TABLES_AFTER_0019,
+  RECON_TABLES_AFTER_0021,
   RECONCILIATION_ROLE,
   type ReconGrants,
   reconPrivilegeMismatches,
 } from "../harness/db/reconciliation-runtime-grants.ts";
 
-// PR-L1-3d (TC-SEC-DB-001-018): migration 0019 gives app_reconciliation_runtime, and only it, the privileges the Checkout reconciliation needs on
+// PR-L1-3d (TC-SEC-DB-001-018): migration 0021 gives app_reconciliation_runtime, and only it, the privileges the Checkout reconciliation needs on
 // the Consistency Review Case table (REL-REC-020: the unresolved-Case check, the epoch count, the INSERT of the Case with its two target foreign
 // keys and its `{condition, provider_status}` details, the re-select after a 23505), and nothing that lets it resolve, change or delete a Case
 // (SEC-DB-001..003, SPEC-180 section 22.4, SPEC-100 section 43 / section 53 / section 57, REL-REC-008, REL-REC-020, DB-FK-004, SPEC-170 section 50
@@ -36,13 +36,13 @@ import {
 // tests/harness/db/reconciliation-runtime-grants.ts (RECON_CASE_*), never read from the live database or from the migration file.
 //
 // What happens to TC-SEC-DB-001-016: it builds its database from the migrations up to and including the 0018 file only ("later migrations are
-// ignored", so a later grant does not change what it checks) and therefore stays valid and unchanged after 0019. The privileges of the role as a
-// whole after both migrations are RECON_GRANTS_AFTER_0019 of the same harness (the 0018 maps plus the Case table); this file checks them over the
+// ignored", so a later grant does not change what it checks) and therefore stays valid and unchanged after 0021. The privileges of the role as a
+// whole after both migrations are RECON_GRANTS_AFTER_0021 of the same harness (the 0018 maps plus the Case table); this file checks them over the
 // nine tables. Likewise the grant tests of the other roles (l1-2e2a, l2-1d, l1-3b0, l1-4a*) are pinned at their own migration, and
-// l1-2e2-order-release-repository grants and revokes only the privileges app_reconciliation_runtime lacks, so 0019 does not affect them.
+// l1-2e2-order-release-repository grants and revokes only the privileges app_reconciliation_runtime lacks, so 0021 does not affect them.
 //
-// Real PostgreSQL 17 (TST-GEN-004, TST-DB-001, DEV-TST-003). The database is built from a temporary copy of every migration before the 0019 file
-// (the ACLs are snapshotted), then the 0019 file is applied with the production runner from a second copy (nothing after it). The 0019 file is found
+// Real PostgreSQL 17 (TST-GEN-004, TST-DB-001, DEV-TST-003). The database is built from a temporary copy of every migration before the 0021 file
+// (the ACLs are snapshotted), then the 0021 file is applied with the production runner from a second copy (nothing after it). The 0021 file is found
 // by its name after the number (RECON_CASE_MIGRATION_FILE). Written before the implementation: until it exists every case fails.
 
 const url = process.env.TEST_DATABASE_URL;
@@ -105,7 +105,7 @@ beforeAll(async () => {
   previousFile = previous.at(-1);
   expect(
     previous.some((name) => RECON_MIGRATION_FILE.test(name)),
-    "0019 comes after the 0018 reconciliation grants",
+    "0021 comes after the 0018 reconciliation grants",
   ).toBe(true);
   await inCwd(await copySet(previous), () => prepareFoundationDatabase(admin));
   await installSyntheticDirectory(admin);
@@ -157,28 +157,28 @@ const expectGrantFile = () =>
     "migration NNNN_checkout_reconciliation_case_grants.sql exists (PR-L1-3d)",
   ).toBe(true);
 
-/** The 0019 ACL entries that are not the Case entries (the plan allows a column 0018 lacks; the allow-list names the only accepted one). */
+/** The 0021 ACL entries that are not the Case entries (the plan allows a column 0018 lacks; the allow-list names the only accepted one). */
 const extraEntries = (): string[] => {
   const added = aclAfter.filter((entry) => !aclBefore.includes(entry));
   const caseEntries = expectedReconCaseAclSnapshotAdditions();
   return added.filter((entry) => !caseEntries.includes(entry));
 };
 
-/** RECON_GRANTS_AFTER_0019, plus the one SELECT column the allow-list accepts when 0019 added it. */
+/** RECON_GRANTS_AFTER_0021, plus the one SELECT column the allow-list accepts when 0021 added it. */
 function grantsAfter(): ReconGrants {
-  if (!extraEntries().includes(RECON_0019_ALLOWED_EXTRA_ACL_ENTRIES[0] as string))
-    return RECON_GRANTS_AFTER_0019;
+  if (!extraEntries().includes(RECON_0021_ALLOWED_EXTRA_ACL_ENTRIES[0] as string))
+    return RECON_GRANTS_AFTER_0021;
   return {
-    ...RECON_GRANTS_AFTER_0019,
+    ...RECON_GRANTS_AFTER_0021,
     select: {
-      ...RECON_GRANTS_AFTER_0019.select,
-      payment_bindings: [...(RECON_GRANTS_AFTER_0019.select.payment_bindings ?? []), "order_id"],
+      ...RECON_GRANTS_AFTER_0021.select,
+      payment_bindings: [...(RECON_GRANTS_AFTER_0021.select.payment_bindings ?? []), "order_id"],
     },
   };
 }
 
-describe("TC-SEC-DB-001-018 migration 0019 grants app_reconciliation_runtime exactly the Case privileges of the Checkout reconciliation (SEC-DB-001..003, SPEC-180 section 22.4, REL-REC-008, REL-REC-020, DB-FK-004, real PostgreSQL 17)", () => {
-  it("TC-SEC-DB-001-018 the 0019 file is GRANT statements to app_reconciliation_runtime only, column-level SELECT and INSERT on consistency_review_cases with the plan's columns; no UPDATE, DELETE, TRUNCATE, PUBLIC, other role, sequence, grant option or DDL; it follows the previous migration in the journal", async () => {
+describe("TC-SEC-DB-001-018 migration 0021 grants app_reconciliation_runtime exactly the Case privileges of the Checkout reconciliation (SEC-DB-001..003, SPEC-180 section 22.4, REL-REC-008, REL-REC-020, DB-FK-004, real PostgreSQL 17)", () => {
+  it("TC-SEC-DB-001-018 the 0021 file is GRANT statements to app_reconciliation_runtime only, column-level SELECT and INSERT on consistency_review_cases with the plan's columns; no UPDATE, DELETE, TRUNCATE, PUBLIC, other role, sequence, grant option or DDL; it follows the previous migration in the journal", async () => {
     expectGrantFile();
     const version = (grantFile as string).slice(0, -4);
     expect(journal.at(-1)).toBe(version);
@@ -224,12 +224,12 @@ describe("TC-SEC-DB-001-018 migration 0019 grants app_reconciliation_runtime exa
     expect(parsed[`INSERT ${RECON_CASES}`]).toEqual([...RECON_CASE_INSERT_COLUMNS].sort());
     // Anything else is a column of another table that T2 / T4 need and 0018 lacks: only the allow-list's SELECT.
     const others = Object.keys(parsed).filter((key) => !key.endsWith(` ${RECON_CASES}`));
-    for (const key of others) expect(key, "an extra grant of 0019").toBe("SELECT payment_bindings");
+    for (const key of others) expect(key, "an extra grant of 0021").toBe("SELECT payment_bindings");
     if (parsed["SELECT payment_bindings"] !== undefined)
       expect(parsed["SELECT payment_bindings"]).toEqual(["order_id"]);
   });
 
-  it("TC-SEC-DB-001-018 0019 adds exactly the 10 Case column ACL entries of the plan (5 SELECT and 5 INSERT, no SELECT of order_id: no statement reads it (review F-8), none grantable, none for another role, no table-level entry, no sequence), changes no other ACL, and the catalog after 0019 equals the 0010 required catalog exactly (0019 holds no DDL)", async () => {
+  it("TC-SEC-DB-001-018 0021 adds exactly the 10 Case column ACL entries of the plan (5 SELECT and 5 INSERT, no SELECT of order_id: no statement reads it (review F-8), none grantable, none for another role, no table-level entry, no sequence), changes no other ACL, and the catalog after 0021 equals the 0010 required catalog exactly (0021 holds no DDL)", async () => {
     expectGrantFile();
     expect(aclBefore.length, "the ACL snapshot is not vacuous").toBeGreaterThan(0);
     expect(aclBefore.filter((entry) => !aclAfter.includes(entry))).toEqual([]);
@@ -238,7 +238,7 @@ describe("TC-SEC-DB-001-018 migration 0019 grants app_reconciliation_runtime exa
     expect(caseEntries).toHaveLength(RECON_CASE_ACL_ENTRY_COUNT);
     expect(added.filter((entry) => caseEntries.includes(entry)).sort()).toEqual(caseEntries);
     for (const entry of extraEntries())
-      expect(RECON_0019_ALLOWED_EXTRA_ACL_ENTRIES, `an unplanned ACL entry: ${entry}`).toContain(
+      expect(RECON_0021_ALLOWED_EXTRA_ACL_ENTRIES, `an unplanned ACL entry: ${entry}`).toContain(
         entry,
       );
     expect(added.every((entry) => entry.endsWith(":false"))).toBe(true);
@@ -262,8 +262,8 @@ describe("TC-SEC-DB-001-018 migration 0019 grants app_reconciliation_runtime exa
 
   it("TC-SEC-DB-001-018 the live table, any-column and per-column privileges of app_reconciliation_runtime and PUBLIC equal the plan on the nine tables (the eight of 0018 and the Case table) with no difference; the identity sequences stay unusable", async () => {
     expectGrantFile();
-    expect(RECON_TABLES_AFTER_0019).toHaveLength(9);
-    expect(await reconPrivilegeMismatches(admin, RECON_TABLES_AFTER_0019, grantsAfter())).toEqual(
+    expect(RECON_TABLES_AFTER_0021).toHaveLength(9);
+    expect(await reconPrivilegeMismatches(admin, RECON_TABLES_AFTER_0021, grantsAfter())).toEqual(
       [],
     );
     const sequences = (
@@ -342,7 +342,7 @@ describe("TC-SEC-DB-001-018 migration 0019 grants app_reconciliation_runtime exa
       expectGrantFile();
       const pool = poolOf(RECONCILIATION_ROLE);
       const cases = await countRows(RECON_CASES);
-      for (const table of RECON_TABLES_AFTER_0019)
+      for (const table of RECON_TABLES_AFTER_0021)
         await expectReconciliationPoolBehavior(pool, admin, table, grantsAfter());
       // Named: no Case is ever resolved, rewritten or removed by the reconciliation (resolving is API-ADM-REC-007's; REL-REC-020 keeps `details`).
       await refused(pool, `UPDATE app.${RECON_CASES} SET resolved_at = now() WHERE false`);

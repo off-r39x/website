@@ -110,9 +110,11 @@ export const RECON_TABLES = [...RECON_COLUMN_TABLES, AUDIT_EVENTS];
 /** The number of column ACL entries 0018 adds: 33 SELECT + 6 UPDATE + 6 INSERT; plus one table ACL entry on audit_events. */
 export const RECON_COLUMN_ACL_ENTRY_COUNT = 45;
 
-// ---- PR-L1-3d: migration 0019 (the Consistency Review Case privileges, REL-REC-020; plan C2) ---------------------------------------
-// 0019 is found by its name, `NNNN_checkout_reconciliation_case_grants.sql` (RECON_CASE_MIGRATION_FILE), never by the number 0019: the
-// number depends on the order in which this PR and the other grant migrations merge (#163 did the same for 0018). It is GRANT-only
+// ---- PR-L1-3d: migration 0021 (the Consistency Review Case privileges, REL-REC-020; plan C2) ---------------------------------------
+// 0021 is found by its name, `NNNN_checkout_reconciliation_case_grants.sql` (RECON_CASE_MIGRATION_FILE), never by the number 0021: the
+// number depends on the order in which this PR and the other grant migrations merge (#163 did the same for 0018). It was written as 0019
+// and became 0021 once the confirmation grants (0020, PR-L1-4b-0) had merged: the journal is compared by position, so a file numbered
+// before one an environment has already applied would not match it. It is GRANT-only
 // (expand-only, schema-contract.json unchanged). What it grants app_reconciliation_runtime on app.consistency_review_cases, and nothing else:
 //   SELECT (public_ref, dedupe_key, reason_code, checkout_attempt_id, resolved_at)
 //       the unresolved-Case check (any reason, by Attempt), the epoch count (resolved Cases of the same reason and Attempt), the re-select
@@ -121,8 +123,8 @@ export const RECON_COLUMN_ACL_ENTRY_COUNT = 45;
 //       REL-REC-020's two target foreign keys and the `{condition, provider_status}` snapshot; no other target FK, no auth_subject.
 // Never granted: UPDATE of any column (resolving a Case is API-ADM-REC-007's; `details` of an existing Case is never changed, REL-REC-020),
 // DELETE, TRUNCATE, the other FK columns, auth_subject, opened_at, resolution_note, the grant option, any other role.
-// The plan allows 0019 to add a column that T2 / T4 need on a table 0018 already covers ("0018 で足りない列があれば足す"); the only column the
-// tests accept is a SELECT of payment_bindings.order_id (RECON_0019_ALLOWED_EXTRA_ACL_ENTRIES). Anything else is a failure to be explained.
+// The plan allows 0021 to add a column that T2 / T4 need on a table 0018 already covers ("0018 で足りない列があれば足す"); the only column the
+// tests accept is a SELECT of payment_bindings.order_id (RECON_0021_ALLOWED_EXTRA_ACL_ENTRIES). Anything else is a failure to be explained.
 export const RECON_CASES = "consistency_review_cases";
 export const RECON_CASE_MIGRATION_FILE = /^\d{4}_checkout_reconciliation_case_grants\.sql$/;
 export const RECON_CASE_SELECT_COLUMNS: readonly string[] = [
@@ -141,8 +143,8 @@ export const RECON_CASE_INSERT_COLUMNS: readonly string[] = [
 ];
 /** 5 SELECT + 5 INSERT column entries (review F-8: no statement reads order_id of the Case table, so it is not granted). */
 export const RECON_CASE_ACL_ENTRY_COUNT = 10;
-/** ACL entries (aclSnapshot form) 0019 may add besides the Case entries. */
-export const RECON_0019_ALLOWED_EXTRA_ACL_ENTRIES: readonly string[] = [
+/** ACL entries (aclSnapshot form) 0021 may add besides the Case entries. */
+export const RECON_0021_ALLOWED_EXTRA_ACL_ENTRIES: readonly string[] = [
   `column:payment_bindings.order_id:${RECONCILIATION_ROLE}:SELECT:false`,
 ];
 
@@ -160,17 +162,17 @@ export const RECON_GRANTS_0018: ReconGrants = {
   update: RECON_UPDATE_COLUMNS,
   tableInsert: [AUDIT_EVENTS],
 };
-/** After 0018 and 0019: the Case table is added, nothing else changes. */
-export const RECON_GRANTS_AFTER_0019: ReconGrants = {
+/** After 0018 and 0021: the Case table is added, nothing else changes. */
+export const RECON_GRANTS_AFTER_0021: ReconGrants = {
   select: { ...RECON_SELECT_COLUMNS, [RECON_CASES]: RECON_CASE_SELECT_COLUMNS },
   insert: { ...RECON_INSERT_COLUMNS, [RECON_CASES]: RECON_CASE_INSERT_COLUMNS },
   update: RECON_UPDATE_COLUMNS,
   tableInsert: [AUDIT_EVENTS],
 };
-/** The nine tables of RECON_GRANTS_AFTER_0019. */
-export const RECON_TABLES_AFTER_0019 = [...RECON_TABLES, RECON_CASES];
+/** The nine tables of RECON_GRANTS_AFTER_0021. */
+export const RECON_TABLES_AFTER_0021 = [...RECON_TABLES, RECON_CASES];
 
-/** The ACL entries (aclSnapshot form, sorted) 0019 adds for the Case table. */
+/** The ACL entries (aclSnapshot form, sorted) 0021 adds for the Case table. */
 export function expectedReconCaseAclSnapshotAdditions(): string[] {
   const entries: string[] = [];
   for (const column of RECON_CASE_SELECT_COLUMNS)
