@@ -1,11 +1,15 @@
-// SPEC-110 §26 / §26.1 API-PUB-001..005 / API-PUB-012 and §26.2 API-PUB-010..011 application service. No hono, ApiFailure, routes or
+// SPEC-110 §26 / §26.1 API-PUB-001..005 / API-PUB-012, §26.2 API-PUB-010..011 and §26.3 API-PUB-006..009 application service. No hono, ApiFailure, routes or
 // middleware here (DEV-DEP-001): the route maps these results to HTTP. The service owns the read use
 // cases (which store function, what the answer means) and the two pieces of server-made content: the
 // Announcement excerpt and the Entry / Goods sales state (the latter is a domain rule).
 import {
   evaluatePublicEntryAvailability,
+  evaluatePublicKaraokeSalesAvailability,
+  evaluatePublicKaraokeSlotAvailability,
   evaluatePublicSaleAvailability,
   type PublicEntryAvailability,
+  type PublicKaraokeSalesAvailability,
+  type PublicKaraokeSlotAvailability,
   type PublicSaleAvailability,
 } from "@off-r39x/domain";
 
@@ -74,6 +78,44 @@ export type PublicSponsorLogoRecord = {
   sortOrder: number;
 };
 
+/**
+ * The Karaoke Sales Configuration as the store returns it (API-PUB-KRK-005). Instants may be the text of a
+ * non-finite value and `saleControlState` a value outside the two (a contract-breaking row the service refuses,
+ * API-PUB-KRK-006).
+ */
+export type PublicKaraokeConfigurationRecord = {
+  name: string;
+  /** bigint as a decimal string (lossless). */
+  unitAmount: string;
+  currency: string;
+  salesStartsAt: string;
+  salesEndsAt: string;
+  saleControlState: "ENABLED" | "SUSPENDED";
+  purchaseLimit: number;
+  standardUsageMinutes: number;
+  standardMaintenanceMinutes: number;
+  /** `statement_timestamp() < sales_starts_at`, judged by the database. */
+  salesNotStarted: boolean;
+  /** `statement_timestamp() >= sales_ends_at`, judged by the database. */
+  salesClosed: boolean;
+};
+/** One Karaoke Slot as the store returns it. `businessDate` and `hour` are Asia/Tokyo; `null`: no business date. */
+export type PublicKaraokeSlotRecord = {
+  publicRef: string;
+  state: "AVAILABLE" | "HELD" | "SOLD" | "SALES_STOPPED";
+  usageStart: string;
+  usageEnd: string;
+  /** `statement_timestamp() >= usage_end - 30 minutes`, judged by the database. */
+  paymentWindowTooShort: boolean;
+  businessDate: string | null;
+  hour: number | null;
+};
+type KaraokeCountStatus =
+  | { status: "no_configuration" }
+  | { status: "multiple_events" }
+  | { status: "multiple_configurations" }
+  | { status: "unavailable" };
+
 /** Port. Structurally satisfied by the @off-r39x/db adapter; this layer does not import db. */
 export interface PublicContentStore {
   readPublicEvent(): Promise<
@@ -122,6 +164,33 @@ export interface PublicContentStore {
     | { status: "not_found" }
     | { status: "multiple_events" }
     | { status: "unavailable" }
+  >;
+  readKaraokeSales(): Promise<
+    | {
+        status: "ok";
+        configuration: PublicKaraokeConfigurationRecord;
+        saleDates: string[];
+        hasInvalidSlot: boolean;
+      }
+    | KaraokeCountStatus
+  >;
+  listKaraokeDaySlots(date: string): Promise<
+    | {
+        status: "ok";
+        configuration: PublicKaraokeConfigurationRecord;
+        hasUndatableSlot: boolean;
+        items: PublicKaraokeSlotRecord[];
+      }
+    | KaraokeCountStatus
+  >;
+  readKaraokeSlot(slotRef: string): Promise<
+    | {
+        status: "found";
+        configuration: PublicKaraokeConfigurationRecord;
+        slot: PublicKaraokeSlotRecord;
+      }
+    | { status: "not_found"; configuration: PublicKaraokeConfigurationRecord }
+    | KaraokeCountStatus
   >;
 }
 
@@ -324,4 +393,197 @@ export async function readGoods(
   if (result.status === "unavailable") return { kind: "database_unavailable" };
   const [data] = goodsSales([result.goods], options.purchaseRouteMounted) ?? [];
   return data ? { kind: "ok", data } : { kind: "invalid_row" };
+}
+
+// ---- API-PUB-006..009 (SPEC-110 §26.3, UCR-110-029) ----------------------------------------------------------
+
+export type KaraokeSalesRecord = {
+  name: string;
+  unitAmount: string;
+  currency: string;
+  salesStartsAt: string;
+  salesEndsAt: string;
+  purchaseLimit: number;
+  standardUsageMinutes: number;
+  standardMaintenanceMinutes: number;
+  saleDates: string[];
+} & PublicKaraokeSalesAvailability;
+export type KaraokeSlotSaleRecord = {
+  publicRef: string;
+  usageStart: string;
+  usageEnd: string;
+} & PublicKaraokeSlotAvailability;
+export type KaraokeSlotDetailRecord = KaraokeSlotSaleRecord & {
+  unitAmount: string;
+  currency: string;
+  purchaseLimit: number;
+};
+export type KaraokeBucketRecord = { hour: number; totalCount: number; availableCount: number };
+
+const KARAOKE_SLOT_STATES: readonly string[] = ["AVAILABLE", "HELD", "SOLD", "SALES_STOPPED"];
+const KARAOKE_CONTROL_STATES: readonly string[] = ["ENABLED", "SUSPENDED"];
+
+// API-PUB-KRK-006 (last sentence): the configuration values the judgement reads must be representable
+// (finite instants, a listed Sale Control State) for every Operation, with or without a Slot.
+const configurationReadable = (configuration: PublicKaraokeConfigurationRecord) =>
+  readablePeriod(configuration) && KARAOKE_CONTROL_STATES.includes(configuration.saleControlState);
+// A Slot the response can carry: a listed state, finite instants and a business date and hour (API-PUB-KRK-002).
+const slotReadable = (slot: PublicKaraokeSlotRecord) =>
+  KARAOKE_SLOT_STATES.includes(slot.state) &&
+  readable(slot.usageStart) &&
+  readable(slot.usageEnd) &&
+  slot.businessDate !== null &&
+  slot.hour !== null;
+
+const karaokeSlotSale = (
+  configuration: PublicKaraokeConfigurationRecord,
+  slot: PublicKaraokeSlotRecord,
+  purchaseRouteMounted: boolean,
+): KaraokeSlotSaleRecord => ({
+  publicRef: slot.publicRef,
+  usageStart: slot.usageStart,
+  usageEnd: slot.usageEnd,
+  ...evaluatePublicKaraokeSlotAvailability({
+    slotState: slot.state,
+    paymentWindowTooShort: slot.paymentWindowTooShort,
+    salesNotStarted: configuration.salesNotStarted,
+    salesClosed: configuration.salesClosed,
+    saleControlState: configuration.saleControlState,
+    purchaseRouteMounted,
+  }),
+});
+
+/**
+ * The shared evaluation of API-PUB-007 / 008: the store status, then the configuration values, then a Slot
+ * without a business date anywhere in the Event, then the Slots of the day (API-PUB-KRK-001, 006, A-1 / A-2).
+ * No Event or no configuration is an empty day (`configuration: undefined`).
+ */
+async function karaokeDay(
+  store: PublicContentStore,
+  date: string,
+): Promise<
+  PublicReadResult<{
+    configuration: PublicKaraokeConfigurationRecord | undefined;
+    rows: PublicKaraokeSlotRecord[];
+  }>
+> {
+  const result = await store.listKaraokeDaySlots(date);
+  if (result.status === "no_configuration")
+    return { kind: "ok", data: { configuration: undefined, rows: [] } };
+  if (result.status === "multiple_events" || result.status === "multiple_configurations")
+    return { kind: "inconsistent" };
+  if (result.status === "unavailable") return { kind: "database_unavailable" };
+  if (!configurationReadable(result.configuration)) return { kind: "invalid_row" };
+  if (result.hasUndatableSlot || !result.items.every(slotReadable)) return { kind: "invalid_row" };
+  return { kind: "ok", data: { configuration: result.configuration, rows: result.items } };
+}
+
+/**
+ * API-PUB-006. `purchaseRouteMounted`: whether the Karaoke purchase Operation (API-PUR-KRK-001) is registered
+ * in this release (UCR-110-004). No Event or no configuration is `not_found`.
+ */
+export async function readKaraokeSales(
+  store: PublicContentStore,
+  options: { purchaseRouteMounted: boolean },
+): Promise<PublicReadResult<KaraokeSalesRecord>> {
+  const result = await store.readKaraokeSales();
+  if (result.status === "no_configuration") return { kind: "not_found" };
+  if (result.status === "multiple_events" || result.status === "multiple_configurations")
+    return { kind: "inconsistent" };
+  if (result.status === "unavailable") return { kind: "database_unavailable" };
+  const { configuration } = result;
+  if (!configurationReadable(configuration) || result.hasInvalidSlot)
+    return { kind: "invalid_row" };
+  return {
+    kind: "ok",
+    data: {
+      name: configuration.name,
+      unitAmount: configuration.unitAmount,
+      currency: configuration.currency,
+      salesStartsAt: configuration.salesStartsAt,
+      salesEndsAt: configuration.salesEndsAt,
+      purchaseLimit: configuration.purchaseLimit,
+      standardUsageMinutes: configuration.standardUsageMinutes,
+      standardMaintenanceMinutes: configuration.standardMaintenanceMinutes,
+      saleDates: result.saleDates,
+      ...evaluatePublicKaraokeSalesAvailability({
+        salesNotStarted: configuration.salesNotStarted,
+        salesClosed: configuration.salesClosed,
+        saleControlState: configuration.saleControlState,
+        purchaseRouteMounted: options.purchaseRouteMounted,
+      }),
+    },
+  };
+}
+
+/**
+ * API-PUB-007: the Slots of the business date counted per Asia/Tokyo hour, only hours that have a Slot,
+ * ascending. `availableCount` is the number of Slots API-PUB-KRK-004 makes AVAILABLE (KRK-AVL-004).
+ */
+export async function listKaraokeBuckets(
+  store: PublicContentStore,
+  date: string,
+  options: { purchaseRouteMounted: boolean },
+): Promise<PublicReadResult<KaraokeBucketRecord[]>> {
+  const day = await karaokeDay(store, date);
+  if (day.kind !== "ok") return day;
+  const { configuration, rows } = day.data;
+  const counts = new Map<number, KaraokeBucketRecord>();
+  for (const slot of rows) {
+    if (configuration === undefined || slot.hour === null) return { kind: "invalid_row" };
+    const bucket = counts.get(slot.hour) ?? { hour: slot.hour, totalCount: 0, availableCount: 0 };
+    bucket.totalCount += 1;
+    if (
+      karaokeSlotSale(configuration, slot, options.purchaseRouteMounted).availability ===
+      "AVAILABLE"
+    )
+      bucket.availableCount += 1;
+    counts.set(slot.hour, bucket);
+  }
+  return { kind: "ok", data: [...counts.values()].sort((a, b) => a.hour - b.hour) };
+}
+
+/** API-PUB-008: every Slot of the business date, in the store's order (`usage_start ASC, public_ref ASC`). */
+export async function listKaraokeSlots(
+  store: PublicContentStore,
+  date: string,
+  options: { purchaseRouteMounted: boolean },
+): Promise<PublicReadResult<KaraokeSlotSaleRecord[]>> {
+  const day = await karaokeDay(store, date);
+  if (day.kind !== "ok") return day;
+  const { configuration, rows } = day.data;
+  if (configuration === undefined) return { kind: "ok", data: [] };
+  return {
+    kind: "ok",
+    data: rows.map((slot) => karaokeSlotSale(configuration, slot, options.purchaseRouteMounted)),
+  };
+}
+
+/**
+ * API-PUB-009. `not_found`: no Event, no configuration, or no Slot of that ref in the Event; the configuration
+ * values are validated first, also for a ref that does not exist (A-1).
+ */
+export async function readKaraokeSlot(
+  store: PublicContentStore,
+  slotRef: string,
+  options: { purchaseRouteMounted: boolean },
+): Promise<PublicReadResult<KaraokeSlotDetailRecord>> {
+  const result = await store.readKaraokeSlot(slotRef);
+  if (result.status === "no_configuration") return { kind: "not_found" };
+  if (result.status === "multiple_events" || result.status === "multiple_configurations")
+    return { kind: "inconsistent" };
+  if (result.status === "unavailable") return { kind: "database_unavailable" };
+  const { configuration } = result;
+  if (!configurationReadable(configuration)) return { kind: "invalid_row" };
+  if (result.status === "not_found") return { kind: "not_found" };
+  if (!slotReadable(result.slot)) return { kind: "invalid_row" };
+  return {
+    kind: "ok",
+    data: {
+      ...karaokeSlotSale(configuration, result.slot, options.purchaseRouteMounted),
+      unitAmount: configuration.unitAmount,
+      currency: configuration.currency,
+      purchaseLimit: configuration.purchaseLimit,
+    },
+  };
 }

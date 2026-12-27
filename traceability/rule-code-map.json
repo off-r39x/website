@@ -2674,7 +2674,13 @@
         "packages/domain/src/purchase-eligibility.ts",
         "packages/db/src/transactions/purchase-eligibility.ts"
       ],
-      "test_case_ids": ["TC-PG-GDS-001-601", "TC-API-009-003", "TC-API-005-103", "TC-API-005-207"],
+      "test_case_ids": [
+        "TC-PG-GDS-001-601",
+        "TC-API-009-003",
+        "TC-API-005-103",
+        "TC-API-005-207",
+        "TC-API-011-003"
+      ],
       "notes": "implementation mapping only: UI mock test double and the PR-L2-3 backend public read (API/DB tests with synthetic data; not provider coverage, G8 not executed); PR-L1-2a pure domain judgement (G1 unit with synthetic inputs); the API / DB / concurrency evidence (G3/G4/G5/G10) comes with PR-L1-2b..2d, G8 not executed; PR-L1-2b C3 read repository over a real PG17 (TC-API-005-207, nonproduction synthetic rows; runs in CI, not executed locally), G8 not executed"
     },
     {
@@ -6991,7 +6997,9 @@
         "TC-API-009-002",
         "TC-API-006-103",
         "TC-API-010-001",
-        "TC-API-010-005"
+        "TC-API-010-005",
+        "TC-API-011-001",
+        "TC-API-011-005"
       ],
       "notes": "implementation mapping only: PR-L2-3 public read API (API-PUB-001..005, API-PUB-012); synthetic evidence, G3 on a real PG17 runs in CI, G8 (production-like E2E) not executed"
     },
@@ -7012,7 +7020,10 @@
         "TC-API-006-101",
         "TC-API-010-001",
         "TC-API-010-004",
-        "TC-API-010-005"
+        "TC-API-010-005",
+        "TC-API-011-001",
+        "TC-API-011-004",
+        "TC-API-011-005"
       ],
       "notes": "implementation mapping only: PR-L2-3 public read API (API-PUB-001..005, API-PUB-012); synthetic evidence, G3 on a real PG17 runs in CI, G8 (production-like E2E) not executed"
     },
@@ -7054,7 +7065,8 @@
         "TC-API-006-101",
         "TC-API-009-002",
         "TC-API-006-103",
-        "TC-API-010-001"
+        "TC-API-010-001",
+        "TC-API-011-001"
       ],
       "notes": "implementation mapping only: PR-L2-3 public read API (API-PUB-001..005, API-PUB-012); synthetic evidence, G3 on a real PG17 runs in CI, G8 (production-like E2E) not executed"
     },
@@ -7095,7 +7107,9 @@
         "TC-API-009-007",
         "TC-API-006-102",
         "TC-API-010-001",
-        "TC-API-010-005"
+        "TC-API-010-005",
+        "TC-API-011-001",
+        "TC-API-011-005"
       ],
       "notes": "implementation mapping only: PR-L2-3 public read API (API-PUB-001..005, API-PUB-012); synthetic evidence, G3 on a real PG17 runs in CI, G8 (production-like E2E) not executed"
     },
@@ -7112,7 +7126,13 @@
         "packages/domain/src/purchase-eligibility.ts",
         "packages/db/src/transactions/purchase-eligibility.ts"
       ],
-      "test_case_ids": ["TC-API-009-003", "TC-API-005-103", "TC-API-010-003", "TC-API-005-207"],
+      "test_case_ids": [
+        "TC-API-009-003",
+        "TC-API-005-103",
+        "TC-API-010-003",
+        "TC-API-005-207",
+        "TC-API-011-003"
+      ],
       "notes": "implementation mapping only: PR-L2-3 public read API (API-PUB-001..005, API-PUB-012); synthetic evidence, G3 on a real PG17 runs in CI, G8 (production-like E2E) not executed; PR-L1-2a pure domain judgement (G1 unit with synthetic inputs); the API / DB / concurrency evidence (G3/G4/G5/G10) comes with PR-L1-2b..2d, G8 not executed; PR-L1-2b C3 read repository over a real PG17 (TC-API-005-207, nonproduction synthetic rows; runs in CI, not executed locally), G8 not executed"
     },
     {
@@ -8127,6 +8147,205 @@
       "notes": "implementation mapping only: PR-GK-4 public Goods read (API-PUB-010..011, SPEC-110 section 26.2, UCR-110-015); synthetic evidence, G3 on a real PG17 runs in CI, G8 (production-like E2E) not executed"
     },
     {
+      "rule_id": "API-PUB-006",
+      "code_paths": [
+        "packages/api-contract/src/public-rpc.ts",
+        "packages/api-contract/src/schemas/public.ts",
+        "apps/api/src/api/routes/public.ts",
+        "apps/api/src/api/services/public-content.ts",
+        "apps/api/src/api/routes.ts",
+        "packages/db/src/transactions/public-content.ts",
+        "packages/domain/src/sales-availability.ts"
+      ],
+      "test_case_ids": [
+        "TC-API-011-001",
+        "TC-API-011-002",
+        "TC-API-011-003",
+        "TC-API-011-004",
+        "TC-API-011-005"
+      ],
+      "notes": "implementation mapping only: PR-GK-5 public Karaoke read (API-PUB-006..009, SPEC-110 section 26.3, UCR-110-029); synthetic evidence, G3 on a real PG17 runs in CI, G8 (production-like E2E) not executed"
+    },
+    {
+      "rule_id": "API-PUB-007",
+      "code_paths": [
+        "packages/api-contract/src/public-rpc.ts",
+        "packages/api-contract/src/schemas/public.ts",
+        "apps/api/src/api/routes/public.ts",
+        "apps/api/src/api/services/public-content.ts",
+        "apps/api/src/api/routes.ts",
+        "packages/db/src/transactions/public-content.ts",
+        "packages/domain/src/sales-availability.ts"
+      ],
+      "test_case_ids": [
+        "TC-API-011-001",
+        "TC-API-011-002",
+        "TC-API-011-003",
+        "TC-API-011-004",
+        "TC-API-011-005"
+      ],
+      "notes": "implementation mapping only: PR-GK-5 public Karaoke read (API-PUB-006..009, SPEC-110 section 26.3, UCR-110-029); synthetic evidence, G3 on a real PG17 runs in CI, G8 (production-like E2E) not executed"
+    },
+    {
+      "rule_id": "API-PUB-008",
+      "code_paths": [
+        "packages/api-contract/src/public-rpc.ts",
+        "packages/api-contract/src/schemas/public.ts",
+        "apps/api/src/api/routes/public.ts",
+        "apps/api/src/api/services/public-content.ts",
+        "apps/api/src/api/routes.ts",
+        "packages/db/src/transactions/public-content.ts",
+        "packages/domain/src/sales-availability.ts"
+      ],
+      "test_case_ids": [
+        "TC-API-011-001",
+        "TC-API-011-002",
+        "TC-API-011-003",
+        "TC-API-011-004",
+        "TC-API-011-005"
+      ],
+      "notes": "implementation mapping only: PR-GK-5 public Karaoke read (API-PUB-006..009, SPEC-110 section 26.3, UCR-110-029); synthetic evidence, G3 on a real PG17 runs in CI, G8 (production-like E2E) not executed"
+    },
+    {
+      "rule_id": "API-PUB-009",
+      "code_paths": [
+        "packages/api-contract/src/public-rpc.ts",
+        "packages/api-contract/src/schemas/public.ts",
+        "apps/api/src/api/routes/public.ts",
+        "apps/api/src/api/services/public-content.ts",
+        "apps/api/src/api/routes.ts",
+        "packages/db/src/transactions/public-content.ts",
+        "packages/domain/src/sales-availability.ts"
+      ],
+      "test_case_ids": [
+        "TC-API-011-001",
+        "TC-API-011-002",
+        "TC-API-011-003",
+        "TC-API-011-004",
+        "TC-API-011-005"
+      ],
+      "notes": "implementation mapping only: PR-GK-5 public Karaoke read (API-PUB-006..009, SPEC-110 section 26.3, UCR-110-029); synthetic evidence, G3 on a real PG17 runs in CI, G8 (production-like E2E) not executed"
+    },
+    {
+      "rule_id": "API-PUB-KRK-001",
+      "code_paths": [
+        "apps/api/src/api/routes/public.ts",
+        "apps/api/src/api/services/public-content.ts",
+        "apps/api/src/api/routes.ts",
+        "packages/db/src/transactions/public-content.ts"
+      ],
+      "test_case_ids": ["TC-API-011-001", "TC-API-011-003", "TC-API-011-004", "TC-API-011-005"],
+      "notes": "implementation mapping only: PR-GK-5 public Karaoke read (API-PUB-006..009, SPEC-110 section 26.3, UCR-110-029); synthetic evidence, G3 on a real PG17 runs in CI, G8 (production-like E2E) not executed"
+    },
+    {
+      "rule_id": "API-PUB-KRK-002",
+      "code_paths": [
+        "packages/api-contract/src/schemas/public.ts",
+        "apps/api/src/api/routes/public.ts",
+        "apps/api/src/api/services/public-content.ts",
+        "packages/db/src/transactions/public-content.ts"
+      ],
+      "test_case_ids": [
+        "TC-API-011-001",
+        "TC-API-011-002",
+        "TC-API-011-003",
+        "TC-API-011-004",
+        "TC-API-011-005"
+      ],
+      "notes": "implementation mapping only: PR-GK-5 public Karaoke read (API-PUB-006..009, SPEC-110 section 26.3, UCR-110-029); synthetic evidence, G3 on a real PG17 runs in CI, G8 (production-like E2E) not executed"
+    },
+    {
+      "rule_id": "API-PUB-KRK-003",
+      "code_paths": [
+        "packages/domain/src/sales-availability.ts",
+        "apps/api/src/api/services/public-content.ts",
+        "apps/api/src/api/routes/public.ts",
+        "packages/db/src/transactions/public-content.ts"
+      ],
+      "test_case_ids": ["TC-API-011-001", "TC-API-011-003", "TC-API-011-004", "TC-API-011-005"],
+      "notes": "implementation mapping only: PR-GK-5 public Karaoke read (API-PUB-006..009, SPEC-110 section 26.3, UCR-110-029); synthetic evidence, G3 on a real PG17 runs in CI, G8 (production-like E2E) not executed"
+    },
+    {
+      "rule_id": "API-PUB-KRK-004",
+      "code_paths": [
+        "packages/domain/src/sales-availability.ts",
+        "apps/api/src/api/services/public-content.ts",
+        "apps/api/src/api/routes/public.ts",
+        "packages/db/src/transactions/public-content.ts"
+      ],
+      "test_case_ids": ["TC-API-011-001", "TC-API-011-003", "TC-API-011-004", "TC-API-011-005"],
+      "notes": "implementation mapping only: PR-GK-5 public Karaoke read (API-PUB-006..009, SPEC-110 section 26.3, UCR-110-029); synthetic evidence, G3 on a real PG17 runs in CI, G8 (production-like E2E) not executed"
+    },
+    {
+      "rule_id": "API-PUB-KRK-005",
+      "code_paths": [
+        "packages/api-contract/src/schemas/public.ts",
+        "apps/api/src/api/routes/public.ts",
+        "apps/api/src/api/services/public-content.ts"
+      ],
+      "test_case_ids": [
+        "TC-API-011-001",
+        "TC-API-011-002",
+        "TC-API-011-003",
+        "TC-API-011-004",
+        "TC-API-011-005"
+      ],
+      "notes": "implementation mapping only: PR-GK-5 public Karaoke read (API-PUB-006..009, SPEC-110 section 26.3, UCR-110-029); synthetic evidence, G3 on a real PG17 runs in CI, G8 (production-like E2E) not executed"
+    },
+    {
+      "rule_id": "API-PUB-KRK-006",
+      "code_paths": [
+        "packages/api-contract/src/schemas/public.ts",
+        "apps/api/src/api/routes/public.ts",
+        "apps/api/src/api/services/public-content.ts",
+        "packages/db/src/transactions/public-content.ts"
+      ],
+      "test_case_ids": [
+        "TC-API-011-001",
+        "TC-API-011-002",
+        "TC-API-011-003",
+        "TC-API-011-004",
+        "TC-API-011-005"
+      ],
+      "notes": "implementation mapping only: PR-GK-5 public Karaoke read (API-PUB-006..009, SPEC-110 section 26.3, UCR-110-029); synthetic evidence, G3 on a real PG17 runs in CI, G8 (production-like E2E) not executed"
+    },
+    {
+      "rule_id": "KRK-AVL-004",
+      "code_paths": [
+        "packages/domain/src/sales-availability.ts",
+        "apps/api/src/api/services/public-content.ts"
+      ],
+      "test_case_ids": ["TC-API-011-001", "TC-API-011-003"],
+      "notes": "implementation mapping only: PR-GK-5 public Karaoke read (API-PUB-006..009, SPEC-110 section 26.3, UCR-110-029); synthetic evidence, G3 on a real PG17 runs in CI, G8 (production-like E2E) not executed"
+    },
+    {
+      "rule_id": "KRK-AVL-005",
+      "code_paths": [
+        "apps/api/src/api/services/public-content.ts",
+        "apps/api/src/api/routes/public.ts"
+      ],
+      "test_case_ids": ["TC-API-011-001", "TC-API-011-003", "TC-API-011-005"],
+      "notes": "implementation mapping only: PR-GK-5 public Karaoke read (API-PUB-006..009, SPEC-110 section 26.3, UCR-110-029); synthetic evidence, G3 on a real PG17 runs in CI, G8 (production-like E2E) not executed"
+    },
+    {
+      "rule_id": "KRK-TIM-003",
+      "code_paths": [
+        "packages/api-contract/src/schemas/public.ts",
+        "packages/db/src/transactions/public-content.ts"
+      ],
+      "test_case_ids": ["TC-API-011-001", "TC-API-011-002", "TC-API-011-004"],
+      "notes": "implementation mapping only: PR-GK-5 public Karaoke read (API-PUB-006..009, SPEC-110 section 26.3, UCR-110-029); synthetic evidence, G3 on a real PG17 runs in CI, G8 (production-like E2E) not executed"
+    },
+    {
+      "rule_id": "KRK-TIM-004",
+      "code_paths": [
+        "packages/db/src/transactions/public-content.ts",
+        "apps/api/src/api/services/public-content.ts"
+      ],
+      "test_case_ids": ["TC-API-011-001", "TC-API-011-003", "TC-API-011-004"],
+      "notes": "implementation mapping only: PR-GK-5 public Karaoke read (API-PUB-006..009, SPEC-110 section 26.3, UCR-110-029); synthetic evidence, G3 on a real PG17 runs in CI, G8 (production-like E2E) not executed"
+    },
+    {
       "rule_id": "DB-XFN-001",
       "code_paths": [
         "packages/db/migrations/0010_cross_functional.sql",
@@ -8386,10 +8605,13 @@
       "rule_id": "KRK-AVL-001",
       "code_paths": [
         "packages/domain/src/purchase-eligibility.ts",
-        "packages/db/src/transactions/purchase-eligibility.ts"
+        "packages/db/src/transactions/purchase-eligibility.ts",
+        "packages/domain/src/sales-availability.ts",
+        "apps/api/src/api/services/public-content.ts",
+        "apps/api/src/api/routes/public.ts"
       ],
-      "test_case_ids": ["TC-API-005-106", "TC-API-005-207"],
-      "notes": "implementation mapping only: PR-L1-2a pure domain judgement (G1 unit with synthetic inputs); the API / DB / concurrency evidence (G3/G4/G5/G10) comes with PR-L1-2b..2d, G8 not executed; PR-L1-2b C3 read repository over a real PG17 (TC-API-005-207, nonproduction synthetic rows; runs in CI, not executed locally), G8 not executed"
+      "test_case_ids": ["TC-API-005-106", "TC-API-005-207", "TC-API-011-001", "TC-API-011-003"],
+      "notes": "implementation mapping only: PR-L1-2a pure domain judgement (G1 unit with synthetic inputs); the API / DB / concurrency evidence (G3/G4/G5/G10) comes with PR-L1-2b..2d, G8 not executed; PR-L1-2b C3 read repository over a real PG17 (TC-API-005-207, nonproduction synthetic rows; runs in CI, not executed locally), G8 not executed; PR-GK-5 public Karaoke read (SPEC-110 section 26.3, UCR-110-029): implementation mapping only, synthetic evidence, G3 on a real PG17 runs in CI, G8 not executed"
     },
     {
       "rule_id": "DB-ENT-003",

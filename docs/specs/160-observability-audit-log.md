@@ -1505,6 +1505,8 @@ The following MUST be auditable for success, authenticated rejection, and import
 
 Canonical化済みの `API-ADM-REC-003〜007`、`API-ADM-HOF-003`、`API-ADM-ENT-SALES-003` / `API-ADM-KRK-SALES-003` は上表のrequired Audit targetであり、今後Canonical Ownerへ追加される明示Recovery command / Admin mutationにも同じcontractを適用する。一方、`API-ADM-HOF-001` / `API-ADM-HOF-002` はAdmin authoritative readでありrequired Audit targetではない（§3.1 / `OBS-AUD-013`）。
 
+Public Contentの管理mutationが `SPEC-110` §41 `API-ADM-READ-004` の `500`（保存値が応答schemaを満たさない、またはEventが2件以上）で終わった場合は、上表のimportant failureとして扱わない（`UCR-110-031`）。業務更新と同じtransactionのAuditはrollbackで残らず、別のtransactionでもAuditを書かない（変更は起きていない）。調査にはApplication Logの `request_id` を使う。
+
 **OBS-AUD-009:** Automatic repair that changes Business state MUST append a `RECOVERY_EXECUTION` Audit Event with `actor_type=SYSTEM_WORKER`; read-only reconciliation/no-op checks remain Application Log/Metric only.
 
 **OBS-AUD-011:** `recovery.exception.execute` Audit Event MUST identify the concrete recovery kind / Operation ID. Storing only `capability=recovery.exception.execute` is insufficient.
@@ -2268,6 +2270,7 @@ Implementation MUST satisfy all of the following.
 75. Every attempt of a `SPEC-150` `REL-DB-001` automatic transaction retry within one server operation of an HTTP request carries the same `operation_execution_id` and is distinguished by `attempt_number`. An automatic transaction retry within a worker item, a reconciliation item or the initial data seed (`PROVISION.INITIAL_DATA_SEED`) gets a new `operation_execution_id` for each attempt, and a Client resend or replay and a re-execution of a worker item or reconciliation item start a new execution with a new `operation_execution_id` (§9.2).
 76. An API / Worker process that fails and exits after startup Security Configuration validation succeeded and before it starts accepting requests or jobs (including the API HTTP listen) emits exactly one `process.startup.failed` before it exits, with `level=ERROR`, `result=FAILED`, `failure_class=null`, no `operation_id` / `operation_execution_id` / `request_id`, the validated `environment`, and a fixed `STARTUP_*` `error_code` per startup step or `UNEXPECTED_INTERNAL_ERROR` when the step cannot be identified; it carries no exception message, stack, cause, configuration value or Secret, never emits `security.fail_closed.triggered` and changes no exit code (`OBS-REC-011`). A startup Security Configuration validation failure emits exactly one `security.fail_closed.triggered` under `STARTUP.SECURITY_CONFIGURATION` from the API and from each Worker, even when the logger cannot be built, with every §15 required field and no `error_code`; its `environment` is null unless `APP_ENV` and `EXPECTED_OBSERVABILITY_ENV` are both canonical values and equal (`OBS-SEC-014`). These two events, the section 22.3 readiness failure events and `worker.host.failed` carry the section 19.2 per-process actor: `GUEST` for the API, `SYSTEM_WORKER` for the Email Worker and `SCHEDULED_RECONCILIATION` for the Reconciliation Worker, each with `actor_ref=null` (`OBS-COR-012`).
 77. A Stripe webhook request whose signature was verified records `signature_secret_slot` (`CURRENT` / `PREVIOUS`) on its `webhook.stripe.*` events and on the `security.fail_closed.triggered` of a rejection after signature verification; the value is not stored in `app.webhook_receipts` and is not a Metric label (`OBS-WHK-005`).
+78. A Public Content administration mutation that ends in `SPEC-110` `API-ADM-READ-004` `500` (a stored value that fails the response schema, or two or more Events) leaves no Audit Event: the same-transaction Audit is rolled back and no Audit is written in a separate transaction.
 79. `API-ADM-ENT-SALES-003` records its Audit Events as §37 (`UCR-160-008`): a committed change and a no-change success in the business transaction with only the §35 values (changed field names, `sale_control_state` before/after, `sales_capacity` before/after and the locked `held_quantity` / `committed_quantity`), never the name, description, price, currency or time values; a `409 STATE_CONFLICT` or `422 DOMAIN_RULE_VIOLATION` after authorization as `PRIVILEGED_OPERATION_DENIED` in a short dedicated transaction; no Audit Event for a replay.
 
 ---
@@ -2297,6 +2300,12 @@ Canonical化済みのRecovery command（`API-ADM-REC-003〜007`）は、本書�
 - 変更しない場合の影響: 実装ごとにAuditの中身が決まり、§33.1 のallowlistが崩れる。
 - 影響を受ける可能性がある仕様書: `SPEC-110`（§48.1 のAuditの文言。`UCR-110-028` と同じ改訂で改めた）、`SPEC-170`（§27.1 のTest。本文の変更は不要）、`SPEC-130`（変更不要）。
 - 反映: 本改訂（v2.17.0）で §35 の行、§37 の `API-ADM-ENT-SALES-003` の行と記録の範囲の段落、§59 の79を追加・変更した。新しい `audit_event_type`・`audit_result`・`target_type`・event名・metric・alertは追加しない。(1)〜(3) は利用者の判断による（2026-12-26。`SPEC-000` §8）。
+
+### UCR-110-031 — INCORPORATED（SPEC-110起票、v2.16.0）
+
+- 対象: SPEC-160（§37、§59 の78）
+- 要求する変更（決定）: Public Contentの管理mutationが `SPEC-110` §41 `API-ADM-READ-004` の `500`（保存値が応答schemaを満たさない、またはEventが2件以上）で終わった場合は、§37 のimportant failureとして扱わず、別のtransactionでもAuditを書かない（プロジェクト所有者の決定、2026-12-27。`SPEC-000` §8）。
+- 反映: 本改訂（v2.16.0）で §37 の表の後の段落と §59 の78を追加した。新しいevent名、列、metric、alertは追加しない。要求・理由・別案の記録は `SPEC-110` の `UCR-110-031` を正とする。
 
 ### UCR-150-010 — INCORPORATED（SPEC-150起票、v2.14.0）
 
