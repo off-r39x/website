@@ -5,6 +5,7 @@ import * as dbPackage from "../../packages/db/src/index.ts";
 import {
   advanceUpdatedAtSql,
   expectedUpdatedAtMatchSql,
+  timestampWireSql,
   updatedAtWireSql,
 } from "../../packages/db/src/updated-at.ts";
 import { prepareFoundationDatabase } from "../harness/db/foundation.ts";
@@ -241,5 +242,50 @@ describe("TC-DB-TIM-004-002 the fragments of DB-TIM-004 on a real PostgreSQL 17:
     await expect(
       setUpdatedAtMicros(admin, "app.faq_items", FAQ_REF, "2099-05-01T00:00:12.123Z"),
     ).rejects.toThrow(/six fraction digits/);
+  });
+
+  it("TC-DB-TIM-004-002 (f) timestampWireSql returns the wire value (the same under UTC, Asia/Tokyo and America/Los_Angeles session zones) only for an instant from 0001-01-01 to the end of 9999, the text 'out-of-range' for a BC instant, the year 10000, infinity and -infinity, and NULL for NULL (PG17 to_char alone shows a BC instant as an AD year and infinity as NULL)", async () => {
+    const cases: [string | null, string | null][] = [
+      ["'0044-03-15 12:00:00+00 BC'", "out-of-range"],
+      ["'0001-01-01 00:00:00+00 BC'", "out-of-range"],
+      ["'0001-01-01 00:00:00+00'", "0001-01-01T00:00:00.000Z"],
+      ["'9999-12-31 23:59:59.9995+00'", "9999-12-31T23:59:59.999Z"],
+      ["'9999-12-31 23:59:59.999999+00'", "9999-12-31T23:59:59.999Z"],
+      ["'0001-12-31 23:59:59.999999+00 BC'", "out-of-range"],
+      ["'10000-01-01 00:00:00+00'", "out-of-range"],
+      ["'infinity'", "out-of-range"],
+      ["'-infinity'", "out-of-range"],
+      [null, null],
+    ];
+    await inRolledBackTransaction(async (client) => {
+      // The wire value does not depend on the session TimeZone: the whole table is run under UTC and then again under two zones
+      // on either side of UTC (SET LOCAL ends with the rolled-back transaction).
+      for (const zone of [null, "Asia/Tokyo", "America/Los_Angeles"]) {
+        if (zone !== null) await client.query(`SET LOCAL TimeZone = '${zone}'`);
+        for (const [literal, expected] of cases) {
+          const value = literal === null ? "NULL::timestamptz" : `${literal}::timestamptz`;
+          const result = await client.query(
+            `SELECT ${timestampWireSql("v")} AS wire FROM (VALUES (${value})) t(v)`,
+          );
+          const label = `${zone ?? "UTC"} ${String(literal)}`;
+          expect(result.rows, label).toHaveLength(1);
+          expect((result.rows[0] as { wire: string | null }).wire, label).toBe(expected);
+        }
+      }
+    });
+  });
+
+  it("TC-DB-TIM-004-002 (g) updatedAtWireSql returns 'out-of-range' for an updated_at set to a BC instant, and the wire value again once it is set back (the harness setter accepts only AD micros, so the BC value is written directly)", async () => {
+    await admin.query(
+      "UPDATE app.faq_items SET updated_at = $2::timestamptz WHERE public_ref = $1::uuid",
+      [FAQ_REF, "0044-03-15 12:00:00+00 BC"],
+    );
+    await inRolledBackTransaction(async (client) => {
+      expect((await judge(client, null)).wire).toBe("out-of-range");
+    });
+    await setUpdatedAtMicros(admin, "app.faq_items", FAQ_REF, "2099-05-01T00:00:12.123999Z");
+    await inRolledBackTransaction(async (client) => {
+      expect((await judge(client, null)).wire).toBe("2099-05-01T00:00:12.123Z");
+    });
   });
 });

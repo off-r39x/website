@@ -16761,7 +16761,7 @@
         "PR-L1-2e-3: the root runtime surface has createOrderCancellationRepository (28 names), a new Operation's read and release (SPEC-110 section 30), not an implementation detail",
         "PR-L1-3c: @off-r39x/db also exports createCheckoutContinuationRepository (the NOOP record of API-CHK-001), 32 runtime names in all",
         "PR-L2-4a: @off-r39x/db root also exports createRoleAssignmentRepository (the Role Assignment list of API-ADM-ROL-001), so it exports exactly the 33 runtime names (with createCheckoutContinuationRepository of PR-L1-3c)",
-        "PR-L2-5-0: @off-r39x/db root also exports createCapabilityDenialRepository (the Capability denial Audit of API-ADM-CNT-*, SPEC-160 section 36.3), so it exports exactly the 34 runtime names; the DB-TIM-004 fragments of packages/db/src/updated-at.ts are internal to packages/db and not exported from the root"
+        "PR-L2-5-0: @off-r39x/db root also exports createCapabilityDenialRepository (the Capability denial Audit of API-ADM-CNT-*, SPEC-160 section 36.3), so it exports exactly the 34 runtime names; the DB-TIM-004 functions of packages/db/src/updated-at.ts (advanceUpdatedAtSql, expectedUpdatedAtMatchSql, updatedAtWireSql, timestampWireSql) are internal to packages/db and not exported from the root"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -50790,8 +50790,8 @@
       "fault_points": [],
       "expected_http": null,
       "expected_domain_postconditions": [
-        "PR-L2-5-0 L2-5 common helper (G1 unit, synthetic evidence; G8 not executed): advanceUpdatedAtSql, expectedUpdatedAtMatchSql and updatedAtWireSql return exactly greatest(transaction_timestamp(), date_trunc('milliseconds', <column>) + interval '1 millisecond'), (date_trunc('milliseconds', <column>) = $n::timestamptz) and to_char(date_trunc('milliseconds', <column>) AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"')",
-        "The only dollar sign of a fragment is the placeholder of the match; a column other than updated_at or a lower-case <alias>.updated_at of at most 63 characters, and a parameter that is not an integer from 1 to 65535, throw an Error whose fixed message holds no value; no fragment holds a semicolon or a comment"
+        "PR-L2-5-0 L2-5 common helper (G1 unit, synthetic evidence; G8 not executed): advanceUpdatedAtSql, expectedUpdatedAtMatchSql and updatedAtWireSql return exactly greatest(transaction_timestamp(), date_trunc('milliseconds', <column>) + interval '1 millisecond'), (date_trunc('milliseconds', <column>) = $n::timestamptz) and a CASE that is NULL for NULL, to_char(date_trunc('milliseconds', <column>) AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"') for an instant from 0001-01-01 to before 10000-01-01, and the text 'out-of-range' otherwise; timestampWireSql returns the same CASE for any lower-case identifier or <alias>.<identifier> column (updatedAtWireSql is the updated_at form) and rejects any other column with a fixed message; the text 'out-of-range' is not accepted by isoUtcTimestampSchema",
+        "The only dollar sign of a fragment is the placeholder of the match; a column that is not updated_at or <alias>.updated_at (advanceUpdatedAtSql, expectedUpdatedAtMatchSql, updatedAtWireSql) or not <identifier> or <alias>.<identifier> (timestampWireSql), where an identifier starts with a lower-case letter, continues with [a-z0-9_], has at most 63 characters in each part, and at most one <alias>. is allowed, and a parameter that is not an integer from 1 to 65535, throw an Error whose fixed message holds no value; no fragment holds a semicolon or a comment"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -50815,7 +50815,8 @@
       "expected_http": null,
       "expected_domain_postconditions": [
         "PR-L2-5-0 L2-5 common helper (G3 DB, synthetic evidence; G8 not executed): for a row at ...12.123999 the match is true for ...12.123, false for ...12.124 and ...12.122, and NULL for a NULL expectation; the wire value truncates (...12.999999 is ...12.999)",
-        "An UPDATE with the advance fragment sets ...124000 from ...123999 and, in the same transaction, ...125000; the wire value changes every time and the value held before no longer matches; from ...123000 and ...123500 the result is ...124000; a row in the past is set to transaction_timestamp() and a second UPDATE in the same transaction still moves the wire value forward"
+        "An UPDATE with the advance fragment sets ...124000 from ...123999 and, in the same transaction, ...125000; the wire value changes every time and the value held before no longer matches; from ...123000 and ...123500 the result is ...124000; a row in the past is set to transaction_timestamp() and a second UPDATE in the same transaction still moves the wire value forward",
+        "timestampWireSql returns the wire value for an instant inside the years 0001-9999 (0001-01-01 00:00:00+00 and 9999-12-31 23:59:59.9995+00 truncated to the millisecond), the text 'out-of-range' for a BC instant (including 0001-12-31 23:59:59.999999+00 BC), the year 10000, infinity and -infinity, and NULL for NULL, with the same results under the session TimeZone UTC, Asia/Tokyo and America/Los_Angeles (SET LOCAL in the same transaction), and 9999-12-31 23:59:59.999999+00 truncated to 9999-12-31T23:59:59.999Z; updatedAtWireSql returns 'out-of-range' for an updated_at set to a BC instant"
       ],
       "expected_db_postconditions": [
         "A statement that does not UPDATE (the lock-and-judge SELECT of a NOOP) leaves updated_at unchanged to the microsecond; the harness sets and reads updated_at to the microsecond on app.events, app.faq_items, app.announcements and app.sponsor_logos"
