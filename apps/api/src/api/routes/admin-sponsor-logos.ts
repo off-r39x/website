@@ -55,7 +55,8 @@ export interface AdminSponsorLogosRouteDependencies {
  * API-ADM-CNT-017 and API-ADM-CNT-018. Order: the dependencies and, for the list, its cursor key (503, before the Principal
  * store), token, Principal, Email, `public_content.manage`, then the query or the path (400), the cursor (400, never the first
  * page) and the read (404 for an unknown reference, 503 for a temporary database failure, never an empty list in its place).
- * Nothing is written.
+ * Nothing is written. Both Operations answer 500 when there are two or more Events and when the response does not match its
+ * response schema (API-ADM-READ-004).
  */
 export function createAdminSponsorLogosRoutes(dependencies: AdminSponsorLogosRouteDependencies) {
   const { principalHooks } = dependencies;
@@ -123,6 +124,7 @@ export function createAdminSponsorLogosRoutes(dependencies: AdminSponsorLogosRou
         refOf(c);
         await next();
       },
+      // Two or more Events, and a row the response schema refuses, are 500 (API-ADM-READ-004).
       load: async (c) => {
         const result = await readSponsorLogo(requireStore(), refOf(c));
         if (result.kind === "temporary" || result.kind === "rejected")
