@@ -125,6 +125,15 @@ async function scenario(
   return { attempt, rig };
 }
 
+/** Waits (at most 5 s, real time) until `condition` holds: a case acts once the Provider double has seen a request. */
+async function until(condition: () => boolean, label: string): Promise<void> {
+  const stop = performance.now() + 5_000;
+  while (!condition()) {
+    if (performance.now() > stop) throw new Error(`timed out waiting: ${label}`);
+    await delay(10);
+  }
+}
+
 const sessionIdOf = (rig: ReconciliationRig, attempt: ReconAttempt): string => {
   const id = rig.double.sessionIdForKey(attempt.key);
   if (id === undefined) throw new Error("no Session exists for the Attempt's key");
@@ -464,6 +473,44 @@ describe("TC-REL-PAY-015-401 a Session whose answer disagrees with the Order is 
       for (const record of consistency) expect(record).toMatchObject({ level: "ERROR" });
     });
   }
+});
+
+describe("TC-REL-PAY-015-407 a same-key answer whose created is at or after its expires_at is the same immediate Review as any created + 30 minutes after expires_at: the Provider adapter hands it over and the pre-check judges it (REL-PAY-015 item 1, SPEC-110 section 29 step 9, REL-REC-020 condition table, PR #175 review 3)", () => {
+  // The request's expires_at is start + 1860: `created` equal to it, and one minute after it.
+  for (const [name, offset] of [
+    ["equal to", 1860],
+    ["after", 1920],
+  ] as const)
+    it(`TC-REL-PAY-015-407 created ${name} expires_at: PAY_BINDING_INCONSISTENT / CREATED_EXPIRY_WINDOW_MISMATCH at once (not PROVIDER_UNKNOWN until 30 minutes), the Order PREPARED -> REVIEW_REQUIRED, one Case with provider_status open, the Attempt stays UNKNOWN, no Binding, no lookup`, async () => {
+      const { attempt, rig } = await scenario();
+      rig.double.inject(mutatedSuccess({ created: (attempt.startedSec ?? 0) + offset }));
+      const ids = randomUUID();
+      const result = await rig.run(attempt.ref, { operationExecutionId: ids });
+      const cases = await readCases(admin, attempt);
+      expect(cases).toHaveLength(1);
+      const row = first(cases);
+      expect(result).toEqual({
+        status: "review_required",
+        orderRef: attempt.order.orderRef,
+        caseRef: row.ref,
+        reason: "PAY_BINDING_INCONSISTENT",
+        condition: "CREATED_EXPIRY_WINDOW_MISMATCH",
+        caseLifecycle: "OPEN",
+        orderMovedToReview: true,
+      });
+      expect(row).toMatchObject({
+        key: `r150:PAY_BINDING_INCONSISTENT:checkout_attempt:${attempt.ref}:epoch-1`,
+        resolved: false,
+        details: { condition: "CREATED_EXPIRY_WINDOW_MISMATCH", provider_status: "open" },
+      });
+      const state = await checkoutState(admin, attempt.order);
+      expect(first(state.attempts).result).toBe("UNKNOWN");
+      expect(state.order.state).toBe("REVIEW_REQUIRED");
+      expect(state.bindings).toEqual([]);
+      expect(rig.calls).toMatchObject({ create: 1, precheck: 1, lookup: 0, bind: 0 });
+      expect(rig.double.retrieves).toHaveLength(0);
+      expect(await readAudits(admin, ids)).toHaveLength(1);
+    });
 });
 
 describe("TC-REL-PAY-015-402 a Session ID that belongs to another Order, or an Attempt Binding that names another Session, is an immediate Review and never an exception (REL-PAY-015 items 2 and 3, REL-REC-020, SPEC-170 section 50 item 10 (a))", () => {
@@ -1152,6 +1199,112 @@ describe("TC-REL-REC-002-401 the item has a 15 second budget: nothing new starts
     expect(late).toEqual({ kind: "TEMPORARY_FAILURE" });
     expect(calls, "a deadline in the past sends nothing").toBe(1);
   });
+
+  it("TC-REL-REC-002-401 both Provider calls are handed the item's signal as well as its deadline (PR #175 review 3)", async () => {
+    const { attempt, rig } = await scenario({ reached: true });
+    const controller = new AbortController();
+    expect(await rig.run(attempt.ref, { signal: controller.signal })).toEqual({
+      status: "bound",
+      orderRef: attempt.order.orderRef,
+    });
+    expect((first(rig.createOptions) as { signal?: AbortSignal }).signal).toBe(controller.signal);
+    expect((first(rig.lookupOptions) as { signal?: AbortSignal }).signal).toBe(controller.signal);
+  });
+
+  it("TC-REL-REC-002-401 the signal aborts while the creation request waits at Stripe: the production creator ends the request there, not at its own deadline; no pre-check, no lookup, nothing is written (PR #175 review 3)", async () => {
+    const { attempt, rig } = await scenario();
+    rig.double.inject({ point: "stall_before_processing" });
+    const controller = new AbortController();
+    const before = await reconState(admin, attempt);
+    const started = performance.now();
+    const running = rig.run(attempt.ref, { signal: controller.signal });
+    await until(() => rig.double.requests.length === 1, "the creation request reached the double");
+    controller.abort();
+    const result = await running;
+    expect(performance.now() - started, "ended at the abort, far below a call's 10 s").toBeLessThan(
+      3_000,
+    );
+    // The request may have reached Stripe: an unknown result, never a failure (REL-GEN-008).
+    expect(result).toEqual({
+      status: "still_unknown",
+      converted: false,
+      reason: "PROVIDER_UNKNOWN",
+    });
+    expect(rig.calls).toMatchObject({ create: 1, precheck: 0, lookup: 0, bind: 0, markFailed: 0 });
+    expect(rig.double.requests).toHaveLength(1);
+    expect(await reconState(admin, attempt)).toEqual(before);
+  }, 30_000);
+
+  it("TC-REL-REC-002-401 the signal aborts while the lookup waits at Stripe: the production lookup ends the request there, not at its own deadline; ITEM_DEADLINE, no markFailed or bind, nothing is written (PR #175 review 3)", async () => {
+    const { attempt, rig } = await scenario({ reached: true });
+    rig.double.stallNextRetrieve();
+    const controller = new AbortController();
+    const before = await reconState(admin, attempt);
+    const started = performance.now();
+    const running = rig.run(attempt.ref, { signal: controller.signal });
+    await until(() => rig.double.retrieves.length === 1, "the lookup reached the double");
+    controller.abort();
+    const result = await running;
+    expect(performance.now() - started, "ended at the abort, far below a call's 10 s").toBeLessThan(
+      3_000,
+    );
+    expect(result).toEqual({ status: "still_unknown", converted: false, reason: "ITEM_DEADLINE" });
+    expect(rig.calls).toMatchObject({ create: 1, precheck: 1, lookup: 1, bind: 0, markFailed: 0 });
+    expect(await reconState(admin, attempt)).toEqual(before);
+  }, 30_000);
+
+  it("TC-REL-REC-002-401 the production lookup and creator honour `signal`: a stalled request ends when it aborts (the lookup a temporary failure, the creator an unknown result after one invocation), an aborted signal sends nothing, and a signal that is not an AbortSignal sends nothing (PR #175 review 3)", async () => {
+    let calls = 0;
+    const stalled: typeof fetch = (_input, init) =>
+      new Promise((_, reject) => {
+        calls += 1;
+        init?.signal?.addEventListener(
+          "abort",
+          () => reject(new DOMException("aborted", "AbortError")),
+          { once: true },
+        );
+      });
+    const abortSoon = () => {
+      const controller = new AbortController();
+      setTimeout(() => controller.abort(), 200);
+      return controller.signal;
+    };
+    const aborted = AbortSignal.abort();
+
+    const lookup = createStripeLookup(SYNTHETIC_SECRET, undefined, stalled);
+    let started = performance.now();
+    expect(await lookup.checkout("cs_test_synthetic1", { signal: abortSoon() })).toEqual({
+      kind: "TEMPORARY_FAILURE",
+    });
+    expect(performance.now() - started, "the lookup ended at the abort").toBeLessThan(3_000);
+    expect(calls).toBe(1);
+    expect(await lookup.checkout("cs_test_synthetic1", { signal: aborted })).toEqual({
+      kind: "TEMPORARY_FAILURE",
+    });
+    expect(await lookup.checkout("cs_test_synthetic1", { signal: {} as AbortSignal })).toEqual({
+      kind: "TEMPORARY_FAILURE",
+    });
+    expect(calls, "an aborted or invalid signal sends no lookup").toBe(1);
+
+    const creator = createStripeCheckoutCreator(SYNTHETIC_SECRET, "test", undefined, stalled);
+    started = performance.now();
+    expect(
+      await creator.createCheckoutSession(validRequest(), {
+        maxInvocations: 1,
+        signal: abortSoon(),
+      }),
+    ).toMatchObject({ kind: "UNKNOWN_RESULT", invocations: 1 });
+    expect(performance.now() - started, "the creation ended at the abort").toBeLessThan(3_000);
+    expect(calls).toBe(2);
+    expect(await creator.createCheckoutSession(validRequest(), { signal: aborted })).toMatchObject({
+      kind: "TEMPORARY_FAILURE",
+      invocations: 0,
+    });
+    expect(
+      await creator.createCheckoutSession(validRequest(), { signal: {} as AbortSignal }),
+    ).toEqual({ kind: "BLOCKED", errorCode: "INPUT_INVALID", invocations: 0 });
+    expect(calls, "an aborted or invalid signal sends no creation").toBe(2);
+  }, 30_000);
 });
 
 // ---- TC-REL-REC-020-401 -------------------------------------------------------------------------------------------------------

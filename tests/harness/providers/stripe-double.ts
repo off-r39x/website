@@ -164,7 +164,8 @@ export function createStripeDouble(options: StripeDoubleOptions = {}) {
   const byId = new Map<string, Record<string, unknown>>();
   const retrieved: { index: number; atMs: number; id: string; authorization: string }[] = [];
   // Faults of the retrieve only (a creation fault never touches a retrieve): the next retrieves answer these errors in order.
-  const retrieveFaults: { status: number; type: string }[] = [];
+  // `stall`: the retrieve is recorded and then hangs until its request is aborted (PR #175 review 3: an in-flight lookup the item's signal ends).
+  const retrieveFaults: ({ status: number; type: string } | { stall: true })[] = [];
   const firedCount = new Map<FaultPoint, number>();
   let sequence = 0;
 
@@ -252,6 +253,7 @@ export function createStripeDouble(options: StripeDoubleOptions = {}) {
         authorization: authorization.startsWith("Bearer sk_test_") ? "test" : "other",
       });
       const retrieveFault = retrieveFaults.shift();
+      if (retrieveFault && "stall" in retrieveFault) return { kind: "hang", honorAbort: true };
       if (retrieveFault)
         return errorResponse(retrieveFault.status, retrieveFault.type, "Synthetic retrieve fault");
       const found = byId.get(id);
@@ -528,6 +530,10 @@ export function createStripeDouble(options: StripeDoubleOptions = {}) {
           status,
           type: status >= 500 ? "api_error" : "invalid_request_error",
         });
+    },
+    /** The next retrieve is recorded and then never answers: it ends only when its request is aborted (PR #175 review 3). */
+    stallNextRetrieve(): void {
+      retrieveFaults.push({ stall: true });
     },
     /** Changes the status a later retrieve of the Session shows (a Session that expired or was paid at Stripe); the url goes with `open`. */
     setSessionStatus(id: string, status: "open" | "complete" | "expired"): void {

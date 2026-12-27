@@ -1349,8 +1349,6 @@ describe("PR-L1-3a createCheckoutSession success responses must be an open payme
     ["status is expired", (b) => ({ ...b, status: "expired" })],
     ["status is complete", (b) => ({ ...b, status: "complete" })],
     ["status is null", (b) => ({ ...b, status: null })],
-    ["expires_at equals created", (b) => ({ ...b, expires_at: b.created })],
-    ["expires_at is before created", (b) => ({ ...b, expires_at: Number(b.created) - 1 })],
     [
       "url contains a control character",
       (b) => ({ ...b, url: "https://checkout.stripe.com/c/pay/cs_test_x\u0007y" }),
@@ -1376,6 +1374,33 @@ describe("PR-L1-3a createCheckoutSession success responses must be an open payme
       });
       expect(harness.transport.calls).toBe(1);
       expect(harness.double.requests).toHaveLength(1);
+    });
+  }
+});
+
+// REL-PAY-015 item 1 and SPEC-110 section 29 step 9 make "created + 30 minutes <= expires_at" a condition of transaction B, judged on the
+// Session as Stripe answered it: a created at or after expires_at is one way of not meeting it. The adapter therefore hands such a Session
+// over (it no longer calls it an invalid response), so the original path refuses it as EXPIRY_MISMATCH and the reconciliation records the
+// immediate Review CREATED_EXPIRY_WINDOW_MISMATCH instead of an unknown result kept until 30 minutes (PR #175 review 3).
+describe("TC-REL-PAY-015-408 createCheckoutSession hands over a Session whose created is at or after its expires_at, with the values as Stripe answered them (REL-PAY-015 item 1, SPEC-110 section 29 step 9, PR #175 review 3)", () => {
+  const cases: [string, (b: Record<string, unknown>) => Record<string, unknown>][] = [
+    ["expires_at equals created", (b) => ({ ...b, created: b.expires_at })],
+    ["expires_at is before created", (b) => ({ ...b, created: Number(b.expires_at) + 60 })],
+  ];
+  for (const [name, mutate] of cases) {
+    it(`TC-REL-PAY-015-408 a 200 whose ${name} is SUCCEEDED with that created and expires_at, after one invocation`, async () => {
+      const harness = createHarness();
+      harness.double.inject({ point: "malformed_success", mutate }, "always");
+      const request = validRequest();
+      const { result } = await run(vi, harness, request);
+      const created = mutate({ created: 1, expires_at: request.expiresAt });
+      expect(result).toMatchObject({
+        kind: "SUCCEEDED",
+        createdAt: created.created,
+        expiresAt: request.expiresAt,
+        invocations: 1,
+      });
+      expect(harness.transport.calls).toBe(1);
     });
   }
 });

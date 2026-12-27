@@ -4538,7 +4538,10 @@
         "apps/reconciliation-worker/src/main.ts",
         "packages/application/src/checkout-reconciliation.ts",
         "packages/db/src/transactions/checkout-reconciliation.ts",
-        "packages/db/src/transaction.ts"
+        "packages/db/src/transaction.ts",
+        "packages/providers/stripe/src/index.ts",
+        "packages/providers/stripe/src/checkout.ts",
+        "packages/providers/stripe/src/same-key-write.ts"
       ],
       "test_case_ids": ["TC-FOUNDATION-RUNTIME-005", "TC-REL-REC-002-401", "TC-REL-REC-002-402"],
       "notes": "Backend foundation only; does not assert completion of business flows or live Provider contracts"
@@ -10446,7 +10449,9 @@
       "code_paths": [
         "packages/application/src/checkout-reconciliation.ts",
         "packages/db/src/transactions/checkout-reconciliation.ts",
-        "packages/db/src/consistency-review-cases.ts"
+        "packages/db/src/consistency-review-cases.ts",
+        "packages/providers/stripe/src/checkout.ts",
+        "packages/db/src/transactions/checkout-attempt.ts"
       ],
       "test_case_ids": [
         "TC-REL-PAY-015-401",
@@ -10454,7 +10459,10 @@
         "TC-REL-PAY-015-403",
         "TC-REL-PAY-015-404",
         "TC-REL-PAY-015-405",
-        "TC-REL-PAY-015-406"
+        "TC-REL-PAY-015-406",
+        "TC-REL-PAY-015-407",
+        "TC-REL-PAY-015-408",
+        "TC-PAY-CHK-003-001"
       ],
       "notes": "implementation mapping only: PR-L1-3d reconcileCheckoutAttempt (G3 DB / G10 concurrency, synthetic evidence; the worker scan and cadence are PR-L3-4; G8 and Provider Contract Smoke are not executed)"
     },

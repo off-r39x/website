@@ -2,6 +2,7 @@ import type { CheckoutProviderErrorCode, ProviderFailure } from "@off-r39x/appli
 import type { LogEvent } from "@off-r39x/observability";
 import {
   DeadlineError,
+  OperationAbortedError,
   type RetryPolicy,
   retryDelay,
   TIMEOUTS,
@@ -208,6 +209,8 @@ function inspectBody(text: string): "scalar" | "error" | "other" {
  * `send` builds its SDK client on `wrap(transport)`, which adds the invocation's abort signal, re-checks the deadline
  * right before fetch (SDK preparation takes time; nothing leaves after it), calls `onSent` once the request has been
  * handed to fetch, and records the HTTP status and headers so they still decide when the body cannot be used.
+ * `abort` (the caller's signal, REL-REC-002) ends the invocation like the deadline does: before the request is handed to fetch
+ * nothing is sent (NOT_SENT); after it the request may have reached Stripe (possibly reached).
  */
 export async function invokeStripeWrite<T>(
   send: (wrap: WrapTransport) => Promise<unknown>,
@@ -215,11 +218,13 @@ export async function invokeStripeWrite<T>(
   deadlineAt: number,
   now: () => number,
   onSent: () => void = () => {},
+  abort?: AbortSignal,
 ): Promise<Invocation<T>> {
   const timerMs = Math.floor(deadlineAt - now());
-  if (timerMs < 1) return { class: "NOT_SENT" };
+  if (timerMs < 1 || abort?.aborted) return { class: "NOT_SENT" };
   let received: Received | undefined;
   let refused = false;
+  let handed = false;
   let bodyRead = false;
   let errorObject = false;
   // Retry-After counts from the headers, not from the end of the body (a slow body must not be counted twice).
@@ -233,7 +238,7 @@ export async function invokeStripeWrite<T>(
     (signal: AbortSignal): WrapTransport =>
     (inner) =>
     async (input, init) => {
-      if (Math.floor(deadlineAt - now()) < 1) {
+      if (Math.floor(deadlineAt - now()) < 1 || abort?.aborted) {
         refused = true;
         throw new DeadlineError();
       }
@@ -249,6 +254,7 @@ export async function invokeStripeWrite<T>(
         redirect: "manual",
         signal: init?.signal ? AbortSignal.any([signal, init.signal]) : signal,
       } as RequestInit);
+      handed = true;
       onSent();
       const response = await pending;
       const headers: Record<string, string> = {};
@@ -272,7 +278,7 @@ export async function invokeStripeWrite<T>(
       });
     };
   try {
-    const value = await withDeadline((signal) => send(wrapWith(signal)), timerMs);
+    const value = await withDeadline((signal) => send(wrapWith(signal)), timerMs, abort);
     const late = now() >= deadlineAt;
     // The SDK returns any JSON body without an `error` field, whatever the status.
     if (received && received.status >= 400) return done(classifyUnparsed(received), late);
@@ -290,8 +296,14 @@ export async function invokeStripeWrite<T>(
     return { class: "SUCCESS", value: parsed };
   } catch (error) {
     if (refused) return { class: "NOT_SENT" };
-    // The SDK's own timeout can settle first; an exhausted invocation budget is still our deadline.
-    const late = error instanceof DeadlineError || now() >= deadlineAt;
+    // The caller's abort before the request was handed to fetch: nothing left.
+    if (error instanceof OperationAbortedError && !handed) return { class: "NOT_SENT" };
+    // The SDK's own timeout can settle first; an exhausted invocation budget is still our deadline. The caller's abort is its
+    // deadline arriving early.
+    const late =
+      error instanceof DeadlineError ||
+      error instanceof OperationAbortedError ||
+      now() >= deadlineAt;
     // A received redirect or other non-2xx, non-error status is never a Session, decided before any error the SDK
     // built from its body (an idempotency_error included) and also when its body stalls or is cut off: it is not
     // re-sent as in use, a timeout or a connection error.
@@ -338,6 +350,8 @@ export async function runSameKeyWrite<T>(options: {
    * policy decides, as before.
    */
   readonly maxInvocations?: number | undefined;
+  /** The caller's signal (REL-REC-002): once it has aborted no further invocation starts (the invocation itself honours it too). */
+  readonly signal?: AbortSignal | undefined;
 }): Promise<WriteResult<T>> {
   const { deps, callEvent, policy } = options;
   const maxAttempts =
@@ -390,7 +404,7 @@ export async function runSameKeyWrite<T>(options: {
   };
   for (let attempt = 1; ; attempt++) {
     // No budget left for a further invocation: finish without counting one that was never sent.
-    if (attempt > 1 && previous && Math.floor(limit - deps.now()) < 1)
+    if (attempt > 1 && previous && (Math.floor(limit - deps.now()) < 1 || options.signal?.aborted))
       return exhausted(attempt - 1, previous.errorCode);
     const started = deps.now();
     const deadlineMs = Math.min(TIMEOUTS.stripeMs, Math.floor(limit - started));

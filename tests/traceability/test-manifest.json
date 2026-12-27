@@ -39788,7 +39788,7 @@
       "system_invariant_ids": [],
       "api_operation_ids": [],
       "db_constraint_names": [],
-      "preconditions": "Stripe simulator double (tests/harness/providers/stripe-double.ts) behind the SDK Fetch HTTP client; fake timers with Date.now as the monotonic clock starting at 0; random fixed to 0.5 (SPEC-150 section 11 full jitter: waits 250/500/1000/2000 ms); 200 bodies with an invalid id, url, created, expires_at, amount_total, currency or livemode; a mode mismatch both ways; 200 bodies whose object is not checkout.session (or missing), mode is not payment (or missing), status is expired / complete / null, expires_at is not after created, or url holds a control character, newline or tab; a 400 and a 404 whose body is not a Stripe JSON error, a 400 whose body is {}, and a 200 whose body is truncated JSON",
+      "preconditions": "Stripe simulator double (tests/harness/providers/stripe-double.ts) behind the SDK Fetch HTTP client; fake timers with Date.now as the monotonic clock starting at 0; random fixed to 0.5 (SPEC-150 section 11 full jitter: waits 250/500/1000/2000 ms); 200 bodies with an invalid id, url, created, expires_at, amount_total, currency or livemode; a mode mismatch both ways; 200 bodies whose object is not checkout.session (or missing), mode is not payment (or missing), status is expired / complete / null, or url holds a control character, newline or tab; a 400 and a 404 whose body is not a Stripe JSON error, a 400 whose body is {}, and a 200 whose body is truncated JSON",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -39805,7 +39805,7 @@
         "A 200 whose body is fully received but is not valid JSON is UNKNOWN_RESULT (STRIPE_INVALID_RESPONSE), invocations 1 (not retried as a connection error)",
         "Every malformed body is UNKNOWN_RESULT with errorCode STRIPE_INVALID_RESPONSE and invocations 1 (no retry)",
         "livemode that does not match the expected mode is STRIPE_MODE_MISMATCH",
-        "A 200 that is not an open payment Checkout Session (object, mode, status), whose expires_at is not after created, or whose url has a control character is UNKNOWN_RESULT (STRIPE_INVALID_RESPONSE) with invocations 1 and one recorded request"
+        "A 200 that is not an open payment Checkout Session (object, mode, status) or whose url has a control character (a created at or after expires_at is not invalid: TC-REL-PAY-015-408) is UNKNOWN_RESULT (STRIPE_INVALID_RESPONSE) with invocations 1 and one recorded request"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [
@@ -43011,7 +43011,7 @@
       "fault_points": [],
       "expected_http": null,
       "expected_domain_postconditions": [
-        "An expires_at one second above or below the value sent, and a created time whose 30 minutes run past expires_at, answer not_bound (EXPIRY_MISMATCH); created exactly 1800 seconds before expires_at is accepted; a Session created 31 minutes ago answers DEADLINE_PASSED and one created 29 minutes ago is bound"
+        "An expires_at one second above or below the value sent, and a created time whose 30 minutes run past expires_at (also one equal to or after expires_at, which the input check does not refuse: PR #175 review 3), answer not_bound (EXPIRY_MISMATCH); created exactly 1800 seconds before expires_at is accepted; a Session created 31 minutes ago answers DEADLINE_PASSED and one created 29 minutes ago is bound"
       ],
       "expected_db_postconditions": [
         "Every refusal writes no Binding, leaves the Order PREPARED unchanged and makes the Attempt UNKNOWN with the reason as last_error_code"
@@ -50894,6 +50894,73 @@
       "critical": true
     },
     {
+      "test_case_id": "TC-REL-PAY-015-407",
+      "level": "Integration",
+      "suite": "integration",
+      "upstream_rule_ids": [
+        "REL-PAY-015",
+        "SPEC-110-29",
+        "REL-REC-020",
+        "SPEC-150-21",
+        "SPEC-170-50"
+      ],
+      "system_invariant_ids": [
+        "INV-010-10"
+      ],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database (isolated-database.ts) with every migration applied by app_migrator; the production reconcileCheckoutAttempt (@off-r39x/application/checkout-reconciliation) over the real createCheckoutReconciliationRepository as app_reconciliation_runtime, the production Stripe checkout creator and lookup over the Stripe double (tests/harness/providers/stripe-double.ts), one fake monotonic clock shared by the store, the creator and the orchestration, a recording logger through the real log schema; states by administrator writes (tests/harness/db/checkout-reconciliation-fixtures.ts and checkout-reconciliation-rig.ts); synthetic data only (cs_test_... Session IDs, example.com, sk_test_synthetic); not G8 and not live Provider coverage; fails, never skips, without TEST_DATABASE_URL and TEST_DATABASE_CA",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "malformed_success"
+      ],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "A same-key answer whose created equals its expires_at, or is one minute after it -> review_required PAY_BINDING_INCONSISTENT / CREATED_EXPIRY_WINDOW_MISMATCH, OPEN, the Order moved, at once: the production creator hands the Session over instead of calling it an invalid response, so the item is not still_unknown PROVIDER_UNKNOWN until 30 minutes (PR #175 review 3)"
+      ],
+      "expected_db_postconditions": [
+        "One Case with key r150:PAY_BINDING_INCONSISTENT:checkout_attempt:<ref>:epoch-1 and details {condition: CREATED_EXPIRY_WINDOW_MISMATCH, provider_status: open}; the Attempt stays UNKNOWN, the Order PREPARED -> REVIEW_REQUIRED, no Binding, one Audit Event"
+      ],
+      "expected_provider_postconditions": [
+        "One creation; the lookup is not called (zero retrieves)"
+      ],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-PAY-015-408",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "REL-PAY-015",
+        "SPEC-110-29"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Stripe simulator double (tests/harness/providers/stripe-double.ts) behind the SDK Fetch HTTP client; fake timers with Date.now as the monotonic clock starting at 0; random fixed to 0.5; 200 bodies of an open payment Checkout Session whose created equals its expires_at or is 60 seconds after it; synthetic data only",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "malformed_success"
+      ],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "A 200 open payment Checkout Session whose created is equal to or after its expires_at is SUCCEEDED with createdAt and expiresAt as answered and invocations 1: created + 30 minutes <= expires_at is judged by transaction B (SPEC-110 section 29 step 9) and by REL-PAY-015 item 1, not by the adapter (PR #175 review 3)"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [
+        "transport call count is 1"
+      ],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
       "test_case_id": "TC-REL-PAY-005-401",
       "level": "Integration",
       "suite": "integration",
@@ -51038,12 +51105,14 @@
       "expected_domain_postconditions": [
         "An aborted signal starts no transaction and no Provider call (ITEM_DEADLINE); after the creator the item does not go on; the creator gets maxInvocations 1 and deadlineAt <= start + 15 s; the lookup gets the remaining time as deadlineAt; a spent budget skips the lookup",
         "A lookup that answers expired, open or complete after the item's 15 seconds ended on the monotonic clock, with the signal not aborted, starts neither markFailed nor bind (ITEM_DEADLINE); 1 ms before the end the bind still starts, handed the item's deadline, and the 1 ms left bounds it: behind a held Order row it stops at the deadline (ITEM_DEADLINE) and writes nothing (PR #175 review 2)",
-        "Every transaction of the item (claim, precheck, bind; markFailed on the expired path) is handed { deadlineAt: the item's start + 15000 ms on the shared monotonic clock, signal: the item's signal }; the signal aborting while the bind waits for the Order lock stops the bind: still_unknown ITEM_DEADLINE (PR #175 review 2)"
+        "Every transaction of the item (claim, precheck, bind; markFailed on the expired path) is handed { deadlineAt: the item's start + 15000 ms on the shared monotonic clock, signal: the item's signal }; the signal aborting while the bind waits for the Order lock stops the bind: still_unknown ITEM_DEADLINE (PR #175 review 2)",
+        "Both Provider calls are handed the item's signal; the signal aborting while the creation request waits at Stripe ends it there (well below a call's 10 s) and the item is still_unknown PROVIDER_UNKNOWN (the request may have reached Stripe) with no pre-check or lookup; aborting while the lookup waits ends it there and the item is still_unknown ITEM_DEADLINE with no markFailed or bind (PR #175 review 3)"
       ],
-      "expected_db_postconditions": ["The aborted and budget-spent items write nothing, including a lookup answered after the item's deadline; a bind stopped by the item's deadline or signal writes nothing, also after the Order row is let go"],
+      "expected_db_postconditions": ["The aborted and budget-spent items write nothing, including a lookup answered after the item's deadline; a bind stopped by the item's deadline or signal writes nothing, also after the Order row is let go; an item whose Provider call the signal ended writes nothing"],
       "expected_provider_postconditions": [
         "The lookup is bounded by start + 30 minutes too (REL-PAY-005): its deadlineAt is no later than providerCallDeadlineMs; when the clock has reached providerCallDeadlineMs after the creator no lookup is sent and no bind follows (still_unknown ITEM_DEADLINE, nothing written); with performance.now as the one clock and the options forwarded to the production lookup the deadlineAt is an absolute performance.now value fixed by the item's 15 seconds (the Attempt is far from its 30 minutes, so no slow machine changes the result), and a lookup whose deadline passes before it is sent sends nothing and is still_unknown ITEM_DEADLINE, not LOOKUP_FAILED",
-        "The production lookup ends at deadlineAt with a temporary failure; a deadline in the past sends nothing"
+        "The production lookup ends at deadlineAt with a temporary failure; a deadline in the past sends nothing",
+        "The production lookup and creator honour signal: a stalled request ends when it aborts (the lookup TEMPORARY_FAILURE, the creator UNKNOWN_RESULT after one invocation); an aborted signal, or a value that is not an AbortSignal, sends nothing (the creator answers BLOCKED INPUT_INVALID to the latter) (PR #175 review 3)"
       ],
       "expected_observability": [],
       "sensitivity_class": "synthetic",

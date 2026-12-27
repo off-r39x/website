@@ -15,7 +15,8 @@
 //
 // Time. Every judgement that needs "now" is the store's, made with the database clock after the locks. This module reads the
 // monotonic clock `monotonicNow` for the item's 15 second budget (REL-REC-002), the deadline it hands to the Provider calls, and the
-// value read just before the lookup (the 15 second freshness of an `open` lookup, REL-PAY-014).
+// value read just before the lookup (the 15 second freshness of an `open` lookup, REL-PAY-014). The item's signal goes with every
+// deadline it hands on: an abort ends a Provider call or a transaction in flight, not only the next step.
 //
 // What never leaves this module (a result, a log record, the Case): the Session ID, the Checkout URL, the Stripe key, a Secret, an amount.
 // The observed amount or currency of a mismatch is not in a log either: the log schema has no field for it, so OBS-PAY-003's
@@ -458,6 +459,8 @@ async function reconcile(
     {
       deadlineAt: Math.min(claimed.providerCallDeadlineMs, itemDeadlineMs),
       maxInvocations: 1,
+      // REL-REC-002: the item's abort ends the request in flight too, not only the next step (PR #175 review 3).
+      signal,
     },
   );
   if (created.kind !== "SUCCEEDED") {
@@ -514,6 +517,7 @@ async function reconcile(
   const lookupStartedAtMs = monotonicNow();
   const read = await lookup.checkout(session.sessionId, {
     deadlineAt: Math.min(providerDeadlineMs, itemDeadlineMs),
+    signal,
   });
   // REL-REC-002: no new transaction (T3, T4) starts once the item's 15 seconds are over on the monotonic clock, even when the
   // abort has not been delivered yet (the lookup answered just before the deadline and the item then fell behind).

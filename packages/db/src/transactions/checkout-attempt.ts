@@ -164,7 +164,7 @@ export type BindCheckoutInput = {
     readonly sessionId: string;
     /** Epoch seconds. */
     readonly createdAt: number;
-    /** Epoch seconds, after createdAt. */
+    /** Epoch seconds, as Stripe answered (step 9 refuses one that is not at least 30 minutes after createdAt: EXPIRY_MISMATCH). */
     readonly expiresAt: number;
     readonly amountTotal: number;
     /** Upper case ISO 4217 code. */
@@ -315,9 +315,10 @@ function checkBindInput(input: unknown): BindCheckoutInput {
     !SESSION_ID.test(session.sessionId)
   )
     throw new RangeError("sessionId must be a Checkout Session ID");
-  const createdAt = requireSafeInteger(session.createdAt, "createdAt", 1);
-  const expiresAt = requireSafeInteger(session.expiresAt, "expiresAt", 1);
-  if (expiresAt <= createdAt) throw new RangeError("expiresAt must be after createdAt");
+  // No order of the two is required here: created + 30 minutes <= expires_at is step 9 of transaction B, which refuses a Session that
+  // does not meet it (also one created at or after its expiry) as EXPIRY_MISMATCH (SPEC-110 section 29 step 9, PR #175 review 3).
+  requireSafeInteger(session.createdAt, "createdAt", 1);
+  requireSafeInteger(session.expiresAt, "expiresAt", 1);
   requireSafeInteger(session.amountTotal, "amountTotal", 0);
   if (typeof session.currency !== "string" || !CURRENCY.test(session.currency))
     throw new RangeError("currency must be an upper case ISO 4217 code");

@@ -197,8 +197,11 @@ function parseSession(
     !/^cs_[A-Za-z0-9_]+$/.test(id) ||
     !sessionUrlOk(url) ||
     !isInt(created, 1) ||
+    // No order of created and expires_at is required here: created + 30 minutes <= expires_at is a condition of transaction B
+    // (SPEC-110 section 29 step 9) judged on the Session as answered, and an immediate Review of the reconciliation when it fails
+    // (REL-PAY-015 item 1, CREATED_EXPIRY_WINDOW_MISMATCH). Calling such an answer invalid would leave it an unknown result until 30
+    // minutes (PR #175 review 3).
     !isInt(expires_at, 1) ||
-    expires_at <= created ||
     !isInt(amount_total, 0) ||
     typeof currency !== "string" ||
     !/^[a-z]{3}$/.test(currency) ||
@@ -233,7 +236,11 @@ export function createStripeCheckoutCreator(
   return {
     async createCheckoutSession(
       request: CheckoutSessionRequest,
-      options?: { readonly deadlineAt?: number; readonly maxInvocations?: number },
+      options?: {
+        readonly deadlineAt?: number;
+        readonly maxInvocations?: number;
+        readonly signal?: AbortSignal;
+      },
     ): Promise<CheckoutSessionResult> {
       // The scheduled reconciliation's one invocation (SPEC-150 section 21.2): a value that is not a positive integer sends nothing.
       if (
@@ -243,6 +250,9 @@ export function createStripeCheckoutCreator(
         !isInt(options.maxInvocations, 1)
       )
         return INVALID;
+      // The reconciliation item's signal (REL-REC-002): anything else sends nothing.
+      const signal = options?.signal;
+      if (signal !== undefined && !(signal instanceof AbortSignal)) return INVALID;
       let valid: Valid | null = null;
       try {
         valid = build(request, expectedMode);
@@ -263,6 +273,7 @@ export function createStripeCheckoutCreator(
             deadlineAt,
             resolved.now,
             onSent,
+            signal,
           ),
         deps: resolved,
         policy: RETRY_POLICIES.stripeCheckout,
@@ -276,6 +287,7 @@ export function createStripeCheckoutCreator(
         ...(options && options.maxInvocations !== undefined
           ? { maxInvocations: options.maxInvocations }
           : {}),
+        ...(signal ? { signal } : {}),
       });
       if (result.kind === "SUCCEEDED")
         return { kind: "SUCCEEDED", ...result.value, invocations: result.invocations };

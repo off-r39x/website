@@ -37,8 +37,11 @@ import {
 } from "../providers/stripe-log-rig.ts";
 import { reconciliationDouble, WEB_ORIGIN } from "./checkout-reconciliation-fixtures.ts";
 
-/** The option the reconciliation adds to `PaymentLookup.checkout` (Q-B): an absolute time on the caller's monotonic clock. */
-type CheckoutLookupOptions = { readonly deadlineAt?: number };
+/**
+ * The options the reconciliation adds to `PaymentLookup.checkout`: an absolute time on the caller's monotonic clock (Q-B) and the item's
+ * signal (PR #175 review 3).
+ */
+type CheckoutLookupOptions = { readonly deadlineAt?: number; readonly signal?: AbortSignal };
 
 // ---- the rig ------------------------------------------------------------------------------------------------------------------------
 
@@ -171,10 +174,13 @@ export function buildReconciliationRig(options: ReconciliationRigOptions) {
       trace.push("lookup");
       lookupOptions.push(lookupOpts);
       await hooks.onRetrieve?.(id);
-      // On the fake clock the options are recorded, not forwarded (the real lookup counts on performance.now()); with the real clock they are forwarded.
+      // On the fake clock the deadline is recorded, not forwarded (the real lookup counts on performance.now()); the signal is forwarded either way.
+      // With the real clock every option is forwarded.
       const result = options.realMonotonicClock
         ? await realLookup.checkout(id, lookupOpts as never)
-        : await realLookup.checkout(id);
+        : lookupOpts?.signal === undefined
+          ? await realLookup.checkout(id)
+          : await realLookup.checkout(id, { signal: lookupOpts.signal } as never);
       await hooks.afterLookup?.(result);
       return result;
     },

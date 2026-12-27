@@ -5,7 +5,12 @@ import type {
   VerifiedWebhook,
   WebhookSecretSlot,
 } from "@off-r39x/application";
-import { DeadlineError, TIMEOUTS, withDeadline } from "@off-r39x/reliability";
+import {
+  DeadlineError,
+  OperationAbortedError,
+  TIMEOUTS,
+  withDeadline,
+} from "@off-r39x/reliability";
 import Stripe from "stripe";
 import { sessionUrlOk } from "./checkout";
 import { client, type Logger } from "./client";
@@ -49,7 +54,9 @@ function isJsonScalar(text: string): boolean {
 }
 /** SPEC-150 classes for a read-only lookup (section 8, 9); error_code names are the bounded set of the create path. */
 function classifyLookupError(error: unknown): LookupFailure {
-  if (error instanceof DeadlineError) return temporary("STRIPE_TIMEOUT");
+  // The caller's abort (the reconciliation item's 15 seconds, REL-REC-002) is a deadline that arrived early.
+  if (error instanceof DeadlineError || error instanceof OperationAbortedError)
+    return temporary("STRIPE_TIMEOUT");
   if (!(error instanceof Stripe.errors.StripeError))
     return {
       kind: "TEMPORARY_FAILURE",
@@ -84,29 +91,37 @@ export function createStripeLookup(
   logger?: Logger,
   transport?: typeof fetch,
 ): PaymentLookup {
-  const request = <T>(operation: (sdk: Stripe) => Promise<T>, budgetMs: number) => {
+  const request = <T>(
+    operation: (sdk: Stripe) => Promise<T>,
+    budgetMs: number,
+    abort: AbortSignal | undefined,
+  ) => {
     const started = performance.now();
-    return withDeadline(async (signal) => {
-      const value = await operation(
-        client(secret, async (url, init) => {
-          const response = await (transport ?? fetch)(url, {
-            ...init,
-            signal: init?.signal ? AbortSignal.any([signal, init.signal]) : signal,
-          });
-          // The SDK never settles on a scalar body; read it first and keep the scalar away from the SDK.
-          const text = await response.text();
-          if (isJsonScalar(text)) throw new JsonScalarBody();
-          return new Response(NULL_BODY_STATUS.has(response.status) ? null : text, {
-            status: response.status,
-            statusText: response.statusText,
-            headers: response.headers,
-          });
-        }),
-      );
-      // A delayed event loop/JSON parse must never turn a late response into success.
-      if (performance.now() - started >= budgetMs) throw new DeadlineError();
-      return value;
-    }, budgetMs);
+    return withDeadline(
+      async (signal) => {
+        const value = await operation(
+          client(secret, async (url, init) => {
+            const response = await (transport ?? fetch)(url, {
+              ...init,
+              signal: init?.signal ? AbortSignal.any([signal, init.signal]) : signal,
+            });
+            // The SDK never settles on a scalar body; read it first and keep the scalar away from the SDK.
+            const text = await response.text();
+            if (isJsonScalar(text)) throw new JsonScalarBody();
+            return new Response(NULL_BODY_STATUS.has(response.status) ? null : text, {
+              status: response.status,
+              statusText: response.statusText,
+              headers: response.headers,
+            });
+          }),
+        );
+        // A delayed event loop/JSON parse must never turn a late response into success.
+        if (performance.now() - started >= budgetMs) throw new DeadlineError();
+        return value;
+      },
+      budgetMs,
+      abort,
+    );
   };
   /** One provider_call record per Stripe call, success included; a lookup is never a Security Control (OBS-PAY-010). */
   const lookup = async <T, R extends { readonly kind: string }>(
@@ -116,6 +131,8 @@ export function createStripeLookup(
     found: (value: T) => R,
     /** The call's deadline in ms: the 10 second request deadline, or less when the caller has less time (PaymentLookup.checkout `deadlineAt`). */
     budgetMs: number = TIMEOUTS.stripeMs,
+    /** The caller's signal (PaymentLookup.checkout `signal`): ends the call in flight when it aborts. */
+    abort?: AbortSignal,
   ): Promise<R | { readonly kind: LookupKind }> => {
     const started = performance.now();
     const duration = () => {
@@ -126,7 +143,7 @@ export function createStripeLookup(
     let failure: LookupFailure;
     let late: boolean;
     try {
-      const value = await request(operation, budgetMs);
+      const value = await request(operation, budgetMs, abort);
       if (accept(value)) {
         logCorrelated(logger, {
           ...common,
@@ -144,7 +161,10 @@ export function createStripeLookup(
       failure = classifyLookupError(error);
       // Only the 10 second system deadline is a deadline: our timer, or the monotonic clock when a failure settles
       // before that timer (it keeps its class). An earlier ETIMEDOUT stays a temporary failure.
-      late = error instanceof DeadlineError || performance.now() - started >= budgetMs;
+      late =
+        error instanceof DeadlineError ||
+        error instanceof OperationAbortedError ||
+        performance.now() - started >= budgetMs;
     }
     const duration_ms = duration();
     logCorrelated(logger, {
@@ -180,6 +200,10 @@ export function createStripeLookup(
         if (!Number.isFinite(left) || left < 1) return { kind: "TEMPORARY_FAILURE" };
         budgetMs = Math.min(budgetMs, left);
       }
+      // The caller's signal (REL-REC-002): an aborted one, or a value that is not an AbortSignal, sends nothing (fail closed).
+      const signal = options?.signal;
+      if (signal !== undefined && (!(signal instanceof AbortSignal) || signal.aborted))
+        return { kind: "TEMPORARY_FAILURE" };
       return lookup(
         "payment.checkout.provider_call",
         (sdk) => sdk.checkout.sessions.retrieve(id),
@@ -202,6 +226,7 @@ export function createStripeLookup(
           url: typeof value.url === "string" && value.status === "open" ? value.url : null,
         }),
         budgetMs,
+        signal,
       );
     },
     async refund(id) {
