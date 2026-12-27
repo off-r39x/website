@@ -1726,7 +1726,7 @@ Publication commandは`POST .../{command}`の命令subresourceとし、任意Sta
 - **Capability:** `public_content.manage`; **Idempotency-Key:** required
 - **Precondition:** current `DRAFT|PUBLISHED`。既に`ARCHIVED`なら `200` の既存結果（NOOP。§46.1 の5）。同じkeyのreplayは、current stateを問わず `200`（§46.1 の4）。
 - **Effect:** `-> ARCHIVED`。publicから除外。
-- **Response 200:** updated FAQ（`state=ARCHIVED`）。
+- **Response 200:** updated FAQ。初回の要求の成功とNOOPは `state=ARCHIVED`。同じkeyのreplayは現在の詳細で、stateを問わない（§46.1 の4）。
 - **共通契約:** §46.1（Body `{ expected_updated_at }`、判定の順序、既に`ARCHIVED`のNOOP、`published_at`、Audit）（`UCR-110-027`）。
 - **Trace:** `FR-ADM-018`, `BR-EVT-002`.
 
@@ -1787,7 +1787,7 @@ Publication commandは`POST .../{command}`の命令subresourceとし、任意Sta
 - **Capability:** `public_content.manage`; **Idempotency-Key:** required
 - **Precondition:** current `DRAFT|PUBLISHED`。既に`ARCHIVED`なら `200` の既存結果（NOOP。§46.1 の5）。同じkeyのreplayは、current stateを問わず `200`（§46.1 の4）。
 - **Effect:** `-> ARCHIVED`。
-- **Response 200:** updated Announcement（`state=ARCHIVED`）。
+- **Response 200:** updated Announcement。初回の要求の成功とNOOPは `state=ARCHIVED`。同じkeyのreplayは現在の詳細で、stateを問わない（§46.1 の4）。
 - **共通契約:** §46.1（Body `{ expected_updated_at }`、判定の順序、既に`ARCHIVED`のNOOP、`published_at`、Audit）（`UCR-110-027`）。
 - **Trace:** `FR-ADM-018`, `BR-EVT-002`.
 
@@ -1798,7 +1798,7 @@ Publication commandは`POST .../{command}`の命令subresourceとし、任意Sta
 - **Precondition:** current `PUBLISHED|ARCHIVED`。既に`DRAFT`なら `200` の既存結果（NOOP。§46.1 の5）。同じkeyのreplayは、current stateを問わず `200`（§46.1 の4）。
 - **Effect:** `PUBLISHED|ARCHIVED -> DRAFT`（`SPEC-030 §8.2`）。`DRAFT`はpublicへ出さない。
 - **Forbidden:** `ARCHIVED -> PUBLISHED` をdirect actionとして提供しない。
-- **Response 200:** updated FAQ（`state=DRAFT`）。
+- **Response 200:** updated FAQ。初回の要求の成功とNOOPは `state=DRAFT`。同じkeyのreplayは現在の詳細で、stateを問わない（§46.1 の4）。
 - **共通契約:** §46.1（Body `{ expected_updated_at }`、判定の順序、既に`DRAFT`のNOOP、`published_at`は保持、Audit）（`UCR-110-027`）。
 - **Trace:** `FR-ADM-018`, `BR-EVT-002`.
 
@@ -1808,7 +1808,7 @@ Publication commandは`POST .../{command}`の命令subresourceとし、任意Sta
 - **Capability:** `public_content.manage`; **Idempotency-Key:** required
 - **Precondition:** current `PUBLISHED|ARCHIVED`。既に`DRAFT`なら `200` の既存結果（NOOP。§46.1 の5）。同じkeyのreplayは、current stateを問わず `200`（§46.1 の4）。
 - **Effect:** `PUBLISHED|ARCHIVED -> DRAFT`。
-- **Response 200:** updated Announcement（`state=DRAFT`）。
+- **Response 200:** updated Announcement。初回の要求の成功とNOOPは `state=DRAFT`。同じkeyのreplayは現在の詳細で、stateを問わない（§46.1 の4）。
 - **共通契約:** §46.1（Body `{ expected_updated_at }`、判定の順序、既に`DRAFT`のNOOP、`published_at`は保持、Audit）（`UCR-110-027`）。
 - **Trace:** `FR-ADM-018`, `BR-EVT-002`.
 
@@ -2800,7 +2800,7 @@ resolveConsistencyReviewCase()
 66. `API-ADM-ROL-003` のbodyは `{}` のstrict objectとし、未知のfieldは `400 VALIDATION_FAILED`、JSONでないbodyは `400 MALFORMED_REQUEST`、JSONでないContent-Typeは `415 UNSUPPORTED_MEDIA_TYPE` とする（§21、§54）。bodyの検証はRole + Capabilityの確認の後、pathの検証とassignmentの照会の前に行い、bodyの誤りはassignmentを照会せず、段階3を記録しない（`UCR-110-026`）。
 67. `API-PUB-006`〜`009` は §26.3 のとおり返す。当該EventのSlotは `state` によらず返し、Slotの販売状態は `API-PUB-KRK-004` の判定順で決める。Karaokeの購入Operation（`API-PUR-KRK-001`）がroute registryにないreleaseでは、`HELD`・`SOLD` 以外のSlotを販売期間・販売設定によらず `SALES_STOPPED` とし、`API-PUB-007` の `available_count` は0になる（販売案内の `API-PUB-006` は `API-PUB-KRK-003` の順で、販売期間外の理由が先に当てはまる）。Slotの業務日とhourは `usage_start` の `Asia/Tokyo` で1つだけに分類する。Eventまたは当該EventのKaraoke Sales Configurationが0件のとき `006`・`009` は `404`、`007`・`008` は `items: []`、いずれかが2件以上なら4 Operationとも `500`。実在しない暦日・形式の違う `{date}` とcanonical UUIDでない `slot_ref` は照会前に `400`、Slotのない業務日は `items: []`、存在しないSlotは `404`。Slotの `state`・`cycle_end`・Exclusive Scope・Hold・Order・Reservationの情報は返さない。DB障害は `503 DATABASE_TEMPORARY_FAILURE`、schemaを満たさない行と、判定・分類に使う値（販売設定の販売期間・Sale Control、Slotの時刻・`state`）が有限の時刻でないか列挙にない行は、応答に含まれるかどうかによらず `503 TEMPORARY_UNAVAILABLE` であり、空成功や `available_count: 0` に偽装しない。件数の判定はSlotの照会より先に行う。
 68. Bodyに `expected_updated_at` を定めるoperationは、その値を §10 のcanonical形式だけで受け（それ以外は `400 VALIDATION_FAILED`）、`updated_at` をmillisecondへ切り捨てた値と要求の値の一致で前提を判定する。responseの絶対時刻はmillisecondへ切り捨てて返す。その表の行の `updated_at` は、どの更新でもmillisecondの表記で前値より必ず進む（§10、`SPEC-100` `DB-TIM-004`、`UCR-100-007`）。
-69. FAQ・Announcementの管理mutation（`API-ADM-CNT-005`〜`008`・`015`、`011`〜`014`・`016`）は §46.1 の共通契約に従う。命令POSTのBodyは `{ expected_updated_at }` のstrict objectで、PATCHの `expected_updated_at` とともに必須とし、不一致は `409 STATE_CONFLICT` で行を変えない（比較と `updated_at` の進め方は `SPEC-100` `DB-TIM-004`、`UCR-100-007`）。同じ `Idempotency-Key` で同じ内容の再送（§18.1 `API-IDM-006` の2のreplay）は判定の順序に進まず、行を変えず、記録とAuditを新たに書かずに `200` で現在の詳細を返す（記録の期限内に、PATCH・命令の成功後に再送しても `expected_updated_at` やstateの判定で `409` にならない）。初回の要求の命令の判定の順序は、`404`、目標stateと同じなら `200` のNOOP（行を変えず、記録を書き、AuditはNOOP）、許可stateでなければ `409`、`expected_updated_at` の不一致の `409`、遷移とする。PATCHできるstateは `DRAFT`・`PUBLISHED` で、`ARCHIVED` は `409`。命令POST・PATCHとも対象の行を `FOR UPDATE` でlockして判定し、別のkeyで同時に同じ命令が届いた場合は後の要求が `200` のNOOPになる（同じkeyで同じ内容の同時要求は §18.1 `API-IDM-009` で直列化され、先の要求がcommitすれば後の要求はreplayになる）。PATCHの判定の順序は、`404`、`ARCHIVED` の `409`、`expected_updated_at` の不一致の `409`、指定した編集Fieldの値（trim後）がすべて現在と同じなら `200` のNOOP（UPDATEせず `updated_at` を進めず、記録を書き、AuditはNOOPで `changed_fields` は空）、それ以外は更新（`changed_fields` は実際に値が変わったFieldだけ）とする。`published_at` は `publish` のたびに設定し直し、`restore-draft`・`archive`・PATCHは保持する。作成・PATCH・3つの命令は同じtransactionで本文を写さないAuditを書き、失敗したらrollbackする。項目の制約、作成の当該Event（0件は `409`、2件以上は `500`）、Announcementのlistの `published_at` がNULLの行を先頭（`NULLS FIRST`）にするsortとcursorは §46.1 のとおりとする（`UCR-110-027`）。
+69. FAQ・Announcementの管理mutation（`API-ADM-CNT-005`〜`008`・`015`、`011`〜`014`・`016`）は §46.1 の共通契約に従う。命令POSTのBodyは `{ expected_updated_at }` のstrict objectで、PATCHの `expected_updated_at` とともに必須とする。`expected_updated_at` を照合するのは初回の要求の判定の順序の中だけで、その不一致は `409 STATE_CONFLICT` で行を変えない（命令の初回の要求で既に目標stateのNOOPと、同じkeyのreplayは照合しない）（比較と `updated_at` の進め方は `SPEC-100` `DB-TIM-004`、`UCR-100-007`）。同じ `Idempotency-Key` で同じ内容の再送（§18.1 `API-IDM-006` の2のreplay）は判定の順序に進まず、行を変えず、記録とAuditを新たに書かずに `200` で現在の詳細を返す（記録の期限内に、PATCH・命令の成功後に再送しても `expected_updated_at` やstateの判定で `409` にならない）。初回の要求の命令の判定の順序は、`404`、目標stateと同じなら `200` のNOOP（行を変えず、記録を書き、AuditはNOOP）、許可stateでなければ `409`、`expected_updated_at` の不一致の `409`、遷移とする。PATCHできるstateは `DRAFT`・`PUBLISHED` で、`ARCHIVED` は `409`。命令POST・PATCHとも対象の行を `FOR UPDATE` でlockして判定し、別のkeyで同時に同じ命令が届いた場合は後の要求が `200` のNOOPになる（同じkeyで同じ内容の同時要求は §18.1 `API-IDM-009` で直列化され、先の要求がcommitすれば後の要求はreplayになる）。PATCHの判定の順序は、`404`、`ARCHIVED` の `409`、`expected_updated_at` の不一致の `409`、指定した編集Fieldの値（trim後）がすべて現在と同じなら `200` のNOOP（UPDATEせず `updated_at` を進めず、記録を書き、AuditはNOOPで `changed_fields` は空）、それ以外は更新（`changed_fields` は実際に値が変わったFieldだけ）とする。`published_at` は `publish` のたびに設定し直し、`restore-draft`・`archive`・PATCHは保持する。作成・PATCH・3つの命令は同じtransactionで本文を写さないAuditを書き、失敗したらrollbackする。項目の制約、作成の当該Event（0件は `409`、2件以上は `500`）、Announcementのlistの `published_at` がNULLの行を先頭（`NULLS FIRST`）にするsortとcursorは §46.1 のとおりとする（`UCR-110-027`）。
 
 ---
 
@@ -3266,7 +3266,7 @@ retry count / backoff / queue / operator RunbookはSPEC-150。本書§48.5はSPE
   1. §46.1 を新設し、FAQ・Announcementの管理Operationの共通の規則を置く。各Operationから §46.1 を参照する。
   2. 命令POSTのBodyを `{ expected_updated_at: isoUtc }` のstrict objectとする（必須）。未知のfieldは `400 VALIDATION_FAILED`、JSONでないbodyは `400 MALFORMED_REQUEST`、JSONでないContent-Typeは `415`。bodyの検証はRole + Capabilityの後、照会の前に行う（`UCR-110-026` と同じ）。
   3. PATCHのallowlistに必須の `expected_updated_at` を加え、編集Fieldを1つ以上要求する（なければ `400`）。PATCHできるstateは `DRAFT`・`PUBLISHED`、`ARCHIVED` は `409 STATE_CONFLICT`。PATCHは `state`・`published_at` を変えない。
-  4. `expected_updated_at` の比較と `updated_at` の進め方は `SPEC-100` `DB-TIM-004`（`UCR-100-007`）に従う。API側の規則として、不一致は `409 STATE_CONFLICT`（`details: null`）で行を変えず、wireの `updated_at` と `expected_updated_at` はmillisecond精度（§10）とする。
+  4. `expected_updated_at` の比較と `updated_at` の進め方は `SPEC-100` `DB-TIM-004`（`UCR-100-007`）に従う。API側の規則として、初回の要求の判定の順序で照合した不一致は `409 STATE_CONFLICT`（`details: null`）で行を変えず（§46.1 の5のNOOPと §46.1 の4のreplayは照合しない）、wireの `updated_at` と `expected_updated_at` はmillisecond精度（§10）とする。
   5. 同じ `Idempotency-Key` で同じ内容の再送（§18.1 `API-IDM-006` の2のreplay）は、以下の判定に進まず、行を変えず、記録とAuditを新たに書かず、`200` で現在の詳細を返す（`API-IDM-007`。記録の期限内の成功後の再送が、進んだ `updated_at` や後の別の操作によるstateで `409` にならない。同じkeyで同じ内容の同時要求のうち、`API-IDM-009` により先の要求のcommitの後に判定されたものもreplayになる）。初回の要求の命令の判定の順序は、対象がなければ `404`、current stateが目標stateと同じなら、別のkeyによる再送でも `200`（行を変えない、`API-IDM-004` のNOOPの記録を書く、AuditはNOOP）、命令の許可stateでなければ `409 STATE_CONFLICT`、`expected_updated_at` の不一致の `409 STATE_CONFLICT`、遷移の順とする。命令POST・PATCHとも対象の行を `FOR UPDATE` でlockし、lockした行のcurrent stateと `updated_at` で判定する。別のkeyで同時に同じ命令が届いた場合、後の要求はlockの後に既に目標stateなので `200` のNOOPになり、`409` はlockの後に許可しないstate・`ARCHIVED` のPATCH・`expected_updated_at` の不一致になった場合だけである（条件付きUPDATEはlockの下の防御の層として併用してよい）。PATCHは、`404`、`ARCHIVED` の `409`、`expected_updated_at` の不一致の `409`、指定した編集Fieldの値（trim後）がすべて現在と同じなら `200` のNOOP（UPDATEせず `updated_at` を進めず、記録を書き、AuditはNOOP）、それ以外は更新の順とする（プロジェクト所有者の決定、2026-12-26。命令のNOOPと異なり、`expected_updated_at` の照合の後に判定する）。
   6. `publish` は `published_at` をtransactionの時刻へ設定する（再公開でも設定し直す）。`restore-draft`・`archive`・PATCHは `published_at` を変えない。
   7. 項目: FAQの `question` はtrim後1〜200 Unicode code points（`Cc` 禁止）、`answer` はtrim後1〜5000 code points（`Cc` のうち U+000A だけ許可）、Announcementの `title` はtrim後1〜200 code points（`Cc` 禁止）、`body` はtrim後1〜10000 code points（`Cc` のうち U+000A だけ許可）、いずれもwell-formedで、反する値は補正せず `400 VALIDATION_FAILED`。`sort_order`（FAQだけ）は0〜2147483647の整数。作成は `sort_order` を受けず `0`。
