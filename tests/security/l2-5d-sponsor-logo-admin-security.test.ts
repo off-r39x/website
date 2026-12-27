@@ -330,6 +330,33 @@ describe("TC-API-006-402 no log line and no error body carries a Logo's name, im
       run: (r) => r.listLogos(),
       status: 500,
     },
+    {
+      label: "018 500 URL shape",
+      arrange: (r) =>
+        r.logos.setDetail({
+          kind: "found",
+          logo: marked(1, { imageUrl: `http://${IMAGE_HOST}/path-1/logo.png` }),
+        }),
+      run: (r) => r.getLogo(ref(0xa01)),
+      status: 500,
+    },
+    {
+      label: "017 500 URL shape",
+      arrange: (r) =>
+        r.logos.setList({
+          kind: "listed",
+          logos: [marked(1, { imageUrl: `http://${IMAGE_HOST}/path-1/logo.png` })],
+          hasMore: false,
+        }),
+      run: (r) => r.listLogos(),
+      status: 500,
+    },
+    {
+      label: "018 500 two Events",
+      arrange: (r) => r.logos.setDetail({ kind: "multiple_events" }),
+      run: (r) => r.getLogo(ref(0xa01)),
+      status: 500,
+    },
   ];
   for (const { label, arrange, run, status } of cases)
     it(`TC-API-006-402 ${label}: the log lines${status === 200 ? "" : " and the error body"} hold no name, URL or host of a Logo, and the completion record names the route template, never the reference`, async () => {
