@@ -118,6 +118,26 @@ export type {
 } from "./transactions/purchase-eligibility.ts";
 export { createPurchaseEligibilityRepository } from "./transactions/purchase-eligibility.ts";
 export type {
+  RoleAssignmentList,
+  RoleAssignmentListFilter,
+  RoleAssignmentListPage,
+  RoleAssignmentLookup,
+  RoleAssignmentRoleValue,
+  RoleAssignmentRow,
+  RoleAssignmentStateValue,
+  RoleAuditContext,
+  RoleDeactivateInput,
+  RoleDeactivateResult,
+  RoleDenialInput,
+  RoleDenialReason,
+  RoleDenialResult,
+  RoleGrantInput,
+  RoleGrantResult,
+  RoleOperationId,
+  RoleTransportClaim,
+} from "./transactions/role-assignments.ts";
+export { createRoleAssignmentRepository } from "./transactions/role-assignments.ts";
+export type {
   ReceiptVersion,
   ResolveWebhookReceiptInput,
   WebhookReceiptProcessingState,

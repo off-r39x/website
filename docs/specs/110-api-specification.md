@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-110
 title: API Specification
-version: 2.28.0
+version: 2.32.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -211,6 +211,8 @@ YYYY-MM-DDTHH:mm:ss.sssZ
 
 - UTC `Z` 形式をcanonical responseとする。
 - requestでoffset付きISO 8601を許可するoperationでも、serverでinstantへ正規化する。
+- responseの絶対時刻は、DBの値（microsecond）をmillisecondへ切り捨てて表す。四捨五入しない。
+- Bodyに `expected_updated_at`（楽観的な前提条件）を定めるoperationは、その値を本節のcanonical形式（`YYYY-MM-DDTHH:mm:ss.sssZ`。小数部はちょうど3桁、末尾は `Z`）だけで受け、それ以外（offset付き、小数部の桁数が3でない値を含む）は `400 VALIDATION_FAILED` とする。各operationの「optional datetime」などの記述も、この形式を指す。対象の行の `updated_at` をmillisecondへ切り捨てた値と要求の値が一致するときに前提を満たすとし、一致しなければ各operationの定めのとおり `409 STATE_CONFLICT` とする。Clientは受け取った `updated_at` をそのまま送る。その表の行の `updated_at` は、そのoperationに限らず更新のたびに、millisecondの表記でも前値より必ず進む（`SPEC-100` `DB-TIM-004`、`UCR-100-007`）。
 
 Date-only:
 
@@ -678,10 +680,10 @@ rate limit（`SPEC-140` Part XIII）は上記の番号付き手順に次の位�
 | `API-PUB-003` | `GET /public/announcements` | Published list | `FR-PUB-006` |
 | `API-PUB-004` | `GET /public/announcements/{announcement_ref}` | Published detail | `PG-PUB-003` |
 | `API-PUB-005` | `GET /public/entry-offerings` | Entry sale data | `FR-PUB-007`, `FR-TKT-001〜002` |
-| `API-PUB-006` | `GET /public/karaoke/sales` | Karaoke sales guide | `FR-PUB-008`, `KRK-AVL-*` |
-| `API-PUB-007` | `GET /public/karaoke/days/{date}/buckets` | 1-hour buckets | `PG-KRK-002`, `KRK-AVL-*` |
-| `API-PUB-008` | `GET /public/karaoke/days/{date}/slots` | slots | `UF-KRK-001` |
-| `API-PUB-009` | `GET /public/karaoke/slots/{slot_ref}` | Slot detail / availability | `PG-KRK-003` |
+| `API-PUB-006` | `GET /public/karaoke/sales` | Karaoke sales guide（§26.3） | `FR-PUB-008`, `PG-KRK-001`, `KRK-AVL-*` |
+| `API-PUB-007` | `GET /public/karaoke/days/{date}/buckets` | 1-hour buckets（§26.3） | `PG-KRK-002`, `KRK-AVL-*` |
+| `API-PUB-008` | `GET /public/karaoke/days/{date}/slots` | slots（§26.3） | `UF-KRK-001`, `PG-KRK-002` |
+| `API-PUB-009` | `GET /public/karaoke/slots/{slot_ref}` | Slot detail / availability（§26.3） | `PG-KRK-003` |
 | `API-PUB-010` | `GET /public/goods` | Goods list（§26.2） | `FR-PUB-009`, `FR-GDS-001〜002`, `PG-GDS-001` |
 | `API-PUB-011` | `GET /public/goods/{goods_ref}` | Goods detail（§26.2） | `FR-PUB-009`, `PG-GDS-002` |
 | `API-PUB-012` | `GET /public/sponsor-logos` | PUBLISHED Logo list | `FR-PUB-015`, `BR-EVT-005`, `app.sponsor_logos` |
@@ -692,7 +694,7 @@ Public queryは`DRAFT` / `ARCHIVED`を返さない。availability query failure�
 
 ## 26.1 Public read contract（`API-PUB-001`〜`API-PUB-005`）
 
-`UCR-110-013`。本節は `API-PUB-001`〜`API-PUB-005` の入力・応答・失敗を定め、共通規則（`API-PUB-READ-001`〜`006`）は `API-PUB-012` にも適用する。新しいState・error code・Capability・DB列は追加しない。Karaoke（`API-PUB-006`〜`009`）とGoods（`API-PUB-010`〜`011`）の応答は本節の対象外である（Goodsは §26.2 が定め、共通規則の適用範囲もそこで定める）。
+`UCR-110-013`。本節は `API-PUB-001`〜`API-PUB-005` の入力・応答・失敗を定め、共通規則（`API-PUB-READ-001`〜`006`）は `API-PUB-012` にも適用する。新しいState・error code・Capability・DB列は追加しない。Karaoke（`API-PUB-006`〜`009`）とGoods（`API-PUB-010`〜`011`）の応答は本節の対象外である（Goodsは §26.2、Karaokeは §26.3 が定め、共通規則の適用範囲もそれぞれの節で定める）。
 
 **API-PUB-READ-001（入力）:** Queryは6 Operationとも空のstrict objectとし、未知または重複したquery parameterは `400 VALIDATION_FAILED`（`details: null`）とする。公開namespace（§6）では `Authorization` headerとCookieを読まず、付いていても応答を変えない。
 
@@ -778,6 +780,60 @@ Public queryは`DRAFT` / `ARCHIVED`を返さない。availability query failure�
 - **Meaning:** `API-PUB-010` と同じ。
 - **Trace:** `FR-PUB-009〜010`, `BR-GDS-001`, `BR-SAL-003〜005`, `PG-GDS-002`, `SPEC-100` §15.3・§38.
 
+## 26.3 Karaoke public read contract（`API-PUB-006`〜`API-PUB-009`）
+
+`UCR-110-029`。本節は `API-PUB-006`〜`009` の入力・応答・失敗を定め、§27 のSlotの形・公開しない情報・購入Operationが登録されないreleaseの扱いを具体化する。新しいState・error code・Capability・DB列・Operationは追加しない。
+
+**API-PUB-KRK-001（共通規則と公開の範囲）:** §26.1 の `API-PUB-READ-001`（空のstrict query、`Authorization` headerとCookieを読まない）、`API-PUB-READ-002`（Eventの件数）、`API-PUB-READ-004`（未設定値）、`API-PUB-READ-006`（失敗と `Cache-Control`）を本節の4 Operationにも適用する。当該EventのKaraoke Sales Configuration（`SPEC-100` §15.2）が1件の場合に限り、それを「当該Karaoke販売設定」とする。Eventが0件、または当該EventのKaraoke Sales Configurationが0件（`SPEC-180` `INF-SEED-006` の保留を含む）の場合、`API-PUB-006`・`009` は `404 RESOURCE_NOT_FOUND`、`API-PUB-007`・`008` は `items: []` とする。Eventが2件以上、または当該EventのKaraoke Sales Configurationが2件以上の場合は、4 Operationとも行を選ばず `500 INTERNAL_ERROR` とする。EventとKaraoke Sales Configurationの件数の判定は、Slotの照会（Not found、Slotのない業務日の `items: []`）より先に行う（Pathの `400` はさらに先。`API-PUB-KRK-002`、`API-PUB-009`）。Karaoke Sales ConfigurationとExclusive ScopeはPublication Stateを持たない（`SPEC-030` §8.2、`SPEC-100` §15.2・§27）ため、当該EventのExclusive Scopeに属するSlotを、Slotの `state` によらず公開対象とし、`state` は販売状態（`API-PUB-KRK-004`）で表す（`SPEC-050` §13.2）。
+
+**API-PUB-KRK-002（業務日・hour・Path）:** 業務日とhourは `Asia/Tokyo` で解釈する（§10、`SPEC-090` `KRK-TIM-004`）。Slotの業務日とhourは、`usage_start` を `Asia/Tokyo` で表した日付とhour（0〜23）とし、1つのSlotを1つの業務日・1つのhourにだけ分類する（`SPEC-090` §9.3）。`usage_start` が有限の時刻でないSlotと、`usage_start` を `Asia/Tokyo` で表した日付が年0001〜9999の範囲外のSlotは「業務日を決められないSlot」とし、どの業務日にも分類しない（扱いは `API-PUB-KRK-006`）。`usage_end` / `cycle_end` が次のhourや翌日に入っても、別のhour・業務日に重ねて分類しない。Path `{date}`（`API-PUB-007`・`008`）は §10 のDate-only（`YYYY-MM-DD`）で、年0001〜9999の実在する暦日とし、形式の違う値と実在しない日付（例: `2027-02-30`）は照会前に `400 VALIDATION_FAILED`（`details: null`）とする。Slotが1件もない業務日は `404` にせず、`200` の `items: []` とする（`SPEC-050` §13.2 の「正常取得してSlotが0件」。`API-PUB-KRK-006` の `503` に当たる場合を除く）。販売対象日（`API-PUB-006` の `sale_dates`）は、当該EventのSlot（全 `state`、過去のSlotを含む）の業務日を重複なく昇順に並べたものとする。
+
+**API-PUB-KRK-003（販売案内の販売状態）:** `API-PUB-006` の判定時刻は、行を読む同じSQL文の `statement_timestamp()` とする。次の順で最初に当てはまるものを `unavailable_reason` とし、どれにも当てはまらなければ `AVAILABLE` とする（`API-PUB-005`・`API-PUB-GDS-003` と同じ順。Slotの状態は含めない）。(1) 判定時刻 < `sales_starts_at` なら `SALES_NOT_STARTED`。(2) 判定時刻 >= `sales_ends_at` なら `SALES_CLOSED`（`BR-SAL-003`）。(3) `sale_control_state = 'SUSPENDED'`、またはKaraokeの購入を開始できるOperation（`API-PUR-KRK-001`）が当該releaseのroute registry（`API-RLC-001`）に登録されない場合は `SALES_STOPPED`（`UCR-110-004`）。
+
+**API-PUB-KRK-004（Slotの販売状態）:** §27 の販売状態の判定時刻は、行を読む同じSQL文の `statement_timestamp()` とする。次の順で最初に当てはまるものを `unavailable_reason` とし、どれにも当てはまらなければ `AVAILABLE` とする。(1) Slotの `state = 'HELD'` なら `HELD`。(2) `state = 'SOLD'` なら `SOLD`。(3) `state = 'SALES_STOPPED'`、または `API-PUR-KRK-001` が当該releaseのroute registryに登録されない場合は `SALES_STOPPED`（§27、`UCR-110-004`）。(4) 判定時刻 < 当該Karaoke販売設定の `sales_starts_at` なら `SALES_NOT_STARTED`。(5) 判定時刻 >= `sales_ends_at` なら `SALES_CLOSED`。(6) 当該Karaoke販売設定の `sale_control_state = 'SUSPENDED'` なら `SALES_STOPPED`。(7) 判定時刻 >= `usage_end - 30分` なら `PAYMENT_WINDOW_TOO_SHORT`（`SPEC-090` §9.2 の5）。`HELD` はSlotの `state` で判定し、Holdの期限・所有者を読まない（`SPEC-090` §11.2 により、期限の後も確定までSlotが `HELD` のことがある）。`SPEC-090` §9.2 の条件のうち、4（同一Scopeのoverlap invariant）は `SPEC-100` §28.1 の排他制約により保存されたSlotで常に成立するため評価しない。6（Purchase Limit）は本人の条件であり、公開readでは評価しない（`SPEC-090` `KRK-AVL-003`）。7（correlation不整合またはConsistency Reviewによる販売隔離）は本節では評価しない。`API-PUR-KRK-001` をroute registryに登録する変更は、7の評価（入力とその表し方）を、`API-PUR-KRK-001`（`API-PUR-ELG-001` を含む）と本節（Slotの販売状態と `API-PUB-007` の `available_count`。`SPEC-090` `KRK-AVL-004`）の両方について、同じ変更か先行する変更で定めなければならない。
+
+**API-PUB-KRK-005（応答の形）:** `unit_price` は §11、時刻は §10 のUTCとする。`availability = "AVAILABLE"` のとき `unavailable_reason` は `null`、`"UNAVAILABLE"` のとき非nullとする。
+
+- `API-PUB-006`: `{ name: string, unit_price: Money, sales_starts_at: isoUtc, sales_ends_at: isoUtc, purchase_limit: integer, standard_usage_minutes: integer, standard_maintenance_minutes: integer, availability: "AVAILABLE" | "UNAVAILABLE", unavailable_reason: "SALES_NOT_STARTED" | "SALES_CLOSED" | "SALES_STOPPED" | null, sale_dates: date[] }`。`sale_dates` の各要素は §10 のDate-only。
+- `API-PUB-007`: `{ items: [{ hour: integer, total_count: integer, available_count: integer }] }`。`hour` は0〜23。指定の業務日にSlotが1件以上あるhourだけを `hour ASC` で返し、Slotのないhourを0件のitemとして返さない。`total_count` は `state` によらない当該hourのSlot数、`available_count` はそのうち `API-PUB-KRK-004` で `AVAILABLE` となるSlot数とする（`SPEC-090` `KRK-AVL-004`）。
+- `API-PUB-008`: `{ items: [Slot] }`。`Slot` は §27 の形。指定の業務日のSlotを `usage_start ASC, public_ref ASC` の順で全件返し、Clientから順序を受けず、cursorとlimitを持たない。
+- `API-PUB-009`: §27 の形に、当該Karaoke販売設定の `unit_price: Money` と `purchase_limit: integer` を加えたもの。
+
+**API-PUB-KRK-006（公開しない情報と失敗）:** §27 の他Customer、Hold owner、Order、Reservationの情報に加え、Slotの `state`、`cycle_end`（`SPEC-090` `KRK-TIM-003`）、Exclusive Scope、`generation_cause_key` / `generation_candidate_no`、`sale_control_state`、Karaoke Sales ConfigurationのPublic Reference、`created_at` / `updated_at`、Internal IDは返さない（§9、§55）。DBの一時障害は `503 DATABASE_TEMPORARY_FAILURE`、DBから読んだ行が応答schemaを満たさない場合は `503 TEMPORARY_UNAVAILABLE` とし、空の一覧、`available_count: 0`、`404` に変換しない（`SPEC-090` `KRK-AVL-005`、`API-PUB-READ-006`）。販売状態の判定と業務日・hourの分類に使うDBの値（当該Karaoke販売設定の `sales_starts_at`・`sales_ends_at`・`sale_control_state`、当該Operationが読むSlotの `usage_start`・`usage_end`・`state`）が有限の時刻でない場合、または `SPEC-100` §15.2・§28 の列挙にない場合も、その値が応答に含まれるかどうかによらず、当該Operationの応答全体を `503 TEMPORARY_UNAVAILABLE` とし、その行を推測値で補わず、黙って除外もしない（未知の `state` を `AVAILABLE` として扱わない）。当該Operationが読むSlotは、`API-PUB-006` では当該EventのすべてのSlot（`sale_dates`）、`API-PUB-007`・`008` では指定の業務日に分類されるSlotと当該Eventの業務日を決められないSlot（`API-PUB-KRK-002`）、`API-PUB-009` では指定のSlotとする。読むSlotに業務日を決められないSlotがある場合も、当該Operationの応答全体を `503 TEMPORARY_UNAVAILABLE` とする。したがって業務日を決められないSlotが当該Eventに1件でもあれば、`API-PUB-006` と、指定の業務日によらず（Slotのない業務日を含む）`API-PUB-007`・`008` は `503` とし、指定の業務日による絞り込みでそのSlotを除外しない。当該Karaoke販売設定の値は4 Operationとも読む値とし、Slotの有無（Slotのない業務日、存在しない `slot_ref`）によらずこの規則を適用する。
+
+### API-PUB-006 — Karaoke sales guide
+
+- **Method / Path:** `GET /api/v1/public/karaoke/sales`
+- **Response 200:** `API-PUB-KRK-005` の `API-PUB-006` の形。
+- **Not found:** Event、または当該EventのKaraoke Sales Configurationが0件なら `404 RESOURCE_NOT_FOUND`（`API-PUB-KRK-001`）。
+- **Meaning:** 表示用の公開情報であり、確保・価格保証・購入の認可ではない。本人別の上限・購入可否は `API-PUR-ELG-001` が返し、購入開始時に全条件を再検証する（`SPEC-090` `KRK-AVL-002`・`003`、`BR-SAL-005`）。
+- **Trace:** `FR-PUB-008`, `FR-PUB-010`, `FR-KRK-001〜002`, `FR-KRK-006〜007`, `PG-KRK-001`, `SPEC-090` §7.2・§9, `SPEC-100` §15.2.
+
+### API-PUB-007 — Karaoke 1-hour buckets
+
+- **Method / Path:** `GET /api/v1/public/karaoke/days/{date}/buckets`
+- **Path:** `{date}` は `API-PUB-KRK-002` のとおり。
+- **Response 200:** `API-PUB-KRK-005` の `API-PUB-007` の形。
+- **Meaning:** `API-PUB-006` と同じ。
+- **Trace:** `FR-KRK-002〜003`, `PG-KRK-002`, `SPEC-090` §9.3・`KRK-AVL-004`・`KRK-AVL-005`.
+
+### API-PUB-008 — Karaoke slots of a business date
+
+- **Method / Path:** `GET /api/v1/public/karaoke/days/{date}/slots`
+- **Path:** `{date}` は `API-PUB-KRK-002` のとおり。
+- **Response 200:** `API-PUB-KRK-005` の `API-PUB-008` の形。
+- **Meaning:** `API-PUB-006` と同じ。
+- **Trace:** `FR-KRK-002〜005`, `UF-KRK-001`, `PG-KRK-002`, `SPEC-090` §9.1・`KRK-AVL-001`, `SPEC-100` §28.
+
+### API-PUB-009 — Karaoke Slot detail
+
+- **Method / Path:** `GET /api/v1/public/karaoke/slots/{slot_ref}`
+- **Path:** `slot_ref` は §9 のrequest用schema（`publicRefInput`）。大文字を含むUUIDは小文字のcanonical形式へ正規化して照会する。canonical UUIDでない値（nil UUID・max UUIDを含む）は照会前に `400 VALIDATION_FAILED`（`details: null`）。
+- **Response 200:** `API-PUB-KRK-005` の `API-PUB-009` の形。
+- **Not found:** 存在しない、または当該EventのExclusive Scopeに属さないSlotは、区別せず `404 RESOURCE_NOT_FOUND` とする。Event、または当該EventのKaraoke Sales Configurationが0件の場合も `404`（`API-PUB-KRK-001`）。
+- **Meaning:** `API-PUB-006` と同じ。
+- **Trace:** `FR-KRK-004`, `FR-KRK-007`, `PG-KRK-003`, `SPEC-090` §9.1・§9.2, `SPEC-100` §28.
+
 ## 27. Karaoke public availability schema
 
 ```json
@@ -786,9 +842,11 @@ Public queryは`DRAFT` / `ARCHIVED`を返さない。availability query failure�
   "usage_start": "2027-...Z",
   "usage_end": "2027-...Z",
   "availability": "AVAILABLE|UNAVAILABLE",
-  "unavailable_reason": "HELD|SOLD|SALES_STOPPED|SALES_CLOSED|PAYMENT_WINDOW_TOO_SHORT|null"
+  "unavailable_reason": "HELD|SOLD|SALES_STOPPED|SALES_NOT_STARTED|SALES_CLOSED|PAYMENT_WINDOW_TOO_SHORT|null"
 }
 ```
+
+`unavailable_reason` の判定時刻と判定順、公開の範囲は §26.3（`API-PUB-KRK-001`・`004`）が定める。
 
 Public responseでは他Customer、Hold owner、Order、Reservation情報を返さない。
 
@@ -1830,7 +1888,12 @@ Capability `role_assignment.manage`。
 - `GET /api/v1/admin/role-assignments`
 - **Capability:** `role_assignment.manage`
 - **Query:** §48.3 `roleAssignmentListQuery`。
-- **Response 200:** list envelope。各itemは`role_assignment_ref`, target profile public ref, `role`（`STAFF|ADMINISTRATOR`）, `state`（`ACTIVE|REVOKED`）, granted / revoked time, safe actor summary。
+- **Response 200:** list envelope。各itemは次の **Role Assignment summary**（`UCR-110-024`）とする。ROL-002 / ROL-003 の応答も同じobjectを返す。
+
+  `{ role_assignment_ref: uuid, target_profile_ref: uuid, role: "STAFF" | "ADMINISTRATOR", state: "ACTIVE" | "REVOKED", granted_at: isoUtc, revoked_at: isoUtc | null, granted_by_profile_ref: uuid | null, revoked_by_profile_ref: uuid | null }`
+
+  - すべてのkeyを常に返す（strict object）。`target_profile_ref` は対象のBusiness ProfileのPublic Reference。
+  - safe actor summaryは、付与者（`granted_by_profile_ref`）と解除者（`revoked_by_profile_ref`）のBusiness Profile Public Referenceだけとする。Email、表示名、Auth Subject、Internal IDは返さない。付与者が記録されていない行（`SPEC-150` §20 の初期Administrator bootstrapなど、通常APIの外で作られた行）は `granted_by_profile_ref: null`。`state=ACTIVE` の行は `revoked_at` と `revoked_by_profile_ref` が `null`。
 - **Trace:** `FR-ADM-001`, `PG-ADM-021`, `DB-AUTH-002`.
 
 ### API-ADM-ROL-002 — Grant Role Assignment
@@ -1839,8 +1902,13 @@ Capability `role_assignment.manage`。
 - **Capability:** `role_assignment.manage`; **Idempotency-Key:** required
 - **Body:** `{ "target_profile_ref": "uuid", "role": "STAFF|ADMINISTRATOR" }`。strict object。Client permission union / capability checkbox値は受け取らない。
 - **DB:** target Profile relationを解決; assignment `FOR UPDATE`; Administrator set変更時は`SPEC-100`のadvisory lock; active partial unique `ux_role_assignments_profile_role_active`。
-- **Conflicts:** duplicate active assignmentは2件目を作らず既存result / `409 STATE_CONFLICT`。self `ADMINISTRATOR` grant / last-administrator loss / target mismatchは通常操作で成立させない（`AR-ROLE-004〜009`）。
-- **Response 201:** created assignment summary（new）、または200 existing active assignment（replay）。
+- **Conflicts:** duplicate active assignmentは2件目を作らず既存resultへ収束する。self `ADMINISTRATOR` grant / last-administrator loss / target mismatchは通常操作で成立させない（`AR-ROLE-004〜009`）。応答は次のとおりとする（`UCR-110-024`）。
+  - 同じProfile・同じRoleの `ACTIVE` なassignmentが既にある場合（別の `Idempotency-Key`、partial uniqueの競合で負けた場合を含む）は、2件目を作らず、`200` で既存のassignmentのsummaryを返す（§52 の existing assignment reuse）。`409` にはしない。
+  - Actor自身のBusiness Profileを対象とする付与は、Roleを問わず `403 AUTHORIZATION_DENIED`（`details: null`）とする（`SPEC-140` `SEC-AZ-011`、`SPEC-060` Acceptance 7。`AR-ROLE-008` の `ADMINISTRATOR` を含む）。
+  - 対象のBusiness Profileが存在しない場合と、対象にNeon AuthのAuth Identity（`auth_read.identity_directory` の行）がない場合は `404 RESOURCE_NOT_FOUND`（`SPEC-060` §22.2、`SPEC-130` §39.4 の target mismatch / stale ref）。Email確認済みかは付与の条件にしない。
+  - `ADMINISTRATOR` の付与は `SPEC-100` §14.2 のadvisory lockを取る（`STAFF` の付与は取らない）。付与のtransactionの中で（`ADMINISTRATOR` の付与はlockの後に）、Actor自身の `ADMINISTRATOR` assignmentが今も `ACTIVE` かを再評価し、`ACTIVE` でなければ `403 AUTHORIZATION_DENIED`（`details: null`）とする（`AR-ROLE-005`、`SPEC-170` §30）。
+  - **判定の順序:** 上の条件が重なる場合は、(1) 対象のBusiness Profile・Auth Identityがない（`404`）、(2) Actor自身が対象（`403`）、(3) Actorの再評価（`403`。`ADMINISTRATOR` はadvisory lockを取った後）、(4) 同じProfile・Roleの `ACTIVE` なassignmentがある（`200` の既存結果）、(5) 新規作成（`201`）の順に判定し、最初に当たったものを返す。権限による拒否を、状態による既存結果より先に判定する。同じ `Idempotency-Key` のreplayは §18.1 のとおり。
+- **Response 201:** created assignment summary（new）、または200 existing active assignment（replay、および上のduplicate）。
 - **Audit:** assignment ref、target profile ref、role、result。
 - **Trace:** `FR-ADM-001`, `AR-ROLE-004〜015`, `ADM-ROL-001〜003`, `DB-AUTH-002`.
 
@@ -1848,10 +1916,17 @@ Capability `role_assignment.manage`。
 
 - `POST /api/v1/admin/role-assignments/{role_assignment_ref}/deactivate`
 - **Capability:** `role_assignment.manage`; **Idempotency-Key:** required
+- **Body:** `{}`。target state、Role、Capability、解除者の値を受け取らない（§54。`UCR-110-026`）。
 - **Precondition:** current `ACTIVE`。already `REVOKED` replayは200 existing result。
 - **Effects:** assignment `ACTIVE -> REVOKED`; 次privileged requestからCapability失効。Session / ownership data自体は削除しない。
 - **Forbidden:** self `ADMINISTRATOR` revoke / last active Administrator lossを通常UIで成立させない。
-- **Conflicts:** `409 STATE_CONFLICT` / `403 AUTHORIZATION_DENIED`。
+- **Conflicts:** `409 STATE_CONFLICT` / `403 AUTHORIZATION_DENIED`。どちらを返すかは次のとおりとする（`UCR-110-024`）。
+  - pathの `role_assignment_ref` に該当するassignmentがない場合は `404 RESOURCE_NOT_FOUND`。
+  - Actor自身のBusiness Profileのassignmentの解除は、Roleを問わず `403 AUTHORIZATION_DENIED`（`details: null`）。
+  - 解除のtransactionの中で、Actor自身の `ADMINISTRATOR` assignmentが今も `ACTIVE` かを再評価し、`ACTIVE` でなければ `403 AUTHORIZATION_DENIED`（`details: null`）とする（`AR-ROLE-005`、`SPEC-170` §30）。
+  - `ADMINISTRATOR` の解除は `SPEC-100` §14.2 のadvisory lockを取り（`STAFF` の解除は取らない）、lockの中で上のActorの再評価を行った後、対象を除いた `ACTIVE` な `ADMINISTRATOR` が1件以上あるかを再評価する。0件なら（最後の有効Administratorを失わせる解除）`409 STATE_CONFLICT`（`details: null`）とする。どちらの拒否でもassignmentを変えない。
+  - 既に `REVOKED` の場合は、上のPreconditionのとおり `200` で既存の結果を返す。
+  - **判定の順序:** 上の条件が重なる場合は、(1) assignmentがない（`404`）、(2) Actor自身のassignment（`403`。既に `REVOKED` でも）、(3) Actorの再評価（`403`。`ADMINISTRATOR` はadvisory lockを取った後）、(4) 既に `REVOKED`（`200` の既存結果）、(5) `ADMINISTRATOR` の最後の有効Administrator（`409`）、(6) 解除（`200`）の順に判定し、最初に当たったものを返す。権限による拒否を、状態による既存結果と `409` より先に判定する。同じ `Idempotency-Key` のreplayは §18.1 のとおり。
 - **Response 200:** updated assignment summary（`state=REVOKED`）、またはreplay existing result。
 - **Audit:** assignment ref、target profile ref、role、from / to state、result。
 - **Trace:** `FR-ADM-001`, `AR-ROLE-004〜015`, `DB-AUTH-002`.
@@ -2671,7 +2746,11 @@ resolveConsistencyReviewCase()
 62. `API-WHK-001` は、`REVIEW_REQUIRED` のReceiptがある同じEvent IDの再受信に業務処理をせず `200` を返す。`RECEIVED` のReceiptがある同じEvent IDの再受信は業務処理を重ねて開始せず、`updated_at` が8秒（`SPEC-150` §9）より古い場合に限り、条件付き更新に勝った1つのrequestだけが同じEvent / Business Causeとして引き継ぎ、それ以外は `503 TEMPORARY_UNAVAILABLE` とする。Receiptの結果の確定は、作成・引き継ぎ・読取りのときの `processing_state` と `updated_at` を条件とする条件付き更新で行い、0行のrequestは確定せず、Domainの変更をROLLBACKして `503 TEMPORARY_UNAVAILABLE` とする（hard deadlineで応答を返した後に残った処理は、応答を返さない）。`SPEC-150` §27・§42 のworkerの確定も同じ条件による（§32 手順8・9・16、`UCR-110-022`）。
 63. `API-CHK-001` は §29 の「手順4〜11の分岐の応答」のとおり返す。新しいAttemptを作るか起点を記録してStripeを呼ぶ場合にAllocation / Holdが有効でない、または `FAILED` の後の販売Rule再評価が成立しない場合は `409 STATE_CONFLICT`、起点が記録済みの `PENDING` と `UNKNOWN` のAttemptはAllocation / Holdの有無によらず `424`、Sessionが作られないことが確定した失敗は `500 INTERNAL_ERROR`（`retryable: false`。同じkeyの以前のcallの結果が不明なら `UNKNOWN` として `424`）、`PENDING`・`UNKNOWN` のAttemptのtransaction Bの再検証の不成立は `424 STRIPE_TEMPORARY_FAILURE`、transaction BとAttemptの結果を記録するtransactionの失敗・成否不明は `503 DATABASE_TEMPORARY_FAILURE`、別のOrderとのSession IDの衝突は読取りと一意制約のどちらで見つけても `500 INTERNAL_ERROR`（`retryable: false`）、この要求のAttemptが同じSessionで既にbindされ `AWAITING_PAYMENT` なら手順12の確認の後に `200`（`reused: true`）、その他の解決済みのAttemptは `500 INTERNAL_ERROR`（`retryable: false`）、手順6〜7の結果の記録（Order → Attemptのlockの後、`FAILED` は `PENDING` からだけ、`UNKNOWN` は `PENDING`・`UNKNOWN` からだけ変える）でAttemptが既に変わっていた場合はAttemptを変えずに `424 STRIPE_TEMPORARY_FAILURE`、手順4でOrderが `PREPARED` で最新のAttemptが `SUCCEEDED` かつそのPayment Bindingがない場合はProviderを呼ばずに `500 INTERNAL_ERROR`（`retryable: false`）とし、記録（§18.1）を新たに書かない。`FAILED` の後の同じkeyのreplay（購入開始（§28）のreplayを含む）は `PAY-CHK-010` に従い新しいAttemptを作りうる。既存のActive Checkoutの再利用は、StripeのSessionのDB transactionの外の1回のread-onlyの取得の `url` を返し、`open` でなければ `409 STATE_CONFLICT`、取得の一時失敗は `424`、確定的な失敗は `500`（`retryable: false`）とし、取得が失敗した場合と `open` でない場合はNOOPの記録を書かない（§29 手順3、`UCR-110-023`）。
 64. §48.3 の日時range（`z.string().datetime()` の `*_from` / `*_to`）はUTC instantとして受け、入力のinstantそのものを両端に含めて比較し、serverで `Asia/Tokyo` の業務日へ広げない。小数秒がmicrosecondより細かい入力は、`from` を切り上げ、`to` を切り下げてから比較し、cursorのfilterの照合（Acceptance 48）にも切り上げ・切り下げの後の値を使う。`from` が `to` より後の場合は、cursorを含む他の検証（Acceptance 48）をすべて通過したときに限り、`400` にせず該当なしのpageを返す。変更前のfilterで発行されたcursorを付けた要求は、範囲が逆転していても Acceptance 48 のとおり `400 VALIDATION_FAILED` とする。`Asia/Tokyo` の業務日での絞り込みはWebが業務日の始まりと終わりのinstantへ変換して送り、Date-onlyの `usage_date`（§48.3.3）はserverが業務日として解釈する（`UCR-110-025`）。
-65. `API-ADM-REC-004` は、確定のtransactionの前提（`SPEC-150` `REL-PAY-017`）が成り立たない場合、確定せず、Orderを `AWAITING_PAYMENT` なら `REVIEW_REQUIRED` にし、Caseを `SPEC-150` `REL-REC-021` で記録してcommitしてから `409 CONSISTENCY_REVIEW_REQUIRED`（`details: null`）を返し、Transport Idempotencyの記録を同じcommitで確定する（同じkeyの再送は現在の状態で評価し直す）。Payment Bindingの更新の一意制約（`23505`）では、記録を含めて何も残さず `500 INTERNAL_ERROR` を返す（`UCR-150-011`）。
+65. `API-ADM-ROL-001`〜`003` は §48 のRole Assignment summaryを返す。同じProfile・Roleのactiveなassignmentへの別keyの付与は `200` の既存結果、Actor自身を対象とする付与・解除とtransactionの中で失効が分かったActorは `403 AUTHORIZATION_DENIED`、最後の有効Administratorを失わせる解除は `409 STATE_CONFLICT`、対象のProfile・Auth Identity・assignmentがない場合は `404 RESOURCE_NOT_FOUND` とし、条件が重なる場合は §48 の判定の順序に従う（`UCR-110-024`）。
+66. `API-ADM-ROL-003` のbodyは `{}` のstrict objectとし、未知のfieldは `400 VALIDATION_FAILED`、JSONでないbodyは `400 MALFORMED_REQUEST`、JSONでないContent-Typeは `415 UNSUPPORTED_MEDIA_TYPE` とする（§21、§54）。bodyの検証はRole + Capabilityの確認の後、pathの検証とassignmentの照会の前に行い、bodyの誤りはassignmentを照会せず、段階3を記録しない（`UCR-110-026`）。
+67. `API-PUB-006`〜`009` は §26.3 のとおり返す。当該EventのSlotは `state` によらず返し、Slotの販売状態は `API-PUB-KRK-004` の判定順で決める。Karaokeの購入Operation（`API-PUR-KRK-001`）がroute registryにないreleaseでは、`HELD`・`SOLD` 以外のSlotを販売期間・販売設定によらず `SALES_STOPPED` とし、`API-PUB-007` の `available_count` は0になる（販売案内の `API-PUB-006` は `API-PUB-KRK-003` の順で、販売期間外の理由が先に当てはまる）。Slotの業務日とhourは `usage_start` の `Asia/Tokyo` で1つだけに分類する。Eventまたは当該EventのKaraoke Sales Configurationが0件のとき `006`・`009` は `404`、`007`・`008` は `items: []`、いずれかが2件以上なら4 Operationとも `500`。実在しない暦日・形式の違う `{date}` とcanonical UUIDでない `slot_ref` は照会前に `400`、Slotのない業務日は `items: []`、存在しないSlotは `404`。Slotの `state`・`cycle_end`・Exclusive Scope・Hold・Order・Reservationの情報は返さない。DB障害は `503 DATABASE_TEMPORARY_FAILURE`、schemaを満たさない行と、判定・分類に使う値（販売設定の販売期間・Sale Control、Slotの時刻・`state`）が有限の時刻でないか列挙にない行は、応答に含まれるかどうかによらず `503 TEMPORARY_UNAVAILABLE` であり、空成功や `available_count: 0` に偽装しない。件数の判定はSlotの照会より先に行う。
+68. Bodyに `expected_updated_at` を定めるoperationは、その値を §10 のcanonical形式だけで受け（それ以外は `400 VALIDATION_FAILED`）、`updated_at` をmillisecondへ切り捨てた値と要求の値の一致で前提を判定する。responseの絶対時刻はmillisecondへ切り捨てて返す。その表の行の `updated_at` は、どの更新でもmillisecondの表記で前値より必ず進む（§10、`SPEC-100` `DB-TIM-004`、`UCR-100-007`）。
+69. `API-ADM-REC-004` は、確定のtransactionの前提（`SPEC-150` `REL-PAY-017`）が成り立たない場合、確定せず、Orderを `AWAITING_PAYMENT` なら `REVIEW_REQUIRED` にし、Caseを `SPEC-150` `REL-REC-021` で記録してcommitしてから `409 CONSISTENCY_REVIEW_REQUIRED`（`details: null`）を返し、Transport Idempotencyの記録を同じcommitで確定する（同じkeyの再送は現在の状態で評価し直す）。Payment Bindingの更新の一意制約（`23505`）では、記録を含めて何も残さず `500 INTERNAL_ERROR` を返す（`UCR-150-011`）。
 
 ---
 
@@ -3075,13 +3154,24 @@ retry count / backoff / queue / operator RunbookはSPEC-150。本書§48.5はSPE
 
 - **Status:** `INCORPORATED`（本改訂 v2.26.0）。§30 `API-ORD-002` の手順3に `SPEC-150` `REL-PAY-016` の手順を参照として加え、表の `AWAITING_PAYMENT` の3行（`200`・`409 STATE_CONFLICT`・`424 STRIPE_TEMPORARY_FAILURE`）を `REL-PAY-016` の3つの結果に対応づけ、表の下に、終了の確認の後に `checkout.session.expired` のWebhookが先にOrderを `EXPIRED` にした場合は既存の `409 STATE_CONFLICT` の行になることを加えた。応答、error code、記録（§18.1）の位置は変えない。要求・理由・検討した別案は `SPEC-150` §67 `UCR-150-010` に記録した。
 
-### UCR-070-004 — INCORPORATED（SPEC-070起票）
+### UCR-110-024 — INCORPORATED
 
-- **Status:** `INCORPORATED`（本改訂 v2.28.0）。§32 手順13・15、§32.1、`API-ADM-REC-004` のPreconditionに、確定の前にStripeからPaymentIntentと `latest_charge` のChargeを取り直し、Business Confirmation transactionがOrder `CONFIRMED` と同じtransactionでPayment Bindingに記録することを加えた。§32.1 に、確定の前提（`SPEC-150` `REL-PAY-017`、`UCR-150-011`）の確認を参照として加えた。HTTP応答・error code・Operationは変えない。要求・理由・検討した別案は `SPEC-070` §55 `UCR-070-004` と `SPEC-150` §67 `UCR-150-011` に記録した。
-
-### UCR-150-011 — INCORPORATED（SPEC-150起票）
-
-- **Status:** `INCORPORATED`（本改訂 v2.28.0）。§32 手順15と §32.1 に、確定のtransactionの前提の確認と、成り立たない場合のOrder・Case・Receipt（`REVIEW_REQUIRED`）の記録を参照として加えた。`API-ADM-REC-004` と §61 Acceptance 65 に、前提が成り立たない場合はCaseをcommitしてから既存の `409 CONSISTENCY_REVIEW_REQUIRED` を返し、Transport Idempotencyの記録を書かないことを加えた（`SPEC-150` `REL-REC-018` の `API-ORD-002` と同じ扱い）。Pull Request #173 のレビューを受けて、Orderの変更は業務更新であり §18.1 `API-IDM-004` と食い違うため、記録は成功の場合と同じ位置でINSERTし、同じcommitで確定する形に改めた。同じレビューを受けて、§32 手順14に、`SPEC-070` §19 の11・12を手順14では確かめず手順15のtransactionが確かめることを加えた（`SPEC-070` `PAY-WHK-017`）。新しいOperation・error code・Stateは加えない。要求・理由・検討した別案は `SPEC-150` §67 `UCR-150-011` に記録した。
+- **Status:** `INCORPORATED`。本改訂（v2.28.0）で §48（`API-ADM-ROL-001`〜`003`）と §61 Acceptance 65へ反映した（プロジェクト所有者の決定、2026-12-22。`SPEC-000` §8）。ROL-002のConflictsの冒頭にあった「/ `409 STATE_CONFLICT`」は、要求2と食い違うため削った。新しいState・Capability・Operation・error code・DB列は追加していない。現在の契約は本文を正とし、以下の要求はその経緯の記録である。
+- 対象: SPEC-110 §48 `API-ADM-ROL-001`〜`003` のResponseとConflicts、§61。
+- 現在の仕様（改訂前）: ROL-001のitemは「`role_assignment_ref`、target profile public ref、`role`、`state`、granted / revoked time、safe actor summary」とだけあり、JSONのkey名とsafe actor summaryの中身が定義されていなかった。ROL-002のConflictsは「duplicate active assignmentは2件目を作らず既存result / `409 STATE_CONFLICT`」で、どちらを返すかが決まっていなかった。self grant / last-administrator lossは「通常操作で成立させない」とあるが、HTTP statusとerror codeがなかった。ROL-003のConflictsは「`409 STATE_CONFLICT` / `403 AUTHORIZATION_DENIED`」で、どちらがどの場合かが書かれていなかった。
+- 要求する変更（決定）:
+  1. itemとROL-002 / ROL-003の応答を同じstrict objectのRole Assignment summaryとする（key: `role_assignment_ref`、`target_profile_ref`、`role`、`state`、`granted_at`、`revoked_at`、`granted_by_profile_ref`、`revoked_by_profile_ref`）。safe actor summaryは付与者・解除者のBusiness Profile Public Referenceだけとし、Email・表示名は返さない。
+  2. 別のkeyによる二重付与は `200` で既存のassignmentを返す（§52 の existing assignment reuse）。
+  3. Actor自身を対象とする付与・解除は、Roleを問わず `403 AUTHORIZATION_DENIED`（`SEC-AZ-011`、`SPEC-060` Acceptance 7）。
+  4. 付与・解除のtransactionの中で（`ADMINISTRATOR` の付与・解除はadvisory lockの後に）Actor自身の `ADMINISTRATOR` が `ACTIVE` かを再評価し、失効していれば `403 AUTHORIZATION_DENIED`。advisory lockは `ADMINISTRATOR` の付与・解除だけで取り、`STAFF` では取らない。
+  5. 最後の有効Administratorを失わせる解除は `409 STATE_CONFLICT`。
+  6. 対象のBusiness Profile・Auth Identity・assignmentがない場合は `404 RESOURCE_NOT_FOUND`。
+  7. 条件が重なる場合の判定の順序は、`404` → Actor自身が対象の `403` → （`ADMINISTRATOR` はlockの後に）Actorの再評価の `403` → 既存結果の `200` → 最後の有効Administratorの `409` とし、権限による拒否を状態による応答より先にする（2026-12-22、内部レビューの指摘を受けた追加の決定）。
+- 理由: 応答のkeyがないと、api-contractのschemaとRPCの型、Web（`PG-ADM-021`）との契約を確定できない。statusとcodeがないと、Testの期待値（`SPEC-170` §30、`TST-CON-002`）を仕様から決められない。2は、記録の喪失後の同じkeyの再送と別keyの重複を区別できないため（`TST-IDM-008`）、§52 と同じ既存結果へ収束させる。3は、`AR-ROLE-008` が `ADMINISTRATOR` だけを挙げる一方、`SEC-AZ-011`・`SPEC-130` §38.2・`SPEC-060` Acceptance 7がRoleを限定していないため、すべてを同時に満たす側に揃えた。4は、`SPEC-170` §30「Role Assignment create/revokeは `role_assignment.manage` とcurrent stateを再評価」に従い、3人以上のAdministratorが互いを同時に解除する場合に、先に解除されたActorの要求が成立しないようにするため。5の最後のAdministratorの保護は、Actorの権限不足ではなく現在の状態による不成立なので `409` とした。
+- 検討した別案: 2を `409 STATE_CONFLICT` とする案（同じkeyの再送が記録の期限後に `409` になり、Clientが成功を判定できない）。3を `ADMINISTRATOR` に限る案（Administratorが自分に `STAFF` を付けられるが、`SEC-AZ-011` と食い違う）。4を行わず人数の再評価だけにする案（2人のAdministratorの相互解除では1人が残るが、3人以上では失効済みのActorの解除が成立しうる）。5を `422 DOMAIN_RULE_VIOLATION` とする案（現在の状態に依存する不成立を表す既存の `409` と分かれる）。
+- 変更しない場合の影響: keyとcodeを実装者が独自に決めることになり、Web（PR-W-6x）との契約とTestの期待値が後から変わる。
+- 影響を受ける可能性がある仕様書: SPEC-130（§37.2の表示項目、§38.3「`409` / existing resultに応じて『already active』と表示」、§39.4。いずれも本改訂の応答で表示でき、変更不要）、SPEC-060（§22、Acceptance 7。変更不要）、SPEC-140（`SEC-AZ-010`〜`012`。変更不要）、SPEC-160（§36.3、§37のAudit。変更不要）、SPEC-170（§30の項目を本改訂の応答で検証する。本文の変更は不要で、Test Case IDは実装のWork Planが割り当てる）、SPEC-100（§14.2。変更不要）。
+- 範囲外として残す事項: §48.3の日時rangeの `Asia/Tokyo` 業務日の正規化と `z.string().datetime()` の関係（Admin list共通の論点）。これは `UCR-110-025`（v2.27.0）で扱った。
 
 ### UCR-110-025 — INCORPORATED
 
@@ -3100,3 +3190,49 @@ retry count / backoff / queue / operator RunbookはSPEC-150。本書§48.5はSPE
 - 変更しない場合の影響: serverが業務日へ広げるかどうかを実装ごとに決めることになり、Admin listごとに東京の日付の境界の行の扱いが変わる。Web（`SPEC-130` §51）が何を送ればよいかと、Testの期待値（境界の行を含むか）が仕様から決まらない。
 - 影響を受ける可能性がある仕様書: SPEC-130（§51 に、日付のrangeをWebがinstantへ変換して送ることを加えた。v2.6.0）、SPEC-050（Admin pageの日付の入力。`SPEC-130` §51 を参照するだけで、変更不要）、SPEC-170（日時rangeの境界のTestは、実装のWork PlanがTest Case IDを割り当てる。本文の変更は不要）、SPEC-100（各列は `timestamptz` で、変更不要）。
 - 範囲外として残す事項: 日付の入力欄・既定の範囲などの画面の表示（`SPEC-130` の画面の章）。
+
+### UCR-110-026 — INCORPORATED
+
+- **Status:** `INCORPORATED`。本改訂（v2.29.0）で §48 `API-ADM-ROL-003` と §61 Acceptance 66へ反映した（プロジェクト所有者の決定、2026-12-23。`SPEC-000` §8）。新しいerror code・State・Capability・Operation・DB列は追加していない（`415 UNSUPPORTED_MEDIA_TYPE`・`400 MALFORMED_REQUEST`・`400 VALIDATION_FAILED` は §21 の既存のcodeである）。現在の契約は本文を正とし、以下の要求はその経緯の記録である。
+- 対象: SPEC-110 §48 `API-ADM-ROL-003`、§61。
+- 現在の仕様（改訂前）: `API-ADM-ROL-003` にBodyの定義がなかった。§54 はPATCH / POSTのbodyをoperationごとにstrictなobjectで定義し、未知のfieldを拒否するよう求めている。同じく対象をpathで指定するPOST（`API-ORD-002`、`API-ADM-HOF-003`、`API-ADM-REC-003`〜`007` など）は `Body: {}` を明記している。PR-L2-4b（`API-ADM-ROL-002` / `003`）の内部レビューで、bodyを検査するか読まないかが仕様から決まらないと指摘された。
+- 要求する変更（決定）:
+  1. `API-ADM-ROL-003` のBodyを `{}` とし、strict objectとする。target state、Role、Capability、解除者の値を受け取らない。
+  2. 未知のfieldは `400 VALIDATION_FAILED`、JSONでないbody（空のbodyと重複したkeyを含む）は `400 MALFORMED_REQUEST`、JSONでないContent-Typeは `415 UNSUPPORTED_MEDIA_TYPE` とする（§21 の既存の対応）。
+  3. bodyの検証は、Role + Capabilityの確認（`403`）の後、pathの検証とassignmentの照会の前に行う（`API-ORD-002` と同じ）。bodyの誤りはassignmentを照会せず、段階3（§24.1）を記録しない。
+  4. Transport Idempotencyのrequest digest（§18.1）のbodyは検証後の値（`{}`）とする。改訂前の実装が固定の `{}` をdigestに使っていた記録とも一致する。
+- 理由: §54 のstrictな定義の対象が `API-ADM-ROL-003` だけ定まっていなかった。同じ形のPOSTと揃え、Clientが送ったstateやRoleを黙って無視しない（mass assignmentの防御の層を欠かさない）。bodyの検証を照会の前に置くのは、形の不正な要求でDBを読まず、段階3のcounterを消費しないためである（`SPEC-140` `SEC-ABU-029`）。
+- 検討した別案: (A) bodyがない要求と `{}` の両方を受け付ける案（同じ形のPOSTと受け付ける要求が異なり、Clientの実装が2通りになる）。(B) 改訂前のとおりbodyを読まない案（§54 と食い違い、Clientが送った値を黙って無視する）。いずれも採らなかった。
+- 変更しない場合の影響: `API-ADM-ROL-003` だけがbodyを検査しないPOSTになり、§54 と食い違う。管理画面（`SPEC-130` §39）が送るbodyの契約が曖昧なままになる。
+- 影響を受ける可能性がある仕様書: SPEC-130（§39 の解除の操作。管理画面は `{}` を送る。変更不要）、SPEC-140（`SEC-ABU-029`。段階3の位置は変えない。変更不要）、SPEC-170（Testの期待値は実装のWork PlanがTest Case IDを割り当てる。本文の変更は不要）。
+- 範囲外として残す事項: Bodyの行がない他のaction型のPOST（`API-ADM-CNT-007` / `008`、`API-ADM-KRK-004` / `005` など）。いずれも未実装で、それぞれの実装の作業で扱う。
+
+### UCR-110-029 — INCORPORATED
+
+- **Status:** `INCORPORATED`。本改訂（v2.30.0）で §26（表の「主なResponse」とTrace）、§26.1 の冒頭（Karaokeは §26.3 が定めることの参照）、§26.3（新設。`API-PUB-KRK-001`〜`006`、`API-PUB-006`〜`009`）、§27（`unavailable_reason` の列挙への `SALES_NOT_STARTED` の追加と §26.3 の参照）、§61 Acceptance 67へ反映した（プロジェクト所有者の決定、2026-12-26。`SPEC-000` §8）。新しいerror code・State・Capability・Operation・DB列は追加していない（`SALES_NOT_STARTED` は `API-PUR-ELG-001`・`API-PUB-005` の既存のreasonである）。現在の契約は本文を正とし、以下の要求はその経緯の記録である。
+- 対象: SPEC-110 §26、§26.1 の冒頭、§26.3（新設）、§27、§61。§26.1・§26.2 の各Rule、`API-PUR-ELG-001`、`API-PUR-KRK-001` の本文は変更しない。
+- 現在の仕様（改訂前）: §26 は `API-PUB-006`〜`009` を「Karaoke sales guide」「1-hour buckets」「slots」「Slot detail / availability」とするだけで、§26.1 はKaraokeの応答を対象外としていた。§27 はSlot 1件の形、公開しない情報、bucketの集約の基準と取得失敗、購入Operationがないreleaseの `SALES_STOPPED` だけを定めていた。販売案内の応答、bucketの形、Path `{date}` の形式と検証、Slotのない日の応答、Slot一覧の順序、Slot詳細の形とNot found、EventとKaraoke Sales Configurationの件数の扱い、販売開始前の表し方（§27 の列挙に `SALES_NOT_STARTED` がなかった）、判定順と判定時刻、失敗のcodeが定まっていなかった。`SPEC-090` §32 はこれらを本書に委ねている。
+- 要求する変更（決定）:
+  1. §26.1 の共通規則（`API-PUB-READ-001`・`002`・`004`・`006`）を4 Operationに適用する。Eventまたは当該EventのKaraoke Sales Configurationが0件（`SPEC-180` `INF-SEED-006` の保留を含む）なら、単一resourceの `006`・`009` は `404`、一覧の `007`・`008` は `items: []`、いずれかが2件以上なら4 Operationとも `500`。
+  2. Karaoke Sales ConfigurationとExclusive ScopeはPublication Stateを持たないため、当該EventのSlotを `state` によらず公開対象とし、`state` は販売状態で表す。
+  3. Slotの業務日とhourは `usage_start` の `Asia/Tokyo` で1つだけに分類する。`{date}` は実在する暦日（年0001〜9999）だけを受け、それ以外は照会前に `400`。Slotのない業務日は `200` の `items: []`。販売対象日は当該Eventの全Slot（全 `state`、過去を含む）の業務日の重複のない昇順。
+  4. 販売案内（`006`）の販売状態は `API-PUB-005`・`API-PUB-GDS-003` と同じ順（開始前 → 終了 → 停止・未登録）とする。
+  5. Slotの販売状態は、§27 の既存の規則（購入Operationがないreleaseでは `HELD`・`SOLD` 以外を販売設定によらず `SALES_STOPPED`）を変えず、`HELD` → `SOLD` → Slotの停止・未登録 → 開始前 → 終了 → `SUSPENDED` → 支払時間不足（`usage_end - 30分`）の順とする。販売開始前を区別するため、§27 の列挙に既存のreason `SALES_NOT_STARTED` を加える。判定時刻は行を読む同じSQL文の `statement_timestamp()`。`HELD` はSlotの `state` で判定する。
+  6. 応答の形: `006` は販売設定の名前・価格・販売期間・`purchase_limit`・標準の利用分数と整備分数・販売状態・販売対象日。`007` は `{ hour, total_count, available_count }` をSlotのあるhourだけ。`008` は §27 の形を `usage_start ASC, public_ref ASC` で全件。`009` は §27 の形に価格と `purchase_limit` を加える。Exclusive Scope、Slotの `state`・`cycle_end` は返さない。判定・分類に使う値が有限の時刻でないか列挙にない場合は、応答に含まれるかどうかによらず `503 TEMPORARY_UNAVAILABLE` とする（`API-PUB-READ-006` の延長。レビューの指摘を受けた利用者の決定、2026-12-26）。`usage_start` が非有限、または業務日が年0001〜9999の範囲外のSlot（業務日を決められないSlot）はどの業務日にも分類せず、当該Eventに1件でもあれば `006` と、指定の業務日によらず `007`・`008` を `503` とする（当該Slotの `009` も `503`。PR #177 のレビューの指摘への対応、2026-12-27）。EventとKaraoke Sales Configurationの件数の判定はSlotの照会より先に行う。
+  7. `SPEC-090` §9.2 の4（overlap）は排他制約で常に成立するため評価せず、7（販売隔離）は公開readでは評価しない。`API-PUR-KRK-001` をroute registryに登録する変更は、7の評価を、購入開始と本節の公開読取（Slotの販売状態と `available_count`）の両方について、同じ変更か先行する変更で定める。
+- 検討した別案: 販売設定が0件のとき `006` を `200` のnullableな形（例: `{ sales: null }`）で返す案（§19 のdataをOperationごとにnullableにする前例になる。単一resourceの `001`・`004`・`011` の `404` と揃えた）。2件以上を `503 TEMPORARY_UNAVAILABLE` とする案（再試行で直らない前提の破れであり、Eventの2件以上と揃えた）。Slotの判定で販売期間を未登録より先にする案（§27 の「販売設定の現在値によらず」の書き換えになる）。販売開始前を `SALES_STOPPED` で表す案（`SPEC-050` §13.1 の開始前と停止の区別をSlotで失う）。SlotにExclusive ScopeのPublic Referenceと名前を返す案（`PG-KRK-002`・`003` の表示項目になく、§55 の最小化に従って返さない。必要になればfieldの追加で足せる）。Slotの生の `state` を返す案。bucketのhourを開始のinstantで返す案、24 hourをすべて返す案（Slotのないhourを「空き0」と読ませるおそれ）。販売対象日を未来のSlotや `AVAILABLE` のSlotがある日に限る案（今のreleaseでは空になり「対象日なし」に見える）。§9.2 の7をConsistency Review Caseから評価する案（新しいgrantとreasonの意味づけが要る）。日付で絞る `007`・`008` で当該Eventの全Slotの値を毎回検証する案（業務日を決められないSlotに限れば指定日の結果を決められ、他の日のSlotの `usage_end`・`state` の不正で無関係な日まで失敗させない）。いずれも採らなかった。
+- 理由: 応答の形がないと、実装は §16 / `SPEC-190` `DEV-API-003` のZod応答schemaを仕様なしに決めることになり、Web（`PG-KRK-001`〜`003`）が接続先の形を決められない。応答fieldはDB列（`SPEC-100` §15.2・§28）から管理専用の列と占有の情報を除いたもので、§55 の範囲に収まる。§27 の既存の規則と `API-PUB-005`・`API-PUB-GDS-003` の語彙を使い、新しいreasonを作らない。
+- 変更しない場合の影響: `API-PUB-006`〜`009` を実装・試験できない（期待値を仕様から導けない）。`UCR-RELSCOPE-001` の「Karaokeの枠が見えて、すべて購入できない」（`SPEC-200` §48）の根拠になるAPIの契約がなく、`SPEC-170` `TST-SEED-001` (3) の `006`・`008` の確認ができない。
+- 影響を受ける可能性がある仕様書: SPEC-170（§27.2 に `TST-API-011` を同じ改訂で追加）、SPEC-090（§9・§32。変更不要。§9.2 の7の扱いは本UCRが `API-PUR-KRK-001` の前提として記録した）、SPEC-050（§13.1〜13.3。変更不要。前後の販売対象日はWebが `006` の `sale_dates` から求める）、SPEC-180（`INF-SEED-006`。変更不要）、SPEC-100（変更不要）、SPEC-140（変更不要）、SPEC-200（`ACC-BIZ-010`・`014`。変更不要）。
+
+### UCR-100-007 — INCORPORATED（SPEC-100起票）
+
+- **Status:** `INCORPORATED`（本改訂 v2.31.0、`SPEC-100` v2.14.0）。§10 に、responseの絶対時刻をmillisecondへ切り捨てて表すこと、`expected_updated_at` を §10 のcanonical形式だけで受けること、millisecondへ切り捨てた `updated_at` と照合すること、その表の行の `updated_at` がどの更新でもmillisecondの表記で前値より必ず進むことを加え、§61 Acceptance 68を追加した。§47.1 の「`updated_at` は必ず前値より進め」は `SPEC-100` `DB-TIM-004` で満たされるので本文を変えていない。新しいerror code・state・Capability・Operationは追加していない。要求・理由・検討した別案・範囲外の事項は `SPEC-100` §70 `UCR-100-007` に記録した。
+
+### UCR-070-004 — INCORPORATED（SPEC-070起票）
+
+- **Status:** `INCORPORATED`（本改訂 v2.32.0）。§32 手順13・15、§32.1、`API-ADM-REC-004` のPreconditionに、確定の前にStripeからPaymentIntentと `latest_charge` のChargeを取り直し、Business Confirmation transactionがOrder `CONFIRMED` と同じtransactionでPayment Bindingに記録することを加えた。§32.1 に、確定の前提（`SPEC-150` `REL-PAY-017`、`UCR-150-011`）の確認を参照として加えた。HTTP応答・error code・Operationは変えない。要求・理由・検討した別案は `SPEC-070` §55 `UCR-070-004` と `SPEC-150` §67 `UCR-150-011` に記録した。
+
+### UCR-150-011 — INCORPORATED（SPEC-150起票）
+
+- **Status:** `INCORPORATED`（本改訂 v2.32.0）。§32 手順15と §32.1 に、確定のtransactionの前提の確認と、成り立たない場合のOrder・Case・Receipt（`REVIEW_REQUIRED`）の記録を参照として加えた。`API-ADM-REC-004` と §61 Acceptance 69 に、前提が成り立たない場合はCaseをcommitしてから既存の `409 CONSISTENCY_REVIEW_REQUIRED` を返し、Transport Idempotencyの記録を書かないことを加えた（`SPEC-150` `REL-REC-018` の `API-ORD-002` と同じ扱い）。Pull Request #173 のレビューを受けて、Orderの変更は業務更新であり §18.1 `API-IDM-004` と食い違うため、記録は成功の場合と同じ位置でINSERTし、同じcommitで確定する形に改めた。同じレビューを受けて、§32 手順14に、`SPEC-070` §19 の11・12を手順14では確かめず手順15のtransactionが確かめることを加えた（`SPEC-070` `PAY-WHK-017`）。新しいOperation・error code・Stateは加えない。要求・理由・検討した別案は `SPEC-150` §67 `UCR-150-011` に記録した。
