@@ -102,6 +102,8 @@ export function buildReconciliationRig(options: ReconciliationRigOptions) {
   const calls = { claim: 0, precheck: 0, markFailed: 0, bind: 0, create: 0, lookup: 0 };
   /** Every store answer in order (a case reads providerCallDeadlineMs of the claim here). */
   const results: { method: StoreMethod; result: unknown }[] = [];
+  /** The limits (the item's deadline and signal, REL-REC-002) every store call was handed, in order. */
+  const storeLimits: { method: StoreMethod; limits: unknown }[] = [];
   const createOptions: unknown[] = [];
   const lookupOptions: unknown[] = [];
   const createRequests: CheckoutSessionRequest[] = [];
@@ -117,11 +119,14 @@ export function buildReconciliationRig(options: ReconciliationRigOptions) {
   });
   const wrap =
     <M extends StoreMethod>(method: M) =>
-    async (input: Parameters<(typeof realStore)[M]>[0]) => {
+    async (input: Parameters<(typeof realStore)[M]>[0], limits?: unknown) => {
       calls[method] += 1;
       trace.push(`store:${method}`);
+      storeLimits.push({ method, limits });
       await hooks.beforeStore?.(method);
-      const result = await (realStore[method] as (value: unknown) => Promise<unknown>)(input);
+      const result = await (
+        realStore[method] as (value: unknown, limits?: unknown) => Promise<unknown>
+      )(input, limits);
       results.push({ method, result });
       trace.push(`store:${method}:returned`);
       await hooks.afterStore?.(method, result);
@@ -192,6 +197,7 @@ export function buildReconciliationRig(options: ReconciliationRigOptions) {
     trace,
     calls,
     results,
+    storeLimits,
     /** The claim's providerCallDeadlineMs (the monotonic value of start + 30 minutes), when the claim proceeded. */
     providerCallDeadlineMs(): number {
       const claim = results.find((entry) => entry.method === "claim")?.result as

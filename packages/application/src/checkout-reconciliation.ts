@@ -45,6 +45,17 @@ export type CheckoutReconciliationContext = {
   readonly signal: AbortSignal;
 };
 
+/**
+ * The item's limits, handed to every store transaction (REL-REC-002, SPEC-150 section 9): `deadlineAt` is the item's deadline as an
+ * absolute value on `monotonicNow`, `signal` the item's signal. A transaction still running at the deadline, or when the signal
+ * aborts, ends there: before COMMIT it writes nothing and answers `unavailable`; during COMMIT the answer is `commit_unknown`
+ * (REL-TMO-003). Without limits a transaction has only its own 8 seconds.
+ */
+export type CheckoutReconciliationLimits = {
+  readonly deadlineAt: number;
+  readonly signal?: AbortSignal;
+};
+
 export type CheckoutReviewReason = "PAY_BINDING_INCONSISTENT" | "PAY_CHECKOUT_RESULT_UNRESOLVED";
 export type CheckoutReviewCondition =
   | "AMOUNT_MISMATCH"
@@ -194,9 +205,15 @@ export type CheckoutBindResult =
  * (SPEC-100 section 48) and judges with the database clock.
  */
 export interface CheckoutReconciliationStore {
-  claim(input: AttemptInput): Promise<CheckoutClaimResult>;
-  precheck(input: SessionInput): Promise<CheckoutPrecheckResult>;
-  markFailed(input: AttemptInput): Promise<CheckoutMarkFailedResult>;
+  claim(input: AttemptInput, limits?: CheckoutReconciliationLimits): Promise<CheckoutClaimResult>;
+  precheck(
+    input: SessionInput,
+    limits?: CheckoutReconciliationLimits,
+  ): Promise<CheckoutPrecheckResult>;
+  markFailed(
+    input: AttemptInput,
+    limits?: CheckoutReconciliationLimits,
+  ): Promise<CheckoutMarkFailedResult>;
   bind(
     input: SessionInput & {
       /** The lookup's status; `open` is only bound when the lookup is fresh (15 seconds, REL-PAY-014). */
@@ -204,6 +221,7 @@ export interface CheckoutReconciliationStore {
       /** The monotonic value read BEFORE the lookup was sent. */
       readonly lookupStartedAtMs: number;
     },
+    limits?: CheckoutReconciliationLimits,
   ): Promise<CheckoutBindResult>;
 }
 
@@ -290,6 +308,14 @@ async function reconcile(
 
   /** No new Provider call or transaction once the item's signal aborted or its 15 seconds are used (REL-REC-002). */
   const outOfTime = (): boolean => signal.aborted || itemDeadlineMs - monotonicNow() < 1;
+  /** Every transaction of the item ends at the item's deadline or when its signal aborts (REL-REC-002, PR #175 review 2). */
+  const limits: CheckoutReconciliationLimits = { deadlineAt: itemDeadlineMs, signal };
+  /**
+   * A transaction that answered `unavailable` once the item is out of time was stopped by the item's deadline (or its signal): the
+   * item's deadline, not a database failure. `commit_unknown` is never turned into this (REL-TMO-003).
+   */
+  const stoppedByDeadline = (result: { readonly status: string }): boolean =>
+    result.status === "unavailable" && outOfTime();
   /** REL-PAY-005: no Provider call at or after the request start + 30 minutes (`providerCallDeadlineMs`, set once claim has answered). */
   let providerDeadlineMs = Number.POSITIVE_INFINITY;
   const pastProviderDeadline = (): boolean => providerDeadlineMs - monotonicNow() < 1;
@@ -398,7 +424,8 @@ async function reconcile(
   if (outOfTime()) return done(still("ITEM_DEADLINE"));
 
   // ---- T1: claim ----
-  const claimed = await store.claim({ checkoutAttemptRef: attemptRef, execution });
+  const claimed = await store.claim({ checkoutAttemptRef: attemptRef, execution }, limits);
+  if (stoppedByDeadline(claimed)) return done(still("ITEM_DEADLINE"));
   switch (claimed.status) {
     case "proceed":
       break;
@@ -460,7 +487,11 @@ async function reconcile(
   };
 
   // ---- T2: REL-PAY-015 items 1 to 3, judged from the answer alone, before the lookup ----
-  const checked = await store.precheck({ checkoutAttemptRef: attemptRef, execution, session });
+  const checked = await store.precheck(
+    { checkoutAttemptRef: attemptRef, execution, session },
+    limits,
+  );
+  if (stoppedByDeadline(checked)) return done(still("ITEM_DEADLINE"));
   switch (checked.status) {
     case "continue":
       break;
@@ -493,7 +524,8 @@ async function reconcile(
 
   // ---- T3: the Session is over for good (PAY-CHK-007): only expired and unpaid ends the Attempt ----
   if (read.status === "expired" && read.paymentStatus === "unpaid") {
-    const failed = await store.markFailed({ checkoutAttemptRef: attemptRef, execution });
+    const failed = await store.markFailed({ checkoutAttemptRef: attemptRef, execution }, limits);
+    if (stoppedByDeadline(failed)) return done(still("ITEM_DEADLINE"));
     switch (failed.status) {
       case "failed":
         reportResolved();
@@ -509,13 +541,17 @@ async function reconcile(
   if (read.status !== "open" && read.status !== "complete") return done(still("LOOKUP_UNSETTLED"));
 
   // ---- T4: transaction B for the reconciliation ----
-  const bound = await store.bind({
-    checkoutAttemptRef: attemptRef,
-    execution,
-    session,
-    lookup: { status: read.status },
-    lookupStartedAtMs,
-  });
+  const bound = await store.bind(
+    {
+      checkoutAttemptRef: attemptRef,
+      execution,
+      session,
+      lookup: { status: read.status },
+      lookupStartedAtMs,
+    },
+    limits,
+  );
+  if (stoppedByDeadline(bound)) return done(still("ITEM_DEADLINE"));
   switch (bound.status) {
     case "bound":
       emit({

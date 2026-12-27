@@ -14,7 +14,13 @@
 //
 // Lock order (SPEC-100 §48): Order FOR UPDATE -> Attempt FOR UPDATE, in every method. Time: every judgement reads clock_timestamp()
 // once in a statement of its own, after the locks (a wait for a lock counts). The monotonic clock is read only for the 30 minute
-// deadline handed to the orchestration and for the 15 second freshness of an `open` lookup (REL-PAY-014).
+// deadline handed to the orchestration, for the 15 second freshness of an `open` lookup (REL-PAY-014) and to turn the item's
+// deadline into the transaction's (below).
+//
+// Every method takes the item's limits (REL-REC-002, SPEC-150 §9): the item's deadline on the monotonic clock and its signal. The
+// transaction ends at the earlier of that deadline and its own 8 seconds, or when the signal aborts: before COMMIT nothing is
+// written (unavailable), during COMMIT the result is commit_unknown (REL-TMO-003). A transaction never writes after the item has
+// been given up.
 //
 // Business changes and the RECOVERY_EXECUTION Audit Event (OBS-AUD-009) share a transaction: an Audit INSERT that fails rolls the
 // change back. An Audit Event is written for bound, FAILED and an Order moved to REVIEW_REQUIRED, never for the conversion alone,
@@ -26,6 +32,7 @@ import type {
   CheckoutMarkFailedResult,
   CheckoutPrecheckResult,
   CheckoutReconciliationExecution,
+  CheckoutReconciliationLimits,
   CheckoutReconciliationSession,
   CheckoutReconciliationStore,
   CheckoutReviewCondition,
@@ -152,6 +159,20 @@ function checkDeps(deps: unknown): Monotonic {
   if (monotonicNow === undefined) return () => performance.now();
   if (typeof monotonicNow !== "function") throw new RangeError("monotonicNow must be a function");
   return monotonicNow as Monotonic;
+}
+
+function checkLimits(value: unknown): CheckoutReconciliationLimits | undefined {
+  if (value === undefined) return undefined;
+  if (!isRecord(value)) throw new RangeError("limits must be an object");
+  const keys = Object.keys(value);
+  if (keys.some((key) => key !== "deadlineAt" && key !== "signal") || !keys.includes("deadlineAt"))
+    throw new RangeError("limits has an unexpected or missing field");
+  const { deadlineAt, signal } = value;
+  if (typeof deadlineAt !== "number" || !Number.isFinite(deadlineAt))
+    throw new RangeError("deadlineAt must be a finite number");
+  if (signal !== undefined && !(signal instanceof AbortSignal))
+    throw new RangeError("signal must be an AbortSignal");
+  return value as CheckoutReconciliationLimits;
 }
 
 // ---- shared steps ----
@@ -371,7 +392,12 @@ async function immediateFinding(
   return undefined;
 }
 
-/** REL-PAY-015 item 4 (SPEC-110 §29 steps 7 and 9), in the order of the specification: the Order's State, the Payment Deadline, the resources. */
+/**
+ * REL-PAY-015 item 4 (SPEC-110 §29 steps 7 and 9), reported in the order of the specification: the Order's State, the Payment
+ * Deadline, the resources. The resources are read first and the Payment Deadline last: its clock_timestamp() is the last statement
+ * before the writes, so time spent on the resource check (a wait, a stall) is not left out of the judgement (§29 step 9, PR #175
+ * review 2). A Payment Deadline that has passed still wins over resources that are not held.
+ */
 async function bindBlocker(
   run: Run,
   locked: Locked,
@@ -383,7 +409,8 @@ async function bindBlocker(
     condition,
   });
   if (order.state !== "PREPARED") return unresolved("ORDER_NOT_PREPARED");
-  // bind_now: clock_timestamp() read once, after every lock and directly before the writes (the same statement as transaction B).
+  const held = await resourcesHeld(run, order.id);
+  // bind_now: clock_timestamp() read once, after every lock and every other read, directly before the writes.
   const deadline = (
     await run<{ ahead: boolean }>(
       `WITH n AS MATERIALIZED (SELECT clock_timestamp() AS now),
@@ -394,7 +421,7 @@ async function bindBlocker(
   )[0];
   if (deadline === undefined) throw new Error("Deadline check returned no row");
   if (!deadline.ahead) return unresolved("PAYMENT_DEADLINE_PASSED");
-  if (!(await resourcesHeld(run, order.id))) return unresolved("RESOURCES_NOT_HELD");
+  if (!held) return unresolved("RESOURCES_NOT_HELD");
   return undefined;
 }
 
@@ -404,13 +431,24 @@ export function createCheckoutReconciliationRepository(
 ): CheckoutReconciliationStore {
   const monotonic = checkDeps(deps);
 
+  /** The item's deadline (monotonic) as a `performance.now()` value for `transaction()`: the time left to it, from now on that clock. */
+  const transactionLimits = (limits: CheckoutReconciliationLimits | undefined) =>
+    limits === undefined
+      ? {}
+      : {
+          deadlineAt: performance.now() + (limits.deadlineAt - readMonotonic(monotonic)),
+          ...(limits.signal === undefined ? {} : { signal: limits.signal }),
+        };
+
   async function single<T extends { status: string }>(
     name: string,
+    limits: CheckoutReconciliationLimits | undefined,
     work: (client: PoolClient, run: Run) => Promise<T>,
   ): Promise<T | { status: "commit_unknown" } | { status: "unavailable" }> {
     try {
       const done = await transaction(pool, (client) => work(client, runOn(client)), {
         queryName: `${QUERY_PREFIX}.${name}`,
+        ...transactionLimits(limits),
       });
       return done.status === "committed" ? done.value : { status: "commit_unknown" };
     } catch (error) {
@@ -657,28 +695,31 @@ export function createCheckoutReconciliationRepository(
 
   return {
     /** T1: see the header. Defects (a missing privilege, an UNKNOWN Attempt without a request start) throw. */
-    async claim(rawInput) {
+    async claim(rawInput, rawLimits) {
       const input = checkAttemptInput(rawInput);
-      return single("claim", (client, run) => claimWork(client, run, input));
+      const limits = checkLimits(rawLimits);
+      return single("claim", limits, (client, run) => claimWork(client, run, input));
     },
 
     /** T2: REL-PAY-015 items 1 to 3 on the Provider's answer, before the lookup. */
-    async precheck(rawInput) {
+    async precheck(rawInput, rawLimits) {
       const input = checkAttemptInput(rawInput, ["session"]) as AttemptInput & {
         session: CheckoutReconciliationSession;
       };
       checkSession(input.session);
-      return single("precheck", (client, run) => precheckWork(client, run, input));
+      const limits = checkLimits(rawLimits);
+      return single("precheck", limits, (client, run) => precheckWork(client, run, input));
     },
 
     /** T3: the lookup said expired + unpaid (REL-PAY-014): the Attempt is FAILED, nothing else changes. */
-    async markFailed(rawInput) {
+    async markFailed(rawInput, rawLimits) {
       const input = checkAttemptInput(rawInput);
-      return single("mark_failed", (client, run) => markFailedWork(client, run, input));
+      const limits = checkLimits(rawLimits);
+      return single("mark_failed", limits, (client, run) => markFailedWork(client, run, input));
     },
 
     /** T4: transaction B for the reconciliation. `lookupStartedAtMs` is the monotonic value read before the lookup was sent. */
-    async bind(rawInput) {
+    async bind(rawInput, rawLimits) {
       const input = checkAttemptInput(rawInput, [
         "session",
         "lookup",
@@ -694,7 +735,8 @@ export function createCheckoutReconciliationRepository(
         throw new RangeError("lookup status must be open or complete");
       if (typeof input.lookupStartedAtMs !== "number" || !Number.isFinite(input.lookupStartedAtMs))
         throw new RangeError("lookupStartedAtMs must be a finite number");
-      return single("bind", (client, run) => bindWork(client, run, input));
+      const limits = checkLimits(rawLimits);
+      return single("bind", limits, (client, run) => bindWork(client, run, input));
     },
   };
 }

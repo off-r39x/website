@@ -50544,7 +50544,7 @@
       "fault_points": [],
       "expected_http": null,
       "expected_domain_postconditions": [
-        "open answer, open lookup, transaction B passes -> bound { orderRef } (no Session ID or URL in the result); a Session already complete is bound without a freshness limit"
+        "open answer, open lookup, transaction B passes -> bound { orderRef } (no Session ID or URL in the result); a Session already complete is bound (its lack of a freshness limit is pinned at the repository by TC-REL-PAY-014-403; through the orchestration the bind is bounded by the item's 15 seconds, TC-REL-REC-002-401)"
       ],
       "expected_db_postconditions": [
         "Attempt SUCCEEDED, exactly one active Payment Binding with the Session ID, amount and currency of the Order, the Order AWAITING_PAYMENT, no Case, one RECOVERY_EXECUTION Audit Event (SYSTEM_WORKER, RECON.CHECKOUT.UNKNOWN, the item's operation_execution_id, a recovery_execution_id, COMMITTED)"
@@ -50665,7 +50665,7 @@
       "fault_points": [],
       "expected_http": null,
       "expected_domain_postconditions": [
-        "bind with an open lookup exactly 15000 ms after the clock was read -> bound; 15001 ms -> stale_lookup; a complete lookup is bound after 20 s; markFailed is not time-limited; through the orchestration (the time passing between the last deadline check and the bind transaction) the stale item is still_unknown STALE_LOOKUP and the next call binds",
+        "bind with an open lookup exactly 15000 ms after the clock was read -> bound; 15001 ms -> stale_lookup; a complete lookup is bound after 20 s; markFailed is not time-limited; through the orchestration 15001 ms passing between the last deadline check and the bind transaction exceed the item's 15 seconds as well (they began before the lookup), so the bind transaction stops at the item's deadline: still_unknown ITEM_DEADLINE, nothing written, and the next call binds (REL-REC-002, PR #175 review 2)",
         "The freshness is judged after REL-PAY-015 items 1 to 3 and before item 4 (PR #175 review, plan v2.4): an open lookup of 15001 ms with the Order AWAITING_PAYMENT -> stale_lookup; of exactly 15000 ms -> review_required ORDER_NOT_PREPARED (provider_status open); a complete lookup of 20 s with the Order AWAITING_PAYMENT -> review_required (provider_status complete); an open lookup of 15001 ms with item 3 found in transaction B -> review_required ATTEMPT_BINDING_SESSION_MISMATCH (provider_status open)"
       ],
       "expected_db_postconditions": [
@@ -50861,6 +50861,39 @@
       "critical": true
     },
     {
+      "test_case_id": "TC-REL-PAY-015-406",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "REL-PAY-015",
+        "SPEC-110-29",
+        "REL-REC-020",
+        "SPEC-150-21",
+        "SPEC-170-50"
+      ],
+      "system_invariant_ids": [
+        "INV-010-10"
+      ],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (through the PR-L1-3d grants migration, *_checkout_reconciliation_case_grants.sql); the transactions run as app_reconciliation_runtime over verified TLS (privileges of 0018 and the Case grants of 0021); states are written and read back on the administrator connection (fixtures of tests/harness/db/checkout-reconciliation-fixtures.ts and checkout-attempt-fixtures.ts; the PREPARED Order and the request start come from the real 3b/purchase repositories as app_api_runtime); synthetic data only (Session IDs cs_test_..., example.com, sk_test_synthetic; no real Stripe ID, Email address or Secret); fails, never skips, without TEST_DATABASE_URL and TEST_DATABASE_CA; clock_timestamp() of the reconciliation pool is controlled (withControlledClockTimestamp, an Attempt that started at 2031-06-15 12:00:00 UTC) and moved while the bind waits; app.entry_sales_allocations is held ACCESS EXCLUSIVE by an administrator session so the bind waits in its resource check (pg_stat_activity, untilBlockedAs), and is let go within lock_timeout",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "With clock_timestamp() 1 microsecond before the Payment Deadline (the Session's created + 30 minutes) when the bind starts, and exactly the deadline while it waits in the resource check: review_required PAY_CHECKOUT_RESULT_UNRESOLVED / PAYMENT_DEADLINE_PASSED (provider_status complete, the Order moved); the same wait with the clock left 1 microsecond before the deadline -> bound; a passed Payment Deadline together with released Allocations -> PAYMENT_DEADLINE_PASSED (the specification's order of item 4)"
+      ],
+      "expected_db_postconditions": [
+        "The Review: one Case, the Order PREPARED -> REVIEW_REQUIRED with one Audit Event, the Attempt UNKNOWN, no Binding; the bind: the Order AWAITING_PAYMENT"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
       "test_case_id": "TC-REL-PAY-005-401",
       "level": "Integration",
       "suite": "integration",
@@ -51004,13 +51037,46 @@
       "expected_http": null,
       "expected_domain_postconditions": [
         "An aborted signal starts no transaction and no Provider call (ITEM_DEADLINE); after the creator the item does not go on; the creator gets maxInvocations 1 and deadlineAt <= start + 15 s; the lookup gets the remaining time as deadlineAt; a spent budget skips the lookup",
-        "A lookup that answers expired, open or complete after the item's 15 seconds ended on the monotonic clock, with the signal not aborted, starts neither markFailed nor bind (ITEM_DEADLINE); 1 ms before the end the bind still runs (PR #175 review)"
+        "A lookup that answers expired, open or complete after the item's 15 seconds ended on the monotonic clock, with the signal not aborted, starts neither markFailed nor bind (ITEM_DEADLINE); 1 ms before the end the bind still starts, handed the item's deadline, and the 1 ms left bounds it: behind a held Order row it stops at the deadline (ITEM_DEADLINE) and writes nothing (PR #175 review 2)",
+        "Every transaction of the item (claim, precheck, bind; markFailed on the expired path) is handed { deadlineAt: the item's start + 15000 ms on the shared monotonic clock, signal: the item's signal }; the signal aborting while the bind waits for the Order lock stops the bind: still_unknown ITEM_DEADLINE (PR #175 review 2)"
       ],
-      "expected_db_postconditions": ["The aborted and budget-spent items write nothing, including a lookup answered after the item's deadline"],
+      "expected_db_postconditions": ["The aborted and budget-spent items write nothing, including a lookup answered after the item's deadline; a bind stopped by the item's deadline or signal writes nothing, also after the Order row is let go"],
       "expected_provider_postconditions": [
         "The lookup is bounded by start + 30 minutes too (REL-PAY-005): its deadlineAt is no later than providerCallDeadlineMs; when the clock has reached providerCallDeadlineMs after the creator no lookup is sent and no bind follows (still_unknown ITEM_DEADLINE, nothing written); with performance.now as the one clock and the options forwarded to the production lookup the deadlineAt is an absolute performance.now value fixed by the item's 15 seconds (the Attempt is far from its 30 minutes, so no slow machine changes the result), and a lookup whose deadline passes before it is sent sends nothing and is still_unknown ITEM_DEADLINE, not LOOKUP_FAILED",
         "The production lookup ends at deadlineAt with a temporary failure; a deadline in the past sends nothing"
       ],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-REC-002-402",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "REL-REC-002",
+        "REL-TMO-003",
+        "SPEC-150-9",
+        "SPEC-170-50"
+      ],
+      "system_invariant_ids": [
+        "INV-010-10"
+      ],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (through the PR-L1-3d grants migration, *_checkout_reconciliation_case_grants.sql); the transactions run as app_reconciliation_runtime over verified TLS (privileges of 0018 and the Case grants of 0021); states are written and read back on the administrator connection (fixtures of tests/harness/db/checkout-reconciliation-fixtures.ts and checkout-attempt-fixtures.ts; the PREPARED Order and the request start come from the real 3b/purchase repositories as app_api_runtime); synthetic data only (Session IDs cs_test_..., example.com, sk_test_synthetic; no real Stripe ID, Email address or Secret); fails, never skips, without TEST_DATABASE_URL and TEST_DATABASE_CA; a fake monotonic clock read before the lookup and before the bind (createFakeMonotonicClock); the item's limits are a deadline on performance.now (the store's default monotonic clock) and an AbortController's signal; the Order row is held by an administrator session (holdOrderLock) and the wait is observed in pg_stat_activity (untilBlockedAs)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "A bind handed a deadline 5 s ahead binds as before; a bind whose deadline (600 ms) passes while it waits for the Order lock answers unavailable, although the lock is let go before lock_timeout; a markFailed whose signal aborts during the same wait answers unavailable; a deadline already passed or a signal already aborted answers unavailable without converting a PENDING Attempt past 60 seconds; limits that are not { deadlineAt: finite number, signal?: AbortSignal } are a RangeError before any transaction"
+      ],
+      "expected_db_postconditions": [
+        "Nothing is written by a stopped transaction, also after the Order row is let go (the Attempt UNKNOWN or PENDING, no Binding, the Order PREPARED, no Case, the Audit Event count unchanged)"
+      ],
+      "expected_provider_postconditions": [],
       "expected_observability": [],
       "sensitivity_class": "synthetic",
       "critical": true

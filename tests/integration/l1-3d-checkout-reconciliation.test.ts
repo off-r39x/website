@@ -3,6 +3,7 @@
 import "../harness/db/isolated-database.ts";
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
+import { setTimeout as delay } from "node:timers/promises";
 import { Client, type Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { checkoutReturnUrl } from "../../packages/application/src/checkout-reconciliation.ts";
@@ -39,8 +40,11 @@ import {
   WEB_ORIGIN,
 } from "../harness/db/checkout-reconciliation-fixtures.ts";
 import {
+  holdOrderLock,
   installConflictingBindingFault,
+  type OrderLockHolder,
   RECON_ROLE,
+  untilBlockedAs,
 } from "../harness/db/checkout-reconciliation-hooks.ts";
 import {
   buildReconciliationRig,
@@ -244,12 +248,9 @@ describe("TC-PAY-CHK-009-401 an UNKNOWN Attempt whose Session exists and can be 
     expect(rig.eventsOf("reconciliation.item.completed")).toHaveLength(1);
   });
 
-  it("TC-PAY-CHK-009-401 a Session that is already complete at Stripe (paid after the answer was lost) is bound too, and the lookup says so (no freshness limit for complete: 60 seconds pass between the orchestration's last deadline check and the locks of the bind transaction)", async () => {
+  it("TC-PAY-CHK-009-401 a Session that is already complete at Stripe (paid after the answer was lost) is bound too, and the lookup says so (a complete lookup has no freshness limit: TC-REL-PAY-014-403 binds it 20 seconds later at the repository; through the orchestration the bind is bounded by the item's 15 seconds, TC-REL-REC-002-401, PR #175 review 2)", async () => {
     const { attempt, rig } = await scenario({ reached: true });
     rig.double.setSessionStatus(sessionIdOf(rig, attempt), "complete");
-    rig.hooks.beforeStore = (method) => {
-      if (method === "bind") rig.clock.advance(60_000);
-    };
     expect(await rig.run(attempt.ref)).toEqual({
       status: "bound",
       orderRef: attempt.order.orderRef,
@@ -954,14 +955,82 @@ describe("TC-REL-REC-002-401 the item has a 15 second budget: nothing new starts
       expect(await reconState(admin, attempt)).toEqual(before);
     });
 
-  it("TC-REL-REC-002-401 the lookup answers open 1 ms before the item's 15 seconds end: the bind transaction still starts and binds (the check is the item's deadline, not more)", async () => {
+  it("TC-REL-REC-002-401 the lookup answers open 1 ms before the item's 15 seconds end: the bind transaction still starts (the check is the item's deadline, not more), handed the item's deadline, and the 1 ms left bounds it: with the Order row held by another session it cannot finish, stops at the deadline, and nothing is written (PR #175 review 2)", async () => {
     const { attempt, rig } = await scenario({ reached: true });
     const itemStart = rig.clock.now();
-    rig.hooks.afterLookup = () => rig.clock.set(itemStart + 14_999);
-    expect(await rig.run(attempt.ref)).toEqual({
-      status: "bound",
-      orderRef: attempt.order.orderRef,
+    let holder: OrderLockHolder | undefined;
+    rig.hooks.afterLookup = async () => {
+      rig.clock.set(itemStart + 14_999);
+      holder = await holdOrderLock(url as string, attempt.order.orderId);
+    };
+    // The 1 ms went by while the transaction ran: the clock the orchestration reads afterwards shows it.
+    rig.hooks.afterStore = (method) => {
+      if (method === "bind") rig.clock.set(itemStart + 15_000);
+    };
+    const before = await reconState(admin, attempt);
+    try {
+      expect(await rig.run(attempt.ref)).toEqual({
+        status: "still_unknown",
+        converted: false,
+        reason: "ITEM_DEADLINE",
+      });
+    } finally {
+      await holder?.release();
+    }
+    expect(rig.calls.bind).toBe(1);
+    expect(rig.storeLimits.find((entry) => entry.method === "bind")?.limits).toMatchObject({
+      deadlineAt: itemStart + 15_000,
     });
+    await delay(300);
+    expect(await reconState(admin, attempt)).toEqual(before);
+  });
+
+  it("TC-REL-REC-002-401 every transaction of the item (claim, precheck, bind; markFailed on the expired path) is handed the item's deadline (its start + 15000 ms on the shared monotonic clock) and the item's signal (PR #175 review 2)", async () => {
+    for (const lookup of ["open", "expired"] as const) {
+      const { attempt, rig } = await scenario({ reached: true });
+      if (lookup === "expired") rig.double.setSessionStatus(sessionIdOf(rig, attempt), "expired");
+      const controller = new AbortController();
+      const itemStart = rig.clock.now();
+      const result = await rig.run(attempt.ref, { signal: controller.signal });
+      expect(result.status).toBe(lookup === "open" ? "bound" : "failed");
+      expect(rig.storeLimits.map((entry) => entry.method)).toEqual(
+        lookup === "open" ? ["claim", "precheck", "bind"] : ["claim", "precheck", "markFailed"],
+      );
+      for (const entry of rig.storeLimits)
+        expect(entry.limits).toEqual({ deadlineAt: itemStart + 15_000, signal: controller.signal });
+    }
+  });
+
+  it("TC-REL-REC-002-401 the item's signal aborts while the bind waits for the Order lock (another session holds the row): the bind stops there, still_unknown ITEM_DEADLINE, and nothing is written, also after the row is let go (PR #175 review 2)", async () => {
+    const { attempt, rig } = await scenario({ reached: true });
+    const controller = new AbortController();
+    let holder: OrderLockHolder | undefined;
+    let bindStarted: () => void = () => undefined;
+    const started = new Promise<void>((resolve) => {
+      bindStarted = resolve;
+    });
+    rig.hooks.afterLookup = async () => {
+      holder = await holdOrderLock(url as string, attempt.order.orderId);
+    };
+    rig.hooks.beforeStore = (method) => {
+      if (method === "bind") bindStarted();
+    };
+    const before = await reconState(admin, attempt);
+    try {
+      const running = rig.run(attempt.ref, { signal: controller.signal });
+      await started;
+      expect(await untilBlockedAs(admin, [RECON_ROLE], 1)).toHaveLength(1);
+      controller.abort();
+      expect(await running).toEqual({
+        status: "still_unknown",
+        converted: false,
+        reason: "ITEM_DEADLINE",
+      });
+    } finally {
+      await holder?.release();
+    }
+    await delay(300);
+    expect(await reconState(admin, attempt)).toEqual(before);
     expect(rig.calls.bind).toBe(1);
   });
 

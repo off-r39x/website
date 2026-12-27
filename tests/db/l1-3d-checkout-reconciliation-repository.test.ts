@@ -26,6 +26,9 @@
 //   bind(input)        T4, input adds `session`, `lookup: { status: "open" | "complete" }`, `lookupStartedAtMs` (the monotonic value read BEFORE the lookup was sent).
 //                      -> { status: "bound", orderRef } | already_resolved | a Review result | { status: "stale_lookup" } (open and more than 15000 ms; nothing written)
 //                         | commit_unknown | unavailable
+//   limits             every method takes an optional second argument `{ deadlineAt, signal? }`: the item's deadline as an absolute value on
+//                      `monotonicNow`, and its signal (REL-REC-002, PR #175 review 2). The transaction ends at the earlier of that deadline and its
+//                      own 8 seconds, or when the signal aborts: before COMMIT nothing is written (unavailable); during COMMIT commit_unknown.
 //   Review result      { status: "review_required", orderRef, caseRef, reason, condition, caseLifecycle: "OPEN"|"RECURRENCE"|"DEDUPE", orderMovedToReview }
 //                      | { status: "review_already_open", orderRef, caseRef }
 //   Neither a result nor a Case `details` ever carries a Session ID, a URL, an amount or a key (SPEC-100 DB-XFN-004, REL-REC-020).
@@ -33,6 +36,7 @@
 // Synthetic data only. Needs TEST_DATABASE_URL and TEST_DATABASE_CA and fails (does not skip) without them.
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
+import { setTimeout as delay } from "node:timers/promises";
 import { Client, Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createCheckoutReconciliationRepository } from "../../packages/db/src/transactions/checkout-reconciliation.ts";
@@ -43,6 +47,7 @@ import {
   readAttempts,
   readBindings,
   readOrder,
+  releaseAllocations,
   seedKaraokeOrder,
   setOrderState,
   shifted,
@@ -64,8 +69,10 @@ import {
   stringsOf,
 } from "../harness/db/checkout-reconciliation-fixtures.ts";
 import {
+  holdOrderLock,
   installAuditInsertFault,
   RECON_ROLE,
+  untilBlockedAs,
 } from "../harness/db/checkout-reconciliation-hooks.ts";
 import { buildReconciliationRig } from "../harness/db/checkout-reconciliation-rig.ts";
 import { startCommitAcknowledgementDropProxy } from "../harness/db/commit-proxy.ts";
@@ -567,7 +574,7 @@ describe("TC-REL-PAY-014-403 the freshness of an `open` lookup is judged inside 
     expect(await readAudits(admin, ids.operationExecutionId)).toHaveLength(1);
   });
 
-  it("TC-REL-PAY-014-403 through the orchestration: the lookup answers open within the item's 15 seconds, and 15001 ms pass between the orchestration's last deadline check and the locks of the bind transaction (a lock wait, a stalled process) -> still_unknown STALE_LOOKUP with nothing written; the next call starts over (same key, new lookup) and binds. (Time that passes before that check is the item's deadline instead, TC-REL-REC-002-401.)", async () => {
+  it("TC-REL-PAY-014-403 through the orchestration: the lookup answers open within the item's 15 seconds, and 15001 ms pass between the orchestration's last deadline check and the bind transaction (a stalled process): the item's 15 seconds, which began before the lookup, are over as well, so the bind transaction stops at the item's deadline (REL-REC-002, PR #175 review 2) -> still_unknown ITEM_DEADLINE with nothing written; the next call starts over (same key, new lookup) and binds. (The stale_lookup answer of transaction B itself is pinned by the cases above; time that passes before that check is TC-REL-REC-002-401.)", async () => {
     const attempt = await seedReconAttempt(admin, seedPool);
     const rig = buildReconciliationRig({
       storePool: reconPool,
@@ -581,7 +588,7 @@ describe("TC-REL-PAY-014-403 the freshness of an `open` lookup is judged inside 
     expect(await rig.run(attempt.ref)).toEqual({
       status: "still_unknown",
       converted: false,
-      reason: "STALE_LOOKUP",
+      reason: "ITEM_DEADLINE",
     });
     expect(await reconState(admin, attempt)).toEqual(before);
     delete rig.hooks.beforeStore;
@@ -882,5 +889,213 @@ describe("TC-REL-DB-008-401 a lost COMMIT acknowledgement of T3, T4 and a Review
     });
     expect(await reconState(admin, attempt)).toEqual(committed);
     expect(keysOf(next)).not.toContain("sessionId");
+  });
+});
+
+// ---- TC-REL-REC-002-402 -------------------------------------------------------------------------------------------------------
+
+describe("TC-REL-REC-002-402 every transaction of the item is bounded by what is left of the item's 15 seconds and by its signal: a transaction still running at the item's deadline, or when the signal aborts, stops there and commits nothing (REL-REC-002, SPEC-150 section 9, REL-TMO-003, PR #175 review 2)", () => {
+  const bindInput = (attempt: ReconAttempt) => ({
+    checkoutAttemptRef: attempt.ref,
+    execution: execution(),
+    session: sessionFactsFor(attempt),
+    lookup: { status: "complete" as const },
+    lookupStartedAtMs: performance.now(),
+  });
+
+  /** Runs `start` while another session holds the Order row, and lets the row go only when `releaseWhen` has resolved (after the transaction queued). */
+  async function behindOrderLock<T>(
+    attempt: ReconAttempt,
+    start: () => Promise<T>,
+    releaseWhen: () => Promise<void>,
+  ): Promise<{ result: T; queued: number[] }> {
+    const holder = await holdOrderLock(url as string, attempt.order.orderId);
+    try {
+      const running = start();
+      const queued = await untilBlockedAs(admin, [RECON_ROLE], 1);
+      await releaseWhen();
+      await holder.release();
+      return { result: await running, queued };
+    } finally {
+      await holder.release();
+    }
+  }
+
+  it("TC-REL-REC-002-402 a bind that finishes inside the item's deadline commits as before (the deadline is a limit, not a delay)", async () => {
+    const attempt = await seedReconAttempt(admin, seedPool);
+    expect(
+      await storeOf(reconPool).bind(bindInput(attempt), {
+        deadlineAt: performance.now() + 5_000,
+        signal: new AbortController().signal,
+      }),
+    ).toEqual({ status: "bound", orderRef: attempt.order.orderRef });
+    expect((await readOrder(admin, attempt.order.orderRef)).state).toBe("AWAITING_PAYMENT");
+  });
+
+  it("TC-REL-REC-002-402 the item's deadline passes while the bind waits for the Order lock: the transaction stops at the deadline (unavailable) and, once the lock is free, nothing has been written (no Binding, the Attempt UNKNOWN, the Order PREPARED, no Audit Event)", async () => {
+    const attempt = await seedReconAttempt(admin, seedPool);
+    const before = await reconState(admin, attempt);
+    const deadlineAt = performance.now() + 600;
+    const { result, queued } = await behindOrderLock(
+      attempt,
+      () => storeOf(reconPool).bind(bindInput(attempt), { deadlineAt }),
+      // The lock is let go 150 ms after the deadline and before lock_timeout (1 s): without the deadline the bind would take it and commit.
+      async () => {
+        await delay(Math.max(0, deadlineAt + 150 - performance.now()));
+      },
+    );
+    expect(queued).toHaveLength(1);
+    expect(result).toEqual({ status: "unavailable" });
+    await delay(300);
+    expect(await reconState(admin, attempt)).toEqual(before);
+    expect(first(before.checkout.attempts).result).toBe("UNKNOWN");
+  });
+
+  it("TC-REL-REC-002-402 the item's signal aborts while markFailed waits for the Order lock: the transaction stops (unavailable) and the Attempt stays UNKNOWN once the lock is free", async () => {
+    const attempt = await seedReconAttempt(admin, seedPool);
+    const before = await reconState(admin, attempt);
+    const controller = new AbortController();
+    const { result } = await behindOrderLock(
+      attempt,
+      () =>
+        storeOf(reconPool).markFailed(
+          { checkoutAttemptRef: attempt.ref, execution: execution() },
+          { deadlineAt: performance.now() + 10_000, signal: controller.signal },
+        ),
+      async () => {
+        controller.abort();
+        await delay(50);
+      },
+    );
+    expect(result).toEqual({ status: "unavailable" });
+    await delay(300);
+    expect(await reconState(admin, attempt)).toEqual(before);
+  });
+
+  it("TC-REL-REC-002-402 a deadline already passed or a signal already aborted starts no transaction: a PENDING Attempt past 60 seconds is not converted and nothing is written", async () => {
+    const attempt = await seedReconAttempt(admin, seedPool, { result: "PENDING" });
+    const before = await reconState(admin, attempt);
+    const aborted = new AbortController();
+    aborted.abort();
+    for (const limits of [
+      { deadlineAt: performance.now() - 1 },
+      { deadlineAt: performance.now() + 10_000, signal: aborted.signal },
+    ])
+      expect(
+        await storeOf(reconPool).claim(
+          { checkoutAttemptRef: attempt.ref, execution: execution() },
+          limits,
+        ),
+      ).toEqual({ status: "unavailable" });
+    expect(await reconState(admin, attempt)).toEqual(before);
+    expect(first(before.checkout.attempts).result).toBe("PENDING");
+  });
+
+  it("TC-REL-REC-002-402 the limits are checked: a deadline that is not a finite number, a signal that is not an AbortSignal or an unknown field is a RangeError before any transaction", async () => {
+    const attempt = await seedReconAttempt(admin, seedPool);
+    const store = storeOf(reconPool);
+    const input = { checkoutAttemptRef: attempt.ref, execution: execution() };
+    for (const limits of [
+      { deadlineAt: Number.NaN },
+      { deadlineAt: Number.POSITIVE_INFINITY },
+      { deadlineAt: "1000" },
+      { deadlineAt: 1000, signal: {} },
+      { deadlineAt: 1000, extra: true },
+      null,
+    ])
+      await expect(store.claim(input, limits as never)).rejects.toThrow(RangeError);
+  });
+});
+
+// ---- TC-REL-PAY-015-406 -------------------------------------------------------------------------------------------------------
+
+describe("TC-REL-PAY-015-406 transaction B judges the Payment Deadline with clock_timestamp() read after every other check, directly before the writes: a deadline that passes while the resources are being checked is a Review, never a bind (SPEC-110 section 29 step 9, REL-PAY-015 item 4, PR #175 review 2)", () => {
+  /** Payment Deadline of sessionFactsFor(attemptAtS(...)): created (S + 1 s) + 30 minutes. */
+  const DEADLINE_INTERVAL = "1801 seconds";
+
+  /**
+   * The bind of an Attempt that started at S, with clock_timestamp() 1 microsecond before the Payment Deadline. Another session holds
+   * app.entry_sales_allocations (ACCESS EXCLUSIVE), so the bind waits in the resource check; while it waits the database's clock moves to
+   * exactly the deadline when `passDeadline`, then the table is let go (well inside lock_timeout).
+   */
+  async function bindWhileResourcesWait(
+    attempt: ReconAttempt,
+    passDeadline: boolean,
+  ): Promise<{ outcome: Outcome; ids: ReturnType<typeof execution> }> {
+    const ids = execution();
+    const clockInstant = await shifted(admin, S, `${DEADLINE_INTERVAL} -1 microsecond`);
+    const deadline = await shifted(admin, S, DEADLINE_INTERVAL);
+    return withControlledClockTimestamp(
+      { admin, runtimeUrl: reconUrl.href, ca, clockInstant },
+      async (pool, clock) => {
+        const locker = new Client({ connectionString: url as string });
+        await locker.connect();
+        try {
+          await locker.query("BEGIN");
+          await locker.query("LOCK TABLE app.entry_sales_allocations IN ACCESS EXCLUSIVE MODE");
+          const running = storeOf(pool).bind({
+            checkoutAttemptRef: attempt.ref,
+            execution: ids,
+            session: sessionFactsFor(attempt),
+            lookup: { status: "complete" },
+            lookupStartedAtMs: performance.now(),
+          });
+          expect(await untilBlockedAs(admin, [RECON_ROLE], 1)).toHaveLength(1);
+          if (passDeadline) await clock.setClockInstant(deadline);
+          await locker.query("COMMIT");
+          return { outcome: (await running) as Outcome, ids };
+        } finally {
+          await locker.end();
+        }
+      },
+    );
+  }
+
+  it("TC-REL-PAY-015-406 the Payment Deadline is reached while the bind waits in the resource check: PAYMENT_DEADLINE_PASSED (provider_status complete), the Order PREPARED -> REVIEW_REQUIRED with one Audit Event, no Binding, the Attempt UNKNOWN", async () => {
+    const attempt = await attemptAtS("UNKNOWN");
+    const { outcome, ids } = await bindWhileResourcesWait(attempt, true);
+    const row = first(await readCases(admin, attempt));
+    expect(outcome).toEqual({
+      status: "review_required",
+      orderRef: attempt.order.orderRef,
+      caseRef: row.ref,
+      reason: "PAY_CHECKOUT_RESULT_UNRESOLVED",
+      condition: "PAYMENT_DEADLINE_PASSED",
+      caseLifecycle: "OPEN",
+      orderMovedToReview: true,
+    });
+    expect(row).toMatchObject({
+      details: { condition: "PAYMENT_DEADLINE_PASSED", provider_status: "complete" },
+    });
+    const state = await checkoutState(admin, attempt.order);
+    expect(state.order.state).toBe("REVIEW_REQUIRED");
+    expect(state.bindings).toEqual([]);
+    expect(first(state.attempts).result).toBe("UNKNOWN");
+    expect(await readAudits(admin, ids.operationExecutionId)).toHaveLength(1);
+  });
+
+  it("TC-REL-PAY-015-406 the same wait with the clock still 1 microsecond before the Payment Deadline binds (the wait alone changes nothing)", async () => {
+    const attempt = await attemptAtS("UNKNOWN");
+    const { outcome } = await bindWhileResourcesWait(attempt, false);
+    expect(outcome).toEqual({ status: "bound", orderRef: attempt.order.orderRef });
+    expect((await readOrder(admin, attempt.order.orderRef)).state).toBe("AWAITING_PAYMENT");
+  });
+
+  it("TC-REL-PAY-015-406 the order of the conditions is still the specification's: a Payment Deadline that has passed and released resources together are PAYMENT_DEADLINE_PASSED, not RESOURCES_NOT_HELD", async () => {
+    const attempt = await attemptAtS("UNKNOWN");
+    await releaseAllocations(admin, attempt.order);
+    const outcome = (await atClock(DEADLINE_INTERVAL, (pool) =>
+      storeOf(pool).bind({
+        checkoutAttemptRef: attempt.ref,
+        execution: execution(),
+        session: sessionFactsFor(attempt),
+        lookup: { status: "complete" },
+        lookupStartedAtMs: performance.now(),
+      }),
+    )) as Outcome;
+    expect(outcome).toMatchObject({
+      status: "review_required",
+      condition: "PAYMENT_DEADLINE_PASSED",
+    });
   });
 });

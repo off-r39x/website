@@ -64,6 +64,20 @@ function observeClient(client: PoolClient, markDbError: (error: unknown) => void
   });
 }
 
+export type TransactionOptions = {
+  logger?: DatabaseLogger;
+  queryName?: string;
+  /**
+   * An earlier deadline of the caller, as an absolute `performance.now()` value (a reconciliation item's 15 seconds, SPEC-150
+   * section 9 and REL-REC-002). The transaction ends at the earlier of it and the 8 s wall clock, exactly as at the 8 s: before
+   * COMMIT it rolls back (TransactionDeadlineError), during COMMIT the result is commit_unknown (REL-TMO-003). It never extends
+   * the 8 s. A deadline already passed starts no transaction.
+   */
+  deadlineAt?: number;
+  /** Ends the transaction like the deadline when it aborts (a signal already aborted starts no transaction). */
+  signal?: AbortSignal;
+};
+
 /**
  * Callback must contain database work only; no provider side effects. A callback using drizzle must
  * rethrow the `cause` of `DrizzleQueryError` (the driver's error), as `insertAuditEvent` does;
@@ -72,13 +86,22 @@ function observeClient(client: PoolClient, markDbError: (error: unknown) => void
 export async function transaction<T>(
   pool: Pool,
   operation: (client: PoolClient) => Promise<T>,
-  observation: { logger?: DatabaseLogger; queryName?: string } = {},
+  options: TransactionOptions = {},
 ): Promise<TransactionResult<T>> {
-  const logger = observation.logger ?? databaseLogger(pool);
-  const queryName = observation.queryName ?? "transaction.database_work";
+  const logger = options.logger ?? databaseLogger(pool);
+  const queryName = options.queryName ?? "transaction.database_work";
   if (!/^[A-Za-z0-9_.:-]{1,128}$/.test(queryName)) throw new Error("Invalid query name");
+  const { signal } = options;
+  if (
+    options.deadlineAt !== undefined &&
+    (typeof options.deadlineAt !== "number" || Number.isNaN(options.deadlineAt))
+  )
+    throw new RangeError("deadlineAt must be a number");
   const start = performance.now();
-  let deadlineAt = start + TIMEOUTS.transactionMs;
+  let deadlineAt = Math.min(
+    start + TIMEOUTS.transactionMs,
+    options.deadlineAt ?? Number.POSITIVE_INFINITY,
+  );
   // True once a retry policy's elapsed budget has shortened the deadline, so a
   // later deadline hit is retry-budget exhaustion rather than the 8 s wall clock.
   let budgetShortened = false;
@@ -112,10 +135,22 @@ export async function transaction<T>(
     let connectionLost = false;
     let detachConnectionListeners = () => {};
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let detachAbort = () => {};
     try {
       const remaining = deadlineAt - performance.now();
-      if (remaining <= 0) throw new TransactionDeadlineError();
+      if (remaining <= 0 || signal?.aborted) throw new TransactionDeadlineError();
       const deadline = new Promise<never>((_, reject) => {
+        // The caller's signal ends the attempt the way the deadline does (the connection is discarded, so the server rolls back).
+        if (signal !== undefined) {
+          const onAbort = () => {
+            discard = true;
+            client?.release(true);
+            client = undefined;
+            reject(new TransactionDeadlineError());
+          };
+          signal.addEventListener("abort", onAbort, { once: true });
+          detachAbort = () => signal.removeEventListener("abort", onAbort);
+        }
         // Node truncates fractional delays, so the timer can fire a fraction of a millisecond
         // before the monotonic deadline. Re-check the clock and re-arm until the deadline has
         // really passed, so the exhaustion check below sees a consistent state (OBS-DB-003).
@@ -172,11 +207,13 @@ export async function transaction<T>(
             `SET LOCAL statement_timeout = '${TIMEOUTS.statementMs}ms'; SET LOCAL lock_timeout = '${TIMEOUTS.lockMs}ms'; SET LOCAL timezone = 'UTC'`,
           ),
         );
-        if (discard || performance.now() >= deadlineAt) throw new TransactionDeadlineError();
+        if (discard || performance.now() >= deadlineAt || signal?.aborted)
+          throw new TransactionDeadlineError();
         const value = await operation(observeClient(acquired, markDbError));
         // Check the monotonic budget as well as the timer: a callback may keep
         // the event loop busy past expiry before the timer gets its turn.
-        if (discard || performance.now() >= deadlineAt) throw new TransactionDeadlineError();
+        if (discard || performance.now() >= deadlineAt || signal?.aborted)
+          throw new TransactionDeadlineError();
         committing = true;
         await fromDb(acquired.query("COMMIT"));
         return { status: "committed", value };
@@ -342,6 +379,7 @@ export async function transaction<T>(
       await sleep(delay);
     } finally {
       if (timer) clearTimeout(timer);
+      detachAbort();
       if (!discard) detachConnectionListeners();
       client?.release(discard);
     }
