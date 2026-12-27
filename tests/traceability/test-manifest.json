@@ -19779,7 +19779,7 @@
       "expected_http": null,
       "expected_domain_postconditions": [
         "For each of events, faq_items, announcements, sponsor_logos, entry_ticket_offerings, karaoke_sales_configurations, goods and goods_inventory the Drizzle table name, schema app, column order, SQL type, NOT NULL, identity always (none on goods_inventory) and default expressions equal the hand written golden and schema-contract.json",
-        "The CHECK expressions equal the golden text exactly and match the contract definitions by column, literal, number and NULL test; constraint counts per table are 5, 4, 4, 9, 15, 12, 10 and 6 (migration 0019 adds the DB-SAL-003 name CHECK and the DB-MNY-003 unit_amount limit CHECK to each of the three sales configuration tables), all named",
+        "The CHECK expressions equal the golden text exactly and match the contract definitions by column, literal, number and NULL test; constraint counts per table are 5, 4, 4, 9, 15, 12, 10 and 6 (migration 0022 adds the DB-SAL-003 name CHECK and the DB-MNY-003 unit_amount limit CHECK to each of the three sales configuration tables), all named",
         "Foreign keys reference events(id) or goods(id) with ON DELETE RESTRICT; the three section 13 indexes carry the golden columns and the published_at DESC order and equal the contract pg_get_indexdef strings",
         "Every bigint column (id, event_id, unit_amount, goods_id) is lossless PgBigInt64; contract rows of the eight tables and the seven identity sequences equal the golden"
       ],
@@ -19835,7 +19835,7 @@
       "expected_db_postconditions": [
         "The journal lists 0001_foundation, 0002_audit_events and 0003_public_content_sales once each with the source hashes of the bundled files, and a second runMigrations leaves it unchanged",
         "The eight tables have exactly 93 columns in attnum order with the specified types, NOT NULL, identity always on id (none on goods_inventory) and the defaults gen_random_uuid(), transaction_timestamp(), Asia/Tokyo, DRAFT, 0, 15 and 5",
-        "Exactly 65 named constraints (59 of 0003 and the six DB-SAL-003 / DB-MNY-003 CHECKs of migration 0019 on the three sales tables) and 18 valid indexes equal the golden definitions; only the three SPEC-100 section 13 indexes exist besides PK and UNIQUE",
+        "Exactly 65 named constraints (59 of 0003 and the six DB-SAL-003 / DB-MNY-003 CHECKs of migration 0022 on the three sales tables) and 18 valid indexes equal the golden definitions; only the three SPEC-100 section 13 indexes exist besides PK and UNIQUE",
         "Every table is owned by app_migrator with row level security off, there are seven identity sequences and no time column is timestamp without time zone",
         "The live catalog equals the release schema contract (requiredCatalog), checked directly and not only through readiness, and lists all eight tables",
         "public_ref is a database generated v4 UUID; a duplicate public_ref is 23505 uq_<table>_public_ref, a duplicate id is 23505 pk_<table>, and an explicit id without OVERRIDING SYSTEM VALUE is refused (428C9)"
@@ -32730,7 +32730,7 @@
       "expected_db_postconditions": [
         "The journal lists 0001_foundation to 0006_orders_payments once each with the bundled source hashes, and a second runMigrations leaves it unchanged",
         "The seven tables have 12 + 13 + 10 + 11 + 15 + 13 + 15 columns in attnum order equal to the golden (types, NOT NULL, identity always on id, defaults, and the generated columns line_total_amount and payment_deadline_at with their expressions)",
-        "Exactly 73 named constraints (69 of 0006 and the four DB-SAL-003 / DB-MNY-003 CHECKs of migration 0019 on orders and order_items) and 41 valid indexes equal the golden definitions, all validated and not deferrable; owner app_migrator, row level security off, seven bigint identity sequences, 25 time columns all timestamptz; the live catalog equals requiredCatalog",
+        "Exactly 73 named constraints (69 of 0006 and the four DB-SAL-003 / DB-MNY-003 CHECKs of migration 0022 on orders and order_items) and 41 valid indexes equal the golden definitions, all validated and not deferrable; owner app_migrator, row level security off, seven bigint identity sequences, 25 time columns all timestamptz; the live catalog equals requiredCatalog",
         "public_ref of orders and checkout_attempts is a database generated v4 UUID refused as a duplicate by uq_<table>_public_ref; ids are GENERATED ALWAYS (428C9) and a duplicate id is 23505 pk_orders"
       ],
       "expected_provider_postconditions": [],
@@ -32925,7 +32925,7 @@
       "expected_db_postconditions": [
         "An item whose purpose or currency differs from its Order's, or whose Order is absent, is 23503 fk_order_items_order; a composite-purpose Order takes an Entry item and a Goods item",
         "Once an item exists, changing the Order's currency or purpose is 23503 fk_order_items_order and the Order is unchanged",
-        "line_total_amount equals unit_amount * quantity in bigint (20000000 x 3 = 60000000, within the DB-MNY-003 limit), cannot be written (428C9), follows an UPDATE of quantity (x 4 = 80000000), and a bigint overflow is 22003 (the generated column is computed before the CHECKs of migration 0019)"
+        "line_total_amount equals unit_amount * quantity in bigint (20000000 x 3 = 60000000, within the DB-MNY-003 limit), cannot be written (428C9), follows an UPDATE of quantity (x 4 = 80000000), and a bigint overflow is 22003 (the generated column is computed before the CHECKs of migration 0022)"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [],
@@ -36967,7 +36967,7 @@
         "ck_order_items_line_total_amount_limit",
         "ck_orders_total_amount_limit"
       ],
-      "preconditions": "Independent real PG17 database in UTC and READ COMMITTED; only the repository migrations before the NNNN_sale_name_amount_limits.sql file applied (the build released before 0019, which holds 0018); synthetic history committed before 0019 runs, at the boundaries the new CHECKs accept (an Entry Ticket Offering and an Order Item named with 200 four-byte characters, a Karaoke Sales Configuration name with inner U+0020 / U+3000, unit prices, a line total, Order totals and a payment amount of 99,999,999, an Entry Allocation, a Checkout Attempt with its payment binding, a Goods Order Item and Allocation); readiness evaluated from a temporary directory holding those migrations, with the fixed 0010 required catalog fixture (0011-0018 hold no DDL; asserted equal to the old live catalog); then the sale limit migration, and no later one, applied by runMigrations from a temporary directory holding the migrations up to it",
+      "preconditions": "Independent real PG17 database in UTC and READ COMMITTED; only the repository migrations before the NNNN_sale_name_amount_limits.sql file applied (the build released before 0022, which holds 0020); synthetic history committed before 0022 runs, at the boundaries the new CHECKs accept (an Entry Ticket Offering and an Order Item named with 200 four-byte characters, a Karaoke Sales Configuration name with inner U+0020 / U+3000, unit prices, a line total, Order totals and a payment amount of 99,999,999, an Entry Allocation, a Checkout Attempt with its payment binding, a Goods Order Item and Allocation); readiness evaluated from a temporary directory holding those migrations, with the fixed 0010 required catalog fixture (0011 up to the migration before the file hold no DDL; asserted equal to the old live catalog); then the sale limit migration, and no later one, applied by runMigrations from a temporary directory holding the migrations up to it",
       "fixture_ids": [
         "tests/fixtures/db/required-catalog-0010.json"
       ],
@@ -36979,8 +36979,8 @@
         "No business mutation"
       ],
       "expected_db_postconditions": [
-        "SPEC-170 section 22 item 8: every table keeps exactly its rows, ids and values after 0019; no table is added; the journal has exactly one row beyond the old set",
-        "Before 0019 the live catalog equals the 0010 fixture exactly and none of the ten CHECKs exists; after 0019 the ten exist validated, the live catalog no longer equals the fixture but contains it (INF-HLT-006 item 4), and the old build is Ready with no failures for the setup, API and Reconciliation identities"
+        "SPEC-170 section 22 item 8: every table keeps exactly its rows, ids and values after 0022; no table is added; the journal has exactly one row beyond the old set",
+        "Before 0022 the live catalog equals the 0010 fixture exactly and none of the ten CHECKs exists; after 0022 the ten exist validated, the live catalog no longer equals the fixture but contains it (INF-HLT-006 item 4), and the old build is Ready with no failures for the setup, API and Reconciliation identities"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [
@@ -40898,7 +40898,7 @@
         "A CONFIRMED composite Order (two Entry lines, one Goods line) is answered line by line in line_no order with kind, target_ref (Offering / Goods Public Reference), the purchase-time name (unchanged after the Offering and Goods are renamed), quantity, unit_price and subtotal as decimal strings of the Order currency and slot null; created_at is UTC with milliseconds; entry_ticket_refs follow line_no then issuance ordinal whatever the Public References and Ticket states (USED and CANCELED included); goods_item_refs follow line_no whatever the Public References; reservation_ref is null",
         "Receipt: a completed Binding with a URL gives { url }; a Binding with payment_completed_at NULL gives null even with a URL; a completed Binding with no URL gives null with the entitlements still filled (PAY-ORD-012); with several completed Bindings the earliest payment_completed_at wins (not the lowest id, attempt number or URL), at the same instant the first URL in COLLATE \"C\" byte order wins, and a completed Binding without a URL is skipped (Q14(b)-A); a stored URL that is http:, relative, scheme-less or javascript: gives null with a 200, while an absolute https: URL with a query (https://receipt.example.test/r/with-query?s=ap) is returned unchanged as receipt.url (Q14(c)-A)",
         "The body's key set is the schema's; no Internal ID, Stripe ID, Profile column or address is in it; the 200 carries Cache-Control no-store, private, max-age=0 and Pragma no-cache",
-        "Karaoke (SPEC-110 section 31, plan v6.3 C-1a-K): (K1) a CONFIRMED KARAOKE_PURCHASE Order (Reservation CONFIRMED whose usage snapshot differs from the Slot's) is a 200 with one KARAOKE line: target_ref the Slot's Public Reference, quantity 1, the purchase-time name (unchanged after the Sales Configuration is renamed), unit_price and subtotal, and slot { usage_start, usage_end } equal to karaoke_slots (milliseconds, UTC) and not to the Reservation's snapshot; entry_ticket_refs and goods_item_refs are []; reservation_ref is the Reservation's lower-case Public Reference; the Receipt is shown and notification_summary is read (not null); (K2) when an administrator moves the Reservation to CANCELED while the Order stays CONFIRMED the answer is the same 200 with the same reservation_ref; (K3) Q15(a)-A: a CONFIRMED Karaoke Order with no Reservation row is a 200 with reservation_ref null and the same line and slot; (K4) Q15(b)-A: an Order with two Karaoke lines, each with its own Slot, Hold and Reservation, is a 500 INTERNAL_ERROR with no data; (K5) the Karaoke body has no Karaoke Ticket, Hold, Exclusive Scope or Sales Configuration reference (a Karaoke Ticket written by the administrator does not break the read), no internal id, numbers only in line_no and quantity, and slot has exactly usage_start and usage_end; a CONFIRMED Karaoke Order whose line has a 200-code-point item_name_snapshot with four-byte characters and inner U+0020 / U+3000 (the longest name BR-SAL-010 allows; DB-SAL-003 refuses an empty one since migration 0019) is a 200 that shows the name unchanged (PR #151 review, revised by PR-SL-2)",
+        "Karaoke (SPEC-110 section 31, plan v6.3 C-1a-K): (K1) a CONFIRMED KARAOKE_PURCHASE Order (Reservation CONFIRMED whose usage snapshot differs from the Slot's) is a 200 with one KARAOKE line: target_ref the Slot's Public Reference, quantity 1, the purchase-time name (unchanged after the Sales Configuration is renamed), unit_price and subtotal, and slot { usage_start, usage_end } equal to karaoke_slots (milliseconds, UTC) and not to the Reservation's snapshot; entry_ticket_refs and goods_item_refs are []; reservation_ref is the Reservation's lower-case Public Reference; the Receipt is shown and notification_summary is read (not null); (K2) when an administrator moves the Reservation to CANCELED while the Order stays CONFIRMED the answer is the same 200 with the same reservation_ref; (K3) Q15(a)-A: a CONFIRMED Karaoke Order with no Reservation row is a 200 with reservation_ref null and the same line and slot; (K4) Q15(b)-A: an Order with two Karaoke lines, each with its own Slot, Hold and Reservation, is a 500 INTERNAL_ERROR with no data; (K5) the Karaoke body has no Karaoke Ticket, Hold, Exclusive Scope or Sales Configuration reference (a Karaoke Ticket written by the administrator does not break the read), no internal id, numbers only in line_no and quantity, and slot has exactly usage_start and usage_end; a CONFIRMED Karaoke Order whose line has a 200-code-point item_name_snapshot with four-byte characters and inner U+0020 / U+3000 (the longest name BR-SAL-010 allows; DB-SAL-003 refuses an empty one since migration 0022) is a 200 that shows the name unchanged (PR #151 review, revised by PR-SL-2)",
         "Receipt (vi): a stored https URL that fails SEC-PAY-017 (another host, a prefix, subdomain or suffix of the allowed host, userinfo, a port other than 443, a control character, a space, a backslash) gives null with the entitlements intact, an explicit :443 is shown as stored, and when the Receipt chosen by Q14(b)-A fails the answer is null, not a later Binding's URL (plan C-1a-R, R-6)"
       ],
       "expected_db_postconditions": [
@@ -41017,7 +41017,7 @@
         "(g) A Profile with no Order gets 200 and { items: [], page: { next_cursor: null, has_more: false } }, with both protective headers",
         "(h) The cursor of A's page is 400 VALIDATION_FAILED (details null, no data, no token or Order reference in the body) for B and the reverse; ?profile_ref= naming another Profile is 400 and never selects that Profile's Orders; a cursor signed for A that names B's Order shows none of B's Orders",
         "(j) The list is read as the app_api_runtime role with no privilege beyond table-level SELECT",
-        "(k) An Order whose line has a 200-code-point item_name_snapshot with four-byte characters and inner U+0020 / U+3000 (the longest name BR-SAL-010 allows; DB-SAL-003 refuses an empty one since migration 0019) is listed with that name unchanged on a 200 page together with the Profile's other Order (PR #151 review, revised by PR-SL-2)"
+        "(k) An Order whose line has a 200-code-point item_name_snapshot with four-byte characters and inner U+0020 / U+3000 (the longest name BR-SAL-010 allows; DB-SAL-003 refuses an empty one since migration 0022) is listed with that name unchanged on a 200 page together with the Profile's other Order (PR #151 review, revised by PR-SL-2)"
       ],
       "expected_db_postconditions": [
         "(i) No read (a first page, every page of a walk, a 400, an empty list) adds, removes or rewrites a row of any table of the app schema: the all-table fingerprint is unchanged and the xmin / ctid fingerprint of every table the cases do not write is the one the setup left"
@@ -46678,7 +46678,7 @@
         "API-PUR-CART-001"
       ],
       "db_constraint_names": [],
-      "preconditions": "Independent real PG17 database with every migration applied by app_migrator; the purchase repository runs as app_api_runtime over verified TLS (privileges of migrations 0003 and 0011); Event, Offerings, Goods, Inventory rows and Business Profiles are created by the administrator connection and every result is read back on it; the DB-SAL-003 / DB-MNY-003 CHECKs of the file's own isolated database are dropped by tests/harness/db/sale-limit-faults.ts (migration 0019, PR-SL-2, adds them; the helper asserts that each exists before it drops it) so that a name or a unit price that breaks the rule can be stored; fixtures come from tests/harness/db/entry-purchase-fixtures.ts and goods-purchase-fixtures.ts; synthetic data only (no real Email address, Secret, QR or person)",
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator; the purchase repository runs as app_api_runtime over verified TLS (privileges of migrations 0003 and 0011); Event, Offerings, Goods, Inventory rows and Business Profiles are created by the administrator connection and every result is read back on it; the DB-SAL-003 / DB-MNY-003 CHECKs of the file's own isolated database are dropped by tests/harness/db/sale-limit-faults.ts (migration 0022, PR-SL-2, adds them; the helper asserts that each exists before it drops it) so that a name or a unit price that breaks the rule can be stored; fixtures come from tests/harness/db/entry-purchase-fixtures.ts and goods-purchase-fixtures.ts; synthetic data only (no real Email address, Secret, QR or person)",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -46718,7 +46718,7 @@
         "API-PUR-ENTRY-001"
       ],
       "db_constraint_names": [],
-      "preconditions": "Real PostgreSQL 17 as in TC-API-004-206 (createApp with the real Entry purchase and pre-check repositories on app_api_runtime over verified TLS, the in-memory rate limit, a scripted Checkout port, a stub Principal source that names a real Business Profile row); the DB-SAL-003 / DB-MNY-003 CHECKs of the file's own isolated database are dropped by tests/harness/db/sale-limit-faults.ts (migration 0019, PR-SL-2, adds them; the helper asserts that each exists before it drops it)",
+      "preconditions": "Real PostgreSQL 17 as in TC-API-004-206 (createApp with the real Entry purchase and pre-check repositories on app_api_runtime over verified TLS, the in-memory rate limit, a scripted Checkout port, a stub Principal source that names a real Business Profile row); the DB-SAL-003 / DB-MNY-003 CHECKs of the file's own isolated database are dropped by tests/harness/db/sale-limit-faults.ts (migration 0022, PR-SL-2, adds them; the helper asserts that each exists before it drops it)",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -46760,7 +46760,7 @@
         "API-PUR-CART-001"
       ],
       "db_constraint_names": [],
-      "preconditions": "Real PostgreSQL 17 as in TC-API-004-001 (Cart); the DB-SAL-003 / DB-MNY-003 CHECKs of the file's own isolated database are dropped by tests/harness/db/sale-limit-faults.ts (migration 0019, PR-SL-2, adds them; the helper asserts that each exists before it drops it)",
+      "preconditions": "Real PostgreSQL 17 as in TC-API-004-001 (Cart); the DB-SAL-003 / DB-MNY-003 CHECKs of the file's own isolated database are dropped by tests/harness/db/sale-limit-faults.ts (migration 0022, PR-SL-2, adds them; the helper asserts that each exists before it drops it)",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,

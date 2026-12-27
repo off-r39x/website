@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 // PR-SL-2 test harness: the migration that adds the DB-SAL-003 / DB-MNY-003 CHECKs is found by its name after the
-// number, not by the number "0019", which depends on the merge order with other migrations; renaming it to another
+// number, not by the number "0022", which depends on the merge order with other migrations; renaming it to another
 // number keeps the scenarios that use it valid. A scenario that needs the database "before" that migration copies the
 // repository migrations before the file into a temporary directory and runs runMigrations / readiness with that
 // directory as cwd, as the old-build readiness tests do (no production test hook).

@@ -24,12 +24,12 @@ import {
 } from "../harness/db/sale-limit-migration.ts";
 import { testSessionOptions } from "../harness/db/session-options.ts";
 
-// SPEC-180 INF-HLT-006, PR-SL-2 (TC-INF-HLT-006-025): the build released before the sale limit migration (0019) bundles
-// every migration before that file and the required catalog of 0010 (schema-contract.json is unchanged by 0011-0018,
-// which only GRANT, so the 0010 fixture is also the catalog of the build before 0019; the exact comparison against the
-// live catalog below proves it). Migration 0019 only adds the ten named CHECKs of SPEC-100 DB-SAL-003 and DB-MNY-003,
+// SPEC-180 INF-HLT-006, PR-SL-2 (TC-INF-HLT-006-025): the build released before the sale limit migration (0022) bundles
+// every migration before that file and the required catalog of 0010 (schema-contract.json is unchanged by the
+// migrations from 0011 up to the one before that file, which only GRANT, so the 0010 fixture is also the catalog of the
+// build before 0022; the exact comparison against the live catalog below proves it). Migration 0022 only adds the ten named CHECKs of SPEC-100 DB-SAL-003 and DB-MNY-003,
 // validated, to existing tables: no required table, column, constraint, index or sequence changes, which INF-HLT-006
-// item 4 accepts when the journal is ahead of the bundled set (SPEC-170 section 22 item 9). Applying the real 0019 to the
+// item 4 accepts when the journal is ahead of the bundled set (SPEC-170 section 22 item 9). Applying the real 0022 to the
 // database of that build must leave it Ready for the setup, API and Reconciliation identities and keep every row written
 // before (SPEC-170 section 22 item 8, INF-RBK-002), including names and amounts at the boundary of BR-SAL-010 and
 // BR-SAL-011 (a name of 200 four-byte characters, a unit price, a line total and an Order total of 99,999,999), which
@@ -39,7 +39,7 @@ import { testSessionOptions } from "../harness/db/session-options.ts";
 // set is a temporary copy of the repository migrations before the sale limit file (readiness runs with that directory as
 // cwd) and its required catalog is the fixed fixture fixtures/db/required-catalog-0010.json. The next release applies
 // the migrations up to that file only, from its own temporary copy, so a later migration does not change this scenario.
-// The file is found by its name after the number (SALE_LIMIT_MIGRATION_FILE), not by the number "0019", which depends
+// The file is found by its name after the number (SALE_LIMIT_MIGRATION_FILE), not by the number "0022", which depends
 // on the merge order with other migrations.
 
 const OLD_FIXTURE = "fixtures/db/required-catalog-0010.json";
@@ -101,7 +101,7 @@ async function expectUtcReadCommitted(client: Client): Promise<void> {
   );
 }
 
-describe("the build before 0019 stays Ready after the sale limit CHECKs are added, and the earlier history is kept (real PostgreSQL 17)", () => {
+describe("the build before 0022 stays Ready after the sale limit CHECKs are added, and the earlier history is kept (real PostgreSQL 17)", () => {
   const name = `r39x_sl2_old_${randomUUID().replaceAll("-", "")}`;
   let admin: Client;
   let setup: Client;
@@ -126,7 +126,7 @@ describe("the build before 0019 stays Ready after the sale limit CHECKs are adde
     return (await setup.query(statement, Object.values(row))).rows[0][key] as string;
   }
 
-  // Synthetic history before 0019 that satisfies the new CHECKs, at their boundaries: an Entry Ticket Offering, a Karaoke
+  // Synthetic history before 0022 that satisfies the new CHECKs, at their boundaries: an Entry Ticket Offering, a Karaoke
   // Sales Configuration and a Goods (names of 200 four-byte characters, inner spaces, a unit price of 99,999,999), an
   // Entry Order with its line, an Entry Allocation and a Checkout Attempt with its payment binding, and a Goods Order
   // with its Goods Order Item and Allocation (line total and Order total of 99,999,999).
@@ -240,7 +240,7 @@ describe("the build before 0019 stays Ready after the sale limit CHECKs are adde
     });
   }
 
-  /** The ten constraints of 0019 as they exist, with their validation state. */
+  /** The ten constraints of 0022 as they exist, with their validation state. */
   async function saleLimitConstraints(): Promise<[string, boolean][]> {
     return (
       await setup.query(
@@ -293,8 +293,8 @@ describe("the build before 0019 stays Ready after the sale limit CHECKs are adde
     const oldNames = next < 0 ? names : names.slice(0, next);
     if (oldNames.length < 11)
       throw new Error("the old build must hold at least 0001-0010 and the grant migrations");
-    if (!oldNames.includes("0018_checkout_reconciliation_grants.sql"))
-      throw new Error("the old build must hold 0018, the last migration released before 0019");
+    if (!oldNames.includes("0020_confirmation_grants.sql"))
+      throw new Error("the old build must hold 0020, a migration released before 0022");
     oldVersions = oldNames.map((file) => file.slice(0, -4));
     const copySet = async (prefix: string, files: readonly string[]) => {
       const root = await mkdtemp(join(tmpdir(), prefix));
@@ -304,7 +304,7 @@ describe("the build before 0019 stays Ready after the sale limit CHECKs are adde
       return root;
     };
     oldRoot = await copySet("r39x-sl2-old-", oldNames);
-    // The next release is the one that brings 0019, and nothing after it. Until 0019 exists the second case fails.
+    // The next release is the one that brings 0022, and nothing after it. Until 0022 exists the second case fails.
     if (next >= 0) {
       nextVersion = names[next]?.slice(0, -4);
       nextRoot = await copySet("r39x-sl2-next-", names.slice(0, next + 1));
@@ -312,7 +312,7 @@ describe("the build before 0019 stays Ready after the sale limit CHECKs are adde
     setup = new Client({ connectionString: url });
     await setup.connect();
     await expectUtcReadCommitted(setup);
-    // The database as the old build left it: only the migrations before 0019.
+    // The database as the old build left it: only the migrations before 0022.
     await inCwd(oldRoot, () => prepareFoundationDatabase(setup));
     await installSyntheticDirectory(setup);
   }, TIMEOUT);
@@ -329,7 +329,7 @@ describe("the build before 0019 stays Ready after the sale limit CHECKs are adde
   }, TIMEOUT);
 
   it(
-    `TC-INF-HLT-006-025 INF-HLT-006 the old build's required catalog (${OLD_FIXTURE}) is exactly a database of the migrations before 0019, and that build is Ready on it`,
+    `TC-INF-HLT-006-025 INF-HLT-006 the old build's required catalog (${OLD_FIXTURE}) is exactly a database of the migrations before 0022, and that build is Ready on it`,
     async () => {
       expect(await journal()).toEqual(oldVersions);
       expect(oldVersions.some((version) => SALE_LIMIT_MIGRATION_FILE.test(`${version}.sql`))).toBe(
@@ -354,10 +354,10 @@ describe("the build before 0019 stays Ready after the sale limit CHECKs are adde
   );
 
   it(
-    "TC-INF-HLT-006-025 INF-HLT-006 INF-RBK-002 after the real 0019 is applied the earlier history is kept row for row, no table is added, the ten CHECKs exist validated, and the old build stays Ready for the setup, API and Reconciliation identities",
+    "TC-INF-HLT-006-025 INF-HLT-006 INF-RBK-002 after the real 0022 is applied the earlier history is kept row for row, no table is added, the ten CHECKs exist validated, and the old build stays Ready for the setup, API and Reconciliation identities",
     async () => {
       expect(nextRoot, "migration NNNN_sale_name_amount_limits.sql exists").toBeDefined();
-      // SPEC-170 section 22 item 8: history written before 0019 (committed before the migration runs).
+      // SPEC-170 section 22 item 8: history written before 0022 (committed before the migration runs).
       await writeHistory();
       const oldTables = await appTables();
       const before = await history(oldTables);
@@ -375,7 +375,7 @@ describe("the build before 0019 stays Ready after the sale limit CHECKs are adde
       ])
         expect(before[table]?.length, `${table} history rows`).toBeGreaterThan(0);
 
-      // The next release applies 0019 (and nothing after it) with the production runner.
+      // The next release applies 0022 (and nothing after it) with the production runner.
       const migrator = new Client({ connectionString: url });
       await migrator.connect();
       try {
@@ -386,10 +386,10 @@ describe("the build before 0019 stays Ready after the sale limit CHECKs are adde
         await migrator.end();
       }
       expect(await journal()).toEqual([...oldVersions, nextVersion]);
-      // Every table keeps exactly its rows, ids and values (generated columns included); 0019 adds no table.
+      // Every table keeps exactly its rows, ids and values (generated columns included); 0022 adds no table.
       expect(await history(oldTables)).toEqual(before);
       expect(await appTables()).toEqual(oldTables);
-      // The scenario is not vacuous: 0019 really added the ten constraints, validated, so the catalog is no longer the
+      // The scenario is not vacuous: 0022 really added the ten constraints, validated, so the catalog is no longer the
       // old fixture exactly (an exact comparison would make the old build Not Ready); it still contains it.
       expect(await saleLimitConstraints()).toEqual(
         SALE_LIMIT_CHECKS.map((check): [string, boolean] => [check.name, true]).sort((a, b) =>
@@ -410,7 +410,7 @@ describe("the build before 0019 stays Ready after the sale limit CHECKs are adde
         await pool.end();
       }
 
-      // 0019 adds CHECKs only and changes no runtime privilege: the old build's runtime-privilege checks (no DELETE,
+      // 0022 adds CHECKs only and changes no runtime privilege: the old build's runtime-privilege checks (no DELETE,
       // no DDL; INF-HLT-006 known constraint (d)) still pass for each runtime identity.
       const ca = await readFile(caPath as string, "utf8");
       for (const [service, role] of [

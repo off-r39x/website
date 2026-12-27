@@ -1173,7 +1173,7 @@ describe("TC-DB-ORD-003-001 the composite foreign key keeps each item's purpose 
       const orderId = await seed.newOrder("GOODS_PURCHASE");
       const [statement, values] = insertStatement(
         ORDER_ITEMS,
-        // Within the DB-MNY-003 limit (migration 0019): 20,000,000 x 3, then 4.
+        // Within the DB-MNY-003 limit (migration 0022): 20,000,000 x 3, then 4.
         seed.item(orderId, "GOODS_PURCHASE", { unit_amount: "20000000", quantity: 3 }),
         "id, line_total_amount",
       );

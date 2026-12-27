@@ -1,4 +1,4 @@
-// PR-SL-2 catalog goldens for the CHECKs of SPEC-100 DB-SAL-003 and DB-MNY-003 (migration 0019), hand-written from the
+// PR-SL-2 catalog goldens for the CHECKs of SPEC-100 DB-SAL-003 and DB-MNY-003 (migration 0022), hand-written from the
 // specification and never derived from the live database. `definition` is the pg_get_constraintdef text (PostgreSQL 17
 // expands BETWEEN into >= and <= and casts the patterns to text); `declared` is the Drizzle declaration serialized
 // without schema qualifiers. The regular expressions keep their \uXXXX escapes as text.

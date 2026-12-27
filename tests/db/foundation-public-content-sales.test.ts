@@ -138,7 +138,7 @@ function salesChecks(table: string): GoldenConstraint[] {
     ),
     ck(`ck_${table}_purchase_limit`, "CHECK ((purchase_limit > 0))"),
     ck(`ck_${table}_sales_period`, "CHECK ((sales_starts_at < sales_ends_at))"),
-    // PR-SL-2 (migration 0019): SPEC-100 DB-SAL-003 and DB-MNY-003.
+    // PR-SL-2 (migration 0022): SPEC-100 DB-SAL-003 and DB-MNY-003.
     ck(`ck_${table}_name`, saleNameDefinition("name")),
     ck(`ck_${table}_unit_amount_limit`, saleAmountLimitDefinition("unit_amount")),
   ];
@@ -1086,7 +1086,7 @@ describe("TC-DB-005-001 amount, currency, purchase limit and counter CHECK const
       const eventId = await insertRow("events", eventRow());
       for (const [table, build] of SALES_FACTORIES) {
         await expectAccepted(table, build(eventId, { unit_amount: 0 }), `${table} unit_amount 0`);
-        // The largest amount DB-MNY-003 allows (migration 0019) is stored and read back unchanged; the amount limit
+        // The largest amount DB-MNY-003 allows (migration 0022) is stored and read back unchanged; the amount limit
         // CHECKs themselves are TC-DB-011-001 (sl-2-sale-limit-checks.test.ts), and the bigint type is the catalog golden.
         const [statement, values] = insertStatement(
           table,

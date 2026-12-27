@@ -795,7 +795,7 @@ describe("TC-API-003-204 the lines, the Receipt and the entitlements of an Order
     ]);
   });
 
-  // PR #151 review (F-3, A-1), revised by PR-SL-2: SPEC-100 DB-SAL-003 (migration 0019) refuses an empty Snapshot name, so
+  // PR #151 review (F-3, A-1), revised by PR-SL-2: SPEC-100 DB-SAL-003 (migration 0022) refuses an empty Snapshot name, so
   // the case now stores the longest name BR-SAL-010 allows (200 code points with four-byte characters and inner U+0020 /
   // U+3000); the read shows it unchanged (no trimming, no truncation), the slot and reservation_ref keep the usual shape.
   it("TC-API-003-204 (PR #151 review) a CONFIRMED Karaoke Order whose line has a 200-code-point item_name_snapshot with four-byte characters and inner spaces is a 200 that shows the name unchanged, with the slot and the reservation_ref in the same shape as the other Karaoke cases", async () => {

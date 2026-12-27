@@ -210,7 +210,7 @@ function salesChecks(table: string): GoldenConstraint[] {
       "CHECK ((sales_starts_at < sales_ends_at))",
       "sales_starts_at < sales_ends_at",
     ),
-    // PR-SL-2 (migration 0019): SPEC-100 DB-SAL-003 and DB-MNY-003.
+    // PR-SL-2 (migration 0022): SPEC-100 DB-SAL-003 and DB-MNY-003.
     check(`ck_${table}_name`, saleNameDefinition("name"), saleNameDeclared("name")),
     check(
       `ck_${table}_unit_amount_limit`,
