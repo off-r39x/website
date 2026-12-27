@@ -312,6 +312,15 @@ function goodsRowsOf(rows: GoodsStatementRow[]): PublicGoodsRow[] {
 //     (-infinity is below every finite value and infinity above, so one condition catches both kinds, and
 //     ix_karaoke_slots_usage_start serves it). A Slot like that is never filtered away by a date range: the
 //     range of any valid business date lies inside [lo, hi), and the flag is read by its own EXISTS;
+//   * the Slots of one business date are those whose `usage_start AT TIME ZONE 'Asia/Tokyo'` falls on that
+//     date, the same expression as the business date itself. A range on the instants of local midnight alone
+//     is not enough: on a day with a repeated hour (1948-09-12, the end of Japanese daylight time) PostgreSQL
+//     resolves the ambiguous 00:00 to the later instant, which would move the first 00:xx to the previous
+//     day. The range is one day wider on each side (so ix_karaoke_slots_usage_start still serves it) and the
+//     date equality decides;
+//   * the payment window is `statement_timestamp() + 30 minutes >= usage_end`, the same comparison as
+//     `>= usage_end - 30 minutes` without subtracting from usage_end, which overflows near the lowest
+//     timestamptz (a Slot like that has no business date and must reach the service, which answers 503);
 //   * a value the contract cannot carry (a non-finite instant, an unknown state or control state) is passed on
 //     as it is, never thrown and never dropped (the service answers 503, API-PUB-KRK-006).
 // No Internal ID, cycle end, Scope, generation key, Hold, Order, Reservation, counter or timestamp is selected.
@@ -357,7 +366,7 @@ const KARAOKE_SLOT_CTE = (filter: SQL): SQL => sql`
   sl AS (
     SELECT s.public_ref AS public_ref, s.state AS state, s.usage_start AS usage_start,
       s.usage_end AS usage_end,
-      statement_timestamp() >= s.usage_end - interval '30 minutes' AS payment_window_too_short,
+      statement_timestamp() + interval '30 minutes' >= s.usage_end AS payment_window_too_short,
       ${karaokeBusinessDate("s")} AS business_date, ${karaokeHour("s")} AS slot_hour
     FROM app.karaoke_slots s${KARAOKE_SLOT_SCOPE} AND ${filter})`;
 const KARAOKE_COLUMNS: SQL = sql`
@@ -396,8 +405,10 @@ const karaokeSalesStatement = (): SQL => sql`
 // public_ref ASC` order, and whether the Event has any Slot without a business date.
 const karaokeDaySlotsStatement = (date: string): SQL => sql`
   ${KARAOKE_HEAD},
-  ${KARAOKE_SLOT_CTE(sql`s.usage_start >= (${date}::date::timestamp AT TIME ZONE 'Asia/Tokyo')
-      AND s.usage_start < ((${date}::date + 1)::timestamp AT TIME ZONE 'Asia/Tokyo')`)},
+  ${KARAOKE_SLOT_CTE(sql`s.usage_start >= ((${date}::date - 1)::timestamp AT TIME ZONE 'Asia/Tokyo')
+      AND s.usage_start < ((${date}::date + 2)::timestamp AT TIME ZONE 'Asia/Tokyo')
+      AND ${karaokeDatable("s")}
+      AND (s.usage_start AT TIME ZONE 'Asia/Tokyo')::date = ${date}::date`)},
   und AS (
     SELECT EXISTS (
       SELECT 1 FROM app.karaoke_slots s${KARAOKE_SLOT_SCOPE} AND ${karaokeUndatable("s")}
