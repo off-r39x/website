@@ -41,6 +41,7 @@ export type {
   RecordCheckoutAttemptResultInput,
 } from "./transactions/checkout-attempt.ts";
 export { createCheckoutAttemptRepository } from "./transactions/checkout-attempt.ts";
+export { createCheckoutContinuationRepository } from "./transactions/checkout-continuation.ts";
 export type {
   AcquireEntryAllocationInput,
   AcquirePurchaseAllocationInput,
@@ -116,6 +117,26 @@ export type {
   PurchaseTargetsRead,
 } from "./transactions/purchase-eligibility.ts";
 export { createPurchaseEligibilityRepository } from "./transactions/purchase-eligibility.ts";
+export type {
+  RoleAssignmentList,
+  RoleAssignmentListFilter,
+  RoleAssignmentListPage,
+  RoleAssignmentLookup,
+  RoleAssignmentRoleValue,
+  RoleAssignmentRow,
+  RoleAssignmentStateValue,
+  RoleAuditContext,
+  RoleDeactivateInput,
+  RoleDeactivateResult,
+  RoleDenialInput,
+  RoleDenialReason,
+  RoleDenialResult,
+  RoleGrantInput,
+  RoleGrantResult,
+  RoleOperationId,
+  RoleTransportClaim,
+} from "./transactions/role-assignments.ts";
+export { createRoleAssignmentRepository } from "./transactions/role-assignments.ts";
 export type {
   ReceiptVersion,
   ResolveWebhookReceiptInput,

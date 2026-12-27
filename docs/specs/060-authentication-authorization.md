@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-060
 title: Authentication and Authorization
-version: 2.1.0
+version: 2.2.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -381,7 +381,7 @@ Google / OTP / Magic Linkで作成したIdentityも、現在Emailが確認済み
 
 Managed Authでこの連携契約を満たすことは公開資料だけから保証しない。未確認メール衝突、Google既存 / email既存の双方の登録順、同一Subject維持をProvider contract testで確認し、満たせない場合は本番公開を停止して仕様変更を所有者へ確認する。
 
-認証EmailはNeon Authが生成・管理し、Neon標準テンプレート＋環境専用Resend SMTPで配送する。業務Email Job、独自Auth Email Webhook、未確認のservice-role Admin APIを追加しない。
+認証EmailはNeon Authが生成・管理し、Neon標準テンプレート＋環境専用ZeptoMail SMTPで配送する。業務Email Job、独自Auth Email Webhook、未確認のservice-role Admin APIを追加しない。
 
 Registration成功時:
 
@@ -1344,4 +1344,9 @@ Role変更、privileged operation、authorization failure等のAudit Event schem
 
 ## 50. 上流仕様変更要求
 
-なし。
+本書が起票する要求はない。本書が受けた変更は次のとおりである。
+
+### UCR-120-001 — INCORPORATED（SPEC-120起票）
+
+- **Status:** `INCORPORATED`（`SPEC-120 v3.0.0`、本書 v2.2.0）。現在の契約は本文を正とし、本記録は経緯である。
+- **内容:** Email ProviderをResendからZoho ZeptoMailに変えた（`SPEC-120` §61 `UCR-120-001`。プロジェクト所有者の決定、2026-11-17）。認証EmailのSMTPの名前を変えた。Neon Authの方式・Credential lifecycleは変えない。版はMINORとした（`SPEC-000` §7.2。利用者の決定、2026-12-09）。

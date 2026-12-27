@@ -16,6 +16,7 @@
     "@off-r39x/db": "workspace:*",
     "@off-r39x/domain": "workspace:*",
     "@off-r39x/observability": "workspace:*",
+    "@off-r39x/provider-stripe": "workspace:*",
     "@off-r39x/rate-limit-redis": "workspace:*",
     "@off-r39x/reliability": "workspace:*",
     "@off-r39x/security": "workspace:*",

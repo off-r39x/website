@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-010
 title: System Overview
-version: 2.0.0
+version: 2.1.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -290,7 +290,7 @@ Reception Staff、Karaoke Staff等の運用Roleが必要な場合は、`SPEC-060
 | ORM / Driver | Drizzle ORM / node-postgres (`pg`) |
 | Authentication | Neon Auth |
 | Payment | Stripe Checkout / Stripe Webhook |
-| Email | Resend / React Email |
+| Email | ZeptoMail / React Email |
 | Unit / Integration Test | Vitest |
 | E2E Test | Playwright |
 | Lint / Format | Biome |
@@ -311,7 +311,7 @@ Reception Staff、Karaoke Staff等の運用Roleが必要な場合は、`SPEC-060
 - Logoutによる発行済みJWTの即時失効は保証せず、最大15分の残存を許容する。現在のRole / OwnershipのAPI再評価は省略しない。
 - 同じ確認済みメールの認証方式は、Providerが本人性を保証した同一Auth Subjectへ連携する。メール一致だけで別Auth SubjectのProfileや購入履歴を統合しない。
 - Authのcurrent Email / verified stateは必要最小限の読み取り専用ビューだけをAPI / Email Workerへ公開する。認証Credential / SessionのSQL参照・認証データの直接更新は禁止する。未確認のmachine-to-machine Auth Admin APIを前提にしない。
-- AuthメールはNeon標準テンプレートと環境専用Resend SMTPを使用する。Stripe、業務通知、監視、R2および既存整合性・復旧要件は維持する。
+- AuthメールはNeon標準テンプレートと環境専用ZeptoMail SMTPを使用する。Stripe、業務通知、監視、R2および既存整合性・復旧要件は維持する。
 
 Railway認証中継のCookie / OAuth互換性と同一メール連携は、Neonの任意設定が可能・検証済みであるとは断定しない。全4方式、Safariを含むBrowser、環境分離、連携時の同一Subject維持を `SPEC-170` / `SPEC-180` のProduction必須gateで確認し、満たせなければ公開を停止する。詳細契約のCanonical Ownerは `SPEC-060` / `SPEC-100` / `SPEC-110` / `SPEC-140` / `SPEC-180` とする。
 
@@ -325,7 +325,7 @@ flowchart TD
     AU[Neon Auth]
     DB[(Neon PostgreSQL)]
     S[Stripe]
-    E[Resend]
+    E[ZeptoMail]
 
     U --> W
     U <-->|Auth / Cookie| A
@@ -469,7 +469,7 @@ React SPAはBusiness Databaseへ直接接続してはならない。
 - Check-in状態
 - 業務上の権利そのもの
 
-Neon AuthはIdentityのSystem of Recordである。業務データのSystem of Recordではない。認証メールはNeonが生成・送信管理し、Resend SMTPが配送する。業務Email Jobと認証メールのCredential / lifecycleを混同しない。
+Neon AuthはIdentityのSystem of Recordである。業務データのSystem of Recordではない。認証メールはNeonが生成・送信管理し、ZeptoMail SMTPが配送する。業務Email Jobと認証メールのCredential / lifecycleを混同しない。
 
 ### 9.5 Neon PostgreSQL
 
@@ -505,14 +505,14 @@ DB table、column、型、Index、Constraint、Transaction設計のCanonical Own
 
 Stripeは外部決済処理の権威ある情報源である。一方、本システム内のOrder、Ticket、Reservation等の業務状態はBusiness DatabaseがSystem of Recordであり、Stripeの検証済みWebhookを入力としてAPIが整合的に更新する。
 
-### 9.7 Resend
+### 9.7 ZeptoMail
 
 **主責務**
 
-- アプリケーションから依頼されたEmailの外部配送
+- アプリケーションから依頼されたEmailの外部配送（Zoho ZeptoMail。Data Centerは日本。`SPEC-120` §24）
 - 配送結果情報の提供範囲内での通知
 
-購入・予約・Ticket発行の成立条件をResend送信成功に依存させてはならない。
+購入・予約・Ticket発行の成立条件をZeptoMail送信成功に依存させてはならない。
 
 ### 9.8 管理・Staff UI
 
@@ -571,7 +571,7 @@ WebとAPI間の型安全性にはHono RPCを使用し、入力ValidationにはZo
 
 Business Databaseへ業務目的で接続する主体はHono APIを原則とする。
 
-Cloudflare Pages上のReact SPA、Browser、Stripe、ResendがBusiness Databaseへ直接接続してはならない。
+Cloudflare Pages上のReact SPA、Browser、Stripe、ZeptoMailがBusiness Databaseへ直接接続してはならない。
 
 NeonがDatabase Hostingを提供することと、Neon AuthをBrowserから利用できることは別責務として扱う。
 
@@ -585,7 +585,7 @@ NeonがDatabase Hostingを提供することと、Neon AuthをBrowserから利�
 | Order / Ticket / Reservation / Goods / Check-in等の業務状態 | Neon PostgreSQL | APIのみが業務ルールを通じて更新する |
 | カード情報・決済ネットワーク上の処理 | Stripe | 自システムにカード情報を保持しない |
 | 本システム内の支払確定状態 | Neon PostgreSQL | Stripe検証済みWebhookを根拠としてAPIが確定する |
-| Email配送の外部処理 | Resend | 業務確定状態とは分離する |
+| Email配送の外部処理 | ZeptoMail | 業務確定状態とは分離する |
 | Web Deploy Artifact / Runtime | Cloudflare Pages | 業務データのSystem of Recordではない |
 | API Deploy Artifact / Runtime | Railway | 業務データのSystem of Recordではない |
 
@@ -620,9 +620,9 @@ StripeはPayment ProcessingとCheckoutを提供する。
 - Ticket / Reservation / Goods等への業務反映
 - Stripe識別子との関連付け
 
-### 12.4 Resend境界
+### 12.4 ZeptoMail境界
 
-Resendは配送インフラを提供する。
+ZeptoMailは配送インフラを提供する。
 
 本システムは、送信すべき通知の内容、宛先、送信要求の永続化、再試行可能性、業務処理からの分離を責任範囲とする。詳細は `SPEC-120` と `SPEC-150` へ委譲する。
 
@@ -694,7 +694,7 @@ Commit
 ↓
 通知送信要求
 ↓
-Resend
+ZeptoMail
 ```
 
 BrowserがCheckout Success Pageへ戻ったことのみでOrderを支払確定してはならない。
@@ -860,7 +860,7 @@ Business Transaction Commit
 ↓
 Email Processing
 ↓
-Resend
+ZeptoMail
 ↓
 Recipient
 ```
@@ -919,7 +919,7 @@ URLやUIの分離に加え、API認可によって権限境界を強制する。
 - Stripe Webhook Secret
 - Neon管理API credential
 - Database Credential
-- Resend API Key
+- ZeptoMail Send Mail token / Webhook Authentication Key
 - その他Server-only Credential
 
 公開可能なClient設定値と秘密情報の分類は `SPEC-140` および `SPEC-180` が定義する。
@@ -1010,7 +1010,7 @@ System Overviewとして以下を定義する。
 
 本システムはStripeから提供される結果を検証し、内部業務状態へ反映する。
 
-### 17.2 Resendおよび下流メール網の内部配送処理
+### 17.2 ZeptoMailおよび下流メール網の内部配送処理
 
 本システムは送信要求と業務上必要な送信状態を管理するが、受信者Mail Serverまでの内部配送実装を担わない。
 
@@ -1054,7 +1054,7 @@ Cloudflare Pages: React SPA
 Railway: Hono API
    |        |        |
    v        v        v
-Neon   Stripe   Resend
+Neon   Stripe   ZeptoMail
 PostgreSQL/Auth
 ```
 
@@ -1097,7 +1097,7 @@ packages/
 | SPEC-090 Karaoke Reservation | Slot model、hold、競合制御、販売制約、当日受付規則 | Karaoke領域、利用/整備時間区別、二重販売禁止 |
 | SPEC-100 Database Design | Table、Column、Type、Constraint、Index、Transaction、Migration | PostgreSQLをBusiness SoRとすること |
 | SPEC-110 API Specification | Endpoint / Hono RPC contract、Zod Schema、Error response、HTTP details | Hono APIを業務Backend境界とすること |
-| SPEC-120 Email Notification | 通知種別、Template、送信条件、再送、配信状態 | Resend / React Email採用、業務確定と送信成否の分離 |
+| SPEC-120 Email Notification | 通知種別、Template、送信条件、再送、配信状態 | ZeptoMail / React Email採用、業務確定と送信成否の分離 |
 | SPEC-130 Admin / Staff | 管理・Staff画面の機能、例外操作、運用権限 | Admin/Staff領域の存在、API認可必須 |
 | SPEC-140 Security | Threat、Secret、Token、CSRF/CORS等を含む詳細Security requirement | Trust Boundaryと主要Security Principle |
 | SPEC-150 Reliability / Error Recovery | Retry、再同期、復旧手順、不整合修復、外部障害対応 | データ消失防止・再実行安全性の全体原則 |
@@ -1137,7 +1137,7 @@ packages/
 
 1. 完成システムの主要機能領域が、公開サイト、アカウント、入場チケット、カラオケ、グッズ、マイページ、管理、Staff受付、通知まで一貫して定義されている
 2. Guest、Authenticated User、Customer、Staff、AdministratorのActor大分類が定義されている
-3. React SPA、Hono API、Neon Auth、Neon PostgreSQL、Stripe、Resend、Cloudflare Pages、Railwayの責務境界が明確である
+3. React SPA、Hono API、Neon Auth、Neon PostgreSQL、Stripe、ZeptoMail、Cloudflare Pages、Railwayの責務境界が明確である
 4. Business Databaseアクセスの基本経路が `Browser → React SPA → Hono API → PostgreSQL` として定義されている
 5. React SPAからBusiness Databaseへの直接アクセスが禁止されている
 6. Neon Authの認証責務とBusiness Databaseの業務データ責務が分離されている
@@ -1155,4 +1155,9 @@ packages/
 
 ## 23. 上流仕様変更要求
 
-なし。
+本書が起票する要求はない。本書が受けた変更は次のとおりである。
+
+### UCR-120-001 — INCORPORATED（SPEC-120起票）
+
+- **Status:** `INCORPORATED`（`SPEC-120 v3.0.0`、本書 v2.1.0）。現在の契約は本文を正とし、本記録は経緯である。
+- **内容:** Email ProviderをResendからZoho ZeptoMailに変えた（`SPEC-120` §61 `UCR-120-001`。プロジェクト所有者の決定、2026-11-17）。System Boundary・構成図・Provider境界（§9.7、§12.4、§17.2ほか）のEmail Providerの名前を変えた。責務境界（業務確定と送信成否の分離、Business Databaseへの直接接続の禁止）は変えない。版はMINORとした（`SPEC-000` §7.2。利用者の決定、2026-12-09）。

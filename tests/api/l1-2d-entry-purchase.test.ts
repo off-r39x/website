@@ -645,11 +645,13 @@ describe("TC-API-004-205 the Entry route is registered by the dependency alone (
     expectUntouched(r);
   });
 
-  it("TC-API-004-205 an app with the purchaseStart dependency has the same routes plus the four entries of the Entry route and the four entries of the Cart route (guard, body, admission, handler each)", () => {
+  it("TC-API-004-205 an app with the purchaseStart dependency has the same routes plus the four entries of the Entry route, of the Cart route and of the Checkout route (guard, body, admission, handler each)", () => {
     const base = routesOf(purchaseStartRig({ omitPurchaseStart: true }).app);
     const withEntry = routesOf(purchaseStartRig().app);
     const cartPath = "/api/v1/self/purchases/cart";
-    for (const path of [ENTRY_PATH, cartPath])
+    const checkoutPath = "/api/v1/self/orders/:order_ref/checkout";
+    // API-CHK-001 is mounted with the purchaseStart dependency, as its continuation port is part of it (plan Q4 = A, v1.2).
+    for (const path of [ENTRY_PATH, cartPath, checkoutPath])
       expect(
         withEntry.filter(([, p]) => p === path),
         path,
@@ -659,7 +661,11 @@ describe("TC-API-004-205 the Entry route is registered by the dependency alone (
         ["POST", path],
         ["POST", path],
       ]);
-    expect(withEntry.filter(([, path]) => path !== ENTRY_PATH && path !== cartPath)).toEqual(base);
+    expect(
+      withEntry.filter(
+        ([, path]) => path !== ENTRY_PATH && path !== cartPath && path !== checkoutPath,
+      ),
+    ).toEqual(base);
     // No other purchase start path appears: the Goods and Karaoke starts are not mounted in this release.
     for (const path of ["goods", "karaoke"])
       expect(

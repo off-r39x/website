@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-120
 title: Email Notification Specification
-version: 2.3.0
+version: 3.0.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -30,7 +30,7 @@ related_specs:
 
 ## 1. 目的
 
-本書は、**off r39'x in 大阪らへん2027** Webシステムの完成形におけるBusiness Email / Notificationの通知種別、Notification Request lifecycle、送信Trigger、Recipient resolution、React Email Template contract、Resend連携、送信worker、delivery attempt、冪等性、retry、provider failure、Business Transactionとの分離、Notification cancellation、Email内link、personal data、Administrator recovery operation、および失敗・recovery境界を定義する。
+本書は、**off r39'x in 大阪らへん2027** Webシステムの完成形におけるBusiness Email / Notificationの通知種別、Notification Request lifecycle、送信Trigger、Recipient resolution、React Email Template contract、ZeptoMail連携、送信worker、delivery attempt、冪等性、retry、provider failure、Business Transactionとの分離、Notification cancellation、Email内link、personal data、Administrator recovery operation、および失敗・recovery境界を定義する。
 
 本書は **Email / Notification contractのCanonical Owner** である。
 
@@ -42,7 +42,7 @@ related_specs:
 - Email配送失敗を理由に確定済みOrder / Ticket / Reservation / Goods購入をRollbackしない。
 - Notification retryは元Business Transactionを再実行しない。
 - Email未達でもCustomerはMypageからBusiness Database上の確定済み権利を確認できる。
-- Business DatabaseがNotification RequestのSystem of Recordであり、Resendの状態だけからDomain stateを逆算しない。
+- Business DatabaseがNotification RequestのSystem of Recordであり、ZeptoMailの状態だけからDomain stateを逆算しない。
 
 本書はMVP、Step1、Step2等の実装段階で仕様を分断しない。長期運用される完成システムを対象とする。
 
@@ -62,8 +62,8 @@ related_specs:
 - Business ProfileからNeon Auth Identityを経由したrecipient Email解決
 - recipient Email snapshot
 - React EmailによるHTML / plain-text rendering
-- Resend Email API
-- Resend Webhook
+- ZeptoMail Send Mail API
+- ZeptoMail Webhook
 - provider message ID / delivery event correlation
 - provider response loss / unknown result
 - concurrent worker control
@@ -92,7 +92,7 @@ related_specs:
 本書は以下へ直接依存する。
 
 - `SPEC-000`: Canonical Owner、`depends_on`、Upstream Change Request、未決定事項の決定規則
-- `SPEC-010`: System Boundary、Resend責務、`INV-010-01〜10`
+- `SPEC-010`: System Boundary、Email Provider（ZeptoMail）責務、`INV-010-01〜10`
 - `SPEC-020`: `FR-EML-001〜012`、関連 `FR-AUTH-*`, `FR-MYP-*`, `FR-ADM-*`, `FR-XFN-*`
 - `SPEC-030`: Notification Request State、`BR-NTF-001〜006`、`DI-030-008`, `DI-030-012`
 - `SPEC-050`: Email CTAが接続する既存Page / Route
@@ -120,10 +120,11 @@ related_specs:
 | Business Cause Key | `app.notification_requests.business_cause_key` に保存するUUID |
 | Email Delivery Job | 1 Notification Requestに1件対応するEmail配送processing support row。Domain Entityではない |
 | Delivery Attempt | Recipient resolution / render / provider requestを追跡する1回の配送処理履歴 |
-| Provider Acceptance | Resend Email APIがrequestを受理しprovider email IDを返した、または同等事実を署名検証済みWebhook等で再照合できた状態 |
-| Provider Delivery Event | `email.delivered`, `email.bounced` 等、Provider Acceptance後の配送網結果 |
+| Provider Acceptance | ZeptoMail Send Mail APIがrequestを受理し `request_id` を返した、または同等事実を署名検証済みWebhookで再照合できた状態 |
+| Provider Delivery Event | Delivered、Soft bounce、Hard bounce、Feedback loop等（§27）、Provider Acceptance後の配送網結果 |
 | Recipient Snapshot | 初回provider送信前にNeon Authからserver-side解決したverified Email addressのsnapshot |
-| Provider Idempotency Key | Resendへ同一Provider requestを重複送信しないためのkey |
+| Provider Correlation Key | Delivery Attemptごとに1つ作り、ZeptoMailの `client_reference` としてProviderへ渡す相関key（§25）。Provider側の重複送信抑止（idempotency）を意味しない |
+| Provider Result Lookup | ZeptoMailの送信記録（Email Logs API）を照会すること。本書の照合には使わない（§28.3、G-d10。利用者の決定、2026-12-21） |
 | Transport Idempotency Key | Administrator HTTP mutation retryを相関する `Idempotency-Key` |
 | Unknown Provider Result | Provider requestを開始した可能性があるが、accept / rejectを安全に確定できない状態 |
 | Claim Lease | Workerが同一Delivery Jobを同時処理しないための期限付きprocessing ownership |
@@ -145,15 +146,17 @@ related_specs:
 
 **EML-AUTH-002:** Business DatabaseへPassword、password hash、refresh credential、password reset token、email verification tokenを保存してはならない。
 
-**EML-AUTH-003:** `FR-EML-001` はNeon Auth notificationを利用可能にする要件であり、Resend Business Notification workerがCredential lifecycleのSystem of Recordになることを意味しない。
+**EML-AUTH-003:** `FR-EML-001` はNeon Auth notificationを利用可能にする要件であり、Business Notification workerがCredential lifecycleのSystem of Recordになることを意味しない。
 
-採用するAccount確認、Email OTP、Magic Link、Password resetのメールはNeon標準テンプレートでNeonが生成・送信管理し、環境専用Resend SMTPで配送する。SMTP credential / senderはNeonの保護設定に置き、Business Notification用API key・Job・template・retry lifecycleとは分離する。Auth Email Webhook / 独自Authメールworkerは追加しない。
+採用するAccount確認、Email OTP、Magic Link、Password resetのメールはNeon標準テンプレートでNeonが生成・送信管理し、環境専用のZeptoMail SMTP（Business Notification用とは別のAgent。§24 `EML-RSD-003`）で配送する。SMTP credential / senderはNeonの保護設定に置き、Business Notification用token・Job・template・retry lifecycleとは分離する。Auth Email Webhook / 独自Authメールworkerは追加しない。
+
+2026-12-09〜10に `development` で、確認メール・Email OTP・Magic LinkがZeptoMail SMTPを通って届き、完了まで通ることを確認した。ZeptoMailのlogでは、これらはNeon Auth用のAgentにだけ記録され、Business Notification用のAgentには現れなかった（`OPEN-MAIL-9`）。Neon標準テンプレートは英語で、件名にNeonのproject名が入る。Neonの資料では、画面からのテンプレートの編集は提供されていない。
 
 ---
 
 ## 6. Business Notification
 
-Business NotificationはHono APIがBusiness Databaseの確定状態を根拠に生成し、Resendへ配送を依頼する。
+Business NotificationはHono APIがBusiness Databaseの確定状態を根拠に生成し、ZeptoMailへ配送を依頼する。
 
 Business NotificationのrecipientはClient入力Email、Stripe Checkout customer email、URL query、Browser stateから決定しない。
 
@@ -191,16 +194,16 @@ FAILED_RETRYABLE -> CANCELED
 
 | State | Email上の意味 |
 |---|---|
-| `PENDING` | Notification Requestは永続化済みで、Resend Provider Acceptanceは未確認 |
-| `SENT` | Resend Provider Acceptanceが安全に確認され、provider message ID correlationを永続化できた |
+| `PENDING` | Notification Requestは永続化済みで、ZeptoMail Provider Acceptanceは未確認 |
+| `SENT` | ZeptoMail Provider Acceptanceが安全に確認され、Provider Correlation KeyによるAttemptとの相関を永続化できた |
 | `FAILED_RETRYABLE` | Notificationだけの再処理対象。自動retry可能とは限らず、support state `BLOCKED` の場合は条件修復またはAdministrator recoveryを要する |
 | `CANCELED` | Provider Acceptance前に送信不要化した要求。元Business Transactionへ作用しない |
 
-**EML-NTF-001:** `SENT` は「recipient mailboxへ必ず到達した」ことを意味しない。ResendによるProvider Acceptanceを意味する。
+**EML-NTF-001:** `SENT` は「recipient mailboxへ必ず到達した」ことを意味しない。ZeptoMailによるProvider Acceptanceを意味する。
 
-**EML-NTF-002:** `email.bounced` / `email.failed` / `email.suppressed` 等のProvider Delivery EventがProvider Acceptance後に到着しても、`SENT` から `FAILED_RETRYABLE` / `CANCELED` へ遷移させない。
+**EML-NTF-002:** Soft bounce / Hard bounce / Feedback loop等のProvider Delivery Event（§27）がProvider Acceptance後に到着しても、`SENT` から `FAILED_RETRYABLE` / `CANCELED` へ遷移させない。
 
-理由は、`SPEC-030` に `SENT` からの遷移が存在せず、Resend内部配送結果をBusiness Domain Authorityへ昇格させないためである。
+理由は、`SPEC-030` に `SENT` からの遷移が存在せず、Provider内部の配送結果をBusiness Domain Authorityへ昇格させないためである。
 
 ### 7.2 Owner Order notification summary
 
@@ -231,11 +234,11 @@ Order / Reservation等の正規Business Transactionでは、上流仕様のmanda
 6. 同じtransactionで対応 `app.email_delivery_jobs` をinsertする。
 7. transaction commit後にのみworkerから可視化される。
 
-Resend call、Neon Auth recipient lookup、React Email renderはこのBusiness transaction内で実行しない。
+ZeptoMail call、Neon Auth recipient lookup、React Email renderはこのBusiness transaction内で実行しない。
 
-**EML-GEN-001:** Notification Request rowを同じcommit boundaryへ含めることは許可するが、Resend配送成功をBusiness commit条件へ含めてはならない。
+**EML-GEN-001:** Notification Request rowを同じcommit boundaryへ含めることは許可するが、Email Provider配送成功をBusiness commit条件へ含めてはならない。
 
-**EML-GEN-002:** Notification Request生成のためにStripe / Resend / Neon Auth network callをBusiness Database transaction内で保持してはならない。
+**EML-GEN-002:** Notification Request生成のためにStripe / ZeptoMail / Neon Auth network callをBusiness Database transaction内で保持してはならない。
 
 ### 8.2 Business Cause Key
 
@@ -321,7 +324,7 @@ Notification Request insertを含むDB transaction自体がcommitできない場
 以下はNotification Typeではない。
 
 - Administratorによるretry / resend: 既存Notification Requestの再処理
-- Resend delivery delayed / bounced: Provider Delivery Event
+- ZeptoMail bounce / complaint: Provider Delivery Event
 - Neon Auth verification / password reset: Auth Notification
 
 Goods Handoff完了後Emailは本バージョンでは追加しない。会場で既に対面受け渡しが完了した事実をEmail送信必須要件へ昇格させる上流Requirementがなく、`FR-EML-005` を理由に不要な通知種別を増やさないためである。
@@ -896,105 +899,129 @@ Email CTAは `SPEC-050` の既存Routeだけを使用する。
 
 ---
 
-# Part VII — Resend Integration
+# Part VII — ZeptoMail Integration
 
-## 24. Resend API boundary
+## 24. ZeptoMail API boundary
 
-Business Email ProviderはResendとする。
+Business Email ProviderはZoho ZeptoMail（2026年9月以降はZoho CPaaSの名称でも提供される。以下ZeptoMail）とする（`UCR-120-001`）。
+
+アカウントのData Centerは日本（JP）である。これは運営がアカウント登録時に選んだ外部事実である（2026-12-09確認）。Data Centerごとに異なるhost等の値は §24.1 の設定で与え、codeに埋め込まない。
 
 Canonical call boundary:
 
 ```text
 Email Worker
   -> recipient snapshot / render validation
-  -> Resend Email API
+  -> ZeptoMail Send Mail API
   -> provider acceptance result
   -> Business Database persistence
 ```
 
-Resend API keyはserver-only Secretとする。
+ZeptoMailのSend Mail token、SMTP password、Webhook Authentication KeyはMail Agent（以下Agent）単位である。Send Mail tokenはserver-only Secretとする。
+
+**EML-RSD-003:** Business Notificationは、Environmentごとに業務通知専用のAgentを使う。Neon AuthのSMTP（§5）と同じAgent、および他のEnvironmentと同じAgentを使わない（`SPEC-180` `INF-ENV-002`、§18.1）。Agentの数と名前は運営が決める外部事実であり、本書で捏造しない（`OPEN-MAIL-8`）。
 
 ### 24.1 Server configuration
 
 以下をserver-only configurationとする。
 
-- `RESEND_API_KEY`: required
-- `EMAIL_FROM`: required。Resendで送信可能なverified senderをproject owner / deployment environmentが設定
-- `EMAIL_REPLY_TO`: optional。未設定ならReply-To headerを省略
-- `RESEND_WEBHOOK_SECRET`: webhook利用時required
+- `ZEPTOMAIL_SEND_MAIL_TOKEN`: required。業務通知用AgentのSend Mail token（Secret）
+- `ZEPTOMAIL_API_BASE_URL`: required。AgentのData Centerに対応するZeptoMail APIの `https` origin（Secretではない）。値は業務通知用AgentのAPI Setupの画面に表示されるhostから設定し、公開資料の例示のhostを使わない。2026-12-09のS-1では、JPのAgentの画面に `https://cpaas.zoho.jp` が表示され、公開資料の例示（`api.zeptomail.com`）とは異なった（`OPEN-MAIL-1` 確認済み）
+- `EMAIL_FROM`: required。ZeptoMailでドメイン認証済みのsenderをproject owner / deployment environmentが設定
+- `EMAIL_REPLY_TO`: optional。未設定ならReply-Toを省略
+- `ZEPTOMAIL_WEBHOOK_AUTH_KEY`: webhook利用時required。業務通知用AgentのWebhookに設定したAuthentication Key（Secret）
+- `ZEPTOMAIL_WEBHOOK_AUTH_KEY_PREVIOUS`: optional。Authentication Keyの入れ替え中だけ置く旧key（Secret。最大24時間。§28、`SPEC-180` §29）
+- `EXPECTED_ZEPTOMAIL_MAILAGENT_KEY`: webhook利用時required。業務通知用Agentの識別子（`mailagent_key`）。Secretとしては扱わない（§28 `EML-WHK-002`、`OPEN-MAIL-4`）
 - `APP_BASE_URL`: Email CTAのorigin
 
-外部契約事実である実際のsender address / verified domainを本仕様で捏造しない。
+Provider Result Lookup（Email Logs API）は使わないため、そのcredential（OAuth）を定義しない（§28.3、G-d10。利用者の決定、2026-12-21）。
+
+外部契約事実である実際のsender address / verified domain / Agent / hostを本仕様で捏造しない。
 
 **EML-RSD-001:** `EMAIL_FROM` / `EMAIL_REPLY_TO` をClient requestから受け取らない。
 
 ### 24.2 Provider request
 
-Resend send requestは少なくとも次を含む。
+ZeptoMail Send Mail request（`POST /v1.1/email`）は少なくとも次を含む。`Authorization` headerは `Zoho-enczapikey <ZEPTOMAIL_SEND_MAIL_TOKEN>` とする（管理画面では「API Key」と表示される。`OPEN-MAIL-1` 確認済み）。
 
-- `from = EMAIL_FROM`
-- `to = [recipient_email_snapshot]`
+- `from` = `EMAIL_FROM`
+- `to` = `[recipient_email_snapshot]`（1件）
 - `subject`
-- React Email render済みHTML
-- plain text fallback
-- `replyTo = EMAIL_REPLY_TO` when configured
-- provider idempotency key
-- correlation tags `notification_ref`, `attempt_ref`, `notification_type`
+- `htmlbody`: React Email render済みHTML
+- `textbody`: plain text fallback
+- `reply_to` = `EMAIL_REPLY_TO` when configured
+- `client_reference` = Provider Correlation Key（§25）
+- `track_opens` = false、`track_clicks` = false
 
-一通知一recipientを基本とし、複数recipientへのbatch sendへ変換しない。
+一通知一recipientを基本とし、複数recipientへのbatch sendへ変換しない。Notification type、notification ref等をProviderへの追加の相関情報として送らない。相関は `client_reference` だけで行う。
+
+**EML-RSD-004:** open / click trackingを有効にしない。Business requirementがなく、privacy上不要なためである（§27、`SPEC-140`）。
 
 ### 24.3 HTTP timeout
 
-Resend Email APIの1回のserver request deadlineは **10秒** とする。
+ZeptoMail Send Mail APIの1回のserver request deadlineは **10秒** とする。
 
 - 10秒以内にProvider Acceptanceを安全に確認できない場合はUnknown Provider Resultとして扱う。
-- SDK内部の自動retryへ二重送信防止を委譲しない。
-- application retryは本書のProvider Idempotency Keyを使用する。
+- HTTP client / SDKの自動retryを無効にする。1 Delivery AttemptでSend Mail APIを呼ぶのは1回だけである（§25 `EML-IDM-002`）。
 
 ### 24.4 Provider acceptance
 
-Resendがsuccess responseとprovider email IDを返した場合、Provider Acceptance候補とする。
+ZeptoMailがsuccess response（2xx）と `request_id` を返した場合、Provider Acceptance候補とする。`request_id` を `provider_message_id` に保存する（§40）。2xxでも `request_id` を読めない場合はUnknown Provider Resultとする。
 
-Business Databaseへのmessage ID / attempt result / Notification `SENT` 永続化が成功して初めてlocal処理を完了とする。
+2026-12-09のS-1で観測した成功応答は **HTTP 201** で、bodyのtop-levelに `request_id` があり、`data[].code` は `EM_104`（Email request received）であった。message IDと `client_reference` は応答に含まれない（`OPEN-MAIL-1` 確認済み）。Provider Acceptanceは「ZeptoMailが受理した」ことであり、受信者への配送を意味しない（受理後に配送されなかった例は `OPEN-MAIL-7`）。
+
+Business Databaseへの `provider_message_id` / attempt result / Notification `SENT` 永続化が成功して初めてlocal処理を完了とする。
 
 DB persistが失敗した場合は「Providerは受理済みかもしれないがlocal result未保存」であり、Unknown Provider Result recoveryへ進む。
 
 ---
 
-## 25. Provider idempotency
+## 25. Provider correlation
 
-ResendのEmail APIが提供するIdempotency Keyを必須利用する。
+ZeptoMailの公開仕様（2026-11-17閲覧）には、Email APIのIdempotency Key等、同じrequestの重複送信を抑止する機能の記載がない。S-4で、同じ `client_reference`・同じ内容のrequestを2回送ると、2回とも `201` で別々の `request_id` が返り、2通届いた。同じ `client_reference` で内容を変えても拒否されなかった（`OPEN-MAIL-3`）。本書はProvider側の重複送信抑止を前提にしない（`UCR-120-001`）。
 
-Canonical key:
+Canonical Provider Correlation Key:
 
 ```text
 r39x-email/<delivery_job_public_ref>/<attempt_no>
 ```
 
-- 256文字未満
-- 1 Delivery Attemptにつき1key
-- 同じAttemptのnetwork retry / response loss recoveryは同じkeyを使用
-- payload hashが変わる場合は同じkeyを使用しない
+- 1 Delivery Attemptにつき1key。Attempt作成時に決め、provider call前に永続化する
+- ZeptoMailの `client_reference` として送る
+- keyはUUIDの `delivery_job_public_ref` と10進数の `attempt_no` からなり、60文字に満たず、英小文字・数字・`-`・`/` だけを使う。S-3で、ZeptoMailは257文字までの `client_reference` と `/ - _ . :` を含む値を受理し、Webhookに同じ値のまま載せた。512文字以上は `413` で拒否した（`OPEN-MAIL-2`、§26）
+- keyはProviderでの重複送信を防がない。重複送信は `EML-IDM-002` の規則だけで防ぐ
 
-**EML-IDM-001:** Same Attempt + same provider keyではrecipient、subject、HTML、text、Fromを変更しない。
+**EML-IDM-001:** provider call後、same AttemptのProvider Correlation Key、recipient、subject、HTML、text、Fromを変更しない。
 
-**EML-IDM-002:** Providerが同一keyへ異なるpayloadを検出した場合はinternal consistency failureとし、別keyで自動再送しない。
+**EML-IDM-002:** 1 Delivery AttemptでSend Mail APIを2回以上呼ばない。Provider Resultが不明（Unknown）なAttemptについて、同じkey・新しいkey・新しいAttemptのいずれでも、自動・Administrator操作のいずれでも再送しない。結果は §28.3 の照合だけで確定する。
 
-### 25.1 Provider retention safety
+### 25.1 Unknown Result resolution window
 
-SPEC-120 v1.0.0作成時点のResend公開仕様ではEmail API idempotency keyは24時間保持される。
+Unknown Provider Resultの自動照合は、初回provider callから **22時間** で止める（cadenceは `SPEC-150` `REL-EML-009`）。
 
-本システムはUnknown Provider Resultのsame-key recoveryを、初回provider callから **23時間以内** に限定する。
+22時間でProvider Acceptanceを確定できない場合:
 
-23時間を超えてもProvider Acceptanceを確定できない場合:
-
-1. 新しいprovider idempotency keyを作らない。
+1. 新しいAttempt / Provider Correlation Keyを作らない。
 2. Notificationは `FAILED_RETRYABLE` を維持する。
 3. Jobを `BLOCKED` とする。
-4. source Order / Reservationを対象に `EMAIL_PROVIDER_RESULT_UNRESOLVED` Consistency Reviewを作成する。
+4. source Order / Reservationを対象に `EML_PROVIDER_RESULT_UNRESOLVED` Consistency Reviewを作成する。
 5. Administratorによるblind resendを禁止する。
 
-Providerのidempotency retention契約が変更された場合は、23時間安全cutoffを含む本仕様を再評価する。
+22時間の後に、そのAttemptに一致した署名検証済みのWebhook receiptが見つかった場合は、Administratorが `SPEC-110` `API-ADM-REC-006` で照合し、`SENT` / `CLOSED` へ進める（§28.3 の「`BLOCKED` のJobの照合」。利用者の決定、2026-12-23）。自動では適用しない。
+
+v2.3.0までの23時間safe cutoffは、ResendのIdempotency Key保持期間（24時間）を根拠にしていたため削除した。22時間は、自動照合を止めてReviewへ回す時点として維持する（`UCR-120-001`）。
+
+### 25.2 Business DB restore後の送信
+
+Business DBを過去の時点へ復元した場合（`SPEC-180` §67）、復元点より後のprovider call・Attempt・Webhook receiptは、復元したDBに残らない。ZeptoMailには重複送信の抑止がなく（§25）、Provider Result Lookupも使わない（§28.3）ため、復元したDBの状態だけからは、あるNotificationを復元点より後に送ったかを判定できない。そのため、復元したDBでは次を行う。
+
+1. Email Workerと §8.4 の生成漏れrecovery（`SPEC-150` §54）は、2〜4が完了するまで起動しない（Jobをclaimせず、Notification Requestを補完しない）。
+2. `CLOSED` 以外のすべてのJob（`READY` / `CLAIMED` / `UNKNOWN_RESULT` / `BLOCKED`）を `BLOCKED` とし、Notificationが `PENDING` なら `FAILED_RETRYABLE` とし、Jobの `last_failure_class` を `RESTORE_UNVERIFIED`（復元点より後の送信を確かめていない印。5と §36 の `API-ADM-EML-004` が参照する）とする。そのJobにresult `PREPARED` のAttemptがあれば、`provider_called_at` の有無によらず、resultを `UNKNOWN` とする。Provider Correlation KeyはAttemptの作成時に保存されており（§40）、復元点より後にそのkeyで送信されていたおそれがあるためである（§31.1・§31.2 と同じく、送信を始めた可能性があるAttemptはUnknownとして扱う）。新しいAttempt / Provider Correlation Keyを作らない。
+3. 復元したDBにcommit済みのsource Business stateについて、§8.4 の検出を1回行う。欠けているNotification Requestを補完する場合は、Jobを作った同じtransactionでJobを `BLOCKED`（`last_failure_class='RESTORE_UNVERIFIED'`）、Notificationを `FAILED_RETRYABLE` とする。復元点より前の業務事象の通知は、復元点より後に補完・送信されていたおそれがあり、その記録は復元したDBに残らないためである。
+4. 2・3で `BLOCKED` とした各Jobのsource Order / Reservationを対象に `EML_PROVIDER_RESULT_UNRESOLVED` Consistency Reviewを作る。同じ対象のunresolved Caseが既にあれば増やさない。
+5. 自動の送信・retryをしない。Administratorは、Reviewで復元点より後にそのNotificationを送っていないことを確かめた場合だけ（例: ZeptoMailの管理画面の送信の記録）、`API-ADM-EML-004` に `restore_unsent_confirmed: true` を指定してretryしてよい。`last_failure_class='RESTORE_UNVERIFIED'` のJobでは、同APIはこの指定がなければ `409 NOTIFICATION_NOT_RETRYABLE_NOW` で拒否する（利用者の決定、2026-12-23）。`API-ADM-EML-005` のcancelも同じく、`restore_unsent_confirmed: true` の指定がなければ `409 NOTIFICATION_PROVIDER_RESULT_UNKNOWN` で拒否する（§34.2）。送っていた、または送ったかを確かめられない場合は、retryもcancelもせず、Jobを `BLOCKED`、Notificationを `FAILED_RETRYABLE` のまま、Caseをunresolvedのまま残す。送っていたことを記録する操作は設けない（その後、そのAttemptに一致した署名検証済みのreceiptが見つかれば、`API-ADM-REC-006` で照合できる）。同APIのpreconditionはそのまま適用し、result `UNKNOWN` のAttemptが残るJobはretryできない（`EML-IDM-002`）。そのJobは、そのAttemptに一致した署名検証済みのWebhook receiptがあれば、`SPEC-110` `API-ADM-REC-006` で照合する（§28.3 の「`BLOCKED` のJobの照合」）。
+
+復元点の時点で送られていなかったNotificationも、自動では送らない。重複送信を避けることを、送信の遅れより優先する（M-1 案A）。2〜4の完了後に起動した §8.4 のrecoveryは、通常どおり補完してよい。復元したDBのsource Business stateの通知は3で補完済みであり、その後に欠けているのは復元後にcommitされた業務事象の通知だけである。
 
 ---
 
@@ -1002,87 +1029,142 @@ Providerのidempotency retention契約が変更された場合は、23時間安�
 
 | Provider / Network outcome | Local classification | Notification | Job | Retry |
 |---|---|---|---|---|
-| 2xx + provider email ID | `ACCEPTED` | `SENT` | `CLOSED` | 不要 |
-| 429でrequest未受理が明確 | `RETRYABLE_FAILURE` | `FAILED_RETRYABLE` | `READY` | backoff後、新Attempt可 |
-| network timeout / connection reset | `UNKNOWN` | `FAILED_RETRYABLE` | `UNKNOWN_RESULT` | same Attempt / same keyのみ |
-| 5xx | `UNKNOWN` | `FAILED_RETRYABLE` | `UNKNOWN_RESULT` | same Attempt / same keyのみ |
-| 409 concurrent idempotent request | `UNKNOWN` | `FAILED_RETRYABLE` | `UNKNOWN_RESULT` | same keyを後で再照合 |
-| 409 same key different payload | `PERMANENT_FAILURE` | `FAILED_RETRYABLE` | `BLOCKED` | consistency review |
-| invalid idempotency key | `PERMANENT_FAILURE` | `FAILED_RETRYABLE` | `BLOCKED` | implementation/config修復後のみ |
+| 2xx + `request_id` | `ACCEPTED` | `SENT` | `CLOSED` | 不要 |
+| 2xxだが `request_id` を読めない | `UNKNOWN` | `FAILED_RETRYABLE` | `UNKNOWN_RESULT` | 再送しない。§28.3の照合のみ |
+| rate limit応答でrequest未受理が明確 | `RETRYABLE_FAILURE` | `FAILED_RETRYABLE` | `READY` | backoff後、新Attempt可 |
+| network timeout / connection reset | `UNKNOWN` | `FAILED_RETRYABLE` | `UNKNOWN_RESULT` | 再送しない。§28.3の照合のみ |
+| 5xx | `UNKNOWN` | `FAILED_RETRYABLE` | `UNKNOWN_RESULT` | 再送しない。§28.3の照合のみ |
+| 認証・設定の拒否（401、403等） | `PERMANENT_FAILURE` | `FAILED_RETRYABLE` | `BLOCKED` | config修復後のみ |
+| `client_reference` の拒否 | `PERMANENT_FAILURE` | `FAILED_RETRYABLE` | `BLOCKED` | implementation修復後のみ |
 | invalid / suppressed recipientをProvider request時に明確拒否 | `PERMANENT_FAILURE` | `FAILED_RETRYABLE` | `BLOCKED` | recipient recovery後manual retry可 |
 | other deterministic request validation 4xx | `PERMANENT_FAILURE` | `FAILED_RETRYABLE` | `BLOCKED` | cause修復後のみ |
+| 上の行への対応が確定していない応答 | `UNKNOWN` | `FAILED_RETRYABLE` | `UNKNOWN_RESULT` | 再送しない。§28.3の照合のみ |
 
-**EML-RSD-002:** 5xx / timeoutを「送られていない」と仮定して新keyで再送しない。
+network timeoutを未受理とみなさないのは、S-4で、接続を確立した後40 msでclient側が打ち切った（client側は timeout）requestを、ZeptoMailが受理して配送したためである。このとき、Delivered のWebhookに送信時の `client_reference` と、clientが受け取れなかった `request_id` が載り、§28.2 の1で照合できた。新しい接続の確立中（50・200・500 ms）に打ち切ったrequestは届かなかったが、本書は打ち切りの時点で区別せず、どちらも `UNKNOWN` とする（`OPEN-MAIL-3`）。
+
+ZeptoMailのerror code（`TM_` で始まるcode等）・HTTP statusと上表の行の対応、rate limit応答の形は `OPEN-MAIL-3` で確定する。確定していない応答は最後の行（`UNKNOWN`）で扱う。
+
+error responseの形は `{"error": {"code", "details": [{"code", "message", "target"}], "message", "request_id"}}` である（`target` と `request_id` は無いことがある。`OPEN-MAIL-1` 確認済み）。分類にはtop-levelの `error.code` とHTTP statusを使う。S-1（2026-12-09）とS-3で観測した対応は次のとおり。
+
+| 観測した応答 | 上表の行 |
+|---|---|
+| 401、`error.code` = `TM_4001`（Access Denied。不正なSend Mail token。`request_id` なし） | 認証・設定の拒否 |
+| 400、`error.code` = `TM_3201`（Mandatory Field missing。`details[].target` が欠けたfield） | other deterministic request validation 4xx |
+| 413、`error.code` = `TM_8001`（Size Exceeded。`details[].code` = `SM_129`、`details[].target` = `client_reference`。S-3） | `client_reference` の拒否（`target` が他のfieldのときは other deterministic request validation 4xx） |
+
+S-8で、存在しない宛先（`.invalid` のdomain、null MXのdomain、存在しないmailbox）も、ZeptoMailの抑制リストにある宛先も、Send Mail APIは `201` で受理し、2〜3秒後にHard bounceのWebhookで知らせた。ZeptoMailでは「invalid / suppressed recipientをProvider request時に明確拒否」の行に当たる応答は観測されておらず、これらは受理の後のProvider Delivery Event（§28.4）になる。この行は、別の応答が見つかった場合に備えて残す（`OPEN-MAIL-7`）。
+
+成功応答には `x-ratelimit-*` / `retry-after` 等のrate limit headerがなかった。S-9で応答26件（成功・error）を調べても、rate limit・残量・`Retry-After` に当たるheaderはなく、公開資料にもrate limitの記載がなかった。`429` は誘発していないため、rate limit応答の形と値は未確認である（`OPEN-MAIL-3`）。確認できるまで、rate limitとみられる応答も、request未受理が明確でなければ上表の最後の行（`UNKNOWN`）で扱う。
+
+**EML-RSD-002:** 5xx / timeoutを「送られていない」と仮定して再送しない（同じProvider Correlation Keyでも新しいkeyでも）。
 
 ---
 
-# Part VIII — Resend Webhook
+# Part VIII — ZeptoMail Webhook
 
 ## 27. Webhook採用
 
-本システムはProvider Delivery Eventの追跡とUnknown Provider Resultの補助再照合のためResend Webhookを使用する。
+本システムはProvider Delivery Eventの追跡とUnknown Provider Resultの照合のため、業務通知用AgentのZeptoMail Webhookを使用する。
 
 購読対象:
 
-- `email.sent`
-- `email.delivered`
-- `email.delivery_delayed`
-- `email.bounced`
-- `email.failed`
-- `email.suppressed`
-- `email.complained`
+- Delivered
+- Soft bounce
+- Hard bounce
+- Feedback loop（complaint）
 
-`email.opened` / `email.clicked` はBusiness requirementがなくprivacy上不要なため購読しない。
+Open / ClickはBusiness requirementがなくprivacy上不要なため購読しない。
+
+ZeptoMailの公開仕様には、Resendの `email.sent` / `email.failed` / `email.delivery_delayed` / `email.suppressed` に相当するeventの記載がない。Provider Acceptanceを「送信受理」eventで確定できないため、§28.3 は配送結果のeventで照合する。Delivered eventのevent名は `delivered`（小文字）で、payloadは `OPEN-MAIL-4` に記録した（S-0、実際の送信1通）。Hard bounceのevent名は `hardbounce` で、payloadは `OPEN-MAIL-7` に記録した（S-5、2026-12-20）。画面からのテスト配信のsampleでは、Soft bounceのevent名は `softbounce`、Feedback loopは `fbl_compliant` である（S-6、2026-12-20）。Soft bounce / Feedback loopの実際の送信でのpayloadは `OPEN-MAIL-4` で確定する。
 
 ---
 
 ## 28. Webhook endpoint
 
-### `API-WHK-EML-001` — Resend Webhook
+### `API-WHK-EML-001` — ZeptoMail Webhook
 
 - **Method:** `POST`
-- **Path:** `/api/v1/webhooks/resend`
-- **Authentication:** Neon Authなし。Resend webhook signatureのみ
+- **Path:** `/api/v1/webhooks/zeptomail`
+- **Authentication:** Neon Authなし。ZeptoMail webhook signatureのみ
 - **RPC export:** Browser向けHono RPCから除外
-- **Body:** raw bodyを署名検証完了前にJSON reserializeしない
-- **Headers:** `svix-id`, `svix-timestamp`, `svix-signature`
-- **Secret:** `RESEND_WEBHOOK_SECRET`
+- **Body:** raw body（受信した未加工のbyte列）を署名検証完了前にparse / reserializeしない
+- **Headers:** `producer-signature`（`ts=<epoch milliseconds>;s=<URL encodeされたBase64>;s-algorithm=HmacSHA256`）
+- **Secret:** `ZEPTOMAIL_WEBHOOK_AUTH_KEY`（入れ替え中は `ZEPTOMAIL_WEBHOOK_AUTH_KEY_PREVIOUS` も）
 - **Body limit:** 256 KiB
 - **Success:** verified + processed / duplicate / safely ignored = `200`
 - **Invalid signature / malformed signature input:** `400`
 - **DB temporary failure:** `503` としProvider retryを許可
 
-Resend SDKのwebhook verify helperまたは等価なSvix signature verificationを使用する。
+Signature verification（ZeptoMailの公開資料のsample（2026-11-17閲覧）と、S-0のテスト配信（2026-12-13）での照合に基づく）:
 
-**Rate limit:** 署名検証の前には、webhook source IPごとのburst / sustained ruleだけを評価する。`resend_webhook` のglobal rule（3,000/分）は、署名検証が成功した後、`svix-id` のreceipt dedupe（DB access）の前に評価する（`SPEC-140` `SEC-ABU-030`）。無効署名のrequestはglobal counterを消費せず、超過時は `429 RATE_LIMIT_EXCEEDED`（Providerのretryを許可）を返してReceiptを作らない。
+1. `producer-signature` を解析する。`ts` / `s` / `s-algorithm` の欠落・重複、`s-algorithm` が `HmacSHA256` 以外はmalformedとして `400` を返す。
+2. `ts` がserver時刻より24時間を超えて過去、または300秒を超えて未来の場合は拒否する（`SPEC-140` `SEC-EML-013`）。ZeptoMailの再配信は最初の配信の `ts` と署名のまま届くため、過去側を24時間とする（`OPEN-MAIL-4`、G-d9。利用者の決定、2026-12-21）。
+3. raw bodyのbyte列だけをHMAC-SHA256の入力とし（`ts` は入力に含めない）、keyはAuthentication Keyの文字列をUTF-8でencodeしたbyte列とする（Base64としてdecodeしない）。`s` をpercent-decode（`+` を空白に変えない）してからBase64 decodeした値（32 byte）と定数時間で比較する。
+4. currentで一致しない場合、`ZEPTOMAIL_WEBHOOK_AUTH_KEY_PREVIOUS` が設定されているときだけpreviousで比較する。
+5. どちらとも一致しなければ `400` を返す。
 
-**EML-WHK-001:** raw bodyを `JSON.parse` → `JSON.stringify` した値で署名検証してはならない。
+`ts` はMACの入力に含まれない（S-0で確認。画面からのテスト配信と、実際の送信のDeliveredで同じ方式で一致した）。`ts` の改ざんを署名で検出できないため、§28.1 のdedupeを必須とする。Authentication Keyを変えた後の新しい配信はnew keyで署名され、変える前に失敗した配信の再配信はold keyの署名のまま届く（S-6で確認）。そのため手順4のprevious keyによる比較が要る。Authentication Keyの長さ・文字種の制限は `OPEN-MAIL-5` で確定する。
+
+Authentication Keyを設定すると、ZeptoMailは `producer-signature` のほかに `x-mac-algo` と `x-trans-secret` のheaderを付け、実際の送信のeventでは `subscription-key` のheaderも付ける（S-0）。`x-trans-secret` はAuthentication Keyそのものではなく、HMAC-SHA1とみられる20 byteの値だが、入力とkeyは未確認である。`x-trans-secret` と `subscription-key` は、値の性質を確認するまでSecretとして扱い、log・receipt・error・metricsに記録しない。`x-mac-algo`・`x-trans-secret`・`subscription-key` は認証の判定には使わない（`OPEN-MAIL-5`）。
+
+**Rate limit:** 署名検証の前には、webhook source IPごとのburst / sustained ruleだけを評価する。`resend_webhook` のglobal rule（3,000/分）は、署名検証が成功した後、`webhook_request_id` のreceipt dedupe（DB access）の前に評価する（`SPEC-140` `SEC-ABU-030`）。無効署名のrequestはglobal counterを消費せず、超過時は `429 RATE_LIMIT_EXCEEDED`（Providerのretryを許可）を返してReceiptを作らない。class ID `resend_webhook` は歴史的な識別子であり、Provider名の意味を持たない（`UCR-120-001`、`SPEC-140` §68、`SPEC-110` §56.1）。
+
+**EML-WHK-001:** raw bodyをparse → reserializeした値で署名検証してはならない。
+
+**EML-WHK-002:** 署名検証済みpayloadの `mailagent_key` が `EXPECTED_ZEPTOMAIL_MAILAGENT_KEY` と一致しないeventは、Notification / Attemptへ適用せず、receiptを `processing_result='IGNORED'`、`event_type='AGENT_MISMATCH'` として記録する。このreceiptの `email_delivery_attempt_id`・`provider_message_id`・`provider_correlation_key` はNULLとし（別のAgentの値を照合に使える形で残さない）、§28.2 の照合、`SPEC-150` `REL-WHK-009` の再照合、§28.3（`SPEC-110` `API-ADM-REC-006` を含む）のいずれの根拠にもしない。
 
 ### 28.1 Webhook dedupe
 
-`svix-id` を `provider_event_key` として `app.email_provider_webhook_receipts` にUNIQUE保存する。
+1つのWebhook requestは `event_message` に複数のeventを載せうる（`OPEN-MAIL-4`。観測では1つだけ）。receiptは `event_message` の要素（event）ごとに1行とし、署名検証済みpayloadの `webhook_request_id` を `provider_event_key`、要素の位置（0から始まる番号）を `event_index` として、`app.email_provider_webhook_receipts` に `(provider_event_key, event_index)` でUNIQUE保存する（§41）。ZeptoMailの再配信は同じraw bodyで届くため（S-5）、同じeventは再配信でも同じ `event_index` になる。
 
-duplicate receiptは既存処理結果を返し、Notification / Attemptを重複更新しない。
+- 1つのrequestの全要素のreceiptは、1つのDB transactionで保存する。同じ `provider_event_key` のreceiptが既にあれば、request全体をduplicateとする。
+- `event_message` が1要素のrequestだけを適用の対象とし、そのevent名は `event_name` の唯一の要素とする（`event_name` も1要素であることを確かめる）。
+- `event_message` または `event_name` が2つ以上の要素を持つrequestは、要素とevent名の対応がProviderの資料にも観測にもない（`OPEN-MAIL-4`）ため、どの要素もNotification / Attemptへ適用せず、各要素のreceiptを `processing_result='IGNORED'`、`event_type='UNPAIRED'` として保存する（`provider_correlation_key` と `provider_message_id` は §41 のとおり残す）。これを §28.3 の照合の根拠にしない。対応が確かめられたら、本書を改訂して適用の規則を定める。
+
+duplicate receiptは既存処理結果を返し、Notification / Attemptを重複更新しない。ZeptoMailは再配信で同じ `webhook_request_id`・同じraw body・同じ `producer-signature` を送る（`OPEN-MAIL-4`、S-5で確認）。§28.3・§28.4 の適用は、Notification / Attemptの現在の状態を確かめてから行い、同じ事実を2回適用しても状態を重複して変えない。
 
 ### 28.2 Correlation
 
-Webhook correlationは次の順で行う。
+Webhook correlationは `event_message` の要素ごとに、その要素の値で次の順で行う。
 
-1. `provider_message_id`
-2. provider tags `attempt_ref`
-3. provider tags `notification_ref`
+1. `client_reference`（`event_message[i].email_info.client_reference`）が §25 の形式のProvider Correlation Keyであり、1つのAttemptの `provider_correlation_key` と完全一致する
+2. `request_id`（`event_message[].request_id`）が `provider_message_id` と一致する。Webhookの `request_id` がSend Mail応答の `request_id` と同じ値であることは、`OPEN-MAIL-4` で確認した（2026-12-13、S-0、実際の送信1通）
 
-複数Job / Attemptへ解決される場合は通常処理せずConsistency Reviewへ送る。
+複数Job / Attemptへ解決される場合は通常処理せずConsistency Reviewへ送る。どのAttemptにも一致しない場合はreceiptを `UNMATCHED` として記録する。
+
+1つのAttemptに一致しても、そのJobが `CLAIMED`（provider callまたはその結果の保存の途中）で、§28.3・§28.4 のどちらも適用できない場合は、receiptに `email_delivery_attempt_id` を設定し、`UNMATCHED`（未適用）として記録する。Send Mail APIの応答の保存より先にWebhookが届くことがあり、そのreceiptが、応答を失ってUnknownになったAttemptの唯一の受理の証拠になりうるためである。このreceiptは、`SPEC-150` `REL-WHK-009` の再照合と、§28.3 の `REL-EML-009` のprobeで再評価する。
+
+receiptには、照合に使う値を後から照合し直せる形で残す（§41）。`provider_message_id` には要素の `request_id` を、`provider_correlation_key` には要素の `client_reference` を、§25 の形式（`r39x-email/<UUID>/<10進数>`）に完全に合う場合だけ保存する。形式に合わない値は保存せずNULLとする（他のsystem・他のAgentの任意の文字列をDBに残さないため）。`UNMATCHED` のreceiptの再照合（`SPEC-150` `REL-WHK-009`）は、`email_delivery_attempt_id` が設定済みならそのAttemptで、未設定ならこの2列で本節の1・2を同じ順に行う。一致し、§28.3・§28.4 のどちらかを適用できたら、そのreceiptに `email_delivery_attempt_id` を設定し、§28.3・§28.4 を適用して `processing_result` を `PROCESSED` にする。
 
 ### 28.3 Unknown result reconciliation
 
-Notificationが `PENDING` / `FAILED_RETRYABLE` で、AttemptがUnknown / unresolvedのとき、署名検証済み `email.sent` 等からProvider Acceptanceとprovider message IDを一意に確立できた場合:
+Notificationが `PENDING` / `FAILED_RETRYABLE`、Jobが `UNKNOWN_RESULT`、AttemptがUnknown / unresolvedで、初回provider callから22時間（§25.1）を過ぎていないとき、次でProvider Acceptanceを一意に確立できた場合:
+
+- 署名検証済みWebhookのDelivered / Soft bounce / Hard bounce / Feedback loop eventが、§28.2 の1でそのAttemptに一致した（配送結果のeventは、Providerがrequestを受理したことを前提にする）
 
 - Attemptを `ACCEPTED`
 - Notificationを `SENT`
 - Jobを `CLOSED`
 
-へ進めてよい。
+へ進めてよい。`provider_message_id` が未保存なら、確立に使ったeventの `event_message[].request_id` を保存する（Send Mail応答の `request_id` と同じ値であることは `OPEN-MAIL-4` で確認した。§28.2 の2）。
+
+この条件（Job・Notification・Attemptの状態と22時間の期限）は、§30.1 のlock order `email_delivery_jobs -> notification_requests -> email_delivery_attempts` で行を取得した後に再検証してから適用する。Webhookの受信、§41 の `UNMATCHED` の再照合（`SPEC-150` `REL-WHK-009`）、`REL-EML-009` のprobe、`SPEC-110` `API-ADM-REC-006` のいずれから適用する場合も同じとする（`BLOCKED` のJobへの `API-ADM-REC-006` は、下の「`BLOCKED` のJobの照合」による）。
+
+`REL-EML-009` の各probeは、そのAttemptに `email_delivery_attempt_id` または `provider_correlation_key` が一致する `UNMATCHED` のreceiptを探し、本節の条件で適用する。provider callの途中に届いて未適用のままのreceipt（§28.2）も、JobがUnknownへ移った後のprobeで適用される。
+
+再検証の時点でJobが既に `BLOCKED`（§25.1 の22時間の期限を過ぎた、または §25.2 のrestore）であるか、Jobが `UNKNOWN_RESULT` のまま §25.1 の22時間の期限を過ぎている（期限の処理がまだ `BLOCKED` にしていない）のであれば、Attempt / Notification / Jobを変えない（G-d6。利用者の決定、2026-12-10）。receiptは、一致したAttemptを `email_delivery_attempt_id` に設定し、`processing_result='IGNORED'` として保存する。このreceiptは、§25.1 で作られた `EML_PROVIDER_RESULT_UNRESOLVED` Consistency Reviewが、同じAttemptのverified webhook receiptとして参照する根拠であり、自動では `SENT` / `CLOSED` へ進めない。Administratorが `SPEC-110` `API-ADM-REC-006` を明示的に実行した場合だけ、次の「`BLOCKED` のJobの照合」で適用する。
+
+**`BLOCKED` のJobの照合（`API-ADM-REC-006` だけ）:** Jobが `BLOCKED`、Notificationが `FAILED_RETRYABLE` で、Jobにresult `UNKNOWN` のAttemptが残る（§25.1 の22時間の期限、または §25.2 のrestoreで `BLOCKED` になった）場合、22時間の期限によらず、本節の冒頭と同じeventでそのAttemptのProvider Acceptanceを一意に確立できたときは、Attemptを `ACCEPTED`、Notificationを `SENT`、Jobを `CLOSED` へ進めてよい（G-d6の変更。利用者の決定、2026-12-23）。
+
+- 根拠にするのは、そのAttemptに §28.2 の1で一致した署名検証済みのreceipt（`email_delivery_attempt_id` がそのAttemptである `IGNORED` / `UNMATCHED`、または `provider_correlation_key` がそのAttemptの値と一致する `UNMATCHED`）だけとする。`event_type` が `UNPAIRED`（§28.1）・`AGENT_MISMATCH`（`EML-WHK-002`）のreceiptと、別のAttemptに一致したreceiptは使わない。
+- §30.1 のlock orderで行を取得した後に、Job・Notification・Attemptの状態を再検証してから適用する。`provider_message_id` が未保存なら、本節の冒頭と同じく保存する。使ったreceiptが `UNMATCHED` なら、§28.2 のとおり `email_delivery_attempt_id` を設定して `PROCESSED` にする。`IGNORED` のreceiptは変えない。
+- 確立できなければ何も変えず、Jobは `BLOCKED` のままとする。retryable pathへは戻さない。
+- Webhookの受信、`SPEC-150` `REL-WHK-009` の再照合、`REL-EML-009` のprobeは、`BLOCKED` のJobへ適用しない（G-d6のうち、自動で適用しないことは変えない）。
+- Consistency Review Caseは本照合で変えない。Caseは `SPEC-150` §53 のとおり `API-ADM-REC-007` のpost-verificationでresolveする。
+
+ZeptoMailのEmail Logs API（Provider Result Lookup）は照合に使わない（G-d10。利用者の決定、2026-12-21）。S-7で、ログの行に `client_reference` が載らず、`client_reference` による絞り込みが完全一致ではないため、照会の結果がそのAttemptの送信であることを確かめられないと分かった（`OPEN-MAIL-6`）。Unknown Resultは、受理された送信に届く配送結果のWebhookだけで照合し、22時間で確立できなければ §25.1 によりConsistency Reviewへ送る。Webhookが届かないことを「送られていない」証拠にしない（`EML-RSD-002`）。
+
+ZeptoMailのWebhookは、受信側が `404`・`503` を返すと最初の配信から +10分・+30分・+70分に再配信され、`503` を返し続けた1件では、その後約30.7時間届かなかった（`OPEN-MAIL-4`、S-5）。それより後の再配信と、他の応答・他のeventでの再配信の有無・回数は確かめていない。本書は、受信側（§28 の受信口、またはそのDB）が受け付けられなかった間のeventが後から届くことを前提にしない。届かなかった場合、Unknown ResultのAttemptは §25.1 により22時間で `BLOCKED` とConsistency Reviewへ進み、すでに `SENT` のNotificationでは §28.4 のdelivery eventの記録が欠ける。これを再送や推測で補わない。
 
 Administratorが明示的に実行するoperation-specific HTTP mappingは `SPEC-110` の `API-ADM-REC-006` が所有する。`API-ADM-REC-006` は本書の既存Notification Domain / Processing State（`§7` / `§39`）、`§30.1` のlock order、provider authority、`§37` のerror contractをそのまま再利用し、本書はそのroute / request / response schema / Operation ID semanticsを定義しない。
 
@@ -1090,14 +1172,16 @@ Administratorが明示的に実行するoperation-specific HTTP mappingは `SPEC
 
 Notificationが既に `SENT` の場合:
 
-- `email.delivered`: receipt履歴へdelivery timestampを保存
-- `email.delivery_delayed`: receipt履歴へ保存
-- `email.bounced`: bounce classification / allowlisted reasonを保存
-- `email.failed`: delivery failure eventを保存
-- `email.suppressed`: suppression eventを保存
-- `email.complained`: complaint eventを保存
+- Delivered: receipt履歴へdelivery timestampを保存
+- Soft bounce: receipt履歴へ保存
+- Hard bounce: bounce classification / allowlisted reasonを保存。抑制リストにある宛先へのrequestも受理され、event名 `hardbounce`（`event_data[].object` は `mailfailure`、`reason` は `email-suppression`）として届く（S-8）。これもHard bounceとして扱う
+- Feedback loop: complaint eventを保存
 
 Notification Domain Stateは変更しない。
+
+**EML-WHK-003:** ZeptoMailの「自動メール抑制」は、全Environmentの全Agent（業務通知用・Neon Auth用）で無効とする（利用者の決定、2026-12-10）。本書はProvider側の自動抑制を前提にしない。Hard bounce・Feedback loopの後も、宛先をProvider側で自動にsuppressさせない。
+
+Hard bounceのeventだけで、宛先のEmail addressが無効であると扱わない。受信側のpolicyによる拒否（送信IPのblock list等）も、ZeptoMailでは恒久的な不達（hard bounce）に分類される（2026-12-09のS-1・S-8で観測。`OPEN-MAIL-7`）。
 
 ---
 
@@ -1130,7 +1214,7 @@ Claim transaction:
 1. isolation=`READ COMMITTED`
 2. candidate条件:
    - Notification State IN (`PENDING`,`FAILED_RETRYABLE`)
-   - Job `processing_state IN ('READY','UNKNOWN_RESULT')`
+   - Job `processing_state = 'READY'`
    - `next_attempt_at IS NULL OR next_attempt_at <= transaction_timestamp()`
 3. `ORDER BY next_attempt_at NULLS FIRST, notification_requests.created_at, email_delivery_jobs.id`
 4. `FOR UPDATE OF email_delivery_jobs, notification_requests SKIP LOCKED`
@@ -1142,9 +1226,13 @@ Claim transaction:
 
 外部network call前にclaim transactionを閉じる。
 
+`UNKNOWN_RESULT` のJobはclaimしない。Unknown Resultの照合（§28.3、`SPEC-150` `REL-EML-009` のprobe）はProviderを呼ばず、受信済みのreceiptだけを見るため、leaseを要しない。probeは、Notification Stateが `PENDING` / `FAILED_RETRYABLE`、Jobが `processing_state='UNKNOWN_RESULT'` かつ `next_attempt_at <= transaction_timestamp()` の行を、§30.1 のlock orderで `FOR UPDATE SKIP LOCKED` により取得し、1つのshort transactionで、§28.3 の適用、次のprobeの `next_attempt_at` の設定、または §25.1 の22時間の期限による `BLOCKED` のいずれかを行う。Jobを `CLAIMED` にしないので、§28.3 の再検証（Jobが `UNKNOWN_RESULT`）はprobeでも成り立つ。
+
+§25.1 の22時間の期限の処理は、probeの回数によらず行う。probeが次の予定を決めるときは、`next_attempt_at` を、`SPEC-150` `REL-EML-009` のcadenceによる次の時刻と、期限の時刻（そのAttemptの `provider_called_at` + 22時間）のうち早い方とし、cadenceのprobeを使い切った場合は期限の時刻とする。Jobを `UNKNOWN_RESULT` にするとき（§26、§31.1）の最初の `next_attempt_at` も同じ規則で決める。期限の時刻以後に実行したprobeは、§28.3 を適用できなければ、§25.1 によりJobを `BLOCKED` とし、Caseを作る。
+
 **EML-CLM-001:** `FOR UPDATE SKIP LOCKED` を使用し、同一rowでworker同士を長時間blockさせない。
 
-**EML-CLM-002:** Claim Leaseは120秒とし、Resend 10秒request deadlineより十分長くする。
+**EML-CLM-002:** Claim Leaseは120秒とし、ZeptoMail 10秒request deadlineより十分長くする。
 
 ### 30.1 Lock ordering
 
@@ -1164,15 +1252,17 @@ Admin retry / cancel、send result persist、lease recoveryも同順序を使用
 
 ### 31.1 Crash after claim / before provider attempt
 
-Job `CLAIMED` のleaseが期限切れし、active attemptに `provider_called_at IS NULL` なら、claimをreleaseして `READY` へ戻し、新workerが処理してよい。`provider_called_at IS NOT NULL` かつProvider Acceptance未確定なら `UNKNOWN_RESULT` へ戻し、同じAttempt / same provider keyのreconciliationだけを許可する。
+Job `CLAIMED` のleaseが期限切れし、active attemptに `provider_called_at IS NULL` なら、claimをreleaseして `READY` へ戻し、新workerが処理してよい。`provider_called_at IS NOT NULL` かつProvider Acceptance未確定なら `UNKNOWN_RESULT` へ戻し、§28.3 の照合だけを許可する（Send Mail APIを再度呼ばない。`EML-IDM-002`）。
 
 ### 31.2 Crash after provider call marker / before network call
 
 `provider_called_at` はnetwork call直前のshort transactionで記録する。
 
+このtransactionでは、Job行を §30.1 のlock orderで `FOR UPDATE` により取得し、Jobが `CLAIMED`、`claim_token` が自分のtoken、`claim_expires_at > transaction_timestamp()` のすべてを満たす場合だけ `provider_called_at` を記録してcommitする。1つでも満たさなければ（leaseが期限切れになり、§31.1 によりclaimが解放された・別のworkerがclaimした場合を含む）、markerを記録せず、Send Mail APIを呼ばずに処理を中止する。そのAttemptは `provider_called_at IS NULL` のまま残り、送信されていない。これにより、停止していた元のworkerが復帰しても、新しいworkerと同じNotificationを重複して送らない。
+
 その直後にcrashした場合、実際には未送信であってもlocal側は「送信開始可能性あり」と扱う。
 
-同じAttempt / same provider idempotency keyで再照合するためduplicate sendは発生しない。
+Send Mail APIを再度呼ばず §28.3 で照合するため、duplicate sendは発生しない。実際には送られていなかった場合は照合で確定できず、§25.1 によりConsistency Reviewへ進む（`UCR-120-001`）。
 
 ### 31.3 Crash / DB failure after Provider Acceptance
 
@@ -1182,11 +1272,11 @@ lease expiry後:
 
 - Job `UNKNOWN_RESULT`
 - Notification `FAILED_RETRYABLE`
-- same Attempt / same provider keyでResendへ再要求
+- §28.3 の照合（署名検証済みWebhook）
 
-Resendが同一key resultを返したらprovider message IDをpersistし、Notification `SENT`へ収束する。
+照合でProvider Acceptanceを確立できたらNotification `SENT`へ収束する。
 
-新Attempt / new provider keyを作成しない。
+新Attempt / 新Provider Correlation Keyを作成せず、Send Mail APIを再度呼ばない。
 
 ---
 
@@ -1199,15 +1289,15 @@ Resendが同一key resultを返したらprovider message IDをpersistし、Notif
 5. React Email HTML / text render
 6. Delivery Attempt作成
 7. request payload hash保存
-8. `provider_called_at` をDB commit
-9. DB transaction外でResend API call
+8. claimの所有権と期限を確かめ、`provider_called_at` をDB commit（§31.2。所有権を失っていれば中止し、9へ進まない）
+9. DB transaction外でZeptoMail Send Mail API call
 10. Provider response分類
 11. short DB transactionでAttempt / Notification / Job更新
 12. claim release / close
 
 ### 32.1 Suppression before provider call
 
-`KARAOKE_RESERVATION_CONFIRMED` でsource Reservationが既に `CANCELED` の場合のみ、本仕様で定義したsuperseded suppressionを適用できる。
+`KARAOKE_RESERVATION_CONFIRMED` でsource Reservationが既に `CANCELED` の場合のみ、本仕様で定義したsuperseded suppressionを適用できる。Jobの `last_failure_class` が `RESTORE_UNVERIFIED`（§25.2）のときは適用しない（§34.2）。
 
 - Provider call未開始: Notification `CANCELED`
 - Job `CLOSED`
@@ -1229,14 +1319,13 @@ Resendが同一key resultを返したらprovider message IDをpersistし、Notif
 | Email missing / unverified | No | - | 条件修復後 | 可 |
 | Auth Identity not found | No | - | 原則不可 | review |
 | Render context invalid | No | - | context修復後 | review |
-| Resend 429 | Yes | No | Yes | 可 |
-| Resend network timeout | Yes | **Yes** | No | provider safe window内のみ |
-| Resend 5xx | Yes | **Yes** | No | provider safe window内のみ |
-| concurrent idempotent request | Yes | **Yes** | No | 不要 |
-| invalid idempotent request | No | No | No | consistency review |
+| Provider rate limit（未受理が明確） | Yes | No | Yes | 可 |
+| Provider network timeout | 照合のみ | **照合のみ（再送しない）** | No | 照合期限（§25.1）超過でreview |
+| Provider 5xx | 照合のみ | **照合のみ（再送しない）** | No | 照合期限（§25.1）超過でreview |
+| `client_reference` の拒否 | No | No | No | implementation修復後のみ |
 | Provider permanent recipient rejection before acceptance | No | No | recipient refresh後のみ | 可 |
 | DB failure before provider call | Yes | no provider side effect | 状況に応じ | 可 |
-| DB failure after provider call | Yes | **same attempt / same key** | No | safe window超過でreview |
+| DB failure after provider call | 照合のみ | **照合のみ（再送しない）** | No | 照合期限（§25.1）超過でreview |
 | Notification already `SENT` | No | No | No | resend禁止 |
 | Notification `CANCELED` | No | No | No | retry禁止 |
 
@@ -1272,8 +1361,11 @@ Admin / suppression cancellationはJob / Notificationをlockし、次のとき�
 - active `CLAIMED` でない
 - `UNKNOWN_RESULT` でない
 - Provider Acceptance済みAttemptがない
+- result `UNKNOWN` のまま確定していないAttemptがない（§25.1 の22時間の期限、§25.2 のrestoreで `BLOCKED` になったJobを含む）
+- Admin cancellationで、Jobの `last_failure_class` が `RESTORE_UNVERIFIED`（§25.2）なら、requestの `restore_unsent_confirmed = true`（Administratorが、復元点より後にそのNotificationを送っていないことを確かめたという明示）
+- suppression cancellation（§32.1）では、Jobの `last_failure_class` が `RESTORE_UNVERIFIED` でない（自動の処理は送っていないことを確かめられず、明示もできないため）
 
-`CLAIMED` / `UNKNOWN_RESULT` では `409 NOTIFICATION_IN_FLIGHT` または `409 NOTIFICATION_PROVIDER_RESULT_UNKNOWN` とし、cancelを成立させない。
+`CLAIMED` / `UNKNOWN_RESULT` では `409 NOTIFICATION_IN_FLIGHT` または `409 NOTIFICATION_PROVIDER_RESULT_UNKNOWN` とし、cancelを成立させない。result `UNKNOWN` のAttemptが残るJobも、`BLOCKED` であっても `409 NOTIFICATION_PROVIDER_RESULT_UNKNOWN` とする。受理されていた可能性があり、`CANCELED` / `CLOSED` にすると、後から見つかったreceiptを §28.3 で照合できなくなるためである。`RESTORE_UNVERIFIED` のJobで `restore_unsent_confirmed = true` がないcancelも、同じ理由で `409 NOTIFICATION_PROVIDER_RESULT_UNKNOWN` とする（復元点より後の送信の記録は復元したDBに残らず、Attemptがなくても送られていたおそれがある）。suppression cancellationは `RESTORE_UNVERIFIED` のJobを取り消さず、Jobを `BLOCKED`、Caseをunresolvedのまま残す。source Reservationが `CANCELED` でも同じとし、取り消すかはAdministratorが §25.2 の5のとおり確かめてから `API-ADM-EML-005` で決める。
 
 **EML-CAN-001:** Providerへ受理された可能性がある通知を「cancelしたから送られていない」と偽装しない。
 
@@ -1355,7 +1447,8 @@ Zod:
 
 ```ts
 z.object({
-  recipient_mode: z.enum(["SNAPSHOT", "CURRENT_VERIFIED"]).default("SNAPSHOT")
+  recipient_mode: z.enum(["SNAPSHOT", "CURRENT_VERIFIED"]).default("SNAPSHOT"),
+  restore_unsent_confirmed: z.boolean().default(false)
 })
 ```
 
@@ -1365,13 +1458,16 @@ Preconditions:
 - Job != `CLAIMED`
 - Job != `UNKNOWN_RESULT`
 - no accepted provider attempt
+- result `UNKNOWN` のまま確定していないAttemptがない（`EML-IDM-002`、§25.1。違反は `409 NOTIFICATION_PROVIDER_RESULT_UNKNOWN`）
 - `CURRENT_VERIFIED` は15.3の追加条件を満たす
+- Jobの `last_failure_class` が `RESTORE_UNVERIFIED`（§25.2）なら `restore_unsent_confirmed = true`（Administratorが、復元点より後にそのNotificationを送っていないことを確かめたという明示）。違反は `409 NOTIFICATION_NOT_RETRYABLE_NOW`。`RESTORE_UNVERIFIED` でないJobでは、この欄を判定に使わない（利用者の決定、2026-12-23）
 
 Effect:
 
 - 元Business Cause / Notification rowを維持
 - 必要ならrecipient snapshot revision更新
 - Job `READY`
+- Jobの `last_failure_class` が `RESTORE_UNVERIFIED` なら、`NULL` に戻す
 - `next_attempt_at = transaction_timestamp()`
 - Provider network callはadmin request内で実行しない
 
@@ -1398,6 +1494,8 @@ Success:
 
 `reason` はallowlisted operational reason codeとし、free textを必須にしない。
 
+`restore_unsent_confirmed`（boolean、既定 `false`）は、Jobの `last_failure_class` が `RESTORE_UNVERIFIED` のときだけ判定に使い、§34.2 の条件とする（`API-ADM-EML-004` と同じ意味）。cancelが成立しても `RESTORE_UNVERIFIED` は変えない（復元後に取り消したことが分かるように残す）。
+
 Preconditionsは34章に従う。
 
 Success:
@@ -1419,12 +1517,12 @@ Admin retry / cancelは `SPEC-110` のTransport Idempotency semanticsを使用�
 
 Unknown Result reconciliationのAdministrator向けoperation-specific HTTP mappingは `SPEC-110` の `API-ADM-REC-006` がCanonical Ownerとして定義する。本書は次を提供する側であり、`API-ADM-REC-006` はそれらを変更せず再利用する。
 
-- 既存Notification Domain State / Processing State（`§7` / `§39`、`UNKNOWN_RESULT` / `SENT` / `CLOSED`）
+- 既存Notification Domain State / Processing State（`§7` / `§39`、`UNKNOWN_RESULT` / `BLOCKED` / `SENT` / `CLOSED`）
 - `§30.1` のcanonical local lock order
-- same Attempt / provider keyのprovider authority
+- Provider Correlation Keyによるprovider authority（§28.3）
 - `§37` のNotification error code contract
 
-**EML-REC-001:** `API-ADM-REC-006` を理由に新しいNotification State、Capability、retry、provider key、recipient変更を本書へ追加してはならない。blind resend / new provider key禁止の既存境界を維持する。route / request / response schema / Operation ID semanticsは `SPEC-110` が所有し、本書は重複定義しない。
+**EML-REC-001:** `API-ADM-REC-006` を理由に新しいNotification State、Capability、retry、Provider Correlation Key、recipient変更を本書へ追加してはならない。blind resend / 新Provider Correlation Key禁止の既存境界を維持する。route / request / response schema / Operation ID semanticsは `SPEC-110` が所有し、本書は重複定義しない。
 
 ---
 
@@ -1440,7 +1538,7 @@ SPEC-110 common error envelopeを使用し、追加codeは本仕様のNotificati
 | 409 | `NOTIFICATION_PROVIDER_RESULT_UNKNOWN` | provider acceptance不明でblind mutation不可 | false |
 | 409 | `NOTIFICATION_NOT_RETRYABLE_NOW` | repair precondition未成立 | false |
 | 422 | `NOTIFICATION_RECIPIENT_UNAVAILABLE` | current verified recipientを安全に取得不能 | false |
-| 503 | `EMAIL_PROVIDER_TEMPORARY_FAILURE` | Resend依存一時障害 | true |
+| 503 | `EMAIL_PROVIDER_TEMPORARY_FAILURE` | ZeptoMail依存一時障害 | true |
 
 Internal provider response body、stack trace、SQLSTATE、Email全文を`details`へ含めない。
 
@@ -1473,7 +1571,7 @@ Purpose: 1 Notification Requestに1件対応し、Template pin、recipient snaps
 | `id` | bigint identity | No | PK |
 | `public_ref` | uuid | No | `gen_random_uuid()`, UNIQUE |
 | `notification_request_id` | bigint | No | FK -> `notification_requests(id)` ON DELETE RESTRICT, UNIQUE |
-| `provider` | text | No | `RESEND` only |
+| `provider` | text | No | `ZEPTOMAIL` only |
 | `template_id` | text | No | canonical template ID |
 | `template_version` | integer | No | `> 0` |
 | `recipient_email_snapshot` | text | Yes | first send前にserver-side設定 |
@@ -1523,7 +1621,7 @@ Normal hard delete禁止。
 
 ## 40. `app.email_delivery_attempts`
 
-Purpose: recipient / render / provider requestのattempt historyとProvider Idempotency correlationを保持する。
+Purpose: recipient / render / provider requestのattempt historyとProvider Correlation Keyを保持する。
 
 | Column | Type | Null | Rule |
 |---|---|---:|---|
@@ -1536,9 +1634,9 @@ Purpose: recipient / render / provider requestのattempt historyとProvider Idem
 | `failure_class` | text | Yes | allowlisted classification |
 | `recipient_email_snapshot` | text | Yes | attempt時の宛先snapshot |
 | `recipient_snapshot_revision` | integer | No | job revision copy |
-| `provider_idempotency_key` | text | No | UNIQUE |
+| `provider_correlation_key` | text | No | UNIQUE。§25 のProvider Correlation Key |
 | `payload_sha256` | text | Yes | rendered request fingerprint |
-| `provider_message_id` | text | Yes | Resend email ID, partial UNIQUE |
+| `provider_message_id` | text | Yes | ZeptoMail `request_id`（§24.4、§28.3）, partial UNIQUE |
 | `provider_http_status` | integer | Yes | safe numeric status |
 | `provider_error_code` | text | Yes | allowlisted code only |
 | `started_at` | timestamptz | No | server time |
@@ -1571,7 +1669,7 @@ PERSISTENCE
 Constraints / indexes:
 
 - `uq_email_delivery_attempts_job_no(email_delivery_job_id, attempt_no)`
-- `uq_email_delivery_attempts_provider_idempotency_key(provider_idempotency_key)`
+- `uq_email_delivery_attempts_provider_correlation_key(provider_correlation_key)`
 - partial unique `ux_email_delivery_attempts_provider_message_id(provider_message_id) WHERE provider_message_id IS NOT NULL`
 - `ix_email_delivery_attempts_job_started(email_delivery_job_id, started_at DESC)`
 - `ix_email_delivery_attempts_unknown(provider_called_at) WHERE result='UNKNOWN'`
@@ -1582,18 +1680,20 @@ Email HTML / plain text全文、Provider response body全文を保存しない�
 
 ## 41. `app.email_provider_webhook_receipts`
 
-Purpose: Resend Webhookの署名検証済みeventをdedupeし、delivery historyを追跡する。
+Purpose: ZeptoMail Webhookの署名検証済みeventをdedupeし、delivery historyを追跡する。
 
 Columns:
 
 - `id bigint identity PK`
-- `provider text NOT NULL CHECK (provider='RESEND')`
-- `provider_event_key text NOT NULL UNIQUE` — verified `svix-id`
+- `provider text NOT NULL CHECK (provider='ZEPTOMAIL')`
+- `provider_event_key text NOT NULL` — verified `webhook_request_id`
+- `event_index integer NOT NULL CHECK (event_index >= 0)` — `event_message` の中の位置（§28.1）
 - `email_delivery_attempt_id bigint NULL FK -> email_delivery_attempts(id) ON DELETE RESTRICT`
-- `provider_message_id text NULL`
+- `provider_message_id text NULL` — 要素の `request_id`（§28.2）
+- `provider_correlation_key text NULL` — 要素の `client_reference`。§25 の形式に完全に合う場合だけ保存する（§28.2）
 - `event_type text NOT NULL`
 - `event_occurred_at timestamptz NOT NULL`
-- `processing_result text NOT NULL CHECK IN ('PROCESSED','IGNORED','UNMATCHED')`
+- `processing_result text NOT NULL CHECK IN ('PROCESSED','IGNORED','UNMATCHED')` — `UNMATCHED` は未適用（Attemptに一致しない、またはprovider callの途中のAttemptに一致した。§28.2）
 - `delivery_detail_code text NULL`
 - `payload_sha256 text NOT NULL`
 - `received_at timestamptz NOT NULL DEFAULT transaction_timestamp()`
@@ -1601,9 +1701,10 @@ Columns:
 
 Indexes:
 
-- `uq_email_provider_webhook_receipts_event_key`
+- `uq_email_provider_webhook_receipts_event_key(provider_event_key, event_index)`
 - `ix_email_provider_webhook_receipts_message_time(provider_message_id, event_occurred_at DESC)`
 - `ix_email_provider_webhook_receipts_unmatched(received_at) WHERE processing_result='UNMATCHED'`
+- `ix_email_provider_webhook_receipts_unmatched_key(provider_correlation_key) WHERE processing_result='UNMATCHED'`
 
 raw webhook bodyは署名検証中だけmemoryで扱い、通常DBへ全文保存しない。
 
@@ -1624,7 +1725,7 @@ SPEC-120 support table migrationは`SPEC-100`のarchitectureに従う。
 - explicit row lock
 - `40001`, `40P01`, `55P03`（lock timeout）だけをstandard transaction retryable SQLSTATEとして扱う
 - known unique/constraint loserだけを既存結果へ収束
-- Resend / Neon Auth network call中にDB transactionをopenしない
+- ZeptoMail / Neon Auth network call中にDB transactionをopenしない
 
 **EML-DB-001:** `app.notification_requests.state`へProcessing Stateを追加してはならない。
 
@@ -1648,9 +1749,9 @@ SPEC-120 support table migrationは`SPEC-100`のarchitectureに従う。
 | render failure | `FAILED_RETRYABLE` | `BLOCKED` | 変更なし | context / implementation repair |
 | provider temporary 429 | `FAILED_RETRYABLE` | `READY` | 変更なし | backoff |
 | provider permanent rejection before acceptance | `FAILED_RETRYABLE` | `BLOCKED` | 変更なし | recipient/config repair |
-| provider response unknown | `FAILED_RETRYABLE` | `UNKNOWN_RESULT` | 変更なし | same key reconciliation |
+| provider response unknown | `FAILED_RETRYABLE` | `UNKNOWN_RESULT` | 変更なし | §28.3の照合（再送しない） |
 | DB failure before provider call | state維持またはfailed tracking | lease recovery | 変更なし | retry |
-| DB failure after provider acceptance | `FAILED_RETRYABLE` until reconciled | `UNKNOWN_RESULT` | 変更なし | same key / webhook |
+| DB failure after provider acceptance | `FAILED_RETRYABLE` until reconciled | `UNKNOWN_RESULT` | 変更なし | webhook |
 | duplicate worker | 1 worker only | `SKIP LOCKED` loser skips | 変更なし | none |
 | already `SENT` | `SENT` | `CLOSED` | 変更なし | resend禁止 |
 | `CANCELED` | `CANCELED` | `CLOSED` | 変更なし | resend禁止 |
@@ -1661,8 +1762,7 @@ SPEC-120 support table migrationは`SPEC-100`のarchitectureに従う。
 少なくとも次をConsistency Review対象とする。
 
 - same `business_cause_key` でtype / recipient / source / context不一致
-- Provider Idempotency Key payload mismatch
-- Unknown Provider Resultがprovider safe windowを超過
+- Unknown Provider Resultが照合期限（§25.1）を超過
 - webhook correlationが複数Attemptへ解決
 - recipient profile / auth subject relation破損
 - render contextとsource entityが論理矛盾
@@ -1678,10 +1778,10 @@ SPEC-120 support table migrationは`SPEC-100`のarchitectureに従う。
 
 Server-only:
 
-- Resend API key
-- Resend webhook signing secret
+- ZeptoMail Send Mail token
+- ZeptoMail Webhook Authentication Key（current / previous）
 - 限定Auth Directory参照を含むworker専用DB credential
-- Provider idempotency internals that need not beClient visible
+- Provider correlation internals that need not be Client visible
 
 Clientへ返さない。
 
@@ -1752,7 +1852,7 @@ src/email/
   recipient-resolver.ts
   renderer.ts
   provider/
-    resend.ts
+    zeptomail.ts
   worker.ts
   retry-classifier.ts
   webhook.ts
@@ -1769,7 +1869,7 @@ src/email/
 src/api/routes/
   admin-notifications.ts
 src/api/webhooks/
-  resend.ts
+  zeptomail.ts
 ```
 
 Business Confirmation serviceはEmail senderを直接callせず、Notification Request generation serviceだけを呼ぶ。
@@ -1801,14 +1901,14 @@ Business Confirmation serviceはEmail senderを直接callせず、Notification R
 | Domain notification | `business_cause_key UNIQUE` | 同一Business Eventから同一論理Notification Request最大1件 |
 | Delivery job | `UNIQUE(notification_request_id)` | 1 Notification Requestに1 Email Job |
 | Delivery attempt | `UNIQUE(job_id, attempt_no)` | attempt history重複防止 |
-| Provider idempotency | `r39x-email/<job_ref>/<attempt_no>` | 同一Provider requestのresponse loss / retryでduplicate send防止 |
+| Provider correlation | `r39x-email/<job_ref>/<attempt_no>` | Attemptと送信記録・Webhookの相関。重複送信は1 Attempt 1回のprovider call（`EML-IDM-002`）で防ぐ |
 | Provider message | partial UNIQUE `provider_message_id` | 1 provider emailを複数Attemptへbindしない |
-| Webhook | UNIQUE verified `svix-id` | Provider event replay重複処理防止 |
+| Webhook | UNIQUE verified `webhook_request_id` + `event_index`（§28.1） | Provider event replay重複処理防止 |
 | Admin transport | `Idempotency-Key` + Principal + Operation + fingerprint | HTTP retryのduplicate mutation防止 |
 
 **EML-IDM-003:** Client Request IDまたはAdmin Transport keyをDomain Business Causeの唯一keyにしない。
 
-**EML-IDM-004:** Provider Idempotency KeyをNotification `business_cause_key`の代替にしない。
+**EML-IDM-004:** Provider Correlation KeyをNotification `business_cause_key`の代替にしない。
 
 ---
 
@@ -1825,7 +1925,7 @@ Business Confirmation serviceはEmail senderを直接callせず、Notification R
 | `INV-010-06` | 全failure matrixでBusiness TransactionをRollbackしない |
 | `INV-010-07` | Email Provider callをBusiness Confirmation atomicityへ混入しない |
 | `INV-010-08` | Email CTAはowner-safe Mypage route、Admin operationはserver-side capability |
-| `INV-010-10` | business cause / claim / provider idempotency / webhook dedupe |
+| `INV-010-10` | business cause / claim / provider correlation / webhook dedupe |
 
 ---
 
@@ -1841,7 +1941,7 @@ Business Confirmation serviceはEmail senderを直接callせず、Notification R
 | `FR-EML-006` | Notification Request generation / worker分離 |
 | `FR-EML-007` | Failure matrix / `DI-030-008` |
 | `FR-EML-008` | Notification-only retry |
-| `FR-EML-009` | Business Cause / Provider / Transport idempotency分離 |
+| `FR-EML-009` | Business Cause / Provider correlation / Transport idempotency分離 |
 | `FR-EML-010` | `FAILED_RETRYABLE`, support state, provider recovery |
 | `FR-EML-011` | CTA / Mypage route、Email非Authority |
 | `FR-EML-012` | Template全文 / Provider / retry classification |
@@ -1924,20 +2024,20 @@ Email未達時もこれらPageのBusiness Database current stateが利用者向�
 
 1. Notification Request Domain Stateは4状態だけである。
 2. Email successをOrder / Ticket / Reservation / Goods / RefundのBusiness Confirmation条件にしない。
-3. Resend失敗で確定済みBusiness TransactionをRollbackしない。
+3. ZeptoMail失敗で確定済みBusiness TransactionをRollbackしない。
 4. Notification retryで元Business operationを再実行しない。
 5. `business_cause_key UNIQUE`でsame logical notificationを最大1件にする。
 6. `email_delivery_jobs.notification_request_id UNIQUE`でJobを1件にする。
 7. Worker claimに`FOR UPDATE SKIP LOCKED`と120秒leaseを使用する。
-8. Resend network call中にDB transactionをopenしない。
-9. Provider call前に`provider_called_at`とProvider Idempotency Keyを永続化する。
-10. timeout / 5xx / response lossをUnknown Resultとしてsame keyで再照合する。
-11. Unknown Resultでnew provider keyを作らない。
-12. Provider safe window超過後にblind resendしない。
-13. Resend success後DB commit failureをUnknown Resultとして回復できる。
+8. ZeptoMail network call中にDB transactionをopenしない。
+9. Provider call前に`provider_called_at`とProvider Correlation Keyを永続化する。
+10. timeout / 5xx / response lossをUnknown Resultとし、Send Mail APIを再度呼ばず §28.3 で照合する。
+11. Unknown Resultで新Attempt / 新Provider Correlation Keyを作らず、再送しない。
+12. 照合期限（22時間）超過後にblind resendせず、Consistency Reviewへ送る。
+13. ZeptoMail success後DB commit failureをUnknown Resultとして照合で回復できる。
 14. verified webhookからProvider Acceptanceを再照合できる。
 15. webhook raw body signature verificationを行う。
-16. webhook duplicateをverified `svix-id` uniqueでdedupeする。
+16. webhook duplicateをverified `webhook_request_id` uniqueでdedupeする。
 17. `SENT`後のbounce等でNotification Domain Stateを逆行させない。
 18. RecipientはBusiness Profile → Auth Subject → Neon Authからserver-side解決する。
 19. Client supplied Email / Stripe emailをrecipient authorityにしない。
@@ -1955,25 +2055,41 @@ Email未達時もこれらPageのBusiness Database current stateが利用者向�
 31. Email未達でもCustomerがMypageから確定済み権利を確認できる。
 32. Provider / DB failureを送信成功として偽装しない。
 33. Requirement / Rule / Page / Auth / Payment / Karaoke / Database / APIへTrace可能である。
-34. Unknown Result reconciliationのAdmin HTTP mappingは `SPEC-110 API-ADM-REC-006` だけであり、本書の既存Notification State、`§30.1` lock order、provider authority、`§37` error contractを変更せず再利用する。new provider key / blind resend / 新Capabilityを追加しない。
+34. Unknown Result reconciliationのAdmin HTTP mappingは `SPEC-110 API-ADM-REC-006` だけであり、本書の既存Notification State、`§30.1` lock order、provider authority、`§37` error contractを変更せず再利用する。新Provider Correlation Key / blind resend / 新Capabilityを追加しない。
 
 ---
 
 # Part XX — External Provider Contract Note
 
-## 56. Resend contract assumption
+## 56. ZeptoMail contract assumption
 
-SPEC-120 v1.0.0作成時点では、Resend公開仕様に次が存在することを前提とする。
+SPEC-120 v3.0.0は、ZeptoMail（Zoho CPaaS名義の資料を含む）の公開資料（2026-11-17閲覧）から、次を前提とする。
 
-- Email APIのIdempotency Key
-- Idempotency Keyのprovider保持期間24時間
-- success responseでprovider email IDを取得可能
-- webhook signature verificationでraw bodyとSvix headersを使用
-- email delivery系Webhook event
+- Send Mail API（`POST /v1.1/email`）はAgent単位のtokenで認証し、成功時に `request_id` を返す。message IDは返さない
+- 送信requestに任意の `client_reference` を付けられ、Webhookのpayloadに含まれる
+- Email APIにIdempotency Key等の重複送信抑止の記載がない
+- Email Logs API（`GET /v1.1/email`）は `client_reference` / `request_id` を検索条件に持ち、送信用tokenとは別のOAuth 2.0 credentialで認証する。ログは既定で60日保持される（本書は照合に使わない。§28.3、`OPEN-MAIL-6`）
+- WebhookはAgent単位で設定し、`producer-signature` header（HMAC-SHA256、keyは利用者がAgentに設定するAuthentication Key）で署名される。Authentication KeyはAgentに1つである
+- Webhook eventはDelivered / Soft bounce / Hard bounce / Feedback loop / Open / Clickである
 
 これらは本システム所有者が自由に変更できる事実ではない。
 
-Provider仕様が変わった場合、実装が黙ってfallbackしてduplicate send riskを増やしてはならない。Idempotency / signature / provider correlationに影響する変更はSPEC-120の変更対象とする。
+次は実機で確認するまで未確定であり、本書の該当箇所は安全側の規則（確定するまで使わない、`UNKNOWN` として扱う）で書いている。確認の手段は技術確認（spike）S-1〜S-9、および運営の作業である。
+
+| ID | 未確定の事項 | 確認 | 影響する箇所 |
+|---|---|---|---|
+| `OPEN-MAIL-1` | **確認済み（2026-12-09、S-1）。** JPのData CenterのAPI host、`Authorization` headerの形式、最小の送信、成功・errorの応答の形。結果は §24.1、§24.2、§24.4、§26 に反映した | S-1 | §24.1、§24.2、§24.4、§26、`SPEC-180` §31 |
+| `OPEN-MAIL-2` | **確認済み（S-3。2026-12-21に記録）。** `client_reference` の最大長・使える文字（§25のkeyで送れるか）。`r39x-email/<uuid>/1_a.b:c-d`（57文字。`/ - _ . :` を含む）は `201` で受理され、Webhookに同じ値のまま載った。256文字・257文字は受理され、Webhookにもその長さのまま載った。512文字・1,000文字は `413`（`TM_8001`、`details[].code` = `SM_129`、`target` = `client_reference`）で拒否された。上限は257〜511文字の間で、それ以上は狭めていない（受理のたびに1通届くため）。§25のkeyは60文字に満たないので収まる | S-3 | §25、§26 |
+| `OPEN-MAIL-3` | 重複送信の抑止の有無、5xx・timeoutの実際、error codeと再試行可否の対応、rate limitの応答と値。**確認済み（S-4。2026-12-21に記録）:** 重複送信の抑止はない。同じ `client_reference`・同じ内容で2回送ると、2回とも `201`、`request_id` は別々で、2通届いた。同じ `client_reference` で内容を変えても、`client_reference` だけを変えても同じだった。接続を確立した後40 msでclient側が打ち切ったrequestは受理・配送され、Deliveredのwebhookの `client_reference` と `request_id` で照合できた（§26）。新しい接続の確立中（50・200・500 ms）に打ち切った3回は届かなかった。不正なtokenは再び `401` `TM_4001`。応答時間は56〜1,322 ms（接続を作る最初のrequestが長い）。spikeの全送信で5xxとProvider側のtimeoutは0回。**S-9（2026-12-21に記録）:** 送信APIの応答26件のheaderに、rate limit・残量・`Retry-After` に当たるものはなかった。`429` は0回（負荷はかけていない）。公開資料には、rate limit、宛先数・大きさの上限、`client_reference` の長さ、error codeの一覧の記載がなく、statusは `201` と `400`（`TM_3004` Invalid request）だけが載っている。spikeで観測したerror codeは `401` `TM_4001` と `413` `TM_8001`（§26）だけで、5xxとProvider側のtimeoutは0回。Agentには送信回数の「ブロックの上限」と「警告の上限」の設定があり、いずれも未設定である。creditの消費はおおむね受理1通につき1通で、hard bounceになった送信も大半は数えられている（spikeの受理は25通、画面の消費は24通。差の1通の理由は未確認）。抑制（`mailfailure`）になった送信を数えるか、拒否（`401`・`413`）を数えないかは未確認である。**未確認（資料なし・誘発せず）:** rate limit応答（`429` 等）の形と値、5xxの実際、`TM_4001`・`TM_3201`・`TM_8001` 以外のerror codeと §26 の表の行の対応 | S-4、S-9 | §26、`SPEC-150` §39 |
+| `OPEN-MAIL-4` | Webhookのevent名とpayload（特にDelivered）、Webhookの `request_id` がSend Mail応答と同じ値か、`webhook_request_id` が再配信で同じか、`mailagent_key` の値と性質、再配信の有無と間隔（M-2）。**暫定（2026-12-12、S-0。画面からのテスト配信のsample）:** bodyは `{event_name: [...], event_message: [{email_info: {client_reference, request_id ...}, event_data: [...], request_id}], mailagent_key, webhook_request_id}` の形で、`event_name` と `event_message` は配列（1 requestに複数のeventを載せうる）。event名は小文字（`delivered` 等）。Content-Typeは `application/json; charset=UTF-8`。2026-12-13のテスト配信2件では、1 requestのeventは1つだった（`event_name`・`event_message` とも1要素。複数を載せる場合があるかは未確認のため、配列として扱う）。送信元は1回の観測でCloudflareのnetwork（1つのIPv4 address）であり、範囲の公開資料はない。送信元が少数のaddressに集まる場合、`SPEC-140` §68 のsource IPごとのruleに当たりうる。2026-12-12に受信側のURLの誤りで `404` を返した実際の送信のDeliveredは、下記S-5と同じ間隔で再配信された。**確認済み（2026-12-13、S-0。実際の送信1通のDelivered）:** `email_info.client_reference` は送信時のProvider Correlation Key（§25）と完全に一致し、`event_message[].request_id` はSend Mail応答の `request_id` と完全に一致した（§28.2 の2）。`webhook_request_id` はこれらとは別の値である。event名は `delivered`、`event_data[0].object` は `email_delivery`、`details` は `recipient` と `status`（`DELIVERED`）を持つ。1 requestのeventは1つで、bodyは約1 KB、送信から受信まで約21秒。`email_info` には、テスト配信のsampleにあった `cc`・`bcc`・`reply_to`・`tag` のkeyがなく、Send Mail APIを呼んだ側のIP addressとみられる `remote_ip` があった。送信元はテスト配信と同じ1つのaddressだった。**確認済み（2026-12-20、S-5。Hard bounceのeventで受信側が `503` を返した）:** `404`・`503` を返すと再配信された（他の2xx・4xx・5xx、応答の遅れでの挙動は確かめていない）。間隔は最初の配信から +10分、+30分、+70分（10・20・40分と倍に増える）で、この観測では4回目に `200` を返したため、5回目以降は分からなかった（下記の2026-12-22の確認を参照）。`200` を返した後の再配信はなかった。別の観測で `503` を4回返した後も、画面のWebhookは有効のままだった（2026-12-21、利用者が確認。1件の配信の失敗では自動で無効にならない）。4回とも `webhook_request_id`、raw body、`producer-signature` の値（`ts` を含む）はbyte単位で同じであり、**`ts` は最初の配信の時刻のままで、再配信では署名を作り直さない**。そのため受信時刻との差は 約1秒、602秒、1,802秒、4,204秒となり、当初の300秒の許容では2回目以降の正しい再配信を拒否するため、§28 の手順2と `SPEC-140` `SEC-EML-013` の許容を過去24時間・未来300秒にした（G-d9。利用者の決定、2026-12-21）。**確認済み（2026-12-22、S-5。受信側が `503` を返し続けた `delivered` の1件）:** 再配信は3回（最初の配信から +10分・+30分・+70分）で、計4回届いた。4回目の後、最初の到着から約30.7時間まで何も届かなかった（間隔が倍に延び続けるなら +150分・+310分・+630分・+1,270分にも届くはずだが、届かなかった）。4回の失敗の後も、画面のWebhookは有効のままだった。約30.7時間より後に再配信が届くかは確かめていないため、本書は受信側が止まった間のeventが後から届くことを前提にしない（§28.3）。**未確認:** Soft bounce / Feedback loopの実際の送信でのpayload（event名はテスト配信のsampleで `softbounce`・`fbl_compliant`。S-6）、1 requestに複数のeventが載るか、載る場合の `event_name` と `event_message` の要素の対応（確かめるまで、§28.1 は2つ以上の要素を持つrequestを適用しない）、`mailagent_key` の性質、`delivered` 以外のevent・`404`・`503` 以外の応答（他の2xxを含む）・応答の遅れで再配信されるか、回数が違うか、約30.7時間より後に再配信が届くか | S-5 | §24.1、§27、§28.1、§28.2 |
+| `OPEN-MAIL-5` | 署名入力の範囲、bodyのContent-Type、Authentication Keyの文字列からkeyのbyte列への変換、Authentication Keyを変えた直後に届く配信の署名（M-6）。公開資料では、Webhookの認証は (a) Webhookごとに設定する任意のAuthorization header（名前と値を1組）と、(b) Agentに1つだけ設定するAuthentication Keyの2種類で、併用できる。§28は (b) の署名検証を前提とし、(a) は使わない。**確認済み（2026-12-13、S-0。画面からのテスト配信2件）:** (b) はAgentの「Webhook」の画面で利用者が値を入れる（自動では作られない）。画面には「暗号化」とあるが、bodyは平文のJSONのままで、署名が付く。header は `producer-signature: ts=<13桁のepoch milliseconds>;s=<percent-encodeしたBase64>;s-algorithm=HmacSHA256` で、`s` は標準のBase64（`+` `/` `=` を使う形）の `+` `/` `=` を `%2B` `%2F` `%3D` にしたもので（2件とも50文字で、生の `+` `/` `=` を含まなかった）、percent-decodeしてからBase64 decodeすると32 byte。一致したのは「入力はraw bodyだけ」「keyは画面に入れた文字列のUTF-8 byte列」の組み合わせだけで、`ts` を入力に含めたもの、keyをBase64としてdecodeしたものは一致せず、bodyを1 byte変えると一致しなかった。`ts` は受信時刻の78〜302 ms前だった。(b) を設定すると `x-mac-algo` と `x-trans-secret` のheaderも付く（値は記録していない。§28）。最初のテスト配信に署名がなかったのは、(b) を保存する前だったためとみられる。bodyのContent-Typeは `OPEN-MAIL-4` のとおり。**確認済み（2026-12-13、S-0。実際の送信1通のDelivered）:** 署名はテスト配信と同じ組み合わせで一致し、bodyを改ざんすると一致しなかった。`ts` は受信時刻の約2.3秒前だった。実際の送信では `x-mac-algo` が `HmacSHA1` で、`x-trans-secret` は28文字のBase64（decodeすると20 byte）だった。Authentication Keyそのもの、そのBase64、SHA-256（hex・Base64）のどれとも一致しなかった。`subscription-key` のheaderも付いた（値は記録していない）。**確認済み（2026-12-20、S-6）:** Authentication Keyを変えてから1分以内の画面からのテスト配信4件（`softbounce`、`fbl_compliant`、`hardbounce`、`delivered`）は、new keyで署名された。変える前に `503` を返した実際の送信のDeliveredの再配信（+10分、+30分）は、old keyの署名のまま届いた。**未確認:** keyの長さ・文字種の制限、`x-trans-secret` の入力とkey（Authentication Keyでraw body、`ts`+body、`ts`、`mailagent_key` をHMAC-SHA1した値のいずれとも一致しなかった。§28で使わないため、これ以上は調べない）、`subscription-key` の性質（33文字の英小文字・数字・`.` で、Authentication Keyとも `mailagent_key` とも一致しなかった）。再配信の条件・間隔・回数と送信元のIPの範囲は、公開資料に記載がない | S-0、S-5、S-6 | §28、`SPEC-140` §64、`SPEC-180` §29 |
+| `OPEN-MAIL-6` | Email Logs APIの認証（OAuthの取得方法とscope）、`client_reference` での一致条件、送信から記録が現れるまでの遅延、`status` の値の意味。**決定（G-d10。利用者の決定、2026-12-21）:** 下記のS-7の結果から、本書はEmail Logs APIを照合に使わない（§28.3）。**確認済み（S-7。2026-12-21に記録）:** 認証はZoho OAuthのSelf Client（JPのData Centerのaccounts server）でgrant codeからaccess token（有効期間3,600秒）とrefresh tokenを得て、`Authorization: Zoho-oauthtoken <token>`、scope `Zeptomail.email.READ` で `GET /v1.1/email` を呼ぶ。Send Mail token（`Zoho-enczapikey`）では読めない。応答は50〜100 ms。応答は `{data: {logs: [...]}, metadata: {offset, count}, status}` の形で、各行は `request_id`、`email_info`（`email_reference`・`mail_type`・`subject`・`from`・`to[]`・`processed_time`・`mailagent_key`・`status` ほか）、`email_delivery_details`、`email_tracking_details` を持つ。**行に `client_reference` は載らない。** `client_reference` による絞り込みは完全一致ではなく、keyの先頭30文字だけ、大文字にした値、末尾の語を変えた値（`…/1_a.b:c-d` に対する `…/1_a.b:c-1`）でも同じ行が返った。`…/1` に対する `…/2` は0件だった。同じkeyで2回送った送信（S-4）は2行返った。したがって、keyで照会した結果がそのAttemptの送信であることは、応答からは確かめられない。`request_id` で照会すると1行だけが返る。送信（`201`）からログに現れるまで約65〜74秒かかり（3通）、それまでは0件である。`email_info.status` は全行 `processed` で、15分後も変わらず、配送結果を表さない。配送結果は `email_delivery_details` に出る（配送済みは `{}`、hard bounceは `hardbounce`、抑制は `mailfailure` の配列）。配送済みを積極的に示す項目はない。`is_delivered`・`is_hb`・`is_mailfailure` の絞り込みは効く。`mail_type` はSend Mail APIが `send-mail`、SMTPが `smtp-mail`。1回の件数の上限は50（51以上は `422` `GE_115`）、offsetは効く。日付の絞り込みは `date_from`・`date_to`。約1時間に約270回呼んで `429` は0回、rate limitのheaderはなかった。ログの保持は60日（公開資料）。**未確認:** `mailagent_key` での絞り込み（旧資料の `agent_key` は `400` で使えない） | S-7 | §24.1、§28.3、§44、`SPEC-110` `API-ADM-REC-006`、`SPEC-150` §39、`SPEC-180` §31 |
+| `OPEN-MAIL-7` | bounce・complaintの実際の挙動、suppressionの自動登録。2026-12-09のS-1では、Outlook.com宛ての送信が201で受理された後、受信側がZeptoMail（JP）の送信IPをblock listで拒否し（`5.7.1`）、配送されなかった（ZeptoMailのlogでは「ポリシーのエラー」、理由 `ip-issues`）。同じS-1で、Gmail系と携帯会社のメールには届いた。ZeptoMailのlogはこの不達を「恒久的な不達」（hard bounce）に分類し、宛先は抑制リストに入らなかった。ZeptoMailには「自動メール抑制」の設定があり、2026-12-09の登録直後のアカウントでは無効であった（既定値とみられる）。入らなかったのはこの設定が無効だったためである。この設定は無効のままとすると決定した（§28.4 `EML-WHK-003`、2026-12-10）。**Hard bounceのpayload（2026-12-20、S-5。存在しない宛先への送信）:** event名 `hardbounce`、`event_data[0].object` は `hardbounce`、`details` は `reason`（今回は `bad-mailbox`）・`bounced_recipient`・`time`・`diagnostic_message`（受信側のSMTP応答の文。今回は `5.1.1`）を持ち、送信から約12秒で届いた。`client_reference` と `request_id` は送信時と一致した。`diagnostic_message` は受信側の自由な文でEmail address等を含みうるため、§28.4 のallowlisted reason以外は保存しない。自動メール抑制は無効のままで、hard bounceの後も抑制リストは0件だった。Soft bounce・Feedback loopの実際の送信でのpayloadは未確認（event名は `softbounce`・`fbl_compliant`。§27）。**確認済み（S-8。2026-12-21に記録）:** 存在しない宛先もSend Mail APIは `201` で受理し、2〜3秒後に `hardbounce` のWebhookが届いた（`.invalid` のdomainは `reason` が `uncategorized-bounce` で `5.4.4` のDNS error、null MXのdomainは `uncategorized-bounce` で `5.1.10`、存在しないmailboxは `bad-mailbox` で `5.1.1`）。抑制リストに手で入れた宛先も `201` で受理され、約2秒後に `hardbounce`（`event_data[].object` は `mailfailure`、`reason` は `email-suppression`、`554 5.1.8`）が届いた。§26の「request時に明確拒否」は起きない。自動メール抑制は無効のままで、hard bounceが4件起きても抑制リストへの自動の追加はなかった。Soft bounce・Feedback loopは誘発していない | S-8、S-5 | §28.4 |
+| `OPEN-MAIL-8` | Agentの構成（Environment・用途ごとの数と名前）。2026-12-09時点では登録時の既定のAgentが1つだけあり、Environment・用途ごとのAgentは作られていない | 運営（M-4） | §24 `EML-RSD-003`、`SPEC-180` §31 |
+| `OPEN-MAIL-9` | Neon AuthのSMTPをZeptoMailのSMTPで送れるか（確認メール、Email OTP、Magic Link）。**`development` で確認済み（2026-12-09〜10、S-2）:** Free planでもCustom SMTP providerを設定でき、3種類のメールが届いて完了まで通った（§5、`SPEC-180` §18.1）。未確認: `staging`（Neonのprojectが未作成）、Password resetのメール、port 465、期限切れのMagic Linkの扱い | S-2 | §5、`SPEC-180` §18.1 |
+| `OPEN-MAIL-10` | 送信ドメインを `production` と `staging` で兼ねるか。2026-12-09時点で認証済みの送信ドメインは `staging` 用である | 運営 | §24.1 `EMAIL_FROM`、`SPEC-180` §31 |
+
+Provider仕様が変わった場合、または上の確認の結果が前提と異なる場合、実装が黙ってfallbackしてduplicate send riskを増やしてはならない。重複送信・署名・provider correlationに影響する変更はSPEC-120の変更対象とする。
 
 ---
 
@@ -2003,8 +2119,8 @@ SPEC-150は通常retry backoff、worker cadence、max automatic attempt、alert 
 
 ただし次は本書から変更してはならない。
 
-- Unknown Resultはsame provider key
-- 23時間provider safe cutoff
+- Unknown ResultではSend Mail APIを再度呼ばず、照合だけで確定する（`EML-IDM-002`）
+- 22時間の照合期限の後はConsistency Reviewへ送る（§25.1）
 - blocked conditionではblind retryしない
 - Notification retryでBusiness Transactionを再実行しない
 
@@ -2020,8 +2136,45 @@ Email body全文、recipient Email全文、Secretを通常logへ出さない本�
 
 ## 61. Upstream Change Request
 
-なし。
-
 本仕様は既存 `Notification Request` State、`app.notification_requests`、Permission Matrix、Business Confirmation、API namespaceを変更せず具体化できる。
 
-`SPEC-140` の共有rate limit（`UCR-140-003`、PR #41 のレビューによる `SEC-ABU-030`）に伴い、本改訂（v2.3.0）で `API-WHK-EML-001` に、`resend_webhook` のglobal ruleを署名検証の成功後・receipt dedupeの前に評価する規則を追記した。無効署名のrequestがglobal枠を消費しない。Notification State、API、Capabilityは追加・変更しない。
+`SPEC-140` の共有rate limit（`UCR-140-003`、PR #41 のレビューによる `SEC-ABU-030`）に伴い、v2.3.0で `API-WHK-EML-001` に、`resend_webhook` のglobal ruleを署名検証の成功後・receipt dedupeの前に評価する規則を追記した。無効署名のrequestがglobal枠を消費しない。Notification State、API、Capabilityは追加・変更しない。
+
+本書が起票する要求は次の1件である。
+
+### UCR-120-001 — INCORPORATED
+
+- **Status:** `INCORPORATED`（本改訂 v3.0.0、および「反映先」の各仕様書）。現在の契約は本文を正とし、本記録は経緯である。
+- **対象:** SPEC-120（Part VII・VIII、§4、§5、§7、§25、§26、§31、§33、§36.2、§39〜§44、§48、§50、§55、§56、§59）。
+- **現在の仕様（改訂前）:** Business Email ProviderはResendであり、Email APIのIdempotency Key（24時間保持）を必須利用していた。Unknown Provider Resultは、同じAttemptと同じkeyでProviderへ再要求して収束させ（同じkeyなら重複送信されない）、23時間のsafe cutoffを設けていた。WebhookはSvix方式（`svix-id` / `svix-timestamp` / `svix-signature`）で署名され、`email.sent` 等のeventでProvider Acceptanceを再照合していた。
+- **要求する変更:**
+  1. Business Email ProviderをZoho ZeptoMailに変える。アカウントのData Centerは日本（JP）である。
+  2. Provider側の重複送信抑止を前提にしない。Delivery Attemptごとの相関keyをProvider Correlation Key（`client_reference`）とし、1 AttemptでSend Mail APIを呼ぶのは1回だけとする（`EML-IDM-002`）。
+  3. 結果が不明（Unknown）なときは再送しない。署名検証済みWebhookの `client_reference` の一致、またはEmail Logs APIによるProvider Result Lookupで確定し、22時間で確定できなければ `BLOCKED` とし、Consistency Reviewへ送る。23時間のsafe cutoffは削除する。
+  4. Webhookを `producer-signature`（HMAC-SHA256、Agent単位のAuthentication Key）で検証し、`webhook_request_id` でdedupeし、`mailagent_key` を照合する。pathを `/api/v1/webhooks/zeptomail` にする。Authentication Keyの入れ替えは受信側でcurrent / previousを最大24時間併用する。
+  5. 設定を `ZEPTOMAIL_SEND_MAIL_TOKEN`、`ZEPTOMAIL_API_BASE_URL`、`ZEPTOMAIL_WEBHOOK_AUTH_KEY`、`ZEPTOMAIL_WEBHOOK_AUTH_KEY_PREVIOUS`、`EXPECTED_ZEPTOMAIL_MAILAGENT_KEY` にする。
+  6. Rate Limitのclass ID `resend_webhook` と値は変えない（歴史的な識別子と注記する）。
+- **理由:** プロジェクト所有者が、メール配信ProviderをResendからZeptoMailに変えると決めた（2026-11-17）。ZeptoMailの公開資料にはIdempotency Keyの記載がなく、同じkeyでの再要求による収束が成立しない。
+- **変更しない場合の影響:** 実装がResendの冪等性を前提にしたままZeptoMailを呼び、結果が不明なときの再要求で購入確認等が二重に届く。Webhookの署名を検証できない。
+- **影響を受ける可能性がある仕様書:** SPEC-000、010、020、040、050、060、100、110、130、140、150、160、170、180、190、200（「反映先」のとおり。SPEC-000は変更しない）。
+- **反映先:** 本書 v3.0.0、`SPEC-150 v3.0.0`、`SPEC-140 v2.10.0`、`SPEC-180 v2.12.0`、`SPEC-160 v2.13.0`、`SPEC-170 v2.19.0`、`SPEC-110 v2.25.0`、`SPEC-200 v3.6.0`、`SPEC-130 v2.5.0`、`SPEC-190 v2.4.0`、`SPEC-010 v2.1.0`、`SPEC-100 v2.13.0`、`SPEC-020 v2.2.0`、`SPEC-040 v2.2.0`、`SPEC-050 v2.5.0`、`SPEC-060 v2.2.0`。`SPEC-000` §23は初期参考資料の内容を記録した経緯の節なので変更しない。
+- **決定（プロジェクト所有者、2026-11-17）:** M-1 案A（結果が不明でも再送しない。`client_reference` で照合し、未解決はReviewへ回す）。M-5 案A（Rate Limitのclass ID `resend_webhook` と値を変えない）。M-6 ②（受信側でAuthentication Keyのcurrent / previousを併用する）。
+- **決定（利用者、2026-12-09）:** spikeの結果を待ってから本改訂をmergeする。照合の時間割は形を維持し、同じkeyでの再要求を照合（Webhookの受信待ち・Provider Result Lookup）に置き換え、22時間で `BLOCKED` とReviewにし、23時間のcutoffを削除する。Webhookのpathは `/api/v1/webhooks/zeptomail`。設定名は5の案。SPEC-120・SPEC-150はMAJOR、ほかの仕様書はMINORとする（`SPEC-000` §7）。
+- **決定（利用者、2026-12-10）:** ZeptoMailの「自動メール抑制」は無効のままとする（G-d7）。受信側のpolicyによる拒否もhard bounceに分類されるため、有効にすると正しいaddressの宛先が以後送信されなくなるおそれがある（§28.4、`OPEN-MAIL-7`）。
+- **決定（利用者、2026-12-10）:** `SPEC-110` `API-ADM-REC-006` の照合は、Jobが `UNKNOWN_RESULT` の間だけとし、22時間で `BLOCKED` になった後には広げない（G-d6）。`BLOCKED` の後は `EML_PROVIDER_RESULT_UNRESOLVED` のConsistency Reviewで扱う（§25.1）。（2026-12-23に変更。下の追記）
+- **決定（利用者、2026-12-21）:** Unknown Resultの照合にZeptoMailのEmail Logs API（Provider Result Lookup）を使わず、署名検証済みWebhookだけで照合する（G-d10）。S-7で、ログの行に `client_reference` が載らず、`client_reference` による絞り込みが完全一致ではないため、照会の結果がそのAttemptの送信であることを確かめられないと分かった。照合が要るのは `request_id` を受け取れなかった場合であり、`request_id` による照会もできない。使う場合は、OAuthのrefresh token（S1 Critical）とZohoのaccounts serverという新しいprovider domainが加わる。受理された送信には配送結果のWebhookが届くことをS-0・S-5・S-8で確認しており、22時間で確立できなければConsistency Reviewへ送る（§25.1）。Webhookの再配信は、S-5（2026-12-22）では最初の配信から +70分までの3回で、その後約30.7時間届かなかった。受信側が止まった間のeventが後から届くことを前提にせず、その間のUnknown ResultもReviewで扱う（§28.3）。このため要求する変更の3の「またはEmail Logs APIによるProvider Result Lookup」は採らない（§2、§4、§24.1、§27、§28.3、§31.3、§43、§44、§56、`OPEN-MAIL-6`、`SPEC-110` `API-ADM-REC-006`、`SPEC-140` §44・`SEC-EML-005`、`SPEC-150` `REL-EML-009`・§53、`SPEC-160` §12・§29・§49、`SPEC-170` §17.2・§43、`SPEC-180` §3.1・§26・§31・§56.1、`SPEC-200` `ACC-EML-007`）。
+- **決定（利用者、2026-12-21）:** ZeptoMail Webhookの `ts` の許容を、過去24時間・未来300秒とする（G-d9）。S-5で、再配信は最初の配信の `ts` と署名のまま +10分・+30分・+70分に届くと分かり、300秒では正しい再配信を拒否するためである。許容内のreplayは `webhook_request_id` のdedupeで防ぐ（§28、`SPEC-140` `SEC-EML-013`、`SPEC-150` `REL-TMO-001`、`SPEC-170` §19・§44・§47、`SPEC-180` §29）。Stripeの300秒は変えない。
+- **追記（PR #165 のレビュー、利用者の決定、2026-12-22）:** §25.2 を加え、Business DBを復元した後は、Email Workerを止めたまま `CLOSED` 以外のJobを `BLOCKED` とし、`EML_PROVIDER_RESULT_UNRESOLVED` Consistency Reviewへ送るとした。復元点より後の送信の記録は復元したDBに残らず、ZeptoMailには重複送信の抑止もProvider Result Lookupもないため、復元したDBだけから再送してよいかを判定できない。State・Case reason・API・Capabilityは追加・変更しない。
+- **追記（PR #166 のレビューによるspikeの記録の訂正、利用者の決定、2026-12-22）:** 再配信の記述を観測した範囲に改めた。確かめたのは `404`・`503` を返したときの再配信と、`503` を返し続けた1件で約30.7時間のうちに3回を超える再配信がなかったことだけである。§28.3 と `OPEN-MAIL-4`、G-d10 の理由を、受信側が止まった間のeventが後から届くことを前提にしない書き方にした。規則は変えない。
+- **追記（PR #165 のレビュー、2026-12-22）:** provider callの途中（Jobが `CLAIMED`）に届いてAttemptに一致したreceiptを、`email_delivery_attempt_id` を設定した `UNMATCHED`（未適用）として残し、`REL-WHK-009` の再照合と `REL-EML-009` のprobeで再評価するとした（§28.2、§28.3、§41）。複数の要素を持つWebhook requestは、要素とevent名の対応が確かめられるまで適用せず、receiptを `IGNORED`（`UNPAIRED`）で残すとした（§28.1。位置で対応づける規則は削除した）。
+- **追記（PR #165 のレビュー、2026-12-22）:** §25.2 に、復元後は §8.4 の生成漏れrecoveryも止め、復元したDBのsource Business stateの欠けた通知は1回の検出で `BLOCKED` として補完することを加えた。Consistency Reviewの理由コードを、Canonical Owner（`SPEC-150` §43）の `EML_PROVIDER_RESULT_UNRESOLVED` に揃えた（それまでの §25.1、§28.3 等にあった、`EML_` ではなく `EMAIL_` で始まる表記は誤記）。
+- **追記（PR #165 のレビュー、2026-12-22）:** §28.3 の自動の適用に、Jobが `UNKNOWN_RESULT` で22時間の期限内であることを加え、§30.1 のlock orderで再検証してから適用するとした。期限を過ぎて `BLOCKED` になったJobには、遅れて照合されたeventを自動で適用せず、receiptを `IGNORED` として残し、Consistency Reviewの根拠にする（G-d6）。
+- **追記（PR #165 のレビュー、利用者の決定、2026-12-22）:** Webhookのreceiptを `event_message` の要素ごとに1行とし、`(provider_event_key, event_index)` でUNIQUEにした（§28.1、§41）。1 requestに複数のeventが載ってもeventごとに保存・照合する。receiptに `provider_correlation_key`（§25 の形式に合う `client_reference` だけ）を加え、`UNMATCHED` のreceiptを後から照合し直せるようにした（§28.2、`SPEC-150` `REL-WHK-009`）。State・API・Capabilityは追加・変更しない。
+- **追記（PR #165 のレビュー、利用者の決定、2026-12-23）:** G-d6を変えた。22時間の期限、またはBusiness DBのrestoreで `BLOCKED` になったJobに、同じAttemptに一致した署名検証済みのWebhook receiptがある場合、Administratorが `SPEC-110` `API-ADM-REC-006` を明示的に実行したときだけ、Attemptを `ACCEPTED`、Notificationを `SENT`、Jobを `CLOSED` へ進めてよいとした（§25.1、§25.2、§28.3 の「`BLOCKED` のJobの照合」、§36.2）。それまでは、受理の証拠が見つかってもNotificationを `SENT` へ収束させる操作がなかった。自動で適用しないこと、retryable pathへ戻さないこと、Caseを `API-ADM-REC-007` でresolveすることは変えない。State・Case reason・API・Capabilityは追加しない（`SPEC-110` `API-ADM-REC-006`、`SPEC-130` §41・§43.8、`SPEC-150` `REL-EML-010`・§53、`SPEC-170` §43）。
+- **追記（PR #165 のレビュー、2026-12-23）:** §25.2 の2に、復元したDBのresult `PREPARED` のAttemptを `UNKNOWN` にすることを加えた。復元点より後にそのProvider Correlation Keyで送信されていたおそれがあり、`PREPARED` のままでは、受理を示すreceiptが届いても §28.3 の「`BLOCKED` のJobの照合」で収束できないためである（`provider_called_at` の有無は復元点の時点の値であり、その後の送信を否定しない）。§28.3 に、22時間の期限を過ぎてから期限の処理が `BLOCKED` にするまでの間に届いて一致したeventも、適用せずに `IGNORED`（`email_delivery_attempt_id` あり）として残すことを加えた。State・API・Capabilityは追加しない（`SPEC-150` `REL-EML-010`・§39、`SPEC-170` §43、`SPEC-180` §67）。
+- **追記（PR #165 のレビュー、利用者の決定、2026-12-23）:** Business DBの復元後に、Review の判断だけに頼らず、`API-ADM-EML-004` の側でも再送を止めるようにした。§25.2 の2・3で `BLOCKED` にしたJobの `last_failure_class` を `RESTORE_UNVERIFIED` とし、そのJobのretryには、Administratorが復元点より後に送っていないことを確かめたという明示（requestの `restore_unsent_confirmed: true`）を必須とした（ないと `409 NOTIFICATION_NOT_RETRYABLE_NOW`）。retryが成立したら印を消す。検討した別案: 印のあるJobのretryを常に拒否する案。二重送信は確実に防げるが、復元点で送られていなかった通知を確かめた後でも送れなくなるため採らなかった。State・Case reason・Capability・error codeは追加しない。`last_failure_class` の値 `RESTORE_UNVERIFIED` と、`API-ADM-EML-004` のrequestの欄を加えた（`SPEC-130` §43.3、`SPEC-150` §39・§52、`SPEC-170` §43、`SPEC-180` §67）。
+- **追記（PR #165 のレビュー、2026-12-23）:** §30 で `UNKNOWN_RESULT` のJobをclaimしないことにした。照合のprobeはProviderを呼ばないためleaseを要さず、Jobを `CLAIMED` にすると §28.3 の再検証（Jobが `UNKNOWN_RESULT`）を満たせないためである。probeは `FOR UPDATE SKIP LOCKED` で行を取得し、1つのshort transactionで照合する。§31.2・§32 に、`provider_called_at` を記録するtransactionでclaimの所有権と期限を確かめ、失っていれば送信を中止することを加えた。§34.2 のcancelの条件に、result `UNKNOWN` のAttemptがないことを加えた（`BLOCKED` のJobを含む）。State・API・Capability・error codeは追加しない（`SPEC-130` §43.6、`SPEC-150` `REL-EML-001`・`REL-EML-003`、`SPEC-170` §42・§43、`SPEC-180` §33）。
+- **追記（PR #165 のレビュー、2026-12-23）:** `EML-WHK-002` の `mailagent_key` 不一致のreceiptを `event_type='AGENT_MISMATCH'` とし、照合に使う3列（`email_delivery_attempt_id`・`provider_message_id`・`provider_correlation_key`）をNULLにして、自動の照合と `API-ADM-REC-006` のどちらの根拠にもしないことにした（§28.3 の「`BLOCKED` のJobの照合」）。§30 に、22時間の期限の処理をprobeの回数と切り離し、次のprobeの予定をcadenceの次の時刻と期限の時刻の早い方にすることを加えた（`SPEC-140` `SEC-EML-019`、`SPEC-150` `REL-EML-009`、`SPEC-170` §43・§44）。State・API・Capabilityは追加しない。
+- **追記（PR #165 のレビュー、2026-12-23）:** `RESTORE_UNVERIFIED` のJobのcancel（`API-ADM-EML-005`）にも、retryと同じく `restore_unsent_confirmed: true` を必須とした（ないと `409 NOTIFICATION_PROVIDER_RESULT_UNKNOWN`。§34.2）。復元点より後の送信の記録は残らないため、Attemptがなくても送られていたおそれがあり、確かめずに `CANCELED` / `CLOSED` にすると、送られていた通知を未送信と確定し、後から届いたreceiptも照合できなくなるためである（`EML-CAN-001`）。送っていた、または確かめられない場合は、Jobを `BLOCKED`、Caseをunresolvedのまま残すことを §25.2 に明記した（`SPEC-130` §43.6、`SPEC-150` §52、`SPEC-170` §43）。
+- **追記（PR #165 のレビュー、2026-12-23）:** §32.1・§34.2 に、suppression cancellationは `RESTORE_UNVERIFIED` のJobを取り消さないことを加えた。自動の処理は復元点より後に送っていないことを確かめられないためで、Jobは `BLOCKED` + Case unresolvedのまま、Administratorが確かめてから `API-ADM-EML-005` で取り消す（`EML-CAN-001`、`SPEC-170` §43）。
+- **残作業:** §56 の `OPEN-MAIL-1〜10` をspike・運営の作業で確定し、本書と関係する仕様書に反映する。実装（`packages/providers/resend` の置き換え、`packages/config` の設定名、Email Worker、Webhook受信）はL3-1aとL3-1b・L3-2で行う。

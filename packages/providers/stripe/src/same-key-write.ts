@@ -9,6 +9,7 @@ import {
 } from "@off-r39x/reliability";
 import Stripe from "stripe";
 import type { Logger } from "./client";
+import { logCorrelated } from "./log";
 
 // Shared by Stripe write calls that carry a caller-owned idempotency key (Checkout now, Refund later).
 export type WriteErrorCode = Exclude<CheckoutProviderErrorCode, "INPUT_INVALID">;
@@ -326,13 +327,19 @@ export async function runSameKeyWrite<T>(options: {
   readonly targetRef: string;
   /** SPEC-160 §10, §22: the safe Business Cause reference, on every event (null when the caller has none). */
   readonly businessCauseRef: string | null;
+  /**
+   * An absolute time on `deps.now` that no invocation may reach, on top of `policy.maxElapsedMs` (REL-PAY-013,
+   * SPEC-150 section 21.1). A value that is not a finite number sends nothing (fail closed).
+   */
+  readonly deadlineAt?: number | undefined;
 }): Promise<WriteResult<T>> {
   const { deps, callEvent, policy } = options;
   const emit = (
     event: Omit<LogEvent, "provider" | "target_type" | "target_ref" | "business_cause_ref">,
   ) => {
     try {
-      options.logger?.log({
+      // The calling operation's request_id / operation_id / operation_execution_id (OBS-PAY-010, OBS-GEN-002).
+      logCorrelated(options.logger, {
         ...event,
         provider: "STRIPE",
         target_type: options.targetType,
@@ -344,7 +351,15 @@ export async function runSameKeyWrite<T>(options: {
     }
   };
   const t0 = deps.now();
-  const limit = t0 + policy.maxElapsedMs;
+  // The caller's deadlineAt only shortens the budget, never extends it; a non-finite one leaves no budget at all, so the
+  // first invocation is NOT_SENT (REL-PAY-013, SPEC-150 section 21.1, REL-TMO-003).
+  const own = t0 + policy.maxElapsedMs;
+  const limit =
+    "deadlineAt" in options && options.deadlineAt !== undefined
+      ? Number.isFinite(options.deadlineAt)
+        ? Math.min(own, options.deadlineAt)
+        : t0
+      : own;
   let reached = false;
   let previous: { readonly errorCode: WriteErrorCode } | undefined;
   // Only an unchanged key and params may be retried; an unknown outcome is never downgraded.

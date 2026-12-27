@@ -29,12 +29,14 @@ import { mountRpcRoutes } from "./rpc.ts";
 import type { ErrorCode } from "./schemas/common.ts";
 import type {
   CartPurchaseStore,
+  CheckoutContinuation,
   CurrentProfileStore,
   EntryPurchaseStore,
   OrderCancellationStore,
   OwnerOrderReadStore,
   PublicContentStore,
   PurchaseEligibilityStore,
+  RoleAssignmentStore,
 } from "./services/index.ts";
 
 export { type ApiEnvironment, ApiFailure } from "./failure.ts";
@@ -70,20 +72,26 @@ export interface AppDependencies {
   purchaseEligibility?: PurchaseEligibilityStore;
   /** API-ORD-003. Absent => the route fails closed (503). */
   ownerOrders?: OwnerOrderReadStore;
+  /** API-ADM-ROL-001 / 002 / 003. Absent => the routes fail closed (503). */
+  roleAssignments?: RoleAssignmentStore;
   /**
    * SEC-PAY-017 / INF-PRV-004 (SPEC-180 §30.1): the parsed `STRIPE_RECEIPT_ALLOWED_HOSTS`. Absent => the empty set, so
    * API-ORD-003 shows no Receipt (plan C-1a-R, R-5).
    */
   stripeReceiptAllowedHosts?: readonly string[];
   /**
-   * API-PUR-ENTRY-001 and API-PUR-CART-001. Both routes are registered and mounted only when all four are given (a
-   * partial dependency cannot be built), and the sale kinds of API-PUB-005 / API-PUR-ELG-001 follow (UCR-110-004). Absent => no route (404).
+   * API-PUR-ENTRY-001, API-PUR-CART-001 and API-CHK-001. The routes are registered and mounted only when the four purchase
+   * dependencies are given (a partial dependency cannot be built), and the sale kinds of API-PUB-005 / API-PUR-ELG-001 follow
+   * (UCR-110-004). Absent => no route (404). `checkout` is the activator a purchase start calls; `checkoutContinuation` is
+   * API-CHK-001's service (the same object in production), required: API-CHK-001 is registered and mounted with the purchase
+   * start (plan Q4 = A). It reads the Order through `ownerOrders`.
    */
   purchaseStart?: {
     entryPurchases: EntryPurchaseStore;
     cartPurchases: CartPurchaseStore;
     eligibility: PurchaseEligibilityStore;
     checkout: CheckoutActivator;
+    checkoutContinuation: CheckoutContinuation;
   };
   /**
    * API-ORD-002 (SPEC-110 §30): the store and the Provider port that ends the payment possibility of an unpaid Checkout.

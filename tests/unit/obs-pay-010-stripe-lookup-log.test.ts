@@ -275,7 +275,7 @@ afterEach(() => {
 const expectedValue = (scenario: Scenario, method: Method) =>
   scenario.expected.kind === "FOUND"
     ? method === "checkout"
-      ? { kind: "FOUND", id: ID.checkout, status: "complete", paymentStatus: "paid" }
+      ? { kind: "FOUND", id: ID.checkout, status: "complete", paymentStatus: "paid", url: null }
       : { kind: "FOUND", id: ID.refund, status: "succeeded" }
     : { kind: scenario.expected.kind };
 

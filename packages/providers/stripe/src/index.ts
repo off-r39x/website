@@ -7,6 +7,7 @@ import type {
 } from "@off-r39x/application";
 import { DeadlineError, TIMEOUTS, withDeadline } from "@off-r39x/reliability";
 import Stripe from "stripe";
+import { sessionUrlOk } from "./checkout";
 import { client, type Logger } from "./client";
 import { logCorrelated } from "./log";
 import { isAccountAbsent, snapshotOfWebhookEvent } from "./webhook-snapshot";
@@ -30,6 +31,22 @@ const blocked = (errorCode: string): LookupFailure => ({
   errorCode,
   level: "WARN",
 });
+/** Internal mark of a body that is a JSON scalar; never logged or returned. */
+class JsonScalarBody extends Error {
+  constructor() {
+    super("scalar body");
+  }
+}
+const NULL_BODY_STATUS: ReadonlySet<number> = new Set([101, 204, 205, 304]);
+/** Same definition as `inspectBody` (same-key-write.ts): JSON that is null or not an object. */
+function isJsonScalar(text: string): boolean {
+  try {
+    const value: unknown = JSON.parse(text);
+    return value === null || typeof value !== "object";
+  } catch {
+    return false;
+  }
+}
 /** SPEC-150 classes for a read-only lookup (section 8, 9); error_code names are the bounded set of the create path. */
 function classifyLookupError(error: unknown): LookupFailure {
   if (error instanceof DeadlineError) return temporary("STRIPE_TIMEOUT");
@@ -46,6 +63,7 @@ function classifyLookupError(error: unknown): LookupFailure {
     // JSON) is an invalid response.
     if (error.type !== "StripeConnectionError") return temporary("STRIPE_INVALID_RESPONSE");
     const detail = (error as { detail?: unknown }).detail;
+    if (detail instanceof JsonScalarBody) return temporary("STRIPE_INVALID_RESPONSE");
     return temporary(
       (detail as { code?: unknown })?.code === "ETIMEDOUT"
         ? "STRIPE_TIMEOUT"
@@ -70,12 +88,20 @@ export function createStripeLookup(
     const started = performance.now();
     return withDeadline(async (signal) => {
       const value = await operation(
-        client(secret, (url, init) =>
-          (transport ?? fetch)(url, {
+        client(secret, async (url, init) => {
+          const response = await (transport ?? fetch)(url, {
             ...init,
             signal: init?.signal ? AbortSignal.any([signal, init.signal]) : signal,
-          }),
-        ),
+          });
+          // The SDK never settles on a scalar body; read it first and keep the scalar away from the SDK.
+          const text = await response.text();
+          if (isJsonScalar(text)) throw new JsonScalarBody();
+          return new Response(NULL_BODY_STATUS.has(response.status) ? null : text, {
+            status: response.status,
+            statusText: response.statusText,
+            headers: response.headers,
+          });
+        }),
       );
       // A delayed event loop/JSON parse must never turn a late response into success.
       if (performance.now() - started >= TIMEOUTS.stripeMs) throw new DeadlineError();
@@ -150,12 +176,20 @@ export function createStripeLookup(
         (value) =>
           value.id === id &&
           [null, "open", "complete", "expired"].includes(value.status) &&
-          ["paid", "unpaid", "no_payment_required"].includes(value.payment_status),
+          ["paid", "unpaid", "no_payment_required"].includes(value.payment_status) &&
+          // A missing url reads as null. An open Session's url is what step 3 returns, so it must meet the same Checkout URL
+          // rule as a created one (the response contract's checkoutUrlSchema); otherwise it is an invalid response, before
+          // the caller writes any record.
+          (value.url == null ||
+            (typeof value.url === "string" &&
+              (value.status !== "open" || sessionUrlOk(value.url)))),
         (value) => ({
           kind: "FOUND",
           id: value.id,
           status: value.status,
           paymentStatus: value.payment_status,
+          // SPEC-110 section 29 step 3 (read-only retrieve): the URL only of a Session that is still open.
+          url: typeof value.url === "string" && value.status === "open" ? value.url : null,
         }),
       );
     },
@@ -318,3 +352,4 @@ export function createStripeWebhookVerifier(
   };
 }
 export { createStripeCheckoutCreator } from "./checkout";
+export { createStripeCheckoutCloser } from "./checkout-closure";

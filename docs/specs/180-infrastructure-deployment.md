@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-180
 title: Infrastructure and Deployment Specification
-version: 2.11.0
+version: 2.12.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -52,7 +52,7 @@ related_specs:
 本書は少なくとも次をCanonicalに所有する。
 
 - `production` / `staging` / `development` / `test` のEnvironment Model
-- Cloudflare Pages / Railway / Neon / Stripe / ResendのEnvironment別接続
+- Cloudflare Pages / Railway / Neon / Stripe / ZeptoMailのEnvironment別接続
 - DNS / Domain / HTTPS境界
 - Railway persistent service / worker / maintenance job topology
 - Hono API / Email Worker / Reconciliation Worker runtime
@@ -89,10 +89,10 @@ related_specs:
 | Spec | Infrastructureへ入力するCanonical Contract | 本書でwireする対象 |
 |---|---|---|
 | `SPEC-000` | Canonical Owner、`depends_on`、UCR、未決定事項の決定規則 | 本書の責務境界、UCR status handling、次仕様生成 |
-| `SPEC-010` | Cloudflare Pages / Railway / Neon / Stripe / Resend System Boundary、System of Record、`INV-010-01〜10` | Hosting topology、Business mutation経路、failure isolation |
+| `SPEC-010` | Cloudflare Pages / Railway / Neon / Stripe / ZeptoMail System Boundary、System of Record、`INV-010-01〜10` | Hosting topology、Business mutation経路、failure isolation |
 | `SPEC-100` | `app` schema、`pgcrypto`、`btree_gist`、migration / constraint / lock / history rule | PostgreSQL 17、extension readiness、DB principal、migration order |
 | `SPEC-110` | Hono API、`/api/v1`、全canonical `API-*` Operation ID、Stripe webhook、Runtime Validation | Railway API exposure、Admin API route exposure、operation-ID registry / log / metric wiring、webhook DNS、health pathとの分離 |
-| `SPEC-120` | Email Worker、Resend webhook、required config、worker HTTP endpoint禁止 | Email Worker service、Resend credentials、worker execution |
+| `SPEC-120` | Email Worker、ZeptoMail webhook、required config、worker HTTP endpoint禁止 | Email Worker service、ZeptoMail credentials / Agent、worker execution |
 | `SPEC-140` | environment separation、DB least privilege、TLS、Secret / QR key rotation、Fail Closed | Secret store、reader matrix、TLS verify-full、startup failure |
 | `SPEC-150` | failure domain、timeout / retry、worker cadence、reconciliation matrix、recovery | persistent worker scheduler、graceful shutdown、missed-run detection |
 | `SPEC-160` | log / metric / dashboard / alert / Audit / retention、`OBS-ALT-037` | Better Stack wiring、Healthchecks.io independent path、Audit access/purge |
@@ -106,7 +106,7 @@ related_specs:
 
 - Canonical Admin API operation（Entry / Karaoke sales management、Admin / Staff Goods Handoff、authoritative read / filter、`API-ADM-REC-003〜007`）は、`SPEC-110` のroute contractを変更せず、既存Hono API serviceのrouteとしてのみ露出する。Browser / React SPAからBusiness Databaseへ直接到達する別経路、専用endpoint、別workerを追加しない。
 - 全canonical Operation IDは `SPEC-110` ownerとし、deployment registry / Application Log / Metric / Dashboard / Audit Eventは `SPEC-160` の `operation_id` / `operation_execution_id` / `request_id` correlation contractへwiringする。Operation IDを推測追加しない。
-- `API-ADM-REC-003〜007` は `SPEC-110 §48.5` のoperation-specific routeとして保護された既存Hono API runtimeで実行し（worker-executed commandではない）、新runtime subsystem / worker / Secret / Key / provider domainを追加せず、APIからworkerへの新しい同期経路も追加しない。Provider credential要件はoperation別である。`API-ADM-REC-003〜005` は既存Stripe provider authority / credentialを既存どおり使用し、`API-ADM-REC-006` だけが既存Resend API key lookupを使用し、`API-ADM-REC-007` はprovider credentialを要求しない。既存Secret storeだけを使用し、必要なprovider / secret readinessが不足する場合は該当commandをdeploy gateでblockedとする。
+- `API-ADM-REC-003〜007` は `SPEC-110 §48.5` のoperation-specific routeとして保護された既存Hono API runtimeで実行し（worker-executed commandではない）、新runtime subsystem / worker / Secret / Key / provider domainを追加せず、APIからworkerへの新しい同期経路も追加しない。Provider credential要件はoperation別である。`API-ADM-REC-003〜005` は既存Stripe provider authority / credentialを既存どおり使用し、`API-ADM-REC-006`（受信済みのverified webhook receiptだけで判定する。`SPEC-120` §28.3、G-d10。利用者の決定、2026-12-21）と `API-ADM-REC-007` はprovider credentialを要求しない。既存Secret storeだけを使用し、必要なprovider / secret readinessが不足する場合は該当commandをdeploy gateでblockedとする。
 - 詳細なwiring / smoke適用は §56.1 と §75 に定義する。
 
 ---
@@ -148,7 +148,7 @@ related_specs:
 | `INF-DB-*` | Neon PostgreSQL / migration |
 | `INF-AUTH-*` | Neon Auth infrastructure |
 | `INF-SEC-*` | Secret / key / infrastructure access |
-| `INF-PRV-*` | Stripe / Resend wiring |
+| `INF-PRV-*` | Stripe / ZeptoMail wiring |
 | `INF-WRK-*` | Worker / scheduler / recovery execution |
 | `INF-DEP-*` | Build / deployment |
 | `INF-RBK-*` | Rollback |
@@ -177,7 +177,7 @@ Browser
   -> Neon PostgreSQL
 ```
 
-Neon Auth、Stripe、Resendの例外経路は上流どおり維持する。
+Neon Auth、Stripe、ZeptoMailの例外経路は上流どおり維持する。
 
 **INF-ARC-003:** Infrastructure support component、observability backend、backup archive、CI/CDはBusiness DatabaseのSystem of Recordにならない。
 
@@ -196,7 +196,7 @@ flowchart LR
   RL[(Railway Redis rate limit)]
   AU[Neon Auth]
   ST[Stripe]
-  RS[Resend]
+  RS[ZeptoMail]
   BS[Better Stack Telemetry]
   HC[Healthchecks.io]
   R2[Cloudflare R2 Backup Archive]
@@ -241,18 +241,18 @@ test
 
 **INF-ENV-001:** Environment名をapplication config、log field、metric label、deployment manifest、database application_nameでexactに一致させる。
 
-**INF-ENV-002:** Cloudflare Pages / Railway / Neon / Stripe / Resend / Better Stack / DB credential / QR key / correlation keyをEnvironment間共有しない。Railwayは1つのprojectの中でCanonical Environmentごとに別のRailway environmentを使い（§14。`test` はRailway environmentを置かない間はCIのephemeral services）、environment、その中のservice、variable（Sealed Variablesを含む）、private network、deployment、project tokenをEnvironment間で共有しない。Railway Shared Variablesは定義したenvironmentの中だけで使い、別のenvironmentのshared variableを参照・コピーしない（`INF-RWY-006`）。
+**INF-ENV-002:** Cloudflare Pages / Railway / Neon / Stripe / ZeptoMail（Agent） / Better Stack / DB credential / QR key / correlation keyをEnvironment間共有しない。Railwayは1つのprojectの中でCanonical Environmentごとに別のRailway environmentを使い（§14。`test` はRailway environmentを置かない間はCIのephemeral services）、environment、その中のservice、variable（Sealed Variablesを含む）、private network、deployment、project tokenをEnvironment間で共有しない。Railway Shared Variablesは定義したenvironmentの中だけで使い、別のenvironmentのshared variableを参照・コピーしない（`INF-RWY-006`）。
 
 ### 8.1 Environment topology
 
-| Environment | Cloudflare Pages | Railway | Neon | Stripe | Resend | Observability | Intended use |
+| Environment | Cloudflare Pages | Railway | Neon | Stripe | ZeptoMail | Observability | Intended use |
 |---|---|---|---|---|---|---|---|
-| `production` | dedicated project | dedicated environment（§14） | dedicated project | dedicated live account boundary | dedicated API key / sending identity | dedicated Production sources | real users / real money |
-| `staging` | dedicated project | dedicated environment（§14） | dedicated project | dedicated test-mode account boundary | dedicated nonprod key / sender | staging sources | pre-release verification |
-| `development` | dedicated Cloudflare Pages project + local dev | dedicated environment for shared dev integration（§14） | dedicated project | dedicated test-mode account boundary | dedicated dev key / sink | dev sources | developer integration |
-| `test` | dedicated project used only when deployed E2E is required | ephemeral CI services。deployed E2Eが必要な場合だけdedicated environment（§14） | ephemeral PostgreSQL 17 or dedicated Neon test project where Provider contract requires | dedicated test-mode account boundary | dedicated test key / sink | test sources | automated test |
+| `production` | dedicated project | dedicated environment（§14） | dedicated project | dedicated live account boundary | dedicated Agent / sending identity | dedicated Production sources | real users / real money |
+| `staging` | dedicated project | dedicated environment（§14） | dedicated project | dedicated test-mode account boundary | dedicated nonprod Agent / sender | staging sources | pre-release verification |
+| `development` | dedicated Cloudflare Pages project + local dev | dedicated environment for shared dev integration（§14） | dedicated project | dedicated test-mode account boundary | dedicated dev Agent / sink | dev sources | developer integration |
+| `test` | dedicated project used only when deployed E2E is required | ephemeral CI services。deployed E2Eが必要な場合だけdedicated environment（§14） | ephemeral PostgreSQL 17 or dedicated Neon test project where Provider contract requires | dedicated test-mode account boundary | dedicated test Agent / sink | test sources | automated test |
 
-Railwayの列のenvironmentは、1つのRailway projectの中のenvironmentを指す（§14）。Cloudflare Pages / Neonの列のprojectは、Environment別のprojectのままとする。
+Railwayの列のenvironmentは、1つのRailway projectの中のenvironmentを指す（§14）。ZeptoMailの列のAgentはMail Agentであり、Send Mail token・SMTP password・Webhook Authentication KeyがAgent単位で分かれる（§31。Agentの数と名前は `SPEC-120` `OPEN-MAIL-8`）。各EnvironmentのAgentは、Business Notification用とNeon AuthのSMTP用（§18.1）に分ける（`SPEC-120` `EML-RSD-003`）。Cloudflare Pages / Neonの列のprojectは、Environment別のprojectのままとする。
 
 **INF-ENV-003:** Cloudflare Pages native Preview deploymentは第5のCanonical Environmentではない。PR Previewは `development` data classificationとして扱い、Production / staging Secretを受け取らない。
 
@@ -272,12 +272,14 @@ EXPECTED_NEON_PROJECT_ID
 EXPECTED_NEON_BRANCH_ID
 EXPECTED_NEON_DATABASE_NAME
 EXPECTED_STRIPE_MODE
-EXPECTED_RESEND_ENV_ID
+EXPECTED_ZEPTOMAIL_MAILAGENT_KEY
 EXPECTED_OBSERVABILITY_ENV
 EXPECTED_DATABASE_ENV_MARKER
 ```
 
 `EXPECTED_DATABASE_ENV_MARKER` はBusiness tableを増やさず、deployment-managed database settingまたはconnection target metadataで確認する。
+
+`EXPECTED_ZEPTOMAIL_MAILAGENT_KEY` はAPI serviceだけが持つ。起動時は値が存在することを確かめ、Webhook受信時に署名検証済みpayloadの `mailagent_key` と照合する（`SPEC-120` `EML-WHK-002`、`SPEC-140` `SEC-EML-019`）。
 
 **INF-ENV-006:** `APP_ENV=production` でtest-mode Stripe、nonproduction Neon project、nonproduction QR keyring、nonproduction observability tokenのいずれかが検出された場合、processはReadyにならない。
 
@@ -347,7 +349,7 @@ r39x-web-test
 
 **INF-VCL-004:** `package.json engines.node` は `24.x` とし、CI / RailwayのNode majorと一致させる。Pages Functions / Workers / SSR / Web BFFを導入しない。Rule prefix `INF-VCL-*` は旧Web hosting規則からの追跡用IDとして維持する。
 
-**INF-VCL-005:** Web buildへDB credential、Stripe Secret、Resend Secret、QR key、Neon service credentialを渡さない。
+**INF-VCL-005:** Web buildへDB credential、Stripe Secret、ZeptoMail Secret、QR key、Neon service credentialを渡さない。
 
 ### 13.1 静的Web設定・headers・routing
 
@@ -522,7 +524,10 @@ Production Business Data / Identity / Credential / Sessionをstaging / developme
 
 - メール＋パスワード、Google、Email OTP、Magic Linkを有効化し、全方式で新規登録を許可する。メール確認は必須、Magic Linkは5分とする。
 - Googleの自前OAuth credentialとNeonが指定する正規callbackを環境別に設定する。最終SPA callbackと混同せず、productionで共有開発credential / localhost / wildcard originを許可しない。
-- Neon標準メールを環境専用Resend SMTPで送る。SMTP credential / sender identityを業務通知用API keyと分離し、Neonの保護設定だけに配置する。Auth Email Webhookは追加しない。
+- Neon標準メールを環境専用のZeptoMail SMTP（Neon Auth専用のAgent）で送る。SMTP credential / sender identityを業務通知用のAgent・Send Mail tokenと分離し、Neonの保護設定だけに配置する（`SPEC-120` `EML-RSD-003`）。Auth Email Webhookは追加しない。ZeptoMail SMTPで確認メール・Email OTP・Magic Linkを送れることは `SPEC-120` `OPEN-MAIL-9` で確認する（`development` で確認済み。`staging` は未確認）。
+  - 設定はNeonのBetter AuthのEmail providerで「Custom SMTP provider」を選び、hostを `smtp.zeptomail.jp`、portを587、usernameを `emailapikey`、passwordをNeon Auth用AgentのSMTP passwordとする（2026-12-09〜10に `development` で確認。JPのData Centerの値）。senderはZeptoMailでドメイン認証済みのaddressとする。
+  - 2026-12-09の時点で、`development` はメール確認とMagic Linkが無効で、本節と合っていなかった（運営が本節に合わせて有効にした）。Environmentを作るときは、本節の各設定を有効にしたことを確かめる。
+  - Neon標準テンプレートの件名にはNeonのproject名が入る。利用者に見えるため、project名はそれを前提に付ける。
 - JWTはNeonの正規issuer / audience / JWKSを固定設定してEdDSA / Ed25519で検証する。中継URLをissuerとしない。最大900秒、custom role claimを業務認可に使用しない。
 - Railway中継のCookie / redirect / Origin / CORS / CSRF、Safariの第三者Cookie制限、全方式のregistration / login / reset / Logout、確認済みメール連携時の同一Subject維持を実Providerで検証する。
 - `auth_read.identity_directory` の3項目・UUID形式・grantを検証する。runtimeに元tableやSession / passwordへの権限がないことをnegative testする。
@@ -712,8 +717,8 @@ Canonical placement:
 | 初期データの入力（`INF-SEED-002`） | No | No | No | No | Yes | No | No | No |
 | Stripe secret key | No | Yes | No | Yes | No | No | No | No |
 | Stripe webhook signing secret（current / previous。§30.2） | No | Yes | No | No | No | No | No | No |
-| Resend API key | No | Yes (`API-ADM-REC-006` same-key lookup only) | Yes | Yes same-key reconciliation only | No | No | No | No |
-| Resend webhook signing secret | No | Yes | No | No | No | No | No | No |
+| ZeptoMail Send Mail token | No | No | Yes | No | No | No | No | No |
+| ZeptoMail Webhook Authentication Key（current / previous） | No | Yes | No | No | No | No | No | No |
 | QR HMAC keyring | No | Yes | No | Yes | No | No | No | emergency inspect prohibited |
 | QR AEAD keyring | No | Yes | No | Yes | No | No | No | emergency inspect prohibited |
 | `OBS_CORRELATION_HMAC_KEY` | No | Yes | Yes | Yes | No | No | No | No |
@@ -808,15 +813,17 @@ Startup validation:
 
 ## 29. Provider webhook Secret rotation
 
-`SPEC-140` のcurrent + previous最大24時間をそのまま実装する。
+`SPEC-140` のcurrent + previous最大24時間をそのまま実装する（ZeptoMailは24時間を手順4から数える。`SPEC-140` §46.1）。
 
 Deployment sequence:
 
-1. Provider側new webhook secretを生成
+1. new webhook secretを用意する（StripeはProvider側で生成する。ZeptoMailはAuthentication Keyを運営が用意し、この時点ではAgentに設定しない）
 2. appにcurrent / previous両方をsealed配置
 3. verifierがどちらでもtimestamp / event dedupeを維持して検証
-4. Provider deliveryをnewへ切替
-5. 最大24時間以内にoldを削除
+4. Provider deliveryをnewへ切替（ZeptoMailはAgentのAuthentication Keyをnewへ変更する）
+5. oldを削除する（Stripeは手順2から最大24時間以内。ZeptoMailは手順4から24時間が経った後。下記）
+
+ZeptoMailでは、手順4（Agentの鍵の変更）の後の新しい配信はnewで署名され、変える前に失敗した配信の再配信はoldの署名のまま届く（`SPEC-120` `OPEN-MAIL-5`。S-6で確認、2026-12-20）。`ts` の許容は過去24時間であり（`SPEC-140` `SEC-EML-013`）、24時間を超えて届く再配信は、どちらの鍵で署名されていても受け付けない。そのため、再配信の回数・期間によらず24時間の併用で足りる（S-5では、再配信は最初の配信から +70分までの3回だった。`SPEC-120` `OPEN-MAIL-4`）。ZeptoMailの再配信は最初の配信の署名と `ts` のまま、`ts` の許容（過去24時間。`SPEC-140` `SEC-EML-013`）の間届くため、key漏えい時を除き、手順5ではAgentの鍵を変えてから24時間が経つまでoldを削除しない（G-d9。利用者の決定、2026-12-21）。手順2から手順4までは同じ作業の中で続けて行う。その間はAgentがoldで署名しており、previousは現に使われている鍵であるため、併用期間に数えない（`SPEC-140` §46.1）。手順4から24時間を過ぎると、oldで署名された配信は `ts` の許容で必ず拒否されるため、手順5の削除が遅れても、oldで受け付ける範囲は手順4から24時間を超えない。
 
 Compromise時はoverlapせずoldを即時revokeする。
 
@@ -824,7 +831,7 @@ Stripe Webhookでは、手順2で `STRIPE_WEBHOOK_SECRET` を新しいsecret、`
 
 ---
 
-# Part VIII — Stripe / Resend Wiring
+# Part VIII — Stripe / ZeptoMail Wiring
 
 ## 30. Stripe environment
 
@@ -872,28 +879,40 @@ Environmentごとにcredential / webhook endpoint / Provider object namespaceを
 
 **INF-PRV-005:** `STRIPE_WEBHOOK_SECRET` が未設定（変数がない、または空文字列）なら、startup security configuration failureとしてAPIをReadyにしない（`SPEC-140` `SEC-KEY-006`、`INF-HLT-002`、§40）。`STRIPE_WEBHOOK_SECRET_PREVIOUS` が未設定（変数がない、または空文字列）なら重なりなしとし、`STRIPE_WEBHOOK_SECRET` だけで検証する。`STRIPE_WEBHOOK_SECRET_PREVIOUS` が `STRIPE_WEBHOOK_SECRET` と同じ値なら、startup security configuration failureとしてAPIをReadyにしない（`SEC-KEY-006` の重複した設定）。APIはpreviousを受け付ける期間を時刻で判定しない（§29）。値をlog・error response・readinessの応答へ出さない。
 
-## 31. Resend environment
+## 31. ZeptoMail environment
 
 Environmentごとに次を分離する。
 
 ```text
-RESEND_API_KEY
-RESEND_WEBHOOK_SECRET
+ZEPTOMAIL_SEND_MAIL_TOKEN
+ZEPTOMAIL_API_BASE_URL
+ZEPTOMAIL_WEBHOOK_AUTH_KEY
+ZEPTOMAIL_WEBHOOK_AUTH_KEY_PREVIOUS
+EXPECTED_ZEPTOMAIL_MAILAGENT_KEY
 EMAIL_FROM
 EMAIL_REPLY_TO
 APP_BASE_URL
 provider message identifiers
 ```
 
-Production Business Email sender domainとnonproduction sender identityを混用しない。
+Environmentごと・用途ごとに別のAgentを使う。Business Notification用のAgentと、Neon AuthのSMTP用のAgent（§18.1）を分ける（`SPEC-120` `EML-RSD-003`）。Agentの数と名前は運営が決める外部事実である（`SPEC-120` `OPEN-MAIL-8`）。アカウントのData Centerは日本（JP）であり、`ZEPTOMAIL_API_BASE_URL` は業務通知用AgentのAPI Setupの画面に表示されるhostから設定する（公開資料の例示のhostとは異なる。`SPEC-120` §24.1、`OPEN-MAIL-1` 確認済み）。
 
-`RESEND_API_KEY` はEmail Worker送信と `API-ADM-REC-006` のsame-key server-to-server lookupに使用し、secret managerから該当service runtimeだけへ渡す。API runtimeが受け取るcredentialは `API-ADM-REC-006` のlookup以外に使用せず、response / log / trace / fixture / artifactへ出さない。このlookupはDB transaction外で実行し、新worker / API→worker同期経路 / 新provider domainを追加しない。
+ZeptoMailの「自動メール抑制」は、全Environmentの全Agentで無効のままとする（`SPEC-120` `EML-WHK-003`）。Agent・Environmentを作るときに、無効であることを確かめる。
 
-Resend webhook target:
+Production Business Email sender domainとnonproduction sender identityを混用しない。送信ドメインを `production` と `staging` で兼ねるかは運営が決める外部事実である（`SPEC-120` `OPEN-MAIL-10`）。
+
+- `ZEPTOMAIL_SEND_MAIL_TOKEN` はEmail Workerの送信だけに使用し、secret managerからEmail Workerのruntimeだけへ渡す。
+- `ZEPTOMAIL_WEBHOOK_AUTH_KEY`（入れ替え中の `ZEPTOMAIL_WEBHOOK_AUTH_KEY_PREVIOUS` を含む。§29）と `EXPECTED_ZEPTOMAIL_MAILAGENT_KEY` はAPI serviceだけへ渡す。
+- `ZEPTOMAIL_API_BASE_URL` はEmail Workerへ渡す。
+- ZeptoMailのProvider Result Lookup（Email Logs API）は使わないため、そのcredential（OAuth）を定義・配置しない（`SPEC-120` §28.3、G-d10。利用者の決定、2026-12-21）。
+
+ZeptoMail webhook target:
 
 ```text
-/api/v1/webhooks/resend
+/api/v1/webhooks/zeptomail
 ```
+
+Webhookは、EnvironmentごとにそのEnvironmentのBusiness Notification用Agentへ登録する。あるEnvironmentのAgentへの登録は、他のEnvironmentをカバーしない。
 
 **INF-PRV-003:** nonproduction Emailはapproved sink / test recipientだけへ送る。Production recipient listをfixture / smoke testへ使用しない。
 
@@ -930,7 +949,7 @@ public HTTP domain: none
 health server: Railway internal/platform healthcheck only
 ```
 
-- `READY` / `UNKNOWN_RESULT`かつ`next_attempt_at <= now`だけをclaimする。
+- `READY`かつ`next_attempt_at <= now`だけをclaimする。`UNKNOWN_RESULT` のJobはclaimせず、照合のprobeで扱う（`SPEC-120` §30）。
 - `FOR UPDATE SKIP LOCKED`を維持する。
 - Provider call中DB transactionをopenしない。
 - shutdown時に新claim停止。
@@ -983,7 +1002,7 @@ r39x:recon:<canonical-internal-operation-key>
 | Missing Notification Request | every 5m |
 | Email queue eligibility | every 15s |
 | Expired Email claim | every 30s |
-| unmatched Resend webhook | every 10m, max 1h |
+| unmatched ZeptoMail webhook | every 10m, max 1h |
 | QR key migration incomplete | every 10m |
 
 **INF-WRK-004:** cadenceをRailway Cronの制約に合わせて5分以上へ丸めない。
@@ -1026,11 +1045,11 @@ Livenessはprocess自体がevent loopを処理できることだけを確認す�
 
 - config parse完了後process main loopが動作
 - internal fatal flagなし
-- DB / Stripe / Resend reachabilityは判定しない
+- DB / Stripe / ZeptoMail reachabilityは判定しない
 
 Success: `200 {"status":"ok"}`。
 
-**INF-HLT-001:** transient Stripe / Resend障害をliveness failureにしてrestart loopを起こさない。
+**INF-HLT-001:** transient Stripe / ZeptoMail障害をliveness failureにしてrestart loopを起こさない。
 
 ## 40. Readiness
 
@@ -1054,7 +1073,7 @@ API additionally:
 - QR current key available
 - allowed previous key set valid
 - Neon Auth issuer / audience / JWKS origin config valid syntactically
-- Stripe / Resend webhook verification config present（Stripeは `INF-PRV-005` を満たす）
+- Stripe / ZeptoMail webhook verification config present（Stripeは `INF-PRV-005` を満たす。ZeptoMailは `ZEPTOMAIL_WEBHOOK_AUTH_KEY` と `EXPECTED_ZEPTOMAIL_MAILAGENT_KEY`）
 - rate limit configuration valid（`RATE_LIMIT_CONFIG` が `SEC-ABU-010` を満たす）
 - `RATE_LIMIT_HMAC_KEY` とversionが存在し、`TRUSTED_PROXY_HOPS` が明示されている
 - `LIST_CURSOR_HMAC_KEY` とversionが存在し、形式が正しい（`INF-SEC-007`）
@@ -1063,18 +1082,17 @@ API additionally:
 
 Email Worker additionally:
 
-- Resend API key present
+- ZeptoMail Send Mail tokenと `ZEPTOMAIL_API_BASE_URL` present
 - Email DB roleで限定Directory viewのcontract / read privilegeが成立し、元認証tableへの権限がない
 
 Reconciliation Worker additionally:
 
 - Stripe reconciliation credential
 - QR keyring
-- required Resend reconciliation credential
 
 **INF-HLT-002:** Security Configuration invalid / current key missing / unknown key version / duplicate current keyはwarning-onlyにせずReady=falseとする。
 
-**INF-HLT-003:** readinessはStripe / Resendへlive network requestを必須にしない。Provider outageはdependency degradationとして扱いprocessをReadyのまま維持し、mutation自体は上流Reliability / Security ruleで失敗またはreconcileする。
+**INF-HLT-003:** readinessはStripe / ZeptoMailへlive network requestを必須にしない。Provider outageはdependency degradationとして扱いprocessをReadyのまま維持し、mutation自体は上流Reliability / Security ruleで失敗またはreconcileする。
 
 **INF-HLT-004:** rate limit storeはProviderではなくSecurity Controlの一部である。readinessはrate limit storeへの接続とscript実行を確認し、storeに到達できない、またはconfigurationが不正な場合はReady=falseとする（`INF-HLT-002`）。新しいdeploymentはstore接続を確認できるまでactiveにならない。実行中のstore障害時は `SPEC-150` §58.1 に従い `503` でFail Closedとし、liveness（`INF-HLT-001`）はstoreを判定に含めない。APIはstore確認（接続とscript実行）を、request処理とは独立した背景のprobe（`INF-HLT-005`）が一定間隔（最大30秒）で実行し、結果をmetric `r39x_rate_limit_store_ready`（`SPEC-160` §42）として記録する。これにより、requestが少ない時間帯のstore到達不能も `OBS-ALT-042` で検知できる。
 
@@ -1274,7 +1292,7 @@ Cloudflare Pagesの以前の成功したproduction deploymentへrollbackする�
 
 previous known-good OCI image digestへserviceを戻す。
 
-**INF-RBK-001:** rollbackでProvider side effect、Stripe payment、Refund、Resend acceptance、Check-in等が「なかった」ことにしない。Business Database / Provider Authority current stateをreconciliationする。
+**INF-RBK-001:** rollbackでProvider side effect、Stripe payment、Refund、ZeptoMail acceptance、Check-in等が「なかった」ことにしない。Business Database / Provider Authority current stateをreconciliationする。
 
 ## 50. Schema rollback
 
@@ -1384,10 +1402,10 @@ Canonical化済みAdmin API operation（Entry / Karaoke sales management、Admin
 - **Operation-ID registry / log / metric:** deployment registryは `SPEC-110` のOperation ID manifestをsourceとする。Application Log / Metric / Dashboard / Audit Eventは `SPEC-160` の `operation_id` / `operation_execution_id` / `request_id` correlation contractへwiringし、SPEC-180独自のOperation IDを追加しない。
 - **Recovery runtime:** `API-ADM-REC-003〜007` は保護された既存Hono API runtimeのoperation-specific routeとして実行する（Reconciliation Workerや新規workerが実行するcommandではない）。Provider credential要件はoperation別である。
   - `API-ADM-REC-003〜005`: 既存Stripe provider authority / credentialを既存どおりread-only照合に使用する。
-  - `API-ADM-REC-006`: API runtimeが既存Resend server-to-server lookupをDB transaction外で実行し、Resend API keyはsecret managerからAPI runtimeだけに渡す。
+  - `API-ADM-REC-006`: Providerを照会せず、受信済みの署名検証済みWebhook receiptだけで判定する（`SPEC-120` §28.3、G-d10。利用者の決定、2026-12-21）。ZeptoMailのcredentialを要求しない。Send Mail tokenはAPI runtimeへ渡さない。
   - `API-ADM-REC-007`: provider credentialを要求しない（DB current authorityのpost-verificationのみ）。
   credentialはresponse / log / trace / fixture / artifactへ出さず、APIからworkerへの新同期経路 / 新worker / 新provider domain / 新Secretを追加しない。既存Secret storeだけを使用し、必要なprovider / secret readinessが不足する場合は該当commandをdeploy gateでblockedとする。
-- **Smoke boundary:** privileged operationのsmokeはbusiness mutation / Provider writeを成立させず、authentication / authorization denial、Zod allowlist reject、route存在、readinessを確認する範囲に限定する。`API-ADM-REC-006` のsmokeはreal Resend lookup / Resend credentialを必要としない。Production Secret、PII、raw QR、raw provider body、Production Provider objectをsmoke fixture / artifactへ使用しない（`INF-PRV-002` / `INF-PRV-003`）。
+- **Smoke boundary:** privileged operationのsmokeはbusiness mutation / Provider writeを成立させず、authentication / authorization denial、Zod allowlist reject、route存在、readinessを確認する範囲に限定する。`API-ADM-REC-006` のsmokeはZeptoMail credentialを必要としない。Production Secret、PII、raw QR、raw provider body、Production Provider objectをsmoke fixture / artifactへ使用しない（`INF-PRV-002` / `INF-PRV-003`）。
 
 **INF-OBS-008:** Canonical Admin API operationのdeployment registry / log / metric / Auditは `SPEC-110` Operation IDをexactに使用し、method / pathからOperation IDを推測生成しない。
 
@@ -1419,7 +1437,7 @@ Better Stack metric/log query
   -> Production escalation target(s)
 ```
 
-Production escalation targetは少なくともoperator Emailとteam chat / push等の2 transportを持つ。Business Email用Resend API keyをalert delivery credentialとして再利用しない。
+Production escalation targetは少なくともoperator Emailとteam chat / push等の2 transportを持つ。Business Email用のZeptoMail Send Mail token・SMTP passwordをalert delivery credentialとして再利用しない。
 
 ## 59. Independent health path
 
@@ -1592,7 +1610,7 @@ R2 lifecycle ruleとweekly drift checkの双方でexpiryを検証する。
 
 **INF-BKP-001:** backup archiveをBusiness Databaseのlive read sourceにしない。
 
-**INF-BKP-002:** backupへapplication Secret、Stripe / Resend key、QR cryptographic key、Session credentialを含めない。
+**INF-BKP-002:** backupへapplication Secret、Stripe / ZeptoMail key、QR cryptographic key、Session credentialを含めない。
 
 この禁止はR2へexportするlogical backupの契約である。`pg_dump`の対象は `app`のみとし、`neon_auth` / `auth_read` / role password / 認証Credential / Sessionを含めない。Provider-native recoveryは第64.1節の機密境界で別管理する。`auth_read`はrestore後にdeployment管理のview / grantとして再作成する。
 
@@ -1634,7 +1652,7 @@ Production dataをdevelopment/testへ複製しないため、Production backup r
 - project-owner approval必須
 - dedicated temporary Neon projectまたはisolated PostgreSQL instance
 - Cloudflare Pages / normal Railway serviceを接続しない
-- Stripe / Resend credentialなし
+- Stripe / ZeptoMail credentialなし
 - Neon Auth public endpointをapplicationから使用しない
 - Provider-native restoreで認証dataを含む場合は通常Auth endpoint / OAuth / SMTP送信からも隔離する。複製Sessionが利用可能にならないことを確認する
 - QR HMAC / AEAD keyを配布しないためraw QR表示 / scan不可
@@ -1650,7 +1668,7 @@ Verification:
 5. foreign key / constraint validation
 6. Provider IDsは外部Providerへwriteせずread-only reconciliation plan生成のみ
 
-**INF-BKP-003:** restore rehearsalを理由にProduction Stripe / Resend credentialをquarantineへ配置しない。
+**INF-BKP-003:** restore rehearsalを理由にProduction Stripe / ZeptoMail credentialをquarantineへ配置しない。
 
 ## 67. Production restore authorization
 
@@ -1664,15 +1682,15 @@ Procedure:
 4. restore targetをProduction-class quarantineとして作成
 5. Secretはcloneせず新規発行 / 再配置
 6. schema / Audit / invariants verify
-7. Stripe / Resend current authorityを**read-only**再照合
-8. unknown Payment / Refund / Emailを`SPEC-150` reconciliationへ送る
+7. Stripe current authorityを**read-only**再照合（ZeptoMailは照会しない。`SPEC-120` §28.3）
+8. unknown Payment / Refundを`SPEC-150` reconciliationへ送る。Emailは、Email WorkerとMissing Notification Request recoveryを止めたまま、復元したDBの業務事象の欠けた通知を `BLOCKED` として補完し、`CLOSED` 以外のJobを `BLOCKED` + `EML_PROVIDER_RESULT_UNRESOLVED` Consistency Reviewにし、result `PREPARED` のAttemptを `UNKNOWN` に、Jobの `last_failure_class` を `RESTORE_UNVERIFIED` にする（`SPEC-120` §25.2）。完了するまでEmail Workerを起動しない
 9. DNS / API / Web cutover
 10. post-restore reconciliation完了までhigh-risk mutationを必要に応じfail closed
 11. old productionをread-only/frozen保持してincident close後に処理
 
 cutover前に、Provider提供手順で復元された旧Sessionを利用不能化し、既発行JWTの900秒上限が経過し新環境で受理されないことを検証する。認証CredentialをapplicationのSQLで直接変更しない。失効・再認証・再発行手順が検証できなければAuth / Business APIを公開しない。復元後のAuth Subjectと既存Profileの対応を照合し、Email一致による履歴再割当てを行わない。R2の`app`だけからの復元ではAuthが復元されない制約をincident判断に明示する。
 
-**INF-BKP-004:** restoreでStripe charge / Refund / Resend acceptanceを巻き戻したことにしない。
+**INF-BKP-004:** restoreでStripe charge / Refund / ZeptoMail acceptanceを巻き戻したことにしない。
 
 ---
 
@@ -1799,7 +1817,7 @@ rate limit storeのTestは実Redisで実行する。CIはRedisをservice contain
 G9はstaging / test Provider accountで実行する。
 
 - Stripe Checkout / lookup / webhook contract
-- Resend send / idempotency / webhook contract
+- ZeptoMail send / correlation（`client_reference`）/ webhook signature contract
 - Neon Auth verification / server lookup contract
 
 Production Business Data、Production Email list、Production QR、Production Provider objectを使用しない。
@@ -1843,7 +1861,7 @@ approval actor ref
 | initial data seeding failure（`FAILED`） | deployment stop / API・workerをdeployしない / 入力または原因を直して同じ手順を再実行 | 部分的な行を残したままAPIを配信 / 手作業のSQLで投入 / 実値をlogやrepositoryへ出す |
 | initial data seeding result unknown（`UNKNOWN_RESULT`） | deployment stop / API・workerをdeployしない / commit済みの可能性がある行とAudit Eventを残す / 接続を直して同じコマンドを再実行（再照合） | blind再INSERT / 行やAudit Eventの削除・修復 / 成功として続行 |
 | Stripe outage | API remains live but operation fails/reconciles | process restart loop / fake payment success |
-| Resend outage | Email queue retains state | confirmed purchase rollback |
+| ZeptoMail outage | Email queue retains state | confirmed purchase rollback |
 | observability sink outage | bounded buffering / freshness stale | unbounded memory / raw log fallback |
 | Audit persistence failure | upstream high-risk transaction semanticsを維持 | external logでAudit代替 |
 | alert delivery failure | independent Healthchecks path | same broken pathだけへ通知 |
@@ -1884,7 +1902,7 @@ approval actor ref
 | `INV-010-03` | real PostgreSQL + constraint readiness、critical concurrency gate |
 | `INV-010-04` | `btree_gist` readiness、Karaoke cadence、no fallback |
 | `INV-010-05` | QR key fail-closed、DB atomicity、Staff API remains server-side |
-| `INV-010-06` | Email Worker independent failure domain、Resend outage does not rollback |
+| `INV-010-06` | Email Worker independent failure domain、ZeptoMail outage does not rollback |
 | `INV-010-07` | migration / transaction compatibility、DB as SoR |
 | `INV-010-08` | Auth / DB environment separation、least privilege、no UI-only authority |
 | `INV-010-09` | Stripe secret only server-side、Client build has no authority secret |
@@ -1898,7 +1916,7 @@ approval actor ref
 
 SPEC-180は次をすべて満たしたとき受入可能とする。
 
-1. Web=React SPA/Cloudflare Pages、API=Hono/Railway、DB=Neon PostgreSQL、Auth=Neon Auth、Payment=Stripe、Email=Resendを維持している。
+1. Web=React SPA/Cloudflare Pages、API=Hono/Railway、DB=Neon PostgreSQL、Auth=Neon Auth、Payment=Stripe、Email=ZeptoMailを維持している。
 2. Browser / React SPAからBusiness Databaseへの直接Business mutation経路がない。
 3. `production`, `staging`, `development`, `test` がCloudflare Pages（Environment別project）/ Railway（1つのprojectの中のEnvironment別environment。§14）/ Neon（Environment別project）/ Provider credential / observabilityで分離される。`test` は§8.1の表に従い、Cloudflare PagesのprojectとRailway environmentはdeployed E2Eが必要な場合だけ、NeonのprojectはProvider contractが要求する場合だけ置き、置かない間はCIのephemeral services（PostgreSQL 17を含む）を使う。
 4. Production Secret / QR protected material / Session material / Business Dataがdevelopment/testへ流れない。
@@ -1915,7 +1933,7 @@ SPEC-180は次をすべて満たしたとき受入可能とする。
 15. Railway Cronの制約を理由にsub-5-minute cadenceを丸めない。
 16. scheduler duplicate / overlapでもDB lock / Business Cause / constraintによりInvariantが破れない。
 17. deployment中のworker drainがnew claimを停止し、Provider side effect result unknownを偽装しない。
-18. ReadinessとLivenessが分離され、Stripe / Resend瞬間障害でprocess restart loopにしない。
+18. ReadinessとLivenessが分離され、Stripe / ZeptoMail瞬間障害でprocess restart loopにしない。
 19. Railway deploy-time healthcheckだけをcontinuous monitoringの代替にしない。
 20. Secret reader matrixに不要なcross-domain Secret accessがない。
 21. QR rotationがcurrent + explicit previous version、current-only write、10分migrationへ接続される。
@@ -1932,7 +1950,7 @@ SPEC-180は次をすべて満たしたとき受入可能とする。
 32. Production PITR configurationとoff-site encrypted backupが存在する。
 33. backup workerがbackup decrypt private keyを持たない。
 34. restore rehearsalがProduction Dataをdevelopment/testへコピーしない。
-35. restore後にStripe / Resend Authorityとのreconciliationが可能である。
+35. restore後にStripe Authorityとのreconciliationが可能であり、Emailは復元したDBから自動で再送されない（`SPEC-120` §25.2）。
 36. rollbackでProvider side effectを消したことにしない。
 37. Cloudflare Pages / Railway application rollbackがschema backward compatibilityを検証する。
 38. Production releaseはsame commit / artifact manifest / migration hashへ追跡できる。
@@ -1959,6 +1977,7 @@ SPEC-180は次をすべて満たしたとき受入可能とする。
 59. Railwayの各Canonical Environment（`test` はRailway environmentを置く場合だけ。置かない場合は§74.1のCIのephemeral services）が§14の表のRailway environmentに置かれ、`APP_ENV` がCanonical Environment名である。SecretがShared Variablesになく、PR environmentsが無効で、CI/CDのRailway credentialは対象environmentに限定したproject tokenだけであり、Account token・Workspace tokenがCI/CD・GitHub Secret・runtimeにない。複製したenvironmentは、最初のdeployの前に `INF-RWY-009` の1〜3を、利用を始める前に4を満たしている（`INF-RWY-006〜009`）。
 60. `STRIPE_RECEIPT_ALLOWED_HOSTS` がAPI serviceだけに置かれ、Environment別の正規形のhost名のJSON配列である。未設定は空集合で全Orderの `receipt` が `null` になり、値があって不正ならAPI readinessがfalseになる（`INF-PRV-004`）。
 61. `STRIPE_WEBHOOK_SECRET`（必須）と `STRIPE_WEBHOOK_SECRET_PREVIOUS`（任意）がAPI serviceだけに置かれ、Environment別である。currentの未設定・空文字列と、previousがcurrentと同じ値の場合にAPI readinessがfalseになる。previousの未設定・空文字列は重なりなしとして起動する。previousの受付の期間は §29 の手順で守り、APIは時刻で判定しない（`INF-PRV-005`）。
+62. ZeptoMailのSend Mail tokenがEmail Workerだけに、Webhook Authentication Key（current / previous）と `EXPECTED_ZEPTOMAIL_MAILAGENT_KEY` がAPI serviceだけに置かれ、EnvironmentごとにBusiness Notification用とNeon Auth SMTP用のAgentが分かれている。Authentication Keyの併用はAgentの鍵を変えてから24時間で（§29 の手順2〜4は続けて行う）、key漏えい時を除き、Agentの鍵を変えてから24時間が経つまでoldを削除していない（§29、§31、`UCR-120-001`）。
 
 ---
 
@@ -2099,6 +2118,21 @@ SPEC-180は次をすべて満たしたとき受入可能とする。
 - **決定（利用者、2026-12-08）:** 未設定は空集合として起動する（前例どおり）。値があって不正なら起動を失敗させる（§13.2の前例はLogoだけを失敗させるが、receiptはAPIだけが読む設定であり、Railway deploy healthcheck（§41）でdeploy時に誤設定を検知できるため）。その他は本記録の案のとおり。
 - **残作業:** 実装（`packages/config` の設定の解析、`API-ORD-003` の照合）とそのTestは、Pull Request #142 で行う。staging・Productionの値は、運営が各EnvironmentのStripe modeで確かめてから置く。
 
+### UCR-120-001（SPEC-120起票）
+
+- **Status:** `INCORPORATED`（`SPEC-120 v3.0.0`、`SPEC-180 v2.12.0`）。現在の契約は本文を正とし、本記録は経緯である。
+- **内容:** Email ProviderをResendからZoho ZeptoMailに変えた（プロジェクト所有者の決定、2026-11-17）。設定を `ZEPTOMAIL_SEND_MAIL_TOKEN`、`ZEPTOMAIL_API_BASE_URL`、`ZEPTOMAIL_WEBHOOK_AUTH_KEY`、`ZEPTOMAIL_WEBHOOK_AUTH_KEY_PREVIOUS`、`EXPECTED_ZEPTOMAIL_MAILAGENT_KEY` にし、Webhookのpathを `/api/v1/webhooks/zeptomail` にした（利用者の決定、2026-12-09）。Send Mail tokenはEmail Workerだけに置き、Reconciliation WorkerとAPIには渡さない（Unknown Resultでは再送しないため。`SPEC-120` `EML-IDM-002`）。EnvironmentとBusiness Notification・Neon Auth SMTPの用途ごとにAgentを分ける。Authentication Keyの入れ替えは受信側でcurrent / previousを最大24時間併用する（M-6 ②）。版はMINORとした（`SPEC-000` §7.2。利用者の決定、2026-12-09）。
+- **本書側反映:** §2、§3、§3.1、§5〜§9（§8.1の表を含む）、§13、§18.1、§26（Secret配置表）、§29、§31、§35、§39、§40、§49.2、§56.1、§58、§64.2、§66.2、§67、§75、§77、§79、§80 項目1・18・35・62、§82。
+- **追記（dev への取り込み、2026-12-22）:** `UCR-180-009` が範囲外として残したEmail Webhookの秘密の重なりの変数は、本UCRの `ZEPTOMAIL_WEBHOOK_AUTH_KEY_PREVIOUS`（§29、§31）で定めた。§80 の本UCRの項目は、`UCR-180-009` が61を使ったため62とした。
+- **追記（PR #165 のレビュー、2026-12-23）:** §33 のEmail Workerのclaimの対象を `READY` だけにした（`SPEC-120` §30）。
+- **追記（PR #165 のレビュー、2026-12-23）:** §67 の手順8に、復元したDBのresult `PREPARED` のAttemptを `UNKNOWN` にすることと、Jobの `last_failure_class` を `RESTORE_UNVERIFIED` にすること（そのretryには `API-ADM-EML-004` の `restore_unsent_confirmed: true` が要る。利用者の決定、2026-12-23）を書いた（`SPEC-120` §25.2）。
+- **追記（PR #165 のレビュー、2026-12-22）:** §29 と §80 項目62で、ZeptoMailの併用の24時間を手順4（Agentの鍵の変更）から数え、手順2〜4を続けて行うとした（`SPEC-140` §46.1）。
+- **追記（PR #165 のレビュー、利用者の決定、2026-12-22）:** §67 の手順7・8と §80 項目35を、ZeptoMailを照会せず、Email Workerを止めたまま `CLOSED` 以外のJobを `BLOCKED` + Reviewにする手順に改めた（`SPEC-120` §25.2）。
+- **追記（PR #166 のレビューによるspikeの記録の訂正、利用者の決定、2026-12-22）:** §29 の「24時間の併用で足りる」の根拠を、再配信が3回で終わることから、`ts` の許容（過去24時間）を超えた再配信はどちらの鍵でも受け付けないことに改めた。
+- **追記（G-d10。利用者の決定、2026-12-21）:** ZeptoMailのProvider Result Lookup（Email Logs API）は使わないため、そのcredentialを定義せず、§3.1・§26・§31・§56.1からLookupとそのcredentialの記述を除いた。`API-ADM-REC-006` は受信済みの署名検証済みWebhook receiptだけで判定し、provider credentialを要求しない（`SPEC-120` §28.3、`OPEN-MAIL-6`）。
+- **追記（G-d9。利用者の決定、2026-12-21）:** §29に、ZeptoMailのoldの鍵はAgentの鍵を変えてから24時間が経つまで削除しないことを加えた（再配信が最初の署名のまま届くため。`SPEC-140` `SEC-EML-013`）。
+- **残作業:** Agentの構成（`SPEC-120` `OPEN-MAIL-8`。2026-12-09時点で未作成）、Neon Auth SMTPの `staging` での確認（`OPEN-MAIL-9`。`development` は確認済み）、送信ドメインを `production` と `staging` で兼ねるか（`OPEN-MAIL-10`）は、spikeと運営の作業で確定する。実装（`packages/config` の設定名ほか）はL3-1aで行う。
+
 ### UCR-180-009 — INCORPORATED
 
 - **Status:** `INCORPORATED`（本改訂 v2.11.0、`SPEC-140` v2.9.0、`SPEC-160` v2.12.0、`SPEC-110` v2.23.0、`SPEC-170` v2.16.0）。現在の契約は本文を正とし、本記録は経緯である。
@@ -2165,7 +2199,7 @@ SPEC-180は次をすべて満たしたとき受入可能とする。
 - Neon Managed Auth / JWT / region: https://neon.com/docs/auth/about / https://neon.com/docs/auth/guides/plugins/jwt / https://neon.com/docs/introduction/regions
 - Neon Auth production / SMTP / email customization: https://neon.com/docs/auth/production-checklist / https://neon.com/docs/auth/guides/customize-emails
 - Neon Auth Google / Email OTP / Magic Link: https://neon.com/docs/auth/guides/setup-oauth / https://neon.com/docs/auth/guides/plugins/email-otp / https://neon.com/docs/auth/guides/plugins/magic-link
-- Resend SMTP: https://resend.com/docs/send-with-smtp
+- ZeptoMail SMTP / Send Mail API / Webhook / Email Logs API: Zohoの公式ヘルプ（ZeptoMail、Zoho CPaaS。2026-11-17参照。実機の確認は `SPEC-120` §56 の `OPEN-MAIL-1〜10`）
 - Cloudflare Pages Direct Upload / preview / rollback: https://developers.cloudflare.com/pages/get-started/direct-upload/ / https://developers.cloudflare.com/pages/configuration/preview-deployments/ / https://developers.cloudflare.com/pages/configuration/rollbacks/
 - Cloudflare Pages headers / SPA routing: https://developers.cloudflare.com/pages/configuration/headers/ / https://developers.cloudflare.com/pages/configuration/serving-pages/
 - Railway regions: https://docs.railway.com/deployments/regions

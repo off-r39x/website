@@ -909,7 +909,7 @@ describe("TC-API-004-306 the Cart route is registered by the dependency alone, a
     expectUntouched(r);
   });
 
-  it("TC-API-004-306 an app with the purchaseStart dependency has the same routes plus the four entries of the Entry route and the four of the Cart route (guard, body, admission, handler); the Goods and Karaoke starts are not mounted", () => {
+  it("TC-API-004-306 an app with the purchaseStart dependency has the same routes plus the four entries of the Entry route, of the Cart route and of the Checkout route (guard, body, admission, handler); the Goods and Karaoke starts are not mounted", () => {
     const base = routesOf(purchaseStartRig({ omitPurchaseStart: true }).app);
     const withStart = routesOf(purchaseStartRig().app);
     expect(withStart.filter(([, path]) => path === CART_PATH)).toEqual([
@@ -919,7 +919,14 @@ describe("TC-API-004-306 the Cart route is registered by the dependency alone, a
       ["POST", CART_PATH],
     ]);
     expect(withStart.filter(([, path]) => path === ENTRY_PATH)).toHaveLength(4);
-    expect(withStart.filter(([, path]) => path !== CART_PATH && path !== ENTRY_PATH)).toEqual(base);
+    // API-CHK-001 comes with the dependency (its continuation port is part of it, plan Q4 = A).
+    const checkoutPath = "/api/v1/self/orders/:order_ref/checkout";
+    expect(withStart.filter(([, path]) => path === checkoutPath)).toHaveLength(4);
+    expect(
+      withStart.filter(
+        ([, path]) => path !== CART_PATH && path !== ENTRY_PATH && path !== checkoutPath,
+      ),
+    ).toEqual(base);
     for (const path of ["goods", "karaoke"])
       expect(
         withStart.some(([, p]) => p === `/api/v1/self/purchases/${path}`),

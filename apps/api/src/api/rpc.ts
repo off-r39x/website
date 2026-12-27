@@ -9,7 +9,7 @@ import { createAdminHandoffsRoutes } from "./routes/admin-handoffs.ts";
 import { createAdminKaraokeRoutes } from "./routes/admin-karaoke.ts";
 import { createAdminOrdersRoutes } from "./routes/admin-orders.ts";
 import { createAdminRecoveryRoutes } from "./routes/admin-recovery.ts";
-import { createAdminRolesRoutes } from "./routes/admin-roles.ts";
+import { type AdminRolesRouteDependencies, createAdminRolesRoutes } from "./routes/admin-roles.ts";
 import { createAdminSalesRoutes } from "./routes/admin-sales.ts";
 import { createAdminTicketsRoutes } from "./routes/admin-tickets.ts";
 import { createPublicRoutes, type PublicRouteDependencies } from "./routes/public.ts";
@@ -19,6 +19,10 @@ import {
   createOrderCancelRoutes,
   type OrderCancelRouteDependencies,
 } from "./routes/self-order-cancel.ts";
+import {
+  type CheckoutRouteDependencies,
+  createCheckoutRoutes,
+} from "./routes/self-order-checkout.ts";
 import {
   createCartPurchaseRoutes,
   createEntryPurchaseRoutes,
@@ -43,17 +47,21 @@ export function mountRpcRoutes(
     PublicRouteDependencies &
     SelfOrdersRouteDependencies &
     OwnerOrderRouteDependencies &
-    OrderCancelRouteDependencies,
+    OrderCancelRouteDependencies &
+    CheckoutRouteDependencies &
+    AdminRolesRouteDependencies,
 ): void {
   app.route("/", createPublicRoutes(dependencies));
   app.route("/", createSelfProfileRoutes(dependencies));
   app.route("/", createSelfOrdersRoutes(dependencies));
   app.route("/", createOwnerOrderRoutes(dependencies));
-  // API-PUR-ENTRY-001 and API-PUR-CART-001 exist only with a purchase start dependency (the registry has them under
+  // API-PUR-ENTRY-001, API-PUR-CART-001 and API-CHK-001 exist only with a purchase start dependency (the registry has them under
   // the same condition).
   if (dependencies.app.purchaseStart) {
     app.route("/", createEntryPurchaseRoutes(dependencies));
     app.route("/", createCartPurchaseRoutes(dependencies));
+    // API-CHK-001 continues the Order of a purchase start, so it is mounted with it (plan Q4 = A), as the registry has it.
+    app.route("/", createCheckoutRoutes(dependencies));
   }
   // API-ORD-002 exists only with an order cancellation dependency (the registry has it under the same condition).
   if (dependencies.app.orderCancellation) app.route("/", createOrderCancelRoutes(dependencies));
@@ -69,6 +77,6 @@ export function mountRpcRoutes(
   app.route("/", createAdminGoodsRoutes());
   app.route("/", createAdminHandoffsRoutes());
   app.route("/", createAdminContentRoutes());
-  app.route("/", createAdminRolesRoutes());
+  app.route("/", createAdminRolesRoutes(dependencies));
   app.route("/", createAdminRecoveryRoutes());
 }

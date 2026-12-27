@@ -269,6 +269,8 @@ Agent 名は例。実名は運営者が決める。**アラート通知（Better
 
 結果は spike の記録（日付、環境、確認した値の範囲。Secret と実在のアドレスは書かない）にまとめ、W3 末（12/4）に担当1へ渡す。**S-0 の受信先は、spike の終了後に Webhook の登録を削除して廃止する**（W6 に業務 API へ登録する前に、Authentication Key も新しい値へ入れ替えて spike 用の鍵を無効にする）。
 
+実施の結果は [ZeptoMail の技術確認（spike）の記録](zeptomail-spike-record.md) にある。
+
 ---
 
 ## 5. 作業への反映
