@@ -35,12 +35,12 @@ export interface SponsorLogoAdminReadStore {
     /** Two or more Events: no scope to list (never a guess). */
     | { kind: "multiple_events" }
   >;
-  detail(
-    logoRef: string,
-  ): Promise<
+  detail(logoRef: string): Promise<
     | { kind: "found"; logo: SponsorLogoAdminRecord }
     | { kind: "not_found" }
     | { kind: "unavailable" }
+    /** Two or more Events: no row is chosen (API-ADM-READ-004). */
+    | { kind: "multiple_events" }
   >;
 }
 
@@ -98,10 +98,11 @@ export async function listSponsorLogos(
 export async function readSponsorLogo(
   store: SponsorLogoAdminReadStore,
   logoRef: string,
-): Promise<ServiceResult<unknown>> {
+): Promise<SponsorLogoReadResult<unknown>> {
   const result = await store.detail(logoRef);
   if (result.kind === "unavailable")
     return { kind: "temporary", code: "DATABASE_TEMPORARY_FAILURE" };
+  if (result.kind === "multiple_events") return { kind: "multiple_events" };
   if (result.kind === "not_found") return { kind: "rejected", code: "RESOURCE_NOT_FOUND" };
   return { kind: "success", status: 200, data: sponsorLogoDetailOf(result.logo) };
 }

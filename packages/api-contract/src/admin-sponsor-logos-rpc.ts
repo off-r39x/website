@@ -2,11 +2,11 @@ import { type Context, type Env, Hono, type MiddlewareHandler } from "hono";
 import type { z } from "zod";
 import { envelope } from "./envelope.ts";
 import {
-  type SponsorLogoDetail,
-  type SponsorLogoList,
-  sponsorLogoDetailSchema,
+  type AdminSponsorLogoDetail,
+  type AdminSponsorLogoListResponse,
+  adminSponsorLogoDetailSchema,
+  adminSponsorLogoListResponseSchema,
   type sponsorLogoListQuerySchema,
-  sponsorLogoListResponseSchema,
 } from "./schemas/sponsor-logo.ts";
 
 // Only `in` is declared, as for the other list queries: validateQuery stores the parsed query outside Hono's validated data.
@@ -29,13 +29,13 @@ export function createAdminSponsorLogosRpc<E extends Env>(dependencies: {
     query: MiddlewareHandler<E, string, SponsorLogoListQueryInput>;
     load: (
       c: Context<E, typeof SPONSOR_LOGOS, SponsorLogoListQueryInput>,
-    ) => Promise<SponsorLogoList>;
+    ) => Promise<AdminSponsorLogoListResponse>;
   };
   /** API-ADM-CNT-018. `param` validates the path reference after the guard. */
   detail: {
     guard: MiddlewareHandler<E>;
     param: MiddlewareHandler<E>;
-    load: (c: Context<E, typeof SPONSOR_LOGO>) => Promise<SponsorLogoDetail>;
+    load: (c: Context<E, typeof SPONSOR_LOGO>) => Promise<AdminSponsorLogoDetail>;
   };
 }) {
   return new Hono<E>()
@@ -46,7 +46,7 @@ export function createAdminSponsorLogosRpc<E extends Env>(dependencies: {
       async (c: Context<E, typeof SPONSOR_LOGOS, SponsorLogoListQueryInput>) =>
         c.json(
           envelope(
-            sponsorLogoListResponseSchema,
+            adminSponsorLogoListResponseSchema,
             await dependencies.list.load(c),
             dependencies.requestId(c),
           ),
@@ -59,7 +59,7 @@ export function createAdminSponsorLogosRpc<E extends Env>(dependencies: {
       async (c: Context<E, typeof SPONSOR_LOGO>) =>
         c.json(
           envelope(
-            sponsorLogoDetailSchema,
+            adminSponsorLogoDetailSchema,
             await dependencies.detail.load(c),
             dependencies.requestId(c),
           ),

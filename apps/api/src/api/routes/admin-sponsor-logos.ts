@@ -4,10 +4,10 @@
 // administration (middleware/public-content-guard.ts): dependencies, the resource prerequisite, token, Principal, Email, then
 // `public_content.manage`; only a missing Capability is audited, and a 400 / 404 after the guard writes nothing.
 import {
+  adminSponsorLogoDetailSchema,
+  adminSponsorLogoListResponseSchema,
   createAdminSponsorLogosRpc,
-  sponsorLogoDetailSchema,
   sponsorLogoListQuerySchema,
-  sponsorLogoListResponseSchema,
   sponsorLogoRefParamSchema,
 } from "@off-r39x/api-contract";
 import type { PrincipalStore, TokenVerifier } from "@off-r39x/auth";
@@ -106,7 +106,7 @@ export function createAdminSponsorLogosRoutes(dependencies: AdminSponsorLogosRou
             )
           : null;
         // A response the schema refuses is a producer defect (DEV-API-003): fail closed, never send it.
-        const parsed = sponsorLogoListResponseSchema.safeParse({
+        const parsed = adminSponsorLogoListResponseSchema.safeParse({
           items,
           page: { next_cursor: nextCursor, has_more: nextCursor !== null },
         });
@@ -128,7 +128,7 @@ export function createAdminSponsorLogosRoutes(dependencies: AdminSponsorLogosRou
         if (result.kind === "temporary" || result.kind === "rejected")
           throw new ApiFailure(result.code);
         if (result.kind !== "success") throw new ApiFailure("INTERNAL_ERROR");
-        const parsed = sponsorLogoDetailSchema.safeParse(result.data);
+        const parsed = adminSponsorLogoDetailSchema.safeParse(result.data);
         if (!parsed.success) throw new ApiFailure("INTERNAL_ERROR");
         return parsed.data;
       },

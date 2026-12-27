@@ -2,11 +2,13 @@
 // reads of the Sponsor Logos. Each is ONE autocommit statement (no transaction, no lock, no write); who may read is decided by the
 // Capability guard before this module is reached, so no statement has an actor parameter. Every Publication State is returned
 // (API-ADM-READ-002). The list is the rows of the single Event (zero Events: an empty page; two or more: `multiple_events`, never
-// a guess); the detail is found by the Public Reference alone. The order is `sort_order ASC, public_ref ASC` and the next page is a
-// keyset after the (sort_order, public_ref) position; `limit + 1` rows are read to know `hasMore`. Times are the wire instants
-// (milliseconds, truncated, SPEC-110 §10). The URLs are returned as stored (no judgement: a row the public read refuses is still
-// shown, so that it can be corrected). A failure is logged once under the query name, and a temporary one is `unavailable`, never
-// an empty page (REL-DB-009). This module has no deletion: a Sponsor Logo is never removed (SPEC-110 §7).
+// a guess); the detail also reads the number of Events in the same statement: two or more is `multiple_events` and no row is
+// chosen (API-ADM-READ-004), otherwise it is found by the Public Reference (zero Events: no row, `not_found`). The order is
+// `sort_order ASC, public_ref ASC` and the next page is a keyset after the (sort_order, public_ref) position; `limit + 1` rows
+// are read to know `hasMore`. Times are the wire instants (milliseconds, truncated, SPEC-110 §10). The URLs are returned as
+// stored; this module does not judge them, the route's response schema does (a stored value it refuses is a 500,
+// API-ADM-READ-004). A failure is logged once under the query name, and a temporary one is `unavailable`, never an empty page
+// (REL-DB-009). This module has no deletion: a Sponsor Logo is never removed (SPEC-110 §7).
 
 import { performance } from "node:perf_hooks";
 import type { Pool } from "pg";
@@ -45,7 +47,8 @@ export type SponsorLogoList =
 export type SponsorLogoDetail =
   | { kind: "found"; logo: SponsorLogoRow }
   | { kind: "not_found" }
-  | { kind: "unavailable" };
+  | { kind: "unavailable" }
+  | { kind: "multiple_events" };
 
 const LIST_QUERY = "sponsor_logos.admin_list";
 const DETAIL_QUERY = "sponsor_logos.admin_detail";
@@ -82,10 +85,20 @@ const LIST_STATEMENT = `
   FROM cnt LEFT JOIN pub ON true
   ORDER BY pub.sort_order ASC, pub.sort_ref ASC`;
 
+// Same Event count as the list: with 2 or more Events no Logo is selected. Always exactly one row (`event_count`), the Logo
+// columns are null when there is no Logo to return.
 const DETAIL_STATEMENT = `
-  SELECT ${COLUMNS}
-  FROM app.sponsor_logos e
-  WHERE e.public_ref = $1::uuid`;
+  WITH ev AS (SELECT id FROM app.events ORDER BY id LIMIT 2),
+  cnt AS (SELECT count(*)::int AS event_count FROM ev),
+  pub AS (
+    SELECT ${COLUMNS}
+    FROM app.sponsor_logos e
+    WHERE (SELECT event_count FROM cnt) < 2 AND e.public_ref = $1::uuid
+  )
+  SELECT cnt.event_count AS event_count, pub.logo_ref AS logo_ref, pub.display_name AS display_name,
+    pub.image_url AS image_url, pub.link_url AS link_url, pub.sort_order AS sort_order, pub.state AS state,
+    pub.published_at AS published_at, pub.created_at AS created_at, pub.updated_at AS updated_at
+  FROM cnt LEFT JOIN pub ON true`;
 
 type LogoStatementRow = {
   logo_ref: string;
@@ -162,16 +175,20 @@ export function createSponsorLogoAdminRepository(pool: Pool) {
     async detail(logoRef: string): Promise<SponsorLogoDetail> {
       if (!UUID.test(logoRef)) throw new RangeError("logoRef must be a lowercase UUID");
       const startedAt = performance.now();
-      let row: LogoStatementRow | undefined;
+      let row: ListStatementRow | undefined;
       try {
-        row = (await pool.query<LogoStatementRow>(DETAIL_STATEMENT, [logoRef])).rows[0];
+        row = (await pool.query<ListStatementRow>(DETAIL_STATEMENT, [logoRef])).rows[0];
       } catch (error) {
         const typed = typeDirectQueryFailure(error);
         logDirectQueryFailure(pool, typed, { queryName: DETAIL_QUERY, startedAt });
         if (isDatabaseTemporaryFailure(typed)) return { kind: "unavailable" };
         throw error;
       }
-      return row === undefined ? { kind: "not_found" } : { kind: "found", logo: rowOf(row) };
+      if (row === undefined) return { kind: "not_found" };
+      if (row.event_count >= 2) return { kind: "multiple_events" };
+      return row.logo_ref === null
+        ? { kind: "not_found" }
+        : { kind: "found", logo: rowOf(row as LogoStatementRow) };
     },
   };
 }

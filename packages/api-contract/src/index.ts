@@ -104,11 +104,11 @@ export {
   roleAssignmentRefParamSchema,
 } from "./schemas/role-assignment.ts";
 export {
-  type SponsorLogoDetail,
-  type SponsorLogoList,
-  sponsorLogoDetailSchema,
+  type AdminSponsorLogoDetail,
+  type AdminSponsorLogoListResponse,
+  adminSponsorLogoDetailSchema,
+  adminSponsorLogoListResponseSchema,
   sponsorLogoListQuerySchema,
-  sponsorLogoListResponseSchema,
   sponsorLogoRefParamSchema,
 } from "./schemas/sponsor-logo.ts";
 export { createSelfCheckoutRpc } from "./self-checkout-rpc.ts";
