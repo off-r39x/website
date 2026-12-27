@@ -16,8 +16,8 @@ const schemaOf = (name: string): z.ZodType => {
   return schema as z.ZodType;
 };
 const querySchema = () => schemaOf("sponsorLogoListQuerySchema");
-const detailSchema = () => schemaOf("sponsorLogoDetailSchema");
-const listSchema = () => schemaOf("sponsorLogoListResponseSchema");
+const detailSchema = () => schemaOf("adminSponsorLogoDetailSchema");
+const listSchema = () => schemaOf("adminSponsorLogoListResponseSchema");
 const refSchema = () => schemaOf("sponsorLogoRefParamSchema");
 
 const ref = (n: number) => `00000000-0000-4000-8000-${n.toString(16).padStart(12, "0")}`;
@@ -222,16 +222,65 @@ describe("TC-API-006-206 the detail and the list response schemas are the strict
       );
   });
 
-  it("TC-API-006-206 the URLs are text of 1 to 2048 characters and are not judged as URLs: a Logo an administrator reaches that the public read refuses (an http image, a link with a query) is still shown, so that it can be corrected (plan G-d-11); an empty string and 2049 characters are refused, link_url null is the absence of a link", () => {
-    expect(parsesDetail(detail({ image_url: "http://legacy.example.com/old.png" }))).toBe(true);
-    expect(parsesDetail(detail({ link_url: "https://www.example.com/a?utm=1" }))).toBe(true);
-    expect(
-      parsesDetail(detail({ image_url: `https://logos.example.com/${"a".repeat(2000)}` })),
-    ).toBe(true);
+  it("TC-API-006-206 (v1.4) the URLs are judged by the SEC-WEB-026 shape and not by length or origin: an http image, a link with a query or a fragment, userinfo, port 8443, an IP literal, localhost, *.local, a control character and an empty string are refused; an origin outside the allowlist, :443, a 2049 code point https URL and link_url null are accepted (API-ADM-READ-004 1)", () => {
+    const refusedUrls = [
+      "http://legacy.example.com/old.png",
+      "https://www.example.com/a?utm=1",
+      "https://www.example.com/a#frag",
+      "https://user:pass@logos.example.com/a.png",
+      "https://logos.example.com:8443/a.png",
+      "https://192.0.2.1/a.png",
+      "https://[2001:db8::1]/a.png",
+      "https://localhost/a.png",
+      "https://printer.local/a.png",
+      "https://logos.example.com/a\u0009.png",
+      "",
+    ];
     for (const key of ["image_url", "link_url"]) {
-      expect(parsesDetail(detail({ [key]: "" })), `${key} empty`).toBe(false);
-      expect(parsesDetail(detail({ [key]: "x".repeat(2049) })), `${key} 2049`).toBe(false);
+      for (const value of refusedUrls)
+        expect(parsesDetail(detail({ [key]: value })), `${key}=${JSON.stringify(value)}`).toBe(
+          false,
+        );
       expect(parsesDetail(detail({ [key]: 5 })), `${key} number`).toBe(false);
+      // Neither the origin (not an allowlist check) nor the length (not a write rule) is judged on a read.
+      expect(parsesDetail(detail({ [key]: "https://other.example.com/a.png" })), key).toBe(true);
+      expect(parsesDetail(detail({ [key]: "https://logos.example.com:443/a.png" })), key).toBe(
+        true,
+      );
+      const long = `https://logos.example.com/${"a".repeat(2030)}`;
+      expect(long.length).toBeGreaterThan(2048);
+      expect(parsesDetail(detail({ [key]: long })), `${key} 2049+`).toBe(true);
+    }
+    expect(parsesDetail(detail({ link_url: null }))).toBe(true);
+    expect(parsesDetail(detail({ image_url: null }))).toBe(false);
+    expect(
+      parsesList(page([detail(), detail({ image_url: "http://legacy.example.com/old.png" })])),
+    ).toBe(false);
+  });
+
+  it("TC-API-006-206 (v1.4) a PUBLISHED Logo has a published_at; a DRAFT and an ARCHIVED one may have null (API-ADM-READ-004 1)", () => {
+    expect(parsesDetail(detail({ state: "PUBLISHED", published_at: null }))).toBe(false);
+    expect(parsesDetail(detail({ state: "DRAFT", published_at: null }))).toBe(true);
+    expect(parsesDetail(detail({ state: "ARCHIVED", published_at: null }))).toBe(true);
+    expect(parsesDetail(publishedDetail())).toBe(true);
+    expect(parsesList(page([detail({ state: "PUBLISHED", published_at: null })]))).toBe(false);
+  });
+
+  it("TC-API-006-206 (v1.4) an out-of-range time marker is refused in created_at, updated_at and published_at (API-ADM-READ-004 1)", () => {
+    for (const key of ["created_at", "updated_at", "published_at"])
+      expect(parsesDetail(publishedDetail({ [key]: "out-of-range" })), key).toBe(false);
+  });
+
+  it("TC-API-006-206 (v1.4) write rules are not read rules: a 201 code point display_name, one with a Cc character and one with surrounding spaces are accepted", () => {
+    expect(parsesDetail(detail({ display_name: "a".repeat(201) }))).toBe(true);
+    expect(parsesDetail(detail({ display_name: "合成\u0009スポンサー" }))).toBe(true);
+    expect(parsesDetail(detail({ display_name: "  合成スポンサー A  " }))).toBe(true);
+  });
+
+  it("TC-API-006-206 (v1.4) the nil and the max UUID are not a logo_ref in a detail or in a list item (API-ADM-READ-004 1, SPEC-110 §9)", () => {
+    for (const value of [NIL_UUID, MAX_UUID]) {
+      expect(parsesDetail(detail({ logo_ref: value })), value).toBe(false);
+      expect(parsesList(page([detail({ logo_ref: value })])), value).toBe(false);
     }
   });
 

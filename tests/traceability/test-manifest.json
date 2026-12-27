@@ -51005,6 +51005,8 @@
         "API-ADM-CNT-018",
         "API-ADM-CNT-017",
         "API-ADM-READ-002",
+        "API-ADM-READ-004",
+        "SEC-WEB-026",
         "SPEC-110-47.1",
         "SPEC-110-8",
         "SPEC-110-10",
@@ -51018,14 +51020,14 @@
         "API-ADM-CNT-018"
       ],
       "db_constraint_names": [],
-      "preconditions": "Pure schema checks of sponsorLogoDetailSchema, sponsorLogoListResponseSchema and sponsorLogoRefParamSchema read from the @off-r39x/api-contract namespace by name; no clock, network or database",
+      "preconditions": "Pure schema checks of adminSponsorLogoDetailSchema, adminSponsorLogoListResponseSchema and sponsorLogoRefParamSchema read from the @off-r39x/api-contract namespace by name; no clock, network or database",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
       "fault_points": [],
       "expected_http": [],
       "expected_domain_postconditions": [
-        "The detail is a strict object of nine required keys (logo_ref, display_name, image_url, link_url, sort_order, state, published_at, created_at, updated_at); link_url and published_at are nullable (present as null, never absent); id, event_id and every other key are refused; logo_ref is a lower-case canonical UUID; state is the Publication State enum; the three instants are SPEC-110 section 10 milliseconds UTC; sort_order is an integer 0..2147483647; image_url and link_url are text of 1..2048 characters that is not judged as a URL (an http image of an old row is a valid detail); the list envelope needs has_more equal to next_cursor !== null and at most 100 items; the reference of a path is normalised to lower case and the nil and max UUID are refused; the package exports createAdminSponsorLogosRpc"
+        "The detail is a strict object of nine required keys (logo_ref, display_name, image_url, link_url, sort_order, state, published_at, created_at, updated_at); link_url and published_at are nullable (present as null, never absent); id, event_id and every other key are refused; logo_ref is a lower-case canonical UUID; state is the Publication State enum; the three instants are SPEC-110 section 10 milliseconds UTC; sort_order is an integer 0..2147483647; image_url and link_url are judged by the SEC-WEB-026 URL shape (API-ADM-READ-004): an http image, a query or fragment, userinfo, port 8443, an IP literal, localhost, *.local, a control character and an empty string are refused, while an origin outside the allowlist, :443 and a URL over 2048 characters are accepted (neither origin nor length is judged on a read); a PUBLISHED Logo needs a published_at (DRAFT and ARCHIVED may have null); the marker out-of-range is refused in any of the three instants; the write rules (a 201 character name, a control character, surrounding spaces) are not read rules; the nil and max UUID are refused as logo_ref; the list envelope needs has_more equal to next_cursor !== null and at most 100 items; the reference of a path is normalised to lower case and the nil and max UUID are refused; the package exports createAdminSponsorLogosRpc"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -51051,6 +51053,7 @@
         "API-QRY-003",
         "API-QRY-004",
         "API-QRY-005",
+        "API-ADM-READ-004",
         "ADM-CNT-004",
         "SPEC-110-47.1",
         "SPEC-110-48.3.13",
@@ -51085,8 +51088,8 @@
       "expected_domain_postconditions": [
         "017 answers { items: [detail...], page: { next_cursor, has_more } } in the order the store returned with Cache-Control no-store and one store call with filter {} and limit 30; DRAFT, PUBLISHED and ARCHIVED Logos are all returned; the state filter reaches the store as sent; an empty store is 200 with items []; every item is exactly the nine keys and nothing the store may carry beyond them (an Internal ID, the Event) reaches the answer",
         "The next_cursor opens to the last item's (sort_order, logo_ref) with the same key and filter and carries no name or URL; a cursor reused with another state or none, a cursor issued for another Operation, key or key version, a tampered cursor and one whose sort key is not an integer 0..2147483647 are 400 VALIDATION_FAILED (details null, no data, the token not echoed) with the store not read and never a first page; limit is not bound by the cursor",
-        "018 answers the detail of one Logo in any Publication State with Cache-Control no-store and one store call with the lower-case reference; an unknown reference is 404 RESOURCE_NOT_FOUND (details null); a reference that is not a canonical UUID and any query on 018 are 400 with no store call; a row an administrator must see although the public read refuses it (an http image, a link with a query, a 2048 character URL) is returned as stored",
-        "An unavailable store is 503 DATABASE_TEMPORARY_FAILURE (retryable, no data, never an empty list or a 404) and SQLSTATE 57014 is 503 while a throw is 500; a row that does not fit the response schema, two Events (017) and a sort_order that cannot be a cursor key are 500 INTERNAL_ERROR with no data; a missing sponsorLogos dependency is 503 TEMPORARY_UNAVAILABLE; a missing listCursorKey is 503 for 017 before the Principal source and the store are read and does not affect 018",
+        "018 answers the detail of one Logo in any Publication State with Cache-Control no-store and one store call with the lower-case reference; an unknown reference is 404 RESOURCE_NOT_FOUND (details null); a reference that is not a canonical UUID and any query on 018 are 400 with no store call; a row whose URL is not the SEC-WEB-026 shape (an http image, a link with a query) is a 500 for 018 and for the list that holds it (API-ADM-READ-004), and a 2048 character https URL is returned as stored",
+        "An unavailable store is 503 DATABASE_TEMPORARY_FAILURE (retryable, no data, never an empty list or a 404) and SQLSTATE 57014 is 503 while a throw is 500; a row that does not fit the response schema (a URL shape violation, a PUBLISHED Logo with published_at null included), two Events (017 and 018) and a sort_order that cannot be a cursor key are 500 INTERNAL_ERROR (retryable false, details null, Cache-Control no-store, exactly the five error keys, no data, no reference, name or URL in the body); a missing sponsorLogos dependency is 503 TEMPORARY_UNAVAILABLE; a missing listCursorKey is 503 for 017 before the Principal source and the store are read and does not affect 018",
         "Every unknown or repeated query parameter, a limit outside 1..100, an empty cursor and a state outside the enum are 400 with no store call; 017 and 018 are in the self_read class: a burst of 1 makes the second request 429 and a per-IP limit of 1 refuses in Stage 1 before the token is verified, with the store read once"
       ],
       "expected_db_postconditions": [],
@@ -51263,6 +51266,7 @@
         "API-QRY-005",
         "OBS-AUD-013",
         "DB-SAL-002",
+        "API-ADM-READ-004",
         "ADM-CNT-004",
         "REL-DB-009",
         "SPEC-110-47.1",
@@ -51281,7 +51285,7 @@
         "ck_sponsor_logos_sort_order",
         "ck_sponsor_logos_published_at"
       ],
-      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp with the Sponsor Logo repository on app_api_runtime over verified TLS (SELECT, INSERT and UPDATE of migration 0003; the reads only SELECT), a synthetic list cursor key (fill 13, version 1), a stub Principal source naming a real Business Profile with an ACTIVE Administrator Role and the in-memory rate limit; nine Logos of all three states in one Event (a tie of three at sort_order 10, sort_order 0 and 2147483647, microsecond instants, an http image, a 2048 character image URL, no link) inserted out of order by the administrator connection (tests/harness/db/sponsor-logo-admin-fixtures.ts, synthetic rows only) and every result read back on it; G8 (E2E) is not executed: the Web is not changed by PR-L2-5d-1; PR-L2-5d-1 covers the reads (the writes are TC-API-006-003..005 of PR-L2-5d-2 / 5d-3)",
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp with the Sponsor Logo repository on app_api_runtime over verified TLS (SELECT, INSERT and UPDATE of migration 0003; the reads only SELECT), a synthetic list cursor key (fill 13, version 1), a stub Principal source naming a real Business Profile with an ACTIVE Administrator Role and the in-memory rate limit; nine Logos of all three states in one Event (a tie of three at sort_order 10, sort_order 0 and 2147483647, microsecond instants, a 2048 character image URL, no link; rows with a URL shape violation are inserted and removed by case (c2) alone) inserted out of order by the administrator connection (tests/harness/db/sponsor-logo-admin-fixtures.ts, synthetic rows only) and every result read back on it; G8 (E2E) is not executed: the Web is not changed by PR-L2-5d-1; PR-L2-5d-1 covers the reads (the writes are TC-API-006-003..005 of PR-L2-5d-2 / 5d-3)",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -51297,9 +51301,9 @@
         503
       ],
       "expected_domain_postconditions": [
-        "(a) Pages of two hold every Logo once, every state, in sort_order then public_ref order, and every item equals what the database holds key by key; (a2) a walk of 1, 2 or 3 and a page of 100 give the same rows; (b) the state filter returns exactly the rows in that state and a cursor of a filtered page is 400 for another state or none; (c) 018 shows every key as stored, milliseconds truncated from microseconds, published_at kept for a DRAFT published once, link_url null; (c2) a row the public read refuses and a 2048 character URL are shown as stored",
+        "(a) Pages of two hold every Logo once, every state, in sort_order then public_ref order, and every item equals what the database holds key by key; (a2) a walk of 1, 2 or 3 and a page of 100 give the same rows; (b) the state filter returns exactly the rows in that state and a cursor of a filtered page is 400 for another state or none; (c) 018 shows every key as stored, milliseconds truncated from microseconds, published_at kept for a DRAFT published once, link_url null; (c2) a row the public read refuses (an http image, a link with a query, an IP literal image) is a 500 for 018 and for the list that holds it with no sibling sent and nothing changed, and a 2048 character https URL is shown as stored",
         "(d) An unknown reference is 404, a malformed one and a query on 018 are 400; (f) a Staff-only Principal and a Principal with no Role are 403 with no sponsor_logos statement sent and one denial Audit Event each, written by createCapabilityDenialRepository (PRIVILEGED_OPERATION_DENIED, CAPABILITY_DENIED, capability public_content.manage, target type PUBLIC_CONTENT, the Operation ID, the Actor's Profile, no effective role, no target reference, an empty summary); (g) a Logo inserted after the first page shifts nothing; (h) a cursor of a position that is in no row is a keyset over the values; (i) another Administrator reads the same rows",
-        "(k) With no Event the list is 200 with items [] and 018 is 404, with one Event and no Logo the list is empty, with two Events the list is 500 INTERNAL_ERROR with no data and 018 still reads a Logo; (l) a Pool that cannot connect and a statement failing with no SQLSTATE, XX000, 42501, 57014, 08006 or 40001 are 503 DATABASE_TEMPORARY_FAILURE (temporary classes) or 500 INTERNAL_ERROR, never a 404 or an empty 200, with no data"
+        "(k) With no Event the list is 200 with items [] and 018 is 404, with one Event and no Logo the list is empty, with two Events 017 and 018 are both 500 INTERNAL_ERROR (retryable false, details null, no data, no Logo reference of either Event) and an unknown reference is a 500 and not a 404 (API-ADM-READ-004 2), with nothing written; (l) a Pool that cannot connect and a statement failing with no SQLSTATE, XX000, 42501, 57014, 08006 or 40001 are 503 DATABASE_TEMPORARY_FAILURE (temporary classes) or 500 INTERNAL_ERROR, never a 404 or an empty 200, with no data"
       ],
       "expected_db_postconditions": [
         "(e) No read adds, removes or rewrites a row of any table of the app schema, creates no Audit Event (OBS-AUD-013) and no replay record: the all-table fingerprint, with updated_at in it, and the counts of sponsor_logos, audit_events and idempotency_records are unchanged by a walk, a detail, a 404 and a 400 (the Audit Event of a Capability refusal is the only thing a refused request writes, case (f)); (j) app_api_runtime holds SELECT, INSERT and UPDATE on app.sponsor_logos and no DELETE, TRUNCATE, REFERENCES or TRIGGER (there is no hard delete), SELECT on app.events, no CREATE in the app schema, and a DELETE on its pool is refused with SQLSTATE 42501; app_email_runtime and app_reconciliation_runtime hold nothing on the table"

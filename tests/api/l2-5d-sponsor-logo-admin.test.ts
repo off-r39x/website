@@ -94,8 +94,30 @@ const sevenLogos = (): SponsorLogoRowLike[] => [
 ];
 const POSITION = { sortOrder: 20, logoRef: ref(0xa05) };
 
+/**
+ * API-ADM-READ-004 (SPEC-110 v2.33.0): a stored value that fails the response schema, or two Events, is a 500 INTERNAL_ERROR
+ * with retryable false, details null, no data, no Logo reference, name or URL, and Cache-Control no-store.
+ */
+const expectStoredValueInvalid = async (res: Response, absent: string[] = []) => {
+  expect(res.status).toBe(500);
+  expect(res.headers.get("Cache-Control")).toBe("no-store");
+  const text = await res.text();
+  const body = JSON.parse(text) as {
+    data?: unknown;
+    error: { code: string; retryable: boolean; details: unknown; request_id?: unknown };
+  };
+  expect(body).not.toHaveProperty("data");
+  expect(body.error.code).toBe("INTERNAL_ERROR");
+  expect(body.error.retryable).toBe(false);
+  expect(body.error.details).toBeNull();
+  for (const value of absent) expect(text).not.toContain(value);
+  expect(text).not.toContain("http://legacy.example.com");
+  expect(text).not.toContain("utm=1");
+  return body;
+};
+
 describe("TC-API-006-002 API-ADM-CNT-017 and 018: the SPEC-110 §47.1 list and detail of Sponsor Logos for an active Administrator, every Publication State included (API-ADM-CNT-017, API-ADM-CNT-018, API-ADM-READ-002, API-QRY-004, ADM-CNT-004)", () => {
-  it("TC-API-006-002 (a) 017 returns { data: { items, page }, meta: { request_id } } in the order the store gave, DRAFT, PUBLISHED and ARCHIVED alike, with Cache-Control no-store, reads the store once with an empty filter, limit 30 and no position, and the body passes sponsorLogoListResponseSchema", async () => {
+  it("TC-API-006-002 (a) 017 returns { data: { items, page }, meta: { request_id } } in the order the store gave, DRAFT, PUBLISHED and ARCHIVED alike, with Cache-Control no-store, reads the store once with an empty filter, limit 30 and no position, and the body passes adminSponsorLogoListResponseSchema", async () => {
     const r = rigWithRows(threeLogos());
     const res = await r.listLogos();
     expect(res.status).toBe(200);
@@ -107,7 +129,7 @@ describe("TC-API-006-002 API-ADM-CNT-017 and 018: the SPEC-110 §47.1 list and d
         page: { next_cursor: null, has_more: false },
       }),
     );
-    expect(schemaOf("sponsorLogoListResponseSchema").safeParse(body.data).success).toBe(true);
+    expect(schemaOf("adminSponsorLogoListResponseSchema").safeParse(body.data).success).toBe(true);
     expect(r.logos.listCalls).toEqual([{ filter: {}, page: { after: undefined, limit: 30 } }]);
     expect(r.logos.sequence).toEqual(["list"]);
   });
@@ -235,7 +257,7 @@ describe("TC-API-006-002 API-ADM-CNT-017 and 018: the SPEC-110 §47.1 list and d
     expect((await done.json()).data.page).toEqual({ next_cursor: null, has_more: false });
   });
 
-  it("TC-API-006-002 (f) 018 returns { data: <the detail>, meta: { request_id } } with Cache-Control no-store, reads the store once with the lower-case reference, and the body passes sponsorLogoDetailSchema: a DRAFT, a PUBLISHED and an ARCHIVED Logo, every state is readable", async () => {
+  it("TC-API-006-002 (f) 018 returns { data: <the detail>, meta: { request_id } } with Cache-Control no-store, reads the store once with the lower-case reference, and the body passes adminSponsorLogoDetailSchema: a DRAFT, a PUBLISHED and an ARCHIVED Logo, every state is readable", async () => {
     for (const row of threeLogos()) {
       const r = rigWithRows(threeLogos());
       const res = await r.getLogo(row.logoRef);
@@ -244,7 +266,7 @@ describe("TC-API-006-002 API-ADM-CNT-017 and 018: the SPEC-110 §47.1 list and d
       const body = await res.json();
       expect(body, row.state).toEqual(withMeta(res, detailData(row)));
       expect(Object.keys(body.data).sort(), row.state).toEqual(DETAIL_KEYS);
-      expect(schemaOf("sponsorLogoDetailSchema").safeParse(body.data).success, row.state).toBe(
+      expect(schemaOf("adminSponsorLogoDetailSchema").safeParse(body.data).success, row.state).toBe(
         true,
       );
       expect(r.logos.detailCalls, row.state).toEqual([row.logoRef]);
@@ -262,18 +284,22 @@ describe("TC-API-006-002 API-ADM-CNT-017 and 018: the SPEC-110 §47.1 list and d
     expect((await res.json()).data.logo_ref).toBe(row.logoRef);
   });
 
-  it("TC-API-006-002 (f3) a Logo the admin read must show whatever its content (an http image of an old row, a link with a query, a 2048 character URL) is a 200 with the strings as stored: the detail is not judged as a public URL (plan G-d-11), and the route does not fetch anything", async () => {
-    const legacy = logoRow(1, {
-      imageUrl: "http://legacy.example.com/old.png",
-      linkUrl: "https://www.example.com/a?utm=1",
-    });
+  it("TC-API-006-002 (f3) (v1.4) a stored URL that is not the SEC-WEB-026 shape (an http image of an old row, a link with a query) is a 500 for 018 and for the list that holds it, with no valid sibling sent; a 2048 character https URL is a 200 with the string as stored (API-ADM-READ-004 1)", async () => {
+    const legacyImage = logoRow(1, { imageUrl: "http://legacy.example.com/old.png" });
+    const queryLink = logoRow(3, { linkUrl: "https://www.example.com/a?utm=1" });
     const long = logoRow(2, { imageUrl: `https://logos.example.com/${"a".repeat(2022)}` });
     expect(long.imageUrl).toHaveLength(2048);
-    const r = rigWithRows([legacy, long]);
-    for (const row of [legacy, long]) {
+    const r = rigWithRows([legacyImage, long, queryLink]);
+    for (const row of [legacyImage, queryLink]) {
       const res = await r.getLogo(row.logoRef);
-      expect(res.status, row.logoRef).toBe(200);
-      expect((await res.json()).data, row.logoRef).toEqual(detailData(row));
+      await expectStoredValueInvalid(res, [row.logoRef, row.displayName]);
+    }
+    const okRes = await r.getLogo(long.logoRef);
+    expect(okRes.status).toBe(200);
+    expect((await okRes.json()).data).toEqual(detailData(long));
+    for (const row of [legacyImage, queryLink]) {
+      const list = rigWithRows([logoRow(4), row]);
+      await expectStoredValueInvalid(await list.listLogos(), [ref(0xa04)]);
     }
   });
 
@@ -588,8 +614,12 @@ describe("TC-API-006-002 failures of the store and of the configuration are 5xx 
     }
   });
 
-  it("TC-API-006-002 (q) a row that does not fit the response schema is 500 INTERNAL_ERROR and no data is sent (the valid row beside it is not sent either): an upper-case reference, an unknown state, a negative or fractional sort_order, a created_at without milliseconds, an empty image_url, a published_at that is a date only", async () => {
+  it("TC-API-006-002 (q) a row that does not fit the response schema is 500 INTERNAL_ERROR and no data is sent (the valid row beside it is not sent either): an upper-case reference, an unknown state, a negative or fractional sort_order, a created_at without milliseconds, an empty image_url, a published_at that is a date only, and (v1.4) an http image, a link with a fragment, an IP literal image and a PUBLISHED Logo with published_at null", async () => {
     const bad: SponsorLogoRowLike[] = [
+      logoRow(1, { imageUrl: "http://legacy.example.com/old.png" }),
+      logoRow(1, { linkUrl: "https://www.example.com/a#frag" }),
+      logoRow(1, { imageUrl: "https://192.0.2.1/a.png" }),
+      logoRow(1, { state: "PUBLISHED", publishedAt: null }),
       logoRow(1, { logoRef: ref(0xa0b).toUpperCase() }),
       logoRow(1, { state: "archived" as unknown as "ARCHIVED" }),
       logoRow(1, { sortOrder: -1 }),
@@ -602,30 +632,62 @@ describe("TC-API-006-002 failures of the store and of the configuration are 5xx 
       const list = rigWithRows([logoRow(2), row]);
       const res = await list.listLogos();
       expect(res.status, JSON.stringify(row)).toBe(500);
-      const text = await res.text();
-      const body = JSON.parse(text) as { data?: unknown; error: { code: string } };
-      expect(body.error.code).toBe("INTERNAL_ERROR");
-      expect(body).not.toHaveProperty("data");
-      expect(text).not.toContain(ref(0xa02));
+      await expectStoredValueInvalid(res, [ref(0xa02)]);
       // The route lower-cases the path, so a row stored with an upper-case reference is handed over by the store, not looked up.
       const one = rigWithRows([row]);
       one.logos.setDetail({ kind: "found", logo: row });
       const detail = await one.getLogo(row.logoRef.toLowerCase());
       expect(detail.status, JSON.stringify(row)).toBe(500);
-      expect(await detail.json()).not.toHaveProperty("data");
+      await expectStoredValueInvalid(detail);
     }
   });
 
-  it("TC-API-006-002 (r) two Events are 500 INTERNAL_ERROR for 017 (the Operation has no scope to list: plan G-d-6) and never an empty or a partial list; 018 does not look at the Event count", async () => {
+  it("TC-API-006-002 (r) (v1.4) two Events are 500 INTERNAL_ERROR for 017 and for 018 (the Operation has no scope: plan G-d-6, API-ADM-READ-004 2), never an empty, partial or 404 answer, and the store is read once for each", async () => {
     const r = rigWithRows(threeLogos());
     r.logos.setList({ kind: "multiple_events" });
     const res = await r.listLogos();
-    expect(res.status).toBe(500);
-    const body = (await res.json()) as { data?: unknown; error: { code: string } };
-    expect(body.error.code).toBe("INTERNAL_ERROR");
-    expect(body).not.toHaveProperty("data");
+    await expectStoredValueInvalid(res, [ref(0xa01), ref(0xa02), ref(0xa03)]);
+    expect(r.logos.reads()).toBe(1);
+    r.logos.setDetail({ kind: "multiple_events" });
     const detail = await r.getLogo(ref(0xa01));
-    expect(detail.status).toBe(200);
+    await expectStoredValueInvalid(detail, [ref(0xa01), ref(0xa02), ref(0xa03)]);
+    expect(r.logos.detailCalls).toEqual([ref(0xa01)]);
+    expect(r.logos.reads()).toBe(2);
+    // An unknown reference is a 500 too when there are two Events, not a 404 (the count is read before the row).
+    const unknown = await r.getLogo(ref(0xaff));
+    await expectStoredValueInvalid(unknown);
+    expect(r.logos.detailCalls).toEqual([ref(0xa01), ref(0xaff)]);
+  });
+
+  it("TC-API-006-002 (v) the 500 of a stored value (a row that fails the schema, two Events) is exactly { error: { code, message, retryable false, details null, request_id } } with Cache-Control no-store and no other key, for 017 and 018 (API-ADM-READ-004)", async () => {
+    const bad = logoRow(1, { imageUrl: "http://legacy.example.com/old.png" });
+    const cases: Array<() => Promise<Response>> = [
+      () => rigWithRows([bad]).listLogos(),
+      () => rigWithRows([bad]).getLogo(bad.logoRef),
+      () => {
+        const r = rigWithRows(threeLogos());
+        r.logos.setList({ kind: "multiple_events" });
+        return r.listLogos();
+      },
+      () => {
+        const r = rigWithRows(threeLogos());
+        r.logos.setDetail({ kind: "multiple_events" });
+        return r.getLogo(ref(0xa01));
+      },
+    ];
+    for (const [index, run] of cases.entries()) {
+      const res = await run();
+      const body = await expectStoredValueInvalid(res);
+      expect(Object.keys(body), `case ${index}`).toEqual(["error"]);
+      expect(Object.keys(body.error).sort(), `case ${index}`).toEqual([
+        "code",
+        "details",
+        "message",
+        "request_id",
+        "retryable",
+      ]);
+      expect(body.error.request_id, `case ${index}`).toBe(res.headers.get("X-Request-Id"));
+    }
   });
 
   it("TC-API-006-002 (s) a store that asks for a next page with a last row whose sort_order is not an integer from 0 to 2147483647 is 500 INTERNAL_ERROR (a producer defect), not a cursor of a wrong shape", async () => {

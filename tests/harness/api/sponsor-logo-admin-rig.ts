@@ -107,7 +107,9 @@ export type SponsorLogoListLike =
 export type SponsorLogoDetailLike =
   | { kind: "found"; logo: SponsorLogoRowLike }
   | { kind: "not_found" }
-  | { kind: "unavailable" };
+  | { kind: "unavailable" }
+  /** Two or more Events: the detail has no scope (API-ADM-READ-004 2: 500, never a guess). */
+  | { kind: "multiple_events" };
 
 export type LogoOperationId =
   | "API-ADM-CNT-017"

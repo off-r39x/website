@@ -147,7 +147,29 @@ const refsOf = (pages: Page[]): string[] =>
   pages.flatMap((page) => page.items.map((item) => item.logo_ref));
 
 const LEGACY_IMAGE = "http://legacy.example.com/old.png";
+const QUERY_LINK = "https://www.example.com/a?utm=1";
 const LONG_IMAGE = `https://logos.example.com/${"a".repeat(2022)}`;
+
+/**
+ * API-ADM-READ-004 (SPEC-110 v2.33.0): a stored value that fails the response schema, or two Events, is a 500 INTERNAL_ERROR
+ * (retryable false, details null, no data, Cache-Control no-store) and none of `absent` is in the body.
+ */
+const expectStoredValueInvalid = async (res: Response, absent: string[] = []) => {
+  expect(res.status).toBe(500);
+  expect(res.headers.get("Cache-Control")).toBe("no-store");
+  const text = await res.text();
+  const body = JSON.parse(text) as {
+    data?: unknown;
+    error: { code: string; retryable: boolean; details: unknown };
+  };
+  expect(body).not.toHaveProperty("data");
+  expect(body.error.code).toBe("INTERNAL_ERROR");
+  expect(body.error.retryable).toBe(false);
+  expect(body.error.details).toBeNull();
+  for (const value of absent) expect(text).not.toContain(value);
+  expect(text).not.toContain(LEGACY_IMAGE);
+  expect(text).not.toContain(QUERY_LINK);
+};
 
 describe("TC-API-006-501 the Sponsor Logos of the Event, every Publication State, in sort_order then reference order, page by page, as the database holds them (API-ADM-CNT-017, API-ADM-CNT-018, API-ADM-READ-002, API-QRY-002, API-QRY-004, API-QRY-005, OBS-AUD-013)", () => {
   let actor: SeededProfile;
@@ -178,13 +200,14 @@ describe("TC-API-006-501 the Sponsor Logos of the Event, every Publication State
       },
       { ref: ref(0xa05), sortOrder: 20, state: "PUBLISHED" },
       { ref: ref(0xa02), sortOrder: 10, state: "PUBLISHED", linkUrl: null },
-      // A row the public read refuses (an http image) and one at the longest URL: an administrator must still see them.
+      // A Japanese name and one at the longest URL (v1.4: a row whose URL is not the SEC-WEB-026 shape is a 500 and is not
+      // part of this shared data; TC-API-006-501 (c2) inserts and removes such rows itself).
       {
         ref: ref(0xa08),
         sortOrder: 40,
         state: "DRAFT",
-        imageUrl: LEGACY_IMAGE,
-        linkUrl: "https://www.example.com/a?utm=1",
+        imageUrl: "https://logos.example.com/old.png",
+        linkUrl: "https://www.example.com/old",
         displayName: "合成スポンサー 旧",
       },
       { ref: ref(0xa09), sortOrder: 50, state: "DRAFT", imageUrl: LONG_IMAGE },
@@ -263,20 +286,40 @@ describe("TC-API-006-501 the Sponsor Logos of the Event, every Publication State
     expect(noLink?.linkUrl).toBeNull();
   });
 
-  it("TC-API-006-501 (c2) a Logo the public read would refuse (an http image, a link with a query) and one with a 2048 character image URL are shown as stored by 017 and 018, never a 500 and never rewritten (plan G-d-11)", async () => {
+  it("TC-API-006-501 (c2) (v1.4) a Logo the public read refuses (an http image, a link with a query) is a 500 for 018 and for the list that holds it, with no sibling sent and no row, updated_at, Audit or record changed; a Logo with a 2048 character https image URL is shown as stored by 017 and 018 (API-ADM-READ-004 1)", async () => {
     const app = appFor(actor);
-    const legacy = await app.get(ref(0xa08));
-    expect(legacy.status).toBe(200);
-    const data = ((await legacy.json()) as { data: Item }).data;
-    expect(data).toMatchObject({
-      image_url: LEGACY_IMAGE,
-      link_url: "https://www.example.com/a?utm=1",
-      display_name: "合成スポンサー 旧",
-    });
     const long = await app.get(ref(0xa09));
+    expect(long.status).toBe(200);
     expect(((await long.json()) as { data: Item }).data.image_url).toBe(LONG_IMAGE);
     const all = await pageOf(await app.list("?limit=100"));
-    expect(all.items.find((item) => item.logo_ref === ref(0xa08))?.image_url).toBe(LEGACY_IMAGE);
+    expect(all.items.find((item) => item.logo_ref === ref(0xa09))?.image_url).toBe(LONG_IMAGE);
+    expect(all.items.find((item) => item.logo_ref === ref(0xa08))?.display_name).toBe(
+      "合成スポンサー 旧",
+    );
+
+    const eventId = (await admin.query("SELECT id::text AS id FROM app.events")).rows[0].id;
+    const bad = ref(0xa0c);
+    for (const seed of [
+      { imageUrl: LEGACY_IMAGE },
+      { linkUrl: QUERY_LINK },
+      { imageUrl: "https://192.0.2.1/a.png" },
+    ]) {
+      await seedLogo(admin, eventId, { ref: bad, sortOrder: 60, state: "DRAFT", ...seed });
+      try {
+        const before = await fingerprintAllTables(admin);
+        const counts = await readSideCounts(admin);
+        await expectStoredValueInvalid(await app.get(bad), [bad]);
+        await expectStoredValueInvalid(await app.list("?limit=100"), [ref(0xa01), ref(0xa05)]);
+        await expectStoredValueInvalid(await app.list("?state=DRAFT&limit=100"), [ref(0xa01)]);
+        // A sibling that is itself valid is still readable by its reference.
+        expect((await app.get(ref(0xa01))).status).toBe(200);
+        expect(await fingerprintAllTables(admin)).toEqual(before);
+        expect(await readSideCounts(admin)).toEqual(counts);
+        expect(await roleAuditRows(admin, ["API-ADM-CNT-017", "API-ADM-CNT-018"])).toEqual([]);
+      } finally {
+        await admin.query("DELETE FROM app.sponsor_logos WHERE public_ref = $1::uuid", [bad]);
+      }
+    }
   });
 
   it("TC-API-006-501 (d) an unknown reference is 404 RESOURCE_NOT_FOUND (details null, no data, not an empty 200), a reference of another shape is 400, and 018 with a query is 400, each without changing a row", async () => {
@@ -455,7 +498,7 @@ describe("TC-API-006-501 the Sponsor Logos of the Event, every Publication State
   });
 });
 
-describe("TC-API-006-501 (k) the Event decides what the list shows: none is an empty page, two are a 500, and 018 does not look at the number of Events (plan G-d-6)", () => {
+describe("TC-API-006-501 (k) the Event decides what 017 and 018 show: none is an empty page and a 404, two are a 500 for both (plan G-d-6, API-ADM-READ-004 2)", () => {
   let actor: SeededProfile;
   beforeAll(async () => {
     await resetPublicContent(admin);
@@ -479,7 +522,7 @@ describe("TC-API-006-501 (k) the Event decides what the list shows: none is an e
     expect(page).toEqual({ items: [], page: { next_cursor: null, has_more: false } });
   });
 
-  it("TC-API-006-501 (k3) with two Events the list is 500 INTERNAL_ERROR (retryable false, no data, no Logo of either Event in the body) while 018 still shows a Logo by its reference; nothing is written", async () => {
+  it("TC-API-006-501 (k3) (v1.4) with two Events 017 and 018 are both 500 INTERNAL_ERROR (retryable false, details null, no data, no Logo reference of either Event in the body), and an unknown reference is a 500 too and not a 404; nothing is written", async () => {
     await resetPublicContent(admin);
     const first = await insertEvent(admin, { ref: EVENT_REF });
     const second = await insertEvent(admin, { ref: ref(0xe02), name: "Synthetic Event B" });
@@ -487,19 +530,11 @@ describe("TC-API-006-501 (k) the Event decides what the list shows: none is an e
     await seedLogo(admin, second, { ref: ref(0xa02), sortOrder: 2, state: "PUBLISHED" });
     const before = await fingerprintAllTables(admin);
     const app = appFor(actor);
-    const res = await app.list();
-    expect(res.status).toBe(500);
-    const text = await res.text();
-    const body = JSON.parse(text) as {
-      data?: unknown;
-      error: { code: string; retryable: boolean };
-    };
-    expect(body.error).toMatchObject({ code: "INTERNAL_ERROR", retryable: false });
-    expect(body).not.toHaveProperty("data");
-    expect(text).not.toContain(ref(0xa01));
-    expect(text).not.toContain(ref(0xa02));
-    expect((await app.get(ref(0xa01))).status).toBe(200);
-    expect((await app.get(ref(0xa02))).status).toBe(200);
+    const both = [ref(0xa01), ref(0xa02)];
+    await expectStoredValueInvalid(await app.list(), both);
+    await expectStoredValueInvalid(await app.get(ref(0xa01)), both.slice(1));
+    await expectStoredValueInvalid(await app.get(ref(0xa02)), [ref(0xa01)]);
+    await expectStoredValueInvalid(await app.get(ref(0xaff)));
     expect(await fingerprintAllTables(admin)).toEqual(before);
   });
 });

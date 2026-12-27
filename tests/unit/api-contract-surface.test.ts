@@ -283,14 +283,17 @@ describe("TC-DEV-API-002-001 public surface of @off-r39x/api-contract", () => {
   // routes to the public read builder (after API-PUB-011). These expectations changed by the specification (仕様による変更).
   // PR-L2-5-0: SPEC-110 §46.1 (UCR-110-027) adds expectedUpdatedAtSchema, publicationCommandRequestSchema and
   // publicContentTextSchema, the shared request parts of the public content administration (sixty-two with the seven of PR-GK-5).
-  // PR-L2-5d-1: API-ADM-CNT-017 / 018 (SPEC-110 §47.1, §48.3.13) add createAdminSponsorLogosRpc, sponsorLogoDetailSchema,
-  // sponsorLogoListQuerySchema, sponsorLogoListResponseSchema and sponsorLogoRefParamSchema (plan C4; sixty-seven). The request schemas of
+  // PR-L2-5d-1: API-ADM-CNT-017 / 018 (SPEC-110 §47.1, §48.3.13) add createAdminSponsorLogosRpc, adminSponsorLogoDetailSchema,
+  // sponsorLogoListQuerySchema, adminSponsorLogoListResponseSchema and sponsorLogoRefParamSchema (plan C4; sixty-seven; v1.4 renamed the
+  // two response schemas, API-ADM-READ-004). The request schemas of
   // API-ADM-CNT-019 / 020 / 021 are added by PR-L2-5d-2 / 5d-3. AppType carries GET /api/v1/admin/sponsor-logos and
   // GET /api/v1/admin/sponsor-logos/:logo_ref (the expectTypeOf lines below). These expectations changed by the specification
   // (SPEC-110 §46.1, §47.1), not by the implementation.
   it("exports exactly the sixty-seven runtime values", async () => {
     const surface = await import("@off-r39x/api-contract");
     expect(Object.keys(surface).sort()).toEqual([
+      "adminSponsorLogoDetailSchema",
+      "adminSponsorLogoListResponseSchema",
       "announcementRefParamSchema",
       "cartPurchaseRequestSchema",
       "cartPurchaseResponseSchema",
@@ -352,9 +355,7 @@ describe("TC-DEV-API-002-001 public surface of @off-r39x/api-contract", () => {
       "roleAssignmentListResponseSchema",
       "roleAssignmentRefParamSchema",
       "slotRefParamSchema",
-      "sponsorLogoDetailSchema",
       "sponsorLogoListQuerySchema",
-      "sponsorLogoListResponseSchema",
       "sponsorLogoRefParamSchema",
       "successSchema",
       "updateCurrentProfileRequestSchema",
