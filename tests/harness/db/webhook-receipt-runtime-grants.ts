@@ -12,8 +12,12 @@
 // updated_at the resolve returns for the finalisation of step 16. With an UPDATE privilege on one column the role can
 // take row locks (FOR UPDATE and the others); the intake takes none. The state transitions of PR-L1-4b get their
 // privileges from the migration of that change.
+// What the confirmation grants migration (PR-L1-4b-0) adds (and nothing else): UPDATE (processing_state, processed_at,
+// last_error_code), for the finalisation of SPEC-110 section 32 step 16 in the confirmation transaction (DB-PAY-005). The
+// tests that run on the whole migration set use WEBHOOK_GRANTS_CONFIRMATION; the 0016 and 0017 cases stop before it.
 import { expect } from "vitest";
 import { liveColumns } from "./checkout-runtime-grants.ts";
+import { CONFIRMATION_UPDATE_COLUMNS } from "./confirmation-runtime-grants.ts";
 import {
   ALL_RUNTIME_ROLES,
   COLUMN_PRIVILEGES,
@@ -58,6 +62,15 @@ export const WEBHOOK_GRANTS_0017: WebhookGrantSet = {
   select: [...WEBHOOK_API_SELECT_COLUMNS, ...WEBHOOK_TAKEOVER_COLUMNS],
   insert: WEBHOOK_API_INSERT_COLUMNS,
   update: WEBHOOK_TAKEOVER_COLUMNS,
+};
+/** The confirmation grants migration adds UPDATE (processing_state, processed_at, last_error_code) to 0017, nothing else. */
+export const WEBHOOK_CONFIRMATION_UPDATE_COLUMNS: readonly string[] =
+  CONFIRMATION_UPDATE_COLUMNS[WEBHOOK_RECEIPTS] ?? [];
+export const WEBHOOK_GRANTS_CONFIRMATION: WebhookGrantSet = {
+  label: "confirmation",
+  select: WEBHOOK_GRANTS_0017.select,
+  insert: WEBHOOK_GRANTS_0017.insert,
+  update: [...WEBHOOK_GRANTS_0017.update, ...WEBHOOK_CONFIRMATION_UPDATE_COLUMNS],
 };
 /** A named sample of columns that stay closed for SELECT after 0016 (the live-catalog loop covers every other column). */
 export const WEBHOOK_UNGRANTED_SELECT_SAMPLE = [
@@ -237,7 +250,11 @@ export async function expectWebhookRuntimePoolBehavior(
       );
 
     for (const { column, assignment } of live) {
-      const statement = `UPDATE app.${WEBHOOK_RECEIPTS} SET "${column}" = ${assignment} WHERE false`;
+      // A self-assignment reads the column, which needs SELECT on it too: a granted column that is not readable
+      // (processed_at and last_error_code of the confirmation grants) takes DEFAULT, so only UPDATE is checked.
+      const value =
+        grants.update.includes(column) && !grants.select.includes(column) ? "DEFAULT" : assignment;
+      const statement = `UPDATE app.${WEBHOOK_RECEIPTS} SET "${column}" = ${value} WHERE false`;
       if (grants.update.includes(column)) await pass(statement);
       else await refuse(statement);
     }

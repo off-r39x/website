@@ -10,6 +10,11 @@ import { createDatabase, runMigrations } from "../../packages/db/src/index.ts";
 import { migrationIdentities } from "../../packages/db/src/migrations.ts";
 import { catalogQuery, requiredCatalog } from "../../packages/db/src/schema-contract.ts";
 import {
+  CONFIRMATION_INSERT_COLUMNS,
+  CONFIRMATION_SELECT_COLUMNS,
+  CONFIRMATION_UNGRANTED_INSERT_PROBE,
+} from "../harness/db/confirmation-runtime-grants.ts";
+import {
   AUTH_REASON,
   CONSISTENCY_REVIEW_CASES,
   CROSS_FUNCTIONAL_SEQUENCES,
@@ -1559,8 +1564,11 @@ describe("TC-DB-FK-002-007 the cross-functional foreign keys restrict deletes an
 
 // PR-L2-1d: migration 0012 opens the Case table to app_api_runtime by column privileges only (TC-SEC-DB-001-009 checks
 // them one by one). What this block keeps is that nothing else opened the two 0010 tables: no table-level privilege for
-// anybody, nothing for the other roles and PUBLIC, notification_requests open to app_api_runtime only through the three 0013 SELECT columns (closed to every other runtime role), and the column
-// ACL of the Case table is exactly the eleven entries of 0012 and 0014 (hand-written below).
+// anybody, nothing for the other roles and PUBLIC, notification_requests open to app_api_runtime only through the three
+// 0013 SELECT columns and the confirmation grants (TC-SEC-DB-001-017: INSERT of six columns, never
+// source_reservation_id, and SELECT of four more columns; no UPDATE) and closed to every other runtime role, and the
+// column ACL of the two tables is exactly the eleven Case entries of 0012 and 0014 and the thirteen notification_requests
+// entries of 0013 and the confirmation grants (hand-written below).
 const API_CASE_COLUMN_ACL = [
   // PR-L2-1d (0012) and PR-L1-2e-2a (0014), in column order. 0014 adds: the epoch count by Order (SELECT order_id) and the
   // Case of a counter shortage (INSERT order_id, details).
@@ -1579,9 +1587,22 @@ const API_CASE_COLUMN_ACL = [
   "notification_requests.notification_type:app_api_runtime:SELECT:false",
   "notification_requests.source_order_id:app_api_runtime:SELECT:false",
   "notification_requests.state:app_api_runtime:SELECT:false",
+  // PR-L1-4b-0 (the confirmation grants, TC-SEC-DB-001-017): the confirmation transaction inserts the Order Confirmation
+  // request (six columns; never source_reservation_id) and rechecks a row of the same Business Cause (SPEC-120 section
+  // 8.3: four more columns read). This file runs on the whole migration set, so they are expected.
+  "notification_requests.business_cause_key:app_api_runtime:INSERT:false",
+  "notification_requests.business_cause_key:app_api_runtime:SELECT:false",
+  "notification_requests.notification_type:app_api_runtime:INSERT:false",
+  "notification_requests.recipient_profile_id:app_api_runtime:INSERT:false",
+  "notification_requests.recipient_profile_id:app_api_runtime:SELECT:false",
+  "notification_requests.render_context:app_api_runtime:INSERT:false",
+  "notification_requests.render_context:app_api_runtime:SELECT:false",
+  "notification_requests.source_order_id:app_api_runtime:INSERT:false",
+  "notification_requests.source_reservation_id:app_api_runtime:SELECT:false",
+  "notification_requests.state:app_api_runtime:INSERT:false",
 ];
 
-describe("TC-SEC-DB-001-007 no runtime role has a table-level privilege on the two cross-functional tables, and only the Case-table column privileges of 0012 and 0014 and 0013's notification_requests column privileges of app_api_runtime are open (plan U-7, PR-L2-1d, real PostgreSQL 17)", () => {
+describe("TC-SEC-DB-001-007 no runtime role has a table-level privilege on the two cross-functional tables, and only the Case-table column privileges of 0012 and 0014 and the notification_requests column privileges of 0013 and the confirmation grants of app_api_runtime are open (plan U-7, PR-L2-1d, PR-L1-4b-0, real PostgreSQL 17)", () => {
   const PRIVILEGES = [
     "SELECT",
     "INSERT",
@@ -1618,7 +1639,7 @@ describe("TC-SEC-DB-001-007 no runtime role has a table-level privilege on the t
     }
   });
 
-  it("TC-SEC-DB-001-007 the table ACLs name only app_migrator, the only column ACL is the eleven entries of 0012 and 0014 on the Case table and the three 0013 SELECT entries on notification_requests, all of app_api_runtime, and no role may use the two identity sequences", async () => {
+  it("TC-SEC-DB-001-007 the table ACLs name only app_migrator, the only column ACL is the eleven entries of 0012 and 0014 on the Case table, the three 0013 SELECT entries and the ten confirmation entries (six INSERT, four SELECT) on notification_requests, all of app_api_runtime, and no role may use the two identity sequences", async () => {
     const withAcl = (
       await admin.query(
         `SELECT c.relname || '.' || a.attname || ':' ||
@@ -1656,8 +1677,8 @@ describe("TC-SEC-DB-001-007 no runtime role has a table-level privilege on the t
         ).toBe(false);
   });
 
-  it("TC-SEC-DB-001-007 the three runtime pools are refused SELECT 1, INSERT, UPDATE, DELETE and TRUNCATE on both tables with 42501, except that app_api_runtime keeps its 0012 and 0014 column privileges on the Case table and reads its three 0013 notification_requests columns (SELECT * and every ungranted notification_requests column stay 42501; UPDATE, DELETE and TRUNCATE stay refused)", async () => {
-    const ungrantedSelect = await liveUngrantedSelectColumns(admin);
+  it("TC-SEC-DB-001-007 the three runtime pools are refused SELECT 1, INSERT, UPDATE, DELETE and TRUNCATE on both tables with 42501, except that app_api_runtime keeps its 0012 and 0014 column privileges on the Case table and reads its 0013 and confirmation notification_requests columns and inserts its six confirmation columns (SELECT * and every ungranted notification_requests column, an INSERT that adds source_reservation_id, UPDATE, DELETE and TRUNCATE stay 42501)", async () => {
+    const ungrantedSelect = await liveUngrantedSelectColumns(admin, true);
     for (const [role] of RUNTIME_SERVICES) {
       const pool = poolOf(role);
       for (const golden of GOLDEN_TABLES) {
@@ -1666,12 +1687,34 @@ describe("TC-SEC-DB-001-007 no runtime role has a table-level privilege on the t
         // 0013 opens three notification_requests columns to app_api_runtime only: there `SELECT 1` passes, so `SELECT *`
         // and each ungranted column are checked instead, and the granted columns must read.
         const granted =
-          role === "app_api_runtime" ? (ORDER_API_SELECT_COLUMNS[golden.table] ?? []) : [];
+          role === "app_api_runtime"
+            ? [
+                ...(ORDER_API_SELECT_COLUMNS[golden.table] ?? []),
+                ...(CONFIRMATION_SELECT_COLUMNS[golden.table] ?? []),
+              ]
+            : [];
         if (granted.length > 0)
           await expect(
             pool.query(`SELECT ${granted.join(", ")} FROM app.${golden.table}`),
             `${role}: granted columns of ${golden.table}`,
           ).resolves.toBeDefined();
+        // The confirmation grants open six notification_requests columns for INSERT to app_api_runtime: there INSERT
+        // DEFAULT VALUES passes the "any column" check (23502), so the granted columns plus source_reservation_id (never
+        // inserted by the Entry confirmation) are the refusal instead, and the granted columns alone reach NOT NULL.
+        const insert =
+          role === "app_api_runtime" && !opened
+            ? (CONFIRMATION_INSERT_COLUMNS[golden.table] ?? [])
+            : [];
+        const probe = CONFIRMATION_UNGRANTED_INSERT_PROBE[golden.table];
+        if (insert.length > 0) {
+          expect(probe, `${golden.table}: INSERT probe`).toBe("source_reservation_id");
+          await expect(
+            pool.query(
+              `INSERT INTO app.${golden.table} (${insert.join(", ")}) VALUES (${insert.map(() => "NULL").join(", ")})`,
+            ),
+            `${role}: granted INSERT columns of ${golden.table}`,
+          ).rejects.toMatchObject({ code: "23502" });
+        }
         for (const statement of [
           ...(opened
             ? []
@@ -1684,7 +1727,9 @@ describe("TC-SEC-DB-001-007 no runtime role has a table-level privilege on the t
                       ),
                     ]
                   : [`SELECT 1 FROM app.${golden.table}`]),
-                `INSERT INTO app.${golden.table} DEFAULT VALUES`,
+                insert.length > 0
+                  ? `INSERT INTO app.${golden.table} (${[...insert, probe].join(", ")}) VALUES (${[...insert, probe].map(() => "NULL").join(", ")})`
+                  : `INSERT INTO app.${golden.table} DEFAULT VALUES`,
               ]),
           `UPDATE app.${golden.table} SET ${column} = ${column} WHERE false`,
           `DELETE FROM app.${golden.table} WHERE false`,
