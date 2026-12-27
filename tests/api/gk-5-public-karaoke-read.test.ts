@@ -230,6 +230,16 @@ describe.each(KARAOKE_OPERATIONS)(
       ]);
     });
 
+    it("the 21st request from one IP within 10 s is 429 RATE_LIMIT_EXCEEDED with an integer Retry-After and the store was called 20 times (SEC-ABU-017)", async () => {
+      const r = publicReadRig();
+      for (let i = 0; i < 20; i += 1) expect((await r.get(path)).status, `#${i + 1}`).toBe(200);
+      const refused = await r.get(path);
+      expect(refused.status).toBe(429);
+      expect(refused.headers.get("Retry-After")).toMatch(/^[1-9]\d*$/);
+      expect((await errorOf(refused)).code).toBe("RATE_LIMIT_EXCEEDED");
+      expect(r.store.count(method)).toBe(20);
+    });
+
     it("a rate limit store failure is 503 TEMPORARY_UNAVAILABLE and the public store is not called (SEC-ABU-019)", async () => {
       const r = publicReadRig();
       r.trs.faults.inject("FP.RATELIMIT.STORE_UNAVAILABLE");

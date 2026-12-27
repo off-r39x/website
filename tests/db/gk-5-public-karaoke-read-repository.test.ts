@@ -42,6 +42,7 @@ import {
   insertScope,
   karaokeSnapshot,
   nonPublicKaraokeValues,
+  plusMinutes,
   relaxKaraokeConstraints,
   resetEligibilityRows,
 } from "../harness/db/karaoke-public-rows.ts";
@@ -389,6 +390,38 @@ describe("TC-API-011-004 listKaraokeDaySlots (API-PUB-007 / 008, API-PUB-KRK-001
     expect(next.items[0]).toEqual(S8);
     expect(next.items.map((row) => row.publicRef)).not.toContain(ref(0x57));
     expect(next.items.map((row) => row.publicRef)).not.toContain(S6.publicRef);
+  });
+
+  it("the business date is the Asia/Tokyo calendar date of usage_start also on a day with a repeated hour: on 1948-09-12 (the end of Japanese daylight time) both 00:30 JDT (14:30Z) and 00:30 JST (15:30Z) belong to 09-12 hour 0, in the day reads, the detail and the sale dates alike (KRK-TIM-004)", async () => {
+    const ids = await base((await dbNow(admin)).getTime());
+    const dst = [
+      [ref(0x71), "1948-09-11T13:30:00.000Z"], // 09-11 23:30 JDT
+      [ref(0x72), "1948-09-11T14:30:00.000Z"], // 09-12 00:30 JDT, the first 00:30
+      [ref(0x73), "1948-09-11T15:30:00.000Z"], // 09-12 00:30 JST, the repeated 00:30
+      [ref(0x74), "1948-09-11T16:30:00.000Z"], // 09-12 01:30 JST
+    ] as const;
+    for (const [slotRef, usageStart] of dst)
+      await insertKaraokeSlot(admin, {
+        ref: slotRef,
+        scopeId: ids.scopeA,
+        configurationId: ids.configId,
+        usageStart,
+        usageEnd: plusMinutes(usageStart, 15),
+      });
+    const dayOf = async (date: string) =>
+      (await okList(date)).items.map((row) => [row.publicRef, row.businessDate, row.hour]);
+    expect(await dayOf("1948-09-11")).toEqual([[ref(0x71), "1948-09-11", 23]]);
+    expect(await dayOf("1948-09-12")).toEqual([
+      [ref(0x72), "1948-09-12", 0],
+      [ref(0x73), "1948-09-12", 0],
+      [ref(0x74), "1948-09-12", 1],
+    ]);
+    const first = await repo.readKaraokeSlot(ref(0x72));
+    if (first.status !== "found") throw new Error(first.status);
+    expect([first.slot.businessDate, first.slot.hour]).toEqual(["1948-09-12", 0]);
+    const sales = await repo.readKaraokeSales();
+    if (sales.status !== "ok") throw new Error(sales.status);
+    expect(sales.saleDates).toEqual(["1948-09-11", "1948-09-12"]);
   });
 
   it("a business date without a Slot is ok with no items and still carries the configuration (the service validates it before answering an empty list)", async () => {
@@ -775,6 +808,8 @@ describe("TC-API-011-004 values the contract cannot carry are passed on, not thr
       ["-infinity", "2030-06-15T00:15:00.000Z", "2030-06-15T00:20:00.000Z"],
       ["10000-01-01 00:00:00+09", "10000-01-01 00:15:00+09", "10000-01-01 00:20:00+09"],
       ["0001-06-01 00:00:00+00 BC", "0001-06-01 00:15:00+00 BC", "0001-06-01 00:20:00+00 BC"],
+      // usage_end within 30 minutes of the lowest timestamptz: the payment window must not overflow (A-2).
+      ["4714-11-24 00:00:00+00 BC", "4714-11-24 00:10:00+00 BC", "4714-11-24 00:15:00+00 BC"],
     ] as const;
     for (const [start, end, cycle] of undatable) {
       await relaxed(async (ids) => {

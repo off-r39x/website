@@ -24,6 +24,7 @@ import {
   insertScope,
   karaokeSnapshot,
   nonPublicKaraokeValues,
+  plusMinutes,
   relaxKaraokeConstraints,
   resetEligibilityRows,
 } from "../harness/db/karaoke-public-rows.ts";
@@ -304,6 +305,40 @@ describe("TC-API-011-005 API-PUB-007 / 008 on a real PG17 (API-PUB-KRK-002 / 004
     });
   });
 
+  it("on the day with a repeated hour (1948-09-12, the end of Japanese daylight time) both 00:30 JDT and 00:30 JST are served on 09-12 in hour 0, as the guide lists them (KRK-TIM-004)", async () => {
+    const ids = await seed((await dbNow(admin)).getTime());
+    const dst = [
+      [ref(0x71), "1948-09-11T13:30:00.000Z"], // 09-11 23:30 JDT
+      [ref(0x72), "1948-09-11T14:30:00.000Z"], // 09-12 00:30 JDT, the first 00:30
+      [ref(0x73), "1948-09-11T15:30:00.000Z"], // 09-12 00:30 JST, the repeated 00:30
+      [ref(0x74), "1948-09-11T16:30:00.000Z"], // 09-12 01:30 JST
+    ] as const;
+    for (const [slotRef, usageStart] of dst)
+      await insertKaraokeSlot(admin, {
+        ref: slotRef,
+        scopeId: ids.scopeA,
+        configurationId: ids.configId,
+        usageStart,
+        usageEnd: plusMinutes(usageStart, 15),
+      });
+    const app = makeApp();
+    const guide = (await dataOf(await app.get(SALES))) as { sale_dates: string[] };
+    expect(guide.sale_dates.slice(0, 2)).toEqual(["1948-09-11", "1948-09-12"]);
+    expect(await dataOf(await app.get(buckets("1948-09-11")))).toEqual({
+      items: [{ hour: 23, total_count: 1, available_count: 0 }],
+    });
+    expect(await dataOf(await app.get(buckets("1948-09-12")))).toEqual({
+      items: [
+        { hour: 0, total_count: 2, available_count: 0 },
+        { hour: 1, total_count: 1, available_count: 0 },
+      ],
+    });
+    const day = (await dataOf(await app.get(slots("1948-09-12")))) as {
+      items: { slot_ref: string }[];
+    };
+    expect(day.items.map((slot) => slot.slot_ref)).toEqual([ref(0x72), ref(0x73), ref(0x74)]);
+  });
+
   it("a date without a Slot is 200 with items: [] for both; so is an Event with no configuration or no Event at all", async () => {
     await seed((await dbNow(admin)).getTime());
     const app = makeApp();
@@ -472,6 +507,8 @@ describe("TC-API-011-005 a value the contract cannot carry is 503 TEMPORARY_UNAV
       ["-infinity", "2030-06-15T00:15:00.000Z", "2030-06-15T00:20:00.000Z"],
       ["10000-01-01 00:00:00+09", "10000-01-01 00:15:00+09", "10000-01-01 00:20:00+09"],
       ["0001-06-01 00:00:00+00 BC", "0001-06-01 00:15:00+00 BC", "0001-06-01 00:20:00+00 BC"],
+      // usage_end within 30 minutes of the lowest timestamptz: still 503, not a 500 from the payment window.
+      ["4714-11-24 00:00:00+00 BC", "4714-11-24 00:10:00+00 BC", "4714-11-24 00:15:00+00 BC"],
     ] as const;
     for (const [start, end, cycle] of undatable) {
       await relaxed(async (ids) => {
