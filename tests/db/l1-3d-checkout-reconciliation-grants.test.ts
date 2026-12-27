@@ -28,7 +28,7 @@ import {
   reconPrivilegeMismatches,
 } from "../harness/db/reconciliation-runtime-grants.ts";
 
-// PR-L1-3d (TC-SEC-DB-001-017): migration 0019 gives app_reconciliation_runtime, and only it, the privileges the Checkout reconciliation needs on
+// PR-L1-3d (TC-SEC-DB-001-018): migration 0019 gives app_reconciliation_runtime, and only it, the privileges the Checkout reconciliation needs on
 // the Consistency Review Case table (REL-REC-020: the unresolved-Case check, the epoch count, the INSERT of the Case with its two target foreign
 // keys and its `{condition, provider_status}` details, the re-select after a 23505), and nothing that lets it resolve, change or delete a Case
 // (SEC-DB-001..003, SPEC-180 section 22.4, SPEC-100 section 43 / section 53 / section 57, REL-REC-008, REL-REC-020, DB-FK-004, SPEC-170 section 50
@@ -177,8 +177,8 @@ function grantsAfter(): ReconGrants {
   };
 }
 
-describe("TC-SEC-DB-001-017 migration 0019 grants app_reconciliation_runtime exactly the Case privileges of the Checkout reconciliation (SEC-DB-001..003, SPEC-180 section 22.4, REL-REC-008, REL-REC-020, DB-FK-004, real PostgreSQL 17)", () => {
-  it("TC-SEC-DB-001-017 the 0019 file is GRANT statements to app_reconciliation_runtime only, column-level SELECT and INSERT on consistency_review_cases with the plan's columns; no UPDATE, DELETE, TRUNCATE, PUBLIC, other role, sequence, grant option or DDL; it follows the previous migration in the journal", async () => {
+describe("TC-SEC-DB-001-018 migration 0019 grants app_reconciliation_runtime exactly the Case privileges of the Checkout reconciliation (SEC-DB-001..003, SPEC-180 section 22.4, REL-REC-008, REL-REC-020, DB-FK-004, real PostgreSQL 17)", () => {
+  it("TC-SEC-DB-001-018 the 0019 file is GRANT statements to app_reconciliation_runtime only, column-level SELECT and INSERT on consistency_review_cases with the plan's columns; no UPDATE, DELETE, TRUNCATE, PUBLIC, other role, sequence, grant option or DDL; it follows the previous migration in the journal", async () => {
     expectGrantFile();
     const version = (grantFile as string).slice(0, -4);
     expect(journal.at(-1)).toBe(version);
@@ -229,7 +229,7 @@ describe("TC-SEC-DB-001-017 migration 0019 grants app_reconciliation_runtime exa
       expect(parsed["SELECT payment_bindings"]).toEqual(["order_id"]);
   });
 
-  it("TC-SEC-DB-001-017 0019 adds exactly the 10 Case column ACL entries of the plan (5 SELECT and 5 INSERT, no SELECT of order_id: no statement reads it (review F-8), none grantable, none for another role, no table-level entry, no sequence), changes no other ACL, and the catalog after 0019 equals the 0010 required catalog exactly (0019 holds no DDL)", async () => {
+  it("TC-SEC-DB-001-018 0019 adds exactly the 10 Case column ACL entries of the plan (5 SELECT and 5 INSERT, no SELECT of order_id: no statement reads it (review F-8), none grantable, none for another role, no table-level entry, no sequence), changes no other ACL, and the catalog after 0019 equals the 0010 required catalog exactly (0019 holds no DDL)", async () => {
     expectGrantFile();
     expect(aclBefore.length, "the ACL snapshot is not vacuous").toBeGreaterThan(0);
     expect(aclBefore.filter((entry) => !aclAfter.includes(entry))).toEqual([]);
@@ -260,7 +260,7 @@ describe("TC-SEC-DB-001-017 migration 0019 grants app_reconciliation_runtime exa
     expect(catalogSatisfies(catalogAfter, catalog0010, "exact")).toBe(true);
   });
 
-  it("TC-SEC-DB-001-017 the live table, any-column and per-column privileges of app_reconciliation_runtime and PUBLIC equal the plan on the nine tables (the eight of 0018 and the Case table) with no difference; the identity sequences stay unusable", async () => {
+  it("TC-SEC-DB-001-018 the live table, any-column and per-column privileges of app_reconciliation_runtime and PUBLIC equal the plan on the nine tables (the eight of 0018 and the Case table) with no difference; the identity sequences stay unusable", async () => {
     expectGrantFile();
     expect(RECON_TABLES_AFTER_0019).toHaveLength(9);
     expect(await reconPrivilegeMismatches(admin, RECON_TABLES_AFTER_0019, grantsAfter())).toEqual(
@@ -285,7 +285,7 @@ describe("TC-SEC-DB-001-017 migration 0019 grants app_reconciliation_runtime exa
   });
 
   it(
-    "TC-SEC-DB-001-017 over the reconciliation TLS pool the statements of R pass: the unresolved-Case check by Attempt (any reason), the epoch count of resolved Cases of one reason and Attempt, the INSERT of the Case with RETURNING public_ref, the ON CONFLICT DO NOTHING and the re-select; a rollback leaves nothing",
+    "TC-SEC-DB-001-018 over the reconciliation TLS pool the statements of R pass: the unresolved-Case check by Attempt (any reason), the epoch count of resolved Cases of one reason and Attempt, the INSERT of the Case with RETURNING public_ref, the ON CONFLICT DO NOTHING and the re-select; a rollback leaves nothing",
     async () => {
       expectGrantFile();
       const pool = poolOf(RECONCILIATION_ROLE);
@@ -337,7 +337,7 @@ describe("TC-SEC-DB-001-017 migration 0019 grants app_reconciliation_runtime exa
   );
 
   it(
-    "TC-SEC-DB-001-017 every other statement on the Case table is refused with 42501: SELECT of an ungranted column and SELECT *, INSERT naming another column (auth_subject and every other target foreign key, opened_at, resolved_at, resolution_note, the identity), any UPDATE (resolve and details), the row locks, DELETE and TRUNCATE; the granted INSERT columns alone reach NOT NULL (23502); and on the other eight tables the refusals of 0018 still hold",
+    "TC-SEC-DB-001-018 every other statement on the Case table is refused with 42501: SELECT of an ungranted column and SELECT *, INSERT naming another column (auth_subject and every other target foreign key, opened_at, resolved_at, resolution_note, the identity), any UPDATE (resolve and details), the row locks, DELETE and TRUNCATE; the granted INSERT columns alone reach NOT NULL (23502); and on the other eight tables the refusals of 0018 still hold",
     async () => {
       expectGrantFile();
       const pool = poolOf(RECONCILIATION_ROLE);
@@ -371,7 +371,7 @@ describe("TC-SEC-DB-001-017 migration 0019 grants app_reconciliation_runtime exa
     TIMEOUT,
   );
 
-  it("TC-SEC-DB-001-017 the other runtime roles keep their Case privileges: app_api_runtime holds the columns of 0012 and 0014 (the same as before), app_email_runtime and app_runtime hold nothing on the Case table, PUBLIC nothing", async () => {
+  it("TC-SEC-DB-001-018 the other runtime roles keep their Case privileges: app_api_runtime holds the columns of 0012 and 0014 (the same as before), app_email_runtime and app_runtime hold nothing on the Case table, PUBLIC nothing", async () => {
     expectGrantFile();
     for (const role of ["app_email_runtime", "app_runtime", "public"]) {
       for (const privilege of ["SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE"])

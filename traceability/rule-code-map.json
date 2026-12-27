@@ -3316,6 +3316,7 @@
         "packages/db/migrations/0016_webhook_receipt_grants.sql",
         "packages/db/migrations/0017_webhook_receipt_takeover_grants.sql",
         "packages/db/migrations/0018_checkout_reconciliation_grants.sql",
+        "packages/db/migrations/0020_confirmation_grants.sql",
         "packages/db/migrations/0019_checkout_reconciliation_case_grants.sql"
       ],
       "test_case_ids": [
@@ -3336,9 +3337,10 @@
         "TC-SEC-DB-001-014",
         "TC-SEC-DB-001-015",
         "TC-SEC-DB-001-016",
-        "TC-SEC-DB-001-017"
+        "TC-SEC-DB-001-017",
+        "TC-SEC-DB-001-018"
       ],
-      "notes": "implementation mapping only: runtime role grants on the 0003 and 0004 tables and on app.idempotency_records (app_api_runtime SELECT / INSERT / UPDATE as needed; no DELETE or TRUNCATE for any runtime role); 0006 revokes every runtime privilege on the seven Order / payment tables and grants none (plan U-4); 0007 revokes every runtime privilege on the four Karaoke reservation tables and grants none (plan U-4); 0008 revokes every runtime privilege on the three Goods fulfillment tables and grants none (plan U-5); 0009 revokes every runtime privilege on the three Entry Ticket / QR / Check-in tables and grants none (plan U-5); 0011 grants app_api_runtime table-level SELECT on seven Order / Entry / Goods / Karaoke tables and column-level INSERT on five (PR-L1-2c0); no UPDATE, DELETE or TRUNCATE; 0012 grants app_api_runtime column-level SELECT on five and column-level INSERT on three columns of app.consistency_review_cases only (PR-L2-1d, REL-AUTH-009), no table-level privilege, no UPDATE, DELETE or TRUNCATE, nothing for another role or PUBLIC, and none on notification_requests; 0013 grants app_api_runtime column-level UPDATE on orders (state, terminal_at, updated_at) and on the Entry and Goods Allocations (state, released_at), and column-level SELECT on checkout_attempts, entry_tickets, payment_bindings and notification_requests (PR-L1-2e-0), nothing for another role or PUBLIC, no DELETE or TRUNCATE, no table-level grant, none on Stripe identifier, recipient or body columns, no confirmed_at or committed_at; goods_order_items UPDATE was left to UCR-030-003; 0014 grants app_api_runtime column-level SELECT (order_id) and column-level INSERT (order_id, details) on app.consistency_review_cases (REL-REC-018 / REL-REC-019) and column-level UPDATE (state, updated_at) on goods_order_items (UCR-030-003) (PR-L1-2e-2a), no Case UPDATE, row lock or details SELECT, no DELETE or TRUNCATE, nothing for another role or PUBLIC; the repository that uses them is PR-L1-2e-2; 0015 grants app_api_runtime column-level SELECT / INSERT / UPDATE on app.checkout_attempts and column-level SELECT / INSERT on app.payment_bindings (PR-L1-3b-0), no payment_bindings UPDATE, no Stripe payment intent or charge identifier column, no DELETE or TRUNCATE, nothing for another role or PUBLIC; the repository that uses them is PR-L1-3b; 0016 grants app_api_runtime on app.webhook_receipts column-level SELECT (stripe_event_id, processing_state) and column-level INSERT (the eight intake columns: stripe_event_id, event_type, stripe_object_id, stripe_account_id, livemode, processing_state, payload_sha256, canonical_snapshot) (PR-L1-4a-0); no UPDATE and therefore no row lock (review of PR #156); 0017 adds column-level SELECT (updated_at) and UPDATE (updated_at) on app.webhook_receipts for app_api_runtime only (PR-L1-4a), the takeover of a stale RECEIVED Receipt (SPEC-110 section 32 step 9), which also lets the role take row locks on that table; no other column becomes writable and the PR-L1-4b transitions get theirs from a later migration; no table-level privilege, no DELETE or TRUNCATE, nothing for another role or PUBLIC, no sequence privilege, no grant option; the repository that uses them is PR-L1-4a; 0018 grants app_reconciliation_runtime (PR-L1-3d-0, SPEC-180 section 22.4) column-level SELECT on orders, order_items, entry_sales_allocations, goods_order_items, goods_sales_allocations, checkout_attempts and payment_bindings, column-level UPDATE on orders (state, updated_at) and checkout_attempts (creation_result, provider_response_at, last_error_code, updated_at), column-level INSERT on payment_bindings and table-level INSERT on audit_events; no checkout_attempts INSERT and no provider_request_started_at UPDATE (REL-PAY-004, REL-PAY-013), no payment_bindings UPDATE, no Consistency Review Case privilege (it comes with PR-L1-3d after the specification that defines the key and the foreign keys of a Case has been revised), no business_profiles, role_assignments, Webhook, Refund or Ticket table, no DELETE or TRUNCATE, nothing for another role or PUBLIC, no sequence privilege, no grant option; the reconciliation that uses them is PR-L1-3d"
+      "notes": "implementation mapping only: runtime role grants on the 0003 and 0004 tables and on app.idempotency_records (app_api_runtime SELECT / INSERT / UPDATE as needed; no DELETE or TRUNCATE for any runtime role); 0006 revokes every runtime privilege on the seven Order / payment tables and grants none (plan U-4); 0007 revokes every runtime privilege on the four Karaoke reservation tables and grants none (plan U-4); 0008 revokes every runtime privilege on the three Goods fulfillment tables and grants none (plan U-5); 0009 revokes every runtime privilege on the three Entry Ticket / QR / Check-in tables and grants none (plan U-5); 0011 grants app_api_runtime table-level SELECT on seven Order / Entry / Goods / Karaoke tables and column-level INSERT on five (PR-L1-2c0); no UPDATE, DELETE or TRUNCATE; 0012 grants app_api_runtime column-level SELECT on five and column-level INSERT on three columns of app.consistency_review_cases only (PR-L2-1d, REL-AUTH-009), no table-level privilege, no UPDATE, DELETE or TRUNCATE, nothing for another role or PUBLIC, and none on notification_requests; 0013 grants app_api_runtime column-level UPDATE on orders (state, terminal_at, updated_at) and on the Entry and Goods Allocations (state, released_at), and column-level SELECT on checkout_attempts, entry_tickets, payment_bindings and notification_requests (PR-L1-2e-0), nothing for another role or PUBLIC, no DELETE or TRUNCATE, no table-level grant, none on Stripe identifier, recipient or body columns, no confirmed_at or committed_at; goods_order_items UPDATE was left to UCR-030-003; 0014 grants app_api_runtime column-level SELECT (order_id) and column-level INSERT (order_id, details) on app.consistency_review_cases (REL-REC-018 / REL-REC-019) and column-level UPDATE (state, updated_at) on goods_order_items (UCR-030-003) (PR-L1-2e-2a), no Case UPDATE, row lock or details SELECT, no DELETE or TRUNCATE, nothing for another role or PUBLIC; the repository that uses them is PR-L1-2e-2; 0015 grants app_api_runtime column-level SELECT / INSERT / UPDATE on app.checkout_attempts and column-level SELECT / INSERT on app.payment_bindings (PR-L1-3b-0), no payment_bindings UPDATE, no Stripe payment intent or charge identifier column, no DELETE or TRUNCATE, nothing for another role or PUBLIC; the repository that uses them is PR-L1-3b; 0016 grants app_api_runtime on app.webhook_receipts column-level SELECT (stripe_event_id, processing_state) and column-level INSERT (the eight intake columns: stripe_event_id, event_type, stripe_object_id, stripe_account_id, livemode, processing_state, payload_sha256, canonical_snapshot) (PR-L1-4a-0); no UPDATE and therefore no row lock (review of PR #156); 0017 adds column-level SELECT (updated_at) and UPDATE (updated_at) on app.webhook_receipts for app_api_runtime only (PR-L1-4a), the takeover of a stale RECEIVED Receipt (SPEC-110 section 32 step 9), which also lets the role take row locks on that table; no other column becomes writable and the PR-L1-4b transitions get theirs from a later migration; no table-level privilege, no DELETE or TRUNCATE, nothing for another role or PUBLIC, no sequence privilege, no grant option; the repository that uses them is PR-L1-4a; 0018 grants app_reconciliation_runtime (PR-L1-3d-0, SPEC-180 section 22.4) column-level SELECT on orders, order_items, entry_sales_allocations, goods_order_items, goods_sales_allocations, checkout_attempts and payment_bindings, column-level UPDATE on orders (state, updated_at) and checkout_attempts (creation_result, provider_response_at, last_error_code, updated_at), column-level INSERT on payment_bindings and table-level INSERT on audit_events; no checkout_attempts INSERT and no provider_request_started_at UPDATE (REL-PAY-004, REL-PAY-013), no payment_bindings UPDATE, no Consistency Review Case privilege (it comes with PR-L1-3d after the specification that defines the key and the foreign keys of a Case has been revised), no business_profiles, role_assignments, Webhook, Refund or Ticket table, no DELETE or TRUNCATE, nothing for another role or PUBLIC, no sequence privilege, no grant option; the reconciliation that uses them is PR-L1-3d; the confirmation grants migration (PR-L1-4b-0, 0020 at the time of writing, found by name by its tests) grants app_api_runtime column-level UPDATE (confirmed_at) on orders, UPDATE (committed_at) on entry_sales_allocations, INSERT (order_id, order_item_id, order_purpose, owner_profile_id, issuance_ordinal, state) on entry_tickets, SELECT (amount_total, currency) on payment_bindings, INSERT (business_cause_key, notification_type, recipient_profile_id, source_order_id, state, render_context) and SELECT (business_cause_key, recipient_profile_id, source_reservation_id, render_context) on notification_requests, and UPDATE (processing_state, processed_at, last_error_code) on webhook_receipts, for the Entry purchase confirmation transaction (plan section 1.1 steps 1 and 5-9: SPEC-110 section 32 step 15, the Business Confirmation transaction of section 32.1, and step 16, the Receipt result); no payment_bindings UPDATE or Stripe identifier column (plan U-2), no Ticket validity column (plan Q5), no source_reservation_id INSERT, sent_at or Notification Request UPDATE, no Consistency Review Case privilege (plan U-1), no table-level privilege, no DELETE or TRUNCATE, nothing for another role or PUBLIC (app_reconciliation_runtime gets its own in PR-L1-4d), no sequence privilege, no grant option; the confirmation that uses them is PR-L1-4b"
     },
     {
       "rule_id": "DB-KRK-001",
@@ -3561,7 +3563,8 @@
         "packages/db/src/migrations.ts",
         "packages/db/migrations/0016_webhook_receipt_grants.sql",
         "packages/db/migrations/0017_webhook_receipt_takeover_grants.sql",
-        "packages/db/migrations/0018_checkout_reconciliation_grants.sql"
+        "packages/db/migrations/0018_checkout_reconciliation_grants.sql",
+        "packages/db/migrations/0020_confirmation_grants.sql"
       ],
       "test_case_ids": [
         "TC-INF-HLT-006-001",
@@ -3586,7 +3589,8 @@
         "TC-INF-HLT-006-021",
         "TC-INF-HLT-006-022",
         "TC-INF-HLT-006-023",
-        "TC-INF-HLT-006-024"
+        "TC-INF-HLT-006-024",
+        "TC-INF-HLT-006-026"
       ],
       "notes": "Backward-compatible readiness: journal, catalog, journal read outside a transaction within the SPEC-150 55P03 budget; bundled migration set (byte order) is a prefix of the journal; required catalog contained in the live catalog only when the journal is ahead, exact otherwise; a required constraint validated after NOT VALID is accepted (UCR-180-003); catalog-reading connections fix IntervalStyle=postgres (the notation of the required catalog) with a startup option that overrides database and role defaults"
     },
@@ -3810,7 +3814,8 @@
         "packages/providers/stripe/src/index.ts",
         "packages/providers/stripe/src/same-key-write.ts",
         "apps/api/src/api/services/checkout-activation.ts",
-        "packages/providers/stripe/src/checkout.ts"
+        "packages/providers/stripe/src/checkout.ts",
+        "packages/providers/stripe/src/checkout-closure.ts"
       ],
       "test_case_ids": [
         "TC-COMMON-004",
@@ -3832,7 +3837,8 @@
         "TC-REL-TMO-003-301",
         "TC-STRIPE-AUDIT-001",
         "TC-STRIPE-AUDIT-002",
-        "TC-STRIPE-AUDIT-003"
+        "TC-STRIPE-AUDIT-003",
+        "TC-REL-PAY-016-001"
       ],
       "notes": "Abort-aware bounded caller deadline; transaction(): a deadline (the 8 s wall clock or a retry-budget-shortened one) reached while COMMIT is in flight records reliability.timeout.occurred as UNKNOWN_RESULT / PENDING, without sqlstate, just before reliability.unknown_result.opened, and no retry exhaustion"
     },
@@ -6552,7 +6558,7 @@
         "TC-DB-XFN-001-005",
         "TC-DB-XFN-002-004"
       ],
-      "notes": "implementation mapping only: the self Profile SELECT, UPDATE ... RETURNING and the provisioning INSERT ... ON CONFLICT DO NOTHING RETURNING and reselect are built from the Drizzle table declaration; transaction_timestamp() stays an SQL expression in the same UPDATE; the Notification Request enqueue and the Consistency Review Case open (INSERT ... ON CONFLICT DO NOTHING RETURNING and reselect) are built from the cross-functional table declarations, with only the reselect comparison as an SQL fragment; exception (PR-L2-1d): the INSERT of consistency-review-cases.ts is an sql template that names only the three columns dedupe_key, reason_code and auth_subject (identifiers from the table declaration, values bound), because PostgreSQL asks for the INSERT privilege of a column written as DEFAULT and migration 0012 grants those three columns only"
+      "notes": "implementation mapping only: the self Profile SELECT, UPDATE ... RETURNING and the provisioning INSERT ... ON CONFLICT DO NOTHING RETURNING and reselect are built from the Drizzle table declaration; transaction_timestamp() stays an SQL expression in the same UPDATE; the reselects of the Notification Request enqueue and of the Consistency Review Case open are built from the cross-functional table declarations, with only the comparison as an SQL fragment; exception (PR-L2-1d): the INSERT of consistency-review-cases.ts is an sql template that names only the three columns dedupe_key, reason_code and auth_subject (identifiers from the table declaration, values bound), because PostgreSQL asks for the INSERT privilege of a column written as DEFAULT and migration 0012 grants those three columns only; exception (PR #174 review): the INSERT ... ON CONFLICT DO NOTHING RETURNING of notification-requests.ts is an sql template that names the business_cause_key, notification_type, recipient_profile_id, state and render_context and a source column only when its value is set (identifiers from the table declaration, values bound), because migration 0020 grants app_api_runtime INSERT on those columns and source_order_id only"
     },
     {
       "rule_id": "DEV-API-010",
@@ -8159,9 +8165,10 @@
         "TC-DB-XFN-001-003",
         "TC-DB-XFN-001-004",
         "TC-EML-GEN-004-001",
-        "TC-DB-XFN-001-005"
+        "TC-DB-XFN-001-005",
+        "TC-SEC-DB-001-017"
       ],
-      "notes": "implementation mapping only: one Notification Request per Business Cause (UNIQUE) and the enqueue that converges on it"
+      "notes": "implementation mapping only: one Notification Request per Business Cause (UNIQUE) and the enqueue that converges on it; TC-SEC-DB-001-017 runs the enqueue as app_api_runtime under the column grants of migration 0020"
     },
     {
       "rule_id": "DB-XFN-002",
@@ -8857,14 +8864,16 @@
       "rule_id": "REL-PAY-008",
       "code_paths": [
         "packages/db/src/transactions/order-release.ts",
-        "apps/api/src/api/services/order-cancel.ts"
+        "apps/api/src/api/services/order-cancel.ts",
+        "packages/providers/stripe/src/checkout-closure.ts"
       ],
       "test_case_ids": [
         "TC-PAY-FLR-002-201",
         "TC-PAY-FLR-004-201",
         "TC-PAY-FLR-008-201",
         "TC-PAY-FLR-002-202",
-        "TC-API-003-209"
+        "TC-API-003-209",
+        "TC-REL-PAY-016-001"
       ],
       "notes": "PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): an AWAITING_PAYMENT release needs the provider verdict for the latest Attempt; PR-L1-2e-3 API-ORD-002 (G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; the Provider side is a test double, G8 and G9 not executed): the port contract: UNPAID_AND_CLOSED only when no successful Payment exists and the Session is closed"
     },
@@ -8970,6 +8979,7 @@
         "TC-REL-PAY-004-001",
         "TC-REL-RTY-001-001",
         "TC-REL-RTY-006-002",
+        "TC-PAY-CHK-009-302",
         "TC-PAY-CHK-009-401",
         "TC-PAY-CHK-009-402"
       ],
@@ -9037,8 +9047,11 @@
     },
     {
       "rule_id": "REL-GEN-008",
-      "code_paths": ["packages/providers/stripe/src/same-key-write.ts"],
-      "test_case_ids": ["TC-REL-GEN-008-001", "TC-REL-GEN-008-002"],
+      "code_paths": [
+        "packages/providers/stripe/src/same-key-write.ts",
+        "packages/providers/stripe/src/checkout-closure.ts"
+      ],
+      "test_case_ids": ["TC-REL-GEN-008-001", "TC-REL-GEN-008-002", "TC-REL-PAY-016-002"],
       "notes": "PR-L1-3a provider implementation mapping only; Attempt state, transaction B and live Provider contracts are not asserted"
     },
     {
@@ -9053,6 +9066,7 @@
         "packages/providers/stripe/src/client.ts",
         "packages/providers/stripe/src/same-key-write.ts",
         "packages/providers/stripe/src/index.ts",
+        "packages/providers/stripe/src/checkout-closure.ts",
         "packages/application/src/checkout-reconciliation.ts",
         "packages/providers/stripe/src/checkout.ts"
       ],
@@ -9060,6 +9074,7 @@
         "TC-REL-RTY-006-001",
         "TC-REL-RTY-006-002",
         "TC-REL-RTY-006-003",
+        "TC-REL-PAY-016-003",
         "TC-REL-RTY-006-401"
       ],
       "notes": "PR-L1-3a provider implementation mapping only; Attempt state, transaction B and live Provider contracts are not asserted"
@@ -9084,13 +9099,16 @@
       "code_paths": [
         "packages/providers/stripe/src/checkout.ts",
         "packages/providers/stripe/src/same-key-write.ts",
-        "packages/providers/stripe/src/index.ts"
+        "packages/providers/stripe/src/index.ts",
+        "packages/providers/stripe/src/checkout-closure.ts"
       ],
       "test_case_ids": [
         "TC-OBS-PAY-002-001",
         "TC-OBS-PAY-010-001",
         "TC-OBS-SEC-010-008",
-        "TC-OBS-SEC-010-010"
+        "TC-OBS-SEC-010-010",
+        "TC-OBS-PAY-002-201",
+        "TC-OBS-PAY-010-201"
       ],
       "notes": "PR-L1-3a provider implementation mapping only; Attempt state, transaction B and live Provider contracts are not asserted"
     },
@@ -9108,9 +9126,16 @@
       "rule_id": "PAY-FLR-002",
       "code_paths": [
         "packages/db/src/transactions/order-release.ts",
-        "apps/api/src/api/services/order-cancel.ts"
+        "apps/api/src/api/services/order-cancel.ts",
+        "packages/providers/stripe/src/checkout-closure.ts"
       ],
-      "test_case_ids": ["TC-PAY-FLR-002-201", "TC-PAY-FLR-002-202", "TC-API-003-209"],
+      "test_case_ids": [
+        "TC-PAY-FLR-002-201",
+        "TC-PAY-FLR-002-202",
+        "TC-API-003-209",
+        "TC-REL-PAY-016-001",
+        "TC-PAY-FLR-002-203"
+      ],
       "notes": "PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): a release needs a payment check that is verified again against the Checkout Attempts after the locks; PR-L1-2e-3 API-ORD-002 (G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; the Provider side is a test double, G8 and G9 not executed): an AWAITING_PAYMENT Order is released only when the Provider port answers UNPAID_AND_CLOSED; PAID, UNRESOLVED and a throw release nothing and do not make the Order REVIEW_REQUIRED"
     },
     {
@@ -9735,6 +9760,7 @@
         "apps/api/src/api/services/checkout-activation.ts",
         "packages/observability/src/index.ts",
         "packages/providers/stripe/src/same-key-write.ts",
+        "packages/providers/stripe/src/checkout-closure.ts",
         "packages/application/src/checkout-reconciliation.ts"
       ],
       "test_case_ids": [
@@ -9744,9 +9770,12 @@
         "TC-OBS-PAY-010-003",
         "TC-OBS-PAY-010-004",
         "TC-OBS-PAY-010-301",
+        "TC-OBS-PAY-010-201",
+        "TC-OBS-PAY-010-202",
+        "TC-OBS-PAY-010-203",
         "TC-OBS-PAY-010-401"
       ],
-      "notes": "implementation mapping only: SPEC-160 v2.10.0 (UCR-160-004) PR-C: Stripe Checkout Session / Refund lookups emit payment.checkout.provider_call / refund.provider_call once per call with the caller's correlation; no security.fail_closed.triggered; synthetic evidence only"
+      "notes": "implementation mapping only: SPEC-160 v2.10.0 (UCR-160-004) PR-C: Stripe Checkout Session / Refund lookups emit payment.checkout.provider_call / refund.provider_call once per call with the caller's correlation; no security.fail_closed.triggered; synthetic evidence only. PR-L1-2e-4: a lookup whose body is a JSON scalar settles as TEMPORARY_FAILURE STRIPE_INVALID_RESPONSE without reaching the SDK (no unhandled rejection)"
     },
     {
       "rule_id": "OBS-WHK-001",
@@ -10092,7 +10121,9 @@
         "packages/application/src/order-cancellation.ts",
         "packages/api-contract/src/self-order-cancel-rpc.ts",
         "packages/api-contract/src/schemas/orders.ts",
-        "apps/api/src/api/routes.ts"
+        "apps/api/src/api/routes.ts",
+        "apps/api/src/bootstrap/index.ts",
+        "packages/providers/stripe/src/checkout-closure.ts"
       ],
       "test_case_ids": [
         "TC-PAY-FLR-002-202",
@@ -10101,14 +10132,18 @@
         "TC-API-IDM-006-006",
         "TC-REL-REC-018-003",
         "TC-API-003-209",
-        "TC-API-IDM-011-003"
+        "TC-API-IDM-011-003",
+        "TC-API-003-211",
+        "TC-API-003-212",
+        "TC-PAY-FLR-002-203",
+        "TC-API-IDM-009-003"
       ],
-      "notes": "implementation mapping only: PR-L1-2e-3 API-ORD-002 (G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; the Provider side is a test double, G8 and G9 not executed): the owner's cancellation of an unpaid Order; the route is registered and mounted only when the app is given the Provider port and the store; the Stripe adapter is PR-L1-2e-4 and the bootstrap does not pass the dependency"
+      "notes": "implementation mapping only: PR-L1-2e-3 API-ORD-002 (G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; the Provider side is a test double, G8 and G9 not executed): the owner's cancellation of an unpaid Order; the route is registered and mounted only when the app is given the Provider port and the store; PR-L1-2e-4: the Stripe adapter (REL-PAY-016) is wired by the bootstrap; G9 not executed"
     },
     {
       "rule_id": "REL-TMO-002",
       "code_paths": ["apps/api/src/api/services/order-cancel.ts"],
-      "test_case_ids": ["TC-PAY-FLR-002-202"],
+      "test_case_ids": ["TC-PAY-FLR-002-202", "TC-PAY-FLR-002-203"],
       "notes": "implementation mapping only: PR-L1-2e-3 API-ORD-002 (G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; the Provider side is a test double, G8 and G9 not executed): no DB transaction of the API runtime is open while the Provider port is called, and the step 2 record is committed before it"
     },
     {
@@ -10361,6 +10396,22 @@
         "TC-REL-PAY-015-401"
       ],
       "notes": "PR-L1-3c API-CHK-001"
+    },
+    {
+      "rule_id": "REL-PAY-016",
+      "code_paths": [
+        "packages/providers/stripe/src/checkout-closure.ts",
+        "apps/api/src/bootstrap/index.ts"
+      ],
+      "test_case_ids": [
+        "TC-REL-PAY-016-001",
+        "TC-REL-PAY-016-002",
+        "TC-REL-PAY-016-003",
+        "TC-API-003-211",
+        "TC-PAY-FLR-002-203",
+        "TC-API-IDM-009-003"
+      ],
+      "notes": "implementation mapping only: PR-L1-2e-4 (G1 unit / G4 API / G3 DB / G10 concurrency, synthetic evidence from the Provider double); the Stripe closure of an unpaid Checkout Session, wired by the bootstrap; Provider Contract Smoke (G9, TC-INF-PRV-002-003) is not executed"
     },
     {
       "rule_id": "REL-PAY-005",
