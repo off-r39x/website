@@ -33,6 +33,9 @@ import {
 import { createRecordingPublicContentStore } from "./public-read.ts";
 import { API, bearer, PROFILE_REF, principalRow, SUBJECT, WEB } from "./self-profile.ts";
 
+// The logger the rig writes with (what a closer made by `closerWith` logs through).
+type RecordingLogger = ReturnType<typeof createLogger>;
+
 export { createCheckoutClosureDouble } from "./order-cancellation-double.ts";
 export { API, bearer, confirmedRow, PROFILE_REF, principalRow, SUBJECT, WEB };
 
@@ -318,6 +321,12 @@ export interface OrderCancelRigOptions {
   /** The store (default: a recording stand-in; pass the real repository over a pool for the DB cases). */
   readonly store?: OrderCancellationStoreLike;
   readonly closer?: CheckoutClosureDouble;
+  /**
+   * PR-L1-2e-4: a production-shaped closer made with the rig's logger (the Stripe adapter of REL-PAY-016 on a double of Stripe), so
+   * its provider_call records land in this rig's ordered `records`, inside the request's log correlation. When given it is the
+   * port the service calls; `closer` (the scripted double) is then not called. `realCloser` is what was made.
+   */
+  readonly closerWith?: (logger: RecordingLogger) => CheckoutPaymentCloser;
   /** The reference of the CANCELED Order the default owner read holds (default ORDER_REF). */
   readonly ownerOrderRef?: string;
   /** The owner Order read (default: a recording one that holds the CANCELED Order). */
@@ -409,10 +418,11 @@ export function orderCancelRig(options: OrderCancelRigOptions = {}) {
       return store.releaseOrderResources(input);
     },
   };
+  const realCloser = options.closerWith?.(logger);
   const wrappedCloser: CheckoutPaymentCloser = {
     closeUnpaidCheckout: (request) => {
       order.push("port");
-      return closer.closeUnpaidCheckout(request);
+      return (realCloser ?? closer).closeUnpaidCheckout(request);
     },
   };
   const wrappedOwner = {
@@ -478,6 +488,8 @@ export function orderCancelRig(options: OrderCancelRigOptions = {}) {
     /** The recording stand-in's inspection API (only meaningful when no `store` option was given). */
     store: store as ReturnType<typeof createRecordingCancellationStore>,
     closer,
+    /** The closer made by `closerWith` (undefined when the option was not given). */
+    realCloser,
     owner,
     ownerStore,
     order,
