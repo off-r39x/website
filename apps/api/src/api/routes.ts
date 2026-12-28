@@ -222,6 +222,18 @@ export const ROUTES: readonly RouteRegistration[] = Object.freeze([
     rateLimitClass: "role_assignment",
     resourceReferences: Object.freeze(["target_profile_ref"] as const),
   },
+  {
+    method: "GET",
+    path: "/api/v1/admin/announcements",
+    operationId: "API-ADM-CNT-009",
+    rateLimitClass: "self_read",
+  },
+  {
+    method: "GET",
+    path: "/api/v1/admin/announcements/:announcement_ref",
+    operationId: "API-ADM-CNT-010",
+    rateLimitClass: "self_read",
+  },
   ...authTransportRoutes,
 ]);
 assertRouteRegistry(ROUTES);

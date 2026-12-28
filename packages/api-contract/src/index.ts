@@ -1,3 +1,4 @@
+export { createAdminAnnouncementsRpc } from "./admin-announcements-rpc.ts";
 export { createAdminRolesRpc } from "./admin-roles-rpc.ts";
 export { createPublicReadRpc } from "./public-rpc.ts";
 export { type AppType, createPublicRpc } from "./rpc.ts";
@@ -7,6 +8,14 @@ export {
   publicationCommandRequestSchema,
   publicContentTextSchema,
 } from "./schemas/admin-content-common.ts";
+export {
+  type AdminAnnouncementDetail,
+  type AdminAnnouncementList,
+  type AdminAnnouncementListItem,
+  adminAnnouncementDetailSchema,
+  adminAnnouncementListItemSchema,
+  adminAnnouncementListQuerySchema,
+} from "./schemas/announcement.ts";
 export { successSchema } from "./schemas/common.ts";
 export {
   type ErrorCode,

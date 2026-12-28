@@ -9,6 +9,19 @@ import type { RoleAssignmentMutationStore } from "./role-assignment-mutation.ts"
 export type RoleAssignmentStore = RoleAssignmentListStore & RoleAssignmentMutationStore;
 
 export {
+  type AdminAnnouncementDetailRecord,
+  type AdminAnnouncementListInput,
+  type AdminAnnouncementListRecord,
+  type AdminAnnouncementPosition,
+  type AdminAnnouncementRecord,
+  type AdminAnnouncementState,
+  type AnnouncementAdminStore,
+  adminAnnouncementDetailOf,
+  adminAnnouncementItemOf,
+  listAdminAnnouncements,
+  readAdminAnnouncement,
+} from "./admin-announcements.ts";
+export {
   auditCapabilityDenial,
   type CapabilityDenialActorType,
   type CapabilityDenialFailure,
