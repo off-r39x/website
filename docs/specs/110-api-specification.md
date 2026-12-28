@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-110
 title: API Specification
-version: 2.34.0
+version: 2.35.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -1178,9 +1178,9 @@ Trace: `PAY-BRW-*`, `UF-XFN-001,003`, `PG-XFN-001`, `PG-MYP-003〜004`.
 10. `FAILED_RETRYABLE`は同Event / Business Causeとしてreprocess。
 11. Payment BindingをStripe Session ID等のserver-side relationから解決。
 12. metadata/client referenceはcross-checkのみ。
-13. current Stripe authorityをserver-to-serverで必要に応じ再取得し、event orderingを信用しない。
-14. amount/currency/payment timeを検証（environmentは手順5で確認済み）。
-15. PurposeごとのBusiness Confirmation transactionを実行。
+13. current Stripe authorityをserver-to-serverで必要に応じ再取得し、event orderingを信用しない。支払成功のEventでは、Checkout SessionのPaymentIntentと、その `latest_charge` のChargeも取得する（Sessionの取得で `payment_intent.latest_charge` を展開する。`SPEC-070` `PAY-CFM-015`、`UCR-070-004`）。
+14. amount/currency/payment timeを検証（environmentは手順5で確認済み）。`SPEC-070` §19 の11（同じPaymentが別のOrderに使われていない）と12（Allocation / Hold / Domain precondition）は、ここでは確かめず、確定を止めない。手順15のtransactionがlockの後に確かめる（`SPEC-070` `PAY-WHK-017`、`SPEC-150` `REL-PAY-017`）。
+15. PurposeごとのBusiness Confirmation transactionを実行。手順13で得たPaymentIntentのID、`latest_charge` のChargeのID・作成時刻・Receipt URLを渡し（PaymentIntentとChargeの `status` がともに `succeeded` でなければ確定へ進まない。`SPEC-070` `PAY-CFM-015`）、transactionはOrder `CONFIRMED` と同じtransactionでPayment Bindingに記録する（`SPEC-100` `DB-PAY-008`）。transactionはlockの後に前提（`SPEC-150` `REL-PAY-017`）を確かめ、成り立たなければ確定せず、Order・Case・Receiptを同条に従って記録する（Receiptは `REVIEW_REQUIRED`）。
 16. Receipt processing resultをDomain transactionと矛盾しない形で確定する。確定（`PROCESSED`・`IGNORED`・`FAILED_RETRYABLE`・`REVIEW_REQUIRED` への更新。`SPEC-150` `REL-WHK-004` の一時失敗による保存と、§9 のhard deadlineを過ぎた後の保存を含む）は、そのrequestが手順6でReceiptを作ったとき、手順9で引き継いだとき、または手順10で読んだときの `processing_state` と `updated_at` をともに条件とする条件付き更新で行う。結果の他の列も同じ文で更新する。
 
    ```sql
@@ -1206,6 +1206,8 @@ Trace: `PAY-BRW-*`, `UF-XFN-001,003`, `PG-XFN-001`, `PG-MYP-003〜004`.
 
 全て`READ COMMITTED` + explicit locks + conditional update + DB unique/check fallback。
 
+各transactionは、lockの後、状態を変える前に `SPEC-150` `REL-PAY-017` の前提を確かめ、Order `CONFIRMED` と同じtransactionで確定の根拠のPayment Bindingに成功Paymentとのcorrelationを記録する（`SPEC-070` `PAY-CFM-015`、`SPEC-100` `DB-PAY-008`）。Webhook（本route、`SPEC-150` §27 の内部retry、§42 の照合worker）、`SPEC-150` §42 の照合、`API-ADM-REC-004` は、同じtransactionを同じ入力（確定の前にStripeから取り直した値）で呼ぶ。
+
 ### 32.2 Webhook processing result / HTTP result
 
 | Processing result | HTTP | Provider retry |
@@ -1226,7 +1228,7 @@ Trace: `PAY-BRW-*`, `UF-XFN-001,003`, `PG-XFN-001`, `PG-MYP-003〜004`.
 
 `REVIEW_REQUIRED`でProvider retryを無限に誘発しない。内部Consistency Reviewを永続化し運用へ接続する。
 
-Trace: `PAY-WHK-*`, `PAY-CFM-*`, `DB-PAY-005`, `app.webhook_receipts`, `INV-010-02,07,10`, `SEC-PAY-007`, `SEC-PAY-011`, `SEC-PAY-012`.
+Trace: `PAY-WHK-*`, `PAY-CFM-*`, `DB-PAY-005`, `DB-PAY-008`, `REL-PAY-017`, `app.webhook_receipts`, `INV-010-02,07,10`, `SEC-PAY-007`, `SEC-PAY-011`, `SEC-PAY-012`.
 
 ---
 
@@ -2376,15 +2378,16 @@ SPEC-150 Manual Recovery Runbookとの対応:
 - **Path:** `/api/v1/admin/recovery/orders/{order_ref}/reconcile-payment-confirmation`
 - **Auth:** active `ADMINISTRATOR`; **Capability:** `recovery.exception.execute`
 - **Body:** `{}`
-- **Precondition:** verified Stripe current paid authorityとBusiness Confirmation未成立、またはOrder `REVIEW_REQUIRED`。same Business Cause / Payment Binding。
+- **Precondition:** verified Stripe current paid authorityとBusiness Confirmation未成立、またはOrder `REVIEW_REQUIRED`。same Business Cause / Payment Binding。Stripe current authorityは、DB transactionの前にserver-to-serverで取得したCheckout Sessionとする。Stripe上で支払済み（Sessionが `complete`・`paid`）で確定へ進む分岐では、そのPaymentIntentと `latest_charge` のChargeも取得し、確定のtransactionへその値を渡す（`SPEC-070` `PAY-CFM-015`。PaymentIntent・Chargeが得られない、または `succeeded` でなければ確定へ進まない）。未支払が確定した場合の分岐（**Allowed** の終端への遷移）は、従来どおり未支払を示すStripeの結果（Sessionの状態等）で判定し、PaymentIntent・Chargeの取得や `succeeded` を前提にしない。
 - **Transaction / Locks:** `API-WHK-001 §32.1` のPurpose別Business Confirmation transactionをそのまま再利用する。Entry: Order → Allocation → Offering; Karaoke: Order → Hold → Slot; Goods: Order → Allocation → Inventory → Goods Order Item（`SPEC-100 §48` Payment Confirmation行）。本operation専用の別lock順序を定義せず、同じEntitlement・同じtransactionで確定する。
 - **Allowed:** 上流`REVIEW_REQUIRED -> CONFIRMED`を同じBusiness Confirmation transaction（`API-WHK-001 §32.1`）で成立させる、または未支払が確定した場合だけ上流許可terminalへ進める。
 - **Forbidden:** terminal `CANCELED|EXPIRED|PAYMENT_FAILED -> CONFIRMED`、missing entitlementをtransaction外で個別生成、resource奪回。amount / currency / environment不一致のまま確定しない。
 - **Idempotency:** existing Order / payment binding / entitlement uniques。
 - **Unknown:** mutationなし、Case unresolved維持。
+- **Review:** 確定のtransactionの前提（`SPEC-150` `REL-PAY-017`）が成り立たない場合は、確定せず、同じtransactionでOrderを `AWAITING_PAYMENT` なら `REVIEW_REQUIRED` にし（`REVIEW_REQUIRED` なら変えない）、Caseを `SPEC-150` `REL-REC-021` で記録（既存Caseへの収束を含む）してcommitしてから `409 CONSISTENCY_REVIEW_REQUIRED`（`details: null`。§49）を返す。errorを返すことを理由にrollbackしない。Transport Idempotencyの記録（§18.1）は、成功の場合と同じく `API-IDM-004`（`SPEC-100` `DB-IDM-002` の位置。業務rowのlockより前）でINSERTし、OrderとCaseと同じcommitで確定する（結果の参照はOrderの `public_ref`）。同じkeyの再送はreplayとして現在の状態で評価し直し、前提がなお成り立たなければ同じCaseへ収束して同じ `409`、成り立てば確定する（`UCR-150-011`）。Payment Bindingの更新が一意制約（`23505`）に当たった場合は、Caseを作らず全体をrollbackして `500 INTERNAL_ERROR` とする（`SPEC-150` `REL-PAY-017`）。rollbackするのは確定のtransaction全体（Order・Allocation・counter・権利・Payment Binding・Case・Transport Idempotencyの記録と、同じtransactionで書いたAudit）である。`SPEC-160` §37 `OBS-AUD-012` のimportant failureのAuditは、rollbackしたtransactionには残らないため、既存の規則（`SPEC-160` §37。操作者と対象を安全に特定できる場合）に従って記録する。
 - **Response 200:** Order current state、state transition result、entitlement summary safe refs。provider raw bodyを返さない。
 - **Post verification:** `INV-010-02,03,04,07,10`。
-- **Trace:** `PAY-CFM-*`, `SPEC-150 §47`.
+- **Trace:** `PAY-CFM-*`, `SPEC-150 §47`, `REL-PAY-017`, `REL-REC-021`, `DB-PAY-008`.
 
 ### API-ADM-REC-005 — Reconcile Refund result
 
@@ -2811,6 +2814,7 @@ resolveConsistencyReviewCase()
 68. Bodyに `expected_updated_at` を定めるoperationは、その値を §10 のcanonical形式だけで受け（それ以外は `400 VALIDATION_FAILED`）、`updated_at` をmillisecondへ切り捨てた値と要求の値の一致で前提を判定する。responseの絶対時刻はmillisecondへ切り捨てて返す。その表の行の `updated_at` は、どの更新でもmillisecondの表記で前値より必ず進む（§10、`SPEC-100` `DB-TIM-004`、`UCR-100-007`）。
 69. FAQ・Announcementの管理mutation（`API-ADM-CNT-005`〜`008`・`015`、`011`〜`014`・`016`）は §46.1 の共通契約に従う。命令POSTのBodyは `{ expected_updated_at }` のstrict objectで、PATCHの `expected_updated_at` とともに必須とする。`expected_updated_at` を照合するのは初回の要求の判定の順序の中だけで、その不一致は `409 STATE_CONFLICT` で行を変えない（命令の初回の要求で既に目標stateのNOOPと、同じkeyのreplayは照合しない）（比較と `updated_at` の進め方は `SPEC-100` `DB-TIM-004`、`UCR-100-007`）。同じ `Idempotency-Key` で同じ内容の再送（§18.1 `API-IDM-006` の2のreplay）は判定の順序に進まず、行を変えず、記録とAuditを新たに書かずに `200` で現在の詳細を返す（記録の期限内に、PATCH・命令の成功後に再送しても `expected_updated_at` やstateの判定で `409` にならない）。初回の要求の命令の判定の順序は、`404`、目標stateと同じなら `200` のNOOP（行を変えず、記録を書き、AuditはNOOP）、許可stateでなければ `409`、`expected_updated_at` の不一致の `409`、遷移とする。PATCHできるstateは `DRAFT`・`PUBLISHED` で、`ARCHIVED` は `409`。命令POST・PATCHとも対象の行を `FOR UPDATE` でlockして判定し、別のkeyで同時に同じ命令が届いた場合は後の要求が `200` のNOOPになる（同じkeyで同じ内容の同時要求は §18.1 `API-IDM-009` で直列化され、先の要求がcommitすれば後の要求はreplayになる）。PATCHの判定の順序は、`404`、`ARCHIVED` の `409`、`expected_updated_at` の不一致の `409`、指定した編集Fieldの値（trim後）がすべて現在と同じなら `200` のNOOP（UPDATEせず `updated_at` を進めず、記録を書き、AuditはNOOPで `changed_fields` は空）、それ以外は更新（`changed_fields` は実際に値が変わったFieldだけ）とする。`published_at` は `publish` のたびに設定し直し、`restore-draft`・`archive`・PATCHは保持する。作成・PATCH・3つの命令は同じtransactionで本文を写さないAuditを書き、失敗したらrollbackする。NOOPは記録だけを書く最小のtransaction（`API-IDM-004`）を置かず、lockして判定したtransactionで記録と `NOOP` のAuditを書き、Auditの書込みが失敗すれば記録も残さずrollbackして成功を返さない（同じkeyの再送は初回の要求として判定し直す）。項目の制約、作成の当該Event（0件は `409`、2件以上は `500`）、Announcementのlistの `published_at` がNULLの行を先頭（`NULLS FIRST`）にするsortとcursorは §46.1 のとおりとする（`UCR-110-027`）。
 70. Public Contentの管理Operation（`API-ADM-CNT-001`〜`021`）は、DBから読んだ行が応答schema（形と不変条件だけを検査し、本文の長さ・`Cc`・許可originは検査しない）を満たさない場合と、§41 `API-ADM-READ-004` の2のOperationでEventが2件以上ある場合に、応答全体を `500 INTERNAL_ERROR`（`retryable: false`、`details: null`）とし、行を推測値で補わず除外もしない。mutationは返す詳細をcommitの前に検査し、満たさなければrollbackして行の変更・Transport Idempotencyの記録・Auditを残さず、別のtransactionでもAuditを書かない。公開readの `503 TEMPORARY_UNAVAILABLE`（`API-PUB-READ-006`）は変えない。
+71. `API-ADM-REC-004` は、確定のtransactionの前提（`SPEC-150` `REL-PAY-017`）が成り立たない場合、確定せず、Orderを `AWAITING_PAYMENT` なら `REVIEW_REQUIRED` にし、Caseを `SPEC-150` `REL-REC-021` で記録してcommitしてから `409 CONSISTENCY_REVIEW_REQUIRED`（`details: null`）を返し、Transport Idempotencyの記録を同じcommitで確定する（同じkeyの再送は現在の状態で評価し直す）。Payment Bindingの更新の一意制約（`23505`）では、確定のtransaction全体（Transport Idempotencyの記録とそのtransactionのAuditを含む）をrollbackして `500 INTERNAL_ERROR` を返し、`SPEC-160` §37 `OBS-AUD-012` のimportant failureのAuditは既存の規則に従って記録する（`UCR-150-011`）。
 
 ---
 
@@ -3327,3 +3331,11 @@ retry count / backoff / queue / operator RunbookはSPEC-150。本書§48.5はSPE
 - 変更しない場合の影響: 管理Operationごとに同じ不整合へのstatusと検査の範囲が異なり（L2-5の実装で `500` と `503` が混在しうる）、管理画面の表示とtestの期待値を仕様から導けない。EventとSponsor LogoのEventが2件以上の場合の応答が仕様にないまま実装される。
 - 影響を受ける可能性がある仕様書: SPEC-160（§37 に、本規則の `500` をimportant failureとして扱わずAuditを書かないことを、§59 に78を同じ改訂で追加）、SPEC-130（§57 のerror表の `500` の表示。変更不要）、SPEC-140（`SEC-WEB-026`。変更不要）、SPEC-170（Testの期待値は実装のWork PlanがTest Case IDを割り当てる。本文の変更は不要）、SPEC-190（`DEV-API-003`。変更不要）。
 - 範囲外として残す事項: Event（`API-ADM-CNT-001`・`002`）とSponsor LogoでEventが0件の場合の扱い（それぞれの規定に委ね、必要なら別のUCRで扱う）。Public Content以外の管理Operationの保存値の不整合（§21 の `500` の一般の扱いのまま。必要になれば同じ規則を広げる）。
+
+### UCR-070-004 — INCORPORATED（SPEC-070起票）
+
+- **Status:** `INCORPORATED`（本改訂 v2.35.0）。§32 手順13・15、§32.1、`API-ADM-REC-004` のPreconditionに、確定の前にStripeからPaymentIntentと `latest_charge` のChargeを取り直し、Business Confirmation transactionがOrder `CONFIRMED` と同じtransactionでPayment Bindingに記録することを加えた。§32.1 に、確定の前提（`SPEC-150` `REL-PAY-017`、`UCR-150-011`）の確認を参照として加えた。HTTP応答・error code・Operationは変えない。要求・理由・検討した別案は `SPEC-070` §55 `UCR-070-004` と `SPEC-150` §67 `UCR-150-011` に記録した。
+
+### UCR-150-011 — INCORPORATED（SPEC-150起票）
+
+- **Status:** `INCORPORATED`（本改訂 v2.35.0）。§32 手順15と §32.1 に、確定のtransactionの前提の確認と、成り立たない場合のOrder・Case・Receipt（`REVIEW_REQUIRED`）の記録を参照として加えた。`API-ADM-REC-004` と §61 Acceptance 71 に、前提が成り立たない場合はCaseをcommitしてから既存の `409 CONSISTENCY_REVIEW_REQUIRED` を返し、Transport Idempotencyの記録を書かないことを加えた（`SPEC-150` `REL-REC-018` の `API-ORD-002` と同じ扱い）。Pull Request #173 のレビューを受けて、Orderの変更は業務更新であり §18.1 `API-IDM-004` と食い違うため、記録は成功の場合と同じ位置でINSERTし、同じcommitで確定する形に改めた。同じレビューを受けて、§32 手順14に、`SPEC-070` §19 の11・12を手順14では確かめず手順15のtransactionが確かめることを加えた（`SPEC-070` `PAY-WHK-017`）。新しいOperation・error code・Stateは加えない。要求・理由・検討した別案は `SPEC-150` §67 `UCR-150-011` に記録した。
