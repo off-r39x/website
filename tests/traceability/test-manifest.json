@@ -51189,6 +51189,7 @@
       "upstream_rule_ids": [
         "API-ADM-CNT-009",
         "API-QRY-002",
+        "API-QRY-003",
         "API-QRY-004",
         "API-ADM-READ-002",
         "SPEC-110-46.1",

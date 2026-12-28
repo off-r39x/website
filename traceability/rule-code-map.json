@@ -10371,9 +10371,11 @@
       "rule_id": "API-QRY-003",
       "code_paths": [
         "apps/api/src/api/routes/admin-roles.ts",
-        "packages/api-contract/src/schemas/role-assignment.ts"
+        "packages/api-contract/src/schemas/role-assignment.ts",
+        "apps/api/src/api/routes/admin-announcements.ts",
+        "packages/db/src/transactions/announcements.ts"
       ],
-      "test_case_ids": ["TC-API-ADM-ROL-001-007"],
+      "test_case_ids": ["TC-API-ADM-ROL-001-007", "TC-API-ADM-CNT-009-101"],
       "notes": "PR-L2-4a API-ADM-ROL-001 Role Assignment list (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): the list query is the allowlist of SPEC-110 48.3.7 (limit, cursor, role, state, target_profile_ref, granted_from, granted_to); any other parameter, a repeated one or an empty one is 400 VALIDATION_FAILED before the store"
     },
     {
@@ -10713,7 +10715,7 @@
         "TC-API-ADM-CNT-010-102",
         "TC-API-ADM-CNT-010-103"
       ],
-      "notes": "PR-L2-5c-1 Announcement administration reads (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): GET /api/v1/admin/announcements behind public_content.manage; every Publication State of the single Event in published_at DESC NULLS FIRST, public_ref DESC order with a signed keyset cursor; five keys per item; read-only. Creation, edit and the publication commands (API-ADM-CNT-011..014, 016) are not implemented"
+      "notes": "PR-L2-5c-1 Announcement administration reads (G1 unit / G3 DB / G4 API, synthetic evidence; G5 security is met by the mutations of PR-L2-5c-2 / 5c-3; G8 not executed): GET /api/v1/admin/announcements behind public_content.manage; every Publication State of the single Event in published_at DESC NULLS FIRST, public_ref DESC order with a signed keyset cursor; five keys per item; read-only. Creation, edit and the publication commands (API-ADM-CNT-011..014, 016) are not implemented"
     },
     {
       "rule_id": "API-ADM-CNT-010",
@@ -10738,14 +10740,15 @@
         "TC-API-ADM-CNT-010-102",
         "TC-API-ADM-CNT-010-103"
       ],
-      "notes": "PR-L2-5c-1 Announcement administration reads (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): GET /api/v1/admin/announcements/{announcement_ref}; six keys, title and body as stored; an unknown reference is 404; read-only"
+      "notes": "PR-L2-5c-1 Announcement administration reads (G1 unit / G3 DB / G4 API, synthetic evidence; G5 security is met by the mutations of PR-L2-5c-2 / 5c-3; G8 not executed): GET /api/v1/admin/announcements/{announcement_ref}; six keys, title and body as stored; an unknown reference is 404; read-only"
     },
     {
       "rule_id": "API-ADM-READ-004",
       "code_paths": [
         "apps/api/src/api/routes/admin-announcements.ts",
         "packages/api-contract/src/schemas/announcement.ts",
-        "packages/db/src/transactions/announcements.ts"
+        "packages/db/src/transactions/announcements.ts",
+        "packages/db/src/updated-at.ts"
       ],
       "test_case_ids": [
         "TC-API-ADM-CNT-009-102",
@@ -10753,7 +10756,7 @@
         "TC-API-ADM-CNT-010-102",
         "TC-API-ADM-CNT-010-103"
       ],
-      "notes": "PR-L2-5c-1 Announcement administration reads (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): a stored row the response schema refuses (the list as a whole or the detail) and two or more Events are 500 INTERNAL_ERROR with no data; no Audit Event. The mutation half (check before commit) is not implemented"
+      "notes": "管理の Public Content の保存値の検査。資源ごとの対応は code_paths と TC を参照"
     }
   ]
 }
