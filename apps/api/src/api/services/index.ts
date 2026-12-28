@@ -28,6 +28,17 @@ export {
 } from "./checkout-activation.ts";
 export { type ConstraintTable, resolveConstraintViolation } from "./constraint-violation.ts";
 export {
+  type FaqDetailRecord,
+  type FaqItemStore,
+  type FaqListFilter,
+  type FaqListItemRecord,
+  type FaqListPosition,
+  type FaqReadResult,
+  type FaqState,
+  listFaqItems,
+  readFaqItem,
+} from "./faq-items.ts";
+export {
   type CancelClaim,
   type CancelContext,
   type CancelOrderResult,

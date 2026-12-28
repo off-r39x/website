@@ -17,6 +17,7 @@ import {
   createCurrentProfileRepository,
   createDatabase,
   createEntryPurchaseRepository,
+  createFaqItemRepository,
   createOrderCancellationRepository,
   createOwnerOrderReadRepository,
   createPrincipalRepository,
@@ -177,6 +178,7 @@ function assemble(config: ServerConfig, overrides: BootstrapOverrides) {
     ownerOrders: createOwnerOrderReadRepository(database.pool),
     roleAssignments: createRoleAssignmentRepository(database.pool),
     capabilityDenials: createCapabilityDenialRepository(database.pool),
+    faqItems: createFaqItemRepository(database.pool),
     auditWriteFailures,
     // API-PUR-ENTRY-001, API-PUR-CART-001 and API-CHK-001: the Checkout is started by the same service in both ways.
     purchaseStart: {

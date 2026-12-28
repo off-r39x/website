@@ -65,6 +65,15 @@ export {
   createEntryPurchaseRepository,
 } from "./transactions/entry-purchase.ts";
 export type {
+  FaqDetailRow,
+  FaqList,
+  FaqListFilter,
+  FaqListItemRow,
+  FaqListPage,
+  FaqRead,
+} from "./transactions/faq-items.ts";
+export { createFaqItemRepository } from "./transactions/faq-items.ts";
+export type {
   OrderCancelAttemptResult,
   OrderCancelContext,
   OrderCancelContextInput,

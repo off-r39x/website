@@ -10655,6 +10655,55 @@
       "code_paths": ["apps/api/src/api/middleware/public-content-guard.ts"],
       "test_case_ids": ["TC-SEC-AZ-009-001"],
       "notes": "PR #186 review: the target reference of the Capability denial Audit is validated and lower-cased as a publicRefInput (synthetic evidence; G8 not executed)"
+    },
+    {
+      "rule_id": "API-ADM-CNT-003",
+      "code_paths": [
+        "apps/api/src/api/routes/admin-faqs.ts",
+        "apps/api/src/api/services/faq-items.ts",
+        "packages/api-contract/src/schemas/faq-admin.ts",
+        "packages/api-contract/src/admin-faqs-rpc.ts",
+        "packages/db/src/transactions/faq-items.ts",
+        "apps/api/src/api/routes.ts"
+      ],
+      "test_case_ids": [
+        "TC-API-ADM-CNT-003-001",
+        "TC-API-ADM-CNT-003-002",
+        "TC-API-ADM-CNT-003-003",
+        "TC-API-ADM-CNT-003-004",
+        "TC-API-ADM-CNT-003-005",
+        "TC-API-ADM-CNT-003-006",
+        "TC-API-ADM-CNT-003-007"
+      ],
+      "notes": "PR-L2-5b-1 FAQ administration reads (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): the list of every Publication State of the single Event, sort_order then public_ref, with a signed cursor bound to the state filter"
+    },
+    {
+      "rule_id": "API-ADM-CNT-004",
+      "code_paths": [
+        "apps/api/src/api/routes/admin-faqs.ts",
+        "apps/api/src/api/services/faq-items.ts",
+        "packages/api-contract/src/schemas/faq-admin.ts",
+        "packages/api-contract/src/admin-faqs-rpc.ts",
+        "packages/db/src/transactions/faq-items.ts",
+        "apps/api/src/api/routes.ts"
+      ],
+      "test_case_ids": [
+        "TC-API-ADM-CNT-004-001",
+        "TC-API-ADM-CNT-004-002",
+        "TC-API-ADM-CNT-004-003"
+      ],
+      "notes": "PR-L2-5b-1 FAQ administration reads (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): the detail of one FAQ of the single Event, 404 for an unknown reference"
+    },
+    {
+      "rule_id": "API-ADM-READ-004",
+      "code_paths": [
+        "apps/api/src/api/routes/admin-faqs.ts",
+        "packages/api-contract/src/schemas/faq-admin.ts",
+        "packages/db/src/transactions/faq-items.ts",
+        "packages/db/src/updated-at.ts"
+      ],
+      "test_case_ids": ["TC-API-ADM-CNT-003-007", "TC-API-ADM-CNT-004-003"],
+      "notes": "管理の Public Content の保存値の検査。資源ごとの対応は code_paths と TC を参照"
     }
   ]
 }

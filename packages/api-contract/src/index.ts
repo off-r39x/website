@@ -1,3 +1,4 @@
+export { createAdminFaqsRpc } from "./admin-faqs-rpc.ts";
 export { createAdminRolesRpc } from "./admin-roles-rpc.ts";
 export { createPublicReadRpc } from "./public-rpc.ts";
 export { type AppType, createPublicRpc } from "./rpc.ts";
@@ -16,6 +17,16 @@ export {
   errorStatuses,
   type ItemFailure,
 } from "./schemas/errors.ts";
+export {
+  type AdminFaqDetail,
+  type AdminFaqList,
+  type AdminFaqListItem,
+  adminFaqDetailSchema,
+  adminFaqListItemSchema,
+  adminFaqListResponseSchema,
+  faqListQuerySchema,
+  faqRefParamSchema,
+} from "./schemas/faq-admin.ts";
 export { type ListData, listDataSchema, listQuerySchema, pageQuery } from "./schemas/list.ts";
 export {
   type CartPurchaseRequest,

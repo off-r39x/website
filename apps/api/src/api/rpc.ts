@@ -4,6 +4,7 @@
 import type { Hono } from "hono";
 import type { ApiEnvironment } from "./failure.ts";
 import { createAdminContentRoutes } from "./routes/admin-content.ts";
+import { type AdminFaqsRouteDependencies, createAdminFaqsRoutes } from "./routes/admin-faqs.ts";
 import { createAdminGoodsRoutes } from "./routes/admin-goods.ts";
 import { createAdminHandoffsRoutes } from "./routes/admin-handoffs.ts";
 import { createAdminKaraokeRoutes } from "./routes/admin-karaoke.ts";
@@ -49,7 +50,8 @@ export function mountRpcRoutes(
     OwnerOrderRouteDependencies &
     OrderCancelRouteDependencies &
     CheckoutRouteDependencies &
-    AdminRolesRouteDependencies,
+    AdminRolesRouteDependencies &
+    AdminFaqsRouteDependencies,
 ): void {
   app.route("/", createPublicRoutes(dependencies));
   app.route("/", createSelfProfileRoutes(dependencies));
@@ -77,6 +79,7 @@ export function mountRpcRoutes(
   app.route("/", createAdminGoodsRoutes());
   app.route("/", createAdminHandoffsRoutes());
   app.route("/", createAdminContentRoutes());
+  app.route("/", createAdminFaqsRoutes(dependencies));
   app.route("/", createAdminRolesRoutes(dependencies));
   app.route("/", createAdminRecoveryRoutes());
 }
