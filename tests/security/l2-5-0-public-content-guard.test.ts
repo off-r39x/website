@@ -15,6 +15,11 @@ import {
 } from "../../packages/auth/src/index.ts";
 import { createLogger } from "../../packages/observability/src/index.ts";
 import {
+  createRecordingAuditWriteFailureMetrics,
+  METRIC_FAILURE_MARKER,
+  type RecordingAuditWriteFailureMetrics,
+} from "../harness/api/audit-write-failure-metrics.ts";
+import {
   type CapabilityDenialMode,
   createRecordingCapabilityDenialStore,
   type RecordingCapabilityDenialStore,
@@ -66,6 +71,7 @@ interface RigOptions {
   /** Sets the execution and Operation of the request context, as the route table does for a registered route. */
   withExecution?: boolean;
   handler?: () => void;
+  auditWriteFailures?: RecordingAuditWriteFailureMetrics;
 }
 
 function rig(options: RigOptions = {}) {
@@ -103,6 +109,7 @@ function rig(options: RigOptions = {}) {
     auth: options.omit === "auth" ? undefined : { verifier, store },
     principalHooks: options.omit === "principalHooks" ? undefined : hooks,
     ...(options.omit === "capabilityDenials" ? {} : { capabilityDenials: denials }),
+    ...(options.auditWriteFailures ? { auditWriteFailures: options.auditWriteFailures } : {}),
   });
   const app = new Hono<ApiEnvironment>();
   app.use("*", requestContextMiddleware({ logger }));
@@ -309,14 +316,22 @@ describe("TC-SEC-AZ-009-001 the guard of the public content administration refus
     expect(r.denials.calls[0]?.requestId).toBe("00000000-0000-4000-8000-0000000005c1");
   });
 
-  it("TC-SEC-AZ-009-001 (c-3) the target of the denial is null unless the route supplies a lower-case canonical UUID: a value that is not a UUID, an upper-case UUID, a UUID with spaces, a non-string and null all record null; the Public Reference of the route is recorded as it is", async () => {
+  it("TC-SEC-AZ-009-001 (c-3) the target of the denial is the route's value read as a §9 Public Reference (publicRefInput): a canonical UUID of any letter case is recorded lower-cased; anything else (not a UUID, spaces, nil, max, version 0 or 9, variant c, a non-string, null) records null, and the answer stays 403", async () => {
+    const mixed = "ABCDEF01-2345-4ABC-8def-0123456789AB";
     const cases: [unknown, string | null][] = [
       [TARGET_REF, TARGET_REF],
+      [TARGET_REF.toUpperCase(), TARGET_REF],
+      [mixed, mixed.toLowerCase()],
       ["not-a-uuid", null],
-      [TARGET_REF.toUpperCase(), null],
       [` ${TARGET_REF}`, null],
       [`${TARGET_REF} `, null],
       ["00000000-0000-4000-8000-0000000005f", null],
+      ["00000000-0000-0000-0000-000000000000", null],
+      ["ffffffff-ffff-ffff-ffff-ffffffffffff", null],
+      ["FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF", null],
+      ["00000000-0000-0000-8000-0000000005f1", null],
+      ["00000000-0000-9000-8000-0000000005f1", null],
+      ["00000000-0000-4000-c000-0000000005f1", null],
       ["", null],
       [null, null],
       [undefined, null],
@@ -327,7 +342,7 @@ describe("TC-SEC-AZ-009-001 the guard of the public content administration refus
         kind: "no_role",
         denialTargetRef: () => supplied as string | null,
       });
-      expect((await r.send()).status).toBe(403);
+      expect((await r.send()).status, String(supplied)).toBe(403);
       expect(r.denials.calls, String(supplied)).toHaveLength(1);
       expect(r.denials.calls[0]?.targetRef, String(supplied)).toBe(expected);
       expect(r.denials.calls[0]?.targetType, String(supplied)).toBe("PUBLIC_CONTENT");
@@ -390,6 +405,58 @@ describe("TC-SEC-AZ-009-001 the guard of the public content administration refus
         ).toHaveLength(1);
       }
     });
+
+  for (const [mode, reason] of [
+    ["temporary", "temporary_failure"],
+    ["unexpected", "unexpected_error"],
+    ["throws", "unexpected_error"],
+  ] as const)
+    it(`TC-SEC-AZ-009-001 (d-4) with a denial store in mode ${mode}, r39x_audit_write_failures_total is counted once with the Operation and reason_category ${reason}; the log is written as before and the answer stays 403`, async () => {
+      const metrics = createRecordingAuditWriteFailureMetrics();
+      const r = rig({
+        kind: "staff_only",
+        mode,
+        withExecution: true,
+        auditWriteFailures: metrics,
+      });
+      const res = await r.send();
+      expect(res.status).toBe(403);
+      expect((r.thrown[0] as AuthFailure).kind).toBe("denied");
+      expect(metrics.calls).toEqual([{ operation: "API-ADM-CNT-007", reason }]);
+      expect(writeFailures(r.records)).toHaveLength(1);
+    });
+
+  it("TC-SEC-AZ-009-001 (d-5) a metric that throws changes nothing: the answer is the same 403 AuthFailure denied, the write_failed log is still written once, and the thrown text reaches no log and no body", async () => {
+    for (const mode of ["temporary", "unexpected", "throws"] as const) {
+      const metrics = createRecordingAuditWriteFailureMetrics({ throws: true });
+      const r = rig({ kind: "no_role", mode, auditWriteFailures: metrics });
+      const res = await r.send();
+      expect(res.status, mode).toBe(403);
+      expect(r.thrown, mode).toHaveLength(1);
+      expect(r.thrown[0], mode).toBeInstanceOf(AuthFailure);
+      expect((r.thrown[0] as AuthFailure).kind, mode).toBe("denied");
+      expect(metrics.calls, mode).toHaveLength(1);
+      expect(writeFailures(r.records), mode).toHaveLength(1);
+      expect(JSON.stringify(r.records), mode).not.toContain(METRIC_FAILURE_MARKER);
+      expect(await res.text(), mode).not.toContain(METRIC_FAILURE_MARKER);
+    }
+  });
+
+  it("TC-SEC-AZ-009-001 (d-6) the metric is not counted when the denial Audit is written, for a refusal before an Actor can be resolved, or for an Administrator", async () => {
+    const metrics = createRecordingAuditWriteFailureMetrics();
+    expect((await rig({ kind: "staff_only", auditWriteFailures: metrics }).send()).status).toBe(
+      403,
+    );
+    for (const kind of ["unverified", "no_profile"] as const)
+      expect(
+        (await rig({ kind, mode: "temporary", auditWriteFailures: metrics }).send()).status,
+        kind,
+      ).toBe(403);
+    expect(
+      (await rig({ kind: "admin", mode: "temporary", auditWriteFailures: metrics }).send()).status,
+    ).toBe(200);
+    expect(metrics.calls).toEqual([]);
+  });
 
   it("TC-SEC-AZ-009-001 (d-3) a denialTargetRef of the route that throws changes nothing: the answer is still the 403 denied, the store is called once with a null target, and no audit failure is logged", async () => {
     for (const kind of ["staff_only", "no_role"] as const) {

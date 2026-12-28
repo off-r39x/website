@@ -16761,7 +16761,8 @@
         "PR-L1-2e-3: the root runtime surface has createOrderCancellationRepository (28 names), a new Operation's read and release (SPEC-110 section 30), not an implementation detail",
         "PR-L1-3c: @off-r39x/db also exports createCheckoutContinuationRepository (the NOOP record of API-CHK-001), 32 runtime names in all",
         "PR-L2-4a: @off-r39x/db root also exports createRoleAssignmentRepository (the Role Assignment list of API-ADM-ROL-001), so it exports exactly the 33 runtime names (with createCheckoutContinuationRepository of PR-L1-3c)",
-        "PR-L2-5-0: @off-r39x/db root also exports createCapabilityDenialRepository (the Capability denial Audit of API-ADM-CNT-*, SPEC-160 section 36.3), so it exports exactly the 34 runtime names; the DB-TIM-004 functions of packages/db/src/updated-at.ts (advanceUpdatedAtSql, expectedUpdatedAtMatchSql, updatedAtWireSql, timestampWireSql) are internal to packages/db and not exported from the root"
+        "PR-L2-5-0: @off-r39x/db root also exports createCapabilityDenialRepository (the Capability denial Audit of API-ADM-CNT-*, SPEC-160 section 36.3), so it exports exactly the 34 runtime names; the DB-TIM-004 functions of packages/db/src/updated-at.ts (advanceUpdatedAtSql, expectedUpdatedAtMatchSql, updatedAtWireSql, timestampWireSql) are internal to packages/db and not exported from the root",
+        "PR #186 review: expectedUpdatedAtParameter of packages/db/src/updated-at.ts is not exported from the root either"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -49473,11 +49474,17 @@
       "test_case_id": "TC-TST-OBS-005-001",
       "level": "API",
       "suite": "api",
-      "upstream_rule_ids": ["TST-OBS-005", "SEC-AZ-010"],
+      "upstream_rule_ids": [
+        "TST-OBS-005",
+        "SEC-AZ-010",
+        "SPEC-160-36.3",
+        "SPEC-160-42",
+        "OBS-MET-001"
+      ],
       "system_invariant_ids": [],
       "api_operation_ids": ["API-ADM-ROL-001", "API-ADM-ROL-002", "API-ADM-ROL-003"],
       "db_constraint_names": [],
-      "preconditions": "createApp with a stub Principal source, the in-memory rate limit, a recording logger and the recording Role Assignment store of tests/harness/api/role-assignment-rig.ts (the mutation store contract is declared by the harness, not imported); no database, clock or provider; ROLE.* fault points are this harness's own injection points, not SPEC-170 section 20 Fault Points; the failed/unexpected case is the store's setDenial result, not an injection point",
+      "preconditions": "createApp with a stub Principal source, the in-memory rate limit, a recording logger and the recording Role Assignment store of tests/harness/api/role-assignment-rig.ts (the mutation store contract is declared by the harness, not imported); the recording audit write failure metrics of tests/harness/api/audit-write-failure-metrics.ts; no database, clock or provider; ROLE.* fault points are this harness's own injection points, not SPEC-170 section 20 Fault Points; the failed/unexpected case is the store's setDenial result, not an injection point",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -49489,7 +49496,8 @@
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
       "expected_observability": [
-        "One observability.audit.write_failed (ERROR) per refusal; failure_class TEMPORARY_FAILURE and no error_code for a temporary failure (ROLE.DENIAL_UNAVAILABLE), failure_class null (the key present) and error_code UNEXPECTED_INTERNAL_ERROR for any other failure (a failed unexpected result, ROLE.DENIAL_THROWS); the last-Administrator security event is still emitted once"
+        "One observability.audit.write_failed (ERROR) per refusal; failure_class TEMPORARY_FAILURE and no error_code for a temporary failure (ROLE.DENIAL_UNAVAILABLE), failure_class null (the key present) and error_code UNEXPECTED_INTERNAL_ERROR for any other failure (a failed unexpected result, ROLE.DENIAL_THROWS); the last-Administrator security event is still emitted once",
+        "PR #186 review: r39x_audit_write_failures_total is counted once per failed denial audit of the Capability gate (the Operation of API-ADM-ROL-001 / 002 / 003) and of a refusal after the guard (self, actor revoked, last Administrator), with reason_category temporary_failure or unexpected_error; a metric that throws changes no status, code or log; a written audit or no tried audit counts nothing"
       ],
       "sensitivity_class": "synthetic",
       "critical": true
@@ -50791,7 +50799,8 @@
       "expected_http": null,
       "expected_domain_postconditions": [
         "PR-L2-5-0 L2-5 common helper (G1 unit, synthetic evidence; G8 not executed): advanceUpdatedAtSql, expectedUpdatedAtMatchSql and updatedAtWireSql return exactly greatest(transaction_timestamp(), date_trunc('milliseconds', <column>) + interval '1 millisecond'), (date_trunc('milliseconds', <column>) = $n::timestamptz) and a CASE that is NULL for NULL, to_char(date_trunc('milliseconds', <column>) AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"') for an instant from 0001-01-01 to before 10000-01-01, and the text 'out-of-range' otherwise; timestampWireSql returns the same CASE for any lower-case identifier or <alias>.<identifier> column (updatedAtWireSql is the updated_at form) and rejects any other column with a fixed message; the text 'out-of-range' is not accepted by isoUtcTimestampSchema",
-        "The only dollar sign of a fragment is the placeholder of the match; a column that is not updated_at or <alias>.updated_at (advanceUpdatedAtSql, expectedUpdatedAtMatchSql, updatedAtWireSql) or not <identifier> or <alias>.<identifier> (timestampWireSql), where an identifier starts with a lower-case letter, continues with [a-z0-9_], has at most 63 characters in each part, and at most one <alias>. is allowed, and a parameter that is not an integer from 1 to 65535, throw an Error whose fixed message holds no value; no fragment holds a semicolon or a comment"
+        "The only dollar sign of a fragment is the placeholder of the match; a column that is not updated_at or <alias>.updated_at (advanceUpdatedAtSql, expectedUpdatedAtMatchSql, updatedAtWireSql) or not <identifier> or <alias>.<identifier> (timestampWireSql), where an identifier starts with a lower-case letter, continues with [a-z0-9_], has at most 63 characters in each part, and at most one <alias>. is allowed, and a parameter that is not an integer from 1 to 65535, throw an Error whose fixed message holds no value; no fragment holds a semicolon or a comment",
+        "PR #186 review: expectedUpdatedAtParameter returns null for a year-0000 value (accepted by isoUtcTimestampSchema, refused by PG17 timestamptz), so the comparison matches no row (409), and returns a value of the years 0001-9999 unchanged"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -50816,7 +50825,8 @@
       "expected_domain_postconditions": [
         "PR-L2-5-0 L2-5 common helper (G3 DB, synthetic evidence; G8 not executed): for a row at ...12.123999 the match is true for ...12.123, false for ...12.124 and ...12.122, and NULL for a NULL expectation; the wire value truncates (...12.999999 is ...12.999)",
         "An UPDATE with the advance fragment sets ...124000 from ...123999 and, in the same transaction, ...125000; the wire value changes every time and the value held before no longer matches; from ...123000 and ...123500 the result is ...124000; a row in the past is set to transaction_timestamp() and a second UPDATE in the same transaction still moves the wire value forward",
-        "timestampWireSql returns the wire value for an instant inside the years 0001-9999 (0001-01-01 00:00:00+00 and 9999-12-31 23:59:59.9995+00 truncated to the millisecond), the text 'out-of-range' for a BC instant (including 0001-12-31 23:59:59.999999+00 BC), the year 10000, infinity and -infinity, and NULL for NULL, with the same results under the session TimeZone UTC, Asia/Tokyo and America/Los_Angeles (SET LOCAL in the same transaction), and 9999-12-31 23:59:59.999999+00 truncated to 9999-12-31T23:59:59.999Z; updatedAtWireSql returns 'out-of-range' for an updated_at set to a BC instant"
+        "timestampWireSql returns the wire value for an instant inside the years 0001-9999 (0001-01-01 00:00:00+00 and 9999-12-31 23:59:59.9995+00 truncated to the millisecond), the text 'out-of-range' for a BC instant (including 0001-12-31 23:59:59.999999+00 BC), the year 10000, infinity and -infinity, and NULL for NULL, with the same results under the session TimeZone UTC, Asia/Tokyo and America/Los_Angeles (SET LOCAL in the same transaction), and 9999-12-31 23:59:59.999999+00 truncated to 9999-12-31T23:59:59.999Z; updatedAtWireSql returns 'out-of-range' for an updated_at set to a BC instant",
+        "PR #186 review: binding expectedUpdatedAtParameter of 0000-01-01T00:00:00.000Z (null) or 0001-01-01T00:00:00.000Z to the match is no error and selects no row, the row's own wire value selects it, and the raw year-0000 text fails with SQLSTATE 22008"
       ],
       "expected_db_postconditions": [
         "A statement that does not UPDATE (the lock-and-judge SELECT of a NOOP) leaves updated_at unchanged to the microsecond; the harness sets and reads updated_at to the microsecond on app.events, app.faq_items, app.announcements and app.sponsor_logos"
@@ -50836,12 +50846,15 @@
         "OBS-AUD-005",
         "AR-ROLE-012",
         "SEC-ABU-029",
-        "SPEC-110-46.1-10"
+        "SPEC-110-46.1-10",
+        "SPEC-110-9",
+        "SPEC-160-42",
+        "OBS-MET-001"
       ],
       "system_invariant_ids": [],
       "api_operation_ids": [],
       "db_constraint_names": [],
-      "preconditions": "A small Hono app with the request context middleware, createPublicContentGuard and an onError that records the thrown ApiFailure / AuthFailure; a stub token verifier and Principal source, a no-op rate limit hook set, a recording logger and the recording Capability denial store of tests/harness/api/capability-denial-store.ts (the port is declared by the harness, not imported); no database, clock or provider",
+      "preconditions": "A small Hono app with the request context middleware, createPublicContentGuard and an onError that records the thrown ApiFailure / AuthFailure; a stub token verifier and Principal source, a no-op rate limit hook set, a recording logger and the recording Capability denial store of tests/harness/api/capability-denial-store.ts (the port is declared by the harness, not imported) and the recording audit write failure metrics of tests/harness/api/audit-write-failure-metrics.ts; no database, clock or provider",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -50849,13 +50862,15 @@
       "expected_http": [403, 401, 503, 200, 400, 404, 409],
       "expected_domain_postconditions": [
         "PR-L2-5-0 L2-5 common helper (G5 security, synthetic evidence; G8 not executed): a missing dependency or a failed resource prerequisite is 503 before any token is verified or Principal read and writes no denial; no token (401), an Email that is not verified and a verified Principal with no Business Profile are refused with no denial",
-        "A Staff-only Principal and a Principal with no Role get the existing AuthFailure denied (403) rethrown and the store is called exactly once with the Operation given to the guard, public_content.manage, the response's request id, an execution id, actor type STAFF or AUTHENTICATED_USER, the Actor's Business Profile, target type PUBLIC_CONTENT and a target reference only when the route supplies a lower-case canonical UUID (otherwise null); the input holds no body, query or header value",
-        "A store that answers failed temporary, failed unexpected or throws leaves the refusal unchanged and logs observability.audit.write_failed once at ERROR; an Administrator (also with Staff) reaches the handler with authorizationConfirmed set and no denial; the Role is read on every request; a 400, 404 or 409 thrown after the guard writes no denial; request headers, query and body naming a Role change nothing; a denialTargetRef of the route that throws leaves the answer a 403 denied, the store is called once with a null target and no audit failure is logged"
+        "A Staff-only Principal and a Principal with no Role get the existing AuthFailure denied (403) rethrown and the store is called exactly once with the Operation given to the guard, public_content.manage, the response's request id, an execution id, actor type STAFF or AUTHENTICATED_USER, the Actor's Business Profile, target type PUBLIC_CONTENT and a target reference that is the route's value read as a SPEC-110 section 9 publicRefInput (a canonical UUID of any letter case, recorded lower-cased; otherwise null); the input holds no body, query or header value",
+        "A store that answers failed temporary, failed unexpected or throws leaves the refusal unchanged and logs observability.audit.write_failed once at ERROR; an Administrator (also with Staff) reaches the handler with authorizationConfirmed set and no denial; the Role is read on every request; a 400, 404 or 409 thrown after the guard writes no denial; request headers, query and body naming a Role change nothing; a denialTargetRef of the route that throws leaves the answer a 403 denied, the store is called once with a null target and no audit failure is logged",
+        "PR #186 review: the target reference of a denial is the route's value read as a SPEC-110 section 9 publicRefInput, so a canonical UUID of any letter case is recorded lower-cased and nil, max, version 0 or 9, variant c, surrounding spaces and non-strings record null, the answer staying 403"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
       "expected_observability": [
-        "One CAPABILITY_DENIED security event per refusal; observability.audit.write_failed once per failed denial audit"
+        "One CAPABILITY_DENIED security event per refusal; observability.audit.write_failed once per failed denial audit",
+        "PR #186 review: r39x_audit_write_failures_total is counted once per failed denial audit with the Operation and reason_category temporary_failure (failed temporary) or unexpected_error (failed unexpected or a throwing store); a metric that throws changes neither the 403 nor the log and its text is logged nowhere; a written audit, a refusal before an Actor and an Administrator count nothing"
       ],
       "sensitivity_class": "synthetic",
       "critical": true
@@ -50889,6 +50904,48 @@
       "expected_observability": [],
       "sensitivity_class": "synthetic",
       "critical": true
+    },
+    {
+      "test_case_id": "TC-SPEC-160-36-3-002",
+      "level": "Observability",
+      "suite": "observability",
+      "upstream_rule_ids": ["SPEC-160-36.3", "SPEC-160-42", "OBS-MET-001", "OBS-MET-002"],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "createAuditWriteFailureMetrics of packages/observability in process with a synthetic bounded set of Operation IDs; no database, network or provider",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": ["PR #186 review (synthetic evidence; G8 not executed): reason_category is exactly temporary_failure or unexpected_error; an operation or reason outside the bounded sets throws Invalid metric label and counts nothing"],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": ["r39x_audit_write_failures_total has only the labels environment, operation and reason_category, is published only for a counted series and adds 1 per failure in separate series"],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-SPEC-160-36-3-003",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": ["SPEC-160-36.3", "SPEC-160-42", "OBS-MET-001"],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "bootstrap() with a synthetic env, a double of the database package and of the server and the memory rate limit store; createApp wrapped in a spy; no database or socket",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": ["PR #186 review (synthetic evidence; G8 not executed): createApp receives auditWriteFailures, empty at start, labelled with the configured environment, accepting every Operation ID of the release and refusing an unknown one"],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": ["r39x_audit_write_failures_total of the started process has the configured environment label"],
+      "sensitivity_class": "synthetic",
+      "critical": false
     }
   ]
 }

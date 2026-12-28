@@ -3,6 +3,7 @@ import { isoUtcTimestampSchema } from "../../packages/api-contract/src/schemas/c
 import {
   advanceUpdatedAtSql,
   expectedUpdatedAtMatchSql,
+  expectedUpdatedAtParameter,
   timestampWireSql,
   updatedAtWireSql,
 } from "../../packages/db/src/updated-at.ts";
@@ -58,6 +59,20 @@ describe("TC-DB-TIM-004-001 the DB-TIM-004 fragments are exactly the specified e
     expect(updatedAtWireSql("f.updated_at")).toBe(timestampWireSql("f.updated_at"));
     expect(timestampWireSql("updated_at")).toBe(updatedAtWireSql("updated_at"));
     expect(timestampWireSql("f.published_at")).not.toContain("\n");
+  });
+
+  it("TC-DB-TIM-004-001 (h) expectedUpdatedAtParameter turns a year-0000 value (canonical for the schema, refused by PG17 timestamptz) into null, so it matches no row (409), and returns every value of the years 0001-9999 unchanged", () => {
+    for (const value of ["0000-01-01T00:00:00.000Z", "0000-12-31T23:59:59.999Z"]) {
+      // The form is accepted by the request schema (it is not a 400); only the bound parameter differs.
+      expect(isoUtcTimestampSchema.safeParse(value).success, value).toBe(true);
+      expect(expectedUpdatedAtParameter(value), value).toBeNull();
+    }
+    for (const value of [
+      "0001-01-01T00:00:00.000Z",
+      "2099-05-01T00:00:12.123Z",
+      "9999-12-31T23:59:59.999Z",
+    ])
+      expect(expectedUpdatedAtParameter(value), value).toBe(value);
   });
 
   it("TC-DB-TIM-004-001 (c-3) the fixed text 'out-of-range' is not accepted by isoUtcTimestampSchema, so a response that carries it fails validation (500), while a wire value is accepted", () => {

@@ -5,6 +5,7 @@ import * as dbPackage from "../../packages/db/src/index.ts";
 import {
   advanceUpdatedAtSql,
   expectedUpdatedAtMatchSql,
+  expectedUpdatedAtParameter,
   timestampWireSql,
   updatedAtWireSql,
 } from "../../packages/db/src/updated-at.ts";
@@ -286,6 +287,28 @@ describe("TC-DB-TIM-004-002 the fragments of DB-TIM-004 on a real PostgreSQL 17:
     await setUpdatedAtMicros(admin, "app.faq_items", FAQ_REF, "2099-05-01T00:00:12.123999Z");
     await inRolledBackTransaction(async (client) => {
       expect((await judge(client, null)).wire).toBe("2099-05-01T00:00:12.123Z");
+    });
+  });
+
+  it("TC-DB-TIM-004-002 (h) a year-0000 expectation bound through expectedUpdatedAtParameter is null: no error and no row; 0001-01-01 is no error and no row either; the raw year-0000 text fails with SQLSTATE 22008 (why the helper is needed)", async () => {
+    await setUpdatedAtMicros(admin, "app.faq_items", FAQ_REF, "2099-05-01T00:00:12.123999Z");
+    const select = `SELECT public_ref FROM app.faq_items WHERE ${expectedUpdatedAtMatchSql("updated_at", 1)}`;
+    await inRolledBackTransaction(async (client) => {
+      // The control: the statement does select the row for its own wire value.
+      const held = await client.query(select, [
+        expectedUpdatedAtParameter("2099-05-01T00:00:12.123Z"),
+      ]);
+      expect(held.rows).toHaveLength(1);
+      for (const value of ["0000-01-01T00:00:00.000Z", "0001-01-01T00:00:00.000Z"]) {
+        const result = await client.query(select, [expectedUpdatedAtParameter(value)]);
+        expect(result.rows, value).toHaveLength(0);
+      }
+    });
+    // The failed statement aborts its transaction, so it has its own.
+    await inRolledBackTransaction(async (client) => {
+      await expect(client.query(select, ["0000-01-01T00:00:00.000Z"])).rejects.toMatchObject({
+        code: "22008",
+      });
     });
   });
 });

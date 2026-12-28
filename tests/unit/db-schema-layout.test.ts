@@ -223,6 +223,7 @@ describe("TC-DEV-DB-001-001 db package public surface", () => {
     // PR-L2-5-0: the DB-TIM-004 fragments are internal to packages/db (repositories import them relatively).
     expect(rootModule).not.toHaveProperty("advanceUpdatedAtSql");
     expect(rootModule).not.toHaveProperty("expectedUpdatedAtMatchSql");
+    expect(rootModule).not.toHaveProperty("expectedUpdatedAtParameter");
     expect(rootModule).not.toHaveProperty("updatedAtWireSql");
     expect(rootModule).not.toHaveProperty("timestampWireSql");
   });
