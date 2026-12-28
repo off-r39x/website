@@ -10756,6 +10756,18 @@
       ],
       "test_case_ids": ["TC-API-006-002", "TC-API-006-501"],
       "notes": "PR-L2-5d-1 API-ADM-CNT-017 / 018 Sponsor Logo admin reads (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): the Sponsor Logo list and detail are read with API-ADM-CNT-017 / 018 (state filter, server-side cursor, sort_order ASC then public_ref ASC); an unknown Public Reference is not found; a database failure is 503 and is never shown as an empty list. Create, edit and the Publication State change (019 to 021) are not implemented"
+    },
+    {
+      "rule_id": "API-ADM-READ-004",
+      "code_paths": [
+        "apps/api/src/api/routes/admin-sponsor-logos.ts",
+        "apps/api/src/api/services/sponsor-logo-admin.ts",
+        "packages/api-contract/src/schemas/sponsor-logo.ts",
+        "packages/db/src/transactions/admin-sponsor-logos.ts",
+        "packages/db/src/updated-at.ts"
+      ],
+      "test_case_ids": ["TC-API-006-206", "TC-API-006-002", "TC-API-006-501"],
+      "notes": "管理の Public Content の保存値の検査。資源ごとの対応は code_paths と TC を参照"
     }
   ]
 }
