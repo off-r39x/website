@@ -322,3 +322,39 @@ export async function installCounterCorruption(admin: Client): Promise<{
     },
   };
 }
+
+/**
+ * The advisory lock of the initial data seed (SPEC-100 DB-SEED-002), which a PATCH with a `currency` takes too (SPEC-110 §48.1
+ * Currency). The key is written out here, not imported, so that the implementation cannot change both sides at once.
+ */
+export const takeSeedLock = "SELECT pg_advisory_xact_lock(hashtext('app:initial-data-seed'))";
+
+export async function backendPidOf(client: Client): Promise<number> {
+  return Number((await client.query("SELECT pg_backend_pid() AS pid")).rows[0].pid);
+}
+
+/** The app_api_runtime backends that PostgreSQL reports as waiting for the very advisory lock `holderPid` holds (pg_locks). */
+export async function advisoryWaitersOf(admin: Client, holderPid: number): Promise<number[]> {
+  return (
+    await admin.query(
+      `SELECT w.pid FROM pg_locks w
+         JOIN pg_locks h ON h.locktype = w.locktype AND h.database = w.database AND h.classid = w.classid
+                        AND h.objid = w.objid AND h.objsubid = w.objsubid AND h.granted
+         JOIN pg_stat_activity a ON a.pid = w.pid AND a.usename = 'app_api_runtime'
+        WHERE w.locktype = 'advisory' AND NOT w.granted AND h.pid = $1 ORDER BY w.pid`,
+      [holderPid],
+    )
+  ).rows.map((row) => row.pid as number);
+}
+
+/** How many advisory locks `pid` holds. */
+export async function advisoryLocksHeldBy(admin: Client, pid: number): Promise<number> {
+  return Number(
+    (
+      await admin.query(
+        "SELECT count(*)::int AS n FROM pg_locks WHERE locktype = 'advisory' AND granted AND pid = $1",
+        [pid],
+      )
+    ).rows[0].n,
+  );
+}

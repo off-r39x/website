@@ -51438,7 +51438,13 @@
       "test_case_id": "TC-API-ADM-ENT-SALES-003-016",
       "level": "DB",
       "suite": "db",
-      "upstream_rule_ids": ["API-ADM-ENT-SALES-003", "DB-IDM-002", "DB-TIM-003", "SEC-API-013"],
+      "upstream_rule_ids": [
+        "API-ADM-ENT-SALES-003",
+        "DB-IDM-002",
+        "DB-TIM-003",
+        "DB-TIM-004",
+        "SEC-API-013"
+      ],
       "system_invariant_ids": [],
       "api_operation_ids": ["API-ADM-ENT-SALES-003"],
       "db_constraint_names": [],
@@ -51623,7 +51629,7 @@
       "test_case_id": "TC-API-ADM-ENT-SALES-003-011",
       "level": "Integration",
       "suite": "db",
-      "upstream_rule_ids": ["API-ADM-ENT-SALES-003", "DB-TIM-003"],
+      "upstream_rule_ids": ["API-ADM-ENT-SALES-003", "DB-TIM-004"],
       "system_invariant_ids": [],
       "api_operation_ids": ["API-ADM-ENT-SALES-003"],
       "db_constraint_names": [],
@@ -51748,7 +51754,7 @@
       "test_case_id": "TC-API-ADM-ENT-SALES-003-021",
       "level": "Integration",
       "suite": "db",
-      "upstream_rule_ids": ["API-ADM-ENT-SALES-003", "DB-TIM-003"],
+      "upstream_rule_ids": ["API-ADM-ENT-SALES-003", "DB-TIM-004"],
       "system_invariant_ids": [],
       "api_operation_ids": ["API-ADM-ENT-SALES-003"],
       "db_constraint_names": [],
@@ -51775,7 +51781,7 @@
       "test_case_id": "TC-API-ADM-ENT-SALES-003-022",
       "level": "Concurrency",
       "suite": "db",
-      "upstream_rule_ids": ["API-ADM-ENT-SALES-003", "DB-TIM-003", "TST-CON-001"],
+      "upstream_rule_ids": ["API-ADM-ENT-SALES-003", "DB-TIM-004", "TST-CON-001"],
       "system_invariant_ids": [],
       "api_operation_ids": ["API-ADM-ENT-SALES-003"],
       "db_constraint_names": [],
@@ -51792,6 +51798,87 @@
       "expected_db_postconditions": [
         "TC-API-ADM-ENT-SALES-003-022 a purchase that waited for the lock cannot take updated_at back to the value an administrator read, so that a stale expected_updated_at is 409 (the lost update, plan v1.3 (b), DB-TIM-004, SPEC-110 §47.1)",
         "TC-API-ADM-ENT-SALES-003-022 the purchase starts and waits for the Offering lock; the holder sets updated_at to the purchase transaction's own millisecond (what the administrator A read) and commits; the purchase then writes: the millisecond notation moves forward, A's PATCH with the value A read is 409 STATE_CONFLICT, and the purchase's counter change is not overwritten by a PATCH that thinks nothing changed"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-API-ADM-ENT-SALES-003-023",
+      "level": "Concurrency",
+      "suite": "db",
+      "upstream_rule_ids": ["API-ADM-ENT-SALES-003", "BR-SAL-009", "DB-SEED-002", "TST-CON-001"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ENT-SALES-003"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); the Offering repository and routes as app_api_runtime over verified TLS (tests/harness/api/entry-sales-rig.ts salesDbApp, tests/harness/db/entry-sales-fixtures.ts); synthetic rows (reserved example.test addresses) written by the administrator connection; every result is read back on the administrator connection; written before the advisory lock of PR-L2-6 (plan v1.6)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": "barrier on the initial data seed advisory lock held by a setup session; waits are PostgreSQL's own (untilBlocked, pg_locks); no random seed",
+      "fault_points": ["seed_advisory_lock_held"],
+      "expected_http": [422],
+      "expected_domain_postconditions": [
+        "TC-API-ADM-ENT-SALES-003-023 .. 025 a currency change is serialized with the initial data seed by the seed's advisory lock (SPEC-110 §48.1 Currency, Acceptance 71, SPEC-100 DB-SEED-002, BR-SAL-009, TST-CON-001)",
+        "TC-API-ADM-ENT-SALES-003-023 a PATCH to USD started while the seed holds its lock with an uncommitted JPY Goods waits for that advisory lock, and after the seed commits it sees the Goods: 422 DOMAIN_RULE_VIOLATION, the currency stays JPY, one REJECTED Audit Event, no replay record"
+      ],
+      "expected_db_postconditions": [
+        "TC-API-ADM-ENT-SALES-003-023 .. 025 a currency change is serialized with the initial data seed by the seed's advisory lock (SPEC-110 §48.1 Currency, Acceptance 71, SPEC-100 DB-SEED-002, BR-SAL-009, TST-CON-001)",
+        "TC-API-ADM-ENT-SALES-003-023 a PATCH to USD started while the seed holds its lock with an uncommitted JPY Goods waits for that advisory lock, and after the seed commits it sees the Goods: 422 DOMAIN_RULE_VIOLATION, the currency stays JPY, one REJECTED Audit Event, no replay record"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-API-ADM-ENT-SALES-003-024",
+      "level": "Concurrency",
+      "suite": "db",
+      "upstream_rule_ids": ["API-ADM-ENT-SALES-003", "DB-SEED-002", "TST-CON-001"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ENT-SALES-003"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); the Offering repository and routes as app_api_runtime over verified TLS (tests/harness/api/entry-sales-rig.ts salesDbApp, tests/harness/db/entry-sales-fixtures.ts); synthetic rows (reserved example.test addresses) written by the administrator connection; every result is read back on the administrator connection; written before the advisory lock of PR-L2-6 (plan v1.6)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": "barrier on the initial data seed advisory lock held by a setup session; waits are PostgreSQL's own (untilBlocked, pg_locks); no random seed",
+      "fault_points": ["seed_advisory_lock_held"],
+      "expected_http": [422],
+      "expected_domain_postconditions": [
+        "TC-API-ADM-ENT-SALES-003-023 .. 025 a currency change is serialized with the initial data seed by the seed's advisory lock (SPEC-110 §48.1 Currency, Acceptance 71, SPEC-100 DB-SEED-002, BR-SAL-009, TST-CON-001)",
+        "TC-API-ADM-ENT-SALES-003-024 while that PATCH waits for the advisory lock it holds no lock on the Offering row (the advisory lock comes before FOR UPDATE): another session takes the row FOR UPDATE NOWAIT"
+      ],
+      "expected_db_postconditions": [
+        "TC-API-ADM-ENT-SALES-003-023 .. 025 a currency change is serialized with the initial data seed by the seed's advisory lock (SPEC-110 §48.1 Currency, Acceptance 71, SPEC-100 DB-SEED-002, BR-SAL-009, TST-CON-001)",
+        "TC-API-ADM-ENT-SALES-003-024 while that PATCH waits for the advisory lock it holds no lock on the Offering row (the advisory lock comes before FOR UPDATE): another session takes the row FOR UPDATE NOWAIT"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-API-ADM-ENT-SALES-003-025",
+      "level": "Concurrency",
+      "suite": "db",
+      "upstream_rule_ids": ["API-ADM-ENT-SALES-003", "BR-SAL-009", "TST-CON-001"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ENT-SALES-003"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); the Offering repository and routes as app_api_runtime over verified TLS (tests/harness/api/entry-sales-rig.ts salesDbApp, tests/harness/db/entry-sales-fixtures.ts); synthetic rows (reserved example.test addresses) written by the administrator connection; every result is read back on the administrator connection; written before the advisory lock of PR-L2-6 (plan v1.6)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": "barrier on the initial data seed advisory lock held by a setup session; waits are PostgreSQL's own (untilBlocked, pg_locks); no random seed",
+      "fault_points": ["seed_advisory_lock_held"],
+      "expected_http": [200],
+      "expected_domain_postconditions": [
+        "TC-API-ADM-ENT-SALES-003-023 .. 025 a currency change is serialized with the initial data seed by the seed's advisory lock (SPEC-110 §48.1 Currency, Acceptance 71, SPEC-100 DB-SEED-002, BR-SAL-009, TST-CON-001)",
+        "TC-API-ADM-ENT-SALES-003-025 a PATCH without currency takes no advisory lock: while another session holds the seed lock, a sales_capacity change is 200, sends no advisory lock statement and leaves the lock with its holder"
+      ],
+      "expected_db_postconditions": [
+        "TC-API-ADM-ENT-SALES-003-023 .. 025 a currency change is serialized with the initial data seed by the seed's advisory lock (SPEC-110 §48.1 Currency, Acceptance 71, SPEC-100 DB-SEED-002, BR-SAL-009, TST-CON-001)",
+        "TC-API-ADM-ENT-SALES-003-025 a PATCH without currency takes no advisory lock: while another session holds the seed lock, a sales_capacity change is 200, sends no advisory lock statement and leaves the lock with its holder"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [],

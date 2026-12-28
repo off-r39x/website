@@ -9,6 +9,8 @@
 // Profiles and Pool (sized for the case and warmed first). A call that ends `unavailable` or throws, or a 500 / 503, is a failure of
 // the case. Needs TEST_DATABASE_URL and TEST_DATABASE_CA and fails (it does not skip) without them. Written before the repository
 // and the routes exist: every case fails until PR-L2-6 C3 / C4. The release x PATCH race (plan: optional) is not written here.
+// TC-API-ADM-ENT-SALES-003-023 .. 025 (plan v1.6, SPEC-110 §48.1 Currency, Acceptance 71, SPEC-100 DB-SEED-002): a PATCH with a
+// `currency` is serialized with the initial data seed by its advisory lock, taken before the Offering row lock.
 import { readFile } from "node:fs/promises";
 import type { LogEvent } from "@off-r39x/observability";
 import { Client, type Pool } from "pg";
@@ -17,6 +19,9 @@ import * as dbPackage from "../../packages/db/src/index.ts";
 import { observeDatabase } from "../../packages/db/src/observability.ts";
 import { KEY, OTHER_KEY, salesDbApp } from "../harness/api/entry-sales-rig.ts";
 import {
+  advisoryLocksHeldBy,
+  advisoryWaitersOf,
+  backendPidOf,
   deadlockCount,
   entryItem,
   heldAllocationSum,
@@ -30,16 +35,18 @@ import {
   salesRecords,
   seedAdministrator,
   seedEvent,
+  seedGoodsWithCurrency,
   seedProfiles,
   seedSalesOffering,
   settle,
   storedOffering,
+  takeSeedLock,
   untilBlocked,
   untilBlockedAny,
   warmPool,
 } from "../harness/db/entry-sales-fixtures.ts";
 import { installSyntheticDirectory, prepareFoundationDatabase } from "../harness/db/foundation.ts";
-import { installRoleClaimBarrier } from "../harness/db/role-assignment-faults.ts";
+import { installRoleClaimBarrier, recordingPool } from "../harness/db/role-assignment-faults.ts";
 import type { SeededProfile } from "../harness/db/role-assignment-fixtures.ts";
 
 const url = process.env.TEST_DATABASE_URL;
@@ -393,6 +400,114 @@ describe("TC-API-ADM-ENT-SALES-003-019 two requests with the same key and body a
       await claim.release().catch(() => undefined);
       await Promise.all(calls);
       await claim.remove();
+      await pool.end();
+    }
+  });
+});
+
+describe("TC-API-ADM-ENT-SALES-003-023 .. 025 a currency change is serialized with the initial data seed by the seed's advisory lock (SPEC-110 §48.1 Currency, Acceptance 71, SPEC-100 DB-SEED-002, BR-SAL-009, TST-CON-001)", () => {
+  /**
+   * One JPY Offering is the only sales setting of its Event. A setup session holds the seed's advisory lock and has inserted a JPY
+   * Goods it has not committed yet (what the seed does), so that a read without that lock would not see the Goods.
+   */
+  async function whileSeeding(
+    work: (scene: {
+      offering: { id: string; ref: string };
+      seeder: Client;
+      /** Starts the change to USD and returns once PostgreSQL reports it waiting for the seeder's advisory lock. */
+      startWaitingPatch(): Promise<{ patch: ReturnType<typeof respond> }>;
+    }) => Promise<void>,
+  ) {
+    const actor = await seedAdministrator(admin);
+    const eventId = await seedEvent(admin);
+    const offering = await seedSalesOffering(admin, eventId, {
+      capacity: 10,
+      held: 0,
+      committed: 0,
+      currency: "JPY",
+    });
+    const { pool } = await poolFor(1);
+    const seeder = new Client({ connectionString: url });
+    await seeder.connect();
+    let call: ReturnType<typeof respond> | undefined;
+    try {
+      await seeder.query("BEGIN");
+      await seeder.query(takeSeedLock);
+      await seedGoodsWithCurrency(seeder, eventId, "JPY");
+      const seederPid = await backendPidOf(seeder);
+      await work({
+        offering,
+        seeder,
+        async startWaitingPatch() {
+          const patch = respond(appOf(pool, actor).update(offering.ref, { currency: "USD" }));
+          call = patch;
+          const blocked = await untilBlocked(admin, 1);
+          expect(await advisoryWaitersOf(admin, seederPid)).toEqual(blocked);
+          // Wrapped, so that awaiting this function does not await the request that is still waiting.
+          return { patch };
+        },
+      });
+    } finally {
+      await seeder.query("ROLLBACK").catch(() => undefined);
+      await call?.catch(() => undefined);
+      await seeder.end().catch(() => undefined);
+      await pool.end();
+    }
+  }
+
+  it("TC-API-ADM-ENT-SALES-003-023 a PATCH to USD started while the seed holds its lock with an uncommitted JPY Goods waits for that advisory lock, and after the seed commits it sees the Goods: 422 DOMAIN_RULE_VIOLATION, the currency stays JPY, one REJECTED Audit Event, no replay record", async () => {
+    await whileSeeding(async ({ offering, seeder, startWaitingPatch }) => {
+      const { patch } = await startWaitingPatch();
+      await seeder.query("COMMIT");
+      const result = await patch;
+      expect(result.status).toBe(422);
+      expect(result.body.error?.code).toBe("DOMAIN_RULE_VIOLATION");
+      expect((await storedOffering(admin, offering.id)).currency).toBe("JPY");
+      const rows = await audits();
+      expect(rows.map((row) => row.audit_result)).toEqual(["REJECTED"]);
+      expect(rows[0]?.reason_code).toBe("DOMAIN_RULE_VIOLATION");
+      expect(await salesRecords(admin, OPERATION_ID)).toEqual([]);
+    });
+  });
+
+  it("TC-API-ADM-ENT-SALES-003-024 while that PATCH waits for the advisory lock it holds no lock on the Offering row (the advisory lock comes before FOR UPDATE): another session takes the row FOR UPDATE NOWAIT", async () => {
+    await whileSeeding(async ({ offering, seeder, startWaitingPatch }) => {
+      const { patch } = await startWaitingPatch();
+      // Autocommit: the probe's row lock ends with the statement. A locked row would be SQLSTATE 55P03.
+      const probe = await admin.query(`${lockOffering} NOWAIT`, [offering.id]);
+      expect(probe.rowCount).toBe(1);
+      await seeder.query("COMMIT");
+      expect((await patch).status).toBe(422);
+    });
+  });
+
+  it("TC-API-ADM-ENT-SALES-003-025 a PATCH without currency takes no advisory lock: while another session holds the seed lock, a sales_capacity change is 200, sends no advisory lock statement and leaves the lock with its holder", async () => {
+    const actor = await seedAdministrator(admin);
+    const eventId = await seedEvent(admin);
+    const offering = await seedSalesOffering(admin, eventId, {
+      capacity: 10,
+      held: 0,
+      committed: 0,
+    });
+    const { pool } = await poolFor(1);
+    const recording = recordingPool(pool);
+    const holder = new Client({ connectionString: url });
+    await holder.connect();
+    try {
+      await holder.query("BEGIN");
+      await holder.query(takeSeedLock);
+      const holderPid = await backendPidOf(holder);
+      // Awaited while the lock is still held: a request that asked for it would end in lock_timeout, not in 200.
+      const result = await respond(
+        appOf(recording.pool, actor).update(offering.ref, { sales_capacity: 7 }),
+      );
+      expect(result.status).toBe(200);
+      expect(await advisoryLocksHeldBy(admin, holderPid)).toBe(1);
+      expect(recording.statements().filter((text) => /advisory/i.test(text))).toEqual([]);
+      expect((await storedOffering(admin, offering.id)).salesCapacity).toBe(7);
+    } finally {
+      await holder.query("ROLLBACK").catch(() => undefined);
+      await holder.end().catch(() => undefined);
       await pool.end();
     }
   });
