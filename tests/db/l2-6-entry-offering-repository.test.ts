@@ -526,3 +526,110 @@ describe("TC-API-ADM-ENT-SALES-003-017 the runtime role can read and update an O
     }
   });
 });
+
+// ---- TC-API-ADM-ENT-SALES-003-029 ---------------------------------------------------------------------------------------
+
+describe("TC-API-ADM-ENT-SALES-003-029 the repository asks respondable about the row it read back, before the COMMIT, and rolls back when the answer is no (SPEC-110 §18.1 API-IDM-004, DB-IDM-002, plan v1.9 D-10)", () => {
+  const boundaryOrLabel = (text: string): string | undefined =>
+    /^\s*(begin|commit|rollback)\b/i.exec(text)?.[1]?.toUpperCase() ?? labelOf(text);
+  type Answered = { status: string; offering: Record<string, unknown> };
+
+  async function refused(salesCapacity: number) {
+    const { actor, offering } = await scene();
+    const before = await storedOffering(admin, offering.id);
+    const recording = recordingPool(runtime.pool);
+    const respondable = vi.fn<SalesUpdateInputLike["respondable"]>(() => false);
+    const error: unknown = await repositoryFor(recording.pool)
+      .update(
+        updateInput(
+          actor.ref,
+          offering.ref,
+          { salesCapacity },
+          { sales_capacity: salesCapacity },
+          { respondable },
+        ),
+      )
+      .then(
+        () => undefined,
+        (reason: unknown) => reason,
+      );
+    // A defect of the producer, not a database failure: an Error without an SQLSTATE.
+    expect(error).toBeInstanceOf(Error);
+    expect(error).not.toHaveProperty("code");
+    expect(respondable).toHaveBeenCalledTimes(1);
+    expect(await storedOffering(admin, offering.id)).toEqual(before);
+    expect(await salesRecords(admin, OPERATION_ID)).toEqual([]);
+    expect(await salesWorldCounts(admin)).toEqual({ records: 0, audits: 0 });
+    return recording
+      .statements()
+      .map(boundaryOrLabel)
+      .filter((label) => label !== undefined);
+  }
+
+  it("TC-API-ADM-ENT-SALES-003-029 (a) on the updated path a false answer rejects with no result: BEGIN to the record's result, then ROLLBACK and no COMMIT; the row, the record and the Audit Events are as they were", async () => {
+    expect(await refused(8)).toEqual([
+      "BEGIN",
+      "SAVEPOINT",
+      "CLAIM",
+      "LOCK",
+      "UPDATE",
+      "AUDIT",
+      "RESULT",
+      "ROLLBACK",
+    ]);
+  });
+
+  it("TC-API-ADM-ENT-SALES-003-029 (b) on the NOOP path too: no record and no NOOP Audit Event is committed", async () => {
+    expect(await refused(10)).toEqual([
+      "BEGIN",
+      "SAVEPOINT",
+      "CLAIM",
+      "LOCK",
+      "AUDIT",
+      "RESULT",
+      "ROLLBACK",
+    ]);
+  });
+
+  it("TC-API-ADM-ENT-SALES-003-029 (c) a replay commits nothing new, so respondable is not asked", async () => {
+    const { actor, offering } = await scene();
+    const respondable = vi.fn<SalesUpdateInputLike["respondable"]>(() => false);
+    const first = updateInput(actor.ref, offering.ref, { salesCapacity: 8 }, { sales_capacity: 8 });
+    expect(await repositoryFor(runtime.pool).update(first)).toMatchObject({ status: "updated" });
+    expect(await repositoryFor(runtime.pool).update({ ...first, respondable })).toMatchObject({
+      status: "replay",
+    });
+    expect(respondable).not.toHaveBeenCalled();
+    expect(await salesWorldCounts(admin)).toEqual({ records: 1, audits: 1 });
+  });
+
+  it("TC-API-ADM-ENT-SALES-003-029 (d) the row asked about is the one read back after the write (the new updated_at, instants in milliseconds) and a true answer gives updated as before", async () => {
+    const { actor, offering } = await scene({
+      salesStartsAt: "2026-12-10T00:00:00.000100Z",
+      salesEndsAt: "2026-12-20T00:00:00.000500Z",
+      updatedAt: "2026-12-05T01:02:03.456789Z",
+    });
+    const respondable = vi.fn<SalesUpdateInputLike["respondable"]>(() => true);
+    const result = (await repositoryFor(runtime.pool).update(
+      updateInput(
+        actor.ref,
+        offering.ref,
+        { salesCapacity: 8 },
+        { sales_capacity: 8 },
+        { respondable },
+      ),
+    )) as Answered;
+    expect(result.status).toBe("updated");
+    expect(respondable).toHaveBeenCalledTimes(1);
+    const asked = respondable.mock.calls[0]?.[0];
+    const stored = await storedOffering(admin, offering.id);
+    expect(asked).toEqual(result.offering);
+    expect(asked).toMatchObject({
+      salesCapacity: 8,
+      salesStartsAt: "2026-12-10T00:00:00.000Z",
+      salesEndsAt: "2026-12-20T00:00:00.000Z",
+      updatedAt: stored.updatedAt,
+    });
+    expect(stored.updatedAt > "2026-12-05T01:02:03.456Z").toBe(true);
+  });
+});

@@ -264,6 +264,8 @@ export interface SalesUpdateInputLike {
   /** `expected_updated_at` as sent (milliseconds, UTC) or undefined. */
   expectedUpdatedAt: string | undefined;
   audit: SalesAuditContextLike;
+  /** Whether the row read back can be answered; the store judges it before the commit (plan v1.9 D-10). */
+  respondable: (offering: EntryOfferingRowLike) => boolean;
 }
 /** What a refusal in the transaction knows (taken after the lock, UCR-160-008): the counters and the capacity asked for. */
 export interface SalesCountersLike {
@@ -338,7 +340,9 @@ export interface RecordingEntrySalesStore {
 }
 
 function copyUpdate(input: SalesUpdateInputLike): SalesUpdateInputLike {
-  const copy = structuredClone(input);
+  // structuredClone throws DataCloneError on a function: clone the data and keep the reference of the predicate.
+  const { respondable, ...data } = input;
+  const copy: SalesUpdateInputLike = { ...structuredClone(data), respondable };
   copy.claim.keyDigest = Buffer.from(input.claim.keyDigest);
   copy.claim.requestDigest = Buffer.from(input.claim.requestDigest);
   return copy;
@@ -697,7 +701,11 @@ export const updateInput = (
   offeringRef: string,
   changes: SalesChangesLike,
   validatedBody: Record<string, unknown>,
-  options: { key?: string; expectedUpdatedAt?: string } = {},
+  options: {
+    key?: string;
+    expectedUpdatedAt?: string;
+    respondable?: SalesUpdateInputLike["respondable"];
+  } = {},
 ): SalesUpdateInputLike => ({
   claim: expectedUpdateClaim(offeringRef, validatedBody, options.key ?? KEY, actorProfileRef),
   actorProfileRef,
@@ -708,6 +716,7 @@ export const updateInput = (
     requestId: "00000000-0000-4000-8000-0000000000e1",
     operationExecutionId: "00000000-0000-4000-8000-0000000000e2",
   },
+  respondable: options.respondable ?? (() => true),
 });
 /** A denial a repository-level case hands `recordDenial`. */
 export const denialInput = (

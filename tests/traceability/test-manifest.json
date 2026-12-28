@@ -51908,6 +51908,104 @@
       "critical": false
     },
     {
+      "test_case_id": "TC-API-ADM-ENT-SALES-003-026",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": ["API-ADM-ENT-SALES-003", "API-IDM-004", "DEV-API-003"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ENT-SALES-003"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); the Offering repository and routes as app_api_runtime over verified TLS (tests/harness/api/entry-sales-rig.ts salesDbApp, tests/harness/db/entry-sales-fixtures.ts); synthetic rows (reserved example.test addresses) written by the administrator connection; every result is read back on the administrator connection; written before the pre-commit check of the response of PR-L2-6 (plan v1.9)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [500, 200],
+      "expected_domain_postconditions": [
+        "a change whose instants truncate to the same millisecond is 500 INTERNAL_ERROR (details null, no data; not 422 or 503); the same key and body is 500 again; the same key with another body is 200, not 409 IDEMPOTENCY_KEY_REUSED"
+      ],
+      "expected_db_postconditions": [
+        "after each 500: 0 replay records, 0 Audit Events (COMMITTED, NOOP, REJECTED), every column of the Offering including updated_at unchanged; after the 200: 1 record and 1 Audit Event"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-API-ADM-ENT-SALES-003-027",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": ["API-ADM-ENT-SALES-003", "API-IDM-004", "OBS-AUD-012"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ENT-SALES-003"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); the Offering repository and routes as app_api_runtime over verified TLS (tests/harness/api/entry-sales-rig.ts salesDbApp, tests/harness/db/entry-sales-fixtures.ts); synthetic rows (reserved example.test addresses) written by the administrator connection; every result is read back on the administrator connection; written before the pre-commit check of the response of PR-L2-6 (plan v1.9)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [500],
+      "expected_domain_postconditions": [
+        "on a row whose start and end are in one millisecond, a NOOP and a change of sales_capacity are 500 INTERNAL_ERROR"
+      ],
+      "expected_db_postconditions": [
+        "0 replay records, 0 Audit Events (NOOP included), every column of the Offering including updated_at unchanged"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-API-ADM-ENT-SALES-003-028",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": ["DEV-API-003", "API-ADM-ENT-SALES-003"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ENT-SALES-003"],
+      "db_constraint_names": [],
+      "preconditions": "Recording Entry Offering store (tests/harness/api/entry-sales-rig.ts); synthetic values; no database, clock or network; written before the implementation (plan v1.9)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [],
+      "expected_domain_postconditions": [
+        "the service hands the store a respondable function that agrees with entryOfferingDetailSchema on valid rows and on rows with equal or reversed instants, counters above the capacity and microsecond instants"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-API-ADM-ENT-SALES-003-029",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": ["API-IDM-004", "API-ADM-ENT-SALES-003", "DB-IDM-002"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ENT-SALES-003"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); the Offering repository and routes as app_api_runtime over verified TLS (tests/harness/api/entry-sales-rig.ts salesDbApp, tests/harness/db/entry-sales-fixtures.ts); synthetic rows (reserved example.test addresses) written by the administrator connection; every result is read back on the administrator connection; written before the pre-commit check of the response of PR-L2-6 (plan v1.9)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [],
+      "expected_domain_postconditions": [
+        "a false respondable rejects with an Error without SQLSTATE on the updated and the NOOP path (ROLLBACK, no COMMIT); a replay does not call it; it receives the row read back and a true answer gives updated"
+      ],
+      "expected_db_postconditions": [
+        "after a refusal: 0 replay records, 0 Audit Events, the Offering unchanged"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
       "test_case_id": "TC-BR-SAL-002-001",
       "level": "Integration",
       "suite": "db",

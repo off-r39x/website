@@ -1073,3 +1073,64 @@ describe("TC-OBS-AUD-012-005 the authenticated refusals are audited and the othe
     expect(await audits()).toHaveLength(written);
   });
 });
+
+// ---- TC-API-ADM-ENT-SALES-003-026 / 027 ---------------------------------------------------------------------------------
+// The period is judged on microseconds, the response carries milliseconds (SPEC-110 §10): a row whose two instants fall in the
+// same millisecond passes the judgement and cannot be answered. It must be refused before the commit (plan v1.9 D-10).
+
+/** Every column of the Offering as the database holds it (microseconds; `storedOffering` truncates to milliseconds). */
+const fullRow = async (id: string): Promise<unknown> =>
+  (
+    await admin.query(
+      "SELECT to_jsonb(o) AS row FROM app.entry_ticket_offerings o WHERE o.id = $1::bigint",
+      [id],
+    )
+  ).rows[0].row;
+const expectInternalError = async (res: Response): Promise<void> => {
+  expect(res.status).toBe(500);
+  const body = await bodyOf(res);
+  expect(body.error).toMatchObject({ code: "INTERNAL_ERROR", details: null });
+  expect(body).not.toHaveProperty("data");
+};
+
+describe("TC-API-ADM-ENT-SALES-003-026 a change that would leave an Offering that cannot be answered is 500 before the commit: nothing is written and the key is not used up (SPEC-110 §48.1, §18.1 API-IDM-004, DEV-API-003)", () => {
+  it("TC-API-ADM-ENT-SALES-003-026 sales_ends_at .000500 and sales_starts_at .000 in the same second: (a) 500, the row, the replay records and the Audit Events are as they were; (b) the same key and body is 500 again, still with nothing written; (c) the same key with another body is 200, not 409", async () => {
+    const { actor, offering } = await scene({ salesEndsAt: "2026-12-20T00:00:00.000500Z" });
+    const before = await fullRow(offering.id);
+    const body = { sales_starts_at: "2026-12-20T00:00:00.000Z" };
+
+    await expectInternalError(await appFor(actor).update(offering.ref, body));
+    expect.soft(await fullRow(offering.id)).toEqual(before);
+    expect.soft(await salesWorldCounts(admin)).toEqual({ records: 0, audits: 0 });
+
+    await expectInternalError(await appFor(actor).update(offering.ref, body));
+    expect.soft(await fullRow(offering.id)).toEqual(before);
+    expect.soft(await salesWorldCounts(admin)).toEqual({ records: 0, audits: 0 });
+
+    const other = await appFor(actor).update(offering.ref, {
+      sales_starts_at: "2026-12-19T23:59:59.999Z",
+    });
+    expect(other.status).toBe(200);
+    expect(await salesWorldCounts(admin)).toEqual({ records: 1, audits: 1 });
+  });
+});
+
+describe("TC-API-ADM-ENT-SALES-003-027 an Offering that already cannot be answered is not written to: a NOOP and a change of another field are 500 before the commit (SPEC-110 §48.1, §18.1 API-IDM-004, SPEC-160 OBS-AUD-012)", () => {
+  it("TC-API-ADM-ENT-SALES-003-027 with sales_starts_at .000100 and sales_ends_at .000900 in one millisecond: (a) a NOOP (the current name) and (b) a sales_capacity change are 500; the row and updated_at are unchanged and there is no replay record and no Audit Event, NOOP included", async () => {
+    const { actor, offering } = await scene({
+      salesStartsAt: "2026-12-20T00:00:00.000100Z",
+      salesEndsAt: "2026-12-20T00:00:00.000900Z",
+    });
+    const before = await fullRow(offering.id);
+
+    await expectInternalError(await appFor(actor).update(offering.ref, { name: "合成 入場券 元" }));
+    expect.soft(await fullRow(offering.id)).toEqual(before);
+    expect.soft(await salesWorldCounts(admin)).toEqual({ records: 0, audits: 0 });
+
+    await expectInternalError(
+      await appFor(actor).update(offering.ref, { sales_capacity: 8 }, OTHER_KEY),
+    );
+    expect(await fullRow(offering.id)).toEqual(before);
+    expect(await salesWorldCounts(admin)).toEqual({ records: 0, audits: 0 });
+  });
+});

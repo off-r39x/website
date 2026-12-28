@@ -347,6 +347,7 @@ describe("TC-API-ADM-ENT-SALES-003-006 the 200 body is the detail schema and not
           requestId: body.meta?.request_id,
           operationExecutionId: expect.stringMatching(UUID),
         },
+        respondable: expect.any(Function),
       },
     ]);
     expect(r.sales.denialCalls).toEqual([]);
