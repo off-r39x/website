@@ -11,6 +11,7 @@ import {
 } from "@off-r39x/config";
 import {
   checkReadiness,
+  createCapabilityDenialRepository,
   createCheckoutAttemptRepository,
   createCheckoutContinuationRepository,
   createCurrentProfileRepository,
@@ -26,6 +27,7 @@ import {
   validateDatabaseOptions,
 } from "@off-r39x/db";
 import {
+  createAuditWriteFailureMetrics,
   createLogger,
   createRateLimitMetrics,
   type LogEvent,
@@ -41,6 +43,7 @@ import { createRedisRateLimitStore } from "@off-r39x/rate-limit-redis";
 import {
   createRateLimiter,
   fingerprint,
+  OPERATION_CLASS_ASSIGNMENT,
   RATE_LIMIT_CLASS_IDS,
   type RateLimitStore,
 } from "@off-r39x/security";
@@ -121,6 +124,11 @@ function assemble(config: ServerConfig, overrides: BootstrapOverrides) {
     environment: config.environment,
     classIds: RATE_LIMIT_CLASS_IDS,
   });
+  // SPEC-160 §36.3 / §42: the operation label is bounded to the Operation IDs of the release (OBS-MET-001).
+  const auditWriteFailures = createAuditWriteFailureMetrics({
+    environment: config.environment,
+    operations: [...OPERATION_CLASS_ASSIGNMENT.keys()],
+  });
   const rateLimitStore =
     // parseServerConfig already checks the store URL, so a throw here is STARTUP_RATE_LIMIT_STORE_ADAPTER.
     overrides.rateLimitStore ??
@@ -168,6 +176,8 @@ function assemble(config: ServerConfig, overrides: BootstrapOverrides) {
     purchaseEligibility: createPurchaseEligibilityRepository(database.pool),
     ownerOrders: createOwnerOrderReadRepository(database.pool),
     roleAssignments: createRoleAssignmentRepository(database.pool),
+    capabilityDenials: createCapabilityDenialRepository(database.pool),
+    auditWriteFailures,
     // API-PUR-ENTRY-001, API-PUR-CART-001 and API-CHK-001: the Checkout is started by the same service in both ways.
     purchaseStart: {
       entryPurchases: purchases,
@@ -303,6 +313,8 @@ function assemble(config: ServerConfig, overrides: BootstrapOverrides) {
     verifier,
     principals,
     rateLimitMetrics,
+    // SPEC-160 §36.3, §42: r39x_audit_write_failures_total, read like rateLimitMetrics (no exporter is wired yet).
+    auditWriteFailureMetrics: auditWriteFailures,
     readinessProbe,
     listening,
   };

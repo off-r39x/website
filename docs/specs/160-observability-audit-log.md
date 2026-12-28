@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-160
 title: Observability and Audit Log
-version: 2.14.0
+version: 2.17.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -1438,7 +1438,7 @@ This applies at minimum to:
 - Goods Handoff completion
 - Entry Check-in
 - Karaoke Check-in
-- Public Content publish/archive
+- Public Content create / update / publish / archive / restore-draft（FAQ・Announcement。`SPEC-110` §46.1）、Sponsor Logo create / update / publication（`API-ADM-CNT-019`〜`021`）
 - Notification cancel local state change
 - any future explicit Recovery command whose corrective mutation is fully local
 
@@ -1488,7 +1488,9 @@ The following MUST be auditable for success, authenticated rejection, and import
 | Goods Handoff completion | Goods Handoff / Item | Staff/Admin actor, outcome |
 | Entry Check-in | Entry Ticket | Staff actor, outcome, check-in ref if available |
 | Karaoke Check-in | Karaoke Ticket | Staff actor, outcome, time-window result |
-| Public Content publish/archive | Public Content | Publication State before/after |
+| Public Content create / update / publish / archive / restore-draft（`API-ADM-CNT-005`〜`008`・`015`、`011`〜`014`・`016`。`SPEC-110` §46.1） | Public Content（`target_type=PUBLIC_CONTENT`、`target_ref` は `faq_ref`・`announcement_ref`） | Publication State before/after, changed field names（本文・値は含めない）, `audit_result` は `COMMITTED`（既に目標Stateの命令、および値が変わらないPATCHのNOOPは `NOOP`。PATCHの changed field names は実際に値が変わったFieldだけ）。authenticated rejectionはCapabilityの拒否（§36.3）を指し、認可を通った後の `400`・`404`・`409` ではAuditを書かない。同じ `Idempotency-Key` のreplay（`SPEC-110` §46.1 の4・8）は新しいAuditを書かない |
+| Event update（`API-ADM-CNT-002`） | Event（`PUBLIC_CONTENT`） | changed field names, event ref, result |
+| Sponsor Logo create / update / publication（`API-ADM-CNT-019`〜`021`。`SPEC-110` §47.1） | Public Content（`PUBLIC_CONTENT`、`target_ref` は `logo_ref`） | Publication State before/after, changed field names（名称・URLの値は含めない）, result |
 | Entry Ticket Offering sales config mutation (`API-ADM-ENT-SALES-003`) | Offering（`target_type=ENTRY_TICKET_OFFERING`。Eventの更新（`API-ADM-CNT-002`）は `PUBLIC_CONTENT`。初期データの作成と同じ型で追跡する） | actor role/capability `entry_sales.manage`, changed field names, before/after capacity safe counters, result |
 | Karaoke Sales Configuration mutation (`API-ADM-KRK-SALES-003`) | Sales Configuration | actor role/capability `karaoke_sales.manage`, changed field names, result |
 | Administrative Handoff Completion (`API-ADM-HOF-003`) | Goods Handoff / Goods Order Item | `goods_handoff.manage` actor（`goods_handoff.execute` と区別）, Handoff ref / Goods Item ref, before/after safe state, result, Customer PII最小化 |
@@ -1503,6 +1505,8 @@ The following MUST be auditable for success, authenticated rejection, and import
 | security-sensitive configuration operation owned by this system | Security Configuration | changed setting names only, never secret values |
 
 Canonical化済みの `API-ADM-REC-003〜007`、`API-ADM-HOF-003`、`API-ADM-ENT-SALES-003` / `API-ADM-KRK-SALES-003` は上表のrequired Audit targetであり、今後Canonical Ownerへ追加される明示Recovery command / Admin mutationにも同じcontractを適用する。一方、`API-ADM-HOF-001` / `API-ADM-HOF-002` はAdmin authoritative readでありrequired Audit targetではない（§3.1 / `OBS-AUD-013`）。
+
+Public Contentの管理mutationが `SPEC-110` §41 `API-ADM-READ-004` の `500`（保存値が応答schemaを満たさない、またはEventが2件以上）で終わった場合は、上表のimportant failureとして扱わない（`UCR-110-031`）。業務更新と同じtransactionのAuditはrollbackで残らず、別のtransactionでもAuditを書かない（変更は起きていない）。調査にはApplication Logの `request_id` を使う。
 
 **OBS-AUD-009:** Automatic repair that changes Business state MUST append a `RECOVERY_EXECUTION` Audit Event with `actor_type=SYSTEM_WORKER`; read-only reconciliation/no-op checks remain Application Log/Metric only.
 
@@ -2219,7 +2223,7 @@ Implementation MUST satisfy all of the following.
 29. Goods Inventory adjustment is auditable with safe before/after counters and fixed reason code `ADMINISTRATIVE_CAPACITY_ADJUSTMENT`.
 30. Goods Handoff completion is auditable.
 31. Entry/Karaoke Check-in is auditable and conflict loser does not become second business effect.
-32. Public Content publish/archive is auditable without copying content body.
+32. Public Content create / update / publish / archive / restore-draft (FAQ, Announcement) and Sponsor Logo create / update / publication are auditable without copying content body, and Event update is auditable per its own Operation text; for FAQ and Announcement, a command whose target state is already the current state, and a PATCH that changes no value, record `NOOP`; a same-key replay (`SPEC-110` §46.1 items 4 and 8) writes no new Audit Event (`SPEC-110` §46.1, `UCR-110-027`).
 33. Notification retry/cancel is auditable without full Email.
 34. Consistency Review manual recovery is auditable with Recovery Execution ID.
 35. `recovery.exception.execute` Audit identifies the exact recovery command, not only the capability.
@@ -2265,6 +2269,7 @@ Implementation MUST satisfy all of the following.
 75. Every attempt of a `SPEC-150` `REL-DB-001` automatic transaction retry within one server operation of an HTTP request carries the same `operation_execution_id` and is distinguished by `attempt_number`. An automatic transaction retry within a worker item, a reconciliation item or the initial data seed (`PROVISION.INITIAL_DATA_SEED`) gets a new `operation_execution_id` for each attempt, and a Client resend or replay and a re-execution of a worker item or reconciliation item start a new execution with a new `operation_execution_id` (§9.2).
 76. An API / Worker process that fails and exits after startup Security Configuration validation succeeded and before it starts accepting requests or jobs (including the API HTTP listen) emits exactly one `process.startup.failed` before it exits, with `level=ERROR`, `result=FAILED`, `failure_class=null`, no `operation_id` / `operation_execution_id` / `request_id`, the validated `environment`, and a fixed `STARTUP_*` `error_code` per startup step or `UNEXPECTED_INTERNAL_ERROR` when the step cannot be identified; it carries no exception message, stack, cause, configuration value or Secret, never emits `security.fail_closed.triggered` and changes no exit code (`OBS-REC-011`). A startup Security Configuration validation failure emits exactly one `security.fail_closed.triggered` under `STARTUP.SECURITY_CONFIGURATION` from the API and from each Worker, even when the logger cannot be built, with every §15 required field and no `error_code`; its `environment` is null unless `APP_ENV` and `EXPECTED_OBSERVABILITY_ENV` are both canonical values and equal (`OBS-SEC-014`). These two events, the section 22.3 readiness failure events and `worker.host.failed` carry the section 19.2 per-process actor: `GUEST` for the API, `SYSTEM_WORKER` for the Email Worker and `SCHEDULED_RECONCILIATION` for the Reconciliation Worker, each with `actor_ref=null` (`OBS-COR-012`).
 77. A Stripe webhook request whose signature was verified records `signature_secret_slot` (`CURRENT` / `PREVIOUS`) on its `webhook.stripe.*` events and on the `security.fail_closed.triggered` of a rejection after signature verification; the value is not stored in `app.webhook_receipts` and is not a Metric label (`OBS-WHK-005`).
+78. A Public Content administration mutation that ends in `SPEC-110` `API-ADM-READ-004` `500` (a stored value that fails the response schema, or two or more Events) leaves no Audit Event: the same-transaction Audit is rolled back and no Audit is written in a separate transaction.
 
 ---
 
@@ -2282,6 +2287,18 @@ Implementation MUST satisfy all of the following.
 - `UCR-130-001〜004/006`、`UCR-150-001〜002` はCanonical化済みであり、`UCR-130-005` のみ未反映として存在しないoperationを発明していない。
 
 Canonical化済みのRecovery command（`API-ADM-REC-003〜007`）は、本書の `OBS-AUD-011`、`OBS-AUD-012`、`OBS-REC-*`、Correlation、Metric、Alert contractをそのexact Operation IDへ適用する。SPEC-160側でgeneric Recovery APIを追加しない。
+
+### UCR-110-031 — INCORPORATED（SPEC-110起票、v2.16.0）
+
+- 対象: SPEC-160（§37、§59 の78）
+- 要求する変更（決定）: Public Contentの管理mutationが `SPEC-110` §41 `API-ADM-READ-004` の `500`（保存値が応答schemaを満たさない、またはEventが2件以上）で終わった場合は、§37 のimportant failureとして扱わず、別のtransactionでもAuditを書かない（プロジェクト所有者の決定、2026-12-27。`SPEC-000` §8）。
+- 反映: 本改訂（v2.16.0）で §37 の表の後の段落と §59 の78を追加した。新しいevent名、列、metric、alertは追加しない。要求・理由・別案の記録は `SPEC-110` の `UCR-110-031` を正とする。
+
+### UCR-110-027 — INCORPORATED（SPEC-110起票、v2.17.0）
+
+- 対象: SPEC-160（§36.1、§37、§59 の32）
+- 要求する変更（決定）: FAQ・Announcementの管理mutation（作成・PATCH・`publish`・`archive`・`restore-draft`）を、業務更新（既に目標Stateの命令と、値が変わらないPATCHのNOOPでは記録の書込み）と同じtransactionで `PRIVILEGED_OPERATION` のAuditを書く必須の対象とし、Auditの書込みが失敗したらrollbackする（プロジェクト所有者の決定、2026-12-26）。Eventの更新（`API-ADM-CNT-002`）とSponsor Logoの作成・更新・公開状態の変更（`API-ADM-CNT-019`〜`021`）は、それぞれの本文（`SPEC-110` §46、§47.1）が既にAuditを求めており、§37 の表に加えた。§36.1 の同一transactionの対象には、Logoは含め、Eventは含めない（Eventを同じtransactionにするかはL2-5aの `UCR-110-030` が扱う）。認可を通った後の `400`・`404`・`409` ではAuditを書かない（authenticated rejectionはCapabilityの拒否〔§36.3〕を指す）。同じkeyのreplayは新しいAuditを書かない。
+- 反映: 本改訂（v2.17.0）で §36.1 の一覧、§37 の表、§59 の32を変更した。`target_type=PUBLIC_CONTENT`、`audit_result`（`COMMITTED`・`NOOP`）、`changed_fields`、`before_state`・`after_state` は既存のschema（§32・§33）の値で、新しいevent名、列、metric、alertは追加しない。本文の値、Idempotency-Key、`expected_updated_at` の値は記録しない（`OBS-AUD-006`）。要求・理由・検討した別案は `SPEC-110` §66 `UCR-110-027` に記録した。
 
 ### UCR-150-010 — INCORPORATED（SPEC-150起票、v2.14.0）
 

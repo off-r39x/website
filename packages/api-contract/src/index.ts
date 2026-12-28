@@ -1,6 +1,12 @@
 export { createAdminRolesRpc } from "./admin-roles-rpc.ts";
 export { createPublicReadRpc } from "./public-rpc.ts";
 export { type AppType, createPublicRpc } from "./rpc.ts";
+export {
+  expectedUpdatedAtSchema,
+  type PublicationCommandRequest,
+  publicationCommandRequestSchema,
+  publicContentTextSchema,
+} from "./schemas/admin-content-common.ts";
 export { successSchema } from "./schemas/common.ts";
 export {
   type ErrorCode,
@@ -63,15 +69,27 @@ export {
   type PublicFaqList,
   type PublicGoods,
   type PublicGoodsList,
+  type PublicKaraokeBucketList,
+  type PublicKaraokeSales,
+  type PublicKaraokeSlot,
+  type PublicKaraokeSlotDetail,
+  type PublicKaraokeSlotList,
   type PublicSponsorLogoList,
   publicAnnouncementListSchema,
   publicAnnouncementSchema,
+  publicBusinessDateParamSchema,
   publicEntryOfferingListSchema,
   publicEventSchema,
   publicFaqListSchema,
   publicGoodsListSchema,
   publicGoodsSchema,
+  publicKaraokeBucketListSchema,
+  publicKaraokeSalesSchema,
+  publicKaraokeSlotDetailSchema,
+  publicKaraokeSlotListSchema,
+  publicKaraokeSlotSchema,
   publicSponsorLogoListSchema,
+  slotRefParamSchema,
 } from "./schemas/public.ts";
 export {
   type RoleAssignmentDeactivateRequest,

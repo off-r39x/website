@@ -31,6 +31,11 @@ export { checkReadiness } from "./readiness.ts";
 export type { TransactionResult } from "./transaction.ts";
 export { transaction, withWorkerAdvisoryLock } from "./transaction.ts";
 export type {
+  CapabilityDenialInput,
+  CapabilityDenialResult,
+} from "./transactions/capability-denials.ts";
+export { createCapabilityDenialRepository } from "./transactions/capability-denials.ts";
+export type {
   BindCheckoutInput,
   CheckoutAttemptPrepare,
   CheckoutAttemptRecord,
@@ -107,6 +112,12 @@ export type {
   PublicGoodsListRead,
   PublicGoodsRead,
   PublicGoodsRow,
+  PublicKaraokeConfigurationRow,
+  PublicKaraokeCountStatus,
+  PublicKaraokeDaySlotsRead,
+  PublicKaraokeSalesRead,
+  PublicKaraokeSlotRead,
+  PublicKaraokeSlotRow,
   PublicListRead,
   PublicSponsorLogoRow,
 } from "./transactions/public-content.ts";

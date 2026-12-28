@@ -21,6 +21,12 @@
 // Revised for PR-GK-4 (API-PUB-010 / 011, SPEC-110 section 26.2): the two Goods public read routes are
 // registered after API-PUB-012 (28 http_route templates, the mounted route list and the public path
 // allowlist gain them). Those expectations changed by the specification, not by the implementation.
+// Revised for PR-GK-5 (API-PUB-006..009, SPEC-110 §26.3, UCR-110-029): the four Karaoke public read routes are
+// registered after API-PUB-011 (GET /api/v1/public/karaoke/sales, /karaoke/days/:date/buckets, /karaoke/days/:date/slots and
+// /karaoke/slots/:slot_ref), so the http_route list (TC-TST-OBS-001-001) takes four more templates (40 in all), the mounted
+// route list (TC-DEV-API-002-002) gains their guard, query validator and handler entries and the public path allowlist
+// gains the four paths. These expectations changed by the specification (UCR-110-029), not by the implementation; every
+// other recorded value is untouched.
 // Revised for PR-L1-2b (API-PUR-ELG-001, SPEC-110 §28): POST /api/v1/self/purchases/eligibility is a new
 // registered route (a guard, a body validator and a handler entry, mounted after the profile routes), so the
 // http_route list (TC-TST-OBS-001-001) takes 29 templates with PR-GK-4's two Goods routes, and the mounted
@@ -679,7 +685,7 @@ describe("TC-TST-OBS-001-001 completion log and http_route (TST-OBS-001, SPEC-16
     ["POST", "email-otp/send-verification-otp"],
     ["POST", "email-otp/verify-email"],
   ];
-  /** The 36 values http_route may take; anything else is logged as "/". */
+  /** The 40 values http_route may take (36 before PR-GK-5, UCR-110-029); anything else is logged as "/". */
   const ALLOWED_ROUTES = [
     "/internal/health/live",
     "/internal/health/ready",
@@ -691,6 +697,11 @@ describe("TC-TST-OBS-001-001 completion log and http_route (TST-OBS-001, SPEC-16
     "/api/v1/public/sponsor-logos",
     "/api/v1/public/goods",
     "/api/v1/public/goods/:goods_ref",
+    // 仕様による変更（UCR-110-029）: the four Karaoke public read templates (PR-GK-5).
+    "/api/v1/public/karaoke/sales",
+    "/api/v1/public/karaoke/days/:date/buckets",
+    "/api/v1/public/karaoke/days/:date/slots",
+    "/api/v1/public/karaoke/slots/:slot_ref",
     "/api/v1/self/principal",
     "/api/v1/self/profile",
     "/api/v1/self/profile/provision",
@@ -784,6 +795,23 @@ describe("TC-TST-OBS-001-001 completion log and http_route (TST-OBS-001, SPEC-16
             "API-PUB-011",
             "/api/v1/public/goods/00000000-0000-4000-8000-000000000061",
             "/api/v1/public/goods/:goods_ref",
+          ],
+          // 仕様による変更（UCR-110-029）: API-PUB-006..009 (PR-GK-5).
+          ["API-PUB-006", "/api/v1/public/karaoke/sales", "/api/v1/public/karaoke/sales"],
+          [
+            "API-PUB-007",
+            "/api/v1/public/karaoke/days/2030-06-15/buckets",
+            "/api/v1/public/karaoke/days/:date/buckets",
+          ],
+          [
+            "API-PUB-008",
+            "/api/v1/public/karaoke/days/2030-06-15/slots",
+            "/api/v1/public/karaoke/days/:date/slots",
+          ],
+          [
+            "API-PUB-009",
+            "/api/v1/public/karaoke/slots/00000000-0000-4000-8000-000000000051",
+            "/api/v1/public/karaoke/slots/:slot_ref",
           ],
         ] as const
       ).map(([id, path, route]) => make(`public ${id} 200`, path, {}, "GET", route, 200)),
@@ -990,7 +1018,8 @@ describe("TC-TST-OBS-001-001 completion log and http_route (TST-OBS-001, SPEC-16
       if (row.route !== "/") seenRoutes.add(row.route);
     }
     expect([...seenRoutes].sort()).toEqual([...ALLOWED_ROUTES].sort());
-    expect(ALLOWED_ROUTES).toHaveLength(36);
+    // 仕様による変更（UCR-110-029）: 36 + the four Karaoke public read templates.
+    expect(ALLOWED_ROUTES).toHaveLength(40);
   });
 
   it("a route added after createApp is not in the registry and is logged as '/'", async () => {
@@ -1252,6 +1281,10 @@ describe("TC-DEV-API-002-002 route table and public surface of app.ts (DEV-API-0
     ...[1, 2, 3, 4, 5].map(() => ["POST", DEACTIVATE_PATH]),
   ];
   const isAdminPath = (path: string | undefined) => (path ?? "").startsWith("/api/v1/admin");
+  // Only the Role Assignment routes are asserted here (API-ADM-ROL-*); the admin routes of other resources are the subject of
+  // their own cases (PR-L2-5a to PR-L2-5d), so a route added under another admin path does not change this list.
+  const isRolPath = (path: string | undefined) =>
+    path === ROL_PATH || (path ?? "").startsWith(`${ROL_PATH}/`);
   const MIDDLEWARE_AND_RPC = [
     ["ALL", "/*"],
     ["ALL", "/*"],
@@ -1264,8 +1297,9 @@ describe("TC-DEV-API-002-002 route table and public surface of app.ts (DEV-API-0
     ["ALL", "/*"],
     ["ALL", "/api/v1/*"],
     ["ALL", "/api/v1/*"],
-    // PR-L2-3 / PR-GK-4: the eight public read routes are mounted first (mountRpcRoutes), each as a guard entry, a
-    // query validator entry and a handler entry, in the order API-PUB-001, 002, 003, 004, 005, 012, 010, 011.
+    // PR-L2-3 / PR-GK-4 / PR-GK-5: the twelve public read routes are mounted first (mountRpcRoutes), each as a guard entry, a
+    // query validator entry and a handler entry, in the order API-PUB-001, 002, 003, 004, 005, 012, 010, 011, 006, 007, 008, 009
+    // (仕様による変更（UCR-110-029）: the last four are the Karaoke reads).
     ...[
       "/api/v1/public/event",
       "/api/v1/public/faqs",
@@ -1275,6 +1309,10 @@ describe("TC-DEV-API-002-002 route table and public surface of app.ts (DEV-API-0
       "/api/v1/public/sponsor-logos",
       "/api/v1/public/goods",
       "/api/v1/public/goods/:goods_ref",
+      "/api/v1/public/karaoke/sales",
+      "/api/v1/public/karaoke/days/:date/buckets",
+      "/api/v1/public/karaoke/days/:date/slots",
+      "/api/v1/public/karaoke/slots/:slot_ref",
     ].flatMap((path) => [
       ["GET", path],
       ["GET", path],
@@ -1332,7 +1370,7 @@ describe("TC-DEV-API-002-002 route table and public surface of app.ts (DEV-API-0
     ["POST", "/auth/email-otp/verify-email"],
   ];
   const allRoutesOf = (r: Rig) => r.app.routes.map(({ method, path }) => [method, path]);
-  /** The mounted routes without the admin entries (they are asserted in order by the case on the admin paths below). */
+  /** The mounted routes without the admin entries (the Role Assignment ones are asserted in order by the case below). */
   const routesOf = (r: Rig) => allRoutesOf(r).filter(([, path]) => !isAdminPath(path));
 
   it("exports exactly the five runtime names and keeps the three type exports", async () => {
@@ -1362,15 +1400,23 @@ describe("TC-DEV-API-002-002 route table and public surface of app.ts (DEV-API-0
     expect(routesOf(fullRig())).toEqual([...SELF_AND_BEFORE, ...authRoutes, ...HEALTH]);
   });
 
-  it("every app mounts the three admin Role Assignment routes, GET and POST on /api/v1/admin/role-assignments and POST on its deactivate path (3, 4 and 4 entries), right after the self routes and before the auth proxy, and no other admin path: the app without its Role Assignment store answers 503, so they are not conditional (PR-L2-4a, PR-L2-4b)", () => {
+  it("every app mounts the three admin Role Assignment routes, GET and POST on /api/v1/admin/role-assignments and POST on its deactivate path (3, 4 and 4 entries) as one contiguous block after the last self route and before the auth proxy (admin routes of other resources may sit in between), and no other path under /api/v1/admin/role-assignments: the app without its Role Assignment store answers 503, so they are not conditional (PR-L2-4a, PR-L2-4b)", () => {
     for (const r of [minimalRig(), fullRig()]) {
-      const all = allRoutesOf(r);
-      const onAdmin = all.filter(([, path]) => isAdminPath(path));
-      expect(onAdmin).toEqual(ROL_ENTRIES);
-      const start = MIDDLEWARE_AND_RPC.length - ROL_ENTRIES.length;
+      // Admin routes of other resources (PR-L2-5a to PR-L2-5d) may be mounted between the self routes and the auth proxy;
+      // they are left out so the position is read relative to the self routes and the auth proxy, not as an absolute index.
+      const all = allRoutesOf(r).filter(([, path]) => !isAdminPath(path) || isRolPath(path));
+      const onRoleAssignments = all.filter(([, path]) => isRolPath(path));
+      expect(onRoleAssignments).toEqual(ROL_ENTRIES);
+      // The twelve entries are contiguous.
+      const start = all.findIndex(([, path]) => isRolPath(path));
       expect(all.slice(start, start + ROL_ENTRIES.length)).toEqual(ROL_ENTRIES);
       // Directly before them is the last self route (the order list); directly after, the auth proxy or the health routes.
       expect(all[start - 1]).toEqual(["GET", "/api/v1/self/orders"]);
+      expect(
+        all
+          .slice(start + ROL_ENTRIES.length)
+          .some(([, path]) => (path ?? "").startsWith("/api/v1/self")),
+      ).toBe(false);
     }
   });
 
@@ -1438,7 +1484,7 @@ describe("TC-DEV-API-002-002 route table and public surface of app.ts (DEV-API-0
     );
   });
 
-  it("no staff or webhook path, no admin path but the three Role Assignment routes (GET and POST /api/v1/admin/role-assignments, POST its deactivate path), no public path but the eight public read paths and no self path other than principal, profile, the purchase eligibility, the order list and the order detail is mounted", () => {
+  it("no staff or webhook path, no path under /api/v1/admin/role-assignments but the three Role Assignment routes (GET and POST /api/v1/admin/role-assignments, POST its deactivate path), no public path but the twelve public read paths (the eight of PR-L2-3 / PR-GK-4 and the four Karaoke ones of PR-GK-5, UCR-110-029) and no self path other than principal, profile, the purchase eligibility, the order list and the order detail is mounted", () => {
     const publicReadPaths = [
       "/api/v1/public/event",
       "/api/v1/public/faqs",
@@ -1448,10 +1494,15 @@ describe("TC-DEV-API-002-002 route table and public surface of app.ts (DEV-API-0
       "/api/v1/public/sponsor-logos",
       "/api/v1/public/goods",
       "/api/v1/public/goods/:goods_ref",
+      // 仕様による変更（UCR-110-029）
+      "/api/v1/public/karaoke/sales",
+      "/api/v1/public/karaoke/days/:date/buckets",
+      "/api/v1/public/karaoke/days/:date/slots",
+      "/api/v1/public/karaoke/slots/:slot_ref",
     ];
     for (const r of [minimalRig(), fullRig()]) {
       for (const [method, path] of allRoutesOf(r) as [string, string][]) {
-        if (path.startsWith("/api/v1/admin")) {
+        if (isRolPath(path)) {
           expect([ROL_PATH, DEACTIVATE_PATH], path).toContain(path);
           expect(path === ROL_PATH ? ["GET", "POST"] : ["POST"], path).toContain(method);
         }

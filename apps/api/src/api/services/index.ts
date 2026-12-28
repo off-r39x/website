@@ -9,6 +9,14 @@ import type { RoleAssignmentMutationStore } from "./role-assignment-mutation.ts"
 export type RoleAssignmentStore = RoleAssignmentListStore & RoleAssignmentMutationStore;
 
 export {
+  auditCapabilityDenial,
+  type CapabilityDenialActorType,
+  type CapabilityDenialFailure,
+  type CapabilityDenialStore,
+  type CapabilityDenialStoreInput,
+  capabilityDenialActorTypeOf,
+} from "./capability-denial.ts";
+export {
   type CheckoutActivationDeps,
   type CheckoutAttemptStore,
   type CheckoutClaim,
@@ -43,8 +51,14 @@ export {
   type AnnouncementSummaryRecord,
   type EntryOfferingSaleRecord,
   type GoodsSaleRecord,
+  type KaraokeBucketRecord,
+  type KaraokeSalesRecord,
+  type KaraokeSlotDetailRecord,
+  type KaraokeSlotSaleRecord,
   listEntryOfferings,
   listGoods,
+  listKaraokeBuckets,
+  listKaraokeSlots,
   listPublishedAnnouncements,
   listPublishedFaqs,
   listPublishedSponsorLogos,
@@ -55,9 +69,13 @@ export {
   type PublicEventRecord,
   type PublicFaqRecord,
   type PublicGoodsRecord,
+  type PublicKaraokeConfigurationRecord,
+  type PublicKaraokeSlotRecord,
   type PublicReadResult,
   type PublicSponsorLogoRecord,
   readGoods,
+  readKaraokeSales,
+  readKaraokeSlot,
   readPublicEvent,
   readPublishedAnnouncement,
 } from "./public-content.ts";
