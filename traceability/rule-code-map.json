@@ -10653,9 +10653,12 @@
     },
     {
       "rule_id": "DB-TIM-004",
-      "code_paths": ["packages/db/src/updated-at.ts"],
-      "test_case_ids": ["TC-DB-TIM-004-001", "TC-DB-TIM-004-002"],
-      "notes": "PR-L2-5-0 L2-5 common helper (G1 unit / G3 DB / G5 security, synthetic evidence; G8 not executed): updated_at advances past its previous value on every UPDATE and is compared and rendered at the millisecond; column and parameter are code-defined; expectedUpdatedAtParameter binds a year-0000 expectation as NULL (no row matches, 409)"
+      "code_paths": [
+        "packages/db/src/updated-at.ts",
+        "packages/db/src/transactions/admin-sponsor-logos.ts"
+      ],
+      "test_case_ids": ["TC-DB-TIM-004-001", "TC-DB-TIM-004-002", "TC-API-006-501"],
+      "notes": "PR-L2-5-0 L2-5 common helper (G1 unit / G3 DB / G5 security, synthetic evidence; G8 not executed): updated_at advances past its previous value on every UPDATE and is compared and rendered at the millisecond; column and parameter are code-defined; expectedUpdatedAtParameter binds a year-0000 expectation as NULL (no row matches, 409); PR-L2-5d-1 renders published_at, created_at and updated_at of the Sponsor Logo admin reads with timestampWireSql (an instant outside years 0001-9999 or not finite is a 500)"
     },
     {
       "rule_id": "SEC-AZ-009",
@@ -10675,9 +10678,11 @@
         "packages/observability/src/index.ts",
         "apps/api/src/api/routes/admin-roles.ts",
         "apps/api/src/api/app.ts",
-        "apps/api/src/bootstrap/index.ts"
+        "apps/api/src/bootstrap/index.ts",
+        "apps/api/src/api/routes/admin-sponsor-logos.ts"
       ],
       "test_case_ids": [
+        "TC-API-006-402",
         "TC-SEC-AZ-009-001",
         "TC-SPEC-160-36-3-001",
         "TC-SPEC-160-36-3-002",
@@ -10713,7 +10718,7 @@
         "TC-API-006-501",
         "TC-API-004-205"
       ],
-      "notes": "PR-L2-5d-1 API-ADM-CNT-017 / 018 Sponsor Logo admin reads (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): GET /api/v1/admin/sponsor-logos; every Publication State, sort_order ASC then public_ref ASC, keyset after (sort_order, public_ref); the route and service use the shared guard and Capability denial Audit of PR-L2-5-0; no Cache-Control other than no-store; a temporary database failure is 503, two Events are 500; a row the response schema refuses is 500 (API-ADM-READ-004)"
+      "notes": "PR-L2-5d-1 API-ADM-CNT-017 / 018 Sponsor Logo admin reads (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): GET /api/v1/admin/sponsor-logos; every Publication State, sort_order ASC then public_ref ASC, keyset after (sort_order, public_ref); the route and service use the shared guard and Capability denial Audit of PR-L2-5-0; no Cache-Control other than no-store; a temporary database failure is 503, two Events are 500; a row the response schema refuses is 500 (API-ADM-READ-004); a time that is not a finite instant in years 0001-9999 is 500; a Capability denial Audit that cannot be written counts r39x_audit_write_failures_total (SPEC-160 §36.3)"
     },
     {
       "rule_id": "API-ADM-CNT-018",
@@ -10735,7 +10740,7 @@
         "TC-API-006-501",
         "TC-API-004-205"
       ],
-      "notes": "PR-L2-5d-1 API-ADM-CNT-017 / 018 Sponsor Logo admin reads (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): GET /api/v1/admin/sponsor-logos/{logo_ref}; one nine-key detail by Public Reference; the response is checked against the response schema (API-ADM-READ-004 item 1): a URL that does not match the SEC-WEB-026 shape and a PUBLISHED row whose published_at is null are 500; with two or more Events even an unknown ref is 500 (API-ADM-READ-004 item 2); the length and the allowed origin are not checked in the response"
+      "notes": "PR-L2-5d-1 API-ADM-CNT-017 / 018 Sponsor Logo admin reads (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): GET /api/v1/admin/sponsor-logos/{logo_ref}; one nine-key detail by Public Reference; the response is checked against the response schema (API-ADM-READ-004 item 1): a URL that does not match the SEC-WEB-026 shape and a PUBLISHED row whose published_at is null are 500; with two or more Events even an unknown ref is 500 (API-ADM-READ-004 item 2); the length and the allowed origin are not checked in the response; a time that is not a finite instant in years 0001-9999 is 500; a Capability denial Audit that cannot be written counts r39x_audit_write_failures_total (SPEC-160 §36.3)"
     },
     {
       "rule_id": "API-ADM-READ-002",
