@@ -75,6 +75,7 @@
 // PR #151 review: SPEC-110 section 21, an unmatched path is 404 whatever the Origin; SPEC-140 section 29.2 applies to
 // state-changing requests only. So a POST to the webhook path (no Operation) with no Origin is 404 (TC-SEC-API-022-001),
 // not 403; a different Origin is still 403. This expectation changed by the specification, not by the implementation.
+
 import { describe, expect, expectTypeOf, it } from "vitest";
 import {
   type ApiEnvironment,
@@ -88,6 +89,8 @@ import {
 import { createAuthProxy } from "../../apps/api/src/api/auth-proxy.ts";
 import { AuthFailure } from "../../packages/auth/src/index.ts";
 import { createLogger } from "../../packages/observability/src/index.ts";
+import { createRecordingCapabilityDenialStore } from "../harness/api/capability-denial-store.ts";
+import { createRecordingFaqItemStore } from "../harness/api/faq-rig.ts";
 import { syntheticOrderCancellation } from "../harness/api/order-cancel-rig.ts";
 import {
   createRecordingOwnerOrderStore,
@@ -217,6 +220,11 @@ function rig(options: RigOptions = {}): Rig {
     ...{ listCursorKey: syntheticCursorKey(13, 1) },
     // PR-L2-4a: API-ADM-ROL-001 (a recording stub of the Role Assignment list; no database). Spread, so that the file compiles before AppDependencies has it.
     ...{ roleAssignments: createRecordingRoleAssignmentStore() },
+    // PR-L2-5b-1: API-ADM-CNT-003 / 004 (recording stubs; no database). Spread, so that the file compiles before AppDependencies has faqItems.
+    ...{
+      faqItems: createRecordingFaqItemStore(),
+      capabilityDenials: createRecordingCapabilityDenialStore(),
+    },
     // PR-L1-2d: API-PUR-ENTRY-001 (recording doubles; no database). Spread, so that the file compiles before AppDependencies has it.
     ...(options.purchaseStart ? { purchaseStart: syntheticPurchaseStart() } : {}),
     // PR-L1-2e-3: API-ORD-002 (a recording store and a scripted port; no database). Spread, so that the file compiles before AppDependencies has it.
@@ -685,7 +693,7 @@ describe("TC-TST-OBS-001-001 completion log and http_route (TST-OBS-001, SPEC-16
     ["POST", "email-otp/send-verification-otp"],
     ["POST", "email-otp/verify-email"],
   ];
-  /** The 40 values http_route may take (36 before PR-GK-5, UCR-110-029); anything else is logged as "/". */
+  /** The 42 values http_route may take (40 before PR-L2-5b-1, the two FAQ reads); anything else is logged as "/". */
   const ALLOWED_ROUTES = [
     "/internal/health/live",
     "/internal/health/ready",
@@ -713,6 +721,9 @@ describe("TC-TST-OBS-001-001 completion log and http_route (TST-OBS-001, SPEC-16
     "/api/v1/self/orders/:order_ref/cancel",
     "/api/v1/admin/role-assignments",
     "/api/v1/admin/role-assignments/:role_assignment_ref/deactivate",
+    // PR-L2-5b-1: API-ADM-CNT-003 / 004.
+    "/api/v1/admin/faqs",
+    "/api/v1/admin/faqs/:faq_ref",
     "/auth/get-session",
     "/auth/token",
     "/auth/verify-email",
@@ -973,6 +984,22 @@ describe("TC-TST-OBS-001-001 completion log and http_route (TST-OBS-001, SPEC-16
         "/api/v1/admin/role-assignments",
         403,
       ),
+      make(
+        "4m admin faq list 403 (a verified Principal with no Role)",
+        "/api/v1/admin/faqs",
+        { headers: bearer },
+        "GET",
+        "/api/v1/admin/faqs",
+        403,
+      ),
+      make(
+        "4n admin faq detail 403 (a verified Principal with no Role)",
+        "/api/v1/admin/faqs/00000000-0000-4000-8000-000000000a01",
+        { headers: bearer },
+        "GET",
+        "/api/v1/admin/faqs/:faq_ref",
+        403,
+      ),
       ...AUTH_ROUTES.map(([method, path]) =>
         make(
           `auth ${method} ${path}`,
@@ -1018,8 +1045,8 @@ describe("TC-TST-OBS-001-001 completion log and http_route (TST-OBS-001, SPEC-16
       if (row.route !== "/") seenRoutes.add(row.route);
     }
     expect([...seenRoutes].sort()).toEqual([...ALLOWED_ROUTES].sort());
-    // 仕様による変更（UCR-110-029）: 36 + the four Karaoke public read templates.
-    expect(ALLOWED_ROUTES).toHaveLength(40);
+    // 仕様による変更（UCR-110-029、SPEC-110 §46）: 36 + the four Karaoke public read templates + the two FAQ reads.
+    expect(ALLOWED_ROUTES).toHaveLength(42);
   });
 
   it("a route added after createApp is not in the registry and is logged as '/'", async () => {
