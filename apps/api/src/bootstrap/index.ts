@@ -313,6 +313,8 @@ function assemble(config: ServerConfig, overrides: BootstrapOverrides) {
     verifier,
     principals,
     rateLimitMetrics,
+    // SPEC-160 §36.3, §42: r39x_audit_write_failures_total, read like rateLimitMetrics (no exporter is wired yet).
+    auditWriteFailureMetrics: auditWriteFailures,
     readinessProbe,
     listening,
   };
