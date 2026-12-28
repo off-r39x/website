@@ -1428,7 +1428,9 @@
         "apps/web/src/features/public/home-model.ts",
         "apps/api/src/api/routes/public.ts",
         "apps/api/src/api/services/public-content.ts",
-        "packages/db/src/transactions/public-content.ts"
+        "packages/db/src/transactions/public-content.ts",
+        "packages/db/src/transactions/events.ts",
+        "apps/api/src/api/routes/admin-content-event.ts"
       ],
       "test_case_ids": [
         "TC-PG-PUB-001-101",
@@ -1436,9 +1438,12 @@
         "TC-PG-PUB-001-604",
         "TC-API-009-001",
         "TC-API-009-005",
-        "TC-API-009-006"
+        "TC-API-009-006",
+        "TC-API-ADM-CNT-001-004",
+        "TC-API-ADM-CNT-002-001",
+        "TC-API-ADM-CNT-002-003"
       ],
-      "notes": "implementation mapping only: UI mock test double and the PR-L2-3 backend public read (API/DB tests with synthetic data; not provider coverage, G8 not executed)"
+      "notes": "implementation mapping only: UI mock test double and the PR-L2-3 backend public read (API/DB tests with synthetic data; not provider coverage, G8 not executed); PR-L2-5a adds the Administrator read and update of the Event, which keeps null and the empty string apart (G1 unit / G3 DB, synthetic evidence; G8 not executed)"
     },
     {
       "rule_id": "BR-EVT-002",
@@ -10655,6 +10660,78 @@
       "code_paths": ["apps/api/src/api/middleware/public-content-guard.ts"],
       "test_case_ids": ["TC-SEC-AZ-009-001"],
       "notes": "PR #186 review: the target reference of the Capability denial Audit is validated and lower-cased as a publicRefInput (synthetic evidence; G8 not executed)"
+    },
+    {
+      "rule_id": "API-ADM-CNT-001",
+      "code_paths": [
+        "packages/api-contract/src/schemas/event.ts",
+        "packages/api-contract/src/admin-event-rpc.ts",
+        "packages/api-contract/src/rpc.ts",
+        "packages/db/src/transactions/events.ts",
+        "apps/api/src/api/services/admin-event.ts",
+        "apps/api/src/api/routes/admin-content-event.ts",
+        "apps/api/src/api/routes/admin-content.ts",
+        "apps/api/src/api/rpc.ts",
+        "apps/api/src/api/routes.ts"
+      ],
+      "test_case_ids": [
+        "TC-API-ADM-CNT-001-001",
+        "TC-API-ADM-CNT-001-002",
+        "TC-API-ADM-CNT-001-003",
+        "TC-API-ADM-CNT-001-004",
+        "TC-API-ADM-CNT-001-005",
+        "TC-API-ADM-CNT-002-009"
+      ],
+      "notes": "PR-L2-5a admin Event read (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): GET /api/v1/admin/event: public_content.manage, the eleven items of the single Event, no write"
+    },
+    {
+      "rule_id": "API-ADM-CNT-002",
+      "code_paths": [
+        "packages/api-contract/src/schemas/event.ts",
+        "packages/api-contract/src/admin-event-rpc.ts",
+        "packages/api-contract/src/rpc.ts",
+        "packages/db/src/transactions/events.ts",
+        "apps/api/src/api/services/admin-event.ts",
+        "apps/api/src/api/routes/admin-content-event.ts",
+        "apps/api/src/api/routes/admin-content.ts",
+        "apps/api/src/api/rpc.ts",
+        "apps/api/src/api/routes.ts"
+      ],
+      "test_case_ids": [
+        "TC-API-ADM-CNT-002-001",
+        "TC-API-ADM-CNT-002-002",
+        "TC-API-ADM-CNT-002-003",
+        "TC-API-ADM-CNT-002-004",
+        "TC-API-ADM-CNT-002-005",
+        "TC-API-ADM-CNT-002-006",
+        "TC-API-ADM-CNT-002-007",
+        "TC-API-ADM-CNT-002-008",
+        "TC-API-ADM-CNT-002-009",
+        "TC-API-ADM-CNT-002-010",
+        "TC-API-ADM-CNT-002-011",
+        "TC-API-ADM-CNT-002-012"
+      ],
+      "notes": "PR-L2-5a admin Event update (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): PATCH /api/v1/admin/event: strict partial body, one locked row, expected_updated_at, period, NOOP, replay and the Audit Event in one transaction"
+    },
+    {
+      "rule_id": "API-ADM-READ-004",
+      "code_paths": [
+        "packages/api-contract/src/schemas/event.ts",
+        "packages/db/src/transactions/events.ts",
+        "apps/api/src/api/services/admin-event.ts",
+        "apps/api/src/api/routes/admin-content-event.ts",
+        "packages/db/src/updated-at.ts"
+      ],
+      "test_case_ids": [
+        "TC-API-ADM-CNT-001-001",
+        "TC-API-ADM-CNT-001-003",
+        "TC-API-ADM-CNT-001-005",
+        "TC-API-ADM-CNT-002-002",
+        "TC-API-ADM-CNT-002-004",
+        "TC-API-ADM-CNT-002-011",
+        "TC-API-ADM-CNT-002-012"
+      ],
+      "notes": "管理の Public Content の保存値の検査。資源ごとの対応は code_paths と TC を参照"
     }
   ]
 }
