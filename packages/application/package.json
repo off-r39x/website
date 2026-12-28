@@ -8,7 +8,8 @@
     "./worker": "./src/worker.ts",
     "./reconciliation": "./src/reconciliation.ts",
     "./notification": "./src/notification.ts",
-    "./review-case": "./src/review-case.ts"
+    "./review-case": "./src/review-case.ts",
+    "./entry-confirmation": "./src/entry-confirmation.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit"
