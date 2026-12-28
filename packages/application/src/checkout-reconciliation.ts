@@ -170,7 +170,14 @@ type Settled = {
   readonly status: "already_resolved";
   readonly creationResult: "SUCCEEDED" | "FAILED";
 };
-type Review = CheckoutReviewRequired | CheckoutReviewAlreadyOpen;
+/**
+ * The store's `review_already_open`: `moneyMismatch` is internal (this call found an amount or currency that differs from the Order,
+ * which OBS-PAY-003 logs whether or not a Case is open); it is not in the public result.
+ */
+export type CheckoutReviewAlreadyOpenFinding = CheckoutReviewAlreadyOpen & {
+  readonly moneyMismatch?: "AMOUNT_MISMATCH" | "CURRENCY_MISMATCH";
+};
+type Review = CheckoutReviewRequired | CheckoutReviewAlreadyOpenFinding;
 type Unsure = { readonly status: "commit_unknown" } | { readonly status: "unavailable" };
 
 /** A Review answered by claim: `converted` is internal (the PENDING -> UNKNOWN conversion committed in the same transaction); it is not in the public result. */
@@ -327,20 +334,27 @@ async function reconcile(
   });
 
   // ---- what is logged for a result, after the store has answered (OBS-REC-007) ----
-  const reportReview = (result: Review): void => {
-    if (result.status !== "review_required") return;
-    if (result.condition === "AMOUNT_MISMATCH" || result.condition === "CURRENCY_MISMATCH") {
-      // OBS-PAY-003, PAY-ORD-009: the money of the Session is not the Order's. The observed values are not a log field.
-      emit({
-        event_name: "payment.checkout.binding_completed",
-        level: "ERROR",
-        result: "FAILED",
-        failure_class: "CONSISTENCY_FAILURE",
-        error_code: result.condition,
-        is_retry: false,
-        ...subject(),
-      });
+  /** OBS-PAY-003, PAY-ORD-009: the money of the Session is not the Order's. The observed values are not a log field. */
+  const reportMoneyMismatch = (condition: "AMOUNT_MISMATCH" | "CURRENCY_MISMATCH"): void =>
+    emit({
+      event_name: "payment.checkout.binding_completed",
+      level: "ERROR",
+      result: "FAILED",
+      failure_class: "CONSISTENCY_FAILURE",
+      error_code: condition,
+      is_retry: false,
+      ...subject(),
+    });
+  /** Logs a Review and answers its public form. */
+  const reportReview = (result: Review): CheckoutReviewRequired | CheckoutReviewAlreadyOpen => {
+    if (result.status === "review_already_open") {
+      // Nothing was written, so no Case event (REL-PAY-015); the mismatch this call found is logged all the same (PR #175 review 4).
+      const { moneyMismatch, ...publicResult } = result;
+      if (moneyMismatch !== undefined) reportMoneyMismatch(moneyMismatch);
+      return publicResult;
     }
+    if (result.condition === "AMOUNT_MISMATCH" || result.condition === "CURRENCY_MISMATCH")
+      reportMoneyMismatch(result.condition);
     const action: ReviewLifecycleAction = result.caseLifecycle;
     const row = REVIEW_LIFECYCLE_TABLE[action];
     emit({
@@ -378,6 +392,7 @@ async function reconcile(
         ...subject(),
       });
     }
+    return result;
   };
   /** OBS-REC-002: once for every call in which the PENDING -> UNKNOWN conversion committed, whatever the result. */
   const reportOpened = (): void =>
@@ -437,11 +452,10 @@ async function reconcile(
       return done(claimed);
     case "review_required":
     case "review_already_open": {
-      const { converted: wasConverted, ...publicResult } = claimed;
+      const { converted: wasConverted, ...review } = claimed;
       converted = wasConverted;
       if (wasConverted) reportOpened();
-      reportReview(publicResult);
-      return done(publicResult);
+      return done(reportReview(review));
     }
     default:
       return unexpected("claim", (claimed as { status?: unknown }).status);
@@ -504,8 +518,7 @@ async function reconcile(
       return done(checked);
     case "review_required":
     case "review_already_open":
-      reportReview(checked);
-      return done(checked);
+      return done(reportReview(checked));
     default:
       return unexpected("precheck", (checked as { status?: unknown }).status);
   }
@@ -577,8 +590,7 @@ async function reconcile(
       return done(bound);
     case "review_required":
     case "review_already_open":
-      reportReview(bound);
-      return done(bound);
+      return done(reportReview(bound));
     default:
       return unexpected("bind", (bound as { status?: unknown }).status);
   }

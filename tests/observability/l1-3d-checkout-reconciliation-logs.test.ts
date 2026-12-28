@@ -292,6 +292,38 @@ describe("TC-OBS-PAY-010-401 every Provider call of the reconciliation is one pa
     noForbidden([...converged.log.lines, ...open.log.lines]);
   });
 
+  it("TC-OBS-PAY-010-401 review_already_open with a money mismatch found by this call (OBS-PAY-003, PR #175 review 4): one CONSISTENCY_FAILURE record at ERROR, still no lifecycle or review_required event, and the mismatch is not in the public result", async () => {
+    for (const moneyMismatch of ["AMOUNT_MISMATCH", "CURRENCY_MISMATCH"]) {
+      const caseRef = "44444444-4444-4444-8444-444444444444";
+      const found = { status: "review_already_open", orderRef: ORDER_REF, caseRef, moneyMismatch };
+      for (const results of [
+        { claim: PROCEED, precheck: found },
+        { claim: PROCEED, precheck: { status: "continue" }, bind: found },
+      ]) {
+        const r = rig(results);
+        expect(await r.run()).toEqual({
+          status: "review_already_open",
+          orderRef: ORDER_REF,
+          caseRef,
+        });
+        const records = r.log.of("payment.checkout.binding_completed");
+        expect(records).toHaveLength(1);
+        expect(records[0]).toMatchObject({
+          level: "ERROR",
+          result: "FAILED",
+          failure_class: "CONSISTENCY_FAILURE",
+          error_code: moneyMismatch,
+          operation_id: OPERATION_ID,
+          operation_execution_id: r.operationExecutionId,
+        });
+        expect(r.log.of("consistency_review.lifecycle.changed")).toHaveLength(0);
+        expect(r.log.of("payment.order.review_required")).toHaveLength(0);
+        expect(r.log.of("reconciliation.item.completed")).toHaveLength(1);
+        noForbidden(r.log.lines);
+      }
+    }
+  });
+
   it("TC-OBS-PAY-010-401 a store that cannot tell whether the commit happened (commit_unknown) is reported as such and writes no Case, review or resolved event (OBS-REC-007: an unknown COMMIT is never logged as a Case)", async () => {
     const r = rig({ claim: { status: "commit_unknown" } });
     expect(await r.run()).toEqual({ status: "commit_unknown" });

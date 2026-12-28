@@ -3739,7 +3739,8 @@
         "TC-DB-RETRY-002",
         "TC-REL-DB-003-001",
         "TC-REL-DB-003-002",
-        "TC-REL-DB-003-003"
+        "TC-REL-DB-003-003",
+        "TC-REL-REC-002-403"
       ],
       "notes": "Exact allowlist 40001/40P01/55P03 (UCR-150-003 incorporated); PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): retry of 40001 re-runs the callback; PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): 40001 / 40P01 / 55P03 re-run the whole callback once"
     },
@@ -4543,7 +4544,12 @@
         "packages/providers/stripe/src/checkout.ts",
         "packages/providers/stripe/src/same-key-write.ts"
       ],
-      "test_case_ids": ["TC-FOUNDATION-RUNTIME-005", "TC-REL-REC-002-401", "TC-REL-REC-002-402"],
+      "test_case_ids": [
+        "TC-FOUNDATION-RUNTIME-005",
+        "TC-REL-REC-002-401",
+        "TC-REL-REC-002-402",
+        "TC-REL-REC-002-403"
+      ],
       "notes": "Backend foundation only; does not assert completion of business flows or live Provider contracts"
     },
     {
@@ -10391,14 +10397,17 @@
       "rule_id": "OBS-PAY-003",
       "code_paths": [
         "apps/api/src/api/services/checkout-activation.ts",
-        "packages/application/src/checkout-reconciliation.ts"
+        "packages/application/src/checkout-reconciliation.ts",
+        "packages/db/src/transactions/checkout-reconciliation.ts"
       ],
       "test_case_ids": [
         "TC-OBS-PAY-003-301",
         "TC-PAY-CHK-003-301",
         "TC-PAY-CHK-003-305",
         "TC-PAY-CHK-003-307",
-        "TC-REL-PAY-015-401"
+        "TC-REL-PAY-015-401",
+        "TC-OBS-PAY-003-401",
+        "TC-OBS-PAY-010-401"
       ],
       "notes": "PR-L1-3c API-CHK-001"
     },

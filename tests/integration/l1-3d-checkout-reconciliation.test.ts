@@ -475,6 +475,56 @@ describe("TC-REL-PAY-015-401 a Session whose answer disagrees with the Order is 
   }
 });
 
+describe("TC-OBS-PAY-003-401 an amount or currency that differs from the Order is a CONSISTENCY_FAILURE record also when the Attempt already has an unresolved Case: only the Case's own events are held back (OBS-PAY-003, PAY-ORD-009, REL-PAY-015, OBS-REC-004..007, PR #175 review 4)", () => {
+  const consistencyOf = (rig: ReconciliationRig) =>
+    rig.log.records.filter((record) => record.failure_class === "CONSISTENCY_FAILURE");
+
+  /** An unresolved Case of another reason is there first (a Payment Deadline that had passed); then the answer disagrees with the Order. */
+  async function withOpenCase(patch: Mismatch["patch"]) {
+    const { attempt, rig } = await scenario();
+    const caseRef = await insertCase(admin, attempt, {
+      reason: "PAY_CHECKOUT_RESULT_UNRESOLVED",
+      epoch: 1,
+      resolved: false,
+      condition: "PAYMENT_DEADLINE_PASSED",
+    });
+    rig.double.inject(mutatedSuccess(patch(attempt)), 2);
+    return { attempt, rig, caseRef, before: await reconState(admin, attempt) };
+  }
+
+  for (const mismatch of MISMATCHES) {
+    const money =
+      mismatch.condition === "AMOUNT_MISMATCH" || mismatch.condition === "CURRENCY_MISMATCH";
+    it(`TC-OBS-PAY-003-401 ${mismatch.condition} with an unresolved Case: review_already_open, nothing written, no lifecycle or review_required event, ${money ? "one CONSISTENCY_FAILURE record for each detection" : "no CONSISTENCY_FAILURE record (not a money mismatch)"}`, async () => {
+      const { attempt, rig, caseRef, before } = await withOpenCase(mismatch.patch);
+      for (const detections of [1, 2]) {
+        const result = await rig.run(attempt.ref);
+        // The public result does not name the mismatch (the contract with the worker is unchanged).
+        expect(result).toEqual({
+          status: "review_already_open",
+          orderRef: attempt.order.orderRef,
+          caseRef,
+        });
+        const records = consistencyOf(rig);
+        expect(records).toHaveLength(money ? detections : 0);
+        for (const record of records)
+          expect(record).toMatchObject({
+            event_name: "payment.checkout.binding_completed",
+            level: "ERROR",
+            result: "FAILED",
+            error_code: mismatch.condition,
+            target_type: "CHECKOUT_ATTEMPT",
+            target_ref: attempt.ref,
+          });
+      }
+      expect(rig.eventsOf("consistency_review.lifecycle.changed")).toEqual([]);
+      expect(rig.eventsOf("payment.order.review_required")).toEqual([]);
+      expect(rig.calls.lookup).toBe(0);
+      expect(await reconState(admin, attempt)).toEqual(before);
+    });
+  }
+});
+
 describe("TC-REL-PAY-015-407 a same-key answer whose created is at or after its expires_at is the same immediate Review as any created + 30 minutes after expires_at: the Provider adapter hands it over and the pre-check judges it (REL-PAY-015 item 1, SPEC-110 section 29 step 9, REL-REC-020 condition table, PR #175 review 3)", () => {
   // The request's expires_at is start + 1860: `created` equal to it, and one minute after it.
   for (const [name, offset] of [
@@ -1310,7 +1360,7 @@ describe("TC-REL-REC-002-401 the item has a 15 second budget: nothing new starts
 // ---- TC-REL-REC-020-401 -------------------------------------------------------------------------------------------------------
 
 describe("TC-REL-REC-020-401 one incident is one Case: a repeat is a no-op, a Case resolved earlier makes a new epoch (REL-REC-020, REL-REC-013, REL-PAY-015, OBS-REC-004..007, SPEC-170 section 50 item 10 (e))", () => {
-  it("TC-REL-REC-020-401 the same incident twice, then a Case resolved and the incident again: review_already_open leaves the Case, the Order, the Audit Events and the log as they were; the recurrence is epoch-2 (RECURRENCE), and 30 minutes later still no third Case", async () => {
+  it("TC-REL-REC-020-401 the same incident twice, then a Case resolved and the incident again: review_already_open leaves the Case, the Order, the Audit Events and the Case's log events as they were (the amount mismatch itself is logged again: TC-OBS-PAY-003-401); the recurrence is epoch-2 (RECURRENCE), and 30 minutes later still no third Case", async () => {
     const { attempt, rig } = await scenario();
     const patch = { amount_total: Number(attempt.order.total) + 1 };
     rig.double.inject(mutatedSuccess(patch), 3);

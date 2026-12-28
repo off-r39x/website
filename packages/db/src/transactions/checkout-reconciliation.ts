@@ -35,6 +35,7 @@ import type {
   CheckoutReconciliationLimits,
   CheckoutReconciliationSession,
   CheckoutReconciliationStore,
+  CheckoutReviewAlreadyOpenFinding,
   CheckoutReviewCondition,
   CheckoutReviewReason,
   CheckoutReviewRequired,
@@ -103,9 +104,7 @@ type Finding = {
   readonly condition: CheckoutReviewCondition;
 };
 type Locked = { readonly order: OrderRow; readonly attempt: AttemptRow };
-type ReviewOutcome =
-  | CheckoutReviewRequired
-  | { status: "review_already_open"; orderRef: string; caseRef: string };
+type ReviewOutcome = CheckoutReviewRequired | CheckoutReviewAlreadyOpenFinding;
 
 // ---- input checks ----
 
@@ -264,7 +263,8 @@ async function writeRecoveryAudit(client: PoolClient, audit: RecoveryAudit): Pro
 
 /**
  * R (REL-PAY-015 "判定不能のとき", REL-REC-020), under the Order -> Attempt locks the caller holds and with the Attempt UNKNOWN: an
- * unresolved Case of the Attempt, of any reason, means nothing is written (and no lifecycle event follows). Otherwise an Order that
+ * unresolved Case of the Attempt, of any reason, means nothing is written (and no lifecycle event follows); a money mismatch found by
+ * this call is still handed back, for the log (OBS-PAY-003, PR #175 review 4). Otherwise an Order that
  * is PREPARED or AWAITING_PAYMENT becomes REVIEW_REQUIRED (PAY-REC-001; any other State is not changed, PAY-REC-002), the Case is
  * recorded with the epoch counted here (resolved Cases of the same reason and Attempt + 1), and the Audit Event is written only when
  * the Order moved. The Attempt stays UNKNOWN (recovery is SPEC-150 §46).
@@ -286,7 +286,14 @@ async function recordReview(
     )
   )[0];
   if (open !== undefined)
-    return { status: "review_already_open", orderRef: order.public_ref, caseRef: open.public_ref };
+    return {
+      status: "review_already_open",
+      orderRef: order.public_ref,
+      caseRef: open.public_ref,
+      ...(finding.condition === "AMOUNT_MISMATCH" || finding.condition === "CURRENCY_MISMATCH"
+        ? { moneyMismatch: finding.condition }
+        : {}),
+    };
 
   let moved = false;
   if (order.state === "PREPARED" || order.state === "AWAITING_PAYMENT") {

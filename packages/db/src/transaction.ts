@@ -74,7 +74,7 @@ export type TransactionOptions = {
    * the 8 s. A deadline already passed starts no transaction.
    */
   deadlineAt?: number;
-  /** Ends the transaction like the deadline when it aborts (a signal already aborted starts no transaction). */
+  /** Ends the transaction like the deadline when it aborts, a retry backoff included (a signal already aborted starts no transaction). */
   signal?: AbortSignal;
 };
 
@@ -376,7 +376,13 @@ export async function transaction<T>(
         sqlstate: code as DatabaseRetryState,
         failure_class: "TEMPORARY_FAILURE",
       });
-      await sleep(delay);
+      // The wait ends when the caller's signal aborts, too; the next attempt then starts nothing and ends as at the deadline. (A wait
+      // that would pass the deadline was not started: see above.)
+      try {
+        await sleep(delay, undefined, signal === undefined ? undefined : { signal });
+      } catch (interrupted) {
+        if (!signal?.aborted) throw interrupted;
+      }
     } finally {
       if (timer) clearTimeout(timer);
       detachAbort();

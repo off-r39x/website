@@ -30,7 +30,8 @@
 //                      `monotonicNow`, and its signal (REL-REC-002, PR #175 review 2). The transaction ends at the earlier of that deadline and its
 //                      own 8 seconds, or when the signal aborts: before COMMIT nothing is written (unavailable); during COMMIT commit_unknown.
 //   Review result      { status: "review_required", orderRef, caseRef, reason, condition, caseLifecycle: "OPEN"|"RECURRENCE"|"DEDUPE", orderMovedToReview }
-//                      | { status: "review_already_open", orderRef, caseRef }
+//                      | { status: "review_already_open", orderRef, caseRef, moneyMismatch? } (moneyMismatch: AMOUNT_MISMATCH | CURRENCY_MISMATCH, only when this
+//                        call found one; for the log of OBS-PAY-003, never in the public result of the orchestration, PR #175 review 4)
 //   Neither a result nor a Case `details` ever carries a Session ID, a URL, an amount or a key (SPEC-100 DB-XFN-004, REL-REC-020).
 //
 // Synthetic data only. Needs TEST_DATABASE_URL and TEST_DATABASE_CA and fails (does not skip) without them.
@@ -38,7 +39,7 @@ import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
 import { Client, Pool } from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createCheckoutReconciliationRepository } from "../../packages/db/src/transactions/checkout-reconciliation.ts";
 import { createFakeMonotonicClock } from "../harness/clock/monotonic.ts";
 import {
@@ -77,6 +78,7 @@ import {
 import { buildReconciliationRig } from "../harness/db/checkout-reconciliation-rig.ts";
 import { startCommitAcknowledgementDropProxy } from "../harness/db/commit-proxy.ts";
 import { runtimePool, seedProfiles } from "../harness/db/entry-purchase-fixtures.ts";
+import { createFakePool, syntheticSqlstateError } from "../harness/db/fake-pool.ts";
 import { withControlledClockTimestamp } from "../harness/db/fixed-statement-clock.ts";
 import { installSyntheticDirectory, prepareFoundationDatabase } from "../harness/db/foundation.ts";
 
@@ -1004,6 +1006,79 @@ describe("TC-REL-REC-002-402 every transaction of the item is bounded by what is
       null,
     ])
       await expect(store.claim(input, limits as never)).rejects.toThrow(RangeError);
+  });
+});
+
+// ---- TC-REL-REC-002-403 -------------------------------------------------------------------------------------------------------
+
+describe("TC-REL-REC-002-403 the wait between two attempts of a transaction (the retry backoff) is bounded by the item too: the signal ends it at once, and a wait that would pass the item's deadline is not started (REL-REC-002, SPEC-150 sections 9 and 11, PR #175 review 4)", () => {
+  // The fake pool answers without any I/O, so once the wait has ended only microtasks are left: the order against a real timer is not a race.
+  // It is no evidence of PostgreSQL behaviour. Math.random is fixed near 1, so the waits of 40P01 are 100, 200 and 400 ms.
+  const input = () => ({ checkoutAttemptRef: randomUUID(), execution: execution() });
+  const deadlock = (onRollback: (count: number) => void = () => undefined) => {
+    let rollbacks = 0;
+    return createFakePool(({ sql }) => {
+      if (sql === "ROLLBACK") onRollback(++rollbacks);
+      return sql.includes("app.checkout_attempts") ? syntheticSqlstateError("40P01") : undefined;
+    });
+  };
+
+  it("TC-REL-REC-002-403 the signal aborts during the third backoff (400 ms): the call ends there (unavailable), not when the wait is over, and no further attempt connects", async () => {
+    const random = vi.spyOn(Math, "random").mockReturnValue(0.999);
+    try {
+      const controller = new AbortController();
+      let abortedFor150: (value: string) => void = () => undefined;
+      const stillWaiting = new Promise<string>((resolve) => {
+        abortedFor150 = resolve;
+      });
+      const fake = deadlock((count) => {
+        // After the ROLLBACK of the third attempt; the immediate runs once the backoff has started.
+        if (count === 3)
+          setImmediate(() => {
+            controller.abort();
+            setTimeout(() => abortedFor150("still waiting 150 ms after the abort"), 150);
+          });
+      });
+      const running = storeOf(fake.pool).claim(input(), {
+        deadlineAt: performance.now() + 10_000,
+        signal: controller.signal,
+      });
+      expect(await Promise.race([running, stillWaiting])).toEqual({ status: "unavailable" });
+      await running;
+      expect(fake.connectAttempts()).toBe(3);
+      expect(fake.clients.map((client) => client.releases)).toEqual([[false], [false], [false]]);
+    } finally {
+      random.mockRestore();
+    }
+  });
+
+  it("TC-REL-REC-002-403 a backoff that would pass the item's deadline is not waited for: the call ends (unavailable) without a second attempt", async () => {
+    const random = vi.spyOn(Math, "random").mockReturnValue(0.999);
+    try {
+      const fake = deadlock();
+      expect(
+        await storeOf(fake.pool).claim(input(), { deadlineAt: performance.now() + 90 }),
+      ).toEqual({ status: "unavailable" });
+      expect(fake.connectAttempts()).toBeLessThanOrEqual(1);
+    } finally {
+      random.mockRestore();
+    }
+  });
+
+  it("TC-REL-REC-002-403 with a signal that does not abort the retries go on as before: four attempts, then unavailable", async () => {
+    const random = vi.spyOn(Math, "random").mockReturnValue(0);
+    try {
+      const fake = deadlock();
+      expect(
+        await storeOf(fake.pool).claim(input(), {
+          deadlineAt: performance.now() + 10_000,
+          signal: new AbortController().signal,
+        }),
+      ).toEqual({ status: "unavailable" });
+      expect(fake.connectAttempts()).toBe(4);
+    } finally {
+      random.mockRestore();
+    }
   });
 });
 
