@@ -33,6 +33,7 @@ import type {
   CheckoutContinuation,
   CurrentProfileStore,
   EntryPurchaseStore,
+  EventAdminStore,
   OrderCancellationStore,
   OwnerOrderReadStore,
   PublicContentStore,
@@ -82,6 +83,8 @@ export interface AppDependencies {
    * counted.
    */
   auditWriteFailures?: AuditWriteFailureMetrics;
+  /** API-ADM-CNT-001 / 002. Absent => the routes fail closed (503). */
+  events?: EventAdminStore;
   /**
    * SEC-PAY-017 / INF-PRV-004 (SPEC-180 §30.1): the parsed `STRIPE_RECEIPT_ALLOWED_HOSTS`. Absent => the empty set, so
    * API-ORD-003 shows no Receipt (plan C-1a-R, R-5).

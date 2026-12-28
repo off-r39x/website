@@ -1,3 +1,4 @@
+export { createAdminEventRpc } from "./admin-event-rpc.ts";
 export { createAdminRolesRpc } from "./admin-roles-rpc.ts";
 export { createPublicReadRpc } from "./public-rpc.ts";
 export { type AppType, createPublicRpc } from "./rpc.ts";
@@ -16,6 +17,13 @@ export {
   errorStatuses,
   type ItemFailure,
 } from "./schemas/errors.ts";
+export {
+  type AdminEvent,
+  type AdminEventUpdateRequest,
+  adminEventQuerySchema,
+  adminEventSchema,
+  adminEventUpdateRequestSchema,
+} from "./schemas/event.ts";
 export { type ListData, listDataSchema, listQuerySchema, pageQuery } from "./schemas/list.ts";
 export {
   type CartPurchaseRequest,

@@ -3,7 +3,10 @@
 // mounts them separately. The AppType definition lives in @off-r39x/api-contract only.
 import type { Hono } from "hono";
 import type { ApiEnvironment } from "./failure.ts";
-import { createAdminContentRoutes } from "./routes/admin-content.ts";
+import {
+  type AdminContentRouteDependencies,
+  createAdminContentRoutes,
+} from "./routes/admin-content.ts";
 import { createAdminGoodsRoutes } from "./routes/admin-goods.ts";
 import { createAdminHandoffsRoutes } from "./routes/admin-handoffs.ts";
 import { createAdminKaraokeRoutes } from "./routes/admin-karaoke.ts";
@@ -49,7 +52,8 @@ export function mountRpcRoutes(
     OwnerOrderRouteDependencies &
     OrderCancelRouteDependencies &
     CheckoutRouteDependencies &
-    AdminRolesRouteDependencies,
+    AdminRolesRouteDependencies &
+    AdminContentRouteDependencies,
 ): void {
   app.route("/", createPublicRoutes(dependencies));
   app.route("/", createSelfProfileRoutes(dependencies));
@@ -76,7 +80,7 @@ export function mountRpcRoutes(
   app.route("/", createAdminSalesRoutes());
   app.route("/", createAdminGoodsRoutes());
   app.route("/", createAdminHandoffsRoutes());
-  app.route("/", createAdminContentRoutes());
+  app.route("/", createAdminContentRoutes(dependencies));
   app.route("/", createAdminRolesRoutes(dependencies));
   app.route("/", createAdminRecoveryRoutes());
 }

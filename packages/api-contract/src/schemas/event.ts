@@ -1,0 +1,46 @@
+import { z } from "zod";
+import { expectedUpdatedAtSchema } from "./admin-content-common.ts";
+import { isoUtcTimestampSchema } from "./common.ts";
+import { publicEventSchema } from "./public.ts";
+
+/**
+ * API-ADM-CNT-001 / 002: the Event's eleven items. It checks form and invariants only (SPEC-110 §41 API-ADM-READ-004): the writing
+ * rules of the text fields are not applied to a stored value, so an Administrator can see and correct it.
+ */
+export const adminEventSchema = publicEventSchema.extend({
+  name: z.string().min(1),
+  updated_at: isoUtcTimestampSchema,
+});
+export type AdminEvent = z.infer<typeof adminEventSchema>;
+
+/** The query of both Operations: no parameter. */
+export const adminEventQuerySchema = z.strictObject({});
+
+// A text the database can store: no lone surrogate (with the `u` flag a surrogate pair is one code point) and no U+0000.
+// Nothing is trimmed, normalised or sanitized (UCR-110-030).
+const eventText = z.string().refine((value) => !/\p{Cs}/u.test(value) && !value.includes("\u0000"));
+
+// An Event time the database can store: the canonical instant in the years 0001-9999. PostgreSQL `timestamptz` has no year 0000,
+// so that year is a 400 rather than a failed write (UCR-110-030).
+const eventTime = isoUtcTimestampSchema.refine((value) => !value.startsWith("0000-"));
+
+/**
+ * API-ADM-CNT-002 (SPEC-110 §46, UCR-110-030): a partial update. Null clears a nullable field and the empty string is kept; at least
+ * one edit field is required, and both times, when both are non-null, must be in order.
+ */
+export const adminEventUpdateRequestSchema = z
+  .strictObject({
+    name: eventText.min(1).optional(),
+    summary: eventText.nullable().optional(),
+    starts_at: eventTime.nullable().optional(),
+    ends_at: eventTime.nullable().optional(),
+    venue_name: eventText.nullable().optional(),
+    venue_details: eventText.nullable().optional(),
+    access_information: eventText.nullable().optional(),
+    participant_notices: eventText.nullable().optional(),
+    expected_updated_at: expectedUpdatedAtSchema.optional(),
+  })
+  // The canonical instants have one fixed width, so the strings order as the instants do.
+  .refine((body) => !body.starts_at || !body.ends_at || body.starts_at < body.ends_at)
+  .refine((body) => Object.keys(body).some((key) => key !== "expected_updated_at"));
+export type AdminEventUpdateRequest = z.infer<typeof adminEventUpdateRequestSchema>;
