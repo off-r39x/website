@@ -10581,6 +10581,80 @@
         "TC-API-IDM-009-003"
       ],
       "notes": "implementation mapping only: PR-L1-2e-4 (G1 unit / G4 API / G3 DB / G10 concurrency, synthetic evidence from the Provider double); the Stripe closure of an unpaid Checkout Session, wired by the bootstrap; Provider Contract Smoke (G9, TC-INF-PRV-002-003) is not executed"
+    },
+    {
+      "rule_id": "SPEC-030-8.2",
+      "code_paths": ["packages/domain/src/publication.ts"],
+      "test_case_ids": ["TC-SPEC-030-8-2-001"],
+      "notes": "PR-L2-5-0 L2-5 common helper (G1 unit / G3 DB / G5 security, synthetic evidence; G8 not executed): the five Publication State transitions; ARCHIVED to PUBLISHED does not exist"
+    },
+    {
+      "rule_id": "SPEC-110-46.1-1",
+      "code_paths": ["packages/api-contract/src/schemas/admin-content-common.ts"],
+      "test_case_ids": ["TC-SPEC-110-46-1-001"],
+      "notes": "PR-L2-5-0 L2-5 common helper (G1 unit / G3 DB / G5 security, synthetic evidence; G8 not executed): the strict body of publish, archive and restore-draft"
+    },
+    {
+      "rule_id": "SPEC-110-46.1-3",
+      "code_paths": [
+        "packages/api-contract/src/schemas/admin-content-common.ts",
+        "packages/db/src/updated-at.ts"
+      ],
+      "test_case_ids": ["TC-SPEC-110-46-1-001", "TC-DB-TIM-004-002"],
+      "notes": "PR-L2-5-0 L2-5 common helper (G1 unit / G3 DB / G5 security, synthetic evidence; G8 not executed): expected_updated_at is the canonical instant only and is compared on the millisecond-truncated updated_at; expectedUpdatedAtParameter keeps a canonical year-0000 expected_updated_at a mismatch (409), not a database error"
+    },
+    {
+      "rule_id": "SPEC-110-46.1-7",
+      "code_paths": ["packages/api-contract/src/schemas/admin-content-common.ts"],
+      "test_case_ids": ["TC-SPEC-110-46-1-001"],
+      "notes": "PR-L2-5-0 L2-5 common helper (G1 unit / G3 DB / G5 security, synthetic evidence; G8 not executed): trimmed, well-formed text of 1 to the maximum code points without control characters"
+    },
+    {
+      "rule_id": "SPEC-110-46.1-10",
+      "code_paths": ["apps/api/src/api/middleware/public-content-guard.ts"],
+      "test_case_ids": ["TC-SEC-AZ-009-001"],
+      "notes": "PR-L2-5-0 L2-5 common helper (G1 unit / G3 DB / G5 security, synthetic evidence; G8 not executed): the Capability denial of the public content administration is audited as PRIVILEGED_OPERATION_DENIED, and no Audit is written after authorization for 400 / 404 / 409"
+    },
+    {
+      "rule_id": "DB-TIM-004",
+      "code_paths": ["packages/db/src/updated-at.ts"],
+      "test_case_ids": ["TC-DB-TIM-004-001", "TC-DB-TIM-004-002"],
+      "notes": "PR-L2-5-0 L2-5 common helper (G1 unit / G3 DB / G5 security, synthetic evidence; G8 not executed): updated_at advances past its previous value on every UPDATE and is compared and rendered at the millisecond; column and parameter are code-defined; expectedUpdatedAtParameter binds a year-0000 expectation as NULL (no row matches, 409)"
+    },
+    {
+      "rule_id": "SEC-AZ-009",
+      "code_paths": [
+        "apps/api/src/api/middleware/public-content-guard.ts",
+        "apps/api/src/api/services/capability-denial.ts"
+      ],
+      "test_case_ids": ["TC-SEC-AZ-009-001"],
+      "notes": "PR-L2-5-0 L2-5 common helper (G1 unit / G3 DB / G5 security, synthetic evidence; G8 not executed): public_content.manage is required; the guard decides on the server-side Principal, never on the request"
+    },
+    {
+      "rule_id": "SPEC-160-36.3",
+      "code_paths": [
+        "packages/db/src/transactions/capability-denials.ts",
+        "apps/api/src/api/services/capability-denial.ts",
+        "apps/api/src/api/middleware/public-content-guard.ts",
+        "packages/observability/src/index.ts",
+        "apps/api/src/api/routes/admin-roles.ts",
+        "apps/api/src/api/app.ts",
+        "apps/api/src/bootstrap/index.ts"
+      ],
+      "test_case_ids": [
+        "TC-SEC-AZ-009-001",
+        "TC-SPEC-160-36-3-001",
+        "TC-SPEC-160-36-3-002",
+        "TC-SPEC-160-36-3-003",
+        "TC-TST-OBS-005-001"
+      ],
+      "notes": "PR-L2-5-0 L2-5 common helper (G1 unit / G3 DB / G5 security, synthetic evidence; G8 not executed): a Capability denial of a signed-in Actor is audited once in its own transaction and never changes the answer; a denial Audit that cannot be written counts r39x_audit_write_failures_total (the high-risk mutation rollback of section 36.1 is not included, Issue #185)"
+    },
+    {
+      "rule_id": "SPEC-110-9",
+      "code_paths": ["apps/api/src/api/middleware/public-content-guard.ts"],
+      "test_case_ids": ["TC-SEC-AZ-009-001"],
+      "notes": "PR #186 review: the target reference of the Capability denial Audit is validated and lower-cased as a publicRefInput (synthetic evidence; G8 not executed)"
     }
   ]
 }

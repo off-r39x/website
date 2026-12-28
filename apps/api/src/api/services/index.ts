@@ -9,6 +9,14 @@ import type { RoleAssignmentMutationStore } from "./role-assignment-mutation.ts"
 export type RoleAssignmentStore = RoleAssignmentListStore & RoleAssignmentMutationStore;
 
 export {
+  auditCapabilityDenial,
+  type CapabilityDenialActorType,
+  type CapabilityDenialFailure,
+  type CapabilityDenialStore,
+  type CapabilityDenialStoreInput,
+  capabilityDenialActorTypeOf,
+} from "./capability-denial.ts";
+export {
   type CheckoutActivationDeps,
   type CheckoutAttemptStore,
   type CheckoutClaim,

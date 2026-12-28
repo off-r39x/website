@@ -11,6 +11,7 @@ import {
   roleAssignmentRefParamSchema,
 } from "@off-r39x/api-contract";
 import { AuthFailure, type PrincipalStore, type TokenVerifier } from "@off-r39x/auth";
+import type { AuditWriteFailureMetrics } from "@off-r39x/observability";
 import type { Context, MiddlewareHandler } from "hono";
 import { z } from "zod";
 import { actorContext } from "../actor-context.ts";
@@ -75,6 +76,8 @@ export interface AdminRolesRouteDependencies {
     readonly roleAssignments?: RoleAssignmentStore | undefined;
     /** API-ADM-ROL-001. Absent => the list fails closed (503), the first page included. */
     readonly listCursorKey?: CursorKey | undefined;
+    /** SPEC-160 §36.3 / §42: counts a denial Audit that could not be written. Absent => not counted. */
+    readonly auditWriteFailures?: AuditWriteFailureMetrics | undefined;
   };
   readonly principalHooks: PrincipalRateLimitHooks | undefined;
 }
@@ -87,8 +90,8 @@ export interface AdminRolesRouteDependencies {
  */
 export function createAdminRolesRoutes(dependencies: AdminRolesRouteDependencies) {
   const { principalHooks } = dependencies;
-  const { auth, roleAssignments, listCursorKey, rateLimit } = dependencies.app;
-  // SPEC-160 §36.3: a failed denial Audit Event is an ERROR observability failure; the answer does not change.
+  const { auth, roleAssignments, listCursorKey, rateLimit, auditWriteFailures } = dependencies.app;
+  // SPEC-160 §36.3: a failed denial Audit Event is an ERROR observability failure and is counted; the answer does not change.
   const auditWriteFailed = (
     c: Context<ApiEnvironment>,
     failure: "temporary" | "unexpected",
@@ -105,6 +108,14 @@ export function createAdminRolesRoutes(dependencies: AdminRolesRouteDependencies
       ...operationContext(c),
       ...actorContext(c),
     });
+    try {
+      auditWriteFailures?.failure(
+        c.get("operationId") ?? "",
+        failure === "temporary" ? "temporary_failure" : "unexpected_error",
+      );
+    } catch {
+      // A broken metric never changes the answer, and the thrown value is never logged.
+    }
   };
   const executionIdOf = (c: Context<ApiEnvironment>): string =>
     c.get("operationExecutionId") ?? randomUUID();

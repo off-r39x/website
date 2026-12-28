@@ -67,6 +67,8 @@ describe("TC-DEV-TS-010-002 canonical state constants", () => {
     // isSaleName, normalizeSaleName, SALE_AMOUNT_LIMIT, isWithinSaleAmountLimit and saleTotal.
     // PR-GK-5 adds the public Karaoke sales and Slot states (SPEC-110 section 26.3 API-PUB-KRK-003 / 004,
     // UCR-110-029): evaluatePublicKaraokeSalesAvailability and evaluatePublicKaraokeSlotAvailability.
+    // PR-L2-5-0 adds the Publication State transition table (SPEC-030 section 8.2): PUBLICATION_TRANSITIONS,
+    // isAllowedPublicationTransition and publicationSourcesOf (plus the types PublicationTransition and PublicationSourceOf).
     expect(Object.keys(domain).sort()).toEqual(
       [
         ...Object.keys(canonical),
@@ -82,10 +84,13 @@ describe("TC-DEV-TS-010-002 canonical state constants", () => {
         "evaluatePublicKaraokeSlotAvailability",
         "evaluatePublicSaleAvailability",
         "evaluatePurchaseEligibility",
+        "isAllowedPublicationTransition",
         "isSaleName",
         "isWithinSaleAmountLimit",
         "normalizeDisplayName",
         "normalizeSaleName",
+        "PUBLICATION_TRANSITIONS",
+        "publicationSourcesOf",
         "PURCHASE_REASONS",
         "SALE_AMOUNT_LIMIT",
         "saleTotal",
