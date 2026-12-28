@@ -1625,7 +1625,7 @@ Revision history:
 #### W-4: 購入導線（W10〜W11）
 
 - Cart → Checkout 開始 → 購入状況。**Checkout からの戻りを確定として扱わず、API の状態を読む**（`PAY-BRW-002`・`003`）。
-- Entry・Goods・Karaoke の購入ボタンは、購入可否の照会（`API-PUR-ELG-001`）の `purchasable` と `reasons` に従って有効・無効を決める。種類で一律に無効にしない。Goods は Cart（`API-PUR-CART-001`）で購入する。Karaoke は購入の API を出さない間、照会が `purchasable=false`・`SALES_STOPPED` を返す。
+- Entry・Goods・Karaoke の購入ボタンは、購入可否の照会（`API-PUR-ELG-001`）の `purchasable` と `reasons` に従って有効・無効を決める。種類で一律に無効にしない。Goods は Cart（`API-PUR-CART-001`）で購入する。Karaoke は購入の API を出さない間、照会が常に `purchasable=false` を返す。**理由は決め打ちせず、API が返す `reasons` に従う**: 複数の理由が `SPEC-110` の順で並び、`SALES_STOPPED` の前に `SALES_NOT_STARTED`・`SALES_CLOSED` が入ることがある。非公開・不存在なら `NOT_PUBLIC_OR_NOT_FOUND` だけになる。画面とテストで `SALES_STOPPED` だけが返る前提を置かない。
 - 完了条件: `e2e-ui-mock` と実 API 向けの E2E。staging で Stripe（テストモード）の決済 → Ticket まで結合する（W11、**M3**）。
 
 #### W-5: マイページ（W12）
