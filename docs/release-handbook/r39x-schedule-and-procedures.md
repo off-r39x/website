@@ -176,7 +176,8 @@ PR の記号（PR-L1-4b など）は担当1・担当2の手順書での呼び名
 | W13 末（2/12） | 入場確認・全額返金・購入確認メールが通るか（M4） | L2-7・L2-8 を W15 に送れるかを確かめ、送れなければ公開時期を再計算する |
 | W14 末（2/19） | 決済系の照合（L3-4 と L1-4d・L1-7d）が結合しているか（M5） | L3-6 の範囲を絞る前に UCR の要否を確認する。Recovery の機能を削る場合は仕様 PR |
 | W15 末（2/27） | G1〜G8・G10 が clean pass か（M6） | フリーズを延ばし、**同じ日数だけ公開を遅らせる** |
-| **W17 末（3/12）公開判定** | 手順書 §4.4 のチェックリストがすべて埋まっているか | 公開を W19（3/22 週）以降へ動かす。未確認の項目を残したまま公開しない |
+| **W17 末（3/12）公開判定** | 手順書 §4.4 の **(A)** がすべて埋まっているか（本番 API のデプロイ後に確かめる項目は含まない） | 公開を W19（3/22 週）以降へ動かす。未確認の項目を残したまま本番の作業を始めない |
+| **W18 公開の承認** | 手順書 §4.4 の **(B)** がすべて埋まっているか（本番の readiness、本番 Webhook の署名検証済みの受信、preview の検証。§4.3 の順 12 と 13 の間） | Web を公開しない。原因を直して (B) を確かめ直す。成果物の SHA が変わる修正なら (A) からやり直す |
 
 #### 6.1 調整 D: L3 の一部を担当1へ移す（案。要判断: 運営者）
 
@@ -332,9 +333,9 @@ W1〜W6 の決定（D-2、D-3、R-7、M-1、M-3 = JP、M-5、M-6）と PR-SPEC-M
 | W11 | 法務表示（特定商取引法に基づく表記、利用規約、プライバシーポリシー）の下書き。**専門家の確認を推奨。** ZeptoMail の Data Center は JP | 下書きを専門家に渡す |
 | W13 | 法務表示の置き場所を決める（仕様と UI mock に画面がない。作業計画 O-10） | 担当2が画面を作れる |
 | W14 | 法務表示の確定。main の保護・既定ブランチの扱いを決める | M5（2/19）まで |
-| W16 | Stripe 本番審査の完了、本番の ZeptoMail Agent・ドメインを確認 | §4.4 の該当項目が埋まる |
-| W17 | 本番の Secret の投入を承認。**`production-business` の Authentication Key（staging とは別の値）を `api` にのみ配置**。**公開判定（3/12）** | 公開日を確定する、または W19 以降へ動かす |
-| W18 | **公開の承認**。本番 API のデプロイ後、公開の承認の前に、**`production-business` の Webhook を登録して受信を確認**（§4.3） | release accepted |
+| W16 | Stripe 本番審査の完了、本番の ZeptoMail Agent・ドメインを確認 | §4.4 (A) の該当項目が埋まる |
+| W17 | 本番の Secret の投入を承認。**`production-business` の Authentication Key（staging とは別の値）を `api` にのみ配置**。**公開判定（3/12。§4.4 (A)）** | 公開日を確定する、または W19 以降へ動かす |
+| W18 | **公開の承認**。本番 API のデプロイ後、公開の承認の前に、**`production-business` の Webhook を登録して受信を確認**（§4.3）。§4.4 (B) がすべて埋まったら承認する | release accepted |
 
 ---
 
@@ -513,7 +514,7 @@ mock と real は環境変数で切り替えられる状態を維持し、`e2e-u
 | 7〜10   | Railway: API（同じ OCI digest）→ Email Worker → Reconciliation Worker。全 readiness が成功                                                                                                                                                                                                                                                                                                    | 担当2                         |
 | 10 の後 | **`production-business` の Webhook を登録して確認する**（本番 URL `/api/v1/webhooks/<決定した path>`、購読 event、`api` にのみ配置した本番専用の Authentication Key）。Verify が 200 になることに加え、**本番の合成宛先へ送って署名検証済みの受信を確認する**（Verify 200 だけでは署名・event の処理を実証したことにならない。Delivered と Feedback loop は模擬送信ができず、実メールが要る） | 運営者（登録）・担当2（確認） |
 | 11〜12  | 本番用 Web artifact を Access 保護の preview branch へ Direct Upload。静的配信・routing・header・Secret の非混入・output hash を検証                                                                                                                                                                                                                                                          | 担当2                         |
-| 13      | **運営者の承認後**、検査済みの同一 output を production branch へ Direct Upload（deployment ID と hash を記録）                                                                                                                                                                                                                                                                               | 担当2                         |
+| 13      | **運営者の承認後**（§4.4 (B)）、検査済みの同一 output を production branch へ Direct Upload（deployment ID と hash を記録）                                                                                                                                                                                                                                                                               | 担当2                         |
 | 14〜16  | post-deploy smoke、**観察 10 分**、Critical・High の alert・readiness 失敗・schema 不一致がなければ release accepted                                                                                                                                                                                                                                                                          | 担当1・担当2                  |
 | 追加    | 少額の実決済と返金で疎通を確認（Stripe 本番）                                                                                                                                                                                                                                                                                                                                                 | 運営者・担当1                 |
 
@@ -521,6 +522,12 @@ mock と real は環境変数で切り替えられる状態を維持し、`e2e-u
 - ロールバックは `SPEC-180 §48〜§51`。**Provider の副作用（Stripe の決済・返金、ZeptoMail の受理、入場確認）は「なかったこと」にしない。**現在の Provider の状態と照合する。
 
 #### 4.4 リリース可否チェックリスト
+
+判定は 2 回に分ける。本番の API を動かした後でないと確かめられない項目は (B) に置き、(A) の条件にしない。
+
+##### (A) 公開判定（W17、3/12。§4.3 を始める条件）
+
+すべて埋まったら、公開日を確定して §4.3 の順 1 から始める。1 つでも埋まらなければ §4.3 を始めず、公開を W19 以降へ動かす。
 
 - [x] 仕様 PR（RELSCOPE、SEED、IDM、MAIL）がマージ済み（2026-12-24）
 - [ ] 決済の確定（L1-4）と照合（L3-4）がそろい、支払済みの Order が `AWAITING_PAYMENT` に残らない
@@ -531,12 +538,23 @@ mock と real は環境変数で切り替えられる状態を維持し、`e2e-u
 - [ ] **#42・#44・#45・#48・#49** の外部事実を確認し、全 4 認証方式の互換性 gate を満たす（Production promotion の条件。#43・#47 は非ブロッカーの追跡項目）
 - [ ] Stripe の本番審査が完了。ZeptoMail の本番 Agent・本番ドメインが Verified。Resend は撤去済みで、本番の設定に残っていない
 - [ ] 業務キーと Neon Auth 用の SMTP が別の Agent
-- [ ] **`production-business` の Webhook（本番 URL、購読 event、本番専用の Authentication Key）を登録し、Verify に加えて署名検証済みの受信を確認済み**（staging の登録では本番をカバーできない。§4.3）
 - [ ] バックアップと restore リハーサルを実施
 - [ ] 法務表示が公開できる状態
 - [ ] 管理者の初期 Role の付与手順が確定（`SPEC-150 §20` の bootstrap）
 - [ ] 本番 Secret が Sealed Variables にあり、リポジトリ・ログ・build 出力に実値がない（`secret-scan --require-build`）
-- [ ] ロールバックの対象（Pages の deployment、Railway の digest）を識別できる
+- [ ] 本番へ出す成果物（API の OCI digest、Web の output hash）が `release-manifest.json` で固定され、ロールバックの手順を確認済み
+- [ ] 本番 Webhook の登録の準備ができている（URL の path、購読 event、本番専用の Authentication Key の配置先、登録と確認の担当）。**登録と受信の確認は (B) で行う**
+
+##### (B) 公開の承認（W18。§4.3 の順 12 の後、順 13 の前）
+
+すべて埋まったら、運営者が順 13（Web の公開）を承認する。1 つでも埋まらなければ Web を公開せず、原因を直して (B) を確かめ直す。成果物の SHA が変わる修正をしたときは (A) からやり直す。
+
+- [ ] 本番の API・Email Worker・Reconciliation Worker の全 readiness が成功（順 10）
+- [ ] **`production-business` の Webhook（本番 URL、購読 event、本番専用の Authentication Key）を登録し、Verify に加えて署名検証済みの受信を確認済み**（staging の登録では本番をカバーできない。§4.3）
+- [ ] Access で保護した preview で、本番用 Web の静的配信・routing・header・Secret の非混入・output hash を検証済み（順 12）
+- [ ] ロールバックの対象（Pages の deployment、Railway の digest）を、実際のデプロイの記録から識別できる
+
+post-deploy smoke、観察 10 分、本番の少額決済と返金の疎通は、公開の後に行う（§4.3 の順 14 以降）。(A)・(B) の条件には含めない。
 
 ---
 
@@ -1687,7 +1705,8 @@ Revision history:
 | W13 末（2/12） | 入場確認・返金の画面、購入確認メール | M4 の判定 |
 | W14 末（2/19） | L3-4 と L1-4・L1-7 の結合の結果 | M5 の判定、L3-6 の範囲の判断 |
 | W15 末（2/27） | G1〜G8・G10 の clean pass | 機能フリーズ（M6）の判定 |
-| W17 末（3/12） | `release-runbook.md` §4.4 の担当2の項目 | 公開判定 |
+| W17 末（3/12） | `release-runbook.md` §4.4 (A) の担当2の項目 | 公開判定 |
+| W18（本番 API のデプロイ後、Web の公開の前） | `release-runbook.md` §4.4 (B) の担当2の項目（readiness、本番 Webhook の受信、preview の検証） | 公開の承認 |
 
 ---
 
