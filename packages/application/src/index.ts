@@ -29,7 +29,7 @@ export interface EmailLookup {
 export interface PaymentLookup {
   /**
    * `options.deadlineAt` is an absolute time (ms) on the same clock as `performance.now()` (the reconciliation's `monotonicNow`): the call is limited to the 10 second request deadline
-   * or to what is left until it, whichever is shorter, and nothing is sent when none is left (a temporary failure). Without it the
+   * or to what is left until it, whichever is shorter, and nothing is sent when none is left (a temporary failure), judged again right before the send. Without it the
    * 10 second deadline applies, as before (SPEC-150 section 9, 21.2; plan PR-L1-3d Q-B).
    * `options.signal` (the reconciliation item's signal, REL-REC-002) ends a call in flight when it aborts (a temporary failure); an
    * aborted signal, or a value that is not an AbortSignal, sends nothing.

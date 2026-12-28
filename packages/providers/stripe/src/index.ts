@@ -42,6 +42,12 @@ class JsonScalarBody extends Error {
     super("scalar body");
   }
 }
+/** Internal mark of a read that was stopped before it was handed to fetch: no Provider call was made; never logged or returned. */
+class NotSentError extends Error {
+  constructor() {
+    super("not sent");
+  }
+}
 const NULL_BODY_STATUS: ReadonlySet<number> = new Set([101, 204, 205, 304]);
 /** Same definition as `inspectBody` (same-key-write.ts): JSON that is null or not an object. */
 function isJsonScalar(text: string): boolean {
@@ -91,16 +97,31 @@ export function createStripeLookup(
   logger?: Logger,
   transport?: typeof fetch,
 ): PaymentLookup {
-  const request = <T>(
+  /**
+   * One read bound by an absolute instant: 10 seconds from here, or the caller's `deadlineAt` when that is earlier. The instant and the
+   * abort are judged again right before fetch, as the creation does (`invokeStripeWrite`): SDK preparation takes time and a stalled
+   * process cannot fire the timer, so nothing leaves after either (PR #175 review 5). Stopped before fetch it is a `NotSentError`.
+   */
+  const request = async <T>(
     operation: (sdk: Stripe) => Promise<T>,
-    budgetMs: number,
+    deadlineAt: number,
     abort: AbortSignal | undefined,
-  ) => {
+  ): Promise<T> => {
     const started = performance.now();
-    return withDeadline(
+    const endsAt = Math.min(started + TIMEOUTS.stripeMs, deadlineAt);
+    const timerMs = Math.min(TIMEOUTS.stripeMs, Math.floor(deadlineAt - started));
+    if (timerMs < 1) throw new NotSentError();
+    let refused = false;
+    let handed = false;
+    const run = withDeadline(
       async (signal) => {
         const value = await operation(
           client(secret, async (url, init) => {
+            if (Math.floor(endsAt - performance.now()) < 1 || signal.aborted) {
+              refused = true;
+              throw new NotSentError();
+            }
+            handed = true;
             const response = await (transport ?? fetch)(url, {
               ...init,
               signal: init?.signal ? AbortSignal.any([signal, init.signal]) : signal,
@@ -116,21 +137,32 @@ export function createStripeLookup(
           }),
         );
         // A delayed event loop/JSON parse must never turn a late response into success.
-        if (performance.now() - started >= budgetMs) throw new DeadlineError();
+        if (performance.now() >= endsAt) throw new DeadlineError();
         return value;
       },
-      budgetMs,
+      timerMs,
       abort,
     );
+    try {
+      return await run;
+    } catch (error) {
+      // The SDK wraps what the transport throws, hence the flag.
+      if (
+        refused ||
+        (!handed && (error instanceof DeadlineError || error instanceof OperationAbortedError))
+      )
+        throw new NotSentError();
+      throw error;
+    }
   };
-  /** One provider_call record per Stripe call, success included; a lookup is never a Security Control (OBS-PAY-010). */
+  /** One provider_call record per Stripe call, success included, and none for a read that was not sent; a lookup is never a Security Control (OBS-PAY-010). */
   const lookup = async <T, R extends { readonly kind: string }>(
     eventName: "payment.checkout.provider_call" | "refund.provider_call",
     operation: (sdk: Stripe) => Promise<T>,
     accept: (value: T) => boolean,
     found: (value: T) => R,
-    /** The call's deadline in ms: the 10 second request deadline, or less when the caller has less time (PaymentLookup.checkout `deadlineAt`). */
-    budgetMs: number = TIMEOUTS.stripeMs,
+    /** The caller's absolute deadline (PaymentLookup.checkout `deadlineAt`); it only shortens the 10 second request deadline. */
+    deadlineAt: number = Number.POSITIVE_INFINITY,
     /** The caller's signal (PaymentLookup.checkout `signal`): ends the call in flight when it aborts. */
     abort?: AbortSignal,
   ): Promise<R | { readonly kind: LookupKind }> => {
@@ -143,7 +175,7 @@ export function createStripeLookup(
     let failure: LookupFailure;
     let late: boolean;
     try {
-      const value = await request(operation, budgetMs, abort);
+      const value = await request(operation, deadlineAt, abort);
       if (accept(value)) {
         logCorrelated(logger, {
           ...common,
@@ -158,13 +190,15 @@ export function createStripeLookup(
       failure = temporary("STRIPE_INVALID_RESPONSE");
       late = false;
     } catch (error) {
+      if (error instanceof NotSentError) return { kind: "TEMPORARY_FAILURE" };
       failure = classifyLookupError(error);
       // Only the 10 second system deadline is a deadline: our timer, or the monotonic clock when a failure settles
       // before that timer (it keeps its class). An earlier ETIMEDOUT stays a temporary failure.
       late =
         error instanceof DeadlineError ||
         error instanceof OperationAbortedError ||
-        performance.now() - started >= budgetMs;
+        performance.now() - started >= TIMEOUTS.stripeMs ||
+        performance.now() >= deadlineAt;
     }
     const duration_ms = duration();
     logCorrelated(logger, {
@@ -194,11 +228,10 @@ export function createStripeLookup(
       if (!/^cs_[A-Za-z0-9_]+$/.test(id)) return { kind: "BLOCKED" };
       // The caller's absolute deadline (performance.now()) only shortens the 10 second deadline; with no time left, or a value that is
       // not a finite number, nothing is sent (fail closed) and no call is recorded because none was made.
-      let budgetMs: number = TIMEOUTS.stripeMs;
-      if (options !== undefined && options.deadlineAt !== undefined) {
-        const left = Math.floor(options.deadlineAt - performance.now());
+      const deadlineAt = options?.deadlineAt;
+      if (deadlineAt !== undefined) {
+        const left = Math.floor(deadlineAt - performance.now());
         if (!Number.isFinite(left) || left < 1) return { kind: "TEMPORARY_FAILURE" };
-        budgetMs = Math.min(budgetMs, left);
       }
       // The caller's signal (REL-REC-002): an aborted one, or a value that is not an AbortSignal, sends nothing (fail closed).
       const signal = options?.signal;
@@ -225,7 +258,7 @@ export function createStripeLookup(
           // SPEC-110 section 29 step 3 (read-only retrieve): the URL only of a Session that is still open.
           url: typeof value.url === "string" && value.status === "open" ? value.url : null,
         }),
-        budgetMs,
+        deadlineAt,
         signal,
       );
     },

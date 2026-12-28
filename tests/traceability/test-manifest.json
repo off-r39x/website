@@ -51717,6 +51717,39 @@
       "critical": true
     },
     {
+      "test_case_id": "TC-REL-REC-002-404",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "REL-REC-002",
+        "REL-PAY-005",
+        "OBS-PAY-010",
+        "SPEC-150-9",
+        "SPEC-150-21"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "The production createStripeLookup over a recording transport (no network) and the real log schema (stripe-log-rig.ts); performance.now is a settable clock moved while the SDK prepares the request, so the timers never fire; synthetic data only",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "The clock at or after deadlineAt, or less than 1 ms before it, when the request is about to leave: TEMPORARY_FAILURE; 1 ms before it the lookup is sent and answers; a stall right after the time left was read does not move the deadline; the signal aborting while the request is prepared, and the 10 second request deadline of a Session or Refund read without a caller's deadline, end the same way (PR #175 review 5)"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [
+        "No transport call when stopped before the send; one when 1 ms is left"
+      ],
+      "expected_observability": [
+        "No provider_call and no timeout record for a read that was not sent; one provider_call for a read that was"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
       "test_case_id": "TC-REL-REC-020-401",
       "level": "Integration",
       "suite": "integration",
