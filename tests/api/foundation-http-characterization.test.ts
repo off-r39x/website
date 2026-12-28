@@ -88,6 +88,8 @@ import {
 import { createAuthProxy } from "../../apps/api/src/api/auth-proxy.ts";
 import { AuthFailure } from "../../packages/auth/src/index.ts";
 import { createLogger } from "../../packages/observability/src/index.ts";
+import { createRecordingAdminEventStore } from "../harness/api/admin-event-rig.ts";
+import { createRecordingCapabilityDenialStore } from "../harness/api/capability-denial-store.ts";
 import { syntheticOrderCancellation } from "../harness/api/order-cancel-rig.ts";
 import {
   createRecordingOwnerOrderStore,
@@ -217,6 +219,11 @@ function rig(options: RigOptions = {}): Rig {
     ...{ listCursorKey: syntheticCursorKey(13, 1) },
     // PR-L2-4a: API-ADM-ROL-001 (a recording stub of the Role Assignment list; no database). Spread, so that the file compiles before AppDependencies has it.
     ...{ roleAssignments: createRecordingRoleAssignmentStore() },
+    // PR-L2-5a: API-ADM-CNT-001 / 002 (a recording Event store and a recording Capability denial store; no database).
+    ...{
+      events: createRecordingAdminEventStore(),
+      capabilityDenials: createRecordingCapabilityDenialStore(),
+    },
     // PR-L1-2d: API-PUR-ENTRY-001 (recording doubles; no database). Spread, so that the file compiles before AppDependencies has it.
     ...(options.purchaseStart ? { purchaseStart: syntheticPurchaseStart() } : {}),
     // PR-L1-2e-3: API-ORD-002 (a recording store and a scripted port; no database). Spread, so that the file compiles before AppDependencies has it.
@@ -685,7 +692,7 @@ describe("TC-TST-OBS-001-001 completion log and http_route (TST-OBS-001, SPEC-16
     ["POST", "email-otp/send-verification-otp"],
     ["POST", "email-otp/verify-email"],
   ];
-  /** The 40 values http_route may take (36 before PR-GK-5, UCR-110-029); anything else is logged as "/". */
+  /** The 41 values http_route may take (40 before PR-L2-5a; 36 before PR-GK-5, UCR-110-029); anything else is logged as "/". */
   const ALLOWED_ROUTES = [
     "/internal/health/live",
     "/internal/health/ready",
@@ -713,6 +720,8 @@ describe("TC-TST-OBS-001-001 completion log and http_route (TST-OBS-001, SPEC-16
     "/api/v1/self/orders/:order_ref/cancel",
     "/api/v1/admin/role-assignments",
     "/api/v1/admin/role-assignments/:role_assignment_ref/deactivate",
+    // PR-L2-5a (SPEC-110 §46, UCR-110-030): API-ADM-CNT-001 / 002 share one template.
+    "/api/v1/admin/event",
     "/auth/get-session",
     "/auth/token",
     "/auth/verify-email",
@@ -973,6 +982,26 @@ describe("TC-TST-OBS-001-001 completion log and http_route (TST-OBS-001, SPEC-16
         "/api/v1/admin/role-assignments",
         403,
       ),
+      make(
+        "4m admin event read 403 (a verified Principal with no Role)",
+        "/api/v1/admin/event",
+        { headers: bearer },
+        "GET",
+        "/api/v1/admin/event",
+        403,
+      ),
+      make(
+        "4n admin event update 403 (a verified Principal with no Role)",
+        "/api/v1/admin/event",
+        {
+          method: "PATCH",
+          headers: withOrigin({ ...bearer, "content-type": "application/json" }),
+          body: "{}",
+        },
+        "PATCH",
+        "/api/v1/admin/event",
+        403,
+      ),
       ...AUTH_ROUTES.map(([method, path]) =>
         make(
           `auth ${method} ${path}`,
@@ -1018,8 +1047,8 @@ describe("TC-TST-OBS-001-001 completion log and http_route (TST-OBS-001, SPEC-16
       if (row.route !== "/") seenRoutes.add(row.route);
     }
     expect([...seenRoutes].sort()).toEqual([...ALLOWED_ROUTES].sort());
-    // 仕様による変更（UCR-110-029）: 36 + the four Karaoke public read templates.
-    expect(ALLOWED_ROUTES).toHaveLength(40);
+    // 仕様による変更（UCR-110-029）: 36 + the four Karaoke public read templates; (UCR-110-030) + the admin Event template.
+    expect(ALLOWED_ROUTES).toHaveLength(41);
   });
 
   it("a route added after createApp is not in the registry and is logged as '/'", async () => {
