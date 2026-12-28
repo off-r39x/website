@@ -21,14 +21,21 @@ import {
   provisionCurrentProfileRequestSchema,
   publicAnnouncementListSchema,
   publicAnnouncementSchema,
+  publicBusinessDateParamSchema,
   publicEntryOfferingListSchema,
   publicEventSchema,
   publicFaqListSchema,
   publicGoodsListSchema,
   publicGoodsSchema,
+  publicKaraokeBucketListSchema,
+  publicKaraokeSalesSchema,
+  publicKaraokeSlotDetailSchema,
+  publicKaraokeSlotListSchema,
+  publicKaraokeSlotSchema,
   publicSponsorLogoListSchema,
   purchaseEligibilityRequestSchema,
   purchaseEligibilityResponseSchema,
+  slotRefParamSchema,
   successSchema,
   type UpdateCurrentProfileRequest,
   updateCurrentProfileRequestSchema,
@@ -43,6 +50,13 @@ import {
   eventDto,
   faqDtos,
   goodsDtos,
+  KARAOKE_DATE,
+  KARAOKE_SLOT_REFS,
+  karaokeBucketDtos,
+  karaokeSalesDto,
+  karaokeSlotDetailDtoOf,
+  karaokeSlotDtos,
+  karaokeSlotRows,
   logoDtos,
   offeringDtos,
 } from "../harness/api/public-read.ts";
@@ -198,6 +212,17 @@ function buildPublicReadApp(requestId: () => string = () => REQUEST_ID) {
     goodsDetail: {
       load: async (_c: Context<Env>) => goodsDtos()[0] as ReturnType<typeof goodsDtos>[number],
     },
+    // 仕様による変更（UCR-110-029）: PR-GK-5 adds the four Karaoke loaders (API-PUB-006..009), after the Goods ones.
+    karaokeSales: { load: async (_c: Context<Env>) => karaokeSalesDto("SALES_STOPPED") },
+    karaokeBuckets: { load: async (_c: Context<Env>) => ({ items: karaokeBucketDtos() }) },
+    karaokeSlots: { load: async (_c: Context<Env>) => ({ items: karaokeSlotDtos() }) },
+    karaokeSlotDetail: {
+      load: async (_c: Context<Env>) =>
+        karaokeSlotDetailDtoOf(
+          karaokeSlotRows()[0] as ReturnType<typeof karaokeSlotRows>[number],
+          "SALES_STOPPED",
+        ),
+    },
   });
 }
 const PUBLIC_READ_PATHS = [
@@ -212,6 +237,17 @@ const PUBLIC_READ_PATHS = [
   ["/api/v1/public/sponsor-logos", () => ({ items: logoDtos() })],
   ["/api/v1/public/goods", () => ({ items: goodsDtos() })],
   ["/api/v1/public/goods/00000000-0000-4000-8000-000000000061", () => goodsDtos()[0]],
+  ["/api/v1/public/karaoke/sales", () => karaokeSalesDto("SALES_STOPPED")],
+  [`/api/v1/public/karaoke/days/${KARAOKE_DATE}/buckets`, () => ({ items: karaokeBucketDtos() })],
+  [`/api/v1/public/karaoke/days/${KARAOKE_DATE}/slots`, () => ({ items: karaokeSlotDtos() })],
+  [
+    `/api/v1/public/karaoke/slots/${KARAOKE_SLOT_REFS[0]}`,
+    () =>
+      karaokeSlotDetailDtoOf(
+        karaokeSlotRows()[0] as ReturnType<typeof karaokeSlotRows>[number],
+        "SALES_STOPPED",
+      ),
+  ],
 ] as const;
 
 describe("TC-DEV-API-002-001 public surface of @off-r39x/api-contract", () => {
@@ -241,7 +277,11 @@ describe("TC-DEV-API-002-001 public surface of @off-r39x/api-contract", () => {
   // summary schema stays internal (the builder validates the response with it). AppType carries POST /api/v1/admin/role-assignments and
   // POST /api/v1/admin/role-assignments/:role_assignment_ref/deactivate (the expectTypeOf lines below). These expectations changed by
   // the specification (SPEC-110 §48), not by the implementation.
-  it("exports exactly the fifty-two runtime values", async () => {
+  // PR-GK-5: API-PUB-006..009 (SPEC-110 section 26.3, UCR-110-029) add publicBusinessDateParamSchema, slotRefParamSchema and the
+  // five Karaoke response schemas (publicKaraokeSalesSchema, publicKaraokeBucketListSchema, publicKaraokeSlotSchema,
+  // publicKaraokeSlotListSchema, publicKaraokeSlotDetailSchema) to the runtime surface (fifty-nine) and the four Karaoke
+  // routes to the public read builder (after API-PUB-011). These expectations changed by the specification (仕様による変更).
+  it("exports exactly the fifty-nine runtime values", async () => {
     const surface = await import("@off-r39x/api-contract");
     expect(Object.keys(surface).sort()).toEqual([
       "announcementRefParamSchema",
@@ -280,11 +320,17 @@ describe("TC-DEV-API-002-001 public surface of @off-r39x/api-contract", () => {
       "provisionCurrentProfileRequestSchema",
       "publicAnnouncementListSchema",
       "publicAnnouncementSchema",
+      "publicBusinessDateParamSchema",
       "publicEntryOfferingListSchema",
       "publicEventSchema",
       "publicFaqListSchema",
       "publicGoodsListSchema",
       "publicGoodsSchema",
+      "publicKaraokeBucketListSchema",
+      "publicKaraokeSalesSchema",
+      "publicKaraokeSlotDetailSchema",
+      "publicKaraokeSlotListSchema",
+      "publicKaraokeSlotSchema",
       "publicSponsorLogoListSchema",
       "purchaseEligibilityRequestSchema",
       "purchaseEligibilityResponseSchema",
@@ -294,6 +340,7 @@ describe("TC-DEV-API-002-001 public surface of @off-r39x/api-contract", () => {
       "roleAssignmentListQuerySchema",
       "roleAssignmentListResponseSchema",
       "roleAssignmentRefParamSchema",
+      "slotRefParamSchema",
       "successSchema",
       "updateCurrentProfileRequestSchema",
     ]);
@@ -309,6 +356,13 @@ describe("TC-DEV-API-002-001 public surface of @off-r39x/api-contract", () => {
       goodsRefParamSchema,
       publicGoodsSchema,
       publicGoodsListSchema,
+      publicBusinessDateParamSchema,
+      slotRefParamSchema,
+      publicKaraokeSalesSchema,
+      publicKaraokeBucketListSchema,
+      publicKaraokeSlotSchema,
+      publicKaraokeSlotListSchema,
+      publicKaraokeSlotDetailSchema,
       purchaseEligibilityRequestSchema,
       purchaseEligibilityResponseSchema,
       entryPurchaseRequestSchema,
@@ -381,6 +435,11 @@ describe("TC-DEV-API-002-001 public surface of @off-r39x/api-contract", () => {
     expectTypeOf(client.api.v1.public["sponsor-logos"].$get).toBeFunction();
     expectTypeOf(client.api.v1.public.goods.$get).toBeFunction();
     expectTypeOf(client.api.v1.public.goods[":goods_ref"].$get).toBeFunction();
+    // 仕様による変更（UCR-110-029）: PR-GK-5 adds the four Karaoke reads to AppType.
+    expectTypeOf(client.api.v1.public.karaoke.sales.$get).toBeFunction();
+    expectTypeOf(client.api.v1.public.karaoke.days[":date"].buckets.$get).toBeFunction();
+    expectTypeOf(client.api.v1.public.karaoke.days[":date"].slots.$get).toBeFunction();
+    expectTypeOf(client.api.v1.public.karaoke.slots[":slot_ref"].$get).toBeFunction();
     expectTypeOf(client.api.v1.admin["role-assignments"].$get).toBeFunction();
     // PR-L2-4b: API-ADM-ROL-002 and API-ADM-ROL-003 are part of AppType.
     expectTypeOf(client.api.v1.admin["role-assignments"].$post).toBeFunction();
@@ -407,7 +466,7 @@ describe("TC-DEV-API-002-001 public surface of @off-r39x/api-contract", () => {
     ]);
   });
 
-  it("createPublicReadRpc registers only GET on the eight public read paths (guard, query validator and handler entries each), API-PUB-001..005 and 012, then the Goods 010 and 011", () => {
+  it("createPublicReadRpc registers only GET on the twelve public read paths (guard, query validator and handler entries each), API-PUB-001..005 and 012, then the Goods 010 and 011, then the Karaoke 006..009 (UCR-110-029)", () => {
     const entries = buildPublicReadApp().routes.map(({ method, path }) => [method, path]);
     expect(entries).toEqual(
       [
@@ -419,6 +478,10 @@ describe("TC-DEV-API-002-001 public surface of @off-r39x/api-contract", () => {
         "/api/v1/public/sponsor-logos",
         "/api/v1/public/goods",
         "/api/v1/public/goods/:goods_ref",
+        "/api/v1/public/karaoke/sales",
+        "/api/v1/public/karaoke/days/:date/buckets",
+        "/api/v1/public/karaoke/days/:date/slots",
+        "/api/v1/public/karaoke/slots/:slot_ref",
       ].flatMap((path) => [
         ["GET", path],
         ["GET", path],
