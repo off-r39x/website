@@ -8,11 +8,11 @@
 // the counter of the row being written (tests/harness/db/entry-sales-fixtures.ts installCounterCorruption; plan said to replace a
 // statement result, which cannot be done without knowing the repository's column aliases).
 // TC-DB-008-003 (SPEC-170 TST-DB-008, FP.AUDIT.INSERT_FAILURE, OBS-AUD-007): when the Audit Event cannot be written the transaction
-// does not succeed. TC-OBS-AUD-012-002: the denial audit of a 409 / 422 / 403 is its own short transaction and never throws.
+// does not succeed, for a request that changes nothing too (API-IDM-004). TC-OBS-AUD-012-002: the denial audit of a 409 / 422 / 403 is its own short transaction and never throws.
 // TC-API-ADM-ENT-SALES-003-016 (DB-IDM-002, SPEC-100 §47, SEC-API-013, DB-TIM-003 / UCR-100-007): the order and the shape of the
 // statements. TC-API-ADM-ENT-SALES-003-017 (SEC-DB-001): the runtime role cannot insert or delete an Offering.
 // Needs TEST_DATABASE_URL and TEST_DATABASE_CA; it fails (it does not skip) without them. Synthetic data only. Written before the
-// repository exists, so each case fails until PR-L2-6 C3 / C4.
+// repository exists, so each case fails until PR-L2-6 C3 / C4; TC-DB-008-003 (c), (d) and 016 (e) were added after it.
 import { readFile } from "node:fs/promises";
 import { Client, Pool } from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -37,6 +37,7 @@ import {
   seedEvent,
   seedSalesOffering,
   storedOffering,
+  wireDetail,
 } from "../harness/db/entry-sales-fixtures.ts";
 import { installSyntheticDirectory, prepareFoundationDatabase } from "../harness/db/foundation.ts";
 import { recordingPool } from "../harness/db/role-assignment-faults.ts";
@@ -196,6 +197,43 @@ describe("TC-DB-008-003 an Audit Event that cannot be written fails the whole Of
     expect(await storedOffering(admin, offering.id)).toEqual(before);
     expect(await salesWorldCounts(admin)).toEqual({ records: 0, audits: 0 });
     expect((await appFor(actor).update(offering.ref, { sales_capacity: 8 })).status).toBe(200);
+  });
+
+  it("TC-DB-008-003 (c) after the NOOP Audit Event of a request that changes nothing could not be written, the same key and body is judged again as a first request once the privilege is back: 200 with the current Offering (never 409 IDEMPOTENCY_KEY_REUSED, never a replay), updated_at unchanged, one record with the Offering as its result and one NOOP Audit Event with no changed field (API-IDM-004)", async () => {
+    const { actor, offering } = await scene();
+    const before = await storedOffering(admin, offering.id);
+    await withoutAuditInsert(async () => {
+      const res = await appFor(actor).update(offering.ref, { sales_capacity: 10 }, OTHER_KEY);
+      expect(res.status).toBe(500);
+    });
+    expect(await salesWorldCounts(admin)).toEqual({ records: 0, audits: 0 });
+
+    const retry = await appFor(actor).update(offering.ref, { sales_capacity: 10 }, OTHER_KEY);
+    expect(retry.status).toBe(200);
+    expect(((await retry.json()) as { data: unknown }).data).toEqual(wireDetail(before));
+    expect(await storedOffering(admin, offering.id)).toEqual(before);
+    const records = await salesRecords(admin, OPERATION_ID);
+    expect(records).toHaveLength(1);
+    expect(records[0]).toMatchObject({ result_refs: [offering.ref] });
+    // A replay writes no Audit Event, so this one shows that the retry was judged as a first request.
+    const audits = await salesAuditRows(admin, [OPERATION_ID]);
+    expect(audits).toHaveLength(1);
+    expect(audits[0]).toMatchObject({ audit_result: "NOOP", changed_fields: [] });
+  });
+
+  it("TC-DB-008-003 (d) the repository's update of a request that changes nothing rejects with SQLSTATE 42501 when the NOOP Audit Event cannot be written: the replay record claimed in the same transaction is rolled back with it, no Audit Event is left and the row does not change (API-IDM-004)", async () => {
+    const { actor, offering } = await scene();
+    const before = await storedOffering(admin, offering.id);
+    await withoutAuditInsert(async () => {
+      await expect(
+        repositoryFor(runtime.pool).update(
+          updateInput(actor.ref, offering.ref, { salesCapacity: 10 }, { sales_capacity: 10 }),
+        ),
+      ).rejects.toMatchObject({ code: "42501" });
+    });
+    expect(await storedOffering(admin, offering.id)).toEqual(before);
+    expect(await salesRecords(admin, OPERATION_ID)).toEqual([]);
+    expect(await salesWorldCounts(admin)).toEqual({ records: 0, audits: 0 });
   });
 });
 
@@ -432,6 +470,33 @@ describe("TC-API-ADM-ENT-SALES-003-016 the statements of the transaction come in
     expect(labels.filter((label) => label === "RESULT")).toEqual([]);
     expect(labels.filter((label) => label === "AUDIT")).toHaveLength(1);
     expect(await salesRecords(admin, OPERATION_ID)).toEqual([]);
+  });
+
+  it("TC-API-ADM-ENT-SALES-003-016 (e) a request that changes nothing writes the replay record and the NOOP Audit Event in the one transaction that judged it, between one BEGIN and one COMMIT, with no UPDATE of the Offering and no separate transaction for the record; with the current currency it also takes the advisory lock and reads the other sales settings (API-IDM-004, DB-IDM-002)", async () => {
+    const boundaryOrLabel = (text: string): string | undefined =>
+      /^\s*(begin|commit|rollback)\b/i.exec(text)?.[1]?.toUpperCase() ?? labelOf(text);
+    for (const [body, expected] of [
+      [
+        { sales_capacity: 10 },
+        ["BEGIN", "SAVEPOINT", "CLAIM", "LOCK", "AUDIT", "RESULT", "COMMIT"],
+      ],
+      [
+        { sales_capacity: 10, currency: "JPY" },
+        ["BEGIN", "SAVEPOINT", "CLAIM", "ADVISORY", "LOCK", "OTHERS", "AUDIT", "RESULT", "COMMIT"],
+      ],
+    ] as const) {
+      await resetSalesWorld(admin);
+      const { res, recording } = await run(body);
+      expect(res.status).toBe(200);
+      // The whole sequence: one BEGIN and one COMMIT, no UPDATE of the Offering, no ROLLBACK.
+      expect(
+        recording
+          .statements()
+          .map(boundaryOrLabel)
+          .filter((label) => label !== undefined),
+      ).toEqual(expected);
+      expect(await salesRecords(admin, OPERATION_ID)).toHaveLength(1);
+    }
   });
 });
 

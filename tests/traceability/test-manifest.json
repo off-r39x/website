@@ -51380,11 +51380,11 @@
       "test_case_id": "TC-DB-008-003",
       "level": "DB",
       "suite": "db",
-      "upstream_rule_ids": ["OBS-AUD-012", "TST-DB-007", "OBS-AUD-006"],
+      "upstream_rule_ids": ["OBS-AUD-012", "TST-DB-007", "OBS-AUD-006", "API-IDM-004"],
       "system_invariant_ids": [],
       "api_operation_ids": ["API-ADM-ENT-SALES-003"],
       "db_constraint_names": [],
-      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); the Offering repository and routes as app_api_runtime over verified TLS (tests/harness/api/entry-sales-rig.ts salesDbApp, tests/harness/db/entry-sales-fixtures.ts); synthetic rows (reserved example.test addresses) written by the administrator connection; every result is read back on the administrator connection; written before the implementation (PR-L2-6 C1)",
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); the Offering repository and routes as app_api_runtime over verified TLS (tests/harness/api/entry-sales-rig.ts salesDbApp, tests/harness/db/entry-sales-fixtures.ts); synthetic rows (reserved example.test addresses) written by the administrator connection; every result is read back on the administrator connection; written before the implementation (PR-L2-6 C1); (c) and (d) added after the implementation",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -51393,12 +51393,16 @@
       "expected_domain_postconditions": [
         "TC-DB-008-003 an Audit Event that cannot be written fails the whole Offering transaction (SPEC-170 TST-DB-008, TST-OBS-003, FP.AUDIT.INSERT_FAILURE, OBS-AUD-007, SPEC-160 §36.1)",
         "TC-DB-008-003 (a) the repository's update rejects with SQLSTATE 42501: the Offering is not changed (counters, capacity, updated_at) and no replay record is left; once the privilege is back the same request with the same key succeeds",
-        "TC-DB-008-003 (b) over HTTP the update is 500 INTERNAL_ERROR (42501 is not a temporary failure, so no 503, and no success is reported) and nothing is written; a request that changes nothing writes a NOOP Audit Event too, so it fails the same way"
+        "TC-DB-008-003 (b) over HTTP the update is 500 INTERNAL_ERROR (42501 is not a temporary failure, so no 503, and no success is reported) and nothing is written; a request that changes nothing writes a NOOP Audit Event too, so it fails the same way",
+        "TC-DB-008-003 (c) after the NOOP Audit Event of a request that changes nothing could not be written, the same key and body is judged again as a first request once the privilege is back: 200 with the current Offering (never 409 IDEMPOTENCY_KEY_REUSED, never a replay), updated_at unchanged, one record with the Offering as its result and one NOOP Audit Event with no changed field (API-IDM-004)",
+        "TC-DB-008-003 (d) the repository's update of a request that changes nothing rejects with SQLSTATE 42501 when the NOOP Audit Event cannot be written: the replay record claimed in the same transaction is rolled back with it, no Audit Event is left and the row does not change (API-IDM-004)"
       ],
       "expected_db_postconditions": [
         "TC-DB-008-003 an Audit Event that cannot be written fails the whole Offering transaction (SPEC-170 TST-DB-008, TST-OBS-003, FP.AUDIT.INSERT_FAILURE, OBS-AUD-007, SPEC-160 §36.1)",
         "TC-DB-008-003 (a) the repository's update rejects with SQLSTATE 42501: the Offering is not changed (counters, capacity, updated_at) and no replay record is left; once the privilege is back the same request with the same key succeeds",
-        "TC-DB-008-003 (b) over HTTP the update is 500 INTERNAL_ERROR (42501 is not a temporary failure, so no 503, and no success is reported) and nothing is written; a request that changes nothing writes a NOOP Audit Event too, so it fails the same way"
+        "TC-DB-008-003 (b) over HTTP the update is 500 INTERNAL_ERROR (42501 is not a temporary failure, so no 503, and no success is reported) and nothing is written; a request that changes nothing writes a NOOP Audit Event too, so it fails the same way",
+        "TC-DB-008-003 (c) after the NOOP Audit Event of a request that changes nothing could not be written, the same key and body is judged again as a first request once the privilege is back: 200 with the current Offering (never 409 IDEMPOTENCY_KEY_REUSED, never a replay), updated_at unchanged, one record with the Offering as its result and one NOOP Audit Event with no changed field (API-IDM-004)",
+        "TC-DB-008-003 (d) the repository's update of a request that changes nothing rejects with SQLSTATE 42501 when the NOOP Audit Event cannot be written: the replay record claimed in the same transaction is rolled back with it, no Audit Event is left and the row does not change (API-IDM-004)"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [],
@@ -51446,12 +51450,13 @@
         "DB-SEED-002",
         "DB-TIM-003",
         "DB-TIM-004",
-        "SEC-API-013"
+        "SEC-API-013",
+        "API-IDM-004"
       ],
       "system_invariant_ids": [],
       "api_operation_ids": ["API-ADM-ENT-SALES-003"],
       "db_constraint_names": [],
-      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); the Offering repository and routes as app_api_runtime over verified TLS (tests/harness/api/entry-sales-rig.ts salesDbApp, tests/harness/db/entry-sales-fixtures.ts); synthetic rows (reserved example.test addresses) written by the administrator connection; every result is read back on the administrator connection; written before the implementation (PR-L2-6 C1)",
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); the Offering repository and routes as app_api_runtime over verified TLS (tests/harness/api/entry-sales-rig.ts salesDbApp, tests/harness/db/entry-sales-fixtures.ts); synthetic rows (reserved example.test addresses) written by the administrator connection; every result is read back on the administrator connection; written before the implementation (PR-L2-6 C1); (e) added after the implementation",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -51462,14 +51467,16 @@
         "TC-API-ADM-ENT-SALES-003-016 (a) a change with a currency, the same as the row's current one, still takes the advisory lock of the initial data seed (SPEC-110 §48.1 Currency) and sends: SAVEPOINT, the replay record, the advisory lock, the Offering FOR UPDATE, the read of the other sales settings, the UPDATE, the Audit Event, the record's result; the read of the others has neither FOR UPDATE nor FOR SHARE",
         "TC-API-ADM-ENT-SALES-003-016 (b) a change without a currency takes no advisory lock and reads no other sales setting: SAVEPOINT, the record, the lock, the UPDATE, the Audit Event, the record's result",
         "TC-API-ADM-ENT-SALES-003-016 (c) the UPDATE assigns only the changed columns and updated_at (a field sent with its current value is not assigned), never a counter, an identifier or created_at, and updated_at is greatest(transaction_timestamp(), date_trunc('milliseconds', old) + 1 ms) (DB-TIM-004)",
-        "TC-API-ADM-ENT-SALES-003-016 (d) a refusal stops before the write: a stale expected_updated_at sends the SAVEPOINT, the record and the lock, then no UPDATE, no Audit Event and no result in the transaction (the denial audit is a later, separate transaction)"
+        "TC-API-ADM-ENT-SALES-003-016 (d) a refusal stops before the write: a stale expected_updated_at sends the SAVEPOINT, the record and the lock, then no UPDATE, no Audit Event and no result in the transaction (the denial audit is a later, separate transaction)",
+        "TC-API-ADM-ENT-SALES-003-016 (e) a request that changes nothing writes the replay record and the NOOP Audit Event in the one transaction that judged it, between one BEGIN and one COMMIT, with no UPDATE of the Offering and no separate transaction for the record; with the current currency it also takes the advisory lock and reads the other sales settings (API-IDM-004, DB-IDM-002)"
       ],
       "expected_db_postconditions": [
         "TC-API-ADM-ENT-SALES-003-016 the statements of the transaction come in the order DB-IDM-002 and SPEC-100 §47 give, lock one row, read the others without a lock and write a column allowlist (DB-IDM-002, SPEC-100 §47, SEC-API-013, REL-DB-001)",
         "TC-API-ADM-ENT-SALES-003-016 (a) a change with a currency, the same as the row's current one, still takes the advisory lock of the initial data seed (SPEC-110 §48.1 Currency) and sends: SAVEPOINT, the replay record, the advisory lock, the Offering FOR UPDATE, the read of the other sales settings, the UPDATE, the Audit Event, the record's result; the read of the others has neither FOR UPDATE nor FOR SHARE",
         "TC-API-ADM-ENT-SALES-003-016 (b) a change without a currency takes no advisory lock and reads no other sales setting: SAVEPOINT, the record, the lock, the UPDATE, the Audit Event, the record's result",
         "TC-API-ADM-ENT-SALES-003-016 (c) the UPDATE assigns only the changed columns and updated_at (a field sent with its current value is not assigned), never a counter, an identifier or created_at, and updated_at is greatest(transaction_timestamp(), date_trunc('milliseconds', old) + 1 ms) (DB-TIM-004)",
-        "TC-API-ADM-ENT-SALES-003-016 (d) a refusal stops before the write: a stale expected_updated_at sends the SAVEPOINT, the record and the lock, then no UPDATE, no Audit Event and no result in the transaction (the denial audit is a later, separate transaction)"
+        "TC-API-ADM-ENT-SALES-003-016 (d) a refusal stops before the write: a stale expected_updated_at sends the SAVEPOINT, the record and the lock, then no UPDATE, no Audit Event and no result in the transaction (the denial audit is a later, separate transaction)",
+        "TC-API-ADM-ENT-SALES-003-016 (e) a request that changes nothing writes the replay record and the NOOP Audit Event in the one transaction that judged it, between one BEGIN and one COMMIT, with no UPDATE of the Offering and no separate transaction for the record; with the current currency it also takes the advisory lock and reads the other sales settings (API-IDM-004, DB-IDM-002)"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [],
