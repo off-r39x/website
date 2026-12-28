@@ -74,8 +74,9 @@
 // paths are exactly those three. These expectations changed by the specification (new Operations), not by the implementation.
 // Revised for PR-L2-5d-1 (API-ADM-CNT-017 / API-ADM-CNT-018, SPEC-110 §47.1): GET /api/v1/admin/sponsor-logos and
 // GET /api/v1/admin/sponsor-logos/:logo_ref are mounted by the admin content builder, before the Role Assignment builder (always
-// mounted: the app without its Sponsor Logo store answers 503), so the http_route list (TC-TST-OBS-001-001) takes 38 templates
-// (the route table of TC-DEV-API-002-002 is not asserted for them here: TC-API-006-302 owns the Sponsor Logo routes). The admin paths are those five.
+// mounted: the app without its Sponsor Logo store answers 503), so the http_route list (TC-TST-OBS-001-001) takes 42 templates
+// (38 without the four Karaoke templates of PR-GK-5); the route table of TC-DEV-API-002-002 is not asserted for them here
+// (TC-API-006-302 owns the Sponsor Logo routes). The admin paths are those five.
 // These expectations changed by the specification (new Operations), not by the implementation.
 // PR #151 review: SPEC-110 section 21, an unmatched path is 404 whatever the Origin; SPEC-140 section 29.2 applies to
 // state-changing requests only. So a POST to the webhook path (no Operation) with no Origin is 404 (TC-SEC-API-022-001),

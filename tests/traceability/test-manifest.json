@@ -20908,7 +20908,7 @@
         "PR-L1-3c (API-CHK-001): the runtime surface gains checkoutRequestSchema, checkoutResponseSchema and createSelfCheckoutRpc, 46 runtime values in all",
         "PR-L2-4a: @off-r39x/api-contract also exports createAdminRolesRpc, roleAssignmentListQuerySchema and roleAssignmentListResponseSchema for API-ADM-ROL-001 (49 runtime values in all, with the three of PR-L1-3c); the compile-time check that AppType carries GET /api/v1/admin/role-assignments is added with the builder in PR-L2-4a C4",
         "PR-L2-5-0 (SPEC-110 section 46.1, UCR-110-027): the runtime surface gains expectedUpdatedAtSchema, publicationCommandRequestSchema and publicContentTextSchema, 62 runtime values in all with the seven of PR-GK-5",
-        "PR-L2-5d-1 (SPEC-110 section 47.1): the runtime surface gains createAdminSponsorLogosRpc, sponsorLogoDetailSchema, sponsorLogoListQuerySchema, sponsorLogoListResponseSchema and sponsorLogoRefParamSchema, 67 runtime values in all; AppType carries GET /api/v1/admin/sponsor-logos and GET /api/v1/admin/sponsor-logos/:logo_ref"
+        "PR-L2-5d-1 (SPEC-110 section 47.1): the runtime surface gains createAdminSponsorLogosRpc, adminSponsorLogoDetailSchema, sponsorLogoListQuerySchema, adminSponsorLogoListResponseSchema and sponsorLogoRefParamSchema, 67 runtime values in all; AppType carries GET /api/v1/admin/sponsor-logos and GET /api/v1/admin/sponsor-logos/:logo_ref"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
