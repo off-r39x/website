@@ -403,7 +403,9 @@
         "BR-GDS-005",
         "BR-GDS-010",
         "BR-NTF-003",
-        "BR-EVT-002"
+        "BR-EVT-002",
+        "BR-SAL-008",
+        "BR-SAL-009"
       ],
       "system_invariant_ids": [],
       "api_operation_ids": [],
@@ -416,7 +418,7 @@
       "expected_http": null,
       "expected_domain_postconditions": [
         "each exported constant equals the canonical set with no duplicates",
-        "no extra exports beyond assertNever, the SPEC-030 9.2 display-name policy (DISPLAY_NAME_MAX_CODE_POINTS, normalizeDisplayName), the PR-L2-3 public Entry sales state function evaluatePublicEntryAvailability, and the PR-L1-2a purchase eligibility (PURCHASE_REASONS, evaluatePurchaseEligibility) and Order Purpose (deriveOrderPurpose), the PR-GK-4 public Goods sales state function evaluatePublicSaleAvailability, and the PR-L1-3b Checkout Session expiry (CHECKOUT_SESSION_LIFETIME_SECONDS, CHECKOUT_EXPIRES_AT_MARGIN_SECONDS, checkoutSessionExpiresAt) and provider call budget (CHECKOUT_PROVIDER_CALL_BUDGET_MS)"
+        "no extra exports beyond assertNever, the SPEC-030 9.2 display-name policy (DISPLAY_NAME_MAX_CODE_POINTS, normalizeDisplayName), the PR-L2-3 public Entry sales state function evaluatePublicEntryAvailability, and the PR-L1-2a purchase eligibility (PURCHASE_REASONS, evaluatePurchaseEligibility) and Order Purpose (deriveOrderPurpose), the PR-GK-4 public Goods sales state function evaluatePublicSaleAvailability, and the PR-L1-3b Checkout Session expiry (CHECKOUT_SESSION_LIFETIME_SECONDS, CHECKOUT_EXPIRES_AT_MARGIN_SECONDS, checkoutSessionExpiresAt) and provider call budget (CHECKOUT_PROVIDER_CALL_BUDGET_MS), and the PR-L2-6 sales setting change rules (isCapacityAtLeastReserved, isCurrencyChangeAllowed)"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -49028,7 +49030,7 @@
       "fault_points": [],
       "expected_http": null,
       "expected_domain_postconditions": [
-        "The base ROUTES has GET /api/v1/admin/role-assignments once, as API-ADM-ROL-001 in class self_read with no resource reference (SPEC-110 section 56.1); the admin routes of ROUTES are the three Role Assignment Operations: the list, the grant (API-ADM-ROL-002) and the deactivation (API-ADM-ROL-003, PR-L2-4b)",
+        "The base ROUTES has GET /api/v1/admin/role-assignments once, as API-ADM-ROL-001 in class self_read with no resource reference (SPEC-110 section 56.1); the admin routes of ROUTES are the three Role Assignment Operations: the list, the grant (API-ADM-ROL-002) and the deactivation (API-ADM-ROL-003, PR-L2-4b), followed by the three Entry Offering Operations of SPEC-110 section 48.1 (API-ADM-ENT-SALES-001 / 002 / 003, PR-L2-6)",
         "classifyRequest gives the path self_read and API-ADM-ROL-001 for GET; a trailing slash, a path with a reference, a PUT, a PATCH, a DELETE, a GET of the deactivate path and an unregistered admin path are unclassified; assertRouteRegistry accepts the base ROUTES and the path is one of the logged http_route values"
       ],
       "expected_db_postconditions": [],
@@ -49314,7 +49316,7 @@
       "fault_points": [],
       "expected_http": null,
       "expected_domain_postconditions": [
-        "The base ROUTES has POST /api/v1/admin/role-assignments once as API-ADM-ROL-002 and POST /api/v1/admin/role-assignments/:role_assignment_ref/deactivate once as API-ADM-ROL-003, both in class role_assignment with the Stage 3 reference target_profile_ref; the admin routes are exactly ROL-001, ROL-002 and ROL-003",
+        "The base ROUTES has POST /api/v1/admin/role-assignments once as API-ADM-ROL-002 and POST /api/v1/admin/role-assignments/:role_assignment_ref/deactivate once as API-ADM-ROL-003, both in class role_assignment with the Stage 3 reference target_profile_ref; the admin routes are exactly ROL-001, ROL-002, ROL-003 and, from PR-L2-6 (SPEC-110 section 48.1), API-ADM-ENT-SALES-001 / 002 / 003",
         "classifyRequest gives each method and path its class and Operation and only that method; assertRouteRegistry accepts the base ROUTES and both paths are logged http_route values (TC-API-ADM-ROL-001-006 and the api-contract surface are updated with it, plan O-5)"
       ],
       "expected_db_postconditions": [],
@@ -50904,7 +50906,7 @@
       "expected_domain_postconditions": [
         "TC-API-001-302 the route registry holds API-ADM-ENT-SALES-001 / 002 / 003 (SPEC-110 §56.1, API-RLC-001, API-RLC-007, SEC-ABU-029, DEV-RLM-005, TST-API-001)",
         "TC-API-001-302 ROUTES has GET list and GET detail in class self_read and PATCH detail in class admin_mutation with the Stage 3 reference offering_ref, each once",
-        "TC-API-001-302 classifyRequest gives each method and path its class and Operation, and only that method: POST and DELETE of the detail, PUT, PATCH of the list and a trailing slash are unclassified; no Karaoke or Goods sales route is registered by this change",
+        "TC-API-001-302 classifyRequest gives each method and path its class and Operation, and only that method: POST and DELETE of the detail, PUT, PATCH of the list and a trailing slash are unclassified; no admin Karaoke or Goods sales route is registered by this change",
         "TC-API-001-302 assertRouteRegistry accepts the base ROUTES (class, Stage 3 reference and uniqueness match SPEC-110 §56.1 and API-RLC-006 / 007), and both templates are logged http_route values"
       ],
       "expected_db_postconditions": [],

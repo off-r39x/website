@@ -403,7 +403,7 @@ describe("TC-API-001-302 the route registry holds API-ADM-ENT-SALES-001 / 002 / 
       ).toHaveLength(1);
   });
 
-  it("TC-API-001-302 classifyRequest gives each method and path its class and Operation, and only that method: POST and DELETE of the detail, PUT, PATCH of the list and a trailing slash are unclassified; no Karaoke or Goods sales route is registered by this change", () => {
+  it("TC-API-001-302 classifyRequest gives each method and path its class and Operation, and only that method: POST and DELETE of the detail, PUT, PATCH of the list and a trailing slash are unclassified; no admin Karaoke or Goods sales route is registered by this change", () => {
     expect(classifyRequest("GET", PATH)).toEqual({
       classId: "self_read",
       operationId: "API-ADM-ENT-SALES-001",
@@ -423,7 +423,11 @@ describe("TC-API-001-302 the route registry holds API-ADM-ENT-SALES-001 / 002 / 
     expect(classifyRequest("PATCH", PATH)).toBeUndefined();
     expect(classifyRequest("PATCH", `${PATH}/`)).toBeUndefined();
     expect(classifyRequest("PATCH", `${PATH}/${ref(1)}/x`)).toBeUndefined();
-    expect(ROUTES.some((route) => /karaoke\/sales|admin\/goods/.test(route.path))).toBe(false);
+    // Revised: only the admin paths. The public GET /api/v1/public/karaoke/sales (API-PUB-006, UCR-110-029, PR-GK-5) is a route
+    // of the specification and is not an admin sales setting route.
+    expect(
+      ROUTES.some((route) => /^\/api\/v1\/admin\/(karaoke\/sales|goods)/.test(route.path)),
+    ).toBe(false);
   });
 
   it("TC-API-001-302 assertRouteRegistry accepts the base ROUTES (class, Stage 3 reference and uniqueness match SPEC-110 §56.1 and API-RLC-006 / 007), and both templates are logged http_route values", () => {

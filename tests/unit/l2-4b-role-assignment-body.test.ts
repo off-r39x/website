@@ -214,11 +214,29 @@ describe("TC-API-ADM-ROL-003-001 the route registry holds API-ADM-ROL-002 and AP
     expect(ROUTES.filter((route) => route.operationId === "API-ADM-ROL-003")).toHaveLength(1);
   });
 
-  it("TC-API-ADM-ROL-003-001 the admin routes of ROUTES are exactly the three Role Assignment Operations: the list, the grant and the deactivation (no other admin Operation is registered by this change)", () => {
+  // Revised for PR-L2-6 (SPEC-110 section 48.1, section 56.1): the three Entry Offering Operations API-ADM-ENT-SALES-001 / 002 / 003
+  // join the list. These expectations changed by the specification (new Operations), not by the implementation; no other admin
+  // Operation is registered.
+  it("TC-API-ADM-ROL-003-001 the admin routes of ROUTES are exactly the three Role Assignment Operations (the list, the grant and the deactivation) and the three Entry Offering Operations of SPEC-110 §48.1 (no other admin Operation is registered)", () => {
     expect(adminRoutes()).toEqual([
       { method: "GET", path: ROL_PATH, operationId: "API-ADM-ROL-001" },
       { method: "POST", path: ROL_PATH, operationId: "API-ADM-ROL-002" },
       { method: "POST", path: DEACTIVATE_TEMPLATE, operationId: "API-ADM-ROL-003" },
+      {
+        method: "GET",
+        path: "/api/v1/admin/entry-offerings",
+        operationId: "API-ADM-ENT-SALES-001",
+      },
+      {
+        method: "GET",
+        path: "/api/v1/admin/entry-offerings/:offering_ref",
+        operationId: "API-ADM-ENT-SALES-002",
+      },
+      {
+        method: "PATCH",
+        path: "/api/v1/admin/entry-offerings/:offering_ref",
+        operationId: "API-ADM-ENT-SALES-003",
+      },
     ]);
   });
 
