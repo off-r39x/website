@@ -392,6 +392,16 @@ describe("TC-PAY-CFM-001-002 an Order that cannot be confirmed from here is left
     await expectUntouched(order, "BINDING_NOT_ACTIVE", confirmInput(order, { receipt }));
   });
 
+  it("TC-PAY-CFM-001-002 an inactive Binding of a CONFIRMED Order is BINDING_NOT_ACTIVE, not already_confirmed: the Receipt stays as it is", async () => {
+    const order = await seedConfirmationOrder(admin, { state: "CONFIRMED" });
+    await admin.query(
+      "UPDATE app.payment_bindings SET is_active = false, deactivated_at = now() WHERE id = $1::bigint",
+      [order.bindingId],
+    );
+    const receipt = await seedReceipt(admin, order.sessionId);
+    await expectUntouched(order, "BINDING_NOT_ACTIVE", confirmInput(order, { receipt }));
+  });
+
   it("TC-PAY-CFM-001-002 a Session ID with no Binding is BINDING_NOT_ACTIVE and writes nothing", async () => {
     const order = await seedConfirmationOrder(admin);
     const unknown = `cs_test_${randomUUID().replaceAll("-", "")}`;
@@ -745,7 +755,7 @@ describe("TC-REL-REC-021-001 the same incident converges on one Case, whose deta
     );
   });
 
-  it("TC-REL-REC-021-001 the same Event again, another Event and no Receipt: the same caseRef, one Case, details unchanged even when the condition has changed", async () => {
+  it("TC-REL-REC-021-001 another Event of the same Session and no Receipt: the same caseRef, one Case, details unchanged even when the condition has changed", async () => {
     const { order, result } = await runReview({
       name: "repeat",
       condition: "OFFERING_COUNTER_INSUFFICIENT",
@@ -753,7 +763,7 @@ describe("TC-REL-REC-021-001 the same incident converges on one Case, whose deta
     });
     const first = result as Extract<ResultLike, { status: "review_required" }>;
     const before = await observeConfirmation(admin, [order]);
-    // The same Event redelivered (its Receipt is now REVIEW_REQUIRED, so only a retried Receipt can call again).
+    // Another Event of the same Session (the same Event handed back is the next case).
     const retried = await seedReceipt(admin, order.sessionId, "FAILED_RETRYABLE");
     await bumpBinding(order); // the upper condition now differs; the existing Case is not rewritten
     for (const receipt of [retried, null]) {
@@ -766,6 +776,49 @@ describe("TC-REL-REC-021-001 the same incident converges on one Case, whose deta
     expect(after.cases).toEqual(before.cases);
     expect(after.orders).toEqual(before.orders);
     expect(rowOf(after.receipts, "event_id", retried.stripeEventId)).toMatchObject({
+      state: "REVIEW_REQUIRED",
+    });
+  });
+
+  it("TC-REL-REC-021-001 the same Event ID handed back as FAILED_RETRYABLE converges on the same Case, whose details stay as at creation", async () => {
+    const order = await seedConfirmationOrder(admin);
+    await emptyCounter(order);
+    const receipt = await seedReceipt(admin, order.sessionId);
+    const first = await confirm(confirmInput(order, { receipt }));
+    expect(first).toMatchObject({
+      status: "review_required",
+      condition: "OFFERING_COUNTER_INSUFFICIENT",
+    });
+    const before = await observeConfirmation(admin, [order]);
+    // The same Event's Receipt back to FAILED_RETRYABLE with a new version, as a later retry finds it (REL-WHK-004).
+    const version = (
+      await admin.query(
+        `UPDATE app.webhook_receipts
+            SET processing_state = 'FAILED_RETRYABLE', processed_at = NULL, last_error_code = 'SYNTHETIC_RETRY',
+                updated_at = updated_at + interval '1 second'
+          WHERE stripe_event_id = $1
+          RETURNING to_char(updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS version`,
+        [receipt.stripeEventId],
+      )
+    ).rows[0].version as string;
+    await bumpBinding(order); // an upper condition now differs; the existing Case is not rewritten
+    const again = await confirm(
+      confirmInput(order, {
+        receipt: {
+          stripeEventId: receipt.stripeEventId,
+          expectedState: "FAILED_RETRYABLE",
+          expectedUpdatedAt: version,
+        },
+      }),
+    );
+    expect(again).toMatchObject({
+      status: "review_required",
+      caseRef: (first as { caseRef: string }).caseRef,
+    });
+    const after = await observeConfirmation(admin, [order]);
+    expect(after.cases).toEqual(before.cases);
+    expect(after.orders).toEqual(before.orders);
+    expect(rowOf(after.receipts, "event_id", receipt.stripeEventId)).toMatchObject({
       state: "REVIEW_REQUIRED",
     });
   });
