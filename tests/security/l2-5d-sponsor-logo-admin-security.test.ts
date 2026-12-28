@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { createRecordingAuditWriteFailureMetrics } from "../harness/api/audit-write-failure-metrics.ts";
 import { errorOf } from "../harness/api/owner-order-detail.ts";
 import {
   auditWriteFailures,
@@ -378,6 +379,47 @@ describe("TC-API-006-402 no log line and no error body carries a Logo's name, im
       expect(JSON.stringify(done[0]), label).not.toContain(ref(0xa01));
       expect(done[0]?.http_status, label).toBe(status);
     });
+
+  for (const { operationId, send } of OPERATIONS) {
+    for (const [mode, reason] of [
+      ["temporary", "temporary_failure"],
+      ["unexpected", "unexpected_error"],
+      ["throws", "unexpected_error"],
+    ] as const)
+      it(`TC-API-006-402 ${operationId}: a denial Audit that cannot be written (${mode}) is counted once in r39x_audit_write_failures_total with the Operation and reason ${reason}, and the refusal stays 403 AUTHORIZATION_DENIED (SPEC-160 §36.3, §42)`, async () => {
+        for (const kind of ["staff_only", "no_role"] as const) {
+          const metrics = createRecordingAuditWriteFailureMetrics();
+          const r = rigFor(kind, { denialWriteMetrics: metrics });
+          r.denials.setMode(mode);
+          const res = await send(r);
+          expect(res.status, kind).toBe(403);
+          expect((await errorBody(res)).error, kind).toMatchObject({
+            code: "AUTHORIZATION_DENIED",
+            details: null,
+            retryable: false,
+          });
+          storeUntouched(r);
+          expect(auditWriteFailures(r.records), kind).toHaveLength(1);
+          expect(metrics.calls, kind).toEqual([{ operation: operationId, reason }]);
+        }
+      });
+
+    it(`TC-API-006-402 ${operationId}: r39x_audit_write_failures_total is not counted when the denial Audit is written, nor for an Administrator (SPEC-160 §36.3)`, async () => {
+      const metrics = createRecordingAuditWriteFailureMetrics();
+      const written = rigFor("staff_only", { denialWriteMetrics: metrics });
+      expect((await send(written)).status).toBe(403);
+      expect(written.denials.calls).toHaveLength(1);
+
+      const admin = rigFor("admin", {
+        denialWriteMetrics: metrics,
+        store: createRecordingSponsorLogoStore(threeLogos()),
+      });
+      admin.denials.setMode("temporary");
+      expect((await send(admin)).status).toBe(200);
+      expect(admin.denials.calls).toEqual([]);
+      expect(metrics.calls).toEqual([]);
+    });
+  }
 
   it("TC-API-006-402 a Capability denial and its Audit input hold no Logo content: the refusal body and the denial audit call carry no name, URL, host or reference of a Logo", async () => {
     const r = sponsorLogoRig({

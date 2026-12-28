@@ -7,8 +7,9 @@
 // SELECT, no admin pool is used in the reads, and (j) asserts the privileges with has_table_privilege (no DELETE: there is no hard
 // delete). The list's order is `sort_order ASC, public_ref ASC` (§48.3.13) over the Logos of the Event; `sort_order` is an
 // integer 0..2147483647 and the wire shows milliseconds (§10) of a microsecond column, truncated. The Operations show every
-// Publication State (API-ADM-READ-002) and show a row the public read refuses (an http image of an old row) as it is stored
-// (plan G-d-11). Two Events are a 500 for the list and zero Events an empty page (plan G-d-6). Needs TEST_DATABASE_URL and
+// Publication State (API-ADM-READ-002). A row that does not match the response schema (a URL outside the SEC-WEB-026 shape, a
+// PUBLISHED row without published_at, a time outside the years 0001-9999 or infinite) is a 500 for 018 and for the list that holds
+// it, and two Events are a 500 for both (API-ADM-READ-004, plan v1.4 / v1.5); zero Events are an empty page. Needs TEST_DATABASE_URL and
 // TEST_DATABASE_CA; it fails (it does not skip) without them. Synthetic data only. Written before the repository, the routes
 // and the schemas exist, so each case fails until PR-L2-5d-1 C3 / C4.
 import { readFile } from "node:fs/promises";
@@ -321,6 +322,77 @@ describe("TC-API-006-501 the Sponsor Logos of the Event, every Publication State
       }
     }
   });
+
+  // API-ADM-READ-004 1, DB-TIM-004: a stored time is finite and in the years 0001-9999. No CHECK holds that, so the setup identity
+  // can write it. storedLogos() is not used while such a row exists (its plain to_char would misread it too).
+  const OUT_OF_RANGE: [string, { createdAt?: string; updatedAt?: string; publishedAt?: string }][] =
+    [
+      ["created_at 0044-03-15 12:00:00+00 BC", { createdAt: "0044-03-15 12:00:00+00 BC" }],
+      ["updated_at infinity", { updatedAt: "infinity" }],
+      ["updated_at -infinity", { updatedAt: "-infinity" }],
+      ["published_at infinity on a DRAFT (not to be shown as null)", { publishedAt: "infinity" }],
+      ["created_at 10000-01-01 00:00:00+00", { createdAt: "10000-01-01 00:00:00+00" }],
+    ];
+  for (const [label, times] of OUT_OF_RANGE)
+    it(`TC-API-006-501 (m) a Logo with ${label} is a 500 for 018 and for the list that holds it with the valid Logos, with no data and no row, updated_at, Audit or record changed (API-ADM-READ-004 1, DB-TIM-004)`, async () => {
+      const app = appFor(actor);
+      const eventId = (await admin.query("SELECT id::text AS id FROM app.events")).rows[0]
+        .id as string;
+      const bad = ref(0xa0d);
+      await seedLogo(admin, eventId, { ref: bad, sortOrder: 60, state: "DRAFT", ...times });
+      try {
+        const before = await fingerprintAllTables(admin);
+        const counts = await readSideCounts(admin);
+        await expectStoredValueInvalid(await app.get(bad), [bad, "out-of-range"]);
+        await expectStoredValueInvalid(await app.list("?limit=100"), [
+          ref(0xa01),
+          ref(0xa05),
+          bad,
+          "out-of-range",
+        ]);
+        expect((await app.get(ref(0xa01))).status).toBe(200);
+        expect(await fingerprintAllTables(admin)).toEqual(before);
+        expect(await readSideCounts(admin)).toEqual(counts);
+        expect(await roleAuditRows(admin, ["API-ADM-CNT-017", "API-ADM-CNT-018"])).toEqual([]);
+      } finally {
+        await admin.query("DELETE FROM app.sponsor_logos WHERE public_ref = $1::uuid", [bad]);
+      }
+    });
+
+  const BOUNDARIES: [string, string][] = [
+    ["0001-01-01 00:00:00+00", "0001-01-01T00:00:00.000Z"],
+    ["9999-12-31 23:59:59.999+00", "9999-12-31T23:59:59.999Z"],
+  ];
+  for (const [instant, wire] of BOUNDARIES)
+    it(`TC-API-006-501 (m) a Logo whose published_at, created_at and updated_at are ${instant} is shown by 018 and by the list as ${wire}, with nothing changed (API-ADM-READ-004 1, DB-TIM-004)`, async () => {
+      const app = appFor(actor);
+      const eventId = (await admin.query("SELECT id::text AS id FROM app.events")).rows[0]
+        .id as string;
+      const edge = ref(0xa0e);
+      await seedLogo(admin, eventId, {
+        ref: edge,
+        sortOrder: 60,
+        state: "DRAFT",
+        publishedAt: instant,
+        createdAt: instant,
+        updatedAt: instant,
+      });
+      try {
+        const before = await fingerprintAllTables(admin);
+        const times = { published_at: wire, created_at: wire, updated_at: wire };
+        const res = await app.get(edge);
+        expect(res.status).toBe(200);
+        expect(((await res.json()) as { data: Item }).data).toMatchObject({
+          logo_ref: edge,
+          ...times,
+        });
+        const all = await pageOf(await app.list("?limit=100"));
+        expect(all.items.find((item) => item.logo_ref === edge)).toMatchObject(times);
+        expect(await fingerprintAllTables(admin)).toEqual(before);
+      } finally {
+        await admin.query("DELETE FROM app.sponsor_logos WHERE public_ref = $1::uuid", [edge]);
+      }
+    });
 
   it("TC-API-006-501 (d) an unknown reference is 404 RESOURCE_NOT_FOUND (details null, no data, not an empty 200), a reference of another shape is 400, and 018 with a query is 400, each without changing a row", async () => {
     const before = await fingerprintAllTables(admin);

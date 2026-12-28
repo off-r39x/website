@@ -51212,7 +51212,8 @@
         "API-ADM-CNT-017",
         "API-ADM-CNT-018",
         "SPEC-110-47.1",
-        "SPEC-110-56"
+        "SPEC-110-56",
+        "SPEC-160-36.3"
       ],
       "system_invariant_ids": [
         "INV-010-08"
@@ -51239,12 +51240,14 @@
       ],
       "expected_domain_postconditions": [
         "For a success, a 400 (query and reference), a 404, a 503 (unavailable store), a 500 (a throw, a row that does not fit the schema, two Events) and a 403 refusal, no log line holds a name, image URL, link URL or host of a Logo, and no error body does; the completion record names the route template and never the raw reference; the denial audit input carries no Logo content",
-        "The 200 body shows the Logo to the Administrator (it is the Operation) and holds no Internal ID, Event reference, Email, Auth Subject or Profile data"
+        "The 200 body shows the Logo to the Administrator (it is the Operation) and holds no Internal ID, Event reference, Email, Auth Subject or Profile data",
+        "A denial Audit that cannot be written (temporary, unexpected, a throwing store) leaves the 403 AUTHORIZATION_DENIED as it is and reads no Logo; when the Audit is written, and for an Administrator, no failure is counted"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
       "expected_observability": [
-        "http.request.completed once per request with http_route a template and http_status the answer; no log line carries Logo text"
+        "http.request.completed once per request with http_route a template and http_status the answer; no log line carries Logo text",
+        "r39x_audit_write_failures_total (createApp auditWriteFailures, a recording double) is counted once with operation API-ADM-CNT-017 / 018 and reason temporary_failure or unexpected_error when the denial Audit cannot be written, and not otherwise (SPEC-160 36.3)"
       ],
       "sensitivity_class": "synthetic",
       "critical": true
@@ -51271,7 +51274,8 @@
         "REL-DB-009",
         "SPEC-110-47.1",
         "SPEC-110-48.3.13",
-        "SPEC-160-36.3"
+        "SPEC-160-36.3",
+        "DB-TIM-004"
       ],
       "system_invariant_ids": [
         "INV-010-08"
@@ -51303,10 +51307,10 @@
       "expected_domain_postconditions": [
         "(a) Pages of two hold every Logo once, every state, in sort_order then public_ref order, and every item equals what the database holds key by key; (a2) a walk of 1, 2 or 3 and a page of 100 give the same rows; (b) the state filter returns exactly the rows in that state and a cursor of a filtered page is 400 for another state or none; (c) 018 shows every key as stored, milliseconds truncated from microseconds, published_at kept for a DRAFT published once, link_url null; (c2) a row the public read refuses (an http image, a link with a query, an IP literal image) is a 500 for 018 and for the list that holds it with no sibling sent and nothing changed, and a 2048 character https URL is shown as stored",
         "(d) An unknown reference is 404, a malformed one and a query on 018 are 400; (f) a Staff-only Principal and a Principal with no Role are 403 with no sponsor_logos statement sent and one denial Audit Event each, written by createCapabilityDenialRepository (PRIVILEGED_OPERATION_DENIED, CAPABILITY_DENIED, capability public_content.manage, target type PUBLIC_CONTENT, the Operation ID, the Actor's Profile, no effective role, no target reference, an empty summary); (g) a Logo inserted after the first page shifts nothing; (h) a cursor of a position that is in no row is a keyset over the values; (i) another Administrator reads the same rows",
-        "(k) With no Event the list is 200 with items [] and 018 is 404, with one Event and no Logo the list is empty, with two Events 017 and 018 are both 500 INTERNAL_ERROR (retryable false, details null, no data, no Logo reference of either Event) and an unknown reference is a 500 and not a 404 (API-ADM-READ-004 2), with nothing written; (l) a Pool that cannot connect and a statement failing with no SQLSTATE, XX000, 42501, 57014, 08006 or 40001 are 503 DATABASE_TEMPORARY_FAILURE (temporary classes) or 500 INTERNAL_ERROR, never a 404 or an empty 200, with no data"
+        "(k) With no Event the list is 200 with items [] and 018 is 404, with one Event and no Logo the list is empty, with two Events 017 and 018 are both 500 INTERNAL_ERROR (retryable false, details null, no data, no Logo reference of either Event) and an unknown reference is a 500 and not a 404 (API-ADM-READ-004 2), with nothing written; (m) a Logo with a stored time outside the finite years 0001-9999 (created_at 0044-03-15 BC or 10000-01-01, updated_at infinity or -infinity, published_at infinity on a DRAFT, each inserted and removed by its own case) is a 500 INTERNAL_ERROR (retryable false, details null, no data) for 018 and for the list that holds it with the valid Logos, and 0001-01-01 00:00:00 and 9999-12-31 23:59:59.999 are 200 and shown as 0001-01-01T00:00:00.000Z and 9999-12-31T23:59:59.999Z (API-ADM-READ-004 1, DB-TIM-004); (l) a Pool that cannot connect and a statement failing with no SQLSTATE, XX000, 42501, 57014, 08006 or 40001 are 503 DATABASE_TEMPORARY_FAILURE (temporary classes) or 500 INTERNAL_ERROR, never a 404 or an empty 200, with no data"
       ],
       "expected_db_postconditions": [
-        "(e) No read adds, removes or rewrites a row of any table of the app schema, creates no Audit Event (OBS-AUD-013) and no replay record: the all-table fingerprint, with updated_at in it, and the counts of sponsor_logos, audit_events and idempotency_records are unchanged by a walk, a detail, a 404 and a 400 (the Audit Event of a Capability refusal is the only thing a refused request writes, case (f)); (j) app_api_runtime holds SELECT, INSERT and UPDATE on app.sponsor_logos and no DELETE, TRUNCATE, REFERENCES or TRIGGER (there is no hard delete), SELECT on app.events, no CREATE in the app schema, and a DELETE on its pool is refused with SQLSTATE 42501; app_email_runtime and app_reconciliation_runtime hold nothing on the table"
+        "(e) No read adds, removes or rewrites a row of any table of the app schema, creates no Audit Event (OBS-AUD-013) and no replay record: the all-table fingerprint, with updated_at in it, and the counts of sponsor_logos, audit_events and idempotency_records are unchanged by a walk, a detail, a 404 and a 400 (the Audit Event of a Capability refusal is the only thing a refused request writes, case (f)); (j) app_api_runtime holds SELECT, INSERT and UPDATE on app.sponsor_logos and no DELETE, TRUNCATE, REFERENCES or TRIGGER (there is no hard delete), SELECT on app.events, no CREATE in the app schema, and a DELETE on its pool is refused with SQLSTATE 42501; app_email_runtime and app_reconciliation_runtime hold nothing on the table; (m) the reads of a row with an out-of-range or boundary time change no row (the all-table fingerprint is unchanged), an out-of-range refusal creates no Audit Event and no replay record, and every inserted row is removed by its case"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [],

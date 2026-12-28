@@ -21,6 +21,7 @@ import {
   listCursorBinding,
 } from "../../../apps/api/src/api/pagination.ts";
 import type { PrincipalRecord } from "../../../packages/auth/src/index.ts";
+import type { RecordingAuditWriteFailureMetrics } from "./audit-write-failure-metrics.ts";
 import {
   type CapabilityDenialMode,
   createRecordingCapabilityDenialStore,
@@ -334,6 +335,8 @@ export interface SponsorLogoRigOptions {
   readonly store?: RecordingSponsorLogoStore;
   /** The Capability denial store the app is given (default: a recording store that answers `written`). */
   readonly denials?: RecordingCapabilityDenialStore;
+  /** The `auditWriteFailures` metric of createApp (SPEC-160 §36.3 / §42); absent => none is given. */
+  readonly denialWriteMetrics?: RecordingAuditWriteFailureMetrics;
   /** The Principal source's answer (default: a verified Administrator). */
   readonly principal?: () => PrincipalRecord;
   /** Pass no `listCursorKey` to createApp (the list fails closed: 503, INF-SEC-007). */
@@ -366,9 +369,13 @@ export function sponsorLogoRig(options: SponsorLogoRigOptions = {}): SponsorLogo
     ...(options.drain === undefined ? {} : { drain: options.drain }),
     ...(options.allowedHosts === undefined ? {} : { allowedHosts: options.allowedHosts }),
     // Spread through `dependencies`, so that this file compiles before AppDependencies has `sponsorLogos` (PR-L2-5d-1 C4).
-    dependencies: options.omitStore
-      ? { capabilityDenials: denials }
-      : { sponsorLogos: logos, capabilityDenials: denials },
+    dependencies: {
+      capabilityDenials: denials,
+      ...(options.omitStore ? {} : { sponsorLogos: logos }),
+      ...(options.denialWriteMetrics === undefined
+        ? {}
+        : { auditWriteFailures: options.denialWriteMetrics }),
+    },
   });
   return {
     ...base,
