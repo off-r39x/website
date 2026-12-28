@@ -161,9 +161,9 @@ Web の「再送（resend）」は一般語であり、Provider とは無関係�
 |---|---|---|---|
 | Zoho アカウントと、環境ごとの Agent の作成 | 運営者 | W1〜W2 | §3 の M-4 の 4 Agent |
 | DNS に DKIM（TXT）と CNAME を追加 | 運営者 | 審査後 | 反映 24〜48 時間。**SPF の要否は要確認**（公式資料は不要としているが、spike S-1 で到達性とあわせて確認） |
-| Railway の各サービスへ API キーを配置 | 運営者 | W13 前後 | **Webhook 用の鍵は `api` のみ**。`email-worker`・`reconciliation-worker` には送信用 token（と必要なら OAuth）だけを渡す |
-| **本番 Webhook の登録と受信確認**（`production-business`。staging の登録では本番をカバーできない: 登録は Agent ごと） | 運営者 + 担当2 | W13（本番 API のデプロイ後、公開の承認の前。runbook §4.3） | 本番専用の Authentication Key を `api` にのみ配置 → 本番 URL と購読 event を登録 → Verify → **署名検証済みの受信を実際に確認**（Verify 200 だけでは署名・event の処理を実証したことにならない） |
-| **Neon Auth の SMTP を ZeptoMail に切り替え** | 運営者 + 担当2 | W2 | 認証メール用。**業務用の Agent と分離**（`SPEC-180 §18.1`） |
+| Railway の各サービスへ API キーを配置 | 運営者 | staging は送信用が W12（L3-1b）、Webhook 用が W13（L3-2）。**本番は W17**（runbook §1.3） | **Webhook 用の鍵は `api` のみ**。`email-worker`・`reconciliation-worker` には送信用 token（と必要なら OAuth）だけを渡す |
+| **本番 Webhook の登録と受信確認**（`production-business`。staging の登録では本番をカバーできない: 登録は Agent ごと） | 運営者 + 担当2 | **W18**（本番 API のデプロイ後、公開の承認の前。runbook §4.3、§4.4 (B)） | 本番専用の Authentication Key を `api` にのみ配置 → 本番 URL と購読 event を登録 → Verify → **署名検証済みの受信を実際に確認**（Verify 200 だけでは署名・event の処理を実証したことにならない） |
+| **Neon Auth の SMTP を ZeptoMail に切り替え** | 運営者 + 担当2 | `dev` は済み（S-2）。staging は W9、本番は W16（Outlook.com への到達の確認より前） | 認証メール用。**業務用の Agent と分離**（`SPEC-180 §18.1`） |
 | Resend 側のドメイン認証（DNS）の撤去 | 運営者 | 実施済みの場合のみ | **本計画では Resend の申請はまだ行っていない**ため、通常は不要。すでにレコードを入れた場合だけ、ZeptoMail の認証が通った後に削除する |
 
 ---
