@@ -23,6 +23,7 @@ import {
   type MigrationLock,
 } from "../migration-lock.ts";
 import { type InitialDataInput, type InputRow, parseInitialDataInput } from "./input.ts";
+import { SEED_XACT_LOCK } from "./seed-lock.ts";
 import { slotCandidates } from "./slots.ts";
 import {
   EVENT_TARGET,
@@ -57,7 +58,6 @@ const ALL_EXISTING: SeedTargets = Object.freeze({
   karaoke_exclusive_scopes: "EXISTING",
   karaoke_slots: "EXISTING",
 });
-const SEED_XACT_LOCK = "SELECT pg_advisory_xact_lock(hashtext('app:initial-data-seed'))";
 const SAFE_REF = /^[A-Za-z0-9_:-]{1,128}$/;
 /** SPEC-150 section 11 (55P03 row): the seed transactions of one command run, re-check retries included. */
 const MAX_ATTEMPTS = RETRY_POLICIES["55P03"].maxAttempts;

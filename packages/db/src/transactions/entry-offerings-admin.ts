@@ -6,9 +6,10 @@
 // empty page (REL-DB-009). Only Public References, never an Internal ID, leave this module.
 //
 // update is ONE transaction (DB-IDM-002). Order of work: SAVEPOINT `entry_offering`, the replay record claim (before any business row
-// lock), the Offering `FOR UPDATE` (the only row this transaction locks, SPEC-100 section 47), the freshness of `expected_updated_at`,
+// lock), only when the body has a currency the advisory lock of the initial data seed (SPEC-100 DB-SEED-002), the Offering
+// `FOR UPDATE` (the only row this transaction locks, SPEC-100 section 47), the freshness of `expected_updated_at`,
 // the re-evaluation on the locked row merged with the body (period, capacity, currency, in that order), the other sales settings read
-// WITHOUT a lock (only when the body has a currency), the conditional UPDATE of the changed columns, the Audit Event, the record's
+// WITHOUT a row lock (only when the body has a currency), the conditional UPDATE of the changed columns, the Audit Event, the record's
 // result. A refusal rolls back to the SAVEPOINT (the transaction commits empty: no record, no Audit Event, API-IDM-004); the denial
 // Audit Event is written by `recordDenial` in its own short transaction afterwards (SPEC-160 section 36.3). A 23514 after the
 // re-evaluation is a defect of the judgement: it is thrown (500, rolled back), never turned into a 422 (SPEC-110 section 50); this repository writes no log of its own for it
@@ -25,6 +26,7 @@ import {
   setTransportIdempotencyResult,
   type TransportIdempotencyHandle,
 } from "../idempotency-records.ts";
+import { SEED_XACT_LOCK } from "../initial-data/seed-lock.ts";
 import { logDirectQueryFailure } from "../observability.ts";
 import { transaction } from "../transaction.ts";
 
@@ -214,7 +216,7 @@ const READ_STATEMENT = `
   FROM app.entry_ticket_offerings o
   WHERE o.public_ref = $1::uuid`;
 
-// The one lock of the transaction. The instants are read at microsecond precision so that "changed" is judged on the stored value.
+// The one row lock of the transaction. The instants are read at microsecond precision so that "changed" is judged on the stored value.
 const LOCK_STATEMENT = `
   SELECT o.id::text AS id, o.event_id::text AS event_id, o.name, o.description, o.unit_amount::text AS unit_amount, o.currency,
     ${wireTime("o.sales_starts_at", "US")} AS sales_starts_at,
@@ -227,7 +229,8 @@ const LOCK_STATEMENT = `
   WHERE o.public_ref = $1::uuid
   FOR UPDATE`;
 
-// BR-SAL-009: the other sales settings of the Event, read WITHOUT a lock (plan G-1: no lock order beyond the one Offering row).
+// BR-SAL-009: the other sales settings of the Event, read WITHOUT a row lock (plan G-1: no row lock order beyond the one Offering
+// row). The seed's advisory lock, already held here, keeps the initial data seed from inserting between this read and the COMMIT.
 const OTHER_CURRENCIES_STATEMENT = `
   SELECT currency FROM app.entry_ticket_offerings WHERE event_id = $1::bigint AND id <> $2::bigint
   UNION
@@ -458,7 +461,13 @@ async function updateOnce(
   }
   const handle: TransportIdempotencyHandle = claim.handle;
 
-  // The only lock of the transaction.
+  // SPEC-110 section 48.1 API-ADM-ENT-SALES-003 Currency (UCR-110-028 requirement 7), SPEC-100 DB-SEED-002: a change with a
+  // currency is serialized with the initial data seed by the seed's advisory lock, so that the sales settings it inserts are seen
+  // by the judgement below. Taken only when the body has a currency, and after the claim (a replay never takes it).
+  // Lock order: advisory lock, then the Offering row. The seed takes the advisory lock and locks no row, so there is no cycle.
+  if (input.changes.currency !== undefined) await client.query(SEED_XACT_LOCK);
+
+  // The only row lock of the transaction.
   const locked = (
     await client.query<LockedRow>(LOCK_STATEMENT, [
       input.offeringRef,
