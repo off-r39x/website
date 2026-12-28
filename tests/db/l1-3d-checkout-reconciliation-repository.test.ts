@@ -384,6 +384,8 @@ describe("TC-REL-PAY-005-402 the 30 minute boundary is judged with the database'
       orderMovedToReview: true,
       // The store-level claim also reports whether it converted a PENDING Attempt (plan v2.3 / F-2); the orchestration strips it from the public result.
       converted: false,
+      // The Order's purchase cause, for the log records of the item (OBS-REC-002, PR #175 review 6); stripped as well.
+      businessCauseRef: attempt.order.causeKey,
     });
     expect(row).toMatchObject({
       key: caseKey("PAY_CHECKOUT_RESULT_UNRESOLVED", attempt.ref, 1),
@@ -444,7 +446,14 @@ describe("TC-REL-PAY-005-402 the 30 minute boundary is judged with the database'
     expect(first(await readAttempts(admin, attempt.order.orderId)).result).toBe("UNKNOWN");
     const opened = rig.eventsOf("reliability.unknown_result.opened");
     expect(opened).toHaveLength(1);
-    expect(first(opened)).toMatchObject({ operation_id: "RECON.CHECKOUT.UNKNOWN" });
+    expect(first(opened)).toMatchObject({
+      operation_id: "RECON.CHECKOUT.UNKNOWN",
+      target_type: "CHECKOUT_ATTEMPT",
+      target_ref: attempt.ref,
+      // OBS-REC-002: the same Business Cause as the purchase, although this item never had a request to re-send (PR #175 review 6).
+      business_cause_ref: attempt.order.causeKey,
+    });
+    expect(Object.keys(result as object)).not.toContain("businessCauseRef");
     expect(rig.trace.indexOf("log:reliability.unknown_result.opened")).toBeGreaterThan(
       rig.trace.indexOf("store:claim:returned"),
     );
@@ -888,6 +897,7 @@ describe("TC-REL-DB-008-401 a lost COMMIT acknowledgement of T3, T4 and a Review
       orderRef: attempt.order.orderRef,
       caseRef: first(committed.cases).ref,
       converted: false,
+      businessCauseRef: attempt.order.causeKey,
     });
     expect(await reconState(admin, attempt)).toEqual(committed);
     expect(keysOf(next)).not.toContain("sessionId");

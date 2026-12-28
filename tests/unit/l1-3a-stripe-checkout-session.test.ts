@@ -845,6 +845,7 @@ describe("PR-L1-3a createCheckoutSession invalid success responses", () => {
   const malformed: [string, (body: Record<string, unknown>) => Record<string, unknown>][] = [
     ["id without cs_ prefix", (b) => ({ ...b, id: "xx_test_1" })],
     ["id missing", ({ id: _id, ...rest }) => rest],
+    ["id of 256 characters", (b) => ({ ...b, id: `cs_test_${"a".repeat(248)}` })],
     ["http url", (b) => ({ ...b, url: "http://checkout.stripe.com/c/pay/x" })],
     ["url missing", ({ url: _url, ...rest }) => rest],
     ["expires_at missing", ({ expires_at: _e, ...rest }) => rest],
@@ -1382,6 +1383,15 @@ describe("PR-L1-3a createCheckoutSession success responses must be an open payme
 // Session as Stripe answered it: a created at or after expires_at is one way of not meeting it. The adapter therefore hands such a Session
 // over (it no longer calls it an invalid response), so the original path refuses it as EXPIRY_MISMATCH and the reconciliation records the
 // immediate Review CREATED_EXPIRY_WINDOW_MISMATCH instead of an unknown result kept until 30 minutes (PR #175 review 3).
+it("TC-REL-GEN-008-002 a 200 whose id is exactly 255 characters, the limit of the repositories, is SUCCEEDED", async () => {
+  const id = `cs_test_${"a".repeat(247)}`;
+  const harness = createHarness();
+  harness.double.inject({ point: "malformed_success", mutate: (b) => ({ ...b, id }) }, "always");
+  const { result } = await run(vi, harness, validRequest());
+  expect(id).toHaveLength(255);
+  expect(result).toMatchObject({ kind: "SUCCEEDED", sessionId: id, invocations: 1 });
+});
+
 describe("TC-REL-PAY-015-408 createCheckoutSession hands over a Session whose created is at or after its expires_at, with the values as Stripe answered them (REL-PAY-015 item 1, SPEC-110 section 29 step 9, PR #175 review 3)", () => {
   const cases: [string, (b: Record<string, unknown>) => Record<string, unknown>][] = [
     ["expires_at equals created", (b) => ({ ...b, created: b.expires_at })],

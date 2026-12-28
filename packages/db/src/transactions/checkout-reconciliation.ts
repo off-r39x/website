@@ -521,6 +521,7 @@ export function createCheckoutReconciliationRepository(
           providerStatus: "unavailable",
         })),
         converted,
+        businessCauseRef: order.purchase_cause_key,
       };
     return {
       status: "proceed",

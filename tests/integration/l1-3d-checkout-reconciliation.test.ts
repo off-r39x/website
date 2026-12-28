@@ -837,6 +837,18 @@ describe("TC-REL-PAY-004-401 a same-key re-send that returns no Session leaves t
       "PROVIDER_UNKNOWN",
     ],
     [
+      "a 200 whose Session ID is well-formed but 256 characters (PR #175 review 6)",
+      (rig) =>
+        rig.double.inject(
+          {
+            point: "malformed_success",
+            mutate: (body) => ({ ...body, id: `cs_test_${"a".repeat(248)}` }),
+          },
+          "always",
+        ),
+      "PROVIDER_UNKNOWN",
+    ],
+    [
       "a 429",
       (rig) => rig.double.inject({ point: "rate_limited_429" }, "always"),
       "PROVIDER_TEMPORARY",

@@ -9283,7 +9283,8 @@
       "rule_id": "REL-GEN-008",
       "code_paths": [
         "packages/providers/stripe/src/same-key-write.ts",
-        "packages/providers/stripe/src/checkout-closure.ts"
+        "packages/providers/stripe/src/checkout-closure.ts",
+        "packages/providers/stripe/src/checkout.ts"
       ],
       "test_case_ids": ["TC-REL-GEN-008-001", "TC-REL-GEN-008-002", "TC-REL-PAY-016-002"],
       "notes": "PR-L1-3a provider implementation mapping only; Attempt state, transaction B and live Provider contracts are not asserted"
@@ -10816,8 +10817,23 @@
         "packages/application/src/checkout-reconciliation.ts",
         "packages/db/src/transactions/checkout-reconciliation.ts"
       ],
-      "test_case_ids": ["TC-REL-DB-008-401"],
+      "test_case_ids": ["TC-REL-DB-008-401", "TC-SPEC-160-22-401"],
       "notes": "implementation mapping only: PR-L1-3d reconcileCheckoutAttempt (G3 DB / G10 concurrency, synthetic evidence; the worker scan and cadence are PR-L3-4; G8 and Provider Contract Smoke are not executed)"
+    },
+    {
+      "rule_id": "OBS-REC-002",
+      "code_paths": [
+        "packages/application/src/checkout-reconciliation.ts",
+        "packages/db/src/transactions/checkout-reconciliation.ts"
+      ],
+      "test_case_ids": ["TC-OBS-REC-002-401", "TC-REL-PAY-005-402"],
+      "notes": "implementation mapping only: PR-L1-3d reconcileCheckoutAttempt (synthetic evidence; the worker scan and cadence are PR-L3-4; G8 is not executed)"
+    },
+    {
+      "rule_id": "SPEC-160-22",
+      "code_paths": ["packages/application/src/checkout-reconciliation.ts"],
+      "test_case_ids": ["TC-SPEC-160-22-401"],
+      "notes": "implementation mapping only: PR-L1-3d reconcileCheckoutAttempt (synthetic evidence; the worker scan and cadence are PR-L3-4; G8 is not executed)"
     }
   ]
 }

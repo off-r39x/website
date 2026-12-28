@@ -69,9 +69,11 @@ function scripted(results: {
   bind?: unknown;
 }) {
   const calls: StoreCall[] = [];
+  let onCall: ((method: string) => void) | undefined;
   const answer =
     (method: "claim" | "precheck" | "markFailed" | "bind") => async (input: unknown) => {
       calls.push({ method, input: input as Record<string, unknown> });
+      onCall?.(method);
       const value = results[method];
       if (value === undefined)
         throw new Error(`the store was not expected to be called: ${method}`);
@@ -79,6 +81,10 @@ function scripted(results: {
     };
   return {
     calls,
+    /** Runs inside each store call, before it answers. */
+    onStore: (hook: (method: string) => void): void => {
+      onCall = hook;
+    },
     store: {
       claim: answer("claim"),
       precheck: answer("precheck"),
@@ -95,7 +101,7 @@ function rig(results: Parameters<typeof scripted>[0]) {
   });
   const double = createStripeDouble();
   const clock = createFakeMonotonicClock();
-  const { store, calls } = scripted(results);
+  const { store, calls, onStore } = scripted(results);
   const creator = createStripeCheckoutCreator(
     SYNTHETIC_SECRET,
     "test",
@@ -123,13 +129,15 @@ function rig(results: Parameters<typeof scripted>[0]) {
       { checkoutAttemptRef: ATTEMPT_REF },
       { operationExecutionId, signal: new AbortController().signal },
     );
-  return { log, double, calls, run, operationExecutionId };
+  return { log, double, clock, calls, onStore, run, operationExecutionId };
 }
 
 const noForbidden = (lines: readonly string[]): void => {
   for (const line of lines)
     for (const forbidden of FORBIDDEN) expect(line).not.toContain(forbidden);
 };
+
+// PR #175 review 6 adds TC-OBS-REC-002-401 and TC-SPEC-160-22-401 (at the end of the file).
 
 describe("TC-OBS-PAY-010-401 every Provider call of the reconciliation is one payment.checkout.provider_call of the reconciliation operation, and nothing the Provider returned reaches a log or a result (OBS-PAY-010, OBS-COR-008, OBS-PAY-001, SPEC-150 section 21.2)", () => {
   it("TC-OBS-PAY-010-401 a bound item: one provider_call for the creation and one for the lookup, each with operation_id RECON.CHECKOUT.UNKNOWN and the item's operation_execution_id; no Session ID, URL, key, Secret or Authorization value in any line or in the result", async () => {
@@ -371,4 +379,128 @@ describe("TC-OBS-PAY-010-401 every Provider call of the reconciliation is one pa
     expect(result).toEqual({ status: "bound", orderRef: ORDER_REF });
     expect(throwing.calls).toBeGreaterThan(0);
   });
+});
+
+describe("TC-OBS-REC-002-401 the UNKNOWN_RESULT opened by a claim that ends in a Review carries the purchase's Business Cause and the Attempt (OBS-REC-002, PR #175 review 6)", () => {
+  const CAUSE = PROCEED.request.businessCauseRef;
+  const CASE_REF = "44444444-4444-4444-8444-444444444444";
+  const reviews = [
+    {
+      status: "review_required",
+      orderRef: ORDER_REF,
+      caseRef: CASE_REF,
+      reason: "PAY_CHECKOUT_RESULT_UNRESOLVED",
+      condition: "UNRESOLVED_AFTER_30_MINUTES",
+      caseLifecycle: "OPEN",
+      orderMovedToReview: true,
+    },
+    { status: "review_already_open", orderRef: ORDER_REF, caseRef: CASE_REF },
+  ];
+  for (const review of reviews)
+    it(`TC-OBS-REC-002-401 ${review.status}: opened once with the cause, the item's record too, and the cause is not in the public result`, async () => {
+      const r = rig({ claim: { ...review, converted: true, businessCauseRef: CAUSE } });
+      expect(await r.run()).toEqual(review);
+      const about = {
+        business_cause_ref: CAUSE,
+        target_type: "CHECKOUT_ATTEMPT",
+        target_ref: ATTEMPT_REF,
+      };
+      const opened = r.log.of("reliability.unknown_result.opened");
+      expect(opened).toHaveLength(1);
+      expect(opened[0]).toMatchObject({ ...about, failure_class: "UNKNOWN_RESULT" });
+      expect(r.log.of("reconciliation.item.completed")).toHaveLength(1);
+      expect(r.log.of("reconciliation.item.completed")[0]).toMatchObject(about);
+      noForbidden(r.log.lines);
+    });
+});
+
+describe("TC-SPEC-160-22-401 a repair that was attempted and did not finish is still one recovery.automatic.completed (SPEC-160 section 22, REL-REC-007, REL-TMO-003, PR #175 review 6)", () => {
+  const outcomes = [
+    {
+      name: "commit_unknown",
+      answer: { status: "commit_unknown" },
+      late: false,
+      result: { status: "commit_unknown" },
+      record: {
+        result: "PENDING",
+        failure_class: "UNKNOWN_RESULT",
+        error_code: "COMMIT_UNKNOWN",
+      },
+    },
+    {
+      name: "commit_unknown after the item's deadline",
+      answer: { status: "commit_unknown" },
+      late: true,
+      result: { status: "commit_unknown" },
+      record: {
+        result: "PENDING",
+        failure_class: "UNKNOWN_RESULT",
+        error_code: "COMMIT_UNKNOWN",
+      },
+    },
+    {
+      name: "unavailable",
+      answer: { status: "unavailable" },
+      late: false,
+      result: { status: "unavailable" },
+      record: {
+        result: "FAILED",
+        failure_class: "TEMPORARY_FAILURE",
+        error_code: "DATABASE_TEMPORARY_FAILURE",
+      },
+    },
+    {
+      name: "a transaction stopped by the item's deadline",
+      answer: { status: "unavailable" },
+      late: true,
+      result: { status: "still_unknown", converted: false, reason: "ITEM_DEADLINE" },
+      record: {
+        result: "FAILED",
+        failure_class: "TEMPORARY_FAILURE",
+        error_code: "ITEM_DEADLINE",
+      },
+    },
+  ];
+  /** An item that reaches the repair; `late` moves the item past its 15 seconds while the repair's transaction runs. */
+  function repairing(method: "markFailed" | "bind", answer: unknown, late = false) {
+    const r = rig({ claim: PROCEED, precheck: { status: "continue" }, [method]: answer });
+    r.onStore((called) => {
+      // The Session expired between the answer of the creation and the lookup: only then the repair is T3.
+      if (called === "precheck" && method === "markFailed")
+        r.double.setSessionStatus(r.double.sessionIdForKey(IDEMPOTENCY_KEY) as string, "expired");
+      if (called === method && late) r.clock.advance(15_001);
+    });
+    return r;
+  }
+  for (const method of ["markFailed", "bind"] as const) {
+    for (const { name, answer, late, result, record } of outcomes)
+      it(`TC-SPEC-160-22-401 ${method}: ${name} -> one record at WARN with the item's recovery_execution_id, never SUCCESS, and no resolved event`, async () => {
+        const r = repairing(method, answer, late);
+        expect(await r.run()).toEqual(result);
+        const execution = r.calls.find((entry) => entry.method === method)?.input.execution as
+          | Record<string, string>
+          | undefined;
+        expect(execution?.recoveryExecutionId).toMatch(/^[0-9a-f-]{36}$/);
+        const records = r.log.of("recovery.automatic.completed");
+        expect(records).toHaveLength(1);
+        expect(records[0]).toMatchObject({
+          ...record,
+          level: "WARN",
+          recovery_execution_id: execution?.recoveryExecutionId,
+          target_type: "CHECKOUT_ATTEMPT",
+          target_ref: ATTEMPT_REF,
+          business_cause_ref: PROCEED.request.businessCauseRef,
+          operation_id: OPERATION_ID,
+          operation_execution_id: r.operationExecutionId,
+        });
+        expect(r.log.of("reliability.unknown_result.resolved")).toHaveLength(0);
+        expect(r.log.of("reconciliation.item.completed")).toHaveLength(1);
+        noForbidden(r.log.lines);
+      });
+    it(`TC-SPEC-160-22-401 ${method}: an Attempt another path had settled (already_resolved) is no repair of this item: no record`, async () => {
+      const r = repairing(method, { status: "already_resolved", creationResult: "SUCCEEDED" });
+      expect((await r.run()).status).toBe("already_resolved");
+      expect(r.log.of("recovery.automatic.completed")).toHaveLength(0);
+    });
+  }
 });

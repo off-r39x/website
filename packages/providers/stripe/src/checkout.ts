@@ -182,6 +182,8 @@ function build(input: unknown, mode: "live" | "test"): Valid | null {
   };
 }
 
+const MAX_SESSION_ID_LENGTH = 255;
+
 function parseSession(
   value: unknown,
   mode: "live" | "test",
@@ -194,6 +196,9 @@ function parseSession(
     sessionMode !== "payment" ||
     status !== "open" ||
     typeof id !== "string" ||
+    // The same limit as the repositories that store the Session ID (@off-r39x/db): a longer one is an invalid answer, an unknown
+    // result, not an input error of the transaction that follows (PR #175 review 6).
+    id.length > MAX_SESSION_ID_LENGTH ||
     !/^cs_[A-Za-z0-9_]+$/.test(id) ||
     !sessionUrlOk(url) ||
     !isInt(created, 1) ||

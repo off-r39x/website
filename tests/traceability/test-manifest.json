@@ -36002,7 +36002,7 @@
       ],
       "api_operation_ids": [],
       "db_constraint_names": [],
-      "preconditions": "Independent real PG17 database with every migration applied by app_migrator; the app_api_runtime, app_email_runtime and app_reconciliation_runtime pools connect over verified TLS with the test CA; migrations 0012 (PR-L2-1d) and 0014 (PR-L1-2e-2a) open consistency_review_cases to app_api_runtime by column privileges only, which this case keeps to exactly those entries (TC-SEC-DB-001-009 checks the 0012 ones and TC-SEC-DB-001-012 the 0014 ones column by column); migration 0021 (PR-L1-3d) adds the ten Case column entries of app_reconciliation_runtime, whose single hand-written source is tests/harness/db/reconciliation-runtime-grants.ts (RECON_CASE_*, checked by TC-SEC-DB-001-017)",
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator; the app_api_runtime, app_email_runtime and app_reconciliation_runtime pools connect over verified TLS with the test CA; migrations 0012 (PR-L2-1d) and 0014 (PR-L1-2e-2a) open consistency_review_cases to app_api_runtime by column privileges only, which this case keeps to exactly those entries (TC-SEC-DB-001-009 checks the 0012 ones and TC-SEC-DB-001-012 the 0014 ones column by column); migration 0021 (PR-L1-3d) adds the ten Case column entries of app_reconciliation_runtime, whose single hand-written source is tests/harness/db/reconciliation-runtime-grants.ts (RECON_CASE_*, checked by TC-SEC-DB-001-018)",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -40057,7 +40057,7 @@
       "system_invariant_ids": [],
       "api_operation_ids": [],
       "db_constraint_names": [],
-      "preconditions": "Stripe simulator double (tests/harness/providers/stripe-double.ts) behind the SDK Fetch HTTP client; fake timers with Date.now as the monotonic clock starting at 0; random fixed to 0.5 (SPEC-150 section 11 full jitter: waits 250/500/1000/2000 ms); 200 bodies with an invalid id, url, created, expires_at, amount_total, currency or livemode; a mode mismatch both ways; 200 bodies whose object is not checkout.session (or missing), mode is not payment (or missing), status is expired / complete / null, or url holds a control character, newline or tab; a 400 and a 404 whose body is not a Stripe JSON error, a 400 whose body is {}, and a 200 whose body is truncated JSON",
+      "preconditions": "Stripe simulator double (tests/harness/providers/stripe-double.ts) behind the SDK Fetch HTTP client; fake timers with Date.now as the monotonic clock starting at 0; random fixed to 0.5 (SPEC-150 section 11 full jitter: waits 250/500/1000/2000 ms); 200 bodies with an invalid id (a well-formed one of 256 characters included, PR #175 review 6), url, created, expires_at, amount_total, currency or livemode; a mode mismatch both ways; 200 bodies whose object is not checkout.session (or missing), mode is not payment (or missing), status is expired / complete / null, or url holds a control character, newline or tab; a 400 and a 404 whose body is not a Stripe JSON error, a 400 whose body is {}, and a 200 whose body is truncated JSON",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -40074,6 +40074,7 @@
         "A 200 whose body is fully received but is not valid JSON is UNKNOWN_RESULT (STRIPE_INVALID_RESPONSE), invocations 1 (not retried as a connection error)",
         "Every malformed body is UNKNOWN_RESULT with errorCode STRIPE_INVALID_RESPONSE and invocations 1 (no retry)",
         "livemode that does not match the expected mode is STRIPE_MODE_MISMATCH",
+        "A well-formed id of 255 characters, the limit of the repositories, is SUCCEEDED",
         "A 200 that is not an open payment Checkout Session (object, mode, status) or whose url has a control character (a created at or after expires_at is not invalid: TC-REL-PAY-015-408) is UNKNOWN_RESULT (STRIPE_INVALID_RESPONSE) with invocations 1 and one recorded request"
       ],
       "expected_db_postconditions": [],
@@ -51557,7 +51558,7 @@
         "Exactly start + 30 minutes the claim proceeds to the Provider; start + 30 minutes + 1 microsecond is review_required UNRESOLVED_AFTER_30_MINUTES; a PENDING Attempt older than 30 minutes is converted and judged in the same transaction"
       ],
       "expected_db_postconditions": [
-        "Through the orchestration the claim at exactly start + 30 minutes proceeds (providerCallDeadlineMs is the moment of the claim, no time left) and the item is still_unknown ITEM_DEADLINE (plan v2.3: 0 invocation because of the deadline, the item's 15 seconds or start + 30 minutes; a 429 stays PROVIDER_TEMPORARY) with no creation request from the item, no pre-check, no lookup, and no Case, Order move or Audit Event; a PENDING Attempt converted past 30 minutes logs exactly one reliability.unknown_result.opened after the claim transaction returned, with no Provider call",
+        "Through the orchestration the claim at exactly start + 30 minutes proceeds (providerCallDeadlineMs is the moment of the claim, no time left) and the item is still_unknown ITEM_DEADLINE (plan v2.3: 0 invocation because of the deadline, the item's 15 seconds or start + 30 minutes; a 429 stays PROVIDER_TEMPORARY) with no creation request from the item, no pre-check, no lookup, and no Case, Order move or Audit Event; a PENDING Attempt converted past 30 minutes logs exactly one reliability.unknown_result.opened, with the Order's purchase cause and the Attempt (OBS-REC-002), after the claim transaction returned, with no Provider call",
         "The 30 minute Review records one Case (details {condition: UNRESOLVED_AFTER_30_MINUTES, provider_status: unavailable}, two FKs), moves the Order to REVIEW_REQUIRED, leaves the Attempt UNKNOWN and writes one Audit Event"
       ],
       "expected_provider_postconditions": [],
@@ -51586,7 +51587,7 @@
       "fault_points": ["FP.PROVIDER.TIMEOUT", "FP.PROVIDER.RESPONSE_LOST"],
       "expected_http": null,
       "expected_domain_postconditions": [
-        "A 503, 408, connection reset, 409 in_use or malformed 200 -> still_unknown PROVIDER_UNKNOWN; a 429 -> PROVIDER_TEMPORARY; a 400 (minimum expiry), 401, 403 or an idempotency mismatch -> PROVIDER_REJECTED; the Attempt is never FAILED by them"
+        "A 503, 408, connection reset, 409 in_use or malformed 200 (a Session ID of 256 characters included) -> still_unknown PROVIDER_UNKNOWN; a 429 -> PROVIDER_TEMPORARY; a 400 (minimum expiry), 401, 403 or an idempotency mismatch -> PROVIDER_REJECTED; the Attempt is never FAILED by them"
       ],
       "expected_db_postconditions": [
         "Nothing is written: the Attempt stays UNKNOWN, no Case, one Attempt only, the same key"
@@ -52043,6 +52044,69 @@
         "payment.order.review_required is level WARN, result SUCCESS and has no failure_class (user decision, plan v2.3)",
         "No log line contains a Session ID, a Checkout URL, an idempotency key, a Secret, an Authorization value, a dedupe key or Case details",
         "reconciliation.item.completed once per call for the Attempt; payment.order.review_required and lifecycle(OPEN) only when the Order moved; lifecycle(DEDUPE) on a convergence; none for review_already_open, which writes one CONSISTENCY_FAILURE record when the store names a money mismatch and does not put it in the public result (PR #175 review 4); none for commit_unknown; a failing logger never changes the result"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-REC-002-401",
+      "level": "Observability",
+      "suite": "observability",
+      "upstream_rule_ids": [
+        "OBS-REC-002",
+        "REL-PAY-013",
+        "REL-PAY-015"
+      ],
+      "system_invariant_ids": [
+        "INV-010-10"
+      ],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "The production reconcileCheckoutAttempt over a scripted store (the results of the real repository), the production Stripe checkout creator and lookup over the Stripe double, the real log schema (createLogger) through the recording rig (stripe-log-rig.ts); no database; synthetic data only",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "A claim that converted a PENDING Attempt and answered a Review returns the Review without the internal converted and businessCauseRef"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "reliability.unknown_result.opened once, with the business_cause_ref of the purchase and the Attempt as its target, for review_required and review_already_open; reconciliation.item.completed carries the same references"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-SPEC-160-22-401",
+      "level": "Observability",
+      "suite": "observability",
+      "upstream_rule_ids": [
+        "SPEC-160-22",
+        "REL-REC-007",
+        "REL-TMO-003",
+        "REL-REC-002"
+      ],
+      "system_invariant_ids": [
+        "INV-010-10"
+      ],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "The production reconcileCheckoutAttempt over a scripted store (the results of the real repository), the production Stripe checkout creator and lookup over the Stripe double, the real log schema (createLogger) through the recording rig (stripe-log-rig.ts); no database; synthetic data only",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "markFailed and bind: commit_unknown and unavailable are the result of the item; unavailable once the item is past its 15 seconds is still_unknown ITEM_DEADLINE; commit_unknown past them stays commit_unknown"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "One recovery.automatic.completed at WARN with the recovery_execution_id handed to the store: PENDING / UNKNOWN_RESULT / COMMIT_UNKNOWN, FAILED / TEMPORARY_FAILURE / DATABASE_TEMPORARY_FAILURE or FAILED / TEMPORARY_FAILURE / ITEM_DEADLINE; no reliability.unknown_result.resolved; none when the Attempt was already settled"
       ],
       "sensitivity_class": "synthetic",
       "critical": true

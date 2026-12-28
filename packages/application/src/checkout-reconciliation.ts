@@ -180,8 +180,12 @@ export type CheckoutReviewAlreadyOpenFinding = CheckoutReviewAlreadyOpen & {
 type Review = CheckoutReviewRequired | CheckoutReviewAlreadyOpenFinding;
 type Unsure = { readonly status: "commit_unknown" } | { readonly status: "unavailable" };
 
-/** A Review answered by claim: `converted` is internal (the PENDING -> UNKNOWN conversion committed in the same transaction); it is not in the public result. */
-type ClaimReview = Review & { readonly converted: boolean };
+/**
+ * A Review answered by claim. Both extra fields are internal and not in the public result: `converted` (the PENDING -> UNKNOWN
+ * conversion committed in the same transaction) and `businessCauseRef` (the Order's purchase cause, which the log records of the
+ * item carry, OBS-REC-002; without a `proceed` there is no request to read it from).
+ */
+type ClaimReview = Review & { readonly converted: boolean; readonly businessCauseRef: string };
 
 export type CheckoutClaimResult =
   | {
@@ -405,6 +409,24 @@ async function reconcile(
       is_retry: false,
       ...subject(),
     });
+  /**
+   * SPEC-160 section 22 `recovery.automatic.completed` for a repair (T3 or T4) that was attempted and did not commit, or whose COMMIT
+   * is not known (PR #175 review 6). Never SUCCESS, and no `reliability.unknown_result.resolved`: the Attempt is not known to be settled.
+   */
+  const reportUnfinishedRepair = (
+    outcome: "ITEM_DEADLINE" | "COMMIT_UNKNOWN" | "DATABASE_TEMPORARY_FAILURE",
+  ): void =>
+    emit({
+      event_name: "recovery.automatic.completed",
+      level: "WARN",
+      ...(outcome === "COMMIT_UNKNOWN"
+        ? { result: "PENDING", failure_class: "UNKNOWN_RESULT" }
+        : { result: "FAILED", failure_class: "TEMPORARY_FAILURE" }),
+      error_code: outcome,
+      recovery_execution_id: execution.recoveryExecutionId,
+      is_retry: false,
+      ...subject(),
+    });
   const reportResolved = (): void => {
     emit({
       event_name: "reliability.unknown_result.resolved",
@@ -452,8 +474,9 @@ async function reconcile(
       return done(claimed);
     case "review_required":
     case "review_already_open": {
-      const { converted: wasConverted, ...review } = claimed;
+      const { converted: wasConverted, businessCauseRef, ...review } = claimed;
       converted = wasConverted;
+      cause = businessCauseRef;
       if (wasConverted) reportOpened();
       return done(reportReview(review));
     }
@@ -542,14 +565,21 @@ async function reconcile(
   // ---- T3: the Session is over for good (PAY-CHK-007): only expired and unpaid ends the Attempt ----
   if (read.status === "expired" && read.paymentStatus === "unpaid") {
     const failed = await store.markFailed({ checkoutAttemptRef: attemptRef, execution }, limits);
-    if (stoppedByDeadline(failed)) return done(still("ITEM_DEADLINE"));
+    if (stoppedByDeadline(failed)) {
+      reportUnfinishedRepair("ITEM_DEADLINE");
+      return done(still("ITEM_DEADLINE"));
+    }
     switch (failed.status) {
       case "failed":
         reportResolved();
         return done(failed);
       case "already_resolved":
+        return done(failed);
       case "commit_unknown":
+        reportUnfinishedRepair("COMMIT_UNKNOWN");
+        return done(failed);
       case "unavailable":
+        reportUnfinishedRepair("DATABASE_TEMPORARY_FAILURE");
         return done(failed);
       default:
         return unexpected("markFailed", (failed as { status?: unknown }).status);
@@ -568,7 +598,10 @@ async function reconcile(
     },
     limits,
   );
-  if (stoppedByDeadline(bound)) return done(still("ITEM_DEADLINE"));
+  if (stoppedByDeadline(bound)) {
+    reportUnfinishedRepair("ITEM_DEADLINE");
+    return done(still("ITEM_DEADLINE"));
+  }
   switch (bound.status) {
     case "bound":
       emit({
@@ -585,8 +618,12 @@ async function reconcile(
       // REL-PAY-014: an `open` result older than 15 seconds is not bound and not FAILED; the item is deferred.
       return done(still("STALE_LOOKUP"));
     case "already_resolved":
+      return done(bound);
     case "commit_unknown":
+      reportUnfinishedRepair("COMMIT_UNKNOWN");
+      return done(bound);
     case "unavailable":
+      reportUnfinishedRepair("DATABASE_TEMPORARY_FAILURE");
       return done(bound);
     case "review_required":
     case "review_already_open":
