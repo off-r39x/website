@@ -11,6 +11,7 @@ import {
   sponsorLogoRefParamSchema,
 } from "@off-r39x/api-contract";
 import type { PrincipalStore, TokenVerifier } from "@off-r39x/auth";
+import type { AuditWriteFailureMetrics } from "@off-r39x/observability";
 import type { Context } from "hono";
 import { z } from "zod";
 import { type ApiEnvironment, ApiFailure } from "../failure.ts";
@@ -45,6 +46,8 @@ export interface AdminSponsorLogosRouteDependencies {
     readonly sponsorLogos?: SponsorLogoAdminStore | undefined;
     /** SPEC-160 §36.3: the Audit of a Capability denial. Absent => the routes fail closed (503). */
     readonly capabilityDenials?: CapabilityDenialStore | undefined;
+    /** SPEC-160 §36.3: counts a denial Audit that could not be written (r39x_audit_write_failures_total). */
+    readonly auditWriteFailures?: AuditWriteFailureMetrics | undefined;
     /** API-ADM-CNT-017. Absent => the list fails closed (503), the first page included. */
     readonly listCursorKey?: CursorKey | undefined;
   };
@@ -60,8 +63,14 @@ export interface AdminSponsorLogosRouteDependencies {
  */
 export function createAdminSponsorLogosRoutes(dependencies: AdminSponsorLogosRouteDependencies) {
   const { principalHooks } = dependencies;
-  const { auth, sponsorLogos, capabilityDenials, listCursorKey } = dependencies.app;
-  const guardOf = createPublicContentGuard({ auth, principalHooks, capabilityDenials });
+  const { auth, sponsorLogos, capabilityDenials, listCursorKey, auditWriteFailures } =
+    dependencies.app;
+  const guardOf = createPublicContentGuard({
+    auth,
+    principalHooks,
+    capabilityDenials,
+    auditWriteFailures,
+  });
   const requireStore = (): SponsorLogoAdminStore => {
     if (!sponsorLogos) throw new ApiFailure("TEMPORARY_UNAVAILABLE");
     return sponsorLogos;

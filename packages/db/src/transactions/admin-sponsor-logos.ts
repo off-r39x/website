@@ -5,7 +5,9 @@
 // a guess); the detail also reads the number of Events in the same statement: two or more is `multiple_events` and no row is
 // chosen (API-ADM-READ-004), otherwise it is found by the Public Reference (zero Events: no row, `not_found`). The order is
 // `sort_order ASC, public_ref ASC` and the next page is a keyset after the (sort_order, public_ref) position; `limit + 1` rows
-// are read to know `hasMore`. Times are the wire instants (milliseconds, truncated, SPEC-110 §10). The URLs are returned as
+// are read to know `hasMore`. Times are the wire instants (milliseconds, truncated, SPEC-110 §10) only for a finite instant in the
+// years 0001-9999; any other stored instant is 'out-of-range', which the route's response schema refuses with a 500
+// (API-ADM-READ-004 item 1, DB-TIM-004). The URLs are returned as
 // stored; this module does not judge them, the route's response schema does (a stored value it refuses is a 500,
 // API-ADM-READ-004). A failure is logged once under the query name, and a temporary one is `unavailable`, never an empty page
 // (REL-DB-009). This module has no deletion: a Sponsor Logo is never removed (SPEC-110 §7).
@@ -14,6 +16,7 @@ import { performance } from "node:perf_hooks";
 import type { Pool } from "pg";
 import { isDatabaseTemporaryFailure, typeDirectQueryFailure } from "../errors.ts";
 import { logDirectQueryFailure } from "../observability.ts";
+import { timestampWireSql } from "../updated-at.ts";
 
 export type SponsorLogoStateValue = "DRAFT" | "PUBLISHED" | "ARCHIVED";
 
@@ -55,15 +58,12 @@ const DETAIL_QUERY = "sponsor_logos.admin_detail";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const MAX_SORT_ORDER = 2147483647;
 
-const wireTime = (column: string) =>
-  `to_char(${column} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`;
-
 const COLUMNS = `
     e.public_ref::text AS logo_ref, e.display_name AS display_name, e.image_url AS image_url,
     e.link_url AS link_url, e.sort_order AS sort_order, e.state AS state,
-    ${wireTime("e.published_at")} AS published_at,
-    ${wireTime("e.created_at")} AS created_at,
-    ${wireTime("e.updated_at")} AS updated_at`;
+    ${timestampWireSql("e.published_at")} AS published_at,
+    ${timestampWireSql("e.created_at")} AS created_at,
+    ${timestampWireSql("e.updated_at")} AS updated_at`;
 
 // `cnt` is always exactly one row: the number of Events seen (0, 1, or 2 meaning "2 or more") and the Event's id when there is one.
 // With 0 or 2 or more Events no Logo is selected.
