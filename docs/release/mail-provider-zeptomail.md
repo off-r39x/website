@@ -7,6 +7,8 @@
 
 ---
 
+> **2026-12-29 の追記:** 技術確認（S-0〜S-9、[記録](zeptomail-spike-record.md)）と PR-SPEC-MAIL（#165）は完了した。本文の W1〜W6 の時期は 2026-11-17 時点の計画で、**いまの日程は [全体スケジュール](release-schedule.md) v3 を正とする**（L3-1a は W11、L3-1b・L3-2 は W12〜W13、G9 は W16）。
+
 ## 0. 要点
 
 1. **メール配信 Provider を Resend から Zoho ZeptoMail に変える**（プロジェクト所有者の決定）。`SPEC-000 §8` により、**実装より先に Canonical Owner（`SPEC-120` ほか）を改訂する**。仕様 PR を 1 本追加する（**PR-SPEC-MAIL**）。
@@ -159,7 +161,7 @@ Web の「再送（resend）」は一般語であり、Provider とは無関係�
 |---|---|---|---|
 | Zoho アカウントと、環境ごとの Agent の作成 | 運営者 | W1〜W2 | §3 の M-4 の 4 Agent |
 | DNS に DKIM（TXT）と CNAME を追加 | 運営者 | 審査後 | 反映 24〜48 時間。**SPF の要否は要確認**（公式資料は不要としているが、spike S-1 で到達性とあわせて確認） |
-| Railway の各サービスへ API キーを配置 | 運営者 | W6 前後 | **Webhook 用の鍵は `api` のみ**。`email-worker`・`reconciliation-worker` には送信用 token（と必要なら OAuth）だけを渡す |
+| Railway の各サービスへ API キーを配置 | 運営者 | W13 前後 | **Webhook 用の鍵は `api` のみ**。`email-worker`・`reconciliation-worker` には送信用 token（と必要なら OAuth）だけを渡す |
 | **本番 Webhook の登録と受信確認**（`production-business`。staging の登録では本番をカバーできない: 登録は Agent ごと） | 運営者 + 担当2 | W13（本番 API のデプロイ後、公開の承認の前。runbook §4.3） | 本番専用の Authentication Key を `api` にのみ配置 → 本番 URL と購読 event を登録 → Verify → **署名検証済みの受信を実際に確認**（Verify 200 だけでは署名・event の処理を実証したことにならない） |
 | **Neon Auth の SMTP を ZeptoMail に切り替え** | 運営者 + 担当2 | W2 | 認証メール用。**業務用の Agent と分離**（`SPEC-180 §18.1`） |
 | Resend 側のドメイン認証（DNS）の撤去 | 運営者 | 実施済みの場合のみ | **本計画では Resend の申請はまだ行っていない**ため、通常は不要。すでにレコードを入れた場合だけ、ZeptoMail の認証が通った後に削除する |
@@ -280,11 +282,11 @@ Agent 名は例。実名は運営者が決める。**アラート通知（Better
 | **外部申請（M-APP）** | ZeptoMail アカウント作成、審査申請、Data Center の決定（M-3）、ドメイン（DKIM + CNAME）、Agent 4 つ | **運営者** | W1〜W2 | ドメイン取得 |
 | **M-SPK** | §4 の spike（S-0〜S-9）と記録。**S-0（検証用 Webhook 受信先）は W2 に用意し、到達性を確認する** | 担当2 | W2〜W3 | M-APP の審査 |
 | **PR-SPEC-MAIL**（仕様） | `UCR-120-xxx`（番号は Canonical Owner の採番表で確認）。`SPEC-120` を中心に、§2 の仕様を改訂。M-1〜M-6 の決定を反映。**Rate Limit の class ID（`resend_webhook`）と値は変えない（M-5 の決定）。仕様の文言だけで、コードに触れない** | 担当1（planner が下書き、所有者が決定） | 起票 W4、**マージ目標 W5 末（12/18）** | M-SPK の結果、決定 M-1〜M-6 |
-| **L3-1a** | §2.2〜2.3 の実装・テストの変更を 1 つにまとめる（`packages/security` の class 名・path には触れない。M-5）: Provider adapter（`packages/providers/zeptomail`）の新設、`packages/providers/resend` の撤去、`EmailRequest.key` と `EmailLookup` の見直し、設定名の変更、secret-scan・tooling・traceability（map 6 件 + manifest 2 件）の追随、`SPEC-120 §40` の表の migration（担当2が草案、担当1が採番）。PR が 600 行を超える場合は「adapter + application の型」と「名称置換 + テスト追随」に分ける | 担当2 | W6 | PR-SPEC-MAIL |
-| L3-1b / L3-2 | Email Worker、Webhook 取込み、通知の管理参照、`API-ADM-REC-006` | 担当2 | W7〜W8 | L3-1a |
-| G9 | Provider Contract Smoke を ZeptoMail の非本番 Agent で実施 | 担当2 | W11 | 非本番 credential |
+| **L3-1a** | §2.2〜2.3 の実装・テストの変更を 1 つにまとめる（`packages/security` の class 名・path には触れない。M-5）: Provider adapter（`packages/providers/zeptomail`）の新設、`packages/providers/resend` の撤去、`EmailRequest.key` と `EmailLookup` の見直し、設定名の変更、secret-scan・tooling・traceability（map 6 件 + manifest 2 件）の追随、`SPEC-120 §40` の表の migration（担当2が草案、担当1が採番）。PR が 600 行を超える場合は「adapter + application の型」と「名称置換 + テスト追随」に分ける | 担当2 | W11 | PR-SPEC-MAIL |
+| L3-1b / L3-2 | Email Worker、Webhook 取込み、通知の管理参照、`API-ADM-REC-006` | 担当2 | W12〜W13 | L3-1a |
+| G9 | Provider Contract Smoke を ZeptoMail の非本番 Agent で実施 | 担当2 | W16 | 非本番 credential |
 
-**PR-SPEC-MAIL が遅れた場合:** L3-1 の Provider 依存部分だけが待つ。それ以外（通知の生成 `PR-L1-1c`、Webhook 以外の Worker 基盤、L3-3 スケジューラ）は進められる。**W11 に余白はない**（G9、staging 総合検証、本番環境構築、migration 予行が既に入っている。[スケジュール](release-schedule.md) §3）ので、W11 で吸収する前提は取らない。W5 末に未マージなら、[スケジュール](release-schedule.md) §6.1 の手順で、担当2の再配分と機能凍結日（1/23）を**再判定**する（**未確定。要判断: 運営者**）。
+PR-SPEC-MAIL は 2026-12-24 にマージされたため、遅れた場合の扱いは終了した。
 
 ---
 
