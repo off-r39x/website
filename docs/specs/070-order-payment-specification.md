@@ -367,7 +367,7 @@ Stripe Eventの到着順序をDomain transition順序として信用しない。
 
 ## 19. Checkout success correlation / validation
 
-`checkout.session.completed` を受信しても、以下をすべて検証できるまでPayment successとしてBusiness Confirmationへ進めない。
+`checkout.session.completed` を受信しても、以下の1〜10をすべて検証できるまでPayment successとしてBusiness Confirmationへ進めない。11・12はBusiness Confirmation transactionの中で、lockの取得の後に検証し、成り立たなければ確定しない（transactionの前には止めない。`PAY-WHK-017`、`SPEC-150` `REL-PAY-017`）。
 
 1. Webhook署名が有効
 2. Event environment（`livemode`）が当該システム環境のStripe modeと一致し、トップレベルの `account` が欠落またはnullである（§8。いずれも §17.1 手順3で確認する。満たさないEventはReceiptを作らずに拒否され、本節の検証へ進まない。`PAY-WHK-015`）
