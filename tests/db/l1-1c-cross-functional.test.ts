@@ -1567,7 +1567,7 @@ describe("TC-DB-FK-002-007 the cross-functional foreign keys restrict deletes an
 // anybody, nothing for the other roles and PUBLIC, notification_requests open to app_api_runtime only through the three
 // 0013 SELECT columns and the confirmation grants (TC-SEC-DB-001-017: INSERT of six columns, never
 // source_reservation_id, and SELECT of four more columns; no UPDATE) and closed to every other runtime role, and the
-// column ACL of the two tables is exactly the eleven Case entries of 0012 and 0014 and the thirteen notification_requests
+// column ACL of the two tables is exactly the twelve Case entries of 0012, 0014 and the confirmation review grants and the thirteen notification_requests
 // entries of 0013 and the confirmation grants (hand-written below).
 const API_CASE_COLUMN_ACL = [
   // PR-L2-1d (0012) and PR-L1-2e-2a (0014), in column order. 0014 adds: the epoch count by Order (SELECT order_id) and the
@@ -1579,6 +1579,8 @@ const API_CASE_COLUMN_ACL = [
   "consistency_review_cases.details:app_api_runtime:INSERT:false",
   "consistency_review_cases.order_id:app_api_runtime:INSERT:false",
   "consistency_review_cases.order_id:app_api_runtime:SELECT:false",
+  // PR-L1-4b (the confirmation review grants, TC-SEC-DB-001-019): the Case of an unconfirmable payment names the Binding.
+  "consistency_review_cases.payment_binding_id:app_api_runtime:INSERT:false",
   "consistency_review_cases.public_ref:app_api_runtime:SELECT:false",
   "consistency_review_cases.reason_code:app_api_runtime:INSERT:false",
   "consistency_review_cases.reason_code:app_api_runtime:SELECT:false",
@@ -1639,7 +1641,7 @@ describe("TC-SEC-DB-001-007 no runtime role has a table-level privilege on the t
     }
   });
 
-  it("TC-SEC-DB-001-007 the table ACLs name only app_migrator, the only column ACL is the eleven entries of 0012 and 0014 on the Case table, the three 0013 SELECT entries and the ten confirmation entries (six INSERT, four SELECT) on notification_requests, all of app_api_runtime, and no role may use the two identity sequences", async () => {
+  it("TC-SEC-DB-001-007 the table ACLs name only app_migrator, the only column ACL is the twelve entries of 0012, 0014 and the confirmation review grants on the Case table, the three 0013 SELECT entries and the ten confirmation entries (six INSERT, four SELECT) on notification_requests, all of app_api_runtime, and no role may use the two identity sequences", async () => {
     const withAcl = (
       await admin.query(
         `SELECT c.relname || '.' || a.attname || ':' ||
