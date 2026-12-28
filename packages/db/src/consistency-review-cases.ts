@@ -1,6 +1,8 @@
 import {
   type OrderReleaseCounterCaseInput,
   orderReleaseCounterCaseInputSchema,
+  type PaymentConfirmationCaseInput,
+  paymentConfirmationCaseInputSchema,
   type ReviewCaseOpenInput,
   reviewCaseOpenInputSchema,
 } from "@off-r39x/application/review-case";
@@ -72,7 +74,13 @@ export async function openConsistencyReviewCase(
 
 type CaseTarget =
   | { readonly column: "authSubject"; readonly value: string }
-  | { readonly column: "orderDetails"; readonly orderId: bigint; readonly details: string };
+  | { readonly column: "orderDetails"; readonly orderId: bigint; readonly details: string }
+  | {
+      readonly column: "orderBindingDetails";
+      readonly orderId: bigint;
+      readonly paymentBindingId: bigint;
+      readonly details: string;
+    };
 
 // The INSERT and the reselect the two openers share. The INSERT is an `sql` template over the table declaration's
 // identifiers (a DEV-DB-004 exception) naming only the columns app_api_runtime may write, and the reselect is a Drizzle
@@ -94,11 +102,15 @@ async function insertOrReselect(
     const columns =
       target.column === "authSubject"
         ? sql`${sql.identifier(t.authSubject.name)}`
-        : sql`${sql.identifier(t.orderId.name)}, ${sql.identifier(t.details.name)}`;
+        : target.column === "orderDetails"
+          ? sql`${sql.identifier(t.orderId.name)}, ${sql.identifier(t.details.name)}`
+          : sql`${sql.identifier(t.orderId.name)}, ${sql.identifier(t.paymentBindingId.name)}, ${sql.identifier(t.details.name)}`;
     const values =
       target.column === "authSubject"
         ? sql`${target.value}`
-        : sql`${target.orderId.toString()}::bigint, ${target.details}::jsonb`;
+        : target.column === "orderDetails"
+          ? sql`${target.orderId.toString()}::bigint, ${target.details}::jsonb`
+          : sql`${target.orderId.toString()}::bigint, ${target.paymentBindingId.toString()}::bigint, ${target.details}::jsonb`;
     const insert = new PgDialect().sqlToQuery(
       sql`INSERT INTO ${t} (${sql.identifier(t.dedupeKey.name)}, ${sql.identifier(t.reasonCode.name)}, ${columns})
           VALUES (${dedupeKey}, ${reasonCode}, ${values})
@@ -143,5 +155,31 @@ export async function openOrderReleaseCounterCase(
     column: "orderDetails",
     orderId: checked.orderId,
     details: JSON.stringify({ target_refs: checked.targetRefs }),
+  });
+}
+
+/**
+ * REL-PAY-017 / REL-REC-021 (UCR-150-011): opens the Case of a Business Confirmation transaction whose precondition
+ * does not hold, or converges on the Case of the same dedupe key, resolved or not, without aborting the transaction
+ * (unlike REL-REC-020, a conflict is not a rollback: the Order and the Receipt are recorded next). The key is
+ * `r150:PAY_CONFIRMATION_INCONSISTENT:order:<order_ref>:epoch-<n>`; the caller counts `<n>` under the Order lock. The
+ * targets are order_id and payment_binding_id and details are `{"condition": ...}`: details of an existing Case are
+ * never updated, so they stay the snapshot of its creation. Like the other openers it works on the caller's
+ * transaction and never retries or logs.
+ */
+export async function openPaymentConfirmationCase(
+  tx: PoolClient,
+  input: PaymentConfirmationCaseInput,
+): Promise<ConsistencyReviewCaseOpenResult> {
+  const parsed = paymentConfirmationCaseInputSchema.safeParse(input);
+  if (!parsed.success) throw new Error("Invalid consistency review case input");
+  const checked = parsed.data;
+  const reasonCode = "PAY_CONFIRMATION_INCONSISTENT";
+  const dedupeKey = `r150:${reasonCode}:order:${checked.orderRef}:epoch-${checked.epoch}`;
+  return insertOrReselect(tx, dedupeKey, reasonCode, {
+    column: "orderBindingDetails",
+    orderId: checked.orderId,
+    paymentBindingId: checked.paymentBindingId,
+    details: JSON.stringify({ condition: checked.condition }),
   });
 }

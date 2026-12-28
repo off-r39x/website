@@ -48,6 +48,15 @@ export type {
 export { createCheckoutAttemptRepository } from "./transactions/checkout-attempt.ts";
 export { createCheckoutContinuationRepository } from "./transactions/checkout-continuation.ts";
 export type {
+  ConfirmEntryPurchaseInput,
+  ConfirmEntryPurchaseResult,
+  EntryConfirmationRefusal,
+} from "./transactions/entry-confirmation.ts";
+export {
+  confirmEntryPurchaseOnTransaction,
+  createEntryConfirmationRepository,
+} from "./transactions/entry-confirmation.ts";
+export type {
   AcquireEntryAllocationInput,
   AcquirePurchaseAllocationInput,
   EntryAllocationOrderCreate,
