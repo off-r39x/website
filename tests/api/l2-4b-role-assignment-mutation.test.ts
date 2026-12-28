@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+  createRecordingAuditWriteFailureMetrics,
+  METRIC_FAILURE_MARKER,
+} from "../harness/api/audit-write-failure-metrics.ts";
+import {
   ASSIGNMENT_REF,
   assignmentRow,
   auditWriteFailures,
@@ -987,6 +991,91 @@ describe("TC-TST-OBS-005-001 a denial audit that cannot be written does not chan
         }
       }
     });
+
+  const reasonOf = (fault: Fault) =>
+    fault === "ROLE.DENIAL_UNAVAILABLE" ? "temporary_failure" : "unexpected_error";
+  const metricRig = (
+    metrics: ReturnType<typeof createRecordingAuditWriteFailureMetrics>,
+    options: Parameters<typeof rigOf>[0] = {},
+  ) => rigOf({ ...options, dependencies: { auditWriteFailures: metrics } });
+  const operationOf = (status: number, name: string) =>
+    status === 409 || name.startsWith("a deactivation") ? "API-ADM-ROL-003" : "API-ADM-ROL-002";
+
+  for (const fault of FAULTS)
+    it(`TC-TST-OBS-005-001 (${fault}) each refusal after the guard counts r39x_audit_write_failures_total once with its Operation and the reason_category of the failure`, async () => {
+      for (const refusal of refusals) {
+        const metrics = createRecordingAuditWriteFailureMetrics();
+        const r = metricRig(metrics);
+        refusal.arrange?.(r);
+        arm(r, fault);
+        expect((await refusal.run(r)).status, refusal.name).toBe(refusal.status);
+        expect(metrics.calls, refusal.name).toEqual([
+          { operation: operationOf(refusal.status, refusal.name), reason: reasonOf(fault) },
+        ]);
+      }
+    });
+
+  for (const fault of FAULTS)
+    it(`TC-TST-OBS-005-001 (${fault}) a Capability denial at the guard counts the metric once with the Operation of the list, the grant and the deactivation`, async () => {
+      const requests = [
+        ["API-ADM-ROL-001", (r: ReturnType<typeof rigOf>) => r.listRoles()],
+        ["API-ADM-ROL-002", (r: ReturnType<typeof rigOf>) => r.grantRole(GRANT_BODY)],
+        ["API-ADM-ROL-003", (r: ReturnType<typeof rigOf>) => r.deactivateRole(ASSIGNMENT_REF)],
+      ] as const;
+      for (const [operation, request] of requests) {
+        const metrics = createRecordingAuditWriteFailureMetrics();
+        const r = metricRig(metrics, { principal: () => rolePrincipal("staff_only") });
+        arm(r, fault);
+        expect((await request(r)).status, operation).toBe(403);
+        expect(metrics.calls, operation).toEqual([{ operation, reason: reasonOf(fault) }]);
+      }
+    });
+
+  it("TC-TST-OBS-005-001 a metric that throws changes no answer and no log: the Capability denial and each refusal after the guard keep their status and code", async () => {
+    const check = async (
+      r: ReturnType<typeof rigOf>,
+      metrics: ReturnType<typeof createRecordingAuditWriteFailureMetrics>,
+      request: Promise<Response>,
+      status: number,
+      code: string,
+      label: string,
+    ) => {
+      const res = await request;
+      expect(res.status, label).toBe(status);
+      expect((await bodyOf(res)).error, label).toMatchObject({ code, details: null });
+      expect(metrics.calls, label).toHaveLength(1);
+      expect(auditWriteFailures(r.records), label).toHaveLength(1);
+      expect(JSON.stringify(r.records), label).not.toContain(METRIC_FAILURE_MARKER);
+    };
+    for (const refusal of refusals) {
+      const metrics = createRecordingAuditWriteFailureMetrics({ throws: true });
+      const r = metricRig(metrics);
+      refusal.arrange?.(r);
+      arm(r, "ROLE.DENIAL_UNAVAILABLE");
+      await check(r, metrics, refusal.run(r), refusal.status, refusal.code, refusal.name);
+      expect(lastAdminProtections(r.records), refusal.name).toHaveLength(
+        refusal.code === "STATE_CONFLICT" ? 1 : 0,
+      );
+    }
+    const metrics = createRecordingAuditWriteFailureMetrics({ throws: true });
+    const r = metricRig(metrics, { principal: () => rolePrincipal("no_role") });
+    arm(r, "ROLE.DENIAL_THROWS");
+    await check(r, metrics, r.listRoles(), 403, "AUTHORIZATION_DENIED", "Capability denial");
+  });
+
+  it("TC-TST-OBS-005-001 the metric is not counted when the denial audit is written or when no denial audit is tried", async () => {
+    const metrics = createRecordingAuditWriteFailureMetrics();
+    const written = metricRig(metrics);
+    written.roles.setGrant({ status: "self" });
+    expect((await written.grantRole(GRANT_BODY)).status).toBe(403);
+    const gate = metricRig(metrics, { principal: () => rolePrincipal("staff_only") });
+    expect((await gate.listRoles()).status).toBe(403);
+    const reused = metricRig(metrics);
+    reused.roles.setGrant({ status: "reused" });
+    reused.roles.inject("ROLE.DENIAL_THROWS");
+    expect((await reused.grantRole(GRANT_BODY)).status).toBe(409);
+    expect(metrics.calls).toEqual([]);
+  });
 
   it("TC-TST-OBS-005-001 a denial audit that is written logs no audit write failure, and a refusal that is not a refusal of the Actor (a key reused, a missing target) tries no denial audit at all", async () => {
     const written = rigOf();

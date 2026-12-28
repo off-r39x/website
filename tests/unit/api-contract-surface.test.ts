@@ -281,7 +281,10 @@ describe("TC-DEV-API-002-001 public surface of @off-r39x/api-contract", () => {
   // five Karaoke response schemas (publicKaraokeSalesSchema, publicKaraokeBucketListSchema, publicKaraokeSlotSchema,
   // publicKaraokeSlotListSchema, publicKaraokeSlotDetailSchema) to the runtime surface (fifty-nine) and the four Karaoke
   // routes to the public read builder (after API-PUB-011). These expectations changed by the specification (仕様による変更).
-  it("exports exactly the fifty-nine runtime values", async () => {
+  // PR-L2-5-0: SPEC-110 §46.1 (UCR-110-027) adds expectedUpdatedAtSchema, publicationCommandRequestSchema and
+  // publicContentTextSchema, the shared request parts of the public content administration (sixty-two with the seven of PR-GK-5). These
+  // expectations changed by the specification, not by the implementation.
+  it("exports exactly the sixty-two runtime values", async () => {
     const surface = await import("@off-r39x/api-contract");
     expect(Object.keys(surface).sort()).toEqual([
       "announcementRefParamSchema",
@@ -305,6 +308,7 @@ describe("TC-DEV-API-002-001 public surface of @off-r39x/api-contract", () => {
       "errorRetryable",
       "errorSchema",
       "errorStatuses",
+      "expectedUpdatedAtSchema",
       "goodsRefParamSchema",
       "listDataSchema",
       "listQuerySchema",
@@ -321,6 +325,7 @@ describe("TC-DEV-API-002-001 public surface of @off-r39x/api-contract", () => {
       "publicAnnouncementListSchema",
       "publicAnnouncementSchema",
       "publicBusinessDateParamSchema",
+      "publicContentTextSchema",
       "publicEntryOfferingListSchema",
       "publicEventSchema",
       "publicFaqListSchema",
@@ -332,6 +337,7 @@ describe("TC-DEV-API-002-001 public surface of @off-r39x/api-contract", () => {
       "publicKaraokeSlotListSchema",
       "publicKaraokeSlotSchema",
       "publicSponsorLogoListSchema",
+      "publicationCommandRequestSchema",
       "purchaseEligibilityRequestSchema",
       "purchaseEligibilityResponseSchema",
       "receiptUrlHost",
