@@ -533,6 +533,8 @@ export interface RoleAssignmentRigOptions {
   /** The app's list cursor key (default: fill 13, version 1). */
   readonly cursorKey?: CursorKey;
   readonly overrides?: Record<string, unknown>;
+  /** More createApp dependencies (for example the audit write failure metrics). */
+  readonly dependencies?: Record<string, unknown>;
   readonly drain?: boolean;
   readonly allowedHosts?: readonly string[];
 }
@@ -597,7 +599,10 @@ export function roleAssignmentRig(options: RoleAssignmentRigOptions = {}): RoleA
     ...(options.overrides === undefined ? {} : { overrides: options.overrides }),
     ...(options.drain === undefined ? {} : { drain: options.drain }),
     ...(options.allowedHosts === undefined ? {} : { allowedHosts: options.allowedHosts }),
-    dependencies: options.omitStore ? {} : { roleAssignments: roles },
+    dependencies: {
+      ...(options.omitStore ? {} : { roleAssignments: roles }),
+      ...(options.dependencies ?? {}),
+    },
   });
   return {
     ...base,

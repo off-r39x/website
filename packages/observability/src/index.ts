@@ -608,6 +608,55 @@ export function createLogger(
   });
 }
 
+// SPEC-160 §36.3 / §42 (`r39x_audit_write_failures_total`). The labels are bounded sets given in code (OBS-MET-001): no
+// request id, Profile or other §40 label is accepted.
+export const AUDIT_WRITE_FAILURE_REASONS = ["temporary_failure", "unexpected_error"] as const;
+export type AuditWriteFailureReason = (typeof AUDIT_WRITE_FAILURE_REASONS)[number];
+export interface AuditWriteFailureMetricsSnapshot {
+  readonly failures: readonly {
+    readonly environment: string;
+    readonly operation: string;
+    readonly reason_category: AuditWriteFailureReason;
+    readonly value: number;
+  }[];
+}
+export interface AuditWriteFailureMetrics {
+  /** `r39x_audit_write_failures_total{environment,operation,reason_category}` */
+  failure(operation: string, reason: AuditWriteFailureReason): void;
+  /** Only the series that were counted (OBS-MET-002: nothing is published as 0 for an unknown value). */
+  snapshot(): AuditWriteFailureMetricsSnapshot;
+}
+
+/** In-process registry; labels outside the bounded sets are refused (OBS-MET-001). */
+export function createAuditWriteFailureMetrics(options: {
+  readonly environment: "production" | "staging" | "development" | "test";
+  readonly operations: readonly string[];
+}): AuditWriteFailureMetrics {
+  const operations = new Set(options.operations);
+  const failures = new Map<string, number>();
+  return Object.freeze({
+    failure(operation: string, reason: AuditWriteFailureReason) {
+      if (!operations.has(operation) || !AUDIT_WRITE_FAILURE_REASONS.includes(reason))
+        throw new Error("Invalid metric label");
+      const key = `${operation}\0${reason}`;
+      failures.set(key, (failures.get(key) ?? 0) + 1);
+    },
+    snapshot(): AuditWriteFailureMetricsSnapshot {
+      return {
+        failures: [...failures].map(([key, value]) => {
+          const [operation = "", reason = "unexpected_error"] = key.split("\0");
+          return {
+            environment: options.environment,
+            operation,
+            reason_category: reason as AuditWriteFailureReason,
+            value,
+          };
+        }),
+      };
+    },
+  });
+}
+
 // SPEC-160 §24.1 / §42 / §47 (OBS-SEC-007..009, OBS-ALT-041..043): rate limit metrics and the alert
 // rules. Nothing here accepts a counter key, IP, Subject, Email, QR digest or resource reference:
 // the only inputs are the bounded Class ID registry values and the three result enums.

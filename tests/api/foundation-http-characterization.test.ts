@@ -1314,6 +1314,13 @@ describe("TC-DEV-API-002-002 route table and public surface of app.ts (DEV-API-0
     ...[1, 2, 3, 4, 5].map(() => ["POST", DEACTIVATE_PATH]),
   ];
   const isAdminPath = (path: string | undefined) => (path ?? "").startsWith("/api/v1/admin");
+  // Only the Role Assignment routes are asserted here (API-ADM-ROL-*); the admin routes of other resources are the subject of
+  // their own cases (PR-L2-5a to PR-L2-5d), so a route added under another admin path does not change this list.
+  const isRolPath = (path: string | undefined) =>
+    path === ROL_PATH || (path ?? "").startsWith(`${ROL_PATH}/`);
+  // PR-L2-6: the Entry Offering routes (API-ADM-ENT-SALES-*), asserted by their own case in the same way.
+  const isSalesPath = (path: string | undefined) =>
+    path === SALES_LIST_PATH || (path ?? "").startsWith(`${SALES_LIST_PATH}/`);
   const MIDDLEWARE_AND_RPC = [
     ["ALL", "/*"],
     ["ALL", "/*"],
@@ -1400,7 +1407,7 @@ describe("TC-DEV-API-002-002 route table and public surface of app.ts (DEV-API-0
     ["POST", "/auth/email-otp/verify-email"],
   ];
   const allRoutesOf = (r: Rig) => r.app.routes.map(({ method, path }) => [method, path]);
-  /** The mounted routes without the admin entries (they are asserted in order by the case on the admin paths below). */
+  /** The mounted routes without the admin entries (the Role Assignment ones are asserted in order by the case below). */
   const routesOf = (r: Rig) => allRoutesOf(r).filter(([, path]) => !isAdminPath(path));
 
   it("exports exactly the five runtime names and keeps the three type exports", async () => {
@@ -1430,18 +1437,43 @@ describe("TC-DEV-API-002-002 route table and public surface of app.ts (DEV-API-0
     expect(routesOf(fullRig())).toEqual([...SELF_AND_BEFORE, ...authRoutes, ...HEALTH]);
   });
 
-  it("every app mounts the three admin Entry Offering routes (3, 3 and 5 entries) and the three admin Role Assignment routes, GET and POST on /api/v1/admin/role-assignments and POST on its deactivate path (3, 4 and 4 entries), right after the self routes and before the auth proxy, and no other admin path: the app without its Role Assignment store answers 503, so they are not conditional (PR-L2-4a, PR-L2-4b)", () => {
+  it("every app mounts the three admin Role Assignment routes, GET and POST on /api/v1/admin/role-assignments and POST on its deactivate path (3, 4 and 4 entries) as one contiguous block after the last self route and before the auth proxy (admin routes of other resources may sit in between), and no other path under /api/v1/admin/role-assignments: the app without its Role Assignment store answers 503, so they are not conditional (PR-L2-4a, PR-L2-4b)", () => {
     for (const r of [minimalRig(), fullRig()]) {
-      const all = allRoutesOf(r);
-      const onAdmin = all.filter(([, path]) => isAdminPath(path));
-      expect(onAdmin).toEqual([...SALES_ENTRIES, ...ROL_ENTRIES]);
-      const start = MIDDLEWARE_AND_RPC.length - ROL_ENTRIES.length - SALES_ENTRIES.length;
-      expect(all.slice(start, start + SALES_ENTRIES.length + ROL_ENTRIES.length)).toEqual([
-        ...SALES_ENTRIES,
-        ...ROL_ENTRIES,
-      ]);
+      // Admin routes of other resources (PR-L2-5a to PR-L2-5d) may be mounted between the self routes and the auth proxy;
+      // they are left out so the position is read relative to the self routes and the auth proxy, not as an absolute index.
+      const all = allRoutesOf(r).filter(([, path]) => !isAdminPath(path) || isRolPath(path));
+      const onRoleAssignments = all.filter(([, path]) => isRolPath(path));
+      expect(onRoleAssignments).toEqual(ROL_ENTRIES);
+      // The twelve entries are contiguous.
+      const start = all.findIndex(([, path]) => isRolPath(path));
+      expect(all.slice(start, start + ROL_ENTRIES.length)).toEqual(ROL_ENTRIES);
       // Directly before them is the last self route (the order list); directly after, the auth proxy or the health routes.
       expect(all[start - 1]).toEqual(["GET", "/api/v1/self/orders"]);
+      expect(
+        all
+          .slice(start + ROL_ENTRIES.length)
+          .some(([, path]) => (path ?? "").startsWith("/api/v1/self")),
+      ).toBe(false);
+    }
+  });
+
+  it("every app mounts the three admin Entry Offering routes, GET on /api/v1/admin/entry-offerings and GET and PATCH on its :offering_ref path (3, 3 and 5 entries) as one contiguous block after the last self route and before the auth proxy (admin routes of other resources may sit in between), and no other path under /api/v1/admin/entry-offerings: the app without its Entry Offering store answers 503, so they are not conditional (PR-L2-6)", () => {
+    for (const r of [minimalRig(), fullRig()]) {
+      // Admin routes of other resources may be mounted between the self routes and the auth proxy; they are left out so the
+      // position is read relative to the self routes and the auth proxy, not as an absolute index.
+      const all = allRoutesOf(r).filter(([, path]) => !isAdminPath(path) || isSalesPath(path));
+      const onEntryOfferings = all.filter(([, path]) => isSalesPath(path));
+      expect(onEntryOfferings).toEqual(SALES_ENTRIES);
+      // The eleven entries are contiguous.
+      const start = all.findIndex(([, path]) => isSalesPath(path));
+      expect(all.slice(start, start + SALES_ENTRIES.length)).toEqual(SALES_ENTRIES);
+      // Directly before them is the last self route (the order list); after them, no self route.
+      expect(all[start - 1]).toEqual(["GET", "/api/v1/self/orders"]);
+      expect(
+        all
+          .slice(start + SALES_ENTRIES.length)
+          .some(([, path]) => (path ?? "").startsWith("/api/v1/self")),
+      ).toBe(false);
     }
   });
 
@@ -1509,7 +1541,7 @@ describe("TC-DEV-API-002-002 route table and public surface of app.ts (DEV-API-0
     );
   });
 
-  it("no staff or webhook path, no admin path but the three Role Assignment routes (GET and POST /api/v1/admin/role-assignments, POST its deactivate path) and the three Entry Offering routes (GET /api/v1/admin/entry-offerings, GET and PATCH its :offering_ref path), no public path but the twelve public read paths (the eight of PR-L2-3 / PR-GK-4 and the four Karaoke ones of PR-GK-5, UCR-110-029) and no self path other than principal, profile, the purchase eligibility, the order list and the order detail is mounted", () => {
+  it("no staff or webhook path, no path under /api/v1/admin/role-assignments but the three Role Assignment routes (GET and POST /api/v1/admin/role-assignments, POST its deactivate path), no path under /api/v1/admin/entry-offerings but the three Entry Offering routes (GET /api/v1/admin/entry-offerings, GET and PATCH its :offering_ref path), no public path but the twelve public read paths (the eight of PR-L2-3 / PR-GK-4 and the four Karaoke ones of PR-GK-5, UCR-110-029) and no self path other than principal, profile, the purchase eligibility, the order list and the order detail is mounted", () => {
     const publicReadPaths = [
       "/api/v1/public/event",
       "/api/v1/public/faqs",
@@ -1527,17 +1559,13 @@ describe("TC-DEV-API-002-002 route table and public surface of app.ts (DEV-API-0
     ];
     for (const r of [minimalRig(), fullRig()]) {
       for (const [method, path] of allRoutesOf(r) as [string, string][]) {
-        if (path.startsWith("/api/v1/admin")) {
-          expect([ROL_PATH, DEACTIVATE_PATH, SALES_LIST_PATH, SALES_DETAIL_PATH], path).toContain(
-            path,
-          );
-          const methods: Record<string, string[]> = {
-            [ROL_PATH]: ["GET", "POST"],
-            [DEACTIVATE_PATH]: ["POST"],
-            [SALES_LIST_PATH]: ["GET"],
-            [SALES_DETAIL_PATH]: ["GET", "PATCH"],
-          };
-          expect(methods[path], path).toContain(method);
+        if (isRolPath(path)) {
+          expect([ROL_PATH, DEACTIVATE_PATH], path).toContain(path);
+          expect(path === ROL_PATH ? ["GET", "POST"] : ["POST"], path).toContain(method);
+        }
+        if (isSalesPath(path)) {
+          expect([SALES_LIST_PATH, SALES_DETAIL_PATH], path).toContain(path);
+          expect(path === SALES_LIST_PATH ? ["GET"] : ["GET", "PATCH"], path).toContain(method);
         }
         if (path.startsWith("/api/v1/public")) {
           expect(publicReadPaths, path).toContain(path);

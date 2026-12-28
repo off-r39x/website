@@ -9,7 +9,7 @@
 // Profiles and Pool (sized for the case and warmed first). A call that ends `unavailable` or throws, or a 500 / 503, is a failure of
 // the case. Needs TEST_DATABASE_URL and TEST_DATABASE_CA and fails (it does not skip) without them. Written before the repository
 // and the routes exist: every case fails until PR-L2-6 C3 / C4. The release x PATCH race (plan: optional) is not written here.
-// TC-API-ADM-ENT-SALES-003-023 .. 025 (plan v1.6, SPEC-110 §48.1 Currency, Acceptance 71, SPEC-100 DB-SEED-002): a PATCH with a
+// TC-API-ADM-ENT-SALES-003-023 .. 025 (plan v1.6, SPEC-110 §48.1 Currency, Acceptance 72, SPEC-100 DB-SEED-002): a PATCH with a
 // `currency` is serialized with the initial data seed by its advisory lock, taken before the Offering row lock.
 import { readFile } from "node:fs/promises";
 import type { LogEvent } from "@off-r39x/observability";
@@ -405,7 +405,7 @@ describe("TC-API-ADM-ENT-SALES-003-019 two requests with the same key and body a
   });
 });
 
-describe("TC-API-ADM-ENT-SALES-003-023 .. 025 a currency change is serialized with the initial data seed by the seed's advisory lock (SPEC-110 §48.1 Currency, Acceptance 71, SPEC-100 DB-SEED-002, BR-SAL-009, TST-CON-001)", () => {
+describe("TC-API-ADM-ENT-SALES-003-023 .. 025 a currency change is serialized with the initial data seed by the seed's advisory lock (SPEC-110 §48.1 Currency, Acceptance 72, SPEC-100 DB-SEED-002, BR-SAL-009, TST-CON-001)", () => {
   /**
    * One JPY Offering is the only sales setting of its Event. A setup session holds the seed's advisory lock and has inserted a JPY
    * Goods it has not committed yet (what the seed does), so that a read without that lock would not see the Goods.

@@ -326,12 +326,13 @@ describe("TC-API-ADM-ROL-001-006 the route registry holds API-ADM-ROL-001 (SPEC-
   // PR-L2-4b (plan O-5): the grant and the deactivation of SPEC-110 §48 join the list, so the three Role Assignment Operations are the
   // admin routes. The meaning of the case does not change: no route that exists only in a UCR or a draft is added (every other
   // admin Operation is still absent).
-  // Revised for PR-L2-6 (SPEC-110 section 48.1, section 56.1): the three Entry Offering Operations API-ADM-ENT-SALES-001 / 002 / 003
-  // join the list. These expectations changed by the specification (new Operations), not by the implementation; the meaning of
-  // the case is unchanged.
-  it("TC-API-ADM-ROL-001-006 no other admin Operation is registered: the admin routes of ROUTES are the three Role Assignment Operations of SPEC-110 §48 (the list, the grant and the deactivation, PR-L2-4b) and the three Entry Offering Operations of §48.1 (PR-L2-6)", () => {
+  // PR-L2-5-0: the admin routes of other resources (API-ADM-CNT-* and so on) are outside this case. The case still guards that no
+  // Role Assignment Operation exists beyond the three of SPEC-110 §48 (nothing added by a UCR or a draft).
+  it("TC-API-ADM-ROL-001-006 no other Role Assignment Operation is registered: the routes under /api/v1/admin/role-assignments are the three of SPEC-110 §48 (the list, the grant and the deactivation)", () => {
+    const underRoleAssignments = (route: { path: string }) =>
+      route.path === ROL_PATH || route.path.startsWith(`${ROL_PATH}/`);
     expect(
-      ROUTES.filter((route) => route.path.startsWith("/api/v1/admin")).map((route) => [
+      ROUTES.filter(underRoleAssignments).map((route) => [
         route.method,
         route.path,
         route.operationId,
@@ -340,10 +341,12 @@ describe("TC-API-ADM-ROL-001-006 the route registry holds API-ADM-ROL-001 (SPEC-
       ["GET", ROL_PATH, "API-ADM-ROL-001"],
       ["POST", ROL_PATH, "API-ADM-ROL-002"],
       ["POST", `${ROL_PATH}/:role_assignment_ref/deactivate`, "API-ADM-ROL-003"],
-      ["GET", "/api/v1/admin/entry-offerings", "API-ADM-ENT-SALES-001"],
-      ["GET", "/api/v1/admin/entry-offerings/:offering_ref", "API-ADM-ENT-SALES-002"],
-      ["PATCH", "/api/v1/admin/entry-offerings/:offering_ref", "API-ADM-ENT-SALES-003"],
     ]);
+    expect(
+      ROUTES.filter((route) => (route.operationId ?? "").startsWith("API-ADM-ROL-")).map(
+        (route) => route.operationId,
+      ),
+    ).toEqual(["API-ADM-ROL-001", "API-ADM-ROL-002", "API-ADM-ROL-003"]);
   });
 
   it("TC-API-ADM-ROL-001-006 classifyRequest gives the path self_read and API-ADM-ROL-001 for GET; a trailing slash, a path with a reference and an unregistered admin path are unclassified", () => {

@@ -285,8 +285,11 @@ describe("TC-DEV-API-002-001 public surface of @off-r39x/api-contract", () => {
   // five Karaoke response schemas (publicKaraokeSalesSchema, publicKaraokeBucketListSchema, publicKaraokeSlotSchema,
   // publicKaraokeSlotListSchema, publicKaraokeSlotDetailSchema) to the runtime surface (fifty-nine) and the four Karaoke
   // routes to the public read builder (after API-PUB-011). These expectations changed by the specification (仕様による変更).
-  // Together: fifty-two + five (PR-L2-6) + seven (PR-GK-5) = sixty-four.
-  it("exports exactly the sixty-four runtime values", async () => {
+  // PR-L2-5-0: SPEC-110 §46.1 (UCR-110-027) adds expectedUpdatedAtSchema, publicationCommandRequestSchema and
+  // publicContentTextSchema, the shared request parts of the public content administration. These expectations changed by the
+  // specification, not by the implementation.
+  // Together: fifty-two + five (PR-L2-6) + seven (PR-GK-5) + three (PR-L2-5-0) = sixty-seven.
+  it("exports exactly the sixty-seven runtime values", async () => {
     const surface = await import("@off-r39x/api-contract");
     expect(Object.keys(surface).sort()).toEqual([
       "announcementRefParamSchema",
@@ -315,6 +318,7 @@ describe("TC-DEV-API-002-001 public surface of @off-r39x/api-contract", () => {
       "errorRetryable",
       "errorSchema",
       "errorStatuses",
+      "expectedUpdatedAtSchema",
       "goodsRefParamSchema",
       "listDataSchema",
       "listQuerySchema",
@@ -331,6 +335,7 @@ describe("TC-DEV-API-002-001 public surface of @off-r39x/api-contract", () => {
       "publicAnnouncementListSchema",
       "publicAnnouncementSchema",
       "publicBusinessDateParamSchema",
+      "publicContentTextSchema",
       "publicEntryOfferingListSchema",
       "publicEventSchema",
       "publicFaqListSchema",
@@ -342,6 +347,7 @@ describe("TC-DEV-API-002-001 public surface of @off-r39x/api-contract", () => {
       "publicKaraokeSlotListSchema",
       "publicKaraokeSlotSchema",
       "publicSponsorLogoListSchema",
+      "publicationCommandRequestSchema",
       "purchaseEligibilityRequestSchema",
       "purchaseEligibilityResponseSchema",
       "receiptUrlHost",

@@ -13,6 +13,14 @@ export type RoleAssignmentStore = RoleAssignmentListStore & RoleAssignmentMutati
 export type EntryOfferingAdminStore = EntryOfferingAdminStorePort;
 
 export {
+  auditCapabilityDenial,
+  type CapabilityDenialActorType,
+  type CapabilityDenialFailure,
+  type CapabilityDenialStore,
+  type CapabilityDenialStoreInput,
+  capabilityDenialActorTypeOf,
+} from "./capability-denial.ts";
+export {
   type CheckoutActivationDeps,
   type CheckoutAttemptStore,
   type CheckoutClaim,

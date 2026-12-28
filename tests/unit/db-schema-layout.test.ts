@@ -112,6 +112,8 @@ const contract = JSON.parse(readFileSync(contractUrl, "utf8")) as SchemaContract
 // PR-L2-6 adds createEntryOfferingAdminRepository for API-ADM-ENT-SALES-001 / 002 / 003 (33 -> 34).
 // PR-L2-4a adds createRoleAssignmentRepository for API-ADM-ROL-001 (32 -> 33; the plan's C3 names it, written first here so
 // that the count fails until C3).
+// PR-L2-5-0 adds createCapabilityDenialRepository, the Capability denial Audit of API-ADM-CNT-* (SPEC-160 36.3; 33 -> 34).
+// The updated_at fragments of DB-TIM-004 stay inside packages/db and are not exported from the root.
 const EXPECTED_ROOT_EXPORTS = [
   "BusinessProfileNotFoundError",
   "DatabaseUnavailableError",
@@ -119,6 +121,7 @@ const EXPECTED_ROOT_EXPORTS = [
   "checkReadiness",
   "classifyDatabaseError",
   "computeMigrationSetHash",
+  "createCapabilityDenialRepository",
   "createCheckoutAttemptRepository",
   "createCheckoutContinuationRepository",
   "createCurrentProfileRepository",
@@ -207,7 +210,7 @@ describe("TC-DEV-DB-001-001 db package public surface", () => {
     expect(contract.schemas.map(([name]) => name)).toContain("app");
   });
 
-  it("TC-DEV-DB-001-001 @off-r39x/db root exports exactly the 33 runtime names", async () => {
+  it("TC-DEV-DB-001-001 @off-r39x/db root exports exactly the 34 runtime names", async () => {
     const rootModule = await import("@off-r39x/db");
 
     // (4) runtime exports only; type-only exports are erased and out of scope. Importing the
@@ -219,6 +222,12 @@ describe("TC-DEV-DB-001-001 db package public surface", () => {
     expect(rootModule).not.toHaveProperty("roleAssignments");
     expect(rootModule).not.toHaveProperty("auditEvents");
     expect(rootModule).not.toHaveProperty("app");
+    // PR-L2-5-0: the DB-TIM-004 fragments are internal to packages/db (repositories import them relatively).
+    expect(rootModule).not.toHaveProperty("advanceUpdatedAtSql");
+    expect(rootModule).not.toHaveProperty("expectedUpdatedAtMatchSql");
+    expect(rootModule).not.toHaveProperty("expectedUpdatedAtParameter");
+    expect(rootModule).not.toHaveProperty("updatedAtWireSql");
+    expect(rootModule).not.toHaveProperty("timestampWireSql");
   });
 });
 

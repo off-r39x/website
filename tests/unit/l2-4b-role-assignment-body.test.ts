@@ -178,12 +178,15 @@ describe("TC-API-ADM-ROL-002-001 roleAssignmentRefParamSchema is the path refere
   });
 });
 
-const adminRoutes = () =>
-  ROUTES.filter((route) => route.path.startsWith("/api/v1/admin")).map((route) => ({
-    method: route.method,
-    path: route.path,
-    operationId: route.operationId,
-  }));
+// PR-L2-5-0: only the routes under the Role Assignment path are in scope; other admin resources (API-ADM-CNT-* and so on) are not.
+const roleAssignmentRoutes = () =>
+  ROUTES.filter((route) => route.path === ROL_PATH || route.path.startsWith(`${ROL_PATH}/`)).map(
+    (route) => ({
+      method: route.method,
+      path: route.path,
+      operationId: route.operationId,
+    }),
+  );
 
 describe("TC-API-ADM-ROL-003-001 the route registry holds API-ADM-ROL-002 and API-ADM-ROL-003 (SPEC-110 §56.1, API-RLC-001, API-RLC-007, SEC-ABU-029, DEV-RLM-005, TST-API-001)", () => {
   it("TC-API-ADM-ROL-003-001 the base ROUTES has POST /api/v1/admin/role-assignments once, as API-ADM-ROL-002 in class role_assignment with the Stage 3 reference target_profile_ref", () => {
@@ -214,30 +217,17 @@ describe("TC-API-ADM-ROL-003-001 the route registry holds API-ADM-ROL-002 and AP
     expect(ROUTES.filter((route) => route.operationId === "API-ADM-ROL-003")).toHaveLength(1);
   });
 
-  // Revised for PR-L2-6 (SPEC-110 section 48.1, section 56.1): the three Entry Offering Operations API-ADM-ENT-SALES-001 / 002 / 003
-  // join the list. These expectations changed by the specification (new Operations), not by the implementation; no other admin
-  // Operation is registered.
-  it("TC-API-ADM-ROL-003-001 the admin routes of ROUTES are exactly the three Role Assignment Operations (the list, the grant and the deactivation) and the three Entry Offering Operations of SPEC-110 §48.1 (no other admin Operation is registered)", () => {
-    expect(adminRoutes()).toEqual([
+  it("TC-API-ADM-ROL-003-001 the routes under /api/v1/admin/role-assignments are exactly the three Role Assignment Operations: the list, the grant and the deactivation (other admin resources are outside this case, PR-L2-5-0)", () => {
+    expect(roleAssignmentRoutes()).toEqual([
       { method: "GET", path: ROL_PATH, operationId: "API-ADM-ROL-001" },
       { method: "POST", path: ROL_PATH, operationId: "API-ADM-ROL-002" },
       { method: "POST", path: DEACTIVATE_TEMPLATE, operationId: "API-ADM-ROL-003" },
-      {
-        method: "GET",
-        path: "/api/v1/admin/entry-offerings",
-        operationId: "API-ADM-ENT-SALES-001",
-      },
-      {
-        method: "GET",
-        path: "/api/v1/admin/entry-offerings/:offering_ref",
-        operationId: "API-ADM-ENT-SALES-002",
-      },
-      {
-        method: "PATCH",
-        path: "/api/v1/admin/entry-offerings/:offering_ref",
-        operationId: "API-ADM-ENT-SALES-003",
-      },
     ]);
+    expect(
+      ROUTES.filter((route) => (route.operationId ?? "").startsWith("API-ADM-ROL-")).map(
+        (route) => route.operationId,
+      ),
+    ).toEqual(["API-ADM-ROL-001", "API-ADM-ROL-002", "API-ADM-ROL-003"]);
   });
 
   it("TC-API-ADM-ROL-003-001 classifyRequest gives each method and path its class and Operation, and only that method: the list is still self_read, a PUT, a PATCH, a DELETE, a GET of the deactivate path, a trailing slash and an unregistered admin path are unclassified", () => {
