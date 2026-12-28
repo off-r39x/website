@@ -201,7 +201,7 @@ v1 → v2 の変更（ZeptoMail への変更、Goods / Karaoke の簡易スコ�
 | **M4** / checkpoint 2 | 12/25 | **2/12（W13 末）** | Ticket / QR 表示、入場確認、全額返金。ZeptoMail adapter と Email Worker | hot concurrency の結果 |
 | **M5** / checkpoint 3 | 1/15 | **2/19（W14 末）** | 通知・照合・Consistency Review が結合。管理画面が操作できる | Reliability / Recovery suite |
 | **M6** | 1/23 | **2/27（W15 末）** | **機能フリーズ。** G1〜G8・G10 が clean pass | CI の最初の gating failure と修正後の clean run |
-| **M7** | W11〜W12 | **W16〜W17（3/1〜3/12）** | dev → main、staging 総合検証、G9（ZeptoMail・Stripe の非本番）、本番環境、migration 予行、**公開判定（3/12）** | `release-manifest.json`、予行の記録 |
+| **M7** | W11〜W12 | **W16〜W17（3/1〜3/12）** | dev → main、main の候補 SHA で G1〜G8・G10 の再実行と G9（ZeptoMail・Stripe の非本番）、staging 総合検証、本番環境、migration 予行、**公開判定（3/12）** | `release-manifest.json`、予行の記録 |
 | **M8** | 2/8 週 | **最速 3/15 週（W18）** | 本番公開、release accepted | `SPEC-180 §45.2`、`SPEC-200 §40` |
 
 ---
@@ -221,7 +221,7 @@ PR の記号（PR-L1-4b など）は担当1・担当2の手順書での呼び名
 | **W13**<br>2/8 | 法務表示の置き場所を決める | PR-L1-7c・7d、PR-L2-7b | PR-L3-2、PR-L3-4†、管理画面（注文・Ticket・返金）、スタッフ入場確認画面 | **M4（2/12）** |
 | **W14**<br>2/15 | **法務表示の確定。** main の保護・既定ブランチの扱いを決定 | PR-L2-8（#42・#44・#45 の反映、観測性）、残りの Issue（#180・#185 など） | PR-L3-5†、PR-L3-6†、管理画面（公開情報・販売設定・通知・Consistency Review） | **M5（2/19）** |
 | **W15**<br>2/22 | | **G1〜G8・G10 の消化**、不足テストの補充 | PR-L3-7（バックアップ、restore）、PR-W-7（実 API 向け E2E、Pages の本番設定、保護 header #31） | **M6（2/27）** |
-| **W16**<br>3/1 | Stripe 本番審査の完了確認。本番の ZeptoMail Agent・本番ドメインの確認 | **dev → main のマージ**、staging 総合検証、セキュリティ確認、**G9 の Stripe 部分** | staging 総合検証、**G9 の ZeptoMail 部分**、本番環境の構築 | M7 |
+| **W16**<br>3/1 | Stripe 本番審査の完了確認。本番の ZeptoMail Agent・本番ドメインの確認 | **dev → main のマージ**、**main の候補 SHA で G1〜G8・G10 を再実行**、staging 総合検証、セキュリティ確認、**G9 の Stripe 部分**（同じ SHA） | staging 総合検証、**G9 の ZeptoMail 部分**（main の候補 SHA）、本番環境の構築 | M7 |
 | **W17**<br>3/8 | 本番の Secret の投入承認。⚠ **公開判定（3/12）** | 本番 promotion 判定（`SPEC-200 §39`）、修正の再確認 | migration の予行、本番の Secret、restore リハーサル、ロールバックの確認 | M7 |
 | **W18**<br>3/15 | **公開の承認** | 本番 migration、少額の実決済と返金の疎通 | 本番デプロイ、監視、観察 10 分 | **M8** |
 
@@ -234,7 +234,8 @@ PR の記号（PR-L1-4b など）は担当1・担当2の手順書での呼び名
 ### 3.2 dev → main のマージ（2026-11-26 運営者の決定）
 
 - main はリリース候補と本番だけを表す。M6 で G1〜G8・G10 が `dev` で clean pass した直後（W16 の初め）に 1 回マージし、**staging 総合検証は main の SHA で行い、同じ SHA を本番へ出す。**
-- W16〜W17 の修正は `dev` で直してから main へ再マージし、新しい SHA で確認し直す。
+- **`dev` での clean pass は、本番へ出す証跡にならない。** マージすると SHA が変わるため、マージ後の main の SHA（リリース候補）で **G1〜G8・G10 を実行し直し、G9 も同じ SHA で実施する**（`SPEC-180 §72`、`SPEC-200` ACC-TST-002）。G ごとに、対象の SHA・実行の記録（CI の run の URL など）・結果を残す。
+- W16〜W17 の修正は `dev` で直してから main へ再マージする。候補の SHA が変わるので、**G1〜G8・G10・G9 と staging 総合検証を、新しい SHA でやり直す。** 前の SHA の結果は流用しない。
 - main だけにあるマージコミット 2 件（#21・#37。内容の差はなし）の `dev` への取込み、main のブランチ保護、既定ブランチの扱いは、M5（2/19）までに済ませる。
 - M6 が遅れたら、main へのマージも同じだけ遅らせる。
 
@@ -514,8 +515,8 @@ PR-L2-4a / 4b（Role）と PR-GK-4 / 5 はマージ済み。クリティカル�
 | 時期 | 作業 |
 | --- | --- |
 | W15 | G1〜G8・G10 を clean pass にする（最初の gating failure と修正後の clean run を記録）。**M6（2/27）** |
-| W16 | dev → main のマージ（schedule §3.2）。main の SHA で staging 総合検証、セキュリティ確認、G9 の Stripe 部分 |
-| W17 | 修正の再確認、本番 promotion 判定（`SPEC-200 §39`） |
+| W16 | dev → main のマージ（schedule §3.2）。**main の候補 SHA で G1〜G8・G10 を再実行し、証跡を記録**。同じ SHA で staging 総合検証、セキュリティ確認、G9 の Stripe 部分 |
+| W17 | 修正の再確認（main の SHA が変わったら、G1〜G8・G10・G9 と staging 総合検証を新しい SHA でやり直す）、本番 promotion 判定（`SPEC-200 §39`） |
 | W18 | §4.3 の担当1の手順（本番 migration、smoke、実決済と返金の疎通） |
 
 ---
@@ -594,7 +595,7 @@ mock と real は環境変数で切り替えられる状態を維持し、`e2e-u
 
 | 時期 | 作業 |
 | --- | --- |
-| W16 | staging 総合検証（main の SHA）、G9 の ZeptoMail 部分、本番環境の構築 |
+| W16 | staging 総合検証と G9 の ZeptoMail 部分（どちらも main の候補 SHA）、本番環境の構築 |
 | W17 | migration の予行、本番の Secret の投入（運営者の承認後）、restore リハーサル、ロールバック対象の確認 |
 | W18 | §4.3 の担当2の手順 |
 
@@ -612,7 +613,7 @@ mock と real は環境変数で切り替えられる状態を維持し、`e2e-u
 
 ### 4.2 品質ゲート
 
-- **G1〜G8・G10:** merge と staging で必須 group が clean pass。**G9（Provider Contract Smoke）:** 非本番の Stripe と ZeptoMail の credential が使える時点で、保護された CI で実施。
+- **G1〜G8・G10:** merge と staging で必須 group が clean pass。**G9（Provider Contract Smoke）:** 非本番の Stripe と ZeptoMail の credential が使える時点で、保護された CI で実施。**本番の判定には、本番へ出す main の SHA での結果だけを使う**（schedule §3.2）。
 - **Production promotion のブロッカー（`SPEC-180 §17.2`、`INF-RLS-008`）:** **#42・#44・#45**（Railway: forwarded header と `TRUSTED_PROXY_HOPS`、Redis の実バージョンと CI の Redis major の一致、`noeviction` / `maxmemory`）、**#48**（Neon Auth の provider-side 保護）、**#49**（Google OAuth callback の経路。全 4 認証方式の互換性 gate は Google を無効化しても省略できない）、Stripe の本番審査、法務表示。**#43（Redis の TLS）と #47（email の同値性）は非ブロッカーの追跡項目**（差分があれば正規化手順を拡張する）。
 - 実行できない検証を成功として扱わない。
 
@@ -647,7 +648,7 @@ mock と real は環境変数で切り替えられる状態を維持し、`e2e-u
 - [ ] staging 総合検証を行った main の SHA と、本番へ出す SHA が同じ
 - [ ] Outlook.com 宛てのメールの到達について結論が出ている（OPEN-MAIL-7）
 - [ ] ZeptoMail のクレジットの残りと期限が、公開後の必要量を満たす
-- [ ] G1〜G8・G10 が clean pass、G9 が実施済み
+- [ ] **本番へ出す main の SHA で**、G1〜G8・G10・G9 がすべて clean pass。G ごとの記録にある SHA が、本番へ出す SHA と一致する（`dev` や前の候補 SHA の結果では代えられない。`SPEC-180 §72`、ACC-TST-002）
 - [ ] **#42・#44・#45・#48・#49** の外部事実を確認し、全 4 認証方式の互換性 gate を満たす（Production promotion の条件。#43・#47 は非ブロッカーの追跡項目）
 - [ ] Stripe の本番審査が完了。ZeptoMail の本番 Agent・本番ドメインが Verified。Resend は撤去済みで、本番の設定に残っていない
 - [ ] 業務キーと Neon Auth 用の SMTP が別の Agent
@@ -724,7 +725,7 @@ Revision history:
 | **W13** 2/8 | PR-L1-7c・7d | PR-L2-7b、（調整 D: L3-4） | **M4（2/12）** |
 | **W14** 2/15 | PR-L2-8 | Issue #180・#185 など、（調整 D: L3-5、L3-6 の API） | **M5（2/19）** |
 | **W15** 2/22 | G1〜G8・G10 の消化、不足テストの補充 | — | **M6（2/27）機能フリーズ** |
-| **W16** 3/1 | dev → main のマージ、main の SHA で staging 総合検証 | セキュリティ確認、G9 の Stripe 部分 | 最初の総合検証の結果 |
+| **W16** 3/1 | dev → main のマージ、main の候補 SHA で G1〜G8・G10 を再実行、同じ SHA で staging 総合検証 | セキュリティ確認、G9 の Stripe 部分（同じ SHA） | 最初の総合検証の結果 |
 | **W17** 3/8 | 修正の再確認、本番 promotion 判定（`SPEC-200 §39`） | — | **公開判定（3/12）** |
 | **W18** 3/15 | 本番 migration、smoke、実決済と返金の疎通 | — | **M8** |
 
@@ -1547,7 +1548,7 @@ Revision history:
 | **W13** 2/8 | PR-W-6b（注文・Ticket・返金）、PR-W-6x（スタッフ入場確認） | PR-L3-2、PR-L3-4† | **M4（2/12）** |
 | **W14** 2/15 | PR-W-6c（公開情報・販売設定・通知・Consistency Review） | PR-L3-5†、PR-L3-6† | **M5（2/19）** |
 | **W15** 2/22 | PR-W-7 | PR-L3-7 | **M6（2/27）機能フリーズ** |
-| **W16** 3/1 | staging 総合検証（main の SHA） | G9 の ZeptoMail 部分、本番環境の構築 | 最初の総合検証の結果 |
+| **W16** 3/1 | staging 総合検証（main の候補 SHA） | G9 の ZeptoMail 部分（同じ SHA）、本番環境の構築 | 最初の総合検証の結果 |
 | **W17** 3/8 | 本番の Pages の確認 | migration の予行、本番の Secret、restore リハーサル | **公開判定（3/12）** |
 | **W18** 3/15 | 本番デプロイ（Web） | 本番デプロイ（API・Worker）、観察 10 分 | **M8** |
 
@@ -1780,7 +1781,7 @@ Revision history:
 
 | 週 | 作業 | 完了条件 |
 |---|---|---|
-| W16 | **G9 の ZeptoMail 部分**（非本番の credential、保護された CI）、staging 総合検証（main の SHA）、本番環境の構築 | `release-manifest.json`、総合検証の記録 |
+| W16 | **G9 の ZeptoMail 部分**（main の候補 SHA、非本番の credential、保護された CI）、staging 総合検証（main の SHA）、本番環境の構築 | `release-manifest.json`、総合検証の記録 |
 | W17 | migration の予行、restore リハーサル、本番の Secret を Sealed Variables へ（運営者の承認後）、ロールバック対象（Pages の deployment、Railway の digest）の確認 | 予行の記録、`secret-scan --require-build` が OK（**M7**）。公開判定（3/12） |
 | W18 | `release-runbook.md` §4.3 の担当2の手順: backup の新しさの確認、設定・Secret・環境 identity の dry validation、Railway の API（同じ digest）→ Email Worker → Reconciliation Worker、`production-business` の Webhook の確認、Access 保護の preview へ Direct Upload → 検証 → **運営者の承認後**に production、post-deploy smoke、**観察 10 分** | release accepted（**M8**） |
 
@@ -1849,6 +1850,7 @@ Revision history:
 <script>
 (function () {
   var DOCS = [{"id":"schedule","label":"全体スケジュール","file":"docs/release/release-schedule.md"},{"id":"runbook","label":"手順書","file":"docs/release/release-runbook.md"},{"id":"owner1","label":"担当1 手順書","file":"20261113-backend-owner1-work-procedure.md"},{"id":"owner2","label":"担当2 手順書","file":"20261118-frontend-owner2-work-procedure.md"}];
+  var REPO_BLOB = "https://github.com/off-r39x/website/blob/dev/";
   var DOC_NOTE = "2026-12-29 に改定した計画です。";
   var tabs = document.querySelector(".tabs");
   var toc = document.querySelector(".toc");
@@ -1931,10 +1933,16 @@ Revision history:
     });
     out.querySelectorAll("a[href^='http']").forEach(function (a) { a.target = "_blank"; a.rel = "noopener"; });
     out.querySelectorAll("a[href]:not([href^='http'])").forEach(function (a) {
-      var base = (a.getAttribute("href") || "").split("#")[0].split("/").pop();
-      a.removeAttribute("href");
-      if (byFile[base]) { a.addEventListener("click", function () { go(byFile[base]); }); }
-      else { a.style.color = "inherit"; a.style.cursor = "default"; }
+      var href = a.getAttribute("href") || "";
+      var base = href.split("#")[0].split("/").pop();
+      if (byFile[base]) {
+        a.removeAttribute("href");
+        a.addEventListener("click", function () { go(byFile[base]); });
+      } else if (base && d.file && d.file.indexOf("/") > 0) {
+        // Not a tab: resolve against the source document and open it on GitHub.
+        a.href = new URL(href, REPO_BLOB + d.file).href;
+        a.target = "_blank"; a.rel = "noopener";
+      } else { a.removeAttribute("href"); a.style.color = "inherit"; a.style.cursor = "default"; }
     });
     toc.innerHTML = "<strong>目次</strong>";
     out.querySelectorAll("h2, h3").forEach(function (hd) {

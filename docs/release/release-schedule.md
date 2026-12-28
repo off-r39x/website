@@ -68,7 +68,7 @@ v1 → v2 の変更（ZeptoMail への変更、Goods / Karaoke の簡易スコ�
 | **M4** / checkpoint 2 | 12/25 | **2/12（W13 末）** | Ticket / QR 表示、入場確認、全額返金。ZeptoMail adapter と Email Worker | hot concurrency の結果 |
 | **M5** / checkpoint 3 | 1/15 | **2/19（W14 末）** | 通知・照合・Consistency Review が結合。管理画面が操作できる | Reliability / Recovery suite |
 | **M6** | 1/23 | **2/27（W15 末）** | **機能フリーズ。** G1〜G8・G10 が clean pass | CI の最初の gating failure と修正後の clean run |
-| **M7** | W11〜W12 | **W16〜W17（3/1〜3/12）** | dev → main、staging 総合検証、G9（ZeptoMail・Stripe の非本番）、本番環境、migration 予行、**公開判定（3/12）** | `release-manifest.json`、予行の記録 |
+| **M7** | W11〜W12 | **W16〜W17（3/1〜3/12）** | dev → main、main の候補 SHA で G1〜G8・G10 の再実行と G9（ZeptoMail・Stripe の非本番）、staging 総合検証、本番環境、migration 予行、**公開判定（3/12）** | `release-manifest.json`、予行の記録 |
 | **M8** | 2/8 週 | **最速 3/15 週（W18）** | 本番公開、release accepted | `SPEC-180 §45.2`、`SPEC-200 §40` |
 
 ---
@@ -88,7 +88,7 @@ PR の記号（PR-L1-4b など）は担当1・担当2の手順書での呼び名
 | **W13**<br>2/8 | 法務表示の置き場所を決める | PR-L1-7c・7d、PR-L2-7b | PR-L3-2、PR-L3-4†、管理画面（注文・Ticket・返金）、スタッフ入場確認画面 | **M4（2/12）** |
 | **W14**<br>2/15 | **法務表示の確定。** main の保護・既定ブランチの扱いを決定 | PR-L2-8（#42・#44・#45 の反映、観測性）、残りの Issue（#180・#185 など） | PR-L3-5†、PR-L3-6†、管理画面（公開情報・販売設定・通知・Consistency Review） | **M5（2/19）** |
 | **W15**<br>2/22 | | **G1〜G8・G10 の消化**、不足テストの補充 | PR-L3-7（バックアップ、restore）、PR-W-7（実 API 向け E2E、Pages の本番設定、保護 header #31） | **M6（2/27）** |
-| **W16**<br>3/1 | Stripe 本番審査の完了確認。本番の ZeptoMail Agent・本番ドメインの確認 | **dev → main のマージ**、staging 総合検証、セキュリティ確認、**G9 の Stripe 部分** | staging 総合検証、**G9 の ZeptoMail 部分**、本番環境の構築 | M7 |
+| **W16**<br>3/1 | Stripe 本番審査の完了確認。本番の ZeptoMail Agent・本番ドメインの確認 | **dev → main のマージ**、**main の候補 SHA で G1〜G8・G10 を再実行**、staging 総合検証、セキュリティ確認、**G9 の Stripe 部分**（同じ SHA） | staging 総合検証、**G9 の ZeptoMail 部分**（main の候補 SHA）、本番環境の構築 | M7 |
 | **W17**<br>3/8 | 本番の Secret の投入承認。⚠ **公開判定（3/12）** | 本番 promotion 判定（`SPEC-200 §39`）、修正の再確認 | migration の予行、本番の Secret、restore リハーサル、ロールバックの確認 | M7 |
 | **W18**<br>3/15 | **公開の承認** | 本番 migration、少額の実決済と返金の疎通 | 本番デプロイ、監視、観察 10 分 | **M8** |
 
@@ -101,7 +101,8 @@ PR の記号（PR-L1-4b など）は担当1・担当2の手順書での呼び名
 ### 3.2 dev → main のマージ（2026-11-26 運営者の決定）
 
 - main はリリース候補と本番だけを表す。M6 で G1〜G8・G10 が `dev` で clean pass した直後（W16 の初め）に 1 回マージし、**staging 総合検証は main の SHA で行い、同じ SHA を本番へ出す。**
-- W16〜W17 の修正は `dev` で直してから main へ再マージし、新しい SHA で確認し直す。
+- **`dev` での clean pass は、本番へ出す証跡にならない。** マージすると SHA が変わるため、マージ後の main の SHA（リリース候補）で **G1〜G8・G10 を実行し直し、G9 も同じ SHA で実施する**（`SPEC-180 §72`、`SPEC-200` ACC-TST-002）。G ごとに、対象の SHA・実行の記録（CI の run の URL など）・結果を残す。
+- W16〜W17 の修正は `dev` で直してから main へ再マージする。候補の SHA が変わるので、**G1〜G8・G10・G9 と staging 総合検証を、新しい SHA でやり直す。** 前の SHA の結果は流用しない。
 - main だけにあるマージコミット 2 件（#21・#37。内容の差はなし）の `dev` への取込み、main のブランチ保護、既定ブランチの扱いは、M5（2/19）までに済ませる。
 - M6 が遅れたら、main へのマージも同じだけ遅らせる。
 

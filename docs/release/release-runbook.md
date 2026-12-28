@@ -179,8 +179,8 @@ PR-L2-4a / 4b（Role）と PR-GK-4 / 5 はマージ済み。クリティカル�
 | 時期 | 作業 |
 | --- | --- |
 | W15 | G1〜G8・G10 を clean pass にする（最初の gating failure と修正後の clean run を記録）。**M6（2/27）** |
-| W16 | dev → main のマージ（schedule §3.2）。main の SHA で staging 総合検証、セキュリティ確認、G9 の Stripe 部分 |
-| W17 | 修正の再確認、本番 promotion 判定（`SPEC-200 §39`） |
+| W16 | dev → main のマージ（schedule §3.2）。**main の候補 SHA で G1〜G8・G10 を再実行し、証跡を記録**。同じ SHA で staging 総合検証、セキュリティ確認、G9 の Stripe 部分 |
+| W17 | 修正の再確認（main の SHA が変わったら、G1〜G8・G10・G9 と staging 総合検証を新しい SHA でやり直す）、本番 promotion 判定（`SPEC-200 §39`） |
 | W18 | §4.3 の担当1の手順（本番 migration、smoke、実決済と返金の疎通） |
 
 ---
@@ -259,7 +259,7 @@ mock と real は環境変数で切り替えられる状態を維持し、`e2e-u
 
 | 時期 | 作業 |
 | --- | --- |
-| W16 | staging 総合検証（main の SHA）、G9 の ZeptoMail 部分、本番環境の構築 |
+| W16 | staging 総合検証と G9 の ZeptoMail 部分（どちらも main の候補 SHA）、本番環境の構築 |
 | W17 | migration の予行、本番の Secret の投入（運営者の承認後）、restore リハーサル、ロールバック対象の確認 |
 | W18 | §4.3 の担当2の手順 |
 
@@ -277,7 +277,7 @@ mock と real は環境変数で切り替えられる状態を維持し、`e2e-u
 
 ### 4.2 品質ゲート
 
-- **G1〜G8・G10:** merge と staging で必須 group が clean pass。**G9（Provider Contract Smoke）:** 非本番の Stripe と ZeptoMail の credential が使える時点で、保護された CI で実施。
+- **G1〜G8・G10:** merge と staging で必須 group が clean pass。**G9（Provider Contract Smoke）:** 非本番の Stripe と ZeptoMail の credential が使える時点で、保護された CI で実施。**本番の判定には、本番へ出す main の SHA での結果だけを使う**（schedule §3.2）。
 - **Production promotion のブロッカー（`SPEC-180 §17.2`、`INF-RLS-008`）:** **#42・#44・#45**（Railway: forwarded header と `TRUSTED_PROXY_HOPS`、Redis の実バージョンと CI の Redis major の一致、`noeviction` / `maxmemory`）、**#48**（Neon Auth の provider-side 保護）、**#49**（Google OAuth callback の経路。全 4 認証方式の互換性 gate は Google を無効化しても省略できない）、Stripe の本番審査、法務表示。**#43（Redis の TLS）と #47（email の同値性）は非ブロッカーの追跡項目**（差分があれば正規化手順を拡張する）。
 - 実行できない検証を成功として扱わない。
 
@@ -312,7 +312,7 @@ mock と real は環境変数で切り替えられる状態を維持し、`e2e-u
 - [ ] staging 総合検証を行った main の SHA と、本番へ出す SHA が同じ
 - [ ] Outlook.com 宛てのメールの到達について結論が出ている（OPEN-MAIL-7）
 - [ ] ZeptoMail のクレジットの残りと期限が、公開後の必要量を満たす
-- [ ] G1〜G8・G10 が clean pass、G9 が実施済み
+- [ ] **本番へ出す main の SHA で**、G1〜G8・G10・G9 がすべて clean pass。G ごとの記録にある SHA が、本番へ出す SHA と一致する（`dev` や前の候補 SHA の結果では代えられない。`SPEC-180 §72`、ACC-TST-002）
 - [ ] **#42・#44・#45・#48・#49** の外部事実を確認し、全 4 認証方式の互換性 gate を満たす（Production promotion の条件。#43・#47 は非ブロッカーの追跡項目）
 - [ ] Stripe の本番審査が完了。ZeptoMail の本番 Agent・本番ドメインが Verified。Resend は撤去済みで、本番の設定に残っていない
 - [ ] 業務キーと Neon Auth 用の SMTP が別の Agent
