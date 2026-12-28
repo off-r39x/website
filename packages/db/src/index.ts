@@ -31,6 +31,15 @@ export { checkReadiness } from "./readiness.ts";
 export type { TransactionResult } from "./transaction.ts";
 export { transaction, withWorkerAdvisoryLock } from "./transaction.ts";
 export type {
+  AnnouncementAdminDetail,
+  AnnouncementAdminDetailRow,
+  AnnouncementAdminList,
+  AnnouncementAdminListInput,
+  AnnouncementAdminListRow,
+  AnnouncementStateValue,
+} from "./transactions/announcements.ts";
+export { createAnnouncementAdminRepository } from "./transactions/announcements.ts";
+export type {
   CapabilityDenialInput,
   CapabilityDenialResult,
 } from "./transactions/capability-denials.ts";
