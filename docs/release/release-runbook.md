@@ -109,9 +109,10 @@ W1〜W6 の決定（D-2、D-3、R-7、M-1、M-3 = JP、M-5、M-6）と PR-SPEC-M
 | W9 | Stripe 本番審査の状況を確認。Outlook.com への不達を Zoho に問い合わせる | 審査の残りの手続きが分かる。問い合わせの記録 |
 | W10 | **判断（1/22）:** QR の再発行（`API-ADM-TQR-001`）と、初期 Administrator の bootstrap（`SPEC-150 §20`）の担当と時期（担当1の手順書 N-5） | 日程に入る |
 | W11 | 法務表示（特定商取引法に基づく表記、利用規約、プライバシーポリシー）の下書き。**専門家の確認を推奨。** ZeptoMail の Data Center は JP | 下書きを専門家に渡す |
+| W13 | **Outlook.com への到達を再確認し、届かなければ対応を決める（2/12 まで）。** 送信 IP・Provider の変更、利用者への案内など。画面や仕様の変更が要るなら、M6（2/27）に間に合わせる | §4.4 (A) の条件のどちらで進めるかが決まる |
 | W13 | 法務表示の置き場所を決める（仕様と UI mock に画面がない。作業計画 O-10） | 担当2が画面を作れる |
 | W14 | 法務表示の確定。main の保護・既定ブランチの扱いを決める | M5（2/19）まで |
-| W16 | Stripe 本番審査の完了、本番の ZeptoMail Agent・ドメインを確認 | §4.4 (A) の該当項目が埋まる |
+| W16 | Stripe 本番審査の完了、本番の ZeptoMail Agent・ドメインを確認。**本番の Agent から Outlook.com への到達を確認** | §4.4 (A) の該当項目が埋まる |
 | W17 | 本番の Secret の投入を承認。**`production-business` の Authentication Key（staging とは別の値）を `api` にのみ配置**。**公開判定（3/12。§4.4 (A)）** | 公開日を確定する、または W19 以降へ動かす |
 | W18 | **公開の承認**。本番 API のデプロイ後、公開の承認の前に、**`production-business` の Webhook を登録して受信を確認**（§4.3）。§4.4 (B) がすべて埋まったら承認する | release accepted |
 
@@ -195,14 +196,14 @@ PR-L2-4a / 4b（Role）と PR-GK-4 / 5 はマージ済み。クリティカル�
 
 ### 3.1 W8〜W10: 環境とデプロイ CI（L3-8）
 
-`dev`（Railway・Neon）は担当1が 12/4 に初回デプロイした（#134）。ここから先は staging と production が対象。順 1 は W8、順 3 は W8〜W10、順 2・5・6 は W9、順 4 は W10 に置く。順 7（S-0）は済み。
+`dev`（Railway・Neon）は担当1が 12/4 に初回デプロイした（#134）。ここから先は staging と production が対象。順 1・順 4 の Access 保護は W8、順 3 は W8〜W9、順 5・6 は W9、順 2 は W10 に置く。**順 4 の Access 保護は、順 3 で Web を staging・preview へ初めてデプロイする前に終える**（`SPEC-180` `INF-VCL-002`）。表の番号は作業の識別用で、実施順ではない。順 7（S-0）は済み。
 
 | 順  | 作業                                                                                                                                                                                                                                    | 完了条件                                                                                               |
 | --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
 | 1   | Cloudflare Pages（staging / production、Direct Upload）、Railway（project `off-r39x` の environment `staging`・`production`・`dev` に、それぞれ api、email-worker、reconciliation-worker、rate-limit-redis。`SPEC-180 §14`）、Neon（staging）の枠を作る。Railway の PR environments（Bot を含む）を無効にし、CI に置く Railway credential は environment ごとの project token だけにして、GitHub の対応する protected Environment Secret に置く（`INF-RWY-007`・`INF-RWY-008`）。Account token・Workspace token は CI に置かない。production environment の service を GitHub からの自動 deploy に接続しない（`SPEC-180 §69`） | staging にデプロイ可能。`api` に `LIST_CURSOR_HMAC_KEY`（Sealed、環境ごとに新しく発行）と `LIST_CURSOR_HMAC_KEY_VERSION` を置く（PR-S0-3e 以降、ないと API が起動しない）。`dev` environment の `APP_ENV` は `development`（`INF-RWY-006`）。Secret は各 service の Sealed Variable にし、Shared Variables に置かない。environment を Duplicate Environment で作るときは、production を複製元にせず、最初の deploy の前に `INF-RWY-009` の 1〜3 を行い、deploy の後、利用を始める前に 4（identity validation と readiness の確認）を行う |
 | 2   | **#42〜#45 の外部事実の確認**（Railway ingress の forwarded header と `TRUSTED_PROXY_HOPS`、Redis の TLS・バージョン・`noeviction` / `maxmemory`）                                                                                      | **#42・#44・#45 は Production promotion をブロック**（#43 の TLS は非ブロッカー）。結果を Issue に記録 |
 | 3   | デプロイ CI（`release-manifest.json`、migration 順序、Pages Direct Upload、artifact identity 検証）                                                                                                                                     | `SPEC-180 §45.1` の順序で staging に流せる                                                             |
-| 4   | Cloudflare Access で staging と preview を保護（全到達経路を検証）。保護 header の実機確認（#31）                                                                                                                                       | 未ログインで全経路が遮断。production の公開ドメインは保護しない                                        |
+| 4   | **Web の最初のデプロイの前に**、Cloudflare Access で staging と preview を保護（アプリを含まない確認用のページで、全到達経路を検証）。保護 header の実機確認（#31）は、順 3 のデプロイの後に行う                                                                                                                                       | 未ログインで全経路が遮断。production の公開ドメインは保護しない                                        |
 | 5   | **Neon Auth の実機確認（ブラウザ側）**: 登録・ログイン・reset・Logout、Cookie、CSRF、Origin / CORS、Safari、4 認証方式。Issue #47〜#49                                                                                                  | 観測結果を記録。差異があれば担当1が UCR と中継の修正                                                   |
 | 6   | **ZeptoMail staging の Agent を準備**し、Neon Auth の SMTP を設定（`neon neon-auth config email-provider update` または管理画面）。送信テスト                                                                                           | 確認メール・Email OTP・Magic Link が合成の受信先に届く（S-2）                                          |
 | 7   | **S-0: Webhook の検証用受信先を準備**（業務 API とは別。使い捨ての HTTPS の受信口で、staging の Agent の Webhook にだけ登録する）。raw body と header を記録でき、個人情報を伏せて保存。公開インターネットから到達でき、HTTP 200 を返す | **Webhook の Verify（疎通確認）が 200 になる。** W2 末まで（S-5・S-6 の前提）                          |
@@ -310,7 +311,9 @@ mock と real は環境変数で切り替えられる状態を維持し、`e2e-u
 - [x] 仕様 PR（RELSCOPE、SEED、IDM、MAIL）がマージ済み（2026-12-24）
 - [ ] 決済の確定（L1-4）と照合（L3-4）がそろい、支払済みの Order が `AWAITING_PAYMENT` に残らない
 - [ ] staging 総合検証を行った main の SHA と、本番へ出す SHA が同じ
-- [ ] Outlook.com 宛てのメールの到達について結論が出ている（OPEN-MAIL-7）
+- [ ] Outlook.com 宛てのメール（OPEN-MAIL-7）が、次の**どちらか**を満たす。どちらも満たさなければ公開しない。「調査中」「問い合わせ中」は満たしたことにならない
+  - **到達する:** 本番で使う Agent・送信ドメインから Outlook.com の承認済みの試験用の宛先へ送り、確認メール（Neon Auth の SMTP）と業務メール（Send Mail API）の両方が受信箱に届いたことを、公開判定の前 1 週間以内に確認し、日時と結果を記録した
+  - **届かないまま公開する:** 運営者が、影響（登録の確認メールと購入確認メールを受け取れない利用者がいる）、採る対応（例: 登録・購入の前に別の宛先を使うよう案内する、問い合わせで救済する）、公開してよいと判断した理由を Issue に記録し、**その対応が staging で動くことを確認済み**。対応が仕様を変えるなら、UCR と仕様 PR もマージ済み
 - [ ] ZeptoMail のクレジットの残りと期限が、公開後の必要量を満たす
 - [ ] **本番へ出す main の SHA で**、G1〜G8・G10・G9 がすべて clean pass。G ごとの記録にある SHA が、本番へ出す SHA と一致する（`dev` や前の候補 SHA の結果では代えられない。`SPEC-180 §72`、ACC-TST-002）
 - [ ] **#42・#44・#45・#48・#49** の外部事実を確認し、全 4 認証方式の互換性 gate を満たす（Production promotion の条件。#43・#47 は非ブロッカーの追跡項目）
