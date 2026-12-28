@@ -17,6 +17,7 @@ import {
   createDatabase,
   createEntryOfferingAdminRepository,
   createEntryPurchaseRepository,
+  createOrderCancellationRepository,
   createOwnerOrderReadRepository,
   createPrincipalRepository,
   createPublicContentRepository,
@@ -32,7 +33,11 @@ import {
   type LogSink,
   readinessFailureRecord,
 } from "@off-r39x/observability";
-import { createStripeCheckoutCreator, createStripeLookup } from "@off-r39x/provider-stripe";
+import {
+  createStripeCheckoutCloser,
+  createStripeCheckoutCreator,
+  createStripeLookup,
+} from "@off-r39x/provider-stripe";
 import { createRedisRateLimitStore } from "@off-r39x/rate-limit-redis";
 import {
   createRateLimiter,
@@ -172,6 +177,17 @@ function assemble(config: ServerConfig, overrides: BootstrapOverrides) {
       eligibility: createPurchaseEligibilityRepository(database.pool),
       checkout,
       checkoutContinuation: checkout,
+    },
+    // SPEC-110 §30 step 3 / SPEC-150 REL-PAY-016: the owner's cancellation of an AWAITING_PAYMENT Order ends the Session with Stripe.
+    orderCancellation: {
+      store: createOrderCancellationRepository(database.pool),
+      closer: createStripeCheckoutCloser(
+        config.stripe.secretKey,
+        createStripeLookup(config.stripe.secretKey, logger),
+        logger,
+        undefined,
+        { now: monotonicNow },
+      ),
     },
     sponsorImageOrigins: config.sponsorImageOrigins,
     stripeReceiptAllowedHosts: config.stripeReceiptAllowedHosts,

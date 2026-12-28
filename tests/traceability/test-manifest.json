@@ -33350,7 +33350,7 @@
       ],
       "api_operation_ids": [],
       "db_constraint_names": [],
-      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (0011 included); the app_api_runtime, app_email_runtime and app_reconciliation_runtime pools connect over verified TLS with the test CA; the expected privileges are the hand-written constants of tests/harness/db/purchase-runtime-grants.ts (PR-L1-2c0, 0011), tests/harness/db/order-runtime-grants.ts (PR-L1-2e-0, 0013) and tests/harness/db/checkout-runtime-grants.ts (PR-L1-3b-0, 0015 on checkout_attempts and payment_bindings) and tests/harness/db/webhook-receipt-runtime-grants.ts (PR-L1-4a-0, 0016 and PR-L1-4a, 0017 on webhook_receipts), never read from the live database",
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (0011 included); the app_api_runtime, app_email_runtime and app_reconciliation_runtime pools connect over verified TLS with the test CA; the expected privileges are the hand-written constants of tests/harness/db/purchase-runtime-grants.ts (PR-L1-2c0, 0011), tests/harness/db/order-runtime-grants.ts (PR-L1-2e-0, 0013) and tests/harness/db/checkout-runtime-grants.ts (PR-L1-3b-0, 0015 on checkout_attempts and payment_bindings) and tests/harness/db/webhook-receipt-runtime-grants.ts (PR-L1-4a-0, 0016 and PR-L1-4a, 0017 on webhook_receipts) and tests/harness/db/confirmation-runtime-grants.ts (PR-L1-4b-0, the confirmation grants on orders, entry_sales_allocations, payment_bindings and webhook_receipts; matrix owned by TC-SEC-DB-001-017), never read from the live database",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -33358,9 +33358,9 @@
       "expected_http": null,
       "expected_domain_postconditions": [],
       "expected_db_postconditions": [
-        "app_api_runtime has table-level SELECT only (no other table-level privilege) on orders, order_items and entry_sales_allocations, column-level INSERT on exactly the plan's columns of those three tables, and column-level UPDATE on orders (state, terminal_at, updated_at) and entry_sales_allocations (state, released_at) only; it has column-level privileges only (no table-level privilege) on checkout_attempts (SELECT order_id, public_ref, attempt_no, creation_result from 0013 and id, stripe_idempotency_key, provider_request_started_at from 0015; INSERT order_id, attempt_no, stripe_idempotency_key, creation_result, provider_request_started_at; UPDATE creation_result, provider_request_started_at, provider_response_at, last_error_code, updated_at) and payment_bindings (SELECT order_id, payment_completed_at, stripe_receipt_url from 0013 and checkout_attempt_id, stripe_checkout_session_id, payment_deadline_at, is_active from 0015; INSERT order_id, checkout_attempt_id, stripe_checkout_session_id, checkout_session_created_at, amount_total, currency; no UPDATE) and webhook_receipts (0016: SELECT stripe_event_id, processing_state; INSERT stripe_event_id, event_type, stripe_object_id, stripe_account_id, livemode, processing_state, payload_sha256, canonical_snapshot; 0017: SELECT and UPDATE updated_at; no other UPDATE; no table-level privilege); refund_records is false for every privilege; app_email_runtime, app_runtime and PUBLIC hold nothing on any of the seven tables; app_reconciliation_runtime holds exactly the 0018 columns (matrix owned by TC-SEC-DB-001-016) and nothing on webhook_receipts and refund_records; has_column_privilege over every column of the seven tables, four roles and PUBLIC differs from the plan in no case",
-        "The column ACLs of the seven tables are exactly the app_api_runtime INSERT columns (0011, 0015 on the two Checkout tables and 0016 on webhook_receipts), UPDATE columns (0013, 0015, 0017) and SELECT columns (0013, 0015, 0016, 0017) above plus the app_reconciliation_runtime columns of 0018 (TC-SEC-DB-001-016), none grantable; the table ACLs name app_migrator and app_api_runtime SELECT (three tables) or app_migrator only (four tables) with no grant option; no runtime role may use the seven identity sequences",
-        "app_api_runtime SELECT succeeds on the three table-level tables and on the granted columns of checkout_attempts and payment_bindings; on those two, SELECT * and a SELECT naming each ungranted column (every live column of the table that is not granted, read from the catalog: Stripe payment intent and charge IDs, the response time, error code and the rest) are 42501, an INSERT naming an ungranted column and an UPDATE of an ungranted column (every binding column) are 42501, the granted Attempt UPDATE columns are accepted and the binding rows cannot be locked; on every table its UPDATE of an ungranted column, DELETE, TRUNCATE and an INSERT naming an ungranted column are 42501, and its granted INSERT columns alone reach NOT NULL (23502); every statement of app_email_runtime (SELECT 1 included) is 42501 on all seven tables; app_reconciliation_runtime holds 0018 columns on five of the seven tables: on orders, order_items and entry_sales_allocations it only reads its granted columns and is refused SELECT *, an UPDATE of an ungranted column, DELETE and TRUNCATE (the full matrix of those tables is TC-SEC-DB-001-016), on checkout_attempts and payment_bindings it runs the full per-table check of expectReconciliationPoolBehavior shared with TC-SEC-DB-001-016 (the granted SELECT columns read, an INSERT of the granted columns alone reaches NOT NULL, a granted UPDATE column passes the privilege check and the row locks pass where a column is updatable; SELECT *, SELECT, INSERT and UPDATE of every ungranted column, row locks where no column is updatable, DELETE and TRUNCATE are 42501), and on webhook_receipts and refund_records every statement of the role is 42501; on webhook_receipts, the granted columns read and app_api_runtime's SELECT 1 (naming no column) passes because it holds a column privilege, the granted INSERT columns alone reach NOT NULL (23502), the UPDATE of updated_at and the row locks pass (0017 grants an UPDATE column), and SELECT *, a SELECT naming each ungranted column, an INSERT naming an ungranted column, an UPDATE of every other column, DELETE and TRUNCATE are 42501; SELECT 1 / INSERT / UPDATE / DELETE / TRUNCATE on refund_records is 42501"
+        "app_api_runtime has table-level SELECT only (no other table-level privilege) on orders, order_items and entry_sales_allocations, column-level INSERT on exactly the plan's columns of those three tables, and column-level UPDATE on orders (state, terminal_at, updated_at; confirmed_at from the confirmation grants) and entry_sales_allocations (state, released_at; committed_at from the confirmation grants) only; it has column-level privileges only (no table-level privilege) on checkout_attempts (SELECT order_id, public_ref, attempt_no, creation_result from 0013 and id, stripe_idempotency_key, provider_request_started_at from 0015; INSERT order_id, attempt_no, stripe_idempotency_key, creation_result, provider_request_started_at; UPDATE creation_result, provider_request_started_at, provider_response_at, last_error_code, updated_at) and payment_bindings (SELECT order_id, payment_completed_at, stripe_receipt_url from 0013 and checkout_attempt_id, stripe_checkout_session_id, payment_deadline_at, is_active from 0015 and amount_total, currency from the confirmation grants; INSERT order_id, checkout_attempt_id, stripe_checkout_session_id, checkout_session_created_at, amount_total, currency; no UPDATE) and webhook_receipts (0016: SELECT stripe_event_id, processing_state; INSERT stripe_event_id, event_type, stripe_object_id, stripe_account_id, livemode, processing_state, payload_sha256, canonical_snapshot; 0017: SELECT and UPDATE updated_at; the confirmation grants: UPDATE processing_state, processed_at, last_error_code; no other UPDATE; no table-level privilege); refund_records is false for every privilege; app_email_runtime, app_runtime and PUBLIC hold nothing on any of the seven tables; app_reconciliation_runtime holds exactly the 0018 columns (matrix owned by TC-SEC-DB-001-016) and nothing on webhook_receipts and refund_records; has_column_privilege over every column of the seven tables, four roles and PUBLIC differs from the plan in no case",
+        "The column ACLs of the seven tables are exactly the app_api_runtime INSERT columns (0011, 0015 on the two Checkout tables and 0016 on webhook_receipts), UPDATE columns (0013, 0015, 0017, confirmation grants) and SELECT columns (0013, 0015, 0016, 0017, confirmation grants) above plus the app_reconciliation_runtime columns of 0018 (TC-SEC-DB-001-016), none grantable; the table ACLs name app_migrator and app_api_runtime SELECT (three tables) or app_migrator only (four tables) with no grant option; no runtime role may use the seven identity sequences",
+        "app_api_runtime SELECT succeeds on the three table-level tables and on the granted columns of checkout_attempts and payment_bindings; on those two, SELECT * and a SELECT naming each ungranted column (every live column of the table that is not granted, read from the catalog: Stripe payment intent and charge IDs, the response time, error code and the rest) are 42501, an INSERT naming an ungranted column and an UPDATE of an ungranted column (every binding column) are 42501, the granted Attempt UPDATE columns are accepted and the binding rows cannot be locked; on every table its UPDATE of an ungranted column, DELETE, TRUNCATE and an INSERT naming an ungranted column are 42501, and its granted INSERT columns alone reach NOT NULL (23502); every statement of app_email_runtime (SELECT 1 included) is 42501 on all seven tables; app_reconciliation_runtime holds 0018 columns on five of the seven tables: on orders, order_items and entry_sales_allocations it only reads its granted columns and is refused SELECT *, an UPDATE of an ungranted column, DELETE and TRUNCATE (the full matrix of those tables is TC-SEC-DB-001-016), on checkout_attempts and payment_bindings it runs the full per-table check of expectReconciliationPoolBehavior shared with TC-SEC-DB-001-016 (the granted SELECT columns read, an INSERT of the granted columns alone reaches NOT NULL, a granted UPDATE column passes the privilege check and the row locks pass where a column is updatable; SELECT *, SELECT, INSERT and UPDATE of every ungranted column, row locks where no column is updatable, DELETE and TRUNCATE are 42501), and on webhook_receipts and refund_records every statement of the role is 42501; on webhook_receipts, the granted columns read and app_api_runtime's SELECT 1 (naming no column) passes because it holds a column privilege, the granted INSERT columns alone reach NOT NULL (23502), the UPDATE of updated_at, processing_state, processed_at and last_error_code and the row locks pass (0017 and the confirmation grants give UPDATE columns), and SELECT *, a SELECT naming each ungranted column, an INSERT naming an ungranted column, an UPDATE of every other column, DELETE and TRUNCATE are 42501; SELECT 1 / INSERT / UPDATE / DELETE / TRUNCATE on refund_records is 42501"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [],
@@ -35177,8 +35177,8 @@
       "expected_http": null,
       "expected_domain_postconditions": [],
       "expected_db_postconditions": [
-        "has_table_privilege is false for every privilege of app_api_runtime, app_email_runtime, app_reconciliation_runtime, app_runtime and PUBLIC on the three tables; the table ACLs name only app_migrator, the only column ACL entries are the four 0013 SELECT entries of app_api_runtime on entry_tickets (public_ref, order_id, order_item_id, issuance_ordinal; none grantable, per tests/harness/db/order-runtime-grants.ts) and no runtime role may use the three identity sequences",
-        "SELECT 1, INSERT, UPDATE, DELETE and TRUNCATE from the three runtime pools are 42501 on every table, except that app_api_runtime reads the four granted entry_tickets columns; there SELECT * and a SELECT naming each ungranted column (every live entry_tickets column that is not granted, read from the catalog) are 42501, and INSERT, UPDATE, DELETE and TRUNCATE stay 42501"
+        "has_table_privilege is false for every privilege of app_api_runtime, app_email_runtime, app_reconciliation_runtime, app_runtime and PUBLIC on the three tables; the table ACLs name only app_migrator, the only column ACL entries are the four 0013 SELECT entries of app_api_runtime on entry_tickets (public_ref, order_id, order_item_id, issuance_ordinal) and its six INSERT entries of the confirmation grants (order_id, order_item_id, order_purpose, owner_profile_id, issuance_ordinal, state; PR-L1-4b-0), none grantable, per tests/harness/db/order-runtime-grants.ts and confirmation-runtime-grants.ts and no runtime role may use the three identity sequences",
+        "SELECT 1, INSERT, UPDATE, DELETE and TRUNCATE from the three runtime pools are 42501 on every table, except that app_api_runtime reads the four granted entry_tickets columns and inserts the six confirmation columns; there SELECT * and a SELECT naming each ungranted column (every live entry_tickets column that is not granted, read from the catalog) are 42501, the six granted INSERT columns alone reach NOT NULL (23502), an INSERT that adds valid_from is 42501, and UPDATE, DELETE and TRUNCATE stay 42501"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [],
@@ -35465,6 +35465,7 @@
       "expected_http": null,
       "expected_domain_postconditions": [
         "A new cause is one INSERT ... ON CONFLICT (business_cause_key) DO NOTHING with the derived key, PENDING and the context as JSON, and no transaction statement; the result is created",
+        "A source is written and bound only when it is set: an Entry cause binds the key, the type, the recipient, the Order, PENDING and the context (no source_reservation_id and no null), KARAOKE_RESERVATION_CONFIRMED binds both sources, and a KARAOKE_RESERVATION_CANCELED without an Order binds the Reservation and names no source_order_id",
         "An existing cause is reselected by a separate SELECT that writes nothing: the same content is existing and a different one is conflict; a reselect without a row is an error, never a second INSERT; a PostgreSQL error is rethrown unchanged"
       ],
       "expected_db_postconditions": [],
@@ -36006,8 +36007,8 @@
       "expected_domain_postconditions": [],
       "expected_db_postconditions": [
         "has_table_privilege is false for every privilege of app_api_runtime, app_email_runtime, app_reconciliation_runtime, app_runtime and PUBLIC on the two tables (no table-level privilege for anybody); the table ACLs name only app_migrator and no runtime role may use the two identity sequences",
-        "The only column ACL entries on the two tables are the eleven entries of app_api_runtime on consistency_review_cases (0012: SELECT on public_ref, dedupe_key, reason_code, auth_subject and resolved_at, INSERT on dedupe_key, reason_code and auth_subject; 0014: SELECT on order_id, INSERT on order_id and details; none grantable); notification_requests has only the three 0013 SELECT entries of app_api_runtime (source_order_id, notification_type, state; none grantable)",
-        "SELECT 1, INSERT, UPDATE, DELETE and TRUNCATE from the three runtime pools are 42501 on both tables, except that app_api_runtime keeps its 0012 and 0014 column privileges on consistency_review_cases (its UPDATE, DELETE and TRUNCATE stay 42501) and reads the three granted notification_requests columns; there SELECT * and a SELECT naming each ungranted column (every live notification_requests column that is not granted, read from the catalog) are 42501, and INSERT, UPDATE, DELETE and TRUNCATE stay 42501"
+        "The only column ACL entries on the two tables are the eleven entries of app_api_runtime on consistency_review_cases (0012: SELECT on public_ref, dedupe_key, reason_code, auth_subject and resolved_at, INSERT on dedupe_key, reason_code and auth_subject; 0014: SELECT on order_id, INSERT on order_id and details; none grantable); notification_requests has only the three 0013 SELECT entries of app_api_runtime (source_order_id, notification_type, state) and the ten of the confirmation grants (PR-L1-4b-0: INSERT on business_cause_key, notification_type, recipient_profile_id, source_order_id, state and render_context; SELECT on business_cause_key, recipient_profile_id, source_reservation_id and render_context), none grantable",
+        "SELECT 1, INSERT, UPDATE, DELETE and TRUNCATE from the three runtime pools are 42501 on both tables, except that app_api_runtime keeps its 0012 and 0014 column privileges on consistency_review_cases (its UPDATE, DELETE and TRUNCATE stay 42501) and reads the seven granted notification_requests columns (0013 and the confirmation grants) and inserts the six confirmation columns; there SELECT * and a SELECT naming each ungranted column (every live notification_requests column that is not granted, read from the catalog) are 42501, the six granted INSERT columns alone reach NOT NULL (23502), an INSERT that adds source_reservation_id is 42501, and UPDATE, DELETE and TRUNCATE stay 42501"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [],
@@ -36602,6 +36603,49 @@
       "critical": true
     },
     {
+      "test_case_id": "TC-SEC-DB-001-017",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "SEC-DB-001",
+        "SEC-DB-002",
+        "SEC-DB-003",
+        "DB-PAY-005",
+        "DB-ENT-001",
+        "DB-TQR-001",
+        "DB-XFN-001",
+        "DB-FK-004",
+        "SPEC-100-53",
+        "SPEC-100-57",
+        "SPEC-180-22.2",
+        "TST-GEN-004"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database; every repository migration before the confirmation grants file (NNNN_confirmation_grants.sql, found by name, not by number) applied by app_migrator from a temporary copy of the repository migrations (ACLs and catalog snapshotted), then that file applied with runMigrations from a second temporary copy (nothing later); the app_api_runtime, app_email_runtime and app_reconciliation_runtime pools connect over verified TLS with the test CA; the expected privileges are the hand-written constants of tests/harness/db/confirmation-runtime-grants.ts and of the earlier grant harness files, never read from the live database or the migration; synthetic rows written by the administrator (an Event and its Offering holding 2, an AWAITING_PAYMENT Entry Order of two tickets with its Order Item, HELD Allocation, Checkout Attempt and active payment binding, and a RECEIVED Webhook Receipt); consistency_review_cases is not part of the migration (plan U-1); fails, never skips, without the settings",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [],
+      "expected_db_postconditions": [
+        "The file is exactly seven column-level GRANT statements to app_api_runtime: UPDATE (confirmed_at) on orders, UPDATE (committed_at) on entry_sales_allocations, INSERT (order_id, order_item_id, order_purpose, owner_profile_id, issuance_ordinal, state) on entry_tickets, SELECT (amount_total, currency) on payment_bindings, INSERT (business_cause_key, notification_type, recipient_profile_id, source_order_id, state, render_context) and SELECT (business_cause_key, recipient_profile_id, source_reservation_id, render_context) on notification_requests, UPDATE (processing_state, processed_at, last_error_code) on webhook_receipts; with no PUBLIC, other role, sequence, ALL, grant option, DELETE, TRUNCATE, DDL, REVOKE, Case / Profile / Role / Refund / Audit / Checkout Attempt / Goods / Karaoke / QR table, Stripe identifier, receipt or completion column, Ticket validity or time column, sent_at, or Webhook digest, snapshot or Event ID; no payment_bindings, notification_requests or entry_tickets UPDATE; it follows the previous migration in the journal",
+        "The migration adds exactly 23 column ACL entries (6 SELECT, 12 INSERT, 5 UPDATE; all app_api_runtime, none grantable, no table ACL entry), takes none away, and every ACL entry of the other tables and of every other role and PUBLIC is identical before and after; the catalog is the same before and after the file (it holds no DDL; it is not compared with the release schema contract, which a later migration with DDL changes)",
+        "The live table, any-column and per-column privileges of app_api_runtime, app_email_runtime, app_reconciliation_runtime, app_runtime and PUBLIC on orders, entry_sales_allocations, entry_tickets, payment_bindings (with checkout_attempts), notification_requests and webhook_receipts equal the plan with no difference: app_api_runtime holds the earlier grants plus the confirmation columns, app_reconciliation_runtime exactly its 0018 columns and nothing on entry_tickets, notification_requests and webhook_receipts, the others nothing; no runtime role has a privilege on the identity sequences of the six tables",
+        "An app_api_runtime transaction runs every statement of the confirmation in the order of plan section 1.1 (Order -> Allocation -> Offering): reads the Binding's amount_total and currency by Session ID, locks the Order FOR UPDATE, the Allocations FOR UPDATE in id order and their Offering FOR UPDATE in id order, reads the Order Items in line order and the Event name, moves the Allocation HELD to COMMITTED with committed_at and the Offering counters by its quantity (held_quantity - 2, committed_quantity + 2), inserts two VALID Tickets (ordinals 1 and 2, RETURNING public_ref and issuance_ordinal only), moves the Order AWAITING_PAYMENT to CONFIRMED with confirmed_at, writes the ENTRY_PURCHASE_CONFIRMED request (SPEC-120 section 10 render context) by calling enqueueNotificationRequest of packages/db on that app_api_runtime transaction (created, then existing for the same input; the INSERT it sends passes the column grants) and reads it back PENDING with source_reservation_id NULL and the render context, and writes each result of SPEC-110 section 32 step 16 in one statement conditional on the processing_state and updated_at read before the transaction: FAILED_RETRYABLE (processed_at NULL, last_error_code set) under a savepoint that is rolled back, then PROCESSED (processed_at, last_error_code NULL), each returning one row; after ROLLBACK every row of the six tables and the Offering is as seeded",
+        "On each of the six tables app_api_runtime is refused with 42501: SELECT of every live column it does not hold, SELECT * and a statement mixing a granted and an ungranted column (where there is no table-level SELECT), an INSERT naming any other live column (identity and generated ones with DEFAULT), UPDATE of every ungranted column alone or with a granted one (each assigning DEFAULT, so the refusal is the missing UPDATE privilege and not a missing SELECT), row locks where no column is updatable (entry_tickets, payment_bindings, notification_requests), DELETE and TRUNCATE; the granted INSERT columns alone reach NOT NULL (23502), each granted UPDATE column passes the privilege check and the row locks pass on orders, entry_sales_allocations and webhook_receipts; named: every payment_bindings UPDATE (activation, completion, Stripe IDs, receipt URL, amount, currency) and the Stripe ID read, an entry_tickets INSERT with valid_from, valid_until, issued_at, state_changed_at or public_ref and any Ticket UPDATE, a notification_requests INSERT with source_reservation_id, sent_at, created_at or updated_at and any UPDATE or sent_at read, UPDATE of the Order money, owner, purpose and reference and of the Allocation quantity, Offering, hold time and Order, UPDATE of the Webhook Event ID, digest, snapshot, type and receipt time and the read of processed_at and last_error_code, and no INSERT or SELECT on the Case target columns payment_binding_id, entry_ticket_id and checkout_attempt_id; row counts are unchanged",
+        "app_email_runtime and app_reconciliation_runtime are refused with 42501 the UPDATE of confirmed_at, committed_at, processing_state, processed_at and last_error_code, the INSERT of the confirmation columns into entry_tickets and notification_requests, and the SELECT of amount_total, currency, business_cause_key and render_context"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
       "test_case_id": "TC-INF-HLT-006-022",
       "level": "DB",
       "suite": "db",
@@ -36710,6 +36754,42 @@
       "critical": true
     },
     {
+      "test_case_id": "TC-INF-HLT-006-026",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "INF-HLT-006",
+        "SPEC-170-22-9",
+        "REL-DB-012",
+        "INF-RBK-002",
+        "DB-MIG-003"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database in UTC and READ COMMITTED; only the repository migrations before the confirmation grants file (NNNN_confirmation_grants.sql, found by name, not by number) applied (the build released before it); synthetic history committed before the file runs (Business Profiles, a Role Assignment, a CONFIRMED Entry Order with its COMMITTED Allocation, two Entry Tickets and an ENTRY_PURCHASE_CONFIRMED Notification Request, an AWAITING_PAYMENT Entry Order with its HELD Allocation, Checkout Attempt and payment binding, two Webhook Receipts (PROCESSED and RECEIVED), a Consistency Review Case); readiness evaluated from a temporary directory holding those migrations, with the fixed 0010 required catalog fixture as the old build's required catalog (0011 up to the migration before the file hold no DDL; asserted equal to the old live catalog; if a migration with DDL is merged before the file, the PR merged later replaces it with the fixture of the build before the file), not the current schema contract, which a later migration with DDL changes; then the file, and no later migration, applied by runMigrations from a temporary directory holding the migrations up to it",
+      "fixture_ids": [
+        "tests/fixtures/db/required-catalog-0010.json"
+      ],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "No business mutation"
+      ],
+      "expected_db_postconditions": [
+        "SPEC-170 section 22 item 8: every table keeps exactly its rows, ids and values after the confirmation grants; no table is added; app_api_runtime holds none of UPDATE on orders.confirmed_at, entry_sales_allocations.committed_at and webhook_receipts.processing_state, INSERT on entry_tickets.owner_profile_id and notification_requests.business_cause_key, SELECT on payment_bindings.amount_total and notification_requests.render_context before the file, and all seven after; it still holds no UPDATE on payment_bindings.stripe_payment_intent_id and no INSERT on entry_tickets.valid_from or notification_requests.source_reservation_id",
+        "Before and after the file the live catalog equals the old build's required catalog fixture exactly (no DDL; the required catalog records no ACL); after it the journal has one row beyond the old set, and the old build is Ready with no failures for the setup, API and Reconciliation identities (the API identity is the one whose privileges changed)"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "No readiness failure event"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
       "test_case_id": "TC-REVIEW-PORT-005",
       "level": "Unit",
       "suite": "unit",
@@ -36779,7 +36859,7 @@
       "fault_points": [],
       "expected_http": null,
       "expected_domain_postconditions": [
-        "Both statements of enqueueNotificationRequest are built from the Drizzle declaration of app.notification_requests and sent in array row mode: the INSERT lists every column with default for the unset ones, binds the seven written values and is ON CONFLICT (business_cause_key) DO NOTHING RETURNING business_cause_key; the reselect is one comparison of the type, the recipient, the two sources (IS NOT DISTINCT FROM, bigint) and the render context (jsonb) with bound values, by the Business Cause key"
+        "Both statements of enqueueNotificationRequest are sent in array row mode. The INSERT names only the columns it writes, because PostgreSQL asks for the INSERT privilege of a column written as DEFAULT or NULL too and migration 0020 grants app_api_runtime business_cause_key, notification_type, recipient_profile_id, source_order_id, state and render_context: INSERT INTO app.notification_requests (business_cause_key, notification_type, recipient_profile_id[, source_order_id][, source_reservation_id], state, render_context) VALUES ($1, $2, $3::bigint, ..., $n::jsonb) ON CONFLICT (business_cause_key) DO NOTHING RETURNING business_cause_key, with each source column present only when its value is set and every value bound; it is an sql template with the identifiers from the Drizzle table declaration (a DEV-DB-004 exception, PR #174 review, as for the Case INSERT). The reselect is built from the Drizzle declaration of app.notification_requests: one comparison of the type, the recipient, the two sources (IS NOT DISTINCT FROM, bigint) and the render context (jsonb) with bound values, by the Business Cause key"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -37257,6 +37337,271 @@
       ],
       "expected_db_postconditions": [
         "The requests leave every row and updated_at of the public tables unchanged"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-011-001",
+      "level": "API",
+      "suite": "api",
+      "upstream_rule_ids": [
+        "TST-API-011",
+        "API-PUB-006",
+        "API-PUB-007",
+        "API-PUB-008",
+        "API-PUB-009",
+        "API-PUB-KRK-001",
+        "API-PUB-KRK-002",
+        "API-PUB-KRK-003",
+        "API-PUB-KRK-004",
+        "API-PUB-KRK-005",
+        "API-PUB-KRK-006",
+        "SPEC-110-26.3",
+        "UCR-110-029",
+        "API-PUB-READ-001",
+        "API-PUB-READ-002",
+        "API-PUB-READ-004",
+        "API-PUB-READ-006",
+        "UCR-110-004",
+        "KRK-AVL-001",
+        "KRK-AVL-002",
+        "KRK-AVL-003",
+        "KRK-AVL-004",
+        "KRK-AVL-005",
+        "KRK-TIM-003",
+        "KRK-TIM-004",
+        "BR-SAL-003",
+        "BR-SAL-004",
+        "BR-SAL-005",
+        "FR-PUB-008",
+        "FR-KRK-001",
+        "FR-KRK-002",
+        "FR-KRK-003",
+        "FR-KRK-004",
+        "FR-KRK-005",
+        "FR-KRK-006",
+        "FR-KRK-007",
+        "SPEC-110-6",
+        "SPEC-110-9",
+        "SPEC-110-19",
+        "SPEC-110-21",
+        "SEC-API-022",
+        "SEC-ABU-017",
+        "SEC-ABU-019",
+        "ACC-BIZ-010",
+        "ACC-BIZ-014"
+      ],
+      "system_invariant_ids": ["INV-010-08"],
+      "api_operation_ids": ["API-PUB-006", "API-PUB-007", "API-PUB-008", "API-PUB-009"],
+      "db_constraint_names": [],
+      "preconditions": "createApp with the recording PublicContentStore (AppDependencies.publicContent) with DI fault injection (FP.DB.INSIDE_STATEMENT; PUBLIC.STORE_THROWS, PUBLIC.MULTIPLE_EVENTS and PUBLIC.MULTIPLE_CONFIGURATIONS are this harness's own injection points, not SPEC-170 Fault Points) and the in-memory rate limit; a stub token verifier and Principal store that must never be called; no database; the store's Karaoke rows carry the database's salesNotStarted / salesClosed / paymentWindowTooShort judgement and the Asia/Tokyo business date and hour; no Karaoke purchase Operation is registered in this release, and the registered case is exercised on the public route builder with a registry that also holds API-PUR-KRK-001",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": ["FP.DB.INSIDE_STATEMENT", "FP.RATELIMIT.STORE_UNAVAILABLE"],
+      "expected_http": [200, 400, 404, 405, 429, 500, 503],
+      "expected_domain_postconditions": [
+        "Each of API-PUB-006 / 007 / 008 / 009 answers exactly { data, meta: { request_id } } with Cache-Control no-store and one call of its own store method; POST / PUT / PATCH / DELETE are 405 with Allow: GET, HEAD and no store call; without publicContent the routes are 503 TEMPORARY_UNAVAILABLE",
+        "Query is an empty strict object: any parameter is 400 VALIDATION_FAILED (details null) with no store call; a {date} that is not a real YYYY-MM-DD calendar date of year 0001..9999 and a slot_ref that is not a canonical UUID (nil, max, version 0, variant c, no hyphens, URN, spaces) are 400 before any read; an upper-case slot_ref is read as its lower-case form",
+        "In this release every Slot that is not HELD or SOLD is SALES_STOPPED whatever the sales period says and available_count is 0; HELD and SOLD keep their reasons; the sales guide is SALES_NOT_STARTED, SALES_CLOSED, then SALES_STOPPED (SUSPENDED or no purchase Operation); with the purchase Operation registered the Slot order is HELD, SOLD, Slot stop, not started, closed, SUSPENDED, payment window too short, else AVAILABLE and available_count follows",
+        "The sales guide, a bucket, a Slot and the Slot detail carry exactly the documented fields (no state, cycle_end, Scope, counter, sale_control_state, configuration ref or Internal ID); sale_dates are the store's dates; buckets and slots keep the store's order; a day without a Slot and no Event or no configuration are items: [] for 007 / 008 and 404 RESOURCE_NOT_FOUND for 006 / 009 (also an unknown slot_ref)",
+        "Two Events or two configurations are 500 INTERNAL_ERROR for the four Operations (an unknown slot_ref and a day without a Slot included); a configuration value or Slot value the schema cannot carry (non-finite instant, unknown state or Sale Control State, a Slot without a business date) is 503 TEMPORARY_UNAVAILABLE for the Operations that read it, also on a day without a Slot or for an unknown slot_ref (configuration values); unavailable is 503 DATABASE_TEMPORARY_FAILURE; never an empty list or available_count 0",
+        "No token is verified and no Principal read, with or without Authorization / Cookie; one Stage 1 public_read evaluation; the 21st request from one IP within 10 s is 429 RATE_LIMIT_EXCEEDED with an integer Retry-After and the store called 20 times; a rate limit store failure is 503 with no store call; the completion log has the Operation ID and the route template (:date, :slot_ref), not the raw value; a failure of one public read does not fail the others"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-011-002",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "TST-API-011",
+        "API-PUB-006",
+        "API-PUB-007",
+        "API-PUB-008",
+        "API-PUB-009",
+        "API-PUB-KRK-001",
+        "API-PUB-KRK-002",
+        "API-PUB-KRK-003",
+        "API-PUB-KRK-004",
+        "API-PUB-KRK-005",
+        "API-PUB-KRK-006",
+        "SPEC-110-26.3",
+        "UCR-110-029",
+        "SPEC-110-9",
+        "SPEC-110-10",
+        "SPEC-110-27"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-PUB-006", "API-PUB-007", "API-PUB-008", "API-PUB-009"],
+      "db_constraint_names": [],
+      "preconditions": "Zod schemas publicBusinessDateParamSchema, slotRefParamSchema, publicKaraokeSalesSchema, publicKaraokeBucketListSchema, publicKaraokeSlotSchema, publicKaraokeSlotListSchema and publicKaraokeSlotDetailSchema of @off-r39x/api-contract; no database",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "publicBusinessDateParamSchema keeps a real calendar date of year 0001..9999 (a leap day included) and refuses a date that does not exist, year 0000, year 10000 and any value that is not exactly YYYY-MM-DD",
+        "slotRefParamSchema keeps a lower-case canonical UUID, lower-cases an upper- or mixed-case one and refuses nil, max, version 0, variant c, no hyphens, URN, spaces and non-strings",
+        "The Slot, Slot list and Slot detail schemas accept the section 27 shape and refuse an inconsistent availability, a reason outside the six, a missing key, every withheld key (state, cycle_end, Scope, counters, refs, Internal ID) and an instant the contract cannot carry",
+        "The sales guide schema refuses the Slot reasons and SOLD_OUT, standard minutes other than 15 and 5, a limit outside 1..2147483647, an inconsistent availability, and sale_dates that are not ascending distinct real dates; the bucket schema refuses an hour outside 0..23, a total below 1, available_count above total_count and hours that are not ascending and distinct"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-API-011-003",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "TST-API-011",
+        "API-PUB-006",
+        "API-PUB-007",
+        "API-PUB-008",
+        "API-PUB-009",
+        "API-PUB-KRK-001",
+        "API-PUB-KRK-002",
+        "API-PUB-KRK-003",
+        "API-PUB-KRK-004",
+        "API-PUB-KRK-005",
+        "API-PUB-KRK-006",
+        "SPEC-110-26.3",
+        "UCR-110-029",
+        "UCR-110-004",
+        "KRK-AVL-001",
+        "KRK-AVL-004",
+        "KRK-AVL-005",
+        "KRK-TIM-004",
+        "BR-SAL-003",
+        "BR-SAL-004",
+        "BR-SAL-005",
+        "BR-KRK-003",
+        "BR-KRK-005",
+        "BR-KRK-012"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-PUB-006", "API-PUB-007", "API-PUB-008", "API-PUB-009"],
+      "db_constraint_names": [],
+      "preconditions": "Pure functions evaluatePublicKaraokeSalesAvailability / evaluatePublicKaraokeSlotAvailability compared with evaluatePublicSaleAvailability and evaluatePurchaseEligibility (@off-r39x/domain), isPurchaseMounted (apps/api routes/public.ts) and the readKaraokeSales / listKaraokeBuckets / listKaraokeSlots / readKaraokeSlot services on a stub store; the period and payment window inputs are booleans judged by the database; no clock; no database",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "The Slot reason is the first of HELD, SOLD, Slot SALES_STOPPED or no Karaoke purchase Operation (SALES_STOPPED), not started, closed, SUSPENDED (SALES_STOPPED), payment window too short, else AVAILABLE with null, for all 128 inputs; AVAILABLE is exactly when evaluatePurchaseEligibility (KARAOKE, no own Hold or Reservation, limit 1) is purchasable; no input is AVAILABLE without the purchase Operation; an unknown Slot State or Sale Control State throws",
+        "The sales guide judgement equals evaluatePublicSaleAvailability with remaining capacity for all 16 inputs and never answers SOLD_OUT",
+        "The services map no Event / no configuration (not_found for 006 and 009, an empty list for 007 and 008), two Events or configurations (inconsistent), a database failure (database_unavailable); the configuration values are validated before a 404 or an empty list; a Slot without a business date anywhere in the Event, an unknown state and a non-finite instant are invalid_row; buckets count every Slot of an hour once, in hour order, with available_count by the Slot judgement"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-API-011-004",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "TST-API-011",
+        "API-PUB-006",
+        "API-PUB-007",
+        "API-PUB-008",
+        "API-PUB-009",
+        "API-PUB-KRK-001",
+        "API-PUB-KRK-002",
+        "API-PUB-KRK-003",
+        "API-PUB-KRK-004",
+        "API-PUB-KRK-005",
+        "API-PUB-KRK-006",
+        "SPEC-110-26.3",
+        "UCR-110-029",
+        "API-PUB-READ-002",
+        "KRK-TIM-003",
+        "KRK-TIM-004",
+        "KRK-AVL-005",
+        "SPEC-110-51",
+        "SPEC-100-28",
+        "DB-KRK-001"
+      ],
+      "system_invariant_ids": ["INV-010-08"],
+      "api_operation_ids": ["API-PUB-006", "API-PUB-007", "API-PUB-008", "API-PUB-009"],
+      "db_constraint_names": [],
+      "preconditions": "Real PostgreSQL 17 (TEST_DATABASE_URL, TEST_DATABASE_CA, own database per file); migrations applied; synthetic events, Sales Configuration, Scope, Slot, Hold and Reservation rows inserted by the setup identity; reads run as app_api_runtime over verified TLS; fails, never skips, without the settings; the period and payment window boundary cases read through a pool whose search_path resolves statement_timestamp() to a fixed instant (tests/harness/db/fixed-statement-clock.ts, checked before use); the CHECK constraints on the Karaoke tables are dropped for the non-finite and unknown-value cases and put back afterwards",
+      "fixture_ids": [],
+      "clock_instant": "DB time: statement_timestamp() of the read statement; the boundary cases fix it at 2030-06-15T12:00:00.000500Z through the pool's search_path, no JavaScript clock",
+      "concurrency_seed": null,
+      "fault_points": ["FP.DB.BEFORE_TRANSACTION"],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "readKaraokeSales returns the configuration (lossless price, UTC instants with milliseconds, 15 + 5 minutes, control state, period flags) and the distinct Asia/Tokyo business dates of every Slot of every state in ascending order; no Event or no configuration is no_configuration, two Events multiple_events, two configurations multiple_configurations, with no row",
+        "listKaraokeDaySlots returns every Slot of the business date whatever its state in usage_start ASC, public_ref ASC order with the Asia/Tokyo date and hour, exact to the microsecond at the day boundary; a Slot belongs to the Asia/Tokyo calendar date of its usage_start also on a day with a repeated hour (both 00:30 of 1948-09-12 are 09-12 hour 0 in the day reads, the detail and the sale dates); a date without a Slot is ok with no items and the configuration; the counts come before the Slot lookup; the row has exactly the seven public fields and no id, cycle end, Scope, generation key, Hold, Order, Reservation or counter",
+        "readKaraokeSlot finds each Slot with the same row as the list (a HELD Slot with an expired ACTIVE Hold is HELD), not_found carries the configuration; the date and the ref are bound parameters",
+        "The start of the sale is included and the end excluded, and paymentWindowTooShort is statement_timestamp() >= usage_end - 30 minutes, to the microsecond, in timestamptz, without overflowing for a usage_end within 30 minutes of the lowest timestamptz; a non-finite instant, an unknown state or Sale Control State and a Slot without a business date (infinity, -infinity, JST year 10000, before year 0001, the lowest timestamptz) are passed on, never thrown or filtered, and flagged (hasInvalidSlot, hasUndatableSlot, null date and hour); JST 9999-12-31 23:00 and 0001-01-01 00:00 are business dates and JST 10000-01-01 00:00 is not",
+        "An unreachable database is { status: 'unavailable' } for the three reads"
+      ],
+      "expected_db_postconditions": [
+        "The three reads leave every row and updated_at of events, the three Karaoke tables, holds, reservations, orders, order items and profiles unchanged"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-011-005",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "TST-API-011",
+        "API-PUB-006",
+        "API-PUB-007",
+        "API-PUB-008",
+        "API-PUB-009",
+        "API-PUB-KRK-001",
+        "API-PUB-KRK-002",
+        "API-PUB-KRK-003",
+        "API-PUB-KRK-004",
+        "API-PUB-KRK-005",
+        "API-PUB-KRK-006",
+        "SPEC-110-26.3",
+        "UCR-110-029",
+        "API-PUB-READ-002",
+        "API-PUB-READ-006",
+        "UCR-110-004",
+        "KRK-AVL-005",
+        "SPEC-110-9",
+        "SPEC-110-51",
+        "DB-KRK-001"
+      ],
+      "system_invariant_ids": ["INV-010-08"],
+      "api_operation_ids": ["API-PUB-006", "API-PUB-007", "API-PUB-008", "API-PUB-009"],
+      "db_constraint_names": [],
+      "preconditions": "createApp with createPublicContentRepository on a real PostgreSQL 17 as app_api_runtime over verified TLS (TEST_DATABASE_URL, TEST_DATABASE_CA, own database per file) and the in-memory rate limit; synthetic rows inserted by the setup identity; no Karaoke purchase Operation is registered in this release",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": ["FP.DB.BEFORE_TRANSACTION"],
+      "expected_http": [200, 400, 404, 500, 503],
+      "expected_domain_postconditions": [
+        "The four Operations return the whole expected bodies (every Slot of every state, SALES_STOPPED except HELD and SOLD, available_count 0, sale_dates, hours in Asia/Tokyo, both 00:30 of 1948-09-12 served on 09-12 hour 0) with Cache-Control no-store and no Internal ID, non-public reference, Hold, Order or Profile value; 400 for a bad date or slot_ref before any read; 404 for an unknown slot_ref and no Event or configuration (006 / 009), empty lists (007 / 008); 500 for two Events or two configurations",
+        "A value the contract cannot carry (a configuration period, a Slot instant, state or business date) is 503 TEMPORARY_UNAVAILABLE for the Operations that read it, and 503 for one Karaoke Operation does not make the Goods list or the Entry Offering list 503",
+        "An unreachable database is 503 DATABASE_TEMPORARY_FAILURE for the four Operations"
+      ],
+      "expected_db_postconditions": [
+        "The requests leave every row and updated_at of the public and Karaoke tables unchanged"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [],
@@ -49763,6 +50108,613 @@
       ],
       "sensitivity_class": "synthetic",
       "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-PAY-016-001",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "REL-PAY-016",
+        "SPEC-150-11",
+        "SPEC-150-9",
+        "REL-TMO-001",
+        "REL-TMO-003",
+        "REL-PAY-008",
+        "PAY-FLR-002",
+        "REL-PAY-014",
+        "REL-RTY-001",
+        "TST-REL-001",
+        "TST-REL-002",
+        "SPEC-170-32",
+        "SPEC-170-49",
+        "UCR-150-010",
+        "INV-010-10"
+      ],
+      "system_invariant_ids": [
+        "INV-010-10"
+      ],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "createStripeCheckoutCloser (SPEC-150 REL-PAY-016) with the production createStripeLookup on the Stripe closure double (tests/harness/providers/stripe-closure-double.ts: GET and POST expire of one Checkout Session, an Idempotency-Key store, per-call scripts, hooks) and the recording logger that goes through the real createLogger (tests/harness/providers/stripe-log-rig.ts); fake timers for setTimeout and Date; synthetic cs_test_ Session IDs, synthetic UUID refs and sk_test_synthetic only; written before PR-L1-2e-4 C2, so every case fails until createStripeCheckoutCloser exists; for a 2xx processed after the deadline the clock of deps.now passes the deadline as soon as the double answered the expire; for an exception that is not a Stripe error the SDK client of the Provider package is replaced (vi.mock of client.ts, this file only) and the lookups are stubs",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "status_5xx",
+        "status_408",
+        "status_409_in_use",
+        "rate_limited_429",
+        "definitive_4xx",
+        "connection_error",
+        "connection_refused",
+        "invalid_json_body",
+        "json_scalar",
+        "redirect_307",
+        "stalled_body",
+        "abort_ignored_deadline",
+        "accepted_then_response_lost",
+        "status_409_idempotency_other",
+        "late_invalid_response",
+        "unexpected_exception"
+      ],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "(A0) an Attempt ref that is not a lowercase canonical UUID (an uppercase one is not lowered) and a Session id that is not cs_ + [A-Za-z0-9_]+ give UNRESOLVED with no Provider call and no record",
+        "(a) a first lookup that shows complete and paid is PAID, one that shows expired and unpaid is UNPAID_AND_CLOSED, each with one GET and no expire",
+        "(b) an open Session is expired once and a 2xx answer for the same Session that is expired and unpaid is UNPAID_AND_CLOSED with GET, POST expire only (no last lookup)",
+        "(c) every other answer of the expire (2xx of another id, a shape that is wrong, not expired and unpaid, JSON scalar, non-JSON, 3xx, 5xx, 409 in use or unreadable or of another error or an idempotency_error that is not in use (with another code or without a code), 429, 401, 403, 400, 408, 404, a deadline, a lost answer, a refused or reset connection, a cut body, a 2xx of a wrong shape that is processed after the deadline, an exception that is not a Stripe error before any answer (the SDK client replaced in that case only)) is followed by exactly one more lookup (GET, POST expire, GET) that alone decides: expired and unpaid is UNPAID_AND_CLOSED, complete and paid is PAID, anything else (open, complete and unpaid, complete and no_payment_required, expired and paid, expired and no_payment_required, no status, a failed lookup, a bad URL, another Session id) is UNRESOLVED, and the expire is never repeated",
+        "(d) a first lookup that fails (5xx, 401, 404, 429, a hang, a lost connection, another Session id, an open Session whose URL is not a Checkout URL) or shows complete and unpaid, complete and no_payment_required, expired and paid, expired and no_payment_required or no status is UNRESOLVED with one GET and no expire; a Session the Provider does not know is UNRESOLVED",
+        "(e) one closure sends at most three calls and at most one expire; every call is aborted 10000 ms after it started and the closure settles within 30 seconds; no timer sends anything again; the expire is sent with redirect manual",
+        "The port never throws: a lookup that throws, rejects or answers nothing, a logger that throws or refuses every record, give UNRESOLVED (or the decided result); the Order ref is neither checked nor sent; repeating the closure of a closed Session is UNPAID_AND_CLOSED again with a lookup only"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [
+        "Per closure: GET, then POST expire only for an open Session, then GET only when the expire did not confirm the closure; never more than one expire and three calls"
+      ],
+      "expected_observability": [
+        "payment.checkout.provider_call",
+        "reliability.timeout.occurred"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-PAY-016-002",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "REL-PAY-016",
+        "REL-GEN-008",
+        "SPEC-150-8",
+        "SPEC-070-30",
+        "SEC-PAY-009",
+        "SPEC-170-32",
+        "INV-010-10"
+      ],
+      "system_invariant_ids": [
+        "INV-010-10"
+      ],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "createStripeCheckoutCloser (SPEC-150 REL-PAY-016) with the production createStripeLookup on the Stripe closure double (tests/harness/providers/stripe-closure-double.ts: GET and POST expire of one Checkout Session, an Idempotency-Key store, per-call scripts, hooks) and the recording logger that goes through the real createLogger (tests/harness/providers/stripe-log-rig.ts); fake timers for setTimeout and Date; synthetic cs_test_ Session IDs, synthetic UUID refs and sk_test_synthetic only; written before PR-L1-2e-4 C2, so every case fails until createStripeCheckoutCloser exists",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "status_5xx",
+        "accepted_then_response_lost"
+      ],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "(f) the expire is POST /v1/checkout/sessions/{the Session of the request}/expire with Idempotency-Key exactly checkout-expire:<the Attempt public_ref> and an empty body; the lookups carry no Idempotency-Key",
+        "The key is the same on a second closure of the same Attempt (a replay answered with the first result), on another closure instance, after a failed expire and for every kind of answer; another Attempt gives another key; the key holds neither the Order ref nor the Session id; the result carries no key"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [
+        "Every expire of an Attempt carries the same Idempotency-Key checkout-expire:<Attempt ref>; it is derived, not stored"
+      ],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-PAY-010-201",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "OBS-PAY-010",
+        "OBS-PAY-002",
+        "SPEC-160-22",
+        "SPEC-160-25",
+        "SPEC-160-59-74",
+        "REL-PAY-016",
+        "TST-OBS-001",
+        "INV-010-10"
+      ],
+      "system_invariant_ids": [
+        "INV-010-10"
+      ],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "createStripeCheckoutCloser (SPEC-150 REL-PAY-016) with the production createStripeLookup on the Stripe closure double (tests/harness/providers/stripe-closure-double.ts: GET and POST expire of one Checkout Session, an Idempotency-Key store, per-call scripts, hooks) and the recording logger that goes through the real createLogger (tests/harness/providers/stripe-log-rig.ts); fake timers for setTimeout and Date; synthetic cs_test_ Session IDs, synthetic UUID refs and sk_test_synthetic only; written before PR-L1-2e-4 C2, so every case fails until createStripeCheckoutCloser exists; a clock of deps.now with scripted values (the deadline is reached before the request leaves), a clock that throws after the expire request reached Stripe, a clock that passes the deadline as soon as the double answered the expire (an answer processed late), and, for an exception that is not a Stripe error before any answer, the SDK client of the Provider package replaced (vi.mock of client.ts, this file only) with stub lookups",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "status_5xx",
+        "status_408",
+        "status_409_in_use",
+        "rate_limited_429",
+        "definitive_4xx",
+        "connection_error",
+        "connection_refused",
+        "invalid_json_body",
+        "json_scalar",
+        "redirect_307",
+        "stalled_body",
+        "abort_ignored_deadline",
+        "latency",
+        "not_sent_deadline",
+        "unexpected_exception",
+        "status_409_idempotency_other",
+        "late_invalid_response"
+      ],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "(g) every Provider call of a closure is one payment.checkout.provider_call (the lookups unchanged: no target; the expire also when it was never sent) and the expire's record is classified by REL-PAY-016: success INFO/SUCCESS/SUCCESS; 2xx of a wrong shape and 1xx/3xx WARN/PENDING/UNKNOWN_RESULT STRIPE_INVALID_RESPONSE; 5xx UNKNOWN_RESULT STRIPE_SERVER_ERROR; 409 in use or unreadable UNKNOWN_RESULT STRIPE_IDEMPOTENCY_IN_USE; 409 idempotency_error that is not in use (another code or no code, B6a) PERMANENT_FAILURE STRIPE_IDEMPOTENCY_MISMATCH; 409 of another Stripe error (B6b), 400, 404, a 4xx without a type or with an unreadable body PERMANENT_FAILURE STRIPE_REQUEST_REJECTED; a 4xx other than 400 and 409 whose body is an idempotency_error is decided by its status (404 and 422 STRIPE_REQUEST_REJECTED, 403 STRIPE_AUTHENTICATION_FAILED, 408 STRIPE_REQUEST_TIMEOUT, 429 TEMPORARY_FAILURE STRIPE_RATE_LIMITED) and a 400 idempotency_key_in_use is STRIPE_REQUEST_REJECTED; a 2xx of a wrong shape (another id, a JSON scalar) processed after the deadline UNKNOWN_RESULT PENDING STRIPE_INVALID_RESPONSE with one reliability.timeout.occurred (B2-late), and a 2xx of a valid shape processed after the deadline UNKNOWN_RESULT STRIPE_TIMEOUT with one; 429 TEMPORARY_FAILURE STRIPE_RATE_LIMITED; 401 and 403 PERMANENT_FAILURE STRIPE_AUTHENTICATION_FAILED; 400 idempotency_error other than idempotency_key_in_use (B9) PERMANENT_FAILURE STRIPE_IDEMPOTENCY_MISMATCH; 408 PERMANENT_FAILURE STRIPE_REQUEST_TIMEOUT; no status and the deadline UNKNOWN_RESULT STRIPE_TIMEOUT; a 4xx whose body is not finished at the deadline (400, 401, 409, 429) UNKNOWN_RESULT PENDING STRIPE_TIMEOUT with one reliability.timeout.occurred, whatever its status, and a 5xx whose body is not finished UNKNOWN_RESULT STRIPE_SERVER_ERROR with one; a connection refused, a name not found or a name resolution failure without a status and an expire that was not sent TEMPORARY_FAILURE (STRIPE_CONNECTION_ERROR, STRIPE_TIMEOUT for not sent); another connection failure UNKNOWN_RESULT STRIPE_CONNECTION_ERROR; an unexpected exception ERROR/FAILED/failure_class null UNEXPECTED_INTERNAL_ERROR, both when the clock throws after the request reached Stripe (B17 (1)) and when an exception that is not a Stripe error reaches the invocation before any answer (B17 (2): the expire of the SDK rejects, or building the SDK client throws; no timeout event, one last lookup, no exception text in a line)",
+        "The expire's record carries target_type CHECKOUT_ATTEMPT and target_ref of the Attempt, provider STRIPE, is_retry false, an integer duration_ms and the request_id, operation_id and operation_execution_id of the calling processing; it carries no provider_idempotency_fp, attempt_number, business_cause_ref or control_category; reliability.timeout.occurred follows it right after, with the same class and duration, only for a deadline of the call (hang, late 2xx, a 2xx of a wrong shape processed late, a status whose body is not finished, not sent)",
+        "No security.fail_closed.triggered and no reliability.unknown_result.opened; a logger that refuses or throws changes no result; no line holds the Secret, checkout-expire:, the Session ID, the Provider's message, a body or a connection error text"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "payment.checkout.provider_call",
+        "reliability.timeout.occurred"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-PAY-010-202",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "OBS-PAY-010",
+        "OBS-PAY-002",
+        "SPEC-160-25",
+        "SPEC-150-9",
+        "REL-GEN-003",
+        "TST-OBS-001",
+        "INV-010-10"
+      ],
+      "system_invariant_ids": [
+        "INV-010-10"
+      ],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "The production createStripeLookup(sk_test_synthetic, the recording logger through the real createLogger, a vi.fn transport that answers a synthetic Response with content-type application/json) and its Checkout Session (checkout(id)) lookup; real timers (a lookup that does not settle by itself would wait its 10 second deadline, so each case is bounded to 5 seconds of its own and to 15 seconds as a case); a process.on unhandledRejection listener per case; synthetic ids only; written before PR-L1-2e-4 C6, so the scalar cases fail until the lookup reads the body before the SDK (they wait the deadline, record STRIPE_TIMEOUT and make vitest report an unhandled error)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "json_scalar",
+        "invalid_json_body",
+        "status_5xx",
+        "definitive_4xx",
+        "body_cut",
+        "stalled_body"
+      ],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "A 200 whose body is true, 1, a string or null, and a 404 and a 503 whose body is true, give { kind: TEMPORARY_FAILURE } with one transport call, no unhandled rejection and no wait for the 10 second deadline",
+        "A valid object body is FOUND, a body that is not JSON is TEMPORARY_FAILURE STRIPE_INVALID_RESPONSE, a 404 Stripe error object is BLOCKED STRIPE_REQUEST_REJECTED and a 503 Stripe error object is TEMPORARY_FAILURE STRIPE_SERVER_ERROR, as before; a logger that throws changes no result",
+        "A body cut after its first chunk (ECONNRESET) is { kind: TEMPORARY_FAILURE } with one transport call (the SDK does not send it again) and no unhandled rejection; a body that never ends is { kind: TEMPORARY_FAILURE } at the 10 second deadline, as before"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "payment.checkout.provider_call: exactly one record for a scalar body (WARN, FAILED, failure_class TEMPORARY_FAILURE, error_code STRIPE_INVALID_RESPONSE, an integer duration_ms below 10000, no target_type, no target_ref); no reliability.timeout.occurred, no security.fail_closed.triggered, no record of the other lookup event; no line holds the body or the Secret",
+        "payment.checkout.provider_call for a cut body: exactly one record (WARN, FAILED, TEMPORARY_FAILURE, STRIPE_CONNECTION_ERROR) and no reliability.timeout.occurred; for a body that never ends: exactly one record (WARN, FAILED, TEMPORARY_FAILURE, STRIPE_TIMEOUT) and exactly one reliability.timeout.occurred"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-PAY-010-203",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "OBS-PAY-010",
+        "OBS-PAY-002",
+        "SPEC-160-25",
+        "SPEC-150-9",
+        "REL-GEN-003",
+        "TST-OBS-001",
+        "INV-010-10"
+      ],
+      "system_invariant_ids": [
+        "INV-010-10"
+      ],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "The production createStripeLookup(sk_test_synthetic, the recording logger through the real createLogger, a vi.fn transport that answers a synthetic Response with content-type application/json) and its Refund (refund(id)) lookup; real timers (a lookup that does not settle by itself would wait its 10 second deadline, so each case is bounded to 5 seconds of its own and to 15 seconds as a case); a process.on unhandledRejection listener per case; synthetic ids only; written before PR-L1-2e-4 C6, so the scalar cases fail until the lookup reads the body before the SDK (they wait the deadline, record STRIPE_TIMEOUT and make vitest report an unhandled error)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "json_scalar",
+        "invalid_json_body",
+        "status_5xx",
+        "definitive_4xx",
+        "body_cut",
+        "stalled_body"
+      ],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "A 200 whose body is true, 1, a string or null, and a 404 and a 503 whose body is true, give { kind: TEMPORARY_FAILURE } with one transport call, no unhandled rejection and no wait for the 10 second deadline",
+        "A valid object body is FOUND, a body that is not JSON is TEMPORARY_FAILURE STRIPE_INVALID_RESPONSE, a 404 Stripe error object is BLOCKED STRIPE_REQUEST_REJECTED and a 503 Stripe error object is TEMPORARY_FAILURE STRIPE_SERVER_ERROR, as before; a logger that throws changes no result",
+        "A body cut after its first chunk (ECONNRESET) is { kind: TEMPORARY_FAILURE } with one transport call (the SDK does not send it again) and no unhandled rejection; a body that never ends is { kind: TEMPORARY_FAILURE } at the 10 second deadline, as before"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "refund.provider_call: exactly one record for a scalar body (WARN, FAILED, failure_class TEMPORARY_FAILURE, error_code STRIPE_INVALID_RESPONSE, an integer duration_ms below 10000, no target_type, no target_ref); no reliability.timeout.occurred, no security.fail_closed.triggered, no record of the other lookup event; no line holds the body or the Secret",
+        "refund.provider_call for a cut body: exactly one record (WARN, FAILED, TEMPORARY_FAILURE, STRIPE_CONNECTION_ERROR) and no reliability.timeout.occurred; for a body that never ends: exactly one record (WARN, FAILED, TEMPORARY_FAILURE, STRIPE_TIMEOUT) and exactly one reliability.timeout.occurred"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-PAY-CHK-009-302",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "SPEC-070-11",
+        "PAY-CHK-009",
+        "PAY-FLR-002",
+        "UCR-150-010",
+        "SPEC-170-32",
+        "INV-010-10"
+      ],
+      "system_invariant_ids": [
+        "INV-010-10"
+      ],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "createStripeCheckoutCreator on the Stripe double of tests/harness/providers/stripe-double.ts (not changed) through tests/harness/providers/stripe-checkout-support.ts; a first request and a same-key replay; synthetic data only; this creation adapter of PR-L1-3a already meets the rule, so the case passes before PR-L1-2e-4 C2 and fixes the rule against a later parameter",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "accepted_then_response_lost"
+      ],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "(i) neither the first request nor the same-key replay of the creation of a Checkout Session carries a field that starts with after_expiration, and the top-level fields of the form are exactly mode, allowed_payment_method_types, adaptive_pricing, line_items, expires_at, success_url, cancel_url, client_reference_id and metadata"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [
+        "The creation params never enable the recovery of an expired Session (SPEC-070 section 11), so an Order never has a second payable Session"
+      ],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-003-212",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "API-ORD-002",
+        "REL-PAY-016",
+        "SPEC-110-30",
+        "INV-010-10"
+      ],
+      "system_invariant_ids": [
+        "INV-010-10"
+      ],
+      "api_operation_ids": [
+        "API-ORD-002"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "bootstrap() with a synthetic env (an sk_test_ fake key, example.test), a double of the database package (createDatabase and the three repositories of the login path), a double of the server and the memory rate limit store; createOrderCancellationRepository, createStripeLookup and createStripeCheckoutCloser are the real factories wrapped in spies (the same stubs as TC-API-CHK-001-301); written before the wiring exists",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "(a) the app that bootstrap builds mounts POST /api/v1/self/orders/:order_ref/cancel with a guard, a validator and a handler at least; (b) createApp receives orderCancellation whose store is what createOrderCancellationRepository made on database.pool and whose closer is what createStripeCheckoutCloser made with the configured Secret, a lookup that createStripeLookup made, the process logger and the process's monotonic clock (performance.now); (c) the purchase start is still passed"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-PAY-016-003",
+      "level": "Integration",
+      "suite": "integration",
+      "upstream_rule_ids": [
+        "REL-PAY-016",
+        "REL-RTY-006",
+        "TST-REL-001",
+        "SPEC-150-9",
+        "INV-010-10"
+      ],
+      "system_invariant_ids": [
+        "INV-010-10"
+      ],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "The production createStripeCheckoutCloser and createStripeLookup with their default transport (the global fetch and the SDK Fetch HTTP client) against a real node:http server that runs the Stripe closure double (asNodeHandler); fetch only has its destination changed (as l1-3a-stripe-checkout-transport.test.ts); a real closed port gives the ECONNREFUSED; synthetic data only; written before PR-L1-2e-4 C2",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "connection_refused",
+        "connection_reset",
+        "redirect_307",
+        "status_421"
+      ],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "(1) a refused connection (a real ECONNREFUSED) is a TEMPORARY_FAILURE record (STRIPE_CONNECTION_ERROR) and the closure ends with the last lookup (UNRESOLVED for an open Session); (2) a connection the server drops after it read the expire request is an UNKNOWN_RESULT record (PENDING) and neither the SDK nor fetch sends the POST again (one POST at the server with the same key), the last lookup decides (UNRESOLVED, or UNPAID_AND_CLOSED when the lost request had closed the Session); (3) a 307 and a 421 are not followed or sent again (one POST at the server) and a 307 is an UNKNOWN_RESULT record STRIPE_INVALID_RESPONSE; (4) a normal closure is GET, one POST with checkout-expire:<Attempt ref> and no body, UNPAID_AND_CLOSED"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [
+        "At most one expire request reaches the server in every case"
+      ],
+      "expected_observability": [
+        "payment.checkout.provider_call"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-PAY-002-201",
+      "level": "Security",
+      "suite": "security",
+      "upstream_rule_ids": [
+        "OBS-PAY-002",
+        "OBS-PAY-001",
+        "OBS-PAY-010",
+        "SPEC-160-11",
+        "SEC-PAY-009",
+        "REL-PAY-016",
+        "INV-010-08"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "The production closure and lookup on the Stripe closure double with the recording logger through the real createLogger; every first lookup (A0..A9 states and failures) and every answer of the expire and of the last lookup (B1..B17 of the plan, with B6a, B16, B17 (1) and (2) and B2-late each run as a case of its own: B16 by a clock that reaches the deadline before the request leaves, B17 (1) by a clock that throws after the expire reached the Provider, B17 (2) by an SDK client replaced in this file only (vi.mock of client.ts) with stub lookups, B2-late by a clock that passes the deadline once the double answered the expire) is run, with a test-mode Secret and a live-prefixed synthetic one (built from parts so the source holds no key-shaped literal); synthetic data only; written before PR-L1-2e-4 C2; a JSON scalar answer of the last lookup must not leave an unhandled error",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "status_5xx",
+        "status_409_in_use",
+        "status_408",
+        "rate_limited_429",
+        "definitive_4xx",
+        "connection_error",
+        "connection_refused",
+        "invalid_json_body",
+        "json_scalar",
+        "redirect_307",
+        "stalled_body",
+        "latency",
+        "abort_ignored_deadline",
+        "not_sent_deadline",
+        "unexpected_exception",
+        "status_409_idempotency_other",
+        "late_invalid_response"
+      ],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "The closure never throws and returns exactly {kind}; no log line and no result holds the Stripe Secret (test or live), checkout-expire:, the Session ID, the Provider's message, a body fragment, the Checkout URL, Bearer or Authorization or a connection error text; no security.fail_closed.triggered is written and the schema refuses no record; the Provider sees the key only as a Bearer token of the right kind and an Idempotency-Key only on the expire; the expire's record names the Attempt (target CHECKOUT_ATTEMPT) and no other identifier of the Provider call; an input the adapter does not use (an uppercase or malformed Attempt ref, a Session id with a path, a key-shaped Session id) gives UNRESOLVED with no call and no log line; the Session id is only in the path; the same non-output holds for B16, B17 (1), B17 (2) (the text of the exception that is not a Stripe error is in no line; its record is failure_class null, ERROR, UNEXPECTED_INTERNAL_ERROR) and B2-late (one UNKNOWN_RESULT record and one timeout event, no body)"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "payment.checkout.provider_call",
+        "reliability.timeout.occurred"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-003-211",
+      "level": "API",
+      "suite": "api",
+      "upstream_rule_ids": [
+        "API-ORD-002",
+        "REL-PAY-016",
+        "PAY-FLR-002",
+        "REL-TMO-002",
+        "OBS-PAY-010",
+        "SPEC-110-30",
+        "SPEC-170-32",
+        "INV-010-10"
+      ],
+      "system_invariant_ids": [
+        "INV-010-10"
+      ],
+      "api_operation_ids": [
+        "API-ORD-002"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "createApp through tests/harness/api/order-cancel-rig.ts with the recording stand-in of the store, the recording owner Order read, the in-memory rate limit and a stub Principal source, and the production createStripeCheckoutCloser and createStripeLookup on the Stripe closure double (the rig's closerWith option, made with the rig's logger so the provider_call records land in its ordered log); no database; one case waits the real 10 second deadline of a hanging expire; written before PR-L1-2e-4 C2",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "status_5xx",
+        "status_409_in_use",
+        "status_400",
+        "stalled_body",
+        "abort_ignored_deadline"
+      ],
+      "expected_http": [
+        200,
+        409,
+        424
+      ],
+      "expected_domain_postconditions": [
+        "(a) a first lookup that shows complete and paid is 409 STATE_CONFLICT (details null) with the step 2 record written and nothing released; one that shows expired and unpaid is 200 with one release of the CUSTOMER with PROVIDER_VERIFIED_UNPAID of the Binding's Attempt and RECORDED_BEFORE_PROVIDER; (b) an open Session is expired once (GET, POST expire) and is 200; (c) an expire answered 409 in use, 400, 500, a lost answer, a body that is not a Session or not answered for 10 seconds, with the last lookup finding the Session open, is 424 STRIPE_TEMPORARY_FAILURE (retryable, details null) with nothing released; a refused expire followed by a closed Session is 200, followed by a paid Session is 409",
+        "The store is called in the order context, read record, record, (release) and the first Stripe call and its provider_call record come after the step 2 record; (f) the expire key is checkout-expire:<Attempt ref> for a first request, a replay of its Transport key and another Transport key; no response body or header holds the Session ID, the key or the Secret",
+        "(g) every Provider call is one payment.checkout.provider_call with the request's request_id and API-ORD-002 written before http.request.completed; the expire's record names the Attempt, and an expire that was told the key is in use is UNKNOWN_RESULT STRIPE_IDEMPOTENCY_IN_USE"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [
+        "GET, POST expire, GET for a failed expire; the same key on every expire"
+      ],
+      "expected_observability": [
+        "payment.checkout.provider_call",
+        "http.request.completed"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-PAY-FLR-002-203",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "API-ORD-002",
+        "REL-PAY-016",
+        "PAY-FLR-002",
+        "PAY-FLR-003",
+        "REL-PAY-008",
+        "REL-TMO-002",
+        "DB-TXN-003",
+        "SPEC-110-30",
+        "SPEC-170-32",
+        "SPEC-070-27",
+        "INV-010-07",
+        "INV-010-10"
+      ],
+      "system_invariant_ids": [
+        "INV-010-07",
+        "INV-010-10"
+      ],
+      "api_operation_ids": [
+        "API-ORD-002"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp with createOrderCancellationRepository and createOwnerOrderReadRepository on app_api_runtime over verified TLS (the column privileges of migrations 0013 and 0015 only), the production Stripe closure (createStripeCheckoutCloser) and createStripeLookup on the Stripe closure double of tests/harness/providers/stripe-closure-double.ts (a test double of Stripe: the Provider side is evidence by a double and G9 is not executed), a stub Principal source that names a real Business Profile row and the in-memory rate limit; Event, Offerings, Goods, Business Profiles, Orders (Items, Allocations, Checkout Attempts, Payment Bindings) are written by the administrator connection (tests/harness/db/order-release-fixtures.ts and order-cancel-fixtures.ts, synthetic rows only) and every result is read back on it; written before PR-L1-2e-4 C2, so every case fails until createStripeCheckoutCloser exists; (h) a decorator of the closure expires the Order with the SYSTEM release of PR-L1-2e-2 after the Provider confirmed the Session closed and before the service releases (the Webhook processing PAY-FLR-003 is PR-L1-4c; the case is to be run through the real Webhook path then); the double's hook reads the database from the administrator connection at every Stripe call",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "status_5xx",
+        "status_400",
+        "FP.DB.INSIDE_STATEMENT"
+      ],
+      "expected_http": [
+        200,
+        409,
+        424
+      ],
+      "expected_domain_postconditions": [
+        "(a)(b) an AWAITING_PAYMENT Order (Entry only, Goods only and composite) whose Session is open is expired once and cancelled with 200 and the cancelled item, a Session that is already expired and unpaid is cancelled with one lookup; (a) a Session that is complete and paid is 409 STATE_CONFLICT (details null) and the Order stays AWAITING_PAYMENT, never REVIEW_REQUIRED; (c) an expire that answers 500 with the last lookup still open, a first lookup that fails and an open Session with a URL that is not a Checkout URL are 424 STRIPE_TEMPORARY_FAILURE (retryable, details null) and change nothing; the same key afterwards with a closed Session is 200 and the record row is not rewritten; a refused expire followed by a closed Session is 200",
+        "(h) an Order that became EXPIRED between the confirmation and the release is 409 STATE_CONFLICT (details null) and stays EXPIRED, released once by that expiry; the same key again is 409 and Stripe is not called"
+      ],
+      "expected_db_postconditions": [
+        "A release writes the Order (CANCELED, terminal_at), releases the HELD Allocations, lowers each counter once, moves the PENDING_PAYMENT Goods Order Items to CANCELED and leaves the Payment Binding active; one replay record (ORDER, [order_ref], the key and request digests) is written by step 2 before the first Stripe call and is not rewritten",
+        "409 and 424 leave every Order, Item, Allocation, counter, Attempt and Binding row unchanged in every column and in its xmin (the step 2 record is the only write), and the Order is not REVIEW_REQUIRED; counters equal the Allocations they count; no audit event, notification request, handoff or Case is written",
+        "At every Stripe call (GET, POST expire, GET) no backend of app_api_runtime is inside a transaction and the step 2 record (ORDER, [order_ref]) is committed and visible to another connection"
+      ],
+      "expected_provider_postconditions": [
+        "Stripe is asked GET, then POST expire only for an open Session (once, with checkout-expire:<Attempt ref> and the Binding's Session ID), then GET only when the expire did not confirm the closure; never for another Session"
+      ],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-IDM-009-003",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "REL-PAY-016",
+        "API-IDM-009",
+        "DB-IDM-002",
+        "API-ORD-002",
+        "TST-CON-001",
+        "TST-CON-002",
+        "TST-CON-003",
+        "SPEC-110-30",
+        "SPEC-170-32",
+        "INV-010-07",
+        "INV-010-10"
+      ],
+      "system_invariant_ids": [
+        "INV-010-07",
+        "INV-010-10"
+      ],
+      "api_operation_ids": [
+        "API-ORD-002"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp with createOrderCancellationRepository and createOwnerOrderReadRepository on app_api_runtime over verified TLS (the column privileges of migrations 0013 and 0015 only), the production Stripe closure (createStripeCheckoutCloser) and createStripeLookup on the Stripe closure double of tests/harness/providers/stripe-closure-double.ts (a test double of Stripe: the Provider side is evidence by a double and G9 is not executed), a stub Principal source that names a real Business Profile row and the in-memory rate limit; Event, Offerings, Goods, Business Profiles, Orders (Items, Allocations, Checkout Attempts, Payment Bindings) are written by the administrator connection (tests/harness/db/order-release-fixtures.ts and order-cancel-fixtures.ts, synthetic rows only) and every result is read back on it; written before PR-L1-2e-4 C2, so every case fails until createStripeCheckoutCloser exists; the double marks an expire key as being processed on arrival and holds the first expire request until the second has arrived (gates, no sleep); for the same Transport key the test-database trigger of tests/harness/db/order-cancel-faults.ts holds the first replay record INSERT until pg_stat_activity shows two backends waiting on a lock; a decorator of the closure puts the later release behind the earlier one by polling the Order's State",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": "gates of the double (the first expire is held until the second has arrived; a lookup waits for the first expire to finish) and a barrier of two requests on one warmed Pool (the first record INSERT held until pg_stat_activity shows two backends waiting for a lock); no random seed",
+      "fault_points": [
+        "row_lock_held",
+        "status_409_in_use"
+      ],
+      "expected_http": [
+        200,
+        424
+      ],
+      "expected_domain_postconditions": [
+        "(j) two requests for the same AWAITING_PAYMENT Order with the same Transport key and with different Transport keys: when the first expire finishes before the other request's last lookup both are 200, Stripe took one expire (the other was told the key is in use), both with checkout-expire:<Attempt ref>, the Order is released once and each counter lowered once, and either release can come first (the later one reads CANCELED); when the first expire is still held at the other request's last lookup that request is 424 STRIPE_TEMPORARY_FAILURE and releases nothing, and after the first expire is let go the first request is 200 and the Order is released once"
+      ],
+      "expected_db_postconditions": [
+        "One replay record row for a shared Transport key and one per Transport key otherwise, each (ORDER, [order_ref]); the Order is CANCELED once with every Allocation RELEASED and each counter lowered exactly once, counters equal the Allocations they count; the Binding is unchanged; no 40P01 reaches a caller and pg_stat_database shows no deadlock"
+      ],
+      "expected_provider_postconditions": [
+        "Exactly one expire is taken and one is told the key is in use; every expire carries the same key checkout-expire:<Attempt ref> for the Binding's Session"
+      ],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-INF-PRV-002-003",
+      "level": "Provider Contract Smoke",
+      "suite": "provider-contract",
+      "upstream_rule_ids": [
+        "INF-PRV-002",
+        "TST-PRV-003",
+        "REL-PAY-016",
+        "SPEC-070-30",
+        "SPEC-170-18"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Manual G9 run with PROVIDER_CONTRACT_STRIPE_SECRET_KEY set to a dedicated test-mode key (sk_test_); the test fails, never skips, when it is missing or not a test key; not part of the PR gates G1..G8 and not run in CI; NOT EXECUTED by AI sessions (no non-production credential), so the contract with the real Stripe is unverified until the repository owner runs pnpm test:provider-contract",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "A Checkout Session created in test mode is expired under checkout-expire:<uuid> and the answer is the same Session, expired and unpaid; the same key again is answered with the first result; another key for the closed Session is refused with a 4xx; the lookup then shows expired and unpaid; the production closure answers UNPAID_AND_CLOSED for a closed Session and for an open one it expires itself; only booleans, statuses and classes reach an assertion, so a failure never prints a Session ID, a URL, a key or a Provider message"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [
+        "The real Stripe expires an open Session on POST /v1/checkout/sessions/{id}/expire with an Idempotency-Key and shows it expired and unpaid; a same-key replay returns the first result; a Session that is not open is refused with a 4xx under another key"
+      ],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
     },
     {
       "test_case_id": "TC-API-ADM-READ-001-002",

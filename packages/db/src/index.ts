@@ -125,6 +125,12 @@ export type {
   PublicGoodsListRead,
   PublicGoodsRead,
   PublicGoodsRow,
+  PublicKaraokeConfigurationRow,
+  PublicKaraokeCountStatus,
+  PublicKaraokeDaySlotsRead,
+  PublicKaraokeSalesRead,
+  PublicKaraokeSlotRead,
+  PublicKaraokeSlotRow,
   PublicListRead,
   PublicSponsorLogoRow,
 } from "./transactions/public-content.ts";

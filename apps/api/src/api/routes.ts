@@ -138,6 +138,30 @@ export const ROUTES: readonly RouteRegistration[] = Object.freeze([
   },
   {
     method: "GET",
+    path: "/api/v1/public/karaoke/sales",
+    operationId: "API-PUB-006",
+    rateLimitClass: "public_read",
+  },
+  {
+    method: "GET",
+    path: "/api/v1/public/karaoke/days/:date/buckets",
+    operationId: "API-PUB-007",
+    rateLimitClass: "public_read",
+  },
+  {
+    method: "GET",
+    path: "/api/v1/public/karaoke/days/:date/slots",
+    operationId: "API-PUB-008",
+    rateLimitClass: "public_read",
+  },
+  {
+    method: "GET",
+    path: "/api/v1/public/karaoke/slots/:slot_ref",
+    operationId: "API-PUB-009",
+    rateLimitClass: "public_read",
+  },
+  {
+    method: "GET",
     path: "/api/v1/self/principal",
     operationId: "API-AUTH-001",
     rateLimitClass: "self_read",
