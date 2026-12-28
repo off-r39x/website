@@ -16764,7 +16764,8 @@
         "PR-L1-3c: @off-r39x/db also exports createCheckoutContinuationRepository (the NOOP record of API-CHK-001), 32 runtime names in all",
         "PR-L2-4a: @off-r39x/db root also exports createRoleAssignmentRepository (the Role Assignment list of API-ADM-ROL-001), so it exports exactly the 33 runtime names (with createCheckoutContinuationRepository of PR-L1-3c)",
         "PR-L2-5-0: @off-r39x/db root also exports createCapabilityDenialRepository (the Capability denial Audit of API-ADM-CNT-*, SPEC-160 section 36.3), so it exports exactly the 34 runtime names; the DB-TIM-004 functions of packages/db/src/updated-at.ts (advanceUpdatedAtSql, expectedUpdatedAtMatchSql, updatedAtWireSql, timestampWireSql) are internal to packages/db and not exported from the root",
-        "PR #186 review: expectedUpdatedAtParameter of packages/db/src/updated-at.ts is not exported from the root either"
+        "PR #186 review: expectedUpdatedAtParameter of packages/db/src/updated-at.ts is not exported from the root either",
+        "PR-L2-6: @off-r39x/db root also exports createEntryOfferingAdminRepository (API-ADM-ENT-SALES-001 / 002 / 003), so it exports exactly the 35 runtime names"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
