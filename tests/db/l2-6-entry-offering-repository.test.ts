@@ -314,6 +314,7 @@ describe("TC-OBS-AUD-012-002 the denial audit of PATCH is its own short transact
 
 const LABELS: [string, RegExp][] = [
   ["SAVEPOINT", /^\s*savepoint\b/i],
+  ["ADVISORY", /pg_advisory_xact_lock\s*\(\s*hashtext\('app:initial-data-seed'\)/i],
   ["CLAIM", /insert\s+into\s+app\.idempotency_records/i],
   ["RESULT", /update\s+app\.idempotency_records/i],
   ["AUDIT", /insert\s+into\s+"?app"?\."?audit_events"?/i],
@@ -359,13 +360,14 @@ describe("TC-API-ADM-ENT-SALES-003-016 the statements of the transaction come in
     return { res, recording, offering, eventId };
   }
 
-  it("TC-API-ADM-ENT-SALES-003-016 (a) a change with a currency sends: SAVEPOINT, the replay record, the Offering FOR UPDATE, the read of the other sales settings, the UPDATE, the Audit Event, the record's result; the read of the others has neither FOR UPDATE nor FOR SHARE", async () => {
+  it("TC-API-ADM-ENT-SALES-003-016 (a) a change with a currency, the same as the row's current one, still takes the advisory lock of the initial data seed (SPEC-110 §48.1 Currency) and sends: SAVEPOINT, the replay record, the advisory lock, the Offering FOR UPDATE, the read of the other sales settings, the UPDATE, the Audit Event, the record's result; the read of the others has neither FOR UPDATE nor FOR SHARE", async () => {
     const { res, recording } = await run({ sales_capacity: 8, currency: "JPY" });
     expect(res.status).toBe(200);
     const statements = recording.statements();
     expect(statements.map(labelOf).filter((label) => label !== undefined)).toEqual([
       "SAVEPOINT",
       "CLAIM",
+      "ADVISORY",
       "LOCK",
       "OTHERS",
       "UPDATE",
@@ -380,7 +382,7 @@ describe("TC-API-ADM-ENT-SALES-003-016 the statements of the transaction come in
     expect(others).not.toMatch(/for\s+(update|share|no\s+key\s+update|key\s+share)/i);
   });
 
-  it("TC-API-ADM-ENT-SALES-003-016 (b) a change without a currency reads no other sales setting: SAVEPOINT, the record, the lock, the UPDATE, the Audit Event, the record's result", async () => {
+  it("TC-API-ADM-ENT-SALES-003-016 (b) a change without a currency takes no advisory lock and reads no other sales setting: SAVEPOINT, the record, the lock, the UPDATE, the Audit Event, the record's result", async () => {
     const { res, recording } = await run({ sales_capacity: 8 });
     expect(res.status).toBe(200);
     expect(

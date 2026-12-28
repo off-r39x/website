@@ -51443,6 +51443,7 @@
       "upstream_rule_ids": [
         "API-ADM-ENT-SALES-003",
         "DB-IDM-002",
+        "DB-SEED-002",
         "DB-TIM-003",
         "DB-TIM-004",
         "SEC-API-013"
@@ -51458,15 +51459,15 @@
       "expected_http": [200, 409],
       "expected_domain_postconditions": [
         "TC-API-ADM-ENT-SALES-003-016 the statements of the transaction come in the order DB-IDM-002 and SPEC-100 §47 give, lock one row, read the others without a lock and write a column allowlist (DB-IDM-002, SPEC-100 §47, SEC-API-013, REL-DB-001)",
-        "TC-API-ADM-ENT-SALES-003-016 (a) a change with a currency sends: SAVEPOINT, the replay record, the Offering FOR UPDATE, the read of the other sales settings, the UPDATE, the Audit Event, the record's result; the read of the others has neither FOR UPDATE nor FOR SHARE",
-        "TC-API-ADM-ENT-SALES-003-016 (b) a change without a currency reads no other sales setting: SAVEPOINT, the record, the lock, the UPDATE, the Audit Event, the record's result",
+        "TC-API-ADM-ENT-SALES-003-016 (a) a change with a currency, the same as the row's current one, still takes the advisory lock of the initial data seed (SPEC-110 §48.1 Currency) and sends: SAVEPOINT, the replay record, the advisory lock, the Offering FOR UPDATE, the read of the other sales settings, the UPDATE, the Audit Event, the record's result; the read of the others has neither FOR UPDATE nor FOR SHARE",
+        "TC-API-ADM-ENT-SALES-003-016 (b) a change without a currency takes no advisory lock and reads no other sales setting: SAVEPOINT, the record, the lock, the UPDATE, the Audit Event, the record's result",
         "TC-API-ADM-ENT-SALES-003-016 (c) the UPDATE assigns only the changed columns and updated_at (a field sent with its current value is not assigned), never a counter, an identifier or created_at, and updated_at is greatest(transaction_timestamp(), date_trunc('milliseconds', old) + 1 ms) (DB-TIM-004)",
         "TC-API-ADM-ENT-SALES-003-016 (d) a refusal stops before the write: a stale expected_updated_at sends the SAVEPOINT, the record and the lock, then no UPDATE, no Audit Event and no result in the transaction (the denial audit is a later, separate transaction)"
       ],
       "expected_db_postconditions": [
         "TC-API-ADM-ENT-SALES-003-016 the statements of the transaction come in the order DB-IDM-002 and SPEC-100 §47 give, lock one row, read the others without a lock and write a column allowlist (DB-IDM-002, SPEC-100 §47, SEC-API-013, REL-DB-001)",
-        "TC-API-ADM-ENT-SALES-003-016 (a) a change with a currency sends: SAVEPOINT, the replay record, the Offering FOR UPDATE, the read of the other sales settings, the UPDATE, the Audit Event, the record's result; the read of the others has neither FOR UPDATE nor FOR SHARE",
-        "TC-API-ADM-ENT-SALES-003-016 (b) a change without a currency reads no other sales setting: SAVEPOINT, the record, the lock, the UPDATE, the Audit Event, the record's result",
+        "TC-API-ADM-ENT-SALES-003-016 (a) a change with a currency, the same as the row's current one, still takes the advisory lock of the initial data seed (SPEC-110 §48.1 Currency) and sends: SAVEPOINT, the replay record, the advisory lock, the Offering FOR UPDATE, the read of the other sales settings, the UPDATE, the Audit Event, the record's result; the read of the others has neither FOR UPDATE nor FOR SHARE",
+        "TC-API-ADM-ENT-SALES-003-016 (b) a change without a currency takes no advisory lock and reads no other sales setting: SAVEPOINT, the record, the lock, the UPDATE, the Audit Event, the record's result",
         "TC-API-ADM-ENT-SALES-003-016 (c) the UPDATE assigns only the changed columns and updated_at (a field sent with its current value is not assigned), never a counter, an identifier or created_at, and updated_at is greatest(transaction_timestamp(), date_trunc('milliseconds', old) + 1 ms) (DB-TIM-004)",
         "TC-API-ADM-ENT-SALES-003-016 (d) a refusal stops before the write: a stale expected_updated_at sends the SAVEPOINT, the record and the lock, then no UPDATE, no Audit Event and no result in the transaction (the denial audit is a later, separate transaction)"
       ],
