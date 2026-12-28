@@ -177,8 +177,8 @@ function assemble(config: ServerConfig, overrides: BootstrapOverrides) {
     purchaseEligibility: createPurchaseEligibilityRepository(database.pool),
     ownerOrders: createOwnerOrderReadRepository(database.pool),
     roleAssignments: createRoleAssignmentRepository(database.pool),
-    capabilityDenials: createCapabilityDenialRepository(database.pool),
     faqItems: createFaqItemRepository(database.pool),
+    capabilityDenials: createCapabilityDenialRepository(database.pool),
     auditWriteFailures,
     // API-PUR-ENTRY-001, API-PUR-CART-001 and API-CHK-001: the Checkout is started by the same service in both ways.
     purchaseStart: {

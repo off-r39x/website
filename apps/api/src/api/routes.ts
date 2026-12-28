@@ -204,6 +204,18 @@ export const ROUTES: readonly RouteRegistration[] = Object.freeze([
   },
   {
     method: "GET",
+    path: "/api/v1/admin/faqs",
+    operationId: "API-ADM-CNT-003",
+    rateLimitClass: "self_read",
+  },
+  {
+    method: "GET",
+    path: "/api/v1/admin/faqs/:faq_ref",
+    operationId: "API-ADM-CNT-004",
+    rateLimitClass: "self_read",
+  },
+  {
+    method: "GET",
     path: "/api/v1/admin/role-assignments",
     operationId: "API-ADM-ROL-001",
     rateLimitClass: "self_read",
@@ -221,18 +233,6 @@ export const ROUTES: readonly RouteRegistration[] = Object.freeze([
     operationId: "API-ADM-ROL-003",
     rateLimitClass: "role_assignment",
     resourceReferences: Object.freeze(["target_profile_ref"] as const),
-  },
-  {
-    method: "GET",
-    path: "/api/v1/admin/faqs",
-    operationId: "API-ADM-CNT-003",
-    rateLimitClass: "self_read",
-  },
-  {
-    method: "GET",
-    path: "/api/v1/admin/faqs/:faq_ref",
-    operationId: "API-ADM-CNT-004",
-    rateLimitClass: "self_read",
   },
   ...authTransportRoutes,
 ]);
