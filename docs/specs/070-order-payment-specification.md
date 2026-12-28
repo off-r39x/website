@@ -745,7 +745,7 @@ Order
 
 Payment Bindingの成功Payment（PaymentIntent・Charge）とのcorrelation、支払の完了時刻、Receipt URLは、Order `CONFIRMED` と同じtransactionで記録する（`PAY-CFM-015`）。§38 の「Orderへ正規の成功Paymentが一意にcorrelate済み」と、`SPEC-110` `API-ORD-003` の `receipt` は、この記録を使う。
 
-**PAY-ORD-013:** 記録したReceipt URL（Chargeの `receipt_url`）は、Stripeの仕様によりセキュリティ上の理由で30日後に失効し、有効期限を変更・延長できない（Receipt自体は失効しない）。失効したリンクを開くと、Stripeが元の取引に関連付けられたメールアドレスの入力を求め、一致すれば新しいリンクをそのアドレスへ送る。本システムは記録したURLを失効の後も書き換えず（`SPEC-180` §30.1）、`SPEC-110` `API-ORD-003` は記録したURLをそのまま返し、失効したかどうかを判定・表示しない。新しいURLを取得し直す仕組み（Stripeからの再取得など）は設けない（`SPEC-050` §23 が本書に委ねるURL寿命。Stripeの文書 docs.stripe.com/receipts の「期限切れの領収書 URL」、2026-12-27 確認）。
+**PAY-ORD-013:** 記録したReceipt URL（Chargeの `receipt_url`）は、Stripeの仕様によりセキュリティ上の理由で30日後に失効し、有効期限を変更・延長できない（Receipt自体は失効しない）。失効したリンクを開くと、Stripeが元の取引に関連付けられたメールアドレスの入力を求め、一致すれば新しいリンクをそのアドレスへ送る。本システムは記録したURLを失効の後も書き換えず（`SPEC-180` §30.1）、`SPEC-110` `API-ORD-003` は、記録したURLを書き換えずに、返すたびに `SPEC-140` `SEC-PAY-017` の照合（`SPEC-180` §30.1 の許可host等）を行い、すべて満たす場合だけ返し、満たさなければ `receipt` を `null` とする（`SPEC-110` §31）。Stripe上で失効したかどうかは判定・表示しない。新しいURLを取得し直す仕組み（Stripeからの再取得など）は設けない（`SPEC-050` §23 が本書に委ねるURL寿命。Stripeの文書 docs.stripe.com/receipts の「期限切れの領収書 URL」、2026-12-27 確認）。
 
 # Part X — Authentication / Authorization
 
