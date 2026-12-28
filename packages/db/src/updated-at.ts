@@ -44,6 +44,16 @@ export function expectedUpdatedAtMatchSql(column: UpdatedAtColumn, parameter: nu
 }
 
 /**
+ * The value to bind to the `$n` of `expectedUpdatedAtMatchSql`; a caller always binds this result. PG17 `timestamptz` refuses
+ * year 0000, which the canonical request form accepts, so such a value becomes null: the comparison is then never true and the
+ * caller takes its mismatch path (409, SPEC-110 section 10). No stored instant can match it anyway, because `timestampWireSql`
+ * never returns year 0000 (it renders that instant as 'out-of-range'). Every other value is returned unchanged.
+ */
+export function expectedUpdatedAtParameter(value: string): string | null {
+  return value.startsWith("0000-") ? null : value;
+}
+
+/**
  * SPEC-110 section 10 / UCR-110-031: the wire value `YYYY-MM-DDTHH:mm:ss.sssZ` of a timestamp column truncated (never rounded) to the
  * millisecond. NULL stays NULL; an instant outside years 0001-9999 (BC, year 10000 or later, +-infinity) becomes the text
  * 'out-of-range', which the isoUtc response schema rejects (a 500).

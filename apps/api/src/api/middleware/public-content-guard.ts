@@ -4,7 +4,9 @@
 // Profile; no Role authorized anything) and the existing refusal is thrown again unchanged: the Audit never changes the answer.
 // Refusals before an Actor can be resolved, and any 400 / 404 / 409 after the guard, write no denial.
 import { randomUUID } from "node:crypto";
+import { announcementRefParamSchema } from "@off-r39x/api-contract";
 import { AuthFailure, type PrincipalStore, type TokenVerifier } from "@off-r39x/auth";
+import type { AuditWriteFailureMetrics } from "@off-r39x/observability";
 import type { OperationId } from "@off-r39x/security";
 import type { Context, MiddlewareHandler } from "hono";
 import { actorContext } from "../actor-context.ts";
@@ -21,7 +23,6 @@ import { requirePrincipal, requireVerifiedEmail } from "./principal.ts";
 import { operationContext } from "./request-context.ts";
 
 const CAPABILITY = "public_content.manage";
-const CANONICAL_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 export type PublicContentOperationId = Extract<OperationId, `API-ADM-CNT-${string}`>;
 
@@ -29,19 +30,27 @@ export interface PublicContentGuardDependencies {
   readonly auth?: { verifier: TokenVerifier; store: PrincipalStore } | undefined;
   readonly principalHooks: PrincipalRateLimitHooks | undefined;
   readonly capabilityDenials?: CapabilityDenialStore | undefined;
+  /** SPEC-160 §36.3 / §42: counts a denial Audit that could not be written. Absent => not counted. */
+  readonly auditWriteFailures?: AuditWriteFailureMetrics | undefined;
 }
 
 export interface PublicContentGuardOptions {
   /** Resource prerequisites checked before the token: throw ApiFailure("TEMPORARY_UNAVAILABLE") when absent. */
   readonly ready?: () => void;
-  /** The Public Reference recorded as the target of the denial. Only a lower-case canonical UUID is recorded; else none. */
+  /**
+   * The Public Reference recorded as the target of the denial, read as a SPEC-110 section 9 Public Reference: a canonical UUID of
+   * any letter case is recorded lower-cased; any other value (nil, max, a wrong version or variant, not a string) records none.
+   */
   readonly denialTargetRef?: (c: Context<ApiEnvironment>) => string | null;
 }
 
-// SPEC-160 section 36.3: a failed denial Audit Event is an ERROR observability failure; the answer does not change.
+// SPEC-160 section 36.3: a failed denial Audit Event is an ERROR observability failure and is counted; the answer does not
+// change.
 function auditWriteFailed(
   c: Context<ApiEnvironment>,
   failure: Exclude<CapabilityDenialFailure, null>,
+  operationId: PublicContentOperationId,
+  metrics: AuditWriteFailureMetrics | undefined,
 ): void {
   c.get("logger")?.log({
     event_name: "observability.audit.write_failed",
@@ -55,10 +64,18 @@ function auditWriteFailed(
     ...operationContext(c),
     ...actorContext(c),
   });
+  try {
+    metrics?.failure(
+      operationId,
+      failure === "temporary" ? "temporary_failure" : "unexpected_error",
+    );
+  } catch {
+    // A broken metric never changes the answer, and the thrown value is never logged.
+  }
 }
 
 export function createPublicContentGuard(dependencies: PublicContentGuardDependencies) {
-  const { auth, principalHooks, capabilityDenials } = dependencies;
+  const { auth, principalHooks, capabilityDenials, auditWriteFailures } = dependencies;
   return (
     operationId: PublicContentOperationId,
     options: PublicContentGuardOptions = {},
@@ -85,6 +102,9 @@ export function createPublicContentGuard(dependencies: PublicContentGuardDepende
               } catch {
                 supplied = null;
               }
+              // SPEC-110 section 9: any letter case, lower-cased; anything else (a non-string included) is not recorded.
+              // (The exported alias is the shared publicRefInput schema itself; the package root does not export it by that name.)
+              const publicReference = announcementRefParamSchema.safeParse(supplied);
               const failure = await auditCapabilityDenial(capabilityDenials, {
                 operationId,
                 capability: CAPABILITY,
@@ -93,10 +113,9 @@ export function createPublicContentGuard(dependencies: PublicContentGuardDepende
                 actorType: capabilityDenialActorTypeOf(principal.roles),
                 actorProfileRef: principal.profileRef,
                 targetType: "PUBLIC_CONTENT",
-                targetRef:
-                  typeof supplied === "string" && CANONICAL_UUID.test(supplied) ? supplied : null,
+                targetRef: publicReference.success ? publicReference.data : null,
               });
-              if (failure !== null) auditWriteFailed(c, failure);
+              if (failure !== null) auditWriteFailed(c, failure, operationId, auditWriteFailures);
             }
             throw error;
           }
