@@ -278,8 +278,9 @@ describe("TC-DEV-API-002-001 public surface of @off-r39x/api-contract", () => {
   // POST /api/v1/admin/role-assignments/:role_assignment_ref/deactivate (the expectTypeOf lines below). These expectations changed by
   // the specification (SPEC-110 §48), not by the implementation.
   // PR-L2-6: API-ADM-ENT-SALES-001 / 002 / 003 add createAdminSalesRpc, entryOfferingListQuerySchema, entryOfferingListResponseSchema,
-  // entryOfferingRefParamSchema and entryOfferingUpdateRequestSchema (plan C4; fifty-seven). The item and the detail schemas stay internal
-  // (the builder validates the responses with them). AppType carries GET /api/v1/admin/entry-offerings, GET and PATCH
+  // entryOfferingRefParamSchema and entryOfferingUpdateRequestSchema (plan C4; fifty-seven). The item schema stays internal
+  // (the builder validates the responses with it); the detail schema is exported for the pre-commit response check (plan v1.9;
+  // fifty-eight). AppType carries GET /api/v1/admin/entry-offerings, GET and PATCH
   // /api/v1/admin/entry-offerings/:offering_ref (the expectTypeOf lines below).
   // PR-GK-5: API-PUB-006..009 (SPEC-110 section 26.3, UCR-110-029) add publicBusinessDateParamSchema, slotRefParamSchema and the
   // five Karaoke response schemas (publicKaraokeSalesSchema, publicKaraokeBucketListSchema, publicKaraokeSlotSchema,
@@ -288,8 +289,8 @@ describe("TC-DEV-API-002-001 public surface of @off-r39x/api-contract", () => {
   // PR-L2-5-0: SPEC-110 §46.1 (UCR-110-027) adds expectedUpdatedAtSchema, publicationCommandRequestSchema and
   // publicContentTextSchema, the shared request parts of the public content administration. These expectations changed by the
   // specification, not by the implementation.
-  // Together: fifty-two + five (PR-L2-6) + seven (PR-GK-5) + three (PR-L2-5-0) = sixty-seven.
-  it("exports exactly the sixty-seven runtime values", async () => {
+  // Together: fifty-two + six (PR-L2-6) + seven (PR-GK-5) + three (PR-L2-5-0) = sixty-eight.
+  it("exports exactly the sixty-eight runtime values", async () => {
     const surface = await import("@off-r39x/api-contract");
     expect(Object.keys(surface).sort()).toEqual([
       "announcementRefParamSchema",
@@ -309,6 +310,7 @@ describe("TC-DEV-API-002-001 public surface of @off-r39x/api-contract", () => {
       "createSelfPurchaseStartRpc",
       "currentProfileSchema",
       "emptyPublicQuerySchema",
+      "entryOfferingDetailSchema",
       "entryOfferingListQuerySchema",
       "entryOfferingListResponseSchema",
       "entryOfferingRefParamSchema",

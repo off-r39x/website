@@ -1,9 +1,9 @@
 // PR-L2-6 (TC-API-ADM-ENT-SALES-003-028, G1): the predicate `updateEntryOffering` hands the store so that the row is checked against
 // the response schema before the commit (plan v1.9 D-10, DEV-API-003, SPEC-110 §48.1). Written before it exists: the store gets no
 // `respondable` until the fix. Recording store only (tests/harness/api/entry-sales-rig.ts); synthetic values; no clock, network or DB.
+import { entryOfferingDetailSchema } from "@off-r39x/api-contract";
 import { describe, expect, it } from "vitest";
 import { updateEntryOffering } from "../../apps/api/src/api/services/entry-offering-admin.ts";
-import { entryOfferingDetailSchema } from "../../packages/api-contract/src/schemas/entry-offering-admin.ts";
 import {
   createRecordingEntrySalesStore,
   detailData,

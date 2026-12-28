@@ -14,6 +14,7 @@ export {
   type EntryOfferingList,
   type EntryOfferingListItem,
   type EntryOfferingUpdateRequest,
+  entryOfferingDetailSchema,
   entryOfferingListQuerySchema,
   entryOfferingListResponseSchema,
   entryOfferingRefParamSchema,
