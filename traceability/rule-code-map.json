@@ -4288,7 +4288,9 @@
         "TC-API-003-206",
         "TC-API-003-205",
         "TC-API-003-207",
-        "TC-API-003-208"
+        "TC-API-003-208",
+        "TC-API-ADM-ENT-SALES-003-026",
+        "TC-API-ADM-ENT-SALES-003-028"
       ],
       "notes": "Backend foundation only; does not assert completion of business flows or live Provider contracts; PR-L1-2e-1a API-ORD-003 owner Order detail (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): a response the schema refuses is a 500, never sent; PR-L1-2e-1b API-ORD-001 owner Order list (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): a list response the schema refuses is a 500 and is not sent"
     },
@@ -7217,7 +7219,8 @@
         "TC-API-ADM-ENT-SALES-003-016",
         "TC-API-ADM-ENT-SALES-003-018",
         "TC-API-ADM-ENT-SALES-003-019",
-        "TC-BR-SAL-008-004"
+        "TC-BR-SAL-008-004",
+        "TC-API-ADM-ENT-SALES-003-029"
       ],
       "notes": "implementation mapping only: claim primitive and its documented call position; each Operation PR places the call; PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): the claim is inserted after the Profile FOR UPDATE and before the Offering locks; PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): the idempotency record has three forms: null (SYSTEM, no record), CLAIM_IN_RELEASE (a PREPARED cancel claims in the release transaction, before any business row lock) and RECORDED_BEFORE_PROVIDER (an AWAITING_PAYMENT cancel whose record was committed before the Provider operation; the release transaction does not read, insert or update it); PR-L1-3b API-CHK-001 start transaction: the claim comes before any business row lock (the Operation does not lock the Profile); PR-L1-2e-3 API-ORD-002 (G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; the Provider side is a test double, G8 and G9 not executed): the step 2 minimal transaction writes the record only, locks no business row and commits before the Provider operation; PR-L2-4b Role Assignment grant / deactivation (G1 unit / G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; G8 not executed): the replay record is claimed before any business row lock; a refusal rolls back to the SAVEPOINT and leaves no record; PR-L2-6 Entry Ticket Offering admin API (G1 unit / G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; G8 not executed): the replay record is claimed before the Offering lock; a refusal rolls back to the SAVEPOINT and leaves no record"
     },
@@ -7325,7 +7328,10 @@
         "TC-API-ADM-ENT-SALES-003-014",
         "TC-DB-008-003",
         "TC-API-ADM-ENT-SALES-003-013",
-        "TC-API-ADM-ENT-SALES-003-016"
+        "TC-API-ADM-ENT-SALES-003-016",
+        "TC-API-ADM-ENT-SALES-003-026",
+        "TC-API-ADM-ENT-SALES-003-027",
+        "TC-API-ADM-ENT-SALES-003-029"
       ],
       "notes": "implementation mapping only: replay record primitives exist in packages/db; no business Operation mounts them yet; the minimal transaction is for an Operation that succeeds without a business update; PR-L1-2c Entry purchase start transaction (G3 DB, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): the record is written in the business transaction; a lost COMMIT acknowledgement is commit_unknown and the same key converges; PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): an already released Order is a NOOP success that leaves a record; a rejection rolls back to a savepoint and leaves none; the release no longer returns early on a matching record: it judges the current Order state (SPEC-110 section 30); PR-L1-2e-3 API-ORD-002 (G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; the Provider side is a test double, G8 and G9 not executed): the minimal transactions: the record before the Provider operation and the NOOP success of a CANCELED Order; PR-L2-4b Role Assignment grant / deactivation (G1 unit / G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; G8 not executed): Role Assignment grant / deactivation replay record; PR-L2-6 Entry Ticket Offering admin API (G1 unit / G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; G8 not executed): a refusal leaves no record; a NOOP success writes the record and the NOOP Audit Event in the judging transaction, and an Audit failure rolls both back (API-IDM-004 exception for API-ADM-ENT-SALES-003, #176)"
     },
@@ -10772,9 +10778,13 @@
         "TC-API-ADM-ENT-SALES-003-019",
         "TC-API-ADM-ENT-SALES-003-023",
         "TC-API-ADM-ENT-SALES-003-024",
-        "TC-API-ADM-ENT-SALES-003-025"
+        "TC-API-ADM-ENT-SALES-003-025",
+        "TC-API-ADM-ENT-SALES-003-026",
+        "TC-API-ADM-ENT-SALES-003-027",
+        "TC-API-ADM-ENT-SALES-003-028",
+        "TC-API-ADM-ENT-SALES-003-029"
       ],
-      "notes": "PR-L2-6 Entry Ticket Offering admin API (G1 unit / G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; G8 not executed): PATCH /api/v1/admin/entry-offerings/{offering_ref} behind entry_sales.manage: one transaction (replay record, Offering FOR UPDATE, expected_updated_at, period / capacity / currency re-evaluation on the locked row, conditional UPDATE of an allowlisted column set, Audit Event, record result); 409 / 422 write a denial Audit Event in a short own transaction; a 23514 is a 500, never a 422; a body with a currency takes the advisory lock of the initial data seed (SPEC-100 DB-SEED-002) after the replay record claim and before the Offering FOR UPDATE, a body without it and a replay do not"
+      "notes": "PR-L2-6 Entry Ticket Offering admin API (G1 unit / G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; G8 not executed): PATCH /api/v1/admin/entry-offerings/{offering_ref} behind entry_sales.manage: one transaction (replay record, Offering FOR UPDATE, expected_updated_at, period / capacity / currency re-evaluation on the locked row, conditional UPDATE of an allowlisted column set, Audit Event, record result); 409 / 422 write a denial Audit Event in a short own transaction; a 23514 is a 500, never a 422; a body with a currency takes the advisory lock of the initial data seed (SPEC-100 DB-SEED-002) after the replay record claim and before the Offering FOR UPDATE, a body without it and a replay do not; a row the response schema refuses is rolled back before the COMMIT (no write, record or Audit Event) and answered 500"
     },
     {
       "rule_id": "BR-SAL-008",
@@ -10825,7 +10835,8 @@
         "TC-API-ADM-ENT-SALES-003-009",
         "TC-API-ADM-ENT-SALES-003-013",
         "TC-BR-SAL-008-003",
-        "TC-OBS-AUD-012-005"
+        "TC-OBS-AUD-012-005",
+        "TC-API-ADM-ENT-SALES-003-027"
       ],
       "notes": "PR-L2-6 Entry Ticket Offering admin API (G1 unit / G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; G8 not executed): success, NOOP, the 409 and the 422 after the guard, and the Capability denial are Audit Events (UCR-160-008); 400 / 404 / 429 / 503 and a replay are not"
     },

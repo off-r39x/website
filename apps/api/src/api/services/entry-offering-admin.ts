@@ -4,6 +4,7 @@
 // (the guard); the lock, the freshness check, the period / capacity / currency judgement and the write are the store's one transaction
 // (SPEC-110 §48.1). A 409 / 422 after authorization is audited here, after that transaction ended, in the store's own short transaction
 // (SPEC-160 §36.3, UCR-160-008): whether that succeeded changes nothing about the answer, only a flag the route turns into a log event.
+import { entryOfferingListResponseSchema, expectedUpdatedAtSchema } from "@off-r39x/api-contract";
 import type { ServiceResult } from "./result.ts";
 
 export type SaleControlState = "ENABLED" | "SUSPENDED";
@@ -76,6 +77,8 @@ export type EntryOfferingStoreUpdateInput = {
   changes: EntryOfferingChanges;
   expectedUpdatedAt: string | undefined;
   audit: { requestId: string; operationExecutionId: string };
+  /** Asked before the COMMIT about the row read back; false rolls the whole update back. */
+  respondable: (offering: EntryOfferingRecord) => boolean;
 };
 export type EntrySalesDenialStoreInput = {
   operationId: EntrySalesOperationId;
@@ -144,6 +147,22 @@ export function entryOfferingDetailOf(row: EntryOfferingRecord): Record<string, 
     checkin_closes_at: row.checkinClosesAt,
     updated_at: row.updatedAt,
   };
+}
+
+/**
+ * Whether the row passes the response schema of API-ADM-ENT-SALES-003 (DEV-API-003). The detail schema is internal to the contract
+ * package, so it is judged by its exported parts: the ten item keys and their consistency by the list schema (a list of this one
+ * item), the three further instants by the instant schema the detail uses. `description` is `string | null` by type. The route still
+ * validates the response with the detail schema.
+ */
+function isRespondableOffering(row: EntryOfferingRecord): boolean {
+  const list = { items: [entryOfferingItemOf(row)], page: { next_cursor: null, has_more: false } };
+  return (
+    entryOfferingListResponseSchema.safeParse(list).success &&
+    [row.checkinOpensAt, row.checkinClosesAt, row.updatedAt].every(
+      (instant) => instant === null || expectedUpdatedAtSchema.safeParse(instant).success,
+    )
+  );
 }
 
 /** Null when the denial Audit Event was written, else why not (SPEC-160 section 15: a temporary failure is classified). */
@@ -240,6 +259,7 @@ export async function updateEntryOffering(
     changes: input.changes,
     expectedUpdatedAt: input.expectedUpdatedAt,
     audit,
+    respondable: isRespondableOffering,
   });
   const denial = {
     ...audit,

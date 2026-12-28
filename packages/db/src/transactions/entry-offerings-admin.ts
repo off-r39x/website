@@ -14,7 +14,9 @@
 // Audit Event is written by `recordDenial` in its own short transaction afterwards (SPEC-160 section 36.3). A 23514 after the
 // re-evaluation is a defect of the judgement: it is thrown (500, rolled back), never turned into a 422 (SPEC-110 section 50); this repository writes no log of its own for it
 // (the generic `transaction()` log carries the sqlstate; naming the constraint there is a follow-up). The body is never
-// spread into the statement: the columns come from the table of FIELDS below.
+// spread into the statement: the columns come from the table of FIELDS below. The judgement is made on microseconds but the answer
+// carries milliseconds, so on the updated and the NOOP path the row read back is asked `respondable` before the COMMIT: a no throws,
+// and the whole transaction rolls back (no write, no record, no Audit Event; API-IDM-004).
 
 import { performance } from "node:perf_hooks";
 import { isCapacityAtLeastReserved, isCurrencyChangeAllowed } from "@off-r39x/domain";
@@ -108,6 +110,11 @@ export type EntryOfferingUpdateInput = {
   /** `expected_updated_at` as sent (milliseconds, UTC) or undefined. */
   expectedUpdatedAt: string | undefined;
   audit: EntryOfferingAuditContext;
+  /**
+   * Whether the caller can answer with the row read back after the write. Asked before the COMMIT on the updated and the NOOP path,
+   * never for a replay (it commits nothing new).
+   */
+  respondable: (offering: EntryOfferingAdminRow) => boolean;
 };
 /** What a refusal in the transaction knows after the lock (UCR-160-008): the counters and the capacity asked for. */
 export type EntryOfferingCounters = {
@@ -412,6 +419,16 @@ function checkUpdate(input: EntryOfferingUpdateInput): void {
     throw new RangeError("operationId is not the Operation's");
   if (input.claim.principalProfileRef !== input.actorProfileRef)
     throw new RangeError("the claim's Principal is not the Actor");
+  if (typeof input.respondable !== "function")
+    throw new RangeError("respondable must be a function");
+}
+
+/** A defect of the producer, not an input error and not a database failure (no SQLSTATE): 500, rolled back, never retried. */
+class EntryOfferingUnrespondableError extends Error {
+  override name = "EntryOfferingUnrespondableError";
+  constructor() {
+    super("the Entry Offering cannot be answered with");
+  }
 }
 
 async function back(client: PoolClient): Promise<void> {
@@ -586,6 +603,7 @@ async function updateOnce(
     });
     const same = await readOffering(client, input.offeringRef);
     if (same === undefined) throw new Error("Entry Offering vanished");
+    if (!input.respondable(same)) throw new EntryOfferingUnrespondableError();
     return { status: "noop", offering: same };
   }
 
@@ -617,6 +635,7 @@ async function updateOnce(
   });
   const updated = await readOffering(client, input.offeringRef);
   if (updated === undefined) throw new Error("Entry Offering vanished");
+  if (!input.respondable(updated)) throw new EntryOfferingUnrespondableError();
   return { status: "updated", offering: updated };
 }
 
