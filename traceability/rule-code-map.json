@@ -10951,6 +10951,77 @@
       ],
       "test_case_ids": ["TC-PAY-CFM-001-001"],
       "notes": "PR-L1-4b confirmEntryPurchase (SPEC-110 section 32.1; UCR-150-011, UCR-070-004; plan 20261226-l1-4b-confirm-entry-purchase v2)"
+    },
+    {
+      "rule_id": "PAY-WHK-017",
+      "code_paths": [
+        "packages/db/src/transactions/entry-confirmation.ts",
+        "packages/application/src/entry-confirmation.ts"
+      ],
+      "test_case_ids": ["TC-REL-PAY-017-004", "TC-REL-PAY-017-005", "TC-REL-PAY-017-006"],
+      "notes": "PR-L1-4b confirmEntryPurchase (SPEC-110 section 32.1; UCR-150-011, UCR-070-004; plan 20261226-l1-4b-confirm-entry-purchase v2)"
+    },
+    {
+      "rule_id": "REL-PAY-011",
+      "code_paths": [
+        "packages/db/src/transactions/entry-confirmation.ts",
+        "packages/application/src/entry-confirmation.ts"
+      ],
+      "test_case_ids": [
+        "TC-REL-PAY-017-001",
+        "TC-REL-PAY-017-002",
+        "TC-REL-PAY-017-003",
+        "TC-REL-PAY-017-004",
+        "TC-REL-PAY-017-005",
+        "TC-REL-PAY-017-006",
+        "TC-REL-PAY-017-007"
+      ],
+      "notes": "PR-L1-4b confirmEntryPurchase (SPEC-110 section 32.1; UCR-150-011, UCR-070-004; plan 20261226-l1-4b-confirm-entry-purchase v2)"
+    },
+    {
+      "rule_id": "EML-GEN-001",
+      "code_paths": [
+        "packages/db/src/transactions/entry-confirmation.ts",
+        "packages/application/src/entry-confirmation.ts"
+      ],
+      "test_case_ids": ["TC-PAY-CFM-001-001", "TC-INV-010-07-001"],
+      "notes": "PR-L1-4b confirmEntryPurchase (SPEC-110 section 32.1; UCR-150-011, UCR-070-004; plan 20261226-l1-4b-confirm-entry-purchase v2)"
+    },
+    {
+      "rule_id": "EML-GEN-002",
+      "code_paths": [
+        "packages/db/src/transactions/entry-confirmation.ts",
+        "packages/application/src/entry-confirmation.ts"
+      ],
+      "test_case_ids": ["TC-PAY-CFM-001-001", "TC-INV-010-07-001"],
+      "notes": "PR-L1-4b confirmEntryPurchase (SPEC-110 section 32.1; UCR-150-011, UCR-070-004; plan 20261226-l1-4b-confirm-entry-purchase v2)"
+    },
+    {
+      "rule_id": "PAY-CFM-002",
+      "code_paths": [
+        "packages/db/src/transactions/entry-confirmation.ts",
+        "packages/application/src/entry-confirmation.ts"
+      ],
+      "test_case_ids": ["TC-PAY-CFM-001-001"],
+      "notes": "PR-L1-4b confirmEntryPurchase (SPEC-110 section 32.1; UCR-150-011, UCR-070-004; plan 20261226-l1-4b-confirm-entry-purchase v2)"
+    },
+    {
+      "rule_id": "TQR-TKT-002",
+      "code_paths": [
+        "packages/db/src/transactions/entry-confirmation.ts",
+        "packages/application/src/entry-confirmation.ts"
+      ],
+      "test_case_ids": ["TC-PAY-CFM-001-001"],
+      "notes": "PR-L1-4b confirmEntryPurchase (SPEC-110 section 32.1; UCR-150-011, UCR-070-004; plan 20261226-l1-4b-confirm-entry-purchase v2)"
+    },
+    {
+      "rule_id": "TQR-TKT-003",
+      "code_paths": [
+        "packages/db/src/transactions/entry-confirmation.ts",
+        "packages/application/src/entry-confirmation.ts"
+      ],
+      "test_case_ids": ["TC-PAY-CFM-001-001"],
+      "notes": "PR-L1-4b confirmEntryPurchase (SPEC-110 section 32.1; UCR-150-011, UCR-070-004; plan 20261226-l1-4b-confirm-entry-purchase v2)"
     }
   ]
 }

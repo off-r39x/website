@@ -64,11 +64,21 @@ const TERMINAL: readonly string[] = ["PAYMENT_FAILED", "CANCELED", "EXPIRED"];
 const WIRE_MS = (column: string) =>
   `to_char(${column} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`;
 
-/** Thrown inside the transaction so that transaction() rolls everything back; caught outside it. */
-class PaymentReferenceRace extends Error {
-  constructor() {
-    super("Payment reference unique violation after the precondition read");
-  }
+/**
+ * REL-PAY-017 / DB-PAY-008: true for the 23505 of the Binding correlation UPDATE (another Binding took the same
+ * PaymentIntent or Charge after the precondition read). The driver's own error is rethrown out of the transaction, so
+ * transaction() rolls everything back and logs it with its SQLSTATE (not as a temporary failure); a caller of
+ * `confirmEntryPurchaseOnTransaction` tells it apart with this and rolls its whole transaction back.
+ */
+export function isPaymentReferenceRace(error: unknown): boolean {
+  const failure = error as { code?: unknown; constraint?: unknown } | null;
+  return (
+    typeof failure === "object" &&
+    failure !== null &&
+    failure.code === "23505" &&
+    typeof failure.constraint === "string" &&
+    REFERENCE_CONSTRAINTS.includes(failure.constraint)
+  );
 }
 
 // ---- input check (before the database is touched; a failure is a caller defect, SPEC-190 DEV-AI-002) ----
@@ -217,17 +227,33 @@ async function firstBrokenPrecondition(
   return null;
 }
 
+type TransactionResult = Exclude<
+  ConfirmEntryPurchaseResult,
+  { status: "commit_unknown" | "unavailable" }
+>;
+
 /**
- * The confirmation on the caller's transaction. Exported for a caller that has to put its own statement first in the
- * same transaction (API-ADM-REC-004 inserts its Transport Idempotency record before any business row lock,
- * SPEC-100 DB-IDM-002); `createEntryConfirmationRepository` is the entry point of every other caller. The input must
- * have passed the repository's check. A `receipt_superseded` rolls back to a savepoint taken here, so a statement the
- * caller ran before stays; a 23505 of the Binding UPDATE throws, and the caller's transaction must be rolled back.
+ * The confirmation on the caller's transaction, for a caller that has to put its own statement first in the same
+ * transaction (API-ADM-REC-004 inserts its Transport Idempotency record before any business row lock, SPEC-100
+ * DB-IDM-002); `createEntryConfirmationRepository` is the entry point of every other caller. The input is checked as the
+ * repository checks it, and it must have no Receipt (only the Webhook path has one, and it uses the repository), so
+ * `receipt_superseded` never happens here. A 23505 of the Binding correlation is rethrown as the driver's error
+ * (`isPaymentReferenceRace`): the caller must roll its whole transaction back (REL-PAY-017).
  */
 export async function confirmEntryPurchaseOnTransaction(
   client: PoolClient,
+  rawInput: ConfirmEntryPurchaseInput,
+): Promise<TransactionResult> {
+  const input = checkInput(rawInput);
+  if (input.receipt !== null)
+    throw new RangeError("receipt must be null on the caller's transaction");
+  return confirmOnTransaction(client, input);
+}
+
+async function confirmOnTransaction(
+  client: PoolClient,
   input: ConfirmEntryPurchaseInput,
-): Promise<Exclude<ConfirmEntryPurchaseResult, { status: "commit_unknown" | "unavailable" }>> {
+): Promise<TransactionResult> {
   const run = async <Row extends object>(text: string, values: unknown[]): Promise<Row[]> =>
     (await client.query<Row>(text, values)).rows;
   const superseded = async () => {
@@ -280,8 +306,11 @@ export async function confirmEntryPurchaseOnTransaction(
   if (binding === undefined || binding.order_id !== order.id)
     throw new Error("A Payment Binding moved between Orders");
 
-  // 2. States that are never checked (REL-PAY-017): CONFIRMED (PAY-CFM-005, only the Receipt), terminal and PREPARED
-  //    (no change, no Case), and an inactive Binding.
+  // 2. States that are never checked (REL-PAY-017). An inactive Binding first, whatever the Order state (plan section
+  //    3.3): it is not the Binding the Order is confirmed on, so a CONFIRMED Order must not swallow its success as a
+  //    retry of the same Business Cause (PAY-CFM-005 is the same cause only). Then CONFIRMED (PAY-CFM-005, only the
+  //    Receipt), terminal and PREPARED (no change, no Case).
+  if (!binding.is_active) return refuse("BINDING_NOT_ACTIVE");
   if (order.state === "CONFIRMED") {
     if (!(await finishReceipt("PROCESSED"))) return superseded();
     return { status: "already_confirmed", orderRef: order.ref };
@@ -290,7 +319,6 @@ export async function confirmEntryPurchaseOnTransaction(
   if (order.state === "PREPARED") return refuse("ORDER_PREPARED");
   if (order.state !== "AWAITING_PAYMENT" && order.state !== "REVIEW_REQUIRED")
     throw new Error("Order state cannot be confirmed here");
-  if (!binding.is_active) return refuse("BINDING_NOT_ACTIVE");
 
   // 3. Every Entry Allocation (ID ascending), the Items, then every Offering they name (ID ascending).
   const allocations = await run<AllocationRow>(
@@ -418,31 +446,22 @@ export async function confirmEntryPurchaseOnTransaction(
     )
   )[0];
   if (confirmed === undefined) throw new Error("Order CONFIRMED UPDATE mismatch");
-  try {
-    const correlated = await client.query(
-      `UPDATE app.payment_bindings
-          SET stripe_payment_intent_id = $2, stripe_charge_id = $3, payment_completed_at = $4::timestamptz,
-              stripe_receipt_url = $5
-        WHERE id = $1::bigint`,
-      [
-        binding.id,
-        input.payment.paymentIntentId,
-        input.payment.chargeId,
-        input.payment.chargeCreatedAt.toISOString(),
-        input.payment.receiptUrl,
-      ],
-    );
-    if (correlated.rowCount !== 1) throw new Error("Payment Binding UPDATE mismatch");
-  } catch (error) {
-    const failure = error as { code?: unknown; constraint?: unknown };
-    if (
-      failure.code === "23505" &&
-      typeof failure.constraint === "string" &&
-      REFERENCE_CONSTRAINTS.includes(failure.constraint)
-    )
-      throw new PaymentReferenceRace();
-    throw error;
-  }
+  // A 23505 here (isPaymentReferenceRace) leaves as the driver's error: the whole transaction is rolled back, and
+  // transaction() never retries a constraint SQLSTATE (REL-DB-002).
+  const correlated = await client.query(
+    `UPDATE app.payment_bindings
+        SET stripe_payment_intent_id = $2, stripe_charge_id = $3, payment_completed_at = $4::timestamptz,
+            stripe_receipt_url = $5
+      WHERE id = $1::bigint`,
+    [
+      binding.id,
+      input.payment.paymentIntentId,
+      input.payment.chargeId,
+      input.payment.chargeCreatedAt.toISOString(),
+      input.payment.receiptUrl,
+    ],
+  );
+  if (correlated.rowCount !== 1) throw new Error("Payment Binding UPDATE mismatch");
 
   // 8. The Order Confirmation request (SPEC-120 section 8.1, section 10). A conflict (another content under the same
   //    Business Cause) aborts the confirmation (plan Q8).
@@ -487,14 +506,12 @@ export function createEntryConfirmationRepository(pool: Pool) {
     ): Promise<ConfirmEntryPurchaseResult> {
       const input = checkInput(rawInput);
       try {
-        const done = await transaction(
-          pool,
-          (client) => confirmEntryPurchaseOnTransaction(client, input),
-          { queryName: QUERY_NAME },
-        );
+        const done = await transaction(pool, (client) => confirmOnTransaction(client, input), {
+          queryName: QUERY_NAME,
+        });
         return done.status === "committed" ? done.value : { status: "commit_unknown" };
       } catch (error) {
-        if (error instanceof PaymentReferenceRace) return { status: "payment_reference_race" };
+        if (isPaymentReferenceRace(error)) return { status: "payment_reference_race" };
         if (isDatabaseTemporaryFailure(error)) return { status: "unavailable" };
         throw error;
       }

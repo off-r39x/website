@@ -55,6 +55,7 @@ export type {
 export {
   confirmEntryPurchaseOnTransaction,
   createEntryConfirmationRepository,
+  isPaymentReferenceRace,
 } from "./transactions/entry-confirmation.ts";
 export type {
   AcquireEntryAllocationInput,
