@@ -7,6 +7,7 @@
 
 import { assertNever } from "./assert-never.ts";
 import type { PurchaseSaleConditions } from "./purchase-eligibility.ts";
+import type { KaraokeSlotState } from "./states.ts";
 
 export type PublicEntryUnavailableReason =
   | "SALES_NOT_STARTED"
@@ -69,3 +70,77 @@ function controlStopsSale(state: PublicSaleAvailabilityInput["saleControlState"]
 export const evaluatePublicEntryAvailability: (
   input: PublicEntryAvailabilityInput,
 ) => PublicEntryAvailability = evaluatePublicSaleAvailability;
+
+// SPEC-110 §26.3 (UCR-110-029) API-PUB-KRK-003 / API-PUB-KRK-004: the public sales state of the Karaoke Sales
+// Configuration (006) and of one Karaoke Slot (007 .. 009), on the same judgement instant (the database's
+// statement_timestamp(), read as the flags below).
+
+export type PublicKaraokeSalesUnavailableReason = Exclude<PublicSaleUnavailableReason, "SOLD_OUT">;
+export type PublicKaraokeSalesAvailability =
+  | { availability: "AVAILABLE"; reason: null }
+  | { availability: "UNAVAILABLE"; reason: PublicKaraokeSalesUnavailableReason };
+
+/**
+ * API-PUB-KRK-003: SALES_NOT_STARTED, SALES_CLOSED, SALES_STOPPED (SUSPENDED, or no Karaoke purchase Operation
+ * in the release), in the order of {@link evaluatePublicSaleAvailability}. A Karaoke Sales Configuration has no
+ * capacity of its own, so SOLD_OUT does not exist here.
+ */
+export function evaluatePublicKaraokeSalesAvailability(
+  input: PurchaseSaleConditions,
+): PublicKaraokeSalesAvailability {
+  if (input.salesNotStarted) return { availability: "UNAVAILABLE", reason: "SALES_NOT_STARTED" };
+  if (input.salesClosed) return { availability: "UNAVAILABLE", reason: "SALES_CLOSED" };
+  if (controlStopsSale(input.saleControlState) || !input.purchaseRouteMounted)
+    return { availability: "UNAVAILABLE", reason: "SALES_STOPPED" };
+  return { availability: "AVAILABLE", reason: null };
+}
+
+export type PublicKaraokeSlotUnavailableReason =
+  | "HELD"
+  | "SOLD"
+  | "SALES_STOPPED"
+  | "SALES_NOT_STARTED"
+  | "SALES_CLOSED"
+  | "PAYMENT_WINDOW_TOO_SHORT";
+export type PublicKaraokeSlotAvailability =
+  | { availability: "AVAILABLE"; reason: null }
+  | { availability: "UNAVAILABLE"; reason: PublicKaraokeSlotUnavailableReason };
+export type PublicKaraokeSlotAvailabilityInput = PurchaseSaleConditions & {
+  slotState: KaraokeSlotState;
+  /** `statement_timestamp() >= usage_end - 30 minutes`, judged by the database (SPEC-090 §9.2 item 5). */
+  paymentWindowTooShort: boolean;
+};
+
+/**
+ * API-PUB-KRK-004: the first applicable reason of (1) Slot HELD, (2) SOLD, (3) Slot SALES_STOPPED or no Karaoke
+ * purchase Operation in the release (the existing §27 rule, UCR-110-004), (4) sale not started, (5) sale closed,
+ * (6) Sales Configuration SUSPENDED (SALES_STOPPED), (7) payment window too short; otherwise AVAILABLE with a
+ * null reason. HELD follows the Slot's state, not a Hold's expiry. SPEC-090 §9.2 items 4 (always true by the
+ * exclusion constraint), 6 (a per-user condition) and 7 (isolation from sale; to be defined before the
+ * purchase Operation is registered) are not evaluated here. Every Slot State and Sale Control State is stated
+ * (DEV-TS-010): an unknown one throws.
+ */
+export function evaluatePublicKaraokeSlotAvailability(
+  input: PublicKaraokeSlotAvailabilityInput,
+): PublicKaraokeSlotAvailability {
+  switch (input.slotState) {
+    case "HELD":
+      return { availability: "UNAVAILABLE", reason: "HELD" };
+    case "SOLD":
+      return { availability: "UNAVAILABLE", reason: "SOLD" };
+    case "SALES_STOPPED":
+      return { availability: "UNAVAILABLE", reason: "SALES_STOPPED" };
+    case "AVAILABLE":
+      break;
+    default:
+      return assertNever(input.slotState);
+  }
+  if (!input.purchaseRouteMounted) return { availability: "UNAVAILABLE", reason: "SALES_STOPPED" };
+  if (input.salesNotStarted) return { availability: "UNAVAILABLE", reason: "SALES_NOT_STARTED" };
+  if (input.salesClosed) return { availability: "UNAVAILABLE", reason: "SALES_CLOSED" };
+  if (controlStopsSale(input.saleControlState))
+    return { availability: "UNAVAILABLE", reason: "SALES_STOPPED" };
+  if (input.paymentWindowTooShort)
+    return { availability: "UNAVAILABLE", reason: "PAYMENT_WINDOW_TOO_SHORT" };
+  return { availability: "AVAILABLE", reason: null };
+}

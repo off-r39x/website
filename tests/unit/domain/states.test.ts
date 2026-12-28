@@ -65,6 +65,8 @@ describe("TC-DEV-TS-010-002 canonical state constants", () => {
     // checkoutSessionExpiresAt.
     // UCR-030-005 / UCR-030-006 add the sale name and amount limit rules (SPEC-030 BR-SAL-010 and BR-SAL-011):
     // isSaleName, normalizeSaleName, SALE_AMOUNT_LIMIT, isWithinSaleAmountLimit and saleTotal.
+    // PR-GK-5 adds the public Karaoke sales and Slot states (SPEC-110 section 26.3 API-PUB-KRK-003 / 004,
+    // UCR-110-029): evaluatePublicKaraokeSalesAvailability and evaluatePublicKaraokeSlotAvailability.
     expect(Object.keys(domain).sort()).toEqual(
       [
         ...Object.keys(canonical),
@@ -76,6 +78,8 @@ describe("TC-DEV-TS-010-002 canonical state constants", () => {
         "deriveOrderPurpose",
         "DISPLAY_NAME_MAX_CODE_POINTS",
         "evaluatePublicEntryAvailability",
+        "evaluatePublicKaraokeSalesAvailability",
+        "evaluatePublicKaraokeSlotAvailability",
         "evaluatePublicSaleAvailability",
         "evaluatePurchaseEligibility",
         "isSaleName",

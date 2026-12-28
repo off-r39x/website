@@ -1,5 +1,5 @@
-// SPEC-110 §6 / §14 / §26 / §26.1 / §26.2: the public namespace (no authentication) with the public read
-// Operations API-PUB-001..005, API-PUB-012 and API-PUB-010..011 (Goods). The route declarations and the response schemas live in the
+// SPEC-110 §6 / §14 / §26 / §26.1 / §26.2 / §26.3: the public namespace (no authentication) with the public read
+// Operations API-PUB-001..005, API-PUB-012, API-PUB-010..011 (Goods) and API-PUB-006..009 (Karaoke). The route declarations and the response schemas live in the
 // @off-r39x/api-contract builder (DEV-API-002/003); this file only injects the fail-closed guard, the Query
 // and Path validation and the service result -> HTTP mapping (DEV-API-001). Every route is registered in
 // ../routes.ts ROUTES as `public_read` (DEV-RLM-005).
@@ -19,15 +19,25 @@ import {
   type PublicFaqList,
   type PublicGoods,
   type PublicGoodsList,
+  type PublicKaraokeBucketList,
+  type PublicKaraokeSales,
+  type PublicKaraokeSlotDetail,
+  type PublicKaraokeSlotList,
   type PublicSponsorLogoList,
   publicAnnouncementListSchema,
   publicAnnouncementSchema,
+  publicBusinessDateParamSchema,
   publicEntryOfferingListSchema,
   publicEventSchema,
   publicFaqListSchema,
   publicGoodsListSchema,
   publicGoodsSchema,
+  publicKaraokeBucketListSchema,
+  publicKaraokeSalesSchema,
+  publicKaraokeSlotDetailSchema,
+  publicKaraokeSlotListSchema,
   publicSponsorLogoListSchema,
+  slotRefParamSchema,
 } from "@off-r39x/api-contract";
 import type { RouteRegistration } from "@off-r39x/security";
 import type { MiddlewareHandler } from "hono";
@@ -36,14 +46,19 @@ import { type ApiEnvironment, ApiFailure } from "../failure.ts";
 import { validateQuery } from "../middleware/query.ts";
 import {
   type GoodsSaleRecord,
+  type KaraokeSlotSaleRecord,
   listEntryOfferings,
   listGoods,
+  listKaraokeBuckets,
+  listKaraokeSlots,
   listPublishedAnnouncements,
   listPublishedFaqs,
   listPublishedSponsorLogos,
   type PublicContentStore,
   type PublicReadResult,
   readGoods,
+  readKaraokeSales,
+  readKaraokeSlot,
   readPublicEvent,
   readPublishedAnnouncement,
 } from "../services/index.ts";
@@ -105,6 +120,15 @@ const goodsDto = (goods: GoodsSaleRecord) => ({
   unavailable_reason: goods.reason,
 });
 
+// API-PUB-KRK-005: the §27 Slot DTO, built field by field (the same shape in the list and the detail).
+const karaokeSlotDto = (slot: KaraokeSlotSaleRecord) => ({
+  slot_ref: slot.publicRef,
+  usage_start: slot.usageStart,
+  usage_end: slot.usageEnd,
+  availability: slot.availability,
+  unavailable_reason: slot.reason,
+});
+
 // A service result -> data, or the failure the route answers (API-PUB-READ-002, API-PUB-READ-006).
 function unwrap<T>(result: PublicReadResult<T>): T {
   if (result.kind === "ok") return result.data;
@@ -128,6 +152,8 @@ export function createPublicRoutes(dependencies: PublicRouteDependencies) {
   const { publicContent, sponsorImageOrigins } = dependencies.app;
   const purchaseRouteMounted = isPurchaseMounted(dependencies.registry, "ENTRY");
   const goodsPurchaseRouteMounted = isPurchaseMounted(dependencies.registry, "GOODS");
+  // UCR-110-004: no Karaoke purchase Operation in the registry means every Slot that is not HELD or SOLD is SALES_STOPPED.
+  const karaokePurchaseRouteMounted = isPurchaseMounted(dependencies.registry, "KARAOKE");
   // Fail closed when the store is missing; runs before the Query is validated.
   const guard: MiddlewareHandler<ApiEnvironment> = async (_c, next) => {
     if (!publicContent) throw new ApiFailure("TEMPORARY_UNAVAILABLE");
@@ -250,6 +276,74 @@ export function createPublicRoutes(dependencies: PublicRouteDependencies) {
           await readGoods(store(), ref.data, { purchaseRouteMounted: goodsPurchaseRouteMounted }),
         );
         return checked(publicGoodsSchema, goodsDto(goods));
+      },
+    },
+    karaokeSales: {
+      load: async (): Promise<PublicKaraokeSales> => {
+        const sales = unwrap(
+          await readKaraokeSales(store(), { purchaseRouteMounted: karaokePurchaseRouteMounted }),
+        );
+        return checked(publicKaraokeSalesSchema, {
+          name: sales.name,
+          unit_price: { amount: sales.unitAmount, currency: sales.currency },
+          sales_starts_at: sales.salesStartsAt,
+          sales_ends_at: sales.salesEndsAt,
+          purchase_limit: sales.purchaseLimit,
+          standard_usage_minutes: sales.standardUsageMinutes,
+          standard_maintenance_minutes: sales.standardMaintenanceMinutes,
+          availability: sales.availability,
+          unavailable_reason: sales.reason,
+          sale_dates: sales.saleDates,
+        });
+      },
+    },
+    karaokeBuckets: {
+      load: async (c): Promise<PublicKaraokeBucketList> => {
+        // API-PUB-007 Path {date}: a real YYYY-MM-DD business date; anything else is refused before any read.
+        const date = publicBusinessDateParamSchema.safeParse(c.req.param("date"));
+        if (!date.success) throw new ApiFailure("VALIDATION_FAILED");
+        const buckets = unwrap(
+          await listKaraokeBuckets(store(), date.data, {
+            purchaseRouteMounted: karaokePurchaseRouteMounted,
+          }),
+        );
+        return checked(publicKaraokeBucketListSchema, {
+          items: buckets.map((bucket) => ({
+            hour: bucket.hour,
+            total_count: bucket.totalCount,
+            available_count: bucket.availableCount,
+          })),
+        });
+      },
+    },
+    karaokeSlots: {
+      load: async (c): Promise<PublicKaraokeSlotList> => {
+        // API-PUB-008 Path {date}: as API-PUB-007.
+        const date = publicBusinessDateParamSchema.safeParse(c.req.param("date"));
+        if (!date.success) throw new ApiFailure("VALIDATION_FAILED");
+        const slots = unwrap(
+          await listKaraokeSlots(store(), date.data, {
+            purchaseRouteMounted: karaokePurchaseRouteMounted,
+          }),
+        );
+        return checked(publicKaraokeSlotListSchema, { items: slots.map(karaokeSlotDto) });
+      },
+    },
+    karaokeSlotDetail: {
+      load: async (c): Promise<PublicKaraokeSlotDetail> => {
+        // API-PUB-009 Path (§9 publicRefInput): a UUID of any case; the lower-case value is the only one the store sees.
+        const ref = slotRefParamSchema.safeParse(c.req.param("slot_ref"));
+        if (!ref.success) throw new ApiFailure("VALIDATION_FAILED");
+        const slot = unwrap(
+          await readKaraokeSlot(store(), ref.data, {
+            purchaseRouteMounted: karaokePurchaseRouteMounted,
+          }),
+        );
+        return checked(publicKaraokeSlotDetailSchema, {
+          ...karaokeSlotDto(slot),
+          unit_price: { amount: slot.unitAmount, currency: slot.currency },
+          purchase_limit: slot.purchaseLimit,
+        });
       },
     },
   });
