@@ -1,8 +1,9 @@
 // PR-L2-5d-2 C1 (TC-API-006-503, 504, 505 and 506, G3 on a real PostgreSQL 17): the writes of the Sponsor Logo repository
 // (createSponsorLogoAdminRepository(pool).create / update, API-ADM-CNT-019 / 020; SPEC-110 §47.1, §41 API-ADM-READ-004;
 // SPEC-100 DB-TIM-004; SPEC-160 §36.1, §42, OBS-ALT-035, §59-78) on the app_api_runtime role (verified TLS). The input and
-// result names are those of tests/harness/api/sponsor-logo-admin-rig.ts. The faults are on the database side only (a REVOKE, a
-// trigger in a private schema, a refused connection, values written by the setup identity); production has no hook. An Audit
+// result names are those of tests/harness/api/sponsor-logo-admin-rig.ts. The faults are on the database side (a REVOKE, a
+// trigger in a private schema, a refused connection, values written by the setup identity) or a wrapped pool of the harness that
+// resets the connection on the Audit insert; production has no hook. An Audit
 // persistence failure is `audit_write_failed` only when the Audit Event insert is what ended the transaction. Needs
 // TEST_DATABASE_URL and TEST_DATABASE_CA; it fails (it does not skip) without them. Synthetic data only. Written before
 // `create` and `update` exist: every case fails until PR-L2-5d-2 C3 (the HTTP cases until C4).
@@ -43,6 +44,7 @@ import {
   seedMember,
 } from "../harness/db/role-assignment-fixtures.ts";
 import {
+  auditInsertConnectionLoss,
   installLogoStatementFault,
   LOGO_MUTATION_OPERATIONS,
   logoAuditSharesTransaction,
@@ -324,17 +326,13 @@ async function withFault(fault: StatementFault, work: () => Promise<void>): Prom
   }
 }
 /** The three writes that record an Audit Event: a create, an update and a NOOP. */
-const writes = async () => {
+const writes = async (on: () => WriteRepository = repository) => {
   const expected = await wireUpdatedAt();
   const name = await nameOfTarget();
   return [
-    ["create", "created", () => repository().create(createInput())],
-    [
-      "update",
-      "updated",
-      () => repository().update(updateInput({ sortOrder: sortOrderChange }, expected)),
-    ],
-    ["NOOP", "unchanged", () => repository().update(updateInput({ displayName: name }, expected))],
+    ["create", "created", () => on().create(createInput())],
+    ["update", "updated", () => on().update(updateInput({ sortOrder: sortOrderChange }, expected))],
+    ["NOOP", "unchanged", () => on().update(updateInput({ displayName: name }, expected))],
   ] as const;
 };
 
@@ -352,7 +350,8 @@ describe("TC-API-006-505 an Audit Event that cannot be written rolls the change 
       expect(await audits()).toHaveLength(1);
     });
 
-    // 40001 is retried until the retries are spent; 53300 is a DatabaseUnavailableError whose cause is the Audit insert.
+    // 40001 is retried until the retries are spent. 53300 is not retried and, being a SQLSTATE, ends the transaction as the
+    // driver's own error (transaction() does not wrap it).
     for (const sqlstate of ["40001", "53300"])
       it(`TC-API-006-505 (b) ${label}: an Audit insert that fails with ${sqlstate} on every attempt is audit_write_failed (temporary) with nothing written`, async () => {
         const [, , run] = (await writes())[index];
@@ -370,6 +369,16 @@ describe("TC-API-006-505 an Audit Event that cannot be written rolls the change 
           }),
         );
       });
+
+    // An errno has no SQLSTATE, so transaction() wraps it: the Audit insert is then the `cause` of what the repository catches.
+    it(`TC-API-006-505 (b) ${label}: an Audit insert that loses the connection (ECONNRESET, a DatabaseUnavailableError caused by it) is audit_write_failed (temporary) with nothing written`, async () => {
+      const loss = auditInsertConnectionLoss(runtime.pool);
+      const [, , run] = (await writes(() => repositoryOn(loss.pool)))[index];
+      await unchangedBy(async () => {
+        expect(await run()).toEqual({ status: "audit_write_failed", failure: "temporary" });
+      });
+      expect(loss.raised()).toBe(1);
+    });
   }
 
   it("TC-API-006-505 (c) an Audit insert that fails with 40001 once and succeeds on the retry is a success with one Audit Event and one record, not an Audit persistence failure", async () => {
@@ -442,10 +451,10 @@ describe("TC-API-006-505 an Audit Event that cannot be written rolls the change 
     }
   });
 
-  const overHttp = () => {
+  const overHttp = (pool: Pool = runtime.pool) => {
     const metrics = createRecordingAuditWriteFailureMetrics();
     const app = logoDbApp({
-      sponsorLogos: dbPackage.createSponsorLogoAdminRepository(runtime.pool),
+      sponsorLogos: dbPackage.createSponsorLogoAdminRepository(pool),
       capabilityDenials: dbPackage.createCapabilityDenialRepository(runtime.pool),
       actor,
       auditWriteFailures: metrics,
@@ -479,10 +488,12 @@ describe("TC-API-006-505 an Audit Event that cannot be written rolls the change 
     for (const [fault, http, code, failureClass, reason] of [
       ["revoked", 500, "INTERNAL_ERROR", null, "unexpected_error"],
       ["53300", 503, "DATABASE_TEMPORARY_FAILURE", "TEMPORARY_FAILURE", "temporary_failure"],
+      ["ECONNRESET", 503, "DATABASE_TEMPORARY_FAILURE", "TEMPORARY_FAILURE", "temporary_failure"],
     ] as const)
       it(`TC-API-006-505 (f) HTTP ${label}: the Audit insert ${fault} is ${http} ${code}, logs observability.audit.write_failed once, counts r39x_audit_write_failures_total once and writes nothing (SPEC-160 §42, OBS-ALT-035)`, async () => {
         const [operationId, , send] = (await httpWrites())[index];
-        const { app, metrics, logged } = overHttp();
+        const loss = fault === "ECONNRESET" ? auditInsertConnectionLoss(runtime.pool) : undefined;
+        const { app, metrics, logged } = overHttp(loss?.pool);
         const check = async () => {
           const res = await send(app);
           expect(res.status).toBe(http);
@@ -500,7 +511,10 @@ describe("TC-API-006-505 an Audit Event that cannot be written rolls the change 
         };
         await unchangedBy(async () => {
           if (fault === "revoked") await withoutAuditInsert(admin, check);
-          else {
+          else if (loss !== undefined) {
+            await check();
+            expect(loss.raised()).toBe(1);
+          } else {
             const injected = await installLogoStatementFault(
               admin,
               "app.audit_events",

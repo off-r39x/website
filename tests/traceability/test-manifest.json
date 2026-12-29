@@ -39022,7 +39022,9 @@
         "API-PUR-CART-001",
         "API-PUR-ENTRY-001",
         "API-ADM-CNT-017",
-        "API-ADM-CNT-018"
+        "API-ADM-CNT-018",
+        "API-ADM-CNT-019",
+        "API-ADM-CNT-020"
       ],
       "db_constraint_names": [],
       "fixture_ids": [],
@@ -52429,7 +52431,7 @@
         "API-ADM-CNT-020"
       ],
       "db_constraint_names": [],
-      "preconditions": "Independent real PG17 database (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them) with every migration applied; the Sponsor Logo repository on app_api_runtime over verified TLS; synthetic rows only; G8 (E2E) is not executed: the Web is not changed by PR-L2-5d-2; faults: REVOKE INSERT on app.audit_events, a trigger in a private schema (40001, 53300, P0001) and a refused connection; HTTP cases through createApp with a recording auditWriteFailures",
+      "preconditions": "Independent real PG17 database (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them) with every migration applied; the Sponsor Logo repository on app_api_runtime over verified TLS; synthetic rows only; G8 (E2E) is not executed: the Web is not changed by PR-L2-5d-2; faults: REVOKE INSERT on app.audit_events, a trigger in a private schema (40001, 53300, P0001), a refused connection and a wrapped pool of the harness that resets the connection (ECONNRESET, no SQLSTATE) on the Audit insert only; HTTP cases through createApp with a recording auditWriteFailures",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -52442,7 +52444,7 @@
         503
       ],
       "expected_domain_postconditions": [
-        "An Audit insert that ends the transaction is audit_write_failed (unexpected 500, temporary 503, a DatabaseUnavailableError caused by it included) for create, update and NOOP; a retry that succeeds, a failed business or record write and a failed retry connection are not",
+        "An Audit insert that ends the transaction is audit_write_failed for create, update and NOOP: unexpected 500 (revoked); temporary 503 for 40001 once the retries are spent, for 53300 (a SQLSTATE, not wrapped) and for ECONNRESET without a SQLSTATE (a DatabaseUnavailableError caused by the Audit insert); a retry that succeeds, a failed business or record write and a failed retry connection are not",
         "The same key succeeds after the privilege is restored"
       ],
       "expected_db_postconditions": [

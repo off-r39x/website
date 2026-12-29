@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import type { Client } from "pg";
+import type { Client, Pool, PoolClient } from "pg";
 
 // PR-L2-5d-1 test harness for API-ADM-CNT-017 / 018 (SPEC-110 §47.1, §48.3.13; SPEC-100 §13.4 app.sponsor_logos of migration
 // 0003). Synthetic rows only (reserved host names, invented sponsor names), written by the setup identity (the administrator
@@ -240,5 +240,45 @@ export async function installLogoStatementFault(
     remove: async () => {
       await admin.query(`DROP TRIGGER IF EXISTS fault ON ${table}; DROP SCHEMA ${schema} CASCADE`);
     },
+  };
+}
+
+export interface AuditConnectionLoss {
+  /** The pool to give the repository under test. */
+  pool: Pool;
+  /** How many Audit inserts were answered with the connection failure (TST-FLT-001). */
+  raised(): number;
+}
+
+/**
+ * A pool whose clients lose the connection on the Audit Event insert only (FP.AUDIT.INSERT_FAILURE): that statement rejects with
+ * a Node errno and no SQLSTATE (ECONNRESET), as the driver does when the socket is reset, and is not sent; every other statement
+ * goes to PostgreSQL. transaction() discards the client, so the server rolls the transaction back, and types the failure as
+ * DatabaseUnavailableError with this error as `cause`. A trigger cannot do this: what it raises carries a SQLSTATE.
+ */
+export function auditInsertConnectionLoss(pool: Pool): AuditConnectionLoss {
+  let raised = 0;
+  const lose = (client: PoolClient): PoolClient =>
+    new Proxy(client, {
+      get(target, property) {
+        const member: unknown = Reflect.get(target, property, target);
+        if (typeof member !== "function") return member;
+        if (property !== "query") return member.bind(target);
+        return (...args: unknown[]) => {
+          const [query] = args;
+          const text = typeof query === "string" ? query : (query as { text?: string }).text;
+          if (/^\s*insert\s+into\s+"?app"?\."?audit_events\b/i.test(text ?? "")) {
+            raised += 1;
+            return Promise.reject(
+              Object.assign(new Error("synthetic connection reset"), { code: "ECONNRESET" }),
+            );
+          }
+          return Reflect.apply(member, target, args);
+        };
+      },
+    });
+  return {
+    pool: { connect: async () => lose(await pool.connect()) } as unknown as Pool,
+    raised: () => raised,
   };
 }

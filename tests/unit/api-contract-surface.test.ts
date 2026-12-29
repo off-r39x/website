@@ -479,6 +479,9 @@ describe("TC-DEV-API-002-001 public surface of @off-r39x/api-contract", () => {
     // PR-L2-5d-1: API-ADM-CNT-017 and API-ADM-CNT-018 are part of AppType.
     expectTypeOf(client.api.v1.admin["sponsor-logos"].$get).toBeFunction();
     expectTypeOf(client.api.v1.admin["sponsor-logos"][":logo_ref"].$get).toBeFunction();
+    // PR-L2-5d-2: API-ADM-CNT-019 and API-ADM-CNT-020 are part of AppType.
+    expectTypeOf(client.api.v1.admin["sponsor-logos"].$post).toBeFunction();
+    expectTypeOf(client.api.v1.admin["sponsor-logos"][":logo_ref"].$patch).toBeFunction();
     // PR-L2-5c-1: API-ADM-CNT-009 and API-ADM-CNT-010 are part of AppType.
     expectTypeOf(client.api.v1.admin.announcements.$get).toBeFunction();
     expectTypeOf(client.api.v1.admin.announcements[":announcement_ref"].$get).toBeFunction();
@@ -491,16 +494,12 @@ describe("TC-DEV-API-002-001 public surface of @off-r39x/api-contract", () => {
     const surface = await import("@off-r39x/api-contract");
     const pass = async (_c: unknown, next: () => Promise<void>) => next();
     const operation = { guard: pass, query: pass, body: pass, param: pass, admission: pass };
-    // Read through a cast, so that this file compiles before the builder takes `create` and `update` (PR-L2-5d-2 C4).
-    const build = surface.createAdminSponsorLogosRpc as unknown as (dependencies: unknown) => {
-      routes: { method: string; path: string }[];
-    };
-    const app = build({
+    const app = surface.createAdminSponsorLogosRpc({
       requestId: () => REQUEST_ID,
-      list: { ...operation, load: async () => ({}) },
-      detail: { ...operation, load: async () => ({}) },
-      create: { ...operation, create: async () => ({}) },
-      update: { ...operation, update: async () => ({}) },
+      list: { ...operation, load: async () => ({}) as never },
+      detail: { ...operation, load: async () => ({}) as never },
+      create: { ...operation, create: async () => ({}) as never },
+      update: { ...operation, update: async () => ({}) as never },
     });
     expect([...new Set(app.routes.map(({ method, path }) => `${method} ${path}`))].sort()).toEqual([
       "GET /api/v1/admin/sponsor-logos",

@@ -84,7 +84,7 @@ describe("TC-API-006-207 (a) checkImageOrigin is an exact origin match against t
       for (const url of [
         "https://a.logos.example.com/a.png",
         "https://logos.example.com.invalid/a.png",
-        "https://logos.example.co/a.png",
+        "https://logos.example/a.png",
         "http://logos.example.com/a.png",
         "https://logos.example.com:8443/a.png",
         "https://other.example.com/a.png",
