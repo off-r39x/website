@@ -726,6 +726,42 @@ describe("TC-API-006-002 failures of the store and of the configuration are 5xx 
     expect(r.logos.detailCalls).toEqual([ref(0xa01), ref(0xaff)]);
   });
 
+  it("TC-API-006-002 (w) (v1.6) a row with a time of year 0000 (created_at, updated_at or published_at) is 500 INTERNAL_ERROR with no data for 018 and for the list that holds it; a row of year 0001 and one of year 9999 are shown as stored (API-ADM-READ-004 1: years 0001-9999)", async () => {
+    const year0000: SponsorLogoRowLike[] = [
+      logoRow(1, { createdAt: "0000-01-01T00:00:00.000Z" }),
+      logoRow(1, { updatedAt: "0000-12-31T23:59:59.999Z" }),
+      publishedLogoRow(1, { publishedAt: "0000-06-15T12:00:00.000Z" }),
+    ];
+    for (const row of year0000) {
+      const r = rigWithRows([logoRow(2), row]);
+      await expectStoredValueInvalid(await r.getLogo(row.logoRef), [row.logoRef]);
+      await expectStoredValueInvalid(await r.listLogos(), [ref(0xa02)]);
+    }
+    const shown: SponsorLogoRowLike[] = [
+      publishedLogoRow(3, {
+        publishedAt: "0001-01-01T00:00:00.000Z",
+        createdAt: "0001-01-01T00:00:00.000Z",
+        updatedAt: "0001-01-01T00:00:00.000Z",
+      }),
+      publishedLogoRow(4, {
+        publishedAt: "9999-12-31T23:59:59.999Z",
+        createdAt: "9999-12-31T23:59:59.999Z",
+        updatedAt: "9999-12-31T23:59:59.999Z",
+      }),
+    ];
+    for (const row of shown) {
+      const r = rigWithRows([row]);
+      const one = await r.getLogo(row.logoRef);
+      expect(one.status, row.createdAt).toBe(200);
+      expect((await one.json()).data).toEqual(detailData(row));
+      const list = await r.listLogos();
+      expect(list.status, row.createdAt).toBe(200);
+      expect(((await list.json()) as { data: { items: unknown[] } }).data.items).toEqual([
+        detailData(row),
+      ]);
+    }
+  });
+
   it("TC-API-006-002 (v) the 500 of a stored value (a row that fails the schema, two Events) is exactly { error: { code, message, retryable false, details null, request_id } } with Cache-Control no-store and no other key, for 017 and 018 (API-ADM-READ-004)", async () => {
     const bad = logoRow(1, { imageUrl: "http://legacy.example.com/old.png" });
     const cases: Array<() => Promise<Response>> = [

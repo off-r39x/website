@@ -307,6 +307,20 @@ describe("TC-API-006-206 the detail and the list response schemas are the strict
       expect(parsesDetail(publishedDetail({ [key]: "out-of-range" })), key).toBe(false);
   });
 
+  it("TC-API-006-206 (v1.6) a time of year 0000 is refused in created_at, updated_at and published_at (detail and list item), while year 0001 and year 9999 are details: a time is of years 0001-9999 (API-ADM-READ-004 1)", () => {
+    for (const key of ["created_at", "updated_at", "published_at"]) {
+      for (const value of ["0000-01-01T00:00:00.000Z", "0000-12-31T23:59:59.999Z"]) {
+        expect(parsesDetail(publishedDetail({ [key]: value })), `${key}=${value}`).toBe(false);
+        expect(parsesList(page([publishedDetail({ [key]: value })])), `${key}=${value}`).toBe(
+          false,
+        );
+      }
+      for (const value of ["0001-01-01T00:00:00.000Z", "9999-12-31T23:59:59.999Z"])
+        expect(parsesDetail(publishedDetail({ [key]: value })), `${key}=${value}`).toBe(true);
+    }
+    expect(parsesDetail(detail({ published_at: null }))).toBe(true);
+  });
+
   it("TC-API-006-206 (v1.4) write rules are not read rules: a 201 code point display_name, one with a Cc character and one with surrounding spaces are accepted", () => {
     expect(parsesDetail(detail({ display_name: "a".repeat(201) }))).toBe(true);
     expect(parsesDetail(detail({ display_name: "合成\u0009スポンサー" }))).toBe(true);
