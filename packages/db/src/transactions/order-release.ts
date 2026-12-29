@@ -31,6 +31,7 @@ import {
   type TransportIdempotencyHandle,
 } from "../idempotency-records.ts";
 import { transaction } from "../transaction.ts";
+import { timestampWireSql } from "../updated-at.ts";
 
 export type OrderReleaseTerminalState = "CANCELED" | "EXPIRED" | "PAYMENT_FAILED";
 export type OrderReleaseSourceState = "PREPARED" | "AWAITING_PAYMENT";
@@ -94,7 +95,7 @@ export type ReleasedOrderSummary = {
   readonly currency: string;
   /** A decimal bigint string (DEV-DB-006). */
   readonly totalAmount: string;
-  /** SPEC-110 §10 UTC with milliseconds, or null while the Order is not terminal. */
+  /** SPEC-110 §10 UTC with milliseconds; null while the Order is not terminal; `out-of-range` for a stored instant §10 cannot express. */
   readonly terminalAt: string | null;
 };
 
@@ -152,7 +153,7 @@ const PURPOSES: readonly string[] = [
   "GOODS_PURCHASE",
   "ENTRY_GOODS_PURCHASE",
 ];
-const WIRE_TIME = `to_char(o.terminal_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`;
+const WIRE_TIME = timestampWireSql("o.terminal_at");
 const ORDER_COLUMNS = `o.id::text AS id, o.public_ref::text AS ref, o.purpose, o.state, o.currency,
   o.total_amount::text AS total, ${WIRE_TIME} AS terminal_at`;
 

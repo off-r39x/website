@@ -43,6 +43,7 @@ import {
   type TransportIdempotencyHandle,
 } from "../idempotency-records.ts";
 import { transaction } from "../transaction.ts";
+import { timestampWireSql } from "../updated-at.ts";
 
 // ---- public types ----
 
@@ -103,7 +104,7 @@ export type CheckoutAttemptPrepare =
       readonly orderRef: string;
       readonly attemptRef: string;
       readonly sessionId: string;
-      /** UTC ISO string. */
+      /** UTC ISO string; `out-of-range` for a stored instant SPEC-110 §10 cannot express (the response schema refuses it). */
       readonly paymentDeadline: string;
       /** Whether the Payment Deadline is still ahead of the database clock. */
       readonly usable: boolean;
@@ -186,7 +187,7 @@ export type CheckoutBind =
   | ({
       readonly status: "bound";
       readonly orderRef: string;
-      /** UTC ISO string (SPEC-110 §10). */
+      /** UTC ISO string (SPEC-110 §10); `out-of-range` for an instant it cannot express (the response schema refuses it). */
       readonly paymentDeadline: string;
     } & UrlReturnDeadline)
   | ({
@@ -226,7 +227,6 @@ const MAX_SESSION_ID_LENGTH = 255;
 /** SPEC-150 REL-PAY-013: a PENDING Attempt strictly older than this (exactly this long is still in progress) is an unknown result. */
 const STALE_PENDING_SECONDS = 60;
 export const SERVED_PURPOSES = ["ENTRY_TICKET_PURCHASE", "GOODS_PURCHASE", "ENTRY_GOODS_PURCHASE"];
-const DEADLINE_ISO = `to_char(%s AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`;
 
 export const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -541,7 +541,7 @@ async function decide(
       }>(
         `WITH n AS MATERIALIZED (SELECT clock_timestamp() AS now)
          SELECT b.stripe_checkout_session_id AS session_id,
-                ${DEADLINE_ISO.replace("%s", "b.payment_deadline_at")} AS deadline,
+                ${timestampWireSql("b.payment_deadline_at")} AS deadline,
                 (b.payment_deadline_at > n.now) AS usable,
                 ${remainingMs("b.payment_deadline_at")} AS remaining_ms,
                 a.public_ref::text AS attempt_ref
@@ -828,7 +828,7 @@ export function createCheckoutAttemptRepository(pool: Pool, deps?: CheckoutAttem
     const own = (
       await run<{ session_id: string; is_active: boolean; deadline: string }>(
         `SELECT stripe_checkout_session_id AS session_id, is_active,
-                ${DEADLINE_ISO.replace("%s", "payment_deadline_at")} AS deadline
+                ${timestampWireSql("payment_deadline_at")} AS deadline
            FROM app.payment_bindings WHERE checkout_attempt_id = $1::bigint`,
         [attempt.id],
       )
@@ -923,7 +923,7 @@ export function createCheckoutAttemptRepository(pool: Pool, deps?: CheckoutAttem
           `INSERT INTO app.payment_bindings (order_id, checkout_attempt_id, stripe_checkout_session_id,
                                              checkout_session_created_at, amount_total, currency)
            VALUES ($1::bigint, $2::bigint, $3, to_timestamp($4::double precision), $5::bigint, $6)
-           RETURNING ${DEADLINE_ISO.replace("%s", "payment_deadline_at")} AS deadline`,
+           RETURNING ${timestampWireSql("payment_deadline_at")} AS deadline`,
           [
             order.id,
             attempt.id,
