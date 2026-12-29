@@ -98,16 +98,31 @@ describe("TC-API-ADM-CNT-003-007 one stored value outside the response schema fa
       expect(await snapshot(db.admin)).toEqual(before);
     });
 
-  it("TC-API-ADM-CNT-003-007 (b) walking with a cursor, the page that holds the bad row is 500", async () => {
-    await corruptFaq(db.admin, TARGET, "published_at", "infinity");
+  it("TC-API-ADM-CNT-003-007 (b) a page is 500 when the bad row is in it or is its limit + 1-th (lookahead) row, and 200 when it is neither, on the first page and after a cursor", async () => {
+    // LAST is the third row: beyond the lookahead of limit=1, the lookahead of limit=2, inside the page of limit=3.
+    await corruptFaq(db.admin, LAST, "published_at", "infinity");
+    const before = await snapshot(db.admin);
+    const audits = await auditRows();
     const app = faqAdminApp(db.runtime.pool);
     const first = await app.list("?limit=1");
-    expect(first.status).toBe(200);
-    const cursor = ((await first.json()) as { data: { page: { next_cursor: string } } }).data.page
-      .next_cursor;
-    const audits = await auditRows();
-    await assertStoredValueFailure(await app.list(`?limit=1&cursor=${cursor}`), "second page");
+    expect(first.status, "neither").toBe(200);
+    const { items, page } = (
+      (await first.json()) as {
+        data: { items: { faq_ref: string }[]; page: { next_cursor: string; has_more: boolean } };
+      }
+    ).data;
+    expect(items.map((item) => item.faq_ref)).toEqual([FIRST]);
+    expect(page.has_more).toBe(true);
+    for (const [label, query] of [
+      ["lookahead of the first page", "?limit=2"],
+      ["inside the first page", "?limit=3"],
+      ["lookahead after a cursor", `?limit=1&cursor=${page.next_cursor}`],
+      ["inside the page after a cursor", `?limit=2&cursor=${page.next_cursor}`],
+    ] as const)
+      await assertStoredValueFailure(await app.list(query), label);
     expect(await auditRows()).toBe(audits);
+    assertNoLeakInLog(app.lines, "lookahead");
+    expect(await snapshot(db.admin)).toEqual(before);
   });
 
   it("TC-API-ADM-CNT-003-007 (c) surrounding white space, TAB, an over-long question and a 5001 code point answer are not inspected: 200 with the stored value unchanged", async () => {

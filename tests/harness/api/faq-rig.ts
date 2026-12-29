@@ -111,7 +111,13 @@ export interface FaqListPageLike {
   limit: number;
 }
 export type FaqListLike =
-  | { kind: "listed"; items: FaqListItemRecord[]; hasMore: boolean }
+  | {
+      kind: "listed";
+      items: FaqListItemRecord[];
+      hasMore: boolean;
+      /** The `limit + 1`-th row, read only to know there is more; null when there is none. */
+      lookahead: FaqListItemRecord | null;
+    }
   | { kind: "multiple_events" }
   | { kind: "unavailable" };
 export type FaqReadLike =
@@ -127,7 +133,7 @@ export interface RecordingFaqItemStore {
   readonly readCalls: string[];
   /**
    * By default the stored rows that match the state filter, ordered `sort_order` then `faq_ref` ascending, after
-   * `page.after`, `limit` returned with `hasMore`.
+   * `page.after`, `limit` returned with `hasMore` and the `limit + 1`-th row as `lookahead`.
    */
   list(filter: FaqListFilterLike, page: FaqListPageLike): Promise<FaqListLike>;
   read(faqRef: string): Promise<FaqReadLike>;
@@ -178,10 +184,12 @@ export function createRecordingFaqItemStore(
             (row.sort_order === after.sortOrder && row.faq_ref > after.faqRef),
         )
         .sort((a, b) => a.sort_order - b.sort_order || (a.faq_ref < b.faq_ref ? -1 : 1));
+      const next = matched[page.limit];
       return {
         kind: "listed",
         items: matched.slice(0, page.limit).map((row) => listItemOf(structuredClone(row))),
         hasMore: matched.length > page.limit,
+        lookahead: next ? listItemOf(structuredClone(next)) : null,
       };
     },
     async read(faqRef) {

@@ -51077,7 +51077,8 @@
       "expected_domain_postconditions": [
         "401, 403 EMAIL_VERIFICATION_REQUIRED and 403 AUTHORIZATION_DENIED read nothing from the store; a Capability refusal is recorded once (PUBLIC_CONTENT, targetRef null) and its failure does not change the 403; the Capability is judged before query, cursor and path",
         "An Administrator gets the envelope with no-store; state, limit and cursor reach the store; next_cursor carries [sort_order] and faq_ref; a bad query or cursor is 400 with the store unread",
-        "The detail lower-cases the reference, refuses nil / max / non-UUID with 400 before the store and answers 404 for an unknown one; two Events 500, temporary failure 503, missing store / denial store / list cursor key 503; a row that fails the response schema is 500 with nothing sent"
+        "The detail lower-cases the reference, refuses nil / max / non-UUID with 400 before the store and answers 404 for an unknown one; two Events 500, temporary failure 503, missing store / denial store / list cursor key 503; a row that fails the response schema is 500 with nothing sent",
+        "The limit + 1-th row (lookahead) is checked too: one the list item schema refuses is 500 with no item; a valid one is 200 with has_more true and is not in the page; none is has_more false"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -51276,7 +51277,7 @@
         500
       ],
       "expected_domain_postconditions": [
-        "A nil public_ref, sort_order -1, infinite, BC or year 10000 instants and PUBLISHED with published_at null make the whole page 500 INTERNAL_ERROR (retryable false, details null) with no item; a filter that excludes the row is 200; with a cursor the page that holds it is 500",
+        "A nil public_ref, sort_order -1, infinite, BC or year 10000 instants and PUBLISHED with published_at null make the whole page 500 INTERNAL_ERROR (retryable false, details null) with no item; a filter that excludes the row is 200; a page is 500 when the row is in it or is its limit + 1-th (lookahead) row, on the first page and after a cursor, and 200 when it is neither",
         "Surrounding white space, TAB, an over-long question and a 5001 code point answer are not inspected: 200 with the stored value unchanged"
       ],
       "expected_db_postconditions": [

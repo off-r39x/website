@@ -266,6 +266,7 @@ describe("TC-API-ADM-CNT-003-003 the FAQ list and detail are read only by a veri
         kind: "listed",
         items: [listItemOf(faqRecord(1)), listItemOf(bad)],
         hasMore: false,
+        lookahead: null,
       });
       rig.faqs.setRead({ kind: "found", faq: bad });
       for (const [operation, send] of both(rig)) {
@@ -275,5 +276,48 @@ describe("TC-API-ADM-CNT-003-003 the FAQ list and detail are read only by a veri
         expect(text, label).not.toContain("合成の質問");
       }
     }
+  });
+
+  it("TC-API-ADM-CNT-003-003 (l) a lookahead row that fails the response schema is 500 INTERNAL_ERROR with no item; a valid one is 200 with has_more true and is not in the page; null is has_more false", async () => {
+    const listWith = async (lookahead: ReturnType<typeof listItemOf> | null) => {
+      const rig = faqRig();
+      rig.faqs.setList({
+        kind: "listed",
+        items: [listItemOf(faqRecord(1))],
+        hasMore: lookahead !== null,
+        lookahead,
+      });
+      const res = await rig.listFaqs("?limit=1");
+      expect(rig.faqs.listCalls).toHaveLength(1);
+      return res;
+    };
+    for (const [label, overrides] of [
+      ["nil faq_ref", { faq_ref: NIL_REF }],
+      ["negative sort_order", { sort_order: -1 }],
+      ["out-of-range updated_at", { updated_at: "out-of-range" }],
+      ["PUBLISHED without published_at", { state: "PUBLISHED" as const, published_at: null }],
+    ] as const) {
+      const res = await listWith(listItemOf(faqRecord(2, overrides)));
+      const text = await res.clone().text();
+      await assertFailure(res, 500, "INTERNAL_ERROR", false, label);
+      expect(text, label).not.toContain("合成の質問");
+    }
+
+    type List = {
+      data: { items: unknown[]; page: { next_cursor: string | null; has_more: boolean } };
+    };
+    const more = await listWith(listItemOf(faqRecord(2)));
+    expect(more.status).toBe(200);
+    const { data } = (await more.json()) as List;
+    expect(data.items).toEqual([listItemOf(faqRecord(1))]);
+    expect(data.page.has_more).toBe(true);
+    expect(openFaqCursor(data.page.next_cursor as string)).toEqual({ sortOrder: 1, faqRef: REF_1 });
+
+    const end = await listWith(null);
+    expect(end.status).toBe(200);
+    expect(((await end.json()) as List).data).toEqual({
+      items: [listItemOf(faqRecord(1))],
+      page: { next_cursor: null, has_more: false },
+    });
   });
 });
