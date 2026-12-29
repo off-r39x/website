@@ -55090,6 +55090,7 @@
       "suite": "db",
       "upstream_rule_ids": [
         "API-ADM-ENT-SALES-003",
+        "OBS-AUD-007",
         "OBS-AUD-012",
         "TST-OBS-003",
         "SPEC-160-36.1",
@@ -55135,6 +55136,7 @@
       "suite": "api",
       "upstream_rule_ids": [
         "API-ADM-ENT-SALES-003",
+        "OBS-AUD-012",
         "SPEC-160-36.1",
         "SPEC-160-42",
         "OBS-ALT-035",
@@ -55165,7 +55167,13 @@
       "test_case_id": "TC-API-ADM-ENT-SALES-003-039",
       "level": "API",
       "suite": "api",
-      "upstream_rule_ids": ["OBS-AUD-012", "SPEC-160-36.3", "SPEC-160-42", "TST-OBS-005"],
+      "upstream_rule_ids": [
+        "API-ADM-ENT-SALES-003",
+        "OBS-AUD-012",
+        "SPEC-160-36.3",
+        "SPEC-160-42",
+        "TST-OBS-005"
+      ],
       "system_invariant_ids": [],
       "api_operation_ids": ["API-ADM-ENT-SALES-003"],
       "db_constraint_names": [],
@@ -55196,7 +55204,13 @@
       "test_case_id": "TC-API-ADM-ENT-SALES-003-040",
       "level": "Security",
       "suite": "security",
-      "upstream_rule_ids": ["OBS-AUD-012", "SPEC-160-36.3", "SPEC-160-42", "TST-OBS-005"],
+      "upstream_rule_ids": [
+        "API-ADM-ENT-SALES-003",
+        "OBS-AUD-012",
+        "SPEC-160-36.3",
+        "SPEC-160-42",
+        "TST-OBS-005"
+      ],
       "system_invariant_ids": [],
       "api_operation_ids": [
         "API-ADM-ENT-SALES-001",

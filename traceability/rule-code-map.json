@@ -2685,6 +2685,7 @@
         "TC-API-005-207",
         "TC-API-ADM-ENT-SALES-003-010",
         "TC-API-011-003",
+        "TC-API-ADM-ENT-SALES-003-033",
         "TC-API-ADM-ENT-SALES-003-034"
       ],
       "notes": "implementation mapping only: UI mock test double and the PR-L2-3 backend public read (API/DB tests with synthetic data; not provider coverage, G8 not executed); PR-L1-2a pure domain judgement (G1 unit with synthetic inputs); the API / DB / concurrency evidence (G3/G4/G5/G10) comes with PR-L1-2b..2d, G8 not executed; PR-L1-2b C3 read repository over a real PG17 (TC-API-005-207, nonproduction synthetic rows; runs in CI, not executed locally), G8 not executed; PR-L2-6 Entry Ticket Offering admin API (G1 unit / G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; G8 not executed): the sales period (and the check-in window when both ends are set) is judged on the locked row merged with the body: 422 on a violation"

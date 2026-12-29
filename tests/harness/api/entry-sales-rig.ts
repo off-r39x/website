@@ -280,15 +280,8 @@ export type SalesRuleLike = "period" | "capacity" | "currency";
 export type SalesUpdateResultLike =
   | { status: "updated" | "noop" | "replay"; offering: EntryOfferingRowLike }
   | { status: "rule_violation"; rule: SalesRuleLike; counters: SalesCountersLike }
-  | { status: "reused" | "not_found" | "stale" | "commit_unknown" | "unavailable" };
-/**
- * The result of plan v1.12. Kept out of `SalesUpdateResultLike`, the type of the double's `update`, so that the double still fits
- * the production port before that port carries it; only `setUpdate` takes it.
- */
-export type SalesAuditFailedLike = {
-  status: "audit_write_failed";
-  failure: "temporary" | "unexpected";
-};
+  | { status: "reused" | "not_found" | "stale" | "commit_unknown" | "unavailable" }
+  | { status: "audit_write_failed"; failure: "temporary" | "unexpected" };
 
 export type SalesDenialReason = "STATE_CONFLICT" | "DOMAIN_RULE_VIOLATION" | "CAPABILITY_DENIED";
 export interface SalesDenialInputLike {
@@ -342,7 +335,6 @@ export interface RecordingEntrySalesStore {
   setUpdate(
     result:
       | SalesUpdateResultLike
-      | SalesAuditFailedLike
       | ((input: SalesUpdateInputLike) => SalesUpdateResultLike)
       | undefined,
   ): void;
@@ -472,7 +464,7 @@ export function createRecordingEntrySalesStore(
         });
       if (fault === "FP.DB.INSIDE_STATEMENT") return { status: "unavailable" };
       const planned = typeof updateResult === "function" ? updateResult(input) : updateResult;
-      if (planned !== undefined) return structuredClone(planned) as SalesUpdateResultLike;
+      if (planned !== undefined) return structuredClone(planned);
       const base =
         rows.find((row) => row.offeringRef === input.offeringRef) ??
         offeringRow(1, { offeringRef: input.offeringRef });
