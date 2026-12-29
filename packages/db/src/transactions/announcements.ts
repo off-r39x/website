@@ -11,12 +11,39 @@
 // read to know `hasMore`; the extra one is handed back as `lookahead` because it was read too (API-ADM-READ-004 item 1: the
 // route checks it against the response schema). Wire instants are `timestampWireSql` / `updatedAtWireSql` (a value outside years
 // 0001-9999 is 'out-of-range', which the response schema refuses). The stored title and body are returned as they are.
+//
+// PR-L2-5c-2 adds API-ADM-CNT-011 (create) and API-ADM-CNT-012 (update): one transaction each (DB-IDM-002). SAVEPOINT
+// `announcement_mutation`, the replay record claim (before any business row lock), [create: the single Event] / [update: the
+// row's `FOR UPDATE`, then 404, ARCHIVED, `expected_updated_at` (DB-TIM-004), the changed fields], the write, the Audit Event,
+// the record's result. A refusal rolls back to the SAVEPOINT, so the transaction commits empty (no record, no Audit Event,
+// API-IDM-004). `acceptsDetail` (the response schema, which this package does not know) is asked before the commit on the
+// create, update, NOOP and replay paths (API-ADM-READ-004). The update and the replay name their row and do not judge the
+// number of Events. Nothing is DELETEd and no statement here changes `state` or `published_at`.
 
 import { performance } from "node:perf_hooks";
-import type { Pool } from "pg";
-import { isDatabaseTemporaryFailure, typeDirectQueryFailure } from "../errors.ts";
+import type { Pool, PoolClient } from "pg";
+import { defineAuditChange, insertAuditEvent } from "../audit-events.ts";
+import {
+  DatabaseUnavailableError,
+  isDatabaseTemporaryFailure,
+  typeDirectQueryFailure,
+} from "../errors.ts";
+import {
+  claimTransportIdempotency,
+  setTransportIdempotencyResult,
+  type TransportIdempotencyClaimInput,
+  type TransportIdempotencyHandle,
+} from "../idempotency-records.ts";
 import { logDirectQueryFailure } from "../observability.ts";
-import { timestampMicrosecondSql, timestampWireSql, updatedAtWireSql } from "../updated-at.ts";
+import { transaction } from "../transaction.ts";
+import {
+  advanceUpdatedAtSql,
+  expectedUpdatedAtMatchSql,
+  expectedUpdatedAtParameter,
+  timestampMicrosecondSql,
+  timestampWireSql,
+  updatedAtWireSql,
+} from "../updated-at.ts";
 
 export type AnnouncementStateValue = "DRAFT" | "PUBLISHED" | "ARCHIVED";
 
@@ -59,6 +86,62 @@ export type AnnouncementAdminDetail =
   | { kind: "not_found" }
   | { kind: "internal" }
   | { kind: "unavailable" };
+
+export type AnnouncementAdminCreateInput = {
+  claim: TransportIdempotencyClaimInput;
+  actorProfileRef: string;
+  /** The validated (trimmed) values. */
+  title: string;
+  body: string;
+  audit: { requestId: string; operationExecutionId: string };
+  /** Does the detail satisfy the response schema? Asked before the commit. */
+  acceptsDetail: (detail: AnnouncementAdminDetailRow) => boolean;
+};
+
+export type AnnouncementAdminUpdateInput = {
+  claim: TransportIdempotencyClaimInput;
+  actorProfileRef: string;
+  /** Lowercase Public Reference. */
+  announcementRef: string;
+  /** Only the fields the request holds, trimmed. */
+  changes: { title?: string; body?: string };
+  /** The `expected_updated_at` as received. */
+  expectedUpdatedAt: string;
+  audit: { requestId: string; operationExecutionId: string };
+  acceptsDetail: (detail: AnnouncementAdminDetailRow) => boolean;
+};
+
+/**
+ * The transaction rolled back because the Audit Event insert failed (SPEC-160 §36.1): `temporary` is a temporary database
+ * failure, `unexpected` any other; the caller records the Audit persistence failure (§42, OBS-ALT-035).
+ */
+type AuditWriteFailed = { status: "audit_write_failed"; failure: "temporary" | "unexpected" };
+
+export type AnnouncementAdminCreateResult =
+  | { status: "created" | "replay"; announcement: AnnouncementAdminDetailRow }
+  | {
+      status:
+        | "reused"
+        | "state_conflict"
+        | "internal"
+        | "stored_value_invalid"
+        | "commit_unknown"
+        | "unavailable";
+    }
+  | AuditWriteFailed;
+
+export type AnnouncementAdminUpdateResult =
+  | { status: "updated" | "unchanged" | "replay"; announcement: AnnouncementAdminDetailRow }
+  | {
+      status:
+        | "reused"
+        | "not_found"
+        | "state_conflict"
+        | "stored_value_invalid"
+        | "commit_unknown"
+        | "unavailable";
+    }
+  | AuditWriteFailed;
 
 const LIST_QUERY = "announcements.list";
 const DETAIL_QUERY = "announcements.detail";
@@ -114,13 +197,302 @@ type ListStatementRow = {
 };
 type DetailStatementRow = Omit<ListStatementRow, "sort_key"> & { body: string };
 
-const itemOf = (row: Omit<ListStatementRow, "sort_key">, announcementRef: string) => ({
+type ItemColumns = Pick<ListStatementRow, "title" | "state" | "published_at" | "updated_at">;
+const itemOf = (row: ItemColumns, announcementRef: string) => ({
   announcementRef,
   title: row.title,
   state: row.state,
   publishedAt: row.published_at,
   updatedAt: row.updated_at,
 });
+
+// ---- API-ADM-CNT-011 / 012 ---------------------------------------------------------------------
+
+const CREATE_OPERATION_ID = "API-ADM-CNT-011";
+const UPDATE_OPERATION_ID = "API-ADM-CNT-012";
+const CAPABILITY = "public_content.manage";
+const CREATE_QUERY = "announcements.create";
+const UPDATE_QUERY = "announcements.update";
+const SAVEPOINT = "announcement_mutation";
+const RESULT_TYPE = "ANNOUNCEMENT";
+/** In the order of the Audit's `changed_fields`. */
+const FIELDS = ["title", "body"] as const;
+
+// OBS-AUD-006, SPEC-160 §35: the changed field names and the states only, never a title or a body.
+const ANNOUNCEMENT_AUDIT_CHANGE = defineAuditChange({
+  operationIds: [CREATE_OPERATION_ID, UPDATE_OPERATION_ID],
+  states: ["DRAFT", "PUBLISHED", "ARCHIVED"],
+  fields: FIELDS,
+  summary: {},
+});
+
+const DETAIL_COLUMNS = `${WIRE_COLUMNS}, a.body AS body`;
+// `ORDER BY app.events.id`: the number column, not a text rendering of it.
+const EVENT_STATEMENT =
+  "SELECT id::text AS event_id FROM app.events ORDER BY app.events.id LIMIT 2";
+const INSERT_STATEMENT = `
+  INSERT INTO app.announcements AS a (event_id, title, body, state, published_at)
+  VALUES ($1::bigint, $2::text, $3::text, 'DRAFT', NULL)
+  RETURNING ${DETAIL_COLUMNS}`;
+const REPLAY_STATEMENT = `SELECT ${DETAIL_COLUMNS} FROM app.announcements a WHERE a.public_ref = $1::uuid`;
+const LOCK_STATEMENT = `
+  SELECT a.id::text AS row_id, ${DETAIL_COLUMNS},
+    ${expectedUpdatedAtMatchSql("a.updated_at", 2)} AS matched
+  FROM app.announcements a
+  WHERE a.public_ref = $1::uuid
+  FOR UPDATE`;
+// `$1` is the row id; a field takes two parameters: "it changes" and its value.
+const UPDATE_STATEMENT = `
+  UPDATE app.announcements AS a SET
+    title = CASE WHEN $2::boolean THEN $3::text ELSE a.title END,
+    body = CASE WHEN $4::boolean THEN $5::text ELSE a.body END,
+    updated_at = ${advanceUpdatedAtSql("a.updated_at")}
+  WHERE a.id = $1::bigint AND a.state IN ('DRAFT','PUBLISHED')
+  RETURNING ${DETAIL_COLUMNS}`;
+
+type MutationRow = Omit<DetailStatementRow, "event_count" | "announcement_ref"> & {
+  announcement_ref: string;
+};
+
+const detailOf = (row: MutationRow): AnnouncementAdminDetailRow => ({
+  ...itemOf(row, row.announcement_ref),
+  body: row.body,
+});
+
+/**
+ * The errors the Audit Event insert threw, over every attempt of transaction(). Only the error that ends the transaction counts as
+ * an Audit persistence failure (SPEC-160 §42): an insert that failed and then succeeded on a retry, or an attempt that failed
+ * elsewhere after it, does not.
+ */
+type AuditFailures = WeakSet<object>;
+
+/** The insert's error is thrown again unchanged, so the transaction rolls back (SPEC-160 §36.1). */
+async function recordingAuditFailure(
+  audit: AuditFailures,
+  insert: () => Promise<void>,
+): Promise<void> {
+  try {
+    await insert();
+  } catch (error) {
+    if (typeof error === "object" && error !== null) audit.add(error);
+    throw error;
+  }
+}
+
+/** Whether the error that ended the transaction is one the Audit Event insert threw (transaction() may wrap it as the cause). */
+function endedByAuditInsert(audit: AuditFailures, error: unknown): boolean {
+  const thrown = error instanceof DatabaseUnavailableError ? error.cause : error;
+  return typeof thrown === "object" && thrown !== null && audit.has(thrown);
+}
+
+async function back(client: PoolClient): Promise<void> {
+  await client.query(`ROLLBACK TO SAVEPOINT ${SAVEPOINT}`);
+}
+
+/**
+ * The replay (API-IDM-006 / 007): the row the first execution named, as it is now. Nothing is judged again (the number of
+ * Events included) and nothing is written; a row the response schema refuses is `stored_value_invalid`.
+ */
+async function replayOf(
+  client: PoolClient,
+  result: { type: string; refs: readonly string[] } | null,
+  acceptsDetail: (detail: AnnouncementAdminDetailRow) => boolean,
+): Promise<
+  | { status: "replay"; announcement: AnnouncementAdminDetailRow }
+  | { status: "stored_value_invalid" }
+> {
+  const ref = result?.refs[0];
+  if (result?.type !== RESULT_TYPE || result.refs.length !== 1 || ref === undefined)
+    throw new Error("Announcement record has no result");
+  const row = (await client.query<MutationRow>(REPLAY_STATEMENT, [ref])).rows[0];
+  if (row === undefined) throw new Error("Announcement vanished");
+  const announcement = detailOf(row);
+  if (!acceptsDetail(announcement)) {
+    await back(client);
+    return { status: "stored_value_invalid" };
+  }
+  return { status: "replay", announcement };
+}
+
+/** The Audit Event, then the record's result, in the business transaction. */
+async function recordMutation(
+  client: PoolClient,
+  audit: AuditFailures,
+  input: AnnouncementAdminCreateInput | AnnouncementAdminUpdateInput,
+  handle: TransportIdempotencyHandle,
+  operationId: typeof CREATE_OPERATION_ID | typeof UPDATE_OPERATION_ID,
+  announcementRef: string,
+  auditResult: "COMMITTED" | "NOOP",
+  change: ReturnType<typeof ANNOUNCEMENT_AUDIT_CHANGE.change>,
+): Promise<void> {
+  await recordingAuditFailure(audit, () =>
+    insertAuditEvent(client, {
+      auditEventType: "PRIVILEGED_OPERATION",
+      actorType: "ADMINISTRATOR",
+      actorRef: input.actorProfileRef,
+      effectiveRole: "ADMINISTRATOR",
+      capability: CAPABILITY,
+      operationId,
+      operationExecutionId: input.audit.operationExecutionId,
+      requestId: input.audit.requestId,
+      targetType: "PUBLIC_CONTENT",
+      targetRef: announcementRef,
+      preconditionResult: "PASSED",
+      auditResult,
+      transportIdempotencyFp: null,
+      change,
+    }),
+  );
+  await setTransportIdempotencyResult(client, handle, {
+    type: RESULT_TYPE,
+    refs: [announcementRef],
+  });
+}
+
+async function createOnce(
+  client: PoolClient,
+  input: AnnouncementAdminCreateInput,
+  audit: AuditFailures,
+): Promise<AnnouncementAdminCreateResult> {
+  await client.query(`SAVEPOINT ${SAVEPOINT}`);
+  const claim = await claimTransportIdempotency(client, input.claim);
+  if (claim.status === "reused") {
+    await back(client);
+    return { status: "reused" };
+  }
+  if (claim.status === "replay") return replayOf(client, claim.result, input.acceptsDetail);
+
+  const events = (await client.query<{ event_id: string }>(EVENT_STATEMENT)).rows;
+  const event = events[0];
+  if (event === undefined || events.length > 1) {
+    await back(client);
+    return { status: event === undefined ? "state_conflict" : "internal" };
+  }
+  const row = (
+    await client.query<MutationRow>(INSERT_STATEMENT, [event.event_id, input.title, input.body])
+  ).rows[0];
+  if (row === undefined) throw new Error("Announcement INSERT returned no row");
+  const announcement = detailOf(row);
+  if (!input.acceptsDetail(announcement)) {
+    await back(client);
+    return { status: "stored_value_invalid" };
+  }
+  await recordMutation(
+    client,
+    audit,
+    input,
+    claim.handle,
+    CREATE_OPERATION_ID,
+    announcement.announcementRef,
+    "COMMITTED",
+    ANNOUNCEMENT_AUDIT_CHANGE.change({ afterState: "DRAFT", changedFields: FIELDS }),
+  );
+  return { status: "created", announcement };
+}
+
+async function updateOnce(
+  client: PoolClient,
+  input: AnnouncementAdminUpdateInput,
+  audit: AuditFailures,
+): Promise<AnnouncementAdminUpdateResult> {
+  await client.query(`SAVEPOINT ${SAVEPOINT}`);
+  const claim = await claimTransportIdempotency(client, input.claim);
+  if (claim.status === "reused") {
+    await back(client);
+    return { status: "reused" };
+  }
+  if (claim.status === "replay") return replayOf(client, claim.result, input.acceptsDetail);
+
+  const current = (
+    await client.query<MutationRow & { row_id: string; matched: boolean | null }>(LOCK_STATEMENT, [
+      input.announcementRef,
+      expectedUpdatedAtParameter(input.expectedUpdatedAt),
+    ])
+  ).rows[0];
+  if (current === undefined) {
+    await back(client);
+    return { status: "not_found" };
+  }
+  // Only `true` is a match: a NULL comparison (year 0000) is a mismatch.
+  if (current.state === "ARCHIVED" || current.matched !== true) {
+    await back(client);
+    return { status: "state_conflict" };
+  }
+  const changedFields = FIELDS.filter(
+    (field) => input.changes[field] !== undefined && input.changes[field] !== current[field],
+  );
+  const changed = changedFields.length > 0;
+  let row: MutationRow = current;
+  if (changed) {
+    const updated = (
+      await client.query<MutationRow>(UPDATE_STATEMENT, [
+        current.row_id,
+        ...FIELDS.flatMap((field) => [changedFields.includes(field), input.changes[field] ?? null]),
+      ])
+    ).rows[0];
+    // DB-STA-002: the last defence, should the state have changed under the lock.
+    if (updated === undefined) {
+      await back(client);
+      return { status: "state_conflict" };
+    }
+    row = updated;
+  }
+  const announcement = detailOf(row);
+  if (!input.acceptsDetail(announcement)) {
+    await back(client);
+    return { status: "stored_value_invalid" };
+  }
+  await recordMutation(
+    client,
+    audit,
+    input,
+    claim.handle,
+    UPDATE_OPERATION_ID,
+    announcement.announcementRef,
+    changed ? "COMMITTED" : "NOOP",
+    ANNOUNCEMENT_AUDIT_CHANGE.change({
+      beforeState: current.state,
+      afterState: announcement.state,
+      changedFields,
+    }),
+  );
+  return { status: changed ? "updated" : "unchanged", announcement };
+}
+
+/** Wiring defects only: the values come from the route's validated request. */
+function checkMutation(
+  input: AnnouncementAdminCreateInput | AnnouncementAdminUpdateInput,
+  operationId: string,
+): void {
+  if (input.claim.operationId !== operationId)
+    throw new RangeError("operationId is not the Operation's");
+  if (input.claim.principalProfileRef !== input.actorProfileRef)
+    throw new RangeError("the claim's Principal is not the Actor");
+  if (typeof input.acceptsDetail !== "function")
+    throw new RangeError("acceptsDetail must be a function");
+}
+
+/**
+ * One transaction. `commit_unknown` is a lost COMMIT answer (the same key settles it), `unavailable` a temporary database
+ * failure and `audit_write_failed` an Audit Event that could not be inserted (rolled back); any other failure throws.
+ */
+async function mutate<T>(
+  pool: Pool,
+  queryName: string,
+  operation: (client: PoolClient, audit: AuditFailures) => Promise<T>,
+): Promise<T | AuditWriteFailed | { status: "commit_unknown" } | { status: "unavailable" }> {
+  const audit: AuditFailures = new WeakSet();
+  try {
+    const done = await transaction(pool, (client) => operation(client, audit), { queryName });
+    return done.status === "committed" ? done.value : { status: "commit_unknown" };
+  } catch (error) {
+    const temporary = isDatabaseTemporaryFailure(error);
+    if (endedByAuditInsert(audit, error))
+      return { status: "audit_write_failed", failure: temporary ? "temporary" : "unexpected" };
+    if (temporary) return { status: "unavailable" };
+    throw error;
+  }
+}
 
 export function createAnnouncementAdminRepository(pool: Pool) {
   /** `undefined` when the database is temporarily unavailable (logged once). */
@@ -178,6 +550,22 @@ export function createAnnouncementAdminRepository(pool: Pool) {
         kind: "found",
         announcement: { ...itemOf(row, row.announcement_ref), body: row.body },
       };
+    },
+
+    /** API-ADM-CNT-011. A DRAFT of the single Event: none is `state_conflict`, two or more are `internal`. */
+    async createAnnouncement(
+      input: AnnouncementAdminCreateInput,
+    ): Promise<AnnouncementAdminCreateResult> {
+      checkMutation(input, CREATE_OPERATION_ID);
+      return mutate(pool, CREATE_QUERY, (client, audit) => createOnce(client, input, audit));
+    },
+
+    /** API-ADM-CNT-012. Title and body only; the state and `published_at` do not change. */
+    async updateAnnouncement(
+      input: AnnouncementAdminUpdateInput,
+    ): Promise<AnnouncementAdminUpdateResult> {
+      checkMutation(input, UPDATE_OPERATION_ID);
+      return mutate(pool, UPDATE_QUERY, (client, audit) => updateOnce(client, input, audit));
     },
   };
 }

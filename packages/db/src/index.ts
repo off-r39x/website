@@ -40,11 +40,15 @@ export type {
 } from "./transactions/admin-sponsor-logos.ts";
 export { createSponsorLogoAdminRepository } from "./transactions/admin-sponsor-logos.ts";
 export type {
+  AnnouncementAdminCreateInput,
+  AnnouncementAdminCreateResult,
   AnnouncementAdminDetail,
   AnnouncementAdminDetailRow,
   AnnouncementAdminList,
   AnnouncementAdminListInput,
   AnnouncementAdminListRow,
+  AnnouncementAdminUpdateInput,
+  AnnouncementAdminUpdateResult,
   AnnouncementStateValue,
 } from "./transactions/announcements.ts";
 export { createAnnouncementAdminRepository } from "./transactions/announcements.ts";
