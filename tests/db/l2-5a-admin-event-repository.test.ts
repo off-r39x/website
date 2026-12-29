@@ -371,12 +371,15 @@ describe("TC-API-ADM-CNT-002-005 an Audit Event that cannot be written rolls the
     }
   }
 
-  it("TC-API-ADM-CNT-002-005 an update and a NOOP both throw 42501 and leave the Event, updated_at and the records as they were; the same key succeeds afterwards", async () => {
+  it("TC-API-ADM-CNT-002-005 an update and a NOOP both report audit_write_failed (unexpected, the 42501 of the Audit insert) and leave the Event, updated_at and the records as they were; the same key succeeds afterwards", async () => {
     await seed();
     const before = await eventWorld(admin);
     for (const changes of [{ name: "synthetic changed" }, { name: "Synthetic Event 2030" }]) {
       await withoutAuditInsert(async () => {
-        await expect(repository().update(input(changes))).rejects.toMatchObject({ code: "42501" });
+        expect(await repository().update(input(changes))).toEqual({
+          status: "audit_write_failed",
+          failure: "unexpected",
+        });
       });
       expect(await eventWorld(admin), changes.name).toEqual(before);
     }

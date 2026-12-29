@@ -53409,11 +53409,14 @@
       "expected_http": [200, 400, 401, 403, 404, 405, 409, 413, 415, 422, 429, 500, 503],
       "expected_domain_postconditions": [
         "Authorization comes before body, Stage 3 and key; an invalid body never reaches Stage 3 or the store; the reference event is recorded once; every store result maps to its status and code, both 500s with retryable:false and details:null and no denial audit; acceptsDetail accepts a valid detail and refuses year 10000 and out-of-range; the claim digest ignores key order and the request headers; only the body's edit fields and expected_updated_at are passed on",
-        "acceptsDetail answers false for a stored time in year 0000 and true for years 0001 and 9999"
+        "acceptsDetail answers false for a stored time in year 0000 and true for years 0001 and 9999",
+        "audit_write_failed is 503 DATABASE_TEMPORARY_FAILURE (retryable) when temporary and 500 INTERNAL_ERROR otherwise; a metric that throws changes neither the answer nor the log"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
-      "expected_observability": [],
+      "expected_observability": [
+        "audit_write_failed logs observability.audit.write_failed once (ERROR, FAILED, operation_id API-ADM-CNT-002; TEMPORARY_FAILURE or UNEXPECTED_INTERNAL_ERROR) and counts r39x_audit_write_failures_total{operation=API-ADM-CNT-002, reason_category=temporary_failure|unexpected_error} once (SPEC-160 §42, OBS-ALT-035)"
+      ],
       "sensitivity_class": "synthetic",
       "critical": true
     },
@@ -53604,13 +53607,16 @@
       "fault_points": ["FP.AUDIT.INSERT_FAILURE"],
       "expected_http": null,
       "expected_domain_postconditions": [
-        "An update and a NOOP whose Audit Event cannot be inserted throw 42501"
+        "An update and a NOOP whose Audit Event cannot be inserted throw 42501",
+        "the repository reports audit_write_failed with failure unexpected for the 42501 of the Audit insert, for an update and a NOOP alike"
       ],
       "expected_db_postconditions": [
         "The Event, updated_at and the records are unchanged; after the grant is restored the same key is a first request"
       ],
       "expected_provider_postconditions": [],
-      "expected_observability": [],
+      "expected_observability": [
+        "over HTTP the PATCH is 500 INTERNAL_ERROR and observability.audit.write_failed (ERROR, FAILED, UNEXPECTED_INTERNAL_ERROR, operation_id API-ADM-CNT-002) is logged once"
+      ],
       "sensitivity_class": "synthetic",
       "critical": true
     },

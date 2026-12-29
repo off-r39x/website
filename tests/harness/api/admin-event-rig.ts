@@ -7,6 +7,7 @@
 // the way the Role Assignment store does (`claim`, `actorProfileRef`, `audit`, `changes`, `expectedUpdatedAt`,
 // `acceptsDetail`), and C3 / C4 follow these names. The ports are declared here, not imported, because the production types do
 // not exist before C3 / C4. `changes` holds the body's edit fields under their wire names.
+
 import { createApp } from "../../../apps/api/src/api/app.ts";
 import type {
   PrincipalRecord,
@@ -16,6 +17,7 @@ import type {
 import { createLogger } from "../../../packages/observability/src/index.ts";
 import { createCounterKeyFactory } from "../../../packages/security/src/index.ts";
 import { createTestRateLimit, peer, TEST_HMAC_KEY } from "../rate-limit/api.ts";
+import type { RecordingAuditWriteFailureMetrics } from "./audit-write-failure-metrics.ts";
 import {
   createRecordingCapabilityDenialStore,
   type RecordingCapabilityDenialStore,
@@ -113,7 +115,9 @@ export type EventRefusalStatus =
   | "commit_unknown";
 export type EventUpdateResultLike =
   | { status: "updated" | "unchanged" | "replay"; event: AdminEventRowLike }
-  | { status: EventRefusalStatus };
+  | { status: EventRefusalStatus }
+  /** SPEC-160 §36.1 / §42: the Audit Event insert failed, so the update rolled back; `temporary` is a temporary database failure. */
+  | { status: "audit_write_failed"; failure: "temporary" | "unexpected" };
 export type AdminEventReadLike =
   | { kind: "found"; event: AdminEventRowLike }
   | { kind: "none" | "multiple" | "unavailable" };
@@ -202,6 +206,8 @@ export interface AdminEventRigOptions {
   /** Pass no `events` dependency to createApp (fail closed: 503). */
   readonly omitStore?: boolean;
   readonly overrides?: Record<string, unknown>;
+  /** The `auditWriteFailures` metric of createApp (SPEC-160 §42 `r39x_audit_write_failures_total`); absent => none is given. */
+  readonly auditWriteFailures?: RecordingAuditWriteFailureMetrics;
 }
 export interface AdminEventRig extends OwnerOrderRig {
   readonly events: RecordingAdminEventStore;
@@ -234,6 +240,9 @@ export function adminEventRig(options: AdminEventRigOptions = {}): AdminEventRig
     dependencies: {
       capabilityDenials: denials,
       ...(options.omitStore ? {} : { events }),
+      ...(options.auditWriteFailures === undefined
+        ? {}
+        : { auditWriteFailures: options.auditWriteFailures }),
     },
   });
   // The resource key input is `kind NUL canonical reference` (API-RLC-007: kind `event`, the fixed identifier `event`).

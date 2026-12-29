@@ -280,3 +280,35 @@ describe("TC-API-ADM-CNT-002-012 a PATCH whose answer the response schema refuse
     expect(await roleRecords(admin, "API-ADM-CNT-002")).toEqual([]);
   });
 });
+
+describe("TC-API-ADM-CNT-002-005 over HTTP an Audit Event that cannot be written is 500, changes nothing and is logged as an Audit persistence failure (SPEC-160 §36.1, §42, OBS-ALT-035, FP.AUDIT.INSERT_FAILURE)", () => {
+  it("TC-API-ADM-CNT-002-005 (b) with INSERT on app.audit_events revoked a PATCH is 500 INTERNAL_ERROR, the Event and the records are as they were and observability.audit.write_failed (ERROR, UNEXPECTED_INTERNAL_ERROR) is logged once", async () => {
+    const before = await eventWorld(admin);
+    const app = appFor();
+    await admin.query("REVOKE INSERT ON app.audit_events FROM app_api_runtime");
+    let res: Response;
+    try {
+      res = await app.patch({ name: "synthetic renamed" });
+    } finally {
+      await admin.query("GRANT INSERT ON app.audit_events TO app_api_runtime");
+    }
+    expect(res.status).toBe(500);
+    expect((await bodyOf(res)).error).toMatchObject({
+      code: "INTERNAL_ERROR",
+      retryable: false,
+      details: null,
+    });
+    expect(await eventWorld(admin)).toEqual(before);
+    const logged = app.records.filter(
+      (record) => record.event_name === "observability.audit.write_failed",
+    );
+    expect(logged).toHaveLength(1);
+    expect(logged[0]).toMatchObject({
+      level: "ERROR",
+      result: "FAILED",
+      operation_id: "API-ADM-CNT-002",
+      failure_class: null,
+      error_code: "UNEXPECTED_INTERNAL_ERROR",
+    });
+  });
+});

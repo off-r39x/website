@@ -16,6 +16,10 @@ import {
   type RolePrincipalKind,
   WEB,
 } from "../harness/api/admin-event-rig.ts";
+import {
+  createRecordingAuditWriteFailureMetrics,
+  METRIC_FAILURE_MARKER,
+} from "../harness/api/audit-write-failure-metrics.ts";
 
 // PR-L2-5a C1 (TC-API-ADM-CNT-001-003 and TC-API-ADM-CNT-002-002, G4): the HTTP contract of API-ADM-CNT-001 / 002 (GET and PATCH
 // /api/v1/admin/event, SPEC-110 §46, §41 API-ADM-READ-004, §24 / §24.1, §56.1, UCR-110-030) on createApp with a stub Principal
@@ -310,6 +314,39 @@ describe("TC-API-ADM-CNT-002-002 PATCH /api/v1/admin/event decides in order and 
       r.events.setUpdate({ status });
       await expectError(await r.patchEvent({ name: "synthetic" }), http, code, retryable, status);
       expect(r.denials.calls, status).toEqual([]);
+    }
+  });
+
+  it("TC-API-ADM-CNT-002-002 (f2) an Audit Event that could not be written (audit_write_failed) is 503 DATABASE_TEMPORARY_FAILURE when temporary and 500 INTERNAL_ERROR otherwise, logs observability.audit.write_failed (ERROR) once and counts r39x_audit_write_failures_total once; a broken metric does not change the answer (SPEC-160 §36.1, §42, OBS-ALT-035)", async () => {
+    const table = [
+      ["temporary", 503, "DATABASE_TEMPORARY_FAILURE", true, "temporary_failure"],
+      ["unexpected", 500, "INTERNAL_ERROR", false, "unexpected_error"],
+    ] as const;
+    for (const [failure, http, code, retryable, reason] of table) {
+      for (const throws of [false, true]) {
+        const metrics = createRecordingAuditWriteFailureMetrics({ throws });
+        const r = adminEventRig({ auditWriteFailures: metrics });
+        r.events.setUpdate({ status: "audit_write_failed", failure });
+        const res = await r.patchEvent({ name: "synthetic" });
+        const text = await textOf(res.clone());
+        expect(text, failure).not.toContain(METRIC_FAILURE_MARKER);
+        await expectError(res, http, code, retryable, failure);
+        expect(metrics.calls, failure).toEqual([{ operation: "API-ADM-CNT-002", reason }]);
+        const logged = r.records.filter(
+          (record) => record.event_name === "observability.audit.write_failed",
+        );
+        expect(logged, failure).toHaveLength(1);
+        expect(logged[0], failure).toMatchObject({
+          level: "ERROR",
+          result: "FAILED",
+          operation_id: "API-ADM-CNT-002",
+          ...(failure === "temporary"
+            ? { failure_class: "TEMPORARY_FAILURE" }
+            : { failure_class: null, error_code: "UNEXPECTED_INTERNAL_ERROR" }),
+        });
+        expect(JSON.stringify(r.records), failure).not.toContain(METRIC_FAILURE_MARKER);
+        expect(r.denials.calls, failure).toEqual([]);
+      }
     }
   });
 
