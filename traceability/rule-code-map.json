@@ -4977,7 +4977,8 @@
         "TC-API-003-204",
         "TC-SEC-API-022-003",
         "TC-SEC-API-029-202",
-        "TC-SEC-API-029-203"
+        "TC-SEC-API-029-203",
+        "TC-API-ADM-CNT-009-202"
       ],
       "notes": "implementation mapping only: owner-scoped eligibility in the UI mock test double (no DB / idempotency write) and the browser side (shown to verified owners only, never persisted, re-read on session change); not API coverage (TC-API-005-001 not executed). PR-L1-2b-1: the DB read repository for API-PUR-ELG-001 (packages/db/src/transactions/purchase-eligibility.ts, one lock-free statement); not the route, the domain judgement or the response, and not live PG evidence by itself; PR-L1-2b-2 implementation mapping only: Cache-Control private, no-store on every response of API-PUR-ELG-001 and no write to the business DB (TC-API-005-208 real PG17 runs in CI, not executed locally); not the full SEC-API-029 evidence, G8 not executed; PR-L1-2e-1a API-ORD-003 owner Order detail (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): no internal ID, Stripe ID or address in the body; PR-L1-2e-1b API-ORD-001 owner Order list (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): an item has no receipt, entitlement, internal ID or other Profile data; PR-L1-2e-1b review (PR #151): a read that takes POST is not counted as a state-changing registration.; PR-L1-2e-3 API-ORD-002 (G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; the Provider side is a test double, G8 and G9 not executed): no Session ID, Attempt reference, Case reference or Internal ID in a response; PR-L2-4a API-ADM-ROL-001 Role Assignment list (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): no Email, display name, Auth Subject or Internal ID in an item"
     },
@@ -10662,7 +10663,7 @@
         "apps/api/src/api/middleware/public-content-guard.ts",
         "apps/api/src/api/services/capability-denial.ts"
       ],
-      "test_case_ids": ["TC-SEC-AZ-009-001"],
+      "test_case_ids": ["TC-SEC-AZ-009-001", "TC-API-ADM-CNT-009-201", "TC-API-ADM-CNT-009-202"],
       "notes": "PR-L2-5-0 L2-5 common helper (G1 unit / G3 DB / G5 security, synthetic evidence; G8 not executed): public_content.manage is required; the guard decides on the server-side Principal, never on the request"
     },
     {
@@ -10713,9 +10714,11 @@
         "TC-API-ADM-CNT-009-102",
         "TC-API-ADM-CNT-009-103",
         "TC-API-ADM-CNT-010-102",
-        "TC-API-ADM-CNT-010-103"
+        "TC-API-ADM-CNT-010-103",
+        "TC-API-ADM-CNT-009-201",
+        "TC-API-ADM-CNT-009-202"
       ],
-      "notes": "PR-L2-5c-1 Announcement administration reads (G1 unit / G3 DB / G4 API, synthetic evidence; G5 security is met by the mutations of PR-L2-5c-2 / 5c-3; G8 not executed): GET /api/v1/admin/announcements behind public_content.manage; every Publication State of the single Event in published_at DESC NULLS FIRST, public_ref DESC order with a signed keyset cursor; five keys per item; read-only. Creation, edit and the publication commands (API-ADM-CNT-011..014, 016) are not implemented"
+      "notes": "PR-L2-5c-1 Announcement administration reads (G1 unit / G3 DB / G4 API, synthetic evidence; G5 security is tests/security/l2-5c-admin-announcement-read-security.test.ts; G8 not executed): GET /api/v1/admin/announcements behind public_content.manage; every Publication State of the single Event in published_at DESC NULLS FIRST, public_ref DESC order with a signed keyset cursor; five keys per item; read-only. Creation, edit and the publication commands (API-ADM-CNT-011..014, 016) are not implemented"
     },
     {
       "rule_id": "API-ADM-CNT-010",
@@ -10738,9 +10741,11 @@
         "TC-API-ADM-CNT-010-001",
         "TC-API-ADM-CNT-010-101",
         "TC-API-ADM-CNT-010-102",
-        "TC-API-ADM-CNT-010-103"
+        "TC-API-ADM-CNT-010-103",
+        "TC-API-ADM-CNT-009-201",
+        "TC-API-ADM-CNT-009-202"
       ],
-      "notes": "PR-L2-5c-1 Announcement administration reads (G1 unit / G3 DB / G4 API, synthetic evidence; G5 security is met by the mutations of PR-L2-5c-2 / 5c-3; G8 not executed): GET /api/v1/admin/announcements/{announcement_ref}; six keys, title and body as stored; an unknown reference is 404; read-only"
+      "notes": "PR-L2-5c-1 Announcement administration reads (G1 unit / G3 DB / G4 API, synthetic evidence; G5 security is tests/security/l2-5c-admin-announcement-read-security.test.ts; G8 not executed): GET /api/v1/admin/announcements/{announcement_ref}; six keys, title and body as stored; an unknown reference is 404; read-only"
     },
     {
       "rule_id": "API-ADM-READ-004",
@@ -10754,7 +10759,8 @@
         "TC-API-ADM-CNT-009-102",
         "TC-API-ADM-CNT-009-103",
         "TC-API-ADM-CNT-010-102",
-        "TC-API-ADM-CNT-010-103"
+        "TC-API-ADM-CNT-010-103",
+        "TC-API-ADM-CNT-009-202"
       ],
       "notes": "管理の Public Content の保存値の検査。資源ごとの対応は code_paths と TC を参照"
     }

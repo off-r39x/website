@@ -51365,6 +51365,83 @@
       "expected_observability": [],
       "sensitivity_class": "synthetic",
       "critical": false
+    },
+    {
+      "test_case_id": "TC-API-ADM-CNT-009-201",
+      "level": "Security",
+      "suite": "security",
+      "upstream_rule_ids": [
+        "API-ADM-CNT-009",
+        "API-ADM-CNT-010",
+        "SEC-AZ-009",
+        "AR-ROLE-012",
+        "SPEC-160-36.3"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-ADM-CNT-009",
+        "API-ADM-CNT-010"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "PR-L2-5c-1 (PR #193 review; G5 security, synthetic evidence; G8 not executed): createApp with a stub Principal source, a recording Announcement store, a recording Capability denial store, a synthetic list cursor key and the in-memory rate limit (tests/harness/api/announcement-rig.ts); no database",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [
+        200,
+        401,
+        403
+      ],
+      "expected_domain_postconditions": [
+        "No or bad token is 401 and an unverified Email 403; a role-less, Staff-only or profile-less Principal is 403 AUTHORIZATION_DENIED (details null, retryable false); the store is not read on a refusal; the Capability is judged before the query, cursor and reference, and on every request"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "A Capability denial of an Actor writes one denial Audit (target: the lower-cased reference for 010, null for 009) and logs CAPABILITY_DENIED; an Administrator gets no denial event"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-ADM-CNT-009-202",
+      "level": "Security",
+      "suite": "security",
+      "upstream_rule_ids": [
+        "API-ADM-CNT-009",
+        "API-ADM-CNT-010",
+        "SEC-API-029",
+        "SEC-AZ-009",
+        "API-ADM-READ-004"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-ADM-CNT-009",
+        "API-ADM-CNT-010"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "PR-L2-5c-1 (PR #193 review; G5 security, synthetic evidence; G8 not executed): createApp with a stub Principal source, a recording Announcement store, a recording Capability denial store, a synthetic list cursor key and the in-memory rate limit (tests/harness/api/announcement-rig.ts); no database",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [
+        200,
+        401,
+        403,
+        500
+      ],
+      "expected_domain_postconditions": [
+        "The list is items and page with five keys per item and the detail six keys, with no internal or event id; 401, 403 and 500 answers carry no title, body or reference of a DRAFT or ARCHIVED Announcement"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "The Application Log of a 500 carries no title or body"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
     }
   ]
 }
