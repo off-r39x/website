@@ -9,6 +9,27 @@ import type { RoleAssignmentMutationStore } from "./role-assignment-mutation.ts"
 export type RoleAssignmentStore = RoleAssignmentListStore & RoleAssignmentMutationStore;
 
 export {
+  type AdminAnnouncementDetailRecord,
+  type AdminAnnouncementListInput,
+  type AdminAnnouncementListRecord,
+  type AdminAnnouncementPosition,
+  type AdminAnnouncementRecord,
+  type AdminAnnouncementState,
+  type AnnouncementAdminStore,
+  adminAnnouncementDetailOf,
+  adminAnnouncementItemOf,
+  listAdminAnnouncements,
+  readAdminAnnouncement,
+} from "./admin-announcements.ts";
+export {
+  type AdminEventRecord,
+  type AdminEventResult,
+  type AdminEventUpdate,
+  type EventAdminStore,
+  readAdminEvent,
+  updateAdminEvent,
+} from "./admin-event.ts";
+export {
   auditCapabilityDenial,
   type CapabilityDenialActorType,
   type CapabilityDenialFailure,
@@ -136,3 +157,14 @@ export {
   type UpdateCurrentProfileResult,
   updateCurrentProfile,
 } from "./self-profile.ts";
+export {
+  listSponsorLogos,
+  readSponsorLogo,
+  type SponsorLogoAdminListFilter,
+  type SponsorLogoAdminListPosition,
+  type SponsorLogoAdminReadStore,
+  type SponsorLogoAdminRecord,
+  type SponsorLogoAdminStore,
+  type SponsorLogoReadResult,
+  sponsorLogoDetailOf,
+} from "./sponsor-logo-admin.ts";

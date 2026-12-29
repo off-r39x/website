@@ -28,16 +28,19 @@ import {
 import { mountRpcRoutes } from "./rpc.ts";
 import type { ErrorCode } from "./schemas/common.ts";
 import type {
+  AnnouncementAdminStore,
   CapabilityDenialStore,
   CartPurchaseStore,
   CheckoutContinuation,
   CurrentProfileStore,
   EntryPurchaseStore,
+  EventAdminStore,
   OrderCancellationStore,
   OwnerOrderReadStore,
   PublicContentStore,
   PurchaseEligibilityStore,
   RoleAssignmentStore,
+  SponsorLogoAdminStore,
 } from "./services/index.ts";
 
 export { type ApiEnvironment, ApiFailure } from "./failure.ts";
@@ -75,13 +78,19 @@ export interface AppDependencies {
   ownerOrders?: OwnerOrderReadStore;
   /** API-ADM-ROL-001 / 002 / 003. Absent => the routes fail closed (503). */
   roleAssignments?: RoleAssignmentStore;
+  /** API-ADM-CNT-009 / 010. Absent => the routes fail closed (503). */
+  announcementAdmin?: AnnouncementAdminStore;
   /** SPEC-160 §36.3: the Audit of a Capability denial of `API-ADM-CNT-*`. Absent => those routes fail closed (503). */
   capabilityDenials?: CapabilityDenialStore;
+  /** API-ADM-CNT-017 / 018. Absent => the routes fail closed (503). */
+  sponsorLogos?: SponsorLogoAdminStore;
   /**
    * SPEC-160 §36.3 / §42 (`r39x_audit_write_failures_total`): counts a denial Audit that could not be written. Absent => not
    * counted.
    */
   auditWriteFailures?: AuditWriteFailureMetrics;
+  /** API-ADM-CNT-001 / 002. Absent => the routes fail closed (503). */
+  events?: EventAdminStore;
   /**
    * SEC-PAY-017 / INF-PRV-004 (SPEC-180 §30.1): the parsed `STRIPE_RECEIPT_ALLOWED_HOSTS`. Absent => the empty set, so
    * API-ORD-003 shows no Receipt (plan C-1a-R, R-5).

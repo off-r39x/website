@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-160
 title: Observability and Audit Log
-version: 2.18.0
+version: 2.20.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -1439,7 +1439,7 @@ This applies at minimum to:
 - Goods Handoff completion
 - Entry Check-in
 - Karaoke Check-in
-- Public Content create / update / publish / archive / restore-draft（FAQ・Announcement。`SPEC-110` §46.1）、Sponsor Logo create / update / publication（`API-ADM-CNT-019`〜`021`）
+- Public Content create / update / publish / archive / restore-draft（FAQ・Announcement。`SPEC-110` §46.1）、Sponsor Logo create / update / publication（`API-ADM-CNT-019`〜`021`）、Event public fields update（`API-ADM-CNT-002`。NOOPを含む）
 - Notification cancel local state change
 - any future explicit Recovery command whose corrective mutation is fully local
 
@@ -1490,7 +1490,7 @@ The following MUST be auditable for success, authenticated rejection, and import
 | Entry Check-in | Entry Ticket | Staff actor, outcome, check-in ref if available |
 | Karaoke Check-in | Karaoke Ticket | Staff actor, outcome, time-window result |
 | Public Content create / update / publish / archive / restore-draft（`API-ADM-CNT-005`〜`008`・`015`、`011`〜`014`・`016`。`SPEC-110` §46.1） | Public Content（`target_type=PUBLIC_CONTENT`、`target_ref` は `faq_ref`・`announcement_ref`） | Publication State before/after, changed field names（本文・値は含めない）, `audit_result` は `COMMITTED`（既に目標Stateの命令、および値が変わらないPATCHのNOOPは `NOOP`。PATCHの changed field names は実際に値が変わったFieldだけ）。authenticated rejectionはCapabilityの拒否（§36.3）を指し、認可を通った後の `400`・`404`・`409` ではAuditを書かない。同じ `Idempotency-Key` のreplay（`SPEC-110` §46.1 の4・8）は新しいAuditを書かない |
-| Event update（`API-ADM-CNT-002`） | Event（`PUBLIC_CONTENT`） | changed field names, event ref, result |
+| Event update（`API-ADM-CNT-002`） | Event（`PUBLIC_CONTENT`） | changed field names（実際に値が変わったFieldだけ。値は含めない。NOOPは空）, event ref, `audit_result` は `COMMITTED`（値が変わらないPATCHは `NOOP`）。認可を通った後の `400`・`404`・`409`・`422` ではAuditを書かない。同じ `Idempotency-Key` のreplayは新しいAuditを書かない（`SPEC-110` `UCR-110-030`） |
 | Sponsor Logo create / update / publication（`API-ADM-CNT-019`〜`021`。`SPEC-110` §47.1） | Public Content（`PUBLIC_CONTENT`、`target_ref` は `logo_ref`） | Publication State before/after, changed field names（名称・URLの値は含めない）, result |
 | Entry Ticket Offering sales config mutation (`API-ADM-ENT-SALES-003`) | Offering（`target_type=ENTRY_TICKET_OFFERING`。Eventの更新（`API-ADM-CNT-002`）は `PUBLIC_CONTENT`。初期データの作成と同じ型で追跡する） | actor role/capability `entry_sales.manage`, changed field names, before/after capacity safe counters（§35）, result。記録の範囲は下記（`UCR-160-008`） |
 | Karaoke Sales Configuration mutation (`API-ADM-KRK-SALES-003`) | Sales Configuration | actor role/capability `karaoke_sales.manage`, changed field names, result |
@@ -2292,7 +2292,13 @@ Implementation MUST satisfy all of the following.
 
 Canonical化済みのRecovery command（`API-ADM-REC-003〜007`）は、本書の `OBS-AUD-011`、`OBS-AUD-012`、`OBS-REC-*`、Correlation、Metric、Alert contractをそのexact Operation IDへ適用する。SPEC-160側でgeneric Recovery APIを追加しない。
 
-### UCR-160-008 — INCORPORATED（v2.18.0）
+### UCR-110-030 — INCORPORATED（SPEC-110起票、v2.19.0）
+
+- 対象: SPEC-160（§36.1、§37 の表のEventの行）
+- 要求する変更（決定）: Eventの公開情報の更新（`API-ADM-CNT-002`。値が変わらないPATCHのNOOPを含む）を、更新と同じtransactionで `PRIVILEGED_OPERATION` のAuditを書く必須の対象とし、Auditの書込みが失敗したらrollbackする（プロジェクト所有者の決定、2026-12-27。`SPEC-000` §8）。認可を通った後の `400`・`404`・`409`・`422` ではAuditを書かない。同じkeyのreplayは新しいAuditを書かない。
+- 反映: 本改訂（v2.19.0）で §36.1 の一覧と §37 の表のEventの行を変更した。`target_type=PUBLIC_CONTENT`、`audit_result`（`COMMITTED`・`NOOP`）、`changed_fields` は既存のschema（§32・§33）の値で、新しいevent名、列、metric、alertは追加しない。Fieldの値、Idempotency-Key、`expected_updated_at` の値は記録しない（`OBS-AUD-006`）。要求・理由・検討した別案は `SPEC-110` §66 `UCR-110-030` に記録した。
+
+### UCR-160-008 — INCORPORATED（v2.20.0）
 
 - 対象: SPEC-160 §35（Before / after allowlist）、§37（Required Audit operations）の `API-ADM-ENT-SALES-003` の行、§59。関連: `SPEC-110` §48.1 `API-ADM-ENT-SALES-003` のAudit、`OBS-AUD-012`、§36.3。
 - 現在の仕様（改訂前）: §37 は `API-ADM-ENT-SALES-003` のrequired correlationに「before/after capacity safe counters」を挙げていたが、§35 のallowlistに本Operationの行がなく、§33.1 は `safe_change_summary` を §35 で許された値に限っていた。どのcounterを記録するか、`before_state` / `after_state` に何を入れるか、値が変わらない要求と拒否をどう記録するかが定まっていなかった。`SPEC-110` §48.1 のAuditはcounterを挙げていなかった。PR-L2-6（`API-ADM-ENT-SALES-003` の実装）の計画で、Testの期待値（`SPEC-170` §27.1「Audit Event correlation」）を仕様から決められないと分かった。
@@ -2301,7 +2307,7 @@ Canonical化済みのRecovery command（`API-ADM-REC-003〜007`）は、本書�
 - 検討した別案: (A) counterを記録しない（§37 に反する）。(B) `sales_capacity` だけを記録する（上の確認ができない）。(C) `409` / `422` をAuditしない（`OBS-AUD-012` の「authenticated rejection」に反する）。いずれも採らなかった。
 - 変更しない場合の影響: 実装ごとにAuditの中身が決まり、§33.1 のallowlistが崩れる。
 - 影響を受ける可能性がある仕様書: `SPEC-110`（§48.1 のAuditの文言。`UCR-110-028` と同じ改訂で改めた）、`SPEC-170`（§27.1 のTest。本文の変更は不要）、`SPEC-130`（変更不要）。
-- 反映: 本改訂（v2.18.0）で §35 の行、§37 の `API-ADM-ENT-SALES-003` の行と記録の範囲の段落、§59 の79を追加・変更した。新しい `audit_event_type`・`audit_result`・`target_type`・event名・metric・alertは追加しない。(1)〜(3) は利用者の判断による（2026-12-26。`SPEC-000` §8）。
+- 反映: 本改訂（v2.20.0）で §35 の行、§37 の `API-ADM-ENT-SALES-003` の行と記録の範囲の段落、§59 の79を追加・変更した。新しい `audit_event_type`・`audit_result`・`target_type`・event名・metric・alertは追加しない。(1)〜(3) は利用者の判断による（2026-12-26。`SPEC-000` §8）。
 
 ### UCR-110-031 — INCORPORATED（SPEC-110起票、v2.16.0）
 

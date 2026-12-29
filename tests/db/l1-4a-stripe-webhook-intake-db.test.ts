@@ -23,6 +23,7 @@ import { createIntakeRig, errorOf } from "../harness/api/stripe-webhook-intake.t
 import { startCommitAcknowledgementDropProxy } from "../harness/db/commit-proxy.ts";
 import { runtimePool, untilBlocked, warmPool } from "../harness/db/entry-purchase-fixtures.ts";
 import { installSyntheticDirectory, prepareFoundationDatabase } from "../harness/db/foundation.ts";
+import { OUT_OF_RANGE_INSTANTS, setInstant } from "../harness/db/timestamp-range.ts";
 import { installReceiptInsertFault } from "../harness/db/webhook-receipt-faults.ts";
 import { FAIL_CLOSED_EVENT } from "../harness/providers/stripe-log-rig.ts";
 import {
@@ -767,4 +768,93 @@ describe("TC-REL-WHK-003-001 a Receipt that cannot be saved because of a databas
     expect(rig.dispatched).toHaveLength(0);
     expect(await receiptRows(id)).toEqual(committed);
   }, 60_000);
+});
+
+describe("TC-PAY-WHK-008-004 a Receipt whose updated_at is outside the years 0001-9999 keeps the answers of SPEC-110 section 32 steps 7-9, and only a FAILED_RETRYABLE one, which needs the value, is 500 (PAY-WHK-008, PAY-IDM-003, API-WHK-001, SPEC-110 §21, §32, real PostgreSQL 17)", () => {
+  /** A first delivery creates the Receipt; the administrator then sets its state and its `updated_at`. */
+  async function seeded(state: string, instant: string) {
+    const id = nextEventId();
+    const raw = bodyFor(id);
+    expect((await rigOn().post(raw, headers(raw))).status).toBe(202);
+    await admin.query(
+      "UPDATE app.webhook_receipts SET processing_state = $2 WHERE stripe_event_id = $1",
+      [id, state],
+    );
+    await setInstant(admin, "webhook_receipts.updated_at", id, instant);
+    return { id, raw };
+  }
+
+  it.each(OUT_OF_RANGE_INSTANTS)(
+    "TC-PAY-WHK-008-004 updated_at %s: PROCESSED, IGNORED and REVIEW_REQUIRED are 200 with no dispatch and an unchanged row",
+    async (instant) => {
+      for (const state of ["PROCESSED", "IGNORED", "REVIEW_REQUIRED"]) {
+        const { id, raw } = await seeded(state, instant);
+        const before = await receiptRows(id);
+        const rig = rigOn();
+        const response = await rig.post(raw, headers(raw));
+        expect(response.status, state).toBe(200);
+        expect(await response.json()).toEqual({
+          data: {},
+          meta: { request_id: expect.any(String) },
+        });
+        expect(rig.dispatched).toHaveLength(0);
+        expect(await receiptRows(id)).toEqual(before);
+      }
+    },
+  );
+
+  it.each(["0044-03-15 12:00:00+00 BC", "0001-12-31 23:59:59.999999+00 BC", "-infinity"])(
+    "TC-PAY-WHK-008-004 a RECEIVED Receipt at %s is taken over and dispatched with an in-range version of the row",
+    async (instant) => {
+      const { id, raw } = await seeded("RECEIVED", instant);
+      const rig = rigOn();
+      expect((await rig.post(raw, headers(raw))).status).toBe(202);
+      expect(rig.dispatched).toHaveLength(1);
+      expect(rig.dispatched[0]?.receipt).toEqual({
+        stripeEventId: id,
+        state: "RECEIVED",
+        created: false,
+        updatedAt: expect.stringMatching(VERSION),
+      });
+      expect(await isVersionOf(id, rig.dispatched[0]?.receipt.updatedAt)).toBe(true);
+    },
+  );
+
+  it.each(["infinity", "10000-01-01 00:00:00+00"])(
+    "TC-PAY-WHK-008-004 a RECEIVED Receipt at %s cannot be taken over: 503 TEMPORARY_UNAVAILABLE, no dispatch, the row unchanged",
+    async (instant) => {
+      const { id, raw } = await seeded("RECEIVED", instant);
+      const before = await receiptRows(id);
+      const rig = rigOn();
+      const { status, error } = await errorOf(await rig.post(raw, headers(raw)));
+      expect(status).toBe(503);
+      expect(error.code).toBe("TEMPORARY_UNAVAILABLE");
+      expect(rig.dispatched).toHaveLength(0);
+      expect(await receiptRows(id)).toEqual(before);
+    },
+  );
+
+  it.each(OUT_OF_RANGE_INSTANTS)(
+    "TC-PAY-WHK-008-004 a FAILED_RETRYABLE Receipt at %s is 500 INTERNAL_ERROR without dispatch and without a write, and neither the Event ID nor 'out-of-range' is in the answer",
+    async (instant) => {
+      const { id, raw } = await seeded("FAILED_RETRYABLE", instant);
+      const before = await receiptRows(id);
+      const rig = rigOn();
+      const response = await rig.post(raw, headers(raw));
+      const requestId = response.headers.get("X-Request-Id");
+      const { status, error, text } = await errorOf(response);
+      expect(requestId).toBeTruthy();
+      expect(error.request_id).toBe(requestId);
+      expect(status).toBe(500);
+      expect(error.code).toBe("INTERNAL_ERROR");
+      expect(error.details).toBeNull();
+      expect(text).not.toContain(id);
+      expect(text).not.toContain("out-of-range");
+      expect(rig.dispatched).toHaveLength(0);
+      expect(await receiptRows(id)).toEqual(before);
+      const logged = rig.lines.join("\n");
+      expect(logged).not.toContain(raw);
+      expect(logged).not.toContain(headers(raw)["Stripe-Signature"]);
+    },
+  );
 });

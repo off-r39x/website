@@ -48,6 +48,7 @@ import {
   setOrderCreatedAt,
 } from "../harness/db/owner-order-fixtures.ts";
 import { fingerprintAllTables } from "../harness/db/purchase-eligibility-rows.ts";
+import { BC_INSTANT, setInstant } from "../harness/db/timestamp-range.ts";
 import { syntheticCursorKey } from "../harness/pagination.ts";
 import { createTestRateLimit, peer } from "../harness/rate-limit/api.ts";
 
@@ -754,4 +755,57 @@ describe("TC-REL-DB-009-007 a failure of the Order list read is a 503, never a 4
       expect(logged).not.toContain("synthetic-owner-order-fault");
       expect(logged).not.toMatch(/select|from app\./i);
     });
+});
+
+// Issue #184: a stored created_at outside the years 0001-9999 (SPEC-110 section 10) is never shown as another instant.
+describe("TC-API-003-213 an Order list page that holds an out-of-range created_at is 500, and the pages before it are unchanged (API-ORD-001, API-QRY-005, DEV-API-003, SPEC-110 §10, §16, §21)", () => {
+  const expectOutOfRange500 = async (res: Response, markers: string[]) => {
+    expect(res.status).toBe(500);
+    const text = await res.text();
+    const body = JSON.parse(text) as { data?: unknown; error: { code: string; details: unknown } };
+    expect(body.error).toMatchObject({ code: "INTERNAL_ERROR", details: null });
+    expect(body).not.toHaveProperty("data");
+    expect(res.headers.get("X-Request-Id")).toBeTruthy();
+    expect(body.error).toMatchObject({ request_id: res.headers.get("X-Request-Id") });
+    for (const marker of ["out-of-range", "0044-03-15", ...markers])
+      expect(text).not.toContain(marker);
+  };
+
+  it("TC-API-003-213 (a) limit 1 over three Orders whose oldest is BC: pages one and two are 200, the page holding it is 500 with no row value, another owner is unaffected and no row changes", async () => {
+    const owner = await seedOwner(admin);
+    const other = await seedOwner(admin);
+    const base = await pastInstant(admin, 10);
+    const orders: SeededOrder[] = [];
+    for (let index = 0; index < 3; index++) {
+      const order = await entryOnlyOrder(owner, "AWAITING_PAYMENT");
+      await setOrderCreatedAt(admin, order.id, plusMicros(base, (index + 1) * 1_000_000));
+      orders.push(order);
+    }
+    const others = await entryOnlyOrder(other, "AWAITING_PAYMENT");
+    const [oldest, middle, newest] = orders as [SeededOrder, SeededOrder, SeededOrder];
+    await setInstant(admin, "orders.created_at", oldest.id, BC_INSTANT);
+    const before = await fingerprintAllTables(admin);
+    const app = appFor(owner);
+    const first = await pageOf(await app.list("?limit=1"));
+    expect(first.items.map((item) => item.order_ref)).toEqual([newest.ref]);
+    const second = await pageOf(await app.list(`?limit=1&cursor=${first.page.next_cursor}`));
+    expect(second.items.map((item) => item.order_ref)).toEqual([middle.ref]);
+    await expectOutOfRange500(await app.list(`?limit=1&cursor=${second.page.next_cursor}`), [
+      oldest.ref,
+    ]);
+    expect((await pageOf(await appFor(other).list())).items.map((item) => item.order_ref)).toEqual([
+      others.ref,
+    ]);
+    expect(await fingerprintAllTables(admin)).toEqual(before);
+  });
+
+  it("TC-API-003-213 (b) an Order created at +infinity sorts first, so the first page is already 500", async () => {
+    const owner = await seedOwner(admin);
+    const bad = await entryOnlyOrder(owner, "AWAITING_PAYMENT");
+    await entryOnlyOrder(owner, "AWAITING_PAYMENT");
+    await setInstant(admin, "orders.created_at", bad.id, "infinity");
+    const before = await fingerprintAllTables(admin);
+    await expectOutOfRange500(await appFor(owner).list("?limit=1"), [bad.ref]);
+    expect(await fingerprintAllTables(admin)).toEqual(before);
+  });
 });

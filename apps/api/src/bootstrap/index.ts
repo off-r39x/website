@@ -11,18 +11,21 @@ import {
 } from "@off-r39x/config";
 import {
   checkReadiness,
+  createAnnouncementAdminRepository,
   createCapabilityDenialRepository,
   createCheckoutAttemptRepository,
   createCheckoutContinuationRepository,
   createCurrentProfileRepository,
   createDatabase,
   createEntryPurchaseRepository,
+  createEventRepository,
   createOrderCancellationRepository,
   createOwnerOrderReadRepository,
   createPrincipalRepository,
   createPublicContentRepository,
   createPurchaseEligibilityRepository,
   createRoleAssignmentRepository,
+  createSponsorLogoAdminRepository,
   type DatabaseOptions,
   validateDatabaseOptions,
 } from "@off-r39x/db";
@@ -176,8 +179,11 @@ function assemble(config: ServerConfig, overrides: BootstrapOverrides) {
     purchaseEligibility: createPurchaseEligibilityRepository(database.pool),
     ownerOrders: createOwnerOrderReadRepository(database.pool),
     roleAssignments: createRoleAssignmentRepository(database.pool),
+    announcementAdmin: createAnnouncementAdminRepository(database.pool),
     capabilityDenials: createCapabilityDenialRepository(database.pool),
+    events: createEventRepository(database.pool),
     auditWriteFailures,
+    sponsorLogos: createSponsorLogoAdminRepository(database.pool),
     // API-PUR-ENTRY-001, API-PUR-CART-001 and API-CHK-001: the Checkout is started by the same service in both ways.
     purchaseStart: {
       entryPurchases: purchases,

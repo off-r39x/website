@@ -27,7 +27,17 @@ export interface EmailLookup {
   >;
 }
 export interface PaymentLookup {
-  checkout(id: string): Promise<
+  /**
+   * `options.deadlineAt` is an absolute time (ms) on the same clock as `performance.now()` (the reconciliation's `monotonicNow`): the call is limited to the 10 second request deadline
+   * or to what is left until it, whichever is shorter, and nothing is sent when none is left (a temporary failure), judged again right before the send. Without it the
+   * 10 second deadline applies, as before (SPEC-150 section 9, 21.2; plan PR-L1-3d Q-B).
+   * `options.signal` (the reconciliation item's signal, REL-REC-002) ends a call in flight when it aborts (a temporary failure); an
+   * aborted signal, or a value that is not an AbortSignal, sends nothing.
+   */
+  checkout(
+    id: string,
+    options?: { readonly deadlineAt?: number; readonly signal?: AbortSignal },
+  ): Promise<
     | {
         readonly kind: "FOUND";
         readonly id: string;
@@ -133,6 +143,10 @@ export type CheckoutProviderErrorCode =
   | "UNEXPECTED_INTERNAL_ERROR";
 export type CheckoutSessionResult =
   | {
+      // The provider's parseSession accepts only a response whose status is `open`, so SUCCEEDED always means an open Session
+      // (the premise of provider_status=open in the reconciliation's T2). `createdAt` and `expiresAt` are as Stripe answered them, in
+      // any order: whether created + 30 minutes <= expires_at holds is judged by transaction B (SPEC-110 section 29 step 9) and by the
+      // reconciliation's REL-PAY-015 item 1, never by the adapter.
       readonly kind: "SUCCEEDED";
       readonly sessionId: string;
       readonly url: string;
@@ -152,10 +166,20 @@ export interface PaymentCheckoutCreator {
    * `options.deadlineAt` is an absolute time (ms) on the creator's own `now` clock; no invocation starts at or after
    * it, and it never extends the 30 second budget of the creation (SPEC-150 section 21.1, REL-PAY-013, REL-TMO-003).
    * A `deadlineAt` that is NaN or not finite is refused: nothing is sent (fail closed).
+   * `options.maxInvocations` (a positive integer) limits the creation to that many invocations of the one same-key retry layer
+   * (REL-RTY-006): the scheduled reconciliation passes 1 (SPEC-150 section 21.2). A value that is not a positive integer sends
+   * nothing. Without it the retry policy of the creation applies, as before.
+   * `options.signal` (the reconciliation item's signal, REL-REC-002) ends an invocation in flight when it aborts (the request may have
+   * reached Stripe, so it counts as possibly reached), and no invocation starts once it has aborted. A value that is not an AbortSignal
+   * sends nothing.
    */
   createCheckoutSession(
     request: CheckoutSessionRequest,
-    options?: { readonly deadlineAt?: number },
+    options?: {
+      readonly deadlineAt?: number;
+      readonly maxInvocations?: number;
+      readonly signal?: AbortSignal;
+    },
   ): Promise<CheckoutSessionResult>;
 }
 export type {

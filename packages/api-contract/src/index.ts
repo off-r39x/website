@@ -1,4 +1,7 @@
+export { createAdminAnnouncementsRpc } from "./admin-announcements-rpc.ts";
+export { createAdminEventRpc } from "./admin-event-rpc.ts";
 export { createAdminRolesRpc } from "./admin-roles-rpc.ts";
+export { createAdminSponsorLogosRpc } from "./admin-sponsor-logos-rpc.ts";
 export { createPublicReadRpc } from "./public-rpc.ts";
 export { type AppType, createPublicRpc } from "./rpc.ts";
 export {
@@ -7,6 +10,14 @@ export {
   publicationCommandRequestSchema,
   publicContentTextSchema,
 } from "./schemas/admin-content-common.ts";
+export {
+  type AdminAnnouncementDetail,
+  type AdminAnnouncementList,
+  type AdminAnnouncementListItem,
+  adminAnnouncementDetailSchema,
+  adminAnnouncementListItemSchema,
+  adminAnnouncementListQuerySchema,
+} from "./schemas/announcement.ts";
 export { successSchema } from "./schemas/common.ts";
 export {
   type ErrorCode,
@@ -16,6 +27,13 @@ export {
   errorStatuses,
   type ItemFailure,
 } from "./schemas/errors.ts";
+export {
+  type AdminEvent,
+  type AdminEventUpdateRequest,
+  adminEventQuerySchema,
+  adminEventSchema,
+  adminEventUpdateRequestSchema,
+} from "./schemas/event.ts";
 export { type ListData, listDataSchema, listQuerySchema, pageQuery } from "./schemas/list.ts";
 export {
   type CartPurchaseRequest,
@@ -102,6 +120,14 @@ export {
   roleAssignmentListResponseSchema,
   roleAssignmentRefParamSchema,
 } from "./schemas/role-assignment.ts";
+export {
+  type AdminSponsorLogoDetail,
+  type AdminSponsorLogoListResponse,
+  adminSponsorLogoDetailSchema,
+  adminSponsorLogoListResponseSchema,
+  sponsorLogoListQuerySchema,
+  sponsorLogoRefParamSchema,
+} from "./schemas/sponsor-logo.ts";
 export { createSelfCheckoutRpc } from "./self-checkout-rpc.ts";
 export { createSelfOrderCancelRpc } from "./self-order-cancel-rpc.ts";
 export { createSelfOrderStatusRpc, createSelfOrdersRpc } from "./self-orders-rpc.ts";

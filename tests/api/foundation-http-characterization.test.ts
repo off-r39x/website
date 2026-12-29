@@ -72,6 +72,17 @@
 // templates (the grant shares the list's path template) and the mounted route list (TC-DEV-API-002-002) gains the entries of the two paths (a guard, a body validator, an
 // admission and a handler for the grant; a guard, a reference check, an admission and a handler for the deactivation). The admin
 // paths are exactly those three. These expectations changed by the specification (new Operations), not by the implementation.
+// Revised for PR-L2-5d-1 (API-ADM-CNT-017 / API-ADM-CNT-018, SPEC-110 §47.1): GET /api/v1/admin/sponsor-logos and
+// GET /api/v1/admin/sponsor-logos/:logo_ref are mounted by the admin content builder, before the Role Assignment builder (always
+// mounted: the app without its Sponsor Logo store answers 503), so the http_route list (TC-TST-OBS-001-001) takes 42 templates
+// (38 without the four Karaoke templates of PR-GK-5); the route table of TC-DEV-API-002-002 is not asserted for them here
+// (TC-API-006-302 owns the Sponsor Logo routes). The admin paths are those five.
+// These expectations changed by the specification (new Operations), not by the implementation.
+// Revised for PR-L2-5c-1 (API-ADM-CNT-009 / API-ADM-CNT-010, SPEC-110 §46): GET /api/v1/admin/announcements and GET
+// /api/v1/admin/announcements/:announcement_ref are always mounted (the app without its Announcement store answers 503), so with
+// the two Sponsor Logo reads of PR-L2-5d-1 the http_route list (TC-TST-OBS-001-001) takes 44 templates. The route table of
+// TC-DEV-API-002-002 is not asserted for them here (TC-API-ADM-CNT-009-002 owns the registry entries). The admin paths are those
+// seven. These expectations changed by the specification (new Operations), not by the implementation.
 // PR #151 review: SPEC-110 section 21, an unmatched path is 404 whatever the Origin; SPEC-140 section 29.2 applies to
 // state-changing requests only. So a POST to the webhook path (no Operation) with no Origin is 404 (TC-SEC-API-022-001),
 // not 403; a different Origin is still 403. This expectation changed by the specification, not by the implementation.
@@ -88,6 +99,9 @@ import {
 import { createAuthProxy } from "../../apps/api/src/api/auth-proxy.ts";
 import { AuthFailure } from "../../packages/auth/src/index.ts";
 import { createLogger } from "../../packages/observability/src/index.ts";
+import { createRecordingAdminEventStore } from "../harness/api/admin-event-rig.ts";
+import { createRecordingAnnouncementStore } from "../harness/api/announcement-rig.ts";
+import { createRecordingCapabilityDenialStore } from "../harness/api/capability-denial-store.ts";
 import { syntheticOrderCancellation } from "../harness/api/order-cancel-rig.ts";
 import {
   createRecordingOwnerOrderStore,
@@ -103,6 +117,7 @@ import { createRecordingPurchaseEligibilityStore } from "../harness/api/purchase
 import { syntheticPurchaseStart } from "../harness/api/purchase-start-rig.ts";
 import { createRecordingRoleAssignmentStore } from "../harness/api/role-assignment-rig.ts";
 import { createRecordingProfileStore } from "../harness/api/self-profile.ts";
+import { createRecordingSponsorLogoStore } from "../harness/api/sponsor-logo-admin-rig.ts";
 import { syntheticCursorKey } from "../harness/pagination.ts";
 import { createTestRateLimit, peer, type TestRateLimit } from "../harness/rate-limit/api.ts";
 
@@ -217,6 +232,14 @@ function rig(options: RigOptions = {}): Rig {
     ...{ listCursorKey: syntheticCursorKey(13, 1) },
     // PR-L2-4a: API-ADM-ROL-001 (a recording stub of the Role Assignment list; no database). Spread, so that the file compiles before AppDependencies has it.
     ...{ roleAssignments: createRecordingRoleAssignmentStore() },
+    // PR-L2-5d-1: API-ADM-CNT-017 / 018 (a recording stub of the Sponsor Logo reads; no database). Spread, so that the file compiles before AppDependencies has it.
+    ...{ sponsorLogos: createRecordingSponsorLogoStore() },
+    // PR-L2-5c-1: API-ADM-CNT-009 / 010 (a recording stub of the Announcement reads; no database). Spread, so that the file compiles before AppDependencies has it.
+    ...{ announcementAdmin: createRecordingAnnouncementStore() },
+    // PR-L2-5a: API-ADM-CNT-001 / 002 (a recording Event store; no database).
+    ...{ events: createRecordingAdminEventStore() },
+    // The Capability denial Audit of the admin content guard (SPEC-160 §36.3): without it the guard fails closed (503), so 4m to 4p and the Announcement rows could not reach their 403.
+    ...{ capabilityDenials: createRecordingCapabilityDenialStore() },
     // PR-L1-2d: API-PUR-ENTRY-001 (recording doubles; no database). Spread, so that the file compiles before AppDependencies has it.
     ...(options.purchaseStart ? { purchaseStart: syntheticPurchaseStart() } : {}),
     // PR-L1-2e-3: API-ORD-002 (a recording store and a scripted port; no database). Spread, so that the file compiles before AppDependencies has it.
@@ -685,7 +708,7 @@ describe("TC-TST-OBS-001-001 completion log and http_route (TST-OBS-001, SPEC-16
     ["POST", "email-otp/send-verification-otp"],
     ["POST", "email-otp/verify-email"],
   ];
-  /** The 40 values http_route may take (36 before PR-GK-5, UCR-110-029); anything else is logged as "/". */
+  /** The 45 values http_route may take (36 before PR-GK-5, UCR-110-029; 40 before PR-L2-5d-1, 42 before PR-L2-5c-1, 44 before PR-L2-5a); anything else is logged as "/". */
   const ALLOWED_ROUTES = [
     "/internal/health/live",
     "/internal/health/ready",
@@ -711,8 +734,14 @@ describe("TC-TST-OBS-001-001 completion log and http_route (TST-OBS-001, SPEC-16
     "/api/v1/self/orders",
     "/api/v1/self/orders/:order_ref",
     "/api/v1/self/orders/:order_ref/cancel",
+    "/api/v1/admin/sponsor-logos",
+    "/api/v1/admin/sponsor-logos/:logo_ref",
+    "/api/v1/admin/announcements",
+    "/api/v1/admin/announcements/:announcement_ref",
     "/api/v1/admin/role-assignments",
     "/api/v1/admin/role-assignments/:role_assignment_ref/deactivate",
+    // PR-L2-5a (SPEC-110 §46, UCR-110-030): API-ADM-CNT-001 / 002 share one template.
+    "/api/v1/admin/event",
     "/auth/get-session",
     "/auth/token",
     "/auth/verify-email",
@@ -973,6 +1002,58 @@ describe("TC-TST-OBS-001-001 completion log and http_route (TST-OBS-001, SPEC-16
         "/api/v1/admin/role-assignments",
         403,
       ),
+      make(
+        "4m admin sponsor logo list 403 (a verified Principal with no Role)",
+        "/api/v1/admin/sponsor-logos",
+        { headers: bearer },
+        "GET",
+        "/api/v1/admin/sponsor-logos",
+        403,
+      ),
+      make(
+        "4n admin sponsor logo detail 403 (a verified Principal with no Role)",
+        "/api/v1/admin/sponsor-logos/00000000-0000-4000-8000-000000000a01",
+        { headers: bearer },
+        "GET",
+        "/api/v1/admin/sponsor-logos/:logo_ref",
+        403,
+      ),
+      make(
+        "admin announcement list 403 (a verified Principal with no Role)",
+        "/api/v1/admin/announcements",
+        { headers: bearer },
+        "GET",
+        "/api/v1/admin/announcements",
+        403,
+      ),
+      make(
+        "admin announcement detail 403 (a verified Principal with no Role)",
+        "/api/v1/admin/announcements/00000000-0000-4000-8000-000000000c01",
+        { headers: bearer },
+        "GET",
+        "/api/v1/admin/announcements/:announcement_ref",
+        403,
+      ),
+      make(
+        "4o admin event read 403 (a verified Principal with no Role)",
+        "/api/v1/admin/event",
+        { headers: bearer },
+        "GET",
+        "/api/v1/admin/event",
+        403,
+      ),
+      make(
+        "4p admin event update 403 (a verified Principal with no Role)",
+        "/api/v1/admin/event",
+        {
+          method: "PATCH",
+          headers: withOrigin({ ...bearer, "content-type": "application/json" }),
+          body: "{}",
+        },
+        "PATCH",
+        "/api/v1/admin/event",
+        403,
+      ),
       ...AUTH_ROUTES.map(([method, path]) =>
         make(
           `auth ${method} ${path}`,
@@ -1018,8 +1099,9 @@ describe("TC-TST-OBS-001-001 completion log and http_route (TST-OBS-001, SPEC-16
       if (row.route !== "/") seenRoutes.add(row.route);
     }
     expect([...seenRoutes].sort()).toEqual([...ALLOWED_ROUTES].sort());
-    // 仕様による変更（UCR-110-029）: 36 + the four Karaoke public read templates.
-    expect(ALLOWED_ROUTES).toHaveLength(40);
+    // 仕様による変更（UCR-110-029）: 36 + the four Karaoke public read templates; PR-L2-5d-1 adds the two Sponsor Logo admin reads and
+    // PR-L2-5c-1 the two Announcement admin reads; (UCR-110-030) PR-L2-5a adds the admin Event template.
+    expect(ALLOWED_ROUTES).toHaveLength(45);
   });
 
   it("a route added after createApp is not in the registry and is logged as '/'", async () => {
