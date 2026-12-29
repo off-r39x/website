@@ -129,7 +129,7 @@ function rig(results: Parameters<typeof scripted>[0]) {
       { checkoutAttemptRef: ATTEMPT_REF },
       { operationExecutionId, signal: new AbortController().signal },
     );
-  return { log, double, clock, calls, onStore, run, operationExecutionId };
+  return { log, double, clock, deps, calls, onStore, run, operationExecutionId };
 }
 
 const noForbidden = (lines: readonly string[]): void => {
@@ -137,7 +137,7 @@ const noForbidden = (lines: readonly string[]): void => {
     for (const forbidden of FORBIDDEN) expect(line).not.toContain(forbidden);
 };
 
-// PR #175 review 6 adds TC-OBS-REC-002-401 and TC-SPEC-160-22-401 (at the end of the file).
+// PR #175 review 6 adds TC-OBS-REC-002-401 and TC-SPEC-160-22-401, review 7 TC-REL-REC-002-405 (at the end of the file).
 
 describe("TC-OBS-PAY-010-401 every Provider call of the reconciliation is one payment.checkout.provider_call of the reconciliation operation, and nothing the Provider returned reaches a log or a result (OBS-PAY-010, OBS-COR-008, OBS-PAY-001, SPEC-150 section 21.2)", () => {
   it("TC-OBS-PAY-010-401 a bound item: one provider_call for the creation and one for the lookup, each with operation_id RECON.CHECKOUT.UNKNOWN and the item's operation_execution_id; no Session ID, URL, key, Secret or Authorization value in any line or in the result", async () => {
@@ -503,4 +503,77 @@ describe("TC-SPEC-160-22-401 a repair that was attempted and did not finish is s
       expect(r.log.of("recovery.automatic.completed")).toHaveLength(0);
     });
   }
+});
+
+describe("TC-REL-REC-002-405 an unknown result of the creation is ITEM_DEADLINE only when the item's own limit ended the request (REL-REC-002, REL-PAY-005, REL-GEN-008, PR #175 review 7)", () => {
+  const START = 1_000_000;
+  const cases = [
+    {
+      name: "a timeout once the item's 15 seconds are over",
+      errorCode: "STRIPE_TIMEOUT",
+      elapsedMs: 15_000,
+      reason: "ITEM_DEADLINE",
+    },
+    {
+      name: "a timeout once the item's signal aborted",
+      errorCode: "STRIPE_TIMEOUT",
+      elapsedMs: 0,
+      abort: true,
+      reason: "ITEM_DEADLINE",
+    },
+    {
+      name: "a timeout at the request start + 30 minutes, within the item's 15 seconds",
+      errorCode: "STRIPE_TIMEOUT",
+      elapsedMs: 5_000,
+      providerCallDeadlineMs: START + 5_000,
+      reason: "ITEM_DEADLINE",
+    },
+    {
+      name: "a timeout of the call itself while the item has time left",
+      errorCode: "STRIPE_TIMEOUT",
+      elapsedMs: 10_000,
+      reason: "PROVIDER_UNKNOWN",
+    },
+    {
+      name: "a 5xx answer, although the item's 15 seconds are over by then",
+      errorCode: "STRIPE_SERVER_ERROR",
+      elapsedMs: 15_000,
+      reason: "PROVIDER_UNKNOWN",
+    },
+    {
+      name: "a lost connection, although the item's signal aborted by then",
+      errorCode: "STRIPE_CONNECTION_ERROR",
+      elapsedMs: 0,
+      abort: true,
+      reason: "PROVIDER_UNKNOWN",
+    },
+  ] as const;
+  for (const entry of cases)
+    it(`TC-REL-REC-002-405 ${entry.name} -> ${entry.reason}; no pre-check, no lookup, and the item's record names it`, async () => {
+      const providerCallDeadlineMs =
+        "providerCallDeadlineMs" in entry
+          ? entry.providerCallDeadlineMs
+          : PROCEED.providerCallDeadlineMs;
+      const r = rig({ claim: { ...PROCEED, providerCallDeadlineMs } });
+      expect(r.clock.now()).toBe(START);
+      const controller = new AbortController();
+      const creator: CheckoutReconciliationDeps["creator"] = {
+        createCheckoutSession: async () => {
+          r.clock.advance(entry.elapsedMs);
+          if ("abort" in entry) controller.abort();
+          return { kind: "UNKNOWN_RESULT", errorCode: entry.errorCode, invocations: 1 };
+        },
+      };
+      const result = await reconcileCheckoutAttempt(
+        { ...r.deps, creator },
+        { checkoutAttemptRef: ATTEMPT_REF },
+        { operationExecutionId: r.operationExecutionId, signal: controller.signal },
+      );
+      expect(result).toEqual({ status: "still_unknown", converted: false, reason: entry.reason });
+      expect(r.calls.map((call) => call.method)).toEqual(["claim"]);
+      expect(r.double.retrieves).toHaveLength(0);
+      const items = r.log.of("reconciliation.item.completed");
+      expect(items).toHaveLength(1);
+      expect(items[0]).toMatchObject({ result: "PENDING", error_code: entry.reason });
+    });
 });

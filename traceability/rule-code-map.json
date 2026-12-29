@@ -4555,7 +4555,8 @@
         "TC-REL-REC-002-401",
         "TC-REL-REC-002-402",
         "TC-REL-REC-002-403",
-        "TC-REL-REC-002-404"
+        "TC-REL-REC-002-404",
+        "TC-REL-REC-002-405"
       ],
       "notes": "Backend foundation only; does not assert completion of business flows or live Provider contracts"
     },
@@ -10735,7 +10736,12 @@
         "packages/providers/stripe/src/same-key-write.ts",
         "packages/providers/stripe/src/index.ts"
       ],
-      "test_case_ids": ["TC-REL-PAY-005-401", "TC-REL-PAY-005-402", "TC-REL-REC-002-404"],
+      "test_case_ids": [
+        "TC-REL-PAY-005-401",
+        "TC-REL-PAY-005-402",
+        "TC-REL-REC-002-404",
+        "TC-REL-REC-002-405"
+      ],
       "notes": "implementation mapping only: PR-L1-3d reconcileCheckoutAttempt (G3 DB / G10 concurrency, synthetic evidence; the worker scan and cadence are PR-L3-4; G8 and Provider Contract Smoke are not executed)"
     },
     {

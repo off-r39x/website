@@ -1273,7 +1273,7 @@ describe("TC-REL-REC-002-401 the item has a 15 second budget: nothing new starts
     expect((first(rig.lookupOptions) as { signal?: AbortSignal }).signal).toBe(controller.signal);
   });
 
-  it("TC-REL-REC-002-401 the signal aborts while the creation request waits at Stripe: the production creator ends the request there, not at its own deadline; no pre-check, no lookup, nothing is written (PR #175 review 3)", async () => {
+  it("TC-REL-REC-002-401 the signal aborts while the creation request waits at Stripe: the production creator ends the request there, not at its own deadline; ITEM_DEADLINE, no pre-check, no lookup, nothing is written (PR #175 reviews 3 and 7)", async () => {
     const { attempt, rig } = await scenario();
     rig.double.inject({ point: "stall_before_processing" });
     const controller = new AbortController();
@@ -1286,12 +1286,9 @@ describe("TC-REL-REC-002-401 the item has a 15 second budget: nothing new starts
     expect(performance.now() - started, "ended at the abort, far below a call's 10 s").toBeLessThan(
       3_000,
     );
-    // The request may have reached Stripe: an unknown result, never a failure (REL-GEN-008).
-    expect(result).toEqual({
-      status: "still_unknown",
-      converted: false,
-      reason: "PROVIDER_UNKNOWN",
-    });
+    // The request may have reached Stripe: an unknown result, never a failure (REL-GEN-008); the reason is the item's deadline, which the
+    // worker tells apart from an unknown result of the Provider.
+    expect(result).toEqual({ status: "still_unknown", converted: false, reason: "ITEM_DEADLINE" });
     expect(rig.calls).toMatchObject({ create: 1, precheck: 0, lookup: 0, bind: 0, markFailed: 0 });
     expect(rig.double.requests).toHaveLength(1);
     expect(await reconState(admin, attempt)).toEqual(before);

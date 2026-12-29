@@ -51641,7 +51641,7 @@
         "An aborted signal starts no transaction and no Provider call (ITEM_DEADLINE); after the creator the item does not go on; the creator gets maxInvocations 1 and deadlineAt <= start + 15 s; the lookup gets the remaining time as deadlineAt; a spent budget skips the lookup",
         "A lookup that answers expired, open or complete after the item's 15 seconds ended on the monotonic clock, with the signal not aborted, starts neither markFailed nor bind (ITEM_DEADLINE); 1 ms before the end the bind still starts, handed the item's deadline, and the 1 ms left bounds it: behind a held Order row it stops at the deadline (ITEM_DEADLINE) and writes nothing (PR #175 review 2)",
         "Every transaction of the item (claim, precheck, bind; markFailed on the expired path) is handed { deadlineAt: the item's start + 15000 ms on the shared monotonic clock, signal: the item's signal }; the signal aborting while the bind waits for the Order lock stops the bind: still_unknown ITEM_DEADLINE (PR #175 review 2)",
-        "Both Provider calls are handed the item's signal; the signal aborting while the creation request waits at Stripe ends it there (well below a call's 10 s) and the item is still_unknown PROVIDER_UNKNOWN (the request may have reached Stripe) with no pre-check or lookup; aborting while the lookup waits ends it there and the item is still_unknown ITEM_DEADLINE with no markFailed or bind (PR #175 review 3)"
+        "Both Provider calls are handed the item's signal; the signal aborting while the creation request waits at Stripe ends it there (well below a call's 10 s) and the item is still_unknown ITEM_DEADLINE (the request may have reached Stripe and the Attempt stays UNKNOWN; PR #175 review 7) with no pre-check or lookup; aborting while the lookup waits ends it there and the item is still_unknown ITEM_DEADLINE with no markFailed or bind (PR #175 review 3)"
       ],
       "expected_db_postconditions": ["The aborted and budget-spent items write nothing, including a lookup answered after the item's deadline; a bind stopped by the item's deadline or signal writes nothing, also after the Order row is let go; an item whose Provider call the signal ended writes nothing"],
       "expected_provider_postconditions": [
@@ -52107,6 +52107,38 @@
       "expected_provider_postconditions": [],
       "expected_observability": [
         "One recovery.automatic.completed at WARN with the recovery_execution_id handed to the store: PENDING / UNKNOWN_RESULT / COMMIT_UNKNOWN, FAILED / TEMPORARY_FAILURE / DATABASE_TEMPORARY_FAILURE or FAILED / TEMPORARY_FAILURE / ITEM_DEADLINE; no reliability.unknown_result.resolved; none when the Attempt was already settled"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-REC-002-405",
+      "level": "Observability",
+      "suite": "observability",
+      "upstream_rule_ids": [
+        "REL-REC-002",
+        "REL-PAY-005",
+        "REL-GEN-008",
+        "SPEC-150-9"
+      ],
+      "system_invariant_ids": [
+        "INV-010-10"
+      ],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "The production reconcileCheckoutAttempt over a scripted store (the results of the real repository), a scripted creator that answers UNKNOWN_RESULT after moving the fake clock or aborting the signal, the real log schema (createLogger) through the recording rig (stripe-log-rig.ts); no database; synthetic data only",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "STRIPE_TIMEOUT with the signal aborted, the 15 seconds over or start + 30 minutes reached is still_unknown ITEM_DEADLINE; STRIPE_TIMEOUT with time left, and STRIPE_SERVER_ERROR or STRIPE_CONNECTION_ERROR at any time, is still_unknown PROVIDER_UNKNOWN; no pre-check and no lookup follow"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "reconciliation.item.completed once, PENDING with the reason as its error_code"
       ],
       "sensitivity_class": "synthetic",
       "critical": true

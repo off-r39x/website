@@ -78,6 +78,10 @@ export type CheckoutStillUnknownReason =
   | "LOOKUP_FAILED"
   | "LOOKUP_UNSETTLED"
   | "STALE_LOOKUP"
+  /**
+   * The item's signal or a deadline (the item's 15 seconds, the request start + 30 minutes) stopped the item: before a step, or during a
+   * Provider call or a transaction. A creation request it ended in flight may have reached Stripe; the Attempt stays UNKNOWN as always.
+   */
   | "ITEM_DEADLINE";
 
 export type CheckoutNotTargetReason =
@@ -508,7 +512,16 @@ async function reconcile(
       return done(still("PROVIDER_REJECTED"));
     }
     if (created.kind === "BLOCKED") return done(still("PROVIDER_REJECTED"));
-    if (created.kind === "UNKNOWN_RESULT") return done(still("PROVIDER_UNKNOWN"));
+    if (created.kind === "UNKNOWN_RESULT")
+      // A request the item's own limit ended while it waited (STRIPE_TIMEOUT) is the item's deadline, as for the lookup (PR #175
+      // review 7). Any other code is what Stripe or the connection answered, also when the time is over by now.
+      return done(
+        still(
+          created.errorCode === "STRIPE_TIMEOUT" && (outOfTime() || pastProviderDeadline())
+            ? "ITEM_DEADLINE"
+            : "PROVIDER_UNKNOWN",
+        ),
+      );
     return done(
       still(
         created.invocations === 0 && (outOfTime() || pastProviderDeadline())
