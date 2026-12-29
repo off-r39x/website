@@ -49,7 +49,7 @@ export interface PublicContentGuardOptions {
 export function auditWriteFailed(
   c: Context<ApiEnvironment>,
   failure: Exclude<CapabilityDenialFailure, null>,
-  operationId: PublicContentOperationId,
+  operationId: OperationId,
   metrics: AuditWriteFailureMetrics | undefined,
 ): void {
   c.get("logger")?.log({
