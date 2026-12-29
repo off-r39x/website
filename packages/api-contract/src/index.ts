@@ -1,5 +1,6 @@
 export { createAdminRolesRpc } from "./admin-roles-rpc.ts";
 export { createAdminSalesRpc } from "./admin-sales-rpc.ts";
+export { createAdminSponsorLogosRpc } from "./admin-sponsor-logos-rpc.ts";
 export { createPublicReadRpc } from "./public-rpc.ts";
 export { type AppType, createPublicRpc } from "./rpc.ts";
 export {
@@ -114,6 +115,14 @@ export {
   roleAssignmentListResponseSchema,
   roleAssignmentRefParamSchema,
 } from "./schemas/role-assignment.ts";
+export {
+  type AdminSponsorLogoDetail,
+  type AdminSponsorLogoListResponse,
+  adminSponsorLogoDetailSchema,
+  adminSponsorLogoListResponseSchema,
+  sponsorLogoListQuerySchema,
+  sponsorLogoRefParamSchema,
+} from "./schemas/sponsor-logo.ts";
 export { createSelfCheckoutRpc } from "./self-checkout-rpc.ts";
 export { createSelfOrderCancelRpc } from "./self-order-cancel-rpc.ts";
 export { createSelfOrderStatusRpc, createSelfOrdersRpc } from "./self-orders-rpc.ts";

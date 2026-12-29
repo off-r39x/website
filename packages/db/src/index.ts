@@ -31,6 +31,15 @@ export { checkReadiness } from "./readiness.ts";
 export type { TransactionResult } from "./transaction.ts";
 export { transaction, withWorkerAdvisoryLock } from "./transaction.ts";
 export type {
+  SponsorLogoDetail,
+  SponsorLogoList,
+  SponsorLogoListFilter,
+  SponsorLogoListPage,
+  SponsorLogoRow,
+  SponsorLogoStateValue,
+} from "./transactions/admin-sponsor-logos.ts";
+export { createSponsorLogoAdminRepository } from "./transactions/admin-sponsor-logos.ts";
+export type {
   CapabilityDenialInput,
   CapabilityDenialResult,
 } from "./transactions/capability-denials.ts";
@@ -47,6 +56,8 @@ export type {
 } from "./transactions/checkout-attempt.ts";
 export { createCheckoutAttemptRepository } from "./transactions/checkout-attempt.ts";
 export { createCheckoutContinuationRepository } from "./transactions/checkout-continuation.ts";
+export type { CheckoutReconciliationRepositoryDeps } from "./transactions/checkout-reconciliation.ts";
+export { createCheckoutReconciliationRepository } from "./transactions/checkout-reconciliation.ts";
 export type {
   EntryOfferingAdminRow,
   EntryOfferingAuditContext,

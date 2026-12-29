@@ -73,8 +73,16 @@
 // admission and a handler for the grant; a guard, a reference check, an admission and a handler for the deactivation). The admin
 // paths are exactly those three. These expectations changed by the specification (new Operations), not by the implementation.
 // Revised for PR-L2-6 (API-ADM-ENT-SALES-001 / 002 / 003, SPEC-110 §48.1): GET /api/v1/admin/entry-offerings and GET and PATCH
-// /api/v1/admin/entry-offerings/:offering_ref are added, so the http_route list takes two more templates (42 in all with the four of PR-GK-5) and the admin paths are those five
+// /api/v1/admin/entry-offerings/:offering_ref are added, so the http_route list takes two more templates (42 in all with the four of PR-GK-5, before PR-L2-5d-1) and the admin paths are those five
 // (3 + 3 + 5 entries mounted before the Role Assignment builder). Changed by the specification (new Operations), not by the implementation.
+// Revised for PR-L2-5d-1 (API-ADM-CNT-017 / API-ADM-CNT-018, SPEC-110 §47.1): GET /api/v1/admin/sponsor-logos and
+// GET /api/v1/admin/sponsor-logos/:logo_ref are mounted by the admin content builder, before the Role Assignment builder (always
+// mounted: the app without its Sponsor Logo store answers 503), so the http_route list (TC-TST-OBS-001-001) takes 42 templates
+// (38 without the four Karaoke templates of PR-GK-5); the route table of TC-DEV-API-002-002 is not asserted for them here
+// (TC-API-006-302 owns the Sponsor Logo routes). The admin paths are those five.
+// These expectations changed by the specification (new Operations), not by the implementation.
+// Merged (PR-L2-6 and PR-L2-5d-1 both on dev): the http_route list takes 44 templates (36 + four of PR-GK-5 + two of PR-L2-6 + two of
+// PR-L2-5d-1). The no-Role 403 rows of PR-L2-6 are 4o and 4p (4m and 4n are the Sponsor Logo rows).
 // PR #151 review: SPEC-110 section 21, an unmatched path is 404 whatever the Origin; SPEC-140 section 29.2 applies to
 // state-changing requests only. So a POST to the webhook path (no Operation) with no Origin is 404 (TC-SEC-API-022-001),
 // not 403; a different Origin is still 403. This expectation changed by the specification, not by the implementation.
@@ -91,6 +99,7 @@ import {
 import { createAuthProxy } from "../../apps/api/src/api/auth-proxy.ts";
 import { AuthFailure } from "../../packages/auth/src/index.ts";
 import { createLogger } from "../../packages/observability/src/index.ts";
+import { createRecordingCapabilityDenialStore } from "../harness/api/capability-denial-store.ts";
 import { createRecordingEntrySalesStore } from "../harness/api/entry-sales-rig.ts";
 import { syntheticOrderCancellation } from "../harness/api/order-cancel-rig.ts";
 import {
@@ -107,6 +116,7 @@ import { createRecordingPurchaseEligibilityStore } from "../harness/api/purchase
 import { syntheticPurchaseStart } from "../harness/api/purchase-start-rig.ts";
 import { createRecordingRoleAssignmentStore } from "../harness/api/role-assignment-rig.ts";
 import { createRecordingProfileStore } from "../harness/api/self-profile.ts";
+import { createRecordingSponsorLogoStore } from "../harness/api/sponsor-logo-admin-rig.ts";
 import { syntheticCursorKey } from "../harness/pagination.ts";
 import { createTestRateLimit, peer, type TestRateLimit } from "../harness/rate-limit/api.ts";
 
@@ -223,6 +233,10 @@ function rig(options: RigOptions = {}): Rig {
     ...{ roleAssignments: createRecordingRoleAssignmentStore() },
     // PR-L2-6: API-ADM-ENT-SALES-001/002 (a recording store of the Entry Ticket Offering admin; no database). Without it the routes are 503 (plan D-2).
     ...{ entryOfferingsAdmin: createRecordingEntrySalesStore() },
+    // PR-L2-5d-1: API-ADM-CNT-017 / 018 (a recording stub of the Sponsor Logo reads; no database). Spread, so that the file compiles before AppDependencies has it.
+    ...{ sponsorLogos: createRecordingSponsorLogoStore() },
+    // The Capability denial Audit of the admin content guard (SPEC-160 §36.3): without it the guard fails closed (503), so 4m and 4n could not reach their 403.
+    ...{ capabilityDenials: createRecordingCapabilityDenialStore() },
     // PR-L1-2d: API-PUR-ENTRY-001 (recording doubles; no database). Spread, so that the file compiles before AppDependencies has it.
     ...(options.purchaseStart ? { purchaseStart: syntheticPurchaseStart() } : {}),
     // PR-L1-2e-3: API-ORD-002 (a recording store and a scripted port; no database). Spread, so that the file compiles before AppDependencies has it.
@@ -691,7 +705,7 @@ describe("TC-TST-OBS-001-001 completion log and http_route (TST-OBS-001, SPEC-16
     ["POST", "email-otp/send-verification-otp"],
     ["POST", "email-otp/verify-email"],
   ];
-  /** The 42 values http_route may take (36 before PR-GK-5 and PR-L2-6; UCR-110-029 adds four, PR-L2-6 two); anything else is logged as "/". */
+  /** The 44 values http_route may take (36 before PR-GK-5; UCR-110-029 adds four, PR-L2-6 two, PR-L2-5d-1 two); anything else is logged as "/". */
   const ALLOWED_ROUTES = [
     "/internal/health/live",
     "/internal/health/ready",
@@ -719,6 +733,8 @@ describe("TC-TST-OBS-001-001 completion log and http_route (TST-OBS-001, SPEC-16
     "/api/v1/self/orders/:order_ref/cancel",
     "/api/v1/admin/entry-offerings",
     "/api/v1/admin/entry-offerings/:offering_ref",
+    "/api/v1/admin/sponsor-logos",
+    "/api/v1/admin/sponsor-logos/:logo_ref",
     "/api/v1/admin/role-assignments",
     "/api/v1/admin/role-assignments/:role_assignment_ref/deactivate",
     "/auth/get-session",
@@ -982,7 +998,7 @@ describe("TC-TST-OBS-001-001 completion log and http_route (TST-OBS-001, SPEC-16
         403,
       ),
       make(
-        "4m admin entry offering list 403 (PR-L2-6, API-ADM-ENT-SALES-001; a verified Principal with no Role)",
+        "4o admin entry offering list 403 (PR-L2-6, API-ADM-ENT-SALES-001; a verified Principal with no Role)",
         "/api/v1/admin/entry-offerings",
         { headers: bearer },
         "GET",
@@ -990,11 +1006,27 @@ describe("TC-TST-OBS-001-001 completion log and http_route (TST-OBS-001, SPEC-16
         403,
       ),
       make(
-        "4n admin entry offering detail 403 (PR-L2-6, API-ADM-ENT-SALES-002; the template names offering_ref)",
+        "4p admin entry offering detail 403 (PR-L2-6, API-ADM-ENT-SALES-002; the template names offering_ref)",
         "/api/v1/admin/entry-offerings/00000000-0000-4000-8000-0000000007f2",
         { headers: bearer },
         "GET",
         "/api/v1/admin/entry-offerings/:offering_ref",
+        403,
+      ),
+      make(
+        "4m admin sponsor logo list 403 (a verified Principal with no Role)",
+        "/api/v1/admin/sponsor-logos",
+        { headers: bearer },
+        "GET",
+        "/api/v1/admin/sponsor-logos",
+        403,
+      ),
+      make(
+        "4n admin sponsor logo detail 403 (a verified Principal with no Role)",
+        "/api/v1/admin/sponsor-logos/00000000-0000-4000-8000-000000000a01",
+        { headers: bearer },
+        "GET",
+        "/api/v1/admin/sponsor-logos/:logo_ref",
         403,
       ),
       ...AUTH_ROUTES.map(([method, path]) =>
@@ -1042,8 +1074,9 @@ describe("TC-TST-OBS-001-001 completion log and http_route (TST-OBS-001, SPEC-16
       if (row.route !== "/") seenRoutes.add(row.route);
     }
     expect([...seenRoutes].sort()).toEqual([...ALLOWED_ROUTES].sort());
-    // 仕様による変更（UCR-110-029、SPEC-110 §48.1）: 36 + the four Karaoke public read templates + the two Entry Offering admin templates.
-    expect(ALLOWED_ROUTES).toHaveLength(42);
+    // 仕様による変更（UCR-110-029、SPEC-110 §48.1、§47.1）: 36 + the four Karaoke public read templates + the two Entry Offering admin
+    // templates (PR-L2-6) + the two Sponsor Logo admin reads (PR-L2-5d-1).
+    expect(ALLOWED_ROUTES).toHaveLength(44);
   });
 
   it("a route added after createApp is not in the registry and is logged as '/'", async () => {
