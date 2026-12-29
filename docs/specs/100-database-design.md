@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-100
 title: Database Design
-version: 2.16.0
+version: 2.17.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -1949,7 +1949,7 @@ Entry／Goodsの全購入開始経路（単品互換APIを含む）は、Profile
 | Cart allocation + Order create（Entry-only／Goods-only／複合） | Profile → 全Offering昇順 → 全Inventory昇順 | READ COMMITTED | 全Item成立時だけOrder／明細／全HELD Allocation／Goods履行拡張を一括Commit。1件でも不成立ならcounterを含め全Rollback |
 | Checkout Attempt create / recovery（`SPEC-110` §29 手順4） | Order `FOR UPDATE` → 最新のAttempt `FOR UPDATE` | READ COMMITTED | 同じOrderの並行要求はOrderのrow lockで直列化し、`UNIQUE(order_id, attempt_no)` は最後の防御とする。起点から60秒以内の `PENDING` を見た要求はProviderを呼ばず何も変えない（`SPEC-150` `REL-PAY-013`） |
 | Checkout Binding + Order AWAITING_PAYMENT | Order `FOR UPDATE` → Attempt `FOR UPDATE`; KaraokeはHold/Slotもlock | READ COMMITTED | active binding partial unique; 30m generated deadline; exact Karaoke time predicate |
-| Entry Business Confirmation | Order → Allocation → Offering locks | READ COMMITTED | ticket `(item, ordinal)` unique; allocation conditional commit; all rollback on failure |
+| Entry Business Confirmation | Order → Allocation → Offering locks | READ COMMITTED | ticket `(item, ordinal)` unique; allocation conditional commit。lockの後に確かめる前提（`SPEC-150` `REL-PAY-017`）が成り立たなければ確定せず、Orderの `REVIEW_REQUIRED` への変更（既に `REVIEW_REQUIRED` なら変えない）とCase、Webhookから呼ばれた場合はReceiptの `REVIEW_REQUIRED` を同じtransactionでcommitし、Allocation・counter・Ticket・Notification Request・Payment Bindingを変えない。Receiptの条件付き更新が0行の場合と、commitされていないと分かるDBの失敗（`COMMIT` より前の文のerror。前提の確認の後のPayment Bindingの `23505` を含む）は全体をrollbackする。`COMMIT` の結果が不明な場合（`COMMIT` への `57014`、`COMMIT` 送信後の接続断）は、確定とReviewのどちらのtransactionでも未commitと断定せず、`SPEC-150` `REL-DB-006`・`REL-DB-010` の `UNKNOWN_RESULT` に従う |
 | Karaoke Business Confirmation | Order → Hold → Slot locks | READ COMMITTED | Reservation item/slot unique; Ticket reservation unique |
 | Goods Business Confirmation | Order → Allocation → Inventory → Goods Order Item | READ COMMITTED | inventory CHECK; allocation conditional commit |
 | Combined Business Confirmation | §47の既存Order共通順 | READ COMMITTED | 全Entry Allocation COMMITTED＋全Ticket発行＋全Goods Allocation COMMITTED＋全Goods Item FULFILLABLE＋Order CONFIRMEDを一括Commit。不成立なら部分権利をCommitせず既存Recovery契約へ |
@@ -2480,7 +2480,7 @@ Retry count、backoff、reconciliation、Review Case解消Runbookを定義する
 | UCR-150-006 | INCORPORATED | §19、§40、§43、§48（解放の前のcounterの確認と、Caseの対象・`details`。列・CHECK・indexは変えない）。要求と理由は `SPEC-150` §67 |
 | UCR-150-007 | INCORPORATED | §20（`provider_request_started_at` を記録する時点と、`NULL` の意味。列・CHECKは変えない）、§48（Attemptの作成・回復のlockの順。Pull Request #137 のレビュー）。要求と理由は `SPEC-150` §67 |
 | UCR-150-008 | INCORPORATED | §43（Checkout Attemptの照合のCaseの対象FKと `details`。列・CHECK・indexは変えない）。要求と理由は `SPEC-150` §67 |
-| UCR-150-011 | INCORPORATED | §43（Business Confirmation transactionで確定しない場合のCaseの対象FKと `details`。列・CHECK・indexは変えない）。要求と理由は `SPEC-150` §67 |
+| UCR-150-011 | INCORPORATED | §43（Business Confirmation transactionで確定しない場合のCaseの対象FKと `details`。列・CHECK・indexは変えない）、§48（Entry Business Confirmationの行の、確定しない場合にcommitする範囲、rollbackする範囲、`COMMIT` の結果が不明な場合の参照先。v2.17.0 で反映の漏れを補った）。要求と理由は `SPEC-150` §67 |
 | UCR-070-004 | INCORPORATED | §21 `DB-PAY-008`（`stripe_payment_intent_id`・`stripe_charge_id`・`payment_completed_at`・`stripe_receipt_url` を書くtransactionと値。列・CHECK・indexは変えない）。要求と理由は `SPEC-070` §55 |
 | UCR-070-001 | INCORPORATED | §32（Karaokeの `expires_at <= slot.usage_end - 10分`、`expires_at <= hold_expires_at`、Stripeの `created` とDBの時計のずれの検証 `created >= 現在時刻 - 5分`。列・CHECK・generated columnの式は変えない）。要求と理由は `SPEC-070` §55 |
 | UCR-110-020 | INCORPORATED | §43.1 `DB-IDM-002`、§48（`API-ORD-002` でProvider操作の前に記録を確定するtransactionの位置。列・CHECK・indexは変えない）。要求と理由は `SPEC-110` §66 |
