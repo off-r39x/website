@@ -1428,7 +1428,9 @@
         "apps/web/src/features/public/home-model.ts",
         "apps/api/src/api/routes/public.ts",
         "apps/api/src/api/services/public-content.ts",
-        "packages/db/src/transactions/public-content.ts"
+        "packages/db/src/transactions/public-content.ts",
+        "packages/db/src/transactions/events.ts",
+        "apps/api/src/api/routes/admin-content-event.ts"
       ],
       "test_case_ids": [
         "TC-PG-PUB-001-101",
@@ -1436,9 +1438,12 @@
         "TC-PG-PUB-001-604",
         "TC-API-009-001",
         "TC-API-009-005",
-        "TC-API-009-006"
+        "TC-API-009-006",
+        "TC-API-ADM-CNT-001-004",
+        "TC-API-ADM-CNT-002-001",
+        "TC-API-ADM-CNT-002-003"
       ],
-      "notes": "implementation mapping only: UI mock test double and the PR-L2-3 backend public read (API/DB tests with synthetic data; not provider coverage, G8 not executed)"
+      "notes": "implementation mapping only: UI mock test double and the PR-L2-3 backend public read (API/DB tests with synthetic data; not provider coverage, G8 not executed); PR-L2-5a adds the Administrator read and update of the Event, which keeps null and the empty string apart (G1 unit / G3 DB, synthetic evidence; G8 not executed)"
     },
     {
       "rule_id": "BR-EVT-002",
@@ -4058,6 +4063,9 @@
       "code_paths": [
         "packages/db/src/audit-events.ts",
         "packages/db/src/transactions/role-assignments.ts",
+        "packages/db/src/transactions/events.ts",
+        "apps/api/src/api/routes/admin-content-event.ts",
+        "apps/api/src/api/middleware/public-content-guard.ts",
         "packages/db/src/transactions/entry-offerings-admin.ts"
       ],
       "test_case_ids": [
@@ -4066,12 +4074,14 @@
         "TC-API-ADM-ROL-003-003",
         "TC-DB-008-002",
         "TC-CON-AUDIT-001",
+        "TC-API-ADM-CNT-002-002",
+        "TC-API-ADM-CNT-002-005",
         "TC-OBS-AUD-012-001",
         "TC-OBS-AUD-012-005",
         "TC-API-ADM-ENT-SALES-003-036",
         "TC-API-ADM-ENT-SALES-003-037"
       ],
-      "notes": "Writer inserts on the caller transaction client; audit insert failure rolls back the business write; PR-L2-4b Role Assignment grant / deactivation (G1 unit / G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; G8 not executed): the Audit Event is written in the transaction of the Role Assignment; PR-L2-6 Entry Ticket Offering admin API (G1 unit / G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; G8 not executed): the success Audit Event is written in the transaction of the Offering update"
+      "notes": "Writer inserts on the caller transaction client; audit insert failure rolls back the business write; PR-L2-4b Role Assignment grant / deactivation (G1 unit / G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; G8 not executed): the Audit Event is written in the transaction of the Role Assignment; PR-L2-5a Event update (API-ADM-CNT-002): the Audit Event is written in the transaction of the Event update, and an insert failure that ends the transaction is reported as audit_write_failed, logged as observability.audit.write_failed and counted in r39x_audit_write_failures_total (SPEC-160 §42, OBS-ALT-035); PR-L2-6 Entry Ticket Offering admin API (G1 unit / G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; G8 not executed): the success Audit Event is written in the transaction of the Offering update"
     },
     {
       "rule_id": "OBS-AUD-008",
@@ -11290,7 +11300,11 @@
         "packages/db/src/updated-at.ts",
         "apps/api/src/api/routes/admin-announcements.ts",
         "packages/api-contract/src/schemas/announcement.ts",
-        "packages/db/src/transactions/announcements.ts"
+        "packages/db/src/transactions/announcements.ts",
+        "packages/api-contract/src/schemas/event.ts",
+        "packages/db/src/transactions/events.ts",
+        "apps/api/src/api/services/admin-event.ts",
+        "apps/api/src/api/routes/admin-content-event.ts"
       ],
       "test_case_ids": [
         "TC-API-006-206",
@@ -11300,7 +11314,14 @@
         "TC-API-ADM-CNT-009-103",
         "TC-API-ADM-CNT-010-102",
         "TC-API-ADM-CNT-010-103",
-        "TC-API-ADM-CNT-009-202"
+        "TC-API-ADM-CNT-009-202",
+        "TC-API-ADM-CNT-001-001",
+        "TC-API-ADM-CNT-001-003",
+        "TC-API-ADM-CNT-001-005",
+        "TC-API-ADM-CNT-002-002",
+        "TC-API-ADM-CNT-002-004",
+        "TC-API-ADM-CNT-002-011",
+        "TC-API-ADM-CNT-002-012"
       ],
       "notes": "管理の Public Content の保存値の検査。資源ごとの対応は code_paths と TC を参照"
     },
@@ -11441,6 +11462,58 @@
         "TC-API-ADM-ENT-SALES-003-035"
       ],
       "notes": "Issue #184 (G1 unit / G3 DB, synthetic evidence; G8 not executed): the text of a timestamptz value (the millisecond wire value and the microsecond cursor sort key / Receipt version) is produced only by timestampWireSql and timestampMicrosecondSql, which return 'out-of-range' for an instant outside years 0001-9999 or not finite (BC, year 10000 or later, +-infinity) instead of a wrong four-digit year or NULL; the response schema, the cursor encoder and versionOf refuse that text (SPEC-110 section 21, 500); in-range output is byte-identical to the previous to_char forms"
+    },
+    {
+      "rule_id": "API-ADM-CNT-001",
+      "code_paths": [
+        "packages/api-contract/src/schemas/event.ts",
+        "packages/api-contract/src/admin-event-rpc.ts",
+        "packages/api-contract/src/rpc.ts",
+        "packages/db/src/transactions/events.ts",
+        "apps/api/src/api/services/admin-event.ts",
+        "apps/api/src/api/routes/admin-content-event.ts",
+        "apps/api/src/api/routes/admin-content.ts",
+        "apps/api/src/api/rpc.ts",
+        "apps/api/src/api/routes.ts"
+      ],
+      "test_case_ids": [
+        "TC-API-ADM-CNT-001-001",
+        "TC-API-ADM-CNT-001-002",
+        "TC-API-ADM-CNT-001-003",
+        "TC-API-ADM-CNT-001-004",
+        "TC-API-ADM-CNT-001-005",
+        "TC-API-ADM-CNT-002-009"
+      ],
+      "notes": "PR-L2-5a admin Event read (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): GET /api/v1/admin/event: public_content.manage, the eleven items of the single Event, no write"
+    },
+    {
+      "rule_id": "API-ADM-CNT-002",
+      "code_paths": [
+        "packages/api-contract/src/schemas/event.ts",
+        "packages/api-contract/src/admin-event-rpc.ts",
+        "packages/api-contract/src/rpc.ts",
+        "packages/db/src/transactions/events.ts",
+        "apps/api/src/api/services/admin-event.ts",
+        "apps/api/src/api/routes/admin-content-event.ts",
+        "apps/api/src/api/routes/admin-content.ts",
+        "apps/api/src/api/rpc.ts",
+        "apps/api/src/api/routes.ts"
+      ],
+      "test_case_ids": [
+        "TC-API-ADM-CNT-002-001",
+        "TC-API-ADM-CNT-002-002",
+        "TC-API-ADM-CNT-002-003",
+        "TC-API-ADM-CNT-002-004",
+        "TC-API-ADM-CNT-002-005",
+        "TC-API-ADM-CNT-002-006",
+        "TC-API-ADM-CNT-002-007",
+        "TC-API-ADM-CNT-002-008",
+        "TC-API-ADM-CNT-002-009",
+        "TC-API-ADM-CNT-002-010",
+        "TC-API-ADM-CNT-002-011",
+        "TC-API-ADM-CNT-002-012"
+      ],
+      "notes": "PR-L2-5a admin Event update (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): PATCH /api/v1/admin/event: strict partial body, one locked row, expected_updated_at, period, NOOP, replay and the Audit Event in one transaction"
     }
   ]
 }

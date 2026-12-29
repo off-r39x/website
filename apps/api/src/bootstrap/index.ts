@@ -19,6 +19,7 @@ import {
   createDatabase,
   createEntryOfferingAdminRepository,
   createEntryPurchaseRepository,
+  createEventRepository,
   createOrderCancellationRepository,
   createOwnerOrderReadRepository,
   createPrincipalRepository,
@@ -182,6 +183,7 @@ function assemble(config: ServerConfig, overrides: BootstrapOverrides) {
     entryOfferingsAdmin: createEntryOfferingAdminRepository(database.pool),
     announcementAdmin: createAnnouncementAdminRepository(database.pool),
     capabilityDenials: createCapabilityDenialRepository(database.pool),
+    events: createEventRepository(database.pool),
     auditWriteFailures,
     sponsorLogos: createSponsorLogoAdminRepository(database.pool),
     // API-PUR-ENTRY-001, API-PUR-CART-001 and API-CHK-001: the Checkout is started by the same service in both ways.

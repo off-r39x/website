@@ -7,7 +7,10 @@ import {
   type AdminAnnouncementsRouteDependencies,
   createAdminAnnouncementsRoutes,
 } from "./routes/admin-announcements.ts";
-import { createAdminContentRoutes } from "./routes/admin-content.ts";
+import {
+  type AdminContentRouteDependencies,
+  createAdminContentRoutes,
+} from "./routes/admin-content.ts";
 import { createAdminGoodsRoutes } from "./routes/admin-goods.ts";
 import { createAdminHandoffsRoutes } from "./routes/admin-handoffs.ts";
 import { createAdminKaraokeRoutes } from "./routes/admin-karaoke.ts";
@@ -57,6 +60,7 @@ export function mountRpcRoutes(
     AdminRolesRouteDependencies &
     AdminSalesRouteDependencies &
     AdminSponsorLogosRouteDependencies &
+    AdminContentRouteDependencies &
     AdminAnnouncementsRouteDependencies,
 ): void {
   app.route("/", createPublicRoutes(dependencies));

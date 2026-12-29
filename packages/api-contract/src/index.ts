@@ -1,4 +1,5 @@
 export { createAdminAnnouncementsRpc } from "./admin-announcements-rpc.ts";
+export { createAdminEventRpc } from "./admin-event-rpc.ts";
 export { createAdminRolesRpc } from "./admin-roles-rpc.ts";
 export { createAdminSalesRpc } from "./admin-sales-rpc.ts";
 export { createAdminSponsorLogosRpc } from "./admin-sponsor-logos-rpc.ts";
@@ -38,6 +39,13 @@ export {
   errorStatuses,
   type ItemFailure,
 } from "./schemas/errors.ts";
+export {
+  type AdminEvent,
+  type AdminEventUpdateRequest,
+  adminEventQuerySchema,
+  adminEventSchema,
+  adminEventUpdateRequestSchema,
+} from "./schemas/event.ts";
 export { type ListData, listDataSchema, listQuerySchema, pageQuery } from "./schemas/list.ts";
 export {
   type CartPurchaseRequest,
