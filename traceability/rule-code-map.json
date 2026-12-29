@@ -1490,6 +1490,32 @@
       "notes": "implementation mapping only: UI mock test double and the PR-L2-3 backend public read (API/DB tests with synthetic data; not provider coverage, G8 not executed)"
     },
     {
+      "rule_id": "BR-EVT-006",
+      "code_paths": [
+        "packages/domain/src/event-name.ts",
+        "packages/db/migrations/0024_event_name_single_line.sql",
+        "packages/db/src/schema/public-content.ts",
+        "packages/db/src/schema-contract.json",
+        "packages/db/src/initial-data/targets.ts",
+        "packages/db/src/initial-data/input.ts",
+        "packages/api-contract/src/schemas/event.ts"
+      ],
+      "test_case_ids": [
+        "TC-BR-EVT-006-001",
+        "TC-DB-012-001",
+        "TC-DB-012-002",
+        "TC-DB-012-003",
+        "TC-INF-HLT-006-028",
+        "TC-DB-ARC-007-003",
+        "TC-DB-ARC-007-004",
+        "TC-TST-SEED-003-032",
+        "TC-TST-SEED-003-033",
+        "TC-API-ADM-CNT-002-013",
+        "TC-API-ADM-CNT-002-014"
+      ],
+      "notes": "implementation mapping only: UCR-030-008 the Event name holds no CR (U+000D) and no LF (U+000A); the pure predicate isSingleLineEventName (domain) used by the initial data input (FAILED, whole input rolled back, never trimmed or repaired), the same condition in the API-ADM-CNT-002 request schema (400 VALIDATION_FAILED, no field changed), and migration 0024 adds ck_events_name_single_line validated, without NOT VALID, leaving ck_events_name unchanged; a stored row that breaks it fails the migration with 23514 and corrects nothing (G1 unit / G3 DB on real PG17 / G4 API, synthetic evidence; G8 not executed; the dev environment's database is checked by its operator before 0024 is applied there)"
+    },
+    {
       "rule_id": "FR-PUB-013",
       "code_paths": [
         "apps/web/src/mock/backend/mock-api.ts",
@@ -8072,9 +8098,11 @@
         "TC-TST-SEED-003-028",
         "TC-TST-SEED-003-029",
         "TC-TST-SEED-003-030",
-        "TC-TST-SEED-003-031"
+        "TC-TST-SEED-003-031",
+        "TC-TST-SEED-003-032",
+        "TC-TST-SEED-003-033"
       ],
-      "notes": "implementation mapping only: strict input validation with the same conditions as the CHECK constraints; numbers are checked as written (a plain integer literal only, before JSON.parse rounding); no guessed values; a key written twice in one object is rejected (JSON.parse would keep only its last value)"
+      "notes": "implementation mapping only: strict input validation with the same conditions as the CHECK constraints; numbers are checked as written (a plain integer literal only, before JSON.parse rounding); no guessed values; a key written twice in one object is rejected (JSON.parse would keep only its last value); the Event name is refused (FAILED, never repaired or trimmed) when it holds CR or LF (UCR-030-008, BR-EVT-006)"
     },
     {
       "rule_id": "DB-SEED-004",
@@ -11441,9 +11469,11 @@
         "TC-API-ADM-CNT-002-009",
         "TC-API-ADM-CNT-002-010",
         "TC-API-ADM-CNT-002-011",
-        "TC-API-ADM-CNT-002-012"
+        "TC-API-ADM-CNT-002-012",
+        "TC-API-ADM-CNT-002-013",
+        "TC-API-ADM-CNT-002-014"
       ],
-      "notes": "PR-L2-5a admin Event update (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): PATCH /api/v1/admin/event: strict partial body, one locked row, expected_updated_at, period, NOOP, replay and the Audit Event in one transaction"
+      "notes": "PR-L2-5a admin Event update (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): PATCH /api/v1/admin/event: strict partial body, one locked row, expected_updated_at, period, NOOP, replay and the Audit Event in one transaction; UCR-030-008 adds the Name rule: a name with CR or LF is 400 VALIDATION_FAILED before Stage 3 and the store, never repaired (BR-EVT-006, Acceptance 75)"
     },
     {
       "rule_id": "API-ADM-CNT-003",
