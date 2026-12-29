@@ -6396,9 +6396,11 @@
         "TC-DB-GDS-003-002",
         "TC-DI-030-013-001",
         "TC-API-ADM-CNT-012-103",
-        "TC-API-ADM-CNT-012-104"
+        "TC-API-ADM-CNT-012-104",
+        "TC-DB-TIM-004-007",
+        "TC-DB-TIM-004-008"
       ],
-      "notes": "implementation mapping only: PR-L2-1a self Profile read and update; synthetic evidence, G8 (production-like E2E) not executed; PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): Offering updated_at is set in the counter UPDATE; PR-L2-5c-2 Announcement update (G3 DB / G4 API, synthetic evidence; G8 not executed): app.announcements is a DB-TIM-004 table, so updated_at is advanced by the DB-TIM-004 expression in the same UPDATE statement and a NOOP runs no UPDATE"
+      "notes": "implementation mapping only: PR-L2-1a self Profile read and update; synthetic evidence, G8 (production-like E2E) not executed; PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): Offering updated_at is set in the counter UPDATE; PR-L2-5c-2 Announcement update (G3 DB / G4 API, synthetic evidence; G8 not executed): app.announcements is a DB-TIM-004 table, so updated_at is advanced by the DB-TIM-004 expression in the same UPDATE statement and a NOOP runs no UPDATE; PR-L2-6a (G3 DB, synthetic evidence; G8 not executed): the counter UPDATEs of a purchase start and of a release (order-release lower()) write updated_at in the same statement, by the DB-TIM-004 expression because entry_ticket_offerings and goods_inventory are DB-TIM-004 tables"
     },
     {
       "rule_id": "DEV-DB-002",
