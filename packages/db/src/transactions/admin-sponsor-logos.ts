@@ -5,7 +5,8 @@
 // a guess); the detail also reads the number of Events in the same statement: two or more is `multiple_events` and no row is
 // chosen (API-ADM-READ-004), otherwise it is found by the Public Reference (zero Events: no row, `not_found`). The order is
 // `sort_order ASC, public_ref ASC` and the next page is a keyset after the (sort_order, public_ref) position; `limit + 1` rows
-// are read to know `hasMore`. Times are the wire instants (milliseconds, truncated, SPEC-110 §10) only for a finite instant in the
+// are read to know `hasMore`, and the `limit + 1`-th row is returned as `lookahead` so that the route judges it too (it is a row
+// read from the database, API-ADM-READ-004 item 1). Times are the wire instants (milliseconds, truncated, SPEC-110 §10) only for a finite instant in the
 // years 0001-9999; any other stored instant is 'out-of-range', which the route's response schema refuses with a 500
 // (API-ADM-READ-004 item 1, DB-TIM-004). The URLs are returned as
 // stored; this module does not judge them, the route's response schema does (a stored value it refuses is a 500,
@@ -43,7 +44,13 @@ export type SponsorLogoRow = {
 };
 
 export type SponsorLogoList =
-  | { kind: "listed"; logos: SponsorLogoRow[]; hasMore: boolean }
+  | {
+      kind: "listed";
+      logos: SponsorLogoRow[];
+      hasMore: boolean;
+      /** The `limit + 1`-th row, read only to know there is more (not part of the page); null when there is none. */
+      lookahead: SponsorLogoRow | null;
+    }
   | { kind: "unavailable" }
   | { kind: "multiple_events" };
 
@@ -168,6 +175,7 @@ export function createSponsorLogoAdminRepository(pool: Pool) {
         kind: "listed",
         hasMore: logos.length > page.limit,
         logos: logos.slice(0, page.limit),
+        lookahead: logos[page.limit] ?? null,
       };
     },
 

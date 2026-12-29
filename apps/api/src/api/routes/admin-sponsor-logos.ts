@@ -106,7 +106,11 @@ export function createAdminSponsorLogosRoutes(dependencies: AdminSponsorLogosRou
         if (result.kind === "temporary") throw new ApiFailure(result.code);
         // Two or more Events (no scope to list) and any other outcome are a producer-side defect, never a guess.
         if (result.kind !== "success") throw new ApiFailure("INTERNAL_ERROR");
-        const { items, next } = result.data;
+        const { items, next, lookahead } = result.data;
+        // The row read only to know there is a next page is a row read from the database too: one the response schema refuses
+        // fails the whole list (API-ADM-READ-004 1), never a silent 200 for this page.
+        if (lookahead !== null && !adminSponsorLogoDetailSchema.safeParse(lookahead).success)
+          throw new ApiFailure("INTERNAL_ERROR");
         // An unencodable position (a sort key of the wrong form) throws: a producer defect, 500.
         const nextCursor = next
           ? sponsorLogoCursor.encode(
