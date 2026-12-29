@@ -4276,7 +4276,13 @@
         "TC-API-003-206",
         "TC-API-003-205",
         "TC-API-003-207",
-        "TC-API-003-208"
+        "TC-API-003-208",
+        "TC-API-003-213",
+        "TC-API-003-214",
+        "TC-API-003-215",
+        "TC-API-ADM-ROL-001-010",
+        "TC-API-ADM-ROL-002-009",
+        "TC-API-ADM-ROL-003-005"
       ],
       "notes": "Backend foundation only; does not assert completion of business flows or live Provider contracts; PR-L1-2e-1a API-ORD-003 owner Order detail (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): a response the schema refuses is a 500, never sent; PR-L1-2e-1b API-ORD-001 owner Order list (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): a list response the schema refuses is a 500 and is not sent"
     },
@@ -7422,7 +7428,10 @@
         "apps/api/src/bootstrap/index.ts",
         "apps/api/src/api/routes/self-orders.ts",
         "apps/api/src/api/routes/admin-roles.ts",
-        "apps/api/src/api/role-assignment-instant.ts"
+        "apps/api/src/api/role-assignment-instant.ts",
+        "packages/db/src/updated-at.ts",
+        "packages/db/src/transactions/owner-orders.ts",
+        "packages/db/src/transactions/role-assignments.ts"
       ],
       "test_case_ids": [
         "TC-INF-SEC-007-001",
@@ -7435,7 +7444,12 @@
         "TC-API-QRY-005-002",
         "TC-API-003-207",
         "TC-API-QRY-005-003",
-        "TC-API-ADM-ROL-001-002"
+        "TC-API-ADM-ROL-001-002",
+        "TC-DB-TIM-004-004",
+        "TC-DB-TIM-004-005",
+        "TC-DB-TIM-004-006",
+        "TC-API-003-213",
+        "TC-API-ADM-ROL-001-010"
       ],
       "notes": "Cursor signed with LIST_CURSOR_HMAC_KEY and carrying its version (codec from S0-3b); the public_ref is a SPEC-110 section 9 canonical UUID on encode and decode (UCR-110-014); PR-L1-2e-1b API-ORD-001 owner Order list (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): the cursor is bound to the Operation and the Profile, and carries the key version; PR-L2-4a API-ADM-ROL-001 Role Assignment list (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): the list fails closed without the cursor key before the Principal store"
     },
@@ -9804,7 +9818,9 @@
         "TC-API-008-001",
         "TC-REL-DB-009-007",
         "TC-SEC-API-029-201",
-        "TC-SEC-PAY-017-002"
+        "TC-SEC-PAY-017-002",
+        "TC-DB-TIM-004-006",
+        "TC-API-003-214"
       ],
       "notes": "PR-L1-2e-1a API-ORD-003 owner Order detail (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): the owner-safe Order detail route (one statement for the Order and its entitlements, a separate notification statement, a response schema discriminated by state); no Receipt URL or ticket for a state other than CONFIRMED; Karaoke Orders are read in the same statements (Slot of a KARAOKE line, reservation_ref of a CONFIRMED KARAOKE_PURCHASE, one Reservation per Order); PR-L1-2e-1b review (PR #151): the line name is any string including empty (SPEC-100 section 17)."
     },
@@ -10009,7 +10025,9 @@
         "TC-API-003-208",
         "TC-API-QRY-005-002",
         "TC-REL-DB-009-007",
-        "TC-SEC-API-029-201"
+        "TC-SEC-API-029-201",
+        "TC-DB-TIM-004-006",
+        "TC-API-003-213"
       ],
       "notes": "PR-L1-2e-1b API-ORD-001 owner Order list (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): the owner Order list: strict limit/cursor query, newest-first keyset paging on the microsecond created_at, a cursor signed and bound to the Operation and the Principal's Profile (400 on any mismatch, never the first page), item of 7 keys with name, kind and quantity of each line, read-only, 503 when the database fails; PR-L1-2e-1b review (PR #151): the line name is any string including empty (SPEC-100 section 17)."
     },
@@ -10132,8 +10150,14 @@
         "packages/db/src/transactions/webhook-receipts.ts",
         "packages/db/migrations/0017_webhook_receipt_takeover_grants.sql"
       ],
-      "test_case_ids": ["TC-PAY-WHK-008-001", "TC-PAY-WHK-008-002", "TC-PAY-WHK-008-003"],
-      "notes": "implementation mapping only: PR-L1-4a intake boundary only; route not mounted; dispatch, confirmation and the section 32.2 mapping are PR-L1-4b/4c; a RECEIVED duplicate is taken over by one conditional UPDATE of updated_at only when its last update is at least 8 seconds old, otherwise 503 TEMPORARY_UNAVAILABLE without dispatch (SPEC-110 section 32 step 9, PR #158), and a REVIEW_REQUIRED duplicate is 200 without dispatch (SPEC-110 section 32.2); synthetic evidence only"
+      "test_case_ids": [
+        "TC-PAY-WHK-008-001",
+        "TC-PAY-WHK-008-002",
+        "TC-PAY-WHK-008-003",
+        "TC-PAY-WHK-008-004",
+        "TC-DB-TIM-004-006"
+      ],
+      "notes": "implementation mapping only: PR-L1-4a intake boundary only; route not mounted; dispatch, confirmation and the section 32.2 mapping are PR-L1-4b/4c; a RECEIVED duplicate is taken over by one conditional UPDATE of updated_at only when its last update is at least 8 seconds old, otherwise 503 TEMPORARY_UNAVAILABLE without dispatch (SPEC-110 section 32 step 9, PR #158), and a REVIEW_REQUIRED duplicate is 200 without dispatch (SPEC-110 section 32.2); synthetic evidence only; Issue #184: an out-of-range updated_at is 500 only for FAILED_RETRYABLE; the other states keep SPEC-110 section 32 steps 7-9 (RECEIVED uses the take-over version)"
     },
     {
       "rule_id": "PAY-IDM-003",
@@ -10142,8 +10166,13 @@
         "apps/api/src/api/webhooks/stripe.ts",
         "packages/db/migrations/0017_webhook_receipt_takeover_grants.sql"
       ],
-      "test_case_ids": ["TC-PAY-IDM-003-001", "TC-PAY-WHK-008-002"],
-      "notes": "implementation mapping only: PR-L1-4a intake boundary only; route not mounted; parallel deliveries of one Event ID start the business work once: the unique index decides which request creates the Receipt (SPEC-110 section 32 step 6), and of the deliveries of a RECEIVED Receipt only the one whose conditional UPDATE of updated_at changes the row takes it over (step 9), the others are 503 TEMPORARY_UNAVAILABLE; the finalisation conditioned on processing_state and updated_at (step 16) is PR-L1-4b, which gets the updated_at from the dispatch; synthetic evidence only"
+      "test_case_ids": [
+        "TC-PAY-IDM-003-001",
+        "TC-PAY-WHK-008-002",
+        "TC-PAY-WHK-008-004",
+        "TC-DB-TIM-004-006"
+      ],
+      "notes": "implementation mapping only: PR-L1-4a intake boundary only; route not mounted; parallel deliveries of one Event ID start the business work once: the unique index decides which request creates the Receipt (SPEC-110 section 32 step 6), and of the deliveries of a RECEIVED Receipt only the one whose conditional UPDATE of updated_at changes the row takes it over (step 9), the others are 503 TEMPORARY_UNAVAILABLE; the finalisation conditioned on processing_state and updated_at (step 16) is PR-L1-4b, which gets the updated_at from the dispatch; synthetic evidence only; Issue #184: an out-of-range updated_at is 500 only for FAILED_RETRYABLE; the other states keep SPEC-110 section 32 steps 7-9 (RECEIVED uses the take-over version)"
     },
     {
       "rule_id": "REL-WHK-003",
@@ -10187,8 +10216,8 @@
     {
       "rule_id": "API-WHK-001",
       "code_paths": ["apps/api/src/api/webhooks/stripe.ts"],
-      "test_case_ids": ["TC-SEC-PAY-007-001", "TC-PAY-WHK-008-001"],
-      "notes": "implementation mapping only: PR-L1-4a intake boundary only; route not mounted; dispatch, confirmation and the section 32.2 mapping are PR-L1-4b/4c; a RECEIVED duplicate is taken over by one conditional UPDATE of updated_at only when its last update is at least 8 seconds old, otherwise 503 TEMPORARY_UNAVAILABLE without dispatch (SPEC-110 section 32 step 9, PR #158), and a REVIEW_REQUIRED duplicate is 200 without dispatch (SPEC-110 section 32.2); synthetic evidence only"
+      "test_case_ids": ["TC-SEC-PAY-007-001", "TC-PAY-WHK-008-001", "TC-PAY-WHK-008-004"],
+      "notes": "implementation mapping only: PR-L1-4a intake boundary only; route not mounted; dispatch, confirmation and the section 32.2 mapping are PR-L1-4b/4c; a RECEIVED duplicate is taken over by one conditional UPDATE of updated_at only when its last update is at least 8 seconds old, otherwise 503 TEMPORARY_UNAVAILABLE without dispatch (SPEC-110 section 32 step 9, PR #158), and a REVIEW_REQUIRED duplicate is 200 without dispatch (SPEC-110 section 32.2); synthetic evidence only; Issue #184: an out-of-range updated_at is 500 only for FAILED_RETRYABLE; the other states keep SPEC-110 section 32 steps 7-9 (RECEIVED uses the take-over version)"
     },
     {
       "rule_id": "OBS-REC-010",
@@ -10309,7 +10338,9 @@
         "TC-API-003-211",
         "TC-API-003-212",
         "TC-PAY-FLR-002-203",
-        "TC-API-IDM-009-003"
+        "TC-API-IDM-009-003",
+        "TC-DB-TIM-004-006",
+        "TC-API-003-215"
       ],
       "notes": "implementation mapping only: PR-L1-2e-3 API-ORD-002 (G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; the Provider side is a test double, G8 and G9 not executed): the owner's cancellation of an unpaid Order; the route is registered and mounted only when the app is given the Provider port and the store; PR-L1-2e-4: the Stripe adapter (REL-PAY-016) is wired by the bootstrap; G9 not executed"
     },
@@ -10340,7 +10371,9 @@
         "TC-API-ADM-ROL-001-007",
         "TC-API-ADM-ROL-001-008",
         "TC-SEC-API-029-203",
-        "TC-REL-DB-009-009"
+        "TC-REL-DB-009-009",
+        "TC-DB-TIM-004-006",
+        "TC-API-ADM-ROL-001-010"
       ],
       "notes": "PR-L2-4a API-ADM-ROL-001 Role Assignment list (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): GET /api/v1/admin/role-assignments behind role_assignment.manage; the Role Assignment summary of eight keys with the Public References of the granter and the revoker only (no Email, display name, Auth Subject or Internal ID); read-only; 503 when the database or the cursor key is unavailable; the response is checked against the schema before it is sent. The grant and the deactivation (API-ADM-ROL-002 / 003) are not implemented"
     },
@@ -10389,7 +10422,9 @@
         "TC-API-ADM-ROL-002-005",
         "TC-API-ADM-ROL-002-006",
         "TC-API-ADM-ROL-002-007",
-        "TC-API-ADM-ROL-003-001"
+        "TC-API-ADM-ROL-003-001",
+        "TC-DB-TIM-004-006",
+        "TC-API-ADM-ROL-002-009"
       ],
       "notes": "PR-L2-4b Role Assignment grant / deactivation (G1 unit / G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; G8 not executed): POST /api/v1/admin/role-assignments: strict body, 201 / 200 summary, order of decisions inside one transaction; no Email, display name, Auth Subject or Internal ID in a response"
     },
@@ -10408,7 +10443,8 @@
         "TC-API-ADM-ROL-003-002",
         "TC-API-ADM-ROL-003-003",
         "TC-API-ADM-ROL-003-004",
-        "TC-API-ADM-ROL-002-007"
+        "TC-API-ADM-ROL-002-007",
+        "TC-API-ADM-ROL-003-005"
       ],
       "notes": "PR-L2-4b Role Assignment grant / deactivation (G1 unit / G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; G8 not executed): POST .../deactivate: lookup before Stage 3, ACTIVE to REVOKED with revoked_at and revoked_by, never a DELETE"
     },
@@ -10509,7 +10545,8 @@
         "apps/api/src/api/routes.ts",
         "apps/api/src/api/rpc.ts",
         "apps/api/src/bootstrap/index.ts",
-        "apps/api/src/api/app.ts"
+        "apps/api/src/api/app.ts",
+        "packages/db/src/transactions/checkout-attempt.ts"
       ],
       "test_case_ids": [
         "TC-API-001-301",
@@ -10551,7 +10588,8 @@
         "TC-REL-PAY-013-304",
         "TC-REL-PAY-013-305",
         "TC-SEC-PAY-004-301",
-        "TC-PAY-CHK-003-311"
+        "TC-PAY-CHK-003-311",
+        "TC-DB-TIM-004-006"
       ],
       "notes": "PR-L1-3c API-CHK-001"
     },
@@ -10618,8 +10656,14 @@
     {
       "rule_id": "DB-TIM-004",
       "code_paths": ["packages/db/src/updated-at.ts"],
-      "test_case_ids": ["TC-DB-TIM-004-001", "TC-DB-TIM-004-002"],
-      "notes": "PR-L2-5-0 L2-5 common helper (G1 unit / G3 DB / G5 security, synthetic evidence; G8 not executed): updated_at advances past its previous value on every UPDATE and is compared and rendered at the millisecond; column and parameter are code-defined; expectedUpdatedAtParameter binds a year-0000 expectation as NULL (no row matches, 409)"
+      "test_case_ids": [
+        "TC-DB-TIM-004-001",
+        "TC-DB-TIM-004-002",
+        "TC-DB-TIM-004-004",
+        "TC-DB-TIM-004-005",
+        "TC-DB-TIM-004-006"
+      ],
+      "notes": "PR-L2-5-0 L2-5 common helper (G1 unit / G3 DB / G5 security, synthetic evidence; G8 not executed): updated_at advances past its previous value on every UPDATE and is compared and rendered at the millisecond; column and parameter are code-defined; expectedUpdatedAtParameter binds a year-0000 expectation as NULL (no row matches, 409); Issue #184: a microsecond fragment (cursor sort key, Receipt version) renders out-of-range instants as 'out-of-range', like the wire fragment"
     },
     {
       "rule_id": "SEC-AZ-009",

@@ -226,6 +226,7 @@ describe("TC-DEV-DB-001-001 db package public surface", () => {
     expect(rootModule).not.toHaveProperty("expectedUpdatedAtParameter");
     expect(rootModule).not.toHaveProperty("updatedAtWireSql");
     expect(rootModule).not.toHaveProperty("timestampWireSql");
+    expect(rootModule).not.toHaveProperty("timestampMicrosecondSql");
   });
 });
 

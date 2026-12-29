@@ -32,6 +32,7 @@ import {
 import { fingerprintAllTables } from "../harness/db/purchase-eligibility-rows.ts";
 import {
   expectedRoleOrder,
+  resetRoleWorld,
   type Seeded,
   type SeededProfile,
   type StoredRoleAssignment,
@@ -40,6 +41,7 @@ import {
   storedRoleAssignments,
   wireOf,
 } from "../harness/db/role-assignment-fixtures.ts";
+import { BC_INSTANT, setInstant } from "../harness/db/timestamp-range.ts";
 import { syntheticCursorKey } from "../harness/pagination.ts";
 import { createTestRateLimit, peer } from "../harness/rate-limit/api.ts";
 
@@ -1059,4 +1061,50 @@ describe("TC-API-ADM-ROL-001-009 an Asia/Tokyo business day is the instants the 
       expect((await errorOf(res)).code, query).toBe("VALIDATION_FAILED");
     }
   });
+});
+
+describe("TC-API-ADM-ROL-001-010 a list page that holds an out-of-range granted_at or revoked_at is 500, and the pages before it are unchanged (API-ADM-ROL-001, API-QRY-005, DEV-API-003, SPEC-110 §10, §16, §21)", () => {
+  async function scene() {
+    await resetRoleWorld(admin);
+    const actor = await seedNamedProfile(admin, `${NAME_MARKER}-range-actor`);
+    const first = await seedRoleAssignment(admin, {
+      profile: actor,
+      role: "ADMINISTRATOR",
+      state: "ACTIVE",
+      grantedBy: null,
+      grantedAt: at(3),
+    });
+    const older = await seedRoleAssignment(admin, {
+      profile: await seedNamedProfile(admin, `${NAME_MARKER}-range-s`),
+      role: "STAFF",
+      state: "REVOKED",
+      grantedBy: actor,
+      grantedAt: at(2),
+      revokedAt: at(2, "500000"),
+      revokedBy: actor,
+    });
+    return { actor, first, older };
+  }
+  const expectOutOfRange500 = async (res: Response) => {
+    expect(res.status).toBe(500);
+    const text = await res.text();
+    const body = JSON.parse(text) as { data?: unknown; error: { code: string; details: unknown } };
+    expect(body.error).toMatchObject({ code: "INTERNAL_ERROR", details: null });
+    expect(body).not.toHaveProperty("data");
+    for (const marker of ["out-of-range", "0044-03-15"]) expect(text).not.toContain(marker);
+  };
+
+  it.each(["granted_at", "revoked_at"] as const)(
+    "TC-API-ADM-ROL-001-010 the second row's %s is BC: the first page is 200, the page holding the row is 500, and no row changes",
+    async (column) => {
+      const { actor, first, older } = await scene();
+      await setInstant(admin, `role_assignments.${column}`, older.ref, BC_INSTANT);
+      const before = await fingerprintAllTables(admin);
+      const app = appFor(actor);
+      const page = await pageOf(await app.list("?limit=1"));
+      expect(page.items.map((item) => item.role_assignment_ref)).toEqual([first.ref]);
+      await expectOutOfRange500(await app.list(`?limit=1&cursor=${page.page.next_cursor}`));
+      expect(await fingerprintAllTables(admin)).toEqual(before);
+    },
+  );
 });
