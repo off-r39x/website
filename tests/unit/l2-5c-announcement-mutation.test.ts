@@ -140,6 +140,8 @@ describe("TC-API-ADM-CNT-011-002 the route registry holds the two Announcement m
         path: LIST,
         operationId: "API-ADM-CNT-011",
         rateLimitClass: "admin_mutation",
+        // API-RLC-007 "なし" is declared as an empty list: assertRouteRegistry refuses an admin_mutation route without one.
+        resourceReferences: [],
       },
     ]);
     expect(ROUTES.filter((route) => route.operationId === "API-ADM-CNT-012")).toEqual([
