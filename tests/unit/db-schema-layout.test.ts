@@ -112,16 +112,18 @@ const contract = JSON.parse(readFileSync(contractUrl, "utf8")) as SchemaContract
 // PR-L2-4a adds createRoleAssignmentRepository for API-ADM-ROL-001 (32 -> 33; the plan's C3 names it, written first here so
 // that the count fails until C3).
 // PR-L2-5-0 adds createCapabilityDenialRepository, the Capability denial Audit of API-ADM-CNT-* (SPEC-160 36.3; 33 -> 34).
-// The updated_at fragments of DB-TIM-004 stay inside packages/db and are not exported from the root.
 // PR-L1-3d adds createCheckoutReconciliationRepository (34 -> 35), the four transactions of the Checkout Attempt reconciliation.
 // PR-L2-5d-1 adds createSponsorLogoAdminRepository for API-ADM-CNT-017 / 018 (35 -> 36; the plan's C3 names it, written first here so
 // that the count fails until C3). PR-L2-5d-2 / 5d-3 extend the same repository and add no root export.
 // PR-L2-5c-1 adds createAnnouncementAdminRepository for API-ADM-CNT-009 / 010 (36 -> 37 after PR-L1-3d and PR-L2-5d-1; the plan's
 // C3 names it, written first here so that the count fails until C3). PR-L2-5c-2 / 5c-3 extend the same repository and add no root
 // export.
+// PR-L2-5a adds createEventRepository, the Event read and update of API-ADM-CNT-001 / 002 (37 -> 38 after PR-L2-5c-1; SPEC-110 §46,
+// UCR-110-030). This expectation changes by the specification (new Operations), not by the implementation.
+// The updated_at fragments of DB-TIM-004 stay inside packages/db and are not exported from the root.
 // PR-L1-4b adds createEntryConfirmationRepository (the Entry purchase confirmation, SPEC-110 section 32.1),
 // confirmEntryPurchaseOnTransaction (the same transaction on a caller's own, for API-ADM-REC-004) and
-// isPaymentReferenceRace (the REL-PAY-017 23505 of the Binding correlation) (37 -> 40).
+// isPaymentReferenceRace (the REL-PAY-017 23505 of the Binding correlation) (38 -> 41).
 const EXPECTED_ROOT_EXPORTS = [
   "BusinessProfileNotFoundError",
   "DatabaseUnavailableError",
@@ -139,6 +141,7 @@ const EXPECTED_ROOT_EXPORTS = [
   "createDatabase",
   "createEntryConfirmationRepository",
   "createEntryPurchaseRepository",
+  "createEventRepository",
   "createOrderCancellationRepository",
   "createOrderReleaseRepository",
   "createOwnerOrderReadRepository",
@@ -223,13 +226,13 @@ describe("TC-DEV-DB-001-001 db package public surface", () => {
     expect(contract.schemas.map(([name]) => name)).toContain("app");
   });
 
-  it("TC-DEV-DB-001-001 @off-r39x/db root exports exactly the 40 runtime names", async () => {
+  it("TC-DEV-DB-001-001 @off-r39x/db root exports exactly the 41 runtime names", async () => {
     const rootModule = await import("@off-r39x/db");
 
     // (4) runtime exports only; type-only exports are erased and out of scope. Importing the
     // package must not open a connection: createDatabase is never called here.
     expect(Object.keys(rootModule).sort()).toEqual(EXPECTED_ROOT_EXPORTS);
-    expect(EXPECTED_ROOT_EXPORTS).toHaveLength(40);
+    expect(EXPECTED_ROOT_EXPORTS).toHaveLength(41);
     // The schema is intentionally not part of the root surface.
     expect(rootModule).not.toHaveProperty("businessProfiles");
     expect(rootModule).not.toHaveProperty("roleAssignments");
