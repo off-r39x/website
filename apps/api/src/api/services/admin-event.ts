@@ -52,14 +52,19 @@ export interface EventAdminStore {
           | "unavailable"
           | "commit_unknown";
       }
+    | { status: "audit_write_failed"; failure: "temporary" | "unexpected" }
   >;
 }
 
-/** `internal` and `stored_value_invalid` are 500s of the HTTP layer (API-ADM-READ-004). */
+/**
+ * `internal` and `stored_value_invalid` are 500s of the HTTP layer (API-ADM-READ-004). `audit_write_failed` is an Audit Event the
+ * update could not insert (rolled back); the HTTP layer records the Audit persistence failure (SPEC-160 §36.1, §42).
+ */
 export type AdminEventResult =
   | ServiceResult<AdminEventRecord>
   | { kind: "internal" }
-  | { kind: "stored_value_invalid" };
+  | { kind: "stored_value_invalid" }
+  | { kind: "audit_write_failed"; failure: "temporary" | "unexpected" };
 
 // Asked by the store before the commit (API-ADM-READ-004): the response schema, nothing filled in or converted.
 const acceptsDetail = (detail: AdminEventRecord): boolean =>
@@ -105,5 +110,7 @@ export async function updateAdminEvent(
       return { kind: "temporary", code: "DATABASE_TEMPORARY_FAILURE" };
     case "commit_unknown":
       return { kind: "commit_unknown" };
+    case "audit_write_failed":
+      return { kind: "audit_write_failed", failure: result.failure };
   }
 }

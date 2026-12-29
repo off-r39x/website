@@ -90,7 +90,15 @@ export type EventUpdateResult =
         | "stored_value_invalid"
         | "unavailable"
         | "commit_unknown";
-    };
+    }
+  /**
+   * SPEC-160 §36.1 / §42: the Audit Event insert failed, so the whole update rolled back. `temporary` is a temporary database
+   * failure; the caller records the Audit persistence failure (OBS-ALT-035).
+   */
+  | { status: "audit_write_failed"; failure: "temporary" | "unexpected" };
+
+/** Set when the Audit Event insert of the current attempt failed (the transaction may retry, which clears it). */
+type AuditAttempt = { failed: boolean };
 
 const OPERATION_ID = "API-ADM-CNT-002";
 const CAPABILITY = "public_content.manage";
@@ -213,7 +221,12 @@ async function answer(
   return { status, event };
 }
 
-async function updateOnce(client: PoolClient, input: EventUpdateInput): Promise<EventUpdateResult> {
+async function updateOnce(
+  client: PoolClient,
+  input: EventUpdateInput,
+  audit: AuditAttempt,
+): Promise<EventUpdateResult> {
+  audit.failed = false;
   await client.query(`SAVEPOINT ${SAVEPOINT}`);
   const claim = await claimTransportIdempotency(client, input.claim);
   if (claim.status === "reused") {
@@ -277,27 +290,42 @@ async function updateOnce(client: PoolClient, input: EventUpdateInput): Promise<
   }
   const changed = changedFields.length > 0;
   return answer(client, input, changed ? "updated" : "unchanged", event, async () => {
-    await insertAuditEvent(client, {
-      auditEventType: "PRIVILEGED_OPERATION",
-      actorType: "ADMINISTRATOR",
-      actorRef: input.actorProfileRef,
-      effectiveRole: "ADMINISTRATOR",
-      capability: CAPABILITY,
-      operationId: OPERATION_ID,
-      operationExecutionId: input.audit.operationExecutionId,
-      requestId: input.audit.requestId,
-      targetType: "PUBLIC_CONTENT",
-      targetRef: event.event_ref,
-      preconditionResult: "PASSED",
-      auditResult: changed ? "COMMITTED" : "NOOP",
-      transportIdempotencyFp: null,
-      change: EVENT_AUDIT_CHANGE.change({ changedFields }),
-    });
+    await recordingAuditFailure(audit, () =>
+      insertAuditEvent(client, {
+        auditEventType: "PRIVILEGED_OPERATION",
+        actorType: "ADMINISTRATOR",
+        actorRef: input.actorProfileRef,
+        effectiveRole: "ADMINISTRATOR",
+        capability: CAPABILITY,
+        operationId: OPERATION_ID,
+        operationExecutionId: input.audit.operationExecutionId,
+        requestId: input.audit.requestId,
+        targetType: "PUBLIC_CONTENT",
+        targetRef: event.event_ref,
+        preconditionResult: "PASSED",
+        auditResult: changed ? "COMMITTED" : "NOOP",
+        transportIdempotencyFp: null,
+        change: EVENT_AUDIT_CHANGE.change({ changedFields }),
+      }),
+    );
     await setTransportIdempotencyResult(client, handle, {
       type: RESULT_TYPE,
       refs: [event.event_ref],
     });
   });
+}
+
+/** The insert's error is thrown again unchanged, so the transaction rolls back as before (SPEC-160 §36.1). */
+async function recordingAuditFailure(
+  audit: AuditAttempt,
+  insert: () => Promise<void>,
+): Promise<void> {
+  try {
+    await insert();
+  } catch (error) {
+    audit.failed = true;
+    throw error;
+  }
 }
 
 export function createEventRepository(pool: Pool) {
@@ -320,18 +348,23 @@ export function createEventRepository(pool: Pool) {
     },
 
     /**
-     * API-ADM-CNT-002. A refusal leaves nothing behind; `commit_unknown` is a lost COMMIT answer (the same key settles it) and
-     * `unavailable` a temporary database failure; any other failure (an Audit Event that cannot be written) throws.
+     * API-ADM-CNT-002. A refusal leaves nothing behind; `commit_unknown` is a lost COMMIT answer (the same key settles it),
+     * `unavailable` a temporary database failure and `audit_write_failed` an Audit Event that could not be inserted (rolled back);
+     * any other failure throws.
      */
     async update(input: EventUpdateInput): Promise<EventUpdateResult> {
       checkUpdate(input);
+      const audit: AuditAttempt = { failed: false };
       try {
-        const done = await transaction(pool, (client) => updateOnce(client, input), {
+        const done = await transaction(pool, (client) => updateOnce(client, input, audit), {
           queryName: UPDATE_QUERY,
         });
         return done.status === "committed" ? done.value : { status: "commit_unknown" };
       } catch (error) {
-        if (isDatabaseTemporaryFailure(error)) return { status: "unavailable" };
+        const temporary = isDatabaseTemporaryFailure(error);
+        if (audit.failed)
+          return { status: "audit_write_failed", failure: temporary ? "temporary" : "unexpected" };
+        if (temporary) return { status: "unavailable" };
         throw error;
       }
     },

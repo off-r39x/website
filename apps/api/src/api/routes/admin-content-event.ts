@@ -14,7 +14,7 @@ import type { Context } from "hono";
 import { type ApiEnvironment, ApiFailure } from "../failure.ts";
 import { requireTransportIdempotency } from "../middleware/idempotency.ts";
 import { validateJson } from "../middleware/json.ts";
-import { createPublicContentGuard } from "../middleware/public-content-guard.ts";
+import { auditWriteFailed, createPublicContentGuard } from "../middleware/public-content-guard.ts";
 import { validateQuery } from "../middleware/query.ts";
 import {
   type AppRateLimit,
@@ -57,6 +57,11 @@ function dataOf(result: AdminEventResult): AdminEventRecord {
     case "internal":
     case "stored_value_invalid":
       throw new ApiFailure("INTERNAL_ERROR");
+    case "audit_write_failed":
+      // Recorded by the caller (auditWriteFailed) before this; the answer is the failure it was before the record existed.
+      throw new ApiFailure(
+        result.failure === "temporary" ? "DATABASE_TEMPORARY_FAILURE" : "INTERNAL_ERROR",
+      );
   }
 }
 
@@ -122,24 +127,26 @@ export function createAdminEventRoutes(dependencies: AdminEventRouteDependencies
         const body = bodyOf(c);
         const { expected_updated_at: expectedUpdatedAt, ...fields } = body;
         const actorProfileRef = c.get("principal").profileRef;
-        return dataOf(
-          await updateAdminEvent(events, {
-            claim: {
-              principalProfileRef: transport.principalProfileRef,
-              operationId: transport.operationId,
-              keyDigest: transport.keyDigest,
-              requestDigest: transport.requestDigest,
-            },
-            actorProfileRef,
-            audit: {
-              requestId: c.get("requestId"),
-              operationExecutionId: c.get("operationExecutionId") ?? randomUUID(),
-            },
-            // Only the fields the body holds: an absent key stays absent in the parsed body.
-            changes: fields as Record<string, string | null>,
-            ...(expectedUpdatedAt === undefined ? {} : { expectedUpdatedAt }),
-          }),
-        );
+        const result = await updateAdminEvent(events, {
+          claim: {
+            principalProfileRef: transport.principalProfileRef,
+            operationId: transport.operationId,
+            keyDigest: transport.keyDigest,
+            requestDigest: transport.requestDigest,
+          },
+          actorProfileRef,
+          audit: {
+            requestId: c.get("requestId"),
+            operationExecutionId: c.get("operationExecutionId") ?? randomUUID(),
+          },
+          // Only the fields the body holds: an absent key stays absent in the parsed body.
+          changes: fields as Record<string, string | null>,
+          ...(expectedUpdatedAt === undefined ? {} : { expectedUpdatedAt }),
+        });
+        // SPEC-160 §36.1 / §42: the update rolled back because its Audit Event could not be written (OBS-ALT-035).
+        if (result.kind === "audit_write_failed")
+          auditWriteFailed(c, result.failure, "API-ADM-CNT-002", auditWriteFailures);
+        return dataOf(result);
       },
     },
   });

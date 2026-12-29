@@ -4051,14 +4051,17 @@
       "rule_id": "OBS-AUD-007",
       "code_paths": [
         "packages/db/src/audit-events.ts",
-        "packages/db/src/transactions/role-assignments.ts"
+        "packages/db/src/transactions/role-assignments.ts",
+        "packages/db/src/transactions/events.ts",
+        "apps/api/src/api/routes/admin-content-event.ts"
       ],
       "test_case_ids": [
         "TC-DB-008-001",
         "TC-API-ADM-ROL-002-003",
         "TC-API-ADM-ROL-003-003",
         "TC-DB-008-002",
-        "TC-CON-AUDIT-001"
+        "TC-CON-AUDIT-001",
+        "TC-API-ADM-CNT-002-005"
       ],
       "notes": "Writer inserts on the caller transaction client; audit insert failure rolls back the business write; PR-L2-4b Role Assignment grant / deactivation (G1 unit / G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; G8 not executed): the Audit Event is written in the transaction of the Role Assignment"
     },
