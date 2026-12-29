@@ -6386,7 +6386,8 @@
       "code_paths": [
         "packages/db/src/transactions/profile.ts",
         "packages/db/src/transactions/entry-purchase.ts",
-        "packages/db/src/transactions/announcements.ts"
+        "packages/db/src/transactions/announcements.ts",
+        "packages/db/src/transactions/order-release.ts"
       ],
       "test_case_ids": [
         "TC-API-007-005",
@@ -11091,7 +11092,9 @@
         "packages/db/src/transactions/admin-sponsor-logos.ts",
         "packages/db/src/transactions/announcements.ts",
         "packages/db/src/transactions/entry-confirmation.ts",
-        "packages/application/src/entry-confirmation.ts"
+        "packages/application/src/entry-confirmation.ts",
+        "packages/db/src/transactions/entry-purchase.ts",
+        "packages/db/src/transactions/order-release.ts"
       ],
       "test_case_ids": [
         "TC-DB-TIM-004-001",
@@ -11101,9 +11104,12 @@
         "TC-API-006-004",
         "TC-API-006-502",
         "TC-API-006-503",
-        "TC-DB-TIM-004-003"
+        "TC-DB-TIM-004-003",
+        "TC-DB-TIM-004-007",
+        "TC-DB-TIM-004-008",
+        "TC-DB-TIM-004-009"
       ],
-      "notes": "PR-L2-5-0 L2-5 common helper (G1 unit / G3 DB / G5 security, synthetic evidence; G8 not executed): updated_at advances past its previous value on every UPDATE and is compared and rendered at the millisecond; column and parameter are code-defined; expectedUpdatedAtParameter binds a year-0000 expectation as NULL (no row matches, 409); PR-L2-5d-1 renders published_at, created_at and updated_at of the Sponsor Logo admin reads with timestampWireSql (an instant outside years 0001-9999 or not finite is a 500); PR-L2-5d-2 API-ADM-CNT-019 / 020 Sponsor Logo create and update (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): the update compares expected_updated_at under the row lock and advances updated_at"
+      "notes": "PR-L2-5-0 L2-5 common helper (G1 unit / G3 DB / G5 security, synthetic evidence; G8 not executed): updated_at advances past its previous value on every UPDATE and is compared and rendered at the millisecond; column and parameter are code-defined; expectedUpdatedAtParameter binds a year-0000 expectation as NULL (no row matches, 409); PR-L2-5d-1 renders published_at, created_at and updated_at of the Sponsor Logo admin reads with timestampWireSql (an instant outside years 0001-9999 or not finite is a 500); PR-L2-5d-2 API-ADM-CNT-019 / 020 Sponsor Logo create and update (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): the update compares expected_updated_at under the row lock and advances updated_at; PR-L2-6a (G3 DB / G10 concurrency, synthetic evidence; G8 not executed): the counter UPDATEs of a purchase start (entry_ticket_offerings, goods_inventory) and of a release (order-release lower()) advance updated_at with advanceUpdatedAtSql, also when the purchase waited for the row lock; no expected_updated_at comparison of these tables is mounted yet (UCR-100-007 out of scope (1))"
     },
     {
       "rule_id": "SEC-AZ-009",
