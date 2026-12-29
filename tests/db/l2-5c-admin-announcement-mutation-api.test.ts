@@ -32,6 +32,7 @@ import { createRecordingAuditWriteFailureMetrics } from "../harness/api/audit-wr
 import { auditWriteFailures } from "../harness/api/role-assignment-rig.ts";
 import {
   failingConnectPool,
+  hangingConnectPool,
   installAnnouncementInsertDelay,
   installAnnouncementStatementFault,
   rowOrIndexLockWaiters,
@@ -637,17 +638,59 @@ function auditFailureCases(label: string, subject: Subject): void {
     await subject.seed();
     const before = await world();
     // The claim takes 4.5 s and the Audit insert another 4.5 s: the 8 s deadline falls inside the insert.
-    const claim = await installAnnouncementInsertDelay(admin, "app.idempotency_records", 4.5);
-    const insert = await installAnnouncementInsertDelay(admin, "app.audit_events", 4.5);
+    const delays: { remove(): Promise<void> }[] = [];
     try {
+      delays.push(await installAnnouncementInsertDelay(admin, "app.idempotency_records", 4.5));
+      delays.push(await installAnnouncementInsertDelay(admin, "app.audit_events", 4.5));
       expect(await subject.call(repository())).toEqual({
         status: "audit_write_failed",
         failure: "temporary",
       });
     } finally {
-      await insert.remove();
-      await claim.remove();
+      for (const delay of delays.reverse()) await delay.remove();
     }
+    expect(await world()).toEqual(before);
+  }, 30_000);
+
+  it(`${label} the transaction deadline reached after the Audit insert succeeded (in the record's UPDATE) is unavailable, not audit_write_failed`, async () => {
+    await subject.seed();
+    const before = await world();
+    const delays: { remove(): Promise<void> }[] = [];
+    try {
+      delays.push(await installAnnouncementInsertDelay(admin, "app.idempotency_records", 4.5));
+      delays.push(
+        await installAnnouncementInsertDelay(
+          admin,
+          "app.idempotency_records",
+          4.5,
+          "BEFORE UPDATE",
+        ),
+      );
+      expect(await subject.call(repository())).toEqual({ status: "unavailable" });
+    } finally {
+      for (const delay of delays.reverse()) await delay.remove();
+    }
+    expect(await world()).toEqual(before);
+  }, 30_000);
+
+  it(`${label} when the Audit insert fails with 40001 and the retry reaches the deadline before its own insert (a connection that never comes), the result is unavailable, not audit_write_failed`, async () => {
+    await subject.seed();
+    const before = await world();
+    const hanging = hangingConnectPool(runtime.pool, 2);
+    const fault = await installAnnouncementStatementFault(
+      admin,
+      "app.audit_events",
+      "BEFORE INSERT",
+      "40001",
+      "once",
+    );
+    try {
+      expect(await subject.call(repositoryOn(hanging.pool))).toEqual({ status: "unavailable" });
+      expect(await fault.raised()).toBe(1);
+    } finally {
+      await fault.remove();
+    }
+    expect(hanging.connects()).toBe(2);
     expect(await world()).toEqual(before);
   }, 30_000);
 
@@ -708,15 +751,15 @@ describe("TC-API-ADM-CNT-011-102 a create whose Audit Event cannot be written le
   it("TC-API-ADM-CNT-011-102 the transaction deadline reached before the Audit insert starts (in the Announcement INSERT) is unavailable, not audit_write_failed", async () => {
     await oneEvent();
     const before = await world();
-    const claim = await installAnnouncementInsertDelay(admin, "app.idempotency_records", 4.5);
-    const insert = await installAnnouncementInsertDelay(admin, "app.announcements", 4.5);
+    const delays: { remove(): Promise<void> }[] = [];
     try {
+      delays.push(await installAnnouncementInsertDelay(admin, "app.idempotency_records", 4.5));
+      delays.push(await installAnnouncementInsertDelay(admin, "app.announcements", 4.5));
       expect(await repository().createAnnouncement(createInput())).toEqual({
         status: "unavailable",
       });
     } finally {
-      await insert.remove();
-      await claim.remove();
+      for (const delay of delays.reverse()) await delay.remove();
     }
     expect(await world()).toEqual(before);
   }, 30_000);

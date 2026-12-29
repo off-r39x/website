@@ -54,13 +54,15 @@ export async function installAnnouncementStatementFault(
 }
 
 /**
- * Makes every `BEFORE INSERT` on `table` sleep `seconds` inside the writer's transaction (below the 5 s statement timeout), so two
- * of them reach the 8 s transaction deadline of SPEC-150 section 9 during the second. remove() waits for a sleeping insert.
+ * Makes every row of `timing` (default `BEFORE INSERT`) on `table` sleep `seconds` inside the writer's transaction (below the 5 s
+ * statement timeout), so two of them reach the 8 s transaction deadline of SPEC-150 section 9 during the second. remove() waits for
+ * a sleeping statement.
  */
 export async function installAnnouncementInsertDelay(
   admin: Client,
   table: "app.audit_events" | "app.idempotency_records" | "app.announcements",
   seconds: number,
+  timing: "BEFORE INSERT" | "BEFORE UPDATE" = "BEFORE INSERT",
 ): Promise<{ remove(): Promise<void> }> {
   if (!(seconds > 0 && seconds < 5))
     throw new RangeError("seconds must be below the statement timeout");
@@ -73,7 +75,7 @@ export async function installAnnouncementInsertDelay(
       RETURN NEW;
     END
     $fn$;
-    CREATE TRIGGER delay BEFORE INSERT ON ${table} FOR EACH ROW EXECUTE FUNCTION ${schema}.delay()`);
+    CREATE TRIGGER delay ${timing} ON ${table} FOR EACH ROW EXECUTE FUNCTION ${schema}.delay()`);
   return {
     remove: async () => {
       await admin.query(`DROP TRIGGER IF EXISTS delay ON ${table}; DROP SCHEMA ${schema} CASCADE`);
@@ -93,6 +95,21 @@ export function failingConnectPool(pool: Pool, failOn: number) {
         connects += 1;
         if (connects === failOn)
           throw Object.assign(new Error("synthetic connection refused"), { code: "ECONNREFUSED" });
+        return pool.connect();
+      },
+    } as unknown as Pool,
+    connects: () => connects,
+  };
+}
+
+/** A pool whose `connect()` never settles on its `hangOn`-th call (the retry of transaction()), and connects through `pool` otherwise. */
+export function hangingConnectPool(pool: Pool, hangOn: number) {
+  let connects = 0;
+  return {
+    pool: {
+      connect: async () => {
+        connects += 1;
+        if (connects === hangOn) return new Promise<never>(() => undefined);
         return pool.connect();
       },
     } as unknown as Pool,

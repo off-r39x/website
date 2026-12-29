@@ -53525,7 +53525,7 @@
       "fault_points": ["FP.AUDIT.INSERT_FAILURE", "FP.DB.AFTER_COMMIT_SENT_BEFORE_ACK"],
       "expected_http": [200, 201, 500, 503],
       "expected_domain_postconditions": [
-        "audit_write_failed only when the Audit INSERT ended the transaction, the transaction deadline reached during the INSERT included; a retry success, a later connect failure, a deadline before the INSERT and a later write failure are not; a lost COMMIT answer is commit_unknown and converges"
+        "audit_write_failed only when the Audit INSERT ended the transaction, the transaction deadline reached during the INSERT included; a retry success, a later connect failure, a deadline before the INSERT (in the first attempt or in the retry after a retryable INSERT failure), a deadline after it and a later write failure are not; a lost COMMIT answer is commit_unknown and converges"
       ],
       "expected_db_postconditions": ["A failed Audit leaves no row, record or Audit Event"],
       "expected_provider_postconditions": [],
