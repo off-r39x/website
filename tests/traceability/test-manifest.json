@@ -52247,6 +52247,7 @@
       "fault_points": [],
       "expected_http": [
         200,
+        400,
         404,
         409,
         422,
@@ -52254,7 +52255,7 @@
         503
       ],
       "expected_domain_postconditions": [
-        "Only the sent fields change and state and published_at stay; ARCHIVED, stale and year 0000 expected_updated_at are 409, unknown 404; image origin 422 or 503 even for the current URL; current values (spaces included) are a NOOP; a replay is 200 with the current detail; a stored invalid URL is 500 until corrected; two Events do not matter",
+        "Only the sent fields change and state and published_at stay; ARCHIVED, stale and year 0000 expected_updated_at are 409, unknown 404; image origin 422 or 503 even for the current URL; current values (spaces included) are a NOOP; a replay is 200 with the current detail; a stored invalid URL is 500 until corrected; two Events do not matter; a DRAFT or ARCHIVED row whose updated_at no expected_updated_at can match (infinity, -infinity, year 10000) is 500, not 409, and a body without expected_updated_at is 400",
         "A replay of a PATCH with image_url does not judge the allowed origin: with an empty setting (422 on a first request) and an invalid one (503) the same key and body is 200 with the same detail and adds no row, record or Audit Event"
       ],
       "expected_db_postconditions": [
@@ -52408,7 +52409,7 @@
       "expected_http": [],
       "expected_domain_postconditions": [
         "A refused detail is stored_value_invalid for create, update, NOOP and both replays; refusals never ask for the detail; the repository has list, detail, create and update only",
-        "The order of a first execution: with a refused origin, no Event is still no_event, and a stale expected_updated_at or an ARCHIVED row is still conflict"
+        "The order of a first execution: with a refused origin, no Event is still no_event, and a stale expected_updated_at or an ARCHIVED row is still conflict; a DRAFT or ARCHIVED row whose updated_at no expected_updated_at can match (infinity, -infinity, year 10000) is stored_value_invalid, not conflict"
       ],
       "expected_db_postconditions": [
         "No table changes"
@@ -52440,20 +52441,18 @@
         "API-ADM-CNT-020"
       ],
       "db_constraint_names": [],
-      "preconditions": "Independent real PG17 database (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them) with every migration applied; the Sponsor Logo repository on app_api_runtime over verified TLS; synthetic rows only; G8 (E2E) is not executed: the Web is not changed by PR-L2-5d-2; faults: REVOKE INSERT on app.audit_events, a trigger in a private schema (40001, 53300, P0001), a refused connection and a wrapped pool of the harness that resets the connection (ECONNRESET, no SQLSTATE) on the Audit insert only; HTTP cases through createApp with a recording auditWriteFailures",
+      "preconditions": "Independent real PG17 database (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them) with every migration applied; the Sponsor Logo repository on app_api_runtime over verified TLS; synthetic rows only; G8 (E2E) is not executed: the Web is not changed by PR-L2-5d-2; faults: REVOKE INSERT on app.audit_events, a trigger in a private schema (40001, 53300, P0001), a refused connection and a wrapped pool of the harness that resets the connection (ECONNRESET, no SQLSTATE) on the Audit insert only; for the deadline cases a 4.5 s BEFORE trigger (pg_sleep) on two writes of the transaction and a wrapped pool whose retry connection never comes; HTTP cases through createApp with a recording auditWriteFailures",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
-      "fault_points": [
-        "FP.AUDIT.INSERT_FAILURE"
-      ],
+      "fault_points": ["FP.AUDIT.INSERT_FAILURE", "FP.DB.INSIDE_STATEMENT"],
       "expected_http": [
         201,
         500,
         503
       ],
       "expected_domain_postconditions": [
-        "An Audit insert that ends the transaction is audit_write_failed for create, update and NOOP: unexpected 500 (revoked); temporary 503 for 40001 once the retries are spent, for 53300 (a SQLSTATE, not wrapped) and for ECONNRESET without a SQLSTATE (a DatabaseUnavailableError caused by the Audit insert); a retry that succeeds, a failed business or record write and a failed retry connection are not",
+        "An Audit insert that ends the transaction is audit_write_failed for create, update and NOOP: unexpected 500 (revoked); temporary 503 for 40001 once the retries are spent, for 53300 (a SQLSTATE, not wrapped) and for ECONNRESET without a SQLSTATE (a DatabaseUnavailableError caused by the Audit insert); a retry that succeeds, a failed business or record write and a failed retry connection are not; the transaction deadline reached while the Audit insert runs is audit_write_failed (temporary, 503); a deadline before the insert (in the Sponsor Logo INSERT or UPDATE), after it (in the record's UPDATE) or in the retry before its insert stays unavailable",
         "The same key succeeds after the privilege is restored"
       ],
       "expected_db_postconditions": [
@@ -52461,7 +52460,7 @@
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [
-        "observability.audit.write_failed once and r39x_audit_write_failures_total once with the Operation and temporary_failure or unexpected_error; neither for a success after retry or a business failure"
+        "observability.audit.write_failed once and r39x_audit_write_failures_total once with the Operation and temporary_failure or unexpected_error; neither for a success after retry, a business failure or a deadline outside the Audit insert"
       ],
       "sensitivity_class": "synthetic",
       "critical": true

@@ -1225,6 +1225,42 @@ describe("TC-API-006-004 API-ADM-CNT-020 changes only the fields sent, under a r
       200,
     );
   });
+
+  for (const state of ["DRAFT", "ARCHIVED"] as const)
+    for (const [label, stored] of [
+      ["infinity", "infinity"],
+      ["-infinity", "-infinity"],
+      ["in the year 10000", "10000-01-01 00:00:00+00"],
+    ] as const)
+      it(`TC-API-006-004 (j) a ${state} row whose updated_at is ${label}: no expected_updated_at can match, and the PATCH is 500, not 409, with no change, record or Audit Event; a body without expected_updated_at is still 400 (API-ADM-READ-004 1)`, async () => {
+        const seeded = (await rowOf(ref(0xa01))).updatedAt;
+        await setLogoColumn(admin, ref(0xa01), "state", state);
+        // No CHECK holds the range of a stored time; storedLogos() is not used once it is written (it would misread it).
+        await admin.query(
+          "UPDATE app.sponsor_logos SET updated_at = $2::timestamptz WHERE public_ref = $1::uuid",
+          [ref(0xa01), stored],
+        );
+        await unchangedBy(async () => {
+          for (const [index, expected] of [
+            seeded,
+            "9999-12-31T23:59:59.999Z",
+            "0000-01-01T00:00:00.000Z",
+          ].entries())
+            await expectStoredValueInvalid(
+              await writeApp(actor).patch(
+                ref(0xa01),
+                { sort_order: 9, expected_updated_at: expected },
+                `synthetic-logo-key-004-j${index}`,
+              ),
+              [ref(0xa01), "out-of-range"],
+            );
+          await expectRejected(
+            await writeApp(actor).patch(ref(0xa01), { sort_order: 9 }),
+            400,
+            "VALIDATION_FAILED",
+          );
+        });
+      });
 });
 
 describe("TC-API-006-006 the administration side of SEC-WEB-026: the form is 400, the allowed origin is 422, the server fetches nothing and no URL or name is copied to the Audit Event or the log (SEC-WEB-026, OBS-AUD-006, DB-SAL-002, SPEC-110 §47.1)", () => {

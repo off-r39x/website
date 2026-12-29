@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import type { Client, Pool, PoolClient } from "pg";
 
 // PR-L2-5d-1 test harness for API-ADM-CNT-017 / 018 (SPEC-110 §47.1, §48.3.13; SPEC-100 §13.4 app.sponsor_logos of migration
@@ -230,5 +231,52 @@ export function auditInsertConnectionLoss(pool: Pool): AuditConnectionLoss {
   return {
     pool: { connect: async () => lose(await pool.connect()) } as unknown as Pool,
     raised: () => raised,
+  };
+}
+
+/**
+ * Makes every row of `timing` on `table` sleep `seconds` inside the writer's transaction (below the 5 s statement timeout), so two
+ * of them reach the 8 s transaction deadline of SPEC-150 section 9 during the second (FP.DB.INSIDE_STATEMENT). The trigger is
+ * named after its own schema, so two can sit on one table. remove() waits for a sleeping statement.
+ */
+export async function installLogoWriteDelay(
+  admin: Client,
+  table: "app.audit_events" | "app.idempotency_records" | "app.sponsor_logos",
+  timing: "BEFORE INSERT" | "BEFORE UPDATE" = "BEFORE INSERT",
+  seconds = 4.5,
+): Promise<{ remove(): Promise<void> }> {
+  if (!(seconds > 0 && seconds < 5))
+    throw new RangeError("seconds must be below the statement timeout");
+  const schema = `r39x_delay_${randomBytes(6).toString("hex")}`;
+  await admin.query(`CREATE SCHEMA ${schema};
+    CREATE FUNCTION ${schema}.delay() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
+      SET search_path = pg_catalog, pg_temp AS $fn$
+    BEGIN
+      PERFORM pg_sleep(${seconds});
+      RETURN NEW;
+    END
+    $fn$;
+    CREATE TRIGGER ${schema} ${timing} ON ${table} FOR EACH ROW EXECUTE FUNCTION ${schema}.delay()`);
+  return {
+    remove: async () => {
+      await admin.query(
+        `DROP TRIGGER IF EXISTS ${schema} ON ${table}; DROP SCHEMA ${schema} CASCADE`,
+      );
+    },
+  };
+}
+
+/** A pool whose `connect()` never settles on its `hangOn`-th call (the retry of transaction()), and connects through `pool` otherwise. */
+export function hangingConnectPool(pool: Pool, hangOn: number) {
+  let connects = 0;
+  return {
+    pool: {
+      connect: async () => {
+        connects += 1;
+        if (connects === hangOn) return new Promise<never>(() => undefined);
+        return pool.connect();
+      },
+    } as unknown as Pool,
+    connects: () => connects,
   };
 }

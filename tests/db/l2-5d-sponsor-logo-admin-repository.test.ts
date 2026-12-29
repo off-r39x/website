@@ -46,9 +46,12 @@ import {
 } from "../harness/db/role-assignment-fixtures.ts";
 import {
   auditInsertConnectionLoss,
+  hangingConnectPool,
+  installLogoWriteDelay,
   LOGO_MUTATION_OPERATIONS,
   logoAuditSharesTransaction,
   seedLogo,
+  setLogoColumn,
   storedLogos,
   withoutAuditInsert,
 } from "../harness/db/sponsor-logo-admin-fixtures.ts";
@@ -331,6 +334,37 @@ describe("TC-API-006-504 the detail is checked before the commit and a refused o
       "update",
     ]);
   });
+
+  for (const state of ["DRAFT", "ARCHIVED"] as const)
+    for (const [label, stored] of [
+      ["infinity", "infinity"],
+      ["-infinity", "-infinity"],
+      ["in the year 10000", "10000-01-01 00:00:00+00"],
+    ] as const)
+      it(`TC-API-006-504 (e) a ${state} row whose updated_at is ${label}, which no expected_updated_at can match, is stored_value_invalid and not conflict, and changes no table (API-ADM-READ-004 1)`, async () => {
+        const seeded = await wireUpdatedAt();
+        await setLogoColumn(admin, TARGET, "state", state);
+        // No CHECK holds the range of a stored time, so the setup identity can write it.
+        await admin.query(
+          "UPDATE app.sponsor_logos SET updated_at = $2::timestamptz WHERE public_ref = $1::uuid",
+          [TARGET, stored],
+        );
+        await unchangedBy(async () => {
+          for (const [index, expected] of [
+            seeded,
+            "9999-12-31T23:59:59.999Z",
+            "0000-01-01T00:00:00.000Z",
+          ].entries())
+            expect(
+              await repository().update(
+                updateInput({ sortOrder: sortOrderChange }, expected, {
+                  key: `synthetic-logo-key-504-e${index}`,
+                }),
+              ),
+              expected,
+            ).toEqual({ status: "stored_value_invalid" });
+        });
+      });
 });
 
 async function withFault(fault: StatementFault, work: () => Promise<void>): Promise<void> {
@@ -572,6 +606,128 @@ describe("TC-API-006-505 an Audit Event that cannot be written rolls the change 
       expect(metrics.calls).toEqual([]);
     });
   });
+
+  /** The HTTP write, keeping what the repository answered: a 503 alone does not tell audit_write_failed from unavailable. */
+  const recordedOverHttp = (pool: Pool = runtime.pool) => {
+    const real = dbPackage.createSponsorLogoAdminRepository(pool);
+    const results: unknown[] = [];
+    const keep = <Result>(result: Result): Result => {
+      results.push(result);
+      return result;
+    };
+    const metrics = createRecordingAuditWriteFailureMetrics();
+    const app = logoDbApp({
+      sponsorLogos: {
+        list: real.list,
+        detail: real.detail,
+        create: async (input: Parameters<typeof real.create>[0]) => keep(await real.create(input)),
+        update: async (input: Parameters<typeof real.update>[0]) => keep(await real.update(input)),
+      },
+      capabilityDenials: dbPackage.createCapabilityDenialRepository(runtime.pool),
+      actor,
+      auditWriteFailures: metrics,
+    });
+    const logged = () =>
+      app.records.filter((record) => record.event_name === "observability.audit.write_failed");
+    return { app, results, metrics, logged };
+  };
+  const expectTemporary = async (res: Response) => {
+    expect(res.status).toBe(503);
+    expect((await res.json()).error).toMatchObject({
+      code: "DATABASE_TEMPORARY_FAILURE",
+      details: null,
+    });
+  };
+  type Delayed = Parameters<typeof installLogoWriteDelay>;
+  /** Each delay is 4.5 s, so the 8 s transaction deadline falls inside the second one the transaction reaches. */
+  const withDelays = async (
+    targets: readonly (readonly [Delayed[1], NonNullable<Delayed[2]>])[],
+    work: () => Promise<void>,
+  ) => {
+    const delays: { remove(): Promise<void> }[] = [];
+    try {
+      for (const [table, timing] of targets)
+        delays.push(await installLogoWriteDelay(admin, table, timing));
+      await work();
+    } finally {
+      for (const delay of delays.reverse()) await delay.remove();
+    }
+  };
+  const claimDelay = ["app.idempotency_records", "BEFORE INSERT"] as const;
+  /** A transaction that ended before or after its Audit insert: unavailable, and no Audit persistence failure is recorded. */
+  const expectUncounted = async (
+    send: (app: ReturnType<typeof logoDbApp>) => Promise<Response>,
+    pool?: Pool,
+  ) => {
+    const { app, results, metrics, logged } = recordedOverHttp(pool);
+    await expectTemporary(await send(app));
+    expect(results).toEqual([{ status: "unavailable" }]);
+    expect(logged()).toEqual([]);
+    expect(metrics.calls).toEqual([]);
+  };
+
+  for (const index of [0, 1, 2] as const) {
+    const label = ["create", "update", "NOOP"][index];
+    it(`TC-API-006-505 (h) ${label}: the transaction deadline reached while the Audit insert runs is audit_write_failed (temporary) and 503, logs observability.audit.write_failed and counts it once each, and writes nothing (SPEC-160 §42, OBS-ALT-035, FP.DB.INSIDE_STATEMENT)`, async () => {
+      const [operationId, , send] = (await httpWrites())[index];
+      const { app, results, metrics, logged } = recordedOverHttp();
+      await unchangedBy(() =>
+        withDelays([claimDelay, ["app.audit_events", "BEFORE INSERT"]], async () => {
+          const res = await send(app);
+          await expectTemporary(res);
+          expect(results).toEqual([{ status: "audit_write_failed", failure: "temporary" }]);
+          expect(logged()).toHaveLength(1);
+          expect(logged()[0]).toMatchObject({
+            level: "ERROR",
+            result: "FAILED",
+            operation_id: operationId,
+            request_id: res.headers.get("X-Request-Id"),
+            failure_class: "TEMPORARY_FAILURE",
+          });
+          expect(metrics.calls).toEqual([{ operation: operationId, reason: "temporary_failure" }]);
+        }),
+      );
+    });
+
+    it(`TC-API-006-505 (i) ${label}: the transaction deadline reached after the Audit insert succeeded (in the record's UPDATE) is unavailable, not audit_write_failed, and neither logged nor counted`, async () => {
+      const [, , send] = (await httpWrites())[index];
+      await unchangedBy(() =>
+        withDelays([claimDelay, ["app.idempotency_records", "BEFORE UPDATE"]], () =>
+          expectUncounted(send),
+        ),
+      );
+    });
+
+    it(`TC-API-006-505 (i) ${label}: when the Audit insert fails with 40001 and the retry reaches the deadline before its own insert (a connection that never comes), it is unavailable, not audit_write_failed, and neither logged nor counted`, async () => {
+      const [, , send] = (await httpWrites())[index];
+      const hanging = hangingConnectPool(runtime.pool, 2);
+      const fault = await installStatementFault(
+        admin,
+        "app.audit_events",
+        "BEFORE INSERT",
+        "40001",
+        "once",
+      );
+      await withFault(fault, () =>
+        unchangedBy(async () => {
+          await expectUncounted(send, hanging.pool);
+          expect(await fault.raised()).toBe(1);
+        }),
+      );
+      expect(hanging.connects()).toBe(2);
+    });
+  }
+
+  for (const [index, label, timing] of [
+    [0, "create", "BEFORE INSERT"],
+    [1, "update", "BEFORE UPDATE"],
+  ] as const)
+    it(`TC-API-006-505 (i) ${label}: the transaction deadline reached before the Audit insert starts (in the Sponsor Logo ${timing.slice(7)}) is unavailable, not audit_write_failed, and neither logged nor counted`, async () => {
+      const [, , send] = (await httpWrites())[index];
+      await unchangedBy(() =>
+        withDelays([claimDelay, ["app.sponsor_logos", timing]], () => expectUncounted(send)),
+      );
+    });
 });
 
 describe("TC-API-006-506 the Audit Event is written in the transaction of the change, or of the record of a NOOP (TST-DB-007, OBS-AUD-007)", () => {
