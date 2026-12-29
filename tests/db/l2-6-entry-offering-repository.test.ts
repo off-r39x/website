@@ -16,6 +16,8 @@
 // TC-API-ADM-ENT-SALES-003-036 / 037 (plan v1.12, SPEC-160 §36.1 / §42, OBS-ALT-035): an Audit Event insert that ends the update's
 // transaction is audit_write_failed, logged and counted once; an insert that a retry gets past, or a failure of anything else, is
 // not. TC-DB-008-003 (a) and (d) expect that result in place of the thrown 42501 since then.
+// TC-API-ADM-ENT-SALES-003-044 / 045 (plan v1.14): the transaction deadline reached while the Audit Event insert runs is counted
+// the same way; a deadline before the insert, after it succeeded, or in a retry before its own insert stays unavailable.
 import { readFile } from "node:fs/promises";
 import { Client, Pool } from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -34,6 +36,8 @@ import {
 import { startCommitAcknowledgementDropProxy } from "../harness/db/commit-proxy.ts";
 import {
   disconnectingAuditInsert,
+  hangingConnectPool,
+  installInsertDelay,
   installStatementFault,
   type StatementFault,
 } from "../harness/db/entry-sales-audit-faults.ts";
@@ -798,47 +802,47 @@ describe("TC-API-ADM-ENT-SALES-003-036 the repository reports audit_write_failed
   });
 });
 
-describe("TC-API-ADM-ENT-SALES-003-037 over HTTP an Audit Event that ends the update's transaction is logged and counted once, and the answer is unchanged (SPEC-160 §36.1 / §42, OBS-AUD-012, OBS-ALT-035, TST-OBS-003)", () => {
-  function meteredApp(actor: { ref: string; authSubject: string }, pool: Pool = runtime.pool) {
-    const metric = createRecordingAuditWriteFailureMetrics();
-    const app = salesDbApp({ store: storeFor(pool), actor, auditWriteFailures: metric });
-    return { app, metric };
-  }
-  const UNEXPECTED_LOG = {
-    level: "ERROR",
-    result: "FAILED",
-    operation_id: OPERATION_ID,
-    failure_class: null,
-    error_code: "UNEXPECTED_INTERNAL_ERROR",
-  };
-  const TEMPORARY_LOG = {
-    level: "ERROR",
-    result: "FAILED",
-    operation_id: OPERATION_ID,
-    failure_class: "TEMPORARY_FAILURE",
-  };
-  const counted = (reason: "temporary_failure" | "unexpected_error") => ({
-    operation: OPERATION_ID,
-    reason,
-  });
-  const errorOf = async (res: Response) => {
-    const body = (await res.json()) as { data?: unknown; error: Record<string, unknown> };
-    expect(body).not.toHaveProperty("data");
-    return body.error;
-  };
-  async function expectTemporary(
-    res: Response,
-    records: Record<string, unknown>[],
-    calls: unknown[],
-  ) {
-    expect(res.status).toBe(503);
-    expect(await errorOf(res)).toMatchObject({ code: "DATABASE_TEMPORARY_FAILURE" });
-    const logs = auditWriteFailures(records);
-    expect(logs).toHaveLength(1);
-    expect(logs[0]).toMatchObject(TEMPORARY_LOG);
-    expect(calls).toEqual([counted("temporary_failure")]);
-  }
+function meteredApp(actor: { ref: string; authSubject: string }, pool: Pool = runtime.pool) {
+  const metric = createRecordingAuditWriteFailureMetrics();
+  const app = salesDbApp({ store: storeFor(pool), actor, auditWriteFailures: metric });
+  return { app, metric };
+}
+const UNEXPECTED_LOG = {
+  level: "ERROR",
+  result: "FAILED",
+  operation_id: OPERATION_ID,
+  failure_class: null,
+  error_code: "UNEXPECTED_INTERNAL_ERROR",
+};
+const TEMPORARY_LOG = {
+  level: "ERROR",
+  result: "FAILED",
+  operation_id: OPERATION_ID,
+  failure_class: "TEMPORARY_FAILURE",
+};
+const counted = (reason: "temporary_failure" | "unexpected_error") => ({
+  operation: OPERATION_ID,
+  reason,
+});
+const errorOf = async (res: Response) => {
+  const body = (await res.json()) as { data?: unknown; error: Record<string, unknown> };
+  expect(body).not.toHaveProperty("data");
+  return body.error;
+};
+async function expectTemporary(
+  res: Response,
+  records: Record<string, unknown>[],
+  calls: unknown[],
+) {
+  expect(res.status).toBe(503);
+  expect(await errorOf(res)).toMatchObject({ code: "DATABASE_TEMPORARY_FAILURE" });
+  const logs = auditWriteFailures(records);
+  expect(logs).toHaveLength(1);
+  expect(logs[0]).toMatchObject(TEMPORARY_LOG);
+  expect(calls).toEqual([counted("temporary_failure")]);
+}
 
+describe("TC-API-ADM-ENT-SALES-003-037 over HTTP an Audit Event that ends the update's transaction is logged and counted once, and the answer is unchanged (SPEC-160 §36.1 / §42, OBS-AUD-012, OBS-ALT-035, TST-OBS-003)", () => {
   it("TC-API-ADM-ENT-SALES-003-037 (a) with INSERT on app.audit_events revoked a change and a request that changes nothing are 500 INTERNAL_ERROR (retryable false, details null); each logs observability.audit.write_failed once and counts unexpected_error once; nothing is written", async () => {
     const { actor, offering } = await scene();
     const before = await storedOffering(admin, offering.id);
@@ -928,5 +932,150 @@ describe("TC-API-ADM-ENT-SALES-003-037 over HTTP an Audit Event that ends the up
     expect((await salesWorldCounts(admin)).audits).toBe(1);
     expect(auditWriteFailures(app.records)).toEqual([]);
     expect(metric.calls).toEqual([]);
+  });
+});
+
+type Delayed = readonly [
+  table: Parameters<typeof installInsertDelay>[1],
+  timing?: Parameters<typeof installInsertDelay>[3],
+];
+/**
+ * Runs `work` with each of these statements sleeping 4.5 s: under the 5 s statement timeout, and two of them are past the 8 s
+ * transaction deadline, which falls inside the second.
+ */
+async function withDelays(targets: readonly Delayed[], work: () => Promise<void>): Promise<void> {
+  const delays: { remove(): Promise<void> }[] = [];
+  try {
+    for (const [table, timing] of targets)
+      delays.push(await installInsertDelay(admin, table, 4.5, timing));
+    await work();
+  } finally {
+    for (const delay of delays.reverse()) await delay.remove();
+  }
+}
+/** The deadline falls inside the Audit Event insert. */
+const IN_AUDIT_INSERT: readonly Delayed[] = [["app.idempotency_records"], ["app.audit_events"]];
+/** The deadline falls inside the replay record's UPDATE, after the Audit Event insert succeeded. */
+const AFTER_AUDIT_INSERT: readonly Delayed[] = [
+  ["app.idempotency_records"],
+  ["app.idempotency_records", "BEFORE UPDATE"],
+];
+
+describe("TC-API-ADM-ENT-SALES-003-044 a transaction deadline reached while the Audit Event insert runs is audit_write_failed; a deadline anywhere else stays unavailable (SPEC-160 §36.1 / §42, SPEC-150 §9, OBS-AUD-007, OBS-ALT-035, TST-DB-008, TST-OBS-003, API-IDM-004)", () => {
+  it("TC-API-ADM-ENT-SALES-003-044 (a) the deadline inside the Audit insert is audit_write_failed (temporary) for a change and for a request that changes nothing; nothing is written, and the change's key succeeds once the delays are gone", async () => {
+    const { actor, offering } = await scene();
+    const before = await storedOffering(admin, offering.id);
+    await withDelays(IN_AUDIT_INSERT, async () => {
+      for (const { label, capacity, key } of CHANGE_AND_NOOP) {
+        await expect(
+          repositoryFor(runtime.pool).update(capacityInput(actor.ref, offering.ref, capacity, key)),
+          label,
+        ).resolves.toEqual({ status: "audit_write_failed", failure: "temporary" });
+        await expectNothingWritten(offering.id, before);
+      }
+    });
+    expect(
+      await repositoryFor(runtime.pool).update(capacityInput(actor.ref, offering.ref)),
+    ).toMatchObject({ status: "updated" });
+  });
+
+  it("TC-API-ADM-ENT-SALES-003-044 (b) the deadline after the Audit insert succeeded (in the replay record's UPDATE) is unavailable, not audit_write_failed; nothing is written", async () => {
+    const { actor, offering } = await scene();
+    const before = await storedOffering(admin, offering.id);
+    await withDelays(AFTER_AUDIT_INSERT, async () => {
+      for (const { label, capacity, key } of CHANGE_AND_NOOP) {
+        await expect(
+          repositoryFor(runtime.pool).update(capacityInput(actor.ref, offering.ref, capacity, key)),
+          label,
+        ).resolves.toEqual({ status: "unavailable" });
+        await expectNothingWritten(offering.id, before);
+      }
+    });
+  });
+
+  it("TC-API-ADM-ENT-SALES-003-044 (c) the deadline in the Offering's UPDATE, before the Audit insert, is unavailable; nothing is written", async () => {
+    const { actor, offering } = await scene();
+    const before = await storedOffering(admin, offering.id);
+    await withDelays(
+      [["app.idempotency_records"], ["app.entry_ticket_offerings", "BEFORE UPDATE"]],
+      async () => {
+        await expect(
+          repositoryFor(runtime.pool).update(capacityInput(actor.ref, offering.ref)),
+        ).resolves.toEqual({ status: "unavailable" });
+      },
+    );
+    await expectNothingWritten(offering.id, before);
+  });
+
+  it("TC-API-ADM-ENT-SALES-003-044 (d) the deadline before the callback (a connection that never comes), for a request that changes nothing, is unavailable; nothing is written", async () => {
+    const { actor, offering } = await scene();
+    const before = await storedOffering(admin, offering.id);
+    const hanging = hangingConnectPool(runtime.pool, 1);
+    await expect(
+      repositoryFor(hanging.pool).update(capacityInput(actor.ref, offering.ref, 10, OTHER_KEY)),
+    ).resolves.toEqual({ status: "unavailable" });
+    expect(hanging.connects()).toBe(1);
+    await expectNothingWritten(offering.id, before);
+  });
+
+  it("TC-API-ADM-ENT-SALES-003-044 (e) when the Audit insert fails with 40001 and the retry reaches the deadline before its own insert (a connection that never comes), the answer is unavailable, not audit_write_failed; nothing is written", async () => {
+    const { actor, offering } = await scene();
+    const before = await storedOffering(admin, offering.id);
+    for (const { label, capacity, key } of CHANGE_AND_NOOP) {
+      const hanging = hangingConnectPool(runtime.pool, 2);
+      const fault = await installStatementFault(
+        admin,
+        "app.audit_events",
+        "BEFORE INSERT",
+        "40001",
+        "once",
+      );
+      await withFault(fault, async () => {
+        await expect(
+          repositoryFor(hanging.pool).update(capacityInput(actor.ref, offering.ref, capacity, key)),
+          label,
+        ).resolves.toEqual({ status: "unavailable" });
+        expect(await fault.raised(), label).toBe(1);
+      });
+      expect(hanging.connects(), label).toBe(2);
+      await expectNothingWritten(offering.id, before);
+    }
+  });
+});
+
+describe("TC-API-ADM-ENT-SALES-003-045 over HTTP a transaction deadline reached while the Audit Event insert runs is logged and counted once per request, and the answer is unchanged (SPEC-160 §36.1 / §42, OBS-AUD-012, OBS-ALT-035, TST-OBS-003)", () => {
+  const temporaryError = { code: "DATABASE_TEMPORARY_FAILURE", retryable: true, details: null };
+
+  it("TC-API-ADM-ENT-SALES-003-045 (a) a change and a request that changes nothing are 503 DATABASE_TEMPORARY_FAILURE; each logs observability.audit.write_failed once and counts temporary_failure once; nothing is written", async () => {
+    const { actor, offering } = await scene();
+    const before = await storedOffering(admin, offering.id);
+    const { app, metric } = meteredApp(actor);
+    await withDelays(IN_AUDIT_INSERT, async () => {
+      for (const [index, { label, capacity, key }] of CHANGE_AND_NOOP.entries()) {
+        const res = await app.update(offering.ref, { sales_capacity: capacity }, key);
+        expect(res.status, label).toBe(503);
+        expect(await errorOf(res), label).toMatchObject(temporaryError);
+        const logs = auditWriteFailures(app.records);
+        expect(logs, label).toHaveLength(index + 1);
+        expect(logs[index], label).toMatchObject(TEMPORARY_LOG);
+        expect(metric.calls, label).toHaveLength(index + 1);
+        expect(metric.calls[index], label).toEqual(counted("temporary_failure"));
+        await expectNothingWritten(offering.id, before);
+      }
+    });
+  });
+
+  it("TC-API-ADM-ENT-SALES-003-045 (b) the deadline after the Audit insert succeeded is the same 503 with no write_failed log and no count; nothing is written", async () => {
+    const { actor, offering } = await scene();
+    const before = await storedOffering(admin, offering.id);
+    const { app, metric } = meteredApp(actor);
+    await withDelays(AFTER_AUDIT_INSERT, async () => {
+      const res = await app.update(offering.ref, { sales_capacity: 8 });
+      expect(res.status).toBe(503);
+      expect(await errorOf(res)).toMatchObject(temporaryError);
+    });
+    expect(auditWriteFailures(app.records)).toEqual([]);
+    expect(metric.calls).toEqual([]);
+    await expectNothingWritten(offering.id, before);
   });
 });

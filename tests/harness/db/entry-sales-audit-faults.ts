@@ -3,6 +3,8 @@
 // and nothing here is reachable from it. installStatementFault is the mechanism of the harness of #197
 // (tests/harness/db/event-update-faults.ts, not on this branch: a private schema with a SECURITY DEFINER trigger function;
 // remove() drops it); the two can be merged into one once both are on dev. Synthetic data only.
+// v1.14: the delay triggers and the connect that never settles are the mechanism of announcement-faults.ts of #200, used to
+// reach the 8 s transaction deadline of SPEC-150 §9.
 import { randomBytes } from "node:crypto";
 import type { Client, Pool } from "pg";
 
@@ -103,5 +105,53 @@ export function disconnectingAuditInsert(
       connect: async () => wrap(await pool.connect()),
     } as unknown as Pool,
     fired: () => fired,
+  };
+}
+
+/**
+ * Makes every row of `timing` (default `BEFORE INSERT`) on `table` sleep `seconds` inside the writer's transaction (below the 5 s
+ * statement timeout), so two of them reach the 8 s transaction deadline of SPEC-150 §9 during the second. The trigger is named after
+ * its own schema, so two can sit on one table. remove() waits for a sleeping statement to end: DROP TRIGGER waits for the lock the
+ * cut-off backend still holds.
+ */
+export async function installInsertDelay(
+  admin: Client,
+  table: "app.audit_events" | "app.idempotency_records" | "app.entry_ticket_offerings",
+  seconds: number,
+  timing: "BEFORE INSERT" | "BEFORE UPDATE" = "BEFORE INSERT",
+): Promise<{ remove(): Promise<void> }> {
+  if (!(seconds > 0 && seconds < 5))
+    throw new RangeError("seconds must be below the statement timeout");
+  const schema = `r39x_delay_${randomBytes(6).toString("hex")}`;
+  await admin.query(`CREATE SCHEMA ${schema};
+    CREATE FUNCTION ${schema}.delay() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
+      SET search_path = pg_catalog, pg_temp AS $fn$
+    BEGIN
+      PERFORM pg_sleep(${seconds});
+      RETURN NEW;
+    END
+    $fn$;
+    CREATE TRIGGER ${schema} ${timing} ON ${table} FOR EACH ROW EXECUTE FUNCTION ${schema}.delay()`);
+  return {
+    remove: async () => {
+      await admin.query(
+        `DROP TRIGGER IF EXISTS ${schema} ON ${table}; DROP SCHEMA ${schema} CASCADE`,
+      );
+    },
+  };
+}
+
+/** A pool whose `connect()` never settles on its `hangOn`-th call, and connects through `pool` otherwise. */
+export function hangingConnectPool(pool: Pool, hangOn: number) {
+  let connects = 0;
+  return {
+    pool: {
+      connect: async () => {
+        connects += 1;
+        if (connects === hangOn) return new Promise<never>(() => undefined);
+        return pool.connect();
+      },
+    } as unknown as Pool,
+    connects: () => connects,
   };
 }
