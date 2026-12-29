@@ -511,10 +511,10 @@ export interface EntrySalesRig extends OwnerOrderRig {
     key?: string | null,
     headers?: Record<string, string | undefined>,
   ): Promise<Response>;
-  /** The same with a raw string body. */
+  /** The same with a raw body: a string, or bytes (for a body that is not valid UTF-8). */
   updateRaw(
     offeringRef: string,
-    body: string,
+    body: string | Uint8Array<ArrayBuffer>,
     key?: string | null,
     headers?: Record<string, string | undefined>,
   ): Promise<Response>;

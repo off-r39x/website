@@ -11179,7 +11179,8 @@
         "TC-API-ADM-ENT-SALES-003-042",
         "TC-API-ADM-ENT-SALES-003-043",
         "TC-API-ADM-ENT-SALES-003-044",
-        "TC-API-ADM-ENT-SALES-003-045"
+        "TC-API-ADM-ENT-SALES-003-045",
+        "TC-SEC-API-015-001"
       ],
       "notes": "PR-L2-6 Entry Ticket Offering admin API (G1 unit / G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; G8 not executed): PATCH /api/v1/admin/entry-offerings/{offering_ref} behind entry_sales.manage: one transaction (replay record, Offering FOR UPDATE, expected_updated_at, period / capacity / currency re-evaluation on the locked row, conditional UPDATE of an allowlisted column set, Audit Event, record result); 409 / 422 write a denial Audit Event in a short own transaction; a 23514 is a 500, never a 422; a body with a currency takes the advisory lock of the initial data seed (SPEC-100 DB-SEED-002) after the replay record claim and before the Offering FOR UPDATE, a body without it and a replay do not; a row the response schema refuses is rolled back before the COMMIT (no write, record or Audit Event) and answered 500; the response schemas compare the millisecond-truncated sales period and check-in window with <=, so two ends in one millisecond are answered and only a reversal is refused (user decision J-10); the request body keeps <; an instant outside years 0001-9999 is read as 'out-of-range' (500 when it reaches a response or a cursor), and the period is judged on the instant order, not on that text; an Audit Event insert that ends the update's transaction is audit_write_failed (an error the insert threw, or the transaction deadline reached while the insert is in flight; a deadline before the insert, after it succeeded, or in a retry before its own insert is unavailable): rolled back, then observability.audit.write_failed and r39x_audit_write_failures_total once each (the 500 / 503 is unchanged); a denial Audit that cannot be written is counted too"
     },

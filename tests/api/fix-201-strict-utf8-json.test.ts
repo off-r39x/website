@@ -11,6 +11,7 @@ import {
   ORDER_REF as CHECKOUT_ORDER_REF,
   checkoutRig,
 } from "../harness/api/checkout-continuation-rig.ts";
+import { entrySalesRig, OFFERING_REF } from "../harness/api/entry-sales-rig.ts";
 import {
   ORDER_REF as CANCEL_ORDER_REF,
   type createRecordingCancellationStore,
@@ -276,6 +277,21 @@ const OPERATIONS: readonly [operation: string, template: string, probe: () => Pr
         send: (body) => r.patchLogo(CREATED_LOGO_REF, body),
         untouched: (label) => {
           expect(r.logos.sequence, `${label} store`).toEqual([]);
+          expect(r.stage3Keys(), `${label} stage 3`).toEqual([]);
+        },
+      };
+    },
+  ],
+  [
+    "API-ADM-ENT-SALES-003 PATCH /admin/entry-offerings/{offering_ref}",
+    '{"name":"a@@b","expected_updated_at":"2026-12-04T00:00:00.001Z"}',
+    async () => {
+      const r = entrySalesRig();
+      return {
+        send: (body) => r.updateRaw(OFFERING_REF, body),
+        untouched: (label) => {
+          // Every store call (list, read, update with its claim and Audit, denial Audit) is in the sequence.
+          expect(r.sales.sequence, `${label} store`).toEqual([]);
           expect(r.stage3Keys(), `${label} stage 3`).toEqual([]);
         },
       };
