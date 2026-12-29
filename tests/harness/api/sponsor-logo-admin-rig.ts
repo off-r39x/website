@@ -558,6 +558,12 @@ export interface SponsorLogoRig extends OwnerOrderRig {
   stage3Keys(): string[];
 }
 
+/** A request body as given: text and bytes unchanged (Issue #201 sends bytes that are not UTF-8), anything else as JSON. */
+const logoBody = (body: unknown): string | Uint8Array<ArrayBuffer> =>
+  typeof body === "string" || body instanceof Uint8Array
+    ? (body as string | Uint8Array<ArrayBuffer>)
+    : JSON.stringify(body);
+
 /** createApp with a recording Sponsor Logo store, the in-memory rate limit and a stub Principal source. */
 export function sponsorLogoRig(options: SponsorLogoRigOptions = {}): SponsorLogoRig {
   const logos = options.store ?? createRecordingSponsorLogoStore();
@@ -592,13 +598,13 @@ export function sponsorLogoRig(options: SponsorLogoRigOptions = {}): SponsorLogo
       base.send(LOGO_PATH, {
         method: "POST",
         headers: logoMutationHeaders(key, headers),
-        body: typeof body === "string" ? body : JSON.stringify(body),
+        body: logoBody(body),
       }),
     patchLogo: (logoRef, body, key = LOGO_KEY, headers = {}) =>
       base.send(logoPath(logoRef), {
         method: "PATCH",
         headers: logoMutationHeaders(key, headers),
-        body: typeof body === "string" ? body : JSON.stringify(body),
+        body: logoBody(body),
       }),
     stage3Keys: () =>
       base.trs.store
