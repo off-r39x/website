@@ -294,12 +294,18 @@ describe("TC-DEV-API-002-001 public surface of @off-r39x/api-contract", () => {
   // reuses announcementRefParamSchema. AppType carries GET /api/v1/admin/announcements and GET
   // /api/v1/admin/announcements/:announcement_ref (the expectTypeOf lines below). These expectations changed by the
   // specification, not by the implementation.
-  it("exports exactly the seventy-one runtime values", async () => {
+  // PR-L2-5a: API-ADM-CNT-001 / 002 (SPEC-110 §46, UCR-110-030) add createAdminEventRpc, adminEventSchema,
+  // adminEventUpdateRequestSchema and adminEventQuerySchema (seventy-five) and GET / PATCH /api/v1/admin/event to AppType. These
+  // expectations changed by the specification, not by the implementation.
+  it("exports exactly the seventy-five runtime values", async () => {
     const surface = await import("@off-r39x/api-contract");
     expect(Object.keys(surface).sort()).toEqual([
       "adminAnnouncementDetailSchema",
       "adminAnnouncementListItemSchema",
       "adminAnnouncementListQuerySchema",
+      "adminEventQuerySchema",
+      "adminEventSchema",
+      "adminEventUpdateRequestSchema",
       "adminSponsorLogoDetailSchema",
       "adminSponsorLogoListResponseSchema",
       "announcementRefParamSchema",
@@ -308,6 +314,7 @@ describe("TC-DEV-API-002-001 public surface of @off-r39x/api-contract", () => {
       "checkoutRequestSchema",
       "checkoutResponseSchema",
       "createAdminAnnouncementsRpc",
+      "createAdminEventRpc",
       "createAdminRolesRpc",
       "createAdminSponsorLogosRpc",
       "createPublicReadRpc",
@@ -466,6 +473,9 @@ describe("TC-DEV-API-002-001 public surface of @off-r39x/api-contract", () => {
     expectTypeOf(client.api.v1.public.karaoke.days[":date"].slots.$get).toBeFunction();
     expectTypeOf(client.api.v1.public.karaoke.slots[":slot_ref"].$get).toBeFunction();
     expectTypeOf(client.api.v1.admin["role-assignments"].$get).toBeFunction();
+    // PR-L2-5a: API-ADM-CNT-001 / 002 are part of AppType.
+    expectTypeOf(client.api.v1.admin.event.$get).toBeFunction();
+    expectTypeOf(client.api.v1.admin.event.$patch).toBeFunction();
     // PR-L2-4b: API-ADM-ROL-002 and API-ADM-ROL-003 are part of AppType.
     expectTypeOf(client.api.v1.admin["role-assignments"].$post).toBeFunction();
     expectTypeOf(
