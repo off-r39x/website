@@ -55884,7 +55884,8 @@
         503
       ],
       "expected_domain_postconditions": [
-        "The Capability is judged before the body, the body before the path reference; an ill-formed key, type, JSON, size, body or reference reaches no store and no Stage 3 counter",
+        "The Capability is judged before the body, the body before the path reference; an ill-formed Content-Type, JSON, size, body or path reference reaches no store and no Stage 3 counter",
+        "A missing or ill-formed Idempotency-Key is 400 VALIDATION_FAILED and reaches no store; the key is judged after Stage 3 (API-IDM-011 allows either order), so unlike the refusals above it may have consumed the Stage 3 counter of the announcement_ref, which this case does not assert",
         "A refused caller is recorded once for the Operation asked, as PUBLIC_CONTENT with the lower-cased path reference",
         "Stage 3 comes after the authorization; without the store or the rate limit the command is 503"
       ],
