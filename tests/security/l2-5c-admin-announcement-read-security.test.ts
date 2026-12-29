@@ -1,7 +1,7 @@
 // PR-L2-5c-1 (PR #193 review; TC-API-ADM-CNT-009-201 and 009-202, G5): who reads the Announcement administration
 // (API-ADM-CNT-009, GET /api/v1/admin/announcements, and API-ADM-CNT-010, GET /api/v1/admin/announcements/{announcement_ref})
 // and what an answer shows, SPEC-110 §24, §46, §46.1, §41 API-ADM-READ-004, SPEC-160 §36.3, SPEC-060 AR-ROLE-012, SPEC-140
-// SEC-AZ-009 / SEC-API-029, on createApp with a stub Principal source, a recording Announcement store, a recording Capability
+// SEC-AZ-009, on createApp with a stub Principal source, a recording Announcement store, a recording Capability
 // denial store and the in-memory rate limit (no database). The guard's own behaviour (dependencies, failed Audit, target
 // normalization of every shape) is TC-SEC-AZ-009-001; these cases check the two routes. Every refusal asserts the store was
 // not read (TST-GEN-002). Synthetic data only.
@@ -232,7 +232,7 @@ const numbersIn = (value: unknown): number[] => {
   return [];
 };
 
-describe("TC-API-ADM-CNT-009-202 the answers of API-ADM-CNT-009 and 010 show the allow-listed keys only, and a refusal or an integrity failure shows nothing of an unpublished Announcement (SEC-API-029, API-ADM-READ-004, SPEC-110 §46, §55)", () => {
+describe("TC-API-ADM-CNT-009-202 the answers of API-ADM-CNT-009 and 010 show the allow-listed keys only, and a refusal or an integrity failure shows nothing of an unpublished Announcement (API-ADM-READ-004, SPEC-110 §46, §55)", () => {
   it("TC-API-ADM-CNT-009-202 (a) the list is { items, page } with five keys per item and the detail six keys, with no internal id, event id or number even when the store hands them over", async () => {
     const stored = rows().map(withInternal);
     const r = rigWith(stored);
@@ -283,9 +283,8 @@ describe("TC-API-ADM-CNT-009-202 the answers of API-ADM-CNT-009 and 010 show the
   it("TC-API-ADM-CNT-009-202 (c) the 500 of two or more Events and of a stored value the response schema refuses carries no title, body or reference of a DRAFT or ARCHIVED Announcement, in the answer or the Application Log", async () => {
     const expectHidden500 = async (r: AnnouncementRig, res: Response, label: string) => {
       await expectRefusal(res, 500, "INTERNAL_ERROR", label);
-      for (const value of [HIDDEN_DRAFT.title, HIDDEN_DRAFT.body, HIDDEN_ARCHIVED.title])
-        expect(r.lines.join("\n"), label).not.toContain(value);
-      expect(r.lines.join("\n"), label).not.toContain(HIDDEN_ARCHIVED.body);
+      // The title, the body and the reference of both unpublished rows (the log has the route template, never the path).
+      for (const value of HIDDEN) expect(r.lines.join("\n"), label).not.toContain(value);
     };
 
     const events = rigWith(rows());
