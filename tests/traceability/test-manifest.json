@@ -20878,7 +20878,7 @@
       "suite": "api",
       "upstream_rule_ids": ["SPEC-110-13.1", "SEC-API-015", "SEC-API-022", "UCR-110-033"],
       "system_invariant_ids": [],
-      "api_operation_ids": ["API-AUTH-003", "API-AUTH-004", "API-PUR-ELG-001", "API-PUR-ENTRY-001", "API-PUR-CART-001", "API-ORD-002", "API-CHK-001", "API-ADM-ROL-002", "API-ADM-ROL-003", "API-ADM-CNT-002", "API-ADM-CNT-011", "API-ADM-CNT-012", "API-ADM-CNT-019", "API-ADM-CNT-020"],
+      "api_operation_ids": ["API-AUTH-003", "API-AUTH-004", "API-PUR-ELG-001", "API-PUR-ENTRY-001", "API-PUR-CART-001", "API-ORD-002", "API-CHK-001", "API-ADM-ROL-002", "API-ADM-ROL-003", "API-ADM-CNT-002", "API-ADM-CNT-011", "API-ADM-CNT-012", "API-ADM-CNT-013", "API-ADM-CNT-014", "API-ADM-CNT-016", "API-ADM-CNT-019", "API-ADM-CNT-020"],
       "db_constraint_names": [],
       "preconditions": "Synthetic createApp harnesses of each Operation with recording stores and the in-memory rate limit; no database or Provider",
       "fixture_ids": [],

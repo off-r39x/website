@@ -6,7 +6,11 @@
 // The order 413 → 415 → 400 is pinned. Synthetic data only; the doubles are the recording stores of each rig.
 import { describe, expect, it } from "vitest";
 import { adminEventRig } from "../harness/api/admin-event-rig.ts";
-import { announcementRig, announcementRow } from "../harness/api/announcement-rig.ts";
+import {
+  type AnnouncementPublicationCommandLike,
+  announcementRig,
+  announcementRow,
+} from "../harness/api/announcement-rig.ts";
 import {
   ORDER_REF as CHECKOUT_ORDER_REF,
   checkoutRig,
@@ -59,6 +63,21 @@ type Probe = {
   /** Asserts that nothing past the JSON guard was called (no read, no write, no Stage 3, no Provider). */
   untouched(label: string): void;
 };
+
+/** API-ADM-CNT-013 / 014 / 016 (PR-L2-5c-3): a U+FFFD replacement would give an unknown key, 400 VALIDATION_FAILED. */
+async function announcementCommandProbe(
+  command: AnnouncementPublicationCommandLike,
+): Promise<Probe> {
+  const r = announcementRig();
+  return {
+    send: (body) => r.publicationRaw(command, announcementRow(1).announcementRef, body),
+    untouched: (label) => {
+      expect(r.announcements.publicationCalls, `${label} command`).toEqual([]);
+      expect(r.announcements.getCalls, `${label} read`).toEqual([]);
+      expect(r.stage3Keys(), `${label} stage 3`).toEqual([]);
+    },
+  };
+}
 
 /**
  * Every Operation that mounts validateJson, with a body template whose `@@` lands either in a string value the schema
@@ -252,6 +271,21 @@ const OPERATIONS: readonly [operation: string, template: string, probe: () => Pr
         },
       };
     },
+  ],
+  [
+    "API-ADM-CNT-013 POST /admin/announcements/{ref}/publish",
+    '{"expected_updated_at":"2026-12-04T00:00:00.001Z","a@@b":1}',
+    () => announcementCommandProbe("publish"),
+  ],
+  [
+    "API-ADM-CNT-014 POST /admin/announcements/{ref}/archive",
+    '{"expected_updated_at":"2026-12-04T00:00:00.001Z","a@@b":1}',
+    () => announcementCommandProbe("archive"),
+  ],
+  [
+    "API-ADM-CNT-016 POST /admin/announcements/{ref}/restore-draft",
+    '{"expected_updated_at":"2026-12-04T00:00:00.001Z","a@@b":1}',
+    () => announcementCommandProbe("restore-draft"),
   ],
   [
     "API-ADM-CNT-019 POST /admin/sponsor-logos",
