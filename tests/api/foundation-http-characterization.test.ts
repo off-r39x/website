@@ -78,6 +78,11 @@
 // (38 without the four Karaoke templates of PR-GK-5); the route table of TC-DEV-API-002-002 is not asserted for them here
 // (TC-API-006-302 owns the Sponsor Logo routes). The admin paths are those five.
 // These expectations changed by the specification (new Operations), not by the implementation.
+// Revised for PR-L2-5b-1 (API-ADM-CNT-003 / API-ADM-CNT-004, SPEC-110 §46): GET /api/v1/admin/faqs and
+// GET /api/v1/admin/faqs/:faq_ref are mounted after the admin content builder (always mounted: the app without its FAQ store
+// answers 503), so the http_route list (TC-TST-OBS-001-001) takes 44 templates (rows 4o and 4p, a FAQ list and a FAQ detail 403);
+// the route table of TC-DEV-API-002-002 is not asserted for them here (TC-API-ADM-CNT-003-006 owns the FAQ routes). The admin
+// paths are those seven. These expectations changed by the specification (new Operations), not by the implementation.
 // PR #151 review: SPEC-110 section 21, an unmatched path is 404 whatever the Origin; SPEC-140 section 29.2 applies to
 // state-changing requests only. So a POST to the webhook path (no Operation) with no Origin is 404 (TC-SEC-API-022-001),
 // not 403; a different Origin is still 403. This expectation changed by the specification, not by the implementation.

@@ -20884,10 +20884,7 @@
         "API-PUR-ELG-001"
       ],
       "system_invariant_ids": [],
-      "api_operation_ids": [
-        "API-PUR-ELG-001",
-        "API-PUR-CART-001"
-      ],
+      "api_operation_ids": ["API-PUR-ELG-001", "API-PUR-CART-001"],
       "db_constraint_names": [],
       "preconditions": "Static import of @off-r39x/api-contract by package name; synthetic UUIDs only; no network, database or environment variables",
       "fixture_ids": [],
@@ -22337,12 +22334,7 @@
       "test_case_id": "TC-TST-OBS-001-001",
       "level": "API",
       "suite": "api",
-      "upstream_rule_ids": [
-        "TST-OBS-001",
-        "SPEC-160-15",
-        "OBS-LOG-006",
-        "API-ORD-002"
-      ],
+      "upstream_rule_ids": ["TST-OBS-001", "SPEC-160-15", "OBS-LOG-006", "API-ORD-002"],
       "system_invariant_ids": [],
       "api_operation_ids": [
         "API-AUTH-001",
@@ -22365,14 +22357,7 @@
       "clock_instant": null,
       "concurrency_seed": null,
       "fault_points": [],
-      "expected_http": [
-        200,
-        400,
-        401,
-        404,
-        405,
-        503
-      ],
+      "expected_http": [200, 400, 401, 404, 405, 503],
       "expected_domain_postconditions": [
         "Each request emits exactly one http.request.completed record, last; http_route is one of the 29 registered templates (2 health, the 8 public read routes, the principal route, the profile route, the profile provision route, the purchase eligibility route and 15 auth routes) or '/' otherwise, with the recorded key set, method, status, level and result",
         "PR-L1-2d-2: with a purchaseStart dependency POST /api/v1/self/purchases/cart is a registered http_route template, so the list has 31 templates in all (the 30 of PR-L1-2d and the Cart path)",
@@ -22386,9 +22371,7 @@
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
-      "expected_observability": [
-        "http.request.completed"
-      ],
+      "expected_observability": ["http.request.completed"],
       "sensitivity_class": "synthetic",
       "critical": false
     },
@@ -52788,7 +52771,7 @@
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
       "expected_observability": [
-        "No raw database error text in the response or the Application Log when a SQLSTATE is injected",
+        "No injected error text or SQL text (app.faq_items, app.events) in the response or the Application Log when a SQLSTATE is injected",
         "The database log of the pool given to the repository (observeDatabase) is not empty: a failure on every attempt records an event with query_name faq_items.list / faq_items.read, result FAILED and the SQLSTATE, with 3 db.transaction.retry_scheduled for 40001, 40P01 and 55P03; a failure on the first attempt only records exactly one db.transaction.retry_scheduled",
         "No event of that database log holds the injected error text or SQL text (app.faq_items, app.events)"
       ],

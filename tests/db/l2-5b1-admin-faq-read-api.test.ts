@@ -89,8 +89,10 @@ const databaseEvents = (pool: Pool) => {
   observeDatabase(pool, { log: (event) => events.push(event as Record<string, unknown>) });
   return events;
 };
-const expectNoRawError = (events: Record<string, unknown>[], label: string) => {
-  const logged = JSON.stringify(events);
+// The injected error text and the SQL text (the table names) must be absent from the response, the Application Log and the
+// database log alike (SPEC-110 §50, §51).
+const expectNoRawError = (output: string | Record<string, unknown>[], label: string) => {
+  const logged = typeof output === "string" ? output : JSON.stringify(output);
   for (const raw of ["synthetic-owner-order-fault", "app.faq_items", "app.events"])
     expect(logged, label).not.toContain(raw);
 };
@@ -397,10 +399,10 @@ describe("TC-API-ADM-CNT-003-005 the FAQ reads retry 40001, 40P01 and 55P03 and 
         const res = await (label === "list" ? app.list() : app.read(B));
         const text = await res.clone().text();
         await assertFailure(res, status, errorCode, `${code} ${label}`);
-        expect(text).not.toContain("synthetic-owner-order-fault");
+        expectNoRawError(text, label);
         if (attempts === undefined) expect(fault.fired(), label).toBeGreaterThanOrEqual(1);
         else expect(fault.fired(), label).toBe(attempts);
-        expect(app.lines.join("\n")).not.toContain("synthetic-owner-order-fault");
+        expectNoRawError(app.lines.join("\n"), label);
         // The failure is in the database log (so the absence below is not that of an empty record).
         expect(events, label).toContainEqual(
           expect.objectContaining({
@@ -437,7 +439,7 @@ describe("TC-API-ADM-CNT-003-005 the FAQ reads retry 40001, 40P01 and 55P03 and 
           });
         expect(fault.fired(), label).toBe(1);
         expect(readsOf(fault), label).toHaveLength(2);
-        expect(app.lines.join("\n")).not.toContain("synthetic-owner-order-fault");
+        expectNoRawError(app.lines.join("\n"), label);
         expect(
           events.filter((event) => event.event_name === "db.transaction.retry_scheduled"),
           label,
