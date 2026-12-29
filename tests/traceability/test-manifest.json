@@ -52064,7 +52064,7 @@
         403
       ],
       "expected_domain_postconditions": [
-        "A missing, empty, 15 or 129 character, non-ASCII or tab Idempotency-Key is 400 with no store call and no Stage 3 count; 16 and 128 are accepted; 401 and 403 come first"
+        "A missing, empty, 15 or 129 character, non-ASCII or tab Idempotency-Key is 400 with no store call; the key is judged after Stage 3, so 020 has counted its logo_ref and 019 (no resource rule) nothing; 16 and 128 are accepted; 401 and 403 come first"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],

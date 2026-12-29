@@ -1414,7 +1414,7 @@ describe("TC-API-006-301 the mutation routes of API-ADM-CNT-019 / 020: a 400 bef
   });
 });
 
-describe("TC-API-006-303 the Idempotency-Key of API-ADM-CNT-019 / 020 is required and 16 to 128 printable ASCII characters, judged after the token and the Capability (API-IDM-011, SPEC-110 §18.1, §24)", () => {
+describe("TC-API-006-303 the Idempotency-Key of API-ADM-CNT-019 / 020 is required and 16 to 128 printable ASCII characters, judged after the token, the Capability, the body and Stage 3 (API-IDM-011, SPEC-110 §18.1, §24, §47.1 Ordering)", () => {
   const BAD_KEYS: [string, string | null][] = [
     ["missing", null],
     ["empty", ""],
@@ -1424,12 +1424,14 @@ describe("TC-API-006-303 the Idempotency-Key of API-ADM-CNT-019 / 020 is require
     ["a tab", `${"a".repeat(15)}\t`],
   ];
   for (const name of MUTATIONS) {
-    it(`TC-API-006-303 (a) ${name}: a bad key is 400 VALIDATION_FAILED, the store is not called and Stage 3 counts nothing`, async () => {
+    // The key is judged after Stage 3, in the order of API-ADM-ROL-002 and API-ADM-CNT-002 (the project owner's decision of
+    // 2026-12-29, G-d-14): a request with a bad key has already counted the resource key of 020; 019 has no resource rule.
+    it(`TC-API-006-303 (a) ${name}: a bad key is 400 VALIDATION_FAILED and the store is not called; Stage 3 has ${name === "update" ? "counted the logo_ref" : "nothing to count"}`, async () => {
       for (const [label, key] of BAD_KEYS) {
         const r = rigWithRows(threeLogos());
         await expectRefusal(await mutate(r, name, key), 400, "VALIDATION_FAILED", false, label);
         expect(r.logos.sequence, label).toEqual([]);
-        expect(r.stage3Keys(), label).toEqual([]);
+        expect(r.stage3Keys(), label).toHaveLength(name === "update" ? 1 : 0);
       }
     });
 
