@@ -83,6 +83,11 @@
 // the two Sponsor Logo reads of PR-L2-5d-1 the http_route list (TC-TST-OBS-001-001) takes 44 templates. The route table of
 // TC-DEV-API-002-002 is not asserted for them here (TC-API-ADM-CNT-009-002 owns the registry entries). The admin paths are those
 // seven. These expectations changed by the specification (new Operations), not by the implementation.
+// Revised for PR-L2-5b-1 (API-ADM-CNT-003 / API-ADM-CNT-004, SPEC-110 §46): GET /api/v1/admin/faqs and
+// GET /api/v1/admin/faqs/:faq_ref are mounted after the admin content builder (always mounted: the app without its FAQ store
+// answers 503), so the http_route list (TC-TST-OBS-001-001) takes 47 templates with the two Announcement reads of PR-L2-5c-1 and the admin Event template of PR-L2-5a (rows 4q and 4r, a FAQ list and a FAQ detail 403);
+// the route table of TC-DEV-API-002-002 is not asserted for them here (TC-API-ADM-CNT-003-006 owns the FAQ routes). The admin
+// paths are those nine and the Event path of PR-L2-5a. These expectations changed by the specification (new Operations), not by the implementation.
 // PR #151 review: SPEC-110 section 21, an unmatched path is 404 whatever the Origin; SPEC-140 section 29.2 applies to
 // state-changing requests only. So a POST to the webhook path (no Operation) with no Origin is 404 (TC-SEC-API-022-001),
 // not 403; a different Origin is still 403. This expectation changed by the specification, not by the implementation.
@@ -102,6 +107,7 @@ import { createLogger } from "../../packages/observability/src/index.ts";
 import { createRecordingAdminEventStore } from "../harness/api/admin-event-rig.ts";
 import { createRecordingAnnouncementStore } from "../harness/api/announcement-rig.ts";
 import { createRecordingCapabilityDenialStore } from "../harness/api/capability-denial-store.ts";
+import { createRecordingFaqItemStore } from "../harness/api/faq-rig.ts";
 import { syntheticOrderCancellation } from "../harness/api/order-cancel-rig.ts";
 import {
   createRecordingOwnerOrderStore,
@@ -240,6 +246,8 @@ function rig(options: RigOptions = {}): Rig {
     ...{ events: createRecordingAdminEventStore() },
     // The Capability denial Audit of the admin content guard (SPEC-160 §36.3): without it the guard fails closed (503), so 4m to 4p and the Announcement rows could not reach their 403.
     ...{ capabilityDenials: createRecordingCapabilityDenialStore() },
+    // PR-L2-5b-1: API-ADM-CNT-003 / 004 (a recording stub of the FAQ reads; no database). Spread, so that the file compiles before AppDependencies has faqItems.
+    ...{ faqItems: createRecordingFaqItemStore() },
     // PR-L1-2d: API-PUR-ENTRY-001 (recording doubles; no database). Spread, so that the file compiles before AppDependencies has it.
     ...(options.purchaseStart ? { purchaseStart: syntheticPurchaseStart() } : {}),
     // PR-L1-2e-3: API-ORD-002 (a recording store and a scripted port; no database). Spread, so that the file compiles before AppDependencies has it.
@@ -708,7 +716,7 @@ describe("TC-TST-OBS-001-001 completion log and http_route (TST-OBS-001, SPEC-16
     ["POST", "email-otp/send-verification-otp"],
     ["POST", "email-otp/verify-email"],
   ];
-  /** The 45 values http_route may take (36 before PR-GK-5, UCR-110-029; 40 before PR-L2-5d-1, 42 before PR-L2-5c-1, 44 before PR-L2-5a); anything else is logged as "/". */
+  /** The 47 values http_route may take (36 before PR-GK-5, UCR-110-029; 40 before PR-L2-5d-1; 42 before PR-L2-5c-1; 44 before PR-L2-5a; 45 before PR-L2-5b-1, the two FAQ reads); anything else is logged as "/". */
   const ALLOWED_ROUTES = [
     "/internal/health/live",
     "/internal/health/ready",
@@ -742,6 +750,9 @@ describe("TC-TST-OBS-001-001 completion log and http_route (TST-OBS-001, SPEC-16
     "/api/v1/admin/role-assignments/:role_assignment_ref/deactivate",
     // PR-L2-5a (SPEC-110 §46, UCR-110-030): API-ADM-CNT-001 / 002 share one template.
     "/api/v1/admin/event",
+    // PR-L2-5b-1: API-ADM-CNT-003 / 004.
+    "/api/v1/admin/faqs",
+    "/api/v1/admin/faqs/:faq_ref",
     "/auth/get-session",
     "/auth/token",
     "/auth/verify-email",
@@ -1054,6 +1065,22 @@ describe("TC-TST-OBS-001-001 completion log and http_route (TST-OBS-001, SPEC-16
         "/api/v1/admin/event",
         403,
       ),
+      make(
+        "4q admin faq list 403 (a verified Principal with no Role)",
+        "/api/v1/admin/faqs",
+        { headers: bearer },
+        "GET",
+        "/api/v1/admin/faqs",
+        403,
+      ),
+      make(
+        "4r admin faq detail 403 (a verified Principal with no Role)",
+        "/api/v1/admin/faqs/00000000-0000-4000-8000-000000000a01",
+        { headers: bearer },
+        "GET",
+        "/api/v1/admin/faqs/:faq_ref",
+        403,
+      ),
       ...AUTH_ROUTES.map(([method, path]) =>
         make(
           `auth ${method} ${path}`,
@@ -1099,9 +1126,10 @@ describe("TC-TST-OBS-001-001 completion log and http_route (TST-OBS-001, SPEC-16
       if (row.route !== "/") seenRoutes.add(row.route);
     }
     expect([...seenRoutes].sort()).toEqual([...ALLOWED_ROUTES].sort());
-    // 仕様による変更（UCR-110-029）: 36 + the four Karaoke public read templates; PR-L2-5d-1 adds the two Sponsor Logo admin reads and
-    // PR-L2-5c-1 the two Announcement admin reads; (UCR-110-030) PR-L2-5a adds the admin Event template.
-    expect(ALLOWED_ROUTES).toHaveLength(45);
+    // 仕様による変更（UCR-110-029、SPEC-110 §46、§47.1）: 36 + the four Karaoke public read templates; PR-L2-5d-1 adds the two Sponsor Logo
+    // admin reads, PR-L2-5c-1 the two Announcement admin reads, (UCR-110-030) PR-L2-5a the admin Event template and PR-L2-5b-1 the
+    // two FAQ admin reads.
+    expect(ALLOWED_ROUTES).toHaveLength(47);
   });
 
   it("a route added after createApp is not in the registry and is logged as '/'", async () => {
