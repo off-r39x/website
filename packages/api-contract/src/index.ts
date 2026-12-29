@@ -117,8 +117,12 @@ export {
   type AdminSponsorLogoListResponse,
   adminSponsorLogoDetailSchema,
   adminSponsorLogoListResponseSchema,
+  type SponsorLogoCreateRequest,
+  type SponsorLogoUpdateRequest,
+  sponsorLogoCreateRequestSchema,
   sponsorLogoListQuerySchema,
   sponsorLogoRefParamSchema,
+  sponsorLogoUpdateRequestSchema,
 } from "./schemas/sponsor-logo.ts";
 export { createSelfCheckoutRpc } from "./self-checkout-rpc.ts";
 export { createSelfOrderCancelRpc } from "./self-order-cancel-rpc.ts";

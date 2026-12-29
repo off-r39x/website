@@ -1,21 +1,30 @@
-// SPEC-110 §6 / §14 / §47.1 / §48.3.13: Administrator Sponsor Logo management. PR-L2-5d-1 mounts API-ADM-CNT-017 (the list) and
-// API-ADM-CNT-018 (the detail). A route added here must also be registered in ../routes.ts ROUTES (DEV-RLM-005), and its Browser
+// SPEC-110 §6 / §14 / §47.1 / §48.3.13: Administrator Sponsor Logo management: API-ADM-CNT-017 (the list), 018 (the detail),
+// 019 (the create) and 020 (the edit). A route added here must also be registered in ../routes.ts ROUTES (DEV-RLM-005), and its Browser
 // RPC type is declared through @off-r39x/api-contract (DEV-API-002). The guard is the shared one of the public content
 // administration (middleware/public-content-guard.ts): dependencies, the resource prerequisite, token, Principal, Email, then
 // `public_content.manage`; only a missing Capability is audited, and a 400 / 404 after the guard writes nothing.
+import { randomUUID } from "node:crypto";
 import {
   adminSponsorLogoDetailSchema,
   adminSponsorLogoListResponseSchema,
   createAdminSponsorLogosRpc,
+  sponsorLogoCreateRequestSchema,
   sponsorLogoListQuerySchema,
   sponsorLogoRefParamSchema,
+  sponsorLogoUpdateRequestSchema,
 } from "@off-r39x/api-contract";
 import type { PrincipalStore, TokenVerifier } from "@off-r39x/auth";
 import type { AuditWriteFailureMetrics } from "@off-r39x/observability";
-import type { Context } from "hono";
+import type { Context, MiddlewareHandler } from "hono";
 import { z } from "zod";
 import { type ApiEnvironment, ApiFailure } from "../failure.ts";
-import { createPublicContentGuard } from "../middleware/public-content-guard.ts";
+import { requireTransportIdempotency } from "../middleware/idempotency.ts";
+import { validateJson } from "../middleware/json.ts";
+import {
+  auditWriteFailed,
+  createPublicContentGuard,
+  type PublicContentOperationId,
+} from "../middleware/public-content-guard.ts";
 import { validateQuery } from "../middleware/query.ts";
 import {
   type CursorKey,
@@ -24,12 +33,20 @@ import {
   readListCursor,
   requireListCursorKey,
 } from "../pagination.ts";
-import type { PrincipalRateLimitHooks } from "../rate-limit.ts";
+import {
+  type AppRateLimit,
+  type PrincipalRateLimitHooks,
+  requireResourceRateLimit,
+} from "../rate-limit.ts";
 import {
   type CapabilityDenialStore,
+  createSponsorLogo,
   listSponsorLogos,
   readSponsorLogo,
   type SponsorLogoAdminStore,
+  type SponsorLogoMutationResult,
+  sponsorLogoDetailOf,
+  updateSponsorLogo,
 } from "../services/index.ts";
 
 // API-ADM-CNT-017 (SPEC-110 §48.3.13): the one sort key is the integer `sort_order`; the Public Reference breaks ties. The
@@ -42,29 +59,45 @@ const sponsorLogoCursor = defineListCursor({
 export interface AdminSponsorLogosRouteDependencies {
   readonly app: {
     readonly auth?: { verifier: TokenVerifier; store: PrincipalStore } | undefined;
-    /** API-ADM-CNT-017 / 018. Absent => the routes fail closed (503). */
+    /** API-ADM-CNT-017 to 020. Absent => the routes fail closed (503). */
     readonly sponsorLogos?: SponsorLogoAdminStore | undefined;
     /** SPEC-160 §36.3: the Audit of a Capability denial. Absent => the routes fail closed (503). */
     readonly capabilityDenials?: CapabilityDenialStore | undefined;
-    /** SPEC-160 §36.3: counts a denial Audit that could not be written (r39x_audit_write_failures_total). */
+    /** SPEC-160 §36 / §42: counts an Audit Event that could not be written (r39x_audit_write_failures_total). */
     readonly auditWriteFailures?: AuditWriteFailureMetrics | undefined;
     /** API-ADM-CNT-017. Absent => the list fails closed (503), the first page included. */
     readonly listCursorKey?: CursorKey | undefined;
+    /** API-ADM-CNT-019 / 020. Absent => they fail closed (503). */
+    readonly rateLimit?: AppRateLimit | undefined;
+    /** SEC-WEB-026 / SPEC-180 §13.2. Absent (an invalid setting) => a request that needs the origin check is a 503. */
+    readonly sponsorImageOrigins?: readonly string[] | undefined;
   };
   readonly principalHooks: PrincipalRateLimitHooks | undefined;
 }
 
 /**
- * API-ADM-CNT-017 and API-ADM-CNT-018. Order: the dependencies and, for the list, its cursor key (503, before the Principal
+ * API-ADM-CNT-017 to API-ADM-CNT-020. The reads' order: the dependencies and, for the list, its cursor key (503, before the Principal
  * store), token, Principal, Email, `public_content.manage`, then the query or the path (400), the cursor (400, never the first
  * page) and the read (404 for an unknown reference, 503 for a temporary database failure, never an empty list in its place).
  * Nothing is written. Both Operations answer 500 when there are two or more Events and when the response does not match its
  * response schema (API-ADM-READ-004).
+ *
+ * The mutations (SPEC-110 §47.1 "Ordering"): the dependencies and the rate limit (503), token, Principal, Email,
+ * `public_content.manage`, then the query, the body, the path and the Idempotency-Key (400, nothing counted or read), Stage 3
+ * (020 per `logo_ref`; 019 has no resource rule) and the store. An Audit Event that could not be written is logged and counted
+ * once, then answered 503 when temporary and 500 otherwise (SPEC-160 §36.1, §42).
  */
 export function createAdminSponsorLogosRoutes(dependencies: AdminSponsorLogosRouteDependencies) {
   const { principalHooks } = dependencies;
-  const { auth, sponsorLogos, capabilityDenials, listCursorKey, auditWriteFailures } =
-    dependencies.app;
+  const {
+    auth,
+    sponsorLogos,
+    capabilityDenials,
+    listCursorKey,
+    auditWriteFailures,
+    rateLimit,
+    sponsorImageOrigins,
+  } = dependencies.app;
   const guardOf = createPublicContentGuard({
     auth,
     principalHooks,
@@ -74,6 +107,77 @@ export function createAdminSponsorLogosRoutes(dependencies: AdminSponsorLogosRou
   const requireStore = (): SponsorLogoAdminStore => {
     if (!sponsorLogos) throw new ApiFailure("TEMPORARY_UNAVAILABLE");
     return sponsorLogos;
+  };
+  const requireRateLimit = (): AppRateLimit => {
+    if (!rateLimit) throw new ApiFailure("TEMPORARY_UNAVAILABLE");
+    return rateLimit;
+  };
+  const mutationReady = () => {
+    requireStore();
+    requireRateLimit();
+  };
+  // validateJson stored the parsed (trimmed) body; parsing it again gives the same values with their type.
+  const createBodyOf = (c: Context<ApiEnvironment>) =>
+    sponsorLogoCreateRequestSchema.parse(c.get("validatedJson"));
+  const updateBodyOf = (c: Context<ApiEnvironment>) =>
+    sponsorLogoUpdateRequestSchema.parse(c.get("validatedJson"));
+  /** The claim, the Actor and the Audit references the transaction of a mutation needs. */
+  const mutationOf = (c: Context<ApiEnvironment>, operationId: PublicContentOperationId) => {
+    const transport = c.get("transportIdempotency");
+    if (transport?.operationId !== operationId) throw new ApiFailure("INTERNAL_ERROR");
+    const actorProfileRef = c.get("principal").profileRef;
+    return {
+      claim: {
+        principalProfileRef: transport.principalProfileRef,
+        operationId: transport.operationId,
+        keyDigest: transport.keyDigest,
+        requestDigest: transport.requestDigest,
+      },
+      actorProfileRef,
+      audit: {
+        requestId: c.get("requestId"),
+        operationExecutionId: c.get("operationExecutionId") ?? randomUUID(),
+      },
+    };
+  };
+  const answerOf = (
+    c: Context<ApiEnvironment>,
+    result: SponsorLogoMutationResult,
+    operationId: PublicContentOperationId,
+  ) => {
+    switch (result.kind) {
+      case "success": {
+        // A response the schema refuses is a producer defect (DEV-API-003): fail closed, never send it.
+        const parsed = adminSponsorLogoDetailSchema.safeParse(sponsorLogoDetailOf(result.data));
+        if (!parsed.success) throw new ApiFailure("INTERNAL_ERROR");
+        return { created: result.status === 201, data: parsed.data };
+      }
+      case "rejected":
+      case "temporary":
+        throw new ApiFailure(result.code);
+      case "commit_unknown":
+        // Never a success; the same key's replay settles it.
+        throw new ApiFailure("DATABASE_TEMPORARY_FAILURE");
+      case "audit_write_failed":
+        auditWriteFailed(c, result.failure, operationId, auditWriteFailures);
+        throw new ApiFailure(
+          result.failure === "temporary" ? "DATABASE_TEMPORARY_FAILURE" : "INTERNAL_ERROR",
+        );
+      case "multiple_events":
+      case "stored_value_invalid":
+        throw new ApiFailure("INTERNAL_ERROR");
+    }
+  };
+  // These Operations read no query (an empty strict query): any parameter is a 400.
+  const refuseQuery = (c: Context<ApiEnvironment>): void => {
+    if (!new URL(c.req.url).searchParams.keys().next().done)
+      throw new ApiFailure("VALIDATION_FAILED");
+  };
+  // The query, then the path: of 018 and 020.
+  const logoParam: MiddlewareHandler<ApiEnvironment> = async (c, next) => {
+    refuseQuery(c);
+    refOf(c);
+    await next();
   };
   const listQuery = validateQuery(sponsorLogoListQuerySchema);
   return createAdminSponsorLogosRpc<ApiEnvironment>({
@@ -130,13 +234,7 @@ export function createAdminSponsorLogosRoutes(dependencies: AdminSponsorLogosRou
     },
     detail: {
       guard: guardOf("API-ADM-CNT-018", { ready: requireStore }),
-      // The Operation reads no query (an empty strict query): any parameter is a 400, then the path.
-      param: async (c, next) => {
-        if (!new URL(c.req.url).searchParams.keys().next().done)
-          throw new ApiFailure("VALIDATION_FAILED");
-        refOf(c);
-        await next();
-      },
+      param: logoParam,
       // Two or more Events, and a row the response schema refuses, are 500 (API-ADM-READ-004).
       load: async (c) => {
         const result = await readSponsorLogo(requireStore(), refOf(c));
@@ -146,6 +244,72 @@ export function createAdminSponsorLogosRoutes(dependencies: AdminSponsorLogosRou
         const parsed = adminSponsorLogoDetailSchema.safeParse(result.data);
         if (!parsed.success) throw new ApiFailure("INTERNAL_ERROR");
         return parsed.data;
+      },
+    },
+    create: {
+      guard: guardOf("API-ADM-CNT-019", { ready: mutationReady }),
+      query: async (c, next) => {
+        refuseQuery(c);
+        await next();
+      },
+      body: validateJson(sponsorLogoCreateRequestSchema),
+      admission: async (c, next) => {
+        await requireTransportIdempotency("API-ADM-CNT-019", () => ({
+          params: {},
+          query: {},
+          body: createBodyOf(c),
+        }))(c, async () => {
+          await requireResourceRateLimit(requireRateLimit().limiter, () => ({}))(c, next);
+        });
+      },
+      create: async (c) => {
+        const mutation = mutationOf(c, "API-ADM-CNT-019");
+        const body = createBodyOf(c);
+        const result = await createSponsorLogo(requireStore(), sponsorImageOrigins, {
+          ...mutation,
+          values: {
+            displayName: body.display_name,
+            imageUrl: body.image_url,
+            ...(body.link_url === undefined ? {} : { linkUrl: body.link_url }),
+            ...(body.sort_order === undefined ? {} : { sortOrder: body.sort_order }),
+          },
+        });
+        return answerOf(c, result, "API-ADM-CNT-019");
+      },
+    },
+    update: {
+      guard: guardOf("API-ADM-CNT-020", {
+        ready: mutationReady,
+        denialTargetRef: (c) => c.req.param("logo_ref") ?? null,
+      }),
+      body: validateJson(sponsorLogoUpdateRequestSchema),
+      param: logoParam,
+      admission: async (c, next) => {
+        await requireTransportIdempotency("API-ADM-CNT-020", () => ({
+          params: { logo_ref: refOf(c) },
+          query: {},
+          body: updateBodyOf(c),
+        }))(c, async () => {
+          await requireResourceRateLimit(requireRateLimit().limiter, () => ({
+            logo_ref: refOf(c),
+          }))(c, next);
+        });
+      },
+      update: async (c) => {
+        const mutation = mutationOf(c, "API-ADM-CNT-020");
+        const body = updateBodyOf(c);
+        const result = await updateSponsorLogo(requireStore(), sponsorImageOrigins, {
+          ...mutation,
+          logoRef: refOf(c),
+          changes: {
+            ...(body.display_name === undefined ? {} : { displayName: body.display_name }),
+            ...(body.image_url === undefined ? {} : { imageUrl: body.image_url }),
+            ...(body.link_url === undefined ? {} : { linkUrl: body.link_url }),
+            ...(body.sort_order === undefined ? {} : { sortOrder: body.sort_order }),
+          },
+          expectedUpdatedAt: body.expected_updated_at,
+        });
+        return answerOf(c, result, "API-ADM-CNT-020").data;
       },
     },
   });

@@ -150,6 +150,7 @@ export {
   updateCurrentProfile,
 } from "./self-profile.ts";
 export {
+  createSponsorLogo,
   listSponsorLogos,
   readSponsorLogo,
   type SponsorLogoAdminListFilter,
@@ -157,6 +158,12 @@ export {
   type SponsorLogoAdminReadStore,
   type SponsorLogoAdminRecord,
   type SponsorLogoAdminStore,
+  type SponsorLogoAdminWriteStore,
+  type SponsorLogoCreate,
+  type SponsorLogoImageCheck,
+  type SponsorLogoMutationResult,
   type SponsorLogoReadResult,
+  type SponsorLogoUpdate,
   sponsorLogoDetailOf,
+  updateSponsorLogo,
 } from "./sponsor-logo-admin.ts";

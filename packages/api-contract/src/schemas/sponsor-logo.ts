@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { expectedUpdatedAtSchema } from "./admin-content-common.ts";
 import { isoUtcTimestampSchema, lowerCaseUuidSchema } from "./common.ts";
 import { listDataSchema, listQuerySchema } from "./list.ts";
 import { isSponsorLogoUrl, publicRefParamSchema } from "./public.ts";
@@ -42,6 +43,52 @@ export const adminSponsorLogoDetailSchema = z
   })
   .refine((detail) => detail.state !== "PUBLISHED" || detail.published_at !== null);
 export type AdminSponsorLogoDetail = z.infer<typeof adminSponsorLogoDetailSchema>;
+
+// SPEC-110 §47.1 "Input" (the write bodies): a string is trimmed (String.prototype.trim), then judged; the trimmed value is the
+// output, which is what is stored and digested. A value that fails is refused as sent: nothing is cut, replaced, removed or
+// normalised, and a blank link_url is not null.
+const LONE_SURROGATE = /\p{Cs}/u;
+const trimmedSchema = (maxCodePoints: number, accepts: (value: string) => boolean) =>
+  z
+    .string()
+    .transform((value) => value.trim())
+    .pipe(
+      z
+        .string()
+        .refine((value) => !LONE_SURROGATE.test(value))
+        .refine((value) => value.length > 0 && [...value].length <= maxCodePoints)
+        .refine(accepts),
+    );
+const displayNameSchema = trimmedSchema(200, (value) => !CONTROL_CHARACTER.test(value));
+const requestUrlSchema = trimmedSchema(2048, isSponsorLogoUrl);
+const sortOrderSchema = z.number().int().min(0).max(2147483647);
+
+/** SPEC-110 §47.1 body of API-ADM-CNT-019. An omitted field gets no default here (the request digest is of the body as sent). */
+export const sponsorLogoCreateRequestSchema = z.strictObject({
+  display_name: displayNameSchema,
+  image_url: requestUrlSchema,
+  link_url: requestUrlSchema.nullable().optional(),
+  sort_order: sortOrderSchema.optional(),
+});
+export type SponsorLogoCreateRequest = z.infer<typeof sponsorLogoCreateRequestSchema>;
+
+/** SPEC-110 §47.1 body of API-ADM-CNT-020: one or more edit fields and `expected_updated_at`; only `link_url` may be null. */
+export const sponsorLogoUpdateRequestSchema = z
+  .strictObject({
+    display_name: displayNameSchema.optional(),
+    image_url: requestUrlSchema.optional(),
+    link_url: requestUrlSchema.nullable().optional(),
+    sort_order: sortOrderSchema.optional(),
+    expected_updated_at: expectedUpdatedAtSchema,
+  })
+  .refine(
+    (body) =>
+      body.display_name !== undefined ||
+      body.image_url !== undefined ||
+      body.link_url !== undefined ||
+      body.sort_order !== undefined,
+  );
+export type SponsorLogoUpdateRequest = z.infer<typeof sponsorLogoUpdateRequestSchema>;
 
 /** SPEC-110 §12 list envelope of API-ADM-CNT-017. */
 export const adminSponsorLogoListResponseSchema = listDataSchema(adminSponsorLogoDetailSchema);
