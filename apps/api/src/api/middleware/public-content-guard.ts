@@ -44,12 +44,12 @@ export interface PublicContentGuardOptions {
   readonly denialTargetRef?: (c: Context<ApiEnvironment>) => string | null;
 }
 
-// SPEC-160 section 36.3: a failed denial Audit Event is an ERROR observability failure and is counted; the answer does not
-// change. The mutation routes use it too, for the Audit Event of a rolled back business transaction (§36.1, OBS-ALT-035).
+// SPEC-160 sections 36.1 / 36.3 / 42: an Audit Event that could not be written (a denial's, or a mutation's that rolled back) is
+// an ERROR observability failure, logged once and counted once (OBS-ALT-035); the answer does not change.
 export function auditWriteFailed(
   c: Context<ApiEnvironment>,
   failure: Exclude<CapabilityDenialFailure, null>,
-  operationId: PublicContentOperationId,
+  operationId: OperationId,
   metrics: AuditWriteFailureMetrics | undefined,
 ): void {
   c.get("logger")?.log({
