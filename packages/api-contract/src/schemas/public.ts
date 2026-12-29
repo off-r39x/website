@@ -85,7 +85,7 @@ const AUTHORITY_WITH_USERINFO = /^https:\/\/[^/]*@/i;
  * rule as the Web's sponsor area model; the image origin is checked against the
  * environment allowlist (`SPONSOR_IMAGE_ALLOWED_ORIGINS`, the CSP's `img-src`) by the API service, not by this schema.
  */
-function isSponsorLogoUrl(value: string): boolean {
+export function isSponsorLogoUrl(value: string): boolean {
   if (UNSAFE_URL_CHARACTERS.test(value) || !HTTPS_AUTHORITY_PREFIX.test(value)) return false;
   if (AUTHORITY_WITH_USERINFO.test(value)) return false;
   let url: InstanceType<typeof URL>;
