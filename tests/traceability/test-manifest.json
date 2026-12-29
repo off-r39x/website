@@ -55481,7 +55481,8 @@
       ],
       "expected_domain_postconditions": [
         "Both routes are registered once as self_read with no resource reference and count no admin_mutation key",
-        "No rate limit counter key holds faq_ref (API-RLC-005, API-RLC-007)"
+        "No rate limit counter key holds faq_ref (API-RLC-005, API-RLC-007)",
+        "PR-L2-5b-2: PATCH on the detail path is now API-ADM-CNT-006 in class admin_mutation; POST, PUT and DELETE on it stay unregistered; the change is by the specification (a new Operation), not by the implementation"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
