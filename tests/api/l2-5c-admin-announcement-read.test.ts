@@ -299,6 +299,8 @@ describe("TC-API-ADM-CNT-010-102 a stored row that does not match the response s
   /** Rows the store hands over that SPEC-110 §41 API-ADM-READ-004 item 1 refuses. */
   const invalid: [string, Record<string, unknown>][] = [
     ["published_at in year 10000", { publishedAt: "10000-01-01T00:00:00.000Z" }],
+    ["published_at in year 0000", { publishedAt: "0000-01-01T00:00:00.000Z" }],
+    ["updated_at in year 0000", { updatedAt: "0000-12-31T23:59:59.999Z" }],
     ["published_at out of range", { publishedAt: "out-of-range" }],
     ["updated_at out of range", { updatedAt: "out-of-range" }],
     ["PUBLISHED with no published_at", { state: "PUBLISHED", publishedAt: null }],
@@ -345,6 +347,27 @@ describe("TC-API-ADM-CNT-010-102 a stored row that does not match the response s
       const { sortKey: _sortKey, ...announcement } = badRow(overrides);
       r.announcements.setDetail({ kind: "found", announcement });
       await expectIntegrityFailure(r, await r.getAnnouncement(ref(0xc09)), label);
+    }
+  });
+
+  it("TC-API-ADM-CNT-010-102 (b2) the first and the last instants of years 0001-9999 are 200 from the list and the detail (the control of year 0000 and year 10000)", async () => {
+    for (const [label, overrides] of [
+      [
+        "year 0001",
+        { publishedAt: "0001-01-01T00:00:00.000Z", updatedAt: "0001-01-01T00:00:00.000Z" },
+      ],
+      [
+        "year 9999",
+        { publishedAt: "9999-12-31T23:59:59.999Z", updatedAt: "9999-12-31T23:59:59.999Z" },
+      ],
+    ] as const) {
+      const r = rigWith([]);
+      const row = badRow(overrides);
+      r.announcements.setList({ kind: "listed", announcements: [row], hasMore: false });
+      expect((await r.listAnnouncements()).status, label).toBe(200);
+      const { sortKey: _sortKey, ...announcement } = row;
+      r.announcements.setDetail({ kind: "found", announcement });
+      expect((await r.getAnnouncement(ref(0xc09))).status, label).toBe(200);
     }
   });
 

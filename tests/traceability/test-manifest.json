@@ -51186,7 +51186,7 @@
         500
       ],
       "expected_domain_postconditions": [
-        "A stored row that the response schema refuses (time out of range, PUBLISHED without published_at, non-canonical reference, unknown state, wrong type) makes the detail and the whole list 500 INTERNAL_ERROR (retryable false, details null) with no row returned; a store answering internal is the same"
+        "A stored row that the response schema refuses (time out of range, year 0000 or year 10000 included, PUBLISHED without published_at, non-canonical reference, unknown state, wrong type) makes the detail and the whole list 500 INTERNAL_ERROR (retryable false, details null) with no row returned; a store answering internal is the same; the first and last instants of years 0001-9999 are 200 (PR #193 review)"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],

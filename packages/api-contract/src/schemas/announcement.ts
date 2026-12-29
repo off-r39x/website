@@ -11,12 +11,15 @@ export const adminAnnouncementListQuerySchema = listQuerySchema({
 
 // SPEC-110 §41 API-ADM-READ-004: the response schema checks shape and invariants only. The title and the body are the stored
 // values: their length, control characters and surrounding spaces are write rules (400), and nothing here transforms them.
+// A time is of years 0001-9999 (item 1): isoUtcTimestampSchema alone also takes year 0000, which the request side keeps
+// (`expected_updated_at` of year 0000 is a 409, not a 400), so the response refuses it here.
+const storedTimestampSchema = isoUtcTimestampSchema.refine((value) => !value.startsWith("0000-"));
 const summaryShape = {
   announcement_ref: lowerCaseUuidSchema,
   title: z.string(),
   state: announcementStateSchema,
-  published_at: isoUtcTimestampSchema.nullable(),
-  updated_at: isoUtcTimestampSchema,
+  published_at: storedTimestampSchema.nullable(),
+  updated_at: storedTimestampSchema,
 };
 const publishedHasDate = (value: { state: string; published_at: string | null }) =>
   value.state !== "PUBLISHED" || value.published_at !== null;
