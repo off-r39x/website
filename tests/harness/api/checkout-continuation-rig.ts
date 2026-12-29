@@ -592,7 +592,7 @@ export async function assembleCheckoutApp(parts: CheckoutAppParts) {
   };
   const postRaw = (
     orderRef: string,
-    body: string,
+    body: string | Uint8Array<ArrayBuffer>,
     headers: Record<string, string | undefined> = {},
     query = "",
   ): Promise<Response> =>

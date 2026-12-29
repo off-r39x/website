@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 // UCR-030-008 test harness: the migration that adds ck_events_name_single_line (SPEC-100 section 13.1) is found by its
-// name after the number, not by the number "0024", which depends on the merge order with other migrations; renaming it
+// name after the number, not by the number "0025", which depends on the merge order with other migrations; renaming it
 // to another number keeps the scenarios that use it valid. A scenario that needs the database "before" that migration
 // copies the repository migrations before the file into a temporary directory and runs runMigrations / readiness with
 // that directory as cwd, as the old-build readiness tests do (no production test hook).

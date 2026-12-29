@@ -231,7 +231,7 @@ const GOLDEN_TABLES: GoldenTable[] = [
       pk("events"),
       uniqueRef("events"),
       check("ck_events_name", "CHECK ((char_length(name) > 0))", "char_length(name) > 0"),
-      // UCR-030-008 (migration 0024): SPEC-100 section 13.1, SPEC-030 BR-EVT-006.
+      // UCR-030-008 (migration 0025): SPEC-100 section 13.1, SPEC-030 BR-EVT-006.
       check(
         "ck_events_name_single_line",
         "CHECK ((name !~ '[\\u000a\\u000d]'::text))",
