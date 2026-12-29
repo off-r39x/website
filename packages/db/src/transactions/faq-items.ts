@@ -1,12 +1,12 @@
 // SPEC-100 §55, SPEC-110 §46: the reads of the FAQ administration (API-ADM-CNT-003 / 004), database work only. Each function is
-// exactly one plain statement on the pool (an autocommit statement is one snapshot), so the Event count and the rows are
-// mutually consistent. The "current Event" is the only Event there is: with no Event or with two or more, no row is selected.
+// exactly one statement inside transaction(): the Event count and the rows come from the same snapshot, so they are mutually
+// consistent, and transaction() retries 40001, 40P01 and 55P03 (SPEC-150 REL-DB-001, REL-DB-011).
+// The "current Event" is the only Event there is: with no Event or with two or more, no row is selected.
 // Every Publication State is read. The two instants are returned as the wire text the statement makes ('out-of-range' for one the
 // wire cannot carry), so the API's response schema sees what is stored (API-ADM-READ-004); nothing is converted or repaired here.
-import { performance } from "node:perf_hooks";
 import type { Pool, QueryResultRow } from "pg";
-import { isDatabaseTemporaryFailure, typeDirectQueryFailure } from "../errors.ts";
-import { logDirectQueryFailure } from "../observability.ts";
+import { isDatabaseTemporaryFailure } from "../errors.ts";
+import { transaction } from "../transaction.ts";
 import { timestampWireSql, updatedAtWireSql } from "../updated-at.ts";
 
 type State = "DRAFT" | "PUBLISHED" | "ARCHIVED";
@@ -61,19 +61,22 @@ LEFT JOIN app.faq_items f ON ${IN_EVENT} AND f.public_ref = $1::uuid`;
 type Joined<Row> = (Row | { faq_ref: null }) & { event_count: number };
 
 export function createFaqItemRepository(pool: Pool) {
-  // A temporary database failure is `undefined` (the caller answers `unavailable`); anything else is rethrown (500).
+  // A temporary database failure that remains is `undefined` (the caller answers `unavailable`); anything else is rethrown
+  // (500). transaction() writes the database logs.
   async function run<Row extends QueryResultRow>(
     queryName: string,
     statement: string,
     values: unknown[],
   ): Promise<Row[] | undefined> {
-    const startedAt = performance.now();
     try {
-      return (await pool.query<Row>(statement, values)).rows;
+      const done = await transaction(
+        pool,
+        async (client) => (await client.query<Row>(statement, values)).rows,
+        { queryName },
+      );
+      return done.status === "committed" ? done.value : undefined;
     } catch (error) {
-      const typed = typeDirectQueryFailure(error);
-      logDirectQueryFailure(pool, typed, { queryName, startedAt });
-      if (isDatabaseTemporaryFailure(typed)) return undefined;
+      if (isDatabaseTemporaryFailure(error)) return undefined;
       throw error;
     }
   }

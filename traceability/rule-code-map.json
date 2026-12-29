@@ -3733,7 +3733,8 @@
         "packages/reliability/src/index.ts",
         "packages/db/src/transaction.ts",
         "packages/db/src/transactions/entry-purchase.ts",
-        "packages/db/src/transactions/order-release.ts"
+        "packages/db/src/transactions/order-release.ts",
+        "packages/db/src/transactions/faq-items.ts"
       ],
       "test_case_ids": [
         "TC-COMMON-003",
@@ -3743,7 +3744,8 @@
         "TC-DB-RETRY-002",
         "TC-REL-DB-003-001",
         "TC-REL-DB-003-002",
-        "TC-REL-DB-003-003"
+        "TC-REL-DB-003-003",
+        "TC-API-ADM-CNT-003-005"
       ],
       "notes": "Exact allowlist 40001/40P01/55P03 (UCR-150-003 incorporated); PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): retry of 40001 re-runs the callback; PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): 40001 / 40P01 / 55P03 re-run the whole callback once"
     },
@@ -3755,7 +3757,8 @@
         "apps/api/src/api/app.ts",
         "apps/api/src/api/respond.ts",
         "packages/db/src/errors.ts",
-        "packages/db/src/readiness.ts"
+        "packages/db/src/readiness.ts",
+        "packages/db/src/transactions/faq-items.ts"
       ],
       "test_case_ids": [
         "TC-DB-RETRY-001",
@@ -3772,7 +3775,8 @@
         "TC-INF-HLT-006-006",
         "TC-INF-HLT-006-008",
         "TC-INF-HLT-006-009",
-        "TC-REL-TMO-003-004"
+        "TC-REL-TMO-003-004",
+        "TC-API-ADM-CNT-003-005"
       ],
       "notes": "55P03 retry, explicit ROLLBACK, 4 attempts / 5s, exhausted -> 503"
     },
@@ -6755,7 +6759,8 @@
         "packages/db/src/principals.ts",
         "apps/api/src/api/respond.ts",
         "apps/api/src/api/routes/self-orders.ts",
-        "packages/db/src/transactions/owner-orders.ts"
+        "packages/db/src/transactions/owner-orders.ts",
+        "packages/db/src/transactions/faq-items.ts"
       ],
       "test_case_ids": [
         "TC-DB-RETRY-003",
@@ -6772,7 +6777,8 @@
         "TC-API-007-008",
         "TC-API-009-008",
         "TC-OBS-DB-004-001",
-        "TC-REL-DB-009-007"
+        "TC-REL-DB-009-007",
+        "TC-API-ADM-CNT-003-005"
       ],
       "notes": "57014 is never retried automatically (REL-DB-001 unchanged); before COMMIT it is TEMPORARY_FAILURE (ROLLBACK, nothing written, 503 through isDatabaseTemporaryFailure), on COMMIT it is commit_unknown (UNKNOWN_RESULT, 503, same-key reconciliation); UCR-110-017; background (seed) unchanged; PR-L1-2e-1a API-ORD-003 owner Order detail (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): a 57014 on either statement is observed once; PR-L1-2e-1b API-ORD-001 owner Order list (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): a list statement timeout (57014) is a 503"
     },
