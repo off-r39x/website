@@ -27,6 +27,7 @@ import {
 } from "../idempotency-records.ts";
 import { logDirectQueryFailure } from "../observability.ts";
 import { transaction } from "../transaction.ts";
+import { timestampMicrosecondSql, timestampWireSql } from "../updated-at.ts";
 
 export type RoleAssignmentRoleValue = "STAFF" | "ADMINISTRATOR";
 export type RoleAssignmentStateValue = "ACTIVE" | "REVOKED";
@@ -172,8 +173,6 @@ const ACTIVE_UNIQUE = "ux_role_assignments_profile_role_active";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 const LIST_QUERY = "role_assignments.list";
-const wireTime = (column: string, precision: "MS" | "US") =>
-  `to_char(${column} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.${precision}"Z"')`;
 
 /**
  * The PostgreSQL input form of a canonical filter instant (`YYYY-MM-DDTHH:MM:SS.ffffffZ`, or `10000-01-01T00:00:00.000000Z`
@@ -186,9 +185,9 @@ export function postgresInstant(canonical: string): string {
 
 const LIST_STATEMENT = `
   SELECT ra.public_ref::text AS role_assignment_ref, t.public_ref::text AS target_profile_ref, ra.role, ra.state,
-    ${wireTime("ra.granted_at", "MS")} AS granted_at,
-    ${wireTime("ra.granted_at", "US")} AS sort_key,
-    ${wireTime("ra.revoked_at", "MS")} AS revoked_at,
+    ${timestampWireSql("ra.granted_at")} AS granted_at,
+    ${timestampMicrosecondSql("ra.granted_at")} AS sort_key,
+    ${timestampWireSql("ra.revoked_at")} AS revoked_at,
     g.public_ref::text AS granted_by_profile_ref, v.public_ref::text AS revoked_by_profile_ref
   FROM app.role_assignments ra
   JOIN app.business_profiles t ON t.id = ra.profile_id
@@ -205,9 +204,9 @@ const LIST_STATEMENT = `
 
 const SUMMARY_STATEMENT = `
   SELECT ra.public_ref::text AS role_assignment_ref, t.public_ref::text AS target_profile_ref, ra.role, ra.state,
-    ${wireTime("ra.granted_at", "MS")} AS granted_at,
-    ${wireTime("ra.granted_at", "US")} AS sort_key,
-    ${wireTime("ra.revoked_at", "MS")} AS revoked_at,
+    ${timestampWireSql("ra.granted_at")} AS granted_at,
+    ${timestampMicrosecondSql("ra.granted_at")} AS sort_key,
+    ${timestampWireSql("ra.revoked_at")} AS revoked_at,
     g.public_ref::text AS granted_by_profile_ref, v.public_ref::text AS revoked_by_profile_ref
   FROM app.role_assignments ra
   JOIN app.business_profiles t ON t.id = ra.profile_id

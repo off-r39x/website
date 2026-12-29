@@ -22,6 +22,7 @@ import { performance } from "node:perf_hooks";
 import type { Pool } from "pg";
 import { isDatabaseTemporaryFailure, typeDirectQueryFailure } from "../errors.ts";
 import { logDirectQueryFailure } from "../observability.ts";
+import { timestampMicrosecondSql, timestampWireSql } from "../updated-at.ts";
 
 export type OwnerOrderLineRow = {
   lineNo: number;
@@ -33,7 +34,7 @@ export type OwnerOrderLineRow = {
   /** bigint as a decimal string (lossless, DEV-DB-006). */
   unitAmount: string;
   lineTotalAmount: string;
-  /** The Karaoke Slot's usage window (SPEC-100 §28, `YYYY-MM-DDTHH:mm:ss.sssZ`) of a KARAOKE line; null on the others. */
+  /** The Karaoke Slot's usage window (SPEC-100 §28, `YYYY-MM-DDTHH:mm:ss.sssZ`, or `out-of-range`) of a KARAOKE line; null on the others. */
   slot: { usageStart: string; usageEnd: string } | null;
 };
 
@@ -48,7 +49,7 @@ export type OwnerOrderRow = {
     | "CANCELED"
     | "EXPIRED"
     | "REVIEW_REQUIRED";
-  /** `YYYY-MM-DDTHH:mm:ss.sssZ`. */
+  /** `YYYY-MM-DDTHH:mm:ss.sssZ`, or `out-of-range` (SPEC-110 §10 cannot express the stored instant). */
   createdAt: string;
   totalAmount: string;
   currency: string;
@@ -93,9 +94,9 @@ export type OwnerOrderListRow = {
   orderRef: string;
   purpose: OwnerOrderRow["purpose"];
   state: OwnerOrderRow["state"];
-  /** `YYYY-MM-DDTHH:mm:ss.sssZ` (SPEC-110 §10). */
+  /** `YYYY-MM-DDTHH:mm:ss.sssZ` (SPEC-110 §10), or `out-of-range`. */
   createdAt: string;
-  /** `YYYY-MM-DDTHH:mm:ss.ffffffZ`: the microsecond position the next page continues from. */
+  /** `YYYY-MM-DDTHH:mm:ss.ffffffZ`: the microsecond position the next page continues from, or `out-of-range`. */
   sortKey: string;
   totalAmount: string;
   currency: string;
@@ -118,8 +119,6 @@ export type OwnerOrderList =
 const ORDER_QUERY = "owner_orders.read_order";
 const NOTIFICATION_QUERY = "owner_orders.read_notification_summary";
 const LIST_QUERY = "owner_orders.list_orders";
-const wireTime = (column: string) =>
-  `to_char(${column} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`;
 // The kind of a line: the one reference it has (shared by the detail and the list).
 const LINE_KIND = `CASE WHEN oi.entry_offering_id IS NOT NULL THEN 'ENTRY'
                      WHEN oi.goods_id IS NOT NULL THEN 'GOODS'
@@ -127,7 +126,7 @@ const LINE_KIND = `CASE WHEN oi.entry_offering_id IS NOT NULL THEN 'ENTRY'
 
 const ORDER_STATEMENT = `
   SELECT o.id::text AS id, o.public_ref::text AS order_ref, o.purpose, o.state,
-    ${wireTime("o.created_at")} AS created_at, o.total_amount::text AS total_amount, o.currency,
+    ${timestampWireSql("o.created_at")} AS created_at, o.total_amount::text AS total_amount, o.currency,
     COALESCE((
       SELECT json_agg(json_build_object(
         'lineNo', oi.line_no,
@@ -138,8 +137,8 @@ const ORDER_STATEMENT = `
         'unitAmount', oi.unit_amount::text,
         'lineTotalAmount', oi.line_total_amount::text,
         'slot', CASE WHEN ks.id IS NULL THEN NULL ELSE json_build_object(
-          'usageStart', ${wireTime("ks.usage_start")},
-          'usageEnd', ${wireTime("ks.usage_end")}) END) ORDER BY oi.line_no)
+          'usageStart', ${timestampWireSql("ks.usage_start")},
+          'usageEnd', ${timestampWireSql("ks.usage_end")}) END) ORDER BY oi.line_no)
       FROM app.order_items oi
       LEFT JOIN app.entry_ticket_offerings eo ON eo.id = oi.entry_offering_id
       LEFT JOIN app.goods g ON g.id = oi.goods_id
@@ -176,8 +175,8 @@ const NOTIFICATION_STATEMENT = `
 // API-ORD-001: one statement; `o.id` is not selected. The first page and the next page are two constant texts.
 const LIST_SELECT = `
   SELECT o.public_ref::text AS order_ref, o.purpose, o.state,
-    ${wireTime("o.created_at")} AS created_at,
-    to_char(o.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS sort_key,
+    ${timestampWireSql("o.created_at")} AS created_at,
+    ${timestampMicrosecondSql("o.created_at")} AS sort_key,
     o.total_amount::text AS total_amount, o.currency,
     COALESCE((
       SELECT json_agg(json_build_object('kind', ${LINE_KIND}, 'name', oi.item_name_snapshot,

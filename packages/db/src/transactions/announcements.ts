@@ -16,7 +16,7 @@ import { performance } from "node:perf_hooks";
 import type { Pool } from "pg";
 import { isDatabaseTemporaryFailure, typeDirectQueryFailure } from "../errors.ts";
 import { logDirectQueryFailure } from "../observability.ts";
-import { timestampWireSql, updatedAtWireSql } from "../updated-at.ts";
+import { timestampMicrosecondSql, timestampWireSql, updatedAtWireSql } from "../updated-at.ts";
 
 export type AnnouncementStateValue = "DRAFT" | "PUBLISHED" | "ARCHIVED";
 
@@ -73,15 +73,15 @@ const WIRE_COLUMNS = `
   ${timestampWireSql("a.published_at")} AS published_at,
   ${updatedAtWireSql("a.updated_at")} AS updated_at`;
 
-// $1 state, $2 / $3 the position (ref, microsecond published_at or null), $4 limit + 1. The sort key is the only value built
-// here rather than by the wire helpers: the cursor needs the microseconds they truncate.
+// $1 state, $2 / $3 the position (ref, microsecond published_at or null), $4 limit + 1. The sort key keeps the microseconds the
+// wire value truncates (timestampMicrosecondSql: 'out-of-range' outside years 0001-9999, which the cursor key schema refuses).
 const LIST_STATEMENT = `
   WITH ${EVENT_SCOPE}
   SELECT cnt.event_count, page.announcement_ref, page.title, page.state, page.published_at, page.updated_at, page.sort_key
   FROM cnt
   LEFT JOIN LATERAL (
     SELECT ${WIRE_COLUMNS},
-      to_char(a.published_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS sort_key,
+      ${timestampMicrosecondSql("a.published_at")} AS sort_key,
       a.published_at AS sort_at, a.public_ref AS sort_ref
     FROM app.announcements a
     WHERE cnt.event_count = 1 AND a.event_id = cnt.event_id

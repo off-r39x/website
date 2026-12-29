@@ -8,6 +8,9 @@
 // section 10; the range and the 500 are section 41 API-ADM-READ-004 item 1, UCR-110-031): PG17 `to_char` turns a BC instant
 // into a four-digit AD year and +-infinity into NULL, so the CASE returns NULL only for NULL and the fixed text 'out-of-range'
 // for every other instant outside the range. That text fails the isoUtc response schema, so the response is a 500.
+// `timestampMicrosecondSql` guards the same range for the two values kept at microsecond precision: a list cursor's sort key
+// (SPEC-110 section 12 API-QRY-005) and the webhook Receipt version (section 32 step 16); there 'out-of-range' is refused by
+// the cursor encoder and by `versionOf`.
 
 /** A code-defined column reference: `updated_at` or `<alias>.updated_at` (the alias is a lower-case identifier). */
 export type UpdatedAtColumn = "updated_at" | `${string}.updated_at`;
@@ -28,6 +31,17 @@ function checkedColumn(column: string): string {
   if (typeof column !== "string" || !COLUMN.test(column))
     throw new Error("Invalid timestamp SQL fragment: column");
   return column;
+}
+
+function checkedTimestampColumn(column: string): string {
+  if (typeof column !== "string" || !TIMESTAMP_COLUMN.test(column))
+    throw new Error("Invalid timestamp SQL fragment: column");
+  return column;
+}
+
+// NULL stays NULL; `formatted` is used only inside years 0001-9999. `c` is an already checked column.
+function inRangeSql(c: string, formatted: string): string {
+  return `CASE WHEN ${c} IS NULL THEN NULL WHEN ${c} >= '0001-01-01 00:00:00+00'::timestamptz AND ${c} < '10000-01-01 00:00:00+00'::timestamptz THEN ${formatted} ELSE 'out-of-range' END`;
 }
 
 /** DB-TIM-004: the value an UPDATE sets `updated_at` to (the right-hand `updated_at` is the value before the update). */
@@ -63,10 +77,20 @@ export function expectedUpdatedAtParameter(value: string): string | null {
  * `<alias>.` of the same form (one alias at most); anything else throws.
  */
 export function timestampWireSql(column: TimestampColumn): string {
-  if (typeof column !== "string" || !TIMESTAMP_COLUMN.test(column))
-    throw new Error("Invalid timestamp SQL fragment: column");
-  const c = column;
-  return `CASE WHEN ${c} IS NULL THEN NULL WHEN ${c} >= '0001-01-01 00:00:00+00'::timestamptz AND ${c} < '10000-01-01 00:00:00+00'::timestamptz THEN to_char(date_trunc('milliseconds', ${c}) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') ELSE 'out-of-range' END`;
+  const c = checkedTimestampColumn(column);
+  return inRangeSql(
+    c,
+    `to_char(date_trunc('milliseconds', ${c}) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`,
+  );
+}
+
+/**
+ * The same range guard as `timestampWireSql` with all six fractional digits (`YYYY-MM-DDTHH:mm:ss.ffffffZ`, not truncated): a list
+ * cursor's sort key and the webhook Receipt version. 'out-of-range' matches neither form, so the value's user refuses it.
+ */
+export function timestampMicrosecondSql(column: TimestampColumn): string {
+  const c = checkedTimestampColumn(column);
+  return inRangeSql(c, `to_char(${c} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`);
 }
 
 /** SPEC-110 section 10: `timestampWireSql` of an `updated_at` column. */

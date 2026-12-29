@@ -16,11 +16,15 @@
 //
 // Both methods report `updated_at` as UTC text with all six fractional digits (`ReceiptVersion`), never as a Date: a
 // JavaScript Date keeps milliseconds only, and the finalisation of section 32 step 16 compares the value at
-// PostgreSQL's precision (`updated_at = $4::timestamptz`).
+// PostgreSQL's precision (`updated_at = $4::timestamptz`). Step 16 only ever uses the version of a creation, of a takeover
+// or of the read of a FAILED_RETRYABLE Receipt; the version of an `existing` RECEIVED (or PROCESSED / IGNORED /
+// REVIEW_REQUIRED) row decides nothing and is null when the stored instant has no such form, so that it cannot turn the
+// answer section 32 steps 7-9 define into a 500.
 
 import type { WebhookEventSnapshot } from "@off-r39x/application";
 import type { Pool } from "pg";
 import { type TransactionResult, transaction } from "../transaction.ts";
+import { timestampMicrosecondSql } from "../updated-at.ts";
 
 export type WebhookReceiptProcessingState =
   | "RECEIVED"
@@ -43,7 +47,8 @@ export type ResolveWebhookReceiptInput = {
 
 /**
  * A Receipt's `updated_at` as PostgreSQL holds it: `YYYY-MM-DDTHH:MM:SS.ffffffZ` (UTC, microseconds). Passed back as
- * `$n::timestamptz` it names exactly the same instant (SPEC-110 section 32 step 16).
+ * `$n::timestamptz` it names exactly the same instant (SPEC-110 section 32 step 16). Only the version of a creation, of a
+ * takeover or of a FAILED_RETRYABLE read is used there; an `existing` answer in another state may have none (null).
  */
 export type ReceiptVersion = string;
 
@@ -51,8 +56,13 @@ export type WebhookReceiptResolution =
   | { readonly kind: "created"; readonly updatedAt: ReceiptVersion }
   | {
       readonly kind: "existing";
-      readonly processingState: WebhookReceiptProcessingState;
+      readonly processingState: "FAILED_RETRYABLE";
       readonly updatedAt: ReceiptVersion;
+    }
+  | {
+      readonly kind: "existing";
+      readonly processingState: Exclude<WebhookReceiptProcessingState, "FAILED_RETRYABLE">;
+      readonly updatedAt: ReceiptVersion | null;
     };
 
 /** SPEC-110 section 32 step 9: `taken_over` only when this request's conditional UPDATE changed the row. */
@@ -101,7 +111,7 @@ const SNAPSHOT_REQUIRED: readonly string[] = [
 ];
 
 // UTC with six fractional digits whatever the session's DateStyle / TimeZone; read with the same statement as the row.
-const VERSION_SQL = `to_char(updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
+const VERSION_SQL = timestampMicrosecondSql("updated_at");
 const VERSION = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/;
 
 const refuse = (field: string): never => {
@@ -144,9 +154,11 @@ function check(input: ResolveWebhookReceiptInput): void {
   checkSnapshot(input.canonicalSnapshot);
 }
 
+const isVersion = (value: unknown): value is ReceiptVersion =>
+  typeof value === "string" && VERSION.test(value);
+
 const versionOf = (value: unknown): ReceiptVersion => {
-  if (typeof value !== "string" || !VERSION.test(value))
-    throw new Error("Webhook receipt invariant violated");
+  if (!isVersion(value)) throw new Error("Webhook receipt invariant violated");
   return value;
 };
 
@@ -154,7 +166,8 @@ export function createWebhookReceiptRepository(pool: Pool) {
   return {
     /**
      * The Receipt of a verified Event ID: `created` when this call inserted the RECEIVED row, `existing` with the state of
-     * the row that was already there otherwise, each with the row's `updated_at`. An existing row is never updated. A
+     * the row that was already there otherwise, each with the row's `updated_at` (null for an existing row that is not
+     * FAILED_RETRYABLE and whose instant is outside the years 0001-9999). An existing row is never updated. A
      * temporary failure and an unknown COMMIT outcome reach the caller as `transaction()` reports them.
      */
     async resolve(
@@ -191,10 +204,15 @@ export function createWebhookReceiptRepository(pool: Pool) {
           const state = found.rows[0]?.processing_state;
           if (found.rows.length !== 1 || state === undefined || !PROCESSING_STATES.includes(state))
             throw new Error("Webhook receipt invariant violated");
+          const processingState = state as WebhookReceiptProcessingState;
+          const version = found.rows[0]?.version;
+          // Step 10 dispatches with this version, so a FAILED_RETRYABLE row without one fails (500).
+          if (processingState === "FAILED_RETRYABLE")
+            return { kind: "existing", processingState, updatedAt: versionOf(version) };
           return {
             kind: "existing",
-            processingState: state as WebhookReceiptProcessingState,
-            updatedAt: versionOf(found.rows[0]?.version),
+            processingState,
+            updatedAt: isVersion(version) ? version : null,
           };
         },
         { queryName: "webhook_receipt.resolve" },
