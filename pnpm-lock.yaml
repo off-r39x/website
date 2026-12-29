@@ -297,6 +297,9 @@ importers:
 
   packages/application:
     dependencies:
+      '@off-r39x/observability':
+        specifier: workspace:*
+        version: link:../observability
       '@off-r39x/reliability':
         specifier: workspace:*
         version: link:../reliability

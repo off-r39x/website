@@ -1408,10 +1408,12 @@ describe("TC-PAY-CHK-003-001 transaction B re-verifies the Session's expiry and 
     await expectRefused("EXPIRY_MISMATCH", (_s, expiresAt) => ({ expiresAt: expiresAt - 1 }));
   }, 60000);
 
-  it("TC-PAY-CHK-003-001 a created time whose 30 minutes run past expires_at is EXPIRY_MISMATCH; exactly at expires_at is accepted", async () => {
+  it("TC-PAY-CHK-003-001 a created time whose 30 minutes run past expires_at is EXPIRY_MISMATCH (also a created at or after expires_at: transaction B judges it, the input check does not refuse it, PR #175 review 3); exactly at expires_at is accepted", async () => {
     await expectRefused("EXPIRY_MISMATCH", (_s, expiresAt) => ({
       createdAt: expiresAt - LIFETIME_SECONDS + 1,
     }));
+    await expectRefused("EXPIRY_MISMATCH", (_s, expiresAt) => ({ createdAt: expiresAt }));
+    await expectRefused("EXPIRY_MISMATCH", (_s, expiresAt) => ({ createdAt: expiresAt + 60 }));
     const { o, start } = await started();
     const session = await sessionFor(admin, o, start, {
       createdAt: start.request.expiresAt - LIFETIME_SECONDS,
@@ -2361,10 +2363,6 @@ describe("TC-DEV-TS-012-001 inputs are checked exactly before the database is to
     ],
     ["createdAt zero", { ...goodBind, session: { ...goodSession, createdAt: 0 } }],
     ["createdAt fractional", { ...goodBind, session: { ...goodSession, createdAt: 1.5 } }],
-    [
-      "expiresAt not after createdAt",
-      { ...goodBind, session: { ...goodSession, expiresAt: goodSession.createdAt } },
-    ],
     ["a negative amount", { ...goodBind, session: { ...goodSession, amountTotal: -1 } }],
     ["a fractional amount", { ...goodBind, session: { ...goodSession, amountTotal: 1.5 } }],
     [
