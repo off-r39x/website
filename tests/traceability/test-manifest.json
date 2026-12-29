@@ -52096,6 +52096,150 @@
       "critical": false
     },
     {
+      "test_case_id": "TC-API-ADM-ENT-SALES-001-003",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "API-ADM-ENT-SALES-001",
+        "API-QRY-005",
+        "DEV-API-003",
+        "SPEC-110-10",
+        "SPEC-110-21"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ENT-SALES-001"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); synthetic rows with out-of-range instants written by the administrator connection (tests/db/l2-6-entry-sales-out-of-range.test.ts, tests/harness/db/entry-sales-fixtures.ts); the Offering repository and routes run as app_api_runtime over verified TLS (tests/harness/api/entry-sales-rig.ts salesDbApp); written before the repository uses the range-guarded helpers in PR-L2-6 (plan v1.11)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [200, 500],
+      "expected_domain_postconditions": [
+        "a page holding a BC sales_starts_at or an infinity sales_ends_at is 500 INTERNAL_ERROR (details null, the row is not left out); BC checkin_opens_at and year-10000 updated_at are not in an item, so 200; with created_at in range, BC and -infinity, limit 3 is 200 newest first and a page that ends at the BC row with more rows is 500"
+      ],
+      "expected_db_postconditions": [
+        "no row changes; 0 replay records, 0 Audit Events"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-API-ADM-ENT-SALES-002-003",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": ["API-ADM-ENT-SALES-002", "DEV-API-003", "SPEC-110-10", "SPEC-110-21"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ENT-SALES-002"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); synthetic rows with out-of-range instants written by the administrator connection (tests/db/l2-6-entry-sales-out-of-range.test.ts, tests/harness/db/entry-sales-fixtures.ts); the Offering repository and routes run as app_api_runtime over verified TLS (tests/harness/api/entry-sales-rig.ts salesDbApp); written before the repository uses the range-guarded helpers in PR-L2-6 (plan v1.11)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [200, 500],
+      "expected_domain_postconditions": [
+        "a detail whose sales, check-in or updated_at instant is BC, year 10000 or later or +-infinity is 500 INTERNAL_ERROR; only created_at BC is 200; 0001-01-01 00:00:00 and 9999-12-31 23:59:59.999999 UTC are 200"
+      ],
+      "expected_db_postconditions": [
+        "no row changes; 0 replay records, 0 Audit Events"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-API-ADM-ENT-SALES-003-033",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "API-ADM-ENT-SALES-003",
+        "API-IDM-004",
+        "DEV-API-003",
+        "OBS-AUD-012",
+        "SPEC-110-10"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ENT-SALES-003"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); synthetic rows with out-of-range instants written by the administrator connection (tests/db/l2-6-entry-sales-out-of-range.test.ts, tests/harness/db/entry-sales-fixtures.ts); the Offering repository and routes run as app_api_runtime over verified TLS (tests/harness/api/entry-sales-rig.ts salesDbApp); written before the repository uses the range-guarded helpers in PR-L2-6 (plan v1.11)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [500, 200, 409],
+      "expected_domain_postconditions": [
+        "a change, a NOOP and a replay that would answer with an instant outside years 0001-9999 are 500 INTERNAL_ERROR (not 422 although a text comparison would differ); the same key with another body is 200, not 409 IDEMPOTENCY_KEY_REUSED; a stale expected_updated_at stays 409 STATE_CONFLICT"
+      ],
+      "expected_db_postconditions": [
+        "after each 500: every column unchanged, 0 replay records and 0 Audit Events (the replay case keeps its 1 and 1); after the 409: 1 REJECTED Audit Event"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-API-ADM-ENT-SALES-003-034",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": ["API-ADM-ENT-SALES-003", "BR-SAL-003", "OBS-AUD-012", "SPEC-110-10"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ENT-SALES-003"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); synthetic rows with out-of-range instants written by the administrator connection (tests/db/l2-6-entry-sales-out-of-range.test.ts, tests/harness/db/entry-sales-fixtures.ts); the Offering repository and routes run as app_api_runtime over verified TLS (tests/harness/api/entry-sales-rig.ts salesDbApp); written before the repository uses the range-guarded helpers in PR-L2-6 (plan v1.11)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [422, 200],
+      "expected_domain_postconditions": [
+        "the period is judged on the instant order: -infinity to BC and a start in year 10000 with a new value in range are 422 DOMAIN_RULE_VIOLATION (details null); a body that overwrites the out-of-range instant is 200"
+      ],
+      "expected_db_postconditions": [
+        "after a 422: the row unchanged, 0 replay records, 1 REJECTED Audit Event without a summary; after a repair: the column holds the sent instant (AD 44 is a change from 44 BC), 1 record and 1 COMMITTED Audit Event"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-API-ADM-ENT-SALES-003-035",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "SPEC-110-10",
+        "API-ADM-ENT-SALES-001",
+        "API-ADM-ENT-SALES-002",
+        "API-ADM-ENT-SALES-003"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-ADM-ENT-SALES-001",
+        "API-ADM-ENT-SALES-002",
+        "API-ADM-ENT-SALES-003"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Reads the source of packages/db/src/transactions/entry-offerings-admin.ts; no database, clock or network; written before the repository uses the range-guarded helpers in PR-L2-6 (plan v1.11)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "the Offering repository has no to_char of its own and imports timestampWireSql and timestampMicrosecondSql from ../updated-at.ts"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
       "test_case_id": "TC-BR-SAL-002-001",
       "level": "Integration",
       "suite": "db",
