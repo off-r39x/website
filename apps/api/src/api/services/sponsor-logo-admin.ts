@@ -1,9 +1,14 @@
-// SPEC-110 §47.1 API-ADM-CNT-017 to 020 application service: the Administrator's reads, creation and edit of the Sponsor Logos.
+// SPEC-110 §47.1 API-ADM-CNT-017 to 021 application service: the Administrator's reads, creation, edit and publication command
+// of the Sponsor Logos.
 // No hono, ApiFailure, routes, middleware or pagination here (DEV-DEP-001): the route decodes and encodes the cursor and maps the
 // result to HTTP, this layer passes the input, supplies the allowed origin check and the response schema check, and builds the
 // wire DTO. The store is a structural port; this layer does not import db. Who may call is decided by the Capability guard before
 // these functions. The Capability denial Audit is not here: it is the shared `capabilityDenials` store of the guard (SPEC-160 §36.3).
-import { adminSponsorLogoDetailSchema } from "@off-r39x/api-contract";
+import {
+  adminSponsorLogoDetailSchema,
+  type SponsorLogoPublicationRequest,
+  sponsorLogoCreateRequestSchema,
+} from "@off-r39x/api-contract";
 import type { ServiceResult } from "./result.ts";
 
 export type SponsorLogoAdminRecord = {
@@ -86,6 +91,12 @@ export interface SponsorLogoUpdate extends SponsorLogoMutation {
   expectedUpdatedAt: string;
 }
 
+export interface SponsorLogoPublication extends SponsorLogoMutation {
+  logoRef: string;
+  action: SponsorLogoPublicationRequest["action"];
+  expectedUpdatedAt: string;
+}
+
 interface SponsorLogoChecks {
   checkImageOrigin: (imageUrl: string) => SponsorLogoImageCheck;
   acceptsDetail: (logo: SponsorLogoAdminRecord) => boolean;
@@ -118,6 +129,16 @@ export interface SponsorLogoAdminWriteStore {
   ): Promise<
     | { status: "updated" | "unchanged" | "replay"; logo: SponsorLogoAdminRecord }
     | { status: SponsorLogoWriteRefusal | "not_found" | "conflict" }
+    | SponsorLogoAuditWriteFailure
+  >;
+  changePublication(
+    input: SponsorLogoPublication &
+      SponsorLogoChecks & {
+        acceptsPublishedValues: (logo: SponsorLogoAdminRecord) => boolean;
+      },
+  ): Promise<
+    | { status: "changed" | "replay"; logo: SponsorLogoAdminRecord }
+    | { status: SponsorLogoWriteRefusal | "not_found" | "conflict" | "not_publishable" }
     | SponsorLogoAuditWriteFailure
   >;
 }
@@ -221,8 +242,26 @@ const checksOf = (imageOrigins: readonly string[] | undefined): SponsorLogoCheck
     adminSponsorLogoDetailSchema.safeParse(sponsorLogoDetailOf(logo)).success,
 });
 
+// SPEC-110 §47.1 "Ordering" (PUBLISH): are the stored values ones the Input rules accept as they are? The create schema holds
+// those rules; it trims, so a stored value with spaces around it is refused first.
+const acceptsPublishedValues = (logo: SponsorLogoAdminRecord): boolean =>
+  [logo.displayName, logo.imageUrl, logo.linkUrl].every(
+    (value) => value === null || value === value.trim(),
+  ) &&
+  sponsorLogoCreateRequestSchema.safeParse({
+    display_name: logo.displayName,
+    image_url: logo.imageUrl,
+    link_url: logo.linkUrl,
+  }).success;
+
 function refusalOf(
-  status: SponsorLogoWriteRefusal | "no_event" | "multiple_events" | "not_found" | "conflict",
+  status:
+    | SponsorLogoWriteRefusal
+    | "no_event"
+    | "multiple_events"
+    | "not_found"
+    | "conflict"
+    | "not_publishable",
 ): SponsorLogoMutationResult {
   switch (status) {
     case "reused":
@@ -232,6 +271,7 @@ function refusalOf(
       return { kind: "rejected", code: "STATE_CONFLICT" };
     case "not_found":
       return { kind: "rejected", code: "RESOURCE_NOT_FOUND" };
+    case "not_publishable":
     case "origin":
       return { kind: "rejected", code: "DOMAIN_RULE_VIOLATION" };
     case "misconfigured":
@@ -281,6 +321,28 @@ export async function updateSponsorLogo(
   switch (result.status) {
     case "updated":
     case "unchanged":
+    case "replay":
+      return { kind: "success", status: 200, data: result.logo };
+    case "audit_write_failed":
+      return { kind: "audit_write_failed", failure: result.failure };
+    default:
+      return refusalOf(result.status);
+  }
+}
+
+/** API-ADM-CNT-021. */
+export async function changeSponsorLogoPublication(
+  store: SponsorLogoAdminWriteStore,
+  imageOrigins: readonly string[] | undefined,
+  input: SponsorLogoPublication,
+): Promise<SponsorLogoMutationResult> {
+  const result = await store.changePublication({
+    ...input,
+    ...checksOf(imageOrigins),
+    acceptsPublishedValues,
+  });
+  switch (result.status) {
+    case "changed":
     case "replay":
       return { kind: "success", status: 200, data: result.logo };
     case "audit_write_failed":

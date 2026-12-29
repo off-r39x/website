@@ -175,6 +175,7 @@ export {
   updateCurrentProfile,
 } from "./self-profile.ts";
 export {
+  changeSponsorLogoPublication,
   createSponsorLogo,
   listSponsorLogos,
   readSponsorLogo,
@@ -187,6 +188,7 @@ export {
   type SponsorLogoCreate,
   type SponsorLogoImageCheck,
   type SponsorLogoMutationResult,
+  type SponsorLogoPublication,
   type SponsorLogoReadResult,
   type SponsorLogoUpdate,
   sponsorLogoDetailOf,
