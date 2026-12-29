@@ -45,8 +45,8 @@ export interface PublicContentGuardOptions {
 }
 
 // SPEC-160 section 36.3: a failed denial Audit Event is an ERROR observability failure and is counted; the answer does not
-// change.
-function auditWriteFailed(
+// change. The mutation routes use it too, for the Audit Event of a rolled back business transaction (§36.1, OBS-ALT-035).
+export function auditWriteFailed(
   c: Context<ApiEnvironment>,
   failure: Exclude<CapabilityDenialFailure, null>,
   operationId: PublicContentOperationId,
