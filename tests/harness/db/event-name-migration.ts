@@ -54,7 +54,10 @@ type Catalog = Record<string, unknown[][]>;
 /**
  * The required catalog of the build released before the Event name migration: the current required catalog without the
  * one constraint row that migration adds. It is derived rather than fixed so that it holds whichever of the other open
- * migrations merge first; the old-build test proves it exactly equals a database migrated up to the file before.
+ * migrations numbered before it merge first; the old-build test proves it exactly equals a database migrated up to the
+ * file before. It does not hold once a migration numbered after the Event name file changes the schema contract (its
+ * table, column, constraint, index or sequence would stay in the derived catalog): that PR replaces this derivation with
+ * the fixed fixture of the build before the Event name file (tests/fixtures/db/required-catalog-<number>.json).
  */
 export function catalogBeforeEventNameMigration(current: Catalog): Catalog {
   const constraints = current.constraints ?? [];

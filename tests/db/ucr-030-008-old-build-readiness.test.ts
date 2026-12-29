@@ -38,8 +38,9 @@ import { testSessionOptions } from "../harness/db/session-options.ts";
 // The old build is reproduced without a production test hook: its migration set is a temporary copy of the repository
 // migrations before the Event name file (readiness runs with that directory as cwd), and its required catalog is the
 // current one without the new constraint row (catalogBeforeEventNameMigration). It is derived rather than a fixed
-// fixture so that the scenario holds whichever other open migration merges first; the first case proves that it equals
-// a database migrated up to the file before exactly. The next release applies the migrations up to that file only, from
+// fixture so that the scenario holds whichever other open migration numbered before it merges first; the first case
+// proves that it equals a database migrated up to the file before exactly. A later migration that changes the schema
+// contract breaks that equality, and its PR replaces the derivation with the fixed fixture of the build before this file. The next release applies the migrations up to that file only, from
 // its own temporary copy. The file is found by its name after the number, not by the number "0024".
 
 vi.mock("../../packages/db/src/schema-contract.ts", async (importOriginal) => {

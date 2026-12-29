@@ -46,12 +46,21 @@ let admin: Client;
 beforeAll(async () => {
   admin = new Client({ connectionString: sourceUrl });
   await admin.connect();
+  await expectUtcReadCommitted(admin);
   await prepareFoundationDatabase(admin);
 }, TIMEOUT);
 
 afterAll(async () => {
   await admin?.end();
 });
+
+/** TST-DB-002: setup and migration sessions run in UTC and READ COMMITTED. */
+async function expectUtcReadCommitted(client: Client): Promise<void> {
+  expect((await client.query("SHOW TimeZone")).rows[0].TimeZone).toBe("UTC");
+  expect((await client.query("SHOW transaction_isolation")).rows[0].transaction_isolation).toBe(
+    "read committed",
+  );
+}
 
 /** Inserts an Event with `name` in a savepoint of the open transaction and reports the outcome. */
 async function tryEventName(client: Client, name: string): Promise<Outcome> {
@@ -185,6 +194,7 @@ describe("TC-DB-012-002 TC-DB-012-003 a database with an Event name that holds C
     await migrator.connect();
     try {
       await migrator.query("SET ROLE app_migrator");
+      await expectUtcReadCommitted(migrator);
       await inCwd(nextRoot as string, () => runMigrations(migrator));
     } finally {
       await migrator.end();
@@ -248,6 +258,7 @@ describe("TC-DB-012-002 TC-DB-012-003 a database with an Event name that holds C
     }
     setup = new Client({ connectionString: url });
     await setup.connect();
+    await expectUtcReadCommitted(setup);
     await inCwd(oldRoot, () => prepareFoundationDatabase(setup));
     // Committed history that satisfies the CHECK: one Event, whose name the cases below break and put back.
     eventId = (
