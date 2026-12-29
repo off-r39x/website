@@ -115,6 +115,7 @@ const contract = JSON.parse(readFileSync(contractUrl, "utf8")) as SchemaContract
 // PR-L2-5a adds createEventRepository, the Event read and update of API-ADM-CNT-001 / 002 (34 -> 35; SPEC-110 §46,
 // UCR-110-030). This expectation changes by the specification (new Operations), not by the implementation.
 // The updated_at fragments of DB-TIM-004 stay inside packages/db and are not exported from the root.
+// PR-L1-3d adds createCheckoutReconciliationRepository (34 -> 35), the four transactions of the Checkout Attempt reconciliation.
 const EXPECTED_ROOT_EXPORTS = [
   "BusinessProfileNotFoundError",
   "DatabaseUnavailableError",
@@ -125,6 +126,7 @@ const EXPECTED_ROOT_EXPORTS = [
   "createCapabilityDenialRepository",
   "createCheckoutAttemptRepository",
   "createCheckoutContinuationRepository",
+  "createCheckoutReconciliationRepository",
   "createCurrentProfileRepository",
   "createDatabase",
   "createEntryPurchaseRepository",

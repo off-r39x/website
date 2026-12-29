@@ -24,6 +24,7 @@ import type {
   PaymentCheckoutCreator,
   PaymentLookup,
 } from "@off-r39x/application";
+import { checkoutReturnUrl } from "@off-r39x/application/checkout-reconciliation";
 import { currentLogCorrelation, type LogEvent } from "@off-r39x/observability";
 import type { ServiceResult } from "./result.ts";
 
@@ -211,7 +212,8 @@ export function createCheckoutActivationService(
   deps: CheckoutActivationDeps,
 ): CheckoutActivator & CheckoutContinuation {
   const { attempts, noop, creator, lookup, monotonicNow, logger } = deps;
-  const returnUrl = (orderRef: string): string => `${deps.webOrigin}/purchase/orders/${orderRef}`;
+  // One string for the first request and the scheduled reconciliation's re-send (PR-L1-3d, plan Q8).
+  const returnUrl = (orderRef: string): string => checkoutReturnUrl(deps.webOrigin, orderRef);
 
   /** A record carrying the request's correlation and Operation; a logger failure never changes the outcome (OBS-GEN-003). */
   const emit = (event: Omit<LogEvent, CorrelatedKey>): void => {
