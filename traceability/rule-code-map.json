@@ -3538,7 +3538,9 @@
         "TC-DEV-API-010-001",
         "TC-DEV-API-010-002",
         "TC-PAY-CHK-003-309",
-        "TC-DB-PAY-008-001"
+        "TC-DB-PAY-008-001",
+        "TC-DB-PAY-008-002",
+        "TC-DB-PAY-008-003"
       ],
       "notes": "No blind constraint retries; PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): 23514 and other constraint violations are thrown, not retried or turned into SOLD_OUT; PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): a constraint violation (23514) is thrown, not read again; a counter shortage at release is checked under the lock and before any change, and becomes a REL-REC-018 Case; a 23514 after that check is thrown as a defect (500); PR-L1-3b: the checkout transactions throw constraint violations and never retry them; implementation mapping only: PR-L1-3b repository (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-3c, the reconciliation is PR-L1-3d; G8 and Provider Contract Smoke are not executed): a 23505 on the Session ID is thrown, never retried"
     },
@@ -11041,7 +11043,8 @@
         "TC-PAY-CFM-001-001",
         "TC-INV-010-03-001",
         "TC-DB-PAY-008-001",
-        "TC-SEC-DB-001-019"
+        "TC-SEC-DB-001-019",
+        "TC-DB-PAY-008-002"
       ],
       "notes": "PR-L1-4b confirmEntryPurchase (SPEC-110 section 32.1; UCR-150-011, UCR-070-004; plan 20261226-l1-4b-confirm-entry-purchase v2)"
     },
@@ -11051,7 +11054,7 @@
         "packages/db/src/transactions/entry-confirmation.ts",
         "packages/application/src/entry-confirmation.ts"
       ],
-      "test_case_ids": ["TC-PAY-CFM-015-001"],
+      "test_case_ids": ["TC-PAY-CFM-015-001", "TC-DB-PAY-008-002", "TC-DB-PAY-008-003"],
       "notes": "PR-L1-4b confirmEntryPurchase (SPEC-110 section 32.1; UCR-150-011, UCR-070-004; plan 20261226-l1-4b-confirm-entry-purchase v2)"
     },
     {
@@ -11198,7 +11201,9 @@
         "TC-REL-PAY-017-008",
         "TC-REL-REC-021-002",
         "TC-DB-PAY-008-001",
-        "TC-SEC-DB-001-019"
+        "TC-SEC-DB-001-019",
+        "TC-DB-PAY-008-002",
+        "TC-DB-PAY-008-003"
       ],
       "notes": "PR-L1-4b confirmEntryPurchase (SPEC-110 section 32.1; UCR-150-011, UCR-070-004; plan 20261226-l1-4b-confirm-entry-purchase v2)"
     },

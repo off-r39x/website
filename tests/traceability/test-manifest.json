@@ -53126,7 +53126,9 @@
         "Full rollback and no Case; the next call is PAYMENT_REFERENCE_CONFLICT"
       ],
       "expected_provider_postconditions": [],
-      "expected_observability": [],
+      "expected_observability": [
+        "transaction() logs the driver's 23505 once for orders.confirm_entry_purchase as db.constraint_loser.completed with sqlstate 23505 and failure_class CONFLICT_LOSER; no TEMPORARY_FAILURE, no db.transaction.retry_scheduled, no reliability.retry.exhausted"
+      ],
       "sensitivity_class": "synthetic",
       "critical": true
     },
@@ -53178,6 +53180,69 @@
         "The build before the confirmation review grants stays Ready after them"
       ],
       "expected_db_postconditions": ["History unchanged; no DDL"],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-DB-PAY-008-002",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "REL-PAY-017",
+        "DB-PAY-008",
+        "REL-DB-002",
+        "DEV-AI-002"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [
+        "uq_payment_bindings_stripe_payment_intent_id"
+      ],
+      "preconditions": "Real PG17 database over verified TLS; the caller's transaction runs as app_api_runtime and inserts its own row first; synthetic Orders, Bindings and Receipts written by the administrator (tests/harness/db/entry-confirmation-fixtures.ts); the race is made by an advisory-lock barrier, not a sleep",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "confirmEntryPurchaseOnTransaction rethrows the driver's 23505 of the Binding correlation, and isPaymentReferenceRace is true for it"
+      ],
+      "expected_db_postconditions": [
+        "After the caller's ROLLBACK neither the caller's own row nor any write of the confirmation remains (Order, Allocations, counters, Tickets, request, Binding, Case, Receipt)"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-DB-PAY-008-003",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "DEV-AI-002",
+        "REL-PAY-017",
+        "REL-DB-002"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [
+        "uq_payment_bindings_stripe_payment_intent_id",
+        "uq_payment_bindings_stripe_charge_id"
+      ],
+      "preconditions": "No database: a recording client that rejects every statement; synthetic values only",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "confirmEntryPurchaseOnTransaction refuses a Receipt and every malformed input with RangeError before any statement; a valid input sends its first statement",
+        "isPaymentReferenceRace is true only for 23505 on the PaymentIntent or Charge unique constraint, false for any other constraint, SQLSTATE or value"
+      ],
+      "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
       "expected_observability": [],
       "sensitivity_class": "synthetic",

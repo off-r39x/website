@@ -9,6 +9,7 @@
 // backends blocked (pg_stat_activity wait_event_type = 'Lock') before it releases. The verdict is counts and the final
 // database state, never which request wins. Needs TEST_DATABASE_URL and TEST_DATABASE_CA and fails (it does not skip)
 // without them. Synthetic data only. Written before the implementation (C1): the types of the function are not imported.
+import { createHash, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import type { LogEvent } from "@off-r39x/observability";
 import { Client, type Pool } from "pg";
@@ -315,6 +316,27 @@ async function referenceRace(
     expect(events.filter((event) => event.event_name === "db.transaction.retry_scheduled")).toEqual(
       [],
     );
+    // The driver's 23505 leaves the transaction as it is (plan v2.1, F-6): logged once as a constraint loser with its
+    // SQLSTATE, never as a temporary failure, and no retry budget is spent (REL-DB-002).
+    const failures = events.filter(
+      (event) =>
+        (event as { query_name?: string }).query_name === "orders.confirm_entry_purchase" &&
+        (event as { sqlstate?: string }).sqlstate !== undefined,
+    );
+    expect(failures).toHaveLength(1);
+    expect(failures[0]).toMatchObject({
+      event_name: "db.constraint_loser.completed",
+      sqlstate: "23505",
+      failure_class: "CONFLICT_LOSER",
+    });
+    expect(
+      events.filter(
+        (event) => (event as { failure_class?: string }).failure_class === "TEMPORARY_FAILURE",
+      ),
+    ).toEqual([]);
+    expect(events.filter((event) => event.event_name === "reliability.retry.exhausted")).toEqual(
+      [],
+    );
     expect(
       await observeConfirmation(admin, [order]),
       "Order, Allocations, counters, Tickets, request, Binding, Case and Receipt are as before",
@@ -351,5 +373,89 @@ describe("TC-DB-PAY-008-001 a unique violation on the Payment Binding between th
 
   it("TC-DB-PAY-008-001 Charge ID: the same", async () => {
     await referenceRace("stripe_charge_id");
+  }, 30000);
+});
+
+// ---- 23505 on the caller's transaction (plan v2.1, section 3.2: API-ADM-REC-004) -------------------------------------
+
+describe("TC-DB-PAY-008-002 on the caller's own transaction, a unique violation of the Binding correlation leaves as the driver's 23505, told apart by isPaymentReferenceRace, and the caller's rollback leaves nothing, its own earlier statement included (REL-PAY-017, DB-PAY-008, REL-DB-002)", () => {
+  it("TC-DB-PAY-008-002 a statement of the caller first, then the confirmation: the 23505 is thrown, and after ROLLBACK neither that row nor any confirmation write remains", async () => {
+    const order = await seedConfirmationOrder(admin, { quantities: [2] });
+    const other = await seedConfirmationOrder(admin);
+    const payment = syntheticPayment();
+    const input = confirmInput(order, { payment, receipt: null });
+    const before = await observeConfirmation(admin, [order]);
+    const lockKey = Number(order.bindingId) + 4_200_000;
+    const pool = runtimePool(url as string, ca, 1);
+    const holder = new Client({ connectionString: url });
+    await holder.connect();
+    let hook: ConfirmationFault | undefined;
+    const eventId = `evt_test_${randomUUID().replaceAll("-", "")}`;
+    try {
+      hook = await installBindingUpdateHook(
+        admin,
+        order.bindingId,
+        "stripe_payment_intent_id",
+        lockKey,
+      );
+      const client = await pool.connect();
+      try {
+        await client.query("BEGIN");
+        // The caller's own statement before the confirmation (as API-ADM-REC-004 inserts its Transport Idempotency record).
+        await client.query(
+          `INSERT INTO app.webhook_receipts(stripe_event_id, event_type, stripe_object_id, livemode, processing_state,
+                                            payload_sha256, canonical_snapshot)
+           VALUES ($1, 'checkout.session.completed', $2, false, 'RECEIVED', $3, $4::jsonb)`,
+          [
+            eventId,
+            order.sessionId,
+            createHash("sha256").update(eventId).digest(),
+            JSON.stringify({ event_id: eventId }),
+          ],
+        );
+        await holder.query("BEGIN");
+        await holder.query("SELECT pg_advisory_xact_lock($1::bigint)", [lockKey]);
+        // The rejection itself is kept (settle() keeps only its message), so the driver's error can be checked.
+        const call = db.confirmEntryPurchaseOnTransaction(client, input as never).then(
+          (value): { value: unknown } => ({ value }),
+          (error: unknown): { error: unknown } => ({ error }),
+        );
+        try {
+          await untilBlocked(admin, 1);
+          await admin.query(
+            "UPDATE app.payment_bindings SET stripe_payment_intent_id = $2 WHERE id = $1::bigint",
+            [other.bindingId, payment.paymentIntentId],
+          );
+        } finally {
+          await holder.query("COMMIT");
+        }
+        const outcome = await call;
+        expect(outcome).toHaveProperty("error");
+        const error = (outcome as { error: unknown }).error;
+        expect(error).toMatchObject({ code: "23505" });
+        expect(db.isPaymentReferenceRace(error)).toBe(true);
+        await client.query("ROLLBACK");
+      } finally {
+        client.release();
+      }
+      expect(await hook.fired()).toBe(1);
+      expect(
+        (
+          await admin.query(
+            "SELECT count(*)::int AS n FROM app.webhook_receipts WHERE stripe_event_id = $1",
+            [eventId],
+          )
+        ).rows[0].n,
+        "the caller's own row is rolled back too",
+      ).toBe(0);
+      expect(
+        await observeConfirmation(admin, [order]),
+        "Order, Allocations, counters, Tickets, request, Binding, Case and Receipt are as before",
+      ).toEqual(before);
+    } finally {
+      await hook?.remove();
+      await holder.end();
+      await pool.end();
+    }
   }, 30000);
 });
