@@ -2,6 +2,8 @@
 // exactly one statement inside transaction(): the Event count and the rows come from the same snapshot, so they are mutually
 // consistent, and transaction() retries 40001, 40P01 and 55P03 (SPEC-150 REL-DB-001, REL-DB-011).
 // The "current Event" is the only Event there is: with no Event or with two or more, no row is selected.
+// The list reads `limit + 1` rows to know `hasMore`, and the `limit + 1`-th row is returned as `lookahead` so that the route
+// judges it too (it is a row read from the database, API-ADM-READ-004 item 1).
 // Every Publication State is read. The two instants are returned as the wire text the statement makes ('out-of-range' for one the
 // wire cannot carry), so the API's response schema sees what is stored (API-ADM-READ-004); nothing is converted or repaired here.
 import type { Pool, QueryResultRow } from "pg";
@@ -22,7 +24,13 @@ export type FaqListItemRow = {
 export type FaqDetailRow = FaqListItemRow & { answer: string };
 
 export type FaqList =
-  | { kind: "listed"; items: FaqListItemRow[]; hasMore: boolean }
+  | {
+      kind: "listed";
+      items: FaqListItemRow[];
+      hasMore: boolean;
+      /** The `limit + 1`-th row, read only to know there is more (not part of the page); null when there is none. */
+      lookahead: FaqListItemRow | null;
+    }
   | { kind: "multiple_events" }
   | { kind: "unavailable" };
 export type FaqRead =
@@ -104,6 +112,7 @@ export function createFaqItemRepository(pool: Pool) {
         kind: "listed",
         items: items.slice(0, page.limit),
         hasMore: items.length > page.limit,
+        lookahead: items[page.limit] ?? null,
       };
     },
 

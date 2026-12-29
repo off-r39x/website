@@ -114,6 +114,9 @@ export function createAdminFaqsRoutes(dependencies: AdminFaqsRouteDependencies) 
         );
         // Checked before the cursor is built from the last item.
         const items = checked(faqListItemsSchema, data.items);
+        // The row read only to know there is a next page is a row read from the database too: one the response schema refuses
+        // fails the whole list (API-ADM-READ-004 item 1), never a silent 200 for this page.
+        if (data.lookahead !== null) checked(adminFaqListItemSchema, data.lookahead);
         const last = items.at(-1);
         const nextCursor =
           data.hasMore && last

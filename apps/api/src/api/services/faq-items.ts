@@ -26,7 +26,13 @@ export interface FaqItemStore {
     filter: FaqListFilter,
     page: { after: FaqListPosition | undefined; limit: number },
   ): Promise<
-    | { kind: "listed"; items: FaqListItemRecord[]; hasMore: boolean }
+    | {
+        kind: "listed";
+        items: FaqListItemRecord[];
+        hasMore: boolean;
+        /** The `limit + 1`-th row, read only to know there is more; null when there is none. */
+        lookahead: FaqListItemRecord | null;
+      }
     | { kind: "multiple_events" }
     | { kind: "unavailable" }
   >;
@@ -48,11 +54,21 @@ const temporary = { kind: "temporary", code: "DATABASE_TEMPORARY_FAILURE" } as c
 export async function listFaqItems(
   store: FaqItemStore,
   input: { filter: FaqListFilter; after: FaqListPosition | undefined; limit: number },
-): Promise<FaqReadResult<{ items: FaqListItemRecord[]; hasMore: boolean }>> {
+): Promise<
+  FaqReadResult<{
+    items: FaqListItemRecord[];
+    hasMore: boolean;
+    lookahead: FaqListItemRecord | null;
+  }>
+> {
   const result = await store.list(input.filter, { after: input.after, limit: input.limit });
   if (result.kind === "unavailable") return temporary;
   if (result.kind === "multiple_events") return { kind: "inconsistent" };
-  return { kind: "success", status: 200, data: { items: result.items, hasMore: result.hasMore } };
+  return {
+    kind: "success",
+    status: 200,
+    data: { items: result.items, hasMore: result.hasMore, lookahead: result.lookahead },
+  };
 }
 
 export async function readFaqItem(
