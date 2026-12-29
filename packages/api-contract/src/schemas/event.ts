@@ -3,13 +3,19 @@ import { expectedUpdatedAtSchema } from "./admin-content-common.ts";
 import { isoUtcTimestampSchema } from "./common.ts";
 import { publicEventSchema } from "./public.ts";
 
+// A stored time in a response: SPEC-110 §41 API-ADM-READ-004 item 1 limits it to the years 0001-9999. The shared
+// isoUtcTimestampSchema is left as it is, because a request's `expected_updated_at` in year 0000 is a 409 (UCR-110-030), not a 400.
+const storedTimestampSchema = isoUtcTimestampSchema.refine((value) => !value.startsWith("0000-"));
+
 /**
  * API-ADM-CNT-001 / 002: the Event's eleven items. It checks form and invariants only (SPEC-110 §41 API-ADM-READ-004): the writing
  * rules of the text fields are not applied to a stored value, so an Administrator can see and correct it.
  */
 export const adminEventSchema = publicEventSchema.extend({
   name: z.string().min(1),
-  updated_at: isoUtcTimestampSchema,
+  starts_at: storedTimestampSchema.nullable(),
+  ends_at: storedTimestampSchema.nullable(),
+  updated_at: storedTimestampSchema,
 });
 export type AdminEvent = z.infer<typeof adminEventSchema>;
 
