@@ -63,6 +63,7 @@ import {
   setInventoryHeld,
   setOfferingHeld,
 } from "../harness/db/order-release-fixtures.ts";
+import { BC_INSTANT, setInstant } from "../harness/db/timestamp-range.ts";
 
 const url = process.env.TEST_DATABASE_URL;
 const caPath = process.env.TEST_DATABASE_CA;
@@ -882,5 +883,30 @@ describe("TC-REL-DB-009-008 DB failure and an unknown COMMIT result (REL-DB-009,
     expect(retry.status).toBe(200);
     expect(await dataOf(retry)).toEqual(await CANCELED_ITEM(order));
     expect(await observe([order])).toEqual(mid);
+  });
+});
+
+describe("TC-API-003-215 cancelling an Order whose created_at is out of range commits the release and answers 500 (API-ORD-002, API-IDM-004, DEV-API-003, SPEC-110 §21, §30)", () => {
+  it("TC-API-003-215 the Order is CANCELED, its Allocations RELEASED, the counters lowered and one record kept; the same key again is 500 with the one record", async () => {
+    const { eventId, people } = await world();
+    const me = first(people);
+    const { order } = await seedUnpaid(me, eventId, "COMPOSITE", { attempts: [] });
+    await setInstant(admin, "orders.created_at", order.id, BC_INSTANT);
+    const before = await observe([order]);
+    const r = appFor(me);
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const res = await r.cancel(order.ref);
+      expect(res.status).toBe(500);
+      const error = await errorOf(res);
+      expect(error.code).toBe("INTERNAL_ERROR");
+      expect(error.details).toBeNull();
+      expect(res.headers.get("X-Request-Id")).toBeTruthy();
+      expect(error).toMatchObject({ request_id: res.headers.get("X-Request-Id") });
+      const after = await observe([order]);
+      expectCancelled(after, before, order);
+      expect(after.records).toHaveLength(1);
+    }
+    expect(r.closer.calls).toEqual([]);
+    expect(await counterMismatches(admin, scopeOf([order]))).toEqual([]);
   });
 });
