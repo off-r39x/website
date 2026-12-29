@@ -116,9 +116,12 @@ const contract = JSON.parse(readFileSync(contractUrl, "utf8")) as SchemaContract
 // PR-L1-3d adds createCheckoutReconciliationRepository (34 -> 35), the four transactions of the Checkout Attempt reconciliation.
 // PR-L2-5d-1 adds createSponsorLogoAdminRepository for API-ADM-CNT-017 / 018 (35 -> 36; the plan's C3 names it, written first here so
 // that the count fails until C3). PR-L2-5d-2 / 5d-3 extend the same repository and add no root export.
+// PR-L2-5c-1 adds createAnnouncementAdminRepository for API-ADM-CNT-009 / 010 (36 -> 37 after PR-L1-3d and PR-L2-5d-1; the plan's
+// C3 names it, written first here so that the count fails until C3). PR-L2-5c-2 / 5c-3 extend the same repository and add no root
+// export.
 // PR-L1-4b adds createEntryConfirmationRepository (the Entry purchase confirmation, SPEC-110 section 32.1),
 // confirmEntryPurchaseOnTransaction (the same transaction on a caller's own, for API-ADM-REC-004) and
-// isPaymentReferenceRace (the REL-PAY-017 23505 of the Binding correlation) (36 -> 39).
+// isPaymentReferenceRace (the REL-PAY-017 23505 of the Binding correlation) (37 -> 40).
 const EXPECTED_ROOT_EXPORTS = [
   "BusinessProfileNotFoundError",
   "DatabaseUnavailableError",
@@ -127,6 +130,7 @@ const EXPECTED_ROOT_EXPORTS = [
   "classifyDatabaseError",
   "computeMigrationSetHash",
   "confirmEntryPurchaseOnTransaction",
+  "createAnnouncementAdminRepository",
   "createCapabilityDenialRepository",
   "createCheckoutAttemptRepository",
   "createCheckoutContinuationRepository",
@@ -219,13 +223,13 @@ describe("TC-DEV-DB-001-001 db package public surface", () => {
     expect(contract.schemas.map(([name]) => name)).toContain("app");
   });
 
-  it("TC-DEV-DB-001-001 @off-r39x/db root exports exactly the 39 runtime names", async () => {
+  it("TC-DEV-DB-001-001 @off-r39x/db root exports exactly the 40 runtime names", async () => {
     const rootModule = await import("@off-r39x/db");
 
     // (4) runtime exports only; type-only exports are erased and out of scope. Importing the
     // package must not open a connection: createDatabase is never called here.
     expect(Object.keys(rootModule).sort()).toEqual(EXPECTED_ROOT_EXPORTS);
-    expect(EXPECTED_ROOT_EXPORTS).toHaveLength(39);
+    expect(EXPECTED_ROOT_EXPORTS).toHaveLength(40);
     // The schema is intentionally not part of the root surface.
     expect(rootModule).not.toHaveProperty("businessProfiles");
     expect(rootModule).not.toHaveProperty("roleAssignments");
@@ -237,6 +241,7 @@ describe("TC-DEV-DB-001-001 db package public surface", () => {
     expect(rootModule).not.toHaveProperty("expectedUpdatedAtParameter");
     expect(rootModule).not.toHaveProperty("updatedAtWireSql");
     expect(rootModule).not.toHaveProperty("timestampWireSql");
+    expect(rootModule).not.toHaveProperty("timestampMicrosecondSql");
   });
 });
 
