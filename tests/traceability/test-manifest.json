@@ -16766,7 +16766,8 @@
         "PR-L2-5d-1: @off-r39x/db root also exports createSponsorLogoAdminRepository (the Sponsor Logo reads of API-ADM-CNT-017 / 018), so it exports exactly the 36 runtime names (with createCheckoutReconciliationRepository of PR-L1-3d)",
         "PR-L2-5a: @off-r39x/db root also exports createEventRepository (the Event read and update of API-ADM-CNT-001 / 002), so it exports exactly the 38 runtime names (with createAnnouncementAdminRepository of PR-L2-5c-1)",
         "PR-L2-5c-1: @off-r39x/db root also exports createAnnouncementAdminRepository (the reads of API-ADM-CNT-009 / 010); with createCheckoutReconciliationRepository of PR-L1-3d and createSponsorLogoAdminRepository of PR-L2-5d-1 it exports exactly the 37 runtime names",
-        "PR-L2-5b-1: @off-r39x/db root also exports createFaqItemRepository (the reads of API-ADM-CNT-003 / 004), so it exports exactly the 39 runtime names (with createEventRepository of PR-L2-5a, createAnnouncementAdminRepository of PR-L2-5c-1, createSponsorLogoAdminRepository of PR-L2-5d-1 and createCheckoutReconciliationRepository of PR-L1-3d)"
+        "PR-L2-5b-1: @off-r39x/db root also exports createFaqItemRepository (the reads of API-ADM-CNT-003 / 004), so it exports exactly the 39 runtime names (with createEventRepository of PR-L2-5a, createAnnouncementAdminRepository of PR-L2-5c-1, createSponsorLogoAdminRepository of PR-L2-5d-1 and createCheckoutReconciliationRepository of PR-L1-3d)",
+        "PR-L1-4b: @off-r39x/db root also exports createEntryConfirmationRepository, confirmEntryPurchaseOnTransaction and isPaymentReferenceRace (the Entry purchase confirmation of SPEC-110 section 32.1 and its REL-PAY-017 23505 test), so it exports exactly the 42 runtime names"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -19786,7 +19787,7 @@
       "expected_http": null,
       "expected_domain_postconditions": [
         "For each of events, faq_items, announcements, sponsor_logos, entry_ticket_offerings, karaoke_sales_configurations, goods and goods_inventory the Drizzle table name, schema app, column order, SQL type, NOT NULL, identity always (none on goods_inventory) and default expressions equal the hand written golden and schema-contract.json",
-        "The CHECK expressions equal the golden text exactly and match the contract definitions by column, literal, number and NULL test; constraint counts per table are 5, 4, 4, 9, 13, 10, 8 and 6, all named",
+        "The CHECK expressions equal the golden text exactly and match the contract definitions by column, literal, number and NULL test; constraint counts per table are 5, 4, 4, 9, 15, 12, 10 and 6 (migration 0024 adds the DB-SAL-003 name CHECK and the DB-MNY-003 unit_amount limit CHECK to each of the three sales configuration tables), all named",
         "Foreign keys reference events(id) or goods(id) with ON DELETE RESTRICT; the three section 13 indexes carry the golden columns and the published_at DESC order and equal the contract pg_get_indexdef strings",
         "Every bigint column (id, event_id, unit_amount, goods_id) is lossless PgBigInt64; contract rows of the eight tables and the seven identity sequences equal the golden"
       ],
@@ -19842,7 +19843,7 @@
       "expected_db_postconditions": [
         "The journal lists 0001_foundation, 0002_audit_events and 0003_public_content_sales once each with the source hashes of the bundled files, and a second runMigrations leaves it unchanged",
         "The eight tables have exactly 93 columns in attnum order with the specified types, NOT NULL, identity always on id (none on goods_inventory) and the defaults gen_random_uuid(), transaction_timestamp(), Asia/Tokyo, DRAFT, 0, 15 and 5",
-        "Exactly 59 named constraints and 18 valid indexes equal the golden definitions; only the three SPEC-100 section 13 indexes exist besides PK and UNIQUE",
+        "Exactly 65 named constraints (59 of 0003 and the six DB-SAL-003 / DB-MNY-003 CHECKs of migration 0024 on the three sales tables) and 18 valid indexes equal the golden definitions; only the three SPEC-100 section 13 indexes exist besides PK and UNIQUE",
         "Every table is owned by app_migrator with row level security off, there are seven identity sequences and no time column is timestamp without time zone",
         "The live catalog equals the release schema contract (requiredCatalog), checked directly and not only through readiness, and lists all eight tables",
         "public_ref is a database generated v4 UUID; a duplicate public_ref is 23505 uq_<table>_public_ref, a duplicate id is 23505 pk_<table>, and an explicit id without OVERRIDING SYSTEM VALUE is refused (428C9)"
@@ -19980,7 +19981,7 @@
         "Money is a non negative bigint with a three letter upper case currency; quantities are integers"
       ],
       "expected_db_postconditions": [
-        "Per sales table: unit_amount 0 and a value above 2^53 are accepted and -1 is 23514 ck_<table>_unit_amount; currency JPY is accepted and jpy, Jpy, JP, JPYY, JP1 and an empty string are 23514 ck_<table>_currency; purchase_limit 1 is accepted and 0 and -1 are 23514 ck_<table>_purchase_limit; a value beyond the integer range is 22003",
+        "Per sales table: unit_amount 0 and 99,999,999 (the DB-MNY-003 limit; a larger value is TC-DB-011-001) are accepted and read back unchanged and -1 is 23514 ck_<table>_unit_amount; currency JPY is accepted and jpy, Jpy, JP, JPYY, JP1 and an empty string are 23514 ck_<table>_currency; purchase_limit 1 is accepted and 0 and -1 are 23514 ck_<table>_purchase_limit; a value beyond the integer range is 22003",
         "entry_ticket_offerings and goods_inventory: capacity 0 is accepted; held_quantity and committed_quantity of -1 are 23514 on their own CHECK; omitted counters default to 0",
         "capacity of -1 is 23514 and, with the capacity CHECK dropped in a rolled back transaction, names ck_..._sales_capacity (entry) or ck_..._saleable_capacity (inventory); an omitted required column is 23502",
         "No row is committed by this case"
@@ -31763,7 +31764,7 @@
         "readPublicEvent: no Event is none, one is found with every public column, nullable columns null and timestamps as UTC ISO with milliseconds, two are multiple with neither row",
         "listPublishedFaqs / listPublishedAnnouncements / listPublishedSponsorLogos return PUBLISHED rows only (DRAFT / ARCHIVED rows, which would sort first, never appear), by sort_order ASC, public_ref ASC (negative first, equal values by ref and not by insertion order), published_at DESC, public_ref DESC and sort_order ASC, public_ref ASC; link_url NULL is kept; no PUBLISHED row or no Event is ok with no items; two Events are multiple_events with no row",
         "readPublishedAnnouncement: a PUBLISHED ref is found; a DRAFT, an ARCHIVED and an unknown ref are the same not_found; a hostile string is a value and deletes nothing; a PUBLISHED row with a NULL published_at is returned with publishedAt null (the API refuses it); no Event is not_found; two Events are multiple_events",
-        "listEntryOfferings returns every Offering (SUSPENDED and out-of-period too) by created_at ASC, public_ref ASC with hasRemainingCapacity from capacity - held - committed > 0 (held > 0, held + committed = capacity and capacity 0 give false), unit_amount 9007199254740993 as a string, no counter key or value, and salesNotStarted / salesClosed from statement_timestamp() < sales_starts_at and >= sales_ends_at compared in timestamptz (a start or end differing by microseconds is judged correctly); the result has no now",
+        "listEntryOfferings returns every Offering (SUSPENDED and out-of-period too) by created_at ASC, public_ref ASC with hasRemainingCapacity from capacity - held - committed > 0 (held > 0, held + committed = capacity and capacity 0 give false), unit_amount 99999999 (the DB-MNY-003 limit) as a decimal string, no counter key or value, and salesNotStarted / salesClosed from statement_timestamp() < sales_starts_at and >= sales_ends_at compared in timestamptz (a start or end differing by microseconds is judged correctly); the result has no now",
         "An unreachable database is returned as unavailable by all six reads (not thrown, not an empty result)"
       ],
       "expected_db_postconditions": [
@@ -32792,7 +32793,7 @@
       "expected_db_postconditions": [
         "The journal lists 0001_foundation to 0006_orders_payments once each with the bundled source hashes, and a second runMigrations leaves it unchanged",
         "The seven tables have 12 + 13 + 10 + 11 + 15 + 13 + 15 columns in attnum order equal to the golden (types, NOT NULL, identity always on id, defaults, and the generated columns line_total_amount and payment_deadline_at with their expressions)",
-        "Exactly 69 named constraints and 41 valid indexes equal the golden definitions, all validated and not deferrable; owner app_migrator, row level security off, seven bigint identity sequences, 25 time columns all timestamptz; the live catalog equals requiredCatalog",
+        "Exactly 73 named constraints (69 of 0006 and the four DB-SAL-003 / DB-MNY-003 CHECKs of migration 0024 on orders and order_items) and 41 valid indexes equal the golden definitions, all validated and not deferrable; owner app_migrator, row level security off, seven bigint identity sequences, 25 time columns all timestamptz; the live catalog equals requiredCatalog",
         "public_ref of orders and checkout_attempts is a database generated v4 UUID refused as a duplicate by uq_<table>_public_ref; ids are GENERATED ALWAYS (428C9) and a duplicate id is 23505 pk_orders"
       ],
       "expected_provider_postconditions": [],
@@ -32987,7 +32988,7 @@
       "expected_db_postconditions": [
         "An item whose purpose or currency differs from its Order's, or whose Order is absent, is 23503 fk_order_items_order; a composite-purpose Order takes an Entry item and a Goods item",
         "Once an item exists, changing the Order's currency or purpose is 23503 fk_order_items_order and the Order is unchanged",
-        "line_total_amount equals unit_amount * quantity in bigint (3000000000 x 3 = 9000000000), cannot be written (428C9), follows an UPDATE of quantity, and a bigint overflow is 22003"
+        "line_total_amount equals unit_amount * quantity in bigint (20000000 x 3 = 60000000, within the DB-MNY-003 limit), cannot be written (428C9), follows an UPDATE of quantity (x 4 = 80000000), and a bigint overflow is 22003 (the generated column is computed before the CHECKs of migration 0024)"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [],
@@ -36852,6 +36853,206 @@
       "critical": true
     },
     {
+      "test_case_id": "TC-DB-010-001",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "TST-DB-010",
+        "DB-SAL-003",
+        "BR-SAL-010",
+        "TST-DB-005"
+      ],
+      "system_invariant_ids": ["INV-010-09"],
+      "api_operation_ids": [],
+      "db_constraint_names": [
+        "ck_entry_ticket_offerings_name",
+        "ck_karaoke_sales_configurations_name",
+        "ck_goods_name",
+        "ck_order_items_item_name_snapshot"
+      ],
+      "preconditions": "Independent real PG17 database (server_encoding UTF8) with every migration applied by app_migrator (tests/db/sl-2-sale-limit-checks.test.ts); each value is written by the administrator connection in its own savepoint inside a transaction the case rolls back; parents that satisfy every CHECK; synthetic data only",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "No business mutation"
+      ],
+      "expected_db_postconditions": [
+        "On entry_ticket_offerings.name, karaoke_sales_configurations.name, goods.name and order_items.item_name_snapshot, by INSERT and by UPDATE of a valid row: an empty value, U+0020 only, U+3000 only, spaces only, 201 code points (also 201 four-byte characters), C0 (U+0001, an inner tab or line feed, U+001F), DEL, C1 (U+0080, U+0085, U+009F) and a leading or trailing U+0020, U+3000, U+00A0, U+FEFF, U+2028, U+2029, U+0009, U+1680, U+205F, U+2000, U+200A or U+202F are refused with 23514 naming that column's CHECK",
+        "One character, 200 four-byte characters (400 UTF-16 code units), 200 code points mixing four-byte characters, and inner U+0020, U+3000 and U+00A0 are accepted by INSERT and UPDATE and stored unchanged (char_length equals the code point count); server_encoding is UTF8"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-DB-010-002",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "TST-DB-010",
+        "DB-SAL-003",
+        "SPEC-100-61",
+        "DB-MIG-005",
+        "BR-SAL-002",
+        "SPEC-170-22-7"
+      ],
+      "system_invariant_ids": ["INV-010-01"],
+      "api_operation_ids": [],
+      "db_constraint_names": [
+        "ck_entry_ticket_offerings_name",
+        "ck_karaoke_sales_configurations_name",
+        "ck_goods_name",
+        "ck_order_items_item_name_snapshot"
+      ],
+      "preconditions": "A second real PG17 database created by the file, migrated by app_migrator only up to the migration before the NNNN_sale_name_amount_limits.sql file (a temporary copy of the repository migrations, found by the name after the number); committed synthetic history that satisfies every CHECK (a Business Profile, an Event, an Entry Ticket Offering, a Karaoke Sales Configuration, a Goods, an Entry Order and a Goods Order with one line each); for each CHECK one committed UPDATE makes one row break it, and is put back after the case; the sale limit migration is applied with runMigrations from a temporary directory holding the migrations up to it",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "No business mutation; no row is corrected"
+      ],
+      "expected_db_postconditions": [
+        "For each of the four name CHECKs (a leading U+0020 Offering name, a C1 Karaoke name, a 201-code-point Goods name, an item_name_snapshot of spaces only): the migration fails with 23514 naming that CHECK; every row of every app table, the journal included, is unchanged; the journal still ends before the sale limit migration; none of the ten CHECKs exists in pg_constraint (none is left NOT VALID)"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-DB-011-001",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "TST-DB-011",
+        "DB-MNY-003",
+        "BR-SAL-011",
+        "TST-DB-005"
+      ],
+      "system_invariant_ids": ["INV-010-09"],
+      "api_operation_ids": [],
+      "db_constraint_names": [
+        "ck_entry_ticket_offerings_unit_amount_limit",
+        "ck_karaoke_sales_configurations_unit_amount_limit",
+        "ck_goods_unit_amount_limit",
+        "ck_order_items_unit_amount_limit",
+        "ck_order_items_line_total_amount_limit",
+        "ck_orders_total_amount_limit"
+      ],
+      "preconditions": "Independent real PG17 database (server_encoding UTF8) with every migration applied by app_migrator (tests/db/sl-2-sale-limit-checks.test.ts); each value is written by the administrator connection in its own savepoint inside a transaction the case rolls back; parents that satisfy every CHECK; synthetic data only",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "No business mutation"
+      ],
+      "expected_db_postconditions": [
+        "On the three sales unit_amount columns and orders.total_amount, by INSERT and by UPDATE: 0 and 99,999,999 are accepted; 100,000,000, 9007199254740993 and the largest bigint are refused with 23514 naming the column's limit CHECK; -1 is still refused by the existing >= 0 CHECK",
+        "order_items: 99,999,999 x 1 is accepted with line_total_amount 99999999; 100,000,000 is refused by ck_order_items_unit_amount_limit itself on INSERT and UPDATE (shown with ck_order_items_line_total_amount_limit dropped inside the rolled-back transaction, since a unit price above the limit always gives a line total above it); 33,333,333 x 3 is accepted; 50,000,000 x 2, 99,999,999 x 2, 1 x 100,000,000 and 99,999,999 x 2,147,483,647 are refused with 23514 ck_order_items_line_total_amount_limit (not the generated-column overflow 22003); an UPDATE of the quantity from 3 to 4 is refused and leaves the row as it was"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-DB-011-002",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "TST-DB-011",
+        "DB-MNY-003",
+        "SPEC-100-61",
+        "DB-MIG-005",
+        "BR-SAL-002",
+        "PAY-ORD-008",
+        "SPEC-170-22-7"
+      ],
+      "system_invariant_ids": ["INV-010-01"],
+      "api_operation_ids": [],
+      "db_constraint_names": [
+        "ck_entry_ticket_offerings_unit_amount_limit",
+        "ck_karaoke_sales_configurations_unit_amount_limit",
+        "ck_goods_unit_amount_limit",
+        "ck_order_items_unit_amount_limit",
+        "ck_order_items_line_total_amount_limit",
+        "ck_orders_total_amount_limit"
+      ],
+      "preconditions": "A second real PG17 database created by the file, migrated by app_migrator only up to the migration before the NNNN_sale_name_amount_limits.sql file (a temporary copy of the repository migrations, found by the name after the number); committed synthetic history that satisfies every CHECK (a Business Profile, an Event, an Entry Ticket Offering, a Karaoke Sales Configuration, a Goods, an Entry Order and a Goods Order with one line each); for each CHECK one committed UPDATE makes one row break it, and is put back after the case; the sale limit migration is applied with runMigrations from a temporary directory holding the migrations up to it",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "No business mutation; no amount is corrected"
+      ],
+      "expected_db_postconditions": [
+        "For each of the six amount CHECKs (a unit price of 100,000,000 on each sales table and on an Order Item, an Order Item of 50,000,000 x 2, an Order total of 100,000,000): the migration fails with 23514 naming a CHECK the row breaks; every row of every app table, the journal included, is unchanged; the journal still ends before the sale limit migration; none of the ten CHECKs exists in pg_constraint (none is left NOT VALID)",
+        "Once every row satisfies the CHECKs the same database takes the migration: the journal gains exactly that version, the ten CHECKs exist with convalidated true, and every other row is kept"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-INF-HLT-006-025",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "INF-HLT-006",
+        "SPEC-170-22-8",
+        "SPEC-170-22-9",
+        "REL-DB-012",
+        "INF-RBK-002",
+        "DB-MIG-003"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [
+        "ck_entry_ticket_offerings_name",
+        "ck_karaoke_sales_configurations_name",
+        "ck_goods_name",
+        "ck_order_items_item_name_snapshot",
+        "ck_entry_ticket_offerings_unit_amount_limit",
+        "ck_karaoke_sales_configurations_unit_amount_limit",
+        "ck_goods_unit_amount_limit",
+        "ck_order_items_unit_amount_limit",
+        "ck_order_items_line_total_amount_limit",
+        "ck_orders_total_amount_limit"
+      ],
+      "preconditions": "Independent real PG17 database in UTC and READ COMMITTED; only the repository migrations before the NNNN_sale_name_amount_limits.sql file applied (the build released before 0024, which holds 0023); synthetic history committed before 0024 runs, at the boundaries the new CHECKs accept (an Entry Ticket Offering and an Order Item named with 200 four-byte characters, a Karaoke Sales Configuration name with inner U+0020 / U+3000, unit prices, a line total, Order totals and a payment amount of 99,999,999, an Entry Allocation, a Checkout Attempt with its payment binding, a Goods Order Item and Allocation); readiness evaluated from a temporary directory holding those migrations, with the fixed 0010 required catalog fixture (0011 up to the migration before the file hold no DDL; asserted equal to the old live catalog); then the sale limit migration, and no later one, applied by runMigrations from a temporary directory holding the migrations up to it",
+      "fixture_ids": [
+        "tests/fixtures/db/required-catalog-0010.json"
+      ],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "No business mutation"
+      ],
+      "expected_db_postconditions": [
+        "SPEC-170 section 22 item 8: every table keeps exactly its rows, ids and values after 0024; no table is added; the journal has exactly one row beyond the old set",
+        "Before 0024 the live catalog equals the 0010 fixture exactly and none of the ten CHECKs exists; after 0024 the ten exist validated, the live catalog no longer equals the fixture but contains it (INF-HLT-006 item 4), and the old build is Ready with no failures for the setup, API and Reconciliation identities"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "No readiness failure event"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
       "test_case_id": "TC-REVIEW-PORT-005",
       "level": "Unit",
       "suite": "unit",
@@ -37348,7 +37549,7 @@
       "fault_points": ["FP.DB.BEFORE_TRANSACTION"],
       "expected_http": null,
       "expected_domain_postconditions": [
-        "listGoods returns every Goods of the single Event (SUSPENDED, out of period, zero and exhausted stock) in created_at ASC, public_ref ASC order with hasRemainingCapacity = saleable_capacity - held - committed > 0, unit_amount as a lossless string, description null kept and UTC ISO times with milliseconds; no counter value or key leaves the repository",
+        "listGoods returns every Goods of the single Event (SUSPENDED, out of period, zero and exhausted stock) in created_at ASC, public_ref ASC order with hasRemainingCapacity = saleable_capacity - held - committed > 0, unit_amount 99999999 (the DB-MNY-003 limit) as a decimal string, description null kept and UTC ISO times with milliseconds; no counter value or key leaves the repository",
         "salesNotStarted / salesClosed are statement_timestamp() < start / >= end, compared in timestamptz (a microsecond ahead is not started, a microsecond past is closed); against the fixed statement clock, for the list and the detail, a start equal to it is started and one a microsecond after is not, an end equal to it or a microsecond before is closed and one a microsecond after is not (an inclusive start, an exclusive end and no millisecond rounding)",
         "A Goods without an Inventory row is read with hasRemainingCapacity null (not skipped); no Event and no Goods are ok with no items; two Events are multiple_events with no row",
         "readGoods finds each Goods of the list with the same row (SUSPENDED included), not_found for an unknown ref or no Event, multiple_events with two Events; the ref is a bound parameter",
@@ -41041,7 +41242,7 @@
         "A CONFIRMED composite Order (two Entry lines, one Goods line) is answered line by line in line_no order with kind, target_ref (Offering / Goods Public Reference), the purchase-time name (unchanged after the Offering and Goods are renamed), quantity, unit_price and subtotal as decimal strings of the Order currency and slot null; created_at is UTC with milliseconds; entry_ticket_refs follow line_no then issuance ordinal whatever the Public References and Ticket states (USED and CANCELED included); goods_item_refs follow line_no whatever the Public References; reservation_ref is null",
         "Receipt: a completed Binding with a URL gives { url }; a Binding with payment_completed_at NULL gives null even with a URL; a completed Binding with no URL gives null with the entitlements still filled (PAY-ORD-012); with several completed Bindings the earliest payment_completed_at wins (not the lowest id, attempt number or URL), at the same instant the first URL in COLLATE \"C\" byte order wins, and a completed Binding without a URL is skipped (Q14(b)-A); a stored URL that is http:, relative, scheme-less or javascript: gives null with a 200, while an absolute https: URL with a query (https://receipt.example.test/r/with-query?s=ap) is returned unchanged as receipt.url (Q14(c)-A)",
         "The body's key set is the schema's; no Internal ID, Stripe ID, Profile column or address is in it; the 200 carries Cache-Control no-store, private, max-age=0 and Pragma no-cache",
-        "Karaoke (SPEC-110 section 31, plan v6.3 C-1a-K): (K1) a CONFIRMED KARAOKE_PURCHASE Order (Reservation CONFIRMED whose usage snapshot differs from the Slot's) is a 200 with one KARAOKE line: target_ref the Slot's Public Reference, quantity 1, the purchase-time name (unchanged after the Sales Configuration is renamed), unit_price and subtotal, and slot { usage_start, usage_end } equal to karaoke_slots (milliseconds, UTC) and not to the Reservation's snapshot; entry_ticket_refs and goods_item_refs are []; reservation_ref is the Reservation's lower-case Public Reference; the Receipt is shown and notification_summary is read (not null); (K2) when an administrator moves the Reservation to CANCELED while the Order stays CONFIRMED the answer is the same 200 with the same reservation_ref; (K3) Q15(a)-A: a CONFIRMED Karaoke Order with no Reservation row is a 200 with reservation_ref null and the same line and slot; (K4) Q15(b)-A: an Order with two Karaoke lines, each with its own Slot, Hold and Reservation, is a 500 INTERNAL_ERROR with no data; (K5) the Karaoke body has no Karaoke Ticket, Hold, Exclusive Scope or Sales Configuration reference (a Karaoke Ticket written by the administrator does not break the read), no internal id, numbers only in line_no and quantity, and slot has exactly usage_start and usage_end; a CONFIRMED Karaoke Order whose line has item_name_snapshot '' is a 200 that shows name '' (PR #151 review)",
+        "Karaoke (SPEC-110 section 31, plan v6.3 C-1a-K): (K1) a CONFIRMED KARAOKE_PURCHASE Order (Reservation CONFIRMED whose usage snapshot differs from the Slot's) is a 200 with one KARAOKE line: target_ref the Slot's Public Reference, quantity 1, the purchase-time name (unchanged after the Sales Configuration is renamed), unit_price and subtotal, and slot { usage_start, usage_end } equal to karaoke_slots (milliseconds, UTC) and not to the Reservation's snapshot; entry_ticket_refs and goods_item_refs are []; reservation_ref is the Reservation's lower-case Public Reference; the Receipt is shown and notification_summary is read (not null); (K2) when an administrator moves the Reservation to CANCELED while the Order stays CONFIRMED the answer is the same 200 with the same reservation_ref; (K3) Q15(a)-A: a CONFIRMED Karaoke Order with no Reservation row is a 200 with reservation_ref null and the same line and slot; (K4) Q15(b)-A: an Order with two Karaoke lines, each with its own Slot, Hold and Reservation, is a 500 INTERNAL_ERROR with no data; (K5) the Karaoke body has no Karaoke Ticket, Hold, Exclusive Scope or Sales Configuration reference (a Karaoke Ticket written by the administrator does not break the read), no internal id, numbers only in line_no and quantity, and slot has exactly usage_start and usage_end; a CONFIRMED Karaoke Order whose line has a 200-code-point item_name_snapshot with four-byte characters and inner U+0020 / U+3000 (the longest name BR-SAL-010 allows; DB-SAL-003 refuses an empty one since migration 0024) is a 200 that shows the name unchanged (PR #151 review, revised by PR-SL-2)",
         "Receipt (vi): a stored https URL that fails SEC-PAY-017 (another host, a prefix, subdomain or suffix of the allowed host, userinfo, a port other than 443, a control character, a space, a backslash) gives null with the entitlements intact, an explicit :443 is shown as stored, and when the Receipt chosen by Q14(b)-A fails the answer is null, not a later Binding's URL (plan C-1a-R, R-6)"
       ],
       "expected_db_postconditions": [
@@ -41160,7 +41361,7 @@
         "(g) A Profile with no Order gets 200 and { items: [], page: { next_cursor: null, has_more: false } }, with both protective headers",
         "(h) The cursor of A's page is 400 VALIDATION_FAILED (details null, no data, no token or Order reference in the body) for B and the reverse; ?profile_ref= naming another Profile is 400 and never selects that Profile's Orders; a cursor signed for A that names B's Order shows none of B's Orders",
         "(j) The list is read as the app_api_runtime role with no privilege beyond table-level SELECT",
-        "(k) An Order whose line has item_name_snapshot '' (written by the administrator) is listed with name '' on a 200 page together with the Profile's other Order (PR #151 review)"
+        "(k) An Order whose line has a 200-code-point item_name_snapshot with four-byte characters and inner U+0020 / U+3000 (the longest name BR-SAL-010 allows; DB-SAL-003 refuses an empty one since migration 0024) is listed with that name unchanged on a 200 page together with the Profile's other Order (PR #151 review, revised by PR-SL-2)"
       ],
       "expected_db_postconditions": [
         "(i) No read (a first page, every page of a walk, a 400, an empty list) adds, removes or rewrites a row of any table of the app schema: the all-table fingerprint is unchanged and the xmin / ctid fingerprint of every table the cases do not write is the one the setup left"
@@ -46821,7 +47022,7 @@
         "API-PUR-CART-001"
       ],
       "db_constraint_names": [],
-      "preconditions": "Independent real PG17 database with every migration applied by app_migrator; the purchase repository runs as app_api_runtime over verified TLS (privileges of migrations 0003 and 0011); Event, Offerings, Goods, Inventory rows and Business Profiles are created by the administrator connection and every result is read back on it; the DB-SAL-003 / DB-MNY-003 CHECKs of the file's own isolated database are dropped by tests/harness/db/sale-limit-faults.ts (a no-op until the migration of PR-SL-2) so that a name or a unit price that breaks the rule can be stored; fixtures come from tests/harness/db/entry-purchase-fixtures.ts and goods-purchase-fixtures.ts; synthetic data only (no real Email address, Secret, QR or person)",
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator; the purchase repository runs as app_api_runtime over verified TLS (privileges of migrations 0003 and 0011); Event, Offerings, Goods, Inventory rows and Business Profiles are created by the administrator connection and every result is read back on it; the DB-SAL-003 / DB-MNY-003 CHECKs of the file's own isolated database are dropped by tests/harness/db/sale-limit-faults.ts (migration 0024, PR-SL-2, adds them; the helper asserts that each exists before it drops it) so that a name or a unit price that breaks the rule can be stored; fixtures come from tests/harness/db/entry-purchase-fixtures.ts and goods-purchase-fixtures.ts; synthetic data only (no real Email address, Secret, QR or person)",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -46861,7 +47062,7 @@
         "API-PUR-ENTRY-001"
       ],
       "db_constraint_names": [],
-      "preconditions": "Real PostgreSQL 17 as in TC-API-004-206 (createApp with the real Entry purchase and pre-check repositories on app_api_runtime over verified TLS, the in-memory rate limit, a scripted Checkout port, a stub Principal source that names a real Business Profile row); the DB-SAL-003 / DB-MNY-003 CHECKs of the file's own isolated database are dropped by tests/harness/db/sale-limit-faults.ts (a no-op until the migration of PR-SL-2)",
+      "preconditions": "Real PostgreSQL 17 as in TC-API-004-206 (createApp with the real Entry purchase and pre-check repositories on app_api_runtime over verified TLS, the in-memory rate limit, a scripted Checkout port, a stub Principal source that names a real Business Profile row); the DB-SAL-003 / DB-MNY-003 CHECKs of the file's own isolated database are dropped by tests/harness/db/sale-limit-faults.ts (migration 0024, PR-SL-2, adds them; the helper asserts that each exists before it drops it)",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -46903,7 +47104,7 @@
         "API-PUR-CART-001"
       ],
       "db_constraint_names": [],
-      "preconditions": "Real PostgreSQL 17 as in TC-API-004-001 (Cart); the DB-SAL-003 / DB-MNY-003 CHECKs of the file's own isolated database are dropped by tests/harness/db/sale-limit-faults.ts (a no-op until the migration of PR-SL-2)",
+      "preconditions": "Real PostgreSQL 17 as in TC-API-004-001 (Cart); the DB-SAL-003 / DB-MNY-003 CHECKs of the file's own isolated database are dropped by tests/harness/db/sale-limit-faults.ts (migration 0024, PR-SL-2, adds them; the helper asserts that each exists before it drops it)",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -56272,6 +56473,740 @@
       ],
       "sensitivity_class": "synthetic",
       "critical": true
+    },
+    {
+      "test_case_id": "TC-PAY-CFM-001-001",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "PAY-CFM-001",
+        "PAY-CFM-006",
+        "PAY-CFM-007",
+        "PAY-CFM-015",
+        "DB-PAY-008",
+        "DB-ENT-001",
+        "DB-ENT-002",
+        "DB-TQR-001",
+        "TQR-TKT-001",
+        "TQR-TKT-004",
+        "DB-PAY-005",
+        "EML-GEN-001",
+        "EML-GEN-002",
+        "PAY-CFM-002",
+        "TQR-TKT-002",
+        "TQR-TKT-003"
+      ],
+      "system_invariant_ids": ["INV-010-03"],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Real PG17 database over verified TLS; the function runs as app_api_runtime; synthetic Orders, Bindings and Receipts written by the administrator (tests/harness/db/entry-confirmation-fixtures.ts)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": ["A verified payment confirms an Entry Order"],
+      "expected_db_postconditions": [
+        "Order CONFIRMED, Allocations COMMITTED, counters moved once, one VALID Ticket per ordinal, Binding correlation, one ENTRY_PURCHASE_CONFIRMED request, Receipt PROCESSED"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-PAY-CFM-003-001",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": ["PAY-CFM-003"],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Real PG17 database over verified TLS; the function runs as app_api_runtime; synthetic Orders, Bindings and Receipts written by the administrator (tests/harness/db/entry-confirmation-fixtures.ts)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "REVIEW_REQUIRED becomes CONFIRMED when the preconditions hold"
+      ],
+      "expected_db_postconditions": ["Same writes as a normal confirmation"],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-PAY-CFM-001-002",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": ["PAY-CFM-001", "PAY-WHK-013", "REL-PAY-017"],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Real PG17 database over verified TLS; the function runs as app_api_runtime; synthetic Orders, Bindings and Receipts written by the administrator (tests/harness/db/entry-confirmation-fixtures.ts)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": ["Terminal, PREPARED or unbound input is not_confirmable"],
+      "expected_db_postconditions": ["Nothing changes; no Case; Receipt untouched"],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-INV-010-03-001",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "PAY-CFM-005",
+        "PAY-WHK-008",
+        "PAY-WHK-009",
+        "DB-PAY-008",
+        "DB-TQR-001"
+      ],
+      "system_invariant_ids": ["INV-010-03"],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Real PG17 database over verified TLS; the function runs as app_api_runtime; synthetic Orders, Bindings and Receipts written by the administrator (tests/harness/db/entry-confirmation-fixtures.ts)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": ["A repeated confirmation is already_confirmed"],
+      "expected_db_postconditions": [
+        "No extra Ticket, counter or request; the Binding correlation is not rewritten"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-PAY-017-001",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": ["REL-PAY-017", "PAY-ORD-004", "REL-PAY-011"],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Real PG17 database over verified TLS; the function runs as app_api_runtime; synthetic Orders, Bindings and Receipts written by the administrator (tests/harness/db/entry-confirmation-fixtures.ts)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": ["ORDER_PURPOSE_MISMATCH goes to Review"],
+      "expected_db_postconditions": [
+        "Order REVIEW_REQUIRED, one Case, Receipt REVIEW_REQUIRED; Allocations, counters, Tickets, requests and Binding unchanged"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-REL-PAY-017-002",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": ["REL-PAY-017", "DB-ORD-003", "REL-PAY-011"],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Real PG17 database over verified TLS; the function runs as app_api_runtime; synthetic Orders, Bindings and Receipts written by the administrator (tests/harness/db/entry-confirmation-fixtures.ts)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": ["ORDER_TOTAL_MISMATCH goes to Review"],
+      "expected_db_postconditions": ["As TC-REL-PAY-017-001"],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-REL-PAY-017-003",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": ["REL-PAY-017", "DB-PAY-004", "PAY-ORD-009", "REL-PAY-011"],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Real PG17 database over verified TLS; the function runs as app_api_runtime; synthetic Orders, Bindings and Receipts written by the administrator (tests/harness/db/entry-confirmation-fixtures.ts)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": ["BINDING_AMOUNT_MISMATCH goes to Review"],
+      "expected_db_postconditions": ["As TC-REL-PAY-017-001"],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-REL-PAY-017-004",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": ["REL-PAY-017", "PAY-CFM-006", "PAY-WHK-017", "REL-PAY-011"],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Real PG17 database over verified TLS; the function runs as app_api_runtime; synthetic Orders, Bindings and Receipts written by the administrator (tests/harness/db/entry-confirmation-fixtures.ts)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": ["ALLOCATION_NOT_HELD goes to Review"],
+      "expected_db_postconditions": ["As TC-REL-PAY-017-001"],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-REL-PAY-017-005",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": ["REL-PAY-017", "DB-ENT-002", "PAY-WHK-017", "REL-PAY-011"],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Real PG17 database over verified TLS; the function runs as app_api_runtime; synthetic Orders, Bindings and Receipts written by the administrator (tests/harness/db/entry-confirmation-fixtures.ts)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": ["OFFERING_COUNTER_INSUFFICIENT goes to Review"],
+      "expected_db_postconditions": ["As TC-REL-PAY-017-001"],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-REL-PAY-017-006",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "REL-PAY-017",
+        "PAY-CFM-015",
+        "DB-PAY-002",
+        "PAY-WHK-017",
+        "REL-PAY-011"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Real PG17 database over verified TLS; the function runs as app_api_runtime; synthetic Orders, Bindings and Receipts written by the administrator (tests/harness/db/entry-confirmation-fixtures.ts)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": ["PAYMENT_REFERENCE_CONFLICT goes to Review"],
+      "expected_db_postconditions": ["As TC-REL-PAY-017-001"],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-REL-PAY-017-007",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": ["REL-PAY-017", "REL-PAY-011"],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Real PG17 database over verified TLS; the function runs as app_api_runtime; synthetic Orders, Bindings and Receipts written by the administrator (tests/harness/db/entry-confirmation-fixtures.ts)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "Several failing preconditions use the upper row of the table"
+      ],
+      "expected_db_postconditions": ["One Case with that condition"],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-REL-PAY-017-008",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": ["REL-PAY-017", "DB-PAY-005", "REL-WHK-004"],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Real PG17 database over verified TLS; the function runs as app_api_runtime; synthetic Orders, Bindings and Receipts written by the administrator (tests/harness/db/entry-confirmation-fixtures.ts)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": ["A superseded Receipt is receipt_superseded"],
+      "expected_db_postconditions": [
+        "The whole transaction is rolled back, on the confirmation and the Review path"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-REC-021-001",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": ["REL-REC-021", "REL-REC-013", "DB-XFN-002"],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Real PG17 database over verified TLS; the function runs as app_api_runtime; synthetic Orders, Bindings and Receipts written by the administrator (tests/harness/db/entry-confirmation-fixtures.ts)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "Retries of one incident converge on one Case; a resolved Case opens epoch 2"
+      ],
+      "expected_db_postconditions": ["details of an existing Case are never updated"],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-DB-TIM-004-003",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": ["DB-TIM-004"],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Real PG17 database over verified TLS; the function runs as app_api_runtime; synthetic Orders, Bindings and Receipts written by the administrator (tests/harness/db/entry-confirmation-fixtures.ts)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "The Offering updated_at advances even at millisecond precision"
+      ],
+      "expected_db_postconditions": ["updated_at equals the old millisecond plus one"],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-INV-010-07-001",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "PAY-CFM-004",
+        "REL-PAY-009",
+        "DB-TXN-002",
+        "EML-GEN-001",
+        "EML-GEN-002"
+      ],
+      "system_invariant_ids": ["INV-010-07"],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Real PG17 database over verified TLS; the function runs as app_api_runtime; synthetic Orders, Bindings and Receipts written by the administrator (tests/harness/db/entry-confirmation-fixtures.ts)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": ["FP.BUSINESS_CONFIRMATION.MID_TRANSACTION"],
+      "expected_http": null,
+      "expected_domain_postconditions": ["CONFIRMATION_MID_TXN_ROLLBACK"],
+      "expected_db_postconditions": ["A failure at any write leaves nothing"],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-INV-010-07-002",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": ["PAY-CFM-005", "REL-DB-006"],
+      "system_invariant_ids": ["INV-010-07"],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Real PG17 database over verified TLS; the function runs as app_api_runtime; synthetic Orders, Bindings and Receipts written by the administrator (tests/harness/db/entry-confirmation-fixtures.ts)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": ["FP.DB.AFTER_COMMIT_SENT_BEFORE_ACK"],
+      "expected_http": null,
+      "expected_domain_postconditions": ["COMMIT_ACK_LOSS_RECONCILES"],
+      "expected_db_postconditions": [
+        "commit_unknown, then already_confirmed or confirmed without a second effect"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-PAY-009-001",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": ["REL-PAY-009", "DB-XFN-001"],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Real PG17 database over verified TLS; the function runs as app_api_runtime; synthetic Orders, Bindings and Receipts written by the administrator (tests/harness/db/entry-confirmation-fixtures.ts)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": ["A notification content conflict aborts the confirmation"],
+      "expected_db_postconditions": ["Nothing remains; the existing request is unchanged"],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-REL-PAY-010-001",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": ["REL-PAY-010", "REL-DB-001", "DB-TXN-001"],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Real PG17 database over verified TLS; the function runs as app_api_runtime; synthetic Orders, Bindings and Receipts written by the administrator (tests/harness/db/entry-confirmation-fixtures.ts)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": ["FP.DB.INSIDE_STATEMENT"],
+      "expected_http": null,
+      "expected_domain_postconditions": ["A 40001 is retried as a whole"],
+      "expected_db_postconditions": ["Counters and Tickets are written once"],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-REL-PAY-010-002",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": ["REL-DB-009"],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Real PG17 database over verified TLS; the function runs as app_api_runtime; synthetic Orders, Bindings and Receipts written by the administrator (tests/harness/db/entry-confirmation-fixtures.ts)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": ["An unreachable database is the unavailable result"],
+      "expected_db_postconditions": ["No write"],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-PAY-CFM-015-001",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": ["PAY-CFM-015", "DEV-AI-002"],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Real PG17 database over verified TLS; the function runs as app_api_runtime; synthetic Orders, Bindings and Receipts written by the administrator (tests/harness/db/entry-confirmation-fixtures.ts)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": ["Malformed input is a RangeError that names no value"],
+      "expected_db_postconditions": ["No connection is taken"],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-INV-010-02-001",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": ["PAY-WHK-008", "DB-PAY-005", "PAY-CFM-001"],
+      "system_invariant_ids": ["INV-010-02"],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Real PG17 database over verified TLS; the function runs as app_api_runtime; synthetic Orders, Bindings and Receipts written by the administrator (tests/harness/db/entry-confirmation-fixtures.ts)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "DUPLICATE_WEBHOOK_ONE_CONFIRMATION: ten parallel deliveries of one Event"
+      ],
+      "expected_db_postconditions": [
+        "One confirmation, one set of Tickets, one request, Receipt PROCESSED"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-INV-010-02-002",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": ["PAY-WHK-009", "PAY-CFM-005"],
+      "system_invariant_ids": ["INV-010-02"],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Real PG17 database over verified TLS; the function runs as app_api_runtime; synthetic Orders, Bindings and Receipts written by the administrator (tests/harness/db/entry-confirmation-fixtures.ts)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "PARALLEL_CONFIRMATION_ONE_WINNER with different Events, N=2 and N=8"
+      ],
+      "expected_db_postconditions": ["One confirmation; every Receipt PROCESSED"],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-CON-ORDER-CFM-001",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": ["PAY-CFM-001", "PAY-CFM-005"],
+      "system_invariant_ids": ["INV-010-02"],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Real PG17 database over verified TLS; the function runs as app_api_runtime; synthetic Orders, Bindings and Receipts written by the administrator (tests/harness/db/entry-confirmation-fixtures.ts)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": ["Parallel calls without a Receipt confirm once"],
+      "expected_db_postconditions": ["One set of Tickets and counters moved once"],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-CON-ORDER-CFM-002",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": ["DB-ENT-002", "DB-TXN-001"],
+      "system_invariant_ids": ["DI-030-004"],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Real PG17 database over verified TLS; the function runs as app_api_runtime; synthetic Orders, Bindings and Receipts written by the administrator (tests/harness/db/entry-confirmation-fixtures.ts)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "Eight Orders sharing two Offerings are confirmed together without deadlock"
+      ],
+      "expected_db_postconditions": ["Counters exact; Offerings locked in ID order"],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-REC-021-002",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": ["REL-REC-021", "REL-PAY-017", "DB-XFN-002"],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Real PG17 database over verified TLS; the function runs as app_api_runtime; synthetic Orders, Bindings and Receipts written by the administrator (tests/harness/db/entry-confirmation-fixtures.ts)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": ["Parallel retries of one unconfirmable payment"],
+      "expected_db_postconditions": [
+        "One Case; every Receipt REVIEW_REQUIRED or receipt_superseded"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-DB-PAY-008-001",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": ["DB-PAY-008", "DB-PAY-002", "REL-PAY-017", "REL-DB-002"],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [
+        "uq_payment_bindings_stripe_payment_intent_id",
+        "uq_payment_bindings_stripe_charge_id"
+      ],
+      "preconditions": "Real PG17 database over verified TLS; the function runs as app_api_runtime; synthetic Orders, Bindings and Receipts written by the administrator (tests/harness/db/entry-confirmation-fixtures.ts)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "A 23505 on the Binding is payment_reference_race and is not retried"
+      ],
+      "expected_db_postconditions": [
+        "Full rollback and no Case; the next call is PAYMENT_REFERENCE_CONFLICT"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "transaction() logs the driver's 23505 once for orders.confirm_entry_purchase as db.constraint_loser.completed with sqlstate 23505 and failure_class CONFLICT_LOSER; no TEMPORARY_FAILURE, no db.transaction.retry_scheduled, no reliability.retry.exhausted"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-SEC-DB-001-019",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "SEC-DB-001",
+        "SEC-DB-002",
+        "SEC-DB-003",
+        "DB-PAY-008",
+        "PAY-CFM-015",
+        "REL-PAY-017",
+        "REL-REC-021",
+        "SPEC-180-22.2"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Real PG17; migrations before NNNN_confirmation_review_grants.sql, then that file",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": ["The confirmation review grants are exactly the plan's"],
+      "expected_db_postconditions": ["Eight column ACL entries for app_api_runtime; no DDL"],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-INF-HLT-006-027",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": ["INF-HLT-006", "SPEC-170-22-9", "INF-RBK-002", "DB-MIG-003"],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database; old build migrations and the fixed 0010 required catalog fixture, then the grants file",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "The build before the confirmation review grants stays Ready after them"
+      ],
+      "expected_db_postconditions": ["History unchanged; no DDL"],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-DB-PAY-008-002",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "REL-PAY-017",
+        "DB-PAY-008",
+        "REL-DB-002",
+        "DEV-AI-002"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [
+        "uq_payment_bindings_stripe_payment_intent_id"
+      ],
+      "preconditions": "Real PG17 database over verified TLS; the caller's transaction runs as app_api_runtime and inserts its own row first; synthetic Orders, Bindings and Receipts written by the administrator (tests/harness/db/entry-confirmation-fixtures.ts); the race is made by an advisory-lock barrier, not a sleep",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "confirmEntryPurchaseOnTransaction rethrows the driver's 23505 of the Binding correlation, and isPaymentReferenceRace is true for it"
+      ],
+      "expected_db_postconditions": [
+        "After the caller's ROLLBACK neither the caller's own row nor any write of the confirmation remains (Order, Allocations, counters, Tickets, request, Binding, Case, Receipt)"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-DB-PAY-008-003",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "DEV-AI-002",
+        "REL-PAY-017",
+        "REL-DB-002"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [
+        "uq_payment_bindings_stripe_payment_intent_id",
+        "uq_payment_bindings_stripe_charge_id"
+      ],
+      "preconditions": "No database: a recording client that rejects every statement; synthetic values only",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "confirmEntryPurchaseOnTransaction refuses a Receipt and every malformed input with RangeError before any statement; a valid input sends its first statement",
+        "isPaymentReferenceRace is true only for 23505 on the PaymentIntent or Charge unique constraint, false for any other constraint, SQLSTATE or value"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
     }
   ]
 }

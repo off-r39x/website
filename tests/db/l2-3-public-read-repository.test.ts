@@ -342,7 +342,7 @@ describe("TC-API-009-005 listEntryOfferings (API-PUB-005, SPEC-100 §15.1, SPEC-
       capacity: 8881,
       held: 12,
       committed: 3,
-      unitAmount: "9007199254740993",
+      unitAmount: "99999999",
       description: "Synthetic description",
     });
     await insertOffering(admin, eventId, {
@@ -411,7 +411,7 @@ describe("TC-API-009-005 listEntryOfferings (API-PUB-005, SPEC-100 §15.1, SPEC-
     ]);
   });
 
-  it("maps the other columns: unit_amount as a lossless decimal string, description null kept, times as UTC ISO with milliseconds, purchase limit", async () => {
+  it("maps the other columns: unit_amount as a decimal string (the DB-MNY-003 limit 99,999,999), description null kept, times as UTC ISO with milliseconds, purchase limit", async () => {
     const anchor = (await dbNow(admin)).getTime();
     await seed(anchor);
     const result = await repo.listEntryOfferings();
@@ -421,7 +421,7 @@ describe("TC-API-009-005 listEntryOfferings (API-PUB-005, SPEC-100 §15.1, SPEC-
       publicRef: ref(0xc3),
       name: "Synthetic ticket before the period",
       description: "Synthetic description",
-      unitAmount: "9007199254740993",
+      unitAmount: "99999999",
       currency: "JPY",
       salesStartsAt: iso(anchor + DAY),
       salesEndsAt: iso(anchor + 2 * DAY),
