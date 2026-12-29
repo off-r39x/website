@@ -20,6 +20,7 @@ import {
   createRecordingAuditWriteFailureMetrics,
   METRIC_FAILURE_MARKER,
 } from "../harness/api/audit-write-failure-metrics.ts";
+import { lineBreakNames, singleLineNames } from "../harness/event-name-cases.ts";
 
 // PR-L2-5a C1 (TC-API-ADM-CNT-001-003 and TC-API-ADM-CNT-002-002, G4): the HTTP contract of API-ADM-CNT-001 / 002 (GET and PATCH
 // /api/v1/admin/event, SPEC-110 §46, §41 API-ADM-READ-004, §24 / §24.1, §56.1, UCR-110-030) on createApp with a stub Principal
@@ -439,5 +440,60 @@ describe("TC-API-ADM-CNT-002-002 PATCH /api/v1/admin/event decides in order and 
     );
     expect(r.events.updateCalls[1]?.changes).toStrictEqual({ name: "synthetic" });
     expect(r.events.updateCalls[1]?.expectedUpdatedAt).toBe("0000-01-01T00:00:00.000Z");
+  });
+});
+
+// UCR-030-008 C1 (TC-API-ADM-CNT-002-013, G4; SPEC-110 API-ADM-CNT-002 Name, Acceptance 75, SPEC-030 BR-EVT-006): a body
+// `name` with CR (U+000D) or LF (U+000A) is 400 VALIDATION_FAILED before Stage 3, the Idempotency claim and the store,
+// so no field changes, and the name is never repaired (no removal or replacement is sent to the store). Any other name is
+// passed to the store as it is. Written before the implementation: until the request schema checks the rule, such a
+// body reaches the store and is 200.
+describe("TC-API-ADM-CNT-002-013 PATCH /api/v1/admin/event refuses a name with CR or LF with 400 VALIDATION_FAILED and changes no field (API-ADM-CNT-002 Name, Acceptance 75, BR-EVT-006, UCR-030-008)", () => {
+  const BASE = "synthetic event name";
+
+  for (const [label, name] of lineBreakNames(BASE)) {
+    it(`TC-API-ADM-CNT-002-013 ${label} is 400 VALIDATION_FAILED before Stage 3 and the store; the name is not echoed`, async () => {
+      const r = adminEventRig();
+      const res = await r.patchEvent({ name });
+      await expectError(res.clone(), 400, "VALIDATION_FAILED", false, label);
+      expect(await textOf(res), label).not.toContain(BASE);
+      expect(r.stage3Keys(), label).toEqual([]);
+      expect(storeCalls(r), label).toBe(0);
+      expect(r.denials.calls, label).toEqual([]);
+    });
+  }
+
+  it("TC-API-ADM-CNT-002-013 a body that also holds valid fields (summary, venue_name, expected_updated_at) is refused whole: no field reaches the store", async () => {
+    for (const lineBreak of ["\n", "\r", "\r\n"]) {
+      const r = adminEventRig();
+      const res = await r.patchEvent({
+        name: `${BASE}${lineBreak}two`,
+        summary: "synthetic summary",
+        venue_name: null,
+        expected_updated_at: "2026-12-01T00:00:00.000Z",
+      });
+      await expectError(res, 400, "VALIDATION_FAILED", false, JSON.stringify(lineBreak));
+      expect(r.stage3Keys()).toEqual([]);
+      expect(storeCalls(r)).toBe(0);
+    }
+  });
+
+  for (const [label, name] of singleLineNames(BASE)) {
+    it(`TC-API-ADM-CNT-002-013 ${label} is passed to the store exactly as given (not trimmed, not repaired) and answered 200`, async () => {
+      const r = adminEventRig();
+      const res = await r.patchEvent({ name });
+      expect(res.status, label).toBe(200);
+      expect(r.events.updateCalls[0]?.changes, label).toStrictEqual({ name });
+    });
+  }
+
+  it("TC-API-ADM-CNT-002-013 a line break in another field (summary, venue_details) is still accepted: the rule is about the name only", async () => {
+    const r = adminEventRig();
+    const res = await r.patchEvent({ summary: "synthetic\nsummary", venue_details: "a\r\nb" });
+    expect(res.status).toBe(200);
+    expect(r.events.updateCalls[0]?.changes).toStrictEqual({
+      summary: "synthetic\nsummary",
+      venue_details: "a\r\nb",
+    });
   });
 });
