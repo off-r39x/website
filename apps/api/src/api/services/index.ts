@@ -149,3 +149,14 @@ export {
   type UpdateCurrentProfileResult,
   updateCurrentProfile,
 } from "./self-profile.ts";
+export {
+  listSponsorLogos,
+  readSponsorLogo,
+  type SponsorLogoAdminListFilter,
+  type SponsorLogoAdminListPosition,
+  type SponsorLogoAdminReadStore,
+  type SponsorLogoAdminRecord,
+  type SponsorLogoAdminStore,
+  type SponsorLogoReadResult,
+  sponsorLogoDetailOf,
+} from "./sponsor-logo-admin.ts";
