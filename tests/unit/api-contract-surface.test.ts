@@ -294,12 +294,18 @@ describe("TC-DEV-API-002-001 public surface of @off-r39x/api-contract", () => {
   // reuses announcementRefParamSchema. AppType carries GET /api/v1/admin/announcements and GET
   // /api/v1/admin/announcements/:announcement_ref (the expectTypeOf lines below). These expectations changed by the
   // specification, not by the implementation.
-  it("exports exactly the seventy-one runtime values", async () => {
+  // PR-L2-5c-2: API-ADM-CNT-011 / 012 (SPEC-110 §46, §46.1) add adminAnnouncementCreateRequestSchema and
+  // adminAnnouncementUpdateRequestSchema (seventy-three). AppType carries POST /api/v1/admin/announcements and PATCH
+  // /api/v1/admin/announcements/:announcement_ref. These expectations changed by the specification (new Operations), not by the
+  // implementation.
+  it("exports exactly the seventy-three runtime values", async () => {
     const surface = await import("@off-r39x/api-contract");
     expect(Object.keys(surface).sort()).toEqual([
+      "adminAnnouncementCreateRequestSchema",
       "adminAnnouncementDetailSchema",
       "adminAnnouncementListItemSchema",
       "adminAnnouncementListQuerySchema",
+      "adminAnnouncementUpdateRequestSchema",
       "adminSponsorLogoDetailSchema",
       "adminSponsorLogoListResponseSchema",
       "announcementRefParamSchema",
@@ -477,6 +483,9 @@ describe("TC-DEV-API-002-001 public surface of @off-r39x/api-contract", () => {
     // PR-L2-5c-1: API-ADM-CNT-009 and API-ADM-CNT-010 are part of AppType.
     expectTypeOf(client.api.v1.admin.announcements.$get).toBeFunction();
     expectTypeOf(client.api.v1.admin.announcements[":announcement_ref"].$get).toBeFunction();
+    // PR-L2-5c-2: API-ADM-CNT-011 and API-ADM-CNT-012 are part of AppType.
+    expectTypeOf(client.api.v1.admin.announcements.$post).toBeFunction();
+    expectTypeOf(client.api.v1.admin.announcements[":announcement_ref"].$patch).toBeFunction();
     expectTypeOf(client.api.v1.self.profile.provision.$post).toBeFunction();
     // PR-L1-2b: API-PUR-ELG-001 is part of AppType.
     expectTypeOf(client.api.v1.self.purchases.eligibility.$post).toBeFunction();

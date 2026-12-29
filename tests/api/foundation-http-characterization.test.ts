@@ -83,6 +83,9 @@
 // the two Sponsor Logo reads of PR-L2-5d-1 the http_route list (TC-TST-OBS-001-001) takes 44 templates. The route table of
 // TC-DEV-API-002-002 is not asserted for them here (TC-API-ADM-CNT-009-002 owns the registry entries). The admin paths are those
 // seven. These expectations changed by the specification (new Operations), not by the implementation.
+// Revised for PR-L2-5c-2 (API-ADM-CNT-011 / API-ADM-CNT-012): POST /api/v1/admin/announcements and PATCH
+// /api/v1/admin/announcements/:announcement_ref share the templates of the reads, so the http_route list keeps 44 templates;
+// two 403 rows cover the two new methods. These expectations changed by the specification (new Operations).
 // PR #151 review: SPEC-110 section 21, an unmatched path is 404 whatever the Origin; SPEC-140 section 29.2 applies to
 // state-changing requests only. So a POST to the webhook path (no Operation) with no Origin is 404 (TC-SEC-API-022-001),
 // not 403; a different Origin is still 403. This expectation changed by the specification, not by the implementation.
@@ -1026,6 +1029,30 @@ describe("TC-TST-OBS-001-001 completion log and http_route (TST-OBS-001, SPEC-16
         "/api/v1/admin/announcements/00000000-0000-4000-8000-000000000c01",
         { headers: bearer },
         "GET",
+        "/api/v1/admin/announcements/:announcement_ref",
+        403,
+      ),
+      make(
+        "admin announcement create 403 (a verified Principal with no Role)",
+        "/api/v1/admin/announcements",
+        {
+          method: "POST",
+          headers: withOrigin({ ...bearer, "content-type": "application/json" }),
+          body: "{}",
+        },
+        "POST",
+        "/api/v1/admin/announcements",
+        403,
+      ),
+      make(
+        "admin announcement update 403 (a verified Principal with no Role)",
+        "/api/v1/admin/announcements/00000000-0000-4000-8000-000000000c01",
+        {
+          method: "PATCH",
+          headers: withOrigin({ ...bearer, "content-type": "application/json" }),
+          body: "{}",
+        },
+        "PATCH",
         "/api/v1/admin/announcements/:announcement_ref",
         403,
       ),
