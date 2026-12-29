@@ -64,17 +64,37 @@ export async function installEventUpdateBarrier(admin: Client): Promise<EventUpd
 }
 
 export interface LockWait {
-  wait_event: string;
-  query: string;
+  /** pg_stat_activity.wait_event_type of the waiting backend (`Lock` while it waits on a heavyweight lock). */
+  waitEventType: string | null;
+  /** pg_stat_activity.wait_event (for example `transactionid` or `tuple`; `advisory` is the test barrier). */
+  waitEvent: string | null;
+  /** pg_blocking_pids of the waiting backend. */
+  blockedBy: number[];
+  /** Whether the waiting backend already holds the granted RowShareLock of app.events that SELECT ... FOR UPDATE takes first. */
+  holdsEventsRowShare: boolean;
 }
-/** The backends of app_api_runtime that wait on a lock, with the statement each one is running. */
-export async function runtimeLockWaits(admin: Client): Promise<LockWait[]> {
-  return (
+/**
+ * What the backend `pid` waits on, read by pid from pg_stat_activity, pg_blocking_pids and pg_locks: no statement text is
+ * matched (pg_stat_activity keeps only the first track_activity_query_size bytes of it).
+ */
+export async function lockWaitOf(admin: Client, pid: number): Promise<LockWait> {
+  const row = (
     await admin.query(
-      `SELECT wait_event, query FROM pg_stat_activity
-        WHERE datname = current_database() AND usename = 'app_api_runtime' AND wait_event_type = 'Lock'`,
+      `SELECT a.wait_event_type, a.wait_event, pg_blocking_pids(a.pid) AS blocked_by,
+              EXISTS (SELECT 1 FROM pg_locks l
+                       WHERE l.pid = a.pid AND l.locktype = 'relation' AND l.relation = 'app.events'::regclass
+                         AND l.mode = 'RowShareLock' AND l.granted) AS holds_events_row_share
+         FROM pg_stat_activity a WHERE a.pid = $1`,
+      [pid],
     )
-  ).rows as LockWait[];
+  ).rows[0];
+  if (!row) throw new Error(`backend ${pid} is gone`);
+  return {
+    waitEventType: row.wait_event_type as string | null,
+    waitEvent: row.wait_event as string | null,
+    blockedBy: (row.blocked_by as number[]).map(Number),
+    holdsEventsRowShare: row.holds_events_row_share as boolean,
+  };
 }
 
 /** The three tables an Event update writes, row by row (timestamps to the microsecond). */

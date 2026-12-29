@@ -21,7 +21,7 @@ import {
   OTHER_KEY,
 } from "../harness/api/admin-event-rig.ts";
 import { runtimePool, settle, warmPool } from "../harness/db/entry-purchase-fixtures.ts";
-import { installEventUpdateBarrier, runtimeLockWaits } from "../harness/db/event-update-faults.ts";
+import { installEventUpdateBarrier, lockWaitOf } from "../harness/db/event-update-faults.ts";
 import { prepareFoundationDatabase } from "../harness/db/foundation.ts";
 import { untilBlockedAny } from "../harness/db/order-release-fixtures.ts";
 import { seedOwner } from "../harness/db/owner-order-fixtures.ts";
@@ -86,32 +86,36 @@ const input = (
   acceptsDetail: () => true,
 });
 
-// The Event row lock statement. pg_stat_activity keeps only the first track_activity_query_size bytes (1024 by default), so
-// its trailing FOR UPDATE is cut off: it is recognised by its opening select list, which only that statement has.
-const LOCKING_SELECT = /^\s*select\s+app\.events\.id::text\s+as\s+row_id\b/i;
+/**
+ * Where the second update waits, judged by pid without any statement text: on the Event row (`event_row`: its SELECT ... FOR
+ * UPDATE already holds the RowShareLock of app.events) or on the replay record of the same key (`idempotency_record`: it has not
+ * reached app.events). Either way it waits on a lock that is not the test barrier and that the first update holds.
+ */
+type WaitPlace = "event_row" | "idempotency_record";
 
 /**
- * Runs `first` up to the barrier (its row locked, not yet updated), then `second` until it waits on a lock of the statement that
- * matches `waitsOn`, then releases the barrier and returns both results.
+ * Runs `first` up to the barrier (its row locked, not yet updated), then `second` until it waits, by pid, on a lock held by
+ * `first` at `waitsOn`, then releases the barrier and returns both results.
  */
 async function overlapped(
   first: EventUpdateInputLike,
   second: EventUpdateInputLike,
-  waitsOn: RegExp,
+  waitsOn: WaitPlace,
 ): Promise<[EventUpdateResultLike, EventUpdateResultLike]> {
   const barrier = await installEventUpdateBarrier(admin);
   try {
     await barrier.hold();
     const one = settle(repository().update(first));
-    await untilBlockedAny(admin, 1);
+    const [firstPid] = await untilBlockedAny(admin, 1);
     expect(await barrier.reached()).toBe(1);
+    expect((await lockWaitOf(admin, firstPid as number)).waitEvent).toBe("advisory");
     const two = settle(repository().update(second));
-    await untilBlockedAny(admin, 2);
-    const waits = await runtimeLockWaits(admin);
-    expect(
-      waits.some((wait) => wait.wait_event !== "advisory" && waitsOn.test(wait.query)),
-      JSON.stringify(waits),
-    ).toBe(true);
+    const secondPid = (await untilBlockedAny(admin, 2)).find((pid) => pid !== firstPid) as number;
+    const wait = await lockWaitOf(admin, secondPid);
+    expect(wait.waitEventType, JSON.stringify(wait)).toBe("Lock");
+    expect(wait.waitEvent, JSON.stringify(wait)).not.toBe("advisory");
+    expect(wait.blockedBy, JSON.stringify(wait)).toContain(firstPid);
+    expect(wait.holdsEventsRowShare, JSON.stringify(wait)).toBe(waitsOn === "event_row");
     await barrier.release();
     const results = [await one, await two].map((settled) => {
       if (settled.settled === "error") throw new Error(settled.message);
@@ -137,7 +141,7 @@ describe("TC-API-ADM-CNT-002-007 overlapping updates are serialised by the Event
     const [one, two] = await overlapped(
       input({ name: "synthetic first" }, KEY, expected),
       input({ name: "synthetic second" }, OTHER_KEY, expected),
-      LOCKING_SELECT,
+      "event_row",
     );
     expect(one.status).toBe("updated");
     expect(two).toEqual({ status: "conflict" });
@@ -150,7 +154,7 @@ describe("TC-API-ADM-CNT-002-007 overlapping updates are serialised by the Event
     const [one, two] = await overlapped(
       input({ name: "synthetic first" }, KEY),
       input({ name: "synthetic second" }, OTHER_KEY),
-      LOCKING_SELECT,
+      "event_row",
     );
     expect([one.status, two.status]).toEqual(["updated", "updated"]);
     expect(await storedName()).toBe("synthetic second");
@@ -165,7 +169,7 @@ describe("TC-API-ADM-CNT-002-007 overlapping updates are serialised by the Event
     const [one, two] = await overlapped(
       input({ name: "synthetic first" }, KEY),
       input({ name: "synthetic first" }, KEY),
-      /insert\s+into\s+app\.idempotency_records/i,
+      "idempotency_record",
     );
     expect(one.status).toBe("updated");
     expect(two).toEqual({ status: "replay", event: (one as { event: AdminEventRowLike }).event });
