@@ -3222,7 +3222,8 @@
         "TC-API-IDM-008-002",
         "TC-DB-IDM-003-001",
         "TC-DB-STA-002-004",
-        "TC-API-ADM-CNT-011-101"
+        "TC-API-ADM-CNT-011-101",
+        "TC-API-ADM-CNT-013-101"
       ],
       "notes": "implementation mapping only: created_at and updated_at default to transaction_timestamp(); no trigger maintains them; the idempotency record's created_at and expires_at come from transaction_timestamp() and app_api_runtime cannot INSERT them"
     },
@@ -7669,7 +7670,8 @@
         "TC-API-006-003",
         "TC-API-006-004",
         "TC-API-006-502",
-        "TC-API-ADM-CNT-013-104"
+        "TC-API-ADM-CNT-013-104",
+        "TC-API-ADM-CNT-013-103"
       ],
       "notes": "implementation mapping only: replay record primitives exist in packages/db; no business Operation mounts them yet; concurrent requests serialised by the unique key; PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): concurrent claims converge without a 23505; a request that waited for the winner finds its record and judges the current Order state instead of returning early; PR-L1-2e-3 API-ORD-002 (G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; the Provider side is a test double, G8 and G9 not executed): the record of the same key is serialized by the step 2 minimal transaction: one request reaches the Provider port, the other is 409 IDEMPOTENCY_KEY_REUSED; PR-L2-4b Role Assignment grant / deactivation (G1 unit / G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; G8 not executed): Role Assignment grant / deactivation replay record; PR-L2-5d-2 API-ADM-CNT-019 / 020 Sponsor Logo create and update (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): the replay record is claimed before the row lock and written with the change"
     },
@@ -9360,7 +9362,8 @@
         "TC-API-ADM-CNT-011-001",
         "TC-API-ADM-CNT-011-004",
         "TC-API-ADM-CNT-012-202",
-        "TC-API-ADM-CNT-013-201"
+        "TC-API-ADM-CNT-013-201",
+        "TC-API-ADM-CNT-013-002"
       ],
       "notes": "implementation mapping only: PR-L1-2d purchase start (API-PUR-ENTRY-001), synthetic evidence only: Checkout is verified with a port double (real Stripe is L1-3c); real PG17 TC-API-004-206/207 run in CI; G8 and Provider Contract Smoke are not executed"
     },
@@ -11091,7 +11094,12 @@
         "apps/api/src/api/routes/admin-announcements.ts",
         "packages/api-contract/src/admin-announcements-rpc.ts"
       ],
-      "test_case_ids": ["TC-SPEC-110-46-1-001", "TC-API-ADM-CNT-013-003", "TC-API-ADM-CNT-013-201"],
+      "test_case_ids": [
+        "TC-SPEC-110-46-1-001",
+        "TC-API-ADM-CNT-013-003",
+        "TC-API-ADM-CNT-013-201",
+        "TC-API-ADM-CNT-013-002"
+      ],
       "notes": "PR-L2-5-0 L2-5 common helper (G1 unit / G3 DB / G5 security, synthetic evidence; G8 not executed): the strict body of publish, archive and restore-draft"
     },
     {
@@ -11193,7 +11201,9 @@
         "TC-SPEC-160-36-3-003",
         "TC-TST-OBS-005-001",
         "TC-API-006-401",
-        "TC-API-006-505"
+        "TC-API-006-505",
+        "TC-API-ADM-CNT-013-003",
+        "TC-API-ADM-CNT-013-202"
       ],
       "notes": "PR-L2-5-0 L2-5 common helper (G1 unit / G3 DB / G5 security, synthetic evidence; G8 not executed): a Capability denial of a signed-in Actor is audited once in its own transaction and never changes the answer; a denial Audit that cannot be written counts r39x_audit_write_failures_total (the high-risk mutation rollback of section 36.1 is not included, Issue #185); PR-L2-5d-2 API-ADM-CNT-019 / 020 Sponsor Logo create and update (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): the Capability denial of 019 / 020 is audited, and an Audit Event a mutation cannot write is logged and counted"
     },
