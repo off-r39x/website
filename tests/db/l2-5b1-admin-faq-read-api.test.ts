@@ -1,6 +1,6 @@
 // PR-L2-5b-1 C1 (TC-API-ADM-CNT-003-004, TC-API-ADM-CNT-004-002, TC-API-ADM-CNT-003-005, G3 / G4 on a real PostgreSQL 17):
 // API-ADM-CNT-003 / 004 from an HTTP request to the database (SPEC-110 §46, §46.1 item 9, §48.3.9, §10, §12, §50, §51,
-// API-ADM-READ-002). Written before the repository, the routes and the schemas exist, so each case fails until PR-L2-5b-1
+// API-ADM-READ-002, SPEC-150 REL-DB-001 / 010 / 011: the reads are retried as transactions). Written before the repository, the routes and the schemas exist, so each case fails until PR-L2-5b-1
 // C3 / C4. Needs TEST_DATABASE_URL and TEST_DATABASE_CA; it fails (it does not skip) without them. Synthetic data only.
 import { createServer } from "node:net";
 import { Pool } from "pg";
@@ -26,12 +26,13 @@ import {
   seedFaqs,
 } from "../harness/db/faq-admin.ts";
 import { runtimePool } from "../harness/db/order-release-fixtures.ts";
-import {
-  failingStatement,
-  readBlockedBy,
-  sqlstateError,
-} from "../harness/db/owner-order-faults.ts";
+import { readBlockedBy, sqlstateError } from "../harness/db/owner-order-faults.ts";
 import { snapshot } from "../harness/db/public-content-rows.ts";
+import {
+  failingPoolStatement,
+  type PoolStatementFault,
+  readReleasedAfterLockTimeout,
+} from "../harness/db/statement-faults.ts";
 import { setUpdatedAtMicros } from "../harness/db/updated-at.ts";
 
 vi.setConfig({ testTimeout: 60000 });
@@ -73,6 +74,13 @@ const detailOf = async (res: Response): Promise<Item> => {
   return ((await res.json()) as { data: Item }).data;
 };
 const refsOf = (page: Page) => page.items.map((item) => item.faq_ref);
+// The statements of each attempt that read the Events or the FAQs (BEGIN, SET, COMMIT and ROLLBACK are not counted).
+const readsOf = (fault: PoolStatementFault) =>
+  fault
+    .checkouts()
+    .map((statements) => statements.filter((text) => /faq_items|app\.events/.test(text)))
+    .filter((statements) => statements.length > 0);
+const NEVER = /(?!)/;
 async function walk(limit: number, filter = ""): Promise<string[]> {
   const app = faqAdminApp(db.runtime.pool);
   const refs: string[] = [];
@@ -169,12 +177,27 @@ describe("TC-API-ADM-CNT-003-004 the FAQ list holds every Publication State in s
     expect(refsOf(await pageOf(await app.list(`?cursor=${issued}`)))).toEqual(ORDER.slice(2));
   });
 
-  it("TC-API-ADM-CNT-003-004 (d) one statement reads the Event count and the rows", async () => {
-    const watched = failingStatement(db.runtime.pool, /(?!)/, sqlstateError("XX000"));
-    await pageOf(await faqAdminApp(watched.pool).list());
-    const statements = watched.statements().filter((text) => /faq_items/.test(text));
-    expect(statements).toHaveLength(1);
-    expect(statements[0]).toMatch(/events/);
+  it("TC-API-ADM-CNT-003-004 (d) every attempt reads the Event count and the rows with one statement, a retried one too", async () => {
+    for (const [label, send] of [
+      ["list", (app: ReturnType<typeof faqAdminApp>) => app.list()],
+      ["detail", (app: ReturnType<typeof faqAdminApp>) => app.read(B)],
+    ] as const)
+      for (const [match, attempts] of [
+        [NEVER, 1],
+        [/faq_items/, 2],
+      ] as const) {
+        const fault = failingPoolStatement(db.runtime.pool, match, sqlstateError("40001"), {
+          times: "first",
+        });
+        expect((await send(faqAdminApp(fault.pool))).status, label).toBe(200);
+        const reads = readsOf(fault);
+        expect(reads, label).toHaveLength(attempts);
+        for (const statements of reads) {
+          expect(statements, label).toHaveLength(1);
+          expect(statements[0], label).toMatch(/faq_items/);
+          expect(statements[0], label).toMatch(/app\.events/);
+        }
+      }
   });
 
   it("TC-API-ADM-CNT-003-004 (e) no Event is an empty list and two Events are 500 INTERNAL_ERROR, with and without a state filter", async () => {
@@ -228,9 +251,9 @@ describe("TC-API-ADM-CNT-004-002 the FAQ detail answers every Publication State,
   });
 
   it("TC-API-ADM-CNT-004-002 (b) an unknown reference is 404, an upper-case one is the same row, and nil, max and a non-UUID are 400 with no statement", async () => {
-    const watched = failingStatement(db.runtime.pool, /(?!)/, sqlstateError("XX000"));
+    const watched = failingPoolStatement(db.runtime.pool, NEVER, sqlstateError("XX000"));
     const app = faqAdminApp(watched.pool);
-    const sent = () => watched.statements().filter((text) => /faq_items/.test(text)).length;
+    const sent = () => readsOf(watched).length;
     for (const faqRef of [NIL_REF, MAX_REF, "faq-1"])
       await assertFailure(await app.read(faqRef), 400, "VALIDATION_FAILED", faqRef);
     expect(sent()).toBe(0);
@@ -255,7 +278,7 @@ describe("TC-API-ADM-CNT-004-002 the FAQ detail answers every Publication State,
   });
 });
 
-describe("TC-API-ADM-CNT-003-005 a temporary database failure of the FAQ reads is 503 DATABASE_TEMPORARY_FAILURE, never an empty list or a 404 (API-ADM-CNT-003, API-ADM-CNT-004, SPEC-110 §50, §51)", () => {
+describe("TC-API-ADM-CNT-003-005 the FAQ reads retry 40001, 40P01 and 55P03 and a temporary database failure that remains is 503 DATABASE_TEMPORARY_FAILURE, never an empty list or a 404 (API-ADM-CNT-003, API-ADM-CNT-004, SPEC-110 §50, §51, REL-DB-001, REL-DB-010, REL-DB-011)", () => {
   beforeEach(async () => {
     await seedFaqs(db.admin, SEEDS);
   });
@@ -286,44 +309,104 @@ describe("TC-API-ADM-CNT-003-005 a temporary database failure of the FAQ reads i
     }
   });
 
-  it("TC-API-ADM-CNT-003-005 (b) a statement_timeout (57014) behind an ACCESS EXCLUSIVE lock on app.faq_items is 503 for both, and the pool answers again after it", async () => {
-    const application = "r39x-l2-5b1-faq-timeout";
-    const pool = runtimePool(db.url, db.ca, 2, {
-      statementMs: 1500,
-      lockMs: 0,
-      applicationName: application,
-    });
+  // The session lock_timeout is off and statement_timeout is longer than the retry budget, so the 55P03 comes from the
+  // limits the repository's own transaction sets (SPEC-150 §9: 1 s per lock).
+  const lockPool = (application: string) =>
+    runtimePool(db.url, db.ca, 2, { statementMs: 10000, lockMs: 0, applicationName: application });
+  const reads = (app: ReturnType<typeof faqAdminApp>) =>
+    [
+      ["list", () => app.list()],
+      ["detail", () => app.read(B)],
+    ] as const;
+
+  it("TC-API-ADM-CNT-003-005 (b) behind an ACCESS EXCLUSIVE lock on app.faq_items that is never released, both reads are retried and then 503, and the pool answers again after it", async () => {
+    const application = "r39x-l2-5b1-faq-lock";
+    const pool = lockPool(application);
     try {
-      const app = faqAdminApp(pool);
-      for (const [label, read] of [
-        ["list", () => app.list()],
-        ["detail", () => app.read(B)],
-      ] as const) {
-        const res = await readBlockedBy(db.admin, "app.faq_items", application, read, db.connect);
+      for (const label of ["list", "detail"] as const) {
+        const watched = failingPoolStatement(pool, NEVER, sqlstateError("XX000"));
+        const app = faqAdminApp(watched.pool);
+        const res = await readBlockedBy(
+          db.admin,
+          "app.faq_items",
+          application,
+          () => (label === "list" ? app.list() : app.read(B)),
+          db.connect,
+        );
         await assertFailure(res, 503, "DATABASE_TEMPORARY_FAILURE", label);
+        // 4 attempts, or fewer when the 5 s budget ends first (REL-DB-011).
+        expect(readsOf(watched).length, label).toBeGreaterThanOrEqual(2);
+        expect(readsOf(watched).length, label).toBeLessThanOrEqual(4);
       }
-      expect(refsOf(await pageOf(await app.list()))).toEqual(ORDER);
+      expect(refsOf(await pageOf(await faqAdminApp(pool).list()))).toEqual(ORDER);
     } finally {
       await pool.end();
     }
   });
 
-  for (const [code, status, errorCode] of [
-    ["08006", 503, "DATABASE_TEMPORARY_FAILURE"],
-    ["40001", 503, "DATABASE_TEMPORARY_FAILURE"],
-    ["57014", 503, "DATABASE_TEMPORARY_FAILURE"],
-    ["XX000", 500, "INTERNAL_ERROR"],
-  ] as const)
-    it(`TC-API-ADM-CNT-003-005 (c) SQLSTATE ${code} on the read statement is ${status} ${errorCode} for both, with no raw error in the response`, async () => {
-      const fault = failingStatement(db.runtime.pool, /faq_items/, sqlstateError(code));
-      const app = faqAdminApp(fault.pool);
-      for (const send of [() => app.list(), () => app.read(B)]) {
-        const res = await send();
-        const text = await res.clone().text();
-        await assertFailure(res, status, errorCode, code);
-        expect(text).not.toContain("synthetic-owner-order-fault");
+  it("TC-API-ADM-CNT-003-005 (c) when the lock is released after the first lock timeout, the retry answers 200 with the stored content", async () => {
+    const application = "r39x-l2-5b1-faq-released";
+    const pool = lockPool(application);
+    try {
+      for (const [label, read] of reads(faqAdminApp(pool))) {
+        const { result, retried } = await readReleasedAfterLockTimeout(
+          db.admin,
+          "app.faq_items",
+          application,
+          read,
+          db.connect,
+        );
+        expect(retried, label).toBe(true);
+        if (label === "list") expect(refsOf(await pageOf(result))).toEqual(ORDER);
+        else expect((await detailOf(result)).faq_ref).toBe(B);
       }
-      expect(fault.fired()).toBe(2);
-      expect(app.lines.join("\n")).not.toContain("synthetic-owner-order-fault");
+    } finally {
+      await pool.end();
+    }
+  });
+
+  // `attempts` is per request; 08006 is not pinned to a number of attempts.
+  for (const [code, status, errorCode, attempts] of [
+    ["40001", 503, "DATABASE_TEMPORARY_FAILURE", 4],
+    ["40P01", 503, "DATABASE_TEMPORARY_FAILURE", 4],
+    ["55P03", 503, "DATABASE_TEMPORARY_FAILURE", 4],
+    ["57014", 503, "DATABASE_TEMPORARY_FAILURE", 1],
+    ["08006", 503, "DATABASE_TEMPORARY_FAILURE", undefined],
+    ["XX000", 500, "INTERNAL_ERROR", 1],
+  ] as const)
+    it(`TC-API-ADM-CNT-003-005 (d) SQLSTATE ${code} on every read statement is ${status} ${errorCode} for both after ${attempts ?? "any number of"} attempt(s), with no raw error in the response or log`, async () => {
+      for (const label of ["list", "detail"] as const) {
+        const fault = failingPoolStatement(db.runtime.pool, /faq_items/, sqlstateError(code));
+        const app = faqAdminApp(fault.pool);
+        const res = await (label === "list" ? app.list() : app.read(B));
+        const text = await res.clone().text();
+        await assertFailure(res, status, errorCode, `${code} ${label}`);
+        expect(text).not.toContain("synthetic-owner-order-fault");
+        if (attempts === undefined) expect(fault.fired(), label).toBeGreaterThanOrEqual(1);
+        else expect(fault.fired(), label).toBe(attempts);
+        expect(app.lines.join("\n")).not.toContain("synthetic-owner-order-fault");
+      }
+    });
+
+  for (const code of ["40001", "40P01", "55P03"] as const)
+    it(`TC-API-ADM-CNT-003-005 (e) SQLSTATE ${code} on the first read statement only is retried into 200 with the stored content, for both`, async () => {
+      for (const label of ["list", "detail"] as const) {
+        const fault = failingPoolStatement(db.runtime.pool, /faq_items/, sqlstateError(code), {
+          times: "first",
+        });
+        const app = faqAdminApp(fault.pool);
+        if (label === "list") expect(refsOf(await pageOf(await app.list()))).toEqual(ORDER);
+        else
+          expect(await detailOf(await app.read(B))).toMatchObject({
+            faq_ref: B,
+            question: "Synthetic question 02",
+            answer: "Synthetic answer 02",
+            state: "PUBLISHED",
+            sort_order: 1,
+          });
+        expect(fault.fired(), label).toBe(1);
+        expect(readsOf(fault), label).toHaveLength(2);
+        expect(app.lines.join("\n")).not.toContain("synthetic-owner-order-fault");
+      }
     });
 });

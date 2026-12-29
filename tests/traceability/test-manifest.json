@@ -16762,7 +16762,8 @@
         "PR-L1-3c: @off-r39x/db also exports createCheckoutContinuationRepository (the NOOP record of API-CHK-001), 32 runtime names in all",
         "PR-L2-4a: @off-r39x/db root also exports createRoleAssignmentRepository (the Role Assignment list of API-ADM-ROL-001), so it exports exactly the 33 runtime names (with createCheckoutContinuationRepository of PR-L1-3c)",
         "PR-L2-5-0: @off-r39x/db root also exports createCapabilityDenialRepository (the Capability denial Audit of API-ADM-CNT-*, SPEC-160 section 36.3), so it exports exactly the 34 runtime names; the DB-TIM-004 functions of packages/db/src/updated-at.ts (advanceUpdatedAtSql, expectedUpdatedAtMatchSql, updatedAtWireSql, timestampWireSql) are internal to packages/db and not exported from the root",
-        "PR #186 review: expectedUpdatedAtParameter of packages/db/src/updated-at.ts is not exported from the root either"
+        "PR #186 review: expectedUpdatedAtParameter of packages/db/src/updated-at.ts is not exported from the root either",
+        "PR-L2-5b-1: @off-r39x/db root also exports createFaqItemRepository (the reads of API-ADM-CNT-003 / 004), so it exports exactly the 35 runtime names"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -20906,7 +20907,8 @@
         "PR-L1-2e-3 (API-ORD-002): the runtime surface gains createSelfOrderCancelRpc, orderCancelRequestSchema and orderCancelResponseSchema, 43 runtime values in all (orderListItemSchema is still not exported)",
         "PR-L1-3c (API-CHK-001): the runtime surface gains checkoutRequestSchema, checkoutResponseSchema and createSelfCheckoutRpc, 46 runtime values in all",
         "PR-L2-4a: @off-r39x/api-contract also exports createAdminRolesRpc, roleAssignmentListQuerySchema and roleAssignmentListResponseSchema for API-ADM-ROL-001 (49 runtime values in all, with the three of PR-L1-3c); the compile-time check that AppType carries GET /api/v1/admin/role-assignments is added with the builder in PR-L2-4a C4",
-        "PR-L2-5-0 (SPEC-110 section 46.1, UCR-110-027): the runtime surface gains expectedUpdatedAtSchema, publicationCommandRequestSchema and publicContentTextSchema, 62 runtime values in all with the seven of PR-GK-5"
+        "PR-L2-5-0 (SPEC-110 section 46.1, UCR-110-027): the runtime surface gains expectedUpdatedAtSchema, publicationCommandRequestSchema and publicContentTextSchema, 62 runtime values in all with the seven of PR-GK-5",
+        "PR-L2-5b-1 (API-ADM-CNT-003 / 004): the runtime surface gains createAdminFaqsRpc, faqListQuerySchema, faqRefParamSchema, adminFaqListItemSchema, adminFaqDetailSchema and adminFaqListResponseSchema, 68 runtime values in all"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -51093,6 +51095,7 @@
         "API-QRY-004",
         "API-QRY-005",
         "API-ADM-READ-002",
+        "REL-DB-001",
         "SPEC-110-46.1-9",
         "TST-GEN-004"
       ],
@@ -51113,7 +51116,7 @@
       ],
       "expected_domain_postconditions": [
         "All States are listed in sort_order ASC, public_ref ASC with exactly the six keys as stored; state filters; walks of limit 1 and 2 show every row once; a cursor of another state, a changed token or another Operation is 400",
-        "No Event is an empty list, two or more Events are 500; one statement reads the Event count and the rows"
+        "No Event is an empty list, two or more Events are 500; every attempt, a retried one too, reads the Event count and the rows with one statement (list and detail)"
       ],
       "expected_db_postconditions": [
         "No read changes a row of the public content tables (snapshot unchanged)"
@@ -51170,7 +51173,10 @@
         "API-ADM-CNT-004",
         "SPEC-110-50",
         "SPEC-110-51",
-        "REL-DB-009"
+        "REL-DB-009",
+        "REL-DB-001",
+        "REL-DB-010",
+        "REL-DB-011"
       ],
       "system_invariant_ids": [],
       "api_operation_ids": [
@@ -51178,7 +51184,7 @@
         "API-ADM-CNT-004"
       ],
       "db_constraint_names": [],
-      "preconditions": "Independent real PG17 database with every migration (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips); createApp with createFaqItemRepository and createCapabilityDenialRepository on app_api_runtime over verified TLS, a stub verified Administrator, synthetic rows written by the administrator connection (tests/harness/db/faq-admin.ts); a closed loopback port, an ACCESS EXCLUSIVE lock with a short statement_timeout and injected SQLSTATEs",
+      "preconditions": "Independent real PG17 database with every migration (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips); createApp with createFaqItemRepository and createCapabilityDenialRepository on app_api_runtime over verified TLS, a stub verified Administrator, synthetic rows written by the administrator connection (tests/harness/db/faq-admin.ts); a closed loopback port, an ACCESS EXCLUSIVE lock (held throughout, or released after the first lock timeout) and SQLSTATEs injected on every attempt or the first one only (tests/harness/db/statement-faults.ts)",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -51190,7 +51196,9 @@
         503
       ],
       "expected_domain_postconditions": [
-        "A connection failure, 57014, 08006 and 40001 are 503 DATABASE_TEMPORARY_FAILURE for both reads, never an empty list or a 404; XX000 is 500; no raw error text is in the response or log"
+        "40001, 40P01 and 55P03 are retried as whole transactions: on every attempt they are 503 DATABASE_TEMPORARY_FAILURE after 4 attempts per request, on the first attempt only they are 200 with the stored content, for both reads",
+        "A lock on app.faq_items that is never released is retried and then 503 within the retry budget; released after the first lock timeout it is 200",
+        "A connection failure and 08006 are 503; 57014 is 503 after one attempt (not retried); XX000 is 500; never an empty list or a 404; no raw error text is in the response or log"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -51272,7 +51280,8 @@
         "Surrounding white space, TAB, an over-long question and a 5001 code point answer are not inspected: 200 with the stored value unchanged"
       ],
       "expected_db_postconditions": [
-        "No row changes"
+        "No row changes",
+        "No app.audit_events row is added by a 500"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [
@@ -51311,7 +51320,8 @@
         "Surrounding white space, TAB and a 5001 code point answer are returned exactly as stored"
       ],
       "expected_db_postconditions": [
-        "No row changes by the reads"
+        "No row changes by the reads",
+        "No app.audit_events row is added by a 500"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [

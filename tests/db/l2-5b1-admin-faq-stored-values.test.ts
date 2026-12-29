@@ -1,6 +1,6 @@
 // PR-L2-5b-1 C1 (TC-API-ADM-CNT-003-007, TC-API-ADM-CNT-004-003, G3 / G4 on a real PostgreSQL 17): a stored value the
 // response schema of API-ADM-CNT-003 / 004 cannot carry makes the whole answer 500 INTERNAL_ERROR (SPEC-110 §41
-// API-ADM-READ-004 items 1 and 4, UCR-110-031, §9, §10); question and answer are not inspected. The bad values are written on
+// API-ADM-READ-004 items 1 and 4, UCR-110-031, §9, §10), and no Audit is written for it, not in another transaction either; question and answer are not inspected. The bad values are written on
 // the administrator connection (nothing is added to production code). Written before the repository, the routes and the
 // schemas exist. Needs TEST_DATABASE_URL and TEST_DATABASE_CA; it fails (it does not skip) without them. Synthetic data only.
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -37,6 +37,11 @@ const SEEDS: FaqSeed[] = [
 ];
 // Texts that would betray a stored value in a response or in the Application Log.
 const LEAKS = [QUESTION, ANSWER, "infinity", "10000-01-01", "0044-", "out-of-range"];
+
+// `snapshot()` does not hold app.audit_events: a 500 writes no Audit either (API-ADM-READ-004 item 4).
+const auditRows = async (): Promise<number> =>
+  (await db.admin.query<{ n: number }>("SELECT count(*)::int AS n FROM app.audit_events")).rows[0]
+    ?.n as number;
 
 type Column = Parameters<typeof corruptFaq>[2];
 type Bad = [label: string, column: Column, value: string | null];
@@ -76,9 +81,11 @@ describe("TC-API-ADM-CNT-003-007 one stored value outside the response schema fa
     it(`TC-API-ADM-CNT-003-007 (a) ${label}: the list is 500 INTERNAL_ERROR with no item and no stored value, nothing is written, and a filter that excludes the row is 200`, async () => {
       await corruptFaq(db.admin, TARGET, column, value);
       const before = await snapshot(db.admin);
+      const audits = await auditRows();
       const app = faqAdminApp(db.runtime.pool);
       for (const query of ["", "?state=PUBLISHED"])
         await assertStoredValueFailure(await app.list(query), `${label} ${query}`);
+      expect(await auditRows(), label).toBe(audits);
       const other = await app.list("?state=DRAFT");
       expect(other.status).toBe(200);
       expect(
@@ -98,7 +105,9 @@ describe("TC-API-ADM-CNT-003-007 one stored value outside the response schema fa
     expect(first.status).toBe(200);
     const cursor = ((await first.json()) as { data: { page: { next_cursor: string } } }).data.page
       .next_cursor;
+    const audits = await auditRows();
     await assertStoredValueFailure(await app.list(`?limit=1&cursor=${cursor}`), "second page");
+    expect(await auditRows()).toBe(audits);
   });
 
   it("TC-API-ADM-CNT-003-007 (c) surrounding white space, TAB, an over-long question and a 5001 code point answer are not inspected: 200 with the stored value unchanged", async () => {
@@ -128,8 +137,10 @@ describe("TC-API-ADM-CNT-004-003 a stored value outside the response schema is 5
     it(`TC-API-ADM-CNT-004-003 (a) ${label}: 500 INTERNAL_ERROR with no stored value and no write; the corrected row is 200`, async () => {
       await corruptFaq(db.admin, TARGET, column, value);
       const before = await snapshot(db.admin);
+      const audits = await auditRows();
       const app = faqAdminApp(db.runtime.pool);
       await assertStoredValueFailure(await app.read(TARGET), label);
+      expect(await auditRows(), label).toBe(audits);
       assertNoLeakInLog(app.lines, label);
       expect(await snapshot(db.admin)).toEqual(before);
       await corruptFaq(db.admin, TARGET, column, GOOD_VALUES[column] as string);
