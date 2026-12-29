@@ -28,6 +28,14 @@ export {
   updateAdminAnnouncement,
 } from "./admin-announcements.ts";
 export {
+  type AdminEventRecord,
+  type AdminEventResult,
+  type AdminEventUpdate,
+  type EventAdminStore,
+  readAdminEvent,
+  updateAdminEvent,
+} from "./admin-event.ts";
+export {
   auditCapabilityDenial,
   type CapabilityDenialActorType,
   type CapabilityDenialFailure,
