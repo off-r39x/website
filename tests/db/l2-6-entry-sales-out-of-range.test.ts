@@ -265,7 +265,7 @@ describe("TC-API-ADM-ENT-SALES-001-003 a page that would show an instant outside
 
 // ---- TC-API-ADM-ENT-SALES-003-033 ----------------------------------------------------------------------------------------
 
-describe("TC-API-ADM-ENT-SALES-003-033 a change that would leave an instant outside years 0001..9999 on the row is 500 before the commit: nothing is written and the key is not used up (SPEC-110 §48.1, §18.1 API-IDM-004, SPEC-160 OBS-AUD-012, DEV-API-003)", () => {
+describe("TC-API-ADM-ENT-SALES-003-033 a change that would leave an instant outside years 0001..9999 on the row is 500 before the commit: nothing is written and the key is not used up (SPEC-110 §48.1, §18.1 API-IDM-004, SPEC-160 OBS-AUD-012, DEV-API-003, BR-SAL-003)", () => {
   const BY_OFFSET: Seed = { checkinOpensAt: BC_BY_OFFSET, checkinClosesAt: null };
 
   /** 500 with the row as it was and no replay record and no Audit Event (COMMITTED, NOOP or REJECTED). */

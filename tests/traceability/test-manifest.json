@@ -52158,6 +52158,7 @@
       "upstream_rule_ids": [
         "API-ADM-ENT-SALES-003",
         "API-IDM-004",
+        "BR-SAL-003",
         "DEV-API-003",
         "OBS-AUD-012",
         "SPEC-110-10"
