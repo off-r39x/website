@@ -24,8 +24,10 @@ import { performance } from "node:perf_hooks";
 import type { Pool, PoolClient } from "pg";
 import { defineAuditChange, insertAuditEvent } from "../audit-events.ts";
 import {
+  classifyDatabaseError,
   DatabaseUnavailableError,
   isDatabaseTemporaryFailure,
+  TransactionDeadlineError,
   typeDirectQueryFailure,
 } from "../errors.ts";
 import {
@@ -260,29 +262,41 @@ const detailOf = (row: MutationRow): AnnouncementAdminDetailRow => ({
 });
 
 /**
- * The errors the Audit Event insert threw, over every attempt of transaction(). Only the error that ends the transaction counts as
- * an Audit persistence failure (SPEC-160 §42): an insert that failed and then succeeded on a retry, or an attempt that failed
- * elsewhere after it, does not.
+ * The Audit Event insert over every attempt of transaction(). Only the end of the transaction counts as an Audit persistence
+ * failure (SPEC-160 §42): an error the insert threw, or the transaction deadline reached while the insert was in flight (the
+ * deadline ends the attempt with its own error, and the insert's own rejection comes later or never). An insert that failed and
+ * then succeeded on a retry, or an attempt that failed elsewhere after it, does not count.
  */
-type AuditFailures = WeakSet<object>;
+type AuditFailures = {
+  /** Every error the insert threw. */
+  readonly thrown: WeakSet<object>;
+  /** The insert of the latest attempt started and has neither succeeded nor failed with an error that starts another attempt. */
+  inFlight: boolean;
+};
 
 /** The insert's error is thrown again unchanged, so the transaction rolls back (SPEC-160 §36.1). */
 async function recordingAuditFailure(
   audit: AuditFailures,
   insert: () => Promise<void>,
 ): Promise<void> {
+  audit.inFlight = true;
   try {
     await insert();
+    audit.inFlight = false;
   } catch (error) {
-    if (typeof error === "object" && error !== null) audit.add(error);
+    if (typeof error === "object" && error !== null) audit.thrown.add(error);
+    // A retryable error starts another attempt, which may then end before its own insert (a deadline while connecting).
+    // Any other rejection ends this attempt, and comes after the deadline when the deadline discarded the connection.
+    if (classifyDatabaseError(error).kind === "retryable") audit.inFlight = false;
     throw error;
   }
 }
 
-/** Whether the error that ended the transaction is one the Audit Event insert threw (transaction() may wrap it as the cause). */
+/** Whether the Audit Event insert ended the transaction (transaction() may wrap its error as the cause). */
 function endedByAuditInsert(audit: AuditFailures, error: unknown): boolean {
+  if (error instanceof TransactionDeadlineError) return audit.inFlight;
   const thrown = error instanceof DatabaseUnavailableError ? error.cause : error;
-  return typeof thrown === "object" && thrown !== null && audit.has(thrown);
+  return typeof thrown === "object" && thrown !== null && audit.thrown.has(thrown);
 }
 
 async function back(client: PoolClient): Promise<void> {
@@ -416,7 +430,12 @@ async function updateOnce(
   // Only `true` is a match: a NULL comparison (year 0000) is a mismatch.
   if (current.state === "ARCHIVED" || current.matched !== true) {
     await back(client);
-    return { status: "state_conflict" };
+    // API-ADM-READ-004 1: a locked row the response schema refuses (an updated_at of infinity or past year 9999, which no
+    // expected_updated_at can match) is a stored value inconsistency, never a 409. A row that passes the preconditions is
+    // checked once, after the write (3).
+    return {
+      status: input.acceptsDetail(detailOf(current)) ? "state_conflict" : "stored_value_invalid",
+    };
   }
   const changedFields = FIELDS.filter(
     (field) => input.changes[field] !== undefined && input.changes[field] !== current[field],
@@ -481,7 +500,7 @@ async function mutate<T>(
   queryName: string,
   operation: (client: PoolClient, audit: AuditFailures) => Promise<T>,
 ): Promise<T | AuditWriteFailed | { status: "commit_unknown" } | { status: "unavailable" }> {
-  const audit: AuditFailures = new WeakSet();
+  const audit: AuditFailures = { thrown: new WeakSet(), inFlight: false };
   try {
     const done = await transaction(pool, (client) => operation(client, audit), { queryName });
     return done.status === "committed" ? done.value : { status: "commit_unknown" };
