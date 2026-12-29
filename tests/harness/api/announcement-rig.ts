@@ -10,9 +10,13 @@
 // "internal" | "unavailable" }) and the app dependency name (`announcementAdmin`, plan C4) are the ones C3 / C4 follow (the DB
 // tests go through HTTP and depend only on the repository factory and the dependency name).
 //
-// The mutation half of the store is added by PR-L2-5c-2 and PR-L2-5c-3.
+// PR-L2-5c-2 adds the create and update half (API-ADM-CNT-011 / 012): `createAnnouncement(input)` and
+// `updateAnnouncement(input)`, declared here from the plan's repository section (C3: 3, 4, 8, 10 and v2.5) before the
+// production port exists. The command half (013 / 014 / 016) is added by PR-L2-5c-3.
 
+import { keyDigest, requestDigest } from "../../../apps/api/src/api/middleware/idempotency.ts";
 import type { PrincipalRecord } from "../../../packages/auth/src/index.ts";
+import type { RecordingAuditWriteFailureMetrics } from "./audit-write-failure-metrics.ts";
 import {
   type CapabilityDenialMode,
   createRecordingCapabilityDenialStore,
@@ -28,7 +32,7 @@ import {
   PROFILE_REF,
   ref,
 } from "./owner-order-detail.ts";
-import { type RolePrincipalKind, rolePrincipal } from "./role-assignment-rig.ts";
+import { mutationHeaders, type RolePrincipalKind, rolePrincipal } from "./role-assignment-rig.ts";
 
 export type { CapabilityDenialMode, RecordingCapabilityDenialStore, RolePrincipalKind };
 export {
@@ -37,6 +41,7 @@ export {
   createRecordingCapabilityDenialStore,
   GOOD,
   LIST_KEY,
+  mutationHeaders,
   PROFILE_REF,
   ref,
   rolePrincipal,
@@ -103,6 +108,102 @@ export type AnnouncementDetailLike =
 
 export const TITLE_MARKER = "synthetic-announcement";
 
+/** Idempotency-Keys (16 to 128 printable ASCII). */
+export const KEY = "synthetic-announcement-key-0001";
+export const OTHER_KEY = "synthetic-announcement-key-0002";
+
+// ---- PR-L2-5c-2: the mutation half of the store (plan C3 3, 4, 8, 10 and v2.5) ------------------------------------
+
+export interface AnnouncementTransportClaimLike {
+  principalProfileRef: string;
+  operationId: string;
+  keyDigest: Uint8Array;
+  requestDigest: Uint8Array;
+}
+export interface AnnouncementAuditContextLike {
+  requestId: string;
+  operationExecutionId: string;
+}
+/** `acceptsDetail` receives the detail as the repository holds it (camelCase, the shape of `getAnnouncement`). */
+export type AcceptsDetailLike = (detail: AnnouncementRowLike) => boolean;
+export interface AnnouncementCreateInputLike {
+  claim: AnnouncementTransportClaimLike;
+  actorProfileRef: string;
+  /** The validated (trimmed) values. */
+  title: string;
+  body: string;
+  audit: AnnouncementAuditContextLike;
+  acceptsDetail: AcceptsDetailLike;
+}
+export interface AnnouncementUpdateInputLike {
+  claim: AnnouncementTransportClaimLike;
+  actorProfileRef: string;
+  /** Lower case. */
+  announcementRef: string;
+  /** Only the fields the request holds, trimmed. */
+  changes: { title?: string; body?: string };
+  /** The `expected_updated_at` as received (canonical millisecond instant). */
+  expectedUpdatedAt: string;
+  audit: AnnouncementAuditContextLike;
+  acceptsDetail: AcceptsDetailLike;
+}
+export type AnnouncementAuditFailureLike = {
+  status: "audit_write_failed";
+  failure: "temporary" | "unexpected";
+};
+export type AnnouncementCreateResultLike =
+  | { status: "created" | "replay"; announcement: AnnouncementRowLike }
+  | {
+      status:
+        | "reused"
+        | "state_conflict"
+        | "internal"
+        | "stored_value_invalid"
+        | "commit_unknown"
+        | "unavailable";
+    }
+  | AnnouncementAuditFailureLike;
+export type AnnouncementUpdateResultLike =
+  | { status: "updated" | "unchanged" | "replay"; announcement: AnnouncementRowLike }
+  | {
+      status:
+        | "reused"
+        | "not_found"
+        | "state_conflict"
+        | "stored_value_invalid"
+        | "commit_unknown"
+        | "unavailable";
+    }
+  | AnnouncementAuditFailureLike;
+
+/** The claim the route must hand the store for a create (API-IDM-005: the digest is of the validated body). */
+export const expectedCreateClaim = (
+  body: { title: string; body: string },
+  key: string = KEY,
+  profileRef: string = PROFILE_REF,
+): AnnouncementTransportClaimLike => ({
+  principalProfileRef: profileRef,
+  operationId: "API-ADM-CNT-011",
+  keyDigest: keyDigest(key),
+  requestDigest: requestDigest({ params: {}, query: {}, body }),
+});
+/** The claim of an update: the path reference (lower case) and the validated body. */
+export const expectedUpdateClaim = (
+  announcementRef: string,
+  body: Record<string, unknown>,
+  key: string = KEY,
+  profileRef: string = PROFILE_REF,
+): AnnouncementTransportClaimLike => ({
+  principalProfileRef: profileRef,
+  operationId: "API-ADM-CNT-012",
+  keyDigest: keyDigest(key),
+  requestDigest: requestDigest({
+    params: { announcement_ref: announcementRef.toLowerCase() },
+    query: {},
+    body,
+  }),
+});
+
 const microsOf = (instant: string | null): string | null =>
   instant === null ? null : instant.replace(/Z$/, "000Z");
 
@@ -167,6 +268,15 @@ export interface RecordingAnnouncementStore {
   getAnnouncement(announcementRef: string): Promise<AnnouncementDetailLike>;
   setList(result: AnnouncementListSetting | undefined): void;
   setDetail(result: AnnouncementDetailLike | undefined): void;
+  /** Every call of `createAnnouncement` / `updateAnnouncement`, in order (the function is kept as given). */
+  readonly createCalls: AnnouncementCreateInputLike[];
+  readonly updateCalls: AnnouncementUpdateInputLike[];
+  /** By default `created`: a DRAFT built from the input. `setCreate` changes what it answers. */
+  createAnnouncement(input: AnnouncementCreateInputLike): Promise<AnnouncementCreateResultLike>;
+  /** By default `updated`: a DRAFT with the reference and the changes of the input. `setUpdate` changes what it answers. */
+  updateAnnouncement(input: AnnouncementUpdateInputLike): Promise<AnnouncementUpdateResultLike>;
+  setCreate(result: AnnouncementCreateResultLike | undefined): void;
+  setUpdate(result: AnnouncementUpdateResultLike | undefined): void;
 }
 
 /** Negative when `a` comes before `b` in the list order (NULL first, then `published_at` desc, then reference desc). */
@@ -192,9 +302,53 @@ export function createRecordingAnnouncementStore(
   const getCalls: string[] = [];
   let listResult: AnnouncementListLike | undefined;
   let detailResult: AnnouncementDetailLike | undefined;
+  const createCalls: AnnouncementCreateInputLike[] = [];
+  const updateCalls: AnnouncementUpdateInputLike[] = [];
+  let createResult: AnnouncementCreateResultLike | undefined;
+  let updateResult: AnnouncementUpdateResultLike | undefined;
+  const copyInput = <T extends AnnouncementCreateInputLike | AnnouncementUpdateInputLike>(
+    input: T,
+  ): T => {
+    const { acceptsDetail, claim, ...rest } = input;
+    return {
+      ...structuredClone(rest),
+      claim: {
+        ...claim,
+        keyDigest: Buffer.from(claim.keyDigest),
+        requestDigest: Buffer.from(claim.requestDigest),
+      },
+      acceptsDetail,
+    } as unknown as T;
+  };
   return {
     listCalls,
     getCalls,
+    createCalls,
+    updateCalls,
+    setCreate: (result) => {
+      createResult = result === undefined ? undefined : structuredClone(result);
+    },
+    setUpdate: (result) => {
+      updateResult = result === undefined ? undefined : structuredClone(result);
+    },
+    async createAnnouncement(input) {
+      createCalls.push(copyInput(input));
+      if (createResult !== undefined) return structuredClone(createResult);
+      const { sortKey: _sortKey, ...row } = announcementRow(1, {
+        title: input.title,
+        body: input.body,
+      });
+      return { status: "created", announcement: row };
+    },
+    async updateAnnouncement(input) {
+      updateCalls.push(copyInput(input));
+      if (updateResult !== undefined) return structuredClone(updateResult);
+      const { sortKey: _sortKey, ...row } = announcementRow(1, {
+        ...input.changes,
+        announcementRef: input.announcementRef,
+      });
+      return { status: "updated", announcement: row };
+    },
     setList: (result) => {
       listResult =
         result === undefined
@@ -241,6 +395,8 @@ export interface AnnouncementRigOptions {
   readonly denials?: RecordingCapabilityDenialStore;
   /** The Principal source's answer (default: a verified Administrator). */
   readonly principal?: () => PrincipalRecord;
+  /** The `auditWriteFailures` metrics port of createApp (default: none). */
+  readonly auditWriteFailures?: RecordingAuditWriteFailureMetrics;
 }
 export interface AnnouncementRig extends OwnerOrderRig {
   readonly announcements: RecordingAnnouncementStore;
@@ -249,6 +405,33 @@ export interface AnnouncementRig extends OwnerOrderRig {
   listAnnouncements(query?: string, headers?: Record<string, string>): Promise<Response>;
   /** GET /api/v1/admin/announcements/{ref}. */
   getAnnouncement(announcementRef: string, headers?: Record<string, string>): Promise<Response>;
+  /** POST /api/v1/admin/announcements with the Bearer token, the Origin, JSON and `Idempotency-Key: key`. */
+  createRequest(
+    body: unknown,
+    key?: string | null,
+    headers?: Record<string, string | undefined>,
+  ): Promise<Response>;
+  /** The same with the body text as given. */
+  createRaw(
+    text: string,
+    key?: string | null,
+    headers?: Record<string, string | undefined>,
+  ): Promise<Response>;
+  /** PATCH /api/v1/admin/announcements/{ref}. */
+  updateRequest(
+    announcementRef: string,
+    body: unknown,
+    key?: string | null,
+    headers?: Record<string, string | undefined>,
+  ): Promise<Response>;
+  updateRaw(
+    announcementRef: string,
+    text: string,
+    key?: string | null,
+    headers?: Record<string, string | undefined>,
+  ): Promise<Response>;
+  /** The Stage 3 counters written for the resource rule of `admin_mutation`. */
+  stage3Keys(): string[];
 }
 
 /** createApp with a recording Announcement store, a recording denial store and the in-memory rate limit. */
@@ -261,8 +444,26 @@ export function announcementRig(options: AnnouncementRigOptions = {}): Announcem
     dependencies: {
       ...(options.omitStore ? {} : { announcementAdmin: announcements }),
       capabilityDenials: denials,
+      ...(options.auditWriteFailures ? { auditWriteFailures: options.auditWriteFailures } : {}),
     },
   });
+  const createRaw: AnnouncementRig["createRaw"] = (text, key = KEY, headers = {}) =>
+    base.send(ANNOUNCEMENT_PATH, {
+      method: "POST",
+      headers: mutationHeaders(key, headers),
+      body: text,
+    });
+  const updateRaw: AnnouncementRig["updateRaw"] = (
+    announcementRef,
+    text,
+    key = KEY,
+    headers = {},
+  ) =>
+    base.send(announcementPath(announcementRef), {
+      method: "PATCH",
+      headers: mutationHeaders(key, headers),
+      body: text,
+    });
   return {
     ...base,
     announcements,
@@ -271,5 +472,16 @@ export function announcementRig(options: AnnouncementRigOptions = {}): Announcem
       base.send(announcementListPath(query), { headers }),
     getAnnouncement: (announcementRef, headers = bearer) =>
       base.send(announcementPath(announcementRef), { headers }),
+    createRaw,
+    updateRaw,
+    createRequest: (body, key, headers) => createRaw(JSON.stringify(body), key, headers),
+    updateRequest: (announcementRef, body, key, headers) =>
+      updateRaw(announcementRef, JSON.stringify(body), key, headers),
+    stage3Keys: () =>
+      base.trs.store
+        .keys()
+        .filter(
+          (name) => name.includes("admin_mutation.resource") && base.trs.store.count(name) > 0,
+        ),
   };
 }
