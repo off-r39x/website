@@ -2684,7 +2684,8 @@
         "TC-API-005-103",
         "TC-API-005-207",
         "TC-API-ADM-ENT-SALES-003-010",
-        "TC-API-011-003"
+        "TC-API-011-003",
+        "TC-API-ADM-ENT-SALES-003-034"
       ],
       "notes": "implementation mapping only: UI mock test double and the PR-L2-3 backend public read (API/DB tests with synthetic data; not provider coverage, G8 not executed); PR-L1-2a pure domain judgement (G1 unit with synthetic inputs); the API / DB / concurrency evidence (G3/G4/G5/G10) comes with PR-L1-2b..2d, G8 not executed; PR-L1-2b C3 read repository over a real PG17 (TC-API-005-207, nonproduction synthetic rows; runs in CI, not executed locally), G8 not executed; PR-L2-6 Entry Ticket Offering admin API (G1 unit / G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; G8 not executed): the sales period (and the check-in window when both ends are set) is judged on the locked row merged with the body: 422 on a violation"
     },
@@ -4277,7 +4278,8 @@
         "packages/api-contract/src/envelope.ts",
         "apps/api/src/api/failure.ts",
         "packages/api-contract/src/schemas/orders.ts",
-        "apps/api/src/api/routes/self-orders.ts"
+        "apps/api/src/api/routes/self-orders.ts",
+        "packages/db/src/transactions/entry-offerings-admin.ts"
       ],
       "test_case_ids": [
         "TC-DEV-API-003-050",
@@ -4309,7 +4311,10 @@
         "TC-API-ADM-ENT-SALES-003-028",
         "TC-API-ADM-ENT-SALES-003-030",
         "TC-API-ADM-ENT-SALES-003-031",
-        "TC-API-ADM-ENT-SALES-003-032"
+        "TC-API-ADM-ENT-SALES-003-032",
+        "TC-API-ADM-ENT-SALES-001-003",
+        "TC-API-ADM-ENT-SALES-002-003",
+        "TC-API-ADM-ENT-SALES-003-033"
       ],
       "notes": "Backend foundation only; does not assert completion of business flows or live Provider contracts; PR-L1-2e-1a API-ORD-003 owner Order detail (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): a response the schema refuses is a 500, never sent; PR-L1-2e-1b API-ORD-001 owner Order list (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): a list response the schema refuses is a 500 and is not sent"
     },
@@ -7415,7 +7420,8 @@
         "TC-API-ADM-ENT-SALES-003-027",
         "TC-API-ADM-ENT-SALES-003-029",
         "TC-API-ADM-ENT-SALES-003-030",
-        "TC-API-ADM-ENT-SALES-003-031"
+        "TC-API-ADM-ENT-SALES-003-031",
+        "TC-API-ADM-ENT-SALES-003-033"
       ],
       "notes": "implementation mapping only: replay record primitives exist in packages/db; no business Operation mounts them yet; the minimal transaction is for an Operation that succeeds without a business update; PR-L1-2c Entry purchase start transaction (G3 DB, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): the record is written in the business transaction; a lost COMMIT acknowledgement is commit_unknown and the same key converges; PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): an already released Order is a NOOP success that leaves a record; a rejection rolls back to a savepoint and leaves none; the release no longer returns early on a matching record: it judges the current Order state (SPEC-110 section 30); PR-L1-2e-3 API-ORD-002 (G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; the Provider side is a test double, G8 and G9 not executed): the minimal transactions: the record before the Provider operation and the NOOP success of a CANCELED Order; PR-L2-4b Role Assignment grant / deactivation (G1 unit / G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; G8 not executed): Role Assignment grant / deactivation replay record; PR-L2-6 Entry Ticket Offering admin API (G1 unit / G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; G8 not executed): a refusal leaves no record; a NOOP success writes the record and the NOOP Audit Event in the judging transaction, and an Audit failure rolls both back (API-IDM-004 exception for API-ADM-ENT-SALES-003, #176)"
     },
@@ -7605,7 +7611,8 @@
         "TC-API-ADM-ENT-SALES-003-002",
         "TC-API-ADM-ENT-SALES-001-001",
         "TC-API-ADM-ENT-SALES-001-002",
-        "TC-API-ADM-ENT-SALES-002-002"
+        "TC-API-ADM-ENT-SALES-002-002",
+        "TC-API-ADM-ENT-SALES-001-003"
       ],
       "notes": "Cursor signed with LIST_CURSOR_HMAC_KEY and carrying its version (codec from S0-3b); the public_ref is a SPEC-110 section 9 canonical UUID on encode and decode (UCR-110-014); PR-L1-2e-1b API-ORD-001 owner Order list (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): the cursor is bound to the Operation and the Profile, and carries the key version; PR-L2-4a API-ADM-ROL-001 Role Assignment list (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): the list fails closed without the cursor key before the Principal store; PR-L2-5d-1 API-ADM-CNT-017 / 018 Sponsor Logo admin reads (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): keyset after (sort_order, public_ref) over limit + 1 rows; the route signs and verifies the cursor, a tampered or foreign cursor is 400; PR-L2-6 Entry Ticket Offering admin API (G1 unit / G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; G8 not executed): the cursor is bound to API-ADM-ENT-SALES-001 and the sale_control_state filter; the list fails closed without the cursor key before the Principal store"
     },
@@ -10912,7 +10919,9 @@
         "TC-API-ADM-READ-001-002",
         "TC-API-001-302",
         "TC-API-ADM-ENT-SALES-001-001",
-        "TC-API-ADM-ENT-SALES-001-002"
+        "TC-API-ADM-ENT-SALES-001-002",
+        "TC-API-ADM-ENT-SALES-001-003",
+        "TC-API-ADM-ENT-SALES-003-035"
       ],
       "notes": "PR-L2-6 Entry Ticket Offering admin API (G1 unit / G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; G8 not executed): GET /api/v1/admin/entry-offerings behind entry_sales.manage: ten-key items, sort created_at DESC, public_ref DESC, a cursor bound to the Operation and the filter; the response is checked against the schema before it is sent"
     },
@@ -10929,7 +10938,9 @@
       "test_case_ids": [
         "TC-API-001-302",
         "TC-API-ADM-ENT-SALES-002-001",
-        "TC-API-ADM-ENT-SALES-002-002"
+        "TC-API-ADM-ENT-SALES-002-002",
+        "TC-API-ADM-ENT-SALES-002-003",
+        "TC-API-ADM-ENT-SALES-003-035"
       ],
       "notes": "PR-L2-6 Entry Ticket Offering admin API (G1 unit / G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; G8 not executed): GET /api/v1/admin/entry-offerings/{offering_ref} behind entry_sales.manage: the fourteen-key detail, no Internal ID"
     },
@@ -10978,9 +10989,12 @@
         "TC-API-ADM-ENT-SALES-003-029",
         "TC-API-ADM-ENT-SALES-003-030",
         "TC-API-ADM-ENT-SALES-003-031",
-        "TC-API-ADM-ENT-SALES-003-032"
+        "TC-API-ADM-ENT-SALES-003-032",
+        "TC-API-ADM-ENT-SALES-003-033",
+        "TC-API-ADM-ENT-SALES-003-034",
+        "TC-API-ADM-ENT-SALES-003-035"
       ],
-      "notes": "PR-L2-6 Entry Ticket Offering admin API (G1 unit / G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; G8 not executed): PATCH /api/v1/admin/entry-offerings/{offering_ref} behind entry_sales.manage: one transaction (replay record, Offering FOR UPDATE, expected_updated_at, period / capacity / currency re-evaluation on the locked row, conditional UPDATE of an allowlisted column set, Audit Event, record result); 409 / 422 write a denial Audit Event in a short own transaction; a 23514 is a 500, never a 422; a body with a currency takes the advisory lock of the initial data seed (SPEC-100 DB-SEED-002) after the replay record claim and before the Offering FOR UPDATE, a body without it and a replay do not; a row the response schema refuses is rolled back before the COMMIT (no write, record or Audit Event) and answered 500"
+      "notes": "PR-L2-6 Entry Ticket Offering admin API (G1 unit / G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; G8 not executed): PATCH /api/v1/admin/entry-offerings/{offering_ref} behind entry_sales.manage: one transaction (replay record, Offering FOR UPDATE, expected_updated_at, period / capacity / currency re-evaluation on the locked row, conditional UPDATE of an allowlisted column set, Audit Event, record result); 409 / 422 write a denial Audit Event in a short own transaction; a 23514 is a 500, never a 422; a body with a currency takes the advisory lock of the initial data seed (SPEC-100 DB-SEED-002) after the replay record claim and before the Offering FOR UPDATE, a body without it and a replay do not; a row the response schema refuses is rolled back before the COMMIT (no write, record or Audit Event) and answered 500; an instant outside years 0001-9999 is read as 'out-of-range' (500 when it reaches a response or a cursor), and the period is judged on the instant order, not on that text"
     },
     {
       "rule_id": "BR-SAL-008",
@@ -11033,7 +11047,9 @@
         "TC-BR-SAL-008-003",
         "TC-OBS-AUD-012-005",
         "TC-API-ADM-ENT-SALES-003-027",
-        "TC-API-ADM-ENT-SALES-003-031"
+        "TC-API-ADM-ENT-SALES-003-031",
+        "TC-API-ADM-ENT-SALES-003-033",
+        "TC-API-ADM-ENT-SALES-003-034"
       ],
       "notes": "PR-L2-6 Entry Ticket Offering admin API (G1 unit / G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; G8 not executed): success, NOOP, the 409 and the 422 after the guard, and the Capability denial are Audit Events (UCR-160-008); 400 / 404 / 429 / 503 and a replay are not"
     },
@@ -11395,9 +11411,19 @@
         "packages/db/src/transactions/owner-orders.ts",
         "packages/db/src/transactions/role-assignments.ts",
         "packages/db/src/transactions/webhook-receipts.ts",
-        "packages/db/src/transactions/announcements.ts"
+        "packages/db/src/transactions/announcements.ts",
+        "packages/db/src/transactions/entry-offerings-admin.ts"
       ],
-      "test_case_ids": ["TC-DB-TIM-004-004", "TC-DB-TIM-004-005", "TC-DB-TIM-004-006"],
+      "test_case_ids": [
+        "TC-DB-TIM-004-004",
+        "TC-DB-TIM-004-005",
+        "TC-DB-TIM-004-006",
+        "TC-API-ADM-ENT-SALES-001-003",
+        "TC-API-ADM-ENT-SALES-002-003",
+        "TC-API-ADM-ENT-SALES-003-033",
+        "TC-API-ADM-ENT-SALES-003-034",
+        "TC-API-ADM-ENT-SALES-003-035"
+      ],
       "notes": "Issue #184 (G1 unit / G3 DB, synthetic evidence; G8 not executed): the text of a timestamptz value (the millisecond wire value and the microsecond cursor sort key / Receipt version) is produced only by timestampWireSql and timestampMicrosecondSql, which return 'out-of-range' for an instant outside years 0001-9999 or not finite (BC, year 10000 or later, +-infinity) instead of a wrong four-digit year or NULL; the response schema, the cursor encoder and versionOf refuse that text (SPEC-110 section 21, 500); in-range output is byte-identical to the previous to_char forms"
     }
   ]

@@ -16,7 +16,8 @@
 // (the generic `transaction()` log carries the sqlstate; naming the constraint there is a follow-up). The body is never
 // spread into the statement: the columns come from the table of FIELDS below. The judgement is made on microseconds but the answer
 // carries milliseconds, so on the updated and the NOOP path the row read back is asked `respondable` before the COMMIT: a no throws,
-// and the whole transaction rolls back (no write, no record, no Audit Event; API-IDM-004).
+// and the whole transaction rolls back (no write, no record, no Audit Event; API-IDM-004). A stored instant outside years
+// 0001..9999 is read as 'out-of-range' (SPEC-110 section 10), and the period is judged on the order of the instants, not on that text.
 
 import { performance } from "node:perf_hooks";
 import { isCapacityAtLeastReserved, isCurrencyChangeAllowed } from "@off-r39x/domain";
@@ -31,6 +32,7 @@ import {
 import { SEED_XACT_LOCK } from "../initial-data/seed-lock.ts";
 import { logDirectQueryFailure } from "../observability.ts";
 import { transaction } from "../transaction.ts";
+import { timestampMicrosecondSql, timestampWireSql } from "../updated-at.ts";
 
 export type SaleControlStateValue = "ENABLED" | "SUSPENDED";
 
@@ -195,20 +197,18 @@ const SAVEPOINT = "entry_offering";
 const RESULT_TYPE = "ENTRY_TICKET_OFFERING";
 const OPERATION = "API-ADM-ENT-SALES-003";
 const CAPABILITY = "entry_sales.manage";
+const OUT_OF_RANGE = "out-of-range";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-
-const wireTime = (column: string, precision: "MS" | "US") =>
-  `to_char(${column} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.${precision}"Z"')`;
 
 const ROW_COLUMNS = `
     o.public_ref::text AS offering_ref, o.name, o.description, o.unit_amount::text AS unit_amount, o.currency,
-    ${wireTime("o.sales_starts_at", "MS")} AS sales_starts_at,
-    ${wireTime("o.sales_ends_at", "MS")} AS sales_ends_at,
+    ${timestampWireSql("o.sales_starts_at")} AS sales_starts_at,
+    ${timestampWireSql("o.sales_ends_at")} AS sales_ends_at,
     o.sale_control_state, o.sales_capacity, o.held_quantity, o.committed_quantity, o.purchase_limit,
-    ${wireTime("o.checkin_opens_at", "MS")} AS checkin_opens_at,
-    ${wireTime("o.checkin_closes_at", "MS")} AS checkin_closes_at,
-    ${wireTime("o.updated_at", "MS")} AS updated_at,
-    ${wireTime("o.created_at", "US")} AS sort_key`;
+    ${timestampWireSql("o.checkin_opens_at")} AS checkin_opens_at,
+    ${timestampWireSql("o.checkin_closes_at")} AS checkin_closes_at,
+    ${timestampWireSql("o.updated_at")} AS updated_at,
+    ${timestampMicrosecondSql("o.created_at")} AS sort_key`;
 
 const LIST_STATEMENT = `
   SELECT ${ROW_COLUMNS}
@@ -224,13 +224,23 @@ const READ_STATEMENT = `
   WHERE o.public_ref = $1::uuid`;
 
 // The one row lock of the transaction. The instants are read at microsecond precision so that "changed" is judged on the stored value.
+// An instant outside years 0001..9999 reads as 'out-of-range'; `<column>_before_range` says on which side it is (NULL for NULL).
+// Its bound is the lower bound of the range guard of ../updated-at.ts.
+const beforeRange = (
+  column: "sales_starts_at" | "sales_ends_at" | "checkin_opens_at" | "checkin_closes_at",
+) => `(o.${column} < '0001-01-01 00:00:00+00'::timestamptz) AS ${column}_before_range`;
+
 const LOCK_STATEMENT = `
   SELECT o.id::text AS id, o.event_id::text AS event_id, o.name, o.description, o.unit_amount::text AS unit_amount, o.currency,
-    ${wireTime("o.sales_starts_at", "US")} AS sales_starts_at,
-    ${wireTime("o.sales_ends_at", "US")} AS sales_ends_at,
+    ${timestampMicrosecondSql("o.sales_starts_at")} AS sales_starts_at,
+    ${timestampMicrosecondSql("o.sales_ends_at")} AS sales_ends_at,
     o.sale_control_state, o.sales_capacity, o.held_quantity, o.committed_quantity, o.purchase_limit,
-    ${wireTime("o.checkin_opens_at", "US")} AS checkin_opens_at,
-    ${wireTime("o.checkin_closes_at", "US")} AS checkin_closes_at,
+    ${timestampMicrosecondSql("o.checkin_opens_at")} AS checkin_opens_at,
+    ${timestampMicrosecondSql("o.checkin_closes_at")} AS checkin_closes_at,
+    ${beforeRange("sales_starts_at")},
+    ${beforeRange("sales_ends_at")},
+    ${beforeRange("checkin_opens_at")},
+    ${beforeRange("checkin_closes_at")},
     (date_trunc('milliseconds', o.updated_at) = $2::timestamptz) AS fresh
   FROM app.entry_ticket_offerings o
   WHERE o.public_ref = $1::uuid
@@ -279,6 +289,10 @@ type LockedRow = {
   purchase_limit: number;
   checkin_opens_at: string | null;
   checkin_closes_at: string | null;
+  sales_starts_at_before_range: boolean;
+  sales_ends_at_before_range: boolean;
+  checkin_opens_at_before_range: boolean | null;
+  checkin_closes_at_before_range: boolean | null;
   fresh: boolean | null;
 };
 
@@ -451,6 +465,23 @@ const countersOf = (row: LockedRow, changes: EntryOfferingChanges): EntryOfferin
   committedQuantity: row.committed_quantity,
 });
 
+/**
+ * Whether `start` is before `end` as instants. An in-range value is fixed-width UTC text, so its text order is the instant order.
+ * 'out-of-range' is ranked by its side: "" sorts before and "~" after every such text. Two out-of-range ends can only both come
+ * from the locked row (a body value is in range), which holds the CHECK of SPEC-100 section 15.1, so that pair is in order.
+ */
+function precedes(
+  start: string,
+  startBeforeRange: boolean | null,
+  end: string,
+  endBeforeRange: boolean | null,
+): boolean {
+  if (start === OUT_OF_RANGE && end === OUT_OF_RANGE) return true;
+  const rank = (value: string, before: boolean | null) =>
+    value !== OUT_OF_RANGE ? value : before ? "" : "~";
+  return rank(start, startBeforeRange) < rank(end, endBeforeRange);
+}
+
 async function updateOnce(
   client: PoolClient,
   input: EntryOfferingUpdateInput,
@@ -517,11 +548,22 @@ async function updateOnce(
     changes.checkinClosesAt === undefined
       ? locked.checkin_closes_at
       : micro0(changes.checkinClosesAt);
-  // Fixed-width UTC text (year 0001..9999): the text order is the instant order. The check-in window is compared only when both
-  // ends are set (SPEC-100 section 15.1 ck_entry_ticket_offerings_checkin_window).
+  // The check-in window is compared only when both ends are set (SPEC-100 section 15.1 ck_entry_ticket_offerings_checkin_window).
   if (
-    !(salesStart < salesEnd) ||
-    (checkinOpen !== null && checkinClose !== null && !(checkinOpen < checkinClose))
+    !precedes(
+      salesStart,
+      locked.sales_starts_at_before_range,
+      salesEnd,
+      locked.sales_ends_at_before_range,
+    ) ||
+    (checkinOpen !== null &&
+      checkinClose !== null &&
+      !precedes(
+        checkinOpen,
+        locked.checkin_opens_at_before_range,
+        checkinClose,
+        locked.checkin_closes_at_before_range,
+      ))
   ) {
     await back(client);
     return violation("period");
