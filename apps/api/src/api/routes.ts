@@ -272,6 +272,22 @@ export const ROUTES: readonly RouteRegistration[] = Object.freeze([
     operationId: "API-ADM-CNT-010",
     rateLimitClass: "self_read",
   },
+  // SPEC-110 §46 / §56.1: the Announcement create and update (API-ADM-CNT-011 / 012). A create names no resource.
+  {
+    method: "POST",
+    path: "/api/v1/admin/announcements",
+    operationId: "API-ADM-CNT-011",
+    rateLimitClass: "admin_mutation",
+    // API-RLC-007: a create names no resource, which a resource class declares as an empty list.
+    resourceReferences: Object.freeze([] as const),
+  },
+  {
+    method: "PATCH",
+    path: "/api/v1/admin/announcements/:announcement_ref",
+    operationId: "API-ADM-CNT-012",
+    rateLimitClass: "admin_mutation",
+    resourceReferences: Object.freeze(["announcement_ref"] as const),
+  },
   ...authTransportRoutes,
 ]);
 assertRouteRegistry(ROUTES);
