@@ -11,7 +11,11 @@
 import { performance } from "node:perf_hooks";
 import type { Pool, PoolClient } from "pg";
 import { defineAuditChange, insertAuditEvent } from "../audit-events.ts";
-import { isDatabaseTemporaryFailure, typeDirectQueryFailure } from "../errors.ts";
+import {
+  DatabaseUnavailableError,
+  isDatabaseTemporaryFailure,
+  typeDirectQueryFailure,
+} from "../errors.ts";
 import {
   claimTransportIdempotency,
   setTransportIdempotencyResult,
@@ -97,8 +101,12 @@ export type EventUpdateResult =
    */
   | { status: "audit_write_failed"; failure: "temporary" | "unexpected" };
 
-/** Set when the Audit Event insert of the current attempt failed (the transaction may retry, which clears it). */
-type AuditAttempt = { failed: boolean };
+/**
+ * The errors the Audit Event insert threw, over every attempt of transaction(). Only the error that ends the transaction counts as
+ * an Audit persistence failure (SPEC-160 §42): an insert that failed and then succeeded on a retry, or an attempt that failed
+ * elsewhere after it, does not.
+ */
+type AuditFailures = WeakSet<object>;
 
 const OPERATION_ID = "API-ADM-CNT-002";
 const CAPABILITY = "public_content.manage";
@@ -224,9 +232,8 @@ async function answer(
 async function updateOnce(
   client: PoolClient,
   input: EventUpdateInput,
-  audit: AuditAttempt,
+  audit: AuditFailures,
 ): Promise<EventUpdateResult> {
-  audit.failed = false;
   await client.query(`SAVEPOINT ${SAVEPOINT}`);
   const claim = await claimTransportIdempotency(client, input.claim);
   if (claim.status === "reused") {
@@ -317,15 +324,21 @@ async function updateOnce(
 
 /** The insert's error is thrown again unchanged, so the transaction rolls back as before (SPEC-160 §36.1). */
 async function recordingAuditFailure(
-  audit: AuditAttempt,
+  audit: AuditFailures,
   insert: () => Promise<void>,
 ): Promise<void> {
   try {
     await insert();
   } catch (error) {
-    audit.failed = true;
+    if (typeof error === "object" && error !== null) audit.add(error);
     throw error;
   }
+}
+
+/** Whether the error that ended the transaction is one the Audit Event insert threw (transaction() may wrap it as the cause). */
+function endedByAuditInsert(audit: AuditFailures, error: unknown): boolean {
+  const thrown = error instanceof DatabaseUnavailableError ? error.cause : error;
+  return typeof thrown === "object" && thrown !== null && audit.has(thrown);
 }
 
 export function createEventRepository(pool: Pool) {
@@ -354,7 +367,7 @@ export function createEventRepository(pool: Pool) {
      */
     async update(input: EventUpdateInput): Promise<EventUpdateResult> {
       checkUpdate(input);
-      const audit: AuditAttempt = { failed: false };
+      const audit: AuditFailures = new WeakSet();
       try {
         const done = await transaction(pool, (client) => updateOnce(client, input, audit), {
           queryName: UPDATE_QUERY,
@@ -362,7 +375,7 @@ export function createEventRepository(pool: Pool) {
         return done.status === "committed" ? done.value : { status: "commit_unknown" };
       } catch (error) {
         const temporary = isDatabaseTemporaryFailure(error);
-        if (audit.failed)
+        if (endedByAuditInsert(audit, error))
           return { status: "audit_write_failed", failure: temporary ? "temporary" : "unexpected" };
         if (temporary) return { status: "unavailable" };
         throw error;
