@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-180
 title: Infrastructure and Deployment Specification
-version: 2.12.0
+version: 2.12.1
 status: provisional
 depends_on:
   - SPEC-000
@@ -2168,6 +2168,13 @@ SPEC-180は次をすべて満たしたとき受入可能とする。
 - **内容:** 初期データの投入で、入力のEntry Ticket Offering、Goods、Karaoke Sales Configurationの `unit_amount` を `SPEC-030` `BR-SAL-011` の金額の上限（通貨の最小単位で99,999,999以下）でも検証し、上限を超える値は入力の検証の失敗として `FAILED` とする（`SPEC-100` `DB-SEED-003`）。DBには金額の上限のCHECKを加える（`SPEC-100` `DB-MNY-003`）。既存の行に違反があればmigrationが失敗してdeploymentが止まり、合成データだけを持つ環境ではそのDBを作り直して解消する。
 - **本書側反映:** なし。§45.3は入力の検証を `SPEC-100 §13.5` に委ね、`INF-SEED-004` の「入力が不正なときは `FAILED`」がこの検証の失敗にも当たる。結果の区分、終了code、出力項目（`INF-SEED-005`）は変更しない。
 - **残作業:** 投入コマンド（`packages/db/src/initial-data`）の検証とそのTest（`SPEC-170` `TST-SEED-003`）は後続のPull Requestで行う。staging・Productionの入力の販売設定の `unit_amount` は、`BR-SAL-011` を満たす値にする。
+
+### UCR-030-008（SPEC-030起票）
+
+- **Status:** `INCORPORATED`（`SPEC-030 v2.8.0`、`SPEC-100 v2.16.0`。本書は記録の追加だけのv2.12.1。プロジェクト所有者の決定、2026-12-29）
+- **内容:** 初期データの投入で、入力の `event` の `name` がCR（U+000D）・LF（U+000A）を含む場合を、入力の検証の失敗として `FAILED` とする（`SPEC-030` `BR-EVT-006`、`SPEC-100` `DB-SEED-003`）。DBにCHECK `ck_events_name_single_line` を足したので、`UCR-180-007` の2026-11-24の決定（入力はDBのCHECKと同じ条件で検証する）のまま、検証する条件が増える。Eventの名称のtrim・長さ・ほかの文字の扱いと、Exclusive Scopeの名称は変えない。
+- **本書側反映:** なし。§45.3は入力の検証を `SPEC-100 §13.5` に委ね、`INF-SEED-004` の「入力が不正なときは `FAILED`」がこの検証の失敗にも当たる。結果の区分、終了code、出力項目（`INF-SEED-005`）は変更しない。CHECKの追加は、required要素を変えずに制約を足す変更として、`INF-HLT-006` の許容範囲にある。
+- **残作業:** 投入コマンド（`packages/db/src/initial-data`）の検証とそのTest（`SPEC-170` `TST-SEED-003`）は後続のPull Requestで行う。staging・Productionの入力のEventの名称は1行にする。
 
 ### UCR-070-003（SPEC-070起票）
 

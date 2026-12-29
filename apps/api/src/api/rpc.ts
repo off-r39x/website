@@ -11,6 +11,7 @@ import {
   type AdminContentRouteDependencies,
   createAdminContentRoutes,
 } from "./routes/admin-content.ts";
+import { type AdminFaqsRouteDependencies, createAdminFaqsRoutes } from "./routes/admin-faqs.ts";
 import { createAdminGoodsRoutes } from "./routes/admin-goods.ts";
 import { createAdminHandoffsRoutes } from "./routes/admin-handoffs.ts";
 import { createAdminKaraokeRoutes } from "./routes/admin-karaoke.ts";
@@ -57,6 +58,7 @@ export function mountRpcRoutes(
     OrderCancelRouteDependencies &
     CheckoutRouteDependencies &
     AdminRolesRouteDependencies &
+    AdminFaqsRouteDependencies &
     AdminContentRouteDependencies &
     AdminAnnouncementsRouteDependencies,
 ): void {
@@ -86,6 +88,7 @@ export function mountRpcRoutes(
   app.route("/", createAdminGoodsRoutes());
   app.route("/", createAdminHandoffsRoutes());
   app.route("/", createAdminContentRoutes(dependencies));
+  app.route("/", createAdminFaqsRoutes(dependencies));
   app.route("/", createAdminRolesRoutes(dependencies));
   app.route("/", createAdminAnnouncementsRoutes(dependencies));
   app.route("/", createAdminRecoveryRoutes());

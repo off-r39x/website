@@ -121,6 +121,7 @@ const contract = JSON.parse(readFileSync(contractUrl, "utf8")) as SchemaContract
 // PR-L2-5a adds createEventRepository, the Event read and update of API-ADM-CNT-001 / 002 (37 -> 38 after PR-L2-5c-1; SPEC-110 §46,
 // UCR-110-030). This expectation changes by the specification (new Operations), not by the implementation.
 // The updated_at fragments of DB-TIM-004 stay inside packages/db and are not exported from the root.
+// PR-L2-5b-1 adds createFaqItemRepository, the reads of API-ADM-CNT-003 / 004 (38 -> 39 with PR-L2-5c-1 and PR-L2-5a).
 const EXPECTED_ROOT_EXPORTS = [
   "BusinessProfileNotFoundError",
   "DatabaseUnavailableError",
@@ -137,6 +138,7 @@ const EXPECTED_ROOT_EXPORTS = [
   "createDatabase",
   "createEntryPurchaseRepository",
   "createEventRepository",
+  "createFaqItemRepository",
   "createOrderCancellationRepository",
   "createOrderReleaseRepository",
   "createOwnerOrderReadRepository",
@@ -220,13 +222,13 @@ describe("TC-DEV-DB-001-001 db package public surface", () => {
     expect(contract.schemas.map(([name]) => name)).toContain("app");
   });
 
-  it("TC-DEV-DB-001-001 @off-r39x/db root exports exactly the 38 runtime names", async () => {
+  it("TC-DEV-DB-001-001 @off-r39x/db root exports exactly the 39 runtime names", async () => {
     const rootModule = await import("@off-r39x/db");
 
     // (4) runtime exports only; type-only exports are erased and out of scope. Importing the
     // package must not open a connection: createDatabase is never called here.
     expect(Object.keys(rootModule).sort()).toEqual(EXPECTED_ROOT_EXPORTS);
-    expect(EXPECTED_ROOT_EXPORTS).toHaveLength(38);
+    expect(EXPECTED_ROOT_EXPORTS).toHaveLength(39);
     // The schema is intentionally not part of the root surface.
     expect(rootModule).not.toHaveProperty("businessProfiles");
     expect(rootModule).not.toHaveProperty("roleAssignments");
