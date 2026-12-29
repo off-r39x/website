@@ -404,13 +404,13 @@ function assemble(options: AssembleOptions) {
     );
   };
   const postRaw = (
-    body: string,
+    body: string | Uint8Array<ArrayBuffer>,
     headers: Record<string, string | undefined> = {},
     extraPath = "",
   ): Promise<Response> =>
     send(`${ENTRY_PATH}${extraPath}`, { method: "POST", headers: headersOf(headers), body });
   const postCartRaw = (
-    body: string,
+    body: string | Uint8Array<ArrayBuffer>,
     headers: Record<string, string | undefined> = {},
     extraPath = "",
   ): Promise<Response> =>

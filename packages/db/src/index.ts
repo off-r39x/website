@@ -31,6 +31,39 @@ export { checkReadiness } from "./readiness.ts";
 export type { TransactionResult } from "./transaction.ts";
 export { transaction, withWorkerAdvisoryLock } from "./transaction.ts";
 export type {
+  SponsorLogoCreateInput,
+  SponsorLogoCreateResult,
+  SponsorLogoDetail,
+  SponsorLogoImageCheck,
+  SponsorLogoList,
+  SponsorLogoListFilter,
+  SponsorLogoListPage,
+  SponsorLogoRow,
+  SponsorLogoStateValue,
+  SponsorLogoTransportClaim,
+  SponsorLogoUpdateInput,
+  SponsorLogoUpdateResult,
+} from "./transactions/admin-sponsor-logos.ts";
+export { createSponsorLogoAdminRepository } from "./transactions/admin-sponsor-logos.ts";
+export type {
+  AnnouncementAdminCreateInput,
+  AnnouncementAdminCreateResult,
+  AnnouncementAdminDetail,
+  AnnouncementAdminDetailRow,
+  AnnouncementAdminList,
+  AnnouncementAdminListInput,
+  AnnouncementAdminListRow,
+  AnnouncementAdminUpdateInput,
+  AnnouncementAdminUpdateResult,
+  AnnouncementStateValue,
+} from "./transactions/announcements.ts";
+export { createAnnouncementAdminRepository } from "./transactions/announcements.ts";
+export type {
+  CapabilityDenialInput,
+  CapabilityDenialResult,
+} from "./transactions/capability-denials.ts";
+export { createCapabilityDenialRepository } from "./transactions/capability-denials.ts";
+export type {
   BindCheckoutInput,
   CheckoutAttemptPrepare,
   CheckoutAttemptRecord,
@@ -42,6 +75,18 @@ export type {
 } from "./transactions/checkout-attempt.ts";
 export { createCheckoutAttemptRepository } from "./transactions/checkout-attempt.ts";
 export { createCheckoutContinuationRepository } from "./transactions/checkout-continuation.ts";
+export type { CheckoutReconciliationRepositoryDeps } from "./transactions/checkout-reconciliation.ts";
+export { createCheckoutReconciliationRepository } from "./transactions/checkout-reconciliation.ts";
+export type {
+  ConfirmEntryPurchaseInput,
+  ConfirmEntryPurchaseResult,
+  EntryConfirmationRefusal,
+} from "./transactions/entry-confirmation.ts";
+export {
+  confirmEntryPurchaseOnTransaction,
+  createEntryConfirmationRepository,
+  isPaymentReferenceRace,
+} from "./transactions/entry-confirmation.ts";
 export type {
   AcquireEntryAllocationInput,
   AcquirePurchaseAllocationInput,
@@ -59,6 +104,23 @@ export {
   BusinessProfileNotFoundError,
   createEntryPurchaseRepository,
 } from "./transactions/entry-purchase.ts";
+export type {
+  AdminEventRead,
+  AdminEventRow,
+  EventTransportClaim,
+  EventUpdateInput,
+  EventUpdateResult,
+} from "./transactions/events.ts";
+export { createEventRepository } from "./transactions/events.ts";
+export type {
+  FaqDetailRow,
+  FaqList,
+  FaqListFilter,
+  FaqListItemRow,
+  FaqListPage,
+  FaqRead,
+} from "./transactions/faq-items.ts";
+export { createFaqItemRepository } from "./transactions/faq-items.ts";
 export type {
   OrderCancelAttemptResult,
   OrderCancelContext,
@@ -105,6 +167,12 @@ export type {
   PublicGoodsListRead,
   PublicGoodsRead,
   PublicGoodsRow,
+  PublicKaraokeConfigurationRow,
+  PublicKaraokeCountStatus,
+  PublicKaraokeDaySlotsRead,
+  PublicKaraokeSalesRead,
+  PublicKaraokeSlotRead,
+  PublicKaraokeSlotRow,
   PublicListRead,
   PublicSponsorLogoRow,
 } from "./transactions/public-content.ts";

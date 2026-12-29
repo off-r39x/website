@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-100
 title: Database Design
-version: 2.13.0
+version: 2.17.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -266,7 +266,9 @@ Sales Period、Karaoke usage、occupancy、check-in windowは上流どおり開�
 
 **DB-TIM-002:** `created_at` のdefaultは `transaction_timestamp()` とし、Client timestampを権威値にしない。
 
-**DB-TIM-003:** mutable rowの `updated_at` はHono repositoryが同一UPDATE文で `transaction_timestamp()` へ更新する。Business logicを隠す汎用updated-at triggerは採用しない。
+**DB-TIM-003:** mutable rowの `updated_at` はHono repositoryが同一UPDATE文で `transaction_timestamp()` へ更新する（`DB-TIM-004` の対象の表を除く。その表では `DB-TIM-004` の式で更新する）。Business logicを隠す汎用updated-at triggerは採用しない。
+
+**DB-TIM-004:** `SPEC-110` がBodyに `expected_updated_at`（楽観的な前提条件）を定めるOperation（要求がそれを省略した場合を含む）が更新する表を、本規則の対象の表とする。現在は `app.events`（`API-ADM-CNT-002`）、`app.sponsor_logos`（`API-ADM-CNT-020` / `021`）、`app.goods`（`API-ADM-GDS-004`）、`app.goods_inventory`（`API-ADM-GDS-005`）、`app.entry_ticket_offerings`（`API-ADM-ENT-SALES-003`）、`app.karaoke_sales_configurations`（`API-ADM-KRK-SALES-003`）である。`SPEC-110` が他の表のOperationに `expected_updated_at` を定めた場合は、その表も対象になる。対象の表の行は、そのOperationに限らず、Business DBを更新するすべてのUPDATE文（HTTPのOperation、worker、照合、Recovery commandのいずれから実行するかを問わない。購入・Hold・解放・確定による `held_quantity` / `committed_quantity` の更新を含む）で、`DB-TIM-003` の同一UPDATE文の中で `updated_at` を `greatest(transaction_timestamp(), date_trunc('milliseconds', updated_at) + interval '1 millisecond')`（右辺の `updated_at` は更新前の値）へ更新する。これにより、行の `updated_at` は更新のたびに、millisecondへ切り捨てた表記でも前値より必ず大きくなり、前の値へ戻らない。同じtimestampで別の変更を識別不能にしない（`SPEC-110` §47.1）。`expected_updated_at` との照合は、`date_trunc('milliseconds', updated_at)` と要求の値（`SPEC-110` §10 の形式のinstant）の一致で行う。列はmicrosecondの精度のまま保存し、millisecondへ丸めて保存しない。行をUPDATEしない場合は `updated_at` を進めない。対象の表の `expected_updated_at` を照合するOperationを含むartifactは、その環境（`SPEC-180` §45.1・§45.2）で稼働中の旧artifactのprocess（API、Email Worker、Reconciliation Worker）と、rollback先になりうるartifactが、すべて対象の表を本規則の式で更新する（または対象の表を更新しない）場合にだけdeployする。`SPEC-180` §45.2 手順8〜10の間は旧API・旧Workerが新APIと並んで稼働するため、旧artifactの文が `transaction_timestamp()` を書くと、`updated_at` のmillisecondの表記が前の値へ戻り、古い値を持つ管理者の要求が一致して他の変更を上書きしうる。この条件を満たさない環境では、先に本規則の式で更新する版をreleaseし、そのreleaseが受け入れられ、旧artifactのprocessがすべて停止した（その接続のtransactionが終わった）後に、照合するOperationを含む版をreleaseする。照合するOperationを含む版をreleaseした環境では、本規則の式で更新しないartifactへrollbackしない（`SPEC-180` `INF-RBK-002` のforward-fixまたはcompatible intermediate artifactを使う）（`UCR-100-007`）。
 
 Trace: `BR-XFN-001〜004`, `KRK-TIM-*`, `KRK-CHK-*`.
 
@@ -398,7 +400,7 @@ Purpose: Event rootと公開上の外部事実を保持する。
 |---|---|---:|---|
 | `id` | bigint identity | No | PK |
 | `public_ref` | uuid | No | `gen_random_uuid()`, UNIQUE |
-| `name` | text | No | non-empty |
+| `name` | text | No | non-empty（`ck_events_name`）、CR・LFを含まない（`ck_events_name_single_line`） |
 | `summary` | text | Yes | - |
 | `starts_at` | timestamptz | Yes | 外部事実未確定を許容 |
 | `ends_at` | timestamptz | Yes | `starts_at < ends_at` when both set |
@@ -412,9 +414,19 @@ Purpose: Event rootと公開上の外部事実を保持する。
 
 Indexes: `uq_events_public_ref`.
 
+`name` のCHECK（`UCR-030-008`）: `ck_events_name`（`char_length(name) > 0`）に加え、`SPEC-030` `BR-EVT-006` を次の名前付きCHECKで守る。
+
+```text
+ck_events_name_single_line  (name)
+
+  name !~ '[\u000a\u000d]'
+```
+
+正規表現の範囲はLF（U+000A）とCR（U+000D）だけであり、ほかの文字（`Cc` のほかの文字、U+0085、U+2028、U+2029など）、前後の空白、長さは本CHECKで制限しない。`ck_events_name` の定義は変えず、別のCHECKとして足す（既存のCHECKの定義の変更は、前のrelease相当のartifactのreadinessの許容範囲の外になる。`SPEC-180` `INF-HLT-006`）。CHECKは検証付きで追加し（`NOT VALID` のまま残さない）、違反する既存の行が1行でもあればmigrationを失敗させてdeploymentを止め、行を自動で補正しない（§61、`UCR-030-005` と同じ扱い）。入口の検証は `SPEC-110` `API-ADM-CNT-002` と §13.5 の初期データの投入（`DB-SEED-003`）が行い、本CHECKは最後の防御とする。
+
 Delete: normal hard delete禁止。
 
-Trace: `FR-PUB-001〜004`, `FR-PUB-011`, `BR-EVT-001〜004`.
+Trace: `FR-PUB-001〜004`, `FR-PUB-011`, `BR-EVT-001〜004`, `BR-EVT-006`, `UCR-030-008`.
 
 ### 13.2 `app.faq_items`
 
@@ -498,7 +510,7 @@ Index: `ix_sponsor_logos_event_state_sort(event_id, state, sort_order, public_re
 
 **DB-SEED-002:** 判定と作成は、1つのDB transactionで行い、`pg_advisory_xact_lock(hashtext('app:initial-data-seed'))` で同時実行を直列化する。lockは、件数の判定（SELECT）より前に取得する。検証に失敗した場合は、全体をrollbackし、一部の行だけを残さない。DB commitの結果が不明な場合（COMMIT送信後、acknowledgement受領前の接続断。`SPEC-150` `REL-DB-006`）は、blind再INSERTをせず、新しい接続で再照合する（`SPEC-150 §20` のUnknown DB commitと同じ）。再照合は1つのDB transactionで行い、同じ `pg_advisory_xact_lock(hashtext('app:initial-data-seed'))` を取得してから、SELECTする（READ COMMITTEDでは、元のtransactionがCOMMITを処理している間は、その行とAudit Eventが見えないため。元の接続がlockを保持している間は、lockの取得が待たされ、元のtransactionの終了後にcommit済みの行とAudit Eventを確認できる）。lockの取得は、`REL-DB-001` のtimeout・retry budget内で待ち、超過した場合は(4)とする。照合の基準は、結果不明になった実行が作る予定だった行（その実行で `CREATED` になる予定だった対象の行）とする。Eventを作る実行はEvent、Offeringを作る実行は当該EventのOffering、Goodsを作る実行は当該EventのGoodsとそのInventory、Karaoke Sales Configurationを作る実行は当該EventのKaraoke Sales Configuration、Exclusive Scopeを作る実行は当該EventのScopeとそのSlotを基準とする（例: Event既存でOfferingだけを作る実行はそのEventに紐づくOffering）。既存のEventだけ、およびその実行で `EXISTING`・`DEFERRED` になる予定だった対象の行だけでは、成功の根拠にしない。(1) この実行の `operation_execution_id` を持つAudit Event（`SPEC-160` `OBS-AUD-014`）があれば、commit済みと判断して `CREATED` とする。(2) この実行のAudit Eventがなく、作る予定だった行が揃っていれば、他の実行が作成済みであり、`NOOP` とする。(3) この実行のAudit Eventがなく、作る予定だった行が揃っていなければ、未commitと確認できたので、`REL-DB-001` のretry budget内で、判定から同じ手順を再試行する（作る予定だった行の一部だけが存在する状態は、この実行のtransactionでは作られない。`DB-SEED-001` に従って判定する）。(4) 再照合ができない場合（接続できない、lockの待ちが超過した）は `UNKNOWN_RESULT` とし（`SPEC-180` `INF-SEED-004`）、commit済みである可能性がある行とAudit Eventを削除・修復せずに残す。外部呼出しを行わない。既存の行を更新しないため、§47のlock順序へ影響しない。
 
-**DB-SEED-003:** 入力のtop-level keyは `event`、`entry_ticket_offerings`、`goods`、`karaoke` の4つとし、常に必須とする。`event` はobject、`entry_ticket_offerings` と `goods` は配列、`karaoke` はkey `sales_configuration`（object）、`exclusive_scopes`（配列）、`slot_windows`（配列）の3つを持つobjectとする。`goods` と `karaoke` だけは、値に `null`（保留。`DB-SEED-001`）を書ける。`event` と `entry_ticket_offerings` の `null` は拒否する。作成の候補（行が0件の対象。Karaoke Slotは含めない）があるときだけ、入力を読んで全体をstrictに検証する（`SPEC-180` `INF-SEED-004`）。候補がなければ入力を要求せず `NOOP` とし、候補があるのに入力が未設定または不正なときは、候補がすべて保留の場合も含めて `FAILED` とする（保留かどうかも入力で決まるため）。keyの欠落と未知のkeyを拒否し、§13.1・§15のCHECKと同じ条件（`starts_at < ends_at`、`sales_starts_at < sales_ends_at`、`checkin_opens_at < checkin_closes_at`、`unit_amount >= 0`、`currency` が大文字3文字、`sales_capacity >= 0`、`purchase_limit > 0` など）をコマンドで検証したうえで、DBのCHECKを最後の防御とする。入力のEntry Ticket Offering、Goods、Karaoke Sales Configurationの `unit_amount` は、`SPEC-030` `BR-SAL-011` の金額の上限（99,999,999以下）も検証し（`DB-MNY-003`、`UCR-030-006`）、上限を超える値は切り詰めずに、他の検証の失敗と同じく `FAILED` とし、全体をrollbackする。入力のEntry Ticket Offering、Goods、Karaoke Sales Configurationの `name` は、ECMAScript `String.prototype.trim()` 相当で前後の空白を除いてから、`SPEC-030` `BR-SAL-010` の規則（空でない、well-formed、1〜200 Unicode code points、`Cc` を含まない）で検証し、作成する行にはtrim後の値を保存する（`DB-SAL-003`、`UCR-030-005`）。反する値（空白だけの値を含む）は、切り詰め・置換・除去で補正せず、他の検証の失敗と同じく `FAILED` とし、全体をrollbackする。EventとExclusive Scopeの `name` は本規則の対象外であり、従来どおり §13.1・§27 の条件だけで検証する。販売設定の `currency` は、次も検証する（`SPEC-030` `BR-SAL-009`、`UCR-030-002`）。(a) 入力のEntry Ticket Offering、Goods、Karaoke Sales Configuration（保留の `null` の対象を除く。`EXISTING` となる対象の入力を含む）の `currency` が1種類であること。(b) 作成する販売設定がある場合、その `currency` が、当該Eventの既存のEntry Ticket Offering、Goods、Karaoke Sales Configurationの `currency` と同じであること（既存の行は、件数の判定と同じlockの後に読む。当該Eventの既存の販売設定が0件の場合は比べる相手がないので、(b) を満たすものとする。既存の販売設定の `currency` が既に2種類以上ある場合は、この条件を満たさない）。(a)・(b) に反する場合は、他の検証の失敗と同じく `FAILED` とし、全体をrollbackする（`SPEC-180` `INF-SEED-004`）。作成する販売設定がない場合（販売設定の対象がすべて `EXISTING`・`DEFERRED`）は、(b) を検証しない。この検証のために列・制約を追加しない（`DB-SEED-007`）。Exclusive Scopeの `sort_order` はDBのDEFAULTに頼らず、入力で必須とする。Karaoke Slotのwindowは次を検証する。(1) `window_start < window_end`。windowの開始を丸めない（`SPEC-090` `KRK-GEN-003`）。(2) 各windowが `SPEC-090 §8.2` の候補を1件以上作ること（`window_end` を越える最終cycleは作らない。`KRK-GEN-002`）。(3) 異なるwindowから作る候補のOccupancy Interval `[usage_start, cycle_end)` が重ならないこと（接するのは可。`DB-KRK-002`）。(4) 1回の実行で作るSlotの総数（作るScopeごとの候補数の合計）が1,000件以下であること（transactionの期限（`SPEC-150 §9`）内に収めるため）。同じScopeでのOccupancy Intervalの重なりはコマンドで先に拒否し、排他制約 `ex_karaoke_slots_scope_occupancy`（§28.1）を最後の防御とする。ID（親のIDを含む）、`public_ref`、counter（Goods Inventoryの `saleable_capacity` を含む）、`created_at` / `updated_at`、`business_timezone`、`sale_control_state`、`standard_usage_minutes` / `standard_maintenance_minutes`、Karaoke Slotの `state`・3時刻・`generation_cause_key`・`generation_candidate_no` は入力として受け取らない。`public_ref` はDBが生成する。未設定の項目へ推測値を入れず、nullableな項目は入力になければ `NULL` のままとする（`BR-EVT-001`）。
+**DB-SEED-003:** 入力のtop-level keyは `event`、`entry_ticket_offerings`、`goods`、`karaoke` の4つとし、常に必須とする。`event` はobject、`entry_ticket_offerings` と `goods` は配列、`karaoke` はkey `sales_configuration`（object）、`exclusive_scopes`（配列）、`slot_windows`（配列）の3つを持つobjectとする。`goods` と `karaoke` だけは、値に `null`（保留。`DB-SEED-001`）を書ける。`event` と `entry_ticket_offerings` の `null` は拒否する。作成の候補（行が0件の対象。Karaoke Slotは含めない）があるときだけ、入力を読んで全体をstrictに検証する（`SPEC-180` `INF-SEED-004`）。候補がなければ入力を要求せず `NOOP` とし、候補があるのに入力が未設定または不正なときは、候補がすべて保留の場合も含めて `FAILED` とする（保留かどうかも入力で決まるため）。keyの欠落と未知のkeyを拒否し、§13.1・§15のCHECKと同じ条件（`starts_at < ends_at`、`sales_starts_at < sales_ends_at`、`checkin_opens_at < checkin_closes_at`、`unit_amount >= 0`、`currency` が大文字3文字、`sales_capacity >= 0`、`purchase_limit > 0` など）をコマンドで検証したうえで、DBのCHECKを最後の防御とする。入力のEntry Ticket Offering、Goods、Karaoke Sales Configurationの `unit_amount` は、`SPEC-030` `BR-SAL-011` の金額の上限（99,999,999以下）も検証し（`DB-MNY-003`、`UCR-030-006`）、上限を超える値は切り詰めずに、他の検証の失敗と同じく `FAILED` とし、全体をrollbackする。入力のEntry Ticket Offering、Goods、Karaoke Sales Configurationの `name` は、ECMAScript `String.prototype.trim()` 相当で前後の空白を除いてから、`SPEC-030` `BR-SAL-010` の規則（空でない、well-formed、1〜200 Unicode code points、`Cc` を含まない）で検証し、作成する行にはtrim後の値を保存する（`DB-SAL-003`、`UCR-030-005`）。反する値（空白だけの値を含む）は、切り詰め・置換・除去で補正せず、他の検証の失敗と同じく `FAILED` とし、全体をrollbackする。EventとExclusive Scopeの `name` は本規則の対象外であり、§13.1・§27 の条件だけで検証する。入力のEventの `name` は、§13.1 のとおり、空でないことに加えて、CR（U+000D）・LF（U+000A）を含まないことも検証し（`SPEC-030` `BR-EVT-006`、`UCR-030-008`）、反する値は除去・置換で補正せず、他の検証の失敗と同じく `FAILED` とし、全体をrollbackする。Eventの `name` はtrimしない。販売設定の `currency` は、次も検証する（`SPEC-030` `BR-SAL-009`、`UCR-030-002`）。(a) 入力のEntry Ticket Offering、Goods、Karaoke Sales Configuration（保留の `null` の対象を除く。`EXISTING` となる対象の入力を含む）の `currency` が1種類であること。(b) 作成する販売設定がある場合、その `currency` が、当該Eventの既存のEntry Ticket Offering、Goods、Karaoke Sales Configurationの `currency` と同じであること（既存の行は、件数の判定と同じlockの後に読む。当該Eventの既存の販売設定が0件の場合は比べる相手がないので、(b) を満たすものとする。既存の販売設定の `currency` が既に2種類以上ある場合は、この条件を満たさない）。(a)・(b) に反する場合は、他の検証の失敗と同じく `FAILED` とし、全体をrollbackする（`SPEC-180` `INF-SEED-004`）。作成する販売設定がない場合（販売設定の対象がすべて `EXISTING`・`DEFERRED`）は、(b) を検証しない。この検証のために列・制約を追加しない（`DB-SEED-007`）。Exclusive Scopeの `sort_order` はDBのDEFAULTに頼らず、入力で必須とする。Karaoke Slotのwindowは次を検証する。(1) `window_start < window_end`。windowの開始を丸めない（`SPEC-090` `KRK-GEN-003`）。(2) 各windowが `SPEC-090 §8.2` の候補を1件以上作ること（`window_end` を越える最終cycleは作らない。`KRK-GEN-002`）。(3) 異なるwindowから作る候補のOccupancy Interval `[usage_start, cycle_end)` が重ならないこと（接するのは可。`DB-KRK-002`）。(4) 1回の実行で作るSlotの総数（作るScopeごとの候補数の合計）が1,000件以下であること（transactionの期限（`SPEC-150 §9`）内に収めるため）。同じScopeでのOccupancy Intervalの重なりはコマンドで先に拒否し、排他制約 `ex_karaoke_slots_scope_occupancy`（§28.1）を最後の防御とする。ID（親のIDを含む）、`public_ref`、counter（Goods Inventoryの `saleable_capacity` を含む）、`created_at` / `updated_at`、`business_timezone`、`sale_control_state`、`standard_usage_minutes` / `standard_maintenance_minutes`、Karaoke Slotの `state`・3時刻・`generation_cause_key`・`generation_candidate_no` は入力として受け取らない。`public_ref` はDBが生成する。未設定の項目へ推測値を入れず、nullableな項目は入力になければ `NULL` のままとする（`BR-EVT-001`）。
 
 **DB-SEED-004:** Entry Ticket Offering、Goods、Karaoke Sales Configurationは常に `SUSPENDED` で作り、Goods Inventoryは `saleable_capacity = 0` で作る。Entry Ticket Offeringの販売の開始は、既存の `API-ADM-ENT-SALES-003` による `sale_control_state` の変更で行う。Karaoke Slotは `AVAILABLE` で作る（`SPEC-090 §8.3`、`KRK-GEN-004`）。Slotの `AVAILABLE` は購入できることを意味せず、購入の可否は販売設定を含むavailability predicateで決まる（`SPEC-090 §9`）。
 
@@ -508,7 +520,7 @@ Index: `ix_sponsor_logos_event_state_sort(event_id, state, sort_order, public_re
 
 **DB-SEED-007:** 本節は、新しい列・制約・Index・Operation・Capability・Stateを追加しない。「Eventは高々1件」はDB制約ではなく、`DB-SEED-001` の事前条件と `API-RLC-007` の前提で守る。DB制約として強制する場合は、別の仕様変更とする。Karaoke Sales Configurationが当該Eventに2件以上ある場合と、Slotが0件のExclusive Scopeがある場合の失敗（`DB-SEED-001`）も同様に、DB制約を追加しない。
 
-Trace: `FR-PUB-001〜004`, `FR-PUB-007〜009`, `FR-ADM-014`, `BR-EVT-001`, `BR-SAL-001`, `BR-SAL-009`, `DB-GDS-001`, `KRK-GEN-001`, `UCR-180-001`, `UCR-180-007`, `UCR-030-002`.
+Trace: `FR-PUB-001〜004`, `FR-PUB-007〜009`, `FR-ADM-014`, `BR-EVT-001`, `BR-EVT-006`, `BR-SAL-001`, `BR-SAL-009`, `DB-GDS-001`, `KRK-GEN-001`, `UCR-180-001`, `UCR-180-007`, `UCR-030-002`, `UCR-030-008`.
 
 ---
 
@@ -975,7 +987,9 @@ is_active = false -> deactivated_at IS NOT NULL
 
 **DB-PAY-004:** Payment Bindingのamount / currencyはOrder snapshotとbinding transaction内で一致確認する。
 
-Trace: `PAY-CHK-004〜012`, `PAY-WHK-014〜015`, `PAY-IDM-001〜005`.
+**DB-PAY-008:** `stripe_payment_intent_id`・`stripe_charge_id`・`payment_completed_at`・`stripe_receipt_url` は、Bindingの作成（`SPEC-110` §29 transaction B）では `NULL` とし、Business Confirmation transaction（§48 の各Confirmation行）がOrderを `CONFIRMED` にするのと同じtransactionで、確定の根拠のPayment Bindingの行に書く（`SPEC-070` `PAY-CFM-015`、`UCR-070-004`）。値は呼出し側が確定の前にStripeからserver-to-serverで取り直した値とし、`stripe_payment_intent_id` はCheckout SessionのPaymentIntentのID、`stripe_charge_id` はそのPaymentIntentの `latest_charge` のChargeのID（PaymentIntentとそのChargeの `status` がともに `succeeded` の場合だけ。そうでなければ確定へ進まない。`PAY-CFM-015`）、`payment_completed_at` はそのChargeのStripe上の作成時刻（`created`）、`stripe_receipt_url` はそのChargeのReceipt URL（Stripeが返さなければ `NULL`）とする。Payment Bindingの行はOrderのrow lockの下で更新する（Bindingの作成も §48 のCheckout Bindingの行のとおりOrderを先にlockする）。確定の前提（`SPEC-150` `REL-PAY-017`）として、この行の `stripe_payment_intent_id`・`stripe_charge_id` が `NULL` か渡された値と同じであること、別のPayment Bindingが同じ値を持たないことを、UPDATEの前に読取りで確かめる（`DB-PAY-002`）。一意制約（`23505`）はその後の最後の防御であり、発火した場合の扱いは `SPEC-150` `REL-PAY-017` による（consistency failureとして全体をrollbackし、Caseを作らない）。既に `CONFIRMED` のOrder（`PAY-CFM-005` の再試行）では書かない。`stripe_receipt_url` は保存の時に `SPEC-140` `SEC-PAY-017` の照合をせず、書き換えない（照合は表示のたびに行う。`SPEC-180` §30.1）。
+
+Trace: `PAY-CHK-004〜012`, `PAY-WHK-014〜015`, `PAY-IDM-001〜005`, `PAY-CFM-015`.
 
 ## 22. `app.webhook_receipts`
 
@@ -1737,7 +1751,9 @@ WHERE resolved_at IS NULL;
 
 `SPEC-150` `REL-PAY-015` のCase（Checkout Attemptの照合の判定不能）は、対象FKに照合したAttemptの `checkout_attempt_id` と、そのAttemptのOrderの `order_id` の両方を使い、`details` は `{"condition": ..., "provider_status": ...}` だけとする（`REL-REC-020`。値の一覧は同規則）。本書は列・CHECK・indexを追加しない。
 
-Trace: `BR-ORD-010`, `PAY-REC-*`, `TQR-REC-*`, `KRK-REC-*`, `REL-AUTH-005`, `REL-AUTH-009`, `REL-PAY-015`, `REL-REC-016〜020`.
+`SPEC-150` `REL-PAY-017` のCase（Business Confirmation transactionで前提が成り立たず確定しない場合）は、対象FKに確定しようとしたOrderの `order_id` と、確定の根拠のPayment Bindingの `payment_binding_id` の両方を使い、`details` は `{"condition": ...}` だけとする（`REL-REC-021`。値の一覧は `REL-PAY-017`）。本書は列・CHECK・indexを追加しない。
+
+Trace: `BR-ORD-010`, `PAY-REC-*`, `TQR-REC-*`, `KRK-REC-*`, `REL-AUTH-005`, `REL-AUTH-009`, `REL-PAY-015`, `REL-PAY-017`, `REL-REC-016〜021`.
 
 ## 43.1 `app.idempotency_records`
 
@@ -1933,7 +1949,7 @@ Entry／Goodsの全購入開始経路（単品互換APIを含む）は、Profile
 | Cart allocation + Order create（Entry-only／Goods-only／複合） | Profile → 全Offering昇順 → 全Inventory昇順 | READ COMMITTED | 全Item成立時だけOrder／明細／全HELD Allocation／Goods履行拡張を一括Commit。1件でも不成立ならcounterを含め全Rollback |
 | Checkout Attempt create / recovery（`SPEC-110` §29 手順4） | Order `FOR UPDATE` → 最新のAttempt `FOR UPDATE` | READ COMMITTED | 同じOrderの並行要求はOrderのrow lockで直列化し、`UNIQUE(order_id, attempt_no)` は最後の防御とする。起点から60秒以内の `PENDING` を見た要求はProviderを呼ばず何も変えない（`SPEC-150` `REL-PAY-013`） |
 | Checkout Binding + Order AWAITING_PAYMENT | Order `FOR UPDATE` → Attempt `FOR UPDATE`; KaraokeはHold/Slotもlock | READ COMMITTED | active binding partial unique; 30m generated deadline; exact Karaoke time predicate |
-| Entry Business Confirmation | Order → Allocation → Offering locks | READ COMMITTED | ticket `(item, ordinal)` unique; allocation conditional commit; all rollback on failure |
+| Entry Business Confirmation | Order → Allocation → Offering locks | READ COMMITTED | ticket `(item, ordinal)` unique; allocation conditional commit。lockの後に確かめる前提（`SPEC-150` `REL-PAY-017`）が成り立たなければ確定せず、Orderの `REVIEW_REQUIRED` への変更（既に `REVIEW_REQUIRED` なら変えない）とCase、Webhookから呼ばれた場合はReceiptの `REVIEW_REQUIRED` を同じtransactionでcommitし、Allocation・counter・Ticket・Notification Request・Payment Bindingを変えない。Receiptの条件付き更新が0行の場合と、commitされていないと分かるDBの失敗（`COMMIT` より前の文のerror。前提の確認の後のPayment Bindingの `23505` を含む）は全体をrollbackする。`COMMIT` の結果が不明な場合（`COMMIT` への `57014`、`COMMIT` 送信後の接続断）は、確定とReviewのどちらのtransactionでも未commitと断定せず、`SPEC-150` `REL-DB-006`・`REL-DB-010` の `UNKNOWN_RESULT` に従う |
 | Karaoke Business Confirmation | Order → Hold → Slot locks | READ COMMITTED | Reservation item/slot unique; Ticket reservation unique |
 | Goods Business Confirmation | Order → Allocation → Inventory → Goods Order Item | READ COMMITTED | inventory CHECK; allocation conditional commit |
 | Combined Business Confirmation | §47の既存Order共通順 | READ COMMITTED | 全Entry Allocation COMMITTED＋全Ticket発行＋全Goods Allocation COMMITTED＋全Goods Item FULFILLABLE＋Order CONFIRMEDを一括Commit。不成立なら部分権利をCommitせず既存Recovery契約へ |
@@ -2241,7 +2257,7 @@ Karaoke exclusionやactive Hold unique等を、既存違反を無視してapplic
 | DB-MNY-001〜003 | integer money / amount limit / Stripe exact comparison | `BR-SAL-*`, `PAY-ORD-*`, `INV-010-09` |
 | DB-ORD-001〜003 | Order purpose / source / snapshot integrity | `BR-ORD-*`, `DI-030-001〜003` |
 | DB-ENT-001〜003 | Entry capacity / ticket source idempotency | `BR-TKT-*`, `DI-030-004` |
-| DB-PAY-001〜007 | Active Checkout, Stripe IDs, Event / Refund dedupe | `PAY-CHK-*`, `PAY-WHK-*`, `PAY-IDM-*`, `PAY-RFD-*` |
+| DB-PAY-001〜008 | Active Checkout, Stripe IDs, Event / Refund dedupe, confirmation correlation | `PAY-CHK-*`, `PAY-WHK-*`, `PAY-IDM-*`, `PAY-RFD-*`, `PAY-CFM-015` |
 | DB-TQR-001〜006 | Ticket source unique、QR active cardinality、Check-in max1 | `TQR-*`, `DI-030-007` |
 | DB-KRK-001〜020 | Slot overlap、Hold max1、45m/5m/30m、Reservation/Ticket cardinality、no resale | `KRK-*`, `DI-030-005` |
 | DB-GDS-001〜005 | Inventory non-negative、allocation / handoff exactly-once | `BR-GDS-*`, `DI-030-006` |
@@ -2366,6 +2382,7 @@ Karaoke exclusionやactive Hold unique等を、既存違反を無視してapplic
 38. SPEC-110がowner-safe detail、purchase start、status、availability、webhook、QR lookup、atomic check-in、admin search、recovery lookupを推測なしで実装できる。
 39. Transport Idempotency replay記録は `app.idempotency_records` に、`(principal_profile_id, operation_id, key_digest)` のUNIQUEで保存され、raw key・応答body・Checkout URL・個人情報を保存しない。記録のINSERTは業務更新と同じtransactionで、INSERT失敗時は全体をrollbackする。保持期間は24時間で、Business APIは行をDELETEしない。
 40. Profile relation不整合のConsistency Review Caseは `auth_subject` を対象として保存でき、`auth_subject` はreasonと組み合わせたCHECKで守られ、Business DBの外へ出ない。
+41. `DB-TIM-004` の対象の表の行は、すべてのUPDATE文で `updated_at` をmillisecondへ切り捨てた表記でも前値より必ず進め、`expected_updated_at` との照合はmillisecondへ切り捨てた値で行う。照合するOperationを含むartifactは、対象の表をその式で更新しない旧artifactが稼働しうる環境へdeployせず、その式で更新しないartifactへrollbackしない（`DB-TIM-004`）。
 
 ---
 
@@ -2457,15 +2474,19 @@ Retry count、backoff、reconciliation、Review Case解消Runbookを定義する
 | UCR-100-004 | INCORPORATED | §14.1 `DB-AUTH-003`、§43 `auth_subject` / CHECK / `DB-XFN-004`、§48、§62、§67、SPEC-110 §61 Acceptance 49、SPEC-150 §66 Acceptance 53、SPEC-150 `REL-AUTH-009` / `REL-REC-016〜017`、SPEC-110 `API-AUTH-003` / `API-ADM-REC-007` / §49 |
 | UCR-100-005 | INCORPORATED | §43.1 `app.idempotency_records` の `created_at` / `expires_at`（時刻を決める主体、Clientの範囲、時刻の列の保護を `app_api_runtime` の権限に求めないこと）、SPEC-170 §28.1 `TST-IDM-004` (1)、SPEC-170 §78 |
 | UCR-100-006 | INCORPORATED | §21 `payment_deadline_at`・§30 `hold_expires_at` のgenerated columnの式（`AT TIME ZONE 'UTC'` を挟むIMMUTABLEな式）、§57 |
+| UCR-100-007 | INCORPORATED | §8.4 `DB-TIM-003`（対象の表の除外）・`DB-TIM-004`（`expected_updated_at` を定めるOperationが更新する表の `updated_at` の式と照合の精度）、§67 Acceptance 41、SPEC-110 §10・§61 Acceptance 68 |
 | UCR-030-002 | INCORPORATED | §13.5 `DB-SEED-003` の販売設定の `currency` の検証（入力の販売設定が1種類、作成する販売設定と当該Eventの既存の販売設定が同じ）、`SPEC-030` `BR-SAL-009`、`SPEC-180 §45.3` |
 | UCR-030-003 | INCORPORATED | §40、§47、§48（支払前のOrder終端でGoods Order Itemを `PENDING_PAYMENT -> CANCELED`）。要求と理由は `SPEC-030` §28 |
 | UCR-150-006 | INCORPORATED | §19、§40、§43、§48（解放の前のcounterの確認と、Caseの対象・`details`。列・CHECK・indexは変えない）。要求と理由は `SPEC-150` §67 |
 | UCR-150-007 | INCORPORATED | §20（`provider_request_started_at` を記録する時点と、`NULL` の意味。列・CHECKは変えない）、§48（Attemptの作成・回復のlockの順。Pull Request #137 のレビュー）。要求と理由は `SPEC-150` §67 |
 | UCR-150-008 | INCORPORATED | §43（Checkout Attemptの照合のCaseの対象FKと `details`。列・CHECK・indexは変えない）。要求と理由は `SPEC-150` §67 |
+| UCR-150-011 | INCORPORATED | §43（Business Confirmation transactionで確定しない場合のCaseの対象FKと `details`。列・CHECK・indexは変えない）、§48（Entry Business Confirmationの行の、確定しない場合にcommitする範囲、rollbackする範囲、`COMMIT` の結果が不明な場合の参照先。v2.17.0 で反映の漏れを補った）。要求と理由は `SPEC-150` §67 |
+| UCR-070-004 | INCORPORATED | §21 `DB-PAY-008`（`stripe_payment_intent_id`・`stripe_charge_id`・`payment_completed_at`・`stripe_receipt_url` を書くtransactionと値。列・CHECK・indexは変えない）。要求と理由は `SPEC-070` §55 |
 | UCR-070-001 | INCORPORATED | §32（Karaokeの `expires_at <= slot.usage_end - 10分`、`expires_at <= hold_expires_at`、Stripeの `created` とDBの時計のずれの検証 `created >= 現在時刻 - 5分`。列・CHECK・generated columnの式は変えない）。要求と理由は `SPEC-070` §55 |
 | UCR-110-020 | INCORPORATED | §43.1 `DB-IDM-002`、§48（`API-ORD-002` でProvider操作の前に記録を確定するtransactionの位置。列・CHECK・indexは変えない）。要求と理由は `SPEC-110` §66 |
 | UCR-030-005 | INCORPORATED | §15.1〜§15.3・§17 の名称のCHECK（`DB-SAL-003`。`ck_entry_ticket_offerings_name`、`ck_karaoke_sales_configurations_name`、`ck_goods_name`、`ck_order_items_item_name_snapshot`）、§13.5 `DB-SEED-003` の販売設定の名称の検証（trim後の値の保存）。要求と理由は `SPEC-030` §28 |
 | UCR-030-006 | INCORPORATED | §9 `DB-MNY-003`（金額の上限のCHECK。`ck_entry_ticket_offerings_unit_amount_limit`、`ck_karaoke_sales_configurations_unit_amount_limit`、`ck_goods_unit_amount_limit`、`ck_order_items_unit_amount_limit`、`ck_order_items_line_total_amount_limit`、`ck_orders_total_amount_limit`）、§15.1〜§15.3・§16・§17の列の注記、§13.5 `DB-SEED-003` の販売設定の `unit_amount` の検証。要求と理由は `SPEC-030` §28 |
+| UCR-030-008 | INCORPORATED | §13.1 のEventの名称のCHECK（`ck_events_name_single_line`。CR・LFを含まない）、§13.5 `DB-SEED-003` のEventの名称の検証。要求と理由は `SPEC-030` §28 |
 
 既存の `UCR-130-005` は引き続き `DEFERRED_NONBLOCKING` であり、運用Indexの先取り追加は行わない。
 
@@ -2506,3 +2527,21 @@ Retry count、backoff、reconciliation、Review Case解消Runbookを定義する
 - 変更しない場合の影響: §21・§30の表をmigrationで作れない。実装は仕様と異なる式を推測で使うか、generated columnをやめて §32・§67 Acceptance 23・24の「DB上で固定」を満たせなくなる。PR #92（PR-L1-1a、migration 0006）は §21に本UCRの式をすでに使っており、本UCRの反映を前提とする。
 - 影響を受ける可能性がある仕様書: SPEC-070（Payment Deadlineを作成の30分後と定めるだけで式を定めないので変更不要）、SPEC-090（Holdの45分を定めるだけで式を定めないので変更不要）、SPEC-110（§28の `hold_expires_at=acquired+45m` generatedは値の記述なので変更不要）、SPEC-170（generated columnの式を定めないので変更不要。Test Case IDとmanifestは実装のWork Planが `SPEC-170` §5 に従って割り当てる）、SPEC-180（`INF-HLT-006` のrequired catalogは実装のmigrationから作る記録であり、本文に式を書かないので変更不要）、SPEC-200（変更不要）。ほかの仕様書に `+ interval '30 minutes'` / `'45 minutes'` をgenerated columnとして書いた箇所はない。
 - 範囲外として残す事項: 実装（`app.payment_bindings` のmigrationとDrizzle schemaはPR #92（PR-L1-1a）、`app.karaoke_holds` はPR-GK-2）とそのTestは、それぞれの実装PRで行う。
+
+### UCR-100-007
+
+- **Status:** `INCORPORATED`。本改訂（SPEC-100 v2.14.0、SPEC-110 v2.31.0）で §8.4 `DB-TIM-003`・`DB-TIM-004`、§67 Acceptance 41、SPEC-110 §10・§61 Acceptance 68へ反映した（`SPEC-000` §8）。プロジェクト所有者が決めたのは次の5点である（(i)〜(iv) は2026-12-26、(v) は2026-12-27）。(i) Event・FAQ・Announcement・Sponsor Logo・販売設定の管理に共通の1本とすること（PR-L2-5d（Sponsor Logoの管理）の計画で見つかった）。(ii) 更新の式と、millisecondへ切り捨てた値での照合。(iii) 対象の表では、`expected_updated_at` を受け取らない文（購入・解放のcounterの更新など）にも同じ式を求めること（内部レビューの指摘への対応）。(iv) `expected_updated_at` を §10 のcanonical形式だけで受けること。(v) 照合するOperationを含むartifactのdeployとrollbackの条件（Pull Request #178 の自動レビューの指摘への対応）。対象の表とOperationの列挙は、`SPEC-110` の現在の本文から作成者が読み取ったものである。表の列・型・既定値・CHECK・indexは変えていない。新しいerror code・state・Capability・Operation・trigger・DB関数は追加していない。版はMINORとした（`SPEC-000` §7.2）。既存の実装の文（範囲外 (1)）の変更を求めるが、APIの形・error code・Stateは変えず、`expected_updated_at` を照合するOperationは本改訂の時点で実装されていないためである。現在の契約は本文を正とし、以下の要求はその経緯の記録である。
+- 対象: SPEC-100 §8.4（`DB-TIM-003` の除外、`DB-TIM-004` の新設）、§67。SPEC-110 §10、§47.1（Sponsor Logoの「`updated_at` は必ず前値より進め」）、§61。Bodyに `expected_updated_at` を定めるOperationは、`API-ADM-CNT-002`、`API-ADM-CNT-020`、`API-ADM-CNT-021`、`API-ADM-GDS-004`、`API-ADM-GDS-005`、`API-ADM-ENT-SALES-003`、`API-ADM-KRK-SALES-003` の7つである。FAQ・Announcementの管理（`API-ADM-CNT-005`〜`016`）は本改訂の時点ではBodyに `expected_updated_at` を定めないので対象外であり、`SPEC-110` が定めた時点で対象になる。
+- 現在の仕様（改訂前）: `DB-TIM-003` は、mutable rowの `updated_at` をHono repositoryが同一UPDATE文で `transaction_timestamp()` へ更新すると定める。一方 SPEC-110 §47.1 は、Sponsor Logoの各変更の `updated_at` を必ず前値より進め、同じtimestampで別の変更を識別不能にしないと定める。`transaction_timestamp()` はtransactionの開始時刻であり、行のlockを待ったtransactionや同じmicrosecondに始まったtransactionでは前値より進むことを保証しない。また、応答の `updated_at` と要求の `expected_updated_at` はSPEC-110 §10 のmillisecondの形式であるのに対し、列はmicrosecondの精度であり、両者を比べる精度が定められていなかった。microsecondのまま比べると、Clientが受け取った `updated_at` をそのまま送っても一致しない。`expected_updated_at` の受け付ける形式も、operationにより「optional datetime」などとあるだけで、millisecondより細かい桁の扱いが定まっていなかった。
+- 要求する変更（決定）:
+  1. 対象の表（`DB-TIM-004`）の行は、すべてのUPDATE文で `updated_at` を `greatest(transaction_timestamp(), date_trunc('milliseconds', 更新前のupdated_at) + interval '1 millisecond')` とする。`expected_updated_at` を受け取らない文（購入・Hold・解放・確定によるcounterの更新）も含む。
+  2. `expected_updated_at` との照合は、列をmillisecondへ切り捨てた値（`date_trunc('milliseconds', updated_at)`）と要求の値の一致で行う。
+  3. `expected_updated_at` は §10 のcanonical形式（`YYYY-MM-DDTHH:mm:ss.sssZ`）だけで受け、それ以外は `400 VALIDATION_FAILED` とする。
+  4. 応答の絶対時刻は、列の値をmillisecondへ切り捨てて表す（SPEC-110 §10。四捨五入しない。既存の実装が使うnode-postgresの `timestamptz` の既定のparser、`new Date(text)`、PostgreSQLの `to_char(..., 'MS')` はいずれも切り捨てである）。
+  5. 列はmicrosecondのまま保存する。対象の表でない行は `DB-TIM-003` のままとする。
+  6. `expected_updated_at` を照合するOperationを含むartifactは、稼働中の旧artifactとrollback先のartifactがすべて1の式で対象の表を更新する（または更新しない）環境にだけdeployする。満たさない環境では、1の式に変えた版を先にreleaseし、旧artifactのprocessが停止した後に照合するOperationを含む版をreleaseする。照合するOperationを含む版をreleaseした環境では、1の式で更新しないartifactへrollbackしない。
+- 理由: 1は、triggerを使わず同一UPDATE文で時刻を決める `DB-TIM-003` の趣旨と、Clientの時刻を権威にしない `DB-TIM-002` の趣旨を保ったまま、§47.1 の「必ず前値より進め」を満たす。1を対象の表のすべての文に求めるのは、次の上書きを防ぐためである。millisecondで照合する場合、行のlockを待った購入の文が `transaction_timestamp()`（管理の更新より前の時刻）を書くと、`updated_at` のmillisecondの表記が前の値へ戻り、古い値を持つ管理者の要求が一致して、他の管理者の変更を上書きする（lost update）。microsecondで照合していればこの経路はなかったので、2を採る以上1は対象の表の全ての文に要る（`SPEC-000` §16 の「データ損失の防止」）。2と4により、Clientが受け取った値をそのまま送れば一致し、受け取った後に行が更新されていれば一致しない。3は、millisecondより細かい桁を持つ値の扱い（JavaScriptの `Date` は切り捨て、PostgreSQLの `timestamptz` へのcastは丸め）で実装が分かれないようにする。Clientは受け取った値をそのまま送るので、3で困らない。`date_trunc` のmillisecondの切り捨ては、sessionの `TimeZone` に依存しない（offsetは秒の単位であるため）。同じmillisecondの中に更新が集中すると、更新のたびに最低1 millisecond進むため、`updated_at` が実時刻より先へ進むことがある。対象の表の `updated_at` を現在時刻と比べる規則は本改訂の時点でないが、そのような規則を作るときはこの性質を考慮する。6は、`SPEC-180` §45.2 手順8〜10の間に旧API・旧Workerが新APIと並んで稼働し続け、rollbackでも旧artifactが動きうるためである。1の式に変えない旧artifactの文が `transaction_timestamp()` を書くと、1を全ての文に求めた理由と同じ上書きが起きる。同じPRで文の修正と照合の公開を行っても、deployの間の旧artifactはこの経路を残す（Pull Request #178 の自動レビューの指摘）。
+- 検討した別案: (B) 列をmillisecondへ丸めて保存する（INSERT・UPDATEとも `date_trunc('milliseconds', ...)`）。`created_at` の既定値（`DB-TIM-002`）と精度が揃わず、既存の表の既定値を変えることになるので採らなかった。(C) `DB-TIM-003` のまま `transaction_timestamp()` を使い、まれに前値より進まない場合を受け入れる。§47.1 に反するので採らなかった。(D) 1を `expected_updated_at` を受け取るOperationの文だけに求め、counterの更新は `DB-TIM-003` のままとする。上の理由のlost updateの経路が残るので採らなかった（内部レビューの指摘）。(E) 3の代わりに任意の桁数を受け、小数部の4桁目以降に0でない数字があれば不一致とする。判定を10進表記で行う必要があり、実装が分かれやすいので採らなかった。
+- 変更しない場合の影響: `updated_at` の式と照合の精度を実装者が決めることになり、Event・FAQ・Announcement・Sponsor Logo・販売設定・Goodsの管理の各作業で挙動が分かれうる。同じmillisecondの2回の変更をClientが区別できず、§47.1 を満たせない。
+- 影響を受ける可能性がある仕様書: SPEC-110（本改訂で §10 と §61 Acceptance 68へ反映。§47.1 は本規則で満たされるので本文の変更は不要。`API-ADM-GDS-005` 等の「optional datetime」は §10 の形式に従う）、SPEC-130（管理画面は受け取った `updated_at` を送る。変更不要）、SPEC-170（Test Case IDとmanifestは実装のWork Planが割り当てる。本文の変更は不要）、SPEC-200（変更不要）。
+- 範囲外として残す事項: (1) 既存の実装のうち、対象の表を `updated_at = transaction_timestamp()` で更新する文（`packages/db/src/transactions/entry-purchase.ts` の `app.entry_ticket_offerings` / `app.goods_inventory` のcounterの更新、`order-release.ts` のcounterの解放）の修正。対象の表に `expected_updated_at` の照合を最初に公開する実装PR（現在の計画ではPR-L2-6の `API-ADM-ENT-SALES-003`。`app.goods_inventory` は `API-ADM-GDS-005` の実装PR）が、その公開より前か同じPRで行う。それまで、その表の `expected_updated_at` を照合するOperationを公開しない。同じPRで行う場合も、deployとrollbackは `DB-TIM-004` の条件に従う（修正前の文を含む旧artifactが稼働しうる環境では、文の修正を先にreleaseする）。本改訂の時点で未mergeの変更（PR-L1-4b（Pull Request #174）の確定による `app.entry_ticket_offerings` の `committed_quantity` の更新など）も対象の表を更新するので、同じ扱いとする。これらの修正では、`traceability/rule-code-map.json` に `DB-TIM-004` を対応付ける（`SPEC-170` §9）。(2) `API-ADM-GDS-003` の応答の `updated_at` が `app.goods` と `app.goods_inventory` のどちらの行のものか（`API-ADM-GDS-004` と `005` が送る値）。改訂前からの曖昧さであり、Goodsの管理の実装の作業で決める。(3) 各Operationの実装（UPDATE文とTest）は、それぞれの実装PRで行う。

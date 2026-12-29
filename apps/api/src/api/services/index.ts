@@ -9,6 +9,41 @@ import type { RoleAssignmentMutationStore } from "./role-assignment-mutation.ts"
 export type RoleAssignmentStore = RoleAssignmentListStore & RoleAssignmentMutationStore;
 
 export {
+  type AdminAnnouncementClaim,
+  type AdminAnnouncementCreateCommand,
+  type AdminAnnouncementDetailRecord,
+  type AdminAnnouncementListInput,
+  type AdminAnnouncementListRecord,
+  type AdminAnnouncementMutationResult,
+  type AdminAnnouncementPosition,
+  type AdminAnnouncementRecord,
+  type AdminAnnouncementState,
+  type AdminAnnouncementUpdateCommand,
+  type AnnouncementAdminStore,
+  adminAnnouncementDetailOf,
+  adminAnnouncementItemOf,
+  createAdminAnnouncement,
+  listAdminAnnouncements,
+  readAdminAnnouncement,
+  updateAdminAnnouncement,
+} from "./admin-announcements.ts";
+export {
+  type AdminEventRecord,
+  type AdminEventResult,
+  type AdminEventUpdate,
+  type EventAdminStore,
+  readAdminEvent,
+  updateAdminEvent,
+} from "./admin-event.ts";
+export {
+  auditCapabilityDenial,
+  type CapabilityDenialActorType,
+  type CapabilityDenialFailure,
+  type CapabilityDenialStore,
+  type CapabilityDenialStoreInput,
+  capabilityDenialActorTypeOf,
+} from "./capability-denial.ts";
+export {
   type CheckoutActivationDeps,
   type CheckoutAttemptStore,
   type CheckoutClaim,
@@ -19,6 +54,17 @@ export {
   createCheckoutActivationService,
 } from "./checkout-activation.ts";
 export { type ConstraintTable, resolveConstraintViolation } from "./constraint-violation.ts";
+export {
+  type FaqDetailRecord,
+  type FaqItemStore,
+  type FaqListFilter,
+  type FaqListItemRecord,
+  type FaqListPosition,
+  type FaqReadResult,
+  type FaqState,
+  listFaqItems,
+  readFaqItem,
+} from "./faq-items.ts";
 export {
   type CancelClaim,
   type CancelContext,
@@ -43,8 +89,14 @@ export {
   type AnnouncementSummaryRecord,
   type EntryOfferingSaleRecord,
   type GoodsSaleRecord,
+  type KaraokeBucketRecord,
+  type KaraokeSalesRecord,
+  type KaraokeSlotDetailRecord,
+  type KaraokeSlotSaleRecord,
   listEntryOfferings,
   listGoods,
+  listKaraokeBuckets,
+  listKaraokeSlots,
   listPublishedAnnouncements,
   listPublishedFaqs,
   listPublishedSponsorLogos,
@@ -55,9 +107,13 @@ export {
   type PublicEventRecord,
   type PublicFaqRecord,
   type PublicGoodsRecord,
+  type PublicKaraokeConfigurationRecord,
+  type PublicKaraokeSlotRecord,
   type PublicReadResult,
   type PublicSponsorLogoRecord,
   readGoods,
+  readKaraokeSales,
+  readKaraokeSlot,
   readPublicEvent,
   readPublishedAnnouncement,
 } from "./public-content.ts";
@@ -118,3 +174,21 @@ export {
   type UpdateCurrentProfileResult,
   updateCurrentProfile,
 } from "./self-profile.ts";
+export {
+  createSponsorLogo,
+  listSponsorLogos,
+  readSponsorLogo,
+  type SponsorLogoAdminListFilter,
+  type SponsorLogoAdminListPosition,
+  type SponsorLogoAdminReadStore,
+  type SponsorLogoAdminRecord,
+  type SponsorLogoAdminStore,
+  type SponsorLogoAdminWriteStore,
+  type SponsorLogoCreate,
+  type SponsorLogoImageCheck,
+  type SponsorLogoMutationResult,
+  type SponsorLogoReadResult,
+  type SponsorLogoUpdate,
+  sponsorLogoDetailOf,
+  updateSponsorLogo,
+} from "./sponsor-logo-admin.ts";

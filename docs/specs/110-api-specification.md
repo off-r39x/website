@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-110
 title: API Specification
-version: 2.30.0
+version: 2.42.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -211,6 +211,8 @@ YYYY-MM-DDTHH:mm:ss.sssZ
 
 - UTC `Z` 形式をcanonical responseとする。
 - requestでoffset付きISO 8601を許可するoperationでも、serverでinstantへ正規化する。
+- responseの絶対時刻は、DBの値（microsecond）をmillisecondへ切り捨てて表す。四捨五入しない。
+- Bodyに `expected_updated_at`（楽観的な前提条件）を定めるoperationは、その値を本節のcanonical形式（`YYYY-MM-DDTHH:mm:ss.sssZ`。小数部はちょうど3桁、末尾は `Z`）だけで受け、それ以外（offset付き、小数部の桁数が3でない値を含む）は `400 VALIDATION_FAILED` とする。各operationの「optional datetime」などの記述も、この形式を指す。対象の行の `updated_at` をmillisecondへ切り捨てた値と要求の値が一致するときに前提を満たすとし、一致しなければ各operationの定めのとおり `409 STATE_CONFLICT` とする。Clientは受け取った `updated_at` をそのまま送る。その表の行の `updated_at` は、そのoperationに限らず更新のたびに、millisecondの表記でも前値より必ず進む（`SPEC-100` `DB-TIM-004`、`UCR-100-007`）。
 
 Date-only:
 
@@ -303,6 +305,17 @@ Response:
 - webhookはStripe raw bodyとして **1 MiB** を上限とする。
 - 超過は `413 PAYLOAD_TOO_LARGE`。
 - file upload APIは本仕様に定義しない。
+
+## 13.1 JSON body encoding
+
+canonical JSON Operation（`Content-Type: application/json`。`charset` を付ける場合は `utf-8` だけ）のrequest bodyは、次に従って文字列にしてからJSONとして解析する。
+
+1. bodyのbyte列を、WHATWG EncodingのUTF-8 decoderをerror mode `fatal` で使ってdecodeする。UTF-8として正しくないbyte列（不正な先頭byte・後続byte、途中で切れた多byte文字、overlong表現、surrogateのUTF-8表現 `ED A0 80`〜`ED BF BF`、U+10FFFFを超える値）を1つでも含むbodyは `400 MALFORMED_REQUEST`（§21、`retryable: false`）とし、U+FFFD（置換文字）への置き換えや該当byteの除去で補正して受け付けない。
+2. 先頭のBOM（`EF BB BF`）は1つだけ読み飛ばし、bodyの一部として扱わない（RFC 8259 §8.1 が受け手に許す扱い）。2つ目以降のBOMは、JSONの文字列の外に残る他のU+FEFFと同じく、JSONの空白ではないため `400 MALFORMED_REQUEST` になる。JSONの文字列の中のU+FEFF（`EF BB BF`）は通常の文字であり、本規則では拒否しない。値としての扱いは各Operationのfield規則に従う。
+3. U+FFFDを正しくUTF-8で表したbyte列（`EF BF BD`）は正しいbyte列であり、本規則では拒否しない。値としての扱いは各Operationのfield規則に従う。
+4. 本規則はJSONのescape（`\uXXXX`）を解く前のbyte列だけを対象とする。escapeで表したlone surrogate（`\uD800` など）の扱いは、各Operationのfield規則（例: `API-AUTH-004`、`SPEC-030` §9.2）に従い、本規則で変えない。
+5. 判定の順序: §13 のsize上限（`413`）、Content-Type（`415 UNSUPPORTED_MEDIA_TYPE`）、本規則とJSONの構文・重複したkey（`400 MALFORMED_REQUEST`）、bodyのZod検証（`400 VALIDATION_FAILED`）の順とする。認証・認可や §24.1 の段階3との前後は、各規定（§18 `API-IDM-011` の4、§46.1 の1など）のままとする。本規則で拒否した要求は、Domain state、Transport Idempotencyの記録（§18.1）、Auditを変えない。
+6. 対象外: Stripe Webhook（§32 `API-WHK-001`。raw bodyのbyte列で署名を検証する）、`SPEC-120` のEmail Provider Webhook、Neon Authへのproxy（`/auth/*`）は、それぞれの規定に従う。
 
 ---
 
@@ -439,7 +452,7 @@ Transport idempotencyのreplay記録（以下「記録」）は、業務DBの `a
 
 **API-IDM-003:** 記録を作る対象は、§18の「対象」一覧のOperation、および `SPEC-120` が `Idempotency-Key` 必須と定めるOperation（`API-ADM-EML-004`、`API-ADM-EML-005`。`SPEC-120 §36.1`）のうち、`Idempotency-Key` を受けて処理するものとする。Check-inはHeaderを受けても記録を作らない（Ticket consume-onceがCanonicalである。`SPEC-150` `REL-RTY-013`）。Headerを必要としない参照Operation（bulk eligibilityなど）は記録を作らない（`SPEC-140` `SEC-API-029`）。
 
-**API-IDM-004:** 記録は、そのOperationで業務更新を**最初にcommitするtransaction**の中で、`SPEC-100 §43.1` `DB-IDM-002` の位置にINSERTし、業務更新と同じcommitで確定する。外部呼出しの前に業務commitを持つOperation（購入開始、`API-CHK-001`、Refund requestなど）ではそのtransaction（transaction A）、外部のlookupを先に行うOperation（§48.5の照合Operationなど）ではlookup後の保存transactionとする。最初の業務commitの前に、取り消せない外部の効果を持つProvider操作を行うOperation（§30 `API-ORD-002` のActive Checkoutの失効）では、そのProvider操作の**前**に、記録だけを書く最小のtransaction（業務rowをlockしない）で記録を確定する。これにより、同じkeyの別の要求（別のOrderを含む）をProvider操作の前に `409 IDEMPOTENCY_KEY_REUSED` とし、同じkeyの同時要求をProvider操作の前に `API-IDM-009` で直列化する。外部呼出しの後のtransactionで重ねて書かない。業務更新を伴わずに成功する場合（§29手順3の既存の有効Checkoutの返却、§30の既に `CANCELED` のOrderの `200` など、既存結果を返すだけのNOOP）も、応答の前に、記録だけを書く最小のtransactionでkey・request digest・結果の参照を確定する。このtransactionの失敗は上記の `503` とする。記録を書かないのは、最初の業務commitが成立していない場合に限る（lookupの結果が不明でmutationをしなかった場合、最初の業務commit前の失敗や拒否。成功したNOOPと区別する。前記のProvider操作の前の記録を除く）。最初の業務commitが成立した後に外部呼出し・後続transaction・応答が失敗しても（例: 購入開始のtransaction Aの後のStripe呼出し失敗による `424 STRIPE_TEMPORARY_FAILURE`）、commit済みの記録は保持し、同じkeyの再送は元の結果へ収束する（§29手順7）。INSERTが失敗した場合はそのtransaction全体をrollbackする。失敗がDB障害、またはretry上限を使い切ったretryable error（§50、§51）なら既存の `503 DATABASE_TEMPORARY_FAILURE`（§21）を返す。一意制約の競合（`23505`）は `API-IDM-009` と `DB-IDM-002` に従い、その他の制約違反は §50 に従う。新しいerror code・stateを追加しない。
+**API-IDM-004:** 記録は、そのOperationで業務更新を**最初にcommitするtransaction**の中で、`SPEC-100 §43.1` `DB-IDM-002` の位置にINSERTし、業務更新と同じcommitで確定する。外部呼出しの前に業務commitを持つOperation（購入開始、`API-CHK-001`、Refund requestなど）ではそのtransaction（transaction A）、外部のlookupを先に行うOperation（§48.5の照合Operationなど）ではlookup後の保存transactionとする。最初の業務commitの前に、取り消せない外部の効果を持つProvider操作を行うOperation（§30 `API-ORD-002` のActive Checkoutの失効）では、そのProvider操作の**前**に、記録だけを書く最小のtransaction（業務rowをlockしない）で記録を確定する。これにより、同じkeyの別の要求（別のOrderを含む）をProvider操作の前に `409 IDEMPOTENCY_KEY_REUSED` とし、同じkeyの同時要求をProvider操作の前に `API-IDM-009` で直列化する。外部呼出しの後のtransactionで重ねて書かない。業務更新を伴わずに成功する場合（§29手順3の既存の有効Checkoutの返却、§30の既に `CANCELED` のOrderの `200` など、既存結果を返すだけのNOOP）も、応答の前に、記録だけを書く最小のtransactionでkey・request digest・結果の参照を確定する。ただし、対象の行をlockしてNOOPを判定し、NOOPでもAuditを書くOperation（§46.1 の5・10。FAQ・Announcementの命令とPATCH、§46 `API-ADM-CNT-002` のEventのPATCH（`UCR-110-030`）、および §47.1 のSponsor LogoのPATCH（`UCR-110-032`））は、記録だけの最小のtransactionを置かず、判定したtransactionで記録とNOOPのAuditを書く。Auditの書込みが失敗した場合はそのtransaction全体をrollbackし、記録は残らない（同じkeyの再送は初回の要求として判定し直す）。このtransactionの失敗は上記の `503` とする。記録を書かないのは、最初の業務commitが成立していない場合に限る（lookupの結果が不明でmutationをしなかった場合、最初の業務commit前の失敗や拒否。成功したNOOPと区別する。前記のProvider操作の前の記録を除く）。最初の業務commitが成立した後に外部呼出し・後続transaction・応答が失敗しても（例: 購入開始のtransaction Aの後のStripe呼出し失敗による `424 STRIPE_TEMPORARY_FAILURE`）、commit済みの記録は保持し、同じkeyの再送は元の結果へ収束する（§29手順7）。INSERTが失敗した場合はそのtransaction全体をrollbackする。失敗がDB障害、またはretry上限を使い切ったretryable error（§50、§51）なら既存の `503 DATABASE_TEMPORARY_FAILURE`（§21）を返す。一意制約の競合（`23505`）は `API-IDM-009` と `DB-IDM-002` に従い、その他の制約違反は §50 に従う。新しいerror code・stateを追加しない。
 
 **API-IDM-005:** 記録の一意キーは `(Principal の Business Profile, Operation ID, key digest)` とする。
 
@@ -496,7 +509,7 @@ listも同じ`data`内に`items/page`を持つ。
 
 | HTTP | Code | 意味 | Retryable |
 |---:|---|---|---|
-| 400 | `MALFORMED_REQUEST` | JSON / syntax（未対応content typeは415 `UNSUPPORTED_MEDIA_TYPE`） | No |
+| 400 | `MALFORMED_REQUEST` | JSON / syntax（bodyがUTF-8として正しくないbyte列を含む場合を含む。§13.1。未対応content typeは415 `UNSUPPORTED_MEDIA_TYPE`） | No |
 | 400 | `VALIDATION_FAILED` | Zod / field validation（`API-IDM-011` の対象Operationの `Idempotency-Key` の欠落・形式不正を含む） | No |
 | 400 | `WEBHOOK_SIGNATURE_INVALID` | Stripe Webhook（§32 `API-WHK-001`）の署名の欠落・不正・timestamp許容時間外、および署名検証の成功の後の拒否（§32 手順5） | No |
 | 401 | `AUTHENTICATION_REQUIRED` | credentialなし / invalid session | 条件付き |
@@ -880,7 +893,8 @@ Karaokeの購入を開始するOperation（`API-PUR-KRK-001`）が、当該relea
 - **Purpose:** Entryだけなら `ENTRY_TICKET_PURCHASE`、Goodsだけなら `GOODS_PURCHASE`、双方なら `ENTRY_GOODS_PURCHASE`。全Itemを単一Order／単一Checkoutへ束ねる。
 - **DB:** `SPEC-100` §§47〜49のProfile→全Offering昇順→全Inventory昇順でlockし、全HELD Allocation・Order・明細・Goods履行拡張・counterを1 Transactionで作成する。1件でも不成立ならOrderを作らず部分確保も残さない。
 - **Business conflict:** rollback後に `409 STATE_CONFLICT`、`error.details = { item_failures: [{ kind, target_ref, reasons }] }`。`reasons` は `API-PUR-ELG-001` と同じ有限集合。不成立と確認できた全Itemを識別し、非公開／不存在を区別しない。判定不能なDB障害は503であり、在庫0や競合に変換しない。
-- **Currency（`UCR-030-002`）:** §18.1 のreplay・`409 IDEMPOTENCY_KEY_REUSED`、§52 の既存Orderへの収束に当たらず、transaction Aでlock後に読めたItem（Entry Ticket Offering、Goods）の `currency` が2種類以上ある場合（`SPEC-030` `BR-SAL-009` に反する状態）は、他のItemの販売条件の判定の結果にかかわらず、Order・Allocation・明細・Goods履行拡張を作らず、数量counterを更新せずにrollbackし、`500 INTERNAL_ERROR`（`details: null`）とする。replay記録（§18.1）も残らない（`API-IDM-004`）。`409 STATE_CONFLICT`・`item_failures`・新しいreasonに変換せず、通貨ごとに別のOrderへ分けない。購入開始の事前確認（`SPEC-140` `SEC-ABU-029`）は `API-PUR-ELG-001` と同じ判定で `currency` を見ないため、段階3の扱いは既存の規則（§24.1）のとおりとする。すなわち、事前確認で全Itemが購入可能と判定され、かつ事前確認の合計（`currency` を見ずに求める。§28 の「金額の上限」、`UCR-030-006`）が金額の上限以下の場合は段階3を評価し、上限到達の `429`・判定不能の `503`（上の「Rate limit」、§24.1）で終わればtransaction Aへ進まず、本項に当たらない。段階3を通過した場合だけ、counterが記録された後にtransaction Aで本項の `500` となり、counterは記録済みのままとなる。事前確認で購入不可のItemがあった場合、および全Itemが購入可能でも事前確認の合計が金額の上限を超える場合（例: 通貨の異なる単価50,000,000のItemを数量1ずつ3件）は、段階3を評価・記録せずにtransaction Aへ進み、本項に当たれば `409` の `item_failures` や金額の上限の `422` ではなく本項の `500` となる。存在しない参照（lock後に読めなかったItem）は比べる対象に含めない。読めたItemの `currency` が1種類以下（読めたItemが0件の場合を含む）なら本項に当たらず、不存在を含む販売条件の判定は上のBusiness conflictのとおり `409 STATE_CONFLICT` の `item_failures` とする。単一Itemの互換経路（`API-PUR-ENTRY-001`、`API-PUR-GDS-001`）では生じない。
+- **Event（`UCR-030-007`）:** §18.1 のreplay・`409 IDEMPOTENCY_KEY_REUSED`、§52 の既存Orderへの収束に当たらず、transaction Aでlock後に読めたItem（Entry Ticket Offering、Goods）のうち、販売条件の判定で `NOT_PUBLIC_OR_NOT_FOUND`（`API-PUR-ELG-001`）に当たらないItemの属するEvent（各行の `event_id`）が2つ以上ある場合（`SPEC-030` `BR-ORD-021` に反する組み合わせ）は、他のItemの販売条件の判定の結果にかかわらず、Order・Allocation・明細・Goods履行拡張を作らず、数量counterを更新せずにrollbackし、`422 DOMAIN_RULE_VIOLATION`（`details: null`）とする。replay記録（§18.1）も残らず（`API-IDM-004`）、同じkeyの再送は初回として判定し直す。`409 STATE_CONFLICT`・`item_failures`・新しいreasonに変換せず、Eventごとに別のOrderへ分けない。本項は、下のCurrency（`500`）と、§28 のOrder Item Snapshotの名称（`500`）・金額の上限（`500`・`422`）より先に判定する（Eventをまたぎ `currency` も混在するcartは、Currencyの `500` ではなく本項の `422` となる）。存在しない参照（lock後に読めなかったItem）と非公開のItem（`NOT_PUBLIC_OR_NOT_FOUND` に当たるItem）は比べる対象に含めない。非公開のItemのEventを判定に使わないので、cartの非公開の参照を存在しない参照に置き換えても、本項に当たるかどうかと応答は変わらず、応答から非公開のItemの存在を区別できない（上のBusiness conflict、`API-PUR-ELG-001` の非公開／不存在を区別しない規則）。比べるItemの属するEventが1つ以下（比べるItemが0件の場合を含む）なら本項に当たらず、非公開・不存在を含む販売条件の判定は上のBusiness conflictのとおりとする。購入開始の事前確認（`SPEC-140` `SEC-ABU-029`）はEventを見ないため、段階3の扱いはCurrencyと同じく既存の規則（§24.1）のとおりとし、段階3を通過した後に本項の `422` となった場合は、段階3のcounterは記録済みのままとなる。当releaseのEventは高々1件（`SPEC-100` `DB-SEED-001`、`API-RLC-007`）であり、本項はEventが2件以上ある規則に反した状態でだけ生じる。単一Itemの互換経路（`API-PUR-ENTRY-001`、`API-PUR-GDS-001`）では生じない。
+- **Currency（`UCR-030-002`）:** §18.1 のreplay・`409 IDEMPOTENCY_KEY_REUSED`、§52 の既存Orderへの収束、上のEvent（`UCR-030-007`）に当たらず、transaction Aでlock後に読めたItem（Entry Ticket Offering、Goods）のうち、販売条件の判定で `NOT_PUBLIC_OR_NOT_FOUND`（`API-PUR-ELG-001`）に当たらないItemの `currency` が2種類以上ある場合（`SPEC-030` `BR-SAL-009` に反する状態）は、他のItemの販売条件の判定の結果にかかわらず、Order・Allocation・明細・Goods履行拡張を作らず、数量counterを更新せずにrollbackし、`500 INTERNAL_ERROR`（`details: null`）とする。replay記録（§18.1）も残らない（`API-IDM-004`）。`409 STATE_CONFLICT`・`item_failures`・新しいreasonに変換せず、通貨ごとに別のOrderへ分けない。購入開始の事前確認（`SPEC-140` `SEC-ABU-029`）は `API-PUR-ELG-001` と同じ判定で `currency` を見ないため、段階3の扱いは既存の規則（§24.1）のとおりとする。すなわち、事前確認で全Itemが購入可能と判定され、かつ事前確認の合計（`currency` を見ずに求める。§28 の「金額の上限」、`UCR-030-006`）が金額の上限以下の場合は段階3を評価し、上限到達の `429`・判定不能の `503`（上の「Rate limit」、§24.1）で終わればtransaction Aへ進まず、本項に当たらない。段階3を通過した場合だけ、counterが記録された後にtransaction Aで本項の `500` となり、counterは記録済みのままとなる。事前確認で購入不可のItemがあった場合、および全Itemが購入可能でも事前確認の合計が金額の上限を超える場合（例: 通貨の異なる単価50,000,000のItemを数量1ずつ3件）は、段階3を評価・記録せずにtransaction Aへ進み、本項に当たれば `409` の `item_failures` や金額の上限の `422` ではなく本項の `500` となる。存在しない参照（lock後に読めなかったItem）と非公開のItem（`NOT_PUBLIC_OR_NOT_FOUND` に当たるItem）は比べる対象に含めない（`UCR-030-007`）。上のEventと同じく、cartの非公開の参照を存在しない参照に置き換えても、本項に当たるかどうかと応答は変わらず、応答から非公開のItemの存在を区別できない。比べるItemの `currency` が1種類以下（比べるItemが0件の場合を含む）なら本項に当たらず、非公開・不存在を含む販売条件の判定は上のBusiness conflictのとおり `409 STATE_CONFLICT` の `item_failures` とする。単一Itemの互換経路（`API-PUR-ENTRY-001`、`API-PUR-GDS-001`）では生じない。
 - **Checkout / Response:** DB commit後だけ§29のCheckout orchestrationを行う。新規作成201、同一試行のreplay200、dataは `{ order_ref, purpose, state, checkout }` で既存purchase成功契約に従う。Checkoutだけが失敗した場合も追跡可能な同じOrderを保持し、§29の失敗契約で返す。Cartを除去してよいのはOrder作成が安全に確認できた場合だけ。
 - **Idempotency:** §18のprincipal／Operation／Idempotency-Keyとnormalized request hashを使う。同一keyの異なる内容は409。response loss後は同じOrder／Allocation／Checkoutへ収束させ、新Orderを作らない。
 - **Confirmation / release:** 複合Orderは `SPEC-070 PAY-CFM-012〜014` と `SPEC-100 DB-TXN-005` に従い全Itemを一括確定／一括解放。部分権利を通常成功としない。
@@ -1176,9 +1190,9 @@ Trace: `PAY-BRW-*`, `UF-XFN-001,003`, `PG-XFN-001`, `PG-MYP-003〜004`.
 10. `FAILED_RETRYABLE`は同Event / Business Causeとしてreprocess。
 11. Payment BindingをStripe Session ID等のserver-side relationから解決。
 12. metadata/client referenceはcross-checkのみ。
-13. current Stripe authorityをserver-to-serverで必要に応じ再取得し、event orderingを信用しない。
-14. amount/currency/payment timeを検証（environmentは手順5で確認済み）。
-15. PurposeごとのBusiness Confirmation transactionを実行。
+13. current Stripe authorityをserver-to-serverで必要に応じ再取得し、event orderingを信用しない。支払成功のEventでは、Checkout SessionのPaymentIntentと、その `latest_charge` のChargeも取得する（Sessionの取得で `payment_intent.latest_charge` を展開する。`SPEC-070` `PAY-CFM-015`、`UCR-070-004`）。
+14. amount/currency/payment timeを検証（environmentは手順5で確認済み）。`SPEC-070` §19 の11（同じPaymentが別のOrderに使われていない）と12（Allocation / Hold / Domain precondition）は、ここでは確かめず、確定を止めない。手順15のtransactionがlockの後に確かめる（`SPEC-070` `PAY-WHK-017`、`SPEC-150` `REL-PAY-017`）。
+15. PurposeごとのBusiness Confirmation transactionを実行。手順13で得たPaymentIntentのID、`latest_charge` のChargeのID・作成時刻・Receipt URLを渡し（PaymentIntentとChargeの `status` がともに `succeeded` でなければ確定へ進まない。`SPEC-070` `PAY-CFM-015`）、transactionはOrder `CONFIRMED` と同じtransactionでPayment Bindingに記録する（`SPEC-100` `DB-PAY-008`）。transactionはlockの後に前提（`SPEC-150` `REL-PAY-017`）を確かめ、成り立たなければ確定せず、Order・Case・Receiptを同条に従って記録する（Receiptは `REVIEW_REQUIRED`）。
 16. Receipt processing resultをDomain transactionと矛盾しない形で確定する。確定（`PROCESSED`・`IGNORED`・`FAILED_RETRYABLE`・`REVIEW_REQUIRED` への更新。`SPEC-150` `REL-WHK-004` の一時失敗による保存と、§9 のhard deadlineを過ぎた後の保存を含む）は、そのrequestが手順6でReceiptを作ったとき、手順9で引き継いだとき、または手順10で読んだときの `processing_state` と `updated_at` をともに条件とする条件付き更新で行う。結果の他の列も同じ文で更新する。
 
    ```sql
@@ -1204,6 +1218,8 @@ Trace: `PAY-BRW-*`, `UF-XFN-001,003`, `PG-XFN-001`, `PG-MYP-003〜004`.
 
 全て`READ COMMITTED` + explicit locks + conditional update + DB unique/check fallback。
 
+各transactionは、lockの後、状態を変える前に `SPEC-150` `REL-PAY-017` の前提を確かめ、Order `CONFIRMED` と同じtransactionで確定の根拠のPayment Bindingに成功Paymentとのcorrelationを記録する（`SPEC-070` `PAY-CFM-015`、`SPEC-100` `DB-PAY-008`）。Webhook（本route、`SPEC-150` §27 の内部retry、§42 の照合worker）、`SPEC-150` §42 の照合、`API-ADM-REC-004` は、同じtransactionを同じ入力（確定の前にStripeから取り直した値）で呼ぶ。
+
 ### 32.2 Webhook processing result / HTTP result
 
 | Processing result | HTTP | Provider retry |
@@ -1224,7 +1240,7 @@ Trace: `PAY-BRW-*`, `UF-XFN-001,003`, `PG-XFN-001`, `PG-MYP-003〜004`.
 
 `REVIEW_REQUIRED`でProvider retryを無限に誘発しない。内部Consistency Reviewを永続化し運用へ接続する。
 
-Trace: `PAY-WHK-*`, `PAY-CFM-*`, `DB-PAY-005`, `app.webhook_receipts`, `INV-010-02,07,10`, `SEC-PAY-007`, `SEC-PAY-011`, `SEC-PAY-012`.
+Trace: `PAY-WHK-*`, `PAY-CFM-*`, `DB-PAY-005`, `DB-PAY-008`, `REL-PAY-017`, `app.webhook_receipts`, `INV-010-02,07,10`, `SEC-PAY-007`, `SEC-PAY-011`, `SEC-PAY-012`.
 
 ---
 
@@ -1509,6 +1525,15 @@ Admin read operationはPublic Referenceだけをaddressable IDとして使用し
 
 Logo一覧のquery mappingは `API-ADM-CNT-017` → §48.3.13 `sponsorLogoListQuery`。Logo mutationの完全なOperation／path／schema inventoryは§47.1（`API-ADM-CNT-019〜021`）を正とし、他のContent mutationと同じOperation ID網羅・認可・Audit規則を適用する。
 
+**API-ADM-READ-004（Public Contentの管理と保存値の不整合）:** `UCR-110-031`。Public Contentの管理Operation（`API-ADM-CNT-001`〜`021`）は、次の1・2の場合に、そのOperationの応答全体を `500 INTERNAL_ERROR`（`retryable: false`、`details: null`）とする（§21 の「予期しない内部失敗」）。公開read（`API-PUB-READ-006`）の `503 TEMPORARY_UNAVAILABLE` は変更しない。
+
+1. DBから読んだ行が、そのOperationの応答schema（§16、`SPEC-190` `DEV-API-003`）を満たさない場合。応答schemaは形と不変条件だけを検査する。すなわち、fieldの型、必須かnullableか、Public Reference（`event_ref`・`faq_ref`・`announcement_ref`・`logo_ref`）が §9 のcanonical UUIDであること（nil UUID・max UUIDを含めない）、`state` が `DRAFT`・`PUBLISHED`・`ARCHIVED` のいずれかであること、時刻が有限で §10 の形式で表せること（`infinity`・`-infinity` と年0001〜9999の外を含めない）、`PUBLISHED` の行の `published_at` がnullでないこと、`sort_order` が0〜2147483647であること、Sponsor Logoの `image_url`・`link_url` が、`SPEC-140` `SEC-WEB-026` のうちabsolute HTTPS URLであり、userinfo・443以外のport・query・fragment・IP literal・localhost／`.local` のhost・制御文字を含まないこと（表示の安全。許可originの照合とURLの長さは含めない）である。本文・名称・URLの長さ、`Cc`、前後の空白、Sponsor Logoの許可originは書込みの規則（`400`・`422`）であり、応答schemaでは検査せず、保存値をそのまま返す（管理者が値を確認してPATCHで直せるようにする）。時刻は §10 の形式で返し、DBのマイクロ秒の端数を不一致としない。満たさない行を推測値で補わず、黙って除外もしない。listは1行でも満たさなければ全体を失敗とする。§18.1 のreplayで返す現在の詳細も同じとする。
+2. Eventが2件以上ある場合。対象は、Eventを読む `API-ADM-CNT-001`・`002`、当該Event（`API-PUB-READ-002` と同じ前提）に行を作る `005`・`011`・`019`、当該Eventの行だけを返すlist・detailの `003`・`004`・`009`・`010`・`017`・`018` とする。いずれの行も選ばず、全Eventの行を混ぜて返さない。参照（`faq_ref`・`announcement_ref`・`logo_ref`）で行を指定するPATCH・命令（`006`〜`008`、`012`〜`016`、`020`・`021`）はEventの件数を判定しない。Eventが0件の場合の扱いは各Operationの規定に従う。
+3. mutation（`API-ADM-CNT-002`、`005`〜`008`、`011`〜`016`、`019`〜`021`）は、返す詳細を同じtransactionの中でcommitの前に1の応答schemaで検査する。満たさない場合はrollbackし、行の変更、Transport Idempotencyの記録（§18.1）、Auditを残さない。2の場合も、行・記録・Auditを作らない。
+4. 1〜3の `500` では、別のtransactionでもAuditを書かない。変更は起きておらず、`SPEC-160` §37 のimportant failureとして扱わない。調査にはApplication Logの `request_id` を使う。
+
+いずれもClientの再試行では直らない保存値の不整合であり、`409`・`503` や新しいerror codeに変換しない。管理画面の表示は `SPEC-130` §57 のerror表の `500`（安全な汎用errorと `request_id`）に従う。
+
 ## 42. Karaoke Slot manage
 
 ### API-ADM-KRK-003 — Generate Slots
@@ -1627,7 +1652,7 @@ Allowlist fields: up-stream permitted scope/time/sales configuration relation on
 
 ## 46. Public content manage
 
-Capability `public_content.manage`。Event / FAQ / AnnouncementのAdmin read / mutationはすべて本CapabilityをRequestごとにServer-side評価する。Publication Stateは`DRAFT|PUBLISHED|ARCHIVED`を使用し、許可Transitionは`SPEC-030 §8.2`のState Machineだけとする。
+Capability `public_content.manage`。Event / FAQ / AnnouncementのAdmin read / mutationはすべて本CapabilityをRequestごとにServer-side評価する。Publication Stateは`DRAFT|PUBLISHED|ARCHIVED`を使用し、許可Transitionは`SPEC-030 §8.2`のState Machineだけとする。保存値が応答schemaを満たさない場合とEventが2件以上の場合は §41 `API-ADM-READ-004` に従う。
 
 ```text
 DRAFT -> PUBLISHED
@@ -1646,6 +1671,7 @@ Publication commandは`POST .../{command}`の命令subresourceとし、任意Sta
 - **Capability:** `public_content.manage`
 - **Transaction:** read only
 - **Response 200:** `event_ref`, `name`, `summary`, `starts_at`, `ends_at`, `venue_name`, `venue_details`, `access_information`, `participant_notices`, `business_timezone`, `updated_at`。未設定のnullable外部事実は`null`のまま返し、推測値で埋めない。
+- **Event:** §26.1 `API-PUB-READ-002` と同じ当該Eventを読む。Eventが0件なら `404 RESOURCE_NOT_FOUND` とする。Eventが2件以上の場合と保存値が応答schemaを満たさない場合は、§46 冒頭のとおり §41 `API-ADM-READ-004` に従う（`UCR-110-030`）。
 - **Trace:** `FR-ADM-018`, `PG-ADM-018`, `BR-EVT-001`, `app.events`, `uq_events_public_ref`.
 
 ### API-ADM-CNT-002 — Update Event public fields
@@ -1655,11 +1681,16 @@ Publication commandは`POST .../{command}`の命令subresourceとし、任意Sta
 - **Capability:** `public_content.manage`
 - **Idempotency-Key:** required
 - **Body allowlist:** `name`, `summary`, `starts_at`, `ends_at`, `venue_name`, `venue_details`, `access_information`, `participant_notices`, `expected_updated_at`（optional optimistic precondition）。
-- **Zod:** strict object。`starts_at < ends_at` when both non-null。`business_timezone` / Internal ID / stateは受け取らない。
-- **Conflicts:** `expected_updated_at`不一致または同時更新検出時は`409 STATE_CONFLICT`。Clientは最新値を再取得し、local変更を自動再送しない。
+- **Zod:** strict object。`name` は空でない文字列（nullは不可。trimしない。`SPEC-100` §13.1・`DB-SEED-003` と同じ）。`summary`・`venue_name`・`venue_details`・`access_information`・`participant_notices` は文字列またはnull（nullは未設定へ戻す。空文字列 `""` はそのまま保存し、nullへ変換しない）。文字列はlone surrogateとU+0000を含まない。`starts_at`・`ends_at` は §10 の応答形式（`YYYY-MM-DDTHH:mm:ss.sssZ`）の年0001〜9999の文字列またはnull（年0000はPostgreSQLの `timestamptz` で表せないので受け取らない）。`expected_updated_at` は §10 のcanonical形式だけを受け、省略できるがnullは不可。`starts_at < ends_at` when both non-null。編集field（`expected_updated_at` 以外の8 field）が1つもないbodyは受け取らない。これらの違反は `400 VALIDATION_FAILED` とする。`business_timezone` / Internal ID / stateは受け取らない（`UCR-110-030`）。
+- **Name（`UCR-030-008`）:** Bodyの `name` がCR（U+000D）またはLF（U+000A）を含む場合は `400 VALIDATION_FAILED` とし、どのfieldも変更しない（`SPEC-030` `BR-EVT-006`）。CR・LFを除去・置換して保存しない。CR・LF以外の文字は本項で拒否しない。DBのCHECK `ck_events_name_single_line`（`SPEC-100` §13.1）は最後の防御とする。
+- **Event:** `API-ADM-CNT-001` と同じ当該Eventを対象とする。Eventが0件なら `404 RESOURCE_NOT_FOUND` とし、どの行も変えず、Transport Idempotencyの記録（§18.1）もAuditも残さない。Eventが2件以上の場合と保存値が応答schemaを満たさない場合は §41 `API-ADM-READ-004` に従う。
+- **判定の順序（`UCR-110-030`）:** 対象のEvent行を `FOR UPDATE` でlockし、lockした行で判定する。同じ `Idempotency-Key` で同じ内容の再送（§18.1 `API-IDM-006` の2のreplay）は、以下の判定に進まず、行を変えず、記録とAuditを新たに書かず、`200` で現在のEventを返す（`API-IDM-007`。§46.1 と同じ）。初回の要求は、Eventが0件の `404`、`expected_updated_at` の照合、期間の判定、NOOPの判定、更新の順に判定する。
+- **Conflicts:** `expected_updated_at` があれば `SPEC-100` `DB-TIM-004` と §10 に従ってlockした行と照合し、不一致は `409 STATE_CONFLICT` とする（同時の要求は、後の要求がlockを待った後の照合で検出する）。省略した場合は照合せず、lockで直列化した後勝ちとし、`409` にしない。Clientは最新値を再取得し、local変更を自動再送しない。
+- **Period:** bodyの `starts_at`・`ends_at` の片方と現在値を合わせて `starts_at >= ends_at` になる場合は `422 DOMAIN_RULE_VIOLATION` とし、何も変えない（`ck_events_period` は最後の防御）。
+- **NOOP:** 指定した編集fieldの値がすべて現在値と同じ場合は、更新せず `updated_at` を進めず、Audit `NOOP`（`changed_fields` は空）と記録（§18.1。`API-IDM-004` のNOOP）を書いて `200` で現在のEventを返す。
 - **Response 200:** updated Event public fields（`API-ADM-CNT-001`と同形）。
-- **Transaction:** single Event row update。External callなし。既存Order / Ticket / Reservation / Goods権利を変更しない。
-- **Audit:** changed field names、event ref、result。
+- **Transaction:** single Event row update。External callなし。既存Order / Ticket / Reservation / Goods権利を変更しない。`updated_at` の進め方は `SPEC-100` `DB-TIM-004` に従う。
+- **Audit:** `PRIVILEGED_OPERATION`。changed field names（実際に値が変わったFieldの名前だけ。NOOPは空）、event ref、result（更新は `COMMITTED`、NOOPは `NOOP`）。Fieldの値、Idempotency-Key、`expected_updated_at` の値はAudit・logへコピーしない（`SPEC-160` `OBS-AUD-006`）。更新（NOOPを含む）と同じtransactionで書き、Auditの書込みが失敗した場合はtransaction全体をrollbackして成功を返さない（`SPEC-160` §36.1）。認可を通った後の `400`・`404`・`409`・`422` と、同じkeyのreplayではAuditを書かない（`UCR-110-030`）。
 - **Trace:** `FR-ADM-018,020`, `BR-EVT-001,003,004`, `ADM-CNT-001`, `app.events`, `uq_events_public_ref`.
 
 ### API-ADM-CNT-003 — FAQ list
@@ -1670,6 +1701,7 @@ Publication commandは`POST .../{command}`の命令subresourceとし、任意Sta
 - **Query:** §48.3 `faqListQuery`。
 - **Response 200:** list envelope。各itemは`faq_ref`, question summary, `state`, `sort_order`, `published_at`, `updated_at`。`DRAFT|PUBLISHED|ARCHIVED`をAdmin authorization後に返す。
 - **Sort:** `sort_order ASC, public_ref ASC`。
+- **共通契約:** §46.1 の9（question summaryのkeyは `question`。当該Eventの行だけ）（`UCR-110-027`）。
 - **Trace:** `FR-ADM-018`, `PG-ADM-019`.
 
 ### API-ADM-CNT-004 — FAQ detail
@@ -1679,6 +1711,7 @@ Publication commandは`POST .../{command}`の命令subresourceとし、任意Sta
 - **Capability:** `public_content.manage`
 - **Response 200:** `faq_ref`, question, answer, `state`, `sort_order`, `published_at`, `updated_at`。
 - **404:** unknown ref。
+- **共通契約:** §46.1 の9（当該Eventの行だけ）（`UCR-110-027`）。
 - **Trace:** `FR-ADM-018`, `PG-ADM-019`.
 
 ### API-ADM-CNT-005 — Create FAQ draft
@@ -1689,6 +1722,7 @@ Publication commandは`POST .../{command}`の命令subresourceとし、任意Sta
 - **Idempotency-Key:** required
 - **Body allowlist:** `question`, `answer`。strict object。`state`は受け取らず、serverが`DRAFT`で作成する。
 - **Success:** `201` newly created draft。
+- **共通契約:** §46.1 の7・8・10（項目の制約、当該Event、`201` / replay `200`、Audit）（`UCR-110-027`）。
 - **Trace:** `FR-ADM-018`, `PG-ADM-019`, `BR-EVT-002`.
 
 ### API-ADM-CNT-006 — Update FAQ
@@ -1697,9 +1731,10 @@ Publication commandは`POST .../{command}`の命令subresourceとし、任意Sta
 - **Path:** `/api/v1/admin/faqs/{faq_ref}`
 - **Capability:** `public_content.manage`
 - **Idempotency-Key:** required
-- **Body allowlist:** `question`, `answer`, `sort_order`。`state` / Internal IDは受け取らない。`state`変更はcommand operationを使用する。
-- **Precondition:** current stateがedit可能。`ARCHIVED`の直接`PUBLISHED`化は行わない。
-- **Conflict:** `409 STATE_CONFLICT`。
+- **Body allowlist:** `question`, `answer`, `sort_order`, `expected_updated_at`（必須）。`state` / Internal IDは受け取らない。`state`変更はcommand operationを使用する。編集Fieldを1つ以上要求する（§46.1 の2）。
+- **Precondition:** current stateが`DRAFT`または`PUBLISHED`。`ARCHIVED`は編集できない。`ARCHIVED`の直接`PUBLISHED`化は行わない。
+- **Conflict:** `409 STATE_CONFLICT`（初回の要求で、current stateが`ARCHIVED`、または`expected_updated_at`の不一致。§46.1 の2〜4）。同じkeyのreplayは、stateと`expected_updated_at`を判定せず `200`（§46.1 の4）。
+- **共通契約:** §46.1 の2〜7・10（`UCR-110-027`）。
 - **Response 200:** updated FAQ（`API-ADM-CNT-004`と同形）。
 - **Trace:** `FR-ADM-018,020`, `PG-ADM-019`.
 
@@ -1707,19 +1742,21 @@ Publication commandは`POST .../{command}`の命令subresourceとし、任意Sta
 
 - `POST /api/v1/admin/faqs/{faq_ref}/publish`
 - **Capability:** `public_content.manage`; **Idempotency-Key:** required
-- **Precondition:** current `DRAFT`。`PUBLISHED` replayは200 existing result。`ARCHIVED`から直接publishしない。
+- **Precondition:** current `DRAFT`。既に`PUBLISHED`なら `200` の既存結果（NOOP。§46.1 の5）。同じkeyのreplayは、current stateを問わず `200`（§46.1 の4）。`ARCHIVED`から直接publishしない。
 - **Effect:** `DRAFT -> PUBLISHED`; `published_at`をserverが設定。既存Order / Ticket / Reservation / Goods権利を変更しない。
-- **Conflict:** 上記以外のcurrent stateは`409 STATE_CONFLICT`。
+- **Conflict:** 初回の要求で上記以外のcurrent stateは`409 STATE_CONFLICT`。
 - **Response 200:** updated FAQ（Publication Stateを含む）。
+- **共通契約:** §46.1（Body `{ expected_updated_at }`、判定の順序、既に`PUBLISHED`のNOOP、`published_at`、Audit）（`UCR-110-027`）。
 - **Trace:** `FR-ADM-018`, `BR-EVT-002,003`, `ADM-CNT-001`.
 
 ### API-ADM-CNT-008 — Archive FAQ
 
 - `POST /api/v1/admin/faqs/{faq_ref}/archive`
 - **Capability:** `public_content.manage`; **Idempotency-Key:** required
-- **Precondition:** current `DRAFT|PUBLISHED`。`ARCHIVED` replayは200 existing result。
+- **Precondition:** current `DRAFT|PUBLISHED`。既に`ARCHIVED`なら `200` の既存結果（NOOP。§46.1 の5）。同じkeyのreplayは、current stateを問わず `200`（§46.1 の4）。
 - **Effect:** `-> ARCHIVED`。publicから除外。
-- **Response 200:** updated FAQ（`state=ARCHIVED`）。
+- **Response 200:** updated FAQ。初回の要求の成功とNOOPは `state=ARCHIVED`。同じkeyのreplayは現在の詳細で、stateを問わない（§46.1 の4）。
+- **共通契約:** §46.1（Body `{ expected_updated_at }`、判定の順序、既に`ARCHIVED`のNOOP、`published_at`、Audit）（`UCR-110-027`）。
 - **Trace:** `FR-ADM-018`, `BR-EVT-002`.
 
 ### API-ADM-CNT-009 — Announcement list
@@ -1729,7 +1766,8 @@ Publication commandは`POST .../{command}`の命令subresourceとし、任意Sta
 - **Capability:** `public_content.manage`
 - **Query:** §48.3 `announcementListQuery`。
 - **Response 200:** list envelope。各itemは`announcement_ref`, `title`, `state`, `published_at`, `updated_at`。Admin authorization後に`DRAFT|PUBLISHED|ARCHIVED`を返す。
-- **Sort:** `published_at DESC, public_ref DESC`。
+- **Sort:** `published_at DESC, public_ref DESC`（`published_at` がNULLの行は先頭。§46.1 の9、§48.3.10）。
+- **共通契約:** §46.1 の9（`UCR-110-027`）。
 - **Trace:** `FR-ADM-018`, `PG-ADM-020`.
 
 ### API-ADM-CNT-010 — Announcement detail
@@ -1739,6 +1777,7 @@ Publication commandは`POST .../{command}`の命令subresourceとし、任意Sta
 - **Capability:** `public_content.manage`
 - **Response 200:** `announcement_ref`, `title`, `body`, `state`, `published_at`, `updated_at`。
 - **404:** unknown ref。
+- **共通契約:** §46.1 の9（当該Eventの行だけ）（`UCR-110-027`）。
 - **Trace:** `FR-ADM-018`, `PG-ADM-020`.
 
 ### API-ADM-CNT-011 — Create Announcement draft
@@ -1747,14 +1786,17 @@ Publication commandは`POST .../{command}`の命令subresourceとし、任意Sta
 - **Capability:** `public_content.manage`; **Idempotency-Key:** required
 - **Body allowlist:** `title`, `body`。serverが`DRAFT`で作成。`state`は受け取らない。
 - **Success:** `201`。
+- **共通契約:** §46.1 の7・8・10（項目の制約、当該Event、`201` / replay `200`、Audit）（`UCR-110-027`）。
 - **Trace:** `FR-ADM-018`, `PG-ADM-020`.
 
 ### API-ADM-CNT-012 — Update Announcement
 
 - `PATCH /api/v1/admin/announcements/{announcement_ref}`
 - **Capability:** `public_content.manage`; **Idempotency-Key:** required
-- **Body allowlist:** `title`, `body`。`state`変更はcommand operationを使用する。
-- **Conflict:** `409 STATE_CONFLICT`。
+- **Body allowlist:** `title`, `body`, `expected_updated_at`（必須）。`state`変更はcommand operationを使用する。編集Fieldを1つ以上要求する（§46.1 の2）。
+- **Precondition:** current stateが`DRAFT`または`PUBLISHED`。`ARCHIVED`は編集できない。
+- **Conflict:** `409 STATE_CONFLICT`（初回の要求で、current stateが`ARCHIVED`、または`expected_updated_at`の不一致。§46.1 の2〜4）。同じkeyのreplayは、stateと`expected_updated_at`を判定せず `200`（§46.1 の4）。
+- **共通契約:** §46.1 の2〜7・10（`UCR-110-027`）。
 - **Response 200:** updated Announcement（`API-ADM-CNT-010`と同形）。
 - **Trace:** `FR-ADM-018,020`, `PG-ADM-020`.
 
@@ -1762,40 +1804,82 @@ Publication commandは`POST .../{command}`の命令subresourceとし、任意Sta
 
 - `POST /api/v1/admin/announcements/{announcement_ref}/publish`
 - **Capability:** `public_content.manage`; **Idempotency-Key:** required
-- **Precondition:** current `DRAFT`。`PUBLISHED` replayは200 existing result。`ARCHIVED`から直接publishしない。
+- **Precondition:** current `DRAFT`。既に`PUBLISHED`なら `200` の既存結果（NOOP。§46.1 の5）。同じkeyのreplayは、current stateを問わず `200`（§46.1 の4）。`ARCHIVED`から直接publishしない。
 - **Effect:** `DRAFT -> PUBLISHED`; `published_at`をserverが設定。
 - **Response 200:** updated Announcement（Publication Stateを含む）。
+- **共通契約:** §46.1（Body `{ expected_updated_at }`、判定の順序、既に`PUBLISHED`のNOOP、`published_at`、Audit）（`UCR-110-027`）。
 - **Trace:** `FR-ADM-018`, `BR-EVT-002,003`.
 
 ### API-ADM-CNT-014 — Archive Announcement
 
 - `POST /api/v1/admin/announcements/{announcement_ref}/archive`
 - **Capability:** `public_content.manage`; **Idempotency-Key:** required
-- **Precondition:** current `DRAFT|PUBLISHED`。`ARCHIVED` replayは200 existing result。
+- **Precondition:** current `DRAFT|PUBLISHED`。既に`ARCHIVED`なら `200` の既存結果（NOOP。§46.1 の5）。同じkeyのreplayは、current stateを問わず `200`（§46.1 の4）。
 - **Effect:** `-> ARCHIVED`。
-- **Response 200:** updated Announcement（`state=ARCHIVED`）。
+- **Response 200:** updated Announcement。初回の要求の成功とNOOPは `state=ARCHIVED`。同じkeyのreplayは現在の詳細で、stateを問わない（§46.1 の4）。
+- **共通契約:** §46.1（Body `{ expected_updated_at }`、判定の順序、既に`ARCHIVED`のNOOP、`published_at`、Audit）（`UCR-110-027`）。
 - **Trace:** `FR-ADM-018`, `BR-EVT-002`.
 
 ### API-ADM-CNT-015 — Restore FAQ to draft
 
 - `POST /api/v1/admin/faqs/{faq_ref}/restore-draft`
 - **Capability:** `public_content.manage`; **Idempotency-Key:** required
-- **Precondition:** current `PUBLISHED|ARCHIVED`。`DRAFT` replayは200 existing result。
+- **Precondition:** current `PUBLISHED|ARCHIVED`。既に`DRAFT`なら `200` の既存結果（NOOP。§46.1 の5）。同じkeyのreplayは、current stateを問わず `200`（§46.1 の4）。
 - **Effect:** `PUBLISHED|ARCHIVED -> DRAFT`（`SPEC-030 §8.2`）。`DRAFT`はpublicへ出さない。
 - **Forbidden:** `ARCHIVED -> PUBLISHED` をdirect actionとして提供しない。
-- **Response 200:** updated FAQ（`state=DRAFT`）。
+- **Response 200:** updated FAQ。初回の要求の成功とNOOPは `state=DRAFT`。同じkeyのreplayは現在の詳細で、stateを問わない（§46.1 の4）。
+- **共通契約:** §46.1（Body `{ expected_updated_at }`、判定の順序、既に`DRAFT`のNOOP、`published_at`は保持、Audit）（`UCR-110-027`）。
 - **Trace:** `FR-ADM-018`, `BR-EVT-002`.
 
 ### API-ADM-CNT-016 — Restore Announcement to draft
 
 - `POST /api/v1/admin/announcements/{announcement_ref}/restore-draft`
 - **Capability:** `public_content.manage`; **Idempotency-Key:** required
-- **Precondition:** current `PUBLISHED|ARCHIVED`。`DRAFT` replayは200 existing result。
+- **Precondition:** current `PUBLISHED|ARCHIVED`。既に`DRAFT`なら `200` の既存結果（NOOP。§46.1 の5）。同じkeyのreplayは、current stateを問わず `200`（§46.1 の4）。
 - **Effect:** `PUBLISHED|ARCHIVED -> DRAFT`。
-- **Response 200:** updated Announcement（`state=DRAFT`）。
+- **Response 200:** updated Announcement。初回の要求の成功とNOOPは `state=DRAFT`。同じkeyのreplayは現在の詳細で、stateを問わない（§46.1 の4）。
+- **共通契約:** §46.1（Body `{ expected_updated_at }`、判定の順序、既に`DRAFT`のNOOP、`published_at`は保持、Audit）（`UCR-110-027`）。
 - **Trace:** `FR-ADM-018`, `BR-EVT-002`.
 
 Content safety: raw HTML / scriptをAdmin preview / detailでtrustedとして実行しない。sanitization contractは`SPEC-140`。
+
+## 46.1 Public content administration common contract
+
+`UCR-110-027`。FAQ（`API-ADM-CNT-003`〜`008`、`015`）とAnnouncement（`API-ADM-CNT-009`〜`014`、`016`）の管理Operation（以下「FAQ・Announcement」）の共通の規則を定める。新しいerror code・State・Capability・DB列は追加しない（`409 STATE_CONFLICT` など §21 の既存のcodeを使う）。
+
+1. **Body（命令POST）:** `API-ADM-CNT-007`・`008`・`015`・`013`・`014`・`016` のBodyは `{ expected_updated_at }` のstrict objectとし、`expected_updated_at` は必須とする（形式と照合は §10 に従う）。target state、`published_at`、その他のfieldを受け取らない（§54）。未知のfieldは `400 VALIDATION_FAILED`、JSONでないbody（空のbodyと重複したkeyを含む）は `400 MALFORMED_REQUEST`、JSONでないContent-Typeは `415 UNSUPPORTED_MEDIA_TYPE` とする（§21）。bodyの検証はRole + Capabilityの確認の後、pathの検証と対象の照会の前に行い、bodyの誤りは対象を照会せず、段階3（§24.1）を記録しない。Transport Idempotencyのrequest digest（§18.1）のbodyは検証後の値とする。
+2. **PATCH（`API-ADM-CNT-006`・`012`）:** 編集Field（FAQは `question`・`answer`・`sort_order`、Announcementは `title`・`body`）を1つ以上要求し、必須の `expected_updated_at`（形式と照合は §10 に従う）を加えたstrict objectとする。編集Fieldがない（`expected_updated_at` だけの）要求は `400 VALIDATION_FAILED` とする。編集Fieldの `null` は受け付けず、省略は変更なしとする。`state`、`published_at`、Internal IDは受け取らない。PATCHできるcurrent stateは `DRAFT` と `PUBLISHED` で、`ARCHIVED` は `409 STATE_CONFLICT`（先に `restore-draft`）とする。PATCHは `state` と `published_at` を変えない。指定した編集Fieldの値がすべて現在の値と同じPATCHはNOOPとする（4・5）。
+3. **`expected_updated_at` と `updated_at`:** 行の `updated_at` との比較と、`updated_at` の進め方は `SPEC-100` `DB-TIM-004`（`UCR-100-007`）に従い、本書はAPI側の規則だけを定める。`expected_updated_at` は §10 のcanonical形式（`YYYY-MM-DDTHH:mm:ss.sssZ`）だけで受け、それ以外（offset付き、小数部の桁数が3でない値を含む）は `400 VALIDATION_FAILED` とする（§10、`UCR-100-007`）。照合は §10 のとおり行の `updated_at` をmillisecondへ切り捨てた値と比べ、一致しなければ `409 STATE_CONFLICT`（`details: null`）とし、行を変えない。Clientは最新の値を再取得し、local変更を自動で再送しない。応答の `updated_at` はmillisecond精度（§10）である。FAQ・Announcementでは `expected_updated_at` はPATCHと命令POSTの両方で必須とする。行を変えないNOOP（5）は `updated_at` を変えない。
+4. **判定の順序（transaction内）:** Role + Capabilityの確認、bodyとpathの検証、段階3（§24.1）の後に、Idempotency-Keyの記録を判定する（§18.1。記録のINSERTの位置は `SPEC-100` `DB-IDM-002`）。
+   - replay（`API-IDM-006` の2。同じkeyで同じ内容の再送。同じkeyの同時要求のうち、`API-IDM-009` により先の要求のcommitを待って2になったものを含む）は、以下の判定（current state、`expected_updated_at`、5のNOOP）を行わず、行を変えず、記録とAuditを新たに書かず、`200` で対象の現在の詳細（`API-ADM-CNT-004`・`010` と同形）を返す（`API-IDM-007`。作成のreplayは8）。例えば、記録の期限内（`API-IDM-008`）であれば、PATCHの成功後の同じkeyの再送は、行の `updated_at` が進んでいても `409` にならない。`publish` の成功後に別の操作で `ARCHIVED` になった後の同じkeyの再送も、`409` ではなく `200` で現在の（`ARCHIVED` の）詳細を返す。期限後の同じkeyの要求は初回として判定する。
+   - 同じkeyで別の内容の要求は、以下の判定を行わず `409 IDEMPOTENCY_KEY_REUSED`（`API-IDM-006` の3）とする。
+   - 初回（`API-IDM-006` の1）の要求だけを、同じtransactionで次の順に判定する。命令POST・PATCHとも、対象の行を `FOR UPDATE` でlockし（§47.1 のSponsor Logoと同じ）、lockした行のcurrent stateと `updated_at` で判定する。別のkeyで同じ命令が同時に届いた場合、後の要求はlockの後に既に目標stateなので `200` のNOOP（5）になる。`409 STATE_CONFLICT` は、lockの後に許可しないstate、`ARCHIVED` のPATCH、`expected_updated_at` の不一致になった場合だけとする。state と `updated_at` を `WHERE` に入れた条件付きUPDATEは、lockの下での防御の層として併用してよい。
+   - 命令POST: (1) 対象がなければ `404 RESOURCE_NOT_FOUND`。(2) current stateが命令の目標stateと同じなら5のNOOP（`200`）。(3) current stateが命令の許可stateでなければ `409 STATE_CONFLICT`。(4) `expected_updated_at` が一致しなければ `409 STATE_CONFLICT`。(5) 遷移する。
+   - PATCH: (1) 対象がなければ `404`。(2) current stateが `ARCHIVED` なら `409`。(3) `expected_updated_at` が一致しなければ `409`。(4) 指定した編集Fieldの値（7のtrim後）がすべて現在の値と同じなら5のNOOP（`200`）。(5) それ以外は更新する。
+
+   | Operation | 命令 | 許可するcurrent state | 目標state（NOOP） |
+   |---|---|---|---|
+   | `API-ADM-CNT-007`・`013` | `publish` | `DRAFT` | `PUBLISHED` |
+   | `API-ADM-CNT-008`・`014` | `archive` | `DRAFT`・`PUBLISHED` | `ARCHIVED` |
+   | `API-ADM-CNT-015`・`016` | `restore-draft` | `PUBLISHED`・`ARCHIVED` | `DRAFT` |
+
+   許可しないcurrent state（`ARCHIVED` の `publish` など）は `409 STATE_CONFLICT` とし、`ARCHIVED -> PUBLISHED` の直接遷移を提供しない。
+5. **NOOP:** (a) 命令: 初回の要求（4）でcurrent stateが命令の目標stateと同じ場合は、別の `Idempotency-Key` による再送でも、`expected_updated_at` を照合せず `200` で現在の詳細を返す（応答を失った後の別keyの再送が `409` にならない）。行を変えず（`updated_at`・`published_at` を含む）、記録（§18.1）は、`API-IDM-004` の記録だけを書く最小のtransactionではなく、lockして判定したこのtransactionで、`NOOP` のAudit（10）とともに書く（`API-IDM-004` のただし書き）。(b) PATCH: `404`・`ARCHIVED` の `409`・`expected_updated_at` の不一致の `409` の後で、指定した編集Fieldの値（7のtrim後）がすべて現在の値と同じなら、UPDATEせず `updated_at` を進めず、`200` で現在の詳細を返す。記録（§18.1）は (a) と同じく判定したtransactionで、`NOOP` のAudit（`changed_fields` は空）とともに書く。命令のNOOPと異なり、`expected_updated_at` の照合の後に判定する。同じkeyで同じ内容の再送は (a)(b) に当たらず、4のreplayとして扱う（記録とAuditを新たに書かない）。同じkeyで別の内容の要求は、(a)(b) とも §18.1 のとおり `409 IDEMPOTENCY_KEY_REUSED` とする。
+6. **`published_at`:** `publish` は遷移のたびに `published_at` をtransactionの時刻（`transaction_timestamp()`）へ設定する（再公開でも設定し直す）。`restore-draft`・`archive`・PATCHは `published_at` を変えない。公開したことのない行は `NULL` のままで、`restore-draft` または `archive` の後の `DRAFT`・`ARCHIVED` の行は直近の公開時刻を保持する。管理のdetail・listは全stateで `published_at` を返す。公開read（`API-PUB-002`・`003`）は `PUBLISHED` だけを返し、そこでは `published_at` は常にNULLでない。`SPEC-100` §13.2・§13.3 に `published_at` のCHECKは加えない。
+7. **項目の制約:** 前後の空白をECMAScript `String.prototype.trim()` 相当で除いてから検証し、trim後の値を保存する。いずれもwell-formedなUnicode文字列（lone surrogateを含まない）に限り、反する値（空白だけの値と `null` を含む）は補正せず `400 VALIDATION_FAILED` とし、どのfieldも変更しない。切り詰め、U+FFFDへの置き換え、該当code pointの除去をしない。DBにCHECKは追加しない。
+
+   | 資源 | Field | 規則 |
+   |---|---|---|
+   | FAQ | `question` | trim後1〜200 Unicode code points、`Cc` を含まない |
+   | FAQ | `answer` | trim後1〜5000 Unicode code points。`Cc` のうち U+000A（改行）だけ許可する |
+   | FAQ | `sort_order` | 0〜2147483647の整数。PATCHだけで受け、作成は受けず `0`（DBの既定値）で作る |
+   | Announcement | `title` | trim後1〜200 Unicode code points、`Cc` を含まない |
+   | Announcement | `body` | trim後1〜10000 Unicode code points。`Cc` のうち U+000A（改行）だけ許可する |
+
+   Announcementに `sort_order` はない（`SPEC-100` §13.3）。
+8. **作成（`API-ADM-CNT-005`・`011`）:** Bodyはstrict object（FAQは `question`・`answer`、Announcementは `title`・`body`）で、`state`・`sort_order`・`published_at`・`event_id` を受け取らない。作成する行は、当該Event（9と同じ前提。`API-PUB-READ-002`）に属し、`state=DRAFT`、`published_at=NULL` とする。Eventが0件なら `409 STATE_CONFLICT`、2件以上なら `500 INTERNAL_ERROR` とし、行・記録・Auditを作らない。成功は `201` で詳細（`API-ADM-CNT-004`・`010` と同形）を返し、同じkeyのreplayは `200` で、同じFAQ・Announcementの現在の詳細を返す（`API-IDM-007`）。
+9. **管理のlist・detailと当該Event:** 管理のlist・detail（`API-ADM-CNT-003`・`004`・`009`・`010`）は当該Event（`API-PUB-READ-002`）の行だけを返す。Eventが0件ならlistは `items: []`、detailは `404 RESOURCE_NOT_FOUND`、2件以上ならいずれも `500 INTERNAL_ERROR` とする。FAQのlistのquestion summaryは、keyを `question` とし全文を返す（7の上限200 code points以下）。Announcementのlistの `published_at DESC, public_ref DESC`（§48.3.10）は、`published_at` がNULLの行（一度も公開していない `DRAFT`・`ARCHIVED`）を先頭に置く（`NULLS FIRST`。PostgreSQLの `DESC` の既定で、`ix_announcements_event_state_published` の並びと一致する）。`restore-draft` は `published_at` を保持するので、`DRAFT` でも `published_at` がNULLでない行がありうる。cursorは `published_at` をNULLでありうる値として符号化し（NULLと非NULLを区別して署名の対象とする）、NULLの区間（`public_ref DESC`）、続いて非NULLの区間（`published_at DESC, public_ref DESC`）の順にkeysetで辿る。cursorは§12 `API-QRY-005` のとおりOperation ID・`state` filterに結び付ける。公開API（`API-PUB-003`）は `PUBLISHED` だけを返し、`published_at` は常に非NULLなので、この順序の影響を受けない。
+10. **Audit:** 作成・PATCH・`publish`・`archive`・`restore-draft`（FAQの `API-ADM-CNT-005`〜`008`・`015`、Announcementの `011`〜`014`・`016`）は、いずれも業務更新（NOOPでは記録の書込み）と同じtransactionで `PRIVILEGED_OPERATION` のAudit Eventを書き、Auditの書込みが失敗した場合はtransaction全体をrollbackして成功を返さない（`SPEC-160` §36.1）。NOOPでも同じで、記録（§18.1）も残らず、同じkeyの再送は初回の要求として判定し直す（`API-IDM-004`）。Auditには、`SPEC-160` §34 の必須項目（Actor、`public_content.manage`、Operation ID など）に加え、内容に関わる項目は次だけとし、本文を写さない。`target_type=PUBLIC_CONTENT`、`target_ref`（`faq_ref`・`announcement_ref`）、`before_state`・`after_state`（作成の `before_state` はなし）、`changed_fields`（作成はBodyで指定したFieldの名前、PATCHは実際に値が変わったFieldの名前だけ、`publish` は `state` と `published_at`、`archive`・`restore-draft` は `state`。NOOPは空）、`audit_result`（遷移・更新は `COMMITTED`、命令・PATCHのNOOPは `NOOP`）。`question`・`answer`・`title`・`body` の値、Idempotency-Key、`expected_updated_at` の値を、Audit・logへコピーしない（`SPEC-160` `OBS-AUD-006`）。`safe_change_summary` は `{}` とする。FAQ・Announcementの管理Operationの authenticated rejection（`SPEC-160` §37）は、Capabilityの拒否（`SPEC-160` §36.3）を指す。認可を通った後の `400`・`404`・`409` ではAuditを書かない（業務の変更がなく、結果は応答とlogで分かる）。同じkeyのreplay（4・8）は新しいAuditを書かない（初回の要求のAuditが既にある）。Event（`API-ADM-CNT-002`）とSponsor Logo（`API-ADM-CNT-019`〜`021`）のAuditは、それぞれの本文のとおりで、`SPEC-160` §37 の表に加える。Eventの更新（NOOPを含む）も `SPEC-160` §36.1 の同一transactionの対象とする（`API-ADM-CNT-002` の本文、`UCR-110-030`）。
 
 ## 47. Goods inventory manage
 
@@ -1868,11 +1952,25 @@ Capability `goods_inventory.manage`。Goods Inventory mutationはcurrent counter
 | `API-ADM-CNT-020` | `PATCH /api/v1/admin/sponsor-logos/{logo_ref}` | 上記編集Fieldの1つ以上＋必須 `expected_updated_at: isoUtc`。更新後detailを200 |
 | `API-ADM-CNT-021` | `POST /api/v1/admin/sponsor-logos/{logo_ref}/publication` | `{ action: 'PUBLISH' | 'UNPUBLISH' | 'ARCHIVE' | 'RESTORE_DRAFT', expected_updated_at: isoUtc }`。更新後detailを200 |
 
-- **Fields:** Logoの `display_name` はtrim後1〜200 Unicode code pointsの必須plain text（`Cc`禁止）。Profileの任意80文字とは別契約。`image_url` は1〜2048 code pointsの許可origin上HTTPS URL、`link_url` は同じ長さ上限のHTTPS URLまたはnull（省略時はcreateでnull／PATCHで変更なし）。URL安全性は `SPEC-140`。`sort_order` は0〜2147483647の整数、createの省略時0。state／event_id／内部IDを編集Bodyで受け取らない。
+- **Fields:** Logoの `display_name` はtrim後1〜200 Unicode code pointsの必須plain text（`Cc`禁止）。Profileの任意80文字とは別契約。`image_url` は1〜2048 code pointsの許可origin上HTTPS URL、`link_url` は同じ長さ上限のHTTPS URLまたはnull（省略時はcreateでnull／PATCHで変更なし）。URL安全性は `SPEC-140`。`sort_order` は0〜2147483647の整数、createの省略時0。state／event_id／内部IDを編集Bodyで受け取らない。文字列の検証と保存、`null` の扱い、作成時の省略値は、下の「Input」「Create」「PATCH」に従う（`UCR-110-032`）。
 - **Detail fields:** `logo_ref`, `display_name`, `image_url`, `link_url`, `sort_order`, `state`, `published_at`, `created_at`, `updated_at`。listは同じitemを標準list envelopeで返す。Public APIは管理時刻・stateを返さない。
 - **Preconditions:** PATCHはDRAFT／PUBLISHEDのみ。ARCHIVEDは先にRESTORE_DRAFT。PUBLISHはDRAFT→PUBLISHED、UNPUBLISHはPUBLISHED→DRAFT、ARCHIVEはDRAFT／PUBLISHED→ARCHIVED、RESTORE_DRAFTはARCHIVED→DRAFTのみ。ARCHIVED→PUBLISHEDの直接遷移は不可。公開時は全必須Fieldと現在の画像許可originを再検証し `published_at` をserver時刻へ更新する。
-- **Concurrency / failure:** MutationはIdempotency-Key必須。replayは元の結果へ収束し、同一key異内容は409。rowをFOR UPDATEし、`expected_updated_at` 不一致／禁止遷移は `409 STATE_CONFLICT`。入力違反は400、許可origin外は `422 DOMAIN_RULE_VIOLATION`。未知refは404。各変更の `updated_at` は必ず前値より進め、同じtimestampで別変更を識別不能にしない。
-- **DB / Audit:** mutation＋既存Public Contentの `PRIVILEGED_OPERATION` Auditは同一Transactionでcommitし、Audit失敗時はrollback。保存するのはActor／Operation ID／Logo Public Reference／変更Field名／Publication State before-after／結果だけ。名称・画像URL・リンクURL全文をAudit／logへコピーしない（`SPEC-160 OBS-AUD-006`）。画像の取得・存在確認をserverから行わない。
+- **Concurrency / failure:** MutationはIdempotency-Key必須。replayは元の結果へ収束し、同一key異内容は409。rowをFOR UPDATEし、`expected_updated_at` 不一致／禁止遷移は `409 STATE_CONFLICT`。入力違反は400、許可origin外は `422 DOMAIN_RULE_VIOLATION`。未知refは404。各変更の `updated_at` は必ず前値より進め、同じtimestampで別変更を識別不能にしない。保存値が応答schemaを満たさない場合とEventが2件以上の場合は §41 `API-ADM-READ-004` に従い `500 INTERNAL_ERROR` とする。
+- **Input（`UCR-110-032`）:** `display_name`・`image_url`・`link_url`（`null` でない場合）は、前後の空白をECMAScript `String.prototype.trim()` 相当で除いてから検証し、trim後の値を保存する。いずれもwell-formedなUnicode文字列（lone surrogateを含まない）に限る。`display_name` はtrim後1〜200 Unicode code pointsで `Cc` を含まない。`image_url`・`link_url` はtrim後1〜2048 Unicode code pointsで、`SPEC-140` `SEC-WEB-026` のabsolute HTTPS URL（§41 `API-ADM-READ-004` の1の形）とする。反する値（空白だけの値とtrim後に空になる値を含む）は補正せず `400 VALIDATION_FAILED` とし、どのfieldも変更しない。切り詰め、U+FFFDへの置き換え、該当code pointの除去、Unicode正規化をしない。空白だけの `link_url` を `null` に変えない。`sort_order` は0〜2147483647の整数とし、それ以外（`null`、小数、文字列）は `400 VALIDATION_FAILED` とする。DBのCHECK（`SPEC-100` `DB-SAL-002`）は最後の防御であり、本検証の代わりにしない。Transport Idempotencyのrequest digest（§18.1 `API-IDM-005`）のbodyは検証・trim後の値とし、前後の空白だけが異なる要求は同じ内容とする。bodyの検証はRole + Capabilityの確認の後、対象の照会の前に行い、bodyの誤りは対象を照会せず、段階3（§24.1）を記録しない（§46.1 の1と同じ）。
+- **Event（`UCR-110-032`）:** Sponsor Logoは当該Event（§26.1 `API-PUB-READ-002` と同じ前提）に属する。`API-ADM-CNT-017` は当該Eventの行だけを返し、Eventが0件なら `items: []` とする。`API-ADM-CNT-018` は当該Eventの行だけを対象とし、Eventが0件なら `404 RESOURCE_NOT_FOUND` とする。`API-ADM-CNT-019` はEventが0件なら `409 STATE_CONFLICT` とし、行・記録・Auditを作らない。Eventが2件以上の場合は §41 `API-ADM-READ-004` の2に従う。`API-ADM-CNT-020`・`021` は `logo_ref` で行を指定し、Eventの件数を判定しない。
+- **Create（`UCR-110-032`）:** `API-ADM-CNT-019` は当該Eventに `state=DRAFT`、`published_at=NULL` の行を作り、省略した `link_url` は `null`、`sort_order` は `0` とする。成功は `201` で詳細（`API-ADM-CNT-018` と同形）を返す。Domainに作成の一意性はないので、記録の期限後・喪失後の再送は別のLogoを作りうる（§18.1 `API-IDM-010`）。
+- **PATCH（`UCR-110-032`）:** 編集Fieldの省略は変更なしとする。`null` は `link_url` だけを受け付けて `NULL` にし、`display_name`・`image_url`・`sort_order` の `null` は `400 VALIDATION_FAILED` とする。編集Fieldがない（`expected_updated_at` だけの）要求は `400 VALIDATION_FAILED` とする。PATCHは `state` と `published_at` を変えない。
+- **Ordering（`UCR-110-032`）:** Role + Capabilityの確認、query・body・pathの検証、段階3（§24.1）の後に、Idempotency-Keyの記録を判定する（§18.1。記録のINSERTの位置は `SPEC-100` `DB-IDM-002`）。
+  - replay（`API-IDM-006` の2。同じkeyの同時要求のうち、`API-IDM-009` により先の要求のcommitを待って2になったものを含む）は、以下の判定（Eventの件数、current state、`expected_updated_at`、許可origin、NOOP）を行わず、行を変えず、記録とAuditを新たに書かず、`200` で記録が参照するLogoの現在の詳細を返す（`API-IDM-007`。§46.1 の4と同じ）。返す詳細は §41 `API-ADM-READ-004` の1・3で検査する。例えば、記録の期限内（`API-IDM-008`）であれば、作成の後にEventが2件以上になっても、成功の後に別の操作で `updated_at` が進んだりstateが変わったりしても、同じkeyの再送は `200` で現在の詳細を返す。期限後の同じkeyの要求は初回として判定する。
+  - 同じkeyで別の内容の要求は、以下の判定を行わず `409 IDEMPOTENCY_KEY_REUSED`（`API-IDM-006` の3）とする。
+  - 初回の `019`: (1) Eventが0件なら `409 STATE_CONFLICT`、2件以上なら `500 INTERNAL_ERROR`（§41 `API-ADM-READ-004` の2）。(2) `image_url` を許可originと照合し、外れれば `422 DOMAIN_RULE_VIOLATION`（設定の不正は「Allowed origin setting」）。(3) 作成する。
+  - 初回の `020`・`021` は、対象の行を `FOR UPDATE` でlockし、lockした行のcurrent stateと `updated_at` で判定する。stateと `updated_at` を `WHERE` に入れた条件付きUPDATEは、lockの下での防御の層として併用してよい。
+  - 初回の `020`: (1) 対象がなければ `404 RESOURCE_NOT_FOUND`。(2) current stateが `ARCHIVED` なら `409 STATE_CONFLICT`。(3) `expected_updated_at` が一致しなければ `409 STATE_CONFLICT`（形式と照合は §10、`SPEC-100` `DB-TIM-004`）。(4) Bodyに `image_url` があれば、その値（trim後）が現在の値と同じでも許可originと照合し、外れれば `422 DOMAIN_RULE_VIOLATION`。(5) 指定した編集Fieldの値（trim後）がすべて現在の値と同じなら「NOOP」とする。(6) それ以外は更新する（`updated_at` の進め方は `SPEC-100` `DB-TIM-004`）。
+  - 初回の `021`: (1) 対象がなければ `404 RESOURCE_NOT_FOUND`。(2) current stateがactionの許可state（「Preconditions」の遷移）でなければ `409 STATE_CONFLICT`。current stateが既にactionの目標stateの場合を含み、別のkeyによる再送でも `409` とする（§46.1 の5(a) のNOOPは適用しない）。(3) `expected_updated_at` が一致しなければ `409 STATE_CONFLICT`。(4) `PUBLISH` は保存値を再検証する。`display_name`・`image_url`・`link_url`（`null` でない場合）の保存値をtrimせずに「Input」の規則で検査し（前後に空白のある保存値は規則を満たさない）、`image_url` のoriginを現在の許可originと照合する。反すれば `422 DOMAIN_RULE_VIOLATION` とする。(5) 遷移する。
+- **NOOP（`UCR-110-032`）:** `020` のNOOPは、UPDATEせず `updated_at`・`published_at` を変えず、`200` で現在の詳細を返す。記録（§18.1）は、`API-IDM-004` の記録だけを書く最小のtransactionではなく、lockして判定したこのtransactionで、`NOOP` のAudit（`changed_fields` は空）とともに書く（`API-IDM-004` のただし書き）。`021` にNOOPはない。同じkeyで同じ内容の再送はNOOPではなく「Ordering」のreplayとして扱う。
+- **Allowed origin setting（`UCR-110-032`）:** 許可originの照合が要る要求（`019`、`image_url` を含む `020`、`PUBLISH` の `021`）で、環境の許可originの設定（`SPEC-180` §13.2 `SPONSOR_IMAGE_ALLOWED_ORIGINS`）が不正な場合は、`503 TEMPORARY_UNAVAILABLE` とし、行・記録・Auditを残さない（fail closed）。空の設定は正しい設定であり、どの画像も `422 DOMAIN_RULE_VIOLATION` とする。照合が要らない要求（`image_url` を含まない `020`、`PUBLISH` 以外の `021`、`017`・`018`）は、設定の不正によらず処理する。`link_url` は許可originと照合しない。serverはURLを取得しない（`SEC-WEB-026`）。
+- **`published_at`（`UCR-110-032`）:** `PUBLISH` は遷移のたびに `published_at` をtransactionの時刻（`transaction_timestamp()`）へ設定する（再公開でも設定し直す）。`UNPUBLISH`・`ARCHIVE`・`RESTORE_DRAFT` とPATCHは `published_at` を変えず、一度公開した行は `DRAFT`・`ARCHIVED` でも直近の公開時刻を保持する（§46.1 の6と同じ）。
+- **DB / Audit:** mutation＋既存Public Contentの `PRIVILEGED_OPERATION` Auditは同一Transactionでcommitし、Audit失敗時はrollback。保存するのはActor／Operation ID／Logo Public Reference／変更Field名／Publication State before-after／結果だけ。名称・画像URL・リンクURL全文をAudit／logへコピーしない（`SPEC-160 OBS-AUD-006`）。画像の取得・存在確認をserverから行わない。Auditの内容（`UCR-110-032`）: `SPEC-160` §34 の必須項目に加え、`target_type=PUBLIC_CONTENT`、`target_ref`（`logo_ref`）、`before_state`・`after_state`（`019` は `before_state` なし・`after_state=DRAFT`、`020` は両方とも当該行のcurrent state、`021` は遷移の前後のstate）、`changed_fields`（`019` は `display_name`・`image_url`・`link_url`・`sort_order`、`020` は実際に値〔trim後〕が変わったFieldの名前だけ、`021` は `state`、`PUBLISH` は `state` と `published_at`。NOOPは空）、`audit_result`（作成・更新・遷移は `COMMITTED`、`020` のNOOPは `NOOP`）とし、`safe_change_summary` は `{}` とする。Idempotency-Key、`expected_updated_at` の値もAudit・logへコピーしない。NOOPでもAuditの書込みが失敗した場合はtransaction全体をrollbackし、記録（§18.1）も残らず、同じkeyの再送は初回の要求として判定し直す（`API-IDM-004`）。Sponsor Logoの管理Operationのauthenticated rejection（`SPEC-160` §37）は、Capabilityの拒否（`SPEC-160` §36.3）を指す。認可を通った後の `400`・`404`・`409`・`422`・`503` ではAuditを書かない（業務の変更がなく、結果は応答とlogで分かる）。同じkeyのreplayは新しいAuditを書かない。§41 `API-ADM-READ-004` の `500` は同項の4に従う。
 - **Trace:** `FR-PUB-011,015`, `FR-ADM-018〜020`, `BR-EVT-005`, `SPEC-100 DB-SAL-002`, `PG-ADM-027`。
 
 ## 48. Role Assignment manage
@@ -2189,7 +2287,7 @@ z.object({
 }).strict();
 ```
 
-Sort: `published_at DESC, public_ref DESC`（`app.announcements.published_at`、`ix_announcements_event_state_published`）。`SPEC-110 §12`のAnnouncement canonical sortを維持する。
+Sort: `published_at DESC, public_ref DESC`（`app.announcements.published_at`、`ix_announcements_event_state_published`）。`SPEC-110 §12`のAnnouncement canonical sortを維持する。`published_at` がNULLの行（一度も公開していない `DRAFT`・`ARCHIVED`）は先頭（`NULLS FIRST`）に置き、cursorは `published_at` のNULLの有無を含めて結び付ける（§46.1 の9、`UCR-110-027`）。
 
 ### 48.3.11 Entry Ticket Offering list (`API-ADM-ENT-SALES-001`, `entryOfferingListQuery`)
 
@@ -2312,15 +2410,16 @@ SPEC-150 Manual Recovery Runbookとの対応:
 - **Path:** `/api/v1/admin/recovery/orders/{order_ref}/reconcile-payment-confirmation`
 - **Auth:** active `ADMINISTRATOR`; **Capability:** `recovery.exception.execute`
 - **Body:** `{}`
-- **Precondition:** verified Stripe current paid authorityとBusiness Confirmation未成立、またはOrder `REVIEW_REQUIRED`。same Business Cause / Payment Binding。
+- **Precondition:** verified Stripe current paid authorityとBusiness Confirmation未成立、またはOrder `REVIEW_REQUIRED`。same Business Cause / Payment Binding。Stripe current authorityは、DB transactionの前にserver-to-serverで取得したCheckout Sessionとする。Stripe上で支払済み（Sessionが `complete`・`paid`）で確定へ進む分岐では、そのPaymentIntentと `latest_charge` のChargeも取得し、確定のtransactionへその値を渡す（`SPEC-070` `PAY-CFM-015`。PaymentIntent・Chargeが得られない、または `succeeded` でなければ確定へ進まない）。未支払が確定した場合の分岐（**Allowed** の終端への遷移）は、従来どおり未支払を示すStripeの結果（Sessionの状態等）で判定し、PaymentIntent・Chargeの取得や `succeeded` を前提にしない。
 - **Transaction / Locks:** `API-WHK-001 §32.1` のPurpose別Business Confirmation transactionをそのまま再利用する。Entry: Order → Allocation → Offering; Karaoke: Order → Hold → Slot; Goods: Order → Allocation → Inventory → Goods Order Item（`SPEC-100 §48` Payment Confirmation行）。本operation専用の別lock順序を定義せず、同じEntitlement・同じtransactionで確定する。
 - **Allowed:** 上流`REVIEW_REQUIRED -> CONFIRMED`を同じBusiness Confirmation transaction（`API-WHK-001 §32.1`）で成立させる、または未支払が確定した場合だけ上流許可terminalへ進める。
 - **Forbidden:** terminal `CANCELED|EXPIRED|PAYMENT_FAILED -> CONFIRMED`、missing entitlementをtransaction外で個別生成、resource奪回。amount / currency / environment不一致のまま確定しない。
 - **Idempotency:** existing Order / payment binding / entitlement uniques。
 - **Unknown:** mutationなし、Case unresolved維持。
+- **Review:** 確定のtransactionの前提（`SPEC-150` `REL-PAY-017`）が成り立たない場合は、確定せず、同じtransactionでOrderを `AWAITING_PAYMENT` なら `REVIEW_REQUIRED` にし（`REVIEW_REQUIRED` なら変えない）、Caseを `SPEC-150` `REL-REC-021` で記録（既存Caseへの収束を含む）してcommitしてから `409 CONSISTENCY_REVIEW_REQUIRED`（`details: null`。§49）を返す。errorを返すことを理由にrollbackしない。Transport Idempotencyの記録（§18.1）は、成功の場合と同じく `API-IDM-004`（`SPEC-100` `DB-IDM-002` の位置。業務rowのlockより前）でINSERTし、OrderとCaseと同じcommitで確定する（結果の参照はOrderの `public_ref`）。同じkeyの再送はreplayとして現在の状態で評価し直し、前提がなお成り立たなければ同じCaseへ収束して同じ `409`、成り立てば確定する（`UCR-150-011`）。Payment Bindingの更新が一意制約（`23505`）に当たった場合は、Caseを作らず全体をrollbackして `500 INTERNAL_ERROR` とする（`SPEC-150` `REL-PAY-017`）。rollbackするのは確定のtransaction全体（Order・Allocation・counter・権利・Payment Binding・Case・Transport Idempotencyの記録と、同じtransactionで書いたAudit）である。`SPEC-160` §37 `OBS-AUD-012` のimportant failureのAuditは、rollbackしたtransactionには残らないため、既存の規則（`SPEC-160` §37。操作者と対象を安全に特定できる場合）に従って記録する。
 - **Response 200:** Order current state、state transition result、entitlement summary safe refs。provider raw bodyを返さない。
 - **Post verification:** `INV-010-02,03,04,07,10`。
-- **Trace:** `PAY-CFM-*`, `SPEC-150 §47`.
+- **Trace:** `PAY-CFM-*`, `SPEC-150 §47`, `REL-PAY-017`, `REL-REC-021`, `DB-PAY-008`.
 
 ### API-ADM-REC-005 — Reconcile Refund result
 
@@ -2722,7 +2821,7 @@ resolveConsistencyReviewCase()
 43. Consistency Review resolutionはpost-verificationなしのmark-fixedを提供せず、source historyを削除しない。
 44. `API-ADM-GDS-005` Inventory adjustmentはClientからreason code / free textを受け取らず、serverがfixed `ADMINISTRATIVE_CAPACITY_ADJUSTMENT`を導出し、same-transaction Audit Eventへsigned adjustment quantity / safe before/after counters / resultと共に永続化する（`SPEC-160 §28.1`, `OBS-GDS-002,004,005`）。
 45. 全canonical Operation IDは§56.1でexactly 1つのrate limit classを持つ。`429` は `Retry-After`付きで `RATE_LIMIT_EXCEEDED`、rate limit store判定不能は `503 TEMPORARY_UNAVAILABLE` を返し、どちらもDomain stateを変更しない。
-46. Transport Idempotencyのreplay記録は業務DBの `app.idempotency_records` だけに保存し、業務更新と同じtransactionで書く。例外は `API-IDM-004` の2つの最小のtransaction（記録だけを書く）で、業務更新を伴わずに成功するNOOPでは応答の前に、§30 `API-ORD-002` の `AWAITING_PAYMENT` のOrderではProvider操作の前に記録を確定し、後者の解放のtransactionでは記録を重ねて書かない。応答body・Checkout URL・個人情報・raw keyを保存せず、保持期間は24時間とする（§18.1）。DB障害による保存の失敗は既存の `503 DATABASE_TEMPORARY_FAILURE`（一意制約の競合は `API-IDM-009`、その他の制約違反は §50）、処理中の同じkeyは新しいerror codeを作らず、`IDEMPOTENCY_KEY_REUSED` または既存結果への収束とする。
+46. Transport Idempotencyのreplay記録は業務DBの `app.idempotency_records` だけに保存し、業務更新と同じtransactionで書く。例外は `API-IDM-004` の2つの最小のtransaction（記録だけを書く）で、業務更新を伴わずに成功するNOOPでは応答の前に、§30 `API-ORD-002` の `AWAITING_PAYMENT` のOrderではProvider操作の前に記録を確定し、後者の解放のtransactionでは記録を重ねて書かない。ただし、FAQ・Announcementの命令とPATCHのNOOP（§46.1 の5）、§46 `API-ADM-CNT-002` のEventのPATCHのNOOP（`UCR-110-030`）、および §47.1 のSponsor LogoのPATCHのNOOP（`UCR-110-032`）は最小のtransactionを置かず、lockして判定したtransactionで記録と `NOOP` のAuditを書き、Auditの書込みが失敗すれば記録も残さずrollbackする（`API-IDM-004`）。応答body・Checkout URL・個人情報・raw keyを保存せず、保持期間は24時間とする（§18.1）。DB障害による保存の失敗は既存の `503 DATABASE_TEMPORARY_FAILURE`（一意制約の競合は `API-IDM-009`、その他の制約違反は §50）、処理中の同じkeyは新しいerror codeを作らず、`IDEMPOTENCY_KEY_REUSED` または既存結果への収束とする。
 47. `API-IDM-011` の対象Operation（§18の対象一覧と `API-ADM-EML-004/005`）で `Idempotency-Key` が欠落、または16〜128文字の印字可能ASCII（0x20〜0x7E）でない場合は、認証・認可の失敗を先に返したうえで `400 VALIDATION_FAILED`（`details: null`）とし、Domain stateと記録（§18.1）を変更しない。受信した値は正規化せずに検証し、同名headerの複数指定は連結した1つの値として扱う（`API-IDM-011`）。
 48. Owner / Admin listのcursorは §12 `API-QRY-005` のとおり署名・検証し、形式・長さ・署名・鍵version・Operation ID・sort mode・filterの不一致を `400 VALIDATION_FAILED`（`details: null`）とし、先頭pageへ黙って戻さない。
 49. `API-AUTH-003` の再select 0件は500ではなく、Caseをcommitした後の `409 CONSISTENCY_REVIEW_REQUIRED` であり、0件を観測したtransactionではProfileを作らず、内部reason・Auth Subjectを返さない（`REL-AUTH-009`）。
@@ -2731,7 +2830,7 @@ resolveConsistencyReviewCase()
 52. `API-PUB-010`・`011` は §26.2 のとおり返す。Publication Stateを持たないGoodsは当該Eventの全件を返し、`SUSPENDED`・販売期間外・在庫0のGoodsも販売状態（`availability` と `unavailable_reason`）で表す。Goodsの購入Operationがroute registryにないreleaseでは、販売期間内のGoodsを `ENABLED` でも `SALES_STOPPED` とする（販売開始前は `SALES_NOT_STARTED`、販売終了後は `SALES_CLOSED` が `API-PUB-GDS-003` の判定順で先に当てはまる）。counter・残数・`sale_control_state` は返さない。Eventが0件のとき一覧は `items: []`、詳細は `404`、2件以上なら `500`。存在しないGoodsの詳細は `404`、canonical UUIDでない `goods_ref` は照会前に `400`。Goods Inventory行の欠落とschemaを満たさない行は `503 TEMPORARY_UNAVAILABLE`、DB障害は `503 DATABASE_TEMPORARY_FAILURE` であり、空成功に偽装しない。
 53. `API-PUR-ENTRY-001` の不成立は、Conflictの対応（`UCR-110-016`）のとおり、reasonsの先頭に対応する1つのcodeと `details: null` で返す（`NOT_PUBLIC_OR_NOT_FOUND` は `404`、`SALES_NOT_STARTED`・`SALES_STOPPED` は `409 STATE_CONFLICT`、`SALES_CLOSED` は `410`、`SOLD_OUT`・`INSUFFICIENT_QUANTITY` は `409 SOLD_OUT`、`PURCHASE_LIMIT_EXCEEDED` は `409 PURCHASE_LIMIT_EXCEEDED`）。どの不成立でもOrder・Allocation・Order Item・replay記録を作らず、Offeringのcounter（`held_quantity`・`committed_quantity`）を変更せず、`item_failures` を返さない。段階3のcounterは `SPEC-140` `SEC-ABU-029` (4) のとおりである。`quantity` が `2147483647` を超える要求はZodで `400 VALIDATION_FAILED` とし、段階3を評価も記録もしない。
 54. SQLSTATE `57014`（statement timeout）は §50 のとおり扱う。明示的なtransactionで `COMMIT` より前の文の `57014` は未commitとして `ROLLBACK` し、その書込み（replay記録を含む）を残さない。`COMMIT` への `57014` はcommitの成否不明（§51）とし、未commitと断定しない。その再判定は、記録を作るOperationでは同じ `Idempotency-Key` と記録、Check-inなど記録を作らないOperationでは §52 の既存の照合契約による。Operationを完了できない `57014` は、読取りのOperationでもtransactionの中でも `503 DATABASE_TEMPORARY_FAILURE`（retryable）とし、空の一覧、`404`、在庫0、不成立、`500` に変換しない。ただし部分障害の定め（§31 `notification_summary: null`）とWebhookの結果の表（§32.2）を優先する。Honoは自動retryしない（`UCR-110-017`）。
-55. 当該Eventの販売設定の `currency` は1種類とする（`SPEC-030` `BR-SAL-009`）。`API-ADM-ENT-SALES-003`・`API-ADM-GDS-004`・`API-ADM-KRK-SALES-003` は、他の販売設定のいずれの `currency` とも一致しない `currency` への変更を `422 DOMAIN_RULE_VIOLATION` で拒否する（混在した状態では、既にある `currency` へ揃える変更を受け付ける）。`API-PUR-CART-001` は、lock後に読めたItemの `currency` が2種類以上あれば単一Orderへ束ねず、Order・Allocation・replay記録を残さずに `500 INTERNAL_ERROR` とする（`UCR-030-002`）。
+55. 当該Eventの販売設定の `currency` は1種類とする（`SPEC-030` `BR-SAL-009`）。`API-ADM-ENT-SALES-003`・`API-ADM-GDS-004`・`API-ADM-KRK-SALES-003` は、他の販売設定のいずれの `currency` とも一致しない `currency` への変更を `422 DOMAIN_RULE_VIOLATION` で拒否する（混在した状態では、既にある `currency` へ揃える変更を受け付ける）。`API-PUR-CART-001` は、lock後に読めたItemのうち非公開でない（`NOT_PUBLIC_OR_NOT_FOUND` に当たらない）Itemの `currency` が2種類以上あれば単一Orderへ束ねず、Order・Allocation・replay記録を残さずに `500 INTERNAL_ERROR` とする（`UCR-030-002`）。
 56. `API-ORD-001` と `API-ORD-003` は §31 の形で返す。一覧は `limit` と `cursor` 以外のqueryを `400` とし、cursorを本人のBusiness Profileに結び付け、別のProfileのcursorを `400 VALIDATION_FAILED` とする。`outcome` は §31 の対応で導き、`receipt` は支払完了済みのPayment BindingにReceipt URLがある `CONFIRMED` のOrderだけ、`entitlements` は `CONFIRMED` のOrderだけが値を持つ。Internal ID・Stripe ID・宛先を返さない（`UCR-110-019`）。
 57. `API-ORD-002`（Entry・Goods・複合）は §30 の表のとおり判定する。`PREPARED` はCheckout Attemptが0件か全件 `FAILED` の場合だけProviderを呼ばずに取り消し、それ以外の `PREPARED` とProviderの結果不明は `424 STRIPE_TEMPORARY_FAILURE`、成功Paymentとlock後の前提の変化は `409 STATE_CONFLICT` とし、いずれもOrder・資源を変えず、`REVIEW_REQUIRED` にしない。同じkeyで別の要求の有効な記録があれば、状態別の判定より先に `409 IDEMPOTENCY_KEY_REUSED` とする（§30 手順1）。記録（§18.1）は §30 の手順に従う。`PREPARED` の `424` と、手順1で判定が決まる終端Stateの `409` は記録を作らない。`AWAITING_PAYMENT` で手順2の後に決まる `424`・`409`（Providerの結果不明、成功Payment、lock後の前提の変化）は、手順2で確定した記録を残し、同じkeyの再送はreplayとしてその時点の状態から判定し直す。Provider呼出しはDB transactionの外で行う。`AWAITING_PAYMENT` のOrderでは、Provider呼出しの前に記録だけを書く最小のtransactionで記録を確定し、同じkeyの別の要求（別のOrderを含む。同時要求を含む）はActive Checkoutを失効させずに `409 IDEMPOTENCY_KEY_REUSED` とする。成功は初回・replayとも `200` で、`data` は `API-ORD-001` のitemの形とする（`UCR-110-020`）。
 58. `API-ORD-002` の解放でcounterが不足した場合は、Order・Allocation・counter・Goods Order Itemを変えず、Caseをcommitしてから `409 CONSISTENCY_REVIEW_REQUIRED`（`details: null`）を返し、解放のtransactionでは記録を書かない（§30の手順2で確定した記録は残る。`SPEC-150` `REL-REC-018`、`UCR-150-006`）。
@@ -2744,6 +2843,14 @@ resolveConsistencyReviewCase()
 65. `API-ADM-ROL-001`〜`003` は §48 のRole Assignment summaryを返す。同じProfile・Roleのactiveなassignmentへの別keyの付与は `200` の既存結果、Actor自身を対象とする付与・解除とtransactionの中で失効が分かったActorは `403 AUTHORIZATION_DENIED`、最後の有効Administratorを失わせる解除は `409 STATE_CONFLICT`、対象のProfile・Auth Identity・assignmentがない場合は `404 RESOURCE_NOT_FOUND` とし、条件が重なる場合は §48 の判定の順序に従う（`UCR-110-024`）。
 66. `API-ADM-ROL-003` のbodyは `{}` のstrict objectとし、未知のfieldは `400 VALIDATION_FAILED`、JSONでないbodyは `400 MALFORMED_REQUEST`、JSONでないContent-Typeは `415 UNSUPPORTED_MEDIA_TYPE` とする（§21、§54）。bodyの検証はRole + Capabilityの確認の後、pathの検証とassignmentの照会の前に行い、bodyの誤りはassignmentを照会せず、段階3を記録しない（`UCR-110-026`）。
 67. `API-PUB-006`〜`009` は §26.3 のとおり返す。当該EventのSlotは `state` によらず返し、Slotの販売状態は `API-PUB-KRK-004` の判定順で決める。Karaokeの購入Operation（`API-PUR-KRK-001`）がroute registryにないreleaseでは、`HELD`・`SOLD` 以外のSlotを販売期間・販売設定によらず `SALES_STOPPED` とし、`API-PUB-007` の `available_count` は0になる（販売案内の `API-PUB-006` は `API-PUB-KRK-003` の順で、販売期間外の理由が先に当てはまる）。Slotの業務日とhourは `usage_start` の `Asia/Tokyo` で1つだけに分類する。Eventまたは当該EventのKaraoke Sales Configurationが0件のとき `006`・`009` は `404`、`007`・`008` は `items: []`、いずれかが2件以上なら4 Operationとも `500`。実在しない暦日・形式の違う `{date}` とcanonical UUIDでない `slot_ref` は照会前に `400`、Slotのない業務日は `items: []`、存在しないSlotは `404`。Slotの `state`・`cycle_end`・Exclusive Scope・Hold・Order・Reservationの情報は返さない。DB障害は `503 DATABASE_TEMPORARY_FAILURE`、schemaを満たさない行と、判定・分類に使う値（販売設定の販売期間・Sale Control、Slotの時刻・`state`）が有限の時刻でないか列挙にない行は、応答に含まれるかどうかによらず `503 TEMPORARY_UNAVAILABLE` であり、空成功や `available_count: 0` に偽装しない。件数の判定はSlotの照会より先に行う。
+68. Bodyに `expected_updated_at` を定めるoperationは、その値を §10 のcanonical形式だけで受け（それ以外は `400 VALIDATION_FAILED`）、`updated_at` をmillisecondへ切り捨てた値と要求の値の一致で前提を判定する。responseの絶対時刻はmillisecondへ切り捨てて返す。その表の行の `updated_at` は、どの更新でもmillisecondの表記で前値より必ず進む（§10、`SPEC-100` `DB-TIM-004`、`UCR-100-007`）。
+69. FAQ・Announcementの管理mutation（`API-ADM-CNT-005`〜`008`・`015`、`011`〜`014`・`016`）は §46.1 の共通契約に従う。命令POSTのBodyは `{ expected_updated_at }` のstrict objectで、PATCHの `expected_updated_at` とともに必須とする。`expected_updated_at` を照合するのは初回の要求の判定の順序の中だけで、その不一致は `409 STATE_CONFLICT` で行を変えない（命令の初回の要求で既に目標stateのNOOPと、同じkeyのreplayは照合しない）（比較と `updated_at` の進め方は `SPEC-100` `DB-TIM-004`、`UCR-100-007`）。同じ `Idempotency-Key` で同じ内容の再送（§18.1 `API-IDM-006` の2のreplay）は判定の順序に進まず、行を変えず、記録とAuditを新たに書かずに `200` で現在の詳細を返す（記録の期限内に、PATCH・命令の成功後に再送しても `expected_updated_at` やstateの判定で `409` にならない）。初回の要求の命令の判定の順序は、`404`、目標stateと同じなら `200` のNOOP（行を変えず、記録を書き、AuditはNOOP）、許可stateでなければ `409`、`expected_updated_at` の不一致の `409`、遷移とする。PATCHできるstateは `DRAFT`・`PUBLISHED` で、`ARCHIVED` は `409`。命令POST・PATCHとも対象の行を `FOR UPDATE` でlockして判定し、別のkeyで同時に同じ命令が届いた場合は後の要求が `200` のNOOPになる（同じkeyで同じ内容の同時要求は §18.1 `API-IDM-009` で直列化され、先の要求がcommitすれば後の要求はreplayになる）。PATCHの判定の順序は、`404`、`ARCHIVED` の `409`、`expected_updated_at` の不一致の `409`、指定した編集Fieldの値（trim後）がすべて現在と同じなら `200` のNOOP（UPDATEせず `updated_at` を進めず、記録を書き、AuditはNOOPで `changed_fields` は空）、それ以外は更新（`changed_fields` は実際に値が変わったFieldだけ）とする。`published_at` は `publish` のたびに設定し直し、`restore-draft`・`archive`・PATCHは保持する。作成・PATCH・3つの命令は同じtransactionで本文を写さないAuditを書き、失敗したらrollbackする。NOOPは記録だけを書く最小のtransaction（`API-IDM-004`）を置かず、lockして判定したtransactionで記録と `NOOP` のAuditを書き、Auditの書込みが失敗すれば記録も残さずrollbackして成功を返さない（同じkeyの再送は初回の要求として判定し直す）。項目の制約、作成の当該Event（0件は `409`、2件以上は `500`）、Announcementのlistの `published_at` がNULLの行を先頭（`NULLS FIRST`）にするsortとcursorは §46.1 のとおりとする（`UCR-110-027`）。
+70. Public Contentの管理Operation（`API-ADM-CNT-001`〜`021`）は、DBから読んだ行が応答schema（形と不変条件だけを検査し、本文の長さ・`Cc`・許可originは検査しない）を満たさない場合と、§41 `API-ADM-READ-004` の2のOperationでEventが2件以上ある場合に、応答全体を `500 INTERNAL_ERROR`（`retryable: false`、`details: null`）とし、行を推測値で補わず除外もしない。mutationは返す詳細をcommitの前に検査し、満たさなければrollbackして行の変更・Transport Idempotencyの記録・Auditを残さず、別のtransactionでもAuditを書かない。公開readの `503 TEMPORARY_UNAVAILABLE`（`API-PUB-READ-006`）は変えない。
+71. `API-ADM-REC-004` は、確定のtransactionの前提（`SPEC-150` `REL-PAY-017`）が成り立たない場合、確定せず、Orderを `AWAITING_PAYMENT` なら `REVIEW_REQUIRED` にし、Caseを `SPEC-150` `REL-REC-021` で記録してcommitしてから `409 CONSISTENCY_REVIEW_REQUIRED`（`details: null`）を返し、Transport Idempotencyの記録を同じcommitで確定する（同じkeyの再送は現在の状態で評価し直す）。Payment Bindingの更新の一意制約（`23505`）では、確定のtransaction全体（Transport Idempotencyの記録とそのtransactionのAuditを含む）をrollbackして `500 INTERNAL_ERROR` を返し、`SPEC-160` §37 `OBS-AUD-012` のimportant failureのAuditは既存の規則に従って記録する（`UCR-150-011`）。
+73. `API-ADM-CNT-001`・`002` は当該Eventを対象とし、Eventが0件なら `404 RESOURCE_NOT_FOUND` とする。`API-ADM-CNT-002` はEvent行を `FOR UPDATE` でlockして判定し、`expected_updated_at` の不一致は `409 STATE_CONFLICT`、省略時は後勝ち、body片方と現在値を合わせた期間の違反は `422 DOMAIN_RULE_VIOLATION`、値が変わらないbodyは更新せず `200` のNOOP（Auditは `NOOP`）、同じkeyで同じ内容の再送は判定せず `200` で現在のEventを返す。更新とNOOPのAuditは同じtransactionで書き、書けなければrollbackする（`UCR-110-030`）。
+74. Sponsor Logoの管理Operation（`API-ADM-CNT-017`〜`021`）は §47.1 に従う。`display_name`・`image_url`・`link_url` はtrimしてから検証してtrim後の値を保存し、反する値（空白だけの値、lone surrogateを含む値、`SEC-WEB-026` の形に反するURL）は補正せず `400 VALIDATION_FAILED` とする。PATCHの `null` は `link_url` だけを受け付ける。管理のlist・detailはEventが0件なら `items: []`・`404` とする。作成はEventが0件なら `409 STATE_CONFLICT`（2件以上は `500`）で行・記録・Auditを作らず、省略した `link_url` は `null`、`sort_order` は `0` とする。同じ `Idempotency-Key` で同じ内容の再送は判定の順序に進まず（Eventの件数、state、`expected_updated_at`、許可origin、NOOPを判定しない）、行を変えず、記録とAuditを新たに書かずに `200` で現在の詳細を返す。PATCHは行を `FOR UPDATE` でlockし、`404`、`ARCHIVED` の `409`、`expected_updated_at` の不一致の `409`、Bodyに `image_url` があれば許可originの照合（外れは `422`）、指定した編集Fieldの値（trim後）がすべて現在と同じなら `200` のNOOP（UPDATEせず `updated_at` を進めず、lockして判定したtransactionで記録と `NOOP` のAuditを書く）、それ以外は更新の順に判定する。`publication` は行を `FOR UPDATE` でlockし、`404`、許可しないcurrent state（既に目標stateの場合を含む）の `409`、`expected_updated_at` の不一致の `409`、`PUBLISH` の保存値と許可originの再検証の `422`、遷移の順に判定し、NOOPはない。許可originの照合が要る要求は、許可originの設定が不正なら `503 TEMPORARY_UNAVAILABLE`、空の設定ならどの画像も `422` とする。`published_at` は `PUBLISH` のたびに設定し直し、他のactionとPATCHは保持する。Auditは同じtransactionで書いて失敗したらrollbackし、名称・URL・Idempotency-Key・`expected_updated_at` の値を写さず、認可を通った後の `400`・`404`・`409`・`422`・`503` と同じkeyのreplayでは書かない（`UCR-110-032`）。
+75. `API-PUR-CART-001` は、transaction Aでlock後に読めたItemのうち、販売条件の判定で `NOT_PUBLIC_OR_NOT_FOUND`（`API-PUR-ELG-001`）に当たらないItemの属するEventが2つ以上あれば（非公開と不存在の参照は比べず、応答で区別しない）、他のItemの販売条件・`currency`・§28 の名称と金額の上限の判定より先に、Order・Allocation・replay記録を残さずに `422 DOMAIN_RULE_VIOLATION`（`details: null`）とし、Eventごとに別のOrderへ分けない（`SPEC-030` `BR-ORD-021`、`UCR-030-007`）。`API-ADM-CNT-002` は、CR・LFを含む `name` を `400 VALIDATION_FAILED` で拒否し、どのfieldも変更しない（`SPEC-030` `BR-EVT-006`、`UCR-030-008`）。
+76. canonical JSON Operationは、UTF-8として正しくないbyte列（不正な先頭byte、途中で切れた多byte文字、overlong表現、surrogateのUTF-8表現を含む）を含むbodyを、U+FFFDへ置き換えて受け付けず `400 MALFORMED_REQUEST` とし、Domain state・Transport Idempotencyの記録・Auditを変えない。先頭のBOM 1つは読み飛ばし、正しい多byte文字（U+FFFDそのものを含む）は受け付ける（§13.1、`UCR-110-033`）。
 
 ---
 
@@ -3094,6 +3201,22 @@ retry count / backoff / queue / operator RunbookはSPEC-150。本書§48.5はSPE
 - §61 Acceptance 60。
 - 新しいerror code・reason・state・Capability・Operation・DB列は追加していない。金額の上限のCHECKは `SPEC-100` `DB-MNY-003` が所有する。§11 のMoneyのwireの表現（decimal string）は変えない。
 
+### UCR-030-007 — INCORPORATED（SPEC-030起票）
+
+`SPEC-030` が記録したOrderのEventの規則（`UCR-030-007`、`SPEC-030` §28 `BR-ORD-021`。プロジェクト所有者の決定、2026-12-29）のうち、本書が所有する部分を本改訂（v2.40.0）で反映した。現在の契約は本文を正とする。
+
+- `API-PUR-CART-001`: transaction Aでlock後に読めたItemのうち、販売条件の判定で `NOT_PUBLIC_OR_NOT_FOUND`（`API-PUR-ELG-001`）に当たらないItemの属するEventが2つ以上ある場合（存在しない参照と非公開のItemは比べる対象に含めず、非公開と不存在を応答で区別しない）は、他のItemの販売条件の判定の結果にかかわらず、既存の `422 DOMAIN_RULE_VIOLATION`（`details: null`）とし、Order・Allocation・数量counterの更新・replay記録を残さない。Currencyの `500` と §28 の名称・金額の上限の判定より先に判定する。購入開始の事前確認はEventを見ず、段階3の扱いはCurrencyと同じとする。Currencyの判定でも、非公開のItemを比べる対象に含めない（Pull Request #199 のレビュー。非公開と不存在を応答で区別しないため）。`API-PUR-ELG-001` のreason、`409` の `item_failures` には加えない。
+- §61 Acceptance 75。
+- 新しいerror code・reason・state・Capability・Operation・DB列は追加していない。`API-PUR-ELG-001`、`API-PUR-ENTRY-001`、`API-PUR-GDS-001`、§24.1、§32.1 の本文は変更しない。
+
+### UCR-030-008 — INCORPORATED（SPEC-030起票）
+
+`SPEC-030` が記録したEventの名称の規則（`UCR-030-008`、`SPEC-030` §28 `BR-EVT-006`。プロジェクト所有者の決定、2026-12-29）のうち、本書が所有する部分を本改訂（v2.40.0）で反映した。現在の契約は本文を正とする。
+
+- `API-ADM-CNT-002`: Bodyの `name` がCR・LFを含む場合は、既存の `400 VALIDATION_FAILED` とし、どのfieldも変更しない。trimや除去・置換による補正をしない。
+- §61 Acceptance 75。
+- 新しいerror code・reason・state・Capability・Operation・DB列は追加していない。CHECK `ck_events_name_single_line` は `SPEC-100` §13.1 が所有する。`API-ADM-CNT-001`、`API-ADM-READ-004` の応答schema、公開readの応答schemaの本文は変更しない。
+
 ### UCR-110-021 — INCORPORATED
 
 - **Status:** `INCORPORATED`。本改訂（v2.23.0）で §21、§32（**応答**）、§32.2、§50、§61 Acceptance 61へ反映した（プロジェクト所有者の決定、2026-12-12。`FAILED_RETRYABLE` の `500` のerror codeは2026-12-13。`SPEC-000` §8）。新しいState・Capability・Operation・DB列は追加していない。§21 に加えたcode `WEBHOOK_SIGNATURE_INVALID` は §32 手順4・`SPEC-140` `SEC-PAY-007` が既に定めていたものである。現在の契約は本文を正とし、以下の要求はその経緯の記録である。
@@ -3200,6 +3323,29 @@ retry count / backoff / queue / operator RunbookはSPEC-150。本書§48.5はSPE
 - 影響を受ける可能性がある仕様書: SPEC-130（§39 の解除の操作。管理画面は `{}` を送る。変更不要）、SPEC-140（`SEC-ABU-029`。段階3の位置は変えない。変更不要）、SPEC-170（Testの期待値は実装のWork PlanがTest Case IDを割り当てる。本文の変更は不要）。
 - 範囲外として残す事項: Bodyの行がない他のaction型のPOST（`API-ADM-CNT-007` / `008`、`API-ADM-KRK-004` / `005` など）。いずれも未実装で、それぞれの実装の作業で扱う。
 
+### UCR-110-027 — INCORPORATED
+
+- **Status:** `INCORPORATED`。本改訂（SPEC-110 v2.34.0、SPEC-160 v2.17.0）で §46.1、§46 の各Operation、§48.3.10、§61 Acceptance 69、`SPEC-160` §36.1・§37・§59 へ反映した（プロジェクト所有者の決定、2026-12-26。`SPEC-000` §8）。新しいerror code・State・Capability・Operation・DB列は追加していない（`409 STATE_CONFLICT`・`400 VALIDATION_FAILED`・`400 MALFORMED_REQUEST`・`415 UNSUPPORTED_MEDIA_TYPE`・`500 INTERNAL_ERROR` は §21 の既存のcodeである）。Auditの列・`audit_event_type`・`audit_result` は `SPEC-160` §32・§33 の既存のallowlistの値だけを使う。`expected_updated_at` の比較と `updated_at` の進め方は、`SPEC-100` `DB-TIM-004` を新設する `UCR-100-007`（別の変更）が定め、本改訂は `SPEC-100` を変えない。現在の契約は本文を正とし、以下の要求はその経緯の記録である。
+- 対象: SPEC-110 §46（`API-ADM-CNT-003`、`005`〜`009`、`011`〜`016`）、§48.3.10、§61、§18.1 `API-IDM-004`（NOOPの記録のtransactionのただし書き）。関連して SPEC-160 §36.1・§37。対象に `API-ADM-CNT-004`・`010`（当該Eventの行だけを返す）を含む。
+- 現在の仕様（改訂前）: §46 は、FAQ・Announcementの命令POST（`007`・`008`・`015`、`013`・`014`・`016`）のBodyを定めなかった（`UCR-110-026` が範囲外とした）。PATCH（`006`・`012`）のallowlistに `expected_updated_at` がなく、Conflictの検出対象と「edit可能なstate」が定まらなかった。既に目標stateの要求の「200 existing result」で、行・記録・Auditをどう扱うかが書かれていなかった。`question`・`answer`（`title`・`body`）の長さ・文字の規則、`sort_order` の範囲、空のPATCH、作成の応答の形、作成時の `event_id` の決め方、管理のlist・detailのEventの範囲、一覧のquestion summaryのkeyがなかった。`published_at` を `restore-draft`・`archive`・PATCHで変えるかが書かれていなかった。Announcementのlistのsort `published_at DESC` で `published_at` がNULLの行の位置が定まらなかった（`published_at` は `NULL` 可。`SPEC-100` §13.3）。`SPEC-160` §36.1・§37 の必須Auditは「Public Content publish/archive」だけで、作成・編集・`restore-draft` の扱いがなかった。
+- 要求する変更（決定）:
+  1. §46.1 を新設し、FAQ・Announcementの管理Operationの共通の規則を置く。各Operationから §46.1 を参照する。
+  2. 命令POSTのBodyを `{ expected_updated_at: isoUtc }` のstrict objectとする（必須）。未知のfieldは `400 VALIDATION_FAILED`、JSONでないbodyは `400 MALFORMED_REQUEST`、JSONでないContent-Typeは `415`。bodyの検証はRole + Capabilityの後、照会の前に行う（`UCR-110-026` と同じ）。
+  3. PATCHのallowlistに必須の `expected_updated_at` を加え、編集Fieldを1つ以上要求する（なければ `400`）。PATCHできるstateは `DRAFT`・`PUBLISHED`、`ARCHIVED` は `409 STATE_CONFLICT`。PATCHは `state`・`published_at` を変えない。
+  4. `expected_updated_at` の比較と `updated_at` の進め方は `SPEC-100` `DB-TIM-004`（`UCR-100-007`）に従う。API側の規則として、初回の要求の判定の順序で照合した不一致は `409 STATE_CONFLICT`（`details: null`）で行を変えず（§46.1 の5のNOOPと §46.1 の4のreplayは照合しない）、wireの `updated_at` と `expected_updated_at` はmillisecond精度（§10）とする。
+  5. 同じ `Idempotency-Key` で同じ内容の再送（§18.1 `API-IDM-006` の2のreplay）は、以下の判定に進まず、行を変えず、記録とAuditを新たに書かず、`200` で現在の詳細を返す（`API-IDM-007`。記録の期限内の成功後の再送が、進んだ `updated_at` や後の別の操作によるstateで `409` にならない。同じkeyで同じ内容の同時要求のうち、`API-IDM-009` により先の要求のcommitの後に判定されたものもreplayになる）。初回の要求の命令の判定の順序は、対象がなければ `404`、current stateが目標stateと同じなら、別のkeyによる再送でも `200`（行を変えない、`API-IDM-004` のNOOPの記録を書く、AuditはNOOP）、命令の許可stateでなければ `409 STATE_CONFLICT`、`expected_updated_at` の不一致の `409 STATE_CONFLICT`、遷移の順とする。命令POST・PATCHとも対象の行を `FOR UPDATE` でlockし、lockした行のcurrent stateと `updated_at` で判定する。別のkeyで同時に同じ命令が届いた場合、後の要求はlockの後に既に目標stateなので `200` のNOOPになり、`409` はlockの後に許可しないstate・`ARCHIVED` のPATCH・`expected_updated_at` の不一致になった場合だけである（条件付きUPDATEはlockの下の防御の層として併用してよい）。PATCHは、`404`、`ARCHIVED` の `409`、`expected_updated_at` の不一致の `409`、指定した編集Fieldの値（trim後）がすべて現在と同じなら `200` のNOOP（UPDATEせず `updated_at` を進めず、記録を書き、AuditはNOOP）、それ以外は更新の順とする（プロジェクト所有者の決定、2026-12-26。命令のNOOPと異なり、`expected_updated_at` の照合の後に判定する）。
+  6. `publish` は `published_at` をtransactionの時刻へ設定する（再公開でも設定し直す）。`restore-draft`・`archive`・PATCHは `published_at` を変えない。
+  7. 項目: FAQの `question` はtrim後1〜200 Unicode code points（`Cc` 禁止）、`answer` はtrim後1〜5000 code points（`Cc` のうち U+000A だけ許可）、Announcementの `title` はtrim後1〜200 code points（`Cc` 禁止）、`body` はtrim後1〜10000 code points（`Cc` のうち U+000A だけ許可）、いずれもwell-formedで、反する値は補正せず `400 VALIDATION_FAILED`。`sort_order`（FAQだけ）は0〜2147483647の整数。作成は `sort_order` を受けず `0`。
+  8. 作成は単一の当該Event（`API-PUB-READ-002` と同じ前提）に属させる。Eventが0件なら `409 STATE_CONFLICT`、2件以上なら `500 INTERNAL_ERROR` とし、行・記録・Auditを作らない。管理のlist・detailも当該Eventの行だけを返し、0件は `items: []` / `404`、2件以上は `500`。作成の応答は詳細（`004`・`010`）と同形の `201`、同じkeyのreplayは `200` で同じFAQ・Announcementの現在の詳細（`API-IDM-007`）。
+  9. FAQのlist（`003`）のquestion summaryは、keyを `question` とし全文を返す。Announcementのlist（`009`）は、`published_at` がNULLの行を先頭（`NULLS FIRST`）に置き、cursorは `published_at` のNULLの有無を含めて結び付ける。`restore-draft` は `published_at` を保持するので、`DRAFT` でも `published_at` がNULLでない行がありうる。公開APIは `PUBLISHED` だけを返し `published_at` は常に非NULLなので、影響を受けない。
+  10. 作成・PATCH・`publish`・`archive`・`restore-draft` はいずれも、同じtransactionで `PRIVILEGED_OPERATION` のAuditを書き（NOOPは `NOOP`、PATCHの `changed_fields` は実際に値が変わったFieldの名前だけ）、失敗時はrollbackする。NOOPの記録（§18.1）は `API-IDM-004` の記録だけを書く最小のtransactionではなく、lockして判定したtransactionでNOOPのAuditとともに書き、Auditが失敗すれば記録も残さない（`API-IDM-004` にただし書きを加え、Acceptance 46・69 に反映する）。`SPEC-160` §34 の必須項目に加え、内容に関わる項目は `target_type=PUBLIC_CONTENT`、`target_ref`、`before_state`・`after_state`、`changed_fields`（名前だけ）、`audit_result` だけとし、本文を写さない（`OBS-AUD-006`）。認可を通った後の `400`・`404`・`409` ではAuditを書かない（authenticated rejection は Capabilityの拒否〔`SPEC-160` §36.3〕を指す）。同じkeyのreplayは新しいAuditを書かない（5）。Eventの更新を §36.1 の対象にするかは本UCRの範囲外（L2-5aの `UCR-110-030`）。`SPEC-160` §36.1・§37 を合わせて改訂する。
+  11. §61 に Acceptance 69 として上記を要約する。
+- 理由: §54 のstrictな定義と、`UCR-110-026` が残したaction型POSTのBodyを定めるため。管理者が確認した内容と公開される内容の食い違い（他の管理者の直前の変更）と、PATCHの上書き（lost update）を検出するため（`SPEC-130` §34.4、§36.2）。応答を失った後の別keyの再送を `409` にしないため（改訂前の §46 の「`PUBLISHED` replayは200 existing result」など。本改訂で、既に目標stateのNOOP〔§46.1 の5〕と同じkeyのreplay〔4〕に分けた）。Announcementの `published_at` は `NULL` 可で、`DESC` の既定（`NULLS FIRST`）と既存のindexの並びが一致する。Testの期待値（`SPEC-170` §27.1 のContent manage family）を仕様から決めるため。FAQとAnnouncementで同じ規則を1か所に置き、食い違いを防ぐため。
+- 検討した別案: 命令POSTのBodyを `{}` とする案（確認と公開の間の変更を検出できない）、`expected_updated_at` を任意とする案（検出がClient次第になる）、PATCHを `DRAFT` のみとする案（誤字の修正のたびに公開ページからFAQが消える）、`published_at` を `restore-draft`・`archive` でNULLに戻す案、初回の `publish` だけ設定する案（再公開で最後に公開した時刻を示せない）、Announcementの `NULLS LAST` とする案（`DESC` の既定とindexの並びに反する）、Auditを `publish`・`archive` だけに限る案。いずれも採らなかった。
+- 変更しない場合の影響: 各実装がBody・競合・NOOP・Audit・項目の制約を独自に決め、FAQ・Announcementで管理APIの振る舞いが揃わない。Web（`PG-ADM-019`・`020`）との契約とTestの期待値が後から変わる。
+- 影響を受ける可能性がある仕様書: SPEC-100（`DB-TIM-004` は `UCR-100-007` が新設した（`DB-TIM-003` は変えない）。対象の表は `SPEC-110` がBodyに `expected_updated_at` を定めたOperationの表に及ぶため、`app.faq_items`・`app.announcements` も対象になる。本改訂では変えない。`published_at` のCHECKは加えない）、SPEC-160（§36.1・§37・§59。本改訂で反映）、SPEC-130（§34.4・§35・§36。`expected_updated_at` を送る。変更不要）、SPEC-140（`SEC-API-012`。変更不要）、SPEC-170（§27.1。本文の変更は不要で、Test Case IDは実装のWork Planが割り当てる）、SPEC-030（§8.2。変更不要）。
+- 範囲外として残す事項: 実装とそのTest、`published_at` のCHECK（別の `SPEC-100` 改訂が要る）、`expected_updated_at` の比較の適用範囲（Event・Logo・Goods・販売設定。`UCR-100-007`）。
+
 ### UCR-110-029 — INCORPORATED
 
 - **Status:** `INCORPORATED`。本改訂（v2.30.0）で §26（表の「主なResponse」とTrace）、§26.1 の冒頭（Karaokeは §26.3 が定めることの参照）、§26.3（新設。`API-PUB-KRK-001`〜`006`、`API-PUB-006`〜`009`）、§27（`unavailable_reason` の列挙への `SALES_NOT_STARTED` の追加と §26.3 の参照）、§61 Acceptance 67へ反映した（プロジェクト所有者の決定、2026-12-26。`SPEC-000` §8）。新しいerror code・State・Capability・Operation・DB列は追加していない（`SALES_NOT_STARTED` は `API-PUR-ELG-001`・`API-PUB-005` の既存のreasonである）。現在の契約は本文を正とし、以下の要求はその経緯の記録である。
@@ -3217,3 +3363,86 @@ retry count / backoff / queue / operator RunbookはSPEC-150。本書§48.5はSPE
 - 理由: 応答の形がないと、実装は §16 / `SPEC-190` `DEV-API-003` のZod応答schemaを仕様なしに決めることになり、Web（`PG-KRK-001`〜`003`）が接続先の形を決められない。応答fieldはDB列（`SPEC-100` §15.2・§28）から管理専用の列と占有の情報を除いたもので、§55 の範囲に収まる。§27 の既存の規則と `API-PUB-005`・`API-PUB-GDS-003` の語彙を使い、新しいreasonを作らない。
 - 変更しない場合の影響: `API-PUB-006`〜`009` を実装・試験できない（期待値を仕様から導けない）。`UCR-RELSCOPE-001` の「Karaokeの枠が見えて、すべて購入できない」（`SPEC-200` §48）の根拠になるAPIの契約がなく、`SPEC-170` `TST-SEED-001` (3) の `006`・`008` の確認ができない。
 - 影響を受ける可能性がある仕様書: SPEC-170（§27.2 に `TST-API-011` を同じ改訂で追加）、SPEC-090（§9・§32。変更不要。§9.2 の7の扱いは本UCRが `API-PUR-KRK-001` の前提として記録した）、SPEC-050（§13.1〜13.3。変更不要。前後の販売対象日はWebが `006` の `sale_dates` から求める）、SPEC-180（`INF-SEED-006`。変更不要）、SPEC-100（変更不要）、SPEC-140（変更不要）、SPEC-200（`ACC-BIZ-010`・`014`。変更不要）。
+
+### UCR-100-007 — INCORPORATED（SPEC-100起票）
+
+- **Status:** `INCORPORATED`（本改訂 v2.31.0、`SPEC-100` v2.14.0）。§10 に、responseの絶対時刻をmillisecondへ切り捨てて表すこと、`expected_updated_at` を §10 のcanonical形式だけで受けること、millisecondへ切り捨てた `updated_at` と照合すること、その表の行の `updated_at` がどの更新でもmillisecondの表記で前値より必ず進むことを加え、§61 Acceptance 68を追加した。§47.1 の「`updated_at` は必ず前値より進め」は `SPEC-100` `DB-TIM-004` で満たされるので本文を変えていない。新しいerror code・state・Capability・Operationは追加していない。要求・理由・検討した別案・範囲外の事項は `SPEC-100` §70 `UCR-100-007` に記録した。
+
+### UCR-110-030 — INCORPORATED
+
+- **Status:** `INCORPORATED`。本改訂（SPEC-110 v2.37.0、SPEC-160 v2.19.0）で §46 の `API-ADM-CNT-001`・`002`、§46.1 の10（Eventの §36.1 の扱いの文）、§18.1 `API-IDM-004` のただし書きと §61 Acceptance 46（EventのPATCHのNOOPを、判定したtransactionで記録とAuditを書くOperationに加える）、§61 Acceptance 73、`SPEC-160` §36.1・§37 へ反映した（プロジェクト所有者の決定、2026-12-27。`SPEC-000` §8）。新しいerror code・State・Capability・Operation・DB列は追加していない（`404 RESOURCE_NOT_FOUND`・`409 STATE_CONFLICT`・`422 DOMAIN_RULE_VIOLATION`・`400 VALIDATION_FAILED` は §21 の既存のcodeである）。現在の契約は本文を正とし、以下の要求はその経緯の記録である。
+- 対象: SPEC-110 §46（`API-ADM-CNT-001`、`API-ADM-CNT-002`）、§61。関連して `SPEC-160` §36.1（Local high-risk mutationの一覧）と §37 の表のEventの行。§46.1 は10のEventの §36.1 の扱いの文（改訂前は本UCRに委ねていた）だけを変える。§41 `API-ADM-READ-004` は変更しない。
+- 現在の仕様（改訂前）: `API-ADM-CNT-001`・`002` は、Eventが0件の場合の応答（§41 `API-ADM-READ-004` の2は「各Operationの規定に従う」とし、本節に規定がない）、body fieldの型（nullable、空文字列、時刻の形式、文字列の条件）、編集fieldのないbody、body片方と現在値を合わせた期間の違反、`expected_updated_at` を省略した場合と同時要求の扱い、実際の変更がないbody、同じ `Idempotency-Key` の再送の判定順を定めない。`SPEC-160` §36.1 の一覧はFAQ・AnnouncementとSponsor Logoを挙げ、Eventの公開情報の更新を挙げない。
+- 要求する変更（決定）:
+  1. `API-ADM-CNT-001`・`002` も §26.1 `API-PUB-READ-002` の当該Eventを使う。Eventが0件なら `404 RESOURCE_NOT_FOUND`（PATCHはどの行も変えず、replay記録もAuditも残さない）。保存値が応答schemaを満たさない場合とEventが2件以上の場合は、§46 冒頭のとおり §41 `API-ADM-READ-004` に従う。
+  2. `API-ADM-CNT-002` のbody: `name` は空でない文字列（nullは不可、trimしない。`SPEC-100` §13.1、`DB-SEED-003` と同じ）。他の7 fieldは文字列またはnull（nullは未設定へ戻す。空文字列はそのまま保存し、nullへ変換しない）。文字列はlone surrogateとU+0000を含まない（`400`）。`starts_at`・`ends_at`・`expected_updated_at` は §10 の形式（`YYYY-MM-DDTHH:mm:ss.sssZ`）だけを受ける（`400`）。`starts_at`・`ends_at` の年0000は保存できないので `400` とする（`expected_updated_at` の年0000は、照合が一致しないので `409`）。`expected_updated_at` は省略できるがnullは不可。編集fieldが1つもないbodyは `400`（§46.1 のFAQ・AnnouncementのPATCHと同じ）。
+  3. body片方と現在値を合わせて `starts_at >= ends_at` になる場合は `422 DOMAIN_RULE_VIOLATION` とし、何も変えない（`ck_events_period` は最後の防御）。
+  4. `API-ADM-CNT-002` は対象のEvent行を `FOR UPDATE` でlockし、lockした行で判定する。`expected_updated_at` があれば `SPEC-100` `DB-TIM-004`（`UCR-100-007`）と §10 に従って照合し、不一致は `409 STATE_CONFLICT`（同時の要求は、後の要求がlockを待った後の照合で検出する）。省略した場合は照合せず、lockで直列化した後勝ちとし、`409` にしない。更新時の `updated_at` の進め方は `SPEC-100` `DB-TIM-004` に従う。
+  5. 指定した値がすべて現在値と同じ場合は、`expected_updated_at` の照合の後、更新せず（`updated_at` を進めない）、Audit `NOOP` とreplay記録を残して `200` で現在のEventを返す。
+  6. 同じ `Idempotency-Key`・同じ内容の再送（§18.1 `API-IDM-006` の2）は、`expected_updated_at`・期間・NOOPの判定に進まず、行を変えず、記録とAuditを新たに書かず、`200` で現在のEventを返す（§46.1 と同じ）。
+  7. Eventの更新（NOOPを含む）のAudit（changed field names、event ref、result）は更新と同じtransactionで書き、Auditが書けなければ更新ごとrollbackして成功を返さない（`SPEC-160` §36.1 の一覧にEventの公開情報の更新〔`API-ADM-CNT-002`〕を加える）。認可を通った後の `400`・`404`・`409`（§46.1 と同じ）と `422` ではAuditを書かない。
+- 検討した別案: (A) Eventが0件を `503 TEMPORARY_UNAVAILABLE` とする案（Eventの不在は再試行で直らず、更新対象そのものがないので §50 の `RESOURCE_NOT_FOUND` が意味に合う。作成の `005`・`011` の `409` とは前提が異なる）。(B) lockせずに読み、UPDATEのWHEREに読んだ `updated_at` を入れて0行なら `409` とする案（FAQ・Announcement〔§46.1〕とSponsor Logo〔§47.1〕は行を `FOR UPDATE` でlockして判定するので、4つの資源で判定の方法がそろわない）。(C) Eventの更新を §36.1 の対象にせず、Auditの書込みの失敗では更新を取り消さない案（FAQ・Announcement・Sponsor Logoの更新と扱いが異なり、Eventの更新だけAuditの喪失を許すことになる）。
+- 理由: 応答とbodyの型がないと、実装がZod schemaとHTTP statusを仕様なしに決めることになり（§16、`SPEC-190` `DEV-AI-002`）、Web（`PG-ADM-018`）が入力と競合の扱いを決められない。0件を誤ると、存在しないEventを推測で返す（`BR-EVT-001`）。23514をそのまま `500` にすると、正しい入力の組合せの誤りがserver障害に見える（§50）。§36.1 に名指しがないと、Eventの更新だけAuditの喪失を許すと読める。
+- 変更しない場合の影響: Eventの管理APIだけが §46.1 のFAQ・Announcementと異なる判断で実装され、Content mutationの間で `404`・`409`・`422`・`400` の使い分け、lock、NOOP・replay、Auditの失敗の扱いがばらつく。
+- 影響を受ける可能性がある仕様書: SPEC-160（§36.1・§37。本改訂で変更）、SPEC-130（§34.4）、SPEC-170（§27.1。TCの追加）。
+
+### UCR-110-031 — INCORPORATED
+
+- **Status:** `INCORPORATED`。本改訂（SPEC-110 v2.33.0、SPEC-160 v2.16.0）で §41 `API-ADM-READ-004`（新設）、§46 の冒頭、§47.1 の「Concurrency / failure」、§61 Acceptance 70、`SPEC-160` §37・§59 の78へ反映した（プロジェクト所有者の決定、2026-12-27。`SPEC-000` §8）。新しいerror code・State・Capability・Operation・DB列は追加していない（`500 INTERNAL_ERROR` は §21 の既存のcodeである）。現在の契約は本文を正とし、以下の要求はその経緯の記録である。
+- 対象: SPEC-110 §41、§46 の冒頭、§47.1、§61。関連して SPEC-160 §37・§59。§26.1 `API-PUB-READ-006`（公開readの `503`）と §46 の各Operationの本文は変更しない。
+- 現在の仕様（改訂前）: 公開readは、DBから読んだ行が応答schemaを満たさない場合を `503 TEMPORARY_UNAVAILABLE`、Eventが2件以上の場合を `500 INTERNAL_ERROR` と定めていた（`API-PUB-READ-002`・`006`）。Public Contentの管理Operation（`API-ADM-CNT-001`〜`021`）には、保存値が応答schemaを満たさない場合の扱いと、何を「満たさない」とするかの定めがなかった。Event（`API-ADM-CNT-001`・`002`）とSponsor Logo（§47.1）には、Eventが2件以上の場合の扱いもなかった（FAQ・Announcementは `UCR-110-027` が定める）。DB制約はFAQ・Announcementでは `state` のCHECKだけであり、本文の長さ・`Cc` などはDBが保証しない。L2-5の実装（Event、FAQ、Announcement、Sponsor Logoの4つの作業）が、それぞれのstatusと検査の範囲を決めることになり、同じ不整合への応答が資源ごとに異なるおそれがあった。
+- 要求する変更（決定）:
+  1. 管理Operationは、DBから読んだ行が応答schemaを満たさない場合、応答全体を `500 INTERNAL_ERROR`（`retryable: false`、`details: null`）とする。行を推測値で補わず、黙って除外もしない。replayで返す現在の詳細も同じとする。
+  2. 応答schemaは形と不変条件（型、nullable、Public Referenceの §9 の形式、`state` の値、時刻、`PUBLISHED` の `published_at`、`sort_order` の範囲、Sponsor LogoのURLの形式）だけを検査し、書込みの規則（本文・名称・URLの長さ、`Cc`、前後の空白、許可origin）は検査しない。
+  3. Eventが2件以上の場合は、Eventを読む `001`・`002`、当該Eventに行を作る `005`・`011`・`019`、当該Eventの行だけを返すlist・detail（`003`・`004`・`009`・`010`・`017`・`018`）を `500` とする。参照で行を指定するPATCH・命令はEventの件数を判定しない。
+  4. mutationは返す詳細をcommitの前に検査し、満たさなければrollbackして行の変更・Transport Idempotencyの記録・Auditを残さない。別のtransactionでもAuditを書かない（`SPEC-160` §37 のimportant failureとして扱わない）。
+- 検討した別案: (A) 公開readと同じ `503 TEMPORARY_UNAVAILABLE` とする案（Retryableが `Yes` で、管理画面が再読込を促しても直らない）。(B) schemaを満たさない行を `503`、Eventの2件以上を `500` と、公開readの組合せをそのまま写す案（同じ保存値の不整合を2つのcodeで表す）。(C) mutationの応答をcommitの後に検査する案（変更とAuditがDBに残るのにClientには失敗と見え、応答とDBの状態が食い違う）。(D) mutationの応答を規定せず読取りだけを定める案（資源ごとに応答が分かれ、揃える目的に反する）。(E) 書込みの規則（長さ・`Cc`・許可origin）も応答schemaで検査する案（規則に反する行が1件でもあると一覧全体が `500` になり、管理画面から対象の行を見つけてPATCHで直せなくなる）。(F) 参照で行を指定するPATCH・命令でもEventの件数を判定する案（参照で行が一意に決まり、`UCR-110-027` の範囲より広がる）。(G) rollbackの後に別のtransactionで `FAILED` のAuditを書く案（変更が起きていない操作の記録のために書込みの経路と、その失敗の扱いが新たに要る）。(H) 規則を `UCR-110-027`（FAQ・Announcement）へ足す案（対象をEvent・Sponsor Logoへ広げることになり、Eventの管理の作業（L2-5a）が予定するUCRと範囲が重なる）。いずれも採らなかった。参考: 既存の管理read（`API-ADM-ROL-001`）と共通の応答検査の実装も `500` を返している。
+- 理由: 保存値が応答schemaを満たさないことは、Clientの再試行で直らない内部の不整合であり、§21 の「予期しない内部失敗」と `SPEC-190` `DEV-API-003`（主要success responseをZodでvalidateする）に当たる。購入開始で規則に反して保存された値を見つけた場合（`UCR-030-002`・`005`・`006`）とも同じ `500` で揃い、`retryable: false` は §29 の `500` の書き方と同じである。検査を形と不変条件に限るのは、公開readの応答schemaと同じ考え方であり、書込みの規則に反する保存値を管理者が確認して直せるようにするためである。PostgreSQLの `text` はlone surrogateとU+0000を保存できないため、これらは読取りでは起きない。mutationをcommitの前に検査すれば、応答とDBの状態が一致し、失敗と報告した変更が残らない。公開readの `503` は顧客向けの再試行を前提とした既存の決定であり、本変更の対象外とした。
+- 変更しない場合の影響: 管理Operationごとに同じ不整合へのstatusと検査の範囲が異なり（L2-5の実装で `500` と `503` が混在しうる）、管理画面の表示とtestの期待値を仕様から導けない。EventとSponsor LogoのEventが2件以上の場合の応答が仕様にないまま実装される。
+- 影響を受ける可能性がある仕様書: SPEC-160（§37 に、本規則の `500` をimportant failureとして扱わずAuditを書かないことを、§59 に78を同じ改訂で追加）、SPEC-130（§57 のerror表の `500` の表示。変更不要）、SPEC-140（`SEC-WEB-026`。変更不要）、SPEC-170（Testの期待値は実装のWork PlanがTest Case IDを割り当てる。本文の変更は不要）、SPEC-190（`DEV-API-003`。変更不要）。
+- 範囲外として残す事項: Event（`API-ADM-CNT-001`・`002`）とSponsor LogoでEventが0件の場合の扱い（それぞれの規定に委ね、必要なら別のUCRで扱う）。Public Content以外の管理Operationの保存値の不整合（§21 の `500` の一般の扱いのまま。必要になれば同じ規則を広げる）。
+
+### UCR-110-032 — INCORPORATED
+
+- **Status:** `INCORPORATED`。本改訂（SPEC-110 v2.41.0、SPEC-160 v2.20.0）で §47.1（Fields、Input、Event、Create、PATCH、Ordering、NOOP、Allowed origin setting、`published_at`、DB / Audit）、§18.1 `API-IDM-004`（NOOPの記録のtransactionのただし書き）、§61 Acceptance 46・74、`SPEC-160` §37・§59 の80へ反映した（プロジェクト所有者の決定、2026-12-29。`SPEC-000` §8）。新しいerror code・State・Capability・Operation・DB列は追加していない（`400 VALIDATION_FAILED`・`404 RESOURCE_NOT_FOUND`・`409 STATE_CONFLICT`・`409 IDEMPOTENCY_KEY_REUSED`・`422 DOMAIN_RULE_VIOLATION`・`503 TEMPORARY_UNAVAILABLE`・`500 INTERNAL_ERROR` は §21 の既存のcodeである）。Auditの列・`audit_event_type`・`audit_result` は `SPEC-160` §32・§33 の既存のallowlistの値だけを使う。現在の契約は本文を正とし、以下の要求はその経緯の記録である。
+- 対象: SPEC-110 §47.1（`API-ADM-CNT-017`〜`021`）、§18.1 `API-IDM-004`、§61。関連して `SPEC-160` §37 の表のSponsor Logoの行と §59。§41 `API-ADM-READ-004`、§46.1、`SPEC-140` `SEC-WEB-026`、`SPEC-180` §13.2、`SPEC-100` は変更しない。
+- 現在の仕様（改訂前）: §47.1 は、表示名の「trim後1〜200 Unicode code points、`Cc` 禁止」、URLの「1〜2048 code pointsのHTTPS URL」、`link_url` の省略（「createでnull／PATCHで変更なし」）、`expected_updated_at` 不一致と禁止遷移の `409`、許可origin外の `422`、replayの「元の結果へ収束」、公開時の再検証と `published_at` の設定、mutationとAuditの同一transactionを定めていた。一方、FAQ・Announcementについて `UCR-110-027`（§46.1）が定めた次の事項は、Sponsor Logoには定めがなかった（§46.1 の適用範囲はFAQ・Announcementだけである）。trim後の値を保存するか、well-formedでない文字列（lone surrogate）の扱い、URLの前後の空白の扱い、PATCHの `null`、管理のlist・detailと作成でEventが0件の場合（`UCR-110-031` が範囲外とした）、判定の順序、指定した値がすべて現在と同じPATCH（NOOP）の扱いとその記録・Auditのtransaction（`API-IDM-004` のただし書きはFAQ・Announcementだけ）、current stateが既に目標stateの `publication`、`PUBLISH` の再検証が何を検査するか、同じkeyのreplayで何を判定しないか、許可originの設定が不正な場合のstatus、`UNPUBLISH`・`ARCHIVE`・`RESTORE_DRAFT` とPATCHでの `published_at`、Auditの `before_state`・`after_state`・`changed_fields`・`audit_result`、認可を通った後の拒否でAuditを書くか（`SPEC-160` §37 はSponsor Logoの「authenticated rejection」の範囲を絞っていない）。
+- 要求する変更（決定）:
+  1. 項目: `display_name`・`image_url`・`link_url`（`null` でない場合）は、前後の空白をECMAScript `String.prototype.trim()` 相当で除いてから検証し、trim後の値を保存する。いずれもwell-formed（lone surrogateを含まない）に限る。`display_name` はtrim後1〜200 code pointsで `Cc` を含まない。URLはtrim後1〜2048 code pointsで `SEC-WEB-026` のabsolute HTTPS URLとする。反する値（空白だけの値を含む）は補正せず `400 VALIDATION_FAILED` とし、空白だけの `link_url` を `null` に変えない。`sort_order` は0〜2147483647の整数。request digestのbodyは検証・trim後の値とする。bodyの検証はRole + Capabilityの後、照会の前に行い、bodyの誤りは段階3を記録しない（§46.1 の1と同じ）。
+  2. PATCHの `null` は `link_url` だけを受け付けて `NULL` にし、他の編集Fieldの `null` と、編集Fieldのない要求は `400` とする。PATCHは `state`・`published_at` を変えない。
+  3. 管理のlist（`017`）・detail（`018`）は当該Eventの行だけを返し、Eventが0件なら `items: []`・`404` とする。作成（`019`）はEventが0件なら `409 STATE_CONFLICT` とし、行・記録・Auditを作らない（2件以上は §41 `API-ADM-READ-004`）。省略した `link_url` は `null`、`sort_order` は `0` とする。`020`・`021` はEventの件数を判定しない。
+  4. 同じkeyで同じ内容の再送（`API-IDM-006` の2）は、Eventの件数、current state、`expected_updated_at`、許可origin、NOOPを判定せず、行を変えず、記録とAuditを新たに書かず、`200` で記録が参照するLogoの現在の詳細を返す（§46.1 の4と同じ）。返す詳細は §41 `API-ADM-READ-004` で検査する。同じkeyで別の内容は判定せず `409 IDEMPOTENCY_KEY_REUSED`。初回の `020`・`021` は行を `FOR UPDATE` でlockして判定する。
+  5. 初回の `020` は、`404`、`ARCHIVED` の `409`、`expected_updated_at` の不一致の `409`、Bodyに `image_url` があれば値が現在と同じでも許可originと照合（外れは `422`）、指定した編集Fieldの値（trim後）がすべて現在と同じならNOOP、更新の順に判定する。NOOPはUPDATEせず `updated_at` を進めず `200` で現在の詳細を返し、記録は `API-IDM-004` の最小のtransactionではなく、lockして判定したtransactionで `NOOP` のAuditとともに書く（`API-IDM-004` のただし書きと Acceptance 46 に加える）。
+  6. 初回の `021` は、`404`、許可しないcurrent stateの `409`（既に目標stateの場合を含み、別のkeyでも `409`。NOOPはない）、`expected_updated_at` の不一致の `409`、`PUBLISH` の再検証（保存値をtrimせずに1の規則で検査し、`image_url` のoriginを現在の許可originと照合する。反すれば `422`）、遷移の順に判定する。
+  7. 許可originの照合が要る要求（`019`、`image_url` を含む `020`、`PUBLISH` の `021`）は、許可originの設定（`SPEC-180` §13.2）が不正なら `503 TEMPORARY_UNAVAILABLE` とし、行・記録・Auditを残さない。空の設定は正しい設定で、どの画像も `422`。照合が要らない要求は設定の不正によらず処理する。`link_url` は許可originと照合しない。
+  8. `PUBLISH` は遷移のたびに `published_at` をtransactionの時刻へ設定し直す。`UNPUBLISH`・`ARCHIVE`・`RESTORE_DRAFT` とPATCHは `published_at` を変えない（§46.1 の6と同じ）。
+  9. Audit: `target_type=PUBLIC_CONTENT`、`target_ref=logo_ref`、`before_state`・`after_state`（`019` は `before_state` なし・`DRAFT`、`020` は当該行のstate、`021` は遷移の前後）、`changed_fields`（`019` は4つの編集Field、`020` は実際に値が変わったFieldだけ、`021` は `state`、`PUBLISH` は `state` と `published_at`。NOOPは空）、`audit_result`（`COMMITTED`、`020` のNOOPは `NOOP`）、`safe_change_summary` は `{}`。名称・URL・Idempotency-Key・`expected_updated_at` の値を写さない。NOOPのAuditの書込みが失敗した場合も記録ごとrollbackする。authenticated rejectionはCapabilityの拒否（`SPEC-160` §36.3）を指し、認可を通った後の `400`・`404`・`409`・`422`・`503` ではAuditを書かない。同じkeyのreplayは新しいAuditを書かない。`SPEC-160` §37 のSponsor Logoの行と §59 を合わせて改訂する。
+  10. §61 に Acceptance 74 として上記を要約する。
+- 理由: Sponsor Logoの管理APIの振る舞いを仕様から導けるようにし、Web（`SPEC-130` `PG-ADM-027`）とTest（`SPEC-170` `TC-API-006-003`〜`006`）の期待値を決めるため。FAQ・Announcementと同じ考え方（trim後の保存、lone surrogateの `400`、replayで判定しない、PATCHのNOOPとその記録、Capabilityの拒否だけのAudit、`published_at` の保持）をSponsor Logoにも適用し、同じ管理画面での挙動を揃える。URLもtrimするのは、表示名と同じ扱いにして、貼り付けた値の前後の空白で保存できない事態を避けるためであり、trim後の値を検証して保存するので、保存値・検証した値・Browserが使う値は一致する。PostgreSQLの `text` はlone surrogateを表せないため、APIで拒否して黙った置き換えを防ぐ。PATCHで許可originの照合をNOOPの判定より先にするのは、入力の違反をNOOPで隠さないためである。`DB-TIM-004` の「行をUPDATEしない場合は `updated_at` を進めない」とNOOPが整合する。`publication` で既に目標stateの要求を `409` とするのは、§47.1 の許可遷移（`PUBLISH` は `DRAFT→PUBLISHED` のみなど）のとおりで、`PUBLISH` の再検証を省く経路を作らないためである。`PUBLISH` の再検証で保存値をtrimしないのは、APIの書込みは常にtrim後の値を保存するので、前後に空白のある保存値はAPIの外での書込みであり、そのまま公開すると表示に空白が残るためである。許可originの設定の不正は入力の違反ではなく環境の欠陥なので、`API-PUB-012` と同じくfail closedの `503` とする。
+- 検討した別案: (A) URLをtrimせず、前後に空白のある値を `400` とする案（本文の文言に近く、送った値と保存値が一致するが、管理者が貼り付けた値の前後の空白で保存できず、表示名と扱いが分かれる。プロジェクト所有者は採らなかった）。(B) 許可originの照合をNOOPの判定の後にする案（同じ値を送ったPATCHが許可originの変更の後でも `200` になり、入力の違反をNOOPで隠す）。(C) 値が変わらないPATCHでも常にUPDATEして `updated_at` を進める案（保存を押しただけで他の管理者の画面を `409` にする）。(D) 作成時のEvent 0件を `422` または `503` とする案（FAQ・Announcementの `409` と分かれる）。(E) 認可後の `409`・`422` にもAuditを書く案（業務の変更がなく、結果は応答とlogで分かる）。(F) `publication` で既に目標stateの要求を §46.1 の5(a) と同じ `200` のNOOPとする案（§47.1 の許可遷移を書き換えることになり、`PUBLISH` の再検証も行われない。Sponsor Logoは `UNPUBLISH` を別のactionとして持ち、FAQ・Announcementの命令と意味が異なる）。(G) 許可originの設定の不正を `422` とする案（環境の欠陥を管理者の入力の誤りに見せる）。(H) `PUBLISH` の再検証で保存値をtrimしてから検査する案（前後に空白のある保存値がそのまま公開される）。(I) §46.1 を拡張してSponsor Logoを含める案（命令のBody、NOOP、`sort_order`、URL、許可originなどSponsor Logoだけの規則が多く、§46.1 の各項に例外が要る）。いずれも採らなかった。
+- 変更しない場合の影響: Sponsor Logoの作成・編集・公開状態の変更の振る舞いが実装の計画だけで決まり、仕様から期待値を導けない。FAQ・Announcementと同じ管理画面で、同じ操作の結果が資源によって食い違いうる。`SPEC-160` §37 の文言のままでは、Sponsor Logoの認可後の拒否にAuditがないことが仕様違反に見える。
+- 影響を受ける可能性がある仕様書: SPEC-160（§37 のSponsor Logoの行、§59 の80。本改訂で反映。§36.1 は既にSponsor Logoを含む）、SPEC-140（`SEC-WEB-026`、CSPの `img-src`。変更不要）、SPEC-180（§13.2 `SPONSOR_IMAGE_ALLOWED_ORIGINS`。変更不要）、SPEC-100（`DB-SAL-002`・`DB-TIM-004`・`DB-IDM-002`。変更不要）、SPEC-130（`PG-ADM-027`・§57。変更不要。管理画面はtrim前の値を送ってよい）、SPEC-170（`TC-API-006-003`〜`006`。本文の変更は不要で、Test Case IDは実装のWork Planが割り当てる）、SPEC-200（`ACC-BIZ-028`。変更不要）。
+- 範囲外として残す事項: 実装とそのTest。Idempotency-Keyの `400` と段階3の前後（`API-IDM-011` の4のとおりOperationごとの実装に委ねる）。Eventの更新（`API-ADM-CNT-002`）のNOOPを `API-IDM-004` のただし書きに含めるか（`UCR-110-030` の範囲）。APIとCSPの許可originの設定revisionの照合（`SEC-WEB-026`・`SPEC-180` §13.2 の既存の要求のまま）。Auditの書込みの失敗の観測（`SPEC-160` §36・§42 の既存の要求のまま）。
+
+### UCR-110-033 — INCORPORATED
+
+- **Status:** `INCORPORATED`。本改訂（v2.42.0）で §13.1（新設）、§21 の `MALFORMED_REQUEST` の行、§61 Acceptance 76へ反映した（プロジェクト所有者の決定、2026-12-29。`SPEC-000` §8。Issue #201）。新しいerror code・State・Capability・Operation・DB列は追加していない（`400 MALFORMED_REQUEST` は §21 の既存のcodeである）。現在の契約は本文を正とし、以下の要求はその経緯の記録である。
+- 対象: SPEC-110 §13（§13.1 を新設）、§21、§61。`SPEC-140` `SEC-API-015`（malformed JSONをBusiness inputとして処理しない）と `SEC-API-022`（§21 を参照する）は、本改訂と矛盾せず、変更を要しない。
+- 現在の仕様（改訂前）: §21 の `MALFORMED_REQUEST` は「JSON / syntax」とだけ定め、JSONのbodyがUTF-8として正しくないbyte列（不正な先頭byte、途中で切れた多byte文字、overlong表現、surrogateのUTF-8表現 `ED A0 80` など）を含む場合を定めていなかった。`UCR-030-001` と Issue #64 は、この扱いを「API全体の契約」として範囲外にしていた。先頭のBOMの扱いも定めていなかった。実装は、不正なbyte列をU+FFFDへ置き換えた文字列をJSONとして解析し、置き換えた値がbodyのZod検証を通れば成功として保存していた（Pull Request #200 のレビューで検出）。
+- 要求する変更（決定）:
+  1. canonical JSON Operationのbodyは、WHATWG EncodingのUTF-8 decoderをerror mode `fatal` で使ってdecodeし、失敗したbodyを `400 MALFORMED_REQUEST` とする。U+FFFDへの置き換えや該当byteの除去で補正して受け付けない。
+  2. 先頭のBOM 1つは読み飛ばして受け付ける。2つ目以降のBOMはJSONの空白ではないため `400 MALFORMED_REQUEST` とする。改訂前の実装（`Request.text()`、Node.js 24）は先頭のBOMを2つまで除いて受け付けていたため、BOMを2つ付けたbodyは本改訂から `400` になる。JSONの文字列の中のU+FEFFは通常の文字であり、本規則の対象ではない。
+  3. 判定の順序（`413` → `415` → `400 MALFORMED_REQUEST` → `400 VALIDATION_FAILED`）と、拒否した要求がDomain state・Transport Idempotencyの記録・Auditを変えないことは、既存の `MALFORMED_REQUEST` と同じとする。
+  4. JSONのescapeで表したlone surrogate（`UCR-030-001`、Issue #64）、Webhook（§32、`SPEC-120`）、Neon Authへのproxyは対象外とする。
+- 検討した別案: (A) BOMを付けたbodyも `400 MALFORMED_REQUEST` とする案（RFC 8259 §8.1 は送り手にBOMを付けないことを求めるが、受け手が無視することも許す。改訂前に受け付けていた要求が新たに `400` になり、ログインの識別子の読み取り〔`SPEC-140` `SEC-ABU-024`〕の実装が先頭のBOM 1つを読み飛ばすことと扱いが分かれるため、採らなかった）。(B) 置き換えたまま受け付け、各OperationのZodでU+FFFDを拒否する案（利用者が正しく送ったU+FFFDと区別できず、全fieldに規則を足すことになる）。(C) `400 VALIDATION_FAILED` とする案（fieldの値の誤りではなく、bodyの符号化の誤りであり、`SEC-API-022` の「invalid JSON / syntax」に当たる。RFC 8259 §8.1 はJSON textをUTF-8と定める）。(D) `415 UNSUPPORTED_MEDIA_TYPE` とする案（Content-Typeは正しく、中身の誤りなので当たらない）。
+- 理由: 置き換えを許すと、`SPEC-030` §9.2・`BR-SAL-010`・§46.1 などが禁じる「U+FFFDへの置き換えによる補正」が、JSONの解析より前の段階で起き、置き換えた値がbodyの検証を通れば、成功応答とともに送った値と異なる値が保存される。`SEC-API-015` はmalformed JSONをBusiness inputとして処理しないことを求めている。既存の `MALFORMED_REQUEST` の範囲を明確にするだけであり、SemVerはMINOR（受け付ける入力を狭める明確化。`UCR-030-001`、`UCR-180-004` の前例と同じ）とした。
+- 変更しない場合の影響: canonical JSON Operationで、不正なbyte列をU+FFFDへ置き換えた値が当該Operationのbodyの検証を通る場合（ProfileやSponsor Logoの表示名、Eventの名称、Announcementの題名など、文字列のfieldの値の中に不正なbyte列がある場合）、要求が `2xx` で受け付けられ、送った値と異なる値が保存されうる。置き換えた値が検証を通らない場合（Orderの取消・Checkoutのように厳密な `{}` を求めるOperationや、fieldの名前の中に不正なbyte列がある場合など）は、同じ符号化の誤りが `400 MALFORMED_REQUEST` ではなく `400 VALIDATION_FAILED` になる。実装ごとに拒否・置換の扱いが分かれる。
+- 影響を受ける可能性がある仕様書: SPEC-140（`SEC-API-015`・`022`。変更不要）、SPEC-170（Test Case IDは実装のWork Planが割り当てる。本文の変更は不要）、SPEC-200（変更不要）。
+
+### UCR-070-004 — INCORPORATED（SPEC-070起票）
+
+- **Status:** `INCORPORATED`（本改訂 v2.35.0）。§32 手順13・15、§32.1、`API-ADM-REC-004` のPreconditionに、確定の前にStripeからPaymentIntentと `latest_charge` のChargeを取り直し、Business Confirmation transactionがOrder `CONFIRMED` と同じtransactionでPayment Bindingに記録することを加えた。§32.1 に、確定の前提（`SPEC-150` `REL-PAY-017`、`UCR-150-011`）の確認を参照として加えた。HTTP応答・error code・Operationは変えない。要求・理由・検討した別案は `SPEC-070` §55 `UCR-070-004` と `SPEC-150` §67 `UCR-150-011` に記録した。
+
+### UCR-150-011 — INCORPORATED（SPEC-150起票）
+
+- **Status:** `INCORPORATED`（本改訂 v2.35.0）。§32 手順15と §32.1 に、確定のtransactionの前提の確認と、成り立たない場合のOrder・Case・Receipt（`REVIEW_REQUIRED`）の記録を参照として加えた。`API-ADM-REC-004` と §61 Acceptance 71 に、前提が成り立たない場合はCaseをcommitしてから既存の `409 CONSISTENCY_REVIEW_REQUIRED` を返し、Transport Idempotencyの記録を書かないことを加えた（`SPEC-150` `REL-REC-018` の `API-ORD-002` と同じ扱い）。Pull Request #173 のレビューを受けて、Orderの変更は業務更新であり §18.1 `API-IDM-004` と食い違うため、記録は成功の場合と同じ位置でINSERTし、同じcommitで確定する形に改めた。同じレビューを受けて、§32 手順14に、`SPEC-070` §19 の11・12を手順14では確かめず手順15のtransactionが確かめることを加えた（`SPEC-070` `PAY-WHK-017`）。新しいOperation・error code・Stateは加えない。要求・理由・検討した別案は `SPEC-150` §67 `UCR-150-011` に記録した。

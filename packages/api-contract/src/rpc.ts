@@ -1,6 +1,10 @@
 import { type Context, type Env, Hono, type MiddlewareHandler } from "hono";
 import type { z } from "zod";
+import type { createAdminAnnouncementsRpc } from "./admin-announcements-rpc.ts";
+import type { createAdminEventRpc } from "./admin-event-rpc.ts";
+import type { createAdminFaqsRpc } from "./admin-faqs-rpc.ts";
 import type { createAdminRolesRpc } from "./admin-roles-rpc.ts";
+import type { createAdminSponsorLogosRpc } from "./admin-sponsor-logos-rpc.ts";
 import { envelope } from "./envelope.ts";
 import type { createPublicReadRpc } from "./public-rpc.ts";
 import {
@@ -116,6 +120,10 @@ export type AppType = Hono<
   | SchemaOf<ReturnType<typeof createSelfCheckoutRpc>>
   | SchemaOf<ReturnType<typeof createSelfPurchaseStartRpc>>
   | SchemaOf<ReturnType<typeof createSelfCartPurchaseRpc>>
-  | SchemaOf<ReturnType<typeof createAdminRolesRpc>>,
+  | SchemaOf<ReturnType<typeof createAdminRolesRpc>>
+  | SchemaOf<ReturnType<typeof createAdminEventRpc>>
+  | SchemaOf<ReturnType<typeof createAdminSponsorLogosRpc>>
+  | SchemaOf<ReturnType<typeof createAdminFaqsRpc>>
+  | SchemaOf<ReturnType<typeof createAdminAnnouncementsRpc>>,
   "/"
 >;

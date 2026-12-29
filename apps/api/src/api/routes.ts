@@ -138,6 +138,30 @@ export const ROUTES: readonly RouteRegistration[] = Object.freeze([
   },
   {
     method: "GET",
+    path: "/api/v1/public/karaoke/sales",
+    operationId: "API-PUB-006",
+    rateLimitClass: "public_read",
+  },
+  {
+    method: "GET",
+    path: "/api/v1/public/karaoke/days/:date/buckets",
+    operationId: "API-PUB-007",
+    rateLimitClass: "public_read",
+  },
+  {
+    method: "GET",
+    path: "/api/v1/public/karaoke/days/:date/slots",
+    operationId: "API-PUB-008",
+    rateLimitClass: "public_read",
+  },
+  {
+    method: "GET",
+    path: "/api/v1/public/karaoke/slots/:slot_ref",
+    operationId: "API-PUB-009",
+    rateLimitClass: "public_read",
+  },
+  {
+    method: "GET",
     path: "/api/v1/self/principal",
     operationId: "API-AUTH-001",
     rateLimitClass: "self_read",
@@ -180,6 +204,18 @@ export const ROUTES: readonly RouteRegistration[] = Object.freeze([
   },
   {
     method: "GET",
+    path: "/api/v1/admin/faqs",
+    operationId: "API-ADM-CNT-003",
+    rateLimitClass: "self_read",
+  },
+  {
+    method: "GET",
+    path: "/api/v1/admin/faqs/:faq_ref",
+    operationId: "API-ADM-CNT-004",
+    rateLimitClass: "self_read",
+  },
+  {
+    method: "GET",
     path: "/api/v1/admin/role-assignments",
     operationId: "API-ADM-ROL-001",
     rateLimitClass: "self_read",
@@ -197,6 +233,75 @@ export const ROUTES: readonly RouteRegistration[] = Object.freeze([
     operationId: "API-ADM-ROL-003",
     rateLimitClass: "role_assignment",
     resourceReferences: Object.freeze(["target_profile_ref"] as const),
+  },
+  {
+    method: "GET",
+    path: "/api/v1/admin/event",
+    operationId: "API-ADM-CNT-001",
+    rateLimitClass: "self_read",
+  },
+  {
+    method: "PATCH",
+    path: "/api/v1/admin/event",
+    operationId: "API-ADM-CNT-002",
+    rateLimitClass: "admin_mutation",
+    resourceReferences: Object.freeze(["event"] as const),
+  },
+  // SPEC-110 §47.1 / §56.1: the Sponsor Logo reads and writes of the public content administration (API-ADM-CNT-017 to 020).
+  {
+    method: "GET",
+    path: "/api/v1/admin/sponsor-logos",
+    operationId: "API-ADM-CNT-017",
+    rateLimitClass: "self_read",
+  },
+  {
+    method: "GET",
+    path: "/api/v1/admin/sponsor-logos/:logo_ref",
+    operationId: "API-ADM-CNT-018",
+    rateLimitClass: "self_read",
+  },
+  {
+    method: "POST",
+    path: "/api/v1/admin/sponsor-logos",
+    operationId: "API-ADM-CNT-019",
+    rateLimitClass: "admin_mutation",
+    // API-RLC-007: a create has no Stage 3 reference; the empty list declares that.
+    resourceReferences: Object.freeze([] as const),
+  },
+  {
+    method: "PATCH",
+    path: "/api/v1/admin/sponsor-logos/:logo_ref",
+    operationId: "API-ADM-CNT-020",
+    rateLimitClass: "admin_mutation",
+    resourceReferences: Object.freeze(["logo_ref"] as const),
+  },
+  {
+    method: "GET",
+    path: "/api/v1/admin/announcements",
+    operationId: "API-ADM-CNT-009",
+    rateLimitClass: "self_read",
+  },
+  {
+    method: "GET",
+    path: "/api/v1/admin/announcements/:announcement_ref",
+    operationId: "API-ADM-CNT-010",
+    rateLimitClass: "self_read",
+  },
+  // SPEC-110 §46 / §56.1: the Announcement create and update (API-ADM-CNT-011 / 012). A create names no resource.
+  {
+    method: "POST",
+    path: "/api/v1/admin/announcements",
+    operationId: "API-ADM-CNT-011",
+    rateLimitClass: "admin_mutation",
+    // API-RLC-007: a create names no resource, which a resource class declares as an empty list.
+    resourceReferences: Object.freeze([] as const),
+  },
+  {
+    method: "PATCH",
+    path: "/api/v1/admin/announcements/:announcement_ref",
+    operationId: "API-ADM-CNT-012",
+    rateLimitClass: "admin_mutation",
+    resourceReferences: Object.freeze(["announcement_ref"] as const),
   },
   ...authTransportRoutes,
 ]);

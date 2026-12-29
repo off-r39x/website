@@ -66,6 +66,7 @@ import {
   setReservationState,
 } from "../harness/db/owner-order-fixtures.ts";
 import { fingerprintAllTables } from "../harness/db/purchase-eligibility-rows.ts";
+import { BC_INSTANT, setInstant } from "../harness/db/timestamp-range.ts";
 import { createTestRateLimit, peer } from "../harness/rate-limit/api.ts";
 
 const url = process.env.TEST_DATABASE_URL;
@@ -1774,4 +1775,39 @@ describe("TC-REL-DB-009-007 a failure of the Order read is a 503, never a 404 or
       expect(logged).not.toContain("synthetic-owner-order-fault");
       expect(logged).not.toMatch(/select|from app\./i);
     });
+});
+
+describe("TC-API-003-214 an Order detail with an out-of-range instant is 500, never another instant (API-ORD-003, DEV-API-003, SPEC-110 §10, §16, §21)", () => {
+  const expectOutOfRange500 = async (res: Response) => {
+    expect(res.status).toBe(500);
+    const text = await res.text();
+    const body = JSON.parse(text) as { data?: unknown; error: { code: string; details: unknown } };
+    expect(body.error).toMatchObject({ code: "INTERNAL_ERROR", details: null });
+    expect(body).not.toHaveProperty("data");
+    expect(res.headers.get("X-Request-Id")).toBeTruthy();
+    expect(body.error).toMatchObject({ request_id: res.headers.get("X-Request-Id") });
+    for (const marker of ["out-of-range", "0044-03-15"]) expect(text).not.toContain(marker);
+  };
+
+  it("TC-API-003-214 (a) created_at BC is 500, another Order of the same owner is 200 as before, and no row changes", async () => {
+    const owner = await seedOwner(admin);
+    const bad = await entryOnlyOrder(owner, "AWAITING_PAYMENT");
+    const good = await entryOnlyOrder(owner, "AWAITING_PAYMENT");
+    await setInstant(admin, "orders.created_at", bad.id, BC_INSTANT);
+    const before = await fingerprintAllTables(admin);
+    await expectOutOfRange500(await appFor(owner).get(bad.ref));
+    expect((await dataOf(await appFor(owner).get(good.ref))).order_ref).toBe(good.ref);
+    expect(await fingerprintAllTables(admin)).toEqual(before);
+  });
+
+  it("TC-API-003-214 (b) a Karaoke Order whose Slot usage_start is BC is 500, and no row changes", async () => {
+    const owner = await seedOwner(admin);
+    const order = await seedKaraokeOrder(admin, { profile: owner, state: "CONFIRMED" });
+    const item = order.items[0];
+    if (item === undefined) throw new Error("fixture");
+    await setInstant(admin, "karaoke_slots.usage_start", item.slotId, BC_INSTANT);
+    const before = await fingerprintAllTables(admin);
+    await expectOutOfRange500(await appFor(owner).get(order.ref));
+    expect(await fingerprintAllTables(admin)).toEqual(before);
+  });
 });

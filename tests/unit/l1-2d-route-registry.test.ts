@@ -242,3 +242,78 @@ describe("TC-API-004-205 releaseRouteRegistry with the order cancel (PR-L1-2e-3,
     expect(isPurchaseMounted(withCancel({ entryPurchase: false }), "KARAOKE")).toBe(false);
   });
 });
+
+// PR-L2-5d-1 C1 (TC-API-004-205, the Sponsor Logo reads): API-ADM-CNT-017 and API-ADM-CNT-018 (SPEC-110 §47.1, §56.1) are base routes
+// (no release option: an admin read is mounted in every app and answers 503 without its store), so the base ROUTES holds them
+// once each and every release registry holds them as the same entries. Written before the routes are registered: every case
+// fails until PR-L2-5d-1 C4. PR-L2-5d-2 / 5d-3 add the three mutation routes.
+describe("TC-API-004-205 the Sponsor Logo reads are in the base ROUTES and in every release registry (PR-L2-5d-1, SPEC-110 §47.1)", () => {
+  const READS = [
+    { path: "/api/v1/admin/sponsor-logos", operationId: "API-ADM-CNT-017" },
+    { path: "/api/v1/admin/sponsor-logos/:logo_ref", operationId: "API-ADM-CNT-018" },
+  ];
+  it("TC-API-004-205 the base ROUTES has GET /api/v1/admin/sponsor-logos and GET /api/v1/admin/sponsor-logos/:logo_ref once each in class self_read, and the classifier gives them", () => {
+    for (const { path, operationId } of READS) {
+      expect(
+        ROUTES.filter((route) => route.operationId === operationId),
+        operationId,
+      ).toEqual([{ method: "GET", path, operationId, rateLimitClass: "self_read" }]);
+      expect(LOGGED_ROUTE_TEMPLATES.has(path), operationId).toBe(true);
+    }
+    expect(classifyRequest("GET", READS[0]?.path ?? "")).toEqual({
+      classId: "self_read",
+      operationId: "API-ADM-CNT-017",
+    });
+  });
+
+  it("TC-API-004-205 every release registry holds the same two entries (they are not an option), and passes assertRouteRegistry", () => {
+    for (const entryPurchase of [false, true])
+      for (const cartPurchase of [false, true]) {
+        const registry = releaseRouteRegistry({ entryPurchase, cartPurchase });
+        for (const { operationId } of READS) {
+          const inBase = ROUTES.filter((route) => route.operationId === operationId);
+          expect(
+            registry.filter((route) => route.operationId === operationId),
+            `${operationId} ${entryPurchase}/${cartPurchase}`,
+          ).toEqual(inBase);
+        }
+        expect(() => assertRouteRegistry(registry)).not.toThrow();
+      }
+  });
+});
+
+// PR-L2-5d-2 C1 (TC-API-004-205, the Sponsor Logo writes): API-ADM-CNT-019 and 020 are in the base ROUTES (SPEC-110 §47.1,
+// §56.1, API-RLC-001 / 002, DEV-RLM-005). Fails until PR-L2-5d-2 C4.
+describe("TC-API-004-205 the Sponsor Logo writes in the base registry (PR-L2-5d-2)", () => {
+  const WRITES = [
+    ["POST", "/api/v1/admin/sponsor-logos", "API-ADM-CNT-019", "/api/v1/admin/sponsor-logos"],
+    [
+      "PATCH",
+      "/api/v1/admin/sponsor-logos/:logo_ref",
+      "API-ADM-CNT-020",
+      "/api/v1/admin/sponsor-logos/00000000-0000-4000-8000-000000000a01",
+    ],
+  ] as const;
+
+  it("TC-API-004-205 019 and 020 are registered once each in class admin_mutation, in every release registry, and the classifier returns them", () => {
+    for (const [method, path, operationId, concrete] of WRITES) {
+      const found = ROUTES.filter((route) => route.operationId === operationId);
+      expect(found, operationId).toHaveLength(1);
+      expect(found[0], operationId).toMatchObject({
+        method,
+        path,
+        rateLimitClass: "admin_mutation",
+      });
+      expect(classifyRequest(method, concrete), operationId).toEqual({
+        classId: "admin_mutation",
+        operationId,
+      });
+      expect(
+        releaseRouteRegistry({ entryPurchase: true }).filter(
+          (route) => route.operationId === operationId,
+        ),
+        operationId,
+      ).toEqual(found);
+    }
+  });
+});

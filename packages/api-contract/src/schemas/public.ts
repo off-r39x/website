@@ -1,8 +1,8 @@
 import { z } from "zod";
 import { isoUtcTimestampSchema, lowerCaseUuidSchema, moneySchema } from "./common.ts";
 
-// SPEC-110 §26 / §26.1 (UCR-110-013) / §26.2 (UCR-110-015) public read contract: API-PUB-001..005,
-// API-PUB-010..011 and API-PUB-012. Every
+// SPEC-110 §26 / §26.1 (UCR-110-013) / §26.2 (UCR-110-015) / §26.3 (UCR-110-029) public read contract:
+// API-PUB-001..012. Every
 // object is strict and every field a required key; nullable columns are `.nullable()`, never optional
 // (API-PUB-READ-004). No Internal ID, Publication State, administrative timestamp, counter or check-in
 // window is declared, so none can be added without changing the schema (SPEC-110 §9, §55).
@@ -29,6 +29,28 @@ export const publicRefParamSchema = z
 export const announcementRefParamSchema = publicRefParamSchema;
 /** API-PUB-011 Path `goods_ref` (SPEC-110 §26.2). */
 export const goodsRefParamSchema = publicRefParamSchema;
+/** API-PUB-009 Path `slot_ref` (SPEC-110 §26.3, §9 `publicRefInput`). */
+export const slotRefParamSchema = publicRefParamSchema;
+
+const isLeapYear = (year: number) => (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+const daysInMonth = (year: number, month: number) =>
+  month === 2 ? (isLeapYear(year) ? 29 : 28) : [4, 6, 9, 11].includes(month) ? 30 : 31;
+
+/**
+ * A business date as SPEC-110 §10 Date-only `YYYY-MM-DD` (API-PUB-KRK-002): a real calendar date of year
+ * 0001..9999 (PostgreSQL `date` has no year 0, and year 10000 is not a business date). No padding, time part,
+ * other separator or surrounding space is accepted and the value is kept as it is. Pure arithmetic, not
+ * `Date`, so no runtime date quirk can change the answer.
+ */
+export const publicBusinessDateParamSchema = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/)
+  .refine((value) => {
+    const year = Number(value.slice(0, 4));
+    const month = Number(value.slice(5, 7));
+    const day = Number(value.slice(8, 10));
+    return year >= 1 && month >= 1 && month <= 12 && day >= 1 && day <= daysInMonth(year, month);
+  });
 
 // The WHATWG URL parser of the runtime (Node and browsers). This package's lib (ES2023) declares no URL
 // global, so only the members read here are declared, module-scoped.
@@ -63,7 +85,7 @@ const AUTHORITY_WITH_USERINFO = /^https:\/\/[^/]*@/i;
  * rule as the Web's sponsor area model; the image origin is checked against the
  * environment allowlist (`SPONSOR_IMAGE_ALLOWED_ORIGINS`, the CSP's `img-src`) by the API service, not by this schema.
  */
-function isSponsorLogoUrl(value: string): boolean {
+export function isSponsorLogoUrl(value: string): boolean {
   if (UNSAFE_URL_CHARACTERS.test(value) || !HTTPS_AUTHORITY_PREFIX.test(value)) return false;
   if (AUTHORITY_WITH_USERINFO.test(value)) return false;
   let url: InstanceType<typeof URL>;
@@ -201,3 +223,97 @@ export const publicSponsorLogoListSchema = z.strictObject({
   ),
 });
 export type PublicSponsorLogoList = z.infer<typeof publicSponsorLogoListSchema>;
+
+// ---- SPEC-110 §26.3 (UCR-110-029) Karaoke public read: API-PUB-006..009 ------------------------------------
+// The sales guide, the hour buckets, the Slots and the Slot detail. No Slot `state`, `cycle_end`, Exclusive
+// Scope, counter, `sale_control_state`, configuration ref, previous / next date, timestamp or Internal ID is
+// declared (API-PUB-KRK-006), so none can be added without changing the schema.
+
+const karaokeSalesReasonSchema = z
+  .enum(["SALES_NOT_STARTED", "SALES_CLOSED", "SALES_STOPPED"])
+  .nullable();
+const karaokeSlotReasonSchema = z
+  .enum([
+    "HELD",
+    "SOLD",
+    "SALES_STOPPED",
+    "SALES_NOT_STARTED",
+    "SALES_CLOSED",
+    "PAYMENT_WINDOW_TOO_SHORT",
+  ])
+  .nullable();
+// The two standard minutes are fixed by the database (CHECK = 15 and = 5). Declared as a number refined to the
+// value, not as a literal type, so a producer (and the test fixtures) may type the field as a plain number.
+const exactlyNumber = (value: number) => z.number().refine((candidate) => candidate === value);
+const purchaseLimitSchema = z.number().int().min(1).max(INT32_MAX);
+
+/** API-PUB-006. `sale_dates`: the distinct business dates of every Slot, ascending (API-PUB-KRK-002). */
+export const publicKaraokeSalesSchema = z
+  .strictObject({
+    name: z.string(),
+    unit_price: moneySchema,
+    sales_starts_at: isoUtcTimestampSchema,
+    sales_ends_at: isoUtcTimestampSchema,
+    purchase_limit: purchaseLimitSchema,
+    standard_usage_minutes: exactlyNumber(15),
+    standard_maintenance_minutes: exactlyNumber(5),
+    availability: availabilitySchema,
+    unavailable_reason: karaokeSalesReasonSchema,
+    sale_dates: z
+      .array(publicBusinessDateParamSchema)
+      .refine((dates) =>
+        dates.every((date, index) => index === 0 || (dates[index - 1] ?? "") < date),
+      ),
+  })
+  .refine(consistentAvailability);
+export type PublicKaraokeSales = z.infer<typeof publicKaraokeSalesSchema>;
+
+/** API-PUB-007: only hours that have a Slot, ascending; `available_count <= total_count` (KRK-AVL-004). */
+export const publicKaraokeBucketListSchema = z.strictObject({
+  items: z
+    .array(
+      z
+        .strictObject({
+          hour: z.number().int().min(0).max(23),
+          total_count: z.number().int().min(1).max(INT32_MAX),
+          available_count: z.number().int().min(0).max(INT32_MAX),
+        })
+        .refine((bucket) => bucket.available_count <= bucket.total_count),
+    )
+    .refine((items) =>
+      items.every((item, index) => index === 0 || (items[index - 1]?.hour ?? 99) < item.hour),
+    ),
+});
+export type PublicKaraokeBucketList = z.infer<typeof publicKaraokeBucketListSchema>;
+
+/** SPEC-110 §27 (API-PUB-008): one Slot. */
+export const publicKaraokeSlotSchema = z
+  .strictObject({
+    slot_ref: lowerCaseUuidSchema,
+    usage_start: isoUtcTimestampSchema,
+    usage_end: isoUtcTimestampSchema,
+    availability: availabilitySchema,
+    unavailable_reason: karaokeSlotReasonSchema,
+  })
+  .refine(consistentAvailability);
+export type PublicKaraokeSlot = z.infer<typeof publicKaraokeSlotSchema>;
+
+/** API-PUB-008. */
+export const publicKaraokeSlotListSchema = z.strictObject({
+  items: z.array(publicKaraokeSlotSchema),
+});
+export type PublicKaraokeSlotList = z.infer<typeof publicKaraokeSlotListSchema>;
+
+/** API-PUB-009: the §27 Slot plus the configuration's `unit_price` and `purchase_limit`. */
+export const publicKaraokeSlotDetailSchema = z
+  .strictObject({
+    slot_ref: lowerCaseUuidSchema,
+    usage_start: isoUtcTimestampSchema,
+    usage_end: isoUtcTimestampSchema,
+    availability: availabilitySchema,
+    unavailable_reason: karaokeSlotReasonSchema,
+    unit_price: moneySchema,
+    purchase_limit: purchaseLimitSchema,
+  })
+  .refine(consistentAvailability);
+export type PublicKaraokeSlotDetail = z.infer<typeof publicKaraokeSlotDetailSchema>;

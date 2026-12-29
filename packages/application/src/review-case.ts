@@ -262,3 +262,29 @@ export const orderReleaseCounterCaseInputSchema = z.strictObject({
   targetRefs,
 });
 export type OrderReleaseCounterCaseInput = z.infer<typeof orderReleaseCounterCaseInputSchema>;
+
+// SPEC-150 REL-PAY-017 / REL-REC-021 (UCR-150-011): the Case a Business Confirmation transaction opens when a
+// precondition does not hold after its locks. It has its own input, apart from the generic one: the adapter builds the
+// dedupe key `r150:PAY_CONFIRMATION_INCONSISTENT:order:<order_ref>:epoch-<n>` (a caller supplies no key, DB-XFN-004),
+// the targets are order_id and payment_binding_id (SPEC-100 section 43), and details are {"condition": ...} only: no
+// amount, quantity, counter value, Stripe identifier or URL (REL-REC-008). The caller counts <n> (resolved Cases of the
+// same reason and Order plus one) under the Order lock. The condition is not part of the key.
+export const PAYMENT_CONFIRMATION_CONDITIONS = [
+  "ORDER_PURPOSE_MISMATCH",
+  "ORDER_TOTAL_MISMATCH",
+  "BINDING_AMOUNT_MISMATCH",
+  "ALLOCATION_NOT_HELD",
+  "OFFERING_COUNTER_INSUFFICIENT",
+  "PAYMENT_REFERENCE_CONFLICT",
+] as const;
+/** REL-PAY-017: the table order is the priority (the first that does not hold is used). */
+export type PaymentConfirmationCondition = (typeof PAYMENT_CONFIRMATION_CONDITIONS)[number];
+
+export const paymentConfirmationCaseInputSchema = z.strictObject({
+  orderId,
+  paymentBindingId,
+  orderRef: lowerUuid,
+  epoch: authEpoch,
+  condition: z.enum(PAYMENT_CONFIRMATION_CONDITIONS),
+});
+export type PaymentConfirmationCaseInput = z.infer<typeof paymentConfirmationCaseInputSchema>;

@@ -464,6 +464,12 @@ describe("TC-API-009-004 route registry and Rate Limit class of the six public r
     // expectations changed by the specification; the six Operations above are unchanged.
     "API-PUB-010": "/api/v1/public/goods",
     "API-PUB-011": "/api/v1/public/goods/:goods_ref",
+    // 仕様による変更（UCR-110-029）: PR-GK-5 (SPEC-110 §26.3) registers the four Karaoke reads after API-PUB-011.
+    // These expectations changed by the specification; the eight Operations above are unchanged.
+    "API-PUB-006": "/api/v1/public/karaoke/sales",
+    "API-PUB-007": "/api/v1/public/karaoke/days/:date/buckets",
+    "API-PUB-008": "/api/v1/public/karaoke/days/:date/slots",
+    "API-PUB-009": "/api/v1/public/karaoke/slots/:slot_ref",
   };
 
   it("registers the six routes as GET with their Operation ID and class public_read, once each, in ROUTES", () => {
@@ -480,7 +486,8 @@ describe("TC-API-009-004 route registry and Rate Limit class of the six public r
 
   it("none has resource references (no Stage 3 rule: API-RLC-005) and no other public path or method is registered", () => {
     const publicRoutes = ROUTES.filter((r) => r.path.startsWith("/api/v1/public"));
-    expect(publicRoutes).toHaveLength(8); // the six of PR-L2-3 and the two Goods reads of PR-GK-4
+    // 仕様による変更（UCR-110-029）: the six of PR-L2-3, the two Goods reads of PR-GK-4 and the four Karaoke reads of PR-GK-5.
+    expect(publicRoutes).toHaveLength(12);
     for (const route of publicRoutes) expect(route).not.toHaveProperty("resourceReferences");
     expect(ROUTES.filter((r) => r.path.startsWith("/api/v1/public") && r.method !== "GET")).toEqual(
       [],
@@ -516,12 +523,42 @@ describe("TC-API-009-004 route registry and Rate Limit class of the six public r
       "/api/v1/public/events",
       "/api/v1/public/announcements/a/b",
       "/api/v1/public/goods/a/b",
-      "/api/v1/public/karaoke/sales",
+      // 仕様による変更（UCR-110-029）: /api/v1/public/karaoke/sales is now API-PUB-006; only the paths around the
+      // four Karaoke templates stay unclassified.
+      "/api/v1/public/karaoke",
+      "/api/v1/public/karaoke/",
+      "/api/v1/public/karaoke/sales/x",
+      "/api/v1/public/karaoke/days",
+      "/api/v1/public/karaoke/days/2030-06-15",
+      "/api/v1/public/karaoke/days/2030-06-15/hours",
+      "/api/v1/public/karaoke/days/2030-06-15/slots/x",
+      "/api/v1/public/karaoke/slots",
+      "/api/v1/public/karaoke/slots/00000000-0000-4000-8000-000000000051/x",
     ])
       expect(classifyRequest("GET", path), path).toBeUndefined();
   });
 
-  it("the completion log route templates carry each of the six once and none with a concrete ref", () => {
+  it("classifyRequest answers public_read and the Operation ID for GET and HEAD of the four Karaoke reads (UCR-110-029), the date and slot_ref in any form, and nothing for another method", () => {
+    const karaoke = [
+      ["API-PUB-006", "/api/v1/public/karaoke/sales"],
+      ["API-PUB-007", "/api/v1/public/karaoke/days/2030-06-15/buckets"],
+      ["API-PUB-007", "/api/v1/public/karaoke/days/not-a-date/buckets"],
+      ["API-PUB-008", "/api/v1/public/karaoke/days/2030-06-15/slots"],
+      ["API-PUB-009", "/api/v1/public/karaoke/slots/00000000-0000-4000-8000-000000000051"],
+      ["API-PUB-009", "/api/v1/public/karaoke/slots/00000000-0000-4000-8000-00000000005A"],
+    ] as const;
+    for (const [operationId, path] of karaoke) {
+      for (const method of ["GET", "HEAD"])
+        expect(classifyRequest(method, path), `${method} ${path}`).toEqual({
+          classId: "public_read",
+          operationId,
+        });
+      for (const method of ["POST", "PUT", "PATCH", "DELETE"])
+        expect(classifyRequest(method, path), `${method} ${path}`).toBeUndefined();
+    }
+  });
+
+  it("the completion log route templates carry each of the twelve once and none with a concrete ref", () => {
     for (const template of Object.values(TEMPLATES))
       expect([...LOGGED_ROUTE_TEMPLATES].filter((t) => t === template)).toHaveLength(1);
     expect([...LOGGED_ROUTE_TEMPLATES].filter((t) => t.includes(ANNOUNCEMENT_REFS[0]))).toEqual([]);

@@ -37,6 +37,7 @@ import {
   seedMember,
   storedRoleAssignments,
 } from "../harness/db/role-assignment-fixtures.ts";
+import { BC_INSTANT, setInstant } from "../harness/db/timestamp-range.ts";
 
 const url = process.env.TEST_DATABASE_URL;
 const caPath = process.env.TEST_DATABASE_CA;
@@ -939,5 +940,55 @@ describe("TC-TST-OBS-005-002 an Audit Event that cannot be written leaves the re
       await proxy.close();
     }
     expect(await auditCount()).toBe(start + 1);
+  });
+});
+
+// Issue #184: the mutation commits (the current general rule, plan O-2 A) and the response that cannot express the stored
+// instant is a 500; the replay of the same key is a 500 too and writes nothing more.
+describe("TC-API-ADM-ROL-002-009 a grant that finds an assignment whose granted_at is out of range is 500, keeps its record and does not write again on replay (API-ADM-ROL-002, API-IDM-004, DEV-API-003, SPEC-110 §10, §21)", () => {
+  it("TC-API-ADM-ROL-002-009 another key on the ACTIVE assignment: 500 INTERNAL_ERROR, one replay record and one NOOP Audit Event; the same key again is 500 with the same counts", async () => {
+    const { a, t } = await scene();
+    const staff = await giveRole(admin, t, "STAFF");
+    await setInstant(admin, "role_assignments.granted_at", staff.ref, BC_INSTANT);
+    const send = () => appFor(a).grant({ target_profile_ref: t.ref, role: "STAFF" });
+    const res = await send();
+    expect(res.status).toBe(500);
+    const text = await res.text();
+    expect(JSON.parse(text)).toMatchObject({ error: { code: "INTERNAL_ERROR", details: null } });
+    expect(text).not.toContain("out-of-range");
+    expect(res.headers.get("X-Request-Id")).toBeTruthy();
+    expect(JSON.parse(text).error.request_id).toBe(res.headers.get("X-Request-Id"));
+    expect(await roleRecords(admin, "API-ADM-ROL-002")).toHaveLength(1);
+    expect((await roleAuditRows(admin, ADMIN_OPS)).map((row) => row.audit_result)).toEqual([
+      "NOOP",
+    ]);
+    const counts = await roleWorldCounts(admin);
+    expect((await send()).status).toBe(500);
+    expect(await roleWorldCounts(admin)).toEqual(counts);
+    expect((await rowsOf(t)).map((row) => row.state)).toEqual(["ACTIVE"]);
+  });
+});
+
+describe("TC-API-ADM-ROL-003-005 a deactivation of an assignment whose granted_at is out of range commits and answers 500 (API-ADM-ROL-003, API-IDM-004, DEV-API-003, SPEC-110 §10, §21)", () => {
+  it("TC-API-ADM-ROL-003-005 the row is REVOKED with one Audit Event and one record, the answer is 500 INTERNAL_ERROR; the same key again is 500 and writes nothing", async () => {
+    const { a, t } = await scene();
+    const staff = await giveRole(admin, t, "STAFF");
+    await setInstant(admin, "role_assignments.granted_at", staff.ref, BC_INSTANT);
+    const send = () => appFor(a).deactivate(staff.ref);
+    const res = await send();
+    expect(res.status).toBe(500);
+    const text = await res.text();
+    expect(JSON.parse(text)).toMatchObject({ error: { code: "INTERNAL_ERROR", details: null } });
+    expect(text).not.toContain("out-of-range");
+    expect(res.headers.get("X-Request-Id")).toBeTruthy();
+    expect(JSON.parse(text).error.request_id).toBe(res.headers.get("X-Request-Id"));
+    expect((await rowsOf(t)).map((row) => row.state)).toEqual(["REVOKED"]);
+    expect(await roleRecords(admin, "API-ADM-ROL-003")).toHaveLength(1);
+    expect((await roleAuditRows(admin, ADMIN_OPS)).map((row) => row.audit_result)).toEqual([
+      "COMMITTED",
+    ]);
+    const counts = await roleWorldCounts(admin);
+    expect((await send()).status).toBe(500);
+    expect(await roleWorldCounts(admin)).toEqual(counts);
   });
 });

@@ -533,6 +533,8 @@ export interface RoleAssignmentRigOptions {
   /** The app's list cursor key (default: fill 13, version 1). */
   readonly cursorKey?: CursorKey;
   readonly overrides?: Record<string, unknown>;
+  /** More createApp dependencies (for example the audit write failure metrics). */
+  readonly dependencies?: Record<string, unknown>;
   readonly drain?: boolean;
   readonly allowedHosts?: readonly string[];
 }
@@ -551,7 +553,7 @@ export interface RoleAssignmentRig extends OwnerOrderRig {
   ): Promise<Response>;
   /** The same with a raw string body (so that JSON escapes and duplicate keys can be sent verbatim). */
   grantRaw(
-    body: string,
+    body: string | Uint8Array<ArrayBuffer>,
     key?: string | null,
     headers?: Record<string, string | undefined>,
   ): Promise<Response>;
@@ -564,7 +566,7 @@ export interface RoleAssignmentRig extends OwnerOrderRig {
   /** The same with a raw string body (PR-L2-4b F-1: an empty body, duplicate keys, a field the strict `{}` refuses). */
   deactivateRaw(
     roleAssignmentRef: string,
-    body: string,
+    body: string | Uint8Array<ArrayBuffer>,
     key?: string | null,
     headers?: Record<string, string | undefined>,
   ): Promise<Response>;
@@ -597,7 +599,10 @@ export function roleAssignmentRig(options: RoleAssignmentRigOptions = {}): RoleA
     ...(options.overrides === undefined ? {} : { overrides: options.overrides }),
     ...(options.drain === undefined ? {} : { drain: options.drain }),
     ...(options.allowedHosts === undefined ? {} : { allowedHosts: options.allowedHosts }),
-    dependencies: options.omitStore ? {} : { roleAssignments: roles },
+    dependencies: {
+      ...(options.omitStore ? {} : { roleAssignments: roles }),
+      ...(options.dependencies ?? {}),
+    },
   });
   return {
     ...base,
