@@ -512,7 +512,7 @@ describe("TC-API-003-202 (e) a page read, then a new Order: the rest of the walk
   });
 });
 
-// PR #151 review (F-3, A-1), revised by PR-SL-2: SPEC-100 DB-SAL-003 (migration 0022) refuses an empty Snapshot name, so
+// PR #151 review (F-3, A-1), revised by PR-SL-2: SPEC-100 DB-SAL-003 (migration 0024) refuses an empty Snapshot name, so
 // the case now stores the longest name BR-SAL-010 allows (200 code points with four-byte characters and inner U+0020 /
 // U+3000): the page that holds it is a 200 together with the Profile's other Order, and the name is shown unchanged.
 // A new Profile keeps the counts of the cases above unchanged.

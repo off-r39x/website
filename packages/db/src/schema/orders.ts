@@ -18,7 +18,7 @@ import { entryTicketOfferings, goods, saleAmountLimitRule, saleNameRule } from "
 
 // SPEC-100 §16 `app.orders`, §17 `app.order_items` and §18 `app.entry_sales_allocations` (Part V Order /
 // Allocation). These declarations exist for types and queries; the DDL source of truth is
-// migrations/0006_orders_payments.sql, and 0022_sale_name_amount_limits.sql for the DB-SAL-003 / DB-MNY-003
+// migrations/0006_orders_payments.sql, and 0024_sale_name_amount_limits.sql for the DB-SAL-003 / DB-MNY-003
 // CHECKs (SPEC-100 §57, DB-MIG-002). Every constraint carries its explicit name
 // (DB-ARC-007) and the SQL text equals the migration's. State and Purpose names are SPEC-030's (DB-STA-001); the
 // DB CHECK guards the allowed values and the repository guards transitions with conditional updates (DB-STA-002).

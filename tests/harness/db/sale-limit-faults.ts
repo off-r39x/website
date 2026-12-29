@@ -1,7 +1,7 @@
 import type { Client } from "pg";
 
 // UCR-030-005 / UCR-030-006 test harness: the stored-data defence of BR-SAL-010 and BR-SAL-011 (SPEC-100 DB-SAL-003 and
-// DB-MNY-003) is a set of CHECK constraints (migration 0022, PR-SL-2), a last line of defence. The purchase-start
+// DB-MNY-003) is a set of CHECK constraints (migration 0024, PR-SL-2), a last line of defence. The purchase-start
 // transaction must not wait for their 23514 (SPEC-110 section 28), and a name or an amount that breaks the rule can only
 // reach it when a row that already breaks the rule is stored. A test therefore needs a test database in which those
 // constraints are absent, so that it can store such a row and watch the transaction refuse it. dropSaleLimitChecks

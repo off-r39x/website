@@ -268,7 +268,7 @@ const ordersTable = table(
       allowlist("ck_orders_state", "state", ORDER_STATES),
       currencyCheck(ORDERS),
       check("ck_orders_total_amount", "(total_amount >= 0)", "total_amount >= 0"),
-      // PR-SL-2 (migration 0022): SPEC-100 DB-MNY-003.
+      // PR-SL-2 (migration 0024): SPEC-100 DB-MNY-003.
       saleCheck(
         "ck_orders_total_amount_limit",
         saleAmountLimitDefinition("total_amount"),
@@ -386,7 +386,7 @@ const orderItemsTable = table(
       check("ck_order_items_unit_amount", "(unit_amount >= 0)", "unit_amount >= 0"),
       currencyCheck(ORDER_ITEMS),
       check("ck_order_items_source", SOURCE_DEFINITION, SOURCE_DECLARED),
-      // PR-SL-2 (migration 0022): SPEC-100 DB-SAL-003 and DB-MNY-003.
+      // PR-SL-2 (migration 0024): SPEC-100 DB-SAL-003 and DB-MNY-003.
       saleCheck(
         "ck_order_items_item_name_snapshot",
         saleNameDefinition("item_name_snapshot"),
@@ -702,7 +702,7 @@ export const GOLDEN_TABLES: readonly GoldenTable[] = [
 
 /**
  * Sizes counted by hand from SPEC-100 §16-§18 and §20-§23 and the plan (guards against empty comparisons):
- * columns, constraints (PK + UNIQUE + FK + CHECK; migration 0022 adds the four DB-SAL-003 / DB-MNY-003 CHECKs of
+ * columns, constraints (PK + UNIQUE + FK + CHECK; migration 0024 adds the four DB-SAL-003 / DB-MNY-003 CHECKs of
  * orders and order_items) and indexes (PK + UNIQUE + the §45 indexes) per table.
  */
 export const SPEC_COLUMN_COUNTS = [12, 13, 10, 11, 15, 13, 15];
