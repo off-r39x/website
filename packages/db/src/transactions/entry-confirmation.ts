@@ -37,7 +37,7 @@ import { openPaymentConfirmationCase } from "../consistency-review-cases.ts";
 import { isDatabaseTemporaryFailure } from "../errors.ts";
 import { enqueueNotificationRequest } from "../notification-requests.ts";
 import { transaction } from "../transaction.ts";
-import { advanceUpdatedAtSql } from "../updated-at.ts";
+import { advanceUpdatedAtSql, timestampWireSql } from "../updated-at.ts";
 
 export type {
   ConfirmEntryPurchaseInput,
@@ -61,8 +61,6 @@ const REFERENCE_CONSTRAINTS: readonly string[] = [
   "uq_payment_bindings_stripe_charge_id",
 ];
 const TERMINAL: readonly string[] = ["PAYMENT_FAILED", "CANCELED", "EXPIRED"];
-const WIRE_MS = (column: string) =>
-  `to_char(${column} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`;
 
 /**
  * REL-PAY-017 / DB-PAY-008: true for the 23505 of the Binding correlation UPDATE (another Binding took the same
@@ -441,7 +439,7 @@ async function confirmOnTransaction(
       `UPDATE app.orders o SET state = 'CONFIRMED', confirmed_at = transaction_timestamp(),
               updated_at = transaction_timestamp()
         WHERE o.id = $1::bigint AND o.state IN ('AWAITING_PAYMENT', 'REVIEW_REQUIRED')
-        RETURNING ${WIRE_MS("o.confirmed_at")} AS confirmed_at`,
+        RETURNING ${timestampWireSql("o.confirmed_at")} AS confirmed_at`,
       [order.id],
     )
   )[0];
