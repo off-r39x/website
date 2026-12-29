@@ -146,21 +146,54 @@ describe("TC-API-ADM-CNT-011-003 an ill-formed request is refused before the sto
   });
 
   it("TC-API-ADM-CNT-011-003 a caller without public_content.manage is 403 AUTHORIZATION_DENIED whatever the body or the key, and no token is 401: nothing reaches the store", async () => {
-    for (const operation of OPERATIONS) {
-      for (const kind of ["staff_only", "no_role"] as const) {
+    // The refusal is recorded for the Operation that was asked: 012 names the row by the lower-cased reference of the path, 011
+    // names none (SPEC-160 §36.3, §37, SPEC-110 §46.1 の10).
+    expect(TARGET.toUpperCase()).not.toBe(TARGET);
+    const refused = [
+      [
+        "API-ADM-CNT-011",
+        "011",
+        (r: AnnouncementRig, text: string) => r.createRaw(text, null),
+        null,
+      ],
+      [
+        "API-ADM-CNT-012",
+        "012",
+        (r: AnnouncementRig, text: string) => r.updateRaw(TARGET, text, null),
+        TARGET,
+      ],
+      [
+        "API-ADM-CNT-012",
+        "012 upper-case reference",
+        (r: AnnouncementRig, text: string) => r.updateRaw(TARGET.toUpperCase(), text, null),
+        TARGET,
+      ],
+    ] as const;
+    for (const [operationId, name, send, targetRef] of refused)
+      for (const [kind, actorType] of [
+        ["staff_only", "STAFF"],
+        ["no_role", "AUTHENTICATED_USER"],
+      ] as const)
         for (const text of ["{title", JSON.stringify({ state: "PUBLISHED" })]) {
           const r = rigAs(kind);
-          const res = await operation.raw(r, text, {}, null);
-          await expectError(
-            res,
-            403,
-            "AUTHORIZATION_DENIED",
-            `${operation.operationId} ${kind} ${text}`,
-          );
-          expect(storeCalls(r), kind).toBe(0);
-          expect(r.denials.calls, kind).toHaveLength(1);
+          const label = `${name} ${kind} ${text}`;
+          const res = await send(r, text);
+          await expectError(res, 403, "AUTHORIZATION_DENIED", label);
+          expect(storeCalls(r), label).toBe(0);
+          expect(r.denials.calls, label).toEqual([
+            {
+              operationId,
+              capability: "public_content.manage",
+              requestId: res.headers.get("X-Request-Id"),
+              operationExecutionId: expect.stringMatching(UUID),
+              actorType,
+              actorProfileRef: PROFILE_REF,
+              targetType: "PUBLIC_CONTENT",
+              targetRef,
+            },
+          ]);
         }
-      }
+    for (const operation of OPERATIONS) {
       const r = rigOf();
       await expectError(
         await operation.send(r, KEY, { Authorization: undefined }),

@@ -56,6 +56,7 @@ vi.setConfig({ testTimeout: 60000 });
 const WEB = "https://web.example.test";
 const API = "https://api.example.test";
 const ADMIN_PROFILE = ref(0xa01);
+const ADMIN_SUBJECT = ref(0xab1);
 const EVENT_REF = ref(0xe01);
 const OTHER_EVENT_REF = ref(0xe02);
 const TARGET = ref(0xc01);
@@ -97,7 +98,7 @@ beforeEach(async () => {
   ]);
   await admin.query(
     "INSERT INTO app.business_profiles(public_ref, auth_subject) VALUES ($1::uuid, $2::uuid)",
-    [ADMIN_PROFILE, ref(0xab1)],
+    [ADMIN_PROFILE, ADMIN_SUBJECT],
   );
 });
 
@@ -177,11 +178,12 @@ const updateInput = (
 /** A fresh app (and so a fresh rate limit) on `pool`, with a recording logger and Audit failure metric. */
 function appFor(pool: Pool = runtime.pool) {
   const principal = rolePrincipal("admin");
-  const actor = {
-    ...principal,
-    profile: principal.profile && { ...principal.profile, profileRef: ADMIN_PROFILE },
-    profileRef: ADMIN_PROFILE,
-  } as unknown as typeof principal;
+  // The Principal of the seeded Business Profile row: the idempotency record refers to it.
+  const actor: typeof principal = {
+    directory: { authSubject: ADMIN_SUBJECT, emailVerified: true },
+    profile: { id: "1", publicRef: ADMIN_PROFILE, authSubject: ADMIN_SUBJECT },
+    roles: principal.roles,
+  };
   const records: Record<string, unknown>[] = [];
   const metrics = createRecordingAuditWriteFailureMetrics();
   const trs = createTestRateLimit();
@@ -196,7 +198,7 @@ function appFor(pool: Pool = runtime.pool) {
       },
     ),
     auth: {
-      verifier: { verify: async () => ({ subject: principal.profile?.authSubject ?? "" }) },
+      verifier: { verify: async () => ({ subject: ADMIN_SUBJECT }) },
       store: { findByAuthSubject: async () => actor },
     },
     ...{
@@ -488,6 +490,8 @@ interface Subject {
   call(repo: Repository): Promise<AnnouncementCreateResultLike | AnnouncementUpdateResultLike>;
   http(app: ReturnType<typeof appFor>): Promise<Response>;
   readonly successStatus: number;
+  /** What the first committed request leaves; `seeded` are the rows before it (SPEC-110 §46.1 の5 (b)・10, API-IDM-004). */
+  expectCommitted(seeded: StoredAnnouncement[]): Promise<void>;
 }
 
 function auditFailureCases(label: string, subject: Subject): void {
@@ -581,6 +585,7 @@ function auditFailureCases(label: string, subject: Subject): void {
       expect((await subject.http(appFor())).status).toBe(subject.successStatus);
       expect(await audits()).toHaveLength(1);
       expect(await records()).toHaveLength(1);
+      await subject.expectCommitted(before.rows);
     },
   );
 
@@ -689,6 +694,18 @@ describe("TC-API-ADM-CNT-011-102 a create whose Audit Event cannot be written le
     call: (repo) => repo.createAnnouncement(createInput()),
     http: (app) => app.create({ title: "synthetic-created-title", body: "synthetic-created-body" }),
     successStatus: 201,
+    expectCommitted: async () => {
+      const rows = await announcements();
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({
+        title: "synthetic-created-title",
+        body: "synthetic-created-body",
+        state: "DRAFT",
+      });
+      const [event] = await audits();
+      expect(event).toMatchObject(createdAudit(rows[0]?.public_ref));
+      expect(changedFields(event)).toEqual(["body", "title"]);
+    },
   });
 });
 
@@ -1031,6 +1048,17 @@ describe("TC-API-ADM-CNT-012-104 a PATCH whose values are all the current ones i
       call: (repo) => repo.updateAnnouncement(updateInput({ title: OLD_TITLE })),
       http: (app) => app.update(TARGET, noopBody),
       successStatus: 200,
+      expectCommitted: async (seeded) => {
+        const [event] = await audits();
+        expect(event).toMatchObject({
+          audit_result: "NOOP",
+          operation_id: "API-ADM-CNT-012",
+          target_ref: TARGET,
+          changed_fields: [],
+        });
+        expect(await announcements()).toEqual(seeded);
+        expect(await readUpdatedAtMicros(admin, "app.announcements", TARGET)).toBe(SEEDED_AT);
+      },
     });
   });
   describe("TC-API-ADM-CNT-012-104 (d) the Audit of an update that cannot be written", () => {
@@ -1046,6 +1074,19 @@ describe("TC-API-ADM-CNT-012-104 a PATCH whose values are all the current ones i
           expected_updated_at: SEEDED_WIRE,
         }),
       successStatus: 200,
+      expectCommitted: async (seeded) => {
+        const [event] = await audits();
+        expect(event).toMatchObject({
+          audit_result: "COMMITTED",
+          operation_id: "API-ADM-CNT-012",
+          target_ref: TARGET,
+        });
+        expect(changedFields(event)).toEqual(["title"]);
+        const rows = await announcements();
+        expect(rows).toHaveLength(1);
+        expect(rows[0]).toMatchObject({ title: "synthetic-changed-title", body: seeded[0]?.body });
+        expect(await readUpdatedAtMicros(admin, "app.announcements", TARGET)).not.toBe(SEEDED_AT);
+      },
     });
   });
 });
