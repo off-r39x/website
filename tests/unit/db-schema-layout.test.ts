@@ -125,6 +125,9 @@ const contract = JSON.parse(readFileSync(contractUrl, "utf8")) as SchemaContract
 // The updated_at fragments of DB-TIM-004 stay inside packages/db and are not exported from the root.
 // PR-L2-5b-1 adds createFaqItemRepository, the reads of API-ADM-CNT-003 / 004 (38 -> 39 with PR-L2-5c-1 and PR-L2-5a; 39 -> 40 with
 // PR-L2-6).
+// PR-L1-4b adds createEntryConfirmationRepository (the Entry purchase confirmation, SPEC-110 section 32.1),
+// confirmEntryPurchaseOnTransaction (the same transaction on a caller's own, for API-ADM-REC-004) and
+// isPaymentReferenceRace (the REL-PAY-017 23505 of the Binding correlation) (39 -> 42 on dev; 40 -> 43 with PR-L2-6).
 const EXPECTED_ROOT_EXPORTS = [
   "BusinessProfileNotFoundError",
   "DatabaseUnavailableError",
@@ -132,6 +135,7 @@ const EXPECTED_ROOT_EXPORTS = [
   "checkReadiness",
   "classifyDatabaseError",
   "computeMigrationSetHash",
+  "confirmEntryPurchaseOnTransaction",
   "createAnnouncementAdminRepository",
   "createCapabilityDenialRepository",
   "createCheckoutAttemptRepository",
@@ -139,6 +143,7 @@ const EXPECTED_ROOT_EXPORTS = [
   "createCheckoutReconciliationRepository",
   "createCurrentProfileRepository",
   "createDatabase",
+  "createEntryConfirmationRepository",
   "createEntryOfferingAdminRepository",
   "createEntryPurchaseRepository",
   "createEventRepository",
@@ -158,6 +163,7 @@ const EXPECTED_ROOT_EXPORTS = [
   "installIdentityDirectory",
   "isDatabaseTemporaryFailure",
   "isDatabaseUnavailableCode",
+  "isPaymentReferenceRace",
   "migrationIdentity",
   "openConsistencyReviewCase",
   "runMigrations",
@@ -226,13 +232,13 @@ describe("TC-DEV-DB-001-001 db package public surface", () => {
     expect(contract.schemas.map(([name]) => name)).toContain("app");
   });
 
-  it("TC-DEV-DB-001-001 @off-r39x/db root exports exactly the 40 runtime names", async () => {
+  it("TC-DEV-DB-001-001 @off-r39x/db root exports exactly the 43 runtime names", async () => {
     const rootModule = await import("@off-r39x/db");
 
     // (4) runtime exports only; type-only exports are erased and out of scope. Importing the
     // package must not open a connection: createDatabase is never called here.
     expect(Object.keys(rootModule).sort()).toEqual(EXPECTED_ROOT_EXPORTS);
-    expect(EXPECTED_ROOT_EXPORTS).toHaveLength(40);
+    expect(EXPECTED_ROOT_EXPORTS).toHaveLength(43);
     // The schema is intentionally not part of the root surface.
     expect(rootModule).not.toHaveProperty("businessProfiles");
     expect(rootModule).not.toHaveProperty("roleAssignments");
