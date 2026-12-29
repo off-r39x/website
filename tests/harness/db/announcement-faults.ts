@@ -75,10 +75,12 @@ export async function installAnnouncementInsertDelay(
       RETURN NEW;
     END
     $fn$;
-    CREATE TRIGGER delay ${timing} ON ${table} FOR EACH ROW EXECUTE FUNCTION ${schema}.delay()`);
+    CREATE TRIGGER ${schema} ${timing} ON ${table} FOR EACH ROW EXECUTE FUNCTION ${schema}.delay()`);
   return {
     remove: async () => {
-      await admin.query(`DROP TRIGGER IF EXISTS delay ON ${table}; DROP SCHEMA ${schema} CASCADE`);
+      await admin.query(
+        `DROP TRIGGER IF EXISTS ${schema} ON ${table}; DROP SCHEMA ${schema} CASCADE`,
+      );
     },
   };
 }
