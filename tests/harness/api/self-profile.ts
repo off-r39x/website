@@ -277,11 +277,19 @@ export interface SelfProfileRig {
   send(path: string, init?: RequestInit): Promise<Response>;
   get(extraPath?: string, headers?: Record<string, string>): Promise<Response>;
   /** PATCH with a raw string body (so JSON escapes and duplicate keys can be sent verbatim). */
-  patchRaw(body: string, headers?: Record<string, string>, extraPath?: string): Promise<Response>;
+  patchRaw(
+    body: string | Uint8Array<ArrayBuffer>,
+    headers?: Record<string, string>,
+    extraPath?: string,
+  ): Promise<Response>;
   /** PATCH with a JSON-serialised body. */
   patch(body: unknown, headers?: Record<string, string>): Promise<Response>;
   /** POST /api/v1/self/profile/provision (API-AUTH-003); the default body is `{}`. `extraPath` may be a query. */
-  provision(body?: string, headers?: Record<string, string>, extraPath?: string): Promise<Response>;
+  provision(
+    body?: string | Uint8Array<ArrayBuffer>,
+    headers?: Record<string, string>,
+    extraPath?: string,
+  ): Promise<Response>;
 }
 
 export function selfProfileRig(options: RigOptions = {}): SelfProfileRig {

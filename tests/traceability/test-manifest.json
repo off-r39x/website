@@ -20874,6 +20874,52 @@
       "critical": true
     },
     {
+      "test_case_id": "TC-SEC-API-015-001",
+      "level": "API",
+      "suite": "api",
+      "upstream_rule_ids": ["SPEC-110-13.1", "SEC-API-015", "SEC-API-022", "UCR-110-033"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-AUTH-003", "API-AUTH-004", "API-PUR-ELG-001", "API-PUR-ENTRY-001", "API-PUR-CART-001", "API-ORD-002", "API-CHK-001", "API-ADM-ROL-002", "API-ADM-ROL-003", "API-ADM-CNT-002", "API-ADM-CNT-011", "API-ADM-CNT-012", "API-ADM-CNT-019", "API-ADM-CNT-020"],
+      "db_constraint_names": [],
+      "preconditions": "Synthetic createApp harnesses of each Operation with recording stores and the in-memory rate limit; no database or Provider",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [400],
+      "expected_domain_postconditions": [
+        "A body with a byte sequence that is not valid UTF-8 (C3 28, a cut multi-byte character, overlong forms, ED A0 80, above U+10FFFF, a lone continuation byte, FF) is 400 MALFORMED_REQUEST on every Operation that mounts validateJson and is never accepted with U+FFFD; no store, Stage 3 counter or Provider port is called (SPEC-110 section 13.1)"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-SEC-API-015-002",
+      "level": "API",
+      "suite": "api",
+      "upstream_rule_ids": ["SPEC-110-13.1", "SEC-API-015", "SEC-API-022", "UCR-110-033"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-AUTH-004"],
+      "db_constraint_names": [],
+      "preconditions": "Synthetic createApp harness of API-AUTH-004 (self-profile rig) with a recording profile store and the in-memory rate limit; no database or Provider",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [200, 400, 413, 415],
+      "expected_domain_postconditions": [
+        "Valid multi-byte characters (Japanese, a four-byte emoji, U+FFFD sent as EF BF BD, U+FEFF inside a string) are stored exactly as sent; one leading BOM is skipped and a second is 400 MALFORMED_REQUEST; charset=utf-8 decodes the same way; invalid bytes over 64 KiB stay 413 and with text/plain stay 415"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
       "test_case_id": "TC-DEV-API-002-001",
       "level": "Unit",
       "suite": "unit",

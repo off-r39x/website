@@ -413,7 +413,7 @@ export interface AnnouncementRig extends OwnerOrderRig {
   ): Promise<Response>;
   /** The same with the body text as given. */
   createRaw(
-    text: string,
+    text: string | Uint8Array<ArrayBuffer>,
     key?: string | null,
     headers?: Record<string, string | undefined>,
   ): Promise<Response>;
@@ -426,7 +426,7 @@ export interface AnnouncementRig extends OwnerOrderRig {
   ): Promise<Response>;
   updateRaw(
     announcementRef: string,
-    text: string,
+    text: string | Uint8Array<ArrayBuffer>,
     key?: string | null,
     headers?: Record<string, string | undefined>,
   ): Promise<Response>;
