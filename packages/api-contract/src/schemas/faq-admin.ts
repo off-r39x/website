@@ -13,7 +13,7 @@ export const faqRefParamSchema = publicRefParamSchema;
 
 // SPEC-110 §41 API-ADM-READ-004 item 1: a response instant is one of the years 0001-9999. The shared `isoUtcTimestampSchema`
 // accepts year 0000 and stays so, because the request side (`expected_updated_at`) answers year 0000 with 409; only the response
-// instants refuse it here (the same file-local constant as the Announcement and Sponsor Logo schemas).
+// instants refuse it here (the L2-5 common decision of 2026-12-29: each admin content schema keeps such a file-local constant).
 const storedTimestampSchema = isoUtcTimestampSchema.refine((value) => !value.startsWith("0000-"));
 
 // The response schemas are also the check of the stored values (API-ADM-READ-004 item 1): shape and invariants only. The
