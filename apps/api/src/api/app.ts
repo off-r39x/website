@@ -35,6 +35,7 @@ import type {
   CurrentProfileStore,
   EntryPurchaseStore,
   EventAdminStore,
+  FaqItemStore,
   OrderCancellationStore,
   OwnerOrderReadStore,
   PublicContentStore,
@@ -78,6 +79,8 @@ export interface AppDependencies {
   ownerOrders?: OwnerOrderReadStore;
   /** API-ADM-ROL-001 / 002 / 003. Absent => the routes fail closed (503). */
   roleAssignments?: RoleAssignmentStore;
+  /** API-ADM-CNT-003 / 004. Absent => the routes fail closed (503). */
+  faqItems?: FaqItemStore;
   /** API-ADM-CNT-009 to 012. Absent => the routes fail closed (503). */
   announcementAdmin?: AnnouncementAdminStore;
   /** SPEC-160 §36.3: the Audit of a Capability denial of `API-ADM-CNT-*`. Absent => those routes fail closed (503). */

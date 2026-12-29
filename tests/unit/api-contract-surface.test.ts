@@ -297,11 +297,14 @@ describe("TC-DEV-API-002-001 public surface of @off-r39x/api-contract", () => {
   // PR-L2-5a: API-ADM-CNT-001 / 002 (SPEC-110 §46, UCR-110-030) add createAdminEventRpc, adminEventSchema,
   // adminEventUpdateRequestSchema and adminEventQuerySchema (seventy-five) and GET / PATCH /api/v1/admin/event to AppType. These
   // expectations changed by the specification, not by the implementation.
+  // PR-L2-5b-1: API-ADM-CNT-003 / 004 (SPEC-110 §46, §48.3.9) add createAdminFaqsRpc, faqListQuerySchema, faqRefParamSchema,
+  // adminFaqListItemSchema, adminFaqDetailSchema and adminFaqListResponseSchema (eighty-one with the five of PR-L2-5d-1, the four of PR-L2-5c-1 and the four of PR-L2-5a) and the
+  // two FAQ reads to AppType. These expectations changed by the specification (two new Operations), not by the implementation.
   // PR-L2-5c-2: API-ADM-CNT-011 / 012 (SPEC-110 §46, §46.1) add adminAnnouncementCreateRequestSchema and
-  // adminAnnouncementUpdateRequestSchema (seventy-seven). AppType carries POST /api/v1/admin/announcements and PATCH
+  // adminAnnouncementUpdateRequestSchema (eighty-three). AppType carries POST /api/v1/admin/announcements and PATCH
   // /api/v1/admin/announcements/:announcement_ref. These expectations changed by the specification (new Operations), not by the
   // implementation.
-  it("exports exactly the seventy-seven runtime values", async () => {
+  it("exports exactly the eighty-three runtime values", async () => {
     const surface = await import("@off-r39x/api-contract");
     expect(Object.keys(surface).sort()).toEqual([
       "adminAnnouncementCreateRequestSchema",
@@ -312,6 +315,9 @@ describe("TC-DEV-API-002-001 public surface of @off-r39x/api-contract", () => {
       "adminEventQuerySchema",
       "adminEventSchema",
       "adminEventUpdateRequestSchema",
+      "adminFaqDetailSchema",
+      "adminFaqListItemSchema",
+      "adminFaqListResponseSchema",
       "adminSponsorLogoDetailSchema",
       "adminSponsorLogoListResponseSchema",
       "announcementRefParamSchema",
@@ -321,6 +327,7 @@ describe("TC-DEV-API-002-001 public surface of @off-r39x/api-contract", () => {
       "checkoutResponseSchema",
       "createAdminAnnouncementsRpc",
       "createAdminEventRpc",
+      "createAdminFaqsRpc",
       "createAdminRolesRpc",
       "createAdminSponsorLogosRpc",
       "createPublicReadRpc",
@@ -339,6 +346,8 @@ describe("TC-DEV-API-002-001 public surface of @off-r39x/api-contract", () => {
       "errorSchema",
       "errorStatuses",
       "expectedUpdatedAtSchema",
+      "faqListQuerySchema",
+      "faqRefParamSchema",
       "goodsRefParamSchema",
       "listDataSchema",
       "listQuerySchema",
@@ -482,6 +491,9 @@ describe("TC-DEV-API-002-001 public surface of @off-r39x/api-contract", () => {
     // PR-L2-5a: API-ADM-CNT-001 / 002 are part of AppType.
     expectTypeOf(client.api.v1.admin.event.$get).toBeFunction();
     expectTypeOf(client.api.v1.admin.event.$patch).toBeFunction();
+    // PR-L2-5b-1: API-ADM-CNT-003 / 004 are part of AppType.
+    expectTypeOf(client.api.v1.admin.faqs.$get).toBeFunction();
+    expectTypeOf(client.api.v1.admin.faqs[":faq_ref"].$get).toBeFunction();
     // PR-L2-4b: API-ADM-ROL-002 and API-ADM-ROL-003 are part of AppType.
     expectTypeOf(client.api.v1.admin["role-assignments"].$post).toBeFunction();
     expectTypeOf(
