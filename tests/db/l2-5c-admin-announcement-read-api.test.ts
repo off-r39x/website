@@ -348,6 +348,54 @@ describe("TC-API-ADM-CNT-009-103 a stored row the response schema refuses is a 5
       expect(await stored()).toEqual(before);
     },
   );
+
+  // PR #193 review: the list reads `limit + 1` rows, and API-ADM-READ-004 item 1 covers every row read, the look-ahead one too.
+  const lookAhead: [string, State, string | null][] = [
+    ["PUBLISHED with no published_at", "PUBLISHED", null],
+    ["published_at infinity", "PUBLISHED", "infinity"],
+    ["published_at in year 10000", "ARCHIVED", "10000-01-01 00:00:00+00"],
+  ];
+
+  it.each(lookAhead)(
+    "TC-API-ADM-CNT-009-103 (d) %s: the list is 500 when that row is only the look-ahead row of the page, and 200 when the page does not read it",
+    async (label, badState, publishedAt) => {
+      const eventId = await insertEvent(admin, { ref: EVENT_REF });
+      // Never published rows come first (NULLS FIRST), the larger reference first; the refused row is after them.
+      const good = (n: number): Seed => ({
+        ref: ref(n),
+        state: "DRAFT",
+        publishedAt: null,
+        updatedAt: "2026-11-10T00:00:00.000000Z",
+      });
+      await seed(eventId, [good(0xc09)]);
+      await insertAnnouncement(admin, eventId, {
+        ref: ref(0xc05),
+        state: badState,
+        publishedAt,
+        title: BAD_TITLE,
+        body: BAD_BODY,
+      });
+      const absent = [BAD_TITLE, BAD_BODY, "Synthetic title", ref(0xc09), ref(0xc05)];
+      const app = appFor();
+      const two = await stored();
+      // limit 2 returns the row; limit 1 only looks ahead at it.
+      await expectIntegrityFailure(await app.list("?limit=2"), `${label} limit 2`, absent);
+      await expectIntegrityFailure(await app.list("?limit=1"), `${label} limit 1`, absent);
+      expect(await stored()).toEqual(two);
+
+      // One more good row before it: limit 1 reads two good rows and never the refused one (the control).
+      await seed(eventId, [good(0xc08)]);
+      const three = await stored();
+      const page = await dataOf<Page>(await app.list("?limit=1"));
+      expect(
+        page.items.map((item) => item.announcement_ref),
+        label,
+      ).toEqual([ref(0xc09)]);
+      expect(page.page.has_more, label).toBe(true);
+      await expectIntegrityFailure(await app.list("?limit=2"), `${label} third row`, absent);
+      expect(await stored()).toEqual(three);
+    },
+  );
 });
 
 describe("TC-API-ADM-CNT-010-101 the detail of an unpublished Announcement shows its body as stored, and reading writes nothing (API-ADM-CNT-010, ADM-CNT-003, API-ADM-READ-002)", () => {

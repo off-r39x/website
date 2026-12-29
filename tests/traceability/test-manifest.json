@@ -51284,7 +51284,7 @@
         500
       ],
       "expected_domain_postconditions": [
-        "A published_at in year 10000, infinity, -infinity or BC, a PUBLISHED row without published_at and a nil, max or version 0 public_ref make the list that holds the row 500 (and its detail 500 where the reference can be named); a list without it and the other details are 200"
+        "A published_at in year 10000, infinity, -infinity or BC, a PUBLISHED row without published_at and a nil, max or version 0 public_ref make the list that holds the row 500 (and its detail 500 where the reference can be named); a list without it and the other details are 200; (d) a PUBLISHED row without published_at, infinity or year 10000 that is only the limit + 1 look-ahead row makes the list 500 too, and a page that does not read it is 200 (PR #193 review)"
       ],
       "expected_db_postconditions": [
         "Reading changes no row and writes no Audit Event and no idempotency record"
