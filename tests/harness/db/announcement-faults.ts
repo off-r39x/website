@@ -54,6 +54,34 @@ export async function installAnnouncementStatementFault(
 }
 
 /**
+ * Makes every `BEFORE INSERT` on `table` sleep `seconds` inside the writer's transaction (below the 5 s statement timeout), so two
+ * of them reach the 8 s transaction deadline of SPEC-150 section 9 during the second. remove() waits for a sleeping insert.
+ */
+export async function installAnnouncementInsertDelay(
+  admin: Client,
+  table: "app.audit_events" | "app.idempotency_records" | "app.announcements",
+  seconds: number,
+): Promise<{ remove(): Promise<void> }> {
+  if (!(seconds > 0 && seconds < 5))
+    throw new RangeError("seconds must be below the statement timeout");
+  const schema = `r39x_delay_${randomBytes(6).toString("hex")}`;
+  await admin.query(`CREATE SCHEMA ${schema};
+    CREATE FUNCTION ${schema}.delay() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
+      SET search_path = pg_catalog, pg_temp AS $fn$
+    BEGIN
+      PERFORM pg_sleep(${seconds});
+      RETURN NEW;
+    END
+    $fn$;
+    CREATE TRIGGER delay BEFORE INSERT ON ${table} FOR EACH ROW EXECUTE FUNCTION ${schema}.delay()`);
+  return {
+    remove: async () => {
+      await admin.query(`DROP TRIGGER IF EXISTS delay ON ${table}; DROP SCHEMA ${schema} CASCADE`);
+    },
+  };
+}
+
+/**
  * A pool whose `connect()` rejects with a driver error without a server SQLSTATE on its `failOn`-th call (the retry of
  * transaction() after the first attempt), and connects through `pool` otherwise.
  */

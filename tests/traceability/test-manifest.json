@@ -53525,7 +53525,7 @@
       "fault_points": ["FP.AUDIT.INSERT_FAILURE", "FP.DB.AFTER_COMMIT_SENT_BEFORE_ACK"],
       "expected_http": [200, 201, 500, 503],
       "expected_domain_postconditions": [
-        "audit_write_failed only when the Audit INSERT ended the transaction; a retry success, a later connect failure and a later write failure are not; a lost COMMIT answer is commit_unknown and converges"
+        "audit_write_failed only when the Audit INSERT ended the transaction, the transaction deadline reached during the INSERT included; a retry success, a later connect failure, a deadline before the INSERT and a later write failure are not; a lost COMMIT answer is commit_unknown and converges"
       ],
       "expected_db_postconditions": ["A failed Audit leaves no row, record or Audit Event"],
       "expected_provider_postconditions": [],
@@ -53752,7 +53752,7 @@
       "fault_points": [],
       "expected_http": [200, 500],
       "expected_domain_postconditions": [
-        "An update or NOOP of a row the schema refuses is 500; the check sees the advanced updated_at before the commit"
+        "An update or NOOP of a row the schema refuses is 500; the check sees the advanced updated_at before the commit; a row whose updated_at no expected_updated_at can match (infinity, year 10000) is 500, not 409"
       ],
       "expected_db_postconditions": ["No change, record or Audit Event"],
       "expected_provider_postconditions": [],

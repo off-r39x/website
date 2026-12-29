@@ -32,6 +32,7 @@ import { createRecordingAuditWriteFailureMetrics } from "../harness/api/audit-wr
 import { auditWriteFailures } from "../harness/api/role-assignment-rig.ts";
 import {
   failingConnectPool,
+  installAnnouncementInsertDelay,
   installAnnouncementStatementFault,
   rowOrIndexLockWaiters,
 } from "../harness/db/announcement-faults.ts";
@@ -632,6 +633,24 @@ function auditFailureCases(label: string, subject: Subject): void {
     expect(await world()).toEqual(before);
   });
 
+  it(`${label} the transaction deadline reached while the Audit insert runs is audit_write_failed (temporary): the deadline ends the transaction with its own error, not the insert's; nothing is written`, async () => {
+    await subject.seed();
+    const before = await world();
+    // The claim takes 4.5 s and the Audit insert another 4.5 s: the 8 s deadline falls inside the insert.
+    const claim = await installAnnouncementInsertDelay(admin, "app.idempotency_records", 4.5);
+    const insert = await installAnnouncementInsertDelay(admin, "app.audit_events", 4.5);
+    try {
+      expect(await subject.call(repository())).toEqual({
+        status: "audit_write_failed",
+        failure: "temporary",
+      });
+    } finally {
+      await insert.remove();
+      await claim.remove();
+    }
+    expect(await world()).toEqual(before);
+  }, 30_000);
+
   it(`${label} a write after the Audit Event that fails (P0001 on the record's UPDATE) throws as before and is not audit_write_failed; nothing is written and no Audit failure is logged`, async () => {
     await subject.seed();
     const before = await world();
@@ -686,6 +705,22 @@ function auditFailureCases(label: string, subject: Subject): void {
 }
 
 describe("TC-API-ADM-CNT-011-102 a create whose Audit Event cannot be written leaves nothing and reports audit_write_failed, and a lost COMMIT answer is commit_unknown (OBS-AUD-007, API-IDM-004, SPEC-160 §36.1, §42, OBS-ALT-035, FP.AUDIT.INSERT_FAILURE, FP.DB.AFTER_COMMIT_SENT_BEFORE_ACK)", () => {
+  it("TC-API-ADM-CNT-011-102 the transaction deadline reached before the Audit insert starts (in the Announcement INSERT) is unavailable, not audit_write_failed", async () => {
+    await oneEvent();
+    const before = await world();
+    const claim = await installAnnouncementInsertDelay(admin, "app.idempotency_records", 4.5);
+    const insert = await installAnnouncementInsertDelay(admin, "app.announcements", 4.5);
+    try {
+      expect(await repository().createAnnouncement(createInput())).toEqual({
+        status: "unavailable",
+      });
+    } finally {
+      await insert.remove();
+      await claim.remove();
+    }
+    expect(await world()).toEqual(before);
+  }, 30_000);
+
   auditFailureCases("TC-API-ADM-CNT-011-102", {
     operationId: "API-ADM-CNT-011",
     seed: async () => {
@@ -1122,6 +1157,36 @@ describe("TC-API-ADM-CNT-012-105 an update of a row the response schema refuses 
       expect(data.title).toBe("synthetic-changed");
       expect(await records()).toHaveLength(1);
       expect(await audits()).toHaveLength(1);
+    },
+  );
+
+  it.each([
+    ["updated_at infinity", "updated_at = 'infinity'::timestamptz"],
+    ["updated_at year 10000", "updated_at = make_timestamptz(10000, 1, 1, 0, 0, 0, 'UTC')"],
+    ["updated_at -infinity", "updated_at = '-infinity'::timestamptz"],
+    [
+      "ARCHIVED with updated_at infinity",
+      "state = 'ARCHIVED', updated_at = 'infinity'::timestamptz",
+    ],
+  ])(
+    "TC-API-ADM-CNT-012-105 (e) %s: no expected_updated_at can match, and the PATCH is 500, not 409, with no change, record or Audit Event",
+    async (label, sql) => {
+      await seedTarget();
+      await makeInvalid(TARGET, sql);
+      const before = await world();
+      for (const [index, expected] of [SEEDED_WIRE, "9999-12-31T23:59:59.999Z"].entries()) {
+        await expectError(
+          await appFor().update(
+            TARGET,
+            { title: "synthetic-changed", expected_updated_at: expected },
+            `${KEY}-e${index}`,
+          ),
+          500,
+          "INTERNAL_ERROR",
+          `${label} ${expected}`,
+        );
+        expect(await world(), `${label} ${expected}`).toEqual(before);
+      }
     },
   );
 
