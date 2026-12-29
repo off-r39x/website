@@ -83,8 +83,9 @@ export interface AdminSponsorLogosRouteDependencies {
  * response schema (API-ADM-READ-004).
  *
  * The mutations (SPEC-110 §47.1 "Ordering"): the dependencies and the rate limit (503), token, Principal, Email,
- * `public_content.manage`, then the query, the body, the path and the Idempotency-Key (400, nothing counted or read), Stage 3
- * (020 per `logo_ref`; 019 has no resource rule) and the store. An Audit Event that could not be written is logged and counted
+ * `public_content.manage`, then the query, the body and the path (400, nothing counted or read), Stage 3 (020 per `logo_ref`;
+ * 019 has no resource rule), the Idempotency-Key (400, after Stage 3 as in API-ADM-ROL-002 and API-ADM-CNT-002: the project
+ * owner's decision of 2026-12-29) and the store. An Audit Event that could not be written is logged and counted
  * once, then answered 503 when temporary and 500 otherwise (SPEC-160 §36.1, §42).
  */
 export function createAdminSponsorLogosRoutes(dependencies: AdminSponsorLogosRouteDependencies) {
@@ -254,12 +255,12 @@ export function createAdminSponsorLogosRoutes(dependencies: AdminSponsorLogosRou
       },
       body: validateJson(sponsorLogoCreateRequestSchema),
       admission: async (c, next) => {
-        await requireTransportIdempotency("API-ADM-CNT-019", () => ({
-          params: {},
-          query: {},
-          body: createBodyOf(c),
-        }))(c, async () => {
-          await requireResourceRateLimit(requireRateLimit().limiter, () => ({}))(c, next);
+        await requireResourceRateLimit(requireRateLimit().limiter, () => ({}))(c, async () => {
+          await requireTransportIdempotency("API-ADM-CNT-019", () => ({
+            params: {},
+            query: {},
+            body: createBodyOf(c),
+          }))(c, next);
         });
       },
       create: async (c) => {
@@ -285,15 +286,16 @@ export function createAdminSponsorLogosRoutes(dependencies: AdminSponsorLogosRou
       body: validateJson(sponsorLogoUpdateRequestSchema),
       param: logoParam,
       admission: async (c, next) => {
-        await requireTransportIdempotency("API-ADM-CNT-020", () => ({
-          params: { logo_ref: refOf(c) },
-          query: {},
-          body: updateBodyOf(c),
-        }))(c, async () => {
-          await requireResourceRateLimit(requireRateLimit().limiter, () => ({
-            logo_ref: refOf(c),
-          }))(c, next);
-        });
+        await requireResourceRateLimit(requireRateLimit().limiter, () => ({ logo_ref: refOf(c) }))(
+          c,
+          async () => {
+            await requireTransportIdempotency("API-ADM-CNT-020", () => ({
+              params: { logo_ref: refOf(c) },
+              query: {},
+              body: updateBodyOf(c),
+            }))(c, next);
+          },
+        );
       },
       update: async (c) => {
         const mutation = mutationOf(c, "API-ADM-CNT-020");
