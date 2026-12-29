@@ -164,7 +164,8 @@ export function createStripeDouble(options: StripeDoubleOptions = {}) {
   const byId = new Map<string, Record<string, unknown>>();
   const retrieved: { index: number; atMs: number; id: string; authorization: string }[] = [];
   // Faults of the retrieve only (a creation fault never touches a retrieve): the next retrieves answer these errors in order.
-  const retrieveFaults: { status: number; type: string }[] = [];
+  // `stall`: the retrieve is recorded and then hangs until its request is aborted (PR #175 review 3: an in-flight lookup the item's signal ends).
+  const retrieveFaults: ({ status: number; type: string } | { stall: true })[] = [];
   const firedCount = new Map<FaultPoint, number>();
   let sequence = 0;
 
@@ -252,6 +253,7 @@ export function createStripeDouble(options: StripeDoubleOptions = {}) {
         authorization: authorization.startsWith("Bearer sk_test_") ? "test" : "other",
       });
       const retrieveFault = retrieveFaults.shift();
+      if (retrieveFault && "stall" in retrieveFault) return { kind: "hang", honorAbort: true };
       if (retrieveFault)
         return errorResponse(retrieveFault.status, retrieveFault.type, "Synthetic retrieve fault");
       const found = byId.get(id);
@@ -388,7 +390,7 @@ export function createStripeDouble(options: StripeDoubleOptions = {}) {
       record(false);
       body = remember(createSession(form));
       sessions.push({ id: String(body.id), idempotencyKey: key ?? "" });
-      if (key !== null) store.set(key, { normalized, body });
+      if (key !== null) store.set(key, { normalized, body: structuredClone(body) });
       response = ok(body, false);
     }
 
@@ -512,7 +514,7 @@ export function createStripeDouble(options: StripeDoubleOptions = {}) {
     seed(key: string, form: Readonly<Record<string, string>>): void {
       const body = remember(createSession(form));
       sessions.push({ id: String(body.id), idempotencyKey: key });
-      store.set(key, { normalized: normalizeForm(form), body });
+      store.set(key, { normalized: normalizeForm(form), body: structuredClone(body) });
     },
     get requests(): readonly RecordedRequest[] {
       return recorded;
@@ -529,6 +531,10 @@ export function createStripeDouble(options: StripeDoubleOptions = {}) {
           type: status >= 500 ? "api_error" : "invalid_request_error",
         });
     },
+    /** The next retrieve is recorded and then never answers: it ends only when its request is aborted (PR #175 review 3). */
+    stallNextRetrieve(): void {
+      retrieveFaults.push({ stall: true });
+    },
     /** Changes the status a later retrieve of the Session shows (a Session that expired or was paid at Stripe); the url goes with `open`. */
     setSessionStatus(id: string, status: "open" | "complete" | "expired"): void {
       const found = byId.get(id);
@@ -536,6 +542,42 @@ export function createStripeDouble(options: StripeDoubleOptions = {}) {
       found.status = status;
       if (status !== "open") found.url = null;
       if (status === "complete") found.payment_status = "paid";
+    },
+    /**
+     * PR-L1-3d (REL-PAY-014): changes the payment_status a later retrieve shows. `expired` + `unpaid` is the only pair that ends a Checkout
+     * for good (PAY-CHK-007); `expired` + `paid` is a Session the reconciliation must not treat as non-created. `complete` implies `paid`
+     * (setSessionStatus), so only a non-complete Session can be told `unpaid` again here.
+     */
+    setSessionPaymentStatus(id: string, paymentStatus: "paid" | "unpaid"): void {
+      const found = byId.get(id);
+      if (!found) throw new Error("the Session to change was not found");
+      found.payment_status = paymentStatus;
+    },
+    /**
+     * PR-L1-3d (REL-PAY-015 item 1): overwrites fields of the stored Session, so that a later retrieve shows another amount_total,
+     * currency, expires_at or created than the answer of the creation did (a same-key replay still returns the original creation answer, as the real Stripe does). Use `mutatedSuccess` for the answer of the creation alone.
+     */
+    setSessionFields(
+      id: string,
+      patch: Readonly<{
+        amount_total?: number;
+        currency?: string;
+        expires_at?: number;
+        created?: number;
+      }>,
+    ): void {
+      const found = byId.get(id);
+      if (!found) throw new Error("the Session to change was not found");
+      Object.assign(found, patch);
+    },
+    /** The Session ID the next creation will have (a fixture can bind it to another Order beforehand). */
+    peekNextSessionId(): string {
+      return `${sessionIdPrefix}${sequence + 1}`;
+    },
+    /** The ID of the Session stored for an Idempotency-Key, or undefined (a creation that reached Stripe). */
+    sessionIdForKey(key: string): string | undefined {
+      const stored = store.get(key);
+      return stored === undefined ? undefined : String(stored.body.id);
     },
     /** Changes the url a later retrieve of an open Session shows (a malformed answer of the read-only lookup). */
     setSessionUrl(id: string, url: string | null): void {
@@ -552,3 +594,21 @@ export function createStripeDouble(options: StripeDoubleOptions = {}) {
   };
 }
 export type StripeDouble = ReturnType<typeof createStripeDouble>;
+
+/**
+ * PR-L1-3d: a fault for `inject` whose creation answer carries other values (REL-PAY-015 item 1: the amount, the currency, the
+ * `expires_at` the request sent, or `created`). Only the answer of this creation changes; the stored Session, and so the lookup, keep
+ * the real values. (An existing `definitive_4xx` with status 400 already models the "400 for a key that was created", REL-PAY-014 /
+ * section 21.2, so no new fault point is needed for it.)
+ */
+export const mutatedSuccess = (
+  patch: Readonly<{
+    amount_total?: number;
+    currency?: string;
+    expires_at?: number;
+    created?: number;
+  }>,
+): FaultSpec => ({
+  point: "malformed_success",
+  mutate: (body) => ({ ...body, ...patch }),
+});

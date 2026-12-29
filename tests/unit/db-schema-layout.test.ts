@@ -113,6 +113,7 @@ const contract = JSON.parse(readFileSync(contractUrl, "utf8")) as SchemaContract
 // that the count fails until C3).
 // PR-L2-5-0 adds createCapabilityDenialRepository, the Capability denial Audit of API-ADM-CNT-* (SPEC-160 36.3; 33 -> 34).
 // The updated_at fragments of DB-TIM-004 stay inside packages/db and are not exported from the root.
+// PR-L1-3d adds createCheckoutReconciliationRepository (34 -> 35), the four transactions of the Checkout Attempt reconciliation.
 const EXPECTED_ROOT_EXPORTS = [
   "BusinessProfileNotFoundError",
   "DatabaseUnavailableError",
@@ -123,6 +124,7 @@ const EXPECTED_ROOT_EXPORTS = [
   "createCapabilityDenialRepository",
   "createCheckoutAttemptRepository",
   "createCheckoutContinuationRepository",
+  "createCheckoutReconciliationRepository",
   "createCurrentProfileRepository",
   "createDatabase",
   "createEntryPurchaseRepository",
@@ -214,7 +216,7 @@ describe("TC-DEV-DB-001-001 db package public surface", () => {
     // (4) runtime exports only; type-only exports are erased and out of scope. Importing the
     // package must not open a connection: createDatabase is never called here.
     expect(Object.keys(rootModule).sort()).toEqual(EXPECTED_ROOT_EXPORTS);
-    expect(EXPECTED_ROOT_EXPORTS).toHaveLength(34);
+    expect(EXPECTED_ROOT_EXPORTS).toHaveLength(35);
     // The schema is intentionally not part of the root surface.
     expect(rootModule).not.toHaveProperty("businessProfiles");
     expect(rootModule).not.toHaveProperty("roleAssignments");
