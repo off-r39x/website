@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-110
 title: API Specification
-version: 2.36.0
+version: 2.39.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -2817,8 +2817,7 @@ resolveConsistencyReviewCase()
 69. FAQ・Announcementの管理mutation（`API-ADM-CNT-005`〜`008`・`015`、`011`〜`014`・`016`）は §46.1 の共通契約に従う。命令POSTのBodyは `{ expected_updated_at }` のstrict objectで、PATCHの `expected_updated_at` とともに必須とする。`expected_updated_at` を照合するのは初回の要求の判定の順序の中だけで、その不一致は `409 STATE_CONFLICT` で行を変えない（命令の初回の要求で既に目標stateのNOOPと、同じkeyのreplayは照合しない）（比較と `updated_at` の進め方は `SPEC-100` `DB-TIM-004`、`UCR-100-007`）。同じ `Idempotency-Key` で同じ内容の再送（§18.1 `API-IDM-006` の2のreplay）は判定の順序に進まず、行を変えず、記録とAuditを新たに書かずに `200` で現在の詳細を返す（記録の期限内に、PATCH・命令の成功後に再送しても `expected_updated_at` やstateの判定で `409` にならない）。初回の要求の命令の判定の順序は、`404`、目標stateと同じなら `200` のNOOP（行を変えず、記録を書き、AuditはNOOP）、許可stateでなければ `409`、`expected_updated_at` の不一致の `409`、遷移とする。PATCHできるstateは `DRAFT`・`PUBLISHED` で、`ARCHIVED` は `409`。命令POST・PATCHとも対象の行を `FOR UPDATE` でlockして判定し、別のkeyで同時に同じ命令が届いた場合は後の要求が `200` のNOOPになる（同じkeyで同じ内容の同時要求は §18.1 `API-IDM-009` で直列化され、先の要求がcommitすれば後の要求はreplayになる）。PATCHの判定の順序は、`404`、`ARCHIVED` の `409`、`expected_updated_at` の不一致の `409`、指定した編集Fieldの値（trim後）がすべて現在と同じなら `200` のNOOP（UPDATEせず `updated_at` を進めず、記録を書き、AuditはNOOPで `changed_fields` は空）、それ以外は更新（`changed_fields` は実際に値が変わったFieldだけ）とする。`published_at` は `publish` のたびに設定し直し、`restore-draft`・`archive`・PATCHは保持する。作成・PATCH・3つの命令は同じtransactionで本文を写さないAuditを書き、失敗したらrollbackする。NOOPは記録だけを書く最小のtransaction（`API-IDM-004`）を置かず、lockして判定したtransactionで記録と `NOOP` のAuditを書き、Auditの書込みが失敗すれば記録も残さずrollbackして成功を返さない（同じkeyの再送は初回の要求として判定し直す）。項目の制約、作成の当該Event（0件は `409`、2件以上は `500`）、Announcementのlistの `published_at` がNULLの行を先頭（`NULLS FIRST`）にするsortとcursorは §46.1 のとおりとする（`UCR-110-027`）。
 70. Public Contentの管理Operation（`API-ADM-CNT-001`〜`021`）は、DBから読んだ行が応答schema（形と不変条件だけを検査し、本文の長さ・`Cc`・許可originは検査しない）を満たさない場合と、§41 `API-ADM-READ-004` の2のOperationでEventが2件以上ある場合に、応答全体を `500 INTERNAL_ERROR`（`retryable: false`、`details: null`）とし、行を推測値で補わず除外もしない。mutationは返す詳細をcommitの前に検査し、満たさなければrollbackして行の変更・Transport Idempotencyの記録・Auditを残さず、別のtransactionでもAuditを書かない。公開readの `503 TEMPORARY_UNAVAILABLE`（`API-PUB-READ-006`）は変えない。
 71. `API-ADM-REC-004` は、確定のtransactionの前提（`SPEC-150` `REL-PAY-017`）が成り立たない場合、確定せず、Orderを `AWAITING_PAYMENT` なら `REVIEW_REQUIRED` にし、Caseを `SPEC-150` `REL-REC-021` で記録してcommitしてから `409 CONSISTENCY_REVIEW_REQUIRED`（`details: null`）を返し、Transport Idempotencyの記録を同じcommitで確定する（同じkeyの再送は現在の状態で評価し直す）。Payment Bindingの更新の一意制約（`23505`）では、確定のtransaction全体（Transport Idempotencyの記録とそのtransactionのAuditを含む）をrollbackして `500 INTERNAL_ERROR` を返し、`SPEC-160` §37 `OBS-AUD-012` のimportant failureのAuditは既存の規則に従って記録する（`UCR-150-011`）。
-72. `API-PUR-CART-001` は、transaction Aでlock後に読めたItemの属するEventが2つ以上あれば、他のItemの販売条件・`currency`・§28 の名称と金額の上限の判定より先に、Order・Allocation・replay記録を残さずに `422 DOMAIN_RULE_VIOLATION`（`details: null`）とし、Eventごとに別のOrderへ分けない（`SPEC-030` `BR-ORD-021`、`UCR-030-007`）。
-73. `API-ADM-CNT-002` は、CR・LFを含む `name` を `400 VALIDATION_FAILED` で拒否し、どのfieldも変更しない（`SPEC-030` `BR-EVT-006`、`UCR-030-008`）。
+75. `API-PUR-CART-001` は、transaction Aでlock後に読めたItemの属するEventが2つ以上あれば、他のItemの販売条件・`currency`・§28 の名称と金額の上限の判定より先に、Order・Allocation・replay記録を残さずに `422 DOMAIN_RULE_VIOLATION`（`details: null`）とし、Eventごとに別のOrderへ分けない（`SPEC-030` `BR-ORD-021`、`UCR-030-007`）。`API-ADM-CNT-002` は、CR・LFを含む `name` を `400 VALIDATION_FAILED` で拒否し、どのfieldも変更しない（`SPEC-030` `BR-EVT-006`、`UCR-030-008`）。
 
 ---
 
@@ -3171,18 +3170,18 @@ retry count / backoff / queue / operator RunbookはSPEC-150。本書§48.5はSPE
 
 ### UCR-030-007 — INCORPORATED（SPEC-030起票）
 
-`SPEC-030` が記録したOrderのEventの規則（`UCR-030-007`、`SPEC-030` §28 `BR-ORD-021`。プロジェクト所有者の決定、2026-12-29）のうち、本書が所有する部分を本改訂（v2.36.0）で反映した。現在の契約は本文を正とする。
+`SPEC-030` が記録したOrderのEventの規則（`UCR-030-007`、`SPEC-030` §28 `BR-ORD-021`。プロジェクト所有者の決定、2026-12-29）のうち、本書が所有する部分を本改訂（v2.39.0）で反映した。現在の契約は本文を正とする。
 
 - `API-PUR-CART-001`: transaction Aでlock後に読めたItemの属するEventが2つ以上ある場合（存在しない参照は比べる対象に含めない）は、他のItemの販売条件の判定の結果にかかわらず、既存の `422 DOMAIN_RULE_VIOLATION`（`details: null`）とし、Order・Allocation・数量counterの更新・replay記録を残さない。Currencyの `500` と §28 の名称・金額の上限の判定より先に判定する。購入開始の事前確認はEventを見ず、段階3の扱いはCurrencyと同じとする。`API-PUR-ELG-001` のreason、`409` の `item_failures` には加えない。
-- §61 Acceptance 72。
+- §61 Acceptance 75。
 - 新しいerror code・reason・state・Capability・Operation・DB列は追加していない。`API-PUR-ELG-001`、`API-PUR-ENTRY-001`、`API-PUR-GDS-001`、§24.1、§32.1 の本文は変更しない。
 
 ### UCR-030-008 — INCORPORATED（SPEC-030起票）
 
-`SPEC-030` が記録したEventの名称の規則（`UCR-030-008`、`SPEC-030` §28 `BR-EVT-006`。プロジェクト所有者の決定、2026-12-29）のうち、本書が所有する部分を本改訂（v2.36.0）で反映した。現在の契約は本文を正とする。
+`SPEC-030` が記録したEventの名称の規則（`UCR-030-008`、`SPEC-030` §28 `BR-EVT-006`。プロジェクト所有者の決定、2026-12-29）のうち、本書が所有する部分を本改訂（v2.39.0）で反映した。現在の契約は本文を正とする。
 
 - `API-ADM-CNT-002`: Bodyの `name` がCR・LFを含む場合は、既存の `400 VALIDATION_FAILED` とし、どのfieldも変更しない。trimや除去・置換による補正をしない。
-- §61 Acceptance 73。
+- §61 Acceptance 75。
 - 新しいerror code・reason・state・Capability・Operation・DB列は追加していない。CHECK `ck_events_name_single_line` は `SPEC-100` §13.1 が所有する。`API-ADM-CNT-001`、`API-ADM-READ-004` の応答schema、公開readの応答schemaの本文は変更しない。
 
 ### UCR-110-021 — INCORPORATED
