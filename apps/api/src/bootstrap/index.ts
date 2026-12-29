@@ -11,6 +11,7 @@ import {
 } from "@off-r39x/config";
 import {
   checkReadiness,
+  createAnnouncementAdminRepository,
   createCapabilityDenialRepository,
   createCheckoutAttemptRepository,
   createCheckoutContinuationRepository,
@@ -179,6 +180,7 @@ function assemble(config: ServerConfig, overrides: BootstrapOverrides) {
     ownerOrders: createOwnerOrderReadRepository(database.pool),
     roleAssignments: createRoleAssignmentRepository(database.pool),
     faqItems: createFaqItemRepository(database.pool),
+    announcementAdmin: createAnnouncementAdminRepository(database.pool),
     capabilityDenials: createCapabilityDenialRepository(database.pool),
     auditWriteFailures,
     sponsorLogos: createSponsorLogoAdminRepository(database.pool),

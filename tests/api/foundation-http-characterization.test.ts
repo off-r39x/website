@@ -78,11 +78,16 @@
 // (38 without the four Karaoke templates of PR-GK-5); the route table of TC-DEV-API-002-002 is not asserted for them here
 // (TC-API-006-302 owns the Sponsor Logo routes). The admin paths are those five.
 // These expectations changed by the specification (new Operations), not by the implementation.
+// Revised for PR-L2-5c-1 (API-ADM-CNT-009 / API-ADM-CNT-010, SPEC-110 §46): GET /api/v1/admin/announcements and GET
+// /api/v1/admin/announcements/:announcement_ref are always mounted (the app without its Announcement store answers 503), so with
+// the two Sponsor Logo reads of PR-L2-5d-1 the http_route list (TC-TST-OBS-001-001) takes 44 templates. The route table of
+// TC-DEV-API-002-002 is not asserted for them here (TC-API-ADM-CNT-009-002 owns the registry entries). The admin paths are those
+// seven. These expectations changed by the specification (new Operations), not by the implementation.
 // Revised for PR-L2-5b-1 (API-ADM-CNT-003 / API-ADM-CNT-004, SPEC-110 §46): GET /api/v1/admin/faqs and
 // GET /api/v1/admin/faqs/:faq_ref are mounted after the admin content builder (always mounted: the app without its FAQ store
-// answers 503), so the http_route list (TC-TST-OBS-001-001) takes 44 templates (rows 4o and 4p, a FAQ list and a FAQ detail 403);
+// answers 503), so the http_route list (TC-TST-OBS-001-001) takes 46 templates with the two Announcement reads of PR-L2-5c-1 (rows 4o and 4p, a FAQ list and a FAQ detail 403);
 // the route table of TC-DEV-API-002-002 is not asserted for them here (TC-API-ADM-CNT-003-006 owns the FAQ routes). The admin
-// paths are those seven. These expectations changed by the specification (new Operations), not by the implementation.
+// paths are those nine. These expectations changed by the specification (new Operations), not by the implementation.
 // PR #151 review: SPEC-110 section 21, an unmatched path is 404 whatever the Origin; SPEC-140 section 29.2 applies to
 // state-changing requests only. So a POST to the webhook path (no Operation) with no Origin is 404 (TC-SEC-API-022-001),
 // not 403; a different Origin is still 403. This expectation changed by the specification, not by the implementation.
@@ -99,6 +104,7 @@ import {
 import { createAuthProxy } from "../../apps/api/src/api/auth-proxy.ts";
 import { AuthFailure } from "../../packages/auth/src/index.ts";
 import { createLogger } from "../../packages/observability/src/index.ts";
+import { createRecordingAnnouncementStore } from "../harness/api/announcement-rig.ts";
 import { createRecordingCapabilityDenialStore } from "../harness/api/capability-denial-store.ts";
 import { createRecordingFaqItemStore } from "../harness/api/faq-rig.ts";
 import { syntheticOrderCancellation } from "../harness/api/order-cancel-rig.ts";
@@ -233,7 +239,9 @@ function rig(options: RigOptions = {}): Rig {
     ...{ roleAssignments: createRecordingRoleAssignmentStore() },
     // PR-L2-5d-1: API-ADM-CNT-017 / 018 (a recording stub of the Sponsor Logo reads; no database). Spread, so that the file compiles before AppDependencies has it.
     ...{ sponsorLogos: createRecordingSponsorLogoStore() },
-    // The Capability denial Audit of the admin content guard (SPEC-160 §36.3): without it the guard fails closed (503), so 4m and 4n could not reach their 403.
+    // PR-L2-5c-1: API-ADM-CNT-009 / 010 (a recording stub of the Announcement reads; no database). Spread, so that the file compiles before AppDependencies has it.
+    ...{ announcementAdmin: createRecordingAnnouncementStore() },
+    // The Capability denial Audit of the admin content guard (SPEC-160 §36.3): without it the guard fails closed (503), so 4m, 4n and the Announcement rows could not reach their 403.
     ...{ capabilityDenials: createRecordingCapabilityDenialStore() },
     // PR-L2-5b-1: API-ADM-CNT-003 / 004 (a recording stub of the FAQ reads; no database). Spread, so that the file compiles before AppDependencies has faqItems.
     ...{ faqItems: createRecordingFaqItemStore() },
@@ -705,7 +713,7 @@ describe("TC-TST-OBS-001-001 completion log and http_route (TST-OBS-001, SPEC-16
     ["POST", "email-otp/send-verification-otp"],
     ["POST", "email-otp/verify-email"],
   ];
-  /** The 44 values http_route may take (36 before PR-GK-5, UCR-110-029; 40 before PR-L2-5d-1; 42 before PR-L2-5b-1, the two FAQ reads); anything else is logged as "/". */
+  /** The 46 values http_route may take (36 before PR-GK-5, UCR-110-029; 40 before PR-L2-5d-1; 42 before PR-L2-5c-1; 44 before PR-L2-5b-1, the two FAQ reads); anything else is logged as "/". */
   const ALLOWED_ROUTES = [
     "/internal/health/live",
     "/internal/health/ready",
@@ -733,6 +741,8 @@ describe("TC-TST-OBS-001-001 completion log and http_route (TST-OBS-001, SPEC-16
     "/api/v1/self/orders/:order_ref/cancel",
     "/api/v1/admin/sponsor-logos",
     "/api/v1/admin/sponsor-logos/:logo_ref",
+    "/api/v1/admin/announcements",
+    "/api/v1/admin/announcements/:announcement_ref",
     "/api/v1/admin/role-assignments",
     "/api/v1/admin/role-assignments/:role_assignment_ref/deactivate",
     // PR-L2-5b-1: API-ADM-CNT-003 / 004.
@@ -1030,6 +1040,22 @@ describe("TC-TST-OBS-001-001 completion log and http_route (TST-OBS-001, SPEC-16
         "/api/v1/admin/faqs/:faq_ref",
         403,
       ),
+      make(
+        "admin announcement list 403 (a verified Principal with no Role)",
+        "/api/v1/admin/announcements",
+        { headers: bearer },
+        "GET",
+        "/api/v1/admin/announcements",
+        403,
+      ),
+      make(
+        "admin announcement detail 403 (a verified Principal with no Role)",
+        "/api/v1/admin/announcements/00000000-0000-4000-8000-000000000c01",
+        { headers: bearer },
+        "GET",
+        "/api/v1/admin/announcements/:announcement_ref",
+        403,
+      ),
       ...AUTH_ROUTES.map(([method, path]) =>
         make(
           `auth ${method} ${path}`,
@@ -1076,8 +1102,8 @@ describe("TC-TST-OBS-001-001 completion log and http_route (TST-OBS-001, SPEC-16
     }
     expect([...seenRoutes].sort()).toEqual([...ALLOWED_ROUTES].sort());
     // 仕様による変更（UCR-110-029、SPEC-110 §46、§47.1）: 36 + the four Karaoke public read templates; PR-L2-5d-1 adds the two Sponsor Logo
-    // admin reads and PR-L2-5b-1 the two FAQ admin reads.
-    expect(ALLOWED_ROUTES).toHaveLength(44);
+    // admin reads, PR-L2-5c-1 the two Announcement admin reads and PR-L2-5b-1 the two FAQ admin reads.
+    expect(ALLOWED_ROUTES).toHaveLength(46);
   });
 
   it("a route added after createApp is not in the registry and is logged as '/'", async () => {
