@@ -158,8 +158,16 @@ describe("the build before the Event name migration stays Ready after ck_events_
     const next = eventNameMigrationIndex(names);
     // The old build: every migration before the Event name file, whatever its number.
     const oldNames = next < 0 ? names : names.slice(0, next);
-    if (!oldNames.includes("0021_checkout_reconciliation_case_grants.sql"))
-      throw new Error("the old build must hold 0021, the last migration released before this one");
+    // The guard names migrations released before this one (0023 grants only; 0024 adds the sale limit CHECKs, so the
+    // derived old catalog includes them); it is not a claim that either is the last one.
+    for (const released of [
+      "0023_confirmation_review_grants.sql",
+      "0024_sale_name_amount_limits.sql",
+    ])
+      if (!oldNames.includes(released))
+        throw new Error(
+          `the old build must hold ${released}, a migration released before this one`,
+        );
     oldVersions = oldNames.map((file) => file.slice(0, -4));
     oldRoot = await copyMigrationSet("r39x-evtname-old-", oldNames);
     // The next release is the one that brings the Event name migration, and nothing after it. Until it exists the
