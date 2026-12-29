@@ -53396,7 +53396,10 @@
         "API-IDM-011",
         "SEC-API-022",
         "SPEC-110-13",
-        "SEC-AZ-009"
+        "SEC-AZ-009",
+        "OBS-AUD-007",
+        "SPEC-160-42",
+        "OBS-ALT-035"
       ],
       "system_invariant_ids": [],
       "api_operation_ids": ["API-ADM-CNT-002"],
@@ -53590,7 +53593,9 @@
         "TST-DB-008",
         "TST-OBS-003",
         "OBS-AUD-007",
-        "SPEC-160-36.1"
+        "SPEC-160-36.1",
+        "SPEC-160-42",
+        "OBS-ALT-035"
       ],
       "system_invariant_ids": [],
       "api_operation_ids": ["API-ADM-CNT-002"],
@@ -53604,14 +53609,18 @@
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
-      "fault_points": ["FP.AUDIT.INSERT_FAILURE"],
-      "expected_http": null,
+      "fault_points": ["FP.AUDIT.INSERT_FAILURE",
+        "FP.DB.INSIDE_STATEMENT"],
+      "expected_http": [500],
       "expected_domain_postconditions": [
-        "An update and a NOOP whose Audit Event cannot be inserted throw 42501",
-        "the repository reports audit_write_failed with failure unexpected for the 42501 of the Audit insert, for an update and a NOOP alike"
+        "the repository reports audit_write_failed with failure unexpected for the 42501 of the Audit insert, for an update and a NOOP alike",
+        "(b) an Audit insert that fails with 40001 on every attempt reports audit_write_failed with failure temporary once the retries of transaction() are spent",
+        "(c) an Audit insert that fails with 40001 once and succeeds on the retry is updated with one Audit Event and one record",
+        "(d) when the retry after a failed Audit insert fails before its callback (the connection), the result is unavailable, not audit_write_failed: only the failure that ends the transaction counts",
+        "(e) a failure after the Audit Event (the idempotency record's UPDATE, P0001) is thrown as it is and is not audit_write_failed"
       ],
       "expected_db_postconditions": [
-        "The Event, updated_at and the records are unchanged; after the grant is restored the same key is a first request"
+        "The Event, updated_at and the records are unchanged; after the grant is restored the same key is a first request; in (b), (d) and (e) the Event, updated_at and the records are unchanged"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [

@@ -26,6 +26,7 @@ import {
 import {
   auditCount,
   eventWorld,
+  installStatementFault,
   makeEventInvalid,
   otherTables,
   restoreEventTimes,
@@ -385,6 +386,106 @@ describe("TC-API-ADM-CNT-002-005 an Audit Event that cannot be written rolls the
     }
     await updated({ name: "synthetic changed" });
     expect(await roleRecords(admin, "API-ADM-CNT-002")).toHaveLength(1);
+  });
+
+  async function withFault<T>(
+    fault: Awaited<ReturnType<typeof installStatementFault>>,
+    work: () => Promise<T>,
+  ): Promise<T> {
+    try {
+      return await work();
+    } finally {
+      await fault.remove();
+    }
+  }
+
+  it("TC-API-ADM-CNT-002-005 (b) an Audit insert that fails with 40001 on every attempt reports audit_write_failed (temporary) once the retries are spent, and nothing is written", async () => {
+    await seed();
+    const before = await eventWorld(admin);
+    const fault = await installStatementFault(
+      admin,
+      "app.audit_events",
+      "BEFORE INSERT",
+      "40001",
+      "always",
+    );
+    await withFault(fault, async () => {
+      expect(await repository().update(input({ name: "synthetic changed" }))).toEqual({
+        status: "audit_write_failed",
+        failure: "temporary",
+      });
+      expect(await fault.raised()).toBeGreaterThan(1);
+    });
+    expect(await eventWorld(admin)).toEqual(before);
+  });
+
+  it("TC-API-ADM-CNT-002-005 (c) an Audit insert that fails with 40001 once and succeeds on the retry is an update with one Audit Event, not an Audit persistence failure", async () => {
+    await seed();
+    const fault = await installStatementFault(
+      admin,
+      "app.audit_events",
+      "BEFORE INSERT",
+      "40001",
+      "once",
+    );
+    await withFault(fault, async () => {
+      await updated({ name: "synthetic changed" });
+      expect(await fault.raised()).toBe(1);
+    });
+    expect(await auditCount(admin)).toBe(1);
+    expect(await roleRecords(admin, "API-ADM-CNT-002")).toHaveLength(1);
+  });
+
+  it("TC-API-ADM-CNT-002-005 (d) when the retry after a failed Audit insert fails before its callback (the connection), the answer is unavailable, not audit_write_failed: only the last failure counts", async () => {
+    await seed();
+    const before = await eventWorld(admin);
+    let connects = 0;
+    const flakyPool = {
+      connect: async () => {
+        connects += 1;
+        if (connects === 2)
+          throw Object.assign(new Error("synthetic connection refused"), {
+            code: "ECONNREFUSED",
+          });
+        return runtime.pool.connect();
+      },
+    } as unknown as Pool;
+    const fault = await installStatementFault(
+      admin,
+      "app.audit_events",
+      "BEFORE INSERT",
+      "40001",
+      "once",
+    );
+    await withFault(fault, async () => {
+      expect(await repositoryOn(flakyPool).update(input({ name: "synthetic changed" }))).toEqual({
+        status: "unavailable",
+      });
+      expect(await fault.raised()).toBe(1);
+    });
+    expect(connects).toBe(2);
+    expect(await eventWorld(admin)).toEqual(before);
+  });
+
+  it("TC-API-ADM-CNT-002-005 (e) a write after the Audit Event that fails (the idempotency record's UPDATE, P0001) throws as before and is not audit_write_failed; nothing is written", async () => {
+    await seed();
+    const before = await eventWorld(admin);
+    const fault = await installStatementFault(
+      admin,
+      "app.idempotency_records",
+      "BEFORE UPDATE",
+      "P0001",
+      "always",
+    );
+    await withFault(fault, async () => {
+      await expect(repository().update(input({ name: "synthetic changed" }))).rejects.toMatchObject(
+        {
+          code: "P0001",
+        },
+      );
+      expect(await fault.raised()).toBe(1);
+    });
+    expect(await eventWorld(admin)).toEqual(before);
   });
 });
 

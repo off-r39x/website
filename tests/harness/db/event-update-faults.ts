@@ -157,3 +157,53 @@ export async function restoreEventTimes(admin: Client): Promise<void> {
     "UPDATE app.events SET starts_at = '2030-06-15T03:00:00.000Z', ends_at = '2030-06-15T09:30:00.000Z'",
   );
 }
+
+export interface StatementFault {
+  /** How many times the trigger raised (kept across ROLLBACK). */
+  raised(): Promise<number>;
+  remove(): Promise<void>;
+}
+
+/**
+ * Makes `timing` (for example `BEFORE INSERT`) on `table` raise SQLSTATE `sqlstate`, on its first call only (`once`) or on
+ * every call (`always`), inside the writer's transaction. PR #197 review: the Audit Event insert of API-ADM-CNT-002 failing
+ * temporarily, once and then succeeding on the retry of transaction(), and a write after the Audit Event failing. The
+ * mechanism of installEventUpdateBarrier (a private schema with a SECURITY DEFINER trigger function; remove() drops it).
+ */
+export async function installStatementFault(
+  admin: Client,
+  table: "app.audit_events" | "app.idempotency_records",
+  timing: "BEFORE INSERT" | "BEFORE UPDATE",
+  sqlstate: string,
+  times: "once" | "always",
+): Promise<StatementFault> {
+  if (!/^[0-9A-Z]{5}$/.test(sqlstate)) throw new RangeError("sqlstate must be five characters");
+  const schema = `r39x_fault_${randomBytes(6).toString("hex")}`;
+  await admin.query(`CREATE SCHEMA ${schema};
+    CREATE SEQUENCE ${schema}.calls_seq;
+    CREATE SEQUENCE ${schema}.raised_seq;
+    CREATE FUNCTION ${schema}.fault() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
+      SET search_path = pg_catalog, pg_temp AS $fn$
+    BEGIN
+      IF ${times === "once" ? `nextval('${schema}.calls_seq') = 1` : "true"} THEN
+        PERFORM nextval('${schema}.raised_seq');
+        RAISE EXCEPTION 'synthetic statement fault' USING ERRCODE = '${sqlstate}';
+      END IF;
+      RETURN NEW;
+    END
+    $fn$;
+    CREATE TRIGGER fault ${timing} ON ${table} FOR EACH ROW EXECUTE FUNCTION ${schema}.fault()`);
+  return {
+    raised: async () =>
+      Number(
+        (
+          await admin.query(
+            `SELECT CASE WHEN is_called THEN last_value ELSE 0 END AS n FROM ${schema}.raised_seq`,
+          )
+        ).rows[0].n,
+      ),
+    remove: async () => {
+      await admin.query(`DROP TRIGGER IF EXISTS fault ON ${table}; DROP SCHEMA ${schema} CASCADE`);
+    },
+  };
+}
