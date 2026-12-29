@@ -16766,7 +16766,8 @@
         "PR-L2-5d-1: @off-r39x/db root also exports createSponsorLogoAdminRepository (the Sponsor Logo reads of API-ADM-CNT-017 / 018), so it exports exactly the 36 runtime names (with createCheckoutReconciliationRepository of PR-L1-3d)",
         "PR-L2-5a: @off-r39x/db root also exports createEventRepository (the Event read and update of API-ADM-CNT-001 / 002), so it exports exactly the 38 runtime names (with createAnnouncementAdminRepository of PR-L2-5c-1)",
         "PR-L2-5c-1: @off-r39x/db root also exports createAnnouncementAdminRepository (the reads of API-ADM-CNT-009 / 010); with createCheckoutReconciliationRepository of PR-L1-3d and createSponsorLogoAdminRepository of PR-L2-5d-1 it exports exactly the 37 runtime names",
-        "PR-L2-6: @off-r39x/db root also exports createEntryOfferingAdminRepository (API-ADM-ENT-SALES-001 / 002 / 003), so it exports exactly the 39 runtime names (with createSponsorLogoAdminRepository of PR-L2-5d-1, createAnnouncementAdminRepository of PR-L2-5c-1 and createEventRepository of PR-L2-5a)"
+        "PR-L2-5b-1: @off-r39x/db root also exports createFaqItemRepository (the reads of API-ADM-CNT-003 / 004), so it exports exactly the 39 runtime names (with createEventRepository of PR-L2-5a, createAnnouncementAdminRepository of PR-L2-5c-1, createSponsorLogoAdminRepository of PR-L2-5d-1 and createCheckoutReconciliationRepository of PR-L1-3d)",
+        "PR-L2-6: @off-r39x/db root also exports createEntryOfferingAdminRepository (API-ADM-ENT-SALES-001 / 002 / 003), so it exports exactly the 40 runtime names (with createSponsorLogoAdminRepository of PR-L2-5d-1, createAnnouncementAdminRepository of PR-L2-5c-1, createEventRepository of PR-L2-5a and createFaqItemRepository of PR-L2-5b-1)"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -20914,7 +20915,8 @@
         "PR-L2-5d-1 (SPEC-110 section 47.1): the runtime surface gains createAdminSponsorLogosRpc, adminSponsorLogoDetailSchema, sponsorLogoListQuerySchema, adminSponsorLogoListResponseSchema and sponsorLogoRefParamSchema, 67 runtime values in all; AppType carries GET /api/v1/admin/sponsor-logos and GET /api/v1/admin/sponsor-logos/:logo_ref",
         "PR-L2-5a (SPEC-110 section 46, UCR-110-030): the runtime surface gains createAdminEventRpc, adminEventSchema, adminEventUpdateRequestSchema and adminEventQuerySchema, 75 runtime values in all (71 with PR-L2-5d-1 and PR-L2-5c-1), and AppType carries GET and PATCH /api/v1/admin/event; the change is by the specification (new Operations), not by the implementation",
         "PR-L2-5c-1 (SPEC-110 section 46, section 48.3.10): the runtime surface gains createAdminAnnouncementsRpc, adminAnnouncementListQuerySchema, adminAnnouncementListItemSchema and adminAnnouncementDetailSchema, 71 runtime values in all with the five of PR-L2-5d-1; AppType carries the two Announcement administration reads",
-        "PR-L2-6 (API-ADM-ENT-SALES-001 / 002 / 003): the runtime surface gains createAdminSalesRpc, entryOfferingListQuerySchema, entryOfferingListResponseSchema, entryOfferingRefParamSchema, entryOfferingUpdateRequestSchema and, for the pre-commit response check (plan v1.9), entryOfferingDetailSchema, 81 runtime values in all with the three of PR-L2-5-0, the five of PR-L2-5d-1, the four of PR-L2-5c-1 and the four of PR-L2-5a (the item schema is not exported)"
+        "PR-L2-5b-1 (API-ADM-CNT-003 / 004): the runtime surface gains createAdminFaqsRpc, faqListQuerySchema, faqRefParamSchema, adminFaqListItemSchema, adminFaqDetailSchema and adminFaqListResponseSchema, 81 runtime values in all (with the five of PR-L2-5d-1, the four of PR-L2-5c-1 and the four of PR-L2-5a); AppType carries GET /api/v1/admin/faqs and GET /api/v1/admin/faqs/:faq_ref",
+        "PR-L2-6 (API-ADM-ENT-SALES-001 / 002 / 003): the runtime surface gains createAdminSalesRpc, entryOfferingListQuerySchema, entryOfferingListResponseSchema, entryOfferingRefParamSchema, entryOfferingUpdateRequestSchema and, for the pre-commit response check (plan v1.9), entryOfferingDetailSchema, 87 runtime values in all with the three of PR-L2-5-0, the five of PR-L2-5d-1, the four of PR-L2-5c-1, the four of PR-L2-5a and the six of PR-L2-5b-1 (the item schema is not exported)"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -22373,7 +22375,8 @@
         "PR-L2-5d-1: GET /api/v1/admin/sponsor-logos (API-ADM-CNT-017) and GET /api/v1/admin/sponsor-logos/:logo_ref (API-ADM-CNT-018) are the 41st and 42nd templates, so the list has 42 templates in all (40 with the four Karaoke templates of PR-GK-5; rows 4m and 4n); the change is by the specification (new Operations), not by the implementation",
         "PR-L2-5a: GET and PATCH /api/v1/admin/event (API-ADM-CNT-001 / 002, UCR-110-030) share one http_route template, the 45th, so the list has 45 templates in all (44 with the Sponsor Logo templates of PR-L2-5d-1 and the Announcement templates of PR-L2-5c-1; rows 4o and 4p, a 403 for a verified Principal with no Role); the change is by the specification (new Operations), not by the implementation",
         "PR-L2-5c-1: http_route takes 44 templates with GET /api/v1/admin/announcements and GET /api/v1/admin/announcements/:announcement_ref (after the two Sponsor Logo templates of PR-L2-5d-1)",
-        "PR-L2-6 (merged after PR-L2-5d-1, PR-L2-5c-1 and PR-L2-5a): GET /api/v1/admin/entry-offerings (API-ADM-ENT-SALES-001) and GET / PATCH /api/v1/admin/entry-offerings/:offering_ref (API-ADM-ENT-SALES-002 / 003) are two more templates, so the list has 47 templates in all with the Event template of PR-L2-5a (rows 4q and 4r, a list and a detail 403 for a verified Principal with no Role); the change is by the specification (new Operations), not by the implementation"
+        "PR-L2-5b-1: GET /api/v1/admin/faqs (API-ADM-CNT-003) and GET /api/v1/admin/faqs/:faq_ref (API-ADM-CNT-004) are the 46th and 47th templates, so the list has 47 templates in all (with the Sponsor Logo templates of PR-L2-5d-1, the Announcement templates of PR-L2-5c-1 and the admin Event template of PR-L2-5a; rows 4q and 4r, a FAQ list and a FAQ detail 403 for a verified Principal with no Role); the change is by the specification (new Operations), not by the implementation",
+        "PR-L2-6 (merged after PR-L2-5d-1, PR-L2-5c-1, PR-L2-5a and PR-L2-5b-1): GET /api/v1/admin/entry-offerings (API-ADM-ENT-SALES-001) and GET / PATCH /api/v1/admin/entry-offerings/:offering_ref (API-ADM-ENT-SALES-002 / 003) are two more templates, so the list has 49 templates in all with the Event template of PR-L2-5a and the FAQ templates of PR-L2-5b-1 (rows 4s and 4t, a list and a detail 403 for a verified Principal with no Role); the change is by the specification (new Operations), not by the implementation"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -55832,6 +55835,393 @@
       "expected_db_postconditions": ["No Event change, record or Audit Event after any 500"],
       "expected_provider_postconditions": [],
       "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-ADM-CNT-003-001",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "API-ADM-CNT-003",
+        "API-QRY-001",
+        "API-ADM-READ-003"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-ADM-CNT-003"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Static import of the api-contract package; no I/O, clock or database",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "faqListQuerySchema takes only state (three values), limit (1 to 100, default 30) and cursor (1 to 512); unknown, empty, repeated, sort, order_by, offset, page and event_id parameters are refused",
+        "adminFaqListItemSchema (six keys) and adminFaqListResponseSchema are strict; out-of-range or non-millisecond instants, instants of year 0000, nil / max / upper-case faq_ref, sort_order outside 0..2147483647, another state and PUBLISHED with published_at null are refused; question is only a string and every accepted value comes out unchanged"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-API-ADM-CNT-004-001",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "API-ADM-CNT-004",
+        "SPEC-110-9",
+        "SPEC-110-10"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-ADM-CNT-004"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Static import of the api-contract package; no I/O, clock or database",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "faqRefParamSchema lower-cases an upper-case reference and refuses nil, max, non-UUID and surrounding white space",
+        "adminFaqDetailSchema is strict (created_at, event_id and id are refused), published_at is nullable, the values of TC-API-ADM-CNT-003-001 (instants of year 0000 included) are refused the same way, and question / answer are only strings returned unchanged"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-API-ADM-CNT-003-002",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "API-ADM-READ-001",
+        "API-ADM-CNT-003",
+        "API-ADM-CNT-004",
+        "DEV-API-002"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-ADM-CNT-003",
+        "API-ADM-CNT-004"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Static import of the api-contract AppType and createApp without dependencies; the types are checked by pnpm typecheck",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "AppType has GET /api/v1/admin/faqs and /:faq_ref with the query names state, limit and cursor, the faq_ref parameter and the envelope of the response schemas; the builder createAdminFaqsRpc is exported and only GET is mounted under /api/v1/admin/faqs"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-API-ADM-CNT-003-003",
+      "level": "API",
+      "suite": "api",
+      "upstream_rule_ids": [
+        "API-ADM-CNT-003",
+        "API-ADM-CNT-004",
+        "API-ADM-READ-004",
+        "SEC-AZ-009",
+        "AR-ROLE-012",
+        "SPEC-160-36.3"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-ADM-CNT-003",
+        "API-ADM-CNT-004"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "createApp with a stub Principal source, a recording FAQ store and Capability denial store (tests/harness/api/faq-rig.ts), the synthetic list cursor key and the in-memory rate limit; no database",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "FP.DB.INSIDE_STATEMENT"
+      ],
+      "expected_http": [
+        200,
+        400,
+        401,
+        403,
+        404,
+        500,
+        503
+      ],
+      "expected_domain_postconditions": [
+        "401, 403 EMAIL_VERIFICATION_REQUIRED and 403 AUTHORIZATION_DENIED read nothing from the store; a Capability refusal is recorded once (PUBLIC_CONTENT, targetRef null) and its failure does not change the 403; the Capability is judged before query, cursor and path",
+        "An Administrator gets the envelope with no-store; state, limit and cursor reach the store; next_cursor carries [sort_order] and faq_ref; a bad query or cursor is 400 with the store unread",
+        "The detail lower-cases the reference, refuses nil / max / non-UUID with 400 before the store and answers 404 for an unknown one; two Events 500, temporary failure 503, missing store / denial store / list cursor key 503; a row that fails the response schema is 500 with nothing sent",
+        "The limit + 1-th row (lookahead) is checked too: one the list item schema refuses is 500 with no item; a valid one is 200 with has_more true and is not in the page; none is has_more false",
+        "An instant of year 0000 (updated_at, published_at) is 500 INTERNAL_ERROR for the list, its lookahead row and the detail, although the shared isoUtcTimestampSchema takes it; the first instant of year 0001 and the last of year 9999 are 200 and sent unchanged (API-ADM-READ-004 item 1, L2-5 common decision 2026-12-29)"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-ADM-CNT-003-004",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "API-ADM-CNT-003",
+        "API-QRY-002",
+        "API-QRY-004",
+        "API-QRY-005",
+        "API-ADM-READ-002",
+        "REL-DB-001",
+        "SPEC-110-46.1-9",
+        "TST-GEN-004"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-ADM-CNT-003"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips); createApp with createFaqItemRepository and createCapabilityDenialRepository on app_api_runtime over verified TLS, a stub verified Administrator, synthetic rows written by the administrator connection (tests/harness/db/faq-admin.ts); six FAQs of the three States with ties on sort_order",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [
+        200,
+        400,
+        500
+      ],
+      "expected_domain_postconditions": [
+        "All States are listed in sort_order ASC, public_ref ASC with exactly the six keys as stored; state filters; walks of limit 1 and 2 show every row once; a cursor of another state, a changed token or another Operation is 400",
+        "No Event is an empty list, two or more Events are 500; every attempt, a retried one too, reads the Event count and the rows with one statement (list and detail)"
+      ],
+      "expected_db_postconditions": [
+        "No read changes a row of the public content tables (snapshot unchanged)"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-API-ADM-CNT-004-002",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "API-ADM-CNT-004",
+        "SEC-AZ-008",
+        "SPEC-110-9",
+        "SPEC-110-10",
+        "SPEC-110-46.1-9"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-ADM-CNT-004"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips); createApp with createFaqItemRepository and createCapabilityDenialRepository on app_api_runtime over verified TLS, a stub verified Administrator, synthetic rows written by the administrator connection (tests/harness/db/faq-admin.ts)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [
+        200,
+        400,
+        404,
+        500
+      ],
+      "expected_domain_postconditions": [
+        "The three States answer the seven stored keys with updated_at and published_at truncated to the millisecond; unknown reference 404, upper case same row, nil / max / non-UUID 400 with no statement; no Event 404, two Events 500"
+      ],
+      "expected_db_postconditions": [
+        "No read changes a row of the public content tables (snapshot unchanged)"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-API-ADM-CNT-003-005",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "API-ADM-CNT-003",
+        "API-ADM-CNT-004",
+        "SPEC-110-50",
+        "SPEC-110-51",
+        "REL-DB-009",
+        "REL-DB-001",
+        "REL-DB-010",
+        "REL-DB-011"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-ADM-CNT-003",
+        "API-ADM-CNT-004"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips); createApp with createFaqItemRepository and createCapabilityDenialRepository on app_api_runtime over verified TLS, a stub verified Administrator, synthetic rows written by the administrator connection (tests/harness/db/faq-admin.ts); a closed loopback port, an ACCESS EXCLUSIVE lock (held throughout, or released after the first lock timeout) and SQLSTATEs injected on every attempt or the first one only (tests/harness/db/statement-faults.ts)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "FP.DB.INSIDE_STATEMENT"
+      ],
+      "expected_http": [
+        500,
+        503
+      ],
+      "expected_domain_postconditions": [
+        "40001, 40P01 and 55P03 are retried as whole transactions: on every attempt they are 503 DATABASE_TEMPORARY_FAILURE after 4 attempts per request, on the first attempt only they are 200 with the stored content, for both reads",
+        "A lock on app.faq_items that is never released is retried and then 503 within the retry budget; released after the first lock timeout it is 200",
+        "A connection failure and 08006 are 503; 57014 is 503 after one attempt (not retried); XX000 is 500; never an empty list or a 404; no raw error text is in the response or log"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "No injected error text or SQL text (app.faq_items, app.events) in the response or the Application Log when a SQLSTATE is injected",
+        "The database log of the pool given to the repository (observeDatabase) is not empty: a failure on every attempt records an event with query_name faq_items.list / faq_items.read, result FAILED and the SQLSTATE, with 3 db.transaction.retry_scheduled for 40001, 40P01 and 55P03; a failure on the first attempt only records exactly one db.transaction.retry_scheduled",
+        "No event of that database log holds the injected error text or SQL text (app.faq_items, app.events)"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-API-ADM-CNT-003-006",
+      "level": "Security",
+      "suite": "security",
+      "upstream_rule_ids": [
+        "API-RLC-001",
+        "API-RLC-005",
+        "OBS-COR-011",
+        "API-ADM-CNT-003",
+        "API-ADM-CNT-004",
+        "SPEC-110-46.1-10"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-ADM-CNT-003",
+        "API-ADM-CNT-004"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "createApp with a stub Principal source, a recording FAQ store and Capability denial store (tests/harness/api/faq-rig.ts), the synthetic list cursor key and the in-memory rate limit; no database",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [
+        200,
+        403,
+        404,
+        500
+      ],
+      "expected_domain_postconditions": [
+        "Both routes are registered once as self_read with no resource reference and count no admin_mutation key",
+        "No rate limit counter key holds faq_ref (API-RLC-005, API-RLC-007)"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "http_route of every http.request.completed record is the route template (/api/v1/admin/faqs or /api/v1/admin/faqs/:faq_ref), and the record holds no raw path with a faq_ref (SPEC-160 section 15)",
+        "No log line holds a question or answer value, for 200, 403, 404 and 500 (SPEC-110 section 46.1 item 10)",
+        "No label of a recorded metric (r39x_audit_write_failures_total) holds faq_ref (OBS-COR-011)"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-ADM-CNT-003-007",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "API-ADM-CNT-003",
+        "API-ADM-READ-004",
+        "SPEC-110-9",
+        "SPEC-110-10",
+        "SEC-ERR-003",
+        "OBS-LOG-001"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-ADM-CNT-003"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips); createApp with createFaqItemRepository and createCapabilityDenialRepository on app_api_runtime over verified TLS, a stub verified Administrator, synthetic rows written by the administrator connection (tests/harness/db/faq-admin.ts); one stored value at a time made invalid by the administrator connection",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [
+        200,
+        500
+      ],
+      "expected_domain_postconditions": [
+        "A nil public_ref, sort_order -1, infinite, BC or year 10000 instants and PUBLISHED with published_at null make the whole page 500 INTERNAL_ERROR (retryable false, details null) with no item; a filter that excludes the row is 200; a page is 500 when the row is in it or is its limit + 1-th (lookahead) row, on the first page and after a cursor, and 200 when it is neither",
+        "Surrounding white space, TAB, an over-long question and a 5001 code point answer are not inspected: 200 with the stored value unchanged"
+      ],
+      "expected_db_postconditions": [
+        "No row changes",
+        "No app.audit_events row is added by a 500"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "No stored text or instant is in the 500 response or the Application Log"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-ADM-CNT-004-003",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "API-ADM-CNT-004",
+        "API-ADM-READ-004",
+        "SPEC-110-10",
+        "SEC-ERR-003",
+        "OBS-LOG-001"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-ADM-CNT-004"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips); createApp with createFaqItemRepository and createCapabilityDenialRepository on app_api_runtime over verified TLS, a stub verified Administrator, synthetic rows written by the administrator connection (tests/harness/db/faq-admin.ts); one stored value at a time made invalid by the administrator connection",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [
+        200,
+        500
+      ],
+      "expected_domain_postconditions": [
+        "Each invalid stored value is 500 INTERNAL_ERROR and the corrected row is 200; 9999-12-31 23:59:59.999999 is 200 with milliseconds; DRAFT or ARCHIVED with published_at null is 200",
+        "Surrounding white space, TAB and a 5001 code point answer are returned exactly as stored"
+      ],
+      "expected_db_postconditions": [
+        "No row changes by the reads",
+        "No app.audit_events row is added by a 500"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "No stored text or instant is in the 500 response or the Application Log"
+      ],
       "sensitivity_class": "synthetic",
       "critical": true
     }

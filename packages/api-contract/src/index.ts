@@ -1,5 +1,6 @@
 export { createAdminAnnouncementsRpc } from "./admin-announcements-rpc.ts";
 export { createAdminEventRpc } from "./admin-event-rpc.ts";
+export { createAdminFaqsRpc } from "./admin-faqs-rpc.ts";
 export { createAdminRolesRpc } from "./admin-roles-rpc.ts";
 export { createAdminSalesRpc } from "./admin-sales-rpc.ts";
 export { createAdminSponsorLogosRpc } from "./admin-sponsor-logos-rpc.ts";
@@ -46,6 +47,16 @@ export {
   adminEventSchema,
   adminEventUpdateRequestSchema,
 } from "./schemas/event.ts";
+export {
+  type AdminFaqDetail,
+  type AdminFaqList,
+  type AdminFaqListItem,
+  adminFaqDetailSchema,
+  adminFaqListItemSchema,
+  adminFaqListResponseSchema,
+  faqListQuerySchema,
+  faqRefParamSchema,
+} from "./schemas/faq-admin.ts";
 export { type ListData, listDataSchema, listQuerySchema, pageQuery } from "./schemas/list.ts";
 export {
   type CartPurchaseRequest,

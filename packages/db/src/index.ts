@@ -113,6 +113,15 @@ export type {
 } from "./transactions/events.ts";
 export { createEventRepository } from "./transactions/events.ts";
 export type {
+  FaqDetailRow,
+  FaqList,
+  FaqListFilter,
+  FaqListItemRow,
+  FaqListPage,
+  FaqRead,
+} from "./transactions/faq-items.ts";
+export { createFaqItemRepository } from "./transactions/faq-items.ts";
+export type {
   OrderCancelAttemptResult,
   OrderCancelContext,
   OrderCancelContextInput,
