@@ -11,9 +11,10 @@ export const faqListQuerySchema = listQuerySchema({ state: faqState.optional() }
 /** API-ADM-CNT-004 path parameter `faq_ref` (SPEC-110 §9 `publicRefInput`, lower-cased). */
 export const faqRefParamSchema = publicRefParamSchema;
 
-// SPEC-110 §41 API-ADM-READ-004 item 1: a stored instant is one of the years 0001-9999. `isoUtcTimestampSchema` alone accepts
-// year 0000.
-const storedInstant = isoUtcTimestampSchema.refine((value) => !value.startsWith("0000-"));
+// SPEC-110 §41 API-ADM-READ-004 item 1: a response instant is one of the years 0001-9999. The shared `isoUtcTimestampSchema`
+// accepts year 0000 and stays so, because the request side (`expected_updated_at`) answers year 0000 with 409; only the response
+// instants refuse it here (the same file-local constant as the Announcement and Sponsor Logo schemas).
+const storedTimestampSchema = isoUtcTimestampSchema.refine((value) => !value.startsWith("0000-"));
 
 // The response schemas are also the check of the stored values (API-ADM-READ-004 item 1): shape and invariants only. The
 // length, control characters and surrounding white space of `question` / `answer` are rules of writing (§46.1 item 7), so the
@@ -23,8 +24,8 @@ const faqItemShape = {
   question: z.string(),
   state: faqState,
   sort_order: z.number().int().min(0).max(2147483647),
-  published_at: storedInstant.nullable(),
-  updated_at: storedInstant,
+  published_at: storedTimestampSchema.nullable(),
+  updated_at: storedTimestampSchema,
 };
 const publishedHasInstant = (faq: { state: string; published_at: string | null }) =>
   faq.state !== "PUBLISHED" || faq.published_at !== null;
