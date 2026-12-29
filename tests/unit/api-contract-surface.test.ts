@@ -289,9 +289,17 @@ describe("TC-DEV-API-002-001 public surface of @off-r39x/api-contract", () => {
   // API-ADM-CNT-019 / 020 / 021 are added by PR-L2-5d-2 / 5d-3. AppType carries GET /api/v1/admin/sponsor-logos and
   // GET /api/v1/admin/sponsor-logos/:logo_ref (the expectTypeOf lines below). These expectations changed by the specification
   // (SPEC-110 §46.1, §47.1), not by the implementation.
-  it("exports exactly the sixty-seven runtime values", async () => {
+  // PR-L2-5c-1: API-ADM-CNT-009 / 010 (SPEC-110 §46, §48.3.10) add createAdminAnnouncementsRpc, adminAnnouncementListQuerySchema,
+  // adminAnnouncementListItemSchema and adminAnnouncementDetailSchema (plan C4; seventy-one after PR-L2-5d-1). The path parameter
+  // reuses announcementRefParamSchema. AppType carries GET /api/v1/admin/announcements and GET
+  // /api/v1/admin/announcements/:announcement_ref (the expectTypeOf lines below). These expectations changed by the
+  // specification, not by the implementation.
+  it("exports exactly the seventy-one runtime values", async () => {
     const surface = await import("@off-r39x/api-contract");
     expect(Object.keys(surface).sort()).toEqual([
+      "adminAnnouncementDetailSchema",
+      "adminAnnouncementListItemSchema",
+      "adminAnnouncementListQuerySchema",
       "adminSponsorLogoDetailSchema",
       "adminSponsorLogoListResponseSchema",
       "announcementRefParamSchema",
@@ -299,6 +307,7 @@ describe("TC-DEV-API-002-001 public surface of @off-r39x/api-contract", () => {
       "cartPurchaseResponseSchema",
       "checkoutRequestSchema",
       "checkoutResponseSchema",
+      "createAdminAnnouncementsRpc",
       "createAdminRolesRpc",
       "createAdminSponsorLogosRpc",
       "createPublicReadRpc",
@@ -465,6 +474,9 @@ describe("TC-DEV-API-002-001 public surface of @off-r39x/api-contract", () => {
     // PR-L2-5d-1: API-ADM-CNT-017 and API-ADM-CNT-018 are part of AppType.
     expectTypeOf(client.api.v1.admin["sponsor-logos"].$get).toBeFunction();
     expectTypeOf(client.api.v1.admin["sponsor-logos"][":logo_ref"].$get).toBeFunction();
+    // PR-L2-5c-1: API-ADM-CNT-009 and API-ADM-CNT-010 are part of AppType.
+    expectTypeOf(client.api.v1.admin.announcements.$get).toBeFunction();
+    expectTypeOf(client.api.v1.admin.announcements[":announcement_ref"].$get).toBeFunction();
     expectTypeOf(client.api.v1.self.profile.provision.$post).toBeFunction();
     // PR-L1-2b: API-PUR-ELG-001 is part of AppType.
     expectTypeOf(client.api.v1.self.purchases.eligibility.$post).toBeFunction();
