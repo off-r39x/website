@@ -11,9 +11,14 @@ export const sponsorLogoListQuerySchema = listQuerySchema({
 /** SPEC-110 §47.1 path parameter `logo_ref` (`publicRefInput`, lower-cased). */
 export const sponsorLogoRefParamSchema = publicRefParamSchema;
 
-// SEC-WEB-026 form only (API-ADM-READ-004): a stored value the public read would refuse is a producer defect (500). The length
-// and the allowed origin are not judged here.
-const storedUrlSchema = z.string().refine(isSponsorLogoUrl);
+// SEC-WEB-026 form only (API-ADM-READ-004 1): a stored value the public read would refuse is a producer defect (500). The length,
+// the allowed origin and the spaces around the URL (the write rule trims them, String.prototype.trim) are not judged here, and the
+// value is returned as stored, so that the Administrator can see it and correct it by PATCH. A control character is judged
+// anywhere, the ends included (a tab or a line break is not a space to forgive).
+const CONTROL_CHARACTER = /\p{Cc}/u;
+const storedUrlSchema = z
+  .string()
+  .refine((value) => !CONTROL_CHARACTER.test(value) && isSponsorLogoUrl(value.trim()));
 
 /**
  * SPEC-110 §47.1 Sponsor Logo detail (API-ADM-CNT-017 / 018): nine keys, all required, strict. No Internal ID and no Event
