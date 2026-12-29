@@ -13,7 +13,7 @@ const micro = (c: string): string =>
 /** The position format of the list cursor and of the Receipt version. */
 const MICROSECOND_UTC = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/;
 
-describe("TC-DB-TIM-004-004 the microsecond fragment is exactly the specified expression (DB-TIM-004, API-QRY-005, SEC-API-018, SEC-API-019)", () => {
+describe("TC-DB-TIM-004-004 the microsecond fragment is exactly the specified expression (SPEC-110 §10, API-QRY-005, SEC-API-018, SEC-API-019)", () => {
   it("TC-DB-TIM-004-004 (a) it is a CASE around to_char with .US and no date_trunc, for a plain column and for <alias>.column", () => {
     for (const column of ["updated_at", "o.created_at", "ra.granted_at", "a".repeat(63)])
       expect(timestampMicrosecondSql(column)).toBe(micro(column));

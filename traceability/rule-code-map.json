@@ -10304,7 +10304,12 @@
     {
       "rule_id": "API-WHK-001",
       "code_paths": ["apps/api/src/api/webhooks/stripe.ts"],
-      "test_case_ids": ["TC-SEC-PAY-007-001", "TC-PAY-WHK-008-001", "TC-PAY-WHK-008-004"],
+      "test_case_ids": [
+        "TC-SEC-PAY-007-001",
+        "TC-PAY-WHK-008-001",
+        "TC-PAY-WHK-008-004",
+        "TC-DB-TIM-004-006"
+      ],
       "notes": "implementation mapping only: PR-L1-4a intake boundary only; route not mounted; dispatch, confirmation and the section 32.2 mapping are PR-L1-4b/4c; a RECEIVED duplicate is taken over by one conditional UPDATE of updated_at only when its last update is at least 8 seconds old, otherwise 503 TEMPORARY_UNAVAILABLE without dispatch (SPEC-110 section 32 step 9, PR #158), and a REVIEW_REQUIRED duplicate is 200 without dispatch (SPEC-110 section 32.2); synthetic evidence only; Issue #184: an out-of-range updated_at is 500 only for FAILED_RETRYABLE; the other states keep SPEC-110 section 32 steps 7-9 (RECEIVED uses the take-over version)"
     },
     {
@@ -10768,15 +10773,8 @@
         "packages/db/src/updated-at.ts",
         "packages/db/src/transactions/admin-sponsor-logos.ts"
       ],
-      "test_case_ids": [
-        "TC-DB-TIM-004-001",
-        "TC-DB-TIM-004-002",
-        "TC-API-006-501",
-        "TC-DB-TIM-004-004",
-        "TC-DB-TIM-004-005",
-        "TC-DB-TIM-004-006"
-      ],
-      "notes": "PR-L2-5-0 L2-5 common helper (G1 unit / G3 DB / G5 security, synthetic evidence; G8 not executed): updated_at advances past its previous value on every UPDATE and is compared and rendered at the millisecond; column and parameter are code-defined; expectedUpdatedAtParameter binds a year-0000 expectation as NULL (no row matches, 409); PR-L2-5d-1 renders published_at, created_at and updated_at of the Sponsor Logo admin reads with timestampWireSql (an instant outside years 0001-9999 or not finite is a 500); Issue #184: a microsecond fragment (cursor sort key, Receipt version) renders out-of-range instants as 'out-of-range', like the wire fragment"
+      "test_case_ids": ["TC-DB-TIM-004-001", "TC-DB-TIM-004-002", "TC-API-006-501"],
+      "notes": "PR-L2-5-0 L2-5 common helper (G1 unit / G3 DB / G5 security, synthetic evidence; G8 not executed): updated_at advances past its previous value on every UPDATE and is compared and rendered at the millisecond; column and parameter are code-defined; expectedUpdatedAtParameter binds a year-0000 expectation as NULL (no row matches, 409); PR-L2-5d-1 renders published_at, created_at and updated_at of the Sponsor Logo admin reads with timestampWireSql (an instant outside years 0001-9999 or not finite is a 500)"
     },
     {
       "rule_id": "SEC-AZ-009",
@@ -11000,6 +10998,19 @@
       "code_paths": ["packages/application/src/checkout-reconciliation.ts"],
       "test_case_ids": ["TC-SPEC-160-22-401"],
       "notes": "implementation mapping only: PR-L1-3d reconcileCheckoutAttempt (synthetic evidence; the worker scan and cadence are PR-L3-4; G8 is not executed)"
+    },
+    {
+      "rule_id": "SPEC-110-10",
+      "code_paths": [
+        "packages/db/src/updated-at.ts",
+        "packages/db/src/transactions/checkout-attempt.ts",
+        "packages/db/src/transactions/order-release.ts",
+        "packages/db/src/transactions/owner-orders.ts",
+        "packages/db/src/transactions/role-assignments.ts",
+        "packages/db/src/transactions/webhook-receipts.ts"
+      ],
+      "test_case_ids": ["TC-DB-TIM-004-004", "TC-DB-TIM-004-005", "TC-DB-TIM-004-006"],
+      "notes": "Issue #184 (G1 unit / G3 DB, synthetic evidence; G8 not executed): the text of a timestamptz value (the millisecond wire value and the microsecond cursor sort key / Receipt version) is produced only by timestampWireSql and timestampMicrosecondSql, which return 'out-of-range' for an instant outside years 0001-9999 or not finite (BC, year 10000 or later, +-infinity) instead of a wrong four-digit year or NULL; the response schema, the cursor encoder and versionOf refuse that text (SPEC-110 section 21, 500); in-range output is byte-identical to the previous to_char forms"
     }
   ]
 }

@@ -66,7 +66,7 @@ const literal = (value: string | null) =>
 const OLD_MS = `to_char(v AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`;
 const OLD_US = `to_char(v AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
 
-describe("TC-DB-TIM-004-005 the fragments on a real PostgreSQL 17 (DB-TIM-004, API-QRY-005, SPEC-110 §10)", () => {
+describe("TC-DB-TIM-004-005 the fragments on a real PostgreSQL 17 (SPEC-110 §10, API-QRY-005)", () => {
   it("TC-DB-TIM-004-005 (a) the microsecond fragment: the edges of the calendar with six digits, 'out-of-range' outside it, NULL for NULL, whatever the session TimeZone", async () => {
     const cases: [string | null, string | null][] = [
       ["0001-01-01 00:00:00+00", "0001-01-01T00:00:00.000000Z"],
