@@ -84,7 +84,7 @@
 // TC-DEV-API-002-002 is not asserted for them here (TC-API-ADM-CNT-009-002 owns the registry entries). The admin paths are those
 // seven. These expectations changed by the specification (new Operations), not by the implementation.
 // Revised for PR-L2-5c-2 (API-ADM-CNT-011 / API-ADM-CNT-012): POST /api/v1/admin/announcements and PATCH
-// /api/v1/admin/announcements/:announcement_ref share the templates of the reads, so the http_route list keeps 44 templates;
+// /api/v1/admin/announcements/:announcement_ref share the templates of the reads, so they add no http_route template (45 with PR-L2-5a's);
 // two 403 rows cover the two new methods. These expectations changed by the specification (new Operations).
 // PR #151 review: SPEC-110 section 21, an unmatched path is 404 whatever the Origin; SPEC-140 section 29.2 applies to
 // state-changing requests only. So a POST to the webhook path (no Operation) with no Origin is 404 (TC-SEC-API-022-001),
