@@ -12,12 +12,16 @@ export {
   publicContentTextSchema,
 } from "./schemas/admin-content-common.ts";
 export {
+  type AdminAnnouncementCreateRequest,
   type AdminAnnouncementDetail,
   type AdminAnnouncementList,
   type AdminAnnouncementListItem,
+  type AdminAnnouncementUpdateRequest,
+  adminAnnouncementCreateRequestSchema,
   adminAnnouncementDetailSchema,
   adminAnnouncementListItemSchema,
   adminAnnouncementListQuerySchema,
+  adminAnnouncementUpdateRequestSchema,
 } from "./schemas/announcement.ts";
 export { successSchema } from "./schemas/common.ts";
 export {
@@ -136,8 +140,12 @@ export {
   type AdminSponsorLogoListResponse,
   adminSponsorLogoDetailSchema,
   adminSponsorLogoListResponseSchema,
+  type SponsorLogoCreateRequest,
+  type SponsorLogoUpdateRequest,
+  sponsorLogoCreateRequestSchema,
   sponsorLogoListQuerySchema,
   sponsorLogoRefParamSchema,
+  sponsorLogoUpdateRequestSchema,
 } from "./schemas/sponsor-logo.ts";
 export { createSelfCheckoutRpc } from "./self-checkout-rpc.ts";
 export { createSelfOrderCancelRpc } from "./self-order-cancel-rpc.ts";

@@ -295,17 +295,27 @@ describe("TC-DEV-API-002-001 public surface of @off-r39x/api-contract", () => {
   // /api/v1/admin/announcements/:announcement_ref (the expectTypeOf lines below). These expectations changed by the
   // specification, not by the implementation.
   // PR-L2-5a: API-ADM-CNT-001 / 002 (SPEC-110 §46, UCR-110-030) add createAdminEventRpc, adminEventSchema,
-  // adminEventUpdateRequestSchema and adminEventQuerySchema (seventy-five) and GET / PATCH /api/v1/admin/event to AppType. These
+  // adminEventUpdateRequestSchema and adminEventQuerySchema (seventy-five after PR-L2-5d-1 and PR-L2-5c-1) and GET / PATCH
+  // /api/v1/admin/event to AppType. These expectations changed by the specification, not by the implementation.
+  // PR-L2-5d-2: API-ADM-CNT-019 / 020 (SPEC-110 §47.1, UCR-110-032) add sponsorLogoCreateRequestSchema and
+  // sponsorLogoUpdateRequestSchema (seventy-seven), and the Sponsor Logo builder mounts POST and PATCH (the case below). These
   // expectations changed by the specification, not by the implementation.
   // PR-L2-5b-1: API-ADM-CNT-003 / 004 (SPEC-110 §46, §48.3.9) add createAdminFaqsRpc, faqListQuerySchema, faqRefParamSchema,
   // adminFaqListItemSchema, adminFaqDetailSchema and adminFaqListResponseSchema (eighty-one with the five of PR-L2-5d-1, the four of PR-L2-5c-1 and the four of PR-L2-5a) and the
   // two FAQ reads to AppType. These expectations changed by the specification (two new Operations), not by the implementation.
-  it("exports exactly the eighty-one runtime values", async () => {
+  // PR-L2-5c-2: API-ADM-CNT-011 / 012 (SPEC-110 §46, §46.1) add adminAnnouncementCreateRequestSchema and
+  // adminAnnouncementUpdateRequestSchema (eighty-three). AppType carries POST /api/v1/admin/announcements and PATCH
+  // /api/v1/admin/announcements/:announcement_ref. These expectations changed by the specification (new Operations), not by the
+  // implementation.
+  // PR-L2-5d-2: the two request schemas of API-ADM-CNT-019 / 020 make eighty-five.
+  it("exports exactly the eighty-five runtime values", async () => {
     const surface = await import("@off-r39x/api-contract");
     expect(Object.keys(surface).sort()).toEqual([
+      "adminAnnouncementCreateRequestSchema",
       "adminAnnouncementDetailSchema",
       "adminAnnouncementListItemSchema",
       "adminAnnouncementListQuerySchema",
+      "adminAnnouncementUpdateRequestSchema",
       "adminEventQuerySchema",
       "adminEventSchema",
       "adminEventUpdateRequestSchema",
@@ -380,8 +390,10 @@ describe("TC-DEV-API-002-001 public surface of @off-r39x/api-contract", () => {
       "roleAssignmentListResponseSchema",
       "roleAssignmentRefParamSchema",
       "slotRefParamSchema",
+      "sponsorLogoCreateRequestSchema",
       "sponsorLogoListQuerySchema",
       "sponsorLogoRefParamSchema",
+      "sponsorLogoUpdateRequestSchema",
       "successSchema",
       "updateCurrentProfileRequestSchema",
     ]);
@@ -496,12 +508,37 @@ describe("TC-DEV-API-002-001 public surface of @off-r39x/api-contract", () => {
     // PR-L2-5d-1: API-ADM-CNT-017 and API-ADM-CNT-018 are part of AppType.
     expectTypeOf(client.api.v1.admin["sponsor-logos"].$get).toBeFunction();
     expectTypeOf(client.api.v1.admin["sponsor-logos"][":logo_ref"].$get).toBeFunction();
+    // PR-L2-5d-2: API-ADM-CNT-019 and API-ADM-CNT-020 are part of AppType.
+    expectTypeOf(client.api.v1.admin["sponsor-logos"].$post).toBeFunction();
+    expectTypeOf(client.api.v1.admin["sponsor-logos"][":logo_ref"].$patch).toBeFunction();
     // PR-L2-5c-1: API-ADM-CNT-009 and API-ADM-CNT-010 are part of AppType.
     expectTypeOf(client.api.v1.admin.announcements.$get).toBeFunction();
     expectTypeOf(client.api.v1.admin.announcements[":announcement_ref"].$get).toBeFunction();
+    // PR-L2-5c-2: API-ADM-CNT-011 and API-ADM-CNT-012 are part of AppType.
+    expectTypeOf(client.api.v1.admin.announcements.$post).toBeFunction();
+    expectTypeOf(client.api.v1.admin.announcements[":announcement_ref"].$patch).toBeFunction();
     expectTypeOf(client.api.v1.self.profile.provision.$post).toBeFunction();
     // PR-L1-2b: API-PUR-ELG-001 is part of AppType.
     expectTypeOf(client.api.v1.self.purchases.eligibility.$post).toBeFunction();
+  });
+
+  it("createAdminSponsorLogosRpc registers POST on the collection and PATCH on a Logo beside the two GETs, and no DELETE or PUT (API-ADM-CNT-019, API-ADM-CNT-020, DEV-API-002)", async () => {
+    const surface = await import("@off-r39x/api-contract");
+    const pass = async (_c: unknown, next: () => Promise<void>) => next();
+    const operation = { guard: pass, query: pass, body: pass, param: pass, admission: pass };
+    const app = surface.createAdminSponsorLogosRpc({
+      requestId: () => REQUEST_ID,
+      list: { ...operation, load: async () => ({}) as never },
+      detail: { ...operation, load: async () => ({}) as never },
+      create: { ...operation, create: async () => ({}) as never },
+      update: { ...operation, update: async () => ({}) as never },
+    });
+    expect([...new Set(app.routes.map(({ method, path }) => `${method} ${path}`))].sort()).toEqual([
+      "GET /api/v1/admin/sponsor-logos",
+      "GET /api/v1/admin/sponsor-logos/:logo_ref",
+      "PATCH /api/v1/admin/sponsor-logos/:logo_ref",
+      "POST /api/v1/admin/sponsor-logos",
+    ]);
   });
 
   it("registers only GET /api/v1/self/principal, GET and PATCH /api/v1/self/profile and POST /api/v1/self/profile/provision (guard, body validator and handler entries)", () => {

@@ -15,11 +15,19 @@
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { Client, Pool } from "pg";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../../apps/api/src/api/app.ts";
 import type { PrincipalRecord } from "../../packages/auth/src/index.ts";
 import * as dbPackage from "../../packages/db/src/index.ts";
-import { issueLogoCursor } from "../harness/api/sponsor-logo-admin-rig.ts";
+import {
+  createBody,
+  issueLogoCursor,
+  LOGO_IMAGE_ORIGINS,
+  LOGO_KEY,
+  type LogoDbAppOptions,
+  logoDbApp,
+  OTHER_LOGO_KEY,
+} from "../harness/api/sponsor-logo-admin-rig.ts";
 import { installSyntheticDirectory, prepareFoundationDatabase } from "../harness/db/foundation.ts";
 import { failingStatement, sqlstateError } from "../harness/db/owner-order-faults.ts";
 import { insertEvent, resetPublicContent } from "../harness/db/public-content-rows.ts";
@@ -28,14 +36,18 @@ import {
   giveRole,
   resetRoleWorld,
   roleAuditRows,
+  roleRecords,
   type SeededProfile,
   seedMember,
 } from "../harness/db/role-assignment-fixtures.ts";
 import {
+  auditText,
   expectedLogoOrder,
+  LOGO_MUTATION_OPERATIONS,
   readSideCounts,
   type StoredLogo,
   seedLogo,
+  setLogoColumn,
   storedLogos,
   wireLogo,
 } from "../harness/db/sponsor-logo-admin-fixtures.ts";
@@ -758,4 +770,562 @@ describe("TC-API-006-501 (l) a failure of the Sponsor Logo reads is a 503 or a 5
         expect(await fingerprintAllTables(admin)).toEqual(before);
       }
     });
+});
+
+// ---- PR-L2-5d-2: API-ADM-CNT-019 (create) and API-ADM-CNT-020 (PATCH) over HTTP on a real PostgreSQL 17 ----------------
+// TC-API-006-003, 004 and 006 (SPEC-110 §47.1, UCR-110-032; SPEC-170 TC-API-006-003 / 004 / 006). Written before the repository
+// writes, the body schemas and the routes exist, so each case fails until PR-L2-5d-2 C3 / C4. Synthetic data only.
+
+type AppOptions = Partial<Pick<LogoDbAppOptions, "sponsorImageOrigins" | "auditWriteFailures">>;
+/** A fresh app (and so a fresh rate limit) for every request. */
+const writeApp = (actor: SeededProfile, options: AppOptions = {}) =>
+  logoDbApp({
+    sponsorLogos: repositoryFor(runtime.pool),
+    capabilityDenials: dbPackage.createCapabilityDenialRepository(runtime.pool),
+    actor,
+    ...options,
+  });
+
+/** A clean Event, no replay record and no Audit Event, and one Administrator; returns them. */
+async function writeWorld(): Promise<{ actor: SeededProfile; eventId: string }> {
+  await resetPublicContent(admin);
+  await resetRoleWorld(admin);
+  const actor = await seedMember(admin);
+  await giveRole(admin, actor, "ADMINISTRATOR");
+  const eventId = await insertEvent(admin, { ref: EVENT_REF });
+  return { actor, eventId };
+}
+
+const dataOf = async (res: Response, status: number): Promise<Item> => {
+  expect(res.status).toBe(status);
+  expect(res.headers.get("Cache-Control")).toBe("no-store");
+  return ((await res.json()) as { data: Item }).data;
+};
+const logoAudits = () => roleAuditRows(admin, LOGO_MUTATION_OPERATIONS);
+const expectRejected = async (res: Response, status: number, code: string) => {
+  expect(res.status).toBe(status);
+  const error = await errorOf(res);
+  expect(error).toMatchObject({ code, details: null });
+};
+/** The request changes nothing: not a row, not `updated_at`, not a record, not an Audit Event. */
+const unchangedBy = async <T>(work: () => Promise<T>): Promise<T> => {
+  const before = await fingerprintAllTables(admin);
+  const result = await work();
+  expect(await fingerprintAllTables(admin)).toEqual(before);
+  return result;
+};
+const commonAudit = (actor: SeededProfile, operationId: string, logoRef: string) => ({
+  audit_event_type: "PRIVILEGED_OPERATION",
+  actor_type: "ADMINISTRATOR",
+  actor_ref: actor.ref,
+  effective_role: "ADMINISTRATOR",
+  capability: "public_content.manage",
+  operation_id: operationId,
+  target_type: "PUBLIC_CONTENT",
+  target_ref: logoRef,
+  precondition_result: "PASSED",
+  transport_idempotency_fp: null,
+  safe_change_summary: {},
+  times_equal: true,
+});
+const EDITS = ["display_name", "image_url", "link_url", "sort_order"];
+
+describe("TC-API-006-003 API-ADM-CNT-019 creates a DRAFT Sponsor Logo of the Event with one Audit Event and one replay record, and a replay judges nothing (SPEC-110 §47.1, API-IDM-006, API-IDM-007, API-ADM-READ-004, OBS-AUD-007, TST-DB-006, TST-DB-007)", () => {
+  let actor: SeededProfile;
+  let eventId: string;
+  beforeEach(async () => {
+    ({ actor, eventId } = await writeWorld());
+  });
+
+  const MINIMAL = {
+    display_name: "\u3000合成スポンサー 新 ",
+    image_url: "https://logos.example.com/new.png",
+  };
+
+  it("TC-API-006-003 (a) 201: a DRAFT of the Event with the trimmed name, link_url NULL, sort_order 0 and published_at NULL, shown with the stored times, one COMMITTED Audit Event of the four edit fields and one replay record", async () => {
+    const res = await writeApp(actor).create(MINIMAL);
+    const data = await dataOf(res, 201);
+    const rows = await storedLogos(admin);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      ref: data.logo_ref,
+      displayName: "合成スポンサー 新",
+      linkUrl: null,
+      sortOrder: 0,
+      state: "DRAFT",
+      publishedAt: null,
+    });
+    expect(data).toEqual(wireLogo(rows[0] as StoredLogo));
+    const event = await admin.query("SELECT event_id::text AS id FROM app.sponsor_logos");
+    expect(event.rows[0].id).toBe(eventId);
+    const audits = await logoAudits();
+    expect(audits).toHaveLength(1);
+    expect(audits[0]).toMatchObject({
+      ...commonAudit(actor, "API-ADM-CNT-019", data.logo_ref),
+      before_state: null,
+      after_state: "DRAFT",
+      changed_fields: EDITS,
+      audit_result: "COMMITTED",
+      request_id: res.headers.get("X-Request-Id"),
+    });
+    const records = await roleRecords(admin, "API-ADM-CNT-019");
+    expect(records).toHaveLength(1);
+    expect(records[0]).toMatchObject({
+      principal_profile_ref: actor.ref,
+      result_ref_type: "SPONSOR_LOGO",
+      result_refs: [data.logo_ref],
+    });
+  });
+
+  it("TC-API-006-003 (b) spaces around image_url and link_url are removed: the row and the answer hold the trimmed values", async () => {
+    const data = await dataOf(
+      await writeApp(actor).create(
+        createBody({
+          image_url: " https://logos.example.com/new.png\u3000",
+          link_url: "\u3000https://www.example.com/new ",
+        }),
+      ),
+      201,
+    );
+    expect(data).toMatchObject({
+      image_url: "https://logos.example.com/new.png",
+      link_url: "https://www.example.com/new",
+      sort_order: 5,
+    });
+    expect((await storedLogos(admin))[0]).toMatchObject({
+      imageUrl: "https://logos.example.com/new.png",
+      linkUrl: "https://www.example.com/new",
+    });
+  });
+
+  it("TC-API-006-003 (c) the same key and body is a 200 replay of the same Logo that adds nothing, also when only spaces differ; another body under the key is 409 IDEMPOTENCY_KEY_REUSED and changes nothing", async () => {
+    const created = await dataOf(await writeApp(actor).create(createBody()), 201);
+    await unchangedBy(async () => {
+      expect(await dataOf(await writeApp(actor).create(createBody()), 200)).toEqual(created);
+      const spaced = createBody({ display_name: "  合成スポンサー 新\u3000" });
+      expect(await dataOf(await writeApp(actor).create(spaced), 200)).toEqual(created);
+      await expectRejected(
+        await writeApp(actor).create(createBody({ sort_order: 6 })),
+        409,
+        "IDEMPOTENCY_KEY_REUSED",
+      );
+    });
+  });
+
+  it("TC-API-006-003 (d) a replay judges neither the number of Events nor the state: with two Events, and with the row ARCHIVED, it is 200 with the current detail", async () => {
+    const created = await dataOf(await writeApp(actor).create(createBody()), 201);
+    await insertEvent(admin, { ref: ref(0xe02), name: "Synthetic Event B" });
+    await unchangedBy(async () => {
+      expect(await dataOf(await writeApp(actor).create(createBody()), 200)).toEqual(created);
+    });
+    await setLogoColumn(admin, created.logo_ref, "state", "ARCHIVED");
+    await unchangedBy(async () => {
+      expect(await dataOf(await writeApp(actor).create(createBody()), 200)).toEqual({
+        ...created,
+        state: "ARCHIVED",
+      });
+    });
+  });
+
+  it("TC-API-006-003 (e) a replay of a Logo whose stored image is now http is a 500 and leaves the row as the setup wrote it, with one record and one Audit Event", async () => {
+    const created = await dataOf(await writeApp(actor).create(createBody()), 201);
+    await setLogoColumn(admin, created.logo_ref, "image_url", LEGACY_IMAGE);
+    await unchangedBy(async () => {
+      await expectStoredValueInvalid(await writeApp(actor).create(createBody()));
+    });
+    expect(await logoAudits()).toHaveLength(1);
+    expect(await roleRecords(admin, "API-ADM-CNT-019")).toHaveLength(1);
+  });
+
+  it("TC-API-006-003 (f) a name of 200 code points is created and one of 201 is 400 with nothing written", async () => {
+    await unchangedBy(async () => {
+      await expectRejected(
+        await writeApp(actor).create(createBody({ display_name: "𠮷".repeat(201) })),
+        400,
+        "VALIDATION_FAILED",
+      );
+    });
+    const data = await dataOf(
+      await writeApp(actor).create(createBody({ display_name: "𠮷".repeat(200) })),
+      201,
+    );
+    expect(data.display_name).toBe("𠮷".repeat(200));
+  });
+
+  it("TC-API-006-003 (g) an image outside the allowed origins is 422 (also with an empty setting) and an invalid setting is 503; no row, record or Audit Event", async () => {
+    const outside = createBody({ image_url: "https://other.example.com/a.png" });
+    for (const [options, body, status, code] of [
+      [{}, outside, 422, "DOMAIN_RULE_VIOLATION"],
+      [{ sponsorImageOrigins: [] }, createBody(), 422, "DOMAIN_RULE_VIOLATION"],
+      [{ sponsorImageOrigins: undefined }, createBody(), 503, "TEMPORARY_UNAVAILABLE"],
+    ] as const)
+      await unchangedBy(async () => {
+        await expectRejected(await writeApp(actor, options).create(body), status, code);
+      });
+    expect(await readSideCounts(admin)).toEqual({ logos: 0, audits: 0, records: 0 });
+  });
+
+  it("TC-API-006-003 (h) with no Event the create is 409 STATE_CONFLICT and with two it is 500; no row, record or Audit Event", async () => {
+    await resetPublicContent(admin);
+    await unchangedBy(async () => {
+      await expectRejected(await writeApp(actor).create(createBody()), 409, "STATE_CONFLICT");
+    });
+    await insertEvent(admin, { ref: EVENT_REF });
+    await insertEvent(admin, { ref: ref(0xe02), name: "Synthetic Event B" });
+    await unchangedBy(async () => {
+      await expectStoredValueInvalid(await writeApp(actor).create(createBody()));
+    });
+    expect(await readSideCounts(admin)).toEqual({ logos: 0, audits: 0, records: 0 });
+  });
+
+  it("TC-API-006-003 (i) the runtime role has no DELETE on app.sponsor_logos", async () => {
+    const { rows } = await admin.query(
+      "SELECT has_table_privilege('app_api_runtime','app.sponsor_logos','DELETE') AS allowed",
+    );
+    expect(rows[0].allowed).toBe(false);
+  });
+
+  it("TC-API-006-003 (j) a replay does not judge the allowed origin: with an empty setting (a first request is 422) and with an invalid one (503) the same key and body is 200 with the same detail; no row, record or Audit Event is added", async () => {
+    const created = await dataOf(await writeApp(actor).create(createBody()), 201);
+    for (const [sponsorImageOrigins, status, code] of [
+      [[], 422, "DOMAIN_RULE_VIOLATION"],
+      [undefined, 503, "TEMPORARY_UNAVAILABLE"],
+    ] as const)
+      await unchangedBy(async () => {
+        const app = () => writeApp(actor, { sponsorImageOrigins });
+        expect(await dataOf(await app().create(createBody()), 200)).toEqual(created);
+        // The control: the same setting refuses a first execution.
+        await expectRejected(await app().create(createBody(), OTHER_LOGO_KEY), status, code);
+      });
+    expect(await readSideCounts(admin)).toEqual({ logos: 1, audits: 1, records: 1 });
+  });
+});
+
+const STALE = "2020-01-01T00:00:00.000Z";
+
+describe("TC-API-006-004 API-ADM-CNT-020 changes only the fields sent, under a row lock and expected_updated_at; a NOOP writes no row; a replay judges nothing (SPEC-110 §47.1, API-ADM-READ-004, ADM-CNT-004, DB-TIM-004, OBS-AUD-006, API-IDM-006)", () => {
+  let actor: SeededProfile;
+  let eventId: string;
+  beforeEach(async () => {
+    ({ actor, eventId } = await writeWorld());
+    await seedLogo(admin, eventId, { ref: ref(0xa01), sortOrder: 1, state: "DRAFT" });
+    await seedLogo(admin, eventId, { ref: ref(0xa02), sortOrder: 2, state: "PUBLISHED" });
+    await seedLogo(admin, eventId, { ref: ref(0xa03), sortOrder: 3, state: "ARCHIVED" });
+  });
+
+  const rowOf = async (logoRef: string): Promise<StoredLogo> => {
+    const row = (await storedLogos(admin)).find((logo) => logo.ref === logoRef);
+    if (row === undefined) throw new Error("no such Logo");
+    return row;
+  };
+  const patchOf = async (logoRef: string, changes: Record<string, unknown>) => ({
+    ...changes,
+    expected_updated_at: (await rowOf(logoRef)).updatedAt,
+  });
+
+  it("TC-API-006-004 (a) a DRAFT and a PUBLISHED Logo change only the fields sent; state and published_at stay; updated_at moves forward; the Audit Event names the changed fields in order with before = after = the state", async () => {
+    for (const [logoRef, state] of [
+      [ref(0xa01), "DRAFT"],
+      [ref(0xa02), "PUBLISHED"],
+    ] as const) {
+      const before = await rowOf(logoRef);
+      const res = await writeApp(actor).patch(
+        logoRef,
+        await patchOf(logoRef, { sort_order: 9, display_name: "合成スポンサー 改" }),
+        `synthetic-logo-key-${logoRef.slice(-3)}-a`,
+      );
+      const data = await dataOf(res, 200);
+      const after = await rowOf(logoRef);
+      expect(data).toEqual(wireLogo(after));
+      expect(after).toEqual({
+        ...before,
+        displayName: "合成スポンサー 改",
+        sortOrder: 9,
+        updatedAt: after.updatedAt,
+        updatedAtMicro: after.updatedAtMicro,
+      });
+      expect(after.updatedAt > before.updatedAt).toBe(true);
+      const audits = await logoAudits();
+      expect(audits.at(-1)).toMatchObject({
+        ...commonAudit(actor, "API-ADM-CNT-020", logoRef),
+        before_state: state,
+        after_state: state,
+        changed_fields: ["display_name", "sort_order"],
+        audit_result: "COMMITTED",
+        request_id: res.headers.get("X-Request-Id"),
+      });
+    }
+    expect(await roleRecords(admin, "API-ADM-CNT-020")).toHaveLength(2);
+  });
+
+  it("TC-API-006-004 (b) link_url null stores NULL, and only a field whose value differs is named in changed_fields", async () => {
+    const before = await rowOf(ref(0xa01));
+    const data = await dataOf(
+      await writeApp(actor).patch(
+        ref(0xa01),
+        await patchOf(ref(0xa01), {
+          link_url: null,
+          image_url: before.imageUrl,
+          display_name: before.displayName,
+        }),
+      ),
+      200,
+    );
+    expect(data.link_url).toBeNull();
+    expect((await rowOf(ref(0xa01))).linkUrl).toBeNull();
+    expect((await logoAudits())[0]?.changed_fields).toEqual(["link_url"]);
+  });
+
+  it("TC-API-006-004 (c) an ARCHIVED Logo, a stale expected_updated_at and one of year 0000 are 409, an unknown reference is 404; nothing changes", async () => {
+    for (const [logoRef, expected, status, code] of [
+      [ref(0xa03), (await rowOf(ref(0xa03))).updatedAt, 409, "STATE_CONFLICT"],
+      [ref(0xa01), STALE, 409, "STATE_CONFLICT"],
+      [ref(0xa01), "0000-01-01T00:00:00.000Z", 409, "STATE_CONFLICT"],
+      [ref(0xaff), STALE, 404, "RESOURCE_NOT_FOUND"],
+    ] as const)
+      await unchangedBy(async () => {
+        await expectRejected(
+          await writeApp(actor).patch(logoRef, { sort_order: 9, expected_updated_at: expected }),
+          status,
+          code,
+        );
+      });
+  });
+
+  it("TC-API-006-004 (d) an image_url outside the allowed origins is 422, the same URL as now is 422 once its origin is no longer allowed, an invalid setting is 503; a PATCH without image_url does not need the setting", async () => {
+    const current = (await rowOf(ref(0xa01))).imageUrl;
+    for (const [options, image, status, code] of [
+      [{}, "https://other.example.com/a.png", 422, "DOMAIN_RULE_VIOLATION"],
+      [
+        { sponsorImageOrigins: ["https://cdn.sponsor.test"] },
+        current,
+        422,
+        "DOMAIN_RULE_VIOLATION",
+      ],
+      [{ sponsorImageOrigins: [] }, current, 422, "DOMAIN_RULE_VIOLATION"],
+      [{ sponsorImageOrigins: undefined }, current, 503, "TEMPORARY_UNAVAILABLE"],
+    ] as const)
+      await unchangedBy(async () => {
+        await expectRejected(
+          await writeApp(actor, options).patch(
+            ref(0xa01),
+            await patchOf(ref(0xa01), { image_url: image }),
+          ),
+          status,
+          code,
+        );
+      });
+    const data = await dataOf(
+      await writeApp(actor, { sponsorImageOrigins: undefined }).patch(
+        ref(0xa01),
+        await patchOf(ref(0xa01), { sort_order: 9 }),
+      ),
+      200,
+    );
+    expect(data.sort_order).toBe(9);
+  });
+
+  it("TC-API-006-004 (e) values that are the current ones (also with spaces around the name or a URL) are a NOOP: 200, updated_at unchanged, one record and one NOOP Audit Event with no changed field", async () => {
+    const before = await rowOf(ref(0xa02));
+    const variants = [
+      { display_name: before.displayName, sort_order: before.sortOrder },
+      { display_name: ` ${before.displayName}\u3000` },
+      { image_url: ` ${before.imageUrl} ` },
+      { link_url: `\u3000${before.linkUrl} ` },
+    ];
+    for (const [index, changes] of variants.entries()) {
+      const res = await writeApp(actor).patch(
+        ref(0xa02),
+        await patchOf(ref(0xa02), changes),
+        `synthetic-logo-key-noop-${index}`,
+      );
+      expect(await dataOf(res, 200)).toEqual(wireLogo(before));
+      expect(await rowOf(ref(0xa02))).toEqual(before);
+    }
+    const audits = await logoAudits();
+    expect(audits).toHaveLength(variants.length);
+    for (const audit of audits)
+      expect(audit).toMatchObject({
+        audit_result: "NOOP",
+        changed_fields: [],
+        before_state: "PUBLISHED",
+        after_state: "PUBLISHED",
+      });
+    expect(await roleRecords(admin, "API-ADM-CNT-020")).toHaveLength(variants.length);
+  });
+
+  it("TC-API-006-004 (f) a replay is 200 with the current detail after another PATCH moved updated_at and after the row was ARCHIVED; nothing is added", async () => {
+    const first = await patchOf(ref(0xa01), { sort_order: 9 });
+    await dataOf(await writeApp(actor).patch(ref(0xa01), first), 200);
+    const second = await dataOf(
+      await writeApp(actor).patch(
+        ref(0xa01),
+        await patchOf(ref(0xa01), { sort_order: 10 }),
+        OTHER_LOGO_KEY,
+      ),
+      200,
+    );
+    await unchangedBy(async () => {
+      expect(await dataOf(await writeApp(actor).patch(ref(0xa01), first), 200)).toEqual(second);
+    });
+    await setLogoColumn(admin, ref(0xa01), "state", "ARCHIVED");
+    await unchangedBy(async () => {
+      expect(await dataOf(await writeApp(actor).patch(ref(0xa01), first), 200)).toEqual({
+        ...second,
+        state: "ARCHIVED",
+      });
+    });
+  });
+
+  it("TC-API-006-004 (i) a replay of a PATCH with image_url does not judge the allowed origin: with an empty setting (a first request is 422) and with an invalid one (503) the same key and body is 200 with the same detail; no row, record or Audit Event is added", async () => {
+    const body = await patchOf(ref(0xa01), { image_url: "https://logos.example.com/changed.png" });
+    const patched = await dataOf(await writeApp(actor).patch(ref(0xa01), body), 200);
+    expect(patched.image_url).toBe("https://logos.example.com/changed.png");
+    const counts = await readSideCounts(admin);
+    for (const [sponsorImageOrigins, status, code] of [
+      [[], 422, "DOMAIN_RULE_VIOLATION"],
+      [undefined, 503, "TEMPORARY_UNAVAILABLE"],
+    ] as const)
+      await unchangedBy(async () => {
+        const app = () => writeApp(actor, { sponsorImageOrigins });
+        expect(await dataOf(await app().patch(ref(0xa01), body), 200)).toEqual(patched);
+        // The control: the same setting refuses a first execution of the same URL.
+        const first = await patchOf(ref(0xa01), { image_url: patched.image_url });
+        await expectRejected(await app().patch(ref(0xa01), first, OTHER_LOGO_KEY), status, code);
+      });
+    expect(await readSideCounts(admin)).toEqual(counts);
+  });
+
+  it("TC-API-006-004 (g) a stored image that is http refuses a PATCH of another field, and a NOOP, with a 500 that changes nothing; a PATCH that corrects the URLs is 200", async () => {
+    await setLogoColumn(admin, ref(0xa01), "image_url", LEGACY_IMAGE);
+    const name = (await rowOf(ref(0xa01))).displayName;
+    for (const changes of [{ sort_order: 9 }, { display_name: name }])
+      await unchangedBy(async () => {
+        await expectStoredValueInvalid(
+          await writeApp(actor).patch(ref(0xa01), await patchOf(ref(0xa01), changes)),
+        );
+      });
+    const data = await dataOf(
+      await writeApp(actor).patch(
+        ref(0xa01),
+        await patchOf(ref(0xa01), {
+          image_url: "https://logos.example.com/fixed.png",
+          link_url: "https://www.example.com/fixed",
+        }),
+      ),
+      200,
+    );
+    expect(data.image_url).toBe("https://logos.example.com/fixed.png");
+  });
+
+  it("TC-API-006-004 (h) with two Events a PATCH of a valid row is 200: the number of Events is not judged", async () => {
+    await insertEvent(admin, { ref: ref(0xe02), name: "Synthetic Event B" });
+    await dataOf(
+      await writeApp(actor).patch(ref(0xa01), await patchOf(ref(0xa01), { sort_order: 9 })),
+      200,
+    );
+  });
+
+  for (const state of ["DRAFT", "ARCHIVED"] as const)
+    for (const [label, stored] of [
+      ["infinity", "infinity"],
+      ["-infinity", "-infinity"],
+      ["in the year 10000", "10000-01-01 00:00:00+00"],
+    ] as const)
+      it(`TC-API-006-004 (j) a ${state} row whose updated_at is ${label}: no expected_updated_at can match, and the PATCH is 500, not 409, with no change, record or Audit Event; a body without expected_updated_at is still 400 (API-ADM-READ-004 1)`, async () => {
+        const seeded = (await rowOf(ref(0xa01))).updatedAt;
+        await setLogoColumn(admin, ref(0xa01), "state", state);
+        // No CHECK holds the range of a stored time; storedLogos() is not used once it is written (it would misread it).
+        await admin.query(
+          "UPDATE app.sponsor_logos SET updated_at = $2::timestamptz WHERE public_ref = $1::uuid",
+          [ref(0xa01), stored],
+        );
+        await unchangedBy(async () => {
+          for (const [index, expected] of [
+            seeded,
+            "9999-12-31T23:59:59.999Z",
+            "0000-01-01T00:00:00.000Z",
+          ].entries())
+            await expectStoredValueInvalid(
+              await writeApp(actor).patch(
+                ref(0xa01),
+                { sort_order: 9, expected_updated_at: expected },
+                `synthetic-logo-key-004-j${index}`,
+              ),
+              [ref(0xa01), "out-of-range"],
+            );
+          await expectRejected(
+            await writeApp(actor).patch(ref(0xa01), { sort_order: 9 }),
+            400,
+            "VALIDATION_FAILED",
+          );
+        });
+      });
+});
+
+describe("TC-API-006-006 the administration side of SEC-WEB-026: the form is 400, the allowed origin is 422, the server fetches nothing and no URL or name is copied to the Audit Event or the log (SEC-WEB-026, OBS-AUD-006, DB-SAL-002, SPEC-110 §47.1)", () => {
+  let actor: SeededProfile;
+  beforeEach(async () => {
+    ({ actor } = await writeWorld());
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("TC-API-006-006 create and PATCH: a bad form is 400, a blank URL is 400, an origin outside the allowlist is 422, a trimmed allowed URL succeeds, the link needs no allowed origin; fetch is never called and the Audit Events and logs hold no name, URL or host", async () => {
+    const fetched = vi.fn(async () => {
+      throw new Error("synthetic: the server must not fetch a Logo URL");
+    });
+    vi.stubGlobal("fetch", fetched);
+    const name = "合成スポンサー秘匿";
+    const image = "https://cdn.sponsor.test/secret-image.png";
+    const link = "https://sponsor.invalid/secret-link";
+    const body = { display_name: name, image_url: ` ${image}\u3000`, link_url: link };
+    const lines: string[] = [];
+    const create = async (input: unknown, key: string) => {
+      const app = writeApp(actor);
+      const res = await app.create(input, key);
+      lines.push(...app.lines);
+      return res;
+    };
+    let n = 0;
+    for (const [override, status, code] of [
+      [{ image_url: "http://cdn.sponsor.test/a.png" }, 400, "VALIDATION_FAILED"],
+      [{ image_url: "\u3000" }, 400, "VALIDATION_FAILED"],
+      [{ link_url: " " }, 400, "VALIDATION_FAILED"],
+      [{ link_url: "javascript:alert(1)" }, 400, "VALIDATION_FAILED"],
+      [{ image_url: "https://sponsor.invalid/a.png" }, 422, "DOMAIN_RULE_VIOLATION"],
+      [{ image_url: "https://logos.example.com.invalid/a.png" }, 422, "DOMAIN_RULE_VIOLATION"],
+    ] as const) {
+      n += 1;
+      await unchangedBy(async () => {
+        await expectRejected(
+          await create({ ...body, ...override }, `synthetic-logo-key-bad-${n}`),
+          status,
+          code,
+        );
+      });
+    }
+    const created = await dataOf(await create(body, LOGO_KEY), 201);
+    expect(created).toMatchObject({ image_url: image, link_url: link });
+    const app = writeApp(actor);
+    const patched = await dataOf(
+      await app.patch(
+        created.logo_ref,
+        {
+          image_url: ` ${LOGO_IMAGE_ORIGINS[0]}/secret-second.png `,
+          expected_updated_at: created.updated_at,
+        },
+        OTHER_LOGO_KEY,
+      ),
+      200,
+    );
+    lines.push(...app.lines);
+    expect(patched.image_url).toBe("https://logos.example.com/secret-second.png");
+    expect(fetched).not.toHaveBeenCalled();
+    const audits = await auditText(admin);
+    expect(await logoAudits()).toHaveLength(2);
+    for (const value of [name, "secret-", "sponsor.invalid", "cdn.sponsor.test", "logos.example"]) {
+      expect(audits, value).not.toContain(value);
+      expect(lines.join("\n"), value).not.toContain(value);
+    }
+  });
 });

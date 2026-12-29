@@ -247,7 +247,7 @@ export const ROUTES: readonly RouteRegistration[] = Object.freeze([
     rateLimitClass: "admin_mutation",
     resourceReferences: Object.freeze(["event"] as const),
   },
-  // SPEC-110 §47.1 / §56.1: the Sponsor Logo reads of the public content administration (API-ADM-CNT-017 / 018).
+  // SPEC-110 §47.1 / §56.1: the Sponsor Logo reads and writes of the public content administration (API-ADM-CNT-017 to 020).
   {
     method: "GET",
     path: "/api/v1/admin/sponsor-logos",
@@ -261,6 +261,21 @@ export const ROUTES: readonly RouteRegistration[] = Object.freeze([
     rateLimitClass: "self_read",
   },
   {
+    method: "POST",
+    path: "/api/v1/admin/sponsor-logos",
+    operationId: "API-ADM-CNT-019",
+    rateLimitClass: "admin_mutation",
+    // API-RLC-007: a create has no Stage 3 reference; the empty list declares that.
+    resourceReferences: Object.freeze([] as const),
+  },
+  {
+    method: "PATCH",
+    path: "/api/v1/admin/sponsor-logos/:logo_ref",
+    operationId: "API-ADM-CNT-020",
+    rateLimitClass: "admin_mutation",
+    resourceReferences: Object.freeze(["logo_ref"] as const),
+  },
+  {
     method: "GET",
     path: "/api/v1/admin/announcements",
     operationId: "API-ADM-CNT-009",
@@ -271,6 +286,22 @@ export const ROUTES: readonly RouteRegistration[] = Object.freeze([
     path: "/api/v1/admin/announcements/:announcement_ref",
     operationId: "API-ADM-CNT-010",
     rateLimitClass: "self_read",
+  },
+  // SPEC-110 §46 / §56.1: the Announcement create and update (API-ADM-CNT-011 / 012). A create names no resource.
+  {
+    method: "POST",
+    path: "/api/v1/admin/announcements",
+    operationId: "API-ADM-CNT-011",
+    rateLimitClass: "admin_mutation",
+    // API-RLC-007: a create names no resource, which a resource class declares as an empty list.
+    resourceReferences: Object.freeze([] as const),
+  },
+  {
+    method: "PATCH",
+    path: "/api/v1/admin/announcements/:announcement_ref",
+    operationId: "API-ADM-CNT-012",
+    rateLimitClass: "admin_mutation",
+    resourceReferences: Object.freeze(["announcement_ref"] as const),
   },
   ...authTransportRoutes,
 ]);

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { expectedUpdatedAtSchema, publicContentTextSchema } from "./admin-content-common.ts";
 import { isoUtcTimestampSchema, lowerCaseUuidSchema } from "./common.ts";
 import { listDataSchema, listQuerySchema } from "./list.ts";
 
@@ -39,3 +40,25 @@ export type AdminAnnouncementDetail = z.infer<typeof adminAnnouncementDetailSche
 /** SPEC-110 §12 list envelope of API-ADM-CNT-009. */
 export const adminAnnouncementListResponseSchema = listDataSchema(adminAnnouncementListItemSchema);
 export type AdminAnnouncementList = z.infer<typeof adminAnnouncementListResponseSchema>;
+
+// SPEC-110 §46.1 items 2, 7 and 8: the write rules. Both bodies are strict: state, published_at, the Event, the references and
+// the times are the server's (SEC-API-012).
+const titleSchema = publicContentTextSchema({ maxCodePoints: 200, allowLineFeed: false });
+const bodySchema = publicContentTextSchema({ maxCodePoints: 10000, allowLineFeed: true });
+
+/** API-ADM-CNT-011. */
+export const adminAnnouncementCreateRequestSchema = z.strictObject({
+  title: titleSchema,
+  body: bodySchema,
+});
+export type AdminAnnouncementCreateRequest = z.infer<typeof adminAnnouncementCreateRequestSchema>;
+
+/** API-ADM-CNT-012: at least one of the two edit fields, and `expected_updated_at`. */
+export const adminAnnouncementUpdateRequestSchema = z
+  .strictObject({
+    title: titleSchema.optional(),
+    body: bodySchema.optional(),
+    expected_updated_at: expectedUpdatedAtSchema,
+  })
+  .refine((value) => value.title !== undefined || value.body !== undefined);
+export type AdminAnnouncementUpdateRequest = z.infer<typeof adminAnnouncementUpdateRequestSchema>;

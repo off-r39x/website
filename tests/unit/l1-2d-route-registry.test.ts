@@ -281,3 +281,39 @@ describe("TC-API-004-205 the Sponsor Logo reads are in the base ROUTES and in ev
       }
   });
 });
+
+// PR-L2-5d-2 C1 (TC-API-004-205, the Sponsor Logo writes): API-ADM-CNT-019 and 020 are in the base ROUTES (SPEC-110 §47.1,
+// §56.1, API-RLC-001 / 002, DEV-RLM-005). Fails until PR-L2-5d-2 C4.
+describe("TC-API-004-205 the Sponsor Logo writes in the base registry (PR-L2-5d-2)", () => {
+  const WRITES = [
+    ["POST", "/api/v1/admin/sponsor-logos", "API-ADM-CNT-019", "/api/v1/admin/sponsor-logos"],
+    [
+      "PATCH",
+      "/api/v1/admin/sponsor-logos/:logo_ref",
+      "API-ADM-CNT-020",
+      "/api/v1/admin/sponsor-logos/00000000-0000-4000-8000-000000000a01",
+    ],
+  ] as const;
+
+  it("TC-API-004-205 019 and 020 are registered once each in class admin_mutation, in every release registry, and the classifier returns them", () => {
+    for (const [method, path, operationId, concrete] of WRITES) {
+      const found = ROUTES.filter((route) => route.operationId === operationId);
+      expect(found, operationId).toHaveLength(1);
+      expect(found[0], operationId).toMatchObject({
+        method,
+        path,
+        rateLimitClass: "admin_mutation",
+      });
+      expect(classifyRequest(method, concrete), operationId).toEqual({
+        classId: "admin_mutation",
+        operationId,
+      });
+      expect(
+        releaseRouteRegistry({ entryPurchase: true }).filter(
+          (route) => route.operationId === operationId,
+        ),
+        operationId,
+      ).toEqual(found);
+    }
+  });
+});

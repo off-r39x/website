@@ -31,20 +31,30 @@ export { checkReadiness } from "./readiness.ts";
 export type { TransactionResult } from "./transaction.ts";
 export { transaction, withWorkerAdvisoryLock } from "./transaction.ts";
 export type {
+  SponsorLogoCreateInput,
+  SponsorLogoCreateResult,
   SponsorLogoDetail,
+  SponsorLogoImageCheck,
   SponsorLogoList,
   SponsorLogoListFilter,
   SponsorLogoListPage,
   SponsorLogoRow,
   SponsorLogoStateValue,
+  SponsorLogoTransportClaim,
+  SponsorLogoUpdateInput,
+  SponsorLogoUpdateResult,
 } from "./transactions/admin-sponsor-logos.ts";
 export { createSponsorLogoAdminRepository } from "./transactions/admin-sponsor-logos.ts";
 export type {
+  AnnouncementAdminCreateInput,
+  AnnouncementAdminCreateResult,
   AnnouncementAdminDetail,
   AnnouncementAdminDetailRow,
   AnnouncementAdminList,
   AnnouncementAdminListInput,
   AnnouncementAdminListRow,
+  AnnouncementAdminUpdateInput,
+  AnnouncementAdminUpdateResult,
   AnnouncementStateValue,
 } from "./transactions/announcements.ts";
 export { createAnnouncementAdminRepository } from "./transactions/announcements.ts";
