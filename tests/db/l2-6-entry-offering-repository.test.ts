@@ -953,6 +953,12 @@ async function withDelays(targets: readonly Delayed[], work: () => Promise<void>
     for (const delay of delays.reverse()) await delay.remove();
   }
 }
+/** CHANGE_AND_NOOP as one case per path, named by the result the repository gives when nothing stops it. */
+const PATHS = CHANGE_AND_NOOP.map(({ label, capacity, key }) => ({
+  path: label === "change" ? "updated" : "noop",
+  capacity,
+  key,
+}));
 /** The deadline falls inside the Audit Event insert. */
 const IN_AUDIT_INSERT: readonly Delayed[] = [["app.idempotency_records"], ["app.audit_events"]];
 /** The deadline falls inside the replay record's UPDATE, after the Audit Event insert succeeded. */
@@ -962,36 +968,36 @@ const AFTER_AUDIT_INSERT: readonly Delayed[] = [
 ];
 
 describe("TC-API-ADM-ENT-SALES-003-044 a transaction deadline reached while the Audit Event insert runs is audit_write_failed; a deadline anywhere else stays unavailable (SPEC-160 §36.1 / §42, SPEC-150 §9, OBS-AUD-007, OBS-ALT-035, TST-DB-008, TST-OBS-003, API-IDM-004)", () => {
-  it("TC-API-ADM-ENT-SALES-003-044 (a) the deadline inside the Audit insert is audit_write_failed (temporary) for a change and for a request that changes nothing; nothing is written, and the change's key succeeds once the delays are gone", async () => {
-    const { actor, offering } = await scene();
-    const before = await storedOffering(admin, offering.id);
-    await withDelays(IN_AUDIT_INSERT, async () => {
-      for (const { label, capacity, key } of CHANGE_AND_NOOP) {
+  it.each(PATHS)(
+    "TC-API-ADM-ENT-SALES-003-044 (a) ($path) the deadline inside the Audit insert is audit_write_failed (temporary); nothing is written, and the change's key succeeds once the delays are gone",
+    async ({ capacity, key }) => {
+      const { actor, offering } = await scene();
+      const before = await storedOffering(admin, offering.id);
+      await withDelays(IN_AUDIT_INSERT, async () => {
         await expect(
           repositoryFor(runtime.pool).update(capacityInput(actor.ref, offering.ref, capacity, key)),
-          label,
         ).resolves.toEqual({ status: "audit_write_failed", failure: "temporary" });
         await expectNothingWritten(offering.id, before);
-      }
-    });
-    expect(
-      await repositoryFor(runtime.pool).update(capacityInput(actor.ref, offering.ref)),
-    ).toMatchObject({ status: "updated" });
-  });
+      });
+      expect(
+        await repositoryFor(runtime.pool).update(capacityInput(actor.ref, offering.ref)),
+      ).toMatchObject({ status: "updated" });
+    },
+  );
 
-  it("TC-API-ADM-ENT-SALES-003-044 (b) the deadline after the Audit insert succeeded (in the replay record's UPDATE) is unavailable, not audit_write_failed; nothing is written", async () => {
-    const { actor, offering } = await scene();
-    const before = await storedOffering(admin, offering.id);
-    await withDelays(AFTER_AUDIT_INSERT, async () => {
-      for (const { label, capacity, key } of CHANGE_AND_NOOP) {
+  it.each(PATHS)(
+    "TC-API-ADM-ENT-SALES-003-044 (b) ($path) the deadline after the Audit insert succeeded (in the replay record's UPDATE) is unavailable, not audit_write_failed; nothing is written",
+    async ({ capacity, key }) => {
+      const { actor, offering } = await scene();
+      const before = await storedOffering(admin, offering.id);
+      await withDelays(AFTER_AUDIT_INSERT, async () => {
         await expect(
           repositoryFor(runtime.pool).update(capacityInput(actor.ref, offering.ref, capacity, key)),
-          label,
         ).resolves.toEqual({ status: "unavailable" });
         await expectNothingWritten(offering.id, before);
-      }
-    });
-  });
+      });
+    },
+  );
 
   it("TC-API-ADM-ENT-SALES-003-044 (c) the deadline in the Offering's UPDATE, before the Audit insert, is unavailable; nothing is written", async () => {
     const { actor, offering } = await scene();
@@ -1046,24 +1052,24 @@ describe("TC-API-ADM-ENT-SALES-003-044 a transaction deadline reached while the 
 describe("TC-API-ADM-ENT-SALES-003-045 over HTTP a transaction deadline reached while the Audit Event insert runs is logged and counted once per request, and the answer is unchanged (SPEC-160 §36.1 / §42, OBS-AUD-012, OBS-ALT-035, TST-OBS-003)", () => {
   const temporaryError = { code: "DATABASE_TEMPORARY_FAILURE", retryable: true, details: null };
 
-  it("TC-API-ADM-ENT-SALES-003-045 (a) a change and a request that changes nothing are 503 DATABASE_TEMPORARY_FAILURE; each logs observability.audit.write_failed once and counts temporary_failure once; nothing is written", async () => {
-    const { actor, offering } = await scene();
-    const before = await storedOffering(admin, offering.id);
-    const { app, metric } = meteredApp(actor);
-    await withDelays(IN_AUDIT_INSERT, async () => {
-      for (const [index, { label, capacity, key }] of CHANGE_AND_NOOP.entries()) {
+  it.each(PATHS)(
+    "TC-API-ADM-ENT-SALES-003-045 (a) ($path) 503 DATABASE_TEMPORARY_FAILURE, observability.audit.write_failed logged once and temporary_failure counted once; nothing is written",
+    async ({ capacity, key }) => {
+      const { actor, offering } = await scene();
+      const before = await storedOffering(admin, offering.id);
+      const { app, metric } = meteredApp(actor);
+      await withDelays(IN_AUDIT_INSERT, async () => {
         const res = await app.update(offering.ref, { sales_capacity: capacity }, key);
-        expect(res.status, label).toBe(503);
-        expect(await errorOf(res), label).toMatchObject(temporaryError);
+        expect(res.status).toBe(503);
+        expect(await errorOf(res)).toMatchObject(temporaryError);
         const logs = auditWriteFailures(app.records);
-        expect(logs, label).toHaveLength(index + 1);
-        expect(logs[index], label).toMatchObject(TEMPORARY_LOG);
-        expect(metric.calls, label).toHaveLength(index + 1);
-        expect(metric.calls[index], label).toEqual(counted("temporary_failure"));
+        expect(logs).toHaveLength(1);
+        expect(logs[0]).toMatchObject(TEMPORARY_LOG);
+        expect(metric.calls).toEqual([counted("temporary_failure")]);
         await expectNothingWritten(offering.id, before);
-      }
-    });
-  });
+      });
+    },
+  );
 
   it("TC-API-ADM-ENT-SALES-003-045 (b) the deadline after the Audit insert succeeded is the same 503 with no write_failed log and no count; nothing is written", async () => {
     const { actor, offering } = await scene();
