@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-160
 title: Observability and Audit Log
-version: 2.21.0
+version: 2.20.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -2289,11 +2289,11 @@ Implementation MUST satisfy all of the following.
 
 Canonical化済みのRecovery command（`API-ADM-REC-003〜007`）は、本書の `OBS-AUD-011`、`OBS-AUD-012`、`OBS-REC-*`、Correlation、Metric、Alert contractをそのexact Operation IDへ適用する。SPEC-160側でgeneric Recovery APIを追加しない。
 
-### UCR-110-032 — INCORPORATED（SPEC-110起票、v2.21.0）
+### UCR-110-032 — INCORPORATED（SPEC-110起票、v2.20.0）
 
 - 対象: SPEC-160（§37 の表のSponsor Logoの行、§59 の80）
 - 要求する変更（決定）: Sponsor Logoの管理mutation（`API-ADM-CNT-019`〜`021`。値が変わらないPATCHのNOOPを含む）のAuditの内容（`before_state`・`after_state`、実際に値が変わったFieldだけの `changed_fields`、`audit_result` の `COMMITTED`・`NOOP`）を定め、PATCHのNOOPの記録とAuditを、lockして判定したtransactionで書く。authenticated rejectionはCapabilityの拒否（§36.3）を指し、認可を通った後の `400`・`404`・`409`・`422`・`503` ではAuditを書かない。同じkeyのreplayは新しいAuditを書かない（プロジェクト所有者の決定、2026-12-29。`SPEC-000` §8）。
-- 反映: 本改訂（v2.21.0）で §37 の表のSponsor Logoの行を変更し、§59 の80を追加した。§36.1 の一覧は既にSponsor Logoを含むので変えない。`target_type=PUBLIC_CONTENT`、`audit_result`（`COMMITTED`・`NOOP`）、`changed_fields`、`before_state`・`after_state` は既存のschema（§32・§33）の値で、新しいevent名、列、metric、alertは追加しない。名称・URLの値、Idempotency-Key、`expected_updated_at` の値は記録しない（`OBS-AUD-006`）。要求・理由・検討した別案は `SPEC-110` §66 `UCR-110-032` に記録した。
+- 反映: 本改訂（v2.20.0）で §37 の表のSponsor Logoの行を変更し、§59 の80を追加した。§36.1 の一覧は既にSponsor Logoを含むので変えない。`target_type=PUBLIC_CONTENT`、`audit_result`（`COMMITTED`・`NOOP`）、`changed_fields`、`before_state`・`after_state` は既存のschema（§32・§33）の値で、新しいevent名、列、metric、alertは追加しない。名称・URLの値、Idempotency-Key、`expected_updated_at` の値は記録しない（`OBS-AUD-006`）。要求・理由・検討した別案は `SPEC-110` §66 `UCR-110-032` に記録した。
 
 ### UCR-110-030 — INCORPORATED（SPEC-110起票、v2.19.0）
 

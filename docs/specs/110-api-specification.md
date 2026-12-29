@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-110
 title: API Specification
-version: 2.42.0
+version: 2.41.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -3392,7 +3392,7 @@ retry count / backoff / queue / operator RunbookはSPEC-150。本書§48.5はSPE
 
 ### UCR-110-032 — INCORPORATED
 
-- **Status:** `INCORPORATED`。本改訂（SPEC-110 v2.42.0、SPEC-160 v2.21.0）で §47.1（Fields、Input、Event、Create、PATCH、Ordering、NOOP、Allowed origin setting、`published_at`、DB / Audit）、§18.1 `API-IDM-004`（NOOPの記録のtransactionのただし書き）、§61 Acceptance 46・74、`SPEC-160` §37・§59 の80へ反映した（プロジェクト所有者の決定、2026-12-29。`SPEC-000` §8）。新しいerror code・State・Capability・Operation・DB列は追加していない（`400 VALIDATION_FAILED`・`404 RESOURCE_NOT_FOUND`・`409 STATE_CONFLICT`・`409 IDEMPOTENCY_KEY_REUSED`・`422 DOMAIN_RULE_VIOLATION`・`503 TEMPORARY_UNAVAILABLE`・`500 INTERNAL_ERROR` は §21 の既存のcodeである）。Auditの列・`audit_event_type`・`audit_result` は `SPEC-160` §32・§33 の既存のallowlistの値だけを使う。現在の契約は本文を正とし、以下の要求はその経緯の記録である。
+- **Status:** `INCORPORATED`。本改訂（SPEC-110 v2.41.0、SPEC-160 v2.20.0）で §47.1（Fields、Input、Event、Create、PATCH、Ordering、NOOP、Allowed origin setting、`published_at`、DB / Audit）、§18.1 `API-IDM-004`（NOOPの記録のtransactionのただし書き）、§61 Acceptance 46・74、`SPEC-160` §37・§59 の80へ反映した（プロジェクト所有者の決定、2026-12-29。`SPEC-000` §8）。新しいerror code・State・Capability・Operation・DB列は追加していない（`400 VALIDATION_FAILED`・`404 RESOURCE_NOT_FOUND`・`409 STATE_CONFLICT`・`409 IDEMPOTENCY_KEY_REUSED`・`422 DOMAIN_RULE_VIOLATION`・`503 TEMPORARY_UNAVAILABLE`・`500 INTERNAL_ERROR` は §21 の既存のcodeである）。Auditの列・`audit_event_type`・`audit_result` は `SPEC-160` §32・§33 の既存のallowlistの値だけを使う。現在の契約は本文を正とし、以下の要求はその経緯の記録である。
 - 対象: SPEC-110 §47.1（`API-ADM-CNT-017`〜`021`）、§18.1 `API-IDM-004`、§61。関連して `SPEC-160` §37 の表のSponsor Logoの行と §59。§41 `API-ADM-READ-004`、§46.1、`SPEC-140` `SEC-WEB-026`、`SPEC-180` §13.2、`SPEC-100` は変更しない。
 - 現在の仕様（改訂前）: §47.1 は、表示名の「trim後1〜200 Unicode code points、`Cc` 禁止」、URLの「1〜2048 code pointsのHTTPS URL」、`link_url` の省略（「createでnull／PATCHで変更なし」）、`expected_updated_at` 不一致と禁止遷移の `409`、許可origin外の `422`、replayの「元の結果へ収束」、公開時の再検証と `published_at` の設定、mutationとAuditの同一transactionを定めていた。一方、FAQ・Announcementについて `UCR-110-027`（§46.1）が定めた次の事項は、Sponsor Logoには定めがなかった（§46.1 の適用範囲はFAQ・Announcementだけである）。trim後の値を保存するか、well-formedでない文字列（lone surrogate）の扱い、URLの前後の空白の扱い、PATCHの `null`、管理のlist・detailと作成でEventが0件の場合（`UCR-110-031` が範囲外とした）、判定の順序、指定した値がすべて現在と同じPATCH（NOOP）の扱いとその記録・Auditのtransaction（`API-IDM-004` のただし書きはFAQ・Announcementだけ）、current stateが既に目標stateの `publication`、`PUBLISH` の再検証が何を検査するか、同じkeyのreplayで何を判定しないか、許可originの設定が不正な場合のstatus、`UNPUBLISH`・`ARCHIVE`・`RESTORE_DRAFT` とPATCHでの `published_at`、Auditの `before_state`・`after_state`・`changed_fields`・`audit_result`、認可を通った後の拒否でAuditを書くか（`SPEC-160` §37 はSponsor Logoの「authenticated rejection」の範囲を絞っていない）。
 - 要求する変更（決定）:
