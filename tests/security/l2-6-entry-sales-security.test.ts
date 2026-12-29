@@ -2,6 +2,10 @@ import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { capabilityAuthorities } from "../../packages/auth/src/index.ts";
 import {
+  createRecordingAuditWriteFailureMetrics,
+  METRIC_FAILURE_MARKER,
+} from "../harness/api/audit-write-failure-metrics.ts";
+import {
   auditWriteFailures,
   capabilityDenials,
   type EntrySalesRig,
@@ -332,4 +336,52 @@ describe("TC-API-ADM-ENT-SALES-003-008 mass assignment: the Client's counters, i
     expect(ok.status).toBe(200);
     expect(r.sales.updateCalls[0]?.actorProfileRef).toBe(PROFILE_REF);
   });
+});
+
+describe("TC-API-ADM-ENT-SALES-003-040 a Capability denial whose Audit Event cannot be written is counted once with the Operation that was refused, and the 403 and the one log are unchanged (SPEC-160 §36.3 / §42, OBS-AUD-012, TST-OBS-005)", () => {
+  const FAULTS = [
+    ["SALES.DENIAL_UNAVAILABLE", "temporary_failure"],
+    ["FAILED_UNEXPECTED", "unexpected_error"],
+    ["SALES.DENIAL_THROWS", "unexpected_error"],
+  ] as const;
+
+  for (const { operationId, send } of OPERATIONS) {
+    it(`TC-API-ADM-ENT-SALES-003-040 ${operationId}: a Staff-only and a no-Role Principal stay 403 AUTHORIZATION_DENIED and the failed denial is counted once; a metric that throws changes nothing; no Offering is read or written`, async () => {
+      for (const [fault, reason] of FAULTS)
+        for (const kind of ["staff_only", "no_role"] as const)
+          for (const throws of [false, true]) {
+            const label = `${fault} ${kind} throws=${throws}`;
+            const metric = createRecordingAuditWriteFailureMetrics({ throws });
+            const r = rigFor(kind, { auditWriteFailures: metric });
+            if (fault === "FAILED_UNEXPECTED")
+              r.sales.setDenial({ status: "failed", failure: "unexpected" });
+            else r.sales.inject(fault);
+            const res = await send(r);
+            expect(res.status, label).toBe(403);
+            const text = await res.clone().text();
+            expect((await errorBody(res)).error, label).toMatchObject({
+              code: "AUTHORIZATION_DENIED",
+              details: null,
+            });
+            expect(r.sales.denialCalls, label).toHaveLength(1);
+            expect(auditWriteFailures(r.records), label).toHaveLength(1);
+            expect(metric.calls, label).toEqual([{ operation: operationId, reason }]);
+            expect(text, label).not.toContain(METRIC_FAILURE_MARKER);
+            expect(JSON.stringify(r.records), label).not.toContain(METRIC_FAILURE_MARKER);
+            storeUntouched(r);
+          }
+    });
+
+    it(`TC-API-ADM-ENT-SALES-003-040 ${operationId}: a denial that is written and an Administrator's success are not counted`, async () => {
+      for (const kind of ["staff_only", "no_role", "admin"] as const) {
+        const metric = createRecordingAuditWriteFailureMetrics();
+        const r = rigFor(kind, { auditWriteFailures: metric });
+        const res = await send(r);
+        expect(res.status, kind).toBe(kind === "admin" ? 200 : 403);
+        expect(r.sales.denialCalls, kind).toHaveLength(kind === "admin" ? 0 : 1);
+        expect(auditWriteFailures(r.records), kind).toEqual([]);
+        expect(metric.calls, kind).toEqual([]);
+      }
+    });
+  }
 });

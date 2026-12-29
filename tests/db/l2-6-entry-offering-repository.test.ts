@@ -13,12 +13,18 @@
 // statements. TC-API-ADM-ENT-SALES-003-017 (SEC-DB-001): the runtime role cannot insert or delete an Offering.
 // Needs TEST_DATABASE_URL and TEST_DATABASE_CA; it fails (it does not skip) without them. Synthetic data only. Written before the
 // repository exists, so each case fails until PR-L2-6 C3 / C4; TC-DB-008-003 (c), (d) and 016 (e) were added after it.
+// TC-API-ADM-ENT-SALES-003-036 / 037 (plan v1.12, SPEC-160 §36.1 / §42, OBS-ALT-035): an Audit Event insert that ends the update's
+// transaction is audit_write_failed, logged and counted once; an insert that a retry gets past, or a failure of anything else, is
+// not. TC-DB-008-003 (a) and (d) expect that result in place of the thrown 42501 since then.
 import { readFile } from "node:fs/promises";
 import { Client, Pool } from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import * as dbPackage from "../../packages/db/src/index.ts";
+import { createRecordingAuditWriteFailureMetrics } from "../harness/api/audit-write-failure-metrics.ts";
 import {
+  auditWriteFailures,
   denialInput,
+  KEY,
   OTHER_KEY,
   type SalesDenialInputLike,
   type SalesUpdateInputLike,
@@ -26,6 +32,11 @@ import {
   updateInput,
 } from "../harness/api/entry-sales-rig.ts";
 import { startCommitAcknowledgementDropProxy } from "../harness/db/commit-proxy.ts";
+import {
+  disconnectingAuditInsert,
+  installStatementFault,
+  type StatementFault,
+} from "../harness/db/entry-sales-audit-faults.ts";
 import {
   installCounterCorruption,
   OPERATION_ID,
@@ -163,7 +174,7 @@ describe("TC-API-ADM-ENT-SALES-003-012 a CHECK violation after the lock and the 
 });
 
 describe("TC-DB-008-003 an Audit Event that cannot be written fails the whole Offering transaction (SPEC-170 TST-DB-008, TST-OBS-003, FP.AUDIT.INSERT_FAILURE, OBS-AUD-007, SPEC-160 §36.1)", () => {
-  it("TC-DB-008-003 (a) the repository's update rejects with SQLSTATE 42501: the Offering is not changed (counters, capacity, updated_at) and no replay record is left; once the privilege is back the same request with the same key succeeds", async () => {
+  it("TC-DB-008-003 (a) the repository's update reports audit_write_failed (unexpected, the 42501 of the Audit insert): the Offering is not changed (counters, capacity, updated_at) and no replay record is left; once the privilege is back the same request with the same key succeeds", async () => {
     const { actor, offering } = await scene();
     const before = await storedOffering(admin, offering.id);
     await withoutAuditInsert(async () => {
@@ -171,7 +182,7 @@ describe("TC-DB-008-003 an Audit Event that cannot be written fails the whole Of
         repositoryFor(runtime.pool).update(
           updateInput(actor.ref, offering.ref, { salesCapacity: 8 }, { sales_capacity: 8 }),
         ),
-      ).rejects.toMatchObject({ code: "42501" });
+      ).resolves.toEqual({ status: "audit_write_failed", failure: "unexpected" });
     });
     expect(await storedOffering(admin, offering.id)).toEqual(before);
     expect(await salesRecords(admin, OPERATION_ID)).toEqual([]);
@@ -221,7 +232,7 @@ describe("TC-DB-008-003 an Audit Event that cannot be written fails the whole Of
     expect(audits[0]).toMatchObject({ audit_result: "NOOP", changed_fields: [] });
   });
 
-  it("TC-DB-008-003 (d) the repository's update of a request that changes nothing rejects with SQLSTATE 42501 when the NOOP Audit Event cannot be written: the replay record claimed in the same transaction is rolled back with it, no Audit Event is left and the row does not change (API-IDM-004)", async () => {
+  it("TC-DB-008-003 (d) the repository's update of a request that changes nothing reports audit_write_failed (unexpected, the 42501 of the Audit insert) when the NOOP Audit Event cannot be written: the replay record claimed in the same transaction is rolled back with it, no Audit Event is left and the row does not change (API-IDM-004)", async () => {
     const { actor, offering } = await scene();
     const before = await storedOffering(admin, offering.id);
     await withoutAuditInsert(async () => {
@@ -229,7 +240,7 @@ describe("TC-DB-008-003 an Audit Event that cannot be written fails the whole Of
         repositoryFor(runtime.pool).update(
           updateInput(actor.ref, offering.ref, { salesCapacity: 10 }, { sales_capacity: 10 }),
         ),
-      ).rejects.toMatchObject({ code: "42501" });
+      ).resolves.toEqual({ status: "audit_write_failed", failure: "unexpected" });
     });
     expect(await storedOffering(admin, offering.id)).toEqual(before);
     expect(await salesRecords(admin, OPERATION_ID)).toEqual([]);
@@ -631,5 +642,291 @@ describe("TC-API-ADM-ENT-SALES-003-029 the repository asks respondable about the
       updatedAt: stored.updatedAt,
     });
     expect(stored.updatedAt > "2026-12-05T01:02:03.456Z").toBe(true);
+  });
+});
+
+async function withFault(fault: StatementFault, work: () => Promise<void>): Promise<void> {
+  try {
+    await work();
+  } finally {
+    await fault.remove();
+  }
+}
+
+/** Nothing of the update is left: the row is as it was, no replay record, no Audit Event (the denial ones included). */
+async function expectNothingWritten(offeringId: string, before: unknown): Promise<void> {
+  expect(await storedOffering(admin, offeringId)).toEqual(before);
+  expect(await salesRecords(admin, OPERATION_ID)).toEqual([]);
+  expect(await salesWorldCounts(admin)).toEqual({ records: 0, audits: 0 });
+}
+
+/** A change (capacity 8) and a request that changes nothing (the current capacity, 10), each with its own key. */
+const CHANGE_AND_NOOP = [
+  { label: "change", capacity: 8, key: KEY },
+  { label: "noop", capacity: 10, key: OTHER_KEY },
+] as const;
+const capacityInput = (actorRef: string, offeringRef: string, capacity = 8, key: string = KEY) =>
+  updateInput(
+    actorRef,
+    offeringRef,
+    { salesCapacity: capacity },
+    { sales_capacity: capacity },
+    { key },
+  );
+
+describe("TC-API-ADM-ENT-SALES-003-036 the repository reports audit_write_failed only when the Audit Event insert is what ended the update's transaction (SPEC-160 §36.1 / §42, OBS-AUD-007, OBS-ALT-035, TST-DB-008, TST-OBS-003, API-IDM-004)", () => {
+  it("TC-API-ADM-ENT-SALES-003-036 (a) with INSERT on app.audit_events revoked a change and a request that changes nothing both report audit_write_failed (unexpected) and write nothing; the same key succeeds once the privilege is back", async () => {
+    const { actor, offering } = await scene();
+    const before = await storedOffering(admin, offering.id);
+    await withoutAuditInsert(async () => {
+      for (const { label, capacity, key } of CHANGE_AND_NOOP) {
+        await expect(
+          repositoryFor(runtime.pool).update(capacityInput(actor.ref, offering.ref, capacity, key)),
+          label,
+        ).resolves.toEqual({ status: "audit_write_failed", failure: "unexpected" });
+        await expectNothingWritten(offering.id, before);
+      }
+    });
+    expect(
+      await repositoryFor(runtime.pool).update(capacityInput(actor.ref, offering.ref)),
+    ).toMatchObject({ status: "updated" });
+  });
+
+  it("TC-API-ADM-ENT-SALES-003-036 (b) an Audit insert that fails with 40001 on every attempt reports audit_write_failed (temporary) once the retries are spent, and nothing is written", async () => {
+    const { actor, offering } = await scene();
+    const before = await storedOffering(admin, offering.id);
+    const fault = await installStatementFault(
+      admin,
+      "app.audit_events",
+      "BEFORE INSERT",
+      "40001",
+      "always",
+    );
+    await withFault(fault, async () => {
+      expect(
+        await repositoryFor(runtime.pool).update(capacityInput(actor.ref, offering.ref)),
+      ).toEqual({ status: "audit_write_failed", failure: "temporary" });
+      expect(await fault.raised()).toBeGreaterThan(1);
+    });
+    await expectNothingWritten(offering.id, before);
+  });
+
+  it("TC-API-ADM-ENT-SALES-003-036 (c) an Audit insert that fails with 40001 once and succeeds on the retry is updated with one COMMITTED Audit Event and one record: not an Audit persistence failure", async () => {
+    const { actor, offering } = await scene();
+    const fault = await installStatementFault(
+      admin,
+      "app.audit_events",
+      "BEFORE INSERT",
+      "40001",
+      "once",
+    );
+    await withFault(fault, async () => {
+      expect(
+        await repositoryFor(runtime.pool).update(capacityInput(actor.ref, offering.ref)),
+      ).toMatchObject({ status: "updated" });
+      expect(await fault.raised()).toBe(1);
+    });
+    const audits = await salesAuditRows(admin, [OPERATION_ID]);
+    expect(audits).toHaveLength(1);
+    expect(audits[0]).toMatchObject({ audit_result: "COMMITTED" });
+    expect(await salesRecords(admin, OPERATION_ID)).toHaveLength(1);
+    expect((await storedOffering(admin, offering.id)).salesCapacity).toBe(8);
+  });
+
+  it("TC-API-ADM-ENT-SALES-003-036 (d) an Audit insert that fails without an SQLSTATE (the connection, wrapped as unavailable with the insert's error as cause) is audit_write_failed (temporary), for a change and for a request that changes nothing; nothing is written", async () => {
+    const { actor, offering } = await scene();
+    const before = await storedOffering(admin, offering.id);
+    for (const { label, capacity, key } of CHANGE_AND_NOOP) {
+      const broken = disconnectingAuditInsert(runtime.pool, "once");
+      expect(
+        await repositoryFor(broken.pool).update(
+          capacityInput(actor.ref, offering.ref, capacity, key),
+        ),
+        label,
+      ).toEqual({ status: "audit_write_failed", failure: "temporary" });
+      expect(broken.fired(), label).toBe(1);
+      await expectNothingWritten(offering.id, before);
+    }
+  });
+
+  it("TC-API-ADM-ENT-SALES-003-036 (e) when the retry after a failed Audit insert fails before its callback (the connection), the answer is unavailable, not audit_write_failed: only the last failure counts", async () => {
+    const { actor, offering } = await scene();
+    const before = await storedOffering(admin, offering.id);
+    let connects = 0;
+    const flakyPool = {
+      connect: async () => {
+        connects += 1;
+        if (connects === 2)
+          throw Object.assign(new Error("synthetic connection refused"), { code: "ECONNREFUSED" });
+        return runtime.pool.connect();
+      },
+    } as unknown as Pool;
+    const fault = await installStatementFault(
+      admin,
+      "app.audit_events",
+      "BEFORE INSERT",
+      "40001",
+      "once",
+    );
+    await withFault(fault, async () => {
+      expect(await repositoryFor(flakyPool).update(capacityInput(actor.ref, offering.ref))).toEqual(
+        { status: "unavailable" },
+      );
+      expect(await fault.raised()).toBe(1);
+    });
+    expect(connects).toBe(2);
+    await expectNothingWritten(offering.id, before);
+  });
+
+  it("TC-API-ADM-ENT-SALES-003-036 (f) a write after the Audit Event that fails (the replay record's UPDATE, P0001) throws as before and is not audit_write_failed; nothing is written", async () => {
+    const { actor, offering } = await scene();
+    const before = await storedOffering(admin, offering.id);
+    const fault = await installStatementFault(
+      admin,
+      "app.idempotency_records",
+      "BEFORE UPDATE",
+      "P0001",
+      "always",
+    );
+    await withFault(fault, async () => {
+      await expect(
+        repositoryFor(runtime.pool).update(capacityInput(actor.ref, offering.ref)),
+      ).rejects.toMatchObject({ code: "P0001" });
+      expect(await fault.raised()).toBe(1);
+    });
+    await expectNothingWritten(offering.id, before);
+  });
+});
+
+describe("TC-API-ADM-ENT-SALES-003-037 over HTTP an Audit Event that ends the update's transaction is logged and counted once, and the answer is unchanged (SPEC-160 §36.1 / §42, OBS-AUD-012, OBS-ALT-035, TST-OBS-003)", () => {
+  function meteredApp(actor: { ref: string; authSubject: string }, pool: Pool = runtime.pool) {
+    const metric = createRecordingAuditWriteFailureMetrics();
+    const app = salesDbApp({ store: storeFor(pool), actor, auditWriteFailures: metric });
+    return { app, metric };
+  }
+  const UNEXPECTED_LOG = {
+    level: "ERROR",
+    result: "FAILED",
+    operation_id: OPERATION_ID,
+    failure_class: null,
+    error_code: "UNEXPECTED_INTERNAL_ERROR",
+  };
+  const TEMPORARY_LOG = {
+    level: "ERROR",
+    result: "FAILED",
+    operation_id: OPERATION_ID,
+    failure_class: "TEMPORARY_FAILURE",
+  };
+  const counted = (reason: "temporary_failure" | "unexpected_error") => ({
+    operation: OPERATION_ID,
+    reason,
+  });
+  const errorOf = async (res: Response) => {
+    const body = (await res.json()) as { data?: unknown; error: Record<string, unknown> };
+    expect(body).not.toHaveProperty("data");
+    return body.error;
+  };
+  async function expectTemporary(
+    res: Response,
+    records: Record<string, unknown>[],
+    calls: unknown[],
+  ) {
+    expect(res.status).toBe(503);
+    expect(await errorOf(res)).toMatchObject({ code: "DATABASE_TEMPORARY_FAILURE" });
+    const logs = auditWriteFailures(records);
+    expect(logs).toHaveLength(1);
+    expect(logs[0]).toMatchObject(TEMPORARY_LOG);
+    expect(calls).toEqual([counted("temporary_failure")]);
+  }
+
+  it("TC-API-ADM-ENT-SALES-003-037 (a) with INSERT on app.audit_events revoked a change and a request that changes nothing are 500 INTERNAL_ERROR (retryable false, details null); each logs observability.audit.write_failed once and counts unexpected_error once; nothing is written", async () => {
+    const { actor, offering } = await scene();
+    const before = await storedOffering(admin, offering.id);
+    const { app, metric } = meteredApp(actor);
+    await withoutAuditInsert(async () => {
+      for (const [index, { label, capacity, key }] of CHANGE_AND_NOOP.entries()) {
+        const res = await app.update(offering.ref, { sales_capacity: capacity }, key);
+        expect(res.status, label).toBe(500);
+        expect(await errorOf(res), label).toMatchObject({
+          code: "INTERNAL_ERROR",
+          retryable: false,
+          details: null,
+        });
+        const logs = auditWriteFailures(app.records);
+        expect(logs, label).toHaveLength(index + 1);
+        expect(logs[index], label).toMatchObject(UNEXPECTED_LOG);
+        expect(metric.calls, label).toHaveLength(index + 1);
+        expect(metric.calls[index], label).toEqual(counted("unexpected_error"));
+      }
+    });
+    await expectNothingWritten(offering.id, before);
+  });
+
+  it("TC-API-ADM-ENT-SALES-003-037 (b) an Audit insert that fails with 40001 on every attempt is 503 DATABASE_TEMPORARY_FAILURE, logged once and counted temporary_failure once", async () => {
+    const { actor, offering } = await scene();
+    const before = await storedOffering(admin, offering.id);
+    const { app, metric } = meteredApp(actor);
+    const fault = await installStatementFault(
+      admin,
+      "app.audit_events",
+      "BEFORE INSERT",
+      "40001",
+      "always",
+    );
+    await withFault(fault, async () => {
+      const res = await app.update(offering.ref, { sales_capacity: 8 });
+      await expectTemporary(res, app.records, metric.calls);
+    });
+    await expectNothingWritten(offering.id, before);
+  });
+
+  it("TC-API-ADM-ENT-SALES-003-037 (c) an Audit insert that fails without an SQLSTATE (the connection) is 503, logged once and counted temporary_failure once", async () => {
+    const { actor, offering } = await scene();
+    const before = await storedOffering(admin, offering.id);
+    const broken = disconnectingAuditInsert(runtime.pool, "once");
+    const { app, metric } = meteredApp(actor, broken.pool);
+    const res = await app.update(offering.ref, { sales_capacity: 8 });
+    expect(broken.fired()).toBe(1);
+    await expectTemporary(res, app.records, metric.calls);
+    await expectNothingWritten(offering.id, before);
+  });
+
+  it("TC-API-ADM-ENT-SALES-003-037 (d) an Audit insert that fails once and succeeds on the retry is 200 with no write_failed log and no count", async () => {
+    const { actor, offering } = await scene();
+    const { app, metric } = meteredApp(actor);
+    const fault = await installStatementFault(
+      admin,
+      "app.audit_events",
+      "BEFORE INSERT",
+      "40001",
+      "once",
+    );
+    await withFault(fault, async () => {
+      expect((await app.update(offering.ref, { sales_capacity: 8 })).status).toBe(200);
+      expect(await fault.raised()).toBe(1);
+    });
+    expect(auditWriteFailures(app.records)).toEqual([]);
+    expect(metric.calls).toEqual([]);
+  });
+
+  it("TC-API-ADM-ENT-SALES-003-037 (e) another failure of the transaction (a CHECK violation, 500) and a 409 whose denial is written are neither logged as write_failed nor counted", async () => {
+    const { actor, offering } = await scene();
+    const { app, metric } = meteredApp(actor);
+    const fault = await installCounterCorruption(admin);
+    try {
+      expect((await app.update(offering.ref, { sales_capacity: 8 })).status).toBe(500);
+      expect(await fault.fired()).toBeGreaterThanOrEqual(1);
+    } finally {
+      await fault.remove();
+    }
+    const stale = await app.update(
+      offering.ref,
+      { sales_capacity: 8, expected_updated_at: "2000-01-01T00:00:00.000Z" },
+      OTHER_KEY,
+    );
+    expect(stale.status).toBe(409);
+    expect((await salesWorldCounts(admin)).audits).toBe(1);
+    expect(auditWriteFailures(app.records)).toEqual([]);
+    expect(metric.calls).toEqual([]);
   });
 });

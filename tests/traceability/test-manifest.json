@@ -51421,17 +51421,17 @@
       "expected_http": [200, 500],
       "expected_domain_postconditions": [
         "TC-DB-008-003 an Audit Event that cannot be written fails the whole Offering transaction (SPEC-170 TST-DB-008, TST-OBS-003, FP.AUDIT.INSERT_FAILURE, OBS-AUD-007, SPEC-160 §36.1)",
-        "TC-DB-008-003 (a) the repository's update rejects with SQLSTATE 42501: the Offering is not changed (counters, capacity, updated_at) and no replay record is left; once the privilege is back the same request with the same key succeeds",
+        "TC-DB-008-003 (a) the repository's update reports audit_write_failed (unexpected, the 42501 of the Audit insert): the Offering is not changed (counters, capacity, updated_at) and no replay record is left; once the privilege is back the same request with the same key succeeds",
         "TC-DB-008-003 (b) over HTTP the update is 500 INTERNAL_ERROR (42501 is not a temporary failure, so no 503, and no success is reported) and nothing is written; a request that changes nothing writes a NOOP Audit Event too, so it fails the same way",
         "TC-DB-008-003 (c) after the NOOP Audit Event of a request that changes nothing could not be written, the same key and body is judged again as a first request once the privilege is back: 200 with the current Offering (never 409 IDEMPOTENCY_KEY_REUSED, never a replay), updated_at unchanged, one record with the Offering as its result and one NOOP Audit Event with no changed field (API-IDM-004)",
-        "TC-DB-008-003 (d) the repository's update of a request that changes nothing rejects with SQLSTATE 42501 when the NOOP Audit Event cannot be written: the replay record claimed in the same transaction is rolled back with it, no Audit Event is left and the row does not change (API-IDM-004)"
+        "TC-DB-008-003 (d) the repository's update of a request that changes nothing reports audit_write_failed (unexpected, the 42501 of the Audit insert) when the NOOP Audit Event cannot be written: the replay record claimed in the same transaction is rolled back with it, no Audit Event is left and the row does not change (API-IDM-004)"
       ],
       "expected_db_postconditions": [
         "TC-DB-008-003 an Audit Event that cannot be written fails the whole Offering transaction (SPEC-170 TST-DB-008, TST-OBS-003, FP.AUDIT.INSERT_FAILURE, OBS-AUD-007, SPEC-160 §36.1)",
-        "TC-DB-008-003 (a) the repository's update rejects with SQLSTATE 42501: the Offering is not changed (counters, capacity, updated_at) and no replay record is left; once the privilege is back the same request with the same key succeeds",
+        "TC-DB-008-003 (a) the repository's update reports audit_write_failed (unexpected, the 42501 of the Audit insert): the Offering is not changed (counters, capacity, updated_at) and no replay record is left; once the privilege is back the same request with the same key succeeds",
         "TC-DB-008-003 (b) over HTTP the update is 500 INTERNAL_ERROR (42501 is not a temporary failure, so no 503, and no success is reported) and nothing is written; a request that changes nothing writes a NOOP Audit Event too, so it fails the same way",
         "TC-DB-008-003 (c) after the NOOP Audit Event of a request that changes nothing could not be written, the same key and body is judged again as a first request once the privilege is back: 200 with the current Offering (never 409 IDEMPOTENCY_KEY_REUSED, never a replay), updated_at unchanged, one record with the Offering as its result and one NOOP Audit Event with no changed field (API-IDM-004)",
-        "TC-DB-008-003 (d) the repository's update of a request that changes nothing rejects with SQLSTATE 42501 when the NOOP Audit Event cannot be written: the replay record claimed in the same transaction is rolled back with it, no Audit Event is left and the row does not change (API-IDM-004)"
+        "TC-DB-008-003 (d) the repository's update of a request that changes nothing reports audit_write_failed (unexpected, the 42501 of the Audit insert) when the NOOP Audit Event cannot be written: the replay record claimed in the same transaction is rolled back with it, no Audit Event is left and the row does not change (API-IDM-004)"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [],
@@ -55035,6 +55035,195 @@
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-ADM-ENT-SALES-003-036",
+      "level": "Reliability",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "API-ADM-ENT-SALES-003",
+        "API-IDM-004",
+        "OBS-AUD-007",
+        "TST-DB-008",
+        "TST-OBS-003",
+        "SPEC-160-36.1",
+        "SPEC-160-42",
+        "OBS-ALT-035"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ENT-SALES-003"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); the Offering repository and routes as app_api_runtime over verified TLS (tests/harness/api/entry-sales-rig.ts salesDbApp, tests/harness/db/entry-sales-fixtures.ts); synthetic rows (reserved example.test addresses) written by the administrator connection; every result is read back on the administrator connection; the faults of tests/harness/db/entry-sales-audit-faults.ts; written before the fix (PR-L2-6, plan v1.12)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": ["FP.AUDIT.INSERT_FAILURE", "FP.DB.INSIDE_STATEMENT"],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "TC-API-ADM-ENT-SALES-003-036 the repository reports audit_write_failed only when the Audit Event insert is what ended the update's transaction (SPEC-160 §36.1 / §42, OBS-AUD-007, OBS-ALT-035, TST-DB-008, TST-OBS-003, API-IDM-004)",
+        "TC-API-ADM-ENT-SALES-003-036 (a) with INSERT on app.audit_events revoked a change and a request that changes nothing both report audit_write_failed (unexpected) and write nothing; the same key succeeds once the privilege is back",
+        "TC-API-ADM-ENT-SALES-003-036 (b) an Audit insert that fails with 40001 on every attempt reports audit_write_failed (temporary) once the retries are spent, and nothing is written",
+        "TC-API-ADM-ENT-SALES-003-036 (c) an Audit insert that fails with 40001 once and succeeds on the retry is updated with one COMMITTED Audit Event and one record: not an Audit persistence failure",
+        "TC-API-ADM-ENT-SALES-003-036 (d) an Audit insert that fails without an SQLSTATE (the connection, wrapped as unavailable with the insert's error as cause) is audit_write_failed (temporary), for a change and for a request that changes nothing; nothing is written",
+        "TC-API-ADM-ENT-SALES-003-036 (e) when the retry after a failed Audit insert fails before its callback (the connection), the answer is unavailable, not audit_write_failed: only the last failure counts",
+        "TC-API-ADM-ENT-SALES-003-036 (f) a write after the Audit Event that fails (the replay record's UPDATE, P0001) throws as before and is not audit_write_failed; nothing is written"
+      ],
+      "expected_db_postconditions": [
+        "TC-API-ADM-ENT-SALES-003-036 the repository reports audit_write_failed only when the Audit Event insert is what ended the update's transaction (SPEC-160 §36.1 / §42, OBS-AUD-007, OBS-ALT-035, TST-DB-008, TST-OBS-003, API-IDM-004)",
+        "TC-API-ADM-ENT-SALES-003-036 (a) with INSERT on app.audit_events revoked a change and a request that changes nothing both report audit_write_failed (unexpected) and write nothing; the same key succeeds once the privilege is back",
+        "TC-API-ADM-ENT-SALES-003-036 (b) an Audit insert that fails with 40001 on every attempt reports audit_write_failed (temporary) once the retries are spent, and nothing is written",
+        "TC-API-ADM-ENT-SALES-003-036 (c) an Audit insert that fails with 40001 once and succeeds on the retry is updated with one COMMITTED Audit Event and one record: not an Audit persistence failure",
+        "TC-API-ADM-ENT-SALES-003-036 (d) an Audit insert that fails without an SQLSTATE (the connection, wrapped as unavailable with the insert's error as cause) is audit_write_failed (temporary), for a change and for a request that changes nothing; nothing is written",
+        "TC-API-ADM-ENT-SALES-003-036 (e) when the retry after a failed Audit insert fails before its callback (the connection), the answer is unavailable, not audit_write_failed: only the last failure counts",
+        "TC-API-ADM-ENT-SALES-003-036 (f) a write after the Audit Event that fails (the replay record's UPDATE, P0001) throws as before and is not audit_write_failed; nothing is written"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-ADM-ENT-SALES-003-037",
+      "level": "Reliability",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "API-ADM-ENT-SALES-003",
+        "OBS-AUD-012",
+        "TST-OBS-003",
+        "SPEC-160-36.1",
+        "SPEC-160-42",
+        "OBS-ALT-035"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ENT-SALES-003"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); the Offering repository and routes as app_api_runtime over verified TLS (tests/harness/api/entry-sales-rig.ts salesDbApp, tests/harness/db/entry-sales-fixtures.ts); synthetic rows (reserved example.test addresses) written by the administrator connection; every result is read back on the administrator connection; the faults of tests/harness/db/entry-sales-audit-faults.ts; written before the fix (PR-L2-6, plan v1.12)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": ["FP.AUDIT.INSERT_FAILURE", "FP.DB.INSIDE_STATEMENT"],
+      "expected_http": [500, 503, 200, 409],
+      "expected_domain_postconditions": [
+        "TC-API-ADM-ENT-SALES-003-037 over HTTP an Audit Event that ends the update's transaction is logged and counted once, and the answer is unchanged (SPEC-160 §36.1 / §42, OBS-AUD-012, OBS-ALT-035, TST-OBS-003)",
+        "TC-API-ADM-ENT-SALES-003-037 (a) with INSERT on app.audit_events revoked a change and a request that changes nothing are 500 INTERNAL_ERROR (retryable false, details null); each logs observability.audit.write_failed once and counts unexpected_error once; nothing is written",
+        "TC-API-ADM-ENT-SALES-003-037 (b) an Audit insert that fails with 40001 on every attempt is 503 DATABASE_TEMPORARY_FAILURE, logged once and counted temporary_failure once",
+        "TC-API-ADM-ENT-SALES-003-037 (c) an Audit insert that fails without an SQLSTATE (the connection) is 503, logged once and counted temporary_failure once",
+        "TC-API-ADM-ENT-SALES-003-037 (d) an Audit insert that fails once and succeeds on the retry is 200 with no write_failed log and no count",
+        "TC-API-ADM-ENT-SALES-003-037 (e) another failure of the transaction (a CHECK violation, 500) and a 409 whose denial is written are neither logged as write_failed nor counted"
+      ],
+      "expected_db_postconditions": [
+        "TC-API-ADM-ENT-SALES-003-037 over HTTP an Audit Event that ends the update's transaction is logged and counted once, and the answer is unchanged (SPEC-160 §36.1 / §42, OBS-AUD-012, OBS-ALT-035, TST-OBS-003)",
+        "TC-API-ADM-ENT-SALES-003-037 (a) with INSERT on app.audit_events revoked a change and a request that changes nothing are 500 INTERNAL_ERROR (retryable false, details null); each logs observability.audit.write_failed once and counts unexpected_error once; nothing is written",
+        "TC-API-ADM-ENT-SALES-003-037 (b) an Audit insert that fails with 40001 on every attempt is 503 DATABASE_TEMPORARY_FAILURE, logged once and counted temporary_failure once",
+        "TC-API-ADM-ENT-SALES-003-037 (c) an Audit insert that fails without an SQLSTATE (the connection) is 503, logged once and counted temporary_failure once",
+        "TC-API-ADM-ENT-SALES-003-037 (d) an Audit insert that fails once and succeeds on the retry is 200 with no write_failed log and no count",
+        "TC-API-ADM-ENT-SALES-003-037 (e) another failure of the transaction (a CHECK violation, 500) and a 409 whose denial is written are neither logged as write_failed nor counted"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "observability.audit.write_failed",
+        "r39x_audit_write_failures_total"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-ADM-ENT-SALES-003-038",
+      "level": "API",
+      "suite": "api",
+      "upstream_rule_ids": [
+        "API-ADM-ENT-SALES-003",
+        "SPEC-160-36.1",
+        "SPEC-160-42",
+        "OBS-ALT-035",
+        "OBS-MET-001"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ENT-SALES-003"],
+      "db_constraint_names": [],
+      "preconditions": "createApp with in-memory doubles from tests/harness/api/entry-sales-rig.ts (stub verifier, Principal source, recording Offering store, deterministic limiter clock); synthetic data only; the recording metrics double of tests/harness/api/audit-write-failure-metrics.ts; written before the fix (PR-L2-6, plan v1.12)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": ["SALES.AUDIT_WRITE_FAILED", "METRIC_THROWS"],
+      "expected_http": [503, 500],
+      "expected_domain_postconditions": [
+        "TC-API-ADM-ENT-SALES-003-038 an update the store reports as audit_write_failed keeps the answer of the failure it replaces, and is logged and counted once (SPEC-160 §36.1 / §42, OBS-ALT-035, OBS-MET-001)"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "observability.audit.write_failed",
+        "r39x_audit_write_failures_total"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-ADM-ENT-SALES-003-039",
+      "level": "API",
+      "suite": "api",
+      "upstream_rule_ids": ["OBS-AUD-012", "SPEC-160-36.3", "SPEC-160-42", "TST-OBS-005"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ENT-SALES-003"],
+      "db_constraint_names": [],
+      "preconditions": "createApp with in-memory doubles from tests/harness/api/entry-sales-rig.ts (stub verifier, Principal source, recording Offering store, deterministic limiter clock); synthetic data only; the recording metrics double of tests/harness/api/audit-write-failure-metrics.ts; written before the fix (PR-L2-6, plan v1.12)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "SALES.DENIAL_UNAVAILABLE",
+        "SALES.DENIAL_THROWS",
+        "FAILED_UNEXPECTED",
+        "METRIC_THROWS"
+      ],
+      "expected_http": [409, 422],
+      "expected_domain_postconditions": [
+        "TC-API-ADM-ENT-SALES-003-039 a 409 / 422 denial Audit Event that cannot be written is counted once, and the answer and the one log are unchanged (SPEC-160 §36.3 / §42, OBS-AUD-012, TST-OBS-005)"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "observability.audit.write_failed",
+        "r39x_audit_write_failures_total"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-ADM-ENT-SALES-003-040",
+      "level": "Security",
+      "suite": "security",
+      "upstream_rule_ids": ["OBS-AUD-012", "SPEC-160-36.3", "SPEC-160-42", "TST-OBS-005"],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-ADM-ENT-SALES-001",
+        "API-ADM-ENT-SALES-002",
+        "API-ADM-ENT-SALES-003"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "createApp with in-memory doubles from tests/harness/api/entry-sales-rig.ts (stub verifier, Principal source, recording Offering store, deterministic limiter clock); synthetic data only; the recording metrics double of tests/harness/api/audit-write-failure-metrics.ts; written before the fix (PR-L2-6, plan v1.12)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "SALES.DENIAL_UNAVAILABLE",
+        "SALES.DENIAL_THROWS",
+        "FAILED_UNEXPECTED",
+        "METRIC_THROWS"
+      ],
+      "expected_http": [403],
+      "expected_domain_postconditions": [
+        "TC-API-ADM-ENT-SALES-003-040 a Capability denial whose Audit Event cannot be written is counted once with the Operation that was refused, and the 403 and the one log are unchanged (SPEC-160 §36.3 / §42, OBS-AUD-012, TST-OBS-005)"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "observability.audit.write_failed",
+        "r39x_audit_write_failures_total"
+      ],
       "sensitivity_class": "synthetic",
       "critical": true
     }

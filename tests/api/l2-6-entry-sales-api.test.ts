@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+  createRecordingAuditWriteFailureMetrics,
+  METRIC_FAILURE_MARKER,
+} from "../harness/api/audit-write-failure-metrics.ts";
+import {
   auditWriteFailures,
   COUNTERS,
   createRecordingEntrySalesStore,
@@ -709,4 +713,153 @@ describe("TC-OBS-AUD-012-004 a denial audit that cannot be written does not chan
         });
       }
     });
+});
+
+/** What a caller sees of an answer, without the request identifier. */
+async function answerOf(res: Response) {
+  const text = await res.text();
+  const { request_id: _requestId, ...error } = (JSON.parse(text) as Envelope).error ?? {
+    request_id: "",
+  };
+  return { status: res.status, error, retryAfter: res.headers.has("Retry-After"), text };
+}
+const visible = ({ text: _text, ...answer }: Awaited<ReturnType<typeof answerOf>>) => answer;
+
+describe("TC-API-ADM-ENT-SALES-003-038 an update the store reports as audit_write_failed keeps the answer of the failure it replaces, and is logged and counted once (SPEC-160 §36.1 / §42, OBS-ALT-035, OBS-MET-001)", () => {
+  const CASES = [
+    {
+      failure: "temporary",
+      http: 503,
+      code: "DATABASE_TEMPORARY_FAILURE",
+      reason: "temporary_failure",
+      log: { failure_class: "TEMPORARY_FAILURE" },
+      /** The answer of the result this one replaces. */
+      baseline: (r: ReturnType<typeof rigOf>) => r.sales.setUpdate({ status: "unavailable" }),
+    },
+    {
+      failure: "unexpected",
+      http: 500,
+      code: "INTERNAL_ERROR",
+      reason: "unexpected_error",
+      log: { failure_class: null, error_code: "UNEXPECTED_INTERNAL_ERROR" },
+      baseline: (r: ReturnType<typeof rigOf>) => r.sales.inject("SALES.STORE_THROWS"),
+    },
+  ] as const;
+
+  for (const { failure, http, code, reason, log, baseline } of CASES)
+    it(`TC-API-ADM-ENT-SALES-003-038 (${failure}) ${http} ${code} as before, one observability.audit.write_failed and one count ${reason}; a metric that throws and a missing metric change neither the answer nor the log`, async () => {
+      const before = rigOf();
+      baseline(before);
+      const expected = visible(
+        await answerOf(await before.updateOffering(OFFERING_REF, PATCH_BODY)),
+      );
+      expect(expected).toMatchObject({ status: http, error: { code } });
+
+      for (const variant of ["counted", "metric_throws", "no_metric"] as const) {
+        const metric = createRecordingAuditWriteFailureMetrics({
+          throws: variant === "metric_throws",
+        });
+        const r = rigOf(variant === "no_metric" ? {} : { auditWriteFailures: metric });
+        r.sales.setUpdate({ status: "audit_write_failed", failure });
+        const answer = await answerOf(await r.updateOffering(OFFERING_REF, PATCH_BODY));
+        expect(visible(answer), variant).toEqual(expected);
+        const failures = auditWriteFailures(r.records);
+        expect(failures, variant).toHaveLength(1);
+        expect(failures[0], variant).toMatchObject({
+          level: "ERROR",
+          result: "FAILED",
+          operation_id: "API-ADM-ENT-SALES-003",
+          ...log,
+        });
+        expect(metric.calls, variant).toEqual(
+          variant === "no_metric" ? [] : [{ operation: "API-ADM-ENT-SALES-003", reason }],
+        );
+        expect(r.sales.denialCalls, variant).toEqual([]);
+        expect(answer.text, variant).not.toContain(METRIC_FAILURE_MARKER);
+        expect(JSON.stringify(r.records), variant).not.toContain(METRIC_FAILURE_MARKER);
+      }
+    });
+
+  it("TC-API-ADM-ENT-SALES-003-038 (other results) every other result of the store, a throw and a refusal whose denial is written are neither logged as write_failed nor counted", async () => {
+    const offering = offeringRow(1, { offeringRef: OFFERING_REF });
+    const results: SalesUpdateResultLike[] = [
+      { status: "updated", offering },
+      { status: "noop", offering },
+      { status: "replay", offering },
+      { status: "unavailable" },
+      { status: "commit_unknown" },
+      { status: "reused" },
+      { status: "not_found" },
+      { status: "stale" },
+      { status: "rule_violation", rule: "capacity", counters: COUNTERS },
+    ];
+    const setups: ((r: ReturnType<typeof rigOf>) => void)[] = [
+      ...results.map((result) => (r: ReturnType<typeof rigOf>) => r.sales.setUpdate(result)),
+      (r) => r.sales.inject("SALES.STORE_THROWS"),
+      (r) => r.sales.inject("SALES.CHECK_VIOLATION"),
+    ];
+    for (const [index, setup] of setups.entries()) {
+      const metric = createRecordingAuditWriteFailureMetrics();
+      const r = rigOf({ auditWriteFailures: metric });
+      setup(r);
+      await r.updateOffering(OFFERING_REF, PATCH_BODY);
+      expect(r.sales.updateCalls, `case ${index}`).toHaveLength(1);
+      expect(auditWriteFailures(r.records), `case ${index}`).toEqual([]);
+      expect(metric.calls, `case ${index}`).toEqual([]);
+    }
+  });
+});
+
+describe("TC-API-ADM-ENT-SALES-003-039 a 409 / 422 denial Audit Event that cannot be written is counted once, and the answer and the one log are unchanged (SPEC-160 §36.3 / §42, OBS-AUD-012, TST-OBS-005)", () => {
+  const REFUSALS = [
+    [{ status: "stale" }, 409, "STATE_CONFLICT"],
+    [
+      { status: "rule_violation", rule: "capacity", counters: COUNTERS },
+      422,
+      "DOMAIN_RULE_VIOLATION",
+    ],
+    [
+      { status: "rule_violation", rule: "period", counters: COUNTERS },
+      422,
+      "DOMAIN_RULE_VIOLATION",
+    ],
+  ] as const;
+  const FAULTS = [
+    ["SALES.DENIAL_UNAVAILABLE", "temporary_failure"],
+    ["FAILED_UNEXPECTED", "unexpected_error"],
+    ["SALES.DENIAL_THROWS", "unexpected_error"],
+  ] as const;
+
+  for (const [fault, reason] of FAULTS)
+    it(`TC-API-ADM-ENT-SALES-003-039 (${fault}) counts ${reason} once with API-ADM-ENT-SALES-003; a metric that throws changes nothing`, async () => {
+      for (const [result, http, code] of REFUSALS)
+        for (const throws of [false, true]) {
+          const label = `${code} ${"rule" in result ? result.rule : ""} throws=${throws}`;
+          const metric = createRecordingAuditWriteFailureMetrics({ throws });
+          const r = rigOf({ auditWriteFailures: metric });
+          r.sales.setUpdate(result);
+          if (fault === "FAILED_UNEXPECTED")
+            r.sales.setDenial({ status: "failed", failure: "unexpected" });
+          else r.sales.inject(fault);
+          const answer = await answerOf(await r.updateOffering(OFFERING_REF, PATCH_BODY));
+          expect(answer.status, label).toBe(http);
+          expect(answer.error, label).toMatchObject({ code, details: null });
+          expect(r.sales.denialCalls, label).toHaveLength(1);
+          expect(auditWriteFailures(r.records), label).toHaveLength(1);
+          expect(metric.calls, label).toEqual([{ operation: "API-ADM-ENT-SALES-003", reason }]);
+          expect(answer.text, label).not.toContain(METRIC_FAILURE_MARKER);
+          expect(JSON.stringify(r.records), label).not.toContain(METRIC_FAILURE_MARKER);
+        }
+    });
+
+  it("TC-API-ADM-ENT-SALES-003-039 (written) a denial that is written is not counted", async () => {
+    for (const [result, http] of REFUSALS) {
+      const metric = createRecordingAuditWriteFailureMetrics();
+      const r = rigOf({ auditWriteFailures: metric });
+      r.sales.setUpdate(result);
+      expect((await r.updateOffering(OFFERING_REF, PATCH_BODY)).status).toBe(http);
+      expect(r.sales.denialCalls).toHaveLength(1);
+      expect(metric.calls).toEqual([]);
+    }
+  });
 });

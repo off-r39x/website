@@ -23,6 +23,7 @@ import {
 import type { PrincipalStore, TokenVerifier } from "../../../packages/auth/src/index.ts";
 import { createLogger } from "../../../packages/observability/src/index.ts";
 import { createTestRateLimit, peer } from "../rate-limit/api.ts";
+import type { RecordingAuditWriteFailureMetrics } from "./audit-write-failure-metrics.ts";
 import {
   API,
   bearer,
@@ -280,6 +281,14 @@ export type SalesUpdateResultLike =
   | { status: "updated" | "noop" | "replay"; offering: EntryOfferingRowLike }
   | { status: "rule_violation"; rule: SalesRuleLike; counters: SalesCountersLike }
   | { status: "reused" | "not_found" | "stale" | "commit_unknown" | "unavailable" };
+/**
+ * The result of plan v1.12. Kept out of `SalesUpdateResultLike`, the type of the double's `update`, so that the double still fits
+ * the production port before that port carries it; only `setUpdate` takes it.
+ */
+export type SalesAuditFailedLike = {
+  status: "audit_write_failed";
+  failure: "temporary" | "unexpected";
+};
 
 export type SalesDenialReason = "STATE_CONFLICT" | "DOMAIN_RULE_VIOLATION" | "CAPABILITY_DENIED";
 export interface SalesDenialInputLike {
@@ -333,6 +342,7 @@ export interface RecordingEntrySalesStore {
   setUpdate(
     result:
       | SalesUpdateResultLike
+      | SalesAuditFailedLike
       | ((input: SalesUpdateInputLike) => SalesUpdateResultLike)
       | undefined,
   ): void;
@@ -462,7 +472,7 @@ export function createRecordingEntrySalesStore(
         });
       if (fault === "FP.DB.INSIDE_STATEMENT") return { status: "unavailable" };
       const planned = typeof updateResult === "function" ? updateResult(input) : updateResult;
-      if (planned !== undefined) return structuredClone(planned);
+      if (planned !== undefined) return structuredClone(planned) as SalesUpdateResultLike;
       const base =
         rows.find((row) => row.offeringRef === input.offeringRef) ??
         offeringRow(1, { offeringRef: input.offeringRef });
@@ -489,6 +499,8 @@ export interface EntrySalesRigOptions {
   readonly cursorKey?: CursorKey;
   readonly overrides?: Record<string, unknown>;
   readonly drain?: boolean;
+  /** The metrics port of a failed Audit Event write (`r39x_audit_write_failures_total`); absent => not counted. */
+  readonly auditWriteFailures?: RecordingAuditWriteFailureMetrics;
 }
 export interface EntrySalesRig extends OwnerOrderRig {
   readonly sales: RecordingEntrySalesStore;
@@ -526,7 +538,12 @@ export function entrySalesRig(options: EntrySalesRigOptions = {}): EntrySalesRig
     ...(options.cursorKey === undefined ? {} : { cursorKey: options.cursorKey }),
     ...(options.overrides === undefined ? {} : { overrides: options.overrides }),
     ...(options.drain === undefined ? {} : { drain: options.drain }),
-    dependencies: options.omitStore ? {} : { entryOfferingsAdmin: sales },
+    dependencies: {
+      ...(options.omitStore ? {} : { entryOfferingsAdmin: sales }),
+      ...(options.auditWriteFailures === undefined
+        ? {}
+        : { auditWriteFailures: options.auditWriteFailures }),
+    },
   });
   return {
     ...base,
@@ -622,6 +639,8 @@ export interface SalesDbAppOptions {
   readonly roles?: () => readonly string[];
   readonly overrides?: Record<string, unknown>;
   readonly cursorKey?: CursorKey;
+  /** The metrics port of a failed Audit Event write; absent => not counted. */
+  readonly auditWriteFailures?: RecordingAuditWriteFailureMetrics;
 }
 export interface SalesDbApp {
   readonly records: Record<string, unknown>[];
@@ -672,6 +691,9 @@ export function salesDbApp(options: SalesDbAppOptions): SalesDbApp {
     auth: { verifier, store: stub },
     // Spread, so that this file compiles before AppDependencies carries the port (PR-L2-6 C4).
     ...{ entryOfferingsAdmin: options.store, listCursorKey: options.cursorKey ?? LIST_KEY },
+    ...(options.auditWriteFailures === undefined
+      ? {}
+      : { auditWriteFailures: options.auditWriteFailures }),
   } as unknown as Parameters<typeof createApp>[0]);
   const send = async (path: string, init: RequestInit): Promise<Response> =>
     app.request(`${API}${path}`, init, peer());
