@@ -1065,7 +1065,7 @@ describe("TC-API-006-302 the routes of API-ADM-CNT-017 to 021 and the methods th
     expect(r.logos.sequence).toEqual([]);
   });
 
-  it("TC-API-006-302 (d) the mounted app has GET, POST and PATCH entries only on the two paths and no DELETE, PUT or catch-all entry: a delete route does not exist", () => {
+  it("TC-API-006-302 (d) the mounted app has GET, POST and PATCH entries only on the three Sponsor Logo paths (the collection, a Logo and its publication) and no DELETE, PUT or catch-all entry: a delete route does not exist", () => {
     const r = rigWithRows(threeLogos());
     const mounted = r.app.routes.filter(({ path }) => path.startsWith(LOGO_ROUTE));
     expect(mounted.length).toBeGreaterThanOrEqual(5);

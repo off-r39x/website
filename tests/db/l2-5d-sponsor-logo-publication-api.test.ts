@@ -402,6 +402,23 @@ describe("TC-API-006-006 (021) PUBLISH judges the stored image against the curre
       await dataOf(await change(action, LOGO_KEY, { sponsorImageOrigins: undefined }));
     });
 
+  for (const [label, state, expectedUpdatedAt] of [
+    ["a refused state (ARCHIVED)", "ARCHIVED", undefined],
+    ["a stale expected_updated_at on a DRAFT", "DRAFT", "2020-01-01T00:00:00.000Z"],
+  ] as const)
+    it(`TC-API-006-006 ${label} is 409 STATE_CONFLICT before the PUBLISH re-validation: a stored name the Input rules refuse does not make it 422`, async () => {
+      await seed(state);
+      await setLogoColumn(admin, TARGET, "display_name", " 合成スポンサー");
+      const expected = expectedUpdatedAt ?? (await rowOf()).updatedAt;
+      await unchangedBy(async () => {
+        await expectRejected(
+          await app().publication(TARGET, publicationBody("PUBLISH", expected)),
+          409,
+          "STATE_CONFLICT",
+        );
+      });
+    });
+
   it("TC-API-006-006 the order of the judgements: a refused state and a stale expected_updated_at are 409 before the setting is judged, and a stored value the Input rules refuse is 422 before an invalid setting", async () => {
     await seed("ARCHIVED");
     await unchangedBy(async () => {

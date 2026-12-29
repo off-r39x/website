@@ -51918,8 +51918,7 @@
         "SPEC-110-47.1",
         "SPEC-110-54",
         "SPEC-110-10",
-        "API-ADM-CNT-021",
-        "SPEC-030-8.2"
+        "API-ADM-CNT-021"
       ],
       "system_invariant_ids": [
         "INV-010-08"
@@ -52027,8 +52026,7 @@
         "API-ADM-CNT-020",
         "SPEC-110-47.1",
         "SPEC-160-36.1",
-        "API-ADM-CNT-021",
-        "SPEC-030-8.2"
+        "API-ADM-CNT-021"
       ],
       "system_invariant_ids": [
         "INV-010-08"
@@ -52100,8 +52098,7 @@
         "SPEC-110-47.1",
         "SPEC-160-36.1",
         "OBS-ALT-035",
-        "API-ADM-CNT-021",
-        "SPEC-030-8.2"
+        "API-ADM-CNT-021"
       ],
       "system_invariant_ids": [
         "INV-010-08"
@@ -52416,6 +52413,7 @@
         200,
         201,
         400,
+        409,
         422,
         503
       ],
@@ -52443,7 +52441,8 @@
         "OBS-AUD-006",
         "OBS-AUD-007",
         "DB-SAL-002",
-        "DB-TIM-004"
+        "DB-TIM-004",
+        "ADM-CNT-004"
       ],
       "system_invariant_ids": [
         "INV-010-08"
@@ -52490,8 +52489,7 @@
         "SPEC-110-47.1",
         "DB-TIM-004",
         "API-ADM-CNT-021",
-        "SPEC-030-8.2",
-        "TST-IDM-008"
+        "SPEC-030-8.2"
       ],
       "system_invariant_ids": [
         "INV-010-08"
@@ -52589,8 +52587,8 @@
       ],
       "expected_http": [],
       "expected_domain_postconditions": [
-        "A refused detail is stored_value_invalid for create, update, NOOP and both replays; refusals never ask for the detail except a 409, which asks it of the locked row to tell an unmatchable stored row (stored_value_invalid) from a conflict; the repository has list, detail, create and update only",
-        "The order of a first execution: with a refused origin, no Event is still no_event, and a stale expected_updated_at or an ARCHIVED row is still conflict; a DRAFT or ARCHIVED row whose updated_at no expected_updated_at can match (infinity, -infinity, year 10000) is stored_value_invalid, not conflict",
+        "A refused detail is stored_value_invalid for create, update, NOOP and both replays; of the refusals of 020 only a 409 asks for the detail, of the locked row, to tell an unmatchable stored row (stored_value_invalid) from a conflict (021 judges every locked row right after the lock); the repository has list, detail, create, update and changePublication only",
+        "The order of a first execution of 019 and 020: with a refused origin, no Event is still no_event, and a stale expected_updated_at or an ARCHIVED row is still conflict; a DRAFT or ARCHIVED row whose updated_at no expected_updated_at can match (infinity, -infinity, year 10000) is stored_value_invalid, not conflict",
         "PR-L2-5d-3: the repository also has changePublication. 021 judges the locked row once right after the lock, before the state, expected_updated_at, the PUBLISH re-validation and the transition (plan v1.8.2), and the written row again; a row the response schema refuses is stored_value_invalid for every refusal and every transition (a DRAFT with an out-of-range published_at is not repaired by PUBLISH); a replay of such a row is stored_value_invalid"
       ],
       "expected_db_postconditions": [
@@ -52629,7 +52627,7 @@
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
-      "fault_points": ["FP.AUDIT.INSERT_FAILURE", "FP.DB.INSIDE_STATEMENT"],
+      "fault_points": ["FP.AUDIT.INSERT_FAILURE", "FP.DB.INSIDE_STATEMENT", "FP.DB.AFTER_COMMIT_SENT_BEFORE_ACK"],
       "expected_http": [
         201,
         500,

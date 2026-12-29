@@ -453,7 +453,12 @@ describe("TC-API-006-504 the detail is checked before the commit and a refused o
   const refusalsAfterTheLock = (current: string, accepts: (row: SponsorLogoRowLike) => boolean) =>
     [
       ["state 409", "conflict", publicationInput("UNPUBLISH", current, { accepts })],
-      ["expected 409", "conflict", publicationInput("PUBLISH", STALE_AT, { accepts })],
+      [
+        "expected 409",
+        "conflict",
+        // Stored values the re-validation would refuse: expected_updated_at is judged first.
+        publicationInput("PUBLISH", STALE_AT, { accepts, publishable: () => false }),
+      ],
       [
         "input 422",
         "not_publishable",
@@ -496,6 +501,30 @@ describe("TC-API-006-504 the detail is checked before the commit and a refused o
       expect(unused).not.toHaveBeenCalled();
     });
   });
+
+  for (const [state, action] of [
+    ["PUBLISHED", "PUBLISH"],
+    ["ARCHIVED", "ARCHIVE"],
+  ] as const)
+    it(`TC-API-006-504 (f) publication: PUBLISH of a ${state} Logo is a conflict by its state before the re-validation, even when the stored values would be refused (021)`, async () => {
+      expect(
+        (
+          await repository().changePublication(
+            publicationInput(action, await wireUpdatedAt(), { key: OTHER_LOGO_KEY }),
+          )
+        ).status,
+      ).toBe("changed");
+      const current = await wireUpdatedAt();
+      const publishable = vi.fn(() => false);
+      await unchangedBy(async () => {
+        expect(
+          await repository().changePublication(
+            publicationInput("PUBLISH", current, { publishable }),
+          ),
+        ).toEqual({ status: "conflict" });
+      });
+      expect(publishable).not.toHaveBeenCalled();
+    });
 
   for (const [label, breakRow] of [
     ["updated_at infinity", () => setLogoTime(admin, TARGET, "updated_at", "infinity")],
