@@ -53012,6 +53012,252 @@
       "critical": true
     },
     {
+      "test_case_id": "TC-DB-TIM-004-004",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": ["SPEC-110-10", "API-QRY-005", "SEC-API-018", "SEC-API-019"],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Static import of packages/db/src/updated-at.ts; string functions only, no database",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "Issue #184 (synthetic evidence; G8 not executed): timestampMicrosecondSql is the CASE that is NULL for NULL, to_char with .US and no date_trunc inside the years 0001-9999 and the text 'out-of-range' otherwise; a column of another form throws the fixed message; 'out-of-range' is neither a microsecond position nor an isoUtc value and timestampWireSql is unchanged"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-DB-TIM-004-005",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": ["SPEC-110-10", "API-QRY-005"],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); no row is written: every instant is a literal in a SELECT over VALUES (out-of-range list from tests/harness/db/timestamp-range.ts) in a rolled-back transaction; the fragments run as app_api_runtime over verified TLS",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "Issue #184 (synthetic evidence; G8 not executed): under UTC, Asia/Tokyo and America/Los_Angeles the microsecond fragment shows the edges of the calendar, 'out-of-range' for BC, year 10000 and +-infinity and NULL for NULL; inside the range both fragments return the same bytes as the previous hand-written to_char (MS and US), including a local mean time instant"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-DB-TIM-004-006",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": ["SPEC-110-10", "API-QRY-005", "API-WHK-001", "API-CHK-001", "API-ORD-001", "API-ORD-002", "API-ORD-003", "API-ADM-ROL-001", "API-ADM-ROL-002", "PAY-WHK-007", "PAY-WHK-008", "PAY-IDM-003"],
+      "system_invariant_ids": ["INV-010-10"],
+      "api_operation_ids": ["API-CHK-001", "API-ORD-001", "API-ORD-002", "API-ORD-003", "API-ADM-ROL-001", "API-ADM-ROL-002", "API-WHK-001"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); synthetic rows; out-of-range instants written by the administrator connection (tests/harness/db/timestamp-range.ts); the code under test runs as app_api_runtime over verified TLS",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "Issue #184 (synthetic evidence; G8 not executed): the owner Order, Role Assignment, release and Checkout repositories answer 'out-of-range' (never an AD year or null) for a stored instant outside the range and keep null for NULL; a Receipt that is PROCESSED, IGNORED, REVIEW_REQUIRED or RECEIVED has updatedAt null and FAILED_RETRYABLE throws; takeOver behaves as before"
+      ],
+      "expected_db_postconditions": [
+        "Reads and already-completed releases change no business row; an infinite Payment Deadline fails in PostgreSQL and leaves every row unchanged"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-003-213",
+      "level": "API",
+      "suite": "db",
+      "upstream_rule_ids": ["API-ORD-001", "API-QRY-005", "DEV-API-003", "SPEC-110-10", "SPEC-110-21"],
+      "system_invariant_ids": ["INV-010-08"],
+      "api_operation_ids": ["API-ORD-001"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); synthetic rows; out-of-range instants written by the administrator connection (tests/harness/db/timestamp-range.ts); the code under test runs as app_api_runtime over verified TLS",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [200, 500],
+      "expected_domain_postconditions": [
+        "Issue #184 (synthetic evidence; G8 not executed): pages before the row are 200, a page holding a BC or +infinity created_at is 500 INTERNAL_ERROR with details null and no row value; another owner is unaffected"
+      ],
+      "expected_db_postconditions": [
+        "No row changes"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-003-214",
+      "level": "API",
+      "suite": "db",
+      "upstream_rule_ids": ["API-ORD-003", "DEV-API-003", "SPEC-110-10", "SPEC-110-21", "SEC-ERR-003"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ORD-003"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); synthetic rows; out-of-range instants written by the administrator connection (tests/harness/db/timestamp-range.ts); the code under test runs as app_api_runtime over verified TLS",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [200, 500],
+      "expected_domain_postconditions": [
+        "Issue #184 (synthetic evidence; G8 not executed): a BC created_at or Karaoke usage_start is 500 INTERNAL_ERROR with no data; an Order in range is 200"
+      ],
+      "expected_db_postconditions": [
+        "No row changes"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-003-215",
+      "level": "API",
+      "suite": "db",
+      "upstream_rule_ids": ["API-ORD-002", "API-IDM-004", "DEV-API-003", "SPEC-110-30", "SPEC-110-21"],
+      "system_invariant_ids": ["INV-010-10"],
+      "api_operation_ids": ["API-ORD-002"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); synthetic rows; out-of-range instants written by the administrator connection (tests/harness/db/timestamp-range.ts); the code under test runs as app_api_runtime over verified TLS",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": 500,
+      "expected_domain_postconditions": [
+        "Issue #184 (synthetic evidence; G8 not executed): the release commits and the answer is 500 INTERNAL_ERROR, again for the same key"
+      ],
+      "expected_db_postconditions": [
+        "Order CANCELED, Allocations RELEASED, counters lowered once, one replay record"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-ADM-ROL-001-010",
+      "level": "API",
+      "suite": "db",
+      "upstream_rule_ids": ["API-ADM-ROL-001", "API-QRY-005", "DEV-API-003", "SPEC-110-10", "SPEC-110-21", "SEC-ERR-003"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ROL-001"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); synthetic rows; out-of-range instants written by the administrator connection (tests/harness/db/timestamp-range.ts); the code under test runs as app_api_runtime over verified TLS",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [200, 500],
+      "expected_domain_postconditions": [
+        "Issue #184 (synthetic evidence; G8 not executed): the page before is 200 and the page holding a BC granted_at or revoked_at is 500 INTERNAL_ERROR"
+      ],
+      "expected_db_postconditions": [
+        "No row changes"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-ADM-ROL-002-009",
+      "level": "API",
+      "suite": "db",
+      "upstream_rule_ids": ["API-ADM-ROL-002", "API-IDM-004", "DEV-API-003", "SPEC-110-10", "SPEC-110-21"],
+      "system_invariant_ids": ["INV-010-10"],
+      "api_operation_ids": ["API-ADM-ROL-002"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); synthetic rows; out-of-range instants written by the administrator connection (tests/harness/db/timestamp-range.ts); the code under test runs as app_api_runtime over verified TLS",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": 500,
+      "expected_domain_postconditions": [
+        "Issue #184 (synthetic evidence; G8 not executed): a grant of an existing assignment with a BC granted_at is 500, also on replay"
+      ],
+      "expected_db_postconditions": [
+        "One replay record and one NOOP Audit Event, not repeated; the row stays ACTIVE"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-ADM-ROL-003-005",
+      "level": "API",
+      "suite": "db",
+      "upstream_rule_ids": ["API-ADM-ROL-003", "API-IDM-004", "DEV-API-003", "SPEC-110-10", "SPEC-110-21"],
+      "system_invariant_ids": ["INV-010-10"],
+      "api_operation_ids": ["API-ADM-ROL-003"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); synthetic rows; out-of-range instants written by the administrator connection (tests/harness/db/timestamp-range.ts); the code under test runs as app_api_runtime over verified TLS",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": 500,
+      "expected_domain_postconditions": [
+        "Issue #184 (synthetic evidence; G8 not executed): a deactivation of an assignment with a BC granted_at is 500, also on replay"
+      ],
+      "expected_db_postconditions": [
+        "The row is REVOKED with one COMMITTED Audit Event and one record, not repeated"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-PAY-WHK-008-004",
+      "level": "API",
+      "suite": "db",
+      "upstream_rule_ids": ["PAY-WHK-008", "PAY-IDM-003", "API-WHK-001", "SPEC-110-32", "SPEC-110-21"],
+      "system_invariant_ids": ["INV-010-10"],
+      "api_operation_ids": ["API-WHK-001"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); synthetic rows; out-of-range instants written by the administrator connection (tests/harness/db/timestamp-range.ts); the code under test runs as app_api_runtime over verified TLS",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [200, 202, 500, 503],
+      "expected_domain_postconditions": [
+        "Issue #184 (synthetic evidence; G8 not executed): PROCESSED, IGNORED and REVIEW_REQUIRED are 200 without dispatch; a RECEIVED Receipt at BC or -infinity is taken over and dispatched with an in-range version, at +infinity or year 10000 it is 503; FAILED_RETRYABLE is 500 without dispatch"
+      ],
+      "expected_db_postconditions": [
+        "Rows are unchanged except the take-over of a RECEIVED Receipt; no body or signature in the logs"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
       "test_case_id": "TC-API-ADM-CNT-003-001",
       "level": "Unit",
       "suite": "unit",
