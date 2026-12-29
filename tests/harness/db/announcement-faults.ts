@@ -54,6 +54,32 @@ export async function installAnnouncementStatementFault(
 }
 
 /**
+ * Makes every UPDATE statement on app.announcements raise P0001, one that matches no row included (a statement-level
+ * trigger; a row-level one would stay silent then). For a case that proves a command did not run its UPDATE at all.
+ */
+export async function installAnnouncementUpdateStatementRefusal(
+  admin: Client,
+): Promise<{ remove(): Promise<void> }> {
+  const schema = `r39x_refuse_${randomBytes(6).toString("hex")}`;
+  await admin.query(`CREATE SCHEMA ${schema};
+    CREATE FUNCTION ${schema}.refuse() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
+      SET search_path = pg_catalog, pg_temp AS $fn$
+    BEGIN
+      RAISE EXCEPTION 'synthetic update refusal' USING ERRCODE = 'P0001';
+    END
+    $fn$;
+    CREATE TRIGGER ${schema} BEFORE UPDATE ON app.announcements
+      FOR EACH STATEMENT EXECUTE FUNCTION ${schema}.refuse()`);
+  return {
+    remove: async () => {
+      await admin.query(
+        `DROP TRIGGER IF EXISTS ${schema} ON app.announcements; DROP SCHEMA ${schema} CASCADE`,
+      );
+    },
+  };
+}
+
+/**
  * Makes every row of `timing` (default `BEFORE INSERT`) on `table` sleep `seconds` inside the writer's transaction (below the 5 s
  * statement timeout), so two of them reach the 8 s transaction deadline of SPEC-150 section 9 during the second. remove() waits for
  * a sleeping statement.

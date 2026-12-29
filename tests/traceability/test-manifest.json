@@ -55814,7 +55814,10 @@
       "upstream_rule_ids": [
         "DEV-API-002",
         "SEC-API-012",
-        "SPEC-110-46.1-1"
+        "SPEC-110-46.1-1",
+        "API-ADM-CNT-013",
+        "API-ADM-CNT-014",
+        "API-ADM-CNT-016"
       ],
       "system_invariant_ids": [],
       "api_operation_ids": [
@@ -55874,6 +55877,7 @@
         400,
         401,
         403,
+        404,
         413,
         415,
         429,
@@ -55944,7 +55948,10 @@
         "OBS-ALT-035",
         "OBS-MET-001",
         "OBS-AUD-006",
-        "SPEC-110-46.1-10"
+        "SPEC-110-46.1-10",
+        "API-ADM-CNT-013",
+        "API-ADM-CNT-014",
+        "API-ADM-CNT-016"
       ],
       "system_invariant_ids": [],
       "api_operation_ids": [
@@ -55989,7 +55996,8 @@
         "SPEC-110-46.1-10",
         "OBS-AUD-006",
         "SPEC-160-37",
-        "TST-GEN-004"
+        "TST-GEN-004",
+        "DB-TIM-002"
       ],
       "system_invariant_ids": [],
       "api_operation_ids": [
@@ -56007,7 +56015,8 @@
         409
       ],
       "expected_domain_postconditions": [
-        "DRAFT is published with the transaction time; PUBLISHED is a NOOP whatever the precondition; ARCHIVED, a mismatch and an unknown reference are refused; publishing again sets a newer published_at"
+        "DRAFT is published with the transaction time; PUBLISHED is a NOOP whatever the precondition; ARCHIVED, a mismatch and an unknown reference are refused; publishing again sets a newer published_at",
+        "The 409 of an ARCHIVED row is judged under the lock: no UPDATE statement is run on app.announcements"
       ],
       "expected_db_postconditions": [
         "One record and one COMMITTED or NOOP Audit Event with the changed field names only; a refusal writes nothing"
@@ -56319,7 +56328,8 @@
         "API-ADM-CNT-014",
         "API-ADM-CNT-016",
         "API-ADM-READ-004",
-        "API-IDM-007"
+        "API-IDM-007",
+        "API-IDM-006"
       ],
       "system_invariant_ids": [
         "INV-010-10"

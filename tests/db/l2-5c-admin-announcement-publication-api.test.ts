@@ -36,6 +36,7 @@ import {
   hangingConnectPool,
   installAnnouncementInsertDelay,
   installAnnouncementStatementFault,
+  installAnnouncementUpdateStatementRefusal,
   rowOrIndexLockWaiters,
 } from "../harness/db/announcement-faults.ts";
 import { startCommitAcknowledgementDropProxy } from "../harness/db/commit-proxy.ts";
@@ -477,6 +478,27 @@ describe("TC-API-ADM-CNT-013-101 publish moves a DRAFT to PUBLISHED with the tra
       expect(await world()).toEqual(before);
     },
   );
+
+  // publish on ARCHIVED is the only refusal by state: archive and restore-draft have none (the third state is their NOOP).
+  // The UPDATE's own `state = ANY(...)` would give the same 409, so only the absence of the statement shows the judgement.
+  it("TC-API-ADM-CNT-013-101 (c) the 409 of an ARCHIVED row is judged under the lock, before any UPDATE of app.announcements is run", async () => {
+    await seedTarget({ state: "ARCHIVED" });
+    const before = await world();
+    const refusal = await installAnnouncementUpdateStatementRefusal(admin);
+    try {
+      // The trigger is live, a statement that matches no row included.
+      await expect(
+        admin.query("UPDATE app.announcements SET title = title WHERE false"),
+      ).rejects.toMatchObject({ code: "P0001" });
+      expect(await repository().changeAnnouncementPublication(publicationInput("publish"))).toEqual(
+        { status: "state_conflict" },
+      );
+      await expectError(await appFor().run("publish"), 409, "STATE_CONFLICT", "no UPDATE");
+    } finally {
+      await refusal.remove();
+    }
+    expect(await world()).toEqual(before);
+  });
 
   it("TC-API-ADM-CNT-013-101 (e) an unknown reference is 404 and writes nothing", async () => {
     await seedTarget();
