@@ -13,12 +13,16 @@ export {
   publicContentTextSchema,
 } from "./schemas/admin-content-common.ts";
 export {
+  type AdminAnnouncementCreateRequest,
   type AdminAnnouncementDetail,
   type AdminAnnouncementList,
   type AdminAnnouncementListItem,
+  type AdminAnnouncementUpdateRequest,
+  adminAnnouncementCreateRequestSchema,
   adminAnnouncementDetailSchema,
   adminAnnouncementListItemSchema,
   adminAnnouncementListQuerySchema,
+  adminAnnouncementUpdateRequestSchema,
 } from "./schemas/announcement.ts";
 export { successSchema } from "./schemas/common.ts";
 export {

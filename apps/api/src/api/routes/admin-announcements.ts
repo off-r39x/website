@@ -1,18 +1,25 @@
-// SPEC-110 §46 / §46.1: the Administrator's Announcement reads: API-ADM-CNT-009 (the list) and API-ADM-CNT-010 (one
-// Announcement). A route added here must also be registered in ../routes.ts ROUTES (DEV-RLM-005), and its Browser RPC type is
-// declared through @off-r39x/api-contract (DEV-API-002).
+// SPEC-110 §46 / §46.1: the Administrator's Announcement Operations: API-ADM-CNT-009 (the list), API-ADM-CNT-010 (one
+// Announcement), API-ADM-CNT-011 (create) and API-ADM-CNT-012 (update). No route changes the state or deletes. A route added here
+// must also be registered in ../routes.ts ROUTES (DEV-RLM-005), and its Browser RPC type is declared through
+// @off-r39x/api-contract (DEV-API-002).
+import { randomUUID } from "node:crypto";
 import {
+  adminAnnouncementCreateRequestSchema,
   adminAnnouncementDetailSchema,
   adminAnnouncementListItemSchema,
   adminAnnouncementListQuerySchema,
+  adminAnnouncementUpdateRequestSchema,
   announcementRefParamSchema,
   createAdminAnnouncementsRpc,
 } from "@off-r39x/api-contract";
 import type { PrincipalStore, TokenVerifier } from "@off-r39x/auth";
 import type { AuditWriteFailureMetrics } from "@off-r39x/observability";
+import type { Context } from "hono";
 import { z } from "zod";
 import { type ApiEnvironment, ApiFailure } from "../failure.ts";
-import { createPublicContentGuard } from "../middleware/public-content-guard.ts";
+import { requireTransportIdempotency } from "../middleware/idempotency.ts";
+import { validateJson } from "../middleware/json.ts";
+import { auditWriteFailed, createPublicContentGuard } from "../middleware/public-content-guard.ts";
 import { validateQuery } from "../middleware/query.ts";
 import {
   type CursorKey,
@@ -21,12 +28,19 @@ import {
   readListCursor,
   requireListCursorKey,
 } from "../pagination.ts";
-import type { PrincipalRateLimitHooks } from "../rate-limit.ts";
 import {
+  type AppRateLimit,
+  type PrincipalRateLimitHooks,
+  requireResourceRateLimit,
+} from "../rate-limit.ts";
+import {
+  type AdminAnnouncementMutationResult,
   type AnnouncementAdminStore,
   type CapabilityDenialStore,
+  createAdminAnnouncement,
   listAdminAnnouncements,
   readAdminAnnouncement,
+  updateAdminAnnouncement,
 } from "../services/index.ts";
 
 // API-ADM-CNT-009: the one sort key is `published_at` to the microsecond (UTC), or null for a never published row.
@@ -46,11 +60,13 @@ function sortKeyOf(keys: readonly unknown[]): string | null {
 export interface AdminAnnouncementsRouteDependencies {
   readonly app: {
     readonly auth?: { verifier: TokenVerifier; store: PrincipalStore } | undefined;
-    /** API-ADM-CNT-009 / 010. Absent => the routes fail closed (503). */
+    /** API-ADM-CNT-011 / 012: Stage 3. Absent => the mutations fail closed (503). */
+    readonly rateLimit?: AppRateLimit | undefined;
+    /** API-ADM-CNT-009 to 012. Absent => the routes fail closed (503). */
     readonly announcementAdmin?: AnnouncementAdminStore | undefined;
     /** SPEC-160 §36.3: the Audit of a Capability denial. Absent => the routes fail closed (503). */
     readonly capabilityDenials?: CapabilityDenialStore | undefined;
-    /** SPEC-160 §36.3 / §42: counts a denial Audit that could not be written. Absent => not counted. */
+    /** SPEC-160 §36 / §42: counts an Audit Event that could not be written. Absent => not counted. */
     readonly auditWriteFailures?: AuditWriteFailureMetrics | undefined;
     /** API-ADM-CNT-009. Absent => the list fails closed (503), the first page included. */
     readonly listCursorKey?: CursorKey | undefined;
@@ -59,7 +75,12 @@ export interface AdminAnnouncementsRouteDependencies {
 }
 
 /**
- * SPEC-110 §46 / §46.1. Order: the dependencies and the cursor key (503), token, Principal, Email, `public_content.manage`, then
+ * SPEC-110 §46 / §46.1. A mutation: the guard (503, token, Principal, Email, `public_content.manage`), the body (415 / 400),
+ * [update: the path reference (400)], Stage 3 (update: on `announcement_ref`; a create has no resource reference), the
+ * Idempotency-Key and the store. An Audit Event that cannot be written is logged and counted once and the answer stays what
+ * the failure gives (503 or 500).
+ *
+ * The reads. Order: the dependencies and the cursor key (503), token, Principal, Email, `public_content.manage`, then
  * the query or the path reference (400) and the read. A row that does not match the response schema, and two or more Events, are
  * 500 `INTERNAL_ERROR` with no detail of the row (API-ADM-READ-004); nothing is written and no Audit Event is made for it. The
  * list answers as a whole: one refused row fails it, the look-ahead row past the page included, and every row read is checked
@@ -67,8 +88,14 @@ export interface AdminAnnouncementsRouteDependencies {
  */
 export function createAdminAnnouncementsRoutes(dependencies: AdminAnnouncementsRouteDependencies) {
   const { principalHooks } = dependencies;
-  const { auth, announcementAdmin, capabilityDenials, auditWriteFailures, listCursorKey } =
-    dependencies.app;
+  const {
+    auth,
+    rateLimit,
+    announcementAdmin,
+    capabilityDenials,
+    auditWriteFailures,
+    listCursorKey,
+  } = dependencies.app;
   const guard = createPublicContentGuard({
     auth,
     principalHooks,
@@ -80,6 +107,78 @@ export function createAdminAnnouncementsRoutes(dependencies: AdminAnnouncementsR
     return announcementAdmin;
   };
   const listQuery = validateQuery(adminAnnouncementListQuerySchema);
+  const mutationReady = () => {
+    storeOf();
+    if (!rateLimit) throw new ApiFailure("TEMPORARY_UNAVAILABLE");
+  };
+  const stageThree = (referencesOf: () => { announcement_ref?: string }) => {
+    // The guard already answered 503 without a limiter, so this is unreachable in a wired app.
+    if (!rateLimit) throw new ApiFailure("TEMPORARY_UNAVAILABLE");
+    return requireResourceRateLimit(rateLimit.limiter, referencesOf);
+  };
+  const createBodyOf = (c: Context<ApiEnvironment>) =>
+    adminAnnouncementCreateRequestSchema.parse(c.get("validatedJson"));
+  const updateBodyOf = (c: Context<ApiEnvironment>) =>
+    adminAnnouncementUpdateRequestSchema.parse(c.get("validatedJson"));
+  const referenceOf = (c: Context<ApiEnvironment>): string => {
+    const parsed = announcementRefParamSchema.safeParse(c.req.param("announcement_ref"));
+    if (!parsed.success) throw new ApiFailure("VALIDATION_FAILED");
+    return parsed.data;
+  };
+  /** The claim and the Actor of a mutation; the Idempotency-Key middleware of the same Operation has run. */
+  const contextOf = (
+    c: Context<ApiEnvironment>,
+    operationId: "API-ADM-CNT-011" | "API-ADM-CNT-012",
+  ) => {
+    const transport = c.get("transportIdempotency");
+    if (transport?.operationId !== operationId) throw new ApiFailure("INTERNAL_ERROR");
+    return {
+      claim: {
+        principalProfileRef: transport.principalProfileRef,
+        operationId: transport.operationId,
+        keyDigest: transport.keyDigest,
+        requestDigest: transport.requestDigest,
+      },
+      actorProfileRef: c.get("principal").profileRef,
+      audit: {
+        requestId: c.get("requestId"),
+        operationExecutionId: c.get("operationExecutionId") ?? randomUUID(),
+      },
+    };
+  };
+  // SPEC-110 §50 / API-ADM-READ-004: a 500 carries no value of the row and writes no Audit Event.
+  const answerOf = (
+    c: Context<ApiEnvironment>,
+    operationId: "API-ADM-CNT-011" | "API-ADM-CNT-012",
+    result: AdminAnnouncementMutationResult,
+  ) => {
+    switch (result.kind) {
+      case "success": {
+        const parsed = adminAnnouncementDetailSchema.safeParse(result.data);
+        if (!parsed.success) throw new ApiFailure("INTERNAL_ERROR");
+        return { created: result.created, data: parsed.data };
+      }
+      case "not_found":
+        throw new ApiFailure("RESOURCE_NOT_FOUND");
+      case "state_conflict":
+        throw new ApiFailure("STATE_CONFLICT");
+      case "reused":
+        throw new ApiFailure("IDEMPOTENCY_KEY_REUSED");
+      case "unavailable":
+      case "commit_unknown":
+        // Never a success; the same key's replay settles an unknown COMMIT.
+        throw new ApiFailure("DATABASE_TEMPORARY_FAILURE");
+      case "internal":
+      case "stored_value_invalid":
+        throw new ApiFailure("INTERNAL_ERROR");
+      case "audit_write_failed":
+        // SPEC-160 §36.1 / §42: rolled back because the Audit Event could not be written (OBS-ALT-035).
+        auditWriteFailed(c, result.failure, operationId, auditWriteFailures);
+        throw new ApiFailure(
+          result.failure === "temporary" ? "DATABASE_TEMPORARY_FAILURE" : "INTERNAL_ERROR",
+        );
+    }
+  };
   return createAdminAnnouncementsRpc<ApiEnvironment>({
     requestId: (c) => c.get("requestId"),
     list: {
@@ -143,6 +242,64 @@ export function createAdminAnnouncementsRoutes(dependencies: AdminAnnouncementsR
         const parsed = adminAnnouncementDetailSchema.safeParse(result.data);
         if (!parsed.success) throw new ApiFailure("INTERNAL_ERROR");
         return parsed.data;
+      },
+    },
+    create: {
+      guard: guard("API-ADM-CNT-011", { ready: mutationReady }),
+      body: validateJson(adminAnnouncementCreateRequestSchema),
+      admission: async (c, next) => {
+        await stageThree(() => ({}))(c, async () => {
+          await requireTransportIdempotency("API-ADM-CNT-011", () => ({
+            params: {},
+            query: {},
+            body: createBodyOf(c),
+          }))(c, next);
+        });
+      },
+      create: async (c) => {
+        const context = contextOf(c, "API-ADM-CNT-011");
+        const { title, body } = createBodyOf(c);
+        return answerOf(
+          c,
+          "API-ADM-CNT-011",
+          await createAdminAnnouncement(storeOf(), { ...context, title, body }),
+        );
+      },
+    },
+    update: {
+      guard: guard("API-ADM-CNT-012", {
+        ready: mutationReady,
+        denialTargetRef: (c) => c.req.param("announcement_ref") ?? null,
+      }),
+      body: validateJson(adminAnnouncementUpdateRequestSchema),
+      param: async (c, next) => {
+        referenceOf(c);
+        await next();
+      },
+      admission: async (c, next) => {
+        const announcementRef = referenceOf(c);
+        await stageThree(() => ({ announcement_ref: announcementRef }))(c, async () => {
+          await requireTransportIdempotency("API-ADM-CNT-012", () => ({
+            params: { announcement_ref: announcementRef },
+            query: {},
+            body: updateBodyOf(c),
+          }))(c, next);
+        });
+      },
+      update: async (c) => {
+        const context = contextOf(c, "API-ADM-CNT-012");
+        const { expected_updated_at: expectedUpdatedAt, ...changes } = updateBodyOf(c);
+        return answerOf(
+          c,
+          "API-ADM-CNT-012",
+          await updateAdminAnnouncement(storeOf(), {
+            ...context,
+            announcementRef: referenceOf(c),
+            // Only the fields the body holds: an absent key stays absent in the parsed body.
+            changes: changes as { title?: string; body?: string },
+            expectedUpdatedAt,
+          }),
+        ).data;
       },
     },
   });

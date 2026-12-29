@@ -95,6 +95,9 @@
 // answers 503), so the http_route list (TC-TST-OBS-001-001) takes 47 templates with the two Announcement reads of PR-L2-5c-1 and the admin Event template of PR-L2-5a (rows 4q and 4r, a FAQ list and a FAQ detail 403);
 // the route table of TC-DEV-API-002-002 is not asserted for them here (TC-API-ADM-CNT-003-006 owns the FAQ routes). The admin
 // paths are those nine and the Event path of PR-L2-5a. These expectations changed by the specification (new Operations), not by the implementation.
+// Revised for PR-L2-5c-2 (API-ADM-CNT-011 / API-ADM-CNT-012): POST /api/v1/admin/announcements and PATCH
+// /api/v1/admin/announcements/:announcement_ref share the templates of the reads, so they add no http_route template (47 with PR-L2-5b-1's and PR-L2-5a's);
+// two 403 rows cover the two new methods. These expectations changed by the specification (new Operations).
 // PR #151 review: SPEC-110 section 21, an unmatched path is 404 whatever the Origin; SPEC-140 section 29.2 applies to
 // state-changing requests only. So a POST to the webhook path (no Operation) with no Origin is 404 (TC-SEC-API-022-001),
 // not 403; a different Origin is still 403. This expectation changed by the specification, not by the implementation.
@@ -1107,6 +1110,30 @@ describe("TC-TST-OBS-001-001 completion log and http_route (TST-OBS-001, SPEC-16
         { headers: bearer },
         "GET",
         "/api/v1/admin/faqs/:faq_ref",
+        403,
+      ),
+      make(
+        "4u admin announcement create 403 (a verified Principal with no Role)",
+        "/api/v1/admin/announcements",
+        {
+          method: "POST",
+          headers: withOrigin({ ...bearer, "content-type": "application/json" }),
+          body: "{}",
+        },
+        "POST",
+        "/api/v1/admin/announcements",
+        403,
+      ),
+      make(
+        "4v admin announcement update 403 (a verified Principal with no Role)",
+        "/api/v1/admin/announcements/00000000-0000-4000-8000-000000000c01",
+        {
+          method: "PATCH",
+          headers: withOrigin({ ...bearer, "content-type": "application/json" }),
+          body: "{}",
+        },
+        "PATCH",
+        "/api/v1/admin/announcements/:announcement_ref",
         403,
       ),
       ...AUTH_ROUTES.map(([method, path]) =>
