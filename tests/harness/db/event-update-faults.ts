@@ -167,12 +167,13 @@ export interface StatementFault {
 /**
  * Makes `timing` (for example `BEFORE INSERT`) on `table` raise SQLSTATE `sqlstate`, on its first call only (`once`) or on
  * every call (`always`), inside the writer's transaction. PR #197 review: the Audit Event insert of API-ADM-CNT-002 failing
- * temporarily, once and then succeeding on the retry of transaction(), and a write after the Audit Event failing. The
- * mechanism of installEventUpdateBarrier (a private schema with a SECURITY DEFINER trigger function; remove() drops it).
+ * temporarily, once and then succeeding on the retry of transaction(), and a write after the Audit Event failing. PR-L2-5d-2
+ * uses it for the Sponsor Logo create and update (API-ADM-CNT-019 / 020), with a failing business change on app.sponsor_logos.
+ * The mechanism of installEventUpdateBarrier (a private schema with a SECURITY DEFINER trigger function; remove() drops it).
  */
 export async function installStatementFault(
   admin: Client,
-  table: "app.audit_events" | "app.idempotency_records",
+  table: "app.audit_events" | "app.idempotency_records" | "app.sponsor_logos",
   timing: "BEFORE INSERT" | "BEFORE UPDATE",
   sqlstate: string,
   times: "once" | "always",

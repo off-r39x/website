@@ -32,6 +32,7 @@ import {
   ref,
   type SponsorLogoRowLike,
 } from "../harness/api/sponsor-logo-admin-rig.ts";
+import { installStatementFault, type StatementFault } from "../harness/db/event-update-faults.ts";
 import { installSyntheticDirectory, prepareFoundationDatabase } from "../harness/db/foundation.ts";
 import { insertEvent, resetPublicContent } from "../harness/db/public-content-rows.ts";
 import { fingerprintAllTables } from "../harness/db/purchase-eligibility-rows.ts";
@@ -45,10 +46,8 @@ import {
 } from "../harness/db/role-assignment-fixtures.ts";
 import {
   auditInsertConnectionLoss,
-  installLogoStatementFault,
   LOGO_MUTATION_OPERATIONS,
   logoAuditSharesTransaction,
-  type StatementFault,
   seedLogo,
   storedLogos,
   withoutAuditInsert,
@@ -355,7 +354,7 @@ describe("TC-API-006-505 an Audit Event that cannot be written rolls the change 
     for (const sqlstate of ["40001", "53300"])
       it(`TC-API-006-505 (b) ${label}: an Audit insert that fails with ${sqlstate} on every attempt is audit_write_failed (temporary) with nothing written`, async () => {
         const [, , run] = (await writes())[index];
-        const fault = await installLogoStatementFault(
+        const fault = await installStatementFault(
           admin,
           "app.audit_events",
           "BEFORE INSERT",
@@ -382,7 +381,7 @@ describe("TC-API-006-505 an Audit Event that cannot be written rolls the change 
   }
 
   it("TC-API-006-505 (c) an Audit insert that fails with 40001 once and succeeds on the retry is a success with one Audit Event and one record, not an Audit persistence failure", async () => {
-    const fault = await installLogoStatementFault(
+    const fault = await installStatementFault(
       admin,
       "app.audit_events",
       "BEFORE INSERT",
@@ -407,7 +406,7 @@ describe("TC-API-006-505 an Audit Event that cannot be written rolls the change 
         return runtime.pool.connect();
       },
     } as unknown as Pool;
-    const fault = await installLogoStatementFault(
+    const fault = await installStatementFault(
       admin,
       "app.audit_events",
       "BEFORE INSERT",
@@ -436,13 +435,13 @@ describe("TC-API-006-505 an Audit Event that cannot be written rolls the change 
       ],
       ["app.idempotency_records", "BEFORE UPDATE", () => repository().create(createInput())],
     ] as const) {
-      const thrown = await installLogoStatementFault(admin, table, timing, "P0001", "always");
+      const thrown = await installStatementFault(admin, table, timing, "P0001", "always");
       await withFault(thrown, () =>
         unchangedBy(async () => {
           await expect(run()).rejects.toMatchObject({ code: "P0001" });
         }),
       );
-      const temporary = await installLogoStatementFault(admin, table, timing, "40001", "always");
+      const temporary = await installStatementFault(admin, table, timing, "40001", "always");
       await withFault(temporary, () =>
         unchangedBy(async () => {
           expect(await run()).toEqual({ status: "unavailable" });
@@ -515,7 +514,7 @@ describe("TC-API-006-505 an Audit Event that cannot be written rolls the change 
             await check();
             expect(loss.raised()).toBe(1);
           } else {
-            const injected = await installLogoStatementFault(
+            const injected = await installStatementFault(
               admin,
               "app.audit_events",
               "BEFORE INSERT",
@@ -529,7 +528,7 @@ describe("TC-API-006-505 an Audit Event that cannot be written rolls the change 
   }
 
   it("TC-API-006-505 (g) HTTP: a retry that succeeds, and a failure of the business change, count nothing and log no Audit persistence failure", async () => {
-    const once = await installLogoStatementFault(
+    const once = await installStatementFault(
       admin,
       "app.audit_events",
       "BEFORE INSERT",
@@ -543,7 +542,7 @@ describe("TC-API-006-505 an Audit Event that cannot be written rolls the change 
       expect(logged()).toEqual([]);
       expect(metrics.calls).toEqual([]);
     });
-    const business = await installLogoStatementFault(
+    const business = await installStatementFault(
       admin,
       "app.sponsor_logos",
       "BEFORE INSERT",
