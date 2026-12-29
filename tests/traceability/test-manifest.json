@@ -56715,7 +56715,7 @@
       "expected_domain_postconditions": [
         "updated_at is greatest(transaction time, previous millisecond + 1 ms) and the response is it truncated to the millisecond"
       ],
-      "expected_db_postconditions": [],
+      "expected_db_postconditions": ["The stored updated_at is past the previous millisecond by at least 1 ms after each update; the row holds the second value"],
       "expected_provider_postconditions": [],
       "expected_observability": [],
       "sensitivity_class": "synthetic",
@@ -56795,7 +56795,7 @@
       "expected_domain_postconditions": [
         "With two Events a PATCH of an existing FAQ is 200, a create is 500 and the replay of an earlier create is 200"
       ],
-      "expected_db_postconditions": [],
+      "expected_db_postconditions": ["The replay adds no row, Transport Idempotency record or Audit Event"],
       "expected_provider_postconditions": [],
       "expected_observability": [],
       "sensitivity_class": "synthetic",
@@ -56818,7 +56818,7 @@
       "expected_domain_postconditions": [
         "A stored value a PATCH of that field corrects is repaired with 200; the check is of the row after the write"
       ],
-      "expected_db_postconditions": [],
+      "expected_db_postconditions": ["The row holds the repaired value and updated_at advances; one COMMITTED Audit Event names the changed field"],
       "expected_provider_postconditions": [],
       "expected_observability": [],
       "sensitivity_class": "synthetic",

@@ -1,4 +1,4 @@
-// SPEC-100 §55, SPEC-110 §46: the reads of the FAQ administration (API-ADM-CNT-003 / 004), database work only. Each function is
+// SPEC-100 §55, SPEC-110 §46: the reads of the FAQ administration (API-ADM-CNT-003 / 004), database work only. Each read is
 // exactly one statement inside transaction(): the Event count and the rows come from the same snapshot, so they are mutually
 // consistent, and transaction() retries 40001, 40P01 and 55P03 (SPEC-150 REL-DB-001, REL-DB-011).
 // The "current Event" is the only Event there is: with no Event or with two or more, no row is selected.

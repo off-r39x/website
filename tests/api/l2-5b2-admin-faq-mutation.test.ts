@@ -113,6 +113,7 @@ describe("TC-API-ADM-CNT-005-003 an ill-formed request is refused before the sto
           `${id} ${contentType}`,
         );
         expect(storeCalls(r), id).toBe(0);
+        expect(r.stage3Keys(), id).toEqual([]);
       }
       for (const text of ["{question", "", '{"question":"a","question":"b"}', invalidUtf8()]) {
         const r = rigOf();
@@ -129,6 +130,7 @@ describe("TC-API-ADM-CNT-005-003 an ill-formed request is refused before the sto
       const large = JSON.stringify({ question: "a", answer: "x".repeat(70000) });
       await expectError(await operation.raw(r, large), 413, "PAYLOAD_TOO_LARGE", id);
       expect(storeCalls(r), id).toBe(0);
+      expect(r.stage3Keys(), id).toEqual([]);
     }
   });
 
