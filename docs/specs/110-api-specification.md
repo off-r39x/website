@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-110
 title: API Specification
-version: 2.43.0
+version: 2.42.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -3426,7 +3426,7 @@ retry count / backoff / queue / operator RunbookはSPEC-150。本書§48.5はSPE
 
 ### UCR-110-033 — INCORPORATED
 
-- **Status:** `INCORPORATED`。本改訂（v2.43.0）で §13.1（新設）、§21 の `MALFORMED_REQUEST` の行、§61 Acceptance 76へ反映した（プロジェクト所有者の決定、2026-12-29。`SPEC-000` §8。Issue #201）。新しいerror code・State・Capability・Operation・DB列は追加していない（`400 MALFORMED_REQUEST` は §21 の既存のcodeである）。現在の契約は本文を正とし、以下の要求はその経緯の記録である。
+- **Status:** `INCORPORATED`。本改訂（v2.42.0）で §13.1（新設）、§21 の `MALFORMED_REQUEST` の行、§61 Acceptance 76へ反映した（プロジェクト所有者の決定、2026-12-29。`SPEC-000` §8。Issue #201）。新しいerror code・State・Capability・Operation・DB列は追加していない（`400 MALFORMED_REQUEST` は §21 の既存のcodeである）。現在の契約は本文を正とし、以下の要求はその経緯の記録である。
 - 対象: SPEC-110 §13（§13.1 を新設）、§21、§61。`SPEC-140` `SEC-API-015`（malformed JSONをBusiness inputとして処理しない）と `SEC-API-022`（§21 を参照する）は、本改訂と矛盾せず、変更を要しない。
 - 現在の仕様（改訂前）: §21 の `MALFORMED_REQUEST` は「JSON / syntax」とだけ定め、JSONのbodyがUTF-8として正しくないbyte列（不正な先頭byte、途中で切れた多byte文字、overlong表現、surrogateのUTF-8表現 `ED A0 80` など）を含む場合を定めていなかった。`UCR-030-001` と Issue #64 は、この扱いを「API全体の契約」として範囲外にしていた。先頭のBOMの扱いも定めていなかった。実装は、不正なbyte列をU+FFFDへ置き換えた文字列をJSONとして解析し、置き換えた値がbodyのZod検証を通れば成功として保存していた（Pull Request #200 のレビューで検出）。
 - 要求する変更（決定）:
