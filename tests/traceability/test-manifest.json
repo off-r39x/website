@@ -55343,7 +55343,7 @@
       "fault_points": [],
       "expected_http": [],
       "expected_domain_postconditions": [
-        "the list and detail response schemas accept equal ends of a sales period and a check-in window (and a null on either end) and refuse a reversal of 1 ms; the request schema refuses equal ends"
+        "the list item and detail response schemas accept equal ends of a sales period, and the detail response schema accepts equal ends of a check-in window (and a null on either end or both); both refuse a reversal of 1 ms; the request schema refuses equal ends"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
