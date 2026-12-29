@@ -51048,6 +51048,7 @@
       "upstream_rule_ids": [
         "API-ADM-CNT-003",
         "API-ADM-CNT-004",
+        "API-ADM-READ-004",
         "SEC-AZ-009",
         "AR-ROLE-012",
         "SPEC-160-36.3"
@@ -51203,7 +51204,11 @@
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
-      "expected_observability": [],
+      "expected_observability": [
+        "No raw database error text in the response or the Application Log when a SQLSTATE is injected",
+        "The database log of the pool given to the repository (observeDatabase) is not empty: a failure on every attempt records an event with query_name faq_items.list / faq_items.read, result FAILED and the SQLSTATE, with 3 db.transaction.retry_scheduled for 40001, 40P01 and 55P03; a failure on the first attempt only records exactly one db.transaction.retry_scheduled",
+        "No event of that database log holds the injected error text or SQL text (app.faq_items, app.events)"
+      ],
       "sensitivity_class": "synthetic",
       "critical": false
     },

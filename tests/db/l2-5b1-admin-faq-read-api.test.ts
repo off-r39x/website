@@ -7,6 +7,7 @@ import { Pool } from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { defineListCursor, listCursorBinding } from "../../apps/api/src/api/pagination.ts";
+import { observeDatabase } from "../../packages/db/src/observability.ts";
 import {
   DETAIL_KEYS,
   issueFaqCursor,
@@ -81,6 +82,20 @@ const readsOf = (fault: PoolStatementFault) =>
     .map((statements) => statements.filter((text) => /faq_items|app\.events/.test(text)))
     .filter((statements) => statements.length > 0);
 const NEVER = /(?!)/;
+// The database log of `pool` (SPEC-160 §15, §23). The logger is keyed by the Pool object that transaction() gets, so the
+// wrapped pool of a fault is observed, not the real one. The events are kept as handed to the logger, before any schema.
+const databaseEvents = (pool: Pool) => {
+  const events: Record<string, unknown>[] = [];
+  observeDatabase(pool, { log: (event) => events.push(event as Record<string, unknown>) });
+  return events;
+};
+const expectNoRawError = (events: Record<string, unknown>[], label: string) => {
+  const logged = JSON.stringify(events);
+  for (const raw of ["synthetic-owner-order-fault", "app.faq_items", "app.events"])
+    expect(logged, label).not.toContain(raw);
+};
+const queryNameOf = (label: "list" | "detail") =>
+  label === "list" ? "faq_items.list" : "faq_items.read";
 async function walk(limit: number, filter = ""): Promise<string[]> {
   const app = faqAdminApp(db.runtime.pool);
   const refs: string[] = [];
@@ -377,6 +392,7 @@ describe("TC-API-ADM-CNT-003-005 the FAQ reads retry 40001, 40P01 and 55P03 and 
     it(`TC-API-ADM-CNT-003-005 (d) SQLSTATE ${code} on every read statement is ${status} ${errorCode} for both after ${attempts ?? "any number of"} attempt(s), with no raw error in the response or log`, async () => {
       for (const label of ["list", "detail"] as const) {
         const fault = failingPoolStatement(db.runtime.pool, /faq_items/, sqlstateError(code));
+        const events = databaseEvents(fault.pool);
         const app = faqAdminApp(fault.pool);
         const res = await (label === "list" ? app.list() : app.read(B));
         const text = await res.clone().text();
@@ -385,6 +401,20 @@ describe("TC-API-ADM-CNT-003-005 the FAQ reads retry 40001, 40P01 and 55P03 and 
         if (attempts === undefined) expect(fault.fired(), label).toBeGreaterThanOrEqual(1);
         else expect(fault.fired(), label).toBe(attempts);
         expect(app.lines.join("\n")).not.toContain("synthetic-owner-order-fault");
+        // The failure is in the database log (so the absence below is not that of an empty record).
+        expect(events, label).toContainEqual(
+          expect.objectContaining({
+            query_name: queryNameOf(label),
+            result: "FAILED",
+            sqlstate: code,
+          }),
+        );
+        if (attempts === 4)
+          expect(
+            events.filter((event) => event.event_name === "db.transaction.retry_scheduled"),
+            label,
+          ).toHaveLength(3);
+        expectNoRawError(events, label);
       }
     });
 
@@ -394,6 +424,7 @@ describe("TC-API-ADM-CNT-003-005 the FAQ reads retry 40001, 40P01 and 55P03 and 
         const fault = failingPoolStatement(db.runtime.pool, /faq_items/, sqlstateError(code), {
           times: "first",
         });
+        const events = databaseEvents(fault.pool);
         const app = faqAdminApp(fault.pool);
         if (label === "list") expect(refsOf(await pageOf(await app.list()))).toEqual(ORDER);
         else
@@ -407,6 +438,11 @@ describe("TC-API-ADM-CNT-003-005 the FAQ reads retry 40001, 40P01 and 55P03 and 
         expect(fault.fired(), label).toBe(1);
         expect(readsOf(fault), label).toHaveLength(2);
         expect(app.lines.join("\n")).not.toContain("synthetic-owner-order-fault");
+        expect(
+          events.filter((event) => event.event_name === "db.transaction.retry_scheduled"),
+          label,
+        ).toEqual([expect.objectContaining({ query_name: queryNameOf(label), sqlstate: code })]);
+        expectNoRawError(events, label);
       }
     });
 });
