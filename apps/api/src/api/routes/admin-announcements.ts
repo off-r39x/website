@@ -62,7 +62,8 @@ export interface AdminAnnouncementsRouteDependencies {
  * SPEC-110 §46 / §46.1. Order: the dependencies and the cursor key (503), token, Principal, Email, `public_content.manage`, then
  * the query or the path reference (400) and the read. A row that does not match the response schema, and two or more Events, are
  * 500 `INTERNAL_ERROR` with no detail of the row (API-ADM-READ-004); nothing is written and no Audit Event is made for it. The
- * list answers as a whole: one refused row fails it, and it is checked before a cursor is built from its rows.
+ * list answers as a whole: one refused row fails it, the look-ahead row past the page included, and every row read is checked
+ * before a cursor is built.
  */
 export function createAdminAnnouncementsRoutes(dependencies: AdminAnnouncementsRouteDependencies) {
   const { principalHooks } = dependencies;
@@ -105,11 +106,14 @@ export function createAdminAnnouncementsRoutes(dependencies: AdminAnnouncementsR
         });
         if (result.kind === "unavailable") throw new ApiFailure("DATABASE_TEMPORARY_FAILURE");
         if (result.kind === "internal") throw new ApiFailure("INTERNAL_ERROR");
-        const items = result.items.map((item) => {
+        const checked = (item: unknown) => {
           const parsed = adminAnnouncementListItemSchema.safeParse(item);
           if (!parsed.success) throw new ApiFailure("INTERNAL_ERROR");
           return parsed.data;
-        });
+        };
+        const items = result.items.map(checked);
+        // The row past the page was read too (API-ADM-READ-004 item 1): checked, never returned.
+        if (result.lookahead !== null) checked(result.lookahead);
         const { next } = result;
         // An unencodable position throws: a producer defect, 500.
         const nextCursor = next

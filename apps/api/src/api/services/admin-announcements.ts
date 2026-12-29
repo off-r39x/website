@@ -27,10 +27,14 @@ export type AdminAnnouncementListInput = {
 
 /** Port. Structurally satisfied by the @off-r39x/db repository, which reads `limit + 1` rows. */
 export interface AnnouncementAdminStore {
-  listAnnouncements(
-    input: AdminAnnouncementListInput,
-  ): Promise<
-    | { kind: "listed"; announcements: readonly AdminAnnouncementListRecord[]; hasMore: boolean }
+  listAnnouncements(input: AdminAnnouncementListInput): Promise<
+    | {
+        kind: "listed";
+        announcements: readonly AdminAnnouncementListRecord[];
+        hasMore: boolean;
+        /** The `limit + 1`th row read, or null: not part of the page. */
+        lookahead: AdminAnnouncementListRecord | null;
+      }
     | { kind: "internal" }
     | { kind: "unavailable" }
   >;
@@ -63,13 +67,19 @@ export function adminAnnouncementDetailOf(
 
 /**
  * `internal` is two or more Events (API-ADM-READ-004 item 2). The items are unchecked DTOs: the route checks each against the
- * response schema before it encodes `next`, the position after the last item (null when there is no next page).
+ * response schema before it encodes `next`, the position after the last item (null when there is no next page). `lookahead`,
+ * the unchecked DTO of the row read past the page (or null), is for that check only and is not part of the response.
  */
 export async function listAdminAnnouncements(
   store: AnnouncementAdminStore,
   input: AdminAnnouncementListInput,
 ): Promise<
-  | { kind: "listed"; items: unknown[]; next: AdminAnnouncementPosition | null }
+  | {
+      kind: "listed";
+      items: unknown[];
+      lookahead: unknown | null;
+      next: AdminAnnouncementPosition | null;
+    }
   | { kind: "internal" }
   | { kind: "unavailable" }
 > {
@@ -79,6 +89,7 @@ export async function listAdminAnnouncements(
   return {
     kind: "listed",
     items: result.announcements.map(adminAnnouncementItemOf),
+    lookahead: result.lookahead === null ? null : adminAnnouncementItemOf(result.lookahead),
     next:
       result.hasMore && last
         ? { publishedAt: last.sortKey, announcementRef: last.announcementRef }

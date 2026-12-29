@@ -8,8 +8,9 @@
 //
 // The list order is `published_at DESC NULLS FIRST, public_ref DESC`; the next page is a keyset after the (microsecond
 // published_at, public_ref) position, first through the NULL section and then through the dated one, and `limit + 1` rows are
-// read to know `hasMore`. Wire instants are `timestampWireSql` / `updatedAtWireSql` (a value outside years 0001-9999 is
-// 'out-of-range', which the response schema refuses). The stored title and body are returned as they are.
+// read to know `hasMore`; the extra one is handed back as `lookahead` because it was read too (API-ADM-READ-004 item 1: the
+// route checks it against the response schema). Wire instants are `timestampWireSql` / `updatedAtWireSql` (a value outside years
+// 0001-9999 is 'out-of-range', which the response schema refuses). The stored title and body are returned as they are.
 
 import { performance } from "node:perf_hooks";
 import type { Pool } from "pg";
@@ -43,7 +44,13 @@ export type AnnouncementAdminDetailRow = Omit<AnnouncementAdminListRow, "sortKey
 };
 
 export type AnnouncementAdminList =
-  | { kind: "listed"; announcements: AnnouncementAdminListRow[]; hasMore: boolean }
+  | {
+      kind: "listed";
+      announcements: AnnouncementAdminListRow[];
+      hasMore: boolean;
+      /** The `limit + 1`th row, not part of the page; null when the statement returned no more than `limit` rows. */
+      lookahead: AnnouncementAdminListRow | null;
+    }
   | { kind: "internal" }
   | { kind: "unavailable" };
 
@@ -154,6 +161,7 @@ export function createAnnouncementAdminRepository(pool: Pool) {
         kind: "listed",
         hasMore: found.length > input.limit,
         announcements: found.slice(0, input.limit),
+        lookahead: found[input.limit] ?? null,
       };
     },
 

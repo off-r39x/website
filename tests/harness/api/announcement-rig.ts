@@ -79,10 +79,22 @@ export interface AnnouncementListInputLike {
   after?: AnnouncementPositionLike | undefined;
 }
 export type AnnouncementListLike =
-  | { kind: "listed"; announcements: AnnouncementListRowLike[]; hasMore: boolean }
+  | {
+      kind: "listed";
+      announcements: AnnouncementListRowLike[];
+      hasMore: boolean;
+      /** The `limit + 1`th row read, or null. */
+      lookahead: AnnouncementListRowLike | null;
+    }
   /** Two or more Events: the Operation has no scope (API-ADM-READ-004 2: 500, never a guess). */
   | { kind: "internal" }
   | { kind: "unavailable" };
+/** What `setList` takes: `lookahead` may be left out, and is then null. */
+export type AnnouncementListSetting =
+  | Exclude<AnnouncementListLike, { kind: "listed" }>
+  | (Omit<Extract<AnnouncementListLike, { kind: "listed" }>, "lookahead"> & {
+      lookahead?: AnnouncementListRowLike | null | undefined;
+    });
 export type AnnouncementDetailLike =
   | { kind: "found"; announcement: AnnouncementRowLike }
   | { kind: "not_found" }
@@ -153,7 +165,7 @@ export interface RecordingAnnouncementStore {
   listAnnouncements(input: AnnouncementListInputLike): Promise<AnnouncementListLike>;
   /** By default the stored row with the reference, or `not_found`. `setDetail` changes what it answers. */
   getAnnouncement(announcementRef: string): Promise<AnnouncementDetailLike>;
-  setList(result: AnnouncementListLike | undefined): void;
+  setList(result: AnnouncementListSetting | undefined): void;
   setDetail(result: AnnouncementDetailLike | undefined): void;
 }
 
@@ -184,7 +196,12 @@ export function createRecordingAnnouncementStore(
     listCalls,
     getCalls,
     setList: (result) => {
-      listResult = result === undefined ? undefined : structuredClone(result);
+      listResult =
+        result === undefined
+          ? undefined
+          : result.kind === "listed"
+            ? structuredClone({ ...result, lookahead: result.lookahead ?? null })
+            : structuredClone(result);
     },
     setDetail: (result) => {
       detailResult = result === undefined ? undefined : structuredClone(result);
@@ -201,6 +218,7 @@ export function createRecordingAnnouncementStore(
         kind: "listed",
         announcements: structuredClone(matched.slice(0, input.limit)),
         hasMore: matched.length > input.limit,
+        lookahead: structuredClone(matched[input.limit] ?? null),
       };
     },
     async getAnnouncement(announcementRef) {
