@@ -6,7 +6,9 @@
 // resets the connection on the Audit insert; production has no hook. An Audit
 // persistence failure is `audit_write_failed` only when the Audit Event insert is what ended the transaction. Needs
 // TEST_DATABASE_URL and TEST_DATABASE_CA; it fails (it does not skip) without them. Synthetic data only. Written before
-// `create` and `update` exist: every case fails until PR-L2-5d-2 C3 (the HTTP cases until C4).
+// `create` and `update` exist: every case fails until PR-L2-5d-2 C3 (the HTTP cases until C4). PR-L2-5d-3 C1 adds the
+// publication command (`changePublication`, API-ADM-CNT-021) to TC-API-006-503 to 506, written before it exists: those cases
+// fail until PR-L2-5d-3 C3 (the HTTP ones until C4).
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import * as contract from "@off-r39x/api-contract";
@@ -24,11 +26,15 @@ import {
   type LogoCreateInputLike,
   type LogoCreateResultLike,
   type LogoImageCheckLike,
+  type LogoPublicationAction,
+  type LogoPublicationInputLike,
+  type LogoPublicationResultLike,
   type LogoUpdateInputLike,
   type LogoUpdateResultLike,
   type LogoValuesLike,
   logoDbApp,
   OTHER_LOGO_KEY,
+  publicationBody,
   ref,
   type SponsorLogoRowLike,
 } from "../harness/api/sponsor-logo-admin-rig.ts";
@@ -46,12 +52,14 @@ import {
 } from "../harness/db/role-assignment-fixtures.ts";
 import {
   auditInsertConnectionLoss,
+  commitAcknowledgementLoss,
   hangingConnectPool,
   installLogoWriteDelay,
   LOGO_MUTATION_OPERATIONS,
   logoAuditSharesTransaction,
   seedLogo,
   setLogoColumn,
+  setLogoTime,
   storedLogos,
   withoutAuditInsert,
 } from "../harness/db/sponsor-logo-admin-fixtures.ts";
@@ -107,6 +115,7 @@ beforeEach(async () => {
 interface WriteRepository {
   create(input: LogoCreateInputLike): Promise<LogoCreateResultLike>;
   update(input: LogoUpdateInputLike): Promise<LogoUpdateResultLike>;
+  changePublication(input: LogoPublicationInputLike): Promise<LogoPublicationResultLike>;
 }
 const repositoryOn = (pool: Pool): WriteRepository =>
   dbPackage.createSponsorLogoAdminRepository(pool) as unknown as WriteRepository;
@@ -161,7 +170,25 @@ const updateInput = (
   changes,
   expectedUpdatedAt: expected,
 });
-const logoOf = (result: LogoCreateResultLike | LogoUpdateResultLike): SponsorLogoRowLike => {
+interface PublicationOptions extends InputOptions {
+  publishable?: (row: SponsorLogoRowLike) => boolean;
+}
+const publicationInput = (
+  action: LogoPublicationAction,
+  expected: string,
+  options: PublicationOptions = {},
+  logoRef = TARGET,
+): LogoPublicationInputLike => ({
+  ...common("API-ADM-CNT-021", { action, expected }, { logo_ref: logoRef }, options),
+  logoRef,
+  action,
+  expectedUpdatedAt: expected,
+  // The Input rules themselves are judged in TC-API-006-207 (service) and TC-API-006-005 (HTTP).
+  acceptsPublishedValues: options.publishable ?? (() => true),
+});
+const logoOf = (
+  result: LogoCreateResultLike | LogoUpdateResultLike | LogoPublicationResultLike,
+): SponsorLogoRowLike => {
   if (!("logo" in result)) throw new Error(`no Logo: ${JSON.stringify(result)}`);
   return result.logo;
 };
@@ -209,6 +236,42 @@ describe("TC-API-006-503 updated_at always moves forward, at least one milliseco
       updateInput({ sortOrder: sortOrderChange }, "2026-11-02T00:00:12.345Z"),
     );
     expect(result.status).toBe("updated");
+  });
+
+  it("TC-API-006-503 (c) publication: a stored time an hour ahead: PUBLISH, UNPUBLISH and ARCHIVE succeed and each new updated_at is exactly 1 ms later than the one before (021)", async () => {
+    const ahead = `${(await microsAfterNow()).slice(0, 20)}345678Z`;
+    await setUpdatedAtMicros(admin, "app.sponsor_logos", TARGET, ahead);
+    let expected = wireOf(ahead);
+    for (const [index, action] of (["PUBLISH", "UNPUBLISH", "ARCHIVE"] as const).entries()) {
+      const result = await repository().changePublication(
+        publicationInput(action, expected, { key: `synthetic-logo-key-503-p${index}` }),
+      );
+      expect(result.status, action).toBe("changed");
+      const next = logoOf(result).updatedAt;
+      expect(Date.parse(next) - Date.parse(expected), action).toBe(1);
+      expected = next;
+    }
+    expect(await readUpdatedAtMicros(admin, "app.sponsor_logos", TARGET)).toBe(
+      `${expected.slice(0, 23)}000Z`,
+    );
+  });
+
+  it("TC-API-006-503 (d) publication: a stored .345678 matches the expected .345 of the same second (021)", async () => {
+    await setUpdatedAtMicros(admin, "app.sponsor_logos", TARGET, "2026-11-02T00:00:12.345678Z");
+    const result = await repository().changePublication(
+      publicationInput("PUBLISH", "2026-11-02T00:00:12.345Z"),
+    );
+    expect(result.status).toBe("changed");
+  });
+
+  it("TC-API-006-503 (e) publication: an expected_updated_at of year 0000 is a conflict and changes no table (021)", async () => {
+    await unchangedBy(async () => {
+      expect(
+        await repository().changePublication(
+          publicationInput("PUBLISH", "0000-01-01T00:00:00.000Z"),
+        ),
+      ).toEqual({ status: "conflict" });
+    });
   });
 });
 
@@ -327,7 +390,7 @@ describe("TC-API-006-504 the detail is checked before the commit and a refused o
     ]);
   });
 
-  it("TC-API-006-504 (d) the detail the check is given has millisecond times, and the repository has list, detail, create and update and no function that deletes", async () => {
+  it("TC-API-006-504 (d) the detail the check is given has millisecond times, and the repository has list, detail, create, update and changePublication and no function that deletes", async () => {
     const seen: SponsorLogoRowLike[] = [];
     await repository().create(
       createInput({
@@ -342,6 +405,7 @@ describe("TC-API-006-504 the detail is checked before the commit and a refused o
       expect(value).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
     expect(seen[0]?.publishedAt).toBeNull();
     expect(Object.keys(dbPackage.createSponsorLogoAdminRepository(runtime.pool)).sort()).toEqual([
+      "changePublication",
       "create",
       "detail",
       "list",
@@ -379,6 +443,159 @@ describe("TC-API-006-504 the detail is checked before the commit and a refused o
             ).toEqual({ status: "stored_value_invalid" });
         });
       });
+
+  const STALE_AT = "2020-01-01T00:00:00.000Z";
+  /**
+   * Every refusal of the publication command after the row lock, on the DRAFT target whose seeded `updated_at` is `current`, with
+   * the status it has on a row the response schema accepts. Plan v1.8.2 (D-29): the locked row is judged once, right after the
+   * lock, before the state, expected_updated_at, the PUBLISH re-validation and the transition.
+   */
+  const refusalsAfterTheLock = (current: string, accepts: (row: SponsorLogoRowLike) => boolean) =>
+    [
+      ["state 409", "conflict", publicationInput("UNPUBLISH", current, { accepts })],
+      ["expected 409", "conflict", publicationInput("PUBLISH", STALE_AT, { accepts })],
+      [
+        "input 422",
+        "not_publishable",
+        publicationInput("PUBLISH", current, { accepts, publishable: () => false }),
+      ],
+      ["origin 422", "origin", publicationInput("PUBLISH", current, { accepts, check: "origin" })],
+      [
+        "setting 503",
+        "misconfigured",
+        publicationInput("PUBLISH", current, { accepts, check: "misconfigured" }),
+      ],
+    ] as const;
+
+  /** The commands that change the DRAFT target when its row is one the response schema accepts. */
+  const transitionsFromDraft = (current: string) =>
+    [
+      ["PUBLISH", publicationInput("PUBLISH", current)],
+      ["ARCHIVE", publicationInput("ARCHIVE", current, { key: OTHER_LOGO_KEY })],
+    ] as const;
+
+  it("TC-API-006-504 (f) publication, control: on a valid row each refusal has its own status, writes nothing and asks for the detail of the locked row once; an unknown reference is not_found and asks for none (021)", async () => {
+    const current = await wireUpdatedAt();
+    await unchangedBy(async () => {
+      // One check function per refusal, so that each call count is its own.
+      for (const index of [0, 1, 2, 3, 4] as const) {
+        const accepts = vi.fn(acceptsDetail);
+        const [label, status, input] = refusalsAfterTheLock(current, accepts)[index];
+        expect(await repository().changePublication(input), label).toEqual({ status });
+        expect(
+          accepts.mock.calls.map(([row]) => row.logoRef),
+          label,
+        ).toEqual([TARGET]);
+      }
+      const unused = vi.fn(acceptsDetail);
+      expect(
+        await repository().changePublication(
+          publicationInput("PUBLISH", current, { accepts: unused }, ref(0xaff)),
+        ),
+      ).toEqual({ status: "not_found" });
+      expect(unused).not.toHaveBeenCalled();
+    });
+  });
+
+  for (const [label, breakRow] of [
+    ["updated_at infinity", () => setLogoTime(admin, TARGET, "updated_at", "infinity")],
+    [
+      "published_at out of range",
+      () => setLogoTime(admin, TARGET, "published_at", "10000-01-01 00:00:00+00"),
+    ],
+    [
+      "an image_url with a control character",
+      () => setLogoColumn(admin, TARGET, "image_url", "https://logos.example.com/a\u0009.png"),
+    ],
+  ] as const)
+    it(`TC-API-006-504 (f) publication: a row with ${label} is stored_value_invalid for every refusal (409, 422 and 503) and for the transitions PUBLISH and ARCHIVE too, with no row, record or Audit Event changed (021, API-ADM-READ-004)`, async () => {
+      const current = await wireUpdatedAt();
+      await breakRow();
+      await unchangedBy(async () => {
+        for (const [name, , input] of refusalsAfterTheLock(current, acceptsDetail))
+          expect(await repository().changePublication(input), name).toEqual({
+            status: "stored_value_invalid",
+          });
+        for (const [name, input] of transitionsFromDraft(current))
+          expect(await repository().changePublication(input), name).toEqual({
+            status: "stored_value_invalid",
+          });
+      });
+    });
+
+  it("TC-API-006-504 (g) publication: a DRAFT whose published_at is out of range is judged before the transition: PUBLISH does not set it again, it is stored_value_invalid, no UPDATE is sent and nothing changes (021, plan v1.8.2)", async () => {
+    await setLogoTime(admin, TARGET, "published_at", "10000-01-01 00:00:00+00");
+    const current = await wireUpdatedAt();
+    // An UPDATE of the row would raise: the refusal comes before it.
+    const fault = await installStatementFault(
+      admin,
+      "app.sponsor_logos",
+      "BEFORE UPDATE",
+      "P0001",
+      "always",
+    );
+    await withFault(fault, () =>
+      unchangedBy(async () => {
+        for (const [name, input] of transitionsFromDraft(current))
+          expect(await repository().changePublication(input), name).toEqual({
+            status: "stored_value_invalid",
+          });
+        expect(await fault.raised()).toBe(0);
+      }),
+    );
+    expect(await audits()).toEqual([]);
+    expect(await roleRecords(admin, "API-ADM-CNT-021")).toEqual([]);
+  });
+
+  it("TC-API-006-504 (g) publication: the same value on a PUBLISHED Logo makes UNPUBLISH, ARCHIVE and a refused PUBLISH stored_value_invalid (021)", async () => {
+    expect(
+      (await repository().changePublication(publicationInput("PUBLISH", await wireUpdatedAt())))
+        .status,
+    ).toBe("changed");
+    await setLogoTime(admin, TARGET, "published_at", "10000-01-01 00:00:00+00");
+    const current = await wireUpdatedAt();
+    await unchangedBy(async () => {
+      for (const action of ["UNPUBLISH", "ARCHIVE", "PUBLISH"] as const)
+        expect(
+          await repository().changePublication(
+            publicationInput(action, current, { key: `synthetic-logo-key-504-g-${action}` }),
+          ),
+          action,
+        ).toEqual({ status: "stored_value_invalid" });
+    });
+  });
+
+  it("TC-API-006-504 (h) publication: a replay whose current row no longer fits the response schema is stored_value_invalid and adds nothing (021)", async () => {
+    const input = publicationInput("PUBLISH", await wireUpdatedAt());
+    expect((await repository().changePublication(input)).status).toBe("changed");
+    await setLogoColumn(admin, TARGET, "image_url", "https://logos.example.com/a\u0009.png");
+    await unchangedBy(async () => {
+      expect(await repository().changePublication(input)).toEqual({
+        status: "stored_value_invalid",
+      });
+    });
+    expect(await audits()).toHaveLength(1);
+  });
+
+  it("TC-API-006-504 (i) publication: a transition asks for the detail twice, of the locked row and then of the written one (021, plan v1.8.2)", async () => {
+    const accepts = vi.fn(acceptsDetail);
+    const result = await repository().changePublication(
+      publicationInput("PUBLISH", await wireUpdatedAt(), { accepts }),
+    );
+    expect(result.status).toBe("changed");
+    expect(accepts.mock.calls.map(([row]) => row.state)).toEqual(["DRAFT", "PUBLISHED"]);
+  });
+
+  it("TC-API-006-504 (i) publication: a written row the check refuses leaves nothing behind (021)", async () => {
+    const current = await wireUpdatedAt();
+    await unchangedBy(async () => {
+      expect(
+        await repository().changePublication(
+          publicationInput("PUBLISH", current, { accepts: (row) => row.state !== "PUBLISHED" }),
+        ),
+      ).toEqual({ status: "stored_value_invalid" });
+    });
+  });
 });
 
 async function withFault(fault: StatementFault, work: () => Promise<void>): Promise<void> {
@@ -636,6 +853,8 @@ describe("TC-API-006-505 an Audit Event that cannot be written rolls the change 
         detail: real.detail,
         create: async (input: Parameters<typeof real.create>[0]) => keep(await real.create(input)),
         update: async (input: Parameters<typeof real.update>[0]) => keep(await real.update(input)),
+        changePublication: async (input: LogoPublicationInputLike) =>
+          keep(await (real as unknown as WriteRepository).changePublication(input)),
       },
       capabilityDenials: dbPackage.createCapabilityDenialRepository(runtime.pool),
       actor,
@@ -742,6 +961,226 @@ describe("TC-API-006-505 an Audit Event that cannot be written rolls the change 
         withDelays([claimDelay, ["app.sponsor_logos", timing]], () => expectUncounted(send)),
       );
     });
+
+  // ---- PR-L2-5d-3: the same fault points on the publication command (API-ADM-CNT-021) -------------------------------
+
+  /** One PUBLISH of the DRAFT target; the input (and so its key and digest) is the same each time it is run. */
+  const publish = async (on: () => WriteRepository = repository) => {
+    const input = publicationInput("PUBLISH", await wireUpdatedAt());
+    return () => on().changePublication(input);
+  };
+  const httpPublish = async () => {
+    const body = publicationBody("PUBLISH", await wireUpdatedAt());
+    return (app: ReturnType<typeof logoDbApp>) => app.publication(TARGET, body);
+  };
+
+  it("TC-API-006-505 (a) publication: revoked, it is audit_write_failed (unexpected) with nothing written, and succeeds with the same key afterwards (021)", async () => {
+    const run = await publish();
+    await unchangedBy(async () => {
+      await withoutAuditInsert(admin, async () => {
+        expect(await run()).toEqual({ status: "audit_write_failed", failure: "unexpected" });
+      });
+    });
+    expect((await run()).status).toBe("changed");
+    expect(await audits()).toHaveLength(1);
+  });
+
+  for (const sqlstate of ["40001", "53300"])
+    it(`TC-API-006-505 (b) publication: an Audit insert that fails with ${sqlstate} on every attempt is audit_write_failed (temporary) with nothing written (021)`, async () => {
+      const run = await publish();
+      const fault = await installStatementFault(
+        admin,
+        "app.audit_events",
+        "BEFORE INSERT",
+        sqlstate,
+        "always",
+      );
+      await withFault(fault, () =>
+        unchangedBy(async () => {
+          expect(await run()).toEqual({ status: "audit_write_failed", failure: "temporary" });
+          expect(await fault.raised()).toBeGreaterThanOrEqual(1);
+        }),
+      );
+    });
+
+  it("TC-API-006-505 (b) publication: an Audit insert that loses the connection (ECONNRESET) is audit_write_failed (temporary) with nothing written (021)", async () => {
+    const loss = auditInsertConnectionLoss(runtime.pool);
+    const run = await publish(() => repositoryOn(loss.pool));
+    await unchangedBy(async () => {
+      expect(await run()).toEqual({ status: "audit_write_failed", failure: "temporary" });
+    });
+    expect(loss.raised()).toBe(1);
+  });
+
+  it("TC-API-006-505 (c) publication: an Audit insert that fails with 40001 once and succeeds on the retry is a success with one Audit Event and one record (021)", async () => {
+    const run = await publish();
+    const fault = await installStatementFault(
+      admin,
+      "app.audit_events",
+      "BEFORE INSERT",
+      "40001",
+      "once",
+    );
+    await withFault(fault, async () => {
+      expect((await run()).status).toBe("changed");
+      expect(await fault.raised()).toBe(1);
+    });
+    expect(await audits()).toHaveLength(1);
+    expect(await roleRecords(admin, "API-ADM-CNT-021")).toHaveLength(1);
+  });
+
+  it("TC-API-006-505 (d) publication: when the retry after a failed Audit insert fails before its callback (the connection), the answer is unavailable (021)", async () => {
+    let connects = 0;
+    const flakyPool = {
+      connect: async () => {
+        connects += 1;
+        if (connects === 2)
+          throw Object.assign(new Error("synthetic connection refused"), { code: "ECONNREFUSED" });
+        return runtime.pool.connect();
+      },
+    } as unknown as Pool;
+    const run = await publish(() => repositoryOn(flakyPool));
+    const fault = await installStatementFault(
+      admin,
+      "app.audit_events",
+      "BEFORE INSERT",
+      "40001",
+      "once",
+    );
+    await withFault(fault, () =>
+      unchangedBy(async () => {
+        expect(await run()).toEqual({ status: "unavailable" });
+        expect(await fault.raised()).toBe(1);
+      }),
+    );
+    expect(connects).toBe(2);
+  });
+
+  it("TC-API-006-505 (e) publication: a failure of the UPDATE or of the record is not audit_write_failed: a temporary one is unavailable and another is thrown, with nothing written (021)", async () => {
+    const run = await publish();
+    for (const table of ["app.sponsor_logos", "app.idempotency_records"] as const) {
+      const thrown = await installStatementFault(admin, table, "BEFORE UPDATE", "P0001", "always");
+      await withFault(thrown, () =>
+        unchangedBy(async () => {
+          await expect(run()).rejects.toMatchObject({ code: "P0001" });
+        }),
+      );
+      const temporary = await installStatementFault(
+        admin,
+        table,
+        "BEFORE UPDATE",
+        "40001",
+        "always",
+      );
+      await withFault(temporary, () =>
+        unchangedBy(async () => {
+          expect(await run()).toEqual({ status: "unavailable" });
+        }),
+      );
+    }
+  });
+
+  for (const [fault, http, code, failureClass, reason] of [
+    ["revoked", 500, "INTERNAL_ERROR", null, "unexpected_error"],
+    ["53300", 503, "DATABASE_TEMPORARY_FAILURE", "TEMPORARY_FAILURE", "temporary_failure"],
+    ["ECONNRESET", 503, "DATABASE_TEMPORARY_FAILURE", "TEMPORARY_FAILURE", "temporary_failure"],
+  ] as const)
+    it(`TC-API-006-505 (f) HTTP publication: the Audit insert ${fault} is ${http} ${code}, logs observability.audit.write_failed once, counts r39x_audit_write_failures_total once and writes nothing (021, SPEC-160 §42, OBS-ALT-035)`, async () => {
+      const send = await httpPublish();
+      const loss = fault === "ECONNRESET" ? auditInsertConnectionLoss(runtime.pool) : undefined;
+      const { app, metrics, logged } = overHttp(loss?.pool);
+      const check = async () => {
+        const res = await send(app);
+        expect(res.status).toBe(http);
+        expect((await res.json()).error).toMatchObject({ code, details: null });
+        expect(logged()).toHaveLength(1);
+        expect(logged()[0]).toMatchObject({
+          level: "ERROR",
+          result: "FAILED",
+          operation_id: "API-ADM-CNT-021",
+          request_id: res.headers.get("X-Request-Id"),
+          failure_class: failureClass,
+          ...(failureClass === null ? { error_code: "UNEXPECTED_INTERNAL_ERROR" } : {}),
+        });
+        expect(metrics.calls).toEqual([{ operation: "API-ADM-CNT-021", reason }]);
+      };
+      await unchangedBy(async () => {
+        if (fault === "revoked") await withoutAuditInsert(admin, check);
+        else if (loss !== undefined) {
+          await check();
+          expect(loss.raised()).toBe(1);
+        } else {
+          const injected = await installStatementFault(
+            admin,
+            "app.audit_events",
+            "BEFORE INSERT",
+            fault,
+            "always",
+          );
+          await withFault(injected, check);
+        }
+      });
+    });
+
+  it("TC-API-006-505 (h) publication: the transaction deadline reached while the Audit insert runs is audit_write_failed (temporary) and 503, logged and counted once each, with nothing written (021, FP.DB.INSIDE_STATEMENT)", async () => {
+    const send = await httpPublish();
+    const { app, results, metrics, logged } = recordedOverHttp();
+    await unchangedBy(() =>
+      withDelays([claimDelay, ["app.audit_events", "BEFORE INSERT"]], async () => {
+        await expectTemporary(await send(app));
+        expect(results).toEqual([{ status: "audit_write_failed", failure: "temporary" }]);
+        expect(logged()).toHaveLength(1);
+        expect(metrics.calls).toEqual([
+          { operation: "API-ADM-CNT-021", reason: "temporary_failure" },
+        ]);
+      }),
+    );
+  });
+
+  for (const [label, target] of [
+    [
+      "in the record's UPDATE, after the Audit insert",
+      ["app.idempotency_records", "BEFORE UPDATE"],
+    ],
+    ["in the Sponsor Logo UPDATE, before the Audit insert", ["app.sponsor_logos", "BEFORE UPDATE"]],
+  ] as const)
+    it(`TC-API-006-505 (i) publication: the transaction deadline reached ${label} is unavailable, not audit_write_failed, and neither logged nor counted (021)`, async () => {
+      const send = await httpPublish();
+      await unchangedBy(() => withDelays([claimDelay, target], () => expectUncounted(send)));
+    });
+
+  it("TC-API-006-505 (i) publication: when the Audit insert fails with 40001 and the retry waits for a connection that never comes, it is unavailable, not audit_write_failed, and neither logged nor counted (021)", async () => {
+    const send = await httpPublish();
+    const hanging = hangingConnectPool(runtime.pool, 2);
+    const fault = await installStatementFault(
+      admin,
+      "app.audit_events",
+      "BEFORE INSERT",
+      "40001",
+      "once",
+    );
+    await withFault(fault, () =>
+      unchangedBy(async () => {
+        await expectUncounted(send, hanging.pool);
+        expect(await fault.raised()).toBe(1);
+      }),
+    );
+    expect(hanging.connects()).toBe(2);
+  });
+
+  it("TC-API-006-505 (j) publication: a lost COMMIT answer is commit_unknown, and the same key afterwards is the replay of the one change: one Audit Event and one record (021, REL-TMO-003, API-IDM-008)", async () => {
+    const loss = commitAcknowledgementLoss(runtime.pool);
+    const input = publicationInput("PUBLISH", await wireUpdatedAt());
+    expect(await repositoryOn(loss.pool).changePublication(input)).toEqual({
+      status: "commit_unknown",
+    });
+    expect(loss.lost()).toBe(1);
+    const again = await repository().changePublication(input);
+    expect(again.status).toBe("replay");
+    expect(logoOf(again).state).toBe("PUBLISHED");
+    expect(await audits()).toHaveLength(1);
+    expect(await roleRecords(admin, "API-ADM-CNT-021")).toHaveLength(1);
+  });
 });
 
 describe("TC-API-006-506 the Audit Event is written in the transaction of the change, or of the record of a NOOP (TST-DB-007, OBS-AUD-007)", () => {
@@ -767,5 +1206,48 @@ describe("TC-API-006-506 the Audit Event is written in the transaction of the ch
         WHERE a.operation_id = 'API-ADM-CNT-020' AND r.operation_id = 'API-ADM-CNT-020'`,
     );
     expect(rows).toEqual([{ same: true }]);
+  });
+});
+
+describe("TC-API-006-506 the publication Audit Event is written in the transaction of the change (021, TST-DB-007, OBS-AUD-007)", () => {
+  it("TC-API-006-506 publication: a PUBLISH Audit Event carries the transaction timestamp of the row's published_at and updated_at", async () => {
+    expect(
+      (await repository().changePublication(publicationInput("PUBLISH", await wireUpdatedAt())))
+        .status,
+    ).toBe("changed");
+    for (const column of ["published_at", "updated_at"] as const)
+      expect(
+        await logoAuditSharesTransaction(admin, TARGET, column, "API-ADM-CNT-021"),
+        column,
+      ).toBe(true);
+  });
+
+  it("TC-API-006-506 publication: an ARCHIVE Audit Event carries the transaction timestamp of the row's updated_at", async () => {
+    expect(
+      (await repository().changePublication(publicationInput("ARCHIVE", await wireUpdatedAt())))
+        .status,
+    ).toBe("changed");
+    expect(await logoAuditSharesTransaction(admin, TARGET, "updated_at", "API-ADM-CNT-021")).toBe(
+      true,
+    );
+  });
+
+  it("TC-API-006-506 publication: a failure after the Audit insert (the record's UPDATE) rolls back the row and the Audit Event together", async () => {
+    const input = publicationInput("PUBLISH", await wireUpdatedAt());
+    const fault = await installStatementFault(
+      admin,
+      "app.idempotency_records",
+      "BEFORE UPDATE",
+      "P0001",
+      "always",
+    );
+    await withFault(fault, () =>
+      unchangedBy(async () => {
+        await expect(repository().changePublication(input)).rejects.toMatchObject({
+          code: "P0001",
+        });
+      }),
+    );
+    expect(await audits()).toEqual([]);
   });
 });

@@ -308,7 +308,8 @@ describe("TC-DEV-API-002-001 public surface of @off-r39x/api-contract", () => {
   // /api/v1/admin/announcements/:announcement_ref. These expectations changed by the specification (new Operations), not by the
   // implementation.
   // PR-L2-5d-2: the two request schemas of API-ADM-CNT-019 / 020 make eighty-five.
-  it("exports exactly the eighty-five runtime values", async () => {
+  // PR-L2-5d-3: sponsorLogoPublicationRequestSchema of API-ADM-CNT-021 (SPEC-110 §47.1) makes eighty-six.
+  it("exports exactly the eighty-six runtime values", async () => {
     const surface = await import("@off-r39x/api-contract");
     expect(Object.keys(surface).sort()).toEqual([
       "adminAnnouncementCreateRequestSchema",
@@ -392,6 +393,7 @@ describe("TC-DEV-API-002-001 public surface of @off-r39x/api-contract", () => {
       "slotRefParamSchema",
       "sponsorLogoCreateRequestSchema",
       "sponsorLogoListQuerySchema",
+      "sponsorLogoPublicationRequestSchema",
       "sponsorLogoRefParamSchema",
       "sponsorLogoUpdateRequestSchema",
       "successSchema",
@@ -522,7 +524,7 @@ describe("TC-DEV-API-002-001 public surface of @off-r39x/api-contract", () => {
     expectTypeOf(client.api.v1.self.purchases.eligibility.$post).toBeFunction();
   });
 
-  it("createAdminSponsorLogosRpc registers POST on the collection and PATCH on a Logo beside the two GETs, and no DELETE or PUT (API-ADM-CNT-019, API-ADM-CNT-020, DEV-API-002)", async () => {
+  it("createAdminSponsorLogosRpc registers POST on the collection, PATCH on a Logo and POST on its publication beside the two GETs, and no DELETE or PUT (API-ADM-CNT-019, API-ADM-CNT-020, API-ADM-CNT-021, DEV-API-002)", async () => {
     const surface = await import("@off-r39x/api-contract");
     const pass = async (_c: unknown, next: () => Promise<void>) => next();
     const operation = { guard: pass, query: pass, body: pass, param: pass, admission: pass };
@@ -532,12 +534,16 @@ describe("TC-DEV-API-002-001 public surface of @off-r39x/api-contract", () => {
       detail: { ...operation, load: async () => ({}) as never },
       create: { ...operation, create: async () => ({}) as never },
       update: { ...operation, update: async () => ({}) as never },
+      // PR-L2-5d-3: spread, so that the file compiles before the builder takes `publication` (C4). Its handler is not called
+      // by a registration, so no handler name is fixed here.
+      ...({ publication: operation } as object),
     });
     expect([...new Set(app.routes.map(({ method, path }) => `${method} ${path}`))].sort()).toEqual([
       "GET /api/v1/admin/sponsor-logos",
       "GET /api/v1/admin/sponsor-logos/:logo_ref",
       "PATCH /api/v1/admin/sponsor-logos/:logo_ref",
       "POST /api/v1/admin/sponsor-logos",
+      "POST /api/v1/admin/sponsor-logos/:logo_ref/publication",
     ]);
   });
 
