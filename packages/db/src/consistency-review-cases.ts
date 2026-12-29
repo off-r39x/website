@@ -1,6 +1,8 @@
 import {
   type OrderReleaseCounterCaseInput,
   orderReleaseCounterCaseInputSchema,
+  type PaymentConfirmationCaseInput,
+  paymentConfirmationCaseInputSchema,
   type ReviewCaseOpenInput,
   reviewCaseOpenInputSchema,
 } from "@off-r39x/application/review-case";
@@ -74,6 +76,12 @@ type CaseTarget =
   | { readonly column: "authSubject"; readonly value: string }
   | { readonly column: "orderDetails"; readonly orderId: bigint; readonly details: string }
   | {
+      readonly column: "orderBindingDetails";
+      readonly orderId: bigint;
+      readonly paymentBindingId: bigint;
+      readonly details: string;
+    }
+  | {
       readonly column: "checkoutAttempt";
       readonly orderId: bigint;
       readonly checkoutAttemptId: bigint;
@@ -112,6 +120,11 @@ async function insertOrReselect(
         // REL-REC-020: the two target foreign keys of a Checkout Case, and the details snapshot.
         columns = sql`${sql.identifier(t.orderId.name)}, ${sql.identifier(t.checkoutAttemptId.name)}, ${sql.identifier(t.details.name)}`;
         values = sql`${target.orderId.toString()}::bigint, ${target.checkoutAttemptId.toString()}::bigint, ${target.details}::jsonb`;
+        break;
+      case "orderBindingDetails":
+        // REL-REC-021: the Order and Payment Binding targets of a Business Confirmation Case, and the details snapshot.
+        columns = sql`${sql.identifier(t.orderId.name)}, ${sql.identifier(t.paymentBindingId.name)}, ${sql.identifier(t.details.name)}`;
+        values = sql`${target.orderId.toString()}::bigint, ${target.paymentBindingId.toString()}::bigint, ${target.details}::jsonb`;
         break;
     }
     const insert = new PgDialect().sqlToQuery(
@@ -158,6 +171,32 @@ export async function openOrderReleaseCounterCase(
     column: "orderDetails",
     orderId: checked.orderId,
     details: JSON.stringify({ target_refs: checked.targetRefs }),
+  });
+}
+
+/**
+ * REL-PAY-017 / REL-REC-021 (UCR-150-011): opens the Case of a Business Confirmation transaction whose precondition
+ * does not hold, or converges on the Case of the same dedupe key, resolved or not, without aborting the transaction
+ * (unlike REL-REC-020, a conflict is not a rollback: the Order and the Receipt are recorded next). The key is
+ * `r150:PAY_CONFIRMATION_INCONSISTENT:order:<order_ref>:epoch-<n>`; the caller counts `<n>` under the Order lock. The
+ * targets are order_id and payment_binding_id and details are `{"condition": ...}`: details of an existing Case are
+ * never updated, so they stay the snapshot of its creation. Like the other openers it works on the caller's
+ * transaction and never retries or logs.
+ */
+export async function openPaymentConfirmationCase(
+  tx: PoolClient,
+  input: PaymentConfirmationCaseInput,
+): Promise<ConsistencyReviewCaseOpenResult> {
+  const parsed = paymentConfirmationCaseInputSchema.safeParse(input);
+  if (!parsed.success) throw new Error("Invalid consistency review case input");
+  const checked = parsed.data;
+  const reasonCode = "PAY_CONFIRMATION_INCONSISTENT";
+  const dedupeKey = `r150:${reasonCode}:order:${checked.orderRef}:epoch-${checked.epoch}`;
+  return insertOrReselect(tx, dedupeKey, reasonCode, {
+    column: "orderBindingDetails",
+    orderId: checked.orderId,
+    paymentBindingId: checked.paymentBindingId,
+    details: JSON.stringify({ condition: checked.condition }),
   });
 }
 

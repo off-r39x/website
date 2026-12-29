@@ -80,6 +80,16 @@ export { createCheckoutContinuationRepository } from "./transactions/checkout-co
 export type { CheckoutReconciliationRepositoryDeps } from "./transactions/checkout-reconciliation.ts";
 export { createCheckoutReconciliationRepository } from "./transactions/checkout-reconciliation.ts";
 export type {
+  ConfirmEntryPurchaseInput,
+  ConfirmEntryPurchaseResult,
+  EntryConfirmationRefusal,
+} from "./transactions/entry-confirmation.ts";
+export {
+  confirmEntryPurchaseOnTransaction,
+  createEntryConfirmationRepository,
+  isPaymentReferenceRace,
+} from "./transactions/entry-confirmation.ts";
+export type {
   AcquireEntryAllocationInput,
   AcquirePurchaseAllocationInput,
   EntryAllocationOrderCreate,

@@ -3365,7 +3365,8 @@
         "packages/db/migrations/0017_webhook_receipt_takeover_grants.sql",
         "packages/db/migrations/0018_checkout_reconciliation_grants.sql",
         "packages/db/migrations/0020_confirmation_grants.sql",
-        "packages/db/migrations/0021_checkout_reconciliation_case_grants.sql"
+        "packages/db/migrations/0021_checkout_reconciliation_case_grants.sql",
+        "packages/db/migrations/0023_confirmation_review_grants.sql"
       ],
       "test_case_ids": [
         "TC-SEC-DB-001-001",
@@ -3386,7 +3387,8 @@
         "TC-SEC-DB-001-015",
         "TC-SEC-DB-001-016",
         "TC-SEC-DB-001-017",
-        "TC-SEC-DB-001-018"
+        "TC-SEC-DB-001-018",
+        "TC-SEC-DB-001-019"
       ],
       "notes": "implementation mapping only: runtime role grants on the 0003 and 0004 tables and on app.idempotency_records (app_api_runtime SELECT / INSERT / UPDATE as needed; no DELETE or TRUNCATE for any runtime role); 0006 revokes every runtime privilege on the seven Order / payment tables and grants none (plan U-4); 0007 revokes every runtime privilege on the four Karaoke reservation tables and grants none (plan U-4); 0008 revokes every runtime privilege on the three Goods fulfillment tables and grants none (plan U-5); 0009 revokes every runtime privilege on the three Entry Ticket / QR / Check-in tables and grants none (plan U-5); 0011 grants app_api_runtime table-level SELECT on seven Order / Entry / Goods / Karaoke tables and column-level INSERT on five (PR-L1-2c0); no UPDATE, DELETE or TRUNCATE; 0012 grants app_api_runtime column-level SELECT on five and column-level INSERT on three columns of app.consistency_review_cases only (PR-L2-1d, REL-AUTH-009), no table-level privilege, no UPDATE, DELETE or TRUNCATE, nothing for another role or PUBLIC, and none on notification_requests; 0013 grants app_api_runtime column-level UPDATE on orders (state, terminal_at, updated_at) and on the Entry and Goods Allocations (state, released_at), and column-level SELECT on checkout_attempts, entry_tickets, payment_bindings and notification_requests (PR-L1-2e-0), nothing for another role or PUBLIC, no DELETE or TRUNCATE, no table-level grant, none on Stripe identifier, recipient or body columns, no confirmed_at or committed_at; goods_order_items UPDATE was left to UCR-030-003; 0014 grants app_api_runtime column-level SELECT (order_id) and column-level INSERT (order_id, details) on app.consistency_review_cases (REL-REC-018 / REL-REC-019) and column-level UPDATE (state, updated_at) on goods_order_items (UCR-030-003) (PR-L1-2e-2a), no Case UPDATE, row lock or details SELECT, no DELETE or TRUNCATE, nothing for another role or PUBLIC; the repository that uses them is PR-L1-2e-2; 0015 grants app_api_runtime column-level SELECT / INSERT / UPDATE on app.checkout_attempts and column-level SELECT / INSERT on app.payment_bindings (PR-L1-3b-0), no payment_bindings UPDATE, no Stripe payment intent or charge identifier column, no DELETE or TRUNCATE, nothing for another role or PUBLIC; the repository that uses them is PR-L1-3b; 0016 grants app_api_runtime on app.webhook_receipts column-level SELECT (stripe_event_id, processing_state) and column-level INSERT (the eight intake columns: stripe_event_id, event_type, stripe_object_id, stripe_account_id, livemode, processing_state, payload_sha256, canonical_snapshot) (PR-L1-4a-0); no UPDATE and therefore no row lock (review of PR #156); 0017 adds column-level SELECT (updated_at) and UPDATE (updated_at) on app.webhook_receipts for app_api_runtime only (PR-L1-4a), the takeover of a stale RECEIVED Receipt (SPEC-110 section 32 step 9), which also lets the role take row locks on that table; no other column becomes writable and the PR-L1-4b transitions get theirs from a later migration; no table-level privilege, no DELETE or TRUNCATE, nothing for another role or PUBLIC, no sequence privilege, no grant option; the repository that uses them is PR-L1-4a; 0018 grants app_reconciliation_runtime (PR-L1-3d-0, SPEC-180 section 22.4) column-level SELECT on orders, order_items, entry_sales_allocations, goods_order_items, goods_sales_allocations, checkout_attempts and payment_bindings, column-level UPDATE on orders (state, updated_at) and checkout_attempts (creation_result, provider_response_at, last_error_code, updated_at), column-level INSERT on payment_bindings and table-level INSERT on audit_events; no checkout_attempts INSERT and no provider_request_started_at UPDATE (REL-PAY-004, REL-PAY-013), no payment_bindings UPDATE, no Consistency Review Case privilege (it comes with PR-L1-3d after the specification that defines the key and the foreign keys of a Case has been revised), no business_profiles, role_assignments, Webhook, Refund or Ticket table, no DELETE or TRUNCATE, nothing for another role or PUBLIC, no sequence privilege, no grant option; the reconciliation that uses them is PR-L1-3d; the confirmation grants migration (PR-L1-4b-0, 0020 at the time of writing, found by name by its tests) grants app_api_runtime column-level UPDATE (confirmed_at) on orders, UPDATE (committed_at) on entry_sales_allocations, INSERT (order_id, order_item_id, order_purpose, owner_profile_id, issuance_ordinal, state) on entry_tickets, SELECT (amount_total, currency) on payment_bindings, INSERT (business_cause_key, notification_type, recipient_profile_id, source_order_id, state, render_context) and SELECT (business_cause_key, recipient_profile_id, source_reservation_id, render_context) on notification_requests, and UPDATE (processing_state, processed_at, last_error_code) on webhook_receipts, for the Entry purchase confirmation transaction (plan section 1.1 steps 1 and 5-9: SPEC-110 section 32 step 15, the Business Confirmation transaction of section 32.1, and step 16, the Receipt result); no payment_bindings UPDATE or Stripe identifier column (plan U-2), no Ticket validity column (plan Q5), no source_reservation_id INSERT, sent_at or Notification Request UPDATE, no Consistency Review Case privilege (plan U-1), no table-level privilege, no DELETE or TRUNCATE, nothing for another role or PUBLIC (app_reconciliation_runtime gets its own in PR-L1-4d), no sequence privilege, no grant option; the confirmation that uses them is PR-L1-4b"
     },
@@ -3558,7 +3560,9 @@
         "apps/api/src/api/services/purchase-start.ts",
         "apps/api/src/api/routes/self-orders.ts",
         "packages/db/src/transactions/order-release.ts",
-        "packages/db/src/transactions/checkout-attempt.ts"
+        "packages/db/src/transactions/checkout-attempt.ts",
+        "packages/db/src/transactions/entry-confirmation.ts",
+        "packages/application/src/entry-confirmation.ts"
       ],
       "test_case_ids": [
         "TC-API-004-001",
@@ -3572,7 +3576,10 @@
         "TC-DB-TXN-002-003",
         "TC-DEV-API-010-001",
         "TC-DEV-API-010-002",
-        "TC-PAY-CHK-003-309"
+        "TC-PAY-CHK-003-309",
+        "TC-DB-PAY-008-001",
+        "TC-DB-PAY-008-002",
+        "TC-DB-PAY-008-003"
       ],
       "notes": "No blind constraint retries; PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): 23514 and other constraint violations are thrown, not retried or turned into SOLD_OUT; PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): a constraint violation (23514) is thrown, not read again; a counter shortage at release is checked under the lock and before any change, and becomes a REL-REC-018 Case; a 23514 after that check is thrown as a defect (500); PR-L1-3b: the checkout transactions throw constraint violations and never retry them; implementation mapping only: PR-L1-3b repository (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-3c, the reconciliation is PR-L1-3d; G8 and Provider Contract Smoke are not executed): a 23505 on the Session ID is thrown, never retried"
     },
@@ -3612,6 +3619,7 @@
         "packages/db/migrations/0016_webhook_receipt_grants.sql",
         "packages/db/migrations/0017_webhook_receipt_takeover_grants.sql",
         "packages/db/migrations/0018_checkout_reconciliation_grants.sql",
+        "packages/db/migrations/0024_sale_name_amount_limits.sql",
         "packages/db/migrations/0020_confirmation_grants.sql"
       ],
       "test_case_ids": [
@@ -3638,7 +3646,9 @@
         "TC-INF-HLT-006-022",
         "TC-INF-HLT-006-023",
         "TC-INF-HLT-006-024",
-        "TC-INF-HLT-006-026"
+        "TC-INF-HLT-006-025",
+        "TC-INF-HLT-006-026",
+        "TC-INF-HLT-006-027"
       ],
       "notes": "Backward-compatible readiness: journal, catalog, journal read outside a transaction within the SPEC-150 55P03 budget; bundled migration set (byte order) is a prefix of the journal; required catalog contained in the live catalog only when the journal is ahead, exact otherwise; a required constraint validated after NOT VALID is accepted (UCR-180-003); catalog-reading connections fix IntervalStyle=postgres (the notation of the required catalog) with a startup option that overrides database and role defaults"
     },
@@ -3692,7 +3702,8 @@
         "TC-REL-DB-010-003",
         "TC-REL-DB-010-005",
         "TC-REL-TMO-003-004",
-        "TC-REL-TMO-003-005"
+        "TC-REL-TMO-003-005",
+        "TC-INV-010-07-002"
       ],
       "notes": "Real COMMIT-ack loss is unknown and discards session; PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): lost COMMIT acknowledgement is commit_unknown and the same key converges; UCR-110-017: a 57014 on COMMIT is commit_unknown; PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): an unknown COMMIT result is commit_unknown and the same call converges"
     },
@@ -3788,7 +3799,8 @@
         "TC-REL-DB-003-001",
         "TC-REL-DB-003-002",
         "TC-REL-DB-003-003",
-        "TC-REL-REC-002-403"
+        "TC-REL-REC-002-403",
+        "TC-REL-PAY-010-001"
       ],
       "notes": "Exact allowlist 40001/40P01/55P03 (UCR-150-003 incorporated); PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): retry of 40001 re-runs the callback; PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): 40001 / 40P01 / 55P03 re-run the whole callback once"
     },
@@ -6915,7 +6927,8 @@
         "TC-API-004-311",
         "TC-REL-DB-009-007",
         "TC-REL-DB-009-008",
-        "TC-REL-DB-009-009"
+        "TC-REL-DB-009-009",
+        "TC-REL-PAY-010-002"
       ],
       "notes": "Backend foundation; the self profile repository (API-AUTH-002 / API-AUTH-004) is the first business use: pool acquisition timeout, codeless and errno connection failures (EAI_AGAIN included) return unavailable, and the repository and the HTTP boundary share isDatabaseTemporaryFailure; PR-L1-2c Entry purchase start transaction (G3 DB, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): an unreachable database is unavailable, not rejected; since UCR-110-017 the shared predicate also covers a statement timeout (57014, REL-DB-010); PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): an unreachable database is unavailable; PR-L1-2e-1a API-ORD-003 owner Order detail (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): a failed Order read is a 503, never a 404 or a null-summary 200; PR-L1-2e-1b API-ORD-001 owner Order list (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): a failed list read is a 503, never an empty list; PR-L1-2e-3 API-ORD-002 (G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; the Provider side is a test double, G8 and G9 not executed): a temporary database failure at any step is 503 DATABASE_TEMPORARY_FAILURE and never a business answer; PR-L2-4a API-ADM-ROL-001 Role Assignment list (G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): a failed list read is a 503, never a 404 or an empty list"
     },
@@ -7756,7 +7769,9 @@
         "packages/db/migrations/0006_orders_payments.sql",
         "packages/db/src/schema/orders.ts",
         "packages/db/src/transactions/entry-purchase.ts",
-        "packages/db/src/transactions/checkout-attempt.ts"
+        "packages/db/src/transactions/checkout-attempt.ts",
+        "packages/db/src/transactions/entry-confirmation.ts",
+        "packages/application/src/entry-confirmation.ts"
       ],
       "test_case_ids": [
         "TC-DB-ORD-003-001",
@@ -7764,7 +7779,8 @@
         "TC-DB-TXN-005-002",
         "TC-DB-GDS-003-002",
         "TC-DI-030-013-001",
-        "TC-DB-ORD-003-002"
+        "TC-DB-ORD-003-002",
+        "TC-REL-PAY-017-002"
       ],
       "notes": "implementation mapping only: generated line totals and purpose / currency equality by the composite foreign key; Order-wide totals are transaction preconditions; PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): total checked against the generated line totals in the transaction; implementation mapping only: PR-L1-3b repository (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-3c, the reconciliation is PR-L1-3d; G8 and Provider Contract Smoke are not executed): the Order total is checked against its line totals before the start and the bind"
     },
@@ -7790,14 +7806,17 @@
         "packages/db/migrations/0006_orders_payments.sql",
         "packages/db/src/schema/orders.ts",
         "packages/db/src/transactions/entry-purchase.ts",
-        "packages/db/src/transactions/order-release.ts"
+        "packages/db/src/transactions/order-release.ts",
+        "packages/db/src/transactions/entry-confirmation.ts",
+        "packages/application/src/entry-confirmation.ts"
       ],
       "test_case_ids": [
         "TC-DB-ENT-001-001",
         "TC-DB-ENT-002-001",
         "TC-DB-ENT-001-002",
         "TC-REL-GDS-002-001",
-        "TC-CON-001-014"
+        "TC-CON-001-014",
+        "TC-PAY-CFM-001-001"
       ],
       "notes": "implementation mapping only (no repository code yet): HELD / COMMITTED / RELEASED with their timestamps; the no-return-to-HELD transition is a repository conditional update; PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): the Allocation is inserted HELD only; PR-L1-2e-0 (migration 0013): UPDATE grant; PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): Entry Allocation HELD to RELEASED by a conditional update with released_at"
     },
@@ -7835,7 +7854,9 @@
         "packages/db/migrations/0006_orders_payments.sql",
         "packages/db/src/schema/payments.ts",
         "packages/db/src/transactions/checkout-attempt.ts",
-        "packages/db/src/transactions/checkout-reconciliation.ts"
+        "packages/db/src/transactions/checkout-reconciliation.ts",
+        "packages/db/src/transactions/entry-confirmation.ts",
+        "packages/application/src/entry-confirmation.ts"
       ],
       "test_case_ids": [
         "TC-CON-001-023",
@@ -7843,7 +7864,9 @@
         "TC-DB-PAY-002-002",
         "TC-DB-PAY-003-003",
         "TC-PAY-CHK-003-309",
-        "TC-REL-PAY-015-402"
+        "TC-REL-PAY-015-402",
+        "TC-REL-PAY-017-006",
+        "TC-DB-PAY-008-001"
       ],
       "notes": "implementation mapping only: Session, PaymentIntent and Charge IDs are UNIQUE and an Attempt binds once to its own Order; implementation mapping only: PR-L1-3b repository (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-3c, the reconciliation is PR-L1-3d; G8 and Provider Contract Smoke are not executed): a Session ID binds to one Order only; a Session already bound elsewhere is refused; implementation mapping only: PR-L1-3b repository (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-3c, the reconciliation is PR-L1-3d; G8 and Provider Contract Smoke are not executed): a Session ID bound to another Order hits the unique constraint as the last defence"
     },
@@ -7867,9 +7890,16 @@
       "rule_id": "DB-PAY-005",
       "code_paths": [
         "packages/db/migrations/0006_orders_payments.sql",
-        "packages/db/src/schema/payments.ts"
+        "packages/db/src/schema/payments.ts",
+        "packages/db/src/transactions/entry-confirmation.ts",
+        "packages/application/src/entry-confirmation.ts"
       ],
-      "test_case_ids": ["TC-DB-PAY-005-001"],
+      "test_case_ids": [
+        "TC-DB-PAY-005-001",
+        "TC-PAY-CFM-001-001",
+        "TC-REL-PAY-017-008",
+        "TC-INV-010-02-001"
+      ],
       "notes": "implementation mapping only (no repository code yet): uq_webhook_receipts_stripe_event_id dedupes redelivered Events; the same-transaction commit is the Webhook handler's job (PR-L1-3)"
     },
     {
@@ -8186,9 +8216,11 @@
       "rule_id": "DB-TQR-001",
       "code_paths": [
         "packages/db/migrations/0009_entry_ticket_qr_checkin.sql",
-        "packages/db/src/schema/entry-tickets.ts"
+        "packages/db/src/schema/entry-tickets.ts",
+        "packages/db/src/transactions/entry-confirmation.ts",
+        "packages/application/src/entry-confirmation.ts"
       ],
-      "test_case_ids": ["TC-DB-TQR-001-001"],
+      "test_case_ids": ["TC-DB-TQR-001-001", "TC-PAY-CFM-001-001", "TC-INV-010-03-001"],
       "notes": "implementation mapping only (no repository code yet): uq_entry_tickets_order_item_id_issuance_ordinal and the three Ticket foreign keys (item, Order owner, Entry Allocation); ordinal <= quantity and the N Tickets are checked by the confirmation transaction, which is not implemented"
     },
     {
@@ -8615,7 +8647,9 @@
       "code_paths": [
         "packages/db/migrations/0010_cross_functional.sql",
         "packages/db/src/schema/cross-functional.ts",
-        "packages/db/src/notification-requests.ts"
+        "packages/db/src/notification-requests.ts",
+        "packages/db/src/transactions/entry-confirmation.ts",
+        "packages/application/src/entry-confirmation.ts"
       ],
       "test_case_ids": [
         "TC-DB-XFN-001-001",
@@ -8624,7 +8658,8 @@
         "TC-DB-XFN-001-004",
         "TC-EML-GEN-004-001",
         "TC-DB-XFN-001-005",
-        "TC-SEC-DB-001-017"
+        "TC-SEC-DB-001-017",
+        "TC-REL-PAY-009-001"
       ],
       "notes": "implementation mapping only: one Notification Request per Business Cause (UNIQUE) and the enqueue that converges on it; TC-SEC-DB-001-017 runs the enqueue as app_api_runtime under the column grants of migration 0020"
     },
@@ -8633,7 +8668,10 @@
       "code_paths": [
         "packages/db/migrations/0010_cross_functional.sql",
         "packages/db/src/schema/cross-functional.ts",
-        "packages/db/src/consistency-review-cases.ts"
+        "packages/db/src/consistency-review-cases.ts",
+        "packages/db/src/transactions/entry-confirmation.ts",
+        "packages/application/src/entry-confirmation.ts",
+        "packages/application/src/review-case.ts"
       ],
       "test_case_ids": [
         "TC-DB-XFN-002-001",
@@ -8641,7 +8679,9 @@
         "TC-DB-XFN-002-003",
         "TC-REL-REC-016-001",
         "TC-DB-XFN-002-004",
-        "TC-REL-AUTH-009-003"
+        "TC-REL-AUTH-009-003",
+        "TC-REL-REC-021-001",
+        "TC-REL-REC-021-002"
       ],
       "notes": "implementation mapping only: one Case per dedupe key (UNIQUE); only the REL-REC-016 key is built until UCR-150-004; concurrent provisions of one incident converge on one Case (PR-L2-1d)"
     },
@@ -8719,8 +8759,14 @@
     },
     {
       "rule_id": "REL-REC-013",
-      "code_paths": ["packages/db/src/transactions/profile.ts"],
-      "test_case_ids": ["TC-REL-REC-016-002"],
+      "code_paths": [
+        "packages/db/src/transactions/profile.ts",
+        "packages/db/src/transactions/entry-confirmation.ts",
+        "packages/application/src/entry-confirmation.ts",
+        "packages/db/src/consistency-review-cases.ts",
+        "packages/application/src/review-case.ts"
+      ],
+      "test_case_ids": ["TC-REL-REC-016-002", "TC-REL-REC-021-001"],
       "notes": "implementation mapping only: PR-L2-1d; a Case resolved earlier does not absorb a new incident of the same subject: the next provision opens the next epoch (REL-REC-016)"
     },
     {
@@ -8900,7 +8946,9 @@
       "rule_id": "DB-ENT-002",
       "code_paths": [
         "packages/db/src/transactions/entry-purchase.ts",
-        "packages/db/src/transactions/order-release.ts"
+        "packages/db/src/transactions/order-release.ts",
+        "packages/db/src/transactions/entry-confirmation.ts",
+        "packages/application/src/entry-confirmation.ts"
       ],
       "test_case_ids": [
         "TC-DB-ENT-002-001",
@@ -8909,7 +8957,10 @@
         "TC-CON-ENTRY-001",
         "TC-CON-001-006",
         "TC-DB-ENT-001-002",
-        "TC-CON-001-019"
+        "TC-CON-001-019",
+        "TC-PAY-CFM-001-001",
+        "TC-REL-PAY-017-005",
+        "TC-CON-ORDER-CFM-002"
       ],
       "notes": "implementation mapping only: PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): counter and Allocation change in one transaction; 50-way hot concurrency keeps held_quantity equal to the HELD Allocations; PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): the Offering counter moves only for the Allocations this call released"
     },
@@ -8926,7 +8977,8 @@
         "TC-DB-TXN-002-002",
         "TC-API-004-003",
         "TC-PAY-CHK-013-201",
-        "TC-PAY-FLR-008-201"
+        "TC-PAY-FLR-008-201",
+        "TC-INV-010-07-001"
       ],
       "notes": "implementation mapping only: PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): single transaction, all-or-nothing, rollback leaves no Order, Item, Allocation, counter or record; PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): all-or-nothing, with the Order UPDATE last"
     },
@@ -9031,13 +9083,16 @@
       "code_paths": [
         "packages/db/src/transactions/entry-purchase.ts",
         "packages/api-contract/src/schemas/orders.ts",
-        "apps/api/src/api/services/purchase-start.ts"
+        "apps/api/src/api/services/purchase-start.ts",
+        "packages/db/src/transactions/entry-confirmation.ts",
+        "packages/application/src/entry-confirmation.ts"
       ],
       "test_case_ids": [
         "TC-DB-ENT-002-001",
         "TC-DI-030-013-001",
         "TC-API-004-301",
-        "TC-API-004-308"
+        "TC-API-004-308",
+        "TC-REL-PAY-017-001"
       ],
       "notes": "implementation mapping only: PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): Purpose of the Order"
     },
@@ -9189,7 +9244,13 @@
         "packages/db/src/transactions/order-release.ts",
         "packages/db/src/transactions/checkout-attempt.ts"
       ],
-      "test_case_ids": ["TC-REL-DB-003-001", "TC-REL-DB-003-003", "TC-CON-001-024"],
+      "test_case_ids": [
+        "TC-REL-DB-003-001",
+        "TC-REL-DB-003-003",
+        "TC-CON-001-024",
+        "TC-REL-PAY-010-001",
+        "TC-CON-ORDER-CFM-002"
+      ],
       "notes": "implementation mapping only: PR-L1-2c Entry purchase start transaction (G3 DB, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): retry is delegated to transaction(); this code has no retry loop of its own. The test shows only that delegation, not the SPEC-150 count or time budget; PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): the whole callback is re-run on a transient failure; implementation mapping only: PR-L1-3b repository (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-3c, the reconciliation is PR-L1-3d; G8 and Provider Contract Smoke are not executed): Order row lock before the Attempt row lock"
     },
     {
@@ -9840,8 +9901,12 @@
     },
     {
       "rule_id": "DB-PAY-004",
-      "code_paths": ["packages/db/src/transactions/checkout-attempt.ts"],
-      "test_case_ids": ["TC-DB-PAY-004-001"],
+      "code_paths": [
+        "packages/db/src/transactions/checkout-attempt.ts",
+        "packages/db/src/transactions/entry-confirmation.ts",
+        "packages/application/src/entry-confirmation.ts"
+      ],
+      "test_case_ids": ["TC-DB-PAY-004-001", "TC-REL-PAY-017-003"],
       "notes": "implementation mapping only: PR-L1-3b repository (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-3c, the reconciliation is PR-L1-3d; G8 and Provider Contract Smoke are not executed): amount and currency of the Session re-verified against the Order in transaction B"
     },
     {
@@ -9952,9 +10017,11 @@
         "TC-API-004-312",
         "TC-TST-SEED-003-029",
         "TC-TST-SEED-003-031",
-        "TC-INF-PRV-002-002"
+        "TC-INF-PRV-002-002",
+        "TC-DB-010-001",
+        "TC-DB-010-002"
       ],
-      "notes": "implementation mapping only: UCR-030-005 sale name (trimmed, 1 to 200 code points, no Cc, well-formed) as a pure predicate; purchase start throws on a Snapshot name that breaks it (500, nothing written); the initial data trims then checks it; the Stripe Adapter name check uses it (G3 DB, synthetic evidence; the DB CHECKs are PR-SL-2; the Stripe contract smoke TC-INF-PRV-002-002 (G9, manual, 200 code points) is written but not executed in this PR)"
+      "notes": "implementation mapping only: UCR-030-005 sale name (trimmed, 1 to 200 code points, no Cc, well-formed) as a pure predicate; purchase start throws on a Snapshot name that breaks it (500, nothing written); the initial data trims then checks it; the Stripe Adapter name check uses it (G3 DB, synthetic evidence; the DB CHECKs are migration 0024 (DB-SAL-003 / DB-MNY-003, PR-SL-2); the Stripe contract smoke TC-INF-PRV-002-002 (G9, manual, 200 code points) is written but not executed in this PR)"
     },
     {
       "rule_id": "BR-SAL-011",
@@ -9980,9 +10047,11 @@
         "TC-RLM-004-297",
         "TC-TST-SEED-003-030",
         "TC-TST-SEED-003-031",
-        "TC-INF-PRV-002-002"
+        "TC-INF-PRV-002-002",
+        "TC-DB-011-001",
+        "TC-DB-011-002"
       ],
-      "notes": "implementation mapping only: UCR-030-006 amount limit 0 to 99,999,999 for a unit price, a line total and an Order total, summed as BigInt; purchase start answers 422 DOMAIN_RULE_VIOLATION for a total above it (nothing written, no replay record) and the pre-check skips Stage 3 for it; the initial data caps unit_amount; the Stripe Adapter refuses a larger amount without calling Stripe (G3 DB, G4 API, real Redis, synthetic evidence; the DB CHECKs are PR-SL-2; the conversion boundary of the checkout attempt repository, TC-BR-SAL-011-003, G3 DB on real PG17 through the Stripe Adapter double; the Stripe contract smoke TC-INF-PRV-002-002 (G9, manual, 99,999,999 JPY) is written but not executed in this PR)"
+      "notes": "implementation mapping only: UCR-030-006 amount limit 0 to 99,999,999 for a unit price, a line total and an Order total, summed as BigInt; purchase start answers 422 DOMAIN_RULE_VIOLATION for a total above it (nothing written, no replay record) and the pre-check skips Stage 3 for it; the initial data caps unit_amount; the Stripe Adapter refuses a larger amount without calling Stripe (G3 DB, G4 API, real Redis, synthetic evidence; the DB CHECKs are migration 0024 (DB-SAL-003 / DB-MNY-003, PR-SL-2); the conversion boundary of the checkout attempt repository, TC-BR-SAL-011-003, G3 DB on real PG17 through the Stripe Adapter double; the Stripe contract smoke TC-INF-PRV-002-002 (G9, manual, 99,999,999 JPY) is written but not executed in this PR)"
     },
     {
       "rule_id": "DB-TXN-003",
@@ -10434,14 +10503,18 @@
       "code_paths": [
         "apps/api/src/api/webhooks/stripe.ts",
         "packages/db/src/transactions/webhook-receipts.ts",
-        "packages/db/migrations/0017_webhook_receipt_takeover_grants.sql"
+        "packages/db/migrations/0017_webhook_receipt_takeover_grants.sql",
+        "packages/db/src/transactions/entry-confirmation.ts",
+        "packages/application/src/entry-confirmation.ts"
       ],
       "test_case_ids": [
         "TC-PAY-WHK-008-001",
         "TC-PAY-WHK-008-002",
         "TC-PAY-WHK-008-003",
         "TC-PAY-WHK-008-004",
-        "TC-DB-TIM-004-006"
+        "TC-DB-TIM-004-006",
+        "TC-INV-010-03-001",
+        "TC-INV-010-02-001"
       ],
       "notes": "implementation mapping only: PR-L1-4a intake boundary only; route not mounted; dispatch, confirmation and the section 32.2 mapping are PR-L1-4b/4c; a RECEIVED duplicate is taken over by one conditional UPDATE of updated_at only when its last update is at least 8 seconds old, otherwise 503 TEMPORARY_UNAVAILABLE without dispatch (SPEC-110 section 32 step 9, PR #158), and a REVIEW_REQUIRED duplicate is 200 without dispatch (SPEC-110 section 32.2); synthetic evidence only; Issue #184: an out-of-range updated_at is 500 only for FAILED_RETRYABLE; the other states keep SPEC-110 section 32 steps 7-9 (RECEIVED uses the take-over version)"
     },
@@ -10996,7 +11069,9 @@
       "code_paths": [
         "packages/db/src/updated-at.ts",
         "packages/db/src/transactions/admin-sponsor-logos.ts",
-        "packages/db/src/transactions/announcements.ts"
+        "packages/db/src/transactions/announcements.ts",
+        "packages/db/src/transactions/entry-confirmation.ts",
+        "packages/application/src/entry-confirmation.ts"
       ],
       "test_case_ids": [
         "TC-DB-TIM-004-001",
@@ -11006,6 +11081,7 @@
         "TC-API-006-004",
         "TC-API-006-502",
         "TC-API-006-503",
+        "TC-DB-TIM-004-003",
         "TC-API-006-005"
       ],
       "notes": "PR-L2-5-0 L2-5 common helper (G1 unit / G3 DB / G5 security, synthetic evidence; G8 not executed): updated_at advances past its previous value on every UPDATE and is compared and rendered at the millisecond; column and parameter are code-defined; expectedUpdatedAtParameter binds a year-0000 expectation as NULL (no row matches, 409); PR-L2-5d-1 renders published_at, created_at and updated_at of the Sponsor Logo admin reads with timestampWireSql (an instant outside years 0001-9999 or not finite is a 500); PR-L2-5d-2 API-ADM-CNT-019 / 020 Sponsor Logo create and update (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): the update compares expected_updated_at under the row lock and advances updated_at"
@@ -11455,7 +11531,8 @@
         "packages/db/src/transactions/owner-orders.ts",
         "packages/db/src/transactions/role-assignments.ts",
         "packages/db/src/transactions/webhook-receipts.ts",
-        "packages/db/src/transactions/announcements.ts"
+        "packages/db/src/transactions/announcements.ts",
+        "packages/db/src/transactions/entry-confirmation.ts"
       ],
       "test_case_ids": [
         "TC-DB-TIM-004-004",
@@ -11614,6 +11691,345 @@
         "TC-API-ADM-CNT-012-202"
       ],
       "notes": "PR-L2-5c-2 Announcement create and update (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed)"
+    },
+    {
+      "rule_id": "DB-SAL-003",
+      "code_paths": [
+        "packages/db/migrations/0024_sale_name_amount_limits.sql",
+        "packages/db/src/schema/sales.ts",
+        "packages/db/src/schema/orders.ts",
+        "packages/db/src/schema-contract.json"
+      ],
+      "test_case_ids": [
+        "TC-DB-010-001",
+        "TC-DB-010-002",
+        "TC-INF-HLT-006-025",
+        "TC-DB-ARC-007-003",
+        "TC-DB-ARC-007-004",
+        "TC-DB-ARC-007-007",
+        "TC-DB-ARC-007-008",
+        "TC-API-003-204",
+        "TC-API-003-202"
+      ],
+      "notes": "implementation mapping only: PR-SL-2 (UCR-030-005) migration 0024 adds ck_entry_ticket_offerings_name, ck_karaoke_sales_configurations_name, ck_goods_name and ck_order_items_item_name_snapshot (char_length 1 to 200, no Cc, no leading or trailing character that String.prototype.trim() removes) validated, without NOT VALID; a stored row that breaks one fails the migration with 23514 and corrects nothing; the Drizzle schema declares the same text and the required catalog lists them (G3 DB on real PG17, synthetic evidence; the dev environment's database is checked by its operator before 0024 is applied there)"
+    },
+    {
+      "rule_id": "DB-MNY-003",
+      "code_paths": [
+        "packages/db/migrations/0024_sale_name_amount_limits.sql",
+        "packages/db/src/schema/sales.ts",
+        "packages/db/src/schema/orders.ts",
+        "packages/db/src/schema-contract.json"
+      ],
+      "test_case_ids": [
+        "TC-DB-011-001",
+        "TC-DB-011-002",
+        "TC-INF-HLT-006-025",
+        "TC-DB-ARC-007-003",
+        "TC-DB-ARC-007-004",
+        "TC-DB-ARC-007-007",
+        "TC-DB-ARC-007-008",
+        "TC-DB-ORD-003-001",
+        "TC-DB-005-001"
+      ],
+      "notes": "implementation mapping only: PR-SL-2 (UCR-030-006) migration 0024 adds the <= 99999999 CHECKs on the three sales unit_amount columns, order_items.unit_amount and line_total_amount, and orders.total_amount validated, without NOT VALID; the existing >= 0 CHECKs are unchanged; an over-limit line is 23514, not the generated-column overflow 22003; a stored row that breaks one fails the migration with 23514 and corrects nothing (G3 DB on real PG17, synthetic evidence; the dev environment's database is checked by its operator before 0024 is applied there)"
+    },
+    {
+      "rule_id": "DB-PAY-008",
+      "code_paths": [
+        "packages/db/src/transactions/entry-confirmation.ts",
+        "packages/application/src/entry-confirmation.ts",
+        "packages/db/migrations/0023_confirmation_review_grants.sql"
+      ],
+      "test_case_ids": [
+        "TC-PAY-CFM-001-001",
+        "TC-INV-010-03-001",
+        "TC-DB-PAY-008-001",
+        "TC-SEC-DB-001-019",
+        "TC-DB-PAY-008-002"
+      ],
+      "notes": "PR-L1-4b confirmEntryPurchase (SPEC-110 section 32.1; UCR-150-011, UCR-070-004; plan 20261226-l1-4b-confirm-entry-purchase v2)"
+    },
+    {
+      "rule_id": "DEV-AI-002",
+      "code_paths": [
+        "packages/db/src/transactions/entry-confirmation.ts",
+        "packages/application/src/entry-confirmation.ts"
+      ],
+      "test_case_ids": ["TC-PAY-CFM-015-001", "TC-DB-PAY-008-002", "TC-DB-PAY-008-003"],
+      "notes": "PR-L1-4b confirmEntryPurchase (SPEC-110 section 32.1; UCR-150-011, UCR-070-004; plan 20261226-l1-4b-confirm-entry-purchase v2)"
+    },
+    {
+      "rule_id": "PAY-CFM-001",
+      "code_paths": [
+        "packages/db/src/transactions/entry-confirmation.ts",
+        "packages/application/src/entry-confirmation.ts"
+      ],
+      "test_case_ids": [
+        "TC-PAY-CFM-001-001",
+        "TC-PAY-CFM-001-002",
+        "TC-INV-010-02-001",
+        "TC-CON-ORDER-CFM-001"
+      ],
+      "notes": "PR-L1-4b confirmEntryPurchase (SPEC-110 section 32.1; UCR-150-011, UCR-070-004; plan 20261226-l1-4b-confirm-entry-purchase v2)"
+    },
+    {
+      "rule_id": "PAY-CFM-003",
+      "code_paths": [
+        "packages/db/src/transactions/entry-confirmation.ts",
+        "packages/application/src/entry-confirmation.ts"
+      ],
+      "test_case_ids": ["TC-PAY-CFM-003-001"],
+      "notes": "PR-L1-4b confirmEntryPurchase (SPEC-110 section 32.1; UCR-150-011, UCR-070-004; plan 20261226-l1-4b-confirm-entry-purchase v2)"
+    },
+    {
+      "rule_id": "PAY-CFM-004",
+      "code_paths": [
+        "packages/db/src/transactions/entry-confirmation.ts",
+        "packages/application/src/entry-confirmation.ts"
+      ],
+      "test_case_ids": ["TC-INV-010-07-001"],
+      "notes": "PR-L1-4b confirmEntryPurchase (SPEC-110 section 32.1; UCR-150-011, UCR-070-004; plan 20261226-l1-4b-confirm-entry-purchase v2)"
+    },
+    {
+      "rule_id": "PAY-CFM-005",
+      "code_paths": [
+        "packages/db/src/transactions/entry-confirmation.ts",
+        "packages/application/src/entry-confirmation.ts"
+      ],
+      "test_case_ids": [
+        "TC-INV-010-03-001",
+        "TC-INV-010-07-002",
+        "TC-INV-010-02-002",
+        "TC-CON-ORDER-CFM-001"
+      ],
+      "notes": "PR-L1-4b confirmEntryPurchase (SPEC-110 section 32.1; UCR-150-011, UCR-070-004; plan 20261226-l1-4b-confirm-entry-purchase v2)"
+    },
+    {
+      "rule_id": "PAY-CFM-006",
+      "code_paths": [
+        "packages/db/src/transactions/entry-confirmation.ts",
+        "packages/application/src/entry-confirmation.ts"
+      ],
+      "test_case_ids": ["TC-PAY-CFM-001-001", "TC-REL-PAY-017-004"],
+      "notes": "PR-L1-4b confirmEntryPurchase (SPEC-110 section 32.1; UCR-150-011, UCR-070-004; plan 20261226-l1-4b-confirm-entry-purchase v2)"
+    },
+    {
+      "rule_id": "PAY-CFM-007",
+      "code_paths": [
+        "packages/db/src/transactions/entry-confirmation.ts",
+        "packages/application/src/entry-confirmation.ts"
+      ],
+      "test_case_ids": ["TC-PAY-CFM-001-001"],
+      "notes": "PR-L1-4b confirmEntryPurchase (SPEC-110 section 32.1; UCR-150-011, UCR-070-004; plan 20261226-l1-4b-confirm-entry-purchase v2)"
+    },
+    {
+      "rule_id": "PAY-CFM-015",
+      "code_paths": [
+        "packages/db/src/transactions/entry-confirmation.ts",
+        "packages/application/src/entry-confirmation.ts",
+        "packages/db/migrations/0023_confirmation_review_grants.sql"
+      ],
+      "test_case_ids": [
+        "TC-PAY-CFM-001-001",
+        "TC-REL-PAY-017-006",
+        "TC-PAY-CFM-015-001",
+        "TC-SEC-DB-001-019"
+      ],
+      "notes": "PR-L1-4b confirmEntryPurchase (SPEC-110 section 32.1; UCR-150-011, UCR-070-004; plan 20261226-l1-4b-confirm-entry-purchase v2)"
+    },
+    {
+      "rule_id": "PAY-ORD-009",
+      "code_paths": [
+        "packages/db/src/transactions/entry-confirmation.ts",
+        "packages/application/src/entry-confirmation.ts"
+      ],
+      "test_case_ids": ["TC-REL-PAY-017-003"],
+      "notes": "PR-L1-4b confirmEntryPurchase (SPEC-110 section 32.1; UCR-150-011, UCR-070-004; plan 20261226-l1-4b-confirm-entry-purchase v2)"
+    },
+    {
+      "rule_id": "PAY-WHK-009",
+      "code_paths": [
+        "packages/db/src/transactions/entry-confirmation.ts",
+        "packages/application/src/entry-confirmation.ts"
+      ],
+      "test_case_ids": ["TC-INV-010-03-001", "TC-INV-010-02-002"],
+      "notes": "PR-L1-4b confirmEntryPurchase (SPEC-110 section 32.1; UCR-150-011, UCR-070-004; plan 20261226-l1-4b-confirm-entry-purchase v2)"
+    },
+    {
+      "rule_id": "PAY-WHK-013",
+      "code_paths": [
+        "packages/db/src/transactions/entry-confirmation.ts",
+        "packages/application/src/entry-confirmation.ts"
+      ],
+      "test_case_ids": ["TC-PAY-CFM-001-002"],
+      "notes": "PR-L1-4b confirmEntryPurchase (SPEC-110 section 32.1; UCR-150-011, UCR-070-004; plan 20261226-l1-4b-confirm-entry-purchase v2)"
+    },
+    {
+      "rule_id": "REL-PAY-009",
+      "code_paths": [
+        "packages/db/src/transactions/entry-confirmation.ts",
+        "packages/application/src/entry-confirmation.ts"
+      ],
+      "test_case_ids": ["TC-INV-010-07-001", "TC-REL-PAY-009-001"],
+      "notes": "PR-L1-4b confirmEntryPurchase (SPEC-110 section 32.1; UCR-150-011, UCR-070-004; plan 20261226-l1-4b-confirm-entry-purchase v2)"
+    },
+    {
+      "rule_id": "REL-PAY-010",
+      "code_paths": [
+        "packages/db/src/transactions/entry-confirmation.ts",
+        "packages/application/src/entry-confirmation.ts"
+      ],
+      "test_case_ids": ["TC-REL-PAY-010-001"],
+      "notes": "PR-L1-4b confirmEntryPurchase (SPEC-110 section 32.1; UCR-150-011, UCR-070-004; plan 20261226-l1-4b-confirm-entry-purchase v2)"
+    },
+    {
+      "rule_id": "REL-PAY-017",
+      "code_paths": [
+        "packages/db/src/transactions/entry-confirmation.ts",
+        "packages/application/src/entry-confirmation.ts",
+        "packages/db/src/consistency-review-cases.ts",
+        "packages/application/src/review-case.ts"
+      ],
+      "test_case_ids": [
+        "TC-PAY-CFM-001-002",
+        "TC-REL-PAY-017-001",
+        "TC-REL-PAY-017-002",
+        "TC-REL-PAY-017-003",
+        "TC-REL-PAY-017-004",
+        "TC-REL-PAY-017-005",
+        "TC-REL-PAY-017-006",
+        "TC-REL-PAY-017-007",
+        "TC-REL-PAY-017-008",
+        "TC-REL-REC-021-002",
+        "TC-DB-PAY-008-001",
+        "TC-SEC-DB-001-019",
+        "TC-DB-PAY-008-002",
+        "TC-DB-PAY-008-003"
+      ],
+      "notes": "PR-L1-4b confirmEntryPurchase (SPEC-110 section 32.1; UCR-150-011, UCR-070-004; plan 20261226-l1-4b-confirm-entry-purchase v2)"
+    },
+    {
+      "rule_id": "REL-REC-021",
+      "code_paths": [
+        "packages/db/src/transactions/entry-confirmation.ts",
+        "packages/application/src/entry-confirmation.ts",
+        "packages/db/src/consistency-review-cases.ts",
+        "packages/application/src/review-case.ts",
+        "packages/db/migrations/0023_confirmation_review_grants.sql"
+      ],
+      "test_case_ids": ["TC-REL-REC-021-001", "TC-REL-REC-021-002", "TC-SEC-DB-001-019"],
+      "notes": "PR-L1-4b confirmEntryPurchase (SPEC-110 section 32.1; UCR-150-011, UCR-070-004; plan 20261226-l1-4b-confirm-entry-purchase v2)"
+    },
+    {
+      "rule_id": "REL-WHK-004",
+      "code_paths": [
+        "packages/db/src/transactions/entry-confirmation.ts",
+        "packages/application/src/entry-confirmation.ts"
+      ],
+      "test_case_ids": ["TC-REL-PAY-017-008"],
+      "notes": "PR-L1-4b confirmEntryPurchase (SPEC-110 section 32.1; UCR-150-011, UCR-070-004; plan 20261226-l1-4b-confirm-entry-purchase v2)"
+    },
+    {
+      "rule_id": "SEC-DB-002",
+      "code_paths": ["packages/db/migrations/0023_confirmation_review_grants.sql"],
+      "test_case_ids": ["TC-SEC-DB-001-019"],
+      "notes": "PR-L1-4b confirmEntryPurchase (SPEC-110 section 32.1; UCR-150-011, UCR-070-004; plan 20261226-l1-4b-confirm-entry-purchase v2)"
+    },
+    {
+      "rule_id": "SEC-DB-003",
+      "code_paths": ["packages/db/migrations/0023_confirmation_review_grants.sql"],
+      "test_case_ids": ["TC-SEC-DB-001-019"],
+      "notes": "PR-L1-4b confirmEntryPurchase (SPEC-110 section 32.1; UCR-150-011, UCR-070-004; plan 20261226-l1-4b-confirm-entry-purchase v2)"
+    },
+    {
+      "rule_id": "TQR-TKT-001",
+      "code_paths": [
+        "packages/db/src/transactions/entry-confirmation.ts",
+        "packages/application/src/entry-confirmation.ts"
+      ],
+      "test_case_ids": ["TC-PAY-CFM-001-001"],
+      "notes": "PR-L1-4b confirmEntryPurchase (SPEC-110 section 32.1; UCR-150-011, UCR-070-004; plan 20261226-l1-4b-confirm-entry-purchase v2)"
+    },
+    {
+      "rule_id": "TQR-TKT-004",
+      "code_paths": [
+        "packages/db/src/transactions/entry-confirmation.ts",
+        "packages/application/src/entry-confirmation.ts"
+      ],
+      "test_case_ids": ["TC-PAY-CFM-001-001"],
+      "notes": "PR-L1-4b confirmEntryPurchase (SPEC-110 section 32.1; UCR-150-011, UCR-070-004; plan 20261226-l1-4b-confirm-entry-purchase v2)"
+    },
+    {
+      "rule_id": "PAY-WHK-017",
+      "code_paths": [
+        "packages/db/src/transactions/entry-confirmation.ts",
+        "packages/application/src/entry-confirmation.ts"
+      ],
+      "test_case_ids": ["TC-REL-PAY-017-004", "TC-REL-PAY-017-005", "TC-REL-PAY-017-006"],
+      "notes": "PR-L1-4b confirmEntryPurchase (SPEC-110 section 32.1; UCR-150-011, UCR-070-004; plan 20261226-l1-4b-confirm-entry-purchase v2)"
+    },
+    {
+      "rule_id": "REL-PAY-011",
+      "code_paths": [
+        "packages/db/src/transactions/entry-confirmation.ts",
+        "packages/application/src/entry-confirmation.ts"
+      ],
+      "test_case_ids": [
+        "TC-REL-PAY-017-001",
+        "TC-REL-PAY-017-002",
+        "TC-REL-PAY-017-003",
+        "TC-REL-PAY-017-004",
+        "TC-REL-PAY-017-005",
+        "TC-REL-PAY-017-006",
+        "TC-REL-PAY-017-007"
+      ],
+      "notes": "PR-L1-4b confirmEntryPurchase (SPEC-110 section 32.1; UCR-150-011, UCR-070-004; plan 20261226-l1-4b-confirm-entry-purchase v2)"
+    },
+    {
+      "rule_id": "EML-GEN-001",
+      "code_paths": [
+        "packages/db/src/transactions/entry-confirmation.ts",
+        "packages/application/src/entry-confirmation.ts"
+      ],
+      "test_case_ids": ["TC-PAY-CFM-001-001", "TC-INV-010-07-001"],
+      "notes": "PR-L1-4b confirmEntryPurchase (SPEC-110 section 32.1; UCR-150-011, UCR-070-004; plan 20261226-l1-4b-confirm-entry-purchase v2)"
+    },
+    {
+      "rule_id": "EML-GEN-002",
+      "code_paths": [
+        "packages/db/src/transactions/entry-confirmation.ts",
+        "packages/application/src/entry-confirmation.ts"
+      ],
+      "test_case_ids": ["TC-PAY-CFM-001-001", "TC-INV-010-07-001"],
+      "notes": "PR-L1-4b confirmEntryPurchase (SPEC-110 section 32.1; UCR-150-011, UCR-070-004; plan 20261226-l1-4b-confirm-entry-purchase v2)"
+    },
+    {
+      "rule_id": "PAY-CFM-002",
+      "code_paths": [
+        "packages/db/src/transactions/entry-confirmation.ts",
+        "packages/application/src/entry-confirmation.ts"
+      ],
+      "test_case_ids": ["TC-PAY-CFM-001-001"],
+      "notes": "PR-L1-4b confirmEntryPurchase (SPEC-110 section 32.1; UCR-150-011, UCR-070-004; plan 20261226-l1-4b-confirm-entry-purchase v2)"
+    },
+    {
+      "rule_id": "TQR-TKT-002",
+      "code_paths": [
+        "packages/db/src/transactions/entry-confirmation.ts",
+        "packages/application/src/entry-confirmation.ts"
+      ],
+      "test_case_ids": ["TC-PAY-CFM-001-001"],
+      "notes": "PR-L1-4b confirmEntryPurchase (SPEC-110 section 32.1; UCR-150-011, UCR-070-004; plan 20261226-l1-4b-confirm-entry-purchase v2)"
+    },
+    {
+      "rule_id": "TQR-TKT-003",
+      "code_paths": [
+        "packages/db/src/transactions/entry-confirmation.ts",
+        "packages/application/src/entry-confirmation.ts"
+      ],
+      "test_case_ids": ["TC-PAY-CFM-001-001"],
+      "notes": "PR-L1-4b confirmEntryPurchase (SPEC-110 section 32.1; UCR-150-011, UCR-070-004; plan 20261226-l1-4b-confirm-entry-purchase v2)"
     }
   ]
 }

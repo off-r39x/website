@@ -484,7 +484,7 @@ describe("TC-DB-ARC-007-007 migration 0006 and the catalog of the seven Order / 
     expect([...sqlText.matchAll(/\bREVOKE\s+ALL\b/gi)]).toHaveLength(1);
   });
 
-  it("TC-DB-ARC-007-007 the hand-written goldens have the SPEC-100 sizes (89 columns, 69 constraints, 41 indexes)", () => {
+  it("TC-DB-ARC-007-007 the hand-written goldens have the SPEC-100 sizes (89 columns, 73 constraints, 41 indexes)", () => {
     expect(GOLDEN_TABLES.map((g) => g.table)).toEqual([...ORDER_PAYMENT_TABLES]);
     expect(GOLDEN_TABLES.map((g) => g.columns.length)).toEqual(SPEC_COLUMN_COUNTS);
     expect(GOLDEN_TABLES.map((g) => g.constraints.length)).toEqual(SPEC_CONSTRAINT_COUNTS);
@@ -541,7 +541,7 @@ describe("TC-DB-ARC-007-007 migration 0006 and the catalog of the seven Order / 
         ]);
       }
     }
-    expect(total).toBe(69);
+    expect(total).toBe(73);
   });
 
   it("TC-DB-ARC-007-007 exactly 41 valid indexes equal the goldens, with only the nine section 45 indexes besides PK and UNIQUE", async () => {
@@ -1173,11 +1173,12 @@ describe("TC-DB-ORD-003-001 the composite foreign key keeps each item's purpose 
       const orderId = await seed.newOrder("GOODS_PURCHASE");
       const [statement, values] = insertStatement(
         ORDER_ITEMS,
-        seed.item(orderId, "GOODS_PURCHASE", { unit_amount: "3000000000", quantity: 3 }),
+        // Within the DB-MNY-003 limit (migration 0024): 20,000,000 x 3, then 4.
+        seed.item(orderId, "GOODS_PURCHASE", { unit_amount: "20000000", quantity: 3 }),
         "id, line_total_amount",
       );
       const created = (await admin.query(statement, values)).rows[0];
-      expect(created.line_total_amount).toBe("9000000000");
+      expect(created.line_total_amount).toBe("60000000");
       expect(
         (
           await tryInsert(
@@ -1202,7 +1203,9 @@ describe("TC-DB-ORD-003-001 the composite foreign key keeps each item's purpose 
             created.id,
           ])
         ).rows[0].line_total_amount,
-      ).toBe("12000000000");
+      ).toBe("80000000");
+      // The generated column is computed before any CHECK, so a product outside bigint is still 22003, not the 23514
+      // of the DB-MNY-003 limits (which the unit price 2^62 would also break).
       expect(
         (
           await tryInsert(
@@ -2223,8 +2226,10 @@ describe("TC-DB-FK-002-003 the Order / payment foreign keys restrict deletes and
 // stay closed. The confirmation grants migration (PR-L1-4b-0, confirmation-runtime-grants.ts, matrix owned by
 // TC-SEC-DB-001-017) adds UPDATE (confirmed_at) on orders, UPDATE (committed_at) on entry_sales_allocations, SELECT
 // (amount_total, currency) on payment_bindings and UPDATE (processing_state, processed_at, last_error_code) on
-// webhook_receipts; this file runs on the whole migration set, so it expects them (the `true, true` flags).
-describe("TC-SEC-DB-001-003 app_api_runtime has the 0011 grants plus the 0013 column UPDATE (orders, entry_sales_allocations) and column SELECT, the 0015 column SELECT / INSERT / UPDATE on checkout_attempts and SELECT / INSERT on payment_bindings, the 0016 + 0017 column SELECT / INSERT / UPDATE (updated_at) on webhook_receipts, and the confirmation grants (UPDATE confirmed_at, committed_at, processing_state, processed_at, last_error_code; SELECT amount_total, currency), and nothing else; the other runtime roles and PUBLIC have no privilege on the seven Order / payment tables (SEC-DB-001..003, real PostgreSQL 17)", () => {
+// webhook_receipts; the confirmation review grants (PR-L1-4b) add SELECT (id, stripe_payment_intent_id, stripe_charge_id)
+// and UPDATE of the four success Payment columns on payment_bindings. This file runs on the whole migration set, so it
+// expects all of them (the `true, true, true` flags).
+describe("TC-SEC-DB-001-003 app_api_runtime has the 0011 grants plus the 0013 column UPDATE (orders, entry_sales_allocations) and column SELECT, the 0015 column SELECT / INSERT / UPDATE on checkout_attempts and SELECT / INSERT on payment_bindings, the 0016 + 0017 column SELECT / INSERT / UPDATE (updated_at) on webhook_receipts, and the confirmation grants (UPDATE confirmed_at, committed_at, processing_state, processed_at, last_error_code; SELECT amount_total, currency) and the confirmation review grants (SELECT of the binding's id and Stripe identifiers, UPDATE of its four success Payment columns), and nothing else; the other runtime roles and PUBLIC have no privilege on the seven Order / payment tables (SEC-DB-001..003, real PostgreSQL 17)", () => {
   const tables = GOLDEN_TABLES.map((g) => ({
     table: g.table,
     columns: g.columns.map((column) => column[0]),
@@ -2248,7 +2253,7 @@ describe("TC-SEC-DB-001-003 app_api_runtime has the 0011 grants plus the 0013 co
       ),
     ).toEqual([]);
     expect(checkoutNames.sort()).toEqual([...CHECKOUT_TABLES].sort());
-    expect(await checkoutPrivilegeMismatches(admin, true, true)).toEqual([]);
+    expect(await checkoutPrivilegeMismatches(admin, true, true, true)).toEqual([]);
     expect(webhookNames).toEqual([WEBHOOK_RECEIPTS]);
     expect(await webhookPrivilegeMismatches(admin, WEBHOOK_GRANTS_CONFIRMATION)).toEqual([]);
   });
@@ -2261,7 +2266,7 @@ describe("TC-SEC-DB-001-003 app_api_runtime has the 0011 grants plus the 0013 co
           true,
           true,
         ),
-        ...expectedCheckoutColumnAcl(true, true),
+        ...expectedCheckoutColumnAcl(true, true, true),
         ...expectedWebhookColumnAcl(WEBHOOK_GRANTS_CONFIRMATION),
       ].sort(),
     );
@@ -2283,7 +2288,7 @@ describe("TC-SEC-DB-001-003 app_api_runtime has the 0011 grants plus the 0013 co
         ).toBe(false);
   });
 
-  it("TC-SEC-DB-001-003 the runtime pools: SELECT succeeds only where granted (table-level, the 0013 columns, the 0015 and confirmation columns of the two Checkout tables, or the 0016 / 0017 columns of webhook_receipts); on those the granted INSERT and UPDATE (Attempt, webhook_receipts.updated_at and the confirmation processing_state, processed_at, last_error_code) pass, a binding row lock is refused and a webhook_receipts row lock passes (0017 grants an UPDATE column); SELECT 1 on a table where the role holds no privilege, SELECT * and a SELECT naming each ungranted column on the column-granted tables (where SELECT 1 passes, because a column privilege exists), INSERT, UPDATE of an ungranted column, DELETE and TRUNCATE (and an INSERT naming an ungranted column) is refused with 42501", async () => {
+  it("TC-SEC-DB-001-003 the runtime pools: SELECT succeeds only where granted (table-level, the 0013 columns, the 0015 and confirmation columns of the two Checkout tables, or the 0016 / 0017 columns of webhook_receipts); on those the granted INSERT and UPDATE (Attempt, webhook_receipts.updated_at and the confirmation processing_state, processed_at, last_error_code) pass, the confirmation review UPDATE of the binding passes and a webhook_receipts row lock passes (0017 grants an UPDATE column); SELECT 1 on a table where the role holds no privilege, SELECT * and a SELECT naming each ungranted column on the column-granted tables (where SELECT 1 passes, because a column privilege exists), INSERT, UPDATE of an ungranted column, DELETE and TRUNCATE (and an INSERT naming an ungranted column) is refused with 42501", async () => {
     await expectOrderRuntimePoolBehavior(
       (role) => poolOf(role as RuntimeRole),
       GOLDEN_TABLES.filter((g) => !separateNames.includes(g.table)).map((g) => ({
@@ -2295,11 +2300,12 @@ describe("TC-SEC-DB-001-003 app_api_runtime has the 0011 grants plus the 0013 co
       true,
     );
     // checkout_attempts and payment_bindings follow the 0013 + 0015 column grants and the confirmation SELECT of
-    // amount_total and currency (those columns are readable, the Attempt is updatable, the binding is not, and an INSERT
-    // of the granted columns alone reaches NOT NULL).
+    // amount_total and currency and the confirmation review grants (the Attempt is updatable, the binding only in the four
+    // success Payment columns, and an INSERT of the granted columns alone reaches NOT NULL).
     await expectCheckoutRuntimePoolBehavior(
       (role) => poolOf(role as RuntimeRole),
       admin,
+      true,
       true,
       true,
     );
