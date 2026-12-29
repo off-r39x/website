@@ -51834,7 +51834,7 @@
         "API-ADM-CNT-018"
       ],
       "db_constraint_names": [],
-      "preconditions": "createApp with a recording Sponsor Logo store (AppDependencies.sponsorLogos: list, detail) with DI fault injection (FP.DB.INSIDE_STATEMENT; LOGO.STORE_THROWS and LOGO.STATEMENT_TIMEOUT are this harness's own injection points, not SPEC-170 Fault Points), a stub Principal source (a verified Administrator), the synthetic list cursor key (fill 13, version 1) and the in-memory rate limit; no database; the real DB is TC-API-006-501; G8 (E2E) is not executed: the Web is not changed by PR-L2-5d-1",
+      "preconditions": "createApp with a recording Sponsor Logo store (AppDependencies.sponsorLogos: list, detail) with DI fault injection (FP.DB.INSIDE_STATEMENT; LOGO.STORE_THROWS and LOGO.STATEMENT_TIMEOUT are this harness's own injection points, not SPEC-170 Fault Points), a stub Principal source (a verified Administrator), the synthetic list cursor key (fill 13, version 1) and the in-memory rate limit; no database; the real DB is TC-API-006-501; G8 (E2E) is not executed: no production-equivalent Web + Hono API + Business Database harness exists in this repository yet (the E2E suite is the UI mock of TST-E2E-004, the non-mock Web factories fail closed and the admin Sponsor Logo screen PG-ADM-027 is not implemented); the case stays required for the G8 gate (TST-COV-005) and is not reported as passed (Issue #211)",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -51895,7 +51895,7 @@
         "API-ADM-CNT-021"
       ],
       "db_constraint_names": [],
-      "preconditions": "ROUTES and classifyRequest of apps/api/src/api/routes.ts, the mounted routes of createApp with a recording Sponsor Logo store and the package root of @off-r39x/db; PR-L2-5d-1 registered API-ADM-CNT-017 and 018, PR-L2-5d-2 adds 019 and 020; PR-L2-5d-3 adds 021; no database; G8 (E2E) is not executed: the Web is not changed by PR-L2-5d-1",
+      "preconditions": "ROUTES and classifyRequest of apps/api/src/api/routes.ts, the mounted routes of createApp with a recording Sponsor Logo store and the package root of @off-r39x/db; PR-L2-5d-1 registered API-ADM-CNT-017 and 018, PR-L2-5d-2 adds 019 and 020; PR-L2-5d-3 adds 021; no database; G8 (E2E) is not executed: no production-equivalent Web + Hono API + Business Database harness exists in this repository yet (the E2E suite is the UI mock of TST-E2E-004, the non-mock Web factories fail closed and the admin Sponsor Logo screen PG-ADM-027 is not implemented); the case stays required for the G8 gate (TST-COV-005) and is not reported as passed (Issue #211)",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -51951,7 +51951,7 @@
         "API-ADM-CNT-021"
       ],
       "db_constraint_names": [],
-      "preconditions": "createApp with a stub Principal source (Administrator, Administrator with Staff, Staff only, no Role, an unverified Email, no Business Profile), a recording sponsorLogos store, the recording capabilityDenials store of tests/harness/api/capability-denial-store.ts (PR-L2-5-0) and the in-memory rate limit; no database; the real denial Audit Event is in TC-API-006-501 (f); PR-L2-5d-1 covers 017 and 018, PR-L2-5d-2 appends 019 and 020; PR-L2-5d-3 appends 021; G8 (E2E) is not executed: the Web is not changed",
+      "preconditions": "createApp with a stub Principal source (Administrator, Administrator with Staff, Staff only, no Role, an unverified Email, no Business Profile), a recording sponsorLogos store, the recording capabilityDenials store of tests/harness/api/capability-denial-store.ts (PR-L2-5-0) and the in-memory rate limit; no database; the real denial Audit Event is in TC-API-006-501 (f); PR-L2-5d-1 covers 017 and 018, PR-L2-5d-2 appends 019 and 020; PR-L2-5d-3 appends 021; G8 (E2E) is not executed: no production-equivalent Web + Hono API + Business Database harness exists in this repository yet (the E2E suite is the UI mock of TST-E2E-004, the non-mock Web factories fail closed and the admin Sponsor Logo screen PG-ADM-027 is not implemented); the case stays required for the G8 gate (TST-COV-005) and is not reported as passed (Issue #211)",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -52008,7 +52008,7 @@
         "API-ADM-CNT-021"
       ],
       "db_constraint_names": [],
-      "preconditions": "createApp with a recording sponsorLogos store holding Logos whose name, image URL and link URL carry unique markers (reserved host names), a recording logger and the in-memory rate limit; no database; PR-L2-5d-2 adds the requests of 019 and 020 and PR-L2-5d-3 those of 021; G8 (E2E) is not executed: the Web is not changed",
+      "preconditions": "createApp with a recording sponsorLogos store holding Logos whose name, image URL and link URL carry unique markers (reserved host names), a recording logger and the in-memory rate limit; no database; PR-L2-5d-2 adds the requests of 019 and 020 and PR-L2-5d-3 those of 021; G8 (E2E) is not executed: no production-equivalent Web + Hono API + Business Database harness exists in this repository yet (the E2E suite is the UI mock of TST-E2E-004, the non-mock Web factories fail closed and the admin Sponsor Logo screen PG-ADM-027 is not implemented); the case stays required for the G8 gate (TST-COV-005) and is not reported as passed (Issue #211)",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -52079,7 +52079,7 @@
         "ck_sponsor_logos_sort_order",
         "ck_sponsor_logos_published_at"
       ],
-      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp with the Sponsor Logo repository on app_api_runtime over verified TLS (SELECT, INSERT and UPDATE of migration 0003; the reads only SELECT), a synthetic list cursor key (fill 13, version 1), a stub Principal source naming a real Business Profile with an ACTIVE Administrator Role and the in-memory rate limit; nine Logos of all three states in one Event (a tie of three at sort_order 10, sort_order 0 and 2147483647, microsecond instants, a 2048 character image URL, no link; rows with a URL shape violation are inserted and removed by case (c2) alone) inserted out of order by the administrator connection (tests/harness/db/sponsor-logo-admin-fixtures.ts, synthetic rows only) and every result read back on it; G8 (E2E) is not executed: the Web is not changed by PR-L2-5d-1; PR-L2-5d-1 covers the reads (the writes are TC-API-006-003..005 of PR-L2-5d-2 / 5d-3)",
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp with the Sponsor Logo repository on app_api_runtime over verified TLS (SELECT, INSERT and UPDATE of migration 0003; the reads only SELECT), a synthetic list cursor key (fill 13, version 1), a stub Principal source naming a real Business Profile with an ACTIVE Administrator Role and the in-memory rate limit; nine Logos of all three states in one Event (a tie of three at sort_order 10, sort_order 0 and 2147483647, microsecond instants, a 2048 character image URL, no link; rows with a URL shape violation are inserted and removed by case (c2) alone) inserted out of order by the administrator connection (tests/harness/db/sponsor-logo-admin-fixtures.ts, synthetic rows only) and every result read back on it; G8 (E2E) is not executed: no production-equivalent Web + Hono API + Business Database harness exists in this repository yet (the E2E suite is the UI mock of TST-E2E-004, the non-mock Web factories fail closed and the admin Sponsor Logo screen PG-ADM-027 is not implemented); the case stays required for the G8 gate (TST-COV-005) and is not reported as passed (Issue #211); PR-L2-5d-1 covers the reads (the writes are TC-API-006-003..005 of PR-L2-5d-2 / 5d-3)",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -52310,7 +52310,7 @@
         "API-ADM-CNT-021"
       ],
       "db_constraint_names": [],
-      "preconditions": "createApp with a recording Sponsor Logo store (list, detail, create, update, changePublication; tests/harness/api/sponsor-logo-admin-rig.ts), a stub Principal source, the in-memory rate limit and the allowed image origins https://logos.example.com and https://cdn.sponsor.test; no database; G8 (E2E) is not executed: the Web is not changed by PR-L2-5d-2 or PR-L2-5d-3",
+      "preconditions": "createApp with a recording Sponsor Logo store (list, detail, create, update, changePublication; tests/harness/api/sponsor-logo-admin-rig.ts), a stub Principal source, the in-memory rate limit and the allowed image origins https://logos.example.com and https://cdn.sponsor.test; no database; G8 (E2E) is not executed: no production-equivalent Web + Hono API + Business Database harness exists in this repository yet (the E2E suite is the UI mock of TST-E2E-004, the non-mock Web factories fail closed and the admin Sponsor Logo screen PG-ADM-027 is not implemented); the case stays required for the G8 gate (TST-COV-005) and is not reported as passed (Issue #211)",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -52361,7 +52361,7 @@
         "API-ADM-CNT-021"
       ],
       "db_constraint_names": [],
-      "preconditions": "createApp with a recording Sponsor Logo store (list, detail, create, update, changePublication; tests/harness/api/sponsor-logo-admin-rig.ts), a stub Principal source, the in-memory rate limit and the allowed image origins https://logos.example.com and https://cdn.sponsor.test; no database; G8 (E2E) is not executed: the Web is not changed by PR-L2-5d-2",
+      "preconditions": "createApp with a recording Sponsor Logo store (list, detail, create, update, changePublication; tests/harness/api/sponsor-logo-admin-rig.ts), a stub Principal source, the in-memory rate limit and the allowed image origins https://logos.example.com and https://cdn.sponsor.test; no database; G8 (E2E) is not executed: no production-equivalent Web + Hono API + Business Database harness exists in this repository yet (the E2E suite is the UI mock of TST-E2E-004, the non-mock Web factories fail closed and the admin Sponsor Logo screen PG-ADM-027 is not implemented); the case stays required for the G8 gate (TST-COV-005) and is not reported as passed (Issue #211)",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -52406,7 +52406,7 @@
         "API-ADM-CNT-021"
       ],
       "db_constraint_names": [],
-      "preconditions": "createApp with a recording Sponsor Logo store (list, detail, create, update, changePublication; tests/harness/api/sponsor-logo-admin-rig.ts), a stub Principal source, the in-memory rate limit and the allowed image origins https://logos.example.com and https://cdn.sponsor.test; no database; G8 (E2E) is not executed: the Web is not changed by PR-L2-5d-2; the admin_mutation resource rule is lowered to a synthetic limit",
+      "preconditions": "createApp with a recording Sponsor Logo store (list, detail, create, update, changePublication; tests/harness/api/sponsor-logo-admin-rig.ts), a stub Principal source, the in-memory rate limit and the allowed image origins https://logos.example.com and https://cdn.sponsor.test; no database; G8 (E2E) is not executed: no production-equivalent Web + Hono API + Business Database harness exists in this repository yet (the E2E suite is the UI mock of TST-E2E-004, the non-mock Web factories fail closed and the admin Sponsor Logo screen PG-ADM-027 is not implemented); the case stays required for the G8 gate (TST-COV-005) and is not reported as passed (Issue #211); the admin_mutation resource rule is lowered to a synthetic limit",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -52450,7 +52450,7 @@
         "API-ADM-CNT-021"
       ],
       "db_constraint_names": [],
-      "preconditions": "createApp with a recording Sponsor Logo store (list, detail, create, update, changePublication; tests/harness/api/sponsor-logo-admin-rig.ts), a stub Principal source, the in-memory rate limit and the allowed image origins https://logos.example.com and https://cdn.sponsor.test; no database; G8 (E2E) is not executed: the Web is not changed by PR-L2-5d-2",
+      "preconditions": "createApp with a recording Sponsor Logo store (list, detail, create, update, changePublication; tests/harness/api/sponsor-logo-admin-rig.ts), a stub Principal source, the in-memory rate limit and the allowed image origins https://logos.example.com and https://cdn.sponsor.test; no database; G8 (E2E) is not executed: no production-equivalent Web + Hono API + Business Database harness exists in this repository yet (the E2E suite is the UI mock of TST-E2E-004, the non-mock Web factories fail closed and the admin Sponsor Logo screen PG-ADM-027 is not implemented); the case stays required for the G8 gate (TST-COV-005) and is not reported as passed (Issue #211)",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -52499,7 +52499,7 @@
         "uq_sponsor_logos_public_ref",
         "fk_sponsor_logos_event"
       ],
-      "preconditions": "Independent real PG17 database (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them) with every migration applied; the Sponsor Logo repository on app_api_runtime over verified TLS; synthetic rows only; G8 (E2E) is not executed: the Web is not changed by PR-L2-5d-2; createApp with a stub Principal source naming a real Administrator; O-10: a retry after the record expires or is lost may create another Logo",
+      "preconditions": "Independent real PG17 database (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them) with every migration applied; the Sponsor Logo repository on app_api_runtime over verified TLS; synthetic rows only; G8 (E2E) is not executed: no production-equivalent Web + Hono API + Business Database harness exists in this repository yet (the E2E suite is the UI mock of TST-E2E-004, the non-mock Web factories fail closed and the admin Sponsor Logo screen PG-ADM-027 is not implemented); the case stays required for the G8 gate (TST-COV-005) and is not reported as passed (Issue #211); createApp with a stub Principal source naming a real Administrator; O-10: a retry after the record expires or is lost may create another Logo",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -52554,7 +52554,7 @@
         "ck_sponsor_logos_sort_order",
         "ck_sponsor_logos_published_at"
       ],
-      "preconditions": "Independent real PG17 database (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them) with every migration applied; the Sponsor Logo repository on app_api_runtime over verified TLS; synthetic rows only; G8 (E2E) is not executed: the Web is not changed by PR-L2-5d-2; createApp with a stub Principal source naming a real Administrator",
+      "preconditions": "Independent real PG17 database (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them) with every migration applied; the Sponsor Logo repository on app_api_runtime over verified TLS; synthetic rows only; G8 (E2E) is not executed: no production-equivalent Web + Hono API + Business Database harness exists in this repository yet (the E2E suite is the UI mock of TST-E2E-004, the non-mock Web factories fail closed and the admin Sponsor Logo screen PG-ADM-027 is not implemented); the case stays required for the G8 gate (TST-COV-005) and is not reported as passed (Issue #211); createApp with a stub Principal source naming a real Administrator",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -52605,7 +52605,7 @@
         "API-ADM-CNT-021"
       ],
       "db_constraint_names": [],
-      "preconditions": "Independent real PG17 database (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them) with every migration applied; the Sponsor Logo repository on app_api_runtime over verified TLS; synthetic rows only; G8 (E2E) is not executed: the Web is not changed by PR-L2-5d-2; globalThis.fetch is replaced by a recording stub; the API and CSP setting agreement is TC-API-006-105 and the revision check of SPEC-180 13.2 is not implemented (SEC-WEB-026); the PUBLISH revalidation of 021 (PR-L2-5d-3) is in tests/db/l2-5d-sponsor-logo-publication-api.test.ts",
+      "preconditions": "Independent real PG17 database (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them) with every migration applied; the Sponsor Logo repository on app_api_runtime over verified TLS; synthetic rows only; G8 (E2E) is not executed: no production-equivalent Web + Hono API + Business Database harness exists in this repository yet (the E2E suite is the UI mock of TST-E2E-004, the non-mock Web factories fail closed and the admin Sponsor Logo screen PG-ADM-027 is not implemented); the case stays required for the G8 gate (TST-COV-005) and is not reported as passed (Issue #211); globalThis.fetch is replaced by a recording stub; the API and CSP setting agreement is TC-API-006-105 and the revision check of SPEC-180 13.2 is not implemented (SEC-WEB-026); the PUBLISH revalidation of 021 (PR-L2-5d-3) is in tests/db/l2-5d-sponsor-logo-publication-api.test.ts",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -52652,7 +52652,7 @@
         "API-ADM-CNT-021"
       ],
       "db_constraint_names": [],
-      "preconditions": "Independent real PG17 database (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them) with every migration applied; createApp with the Sponsor Logo repository on app_api_runtime over verified TLS, a stub Principal source and the in-memory rate limit; synthetic rows only; G8 (E2E) is not executed: the Web is not changed by PR-L2-5d-3",
+      "preconditions": "Independent real PG17 database (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them) with every migration applied; createApp with the Sponsor Logo repository on app_api_runtime over verified TLS, a stub Principal source and the in-memory rate limit; synthetic rows only; G8 (E2E) is not executed: no production-equivalent Web + Hono API + Business Database harness exists in this repository yet (the E2E suite is the UI mock of TST-E2E-004, the non-mock Web factories fail closed and the admin Sponsor Logo screen PG-ADM-027 is not implemented); the case stays required for the G8 gate (TST-COV-005) and is not reported as passed (Issue #211)",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -52700,7 +52700,7 @@
         "API-ADM-CNT-021"
       ],
       "db_constraint_names": [],
-      "preconditions": "Independent real PG17 database (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them) with every migration applied; the Sponsor Logo repository on app_api_runtime over verified TLS; synthetic rows only; G8 (E2E) is not executed: the Web is not changed by PR-L2-5d-2 or PR-L2-5d-3",
+      "preconditions": "Independent real PG17 database (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them) with every migration applied; the Sponsor Logo repository on app_api_runtime over verified TLS; synthetic rows only; G8 (E2E) is not executed: no production-equivalent Web + Hono API + Business Database harness exists in this repository yet (the E2E suite is the UI mock of TST-E2E-004, the non-mock Web factories fail closed and the admin Sponsor Logo screen PG-ADM-027 is not implemented); the case stays required for the G8 gate (TST-COV-005) and is not reported as passed (Issue #211)",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": "The setup identity holds the Logo row FOR UPDATE; both writers are seen waiting on a lock (pg_stat_activity wait_event_type Lock) before COMMIT",
@@ -52737,7 +52737,7 @@
         "API-ADM-CNT-021"
       ],
       "db_constraint_names": [],
-      "preconditions": "Independent real PG17 database (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them) with every migration applied; the Sponsor Logo repository on app_api_runtime over verified TLS; synthetic rows only; G8 (E2E) is not executed: the Web is not changed by PR-L2-5d-2 or PR-L2-5d-3; the repository is called directly",
+      "preconditions": "Independent real PG17 database (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them) with every migration applied; the Sponsor Logo repository on app_api_runtime over verified TLS; synthetic rows only; G8 (E2E) is not executed: no production-equivalent Web + Hono API + Business Database harness exists in this repository yet (the E2E suite is the UI mock of TST-E2E-004, the non-mock Web factories fail closed and the admin Sponsor Logo screen PG-ADM-027 is not implemented); the case stays required for the G8 gate (TST-COV-005) and is not reported as passed (Issue #211); the repository is called directly",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -52779,7 +52779,7 @@
         "API-ADM-CNT-021"
       ],
       "db_constraint_names": [],
-      "preconditions": "Independent real PG17 database (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them) with every migration applied; the Sponsor Logo repository on app_api_runtime over verified TLS; synthetic rows only; G8 (E2E) is not executed: the Web is not changed by PR-L2-5d-2 or PR-L2-5d-3; the repository is called directly",
+      "preconditions": "Independent real PG17 database (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them) with every migration applied; the Sponsor Logo repository on app_api_runtime over verified TLS; synthetic rows only; G8 (E2E) is not executed: no production-equivalent Web + Hono API + Business Database harness exists in this repository yet (the E2E suite is the UI mock of TST-E2E-004, the non-mock Web factories fail closed and the admin Sponsor Logo screen PG-ADM-027 is not implemented); the case stays required for the G8 gate (TST-COV-005) and is not reported as passed (Issue #211); the repository is called directly",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -52824,7 +52824,7 @@
         "API-ADM-CNT-021"
       ],
       "db_constraint_names": [],
-      "preconditions": "Independent real PG17 database (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them) with every migration applied; the Sponsor Logo repository on app_api_runtime over verified TLS; synthetic rows only; G8 (E2E) is not executed: the Web is not changed by PR-L2-5d-2 or PR-L2-5d-3; faults: REVOKE INSERT on app.audit_events, a trigger in a private schema (40001, 53300, P0001), a refused connection and a wrapped pool of the harness that resets the connection (ECONNRESET, no SQLSTATE) on the Audit insert only; for the deadline cases a 4.5 s BEFORE trigger (pg_sleep) on two writes of the transaction and a wrapped pool whose retry connection never comes; HTTP cases through createApp with a recording auditWriteFailures; PR-L2-5d-3 adds the publication command and a pool that loses the COMMIT acknowledgement",
+      "preconditions": "Independent real PG17 database (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them) with every migration applied; the Sponsor Logo repository on app_api_runtime over verified TLS; synthetic rows only; G8 (E2E) is not executed: no production-equivalent Web + Hono API + Business Database harness exists in this repository yet (the E2E suite is the UI mock of TST-E2E-004, the non-mock Web factories fail closed and the admin Sponsor Logo screen PG-ADM-027 is not implemented); the case stays required for the G8 gate (TST-COV-005) and is not reported as passed (Issue #211); faults: REVOKE INSERT on app.audit_events, a trigger in a private schema (40001, 53300, P0001), a refused connection and a wrapped pool of the harness that resets the connection (ECONNRESET, no SQLSTATE) on the Audit insert only; for the deadline cases a 4.5 s BEFORE trigger (pg_sleep) on two writes of the transaction and a wrapped pool whose retry connection never comes; HTTP cases through createApp with a recording auditWriteFailures; PR-L2-5d-3 adds the publication command and a pool that loses the COMMIT acknowledgement",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -52869,7 +52869,7 @@
         "API-ADM-CNT-021"
       ],
       "db_constraint_names": [],
-      "preconditions": "Independent real PG17 database (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them) with every migration applied; the Sponsor Logo repository on app_api_runtime over verified TLS; synthetic rows only; G8 (E2E) is not executed: the Web is not changed by PR-L2-5d-2 or PR-L2-5d-3; the repository is called directly",
+      "preconditions": "Independent real PG17 database (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them) with every migration applied; the Sponsor Logo repository on app_api_runtime over verified TLS; synthetic rows only; G8 (E2E) is not executed: no production-equivalent Web + Hono API + Business Database harness exists in this repository yet (the E2E suite is the UI mock of TST-E2E-004, the non-mock Web factories fail closed and the admin Sponsor Logo screen PG-ADM-027 is not implemented); the case stays required for the G8 gate (TST-COV-005) and is not reported as passed (Issue #211); the repository is called directly",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -52906,7 +52906,7 @@
         "API-ADM-CNT-021"
       ],
       "db_constraint_names": [],
-      "preconditions": "Independent real PG17 database (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them) with every migration applied; createApp with the Sponsor Logo repository on app_api_runtime over verified TLS, a stub Principal source and the in-memory rate limit; synthetic rows only; G8 (E2E) is not executed: the Web is not changed by PR-L2-5d-3",
+      "preconditions": "Independent real PG17 database (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them) with every migration applied; createApp with the Sponsor Logo repository on app_api_runtime over verified TLS, a stub Principal source and the in-memory rate limit; synthetic rows only; G8 (E2E) is not executed: no production-equivalent Web + Hono API + Business Database harness exists in this repository yet (the E2E suite is the UI mock of TST-E2E-004, the non-mock Web factories fail closed and the admin Sponsor Logo screen PG-ADM-027 is not implemented); the case stays required for the G8 gate (TST-COV-005) and is not reported as passed (Issue #211)",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
