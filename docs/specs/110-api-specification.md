@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-110
 title: API Specification
-version: 2.41.0
+version: 2.42.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -306,6 +306,17 @@ Response:
 - 超過は `413 PAYLOAD_TOO_LARGE`。
 - file upload APIは本仕様に定義しない。
 
+## 13.1 JSON body encoding
+
+canonical JSON Operation（`Content-Type: application/json`。`charset` を付ける場合は `utf-8` だけ）のrequest bodyは、次に従って文字列にしてからJSONとして解析する。
+
+1. bodyのbyte列を、WHATWG EncodingのUTF-8 decoderをerror mode `fatal` で使ってdecodeする。UTF-8として正しくないbyte列（不正な先頭byte・後続byte、途中で切れた多byte文字、overlong表現、surrogateのUTF-8表現 `ED A0 80`〜`ED BF BF`、U+10FFFFを超える値）を1つでも含むbodyは `400 MALFORMED_REQUEST`（§21、`retryable: false`）とし、U+FFFD（置換文字）への置き換えや該当byteの除去で補正して受け付けない。
+2. 先頭のBOM（`EF BB BF`）は1つだけ読み飛ばし、bodyの一部として扱わない（RFC 8259 §8.1 が受け手に許す扱い）。2つ目以降のBOMは、JSONの文字列の外に残る他のU+FEFFと同じく、JSONの空白ではないため `400 MALFORMED_REQUEST` になる。JSONの文字列の中のU+FEFF（`EF BB BF`）は通常の文字であり、本規則では拒否しない。値としての扱いは各Operationのfield規則に従う。
+3. U+FFFDを正しくUTF-8で表したbyte列（`EF BF BD`）は正しいbyte列であり、本規則では拒否しない。値としての扱いは各Operationのfield規則に従う。
+4. 本規則はJSONのescape（`\uXXXX`）を解く前のbyte列だけを対象とする。escapeで表したlone surrogate（`\uD800` など）の扱いは、各Operationのfield規則（例: `API-AUTH-004`、`SPEC-030` §9.2）に従い、本規則で変えない。
+5. 判定の順序: §13 のsize上限（`413`）、Content-Type（`415 UNSUPPORTED_MEDIA_TYPE`）、本規則とJSONの構文・重複したkey（`400 MALFORMED_REQUEST`）、bodyのZod検証（`400 VALIDATION_FAILED`）の順とする。認証・認可や §24.1 の段階3との前後は、各規定（§18 `API-IDM-011` の4、§46.1 の1など）のままとする。本規則で拒否した要求は、Domain state、Transport Idempotencyの記録（§18.1）、Auditを変えない。
+6. 対象外: Stripe Webhook（§32 `API-WHK-001`。raw bodyのbyte列で署名を検証する）、`SPEC-120` のEmail Provider Webhook、Neon Authへのproxy（`/auth/*`）は、それぞれの規定に従う。
+
 ---
 
 # Part II — Hono RPC / Zod Organization
@@ -498,7 +509,7 @@ listも同じ`data`内に`items/page`を持つ。
 
 | HTTP | Code | 意味 | Retryable |
 |---:|---|---|---|
-| 400 | `MALFORMED_REQUEST` | JSON / syntax（未対応content typeは415 `UNSUPPORTED_MEDIA_TYPE`） | No |
+| 400 | `MALFORMED_REQUEST` | JSON / syntax（bodyがUTF-8として正しくないbyte列を含む場合を含む。§13.1。未対応content typeは415 `UNSUPPORTED_MEDIA_TYPE`） | No |
 | 400 | `VALIDATION_FAILED` | Zod / field validation（`API-IDM-011` の対象Operationの `Idempotency-Key` の欠落・形式不正を含む） | No |
 | 400 | `WEBHOOK_SIGNATURE_INVALID` | Stripe Webhook（§32 `API-WHK-001`）の署名の欠落・不正・timestamp許容時間外、および署名検証の成功の後の拒否（§32 手順5） | No |
 | 401 | `AUTHENTICATION_REQUIRED` | credentialなし / invalid session | 条件付き |
@@ -2839,6 +2850,7 @@ resolveConsistencyReviewCase()
 73. `API-ADM-CNT-001`・`002` は当該Eventを対象とし、Eventが0件なら `404 RESOURCE_NOT_FOUND` とする。`API-ADM-CNT-002` はEvent行を `FOR UPDATE` でlockして判定し、`expected_updated_at` の不一致は `409 STATE_CONFLICT`、省略時は後勝ち、body片方と現在値を合わせた期間の違反は `422 DOMAIN_RULE_VIOLATION`、値が変わらないbodyは更新せず `200` のNOOP（Auditは `NOOP`）、同じkeyで同じ内容の再送は判定せず `200` で現在のEventを返す。更新とNOOPのAuditは同じtransactionで書き、書けなければrollbackする（`UCR-110-030`）。
 74. Sponsor Logoの管理Operation（`API-ADM-CNT-017`〜`021`）は §47.1 に従う。`display_name`・`image_url`・`link_url` はtrimしてから検証してtrim後の値を保存し、反する値（空白だけの値、lone surrogateを含む値、`SEC-WEB-026` の形に反するURL）は補正せず `400 VALIDATION_FAILED` とする。PATCHの `null` は `link_url` だけを受け付ける。管理のlist・detailはEventが0件なら `items: []`・`404` とする。作成はEventが0件なら `409 STATE_CONFLICT`（2件以上は `500`）で行・記録・Auditを作らず、省略した `link_url` は `null`、`sort_order` は `0` とする。同じ `Idempotency-Key` で同じ内容の再送は判定の順序に進まず（Eventの件数、state、`expected_updated_at`、許可origin、NOOPを判定しない）、行を変えず、記録とAuditを新たに書かずに `200` で現在の詳細を返す。PATCHは行を `FOR UPDATE` でlockし、`404`、`ARCHIVED` の `409`、`expected_updated_at` の不一致の `409`、Bodyに `image_url` があれば許可originの照合（外れは `422`）、指定した編集Fieldの値（trim後）がすべて現在と同じなら `200` のNOOP（UPDATEせず `updated_at` を進めず、lockして判定したtransactionで記録と `NOOP` のAuditを書く）、それ以外は更新の順に判定する。`publication` は行を `FOR UPDATE` でlockし、`404`、許可しないcurrent state（既に目標stateの場合を含む）の `409`、`expected_updated_at` の不一致の `409`、`PUBLISH` の保存値と許可originの再検証の `422`、遷移の順に判定し、NOOPはない。許可originの照合が要る要求は、許可originの設定が不正なら `503 TEMPORARY_UNAVAILABLE`、空の設定ならどの画像も `422` とする。`published_at` は `PUBLISH` のたびに設定し直し、他のactionとPATCHは保持する。Auditは同じtransactionで書いて失敗したらrollbackし、名称・URL・Idempotency-Key・`expected_updated_at` の値を写さず、認可を通った後の `400`・`404`・`409`・`422`・`503` と同じkeyのreplayでは書かない（`UCR-110-032`）。
 75. `API-PUR-CART-001` は、transaction Aでlock後に読めたItemのうち、販売条件の判定で `NOT_PUBLIC_OR_NOT_FOUND`（`API-PUR-ELG-001`）に当たらないItemの属するEventが2つ以上あれば（非公開と不存在の参照は比べず、応答で区別しない）、他のItemの販売条件・`currency`・§28 の名称と金額の上限の判定より先に、Order・Allocation・replay記録を残さずに `422 DOMAIN_RULE_VIOLATION`（`details: null`）とし、Eventごとに別のOrderへ分けない（`SPEC-030` `BR-ORD-021`、`UCR-030-007`）。`API-ADM-CNT-002` は、CR・LFを含む `name` を `400 VALIDATION_FAILED` で拒否し、どのfieldも変更しない（`SPEC-030` `BR-EVT-006`、`UCR-030-008`）。
+76. canonical JSON Operationは、UTF-8として正しくないbyte列（不正な先頭byte、途中で切れた多byte文字、overlong表現、surrogateのUTF-8表現を含む）を含むbodyを、U+FFFDへ置き換えて受け付けず `400 MALFORMED_REQUEST` とし、Domain state・Transport Idempotencyの記録・Auditを変えない。先頭のBOM 1つは読み飛ばし、正しい多byte文字（U+FFFDそのものを含む）は受け付ける（§13.1、`UCR-110-033`）。
 
 ---
 
@@ -3411,6 +3423,21 @@ retry count / backoff / queue / operator RunbookはSPEC-150。本書§48.5はSPE
 - 変更しない場合の影響: Sponsor Logoの作成・編集・公開状態の変更の振る舞いが実装の計画だけで決まり、仕様から期待値を導けない。FAQ・Announcementと同じ管理画面で、同じ操作の結果が資源によって食い違いうる。`SPEC-160` §37 の文言のままでは、Sponsor Logoの認可後の拒否にAuditがないことが仕様違反に見える。
 - 影響を受ける可能性がある仕様書: SPEC-160（§37 のSponsor Logoの行、§59 の80。本改訂で反映。§36.1 は既にSponsor Logoを含む）、SPEC-140（`SEC-WEB-026`、CSPの `img-src`。変更不要）、SPEC-180（§13.2 `SPONSOR_IMAGE_ALLOWED_ORIGINS`。変更不要）、SPEC-100（`DB-SAL-002`・`DB-TIM-004`・`DB-IDM-002`。変更不要）、SPEC-130（`PG-ADM-027`・§57。変更不要。管理画面はtrim前の値を送ってよい）、SPEC-170（`TC-API-006-003`〜`006`。本文の変更は不要で、Test Case IDは実装のWork Planが割り当てる）、SPEC-200（`ACC-BIZ-028`。変更不要）。
 - 範囲外として残す事項: 実装とそのTest。Idempotency-Keyの `400` と段階3の前後（`API-IDM-011` の4のとおりOperationごとの実装に委ねる）。Eventの更新（`API-ADM-CNT-002`）のNOOPを `API-IDM-004` のただし書きに含めるか（`UCR-110-030` の範囲）。APIとCSPの許可originの設定revisionの照合（`SEC-WEB-026`・`SPEC-180` §13.2 の既存の要求のまま）。Auditの書込みの失敗の観測（`SPEC-160` §36・§42 の既存の要求のまま）。
+
+### UCR-110-033 — INCORPORATED
+
+- **Status:** `INCORPORATED`。本改訂（v2.42.0）で §13.1（新設）、§21 の `MALFORMED_REQUEST` の行、§61 Acceptance 76へ反映した（プロジェクト所有者の決定、2026-12-29。`SPEC-000` §8。Issue #201）。新しいerror code・State・Capability・Operation・DB列は追加していない（`400 MALFORMED_REQUEST` は §21 の既存のcodeである）。現在の契約は本文を正とし、以下の要求はその経緯の記録である。
+- 対象: SPEC-110 §13（§13.1 を新設）、§21、§61。`SPEC-140` `SEC-API-015`（malformed JSONをBusiness inputとして処理しない）と `SEC-API-022`（§21 を参照する）は、本改訂と矛盾せず、変更を要しない。
+- 現在の仕様（改訂前）: §21 の `MALFORMED_REQUEST` は「JSON / syntax」とだけ定め、JSONのbodyがUTF-8として正しくないbyte列（不正な先頭byte、途中で切れた多byte文字、overlong表現、surrogateのUTF-8表現 `ED A0 80` など）を含む場合を定めていなかった。`UCR-030-001` と Issue #64 は、この扱いを「API全体の契約」として範囲外にしていた。先頭のBOMの扱いも定めていなかった。実装は、不正なbyte列をU+FFFDへ置き換えた文字列をJSONとして解析し、置き換えた値がbodyのZod検証を通れば成功として保存していた（Pull Request #200 のレビューで検出）。
+- 要求する変更（決定）:
+  1. canonical JSON Operationのbodyは、WHATWG EncodingのUTF-8 decoderをerror mode `fatal` で使ってdecodeし、失敗したbodyを `400 MALFORMED_REQUEST` とする。U+FFFDへの置き換えや該当byteの除去で補正して受け付けない。
+  2. 先頭のBOM 1つは読み飛ばして受け付ける。2つ目以降のBOMはJSONの空白ではないため `400 MALFORMED_REQUEST` とする。改訂前の実装（`Request.text()`、Node.js 24）は先頭のBOMを2つまで除いて受け付けていたため、BOMを2つ付けたbodyは本改訂から `400` になる。JSONの文字列の中のU+FEFFは通常の文字であり、本規則の対象ではない。
+  3. 判定の順序（`413` → `415` → `400 MALFORMED_REQUEST` → `400 VALIDATION_FAILED`）と、拒否した要求がDomain state・Transport Idempotencyの記録・Auditを変えないことは、既存の `MALFORMED_REQUEST` と同じとする。
+  4. JSONのescapeで表したlone surrogate（`UCR-030-001`、Issue #64）、Webhook（§32、`SPEC-120`）、Neon Authへのproxyは対象外とする。
+- 検討した別案: (A) BOMを付けたbodyも `400 MALFORMED_REQUEST` とする案（RFC 8259 §8.1 は送り手にBOMを付けないことを求めるが、受け手が無視することも許す。改訂前に受け付けていた要求が新たに `400` になり、ログインの識別子の読み取り〔`SPEC-140` `SEC-ABU-024`〕の実装が先頭のBOM 1つを読み飛ばすことと扱いが分かれるため、採らなかった）。(B) 置き換えたまま受け付け、各OperationのZodでU+FFFDを拒否する案（利用者が正しく送ったU+FFFDと区別できず、全fieldに規則を足すことになる）。(C) `400 VALIDATION_FAILED` とする案（fieldの値の誤りではなく、bodyの符号化の誤りであり、`SEC-API-022` の「invalid JSON / syntax」に当たる。RFC 8259 §8.1 はJSON textをUTF-8と定める）。(D) `415 UNSUPPORTED_MEDIA_TYPE` とする案（Content-Typeは正しく、中身の誤りなので当たらない）。
+- 理由: 置き換えを許すと、`SPEC-030` §9.2・`BR-SAL-010`・§46.1 などが禁じる「U+FFFDへの置き換えによる補正」が、JSONの解析より前の段階で起き、置き換えた値がbodyの検証を通れば、成功応答とともに送った値と異なる値が保存される。`SEC-API-015` はmalformed JSONをBusiness inputとして処理しないことを求めている。既存の `MALFORMED_REQUEST` の範囲を明確にするだけであり、SemVerはMINOR（受け付ける入力を狭める明確化。`UCR-030-001`、`UCR-180-004` の前例と同じ）とした。
+- 変更しない場合の影響: canonical JSON Operationで、不正なbyte列をU+FFFDへ置き換えた値が当該Operationのbodyの検証を通る場合（ProfileやSponsor Logoの表示名、Eventの名称、Announcementの題名など、文字列のfieldの値の中に不正なbyte列がある場合）、要求が `2xx` で受け付けられ、送った値と異なる値が保存されうる。置き換えた値が検証を通らない場合（Orderの取消・Checkoutのように厳密な `{}` を求めるOperationや、fieldの名前の中に不正なbyte列がある場合など）は、同じ符号化の誤りが `400 MALFORMED_REQUEST` ではなく `400 VALIDATION_FAILED` になる。実装ごとに拒否・置換の扱いが分かれる。
+- 影響を受ける可能性がある仕様書: SPEC-140（`SEC-API-015`・`022`。変更不要）、SPEC-170（Test Case IDは実装のWork Planが割り当てる。本文の変更は不要）、SPEC-200（変更不要）。
 
 ### UCR-070-004 — INCORPORATED（SPEC-070起票）
 

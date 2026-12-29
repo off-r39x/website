@@ -4460,8 +4460,12 @@
     },
     {
       "rule_id": "SEC-API-015",
-      "code_paths": ["apps/api/src/api", "packages/api-contract/src/schemas/errors.ts"],
-      "test_case_ids": ["TC-DEV-API-003-050"],
+      "code_paths": [
+        "apps/api/src/api",
+        "packages/api-contract/src/schemas/errors.ts",
+        "apps/api/src/api/middleware/json.ts"
+      ],
+      "test_case_ids": ["TC-DEV-API-003-050", "TC-SEC-API-015-001", "TC-SEC-API-015-002"],
       "notes": "Backend foundation only; does not assert completion of business flows or live Provider contracts"
     },
     {
@@ -4853,7 +4857,9 @@
         "TC-API-004-305",
         "TC-SEC-API-022-003",
         "TC-API-003-205",
-        "TC-API-003-207"
+        "TC-API-003-207",
+        "TC-SEC-API-015-001",
+        "TC-SEC-API-015-002"
       ],
       "notes": "Foundation audit repair; local synthetic evidence does not assert live-provider or release readiness; PR-L1-2e-1b review (PR #151): a path with no state-changing Operation answers 405 / 404 even without an Origin, not the Origin 403."
     },

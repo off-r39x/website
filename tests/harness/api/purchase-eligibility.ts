@@ -229,7 +229,10 @@ export interface EligibilityRig {
   principalReads(): number;
   send(path: string, init?: RequestInit): Promise<Response>;
   /** POST the eligibility path with a raw string body (so duplicate keys and malformed JSON can be sent). */
-  postRaw(body: string, headers?: Record<string, string>): Promise<Response>;
+  postRaw(
+    body: string | Uint8Array<ArrayBuffer>,
+    headers?: Record<string, string>,
+  ): Promise<Response>;
   /** POST the eligibility path with a JSON-serialised body. */
   post(body: unknown, headers?: Record<string, string>): Promise<Response>;
 }
