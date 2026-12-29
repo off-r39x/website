@@ -679,6 +679,10 @@ describe("TC-API-006-403 the body of API-ADM-CNT-021 cannot assign the Publicati
     ["event_id", "1"],
     ["id", "1"],
     ["logo_ref", ref(0xa02)],
+    ["display_name", "合成スポンサー"],
+    ["image_url", "https://logos.example.com/a.png"],
+    ["link_url", null],
+    ["sort_order", 1],
   ];
   for (const [field, value] of FIELDS)
     it(`TC-API-006-403 a ${field} in the body of 021 is 400 VALIDATION_FAILED and the store is not called`, async () => {

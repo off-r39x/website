@@ -22426,7 +22426,7 @@
         "PR-L2-5a: GET and PATCH /api/v1/admin/event (API-ADM-CNT-001 / 002, UCR-110-030) share one http_route template, the 45th, so the list has 45 templates in all (44 with the Sponsor Logo templates of PR-L2-5d-1 and the Announcement templates of PR-L2-5c-1; rows 4o and 4p, a 403 for a verified Principal with no Role); the change is by the specification (new Operations), not by the implementation",
         "PR-L2-5c-1: http_route takes 44 templates with GET /api/v1/admin/announcements and GET /api/v1/admin/announcements/:announcement_ref (after the two Sponsor Logo templates of PR-L2-5d-1)",
         "PR-L2-5b-1: GET /api/v1/admin/faqs (API-ADM-CNT-003) and GET /api/v1/admin/faqs/:faq_ref (API-ADM-CNT-004) are the 46th and 47th templates, so the list has 47 templates in all (with the Sponsor Logo templates of PR-L2-5d-1, the Announcement templates of PR-L2-5c-1 and the admin Event template of PR-L2-5a; rows 4q and 4r, a FAQ list and a FAQ detail 403 for a verified Principal with no Role); the change is by the specification (new Operations), not by the implementation",
-        "PR-L2-5d-3: the publication template of API-ADM-CNT-021 is an allowed http_route value (row 4y)"
+        "PR-L2-5d-3: the publication template of API-ADM-CNT-021 is the 48th template, so the list has 48 templates in all; it is an allowed http_route value (row 4y)"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -51705,8 +51705,8 @@
         405
       ],
       "expected_domain_postconditions": [
-        "The registry holds GET (017, self_read) and POST (019, admin_mutation) /api/v1/admin/sponsor-logos and GET (018, self_read) and PATCH (020, admin_mutation, resource reference logo_ref) /api/v1/admin/sponsor-logos/:logo_ref once each and no other Sponsor Logo route; both templates are logged http_route values; the classifier gives a trailing slash, a sub-path, a sibling path and a DELETE or PUT nothing",
-        "The mounted methods of the two paths are GET, POST and PATCH (no DELETE, PUT or catch-all); PUT, PATCH and DELETE on the collection and PUT, POST and DELETE on a Logo are 405 with Allow GET, HEAD, POST and GET, HEAD, PATCH; .../{ref}/delete, remove, extra and the singular path are 404; the repository has list, detail, create and update and no function that deletes, removes or purges",
+        "The registry holds GET (017, self_read) and POST (019, admin_mutation) /api/v1/admin/sponsor-logos and GET (018, self_read) and PATCH (020, admin_mutation, resource reference logo_ref) /api/v1/admin/sponsor-logos/:logo_ref once each (with the publication route of 021 below) and no other Sponsor Logo route; these templates are logged http_route values; the classifier gives a trailing slash, a sub-path, a sibling path and a DELETE or PUT nothing",
+        "The mounted methods of the collection and Logo paths are GET, POST and PATCH (no DELETE, PUT or catch-all); PUT, PATCH and DELETE on the collection and PUT, POST and DELETE on a Logo are 405 with Allow GET, HEAD, POST and GET, HEAD, PATCH; .../{ref}/delete, remove, extra and the singular path are 404; the repository has list, detail, create, update and changePublication and no function that deletes, removes or purges",
         "PR-L2-5d-3: POST /api/v1/admin/sponsor-logos/:logo_ref/publication (021, admin_mutation, resource reference logo_ref) is registered once, is a logged http_route value and is the only mounted method of that path (other methods 405 with Allow POST; a sub-path is 404); the repository also has changePublication"
       ],
       "expected_db_postconditions": [],
@@ -52464,7 +52464,7 @@
         500
       ],
       "expected_domain_postconditions": [
-        "The five allowed pairs of action and state succeed and the seven others are 409 STATE_CONFLICT; PUBLISH refuses stored values the Input rules refuse (422); published_at is set by PUBLISH only; a row the response schema refuses is 500 for every action (plan v1.8.2); no hard delete"
+        "The five allowed pairs of action and state succeed and the seven others are 409 STATE_CONFLICT; PUBLISH refuses stored values the Input rules refuse (422); published_at is set by PUBLISH only; a row the response schema refuses is 500 for every action (PUBLISH, ARCHIVE and UNPUBLISH on a DRAFT and RESTORE_DRAFT on an ARCHIVED row in (j); plan v1.8.2); no hard delete"
       ],
       "expected_db_postconditions": [
         "One COMMITTED Audit Event and one replay record in the transaction of the change; a refusal changes no table"

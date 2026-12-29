@@ -332,6 +332,7 @@ describe("TC-API-006-005 API-ADM-CNT-021 moves a Sponsor Logo along the allowed 
     ["PUBLISH", "DRAFT"],
     ["ARCHIVE", "DRAFT"],
     ["UNPUBLISH", "DRAFT"],
+    ["RESTORE_DRAFT", "ARCHIVED"],
   ] as const)
     it(`TC-API-006-005 (j) ${action} on a ${state} row whose published_at is out of range is 500 INTERNAL_ERROR, judged right after the lock: not a repair and not a 409, with no row, record or Audit Event changed (API-ADM-READ-004)`, async () => {
       await seed(state);
