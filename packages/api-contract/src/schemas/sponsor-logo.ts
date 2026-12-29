@@ -26,7 +26,7 @@ const storedUrlSchema = z
 const storedTimestampSchema = isoUtcTimestampSchema.refine((value) => !value.startsWith("0000-"));
 
 /**
- * SPEC-110 §47.1 Sponsor Logo detail (API-ADM-CNT-017 / 018): nine keys, all required, strict. No Internal ID and no Event
+ * SPEC-110 §47.1 Sponsor Logo detail (API-ADM-CNT-017 / 018, and the answer of 019 / 020): nine keys, all required, strict. No Internal ID and no Event
  * (SPEC-110 §8, §55). `link_url` and `published_at` are nullable, never optional. A PUBLISHED Logo has `published_at`.
  */
 export const adminSponsorLogoDetailSchema = z
