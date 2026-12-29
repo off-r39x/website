@@ -74,7 +74,7 @@ async function seed(anchorMs: number): Promise<string> {
     ref: ref(0x63),
     name: "Synthetic goods before the period",
     description: "Synthetic goods description",
-    unitAmount: "9007199254740993",
+    unitAmount: "99999999",
     startsAt: iso(anchorMs + DAY),
     endsAt: iso(anchorMs + 2 * DAY),
     purchaseLimit: 3,
@@ -135,7 +135,7 @@ describe("TC-API-010-004 listGoods (API-PUB-010, API-PUB-GDS-001, API-PUB-GDS-00
     ]);
   });
 
-  it("maps the other columns: unit_amount as a lossless decimal string, description null kept, times as UTC ISO with milliseconds, purchase limit", async () => {
+  it("maps the other columns: unit_amount as a decimal string (the DB-MNY-003 limit 99,999,999), description null kept, times as UTC ISO with milliseconds, purchase limit", async () => {
     const anchor = (await dbNow(admin)).getTime();
     await seed(anchor);
     const result = await repo.listGoods();
@@ -145,7 +145,7 @@ describe("TC-API-010-004 listGoods (API-PUB-010, API-PUB-GDS-001, API-PUB-GDS-00
       publicRef: ref(0x63),
       name: "Synthetic goods before the period",
       description: "Synthetic goods description",
-      unitAmount: "9007199254740993",
+      unitAmount: "99999999",
       currency: "JPY",
       salesStartsAt: iso(anchor + DAY),
       salesEndsAt: iso(anchor + 2 * DAY),
