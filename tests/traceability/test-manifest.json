@@ -52200,7 +52200,8 @@
         503
       ],
       "expected_domain_postconditions": [
-        "201 creates a DRAFT with trimmed values, link_url NULL, sort_order 0, published_at NULL; a replay of the same trimmed body is 200 with the current detail, also with two Events or an ARCHIVED row; another body is 409; 200 code points is created and 201 is 400; outside origins 422, invalid setting 503, no Event 409, two Events 500"
+        "201 creates a DRAFT with trimmed values, link_url NULL, sort_order 0, published_at NULL; a replay of the same trimmed body is 200 with the current detail, also with two Events or an ARCHIVED row; another body is 409; 200 code points is created and 201 is 400; outside origins 422, invalid setting 503, no Event 409, two Events 500",
+        "A replay does not judge the allowed origin: with an empty setting (422 on a first request) and an invalid one (503) the same key and body is 200 with the same detail and adds no row, record or Audit Event"
       ],
       "expected_db_postconditions": [
         "One row, one Audit Event and one replay record (SPONSOR_LOGO) on success; refusals and replays change no table; app_api_runtime has no DELETE"
@@ -52253,7 +52254,8 @@
         503
       ],
       "expected_domain_postconditions": [
-        "Only the sent fields change and state and published_at stay; ARCHIVED, stale and year 0000 expected_updated_at are 409, unknown 404; image origin 422 or 503 even for the current URL; current values (spaces included) are a NOOP; a replay is 200 with the current detail; a stored invalid URL is 500 until corrected; two Events do not matter"
+        "Only the sent fields change and state and published_at stay; ARCHIVED, stale and year 0000 expected_updated_at are 409, unknown 404; image origin 422 or 503 even for the current URL; current values (spaces included) are a NOOP; a replay is 200 with the current detail; a stored invalid URL is 500 until corrected; two Events do not matter",
+        "A replay of a PATCH with image_url does not judge the allowed origin: with an empty setting (422 on a first request) and an invalid one (503) the same key and body is 200 with the same detail and adds no row, record or Audit Event"
       ],
       "expected_db_postconditions": [
         "A change moves updated_at forward; a NOOP keeps the row and updated_at and writes one record; refusals and replays change no table"
@@ -52405,7 +52407,8 @@
       "fault_points": [],
       "expected_http": [],
       "expected_domain_postconditions": [
-        "A refused detail is stored_value_invalid for create, update, NOOP and both replays; refusals never ask for the detail; the repository has list, detail, create and update only"
+        "A refused detail is stored_value_invalid for create, update, NOOP and both replays; refusals never ask for the detail; the repository has list, detail, create and update only",
+        "The order of a first execution: with a refused origin, no Event is still no_event, and a stale expected_updated_at or an ARCHIVED row is still conflict"
       ],
       "expected_db_postconditions": [
         "No table changes"

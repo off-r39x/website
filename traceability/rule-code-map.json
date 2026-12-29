@@ -2375,7 +2375,8 @@
         "TC-PG-PUB-001-213",
         "TC-SEC-WEB-016-601",
         "TC-SEC-WEB-017-601",
-        "TC-PG-XFN-001-626"
+        "TC-PG-XFN-001-626",
+        "TC-API-006-204"
       ],
       "notes": "implementation mapping only: UI mock shell (not API/DB/provider coverage)"
     },
@@ -3062,7 +3063,8 @@
         "TC-API-006-206",
         "TC-API-006-204",
         "TC-API-006-207",
-        "TC-API-006-006"
+        "TC-API-006-006",
+        "TC-API-006-402"
       ],
       "notes": "implementation mapping only: Sponsor image origin validation for img-src, no-referrer images and the name fallback for a CSP-blocked image, and https-only images outside the UI mock (a same-origin path only from the mock build flag); the Sponsor image and link URL shape (absolute https, no userinfo, non-standard port, query, fragment, IP literal, localhost or .local host, or control character) is re-checked in the UI as defence in depth because the external link is not covered by the CSP; the image origin allowlist (SPONSOR_IMAGE_ALLOWED_ORIGINS) is normalised by one rule for the CSP img-src and for the API, which refuses API-PUB-012 with a 503 when a PUBLISHED Logo image origin is outside it or the setting is invalid; the build/deployment check that the API and the Pages img-src carry the same setting revision (SPEC-180 section 13.2, TC-API-006-006) is not implemented: a UCR defines the revision and the deploy CI adds the check; the Administrator Sponsor Logo responses (API-ADM-CNT-017 / 018) also check the shape: the admin response is checked for the shape too, while the allowed origin and the length are not looked at; PR-L2-5d-2 API-ADM-CNT-019 / 020 Sponsor Logo create and update (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): the administration write checks the trimmed URL form and length and, for the image, the allowed origin; the server fetches nothing"
     },
@@ -3223,7 +3225,9 @@
         "TC-API-006-102",
         "TC-API-006-501",
         "TC-API-006-003",
-        "TC-API-006-006"
+        "TC-API-006-006",
+        "TC-API-006-203",
+        "TC-API-006-204"
       ],
       "notes": "implementation mapping only: sponsor_logos display name, image URL and link URL length CHECKs and the published_at requirement; URL shape validation belongs to the API; PR-L2-3: the PUBLISHED condition of the Sponsor Logo read (API-PUB-012); PR-L2-5d-1 API-ADM-CNT-017 / 018 Sponsor Logo admin reads (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): the admin reads show a row as stored, including one the public read refuses; PR-L2-5d-2 API-ADM-CNT-019 / 020 Sponsor Logo create and update (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): the write rules are validated before the database CHECKs"
     },
@@ -4041,7 +4045,12 @@
         "apps/api/src/api/services/role-assignment-mutation.ts",
         "packages/db/src/transactions/role-assignments.ts"
       ],
-      "test_case_ids": ["TC-AR-ROLE-007-001", "TC-API-ADM-ROL-002-002", "TC-API-ADM-ROL-003-002"],
+      "test_case_ids": [
+        "TC-AR-ROLE-007-001",
+        "TC-API-ADM-ROL-002-002",
+        "TC-API-ADM-ROL-003-002",
+        "TC-API-006-401"
+      ],
       "notes": "PR-L2-4b Role Assignment grant / deactivation (G1 unit / G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; G8 not executed): the denial Audit Event is written by the server operation after the current Authentication / Authorization evaluation: the guard's Capability denial only once a Business Profile is resolved, the service's refusals after the in-transaction decision; never on a client's say-so"
     },
     {
@@ -4062,7 +4071,8 @@
         "TC-API-006-004",
         "TC-API-006-402",
         "TC-API-006-505",
-        "TC-API-006-506"
+        "TC-API-006-506",
+        "TC-API-006-006"
       ],
       "notes": "before/after/changed_fields/safe_change_summary only from per-operation change specs (enum, public ref, integer), accepted only for the operation IDs the spec lists; the first operation spec is PROVISION.INITIAL_DATA_SEED (initial-data/targets.ts); PR-L2-4b Role Assignment grant / deactivation (G1 unit / G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; G8 not executed): change spec: role, state and the target Profile's Public Reference only; PR-L2-5d-2 API-ADM-CNT-019 / 020 Sponsor Logo create and update (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): the Audit Event is written in the transaction of the change or of the NOOP record, with field names and states only"
     },
@@ -4088,7 +4098,8 @@
         "TC-API-006-004",
         "TC-API-006-402",
         "TC-API-006-505",
-        "TC-API-006-506"
+        "TC-API-006-506",
+        "TC-API-006-504"
       ],
       "notes": "Writer inserts on the caller transaction client; audit insert failure rolls back the business write; PR-L2-4b Role Assignment grant / deactivation (G1 unit / G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; G8 not executed): the Audit Event is written in the transaction of the Role Assignment; PR-L2-5a Event update (API-ADM-CNT-002): the Audit Event is written in the transaction of the Event update, and an insert failure that ends the transaction is reported as audit_write_failed, logged as observability.audit.write_failed and counted in r39x_audit_write_failures_total (SPEC-160 §42, OBS-ALT-035); PR-L2-5d-2 API-ADM-CNT-019 / 020 Sponsor Logo create and update (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): the Audit Event is written in the transaction of the change or of the NOOP record, with field names and states only"
     },
@@ -4216,7 +4227,7 @@
         "apps/api/src/api/app.ts",
         "apps/api/src/api/middleware/principal.ts"
       ],
-      "test_case_ids": ["TC-SEC-AZ-013-050"],
+      "test_case_ids": ["TC-SEC-AZ-013-050", "TC-API-006-401"],
       "notes": "Backend foundation only; does not assert completion of business flows or live Provider contracts"
     },
     {
@@ -4357,7 +4368,8 @@
         "TC-DB-AUTH-001-002",
         "TC-DB-AUTH-001-009",
         "TC-API-009-008",
-        "TC-API-004-301"
+        "TC-API-004-301",
+        "TC-API-006-302"
       ],
       "notes": "Backend foundation only; does not assert completion of business flows or live Provider contracts; PR-L1-2e-1a API-ORD-003 owner Order detail (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): createSelfOrderStatusRpc is the one builder the server mounts and AppType unions; PR-L1-2e-1b API-ORD-001 owner Order list (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): the list GET is in the same builder"
     },
@@ -5039,7 +5051,8 @@
         "TC-API-003-204",
         "TC-SEC-API-022-003",
         "TC-SEC-API-029-202",
-        "TC-SEC-API-029-203"
+        "TC-SEC-API-029-203",
+        "TC-API-006-402"
       ],
       "notes": "implementation mapping only: owner-scoped eligibility in the UI mock test double (no DB / idempotency write) and the browser side (shown to verified owners only, never persisted, re-read on session change); not API coverage (TC-API-005-001 not executed). PR-L1-2b-1: the DB read repository for API-PUR-ELG-001 (packages/db/src/transactions/purchase-eligibility.ts, one lock-free statement); not the route, the domain judgement or the response, and not live PG evidence by itself; PR-L1-2b-2 implementation mapping only: Cache-Control private, no-store on every response of API-PUR-ELG-001 and no write to the business DB (TC-API-005-208 real PG17 runs in CI, not executed locally); not the full SEC-API-029 evidence, G8 not executed; PR-L1-2e-1a API-ORD-003 owner Order detail (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): no internal ID, Stripe ID or address in the body; PR-L1-2e-1b API-ORD-001 owner Order list (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): an item has no receipt, entitlement, internal ID or other Profile data; PR-L1-2e-1b review (PR #151): a read that takes POST is not counted as a state-changing registration.; PR-L1-2e-3 API-ORD-002 (G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; the Provider side is a test double, G8 and G9 not executed): no Session ID, Attempt reference, Case reference or Internal ID in a response; PR-L2-4a API-ADM-ROL-001 Role Assignment list (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): no Email, display name, Auth Subject or Internal ID in an item"
     },
@@ -5249,7 +5262,8 @@
         "TC-RLM-005-225",
         "TC-API-004-209",
         "TC-API-004-307",
-        "TC-API-004-309"
+        "TC-API-004-309",
+        "TC-API-006-304"
       ],
       "notes": "Shared rate limit (UCR-140-003) implementation mapping; synthetic evidence only, Railway ingress/Redis external facts (SPEC-180 §17.2) are not asserted"
     },
@@ -5536,14 +5550,15 @@
         "TC-API-004-205",
         "TC-API-004-304",
         "TC-API-004-306",
-        "TC-SEC-API-029-201"
+        "TC-SEC-API-029-201",
+        "TC-API-006-302"
       ],
       "notes": "Shared rate limit (UCR-140-003) implementation mapping; synthetic evidence only, Railway ingress/Redis external facts (SPEC-180 §17.2) are not asserted; PR-L1-2b-2 implementation mapping only: API-PUR-ELG-001 registered as self_read in the route registry; G8 not executed; PR-L1-2e-1a API-ORD-003 owner Order detail (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): API-ORD-003 registered as self_read; PR-L1-2e-1b API-ORD-001 owner Order list (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): API-ORD-001 registered as self_read"
     },
     {
       "rule_id": "API-RLC-002",
       "code_paths": ["packages/security/src/rate-limit/operations.ts"],
-      "test_case_ids": ["TC-RLM-007-001", "TC-API-007-004"],
+      "test_case_ids": ["TC-RLM-007-001", "TC-API-007-004", "TC-API-006-302"],
       "notes": "Shared rate limit (UCR-140-003) implementation mapping; synthetic evidence only, Railway ingress/Redis external facts (SPEC-180 §17.2) are not asserted"
     },
     {
@@ -6193,7 +6208,8 @@
         "TC-RLM-004-294",
         "TC-RLM-004-298",
         "TC-API-ADM-CNT-009-002",
-        "TC-API-006-304"
+        "TC-API-006-304",
+        "TC-API-006-301"
       ],
       "notes": "Shared rate limit (UCR-140-003) implementation mapping; synthetic evidence only, Railway ingress/Redis external facts (SPEC-180 §17.2) are not asserted; PR-L2-4b Role Assignment grant / deactivation (G1 unit / G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; G8 not executed): role_assignment class: target Profile shared by ROL-002 and ROL-003; PR-L2-5d-2 API-ADM-CNT-019 / 020 Sponsor Logo create and update (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): Stage 3 of API-ADM-CNT-020 is per logo_ref, after authorization and validation; API-ADM-CNT-019 has no resource rule"
     },
@@ -6901,7 +6917,8 @@
         "apps/api/src/api/routes/self-orders.ts",
         "apps/api/src/api/routes/self-order-cancel.ts",
         "apps/api/src/api/routes/self-order-checkout.ts",
-        "apps/api/src/api/routes/admin-roles.ts"
+        "apps/api/src/api/routes/admin-roles.ts",
+        "apps/api/src/api/routes/admin-sponsor-logos.ts"
       ],
       "test_case_ids": [
         "TC-API-004-204",
@@ -6911,7 +6928,8 @@
         "TC-API-IDM-011-003",
         "TC-API-IDM-011-301",
         "TC-DEV-API-007-001",
-        "TC-API-ADM-ROL-002-007"
+        "TC-API-ADM-ROL-002-007",
+        "TC-API-006-303"
       ],
       "notes": "implementation mapping only: PR-L1-2d: API-PUR-ENTRY-001 mounts requireTransportIdempotency on the ENTRY purchase start route (synthetic evidence only; real PG17 TC-API-004-206/207 run in CI, G8 and Provider Contract Smoke are not executed); replay record primitives exist in packages/db; PR-L1-2e-3 API-ORD-002 (G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; the Provider side is a test double, G8 and G9 not executed): the Idempotency-Key is checked after authentication, authorization and the owner-safe lookup; PR-L2-4b Role Assignment grant / deactivation (G1 unit / G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; G8 not executed): Idempotency-Key of ROL-002 / 003 judged after the caller"
     },
@@ -6950,7 +6968,8 @@
         "TC-API-004-204",
         "TC-CON-001-015",
         "TC-API-004-302",
-        "TC-API-004-303"
+        "TC-API-004-303",
+        "TC-API-006-301"
       ],
       "notes": "implementation mapping only: PR-L1-2d: API-PUR-ENTRY-001 mounts requireTransportIdempotency on the ENTRY purchase start route (synthetic evidence only; real PG17 TC-API-004-206/207 run in CI, G8 and Provider Contract Smoke are not executed); replay record primitives exist in packages/db"
     },
@@ -7406,7 +7425,8 @@
         "TC-API-ADM-ROL-003-004",
         "TC-API-006-003",
         "TC-API-006-004",
-        "TC-API-006-502"
+        "TC-API-006-502",
+        "TC-API-006-505"
       ],
       "notes": "implementation mapping only: replay record primitives exist in packages/db; no business Operation mounts them yet; the minimal transaction is for an Operation that succeeds without a business update; PR-L1-2c Entry purchase start transaction (G3 DB, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): the record is written in the business transaction; a lost COMMIT acknowledgement is commit_unknown and the same key converges; PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): an already released Order is a NOOP success that leaves a record; a rejection rolls back to a savepoint and leaves none; the release no longer returns early on a matching record: it judges the current Order state (SPEC-110 section 30); PR-L1-2e-3 API-ORD-002 (G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; the Provider side is a test double, G8 and G9 not executed): the minimal transactions: the record before the Provider operation and the NOOP success of a CANCELED Order; PR-L2-4b Role Assignment grant / deactivation (G1 unit / G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; G8 not executed): Role Assignment grant / deactivation replay record; PR-L2-5d-2 API-ADM-CNT-019 / 020 Sponsor Logo create and update (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): the replay record is claimed before the row lock and written with the change"
     },
@@ -10668,7 +10688,7 @@
     {
       "rule_id": "SEC-AZ-010",
       "code_paths": ["apps/api/src/api/routes/admin-roles.ts"],
-      "test_case_ids": ["TC-AR-ROLE-007-001"],
+      "test_case_ids": ["TC-AR-ROLE-007-001", "TC-API-006-401"],
       "notes": "PR-L2-4b Role Assignment grant / deactivation (G1 unit / G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; G8 not executed): Capability denial of ROL-001 / 002 / 003"
     },
     {
@@ -10862,7 +10882,7 @@
     {
       "rule_id": "SPEC-110-46.1-10",
       "code_paths": ["apps/api/src/api/middleware/public-content-guard.ts"],
-      "test_case_ids": ["TC-SEC-AZ-009-001"],
+      "test_case_ids": ["TC-SEC-AZ-009-001", "TC-API-006-401"],
       "notes": "PR-L2-5-0 L2-5 common helper (G1 unit / G3 DB / G5 security, synthetic evidence; G8 not executed): the Capability denial of the public content administration is audited as PRIVILEGED_OPERATION_DENIED, and no Audit is written after authorization for 400 / 404 / 409"
     },
     {
@@ -10887,7 +10907,12 @@
         "apps/api/src/api/middleware/public-content-guard.ts",
         "apps/api/src/api/services/capability-denial.ts"
       ],
-      "test_case_ids": ["TC-SEC-AZ-009-001", "TC-API-ADM-CNT-009-201", "TC-API-ADM-CNT-009-202"],
+      "test_case_ids": [
+        "TC-SEC-AZ-009-001",
+        "TC-API-ADM-CNT-009-201",
+        "TC-API-ADM-CNT-009-202",
+        "TC-API-006-401"
+      ],
       "notes": "PR-L2-5-0 L2-5 common helper (G1 unit / G3 DB / G5 security, synthetic evidence; G8 not executed): public_content.manage is required; the guard decides on the server-side Principal, never on the request"
     },
     {
@@ -11087,7 +11112,7 @@
     {
       "rule_id": "API-ADM-READ-002",
       "code_paths": ["packages/db/src/transactions/admin-sponsor-logos.ts"],
-      "test_case_ids": ["TC-API-006-501"],
+      "test_case_ids": ["TC-API-006-501", "TC-API-006-206"],
       "notes": "PR-L2-5d-1 API-ADM-CNT-017 / 018 Sponsor Logo admin reads (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): DRAFT and ARCHIVED rows are returned by the admin reads only"
     },
     {
@@ -11140,7 +11165,8 @@
         "TC-API-006-003",
         "TC-API-006-004",
         "TC-API-006-301",
-        "TC-API-006-504"
+        "TC-API-006-504",
+        "TC-API-006-207"
       ],
       "notes": "管理の Public Content の保存値の検査。資源ごとの対応は code_paths と TC を参照; PR-L2-5d-2 API-ADM-CNT-019 / 020 Sponsor Logo create and update (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): the detail of a create, an update, a NOOP and a replay is checked against the response schema before the commit; a refused one leaves nothing and is 500"
     },
@@ -11269,7 +11295,14 @@
         "packages/db/src/transactions/webhook-receipts.ts",
         "packages/db/src/transactions/announcements.ts"
       ],
-      "test_case_ids": ["TC-DB-TIM-004-004", "TC-DB-TIM-004-005", "TC-DB-TIM-004-006"],
+      "test_case_ids": [
+        "TC-DB-TIM-004-004",
+        "TC-DB-TIM-004-005",
+        "TC-DB-TIM-004-006",
+        "TC-API-006-202",
+        "TC-API-006-206",
+        "TC-API-006-503"
+      ],
       "notes": "Issue #184 (G1 unit / G3 DB, synthetic evidence; G8 not executed): the text of a timestamptz value (the millisecond wire value and the microsecond cursor sort key / Receipt version) is produced only by timestampWireSql and timestampMicrosecondSql, which return 'out-of-range' for an instant outside years 0001-9999 or not finite (BC, year 10000 or later, +-infinity) instead of a wrong four-digit year or NULL; the response schema, the cursor encoder and versionOf refuse that text (SPEC-110 section 21, 500); in-range output is byte-identical to the previous to_char forms"
     },
     {
