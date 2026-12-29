@@ -86,6 +86,10 @@ const input = (
   acceptsDetail: () => true,
 });
 
+// The Event row lock statement. pg_stat_activity keeps only the first track_activity_query_size bytes (1024 by default), so
+// its trailing FOR UPDATE is cut off: it is recognised by its opening select list, which only that statement has.
+const LOCKING_SELECT = /^\s*select\s+app\.events\.id::text\s+as\s+row_id\b/i;
+
 /**
  * Runs `first` up to the barrier (its row locked, not yet updated), then `second` until it waits on a lock of the statement that
  * matches `waitsOn`, then releases the barrier and returns both results.
@@ -133,7 +137,7 @@ describe("TC-API-ADM-CNT-002-007 overlapping updates are serialised by the Event
     const [one, two] = await overlapped(
       input({ name: "synthetic first" }, KEY, expected),
       input({ name: "synthetic second" }, OTHER_KEY, expected),
-      /for update/i,
+      LOCKING_SELECT,
     );
     expect(one.status).toBe("updated");
     expect(two).toEqual({ status: "conflict" });
@@ -146,7 +150,7 @@ describe("TC-API-ADM-CNT-002-007 overlapping updates are serialised by the Event
     const [one, two] = await overlapped(
       input({ name: "synthetic first" }, KEY),
       input({ name: "synthetic second" }, OTHER_KEY),
-      /for update/i,
+      LOCKING_SELECT,
     );
     expect([one.status, two.status]).toEqual(["updated", "updated"]);
     expect(await storedName()).toBe("synthetic second");

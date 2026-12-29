@@ -236,10 +236,11 @@ export function adminEventRig(options: AdminEventRigOptions = {}): AdminEventRig
       ...(options.omitStore ? {} : { events }),
     },
   });
+  // The resource key input is `kind NUL canonical reference` (API-RLC-007: kind `event`, the fixed identifier `event`).
   const eventKey = createCounterKeyFactory(TEST_HMAC_KEY, 1).key(
     "admin_mutation.resource",
     "resource",
-    "event",
+    "event\0event",
   );
   const patchRaw: AdminEventRig["patchRaw"] = (body, key = KEY, headers = {}) =>
     base.send(ADMIN_EVENT_PATH, { method: "PATCH", headers: patchHeaders(key, headers), body });
