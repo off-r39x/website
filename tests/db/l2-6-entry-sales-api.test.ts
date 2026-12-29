@@ -1134,3 +1134,49 @@ describe("TC-API-ADM-ENT-SALES-003-027 an Offering that already cannot be answer
     expect(await salesWorldCounts(admin)).toEqual({ records: 0, audits: 0 });
   });
 });
+
+// ---- TC-API-ADM-ENT-SALES-003-030 / 031 ---------------------------------------------------------------------------------
+// The check-in window has the same gap: the CHECK checkin_opens_at < checkin_closes_at (SPEC-100 §15.1) is judged on
+// microseconds, so a window inside one millisecond is stored but cannot be shown by the response (plan v1.10).
+
+describe("TC-API-ADM-ENT-SALES-003-030 a change that would leave a check-in window the response cannot show is 500 before the commit: nothing is written and the key is not used up (SPEC-110 §48.1, §18.1 API-IDM-004, DEV-API-003)", () => {
+  it("TC-API-ADM-ENT-SALES-003-030 checkin_closes_at .000500 and checkin_opens_at .000 in the same second: (a) 500, the row, the replay records and the Audit Events are as they were; (b) the same key and body is 500 again, still with nothing written; (c) the same key with another body is 200, not 409", async () => {
+    const { actor, offering } = await scene({ checkinClosesAt: "2026-12-20T09:00:00.000500Z" });
+    const before = await fullRow(offering.id);
+    const body = { checkin_opens_at: "2026-12-20T09:00:00.000Z" };
+
+    await expectInternalError(await appFor(actor).update(offering.ref, body));
+    expect.soft(await fullRow(offering.id)).toEqual(before);
+    expect.soft(await salesWorldCounts(admin)).toEqual({ records: 0, audits: 0 });
+
+    await expectInternalError(await appFor(actor).update(offering.ref, body));
+    expect.soft(await fullRow(offering.id)).toEqual(before);
+    expect.soft(await salesWorldCounts(admin)).toEqual({ records: 0, audits: 0 });
+
+    const other = await appFor(actor).update(offering.ref, {
+      checkin_opens_at: "2026-12-20T08:59:59.999Z",
+    });
+    expect(other.status).toBe(200);
+    expect(await salesWorldCounts(admin)).toEqual({ records: 1, audits: 1 });
+  });
+});
+
+describe("TC-API-ADM-ENT-SALES-003-031 an Offering whose check-in window already cannot be shown is not written to: a NOOP and a change of another field are 500 before the commit (SPEC-110 §48.1, §18.1 API-IDM-004, SPEC-160 OBS-AUD-012)", () => {
+  it("TC-API-ADM-ENT-SALES-003-031 with checkin_opens_at .000100 and checkin_closes_at .000900 in one millisecond: (a) a NOOP (the current name) and (b) a sales_capacity change are 500; the row and updated_at are unchanged and there is no replay record and no Audit Event, NOOP included", async () => {
+    const { actor, offering } = await scene({
+      checkinOpensAt: "2026-12-20T09:00:00.000100Z",
+      checkinClosesAt: "2026-12-20T09:00:00.000900Z",
+    });
+    const before = await fullRow(offering.id);
+
+    await expectInternalError(await appFor(actor).update(offering.ref, { name: "合成 入場券 元" }));
+    expect.soft(await fullRow(offering.id)).toEqual(before);
+    expect.soft(await salesWorldCounts(admin)).toEqual({ records: 0, audits: 0 });
+
+    await expectInternalError(
+      await appFor(actor).update(offering.ref, { sales_capacity: 8 }, OTHER_KEY),
+    );
+    expect(await fullRow(offering.id)).toEqual(before);
+    expect(await salesWorldCounts(admin)).toEqual({ records: 0, audits: 0 });
+  });
+});

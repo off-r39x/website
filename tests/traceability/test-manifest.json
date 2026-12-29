@@ -52007,6 +52007,79 @@
       "critical": false
     },
     {
+      "test_case_id": "TC-API-ADM-ENT-SALES-003-030",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": ["API-ADM-ENT-SALES-003", "API-IDM-004", "DEV-API-003"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ENT-SALES-003"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); the Offering repository and routes as app_api_runtime over verified TLS (tests/harness/api/entry-sales-rig.ts salesDbApp, tests/harness/db/entry-sales-fixtures.ts); synthetic rows (reserved example.test addresses) written by the administrator connection; every result is read back on the administrator connection; written before the detail schema compares the check-in window in PR-L2-6 (plan v1.10)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [500, 200],
+      "expected_domain_postconditions": [
+        "a change that leaves checkin_opens_at and checkin_closes_at in the same millisecond is 500 INTERNAL_ERROR (details null, no data; not 422 or 503); the same key and body is 500 again; the same key with another body is 200, not 409 IDEMPOTENCY_KEY_REUSED"
+      ],
+      "expected_db_postconditions": [
+        "after each 500: 0 replay records, 0 Audit Events (COMMITTED, NOOP, REJECTED), every column of the Offering including updated_at unchanged; after the 200: 1 record and 1 Audit Event"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-API-ADM-ENT-SALES-003-031",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": ["API-ADM-ENT-SALES-003", "API-IDM-004", "DEV-API-003", "OBS-AUD-012"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ENT-SALES-003"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); the Offering repository and routes as app_api_runtime over verified TLS (tests/harness/api/entry-sales-rig.ts salesDbApp, tests/harness/db/entry-sales-fixtures.ts); synthetic rows (reserved example.test addresses) written by the administrator connection; every result is read back on the administrator connection; written before the detail schema compares the check-in window in PR-L2-6 (plan v1.10)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [500],
+      "expected_domain_postconditions": [
+        "on a row whose check-in opening and closing are in one millisecond, a NOOP and a change of sales_capacity are 500 INTERNAL_ERROR"
+      ],
+      "expected_db_postconditions": [
+        "0 replay records, 0 Audit Events (NOOP included), every column of the Offering including updated_at unchanged"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-API-ADM-ENT-SALES-003-032",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": ["API-ADM-ENT-SALES-003", "DEV-API-003"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ENT-SALES-003"],
+      "db_constraint_names": [],
+      "preconditions": "Recording Entry Offering store (tests/harness/api/entry-sales-rig.ts); synthetic values; no database, clock or network; written before the detail schema compares the check-in window in PR-L2-6 (plan v1.10)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [],
+      "expected_domain_postconditions": [
+        "the respondable and entryOfferingDetailSchema both refuse a check-in opening equal to (same millisecond) or after the closing, and both accept a 1 ms window and a null on either or both ends"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
       "test_case_id": "TC-BR-SAL-002-001",
       "level": "Integration",
       "suite": "db",
