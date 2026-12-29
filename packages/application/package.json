@@ -9,6 +9,7 @@
     "./reconciliation": "./src/reconciliation.ts",
     "./notification": "./src/notification.ts",
     "./review-case": "./src/review-case.ts",
+    "./entry-confirmation": "./src/entry-confirmation.ts",
     "./checkout-reconciliation": "./src/checkout-reconciliation.ts"
   },
   "scripts": {
