@@ -13,7 +13,9 @@
 // result. A refusal rolls back to the SAVEPOINT (the transaction commits empty: no record, no Audit Event, API-IDM-004); the denial
 // Audit Event is written by `recordDenial` in its own short transaction afterwards (SPEC-160 section 36.3). A 23514 after the
 // re-evaluation is a defect of the judgement: it is thrown (500, rolled back), never turned into a 422 (SPEC-110 section 50); this repository writes no log of its own for it
-// (the generic `transaction()` log carries the sqlstate; naming the constraint there is a follow-up). The body is never
+// (the generic `transaction()` log carries the sqlstate; naming the constraint there is a follow-up). When the Audit Event insert of
+// this transaction is what ended it, `update` answers `audit_write_failed` after the rollback, and the caller logs and counts it once
+// (SPEC-160 sections 36.1 / 42). The body is never
 // spread into the statement: the columns come from the table of FIELDS below. The judgement is made on microseconds but the answer
 // carries milliseconds, so on the updated and the NOOP path the row read back is asked `respondable` before the COMMIT: a no throws,
 // and the whole transaction rolls back (no write, no record, no Audit Event; API-IDM-004). A stored instant outside years
@@ -23,7 +25,11 @@ import { performance } from "node:perf_hooks";
 import { isCapacityAtLeastReserved, isCurrencyChangeAllowed } from "@off-r39x/domain";
 import type { Pool, PoolClient } from "pg";
 import { defineAuditChange, insertAuditEvent } from "../audit-events.ts";
-import { isDatabaseTemporaryFailure, typeDirectQueryFailure } from "../errors.ts";
+import {
+  DatabaseUnavailableError,
+  isDatabaseTemporaryFailure,
+  typeDirectQueryFailure,
+} from "../errors.ts";
 import {
   claimTransportIdempotency,
   setTransportIdempotencyResult,
@@ -130,7 +136,19 @@ export type EntryOfferingRule = "period" | "capacity" | "currency";
 export type EntryOfferingUpdateResult =
   | { status: "updated" | "noop" | "replay"; offering: EntryOfferingAdminRow }
   | { status: "rule_violation"; rule: EntryOfferingRule; counters: EntryOfferingCounters }
-  | { status: "reused" | "not_found" | "stale" | "commit_unknown" | "unavailable" };
+  | { status: "reused" | "not_found" | "stale" | "commit_unknown" | "unavailable" }
+  /**
+   * SPEC-160 §36.1 / §42: the Audit Event insert failed, so the whole update rolled back. `temporary` is a temporary database
+   * failure; the caller records the Audit persistence failure (OBS-ALT-035).
+   */
+  | { status: "audit_write_failed"; failure: "temporary" | "unexpected" };
+
+/**
+ * The errors the Audit Event insert threw, over every attempt of transaction(). Only the error that ends the transaction counts as
+ * an Audit persistence failure (SPEC-160 §42): an insert that failed and then succeeded on a retry, or an attempt that failed
+ * elsewhere after it, does not.
+ */
+type AuditFailures = WeakSet<object>;
 
 export type EntryOfferingOperationId =
   | "API-ADM-ENT-SALES-001"
@@ -485,6 +503,7 @@ function precedes(
 async function updateOnce(
   client: PoolClient,
   input: EntryOfferingUpdateInput,
+  audit: AuditFailures,
 ): Promise<EntryOfferingUpdateResult> {
   await client.query(`SAVEPOINT ${SAVEPOINT}`);
   // DB-IDM-002: the replay record is claimed before any business row is locked.
@@ -614,27 +633,29 @@ async function updateOnce(
     afterState: SaleControlStateValue,
     changedFields: readonly AuditField[],
   ) =>
-    insertAuditEvent(client, {
-      auditEventType: "PRIVILEGED_OPERATION",
-      actorType: "ADMINISTRATOR",
-      actorRef: input.actorProfileRef,
-      effectiveRole: "ADMINISTRATOR",
-      capability: CAPABILITY,
-      operationId: OPERATION,
-      operationExecutionId: input.audit.operationExecutionId,
-      requestId: input.audit.requestId,
-      targetType: "ENTRY_TICKET_OFFERING",
-      targetRef: input.offeringRef,
-      preconditionResult: "PASSED",
-      auditResult: result,
-      transportIdempotencyFp: null,
-      change: ENTRY_AUDIT_CHANGE.change({
-        beforeState: locked.sale_control_state,
-        afterState,
-        changedFields,
-        summary,
+    recordingAuditFailure(audit, () =>
+      insertAuditEvent(client, {
+        auditEventType: "PRIVILEGED_OPERATION",
+        actorType: "ADMINISTRATOR",
+        actorRef: input.actorProfileRef,
+        effectiveRole: "ADMINISTRATOR",
+        capability: CAPABILITY,
+        operationId: OPERATION,
+        operationExecutionId: input.audit.operationExecutionId,
+        requestId: input.audit.requestId,
+        targetType: "ENTRY_TICKET_OFFERING",
+        targetRef: input.offeringRef,
+        preconditionResult: "PASSED",
+        auditResult: result,
+        transportIdempotencyFp: null,
+        change: ENTRY_AUDIT_CHANGE.change({
+          beforeState: locked.sale_control_state,
+          afterState,
+          changedFields,
+          summary,
+        }),
       }),
-    });
+    );
 
   if (assigned.length === 0) {
     // Nothing changes: no UPDATE, `updated_at` stays, the success is recorded as NOOP (UCR-160-008 (2)).
@@ -679,6 +700,25 @@ async function updateOnce(
   if (updated === undefined) throw new Error("Entry Offering vanished");
   if (!input.respondable(updated)) throw new EntryOfferingUnrespondableError();
   return { status: "updated", offering: updated };
+}
+
+/** The insert's error is thrown again unchanged, so the transaction rolls back as before (SPEC-160 §36.1). */
+async function recordingAuditFailure(
+  audit: AuditFailures,
+  insert: () => Promise<void>,
+): Promise<void> {
+  try {
+    await insert();
+  } catch (error) {
+    if (typeof error === "object" && error !== null) audit.add(error);
+    throw error;
+  }
+}
+
+/** Whether the error that ended the transaction is one the Audit Event insert threw (transaction() may wrap it as the cause). */
+function endedByAuditInsert(audit: AuditFailures, error: unknown): boolean {
+  const thrown = error instanceof DatabaseUnavailableError ? error.cause : error;
+  return typeof thrown === "object" && thrown !== null && audit.has(thrown);
 }
 
 export function createEntryOfferingAdminRepository(pool: Pool) {
@@ -731,18 +771,22 @@ export function createEntryOfferingAdminRepository(pool: Pool) {
 
     /**
      * API-ADM-ENT-SALES-003. Order of statements: see the head of this file. `commit_unknown` is a lost COMMIT answer (the same key
-     * settles it as a replay) and `unavailable` a temporary database failure; any other failure (a CHECK violation, an Audit Event
-     * that cannot be written: 42501) throws.
+     * settles it as a replay), `unavailable` a temporary database failure and `audit_write_failed` an Audit Event that could not be
+     * inserted (rolled back); any other failure (a CHECK violation) throws.
      */
     async update(input: EntryOfferingUpdateInput): Promise<EntryOfferingUpdateResult> {
       checkUpdate(input);
+      const audit: AuditFailures = new WeakSet();
       try {
-        const done = await transaction(pool, (client) => updateOnce(client, input), {
+        const done = await transaction(pool, (client) => updateOnce(client, input, audit), {
           queryName: UPDATE_QUERY,
         });
         return done.status === "committed" ? done.value : { status: "commit_unknown" };
       } catch (error) {
-        if (isDatabaseTemporaryFailure(error)) return { status: "unavailable" };
+        const temporary = isDatabaseTemporaryFailure(error);
+        if (endedByAuditInsert(audit, error))
+          return { status: "audit_write_failed", failure: temporary ? "temporary" : "unexpected" };
+        if (temporary) return { status: "unavailable" };
         throw error;
       }
     },

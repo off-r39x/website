@@ -4,6 +4,8 @@
 // (the guard); the lock, the freshness check, the period / capacity / currency judgement and the write are the store's one transaction
 // (SPEC-110 §48.1). A 409 / 422 after authorization is audited here, after that transaction ended, in the store's own short transaction
 // (SPEC-160 §36.3, UCR-160-008): whether that succeeded changes nothing about the answer, only a flag the route turns into a log event.
+// An update whose own Audit Event could not be written was rolled back by the store (`audit_write_failed`): it is not a refusal, so no
+// denial is written, and the route logs and counts it (SPEC-160 §36.1 / §42).
 import { entryOfferingDetailSchema } from "@off-r39x/api-contract";
 import type { ServiceResult } from "./result.ts";
 
@@ -116,6 +118,7 @@ export interface EntryOfferingAdminStore {
         counters: EntrySalesCounters;
       }
     | { status: "reused" | "not_found" | "stale" | "commit_unknown" | "unavailable" }
+    | { status: "audit_write_failed"; failure: "temporary" | "unexpected" }
   >;
   recordDenial(
     input: EntrySalesDenialStoreInput,
@@ -224,7 +227,8 @@ export type EntryOfferingUpdateOutcome =
       kind: "denied";
       code: "STATE_CONFLICT" | "DOMAIN_RULE_VIOLATION";
       denialFailure: DenialFailure;
-    };
+    }
+  | { kind: "audit_write_failed"; failure: "temporary" | "unexpected" };
 
 /** API-ADM-ENT-SALES-003. */
 export async function updateEntryOffering(
@@ -271,6 +275,8 @@ export async function updateEntryOffering(
       return { kind: "temporary", code: "DATABASE_TEMPORARY_FAILURE" };
     case "commit_unknown":
       return { kind: "commit_unknown" };
+    case "audit_write_failed":
+      return { kind: "audit_write_failed", failure: result.failure };
     case "stale":
       return {
         kind: "denied",

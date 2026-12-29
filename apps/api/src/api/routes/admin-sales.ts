@@ -11,16 +11,16 @@ import {
   entryOfferingUpdateRequestSchema,
 } from "@off-r39x/api-contract";
 import { AuthFailure, type PrincipalStore, type TokenVerifier } from "@off-r39x/auth";
+import type { AuditWriteFailureMetrics } from "@off-r39x/observability";
 import type { Context, MiddlewareHandler } from "hono";
 import { z } from "zod";
-import { actorContext } from "../actor-context.ts";
 import { type ApiEnvironment, ApiFailure } from "../failure.ts";
 import { requireCapability } from "../middleware/capability.ts";
 import { requireTransportIdempotency } from "../middleware/idempotency.ts";
 import { validateJson } from "../middleware/json.ts";
 import { requirePrincipal, requireVerifiedEmail } from "../middleware/principal.ts";
+import { auditWriteFailed } from "../middleware/public-content-guard.ts";
 import { validateQuery } from "../middleware/query.ts";
-import { operationContext } from "../middleware/request-context.ts";
 import {
   type CursorKey,
   defineListCursor,
@@ -83,6 +83,8 @@ export interface AdminSalesRouteDependencies {
     readonly entryOfferingsAdmin?: EntryOfferingAdminStore | undefined;
     /** API-ADM-ENT-SALES-001. Absent => the list fails closed (503), the first page included. */
     readonly listCursorKey?: CursorKey | undefined;
+    /** SPEC-160 §36.3 / §42: counts an Audit Event that could not be written. Absent => not counted. */
+    readonly auditWriteFailures?: AuditWriteFailureMetrics | undefined;
   };
   readonly principalHooks: PrincipalRateLimitHooks | undefined;
 }
@@ -96,25 +98,8 @@ export interface AdminSalesRouteDependencies {
  */
 export function createAdminSalesRoutes(dependencies: AdminSalesRouteDependencies) {
   const { principalHooks } = dependencies;
-  const { auth, entryOfferingsAdmin, listCursorKey, rateLimit } = dependencies.app;
-  // SPEC-160 §36.3: a failed denial Audit Event is an ERROR observability failure; the answer does not change.
-  const auditWriteFailed = (
-    c: Context<ApiEnvironment>,
-    failure: "temporary" | "unexpected",
-  ): void => {
-    c.get("logger")?.log({
-      event_name: "observability.audit.write_failed",
-      level: "ERROR",
-      result: "FAILED",
-      ...(failure === "temporary"
-        ? { failure_class: "TEMPORARY_FAILURE" as const }
-        : { failure_class: null, error_code: "UNEXPECTED_INTERNAL_ERROR" }),
-      is_retry: false,
-      request_id: c.get("requestId"),
-      ...operationContext(c),
-      ...actorContext(c),
-    });
-  };
+  const { auth, entryOfferingsAdmin, listCursorKey, rateLimit, auditWriteFailures } =
+    dependencies.app;
   const executionIdOf = (c: Context<ApiEnvironment>): string =>
     c.get("operationExecutionId") ?? randomUUID();
   /**
@@ -147,7 +132,7 @@ export function createAdminSalesRoutes(dependencies: AdminSalesRouteDependencies
             targetRef: null,
             summary: null,
           });
-          if (failure !== null) auditWriteFailed(c, failure);
+          if (failure !== null) auditWriteFailed(c, failure, operationId, auditWriteFailures);
         }
         throw error;
       }
@@ -289,8 +274,20 @@ export function createAdminSalesRoutes(dependencies: AdminSalesRouteDependencies
               // Never a success; the same key's replay settles it.
               throw new ApiFailure("DATABASE_TEMPORARY_FAILURE");
             case "denied":
-              if (result.denialFailure !== null) auditWriteFailed(c, result.denialFailure);
+              if (result.denialFailure !== null)
+                auditWriteFailed(
+                  c,
+                  result.denialFailure,
+                  "API-ADM-ENT-SALES-003",
+                  auditWriteFailures,
+                );
               throw new ApiFailure(result.code);
+            case "audit_write_failed":
+              // The store rolled the update back first. The answer is the one of a temporary database failure or of a defect.
+              auditWriteFailed(c, result.failure, "API-ADM-ENT-SALES-003", auditWriteFailures);
+              throw new ApiFailure(
+                result.failure === "temporary" ? "DATABASE_TEMPORARY_FAILURE" : "INTERNAL_ERROR",
+              );
           }
         },
       },
