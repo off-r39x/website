@@ -189,13 +189,12 @@ function appFor(pool: Pool = runtime.pool) {
     webOrigin: WEB,
     ready: async () => true,
     rateLimit: trs.rateLimit,
-    logger: createLogger({
-      service: "api",
-      environment: "test",
-      write: (line: string) => {
+    logger: createLogger(
+      { service: "API", environment: "test", actor_type: "ADMINISTRATOR" },
+      (line: string) => {
         records.push(JSON.parse(line) as Record<string, unknown>);
       },
-    } as unknown as Parameters<typeof createLogger>[0]),
+    ),
     auth: {
       verifier: { verify: async () => ({ subject: principal.profile?.authSubject ?? "" }) },
       store: { findByAuthSubject: async () => actor },
