@@ -8,7 +8,9 @@ import { createLogger } from "@off-r39x/observability";
 import { Client, type Pool } from "pg";
 import { createApp } from "../../../apps/api/src/api/app.ts";
 import * as dbPackage from "../../../packages/db/src/index.ts";
-import { principalRow, SUBJECT } from "../api/owner-order-detail.ts";
+import { createRecordingAuditWriteFailureMetrics } from "../api/audit-write-failure-metrics.ts";
+import { principalRow, ref, SUBJECT } from "../api/owner-order-detail.ts";
+import { mutationHeaders, rolePrincipal } from "../api/role-assignment-rig.ts";
 import { syntheticCursorKey } from "../pagination.ts";
 import { createTestRateLimit, peer } from "../rate-limit/api.ts";
 import { prepareFoundationDatabase } from "./foundation.ts";
@@ -128,4 +130,74 @@ export async function corruptFaq(
     [faqRef, value],
   );
   if (result.rowCount !== 1) throw new Error("Expected exactly one row to be updated");
+}
+
+// ---- PR-L2-5b-2: the mutations (API-ADM-CNT-005 / 006) -----------------------------------------------------------------
+
+/** The Business Profile of the Administrator of the mutations: a real row, the idempotency record refers to it. */
+export const ADMIN_PROFILE = ref(0xf01);
+export const ADMIN_SUBJECT = ref(0xfb1);
+
+export async function seedAdminProfile(admin: Client): Promise<void> {
+  await admin.query("DELETE FROM app.business_profiles WHERE public_ref = $1::uuid", [
+    ADMIN_PROFILE,
+  ]);
+  await admin.query(
+    "INSERT INTO app.business_profiles(public_ref, auth_subject) VALUES ($1::uuid, $2::uuid)",
+    [ADMIN_PROFILE, ADMIN_SUBJECT],
+  );
+}
+
+/**
+ * A fresh app (and so a fresh rate limit) with the FAQ repository on `pool`, the denial repository on `denialPool`, a
+ * recording logger and Audit failure metric, signed in as the Administrator of `ADMIN_PROFILE`.
+ */
+export function faqMutationApp(pool: Pool, denialPool: Pool = pool) {
+  const principal = rolePrincipal("admin");
+  const actor: typeof principal = {
+    directory: { authSubject: ADMIN_SUBJECT, emailVerified: true },
+    profile: { id: "1", publicRef: ADMIN_PROFILE, authSubject: ADMIN_SUBJECT },
+    roles: principal.roles,
+  };
+  const records: Record<string, unknown>[] = [];
+  const metrics = createRecordingAuditWriteFailureMetrics();
+  const trs = createTestRateLimit();
+  const app = createApp({
+    webOrigin: "https://web.example.test",
+    ready: async () => true,
+    rateLimit: trs.rateLimit,
+    logger: createLogger(
+      { service: "API", environment: "test", actor_type: "ADMINISTRATOR" },
+      (line: string) => {
+        records.push(JSON.parse(line) as Record<string, unknown>);
+      },
+    ),
+    auth: {
+      verifier: { verify: async () => ({ subject: ADMIN_SUBJECT }) },
+      store: { findByAuthSubject: async () => actor },
+    },
+    ...{
+      faqItems: dbPackage.createFaqItemRepository(pool),
+      capabilityDenials: dbPackage.createCapabilityDenialRepository(denialPool),
+      auditWriteFailures: metrics,
+    },
+  } as unknown as Parameters<typeof createApp>[0]);
+  const send = async (
+    method: "POST" | "PATCH",
+    path: string,
+    body: unknown,
+    key: string,
+  ): Promise<Response> =>
+    app.request(
+      `https://api.example.test${path}`,
+      { method, headers: mutationHeaders(key), body: JSON.stringify(body) },
+      peer(),
+    );
+  return {
+    records,
+    metrics,
+    create: (body: unknown, key: string) => send("POST", "/api/v1/admin/faqs", body, key),
+    update: (faqRef: string, body: unknown, key: string) =>
+      send("PATCH", `/api/v1/admin/faqs/${faqRef}`, body, key),
+  };
 }
