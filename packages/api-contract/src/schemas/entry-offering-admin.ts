@@ -136,5 +136,13 @@ export const entryOfferingDetailSchema = z
     checkin_closes_at: isoUtcTimestampSchema.nullable(),
     updated_at: isoUtcTimestampSchema,
   })
-  .refine(consistent);
+  .refine(consistent)
+  // Same rule for the check-in window: the database CHECK compares microseconds, so a window inside one millisecond is stored
+  // but its two ends are equal here.
+  .refine(
+    (item) =>
+      item.checkin_opens_at === null ||
+      item.checkin_closes_at === null ||
+      item.checkin_opens_at < item.checkin_closes_at,
+  );
 export type EntryOfferingDetail = z.infer<typeof entryOfferingDetailSchema>;
