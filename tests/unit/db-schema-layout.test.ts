@@ -113,7 +113,8 @@ const contract = JSON.parse(readFileSync(contractUrl, "utf8")) as SchemaContract
 // that the count fails until C3).
 // PR-L2-5-0 adds createCapabilityDenialRepository, the Capability denial Audit of API-ADM-CNT-* (SPEC-160 36.3; 33 -> 34).
 // The updated_at fragments of DB-TIM-004 stay inside packages/db and are not exported from the root.
-// PR-L2-5b-1 adds createFaqItemRepository, the reads of API-ADM-CNT-003 / 004 (34 -> 35).
+// PR-L1-3d adds createCheckoutReconciliationRepository (34 -> 35), the four transactions of the Checkout Attempt reconciliation.
+// PR-L2-5b-1 adds createFaqItemRepository, the reads of API-ADM-CNT-003 / 004 (35 -> 36).
 const EXPECTED_ROOT_EXPORTS = [
   "BusinessProfileNotFoundError",
   "DatabaseUnavailableError",
@@ -124,6 +125,7 @@ const EXPECTED_ROOT_EXPORTS = [
   "createCapabilityDenialRepository",
   "createCheckoutAttemptRepository",
   "createCheckoutContinuationRepository",
+  "createCheckoutReconciliationRepository",
   "createCurrentProfileRepository",
   "createDatabase",
   "createEntryPurchaseRepository",
@@ -210,13 +212,13 @@ describe("TC-DEV-DB-001-001 db package public surface", () => {
     expect(contract.schemas.map(([name]) => name)).toContain("app");
   });
 
-  it("TC-DEV-DB-001-001 @off-r39x/db root exports exactly the 35 runtime names", async () => {
+  it("TC-DEV-DB-001-001 @off-r39x/db root exports exactly the 36 runtime names", async () => {
     const rootModule = await import("@off-r39x/db");
 
     // (4) runtime exports only; type-only exports are erased and out of scope. Importing the
     // package must not open a connection: createDatabase is never called here.
     expect(Object.keys(rootModule).sort()).toEqual(EXPECTED_ROOT_EXPORTS);
-    expect(EXPECTED_ROOT_EXPORTS).toHaveLength(35);
+    expect(EXPECTED_ROOT_EXPORTS).toHaveLength(36);
     // The schema is intentionally not part of the root surface.
     expect(rootModule).not.toHaveProperty("businessProfiles");
     expect(rootModule).not.toHaveProperty("roleAssignments");
