@@ -49,6 +49,8 @@ const REFUSED: [string, Record<string, unknown>][] = [
   ["updated_at with an offset", { updated_at: "2026-12-01T09:00:00.000+09:00" }],
   ["published_at infinity", { published_at: "infinity" }],
   ["published_at of an impossible date", { published_at: "2026-02-30T00:00:00.000Z" }],
+  ["updated_at year 0000", { updated_at: "0000-01-01T00:00:00.000Z" }],
+  ["published_at year 0000", { state: "ARCHIVED", published_at: "0000-12-31T23:59:59.999Z" }],
   ["faq_ref nil", { faq_ref: NIL }],
   ["faq_ref max", { faq_ref: MAX }],
   ["faq_ref upper case", { faq_ref: REF.toUpperCase() }],

@@ -22361,7 +22361,8 @@
         "PR-L1-2e-1b: GET /api/v1/self/orders (API-ORD-001, UCR-110-019) is a registered http_route template of the base registry, so the list has 33 templates in all (row 4i, an order list 200); the change is by the specification (a new Operation), not by the implementation",
         "PR-L1-2e-3: http_route takes the 34th template /api/v1/self/orders/:order_ref/cancel, logged for an app given the orderCancellation dependency (POST 200)",
         "PR-L2-4a: GET /api/v1/admin/role-assignments (API-ADM-ROL-001, UCR-110-024) is a registered http_route template of the base registry, so the list has 35 templates in all (row 4j, an admin role assignment list 403 for a verified Principal with no Role); the change is by the specification (a new Operation), not by the implementation",
-        "PR-L2-4b: POST /api/v1/admin/role-assignments (API-ADM-ROL-002) shares the list's http_route template (row 4l, a grant 403 for a verified Principal with no Role) and POST /api/v1/admin/role-assignments/:role_assignment_ref/deactivate (API-ADM-ROL-003) is the 36th template (row 4k, a deactivation 403); the change is by the specification (new Operations), not by the implementation"
+        "PR-L2-4b: POST /api/v1/admin/role-assignments (API-ADM-ROL-002) shares the list's http_route template (row 4l, a grant 403 for a verified Principal with no Role) and POST /api/v1/admin/role-assignments/:role_assignment_ref/deactivate (API-ADM-ROL-003) is the 36th template (row 4k, a deactivation 403); the change is by the specification (new Operations), not by the implementation",
+        "PR-L2-5b-1: GET /api/v1/admin/faqs (API-ADM-CNT-003) and GET /api/v1/admin/faqs/:faq_ref (API-ADM-CNT-004) are registered http_route templates of the base registry, so the list has 42 templates in all (rows 4m and 4n, a FAQ list and a FAQ detail 403 for a verified Principal with no Role); the change is by the specification (new Operations), not by the implementation"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -50969,7 +50970,7 @@
       "expected_http": null,
       "expected_domain_postconditions": [
         "faqListQuerySchema takes only state (three values), limit (1 to 100, default 30) and cursor (1 to 512); unknown, empty, repeated, sort, order_by, offset, page and event_id parameters are refused",
-        "adminFaqListItemSchema (six keys) and adminFaqListResponseSchema are strict; out-of-range or non-millisecond instants, nil / max / upper-case faq_ref, sort_order outside 0..2147483647, another state and PUBLISHED with published_at null are refused; question is only a string and every accepted value comes out unchanged"
+        "adminFaqListItemSchema (six keys) and adminFaqListResponseSchema are strict; out-of-range or non-millisecond instants, instants of year 0000, nil / max / upper-case faq_ref, sort_order outside 0..2147483647, another state and PUBLISHED with published_at null are refused; question is only a string and every accepted value comes out unchanged"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -50999,7 +51000,7 @@
       "expected_http": null,
       "expected_domain_postconditions": [
         "faqRefParamSchema lower-cases an upper-case reference and refuses nil, max, non-UUID and surrounding white space",
-        "adminFaqDetailSchema is strict (created_at, event_id and id are refused), published_at is nullable, the values of TC-API-ADM-CNT-003-001 are refused the same way, and question / answer are only strings returned unchanged"
+        "adminFaqDetailSchema is strict (created_at, event_id and id are refused), published_at is nullable, the values of TC-API-ADM-CNT-003-001 (instants of year 0000 included) are refused the same way, and question / answer are only strings returned unchanged"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -51206,7 +51207,8 @@
         "API-RLC-005",
         "OBS-COR-011",
         "API-ADM-CNT-003",
-        "API-ADM-CNT-004"
+        "API-ADM-CNT-004",
+        "SPEC-110-46.1-10"
       ],
       "system_invariant_ids": [],
       "api_operation_ids": [
@@ -51226,12 +51228,15 @@
         500
       ],
       "expected_domain_postconditions": [
-        "Both routes are registered once as self_read with no resource reference and count no admin_mutation key"
+        "Both routes are registered once as self_read with no resource reference and count no admin_mutation key",
+        "No rate limit counter key holds faq_ref (API-RLC-005, API-RLC-007)"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
       "expected_observability": [
-        "No log line or metric label holds faq_ref, question or answer"
+        "http_route of every http.request.completed record is the route template (/api/v1/admin/faqs or /api/v1/admin/faqs/:faq_ref), and the record holds no raw path with a faq_ref (SPEC-160 section 15)",
+        "No log line holds a question or answer value, for 200, 403, 404 and 500 (SPEC-110 section 46.1 item 10)",
+        "No label of a recorded metric (r39x_audit_write_failures_total) holds faq_ref (OBS-COR-011)"
       ],
       "sensitivity_class": "synthetic",
       "critical": true
