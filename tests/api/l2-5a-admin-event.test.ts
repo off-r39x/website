@@ -139,6 +139,36 @@ describe("TC-API-ADM-CNT-001-003 GET /api/v1/admin/event is guarded, returns the
     }
   });
 
+  it("TC-API-ADM-CNT-001-003 (f2) a stored time in year 0000 is 500 INTERNAL_ERROR, and years 0001 and 9999 are returned unchanged with 200 (SPEC-110 §41 API-ADM-READ-004 item 1)", async () => {
+    for (const key of ["starts_at", "ends_at", "updated_at"] as const) {
+      const r = adminEventRig();
+      r.events.setRead({
+        kind: "found",
+        event: adminEventRow({ [key]: "0000-06-15T03:00:00.000Z" }),
+      });
+      const res = await r.getEvent();
+      expect(await textOf(res), key).not.toContain(EVENT_REF);
+      await expectError(res, 500, "INTERNAL_ERROR", false);
+      expect(r.denials.calls).toEqual([]);
+    }
+    for (const event of [
+      adminEventRow({
+        starts_at: "0001-01-01T00:00:00.000Z",
+        updated_at: "0001-01-01T00:00:00.000Z",
+      }),
+      adminEventRow({
+        ends_at: "9999-12-31T23:59:59.999Z",
+        updated_at: "9999-12-31T23:59:59.999Z",
+      }),
+    ]) {
+      const r = adminEventRig();
+      r.events.setRead({ kind: "found", event });
+      const res = await r.getEvent();
+      expect(res.status).toBe(200);
+      expect((await bodyOf(res)).data).toEqual(event);
+    }
+  });
+
   it("TC-API-ADM-CNT-001-003 (g) a row that breaks only the writing rules is returned unchanged with 200", async () => {
     const event = adminEventRow({
       summary: "a".repeat(100_000),
@@ -293,6 +323,12 @@ describe("TC-API-ADM-CNT-002-002 PATCH /api/v1/admin/event decides in order and 
     expect(accepts?.(adminEventRow({ venue_details: "a\u0007b" }))).toBe(true);
     expect(accepts?.(adminEventRow({ ends_at: "10000-01-01T00:00:00.000Z" }))).toBe(false);
     expect(accepts?.(adminEventRow({ ends_at: "out-of-range" }))).toBe(false);
+    // SPEC-110 §41 API-ADM-READ-004 item 1: a stored time is in the years 0001-9999.
+    for (const key of ["starts_at", "ends_at", "updated_at"] as const) {
+      expect(accepts?.(adminEventRow({ [key]: "0000-06-15T03:00:00.000Z" })), key).toBe(false);
+      expect(accepts?.(adminEventRow({ [key]: "0001-01-01T00:00:00.000Z" })), key).toBe(true);
+      expect(accepts?.(adminEventRow({ [key]: "9999-12-31T23:59:59.999Z" })), key).toBe(true);
+    }
   });
 
   it("TC-API-ADM-CNT-002-002 (h) PUT, POST and DELETE are 405 with Allow GET, HEAD, PATCH; a PATCH without an Origin is 403", async () => {

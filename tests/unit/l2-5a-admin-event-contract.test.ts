@@ -168,6 +168,15 @@ describe("TC-API-ADM-CNT-001-001 the Event detail is a strict object of eleven k
     expect(ok({ ...detail(), name: "" })).toBe(false);
   });
 
+  it("TC-API-ADM-CNT-001-001 (b2) a stored time in year 0000 is refused and years 0001 and 9999 are accepted (SPEC-110 §41 API-ADM-READ-004 item 1: the years 0001-9999)", () => {
+    for (const key of ["starts_at", "ends_at", "updated_at"]) {
+      for (const year0 of ["0000-01-01T00:00:00.000Z", "0000-12-31T23:59:59.999Z"])
+        expect(ok({ ...detail(), [key]: year0 }), `${key} ${year0}`).toBe(false);
+      for (const inRange of ["0001-01-01T00:00:00.000Z", "9999-12-31T23:59:59.999Z"])
+        expect(ok({ ...detail(), [key]: inRange }), `${key} ${inRange}`).toBe(true);
+    }
+  });
+
   it("TC-API-ADM-CNT-001-001 (c) the writing rules are not checked: a very long summary, a padded name and control characters are accepted", () => {
     expect(ok({ ...detail(), summary: "a".repeat(100_000) })).toBe(true);
     expect(ok({ ...detail(), name: "  padded  " })).toBe(true);

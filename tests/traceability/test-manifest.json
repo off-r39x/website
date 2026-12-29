@@ -53308,7 +53308,8 @@
       "fault_points": [],
       "expected_http": null,
       "expected_domain_postconditions": [
-        "adminEventSchema is a strict object of the eleven items that checks form and invariants only (year 10000, a version 0 event_ref, out-of-range times and an empty name are refused; long, padded and control-character values pass); adminEventQuerySchema accepts only {}"
+        "adminEventSchema is a strict object of the eleven items that checks form and invariants only (year 10000, a version 0 event_ref, out-of-range times and an empty name are refused; long, padded and control-character values pass); adminEventQuerySchema accepts only {}",
+        "a stored time (starts_at, ends_at, updated_at) in year 0000 is refused and years 0001 and 9999 are accepted (SPEC-110 section 41 API-ADM-READ-004 item 1; the shared isoUtcTimestampSchema is unchanged, so expected_updated_at in year 0000 stays a 409)"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -53371,7 +53372,8 @@
       "fault_points": [],
       "expected_http": [200, 400, 401, 403, 404, 500, 503],
       "expected_domain_postconditions": [
-        "401 and 403 never call the store and only a Capability refusal records one denial of API-ADM-CNT-001 with no target; without the Event store 503 TEMPORARY_UNAVAILABLE (retryable true); 200 returns the eleven items with no-store; unavailable 503 DATABASE_TEMPORARY_FAILURE, none 404, multiple and a row the schema refuses 500 with retryable:false, details:null, no row value and no denial; writing-rule-only violations are returned"
+        "401 and 403 never call the store and only a Capability refusal records one denial of API-ADM-CNT-001 with no target; without the Event store 503 TEMPORARY_UNAVAILABLE (retryable true); 200 returns the eleven items with no-store; unavailable 503 DATABASE_TEMPORARY_FAILURE, none 404, multiple and a row the schema refuses 500 with retryable:false, details:null, no row value and no denial; writing-rule-only violations are returned",
+        "a stored time in year 0000 is 500 INTERNAL_ERROR (retryable false, no value of the row in the body, no denial Audit); years 0001 and 9999 are returned unchanged with 200"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -53406,7 +53408,8 @@
       "fault_points": [],
       "expected_http": [200, 400, 401, 403, 404, 405, 409, 413, 415, 422, 429, 500, 503],
       "expected_domain_postconditions": [
-        "Authorization comes before body, Stage 3 and key; an invalid body never reaches Stage 3 or the store; the reference event is recorded once; every store result maps to its status and code, both 500s with retryable:false and details:null and no denial audit; acceptsDetail accepts a valid detail and refuses year 10000 and out-of-range; the claim digest ignores key order and the request headers; only the body's edit fields and expected_updated_at are passed on"
+        "Authorization comes before body, Stage 3 and key; an invalid body never reaches Stage 3 or the store; the reference event is recorded once; every store result maps to its status and code, both 500s with retryable:false and details:null and no denial audit; acceptsDetail accepts a valid detail and refuses year 10000 and out-of-range; the claim digest ignores key order and the request headers; only the body's edit fields and expected_updated_at are passed on",
+        "acceptsDetail answers false for a stored time in year 0000 and true for years 0001 and 9999"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
