@@ -956,6 +956,8 @@ describe("TC-API-ADM-ROL-002-009 a grant that finds an assignment whose granted_
     const text = await res.text();
     expect(JSON.parse(text)).toMatchObject({ error: { code: "INTERNAL_ERROR", details: null } });
     expect(text).not.toContain("out-of-range");
+    expect(res.headers.get("X-Request-Id")).toBeTruthy();
+    expect(JSON.parse(text).error.request_id).toBe(res.headers.get("X-Request-Id"));
     expect(await roleRecords(admin, "API-ADM-ROL-002")).toHaveLength(1);
     expect((await roleAuditRows(admin, ADMIN_OPS)).map((row) => row.audit_result)).toEqual([
       "NOOP",
@@ -978,6 +980,8 @@ describe("TC-API-ADM-ROL-003-005 a deactivation of an assignment whose granted_a
     const text = await res.text();
     expect(JSON.parse(text)).toMatchObject({ error: { code: "INTERNAL_ERROR", details: null } });
     expect(text).not.toContain("out-of-range");
+    expect(res.headers.get("X-Request-Id")).toBeTruthy();
+    expect(JSON.parse(text).error.request_id).toBe(res.headers.get("X-Request-Id"));
     expect((await rowsOf(t)).map((row) => row.state)).toEqual(["REVOKED"]);
     expect(await roleRecords(admin, "API-ADM-ROL-003")).toHaveLength(1);
     expect((await roleAuditRows(admin, ADMIN_OPS)).map((row) => row.audit_result)).toEqual([

@@ -1091,6 +1091,8 @@ describe("TC-API-ADM-ROL-001-010 a list page that holds an out-of-range granted_
     const body = JSON.parse(text) as { data?: unknown; error: { code: string; details: unknown } };
     expect(body.error).toMatchObject({ code: "INTERNAL_ERROR", details: null });
     expect(body).not.toHaveProperty("data");
+    expect(res.headers.get("X-Request-Id")).toBeTruthy();
+    expect(body.error).toMatchObject({ request_id: res.headers.get("X-Request-Id") });
     for (const marker of ["out-of-range", "0044-03-15"]) expect(text).not.toContain(marker);
   };
 

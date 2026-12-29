@@ -765,6 +765,8 @@ describe("TC-API-003-213 an Order list page that holds an out-of-range created_a
     const body = JSON.parse(text) as { data?: unknown; error: { code: string; details: unknown } };
     expect(body.error).toMatchObject({ code: "INTERNAL_ERROR", details: null });
     expect(body).not.toHaveProperty("data");
+    expect(res.headers.get("X-Request-Id")).toBeTruthy();
+    expect(body.error).toMatchObject({ request_id: res.headers.get("X-Request-Id") });
     for (const marker of ["out-of-range", "0044-03-15", ...markers])
       expect(text).not.toContain(marker);
   };

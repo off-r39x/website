@@ -840,7 +840,11 @@ describe("TC-PAY-WHK-008-004 a Receipt whose updated_at is outside the years 000
       const { id, raw } = await seeded("FAILED_RETRYABLE", instant);
       const before = await receiptRows(id);
       const rig = rigOn();
-      const { status, error, text } = await errorOf(await rig.post(raw, headers(raw)));
+      const response = await rig.post(raw, headers(raw));
+      const requestId = response.headers.get("X-Request-Id");
+      const { status, error, text } = await errorOf(response);
+      expect(requestId).toBeTruthy();
+      expect(error.request_id).toBe(requestId);
       expect(status).toBe(500);
       expect(error.code).toBe("INTERNAL_ERROR");
       expect(error.details).toBeNull();

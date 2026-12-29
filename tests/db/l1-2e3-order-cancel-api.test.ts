@@ -900,6 +900,8 @@ describe("TC-API-003-215 cancelling an Order whose created_at is out of range co
       const error = await errorOf(res);
       expect(error.code).toBe("INTERNAL_ERROR");
       expect(error.details).toBeNull();
+      expect(res.headers.get("X-Request-Id")).toBeTruthy();
+      expect(error).toMatchObject({ request_id: res.headers.get("X-Request-Id") });
       const after = await observe([order]);
       expectCancelled(after, before, order);
       expect(after.records).toHaveLength(1);

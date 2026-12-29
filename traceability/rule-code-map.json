@@ -6697,7 +6697,9 @@
         "TC-SEC-ERR-003-001",
         "TC-SEC-ERR-003-002",
         "TC-API-004-208",
-        "TC-API-004-308"
+        "TC-API-004-308",
+        "TC-API-003-214",
+        "TC-API-ADM-ROL-001-010"
       ],
       "notes": "implementation mapping only: PR-L1-2d: the ENTRY purchase start route (API-PUR-ENTRY-001) is the first business Operation to use this (synthetic evidence only, G8 not executed)"
     },
