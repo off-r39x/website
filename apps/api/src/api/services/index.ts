@@ -13,6 +13,19 @@ export type RoleAssignmentStore = RoleAssignmentListStore & RoleAssignmentMutati
 export type EntryOfferingAdminStore = EntryOfferingAdminStorePort;
 
 export {
+  type AdminAnnouncementDetailRecord,
+  type AdminAnnouncementListInput,
+  type AdminAnnouncementListRecord,
+  type AdminAnnouncementPosition,
+  type AdminAnnouncementRecord,
+  type AdminAnnouncementState,
+  type AnnouncementAdminStore,
+  adminAnnouncementDetailOf,
+  adminAnnouncementItemOf,
+  listAdminAnnouncements,
+  readAdminAnnouncement,
+} from "./admin-announcements.ts";
+export {
   auditCapabilityDenial,
   type CapabilityDenialActorType,
   type CapabilityDenialFailure,

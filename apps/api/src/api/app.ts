@@ -28,6 +28,7 @@ import {
 import { mountRpcRoutes } from "./rpc.ts";
 import type { ErrorCode } from "./schemas/common.ts";
 import type {
+  AnnouncementAdminStore,
   CapabilityDenialStore,
   CartPurchaseStore,
   CheckoutContinuation,
@@ -79,6 +80,8 @@ export interface AppDependencies {
   roleAssignments?: RoleAssignmentStore;
   /** API-ADM-ENT-SALES-001 / 002 / 003. Absent => the routes fail closed (503). */
   entryOfferingsAdmin?: EntryOfferingAdminStore;
+  /** API-ADM-CNT-009 / 010. Absent => the routes fail closed (503). */
+  announcementAdmin?: AnnouncementAdminStore;
   /** SPEC-160 §36.3: the Audit of a Capability denial of `API-ADM-CNT-*`. Absent => those routes fail closed (503). */
   capabilityDenials?: CapabilityDenialStore;
   /** API-ADM-CNT-017 / 018. Absent => the routes fail closed (503). */
