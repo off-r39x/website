@@ -358,8 +358,16 @@ describe("TC-API-ADM-ENT-SALES-003-034 the period of a row with instants outside
     expect(rows[0]).toMatchObject({
       audit_result: "REJECTED",
       reason_code: "DOMAIN_RULE_VIOLATION",
-      safe_change_summary: null,
     });
+    // SPEC-160 §37 (UCR-160-008): only the capacity 422 records the §35 counters; a period 422 records none of them.
+    for (const counter of [
+      "sales_capacity_before",
+      "sales_capacity_after",
+      "held_quantity",
+      "committed_quantity",
+    ]) {
+      expect(rows[0]?.safe_change_summary ?? {}).not.toHaveProperty(counter);
+    }
   }
 
   it("TC-API-ADM-ENT-SALES-003-034 (a) from -infinity to a BC end, a new start in range is after the end: 422, not 500", async () => {
