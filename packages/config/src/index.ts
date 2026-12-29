@@ -150,7 +150,8 @@ function normalizeSponsorImageOrigin(value: string): string | undefined {
 }
 /**
  * `SPONSOR_IMAGE_ALLOWED_ORIGINS` (a JSON array of exact HTTPS origins; unset or empty is `[]`). An invalid
- * value is `undefined`, never a throw and never echoed: only the Sponsor Logo read fails (SPEC-180 §13.2).
+ * value is `undefined`, never a throw and never echoed: only what checks the origin fails, the public Sponsor Logo read and the
+ * Sponsor Logo create and the update of its image (SPEC-180 §13.2, SPEC-110 §47.1).
  */
 export function parseSponsorImageOrigins(raw: string | undefined): readonly string[] | undefined {
   if (raw === undefined || raw === "") return Object.freeze([]);

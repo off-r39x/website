@@ -6,13 +6,16 @@ import {
   bearer,
   capabilityDenials,
   completions,
+  createBody,
   createRecordingSponsorLogoStore,
   failClosedOf,
   issueLogoCursor,
   LOGO_DETAIL_ROUTE,
+  LOGO_KEY,
   LOGO_ROUTE,
   type LogoOperationId,
   PROFILE_REF,
+  patchBody,
   publishedLogoRow,
   type RolePrincipalKind,
   ref,
@@ -33,25 +36,51 @@ import {
 // did not read a Logo (TST-GEN-002); the Capability denial of an Actor who has a Business Profile is written as one denial audit
 // through the shared `capabilityDenials` store of PR-L2-5-0 (plan G-d-7; target_type PUBLIC_CONTENT, no target reference) and the
 // refusals that come before an Actor can be resolved (401, Email not verified, no Profile) write none.
-// OPERATIONS holds the Operations of PR-L2-5d-1; PR-L2-5d-2 / 5d-3 append API-ADM-CNT-019 / 020 / 021 so that the five Operations
-// share every case. Written before the routes exist, so each case fails until PR-L2-5d-1 C4. Synthetic data only.
+// OPERATIONS holds 017 / 018 (PR-L2-5d-1) and 019 / 020 (PR-L2-5d-2; PR-L2-5d-3 appends 021), so that they share every case.
+// The denial Audit of 020 records the path reference (lower-cased) as its target. TC-API-006-403 (PR-L2-5d-2) is the mass
+// assignment of 019 / 020. Written before the routes exist, so each new case fails until PR-L2-5d-2 C4. Synthetic data only.
 
 type Rig = SponsorLogoRig;
 const rigFor = (kind: RolePrincipalKind, options: SponsorLogoRigOptions = {}) =>
   sponsorLogoRig({ principal: () => rolePrincipal(kind), ...options });
 
 const SOME_LOG_REF = ref(0xa01);
+/** The headers of a mutation as the reads take them: a given set replaces the Bearer token (`{}` sends none). */
+const replacing = (headers: Record<string, string> | undefined) =>
+  headers === undefined ? {} : { Authorization: undefined, ...headers };
 const OPERATIONS: {
   operationId: LogoOperationId;
+  /** The status of an allowed request. */
+  ok: number;
+  /** The target_ref of the denial Audit: only 018's reads name none; 020 names its path reference. */
+  targetRef: string | null;
   send: (r: Rig, headers?: Record<string, string>) => Promise<Response>;
 }[] = [
   {
     operationId: "API-ADM-CNT-017",
+    ok: 200,
+    targetRef: null,
     send: (r, headers) => r.listLogos("", headers),
   },
   {
     operationId: "API-ADM-CNT-018",
+    ok: 200,
+    targetRef: null,
     send: (r, headers) => r.getLogo(SOME_LOG_REF, "", headers),
+  },
+  {
+    operationId: "API-ADM-CNT-019",
+    ok: 201,
+    targetRef: null,
+    send: (r, headers) => r.createLogo(createBody(), LOGO_KEY, replacing(headers)),
+  },
+  {
+    operationId: "API-ADM-CNT-020",
+    ok: 200,
+    targetRef: SOME_LOG_REF,
+    // Upper case in the path, lower case in the Audit (SPEC-110 §9).
+    send: (r, headers) =>
+      r.patchLogo(SOME_LOG_REF.toUpperCase(), patchBody(), LOGO_KEY, replacing(headers)),
   },
 ];
 
@@ -60,11 +89,11 @@ const errorBody = async (res: Response) =>
     data?: unknown;
     error: { code: string; request_id: string; retryable: boolean; details: unknown };
   };
-/** No store function that reads a Logo was called (the denial audit goes to the separate `capabilityDenials` store). */
+/** No store function that reads or writes a Logo was called (the denial audit goes to the separate `capabilityDenials` store). */
 const storeUntouched = (r: Rig) => expect(r.logos.sequence).toEqual([]);
 
 describe("TC-API-006-401 only an active Administrator with public_content.manage reaches the Sponsor Logo Operations; every other signed-in caller is 403 AUTHORIZATION_DENIED before any Logo is read, and the denial is audited once (AR-ROLE-017, SEC-AZ-009, SEC-AZ-010, SEC-AUTH-014, SEC-AUTH-015, TST-AUTH-002, OBS-AUD-005)", () => {
-  for (const { operationId, send } of OPERATIONS) {
+  for (const { operationId, ok, targetRef, send } of OPERATIONS) {
     it(`TC-API-006-401 (a) ${operationId}: a Staff-only Principal and a Principal with no Role are 403 AUTHORIZATION_DENIED (details null, retryable false, no data, no Logo in the body); the store reads no Logo, one CAPABILITY_DENIED event and one authorization fail-closed event are logged`, async () => {
       for (const kind of ["staff_only", "no_role"] as const) {
         const r = rigFor(kind, { store: createRecordingSponsorLogoStore(threeLogos()) });
@@ -88,7 +117,7 @@ describe("TC-API-006-401 only an active Administrator with public_content.manage
       }
     });
 
-    it(`TC-API-006-401 (b) ${operationId}: the Capability denial is written as one denial audit: the Operation ID, the Actor's Business Profile, actor type STAFF for a Staff-only Principal and AUTHENTICATED_USER for one with no Role, target type PUBLIC_CONTENT and no target reference, the request id of the response and an execution id`, async () => {
+    it(`TC-API-006-401 (b) ${operationId}: the Capability denial is written as one denial audit: the Operation ID, the Actor's Business Profile, actor type STAFF for a Staff-only Principal and AUTHENTICATED_USER for one with no Role, target type PUBLIC_CONTENT and the target reference of the Operation (the path reference of 020, lower-cased; none otherwise), the request id of the response and an execution id`, async () => {
       for (const [kind, actorType] of [
         ["staff_only", "STAFF"],
         ["no_role", "AUTHENTICATED_USER"],
@@ -105,7 +134,7 @@ describe("TC-API-006-401 only an active Administrator with public_content.manage
             actorType,
             actorProfileRef: PROFILE_REF,
             targetType: "PUBLIC_CONTENT",
-            targetRef: null,
+            targetRef,
           },
         ]);
       }
@@ -115,7 +144,7 @@ describe("TC-API-006-401 only an active Administrator with public_content.manage
       for (const kind of ["admin", "admin_and_staff"] as const) {
         const r = rigFor(kind, { store: createRecordingSponsorLogoStore(threeLogos()) });
         const res = await send(r);
-        expect(res.status, kind).toBe(200);
+        expect(res.status, kind).toBe(ok);
         expect(capabilityDenials(r.records), kind).toEqual([]);
         expect(failClosedOf(r.records), kind).toEqual([]);
         expect(r.denials.calls, kind).toEqual([]);
@@ -155,7 +184,7 @@ describe("TC-API-006-401 only an active Administrator with public_content.manage
         principal: () => rolePrincipal(kind),
         store: createRecordingSponsorLogoStore(threeLogos()),
       });
-      expect((await send(r)).status).toBe(200);
+      expect((await send(r)).status).toBe(ok);
       const reached = r.logos.sequence.length;
       expect(reached).toBe(1);
       r.trs.store.advance(11_000);
@@ -168,7 +197,7 @@ describe("TC-API-006-401 only an active Administrator with public_content.manage
       expect(r.principalReads()).toBe(2);
       kind = "admin";
       r.trs.store.advance(11_000);
-      expect((await send(r)).status).toBe(200);
+      expect((await send(r)).status).toBe(ok);
     });
 
     // The failure modes of the shared denial store: a `failed` temporary result, a `failed` unexpected result and an exception.
@@ -276,6 +305,90 @@ const marked = (n: number, overrides: Partial<SponsorLogoRowLike> = {}) =>
     ...overrides,
   });
 const MARKERS = [NAME, IMAGE_HOST, LINK_HOST, "path-1", "logo.png"];
+// What a mutation request carries: none of it may reach a log line or an error body either.
+const EXPECTED_AT = "2031-07-08T09:10:11.987Z";
+const SECRET_KEY = "synthetic-secret-key-0402";
+const REQUEST_MARKERS = [...MARKERS, EXPECTED_AT, SECRET_KEY];
+const markedValues = {
+  display_name: `${NAME}9`,
+  image_url: `https://${IMAGE_HOST}/path-1/logo.png`,
+  link_url: `https://${LINK_HOST}/path-1`,
+};
+const markedCreate = (r: Rig, overrides: Record<string, unknown> = {}) =>
+  r.createLogo({ ...markedValues, ...overrides }, SECRET_KEY);
+const markedPatch = (r: Rig, overrides: Record<string, unknown> = {}) =>
+  r.patchLogo(
+    ref(0xa01),
+    { ...markedValues, expected_updated_at: EXPECTED_AT, ...overrides },
+    SECRET_KEY,
+  );
+const MUTATION_CASES: {
+  label: string;
+  arrange?: (r: Rig) => void;
+  run: (r: Rig) => Promise<Response>;
+  status: number;
+}[] = [
+  { label: "019 201", run: (r) => markedCreate(r), status: 201 },
+  { label: "019 400 body", run: (r) => markedCreate(r, { foo: 1 }), status: 400 },
+  { label: "020 200", run: (r) => markedPatch(r), status: 200 },
+  { label: "020 400 body", run: (r) => markedPatch(r, { state: "PUBLISHED" }), status: 400 },
+  ...(
+    [
+      ["no_event", 409],
+      ["reused", 409],
+      ["origin", 422],
+      ["misconfigured", 503],
+      ["unavailable", 503],
+      ["commit_unknown", 503],
+      ["multiple_events", 500],
+      ["stored_value_invalid", 500],
+    ] as const
+  ).map(([planned, status]) => ({
+    label: `019 ${status} ${planned}`,
+    arrange: (r: Rig) => r.logos.setCreate({ status: planned }),
+    run: (r: Rig) => markedCreate(r),
+    status,
+  })),
+  ...(
+    [
+      ["not_found", 404],
+      ["conflict", 409],
+      ["origin", 422],
+      ["misconfigured", 503],
+      ["unavailable", 503],
+      ["stored_value_invalid", 500],
+    ] as const
+  ).map(([planned, status]) => ({
+    label: `020 ${status} ${planned}`,
+    arrange: (r: Rig) => r.logos.setUpdate({ status: planned }),
+    run: (r: Rig) => markedPatch(r),
+    status,
+  })),
+  {
+    label: "019 500 audit_write_failed",
+    arrange: (r) => r.logos.setCreate({ status: "audit_write_failed", failure: "unexpected" }),
+    run: (r) => markedCreate(r),
+    status: 500,
+  },
+  {
+    label: "020 503 audit_write_failed",
+    arrange: (r) => r.logos.setUpdate({ status: "audit_write_failed", failure: "temporary" }),
+    run: (r) => markedPatch(r),
+    status: 503,
+  },
+  {
+    label: "019 500 store throws",
+    arrange: (r) => r.logos.inject("LOGO.STORE_THROWS"),
+    run: (r) => markedCreate(r),
+    status: 500,
+  },
+  {
+    label: "020 500 store throws",
+    arrange: (r) => r.logos.inject("LOGO.STORE_THROWS"),
+    run: (r) => markedPatch(r),
+    status: 500,
+  },
+];
 
 describe("TC-API-006-402 no log line and no error body carries a Logo's name, image URL, link URL or host, whatever the answer was (SPEC-110 §47.1, §56, OBS-AUD-006, SEC-WEB-026, SEC-API-029)", () => {
   const cases: {
@@ -382,7 +495,28 @@ describe("TC-API-006-402 no log line and no error body carries a Logo's name, im
       expect(done[0]?.http_status, label).toBe(status);
     });
 
-  for (const { operationId, send } of OPERATIONS) {
+  for (const { label, arrange, run, status } of MUTATION_CASES)
+    it(`TC-API-006-402 ${label}: the log lines${status < 300 ? "" : " and the error body"} hold no name, URL, host, expected_updated_at or Idempotency-Key of the request, and the completion record names the route template`, async () => {
+      const r = sponsorLogoRig({
+        store: createRecordingSponsorLogoStore([marked(1), marked(2)]),
+      });
+      arrange?.(r);
+      const res = await run(r);
+      expect(res.status, label).toBe(status);
+      const body = await res.text();
+      const logged = r.lines.join("\n");
+      for (const marker of REQUEST_MARKERS) {
+        expect(logged, `${label}: log has ${marker}`).not.toContain(marker);
+        if (status >= 300) expect(body, `${label}: body has ${marker}`).not.toContain(marker);
+      }
+      const done = completions(r.records);
+      expect(done, label).toHaveLength(1);
+      expect([LOGO_ROUTE, LOGO_DETAIL_ROUTE], label).toContain(done[0]?.http_route);
+      expect(JSON.stringify(done[0]), label).not.toContain(ref(0xa01));
+      expect(done[0]?.http_status, label).toBe(status);
+    });
+
+  for (const { operationId, ok, send } of OPERATIONS) {
     for (const [mode, reason] of [
       ["temporary", "temporary_failure"],
       ["unexpected", "unexpected_error"],
@@ -417,7 +551,7 @@ describe("TC-API-006-402 no log line and no error body carries a Logo's name, im
         store: createRecordingSponsorLogoStore(threeLogos()),
       });
       admin.denials.setMode("temporary");
-      expect((await send(admin)).status).toBe(200);
+      expect((await send(admin)).status).toBe(ok);
       expect(admin.denials.calls).toEqual([]);
       expect(metrics.calls).toEqual([]);
     });
@@ -449,4 +583,30 @@ describe("TC-API-006-402 no log line and no error body carries a Logo's name, im
     for (const forbidden of ["event_id", "event_ref", '"id"', "email", "auth_subject", "profile"])
       expect(text, forbidden).not.toContain(forbidden);
   });
+});
+
+describe("TC-API-006-403 the bodies of API-ADM-CNT-019 / 020 cannot assign the Publication State, the publication time, the Event or an identifier (SPEC-110 §54, §46, §47.1, TST-API-002)", () => {
+  const FIELDS: [string, unknown][] = [
+    ["state", "PUBLISHED"],
+    ["published_at", "2026-12-03T00:00:00.000Z"],
+    ["event_id", "1"],
+    ["id", "1"],
+    ["logo_ref", ref(0xa02)],
+  ];
+  for (const [field, value] of FIELDS)
+    it(`TC-API-006-403 a ${field} in the body of 019 or 020 is 400 VALIDATION_FAILED and the store is not called`, async () => {
+      for (const send of [
+        (r: Rig) => r.createLogo(createBody({ [field]: value })),
+        (r: Rig) => r.patchLogo(ref(0xa01), patchBody({ [field]: value })),
+      ]) {
+        const r = sponsorLogoRig({ store: createRecordingSponsorLogoStore(threeLogos()) });
+        const res = await send(r);
+        expect(res.status).toBe(400);
+        expect((await errorBody(res)).error).toMatchObject({
+          code: "VALIDATION_FAILED",
+          details: null,
+        });
+        storeUntouched(r);
+      }
+    });
 });
