@@ -85,7 +85,7 @@ export interface AppDependencies {
   announcementAdmin?: AnnouncementAdminStore;
   /** SPEC-160 §36.3: the Audit of a Capability denial of `API-ADM-CNT-*`. Absent => those routes fail closed (503). */
   capabilityDenials?: CapabilityDenialStore;
-  /** API-ADM-CNT-017 / 018. Absent => the routes fail closed (503). */
+  /** API-ADM-CNT-017 to 020. Absent => the routes fail closed (503). */
   sponsorLogos?: SponsorLogoAdminStore;
   /**
    * SPEC-160 §36.3 / §42 (`r39x_audit_write_failures_total`): counts a denial Audit that could not be written. Absent => not
@@ -120,7 +120,10 @@ export interface AppDependencies {
   orderCancellation?: { store: OrderCancellationStore; closer: CheckoutPaymentCloser };
   /** API-PUB-001..005, 012. Absent => all six fail closed (503). */
   publicContent?: PublicContentStore;
-  /** SEC-WEB-026 / SPEC-180 §13.2. Absent or undefined (an invalid setting) => API-PUB-012 fails closed (503). */
+  /**
+   * SEC-WEB-026 / SPEC-180 §13.2. Absent or undefined (an invalid setting) => API-PUB-012, API-ADM-CNT-019 and an
+   * API-ADM-CNT-020 that carries `image_url` fail closed (503); a replay is answered without it (SPEC-110 §47.1).
+   */
   sponsorImageOrigins?: readonly string[] | undefined;
   /** API-QRY-005 / INF-SEC-007 (SPEC-180 §28.3). Absent => list routes fail closed (503) through requireListCursorKey. */
   listCursorKey?: CursorKey;
