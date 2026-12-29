@@ -31,7 +31,7 @@ import {
   type TransportIdempotencyHandle,
 } from "../idempotency-records.ts";
 import { transaction } from "../transaction.ts";
-import { timestampWireSql } from "../updated-at.ts";
+import { advanceUpdatedAtSql, timestampWireSql } from "../updated-at.ts";
 
 export type OrderReleaseTerminalState = "CANCELED" | "EXPIRED" | "PAYMENT_FAILED";
 export type OrderReleaseSourceState = "PREPARED" | "AWAITING_PAYMENT";
@@ -482,6 +482,7 @@ export function createOrderReleaseRepository(pool: Pool) {
     // 11-13. Only the Allocations that are HELD (just locked) move, and only they move a counter (REL-GDS-002).
     // Entry before Goods; the Goods Order Items follow (step 14).
     // Both sides: the HELD rows (locked above) become RELEASED, then the counters of their targets are lowered.
+    // Both counter tables are DB-TIM-004 tables: updated_at moves past its old millisecond in the same UPDATE (DB-TIM-003).
     const lower = async (
       allocationTable: string,
       counterTable: string,
@@ -498,7 +499,7 @@ export function createOrderReleaseRepository(pool: Pool) {
       if (changed.rowCount !== held.length) throw new Error("Allocation count mismatch");
       const counted = await client.query(
         `UPDATE app.${counterTable} c
-            SET held_quantity = c.held_quantity - v.qty, updated_at = transaction_timestamp()
+            SET held_quantity = c.held_quantity - v.qty, updated_at = ${advanceUpdatedAtSql("c.updated_at")}
            FROM unnest($1::bigint[], $2::int[]) AS v(id, qty) WHERE c.${counterKey} = v.id`,
         [totals.ids, totals.quantities],
       );
