@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-110
 title: API Specification
-version: 2.39.0
+version: 2.40.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -3176,7 +3176,7 @@ retry count / backoff / queue / operator RunbookはSPEC-150。本書§48.5はSPE
 
 ### UCR-030-007 — INCORPORATED（SPEC-030起票）
 
-`SPEC-030` が記録したOrderのEventの規則（`UCR-030-007`、`SPEC-030` §28 `BR-ORD-021`。プロジェクト所有者の決定、2026-12-29）のうち、本書が所有する部分を本改訂（v2.39.0）で反映した。現在の契約は本文を正とする。
+`SPEC-030` が記録したOrderのEventの規則（`UCR-030-007`、`SPEC-030` §28 `BR-ORD-021`。プロジェクト所有者の決定、2026-12-29）のうち、本書が所有する部分を本改訂（v2.40.0）で反映した。現在の契約は本文を正とする。
 
 - `API-PUR-CART-001`: transaction Aでlock後に読めたItemの属するEventが2つ以上ある場合（存在しない参照は比べる対象に含めない）は、他のItemの販売条件の判定の結果にかかわらず、既存の `422 DOMAIN_RULE_VIOLATION`（`details: null`）とし、Order・Allocation・数量counterの更新・replay記録を残さない。Currencyの `500` と §28 の名称・金額の上限の判定より先に判定する。購入開始の事前確認はEventを見ず、段階3の扱いはCurrencyと同じとする。`API-PUR-ELG-001` のreason、`409` の `item_failures` には加えない。
 - §61 Acceptance 75。
@@ -3184,7 +3184,7 @@ retry count / backoff / queue / operator RunbookはSPEC-150。本書§48.5はSPE
 
 ### UCR-030-008 — INCORPORATED（SPEC-030起票）
 
-`SPEC-030` が記録したEventの名称の規則（`UCR-030-008`、`SPEC-030` §28 `BR-EVT-006`。プロジェクト所有者の決定、2026-12-29）のうち、本書が所有する部分を本改訂（v2.39.0）で反映した。現在の契約は本文を正とする。
+`SPEC-030` が記録したEventの名称の規則（`UCR-030-008`、`SPEC-030` §28 `BR-EVT-006`。プロジェクト所有者の決定、2026-12-29）のうち、本書が所有する部分を本改訂（v2.40.0）で反映した。現在の契約は本文を正とする。
 
 - `API-ADM-CNT-002`: Bodyの `name` がCR・LFを含む場合は、既存の `400 VALIDATION_FAILED` とし、どのfieldも変更しない。trimや除去・置換による補正をしない。
 - §61 Acceptance 75。

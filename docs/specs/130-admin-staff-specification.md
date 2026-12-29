@@ -2702,7 +2702,7 @@ Trace: `FR-STF-016`, `FR-XFN-004,017,033`, `AR-ROLE-015`, `TQR-SEC-*`, `EML-SEC-
 
 ## 78.6 UCR-030-008 — Eventの名称の改行の禁止（SPEC-030起票）
 
-- **Status:** `INCORPORATED`（本書 v2.7.0、`SPEC-030 v2.8.0`、`SPEC-110 v2.39.0`。プロジェクト所有者の決定、2026-12-29）
+- **Status:** `INCORPORATED`（本書 v2.7.0、`SPEC-030 v2.8.0`、`SPEC-110 v2.40.0`。プロジェクト所有者の決定、2026-12-29）
 - **Canonical evidence:** `SPEC-030` `BR-EVT-006`（Eventの名称はCR・LFを含まない）、`SPEC-110` `API-ADM-CNT-002` のName（CR・LFを含む `name` は `400 VALIDATION_FAILED`）。
 - **本書側反映:** §34.2、§71 項目45。画面のfield・Page・Capabilityは変更しない。
 - **残作業:** なし。管理画面の実装は、`API-ADM-CNT-002` のmountと同じ後続の作業で行う。
