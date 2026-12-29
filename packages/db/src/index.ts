@@ -85,6 +85,14 @@ export {
   createEntryPurchaseRepository,
 } from "./transactions/entry-purchase.ts";
 export type {
+  AdminEventRead,
+  AdminEventRow,
+  EventTransportClaim,
+  EventUpdateInput,
+  EventUpdateResult,
+} from "./transactions/events.ts";
+export { createEventRepository } from "./transactions/events.ts";
+export type {
   FaqDetailRow,
   FaqList,
   FaqListFilter,

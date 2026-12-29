@@ -234,6 +234,19 @@ export const ROUTES: readonly RouteRegistration[] = Object.freeze([
     rateLimitClass: "role_assignment",
     resourceReferences: Object.freeze(["target_profile_ref"] as const),
   },
+  {
+    method: "GET",
+    path: "/api/v1/admin/event",
+    operationId: "API-ADM-CNT-001",
+    rateLimitClass: "self_read",
+  },
+  {
+    method: "PATCH",
+    path: "/api/v1/admin/event",
+    operationId: "API-ADM-CNT-002",
+    rateLimitClass: "admin_mutation",
+    resourceReferences: Object.freeze(["event"] as const),
+  },
   // SPEC-110 §47.1 / §56.1: the Sponsor Logo reads of the public content administration (API-ADM-CNT-017 / 018).
   {
     method: "GET",

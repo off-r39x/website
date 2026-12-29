@@ -16764,8 +16764,9 @@
         "PR-L2-5-0: @off-r39x/db root also exports createCapabilityDenialRepository (the Capability denial Audit of API-ADM-CNT-*, SPEC-160 section 36.3), so it exports exactly the 34 runtime names; the DB-TIM-004 functions of packages/db/src/updated-at.ts (advanceUpdatedAtSql, expectedUpdatedAtMatchSql, updatedAtWireSql, timestampWireSql) are internal to packages/db and not exported from the root",
         "PR #186 review: expectedUpdatedAtParameter of packages/db/src/updated-at.ts is not exported from the root either",
         "PR-L2-5d-1: @off-r39x/db root also exports createSponsorLogoAdminRepository (the Sponsor Logo reads of API-ADM-CNT-017 / 018), so it exports exactly the 36 runtime names (with createCheckoutReconciliationRepository of PR-L1-3d)",
+        "PR-L2-5a: @off-r39x/db root also exports createEventRepository (the Event read and update of API-ADM-CNT-001 / 002), so it exports exactly the 38 runtime names (with createAnnouncementAdminRepository of PR-L2-5c-1)",
         "PR-L2-5c-1: @off-r39x/db root also exports createAnnouncementAdminRepository (the reads of API-ADM-CNT-009 / 010); with createCheckoutReconciliationRepository of PR-L1-3d and createSponsorLogoAdminRepository of PR-L2-5d-1 it exports exactly the 37 runtime names",
-        "PR-L2-5b-1: @off-r39x/db root also exports createFaqItemRepository (the reads of API-ADM-CNT-003 / 004), so it exports exactly the 38 runtime names (with createAnnouncementAdminRepository of PR-L2-5c-1, createSponsorLogoAdminRepository of PR-L2-5d-1 and createCheckoutReconciliationRepository of PR-L1-3d)"
+        "PR-L2-5b-1: @off-r39x/db root also exports createFaqItemRepository (the reads of API-ADM-CNT-003 / 004), so it exports exactly the 39 runtime names (with createEventRepository of PR-L2-5a, createAnnouncementAdminRepository of PR-L2-5c-1, createSponsorLogoAdminRepository of PR-L2-5d-1 and createCheckoutReconciliationRepository of PR-L1-3d)"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -20911,8 +20912,9 @@
         "PR-L2-4a: @off-r39x/api-contract also exports createAdminRolesRpc, roleAssignmentListQuerySchema and roleAssignmentListResponseSchema for API-ADM-ROL-001 (49 runtime values in all, with the three of PR-L1-3c); the compile-time check that AppType carries GET /api/v1/admin/role-assignments is added with the builder in PR-L2-4a C4",
         "PR-L2-5-0 (SPEC-110 section 46.1, UCR-110-027): the runtime surface gains expectedUpdatedAtSchema, publicationCommandRequestSchema and publicContentTextSchema, 62 runtime values in all with the seven of PR-GK-5",
         "PR-L2-5d-1 (SPEC-110 section 47.1): the runtime surface gains createAdminSponsorLogosRpc, adminSponsorLogoDetailSchema, sponsorLogoListQuerySchema, adminSponsorLogoListResponseSchema and sponsorLogoRefParamSchema, 67 runtime values in all; AppType carries GET /api/v1/admin/sponsor-logos and GET /api/v1/admin/sponsor-logos/:logo_ref",
+        "PR-L2-5a (SPEC-110 section 46, UCR-110-030): the runtime surface gains createAdminEventRpc, adminEventSchema, adminEventUpdateRequestSchema and adminEventQuerySchema, 75 runtime values in all (71 with PR-L2-5d-1 and PR-L2-5c-1), and AppType carries GET and PATCH /api/v1/admin/event; the change is by the specification (new Operations), not by the implementation",
         "PR-L2-5c-1 (SPEC-110 section 46, section 48.3.10): the runtime surface gains createAdminAnnouncementsRpc, adminAnnouncementListQuerySchema, adminAnnouncementListItemSchema and adminAnnouncementDetailSchema, 71 runtime values in all with the five of PR-L2-5d-1; AppType carries the two Announcement administration reads",
-        "PR-L2-5b-1 (API-ADM-CNT-003 / 004): the runtime surface gains createAdminFaqsRpc, faqListQuerySchema, faqRefParamSchema, adminFaqListItemSchema, adminFaqDetailSchema and adminFaqListResponseSchema, 77 runtime values in all (with the five of PR-L2-5d-1 and the four of PR-L2-5c-1); AppType carries GET /api/v1/admin/faqs and GET /api/v1/admin/faqs/:faq_ref"
+        "PR-L2-5b-1 (API-ADM-CNT-003 / 004): the runtime surface gains createAdminFaqsRpc, faqListQuerySchema, faqRefParamSchema, adminFaqListItemSchema, adminFaqDetailSchema and adminFaqListResponseSchema, 81 runtime values in all (with the five of PR-L2-5d-1, the four of PR-L2-5c-1 and the four of PR-L2-5a); AppType carries GET /api/v1/admin/faqs and GET /api/v1/admin/faqs/:faq_ref"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -22369,8 +22371,9 @@
         "PR-L2-4a: GET /api/v1/admin/role-assignments (API-ADM-ROL-001, UCR-110-024) is a registered http_route template of the base registry, so the list has 35 templates in all (row 4j, an admin role assignment list 403 for a verified Principal with no Role); the change is by the specification (a new Operation), not by the implementation",
         "PR-L2-4b: POST /api/v1/admin/role-assignments (API-ADM-ROL-002) shares the list's http_route template (row 4l, a grant 403 for a verified Principal with no Role) and POST /api/v1/admin/role-assignments/:role_assignment_ref/deactivate (API-ADM-ROL-003) is the 36th template (row 4k, a deactivation 403); the change is by the specification (new Operations), not by the implementation",
         "PR-L2-5d-1: GET /api/v1/admin/sponsor-logos (API-ADM-CNT-017) and GET /api/v1/admin/sponsor-logos/:logo_ref (API-ADM-CNT-018) are the 41st and 42nd templates, so the list has 42 templates in all (40 with the four Karaoke templates of PR-GK-5; rows 4m and 4n); the change is by the specification (new Operations), not by the implementation",
+        "PR-L2-5a: GET and PATCH /api/v1/admin/event (API-ADM-CNT-001 / 002, UCR-110-030) share one http_route template, the 45th, so the list has 45 templates in all (44 with the Sponsor Logo templates of PR-L2-5d-1 and the Announcement templates of PR-L2-5c-1; rows 4o and 4p, a 403 for a verified Principal with no Role); the change is by the specification (new Operations), not by the implementation",
         "PR-L2-5c-1: http_route takes 44 templates with GET /api/v1/admin/announcements and GET /api/v1/admin/announcements/:announcement_ref (after the two Sponsor Logo templates of PR-L2-5d-1)",
-        "PR-L2-5b-1: GET /api/v1/admin/faqs (API-ADM-CNT-003) and GET /api/v1/admin/faqs/:faq_ref (API-ADM-CNT-004) are the 45th and 46th templates, so the list has 46 templates in all (with the two Sponsor Logo admin templates of PR-L2-5d-1 and the two Announcement admin templates of PR-L2-5c-1; rows 4o and 4p, a FAQ list and a FAQ detail 403 for a verified Principal with no Role); the change is by the specification (new Operations), not by the implementation"
+        "PR-L2-5b-1: GET /api/v1/admin/faqs (API-ADM-CNT-003) and GET /api/v1/admin/faqs/:faq_ref (API-ADM-CNT-004) are the 46th and 47th templates, so the list has 47 templates in all (with the Sponsor Logo templates of PR-L2-5d-1, the Announcement templates of PR-L2-5c-1 and the admin Event template of PR-L2-5a; rows 4q and 4r, a FAQ list and a FAQ detail 403 for a verified Principal with no Role); the change is by the specification (new Operations), not by the implementation"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -51189,7 +51192,7 @@
         500
       ],
       "expected_domain_postconditions": [
-        "A stored row that the response schema refuses (time out of range, PUBLISHED without published_at, non-canonical reference, unknown state, wrong type) makes the detail and the whole list 500 INTERNAL_ERROR (retryable false, details null) with no row returned; a store answering internal is the same"
+        "A stored row that the response schema refuses (time out of range, year 0000 or year 10000 included, PUBLISHED without published_at, non-canonical reference, unknown state, wrong type) makes the detail and the whole list 500 INTERNAL_ERROR (retryable false, details null) with no row returned; a store answering internal is the same; the first and last instants of years 0001-9999 are 200 (PR #193 review)"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -53252,6 +53255,597 @@
       "expected_db_postconditions": [
         "Rows are unchanged except the take-over of a RECEIVED Receipt; no body or signature in the logs"
       ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-ADM-CNT-002-001",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "API-ADM-CNT-002",
+        "SPEC-110-54",
+        "SPEC-110-8",
+        "SPEC-110-10",
+        "SEC-WEB-018",
+        "BR-EVT-001"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-CNT-002"],
+      "db_constraint_names": [],
+      "preconditions": "Static import of @off-r39x/api-contract and the API route registry; synthetic values only; no network, database or environment variables",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "adminEventUpdateRequestSchema is a strict object of the eight edit fields and expected_updated_at: each field alone passes, the seven nullable fields accept null and the text ones keep the empty string, name refuses null and empty, unknown keys and wrong types are refused, a lone surrogate and U+0000 are refused while controls and markup pass unchanged, starts_at and ends_at take only the millisecond UTC form of the years 0001 to 9999 (year 0000 is refused) with starts_at before ends_at when both are set, expected_updated_at takes the same form and also passes year 0000, and a body with no edit field is refused"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-ADM-CNT-001-001",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "API-ADM-CNT-001",
+        "SPEC-110-55",
+        "SPEC-110-10",
+        "API-ADM-READ-004",
+        "SEC-API-020"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-CNT-001", "API-ADM-CNT-002"],
+      "db_constraint_names": [],
+      "preconditions": "Static import of @off-r39x/api-contract and the API route registry; synthetic values only; no network, database or environment variables",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "adminEventSchema is a strict object of the eleven items that checks form and invariants only (year 10000, a version 0 event_ref, out-of-range times and an empty name are refused; long, padded and control-character values pass); adminEventQuerySchema accepts only {}",
+        "a stored time (starts_at, ends_at, updated_at) in year 0000 is refused and years 0001 and 9999 are accepted (SPEC-110 section 41 API-ADM-READ-004 item 1; the shared isoUtcTimestampSchema is unchanged, so expected_updated_at in year 0000 stays a 409)"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-ADM-CNT-001-002",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "API-RLC-001",
+        "API-RLC-002",
+        "API-RLC-007",
+        "API-ADM-READ-001",
+        "TST-API-001",
+        "SEC-ABU-029"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-CNT-001", "API-ADM-CNT-002"],
+      "db_constraint_names": [],
+      "preconditions": "Static import of @off-r39x/api-contract and the API route registry; synthetic values only; no network, database or environment variables",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "ROUTES has exactly GET (self_read) and PATCH (admin_mutation, Stage 3 reference event) /api/v1/admin/event; only GET, HEAD and PATCH of the exact path are classified; the registry assertion passes, the template is logged and createAdminEventRpc is exported"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-ADM-CNT-001-003",
+      "level": "API",
+      "suite": "api",
+      "upstream_rule_ids": [
+        "API-ADM-CNT-001",
+        "API-ADM-READ-004",
+        "SPEC-110-24",
+        "AR-AZ-003",
+        "AR-AZ-004",
+        "AR-AZ-005",
+        "SEC-AZ-009",
+        "SEC-API-021",
+        "REL-DB-009"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-CNT-001"],
+      "db_constraint_names": [],
+      "preconditions": "createApp with a stub verifier and Principal source, a recording Event store, the recording Capability denial store, the in-memory rate limit and a recording logger (tests/harness/api/admin-event-rig.ts); no database, Redis or network; synthetic data only",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [200, 400, 401, 403, 404, 500, 503],
+      "expected_domain_postconditions": [
+        "401 and 403 never call the store and only a Capability refusal records one denial of API-ADM-CNT-001 with no target; without the Event store 503 TEMPORARY_UNAVAILABLE (retryable true); 200 returns the eleven items with no-store; unavailable 503 DATABASE_TEMPORARY_FAILURE, none 404, multiple and a row the schema refuses 500 with retryable:false, details:null, no row value and no denial; writing-rule-only violations are returned",
+        "a stored time in year 0000 is 500 INTERNAL_ERROR (retryable false, no value of the row in the body, no denial Audit); years 0001 and 9999 are returned unchanged with 200"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-ADM-CNT-002-002",
+      "level": "API",
+      "suite": "api",
+      "upstream_rule_ids": [
+        "API-ADM-CNT-002",
+        "API-ADM-READ-004",
+        "SPEC-110-24.1",
+        "SEC-ABU-013",
+        "SEC-ABU-029",
+        "API-IDM-004",
+        "API-IDM-005",
+        "API-IDM-011",
+        "SEC-API-022",
+        "SPEC-110-13",
+        "SEC-AZ-009",
+        "OBS-AUD-007",
+        "SPEC-160-42",
+        "OBS-ALT-035"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-CNT-002"],
+      "db_constraint_names": [],
+      "preconditions": "createApp with a stub verifier and Principal source, a recording Event store, the recording Capability denial store, the in-memory rate limit and a recording logger (tests/harness/api/admin-event-rig.ts); no database, Redis or network; synthetic data only",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [200, 400, 401, 403, 404, 405, 409, 413, 415, 422, 429, 500, 503],
+      "expected_domain_postconditions": [
+        "Authorization comes before body, Stage 3 and key; an invalid body never reaches Stage 3 or the store; the reference event is recorded once; every store result maps to its status and code, both 500s with retryable:false and details:null and no denial audit; acceptsDetail accepts a valid detail and refuses year 10000 and out-of-range; the claim digest ignores key order and the request headers; only the body's edit fields and expected_updated_at are passed on",
+        "acceptsDetail answers false for a stored time in year 0000 and true for years 0001 and 9999",
+        "audit_write_failed is 503 DATABASE_TEMPORARY_FAILURE (retryable) when temporary and 500 INTERNAL_ERROR otherwise; a metric that throws changes neither the answer nor the log"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "audit_write_failed logs observability.audit.write_failed once (ERROR, FAILED, operation_id API-ADM-CNT-002; TEMPORARY_FAILURE or UNEXPECTED_INTERNAL_ERROR) and counts r39x_audit_write_failures_total{operation=API-ADM-CNT-002, reason_category=temporary_failure|unexpected_error} once (SPEC-160 §42, OBS-ALT-035)"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-ADM-CNT-002-008",
+      "level": "Security",
+      "suite": "security",
+      "upstream_rule_ids": [
+        "AR-AZ-002",
+        "TST-API-002",
+        "SEC-API-020",
+        "OBS-AUD-006",
+        "TST-OBS-002",
+        "SEC-WEB-018"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-CNT-002"],
+      "db_constraint_names": [],
+      "preconditions": "createApp with a stub verifier and Principal source, a recording Event store, the recording Capability denial store, the in-memory rate limit and a recording logger (tests/harness/api/admin-event-rig.ts); no database, Redis or network; synthetic data only",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [200, 400, 500],
+      "expected_domain_postconditions": [
+        "Identity and authority fields in the body are 400 with no store call; a failing store is 500 with no SQLSTATE, SQL, internal id or stack; markup is stored and returned unchanged"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "Neither the body nor the raw Idempotency-Key reaches the log",
+        "The value of expected_updated_at does not reach the log, for a successful or a failing request"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-ADM-CNT-001-004",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": ["API-ADM-CNT-001", "API-ADM-READ-002", "BR-EVT-001", "REL-DB-009"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-CNT-001"],
+      "db_constraint_names": ["ck_events_period", "ck_events_name", "uq_events_public_ref"],
+      "preconditions": "Independent real PG17 database with every migration applied (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); the repository (or createApp over the real repositories, tests/harness/api/admin-event-rig.ts) on app_api_runtime over verified TLS; synthetic Events and Business Profiles written by the setup connection; every result is read back on the setup connection (tests/harness/db/event-update-faults.ts)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "readForAdmin returns the eleven items (null and empty kept, updated_at truncated to the millisecond), none for no Event, multiple for two and unavailable for an unreachable pool"
+      ],
+      "expected_db_postconditions": ["The read writes nothing and no Audit Event"],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-ADM-CNT-002-003",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "API-ADM-CNT-002",
+        "DB-TIM-003",
+        "DB-TIM-004",
+        "OBS-AUD-003",
+        "OBS-AUD-004",
+        "OBS-AUD-005",
+        "OBS-AUD-006",
+        "OBS-AUD-007",
+        "TST-DB-007",
+        "DB-IDM-002",
+        "BR-EVT-003",
+        "BR-EVT-004"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-CNT-002"],
+      "db_constraint_names": [
+        "ck_events_period",
+        "ck_events_name",
+        "uq_events_public_ref",
+        "ux_idempotency_records_principal_operation_key"
+      ],
+      "preconditions": "Independent real PG17 database with every migration applied (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); the repository (or createApp over the real repositories, tests/harness/api/admin-event-rig.ts) on app_api_runtime over verified TLS; synthetic Events and Business Profiles written by the setup connection; every result is read back on the setup connection (tests/harness/db/event-update-faults.ts)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "Only the body's fields change; the answer holds the stored values"
+      ],
+      "expected_db_postconditions": [
+        "Other columns are byte identical; updated_at is the transaction timestamp; one COMMITTED Audit Event with changed_fields names only and no values; one replay record with result_ref_type EVENT; other tables unchanged",
+        "No column of the Audit Event holds the value of the matching expected_updated_at"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-ADM-CNT-002-004",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "API-ADM-CNT-002",
+        "API-ADM-READ-004",
+        "SPEC-110-50",
+        "DB-TIM-004",
+        "OBS-AUD-007"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-CNT-002"],
+      "db_constraint_names": [
+        "ck_events_period",
+        "ck_events_name",
+        "uq_events_public_ref",
+        "ux_idempotency_records_principal_operation_key"
+      ],
+      "preconditions": "Independent real PG17 database with every migration applied (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); the repository (or createApp over the real repositories, tests/harness/api/admin-event-rig.ts) on app_api_runtime over verified TLS; synthetic Events and Business Profiles written by the setup connection; every result is read back on the setup connection (tests/harness/db/event-update-faults.ts)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "A stale or year 0000 expected_updated_at is conflict, the millisecond-truncated value succeeds, a period against the stored side is period_violation, no Event is none and two are multiple"
+      ],
+      "expected_db_postconditions": [
+        "Every refusal leaves the Event, updated_at, Audit Events and records unchanged; a direct UPDATE breaking ck_events_period is 23514"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-ADM-CNT-002-010",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": ["API-ADM-CNT-002", "DB-TIM-004", "OBS-AUD-007"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-CNT-002"],
+      "db_constraint_names": ["ck_events_period", "ck_events_name", "uq_events_public_ref"],
+      "preconditions": "Independent real PG17 database with every migration applied (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); the repository (or createApp over the real repositories, tests/harness/api/admin-event-rig.ts) on app_api_runtime over verified TLS; synthetic Events and Business Profiles written by the setup connection; every result is read back on the setup connection (tests/harness/db/event-update-faults.ts)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "From a future updated_at .500 two updates answer .501 and .502; the first answer is stale for a third"
+      ],
+      "expected_db_postconditions": [
+        "updated_at advances by at least one millisecond; the refused third update writes nothing"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-ADM-CNT-002-005",
+      "level": "Reliability",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "API-ADM-CNT-002",
+        "TST-DB-008",
+        "TST-OBS-003",
+        "OBS-AUD-007",
+        "SPEC-160-36.1",
+        "SPEC-160-42",
+        "OBS-ALT-035"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-CNT-002"],
+      "db_constraint_names": [
+        "ck_events_period",
+        "ck_events_name",
+        "uq_events_public_ref",
+        "ux_idempotency_records_principal_operation_key"
+      ],
+      "preconditions": "Independent real PG17 database with every migration applied (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); the repository (or createApp over the real repositories, tests/harness/api/admin-event-rig.ts) on app_api_runtime over verified TLS; synthetic Events and Business Profiles written by the setup connection; every result is read back on the setup connection (tests/harness/db/event-update-faults.ts)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": ["FP.AUDIT.INSERT_FAILURE",
+        "FP.DB.INSIDE_STATEMENT"],
+      "expected_http": [500],
+      "expected_domain_postconditions": [
+        "the repository reports audit_write_failed with failure unexpected for the 42501 of the Audit insert, for an update and a NOOP alike",
+        "(b) an Audit insert that fails with 40001 on every attempt reports audit_write_failed with failure temporary once the retries of transaction() are spent",
+        "(c) an Audit insert that fails with 40001 once and succeeds on the retry is updated with one Audit Event and one record",
+        "(d) when the retry after a failed Audit insert fails before its callback (the connection), the result is unavailable, not audit_write_failed: only the failure that ends the transaction counts",
+        "(e) a failure after the Audit Event (the idempotency record's UPDATE, P0001) is thrown as it is and is not audit_write_failed"
+      ],
+      "expected_db_postconditions": [
+        "The Event, updated_at and the records are unchanged; after the grant is restored the same key is a first request; in (b), (d) and (e) the Event, updated_at and the records are unchanged"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "over HTTP the PATCH is 500 INTERNAL_ERROR and observability.audit.write_failed (ERROR, FAILED, UNEXPECTED_INTERNAL_ERROR, operation_id API-ADM-CNT-002) is logged once"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-ADM-CNT-002-006",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "API-ADM-CNT-002",
+        "API-IDM-006",
+        "API-IDM-007",
+        "API-IDM-009",
+        "API-IDM-010",
+        "TST-IDM-001",
+        "TST-IDM-004",
+        "SPEC-110-46.1-3",
+        "OBS-AUD-003"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-CNT-002"],
+      "db_constraint_names": [
+        "ck_events_period",
+        "ck_events_name",
+        "uq_events_public_ref",
+        "ux_idempotency_records_principal_operation_key"
+      ],
+      "preconditions": "Independent real PG17 database with every migration applied (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); the repository (or createApp over the real repositories, tests/harness/api/admin-event-rig.ts) on app_api_runtime over verified TLS; synthetic Events and Business Profiles written by the setup connection; every result is read back on the setup connection (tests/harness/db/event-update-faults.ts)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "Same key and body is replay with the current values without judging expected_updated_at, period or NOOP; same key with another body is reused; another key with the current values is unchanged; a stale expected_updated_at is conflict before NOOP"
+      ],
+      "expected_db_postconditions": [
+        "Replay and reuse write nothing; NOOP writes one NOOP Audit Event with no changed field and one record, and no UPDATE"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-ADM-CNT-002-011",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "API-ADM-CNT-002",
+        "API-ADM-READ-004",
+        "SPEC-160-59-78",
+        "TST-DB-007",
+        "API-IDM-004",
+        "BR-EVT-001",
+        "OBS-AUD-007"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-CNT-002"],
+      "db_constraint_names": [
+        "ck_events_period",
+        "ck_events_name",
+        "uq_events_public_ref",
+        "ux_idempotency_records_principal_operation_key"
+      ],
+      "preconditions": "Independent real PG17 database with every migration applied (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); the repository (or createApp over the real repositories, tests/harness/api/admin-event-rig.ts) on app_api_runtime over verified TLS; synthetic Events and Business Profiles written by the setup connection; every result is read back on the setup connection (tests/harness/db/event-update-faults.ts)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "A detail the response schema (or the given check) refuses is stored_value_invalid on the update, NOOP and replay paths; a throwing check makes update throw"
+      ],
+      "expected_db_postconditions": [
+        "Events, Audit Events and records are unchanged; once the row is valid the same key is a first request"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-ADM-CNT-002-007",
+      "level": "Concurrency",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "API-ADM-CNT-002",
+        "DB-TIM-004",
+        "API-IDM-009",
+        "SPEC-110-52",
+        "OBS-AUD-007"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-CNT-002"],
+      "db_constraint_names": [
+        "ck_events_period",
+        "ck_events_name",
+        "uq_events_public_ref",
+        "ux_idempotency_records_principal_operation_key"
+      ],
+      "preconditions": "Independent real PG17 database with every migration applied (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); the repository (or createApp over the real repositories, tests/harness/api/admin-event-rig.ts) on app_api_runtime over verified TLS; synthetic Events and Business Profiles written by the setup connection; every result is read back on the setup connection (tests/harness/db/event-update-faults.ts); a trigger barrier holds the first writer after its row lock and the second is observed waiting on a lock",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": ["FP.DB.INSIDE_STATEMENT"],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "With the same expected_updated_at one updates and one is conflict; without it both update and the later wins; the same key and body gives one update and one replay"
+      ],
+      "expected_db_postconditions": [
+        "One Audit Event and record per committed update; updated_at of the second is at least one millisecond after the first"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-ADM-CNT-001-005",
+      "level": "API",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "API-ADM-CNT-001",
+        "API-ADM-READ-004",
+        "SPEC-160-59-78",
+        "BR-EVT-001",
+        "SPEC-110-50",
+        "SPEC-110-55",
+        "SEC-API-020"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-CNT-001"],
+      "db_constraint_names": ["ck_events_period", "ck_events_name", "uq_events_public_ref"],
+      "preconditions": "Independent real PG17 database with every migration applied (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); the repository (or createApp over the real repositories, tests/harness/api/admin-event-rig.ts) on app_api_runtime over verified TLS; synthetic Events and Business Profiles written by the setup connection; every result is read back on the setup connection (tests/harness/db/event-update-faults.ts)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [500],
+      "expected_domain_postconditions": [
+        "Year 10000, -infinity, infinity and BC times (wire form out-of-range), a version 0 public_ref and two Events are 500 INTERNAL_ERROR with retryable:false, details:null and no row value or SQL"
+      ],
+      "expected_db_postconditions": ["The read changes nothing and writes no Audit Event"],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-ADM-CNT-002-009",
+      "level": "API",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "API-ADM-CNT-001",
+        "API-ADM-CNT-002",
+        "BR-EVT-001",
+        "BR-EVT-003",
+        "BR-EVT-004",
+        "ADM-CNT-001",
+        "SEC-AZ-009",
+        "SPEC-160-36.3"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-CNT-001", "API-ADM-CNT-002", "API-PUB-001"],
+      "db_constraint_names": [
+        "ck_events_period",
+        "ck_events_name",
+        "uq_events_public_ref",
+        "ux_idempotency_records_principal_operation_key"
+      ],
+      "preconditions": "Independent real PG17 database with every migration applied (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); the repository (or createApp over the real repositories, tests/harness/api/admin-event-rig.ts) on app_api_runtime over verified TLS; synthetic Events and Business Profiles written by the setup connection; every result is read back on the setup connection (tests/harness/db/event-update-faults.ts); one Offering, CONFIRMED Order and Entry Ticket of the Event",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [200, 400, 401, 403, 404, 409, 422],
+      "expected_domain_postconditions": [
+        "GET, PATCH, GET and the public read show the change; replay is 200 and another body 409; a Staff-only Principal is 403; year 0000 expected_updated_at is 409 STATE_CONFLICT"
+      ],
+      "expected_db_postconditions": [
+        "No Order, Ticket, Offering or other table changes; one denial Audit Event per Staff refusal; 401, unverified, 400, 404, 409 and 422 write no Audit Event or record"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-ADM-CNT-002-012",
+      "level": "API",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "API-ADM-CNT-002",
+        "API-ADM-READ-004",
+        "SPEC-160-59-78",
+        "SPEC-110-50",
+        "SEC-API-020",
+        "OBS-AUD-007"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-CNT-002"],
+      "db_constraint_names": [
+        "ck_events_period",
+        "ck_events_name",
+        "uq_events_public_ref",
+        "ux_idempotency_records_principal_operation_key"
+      ],
+      "preconditions": "Independent real PG17 database with every migration applied (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); the repository (or createApp over the real repositories, tests/harness/api/admin-event-rig.ts) on app_api_runtime over verified TLS; synthetic Events and Business Profiles written by the setup connection; every result is read back on the setup connection (tests/harness/db/event-update-faults.ts)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [200, 500],
+      "expected_domain_postconditions": [
+        "Update, NOOP, replay and two Events whose answer is refused are 500 INTERNAL_ERROR with retryable:false, details:null and no row value or SQL; once valid the same key succeeds"
+      ],
+      "expected_db_postconditions": ["No Event change, record or Audit Event after any 500"],
       "expected_provider_postconditions": [],
       "expected_observability": [],
       "sensitivity_class": "synthetic",
