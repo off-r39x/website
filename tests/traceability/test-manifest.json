@@ -52408,7 +52408,7 @@
       "fault_points": [],
       "expected_http": [],
       "expected_domain_postconditions": [
-        "A refused detail is stored_value_invalid for create, update, NOOP and both replays; refusals never ask for the detail; the repository has list, detail, create and update only",
+        "A refused detail is stored_value_invalid for create, update, NOOP and both replays; refusals never ask for the detail except a 409, which asks it of the locked row to tell an unmatchable stored row (stored_value_invalid) from a conflict; the repository has list, detail, create and update only",
         "The order of a first execution: with a refused origin, no Event is still no_event, and a stale expected_updated_at or an ARCHIVED row is still conflict; a DRAFT or ARCHIVED row whose updated_at no expected_updated_at can match (infinity, -infinity, year 10000) is stored_value_invalid, not conflict"
       ],
       "expected_db_postconditions": [

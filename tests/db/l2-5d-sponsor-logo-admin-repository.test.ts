@@ -260,8 +260,11 @@ describe("TC-API-006-504 the detail is checked before the commit and a refused o
     });
   });
 
-  it("TC-API-006-504 (c) a refusal (404, 409, 422, 503, no Event, two Events) never asks for the detail and writes nothing; the Event count and the 409s are judged before the allowed origin", async () => {
+  it("TC-API-006-504 (c) a refusal (404, 409, 422, 503, no Event, two Events) writes nothing and only a 409 asks for the detail (of the locked row, to tell it from a stored value inconsistency); the Event count and the 409s are judged before the allowed origin", async () => {
     const accepts = vi.fn(() => true);
+    // API-ADM-READ-004 1 (PR #200 c628ad8b, the same in PR #202): a 409 first asks whether the locked row is one the response
+    // schema accepts, so that an unmatchable stored updated_at is 500 (504 (e)); an accepted row stays a 409.
+    const conflictAccepts = vi.fn((_row: SponsorLogoRowLike) => true);
     const expected = await wireUpdatedAt();
     const archived = ref(0xa03);
     await seedLogo(admin, eventId, { ref: archived, sortOrder: 3, state: "ARCHIVED" });
@@ -280,7 +283,7 @@ describe("TC-API-006-504 the detail is checked before the commit and a refused o
       }
       expect(
         await repository().update(
-          updateInput({ sortOrder: 9 }, "2020-01-01T00:00:00.000Z", { accepts }),
+          updateInput({ sortOrder: 9 }, "2020-01-01T00:00:00.000Z", { accepts: conflictAccepts }),
         ),
       ).toEqual({ status: "conflict" });
       // A refused origin does not hide a 409: a stale expected_updated_at, and an ARCHIVED row with its current one.
@@ -290,7 +293,12 @@ describe("TC-API-006-504 the detail is checked before the commit and a refused o
       ] as const)
         expect(
           await repository().update(
-            updateInput({ imageUrl: VALUES.imageUrl }, at, { check: "origin", accepts }, logoRef),
+            updateInput(
+              { imageUrl: VALUES.imageUrl },
+              at,
+              { check: "origin", accepts: conflictAccepts },
+              logoRef,
+            ),
           ),
         ).toEqual({ status: "conflict" });
       expect(
@@ -311,6 +319,12 @@ describe("TC-API-006-504 the detail is checked before the commit and a refused o
       });
     });
     expect(accepts).not.toHaveBeenCalled();
+    expect(conflictAccepts).toHaveBeenCalledTimes(3);
+    expect(conflictAccepts.mock.calls.map(([row]) => row.logoRef)).toEqual([
+      TARGET,
+      TARGET,
+      archived,
+    ]);
   });
 
   it("TC-API-006-504 (d) the detail the check is given has millisecond times, and the repository has list, detail, create and update and no function that deletes", async () => {
