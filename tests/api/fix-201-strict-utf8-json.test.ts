@@ -43,6 +43,16 @@ const INVALID: readonly [label: string, bytes: readonly number[]][] = [
   ["FF (a byte that never occurs in UTF-8)", [0xff]],
 ];
 
+/** The names the order-cancel rig puts into its shared call order for the steps after the JSON guard. */
+const CANCEL_STEPS: readonly string[] = [
+  "store:owner-read",
+  "store:context",
+  "store:read-record",
+  "store:record",
+  "store:release",
+  "port",
+];
+
 type Probe = {
   /** Sends the body to the Operation with the headers of a valid request. */
   send(body: Uint8Array<ArrayBuffer>): Promise<Response>;
@@ -62,7 +72,10 @@ const OPERATIONS: readonly [operation: string, template: string, probe: () => Pr
       const r = selfProfileRig();
       return {
         send: (body) => r.patchRaw(body),
-        untouched: (label) => expect(r.store.updates, label).toEqual([]),
+        untouched: (label) => {
+          expect(r.store.reads, `${label} read`).toEqual([]);
+          expect(r.store.updates, `${label} update`).toEqual([]);
+        },
       };
     },
   ],
@@ -73,7 +86,10 @@ const OPERATIONS: readonly [operation: string, template: string, probe: () => Pr
       const r = selfProfileRig();
       return {
         send: (body) => r.provision(body),
-        untouched: (label) => expect(r.store.provisions, label).toEqual([]),
+        untouched: (label) => {
+          expect(r.store.reads, `${label} read`).toEqual([]);
+          expect(r.store.provisions, `${label} provision`).toEqual([]);
+        },
       };
     },
   ],
@@ -130,8 +146,14 @@ const OPERATIONS: readonly [operation: string, template: string, probe: () => Pr
       return {
         send: (body) => r.cancelRaw(CANCEL_ORDER_REF, body),
         untouched: (label) => {
+          // The shared call order holds the owner read, every cancellation store call and the port (and the rate limit).
+          expect(
+            r.order.filter((name) => CANCEL_STEPS.includes(name)),
+            `${label} owner read, store and port`,
+          ).toEqual([]);
           expect(store.sequence, `${label} store`).toEqual([]);
           expect(r.closer.calls, `${label} port`).toEqual([]);
+          expect(r.resourceCalls(), `${label} stage 3`).toEqual([]);
         },
       };
     },
@@ -150,6 +172,7 @@ const OPERATIONS: readonly [operation: string, template: string, probe: () => Pr
           expect(r.noop.record.calls, `${label} noop`).toHaveLength(0);
           expect(r.creator.create.calls, `${label} creator`).toHaveLength(0);
           expect(r.lookup.lookups.calls, `${label} lookup`).toHaveLength(0);
+          expect(r.trace, `${label} owner read`).not.toContain("owner-read");
           expect(r.resourceCalls(), `${label} stage 3`).toEqual([]);
         },
       };
