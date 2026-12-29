@@ -214,6 +214,22 @@ export const ROUTES: readonly RouteRegistration[] = Object.freeze([
     operationId: "API-ADM-CNT-004",
     rateLimitClass: "self_read",
   },
+  // SPEC-110 §46 / §56.1: the FAQ create and update (API-ADM-CNT-005 / 006). A create names no resource.
+  {
+    method: "POST",
+    path: "/api/v1/admin/faqs",
+    operationId: "API-ADM-CNT-005",
+    rateLimitClass: "admin_mutation",
+    // API-RLC-007: a create names no resource, which a resource class declares as an empty list.
+    resourceReferences: Object.freeze([] as const),
+  },
+  {
+    method: "PATCH",
+    path: "/api/v1/admin/faqs/:faq_ref",
+    operationId: "API-ADM-CNT-006",
+    rateLimitClass: "admin_mutation",
+    resourceReferences: Object.freeze(["faq_ref"] as const),
+  },
   {
     method: "GET",
     path: "/api/v1/admin/role-assignments",
