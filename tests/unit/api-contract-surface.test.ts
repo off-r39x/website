@@ -513,6 +513,10 @@ describe("TC-DEV-API-002-001 public surface of @off-r39x/api-contract", () => {
     // PR-L2-5d-2: API-ADM-CNT-019 and API-ADM-CNT-020 are part of AppType.
     expectTypeOf(client.api.v1.admin["sponsor-logos"].$post).toBeFunction();
     expectTypeOf(client.api.v1.admin["sponsor-logos"][":logo_ref"].$patch).toBeFunction();
+    // PR-L2-5d-3: API-ADM-CNT-021 is part of AppType.
+    expectTypeOf(
+      client.api.v1.admin["sponsor-logos"][":logo_ref"].publication.$post,
+    ).toBeFunction();
     // PR-L2-5c-1: API-ADM-CNT-009 and API-ADM-CNT-010 are part of AppType.
     expectTypeOf(client.api.v1.admin.announcements.$get).toBeFunction();
     expectTypeOf(client.api.v1.admin.announcements[":announcement_ref"].$get).toBeFunction();
@@ -534,9 +538,7 @@ describe("TC-DEV-API-002-001 public surface of @off-r39x/api-contract", () => {
       detail: { ...operation, load: async () => ({}) as never },
       create: { ...operation, create: async () => ({}) as never },
       update: { ...operation, update: async () => ({}) as never },
-      // PR-L2-5d-3: spread, so that the file compiles before the builder takes `publication` (C4). Its handler is not called
-      // by a registration, so no handler name is fixed here.
-      ...({ publication: operation } as object),
+      publication: { ...operation, change: async () => ({}) as never },
     });
     expect([...new Set(app.routes.map(({ method, path }) => `${method} ${path}`))].sort()).toEqual([
       "GET /api/v1/admin/sponsor-logos",
