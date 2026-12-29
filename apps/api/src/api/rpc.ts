@@ -4,6 +4,10 @@
 import type { Hono } from "hono";
 import type { ApiEnvironment } from "./failure.ts";
 import {
+  type AdminAnnouncementsRouteDependencies,
+  createAdminAnnouncementsRoutes,
+} from "./routes/admin-announcements.ts";
+import {
   type AdminContentRouteDependencies,
   createAdminContentRoutes,
 } from "./routes/admin-content.ts";
@@ -53,7 +57,8 @@ export function mountRpcRoutes(
     OrderCancelRouteDependencies &
     CheckoutRouteDependencies &
     AdminRolesRouteDependencies &
-    AdminContentRouteDependencies,
+    AdminContentRouteDependencies &
+    AdminAnnouncementsRouteDependencies,
 ): void {
   app.route("/", createPublicRoutes(dependencies));
   app.route("/", createSelfProfileRoutes(dependencies));
@@ -82,5 +87,6 @@ export function mountRpcRoutes(
   app.route("/", createAdminHandoffsRoutes());
   app.route("/", createAdminContentRoutes(dependencies));
   app.route("/", createAdminRolesRoutes(dependencies));
+  app.route("/", createAdminAnnouncementsRoutes(dependencies));
   app.route("/", createAdminRecoveryRoutes());
 }
