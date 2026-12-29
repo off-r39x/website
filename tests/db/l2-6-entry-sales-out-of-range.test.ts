@@ -335,6 +335,31 @@ describe("TC-API-ADM-ENT-SALES-003-033 a change that would leave an instant outs
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ audit_result: "REJECTED", reason_code: "STATE_CONFLICT" });
   });
+
+  // Both ends of a pair on the same side of the range: the text of each is 'out-of-range', but the row holds the CHECK.
+  it.each<[string, Seed, Record<string, unknown>]>([
+    [
+      "sales from -infinity to a BC end, a change of sales_capacity",
+      { salesStartsAt: "-infinity", salesEndsAt: BC_INSTANT },
+      { sales_capacity: 8 },
+    ],
+    [
+      "check-in from 44 BC to 1 BC, a change of the name",
+      { checkinOpensAt: BC_INSTANT, checkinClosesAt: BC_LAST },
+      { name: "合成 入場券 新" },
+    ],
+    [
+      "sales from year 10000 to infinity, a change of the name",
+      { salesStartsAt: YEAR_10000, salesEndsAt: "infinity" },
+      { name: "合成 入場券 新" },
+    ],
+  ])(
+    "TC-API-ADM-ENT-SALES-003-033 (g) %s: the period holds, so it is 500, not 422, and there is no REJECTED Audit Event",
+    async (_label, seed, body) => {
+      const { actor, offering } = await scene(seed);
+      await unwritten(actor, offering, body);
+    },
+  );
 });
 
 // ---- TC-API-ADM-ENT-SALES-003-034 ----------------------------------------------------------------------------------------

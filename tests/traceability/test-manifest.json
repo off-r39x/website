@@ -52172,7 +52172,8 @@
       "fault_points": [],
       "expected_http": [500, 200, 409],
       "expected_domain_postconditions": [
-        "a change, a NOOP and a replay that would answer with an instant outside years 0001-9999 are 500 INTERNAL_ERROR (not 422 although a text comparison would differ); the same key with another body is 200, not 409 IDEMPOTENCY_KEY_REUSED; a stale expected_updated_at stays 409 STATE_CONFLICT"
+        "a change, a NOOP and a replay that would answer with an instant outside years 0001-9999 are 500 INTERNAL_ERROR (not 422 although a text comparison would differ); the same key with another body is 200, not 409 IDEMPOTENCY_KEY_REUSED; a stale expected_updated_at stays 409 STATE_CONFLICT",
+        "a period whose two ends are out of range on the same side and are in order on the row (-infinity to BC, BC to a later BC, year 10000 to infinity) holds, so the change is 500, not 422, with no REJECTED Audit Event"
       ],
       "expected_db_postconditions": [
         "after each 500: every column unchanged, 0 replay records and 0 Audit Events (the replay case keeps its 1 and 1); after the 409: 1 REJECTED Audit Event"
@@ -52200,7 +52201,7 @@
         "the period is judged on the instant order: -infinity to BC and a start in year 10000 with a new value in range are 422 DOMAIN_RULE_VIOLATION (details null); a body that overwrites the out-of-range instant is 200"
       ],
       "expected_db_postconditions": [
-        "after a 422: the row unchanged, 0 replay records, 1 REJECTED Audit Event without a summary; after a repair: the column holds the sent instant (AD 44 is a change from 44 BC), 1 record and 1 COMMITTED Audit Event"
+        "after a 422: the row unchanged, 0 replay records, 1 REJECTED Audit Event that records none of the section 35 counters (sales_capacity_before / after, held_quantity, committed_quantity); after a repair: the column holds the sent instant (AD 44 is a change from 44 BC), 1 record and 1 COMMITTED Audit Event"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [],
