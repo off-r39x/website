@@ -24,7 +24,7 @@ const SPONSOR_LOGO = "/api/v1/admin/sponsor-logos/:logo_ref";
 /**
  * SPEC-110 §47.1: the Administrator's Sponsor Logo Operations: API-ADM-CNT-017 (the list), 018 (the detail), 019 (the create)
  * and 020 (the edit). The server mounts this same builder (DEV-API-002). Each Operation takes `guard`, the request check
- * (`query` / `body` / `param`), for a mutation `admission` (the Idempotency-Key, then Stage 3) and then the handler.
+ * (`query` / `body` / `param`), for a mutation `admission` (Stage 3, then the Idempotency-Key) and then the handler.
  */
 export function createAdminSponsorLogosRpc<E extends Env>(dependencies: {
   requestId: (c: Context<E>) => string;
