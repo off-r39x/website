@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-030
 title: Domain Model and Business Rules
-version: 2.7.0
+version: 2.8.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -313,6 +313,7 @@ stateDiagram-v2
 | BR-EVT-003 | 公開情報の変更は既に成立したOrder、Ticket、Reservation、Goods購入の権利内容を暗黙に変更または取消してはならない。 | FR-XFN-023 | INV-010-01, INV-010-07 |
 | BR-EVT-004 | 開催日時等の変更が既存権利へ影響する場合、通常の公開情報編集だけで権利状態を変更してはならず、対象Domainの明示的な変更Ruleを経由しなければならない。 | FR-ADM-020, FR-XFN-023 | INV-010-07 |
 | BR-EVT-005 | Guestを含む利用者へ返すSponsor Logoは `PUBLISHED` のものだけとし、`DRAFT` / `ARCHIVED` を公開データとして扱ってはならない。表示順は運営が設定した順序に従う。 | FR-PUB-011, FR-PUB-015, FR-ADM-018 | INV-010-08 |
+| BR-EVT-006 | Eventの名称（`name`）は1行とし、CR（U+000D）・LF（U+000A）を含んではならない。Eventの名称の変更（`SPEC-110` `API-ADM-CNT-002`）と初期データの投入（`SPEC-100` `DB-SEED-003`）は、反する値を除去・置換で補正せずに拒否する。名称はEmailの件名に入る（`SPEC-120` §10〜§14、`SPEC-140` `SEC-EML-006`）。CR・LF以外の文字、長さ、前後の空白の扱いは本Ruleで定めない（`UCR-030-008`）。 | FR-PUB-001, FR-ADM-018 | - |
 
 ### 8.4 Sponsor Logo
 
@@ -608,6 +609,7 @@ Cartを経由した購入開始では、Entry TicketとGoodsを1つのOrderに�
 | BR-ORD-018 | Order金額は、複合Orderでも各Order ItemのServer-side価格Snapshotの合計とし、Clientが保持するCart内の金額を権威値にしてはならない（BR-ORD-003）。 | FR-CRT-003, FR-CRT-005, FR-CRT-007 | INV-010-09 |
 | BR-ORD-019 | Karaoke Orderと、Cartから作成するOrderは独立した別Orderであり、状態・支払・失効・Recoveryを共有しない。一方のOrderの失敗が他方の確保や権利を暗黙に変更してはならない。 | FR-CRT-002 | INV-010-04, INV-010-07 |
 | BR-ORD-020 | Cartは参照と数量だけを保持するBrowser側の購入前補助である。Cartへの追加・変更・削除は、Order、Allocation、Hold、Inventoryを変更せず、他の利用者の購入可否にも影響してはならない。購入開始成功後は、当該Orderに含めたItemをCartから除去してよい。 | FR-CRT-001, FR-CRT-004, FR-CRT-011 | INV-010-01, INV-010-09 |
+| BR-ORD-021 | 1つのOrderのOrder Itemの販売対象（Entry Ticket Offering、Goods、Karaoke Slot）は、すべて同じEventに属さなければならない。Cartからの購入開始は、異なるEventに属するItemを含む場合、Orderを作らずに拒否する（`SPEC-110` `API-PUR-CART-001`）。Eventごとに別のOrderへ分けない。Orderの確定の通知は、Order 1件につき1つのEventの名称を持つ（`SPEC-120` §17.1）。 | FR-CRT-007, FR-CRT-008 | - |
 
 ## 12. Entry Ticket Domain
 
@@ -1323,7 +1325,7 @@ Supports: `INV-010-01`, `INV-010-07`, `INV-010-10`
 | FR-CRT-002 | §11.2, BR-ORD-012, BR-ORD-013, BR-ORD-019 |
 | FR-CRT-003, FR-CRT-005 | BR-ORD-003, BR-ORD-018, DI-030-011 |
 | FR-CRT-006 | BR-USR-001, BR-SAL-005 |
-| FR-CRT-007 | BR-ORD-014, BR-ORD-017, DI-030-013 |
+| FR-CRT-007 | BR-ORD-014, BR-ORD-017, BR-ORD-021, DI-030-013 |
 | FR-CRT-008 | §11.2, BR-ORD-013 |
 | FR-CRT-009 | BR-ORD-015, DI-030-009, DI-030-013 |
 | FR-CRT-010 | BR-ORD-016, BR-ORD-009 |
@@ -1490,12 +1492,14 @@ SPEC-070の `PAY-ORD-004` と `PAY-CFM-012〜014` は同じ4値Purpose／複合�
 35. 当該Eventに属する全販売設定の `currency` が同一であるRule（`BR-SAL-009`）があり、販売設定の変更と初期データの投入がこれに反する状態を作らず、`currency` の異なるItemを1つのOrderへ束ねない。
 36. Entry Ticket Offering、Karaoke Sales Configuration、Goodsの表示名称とOrder Item Snapshotの名称が、trim済みで空でなく、well-formedで、1〜200 Unicode code pointsで、`Cc` を含まないRule（`BR-SAL-010`）があり、販売設定の変更と初期データの投入がこれに反する値を補正せずに拒否し、反する名称のSnapshotを作らず、Ruleを満たす名称を理由に決済の開始を拒否しない。
 37. 販売設定の価格、Order Item Snapshotの単価と小計、Orderの合計が、通貨によらず通貨の最小単位で99,999,999以下であるRule（`BR-SAL-011`）があり、販売設定の変更と初期データの投入が上限を超える価格を補正せずに拒否し、上限を超える単価のSnapshotと、上限を超える合計のOrderを作らず、上限を満たす金額を理由に決済の開始を拒否しない。
+38. 1つのOrderのOrder Itemの販売対象がすべて同じEventに属するRule（`BR-ORD-021`）があり、異なるEventに属するItemを含むCartの購入開始がOrderを作らずに拒否され、Eventごとに別のOrderへ分けない。
+39. Eventの名称がCR・LFを含まないRule（`BR-EVT-006`）があり、Eventの名称の変更と初期データの投入がこれに反する値を補正せずに拒否する。
 
 ## 28. 上流仕様変更要求
 
 他仕様書への未反映のUpstream Change Requestはない。
 
-本書の規則の不足を解消する次の要求を、本文へ取り込んだ（`UCR-030-001` はv2.2.0、`UCR-030-002` はv2.3.0、`UCR-030-003` はv2.4.0、`UCR-030-004` はv2.5.0、`UCR-030-005` はv2.6.0、`UCR-030-006` はv2.7.0）。現在の契約は本文を正とし、以下の記録を別の契約として実装しない。
+本書の規則の不足を解消する次の要求を、本文へ取り込んだ（`UCR-030-001` はv2.2.0、`UCR-030-002` はv2.3.0、`UCR-030-003` はv2.4.0、`UCR-030-004` はv2.5.0、`UCR-030-005` はv2.6.0、`UCR-030-006` はv2.7.0、`UCR-030-007`・`UCR-030-008` はv2.8.0）。現在の契約は本文を正とし、以下の記録を別の契約として実装しない。
 
 ### UCR-030-001 — INCORPORATED
 
@@ -1597,3 +1601,40 @@ SPEC-070の `PAY-ORD-004` と `PAY-CFM-012〜014` は同じ4値Purpose／複合�
 - 影響を受ける可能性がある仕様書: SPEC-100（§9 `DB-MNY-003`、§15.1〜§15.3・§16・§17のCHECK、§13.5 `DB-SEED-003`、§62の対応表、§70。同じ変更で改めた）、SPEC-110（§28、§47 `API-ADM-GDS-004`、§48.1 `API-ADM-ENT-SALES-003`、§48.2 `API-ADM-KRK-SALES-003`、§61 Acceptance 60、§66。同じ変更で改めた）、SPEC-070（`PAY-ORD-007`、§8、§55。同じ変更で改めた）、SPEC-050（§14A.1、§35。同じ変更で改めた）、SPEC-130（§29.1、§31.2、§32.2、§71 項目44、§78.3。同じ変更で改めた）、SPEC-170（`TST-DB-011`、`TST-SEED-003`、§78。同じ変更で改めた。管理API・購入開始・アダプターのTest Case IDは実装のWork Planが割り当てる）、SPEC-180（§45.3の本文は入力の検証を `SPEC-100 §13.5` に委ねており変更不要。記録を §81 に加えた）、SPEC-140（`SEC-ABU-029`「購入開始の事前確認」(1)・(2)、§99 項目18、§101.10。同じ変更で改めた）、SPEC-150（`500`・`422` は既存の分類のまま。変更不要）、SPEC-200（個別の検証条件を列挙しておらず変更不要）。
 - **本書側反映:** §7.1、§10.5 `BR-SAL-011`、§27 項目37。
 - **残作業:** 実装は後続のPull Requestで行う。(1) 6つのCHECKのmigration（既存の行の検証を含む）とDrizzle schema。(2) 初期データの投入コマンド（`packages/db/src/initial-data`）の `unit_amount` の検証とそのTest（`SPEC-170` `TST-SEED-003`）。(3) 管理API 3本の `unit_amount` の検証（各APIのmount時）。(4) 購入開始でのSnapshotの単価の検証（`500`）と合計の検証（`422`）、事前確認での合計の判定と段階3の省略（`SPEC-140` `SEC-ABU-029`）、Cart画面の表示（`SPEC-050` §14A.1）。(5) Checkoutの入力の変換（`packages/db/src/transactions/checkout-attempt.ts`）とStripe Checkoutのアダプター（`packages/providers/stripe`）が `BR-SAL-011` を満たす値を拒否しないことの確認と、境界値（99,999,999と100,000,000、合計の境界）を含むアダプターとの連携のTest。上限を超える値をStripeを呼ばずに拒否するかどうかは、実装のWork Planが `SPEC-070` §8 の範囲で決める。
+
+### UCR-030-007 — INCORPORATED
+
+- **Status:** `INCORPORATED`（`SPEC-030 v2.8.0`、`SPEC-110 v2.36.0`、`SPEC-050 v2.6.0`、`SPEC-170 v2.23.0`）。プロジェクト所有者の決定（2026-12-29、`SPEC-000` §8の1）。Pull Request #198（PR-L1-4b、Entryの購入の確定transaction）のレビューで、Cartの購入開始は異なるEventに属するItemを1つのOrderへまとめうるのに、確定の通知のrender contextはEventの名称を1つしか持てないと指摘されたため。新しいState・reason・error code・Capability・Operation・DB列・制約は追加していない（既存の `422 DOMAIN_RULE_VIOLATION` を使う）。各仕様の版はMINORとした（`SPEC-000` §7.2）。改訂前の仕様で受け付けられた要求を拒否する規則を加えるが、当releaseのEventは高々1件（`SPEC-100` `DB-SEED-001`、`SPEC-110` `API-RLC-007`）で、Business APIにEventの作成Operationはなく、`API-PUR-CART-001` もまだmountされていないため、既存の運用・データ・mount済みのAPIの再解釈を要求しない（`SPEC-000` §7.1）。
+- 対象: SPEC-030（§11.9 `BR-ORD-021`、§24、§27 項目38）。関連: `SPEC-110` `API-PUR-CART-001`・§32.1、`SPEC-050` §14A.1、`SPEC-120` §8.1・§10〜§14・§17.1、`SPEC-150` `REL-PAY-017`、`SPEC-030` `BR-SAL-009`（`UCR-030-002`）。
+- 現在の仕様（改訂前）: `API-PUR-CART-001` はCartの全Item（複数のEntry Ticket OfferingとGoods）を単一Order・単一Checkoutへ束ねるが、それらが同じEventに属することを求めていなかった。Orderは `event_id` を持たず、Eventは販売対象（Entry Ticket Offering、Goods）の `event_id` から決まる。一方、Orderの確定の通知（`SPEC-120` §10〜§14）は、件名と本文にEventの名称を入れ、render contextは `event_name` を1つだけ持つ（`SPEC-120` §17.1）。単一Itemの互換経路（`API-PUR-ENTRY-001`、`API-PUR-GDS-001`）とKaraokeの購入（`API-PUR-KRK-001`）はItemが1件なので、Eventをまたがない。
+- 要求する変更:
+  1. 本書に、1つのOrderのOrder Itemの販売対象がすべて同じEventに属するRuleを置く（`BR-ORD-021`）。
+  2. `API-PUR-CART-001` は、transaction Aでlockした後に読めたItem（Entry Ticket Offering、Goods）の属するEventが2つ以上ある場合、他のItemの販売条件の判定の結果にかかわらず、Order・Allocation・明細・Goods履行拡張を作らず、数量counterを更新せずにrollbackし、既存の `422 DOMAIN_RULE_VIOLATION`（`details: null`）とする。replay記録は残らない。`409 STATE_CONFLICT`・`item_failures`・新しいreasonに変換せず、Eventごとに別のOrderへ分けない。存在しない参照（lock後に読めなかったItem）は比べる対象に含めない。
+  3. 2の判定は、`currency` の判定（`UCR-030-002` の `500 INTERNAL_ERROR`）と、Order Item Snapshotの名称・金額の上限の判定（`UCR-030-005`・`UCR-030-006`）より先に行う。`BR-SAL-009` の `currency` の単一化はEventごとの規則なので、Eventをまたぐ場合を除いた後で `currency` が混在していれば、それは `BR-SAL-009` に反した状態である。
+  4. 購入開始の事前確認（`SPEC-140` `SEC-ABU-029`）はEventを見ず、段階3の扱いは `UCR-030-002` の `currency` と同じく既存の規則（`SPEC-110` §24.1）のとおりとする。段階3を通過した後に2の `422` となった場合、段階3のcounterは記録済みのままとなる。
+  5. Cart画面（`SPEC-050` §14A.1）は、2の `422` を金額の上限の `422`（`UCR-030-006`）と区別できない（どちらも `details: null`）。このため、`422` では、Orderが作成されていないことと、Cartの内容を1回の購入にまとめられないこと（合計金額が1回の支払いの上限を超える、または別のEventの商品が含まれる）を示す。
+- 理由: 確定の通知は1つのOrderにつき1通で、件名と本文にEventの名称を1つ入れる。Orderが2つ以上のEventにまたがると、通知のEventの名称を1つに決められず、確定の実装が推測で選ぶことになる（`SPEC-190` `DEV-AI-002`）。購入開始で拒めば、確定・通知・Orderの一覧のどこにも、Eventをまたぐ Orderが現れない。`422` としたのは、本Ruleが要求のItemの組み合わせについての業務規則（`SPEC-110` §21 の「syntactically validだがBusiness Rule不成立」）であり、Eventが2件以上ありうるreleaseでもそのまま成り立つためである。当releaseでは、Eventをまたぐcartは、Eventが2件以上ある規則に反した状態（`DB-SEED-001` の前提が崩れた状態）でしか生じない。このため、事前確認でEventを見なくても、認証済みの利用者が段階3の共有商品枠を埋める手段にはならない（`SPEC-140` §99 項目18）。
+- 検討した別案: (1) `UCR-030-002` の `currency` と同じく `500 INTERNAL_ERROR` でfail closedとする案。当releaseではEventが2件以上の状態でしか生じない点は同じだが、本Ruleは要求のItemの組み合わせについての規則であり、Eventが2件以上ありうるreleaseではClientが直せる業務規則の不成立になるため、プロジェクト所有者の決定により採らなかった。(2) `409 STATE_CONFLICT` と新しいreasonで返す案。`API-PUR-ELG-001` のreasonの有限集合とClientの表示を広げ、Itemごとの理由ではないので `item_failures` の形にも合わないため採らなかった。(3) Eventごとに別のOrder・Checkoutへ分ける案。`API-PUR-CART-001` の単一Order・単一Checkoutと `BR-ORD-014` のAll-or-Nothingを変えるため採らなかった。(4) 確定の通知に複数のEventの名称を持たせる案。`SPEC-120` のrender contextと件名の形を変え、当releaseでは起きない状態のために通知の契約を広げるため採らなかった。(5) Orderに `event_id` 列を足し、DBの制約で強制する案。表をまたぐ制約が要り、本UCRの範囲を超えるため採らなかった。(6) 事前確認でもEventを見て、Eventをまたぐcartでは段階3を評価しない案（`UCR-030-006` の金額の上限と同じ扱い）。当releaseでは利用者がEventをまたぐcartを作れないため、事前確認の判定を増やす必要がなく採らなかった。
+- 範囲外として残す事項: (1) Eventが2件以上ありうるreleaseでは、事前確認でEventを見て段階3を評価しないか（上の別案6、`SPEC-140` `SEC-ABU-029`）と、Cart画面で金額の上限と区別して示すか（`details` で区別するかを含む）を、そのreleaseの仕様変更で定める。(2) 確定のtransactionで、Orderの販売対象のEventが1つでない場合（本Ruleに反して作られたOrder）の扱いは定めない（`SPEC-110` §32.1、`SPEC-150` `REL-PAY-017` を変えない）。本Ruleが守られていれば起きない。
+- 変更しない場合の影響: Eventをまたぐ Orderの確定で、通知のEventの名称を実装が推測で選ぶか、確定が失敗する。購入開始と確定のTestの期待値を仕様から導けない。
+- 影響を受ける可能性がある仕様書: SPEC-110（`API-PUR-CART-001`、§61 Acceptance 72、§66。同じ変更で改めた）、SPEC-050（§14A.1、§35。同じ変更で改めた）、SPEC-170（§78。同じ変更で改めた。CartのTest Case IDは実装のWork Planが割り当てる）、SPEC-120（render contextの `event_name` は1つのまま。本Ruleで前提が保たれるので変更不要）、SPEC-140（`SEC-ABU-029` は上の4のとおり変更不要）、SPEC-150（`REL-PAY-017` は変更不要）、SPEC-070（`PAY-ORD-006` はOrder単位の通貨の規則のまま成り立ち、Orderを作る前の扱いは `SPEC-110` が定めるため変更不要）、SPEC-100（Orderに列・制約を足さないため変更不要）、SPEC-200（`ACC-BIZ-027` は個別の検証条件を列挙しておらず変更不要）。
+- **本書側反映:** §11.9 `BR-ORD-021`、§24、§27 項目38。
+- **残作業:** 実装は後続のPull Requestで行う。`API-PUR-CART-001` の購入開始（未実装）でのEventの判定と `422`、そのTest、Cart画面の `422` の表示。
+
+### UCR-030-008 — INCORPORATED
+
+- **Status:** `INCORPORATED`（`SPEC-030 v2.8.0`、`SPEC-100 v2.16.0`、`SPEC-110 v2.36.0`、`SPEC-130 v2.7.0`、`SPEC-170 v2.23.0`、`SPEC-180 v2.12.1`）。プロジェクト所有者の決定（2026-12-29、`SPEC-000` §8の1）。Pull Request #198 のレビューで、Eventの名称は確定の通知の件名に入り、通知の入力検査は件名に入る値のCR・LFを拒否する（`SPEC-140` `SEC-EML-006`）のに、Eventの名称には改行の制限がなく、改行を含む名称では支払が成功しても確定全体がrollbackされると指摘されたため。新しいState・reason・error code・Capability・Operation・DB列は追加していない。DBのCHECK制約を1つ追加した（`SPEC-100` §13.1 `ck_events_name_single_line`）。各仕様の版はMINORとした（`SPEC-000` §7.2）。改行を含むEventの名称は改訂前の仕様では受け付けられたが、本改訂の時点でProductionは稼働しておらず、`API-ADM-CNT-002` もまだmountされていない（Pull Request #197 で実装中）ため、既存の運用・データ・mount済みのAPIの再解釈を要求しない（`SPEC-000` §7.1）。従来は有効だった値を拒否する規則を加えた先行の `UCR-030-005` と同じ扱いである。
+- 対象: SPEC-030（§8.3 `BR-EVT-006`、§27 項目39）。関連: `SPEC-100` §13.1・§13.5 `DB-SEED-003`、`SPEC-110` `API-ADM-CNT-002`、`SPEC-130` §34、`SPEC-180` §45.3、`SPEC-120` §10〜§14・§17.1、`SPEC-140` `SEC-EML-006`。
+- 現在の仕様（改訂前）: Eventの `name` は、`SPEC-100` §13.1 で `text NOT NULL`・空でない（CHECK `ck_events_name`。`char_length(name) > 0`）とされるだけで、改行の扱いを定めていなかった。`API-ADM-CNT-002` はBodyに `name` を受けるが、値の条件を定めていなかった。初期データの投入は、Eventの `name` を §13.1 の条件だけで検証していた（`DB-SEED-003`。`UCR-030-005` もEventの名称を対象外とした）。一方、Orderの確定の通知の件名は `【{event_name}】…` であり（`SPEC-120` §10〜§14）、件名にCR・LFを含む入力は拒否する（`SPEC-140` `SEC-EML-006`）。このため、改行を含むEventの名称では、支払が成功しても確定の通知の入力検査で失敗し、確定全体がrollbackされる。
+- 要求する変更:
+  1. 本書に、Eventの `name` がCR（U+000D）・LF（U+000A）を含まないRuleを置く（`BR-EVT-006`）。
+  2. `API-ADM-CNT-002` は、Bodyの `name` がCR・LFを含む場合、既存の `400 VALIDATION_FAILED` とし、どのfieldも変更しない。値を除去・置換で補正しない。
+  3. 初期データの投入は、入力の `event` の `name` がCR・LFを含む場合、既存の `FAILED` とし、全体をrollbackする（`SPEC-100` `DB-SEED-003`）。
+  4. DBは、新しいCHECK `ck_events_name_single_line`（`name` がCR・LFを含まない）を足す。既存の `ck_events_name` は変えない。既存の行は、CHECKを検証付きで追加し（`NOT VALID` のまま残さない）、違反する行が1行でもあればmigrationを失敗させてdeploymentを止め、自動で補正しない（`UCR-030-005` の7と同じ）。Productionでは本migrationより前に、改行を含む名称のEventを作らない（本改訂の時点でProductionは稼働していない）ことを前提とし、合成データだけを持つ環境で違反する行がある場合は、管理APIやSQLで名称を直すか、DBを作り直して解消する。
+- 理由: Eventの名称は確定の通知の件名に入るので、入口（管理APIと初期データの投入）とDBで改行を拒めば、支払が成功した後に通知の入力検査で確定が失敗する状態を作らない。対象をCR・LFに限ったのは、`SEC-EML-006` と通知の入力検査（件名に入る値の検査）が拒否するのがCR・LFだけだからである。既存の `ck_events_name` の条件を改めずに新しいCHECKを足すのは、制約の追加は前のrelease相当のartifactのreadinessの許容範囲にあるが、既存のCHECKの定義の変更は許容範囲の外になるためである（`SPEC-180` `INF-HLT-006`、`SPEC-170` `TST-DB-002` の9）。制約名は、列の名前の後に条件を表す語を付ける既存の命名（`ck_goods_unit_amount_limit` など。`SPEC-100` `DB-MNY-003`）に合わせた。
+- 検討した別案: (1) 確定の側で、改行を空白へ置き換えて通知を作る案。保存値と通知の件名が食い違って黙った補正になり、確定の実装（PR-L1-4b）を変えることになるため採らなかった。(2) `BR-SAL-010` と同じ規則（trim、1〜200 Unicode code points、`Cc` の拒否、well-formed）をEventの名称にも適用する案。通知の件名の安全に必要なのはCR・LFの拒否だけで、Eventの名称の長さや他の文字の扱いを本改訂で決める根拠がないため、プロジェクト所有者の決定により採らなかった（下の範囲外の1）。(3) 既存の `ck_events_name` の条件を改める案。上の理由のとおり、CHECKの定義の変更がreadinessの許容範囲の外になるため採らなかった。(4) Entry Ticket Offering・Goodsの名称も対象にする案。通知では件名に入らず、`BR-SAL-010` が既に `Cc`（CR・LFを含む）を拒否しているため、変更を要しない。
+- 範囲外として残す事項: (1) CR・LF以外の文字（ほかの `Cc`、U+0085（NEL）、U+2028・U+2029など改行に当たる文字）、前後の空白、長さの上限、well-formedでない値をEventの名称で拒否するかは、本UCRで定めない。`BR-SAL-010` の販売対象の名称の規則に揃えるかを含め、別の仕様変更で扱う。通知の件名の入力検査が拒否するのはCR・LFだけであり、これらの文字は確定を止めない。(2) Eventのほかのtext（`summary`、`venue_name` など）とKaraoke Exclusive Scopeの `name` は対象外とする（件名に入らない）。(3) `SPEC-110` `API-ADM-READ-004` の応答schemaと公開readの応答schemaには本Ruleを加えない（本文の `Cc` を検査しない既存の扱いと同じ。保存値の改行はDBのCHECKで生じない）。
+- 変更しない場合の影響: 管理画面や初期データの投入で改行を含むEventの名称を設定でき、その後のすべての購入で、支払が成功しても確定がrollbackされ、確定を再試行しても成功しない。管理API・初期データ・DBのTestの期待値を仕様から導けない。
+- 影響を受ける可能性がある仕様書: SPEC-100（§13.1、§13.5 `DB-SEED-003`、§70。同じ変更で改めた）、SPEC-110（`API-ADM-CNT-002`、§61 Acceptance 73、§66。同じ変更で改めた）、SPEC-130（§34.2、§71 項目45、§78.6。同じ変更で改めた）、SPEC-170（`TST-DB-012`、`TST-SEED-003`、§78。同じ変更で改めた。管理APIのTest Case IDは実装のWork Planが割り当てる）、SPEC-180（§45.3の本文は入力の検証を `SPEC-100 §13.5` に委ねており変更不要。§81に本UCRの記録を加えた）、SPEC-120（render contextの `event_name` の条件は変わらない。変更不要）、SPEC-140（`SEC-EML-006` は変わらない。変更不要）、SPEC-050（Eventの名称の表示は変わらない。変更不要）、SPEC-200（`ACC-INF-023` は個別の検証条件を列挙しておらず変更不要）。
+- **本書側反映:** §8.3 `BR-EVT-006`、§27 項目39。
+- **残作業:** 実装は後続のPull Requestで行う。(1) `ck_events_name_single_line` のmigration（既存の行の検証を含む）とDrizzle schema、そのTest（`SPEC-170` `TST-DB-012`）。(2) 初期データの投入コマンド（`packages/db/src/initial-data`）のEventの名称の検証とそのTest（`SPEC-170` `TST-SEED-003`）。(3) `API-ADM-CNT-002` の `name` の検証（Pull Request #197）。staging・Productionの入力のEventの名称は1行にする。

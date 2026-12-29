@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-130
 title: Admin and Staff Specification
-version: 2.6.0
+version: 2.7.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -1260,6 +1260,8 @@ API allowlistに従い、少なくとも次の上流存在fieldを扱う。
 - participant notices
 
 外部事実が未確定のnullable fieldを推測値で埋めない。
+
+event nameは1行とし、CR・LF（改行）を含まない（`SPEC-030` `BR-EVT-006`）。serverが `400 VALIDATION_FAILED` で拒否した場合、UIはその結果を表示し、改行を除去・置換して自動補正・自動再送しない（`UCR-030-008`）。
 
 ### 34.3 Unsaved changes
 
@@ -2589,6 +2591,7 @@ Trace: `FR-STF-016`, `FR-XFN-004,017,033`, `AR-ROLE-015`, `TQR-SEC-*`, `EML-SEC-
 42. 販売設定の編集（`PG-ADM-006`、`PG-ADM-012`、`PG-ADM-014`）は、currencyを当該Eventの他の販売設定のいずれとも異なる値へ変更できないこと（`SPEC-030` `BR-SAL-009`）をserverの `422 DOMAIN_RULE_VIOLATION` で扱い、値を自動補正・自動再送しない（`UCR-030-002`）。
 43. 販売設定の編集（`PG-ADM-006`、`PG-ADM-012`、`PG-ADM-014`）は、nameが `SPEC-030` `BR-SAL-010` に反する値をserverの `400 VALIDATION_FAILED` で扱い、値を切り詰め・置換して自動補正・自動再送しない（`UCR-030-005`）。
 44. 販売設定の編集（`PG-ADM-006`、`PG-ADM-012`、`PG-ADM-014`）は、価格（`unit_amount`）が `SPEC-030` `BR-SAL-011` の金額の上限（通貨の最小単位で99,999,999）を超える値をserverの `400 VALIDATION_FAILED` で扱い、値を上限へ切り詰めて自動補正・自動再送しない（`UCR-030-006`）。
+45. Eventの編集（`PG-ADM-018`）は、CR・LFを含むevent nameをserverの `400 VALIDATION_FAILED` で扱い、改行を除去・置換して自動補正・自動再送しない（`SPEC-030` `BR-EVT-006`、`UCR-030-008`）。
 
 ---
 
@@ -2696,6 +2699,13 @@ Trace: `FR-STF-016`, `FR-XFN-004,017,033`, `AR-ROLE-015`, `TQR-SEC-*`, `EML-SEC-
 - **Canonical evidence:** `SPEC-110` §48.3 の共通の段落（`z.string().datetime()` の日時rangeはUTC instantとして両端を含めて比較し、serverで業務日へ広げない。Date-onlyの `usage_date` はserverが `Asia/Tokyo` の業務日として解釈する）。
 - **本書側反映:** §51 の冒頭。filter・Page・Capabilityは変更しない。
 - **残作業:** なし。管理画面の日付の入力は、各Admin listの画面の実装で行う。
+
+## 78.6 UCR-030-008 — Eventの名称の改行の禁止（SPEC-030起票）
+
+- **Status:** `INCORPORATED`（本書 v2.7.0、`SPEC-030 v2.8.0`、`SPEC-110 v2.36.0`。プロジェクト所有者の決定、2026-12-29）
+- **Canonical evidence:** `SPEC-030` `BR-EVT-006`（Eventの名称はCR・LFを含まない）、`SPEC-110` `API-ADM-CNT-002` のName（CR・LFを含む `name` は `400 VALIDATION_FAILED`）。
+- **本書側反映:** §34.2、§71 項目45。画面のfield・Page・Capabilityは変更しない。
+- **残作業:** なし。管理画面の実装は、`API-ADM-CNT-002` のmountと同じ後続の作業で行う。
 
 ---
 
