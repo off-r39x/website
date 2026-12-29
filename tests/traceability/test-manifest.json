@@ -51411,7 +51411,6 @@
       "upstream_rule_ids": [
         "API-ADM-CNT-009",
         "API-ADM-CNT-010",
-        "SEC-API-029",
         "SEC-AZ-009",
         "API-ADM-READ-004"
       ],
