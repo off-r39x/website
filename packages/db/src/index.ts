@@ -31,12 +31,18 @@ export { checkReadiness } from "./readiness.ts";
 export type { TransactionResult } from "./transaction.ts";
 export { transaction, withWorkerAdvisoryLock } from "./transaction.ts";
 export type {
+  SponsorLogoCreateInput,
+  SponsorLogoCreateResult,
   SponsorLogoDetail,
+  SponsorLogoImageCheck,
   SponsorLogoList,
   SponsorLogoListFilter,
   SponsorLogoListPage,
   SponsorLogoRow,
   SponsorLogoStateValue,
+  SponsorLogoTransportClaim,
+  SponsorLogoUpdateInput,
+  SponsorLogoUpdateResult,
 } from "./transactions/admin-sponsor-logos.ts";
 export { createSponsorLogoAdminRepository } from "./transactions/admin-sponsor-logos.ts";
 export type {

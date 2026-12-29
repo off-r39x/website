@@ -1,4 +1,5 @@
-import type { Client } from "pg";
+import { randomBytes } from "node:crypto";
+import type { Client, Pool, PoolClient } from "pg";
 
 // PR-L2-5d-1 test harness for API-ADM-CNT-017 / 018 (SPEC-110 §47.1, §48.3.13; SPEC-100 §13.4 app.sponsor_logos of migration
 // 0003). Synthetic rows only (reserved host names, invented sponsor names), written by the setup identity (the administrator
@@ -138,4 +139,144 @@ export async function readSideCounts(
               (SELECT count(*) FROM app.idempotency_records)::int AS records`,
     )
   ).rows[0] as { logos: number; audits: number; records: number };
+}
+
+// ---- PR-L2-5d-2: the Audit Events and the replay records of API-ADM-CNT-019 / 020 --------------------------------------
+
+export const LOGO_MUTATION_OPERATIONS = ["API-ADM-CNT-019", "API-ADM-CNT-020"] as const;
+
+/** Makes the runtime role unable to insert an Audit Event while `work` runs (FP.AUDIT.INSERT_FAILURE: 42501). */
+export async function withoutAuditInsert<T>(admin: Client, work: () => Promise<T>): Promise<T> {
+  await admin.query("REVOKE INSERT ON app.audit_events FROM app_api_runtime");
+  try {
+    return await work();
+  } finally {
+    await admin.query("GRANT INSERT ON app.audit_events TO app_api_runtime");
+  }
+}
+
+/** Every column of every Audit Event as one JSON text, for the values that must not be copied there (OBS-AUD-006). */
+export async function auditText(admin: Client): Promise<string> {
+  return JSON.stringify(
+    (await admin.query("SELECT to_jsonb(a) AS j FROM app.audit_events a ORDER BY a.id")).rows,
+  );
+}
+
+/** Whether every Audit Event of the Logo carries the transaction timestamp of the row's `created_at` or `updated_at`. */
+export async function logoAuditSharesTransaction(
+  admin: Client,
+  logoRef: string,
+  column: "created_at" | "updated_at",
+  operationId: (typeof LOGO_MUTATION_OPERATIONS)[number],
+): Promise<boolean> {
+  const rows = (
+    await admin.query(
+      `SELECT (a.occurred_at = l.${column}) AS same FROM app.audit_events a
+         JOIN app.sponsor_logos l ON l.public_ref::text = a.target_ref
+        WHERE a.target_ref = $1 AND a.operation_id = $2`,
+      [logoRef, operationId],
+    )
+  ).rows as { same: boolean }[];
+  return rows.length > 0 && rows.every((row) => row.same);
+}
+
+/** Writes a value no write rule allows into one column, as the setup identity (`updated_at` is left as it is). */
+export async function setLogoColumn(
+  admin: Client,
+  logoRef: string,
+  column: "display_name" | "image_url" | "link_url" | "state",
+  value: string | null,
+): Promise<void> {
+  const result = await admin.query(
+    `UPDATE app.sponsor_logos SET ${column} = $2 WHERE public_ref = $1::uuid`,
+    [logoRef, value],
+  );
+  if (result.rowCount !== 1) throw new Error("Expected exactly one Sponsor Logo");
+}
+
+export interface AuditConnectionLoss {
+  /** The pool to give the repository under test. */
+  pool: Pool;
+  /** How many Audit inserts were answered with the connection failure (TST-FLT-001). */
+  raised(): number;
+}
+
+/**
+ * A pool whose clients lose the connection on the Audit Event insert only (FP.AUDIT.INSERT_FAILURE): that statement rejects with
+ * a Node errno and no SQLSTATE (ECONNRESET), as the driver does when the socket is reset, and is not sent; every other statement
+ * goes to PostgreSQL. transaction() discards the client, so the server rolls the transaction back, and types the failure as
+ * DatabaseUnavailableError with this error as `cause`. A trigger cannot do this: what it raises carries a SQLSTATE.
+ */
+export function auditInsertConnectionLoss(pool: Pool): AuditConnectionLoss {
+  let raised = 0;
+  const lose = (client: PoolClient): PoolClient =>
+    new Proxy(client, {
+      get(target, property) {
+        const member: unknown = Reflect.get(target, property, target);
+        if (typeof member !== "function") return member;
+        if (property !== "query") return member.bind(target);
+        return (...args: unknown[]) => {
+          const [query] = args;
+          const text = typeof query === "string" ? query : (query as { text?: string }).text;
+          if (/^\s*insert\s+into\s+"?app"?\."?audit_events\b/i.test(text ?? "")) {
+            raised += 1;
+            return Promise.reject(
+              Object.assign(new Error("synthetic connection reset"), { code: "ECONNRESET" }),
+            );
+          }
+          return Reflect.apply(member, target, args);
+        };
+      },
+    });
+  return {
+    pool: { connect: async () => lose(await pool.connect()) } as unknown as Pool,
+    raised: () => raised,
+  };
+}
+
+/**
+ * Makes every row of `timing` on `table` sleep `seconds` inside the writer's transaction (below the 5 s statement timeout), so two
+ * of them reach the 8 s transaction deadline of SPEC-150 section 9 during the second (FP.DB.INSIDE_STATEMENT). The trigger is
+ * named after its own schema, so two can sit on one table. remove() waits for a sleeping statement.
+ */
+export async function installLogoWriteDelay(
+  admin: Client,
+  table: "app.audit_events" | "app.idempotency_records" | "app.sponsor_logos",
+  timing: "BEFORE INSERT" | "BEFORE UPDATE" = "BEFORE INSERT",
+  seconds = 4.5,
+): Promise<{ remove(): Promise<void> }> {
+  if (!(seconds > 0 && seconds < 5))
+    throw new RangeError("seconds must be below the statement timeout");
+  const schema = `r39x_delay_${randomBytes(6).toString("hex")}`;
+  await admin.query(`CREATE SCHEMA ${schema};
+    CREATE FUNCTION ${schema}.delay() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
+      SET search_path = pg_catalog, pg_temp AS $fn$
+    BEGIN
+      PERFORM pg_sleep(${seconds});
+      RETURN NEW;
+    END
+    $fn$;
+    CREATE TRIGGER ${schema} ${timing} ON ${table} FOR EACH ROW EXECUTE FUNCTION ${schema}.delay()`);
+  return {
+    remove: async () => {
+      await admin.query(
+        `DROP TRIGGER IF EXISTS ${schema} ON ${table}; DROP SCHEMA ${schema} CASCADE`,
+      );
+    },
+  };
+}
+
+/** A pool whose `connect()` never settles on its `hangOn`-th call (the retry of transaction()), and connects through `pool` otherwise. */
+export function hangingConnectPool(pool: Pool, hangOn: number) {
+  let connects = 0;
+  return {
+    pool: {
+      connect: async () => {
+        connects += 1;
+        if (connects === hangOn) return new Promise<never>(() => undefined);
+        return pool.connect();
+      },
+    } as unknown as Pool,
+    connects: () => connects,
+  };
 }
