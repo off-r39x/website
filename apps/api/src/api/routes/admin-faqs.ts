@@ -256,7 +256,8 @@ export function createAdminFaqsRoutes(dependencies: AdminFaqsRouteDependencies) 
       },
     },
     update: {
-      // Decision O-1: the denial records no target_ref, as the reads do.
+      // The user's decision of 2026-12-30: the denial Audit records no target_ref, as the FAQ reads do (SPEC-160 §34: a target is
+      // not revealed for the Audit alone). The Announcement and Sponsor Logo builders record the path ref instead.
       guard: guard("API-ADM-CNT-006", { ready: mutationReady }),
       body: validateJson(adminFaqUpdateRequestSchema),
       param: async (c, next) => {

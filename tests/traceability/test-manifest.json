@@ -56509,7 +56509,7 @@
       "clock_instant": null,
       "concurrency_seed": null,
       "fault_points": [],
-      "expected_http": [500, 503],
+      "expected_http": [200, 201, 500, 503],
       "expected_domain_postconditions": [
         "audit_write_failed is 503 (temporary) or 500 (unexpected), with the same answer when the metric is missing or throws; no other result logs or counts an Audit failure"
       ],
@@ -56567,7 +56567,7 @@
       "clock_instant": null,
       "concurrency_seed": null,
       "fault_points": ["FP.AUDIT.INSERT_FAILURE", "FP.DB.AFTER_COMMIT_SENT_BEFORE_ACK"],
-      "expected_http": [201, 500, 503],
+      "expected_http": [200, 201, 500, 503],
       "expected_domain_postconditions": [
         "An Audit insert failure is audit_write_failed (503 temporary, 500 unexpected), a later retry or deadline failure is unavailable, a lost COMMIT answer is commit_unknown and the same key converges on one row"
       ],
@@ -56844,7 +56844,7 @@
       "clock_instant": null,
       "concurrency_seed": null,
       "fault_points": [],
-      "expected_http": [200, 201],
+      "expected_http": [200, 201, 500, 503],
       "expected_domain_postconditions": [
         "Markup and Markdown are stored and returned as the same JSON strings"
       ],

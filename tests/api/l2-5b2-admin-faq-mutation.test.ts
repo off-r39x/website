@@ -180,7 +180,7 @@ describe("TC-API-ADM-CNT-005-003 an ill-formed request is refused before the sto
   });
 
   it("TC-API-ADM-CNT-005-003 a caller without public_content.manage is 403 AUTHORIZATION_DENIED whatever the body or the key, recorded once with target_ref null, and no token is 401: nothing reaches the store", async () => {
-    // SPEC-160 §36.3, §37, SPEC-110 §46.1 item 10; decision O-1: PATCH records target_ref null, as the FAQ reads do.
+    // SPEC-160 §36.3, §37, SPEC-110 §46.1 item 10; the user's decision of 2026-12-30: PATCH records target_ref null, as the FAQ reads do.
     const refused = [
       ["API-ADM-CNT-005", "005", (r: FaqRig, text: string) => r.createRaw(text, null)],
       ["API-ADM-CNT-006", "006", (r: FaqRig, text: string) => r.updateRaw(TARGET, text, null)],
