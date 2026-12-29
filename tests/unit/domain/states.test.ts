@@ -69,6 +69,7 @@ describe("TC-DEV-TS-010-002 canonical state constants", () => {
     // UCR-110-029): evaluatePublicKaraokeSalesAvailability and evaluatePublicKaraokeSlotAvailability.
     // PR-L2-5-0 adds the Publication State transition table (SPEC-030 section 8.2): PUBLICATION_TRANSITIONS,
     // isAllowedPublicationTransition and publicationSourcesOf (plus the types PublicationTransition and PublicationSourceOf).
+    // UCR-030-008 adds the Event name rule (SPEC-030 BR-EVT-006): isSingleLineEventName.
     expect(Object.keys(domain).sort()).toEqual(
       [
         ...Object.keys(canonical),
@@ -86,6 +87,7 @@ describe("TC-DEV-TS-010-002 canonical state constants", () => {
         "evaluatePurchaseEligibility",
         "isAllowedPublicationTransition",
         "isSaleName",
+        "isSingleLineEventName",
         "isWithinSaleAmountLimit",
         "normalizeDisplayName",
         "normalizeSaleName",

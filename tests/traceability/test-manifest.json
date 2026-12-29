@@ -403,7 +403,8 @@
         "BR-GDS-005",
         "BR-GDS-010",
         "BR-NTF-003",
-        "BR-EVT-002"
+        "BR-EVT-002",
+        "BR-EVT-006"
       ],
       "system_invariant_ids": [],
       "api_operation_ids": [],
@@ -417,7 +418,8 @@
       "expected_domain_postconditions": [
         "each exported constant equals the canonical set with no duplicates",
         "no extra exports beyond assertNever, the SPEC-030 9.2 display-name policy (DISPLAY_NAME_MAX_CODE_POINTS, normalizeDisplayName), the PR-L2-3 public Entry sales state function evaluatePublicEntryAvailability, and the PR-L1-2a purchase eligibility (PURCHASE_REASONS, evaluatePurchaseEligibility) and Order Purpose (deriveOrderPurpose), the PR-GK-4 public Goods sales state function evaluatePublicSaleAvailability, and the PR-L1-3b Checkout Session expiry (CHECKOUT_SESSION_LIFETIME_SECONDS, CHECKOUT_EXPIRES_AT_MARGIN_SECONDS, checkoutSessionExpiresAt) and provider call budget (CHECKOUT_PROVIDER_CALL_BUDGET_MS)",
-        "PR-L2-5-0 (SPEC-030 section 8.2): @off-r39x/domain also exports PUBLICATION_TRANSITIONS, isAllowedPublicationTransition and publicationSourcesOf (the Publication State transition table)"
+        "PR-L2-5-0 (SPEC-030 section 8.2): @off-r39x/domain also exports PUBLICATION_TRANSITIONS, isAllowedPublicationTransition and publicationSourcesOf (the Publication State transition table)",
+        "UCR-030-008 (SPEC-030 BR-EVT-006): @off-r39x/domain also exports isSingleLineEventName (the Event name rule)"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -54559,7 +54561,9 @@
         "SPEC-110-8",
         "SPEC-110-10",
         "SEC-WEB-018",
-        "BR-EVT-001"
+        "BR-EVT-001",
+        "BR-EVT-006",
+        "UCR-030-008"
       ],
       "system_invariant_ids": [],
       "api_operation_ids": ["API-ADM-CNT-002"],
@@ -54571,7 +54575,7 @@
       "fault_points": [],
       "expected_http": null,
       "expected_domain_postconditions": [
-        "adminEventUpdateRequestSchema is a strict object of the eight edit fields and expected_updated_at: each field alone passes, the seven nullable fields accept null and the text ones keep the empty string, name refuses null and empty, unknown keys and wrong types are refused, a lone surrogate and U+0000 are refused while controls and markup pass unchanged, starts_at and ends_at take only the millisecond UTC form of the years 0001 to 9999 (year 0000 is refused) with starts_at before ends_at when both are set, expected_updated_at takes the same form and also passes year 0000, and a body with no edit field is refused"
+        "adminEventUpdateRequestSchema is a strict object of the eight edit fields and expected_updated_at: each field alone passes, the seven nullable fields accept null and the text ones keep the empty string, name refuses null and empty, unknown keys and wrong types are refused, a lone surrogate and U+0000 are refused while controls and markup pass unchanged, except that name refuses CR and LF (UCR-030-008, BR-EVT-006), which the other text fields keep, starts_at and ends_at take only the millisecond UTC form of the years 0001 to 9999 (year 0000 is refused) with starts_at before ends_at when both are set, expected_updated_at takes the same form and also passes year 0000, and a body with no edit field is refused"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
