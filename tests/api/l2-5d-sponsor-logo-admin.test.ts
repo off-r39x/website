@@ -963,6 +963,8 @@ const EXPECTED_ROUTES = [
     path: LOGO_ROUTE,
     operationId: "API-ADM-CNT-019",
     rateLimitClass: "admin_mutation",
+    // A resource-class Operation always carries the key (RouteRegistration, assertRouteRegistry); 019 has no reference.
+    resourceReferences: [],
   },
   {
     method: "PATCH",
@@ -979,7 +981,7 @@ const byOperation = <T extends { operationId: string | null }>(routes: readonly 
   [...routes].sort((a, b) => String(a.operationId).localeCompare(String(b.operationId)));
 
 describe("TC-API-006-302 the routes of API-ADM-CNT-017 to 020 and the methods the Sponsor Logo paths do not have (SPEC-110 §47.1, §7, §56.1, API-RLC-001, API-RLC-002, TST-API-001, TST-DB-006)", () => {
-  it("TC-API-006-302 (a) the base ROUTES holds each Operation once: GET and POST /api/v1/admin/sponsor-logos (017 self_read, 019 admin_mutation, no resource reference) and GET and PATCH /api/v1/admin/sponsor-logos/:logo_ref (018 self_read, 020 admin_mutation with the resource reference logo_ref), and no other Sponsor Logo route yet", () => {
+  it("TC-API-006-302 (a) the base ROUTES holds each Operation once: GET and POST /api/v1/admin/sponsor-logos (017 self_read, 019 admin_mutation with an empty resource reference list) and GET and PATCH /api/v1/admin/sponsor-logos/:logo_ref (018 self_read, 020 admin_mutation with the resource reference logo_ref), and no other Sponsor Logo route yet", () => {
     expect(byOperation(sponsorRoutes())).toStrictEqual(EXPECTED_ROUTES);
     for (const { operationId } of EXPECTED_ROUTES)
       expect(ROUTES.filter((route) => route.operationId === operationId)).toHaveLength(1);
