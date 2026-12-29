@@ -16763,7 +16763,8 @@
         "PR-L2-4a: @off-r39x/db root also exports createRoleAssignmentRepository (the Role Assignment list of API-ADM-ROL-001), so it exports exactly the 33 runtime names (with createCheckoutContinuationRepository of PR-L1-3c)",
         "PR-L2-5-0: @off-r39x/db root also exports createCapabilityDenialRepository (the Capability denial Audit of API-ADM-CNT-*, SPEC-160 section 36.3), so it exports exactly the 34 runtime names; the DB-TIM-004 functions of packages/db/src/updated-at.ts (advanceUpdatedAtSql, expectedUpdatedAtMatchSql, updatedAtWireSql, timestampWireSql) are internal to packages/db and not exported from the root",
         "PR #186 review: expectedUpdatedAtParameter of packages/db/src/updated-at.ts is not exported from the root either",
-        "PR-L2-5d-1: @off-r39x/db root also exports createSponsorLogoAdminRepository (the Sponsor Logo reads of API-ADM-CNT-017 / 018), so it exports exactly the 36 runtime names (with createCheckoutReconciliationRepository of PR-L1-3d)"
+        "PR-L2-5d-1: @off-r39x/db root also exports createSponsorLogoAdminRepository (the Sponsor Logo reads of API-ADM-CNT-017 / 018), so it exports exactly the 36 runtime names (with createCheckoutReconciliationRepository of PR-L1-3d)",
+        "PR-L1-4b: @off-r39x/db root also exports createEntryConfirmationRepository, confirmEntryPurchaseOnTransaction and isPaymentReferenceRace (the Entry purchase confirmation of SPEC-110 section 32.1 and its REL-PAY-017 23505 test), so it exports exactly the 39 runtime names"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
