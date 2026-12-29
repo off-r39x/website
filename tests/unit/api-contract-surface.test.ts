@@ -282,17 +282,24 @@ describe("TC-DEV-API-002-001 public surface of @off-r39x/api-contract", () => {
   // publicKaraokeSlotListSchema, publicKaraokeSlotDetailSchema) to the runtime surface (fifty-nine) and the four Karaoke
   // routes to the public read builder (after API-PUB-011). These expectations changed by the specification (仕様による変更).
   // PR-L2-5-0: SPEC-110 §46.1 (UCR-110-027) adds expectedUpdatedAtSchema, publicationCommandRequestSchema and
-  // publicContentTextSchema, the shared request parts of the public content administration (sixty-two with the seven of PR-GK-5). These
-  // expectations changed by the specification, not by the implementation.
+  // publicContentTextSchema, the shared request parts of the public content administration (sixty-two with the seven of PR-GK-5).
+  // PR-L2-5d-1: API-ADM-CNT-017 / 018 (SPEC-110 §47.1, §48.3.13) add createAdminSponsorLogosRpc, adminSponsorLogoDetailSchema,
+  // sponsorLogoListQuerySchema, adminSponsorLogoListResponseSchema and sponsorLogoRefParamSchema (plan C4; sixty-seven; v1.4 renamed the
+  // two response schemas, API-ADM-READ-004). The request schemas of
+  // API-ADM-CNT-019 / 020 / 021 are added by PR-L2-5d-2 / 5d-3. AppType carries GET /api/v1/admin/sponsor-logos and
+  // GET /api/v1/admin/sponsor-logos/:logo_ref (the expectTypeOf lines below). These expectations changed by the specification
+  // (SPEC-110 §46.1, §47.1), not by the implementation.
   // PR-L2-5b-1: API-ADM-CNT-003 / 004 (SPEC-110 §46, §48.3.9) add createAdminFaqsRpc, faqListQuerySchema, faqRefParamSchema,
-  // adminFaqListItemSchema, adminFaqDetailSchema and adminFaqListResponseSchema (sixty-eight) and the two FAQ reads to AppType.
-  // These expectations changed by the specification (two new Operations), not by the implementation.
-  it("exports exactly the sixty-eight runtime values", async () => {
+  // adminFaqListItemSchema, adminFaqDetailSchema and adminFaqListResponseSchema (seventy-three with the five of PR-L2-5d-1) and the
+  // two FAQ reads to AppType. These expectations changed by the specification (two new Operations), not by the implementation.
+  it("exports exactly the seventy-three runtime values", async () => {
     const surface = await import("@off-r39x/api-contract");
     expect(Object.keys(surface).sort()).toEqual([
       "adminFaqDetailSchema",
       "adminFaqListItemSchema",
       "adminFaqListResponseSchema",
+      "adminSponsorLogoDetailSchema",
+      "adminSponsorLogoListResponseSchema",
       "announcementRefParamSchema",
       "cartPurchaseRequestSchema",
       "cartPurchaseResponseSchema",
@@ -300,6 +307,7 @@ describe("TC-DEV-API-002-001 public surface of @off-r39x/api-contract", () => {
       "checkoutResponseSchema",
       "createAdminFaqsRpc",
       "createAdminRolesRpc",
+      "createAdminSponsorLogosRpc",
       "createPublicReadRpc",
       "createPublicRpc",
       "createSelfCartPurchaseRpc",
@@ -356,6 +364,8 @@ describe("TC-DEV-API-002-001 public surface of @off-r39x/api-contract", () => {
       "roleAssignmentListResponseSchema",
       "roleAssignmentRefParamSchema",
       "slotRefParamSchema",
+      "sponsorLogoListQuerySchema",
+      "sponsorLogoRefParamSchema",
       "successSchema",
       "updateCurrentProfileRequestSchema",
     ]);
@@ -464,6 +474,9 @@ describe("TC-DEV-API-002-001 public surface of @off-r39x/api-contract", () => {
     expectTypeOf(
       client.api.v1.admin["role-assignments"][":role_assignment_ref"].deactivate.$post,
     ).toBeFunction();
+    // PR-L2-5d-1: API-ADM-CNT-017 and API-ADM-CNT-018 are part of AppType.
+    expectTypeOf(client.api.v1.admin["sponsor-logos"].$get).toBeFunction();
+    expectTypeOf(client.api.v1.admin["sponsor-logos"][":logo_ref"].$get).toBeFunction();
     expectTypeOf(client.api.v1.self.profile.provision.$post).toBeFunction();
     // PR-L1-2b: API-PUR-ELG-001 is part of AppType.
     expectTypeOf(client.api.v1.self.purchases.eligibility.$post).toBeFunction();

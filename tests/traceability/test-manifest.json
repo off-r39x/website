@@ -16763,7 +16763,8 @@
         "PR-L2-4a: @off-r39x/db root also exports createRoleAssignmentRepository (the Role Assignment list of API-ADM-ROL-001), so it exports exactly the 33 runtime names (with createCheckoutContinuationRepository of PR-L1-3c)",
         "PR-L2-5-0: @off-r39x/db root also exports createCapabilityDenialRepository (the Capability denial Audit of API-ADM-CNT-*, SPEC-160 section 36.3), so it exports exactly the 34 runtime names; the DB-TIM-004 functions of packages/db/src/updated-at.ts (advanceUpdatedAtSql, expectedUpdatedAtMatchSql, updatedAtWireSql, timestampWireSql) are internal to packages/db and not exported from the root",
         "PR #186 review: expectedUpdatedAtParameter of packages/db/src/updated-at.ts is not exported from the root either",
-        "PR-L2-5b-1: @off-r39x/db root also exports createFaqItemRepository (the reads of API-ADM-CNT-003 / 004); with createCheckoutReconciliationRepository of PR-L1-3d (the Checkout Attempt reconciliation, merged from dev) it exports exactly the 36 runtime names"
+        "PR-L2-5d-1: @off-r39x/db root also exports createSponsorLogoAdminRepository (the Sponsor Logo reads of API-ADM-CNT-017 / 018), so it exports exactly the 36 runtime names (with createCheckoutReconciliationRepository of PR-L1-3d)",
+        "PR-L2-5b-1: @off-r39x/db root also exports createFaqItemRepository (the reads of API-ADM-CNT-003 / 004), so it exports exactly the 37 runtime names (with createSponsorLogoAdminRepository of PR-L2-5d-1 and createCheckoutReconciliationRepository of PR-L1-3d)"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -20883,7 +20884,10 @@
         "API-PUR-ELG-001"
       ],
       "system_invariant_ids": [],
-      "api_operation_ids": ["API-PUR-ELG-001", "API-PUR-CART-001"],
+      "api_operation_ids": [
+        "API-PUR-ELG-001",
+        "API-PUR-CART-001"
+      ],
       "db_constraint_names": [],
       "preconditions": "Static import of @off-r39x/api-contract by package name; synthetic UUIDs only; no network, database or environment variables",
       "fixture_ids": [],
@@ -20908,7 +20912,8 @@
         "PR-L1-3c (API-CHK-001): the runtime surface gains checkoutRequestSchema, checkoutResponseSchema and createSelfCheckoutRpc, 46 runtime values in all",
         "PR-L2-4a: @off-r39x/api-contract also exports createAdminRolesRpc, roleAssignmentListQuerySchema and roleAssignmentListResponseSchema for API-ADM-ROL-001 (49 runtime values in all, with the three of PR-L1-3c); the compile-time check that AppType carries GET /api/v1/admin/role-assignments is added with the builder in PR-L2-4a C4",
         "PR-L2-5-0 (SPEC-110 section 46.1, UCR-110-027): the runtime surface gains expectedUpdatedAtSchema, publicationCommandRequestSchema and publicContentTextSchema, 62 runtime values in all with the seven of PR-GK-5",
-        "PR-L2-5b-1 (API-ADM-CNT-003 / 004): the runtime surface gains createAdminFaqsRpc, faqListQuerySchema, faqRefParamSchema, adminFaqListItemSchema, adminFaqDetailSchema and adminFaqListResponseSchema, 68 runtime values in all"
+        "PR-L2-5d-1 (SPEC-110 section 47.1): the runtime surface gains createAdminSponsorLogosRpc, adminSponsorLogoDetailSchema, sponsorLogoListQuerySchema, adminSponsorLogoListResponseSchema and sponsorLogoRefParamSchema, 67 runtime values in all; AppType carries GET /api/v1/admin/sponsor-logos and GET /api/v1/admin/sponsor-logos/:logo_ref",
+        "PR-L2-5b-1 (API-ADM-CNT-003 / 004): the runtime surface gains createAdminFaqsRpc, faqListQuerySchema, faqRefParamSchema, adminFaqListItemSchema, adminFaqDetailSchema and adminFaqListResponseSchema, 73 runtime values in all (with the five of PR-L2-5d-1); AppType carries GET /api/v1/admin/faqs and GET /api/v1/admin/faqs/:faq_ref"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -22332,7 +22337,12 @@
       "test_case_id": "TC-TST-OBS-001-001",
       "level": "API",
       "suite": "api",
-      "upstream_rule_ids": ["TST-OBS-001", "SPEC-160-15", "OBS-LOG-006", "API-ORD-002"],
+      "upstream_rule_ids": [
+        "TST-OBS-001",
+        "SPEC-160-15",
+        "OBS-LOG-006",
+        "API-ORD-002"
+      ],
       "system_invariant_ids": [],
       "api_operation_ids": [
         "API-AUTH-001",
@@ -22355,7 +22365,14 @@
       "clock_instant": null,
       "concurrency_seed": null,
       "fault_points": [],
-      "expected_http": [200, 400, 401, 404, 405, 503],
+      "expected_http": [
+        200,
+        400,
+        401,
+        404,
+        405,
+        503
+      ],
       "expected_domain_postconditions": [
         "Each request emits exactly one http.request.completed record, last; http_route is one of the 29 registered templates (2 health, the 8 public read routes, the principal route, the profile route, the profile provision route, the purchase eligibility route and 15 auth routes) or '/' otherwise, with the recorded key set, method, status, level and result",
         "PR-L1-2d-2: with a purchaseStart dependency POST /api/v1/self/purchases/cart is a registered http_route template, so the list has 31 templates in all (the 30 of PR-L1-2d and the Cart path)",
@@ -22364,11 +22381,14 @@
         "PR-L1-2e-3: http_route takes the 34th template /api/v1/self/orders/:order_ref/cancel, logged for an app given the orderCancellation dependency (POST 200)",
         "PR-L2-4a: GET /api/v1/admin/role-assignments (API-ADM-ROL-001, UCR-110-024) is a registered http_route template of the base registry, so the list has 35 templates in all (row 4j, an admin role assignment list 403 for a verified Principal with no Role); the change is by the specification (a new Operation), not by the implementation",
         "PR-L2-4b: POST /api/v1/admin/role-assignments (API-ADM-ROL-002) shares the list's http_route template (row 4l, a grant 403 for a verified Principal with no Role) and POST /api/v1/admin/role-assignments/:role_assignment_ref/deactivate (API-ADM-ROL-003) is the 36th template (row 4k, a deactivation 403); the change is by the specification (new Operations), not by the implementation",
-        "PR-L2-5b-1: GET /api/v1/admin/faqs (API-ADM-CNT-003) and GET /api/v1/admin/faqs/:faq_ref (API-ADM-CNT-004) are registered http_route templates of the base registry, so the list has 42 templates in all (rows 4m and 4n, a FAQ list and a FAQ detail 403 for a verified Principal with no Role); the change is by the specification (new Operations), not by the implementation"
+        "PR-L2-5d-1: GET /api/v1/admin/sponsor-logos (API-ADM-CNT-017) and GET /api/v1/admin/sponsor-logos/:logo_ref (API-ADM-CNT-018) are the 41st and 42nd templates, so the list has 42 templates in all (40 with the four Karaoke templates of PR-GK-5; rows 4m and 4n); the change is by the specification (new Operations), not by the implementation",
+        "PR-L2-5b-1: GET /api/v1/admin/faqs (API-ADM-CNT-003) and GET /api/v1/admin/faqs/:faq_ref (API-ADM-CNT-004) are the 43rd and 44th templates, so the list has 44 templates in all (with the two Sponsor Logo admin templates of PR-L2-5d-1; rows 4o and 4p, a FAQ list and a FAQ detail 403 for a verified Principal with no Role); the change is by the specification (new Operations), not by the implementation"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
-      "expected_observability": ["http.request.completed"],
+      "expected_observability": [
+        "http.request.completed"
+      ],
       "sensitivity_class": "synthetic",
       "critical": false
     },
@@ -39014,7 +39034,13 @@
     },
     {
       "system_invariant_ids": [],
-      "api_operation_ids": ["API-ORD-002", "API-PUR-CART-001", "API-PUR-ENTRY-001"],
+      "api_operation_ids": [
+        "API-ORD-002",
+        "API-PUR-CART-001",
+        "API-PUR-ENTRY-001",
+        "API-ADM-CNT-017",
+        "API-ADM-CNT-018"
+      ],
       "db_constraint_names": [],
       "fixture_ids": [],
       "clock_instant": null,
@@ -39036,7 +39062,10 @@
         "ACC-GEN-029",
         "API-PUR-CART-001",
         "API-ORD-002",
-        "SPEC-110-30"
+        "SPEC-110-30",
+        "API-ADM-CNT-017",
+        "API-ADM-CNT-018",
+        "SPEC-110-47.1"
       ],
       "preconditions": "releaseRouteRegistry, ROUTES and the classifiers (unit); createApp with and without the purchaseStart dependency, with the recording public content store and the recording pre-check store (API); not critical (SPEC-170 section 4 (Canonical Terms) Critical Test): it asserts which routes are mounted and how API-PUB-005 / API-PUR-ELG-001 show the sale, with no authorization, money or concurrency outcome",
       "fault_points": [],
@@ -39047,6 +39076,7 @@
         "An app with the dependency adds the four entries of the Entry route and the four entries of the Cart route, and follows the sale conditions for ENTRY and GOODS in API-PUR-ELG-001, API-PUB-005 and API-PUB-010 (AVAILABLE, SALES_STOPPED, SOLD_OUT, the period reasons first) while KARAOKE stays stopped; the Goods and Karaoke starts are 404",
         "PR-L1-2e-3: releaseRouteRegistry({ entryPurchase, cartPurchase, orderCancel }) adds exactly POST /api/v1/self/orders/:order_ref/cancel (API-ORD-002, purchase_checkout, resource reference order_ref) when orderCancel is true, passes assertRouteRegistry in every combination, returns the same array as before when it is omitted or false, gives the path to the classifier for POST only, and the path is a bounded log template",
         "PR-L1-3c: releaseRouteRegistry({ entryPurchase: true }) is ROUTES plus the Entry route and exactly POST /api/v1/self/orders/:order_ref/checkout (API-CHK-001, purchase_checkout, resource reference order_ref), which passes assertRouteRegistry; the checkout path is a bounded log template and is registered only with the Entry route (reading of SPEC-110 section 29 and the plan Q4, pending the implementation)",
+        "PR-L2-5d-1: the base ROUTES holds the two Sponsor Logo reads once each in class self_read and every release registry holds the same entries",
         "PR-L1-3c review F-1: an app given purchaseStart (which now requires checkoutContinuation) also mounts the four entries (guard, body, admission, handler) of POST /api/v1/self/orders/:order_ref/checkout (API-CHK-001) with the Entry and Cart entries; every other route is unchanged"
       ],
       "expected_db_postconditions": [],
@@ -50950,6 +50980,363 @@
       "expected_observability": ["r39x_audit_write_failures_total of the started process has the configured environment label"],
       "sensitivity_class": "synthetic",
       "critical": false
+    },
+    {
+      "test_case_id": "TC-API-006-201",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "TST-API-006",
+        "API-ADM-CNT-017",
+        "API-ADM-READ-003",
+        "API-ADM-READ-001",
+        "API-QRY-001",
+        "API-QRY-002",
+        "API-QRY-003",
+        "SPEC-110-48.3.13"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [
+        "API-ADM-CNT-017"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Pure schema checks of sponsorLogoListQuerySchema read from the @off-r39x/api-contract namespace by name (PR-L2-5d-1; the mutation schemas of API-ADM-CNT-019..021 are PR-L2-5d-2 / 5d-3); no clock, network or database",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [],
+      "expected_domain_postconditions": [
+        "An empty query is { limit: 30 }; state is DRAFT, PUBLISHED or ARCHIVED only; limit is 1..100 (coerced from a string); cursor is 1..512 characters; sort, offset, order_by, order, page, event_id, q, display_name, published_at and every other key, a lower-case or empty state and a repeated parameter are refused"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-006-206",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "TST-API-006",
+        "API-ADM-CNT-018",
+        "API-ADM-CNT-017",
+        "API-ADM-READ-002",
+        "API-ADM-READ-004",
+        "SEC-WEB-026",
+        "SPEC-110-47.1",
+        "SPEC-110-8",
+        "SPEC-110-10",
+        "SPEC-110-55"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [
+        "API-ADM-CNT-017",
+        "API-ADM-CNT-018"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Pure schema checks of adminSponsorLogoDetailSchema, adminSponsorLogoListResponseSchema and sponsorLogoRefParamSchema read from the @off-r39x/api-contract namespace by name; no clock, network or database",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [],
+      "expected_domain_postconditions": [
+        "The detail is a strict object of nine required keys (logo_ref, display_name, image_url, link_url, sort_order, state, published_at, created_at, updated_at); link_url and published_at are nullable (present as null, never absent); id, event_id and every other key are refused; logo_ref is a lower-case canonical UUID; state is the Publication State enum; the three instants are SPEC-110 section 10 milliseconds UTC; sort_order is an integer 0..2147483647; image_url and link_url are judged by the SEC-WEB-026 URL shape (API-ADM-READ-004): an http image, a query or fragment, userinfo, port 8443, an IP literal, localhost, *.local, a control character and an empty string are refused, while an origin outside the allowlist, :443 and a URL over 2048 characters are accepted (neither origin nor length is judged on a read); a PUBLISHED Logo needs a published_at (DRAFT and ARCHIVED may have null); the marker out-of-range is refused in any of the three instants; the write rules (a 201 character name, a control character, surrounding spaces) are not read rules; the nil and max UUID are refused as logo_ref; the list envelope needs has_more equal to next_cursor !== null and at most 100 items; the reference of a path is normalised to lower case and the nil and max UUID are refused; the package exports createAdminSponsorLogosRpc"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-006-002",
+      "level": "API",
+      "suite": "api",
+      "upstream_rule_ids": [
+        "TST-API-006",
+        "API-ADM-CNT-017",
+        "API-ADM-CNT-018",
+        "FR-ADM-018",
+        "INF-SEC-007",
+        "API-ADM-READ-001",
+        "API-ADM-READ-002",
+        "API-ADM-READ-003",
+        "API-QRY-001",
+        "API-QRY-002",
+        "API-QRY-003",
+        "API-QRY-004",
+        "API-QRY-005",
+        "API-ADM-READ-004",
+        "ADM-CNT-004",
+        "SPEC-110-47.1",
+        "SPEC-110-48.3.13",
+        "SPEC-110-12",
+        "SPEC-110-51",
+        "SPEC-110-24.1",
+        "REL-DB-009"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [
+        "API-ADM-CNT-017",
+        "API-ADM-CNT-018"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "createApp with a recording Sponsor Logo store (AppDependencies.sponsorLogos: list, detail) with DI fault injection (FP.DB.INSIDE_STATEMENT; LOGO.STORE_THROWS and LOGO.STATEMENT_TIMEOUT are this harness's own injection points, not SPEC-170 Fault Points), a stub Principal source (a verified Administrator), the synthetic list cursor key (fill 13, version 1) and the in-memory rate limit; no database; the real DB is TC-API-006-501; G8 (E2E) is not executed: the Web is not changed by PR-L2-5d-1",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "FP.DB.INSIDE_STATEMENT"
+      ],
+      "expected_http": [
+        200,
+        400,
+        404,
+        429,
+        500,
+        503
+      ],
+      "expected_domain_postconditions": [
+        "017 answers { items: [detail...], page: { next_cursor, has_more } } in the order the store returned with Cache-Control no-store and one store call with filter {} and limit 30; DRAFT, PUBLISHED and ARCHIVED Logos are all returned; the state filter reaches the store as sent; an empty store is 200 with items []; every item is exactly the nine keys and nothing the store may carry beyond them (an Internal ID, the Event) reaches the answer",
+        "The next_cursor opens to the last item's (sort_order, logo_ref) with the same key and filter and carries no name or URL; a cursor reused with another state or none, a cursor issued for another Operation, key or key version, a tampered cursor and one whose sort key is not an integer 0..2147483647 are 400 VALIDATION_FAILED (details null, no data, the token not echoed) with the store not read and never a first page; limit is not bound by the cursor",
+        "018 answers the detail of one Logo in any Publication State with Cache-Control no-store and one store call with the lower-case reference; an unknown reference is 404 RESOURCE_NOT_FOUND (details null); a reference that is not a canonical UUID and any query on 018 are 400 with no store call; a row whose URL is not the SEC-WEB-026 shape (an http image, a link with a query) is a 500 for 018 and for the list that holds it (API-ADM-READ-004), and a 2048 character https URL is returned as stored",
+        "An unavailable store is 503 DATABASE_TEMPORARY_FAILURE (retryable, no data, never an empty list or a 404) and SQLSTATE 57014 is 503 while a throw is 500; a row that does not fit the response schema (a URL shape violation, a PUBLISHED Logo with published_at null included), two Events (017 and 018) and a sort_order that cannot be a cursor key are 500 INTERNAL_ERROR (retryable false, details null, Cache-Control no-store, exactly the five error keys, no data, no reference, name or URL in the body); a missing sponsorLogos dependency is 503 TEMPORARY_UNAVAILABLE; a missing listCursorKey is 503 for 017 before the Principal source and the store are read and does not affect 018",
+        "Every unknown or repeated query parameter, a limit outside 1..100, an empty cursor and a state outside the enum are 400 with no store call; 017 and 018 are in the self_read class: a burst of 1 makes the second request 429 and a per-IP limit of 1 refuses in Stage 1 before the token is verified, with the store read once"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "http.request.completed carries operation_id API-ADM-CNT-017 or API-ADM-CNT-018 and the route template, once per request"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-006-302",
+      "level": "API",
+      "suite": "api",
+      "upstream_rule_ids": [
+        "TST-API-006",
+        "TST-API-001",
+        "TST-DB-006",
+        "API-ADM-CNT-017",
+        "API-ADM-CNT-018",
+        "API-RLC-001",
+        "API-RLC-002",
+        "SPEC-110-7",
+        "SPEC-110-47.1",
+        "SPEC-110-56.1",
+        "DEV-API-002"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [
+        "API-ADM-CNT-017",
+        "API-ADM-CNT-018"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "ROUTES and classifyRequest of apps/api/src/api/routes.ts, the mounted routes of createApp with a recording Sponsor Logo store and the package root of @off-r39x/db; PR-L2-5d-1 registers API-ADM-CNT-017 and 018 only (PR-L2-5d-2 / 5d-3 append 019..021 and the Allow of the two paths); no database; G8 (E2E) is not executed: the Web is not changed by PR-L2-5d-1",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [
+        200,
+        404,
+        405
+      ],
+      "expected_domain_postconditions": [
+        "The registry holds GET /api/v1/admin/sponsor-logos as API-ADM-CNT-017 and GET /api/v1/admin/sponsor-logos/:logo_ref as API-ADM-CNT-018 once each in class self_read with no resource reference and no other Sponsor Logo route; both templates are logged http_route values; the classifier gives a trailing slash, a sub-path, a sibling path and a DELETE or PUT nothing",
+        "The mounted routes of the two paths are GET only (no DELETE, PUT or catch-all); PUT, PATCH and DELETE on the collection and PUT, POST and DELETE on a Logo are 405 METHOD_NOT_ALLOWED with an Allow header that names the methods of the path and never DELETE or PUT, never reach the store and leave every Logo as it was; .../{ref}/delete, .../{ref}/remove, .../{ref}/extra and the singular path are 404 RESOURCE_NOT_FOUND; the repository returned by createSponsorLogoAdminRepository has list and detail (the Capability denial Audit is the shared createCapabilityDenialRepository of PR-L2-5-0, so it has no recordDenial) and no function that deletes, removes or purges a Logo, and the package root exports none"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-006-401",
+      "level": "Security",
+      "suite": "security",
+      "upstream_rule_ids": [
+        "TST-API-006",
+        "AR-ROLE-017",
+        "SEC-AZ-009",
+        "SEC-AZ-010",
+        "SEC-AUTH-014",
+        "SEC-AUTH-015",
+        "TST-AUTH-002",
+        "TST-OBS-005",
+        "OBS-AUD-005",
+        "API-ADM-CNT-017",
+        "API-ADM-CNT-018",
+        "SPEC-110-24",
+        "SPEC-110-47.1",
+        "SPEC-110-46.1-10",
+        "SPEC-160-36.3"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [
+        "API-ADM-CNT-017",
+        "API-ADM-CNT-018"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "createApp with a stub Principal source (Administrator, Administrator with Staff, Staff only, no Role, an unverified Email, no Business Profile), a recording sponsorLogos store, the recording capabilityDenials store of tests/harness/api/capability-denial-store.ts (PR-L2-5-0) and the in-memory rate limit; no database; the real denial Audit Event is in TC-API-006-501 (f); PR-L2-5d-1 covers 017 and 018 and PR-L2-5d-2 / 5d-3 append 019..021 to the same cases; G8 (E2E) is not executed: the Web is not changed by PR-L2-5d-1",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "FP.AUDIT.INSERT_FAILURE"
+      ],
+      "expected_http": [
+        200,
+        401,
+        403
+      ],
+      "expected_domain_postconditions": [
+        "(a) A Staff-only Principal and a Principal with no Role are 403 AUTHORIZATION_DENIED (details null, retryable false, no data, no Logo in the body) before any Logo is read; (d) no token, a token that does not verify (401 AUTHENTICATION_REQUIRED), an unverified Email (403 EMAIL_VERIFICATION_REQUIRED) and a verified Principal with no Business Profile are refused with no denial audit and no Principal or store read",
+        "(b) Each Capability denial is one denial audit input: the Operation ID, the Actor's Business Profile, actor type STAFF for a Staff-only Principal and AUTHENTICATED_USER for none, the capability public_content.manage, target type PUBLIC_CONTENT and no target reference, the request id of the response; (c) an active Administrator, with or without Staff, is allowed with no denial; (e) the Role is evaluated on every request: after the Administrator Role is revoked the next request is 403 and the store is not read again",
+        "(f) A denial audit that cannot be written (the capabilityDenials store answers failed temporary, failed unexpected or throws) leaves the refusal 403 AUTHORIZATION_DENIED; (g) the Capability is judged before the query, the cursor and the path (never 400); (h) a header, a query or a path naming a Role, a Capability or another Profile does not make a Staff-only Principal an Administrator; (i) a refused request leaves the store as it was"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "authorization.decision.completed with error_code CAPABILITY_DENIED once per refused Role-less or Staff-only request and not for an Administrator; security.fail_closed.triggered with control_category authorization and error_code AUTHORIZATION_DENIED once per such refusal; observability.audit.write_failed once per refusal whose denial audit failed (failure_class TEMPORARY_FAILURE, or null with UNEXPECTED_INTERNAL_ERROR)"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-006-402",
+      "level": "Security",
+      "suite": "security",
+      "upstream_rule_ids": [
+        "TST-API-006",
+        "OBS-AUD-006",
+        "SEC-WEB-026",
+        "SEC-API-029",
+        "TST-OBS-003",
+        "API-ADM-CNT-017",
+        "API-ADM-CNT-018",
+        "SPEC-110-47.1",
+        "SPEC-110-56",
+        "SPEC-160-36.3"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [
+        "API-ADM-CNT-017",
+        "API-ADM-CNT-018"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "createApp with a recording sponsorLogos store holding Logos whose name, image URL and link URL carry unique markers (reserved host names), a recording logger and the in-memory rate limit; no database; G8 (E2E) is not executed: the Web is not changed by PR-L2-5d-1",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "FP.DB.INSIDE_STATEMENT"
+      ],
+      "expected_http": [
+        200,
+        400,
+        403,
+        404,
+        500,
+        503
+      ],
+      "expected_domain_postconditions": [
+        "For a success, a 400 (query and reference), a 404, a 503 (unavailable store), a 500 (a throw, a row that does not fit the schema, two Events) and a 403 refusal, no log line holds a name, image URL, link URL or host of a Logo, and no error body does; the completion record names the route template and never the raw reference; the denial audit input carries no Logo content",
+        "The 200 body shows the Logo to the Administrator (it is the Operation) and holds no Internal ID, Event reference, Email, Auth Subject or Profile data",
+        "A denial Audit that cannot be written (temporary, unexpected, a throwing store) leaves the 403 AUTHORIZATION_DENIED as it is and reads no Logo; when the Audit is written, and for an Administrator, no failure is counted"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "http.request.completed once per request with http_route a template and http_status the answer; no log line carries Logo text",
+        "r39x_audit_write_failures_total (createApp auditWriteFailures, a recording double) is counted once with operation API-ADM-CNT-017 / 018 and reason temporary_failure or unexpected_error when the denial Audit cannot be written, and not otherwise (SPEC-160 36.3)"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-006-501",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "TST-API-006",
+        "TST-GEN-004",
+        "API-ADM-CNT-017",
+        "API-ADM-CNT-018",
+        "FR-ADM-018",
+        "API-ADM-READ-002",
+        "API-QRY-002",
+        "API-QRY-003",
+        "API-QRY-004",
+        "API-QRY-005",
+        "OBS-AUD-013",
+        "DB-SAL-002",
+        "API-ADM-READ-004",
+        "ADM-CNT-004",
+        "REL-DB-009",
+        "SPEC-110-47.1",
+        "SPEC-110-48.3.13",
+        "SPEC-160-36.3",
+        "DB-TIM-004"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [
+        "API-ADM-CNT-017",
+        "API-ADM-CNT-018"
+      ],
+      "db_constraint_names": [
+        "ck_sponsor_logos_state",
+        "ck_sponsor_logos_sort_order",
+        "ck_sponsor_logos_published_at"
+      ],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp with the Sponsor Logo repository on app_api_runtime over verified TLS (SELECT, INSERT and UPDATE of migration 0003; the reads only SELECT), a synthetic list cursor key (fill 13, version 1), a stub Principal source naming a real Business Profile with an ACTIVE Administrator Role and the in-memory rate limit; nine Logos of all three states in one Event (a tie of three at sort_order 10, sort_order 0 and 2147483647, microsecond instants, a 2048 character image URL, no link; rows with a URL shape violation are inserted and removed by case (c2) alone) inserted out of order by the administrator connection (tests/harness/db/sponsor-logo-admin-fixtures.ts, synthetic rows only) and every result read back on it; G8 (E2E) is not executed: the Web is not changed by PR-L2-5d-1; PR-L2-5d-1 covers the reads (the writes are TC-API-006-003..005 of PR-L2-5d-2 / 5d-3)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "FP.DB.INSIDE_STATEMENT"
+      ],
+      "expected_http": [
+        200,
+        400,
+        403,
+        404,
+        500,
+        503
+      ],
+      "expected_domain_postconditions": [
+        "(a) Pages of two hold every Logo once, every state, in sort_order then public_ref order, and every item equals what the database holds key by key; (a2) a walk of 1, 2 or 3 and a page of 100 give the same rows; (b) the state filter returns exactly the rows in that state and a cursor of a filtered page is 400 for another state or none; (c) 018 shows every key as stored, milliseconds truncated from microseconds, published_at kept for a DRAFT published once, link_url null; (c2) a row the public read refuses (an http image, a link with a query, an IP literal image) is a 500 for 018 and for the list that holds it with no sibling sent and nothing changed, and a 2048 character https URL is shown as stored",
+        "(d) An unknown reference is 404, a malformed one and a query on 018 are 400; (f) a Staff-only Principal and a Principal with no Role are 403 with no sponsor_logos statement sent and one denial Audit Event each, written by createCapabilityDenialRepository (PRIVILEGED_OPERATION_DENIED, CAPABILITY_DENIED, capability public_content.manage, target type PUBLIC_CONTENT, the Operation ID, the Actor's Profile, no effective role, no target reference, an empty summary); (g) a Logo inserted after the first page shifts nothing; (h) a cursor of a position that is in no row is a keyset over the values; (i) another Administrator reads the same rows",
+        "(k) With no Event the list is 200 with items [] and 018 is 404, with one Event and no Logo the list is empty, with two Events 017 and 018 are both 500 INTERNAL_ERROR (retryable false, details null, no data, no Logo reference of either Event) and an unknown reference is a 500 and not a 404 (API-ADM-READ-004 2), with nothing written; (m) a Logo with a stored time outside the finite years 0001-9999 (created_at 0044-03-15 BC or 10000-01-01, updated_at infinity or -infinity, published_at infinity on a DRAFT, each inserted and removed by its own case) is a 500 INTERNAL_ERROR (retryable false, details null, no data) for 018 and for the list that holds it with the valid Logos, and 0001-01-01 00:00:00 and 9999-12-31 23:59:59.999 are 200 and shown as 0001-01-01T00:00:00.000Z and 9999-12-31T23:59:59.999Z (API-ADM-READ-004 1, DB-TIM-004); (l) a Pool that cannot connect and a statement failing with no SQLSTATE, XX000, 42501, 57014, 08006 or 40001 are 503 DATABASE_TEMPORARY_FAILURE (temporary classes) or 500 INTERNAL_ERROR, never a 404 or an empty 200, with no data"
+      ],
+      "expected_db_postconditions": [
+        "(e) No read adds, removes or rewrites a row of any table of the app schema, creates no Audit Event (OBS-AUD-013) and no replay record: the all-table fingerprint, with updated_at in it, and the counts of sponsor_logos, audit_events and idempotency_records are unchanged by a walk, a detail, a 404 and a 400 (the Audit Event of a Capability refusal is the only thing a refused request writes, case (f)); (j) app_api_runtime holds SELECT, INSERT and UPDATE on app.sponsor_logos and no DELETE, TRUNCATE, REFERENCES or TRIGGER (there is no hard delete), SELECT on app.events, no CREATE in the app schema, and a DELETE on its pool is refused with SQLSTATE 42501; app_email_runtime and app_reconciliation_runtime hold nothing on the table; (m) the reads of a row with an out-of-range or boundary time change no row (the all-table fingerprint is unchanged), an out-of-range refusal creates no Audit Event and no replay record, and every inserted row is removed by its case"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
     },
     {
       "test_case_id": "TC-OBS-PAY-003-401",
