@@ -320,4 +320,74 @@ describe("TC-API-ADM-CNT-003-003 the FAQ list and detail are read only by a veri
       page: { next_cursor: null, has_more: false },
     });
   });
+
+  // L2-5 common decision (2026-12-29): the response instants are the years 0001-9999 (SPEC-110 §41 API-ADM-READ-004 item 1), so
+  // year 0000 is refused by the FAQ response schemas although the shared isoUtcTimestampSchema (of expected_updated_at) takes it.
+  it("TC-API-ADM-CNT-003-003 (m) an instant of year 0000 is 500 INTERNAL_ERROR for the list, its lookahead row and the detail; the first instant of year 0001 and the last of year 9999 are 200 and sent unchanged", async () => {
+    for (const [label, overrides] of [
+      ["updated_at year 0000", { updated_at: "0000-01-01T00:00:00.000Z" }],
+      ["updated_at last instant of year 0000", { updated_at: "0000-12-31T23:59:59.999Z" }],
+      [
+        "published_at year 0000",
+        { state: "PUBLISHED" as const, published_at: "0000-06-01T00:00:00.000Z" },
+      ],
+    ] as const) {
+      const bad = faqRecord(2, overrides);
+      const rig = faqRig({ store: createRecordingFaqItemStore([faqRecord(1)]) });
+      rig.faqs.setList({
+        kind: "listed",
+        items: [listItemOf(faqRecord(1)), listItemOf(bad)],
+        hasMore: false,
+        lookahead: null,
+      });
+      rig.faqs.setRead({ kind: "found", faq: bad });
+      for (const [operation, send] of both(rig))
+        await assertFailure(await send(), 500, "INTERNAL_ERROR", false, `${label} ${operation}`);
+      const ahead = faqRig();
+      ahead.faqs.setList({
+        kind: "listed",
+        items: [listItemOf(faqRecord(1))],
+        hasMore: true,
+        lookahead: listItemOf(bad),
+      });
+      await assertFailure(
+        await ahead.listFaqs("?limit=1"),
+        500,
+        "INTERNAL_ERROR",
+        false,
+        `${label} lookahead`,
+      );
+    }
+    for (const [label, overrides] of [
+      ["updated_at first instant of year 0001", { updated_at: "0001-01-01T00:00:00.000Z" }],
+      ["updated_at last instant of year 9999", { updated_at: "9999-12-31T23:59:59.999Z" }],
+      [
+        "published_at first instant of year 0001",
+        { state: "PUBLISHED" as const, published_at: "0001-01-01T00:00:00.000Z" },
+      ],
+      [
+        "published_at last instant of year 9999",
+        { state: "PUBLISHED" as const, published_at: "9999-12-31T23:59:59.999Z" },
+      ],
+    ] as const) {
+      const good = faqRecord(2, overrides);
+      const rig = faqRig({ store: createRecordingFaqItemStore([faqRecord(1)]) });
+      rig.faqs.setList({
+        kind: "listed",
+        items: [listItemOf(faqRecord(1)), listItemOf(good)],
+        hasMore: false,
+        lookahead: null,
+      });
+      rig.faqs.setRead({ kind: "found", faq: good });
+      const list = await rig.listFaqs();
+      expect(list.status, `${label} list`).toBe(200);
+      expect(((await list.json()) as { data: { items: unknown[] } }).data.items, label).toEqual([
+        listItemOf(faqRecord(1)),
+        listItemOf(good),
+      ]);
+      const detail = await rig.readFaq(good.faq_ref);
+      expect(detail.status, `${label} detail`).toBe(200);
+      expect(((await detail.json()) as { data: unknown }).data, label).toEqual(good);
+    }
+  });
 });

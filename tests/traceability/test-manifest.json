@@ -53140,7 +53140,8 @@
         "401, 403 EMAIL_VERIFICATION_REQUIRED and 403 AUTHORIZATION_DENIED read nothing from the store; a Capability refusal is recorded once (PUBLIC_CONTENT, targetRef null) and its failure does not change the 403; the Capability is judged before query, cursor and path",
         "An Administrator gets the envelope with no-store; state, limit and cursor reach the store; next_cursor carries [sort_order] and faq_ref; a bad query or cursor is 400 with the store unread",
         "The detail lower-cases the reference, refuses nil / max / non-UUID with 400 before the store and answers 404 for an unknown one; two Events 500, temporary failure 503, missing store / denial store / list cursor key 503; a row that fails the response schema is 500 with nothing sent",
-        "The limit + 1-th row (lookahead) is checked too: one the list item schema refuses is 500 with no item; a valid one is 200 with has_more true and is not in the page; none is has_more false"
+        "The limit + 1-th row (lookahead) is checked too: one the list item schema refuses is 500 with no item; a valid one is 200 with has_more true and is not in the page; none is has_more false",
+        "An instant of year 0000 (updated_at, published_at) is 500 INTERNAL_ERROR for the list, its lookahead row and the detail, although the shared isoUtcTimestampSchema takes it; the first instant of year 0001 and the last of year 9999 are 200 and sent unchanged (API-ADM-READ-004 item 1, L2-5 common decision 2026-12-29)"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],

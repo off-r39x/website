@@ -71,7 +71,12 @@ const ACCEPTED: [string, Record<string, unknown>][] = [
   ["ARCHIVED with published_at null", { state: "ARCHIVED" }],
   ["ARCHIVED with published_at", { state: "ARCHIVED", published_at: AT }],
   ["sort_order at int4 max", { sort_order: 2147483647 }],
+  ["first instant of year 0001", { updated_at: "0001-01-01T00:00:00.000Z" }],
   ["last instant of year 9999", { updated_at: "9999-12-31T23:59:59.999Z" }],
+  [
+    "published_at first instant of year 0001",
+    { state: "PUBLISHED", published_at: "0001-01-01T00:00:00.000Z" },
+  ],
   // Length, control characters and surrounding white space are rules of writing (§46.1 item 7), not of reading.
   ["question with surrounding spaces", { question: "  前後の空白 " }],
   ["question with TAB", { question: "a\tb" }],
