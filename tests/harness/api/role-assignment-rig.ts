@@ -553,7 +553,7 @@ export interface RoleAssignmentRig extends OwnerOrderRig {
   ): Promise<Response>;
   /** The same with a raw string body (so that JSON escapes and duplicate keys can be sent verbatim). */
   grantRaw(
-    body: string,
+    body: string | Uint8Array<ArrayBuffer>,
     key?: string | null,
     headers?: Record<string, string | undefined>,
   ): Promise<Response>;
@@ -566,7 +566,7 @@ export interface RoleAssignmentRig extends OwnerOrderRig {
   /** The same with a raw string body (PR-L2-4b F-1: an empty body, duplicate keys, a field the strict `{}` refuses). */
   deactivateRaw(
     roleAssignmentRef: string,
-    body: string,
+    body: string | Uint8Array<ArrayBuffer>,
     key?: string | null,
     headers?: Record<string, string | undefined>,
   ): Promise<Response>;

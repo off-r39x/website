@@ -221,7 +221,7 @@ export interface AdminEventRig extends OwnerOrderRig {
   ): Promise<Response>;
   /** PATCH with a raw string body. */
   patchRaw(
-    body: string,
+    body: string | Uint8Array<ArrayBuffer>,
     key?: string | null,
     headers?: Record<string, string | undefined>,
   ): Promise<Response>;

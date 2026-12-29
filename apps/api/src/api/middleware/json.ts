@@ -40,8 +40,13 @@ export function validateJson<T extends z.ZodType>(
     if (!/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(c.req.header("Content-Type") ?? ""))
       throw new ApiFailure("UNSUPPORTED_MEDIA_TYPE");
     let value: unknown;
-    const raw = await c.req.text();
+    // SPEC-110 §13.1 (UCR-110-033): decode the bytes as UTF-8 in fatal mode, never with U+FFFD in place of an
+    // invalid sequence (Request.text() would replace it, and on Node.js 24 also drops up to two leading BOMs). The
+    // WHATWG decoder skips exactly one leading BOM; a second one stays as U+FEFF outside any JSON string, which
+    // JSON.parse refuses. A U+FEFF inside a JSON string is an ordinary character for the field rules.
+    const bytes = await c.req.arrayBuffer();
     try {
+      const raw = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
       rejectDuplicateKeys(raw);
       value = JSON.parse(raw);
     } catch {
