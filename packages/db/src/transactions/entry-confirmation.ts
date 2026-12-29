@@ -54,7 +54,6 @@ const PAYMENT_INTENT_ID = /^pi_[A-Za-z0-9_]{1,250}$/;
 const CHARGE_ID = /^ch_[A-Za-z0-9_]{1,250}$/;
 const EVENT_ID = /^evt_[A-Za-z0-9_]{1,250}$/;
 const RECEIPT_VERSION = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/;
-const RECEIPT_URL_MAX = 2048;
 /** DB-PAY-002: the unique constraints the Binding UPDATE can hit after the REL-PAY-017 read. */
 const REFERENCE_CONSTRAINTS: readonly string[] = [
   "uq_payment_bindings_stripe_payment_intent_id",
@@ -112,7 +111,7 @@ function checkInput(input: unknown): ConfirmEntryPurchaseInput {
   if (!(created instanceof Date) || !Number.isFinite(created.getTime()))
     throw new RangeError("chargeCreatedAt must be a finite Date");
   const url = value.payment.receiptUrl;
-  if (url !== null && (typeof url !== "string" || url.length < 1 || url.length > RECEIPT_URL_MAX))
+  if (url !== null && (typeof url !== "string" || url.length < 1))
     throw new RangeError("receiptUrl must be a non-empty string or null");
   if (value.receipt !== null) {
     requireExactKeys(

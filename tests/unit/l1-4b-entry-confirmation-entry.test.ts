@@ -72,6 +72,18 @@ describe("TC-DB-PAY-008-003 the caller's-transaction entry point refuses a malfo
     expect(calls.length).toBe(1);
   });
 
+  it("TC-DB-PAY-008-003 a receiptUrl longer than 2,048 characters is not refused: it is recorded as Stripe returned it and checked only when shown (PAY-CFM-015, DB-PAY-008, SEC-PAY-017)", async () => {
+    const { client, calls } = recordingClient();
+    const longUrl = `https://receipt.example.com/r/${"a".repeat(4096)}`;
+    await expect(
+      confirmEntryPurchaseOnTransaction(client, {
+        ...valid,
+        payment: { ...payment, receiptUrl: longUrl },
+      } as never),
+    ).rejects.toThrow("the database must not be touched");
+    expect(calls.length).toBe(1);
+  });
+
   it("TC-DB-PAY-008-003 isPaymentReferenceRace: true for 23505 on the PaymentIntent or Charge unique constraint only", () => {
     expect(
       isPaymentReferenceRace({
