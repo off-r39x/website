@@ -863,3 +863,99 @@ describe("TC-API-ADM-ENT-SALES-003-039 a 409 / 422 denial Audit Event that canno
     }
   });
 });
+
+// ---- TC-API-ADM-ENT-SALES-003-043 (plan v1.13, user decision J-10) -----------------------------------------------------
+
+const AT = "2026-12-20T09:00:00.000Z";
+const AT_PLUS_1 = "2026-12-20T09:00:00.001Z";
+type Ends = [string, Partial<EntryOfferingRowLike>];
+const SAME_SALES: Ends = ["a sales period with equal ends", { salesStartsAt: AT, salesEndsAt: AT }];
+const SAME_CHECKIN: Ends = [
+  "a check-in window with equal ends",
+  { checkinOpensAt: AT, checkinClosesAt: AT },
+];
+const SAME_BOTH: Ends = [
+  "both with equal ends",
+  { salesStartsAt: AT, salesEndsAt: AT, checkinOpensAt: AT, checkinClosesAt: AT },
+];
+const REVERSED_SALES: Ends = [
+  "a sales period reversed by one millisecond",
+  { salesStartsAt: AT_PLUS_1, salesEndsAt: AT },
+];
+const REVERSED_CHECKIN: Ends = [
+  "a check-in window reversed by one millisecond",
+  { checkinOpensAt: AT_PLUS_1, checkinClosesAt: AT },
+];
+const rowWith = (overrides: Partial<EntryOfferingRowLike>) =>
+  offeringRow(1, { offeringRef: OFFERING_REF, ...overrides });
+const expectDefect = async (res: Response, label: string): Promise<void> => {
+  expect(res.status, label).toBe(500);
+  const body = await bodyOf(res);
+  expect(body.error?.code, label).toBe("INTERNAL_ERROR");
+  expect(body, label).not.toHaveProperty("data");
+};
+
+describe("TC-API-ADM-ENT-SALES-003-043 the three Operations answer equal ends of a period or a window, and only a reversal is 500 (SPEC-110 §10, §48.1, DEV-API-003, J-10)", () => {
+  it("TC-API-ADM-ENT-SALES-003-043 (a) the list with a sales period of equal ends is 200 with that item", async () => {
+    const r = rigOf();
+    const row = rowWith(SAME_SALES[1]);
+    r.sales.setList({ kind: "listed", offerings: [row], hasMore: false });
+    const res = await r.listOfferings();
+    expect(res.status).toBe(200);
+    expect((await bodyOf(res)).data?.items).toEqual([listItemData(row)]);
+  });
+
+  it("TC-API-ADM-ENT-SALES-003-043 (a) the list with a reversed sales period is 500", async () => {
+    const r = rigOf();
+    r.sales.setList({
+      kind: "listed",
+      offerings: [rowWith(REVERSED_SALES[1])],
+      hasMore: false,
+    });
+    await expectDefect(await r.listOfferings(), REVERSED_SALES[0]);
+  });
+
+  it.each([SAME_SALES, SAME_CHECKIN, SAME_BOTH])(
+    "TC-API-ADM-ENT-SALES-003-043 (b) the detail of %s is 200",
+    async (label, overrides) => {
+      const r = rigOf();
+      const row = rowWith(overrides);
+      r.sales.setRead({ kind: "found", offering: row });
+      const res = await r.readOffering(OFFERING_REF);
+      expect(res.status, label).toBe(200);
+      expect((await bodyOf(res)).data, label).toEqual(detailData(row));
+    },
+  );
+
+  it.each([REVERSED_SALES, REVERSED_CHECKIN])(
+    "TC-API-ADM-ENT-SALES-003-043 (b) the detail of %s is 500",
+    async (label, overrides) => {
+      const r = rigOf();
+      r.sales.setRead({ kind: "found", offering: rowWith(overrides) });
+      await expectDefect(await r.readOffering(OFFERING_REF), label);
+    },
+  );
+
+  it.each([SAME_SALES, SAME_CHECKIN])(
+    "TC-API-ADM-ENT-SALES-003-043 (c) PATCH that the store reports with %s is 200 for updated, noop and replay",
+    async (label, overrides) => {
+      for (const status of ["updated", "noop", "replay"] as const) {
+        const r = rigOf();
+        const row = rowWith(overrides);
+        r.sales.setUpdate({ status, offering: row });
+        const res = await r.updateOffering(OFFERING_REF, PATCH_BODY);
+        expect(res.status, `${status} ${label}`).toBe(200);
+        expect((await bodyOf(res)).data, `${status} ${label}`).toEqual(detailData(row));
+      }
+    },
+  );
+
+  it("TC-API-ADM-ENT-SALES-003-043 (c) PATCH that the store reports with a reversed check-in window is 500 for updated, noop and replay, with no denial Audit Event", async () => {
+    for (const status of ["updated", "noop", "replay"] as const) {
+      const r = rigOf();
+      r.sales.setUpdate({ status, offering: rowWith(REVERSED_CHECKIN[1]) });
+      await expectDefect(await r.updateOffering(OFFERING_REF, PATCH_BODY), status);
+      expect(r.sales.denialCalls, status).toEqual([]);
+    }
+  });
+});

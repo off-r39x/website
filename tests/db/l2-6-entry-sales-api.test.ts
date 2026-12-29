@@ -1076,107 +1076,186 @@ describe("TC-OBS-AUD-012-005 the authenticated refusals are audited and the othe
 
 // ---- TC-API-ADM-ENT-SALES-003-026 / 027 ---------------------------------------------------------------------------------
 // The period is judged on microseconds, the response carries milliseconds (SPEC-110 §10): a row whose two instants fall in the
-// same millisecond passes the judgement and cannot be answered. It must be refused before the commit (plan v1.9 D-10).
+// same millisecond is stored and is answered with the same text at both ends. Plan v1.9 expected 500 here; the expectations were
+// revised by the user's decision J-10 (plan v1.13), a reading of SPEC-110 §10 (truncation keeps the order), not a match to the
+// implementation.
 
 /** Every column of the Offering as the database holds it (microseconds; `storedOffering` truncates to milliseconds). */
-const fullRow = async (id: string): Promise<unknown> =>
+const fullRow = async (id: string): Promise<Record<string, unknown>> =>
   (
     await admin.query(
       "SELECT to_jsonb(o) AS row FROM app.entry_ticket_offerings o WHERE o.id = $1::bigint",
       [id],
     )
   ).rows[0].row;
-const expectInternalError = async (res: Response): Promise<void> => {
-  expect(res.status).toBe(500);
-  const body = await bodyOf(res);
-  expect(body.error).toMatchObject({ code: "INTERNAL_ERROR", details: null });
-  expect(body).not.toHaveProperty("data");
+/** Whether the two columns hold exactly the instants of the literals (judged by the database, in microseconds). */
+const holdsBoth = async (
+  id: string,
+  columns:
+    | readonly ["sales_starts_at", "sales_ends_at"]
+    | readonly ["checkin_opens_at", "checkin_closes_at"],
+  instants: readonly [string, string],
+): Promise<boolean> =>
+  (
+    await admin.query(
+      `SELECT ${columns[0]} = $2::timestamptz AND ${columns[1]} = $3::timestamptz AS same
+         FROM app.entry_ticket_offerings WHERE id = $1::bigint`,
+      [id, ...instants],
+    )
+  ).rows[0].same;
+const okData = async (res: Response): Promise<Record<string, unknown>> => {
+  expect(res.status).toBe(200);
+  return (await bodyOf(res)).data as Record<string, unknown>;
+};
+const expectKeyReused = async (res: Response): Promise<void> => {
+  expect(res.status).toBe(409);
+  expect((await bodyOf(res)).error).toMatchObject({
+    code: "IDEMPOTENCY_KEY_REUSED",
+    details: null,
+  });
+};
+/** The one NOOP Audit Event and then the one COMMITTED change of the capacity (10 to 8, held 3, committed 2). */
+const expectNoopThenCapacity = async (offeringRef: string): Promise<void> => {
+  const rows = await audits();
+  expect(rows).toHaveLength(2);
+  expect(rows[0]).toMatchObject({
+    audit_event_type: "PRIVILEGED_OPERATION",
+    audit_result: "NOOP",
+    precondition_result: "PASSED",
+    changed_fields: [],
+    target_ref: offeringRef,
+  });
+  expect(rows[1]).toMatchObject({ audit_result: "COMMITTED", target_ref: offeringRef });
+  expect(rows[1]?.changed_fields).toEqual(["sales_capacity"]);
 };
 
-describe("TC-API-ADM-ENT-SALES-003-026 a change that would leave an Offering that cannot be answered is 500 before the commit: nothing is written and the key is not used up (SPEC-110 §48.1, §18.1 API-IDM-004, DEV-API-003)", () => {
-  it("TC-API-ADM-ENT-SALES-003-026 sales_ends_at .000500 and sales_starts_at .000 in the same second: (a) 500, the row, the replay records and the Audit Events are as they were; (b) the same key and body is 500 again, still with nothing written; (c) the same key with another body is 200, not 409", async () => {
+describe("TC-API-ADM-ENT-SALES-003-026 a change that leaves the start and the end of the sales period in one millisecond is 200, replayed, and keeps the microseconds (SPEC-110 §10, §48.1, §18.1 API-IDM-004, DEV-API-003, J-10)", () => {
+  it("TC-API-ADM-ENT-SALES-003-026 sales_ends_at .000500 and sales_starts_at .000 in the same second: (a) 200 with the same text at both ends, one replay record and one Audit Event; (b) the same key and body replays it; (c) the same key with another body is 409 IDEMPOTENCY_KEY_REUSED", async () => {
     const { actor, offering } = await scene({ salesEndsAt: "2026-12-20T00:00:00.000500Z" });
-    const before = await fullRow(offering.id);
     const body = { sales_starts_at: "2026-12-20T00:00:00.000Z" };
+    const shown = "2026-12-20T00:00:00.000Z";
 
-    await expectInternalError(await appFor(actor).update(offering.ref, body));
-    expect.soft(await fullRow(offering.id)).toEqual(before);
-    expect.soft(await salesWorldCounts(admin)).toEqual({ records: 0, audits: 0 });
+    const data = await okData(await appFor(actor).update(offering.ref, body));
+    expect(data).toMatchObject({ sales_starts_at: shown, sales_ends_at: shown });
+    expect(
+      await holdsBoth(
+        offering.id,
+        ["sales_starts_at", "sales_ends_at"],
+        ["2026-12-20 00:00:00+00", "2026-12-20 00:00:00.0005+00"],
+      ),
+    ).toBe(true);
+    expect(await salesWorldCounts(admin)).toEqual({ records: 1, audits: 1 });
+    const rows = await audits();
+    expect(rows[0]).toMatchObject({ audit_result: "COMMITTED" });
+    expect(rows[0]?.changed_fields).toEqual(["sales_starts_at"]);
+    const after = await fullRow(offering.id);
 
-    await expectInternalError(await appFor(actor).update(offering.ref, body));
-    expect.soft(await fullRow(offering.id)).toEqual(before);
-    expect.soft(await salesWorldCounts(admin)).toEqual({ records: 0, audits: 0 });
+    expect(await okData(await appFor(actor).update(offering.ref, body))).toEqual(data);
+    expect(await fullRow(offering.id)).toEqual(after);
+    expect(await salesWorldCounts(admin)).toEqual({ records: 1, audits: 1 });
 
-    const other = await appFor(actor).update(offering.ref, {
-      sales_starts_at: "2026-12-19T23:59:59.999Z",
-    });
-    expect(other.status).toBe(200);
+    await expectKeyReused(
+      await appFor(actor).update(offering.ref, { sales_starts_at: "2026-12-19T23:59:59.999Z" }),
+    );
+    expect(await fullRow(offering.id)).toEqual(after);
     expect(await salesWorldCounts(admin)).toEqual({ records: 1, audits: 1 });
   });
 });
 
-describe("TC-API-ADM-ENT-SALES-003-027 an Offering that already cannot be answered is not written to: a NOOP and a change of another field are 500 before the commit (SPEC-110 §48.1, §18.1 API-IDM-004, SPEC-160 OBS-AUD-012)", () => {
-  it("TC-API-ADM-ENT-SALES-003-027 with sales_starts_at .000100 and sales_ends_at .000900 in one millisecond: (a) a NOOP (the current name) and (b) a sales_capacity change are 500; the row and updated_at are unchanged and there is no replay record and no Audit Event, NOOP included", async () => {
+describe("TC-API-ADM-ENT-SALES-003-027 an Offering whose sales period falls in one millisecond is written to like any other: a NOOP and a change of another field are 200 (SPEC-110 §10, §48.1, §18.1 API-IDM-004, SPEC-160 OBS-AUD-012, J-10)", () => {
+  it("TC-API-ADM-ENT-SALES-003-027 with sales_starts_at .000100 and sales_ends_at .000900 in one millisecond: (a) a NOOP (the current name) is 200 and changes no column; (b) a sales_capacity change is 200 and keeps the microseconds of the period", async () => {
     const { actor, offering } = await scene({
       salesStartsAt: "2026-12-20T00:00:00.000100Z",
       salesEndsAt: "2026-12-20T00:00:00.000900Z",
     });
     const before = await fullRow(offering.id);
+    const shown = "2026-12-20T00:00:00.000Z";
 
-    await expectInternalError(await appFor(actor).update(offering.ref, { name: "合成 入場券 元" }));
-    expect.soft(await fullRow(offering.id)).toEqual(before);
-    expect.soft(await salesWorldCounts(admin)).toEqual({ records: 0, audits: 0 });
+    const noop = await okData(await appFor(actor).update(offering.ref, { name: "合成 入場券 元" }));
+    expect(noop).toMatchObject({ sales_starts_at: shown, sales_ends_at: shown });
+    expect(await fullRow(offering.id)).toEqual(before);
+    expect(await salesWorldCounts(admin)).toEqual({ records: 1, audits: 1 });
 
-    await expectInternalError(
+    const changed = await okData(
       await appFor(actor).update(offering.ref, { sales_capacity: 8 }, OTHER_KEY),
     );
-    expect(await fullRow(offering.id)).toEqual(before);
-    expect(await salesWorldCounts(admin)).toEqual({ records: 0, audits: 0 });
+    expect(changed).toMatchObject({
+      sales_capacity: 8,
+      sales_starts_at: shown,
+      sales_ends_at: shown,
+    });
+    const after = await fullRow(offering.id);
+    expect(after).toEqual({ ...before, sales_capacity: 8, updated_at: expect.any(String) });
+    expect(after.updated_at).not.toBe(before.updated_at);
+    expect(await salesWorldCounts(admin)).toEqual({ records: 2, audits: 2 });
+    await expectNoopThenCapacity(offering.ref);
   });
 });
 
 // ---- TC-API-ADM-ENT-SALES-003-030 / 031 ---------------------------------------------------------------------------------
-// The check-in window has the same gap: the CHECK checkin_opens_at < checkin_closes_at (SPEC-100 §15.1) is judged on
-// microseconds, so a window inside one millisecond is stored but cannot be shown by the response (plan v1.10).
+// The check-in window is the same: the CHECK checkin_opens_at < checkin_closes_at (SPEC-100 §15.1) is judged on microseconds, so
+// a window inside one millisecond is stored and is answered with the same text at both ends. Plan v1.10 expected 500 here; the
+// expectations were revised by the user's decision J-10 (plan v1.13), a reading of SPEC-110 §10, not a match to the implementation.
 
-describe("TC-API-ADM-ENT-SALES-003-030 a change that would leave a check-in window the response cannot show is 500 before the commit: nothing is written and the key is not used up (SPEC-110 §48.1, §18.1 API-IDM-004, DEV-API-003)", () => {
-  it("TC-API-ADM-ENT-SALES-003-030 checkin_closes_at .000500 and checkin_opens_at .000 in the same second: (a) 500, the row, the replay records and the Audit Events are as they were; (b) the same key and body is 500 again, still with nothing written; (c) the same key with another body is 200, not 409", async () => {
+describe("TC-API-ADM-ENT-SALES-003-030 a change that leaves the check-in window in one millisecond is 200, replayed, and keeps the microseconds (SPEC-110 §10, §48.1, §18.1 API-IDM-004, DEV-API-003, J-10)", () => {
+  it("TC-API-ADM-ENT-SALES-003-030 checkin_closes_at .000500 and checkin_opens_at .000 in the same second: (a) 200 with the same text at both ends, one replay record and one Audit Event; (b) the same key and body replays it; (c) the same key with another body is 409 IDEMPOTENCY_KEY_REUSED", async () => {
     const { actor, offering } = await scene({ checkinClosesAt: "2026-12-20T09:00:00.000500Z" });
-    const before = await fullRow(offering.id);
     const body = { checkin_opens_at: "2026-12-20T09:00:00.000Z" };
+    const shown = "2026-12-20T09:00:00.000Z";
 
-    await expectInternalError(await appFor(actor).update(offering.ref, body));
-    expect.soft(await fullRow(offering.id)).toEqual(before);
-    expect.soft(await salesWorldCounts(admin)).toEqual({ records: 0, audits: 0 });
+    const data = await okData(await appFor(actor).update(offering.ref, body));
+    expect(data).toMatchObject({ checkin_opens_at: shown, checkin_closes_at: shown });
+    expect(
+      await holdsBoth(
+        offering.id,
+        ["checkin_opens_at", "checkin_closes_at"],
+        ["2026-12-20 09:00:00+00", "2026-12-20 09:00:00.0005+00"],
+      ),
+    ).toBe(true);
+    expect(await salesWorldCounts(admin)).toEqual({ records: 1, audits: 1 });
+    const rows = await audits();
+    expect(rows[0]).toMatchObject({ audit_result: "COMMITTED" });
+    expect(rows[0]?.changed_fields).toEqual(["checkin_opens_at"]);
+    const after = await fullRow(offering.id);
 
-    await expectInternalError(await appFor(actor).update(offering.ref, body));
-    expect.soft(await fullRow(offering.id)).toEqual(before);
-    expect.soft(await salesWorldCounts(admin)).toEqual({ records: 0, audits: 0 });
+    expect(await okData(await appFor(actor).update(offering.ref, body))).toEqual(data);
+    expect(await fullRow(offering.id)).toEqual(after);
+    expect(await salesWorldCounts(admin)).toEqual({ records: 1, audits: 1 });
 
-    const other = await appFor(actor).update(offering.ref, {
-      checkin_opens_at: "2026-12-20T08:59:59.999Z",
-    });
-    expect(other.status).toBe(200);
+    await expectKeyReused(
+      await appFor(actor).update(offering.ref, { checkin_opens_at: "2026-12-20T08:59:59.999Z" }),
+    );
+    expect(await fullRow(offering.id)).toEqual(after);
     expect(await salesWorldCounts(admin)).toEqual({ records: 1, audits: 1 });
   });
 });
 
-describe("TC-API-ADM-ENT-SALES-003-031 an Offering whose check-in window already cannot be shown is not written to: a NOOP and a change of another field are 500 before the commit (SPEC-110 §48.1, §18.1 API-IDM-004, SPEC-160 OBS-AUD-012)", () => {
-  it("TC-API-ADM-ENT-SALES-003-031 with checkin_opens_at .000100 and checkin_closes_at .000900 in one millisecond: (a) a NOOP (the current name) and (b) a sales_capacity change are 500; the row and updated_at are unchanged and there is no replay record and no Audit Event, NOOP included", async () => {
+describe("TC-API-ADM-ENT-SALES-003-031 an Offering whose check-in window falls in one millisecond is written to like any other: a NOOP and a change of another field are 200 (SPEC-110 §10, §48.1, §18.1 API-IDM-004, SPEC-160 OBS-AUD-012, J-10)", () => {
+  it("TC-API-ADM-ENT-SALES-003-031 with checkin_opens_at .000100 and checkin_closes_at .000900 in one millisecond: (a) a NOOP (the current name) is 200 and changes no column; (b) a sales_capacity change is 200 and keeps the microseconds of the window", async () => {
     const { actor, offering } = await scene({
       checkinOpensAt: "2026-12-20T09:00:00.000100Z",
       checkinClosesAt: "2026-12-20T09:00:00.000900Z",
     });
     const before = await fullRow(offering.id);
+    const shown = "2026-12-20T09:00:00.000Z";
 
-    await expectInternalError(await appFor(actor).update(offering.ref, { name: "合成 入場券 元" }));
-    expect.soft(await fullRow(offering.id)).toEqual(before);
-    expect.soft(await salesWorldCounts(admin)).toEqual({ records: 0, audits: 0 });
+    const noop = await okData(await appFor(actor).update(offering.ref, { name: "合成 入場券 元" }));
+    expect(noop).toMatchObject({ checkin_opens_at: shown, checkin_closes_at: shown });
+    expect(await fullRow(offering.id)).toEqual(before);
+    expect(await salesWorldCounts(admin)).toEqual({ records: 1, audits: 1 });
 
-    await expectInternalError(
+    const changed = await okData(
       await appFor(actor).update(offering.ref, { sales_capacity: 8 }, OTHER_KEY),
     );
-    expect(await fullRow(offering.id)).toEqual(before);
-    expect(await salesWorldCounts(admin)).toEqual({ records: 0, audits: 0 });
+    expect(changed).toMatchObject({
+      sales_capacity: 8,
+      checkin_opens_at: shown,
+      checkin_closes_at: shown,
+    });
+    const after = await fullRow(offering.id);
+    expect(after).toEqual({ ...before, sales_capacity: 8, updated_at: expect.any(String) });
+    expect(after.updated_at).not.toBe(before.updated_at);
+    expect(await salesWorldCounts(admin)).toEqual({ records: 2, audits: 2 });
+    await expectNoopThenCapacity(offering.ref);
   });
 });

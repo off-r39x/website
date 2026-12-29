@@ -1,6 +1,9 @@
 // PR-L2-6 (TC-API-ADM-ENT-SALES-003-028 / 032, G1): the predicate `updateEntryOffering` hands the store so that the row is checked against
 // the response schema before the commit (plan v1.9 D-10, DEV-API-003, SPEC-110 §48.1). Written before it exists: the store gets no
 // `respondable` until the fix. 032 (plan v1.10) is the check-in window, written before the detail schema compares it. Recording store only (tests/harness/api/entry-sales-rig.ts); synthetic values; no clock, network or DB.
+// Plan v1.13: the expectation of the equal ends (the same millisecond) in 028 and 032 is turned to true by the user's decision J-10,
+// a reading of SPEC-110 §10 (truncation keeps the order, so a CHECK-satisfying row is never reversed); it is not a match to the
+// implementation. A reversal stays refused.
 import { entryOfferingDetailSchema } from "@off-r39x/api-contract";
 import { describe, expect, it } from "vitest";
 import { updateEntryOffering } from "../../apps/api/src/api/services/entry-offering-admin.ts";
@@ -43,9 +46,9 @@ const CASES: [string, Partial<EntryOfferingRowLike>, boolean][] = [
     true,
   ],
   [
-    "the same text for the start and the end",
+    "the same millisecond for the start and the end (J-10)",
     { salesStartsAt: "2026-12-20T00:00:00.000Z", salesEndsAt: "2026-12-20T00:00:00.000Z" },
-    false,
+    true,
   ],
   [
     "a start after the end",
@@ -79,9 +82,9 @@ describe("TC-API-ADM-ENT-SALES-003-028 the service hands the store a respondable
 
 const CHECKIN_CASES: [string, Partial<EntryOfferingRowLike>, boolean][] = [
   [
-    "the same millisecond for the opening and the closing",
+    "the same millisecond for the opening and the closing (J-10)",
     { checkinOpensAt: "2026-12-20T09:00:00.000Z", checkinClosesAt: "2026-12-20T09:00:00.000Z" },
-    false,
+    true,
   ],
   [
     "an opening after the closing",
