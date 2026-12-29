@@ -1,6 +1,7 @@
 import { type Context, type Env, Hono, type MiddlewareHandler } from "hono";
 import type { z } from "zod";
 import { envelope } from "./envelope.ts";
+import type { publicationCommandRequestSchema } from "./schemas/admin-content-common.ts";
 import {
   type AdminAnnouncementDetail,
   type AdminAnnouncementList,
@@ -22,14 +23,29 @@ type AnnouncementCreateInput = {
 type AnnouncementUpdateInput = {
   in: { json: z.input<typeof adminAnnouncementUpdateRequestSchema> };
 };
+type AnnouncementCommandInput = {
+  in: { json: z.input<typeof publicationCommandRequestSchema> };
+};
 const ANNOUNCEMENTS = "/api/v1/admin/announcements";
 const ANNOUNCEMENT = "/api/v1/admin/announcements/:announcement_ref";
+const PUBLISH = "/api/v1/admin/announcements/:announcement_ref/publish";
+const ARCHIVE = "/api/v1/admin/announcements/:announcement_ref/archive";
+const RESTORE_DRAFT = "/api/v1/admin/announcements/:announcement_ref/restore-draft";
+
+/** One command POST: the chain of an update, with the body `{ expected_updated_at }`. */
+type AnnouncementCommandRoute<E extends Env, P extends string> = {
+  guard: MiddlewareHandler<E>;
+  body: MiddlewareHandler<E, P, AnnouncementCommandInput>;
+  param: MiddlewareHandler<E>;
+  admission: MiddlewareHandler<E>;
+  command: (c: Context<E, P, AnnouncementCommandInput>) => Promise<AdminAnnouncementDetail>;
+};
 
 /**
  * SPEC-110 §46: the Administrator's Announcement Operations: API-ADM-CNT-009 (the list), API-ADM-CNT-010 (one Announcement),
- * API-ADM-CNT-011 (create) and API-ADM-CNT-012 (update). The server mounts this same builder (DEV-API-002). Each mutation takes
- * `guard`, the request check (`body`, and `param` for the update), `admission` (Stage 3 and the Idempotency-Key) and then the
- * handler.
+ * API-ADM-CNT-011 (create), API-ADM-CNT-012 (update), API-ADM-CNT-013 (publish), API-ADM-CNT-014 (archive) and
+ * API-ADM-CNT-016 (restore-draft). The server mounts this same builder (DEV-API-002). Each mutation takes `guard`, the request
+ * check (`body`, and `param` where the path names a row), `admission` (Stage 3 and the Idempotency-Key) and then the handler.
  */
 export function createAdminAnnouncementsRpc<E extends Env>(dependencies: {
   requestId: (c: Context<E>) => string;
@@ -65,6 +81,12 @@ export function createAdminAnnouncementsRpc<E extends Env>(dependencies: {
       c: Context<E, typeof ANNOUNCEMENT, AnnouncementUpdateInput>,
     ) => Promise<AdminAnnouncementDetail>;
   };
+  /** API-ADM-CNT-013. */
+  publish: AnnouncementCommandRoute<E, typeof PUBLISH>;
+  /** API-ADM-CNT-014. */
+  archive: AnnouncementCommandRoute<E, typeof ARCHIVE>;
+  /** API-ADM-CNT-016. */
+  restoreDraft: AnnouncementCommandRoute<E, typeof RESTORE_DRAFT>;
 }) {
   return new Hono<E>()
     .get(
@@ -113,6 +135,51 @@ export function createAdminAnnouncementsRpc<E extends Env>(dependencies: {
           envelope(
             adminAnnouncementDetailSchema,
             await dependencies.update.update(c),
+            dependencies.requestId(c),
+          ),
+        ),
+    )
+    .post(
+      PUBLISH,
+      dependencies.publish.guard,
+      dependencies.publish.body,
+      dependencies.publish.param,
+      dependencies.publish.admission,
+      async (c: Context<E, typeof PUBLISH, AnnouncementCommandInput>) =>
+        c.json(
+          envelope(
+            adminAnnouncementDetailSchema,
+            await dependencies.publish.command(c),
+            dependencies.requestId(c),
+          ),
+        ),
+    )
+    .post(
+      ARCHIVE,
+      dependencies.archive.guard,
+      dependencies.archive.body,
+      dependencies.archive.param,
+      dependencies.archive.admission,
+      async (c: Context<E, typeof ARCHIVE, AnnouncementCommandInput>) =>
+        c.json(
+          envelope(
+            adminAnnouncementDetailSchema,
+            await dependencies.archive.command(c),
+            dependencies.requestId(c),
+          ),
+        ),
+    )
+    .post(
+      RESTORE_DRAFT,
+      dependencies.restoreDraft.guard,
+      dependencies.restoreDraft.body,
+      dependencies.restoreDraft.param,
+      dependencies.restoreDraft.admission,
+      async (c: Context<E, typeof RESTORE_DRAFT, AnnouncementCommandInput>) =>
+        c.json(
+          envelope(
+            adminAnnouncementDetailSchema,
+            await dependencies.restoreDraft.command(c),
             dependencies.requestId(c),
           ),
         ),
