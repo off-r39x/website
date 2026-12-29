@@ -49,7 +49,8 @@ const descriptionSchema = z
  * (SEC-API-012, BR-SAL-008). `name`, `unit_amount`, `currency`, `sales_*`, `sale_control_state`, `sales_capacity` and
  * `purchase_limit` are never null; `description` and the check-in window may be null (null clears the value). A body with no edit
  * field (`expected_updated_at` alone included) is refused. The period is judged here only when both ends are in the body: a body
- * with one end is judged against the locked row in the transaction (422).
+ * with one end is judged against the locked row in the transaction (422). The instants of a body are millisecond values as sent,
+ * so the order stays `<` (SPEC-110 §48.1 Zod); the response schemas below compare with `<=`.
  */
 export const entryOfferingUpdateRequestSchema = z
   .strictObject({
@@ -86,7 +87,10 @@ export const entryOfferingUpdateRequestSchema = z
   );
 export type EntryOfferingUpdateRequest = z.infer<typeof entryOfferingUpdateRequestSchema>;
 
-// A row the database CHECKs would refuse is a producer defect (DEV-API-003): the response schema refuses it too.
+// A row the database CHECKs would refuse is a producer defect (DEV-API-003): the response schema refuses it too. The instants are
+// compared as answered, truncated to milliseconds (SPEC-110 §10). Truncation keeps the order, so a row that satisfies the CHECK
+// (start < end in microseconds) has start <= end here: a period inside one millisecond has two equal ends and is answered (user
+// decision J-10, plan v1.13). A reversal cannot come from such a row and is refused.
 const consistent = (item: {
   held_quantity: number;
   committed_quantity: number;
@@ -95,7 +99,7 @@ const consistent = (item: {
   sales_ends_at: string;
 }) =>
   item.held_quantity + item.committed_quantity <= item.sales_capacity &&
-  item.sales_starts_at < item.sales_ends_at;
+  item.sales_starts_at <= item.sales_ends_at;
 
 /** API-ADM-ENT-SALES-001 item: ten keys (UCR-110-028). */
 export const entryOfferingListItemSchema = z
@@ -137,12 +141,12 @@ export const entryOfferingDetailSchema = z
     updated_at: isoUtcTimestampSchema,
   })
   .refine(consistent)
-  // Same rule for the check-in window: the database CHECK compares microseconds, so a window inside one millisecond is stored
-  // but its two ends are equal here.
+  // Same rule for the check-in window: a window inside one millisecond is answered with two equal ends, only a reversal is
+  // refused.
   .refine(
     (item) =>
       item.checkin_opens_at === null ||
       item.checkin_closes_at === null ||
-      item.checkin_opens_at < item.checkin_closes_at,
+      item.checkin_opens_at <= item.checkin_closes_at,
   );
 export type EntryOfferingDetail = z.infer<typeof entryOfferingDetailSchema>;

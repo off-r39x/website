@@ -16,10 +16,11 @@
 // (the generic `transaction()` log carries the sqlstate; naming the constraint there is a follow-up). When the Audit Event insert of
 // this transaction is what ended it, `update` answers `audit_write_failed` after the rollback, and the caller logs and counts it once
 // (SPEC-160 sections 36.1 / 42). The body is never
-// spread into the statement: the columns come from the table of FIELDS below. The judgement is made on microseconds but the answer
-// carries milliseconds, so on the updated and the NOOP path the row read back is asked `respondable` before the COMMIT: a no throws,
-// and the whole transaction rolls back (no write, no record, no Audit Event; API-IDM-004). A stored instant outside years
-// 0001..9999 is read as 'out-of-range' (SPEC-110 section 10), and the period is judged on the order of the instants, not on that text.
+// spread into the statement: the columns come from the table of FIELDS below. On the updated and the NOOP path the row read back is
+// asked `respondable` before the COMMIT (a row the response schema refuses: an instant outside years 0001..9999, or another
+// inconsistency): a no throws, and the whole transaction rolls back (no write, no record, no Audit Event; API-IDM-004). A stored
+// instant outside years 0001..9999 is read as 'out-of-range' (SPEC-110 section 10), and the period is judged on the order of the
+// instants, not on that text.
 
 import { performance } from "node:perf_hooks";
 import { isCapacityAtLeastReserved, isCurrencyChangeAllowed } from "@off-r39x/domain";
