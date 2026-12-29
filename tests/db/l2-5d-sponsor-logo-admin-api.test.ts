@@ -984,6 +984,21 @@ describe("TC-API-006-003 API-ADM-CNT-019 creates a DRAFT Sponsor Logo of the Eve
     );
     expect(rows[0].allowed).toBe(false);
   });
+
+  it("TC-API-006-003 (j) a replay does not judge the allowed origin: with an empty setting (a first request is 422) and with an invalid one (503) the same key and body is 200 with the same detail; no row, record or Audit Event is added", async () => {
+    const created = await dataOf(await writeApp(actor).create(createBody()), 201);
+    for (const [sponsorImageOrigins, status, code] of [
+      [[], 422, "DOMAIN_RULE_VIOLATION"],
+      [undefined, 503, "TEMPORARY_UNAVAILABLE"],
+    ] as const)
+      await unchangedBy(async () => {
+        const app = () => writeApp(actor, { sponsorImageOrigins });
+        expect(await dataOf(await app().create(createBody()), 200)).toEqual(created);
+        // The control: the same setting refuses a first execution.
+        await expectRejected(await app().create(createBody(), OTHER_LOGO_KEY), status, code);
+      });
+    expect(await readSideCounts(admin)).toEqual({ logos: 1, audits: 1, records: 1 });
+  });
 });
 
 const STALE = "2020-01-01T00:00:00.000Z";
@@ -1160,6 +1175,25 @@ describe("TC-API-006-004 API-ADM-CNT-020 changes only the fields sent, under a r
         state: "ARCHIVED",
       });
     });
+  });
+
+  it("TC-API-006-004 (i) a replay of a PATCH with image_url does not judge the allowed origin: with an empty setting (a first request is 422) and with an invalid one (503) the same key and body is 200 with the same detail; no row, record or Audit Event is added", async () => {
+    const body = await patchOf(ref(0xa01), { image_url: "https://logos.example.com/changed.png" });
+    const patched = await dataOf(await writeApp(actor).patch(ref(0xa01), body), 200);
+    expect(patched.image_url).toBe("https://logos.example.com/changed.png");
+    const counts = await readSideCounts(admin);
+    for (const [sponsorImageOrigins, status, code] of [
+      [[], 422, "DOMAIN_RULE_VIOLATION"],
+      [undefined, 503, "TEMPORARY_UNAVAILABLE"],
+    ] as const)
+      await unchangedBy(async () => {
+        const app = () => writeApp(actor, { sponsorImageOrigins });
+        expect(await dataOf(await app().patch(ref(0xa01), body), 200)).toEqual(patched);
+        // The control: the same setting refuses a first execution of the same URL.
+        const first = await patchOf(ref(0xa01), { image_url: patched.image_url });
+        await expectRejected(await app().patch(ref(0xa01), first, OTHER_LOGO_KEY), status, code);
+      });
+    expect(await readSideCounts(admin)).toEqual(counts);
   });
 
   it("TC-API-006-004 (g) a stored image that is http refuses a PATCH of another field, and a NOOP, with a 500 that changes nothing; a PATCH that corrects the URLs is 200", async () => {

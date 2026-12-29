@@ -257,9 +257,12 @@ describe("TC-API-006-504 the detail is checked before the commit and a refused o
     });
   });
 
-  it("TC-API-006-504 (c) a refusal (404, 409, 422, 503, no Event, two Events) never asks for the detail and writes nothing", async () => {
+  it("TC-API-006-504 (c) a refusal (404, 409, 422, 503, no Event, two Events) never asks for the detail and writes nothing; the Event count and the 409s are judged before the allowed origin", async () => {
     const accepts = vi.fn(() => true);
     const expected = await wireUpdatedAt();
+    const archived = ref(0xa03);
+    await seedLogo(admin, eventId, { ref: archived, sortOrder: 3, state: "ARCHIVED" });
+    const archivedExpected = await wireUpdatedAt(archived);
     await unchangedBy(async () => {
       for (const [check, status] of [
         ["origin", "origin"],
@@ -277,6 +280,16 @@ describe("TC-API-006-504 the detail is checked before the commit and a refused o
           updateInput({ sortOrder: 9 }, "2020-01-01T00:00:00.000Z", { accepts }),
         ),
       ).toEqual({ status: "conflict" });
+      // A refused origin does not hide a 409: a stale expected_updated_at, and an ARCHIVED row with its current one.
+      for (const [at, logoRef] of [
+        ["2020-01-01T00:00:00.000Z", TARGET],
+        [archivedExpected, archived],
+      ] as const)
+        expect(
+          await repository().update(
+            updateInput({ imageUrl: VALUES.imageUrl }, at, { check: "origin", accepts }, logoRef),
+          ),
+        ).toEqual({ status: "conflict" });
       expect(
         await repository().update(updateInput({ sortOrder: 9 }, expected, { accepts }, ref(0xaff))),
       ).toEqual({ status: "not_found" });
@@ -290,6 +303,9 @@ describe("TC-API-006-504 the detail is checked before the commit and a refused o
     await resetPublicContent(admin);
     await unchangedBy(async () => {
       expect(await repository().create(createInput({ accepts }))).toEqual({ status: "no_event" });
+      expect(await repository().create(createInput({ check: "origin", accepts }))).toEqual({
+        status: "no_event",
+      });
     });
     expect(accepts).not.toHaveBeenCalled();
   });
