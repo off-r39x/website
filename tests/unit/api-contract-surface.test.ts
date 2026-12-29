@@ -294,7 +294,10 @@ describe("TC-DEV-API-002-001 public surface of @off-r39x/api-contract", () => {
   // reuses announcementRefParamSchema. AppType carries GET /api/v1/admin/announcements and GET
   // /api/v1/admin/announcements/:announcement_ref (the expectTypeOf lines below). These expectations changed by the
   // specification, not by the implementation.
-  it("exports exactly the seventy-one runtime values", async () => {
+  // PR-L2-5d-2: API-ADM-CNT-019 / 020 (SPEC-110 §47.1, UCR-110-032) add sponsorLogoCreateRequestSchema and
+  // sponsorLogoUpdateRequestSchema (seventy-three), and the Sponsor Logo builder mounts POST and PATCH (the case below). These
+  // expectations changed by the specification, not by the implementation.
+  it("exports exactly the seventy-three runtime values", async () => {
     const surface = await import("@off-r39x/api-contract");
     expect(Object.keys(surface).sort()).toEqual([
       "adminAnnouncementDetailSchema",
@@ -364,8 +367,10 @@ describe("TC-DEV-API-002-001 public surface of @off-r39x/api-contract", () => {
       "roleAssignmentListResponseSchema",
       "roleAssignmentRefParamSchema",
       "slotRefParamSchema",
+      "sponsorLogoCreateRequestSchema",
       "sponsorLogoListQuerySchema",
       "sponsorLogoRefParamSchema",
+      "sponsorLogoUpdateRequestSchema",
       "successSchema",
       "updateCurrentProfileRequestSchema",
     ]);
@@ -480,6 +485,29 @@ describe("TC-DEV-API-002-001 public surface of @off-r39x/api-contract", () => {
     expectTypeOf(client.api.v1.self.profile.provision.$post).toBeFunction();
     // PR-L1-2b: API-PUR-ELG-001 is part of AppType.
     expectTypeOf(client.api.v1.self.purchases.eligibility.$post).toBeFunction();
+  });
+
+  it("createAdminSponsorLogosRpc registers POST on the collection and PATCH on a Logo beside the two GETs, and no DELETE or PUT (API-ADM-CNT-019, API-ADM-CNT-020, DEV-API-002)", async () => {
+    const surface = await import("@off-r39x/api-contract");
+    const pass = async (_c: unknown, next: () => Promise<void>) => next();
+    const operation = { guard: pass, query: pass, body: pass, param: pass, admission: pass };
+    // Read through a cast, so that this file compiles before the builder takes `create` and `update` (PR-L2-5d-2 C4).
+    const build = surface.createAdminSponsorLogosRpc as unknown as (dependencies: unknown) => {
+      routes: { method: string; path: string }[];
+    };
+    const app = build({
+      requestId: () => REQUEST_ID,
+      list: { ...operation, load: async () => ({}) },
+      detail: { ...operation, load: async () => ({}) },
+      create: { ...operation, create: async () => ({}) },
+      update: { ...operation, update: async () => ({}) },
+    });
+    expect([...new Set(app.routes.map(({ method, path }) => `${method} ${path}`))].sort()).toEqual([
+      "GET /api/v1/admin/sponsor-logos",
+      "GET /api/v1/admin/sponsor-logos/:logo_ref",
+      "PATCH /api/v1/admin/sponsor-logos/:logo_ref",
+      "POST /api/v1/admin/sponsor-logos",
+    ]);
   });
 
   it("registers only GET /api/v1/self/principal, GET and PATCH /api/v1/self/profile and POST /api/v1/self/profile/provision (guard, body validator and handler entries)", () => {

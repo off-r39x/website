@@ -367,3 +367,237 @@ describe("TC-API-006-206 the detail and the list response schemas are the strict
     expect(typeof exported.createAdminSponsorLogosRpc).toBe("function");
   });
 });
+
+// ---- PR-L2-5d-2 C1 (TC-API-006-202 / 203 / 204, G1): the body schemas of API-ADM-CNT-019 / 020 (SPEC-110 §47.1 "Input",
+// UCR-110-032). Written before they exist, so each case fails until PR-L2-5d-2 C4.
+
+const createSchema = () => schemaOf("sponsorLogoCreateRequestSchema");
+const updateSchema = () => schemaOf("sponsorLogoUpdateRequestSchema");
+const INSTANT = "2026-12-02T00:00:01.456Z";
+const createRequest = (overrides: Record<string, unknown> = {}) => ({
+  display_name: "合成スポンサー A",
+  image_url: "https://logos.example.com/sponsor-1.png",
+  ...overrides,
+});
+const updateRequest = (overrides: Record<string, unknown> = {}) => ({
+  expected_updated_at: INSTANT,
+  ...overrides,
+});
+const creates = (value: unknown) => createSchema().safeParse(value).success;
+const updates = (value: unknown) => updateSchema().safeParse(value).success;
+/** The two body schemas with one field set: the rule of a field is the same in both. */
+const bodiesWith = (field: "display_name" | "image_url" | "link_url", value: unknown) =>
+  [
+    ["create", createSchema(), createRequest({ [field]: value })],
+    ["update", updateSchema(), updateRequest({ [field]: value })],
+  ] as const;
+const acceptsAs = (
+  field: "display_name" | "image_url" | "link_url",
+  value: string,
+  output: string,
+) => {
+  for (const [name, schema, body] of bodiesWith(field, value)) {
+    const parsed = schema.safeParse(body);
+    expect(parsed.success, `${name} ${field}=${JSON.stringify(value.slice(0, 60))}`).toBe(true);
+    expect((parsed.data as Record<string, unknown>)[field], `${name} ${field}`).toBe(output);
+  }
+};
+const refuses = (field: "display_name" | "image_url" | "link_url", value: unknown) => {
+  for (const [name, schema, body] of bodiesWith(field, value))
+    expect(
+      schema.safeParse(body).success,
+      `${name} ${field}=${String(JSON.stringify(value)).slice(0, 80)}`,
+    ).toBe(false);
+};
+/** The surrounding spaces String.prototype.trim removes that the cases use. */
+const SPACES = [" ", "\u3000", "\u0009", "\u000a", "\ufeff"];
+
+describe("TC-API-006-202 the create and PATCH bodies are strict objects of the edit fields of SPEC-110 §47.1 (API-ADM-CNT-019, API-ADM-CNT-020, TST-API-002)", () => {
+  it("TC-API-006-202 create: display_name and image_url are required; link_url is omitted, null or a URL; an omitted field gets no default (no key in the parsed value)", () => {
+    expect(createSchema().parse(createRequest())).toStrictEqual(createRequest());
+    expect(createSchema().parse(createRequest({ link_url: null }))).toStrictEqual(
+      createRequest({ link_url: null }),
+    );
+    const full = createRequest({ link_url: "https://www.example.com/a", sort_order: 7 });
+    expect(createSchema().parse(full)).toStrictEqual(full);
+    expect(creates({ display_name: "合成スポンサー A" })).toBe(false);
+    expect(creates({ image_url: "https://logos.example.com/a.png" })).toBe(false);
+    expect(creates({})).toBe(false);
+  });
+
+  it("TC-API-006-202 sort_order is an integer from 0 to 2147483647 in both bodies; -1, 2147483648, a fraction, a string and null are refused", () => {
+    for (const value of [0, 2147483647]) {
+      expect(creates(createRequest({ sort_order: value })), String(value)).toBe(true);
+      expect(updates(updateRequest({ sort_order: value })), String(value)).toBe(true);
+    }
+    for (const value of [-1, 2147483648, 1.5, "1", null]) {
+      expect(creates(createRequest({ sort_order: value })), String(value)).toBe(false);
+      expect(updates(updateRequest({ sort_order: value })), String(value)).toBe(false);
+    }
+  });
+
+  it("TC-API-006-202 create refuses the state, the Event, identifiers, timestamps, expected_updated_at and any unknown key", () => {
+    for (const key of [
+      "state",
+      "event_id",
+      "id",
+      "logo_ref",
+      "published_at",
+      "created_at",
+      "updated_at",
+      "expected_updated_at",
+      "foo",
+    ])
+      expect(creates(createRequest({ [key]: INSTANT })), key).toBe(false);
+  });
+
+  it("TC-API-006-202 PATCH needs expected_updated_at and at least one edit field; link_url alone accepts null", () => {
+    expect(updates({})).toBe(false);
+    expect(updates(updateRequest())).toBe(false);
+    expect(updates({ display_name: "合成スポンサー A" })).toBe(false);
+    expect(updateSchema().parse(updateRequest({ link_url: null }))).toStrictEqual(
+      updateRequest({ link_url: null }),
+    );
+    expect(updateSchema().parse(updateRequest({ sort_order: 0 }))).toStrictEqual(
+      updateRequest({ sort_order: 0 }),
+    );
+    for (const field of ["display_name", "image_url", "sort_order"])
+      expect(updates(updateRequest({ [field]: null })), field).toBe(false);
+  });
+
+  it("TC-API-006-202 PATCH refuses the state, published_at, the Event, identifiers and any unknown key: a Publication State is not changed by PATCH", () => {
+    for (const key of ["state", "published_at", "event_id", "id", "logo_ref", "created_at", "foo"])
+      expect(updates(updateRequest({ sort_order: 1, [key]: "PUBLISHED" })), key).toBe(false);
+  });
+
+  it("TC-API-006-202 expected_updated_at is the SPEC-110 §10 canonical instant of a real date; year 0000 is accepted here (the database answers 409)", () => {
+    for (const value of [
+      "2026-12-02T00:00:01.456+09:00",
+      "2026-12-02T00:00:01.456000Z",
+      "2026-12-02T00:00:01Z",
+      "2026-12-02T00:00:01.456",
+      "2026-12-02",
+      "2026-02-30T00:00:00.000Z",
+      "",
+      null,
+      1,
+    ])
+      expect(updates({ sort_order: 1, expected_updated_at: value }), String(value)).toBe(false);
+    for (const value of ["0000-01-01T00:00:00.000Z", INSTANT])
+      expect(updates({ sort_order: 1, expected_updated_at: value }), value).toBe(true);
+  });
+});
+
+describe("TC-API-006-203 display_name is trimmed, then 1 to 200 well formed code points with no Cc, never repaired, in both bodies (API-ADM-CNT-019, API-ADM-CNT-020, SPEC-110 §47.1, DB-SAL-002)", () => {
+  it("TC-API-006-203 surrounding spaces (U+0020, U+3000, U+0009, U+000A, U+FEFF) are removed and the trimmed value is the output", () => {
+    for (const space of SPACES)
+      acceptsAs("display_name", `${space}${space}合成スポンサー A${space}`, "合成スポンサー A");
+  });
+
+  it("TC-API-006-203 an empty value and a value of spaces only are refused", () => {
+    for (const value of ["", " ", "\u3000\u3000", "\u0009\u000a\ufeff"])
+      refuses("display_name", value);
+  });
+
+  it("TC-API-006-203 1 and 200 code points (a surrogate pair and a combining mark counted as code points) are accepted, 201 is refused; the length is that of the trimmed value", () => {
+    for (const value of ["a", "a".repeat(200), "𠮷".repeat(200), "e\u0301".repeat(100)])
+      acceptsAs("display_name", value, value);
+    acceptsAs("display_name", `  ${"a".repeat(200)}\u3000`, "a".repeat(200));
+    for (const value of ["a".repeat(201), "𠮷".repeat(201), `${"e\u0301".repeat(100)}e`])
+      refuses("display_name", value);
+  });
+
+  it("TC-API-006-203 a control character inside the value is refused (U+0000, U+0009, U+000A, U+007F, U+0085, U+009F)", () => {
+    for (const control of ["\u0000", "\u0009", "\u000a", "\u007f", "\u0085", "\u009f"])
+      refuses("display_name", `合成${control}スポンサー`);
+  });
+
+  it("TC-API-006-203 a lone surrogate is refused, not replaced", () => {
+    for (const value of ["a\ud800", "\udc00a", "a\udc00\ud800b"]) refuses("display_name", value);
+  });
+
+  it("TC-API-006-203 no Unicode normalisation: an NFD value stays as sent", () => {
+    const decomposed = "カ\u3099ク";
+    expect(decomposed.normalize("NFC")).not.toBe(decomposed);
+    acceptsAs("display_name", decomposed, decomposed);
+  });
+
+  it("TC-API-006-203 a number, an array and an object are not names", () => {
+    for (const value of [1, ["a"], {}]) refuses("display_name", value);
+  });
+});
+
+/** An https URL of exactly `length` code points on an allowed-looking host. */
+const urlOfLength = (length: number): string => {
+  const prefix = "https://logos.example.com/";
+  return `${prefix}${"a".repeat(length - prefix.length)}`;
+};
+
+describe("TC-API-006-204 image_url and link_url are trimmed, then 1 to 2048 code points of the SEC-WEB-026 shape, in both bodies (SEC-WEB-026, SEC-WEB-016, DB-SAL-002, SPEC-110 §47.1)", () => {
+  it("TC-API-006-204 surrounding spaces are removed and the trimmed URL is the output", () => {
+    const value = "https://logos.example.com/a.png";
+    for (const field of ["image_url", "link_url"] as const)
+      for (const space of SPACES) acceptsAs(field, `${space}${value}${space}${space}`, value);
+  });
+
+  it("TC-API-006-204 an empty value and a value of spaces only are refused; a link_url of spaces is not turned into null", () => {
+    for (const field of ["image_url", "link_url"] as const)
+      for (const value of ["", " ", "\u3000"]) refuses(field, value);
+  });
+
+  it("TC-API-006-204 2048 code points after trimming are accepted (also with spaces around it) and 2049 are refused", () => {
+    for (const field of ["image_url", "link_url"] as const) {
+      const longest = urlOfLength(2048);
+      acceptsAs(field, longest, longest);
+      acceptsAs(field, ` ${longest} `, longest);
+      refuses(field, urlOfLength(2049));
+    }
+  });
+
+  it("TC-API-006-204 a URL that is not an absolute https URL of the SEC-WEB-026 shape is refused; :443 is accepted", () => {
+    for (const value of [
+      "http://logos.example.com/a.png",
+      "javascript:alert(1)",
+      "data:image/png;base64,AAAA",
+      "/a.png",
+      "a.png",
+      "//logos.example.com/a.png",
+      "https://u:p@logos.example.com/a.png",
+      "https://@logos.example.com/a.png",
+      "https://logos.example.com:8443/a.png",
+      "https://logos.example.com/a.png?x=1",
+      "https://logos.example.com/a.png?",
+      "https://logos.example.com/a.png#x",
+      "https://logos.example.com/a.png#",
+      "https://192.0.2.1/a.png",
+      "https://[2001:db8::1]/a.png",
+      "https://127.0.0.1/a.png",
+      "https://0x7f.1/a.png",
+      "https://2130706433/a.png",
+      "https://localhost/a.png",
+      "https://a.localhost/a.png",
+      "https://printer.local/a.png",
+      "https://logos.example.com/a\u0000b.png",
+      "https://logos.example.com/a\u0009b.png",
+      "https://logos.example.com/a b.png",
+      "https://logos.example.com\\a.png",
+      "https://logos.example.com/a\ud800.png",
+    ])
+      for (const field of ["image_url", "link_url"] as const) refuses(field, value);
+    for (const field of ["image_url", "link_url"] as const)
+      acceptsAs(
+        field,
+        "https://logos.example.com:443/a.png",
+        "https://logos.example.com:443/a.png",
+      );
+  });
+
+  it("TC-API-006-204 the allowed origin is not judged by the schema (that is the 422 of the Operation), and image_url is never null", () => {
+    acceptsAs("image_url", "https://other.example.com/a.png", "https://other.example.com/a.png");
+    refuses("image_url", null);
+    for (const value of [1, ["https://logos.example.com/a.png"], {}]) {
+      refuses("image_url", value);
+      refuses("link_url", value);
+    }
+  });
+});

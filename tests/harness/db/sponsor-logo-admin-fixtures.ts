@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import type { Client } from "pg";
 
 // PR-L2-5d-1 test harness for API-ADM-CNT-017 / 018 (SPEC-110 §47.1, §48.3.13; SPEC-100 §13.4 app.sponsor_logos of migration
@@ -138,4 +139,106 @@ export async function readSideCounts(
               (SELECT count(*) FROM app.idempotency_records)::int AS records`,
     )
   ).rows[0] as { logos: number; audits: number; records: number };
+}
+
+// ---- PR-L2-5d-2: the Audit Events and the replay records of API-ADM-CNT-019 / 020 --------------------------------------
+
+export const LOGO_MUTATION_OPERATIONS = ["API-ADM-CNT-019", "API-ADM-CNT-020"] as const;
+
+/** Makes the runtime role unable to insert an Audit Event while `work` runs (FP.AUDIT.INSERT_FAILURE: 42501). */
+export async function withoutAuditInsert<T>(admin: Client, work: () => Promise<T>): Promise<T> {
+  await admin.query("REVOKE INSERT ON app.audit_events FROM app_api_runtime");
+  try {
+    return await work();
+  } finally {
+    await admin.query("GRANT INSERT ON app.audit_events TO app_api_runtime");
+  }
+}
+
+/** Every column of every Audit Event as one JSON text, for the values that must not be copied there (OBS-AUD-006). */
+export async function auditText(admin: Client): Promise<string> {
+  return JSON.stringify(
+    (await admin.query("SELECT to_jsonb(a) AS j FROM app.audit_events a ORDER BY a.id")).rows,
+  );
+}
+
+/** Whether every Audit Event of the Logo carries the transaction timestamp of the row's `created_at` or `updated_at`. */
+export async function logoAuditSharesTransaction(
+  admin: Client,
+  logoRef: string,
+  column: "created_at" | "updated_at",
+  operationId: (typeof LOGO_MUTATION_OPERATIONS)[number],
+): Promise<boolean> {
+  const rows = (
+    await admin.query(
+      `SELECT (a.occurred_at = l.${column}) AS same FROM app.audit_events a
+         JOIN app.sponsor_logos l ON l.public_ref::text = a.target_ref
+        WHERE a.target_ref = $1 AND a.operation_id = $2`,
+      [logoRef, operationId],
+    )
+  ).rows as { same: boolean }[];
+  return rows.length > 0 && rows.every((row) => row.same);
+}
+
+/** Writes a value no write rule allows into one column, as the setup identity (`updated_at` is left as it is). */
+export async function setLogoColumn(
+  admin: Client,
+  logoRef: string,
+  column: "display_name" | "image_url" | "link_url" | "state",
+  value: string | null,
+): Promise<void> {
+  const result = await admin.query(
+    `UPDATE app.sponsor_logos SET ${column} = $2 WHERE public_ref = $1::uuid`,
+    [logoRef, value],
+  );
+  if (result.rowCount !== 1) throw new Error("Expected exactly one Sponsor Logo");
+}
+
+export interface StatementFault {
+  /** How many times the trigger raised (kept across ROLLBACK). */
+  raised(): Promise<number>;
+  remove(): Promise<void>;
+}
+
+/**
+ * Makes `timing` on `table` raise SQLSTATE `sqlstate`, on its first call only (`once`) or on every call (`always`), inside the
+ * writer's transaction (FP.AUDIT.INSERT_FAILURE on app.audit_events; a failing business change on app.sponsor_logos). A private
+ * schema with a SECURITY DEFINER trigger function, dropped by remove() (the mechanism of role-assignment-faults.ts).
+ */
+export async function installLogoStatementFault(
+  admin: Client,
+  table: "app.audit_events" | "app.idempotency_records" | "app.sponsor_logos",
+  timing: "BEFORE INSERT" | "BEFORE UPDATE",
+  sqlstate: string,
+  times: "once" | "always",
+): Promise<StatementFault> {
+  if (!/^[0-9A-Z]{5}$/.test(sqlstate)) throw new RangeError("sqlstate must be five characters");
+  const schema = `r39x_fault_${randomBytes(6).toString("hex")}`;
+  await admin.query(`CREATE SCHEMA ${schema};
+    CREATE SEQUENCE ${schema}.calls_seq;
+    CREATE SEQUENCE ${schema}.raised_seq;
+    CREATE FUNCTION ${schema}.fault() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
+      SET search_path = pg_catalog, pg_temp AS $fn$
+    BEGIN
+      IF ${times === "once" ? `nextval('${schema}.calls_seq') = 1` : "true"} THEN
+        PERFORM nextval('${schema}.raised_seq');
+        RAISE EXCEPTION 'synthetic statement fault' USING ERRCODE = '${sqlstate}';
+      END IF;
+      RETURN NEW;
+    END
+    $fn$;
+    CREATE TRIGGER fault ${timing} ON ${table} FOR EACH ROW EXECUTE FUNCTION ${schema}.fault()`);
+  return {
+    raised: async () =>
+      Number(
+        (
+          await admin.query(
+            `SELECT CASE WHEN is_called THEN last_value ELSE 0 END AS n FROM ${schema}.raised_seq`,
+          )
+        ).rows[0].n,
+      ),
+    remove: async () => {
+      await admin.query(`DROP TRIGGER IF EXISTS fault ON ${table}; DROP SCHEMA ${schema} CASCADE`);
+    },
+  };
 }
