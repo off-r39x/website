@@ -101,7 +101,13 @@ export interface SponsorLogoListInputLike {
   page: SponsorLogoPageLike;
 }
 export type SponsorLogoListLike =
-  | { kind: "listed"; logos: SponsorLogoRowLike[]; hasMore: boolean }
+  | {
+      kind: "listed";
+      logos: SponsorLogoRowLike[];
+      hasMore: boolean;
+      /** The `limit + 1`-th row, read only to know there is more; null when there is none (API-ADM-READ-004 1 checks it too). */
+      lookahead: SponsorLogoRowLike | null;
+    }
   | { kind: "unavailable" }
   /** Two or more Events: the Operation has no scope to list (plan G-d-6: 500, never a guess). */
   | { kind: "multiple_events" };
@@ -237,8 +243,8 @@ export interface RecordingSponsorLogoStore {
   reads(): number;
   /**
    * By default the stored rows that match the filter, in the SPEC-110 §48.3.13 order (`sortOrder` asc, then `logoRef` asc),
-   * after `page.after` (strictly greater), `limit + 1` read and `limit` returned with `hasMore`. `setList` changes what it
-   * answers.
+   * after `page.after` (strictly greater), `limit + 1` read and `limit` returned with `hasMore` and the `limit + 1`-th row as
+   * `lookahead`. `setList` changes what it answers.
    */
   list(filter: SponsorLogoFilterLike, page: SponsorLogoPageLike): Promise<SponsorLogoListLike>;
   /** By default the stored row of the reference (a lower-case Public Reference), else `not_found`. */
@@ -313,6 +319,7 @@ export function createRecordingSponsorLogoStore(
         kind: "listed",
         logos: structuredClone(matched.slice(0, page.limit)),
         hasMore: matched.length > page.limit,
+        lookahead: structuredClone(matched[page.limit] ?? null),
       };
     },
     async detail(logoRef): Promise<SponsorLogoDetailLike> {

@@ -258,6 +258,42 @@ describe("TC-API-006-206 the detail and the list response schemas are the strict
     ).toBe(false);
   });
 
+  it("TC-API-006-206 (v1.6) spaces around a URL are a write rule (String.prototype.trim), not a read rule: a space, a no-break space, an ideographic space or a BOM before or after an otherwise valid URL is accepted; a control character there (a tab, a line break), a space inside the URL, a URL of spaces only and spaces around a URL that is itself refused are not (API-ADM-READ-004 1)", () => {
+    const accepted = [
+      "https://logos.example.com/a.png ",
+      " https://logos.example.com/a.png",
+      "  https://logos.example.com/a.png  ",
+      "\u00a0https://logos.example.com/a.png\u3000",
+      "\ufeffhttps://logos.example.com/a.png",
+    ];
+    const refused = [
+      "https://logos.example.com/a.png\u0009",
+      "\u000ahttps://logos.example.com/a.png",
+      "https://logos.example.com/a.png\u000d\u000a",
+      "\u000bhttps://logos.example.com/a.png",
+      "https://logos.example.com/a b.png",
+      "   ",
+      " http://legacy.example.com/old.png ",
+      " https://www.example.com/a?utm=1",
+      "https://192.0.2.1/a.png ",
+    ];
+    for (const key of ["image_url", "link_url"]) {
+      for (const value of accepted) {
+        const parsed = detailSchema().safeParse(detail({ [key]: value }));
+        expect(parsed.success, `${key}=${JSON.stringify(value)}`).toBe(true);
+        // Returned as stored: the schema does not trim.
+        expect((parsed.data as Record<string, unknown>)[key]).toBe(value);
+      }
+      for (const value of refused)
+        expect(parsesDetail(detail({ [key]: value })), `${key}=${JSON.stringify(value)}`).toBe(
+          false,
+        );
+    }
+    expect(parsesList(page([detail({ image_url: "https://logos.example.com/a.png " })]))).toBe(
+      true,
+    );
+  });
+
   it("TC-API-006-206 (v1.4) a PUBLISHED Logo has a published_at; a DRAFT and an ARCHIVED one may have null (API-ADM-READ-004 1)", () => {
     expect(parsesDetail(detail({ state: "PUBLISHED", published_at: null }))).toBe(false);
     expect(parsesDetail(detail({ state: "DRAFT", published_at: null }))).toBe(true);

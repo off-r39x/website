@@ -323,6 +323,67 @@ describe("TC-API-006-501 the Sponsor Logos of the Event, every Publication State
     }
   });
 
+  it("TC-API-006-501 (c3) (v1.6) the row read only to know there is a next page is checked too: with a Logo the public read refuses right after the eighth, a page of eight (which holds only valid Logos) is a 500 with no data and nothing changed, a page of seven is a 200 whose next page is the 500, and the detail of a valid Logo is still a 200 (API-ADM-READ-004 1: every row read)", async () => {
+    const app = appFor(actor);
+    const eventId = (await admin.query("SELECT id::text AS id FROM app.events")).rows[0].id;
+    const bad = ref(0xa0c);
+    for (const seed of [{ imageUrl: LEGACY_IMAGE }, { linkUrl: QUERY_LINK }]) {
+      // sort_order 60: after the eight Logos of sort_order 0..50 and before the one of 2147483647.
+      await seedLogo(admin, eventId, { ref: bad, sortOrder: 60, state: "DRAFT", ...seed });
+      try {
+        const before = await fingerprintAllTables(admin);
+        const counts = await readSideCounts(admin);
+        await expectStoredValueInvalid(await app.list("?limit=8"), [ref(0xa01), ref(0xa09)]);
+        const seven = await pageOf(await app.list("?limit=7"));
+        expect(seven.items).toHaveLength(7);
+        expect(seven.page.has_more).toBe(true);
+        expect(seven.page.next_cursor).not.toBeNull();
+        await expectStoredValueInvalid(
+          await app.list(`?limit=7&cursor=${encodeURIComponent(seven.page.next_cursor ?? "")}`),
+          [ref(0xa09)],
+        );
+        expect((await app.get(ref(0xa09))).status).toBe(200);
+        expect(await fingerprintAllTables(admin)).toEqual(before);
+        expect(await readSideCounts(admin)).toEqual(counts);
+        expect(await roleAuditRows(admin, ["API-ADM-CNT-017", "API-ADM-CNT-018"])).toEqual([]);
+      } finally {
+        await admin.query("DELETE FROM app.sponsor_logos WHERE public_ref = $1::uuid", [bad]);
+      }
+    }
+  });
+
+  it("TC-API-006-501 (c4) (v1.6) spaces stored around a URL are a write rule, not a read rule: a Logo whose image_url ends with a space and whose link_url starts with an ideographic space is shown by 018 and by the list as stored, and one with a tab after the image_url (a control character) is a 500 (API-ADM-READ-004 1)", async () => {
+    const app = appFor(actor);
+    const eventId = (await admin.query("SELECT id::text AS id FROM app.events")).rows[0].id;
+    const spaced = ref(0xa0c);
+    const imageUrl = "https://logos.example.com/spaced.png ";
+    const linkUrl = "\u3000https://www.example.com/spaced";
+    await seedLogo(admin, eventId, {
+      ref: spaced,
+      sortOrder: 60,
+      state: "DRAFT",
+      imageUrl,
+      linkUrl,
+    });
+    try {
+      const one = await app.get(spaced);
+      expect(one.status).toBe(200);
+      const item = ((await one.json()) as { data: Item }).data;
+      expect([item.image_url, item.link_url]).toEqual([imageUrl, linkUrl]);
+      const all = await pageOf(await app.list("?limit=100"));
+      const listed = all.items.find((candidate) => candidate.logo_ref === spaced);
+      expect([listed?.image_url, listed?.link_url]).toEqual([imageUrl, linkUrl]);
+      await admin.query("UPDATE app.sponsor_logos SET image_url = $2 WHERE public_ref = $1::uuid", [
+        spaced,
+        "https://logos.example.com/spaced.png\u0009",
+      ]);
+      await expectStoredValueInvalid(await app.get(spaced), [spaced]);
+      await expectStoredValueInvalid(await app.list("?limit=100"), [ref(0xa01)]);
+    } finally {
+      await admin.query("DELETE FROM app.sponsor_logos WHERE public_ref = $1::uuid", [spaced]);
+    }
+  });
+
   // API-ADM-READ-004 1, DB-TIM-004: a stored time is finite and in the years 0001-9999. No CHECK holds that, so the setup identity
   // can write it. storedLogos() is not used while such a row exists (its plain to_char would misread it too).
   const OUT_OF_RANGE: [string, { createdAt?: string; updatedAt?: string; publishedAt?: string }][] =

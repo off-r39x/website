@@ -159,7 +159,7 @@ describe("TC-API-006-002 API-ADM-CNT-017 and 018: the SPEC-110 §47.1 list and d
   it("TC-API-006-002 (a3) the answer keeps the order of the store (sort_order ASC, public_ref ASC is the store's job): rows the store gives in another order are not re-sorted, deduplicated or filtered by the route", async () => {
     const r = rigWithRows([]);
     const given = [logoRow(3, { sortOrder: 5 }), logoRow(1, { sortOrder: 5 }), logoRow(2)];
-    r.logos.setList({ kind: "listed", logos: given, hasMore: false });
+    r.logos.setList({ kind: "listed", logos: given, hasMore: false, lookahead: null });
     const res = await r.listLogos();
     expect(refsOf(await res.json())).toEqual(given.map((row) => row.logoRef));
   });
@@ -238,6 +238,7 @@ describe("TC-API-006-002 API-ADM-CNT-017 and 018: the SPEC-110 §47.1 list and d
       kind: "listed",
       logos: [logoRow(2, { sortOrder: 7 }), logoRow(1, { sortOrder: 9 })],
       hasMore: true,
+      lookahead: null,
     });
     const more = await r.listLogos("?limit=2&state=DRAFT");
     expect(more.status).toBe(200);
@@ -252,6 +253,7 @@ describe("TC-API-006-002 API-ADM-CNT-017 and 018: the SPEC-110 §47.1 list and d
       kind: "listed",
       logos: [logoRow(2), logoRow(1)],
       hasMore: false,
+      lookahead: null,
     });
     const done = await r.listLogos("?limit=2");
     expect((await done.json()).data.page).toEqual({ next_cursor: null, has_more: false });
@@ -642,6 +644,71 @@ describe("TC-API-006-002 failures of the store and of the configuration are 5xx 
     }
   });
 
+  it("TC-API-006-002 (q2) (v1.6) the row read only to know there is a next page (the store's limit + 1-th row) is checked too: when it does not fit the response schema the page is a 500 with no data and the valid rows of the page are not sent; a valid one is not in the answer and only opens has_more (API-ADM-READ-004 1: every row read)", async () => {
+    const first = logoRow(1, { sortOrder: 0 });
+    const badNext: SponsorLogoRowLike[] = [
+      logoRow(2, { sortOrder: 1, imageUrl: "http://legacy.example.com/old.png" }),
+      logoRow(2, { sortOrder: 1, linkUrl: "https://www.example.com/a?utm=1" }),
+      logoRow(2, { sortOrder: 1, state: "PUBLISHED", publishedAt: null }),
+      logoRow(2, { sortOrder: 1, createdAt: "2026-12-01T01:02:03Z" }),
+    ];
+    for (const next of badNext) {
+      const r = rigWithRows([first, next]);
+      const res = await r.listLogos("?limit=1");
+      await expectStoredValueInvalid(res, [first.logoRef, first.displayName]);
+      expect(r.logos.listCalls).toHaveLength(1);
+      // A store that answers a fixed page with the same row after it is judged the same way.
+      const fixed = rigWithRows([]);
+      fixed.logos.setList({ kind: "listed", logos: [first], hasMore: true, lookahead: next });
+      await expectStoredValueInvalid(await fixed.listLogos("?limit=1"), [first.logoRef]);
+      // The whole list (no row after the page) is a 500 as well: the row itself is in it.
+      await expectStoredValueInvalid(await r.listLogos("?limit=2"), [first.logoRef]);
+      // The detail of the valid row is not affected.
+      expect((await r.getLogo(first.logoRef)).status).toBe(200);
+    }
+    const valid = logoRow(2, { sortOrder: 1 });
+    const r = rigWithRows([first, valid]);
+    const res = await r.listLogos("?limit=1");
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      data: { items: { logo_ref: string }[]; page: { has_more: boolean } };
+    };
+    expect(refsOf(body)).toEqual([first.logoRef]);
+    expect(body.data.page.has_more).toBe(true);
+  });
+
+  it("TC-API-006-002 (q3) (v1.6) spaces around a stored URL are a write rule, not a read rule: an image_url or link_url with a space, a no-break space or an ideographic space before or after it is shown by 018 and by the list exactly as stored; a tab or a line break there (a control character) and a space inside the URL are still a 500 (API-ADM-READ-004 1)", async () => {
+    const shown: SponsorLogoRowLike[] = [
+      logoRow(1, { imageUrl: "https://logos.example.com/a.png " }),
+      logoRow(2, { imageUrl: " https://logos.example.com/b.png" }),
+      logoRow(3, { linkUrl: "\u00a0https://www.example.com/c\u3000" }),
+      logoRow(4, { linkUrl: "  https://www.example.com/  " }),
+    ];
+    for (const row of shown) {
+      const r = rigWithRows([row]);
+      const one = await r.getLogo(row.logoRef);
+      expect(one.status, JSON.stringify(row)).toBe(200);
+      expect((await one.json()).data).toEqual(detailData(row));
+      const list = await r.listLogos();
+      expect(list.status, JSON.stringify(row)).toBe(200);
+      expect(((await list.json()) as { data: { items: unknown[] } }).data.items).toEqual([
+        detailData(row),
+      ]);
+    }
+    const refused: SponsorLogoRowLike[] = [
+      logoRow(5, { imageUrl: "https://logos.example.com/a.png\u0009" }),
+      logoRow(5, { imageUrl: "\u000ahttps://logos.example.com/a.png" }),
+      logoRow(5, { linkUrl: "https://www.example.com/c\u000d\u000a" }),
+      logoRow(5, { imageUrl: "https://logos.example.com/a b.png" }),
+      logoRow(5, { linkUrl: "   " }),
+    ];
+    for (const row of refused) {
+      const r = rigWithRows([logoRow(6), row]);
+      expect((await r.getLogo(row.logoRef)).status, JSON.stringify(row)).toBe(500);
+      await expectStoredValueInvalid(await r.listLogos(), [ref(0xa06)]);
+    }
+  });
+
   it("TC-API-006-002 (r) (v1.4) two Events are 500 INTERNAL_ERROR for 017 and for 018 (the Operation has no scope: plan G-d-6, API-ADM-READ-004 2), never an empty, partial or 404 answer, and the store is read once for each", async () => {
     const r = rigWithRows(threeLogos());
     r.logos.setList({ kind: "multiple_events" });
@@ -693,7 +760,12 @@ describe("TC-API-006-002 failures of the store and of the configuration are 5xx 
   it("TC-API-006-002 (s) a store that asks for a next page with a last row whose sort_order is not an integer from 0 to 2147483647 is 500 INTERNAL_ERROR (a producer defect), not a cursor of a wrong shape", async () => {
     for (const sortOrder of [-1, 1.5, 2147483648]) {
       const r = rigWithRows([]);
-      r.logos.setList({ kind: "listed", logos: [logoRow(1, { sortOrder })], hasMore: true });
+      r.logos.setList({
+        kind: "listed",
+        logos: [logoRow(1, { sortOrder })],
+        hasMore: true,
+        lookahead: null,
+      });
       const res = await r.listLogos("?limit=1");
       expect(res.status, String(sortOrder)).toBe(500);
       const body = (await res.json()) as { data?: unknown; error: { code: string } };
