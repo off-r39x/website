@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-160
 title: Observability and Audit Log
-version: 2.17.0
+version: 2.20.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -1490,7 +1490,7 @@ The following MUST be auditable for success, authenticated rejection, and import
 | Karaoke Check-in | Karaoke Ticket | Staff actor, outcome, time-window result |
 | Public Content create / update / publish / archive / restore-draft（`API-ADM-CNT-005`〜`008`・`015`、`011`〜`014`・`016`。`SPEC-110` §46.1） | Public Content（`target_type=PUBLIC_CONTENT`、`target_ref` は `faq_ref`・`announcement_ref`） | Publication State before/after, changed field names（本文・値は含めない）, `audit_result` は `COMMITTED`（既に目標Stateの命令、および値が変わらないPATCHのNOOPは `NOOP`。PATCHの changed field names は実際に値が変わったFieldだけ）。authenticated rejectionはCapabilityの拒否（§36.3）を指し、認可を通った後の `400`・`404`・`409` ではAuditを書かない。同じ `Idempotency-Key` のreplay（`SPEC-110` §46.1 の4・8）は新しいAuditを書かない |
 | Event update（`API-ADM-CNT-002`） | Event（`PUBLIC_CONTENT`） | changed field names, event ref, result |
-| Sponsor Logo create / update / publication（`API-ADM-CNT-019`〜`021`。`SPEC-110` §47.1） | Public Content（`PUBLIC_CONTENT`、`target_ref` は `logo_ref`） | Publication State before/after, changed field names（名称・URLの値は含めない）, result |
+| Sponsor Logo create / update / publication（`API-ADM-CNT-019`〜`021`。`SPEC-110` §47.1） | Public Content（`target_type=PUBLIC_CONTENT`、`target_ref` は `logo_ref`） | Publication State before/after, changed field names（名称・URLの値は含めない。PATCHは実際に値が変わったFieldだけ）, `audit_result` は `COMMITTED`（値が変わらないPATCHのNOOPは `NOOP`）。authenticated rejectionはCapabilityの拒否（§36.3）を指し、認可を通った後の `400`・`404`・`409`・`422`・`503` ではAuditを書かない。同じ `Idempotency-Key` のreplayは新しいAuditを書かない（`SPEC-110` §47.1、`UCR-110-032`） |
 | Entry Ticket Offering sales config mutation (`API-ADM-ENT-SALES-003`) | Offering（`target_type=ENTRY_TICKET_OFFERING`。Eventの更新（`API-ADM-CNT-002`）は `PUBLIC_CONTENT`。初期データの作成と同じ型で追跡する） | actor role/capability `entry_sales.manage`, changed field names, before/after capacity safe counters, result |
 | Karaoke Sales Configuration mutation (`API-ADM-KRK-SALES-003`) | Sales Configuration | actor role/capability `karaoke_sales.manage`, changed field names, result |
 | Administrative Handoff Completion (`API-ADM-HOF-003`) | Goods Handoff / Goods Order Item | `goods_handoff.manage` actor（`goods_handoff.execute` と区別）, Handoff ref / Goods Item ref, before/after safe state, result, Customer PII最小化 |
@@ -2270,6 +2270,7 @@ Implementation MUST satisfy all of the following.
 76. An API / Worker process that fails and exits after startup Security Configuration validation succeeded and before it starts accepting requests or jobs (including the API HTTP listen) emits exactly one `process.startup.failed` before it exits, with `level=ERROR`, `result=FAILED`, `failure_class=null`, no `operation_id` / `operation_execution_id` / `request_id`, the validated `environment`, and a fixed `STARTUP_*` `error_code` per startup step or `UNEXPECTED_INTERNAL_ERROR` when the step cannot be identified; it carries no exception message, stack, cause, configuration value or Secret, never emits `security.fail_closed.triggered` and changes no exit code (`OBS-REC-011`). A startup Security Configuration validation failure emits exactly one `security.fail_closed.triggered` under `STARTUP.SECURITY_CONFIGURATION` from the API and from each Worker, even when the logger cannot be built, with every §15 required field and no `error_code`; its `environment` is null unless `APP_ENV` and `EXPECTED_OBSERVABILITY_ENV` are both canonical values and equal (`OBS-SEC-014`). These two events, the section 22.3 readiness failure events and `worker.host.failed` carry the section 19.2 per-process actor: `GUEST` for the API, `SYSTEM_WORKER` for the Email Worker and `SCHEDULED_RECONCILIATION` for the Reconciliation Worker, each with `actor_ref=null` (`OBS-COR-012`).
 77. A Stripe webhook request whose signature was verified records `signature_secret_slot` (`CURRENT` / `PREVIOUS`) on its `webhook.stripe.*` events and on the `security.fail_closed.triggered` of a rejection after signature verification; the value is not stored in `app.webhook_receipts` and is not a Metric label (`OBS-WHK-005`).
 78. A Public Content administration mutation that ends in `SPEC-110` `API-ADM-READ-004` `500` (a stored value that fails the response schema, or two or more Events) leaves no Audit Event: the same-transaction Audit is rolled back and no Audit is written in a separate transaction.
+80. Sponsor Logo administration mutations (`SPEC-110` `API-ADM-CNT-019`〜`021`) write their `PRIVILEGED_OPERATION` Audit Event in the same transaction as the change, with `target_type=PUBLIC_CONTENT`, the `logo_ref`, the Publication State before/after and the changed field names only; a PATCH whose values are all unchanged records `NOOP` with empty `changed_fields` in the transaction that locked and judged the row, together with the Transport Idempotency record, and an Audit insert failure rolls both back; a rejection after authorization (`400`, `404`, `409`, `422`, `503`) and a same-key replay write no Audit Event; no display name, URL, Idempotency-Key or `expected_updated_at` value is copied into Audit or logs (`SPEC-110` §47.1, `UCR-110-032`).
 
 ---
 
@@ -2287,6 +2288,12 @@ Implementation MUST satisfy all of the following.
 - `UCR-130-001〜004/006`、`UCR-150-001〜002` はCanonical化済みであり、`UCR-130-005` のみ未反映として存在しないoperationを発明していない。
 
 Canonical化済みのRecovery command（`API-ADM-REC-003〜007`）は、本書の `OBS-AUD-011`、`OBS-AUD-012`、`OBS-REC-*`、Correlation、Metric、Alert contractをそのexact Operation IDへ適用する。SPEC-160側でgeneric Recovery APIを追加しない。
+
+### UCR-110-032 — INCORPORATED（SPEC-110起票、v2.20.0）
+
+- 対象: SPEC-160（§37 の表のSponsor Logoの行、§59 の80）
+- 要求する変更（決定）: Sponsor Logoの管理mutation（`API-ADM-CNT-019`〜`021`。値が変わらないPATCHのNOOPを含む）のAuditの内容（`before_state`・`after_state`、実際に値が変わったFieldだけの `changed_fields`、`audit_result` の `COMMITTED`・`NOOP`）を定め、PATCHのNOOPの記録とAuditを、lockして判定したtransactionで書く。authenticated rejectionはCapabilityの拒否（§36.3）を指し、認可を通った後の `400`・`404`・`409`・`422`・`503` ではAuditを書かない。同じkeyのreplayは新しいAuditを書かない（プロジェクト所有者の決定、2026-12-29。`SPEC-000` §8）。
+- 反映: 本改訂（v2.20.0）で §37 の表のSponsor Logoの行を変更し、§59 の80を追加した。§36.1 の一覧は既にSponsor Logoを含むので変えない。`target_type=PUBLIC_CONTENT`、`audit_result`（`COMMITTED`・`NOOP`）、`changed_fields`、`before_state`・`after_state` は既存のschema（§32・§33）の値で、新しいevent名、列、metric、alertは追加しない。名称・URLの値、Idempotency-Key、`expected_updated_at` の値は記録しない（`OBS-AUD-006`）。要求・理由・検討した別案は `SPEC-110` §66 `UCR-110-032` に記録した。
 
 ### UCR-110-031 — INCORPORATED（SPEC-110起票、v2.16.0）
 
