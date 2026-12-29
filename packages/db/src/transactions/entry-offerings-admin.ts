@@ -14,8 +14,8 @@
 // Audit Event is written by `recordDenial` in its own short transaction afterwards (SPEC-160 section 36.3). A 23514 after the
 // re-evaluation is a defect of the judgement: it is thrown (500, rolled back), never turned into a 422 (SPEC-110 section 50); this repository writes no log of its own for it
 // (the generic `transaction()` log carries the sqlstate; naming the constraint there is a follow-up). When the Audit Event insert of
-// this transaction is what ended it, `update` answers `audit_write_failed` after the rollback, and the caller logs and counts it once
-// (SPEC-160 sections 36.1 / 42). The body is never
+// this transaction is what ended it (an error it threw, or the transaction deadline reached while it was in flight), `update` answers
+// `audit_write_failed` after the rollback, and the caller logs and counts it once (SPEC-160 sections 36.1 / 42). The body is never
 // spread into the statement: the columns come from the table of FIELDS below. On the updated and the NOOP path the row read back is
 // asked `respondable` before the COMMIT (a row the response schema refuses: an instant outside years 0001..9999, or another
 // inconsistency): a no throws, and the whole transaction rolls back (no write, no record, no Audit Event; API-IDM-004). A stored
@@ -27,8 +27,10 @@ import { isCapacityAtLeastReserved, isCurrencyChangeAllowed } from "@off-r39x/do
 import type { Pool, PoolClient } from "pg";
 import { defineAuditChange, insertAuditEvent } from "../audit-events.ts";
 import {
+  classifyDatabaseError,
   DatabaseUnavailableError,
   isDatabaseTemporaryFailure,
+  TransactionDeadlineError,
   typeDirectQueryFailure,
 } from "../errors.ts";
 import {
@@ -145,11 +147,17 @@ export type EntryOfferingUpdateResult =
   | { status: "audit_write_failed"; failure: "temporary" | "unexpected" };
 
 /**
- * The errors the Audit Event insert threw, over every attempt of transaction(). Only the error that ends the transaction counts as
- * an Audit persistence failure (SPEC-160 §42): an insert that failed and then succeeded on a retry, or an attempt that failed
- * elsewhere after it, does not.
+ * The Audit Event insert over every attempt of transaction(). Only the end of the transaction counts as an Audit persistence
+ * failure (SPEC-160 §42): an error the insert threw, or the transaction deadline reached while the insert was in flight (the
+ * deadline ends the attempt with its own error, and the insert's own rejection comes later or never). An insert that failed and
+ * then succeeded on a retry, or an attempt that failed elsewhere after it, does not count.
  */
-type AuditFailures = WeakSet<object>;
+type AuditFailures = {
+  /** Every error the insert threw. */
+  readonly thrown: WeakSet<object>;
+  /** The insert of the latest attempt started and has neither succeeded nor failed with an error that starts another attempt. */
+  inFlight: boolean;
+};
 
 export type EntryOfferingOperationId =
   | "API-ADM-ENT-SALES-001"
@@ -708,18 +716,24 @@ async function recordingAuditFailure(
   audit: AuditFailures,
   insert: () => Promise<void>,
 ): Promise<void> {
+  audit.inFlight = true;
   try {
     await insert();
+    audit.inFlight = false;
   } catch (error) {
-    if (typeof error === "object" && error !== null) audit.add(error);
+    if (typeof error === "object" && error !== null) audit.thrown.add(error);
+    // A retryable error starts another attempt, which may then end before its own insert (a deadline while connecting).
+    // Any other rejection ends this attempt, and comes after the deadline when the deadline discarded the connection.
+    if (classifyDatabaseError(error).kind === "retryable") audit.inFlight = false;
     throw error;
   }
 }
 
-/** Whether the error that ended the transaction is one the Audit Event insert threw (transaction() may wrap it as the cause). */
+/** Whether the Audit Event insert ended the transaction (transaction() may wrap its error as the cause). */
 function endedByAuditInsert(audit: AuditFailures, error: unknown): boolean {
+  if (error instanceof TransactionDeadlineError) return audit.inFlight;
   const thrown = error instanceof DatabaseUnavailableError ? error.cause : error;
-  return typeof thrown === "object" && thrown !== null && audit.has(thrown);
+  return typeof thrown === "object" && thrown !== null && audit.thrown.has(thrown);
 }
 
 export function createEntryOfferingAdminRepository(pool: Pool) {
@@ -777,7 +791,7 @@ export function createEntryOfferingAdminRepository(pool: Pool) {
      */
     async update(input: EntryOfferingUpdateInput): Promise<EntryOfferingUpdateResult> {
       checkUpdate(input);
-      const audit: AuditFailures = new WeakSet();
+      const audit: AuditFailures = { thrown: new WeakSet(), inFlight: false };
       try {
         const done = await transaction(pool, (client) => updateOnce(client, input, audit), {
           queryName: UPDATE_QUERY,
