@@ -198,12 +198,17 @@ describe("TC-API-ADM-CNT-002-003 an update changes only the body's fields, moves
     await setUpdatedAt("2026-01-01T00:00:00.123999Z");
     const before = await eventRow();
     const others = await otherTables(admin);
-    const request = input({
-      venue_name: null,
-      summary: "",
-      name: "synthetic-event-marker-new",
-      venue_details: "Synthetic floor 3",
-    });
+    // The current updated_at at the millisecond the API answers, so the precondition passes.
+    const expected = "2026-01-01T00:00:00.123Z";
+    const request = input(
+      {
+        venue_name: null,
+        summary: "",
+        name: "synthetic-event-marker-new",
+        venue_details: "Synthetic floor 3",
+      },
+      { expected },
+    );
     const result = await repository().update(request);
     expect(result).toMatchObject({
       status: "updated",
@@ -250,6 +255,11 @@ describe("TC-API-ADM-CNT-002-003 an update changes only the body's fields, moves
     });
     expect(audits[0]?.safe_change_summary).toEqual({});
     expect(JSON.stringify(audits)).not.toContain("synthetic-event-marker");
+    // Every column of the Audit row: expected_updated_at is not copied, in the request's form or in the database's.
+    const auditColumns = (await admin.query("SELECT to_jsonb(a) AS j FROM app.audit_events a"))
+      .rows;
+    expect(auditColumns).toHaveLength(1);
+    expect(JSON.stringify(auditColumns)).not.toContain(expected.slice(0, -1));
     const occurred = (
       await admin.query(
         `SELECT to_char(occurred_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS at FROM app.audit_events`,

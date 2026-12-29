@@ -50972,7 +50972,7 @@
       "fault_points": [],
       "expected_http": null,
       "expected_domain_postconditions": [
-        "adminEventUpdateRequestSchema is a strict object of the eight edit fields and expected_updated_at: each field alone passes, the seven nullable fields accept null and the text ones keep the empty string, name refuses null and empty, unknown keys and wrong types are refused, a lone surrogate and U+0000 are refused while controls and markup pass unchanged, times take only the millisecond UTC form with starts_at before ends_at when both are set, year 0000 passes as expected_updated_at, and a body with no edit field is refused"
+        "adminEventUpdateRequestSchema is a strict object of the eight edit fields and expected_updated_at: each field alone passes, the seven nullable fields accept null and the text ones keep the empty string, name refuses null and empty, unknown keys and wrong types are refused, a lone surrogate and U+0000 are refused while controls and markup pass unchanged, starts_at and ends_at take only the millisecond UTC form of the years 0001 to 9999 (year 0000 is refused) with starts_at before ends_at when both are set, expected_updated_at takes the same form and also passes year 0000, and a body with no edit field is refused"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -51133,7 +51133,10 @@
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
-      "expected_observability": ["Neither the body nor the raw Idempotency-Key reaches the log"],
+      "expected_observability": [
+        "Neither the body nor the raw Idempotency-Key reaches the log",
+        "The value of expected_updated_at does not reach the log, for a successful or a failing request"
+      ],
       "sensitivity_class": "synthetic",
       "critical": true
     },
@@ -51196,7 +51199,8 @@
         "Only the body's fields change; the answer holds the stored values"
       ],
       "expected_db_postconditions": [
-        "Other columns are byte identical; updated_at is the transaction timestamp; one COMMITTED Audit Event with changed_fields names only and no values; one replay record with result_ref_type EVENT; other tables unchanged"
+        "Other columns are byte identical; updated_at is the transaction timestamp; one COMMITTED Audit Event with changed_fields names only and no values; one replay record with result_ref_type EVENT; other tables unchanged",
+        "No column of the Audit Event holds the value of the matching expected_updated_at"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [],

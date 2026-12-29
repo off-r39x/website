@@ -8,6 +8,8 @@ import { adminEventRig, adminEventRow, KEY } from "../harness/api/admin-event-ri
 // Synthetic data only.
 
 const MARKER = "synthetic-event-marker-body";
+/** A time that nothing else in a request or a log line holds. */
+const EXPECTED = "2031-07-08T09:10:11.987Z";
 
 describe("TC-API-ADM-CNT-002-008 the Event PATCH trusts nothing from the client, leaks nothing and keeps markup as data (AR-AZ-002, TST-API-002, SEC-API-020, OBS-AUD-006, TST-OBS-002, SEC-WEB-018)", () => {
   it("TC-API-ADM-CNT-002-008 (a) an authority or identity field in the body is 400 and the store is never called", async () => {
@@ -36,7 +38,7 @@ describe("TC-API-ADM-CNT-002-008 the Event PATCH trusts nothing from the client,
         detail: "Failing row contains (41, synthetic)",
       });
     });
-    const res = await r.patchEvent({ name: MARKER });
+    const res = await r.patchEvent({ name: MARKER, expected_updated_at: EXPECTED });
     expect(res.status).toBe(500);
     const text = await res.text();
     expect(text).toContain("INTERNAL_ERROR");
@@ -47,6 +49,7 @@ describe("TC-API-ADM-CNT-002-008 the Event PATCH trusts nothing from the client,
     expect(logs).not.toContain(MARKER);
     expect(logs).not.toContain(KEY);
     expect(logs).not.toContain("Failing row");
+    expect(logs).not.toContain(EXPECTED);
   });
 
   it("TC-API-ADM-CNT-002-008 (c) markup reaches the store unchanged and comes back as a JSON string; a successful request logs neither the body nor the raw key", async () => {
@@ -56,7 +59,7 @@ describe("TC-API-ADM-CNT-002-008 the Event PATCH trusts nothing from the client,
       status: "updated",
       event: adminEventRow({ summary: input.changes.summary ?? null }),
     }));
-    const res = await r.patchEvent({ summary: markup });
+    const res = await r.patchEvent({ summary: markup, expected_updated_at: EXPECTED });
     expect(res.status).toBe(200);
     expect(res.headers.get("Content-Type")).toMatch(/^application\/json/);
     expect(r.events.updateCalls[0]?.changes).toEqual({ summary: markup });
@@ -64,5 +67,7 @@ describe("TC-API-ADM-CNT-002-008 the Event PATCH trusts nothing from the client,
     const logs = r.lines.join("\n");
     expect(logs).not.toContain(MARKER);
     expect(logs).not.toContain(KEY);
+    expect(r.events.updateCalls[0]?.expectedUpdatedAt).toBe(EXPECTED);
+    expect(logs).not.toContain(EXPECTED);
   });
 });
