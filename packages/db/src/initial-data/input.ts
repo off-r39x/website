@@ -89,7 +89,7 @@ const isText = (value: unknown): value is string =>
 function validValue(column: InputColumn, value: unknown): InputValue | undefined {
   switch (column.kind) {
     case "text":
-      return isText(value) && (!column.nonEmpty || value.length > 0) ? value : undefined;
+      return isText(value) ? value : undefined;
     case "eventName":
       // BR-EVT-006 / DB-SEED-003: non-empty and one line, judged as given (not trimmed, never repaired).
       return isText(value) && value.length > 0 && isSingleLineEventName(value) ? value : undefined;

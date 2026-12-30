@@ -10,10 +10,9 @@ import { defineAuditChange } from "../audit-events.ts";
 export type InputColumn =
   | {
       readonly name: string;
+      /** Free text; it may be empty (only the Event name has a non-empty CHECK, and it is the eventName kind). */
       readonly kind: "text";
       readonly required: boolean;
-      /** Only the Event name has a CHECK (char_length > 0); other text may be empty. */
-      readonly nonEmpty?: boolean;
     }
   | {
       /**
@@ -75,12 +74,7 @@ export type InitialDataTarget = {
   readonly fixed: readonly FixedColumn[];
 };
 
-const text = (name: string, required = false, nonEmpty = false): InputColumn => ({
-  name,
-  kind: "text",
-  required,
-  nonEmpty,
-});
+const text = (name: string, required = false): InputColumn => ({ name, kind: "text", required });
 const saleName = (name: string): InputColumn => ({ name, kind: "saleName", required: true });
 const eventName = (name: string): InputColumn => ({ name, kind: "eventName", required: true });
 const timestamp = (name: string, required = false): InputColumn => ({
