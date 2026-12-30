@@ -1671,7 +1671,7 @@ describe("TC-DB-FK-002-006 the Entry Ticket / QR / Check-in foreign keys restric
 
 // ---- TC-SEC-DB-001-006 --------------------------------------------------------------------------
 
-describe("TC-SEC-DB-001-006 no runtime role has any table-level privilege on the three Entry Ticket / QR / Check-in tables, and only app_api_runtime has the four 0013 SELECT columns and the six confirmation INSERT columns of entry_tickets (plan U-5, PR-L1-2e-0, PR-L1-4b-0, real PostgreSQL 17)", () => {
+describe("TC-SEC-DB-001-006 no runtime role has any table-level privilege on the three Entry Ticket / QR / Check-in tables, and only app_api_runtime has column privileges: eight SELECT columns (0013 and the owner Ticket read) and the six confirmation INSERT columns of entry_tickets, and two SELECT columns of entry_checkins (plan U-5, PR-L1-2e-0, PR-L1-4b-0, PR-L1-5b, real PostgreSQL 17)", () => {
   const PRIVILEGES = [
     "SELECT",
     "INSERT",
