@@ -11,3 +11,10 @@ export const catalogQuery = `SELECT jsonb_build_object(
   'indexes', (SELECT jsonb_agg(jsonb_build_array(c.relname,pg_get_indexdef(i.indexrelid),i.indisvalid,i.indisready,i.indislive) ORDER BY c.relname,x.relname) FROM pg_index i JOIN pg_class c ON c.oid=i.indrelid JOIN pg_class x ON x.oid=i.indexrelid JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='app'),
   'sequences', (SELECT jsonb_agg(jsonb_build_array(c.relname,format_type(s.seqtypid,NULL),pg_get_userbyid(c.relowner)) ORDER BY c.relname) FROM pg_sequence s JOIN pg_class c ON c.oid=s.seqrelid JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='app')
 ) AS catalog`;
+
+// The statement readiness runs: the live catalog with its SHA-256, computed by the database from
+// the same read. The body (about 100 KB) is null when the digest equals $1, the digest of the
+// catalog the caller already holds, so an unchanged catalog is not sent again on every check.
+export const catalogReadQuery = `WITH live AS MATERIALIZED (${catalogQuery}),
+digested AS MATERIALIZED (SELECT catalog, encode(sha256(convert_to(catalog::text, 'UTF8')), 'hex') AS digest FROM live)
+SELECT digest, CASE WHEN digest = $1::text THEN NULL ELSE catalog END AS catalog FROM digested`;
