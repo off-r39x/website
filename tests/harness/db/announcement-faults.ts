@@ -86,7 +86,7 @@ export async function installAnnouncementUpdateStatementRefusal(
  */
 export async function installAnnouncementInsertDelay(
   admin: Client,
-  table: "app.audit_events" | "app.idempotency_records" | "app.announcements",
+  table: "app.audit_events" | "app.idempotency_records" | "app.announcements" | "app.faq_items",
   seconds: number,
   timing: "BEFORE INSERT" | "BEFORE UPDATE" = "BEFORE INSERT",
 ): Promise<{ remove(): Promise<void> }> {

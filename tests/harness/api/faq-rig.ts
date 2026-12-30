@@ -9,14 +9,22 @@
 // words and the record fields. A record has the wire keys (snake_case), as the plan's "the detail is the same shape as the
 // response" says, so the route and (PR-L2-5b-2) `acceptsDetail` check the same object. The app dependency is `faqItems`.
 // The DB tests go through HTTP and depend only on the factory name and on these dependency names.
+//
+// PR-L2-5b-2 adds the create and update half (API-ADM-CNT-005 / 006): `create(input)` and `update(input)`, declared here
+// from the plan (v1.4.0 step 3, the form of the Announcement rig) before the production port exists. The plan names the two
+// functions; this file names the input fields and the result words (`status`, the row as `faq`, the wire keys in `changes`).
 import { z } from "zod";
+import { keyDigest, requestDigest } from "../../../apps/api/src/api/middleware/idempotency.ts";
 import {
   type CursorKey,
   defineListCursor,
   listCursorBinding,
 } from "../../../apps/api/src/api/pagination.ts";
 import type { PrincipalRecord } from "../../../packages/auth/src/index.ts";
-import { createRecordingAuditWriteFailureMetrics } from "./audit-write-failure-metrics.ts";
+import {
+  createRecordingAuditWriteFailureMetrics,
+  type RecordingAuditWriteFailureMetrics,
+} from "./audit-write-failure-metrics.ts";
 import {
   type CapabilityDenialMode,
   createRecordingCapabilityDenialStore,
@@ -30,9 +38,17 @@ import {
   PROFILE_REF,
   ref,
 } from "./owner-order-detail.ts";
-import { type RolePrincipalKind, rolePrincipal } from "./role-assignment-rig.ts";
+import { mutationHeaders, type RolePrincipalKind, rolePrincipal } from "./role-assignment-rig.ts";
 
-export { bearer, LIST_KEY, PROFILE_REF, type RolePrincipalKind, ref, rolePrincipal };
+export {
+  bearer,
+  LIST_KEY,
+  mutationHeaders,
+  PROFILE_REF,
+  type RolePrincipalKind,
+  ref,
+  rolePrincipal,
+};
 
 /** API-ADM-CNT-003 (SPEC-110 §46). */
 export const FAQ_PATH = "/api/v1/admin/faqs";
@@ -126,6 +142,107 @@ export type FaqReadLike =
   | { kind: "multiple_events" }
   | { kind: "unavailable" };
 
+// ---- PR-L2-5b-2: the mutation half of the store (plan v1.4.0 step 3) ------------------------------------------------
+
+/** Idempotency-Keys (16 to 128 printable ASCII). */
+export const KEY = "synthetic-faq-key-0001";
+export const OTHER_KEY = "synthetic-faq-key-0002";
+
+export interface FaqTransportClaimLike {
+  principalProfileRef: string;
+  operationId: string;
+  keyDigest: Uint8Array;
+  requestDigest: Uint8Array;
+}
+export interface FaqAuditContextLike {
+  requestId: string;
+  operationExecutionId: string;
+}
+/** `acceptsDetail` receives the detail with the seven wire keys, the shape of `read`. */
+export type AcceptsFaqLike = (detail: FaqDetailRecord) => boolean;
+export interface FaqCreateInputLike {
+  claim: FaqTransportClaimLike;
+  actorProfileRef: string;
+  /** The validated (trimmed) values. */
+  question: string;
+  answer: string;
+  audit: FaqAuditContextLike;
+  acceptsDetail: AcceptsFaqLike;
+}
+export interface FaqChangesLike {
+  question?: string;
+  answer?: string;
+  sort_order?: number;
+}
+export interface FaqUpdateInputLike {
+  claim: FaqTransportClaimLike;
+  actorProfileRef: string;
+  /** Lower case. */
+  faqRef: string;
+  /** Only the fields the request holds, trimmed. */
+  changes: FaqChangesLike;
+  /** The `expected_updated_at` as received (canonical millisecond instant). */
+  expectedUpdatedAt: string;
+  audit: FaqAuditContextLike;
+  acceptsDetail: AcceptsFaqLike;
+}
+export type FaqAuditFailureLike = {
+  status: "audit_write_failed";
+  failure: "temporary" | "unexpected";
+};
+export type FaqCreateResultLike =
+  | { status: "created" | "replay"; faq: FaqDetailRecord }
+  | {
+      status:
+        | "reused"
+        | "state_conflict"
+        | "internal"
+        | "stored_value_invalid"
+        | "commit_unknown"
+        | "unavailable";
+    }
+  | FaqAuditFailureLike;
+export type FaqUpdateResultLike =
+  | { status: "updated" | "unchanged" | "replay"; faq: FaqDetailRecord }
+  | {
+      status:
+        | "reused"
+        | "not_found"
+        | "state_conflict"
+        | "stored_value_invalid"
+        | "commit_unknown"
+        | "unavailable";
+    }
+  | FaqAuditFailureLike;
+
+/** The claim the route must hand the store for a create (API-IDM-005: the digest is of the validated body). */
+export const expectedCreateClaim = (
+  body: { question: string; answer: string },
+  key: string = KEY,
+  profileRef: string = PROFILE_REF,
+): FaqTransportClaimLike => ({
+  principalProfileRef: profileRef,
+  operationId: "API-ADM-CNT-005",
+  keyDigest: keyDigest(key),
+  requestDigest: requestDigest({ params: {}, query: {}, body }),
+});
+/** The claim of an update: the path reference (lower case) and the validated body. */
+export const expectedUpdateClaim = (
+  faqRef: string,
+  body: Record<string, unknown>,
+  key: string = KEY,
+  profileRef: string = PROFILE_REF,
+): FaqTransportClaimLike => ({
+  principalProfileRef: profileRef,
+  operationId: "API-ADM-CNT-006",
+  keyDigest: keyDigest(key),
+  requestDigest: requestDigest({
+    params: { faq_ref: faqRef.toLowerCase() },
+    query: {},
+    body,
+  }),
+});
+
 export type FaqFaultPoint = "FP.DB.INSIDE_STATEMENT" | "FAQ.STORE_THROWS" | "FAQ.STATEMENT_TIMEOUT";
 
 export interface RecordingFaqItemStore {
@@ -137,6 +254,15 @@ export interface RecordingFaqItemStore {
    */
   list(filter: FaqListFilterLike, page: FaqListPageLike): Promise<FaqListLike>;
   read(faqRef: string): Promise<FaqReadLike>;
+  /** Every call of `create` / `update`, in order (the function is kept as given). */
+  readonly createCalls: FaqCreateInputLike[];
+  readonly updateCalls: FaqUpdateInputLike[];
+  /** By default `created`: a DRAFT with `sort_order` 0 built from the input. `setCreate` changes what it answers. */
+  create(input: FaqCreateInputLike): Promise<FaqCreateResultLike>;
+  /** By default `updated`: a DRAFT with the reference and the changes of the input. `setUpdate` changes what it answers. */
+  update(input: FaqUpdateInputLike): Promise<FaqUpdateResultLike>;
+  setCreate(result: FaqCreateResultLike | undefined): void;
+  setUpdate(result: FaqUpdateResultLike | undefined): void;
   /** Makes `list` answer this whatever the input is (`undefined` restores the store behaviour). */
   setList(result: FaqListLike | undefined): void;
   setRead(result: FaqReadLike | undefined): void;
@@ -152,6 +278,22 @@ export function createRecordingFaqItemStore(
   let fault: FaqFaultPoint | undefined;
   const listCalls: RecordingFaqItemStore["listCalls"] = [];
   const readCalls: string[] = [];
+  const createCalls: FaqCreateInputLike[] = [];
+  const updateCalls: FaqUpdateInputLike[] = [];
+  let createResult: FaqCreateResultLike | undefined;
+  let updateResult: FaqUpdateResultLike | undefined;
+  const copyInput = <T extends FaqCreateInputLike | FaqUpdateInputLike>(input: T): T => {
+    const { acceptsDetail, claim, ...rest } = input;
+    return {
+      ...structuredClone(rest),
+      claim: {
+        ...claim,
+        keyDigest: Buffer.from(claim.keyDigest),
+        requestDigest: Buffer.from(claim.requestDigest),
+      },
+      acceptsDetail,
+    } as unknown as T;
+  };
   const throwsIfInjected = () => {
     if (fault === "FAQ.STORE_THROWS") throw new Error("synthetic faq store failure");
     if (fault === "FAQ.STATEMENT_TIMEOUT")
@@ -160,6 +302,27 @@ export function createRecordingFaqItemStore(
   return {
     listCalls,
     readCalls,
+    createCalls,
+    updateCalls,
+    setCreate: (result) => {
+      createResult = result === undefined ? undefined : structuredClone(result);
+    },
+    setUpdate: (result) => {
+      updateResult = result === undefined ? undefined : structuredClone(result);
+    },
+    async create(input) {
+      createCalls.push(copyInput(input));
+      if (createResult !== undefined) return structuredClone(createResult);
+      return {
+        status: "created",
+        faq: faqRecord(1, { question: input.question, answer: input.answer, sort_order: 0 }),
+      };
+    },
+    async update(input) {
+      updateCalls.push(copyInput(input));
+      if (updateResult !== undefined) return structuredClone(updateResult);
+      return { status: "updated", faq: faqRecord(1, { ...input.changes, faq_ref: input.faqRef }) };
+    },
     setList: (result) => {
       listResult = result === undefined ? undefined : structuredClone(result);
     },
@@ -245,6 +408,8 @@ export interface FaqRigOptions {
   readonly omitDenials?: boolean;
   readonly omitCursorKey?: boolean;
   readonly denialMode?: CapabilityDenialMode;
+  /** The `auditWriteFailures` port: a recording one by default, `null` passes none. */
+  readonly auditWriteFailures?: RecordingAuditWriteFailureMetrics | null;
 }
 export interface FaqRig extends Omit<OwnerOrderRig, "store" | "list" | "get"> {
   readonly faqs: RecordingFaqItemStore;
@@ -252,21 +417,57 @@ export interface FaqRig extends Omit<OwnerOrderRig, "store" | "list" | "get"> {
   readonly auditWriteFailures: ReturnType<typeof createRecordingAuditWriteFailureMetrics>;
   listFaqs(query?: string, headers?: Record<string, string>): Promise<Response>;
   readFaq(faqRef: string, headers?: Record<string, string>): Promise<Response>;
+  /** POST /api/v1/admin/faqs with the Bearer token, the Origin, JSON and `Idempotency-Key: key`. */
+  createRequest(
+    body: unknown,
+    key?: string | null,
+    headers?: Record<string, string | undefined>,
+  ): Promise<Response>;
+  /** The same with the body text as given. */
+  createRaw(
+    text: string | Uint8Array<ArrayBuffer>,
+    key?: string | null,
+    headers?: Record<string, string | undefined>,
+  ): Promise<Response>;
+  /** PATCH /api/v1/admin/faqs/{ref}. */
+  updateRequest(
+    faqRef: string,
+    body: unknown,
+    key?: string | null,
+    headers?: Record<string, string | undefined>,
+  ): Promise<Response>;
+  updateRaw(
+    faqRef: string,
+    text: string | Uint8Array<ArrayBuffer>,
+    key?: string | null,
+    headers?: Record<string, string | undefined>,
+  ): Promise<Response>;
+  /** The Stage 3 counters written for the resource rule of `admin_mutation`. */
+  stage3Keys(): string[];
 }
 
 export function faqRig(options: FaqRigOptions = {}): FaqRig {
   const faqs = options.store ?? createRecordingFaqItemStore(threeFaqs());
   const denials = createRecordingCapabilityDenialStore(options.denialMode);
-  const auditWriteFailures = createRecordingAuditWriteFailureMetrics();
+  const auditWriteFailures =
+    options.auditWriteFailures ?? createRecordingAuditWriteFailureMetrics();
   const base = ownerOrderRig({
     principal: options.principal ?? (() => rolePrincipal("admin")),
     ...(options.omitCursorKey === undefined ? {} : { omitCursorKey: options.omitCursorKey }),
     dependencies: {
       ...(options.omitStore ? {} : { faqItems: faqs }),
       ...(options.omitDenials ? {} : { capabilityDenials: denials }),
-      auditWriteFailures,
+      ...(options.auditWriteFailures === null ? {} : { auditWriteFailures }),
     },
   });
+  const createRaw: FaqRig["createRaw"] = (text, key = KEY, headers = {}) =>
+    base.send(FAQ_PATH, { method: "POST", headers: mutationHeaders(key, headers), body: text });
+  const updateRaw: FaqRig["updateRaw"] = (faqRef, text, key = KEY, headers = {}) =>
+    base.send(faqDetailPath(faqRef), {
+      method: "PATCH",
+      headers: mutationHeaders(key, headers),
+      body: text,
+    });
   return {
     ...base,
     faqs,
@@ -274,5 +475,16 @@ export function faqRig(options: FaqRigOptions = {}): FaqRig {
     auditWriteFailures,
     listFaqs: (query = "", headers = bearer) => base.send(faqListPath(query), { headers }),
     readFaq: (faqRef, headers = bearer) => base.send(faqDetailPath(faqRef), { headers }),
+    createRaw,
+    updateRaw,
+    createRequest: (body, key, headers) => createRaw(JSON.stringify(body), key, headers),
+    updateRequest: (faqRef, body, key, headers) =>
+      updateRaw(faqRef, JSON.stringify(body), key, headers),
+    stage3Keys: () =>
+      base.trs.store
+        .keys()
+        .filter(
+          (name) => name.includes("admin_mutation.resource") && base.trs.store.count(name) > 0,
+        ),
   };
 }

@@ -117,6 +117,10 @@ export type {
 export { createEventRepository } from "./transactions/events.ts";
 export type {
   FaqDetailRow,
+  FaqItemCreateInput,
+  FaqItemCreateResult,
+  FaqItemUpdateInput,
+  FaqItemUpdateResult,
   FaqList,
   FaqListFilter,
   FaqListItemRow,

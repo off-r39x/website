@@ -4112,7 +4112,9 @@
         "packages/db/src/transactions/role-assignments.ts",
         "packages/db/src/transactions/announcements.ts",
         "apps/api/src/api/routes/admin-announcements.ts",
-        "packages/db/src/transactions/admin-sponsor-logos.ts"
+        "packages/db/src/transactions/admin-sponsor-logos.ts",
+        "packages/db/src/transactions/faq-items.ts",
+        "apps/api/src/api/routes/admin-faqs.ts"
       ],
       "test_case_ids": [
         "TC-OBS-AUD-006-001",
@@ -4131,6 +4133,9 @@
         "TC-API-006-505",
         "TC-API-006-506",
         "TC-API-006-006",
+        "TC-API-ADM-CNT-006-003",
+        "TC-API-ADM-CNT-006-104",
+        "TC-API-ADM-CNT-006-201",
         "TC-API-ADM-CNT-013-101",
         "TC-API-ADM-CNT-013-005",
         "TC-API-ADM-CNT-013-202"
@@ -4147,7 +4152,9 @@
         "apps/api/src/api/middleware/public-content-guard.ts",
         "packages/db/src/transactions/announcements.ts",
         "apps/api/src/api/routes/admin-announcements.ts",
-        "packages/db/src/transactions/admin-sponsor-logos.ts"
+        "packages/db/src/transactions/admin-sponsor-logos.ts",
+        "packages/db/src/transactions/faq-items.ts",
+        "apps/api/src/api/routes/admin-faqs.ts"
       ],
       "test_case_ids": [
         "TC-DB-008-001",
@@ -4165,6 +4172,8 @@
         "TC-API-006-505",
         "TC-API-006-506",
         "TC-API-006-504",
+        "TC-API-ADM-CNT-005-101",
+        "TC-API-ADM-CNT-006-104",
         "TC-API-ADM-CNT-013-102"
       ],
       "notes": "Writer inserts on the caller transaction client; audit insert failure rolls back the business write; PR-L2-4b Role Assignment grant / deactivation (G1 unit / G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; G8 not executed): the Audit Event is written in the transaction of the Role Assignment; PR-L2-5a Event update (API-ADM-CNT-002): the Audit Event is written in the transaction of the Event update, and an insert failure that ends the transaction is reported as audit_write_failed, logged as observability.audit.write_failed and counted in r39x_audit_write_failures_total (SPEC-160 §42, OBS-ALT-035); PR-L2-5c-2 Announcement create / update (API-ADM-CNT-011 / 012, NOOP included): the Audit Event is written in the transaction of the create, the update or the NOOP, and an insert failure that ends the transaction is reported as audit_write_failed, logged as observability.audit.write_failed and counted in r39x_audit_write_failures_total; PR-L2-5d-2 API-ADM-CNT-019 / 020 Sponsor Logo create and update (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): the Audit Event is written in the transaction of the change or of the NOOP record, with field names and states only"
@@ -7498,7 +7507,9 @@
         "packages/db/src/transactions/announcements.ts",
         "apps/api/src/api/routes/admin-announcements.ts",
         "packages/db/src/transactions/admin-sponsor-logos.ts",
-        "apps/api/src/api/routes/admin-sponsor-logos.ts"
+        "apps/api/src/api/routes/admin-sponsor-logos.ts",
+        "packages/db/src/transactions/faq-items.ts",
+        "apps/api/src/api/routes/admin-faqs.ts"
       ],
       "test_case_ids": [
         "TC-API-004-001",
@@ -7535,6 +7546,11 @@
         "TC-API-006-004",
         "TC-API-006-502",
         "TC-API-006-505",
+        "TC-API-ADM-CNT-006-002",
+        "TC-API-ADM-CNT-005-101",
+        "TC-API-ADM-CNT-005-102",
+        "TC-API-ADM-CNT-005-105",
+        "TC-API-ADM-CNT-006-105",
         "TC-API-ADM-CNT-013-102",
         "TC-API-ADM-CNT-013-106"
       ],
@@ -9352,7 +9368,9 @@
         "packages/api-contract/src/schemas/orders.ts",
         "apps/api/src/api/services/purchase-start.ts",
         "packages/api-contract/src/schemas/announcement.ts",
-        "apps/api/src/api/routes/admin-announcements.ts"
+        "apps/api/src/api/routes/admin-announcements.ts",
+        "packages/api-contract/src/schemas/faq-admin.ts",
+        "apps/api/src/api/routes/admin-faqs.ts"
       ],
       "test_case_ids": [
         "TC-API-004-201",
@@ -9362,6 +9380,10 @@
         "TC-API-ADM-CNT-011-001",
         "TC-API-ADM-CNT-011-004",
         "TC-API-ADM-CNT-012-202",
+        "TC-API-ADM-CNT-005-001",
+        "TC-API-ADM-CNT-005-004",
+        "TC-API-ADM-CNT-006-201",
+        "TC-API-ADM-CNT-006-202",
         "TC-API-ADM-CNT-013-201",
         "TC-API-ADM-CNT-013-002"
       ],
@@ -11108,12 +11130,15 @@
         "packages/api-contract/src/schemas/admin-content-common.ts",
         "packages/db/src/updated-at.ts",
         "packages/db/src/transactions/announcements.ts",
-        "packages/api-contract/src/schemas/announcement.ts"
+        "packages/api-contract/src/schemas/announcement.ts",
+        "packages/db/src/transactions/faq-items.ts",
+        "packages/api-contract/src/schemas/faq-admin.ts"
       ],
       "test_case_ids": [
         "TC-SPEC-110-46-1-001",
         "TC-DB-TIM-004-002",
         "TC-API-ADM-CNT-012-103",
+        "TC-API-ADM-CNT-006-101",
         "TC-API-ADM-CNT-013-108"
       ],
       "notes": "PR-L2-5-0 L2-5 common helper (G1 unit / G3 DB / G5 security, synthetic evidence; G8 not executed): expected_updated_at is the canonical instant only and is compared on the millisecond-truncated updated_at; expectedUpdatedAtParameter keeps a canonical year-0000 expected_updated_at a mismatch (409), not a database error"
@@ -11122,15 +11147,22 @@
       "rule_id": "SPEC-110-46.1-7",
       "code_paths": [
         "packages/api-contract/src/schemas/admin-content-common.ts",
-        "packages/api-contract/src/schemas/announcement.ts"
+        "packages/api-contract/src/schemas/announcement.ts",
+        "packages/api-contract/src/schemas/faq-admin.ts"
       ],
-      "test_case_ids": ["TC-SPEC-110-46-1-001", "TC-API-ADM-CNT-011-001"],
+      "test_case_ids": [
+        "TC-SPEC-110-46-1-001",
+        "TC-API-ADM-CNT-011-001",
+        "TC-API-ADM-CNT-005-001",
+        "TC-API-ADM-CNT-006-202"
+      ],
       "notes": "PR-L2-5-0 L2-5 common helper (G1 unit / G3 DB / G5 security, synthetic evidence; G8 not executed): trimmed, well-formed text of 1 to the maximum code points without control characters"
     },
     {
       "rule_id": "SPEC-110-46.1-10",
       "code_paths": [
         "apps/api/src/api/middleware/public-content-guard.ts",
+        "packages/db/src/transactions/faq-items.ts",
         "packages/db/src/transactions/announcements.ts",
         "apps/api/src/api/routes/admin-announcements.ts"
       ],
@@ -11138,6 +11170,9 @@
         "TC-SEC-AZ-009-001",
         "TC-API-ADM-CNT-011-103",
         "TC-API-006-401",
+        "TC-API-ADM-CNT-005-003",
+        "TC-API-ADM-CNT-005-101",
+        "TC-API-ADM-CNT-006-104",
         "TC-API-ADM-CNT-013-005",
         "TC-API-ADM-CNT-013-202"
       ],
@@ -11150,7 +11185,8 @@
         "packages/db/src/transactions/admin-sponsor-logos.ts",
         "packages/db/src/transactions/announcements.ts",
         "packages/db/src/transactions/entry-confirmation.ts",
-        "packages/application/src/entry-confirmation.ts"
+        "packages/application/src/entry-confirmation.ts",
+        "packages/db/src/transactions/faq-items.ts"
       ],
       "test_case_ids": [
         "TC-DB-TIM-004-001",
@@ -11161,6 +11197,8 @@
         "TC-API-006-502",
         "TC-API-006-503",
         "TC-DB-TIM-004-003",
+        "TC-API-ADM-CNT-006-101",
+        "TC-API-ADM-CNT-006-103",
         "TC-API-ADM-CNT-013-108"
       ],
       "notes": "PR-L2-5-0 L2-5 common helper (G1 unit / G3 DB / G5 security, synthetic evidence; G8 not executed): updated_at advances past its previous value on every UPDATE and is compared and rendered at the millisecond; column and parameter are code-defined; expectedUpdatedAtParameter binds a year-0000 expectation as NULL (no row matches, 409); PR-L2-5d-1 renders published_at, created_at and updated_at of the Sponsor Logo admin reads with timestampWireSql (an instant outside years 0001-9999 or not finite is a 500); PR-L2-5d-2 API-ADM-CNT-019 / 020 Sponsor Logo create and update (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): the update compares expected_updated_at under the row lock and advances updated_at"
@@ -11170,6 +11208,7 @@
       "code_paths": [
         "apps/api/src/api/middleware/public-content-guard.ts",
         "apps/api/src/api/services/capability-denial.ts",
+        "apps/api/src/api/routes/admin-faqs.ts",
         "apps/api/src/api/routes/admin-announcements.ts"
       ],
       "test_case_ids": [
@@ -11177,6 +11216,7 @@
         "TC-API-ADM-CNT-009-201",
         "TC-API-ADM-CNT-009-202",
         "TC-API-006-401",
+        "TC-API-ADM-CNT-005-003",
         "TC-API-ADM-CNT-013-202"
       ],
       "notes": "PR-L2-5-0 L2-5 common helper (G1 unit / G3 DB / G5 security, synthetic evidence; G8 not executed): public_content.manage is required; the guard decides on the server-side Principal, never on the request"
@@ -11411,7 +11451,8 @@
         "apps/api/src/api/routes/admin-faqs.ts",
         "packages/api-contract/src/schemas/faq-admin.ts",
         "packages/db/src/transactions/faq-items.ts",
-        "apps/api/src/api/services/admin-announcements.ts"
+        "apps/api/src/api/services/admin-announcements.ts",
+        "apps/api/src/api/services/faq-items.ts"
       ],
       "test_case_ids": [
         "TC-API-006-206",
@@ -11443,6 +11484,12 @@
         "TC-API-006-301",
         "TC-API-006-504",
         "TC-API-006-207",
+        "TC-API-ADM-CNT-006-002",
+        "TC-API-ADM-CNT-005-104",
+        "TC-API-ADM-CNT-005-105",
+        "TC-API-ADM-CNT-006-105",
+        "TC-API-ADM-CNT-006-106",
+        "TC-API-ADM-CNT-006-107",
         "TC-API-ADM-CNT-013-004",
         "TC-API-ADM-CNT-013-106",
         "TC-API-ADM-CNT-013-107"
@@ -11674,6 +11721,57 @@
         "TC-API-ADM-CNT-004-003"
       ],
       "notes": "PR-L2-5b-1 FAQ administration reads (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): the detail of one FAQ of the single Event, 404 for an unknown reference"
+    },
+    {
+      "rule_id": "API-ADM-CNT-005",
+      "code_paths": [
+        "packages/db/src/transactions/faq-items.ts",
+        "apps/api/src/api/services/faq-items.ts",
+        "apps/api/src/api/routes/admin-faqs.ts",
+        "packages/api-contract/src/schemas/faq-admin.ts",
+        "packages/api-contract/src/admin-faqs-rpc.ts",
+        "apps/api/src/api/routes.ts",
+        "apps/api/src/api/middleware/public-content-guard.ts"
+      ],
+      "test_case_ids": [
+        "TC-API-ADM-CNT-005-001",
+        "TC-API-ADM-CNT-005-002",
+        "TC-API-ADM-CNT-005-003",
+        "TC-API-ADM-CNT-005-004",
+        "TC-API-ADM-CNT-005-101",
+        "TC-API-ADM-CNT-005-102",
+        "TC-API-ADM-CNT-005-103",
+        "TC-API-ADM-CNT-005-104",
+        "TC-API-ADM-CNT-005-105"
+      ],
+      "notes": "PR-L2-5b-2 FAQ create and update (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed)"
+    },
+    {
+      "rule_id": "API-ADM-CNT-006",
+      "code_paths": [
+        "packages/db/src/transactions/faq-items.ts",
+        "apps/api/src/api/services/faq-items.ts",
+        "apps/api/src/api/routes/admin-faqs.ts",
+        "packages/api-contract/src/schemas/faq-admin.ts",
+        "packages/api-contract/src/admin-faqs-rpc.ts",
+        "apps/api/src/api/routes.ts",
+        "apps/api/src/api/middleware/public-content-guard.ts"
+      ],
+      "test_case_ids": [
+        "TC-API-ADM-CNT-006-001",
+        "TC-API-ADM-CNT-006-002",
+        "TC-API-ADM-CNT-006-003",
+        "TC-API-ADM-CNT-006-101",
+        "TC-API-ADM-CNT-006-102",
+        "TC-API-ADM-CNT-006-103",
+        "TC-API-ADM-CNT-006-104",
+        "TC-API-ADM-CNT-006-105",
+        "TC-API-ADM-CNT-006-106",
+        "TC-API-ADM-CNT-006-107",
+        "TC-API-ADM-CNT-006-201",
+        "TC-API-ADM-CNT-006-202"
+      ],
+      "notes": "PR-L2-5b-2 FAQ create and update (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed)"
     },
     {
       "rule_id": "API-ADM-CNT-011",

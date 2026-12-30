@@ -57,15 +57,21 @@ export {
 } from "./checkout-activation.ts";
 export { type ConstraintTable, resolveConstraintViolation } from "./constraint-violation.ts";
 export {
+  createFaqItem,
+  type FaqClaim,
+  type FaqCreateCommand,
   type FaqDetailRecord,
   type FaqItemStore,
   type FaqListFilter,
   type FaqListItemRecord,
   type FaqListPosition,
+  type FaqMutationResult,
   type FaqReadResult,
   type FaqState,
+  type FaqUpdateCommand,
   listFaqItems,
   readFaqItem,
+  updateFaqItem,
 } from "./faq-items.ts";
 export {
   type CancelClaim,
