@@ -19791,7 +19791,7 @@
       "expected_http": null,
       "expected_domain_postconditions": [
         "For each of events, faq_items, announcements, sponsor_logos, entry_ticket_offerings, karaoke_sales_configurations, goods and goods_inventory the Drizzle table name, schema app, column order, SQL type, NOT NULL, identity always (none on goods_inventory) and default expressions equal the hand written golden and schema-contract.json",
-        "The CHECK expressions equal the golden text exactly and match the contract definitions by column, literal, number and NULL test; constraint counts per table are 6, 4, 4, 9, 15, 12, 10 and 6 (migration 0024 adds the DB-SAL-003 name CHECK and the DB-MNY-003 unit_amount limit CHECK to each of the three sales configuration tables, and migration 0025 adds ck_events_name_single_line of SPEC-100 section 13.1 to events), all named",
+        "The CHECK expressions equal the golden text exactly and match the contract definitions by column, literal, number and NULL test; constraint counts per table are 5, 4, 4, 9, 15, 12, 10 and 6 (migration 0024 adds the DB-SAL-003 name CHECK and the DB-MNY-003 unit_amount limit CHECK to each of the three sales configuration tables), all named",
         "Foreign keys reference events(id) or goods(id) with ON DELETE RESTRICT; the three section 13 indexes carry the golden columns and the published_at DESC order and equal the contract pg_get_indexdef strings",
         "Every bigint column (id, event_id, unit_amount, goods_id) is lossless PgBigInt64; contract rows of the eight tables and the seven identity sequences equal the golden"
       ],
@@ -19816,9 +19816,7 @@
         "SPEC-170-22",
         "SPEC-100-59"
       ],
-      "system_invariant_ids": [
-        "INV-010-10"
-      ],
+      "system_invariant_ids": ["INV-010-10"],
       "api_operation_ids": [],
       "db_constraint_names": [
         "pk_events",
@@ -19849,7 +19847,7 @@
       "expected_db_postconditions": [
         "The journal lists 0001_foundation, 0002_audit_events and 0003_public_content_sales once each with the source hashes of the bundled files, and a second runMigrations leaves it unchanged",
         "The eight tables have exactly 93 columns in attnum order with the specified types, NOT NULL, identity always on id (none on goods_inventory) and the defaults gen_random_uuid(), transaction_timestamp(), Asia/Tokyo, DRAFT, 0, 15 and 5",
-        "Exactly 66 named constraints (59 of 0003, the six DB-SAL-003 / DB-MNY-003 CHECKs of migration 0024 on the three sales tables and ck_events_name_single_line of migration 0025 on events) and 18 valid indexes equal the golden definitions; only the three SPEC-100 section 13 indexes exist besides PK and UNIQUE",
+        "Exactly 65 named constraints (59 of 0003 and the six DB-SAL-003 / DB-MNY-003 CHECKs of migration 0024 on the three sales tables) and 18 valid indexes equal the golden definitions; only the three SPEC-100 section 13 indexes exist besides PK and UNIQUE",
         "Every table is owned by app_migrator with row level security off, there are seven identity sequences and no time column is timestamp without time zone",
         "The live catalog equals the release schema contract (requiredCatalog), checked directly and not only through readiness, and lists all eight tables",
         "public_ref is a database generated v4 UUID; a duplicate public_ref is 23505 uq_<table>_public_ref, a duplicate id is 23505 pk_<table>, and an explicit id without OVERRIDING SYSTEM VALUE is refused (428C9)"
@@ -57644,157 +57642,12 @@
       "fault_points": [],
       "expected_http": null,
       "expected_domain_postconditions": [
-        "An Event name with LF, CR or CRLF (start, middle, end) in the complete input, and an LF in the middle in the minimal input (the Event and its Offerings only), is FAILED with PERMANENT_FAILURE and INITIAL_DATA_INPUT_INVALID (the command's input check, not a database failure from ck_events_name_single_line) and no value reaches the outcome",
+        "An Event name with LF, CR or CRLF (start, middle, end) in the complete input, and an LF in the middle in the minimal input (the Event and its Offerings only), is FAILED with PERMANENT_FAILURE and INITIAL_DATA_INPUT_INVALID (the command's input check, not a database failure) and no value reaches the outcome",
         "The CLI exits with 2 and prints one FAILED line with the error code only; the name, the marker and no other input value reach stdout or stderr",
         "An Event name without CR or LF (inner spaces, a tab, VT, FF, U+0085, U+2028, U+2029, surrounding white space) is CREATED and stored exactly as given"
       ],
       "expected_db_postconditions": [
         "After every FAILED run no row of any target (events, offerings, Goods, Inventory, Sales Configurations, Scopes, Slots) and no Audit Event remains and the whole-table snapshots equal those before; the stored name of a CREATED run is the given value"
-      ],
-      "expected_provider_postconditions": [],
-      "expected_observability": [],
-      "sensitivity_class": "synthetic",
-      "critical": true
-    },
-    {
-      "test_case_id": "TC-DB-012-001",
-      "level": "DB",
-      "suite": "db",
-      "upstream_rule_ids": [
-        "TST-DB-012",
-        "SPEC-100-13.1",
-        "BR-EVT-006",
-        "TST-DB-005",
-        "SEC-EML-006",
-        "UCR-030-008"
-      ],
-      "system_invariant_ids": [],
-      "api_operation_ids": [],
-      "db_constraint_names": [
-        "ck_events_name_single_line",
-        "ck_events_name"
-      ],
-      "preconditions": "Independent real PG17 database with every migration applied (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); synthetic values only; each name is inserted in its own savepoint of a transaction the case rolls back; the setup and migration sessions are checked to be UTC and READ COMMITTED (TST-DB-002)",
-      "fixture_ids": [],
-      "clock_instant": null,
-      "concurrency_seed": null,
-      "fault_points": [],
-      "expected_http": null,
-      "expected_domain_postconditions": [
-        "No business mutation"
-      ],
-      "expected_db_postconditions": [
-        "ck_events_name_single_line exists on app.events, validated, as CHECK ((name !~ '[\\u000a\\u000d]'::text))",
-        "An Event name with LF, CR or CRLF at the start, in the middle or at the end, and a name of line breaks only, are 23514 naming ck_events_name_single_line; an UPDATE that puts an LF into a stored name is refused the same way and the row keeps its name",
-        "A name without CR or LF (inner spaces, a tab, VT, FF, U+0085, U+2028, U+2029, surrounding spaces, one character) is accepted and read back as written; the empty name is still 23514 ck_events_name; nothing is committed"
-      ],
-      "expected_provider_postconditions": [],
-      "expected_observability": [],
-      "sensitivity_class": "synthetic",
-      "critical": true
-    },
-    {
-      "test_case_id": "TC-DB-012-002",
-      "level": "DB",
-      "suite": "db",
-      "upstream_rule_ids": [
-        "TST-DB-012",
-        "SPEC-100-13.1",
-        "SPEC-100-61",
-        "DB-MIG-005",
-        "BR-EVT-006",
-        "REL-DB-002",
-        "UCR-030-008"
-      ],
-      "system_invariant_ids": [],
-      "api_operation_ids": [],
-      "db_constraint_names": [
-        "ck_events_name_single_line"
-      ],
-      "preconditions": "A second real PG17 database created by the test file, migrated with only the repository migrations before the Event name file (NNNN_event_name_single_line.sql, found by name, not by number; tests/harness/db/event-name-migration.ts) copied into a temporary directory; one committed Event; then the file applied by runMigrations as app_migrator from a temporary directory holding the migrations up to it",
-      "fixture_ids": [],
-      "clock_instant": null,
-      "concurrency_seed": null,
-      "fault_points": [],
-      "expected_http": null,
-      "expected_domain_postconditions": [
-        "No business mutation"
-      ],
-      "expected_db_postconditions": [
-        "Before the file the journal stops before it and the CHECK does not exist",
-        "With a committed Event name holding LF, CR or CRLF the migration fails with 23514 naming ck_events_name_single_line; every row of every app table is unchanged (the name is not repaired), the journal is unchanged and no constraint of that name is left, not even NOT VALID",
-        "Once the name holds no CR or LF the same database takes the migration: the journal gains exactly the file, the CHECK exists validated and every row (a summary with a line break included) is kept"
-      ],
-      "expected_provider_postconditions": [],
-      "expected_observability": [],
-      "sensitivity_class": "synthetic",
-      "critical": true
-    },
-    {
-      "test_case_id": "TC-DB-012-003",
-      "level": "DB",
-      "suite": "db",
-      "upstream_rule_ids": [
-        "TST-DB-012",
-        "SPEC-100-13.1",
-        "INF-HLT-006",
-        "REL-DB-012",
-        "UCR-030-008"
-      ],
-      "system_invariant_ids": [],
-      "api_operation_ids": [],
-      "db_constraint_names": [
-        "ck_events_name",
-        "ck_events_name_single_line"
-      ],
-      "preconditions": "The scenario database of TC-DB-012-002 after the Event name migration; the required catalog of packages/db/src/schema-contract.json",
-      "fixture_ids": [],
-      "clock_instant": null,
-      "concurrency_seed": null,
-      "fault_points": [],
-      "expected_http": null,
-      "expected_domain_postconditions": [
-        "No business mutation"
-      ],
-      "expected_db_postconditions": [
-        "ck_events_name keeps the definition CHECK ((char_length(name) > 0)) and its validation before and after the migration",
-        "The required catalog lists ck_events_name unchanged and ck_events_name_single_line as a validated, not deferrable CHECK of events"
-      ],
-      "expected_provider_postconditions": [],
-      "expected_observability": [],
-      "sensitivity_class": "synthetic",
-      "critical": true
-    },
-    {
-      "test_case_id": "TC-INF-HLT-006-028",
-      "level": "DB",
-      "suite": "db",
-      "upstream_rule_ids": [
-        "INF-HLT-006",
-        "SPEC-170-22-9",
-        "REL-DB-012",
-        "INF-RBK-002",
-        "DB-MIG-003",
-        "UCR-030-008"
-      ],
-      "system_invariant_ids": [],
-      "api_operation_ids": [],
-      "db_constraint_names": [
-        "ck_events_name_single_line"
-      ],
-      "preconditions": "Independent real PG17 database in UTC and READ COMMITTED; only the repository migrations before the Event name file (NNNN_event_name_single_line.sql, found by name, not by number) applied (the build released before it); readiness evaluated from a temporary directory holding those migrations, with the old build's required catalog taken from the fixed fixture tests/fixtures/db/required-catalog-0024.json (schema-contract.json as the 0024 release shipped it; the old build must end with 0024; asserted equal to the old live catalog exactly, and unaffected by later migrations that change the schema contract); synthetic Events committed before the file runs (names the CHECK accepts, and summaries with line breaks); then the file, and no later migration, applied by runMigrations from a temporary directory holding the migrations up to it",
-      "fixture_ids": [],
-      "clock_instant": null,
-      "concurrency_seed": null,
-      "fault_points": [],
-      "expected_http": null,
-      "expected_domain_postconditions": [
-        "No business mutation"
-      ],
-      "expected_db_postconditions": [
-        "Before the file the old build's required catalog equals the live catalog exactly and the old build is Ready",
-        "SPEC-170 section 22 item 8: after the file every table keeps exactly its rows, ids and values and no table is added; the CHECK exists validated, so the live catalog contains the old required catalog but no longer equals it",
-        "The old build stays Ready for the setup identity and for app_api_runtime and app_reconciliation_runtime over verified TLS, with no readiness failure logged"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [],
@@ -57856,9 +57709,7 @@
       "api_operation_ids": [
         "API-ADM-CNT-002"
       ],
-      "db_constraint_names": [
-        "ck_events_name_single_line"
-      ],
+      "db_constraint_names": [],
       "preconditions": "Independent real PG17 database with every migration applied (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp over the real repositories on app_api_runtime over verified TLS (tests/harness/api/admin-event-rig.ts eventDbApp); one synthetic Event written by the setup connection; results read back on the setup connection",
       "fixture_ids": [],
       "clock_instant": null,

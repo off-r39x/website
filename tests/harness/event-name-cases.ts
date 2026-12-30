@@ -2,8 +2,8 @@
 // base so that every case is a distinct, non-empty value; the base is never a real event or person.
 //
 // BR-EVT-006 refuses CR (U+000D) and LF (U+000A) only. The "single line" cases are names with other characters that
-// look like a line break or white space (other Cc, U+0085, U+2028, U+2029, tabs, surrounding spaces): the rule and the
-// CHECK ck_events_name_single_line (SPEC-100 section 13.1) do not refuse them, and nothing trims or repairs them.
+// look like a line break or white space (other Cc, U+0085, U+2028, U+2029, tabs, surrounding spaces): the rule does not
+// refuse them (nor will the CHECK ck_events_name_single_line of SPEC-100 section 13.1), and nothing trims or repairs them.
 
 export type NameCase = readonly [label: string, name: string];
 

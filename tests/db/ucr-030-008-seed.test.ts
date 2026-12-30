@@ -22,10 +22,10 @@ import { lineBreakNames, singleLineNames } from "../harness/event-name-cases.ts"
 // (U+000D) or LF (U+000A), the initial data command is FAILED with INITIAL_DATA_INPUT_INVALID for the whole input:
 // no row of any target and no Audit Event remains, the exit code is not zero, no input value reaches an output, and the
 // name is never repaired. A name without them is CREATED exactly as given (the Event name is not trimmed). The command
-// judges the input itself, before the database: the error code is the input one, not a database failure from the CHECK
-// ck_events_name_single_line, which is only the last line of defence. Real PostgreSQL 17 as `app_migrator` (the way the
-// migration job runs it), synthetic values only (DB-SEED-006). Written before the implementation: until the command
-// checks the rule, a name with a line break is CREATED.
+// judges the input itself, before the database: the error code is the input one, not a database failure (the CHECK
+// ck_events_name_single_line of SPEC-100 section 13.1, the last line of defence, comes in a later migration). Real
+// PostgreSQL 17 as `app_migrator` (the way the migration job runs it), synthetic values only (DB-SEED-006). Written
+// before the implementation: until the command checks the rule, a name with a line break is CREATED.
 
 const url = process.env.TEST_DATABASE_URL;
 if (!url || !process.env.TEST_DATABASE_CA)

@@ -2524,15 +2524,6 @@
       false
     ],
     ["events", "ck_events_name", "c", "CHECK ((char_length(name) > 0))", true, false, false],
-    [
-      "events",
-      "ck_events_name_single_line",
-      "c",
-      "CHECK ((name !~ '[\\u000a\\u000d]'::text))",
-      true,
-      false,
-      false
-    ],
     ["events", "ck_events_period", "c", "CHECK ((starts_at < ends_at))", true, false, false],
     ["events", "pk_events", "p", "PRIMARY KEY (id)", true, false, false],
     ["events", "uq_events_public_ref", "u", "UNIQUE (public_ref)", true, false, false],

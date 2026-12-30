@@ -16,8 +16,8 @@ export type InputColumn =
     }
   | {
       /**
-       * The Event name: non-empty (ck_events_name) and one line, without CR or LF (BR-EVT-006,
-       * ck_events_name_single_line). Not trimmed and never repaired (DB-SEED-003, UCR-030-008).
+       * The Event name: non-empty (ck_events_name) and one line, without CR or LF (BR-EVT-006; the CHECK
+       * ck_events_name_single_line comes in a later migration). Not trimmed and never repaired (DB-SEED-003, UCR-030-008).
        */
       readonly name: string;
       readonly kind: "eventName";

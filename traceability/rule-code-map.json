@@ -1499,28 +1499,19 @@
       "rule_id": "BR-EVT-006",
       "code_paths": [
         "packages/domain/src/event-name.ts",
-        "packages/db/migrations/0025_event_name_single_line.sql",
-        "packages/db/src/schema/public-content.ts",
-        "packages/db/src/schema-contract.json",
         "packages/db/src/initial-data/targets.ts",
         "packages/db/src/initial-data/input.ts",
         "packages/api-contract/src/schemas/event.ts"
       ],
       "test_case_ids": [
         "TC-BR-EVT-006-001",
-        "TC-DB-012-001",
-        "TC-DB-012-002",
-        "TC-DB-012-003",
-        "TC-INF-HLT-006-028",
-        "TC-DB-ARC-007-003",
-        "TC-DB-ARC-007-004",
         "TC-TST-SEED-003-032",
         "TC-TST-SEED-003-033",
         "TC-API-ADM-CNT-002-001",
         "TC-API-ADM-CNT-002-013",
         "TC-API-ADM-CNT-002-014"
       ],
-      "notes": "implementation mapping only: UCR-030-008 the Event name holds no CR (U+000D) and no LF (U+000A); the pure predicate isSingleLineEventName (domain) used by the initial data input (FAILED, whole input rolled back, never trimmed or repaired), the same condition in the API-ADM-CNT-002 request schema (400 VALIDATION_FAILED, no field changed), and migration 0025 adds ck_events_name_single_line validated, without NOT VALID, leaving ck_events_name unchanged; a stored row that breaks it fails the migration with 23514 and corrects nothing (G1 unit / G3 DB on real PG17 / G4 API, synthetic evidence; G8 not executed; the dev environment's database is checked by its operator before 0025 is applied there)"
+      "notes": "implementation mapping only: UCR-030-008 the Event name holds no CR (U+000D) and no LF (U+000A); the pure predicate isSingleLineEventName (domain) used by the initial data input (FAILED, whole input rolled back, never trimmed or repaired), the same condition in the API-ADM-CNT-002 request schema (400 VALIDATION_FAILED, no field changed); the database CHECK ck_events_name_single_line (SPEC-100 section 13.1) is added by a later migration, released after this validation (INF-RBK-002) (G1 unit / G3 DB on real PG17 / G4 API, synthetic evidence; G8 not executed)"
     },
     {
       "rule_id": "FR-PUB-013",
@@ -3663,8 +3654,7 @@
         "packages/db/migrations/0017_webhook_receipt_takeover_grants.sql",
         "packages/db/migrations/0018_checkout_reconciliation_grants.sql",
         "packages/db/migrations/0024_sale_name_amount_limits.sql",
-        "packages/db/migrations/0020_confirmation_grants.sql",
-        "packages/db/migrations/0025_event_name_single_line.sql"
+        "packages/db/migrations/0020_confirmation_grants.sql"
       ],
       "test_case_ids": [
         "TC-INF-HLT-006-001",
@@ -3693,7 +3683,6 @@
         "TC-INF-HLT-006-025",
         "TC-INF-HLT-006-026",
         "TC-INF-HLT-006-027",
-        "TC-INF-HLT-006-028",
         "TC-INF-HLT-006-029",
         "TC-INF-HLT-006-030"
       ],

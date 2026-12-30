@@ -244,12 +244,6 @@ const GOLDEN_TABLES: GoldenTable[] = [
       pk("events"),
       uniqueRef("events"),
       check("ck_events_name", "CHECK ((char_length(name) > 0))", "char_length(name) > 0"),
-      // UCR-030-008 (migration 0025): SPEC-100 section 13.1, SPEC-030 BR-EVT-006.
-      check(
-        "ck_events_name_single_line",
-        "CHECK ((name !~ '[\\u000a\\u000d]'::text))",
-        "name !~ '[\\u000a\\u000d]'",
-      ),
       check("ck_events_period", "CHECK ((starts_at < ends_at))", "starts_at < ends_at"),
       check(
         "ck_events_business_timezone",
@@ -560,9 +554,9 @@ const GOLDEN_TABLES: GoldenTable[] = [
 ];
 
 // SPEC-100 §13.1-13.4 / §15 / §38 table sizes, written by hand: 13+10+9+11+18+14+13+5 columns,
-// 6+4+4+9+15+12+10+6 constraints and 2+3+3+3+2+2+2+1 indexes.
+// 5+4+4+9+15+12+10+6 constraints and 2+3+3+3+2+2+2+1 indexes.
 const SPEC_COLUMN_COUNTS = [13, 10, 9, 11, 18, 14, 13, 5];
-const SPEC_CONSTRAINT_COUNTS = [6, 4, 4, 9, 15, 12, 10, 6];
+const SPEC_CONSTRAINT_COUNTS = [5, 4, 4, 9, 15, 12, 10, 6];
 const SPEC_INDEX_COUNTS = [2, 3, 3, 3, 2, 2, 2, 1];
 const SPEC_SEQUENCES = [
   "announcements_id_seq",
@@ -645,12 +639,12 @@ const contractRows = (table: string) => ({
 // ---- tests -------------------------------------------------------------------------------------
 
 describe("TC-DB-ARC-007-003 the contract describes the eight public content / sales tables", () => {
-  it("TC-DB-ARC-007-003 the hand-written goldens have the SPEC-100 table sizes and 93 / 66 / 18 / 7 in total", () => {
+  it("TC-DB-ARC-007-003 the hand-written goldens have the SPEC-100 table sizes and 93 / 65 / 18 / 7 in total", () => {
     expect(GOLDEN_TABLES.map((g) => g.columns.length)).toEqual(SPEC_COLUMN_COUNTS);
     expect(GOLDEN_TABLES.map((g) => g.constraints.length)).toEqual(SPEC_CONSTRAINT_COUNTS);
     expect(GOLDEN_TABLES.map((g) => g.indexes.length)).toEqual(SPEC_INDEX_COUNTS);
     expect(SPEC_COLUMN_COUNTS.reduce((a, b) => a + b, 0)).toBe(93);
-    expect(SPEC_CONSTRAINT_COUNTS.reduce((a, b) => a + b, 0)).toBe(66);
+    expect(SPEC_CONSTRAINT_COUNTS.reduce((a, b) => a + b, 0)).toBe(65);
     expect(SPEC_INDEX_COUNTS.reduce((a, b) => a + b, 0)).toBe(18);
     expect(SPEC_SEQUENCES).toHaveLength(7);
   });
