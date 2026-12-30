@@ -16,6 +16,10 @@ import { createApp } from "../../apps/api/src/api/app.ts";
 // Revised for PR-L2-5b-2 (API-ADM-CNT-005 / 006, SPEC-110 §46): the same builder also mounts POST /api/v1/admin/faqs and
 // PATCH /api/v1/admin/faqs/:faq_ref (their types: tests/unit/l2-5b2-faq-mutation.test.ts). The expectation changed by the
 // specification (new Operations), not by the implementation.
+// Revised for PR-L2-5b-3 (API-ADM-CNT-007 / 008 / 015, SPEC-110 §46): the builder also mounts POST
+// /api/v1/admin/faqs/:faq_ref/publish, /archive and /restore-draft (their types:
+// tests/unit/l2-5b3-faq-publication.test.ts). The expectation changed by the specification (new Operations), not by the
+// implementation.
 
 type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
 
@@ -47,7 +51,7 @@ function typeOnly(): void {
 }
 
 describe("TC-API-ADM-CNT-003-002 the FAQ list and detail are Browser RPC routes of AppType (API-ADM-READ-001, DEV-API-002)", () => {
-  it("TC-API-ADM-CNT-003-002 the builder is exported and every app mounts GET and POST on the list path and GET and PATCH on the detail path, and no other method under /api/v1/admin/faqs", () => {
+  it("TC-API-ADM-CNT-003-002 the builder is exported and every app mounts GET and POST on the list path, GET and PATCH on the detail path and POST on the three command paths, and no other method under /api/v1/admin/faqs", () => {
     expect(typeof typeOnly).toBe("function");
     expect(typeof (contract as unknown as Record<string, unknown>).createAdminFaqsRpc).toBe(
       "function",
@@ -61,6 +65,9 @@ describe("TC-API-ADM-CNT-003-002 the FAQ list and detail are Browser RPC routes 
       "GET /api/v1/admin/faqs/:faq_ref",
       "PATCH /api/v1/admin/faqs/:faq_ref",
       "POST /api/v1/admin/faqs",
+      "POST /api/v1/admin/faqs/:faq_ref/archive",
+      "POST /api/v1/admin/faqs/:faq_ref/publish",
+      "POST /api/v1/admin/faqs/:faq_ref/restore-draft",
     ]);
   });
 });

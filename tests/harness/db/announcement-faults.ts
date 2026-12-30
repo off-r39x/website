@@ -54,11 +54,13 @@ export async function installAnnouncementStatementFault(
 }
 
 /**
- * Makes every UPDATE statement on app.announcements raise P0001, one that matches no row included (a statement-level
- * trigger; a row-level one would stay silent then). For a case that proves a command did not run its UPDATE at all.
+ * Makes every UPDATE statement on `table` (default app.announcements) raise P0001, one that matches no row included (a
+ * statement-level trigger; a row-level one would stay silent then). For a case that proves a command did not run its UPDATE
+ * at all.
  */
 export async function installAnnouncementUpdateStatementRefusal(
   admin: Client,
+  table: "app.announcements" | "app.faq_items" = "app.announcements",
 ): Promise<{ remove(): Promise<void> }> {
   const schema = `r39x_refuse_${randomBytes(6).toString("hex")}`;
   await admin.query(`CREATE SCHEMA ${schema};
@@ -68,12 +70,12 @@ export async function installAnnouncementUpdateStatementRefusal(
       RAISE EXCEPTION 'synthetic update refusal' USING ERRCODE = 'P0001';
     END
     $fn$;
-    CREATE TRIGGER ${schema} BEFORE UPDATE ON app.announcements
+    CREATE TRIGGER ${schema} BEFORE UPDATE ON ${table}
       FOR EACH STATEMENT EXECUTE FUNCTION ${schema}.refuse()`);
   return {
     remove: async () => {
       await admin.query(
-        `DROP TRIGGER IF EXISTS ${schema} ON app.announcements; DROP SCHEMA ${schema} CASCADE`,
+        `DROP TRIGGER IF EXISTS ${schema} ON ${table}; DROP SCHEMA ${schema} CASCADE`,
       );
     },
   };

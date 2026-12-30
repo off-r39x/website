@@ -230,6 +230,28 @@ export const ROUTES: readonly RouteRegistration[] = Object.freeze([
     rateLimitClass: "admin_mutation",
     resourceReferences: Object.freeze(["faq_ref"] as const),
   },
+  // SPEC-110 §46 / §56.1: the FAQ publish, archive and restore-draft (API-ADM-CNT-007 / 008 / 015).
+  {
+    method: "POST",
+    path: "/api/v1/admin/faqs/:faq_ref/publish",
+    operationId: "API-ADM-CNT-007",
+    rateLimitClass: "admin_mutation",
+    resourceReferences: Object.freeze(["faq_ref"] as const),
+  },
+  {
+    method: "POST",
+    path: "/api/v1/admin/faqs/:faq_ref/archive",
+    operationId: "API-ADM-CNT-008",
+    rateLimitClass: "admin_mutation",
+    resourceReferences: Object.freeze(["faq_ref"] as const),
+  },
+  {
+    method: "POST",
+    path: "/api/v1/admin/faqs/:faq_ref/restore-draft",
+    operationId: "API-ADM-CNT-015",
+    rateLimitClass: "admin_mutation",
+    resourceReferences: Object.freeze(["faq_ref"] as const),
+  },
   {
     method: "GET",
     path: "/api/v1/admin/role-assignments",
