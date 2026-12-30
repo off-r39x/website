@@ -13,6 +13,8 @@ import {
   LIST_PATH,
   listBinding,
   MICRO_UTC,
+  OFFERING_REF,
+  ORDER_REF,
   OTHER_PROFILE_REF,
   type OwnerTicketRigOptions,
   ownerTicketRig,
@@ -236,14 +238,62 @@ describe("TC-TQR-DSP-004-201 the answers disclose nothing beyond §33 (TQR-DSP-0
     }
   });
 
-  it("TC-TQR-DSP-004-201 the logs of a successful, a refused and a failed read hold no Ticket reference or cursor", async () => {
-    const r = rigWith(threeRows());
-    await r.list("?limit=2");
-    await r.get(ref(0x701));
+  it("TC-TQR-DSP-004-201 the logs of a successful, a refused and a failed read hold no Ticket, Order or Offering reference and no cursor", async () => {
+    const otherTicket = rowN(4, OTHER_PROFILE_REF);
+    const missing = ref(0x7ff);
+    const malformed = "synthetic-malformed-ticket-ref";
+    const r = rigWith([...threeRows(), otherTicket]);
+    let requests = 0;
+    const expectStatus = async (pending: Promise<Response>, status: number, label: string) => {
+      requests += 1;
+      const res = await pending;
+      expect(res.status, label).toBe(status);
+      return res;
+    };
+
+    // Successful: two pages (the second with the cursor of the first) and a detail.
+    const first = await expectStatus(r.list("?limit=2"), 200, "first page");
+    const page1 = (await first.json()).data;
+    const cursor = page1.page.next_cursor as string;
+    expect(cursor).toEqual(expect.any(String));
+    const second = await expectStatus(r.list(`?limit=2&cursor=${cursor}`), 200, "second page");
+    const returned = [...page1.items, ...(await second.json()).data.items].map(
+      (item: { ticket_ref: string }) => item.ticket_ref,
+    );
+    expect(returned).toEqual([ref(0x703), ref(0x702), ref(0x701)]);
+    await expectStatus(r.get(ref(0x701)), 200, "detail");
+
+    // Refused: 404 (another Profile's Ticket, a missing one) and 400 (a reference and a cursor of the wrong form).
+    const tampered = `${cursor[0] === "A" ? "B" : "A"}${cursor.slice(1)}`;
+    await expectStatus(r.get(otherTicket.row.ticketRef), 404, "another Profile's Ticket");
+    await expectStatus(r.get(missing), 404, "missing Ticket");
+    await expectStatus(r.get(malformed), 400, "malformed reference");
+    await expectStatus(r.list(`?limit=2&cursor=${tampered}`), 400, "tampered cursor");
+
+    // Failed: an unavailable store (503) and a throwing one (500), with a cursor and with a reference.
+    r.store.inject("FP.DB.INSIDE_STATEMENT");
+    await expectStatus(r.list(`?limit=2&cursor=${cursor}`), 503, "list 503");
+    await expectStatus(r.get(ref(0x702)), 503, "detail 503");
     r.store.inject("TICKET.STORE_THROWS");
-    await r.get(ref(0x701));
-    expect(r.lines.length).toBeGreaterThan(0);
-    for (const line of r.lines) expect(line).not.toContain(ref(0x701));
+    await expectStatus(r.list(`?limit=2&cursor=${cursor}`), 500, "list 500");
+    await expectStatus(r.get(ref(0x703)), 500, "detail 500");
+
+    const completions = r.lines.filter((line) => line.includes('"http.request.completed"'));
+    expect(completions).toHaveLength(requests);
+    const forbidden = [
+      ...returned,
+      otherTicket.row.ticketRef,
+      missing,
+      malformed,
+      ORDER_REF,
+      OFFERING_REF,
+      cursor,
+      tampered,
+      // A truncated copy (a log field holds at most 128 characters) is a leak too.
+      cursor.slice(0, 32),
+      tampered.slice(0, 32),
+    ];
+    for (const line of r.lines) for (const value of forbidden) expect(line).not.toContain(value);
   });
 });
 
