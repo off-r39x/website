@@ -809,6 +809,9 @@ describe("TC-TST-OBS-001-001 completion log and http_route (TST-OBS-001, SPEC-16
   }
   const rows = (): Row[] => {
     const full = fullRig();
+    // admin_mutation allows a burst of 10 per subject (SEC-ABU-021). Rows 4p and 4u to 4ab already send eight such
+    // requests from the same Principal to `full`, so the three FAQ command rows use a rig of their own and stay a 403.
+    const faqCommands = fullRig();
     const make = (
       name: string,
       path: string,
@@ -1198,6 +1201,7 @@ describe("TC-TST-OBS-001-001 completion log and http_route (TST-OBS-001, SPEC-16
         "POST",
         "/api/v1/admin/faqs/:faq_ref/publish",
         403,
+        faqCommands,
       ),
       make(
         "4ad admin faq archive 403 (a verified Principal with no Role)",
@@ -1210,6 +1214,7 @@ describe("TC-TST-OBS-001-001 completion log and http_route (TST-OBS-001, SPEC-16
         "POST",
         "/api/v1/admin/faqs/:faq_ref/archive",
         403,
+        faqCommands,
       ),
       make(
         "4ae admin faq restore-draft 403 (a verified Principal with no Role)",
@@ -1222,6 +1227,7 @@ describe("TC-TST-OBS-001-001 completion log and http_route (TST-OBS-001, SPEC-16
         "POST",
         "/api/v1/admin/faqs/:faq_ref/restore-draft",
         403,
+        faqCommands,
       ),
       ...AUTH_ROUTES.map(([method, path]) =>
         make(
