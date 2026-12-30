@@ -72,6 +72,8 @@ describe("TC-DEV-TS-010-002 canonical state constants", () => {
     // Revised for PR-L2-6 (SPEC-110 section 48.1): the pure rules of an administrator's change of a sales setting,
     // isCapacityAtLeastReserved (SPEC-030 BR-SAL-008) and isCurrencyChangeAllowed (SPEC-030 BR-SAL-009), join the
     // exports. These expectations changed by the specification, not by the implementation.
+    // PR-L2-5d-3 adds the Sponsor Logo publication actions (SPEC-110 §47.1, SPEC-030 section 8.2):
+    // SPONSOR_LOGO_PUBLICATION_ACTIONS and sponsorLogoPublicationTargetOf.
     expect(Object.keys(domain).sort()).toEqual(
       [
         ...Object.keys(canonical),
@@ -99,6 +101,8 @@ describe("TC-DEV-TS-010-002 canonical state constants", () => {
         "PURCHASE_REASONS",
         "SALE_AMOUNT_LIMIT",
         "saleTotal",
+        "SPONSOR_LOGO_PUBLICATION_ACTIONS",
+        "sponsorLogoPublicationTargetOf",
       ].sort(),
     );
   });

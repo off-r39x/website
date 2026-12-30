@@ -394,6 +394,20 @@ const OPERATIONS: readonly [operation: string, template: string, probe: () => Pr
       };
     },
   ],
+  [
+    "API-ADM-CNT-021 POST /admin/sponsor-logos/{ref}/publication",
+    '{"action":"PUBLISH","expected_updated_at":"2026-12-04T00:00:00.001Z","a@@b":1}',
+    async () => {
+      const r = sponsorLogoRig();
+      return {
+        send: (body) => r.changeLogoPublication(CREATED_LOGO_REF, body),
+        untouched: (label) => {
+          expect(r.logos.sequence, `${label} store`).toEqual([]);
+          expect(r.stage3Keys(), `${label} stage 3`).toEqual([]);
+        },
+      };
+    },
+  ],
 ];
 
 describe("TC-SEC-API-015-001 a JSON body that is not valid UTF-8 is 400 MALFORMED_REQUEST on every canonical JSON Operation and nothing is written (UCR-110-033, SPEC-110 §13.1, §21, Acceptance 76, SEC-API-015, SEC-API-022)", () => {

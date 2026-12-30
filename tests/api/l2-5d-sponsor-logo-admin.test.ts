@@ -25,17 +25,22 @@ import {
   LOGO_DETAIL_ROUTE,
   LOGO_KEY,
   LOGO_PATH,
+  LOGO_PUBLICATION_ACTIONS,
+  LOGO_PUBLICATION_ROUTE,
   LOGO_ROUTE,
   type LogoCreateResultLike,
+  type LogoPublicationResultLike,
   type LogoUpdateResultLike,
   logoListBinding,
   logoMutationHeaders,
   logoPath,
+  logoPublicationPath,
   logoRow,
   OTHER_LOGO_KEY,
   openLogoCursor,
   PROFILE_REF,
   patchBody,
+  publicationBody,
   publishedLogoRow,
   ref,
   rolePrincipal,
@@ -55,7 +60,9 @@ import { syntheticCursorKey } from "../harness/pagination.ts";
 // Administrator (Capability public_content.manage); the refusals of the other Principals are TC-API-006-401. The app's list
 // cursor key is the synthetic fill-13 version-1 key unless a case says otherwise (INF-SEC-007). The mutation Operations
 // (019 / 020) are PR-L2-5d-2 (TC-API-006-301, 303 and 304 below, written before the routes exist: they fail until PR-L2-5d-2 C4);
-// 021 is PR-L2-5d-3. PR-L2-5d-2 edited TC-API-006-302 for POST and PATCH (ROUTES, ALLOW, the mounted methods). Synthetic data only.
+// 021 is PR-L2-5d-3. PR-L2-5d-2 edited TC-API-006-302 for POST and PATCH (ROUTES, ALLOW, the mounted methods). PR-L2-5d-3 C1
+// adds API-ADM-CNT-021 to TC-API-006-301 to 304 (written before the route exists: those cases fail until PR-L2-5d-3 C4).
+// Synthetic data only.
 
 const exported = contract as unknown as Record<string, unknown>;
 const schemaOf = (name: string): z.ZodType => {
@@ -942,8 +949,8 @@ describe("TC-API-006-002 the two reads are in the self_read class: Stage 2 count
 // ---- TC-API-006-302: the routes and the methods --------------------------------------------------------------------------
 
 /**
- * The routes the registry holds: 017 / 018 (PR-L2-5d-1) and 019 / 020 (PR-L2-5d-2). PR-L2-5d-3 appends API-ADM-CNT-021
- * (admin_mutation with the resource reference logo_ref).
+ * The routes the registry holds: 017 / 018 (PR-L2-5d-1), 019 / 020 (PR-L2-5d-2) and API-ADM-CNT-021 (PR-L2-5d-3,
+ * admin_mutation with the resource reference logo_ref).
  */
 const EXPECTED_ROUTES = [
   {
@@ -973,15 +980,22 @@ const EXPECTED_ROUTES = [
     rateLimitClass: "admin_mutation",
     resourceReferences: ["logo_ref"],
   },
+  {
+    method: "POST",
+    path: LOGO_PUBLICATION_ROUTE,
+    operationId: "API-ADM-CNT-021",
+    rateLimitClass: "admin_mutation",
+    resourceReferences: ["logo_ref"],
+  },
 ];
 /** What a method the path does not have is answered with (SPEC-110 §21 `Allow`: the methods of the path, HEAD with GET). */
-const ALLOW = { collection: "GET, HEAD, POST", detail: "GET, HEAD, PATCH" };
+const ALLOW = { collection: "GET, HEAD, POST", detail: "GET, HEAD, PATCH", publication: "POST" };
 const sponsorRoutes = () => ROUTES.filter((route) => route.path.startsWith(LOGO_ROUTE));
 const byOperation = <T extends { operationId: string | null }>(routes: readonly T[]) =>
   [...routes].sort((a, b) => String(a.operationId).localeCompare(String(b.operationId)));
 
-describe("TC-API-006-302 the routes of API-ADM-CNT-017 to 020 and the methods the Sponsor Logo paths do not have (SPEC-110 §47.1, §7, §56.1, API-RLC-001, API-RLC-002, TST-API-001, TST-DB-006)", () => {
-  it("TC-API-006-302 (a) the base ROUTES holds each Operation once: GET and POST /api/v1/admin/sponsor-logos (017 self_read, 019 admin_mutation with an empty resource reference list) and GET and PATCH /api/v1/admin/sponsor-logos/:logo_ref (018 self_read, 020 admin_mutation with the resource reference logo_ref), and no other Sponsor Logo route yet", () => {
+describe("TC-API-006-302 the routes of API-ADM-CNT-017 to 021 and the methods the Sponsor Logo paths do not have (SPEC-110 §47.1, §7, §56.1, API-RLC-001, API-RLC-002, TST-API-001, TST-DB-006)", () => {
+  it("TC-API-006-302 (a) the base ROUTES holds each Operation once: GET and POST /api/v1/admin/sponsor-logos (017 self_read, 019 admin_mutation with an empty resource reference list) and GET and PATCH /api/v1/admin/sponsor-logos/:logo_ref (018 self_read, 020 admin_mutation with the resource reference logo_ref), POST .../:logo_ref/publication (021 admin_mutation with logo_ref), and no other Sponsor Logo route", () => {
     expect(byOperation(sponsorRoutes())).toStrictEqual(EXPECTED_ROUTES);
     for (const { operationId } of EXPECTED_ROUTES)
       expect(ROUTES.filter((route) => route.operationId === operationId)).toHaveLength(1);
@@ -1020,7 +1034,38 @@ describe("TC-API-006-302 the routes of API-ADM-CNT-017 to 020 and the methods th
     expect(LOGGED_ROUTE_TEMPLATES.has(LOGO_DETAIL_ROUTE)).toBe(true);
   });
 
-  it("TC-API-006-302 (d) the mounted app has GET, POST and PATCH entries only on the two paths and no DELETE, PUT or catch-all entry: a delete route does not exist", () => {
+  it("TC-API-006-302 (i) 021: classifyRequest gives POST on a Logo's publication admin_mutation with API-ADM-CNT-021, its template is a logged http_route value, and no other method of the path is classified", () => {
+    expect(classifyRequest("POST", logoPublicationPath(ref(0xa01)))).toEqual({
+      classId: "admin_mutation",
+      operationId: "API-ADM-CNT-021",
+    });
+    for (const method of ["GET", "PUT", "PATCH", "DELETE"])
+      expect(classifyRequest(method, logoPublicationPath(ref(0xa01))), method).toBeUndefined();
+    expect(LOGGED_ROUTE_TEMPLATES.has(LOGO_PUBLICATION_ROUTE)).toBe(true);
+  });
+
+  it("TC-API-006-302 (j) 021: GET, PUT, PATCH and DELETE on the publication path are 405 METHOD_NOT_ALLOWED with Allow: POST and never reach the store; a path below it is 404", async () => {
+    for (const verb of ["GET", "PUT", "PATCH", "DELETE"]) {
+      const r = rigWithRows(threeLogos());
+      const res = await r.send(logoPublicationPath(ref(0xa01)), {
+        method: verb,
+        headers: { ...bearer, Origin: WEB, "Content-Type": "application/json" },
+        ...(verb === "PUT" || verb === "PATCH" ? { body: "{}" } : {}),
+      });
+      expect(res.status, verb).toBe(405);
+      expect(res.headers.get("Allow"), verb).toBe(ALLOW.publication);
+      expect((await errorOf(res)).code, verb).toBe("METHOD_NOT_ALLOWED");
+      expect(r.logos.sequence, verb).toEqual([]);
+    }
+    const r = rigWithRows(threeLogos());
+    const below = await r.send(`${logoPublicationPath(ref(0xa01))}/extra`, {
+      headers: { ...bearer, Origin: WEB },
+    });
+    expect(below.status).toBe(404);
+    expect(r.logos.sequence).toEqual([]);
+  });
+
+  it("TC-API-006-302 (d) the mounted app has GET, POST and PATCH entries only on the three Sponsor Logo paths (the collection, a Logo and its publication) and no DELETE, PUT or catch-all entry: a delete route does not exist", () => {
     const r = rigWithRows(threeLogos());
     const mounted = r.app.routes.filter(({ path }) => path.startsWith(LOGO_ROUTE));
     expect(mounted.length).toBeGreaterThanOrEqual(5);
@@ -1102,7 +1147,7 @@ describe("TC-API-006-302 the routes of API-ADM-CNT-017 to 020 and the methods th
       },
     });
     const names = Object.keys(repository);
-    for (const name of ["list", "detail", "create", "update"])
+    for (const name of ["list", "detail", "create", "update", "changePublication"])
       expect(typeof repository[name], name).toBe("function");
     expect(repository).not.toHaveProperty("recordDenial");
     expect(names.filter((name) => /delete|remove|purge|destroy|drop|truncate/i.test(name))).toEqual(
@@ -1118,11 +1163,17 @@ describe("TC-API-006-302 the routes of API-ADM-CNT-017 to 020 and the methods th
 
 // ---- PR-L2-5d-2: API-ADM-CNT-019 (create) and API-ADM-CNT-020 (PATCH) --------------------------------------------------
 
-type MutationName = "create" | "update";
+type MutationName = "create" | "update" | "publication";
 const MUTATIONS: readonly MutationName[] = ["create", "update"];
-const OPERATION_OF = { create: "API-ADM-CNT-019", update: "API-ADM-CNT-020" } as const;
+/** The Operations that require the Idempotency-Key (TC-API-006-303): 021 included (PR-L2-5d-3). */
+const KEYED: readonly MutationName[] = ["create", "update", "publication"];
+const OPERATION_OF = {
+  create: "API-ADM-CNT-019",
+  update: "API-ADM-CNT-020",
+  publication: "API-ADM-CNT-021",
+} as const;
 const TARGET = ref(0xa01);
-/** Sends the standard valid request of the Operation (the PATCH on the DRAFT Logo `logoRow(1)`). */
+/** Sends the standard valid request of the Operation (the PATCH and the PUBLISH on the DRAFT Logo `logoRow(1)`). */
 const mutate = (
   r: ReturnType<typeof sponsorLogoRig>,
   name: MutationName,
@@ -1131,12 +1182,15 @@ const mutate = (
 ) =>
   name === "create"
     ? r.createLogo(createBody(), key, headers)
-    : r.patchLogo(TARGET, patchBody(), key, headers);
+    : name === "update"
+      ? r.patchLogo(TARGET, patchBody(), key, headers)
+      : r.changeLogoPublication(TARGET, publicationBody("PUBLISH"), key, headers);
 /** A rig holding the three Logos whose store answers `result` to the Operation. */
 const answering = (name: MutationName, result: unknown, options: SponsorLogoRigOptions = {}) => {
   const r = rigWithRows(threeLogos(), options);
   if (name === "create") r.logos.setCreate(result as LogoCreateResultLike);
-  else r.logos.setUpdate(result as LogoUpdateResultLike);
+  else if (name === "update") r.logos.setUpdate(result as LogoUpdateResultLike);
+  else r.logos.setPublication(result as LogoPublicationResultLike);
   return r;
 };
 const expectRefusal = async (
@@ -1414,7 +1468,236 @@ describe("TC-API-006-301 the mutation routes of API-ADM-CNT-019 / 020: a 400 bef
   });
 });
 
-describe("TC-API-006-303 the Idempotency-Key of API-ADM-CNT-019 / 020 is required and 16 to 128 printable ASCII characters, judged after the token, the Capability, the body and Stage 3 (API-IDM-011, SPEC-110 §18.1, §24, §47.1 Ordering)", () => {
+// ---- PR-L2-5d-3: API-ADM-CNT-021 (the publication command) ------------------------------------------------------------
+
+describe("TC-API-006-301 API-ADM-CNT-021: a 400 before the store and Stage 3, the store statuses as HTTP, a checked response and the values the store is given (SPEC-110 §47.1, §21, API-IDM-005, API-ADM-READ-004)", () => {
+  const BAD_BODIES: [string, unknown][] = [
+    ["an empty object", {}],
+    ["no action", { expected_updated_at: logoRow(1).updatedAt }],
+    ["no expected_updated_at", { action: "PUBLISH" }],
+    ["a lower-case action", publicationBody("publish")],
+    ["a state name as the action", publicationBody("PUBLISHED")],
+    [
+      "an offset in expected_updated_at",
+      publicationBody("PUBLISH", "2026-12-02T00:00:01.456+09:00"),
+    ],
+    ["an unknown key", publicationBody("PUBLISH", undefined, { foo: 1 })],
+  ];
+  for (const [label, body] of BAD_BODIES)
+    it(`TC-API-006-301 (h) publication: ${label} is 400 VALIDATION_FAILED, the store is not called and Stage 3 counts nothing`, async () => {
+      const r = rigWithRows(threeLogos());
+      await expectRefusal(
+        await r.changeLogoPublication(TARGET, body),
+        400,
+        "VALIDATION_FAILED",
+        false,
+      );
+      expect(r.logos.sequence).toEqual([]);
+      expect(r.stage3Keys()).toEqual([]);
+    });
+
+  it("TC-API-006-301 (h) publication: any query, and a path that is not a canonical reference, is 400 with no store call and no Stage 3 count", async () => {
+    for (const path of [
+      logoPublicationPath(TARGET, "?foo=1"),
+      logoPublicationPath(TARGET, "?state=DRAFT"),
+      logoPublicationPath("not-a-uuid"),
+      logoPublicationPath("00000000-0000-0000-0000-000000000000"),
+    ]) {
+      const r = rigWithRows(threeLogos());
+      const res = await r.send(path, {
+        method: "POST",
+        headers: logoMutationHeaders(),
+        body: JSON.stringify(publicationBody()),
+      });
+      expect(res.status, path).toBe(400);
+      expect(r.logos.sequence, path).toEqual([]);
+      expect(r.stage3Keys(), path).toEqual([]);
+    }
+  });
+
+  const ANSWERS: [string, number, string, boolean][] = [
+    ["reused", 409, "IDEMPOTENCY_KEY_REUSED", false],
+    ["not_found", 404, "RESOURCE_NOT_FOUND", false],
+    ["conflict", 409, "STATE_CONFLICT", false],
+    ["not_publishable", 422, "DOMAIN_RULE_VIOLATION", false],
+    ["origin", 422, "DOMAIN_RULE_VIOLATION", false],
+    ["misconfigured", 503, "TEMPORARY_UNAVAILABLE", true],
+    ["stored_value_invalid", 500, "INTERNAL_ERROR", false],
+    ["unavailable", 503, "DATABASE_TEMPORARY_FAILURE", true],
+    ["commit_unknown", 503, "DATABASE_TEMPORARY_FAILURE", true],
+  ];
+  for (const [status, http, code, retryable] of ANSWERS)
+    it(`TC-API-006-301 (i) publication: the store status ${status} is ${http} ${code}, with no denial Audit and no Audit persistence failure`, async () => {
+      const metrics = createRecordingAuditWriteFailureMetrics();
+      const r = answering("publication", { status }, { denialWriteMetrics: metrics });
+      await expectRefusal(await mutate(r, "publication"), http, code, retryable);
+      expect(r.denials.calls).toEqual([]);
+      expect(auditFailureLogs(r.records)).toEqual([]);
+      expect(metrics.calls).toEqual([]);
+    });
+
+  it("TC-API-006-301 (j) publication: changed and replay are 200 with the strict nine-key detail of the record and Cache-Control no-store", async () => {
+    for (const status of ["changed", "replay"] as const) {
+      const logo = publishedLogoRow(2);
+      const r = answering("publication", { status, logo });
+      const res = await mutate(r, "publication");
+      expect(res.status, status).toBe(200);
+      expect(res.headers.get("Cache-Control"), status).toBe("no-store");
+      const body = await res.json();
+      expect(body, status).toEqual(withMeta(res, detailData(logo)));
+      expect(Object.keys(body.data).sort(), status).toEqual(DETAIL_KEYS);
+      expect(auditWriteFailures(r.records), status).toEqual([]);
+    }
+  });
+
+  it("TC-API-006-301 (j) publication: a detail the store returns that does not fit the response schema (year 0000, an http image, PUBLISHED without published_at) is 500 INTERNAL_ERROR with no data", async () => {
+    for (const override of [
+      { updatedAt: "0000-01-01T00:00:00.000Z" },
+      { imageUrl: "http://logos.example.com/a.png" },
+      { state: "PUBLISHED", publishedAt: null },
+    ] as const) {
+      const r = answering("publication", { status: "changed", logo: logoRow(1, override) });
+      await expectRefusal(await mutate(r, "publication"), 500, "INTERNAL_ERROR", false);
+    }
+  });
+
+  it("TC-API-006-301 (k) 021 hands the store the lower-case reference, the action, the received expected_updated_at, the claim of the reference and the validated body, and the three functions", async () => {
+    for (const action of LOGO_PUBLICATION_ACTIONS) {
+      const r = rigWithRows(threeLogos());
+      const expected = "2026-12-02T00:00:01.456Z";
+      await r.changeLogoPublication(TARGET.toUpperCase(), publicationBody(action, expected));
+      const [call] = r.logos.publicationCalls;
+      expect(call?.logoRef, action).toBe(TARGET);
+      expect(call?.action, action).toBe(action);
+      expect(call?.expectedUpdatedAt, action).toBe(expected);
+      expect(call?.actorProfileRef, action).toBe(PROFILE_REF);
+      expect(call?.claim, action).toEqual({
+        principalProfileRef: PROFILE_REF,
+        operationId: "API-ADM-CNT-021",
+        keyDigest: keyDigest(LOGO_KEY),
+        requestDigest: requestDigest({
+          params: { logo_ref: TARGET },
+          query: {},
+          body: { action, expected_updated_at: expected },
+        }),
+      });
+      for (const name of ["checkImageOrigin", "acceptsDetail", "acceptsPublishedValues"] as const)
+        expect(typeof call?.[name], `${action} ${name}`).toBe("function");
+    }
+  });
+
+  it("TC-API-006-301 (l) publication: an Audit Event that could not be written is 503 when temporary and 500 otherwise, logged and counted once each; a broken metric does not change the answer (SPEC-160 §36.1, §42, OBS-ALT-035)", async () => {
+    for (const [failure, http, code, retryable, reason] of [
+      ["temporary", 503, "DATABASE_TEMPORARY_FAILURE", true, "temporary_failure"],
+      ["unexpected", 500, "INTERNAL_ERROR", false, "unexpected_error"],
+    ] as const)
+      for (const throws of [false, true]) {
+        const label = `${failure} throws=${throws}`;
+        const metrics = createRecordingAuditWriteFailureMetrics({ throws });
+        const r = answering(
+          "publication",
+          { status: "audit_write_failed", failure },
+          { denialWriteMetrics: metrics },
+        );
+        const res = await mutate(r, "publication");
+        await expectRefusal(res, http, code, retryable, label);
+        expect(metrics.calls, label).toEqual([{ operation: OPERATION_OF.publication, reason }]);
+        const logged = auditFailureLogs(r.records);
+        expect(logged, label).toHaveLength(1);
+        expect(logged[0], label).toMatchObject({
+          level: "ERROR",
+          result: "FAILED",
+          operation_id: "API-ADM-CNT-021",
+          request_id: res.headers.get("X-Request-Id"),
+        });
+        expect(r.denials.calls, label).toEqual([]);
+      }
+  });
+
+  it("TC-API-006-301 (m) publication: an app given no sponsorLogos dependency is 503 TEMPORARY_UNAVAILABLE; a store that throws is 500 INTERNAL_ERROR with no Audit persistence failure", async () => {
+    const without = sponsorLogoRig({ omitStore: true });
+    await expectRefusal(await mutate(without, "publication"), 503, "TEMPORARY_UNAVAILABLE", true);
+    const r = rigWithRows(threeLogos());
+    r.logos.inject("LOGO.STORE_THROWS");
+    await expectRefusal(await mutate(r, "publication"), 500, "INTERNAL_ERROR", false);
+    expect(auditFailureLogs(r.records)).toEqual([]);
+  });
+});
+
+describe("TC-API-006-303 API-ADM-CNT-021: the digest is that of the validated body and the reference, and a key used with other content is 409 (API-IDM-005, API-IDM-006, SPEC-110 §18.1)", () => {
+  it("TC-API-006-303 (d) publication: the same body in any reference letter case has the same digest; another action, another expected_updated_at or another Logo has another", async () => {
+    const digestOf = async (logoRef: string, body: unknown) => {
+      const r = rigWithRows(threeLogos());
+      await r.changeLogoPublication(logoRef, body);
+      return r.logos.publicationCalls[0]?.claim.requestDigest;
+    };
+    const base = await digestOf(TARGET, publicationBody("PUBLISH"));
+    expect(base).toBeDefined();
+    expect(await digestOf(TARGET.toUpperCase(), publicationBody("PUBLISH"))).toEqual(base);
+    for (const [logoRef, body] of [
+      [TARGET, publicationBody("ARCHIVE")],
+      [TARGET, publicationBody("PUBLISH", "2020-01-01T00:00:00.000Z")],
+      [ref(0xa02), publicationBody("PUBLISH")],
+    ] as const)
+      expect(await digestOf(logoRef, body)).not.toEqual(base);
+  });
+
+  it("TC-API-006-303 (e) publication: the store's answer for a key used with other content is 409 IDEMPOTENCY_KEY_REUSED with no data", async () => {
+    const r = answering("publication", { status: "reused" });
+    await expectRefusal(await mutate(r, "publication"), 409, "IDEMPOTENCY_KEY_REUSED", false);
+  });
+});
+
+describe("TC-API-006-304 Stage 3 of API-ADM-CNT-021 is counted per logo_ref on the counter of 020 (TST-RLM-004, API-RLC-007, SEC-ABU-029)", () => {
+  it("TC-API-006-304 (d) 021 counts one resource key per logo_ref (any letter case); a 403 and a 400 consume nothing and a 404 consumes; over the limit is 429 with an integer Retry-After and the store is not called", async () => {
+    const staff = rigWithRows(threeLogos(), { principal: () => rolePrincipal("staff_only") });
+    expect((await staff.changeLogoPublication(TARGET, publicationBody())).status).toBe(403);
+    expect(staff.stage3Keys()).toEqual([]);
+    const r = rigWithRows(threeLogos(), { overrides: resourceLimit(2) });
+    expect((await r.changeLogoPublication(TARGET, publicationBody("publish"))).status).toBe(400);
+    expect(r.stage3Keys()).toEqual([]);
+    r.logos.setPublication({ status: "not_found" });
+    const send = (logoRef: string, n: number) =>
+      r.changeLogoPublication(logoRef, publicationBody(), `synthetic-logo-key-030${n}`);
+    expect((await send(ref(0xaff), 1)).status).toBe(404);
+    expect(r.stage3Keys()).toHaveLength(1);
+    expect((await send(ref(0xaff).toUpperCase(), 2)).status).toBe(404);
+    expect(r.stage3Keys()).toHaveLength(1);
+    const over = await send(ref(0xaff), 3);
+    expect(over.status).toBe(429);
+    expect(over.headers.get("Retry-After")).toMatch(/^[1-9]\d*$/);
+    expect(r.logos.publicationCalls).toHaveLength(2);
+  });
+
+  it("TC-API-006-304 (e) 020 and 021 on one logo_ref share the resource counter (O-1): their sum over the limit is 429 for either Operation, and another logo_ref is not affected", async () => {
+    const r = rigWithRows(threeLogos(), { overrides: resourceLimit(2) });
+    expect((await r.patchLogo(TARGET, patchBody(), "synthetic-logo-key-0311")).status).toBe(200);
+    expect(
+      (await r.changeLogoPublication(TARGET, publicationBody(), "synthetic-logo-key-0312")).status,
+    ).toBe(200);
+    expect(r.stage3Keys()).toHaveLength(1);
+    const publication = await r.changeLogoPublication(
+      TARGET,
+      publicationBody(),
+      "synthetic-logo-key-0313",
+    );
+    expect(publication.status).toBe(429);
+    expect((await r.patchLogo(TARGET, patchBody(), "synthetic-logo-key-0314")).status).toBe(429);
+    expect(r.logos.writes()).toBe(2);
+    expect(
+      (
+        await r.changeLogoPublication(
+          ref(0xa02),
+          publicationBody("UNPUBLISH"),
+          "synthetic-logo-key-0315",
+        )
+      ).status,
+    ).toBe(200);
+    expect(r.stage3Keys()).toHaveLength(2);
+  });
+});
+
+describe("TC-API-006-303 the Idempotency-Key of API-ADM-CNT-019 / 020 / 021 is required and 16 to 128 printable ASCII characters, judged after the token, the Capability, the body and Stage 3 (API-IDM-011, SPEC-110 §18.1, §24, §47.1 Ordering)", () => {
   const BAD_KEYS: [string, string | null][] = [
     ["missing", null],
     ["empty", ""],
@@ -1423,15 +1706,15 @@ describe("TC-API-006-303 the Idempotency-Key of API-ADM-CNT-019 / 020 is require
     ["non-ASCII", "é".repeat(16)],
     ["a tab", `${"a".repeat(15)}\t`],
   ];
-  for (const name of MUTATIONS) {
+  for (const name of KEYED) {
     // The key is judged after Stage 3, in the order of API-ADM-ROL-002 and API-ADM-CNT-002 (the project owner's decision of
-    // 2026-12-29, G-d-14): a request with a bad key has already counted the resource key of 020; 019 has no resource rule.
-    it(`TC-API-006-303 (a) ${name}: a bad key is 400 VALIDATION_FAILED and the store is not called; Stage 3 has ${name === "update" ? "counted the logo_ref" : "nothing to count"}`, async () => {
+    // 2026-12-29, G-d-14): a request with a bad key has already counted the resource key of 020 and 021; 019 has no resource rule.
+    it(`TC-API-006-303 (a) ${name}: a bad key is 400 VALIDATION_FAILED and the store is not called; Stage 3 has ${name === "create" ? "nothing to count" : "counted the logo_ref"}`, async () => {
       for (const [label, key] of BAD_KEYS) {
         const r = rigWithRows(threeLogos());
         await expectRefusal(await mutate(r, name, key), 400, "VALIDATION_FAILED", false, label);
         expect(r.logos.sequence, label).toEqual([]);
-        expect(r.stage3Keys(), label).toHaveLength(name === "update" ? 1 : 0);
+        expect(r.stage3Keys(), label).toHaveLength(name === "create" ? 0 : 1);
       }
     });
 

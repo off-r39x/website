@@ -317,3 +317,36 @@ describe("TC-API-004-205 the Sponsor Logo writes in the base registry (PR-L2-5d-
     }
   });
 });
+
+// PR-L2-5d-3 C1 (TC-API-004-205, the Sponsor Logo publication command): API-ADM-CNT-021 is in the base ROUTES (SPEC-110 §47.1,
+// §56.1, API-RLC-001 / 002, DEV-RLM-005). Fails until PR-L2-5d-3 C4.
+describe("TC-API-004-205 the Sponsor Logo publication command in the base registry (PR-L2-5d-3)", () => {
+  const PATH = "/api/v1/admin/sponsor-logos/:logo_ref/publication";
+  const CONCRETE = "/api/v1/admin/sponsor-logos/00000000-0000-4000-8000-000000000a01/publication";
+
+  it("TC-API-004-205 021 is registered once as POST in class admin_mutation with the resource reference logo_ref, in every release registry, the classifier returns it and the path template is a logged one", () => {
+    const found = ROUTES.filter((route) => route.operationId === "API-ADM-CNT-021");
+    expect(found).toEqual([
+      {
+        method: "POST",
+        path: PATH,
+        operationId: "API-ADM-CNT-021",
+        rateLimitClass: "admin_mutation",
+        resourceReferences: ["logo_ref"],
+      },
+    ]);
+    expect(classifyRequest("POST", CONCRETE)).toEqual({
+      classId: "admin_mutation",
+      operationId: "API-ADM-CNT-021",
+    });
+    for (const method of ["GET", "PATCH", "DELETE", "PUT"])
+      expect(classifyRequest(method, CONCRETE), method).toBeUndefined();
+    expect(LOGGED_ROUTE_TEMPLATES.has(PATH)).toBe(true);
+    for (const entryPurchase of [false, true])
+      for (const cartPurchase of [false, true]) {
+        const registry = releaseRouteRegistry({ entryPurchase, cartPurchase });
+        expect(registry.filter((route) => route.operationId === "API-ADM-CNT-021")).toEqual(found);
+        expect(() => assertRouteRegistry(registry)).not.toThrow();
+      }
+  });
+});

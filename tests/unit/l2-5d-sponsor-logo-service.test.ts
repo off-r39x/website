@@ -5,6 +5,7 @@ import {
   createRecordingSponsorLogoStore,
   LOGO_IMAGE_ORIGINS,
   type LogoCreateResultLike,
+  type LogoPublicationResultLike,
   type LogoUpdateResultLike,
   logoRow,
   publishedLogoRow,
@@ -213,4 +214,142 @@ describe("TC-API-006-207 (d) every status of the store maps to one service resul
           failure,
         });
       });
+});
+
+// ---- PR-L2-5d-3 C1 (TC-API-006-207, the publication command of API-ADM-CNT-021): `changeSponsorLogoPublication`, read from the
+// services namespace by name, fails until PR-L2-5d-3 C4. The service supplies the three checks (D-28, D-32).
+
+const changePublication = (): ServiceFunction => {
+  const found = (services as unknown as Record<string, unknown>).changeSponsorLogoPublication;
+  if (typeof found !== "function")
+    throw new Error("the services do not export changeSponsorLogoPublication yet");
+  return found as ServiceFunction;
+};
+const publicationInput = (action = "PUBLISH") => ({
+  ...common("API-ADM-CNT-021"),
+  logoRef: ref(0xa01),
+  action,
+  expectedUpdatedAt: logoRow(1).updatedAt,
+});
+const publicationHanded = async (origins: readonly string[] | undefined) => {
+  const store = createRecordingSponsorLogoStore([logoRow(1)]);
+  await changePublication()(store, origins, publicationInput());
+  const input = store.publicationCalls[0];
+  if (input === undefined) throw new Error("the store was not called");
+  expect(store.writes()).toBe(1);
+  return input;
+};
+
+describe("TC-API-006-207 the publication service hands the store the command and its three checks (API-ADM-CNT-021, SEC-WEB-026, API-ADM-READ-004, SPEC-110 §47.1)", () => {
+  it("TC-API-006-207 publication: the reference, the action, expectedUpdatedAt and the claim reach the store unchanged", async () => {
+    for (const action of ["PUBLISH", "UNPUBLISH", "ARCHIVE", "RESTORE_DRAFT"]) {
+      const store = createRecordingSponsorLogoStore([logoRow(1)]);
+      await changePublication()(store, LOGO_IMAGE_ORIGINS, publicationInput(action));
+      expect(store.publicationCalls, action).toHaveLength(1);
+      expect(store.publicationCalls[0], action).toMatchObject({
+        logoRef: ref(0xa01),
+        action,
+        expectedUpdatedAt: logoRow(1).updatedAt,
+        actorProfileRef: ref(0x900),
+        claim: { operationId: "API-ADM-CNT-021" },
+      });
+    }
+  });
+
+  it("TC-API-006-207 publication: checkImageOrigin is the exact origin match, misconfigured for an invalid setting, and acceptsDetail is the response schema", async () => {
+    const input = await publicationHanded(LOGO_IMAGE_ORIGINS);
+    expect(input.checkImageOrigin("https://LOGOS.example.com:443/a.png")).toBe("ok");
+    expect(input.checkImageOrigin("https://a.logos.example.com/a.png")).toBe("origin");
+    expect(input.acceptsDetail(logoRow(1))).toBe(true);
+    expect(input.acceptsDetail(logoRow(1, { imageUrl: "http://logos.example.com/a.png" }))).toBe(
+      false,
+    );
+    const invalid = await publicationHanded(undefined);
+    expect(invalid.checkImageOrigin("https://logos.example.com/a.png")).toBe("misconfigured");
+  });
+
+  it("TC-API-006-207 publication: acceptsPublishedValues is the Input rules on the stored values without trimming them: valid values (also no link) are accepted", async () => {
+    const input = await publicationHanded(LOGO_IMAGE_ORIGINS);
+    for (const row of [
+      logoRow(1),
+      logoRow(1, { linkUrl: null }),
+      logoRow(1, { displayName: "\u{20bb7}".repeat(200) }),
+      // The Publication State, the order and the times are not values the Input rules judge.
+      publishedLogoRow(2),
+    ])
+      expect(input.acceptsPublishedValues(row), JSON.stringify(row).slice(0, 200)).toBe(true);
+    // The allowed origin is judged by checkImageOrigin, not here.
+    expect(
+      input.acceptsPublishedValues(logoRow(1, { imageUrl: "https://other.example.com/a.png" })),
+    ).toBe(true);
+  });
+
+  it("TC-API-006-207 publication: acceptsPublishedValues refuses surrounding spaces in any value, a blank or too long name, a control character and a URL the Input rules refuse", async () => {
+    const input = await publicationHanded(LOGO_IMAGE_ORIGINS);
+    const refused: Partial<SponsorLogoRowLike>[] = [
+      { displayName: " 合成スポンサー" },
+      { displayName: "合成スポンサー\u3000" },
+      { displayName: "\ufeff合成スポンサー" },
+      { displayName: "   " },
+      { displayName: "" },
+      { displayName: "合成\u0001スポンサー" },
+      { displayName: "a".repeat(201) },
+      { imageUrl: "https://logos.example.com/a.png " },
+      { imageUrl: " https://logos.example.com/a.png" },
+      { imageUrl: "http://logos.example.com/a.png" },
+      { imageUrl: "https://logos.example.com/a.png?x=1" },
+      { linkUrl: " https://www.example.com/a" },
+      { linkUrl: "https://www.example.com/a\u3000" },
+      { linkUrl: "" },
+      { linkUrl: "http://www.example.com/a" },
+    ];
+    for (const override of refused)
+      expect(
+        input.acceptsPublishedValues(logoRow(1, override)),
+        JSON.stringify(override).slice(0, 100),
+      ).toBe(false);
+  });
+});
+
+const PUBLICATION_TABLE: [string, Result][] = [
+  ["reused", { kind: "rejected", code: "IDEMPOTENCY_KEY_REUSED" }],
+  ["not_found", { kind: "rejected", code: "RESOURCE_NOT_FOUND" }],
+  ["conflict", { kind: "rejected", code: "STATE_CONFLICT" }],
+  ["not_publishable", { kind: "rejected", code: "DOMAIN_RULE_VIOLATION" }],
+  ["origin", { kind: "rejected", code: "DOMAIN_RULE_VIOLATION" }],
+  ["misconfigured", { kind: "temporary", code: "TEMPORARY_UNAVAILABLE" }],
+  ["stored_value_invalid", { kind: "stored_value_invalid" }],
+  ["unavailable", { kind: "temporary", code: "DATABASE_TEMPORARY_FAILURE" }],
+  ["commit_unknown", { kind: "commit_unknown" }],
+];
+
+describe("TC-API-006-207 every status of changePublication maps to one service result (API-ADM-CNT-021, API-ADM-READ-004, SPEC-160 §36.1)", () => {
+  const run = async (result: unknown): Promise<Result> => {
+    const store = createRecordingSponsorLogoStore();
+    store.setPublication(result as LogoPublicationResultLike);
+    return changePublication()(store, LOGO_IMAGE_ORIGINS, publicationInput());
+  };
+
+  it("TC-API-006-207 publication: changed and replay are 200 with the record", async () => {
+    const logo = publishedLogoRow(2);
+    for (const status of ["changed", "replay"])
+      expect(await run({ status, logo }), status).toStrictEqual({
+        kind: "success",
+        status: 200,
+        data: logo,
+      });
+  });
+
+  for (const [status, expected] of PUBLICATION_TABLE)
+    it(`TC-API-006-207 publication: ${status} is ${expected.kind} ${expected.code ?? ""}`, async () => {
+      expect(await run({ status })).toStrictEqual(expected);
+    });
+
+  for (const failure of ["temporary", "unexpected"] as const)
+    it(`TC-API-006-207 publication: audit_write_failed (${failure}) stays audit_write_failed with its failure`, async () => {
+      expect(await run({ status: "audit_write_failed", failure })).toStrictEqual({
+        kind: "audit_write_failed",
+        failure,
+      });
+    });
 });

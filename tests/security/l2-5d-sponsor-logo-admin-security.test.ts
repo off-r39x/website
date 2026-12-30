@@ -12,10 +12,12 @@ import {
   issueLogoCursor,
   LOGO_DETAIL_ROUTE,
   LOGO_KEY,
+  LOGO_PUBLICATION_ROUTE,
   LOGO_ROUTE,
   type LogoOperationId,
   PROFILE_REF,
   patchBody,
+  publicationBody,
   publishedLogoRow,
   type RolePrincipalKind,
   ref,
@@ -36,7 +38,8 @@ import {
 // did not read a Logo (TST-GEN-002); the Capability denial of an Actor who has a Business Profile is written as one denial audit
 // through the shared `capabilityDenials` store of PR-L2-5-0 (plan G-d-7; target_type PUBLIC_CONTENT, no target reference) and the
 // refusals that come before an Actor can be resolved (401, Email not verified, no Profile) write none.
-// OPERATIONS holds 017 / 018 (PR-L2-5d-1) and 019 / 020 (PR-L2-5d-2; PR-L2-5d-3 appends 021), so that they share every case.
+// OPERATIONS holds 017 / 018 (PR-L2-5d-1), 019 / 020 (PR-L2-5d-2) and 021 (PR-L2-5d-3), so that they share every case. The 021
+// cases fail until PR-L2-5d-3 C4.
 // The denial Audit of 020 records the path reference (lower-cased) as its target. TC-API-006-403 (PR-L2-5d-2) is the mass
 // assignment of 019 / 020. Written before the routes exist, so each new case fails until PR-L2-5d-2 C4. Synthetic data only.
 
@@ -52,7 +55,7 @@ const OPERATIONS: {
   operationId: LogoOperationId;
   /** The status of an allowed request. */
   ok: number;
-  /** The target_ref of the denial Audit: only 018's reads name none; 020 names its path reference. */
+  /** The target_ref of the denial Audit: the reads and 019 name none; 020 and 021 name their path reference. */
   targetRef: string | null;
   send: (r: Rig, headers?: Record<string, string>) => Promise<Response>;
 }[] = [
@@ -81,6 +84,19 @@ const OPERATIONS: {
     // Upper case in the path, lower case in the Audit (SPEC-110 §9).
     send: (r, headers) =>
       r.patchLogo(SOME_LOG_REF.toUpperCase(), patchBody(), LOGO_KEY, replacing(headers)),
+  },
+  {
+    operationId: "API-ADM-CNT-021",
+    ok: 200,
+    targetRef: SOME_LOG_REF,
+    // The default Logo of the store is a PUBLISHED or DRAFT one; UNPUBLISH and PUBLISH would depend on it, ARCHIVE does not.
+    send: (r, headers) =>
+      r.changeLogoPublication(
+        SOME_LOG_REF.toUpperCase(),
+        publicationBody("ARCHIVE"),
+        LOGO_KEY,
+        replacing(headers),
+      ),
   },
 ];
 
@@ -117,7 +133,7 @@ describe("TC-API-006-401 only an active Administrator with public_content.manage
       }
     });
 
-    it(`TC-API-006-401 (b) ${operationId}: the Capability denial is written as one denial audit: the Operation ID, the Actor's Business Profile, actor type STAFF for a Staff-only Principal and AUTHENTICATED_USER for one with no Role, target type PUBLIC_CONTENT and the target reference of the Operation (the path reference of 020, lower-cased; none otherwise), the request id of the response and an execution id`, async () => {
+    it(`TC-API-006-401 (b) ${operationId}: the Capability denial is written as one denial audit: the Operation ID, the Actor's Business Profile, actor type STAFF for a Staff-only Principal and AUTHENTICATED_USER for one with no Role, target type PUBLIC_CONTENT and the target reference of the Operation (the path reference of 020 and 021, lower-cased; none otherwise), the request id of the response and an execution id`, async () => {
       for (const [kind, actorType] of [
         ["staff_only", "STAFF"],
         ["no_role", "AUTHENTICATED_USER"],
@@ -322,11 +338,19 @@ const markedPatch = (r: Rig, overrides: Record<string, unknown> = {}) =>
     { ...markedValues, expected_updated_at: EXPECTED_AT, ...overrides },
     SECRET_KEY,
   );
+const markedPublication = (r: Rig, overrides: Record<string, unknown> = {}) =>
+  r.changeLogoPublication(
+    ref(0xa01),
+    publicationBody("ARCHIVE", EXPECTED_AT, overrides),
+    SECRET_KEY,
+  );
 const MUTATION_CASES: {
   label: string;
   arrange?: (r: Rig) => void;
   run: (r: Rig) => Promise<Response>;
   status: number;
+  /** The http_route of the completion record; the two CRUD templates when absent. */
+  route?: string;
 }[] = [
   { label: "019 201", run: (r) => markedCreate(r), status: 201 },
   { label: "019 400 body", run: (r) => markedCreate(r, { foo: 1 }), status: 400 },
@@ -388,6 +412,41 @@ const MUTATION_CASES: {
     run: (r) => markedPatch(r),
     status: 500,
   },
+  ...[
+    { label: "021 200", run: (r: Rig) => markedPublication(r), status: 200 },
+    { label: "021 400 body", run: (r: Rig) => markedPublication(r, { foo: 1 }), status: 400 },
+    ...(
+      [
+        ["reused", 409],
+        ["not_found", 404],
+        ["conflict", 409],
+        ["not_publishable", 422],
+        ["origin", 422],
+        ["misconfigured", 503],
+        ["unavailable", 503],
+        ["commit_unknown", 503],
+        ["stored_value_invalid", 500],
+      ] as const
+    ).map(([planned, status]) => ({
+      label: `021 ${status} ${planned}`,
+      arrange: (r: Rig) => r.logos.setPublication({ status: planned }),
+      run: (r: Rig) => markedPublication(r),
+      status,
+    })),
+    {
+      label: "021 503 audit_write_failed",
+      arrange: (r: Rig) =>
+        r.logos.setPublication({ status: "audit_write_failed", failure: "temporary" }),
+      run: (r: Rig) => markedPublication(r),
+      status: 503,
+    },
+    {
+      label: "021 500 store throws",
+      arrange: (r: Rig) => r.logos.inject("LOGO.STORE_THROWS"),
+      run: (r: Rig) => markedPublication(r),
+      status: 500,
+    },
+  ].map((entry) => ({ ...entry, route: LOGO_PUBLICATION_ROUTE })),
 ];
 
 describe("TC-API-006-402 no log line and no error body carries a Logo's name, image URL, link URL or host, whatever the answer was (SPEC-110 §47.1, §56, OBS-AUD-006, SEC-WEB-026, SEC-API-029)", () => {
@@ -495,7 +554,7 @@ describe("TC-API-006-402 no log line and no error body carries a Logo's name, im
       expect(done[0]?.http_status, label).toBe(status);
     });
 
-  for (const { label, arrange, run, status } of MUTATION_CASES)
+  for (const { label, arrange, run, status, route } of MUTATION_CASES)
     it(`TC-API-006-402 ${label}: the log lines${status < 300 ? "" : " and the error body"} hold no name, URL, host, expected_updated_at or Idempotency-Key of the request, and the completion record names the route template`, async () => {
       const r = sponsorLogoRig({
         store: createRecordingSponsorLogoStore([marked(1), marked(2)]),
@@ -511,7 +570,9 @@ describe("TC-API-006-402 no log line and no error body carries a Logo's name, im
       }
       const done = completions(r.records);
       expect(done, label).toHaveLength(1);
-      expect([LOGO_ROUTE, LOGO_DETAIL_ROUTE], label).toContain(done[0]?.http_route);
+      expect(route ? [route] : [LOGO_ROUTE, LOGO_DETAIL_ROUTE], label).toContain(
+        done[0]?.http_route,
+      );
       expect(JSON.stringify(done[0]), label).not.toContain(ref(0xa01));
       expect(done[0]?.http_status, label).toBe(status);
     });
@@ -608,5 +669,33 @@ describe("TC-API-006-403 the bodies of API-ADM-CNT-019 / 020 cannot assign the P
         });
         storeUntouched(r);
       }
+    });
+});
+
+describe("TC-API-006-403 the body of API-ADM-CNT-021 cannot assign the Publication State, the publication time, the Event or an identifier: only the action decides (SPEC-110 §54, §47.1, TST-API-002)", () => {
+  const FIELDS: [string, unknown][] = [
+    ["state", "PUBLISHED"],
+    ["published_at", "2026-12-03T00:00:00.000Z"],
+    ["event_id", "1"],
+    ["id", "1"],
+    ["logo_ref", ref(0xa02)],
+    ["display_name", "合成スポンサー"],
+    ["image_url", "https://logos.example.com/a.png"],
+    ["link_url", null],
+    ["sort_order", 1],
+  ];
+  for (const [field, value] of FIELDS)
+    it(`TC-API-006-403 a ${field} in the body of 021 is 400 VALIDATION_FAILED and the store is not called`, async () => {
+      const r = sponsorLogoRig({ store: createRecordingSponsorLogoStore(threeLogos()) });
+      const res = await r.changeLogoPublication(
+        ref(0xa01),
+        publicationBody("PUBLISH", undefined, { [field]: value }),
+      );
+      expect(res.status).toBe(400);
+      expect((await errorBody(res)).error).toMatchObject({
+        code: "VALIDATION_FAILED",
+        details: null,
+      });
+      storeUntouched(r);
     });
 });
