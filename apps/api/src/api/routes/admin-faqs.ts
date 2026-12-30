@@ -1,6 +1,8 @@
 // SPEC-110 §6 / §14 / §46 / §46.1: Administrator FAQ management: API-ADM-CNT-003 (the list), API-ADM-CNT-004 (the detail),
-// API-ADM-CNT-005 (create) and API-ADM-CNT-006 (update). No route changes the state or deletes. A route added here must also be registered in ../routes.ts ROUTES (DEV-RLM-005), and its Browser RPC type is
-// declared through @off-r39x/api-contract (DEV-API-002).
+// API-ADM-CNT-005 (create), API-ADM-CNT-006 (update), API-ADM-CNT-007 (publish), API-ADM-CNT-008 (archive) and
+// API-ADM-CNT-015 (restore-draft). Only the last three change the state; no route deletes. A route added here must also be
+// registered in ../routes.ts ROUTES (DEV-RLM-005), and its Browser RPC type is declared through @off-r39x/api-contract
+// (DEV-API-002).
 import { randomUUID } from "node:crypto";
 import {
   adminFaqCreateRequestSchema,
@@ -11,10 +13,11 @@ import {
   createAdminFaqsRpc,
   faqListQuerySchema,
   faqRefParamSchema,
+  publicationCommandRequestSchema,
 } from "@off-r39x/api-contract";
 import type { PrincipalStore, TokenVerifier } from "@off-r39x/auth";
 import type { AuditWriteFailureMetrics } from "@off-r39x/observability";
-import type { Context } from "hono";
+import type { Context, Next } from "hono";
 import { z } from "zod";
 import { type ApiEnvironment, ApiFailure } from "../failure.ts";
 import { requireTransportIdempotency } from "../middleware/idempotency.ts";
@@ -35,9 +38,11 @@ import {
 } from "../rate-limit.ts";
 import {
   type CapabilityDenialStore,
+  changeFaqItemPublication,
   createFaqItem,
   type FaqItemStore,
   type FaqMutationResult,
+  type FaqPublicationCommandInput,
   type FaqReadResult,
   listFaqItems,
   readFaqItem,
@@ -51,12 +56,19 @@ const faqListCursor = defineListCursor({
 });
 const faqListItemsSchema = z.array(adminFaqListItemSchema);
 
+type MutationOperationId =
+  | "API-ADM-CNT-005"
+  | "API-ADM-CNT-006"
+  | "API-ADM-CNT-007"
+  | "API-ADM-CNT-008"
+  | "API-ADM-CNT-015";
+
 export interface AdminFaqsRouteDependencies {
   readonly app: {
     readonly auth?: { verifier: TokenVerifier; store: PrincipalStore } | undefined;
-    /** API-ADM-CNT-005 / 006: Stage 3. Absent => the mutations fail closed (503). */
+    /** API-ADM-CNT-005 to 008 and 015: Stage 3. Absent => the mutations fail closed (503). */
     readonly rateLimit?: AppRateLimit | undefined;
-    /** API-ADM-CNT-003 to 006. Absent => the routes fail closed (503). */
+    /** API-ADM-CNT-003 to 008 and 015. Absent => the routes fail closed (503). */
     readonly faqItems?: FaqItemStore | undefined;
     /** SPEC-160 §36.3: the Audit of a Capability denial. Absent => the routes fail closed (503). */
     readonly capabilityDenials?: CapabilityDenialStore | undefined;
@@ -87,8 +99,8 @@ function checked<T extends z.ZodType>(schema: T, value: unknown): z.output<T> {
  * then the query and the cursor (400, never the first page) or the path, then the one read. Nothing is written but the Audit
  * of a Capability denial.
  *
- * A mutation: the guard, the body (415 / 400), [update: the path reference (400)], Stage 3 (update: on `faq_ref`; a create has
- * no resource reference), the Idempotency-Key and the store. An Audit Event that cannot be written is logged and counted once
+ * A mutation: the guard, the body (415 / 400), [update and commands: the path reference (400)], Stage 3 (on `faq_ref`; a
+ * create has no resource reference), the Idempotency-Key and the store. An Audit Event that cannot be written is logged and counted once
  * and the answer stays what the failure gives (503 or 500).
  */
 export function createAdminFaqsRoutes(dependencies: AdminFaqsRouteDependencies) {
@@ -124,11 +136,10 @@ export function createAdminFaqsRoutes(dependencies: AdminFaqsRouteDependencies) 
     if (!parsed.success) throw new ApiFailure("VALIDATION_FAILED");
     return parsed.data;
   };
+  const commandBodyOf = (c: Context<ApiEnvironment>) =>
+    publicationCommandRequestSchema.parse(c.get("validatedJson"));
   /** The claim and the Actor of a mutation; the Idempotency-Key middleware of the same Operation has run. */
-  const contextOf = (
-    c: Context<ApiEnvironment>,
-    operationId: "API-ADM-CNT-005" | "API-ADM-CNT-006",
-  ) => {
+  const contextOf = (c: Context<ApiEnvironment>, operationId: MutationOperationId) => {
     const transport = c.get("transportIdempotency");
     if (transport?.operationId !== operationId) throw new ApiFailure("INTERNAL_ERROR");
     return {
@@ -148,7 +159,7 @@ export function createAdminFaqsRoutes(dependencies: AdminFaqsRouteDependencies) 
   // SPEC-110 §50 / API-ADM-READ-004: a 500 carries no value of the row and writes no Audit Event.
   const answerOf = (
     c: Context<ApiEnvironment>,
-    operationId: "API-ADM-CNT-005" | "API-ADM-CNT-006",
+    operationId: MutationOperationId,
     result: FaqMutationResult,
   ) => {
     switch (result.kind) {
@@ -175,6 +186,43 @@ export function createAdminFaqsRoutes(dependencies: AdminFaqsRouteDependencies) 
         );
     }
   };
+  /** API-ADM-CNT-007 / 008 / 015: the chain of the update; a NOOP and a replay are 200 as a transition is. */
+  const commandRoute = (
+    operationId: "API-ADM-CNT-007" | "API-ADM-CNT-008" | "API-ADM-CNT-015",
+    command: FaqPublicationCommandInput["command"],
+  ) => ({
+    // No denialTargetRef, as for the update: the denial Audit of the FAQ Operations records no target_ref.
+    guard: guard(operationId, { ready: mutationReady }),
+    body: validateJson(publicationCommandRequestSchema),
+    param: async (c: Context<ApiEnvironment>, next: Next) => {
+      referenceOf(c);
+      await next();
+    },
+    admission: async (c: Context<ApiEnvironment>, next: Next) => {
+      const faqRef = referenceOf(c);
+      await stageThree(() => ({ faq_ref: faqRef }))(c, async () => {
+        await requireTransportIdempotency(operationId, () => ({
+          params: { faq_ref: faqRef },
+          query: {},
+          body: commandBodyOf(c),
+        }))(c, next);
+      });
+    },
+    command: async (c: Context<ApiEnvironment>) => {
+      const context = contextOf(c, operationId);
+      const { expected_updated_at: expectedUpdatedAt } = commandBodyOf(c);
+      return answerOf(
+        c,
+        operationId,
+        await changeFaqItemPublication(requireStore(), {
+          ...context,
+          faqRef: referenceOf(c),
+          command,
+          expectedUpdatedAt,
+        }),
+      ).data;
+    },
+  });
   return createAdminFaqsRpc<ApiEnvironment>({
     requestId: (c) => c.get("requestId"),
     list: {
@@ -290,5 +338,8 @@ export function createAdminFaqsRoutes(dependencies: AdminFaqsRouteDependencies) 
         ).data;
       },
     },
+    publish: commandRoute("API-ADM-CNT-007", "publish"),
+    archive: commandRoute("API-ADM-CNT-008", "archive"),
+    restoreDraft: commandRoute("API-ADM-CNT-015", "restore-draft"),
   });
 }

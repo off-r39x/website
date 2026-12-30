@@ -1454,7 +1454,8 @@
         "apps/api/src/api/routes/public.ts",
         "apps/api/src/api/services/public-content.ts",
         "packages/db/src/transactions/public-content.ts",
-        "packages/db/src/transactions/announcements.ts"
+        "packages/db/src/transactions/announcements.ts",
+        "packages/db/src/transactions/faq-items.ts"
       ],
       "test_case_ids": [
         "TC-PG-PUB-002-101",
@@ -11125,7 +11126,8 @@
       "rule_id": "SPEC-030-8.2",
       "code_paths": [
         "packages/domain/src/publication.ts",
-        "packages/db/src/transactions/announcements.ts"
+        "packages/db/src/transactions/announcements.ts",
+        "packages/db/src/transactions/faq-items.ts"
       ],
       "test_case_ids": [
         "TC-SPEC-030-8-2-001",
@@ -11143,7 +11145,9 @@
       "code_paths": [
         "packages/api-contract/src/schemas/admin-content-common.ts",
         "apps/api/src/api/routes/admin-announcements.ts",
-        "packages/api-contract/src/admin-announcements-rpc.ts"
+        "packages/api-contract/src/admin-announcements-rpc.ts",
+        "apps/api/src/api/routes/admin-faqs.ts",
+        "packages/api-contract/src/admin-faqs-rpc.ts"
       ],
       "test_case_ids": [
         "TC-SPEC-110-46-1-001",
@@ -11197,7 +11201,8 @@
         "apps/api/src/api/middleware/public-content-guard.ts",
         "packages/db/src/transactions/faq-items.ts",
         "packages/db/src/transactions/announcements.ts",
-        "apps/api/src/api/routes/admin-announcements.ts"
+        "apps/api/src/api/routes/admin-announcements.ts",
+        "apps/api/src/api/routes/admin-faqs.ts"
       ],
       "test_case_ids": [
         "TC-SEC-AZ-009-001",
@@ -12251,6 +12256,88 @@
       ],
       "test_case_ids": ["TC-PAY-CFM-001-001"],
       "notes": "PR-L1-4b confirmEntryPurchase (SPEC-110 section 32.1; UCR-150-011, UCR-070-004; plan 20261226-l1-4b-confirm-entry-purchase v2)"
+    },
+    {
+      "rule_id": "API-ADM-CNT-007",
+      "code_paths": [
+        "packages/db/src/transactions/faq-items.ts",
+        "apps/api/src/api/services/faq-items.ts",
+        "apps/api/src/api/routes/admin-faqs.ts",
+        "packages/api-contract/src/admin-faqs-rpc.ts",
+        "apps/api/src/api/routes.ts"
+      ],
+      "test_case_ids": [
+        "TC-API-ADM-CNT-007-001",
+        "TC-API-ADM-CNT-007-002",
+        "TC-API-ADM-CNT-007-003",
+        "TC-API-ADM-CNT-007-004",
+        "TC-API-ADM-CNT-007-005",
+        "TC-API-ADM-CNT-007-101",
+        "TC-API-ADM-CNT-007-102",
+        "TC-API-ADM-CNT-007-103",
+        "TC-API-ADM-CNT-007-104",
+        "TC-API-ADM-CNT-007-105",
+        "TC-API-ADM-CNT-007-106",
+        "TC-API-ADM-CNT-007-107",
+        "TC-API-ADM-CNT-007-108",
+        "TC-API-ADM-CNT-007-201",
+        "TC-API-ADM-CNT-007-202"
+      ],
+      "notes": "PR-L2-5b-3 FAQ publish / archive / restore-draft (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed)"
+    },
+    {
+      "rule_id": "API-ADM-CNT-008",
+      "code_paths": [
+        "packages/db/src/transactions/faq-items.ts",
+        "apps/api/src/api/services/faq-items.ts",
+        "apps/api/src/api/routes/admin-faqs.ts",
+        "packages/api-contract/src/admin-faqs-rpc.ts",
+        "apps/api/src/api/routes.ts"
+      ],
+      "test_case_ids": [
+        "TC-API-ADM-CNT-007-001",
+        "TC-API-ADM-CNT-007-002",
+        "TC-API-ADM-CNT-007-003",
+        "TC-API-ADM-CNT-007-004",
+        "TC-API-ADM-CNT-007-005",
+        "TC-API-ADM-CNT-007-102",
+        "TC-API-ADM-CNT-007-103",
+        "TC-API-ADM-CNT-007-104",
+        "TC-API-ADM-CNT-007-105",
+        "TC-API-ADM-CNT-007-106",
+        "TC-API-ADM-CNT-007-107",
+        "TC-API-ADM-CNT-007-108",
+        "TC-API-ADM-CNT-007-201",
+        "TC-API-ADM-CNT-007-202",
+        "TC-API-ADM-CNT-008-101"
+      ],
+      "notes": "PR-L2-5b-3 FAQ publish / archive / restore-draft (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed)"
+    },
+    {
+      "rule_id": "API-ADM-CNT-015",
+      "code_paths": [
+        "packages/db/src/transactions/faq-items.ts",
+        "apps/api/src/api/services/faq-items.ts",
+        "apps/api/src/api/routes/admin-faqs.ts",
+        "packages/api-contract/src/admin-faqs-rpc.ts",
+        "apps/api/src/api/routes.ts"
+      ],
+      "test_case_ids": [
+        "TC-API-ADM-CNT-007-001",
+        "TC-API-ADM-CNT-007-002",
+        "TC-API-ADM-CNT-007-003",
+        "TC-API-ADM-CNT-007-004",
+        "TC-API-ADM-CNT-007-005",
+        "TC-API-ADM-CNT-007-102",
+        "TC-API-ADM-CNT-007-105",
+        "TC-API-ADM-CNT-007-106",
+        "TC-API-ADM-CNT-007-107",
+        "TC-API-ADM-CNT-007-108",
+        "TC-API-ADM-CNT-007-201",
+        "TC-API-ADM-CNT-007-202",
+        "TC-API-ADM-CNT-015-101"
+      ],
+      "notes": "PR-L2-5b-3 FAQ publish / archive / restore-draft (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed)"
     }
   ]
 }
