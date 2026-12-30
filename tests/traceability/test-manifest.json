@@ -58161,9 +58161,7 @@
         "SPEC-110-46.1-10",
         "TST-GEN-004"
       ],
-      "system_invariant_ids": [
-        "INV-010-10"
-      ],
+      "system_invariant_ids": [],
       "api_operation_ids": [
         "API-ADM-CNT-007",
         "API-ADM-CNT-008",
