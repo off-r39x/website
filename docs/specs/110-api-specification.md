@@ -1252,13 +1252,40 @@ Trace: `PAY-WHK-*`, `PAY-CFM-*`, `DB-PAY-005`, `DB-PAY-008`, `REL-PAY-017`, `REL
 
 `GET /api/v1/self/entry-tickets`
 
-Capability `tickets.self.read`; owner profile relation。Order `CONFIRMED`で正規発行済みTicketだけ。
+Capability `tickets.self.read`。Profile relationをquery条件へ含む。
+
+- 対象は、検証済みPrincipalのBusiness ProfileがOwner（`SPEC-030` `BR-TKT-008`）で、Orderが `CONFIRMED` のEntry Ticketとする。Ticket Stateを問わず対象の全件を返す（`BR-TKT-007`、`SPEC-050` §18.5）。Owner条件とOrder Stateの条件は同じqueryの条件に含める（`SPEC-100` `DB-SEC-001`）。
+- Queryは §12 の `limit` と `cursor` だけとし、他のquery parameterは `400 VALIDATION_FAILED` とする。sortは §12 のOwner Entry Ticket list（`issued_at DESC, public_ref DESC`）。
+- cursorは §12 `API-QRY-005` に加え、本人のBusiness Profileに結び付けて署名する。別のBusiness Profileへ発行されたcursorは署名の不一致として `400 VALIDATION_FAILED`（`details: null`）とする。
+- `data` は §12 の `{ items, page }` とし、itemは次の形とする。
+
+```json
+{
+  "ticket_ref": "uuid",
+  "state": "VALID|USED|CANCELED|EXPIRED",
+  "offering": {"offering_ref": "uuid", "name": "購入時の名前"},
+  "order_ref": "uuid",
+  "issued_at": "YYYY-MM-DDTHH:mm:ss.sssZ"
+}
+```
+
+- `state` はBusiness DatabaseのEntry Ticket State（`SPEC-100` §24）をそのまま返し、時刻から別のStateを導かない（受付の可否は `SPEC-080` のCheck-inが判定する）。`SPEC-050` §18.6 の「受付に使用できるかどうか」は、Clientが `API-TKT-002` の `state` と `check_in` から表示し、`state` が `VALID` で `check_in` が `null` の場合だけ使用可能とする（`VALID` でCheck-inがあるTicketは、Check-inが `SPEC-080` `TQR-REC-006` により成立しないため、使用可能と表示せず、QRを受付可能として見せない）。
+- `offering.offering_ref` は `SPEC-100` §24 の経路（Ticket → 同じ `order_item_id` のEntry Allocation → source Order Itemの `entry_offering_id`）で解いたEntry Ticket OfferingのPublic Referenceとし、`offering.name` は当該Order Itemの `item_name_snapshot`（`API-ORD-003` の明細の `name` と同じ購入時のSnapshot）とする。
+- `order_ref` はTicketのOrderのPublic Reference、`issued_at` は `app.entry_tickets.issued_at`（§10）とする。
 
 ### API-TKT-002 — Entry Ticket detail
 
 `GET /api/v1/self/entry-tickets/{ticket_ref}`
 
-Owner-safe query。Response: `ticket_ref`, state, offering summary, issuance ordinalの公開不要な内部意味は漏らさない、check-in summary if used。
+Capability `tickets.self.read`。owner-safe Ticket lookup。
+
+- 対象の条件は `API-TKT-001` と同じとする。存在しないTicket、別OwnerのTicket、Orderが `CONFIRMED` でないTicketは、同じ `404 RESOURCE_NOT_FOUND` とする（§22、`BR-TKT-007`）。`ticket_ref` は §9 に従う。query parameterは読まず、未知のquery parameterがあっても応答を変えない。
+- `data` は `API-TKT-001` のitemに `check_in` を加えたものとする。`check_in` は、当該TicketのEntry Check-in（`SPEC-100` §26）があれば `{ "checked_in_at": "...Z" }`、なければ `null` とする（§39 の `check_in` と同じ形）。Ticket Stateによらず、Check-inの行の有無で決める。
+- Ticket StateとCheck-inの不整合（`SPEC-080` §43。例: `USED` でCheck-inがない、`VALID` でCheck-inがある）があっても、本Operationは保存値をそのまま返し、`500` にせず、Caseを作らず、Stateを変えない（読取りだけ）。不整合のTicketの表示は `SPEC-050` §18.6 に従う（`VALID` でCheck-inがあれば使用可能と表示しない）。不整合の検出とConsistency Reviewへの追跡（`SPEC-080` `TQR-REC-005`）は、Check-inの経路（`TQR-OUT-005`、`TQR-REC-006`）と `SPEC-150` §42 の照合（Ticket / Check-in consistency。`REL-TQR-010`）が行う。
+
+`API-TKT-001`・`002` は、時刻由来のexpirationを評価しない。`SPEC-080` §15 の手順6は `PG-MYP-006`（`API-TKT-002` の表示）にも及ぶが、Entryの入場権有効期間を定める規則がない（`SPEC-080` §33 は期間が設定される場合の扱いだけを定める。Offeringの `checkin_opens_at`・`checkin_closes_at`〔`SPEC-100` §15.1〕は受付期間であり、これを入場権有効期間とする規則はなく、`SPEC-100` §24 の `valid_from`・`valid_until` に値を設定する規則もない）ため、評価するものがない。入場権有効期間を定めるときに、`API-TKT-001`〜`003` の扱いを合わせて見直す。
+
+`API-TKT-001`・`002` は、issuance ordinal（`SPEC-100` §24）とそれから導ける番号、Internal ID、Owner・Staff・Role Assignmentの識別子、`valid_from`・`valid_until`、QR payload・token、Stripe ID、Eventの情報を返さない（§55、`UCR-110-034`）。
 
 ### API-TKT-003 — Entry QR display / provisioning
 
@@ -2864,6 +2891,7 @@ resolveConsistencyReviewCase()
 74. Sponsor Logoの管理Operation（`API-ADM-CNT-017`〜`021`）は §47.1 に従う。`display_name`・`image_url`・`link_url` はtrimしてから検証してtrim後の値を保存し、反する値（空白だけの値、lone surrogateを含む値、`SEC-WEB-026` の形に反するURL）は補正せず `400 VALIDATION_FAILED` とする。PATCHの `null` は `link_url` だけを受け付ける。管理のlist・detailはEventが0件なら `items: []`・`404` とする。作成はEventが0件なら `409 STATE_CONFLICT`（2件以上は `500`）で行・記録・Auditを作らず、省略した `link_url` は `null`、`sort_order` は `0` とする。同じ `Idempotency-Key` で同じ内容の再送は判定の順序に進まず（Eventの件数、state、`expected_updated_at`、許可origin、NOOPを判定しない）、行を変えず、記録とAuditを新たに書かずに `200` で現在の詳細を返す。PATCHは行を `FOR UPDATE` でlockし、`404`、`ARCHIVED` の `409`、`expected_updated_at` の不一致の `409`、Bodyに `image_url` があれば許可originの照合（外れは `422`）、指定した編集Fieldの値（trim後）がすべて現在と同じなら `200` のNOOP（UPDATEせず `updated_at` を進めず、lockして判定したtransactionで記録と `NOOP` のAuditを書く）、それ以外は更新の順に判定する。`publication` は行を `FOR UPDATE` でlockし、`404`、許可しないcurrent state（既に目標stateの場合を含む）の `409`、`expected_updated_at` の不一致の `409`、`PUBLISH` の保存値と許可originの再検証の `422`、遷移の順に判定し、NOOPはない。許可originの照合が要る要求は、許可originの設定が不正なら `503 TEMPORARY_UNAVAILABLE`、空の設定ならどの画像も `422` とする。`published_at` は `PUBLISH` のたびに設定し直し、他のactionとPATCHは保持する。Auditは同じtransactionで書いて失敗したらrollbackし、名称・URL・Idempotency-Key・`expected_updated_at` の値を写さず、認可を通った後の `400`・`404`・`409`・`422`・`503` と同じkeyのreplayでは書かない（`UCR-110-032`）。
 75. `API-PUR-CART-001` は、transaction Aでlock後に読めたItemのうち、販売条件の判定で `NOT_PUBLIC_OR_NOT_FOUND`（`API-PUR-ELG-001`）に当たらないItemの属するEventが2つ以上あれば（非公開と不存在の参照は比べず、応答で区別しない）、他のItemの販売条件・`currency`・§28 の名称と金額の上限の判定より先に、Order・Allocation・replay記録を残さずに `422 DOMAIN_RULE_VIOLATION`（`details: null`）とし、Eventごとに別のOrderへ分けない（`SPEC-030` `BR-ORD-021`、`UCR-030-007`）。`API-ADM-CNT-002` は、CR・LFを含む `name` を `400 VALIDATION_FAILED` で拒否し、どのfieldも変更しない（`SPEC-030` `BR-EVT-006`、`UCR-030-008`）。
 76. canonical JSON Operationは、UTF-8として正しくないbyte列（不正な先頭byte、途中で切れた多byte文字、overlong表現、surrogateのUTF-8表現を含む）を含むbodyを、U+FFFDへ置き換えて受け付けず `400 MALFORMED_REQUEST` とし、Domain state・Transport Idempotencyの記録・Auditを変えない。先頭のBOM 1つは読み飛ばし、正しい多byte文字（U+FFFDそのものを含む）は受け付ける（§13.1、`UCR-110-033`）。
+77. `API-TKT-001`・`002` は §33 の形で返し、検証済みPrincipalのBusiness ProfileがOwnerで、Orderが `CONFIRMED` のEntry Ticketだけを対象とする（Owner条件とOrder Stateの条件は同じqueryに含める）。一覧はTicket Stateを問わず全件を `issued_at DESC, public_ref DESC` で返し、`limit` と `cursor` 以外のqueryを `400` とし、cursorを本人のBusiness Profileに結び付け、別のProfileのcursorを `400 VALIDATION_FAILED` とする。詳細は、存在しない・他人の・Orderが `CONFIRMED` でないTicketを同じ `404 RESOURCE_NOT_FOUND` とし、query parameterを読まず、Check-inの行があれば `check_in` に `checked_in_at` を、なければ `null` を返す。Ticket StateとCheck-inが食い違っていても保存値を返し、`500` にせず、Caseを作らず、Stateを変えない（受付可否の表示は、`state` が `VALID` で `check_in` が `null` の場合だけ使用可能とする。`SPEC-050` §18.6）。時刻由来のexpirationは評価しない。`state` は保存値をそのまま返して時刻から導かず、`offering.name` は購入時の `item_name_snapshot` とする。issuance ordinalとそれから導ける番号、Internal ID、Owner・Staff・Role Assignmentの識別子、`valid_from`・`valid_until`、QR payload・token、Stripe ID、Eventの情報を返さない。DB障害は一覧を空の一覧に、詳細を `404` に変えず、`503 DATABASE_TEMPORARY_FAILURE` とする（§50、§51。`UCR-110-034`）。
 78. `API-WHK-001` は、Payment Bindingへ解決できないSessionの `checkout.session.completed`・`checkout.session.expired` をStripeを照会せずCaseを作らずにReceipt `REVIEW_REQUIRED`（200）とし、`completed` で取り直したSessionが `complete`・`paid` でなければ `FAILED_RETRYABLE`（500）、Payment Bindingの非activeと `mode`・金額・通貨・correlationの不一致、Order `PREPARED`、未支払側の終端のOrderでは確定せず、Case（`SPEC-150` `REL-REC-021`・`REL-REC-022`）とReceipt `REVIEW_REQUIRED`（200）を同じtransactionでcommitする。`checkout.session.expired` は `SPEC-150` `REL-PAY-019` のとおり `PROCESSED`・`REVIEW_REQUIRED`・`IGNORED`・`FAILED_RETRYABLE` とする（`UCR-150-012`）。
 
 ---
@@ -3474,6 +3502,25 @@ retry count / backoff / queue / operator RunbookはSPEC-150。本書§48.5はSPE
 - 理由: 置き換えを許すと、`SPEC-030` §9.2・`BR-SAL-010`・§46.1 などが禁じる「U+FFFDへの置き換えによる補正」が、JSONの解析より前の段階で起き、置き換えた値がbodyの検証を通れば、成功応答とともに送った値と異なる値が保存される。`SEC-API-015` はmalformed JSONをBusiness inputとして処理しないことを求めている。既存の `MALFORMED_REQUEST` の範囲を明確にするだけであり、SemVerはMINOR（受け付ける入力を狭める明確化。`UCR-030-001`、`UCR-180-004` の前例と同じ）とした。
 - 変更しない場合の影響: canonical JSON Operationで、不正なbyte列をU+FFFDへ置き換えた値が当該Operationのbodyの検証を通る場合（ProfileやSponsor Logoの表示名、Eventの名称、Announcementの題名など、文字列のfieldの値の中に不正なbyte列がある場合）、要求が `2xx` で受け付けられ、送った値と異なる値が保存されうる。置き換えた値が検証を通らない場合（Orderの取消・Checkoutのように厳密な `{}` を求めるOperationや、fieldの名前の中に不正なbyte列がある場合など）は、同じ符号化の誤りが `400 MALFORMED_REQUEST` ではなく `400 VALIDATION_FAILED` になる。実装ごとに拒否・置換の扱いが分かれる。
 - 影響を受ける可能性がある仕様書: SPEC-140（`SEC-API-015`・`022`。変更不要）、SPEC-170（Test Case IDは実装のWork Planが割り当てる。本文の変更は不要）、SPEC-200（変更不要）。
+
+### UCR-110-034 — INCORPORATED
+
+- **Status:** `INCORPORATED`。本改訂（v2.44.0）で §33 `API-TKT-001`・`API-TKT-002` と §61 Acceptance 77へ反映した（プロジェクト所有者の決定、2026-12-30。`SPEC-000` §8）。Pull Request #219 のレビューを受けて、不整合のTicketの受付可否の表示（要求7）を加え、`SPEC-050` §18.6 に反映した（`SPEC-050` v2.7.0。プロジェクト所有者の決定、2026-12-31）。新しいerror code・State・Capability・Operation・DB列は追加していない（`400 VALIDATION_FAILED`・`404 RESOURCE_NOT_FOUND`・`503 DATABASE_TEMPORARY_FAILURE` は §21 の既存のcode、`tickets.self.read` は `SPEC-060` の既存のCapabilityである）。現在の契約は本文を正とし、以下の要求はその経緯の記録である。
+- 対象: SPEC-110 §33（`API-TKT-001`、`API-TKT-002`）、§61。§9、§12（`API-QRY-005`）、§22、§24、§39、§50、§51、§56.1、`API-TKT-003` の本文は変更しない。
+- 現在の仕様（改訂前）: `API-TKT-001` は「Capability `tickets.self.read`; owner profile relation。Order `CONFIRMED` で正規発行済みTicketだけ」とだけ定め、itemの形、query parameter、cursorと本人の結び付きを定めていなかった。`API-TKT-002` は「Owner-safe query。Response: `ticket_ref`, state, offering summary, issuance ordinalの公開不要な内部意味は漏らさない、check-in summary if used」とだけ定め、key名、offering summaryの中身、Orderへの参照、時刻、check-in summaryの中身、Orderが `CONFIRMED` でないTicketの扱い、`state` を時刻から導くかを定めていなかった。`SPEC-050` §18.5・§18.6 は、Ticket種別名、Ticket State、対応OrderへのLink、受付に使用できるかどうかの表示を求めていた。
+- 要求する変更（決定）:
+  1. `API-TKT-001` の `data` は §12 の `{ items, page }` とし、itemを `{ticket_ref, state, offering: {offering_ref, name}, order_ref, issued_at}` とする。`state` は保存されたEntry Ticket Stateをそのまま返し、時刻から別のStateを導かない。`offering.name` は当該Order Itemの `item_name_snapshot` とする。
+  2. `API-TKT-002` の `data` は1のitemに `check_in`（Check-inの行があれば `{checked_in_at}`、なければ `null`。Ticket Stateによらない）を加えたものとする。
+  3. 両Operationは、issuance ordinalとそれから導ける番号、Internal ID、Owner・Staff・Role Assignmentの識別子、`valid_from`・`valid_until`、QR payload・token、Stripe ID、Eventの情報を返さない。
+  4. 対象は、検証済みPrincipalのBusiness ProfileがOwnerで、Orderが `CONFIRMED` のEntry Ticketとし、Owner条件とOrder Stateの条件を同じqueryの条件に含める。一覧はTicket Stateを問わず全件を返す。詳細は、存在しないTicket、別OwnerのTicket、Orderが `CONFIRMED` でないTicketを同じ `404 RESOURCE_NOT_FOUND` とする。
+  5. `API-TKT-001` のqueryは `limit` と `cursor` だけとし、他は `400 VALIDATION_FAILED` とする。cursorは本人のBusiness Profileに結び付け、別のProfileへ発行されたcursorは署名の不一致として `400 VALIDATION_FAILED`（`details: null`）とする（`API-ORD-001` と同じ）。
+  6. `API-TKT-002` はquery parameterを読まず、未知のquery parameterがあっても応答を変えない。
+  7. 詳細でTicket StateとCheck-inが食い違っていても（`SPEC-080` §43）、保存値をそのまま返し、`500` にせず、Caseを作らない。Clientは `state` が `VALID` で `check_in` が `null` の場合だけ受付に使用可能と表示し、`VALID` で `check_in` があるTicketを使用可能と表示しない（`SPEC-050` §18.6 に反映）。検出とConsistency Reviewへの追跡（`TQR-REC-005`）は、Check-inの経路（`TQR-OUT-005`、`TQR-REC-006`）と `SPEC-150` §42 の照合（`REL-TQR-010`）が行う。
+- 理由: PR-L1-5bが `API-TKT-001`・`002` をmountする。形と条件が決まらないと、Client（`SPEC-050` PG-MYP-005〜006）とtestがSPECから期待値を導けない（`SPEC-190` `DEV-AI-002`）。`name` を購入時のSnapshotとすることで、販売設定の変更後も注文詳細とTicketの表示が一致する（`UCR-110-019` と同じ）。Order State Machine（`SPEC-030` §11.5・§11.8）では `CONFIRMED` から出る遷移がなく、返金・取消はTicket側のStateで表すので、全StateのTicketを返せば画面は現在のStateを示せる。Entryの入場権有効期間を定める規則はなく（`SPEC-080` §33 は期間が設定される場合の扱いだけを定める。Offeringの `checkin_opens_at`・`checkin_closes_at` は受付期間であり、これを入場権有効期間とする規則はなく、`SPEC-100` §24 の `valid_from`・`valid_until` に値を設定する規則もない）、読取りでStateを導くと規則を発明することになるので、保存値を返す。本人向けの読取りは書込みを伴わないので、不整合のCaseは既存の照合に任せる。cursorを本人に結び付けることで、他人へ発行されたcursorを自分の一覧に使えない（新しいerror codeは足さず、§12 の署名の不一致に含める）。
+- 検討した別案: (1) `offering.name` をOfferingの現在の `name` とする案（「offering summary」の字義に近いが、名前の変更後に注文詳細と食い違う）。(2) itemを平らな `offering_name` とする案（`API-GDS-SELF-002` の `goods: {goods_ref, name}` と揃わない）。(3) ordinalから「n枚目」を返す案（画面が求めず、公開してよい意味の境界を新たに定める必要がある）。(4) Eventの名前・日時を加える案（画面の項目にない。必要になれば §5 のとおりadditiveに足せる）。(5) Offeringの `checkin_closes_at` 以後の `VALID` を `EXPIRED` と返す案（Check-in windowと入場権の有効期間〔`SPEC-080` §33〕を同一視する）。(6) `usable: boolean` を加える案（5と同じ時刻の判断をserverに持ち込む）。(7) Orderが `CONFIRMED` でないTicketの詳細を `500` とする案（本人に原因不明の失敗を見せ、`404` との違いで存在を推測させうる）。(8) check-in summaryを `USED` のときだけ返す案（StateとCheck-inの不整合を表示で隠す。不整合の検出とCaseは `SPEC-150` §42 の照合が担う）。(9) 詳細で不整合を検出したらCaseを作る案（本人の読取りに書込みを持ち込み、同じ不整合を照合と二重に起票しうる）。いずれも採らなかった。
+- 変更しない場合の影響: 一覧・詳細のkey、種別名の出どころ、ordinalの扱い、Check-inの中身、未確定のOrderのTicketの応答を実装が推測で決める。Webは接続先の形を決められず、`SPEC-050` の表示項目を満たせるかが実装に依存する。`API-TKT-003` とStateの扱いが食い違いうる。
+- 影響を受ける可能性がある仕様書: SPEC-050（§18.6 の「受付に使用できるかどうか」とState / Actionの表を、`state` と `check_in` で判定する形にした。v2.7.0。§18.5 は本改訂の形で満たし、変更不要）、SPEC-080（`TQR-DSP-001`〜`004` と §15 の手順。変更不要。§15 の手順6は `PG-MYP-006` にも及ぶが、Entryの入場権有効期間を定める規則がないため現時点で評価するものはない。§43 の不整合の扱いは変えない）、SPEC-150（§42 の照合、`REL-TQR-010`。変更不要）、SPEC-100（変更不要。runtimeの列単位のSELECTは実装のmigrationで足す）、SPEC-060（`tickets.self.read` は既存。変更不要）、SPEC-140（変更不要）、SPEC-170（本文の変更は不要で、Test Case IDは実装のWork Planが割り当てる）、SPEC-200（変更不要）。
+- 範囲外として残す事項: Entryの入場権有効期間の規則（定めるときに `API-TKT-001`〜`003` の時刻由来の評価を合わせて見直す）。`API-TKT-003` のQR表示の可否の判定（`VALID` でCheck-inがあるTicketにQRを返すかを含む。`SPEC-080` §16・`TQR-REC-005`。PR-L1-5cの範囲）。Karaoke・Goodsの本人向け一覧・詳細（`API-KRK-SELF-*`、`API-GDS-SELF-*`）。Webのmockの型（`offeringName` など）を本文の形へ合わせること（実装の作業）。
 
 ### UCR-070-004 — INCORPORATED（SPEC-070起票）
 
