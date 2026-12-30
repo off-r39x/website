@@ -58310,7 +58310,7 @@
         "The public FAQ list shows the FAQ only while it is PUBLISHED"
       ],
       "expected_db_postconditions": [
-        "No table other than app.faq_items changes"
+        "Of the public content and sales tables (app.events, app.faq_items, app.announcements, app.sponsor_logos, app.entry_ticket_offerings, app.goods, app.goods_inventory), only app.faq_items changes; the records and Audit Events the commands write (app.idempotency_records, app.audit_events) are outside this comparison and are checked by TC-API-ADM-CNT-007-101 to 103"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [],

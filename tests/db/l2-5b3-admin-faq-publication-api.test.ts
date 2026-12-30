@@ -337,7 +337,7 @@ async function behindRowLock(
     settled = Promise.all(start());
     await waitFor(
       async () => (await rowOrIndexLockWaiters(admin)) >= waiters,
-      "both requests wait for the row",
+      `${waiters} requests wait for the row`,
     );
     await holder.query("COMMIT");
   } finally {
@@ -955,8 +955,14 @@ describe("TC-API-ADM-CNT-007-104 concurrent commands are serialized on the row (
     wide.on("error", () => undefined);
     let settled: Response[];
     try {
+      // Open the ten connections first, so that no request is still connecting while the others wait on the row
+      // (lock_timeout is one second).
+      const opened = await Promise.all(Array.from({ length: 10 }, () => wide.connect()));
+      for (const client of opened) client.release();
       const app = appFor(wide);
-      settled = await Promise.all(
+      // SPEC-170 §61: all ten wait on the row lock before it is released, so they race on the row rather than run one
+      // after another.
+      settled = await behindRowLock(10, () =>
         Array.from({ length: 10 }, (_, i) => app.run("publish", SEEDED_WIRE, `${KEY}-c${i}`)),
       );
     } finally {
@@ -984,7 +990,7 @@ describe("TC-API-ADM-CNT-007-104 concurrent commands are serialized on the row (
 });
 
 describe("TC-API-ADM-CNT-007-105 the public FAQ list shows a FAQ only while it is PUBLISHED (BR-EVT-002, ADM-CNT-002, BR-EVT-003, SPEC-110 §46.1 の6)", () => {
-  it("TC-API-ADM-CNT-007-105 DRAFT is hidden, publish shows it, archive and restore-draft hide it, a new publish shows it again; no other table changes", async () => {
+  it("TC-API-ADM-CNT-007-105 DRAFT is hidden, publish shows it, archive and restore-draft hide it, a new publish shows it again; no other public content or sales table changes", async () => {
     await seedTarget();
     const reads = dbPackage.createPublicContentRepository(db.runtime.pool);
     const others = async () => {
