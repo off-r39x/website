@@ -456,7 +456,11 @@ describe("TC-API-ADM-CNT-002-013 PATCH /api/v1/admin/event refuses a name with C
       const r = adminEventRig();
       const res = await r.patchEvent({ name });
       await expectError(res.clone(), 400, "VALIDATION_FAILED", false, label);
-      expect(await textOf(res), label).not.toContain(BASE);
+      // Neither the base, nor the name as sent, nor the name as a JSON string (where CR and LF become \r and \n, so a
+      // name split by a break still shows up whole) reaches the response.
+      const text = await textOf(res);
+      for (const echoed of [BASE, name, JSON.stringify(name).slice(1, -1)])
+        expect(text, label).not.toContain(echoed);
       expect(r.stage3Keys(), label).toEqual([]);
       expect(storeCalls(r), label).toBe(0);
       expect(r.denials.calls, label).toEqual([]);

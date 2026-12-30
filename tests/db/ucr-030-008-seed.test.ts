@@ -86,7 +86,10 @@ describe("TC-TST-SEED-003-033 an Event name with CR or LF makes the whole run FA
       expect(outcome.errorCode).toBe("INITIAL_DATA_INPUT_INVALID");
       expect(await everyCount()).toEqual(NOTHING);
       expect(await snapshotSeededTables(admin)).toEqual(before);
-      expect(JSON.stringify(outcome)).not.toContain("合成データ");
+      // Neither a fragment, nor the name as given, nor the name as a JSON string (CR and LF as \r and \n) is in it.
+      const text = JSON.stringify(outcome);
+      for (const echoed of ["合成データ", name, JSON.stringify(name).slice(1, -1)])
+        expect(text, label).not.toContain(echoed);
     });
   }
 
