@@ -52,12 +52,16 @@ export {
   adminEventUpdateRequestSchema,
 } from "./schemas/event.ts";
 export {
+  type AdminFaqCreateRequest,
   type AdminFaqDetail,
   type AdminFaqList,
   type AdminFaqListItem,
+  type AdminFaqUpdateRequest,
+  adminFaqCreateRequestSchema,
   adminFaqDetailSchema,
   adminFaqListItemSchema,
   adminFaqListResponseSchema,
+  adminFaqUpdateRequestSchema,
   faqListQuerySchema,
   faqRefParamSchema,
 } from "./schemas/faq-admin.ts";

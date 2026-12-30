@@ -1,7 +1,9 @@
-// SPEC-110 §46 API-ADM-CNT-003 / 004 application service: the Administrator's FAQ reads. No hono, ApiFailure, routes,
+// SPEC-110 §46 API-ADM-CNT-003 / 004 / 005 / 006 application service: the Administrator's FAQ reads, create and update. No hono, ApiFailure, routes,
 // middleware or pagination here (DEV-DEP-001): the route handles the cursor, checks the response schema and maps the result to
 // HTTP. The store is a structural port; this layer does not import db. The records have the wire keys, so the response schema
-// checks the stored values as they were read (API-ADM-READ-004).
+// checks the stored values as they were read (API-ADM-READ-004). A mutation hands the store `acceptsDetail`, the response schema
+// the store asks before it commits.
+import { adminFaqDetailSchema } from "@off-r39x/api-contract";
 import type { ServiceResult } from "./result.ts";
 
 export type FaqState = "DRAFT" | "PUBLISHED" | "ARCHIVED";
@@ -19,6 +21,26 @@ export type FaqDetailRecord = FaqListItemRecord & { answer: string };
 
 export type FaqListFilter = { state?: FaqState | undefined };
 export type FaqListPosition = { sortOrder: number; faqRef: string };
+
+export type FaqClaim = {
+  principalProfileRef: string;
+  operationId: string;
+  keyDigest: Uint8Array;
+  requestDigest: Uint8Array;
+};
+type MutationContext = {
+  claim: FaqClaim;
+  actorProfileRef: string;
+  audit: { requestId: string; operationExecutionId: string };
+};
+export type FaqCreateCommand = MutationContext & { question: string; answer: string };
+export type FaqUpdateCommand = MutationContext & {
+  faqRef: string;
+  changes: { question?: string; answer?: string; sort_order?: number };
+  expectedUpdatedAt: string;
+};
+type AcceptsDetail = (detail: FaqDetailRecord) => boolean;
+type AuditWriteFailed = { status: "audit_write_failed"; failure: "temporary" | "unexpected" };
 
 /** Port. Structurally satisfied by the @off-r39x/db repository. */
 export interface FaqItemStore {
@@ -43,6 +65,32 @@ export interface FaqItemStore {
     | { kind: "not_found" }
     | { kind: "multiple_events" }
     | { kind: "unavailable" }
+  >;
+  create(input: FaqCreateCommand & { acceptsDetail: AcceptsDetail }): Promise<
+    | { status: "created" | "replay"; faq: FaqDetailRecord }
+    | {
+        status:
+          | "reused"
+          | "state_conflict"
+          | "internal"
+          | "stored_value_invalid"
+          | "commit_unknown"
+          | "unavailable";
+      }
+    | AuditWriteFailed
+  >;
+  update(input: FaqUpdateCommand & { acceptsDetail: AcceptsDetail }): Promise<
+    | { status: "updated" | "unchanged" | "replay"; faq: FaqDetailRecord }
+    | {
+        status:
+          | "reused"
+          | "not_found"
+          | "state_conflict"
+          | "stored_value_invalid"
+          | "commit_unknown"
+          | "unavailable";
+      }
+    | AuditWriteFailed
   >;
 }
 
@@ -80,4 +128,54 @@ export async function readFaqItem(
   if (result.kind === "multiple_events") return { kind: "inconsistent" };
   if (result.kind === "not_found") return { kind: "rejected", code: "RESOURCE_NOT_FOUND" };
   return { kind: "success", status: 200, data: result.faq };
+}
+
+export type FaqMutationResult =
+  /** `created` is true only for a first create (201); an update and a replay are 200. */
+  | { kind: "success"; created: boolean; data: FaqDetailRecord }
+  | {
+      kind:
+        | "reused"
+        | "not_found"
+        | "state_conflict"
+        | "internal"
+        | "stored_value_invalid"
+        | "commit_unknown"
+        | "unavailable";
+    }
+  | { kind: "audit_write_failed"; failure: "temporary" | "unexpected" };
+
+// SPEC-110 §41 API-ADM-READ-004: true or false only; no value is completed or changed.
+const acceptsDetail: AcceptsDetail = (detail) => adminFaqDetailSchema.safeParse(detail).success;
+
+type StoreResult =
+  | Awaited<ReturnType<FaqItemStore["create"]>>
+  | Awaited<ReturnType<FaqItemStore["update"]>>;
+
+function mutationResultOf(result: StoreResult): FaqMutationResult {
+  switch (result.status) {
+    case "created":
+    case "updated":
+    case "unchanged":
+    case "replay":
+      return { kind: "success", created: result.status === "created", data: result.faq };
+    case "audit_write_failed":
+      return { kind: "audit_write_failed", failure: result.failure };
+    default:
+      return { kind: result.status };
+  }
+}
+
+export async function createFaqItem(
+  store: FaqItemStore,
+  command: FaqCreateCommand,
+): Promise<FaqMutationResult> {
+  return mutationResultOf(await store.create({ ...command, acceptsDetail }));
+}
+
+export async function updateFaqItem(
+  store: FaqItemStore,
+  command: FaqUpdateCommand,
+): Promise<FaqMutationResult> {
+  return mutationResultOf(await store.update({ ...command, acceptsDetail }));
 }
