@@ -35,6 +35,7 @@ import {
   type ConfirmationStandInResult,
   confirmOrderStandIn,
 } from "../harness/db/confirmation-stand-in.ts";
+import { expectedCounterUpdatedAt } from "../harness/db/counter-updated-at.ts";
 import { entryItem, purchaseInput } from "../harness/db/entry-purchase-fixtures.ts";
 import { installSyntheticDirectory, prepareFoundationDatabase } from "../harness/db/foundation.ts";
 import { cartInput, goodsItem } from "../harness/db/goods-purchase-fixtures.ts";
@@ -503,6 +504,7 @@ describe("TC-CON-001-014 binary race: two cancellations of one Order under diffe
       entry: [{ offering: o1, quantity: 4 }],
     });
     const scope = scopeOf([order, neighbour]);
+    const before = await observeWorld(admin, scope);
     const result = await race(
       [
         releaseCall(customerCancel(order, { key: "synthetic-key-A" })),
@@ -521,17 +523,30 @@ describe("TC-CON-001-014 binary race: two cancellations of one Order under diffe
     ]) {
       expect(allocation).toMatchObject({ state: "RELEASED", released_at: row.terminal_at });
     }
+    // updated_at is greatest(the transaction's time, trunc_ms(old) + 1 ms): DB-TIM-003, DB-TIM-004 (UCR-100-007).
     expect(rowOf(after.offerings, "id", o1.id)).toMatchObject({
       held: 4,
-      updated_at: row.terminal_at,
+      updated_at: await expectedCounterUpdatedAt(
+        admin,
+        row.terminal_at as string,
+        rowOf(before.offerings, "id", o1.id).updated_at as string,
+      ),
     });
     expect(rowOf(after.offerings, "id", o2.id)).toMatchObject({
       held: 0,
-      updated_at: row.terminal_at,
+      updated_at: await expectedCounterUpdatedAt(
+        admin,
+        row.terminal_at as string,
+        rowOf(before.offerings, "id", o2.id).updated_at as string,
+      ),
     });
     expect(rowOf(after.inventories, "goods_id", g1.id)).toMatchObject({
       held: 0,
-      updated_at: row.terminal_at,
+      updated_at: await expectedCounterUpdatedAt(
+        admin,
+        row.terminal_at as string,
+        rowOf(before.inventories, "goods_id", g1.id).updated_at as string,
+      ),
     });
     expect(after.records, "the winner and the no-op success both left a record").toHaveLength(2);
     expect(await counterMismatches(admin, scope)).toEqual([]);

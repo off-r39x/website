@@ -67,6 +67,8 @@ export interface StoredLogo {
   updatedAt: string;
   /** Microseconds, UTC: the stored `updated_at` (for the cases that tell a millisecond from a microsecond). */
   updatedAtMicro: string;
+  /** Microseconds, UTC: the stored `published_at`, or null (for the cases that tell a kept one from a new one). */
+  publishedAtMicro: string | null;
 }
 
 const WIRE = `'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'`;
@@ -80,7 +82,8 @@ export async function storedLogos(admin: Client): Promise<StoredLogo[]> {
               to_char(published_at AT TIME ZONE 'UTC', ${WIRE}) AS published_at,
               to_char(created_at AT TIME ZONE 'UTC', ${WIRE}) AS created_at,
               to_char(updated_at AT TIME ZONE 'UTC', ${WIRE}) AS updated_at,
-              to_char(updated_at AT TIME ZONE 'UTC', ${MICRO}) AS updated_at_micro
+              to_char(updated_at AT TIME ZONE 'UTC', ${MICRO}) AS updated_at_micro,
+              to_char(published_at AT TIME ZONE 'UTC', ${MICRO}) AS published_at_micro
          FROM app.sponsor_logos ORDER BY id`,
     )
   ).rows as {
@@ -94,6 +97,7 @@ export async function storedLogos(admin: Client): Promise<StoredLogo[]> {
     created_at: string;
     updated_at: string;
     updated_at_micro: string;
+    published_at_micro: string | null;
   }[];
   return rows.map((row) => ({
     ref: row.ref,
@@ -106,6 +110,7 @@ export async function storedLogos(admin: Client): Promise<StoredLogo[]> {
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     updatedAtMicro: row.updated_at_micro,
+    publishedAtMicro: row.published_at_micro,
   }));
 }
 
@@ -141,9 +146,13 @@ export async function readSideCounts(
   ).rows[0] as { logos: number; audits: number; records: number };
 }
 
-// ---- PR-L2-5d-2: the Audit Events and the replay records of API-ADM-CNT-019 / 020 --------------------------------------
+// ---- PR-L2-5d-2 / 5d-3: the Audit Events and the replay records of API-ADM-CNT-019 / 020 / 021 ------------------------
 
-export const LOGO_MUTATION_OPERATIONS = ["API-ADM-CNT-019", "API-ADM-CNT-020"] as const;
+export const LOGO_MUTATION_OPERATIONS = [
+  "API-ADM-CNT-019",
+  "API-ADM-CNT-020",
+  "API-ADM-CNT-021",
+] as const;
 
 /** Makes the runtime role unable to insert an Audit Event while `work` runs (FP.AUDIT.INSERT_FAILURE: 42501). */
 export async function withoutAuditInsert<T>(admin: Client, work: () => Promise<T>): Promise<T> {
@@ -162,11 +171,11 @@ export async function auditText(admin: Client): Promise<string> {
   );
 }
 
-/** Whether every Audit Event of the Logo carries the transaction timestamp of the row's `created_at` or `updated_at`. */
+/** Whether every Audit Event of the Logo carries the transaction timestamp of the row's named time column. */
 export async function logoAuditSharesTransaction(
   admin: Client,
   logoRef: string,
-  column: "created_at" | "updated_at",
+  column: "created_at" | "updated_at" | "published_at",
   operationId: (typeof LOGO_MUTATION_OPERATIONS)[number],
 ): Promise<boolean> {
   const rows = (
@@ -192,6 +201,51 @@ export async function setLogoColumn(
     [logoRef, value],
   );
   if (result.rowCount !== 1) throw new Error("Expected exactly one Sponsor Logo");
+}
+
+/**
+ * Writes one stored time as the setup identity (`infinity` and years past 9999 included: no CHECK holds the range); the other
+ * columns are left as they are.
+ */
+export async function setLogoTime(
+  admin: Client,
+  logoRef: string,
+  column: "published_at" | "updated_at",
+  value: string,
+): Promise<void> {
+  const result = await admin.query(
+    `UPDATE app.sponsor_logos SET ${column} = $2::timestamptz WHERE public_ref = $1::uuid`,
+    [logoRef, value],
+  );
+  if (result.rowCount !== 1) throw new Error("Expected exactly one Sponsor Logo");
+}
+
+/**
+ * A pool whose clients run COMMIT on PostgreSQL and then lose its answer (ECONNRESET, no SQLSTATE), so the outcome is unknown to
+ * the caller although the change is durable (FP.DB.AFTER_COMMIT_SENT_BEFORE_ACK; the frame level proxy cannot carry TLS).
+ */
+export function commitAcknowledgementLoss(pool: Pool) {
+  let lost = 0;
+  const lose = (client: PoolClient): PoolClient =>
+    new Proxy(client, {
+      get(target, property) {
+        const member: unknown = Reflect.get(target, property, target);
+        if (typeof member !== "function") return member;
+        if (property !== "query") return member.bind(target);
+        return async (...args: unknown[]) => {
+          const result = await Reflect.apply(member, target, args);
+          if (args[0] === "COMMIT") {
+            lost += 1;
+            throw Object.assign(new Error("synthetic connection reset"), { code: "ECONNRESET" });
+          }
+          return result;
+        };
+      },
+    });
+  return {
+    pool: { connect: async () => lose(await pool.connect()) } as unknown as Pool,
+    lost: () => lost,
+  };
 }
 
 export interface AuditConnectionLoss {

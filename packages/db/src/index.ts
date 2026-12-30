@@ -38,6 +38,8 @@ export type {
   SponsorLogoList,
   SponsorLogoListFilter,
   SponsorLogoListPage,
+  SponsorLogoPublicationInput,
+  SponsorLogoPublicationResult,
   SponsorLogoRow,
   SponsorLogoStateValue,
   SponsorLogoTransportClaim,

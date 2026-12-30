@@ -34,6 +34,7 @@ import {
 } from "../../packages/db/src/index.ts";
 import { observeDatabase } from "../../packages/db/src/observability.ts";
 import { startCommitAcknowledgementDropProxy } from "../harness/db/commit-proxy.ts";
+import { expectedCounterUpdatedAt } from "../harness/db/counter-updated-at.ts";
 import { createFakePool } from "../harness/db/fake-pool.ts";
 import { installSyntheticDirectory, prepareFoundationDatabase } from "../harness/db/foundation.ts";
 import {
@@ -279,8 +280,15 @@ describe("TC-DB-ENT-001-002 releasing an Entry Order: HELD -> RELEASED, each cou
     }
     expect(counters(after, "offerings", o1.id)).toEqual({ held: 4, committed: 0 });
     expect(counters(after, "offerings", o2.id)).toEqual({ held: 0, committed: 0 });
-    expect(rowOf(after.offerings, "id", o1.id).updated_at).toBe(terminalAt);
-    expect(rowOf(after.offerings, "id", o2.id).updated_at).toBe(terminalAt);
+    // updated_at is greatest(the transaction's time, trunc_ms(old) + 1 ms): DB-TIM-003, DB-TIM-004 (UCR-100-007).
+    for (const offering of [o1, o2])
+      expect(rowOf(after.offerings, "id", offering.id).updated_at).toBe(
+        await expectedCounterUpdatedAt(
+          admin,
+          terminalAt,
+          rowOf(before.offerings, "id", offering.id).updated_at as string,
+        ),
+      );
     // Untouched: the other Offering and the neighbour's Order and Allocation.
     expect(rowOf(after.offerings, "id", untouched.id)).toEqual(
       rowOf(before.offerings, "id", untouched.id),
@@ -632,7 +640,15 @@ describe("TC-DB-GDS-004-002 releasing a Goods Order lowers held_quantity of the 
     const { terminalAt } = expectReleaseWrites(before, after, order.id, "CANCELED", { t0, t1 });
     expect(counters(after, "inventories", g1.id)).toEqual({ held: 2, committed: 0 });
     const inventory = rowOf(after.inventories, "goods_id", g1.id);
-    expect(inventory).toMatchObject({ capacity: 20, updated_at: terminalAt });
+    // updated_at is greatest(the transaction's time, trunc_ms(old) + 1 ms): DB-TIM-003, DB-TIM-004 (UCR-100-007).
+    expect(inventory).toMatchObject({
+      capacity: 20,
+      updated_at: await expectedCounterUpdatedAt(
+        admin,
+        terminalAt,
+        rowOf(before.inventories, "goods_id", g1.id).updated_at as string,
+      ),
+    });
     expect(rowOf(after.inventories, "goods_id", g2.id)).toEqual(
       rowOf(before.inventories, "goods_id", g2.id),
     );

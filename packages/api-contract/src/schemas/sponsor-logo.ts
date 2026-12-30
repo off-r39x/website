@@ -26,7 +26,7 @@ const storedUrlSchema = z
 const storedTimestampSchema = isoUtcTimestampSchema.refine((value) => !value.startsWith("0000-"));
 
 /**
- * SPEC-110 §47.1 Sponsor Logo detail (API-ADM-CNT-017 / 018, and the answer of 019 / 020): nine keys, all required, strict. No Internal ID and no Event
+ * SPEC-110 §47.1 Sponsor Logo detail (API-ADM-CNT-017 / 018, and the answer of 019 to 021): nine keys, all required, strict. No Internal ID and no Event
  * (SPEC-110 §8, §55). `link_url` and `published_at` are nullable, never optional. A PUBLISHED Logo has `published_at`.
  */
 export const adminSponsorLogoDetailSchema = z
@@ -89,6 +89,13 @@ export const sponsorLogoUpdateRequestSchema = z
       body.sort_order !== undefined,
   );
 export type SponsorLogoUpdateRequest = z.infer<typeof sponsorLogoUpdateRequestSchema>;
+
+/** SPEC-110 §47.1 body of API-ADM-CNT-021. The actions are those of @off-r39x/domain (this package does not import it). */
+export const sponsorLogoPublicationRequestSchema = z.strictObject({
+  action: z.enum(["PUBLISH", "UNPUBLISH", "ARCHIVE", "RESTORE_DRAFT"]),
+  expected_updated_at: expectedUpdatedAtSchema,
+});
+export type SponsorLogoPublicationRequest = z.infer<typeof sponsorLogoPublicationRequestSchema>;
 
 /** SPEC-110 §12 list envelope of API-ADM-CNT-017. */
 export const adminSponsorLogoListResponseSchema = listDataSchema(adminSponsorLogoDetailSchema);

@@ -26,6 +26,7 @@ import {
 } from "../../packages/db/src/index.ts";
 import { observeDatabase } from "../../packages/db/src/observability.ts";
 import { startCommitAcknowledgementDropProxy } from "../harness/db/commit-proxy.ts";
+import { expectedCounterUpdatedAt } from "../harness/db/counter-updated-at.ts";
 import {
   installCapacityOverrunFault,
   installSecondAllocationFault,
@@ -179,8 +180,15 @@ describe("TC-DB-ENT-002-001 a successful purchase writes the Order, Items, Alloc
     expect(after.records).toBe(before.records + 1);
     const [afterO, afterUntouched] = after.offerings;
     expect(afterO).toMatchObject({ id: o.id, held: 2, committed: 0 });
-    expect(afterO?.updatedAt, "updated_at is the transaction's time (DB-TIM-003)").toBe(
-      seen.order.created_at,
+    expect(
+      afterO?.updatedAt,
+      "updated_at is greatest(the transaction's time, trunc_ms(old) + 1 ms): DB-TIM-003, DB-TIM-004 (UCR-100-007)",
+    ).toBe(
+      await expectedCounterUpdatedAt(
+        admin,
+        seen.order.created_at as string,
+        before.offerings.find((row) => row.id === o.id)?.updatedAt as string,
+      ),
     );
     expect(afterUntouched).toEqual(before.offerings.find((row) => row.id === untouched.id));
 
