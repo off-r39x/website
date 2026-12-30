@@ -199,7 +199,7 @@ Checkout SessionとOrderのcorrelationはServer-sideで次を満たす。
 
 1. Checkout Attemptは1 Orderへ所属する。
 2. Stripe Checkout Session IDはPayment BindingとしてBusiness Databaseへ保存される。
-3. Stripeへ渡す `client_reference_id` およびmetadataには、Serverが生成・選択した不透明なOrder referenceを補助correlation値として設定してよい。
+3. Stripeへ渡す `client_reference_id` と `metadata.order_ref` にはOrderの `public_ref` を、`metadata.checkout_attempt_ref` にはCheckout Attemptの `public_ref` を、Serverが補助correlation値として設定する（Webhookでの照合は `SPEC-150` `REL-PAY-018` の `SESSION_CORRELATION_MISMATCH`。値がない場合も不一致とする。`UCR-150-012`）。
 4. `client_reference_id` / metadataだけを権威あるOrder lookupとして使用しない。
 5. WebhookではまずStripe Session IDに対応するServer-side Payment Bindingを解決する。
 6. metadata / client referenceは、Bindingとの不一致検出に使用する防御的なcross-checkであり、Bindingを上書きする入力ではない。
@@ -1014,7 +1014,7 @@ CSRF / CORS / CSP / rate limit / secret rotation / key management等の詳細は
 
 `SPEC-150` `UCR-150-011`（Business Confirmation transactionの前提とConsistency Review Case）を、v2.7.0 で §19 `PAY-WHK-017` へ反映した。§19 の11・12は、transactionの前ではなく、確定のtransactionがlockの後に `SPEC-150` `REL-PAY-017` で確かめる（Pull Request #173 のレビューを受けて、§19 の「すべて検証できるまでBusiness Confirmationへ進めない」と、transactionの中でCaseを記録する規則の順序を合わせた）。要求・理由・検討した別案は `SPEC-150` §67 に記録した。
 
-`SPEC-150` `UCR-150-012`（Webhookで確定しない分岐のCase・Receipt・Order）を、v2.8.0 で §10 `PAY-CHK-005`、§18 `PAY-WHK-013`、§19（4・6・7の扱いと `PAY-WHK-015`）、§20（`PREPARED` の扱い、`REVIEW_REQUIRED` の箇条、矛盾の定義）へ反映した。Order State、Event set、`PAY-CFM-015` の一時失敗は変えない。要求・理由・検討した別案は `SPEC-150` §67 に記録した。
+`SPEC-150` `UCR-150-012`（Webhookで確定しない分岐のCase・Receipt・Order）を、v2.8.0 で §10（3のcorrelationの値を必須にした。`PAY-CHK-005`）、§18 `PAY-WHK-013`、§19（4・6・7の扱いと `PAY-WHK-015`）、§20（`PREPARED` の扱い、`REVIEW_REQUIRED` の箇条、矛盾の定義）へ反映した。Order State、Event set、`PAY-CFM-015` の一時失敗は変えない。要求・理由・検討した別案は `SPEC-150` §67 に記録した。
 
 `SPEC-140` `UCR-140-005`（署名検証の成功の後の拒否）を、v2.5.0 で §17.1 手順3、§19 の2、`PAY-WHK-015`、§54 項目34へ反映した。`livemode` の不一致は §17.1 手順3でReceiptを作らずに拒否し、Reviewへ送らない。amount / currency / correlationの不一致のReviewは変えない。要求・理由・検討した別案は `SPEC-140` §101.11 に記録した。
 
