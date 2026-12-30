@@ -38005,7 +38005,7 @@
       ],
       "expected_db_postconditions": [
         "One orders row (customer = the Principal's Profile, cause key = the input, confirmed_at and terminal_at NULL), one order_items row per Item (line_total = total), one HELD Allocation per Item with the Item's quantity and held_at = the Order's created_at",
-        "Each Offering counter rises once by its quantity, committed_quantity is unchanged, updated_at equals the transaction's time, an untouched Offering is unchanged; one idempotency record with result_ref_type ORDER and [order_ref]"
+        "Each Offering counter rises once by its quantity, committed_quantity is unchanged, updated_at equals greatest(the transaction's time, its old value truncated to the millisecond + 1 ms) (DB-TIM-004), an untouched Offering is unchanged; one idempotency record with result_ref_type ORDER and [order_ref]"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [],
@@ -40721,7 +40721,7 @@
         "An Entry Order of two Offerings is released: both HELD Allocations become RELEASED and the Order becomes CANCELED, in one call; the result counts 2 Entry Allocations, 0 Goods Allocations and 0 Goods Order Items (the CLAIM_IN_RELEASE input of a PREPARED cancellation)"
       ],
       "expected_db_postconditions": [
-        "Each Allocation has released_at equal to the Order's terminal_at (the transaction time, between two database clock readings) and committed_at NULL; each Offering held_quantity fell by exactly the quantity (a neighbour's share stays), committed_quantity and capacity are unchanged, updated_at is the transaction time",
+        "Each Allocation has released_at equal to the Order's terminal_at (the transaction time, between two database clock readings) and committed_at NULL; each Offering held_quantity fell by exactly the quantity (a neighbour's share stays), committed_quantity and capacity are unchanged, updated_at is greatest(the transaction's time, its old value truncated to the millisecond + 1 ms) (DB-TIM-004)",
         "The Order keeps its owner, Purpose, currency, total and created_at, confirmed_at stays NULL, updated_at equals terminal_at; Order Items, the other Offering and the neighbour's Order and Allocation are unchanged; one idempotency record API-ORD-002 / ORDER / [order_ref] with the key and request digests",
         "No audit_events row and no notification_requests row is written; no Provider is called at this layer (the Provider check is a caller-supplied input; TST-CON-003: not applicable)"
       ],
@@ -40787,7 +40787,7 @@
         "A Goods-only Order is released: the Goods Allocation becomes RELEASED, the Order CANCELED and its PENDING_PAYMENT Goods Order Item CANCELED (the same holds for a server job's EXPIRED and PAYMENT_FAILED)"
       ],
       "expected_db_postconditions": [
-        "Inventory held_quantity fell by the quantity (a neighbour's share stays), committed_quantity and saleable_capacity are unchanged, updated_at is the transaction time; another Goods whose Allocation is COMMITTED keeps both counters; held and committed equal the Allocations",
+        "Inventory held_quantity fell by the quantity (a neighbour's share stays), committed_quantity and saleable_capacity are unchanged, updated_at is greatest(the transaction's time, its old value truncated to the millisecond + 1 ms) (DB-TIM-004); another Goods whose Allocation is COMMITTED keeps both counters; held and committed equal the Allocations",
         "Goods Order Items: this Order's PENDING_PAYMENT Items become CANCELED with updated_at = the transaction time (UCR-030-003, SPEC-030 section 16.3, BR-GDS-006), every other column and every Item in another state or of another Order is unchanged, and no goods_handoffs row is created (not even VOID); a CONFIRMED Order's FULFILLABLE Item is not touched"
       ],
       "expected_provider_postconditions": [],
@@ -41779,7 +41779,7 @@
         "Binary race (N=2, different keys): exactly one released and one already_released"
       ],
       "expected_db_postconditions": [
-        "Every Allocation's released_at and every counter row's updated_at equal the Order's terminal_at (written once); each counter fell once; both calls left a record; no 40P01 in the retry log or the thrown errors, and pg_stat_database.deadlocks did not rise",
+        "Every Allocation's released_at equals the Order's terminal_at and every counter row's updated_at equals greatest(terminal_at, its old value truncated to the millisecond + 1 ms) (DB-TIM-004) (written once); each counter fell once; both calls left a record; no 40P01 in the retry log or the thrown errors, and pg_stat_database.deadlocks did not rise",
         "No audit_events row and no notification_requests row is written; no Provider is called at this layer (the Provider check is a caller-supplied input; TST-CON-003: not applicable)"
       ],
       "expected_provider_postconditions": [],
@@ -42148,7 +42148,7 @@
         "A Goods-only Cart is created as a PREPARED GOODS_PURCHASE Order whose price, currency and name are the Goods'; the Items follow the input order (line_no) and the total is the sum of the line totals"
       ],
       "expected_db_postconditions": [
-        "One orders row (PREPARED, GOODS_PURCHASE, customer and cause key as input, confirmed_at and terminal_at null), its order_items (goods_id only, entry_offering_id null), one goods_order_items row per Item (PENDING_PAYMENT, order_purpose and customer equal to the Order's) and one HELD goods_sales_allocations row per Item with the Item's quantity and held_at = the Order's created_at; the Inventory held_quantity rises once per Goods and its updated_at is the transaction's time, committed_quantity is unchanged; the goods row (updated_at included) is unchanged; the replay record is ORDER with the Order reference; a later change of the Goods price or name leaves the Item snapshot"
+        "One orders row (PREPARED, GOODS_PURCHASE, customer and cause key as input, confirmed_at and terminal_at null), its order_items (goods_id only, entry_offering_id null), one goods_order_items row per Item (PENDING_PAYMENT, order_purpose and customer equal to the Order's) and one HELD goods_sales_allocations row per Item with the Item's quantity and held_at = the Order's created_at; the Inventory held_quantity rises once per Goods and its updated_at is greatest(the transaction's time, its old value truncated to the millisecond + 1 ms) (DB-TIM-004), committed_quantity is unchanged; the goods row (updated_at included) is unchanged; the replay record is ORDER with the Order reference; a later change of the Goods price or name leaves the Item snapshot"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [],
@@ -57025,6 +57025,81 @@
         "The Offering updated_at advances even at millisecond precision"
       ],
       "expected_db_postconditions": ["updated_at equals the old millisecond plus one"],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-DB-TIM-004-007",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": ["DB-TIM-003", "DB-TIM-004"],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Real PG17 database over verified TLS (TEST_DATABASE_URL and TEST_DATABASE_CA; the case fails, it does not skip, without them); the purchase and the release run as app_api_runtime; Event, an Entry Ticket Offering, Business Profile and the old updated_at are written by the administrator connection (tests/harness/db/entry-purchase-fixtures.ts, order-release-fixtures.ts) and every result is read back on it; synthetic data only",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "A purchase start and a release of the Offering's Order succeed (created, then released)"
+      ],
+      "expected_db_postconditions": [
+        "From updated_at 2099-01-01 00:00:00.123456+00 the purchase writes held_quantity 2 and updated_at 2099-01-01 00:00:00.124+00, and the release writes held_quantity 0 and updated_at 2099-01-01 00:00:00.125+00 (greatest(transaction_timestamp(), trunc_ms(old) + 1 ms)), each later than the Order's created_at / terminal_at; transaction_timestamp() alone would move it back"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-DB-TIM-004-008",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": ["DB-TIM-003", "DB-TIM-004"],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Real PG17 database over verified TLS (TEST_DATABASE_URL and TEST_DATABASE_CA; the case fails, it does not skip, without them); the purchase and the release run as app_api_runtime; Event, Goods with its Inventory, Business Profile and the old updated_at are written by the administrator connection (tests/harness/db/entry-purchase-fixtures.ts, goods-purchase-fixtures.ts, order-release-fixtures.ts) and every result is read back on it; synthetic data only",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "A Cart purchase start of the Goods and a release of its Order succeed (created, then released)"
+      ],
+      "expected_db_postconditions": [
+        "From Inventory updated_at 2099-01-01 00:00:00.123456+00 the purchase writes held_quantity 2 and updated_at 2099-01-01 00:00:00.124+00, and the release writes held_quantity 0 and updated_at 2099-01-01 00:00:00.125+00, each later than the Order's created_at / terminal_at; the goods row is unchanged"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-DB-TIM-004-009",
+      "level": "Concurrency",
+      "suite": "db",
+      "upstream_rule_ids": ["DB-TIM-004", "TST-CON-001"],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Real PG17 database over verified TLS (TEST_DATABASE_URL and TEST_DATABASE_CA; the case fails, it does not skip, without them); only the purchase runs as app_api_runtime (no release); Event, an Entry Ticket Offering and Business Profile are written by the administrator connection (tests/harness/db/entry-purchase-fixtures.ts) and every result is read back on it; a setup session (administrator) holds the Offering FOR UPDATE until the purchase backend is reported waiting on a lock in pg_stat_activity, then writes updated_at and commits; synthetic data only",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": "Barrier: a setup session holds the Offering row lock; released after pg_stat_activity reports the purchase backend waiting (no sleep, no random seed)",
+      "fault_points": ["row_lock_held"],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "The purchase that waited for the row lock succeeds (created)"
+      ],
+      "expected_db_postconditions": [
+        "While the purchase waits, the holder sets updated_at to trunc_ms(the purchase's xact_start) + 200 us and commits; the purchase then writes held_quantity 2 and updated_at = that millisecond + 1 ms, so the millisecond read before the purchase no longer matches (transaction_timestamp() alone would keep it)"
+      ],
       "expected_provider_postconditions": [],
       "expected_observability": [],
       "sensitivity_class": "synthetic",

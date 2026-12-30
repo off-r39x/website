@@ -29,6 +29,7 @@ import {
 } from "../../packages/db/src/index.ts";
 import { observeDatabase } from "../../packages/db/src/observability.ts";
 import { startCommitAcknowledgementDropProxy } from "../harness/db/commit-proxy.ts";
+import { expectedCounterUpdatedAt } from "../harness/db/counter-updated-at.ts";
 import {
   digestOf,
   entryItem,
@@ -218,8 +219,15 @@ describe("TC-DB-GDS-003-002 a Goods purchase writes the Order, Items, Goods Orde
     expect(after.records).toBe(before.records + 1);
     const [afterG, afterUntouched] = after.inventories;
     expect(afterG).toMatchObject({ id: g.id, held: 2, committed: 0 });
-    expect(afterG?.updatedAt, "updated_at is the transaction's time (DB-TIM-003)").toBe(
-      seen.order.created_at,
+    expect(
+      afterG?.updatedAt,
+      "updated_at is greatest(the transaction's time, trunc_ms(old) + 1 ms): DB-TIM-003, DB-TIM-004 (UCR-100-007)",
+    ).toBe(
+      await expectedCounterUpdatedAt(
+        admin,
+        seen.order.created_at as string,
+        before.inventories.find((row) => row.id === g.id)?.updatedAt as string,
+      ),
     );
     expect(afterUntouched).toEqual(before.inventories.find((row) => row.id === untouched.id));
     expect(after.goodsRows, "no goods row is changed by a purchase (not even updated_at)").toEqual(
