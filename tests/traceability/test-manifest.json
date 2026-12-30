@@ -55020,9 +55020,7 @@
         "UCR-030-008"
       ],
       "system_invariant_ids": [],
-      "api_operation_ids": [
-        "API-ADM-CNT-002"
-      ],
+      "api_operation_ids": ["API-ADM-CNT-002"],
       "db_constraint_names": [],
       "preconditions": "Static import of @off-r39x/api-contract and the API route registry; synthetic values only; no network, database or environment variables",
       "fixture_ids": [],
