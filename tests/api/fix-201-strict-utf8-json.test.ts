@@ -15,7 +15,7 @@ import {
   ORDER_REF as CHECKOUT_ORDER_REF,
   checkoutRig,
 } from "../harness/api/checkout-continuation-rig.ts";
-import { faqRecord, faqRig } from "../harness/api/faq-rig.ts";
+import { type FaqPublicationCommandLike, faqRecord, faqRig } from "../harness/api/faq-rig.ts";
 import {
   ORDER_REF as CANCEL_ORDER_REF,
   type createRecordingCancellationStore,
@@ -64,6 +64,21 @@ type Probe = {
   /** Asserts that nothing past the JSON guard was called (no read, no write, no Stage 3, no Provider). */
   untouched(label: string): void;
 };
+
+/** API-ADM-CNT-007 / 008 / 015 (PR-L2-5b-3): a U+FFFD replacement would give an unknown key, 400 VALIDATION_FAILED. */
+async function faqCommandProbe(command: FaqPublicationCommandLike): Promise<Probe> {
+  const r = faqRig();
+  return {
+    send: (body) => r.publicationRaw(command, faqRecord(1).faq_ref, body),
+    untouched: (label) => {
+      expect(r.faqs.publicationCalls, `${label} command`).toEqual([]);
+      expect(r.faqs.createCalls, `${label} create`).toEqual([]);
+      expect(r.faqs.updateCalls, `${label} update`).toEqual([]);
+      expect(r.faqs.readCalls, `${label} read`).toEqual([]);
+      expect(r.stage3Keys(), `${label} stage 3`).toEqual([]);
+    },
+  };
+}
 
 /** API-ADM-CNT-013 / 014 / 016 (PR-L2-5c-3): a U+FFFD replacement would give an unknown key, 400 VALIDATION_FAILED. */
 async function announcementCommandProbe(
@@ -272,6 +287,21 @@ const OPERATIONS: readonly [operation: string, template: string, probe: () => Pr
         },
       };
     },
+  ],
+  [
+    "API-ADM-CNT-007 POST /admin/faqs/{ref}/publish",
+    '{"expected_updated_at":"2026-12-04T00:00:00.001Z","a@@b":1}',
+    () => faqCommandProbe("publish"),
+  ],
+  [
+    "API-ADM-CNT-008 POST /admin/faqs/{ref}/archive",
+    '{"expected_updated_at":"2026-12-04T00:00:00.001Z","a@@b":1}',
+    () => faqCommandProbe("archive"),
+  ],
+  [
+    "API-ADM-CNT-015 POST /admin/faqs/{ref}/restore-draft",
+    '{"expected_updated_at":"2026-12-04T00:00:00.001Z","a@@b":1}',
+    () => faqCommandProbe("restore-draft"),
   ],
   [
     "API-ADM-CNT-011 POST /admin/announcements",
