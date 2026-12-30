@@ -20898,7 +20898,10 @@
         "API-ADM-CNT-020",
         "API-ADM-CNT-013",
         "API-ADM-CNT-014",
-        "API-ADM-CNT-016"
+        "API-ADM-CNT-016",
+        "API-ADM-CNT-007",
+        "API-ADM-CNT-008",
+        "API-ADM-CNT-015"
       ],
       "db_constraint_names": [],
       "preconditions": "Synthetic createApp harnesses of each Operation with recording stores and the in-memory rate limit; no database or Provider",
@@ -22441,7 +22444,8 @@
         "PR-L2-5d-1: GET /api/v1/admin/sponsor-logos (API-ADM-CNT-017) and GET /api/v1/admin/sponsor-logos/:logo_ref (API-ADM-CNT-018) are the 41st and 42nd templates, so the list has 42 templates in all (40 with the four Karaoke templates of PR-GK-5; rows 4m and 4n); the change is by the specification (new Operations), not by the implementation",
         "PR-L2-5a: GET and PATCH /api/v1/admin/event (API-ADM-CNT-001 / 002, UCR-110-030) share one http_route template, the 45th, so the list has 45 templates in all (44 with the Sponsor Logo templates of PR-L2-5d-1 and the Announcement templates of PR-L2-5c-1; rows 4o and 4p, a 403 for a verified Principal with no Role); the change is by the specification (new Operations), not by the implementation",
         "PR-L2-5c-1: http_route takes 44 templates with GET /api/v1/admin/announcements and GET /api/v1/admin/announcements/:announcement_ref (after the two Sponsor Logo templates of PR-L2-5d-1)",
-        "PR-L2-5b-1: GET /api/v1/admin/faqs (API-ADM-CNT-003) and GET /api/v1/admin/faqs/:faq_ref (API-ADM-CNT-004) are the 46th and 47th templates, so the list has 47 templates in all (with the Sponsor Logo templates of PR-L2-5d-1, the Announcement templates of PR-L2-5c-1 and the admin Event template of PR-L2-5a; rows 4q and 4r, a FAQ list and a FAQ detail 403 for a verified Principal with no Role); the change is by the specification (new Operations), not by the implementation"
+        "PR-L2-5b-1: GET /api/v1/admin/faqs (API-ADM-CNT-003) and GET /api/v1/admin/faqs/:faq_ref (API-ADM-CNT-004) are the 46th and 47th templates, so the list has 47 templates in all (with the Sponsor Logo templates of PR-L2-5d-1, the Announcement templates of PR-L2-5c-1 and the admin Event template of PR-L2-5a; rows 4q and 4r, a FAQ list and a FAQ detail 403 for a verified Principal with no Role); the change is by the specification (new Operations), not by the implementation",
+        "PR-L2-5b-3: POST /api/v1/admin/faqs/:faq_ref/publish, /archive and /restore-draft (API-ADM-CNT-007 / 008 / 015) are three new templates, so the list has 53 templates in all (rows 4ac, 4ad and 4ae, a 403 for a verified Principal with no Role); the change is by the specification (new Operations), not by the implementation"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -55491,7 +55495,7 @@
       "fault_points": [],
       "expected_http": null,
       "expected_domain_postconditions": [
-        "AppType has GET /api/v1/admin/faqs and /:faq_ref with the query names state, limit and cursor, the faq_ref parameter and the envelope of the response schemas; the builder createAdminFaqsRpc is exported and only GET and POST on the list and GET and PATCH on the detail are mounted under /api/v1/admin/faqs"
+        "AppType has GET /api/v1/admin/faqs and /:faq_ref with the query names state, limit and cursor, the faq_ref parameter and the envelope of the response schemas; the builder createAdminFaqsRpc is exported and only GET and POST on the list, GET and PATCH on the detail and POST on the publish, archive and restore-draft command paths (PR-L2-5b-3) are mounted under /api/v1/admin/faqs"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -57805,6 +57809,713 @@
         "state, published_at, faq_ref, event_id, updated_at and other server fields (sort_order in a create too) are 400 and reach no store"
       ],
       "expected_db_postconditions": ["The row, records and Audit Events are unchanged"],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-ADM-CNT-007-001",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "API-ADM-CNT-007",
+        "API-ADM-CNT-008",
+        "API-ADM-CNT-015",
+        "API-RLC-007",
+        "DEV-RLM-005"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-ADM-CNT-007",
+        "API-ADM-CNT-008",
+        "API-ADM-CNT-015"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "PR-L2-5b-3 (synthetic evidence; G8 not executed and not reported as passed): the route registry and the RPC builder; no clock, network or database",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "publish, archive and restore-draft are each registered once as POST in admin_mutation with faq_ref, classified and logged by template; no DELETE or PUT on a FAQ path"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-API-ADM-CNT-007-002",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "DEV-API-002",
+        "SEC-API-012",
+        "SPEC-110-46.1-1",
+        "API-ADM-CNT-007",
+        "API-ADM-CNT-008",
+        "API-ADM-CNT-015"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-ADM-CNT-007",
+        "API-ADM-CNT-008",
+        "API-ADM-CNT-015"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "PR-L2-5b-3 (synthetic evidence; G8 not executed and not reported as passed): the route registry and the RPC builder; no clock, network or database",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "createAdminFaqsRpc registers the two GETs, POST on the collection, PATCH and the three command POSTs only; AppType has the three $post clients with the body { expected_updated_at: string } (pnpm typecheck)"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-API-ADM-CNT-007-003",
+      "level": "API",
+      "suite": "api",
+      "upstream_rule_ids": [
+        "API-IDM-011",
+        "SEC-ABU-029",
+        "INV-010-08",
+        "SPEC-110-46.1-1",
+        "SPEC-110-13",
+        "SPEC-110-24",
+        "SPEC-160-36.3",
+        "SPEC-160-37",
+        "SPEC-110-46.1-10",
+        "API-ADM-CNT-007",
+        "API-ADM-CNT-008",
+        "API-ADM-CNT-015"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [
+        "API-ADM-CNT-007",
+        "API-ADM-CNT-008",
+        "API-ADM-CNT-015"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "PR-L2-5b-3 (synthetic evidence; G8 not executed and not reported as passed): createApp with a stub Principal source, a recording FAQ store, a recording Capability denial store and the in-memory rate limit (tests/harness/api/faq-rig.ts); no database",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [
+        400,
+        401,
+        403,
+        404,
+        413,
+        415,
+        429,
+        503
+      ],
+      "expected_domain_postconditions": [
+        "The Capability is judged before the body, the body before the path reference; an ill-formed Content-Type, JSON, size, body or path reference reaches no store and no Stage 3 counter",
+        "A missing or ill-formed Idempotency-Key is 400 VALIDATION_FAILED and reaches no store",
+        "A refused caller is recorded once for the Operation asked, as PUBLIC_CONTENT with no target reference",
+        "Stage 3 comes after the authorization; without the store or the rate limit the command is 503"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-ADM-CNT-007-004",
+      "level": "API",
+      "suite": "api",
+      "upstream_rule_ids": [
+        "API-ADM-CNT-007",
+        "API-ADM-CNT-008",
+        "API-ADM-CNT-015",
+        "API-IDM-004",
+        "API-IDM-005",
+        "API-IDM-007",
+        "API-ADM-READ-004",
+        "SPEC-110-46.1-4"
+      ],
+      "system_invariant_ids": [
+        "INV-010-10"
+      ],
+      "api_operation_ids": [
+        "API-ADM-CNT-007",
+        "API-ADM-CNT-008",
+        "API-ADM-CNT-015"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "PR-L2-5b-3 (synthetic evidence; G8 not executed and not reported as passed): createApp with a stub Principal source, a recording FAQ store, a recording Capability denial store and the in-memory rate limit (tests/harness/api/faq-rig.ts); no database",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [
+        200,
+        404,
+        409,
+        500,
+        503
+      ],
+      "expected_domain_postconditions": [
+        "Success answers 200 with the seven-key detail and no-store; the store gets the lower-cased reference, the precondition as received, the command, the Actor, the claim, the audit context and acceptsDetail, which judges the response schema only; each store refusal has its status and code with no question or answer"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-ADM-CNT-007-005",
+      "level": "API",
+      "suite": "api",
+      "upstream_rule_ids": [
+        "SPEC-160-36.1",
+        "SPEC-160-42",
+        "OBS-ALT-035",
+        "OBS-MET-001",
+        "OBS-AUD-006",
+        "SPEC-110-46.1-10",
+        "API-ADM-CNT-007",
+        "API-ADM-CNT-008",
+        "API-ADM-CNT-015"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-ADM-CNT-007",
+        "API-ADM-CNT-008",
+        "API-ADM-CNT-015"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "PR-L2-5b-3 (synthetic evidence; G8 not executed and not reported as passed): createApp with a stub Principal source, a recording FAQ store, a recording Capability denial store and the in-memory rate limit (tests/harness/api/faq-rig.ts); no database",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [
+        200,
+        404,
+        409,
+        500,
+        503
+      ],
+      "expected_domain_postconditions": [
+        "A temporary Audit failure is 503 and an unexpected one 500, the same without the metric or with a broken one"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "One observability.audit.write_failed ERROR log with no question, answer, Idempotency-Key or expected_updated_at and one metric per Audit failure; no log, metric or denial otherwise"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-ADM-CNT-007-101",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "API-ADM-CNT-007",
+        "SPEC-030-8.2",
+        "SPEC-110-46.1-4",
+        "SPEC-110-46.1-5",
+        "SPEC-110-46.1-6",
+        "SPEC-110-46.1-10",
+        "OBS-AUD-006",
+        "SPEC-160-37",
+        "TST-GEN-004",
+        "DB-TIM-002"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-ADM-CNT-007"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "PR-L2-5b-3: independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp and/or the FAQ repository on app_api_runtime over verified TLS, a stub Administrator Principal with a real Business Profile row and the in-memory rate limit; synthetic rows (synthetic evidence; G8 not executed and not reported as passed)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [
+        200,
+        404,
+        409
+      ],
+      "expected_domain_postconditions": [
+        "DRAFT is published with the transaction time; PUBLISHED is a NOOP whatever the precondition; ARCHIVED, a mismatch and an unknown reference are refused; publishing again sets a newer published_at",
+        "The 409 of an ARCHIVED row is judged under the lock: no UPDATE statement is run on app.faq_items"
+      ],
+      "expected_db_postconditions": [
+        "One record and one COMMITTED or NOOP Audit Event with the changed field names only; a refusal writes nothing"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-ADM-CNT-008-101",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "API-ADM-CNT-008",
+        "SPEC-030-8.2",
+        "SPEC-110-46.1-4",
+        "SPEC-110-46.1-5",
+        "SPEC-110-46.1-6",
+        "SPEC-110-46.1-10",
+        "OBS-AUD-006",
+        "TST-GEN-004"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-ADM-CNT-008"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "PR-L2-5b-3: independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp and/or the FAQ repository on app_api_runtime over verified TLS, a stub Administrator Principal with a real Business Profile row and the in-memory rate limit; synthetic rows (synthetic evidence; G8 not executed and not reported as passed)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [
+        200,
+        409
+      ],
+      "expected_domain_postconditions": [
+        "DRAFT and PUBLISHED are archived with published_at kept; ARCHIVED is a NOOP whatever the precondition; a mismatch is refused"
+      ],
+      "expected_db_postconditions": [
+        "One record and one COMMITTED or NOOP Audit Event; a refusal writes nothing"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-ADM-CNT-015-101",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "API-ADM-CNT-015",
+        "SPEC-030-8.2",
+        "SPEC-110-46.1-4",
+        "SPEC-110-46.1-5",
+        "SPEC-110-46.1-6",
+        "SPEC-110-46.1-10",
+        "OBS-AUD-006",
+        "TST-GEN-004"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-ADM-CNT-015"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "PR-L2-5b-3: independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp and/or the FAQ repository on app_api_runtime over verified TLS, a stub Administrator Principal with a real Business Profile row and the in-memory rate limit; synthetic rows (synthetic evidence; G8 not executed and not reported as passed)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [
+        200,
+        409
+      ],
+      "expected_domain_postconditions": [
+        "PUBLISHED and ARCHIVED return to DRAFT with published_at kept; DRAFT is a NOOP whatever the precondition; a mismatch is refused; ARCHIVED reaches PUBLISHED only through restore-draft then publish"
+      ],
+      "expected_db_postconditions": [
+        "One record and one COMMITTED or NOOP Audit Event; a refusal writes nothing"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-ADM-CNT-007-102",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "API-ADM-CNT-007",
+        "API-ADM-CNT-008",
+        "API-ADM-CNT-015",
+        "OBS-AUD-007",
+        "API-IDM-004",
+        "SPEC-160-36.1",
+        "SPEC-160-42",
+        "OBS-ALT-035",
+        "SPEC-110-46.1-10",
+        "TST-GEN-004"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-ADM-CNT-007",
+        "API-ADM-CNT-008",
+        "API-ADM-CNT-015"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "PR-L2-5b-3: independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp and/or the FAQ repository on app_api_runtime over verified TLS, a stub Administrator Principal with a real Business Profile row and the in-memory rate limit; synthetic rows (synthetic evidence; G8 not executed and not reported as passed)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "FP.AUDIT.INSERT_FAILURE",
+        "FP.DB.AFTER_COMMIT_SENT_BEFORE_ACK"
+      ],
+      "expected_http": [
+        200,
+        500,
+        503
+      ],
+      "expected_domain_postconditions": [
+        "audit_write_failed only when the Audit INSERT ended the transaction, the deadline reached during it included; a retry success, a later connect failure or hang, a deadline before or after the INSERT and a later write failure are not; a lost COMMIT answer is commit_unknown and the same key replays"
+      ],
+      "expected_db_postconditions": [
+        "A failed Audit leaves no change, record or Audit Event, and the same key is then a first request"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "One write_failed log and one metric per Audit failure; none otherwise"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-ADM-CNT-007-103",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "API-ADM-CNT-007",
+        "API-ADM-CNT-008",
+        "API-IDM-006",
+        "API-IDM-007",
+        "API-IDM-009",
+        "SPEC-110-46.1-4",
+        "TST-GEN-004"
+      ],
+      "system_invariant_ids": [
+        "INV-010-10"
+      ],
+      "api_operation_ids": [
+        "API-ADM-CNT-007",
+        "API-ADM-CNT-008"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "PR-L2-5b-3: independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp and/or the FAQ repository on app_api_runtime over verified TLS, a stub Administrator Principal with a real Business Profile row and the in-memory rate limit; synthetic rows (synthetic evidence; G8 not executed and not reported as passed)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [
+        200,
+        409
+      ],
+      "expected_domain_postconditions": [
+        "The same key replays the current detail; another body or reference under it is IDEMPOTENCY_KEY_REUSED; two concurrent requests with one key make one transition"
+      ],
+      "expected_db_postconditions": [
+        "One record and one Audit Event per key; a replay or a reused key writes nothing"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-ADM-CNT-007-104",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "API-ADM-CNT-007",
+        "API-ADM-CNT-008",
+        "DB-STA-002",
+        "SPEC-110-46.1-4",
+        "SPEC-110-46.1-5",
+        "API-IDM-009",
+        "TST-GEN-004"
+      ],
+      "system_invariant_ids": [
+        "INV-010-10"
+      ],
+      "api_operation_ids": [
+        "API-ADM-CNT-007",
+        "API-ADM-CNT-008"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "PR-L2-5b-3: independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp and/or the FAQ repository on app_api_runtime over verified TLS, a stub Administrator Principal with a real Business Profile row and the in-memory rate limit; synthetic rows (synthetic evidence; G8 not executed and not reported as passed)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [
+        200,
+        409
+      ],
+      "expected_domain_postconditions": [
+        "Concurrent publishes are one transition and NOOPs, ten at once included, and published_at is set once; a publish and an archive with one precondition are one 200 and one 409"
+      ],
+      "expected_db_postconditions": [
+        "One record per 200 and one COMMITTED Audit Event"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-ADM-CNT-007-105",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "BR-EVT-002",
+        "ADM-CNT-002",
+        "BR-EVT-003",
+        "SPEC-110-46.1-6",
+        "API-ADM-CNT-007",
+        "API-ADM-CNT-008",
+        "API-ADM-CNT-015"
+      ],
+      "system_invariant_ids": [
+        "INV-010-10"
+      ],
+      "api_operation_ids": [
+        "API-ADM-CNT-007",
+        "API-ADM-CNT-008",
+        "API-ADM-CNT-015"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "PR-L2-5b-3: independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp and/or the FAQ repository on app_api_runtime over verified TLS, a stub Administrator Principal with a real Business Profile row and the in-memory rate limit; synthetic rows (synthetic evidence; G8 not executed and not reported as passed)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [
+        200
+      ],
+      "expected_domain_postconditions": [
+        "The public FAQ list shows the FAQ only while it is PUBLISHED"
+      ],
+      "expected_db_postconditions": [
+        "Of the public content and sales tables (app.events, app.faq_items, app.announcements, app.sponsor_logos, app.entry_ticket_offerings, app.goods, app.goods_inventory), only app.faq_items changes; the records and Audit Events the commands write (app.idempotency_records, app.audit_events) are outside this comparison and are checked by TC-API-ADM-CNT-007-101 to 103"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-ADM-CNT-007-106",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "API-ADM-CNT-007",
+        "API-ADM-CNT-008",
+        "API-ADM-CNT-015",
+        "API-ADM-READ-004",
+        "UCR-110-031",
+        "SPEC-160-36.1",
+        "API-IDM-004",
+        "TST-GEN-004"
+      ],
+      "system_invariant_ids": [
+        "INV-010-10"
+      ],
+      "api_operation_ids": [
+        "API-ADM-CNT-007",
+        "API-ADM-CNT-008",
+        "API-ADM-CNT-015"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "PR-L2-5b-3: independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp and/or the FAQ repository on app_api_runtime over verified TLS, a stub Administrator Principal with a real Business Profile row and the in-memory rate limit; synthetic rows (synthetic evidence; G8 not executed and not reported as passed)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [
+        200,
+        500
+      ],
+      "expected_domain_postconditions": [
+        "A locked or written row the response schema refuses is 500 for every command, updated_at out of range included (not 409); acceptsDetail is asked twice on a transition, once on a NOOP or a refusal and never for an unknown reference; a replay of a broken row is 500"
+      ],
+      "expected_db_postconditions": [
+        "Nothing is written and the public list is unchanged; after the row is repaired the same key is a first request"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-ADM-CNT-007-107",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "API-ADM-CNT-007",
+        "API-ADM-CNT-008",
+        "API-ADM-CNT-015",
+        "API-ADM-READ-004",
+        "API-IDM-007",
+        "API-IDM-006"
+      ],
+      "system_invariant_ids": [
+        "INV-010-10"
+      ],
+      "api_operation_ids": [
+        "API-ADM-CNT-007",
+        "API-ADM-CNT-008",
+        "API-ADM-CNT-015"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "PR-L2-5b-3: independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp and/or the FAQ repository on app_api_runtime over verified TLS, a stub Administrator Principal with a real Business Profile row and the in-memory rate limit; synthetic rows (synthetic evidence; G8 not executed and not reported as passed)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [
+        200
+      ],
+      "expected_domain_postconditions": [
+        "With two Events the commands, a NOOP and a replay succeed"
+      ],
+      "expected_db_postconditions": [
+        "The replay writes nothing"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-ADM-CNT-007-108",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "DB-TIM-004",
+        "SPEC-110-46.1-3",
+        "DB-TIM-003",
+        "API-ADM-CNT-007",
+        "API-ADM-CNT-008",
+        "API-ADM-CNT-015"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-ADM-CNT-007",
+        "API-ADM-CNT-008",
+        "API-ADM-CNT-015"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "PR-L2-5b-3: independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp and/or the FAQ repository on app_api_runtime over verified TLS, a stub Administrator Principal with a real Business Profile row and the in-memory rate limit; synthetic rows (synthetic evidence; G8 not executed and not reported as passed)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [
+        200,
+        409
+      ],
+      "expected_domain_postconditions": [
+        "updated_at advances by at least one millisecond past the stored one, a stale precondition is 409 and a NOOP keeps the stored microseconds"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-API-ADM-CNT-007-201",
+      "level": "Security",
+      "suite": "security",
+      "upstream_rule_ids": [
+        "SEC-API-012",
+        "DB-FK-004",
+        "SPEC-110-46.1-1",
+        "SPEC-110-54",
+        "API-ADM-CNT-007",
+        "API-ADM-CNT-008",
+        "API-ADM-CNT-015"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-ADM-CNT-007",
+        "API-ADM-CNT-008",
+        "API-ADM-CNT-015"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "PR-L2-5b-3 (synthetic evidence; G8 not executed and not reported as passed): createApp with a stub Principal source, a recording FAQ store, a recording Capability denial store and the in-memory rate limit (tests/harness/api/faq-rig.ts); no database",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [
+        200,
+        400,
+        404,
+        405
+      ],
+      "expected_domain_postconditions": [
+        "Server fields and FAQ fields in a command body are 400 and reach no store; DELETE, PUT and PATCH are not routes; there is no direct ARCHIVED to PUBLISHED path and no DELETE statement"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-ADM-CNT-007-202",
+      "level": "Security",
+      "suite": "security",
+      "upstream_rule_ids": [
+        "INV-010-08",
+        "SEC-AZ-009",
+        "SPEC-160-36.3",
+        "SPEC-110-46.1-10",
+        "OBS-AUD-006",
+        "API-ADM-CNT-007",
+        "API-ADM-CNT-008",
+        "API-ADM-CNT-015"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [
+        "API-ADM-CNT-007",
+        "API-ADM-CNT-008",
+        "API-ADM-CNT-015"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "PR-L2-5b-3 (synthetic evidence; G8 not executed and not reported as passed): createApp with a stub Principal source, a recording FAQ store, a recording Capability denial store and the in-memory rate limit (tests/harness/api/faq-rig.ts); no database",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [
+        200,
+        403,
+        404,
+        409,
+        500
+      ],
+      "expected_domain_postconditions": [
+        "The Role is judged on every request; refusals and logs hold no question, answer, Idempotency-Key or expected_updated_at and the refusals no faq_ref; 404 and 409 record no denial"
+      ],
+      "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
       "expected_observability": [],
       "sensitivity_class": "synthetic",
