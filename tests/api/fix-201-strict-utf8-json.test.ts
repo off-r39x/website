@@ -11,6 +11,7 @@ import {
   ORDER_REF as CHECKOUT_ORDER_REF,
   checkoutRig,
 } from "../harness/api/checkout-continuation-rig.ts";
+import { faqRecord, faqRig } from "../harness/api/faq-rig.ts";
 import {
   ORDER_REF as CANCEL_ORDER_REF,
   type createRecordingCancellationStore,
@@ -217,6 +218,38 @@ const OPERATIONS: readonly [operation: string, template: string, probe: () => Pr
           expect(r.events.readCalls, `${label} read`).toEqual([]);
           expect(r.events.updateCalls, `${label} update`).toEqual([]);
           expect(r.eventStage3Count(), `${label} stage 3`).toBe(0);
+        },
+      };
+    },
+  ],
+  [
+    "API-ADM-CNT-005 POST /admin/faqs",
+    '{"question":"a@@b","answer":"synthetic-faq-answer"}',
+    async () => {
+      const r = faqRig();
+      return {
+        send: (body) => r.createRaw(body),
+        untouched: (label) => {
+          expect(r.faqs.createCalls, `${label} create`).toEqual([]);
+          expect(r.faqs.updateCalls, `${label} update`).toEqual([]);
+          expect(r.faqs.readCalls, `${label} read`).toEqual([]);
+          expect(r.stage3Keys(), `${label} stage 3`).toEqual([]);
+        },
+      };
+    },
+  ],
+  [
+    "API-ADM-CNT-006 PATCH /admin/faqs/{ref}",
+    '{"question":"a@@b","expected_updated_at":"2026-12-04T00:00:00.001Z"}',
+    async () => {
+      const r = faqRig();
+      return {
+        send: (body) => r.updateRaw(faqRecord(1).faq_ref, body),
+        untouched: (label) => {
+          expect(r.faqs.createCalls, `${label} create`).toEqual([]);
+          expect(r.faqs.updateCalls, `${label} update`).toEqual([]);
+          expect(r.faqs.readCalls, `${label} read`).toEqual([]);
+          expect(r.stage3Keys(), `${label} stage 3`).toEqual([]);
         },
       };
     },
