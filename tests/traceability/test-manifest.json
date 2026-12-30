@@ -20881,7 +20881,28 @@
       "suite": "api",
       "upstream_rule_ids": ["SPEC-110-13.1", "SEC-API-015", "SEC-API-022", "UCR-110-033", "API-ADM-CNT-021"],
       "system_invariant_ids": [],
-      "api_operation_ids": ["API-AUTH-003", "API-AUTH-004", "API-PUR-ELG-001", "API-PUR-ENTRY-001", "API-PUR-CART-001", "API-ORD-002", "API-CHK-001", "API-ADM-ROL-002", "API-ADM-ROL-003", "API-ADM-CNT-002", "API-ADM-CNT-005", "API-ADM-CNT-006", "API-ADM-CNT-011", "API-ADM-CNT-012", "API-ADM-CNT-019", "API-ADM-CNT-020", "API-ADM-CNT-021"],
+      "api_operation_ids": [
+        "API-AUTH-003",
+        "API-AUTH-004",
+        "API-PUR-ELG-001",
+        "API-PUR-ENTRY-001",
+        "API-PUR-CART-001",
+        "API-ORD-002",
+        "API-CHK-001",
+        "API-ADM-ROL-002",
+        "API-ADM-ROL-003",
+        "API-ADM-CNT-002",
+        "API-ADM-CNT-005",
+        "API-ADM-CNT-006",
+        "API-ADM-CNT-011",
+        "API-ADM-CNT-012",
+        "API-ADM-CNT-019",
+        "API-ADM-CNT-020",
+        "API-ADM-CNT-013",
+        "API-ADM-CNT-014",
+        "API-ADM-CNT-016",
+        "API-ADM-CNT-021"
+      ],
       "db_constraint_names": [],
       "preconditions": "Synthetic createApp harnesses of each Operation with recording stores and the in-memory rate limit; no database or Provider",
       "fixture_ids": [],
@@ -22428,7 +22449,7 @@
         "PR-L2-5a: GET and PATCH /api/v1/admin/event (API-ADM-CNT-001 / 002, UCR-110-030) share one http_route template, the 45th, so the list has 45 templates in all (44 with the Sponsor Logo templates of PR-L2-5d-1 and the Announcement templates of PR-L2-5c-1; rows 4o and 4p, a 403 for a verified Principal with no Role); the change is by the specification (new Operations), not by the implementation",
         "PR-L2-5c-1: http_route takes 44 templates with GET /api/v1/admin/announcements and GET /api/v1/admin/announcements/:announcement_ref (after the two Sponsor Logo templates of PR-L2-5d-1)",
         "PR-L2-5b-1: GET /api/v1/admin/faqs (API-ADM-CNT-003) and GET /api/v1/admin/faqs/:faq_ref (API-ADM-CNT-004) are the 46th and 47th templates, so the list has 47 templates in all (with the Sponsor Logo templates of PR-L2-5d-1, the Announcement templates of PR-L2-5c-1 and the admin Event template of PR-L2-5a; rows 4q and 4r, a FAQ list and a FAQ detail 403 for a verified Principal with no Role); the change is by the specification (new Operations), not by the implementation",
-        "PR-L2-5d-3: the publication template of API-ADM-CNT-021 is the 48th template, so the list has 48 templates in all; it is an allowed http_route value (row 4y)"
+        "PR-L2-5d-3: the publication template of API-ADM-CNT-021 is the 51st template, so the list has 51 templates in all (with the three Announcement command templates of PR-L2-5c-3); it is an allowed http_route value (row 4y)"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -55951,6 +55972,717 @@
       "expected_provider_postconditions": [],
       "expected_observability": [
         "No stored text or instant is in the 500 response or the Application Log"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-ADM-CNT-013-001",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "API-ADM-CNT-013",
+        "API-ADM-CNT-014",
+        "API-ADM-CNT-016",
+        "API-RLC-007",
+        "DEV-RLM-005"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-ADM-CNT-013",
+        "API-ADM-CNT-014",
+        "API-ADM-CNT-016"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "PR-L2-5c-3 (synthetic evidence; G8 not executed): the route registry and the RPC builder; no clock, network or database",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "publish, archive and restore-draft are each registered once as POST in admin_mutation with announcement_ref, classified and logged by template; no DELETE or PUT on an Announcement path"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-API-ADM-CNT-013-002",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "DEV-API-002",
+        "SEC-API-012",
+        "SPEC-110-46.1-1",
+        "API-ADM-CNT-013",
+        "API-ADM-CNT-014",
+        "API-ADM-CNT-016"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-ADM-CNT-013",
+        "API-ADM-CNT-014",
+        "API-ADM-CNT-016"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "PR-L2-5c-3 (synthetic evidence; G8 not executed): the route registry and the RPC builder; no clock, network or database",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "The RPC builder registers GET twice, POST, PATCH and the three command POSTs only; AppType has the three $post clients with the body { expected_updated_at }"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-API-ADM-CNT-013-003",
+      "level": "API",
+      "suite": "api",
+      "upstream_rule_ids": [
+        "API-IDM-011",
+        "SEC-ABU-029",
+        "INV-010-08",
+        "SPEC-110-46.1-1",
+        "SPEC-110-13",
+        "SPEC-110-24",
+        "SPEC-160-36.3",
+        "SPEC-160-37",
+        "SPEC-110-46.1-10",
+        "API-ADM-CNT-013",
+        "API-ADM-CNT-014",
+        "API-ADM-CNT-016"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [
+        "API-ADM-CNT-013",
+        "API-ADM-CNT-014",
+        "API-ADM-CNT-016"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "PR-L2-5c-3 (synthetic evidence; G8 not executed): createApp with a stub Principal source, a recording Announcement store, a recording Capability denial store and the in-memory rate limit (tests/harness/api/announcement-rig.ts); no database",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [
+        400,
+        401,
+        403,
+        404,
+        413,
+        415,
+        429,
+        503
+      ],
+      "expected_domain_postconditions": [
+        "The Capability is judged before the body, the body before the path reference; an ill-formed Content-Type, JSON, size, body or path reference reaches no store and no Stage 3 counter",
+        "A missing or ill-formed Idempotency-Key is 400 VALIDATION_FAILED and reaches no store; the key is judged after Stage 3 (API-IDM-011 allows either order), so unlike the refusals above it may have consumed the Stage 3 counter of the announcement_ref, which this case does not assert",
+        "A refused caller is recorded once for the Operation asked, as PUBLIC_CONTENT with the lower-cased path reference",
+        "Stage 3 comes after the authorization; without the store or the rate limit the command is 503"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-ADM-CNT-013-004",
+      "level": "API",
+      "suite": "api",
+      "upstream_rule_ids": [
+        "API-ADM-CNT-013",
+        "API-ADM-CNT-014",
+        "API-ADM-CNT-016",
+        "API-IDM-004",
+        "API-IDM-005",
+        "API-IDM-007",
+        "API-ADM-READ-004",
+        "SPEC-110-46.1-4"
+      ],
+      "system_invariant_ids": [
+        "INV-010-10"
+      ],
+      "api_operation_ids": [
+        "API-ADM-CNT-013",
+        "API-ADM-CNT-014",
+        "API-ADM-CNT-016"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "PR-L2-5c-3 (synthetic evidence; G8 not executed): createApp with a stub Principal source, a recording Announcement store, a recording Capability denial store and the in-memory rate limit (tests/harness/api/announcement-rig.ts); no database",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [
+        200,
+        404,
+        409,
+        500,
+        503
+      ],
+      "expected_domain_postconditions": [
+        "Each store result has its status and code; the store gets the command, the lower-cased reference, the precondition, the Actor, the claim, the audit context and a schema check; a refused row returned as success is 500"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-ADM-CNT-013-005",
+      "level": "API",
+      "suite": "api",
+      "upstream_rule_ids": [
+        "SPEC-160-36.1",
+        "SPEC-160-42",
+        "OBS-ALT-035",
+        "OBS-MET-001",
+        "OBS-AUD-006",
+        "SPEC-110-46.1-10",
+        "API-ADM-CNT-013",
+        "API-ADM-CNT-014",
+        "API-ADM-CNT-016"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-ADM-CNT-013",
+        "API-ADM-CNT-014",
+        "API-ADM-CNT-016"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "PR-L2-5c-3 (synthetic evidence; G8 not executed): createApp with a stub Principal source, a recording Announcement store, a recording Capability denial store and the in-memory rate limit (tests/harness/api/announcement-rig.ts); no database",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [
+        200,
+        404,
+        409,
+        500,
+        503
+      ],
+      "expected_domain_postconditions": [
+        "audit_write_failed answers 503 (temporary) or 500 (unexpected) whatever the metric does; 404 and 409 record no denial"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "observability.audit.write_failed is logged once at ERROR and counted once with the Operation and reason; no title, body, reference, key or expected_updated_at is logged; other outcomes log and count nothing"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-ADM-CNT-013-101",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "API-ADM-CNT-013",
+        "SPEC-030-8.2",
+        "SPEC-110-46.1-4",
+        "SPEC-110-46.1-5",
+        "SPEC-110-46.1-6",
+        "SPEC-110-46.1-10",
+        "OBS-AUD-006",
+        "SPEC-160-37",
+        "TST-GEN-004",
+        "DB-TIM-002"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-ADM-CNT-013"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "PR-L2-5c-3: independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp and/or the Announcement administration repository on app_api_runtime over verified TLS, a stub Administrator Principal with a real Business Profile row and the in-memory rate limit; synthetic rows (synthetic evidence; G8 not executed)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [
+        200,
+        404,
+        409
+      ],
+      "expected_domain_postconditions": [
+        "DRAFT is published with the transaction time; PUBLISHED is a NOOP whatever the precondition; ARCHIVED, a mismatch and an unknown reference are refused; publishing again sets a newer published_at",
+        "The 409 of an ARCHIVED row is judged under the lock: no UPDATE statement is run on app.announcements"
+      ],
+      "expected_db_postconditions": [
+        "One record and one COMMITTED or NOOP Audit Event with the changed field names only; a refusal writes nothing"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-ADM-CNT-014-101",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "API-ADM-CNT-014",
+        "SPEC-030-8.2",
+        "SPEC-110-46.1-4",
+        "SPEC-110-46.1-5",
+        "SPEC-110-46.1-6",
+        "SPEC-110-46.1-10",
+        "OBS-AUD-006",
+        "TST-GEN-004"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-ADM-CNT-014"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "PR-L2-5c-3: independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp and/or the Announcement administration repository on app_api_runtime over verified TLS, a stub Administrator Principal with a real Business Profile row and the in-memory rate limit; synthetic rows (synthetic evidence; G8 not executed)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [
+        200,
+        409
+      ],
+      "expected_domain_postconditions": [
+        "DRAFT and PUBLISHED are archived; ARCHIVED is a NOOP; a mismatch is 409"
+      ],
+      "expected_db_postconditions": [
+        "published_at is unchanged to the microsecond; changed_fields is state; a refusal writes nothing"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-ADM-CNT-016-101",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "API-ADM-CNT-016",
+        "SPEC-030-8.2",
+        "SPEC-110-46.1-4",
+        "SPEC-110-46.1-5",
+        "SPEC-110-46.1-6",
+        "SPEC-110-46.1-10",
+        "OBS-AUD-006",
+        "TST-GEN-004"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-ADM-CNT-016"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "PR-L2-5c-3: independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp and/or the Announcement administration repository on app_api_runtime over verified TLS, a stub Administrator Principal with a real Business Profile row and the in-memory rate limit; synthetic rows (synthetic evidence; G8 not executed)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [
+        200,
+        409
+      ],
+      "expected_domain_postconditions": [
+        "PUBLISHED and ARCHIVED return to DRAFT; DRAFT is a NOOP; a mismatch is 409; ARCHIVED reaches PUBLISHED only through restore-draft and publish"
+      ],
+      "expected_db_postconditions": [
+        "published_at is unchanged to the microsecond; changed_fields is state; a refusal writes nothing"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-ADM-CNT-013-102",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "API-ADM-CNT-013",
+        "API-ADM-CNT-014",
+        "API-ADM-CNT-016",
+        "OBS-AUD-007",
+        "API-IDM-004",
+        "SPEC-160-36.1",
+        "SPEC-160-42",
+        "OBS-ALT-035",
+        "SPEC-110-46.1-10",
+        "TST-GEN-004"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-ADM-CNT-013",
+        "API-ADM-CNT-014",
+        "API-ADM-CNT-016"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "PR-L2-5c-3: independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp and/or the Announcement administration repository on app_api_runtime over verified TLS, a stub Administrator Principal with a real Business Profile row and the in-memory rate limit; synthetic rows (synthetic evidence; G8 not executed)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "FP.AUDIT.INSERT_FAILURE",
+        "FP.DB.AFTER_COMMIT_SENT_BEFORE_ACK"
+      ],
+      "expected_http": [
+        200,
+        500,
+        503
+      ],
+      "expected_domain_postconditions": [
+        "audit_write_failed only when the Audit INSERT ended the transaction, the deadline reached during it included; a retry success, a later connect failure or hang, a deadline before or after the INSERT and a later write failure are not; a lost COMMIT answer is commit_unknown and the same key replays"
+      ],
+      "expected_db_postconditions": [
+        "A failed Audit leaves no change, record or Audit Event, and the same key is then a first request"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "One write_failed log and one metric per Audit failure; none otherwise"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-ADM-CNT-013-103",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "API-ADM-CNT-013",
+        "API-ADM-CNT-014",
+        "API-IDM-006",
+        "API-IDM-007",
+        "API-IDM-009",
+        "SPEC-110-46.1-4",
+        "TST-GEN-004"
+      ],
+      "system_invariant_ids": [
+        "INV-010-10"
+      ],
+      "api_operation_ids": [
+        "API-ADM-CNT-013",
+        "API-ADM-CNT-014"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "PR-L2-5c-3: independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp and/or the Announcement administration repository on app_api_runtime over verified TLS, a stub Administrator Principal with a real Business Profile row and the in-memory rate limit; synthetic rows (synthetic evidence; G8 not executed)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [
+        200,
+        409
+      ],
+      "expected_domain_postconditions": [
+        "A replay is 200 with the current detail, also after another command moved the row; the same key with another body or reference is 409 IDEMPOTENCY_KEY_REUSED; concurrent same-key requests are two 200s"
+      ],
+      "expected_db_postconditions": [
+        "A replay or a refusal writes nothing; one transition, record and Audit Event"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-ADM-CNT-013-104",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "API-ADM-CNT-013",
+        "API-ADM-CNT-014",
+        "DB-STA-002",
+        "SPEC-110-46.1-4",
+        "SPEC-110-46.1-5",
+        "API-IDM-009",
+        "TST-GEN-004"
+      ],
+      "system_invariant_ids": [
+        "INV-010-10"
+      ],
+      "api_operation_ids": [
+        "API-ADM-CNT-013",
+        "API-ADM-CNT-014"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "PR-L2-5c-3: independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp and/or the Announcement administration repository on app_api_runtime over verified TLS, a stub Administrator Principal with a real Business Profile row and the in-memory rate limit; synthetic rows (synthetic evidence; G8 not executed)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [
+        200,
+        409
+      ],
+      "expected_domain_postconditions": [
+        "Two publishes are two 200s with published_at set once; a publish and an archive with one precondition are one 200 and one 409"
+      ],
+      "expected_db_postconditions": [
+        "COMMITTED and NOOP, or one COMMITTED Audit Event, with the row in the winner's state"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-ADM-CNT-013-105",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "BR-EVT-002",
+        "ADM-CNT-002",
+        "BR-EVT-003",
+        "SPEC-110-46.1-6",
+        "API-ADM-CNT-013",
+        "API-ADM-CNT-014",
+        "API-ADM-CNT-016"
+      ],
+      "system_invariant_ids": [
+        "INV-010-10"
+      ],
+      "api_operation_ids": [
+        "API-ADM-CNT-013",
+        "API-ADM-CNT-014",
+        "API-ADM-CNT-016"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "PR-L2-5c-3: independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp and/or the Announcement administration repository on app_api_runtime over verified TLS, a stub Administrator Principal with a real Business Profile row and the in-memory rate limit; synthetic rows (synthetic evidence; G8 not executed)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [
+        200
+      ],
+      "expected_domain_postconditions": [
+        "The public list and detail show the Announcement only while PUBLISHED, with the published_at of the command"
+      ],
+      "expected_db_postconditions": [
+        "app.events is unchanged"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-ADM-CNT-013-106",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "API-ADM-CNT-013",
+        "API-ADM-CNT-014",
+        "API-ADM-CNT-016",
+        "API-ADM-READ-004",
+        "UCR-110-031",
+        "SPEC-160-36.1",
+        "API-IDM-004",
+        "TST-GEN-004"
+      ],
+      "system_invariant_ids": [
+        "INV-010-10"
+      ],
+      "api_operation_ids": [
+        "API-ADM-CNT-013",
+        "API-ADM-CNT-014",
+        "API-ADM-CNT-016"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "PR-L2-5c-3: independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp and/or the Announcement administration repository on app_api_runtime over verified TLS, a stub Administrator Principal with a real Business Profile row and the in-memory rate limit; synthetic rows (synthetic evidence; G8 not executed)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [
+        200,
+        500
+      ],
+      "expected_domain_postconditions": [
+        "The locked row is checked before NOOP, refusal or transition and the written row again; either one refused by the schema is 500, not 200 or 409, and a replay of a refused row is 500"
+      ],
+      "expected_db_postconditions": [
+        "No change, record or Audit Event"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-ADM-CNT-013-107",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "API-ADM-CNT-013",
+        "API-ADM-CNT-014",
+        "API-ADM-CNT-016",
+        "API-ADM-READ-004",
+        "API-IDM-007",
+        "API-IDM-006"
+      ],
+      "system_invariant_ids": [
+        "INV-010-10"
+      ],
+      "api_operation_ids": [
+        "API-ADM-CNT-013",
+        "API-ADM-CNT-014",
+        "API-ADM-CNT-016"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "PR-L2-5c-3: independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp and/or the Announcement administration repository on app_api_runtime over verified TLS, a stub Administrator Principal with a real Business Profile row and the in-memory rate limit; synthetic rows (synthetic evidence; G8 not executed)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [
+        200
+      ],
+      "expected_domain_postconditions": [
+        "With two Events a command and a replay are 200"
+      ],
+      "expected_db_postconditions": [
+        "A replay writes nothing"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-ADM-CNT-013-108",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "DB-TIM-004",
+        "SPEC-110-46.1-3",
+        "DB-TIM-003",
+        "API-ADM-CNT-013",
+        "API-ADM-CNT-014",
+        "API-ADM-CNT-016"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-ADM-CNT-013",
+        "API-ADM-CNT-014",
+        "API-ADM-CNT-016"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "PR-L2-5c-3: independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp and/or the Announcement administration repository on app_api_runtime over verified TLS, a stub Administrator Principal with a real Business Profile row and the in-memory rate limit; synthetic rows (synthetic evidence; G8 not executed)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [
+        200,
+        409
+      ],
+      "expected_domain_postconditions": [
+        "updated_at advances by one millisecond past a stored instant ahead of the clock; the older precondition is 409"
+      ],
+      "expected_db_postconditions": [
+        "A NOOP leaves updated_at unchanged to the microsecond"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-API-ADM-CNT-013-201",
+      "level": "Security",
+      "suite": "security",
+      "upstream_rule_ids": [
+        "SEC-API-012",
+        "DB-FK-004",
+        "SPEC-110-46.1-1",
+        "SPEC-110-54",
+        "API-ADM-CNT-013",
+        "API-ADM-CNT-014",
+        "API-ADM-CNT-016"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-ADM-CNT-013",
+        "API-ADM-CNT-014",
+        "API-ADM-CNT-016"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "PR-L2-5c-3 (synthetic evidence; G8 not executed): createApp with a stub Principal source, a recording Announcement store, a recording Capability denial store and the in-memory rate limit (tests/harness/api/announcement-rig.ts); no database",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [
+        200,
+        400,
+        404,
+        405
+      ],
+      "expected_domain_postconditions": [
+        "Server fields in a command body are 400 and reach no store; DELETE, PUT and PATCH are not routes; there is no direct ARCHIVED to PUBLISHED path and no DELETE statement"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-ADM-CNT-013-202",
+      "level": "Security",
+      "suite": "security",
+      "upstream_rule_ids": [
+        "INV-010-08",
+        "SEC-AZ-009",
+        "SPEC-160-36.3",
+        "SPEC-110-46.1-10",
+        "OBS-AUD-006",
+        "API-ADM-CNT-013",
+        "API-ADM-CNT-014",
+        "API-ADM-CNT-016"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [
+        "API-ADM-CNT-013",
+        "API-ADM-CNT-014",
+        "API-ADM-CNT-016"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "PR-L2-5c-3 (synthetic evidence; G8 not executed): createApp with a stub Principal source, a recording Announcement store, a recording Capability denial store and the in-memory rate limit (tests/harness/api/announcement-rig.ts); no database",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [
+        200,
+        403,
+        404,
+        409,
+        500
+      ],
+      "expected_domain_postconditions": [
+        "The Role is judged on every request; 404 and 409 record no denial"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "No answer or log holds a title, body, expected_updated_at, Idempotency-Key or reference"
       ],
       "sensitivity_class": "synthetic",
       "critical": true
