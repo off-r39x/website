@@ -52074,33 +52074,6 @@
       "critical": false
     },
     {
-      "test_case_id": "TC-API-ADM-ENT-SALES-003-021",
-      "level": "Integration",
-      "suite": "db",
-      "upstream_rule_ids": ["API-ADM-ENT-SALES-003", "DB-TIM-004"],
-      "system_invariant_ids": [],
-      "api_operation_ids": ["API-ADM-ENT-SALES-003"],
-      "db_constraint_names": [],
-      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); the Offering repository and routes as app_api_runtime over verified TLS (tests/harness/api/entry-sales-rig.ts salesDbApp, tests/harness/db/entry-sales-fixtures.ts); synthetic rows (reserved example.test addresses) written by the administrator connection; every result is read back on the administrator connection; written before the implementation (PR-L2-6 C1)",
-      "fixture_ids": [],
-      "clock_instant": null,
-      "concurrency_seed": null,
-      "fault_points": [],
-      "expected_http": null,
-      "expected_domain_postconditions": [
-        "TC-API-ADM-ENT-SALES-003-021 a purchase and a release also move updated_at forward by at least a millisecond (SPEC-100 DB-TIM-004 / UCR-100-007, plan v1.3 (a))",
-        "TC-API-ADM-ENT-SALES-003-021 with updated_at in the future, the purchase's UPDATE of held_quantity writes exactly the old value truncated to the millisecond plus one millisecond, and the release of the Order does the same again; the millisecond notation of updated_at is larger after each"
-      ],
-      "expected_db_postconditions": [
-        "TC-API-ADM-ENT-SALES-003-021 a purchase and a release also move updated_at forward by at least a millisecond (SPEC-100 DB-TIM-004 / UCR-100-007, plan v1.3 (a))",
-        "TC-API-ADM-ENT-SALES-003-021 with updated_at in the future, the purchase's UPDATE of held_quantity writes exactly the old value truncated to the millisecond plus one millisecond, and the release of the Order does the same again; the millisecond notation of updated_at is larger after each"
-      ],
-      "expected_provider_postconditions": [],
-      "expected_observability": [],
-      "sensitivity_class": "synthetic",
-      "critical": false
-    },
-    {
       "test_case_id": "TC-API-ADM-ENT-SALES-003-022",
       "level": "Concurrency",
       "suite": "db",

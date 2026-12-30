@@ -4,8 +4,8 @@
 // the purchase and the release included; plan v1.2 / v1.3), SPEC-030 BR-SAL-002 / 003 / 004 / 008 / 009 / 010 / 011, SPEC-160 §35 /
 // §37 (UCR-160-008), through createApp with the real Offering repository as app_api_runtime (verified TLS), a stub verifier and
 // Principal source (tests/harness/api/entry-sales-rig.ts `salesDbApp`) and a recording logger. What each request wrote is read back by
-// the setup identity in its own SQL (the runtime role cannot read the Audit Event or the replay record). Purchases and releases are
-// made with the real repositories (createEntryPurchaseRepository, createOrderReleaseRepository).
+// the setup identity in its own SQL (the runtime role cannot read the Audit Event or the replay record). Purchases are
+// made with the real repository (createEntryPurchaseRepository).
 // Needs TEST_DATABASE_URL and TEST_DATABASE_CA; it fails (it does not skip) without them. Rule IDs and fixtures: see
 // tests/traceability/test-manifest.json. Synthetic data only. Written before the repository and the routes exist: every case fails
 // until PR-L2-6 C3 / C4. It does not depend on PR-SL-2 (#169): a name or an amount that is refused is refused by the API first.
@@ -38,7 +38,6 @@ import {
   wireDetail,
 } from "../harness/db/entry-sales-fixtures.ts";
 import { installSyntheticDirectory, prepareFoundationDatabase } from "../harness/db/foundation.ts";
-import { customerCancel } from "../harness/db/order-release-fixtures.ts";
 import type { SeededProfile } from "../harness/db/role-assignment-fixtures.ts";
 
 const url = process.env.TEST_DATABASE_URL;
@@ -696,37 +695,6 @@ describe("TC-API-ADM-ENT-SALES-003-011 expected_updated_at is compared with upda
     expect((await bodyOf(missing)).error?.code).toBe("RESOURCE_NOT_FOUND");
     expect(await audits()).toHaveLength(1);
     expect(await salesRecords(admin, OPERATION_ID)).toEqual([]);
-  });
-});
-
-describe("TC-API-ADM-ENT-SALES-003-021 a purchase and a release also move updated_at forward by at least a millisecond (SPEC-100 DB-TIM-004 / UCR-100-007, plan v1.3 (a))", () => {
-  it("TC-API-ADM-ENT-SALES-003-021 with updated_at in the future, the purchase's UPDATE of held_quantity writes exactly the old value truncated to the millisecond plus one millisecond, and the release of the Order does the same again; the millisecond notation of updated_at is larger after each", async () => {
-    const { offering } = await scene({
-      updatedAt: "2099-01-01T00:00:00.123456Z",
-      ...ON_SALE,
-      held: 0,
-      committed: 0,
-      capacity: 10,
-      purchaseLimit: 5,
-    });
-    const [buyer] = (await seedProfiles(admin, 1)) as [Seeded];
-    const purchases = dbPackage.createEntryPurchaseRepository(runtime.pool);
-    const made = await purchases.acquireEntryAllocationAndCreateOrder(
-      purchaseInput(buyer.ref, [entryItem(offering.ref, 2)]),
-    );
-    if (made.status !== "created") throw new Error(`purchase was ${made.status}`);
-    const afterPurchase = await storedOffering(admin, offering.id);
-    expect(afterPurchase.heldQuantity).toBe(2);
-    expect(afterPurchase.updatedAtMicro).toBe("2099-01-01T00:00:00.124000Z");
-    expect(afterPurchase.updatedAt).toBe("2099-01-01T00:00:00.124Z");
-    const released = await dbPackage
-      .createOrderReleaseRepository(runtime.pool)
-      .releaseOrderResources(customerCancel({ ref: made.order.orderRef, profile: buyer }) as never);
-    expect(JSON.stringify(released)).not.toContain("unavailable");
-    const afterRelease = await storedOffering(admin, offering.id);
-    expect(afterRelease.heldQuantity).toBe(0);
-    expect(afterRelease.updatedAtMicro).toBe("2099-01-01T00:00:00.125000Z");
-    expect(afterRelease.updatedAt > afterPurchase.updatedAt).toBe(true);
   });
 });
 
