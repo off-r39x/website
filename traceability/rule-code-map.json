@@ -6433,6 +6433,7 @@
         "packages/db/src/transactions/profile.ts",
         "packages/db/src/transactions/entry-purchase.ts",
         "packages/db/src/transactions/announcements.ts",
+        "packages/db/src/transactions/order-release.ts",
         "packages/db/src/transactions/faq-items.ts"
       ],
       "test_case_ids": [
@@ -6443,10 +6444,12 @@
         "TC-DI-030-013-001",
         "TC-API-ADM-CNT-012-103",
         "TC-API-ADM-CNT-012-104",
+        "TC-DB-TIM-004-007",
+        "TC-DB-TIM-004-008",
         "TC-API-ADM-CNT-013-108",
         "TC-API-ADM-CNT-007-108"
       ],
-      "notes": "implementation mapping only: PR-L2-1a self Profile read and update; synthetic evidence, G8 (production-like E2E) not executed; PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): Offering updated_at is set in the counter UPDATE; PR-L2-5c-2 Announcement update (G3 DB / G4 API, synthetic evidence; G8 not executed): app.announcements is a DB-TIM-004 table, so updated_at is advanced by the DB-TIM-004 expression in the same UPDATE statement and a NOOP runs no UPDATE"
+      "notes": "implementation mapping only: PR-L2-1a self Profile read and update; synthetic evidence, G8 (production-like E2E) not executed; PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): Offering updated_at is set in the counter UPDATE; PR-L2-5c-2 Announcement update (G3 DB / G4 API, synthetic evidence; G8 not executed): app.announcements is a DB-TIM-004 table, so updated_at is advanced by the DB-TIM-004 expression in the same UPDATE statement and a NOOP runs no UPDATE; PR-L2-6a (G3 DB, synthetic evidence; G8 not executed): the counter UPDATEs of a purchase start and of a release (order-release lower()) write updated_at in the same statement, by the DB-TIM-004 expression because entry_ticket_offerings and goods_inventory are DB-TIM-004 tables"
     },
     {
       "rule_id": "DEV-DB-002",
@@ -11244,6 +11247,8 @@
         "packages/db/src/transactions/announcements.ts",
         "packages/db/src/transactions/entry-confirmation.ts",
         "packages/application/src/entry-confirmation.ts",
+        "packages/db/src/transactions/entry-purchase.ts",
+        "packages/db/src/transactions/order-release.ts",
         "packages/db/src/transactions/faq-items.ts"
       ],
       "test_case_ids": [
@@ -11255,12 +11260,15 @@
         "TC-API-006-502",
         "TC-API-006-503",
         "TC-DB-TIM-004-003",
+        "TC-DB-TIM-004-007",
+        "TC-DB-TIM-004-008",
+        "TC-DB-TIM-004-009",
         "TC-API-ADM-CNT-006-101",
         "TC-API-ADM-CNT-006-103",
         "TC-API-ADM-CNT-013-108",
         "TC-API-ADM-CNT-007-108"
       ],
-      "notes": "PR-L2-5-0 L2-5 common helper (G1 unit / G3 DB / G5 security, synthetic evidence; G8 not executed): updated_at advances past its previous value on every UPDATE and is compared and rendered at the millisecond; column and parameter are code-defined; expectedUpdatedAtParameter binds a year-0000 expectation as NULL (no row matches, 409); PR-L2-5d-1 renders published_at, created_at and updated_at of the Sponsor Logo admin reads with timestampWireSql (an instant outside years 0001-9999 or not finite is a 500); PR-L2-5d-2 API-ADM-CNT-019 / 020 Sponsor Logo create and update (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): the update compares expected_updated_at under the row lock and advances updated_at"
+      "notes": "PR-L2-5-0 L2-5 common helper (G1 unit / G3 DB / G5 security, synthetic evidence; G8 not executed): updated_at advances past its previous value on every UPDATE and is compared and rendered at the millisecond; column and parameter are code-defined; expectedUpdatedAtParameter binds a year-0000 expectation as NULL (no row matches, 409); PR-L2-5d-1 renders published_at, created_at and updated_at of the Sponsor Logo admin reads with timestampWireSql (an instant outside years 0001-9999 or not finite is a 500); PR-L2-5d-2 API-ADM-CNT-019 / 020 Sponsor Logo create and update (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): the update compares expected_updated_at under the row lock and advances updated_at; PR-L2-6a (G3 DB / G10 concurrency, synthetic evidence; G8 not executed): the counter UPDATEs of a purchase start (entry_ticket_offerings, goods_inventory) and of a release (order-release lower()) advance updated_at with advanceUpdatedAtSql, also when the purchase waited for the row lock; no expected_updated_at comparison of these tables is mounted yet (UCR-100-007 out of scope (1))"
     },
     {
       "rule_id": "SEC-AZ-009",

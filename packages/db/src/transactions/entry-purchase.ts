@@ -40,6 +40,7 @@ import {
 } from "../idempotency-records.ts";
 import { orders } from "../schema/orders.ts";
 import { transaction } from "../transaction.ts";
+import { advanceUpdatedAtSql } from "../updated-at.ts";
 import { entryConsumption, goodsConsumption } from "./purchase-consumption.ts";
 
 /**
@@ -741,11 +742,12 @@ export function createEntryPurchaseRepository(pool: Pool) {
       if (made.rowCount !== goodsLines.length) throw new Error("Goods Order Item count mismatch");
     }
 
-    // 11. Each counter moves once, in the same UPDATE as updated_at (DB-ENT-002, DB-TIM-003).
+    // 11. Each counter moves once, in the same UPDATE as updated_at (DB-ENT-002, DB-TIM-003, DB-TIM-004).
+    //     updated_at moves past its old millisecond, so an expected_updated_at read before it no longer matches.
     if (entryLines.length > 0) {
       const counted = await client.query(
         `UPDATE app.entry_ticket_offerings o
-            SET held_quantity = o.held_quantity + v.qty, updated_at = transaction_timestamp()
+            SET held_quantity = o.held_quantity + v.qty, updated_at = ${advanceUpdatedAtSql("o.updated_at")}
            FROM unnest($1::bigint[], $2::int[]) AS v(id, qty)
           WHERE o.id = v.id`,
         [
@@ -757,11 +759,11 @@ export function createEntryPurchaseRepository(pool: Pool) {
         throw new Error("Offering counter update count mismatch");
     }
 
-    // 11g. The Goods Inventory counters (DB-GDS-003, DB-TIM-003), once per Goods.
+    // 11g. The Goods Inventory counters (DB-GDS-003, DB-TIM-003, DB-TIM-004), once per Goods.
     if (goodsLines.length > 0) {
       const counted = await client.query(
         `UPDATE app.goods_inventory i
-            SET held_quantity = i.held_quantity + v.qty, updated_at = transaction_timestamp()
+            SET held_quantity = i.held_quantity + v.qty, updated_at = ${advanceUpdatedAtSql("i.updated_at")}
            FROM unnest($1::bigint[], $2::int[]) AS v(id, qty)
           WHERE i.goods_id = v.id`,
         [
