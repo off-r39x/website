@@ -1532,7 +1532,8 @@
         "packages/db/src/transactions/public-content.ts",
         "packages/db/src/principals.ts",
         "apps/api/src/api/routes/admin-roles.ts",
-        "apps/api/src/api/routes/admin-announcements.ts"
+        "apps/api/src/api/routes/admin-announcements.ts",
+        "apps/api/src/api/routes/admin-faqs.ts"
       ],
       "test_case_ids": [
         "TC-PG-PUB-002-101",
@@ -3158,7 +3159,8 @@
         "packages/db/src/schema/entry-tickets.ts",
         "packages/db/migrations/0010_cross_functional.sql",
         "packages/db/src/schema/cross-functional.ts",
-        "packages/db/src/transactions/announcements.ts"
+        "packages/db/src/transactions/announcements.ts",
+        "packages/db/src/transactions/faq-items.ts"
       ],
       "test_case_ids": [
         "TC-DB-STA-002-001",
@@ -3217,7 +3219,8 @@
         "packages/db/migrations/0005_idempotency_records.sql",
         "packages/db/src/idempotency-records.ts",
         "packages/db/migrations/0007_karaoke_reservations.sql",
-        "packages/db/src/transactions/announcements.ts"
+        "packages/db/src/transactions/announcements.ts",
+        "packages/db/src/transactions/faq-items.ts"
       ],
       "test_case_ids": [
         "TC-DB-TIM-001-001",
@@ -4442,7 +4445,8 @@
         "packages/api-contract/src/self-purchases-rpc.ts",
         "packages/api-contract/src/self-orders-rpc.ts",
         "apps/api/src/api/rpc.ts",
-        "packages/api-contract/src/admin-announcements-rpc.ts"
+        "packages/api-contract/src/admin-announcements-rpc.ts",
+        "packages/api-contract/src/admin-faqs-rpc.ts"
       ],
       "test_case_ids": [
         "TC-DEV-API-003-050",
@@ -6075,6 +6079,7 @@
         "apps/api/src/api/routes/admin-roles.ts",
         "apps/api/src/api/routes.ts",
         "apps/api/src/api/routes/admin-announcements.ts",
+        "apps/api/src/api/routes/admin-faqs.ts",
         "apps/api/src/api/routes/admin-sponsor-logos.ts"
       ],
       "test_case_ids": [
@@ -6298,6 +6303,7 @@
         "apps/api/src/api/routes/admin-roles.ts",
         "apps/api/src/api/routes.ts",
         "apps/api/src/api/routes/admin-announcements.ts",
+        "apps/api/src/api/routes/admin-faqs.ts",
         "apps/api/src/api/routes/admin-sponsor-logos.ts"
       ],
       "test_case_ids": [
@@ -6423,7 +6429,8 @@
       "code_paths": [
         "packages/db/src/transactions/profile.ts",
         "packages/db/src/transactions/entry-purchase.ts",
-        "packages/db/src/transactions/announcements.ts"
+        "packages/db/src/transactions/announcements.ts",
+        "packages/db/src/transactions/faq-items.ts"
       ],
       "test_case_ids": [
         "TC-API-007-005",
@@ -7029,6 +7036,7 @@
         "apps/api/src/api/routes/self-order-checkout.ts",
         "apps/api/src/api/routes/admin-roles.ts",
         "apps/api/src/api/routes/admin-announcements.ts",
+        "apps/api/src/api/routes/admin-faqs.ts",
         "apps/api/src/api/routes/admin-sponsor-logos.ts"
       ],
       "test_case_ids": [
@@ -7071,7 +7079,9 @@
         "apps/api/src/api/routes/self-orders.ts",
         "packages/db/src/transactions/order-release.ts",
         "apps/api/src/api/routes/admin-announcements.ts",
+        "apps/api/src/api/routes/admin-faqs.ts",
         "packages/db/src/transactions/announcements.ts",
+        "packages/db/src/transactions/faq-items.ts",
         "apps/api/src/api/routes/admin-sponsor-logos.ts"
       ],
       "test_case_ids": [
@@ -7588,6 +7598,7 @@
         "apps/api/src/api/services/checkout-activation.ts",
         "packages/db/src/transactions/role-assignments.ts",
         "packages/db/src/transactions/announcements.ts",
+        "packages/db/src/transactions/faq-items.ts",
         "packages/db/src/transactions/admin-sponsor-logos.ts",
         "apps/api/src/api/routes/admin-sponsor-logos.ts"
       ],
@@ -7638,8 +7649,11 @@
         "packages/db/src/transactions/order-release.ts",
         "packages/db/src/transactions/role-assignments.ts",
         "packages/db/src/transactions/announcements.ts",
+        "packages/db/src/transactions/faq-items.ts",
         "apps/api/src/api/routes/admin-announcements.ts",
+        "apps/api/src/api/routes/admin-faqs.ts",
         "packages/api-contract/src/admin-announcements-rpc.ts",
+        "packages/api-contract/src/admin-faqs-rpc.ts",
         "packages/db/src/transactions/admin-sponsor-logos.ts",
         "apps/api/src/api/routes/admin-sponsor-logos.ts"
       ],
@@ -7695,6 +7709,7 @@
         "apps/api/src/api/services/order-cancel.ts",
         "packages/db/src/transactions/role-assignments.ts",
         "packages/db/src/transactions/announcements.ts",
+        "packages/db/src/transactions/faq-items.ts",
         "packages/db/src/transactions/admin-sponsor-logos.ts",
         "apps/api/src/api/routes/admin-sponsor-logos.ts"
       ],
