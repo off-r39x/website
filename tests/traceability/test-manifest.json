@@ -16771,7 +16771,8 @@
         "PR-L2-5a: @off-r39x/db root also exports createEventRepository (the Event read and update of API-ADM-CNT-001 / 002), so it exports exactly the 38 runtime names (with createAnnouncementAdminRepository of PR-L2-5c-1)",
         "PR-L2-5c-1: @off-r39x/db root also exports createAnnouncementAdminRepository (the reads of API-ADM-CNT-009 / 010); with createCheckoutReconciliationRepository of PR-L1-3d and createSponsorLogoAdminRepository of PR-L2-5d-1 it exports exactly the 37 runtime names",
         "PR-L2-5b-1: @off-r39x/db root also exports createFaqItemRepository (the reads of API-ADM-CNT-003 / 004), so it exports exactly the 39 runtime names (with createEventRepository of PR-L2-5a, createAnnouncementAdminRepository of PR-L2-5c-1, createSponsorLogoAdminRepository of PR-L2-5d-1 and createCheckoutReconciliationRepository of PR-L1-3d)",
-        "PR-L1-4b: @off-r39x/db root also exports createEntryConfirmationRepository, confirmEntryPurchaseOnTransaction and isPaymentReferenceRace (the Entry purchase confirmation of SPEC-110 section 32.1 and its REL-PAY-017 23505 test), so it exports exactly the 42 runtime names"
+        "PR-L1-4b: @off-r39x/db root also exports createEntryConfirmationRepository, confirmEntryPurchaseOnTransaction and isPaymentReferenceRace (the Entry purchase confirmation of SPEC-110 section 32.1 and its REL-PAY-017 23505 test), so it exports exactly the 42 runtime names",
+        "PR-L1-5b: @off-r39x/db root also exports createOwnerTicketReadRepository (the owner Entry Ticket reads of API-TKT-001 / 002, UCR-110-034), so it exports exactly the 43 runtime names"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
