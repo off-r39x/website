@@ -1789,8 +1789,9 @@ describe("TC-DEV-API-002-002 route table and public surface of app.ts (DEV-API-0
       // The eleven entries are contiguous.
       const start = all.findIndex(([, path]) => isSalesPath(path));
       expect(all.slice(start, start + SALES_ENTRIES.length)).toEqual(SALES_ENTRIES);
-      // Directly before them is the last self route (the order list); after them, no self route.
-      expect(all[start - 1]).toEqual(["GET", "/api/v1/self/orders"]);
+      // Directly before them is the last self route (the Entry Ticket detail since PR-L1-5b, UCR-110-034, mounted after the
+      // owner Order routes; the order list before it); after them, no self route.
+      expect(all[start - 1]).toEqual(["GET", "/api/v1/self/entry-tickets/:ticket_ref"]);
       expect(
         all
           .slice(start + SALES_ENTRIES.length)
