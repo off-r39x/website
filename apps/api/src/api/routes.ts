@@ -338,6 +338,27 @@ export const ROUTES: readonly RouteRegistration[] = Object.freeze([
     rateLimitClass: "admin_mutation",
     resourceReferences: Object.freeze(["announcement_ref"] as const),
   },
+  {
+    method: "POST",
+    path: "/api/v1/admin/announcements/:announcement_ref/publish",
+    operationId: "API-ADM-CNT-013",
+    rateLimitClass: "admin_mutation",
+    resourceReferences: Object.freeze(["announcement_ref"] as const),
+  },
+  {
+    method: "POST",
+    path: "/api/v1/admin/announcements/:announcement_ref/archive",
+    operationId: "API-ADM-CNT-014",
+    rateLimitClass: "admin_mutation",
+    resourceReferences: Object.freeze(["announcement_ref"] as const),
+  },
+  {
+    method: "POST",
+    path: "/api/v1/admin/announcements/:announcement_ref/restore-draft",
+    operationId: "API-ADM-CNT-016",
+    rateLimitClass: "admin_mutation",
+    resourceReferences: Object.freeze(["announcement_ref"] as const),
+  },
   ...authTransportRoutes,
 ]);
 assertRouteRegistry(ROUTES);

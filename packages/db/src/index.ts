@@ -53,8 +53,11 @@ export type {
   AnnouncementAdminList,
   AnnouncementAdminListInput,
   AnnouncementAdminListRow,
+  AnnouncementAdminPublicationInput,
+  AnnouncementAdminPublicationResult,
   AnnouncementAdminUpdateInput,
   AnnouncementAdminUpdateResult,
+  AnnouncementPublicationCommand,
   AnnouncementStateValue,
 } from "./transactions/announcements.ts";
 export { createAnnouncementAdminRepository } from "./transactions/announcements.ts";
