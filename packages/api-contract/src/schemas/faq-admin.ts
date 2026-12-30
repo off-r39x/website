@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { expectedUpdatedAtSchema, publicContentTextSchema } from "./admin-content-common.ts";
 import { isoUtcTimestampSchema, lowerCaseUuidSchema } from "./common.ts";
 import { listDataSchema, listQuerySchema } from "./list.ts";
 import { publicRefParamSchema } from "./public.ts";
@@ -43,3 +44,29 @@ export type AdminFaqDetail = z.infer<typeof adminFaqDetailSchema>;
 /** SPEC-110 §12 list envelope of API-ADM-CNT-003. */
 export const adminFaqListResponseSchema = listDataSchema(adminFaqListItemSchema);
 export type AdminFaqList = z.infer<typeof adminFaqListResponseSchema>;
+
+// SPEC-110 §46.1 items 2, 7 and 8: the write rules. Both bodies are strict: state, published_at, the Event, the references and
+// the times are the server's (SEC-API-012). A create takes no `sort_order`: it is 0.
+const questionSchema = publicContentTextSchema({ maxCodePoints: 200, allowLineFeed: false });
+const answerSchema = publicContentTextSchema({ maxCodePoints: 5000, allowLineFeed: true });
+
+/** API-ADM-CNT-005. */
+export const adminFaqCreateRequestSchema = z.strictObject({
+  question: questionSchema,
+  answer: answerSchema,
+});
+export type AdminFaqCreateRequest = z.infer<typeof adminFaqCreateRequestSchema>;
+
+/** API-ADM-CNT-006: at least one of the three edit fields, and `expected_updated_at`. */
+export const adminFaqUpdateRequestSchema = z
+  .strictObject({
+    question: questionSchema.optional(),
+    answer: answerSchema.optional(),
+    sort_order: faqItemShape.sort_order.optional(),
+    expected_updated_at: expectedUpdatedAtSchema,
+  })
+  .refine(
+    (value) =>
+      value.question !== undefined || value.answer !== undefined || value.sort_order !== undefined,
+  );
+export type AdminFaqUpdateRequest = z.infer<typeof adminFaqUpdateRequestSchema>;

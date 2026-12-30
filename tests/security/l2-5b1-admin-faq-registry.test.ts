@@ -40,7 +40,14 @@ describe("TC-API-ADM-CNT-003-006 the FAQ reads are self_read, spend no admin_mut
       classId: "self_read",
       operationId: "API-ADM-CNT-004",
     });
-    for (const method of ["POST", "PUT", "PATCH", "DELETE"])
+    // Revised for PR-L2-5b-2 (API-ADM-CNT-006, SPEC-110 §46.1): PATCH on the detail path is now the FAQ update, an
+    // admin_mutation (TC-API-ADM-CNT-006-001 owns it); the other methods stay unregistered. This expectation changed by the
+    // specification (a new Operation), not by the implementation.
+    expect(classifyRequest("PATCH", `${FAQ_PATH}/${FAQ_REF}`)).toEqual({
+      classId: "admin_mutation",
+      operationId: "API-ADM-CNT-006",
+    });
+    for (const method of ["POST", "PUT", "DELETE"])
       expect(classifyRequest(method, `${FAQ_PATH}/${FAQ_REF}`), method).toBeUndefined();
     expect(() => assertRouteRegistry(ROUTES)).not.toThrow();
   });

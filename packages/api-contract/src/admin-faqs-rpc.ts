@@ -4,19 +4,26 @@ import { envelope } from "./envelope.ts";
 import {
   type AdminFaqDetail,
   type AdminFaqList,
+  type adminFaqCreateRequestSchema,
   adminFaqDetailSchema,
   adminFaqListResponseSchema,
+  type adminFaqUpdateRequestSchema,
   type faqListQuerySchema,
 } from "./schemas/faq-admin.ts";
 
 // Only `in` is declared, as for the other list queries: validateQuery stores the parsed query outside Hono's validated data.
 type FaqListQueryInput = { in: { query?: z.input<typeof faqListQuerySchema> } };
+// Only `in` is declared, as for the other bodies (validateJson stores the parsed body outside Hono's validated data).
+type FaqCreateInput = { in: { json: z.input<typeof adminFaqCreateRequestSchema> } };
+type FaqUpdateInput = { in: { json: z.input<typeof adminFaqUpdateRequestSchema> } };
 const FAQS = "/api/v1/admin/faqs";
 const FAQ = "/api/v1/admin/faqs/:faq_ref";
 
 /**
- * SPEC-110 §46: the Administrator's FAQ Operations, so far the reads API-ADM-CNT-003 (the list) and API-ADM-CNT-004 (the
- * detail). The server mounts this same builder (DEV-API-002).
+ * SPEC-110 §46: the Administrator's FAQ Operations: API-ADM-CNT-003 (the list), API-ADM-CNT-004 (the detail),
+ * API-ADM-CNT-005 (create) and API-ADM-CNT-006 (update). The server mounts this same builder (DEV-API-002). Each mutation takes
+ * `guard`, the request check (`body`, and `param` for the update), `admission` (Stage 3 and the Idempotency-Key) and then the
+ * handler.
  */
 export function createAdminFaqsRpc<E extends Env>(dependencies: {
   requestId: (c: Context<E>) => string;
@@ -30,6 +37,23 @@ export function createAdminFaqsRpc<E extends Env>(dependencies: {
   detail: {
     guard: MiddlewareHandler<E>;
     load: (c: Context<E>) => Promise<AdminFaqDetail>;
+  };
+  /** API-ADM-CNT-005. `create` reports whether the FAQ was created (201) or is a replay (200). */
+  create: {
+    guard: MiddlewareHandler<E>;
+    body: MiddlewareHandler<E, typeof FAQS, FaqCreateInput>;
+    admission: MiddlewareHandler<E>;
+    create: (
+      c: Context<E, typeof FAQS, FaqCreateInput>,
+    ) => Promise<{ created: boolean; data: AdminFaqDetail }>;
+  };
+  /** API-ADM-CNT-006. `param` validates the path reference after the body. */
+  update: {
+    guard: MiddlewareHandler<E>;
+    body: MiddlewareHandler<E, typeof FAQ, FaqUpdateInput>;
+    param: MiddlewareHandler<E>;
+    admission: MiddlewareHandler<E>;
+    update: (c: Context<E, typeof FAQ, FaqUpdateInput>) => Promise<AdminFaqDetail>;
   };
 }) {
   return new Hono<E>()
@@ -54,5 +78,33 @@ export function createAdminFaqsRpc<E extends Env>(dependencies: {
           dependencies.requestId(c),
         ),
       ),
+    )
+    .post(
+      FAQS,
+      dependencies.create.guard,
+      dependencies.create.body,
+      dependencies.create.admission,
+      async (c: Context<E, typeof FAQS, FaqCreateInput>) => {
+        const result = await dependencies.create.create(c);
+        return c.json(
+          envelope(adminFaqDetailSchema, result.data, dependencies.requestId(c)),
+          result.created ? 201 : 200,
+        );
+      },
+    )
+    .patch(
+      FAQ,
+      dependencies.update.guard,
+      dependencies.update.body,
+      dependencies.update.param,
+      dependencies.update.admission,
+      async (c: Context<E, typeof FAQ, FaqUpdateInput>) =>
+        c.json(
+          envelope(
+            adminFaqDetailSchema,
+            await dependencies.update.update(c),
+            dependencies.requestId(c),
+          ),
+        ),
     );
 }
