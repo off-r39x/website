@@ -81,6 +81,8 @@
 // (38 without the four Karaoke templates of PR-GK-5); the route table of TC-DEV-API-002-002 is not asserted for them here
 // (TC-API-006-302 owns the Sponsor Logo routes). The admin paths are those five.
 // These expectations changed by the specification (new Operations), not by the implementation.
+// Revised for PR-L2-5d-3 (API-ADM-CNT-021, SPEC-110 §47.1): POST /api/v1/admin/sponsor-logos/:logo_ref/publication is mounted
+// with the other Sponsor Logo routes, so the http_route list (TC-TST-OBS-001-001) takes 54 templates with the three of PR-L2-5c-3 and the three of PR-L2-5b-3 (row 4y, a publication 403).
 // Revised for PR-L2-5c-1 (API-ADM-CNT-009 / API-ADM-CNT-010, SPEC-110 §46): GET /api/v1/admin/announcements and GET
 // /api/v1/admin/announcements/:announcement_ref are always mounted (the app without its Announcement store answers 503), so with
 // the two Sponsor Logo reads of PR-L2-5d-1 the http_route list (TC-TST-OBS-001-001) takes 44 templates. The route table of
@@ -740,7 +742,7 @@ describe("TC-TST-OBS-001-001 completion log and http_route (TST-OBS-001, SPEC-16
     ["POST", "email-otp/send-verification-otp"],
     ["POST", "email-otp/verify-email"],
   ];
-  /** The 55 values http_route may take (36 before PR-GK-5, UCR-110-029; 40 before PR-L2-5d-1; 42 before PR-L2-5c-1; 44 before PR-L2-5a; 45 before PR-L2-5b-1, the two FAQ reads; 47 before PR-L2-5c-3; 50 before PR-L2-5b-3; 53 before PR-L2-6); anything else is logged as "/". */
+  /** The 56 values http_route may take (36 before PR-GK-5, UCR-110-029; 40 before PR-L2-5d-1; 42 before PR-L2-5c-1; 44 before PR-L2-5a; 45 before PR-L2-5b-1, the two FAQ reads; 47 before PR-L2-5c-3; 50 before PR-L2-5b-3; 53 before PR-L2-5d-3, API-ADM-CNT-021; 54 before PR-L2-6); anything else is logged as "/". */
   const ALLOWED_ROUTES = [
     "/internal/health/live",
     "/internal/health/ready",
@@ -770,6 +772,8 @@ describe("TC-TST-OBS-001-001 completion log and http_route (TST-OBS-001, SPEC-16
     "/api/v1/admin/entry-offerings/:offering_ref",
     "/api/v1/admin/sponsor-logos",
     "/api/v1/admin/sponsor-logos/:logo_ref",
+    // PR-L2-5d-3: API-ADM-CNT-021.
+    "/api/v1/admin/sponsor-logos/:logo_ref/publication",
     "/api/v1/admin/announcements",
     "/api/v1/admin/announcements/:announcement_ref",
     // PR-L2-5c-3: API-ADM-CNT-013 / 014 / 016.
@@ -821,8 +825,8 @@ describe("TC-TST-OBS-001-001 completion log and http_route (TST-OBS-001, SPEC-16
   }
   const rows = (): Row[] => {
     const full = fullRig();
-    // admin_mutation allows a burst of 10 per subject (SEC-ABU-021). Rows 4p and 4u to 4ab already send eight such
-    // requests from the same Principal to `full`, so the three FAQ command rows use a rig of their own and stay a 403.
+    // admin_mutation allows a burst of 10 per subject (SEC-ABU-021). Rows 4p, 4u to 4ab and 4y (PR-L2-5d-3) already send
+    // nine such requests from the same Principal to `full`, so the three FAQ command rows use a rig of their own and stay a 403.
     const faqCommands = fullRig();
     const make = (
       name: string,
@@ -1083,6 +1087,18 @@ describe("TC-TST-OBS-001-001 completion log and http_route (TST-OBS-001, SPEC-16
         403,
       ),
       make(
+        "4y admin sponsor logo publication 403 (a verified Principal with no Role)",
+        "/api/v1/admin/sponsor-logos/00000000-0000-4000-8000-000000000a01/publication",
+        {
+          method: "POST",
+          headers: withOrigin({ ...bearer, "content-type": "application/json" }),
+          body: "{}",
+        },
+        "POST",
+        "/api/v1/admin/sponsor-logos/:logo_ref/publication",
+        403,
+      ),
+      make(
         "admin announcement list 403 (a verified Principal with no Role)",
         "/api/v1/admin/announcements",
         { headers: bearer },
@@ -1304,9 +1320,10 @@ describe("TC-TST-OBS-001-001 completion log and http_route (TST-OBS-001, SPEC-16
     expect([...seenRoutes].sort()).toEqual([...ALLOWED_ROUTES].sort());
     // 仕様による変更（UCR-110-029、UCR-110-030、SPEC-110 §46、§47.1、§48.1）: 36 + the four Karaoke public read templates; PR-L2-5d-1 adds the two Sponsor Logo
     // admin reads, PR-L2-5c-1 the two Announcement admin reads, (UCR-110-030) PR-L2-5a the admin Event template and PR-L2-5b-1 the
-    // two FAQ admin reads. PR-L2-5c-3 adds the three Announcement command templates, PR-L2-5b-3 the three FAQ command
-    // templates and PR-L2-6 the two Entry Offering admin templates.
-    expect(ALLOWED_ROUTES).toHaveLength(55);
+    // two FAQ admin reads. PR-L2-5c-3 adds the three Announcement command templates and PR-L2-5b-3 the three FAQ command
+    // templates, PR-L2-5d-3 the Sponsor Logo publication template (API-ADM-CNT-021) and PR-L2-6 the two Entry Offering admin
+    // templates.
+    expect(ALLOWED_ROUTES).toHaveLength(56);
   });
 
   it("a route added after createApp is not in the registry and is logged as '/'", async () => {

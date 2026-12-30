@@ -601,3 +601,73 @@ describe("TC-API-006-204 image_url and link_url are trimmed, then 1 to 2048 code
     }
   });
 });
+
+// ---- PR-L2-5d-3 C1 (TC-API-006-202, the publication body of API-ADM-CNT-021, SPEC-110 §47.1 "Input"). Fails until C4.
+
+describe("TC-API-006-202 the publication body is a strict object of action and expected_updated_at (API-ADM-CNT-021, SPEC-110 §47.1, SPEC-110 §10, TST-API-002)", () => {
+  const publicationSchema = () => schemaOf("sponsorLogoPublicationRequestSchema");
+  const publication = (overrides: Record<string, unknown> = {}) => ({
+    action: "PUBLISH",
+    expected_updated_at: INSTANT,
+    ...overrides,
+  });
+  const parses = (value: unknown) => publicationSchema().safeParse(value).success;
+
+  it("TC-API-006-202 publication: each of PUBLISH, UNPUBLISH, ARCHIVE and RESTORE_DRAFT is accepted and the parsed value is the body as sent", () => {
+    for (const action of ["PUBLISH", "UNPUBLISH", "ARCHIVE", "RESTORE_DRAFT"])
+      expect(publicationSchema().parse(publication({ action })), action).toStrictEqual(
+        publication({ action }),
+      );
+  });
+
+  it("TC-API-006-202 publication: another action (lower case, a state name, an empty, null or numeric one, a list) is refused, and so is a missing action or expected_updated_at", () => {
+    for (const action of [
+      "publish",
+      "Archive",
+      "PUBLISHED",
+      "DRAFT",
+      "DELETE",
+      "",
+      " PUBLISH",
+      null,
+      1,
+      ["PUBLISH"],
+    ])
+      expect(parses(publication({ action })), String(action)).toBe(false);
+    expect(parses({ expected_updated_at: INSTANT })).toBe(false);
+    expect(parses({ action: "PUBLISH" })).toBe(false);
+    expect(parses({})).toBe(false);
+    for (const value of [null, [], "PUBLISH", 1]) expect(parses(value), String(value)).toBe(false);
+  });
+
+  it("TC-API-006-202 publication: the state, published_at, an edit field, an identifier and any unknown key are refused", () => {
+    for (const key of [
+      "state",
+      "published_at",
+      "display_name",
+      "image_url",
+      "link_url",
+      "sort_order",
+      "event_id",
+      "id",
+      "logo_ref",
+      "foo",
+    ])
+      expect(parses(publication({ [key]: "PUBLISHED" })), key).toBe(false);
+  });
+
+  it("TC-API-006-202 publication: expected_updated_at is the canonical instant of a real date; year 0000 is accepted here (the database answers 409)", () => {
+    for (const value of [
+      "2026-12-02T00:00:01.456+09:00",
+      "2026-12-02T00:00:01.456000Z",
+      "2026-12-02T00:00:01Z",
+      "2026-02-30T00:00:00.000Z",
+      "",
+      null,
+      1,
+    ])
+      expect(parses(publication({ expected_updated_at: value })), String(value)).toBe(false);
+    for (const value of ["0000-01-01T00:00:00.000Z", INSTANT])
+      expect(parses(publication({ expected_updated_at: value })), value).toBe(true);
+  });
+});

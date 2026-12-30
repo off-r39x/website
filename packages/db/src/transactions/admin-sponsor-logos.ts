@@ -1,5 +1,5 @@
-// SPEC-110 §47.1 API-ADM-CNT-017 to 020 (§48.3.13, §12, §51), SPEC-100 §13.4 app.sponsor_logos (DB-SAL-002): the Administrator's
-// reads, creation and edit of the Sponsor Logos. Who may call is decided by the Capability guard before this module is reached, so
+// SPEC-110 §47.1 API-ADM-CNT-017 to 021 (§48.3.13, §12, §51), SPEC-100 §13.4 app.sponsor_logos (DB-SAL-002): the Administrator's
+// reads, creation, edit and publication command of the Sponsor Logos. Who may call is decided by the Capability guard before this module is reached, so
 // no read has an actor parameter. Each read is ONE autocommit statement (no transaction, no lock, no write). Every Publication State is returned
 // (API-ADM-READ-002). The list is the rows of the single Event (zero Events: an empty page; two or more: `multiple_events`, never
 // a guess); the detail also reads the number of Events in the same statement: two or more is `multiple_events` and no row is
@@ -19,10 +19,20 @@
 // the Logo the record names and judges nothing again. A refusal rolls back to the SAVEPOINT, so the transaction commits empty (no
 // record, no Audit Event, API-IDM-004). `checkImageOrigin` and `acceptsDetail` (the allowlist and the response schema, which this
 // package does not know) are given by the caller; the latter is asked before the commit (API-ADM-READ-004 item 3).
+//
+// The publication command (021) has the same shape. Its first execution judges the locked row against the response schema once,
+// right after the lock, so that a stored value inconsistency is never answered as a 409, a 422 or a 503 and is never written
+// over; then the transition, `expected_updated_at` and, for PUBLISH only, the stored values (`acceptsPublishedValues`, not
+// trimmed) and the allowed origin. A written row is judged again before the commit.
 
 import { performance } from "node:perf_hooks";
+import {
+  SPONSOR_LOGO_PUBLICATION_ACTIONS,
+  type SponsorLogoPublicationAction,
+  sponsorLogoPublicationTargetOf,
+} from "@off-r39x/domain";
 import type { Pool, PoolClient } from "pg";
-import { defineAuditChange, insertAuditEvent } from "../audit-events.ts";
+import { type AuditChange, defineAuditChange, insertAuditEvent } from "../audit-events.ts";
 import {
   classifyDatabaseError,
   DatabaseUnavailableError,
@@ -162,6 +172,30 @@ export type SponsorLogoUpdateResult =
     }
   | SponsorLogoAuditWriteFailure;
 
+export type SponsorLogoPublicationInput = SponsorLogoMutationInput & {
+  logoRef: string;
+  action: SponsorLogoPublicationAction;
+  expectedUpdatedAt: string;
+  /** Are the stored values, not trimmed, ones the Input rules accept? Asked for PUBLISH only. */
+  acceptsPublishedValues: (logo: SponsorLogoRow) => boolean;
+};
+
+export type SponsorLogoPublicationResult =
+  | { status: "changed" | "replay"; logo: SponsorLogoRow }
+  | {
+      status:
+        | "reused"
+        | "not_found"
+        | "conflict"
+        | "not_publishable"
+        | "origin"
+        | "misconfigured"
+        | "stored_value_invalid"
+        | "unavailable"
+        | "commit_unknown";
+    }
+  | SponsorLogoAuditWriteFailure;
+
 /**
  * The Audit Event insert over every attempt of transaction(). Only the end of the transaction counts as an Audit persistence
  * failure (SPEC-160 §42): an error the insert threw, or the transaction deadline reached while the insert was in flight (the
@@ -181,10 +215,13 @@ const CREATE_QUERY = "sponsor_logos.create";
 const UPDATE_QUERY = "sponsor_logos.update";
 const OPERATION_CREATE = "API-ADM-CNT-019";
 const OPERATION_UPDATE = "API-ADM-CNT-020";
+const PUBLICATION_QUERY = "sponsor_logos.publication";
+const OPERATION_PUBLICATION = "API-ADM-CNT-021";
 const CAPABILITY = "public_content.manage";
 const RESULT_TYPE = "SPONSOR_LOGO";
 const CREATE_SAVEPOINT = "sponsor_logo_create";
 const UPDATE_SAVEPOINT = "sponsor_logo_update";
+const PUBLICATION_SAVEPOINT = "sponsor_logo_publication";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const MAX_SORT_ORDER = 2147483647;
 
@@ -258,6 +295,16 @@ const UPDATE_STATEMENT = `
   WHERE e.id = $1::bigint AND e.state = $3::text AND ${expectedUpdatedAtMatchSql("e.updated_at", 2)}
   RETURNING ${COLUMNS}`;
 
+// `$1` row id, `$2` expected_updated_at, `$3` the locked state, `$4` the target state, `$5` whether published_at is set (PUBLISH
+// only; every other action keeps it). The WHERE repeats the judgement under the lock.
+const PUBLICATION_STATEMENT = `
+  UPDATE app.sponsor_logos AS e SET
+    state = $4::text,
+    published_at = CASE WHEN $5::boolean THEN transaction_timestamp() ELSE e.published_at END,
+    updated_at = ${advanceUpdatedAtSql("e.updated_at")}
+  WHERE e.id = $1::bigint AND e.state = $3::text AND ${expectedUpdatedAtMatchSql("e.updated_at", 2)}
+  RETURNING ${COLUMNS}`;
+
 /** The edit fields (Audit `changed_fields` name, input name), in the order of the Audit's `changed_fields`. */
 const FIELDS = [
   ["display_name", "displayName"],
@@ -272,6 +319,13 @@ const SPONSOR_LOGO_AUDIT_CHANGE = defineAuditChange({
   operationIds: [OPERATION_CREATE, OPERATION_UPDATE],
   states: ["DRAFT", "PUBLISHED", "ARCHIVED"],
   fields: FIELD_NAMES,
+  summary: {},
+});
+
+const SPONSOR_LOGO_PUBLICATION_AUDIT_CHANGE = defineAuditChange({
+  operationIds: [OPERATION_PUBLICATION],
+  states: ["DRAFT", "PUBLISHED", "ARCHIVED"],
+  fields: ["state", "published_at"],
   summary: {},
 });
 
@@ -344,6 +398,17 @@ function checkCreate(input: SponsorLogoCreateInput): void {
     throw new RangeError("values must hold every edit field");
 }
 
+function checkPublication(input: SponsorLogoPublicationInput): void {
+  checkMutation(input, OPERATION_PUBLICATION);
+  requireUuid(input.logoRef, "logoRef");
+  if (!SPONSOR_LOGO_PUBLICATION_ACTIONS.includes(input.action))
+    throw new RangeError("action is not a publication action");
+  if (typeof input.expectedUpdatedAt !== "string")
+    throw new RangeError("expectedUpdatedAt must be a string");
+  if (typeof input.acceptsPublishedValues !== "function")
+    throw new RangeError("acceptsPublishedValues must be a function");
+}
+
 function checkUpdate(input: SponsorLogoUpdateInput): void {
   checkMutation(input, OPERATION_UPDATE);
   requireUuid(input.logoRef, "logoRef");
@@ -365,7 +430,7 @@ async function back(client: PoolClient, savepoint: string): Promise<void> {
 }
 
 /** The commit-preceding check: a detail the response schema refuses leaves nothing behind. */
-async function answer<Status extends "created" | "updated" | "unchanged" | "replay">(
+async function answer<Status extends "created" | "updated" | "unchanged" | "changed" | "replay">(
   client: PoolClient,
   savepoint: string,
   input: SponsorLogoMutationInput,
@@ -395,17 +460,15 @@ async function replayedLogo(
 }
 
 /** The Audit Event and the record's result of a change or a NOOP. */
-async function record(
+async function record<Operation extends string>(
   client: PoolClient,
   input: SponsorLogoMutationInput,
   audit: AuditFailures,
   handle: TransportIdempotencyHandle,
   event: {
-    operationId: typeof OPERATION_CREATE | typeof OPERATION_UPDATE;
+    operationId: Operation;
     logoRef: string;
-    before: SponsorLogoStateValue | null;
-    after: SponsorLogoStateValue;
-    changedFields: readonly (typeof FIELD_NAMES)[number][];
+    change: AuditChange<Operation>;
     result: "COMMITTED" | "NOOP";
   },
 ): Promise<void> {
@@ -424,11 +487,7 @@ async function record(
       preconditionResult: "PASSED",
       auditResult: event.result,
       transportIdempotencyFp: null,
-      change: SPONSOR_LOGO_AUDIT_CHANGE.change({
-        beforeState: event.before,
-        afterState: event.after,
-        changedFields: event.changedFields,
-      }),
+      change: event.change,
     }),
   );
   await setTransportIdempotencyResult(client, handle, {
@@ -481,9 +540,11 @@ async function createOnce(
     record(client, input, audit, handle, {
       operationId: OPERATION_CREATE,
       logoRef: logo.logoRef,
-      before: null,
-      after: logo.state,
-      changedFields: FIELD_NAMES,
+      change: SPONSOR_LOGO_AUDIT_CHANGE.change({
+        beforeState: null,
+        afterState: logo.state,
+        changedFields: FIELD_NAMES,
+      }),
       result: "COMMITTED",
     }),
   );
@@ -557,10 +618,81 @@ async function updateOnce(
     record(client, input, audit, handle, {
       operationId: OPERATION_UPDATE,
       logoRef: logo.logoRef,
-      before: before.state,
-      after: logo.state,
-      changedFields,
+      change: SPONSOR_LOGO_AUDIT_CHANGE.change({
+        beforeState: before.state,
+        afterState: logo.state,
+        changedFields,
+      }),
       result: changed ? "COMMITTED" : "NOOP",
+    }),
+  );
+}
+
+async function publicationOnce(
+  client: PoolClient,
+  input: SponsorLogoPublicationInput,
+  audit: AuditFailures,
+): Promise<SponsorLogoPublicationResult> {
+  await client.query(`SAVEPOINT ${PUBLICATION_SAVEPOINT}`);
+  const claim = await claimTransportIdempotency(client, input.claim);
+  if (claim.status === "reused") {
+    await back(client, PUBLICATION_SAVEPOINT);
+    return { status: "reused" };
+  }
+  if (claim.status === "replay") {
+    const logo = await replayedLogo(client, claim.result);
+    return answer(client, PUBLICATION_SAVEPOINT, input, "replay", logo);
+  }
+  const { handle } = claim;
+
+  const expected = expectedUpdatedAtParameter(input.expectedUpdatedAt);
+  const current = (
+    await client.query<LogoStatementRow & { row_id: string; matched: boolean | null }>(
+      LOCK_STATEMENT,
+      [input.logoRef, expected],
+    )
+  ).rows[0];
+  if (current === undefined) {
+    await back(client, PUBLICATION_SAVEPOINT);
+    return { status: "not_found" };
+  }
+  const refuse = async <Status extends string>(status: Status): Promise<{ status: Status }> => {
+    await back(client, PUBLICATION_SAVEPOINT);
+    return { status };
+  };
+  const before = rowOf(current);
+  // API-ADM-READ-004 1 and 3: the locked row is judged before any refusal or write.
+  if (!input.acceptsDetail(before)) return refuse("stored_value_invalid");
+  const target = sponsorLogoPublicationTargetOf(input.action, before.state);
+  // Only `true` is a match: a NULL comparison (year 0000) is a mismatch.
+  if (target === null || current.matched !== true) return refuse("conflict");
+  const publish = input.action === "PUBLISH";
+  if (publish) {
+    if (!input.acceptsPublishedValues(before)) return refuse("not_publishable");
+    const check = input.checkImageOrigin(before.imageUrl);
+    if (check !== "ok") return refuse(check);
+  }
+  const updated = await client.query<LogoStatementRow>(PUBLICATION_STATEMENT, [
+    current.row_id,
+    expected,
+    before.state,
+    target,
+    publish,
+  ]);
+  const row = updated.rows[0];
+  if (row === undefined || updated.rows.length !== 1)
+    throw new Error("Sponsor Logo publication UPDATE matched no row");
+  const logo = rowOf(row);
+  return answer(client, PUBLICATION_SAVEPOINT, input, "changed", logo, () =>
+    record(client, input, audit, handle, {
+      operationId: OPERATION_PUBLICATION,
+      logoRef: logo.logoRef,
+      change: SPONSOR_LOGO_PUBLICATION_AUDIT_CHANGE.change({
+        beforeState: before.state,
+        afterState: logo.state,
+        changedFields: publish ? ["state", "published_at"] : ["state"],
+      }),
+      result: "COMMITTED",
     }),
   );
 }
@@ -686,6 +818,19 @@ export function createSponsorLogoAdminRepository(pool: Pool) {
     async update(input: SponsorLogoUpdateInput): Promise<SponsorLogoUpdateResult> {
       checkUpdate(input);
       return mutate(pool, UPDATE_QUERY, (client, audit) => updateOnce(client, input, audit));
+    },
+
+    /**
+     * API-ADM-CNT-021. One transition of the Publication State, PUBLISH judging the stored values and the allowed origin
+     * first; the failures are those of `create`.
+     */
+    async changePublication(
+      input: SponsorLogoPublicationInput,
+    ): Promise<SponsorLogoPublicationResult> {
+      checkPublication(input);
+      return mutate(pool, PUBLICATION_QUERY, (client, audit) =>
+        publicationOnce(client, input, audit),
+      );
     },
   };
 }

@@ -157,9 +157,11 @@ export {
   adminSponsorLogoDetailSchema,
   adminSponsorLogoListResponseSchema,
   type SponsorLogoCreateRequest,
+  type SponsorLogoPublicationRequest,
   type SponsorLogoUpdateRequest,
   sponsorLogoCreateRequestSchema,
   sponsorLogoListQuerySchema,
+  sponsorLogoPublicationRequestSchema,
   sponsorLogoRefParamSchema,
   sponsorLogoUpdateRequestSchema,
 } from "./schemas/sponsor-logo.ts";

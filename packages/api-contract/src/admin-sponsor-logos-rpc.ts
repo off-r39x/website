@@ -8,6 +8,7 @@ import {
   adminSponsorLogoListResponseSchema,
   type sponsorLogoCreateRequestSchema,
   type sponsorLogoListQuerySchema,
+  type sponsorLogoPublicationRequestSchema,
   type sponsorLogoUpdateRequestSchema,
 } from "./schemas/sponsor-logo.ts";
 
@@ -15,15 +16,20 @@ import {
 type SponsorLogoListQueryInput = {
   in: { query?: z.input<typeof sponsorLogoListQuerySchema> };
 };
-// API-ADM-CNT-019 / 020: only `in` is declared, as for the other bodies (validateJson stores the parsed body outside Hono's data).
+// API-ADM-CNT-019 to 021: only `in` is declared, as for the other bodies (validateJson stores the parsed body outside Hono's data).
 type SponsorLogoCreateInput = { in: { json: z.input<typeof sponsorLogoCreateRequestSchema> } };
 type SponsorLogoUpdateInput = { in: { json: z.input<typeof sponsorLogoUpdateRequestSchema> } };
+type SponsorLogoPublicationInput = {
+  in: { json: z.input<typeof sponsorLogoPublicationRequestSchema> };
+};
 const SPONSOR_LOGOS = "/api/v1/admin/sponsor-logos";
 const SPONSOR_LOGO = "/api/v1/admin/sponsor-logos/:logo_ref";
+const SPONSOR_LOGO_PUBLICATION = "/api/v1/admin/sponsor-logos/:logo_ref/publication";
 
 /**
  * SPEC-110 §47.1: the Administrator's Sponsor Logo Operations: API-ADM-CNT-017 (the list), 018 (the detail), 019 (the create)
- * and 020 (the edit). The server mounts this same builder (DEV-API-002). Each Operation takes `guard`, the request check
+ * 020 (the edit) and 021 (the publication command). The server mounts this same builder (DEV-API-002). Each Operation takes
+ * `guard`, the request check
  * (`query` / `body` / `param`), for a mutation `admission` (Stage 3, then the Idempotency-Key) and then the handler.
  */
 export function createAdminSponsorLogosRpc<E extends Env>(dependencies: {
@@ -60,6 +66,16 @@ export function createAdminSponsorLogosRpc<E extends Env>(dependencies: {
     admission: MiddlewareHandler<E>;
     update: (
       c: Context<E, typeof SPONSOR_LOGO, SponsorLogoUpdateInput>,
+    ) => Promise<AdminSponsorLogoDetail>;
+  };
+  /** API-ADM-CNT-021. The order of `update`. */
+  publication: {
+    guard: MiddlewareHandler<E>;
+    body: MiddlewareHandler<E, typeof SPONSOR_LOGO_PUBLICATION, SponsorLogoPublicationInput>;
+    param: MiddlewareHandler<E>;
+    admission: MiddlewareHandler<E>;
+    change: (
+      c: Context<E, typeof SPONSOR_LOGO_PUBLICATION, SponsorLogoPublicationInput>,
     ) => Promise<AdminSponsorLogoDetail>;
   };
 }) {
@@ -115,6 +131,21 @@ export function createAdminSponsorLogosRpc<E extends Env>(dependencies: {
           envelope(
             adminSponsorLogoDetailSchema,
             await dependencies.update.update(c),
+            dependencies.requestId(c),
+          ),
+        ),
+    )
+    .post(
+      SPONSOR_LOGO_PUBLICATION,
+      dependencies.publication.guard,
+      dependencies.publication.body,
+      dependencies.publication.param,
+      dependencies.publication.admission,
+      async (c: Context<E, typeof SPONSOR_LOGO_PUBLICATION, SponsorLogoPublicationInput>) =>
+        c.json(
+          envelope(
+            adminSponsorLogoDetailSchema,
+            await dependencies.publication.change(c),
             dependencies.requestId(c),
           ),
         ),

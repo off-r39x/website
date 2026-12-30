@@ -404,6 +404,7 @@
         "BR-GDS-010",
         "BR-NTF-003",
         "BR-EVT-002",
+        "SPEC-030-8.2",
         "BR-SAL-008",
         "BR-SAL-009"
       ],
@@ -418,8 +419,9 @@
       "expected_http": null,
       "expected_domain_postconditions": [
         "each exported constant equals the canonical set with no duplicates",
-        "no extra exports beyond assertNever, the SPEC-030 9.2 display-name policy (DISPLAY_NAME_MAX_CODE_POINTS, normalizeDisplayName), the PR-L2-3 public Entry sales state function evaluatePublicEntryAvailability, and the PR-L1-2a purchase eligibility (PURCHASE_REASONS, evaluatePurchaseEligibility) and Order Purpose (deriveOrderPurpose), the PR-GK-4 public Goods sales state function evaluatePublicSaleAvailability, and the PR-L1-3b Checkout Session expiry (CHECKOUT_SESSION_LIFETIME_SECONDS, CHECKOUT_EXPIRES_AT_MARGIN_SECONDS, checkoutSessionExpiresAt) and provider call budget (CHECKOUT_PROVIDER_CALL_BUDGET_MS), and the PR-L2-6 sales setting change rules (isCapacityAtLeastReserved, isCurrencyChangeAllowed)",
-        "PR-L2-5-0 (SPEC-030 section 8.2): @off-r39x/domain also exports PUBLICATION_TRANSITIONS, isAllowedPublicationTransition and publicationSourcesOf (the Publication State transition table)"
+        "PR-L2-5-0 (SPEC-030 section 8.2): @off-r39x/domain also exports PUBLICATION_TRANSITIONS, isAllowedPublicationTransition and publicationSourcesOf (the Publication State transition table)",
+        "PR-L2-5d-3: @off-r39x/domain also exports SPONSOR_LOGO_PUBLICATION_ACTIONS and sponsorLogoPublicationTargetOf",
+        "no extra exports beyond assertNever, the SPEC-030 9.2 display-name policy (DISPLAY_NAME_MAX_CODE_POINTS, normalizeDisplayName), the PR-L2-3 public Entry sales state function evaluatePublicEntryAvailability, and the PR-L1-2a purchase eligibility (PURCHASE_REASONS, evaluatePurchaseEligibility) and Order Purpose (deriveOrderPurpose), the PR-GK-4 public Goods sales state function evaluatePublicSaleAvailability, and the PR-L1-3b Checkout Session expiry (CHECKOUT_SESSION_LIFETIME_SECONDS, CHECKOUT_EXPIRES_AT_MARGIN_SECONDS, checkoutSessionExpiresAt) and provider call budget (CHECKOUT_PROVIDER_CALL_BUDGET_MS), and the PR-L2-6 sales setting change rules (isCapacityAtLeastReserved, isCurrencyChangeAllowed)"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -20878,7 +20880,13 @@
       "test_case_id": "TC-SEC-API-015-001",
       "level": "API",
       "suite": "api",
-      "upstream_rule_ids": ["SPEC-110-13.1", "SEC-API-015", "SEC-API-022", "UCR-110-033"],
+      "upstream_rule_ids": [
+        "SPEC-110-13.1",
+        "SEC-API-015",
+        "SEC-API-022",
+        "UCR-110-033",
+        "API-ADM-CNT-021"
+      ],
       "system_invariant_ids": [],
       "api_operation_ids": [
         "API-AUTH-003",
@@ -20903,6 +20911,7 @@
         "API-ADM-CNT-007",
         "API-ADM-CNT-008",
         "API-ADM-CNT-015",
+        "API-ADM-CNT-021",
         "API-ADM-ENT-SALES-003"
       ],
       "db_constraint_names": [],
@@ -20913,7 +20922,8 @@
       "fault_points": [],
       "expected_http": [400],
       "expected_domain_postconditions": [
-        "A body with a byte sequence that is not valid UTF-8 (C3 28, a cut multi-byte character, overlong forms, ED A0 80, above U+10FFFF, a lone continuation byte, FF) is 400 MALFORMED_REQUEST on every Operation that mounts validateJson and is never accepted with U+FFFD; no store, Stage 3 counter or Provider port is called (SPEC-110 section 13.1)"
+        "A body with a byte sequence that is not valid UTF-8 (C3 28, a cut multi-byte character, overlong forms, ED A0 80, above U+10FFFF, a lone continuation byte, FF) is 400 MALFORMED_REQUEST on every Operation that mounts validateJson and is never accepted with U+FFFD; no store, Stage 3 counter or Provider port is called (SPEC-110 section 13.1)",
+        "API-ADM-CNT-021 refuses a body that is not valid UTF-8 like the other JSON Operations"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -20955,10 +20965,11 @@
         "SPEC-110-9",
         "SPEC-110-17",
         "SPEC-110-19",
-        "API-PUR-ELG-001"
+        "API-PUR-ELG-001",
+        "API-ADM-CNT-021"
       ],
       "system_invariant_ids": [],
-      "api_operation_ids": ["API-PUR-ELG-001", "API-PUR-CART-001"],
+      "api_operation_ids": ["API-PUR-ELG-001", "API-PUR-CART-001", "API-ADM-CNT-021"],
       "db_constraint_names": [],
       "preconditions": "Static import of @off-r39x/api-contract by package name; synthetic UUIDs only; no network, database or environment variables",
       "fixture_ids": [],
@@ -20988,7 +20999,8 @@
         "PR-L2-5c-1 (SPEC-110 section 46, section 48.3.10): the runtime surface gains createAdminAnnouncementsRpc, adminAnnouncementListQuerySchema, adminAnnouncementListItemSchema and adminAnnouncementDetailSchema, 71 runtime values in all with the five of PR-L2-5d-1; AppType carries the two Announcement administration reads",
         "PR-L2-5b-1 (API-ADM-CNT-003 / 004): the runtime surface gains createAdminFaqsRpc, faqListQuerySchema, faqRefParamSchema, adminFaqListItemSchema, adminFaqDetailSchema and adminFaqListResponseSchema, 81 runtime values in all (with the five of PR-L2-5d-1, the four of PR-L2-5c-1 and the four of PR-L2-5a); AppType carries GET /api/v1/admin/faqs and GET /api/v1/admin/faqs/:faq_ref",
         "PR-L2-5b-2 (API-ADM-CNT-005 / 006): the runtime surface gains adminFaqCreateRequestSchema and adminFaqUpdateRequestSchema, 87 runtime values in all, and AppType carries POST /api/v1/admin/faqs and PATCH /api/v1/admin/faqs/:faq_ref; the change is by the specification (new Operations), not by the implementation",
-        "PR-L2-6 (API-ADM-ENT-SALES-001 / 002 / 003): the runtime surface gains createAdminSalesRpc, entryOfferingListQuerySchema, entryOfferingListResponseSchema, entryOfferingRefParamSchema, entryOfferingUpdateRequestSchema and, for the pre-commit response check (plan v1.9), entryOfferingDetailSchema, 91 runtime values in all with the three of PR-L2-5-0, the five of PR-L2-5d-1, the four of PR-L2-5c-1, the four of PR-L2-5a, the six of PR-L2-5b-1, the two of PR-L2-5c-2 and the two of PR-L2-5d-2 (the item schema is not exported)"
+        "PR-L2-5d-3 (API-ADM-CNT-021): the runtime surface gains sponsorLogoPublicationRequestSchema, 88 runtime values in all with the two of PR-L2-5b-2",
+        "PR-L2-6 (API-ADM-ENT-SALES-001 / 002 / 003): the runtime surface gains createAdminSalesRpc, entryOfferingListQuerySchema, entryOfferingListResponseSchema, entryOfferingRefParamSchema, entryOfferingUpdateRequestSchema and, for the pre-commit response check (plan v1.9), entryOfferingDetailSchema, 94 runtime values in all with the three of PR-L2-5-0, the five of PR-L2-5d-1, the four of PR-L2-5c-1, the four of PR-L2-5a, the six of PR-L2-5b-1, the two of PR-L2-5c-2, the two of PR-L2-5d-2, the two of PR-L2-5b-2 and the one of PR-L2-5d-3 (the item schema is not exported)"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -22412,7 +22424,13 @@
       "test_case_id": "TC-TST-OBS-001-001",
       "level": "API",
       "suite": "api",
-      "upstream_rule_ids": ["TST-OBS-001", "SPEC-160-15", "OBS-LOG-006", "API-ORD-002"],
+      "upstream_rule_ids": [
+        "TST-OBS-001",
+        "SPEC-160-15",
+        "OBS-LOG-006",
+        "API-ORD-002",
+        "API-ADM-CNT-021"
+      ],
       "system_invariant_ids": [],
       "api_operation_ids": [
         "API-AUTH-001",
@@ -22427,7 +22445,8 @@
         "API-PUB-012",
         "API-PUR-ELG-001",
         "API-ORD-003",
-        "API-ORD-001"
+        "API-ORD-001",
+        "API-ADM-CNT-021"
       ],
       "db_constraint_names": [],
       "preconditions": "Synthetic full harness with a recording logger; all SPEC-110 section 23.1 auth routes through a stub transport",
@@ -22449,7 +22468,8 @@
         "PR-L2-5c-1: http_route takes 44 templates with GET /api/v1/admin/announcements and GET /api/v1/admin/announcements/:announcement_ref (after the two Sponsor Logo templates of PR-L2-5d-1)",
         "PR-L2-5b-1: GET /api/v1/admin/faqs (API-ADM-CNT-003) and GET /api/v1/admin/faqs/:faq_ref (API-ADM-CNT-004) are the 46th and 47th templates, so the list has 47 templates in all (with the Sponsor Logo templates of PR-L2-5d-1, the Announcement templates of PR-L2-5c-1 and the admin Event template of PR-L2-5a; rows 4q and 4r, a FAQ list and a FAQ detail 403 for a verified Principal with no Role); the change is by the specification (new Operations), not by the implementation",
         "PR-L2-5b-3: POST /api/v1/admin/faqs/:faq_ref/publish, /archive and /restore-draft (API-ADM-CNT-007 / 008 / 015) are three new templates, so the list has 53 templates in all (rows 4ac, 4ad and 4ae, a 403 for a verified Principal with no Role); the change is by the specification (new Operations), not by the implementation",
-        "PR-L2-6 (merged after PR-L2-5d-1, PR-L2-5c-1, PR-L2-5a, PR-L2-5b-1, PR-L2-5c-3 and PR-L2-5b-3): GET /api/v1/admin/entry-offerings (API-ADM-ENT-SALES-001) and GET / PATCH /api/v1/admin/entry-offerings/:offering_ref (API-ADM-ENT-SALES-002 / 003) are two more templates, so the list has 55 templates in all with the command templates of PR-L2-5c-3 and PR-L2-5b-3 (rows 4s and 4t, a list and a detail 403 for a verified Principal with no Role); the change is by the specification (new Operations), not by the implementation"
+        "PR-L2-5d-3: the publication template of API-ADM-CNT-021 is the 54th template, so the list has 54 templates in all (with the three Announcement command templates of PR-L2-5c-3 and the three FAQ command templates of PR-L2-5b-3); it is an allowed http_route value (row 4y)",
+        "PR-L2-6 (merged after PR-L2-5d-1, PR-L2-5c-1, PR-L2-5a, PR-L2-5b-1, PR-L2-5c-3, PR-L2-5b-3 and PR-L2-5d-3): GET /api/v1/admin/entry-offerings (API-ADM-ENT-SALES-001) and GET / PATCH /api/v1/admin/entry-offerings/:offering_ref (API-ADM-ENT-SALES-002 / 003) are two more templates, so the list has 56 templates in all with the command templates of PR-L2-5c-3, PR-L2-5b-3 and PR-L2-5d-3 (rows 4s and 4t, a list and a detail 403 for a verified Principal with no Role); the change is by the specification (new Operations), not by the implementation"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -39306,7 +39326,8 @@
         "API-ADM-CNT-017",
         "API-ADM-CNT-018",
         "API-ADM-CNT-019",
-        "API-ADM-CNT-020"
+        "API-ADM-CNT-020",
+        "API-ADM-CNT-021"
       ],
       "db_constraint_names": [],
       "fixture_ids": [],
@@ -39334,7 +39355,8 @@
         "API-ADM-CNT-018",
         "API-ADM-CNT-019",
         "API-ADM-CNT-020",
-        "SPEC-110-47.1"
+        "SPEC-110-47.1",
+        "API-ADM-CNT-021"
       ],
       "preconditions": "releaseRouteRegistry, ROUTES and the classifiers (unit); createApp with and without the purchaseStart dependency, with the recording public content store and the recording pre-check store (API); not critical (SPEC-170 section 4 (Canonical Terms) Critical Test): it asserts which routes are mounted and how API-PUB-005 / API-PUR-ELG-001 show the sale, with no authorization, money or concurrency outcome",
       "fault_points": [],
@@ -39347,7 +39369,8 @@
         "PR-L1-3c: releaseRouteRegistry({ entryPurchase: true }) is ROUTES plus the Entry route and exactly POST /api/v1/self/orders/:order_ref/checkout (API-CHK-001, purchase_checkout, resource reference order_ref), which passes assertRouteRegistry; the checkout path is a bounded log template and is registered only with the Entry route (reading of SPEC-110 section 29 and the plan Q4, pending the implementation)",
         "PR-L2-5d-1: the base ROUTES holds the two Sponsor Logo reads once each in class self_read and every release registry holds the same entries",
         "PR-L2-5d-2: the base ROUTES holds API-ADM-CNT-019 and 020 once each in class admin_mutation, the classifier returns them and every release registry holds the same entries",
-        "PR-L1-3c review F-1: an app given purchaseStart (which now requires checkoutContinuation) also mounts the four entries (guard, body, admission, handler) of POST /api/v1/self/orders/:order_ref/checkout (API-CHK-001) with the Entry and Cart entries; every other route is unchanged"
+        "PR-L1-3c review F-1: an app given purchaseStart (which now requires checkoutContinuation) also mounts the four entries (guard, body, admission, handler) of POST /api/v1/self/orders/:order_ref/checkout (API-CHK-001) with the Entry and Cart entries; every other route is unchanged",
+        "API-ADM-CNT-021 is in the route registry once"
       ],
       "expected_db_postconditions": [],
       "critical": false
@@ -53653,7 +53676,7 @@
         "API-ADM-CNT-018"
       ],
       "db_constraint_names": [],
-      "preconditions": "createApp with a recording Sponsor Logo store (AppDependencies.sponsorLogos: list, detail) with DI fault injection (FP.DB.INSIDE_STATEMENT; LOGO.STORE_THROWS and LOGO.STATEMENT_TIMEOUT are this harness's own injection points, not SPEC-170 Fault Points), a stub Principal source (a verified Administrator), the synthetic list cursor key (fill 13, version 1) and the in-memory rate limit; no database; the real DB is TC-API-006-501; G8 (E2E) is not executed: the Web is not changed by PR-L2-5d-1",
+      "preconditions": "createApp with a recording Sponsor Logo store (AppDependencies.sponsorLogos: list, detail) with DI fault injection (FP.DB.INSIDE_STATEMENT; LOGO.STORE_THROWS and LOGO.STATEMENT_TIMEOUT are this harness's own injection points, not SPEC-170 Fault Points), a stub Principal source (a verified Administrator), the synthetic list cursor key (fill 13, version 1) and the in-memory rate limit; no database; the real DB is TC-API-006-501; G8 (E2E) is not executed: no production-equivalent Web + Hono API + Business Database harness exists in this repository yet (the E2E suite is the UI mock of TST-E2E-004, the non-mock Web factories fail closed and the admin Sponsor Logo screen PG-ADM-027 is not implemented); the case stays required for the G8 gate (TST-COV-005) and is not reported as passed (Issue #211)",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -53700,7 +53723,8 @@
         "SPEC-110-56.1",
         "DEV-API-002",
         "API-ADM-CNT-019",
-        "API-ADM-CNT-020"
+        "API-ADM-CNT-020",
+        "API-ADM-CNT-021"
       ],
       "system_invariant_ids": [
         "INV-010-08"
@@ -53709,10 +53733,11 @@
         "API-ADM-CNT-017",
         "API-ADM-CNT-018",
         "API-ADM-CNT-019",
-        "API-ADM-CNT-020"
+        "API-ADM-CNT-020",
+        "API-ADM-CNT-021"
       ],
       "db_constraint_names": [],
-      "preconditions": "ROUTES and classifyRequest of apps/api/src/api/routes.ts, the mounted routes of createApp with a recording Sponsor Logo store and the package root of @off-r39x/db; PR-L2-5d-1 registered API-ADM-CNT-017 and 018, PR-L2-5d-2 adds 019 and 020 (PR-L2-5d-3 adds 021); no database; G8 (E2E) is not executed: the Web is not changed by PR-L2-5d-1",
+      "preconditions": "ROUTES and classifyRequest of apps/api/src/api/routes.ts, the mounted routes of createApp with a recording Sponsor Logo store and the package root of @off-r39x/db; PR-L2-5d-1 registered API-ADM-CNT-017 and 018, PR-L2-5d-2 adds 019 and 020; PR-L2-5d-3 adds 021; no database; G8 (E2E) is not executed: no production-equivalent Web + Hono API + Business Database harness exists in this repository yet (the E2E suite is the UI mock of TST-E2E-004, the non-mock Web factories fail closed and the admin Sponsor Logo screen PG-ADM-027 is not implemented); the case stays required for the G8 gate (TST-COV-005) and is not reported as passed (Issue #211)",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -53723,8 +53748,9 @@
         405
       ],
       "expected_domain_postconditions": [
-        "The registry holds GET (017, self_read) and POST (019, admin_mutation) /api/v1/admin/sponsor-logos and GET (018, self_read) and PATCH (020, admin_mutation, resource reference logo_ref) /api/v1/admin/sponsor-logos/:logo_ref once each and no other Sponsor Logo route; both templates are logged http_route values; the classifier gives a trailing slash, a sub-path, a sibling path and a DELETE or PUT nothing",
-        "The mounted methods of the two paths are GET, POST and PATCH (no DELETE, PUT or catch-all); PUT, PATCH and DELETE on the collection and PUT, POST and DELETE on a Logo are 405 with Allow GET, HEAD, POST and GET, HEAD, PATCH; .../{ref}/delete, remove, extra and the singular path are 404; the repository has list, detail, create and update and no function that deletes, removes or purges"
+        "The registry holds GET (017, self_read) and POST (019, admin_mutation) /api/v1/admin/sponsor-logos and GET (018, self_read) and PATCH (020, admin_mutation, resource reference logo_ref) /api/v1/admin/sponsor-logos/:logo_ref once each (with the publication route of 021 below) and no other Sponsor Logo route; these templates are logged http_route values; the classifier gives a trailing slash, a sub-path, a sibling path and a DELETE or PUT nothing",
+        "The mounted methods of the collection and Logo paths are GET, POST and PATCH (no DELETE, PUT or catch-all); PUT, PATCH and DELETE on the collection and PUT, POST and DELETE on a Logo are 405 with Allow GET, HEAD, POST and GET, HEAD, PATCH; .../{ref}/delete, remove, extra and the singular path are 404; the repository has list, detail, create, update and changePublication and no function that deletes, removes or purges",
+        "PR-L2-5d-3: POST /api/v1/admin/sponsor-logos/:logo_ref/publication (021, admin_mutation, resource reference logo_ref) is registered once, is a logged http_route value and is the only mounted method of that path (other methods 405 with Allow POST; a sub-path is 404); the repository also has changePublication"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -53753,7 +53779,8 @@
         "SPEC-110-46.1-10",
         "SPEC-160-36.3",
         "API-ADM-CNT-019",
-        "API-ADM-CNT-020"
+        "API-ADM-CNT-020",
+        "API-ADM-CNT-021"
       ],
       "system_invariant_ids": [
         "INV-010-08"
@@ -53762,10 +53789,11 @@
         "API-ADM-CNT-017",
         "API-ADM-CNT-018",
         "API-ADM-CNT-019",
-        "API-ADM-CNT-020"
+        "API-ADM-CNT-020",
+        "API-ADM-CNT-021"
       ],
       "db_constraint_names": [],
-      "preconditions": "createApp with a stub Principal source (Administrator, Administrator with Staff, Staff only, no Role, an unverified Email, no Business Profile), a recording sponsorLogos store, the recording capabilityDenials store of tests/harness/api/capability-denial-store.ts (PR-L2-5-0) and the in-memory rate limit; no database; the real denial Audit Event is in TC-API-006-501 (f); PR-L2-5d-1 covers 017 and 018, PR-L2-5d-2 appends 019 and 020 (PR-L2-5d-3 appends 021); G8 (E2E) is not executed: the Web is not changed",
+      "preconditions": "createApp with a stub Principal source (Administrator, Administrator with Staff, Staff only, no Role, an unverified Email, no Business Profile), a recording sponsorLogos store, the recording capabilityDenials store of tests/harness/api/capability-denial-store.ts (PR-L2-5-0) and the in-memory rate limit; no database; the real denial Audit Event is in TC-API-006-501 (f); PR-L2-5d-1 covers 017 and 018, PR-L2-5d-2 appends 019 and 020; PR-L2-5d-3 appends 021; G8 (E2E) is not executed: no production-equivalent Web + Hono API + Business Database harness exists in this repository yet (the E2E suite is the UI mock of TST-E2E-004, the non-mock Web factories fail closed and the admin Sponsor Logo screen PG-ADM-027 is not implemented); the case stays required for the G8 gate (TST-COV-005) and is not reported as passed (Issue #211)",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -53781,7 +53809,8 @@
       "expected_domain_postconditions": [
         "(a) A Staff-only Principal and a Principal with no Role are 403 AUTHORIZATION_DENIED (details null, retryable false, no data, no Logo in the body) before any Logo is read; (d) no token, a token that does not verify (401 AUTHENTICATION_REQUIRED), an unverified Email (403 EMAIL_VERIFICATION_REQUIRED) and a verified Principal with no Business Profile are refused with no denial audit and no Principal or store read",
         "(b) Each Capability denial is one denial audit input: the Operation ID, the Actor's Business Profile, actor type STAFF for a Staff-only Principal and AUTHENTICATED_USER for none, the capability public_content.manage, target type PUBLIC_CONTENT and no target reference (020: the path reference, lower-cased), the request id of the response; (c) an active Administrator, with or without Staff, is allowed with no denial; (e) the Role is evaluated on every request: after the Administrator Role is revoked the next request is 403 and the store is not read again",
-        "(f) A denial audit that cannot be written (the capabilityDenials store answers failed temporary, failed unexpected or throws) leaves the refusal 403 AUTHORIZATION_DENIED; (g) the Capability is judged before the query, the cursor and the path (never 400); (h) a header, a query or a path naming a Role, a Capability or another Profile does not make a Staff-only Principal an Administrator; (i) a refused request leaves the store as it was"
+        "(f) A denial audit that cannot be written (the capabilityDenials store answers failed temporary, failed unexpected or throws) leaves the refusal 403 AUTHORIZATION_DENIED; (g) the Capability is judged before the query, the cursor and the path (never 400); (h) a header, a query or a path naming a Role, a Capability or another Profile does not make a Staff-only Principal an Administrator; (i) a refused request leaves the store as it was",
+        "021 is refused like 020, with the lower-cased path reference as the target of the denial audit"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -53807,7 +53836,8 @@
         "SPEC-110-56",
         "SPEC-160-36.3",
         "API-ADM-CNT-019",
-        "API-ADM-CNT-020"
+        "API-ADM-CNT-020",
+        "API-ADM-CNT-021"
       ],
       "system_invariant_ids": [
         "INV-010-08"
@@ -53816,10 +53846,11 @@
         "API-ADM-CNT-017",
         "API-ADM-CNT-018",
         "API-ADM-CNT-019",
-        "API-ADM-CNT-020"
+        "API-ADM-CNT-020",
+        "API-ADM-CNT-021"
       ],
       "db_constraint_names": [],
-      "preconditions": "createApp with a recording sponsorLogos store holding Logos whose name, image URL and link URL carry unique markers (reserved host names), a recording logger and the in-memory rate limit; no database; PR-L2-5d-2 adds the requests of 019 and 020; G8 (E2E) is not executed: the Web is not changed",
+      "preconditions": "createApp with a recording sponsorLogos store holding Logos whose name, image URL and link URL carry unique markers (reserved host names), a recording logger and the in-memory rate limit; no database; PR-L2-5d-2 adds the requests of 019 and 020 and PR-L2-5d-3 those of 021; G8 (E2E) is not executed: no production-equivalent Web + Hono API + Business Database harness exists in this repository yet (the E2E suite is the UI mock of TST-E2E-004, the non-mock Web factories fail closed and the admin Sponsor Logo screen PG-ADM-027 is not implemented); the case stays required for the G8 gate (TST-COV-005) and is not reported as passed (Issue #211)",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -53841,7 +53872,8 @@
         "For a success, a 400 (query and reference), a 404, a 503 (unavailable store), a 500 (a throw, a row that does not fit the schema, two Events) and a 403 refusal, no log line holds a name, image URL, link URL or host of a Logo, and no error body does; the completion record names the route template and never the raw reference; the denial audit input carries no Logo content",
         "The 200 body shows the Logo to the Administrator (it is the Operation) and holds no Internal ID, Event reference, Email, Auth Subject or Profile data",
         "A denial Audit that cannot be written (temporary, unexpected, a throwing store) leaves the 403 AUTHORIZATION_DENIED as it is and reads no Logo; when the Audit is written, and for an Administrator, no failure is counted",
-        "For every success and refusal of 019 and 020 (audit_write_failed and a throwing store included) no log line and no error body holds a name, URL, host, expected_updated_at or Idempotency-Key of the request"
+        "For every success and refusal of 019 and 020 (audit_write_failed and a throwing store included) no log line and no error body holds a name, URL, host, expected_updated_at or Idempotency-Key of the request",
+        "For every success and refusal of 021 no log line and no error body holds a name, URL, host, expected_updated_at or Idempotency-Key"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -53889,7 +53921,7 @@
         "ck_sponsor_logos_sort_order",
         "ck_sponsor_logos_published_at"
       ],
-      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp with the Sponsor Logo repository on app_api_runtime over verified TLS (SELECT, INSERT and UPDATE of migration 0003; the reads only SELECT), a synthetic list cursor key (fill 13, version 1), a stub Principal source naming a real Business Profile with an ACTIVE Administrator Role and the in-memory rate limit; nine Logos of all three states in one Event (a tie of three at sort_order 10, sort_order 0 and 2147483647, microsecond instants, a 2048 character image URL, no link; rows with a URL shape violation are inserted and removed by case (c2) alone) inserted out of order by the administrator connection (tests/harness/db/sponsor-logo-admin-fixtures.ts, synthetic rows only) and every result read back on it; G8 (E2E) is not executed: the Web is not changed by PR-L2-5d-1; PR-L2-5d-1 covers the reads (the writes are TC-API-006-003..005 of PR-L2-5d-2 / 5d-3)",
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp with the Sponsor Logo repository on app_api_runtime over verified TLS (SELECT, INSERT and UPDATE of migration 0003; the reads only SELECT), a synthetic list cursor key (fill 13, version 1), a stub Principal source naming a real Business Profile with an ACTIVE Administrator Role and the in-memory rate limit; nine Logos of all three states in one Event (a tie of three at sort_order 10, sort_order 0 and 2147483647, microsecond instants, a 2048 character image URL, no link; rows with a URL shape violation are inserted and removed by case (c2) alone) inserted out of order by the administrator connection (tests/harness/db/sponsor-logo-admin-fixtures.ts, synthetic rows only) and every result read back on it; G8 (E2E) is not executed: no production-equivalent Web + Hono API + Business Database harness exists in this repository yet (the E2E suite is the UI mock of TST-E2E-004, the non-mock Web factories fail closed and the admin Sponsor Logo screen PG-ADM-027 is not implemented); the case stays required for the G8 gate (TST-COV-005) and is not reported as passed (Issue #211); PR-L2-5d-1 covers the reads (the writes are TC-API-006-003..005 of PR-L2-5d-2 / 5d-3)",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -53928,17 +53960,19 @@
         "API-ADM-CNT-020",
         "SPEC-110-47.1",
         "SPEC-110-54",
-        "SPEC-110-10"
+        "SPEC-110-10",
+        "API-ADM-CNT-021"
       ],
       "system_invariant_ids": [
         "INV-010-08"
       ],
       "api_operation_ids": [
         "API-ADM-CNT-019",
-        "API-ADM-CNT-020"
+        "API-ADM-CNT-020",
+        "API-ADM-CNT-021"
       ],
       "db_constraint_names": [],
-      "preconditions": "Pure schema checks of sponsorLogoCreateRequestSchema and sponsorLogoUpdateRequestSchema read from the @off-r39x/api-contract namespace by name; no clock, network or database",
+      "preconditions": "Pure schema checks of sponsorLogoCreateRequestSchema sponsorLogoUpdateRequestSchema and sponsorLogoPublicationRequestSchema read from the @off-r39x/api-contract namespace by name; no clock, network or database",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -53946,7 +53980,8 @@
       "expected_http": [],
       "expected_domain_postconditions": [
         "Create needs display_name and image_url; link_url may be omitted or null; sort_order is an integer 0..2147483647; no default is added; state, event_id, identifiers, timestamps, expected_updated_at and unknown keys are refused",
-        "PATCH needs expected_updated_at (the section 10 canonical instant of a real date; year 0000 accepted) and at least one edit field; only link_url accepts null; state, published_at and unknown keys are refused"
+        "PATCH needs expected_updated_at (the section 10 canonical instant of a real date; year 0000 accepted) and at least one edit field; only link_url accepts null; state, published_at and unknown keys are refused",
+        "The publication body is exactly action (PUBLISH, UNPUBLISH, ARCHIVE, RESTORE_DRAFT) and expected_updated_at; anything else is refused"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -54033,24 +54068,57 @@
         "API-ADM-CNT-019",
         "API-ADM-CNT-020",
         "SPEC-110-47.1",
-        "SPEC-160-36.1"
+        "SPEC-160-36.1",
+        "API-ADM-CNT-021"
       ],
       "system_invariant_ids": [
         "INV-010-08"
       ],
       "api_operation_ids": [
         "API-ADM-CNT-019",
-        "API-ADM-CNT-020"
+        "API-ADM-CNT-020",
+        "API-ADM-CNT-021"
       ],
       "db_constraint_names": [],
-      "preconditions": "createSponsorLogo and updateSponsorLogo read from the services namespace by name over a recording store; no clock, network or database",
+      "preconditions": "createSponsorLogo, updateSponsorLogo and changeSponsorLogoPublication read from the services namespace by name over a recording store; no clock, network or database",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
       "fault_points": [],
       "expected_http": [],
       "expected_domain_postconditions": [
-        "The store is given checkImageOrigin (exact origin; [] refuses all; undefined is misconfigured) and acceptsDetail (the response schema); create fills link_url null and sort_order 0; every store status maps to one service result, audit_write_failed keeps its temporary or unexpected failure"
+        "The store is given checkImageOrigin (exact origin; [] refuses all; undefined is misconfigured) and acceptsDetail (the response schema); create fills link_url null and sort_order 0; every store status maps to one service result, audit_write_failed keeps its temporary or unexpected failure",
+        "021: the store is given the action, expected_updated_at, checkImageOrigin, acceptsDetail and acceptsPublishedValues (stored values are not trimmed and must pass the create Input rules); every store status maps to one service result"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-006-205",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "SPEC-030-8.2",
+        "API-ADM-CNT-021"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [
+        "API-ADM-CNT-021"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Pure functions and schema read from the @off-r39x/domain and @off-r39x/api-contract namespaces by name; no clock, network or database",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [],
+      "expected_domain_postconditions": [
+        "sponsorLogoPublicationTargetOf follows the Publication State transition table of SPEC-030 8.2 for the four actions and the three states; the action list and the request schema agree"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -54072,17 +54140,19 @@
         "SPEC-110-21",
         "SPEC-110-47.1",
         "SPEC-160-36.1",
-        "OBS-ALT-035"
+        "OBS-ALT-035",
+        "API-ADM-CNT-021"
       ],
       "system_invariant_ids": [
         "INV-010-08"
       ],
       "api_operation_ids": [
         "API-ADM-CNT-019",
-        "API-ADM-CNT-020"
+        "API-ADM-CNT-020",
+        "API-ADM-CNT-021"
       ],
       "db_constraint_names": [],
-      "preconditions": "createApp with a recording Sponsor Logo store (list, detail, create, update; tests/harness/api/sponsor-logo-admin-rig.ts), a stub Principal source, the in-memory rate limit and the allowed image origins https://logos.example.com and https://cdn.sponsor.test; no database; G8 (E2E) is not executed: the Web is not changed by PR-L2-5d-2",
+      "preconditions": "createApp with a recording Sponsor Logo store (list, detail, create, update, changePublication; tests/harness/api/sponsor-logo-admin-rig.ts), a stub Principal source, the in-memory rate limit and the allowed image origins https://logos.example.com and https://cdn.sponsor.test; no database; G8 (E2E) is not executed: no production-equivalent Web + Hono API + Business Database harness exists in this repository yet (the E2E suite is the UI mock of TST-E2E-004, the non-mock Web factories fail closed and the admin Sponsor Logo screen PG-ADM-027 is not implemented); the case stays required for the G8 gate (TST-COV-005) and is not reported as passed (Issue #211)",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -54101,7 +54171,8 @@
       ],
       "expected_domain_postconditions": [
         "A 400 (query, body, path) calls no store and counts no Stage 3; each store status maps to its HTTP status and code; 201 and 200 answers are the strict detail; a detail that fails the schema is 500; the store gets trimmed values, a lower-case reference, only the sent fields, the received expected_updated_at and the digest of the trimmed body",
-        "audit_write_failed is 503 when temporary and 500 otherwise; an unavailable store, a throwing store and a refusal count no Audit persistence failure"
+        "audit_write_failed is 503 when temporary and 500 otherwise; an unavailable store, a throwing store and a refusal count no Audit persistence failure",
+        "021: a 400 body, query or path calls no store; each store status maps to its HTTP status and code; the 200 answer is the strict detail"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -54120,17 +54191,19 @@
         "API-ADM-CNT-019",
         "API-ADM-CNT-020",
         "SPEC-110-18.1",
-        "SPEC-110-24"
+        "SPEC-110-24",
+        "API-ADM-CNT-021"
       ],
       "system_invariant_ids": [
         "INV-010-08"
       ],
       "api_operation_ids": [
         "API-ADM-CNT-019",
-        "API-ADM-CNT-020"
+        "API-ADM-CNT-020",
+        "API-ADM-CNT-021"
       ],
       "db_constraint_names": [],
-      "preconditions": "createApp with a recording Sponsor Logo store (list, detail, create, update; tests/harness/api/sponsor-logo-admin-rig.ts), a stub Principal source, the in-memory rate limit and the allowed image origins https://logos.example.com and https://cdn.sponsor.test; no database; G8 (E2E) is not executed: the Web is not changed by PR-L2-5d-2",
+      "preconditions": "createApp with a recording Sponsor Logo store (list, detail, create, update, changePublication; tests/harness/api/sponsor-logo-admin-rig.ts), a stub Principal source, the in-memory rate limit and the allowed image origins https://logos.example.com and https://cdn.sponsor.test; no database; G8 (E2E) is not executed: no production-equivalent Web + Hono API + Business Database harness exists in this repository yet (the E2E suite is the UI mock of TST-E2E-004, the non-mock Web factories fail closed and the admin Sponsor Logo screen PG-ADM-027 is not implemented); the case stays required for the G8 gate (TST-COV-005) and is not reported as passed (Issue #211)",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -54143,7 +54216,8 @@
         403
       ],
       "expected_domain_postconditions": [
-        "A missing, empty, 15 or 129 character, non-ASCII or tab Idempotency-Key is 400 with no store call; the key is judged after Stage 3, so 020 has counted its logo_ref and 019 (no resource rule) nothing; 16 and 128 are accepted; 401 and 403 come first"
+        "A missing, empty, 15 or 129 character, non-ASCII or tab Idempotency-Key is 400 with no store call; the key is judged after Stage 3, so 020 has counted its logo_ref and 019 (no resource rule) nothing; 16 and 128 are accepted; 401 and 403 come first",
+        "021: the Idempotency-Key is required and judged after Stage 3"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -54162,17 +54236,19 @@
         "SEC-ABU-029",
         "API-ADM-CNT-019",
         "API-ADM-CNT-020",
-        "SPEC-110-24.1"
+        "SPEC-110-24.1",
+        "API-ADM-CNT-021"
       ],
       "system_invariant_ids": [
         "INV-010-08"
       ],
       "api_operation_ids": [
         "API-ADM-CNT-019",
-        "API-ADM-CNT-020"
+        "API-ADM-CNT-020",
+        "API-ADM-CNT-021"
       ],
       "db_constraint_names": [],
-      "preconditions": "createApp with a recording Sponsor Logo store (list, detail, create, update; tests/harness/api/sponsor-logo-admin-rig.ts), a stub Principal source, the in-memory rate limit and the allowed image origins https://logos.example.com and https://cdn.sponsor.test; no database; G8 (E2E) is not executed: the Web is not changed by PR-L2-5d-2; the admin_mutation resource rule is lowered to a synthetic limit",
+      "preconditions": "createApp with a recording Sponsor Logo store (list, detail, create, update, changePublication; tests/harness/api/sponsor-logo-admin-rig.ts), a stub Principal source, the in-memory rate limit and the allowed image origins https://logos.example.com and https://cdn.sponsor.test; no database; G8 (E2E) is not executed: no production-equivalent Web + Hono API + Business Database harness exists in this repository yet (the E2E suite is the UI mock of TST-E2E-004, the non-mock Web factories fail closed and the admin Sponsor Logo screen PG-ADM-027 is not implemented); the case stays required for the G8 gate (TST-COV-005) and is not reported as passed (Issue #211); the admin_mutation resource rule is lowered to a synthetic limit",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -54186,7 +54262,8 @@
         429
       ],
       "expected_domain_postconditions": [
-        "020 counts one resource key per logo_ref; over the limit is 429 with an integer Retry-After and no store call; 019 evaluates no resource rule; 403 and 400 consume nothing and a 404 does"
+        "020 counts one resource key per logo_ref; over the limit is 429 with an integer Retry-After and no store call; 019 evaluates no resource rule; 403 and 400 consume nothing and a 404 does",
+        "021 shares the admin_mutation resource counter of logo_ref with 020"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -54203,17 +54280,19 @@
         "SPEC-110-46",
         "TST-API-002",
         "API-ADM-CNT-019",
-        "API-ADM-CNT-020"
+        "API-ADM-CNT-020",
+        "API-ADM-CNT-021"
       ],
       "system_invariant_ids": [
         "INV-010-08"
       ],
       "api_operation_ids": [
         "API-ADM-CNT-019",
-        "API-ADM-CNT-020"
+        "API-ADM-CNT-020",
+        "API-ADM-CNT-021"
       ],
       "db_constraint_names": [],
-      "preconditions": "createApp with a recording Sponsor Logo store (list, detail, create, update; tests/harness/api/sponsor-logo-admin-rig.ts), a stub Principal source, the in-memory rate limit and the allowed image origins https://logos.example.com and https://cdn.sponsor.test; no database; G8 (E2E) is not executed: the Web is not changed by PR-L2-5d-2",
+      "preconditions": "createApp with a recording Sponsor Logo store (list, detail, create, update, changePublication; tests/harness/api/sponsor-logo-admin-rig.ts), a stub Principal source, the in-memory rate limit and the allowed image origins https://logos.example.com and https://cdn.sponsor.test; no database; G8 (E2E) is not executed: no production-equivalent Web + Hono API + Business Database harness exists in this repository yet (the E2E suite is the UI mock of TST-E2E-004, the non-mock Web factories fail closed and the admin Sponsor Logo screen PG-ADM-027 is not implemented); the case stays required for the G8 gate (TST-COV-005) and is not reported as passed (Issue #211)",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -54222,7 +54301,8 @@
         400
       ],
       "expected_domain_postconditions": [
-        "state, published_at, event_id, id and logo_ref in the body of 019 or 020 are 400 VALIDATION_FAILED and the store is not called"
+        "state, published_at, event_id, id and logo_ref in the body of 019 or 020 are 400 VALIDATION_FAILED and the store is not called",
+        "021: state, published_at, event_id, id, logo_ref and any edit field in the publication body are 400 VALIDATION_FAILED and the store is not called"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -54261,7 +54341,7 @@
         "uq_sponsor_logos_public_ref",
         "fk_sponsor_logos_event"
       ],
-      "preconditions": "Independent real PG17 database (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them) with every migration applied; the Sponsor Logo repository on app_api_runtime over verified TLS; synthetic rows only; G8 (E2E) is not executed: the Web is not changed by PR-L2-5d-2; createApp with a stub Principal source naming a real Administrator; O-10: a retry after the record expires or is lost may create another Logo",
+      "preconditions": "Independent real PG17 database (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them) with every migration applied; the Sponsor Logo repository on app_api_runtime over verified TLS; synthetic rows only; G8 (E2E) is not executed: no production-equivalent Web + Hono API + Business Database harness exists in this repository yet (the E2E suite is the UI mock of TST-E2E-004, the non-mock Web factories fail closed and the admin Sponsor Logo screen PG-ADM-027 is not implemented); the case stays required for the G8 gate (TST-COV-005) and is not reported as passed (Issue #211); createApp with a stub Principal source naming a real Administrator; O-10: a retry after the record expires or is lost may create another Logo",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -54316,7 +54396,7 @@
         "ck_sponsor_logos_sort_order",
         "ck_sponsor_logos_published_at"
       ],
-      "preconditions": "Independent real PG17 database (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them) with every migration applied; the Sponsor Logo repository on app_api_runtime over verified TLS; synthetic rows only; G8 (E2E) is not executed: the Web is not changed by PR-L2-5d-2; createApp with a stub Principal source naming a real Administrator",
+      "preconditions": "Independent real PG17 database (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them) with every migration applied; the Sponsor Logo repository on app_api_runtime over verified TLS; synthetic rows only; G8 (E2E) is not executed: no production-equivalent Web + Hono API + Business Database harness exists in this repository yet (the E2E suite is the UI mock of TST-E2E-004, the non-mock Web factories fail closed and the admin Sponsor Logo screen PG-ADM-027 is not implemented); the case stays required for the G8 gate (TST-COV-005) and is not reported as passed (Issue #211); createApp with a stub Principal source naming a real Administrator",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -54354,17 +54434,20 @@
         "DB-SAL-002",
         "SPEC-110-47.1",
         "API-ADM-CNT-019",
-        "API-ADM-CNT-020"
+        "API-ADM-CNT-020",
+        "API-ADM-CNT-021",
+        "SPEC-030-8.2"
       ],
       "system_invariant_ids": [
         "INV-010-08"
       ],
       "api_operation_ids": [
         "API-ADM-CNT-019",
-        "API-ADM-CNT-020"
+        "API-ADM-CNT-020",
+        "API-ADM-CNT-021"
       ],
       "db_constraint_names": [],
-      "preconditions": "Independent real PG17 database (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them) with every migration applied; the Sponsor Logo repository on app_api_runtime over verified TLS; synthetic rows only; G8 (E2E) is not executed: the Web is not changed by PR-L2-5d-2; globalThis.fetch is replaced by a recording stub; the API and CSP setting agreement is TC-API-006-105 and the revision check of SPEC-180 13.2 is not implemented (SEC-WEB-026); PUBLISH revalidation is PR-L2-5d-3",
+      "preconditions": "Independent real PG17 database (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them) with every migration applied; the Sponsor Logo repository on app_api_runtime over verified TLS; synthetic rows only; G8 (E2E) is not executed: no production-equivalent Web + Hono API + Business Database harness exists in this repository yet (the E2E suite is the UI mock of TST-E2E-004, the non-mock Web factories fail closed and the admin Sponsor Logo screen PG-ADM-027 is not implemented); the case stays required for the G8 gate (TST-COV-005) and is not reported as passed (Issue #211); globalThis.fetch is replaced by a recording stub; the API and CSP setting agreement is TC-API-006-105 and the revision check of SPEC-180 13.2 is not implemented (SEC-WEB-026); the PUBLISH revalidation of 021 (PR-L2-5d-3) is in tests/db/l2-5d-sponsor-logo-publication-api.test.ts",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -54373,15 +54456,65 @@
         200,
         201,
         400,
-        422
+        409,
+        422,
+        503
       ],
       "expected_domain_postconditions": [
-        "A bad form is 400, an origin outside the allowlist 422, a trimmed allowed URL succeeds, the link needs no allowed origin; the server fetches nothing"
+        "A bad form is 400, an origin outside the allowlist 422, a trimmed allowed URL succeeds, the link needs no allowed origin; the server fetches nothing",
+        "021: PUBLISH judges the stored image_url against the current setting (outside or empty 422, invalid 503, nothing written), not the link; the other actions work with an invalid setting; state and expected_updated_at are judged first (409), then the stored values (422), then the setting"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
       "expected_observability": [
         "Neither the Audit Events nor the logs hold a name, URL or host"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-006-005",
+      "level": "API",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "API-ADM-CNT-021",
+        "SPEC-030-8.2",
+        "SPEC-110-47.1",
+        "API-ADM-READ-004",
+        "OBS-AUD-006",
+        "OBS-AUD-007",
+        "DB-SAL-002",
+        "DB-TIM-004",
+        "ADM-CNT-004"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [
+        "API-ADM-CNT-021"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them) with every migration applied; createApp with the Sponsor Logo repository on app_api_runtime over verified TLS, a stub Principal source and the in-memory rate limit; synthetic rows only; G8 (E2E) is not executed: no production-equivalent Web + Hono API + Business Database harness exists in this repository yet (the E2E suite is the UI mock of TST-E2E-004, the non-mock Web factories fail closed and the admin Sponsor Logo screen PG-ADM-027 is not implemented); the case stays required for the G8 gate (TST-COV-005) and is not reported as passed (Issue #211)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [
+        200,
+        404,
+        409,
+        422,
+        500
+      ],
+      "expected_domain_postconditions": [
+        "The five allowed pairs of action and state succeed and the seven others are 409 STATE_CONFLICT; PUBLISH refuses stored values the Input rules refuse (422); published_at is set by PUBLISH only; a row the response schema refuses is 500 for every action (PUBLISH, ARCHIVE and UNPUBLISH on a DRAFT and RESTORE_DRAFT on an ARCHIVED row in (j); plan v1.8.2); no hard delete"
+      ],
+      "expected_db_postconditions": [
+        "One COMMITTED Audit Event and one replay record in the transaction of the change; a refusal changes no table"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "No Audit Event holds a name, URL or key"
       ],
       "sensitivity_class": "synthetic",
       "critical": true
@@ -54397,26 +54530,31 @@
         "API-IDM-009",
         "API-ADM-CNT-020",
         "SPEC-110-47.1",
-        "DB-TIM-004"
+        "DB-TIM-004",
+        "API-ADM-CNT-021",
+        "SPEC-030-8.2"
       ],
       "system_invariant_ids": [
         "INV-010-08"
       ],
       "api_operation_ids": [
-        "API-ADM-CNT-020"
+        "API-ADM-CNT-020",
+        "API-ADM-CNT-021"
       ],
       "db_constraint_names": [],
-      "preconditions": "Independent real PG17 database (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them) with every migration applied; the Sponsor Logo repository on app_api_runtime over verified TLS; synthetic rows only; G8 (E2E) is not executed: the Web is not changed by PR-L2-5d-2; the update part only (the publication part is PR-L2-5d-3)",
+      "preconditions": "Independent real PG17 database (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them) with every migration applied; the Sponsor Logo repository on app_api_runtime over verified TLS; synthetic rows only; G8 (E2E) is not executed: no production-equivalent Web + Hono API + Business Database harness exists in this repository yet (the E2E suite is the UI mock of TST-E2E-004, the non-mock Web factories fail closed and the admin Sponsor Logo screen PG-ADM-027 is not implemented); the case stays required for the G8 gate (TST-COV-005) and is not reported as passed (Issue #211)",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": "The setup identity holds the Logo row FOR UPDATE; both writers are seen waiting on a lock (pg_stat_activity wait_event_type Lock) before COMMIT",
       "fault_points": [],
       "expected_http": [],
       "expected_domain_postconditions": [
-        "Two keys with the same expected_updated_at give one updated and one conflict; the same key and body give an update and its replay; no deadlock"
+        "Two keys with the same expected_updated_at give one updated and one conflict; the same key and body give an update and its replay; no deadlock",
+        "021: two keys racing with the same expected_updated_at give one change and one conflict; the same key gives the change and its replay; a command racing with an update is serialised by the row lock"
       ],
       "expected_db_postconditions": [
-        "One new updated_at, one COMMITTED Audit Event and one replay record"
+        "One new updated_at, one COMMITTED Audit Event and one replay record",
+        "One Audit Event per winning command"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [],
@@ -54430,23 +54568,26 @@
       "upstream_rule_ids": [
         "DB-TIM-004",
         "SPEC-110-10",
-        "API-ADM-CNT-020"
+        "API-ADM-CNT-020",
+        "API-ADM-CNT-021"
       ],
       "system_invariant_ids": [
         "INV-010-08"
       ],
       "api_operation_ids": [
-        "API-ADM-CNT-020"
+        "API-ADM-CNT-020",
+        "API-ADM-CNT-021"
       ],
       "db_constraint_names": [],
-      "preconditions": "Independent real PG17 database (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them) with every migration applied; the Sponsor Logo repository on app_api_runtime over verified TLS; synthetic rows only; G8 (E2E) is not executed: the Web is not changed by PR-L2-5d-2; the repository is called directly",
+      "preconditions": "Independent real PG17 database (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them) with every migration applied; the Sponsor Logo repository on app_api_runtime over verified TLS; synthetic rows only; G8 (E2E) is not executed: no production-equivalent Web + Hono API + Business Database harness exists in this repository yet (the E2E suite is the UI mock of TST-E2E-004, the non-mock Web factories fail closed and the admin Sponsor Logo screen PG-ADM-027 is not implemented); the case stays required for the G8 gate (TST-COV-005) and is not reported as passed (Issue #211); the repository is called directly",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
       "fault_points": [],
       "expected_http": [],
       "expected_domain_postconditions": [
-        "With a stored time an hour ahead each update moves updated_at by exactly 1 ms; a stored .345678 matches the expected .345"
+        "With a stored time an hour ahead each update moves updated_at by exactly 1 ms; a stored .345678 matches the expected .345",
+        "021: the publication command advances updated_at strictly and matches the expected value at millisecond precision"
       ],
       "expected_db_postconditions": [
         "updated_at strictly increases"
@@ -54467,25 +54608,31 @@
         "TST-DB-006",
         "TST-DB-007",
         "API-ADM-CNT-019",
-        "API-ADM-CNT-020"
+        "API-ADM-CNT-020",
+        "API-ADM-CNT-021",
+        "SPEC-030-8.2"
       ],
       "system_invariant_ids": [
         "INV-010-08"
       ],
       "api_operation_ids": [
         "API-ADM-CNT-019",
-        "API-ADM-CNT-020"
+        "API-ADM-CNT-020",
+        "API-ADM-CNT-021"
       ],
       "db_constraint_names": [],
-      "preconditions": "Independent real PG17 database (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them) with every migration applied; the Sponsor Logo repository on app_api_runtime over verified TLS; synthetic rows only; G8 (E2E) is not executed: the Web is not changed by PR-L2-5d-2; the repository is called directly",
+      "preconditions": "Independent real PG17 database (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them) with every migration applied; the Sponsor Logo repository on app_api_runtime over verified TLS; synthetic rows only; G8 (E2E) is not executed: no production-equivalent Web + Hono API + Business Database harness exists in this repository yet (the E2E suite is the UI mock of TST-E2E-004, the non-mock Web factories fail closed and the admin Sponsor Logo screen PG-ADM-027 is not implemented); the case stays required for the G8 gate (TST-COV-005) and is not reported as passed (Issue #211); the repository is called directly",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
-      "fault_points": [],
+      "fault_points": [
+        "FP.DB.INSIDE_STATEMENT"
+      ],
       "expected_http": [],
       "expected_domain_postconditions": [
-        "A refused detail is stored_value_invalid for create, update, NOOP and both replays; refusals never ask for the detail except a 409, which asks it of the locked row to tell an unmatchable stored row (stored_value_invalid) from a conflict; the repository has list, detail, create and update only",
-        "The order of a first execution: with a refused origin, no Event is still no_event, and a stale expected_updated_at or an ARCHIVED row is still conflict; a DRAFT or ARCHIVED row whose updated_at no expected_updated_at can match (infinity, -infinity, year 10000) is stored_value_invalid, not conflict"
+        "A refused detail is stored_value_invalid for create, update, NOOP and both replays; of the refusals of 020 only a 409 asks for the detail, of the locked row, to tell an unmatchable stored row (stored_value_invalid) from a conflict (021 judges every locked row right after the lock); the repository has list, detail, create, update and changePublication only",
+        "The order of a first execution of 019 and 020: with a refused origin, no Event is still no_event, and a stale expected_updated_at or an ARCHIVED row is still conflict; a DRAFT or ARCHIVED row whose updated_at no expected_updated_at can match (infinity, -infinity, year 10000) is stored_value_invalid, not conflict",
+        "PR-L2-5d-3: the repository also has changePublication. 021 judges the locked row once right after the lock, before the state, expected_updated_at, the PUBLISH re-validation and the transition (plan v1.8.2), and the written row again; a row the response schema refuses is stored_value_invalid for every refusal and every transition (a DRAFT with an out-of-range published_at is not repaired by PUBLISH); a replay of such a row is stored_value_invalid"
       ],
       "expected_db_postconditions": [
         "No table changes"
@@ -54507,21 +54654,23 @@
         "SPEC-160-36.1",
         "OBS-ALT-035",
         "API-ADM-CNT-019",
-        "API-ADM-CNT-020"
+        "API-ADM-CNT-020",
+        "API-ADM-CNT-021"
       ],
       "system_invariant_ids": [
         "INV-010-08"
       ],
       "api_operation_ids": [
         "API-ADM-CNT-019",
-        "API-ADM-CNT-020"
+        "API-ADM-CNT-020",
+        "API-ADM-CNT-021"
       ],
       "db_constraint_names": [],
-      "preconditions": "Independent real PG17 database (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them) with every migration applied; the Sponsor Logo repository on app_api_runtime over verified TLS; synthetic rows only; G8 (E2E) is not executed: the Web is not changed by PR-L2-5d-2; faults: REVOKE INSERT on app.audit_events, a trigger in a private schema (40001, 53300, P0001), a refused connection and a wrapped pool of the harness that resets the connection (ECONNRESET, no SQLSTATE) on the Audit insert only; for the deadline cases a 4.5 s BEFORE trigger (pg_sleep) on two writes of the transaction and a wrapped pool whose retry connection never comes; HTTP cases through createApp with a recording auditWriteFailures",
+      "preconditions": "Independent real PG17 database (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them) with every migration applied; the Sponsor Logo repository on app_api_runtime over verified TLS; synthetic rows only; G8 (E2E) is not executed: no production-equivalent Web + Hono API + Business Database harness exists in this repository yet (the E2E suite is the UI mock of TST-E2E-004, the non-mock Web factories fail closed and the admin Sponsor Logo screen PG-ADM-027 is not implemented); the case stays required for the G8 gate (TST-COV-005) and is not reported as passed (Issue #211); faults: REVOKE INSERT on app.audit_events, a trigger in a private schema (40001, 53300, P0001), a refused connection and a wrapped pool of the harness that resets the connection (ECONNRESET, no SQLSTATE) on the Audit insert only; for the deadline cases a 4.5 s BEFORE trigger (pg_sleep) on two writes of the transaction and a wrapped pool whose retry connection never comes; HTTP cases through createApp with a recording auditWriteFailures; PR-L2-5d-3 adds the publication command and a pool that loses the COMMIT acknowledgement",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
-      "fault_points": ["FP.AUDIT.INSERT_FAILURE", "FP.DB.INSIDE_STATEMENT"],
+      "fault_points": ["FP.AUDIT.INSERT_FAILURE", "FP.DB.INSIDE_STATEMENT", "FP.DB.AFTER_COMMIT_SENT_BEFORE_ACK"],
       "expected_http": [
         201,
         500,
@@ -54529,7 +54678,8 @@
       ],
       "expected_domain_postconditions": [
         "An Audit insert that ends the transaction is audit_write_failed for create, update and NOOP: unexpected 500 (revoked); temporary 503 for 40001 once the retries are spent, for 53300 (a SQLSTATE, not wrapped) and for ECONNRESET without a SQLSTATE (a DatabaseUnavailableError caused by the Audit insert); a retry that succeeds, a failed business or record write and a failed retry connection are not; the transaction deadline reached while the Audit insert runs is audit_write_failed (temporary, 503); a deadline before the insert (in the Sponsor Logo INSERT or UPDATE), after it (in the record's UPDATE) or in the retry before its insert stays unavailable",
-        "The same key succeeds after the privilege is restored"
+        "The same key succeeds after the privilege is restored",
+        "021: the same classification of Audit insert failures, deadlines and unknown commit outcomes (commit_unknown)"
       ],
       "expected_db_postconditions": [
         "No row, updated_at or replay record changes when the Audit Event cannot be written"
@@ -54549,17 +54699,19 @@
         "TST-DB-007",
         "OBS-AUD-007",
         "API-ADM-CNT-019",
-        "API-ADM-CNT-020"
+        "API-ADM-CNT-020",
+        "API-ADM-CNT-021"
       ],
       "system_invariant_ids": [
         "INV-010-08"
       ],
       "api_operation_ids": [
         "API-ADM-CNT-019",
-        "API-ADM-CNT-020"
+        "API-ADM-CNT-020",
+        "API-ADM-CNT-021"
       ],
       "db_constraint_names": [],
-      "preconditions": "Independent real PG17 database (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them) with every migration applied; the Sponsor Logo repository on app_api_runtime over verified TLS; synthetic rows only; G8 (E2E) is not executed: the Web is not changed by PR-L2-5d-2; the repository is called directly",
+      "preconditions": "Independent real PG17 database (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them) with every migration applied; the Sponsor Logo repository on app_api_runtime over verified TLS; synthetic rows only; G8 (E2E) is not executed: no production-equivalent Web + Hono API + Business Database harness exists in this repository yet (the E2E suite is the UI mock of TST-E2E-004, the non-mock Web factories fail closed and the admin Sponsor Logo screen PG-ADM-027 is not implemented); the case stays required for the G8 gate (TST-COV-005) and is not reported as passed (Issue #211); the repository is called directly",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -54569,7 +54721,47 @@
         "The Audit Event is written in the transaction of the change"
       ],
       "expected_db_postconditions": [
-        "The Audit Event of a create or update carries the row's created_at or updated_at; that of a NOOP carries its replay record's created_at"
+        "The Audit Event of a create or update carries the row's created_at or updated_at; that of a NOOP carries its replay record's created_at",
+        "The Audit Event of a publication command carries the row's updated_at, and that of PUBLISH its published_at"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-006-507",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "TST-IDM-008",
+        "API-IDM-007",
+        "API-IDM-008",
+        "API-IDM-010",
+        "DB-IDM-002",
+        "API-ADM-CNT-021"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [
+        "API-ADM-CNT-021"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them) with every migration applied; createApp with the Sponsor Logo repository on app_api_runtime over verified TLS, a stub Principal source and the in-memory rate limit; synthetic rows only; G8 (E2E) is not executed: no production-equivalent Web + Hono API + Business Database harness exists in this repository yet (the E2E suite is the UI mock of TST-E2E-004, the non-mock Web factories fail closed and the admin Sponsor Logo screen PG-ADM-027 is not implemented); the case stays required for the G8 gate (TST-COV-005) and is not reported as passed (Issue #211)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [
+        200,
+        409
+      ],
+      "expected_domain_postconditions": [
+        "Within the record lifetime a re-send is a replay of the current detail and judges nothing; after the record expired or was lost the command is judged again and is 409 STATE_CONFLICT"
+      ],
+      "expected_db_postconditions": [
+        "A replay and a refusal add no Audit Event and change no row"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [],

@@ -1,5 +1,5 @@
 // SPEC-110 §6 / §14 / §47.1 / §48.3.13: Administrator Sponsor Logo management: API-ADM-CNT-017 (the list), 018 (the detail),
-// 019 (the create) and 020 (the edit). A route added here must also be registered in ../routes.ts ROUTES (DEV-RLM-005), and its Browser
+// 019 (the create), 020 (the edit) and 021 (the publication command). A route added here must also be registered in ../routes.ts ROUTES (DEV-RLM-005), and its Browser
 // RPC type is declared through @off-r39x/api-contract (DEV-API-002). The guard is the shared one of the public content
 // administration (middleware/public-content-guard.ts): dependencies, the resource prerequisite, token, Principal, Email, then
 // `public_content.manage`; only a missing Capability is audited, and a 400 / 404 after the guard writes nothing.
@@ -10,6 +10,7 @@ import {
   createAdminSponsorLogosRpc,
   sponsorLogoCreateRequestSchema,
   sponsorLogoListQuerySchema,
+  sponsorLogoPublicationRequestSchema,
   sponsorLogoRefParamSchema,
   sponsorLogoUpdateRequestSchema,
 } from "@off-r39x/api-contract";
@@ -40,6 +41,7 @@ import {
 } from "../rate-limit.ts";
 import {
   type CapabilityDenialStore,
+  changeSponsorLogoPublication,
   createSponsorLogo,
   listSponsorLogos,
   readSponsorLogo,
@@ -59,7 +61,7 @@ const sponsorLogoCursor = defineListCursor({
 export interface AdminSponsorLogosRouteDependencies {
   readonly app: {
     readonly auth?: { verifier: TokenVerifier; store: PrincipalStore } | undefined;
-    /** API-ADM-CNT-017 to 020. Absent => the routes fail closed (503). */
+    /** API-ADM-CNT-017 to 021. Absent => the routes fail closed (503). */
     readonly sponsorLogos?: SponsorLogoAdminStore | undefined;
     /** SPEC-160 §36.3: the Audit of a Capability denial. Absent => the routes fail closed (503). */
     readonly capabilityDenials?: CapabilityDenialStore | undefined;
@@ -67,7 +69,7 @@ export interface AdminSponsorLogosRouteDependencies {
     readonly auditWriteFailures?: AuditWriteFailureMetrics | undefined;
     /** API-ADM-CNT-017. Absent => the list fails closed (503), the first page included. */
     readonly listCursorKey?: CursorKey | undefined;
-    /** API-ADM-CNT-019 / 020. Absent => they fail closed (503). */
+    /** API-ADM-CNT-019 to 021. Absent => they fail closed (503). */
     readonly rateLimit?: AppRateLimit | undefined;
     /** SEC-WEB-026 / SPEC-180 §13.2. Absent (an invalid setting) => a request that needs the origin check is a 503. */
     readonly sponsorImageOrigins?: readonly string[] | undefined;
@@ -76,14 +78,15 @@ export interface AdminSponsorLogosRouteDependencies {
 }
 
 /**
- * API-ADM-CNT-017 to API-ADM-CNT-020. The reads' order: the dependencies and, for the list, its cursor key (503, before the Principal
+ * API-ADM-CNT-017 to API-ADM-CNT-021. The reads' order: the dependencies and, for the list, its cursor key (503, before the Principal
  * store), token, Principal, Email, `public_content.manage`, then the query or the path (400), the cursor (400, never the first
  * page) and the read (404 for an unknown reference, 503 for a temporary database failure, never an empty list in its place).
  * Nothing is written. Both Operations answer 500 when there are two or more Events and when the response does not match its
  * response schema (API-ADM-READ-004).
  *
  * The mutations (SPEC-110 §47.1 "Ordering"): the dependencies and the rate limit (503), token, Principal, Email,
- * `public_content.manage`, then the query, the body and the path (400, nothing counted or read), Stage 3 (020 per `logo_ref`;
+ * `public_content.manage`, then the query, the body and the path (400, nothing counted or read), Stage 3 (020 and 021 per
+ * `logo_ref`, one counter;
  * 019 has no resource rule), the Idempotency-Key (400, after Stage 3 as in API-ADM-ROL-002 and API-ADM-CNT-002: the project
  * owner's decision of 2026-12-29) and the store. An Audit Event that could not be written is logged and counted
  * once, then answered 503 when temporary and 500 otherwise (SPEC-160 §36.1, §42).
@@ -122,6 +125,8 @@ export function createAdminSponsorLogosRoutes(dependencies: AdminSponsorLogosRou
     sponsorLogoCreateRequestSchema.parse(c.get("validatedJson"));
   const updateBodyOf = (c: Context<ApiEnvironment>) =>
     sponsorLogoUpdateRequestSchema.parse(c.get("validatedJson"));
+  const publicationBodyOf = (c: Context<ApiEnvironment>) =>
+    sponsorLogoPublicationRequestSchema.parse(c.get("validatedJson"));
   /** The claim, the Actor and the Audit references the transaction of a mutation needs. */
   const mutationOf = (c: Context<ApiEnvironment>, operationId: PublicContentOperationId) => {
     const transport = c.get("transportIdempotency");
@@ -174,7 +179,7 @@ export function createAdminSponsorLogosRoutes(dependencies: AdminSponsorLogosRou
     if (!new URL(c.req.url).searchParams.keys().next().done)
       throw new ApiFailure("VALIDATION_FAILED");
   };
-  // The query, then the path: of 018 and 020.
+  // The query, then the path: of 018, 020 and 021.
   const logoParam: MiddlewareHandler<ApiEnvironment> = async (c, next) => {
     refuseQuery(c);
     refOf(c);
@@ -312,6 +317,37 @@ export function createAdminSponsorLogosRoutes(dependencies: AdminSponsorLogosRou
           expectedUpdatedAt: body.expected_updated_at,
         });
         return answerOf(c, result, "API-ADM-CNT-020").data;
+      },
+    },
+    publication: {
+      guard: guardOf("API-ADM-CNT-021", {
+        ready: mutationReady,
+        denialTargetRef: (c) => c.req.param("logo_ref") ?? null,
+      }),
+      body: validateJson(sponsorLogoPublicationRequestSchema),
+      param: logoParam,
+      admission: async (c, next) => {
+        await requireResourceRateLimit(requireRateLimit().limiter, () => ({ logo_ref: refOf(c) }))(
+          c,
+          async () => {
+            await requireTransportIdempotency("API-ADM-CNT-021", () => ({
+              params: { logo_ref: refOf(c) },
+              query: {},
+              body: publicationBodyOf(c),
+            }))(c, next);
+          },
+        );
+      },
+      change: async (c) => {
+        const mutation = mutationOf(c, "API-ADM-CNT-021");
+        const body = publicationBodyOf(c);
+        const result = await changeSponsorLogoPublication(requireStore(), sponsorImageOrigins, {
+          ...mutation,
+          logoRef: refOf(c),
+          action: body.action,
+          expectedUpdatedAt: body.expected_updated_at,
+        });
+        return answerOf(c, result, "API-ADM-CNT-021").data;
       },
     },
   });
