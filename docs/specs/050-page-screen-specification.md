@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-050
 title: Page and Screen Specification
-version: 2.6.0
+version: 2.7.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -1210,12 +1210,15 @@ Desktopでは常設Navigation、Mobileでは折りたたみ可能なNavigation�
 
 | Ticket State | 表示 | QR Action |
 |---|---|---|
-| `VALID` | 入場受付に利用可能 | `PG-MYP-007` へEnabled |
+| `VALID`（`SPEC-110` `API-TKT-002` の `check_in` が `null`） | 入場受付に利用可能 | `PG-MYP-007` へEnabled |
+| `VALID` で `check_in` がある（`SPEC-080` §43 の不整合） | 入場受付に利用可能と表示しない | QRを受付可能として見せない（`PG-MYP-007` へのActionを無効にする） |
 | `USED` | 使用済み | QRを通常受付用として開かない |
 | `CANCELED` | 取消済み | QRを受付可能として見せない |
 | `EXPIRED` | 失効済み | QRを受付可能として見せない |
 
 未確定Orderから本Pageへ有効Ticketを生成・表示しない。
+
+「受付に使用できるかどうか」は、`API-TKT-002` の `state` と `check_in` から表示し、`state` が `VALID` で `check_in` が `null` の場合だけ使用可能とする。`VALID` でCheck-inがあるTicketは、Check-inが成立しない（`SPEC-080` `TQR-REC-006`）ため、使用可能と表示しない（`SPEC-110` `UCR-110-034`）。
 
 **Trace:** `FR-TKT-019〜024`, `FR-MYP-003〜004`, `FR-XFN-030〜031`, `BR-TKT-007〜010`, `BR-CHK-002`, `DI-030-007`, `DI-030-010`, `UF-MYP-001`, `UF-CHK-001`, `INV-010-05`, `INV-010-08`.
 
@@ -1855,6 +1858,12 @@ SPEC-050では以下だけをCanonicalに定義する。
 
 - **Status:** `INCORPORATED`（`SPEC-120 v3.0.0`、本書 v2.5.0）。現在の契約は本文を正とし、本記録は経緯である。
 - **内容:** Email ProviderをResendからZoho ZeptoMailに変えた（`SPEC-120` §61 `UCR-120-001`。プロジェクト所有者の決定、2026-11-17）。認証EmailのSMTPの名前を変えた（Neon標準Templateと独自本文Webhookを用いないことは変えない）。版はMINORとした（`SPEC-000` §7.2。利用者の決定、2026-12-09）。
+
+### UCR-110-034 — INCORPORATED（SPEC-110起票）
+
+- **Status:** `INCORPORATED`（`SPEC-110 v2.44.0`、本書 v2.7.0）。現在の契約は本文を正とし、本記録は経緯である。
+- **内容:** `SPEC-110` §33 の `API-TKT-002` は、Ticket StateとCheck-inが食い違っていても（`SPEC-080` §43）保存値をそのまま返す。§18.6 の「受付に使用できるかどうか」を `state` だけから表示すると、`VALID` でCheck-inがある不整合のTicketを「入場受付に利用可能」と表示し、QR Actionを有効にしてしまう（実際のCheck-inは `SPEC-080` `TQR-REC-006` により成立しない。Pull Request #219 のレビューで検出）。§18.6 のState / Actionの表を `state` と `check_in` で判定する形にし、`VALID` で `check_in` がある行を加えた。`USED` でCheck-inがない不整合は、既存の `USED` の行（QRを通常受付用として開かない）のままでよい。版はMINORとした（表示の条件の追加）。要求・理由・検討した別案は `SPEC-110` §66 `UCR-110-034` に記録した。
+- **本書側反映:** §18.6。Page ID、Route、§18.5、§18.7 は変更しない。
 
 ### UCR-050-001 — INCORPORATED
 
