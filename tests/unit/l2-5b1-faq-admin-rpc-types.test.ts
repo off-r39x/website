@@ -13,6 +13,9 @@ import { createApp } from "../../apps/api/src/api/app.ts";
 // API-ADM-READ-001, DEV-API-002). The types are checked by `pnpm typecheck` of the tests workspace (vitest treats
 // expectTypeOf as a no-op); the run-time case pins the builder export and the two mounted paths. The client is never
 // called, so there is no network access.
+// Revised for PR-L2-5b-2 (API-ADM-CNT-005 / 006, SPEC-110 §46): the same builder also mounts POST /api/v1/admin/faqs and
+// PATCH /api/v1/admin/faqs/:faq_ref (their types: tests/unit/l2-5b2-faq-mutation.test.ts). The expectation changed by the
+// specification (new Operations), not by the implementation.
 
 type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
 
@@ -44,7 +47,7 @@ function typeOnly(): void {
 }
 
 describe("TC-API-ADM-CNT-003-002 the FAQ list and detail are Browser RPC routes of AppType (API-ADM-READ-001, DEV-API-002)", () => {
-  it("TC-API-ADM-CNT-003-002 the builder is exported and every app mounts GET on the list and the detail path, and no other method under /api/v1/admin/faqs", () => {
+  it("TC-API-ADM-CNT-003-002 the builder is exported and every app mounts GET and POST on the list path and GET and PATCH on the detail path, and no other method under /api/v1/admin/faqs", () => {
     expect(typeof typeOnly).toBe("function");
     expect(typeof (contract as unknown as Record<string, unknown>).createAdminFaqsRpc).toBe(
       "function",
@@ -56,6 +59,8 @@ describe("TC-API-ADM-CNT-003-002 the FAQ list and detail are Browser RPC routes 
     expect([...new Set(mounted)].sort()).toEqual([
       "GET /api/v1/admin/faqs",
       "GET /api/v1/admin/faqs/:faq_ref",
+      "PATCH /api/v1/admin/faqs/:faq_ref",
+      "POST /api/v1/admin/faqs",
     ]);
   });
 });
