@@ -37,6 +37,8 @@ export const events = app.table(
     primaryKey({ name: "pk_events", columns: [t.id] }),
     unique("uq_events_public_ref").on(t.publicRef),
     check("ck_events_name", sql`char_length(${t.name}) > 0`),
+    // UCR-030-008 (migration 0025): SPEC-100 section 13.1, SPEC-030 BR-EVT-006.
+    check("ck_events_name_single_line", sql`${t.name} !~ '[\\u000a\\u000d]'`),
     check("ck_events_period", sql`${t.startsAt} < ${t.endsAt}`),
     check("ck_events_business_timezone", sql`${t.businessTimezone} = 'Asia/Tokyo'`),
   ],

@@ -30,9 +30,8 @@ const eventText = z.string().refine((value) => !/\p{Cs}/u.test(value) && !value.
 // so that year is a 400 rather than a failed write (UCR-110-030).
 // SPEC-030 BR-EVT-006 (UCR-030-008, API-ADM-CNT-002 Name): the Event name holds no CR (U+000D) and no LF (U+000A); a
 // violation is 400 VALIDATION_FAILED and is never removed or replaced. Other characters are not judged here. The same
-// condition is the domain rule isSingleLineEventName (this package does not depend on @off-r39x/domain). The database
-// CHECK ck_events_name_single_line (SPEC-100 section 13.1), the last line of defence, comes in a later migration that is
-// released after this validation (SPEC-180 INF-RBK-002: the previous API must not meet the new CHECK).
+// condition is the domain rule isSingleLineEventName (this package does not depend on @off-r39x/domain) and the CHECK
+// ck_events_name_single_line (SPEC-100 section 13.1), the last line of defence.
 const eventName = eventText.min(1).refine((value) => !/[\r\n]/.test(value));
 
 const eventTime = isoUtcTimestampSchema.refine((value) => !value.startsWith("0000-"));

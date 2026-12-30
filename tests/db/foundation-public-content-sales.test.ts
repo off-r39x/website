@@ -174,6 +174,8 @@ const GOLDEN_TABLES: GoldenTable[] = [
       pk("events"),
       uniqueRef("events"),
       ck("ck_events_name", "CHECK ((char_length(name) > 0))"),
+      // UCR-030-008 (migration 0025): SPEC-100 section 13.1, SPEC-030 BR-EVT-006.
+      ck("ck_events_name_single_line", "CHECK ((name !~ '[\\u000a\\u000d]'::text))"),
       ck("ck_events_period", "CHECK ((starts_at < ends_at))"),
       ck("ck_events_business_timezone", "CHECK ((business_timezone = 'Asia/Tokyo'::text))"),
     ],
@@ -668,7 +670,7 @@ describe("TC-DB-ARC-007-004 migration 0003 and the catalog of the eight tables (
     }
   });
 
-  it("TC-DB-ARC-007-004 constraints of the eight tables equal the goldens by name, kind and definition (65 in total)", async () => {
+  it("TC-DB-ARC-007-004 constraints of the eight tables equal the goldens by name, kind and definition (66 in total: 65 of 0003 and 0024, and ck_events_name_single_line of 0025)", async () => {
     let total = 0;
     for (const golden of GOLDEN_TABLES) {
       const rows = (
@@ -691,7 +693,7 @@ describe("TC-DB-ARC-007-004 migration 0003 and the catalog of the eight tables (
         ]);
       }
     }
-    expect(total).toBe(65);
+    expect(total).toBe(66);
   });
 
   it("TC-DB-ARC-007-004 exactly 18 valid indexes equal the goldens, with only the three SPEC-100 section 13 indexes besides PK and UNIQUE", async () => {
