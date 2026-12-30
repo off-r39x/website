@@ -22427,7 +22427,15 @@
       "test_case_id": "TC-TST-OBS-001-001",
       "level": "API",
       "suite": "api",
-      "upstream_rule_ids": ["TST-OBS-001", "SPEC-160-15", "OBS-LOG-006", "API-ORD-002", "API-ADM-CNT-021"],
+      "upstream_rule_ids": [
+        "TST-OBS-001",
+        "SPEC-160-15",
+        "OBS-LOG-006",
+        "API-ORD-002",
+        "API-ADM-CNT-021",
+        "API-TKT-001",
+        "API-TKT-002"
+      ],
       "system_invariant_ids": [],
       "api_operation_ids": [
         "API-AUTH-001",
@@ -22443,7 +22451,9 @@
         "API-PUR-ELG-001",
         "API-ORD-003",
         "API-ORD-001",
-        "API-ADM-CNT-021"
+        "API-ADM-CNT-021",
+        "API-TKT-001",
+        "API-TKT-002"
       ],
       "db_constraint_names": [],
       "preconditions": "Synthetic full harness with a recording logger; all SPEC-110 section 23.1 auth routes through a stub transport",
@@ -22465,7 +22475,8 @@
         "PR-L2-5c-1: http_route takes 44 templates with GET /api/v1/admin/announcements and GET /api/v1/admin/announcements/:announcement_ref (after the two Sponsor Logo templates of PR-L2-5d-1)",
         "PR-L2-5b-1: GET /api/v1/admin/faqs (API-ADM-CNT-003) and GET /api/v1/admin/faqs/:faq_ref (API-ADM-CNT-004) are the 46th and 47th templates, so the list has 47 templates in all (with the Sponsor Logo templates of PR-L2-5d-1, the Announcement templates of PR-L2-5c-1 and the admin Event template of PR-L2-5a; rows 4q and 4r, a FAQ list and a FAQ detail 403 for a verified Principal with no Role); the change is by the specification (new Operations), not by the implementation",
         "PR-L2-5b-3: POST /api/v1/admin/faqs/:faq_ref/publish, /archive and /restore-draft (API-ADM-CNT-007 / 008 / 015) are three new templates, so the list has 53 templates in all (rows 4ac, 4ad and 4ae, a 403 for a verified Principal with no Role); the change is by the specification (new Operations), not by the implementation",
-        "PR-L2-5d-3: the publication template of API-ADM-CNT-021 is the 54th template, so the list has 54 templates in all (with the three Announcement command templates of PR-L2-5c-3 and the three FAQ command templates of PR-L2-5b-3); it is an allowed http_route value (row 4y)"
+        "PR-L2-5d-3: the publication template of API-ADM-CNT-021 is the 54th template, so the list has 54 templates in all (with the three Announcement command templates of PR-L2-5c-3 and the three FAQ command templates of PR-L2-5b-3); it is an allowed http_route value (row 4y)",
+        "仕様による変更（PR-L1-5b、UCR-110-034）: PR-L1-5b adds the two owner Entry Ticket templates, /api/v1/self/entry-tickets (API-TKT-001) and /api/v1/self/entry-tickets/:ticket_ref (API-TKT-002), so http_route takes 56 templates in all; a 200 read of each records its template and never the ticket reference in http_route"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
