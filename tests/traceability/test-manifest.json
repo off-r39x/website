@@ -405,6 +405,7 @@
         "BR-NTF-003",
         "BR-EVT-002",
         "SPEC-030-8.2",
+        "BR-EVT-006",
         "BR-SAL-008",
         "BR-SAL-009"
       ],
@@ -421,6 +422,7 @@
         "each exported constant equals the canonical set with no duplicates",
         "PR-L2-5-0 (SPEC-030 section 8.2): @off-r39x/domain also exports PUBLICATION_TRANSITIONS, isAllowedPublicationTransition and publicationSourcesOf (the Publication State transition table)",
         "PR-L2-5d-3: @off-r39x/domain also exports SPONSOR_LOGO_PUBLICATION_ACTIONS and sponsorLogoPublicationTargetOf",
+        "UCR-030-008 (SPEC-030 BR-EVT-006): @off-r39x/domain also exports isSingleLineEventName (the Event name rule)",
         "no extra exports beyond assertNever, the SPEC-030 9.2 display-name policy (DISPLAY_NAME_MAX_CODE_POINTS, normalizeDisplayName), the PR-L2-3 public Entry sales state function evaluatePublicEntryAvailability, and the PR-L1-2a purchase eligibility (PURCHASE_REASONS, evaluatePurchaseEligibility) and Order Purpose (deriveOrderPurpose), the PR-GK-4 public Goods sales state function evaluatePublicSaleAvailability, and the PR-L1-3b Checkout Session expiry (CHECKOUT_SESSION_LIFETIME_SECONDS, CHECKOUT_EXPIRES_AT_MARGIN_SECONDS, checkoutSessionExpiresAt) and provider call budget (CHECKOUT_PROVIDER_CALL_BUDGET_MS), and the PR-L2-6 sales setting change rules (isCapacityAtLeastReserved, isCurrencyChangeAllowed)"
       ],
       "expected_db_postconditions": [],
@@ -57209,7 +57211,9 @@
         "SPEC-110-8",
         "SPEC-110-10",
         "SEC-WEB-018",
-        "BR-EVT-001"
+        "BR-EVT-001",
+        "BR-EVT-006",
+        "UCR-030-008"
       ],
       "system_invariant_ids": [],
       "api_operation_ids": ["API-ADM-CNT-002"],
@@ -57221,7 +57225,7 @@
       "fault_points": [],
       "expected_http": null,
       "expected_domain_postconditions": [
-        "adminEventUpdateRequestSchema is a strict object of the eight edit fields and expected_updated_at: each field alone passes, the seven nullable fields accept null and the text ones keep the empty string, name refuses null and empty, unknown keys and wrong types are refused, a lone surrogate and U+0000 are refused while controls and markup pass unchanged, starts_at and ends_at take only the millisecond UTC form of the years 0001 to 9999 (year 0000 is refused) with starts_at before ends_at when both are set, expected_updated_at takes the same form and also passes year 0000, and a body with no edit field is refused"
+        "adminEventUpdateRequestSchema is a strict object of the eight edit fields and expected_updated_at: each field alone passes, the seven nullable fields accept null and the text ones keep the empty string, name refuses null and empty, unknown keys and wrong types are refused, a lone surrogate and U+0000 are refused while controls and markup pass unchanged, except that name refuses CR and LF (UCR-030-008, BR-EVT-006), which the other text fields keep, starts_at and ends_at take only the millisecond UTC form of the years 0001 to 9999 (year 0000 is refused) with starts_at before ends_at when both are set, expected_updated_at takes the same form and also passes year 0000, and a body with no edit field is refused"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -59745,6 +59749,185 @@
       "expected_observability": [],
       "sensitivity_class": "synthetic",
       "critical": false
+    },
+    {
+      "test_case_id": "TC-BR-EVT-006-001",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "BR-EVT-006",
+        "UCR-030-008",
+        "TST-UNT-003"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Unit, no database: the pure predicate isSingleLineEventName of packages/domain on synthetic names (tests/harness/event-name-cases.ts)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "isSingleLineEventName is false for a value with LF, CR or CRLF at the start, in the middle or at the end, a lone CR or LF and line breaks only",
+        "It is true for every other value: inner U+0020, U+3000, a tab, VT, FF, U+0085, U+2028, U+2029, surrounding spaces, a four-byte character and the empty string (emptiness is ck_events_name's rule); it never trims or repairs"
+      ],
+      "expected_db_postconditions": [
+        "No database is used"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-TST-SEED-003-032",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "DB-SEED-003",
+        "BR-EVT-006",
+        "TST-SEED-003",
+        "TST-UNT-003",
+        "INF-SEED-005",
+        "UCR-030-008"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Unit, no database: parseInitialDataInput on synthetic inputs (tests/harness/db/initial-data.ts, tests/harness/event-name-cases.ts)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "An input whose event.name holds LF, CR or CRLF (start, middle, end), in the minimal and the complete input, is rejected with INITIAL_DATA_INPUT_INVALID and only ok and errorCode; no input value or name reaches the result",
+        "An Event name without CR or LF (inner spaces, a tab, VT, FF, U+0085, U+2028, U+2029, surrounding white space) is accepted and returned exactly as given, not trimmed",
+        "A line break in summary or venue_details is still accepted; an empty Event name is still rejected"
+      ],
+      "expected_db_postconditions": [
+        "No database is used"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-TST-SEED-003-033",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "DB-SEED-003",
+        "BR-EVT-006",
+        "TST-SEED-003",
+        "REL-DB-002",
+        "INF-SEED-004",
+        "INF-SEED-005",
+        "SEC-EML-006",
+        "UCR-030-008"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied; seedInitialData and the CLI run as app_migrator (tests/harness/db/initial-data.ts); synthetic values only (DB-SEED-006)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "An Event name with LF, CR or CRLF (start, middle, end) in the complete input, and an LF in the middle in the minimal input (the Event and its Offerings only), is FAILED with PERMANENT_FAILURE and INITIAL_DATA_INPUT_INVALID (the command's input check, not a database failure) and no value reaches the outcome",
+        "The CLI exits with 2 and prints one FAILED line with the error code only; the name, the marker and no other input value reach stdout or stderr",
+        "An Event name without CR or LF (inner spaces, a tab, VT, FF, U+0085, U+2028, U+2029, surrounding white space) is CREATED and stored exactly as given"
+      ],
+      "expected_db_postconditions": [
+        "After every FAILED run no row of any target (events, offerings, Goods, Inventory, Sales Configurations, Scopes, Slots) and no Audit Event remains and the whole-table snapshots equal those before; the stored name of a CREATED run is the given value"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-ADM-CNT-002-013",
+      "level": "API",
+      "suite": "api",
+      "upstream_rule_ids": [
+        "API-ADM-CNT-002",
+        "BR-EVT-006",
+        "SPEC-110-61-75",
+        "SEC-API-022",
+        "SEC-EML-006",
+        "UCR-030-008"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-ADM-CNT-002"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "createApp with a stub Principal source, a recording Event store, the recording Capability denial store and the in-memory rate limit (tests/harness/api/admin-event-rig.ts); synthetic names (tests/harness/event-name-cases.ts)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [
+        200,
+        400
+      ],
+      "expected_domain_postconditions": [
+        "PATCH with a name holding LF, CR or CRLF (start, middle, end), alone or with valid summary, venue_name and expected_updated_at, is 400 VALIDATION_FAILED with retryable false and details null; Stage 3 records no key, the store is not called and no denial Audit is written; the name is not echoed",
+        "A name without CR or LF (inner spaces, a tab, VT, FF, U+0085, U+2028, U+2029, surrounding white space) reaches the store exactly as given (not trimmed or repaired) and is 200; a line break in summary or venue_details is still accepted"
+      ],
+      "expected_db_postconditions": [
+        "No database is used"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-ADM-CNT-002-014",
+      "level": "API",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "API-ADM-CNT-002",
+        "BR-EVT-006",
+        "SPEC-110-61-75",
+        "API-IDM-004",
+        "SEC-API-022",
+        "SEC-EML-006",
+        "UCR-030-008"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-ADM-CNT-002"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp over the real repositories on app_api_runtime over verified TLS (tests/harness/api/admin-event-rig.ts eventDbApp); one synthetic Event written by the setup connection; results read back on the setup connection",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [
+        200,
+        400
+      ],
+      "expected_domain_postconditions": [
+        "PATCH with a name holding LF, CR or CRLF, alone or with valid fields and the current expected_updated_at, is 400 VALIDATION_FAILED with retryable false and details null",
+        "The refusal does not consume the key: the same key with a valid name is a first request, 200 with the new name",
+        "A name with a tab, U+0085, U+2028 and surrounding spaces is stored exactly as given"
+      ],
+      "expected_db_postconditions": [
+        "After each 400 the Event row (updated_at included), the Audit Events and the Idempotency records equal those before; no Audit Event and no API-ADM-CNT-002 record exists and the stored name is the original",
+        "After the valid request the Event holds the new name and exactly one Audit Event exists"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
     },
     {
       "test_case_id": "TC-API-ADM-CNT-005-001",

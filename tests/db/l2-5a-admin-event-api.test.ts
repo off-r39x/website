@@ -312,3 +312,61 @@ describe("TC-API-ADM-CNT-002-005 over HTTP an Audit Event that cannot be written
     });
   });
 });
+
+// UCR-030-008 C1 (TC-API-ADM-CNT-002-014, G4 / G3 on a real PostgreSQL 17; SPEC-110 API-ADM-CNT-002 Name, Acceptance 75,
+// SPEC-030 BR-EVT-006): over HTTP with the real repositories, a body `name` with CR or LF is 400 VALIDATION_FAILED and
+// changes no field: the Event row (updated_at included), the Audit Events and the Idempotency records stay as they were,
+// and the name is not repaired. The key is not consumed by the refusal: the same key with a valid body is then handled as
+// a first request (200, the change committed). Written before the implementation: until the request schema checks the
+// rule, the API layer passes such a name on and the request is not refused with 400.
+describe("TC-API-ADM-CNT-002-014 over HTTP a name with CR or LF is 400 VALIDATION_FAILED and changes no field, writes no Audit Event and no record (API-ADM-CNT-002 Name, Acceptance 75, BR-EVT-006, UCR-030-008)", () => {
+  it("TC-API-ADM-CNT-002-014 (a) LF, CR and CRLF in the name, alone or with other fields, are 400; the Event, the Audit Events and the records are unchanged", async () => {
+    const before = await eventWorld(admin);
+    const read = (await bodyOf(await appFor().get())).data as Record<string, string>;
+    for (const body of [
+      { name: "synthetic\nrenamed" },
+      { name: "\rsynthetic renamed" },
+      { name: "synthetic renamed\r\n" },
+      {
+        name: "synthetic\nrenamed",
+        summary: "synthetic summary",
+        venue_name: null,
+        expected_updated_at: read.updated_at,
+      },
+    ]) {
+      const label = JSON.stringify(body);
+      const res = await appFor().patch(body);
+      expect(res.status, label).toBe(400);
+      expect((await bodyOf(res)).error, label).toMatchObject({
+        code: "VALIDATION_FAILED",
+        retryable: false,
+        details: null,
+      });
+      expect(await eventWorld(admin), label).toEqual(before);
+    }
+    expect(await auditCount(admin)).toBe(0);
+    expect(await roleRecords(admin, "API-ADM-CNT-002")).toEqual([]);
+    expect((await admin.query("SELECT name FROM app.events")).rows).toEqual([
+      { name: NAME_MARKER },
+    ]);
+  });
+
+  it("TC-API-ADM-CNT-002-014 (b) the refusal does not consume the key: the same key with a valid body is a first request, 200 and committed, with one Audit Event", async () => {
+    const refused = await appFor().patch({ name: "synthetic\r\nrenamed" });
+    expect(refused.status).toBe(400);
+    const accepted = await appFor().patch({ name: "synthetic renamed" });
+    expect(accepted.status).toBe(200);
+    expect((await bodyOf(accepted)).data).toMatchObject({ name: "synthetic renamed" });
+    expect((await admin.query("SELECT name FROM app.events")).rows).toEqual([
+      { name: "synthetic renamed" },
+    ]);
+    expect(await auditCount(admin)).toBe(1);
+  });
+
+  it("TC-API-ADM-CNT-002-014 (c) a name with other characters that look like a break (tab, U+0085, U+2028) is stored as given, not trimmed or repaired", async () => {
+    const name = " synthetic\trenamed\u0085two\u2028three ";
+    const res = await appFor().patch({ name });
+    expect(res.status).toBe(200);
+    expect((await admin.query("SELECT name FROM app.events")).rows).toEqual([{ name }]);
+  });
+});

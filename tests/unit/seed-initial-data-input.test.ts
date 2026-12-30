@@ -17,6 +17,7 @@ import {
   newMarker,
   sensitiveValues,
 } from "../harness/db/initial-data.ts";
+import { lineBreakNames, singleLineNames } from "../harness/event-name-cases.ts";
 
 // PR-SEED C1 (SPEC-170 §22.1 TST-SEED-001/003/005, SPEC-100 §13.5 DB-SEED-003, SPEC-180 §45.3
 // INF-SEED-001/002/004/005/006). Input values are synthetic. Every rejection must carry an error code
@@ -851,5 +852,58 @@ describe("TC-TST-SEED-003-030 unit_amount is 0 to 99,999,999 for an Offering, Go
       }),
     });
     expect(parseInitialDataInput(JSON.stringify(input)).ok).toBe(true);
+  });
+});
+
+// UCR-030-008 C1 (TC-TST-SEED-003-032, G1; SPEC-100 DB-SEED-003, SPEC-030 BR-EVT-006, SPEC-180 INF-SEED-005): the Event
+// name of the input must hold no CR (U+000D) and no LF (U+000A). A violation rejects the whole input with an error code
+// only and is never repaired; a name without them is kept exactly as given (the Event name is not trimmed). Written
+// before the implementation: until the command checks the rule, a name with a line break is accepted.
+describe("TC-TST-SEED-003-032 an Event name with CR or LF rejects the whole input; any other Event name is kept as given (DB-SEED-003, BR-EVT-006, UCR-030-008)", () => {
+  for (const [label, build] of [
+    [
+      "the minimal input (Event and Offerings only)",
+      (marker: string) => buildInitialDataInput({ marker }),
+    ],
+    ["the complete input", (marker: string) => buildCompleteInitialDataInput({ marker })],
+  ] as const) {
+    for (const [caseLabel, name] of lineBreakNames(`${newMarker()} 合成データ イベント`)) {
+      it(`TC-TST-SEED-003-032 ${label}: ${caseLabel} is rejected with an error code only, never repaired`, () => {
+        const input = build(newMarker());
+        input.event = { ...input.event, name };
+        const result = parseInitialDataInput(JSON.stringify(input));
+        expect(result).toEqual(INVALID);
+        expect(Object.keys(result).sort()).toEqual(["errorCode", "ok"]);
+        const text = JSON.stringify(result);
+        for (const secret of [...sensitiveValues(input), name.trim()])
+          expect(text).not.toContain(secret);
+      });
+    }
+  }
+
+  for (const [label, name] of singleLineNames(`${newMarker()} 合成データ イベント`)) {
+    it(`TC-TST-SEED-003-032 ${label} is accepted and returned exactly as given (not trimmed)`, () => {
+      const input = buildInitialDataInput();
+      input.event = { ...input.event, name };
+      const result = parseInitialDataInput(JSON.stringify(input));
+      expect(result.ok).toBe(true);
+      if (!result.ok) return;
+      expect(result.value.event.name).toBe(name);
+    });
+  }
+
+  it("TC-TST-SEED-003-032 a line break in another Event text (summary, venue_details) is still accepted: BR-EVT-006 is about the name only", () => {
+    const input = buildInitialDataInput({
+      event: { summary: "合成データ 概要\n二行目", venue_details: "合成データ\r\n会場" },
+    });
+    const result = parseInitialDataInput(JSON.stringify(input));
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.value.event.summary).toBe("合成データ 概要\n二行目");
+  });
+
+  it("TC-TST-SEED-003-032 an empty Event name is still rejected (ck_events_name), as before", () => {
+    const input = buildInitialDataInput({ event: { name: "" } });
+    expect(parseInitialDataInput(JSON.stringify(input))).toEqual(INVALID);
   });
 });

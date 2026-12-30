@@ -10,10 +10,18 @@ import { defineAuditChange } from "../audit-events.ts";
 export type InputColumn =
   | {
       readonly name: string;
+      /** Free text; it may be empty (only the Event name has a non-empty CHECK, and it is the eventName kind). */
       readonly kind: "text";
       readonly required: boolean;
-      /** Only the Event name has a CHECK (char_length > 0); other text may be empty. */
-      readonly nonEmpty?: boolean;
+    }
+  | {
+      /**
+       * The Event name: non-empty (ck_events_name) and one line, without CR or LF (BR-EVT-006; the CHECK
+       * ck_events_name_single_line comes in a later migration). Not trimmed and never repaired (DB-SEED-003, UCR-030-008).
+       */
+      readonly name: string;
+      readonly kind: "eventName";
+      readonly required: boolean;
     }
   | {
       /** A sale name (BR-SAL-010): trimmed, then judged, and the trimmed value is kept (DB-SEED-003). */
@@ -66,13 +74,9 @@ export type InitialDataTarget = {
   readonly fixed: readonly FixedColumn[];
 };
 
-const text = (name: string, required = false, nonEmpty = false): InputColumn => ({
-  name,
-  kind: "text",
-  required,
-  nonEmpty,
-});
+const text = (name: string, required = false): InputColumn => ({ name, kind: "text", required });
 const saleName = (name: string): InputColumn => ({ name, kind: "saleName", required: true });
+const eventName = (name: string): InputColumn => ({ name, kind: "eventName", required: true });
 const timestamp = (name: string, required = false): InputColumn => ({
   name,
   kind: "timestamp",
@@ -107,7 +111,7 @@ export const EVENT_TARGET: InitialDataTarget = {
   auditTargetType: "PUBLIC_CONTENT",
   afterState: null,
   columns: [
-    text("name", true, true),
+    eventName("name"),
     text("summary"),
     timestamp("starts_at"),
     timestamp("ends_at"),
