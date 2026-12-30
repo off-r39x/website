@@ -20961,10 +20961,18 @@
         "SPEC-110-17",
         "SPEC-110-19",
         "API-PUR-ELG-001",
-        "API-ADM-CNT-021"
+        "API-ADM-CNT-021",
+        "API-TKT-001",
+        "API-TKT-002"
       ],
       "system_invariant_ids": [],
-      "api_operation_ids": ["API-PUR-ELG-001", "API-PUR-CART-001", "API-ADM-CNT-021"],
+      "api_operation_ids": [
+        "API-PUR-ELG-001",
+        "API-PUR-CART-001",
+        "API-ADM-CNT-021",
+        "API-TKT-001",
+        "API-TKT-002"
+      ],
       "db_constraint_names": [],
       "preconditions": "Static import of @off-r39x/api-contract by package name; synthetic UUIDs only; no network, database or environment variables",
       "fixture_ids": [],
@@ -20994,7 +21002,8 @@
         "PR-L2-5c-1 (SPEC-110 section 46, section 48.3.10): the runtime surface gains createAdminAnnouncementsRpc, adminAnnouncementListQuerySchema, adminAnnouncementListItemSchema and adminAnnouncementDetailSchema, 71 runtime values in all with the five of PR-L2-5d-1; AppType carries the two Announcement administration reads",
         "PR-L2-5b-1 (API-ADM-CNT-003 / 004): the runtime surface gains createAdminFaqsRpc, faqListQuerySchema, faqRefParamSchema, adminFaqListItemSchema, adminFaqDetailSchema and adminFaqListResponseSchema, 81 runtime values in all (with the five of PR-L2-5d-1, the four of PR-L2-5c-1 and the four of PR-L2-5a); AppType carries GET /api/v1/admin/faqs and GET /api/v1/admin/faqs/:faq_ref",
         "PR-L2-5b-2 (API-ADM-CNT-005 / 006): the runtime surface gains adminFaqCreateRequestSchema and adminFaqUpdateRequestSchema, 87 runtime values in all, and AppType carries POST /api/v1/admin/faqs and PATCH /api/v1/admin/faqs/:faq_ref; the change is by the specification (new Operations), not by the implementation",
-        "PR-L2-5d-3 (API-ADM-CNT-021): the runtime surface gains sponsorLogoPublicationRequestSchema, 88 runtime values in all with the two of PR-L2-5b-2"
+        "PR-L2-5d-3 (API-ADM-CNT-021): the runtime surface gains sponsorLogoPublicationRequestSchema, 88 runtime values in all with the two of PR-L2-5b-2",
+        "仕様による変更（PR-L1-5b、UCR-110-034）: the runtime surface gains createSelfEntryTicketsRpc, entryTicketListQuerySchema, entryTicketListResponseSchema, entryTicketDetailResponseSchema and ticketRefParamSchema, 93 runtime values in all; AppType carries GET /api/v1/self/entry-tickets and GET /api/v1/self/entry-tickets/:ticket_ref, and createSelfEntryTicketsRpc registers only those two GET routes (API-TKT-001, API-TKT-002)"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -22570,7 +22579,9 @@
         "DEV-RLM-005",
         "SPEC-110-14",
         "SPEC-110-15",
-        "API-ORD-002"
+        "API-ORD-002",
+        "API-TKT-001",
+        "API-TKT-002"
       ],
       "system_invariant_ids": [],
       "api_operation_ids": [
@@ -22586,7 +22597,9 @@
         "API-PUB-012",
         "API-PUR-ELG-001",
         "API-ORD-003",
-        "API-ORD-001"
+        "API-ORD-001",
+        "API-TKT-001",
+        "API-TKT-002"
       ],
       "db_constraint_names": [],
       "preconditions": "Static import of apps/api/src/api/app.ts; minimal createApp and createApp with a stub auth proxy and in-memory rate limit",
@@ -22604,7 +22617,8 @@
         "PR-L1-2e-3: an app with the orderCancellation dependency mounts POST entries (a guard, a body validator and a handler at least) on /api/v1/self/orders/:order_ref/cancel and nothing else changes; apps without it never have the path",
         "PR-L1-3c review F-1: an app given purchaseStart (which now requires checkoutContinuation) also mounts the four entries (guard, body, admission, handler) of POST /api/v1/self/orders/:order_ref/checkout (API-CHK-001) with the Entry and Cart entries; every other route is unchanged",
         "PR-L2-4a: the base registry mounts GET /api/v1/admin/role-assignments (API-ADM-ROL-001) for both configurations as at least a guard, a query validator and a handler entry, GET only, after the last self route and before the auth proxy, with the admin routes of other resources allowed in between (the app without its Role Assignment store answers 503, so the route is not conditional); it is the only path under /api/v1/admin/role-assignments mounted; the change is by the specification (a new Operation), not by the implementation",
-        "PR-L2-4b: the same builder mounts, after the list entries, POST /api/v1/admin/role-assignments (API-ADM-ROL-002: a guard, a body validator, an admission and a handler) and POST /api/v1/admin/role-assignments/:role_assignment_ref/deactivate (API-ADM-ROL-003: a guard, a reference check, an admission and a handler) for both configurations, so the routes under /api/v1/admin/role-assignments (API-ADM-ROL-*) are exactly ROL-001, ROL-002 and ROL-003 (3, 4 and 4 entries, in this order); the admin routes of other resources are outside this case; the change is by the specification (new Operations), not by the implementation"
+        "PR-L2-4b: the same builder mounts, after the list entries, POST /api/v1/admin/role-assignments (API-ADM-ROL-002: a guard, a body validator, an admission and a handler) and POST /api/v1/admin/role-assignments/:role_assignment_ref/deactivate (API-ADM-ROL-003: a guard, a reference check, an admission and a handler) for both configurations, so the routes under /api/v1/admin/role-assignments (API-ADM-ROL-*) are exactly ROL-001, ROL-002 and ROL-003 (3, 4 and 4 entries, in this order); the admin routes of other resources are outside this case; the change is by the specification (new Operations), not by the implementation",
+        "仕様による変更（PR-L1-5b、UCR-110-034）: every configuration mounts, after the last owner Order route and before the admin builders, GET /api/v1/self/entry-tickets (guard, query validator, handler) and GET /api/v1/self/entry-tickets/:ticket_ref (guard, handler); they are not conditional (the app without its Ticket store answers 503), they are the last self routes before the Role Assignment block, and the self path allowlist gains both"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -35277,7 +35291,7 @@
       "expected_domain_postconditions": [],
       "expected_db_postconditions": [
         "has_table_privilege is false for every privilege of app_api_runtime, app_email_runtime, app_reconciliation_runtime, app_runtime and PUBLIC on the three tables; the table ACLs name only app_migrator, the only column ACL entries are the four 0013 SELECT entries of app_api_runtime on entry_tickets (public_ref, order_id, order_item_id, issuance_ordinal) and its six INSERT entries of the confirmation grants (order_id, order_item_id, order_purpose, owner_profile_id, issuance_ordinal, state; PR-L1-4b-0), none grantable, per tests/harness/db/order-runtime-grants.ts and confirmation-runtime-grants.ts; since PR-L1-5b (owner-ticket-runtime-grants.ts) app_api_runtime also holds SELECT on entry_tickets (id, owner_profile_id, state, issued_at) and entry_checkins (entry_ticket_id, checked_in_at); and no runtime role may use the three identity sequences",
-        "SELECT 1, INSERT, UPDATE, DELETE and TRUNCATE from the three runtime pools are 42501 on every table, except that app_api_runtime reads the four granted entry_tickets columns and inserts the six confirmation columns; there SELECT * and a SELECT naming each ungranted column (every live entry_tickets column that is not granted, read from the catalog) are 42501, the six granted INSERT columns alone reach NOT NULL (23502), an INSERT that adds valid_from is 42501, and UPDATE, DELETE and TRUNCATE stay 42501"
+        "SELECT 1, INSERT, UPDATE, DELETE and TRUNCATE from the three runtime pools are 42501 on every table, except that (仕様による変更（PR-L1-5b、UCR-110-034）) app_api_runtime reads the eight granted entry_tickets columns (the four of 0013 and id, owner_profile_id, state, issued_at of 0025) and the two granted entry_checkins columns (entry_ticket_id, checked_in_at of 0025) and inserts the six confirmation columns of entry_tickets; on entry_tickets SELECT * and a SELECT naming each ungranted column (every live entry_tickets column that is not granted, read from the catalog) are 42501, the six granted INSERT columns alone reach NOT NULL (23502), an INSERT that adds valid_from is 42501, and UPDATE, DELETE and TRUNCATE stay 42501"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [],
@@ -59327,7 +59341,7 @@
       "expected_provider_postconditions": [],
       "expected_observability": [],
       "sensitivity_class": "synthetic",
-      "critical": false
+      "critical": true
     },
     {
       "test_case_id": "TC-TQR-DSP-004-201",
@@ -59345,10 +59359,7 @@
       "system_invariant_ids": [
         "INV-010-08"
       ],
-      "api_operation_ids": [
-        "API-TKT-001",
-        "API-TKT-002"
-      ],
+      "api_operation_ids": ["API-TKT-001", "API-TKT-002"],
       "db_constraint_names": [],
       "preconditions": "createApp with a stub Principal source, a recording OwnerEntryTicketReadStore (tests/harness/api/owner-ticket-read.ts), a synthetic list cursor key and the in-memory rate limit; no database",
       "fixture_ids": [],
@@ -59365,7 +59376,7 @@
         503
       ],
       "expected_domain_postconditions": [
-        "No answer holds an ordinal, internal, owner, Staff, validity, QR, Stripe or Event field; errors carry details null; a row outside the schema is 500 with no data; no log holds a Ticket reference"
+        "No answer holds an ordinal, internal, owner, Staff, validity, QR, Stripe or Event field; errors carry details null; a row outside the schema is 500 with no data; no log line of successful, refused (404, 400) or failed (503, 500) reads holds a Ticket, Order or Offering reference, a malformed reference or a sent cursor"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -59537,6 +59548,29 @@
       "expected_db_postconditions": [
         "The old build stays Ready after the grants and the earlier rows are kept"
       ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-API-003-223",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": ["API-TKT-001", "API-TKT-002", "SPEC-110-33"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-TKT-001", "API-TKT-002"],
+      "db_constraint_names": [],
+      "preconditions": "bootstrap() with a synthetic environment; the database package, the Node server and the rate limit store are doubles; createApp is the real one wrapped in a spy; no database, Redis or socket",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "createOwnerTicketReadRepository is built once on the database pool and createApp receives that object as ownerTickets, so API-TKT-001 and API-TKT-002 are not left fail closed (503) in the running server"
+      ],
+      "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
       "expected_observability": [],
       "sensitivity_class": "synthetic",
