@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-130
 title: Admin and Staff Specification
-version: 2.7.0
+version: 2.7.1
 status: provisional
 depends_on:
   - SPEC-000
@@ -1313,6 +1313,7 @@ API mapping:
 - `API-ADM-CNT-012` `PATCH /admin/announcements/{announcement_ref}`
 - `API-ADM-CNT-013` `POST /admin/announcements/{announcement_ref}/publish`
 - `API-ADM-CNT-014` `POST /admin/announcements/{announcement_ref}/archive`
+- `API-ADM-CNT-016` `POST /admin/announcements/{announcement_ref}/restore-draft`
 
 一覧:
 

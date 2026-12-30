@@ -325,6 +325,9 @@ describe("TC-DEV-API-002-001 public surface of @off-r39x/api-contract", () => {
   // publicationCommandRequestSchema, exported since PR-L2-5-0; still eighty-seven without PR-L2-6, ninety-three with it). AppType
   // carries POST /api/v1/admin/announcements/:announcement_ref/publish, /archive and /restore-draft (the expectTypeOf lines below).
   // These expectations changed by the specification (new Operations), not by the implementation.
+  // PR-L2-5b-3: API-ADM-CNT-007 / 008 / 015 (SPEC-110 §46, §46.1) add no runtime value (still eighty-seven without PR-L2-6,
+  // ninety-three with it). AppType carries POST /api/v1/admin/faqs/:faq_ref/publish, /archive and /restore-draft (the expectTypeOf
+  // lines below). These expectations changed by the specification (new Operations), not by the implementation.
   it("exports exactly the ninety-three runtime values", async () => {
     const surface = await import("@off-r39x/api-contract");
     expect(Object.keys(surface).sort()).toEqual([
@@ -528,6 +531,10 @@ describe("TC-DEV-API-002-001 public surface of @off-r39x/api-contract", () => {
     // PR-L2-5b-2: API-ADM-CNT-005 and API-ADM-CNT-006 are part of AppType.
     expectTypeOf(client.api.v1.admin.faqs.$post).toBeFunction();
     expectTypeOf(client.api.v1.admin.faqs[":faq_ref"].$patch).toBeFunction();
+    // PR-L2-5b-3: API-ADM-CNT-007, API-ADM-CNT-008 and API-ADM-CNT-015 are part of AppType.
+    expectTypeOf(client.api.v1.admin.faqs[":faq_ref"].publish.$post).toBeFunction();
+    expectTypeOf(client.api.v1.admin.faqs[":faq_ref"].archive.$post).toBeFunction();
+    expectTypeOf(client.api.v1.admin.faqs[":faq_ref"]["restore-draft"].$post).toBeFunction();
     // PR-L2-4b: API-ADM-ROL-002 and API-ADM-ROL-003 are part of AppType.
     expectTypeOf(client.api.v1.admin["role-assignments"].$post).toBeFunction();
     expectTypeOf(

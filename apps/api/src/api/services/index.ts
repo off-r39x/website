@@ -80,6 +80,7 @@ export {
   updateEntryOffering,
 } from "./entry-offering-admin.ts";
 export {
+  changeFaqItemPublication,
   createFaqItem,
   type FaqClaim,
   type FaqCreateCommand,
@@ -89,6 +90,7 @@ export {
   type FaqListItemRecord,
   type FaqListPosition,
   type FaqMutationResult,
+  type FaqPublicationCommandInput,
   type FaqReadResult,
   type FaqState,
   type FaqUpdateCommand,

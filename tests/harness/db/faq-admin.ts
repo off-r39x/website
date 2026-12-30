@@ -199,5 +199,18 @@ export function faqMutationApp(pool: Pool, denialPool: Pool = pool) {
     create: (body: unknown, key: string) => send("POST", "/api/v1/admin/faqs", body, key),
     update: (faqRef: string, body: unknown, key: string) =>
       send("PATCH", `/api/v1/admin/faqs/${faqRef}`, body, key),
+    /** PR-L2-5b-3: API-ADM-CNT-007 / 008 / 015. */
+    publication: (
+      command: "publish" | "archive" | "restore-draft",
+      faqRef: string,
+      expected: string,
+      key: string,
+    ) =>
+      send(
+        "POST",
+        `/api/v1/admin/faqs/${faqRef}/${command}`,
+        { expected_updated_at: expected },
+        key,
+      ),
   };
 }

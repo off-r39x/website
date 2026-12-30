@@ -82,7 +82,7 @@ export interface AppDependencies {
   roleAssignments?: RoleAssignmentStore;
   /** API-ADM-ENT-SALES-001 / 002 / 003. Absent => the routes fail closed (503). */
   entryOfferingsAdmin?: EntryOfferingAdminStore;
-  /** API-ADM-CNT-003 / 004. Absent => the routes fail closed (503). */
+  /** API-ADM-CNT-003 to 008 and 015. Absent => the routes fail closed (503). */
   faqItems?: FaqItemStore;
   /** API-ADM-CNT-009 to 012. Absent => the routes fail closed (503). */
   announcementAdmin?: AnnouncementAdminStore;

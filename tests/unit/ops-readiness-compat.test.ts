@@ -1,11 +1,12 @@
 import { performance } from "node:perf_hooks";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  type CatalogCache,
   catalogSatisfies,
   compareJournal,
   readSchemaState,
 } from "../../packages/db/src/readiness.ts";
-import { catalogQuery, requiredCatalog } from "../../packages/db/src/schema-contract.ts";
+import { catalogReadQuery, requiredCatalog } from "../../packages/db/src/schema-contract.ts";
 import { syntheticSqlstateError } from "../harness/db/fake-pool.ts";
 
 // Pure functions and the read loop of the backward-compatible readiness (SPEC-180 INF-HLT-006,
@@ -291,6 +292,7 @@ const JOURNAL_B = [
   { version: "0002_b", source_hash: "h2" },
 ];
 const CATALOG = { schemas: [["app", "owner"]] };
+const DIGEST = "a".repeat(64);
 
 function fakeClient(
   /** One entry per attempt: which read fails/differs, and what `now` becomes during the attempt. */
@@ -305,9 +307,9 @@ function fakeClient(
   const client = {
     async query(sql: string) {
       queries.push(sql);
-      if (sql !== catalogQuery && !/app\.schema_migrations/.test(sql))
+      if (sql !== catalogReadQuery && !/app\.schema_migrations/.test(sql))
         throw new Error(`unexpected statement: ${sql}`);
-      const kind: "journal1" | "catalog" | "journal2" = sql === catalogQuery ? "catalog" : next;
+      const kind: "journal1" | "catalog" | "journal2" = sql === catalogReadQuery ? "catalog" : next;
       if (kind === "journal1") attempt++;
       const plan = attempts[attempt] ?? { step: "ok" as Step };
       const target = plan.at ?? "journal1";
@@ -318,7 +320,7 @@ function fakeClient(
       }
       if (kind === "journal1") next = "journal2";
       if (kind === "journal2") next = "journal1";
-      if (kind === "catalog") return { rows: [{ catalog: CATALOG }], rowCount: 1 };
+      if (kind === "catalog") return { rows: [{ digest: DIGEST, catalog: CATALOG }], rowCount: 1 };
       if (kind === "journal2" && plan.step === "mismatch")
         return { rows: JOURNAL_B, rowCount: JOURNAL_B.length };
       return { rows: JOURNAL_A, rowCount: JOURNAL_A.length };
@@ -366,7 +368,7 @@ describe("TC-INF-HLT-006-009 readSchemaState retry budget (REL-DB-011, INF-HLT-0
     expect(queries).toHaveLength(3);
     expect(queries[0]).toMatch(/app\.schema_migrations/);
     expect(queries[0]).toMatch(/ORDER BY version COLLATE "C"/);
-    expect(queries[1]).toBe(catalogQuery);
+    expect(queries[1]).toBe(catalogReadQuery);
     expect(queries[2]).toBe(queries[0]);
     noBegin(queries);
   });
@@ -399,7 +401,7 @@ describe("TC-INF-HLT-006-009 readSchemaState retry budget (REL-DB-011, INF-HLT-0
     });
     expect(fake.attempts()).toBe(4);
     // The last attempt is a whole journal, catalog, journal read.
-    expect(fake.queries.slice(-3)).toEqual([fake.queries[0], catalogQuery, fake.queries[0]]);
+    expect(fake.queries.slice(-3)).toEqual([fake.queries[0], catalogReadQuery, fake.queries[0]]);
     noBegin(fake.queries);
   });
 
@@ -501,5 +503,83 @@ describe("TC-INF-HLT-006-009 readSchemaState retry budget (REL-DB-011, INF-HLT-0
     clock.now = T0;
     await expect(drive(readSchemaState(later.client))).rejects.toBe(later.other);
     expect(later.attempts()).toBe(2);
+  });
+});
+
+describe("TC-INF-HLT-006-030 readSchemaState transfers an unchanged catalog once (INF-HLT-006)", () => {
+  const CHANGED = { schemas: [["app", "other_owner"]] };
+  const DIGEST_B = "b".repeat(64);
+  /** Answers like the catalog statement: the body is null when the caller already holds the digest. */
+  function serverWith(live: { digest: string; catalog: unknown }) {
+    const sent: unknown[] = [];
+    const bodies: boolean[] = [];
+    let journal = JOURNAL_A;
+    const client = {
+      async query(sql: string, params?: unknown[]) {
+        if (sql !== catalogReadQuery) return { rows: journal };
+        sent.push(params?.[0]);
+        const known = params?.[0] === live.digest;
+        bodies.push(!known);
+        return { rows: [{ digest: live.digest, catalog: known ? null : live.catalog }] };
+      },
+    };
+    return {
+      client: client as never,
+      live,
+      sent,
+      bodies,
+      setJournal(rows: typeof JOURNAL_A) {
+        journal = rows;
+      },
+    };
+  }
+
+  it("TC-INF-HLT-006-030 sends the digest it holds and judges the same catalog without a second transfer", async () => {
+    const server = serverWith({ digest: DIGEST, catalog: CATALOG });
+    const cache: CatalogCache = {};
+    for (let check = 0; check < 3; check++)
+      expect(await readSchemaState(server.client, cache)).toEqual({
+        status: "consistent",
+        journal: JOURNAL_A,
+        catalog: CATALOG,
+      });
+    expect(server.sent).toEqual([null, DIGEST, DIGEST]);
+    expect(server.bodies).toEqual([true, false, false]);
+  });
+
+  it("TC-INF-HLT-006-030 a changed catalog is transferred and returned, never the held one", async () => {
+    const server = serverWith({ digest: DIGEST, catalog: CATALOG });
+    const cache: CatalogCache = {};
+    await readSchemaState(server.client, cache);
+    server.live.digest = DIGEST_B;
+    server.live.catalog = CHANGED;
+    expect(await readSchemaState(server.client, cache)).toMatchObject({ catalog: CHANGED });
+    expect(await readSchemaState(server.client, cache)).toMatchObject({ catalog: CHANGED });
+    // Back to the first catalog: only the last one is held, so it is transferred again.
+    server.live.digest = DIGEST;
+    server.live.catalog = CATALOG;
+    expect(await readSchemaState(server.client, cache)).toMatchObject({ catalog: CATALOG });
+    expect(server.sent).toEqual([null, DIGEST, DIGEST_B, DIGEST_B]);
+    expect(server.bodies).toEqual([true, true, false, true]);
+  });
+
+  it("TC-INF-HLT-006-030 a held catalog does not hide a longer journal", async () => {
+    const server = serverWith({ digest: DIGEST, catalog: CATALOG });
+    const cache: CatalogCache = {};
+    await readSchemaState(server.client, cache);
+    server.setJournal(JOURNAL_B);
+    expect(await readSchemaState(server.client, cache)).toEqual({
+      status: "consistent",
+      journal: JOURNAL_B,
+      catalog: CATALOG,
+    });
+  });
+
+  it("TC-INF-HLT-006-030 without a shared cache every check transfers the catalog", async () => {
+    const server = serverWith({ digest: DIGEST, catalog: CATALOG });
+    await readSchemaState(server.client);
+    await readSchemaState(server.client);
+    expect(server.sent).toEqual([null, null]);
+    expect(server.bodies).toEqual([true, true]);
   });
 });

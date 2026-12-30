@@ -1,4 +1,5 @@
-// SPEC-110 §46 API-ADM-CNT-003 / 004 / 005 / 006 application service: the Administrator's FAQ reads, create and update. No hono, ApiFailure, routes,
+// SPEC-110 §46 API-ADM-CNT-003 to 008 and 015 application service: the Administrator's FAQ reads, create, update, publish,
+// archive and restore-draft. No hono, ApiFailure, routes,
 // middleware or pagination here (DEV-DEP-001): the route handles the cursor, checks the response schema and maps the result to
 // HTTP. The store is a structural port; this layer does not import db. The records have the wire keys, so the response schema
 // checks the stored values as they were read (API-ADM-READ-004). A mutation hands the store `acceptsDetail`, the response schema
@@ -37,6 +38,12 @@ export type FaqCreateCommand = MutationContext & { question: string; answer: str
 export type FaqUpdateCommand = MutationContext & {
   faqRef: string;
   changes: { question?: string; answer?: string; sort_order?: number };
+  expectedUpdatedAt: string;
+};
+export type FaqPublicationCommandInput = MutationContext & {
+  faqRef: string;
+  command: "publish" | "archive" | "restore-draft";
+  /** The `expected_updated_at` as received. */
   expectedUpdatedAt: string;
 };
 type AcceptsDetail = (detail: FaqDetailRecord) => boolean;
@@ -92,6 +99,19 @@ export interface FaqItemStore {
       }
     | AuditWriteFailed
   >;
+  changePublication(input: FaqPublicationCommandInput & { acceptsDetail: AcceptsDetail }): Promise<
+    | { status: "transitioned" | "unchanged" | "replay"; faq: FaqDetailRecord }
+    | {
+        status:
+          | "reused"
+          | "not_found"
+          | "state_conflict"
+          | "stored_value_invalid"
+          | "commit_unknown"
+          | "unavailable";
+      }
+    | AuditWriteFailed
+  >;
 }
 
 /** `inconsistent`: two or more Events (API-ADM-READ-004 item 2), a 500. */
@@ -131,7 +151,7 @@ export async function readFaqItem(
 }
 
 export type FaqMutationResult =
-  /** `created` is true only for a first create (201); an update and a replay are 200. */
+  /** `created` is true only for a first create (201); an update, a command and a replay are 200. */
   | { kind: "success"; created: boolean; data: FaqDetailRecord }
   | {
       kind:
@@ -150,13 +170,15 @@ const acceptsDetail: AcceptsDetail = (detail) => adminFaqDetailSchema.safeParse(
 
 type StoreResult =
   | Awaited<ReturnType<FaqItemStore["create"]>>
-  | Awaited<ReturnType<FaqItemStore["update"]>>;
+  | Awaited<ReturnType<FaqItemStore["update"]>>
+  | Awaited<ReturnType<FaqItemStore["changePublication"]>>;
 
 function mutationResultOf(result: StoreResult): FaqMutationResult {
   switch (result.status) {
     case "created":
     case "updated":
     case "unchanged":
+    case "transitioned":
     case "replay":
       return { kind: "success", created: result.status === "created", data: result.faq };
     case "audit_write_failed":
@@ -178,4 +200,11 @@ export async function updateFaqItem(
   command: FaqUpdateCommand,
 ): Promise<FaqMutationResult> {
   return mutationResultOf(await store.update({ ...command, acceptsDetail }));
+}
+
+export async function changeFaqItemPublication(
+  store: FaqItemStore,
+  command: FaqPublicationCommandInput,
+): Promise<FaqMutationResult> {
+  return mutationResultOf(await store.changePublication({ ...command, acceptsDetail }));
 }
