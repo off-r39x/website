@@ -3674,7 +3674,8 @@
         "TC-INF-HLT-006-025",
         "TC-INF-HLT-006-026",
         "TC-INF-HLT-006-027",
-        "TC-INF-HLT-006-029"
+        "TC-INF-HLT-006-029",
+        "TC-INF-HLT-006-030"
       ],
       "notes": "Backward-compatible readiness: journal, catalog, journal read outside a transaction within the SPEC-150 55P03 budget; bundled migration set (byte order) is a prefix of the journal; required catalog contained in the live catalog only when the journal is ahead, exact otherwise; a required constraint validated after NOT VALID is accepted (UCR-180-003); catalog-reading connections fix IntervalStyle=postgres (the notation of the required catalog) with a startup option that overrides database and role defaults"
     },

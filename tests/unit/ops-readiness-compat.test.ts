@@ -506,7 +506,7 @@ describe("TC-INF-HLT-006-009 readSchemaState retry budget (REL-DB-011, INF-HLT-0
   });
 });
 
-describe("TC-INF-HLT-006-029 readSchemaState transfers an unchanged catalog once (INF-HLT-006)", () => {
+describe("TC-INF-HLT-006-030 readSchemaState transfers an unchanged catalog once (INF-HLT-006)", () => {
   const CHANGED = { schemas: [["app", "other_owner"]] };
   const DIGEST_B = "b".repeat(64);
   /** Answers like the catalog statement: the body is null when the caller already holds the digest. */
@@ -534,7 +534,7 @@ describe("TC-INF-HLT-006-029 readSchemaState transfers an unchanged catalog once
     };
   }
 
-  it("TC-INF-HLT-006-029 sends the digest it holds and judges the same catalog without a second transfer", async () => {
+  it("TC-INF-HLT-006-030 sends the digest it holds and judges the same catalog without a second transfer", async () => {
     const server = serverWith({ digest: DIGEST, catalog: CATALOG });
     const cache: CatalogCache = {};
     for (let check = 0; check < 3; check++)
@@ -547,7 +547,7 @@ describe("TC-INF-HLT-006-029 readSchemaState transfers an unchanged catalog once
     expect(server.bodies).toEqual([true, false, false]);
   });
 
-  it("TC-INF-HLT-006-029 a changed catalog is transferred and returned, never the held one", async () => {
+  it("TC-INF-HLT-006-030 a changed catalog is transferred and returned, never the held one", async () => {
     const server = serverWith({ digest: DIGEST, catalog: CATALOG });
     const cache: CatalogCache = {};
     await readSchemaState(server.client, cache);
@@ -563,7 +563,7 @@ describe("TC-INF-HLT-006-029 readSchemaState transfers an unchanged catalog once
     expect(server.bodies).toEqual([true, true, false, true]);
   });
 
-  it("TC-INF-HLT-006-029 a held catalog does not hide a longer journal", async () => {
+  it("TC-INF-HLT-006-030 a held catalog does not hide a longer journal", async () => {
     const server = serverWith({ digest: DIGEST, catalog: CATALOG });
     const cache: CatalogCache = {};
     await readSchemaState(server.client, cache);
@@ -575,7 +575,7 @@ describe("TC-INF-HLT-006-029 readSchemaState transfers an unchanged catalog once
     });
   });
 
-  it("TC-INF-HLT-006-029 without a shared cache every check transfers the catalog", async () => {
+  it("TC-INF-HLT-006-030 without a shared cache every check transfers the catalog", async () => {
     const server = serverWith({ digest: DIGEST, catalog: CATALOG });
     await readSchemaState(server.client);
     await readSchemaState(server.client);

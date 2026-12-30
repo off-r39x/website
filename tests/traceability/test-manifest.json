@@ -57186,7 +57186,7 @@
       "system_invariant_ids": [],
       "api_operation_ids": [],
       "db_constraint_names": [],
-      "preconditions": "Unit: readSchemaState with a fake client. DB: independent real PG17 database with the repository migration set; one readiness pool checked repeatedly while the setup connection changes a required column default without a journal row and restores it",
+      "preconditions": "Independent real PG17 database with the repository migration set; one readiness pool checked repeatedly while the setup connection changes a required column default without a journal row and restores it",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -57202,6 +57202,29 @@
       ],
       "sensitivity_class": "synthetic",
       "critical": true
+    },
+    {
+      "test_case_id": "TC-INF-HLT-006-030",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": ["INF-HLT-006", "REL-DB-012"],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "readSchemaState with a fake client that answers like the catalog statement; no database",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "The held digest is sent and the held catalog is judged only when the digests are equal; a changed catalog, a longer journal and a check without a shared cache use what that check read"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
     },
     {
       "test_case_id": "TC-DB-PAY-008-002",
