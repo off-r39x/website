@@ -193,7 +193,7 @@ describe("the build before the Event name migration stays Ready after ck_events_
   }, TIMEOUT);
 
   it(
-    "TC-INF-HLT-006-028 INF-HLT-006 the old build's required catalog (the current one without ck_events_name_single_line) is exactly a database of the migrations before the Event name file, and that build is Ready on it",
+    "TC-INF-HLT-006-028 INF-HLT-006 the old build's required catalog (the fixed fixture of the 0024 release) is exactly a database of the migrations before the Event name file, and that build is Ready on it",
     async () => {
       expect(await journal()).toEqual(oldVersions);
       expect(oldVersions.some((version) => EVENT_NAME_MIGRATION_FILE.test(`${version}.sql`))).toBe(

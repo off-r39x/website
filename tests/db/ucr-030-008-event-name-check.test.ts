@@ -348,7 +348,15 @@ describe("TC-DB-012-002 TC-DB-012-003 a database with an Event name that holds C
     "TC-DB-012-003 ck_events_name keeps its definition and validation across the migration, and the required catalog lists it unchanged next to the new CHECK",
     async () => {
       expect(nextRoot, "migration NNNN_event_name_single_line.sql exists").toBeDefined();
+      // The case does not rely on TC-DB-012-002 having applied the migration (it runs alone with -t): it applies it
+      // itself when the journal still stops before it. Every Event name is single-line here, so the migration passes.
+      if ((await journal()).length === oldVersions.length) {
+        expect(await journal()).toEqual(oldVersions);
+        expect(await existingCheck()).toEqual(existingBefore);
+        await migrate();
+      }
       expect(await journal()).toEqual([...oldVersions, nextVersion]);
+      expect(await newConstraint()).toEqual([{ name: EVENT_NAME_CHECK, validated: true }]);
       expect(await existingCheck()).toEqual(existingBefore);
       const catalogRows = (requiredCatalog as { constraints: unknown[][] }).constraints.filter(
         (row) => row[0] === "events" && String(row[1]).startsWith("ck_events_name"),
