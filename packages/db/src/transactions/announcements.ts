@@ -18,11 +18,19 @@
 // the record's result. A refusal rolls back to the SAVEPOINT, so the transaction commits empty (no record, no Audit Event,
 // API-IDM-004). `acceptsDetail` (the response schema, which this package does not know) is asked before the commit on the
 // create, update, NOOP and replay paths (API-ADM-READ-004). The update and the replay name their row and do not judge the
-// number of Events. Nothing is DELETEd and no statement here changes `state` or `published_at`.
+// number of Events. Nothing is DELETEd, and create and update change neither `state` nor `published_at`.
+//
+// PR-L2-5c-3 adds API-ADM-CNT-013 (publish), 014 (archive) and 016 (restore-draft), the only statements that change `state`
+// (SPEC-030 §8.2). One transaction each: the same SAVEPOINT and claim, the row's `FOR UPDATE`, 404, the response schema on
+// the locked row (so that a stored value inconsistency is neither a NOOP, a 409 nor overwritten), NOOP when the row is
+// already in the target state (whatever `expected_updated_at` says), the source state, `expected_updated_at`, the
+// transition, the response schema on the written row, the Audit Event, the record's result. Publish sets `published_at` to
+// the transaction time every time; archive and restore-draft keep it.
 
 import { performance } from "node:perf_hooks";
+import { publicationSourcesOf } from "@off-r39x/domain";
 import type { Pool, PoolClient } from "pg";
-import { defineAuditChange, insertAuditEvent } from "../audit-events.ts";
+import { type AuditChange, defineAuditChange, insertAuditEvent } from "../audit-events.ts";
 import {
   classifyDatabaseError,
   DatabaseUnavailableError,
@@ -119,6 +127,33 @@ export type AnnouncementAdminUpdateInput = {
  */
 type AuditWriteFailed = { status: "audit_write_failed"; failure: "temporary" | "unexpected" };
 
+export type AnnouncementPublicationCommand = "publish" | "archive" | "restore-draft";
+
+export type AnnouncementAdminPublicationInput = {
+  claim: TransportIdempotencyClaimInput;
+  actorProfileRef: string;
+  /** Lowercase Public Reference. */
+  announcementRef: string;
+  command: AnnouncementPublicationCommand;
+  /** The `expected_updated_at` as received. */
+  expectedUpdatedAt: string;
+  audit: { requestId: string; operationExecutionId: string };
+  acceptsDetail: (detail: AnnouncementAdminDetailRow) => boolean;
+};
+
+export type AnnouncementAdminPublicationResult =
+  | { status: "transitioned" | "unchanged" | "replay"; announcement: AnnouncementAdminDetailRow }
+  | {
+      status:
+        | "reused"
+        | "not_found"
+        | "state_conflict"
+        | "stored_value_invalid"
+        | "commit_unknown"
+        | "unavailable";
+    }
+  | AuditWriteFailed;
+
 export type AnnouncementAdminCreateResult =
   | { status: "created" | "replay"; announcement: AnnouncementAdminDetailRow }
   | {
@@ -212,9 +247,16 @@ const itemOf = (row: ItemColumns, announcementRef: string) => ({
 
 const CREATE_OPERATION_ID = "API-ADM-CNT-011";
 const UPDATE_OPERATION_ID = "API-ADM-CNT-012";
+/** SPEC-030 §8.2 / SPEC-110 §46: each command's Operation and target; only publish sets `published_at`. */
+const PUBLICATION_COMMANDS = {
+  publish: { operationId: "API-ADM-CNT-013", target: "PUBLISHED", setsPublishedAt: true },
+  archive: { operationId: "API-ADM-CNT-014", target: "ARCHIVED", setsPublishedAt: false },
+  "restore-draft": { operationId: "API-ADM-CNT-016", target: "DRAFT", setsPublishedAt: false },
+} as const;
 const CAPABILITY = "public_content.manage";
 const CREATE_QUERY = "announcements.create";
 const UPDATE_QUERY = "announcements.update";
+const PUBLICATION_QUERY = "announcements.publication";
 const SAVEPOINT = "announcement_mutation";
 const RESULT_TYPE = "ANNOUNCEMENT";
 /** In the order of the Audit's `changed_fields`. */
@@ -225,6 +267,17 @@ const ANNOUNCEMENT_AUDIT_CHANGE = defineAuditChange({
   operationIds: [CREATE_OPERATION_ID, UPDATE_OPERATION_ID],
   states: ["DRAFT", "PUBLISHED", "ARCHIVED"],
   fields: FIELDS,
+  summary: {},
+});
+// A spec of its own: a command records no title or body field, and create and update record no state field.
+const ANNOUNCEMENT_PUBLICATION_AUDIT_CHANGE = defineAuditChange({
+  operationIds: [
+    PUBLICATION_COMMANDS.publish.operationId,
+    PUBLICATION_COMMANDS.archive.operationId,
+    PUBLICATION_COMMANDS["restore-draft"].operationId,
+  ],
+  states: ["DRAFT", "PUBLISHED", "ARCHIVED"],
+  fields: ["state", "published_at"],
   summary: {},
 });
 
@@ -250,6 +303,14 @@ const UPDATE_STATEMENT = `
     body = CASE WHEN $4::boolean THEN $5::text ELSE a.body END,
     updated_at = ${advanceUpdatedAtSql("a.updated_at")}
   WHERE a.id = $1::bigint AND a.state IN ('DRAFT','PUBLISHED')
+  RETURNING ${DETAIL_COLUMNS}`;
+// `$1` is the row id, `$2` the target state, `$3` "published_at is set", `$4` the states the target may be reached from.
+const TRANSITION_STATEMENT = `
+  UPDATE app.announcements AS a SET
+    state = $2::text,
+    published_at = CASE WHEN $3::boolean THEN transaction_timestamp() ELSE a.published_at END,
+    updated_at = ${advanceUpdatedAtSql("a.updated_at")}
+  WHERE a.id = $1::bigint AND a.state = ANY($4::text[])
   RETURNING ${DETAIL_COLUMNS}`;
 
 type MutationRow = Omit<DetailStatementRow, "event_count" | "announcement_ref"> & {
@@ -328,16 +389,21 @@ async function replayOf(
   return { status: "replay", announcement };
 }
 
+type MutationInput =
+  | AnnouncementAdminCreateInput
+  | AnnouncementAdminUpdateInput
+  | AnnouncementAdminPublicationInput;
+
 /** The Audit Event, then the record's result, in the business transaction. */
-async function recordMutation(
+async function recordMutation<const O extends string>(
   client: PoolClient,
   audit: AuditFailures,
-  input: AnnouncementAdminCreateInput | AnnouncementAdminUpdateInput,
+  input: MutationInput,
   handle: TransportIdempotencyHandle,
-  operationId: typeof CREATE_OPERATION_ID | typeof UPDATE_OPERATION_ID,
+  operationId: O,
   announcementRef: string,
   auditResult: "COMMITTED" | "NOOP",
-  change: ReturnType<typeof ANNOUNCEMENT_AUDIT_CHANGE.change>,
+  change: AuditChange<NoInfer<O>>,
 ): Promise<void> {
   await recordingAuditFailure(audit, () =>
     insertAuditEvent(client, {
@@ -478,11 +544,97 @@ async function updateOnce(
   return { status: changed ? "updated" : "unchanged", announcement };
 }
 
+/** The decision order of SPEC-110 §46.1 item 4 on the locked row; only a first request reaches it. */
+async function publicationOnce(
+  client: PoolClient,
+  input: AnnouncementAdminPublicationInput,
+  audit: AuditFailures,
+): Promise<AnnouncementAdminPublicationResult> {
+  await client.query(`SAVEPOINT ${SAVEPOINT}`);
+  const claim = await claimTransportIdempotency(client, input.claim);
+  if (claim.status === "reused") {
+    await back(client);
+    return { status: "reused" };
+  }
+  if (claim.status === "replay") return replayOf(client, claim.result, input.acceptsDetail);
+
+  const current = (
+    await client.query<MutationRow & { row_id: string; matched: boolean | null }>(LOCK_STATEMENT, [
+      input.announcementRef,
+      expectedUpdatedAtParameter(input.expectedUpdatedAt),
+    ])
+  ).rows[0];
+  if (current === undefined) {
+    await back(client);
+    return { status: "not_found" };
+  }
+  // API-ADM-READ-004 1: judged before NOOP, 409 and the transition, which could overwrite the inconsistent value.
+  const locked = detailOf(current);
+  if (!input.acceptsDetail(locked)) {
+    await back(client);
+    return { status: "stored_value_invalid" };
+  }
+  const { operationId, target, setsPublishedAt } = PUBLICATION_COMMANDS[input.command];
+  if (current.state === target) {
+    await recordMutation(
+      client,
+      audit,
+      input,
+      claim.handle,
+      operationId,
+      locked.announcementRef,
+      "NOOP",
+      ANNOUNCEMENT_PUBLICATION_AUDIT_CHANGE.change({
+        beforeState: current.state,
+        afterState: current.state,
+        changedFields: [],
+      }),
+    );
+    return { status: "unchanged", announcement: locked };
+  }
+  const sources: readonly AnnouncementStateValue[] = publicationSourcesOf(target);
+  // Only `true` is a match: a NULL comparison (year 0000) is a mismatch.
+  if (!sources.includes(current.state) || current.matched !== true) {
+    await back(client);
+    return { status: "state_conflict" };
+  }
+  const row = (
+    await client.query<MutationRow>(TRANSITION_STATEMENT, [
+      current.row_id,
+      target,
+      setsPublishedAt,
+      [...sources],
+    ])
+  ).rows[0];
+  // DB-STA-002: the last defence, should the state have changed under the lock.
+  if (row === undefined) {
+    await back(client);
+    return { status: "state_conflict" };
+  }
+  const announcement = detailOf(row);
+  if (!input.acceptsDetail(announcement)) {
+    await back(client);
+    return { status: "stored_value_invalid" };
+  }
+  await recordMutation(
+    client,
+    audit,
+    input,
+    claim.handle,
+    operationId,
+    announcement.announcementRef,
+    "COMMITTED",
+    ANNOUNCEMENT_PUBLICATION_AUDIT_CHANGE.change({
+      beforeState: current.state,
+      afterState: target,
+      changedFields: setsPublishedAt ? ["state", "published_at"] : ["state"],
+    }),
+  );
+  return { status: "transitioned", announcement };
+}
+
 /** Wiring defects only: the values come from the route's validated request. */
-function checkMutation(
-  input: AnnouncementAdminCreateInput | AnnouncementAdminUpdateInput,
-  operationId: string,
-): void {
+function checkMutation(input: MutationInput, operationId: string): void {
   if (input.claim.operationId !== operationId)
     throw new RangeError("operationId is not the Operation's");
   if (input.claim.principalProfileRef !== input.actorProfileRef)
@@ -585,6 +737,18 @@ export function createAnnouncementAdminRepository(pool: Pool) {
     ): Promise<AnnouncementAdminUpdateResult> {
       checkMutation(input, UPDATE_OPERATION_ID);
       return mutate(pool, UPDATE_QUERY, (client, audit) => updateOnce(client, input, audit));
+    },
+
+    /** API-ADM-CNT-013 / 014 / 016. */
+    async changeAnnouncementPublication(
+      input: AnnouncementAdminPublicationInput,
+    ): Promise<AnnouncementAdminPublicationResult> {
+      if (!Object.hasOwn(PUBLICATION_COMMANDS, input.command))
+        throw new RangeError("unknown publication command");
+      checkMutation(input, PUBLICATION_COMMANDS[input.command].operationId);
+      return mutate(pool, PUBLICATION_QUERY, (client, audit) =>
+        publicationOnce(client, input, audit),
+      );
     },
   };
 }
