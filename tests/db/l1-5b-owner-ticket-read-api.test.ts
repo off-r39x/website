@@ -251,8 +251,11 @@ describe("TC-API-003-216 the owner-safe Ticket detail (API-TKT-002, DB-SEC-001, 
     await setInstant(admin, "entry_tickets.issued_at", ticket, BC_INSTANT);
     for (const res of [await appFor(owner).get(ticket), await appFor(owner).list()]) {
       expect(res.status).toBe(500);
-      const text = await res.text();
-      expect(JSON.parse(text)).toMatchObject({ error: { code: "INTERNAL_ERROR", details: null } });
+      // The per-request meta and error.request_id are random and may contain "0044" by chance (PR #220 review), so only the rest is checked.
+      const body = await withoutMeta(res);
+      expect(body).toMatchObject({ error: { code: "INTERNAL_ERROR", details: null } });
+      expect(body).not.toHaveProperty("data");
+      const text = JSON.stringify(body);
       expect(text).not.toContain("0044");
       expect(text).not.toContain("out-of-range");
     }
