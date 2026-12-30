@@ -11,7 +11,8 @@
 // C3 / C4 follow them (the DB tests go through HTTP and do not depend on them).
 //
 // PR-L2-5d-2 C1 adds the mutation half of the store (`create`, `update`; API-ADM-CNT-019 / 020), declared here from the plan's
-// repository section (C3 / D-22 / D-24), and the two mutation methods of the rig. `changePublication` (021) is added by PR-L2-5d-3.
+// repository section (C3 / D-22 / D-24), and the two mutation methods of the rig. PR-L2-5d-3 C1 adds `changePublication`
+// (API-ADM-CNT-021) from the 5d-3 plan (D-26 / D-32), declared here because the production types do not exist before C3 / C4.
 // The Capability denial Audit of the five Operations is
 // the shared one of PR-L2-5-0 (SPEC-110 §46.1 item 10, SPEC-160 §36.3): the rig wires a recording `capabilityDenials` store
 // (tests/harness/api/capability-denial-store.ts) next to `sponsorLogos`, and no Sponsor Logo store function writes a denial.
@@ -75,6 +76,10 @@ export const logoPath = (logoRef: string, query = ""): string => `${LOGO_PATH}/$
 /** The path templates the completion log (`http_route`) and the registry use. */
 export const LOGO_ROUTE = "/api/v1/admin/sponsor-logos";
 export const LOGO_DETAIL_ROUTE = "/api/v1/admin/sponsor-logos/:logo_ref";
+/** API-ADM-CNT-021 (PR-L2-5d-3). */
+export const logoPublicationPath = (logoRef: string, query = ""): string =>
+  `${LOGO_PATH}/${logoRef}/publication${query}`;
+export const LOGO_PUBLICATION_ROUTE = "/api/v1/admin/sponsor-logos/:logo_ref/publication";
 
 export type LogoState = "DRAFT" | "PUBLISHED" | "ARCHIVED";
 export const LOGO_STATES: readonly LogoState[] = ["DRAFT", "PUBLISHED", "ARCHIVED"];
@@ -294,6 +299,46 @@ export type LogoUpdateResultLike =
   | { status: "updated" | "unchanged" | "replay"; logo: SponsorLogoRowLike }
   | { status: LogoUpdateRefusalStatus }
   | LogoAuditWriteFailureLike;
+// ---- The publication command (PR-L2-5d-3) -----------------------------------------------------------------------------
+
+export type LogoPublicationAction = "PUBLISH" | "UNPUBLISH" | "ARCHIVE" | "RESTORE_DRAFT";
+export const LOGO_PUBLICATION_ACTIONS: readonly LogoPublicationAction[] = [
+  "PUBLISH",
+  "UNPUBLISH",
+  "ARCHIVE",
+  "RESTORE_DRAFT",
+];
+/** SPEC-110 §47.1 Preconditions, written here independently of the code under test; a missing pair is a 409. */
+export const LOGO_PUBLICATION_TARGETS: Readonly<
+  Record<LogoPublicationAction, Partial<Record<LogoState, LogoState>>>
+> = {
+  PUBLISH: { DRAFT: "PUBLISHED" },
+  UNPUBLISH: { PUBLISHED: "DRAFT" },
+  ARCHIVE: { DRAFT: "ARCHIVED", PUBLISHED: "ARCHIVED" },
+  RESTORE_DRAFT: { ARCHIVED: "DRAFT" },
+};
+export interface LogoPublicationInputLike extends LogoMutationCommonLike {
+  logoRef: string;
+  action: LogoPublicationAction;
+  expectedUpdatedAt: string;
+  /** D-28: are the stored values (not trimmed) ones the Input rules accept? Asked for PUBLISH only. */
+  acceptsPublishedValues: (logo: SponsorLogoRowLike) => boolean;
+}
+export type LogoPublicationRefusalStatus =
+  | "reused"
+  | "not_found"
+  | "conflict"
+  | "not_publishable"
+  | "origin"
+  | "misconfigured"
+  | "stored_value_invalid"
+  | "unavailable"
+  | "commit_unknown";
+export type LogoPublicationResultLike =
+  | { status: "changed" | "replay"; logo: SponsorLogoRowLike }
+  | { status: LogoPublicationRefusalStatus }
+  | LogoAuditWriteFailureLike;
+
 type Planned<Result, Input> = Result | ((input: Input) => Result) | undefined;
 
 /** The reference and the instants of a Logo the default `create` answers. */
@@ -312,7 +357,7 @@ export type LogoFaultPoint =
   | "LOGO.STORE_THROWS"
   | "LOGO.STATEMENT_TIMEOUT";
 
-export type LogoStoreCall = "list" | "detail" | "create" | "update";
+export type LogoStoreCall = "list" | "detail" | "create" | "update" | "changePublication";
 
 export interface RecordingSponsorLogoStore {
   /** Every call of `list` / `detail`, in order (copies). */
@@ -321,7 +366,9 @@ export interface RecordingSponsorLogoStore {
   /** Every call of `create` / `update`, in order (values copied; the two functions the service passes are kept as they are). */
   readonly createCalls: LogoCreateInputLike[];
   readonly updateCalls: LogoUpdateInputLike[];
-  /** `create` + `update`: the calls that write a Logo. */
+  /** Every call of `changePublication`, in order (the three functions the service passes are kept as they are). */
+  readonly publicationCalls: LogoPublicationInputLike[];
+  /** `create` + `update` + `changePublication`: the calls that write a Logo. */
   writes(): number;
   /** The functions by name, in call order. */
   readonly sequence: LogoStoreCall[];
@@ -339,6 +386,13 @@ export interface RecordingSponsorLogoStore {
   create(input: LogoCreateInputLike): Promise<LogoCreateResultLike>;
   /** By default `updated` with the changes applied to the stored row of the reference (or to `logoRow(1)`). */
   update(input: LogoUpdateInputLike): Promise<LogoUpdateResultLike>;
+  /**
+   * By default `changed` with the state the action leads to (`conflict` when the stored state has none) on the stored row of the
+   * reference (or `logoRow(1)`); PUBLISH sets a synthetic publication time.
+   */
+  changePublication(input: LogoPublicationInputLike): Promise<LogoPublicationResultLike>;
+  /** What `changePublication` answers, or a function of the input (`undefined` restores the default). */
+  setPublication(result: Planned<LogoPublicationResultLike, LogoPublicationInputLike>): void;
   /** What `create` answers, or a function of the input (`undefined` restores the default). */
   setCreate(result: Planned<LogoCreateResultLike, LogoCreateInputLike>): void;
   /** What `update` answers, or a function of the input (`undefined` restores the default). */
@@ -366,6 +420,8 @@ export function createRecordingSponsorLogoStore(
   const updateCalls: LogoUpdateInputLike[] = [];
   let createResult: Planned<LogoCreateResultLike, LogoCreateInputLike>;
   let updateResult: Planned<LogoUpdateResultLike, LogoUpdateInputLike>;
+  const publicationCalls: LogoPublicationInputLike[] = [];
+  let publicationResult: Planned<LogoPublicationResultLike, LogoPublicationInputLike>;
   const copyCommon = (input: LogoMutationCommonLike): LogoMutationCommonLike => ({
     claim: {
       ...input.claim,
@@ -391,9 +447,34 @@ export function createRecordingSponsorLogoStore(
     detailCalls,
     createCalls,
     updateCalls,
+    publicationCalls,
     sequence,
     reads: () => listCalls.length + detailCalls.length,
-    writes: () => createCalls.length + updateCalls.length,
+    writes: () => createCalls.length + updateCalls.length + publicationCalls.length,
+    setPublication: (result) => {
+      publicationResult = result;
+    },
+    async changePublication(input): Promise<LogoPublicationResultLike> {
+      sequence.push("changePublication");
+      publicationCalls.push({
+        ...copyCommon(input),
+        logoRef: input.logoRef,
+        action: input.action,
+        expectedUpdatedAt: input.expectedUpdatedAt,
+        acceptsPublishedValues: input.acceptsPublishedValues,
+      });
+      throwsIfInjected();
+      if (fault === "FP.DB.INSIDE_STATEMENT") return { status: "unavailable" };
+      const planned =
+        typeof publicationResult === "function" ? publicationResult(input) : publicationResult;
+      if (planned !== undefined) return structuredClone(planned);
+      const stored = rows.find((row) => row.logoRef === input.logoRef) ?? logoRow(1);
+      const state = LOGO_PUBLICATION_TARGETS[input.action][stored.state];
+      if (state === undefined) return { status: "conflict" };
+      const publishedAt =
+        input.action === "PUBLISH" ? "2026-12-05T00:00:00.001Z" : stored.publishedAt;
+      return structuredClone({ status: "changed", logo: { ...stored, state, publishedAt } });
+    },
     setCreate: (result) => {
       createResult = result;
     },
@@ -498,6 +579,12 @@ export const patchBody = (overrides: Record<string, unknown> = {}) => ({
   expected_updated_at: logoRow(1).updatedAt,
   ...overrides,
 });
+/** A body API-ADM-CNT-021 accepts (by default it names the `updated_at` of `logoRow(1)`). */
+export const publicationBody = (
+  action: LogoPublicationAction | string = "PUBLISH",
+  expectedUpdatedAt: string = logoRow(1).updatedAt,
+  overrides: Record<string, unknown> = {},
+) => ({ action, expected_updated_at: expectedUpdatedAt, ...overrides });
 /** The headers of a mutation: Bearer token, Origin, JSON and the key; `undefined` values are left out. */
 export const logoMutationHeaders = (
   key: string | null = LOGO_KEY,
@@ -549,6 +636,13 @@ export interface SponsorLogoRig extends OwnerOrderRig {
   ): Promise<Response>;
   /** PATCH /api/v1/admin/sponsor-logos/{logoRef} (API-ADM-CNT-020) with a JSON body. */
   patchLogo(
+    logoRef: string,
+    body: unknown,
+    key?: string | null,
+    headers?: Record<string, string | undefined>,
+  ): Promise<Response>;
+  /** POST /api/v1/admin/sponsor-logos/{logoRef}/publication (API-ADM-CNT-021) with a JSON body. */
+  changeLogoPublication(
     logoRef: string,
     body: unknown,
     key?: string | null,
@@ -606,6 +700,12 @@ export function sponsorLogoRig(options: SponsorLogoRigOptions = {}): SponsorLogo
         headers: logoMutationHeaders(key, headers),
         body: logoBody(body),
       }),
+    changeLogoPublication: (logoRef, body, key = LOGO_KEY, headers = {}) =>
+      base.send(logoPublicationPath(logoRef), {
+        method: "POST",
+        headers: logoMutationHeaders(key, headers),
+        body: logoBody(body),
+      }),
     stage3Keys: () =>
       base.trs.store
         .keys()
@@ -638,6 +738,10 @@ export interface LogoDbApp {
   readonly lines: string[];
   create(body: unknown, key?: string): Promise<Response>;
   patch(logoRef: string, body: unknown, key?: string): Promise<Response>;
+  /** API-ADM-CNT-021 (PR-L2-5d-3). */
+  publication(logoRef: string, body: unknown, key?: string): Promise<Response>;
+  /** API-ADM-CNT-018, to read a Logo again after a conflict. */
+  get(logoRef: string): Promise<Response>;
 }
 
 /** createApp on real repositories with its own in-memory rate limit and a stub Principal source (a verified Administrator). */
@@ -693,5 +797,13 @@ export function logoDbApp(options: LogoDbAppOptions): LogoDbApp {
     lines,
     create: (body, key = LOGO_KEY) => send("POST", LOGO_PATH, body, key),
     patch: (logoRef, body, key = LOGO_KEY) => send("PATCH", logoPath(logoRef), body, key),
+    publication: (logoRef, body, key = LOGO_KEY) =>
+      send("POST", logoPublicationPath(logoRef), body, key),
+    get: async (logoRef) =>
+      app.request(
+        `${API}${logoPath(logoRef)}`,
+        { headers: { Authorization: bearer.Authorization } },
+        peer(),
+      ),
   };
 }

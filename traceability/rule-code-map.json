@@ -1479,7 +1479,8 @@
         "apps/web/src/features/shell/site-footer.tsx",
         "apps/api/src/api/routes/public.ts",
         "apps/api/src/api/services/public-content.ts",
-        "packages/db/src/transactions/public-content.ts"
+        "packages/db/src/transactions/public-content.ts",
+        "packages/db/src/transactions/admin-sponsor-logos.ts"
       ],
       "test_case_ids": [
         "TC-BR-EVT-005-101",
@@ -1489,7 +1490,8 @@
         "TC-PG-PUB-001-402",
         "TC-PG-PUB-001-406",
         "TC-API-006-001",
-        "TC-API-006-101"
+        "TC-API-006-101",
+        "TC-API-006-005"
       ],
       "notes": "implementation mapping only: UI mock test double and the PR-L2-3 backend public read (API/DB tests with synthetic data; not provider coverage, G8 not executed)"
     },
@@ -3254,30 +3256,10 @@
         "TC-API-006-003",
         "TC-API-006-006",
         "TC-API-006-203",
-        "TC-API-006-204"
+        "TC-API-006-204",
+        "TC-API-006-005"
       ],
       "notes": "implementation mapping only: sponsor_logos display name, image URL and link URL length CHECKs and the published_at requirement; URL shape validation belongs to the API; PR-L2-3: the PUBLISHED condition of the Sponsor Logo read (API-PUB-012); PR-L2-5d-1 API-ADM-CNT-017 / 018 Sponsor Logo admin reads (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): the admin reads show a row as stored, including one the public read refuses; PR-L2-5d-2 API-ADM-CNT-019 / 020 Sponsor Logo create and update (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): the write rules are validated before the database CHECKs"
-    },
-    {
-      "rule_id": "DB-SAL-003",
-      "code_paths": [
-        "packages/db/migrations/0024_sale_name_amount_limits.sql",
-        "packages/db/src/schema/sales.ts",
-        "packages/db/src/schema/orders.ts",
-        "packages/db/src/schema-contract.json"
-      ],
-      "test_case_ids": [
-        "TC-DB-010-001",
-        "TC-DB-010-002",
-        "TC-INF-HLT-006-025",
-        "TC-DB-ARC-007-003",
-        "TC-DB-ARC-007-004",
-        "TC-DB-ARC-007-007",
-        "TC-DB-ARC-007-008",
-        "TC-API-003-204",
-        "TC-API-003-202"
-      ],
-      "notes": "implementation mapping only: PR-SL-2 (UCR-030-005) migration 0024 adds ck_entry_ticket_offerings_name, ck_karaoke_sales_configurations_name, ck_goods_name and ck_order_items_item_name_snapshot (char_length 1 to 200, no Cc, no leading or trailing character that String.prototype.trim() removes) validated, without NOT VALID; a stored row that breaks one fails the migration with 23514 and corrects nothing; the Drizzle schema declares the same text and the required catalog lists them (G3 DB on real PG17, synthetic evidence; the dev environment's database is checked by its operator before 0024 is applied there)"
     },
     {
       "rule_id": "DB-FK-002",
@@ -4145,6 +4127,7 @@
         "TC-API-006-505",
         "TC-API-006-506",
         "TC-API-006-006",
+        "TC-API-006-005",
         "TC-API-ADM-CNT-006-003",
         "TC-API-ADM-CNT-006-104",
         "TC-API-ADM-CNT-006-201",
@@ -4187,6 +4170,7 @@
         "TC-API-006-505",
         "TC-API-006-506",
         "TC-API-006-504",
+        "TC-API-006-005",
         "TC-API-ADM-CNT-005-101",
         "TC-API-ADM-CNT-006-104",
         "TC-API-ADM-CNT-013-102",
@@ -7463,7 +7447,8 @@
         "TC-API-ADM-CNT-012-102",
         "TC-API-006-003",
         "TC-API-006-004",
-        "TC-API-006-502"
+        "TC-API-006-502",
+        "TC-API-006-507"
       ],
       "notes": "implementation mapping only: claim primitive and its documented call position; each Operation PR places the call; PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): the claim is inserted after the Profile FOR UPDATE and before the Offering locks; PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): the idempotency record has three forms: null (SYSTEM, no record), CLAIM_IN_RELEASE (a PREPARED cancel claims in the release transaction, before any business row lock) and RECORDED_BEFORE_PROVIDER (an AWAITING_PAYMENT cancel whose record was committed before the Provider operation; the release transaction does not read, insert or update it); PR-L1-3b API-CHK-001 start transaction: the claim comes before any business row lock (the Operation does not lock the Profile); PR-L1-2e-3 API-ORD-002 (G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; the Provider side is a test double, G8 and G9 not executed): the step 2 minimal transaction writes the record only, locks no business row and commits before the Provider operation; PR-L2-4b Role Assignment grant / deactivation (G1 unit / G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; G8 not executed): the replay record is claimed before any business row lock; a refusal rolls back to the SAVEPOINT and leaves no record; PR-L2-5c-2 Announcement create and update (G3 DB / G4 API, synthetic evidence; G8 not executed): no Profile lock; the replay record is claimed before the row FOR UPDATE (create locks no business row); PR-L2-5d-2 API-ADM-CNT-019 / 020 Sponsor Logo create and update (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): the replay record is claimed before the row lock and written with the change"
     },
@@ -7507,7 +7492,8 @@
         "packages/db/src/idempotency-records.ts",
         "packages/db/src/transactions/entry-purchase.ts",
         "packages/application/src/purchase-cause.ts",
-        "packages/db/src/transactions/announcements.ts"
+        "packages/db/src/transactions/announcements.ts",
+        "packages/db/src/transactions/admin-sponsor-logos.ts"
       ],
       "test_case_ids": [
         "TC-API-IDM-010-001",
@@ -7519,7 +7505,8 @@
         "TC-API-004-303",
         "TC-API-004-310",
         "TC-DB-TXN-005-007",
-        "TC-API-ADM-CNT-011-101"
+        "TC-API-ADM-CNT-011-101",
+        "TC-API-006-507"
       ],
       "notes": "implementation mapping only: the record is an aid; the Domain UNIQUE of each Operation is its own PR; the test uses a synthetic Business Cause UNIQUE; PR-L1-2c Entry purchase start transaction (G3 DB, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): a lost record converges as existing; a cause key of another Profile or other Items throws"
     },
@@ -7685,6 +7672,7 @@
         "TC-API-006-003",
         "TC-API-006-004",
         "TC-API-006-502",
+        "TC-API-006-507",
         "TC-API-ADM-CNT-013-103",
         "TC-API-ADM-CNT-013-107",
         "TC-API-ADM-CNT-007-103",
@@ -7696,13 +7684,15 @@
       "rule_id": "API-IDM-008",
       "code_paths": [
         "packages/db/migrations/0005_idempotency_records.sql",
-        "packages/db/src/idempotency-records.ts"
+        "packages/db/src/idempotency-records.ts",
+        "packages/db/src/transactions/admin-sponsor-logos.ts"
       ],
       "test_case_ids": [
         "TC-API-IDM-008-001",
         "TC-API-IDM-008-002",
         "TC-DB-IDM-001-001",
-        "TC-DB-IDM-003-001"
+        "TC-DB-IDM-003-001",
+        "TC-API-006-507"
       ],
       "notes": "implementation mapping only: replay record primitives exist in packages/db; no business Operation mounts them yet; 24 hour expiry"
     },
@@ -7934,27 +7924,6 @@
         "TC-DI-030-013-001"
       ],
       "notes": "implementation mapping only (no repository code yet): bigint amounts, currency CHECKs and generated line totals; PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): bigint arithmetic; total equals the sum of line totals"
-    },
-    {
-      "rule_id": "DB-MNY-003",
-      "code_paths": [
-        "packages/db/migrations/0024_sale_name_amount_limits.sql",
-        "packages/db/src/schema/sales.ts",
-        "packages/db/src/schema/orders.ts",
-        "packages/db/src/schema-contract.json"
-      ],
-      "test_case_ids": [
-        "TC-DB-011-001",
-        "TC-DB-011-002",
-        "TC-INF-HLT-006-025",
-        "TC-DB-ARC-007-003",
-        "TC-DB-ARC-007-004",
-        "TC-DB-ARC-007-007",
-        "TC-DB-ARC-007-008",
-        "TC-DB-ORD-003-001",
-        "TC-DB-005-001"
-      ],
-      "notes": "implementation mapping only: PR-SL-2 (UCR-030-006) migration 0024 adds the <= 99999999 CHECKs on the three sales unit_amount columns, order_items.unit_amount and line_total_amount, and orders.total_amount validated, without NOT VALID; the existing >= 0 CHECKs are unchanged; an over-limit line is 23514, not the generated-column overflow 22003; a stored row that breaks one fails the migration with 23514 and corrects nothing (G3 DB on real PG17, synthetic evidence; the dev environment's database is checked by its operator before 0024 is applied there)"
     },
     {
       "rule_id": "DB-PAY-001",
@@ -11147,11 +11116,18 @@
       "rule_id": "SPEC-030-8.2",
       "code_paths": [
         "packages/domain/src/publication.ts",
+        "packages/domain/src/sponsor-logo.ts",
+        "packages/db/src/transactions/admin-sponsor-logos.ts",
         "packages/db/src/transactions/announcements.ts",
         "packages/db/src/transactions/faq-items.ts"
       ],
       "test_case_ids": [
         "TC-SPEC-030-8-2-001",
+        "TC-API-006-005",
+        "TC-API-006-006",
+        "TC-API-006-205",
+        "TC-API-006-502",
+        "TC-API-006-504",
         "TC-API-ADM-CNT-013-101",
         "TC-API-ADM-CNT-014-101",
         "TC-API-ADM-CNT-016-101",
@@ -11260,6 +11236,7 @@
         "TC-API-006-502",
         "TC-API-006-503",
         "TC-DB-TIM-004-003",
+        "TC-API-006-005",
         "TC-DB-TIM-004-007",
         "TC-DB-TIM-004-008",
         "TC-DB-TIM-004-009",
@@ -11488,6 +11465,40 @@
       "notes": "PR-L2-5d-2 API-ADM-CNT-019 / 020 Sponsor Logo create and update (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): PATCH /api/v1/admin/sponsor-logos/{logo_ref} (SPEC-110 §47.1 Input, PATCH, Ordering, NOOP, Allowed origin setting, DB / Audit): DRAFT or PUBLISHED only, under the row lock and expected_updated_at; a NOOP writes the record and a NOOP Audit Event but no row; a replay judges nothing"
     },
     {
+      "rule_id": "API-ADM-CNT-021",
+      "code_paths": [
+        "packages/domain/src/sponsor-logo.ts",
+        "packages/api-contract/src/schemas/sponsor-logo.ts",
+        "packages/api-contract/src/admin-sponsor-logos-rpc.ts",
+        "packages/db/src/transactions/admin-sponsor-logos.ts",
+        "apps/api/src/api/services/sponsor-logo-admin.ts",
+        "apps/api/src/api/routes/admin-sponsor-logos.ts",
+        "apps/api/src/api/routes.ts"
+      ],
+      "test_case_ids": [
+        "TC-API-006-005",
+        "TC-API-006-006",
+        "TC-API-006-202",
+        "TC-API-006-205",
+        "TC-API-006-207",
+        "TC-API-006-301",
+        "TC-API-006-302",
+        "TC-API-006-303",
+        "TC-API-006-304",
+        "TC-API-006-401",
+        "TC-API-006-402",
+        "TC-API-006-403",
+        "TC-API-006-502",
+        "TC-API-006-503",
+        "TC-API-006-504",
+        "TC-API-006-505",
+        "TC-API-006-506",
+        "TC-API-006-507",
+        "TC-API-004-205"
+      ],
+      "notes": "PR-L2-5d-3 API-ADM-CNT-021 Sponsor Logo publication command (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): POST /api/v1/admin/sponsor-logos/{logo_ref}/publication (SPEC-110 §47.1, SPEC-030 §8.2): PUBLISH, UNPUBLISH, ARCHIVE and RESTORE_DRAFT under the row lock and expected_updated_at, any other state is 409 (no NOOP); PUBLISH judges the stored values and the allowed origin (422, or 503 for an invalid setting) and sets published_at; a stored row the response schema refuses is 500; one transaction with the replay record and the Audit Event; a replay judges nothing"
+    },
+    {
       "rule_id": "API-ADM-READ-002",
       "code_paths": ["packages/db/src/transactions/admin-sponsor-logos.ts"],
       "test_case_ids": ["TC-API-006-501", "TC-API-006-206"],
@@ -11498,10 +11509,20 @@
       "code_paths": [
         "apps/api/src/api/routes/admin-sponsor-logos.ts",
         "packages/db/src/transactions/admin-sponsor-logos.ts",
-        "apps/api/src/api/services/sponsor-logo-admin.ts"
+        "apps/api/src/api/services/sponsor-logo-admin.ts",
+        "packages/domain/src/sponsor-logo.ts"
       ],
-      "test_case_ids": ["TC-API-006-002", "TC-API-006-501", "TC-API-006-003", "TC-API-006-004"],
-      "notes": "PR-L2-5d-1 API-ADM-CNT-017 / 018 Sponsor Logo admin reads (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): the Sponsor Logo list and detail are read with API-ADM-CNT-017 / 018 (state filter, server-side cursor, sort_order ASC then public_ref ASC); an unknown Public Reference is not found; a database failure is 503 and is never shown as an empty list. the Publication State change (021) is not implemented; PR-L2-5d-2 API-ADM-CNT-019 / 020 Sponsor Logo create and update (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): a Sponsor Logo is created and edited with API-ADM-CNT-019 / 020"
+      "test_case_ids": [
+        "TC-API-006-002",
+        "TC-API-006-501",
+        "TC-API-006-003",
+        "TC-API-006-004",
+        "TC-API-006-005",
+        "TC-API-006-006",
+        "TC-API-006-205",
+        "TC-API-006-507"
+      ],
+      "notes": "PR-L2-5d-1 API-ADM-CNT-017 / 018 Sponsor Logo admin reads (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): the Sponsor Logo list and detail are read with API-ADM-CNT-017 / 018 (state filter, server-side cursor, sort_order ASC then public_ref ASC); an unknown Public Reference is not found; a database failure is 503 and is never shown as an empty list. the Publication State change is API-ADM-CNT-021 (PR-L2-5d-3); PR-L2-5d-2 API-ADM-CNT-019 / 020 Sponsor Logo create and update (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): a Sponsor Logo is created and edited with API-ADM-CNT-019 / 020; PR-L2-5d-3 API-ADM-CNT-021: a Sponsor Logo is published, unpublished, archived and restored to DRAFT"
     },
     {
       "rule_id": "API-ADM-READ-004",
@@ -11554,6 +11575,7 @@
         "TC-API-006-301",
         "TC-API-006-504",
         "TC-API-006-207",
+        "TC-API-006-005",
         "TC-API-ADM-CNT-006-002",
         "TC-API-ADM-CNT-005-104",
         "TC-API-ADM-CNT-005-105",
@@ -11903,6 +11925,48 @@
         "TC-API-ADM-CNT-012-202"
       ],
       "notes": "PR-L2-5c-2 Announcement create and update (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed)"
+    },
+    {
+      "rule_id": "DB-SAL-003",
+      "code_paths": [
+        "packages/db/migrations/0024_sale_name_amount_limits.sql",
+        "packages/db/src/schema/sales.ts",
+        "packages/db/src/schema/orders.ts",
+        "packages/db/src/schema-contract.json"
+      ],
+      "test_case_ids": [
+        "TC-DB-010-001",
+        "TC-DB-010-002",
+        "TC-INF-HLT-006-025",
+        "TC-DB-ARC-007-003",
+        "TC-DB-ARC-007-004",
+        "TC-DB-ARC-007-007",
+        "TC-DB-ARC-007-008",
+        "TC-API-003-204",
+        "TC-API-003-202"
+      ],
+      "notes": "implementation mapping only: PR-SL-2 (UCR-030-005) migration 0024 adds ck_entry_ticket_offerings_name, ck_karaoke_sales_configurations_name, ck_goods_name and ck_order_items_item_name_snapshot (char_length 1 to 200, no Cc, no leading or trailing character that String.prototype.trim() removes) validated, without NOT VALID; a stored row that breaks one fails the migration with 23514 and corrects nothing; the Drizzle schema declares the same text and the required catalog lists them (G3 DB on real PG17, synthetic evidence; the dev environment's database is checked by its operator before 0024 is applied there)"
+    },
+    {
+      "rule_id": "DB-MNY-003",
+      "code_paths": [
+        "packages/db/migrations/0024_sale_name_amount_limits.sql",
+        "packages/db/src/schema/sales.ts",
+        "packages/db/src/schema/orders.ts",
+        "packages/db/src/schema-contract.json"
+      ],
+      "test_case_ids": [
+        "TC-DB-011-001",
+        "TC-DB-011-002",
+        "TC-INF-HLT-006-025",
+        "TC-DB-ARC-007-003",
+        "TC-DB-ARC-007-004",
+        "TC-DB-ARC-007-007",
+        "TC-DB-ARC-007-008",
+        "TC-DB-ORD-003-001",
+        "TC-DB-005-001"
+      ],
+      "notes": "implementation mapping only: PR-SL-2 (UCR-030-006) migration 0024 adds the <= 99999999 CHECKs on the three sales unit_amount columns, order_items.unit_amount and line_total_amount, and orders.total_amount validated, without NOT VALID; the existing >= 0 CHECKs are unchanged; an over-limit line is 23514, not the generated-column overflow 22003; a stored row that breaks one fails the migration with 23514 and corrects nothing (G3 DB on real PG17, synthetic evidence; the dev environment's database is checked by its operator before 0024 is applied there)"
     },
     {
       "rule_id": "API-ADM-CNT-013",
