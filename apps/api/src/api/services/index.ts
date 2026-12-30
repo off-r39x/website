@@ -119,6 +119,11 @@ export {
   readOwnOrderStatus,
 } from "./order-status.ts";
 export {
+  listOwnEntryTickets,
+  type OwnerEntryTicketReadStore,
+  readOwnEntryTicket,
+} from "./owner-tickets.ts";
+export {
   type AnnouncementSummaryRecord,
   type EntryOfferingSaleRecord,
   type GoodsSaleRecord,

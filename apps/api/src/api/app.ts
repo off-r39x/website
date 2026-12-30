@@ -38,6 +38,7 @@ import type {
   EventAdminStore,
   FaqItemStore,
   OrderCancellationStore,
+  OwnerEntryTicketReadStore,
   OwnerOrderReadStore,
   PublicContentStore,
   PurchaseEligibilityStore,
@@ -78,6 +79,8 @@ export interface AppDependencies {
   purchaseEligibility?: PurchaseEligibilityStore;
   /** API-ORD-003. Absent => the route fails closed (503). */
   ownerOrders?: OwnerOrderReadStore;
+  /** API-TKT-001 / 002. Absent => the routes fail closed (503). */
+  ownerTickets?: OwnerEntryTicketReadStore;
   /** API-ADM-ROL-001 / 002 / 003. Absent => the routes fail closed (503). */
   roleAssignments?: RoleAssignmentStore;
   /** API-ADM-ENT-SALES-001 / 002 / 003. Absent => the routes fail closed (503). */

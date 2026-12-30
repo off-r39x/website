@@ -330,7 +330,11 @@ describe("TC-DEV-API-002-001 public surface of @off-r39x/api-contract", () => {
   // lines below). These expectations changed by the specification (new Operations), not by the implementation.
   // PR-L2-5d-3: sponsorLogoPublicationRequestSchema of API-ADM-CNT-021 (SPEC-110 §47.1) makes eighty-eight without PR-L2-6,
   // ninety-four with it.
-  it("exports exactly the ninety-four runtime values", async () => {
+  // PR-L1-5b: API-TKT-001 / 002 (SPEC-110 §33, UCR-110-034) add createSelfEntryTicketsRpc, entryTicketListQuerySchema,
+  // entryTicketListResponseSchema, entryTicketDetailResponseSchema and ticketRefParamSchema (ninety-three without PR-L2-6,
+  // ninety-nine with it) and the two Entry Ticket reads to AppType. These expectations changed by the specification
+  // (仕様による変更), not by the implementation.
+  it("exports exactly the ninety-nine runtime values", async () => {
     const surface = await import("@off-r39x/api-contract");
     expect(Object.keys(surface).sort()).toEqual([
       "adminAnnouncementCreateRequestSchema",
@@ -363,6 +367,7 @@ describe("TC-DEV-API-002-001 public surface of @off-r39x/api-contract", () => {
       "createPublicRpc",
       "createSelfCartPurchaseRpc",
       "createSelfCheckoutRpc",
+      "createSelfEntryTicketsRpc",
       "createSelfOrderCancelRpc",
       "createSelfOrderStatusRpc",
       "createSelfOrdersRpc",
@@ -376,6 +381,9 @@ describe("TC-DEV-API-002-001 public surface of @off-r39x/api-contract", () => {
       "entryOfferingUpdateRequestSchema",
       "entryPurchaseRequestSchema",
       "entryPurchaseResponseSchema",
+      "entryTicketDetailResponseSchema",
+      "entryTicketListQuerySchema",
+      "entryTicketListResponseSchema",
       "errorRetryable",
       "errorSchema",
       "errorStatuses",
@@ -426,6 +434,7 @@ describe("TC-DEV-API-002-001 public surface of @off-r39x/api-contract", () => {
       "sponsorLogoRefParamSchema",
       "sponsorLogoUpdateRequestSchema",
       "successSchema",
+      "ticketRefParamSchema",
       "updateCurrentProfileRequestSchema",
     ]);
     for (const schema of [
@@ -576,6 +585,9 @@ describe("TC-DEV-API-002-001 public surface of @off-r39x/api-contract", () => {
     expectTypeOf(client.api.v1.self.profile.provision.$post).toBeFunction();
     // PR-L1-2b: API-PUR-ELG-001 is part of AppType.
     expectTypeOf(client.api.v1.self.purchases.eligibility.$post).toBeFunction();
+    // PR-L1-5b: API-TKT-001 and API-TKT-002 are part of AppType.
+    expectTypeOf(client.api.v1.self["entry-tickets"].$get).toBeFunction();
+    expectTypeOf(client.api.v1.self["entry-tickets"][":ticket_ref"].$get).toBeFunction();
   });
 
   it("createAdminSponsorLogosRpc registers POST on the collection, PATCH on a Logo and POST on its publication beside the two GETs, and no DELETE or PUT (API-ADM-CNT-019, API-ADM-CNT-020, API-ADM-CNT-021, DEV-API-002)", async () => {
@@ -596,6 +608,20 @@ describe("TC-DEV-API-002-001 public surface of @off-r39x/api-contract", () => {
       "PATCH /api/v1/admin/sponsor-logos/:logo_ref",
       "POST /api/v1/admin/sponsor-logos",
       "POST /api/v1/admin/sponsor-logos/:logo_ref/publication",
+    ]);
+  });
+
+  it("createSelfEntryTicketsRpc registers only GET on the Entry Ticket collection and item (API-TKT-001, API-TKT-002, DEV-API-002)", async () => {
+    const surface = await import("@off-r39x/api-contract");
+    const pass = async (_c: unknown, next: () => Promise<void>) => next();
+    const app = surface.createSelfEntryTicketsRpc({
+      requestId: () => REQUEST_ID,
+      list: { guard: pass, query: pass, load: async () => ({}) as never },
+      detail: { guard: pass, load: async () => ({}) as never },
+    });
+    expect([...new Set(app.routes.map(({ method, path }) => `${method} ${path}`))].sort()).toEqual([
+      "GET /api/v1/self/entry-tickets",
+      "GET /api/v1/self/entry-tickets/:ticket_ref",
     ]);
   });
 

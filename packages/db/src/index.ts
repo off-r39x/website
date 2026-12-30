@@ -182,6 +182,15 @@ export type {
 } from "./transactions/owner-orders.ts";
 export { createOwnerOrderReadRepository } from "./transactions/owner-orders.ts";
 export type {
+  OwnerEntryTicketDetailRow,
+  OwnerEntryTicketList,
+  OwnerEntryTicketListInput,
+  OwnerEntryTicketListRow,
+  OwnerEntryTicketRead,
+  OwnerEntryTicketReadInput,
+} from "./transactions/owner-tickets.ts";
+export { createOwnerTicketReadRepository } from "./transactions/owner-tickets.ts";
+export type {
   CurrentBusinessProfile,
   CurrentProfileProvision,
   CurrentProfileRead,

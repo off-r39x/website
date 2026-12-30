@@ -23,6 +23,7 @@ import type {
   createSelfCartPurchaseRpc,
   createSelfPurchaseStartRpc,
 } from "./self-purchases-rpc.ts";
+import type { createSelfEntryTicketsRpc } from "./self-tickets-rpc.ts";
 
 // Hono Input type of the PATCH body: what hc<AppType> exposes as the required JSON input. Only `in`
 // is declared: validateJson stores the parsed body in `validatedJson`, not in Hono's validated data,
@@ -121,6 +122,7 @@ export type AppType = Hono<
   | SchemaOf<ReturnType<typeof createSelfCheckoutRpc>>
   | SchemaOf<ReturnType<typeof createSelfPurchaseStartRpc>>
   | SchemaOf<ReturnType<typeof createSelfCartPurchaseRpc>>
+  | SchemaOf<ReturnType<typeof createSelfEntryTicketsRpc>>
   | SchemaOf<ReturnType<typeof createAdminRolesRpc>>
   | SchemaOf<ReturnType<typeof createAdminSalesRpc>>
   | SchemaOf<ReturnType<typeof createAdminEventRpc>>

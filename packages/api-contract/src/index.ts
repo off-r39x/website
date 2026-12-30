@@ -37,6 +37,14 @@ export {
   entryOfferingUpdateRequestSchema,
 } from "./schemas/entry-offering-admin.ts";
 export {
+  type EntryTicketDetail,
+  type EntryTicketList,
+  entryTicketDetailResponseSchema,
+  entryTicketListQuerySchema,
+  entryTicketListResponseSchema,
+  ticketRefParamSchema,
+} from "./schemas/entry-tickets.ts";
+export {
   type ErrorCode,
   type ErrorDetails,
   errorRetryable,
@@ -169,3 +177,4 @@ export { createSelfCheckoutRpc } from "./self-checkout-rpc.ts";
 export { createSelfOrderCancelRpc } from "./self-order-cancel-rpc.ts";
 export { createSelfOrderStatusRpc, createSelfOrdersRpc } from "./self-orders-rpc.ts";
 export { createSelfCartPurchaseRpc, createSelfPurchaseStartRpc } from "./self-purchases-rpc.ts";
+export { createSelfEntryTicketsRpc } from "./self-tickets-rpc.ts";

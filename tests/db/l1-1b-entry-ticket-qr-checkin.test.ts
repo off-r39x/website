@@ -34,6 +34,7 @@ import {
   liveUngrantedSelectColumns,
   ORDER_API_SELECT_COLUMNS,
 } from "../harness/db/order-runtime-grants.ts";
+import { ownerTicketColumns } from "../harness/db/owner-ticket-runtime-grants.ts";
 import { columnAclEntries } from "../harness/db/purchase-runtime-grants.ts";
 
 // PR-L1-1b C1: the three Entry Ticket / QR Token / Entry Check-in tables of migration 0009 (app.entry_tickets,
@@ -1670,7 +1671,7 @@ describe("TC-DB-FK-002-006 the Entry Ticket / QR / Check-in foreign keys restric
 
 // ---- TC-SEC-DB-001-006 --------------------------------------------------------------------------
 
-describe("TC-SEC-DB-001-006 no runtime role has any table-level privilege on the three Entry Ticket / QR / Check-in tables, and only app_api_runtime has the four 0013 SELECT columns and the six confirmation INSERT columns of entry_tickets (plan U-5, PR-L1-2e-0, PR-L1-4b-0, real PostgreSQL 17)", () => {
+describe("TC-SEC-DB-001-006 no runtime role has any table-level privilege on the three Entry Ticket / QR / Check-in tables, and only app_api_runtime has column privileges: eight SELECT columns (0013 and the owner Ticket read) and the six confirmation INSERT columns of entry_tickets, and two SELECT columns of entry_checkins (plan U-5, PR-L1-2e-0, PR-L1-4b-0, PR-L1-5b, real PostgreSQL 17)", () => {
   const PRIVILEGES = [
     "SELECT",
     "INSERT",
@@ -1707,12 +1708,14 @@ describe("TC-SEC-DB-001-006 no runtime role has any table-level privilege on the
     }
   });
 
-  it("TC-SEC-DB-001-006 the table ACLs name only app_migrator, the only column ACL is the four 0013 SELECT entries and the six confirmation INSERT entries of app_api_runtime on entry_tickets, and no role may use the three identity sequences", async () => {
+  it("TC-SEC-DB-001-006 the table ACLs name only app_migrator, the only column ACL is the 0013 and owner-Ticket SELECT entries and the six confirmation INSERT entries of app_api_runtime (entry_tickets and entry_checkins), and no role may use the three identity sequences", async () => {
     // PR-L1-2e-0 (0013) opens four entry_tickets columns for SELECT (Entitlements) and the confirmation grants (PR-L1-4b-0,
     // TC-SEC-DB-001-017) six for INSERT (the issuance of the confirmation transaction); nothing else has a column ACL.
     // This file runs on the whole migration set, so both are expected.
+    // PR-L1-5b (the owner Entry Ticket reads, API-TKT-001 / 002, UCR-110-034): a change by the specification, four more
+    // entry_tickets SELECT columns and two entry_checkins SELECT columns.
     expect(await columnAclEntries(admin, ENTRY_TICKET_QR_TABLES)).toEqual(
-      expectedOrderColumnAcl(ENTRY_TICKET_QR_TABLES, true, true),
+      expectedOrderColumnAcl(ENTRY_TICKET_QR_TABLES, true, true, true),
     );
     for (const table of ENTRY_TICKET_QR_TABLES) {
       const grantees = (
@@ -1737,16 +1740,22 @@ describe("TC-SEC-DB-001-006 no runtime role has any table-level privilege on the
         ).toBe(false);
   });
 
-  it("TC-SEC-DB-001-006 the three runtime pools are refused SELECT 1, INSERT, UPDATE, DELETE and TRUNCATE on all three tables with 42501, except that app_api_runtime reads its four entry_tickets columns (SELECT * and every ungranted entry_tickets column stay 42501) and inserts its six confirmation columns (an INSERT that adds valid_from stays 42501)", async () => {
-    const ungrantedSelect = await liveUngrantedSelectColumns(admin, true);
+  it("TC-SEC-DB-001-006 the three runtime pools are refused SELECT 1, INSERT, UPDATE, DELETE and TRUNCATE on all three tables with 42501, except that app_api_runtime reads its granted entry_tickets and entry_checkins columns (SELECT * and every ungranted column of those two stay 42501) and inserts its six confirmation columns (an INSERT that adds valid_from stays 42501)", async () => {
+    const ungrantedSelect = await liveUngrantedSelectColumns(admin, true, true);
     for (const [role] of RUNTIME_SERVICES) {
       const pool = poolOf(role);
       for (const golden of GOLDEN_TABLES) {
         const column = golden.columns[1]?.[0] as string;
-        // 0013 opens four entry_tickets columns to app_api_runtime only: there `SELECT 1` passes, so `SELECT *` and each
-        // ungranted column are checked instead, and the granted columns must read.
+        // 0013 and the owner Ticket grants (PR-L1-5b) open columns of entry_tickets and entry_checkins to app_api_runtime
+        // only: there `SELECT 1` passes, so `SELECT *` and each ungranted column are checked instead, and the granted
+        // columns must read.
         const granted =
-          role === "app_api_runtime" ? (ORDER_API_SELECT_COLUMNS[golden.table] ?? []) : [];
+          role === "app_api_runtime"
+            ? [
+                ...(ORDER_API_SELECT_COLUMNS[golden.table] ?? []),
+                ...ownerTicketColumns(golden.table),
+              ]
+            : [];
         if (granted.length > 0)
           await expect(
             pool.query(`SELECT ${granted.join(", ")} FROM app.${golden.table}`),

@@ -12,6 +12,11 @@ import {
   expectedConfirmationColumnAclEntries,
 } from "./confirmation-runtime-grants.ts";
 import {
+  expectedOwnerTicketColumnAclEntries,
+  OWNER_TICKET_TABLES,
+  ownerTicketColumns,
+} from "./owner-ticket-runtime-grants.ts";
+import {
   ALL_RUNTIME_ROLES,
   COLUMN_PRIVILEGES,
   PURCHASE_API_INSERT_COLUMNS,
@@ -37,6 +42,9 @@ import {
 // The `confirmation` flag is the same for the confirmation grants migration (PR-L1-4b-0, confirmation-runtime-grants.ts):
 // once it is in the set, app_api_runtime also holds its columns on orders, entry_sales_allocations, entry_tickets and
 // notification_requests. The tests that stop before it keep the default, so their expectations do not change.
+// The `ownerTickets` flag is the same for the owner Entry Ticket grants migration (PR-L1-5b,
+// owner-ticket-runtime-grants.ts): four more entry_tickets columns and two entry_checkins columns for SELECT. A change by
+// the specification (SPEC-110 §33 API-TKT-001 / 002, UCR-110-034): the whole migration set now holds those columns.
 
 /** Column-level UPDATE added by 0013 alone: the release transition only (order/allocation state and its time). */
 export const ORDER_0013_UPDATE_COLUMNS: Readonly<Record<string, readonly string[]>> = {
@@ -167,8 +175,14 @@ export const ORDER_API_UNGRANTED_SELECT_COLUMNS: Readonly<Record<string, readonl
 export async function liveUngrantedSelectColumns(
   client: Queryable,
   confirmation = false,
+  ownerTickets = false,
 ): Promise<Record<string, string[]>> {
-  const tables = Object.keys(ORDER_API_SELECT_COLUMNS);
+  const tables = [
+    ...new Set([
+      ...Object.keys(ORDER_API_SELECT_COLUMNS),
+      ...(ownerTickets ? OWNER_TICKET_TABLES : []),
+    ]),
+  ];
   const rows = (
     await client.query(
       `SELECT c.relname::text AS table_name, a.attname::text AS column_name
@@ -183,6 +197,7 @@ export async function liveUngrantedSelectColumns(
     const granted = [
       ...(ORDER_API_SELECT_COLUMNS[table] ?? []),
       ...(confirmation ? confirmationColumns(table, "SELECT") : []),
+      ...(ownerTickets ? ownerTicketColumns(table) : []),
     ];
     const live = rows.filter((row) => row.table_name === table).map((row) => row.column_name);
     for (const column of granted) expect(live, `${table}.${column} exists`).toContain(column);
@@ -359,8 +374,10 @@ export function expectedOrderColumnAcl(
   tables: readonly string[],
   reconciliation = false,
   confirmation = false,
+  ownerTickets = false,
 ): string[] {
   const entries: string[] = [
+    ...(ownerTickets ? expectedOwnerTicketColumnAclEntries(tables) : []),
     ...(reconciliation ? expectedReconColumnAclEntries(tables) : []),
     ...(confirmation ? expectedConfirmationColumnAclEntries(tables) : []),
   ];

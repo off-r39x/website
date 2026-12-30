@@ -6,13 +6,15 @@ import { classifyRequest } from "./routes.ts";
 const PRIVATE_NO_STORE_OPERATIONS: ReadonlySet<string> = new Set(["API-PUR-ELG-001"]);
 
 /**
- * SPEC-110 §31 (UCR-110-019), §30, SEC-AUTH-013, SEC-WEB-009: the owner Order reads and the cancellation answer are `no-store, private, max-age=0` and
- * carry `Pragma: no-cache`, whatever the status.
+ * SPEC-110 §31 (UCR-110-019), §30, §33, SEC-AUTH-013, SEC-WEB-009: the owner Order reads, the cancellation answer and
+ * the owner Entry Ticket reads are `no-store, private, max-age=0` and carry `Pragma: no-cache`, whatever the status.
  */
-const ORDER_STATUS_OPERATIONS: ReadonlySet<string> = new Set([
+const OWNER_DATA_OPERATIONS: ReadonlySet<string> = new Set([
   "API-ORD-001",
   "API-ORD-002",
   "API-ORD-003",
+  "API-TKT-001",
+  "API-TKT-002",
 ]);
 
 // The early classification when it ran (a miss included), so the route is not matched again; otherwise looked up by
@@ -29,15 +31,14 @@ function operationOf(c: Context<ApiEnvironment>): string | undefined {
 /** The Cache-Control of a response. */
 export function cacheControlFor(c: Context<ApiEnvironment>): string {
   const operationId = operationOf(c);
-  if (operationId && ORDER_STATUS_OPERATIONS.has(operationId))
-    return "no-store, private, max-age=0";
+  if (operationId && OWNER_DATA_OPERATIONS.has(operationId)) return "no-store, private, max-age=0";
   return operationId && PRIVATE_NO_STORE_OPERATIONS.has(operationId)
     ? "private, no-store"
     : "no-store";
 }
 
-/** The Pragma of a response: `no-cache` for the owner Order reads, none otherwise. */
+/** The Pragma of a response: `no-cache` for the owner data Operations above, none otherwise. */
 export function pragmaFor(c: Context<ApiEnvironment>): "no-cache" | undefined {
   const operationId = operationOf(c);
-  return operationId && ORDER_STATUS_OPERATIONS.has(operationId) ? "no-cache" : undefined;
+  return operationId && OWNER_DATA_OPERATIONS.has(operationId) ? "no-cache" : undefined;
 }

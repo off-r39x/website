@@ -25,6 +25,8 @@ const TARGETS = {
   // payment_deadline_at is generated from this column (+ 30 minutes) and cannot be written directly.
   "payment_bindings.created": ["app.payment_bindings", "checkout_session_created_at", "order_id"],
   "webhook_receipts.updated_at": ["app.webhook_receipts", "updated_at", "stripe_event_id"],
+  "entry_tickets.issued_at": ["app.entry_tickets", "issued_at", "public_ref"],
+  "entry_checkins.checked_in_at": ["app.entry_checkins", "checked_in_at", "entry_ticket_id"],
 } as const;
 
 export type InstantTarget = keyof typeof TARGETS;

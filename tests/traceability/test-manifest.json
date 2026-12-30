@@ -16772,7 +16772,8 @@
         "PR-L2-5c-1: @off-r39x/db root also exports createAnnouncementAdminRepository (the reads of API-ADM-CNT-009 / 010); with createCheckoutReconciliationRepository of PR-L1-3d and createSponsorLogoAdminRepository of PR-L2-5d-1 it exports exactly the 37 runtime names",
         "PR-L2-5b-1: @off-r39x/db root also exports createFaqItemRepository (the reads of API-ADM-CNT-003 / 004), so it exports exactly the 39 runtime names (with createEventRepository of PR-L2-5a, createAnnouncementAdminRepository of PR-L2-5c-1, createSponsorLogoAdminRepository of PR-L2-5d-1 and createCheckoutReconciliationRepository of PR-L1-3d)",
         "PR-L1-4b: @off-r39x/db root also exports createEntryConfirmationRepository, confirmEntryPurchaseOnTransaction and isPaymentReferenceRace (the Entry purchase confirmation of SPEC-110 section 32.1 and its REL-PAY-017 23505 test), so it exports exactly the 42 runtime names",
-        "PR-L2-6: @off-r39x/db root also exports createEntryOfferingAdminRepository (API-ADM-ENT-SALES-001 / 002 / 003), so it exports exactly the 43 runtime names (with createSponsorLogoAdminRepository of PR-L2-5d-1, createAnnouncementAdminRepository of PR-L2-5c-1, createEventRepository of PR-L2-5a, createFaqItemRepository of PR-L2-5b-1 and the three names of PR-L1-4b)"
+        "PR-L1-5b: @off-r39x/db root also exports createOwnerTicketReadRepository (the owner Entry Ticket reads of API-TKT-001 / 002, UCR-110-034), so it exports exactly the 43 runtime names",
+        "PR-L2-6: @off-r39x/db root also exports createEntryOfferingAdminRepository (API-ADM-ENT-SALES-001 / 002 / 003), so it exports exactly the 44 runtime names (with createOwnerTicketReadRepository of PR-L1-5b, createSponsorLogoAdminRepository of PR-L2-5d-1, createAnnouncementAdminRepository of PR-L2-5c-1, createEventRepository of PR-L2-5a, createFaqItemRepository of PR-L2-5b-1 and the three names of PR-L1-4b)"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -20968,10 +20969,18 @@
         "SPEC-110-17",
         "SPEC-110-19",
         "API-PUR-ELG-001",
-        "API-ADM-CNT-021"
+        "API-ADM-CNT-021",
+        "API-TKT-001",
+        "API-TKT-002"
       ],
       "system_invariant_ids": [],
-      "api_operation_ids": ["API-PUR-ELG-001", "API-PUR-CART-001", "API-ADM-CNT-021"],
+      "api_operation_ids": [
+        "API-PUR-ELG-001",
+        "API-PUR-CART-001",
+        "API-ADM-CNT-021",
+        "API-TKT-001",
+        "API-TKT-002"
+      ],
       "db_constraint_names": [],
       "preconditions": "Static import of @off-r39x/api-contract by package name; synthetic UUIDs only; no network, database or environment variables",
       "fixture_ids": [],
@@ -21002,7 +21011,8 @@
         "PR-L2-5b-1 (API-ADM-CNT-003 / 004): the runtime surface gains createAdminFaqsRpc, faqListQuerySchema, faqRefParamSchema, adminFaqListItemSchema, adminFaqDetailSchema and adminFaqListResponseSchema, 81 runtime values in all (with the five of PR-L2-5d-1, the four of PR-L2-5c-1 and the four of PR-L2-5a); AppType carries GET /api/v1/admin/faqs and GET /api/v1/admin/faqs/:faq_ref",
         "PR-L2-5b-2 (API-ADM-CNT-005 / 006): the runtime surface gains adminFaqCreateRequestSchema and adminFaqUpdateRequestSchema, 87 runtime values in all, and AppType carries POST /api/v1/admin/faqs and PATCH /api/v1/admin/faqs/:faq_ref; the change is by the specification (new Operations), not by the implementation",
         "PR-L2-5d-3 (API-ADM-CNT-021): the runtime surface gains sponsorLogoPublicationRequestSchema, 88 runtime values in all with the two of PR-L2-5b-2",
-        "PR-L2-6 (API-ADM-ENT-SALES-001 / 002 / 003): the runtime surface gains createAdminSalesRpc, entryOfferingListQuerySchema, entryOfferingListResponseSchema, entryOfferingRefParamSchema, entryOfferingUpdateRequestSchema and, for the pre-commit response check (plan v1.9), entryOfferingDetailSchema, 94 runtime values in all with the three of PR-L2-5-0, the five of PR-L2-5d-1, the four of PR-L2-5c-1, the four of PR-L2-5a, the six of PR-L2-5b-1, the two of PR-L2-5c-2, the two of PR-L2-5d-2, the two of PR-L2-5b-2 and the one of PR-L2-5d-3 (the item schema is not exported)"
+        "仕様による変更（PR-L1-5b、UCR-110-034）: the runtime surface gains createSelfEntryTicketsRpc, entryTicketListQuerySchema, entryTicketListResponseSchema, entryTicketDetailResponseSchema and ticketRefParamSchema, 93 runtime values in all; AppType carries GET /api/v1/self/entry-tickets and GET /api/v1/self/entry-tickets/:ticket_ref, and createSelfEntryTicketsRpc registers only those two GET routes (API-TKT-001, API-TKT-002)",
+        "PR-L2-6 (API-ADM-ENT-SALES-001 / 002 / 003): the runtime surface gains createAdminSalesRpc, entryOfferingListQuerySchema, entryOfferingListResponseSchema, entryOfferingRefParamSchema, entryOfferingUpdateRequestSchema and, for the pre-commit response check (plan v1.9), entryOfferingDetailSchema, 99 runtime values in all with the five of PR-L1-5b, the three of PR-L2-5-0, the five of PR-L2-5d-1, the four of PR-L2-5c-1, the four of PR-L2-5a, the six of PR-L2-5b-1, the two of PR-L2-5c-2, the two of PR-L2-5d-2, the two of PR-L2-5b-2 and the one of PR-L2-5d-3 (the item schema is not exported)"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -22431,7 +22441,9 @@
         "SPEC-160-15",
         "OBS-LOG-006",
         "API-ORD-002",
-        "API-ADM-CNT-021"
+        "API-ADM-CNT-021",
+        "API-TKT-001",
+        "API-TKT-002"
       ],
       "system_invariant_ids": [],
       "api_operation_ids": [
@@ -22448,7 +22460,9 @@
         "API-PUR-ELG-001",
         "API-ORD-003",
         "API-ORD-001",
-        "API-ADM-CNT-021"
+        "API-ADM-CNT-021",
+        "API-TKT-001",
+        "API-TKT-002"
       ],
       "db_constraint_names": [],
       "preconditions": "Synthetic full harness with a recording logger; all SPEC-110 section 23.1 auth routes through a stub transport",
@@ -22471,7 +22485,8 @@
         "PR-L2-5b-1: GET /api/v1/admin/faqs (API-ADM-CNT-003) and GET /api/v1/admin/faqs/:faq_ref (API-ADM-CNT-004) are the 46th and 47th templates, so the list has 47 templates in all (with the Sponsor Logo templates of PR-L2-5d-1, the Announcement templates of PR-L2-5c-1 and the admin Event template of PR-L2-5a; rows 4q and 4r, a FAQ list and a FAQ detail 403 for a verified Principal with no Role); the change is by the specification (new Operations), not by the implementation",
         "PR-L2-5b-3: POST /api/v1/admin/faqs/:faq_ref/publish, /archive and /restore-draft (API-ADM-CNT-007 / 008 / 015) are three new templates, so the list has 53 templates in all (rows 4ac, 4ad and 4ae, a 403 for a verified Principal with no Role); the change is by the specification (new Operations), not by the implementation",
         "PR-L2-5d-3: the publication template of API-ADM-CNT-021 is the 54th template, so the list has 54 templates in all (with the three Announcement command templates of PR-L2-5c-3 and the three FAQ command templates of PR-L2-5b-3); it is an allowed http_route value (row 4y)",
-        "PR-L2-6 (merged after PR-L2-5d-1, PR-L2-5c-1, PR-L2-5a, PR-L2-5b-1, PR-L2-5c-3, PR-L2-5b-3 and PR-L2-5d-3): GET /api/v1/admin/entry-offerings (API-ADM-ENT-SALES-001) and GET / PATCH /api/v1/admin/entry-offerings/:offering_ref (API-ADM-ENT-SALES-002 / 003) are two more templates, so the list has 56 templates in all with the command templates of PR-L2-5c-3, PR-L2-5b-3 and PR-L2-5d-3 (rows 4s and 4t, a list and a detail 403 for a verified Principal with no Role); the change is by the specification (new Operations), not by the implementation"
+        "仕様による変更（PR-L1-5b、UCR-110-034）: PR-L1-5b adds the two owner Entry Ticket templates, /api/v1/self/entry-tickets (API-TKT-001) and /api/v1/self/entry-tickets/:ticket_ref (API-TKT-002), so http_route takes 56 templates in all; a 200 read of each records its template and never the ticket reference in http_route",
+        "PR-L2-6 (merged after PR-L2-5d-1, PR-L2-5c-1, PR-L2-5a, PR-L2-5b-1, PR-L2-5c-3, PR-L2-5b-3 and PR-L2-5d-3): GET /api/v1/admin/entry-offerings (API-ADM-ENT-SALES-001) and GET / PATCH /api/v1/admin/entry-offerings/:offering_ref (API-ADM-ENT-SALES-002 / 003) are two more templates, so the list has 58 templates in all with the command templates of PR-L2-5c-3, PR-L2-5b-3 and PR-L2-5d-3 and the two owner Entry Ticket templates of PR-L1-5b (rows 4s and 4t, a list and a detail 403 for a verified Principal with no Role); the change is by the specification (new Operations), not by the implementation"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -22585,7 +22600,9 @@
         "DEV-RLM-005",
         "SPEC-110-14",
         "SPEC-110-15",
-        "API-ORD-002"
+        "API-ORD-002",
+        "API-TKT-001",
+        "API-TKT-002"
       ],
       "system_invariant_ids": [],
       "api_operation_ids": [
@@ -22601,7 +22618,9 @@
         "API-PUB-012",
         "API-PUR-ELG-001",
         "API-ORD-003",
-        "API-ORD-001"
+        "API-ORD-001",
+        "API-TKT-001",
+        "API-TKT-002"
       ],
       "db_constraint_names": [],
       "preconditions": "Static import of apps/api/src/api/app.ts; minimal createApp and createApp with a stub auth proxy and in-memory rate limit",
@@ -22619,7 +22638,8 @@
         "PR-L1-2e-3: an app with the orderCancellation dependency mounts POST entries (a guard, a body validator and a handler at least) on /api/v1/self/orders/:order_ref/cancel and nothing else changes; apps without it never have the path",
         "PR-L1-3c review F-1: an app given purchaseStart (which now requires checkoutContinuation) also mounts the four entries (guard, body, admission, handler) of POST /api/v1/self/orders/:order_ref/checkout (API-CHK-001) with the Entry and Cart entries; every other route is unchanged",
         "PR-L2-4a: the base registry mounts GET /api/v1/admin/role-assignments (API-ADM-ROL-001) for both configurations as at least a guard, a query validator and a handler entry, GET only, after the last self route and before the auth proxy, with the admin routes of other resources allowed in between (the app without its Role Assignment store answers 503, so the route is not conditional); it is the only path under /api/v1/admin/role-assignments mounted; the change is by the specification (a new Operation), not by the implementation",
-        "PR-L2-4b: the same builder mounts, after the list entries, POST /api/v1/admin/role-assignments (API-ADM-ROL-002: a guard, a body validator, an admission and a handler) and POST /api/v1/admin/role-assignments/:role_assignment_ref/deactivate (API-ADM-ROL-003: a guard, a reference check, an admission and a handler) for both configurations, so the routes under /api/v1/admin/role-assignments (API-ADM-ROL-*) are exactly ROL-001, ROL-002 and ROL-003 (3, 4 and 4 entries, in this order); the admin routes of other resources are outside this case; the change is by the specification (new Operations), not by the implementation"
+        "PR-L2-4b: the same builder mounts, after the list entries, POST /api/v1/admin/role-assignments (API-ADM-ROL-002: a guard, a body validator, an admission and a handler) and POST /api/v1/admin/role-assignments/:role_assignment_ref/deactivate (API-ADM-ROL-003: a guard, a reference check, an admission and a handler) for both configurations, so the routes under /api/v1/admin/role-assignments (API-ADM-ROL-*) are exactly ROL-001, ROL-002 and ROL-003 (3, 4 and 4 entries, in this order); the admin routes of other resources are outside this case; the change is by the specification (new Operations), not by the implementation",
+        "仕様による変更（PR-L1-5b、UCR-110-034）: every configuration mounts, after the last owner Order route and before the admin builders, GET /api/v1/self/entry-tickets (guard, query validator, handler) and GET /api/v1/self/entry-tickets/:ticket_ref (guard, handler); they are not conditional (the app without its Ticket store answers 503), they are the last self routes before the Role Assignment block, and the self path allowlist gains both"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -35291,8 +35311,8 @@
       "expected_http": null,
       "expected_domain_postconditions": [],
       "expected_db_postconditions": [
-        "has_table_privilege is false for every privilege of app_api_runtime, app_email_runtime, app_reconciliation_runtime, app_runtime and PUBLIC on the three tables; the table ACLs name only app_migrator, the only column ACL entries are the four 0013 SELECT entries of app_api_runtime on entry_tickets (public_ref, order_id, order_item_id, issuance_ordinal) and its six INSERT entries of the confirmation grants (order_id, order_item_id, order_purpose, owner_profile_id, issuance_ordinal, state; PR-L1-4b-0), none grantable, per tests/harness/db/order-runtime-grants.ts and confirmation-runtime-grants.ts and no runtime role may use the three identity sequences",
-        "SELECT 1, INSERT, UPDATE, DELETE and TRUNCATE from the three runtime pools are 42501 on every table, except that app_api_runtime reads the four granted entry_tickets columns and inserts the six confirmation columns; there SELECT * and a SELECT naming each ungranted column (every live entry_tickets column that is not granted, read from the catalog) are 42501, the six granted INSERT columns alone reach NOT NULL (23502), an INSERT that adds valid_from is 42501, and UPDATE, DELETE and TRUNCATE stay 42501"
+        "has_table_privilege is false for every privilege of app_api_runtime, app_email_runtime, app_reconciliation_runtime, app_runtime and PUBLIC on the three tables; the table ACLs name only app_migrator, and the only column ACL entries are those of app_api_runtime: SELECT on eight entry_tickets columns (public_ref, order_id, order_item_id, issuance_ordinal of 0013; id, owner_profile_id, state, issued_at of PR-L1-5b, UCR-110-034) and on two entry_checkins columns (entry_ticket_id, checked_in_at of PR-L1-5b), and INSERT on six entry_tickets columns (order_id, order_item_id, order_purpose, owner_profile_id, issuance_ordinal, state; PR-L1-4b-0), none grantable, per tests/harness/db/order-runtime-grants.ts, confirmation-runtime-grants.ts and owner-ticket-runtime-grants.ts; and no runtime role may use the three identity sequences",
+        "SELECT 1, INSERT, UPDATE, DELETE and TRUNCATE from the three runtime pools are 42501 on every table, except that (仕様による変更（PR-L1-5b、UCR-110-034）) app_api_runtime reads the eight granted entry_tickets columns (the four of 0013 and id, owner_profile_id, state, issued_at of 0025) and the two granted entry_checkins columns (entry_ticket_id, checked_in_at of 0025) and inserts the six confirmation columns of entry_tickets; on entry_tickets and entry_checkins SELECT * and a SELECT naming each ungranted column (every live column of the two that is not granted, read from the catalog) are 42501, the six granted INSERT columns alone reach NOT NULL (23502), an INSERT that adds valid_from is 42501, and UPDATE, DELETE and TRUNCATE stay 42501"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [],
@@ -61204,6 +61224,560 @@
       "expected_observability": [],
       "sensitivity_class": "synthetic",
       "critical": true
+    },
+    {
+      "test_case_id": "TC-API-003-216",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "API-TKT-002",
+        "TST-API-003",
+        "AR-OWN-001",
+        "AR-OWN-002",
+        "AR-OWN-005",
+        "DB-SEC-001",
+        "DEV-API-005",
+        "TQR-DSP-001",
+        "TQR-DSP-002",
+        "TQR-DSP-004",
+        "SPEC-110-33",
+        "TST-GEN-004"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [
+        "API-TKT-002"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp with createOwnerTicketReadRepository on app_api_runtime over verified TLS, a stub Principal source, a synthetic list cursor key and the in-memory rate limit; Orders, Entry Tickets and Check-ins written by the administrator connection (tests/harness/db/owner-ticket-fixtures.ts, synthetic rows only)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [
+        200,
+        400,
+        404,
+        500
+      ],
+      "expected_domain_postconditions": [
+        "The owner reads the stored State, the purchase-time Offering name, the Order and Offering references and issued_at in UTC milliseconds; another Profile's Ticket (Administrator and Staff Principals included) and a missing one are the same 404; a malformed reference is 400 without a database read; the query is not read; an instant outside the wire range is 500"
+      ],
+      "expected_db_postconditions": [
+        "The all-table fingerprint of the app schema is unchanged"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-003-217",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "API-TKT-001",
+        "TST-API-003",
+        "AR-OWN-001",
+        "AR-OWN-003",
+        "AR-OWN-007",
+        "BR-TKT-008",
+        "TQR-TKT-004",
+        "SPEC-110-33",
+        "TST-GEN-004"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [
+        "API-TKT-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp with createOwnerTicketReadRepository on app_api_runtime over verified TLS, a stub Principal source, a synthetic list cursor key and the in-memory rate limit; Orders, Entry Tickets and Check-ins written by the administrator connection (tests/harness/db/owner-ticket-fixtures.ts, synthetic rows only)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [
+        200
+      ],
+      "expected_domain_postconditions": [
+        "The list shows exactly the owner's Tickets in all four States, across Orders, Offerings and a composite Order, with the five item keys; none of another Profile's; an owner with none gets an empty page"
+      ],
+      "expected_db_postconditions": [
+        "The all-table fingerprint of the app schema is unchanged"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-BR-TKT-007-201",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "BR-TKT-007",
+        "TQR-TKT-002",
+        "BR-ORD-004",
+        "API-TKT-001",
+        "API-TKT-002",
+        "TST-GEN-004"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [
+        "API-TKT-001",
+        "API-TKT-002"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp with createOwnerTicketReadRepository on app_api_runtime over verified TLS, a stub Principal source, a synthetic list cursor key and the in-memory rate limit; Orders, Entry Tickets and Check-ins written by the administrator connection (tests/harness/db/owner-ticket-fixtures.ts, synthetic rows only)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [
+        200,
+        404
+      ],
+      "expected_domain_postconditions": [
+        "Tickets of an Order in any State but CONFIRMED are not listed and their detail is the 404 of a missing Ticket"
+      ],
+      "expected_db_postconditions": [
+        "The all-table fingerprint of the app schema is unchanged"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-003-218",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "API-TKT-001",
+        "API-QRY-002",
+        "API-QRY-004",
+        "API-QRY-005",
+        "SPEC-110-12",
+        "TST-GEN-004"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-TKT-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp with createOwnerTicketReadRepository on app_api_runtime over verified TLS, a stub Principal source, a synthetic list cursor key and the in-memory rate limit; Orders, Entry Tickets and Check-ins written by the administrator connection (tests/harness/db/owner-ticket-fixtures.ts, synthetic rows only)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [
+        200,
+        400
+      ],
+      "expected_domain_postconditions": [
+        "issued_at DESC then public_ref DESC to the microsecond; walking with limit 1 and 2 shows every Ticket once; the default page is 30 and limit 0, 101 or abc is 400"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-API-003-219",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "API-TKT-002",
+        "TQR-DSP-004",
+        "SPEC-110-33",
+        "TST-GEN-004"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-TKT-002",
+        "API-TKT-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp with createOwnerTicketReadRepository on app_api_runtime over verified TLS, a stub Principal source, a synthetic list cursor key and the in-memory rate limit; Orders, Entry Tickets and Check-ins written by the administrator connection (tests/harness/db/owner-ticket-fixtures.ts, synthetic rows only)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [
+        200
+      ],
+      "expected_domain_postconditions": [
+        "check_in is checked_in_at alone when a Check-in row exists, else null; a State and Check-in that disagree are shown as stored with no Case; no time-derived expiration; the list has no check_in"
+      ],
+      "expected_db_postconditions": [
+        "The all-table fingerprint of the app schema is unchanged"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-API-003-220",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "API-ORD-003",
+        "PAY-BRW-003",
+        "BR-TKT-005",
+        "API-TKT-001",
+        "API-TKT-002",
+        "DB-TQR-002",
+        "TST-GEN-004"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-ORD-003",
+        "API-TKT-001",
+        "API-TKT-002"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp with createOwnerTicketReadRepository on app_api_runtime over verified TLS, a stub Principal source, a synthetic list cursor key and the in-memory rate limit; Orders, Entry Tickets and Check-ins written by the administrator connection (tests/harness/db/owner-ticket-fixtures.ts, synthetic rows only); the Tickets are issued by createEntryConfirmationRepository on the same role",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [
+        200
+      ],
+      "expected_domain_postconditions": [
+        "The Tickets of a real confirmation fill entitlements.entry_ticket_refs in line and issuance order and are read by both Ticket Operations"
+      ],
+      "expected_db_postconditions": [
+        "app.qr_tokens stays empty and no read changes a row"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-REL-DB-009-010",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "REL-DB-009",
+        "REL-DB-010",
+        "OBS-DB-001",
+        "OBS-DB-002",
+        "OBS-DB-003",
+        "API-TKT-001",
+        "API-TKT-002",
+        "SPEC-110-51",
+        "TST-GEN-004"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [
+        "API-TKT-001",
+        "API-TKT-002"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp with createOwnerTicketReadRepository on app_api_runtime over verified TLS, a stub Principal source, a synthetic list cursor key and the in-memory rate limit; Orders, Entry Tickets and Check-ins written by the administrator connection (tests/harness/db/owner-ticket-fixtures.ts, synthetic rows only); a closed loopback port, an ACCESS EXCLUSIVE lock with a short statement_timeout and statements failed by a wrapped Pool",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "FP.DB.INSIDE_STATEMENT"
+      ],
+      "expected_http": [
+        200,
+        500,
+        503
+      ],
+      "expected_domain_postconditions": [
+        "A temporary database failure is 503 DATABASE_TEMPORARY_FAILURE and any other is 500; never a 404, an empty list or data"
+      ],
+      "expected_db_postconditions": [
+        "The all-table fingerprint of the app schema is unchanged"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "One database event per failed read with query_name owner_tickets.list_tickets or owner_tickets.read_ticket, no SQL text, reference or row data"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-QRY-005-004",
+      "level": "Security",
+      "suite": "security",
+      "upstream_rule_ids": [
+        "API-TKT-001",
+        "API-QRY-001",
+        "API-QRY-004",
+        "API-QRY-005",
+        "AR-OWN-002",
+        "AR-OWN-003",
+        "SEC-API-029"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-TKT-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "createApp with a stub Principal source, a recording OwnerEntryTicketReadStore (tests/harness/api/owner-ticket-read.ts), a synthetic list cursor key and the in-memory rate limit; no database",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [
+        200,
+        400
+      ],
+      "expected_domain_postconditions": [
+        "A cursor is bound to the Profile it was issued to; another Profile's, another Operation's, tampered, old-key or ill-formed cursor and an unknown query are 400 without a store read; the cursor holds no Profile reference or internal id"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-TQR-DSP-004-201",
+      "level": "Security",
+      "suite": "security",
+      "upstream_rule_ids": [
+        "TQR-DSP-004",
+        "AR-OWN-004",
+        "SPEC-110-55",
+        "DEV-API-003",
+        "SEC-API-029",
+        "API-TKT-001",
+        "API-TKT-002"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": ["API-TKT-001", "API-TKT-002"],
+      "db_constraint_names": [],
+      "preconditions": "createApp with a stub Principal source, a recording OwnerEntryTicketReadStore (tests/harness/api/owner-ticket-read.ts), a synthetic list cursor key and the in-memory rate limit; no database",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "FP.DB.INSIDE_STATEMENT"
+      ],
+      "expected_http": [
+        200,
+        400,
+        404,
+        500,
+        503
+      ],
+      "expected_domain_postconditions": [
+        "No answer holds an ordinal, internal, owner, Staff, validity, QR, Stripe or Event field; errors carry details null; a row outside the schema is 500 with no data; no log line of successful, refused (404, 400) or failed (503, 500) reads holds a Ticket, Order or Offering reference, a malformed reference or a sent cursor"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-RLC-001-201",
+      "level": "Security",
+      "suite": "security",
+      "upstream_rule_ids": [
+        "API-RLC-001",
+        "DEV-RLM-005",
+        "SPEC-110-56.1",
+        "SEC-API-029",
+        "API-TKT-001",
+        "API-TKT-002"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-TKT-001",
+        "API-TKT-002"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "createApp with a stub Principal source, a recording OwnerEntryTicketReadStore (tests/harness/api/owner-ticket-read.ts), a synthetic list cursor key and the in-memory rate limit; no database; the base ROUTES and classifyRequest",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [
+        200,
+        404
+      ],
+      "expected_domain_postconditions": [
+        "Both paths are registered once in class self_read for GET only with no resource reference; the QR path is not registered"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-API-003-221",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "API-TKT-001",
+        "API-TKT-002",
+        "DEV-API-003",
+        "SPEC-110-33"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-TKT-001",
+        "API-TKT-002"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "The services, the recording store and the schemas of @off-r39x/api-contract; no database or clock",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "The service builds the DTO field by field and maps not_found and unavailable; the schemas are strict"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-API-003-222",
+      "level": "API",
+      "suite": "api",
+      "upstream_rule_ids": [
+        "API-TKT-001",
+        "API-TKT-002",
+        "SPEC-110-21",
+        "SPEC-110-24",
+        "SEC-AUTH-013",
+        "SEC-WEB-009"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-TKT-001",
+        "API-TKT-002"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "createApp with a stub Principal source, a recording OwnerEntryTicketReadStore (tests/harness/api/owner-ticket-read.ts), a synthetic list cursor key and the in-memory rate limit; no database",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "FP.DB.INSIDE_STATEMENT"
+      ],
+      "expected_http": [
+        200,
+        400,
+        401,
+        403,
+        404,
+        405,
+        500,
+        503
+      ],
+      "expected_domain_postconditions": [
+        "The envelope, the guard order, the 400 and 503 cases decided before the store, 405 with Allow GET, HEAD and the two protective cache headers"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-SEC-DB-001-020",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "SEC-DB-001",
+        "SEC-DB-003",
+        "DB-TQR-002",
+        "SPEC-180-22.2",
+        "SPEC-100-53",
+        "TST-GEN-004"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Real PG17: the migrations before the owner Ticket grants, then that file; runtime pools over verified TLS (tests/harness/db/owner-ticket-runtime-grants.ts holds the file name)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [],
+      "expected_db_postconditions": [
+        "The file adds only SELECT on entry_tickets (id, owner_profile_id, state, issued_at) and entry_checkins (entry_ticket_id, checked_in_at) to app_api_runtime, none grantable, no DDL; qr_tokens and every other column stay 42501"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-INF-HLT-006-031",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "INF-HLT-006",
+        "INF-RBK-002"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Real PG17: a database of the migrations before the owner Ticket grants, with the fixed catalog fixture of that build (required-catalog-0024.json)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [],
+      "expected_db_postconditions": [
+        "The old build stays Ready after the grants and the earlier rows are kept"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-API-003-223",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": ["API-TKT-001", "API-TKT-002", "SPEC-110-33"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-TKT-001", "API-TKT-002"],
+      "db_constraint_names": [],
+      "preconditions": "bootstrap() with a synthetic environment; the database package, the Node server and the rate limit store are doubles; createApp is the real one wrapped in a spy; no database, Redis or socket",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "createOwnerTicketReadRepository is built once on the database pool and createApp receives that object as ownerTickets, so API-TKT-001 and API-TKT-002 are not left fail closed (503) in the running server"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
     }
   ]
 }
