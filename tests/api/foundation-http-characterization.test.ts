@@ -91,6 +91,10 @@
 // Revised for PR-L2-5c-2 (API-ADM-CNT-011 / API-ADM-CNT-012): POST /api/v1/admin/announcements and PATCH
 // /api/v1/admin/announcements/:announcement_ref share the templates of the reads, so they add no http_route template (47 with PR-L2-5b-1's and PR-L2-5a's);
 // two 403 rows cover the two new methods. These expectations changed by the specification (new Operations).
+// Revised for PR-L2-5c-3 (API-ADM-CNT-013 / 014 / 016, SPEC-110 §46, §46.1): POST
+// /api/v1/admin/announcements/:announcement_ref/publish, /archive and /restore-draft are three new templates, so the
+// http_route list (TC-TST-OBS-001-001) takes 50 templates, with one 403 row each (4w, 4x, 4z; the Capability is judged
+// before the body). These expectations changed by the specification (new Operations), not by the implementation.
 // Revised for PR-L2-5b-2 (API-ADM-CNT-005 / API-ADM-CNT-006): POST /api/v1/admin/faqs and PATCH /api/v1/admin/faqs/:faq_ref
 // share the templates of the reads, so they add no http_route template; rows 4aa and 4ab cover the two new methods with a
 // 403. These expectations changed by the specification (new Operations).
@@ -722,7 +726,7 @@ describe("TC-TST-OBS-001-001 completion log and http_route (TST-OBS-001, SPEC-16
     ["POST", "email-otp/send-verification-otp"],
     ["POST", "email-otp/verify-email"],
   ];
-  /** The 47 values http_route may take (36 before PR-GK-5, UCR-110-029; 40 before PR-L2-5d-1; 42 before PR-L2-5c-1; 44 before PR-L2-5a; 45 before PR-L2-5b-1, the two FAQ reads); anything else is logged as "/". */
+  /** The 50 values http_route may take (36 before PR-GK-5, UCR-110-029; 40 before PR-L2-5d-1; 42 before PR-L2-5c-1; 44 before PR-L2-5a; 45 before PR-L2-5b-1, the two FAQ reads; 47 before PR-L2-5c-3); anything else is logged as "/". */
   const ALLOWED_ROUTES = [
     "/internal/health/live",
     "/internal/health/ready",
@@ -752,6 +756,10 @@ describe("TC-TST-OBS-001-001 completion log and http_route (TST-OBS-001, SPEC-16
     "/api/v1/admin/sponsor-logos/:logo_ref",
     "/api/v1/admin/announcements",
     "/api/v1/admin/announcements/:announcement_ref",
+    // PR-L2-5c-3: API-ADM-CNT-013 / 014 / 016.
+    "/api/v1/admin/announcements/:announcement_ref/publish",
+    "/api/v1/admin/announcements/:announcement_ref/archive",
+    "/api/v1/admin/announcements/:announcement_ref/restore-draft",
     "/api/v1/admin/role-assignments",
     "/api/v1/admin/role-assignments/:role_assignment_ref/deactivate",
     // PR-L2-5a (SPEC-110 §46, UCR-110-030): API-ADM-CNT-001 / 002 share one template.
@@ -1112,6 +1120,42 @@ describe("TC-TST-OBS-001-001 completion log and http_route (TST-OBS-001, SPEC-16
         403,
       ),
       make(
+        "4w admin announcement publish 403 (a verified Principal with no Role)",
+        "/api/v1/admin/announcements/00000000-0000-4000-8000-000000000c01/publish",
+        {
+          method: "POST",
+          headers: withOrigin({ ...bearer, "content-type": "application/json" }),
+          body: "{}",
+        },
+        "POST",
+        "/api/v1/admin/announcements/:announcement_ref/publish",
+        403,
+      ),
+      make(
+        "4x admin announcement archive 403 (a verified Principal with no Role)",
+        "/api/v1/admin/announcements/00000000-0000-4000-8000-000000000c01/archive",
+        {
+          method: "POST",
+          headers: withOrigin({ ...bearer, "content-type": "application/json" }),
+          body: "{}",
+        },
+        "POST",
+        "/api/v1/admin/announcements/:announcement_ref/archive",
+        403,
+      ),
+      make(
+        "4z admin announcement restore-draft 403 (a verified Principal with no Role)",
+        "/api/v1/admin/announcements/00000000-0000-4000-8000-000000000c01/restore-draft",
+        {
+          method: "POST",
+          headers: withOrigin({ ...bearer, "content-type": "application/json" }),
+          body: "{}",
+        },
+        "POST",
+        "/api/v1/admin/announcements/:announcement_ref/restore-draft",
+        403,
+      ),
+      make(
         "4aa admin faq create 403 (a verified Principal with no Role)",
         "/api/v1/admin/faqs",
         {
@@ -1182,8 +1226,8 @@ describe("TC-TST-OBS-001-001 completion log and http_route (TST-OBS-001, SPEC-16
     expect([...seenRoutes].sort()).toEqual([...ALLOWED_ROUTES].sort());
     // 仕様による変更（UCR-110-029、SPEC-110 §46、§47.1）: 36 + the four Karaoke public read templates; PR-L2-5d-1 adds the two Sponsor Logo
     // admin reads, PR-L2-5c-1 the two Announcement admin reads, (UCR-110-030) PR-L2-5a the admin Event template and PR-L2-5b-1 the
-    // two FAQ admin reads.
-    expect(ALLOWED_ROUTES).toHaveLength(47);
+    // two FAQ admin reads. PR-L2-5c-3 adds the three Announcement command templates.
+    expect(ALLOWED_ROUTES).toHaveLength(50);
   });
 
   it("a route added after createApp is not in the registry and is logged as '/'", async () => {

@@ -1,4 +1,5 @@
-// SPEC-110 §46 API-ADM-CNT-009 / 010 / 011 / 012 application service: the Administrator's Announcement reads, create and update.
+// SPEC-110 §46 API-ADM-CNT-009 to 014 and 016 application service: the Administrator's Announcement reads, create, update,
+// publish, archive and restore-draft.
 // No hono, ApiFailure, routes, middleware or pagination here (DEV-DEP-001): the route decodes and encodes the cursor, checks the
 // response schema of the reads and maps the result to HTTP. A mutation hands the store `acceptsDetail`, the response schema the
 // store asks before it commits (API-ADM-READ-004). The store is a structural port; this layer does not import db.
@@ -42,6 +43,11 @@ export type AdminAnnouncementCreateCommand = MutationContext & { title: string; 
 export type AdminAnnouncementUpdateCommand = MutationContext & {
   announcementRef: string;
   changes: { title?: string; body?: string };
+  expectedUpdatedAt: string;
+};
+export type AdminAnnouncementPublicationCommand = MutationContext & {
+  announcementRef: string;
+  command: "publish" | "archive" | "restore-draft";
   expectedUpdatedAt: string;
 };
 type AcceptsDetail = (detail: AdminAnnouncementDetailRecord) => boolean;
@@ -88,6 +94,24 @@ export interface AnnouncementAdminStore {
   ): Promise<
     | {
         status: "updated" | "unchanged" | "replay";
+        announcement: AdminAnnouncementDetailRecord;
+      }
+    | {
+        status:
+          | "reused"
+          | "not_found"
+          | "state_conflict"
+          | "stored_value_invalid"
+          | "commit_unknown"
+          | "unavailable";
+      }
+    | AuditWriteFailed
+  >;
+  changeAnnouncementPublication(
+    input: AdminAnnouncementPublicationCommand & { acceptsDetail: AcceptsDetail },
+  ): Promise<
+    | {
+        status: "transitioned" | "unchanged" | "replay";
         announcement: AdminAnnouncementDetailRecord;
       }
     | {
@@ -167,7 +191,7 @@ export async function readAdminAnnouncement(
 }
 
 export type AdminAnnouncementMutationResult =
-  /** `created` is true only for a first create (201); an update and a replay are 200. */
+  /** `created` is true only for a first create (201); an update, a command and a replay are 200. */
   | { kind: "success"; created: boolean; data: unknown }
   | {
       kind:
@@ -187,13 +211,15 @@ const acceptsDetail: AcceptsDetail = (detail) =>
 
 type StoreResult =
   | Awaited<ReturnType<AnnouncementAdminStore["createAnnouncement"]>>
-  | Awaited<ReturnType<AnnouncementAdminStore["updateAnnouncement"]>>;
+  | Awaited<ReturnType<AnnouncementAdminStore["updateAnnouncement"]>>
+  | Awaited<ReturnType<AnnouncementAdminStore["changeAnnouncementPublication"]>>;
 
 function mutationResultOf(result: StoreResult): AdminAnnouncementMutationResult {
   switch (result.status) {
     case "created":
     case "updated":
     case "unchanged":
+    case "transitioned":
     case "replay":
       return {
         kind: "success",
@@ -219,4 +245,11 @@ export async function updateAdminAnnouncement(
   command: AdminAnnouncementUpdateCommand,
 ): Promise<AdminAnnouncementMutationResult> {
   return mutationResultOf(await store.updateAnnouncement({ ...command, acceptsDetail }));
+}
+
+export async function changeAdminAnnouncementPublication(
+  store: AnnouncementAdminStore,
+  command: AdminAnnouncementPublicationCommand,
+): Promise<AdminAnnouncementMutationResult> {
+  return mutationResultOf(await store.changeAnnouncementPublication({ ...command, acceptsDetail }));
 }

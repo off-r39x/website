@@ -1,7 +1,8 @@
 // SPEC-110 §46 / §46.1: the Administrator's Announcement Operations: API-ADM-CNT-009 (the list), API-ADM-CNT-010 (one
-// Announcement), API-ADM-CNT-011 (create) and API-ADM-CNT-012 (update). No route changes the state or deletes. A route added here
-// must also be registered in ../routes.ts ROUTES (DEV-RLM-005), and its Browser RPC type is declared through
-// @off-r39x/api-contract (DEV-API-002).
+// Announcement), API-ADM-CNT-011 (create), API-ADM-CNT-012 (update), API-ADM-CNT-013 (publish), API-ADM-CNT-014 (archive) and
+// API-ADM-CNT-016 (restore-draft). Only the last three change the state; no route deletes. A route added here must also be
+// registered in ../routes.ts ROUTES (DEV-RLM-005), and its Browser RPC type is declared through @off-r39x/api-contract
+// (DEV-API-002).
 import { randomUUID } from "node:crypto";
 import {
   adminAnnouncementCreateRequestSchema,
@@ -11,10 +12,11 @@ import {
   adminAnnouncementUpdateRequestSchema,
   announcementRefParamSchema,
   createAdminAnnouncementsRpc,
+  publicationCommandRequestSchema,
 } from "@off-r39x/api-contract";
 import type { PrincipalStore, TokenVerifier } from "@off-r39x/auth";
 import type { AuditWriteFailureMetrics } from "@off-r39x/observability";
-import type { Context } from "hono";
+import type { Context, Next } from "hono";
 import { z } from "zod";
 import { type ApiEnvironment, ApiFailure } from "../failure.ts";
 import { requireTransportIdempotency } from "../middleware/idempotency.ts";
@@ -35,8 +37,10 @@ import {
 } from "../rate-limit.ts";
 import {
   type AdminAnnouncementMutationResult,
+  type AdminAnnouncementPublicationCommand,
   type AnnouncementAdminStore,
   type CapabilityDenialStore,
+  changeAdminAnnouncementPublication,
   createAdminAnnouncement,
   listAdminAnnouncements,
   readAdminAnnouncement,
@@ -50,6 +54,13 @@ const announcementCursor = defineListCursor({
   keys: z.tuple([z.string().regex(MICROSECOND_UTC).nullable()]),
 });
 
+type MutationOperationId =
+  | "API-ADM-CNT-011"
+  | "API-ADM-CNT-012"
+  | "API-ADM-CNT-013"
+  | "API-ADM-CNT-014"
+  | "API-ADM-CNT-016";
+
 // The key schema above guarantees a string or null; the check narrows the type the cursor codec widens to a scalar.
 function sortKeyOf(keys: readonly unknown[]): string | null {
   const [key] = keys;
@@ -60,9 +71,9 @@ function sortKeyOf(keys: readonly unknown[]): string | null {
 export interface AdminAnnouncementsRouteDependencies {
   readonly app: {
     readonly auth?: { verifier: TokenVerifier; store: PrincipalStore } | undefined;
-    /** API-ADM-CNT-011 / 012: Stage 3. Absent => the mutations fail closed (503). */
+    /** API-ADM-CNT-011 to 014 and 016: Stage 3. Absent => the mutations fail closed (503). */
     readonly rateLimit?: AppRateLimit | undefined;
-    /** API-ADM-CNT-009 to 012. Absent => the routes fail closed (503). */
+    /** API-ADM-CNT-009 to 014 and 016. Absent => the routes fail closed (503). */
     readonly announcementAdmin?: AnnouncementAdminStore | undefined;
     /** SPEC-160 §36.3: the Audit of a Capability denial. Absent => the routes fail closed (503). */
     readonly capabilityDenials?: CapabilityDenialStore | undefined;
@@ -76,7 +87,7 @@ export interface AdminAnnouncementsRouteDependencies {
 
 /**
  * SPEC-110 §46 / §46.1. A mutation: the guard (503, token, Principal, Email, `public_content.manage`), the body (415 / 400),
- * [update: the path reference (400)], Stage 3 (update: on `announcement_ref`; a create has no resource reference), the
+ * [update and commands: the path reference (400)], Stage 3 (on `announcement_ref`; a create has no resource reference), the
  * Idempotency-Key and the store. An Audit Event that cannot be written is logged and counted once and the answer stays what
  * the failure gives (503 or 500).
  *
@@ -125,11 +136,10 @@ export function createAdminAnnouncementsRoutes(dependencies: AdminAnnouncementsR
     if (!parsed.success) throw new ApiFailure("VALIDATION_FAILED");
     return parsed.data;
   };
+  const commandBodyOf = (c: Context<ApiEnvironment>) =>
+    publicationCommandRequestSchema.parse(c.get("validatedJson"));
   /** The claim and the Actor of a mutation; the Idempotency-Key middleware of the same Operation has run. */
-  const contextOf = (
-    c: Context<ApiEnvironment>,
-    operationId: "API-ADM-CNT-011" | "API-ADM-CNT-012",
-  ) => {
+  const contextOf = (c: Context<ApiEnvironment>, operationId: MutationOperationId) => {
     const transport = c.get("transportIdempotency");
     if (transport?.operationId !== operationId) throw new ApiFailure("INTERNAL_ERROR");
     return {
@@ -149,7 +159,7 @@ export function createAdminAnnouncementsRoutes(dependencies: AdminAnnouncementsR
   // SPEC-110 §50 / API-ADM-READ-004: a 500 carries no value of the row and writes no Audit Event.
   const answerOf = (
     c: Context<ApiEnvironment>,
-    operationId: "API-ADM-CNT-011" | "API-ADM-CNT-012",
+    operationId: MutationOperationId,
     result: AdminAnnouncementMutationResult,
   ) => {
     switch (result.kind) {
@@ -179,6 +189,45 @@ export function createAdminAnnouncementsRoutes(dependencies: AdminAnnouncementsR
         );
     }
   };
+  /** API-ADM-CNT-013 / 014 / 016: the chain of the update; a NOOP and a replay are 200 as a transition is. */
+  const commandRoute = (
+    operationId: "API-ADM-CNT-013" | "API-ADM-CNT-014" | "API-ADM-CNT-016",
+    command: AdminAnnouncementPublicationCommand["command"],
+  ) => ({
+    guard: guard(operationId, {
+      ready: mutationReady,
+      denialTargetRef: (c) => c.req.param("announcement_ref") ?? null,
+    }),
+    body: validateJson(publicationCommandRequestSchema),
+    param: async (c: Context<ApiEnvironment>, next: Next) => {
+      referenceOf(c);
+      await next();
+    },
+    admission: async (c: Context<ApiEnvironment>, next: Next) => {
+      const announcementRef = referenceOf(c);
+      await stageThree(() => ({ announcement_ref: announcementRef }))(c, async () => {
+        await requireTransportIdempotency(operationId, () => ({
+          params: { announcement_ref: announcementRef },
+          query: {},
+          body: commandBodyOf(c),
+        }))(c, next);
+      });
+    },
+    command: async (c: Context<ApiEnvironment>) => {
+      const context = contextOf(c, operationId);
+      const { expected_updated_at: expectedUpdatedAt } = commandBodyOf(c);
+      return answerOf(
+        c,
+        operationId,
+        await changeAdminAnnouncementPublication(storeOf(), {
+          ...context,
+          announcementRef: referenceOf(c),
+          command,
+          expectedUpdatedAt,
+        }),
+      ).data;
+    },
+  });
   return createAdminAnnouncementsRpc<ApiEnvironment>({
     requestId: (c) => c.get("requestId"),
     list: {
@@ -302,5 +351,8 @@ export function createAdminAnnouncementsRoutes(dependencies: AdminAnnouncementsR
         ).data;
       },
     },
+    publish: commandRoute("API-ADM-CNT-013", "publish"),
+    archive: commandRoute("API-ADM-CNT-014", "archive"),
+    restoreDraft: commandRoute("API-ADM-CNT-016", "restore-draft"),
   });
 }
