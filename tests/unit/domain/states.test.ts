@@ -71,6 +71,7 @@ describe("TC-DEV-TS-010-002 canonical state constants", () => {
     // isAllowedPublicationTransition and publicationSourcesOf (plus the types PublicationTransition and PublicationSourceOf).
     // PR-L2-5d-3 adds the Sponsor Logo publication actions (SPEC-110 §47.1, SPEC-030 section 8.2):
     // SPONSOR_LOGO_PUBLICATION_ACTIONS and sponsorLogoPublicationTargetOf.
+    // UCR-030-008 adds the Event name rule (SPEC-030 BR-EVT-006): isSingleLineEventName.
     expect(Object.keys(domain).sort()).toEqual(
       [
         ...Object.keys(canonical),
@@ -88,6 +89,7 @@ describe("TC-DEV-TS-010-002 canonical state constants", () => {
         "evaluatePurchaseEligibility",
         "isAllowedPublicationTransition",
         "isSaleName",
+        "isSingleLineEventName",
         "isWithinSaleAmountLimit",
         "normalizeDisplayName",
         "normalizeSaleName",

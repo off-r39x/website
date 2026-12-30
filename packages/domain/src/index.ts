@@ -1,5 +1,6 @@
 export { assertNever } from "./assert-never.ts";
 export * from "./checkout-session.ts";
+export * from "./event-name.ts";
 export * from "./order-purpose.ts";
 export * from "./profile.ts";
 export * from "./publication.ts";

@@ -26,6 +26,13 @@ export const adminEventQuerySchema = z.strictObject({});
 // Nothing is trimmed, normalised or sanitized (UCR-110-030).
 const eventText = z.string().refine((value) => !/\p{Cs}/u.test(value) && !value.includes("\u0000"));
 
+// SPEC-030 BR-EVT-006 (UCR-030-008, API-ADM-CNT-002 Name): the Event name holds no CR (U+000D) and no LF (U+000A); a
+// violation is 400 VALIDATION_FAILED and is never removed or replaced. Other characters are not judged here. The same
+// condition is the domain rule isSingleLineEventName (this package does not depend on @off-r39x/domain). The database
+// CHECK ck_events_name_single_line (SPEC-100 section 13.1), the last line of defence, comes in a later migration that is
+// released after this validation (SPEC-180 INF-RBK-002: the previous API must not meet the new CHECK).
+const eventName = eventText.min(1).refine((value) => !/[\r\n]/.test(value));
+
 // An Event time the database can store: the canonical instant in the years 0001-9999. PostgreSQL `timestamptz` has no year 0000,
 // so that year is a 400 rather than a failed write (UCR-110-030).
 const eventTime = isoUtcTimestampSchema.refine((value) => !value.startsWith("0000-"));
@@ -36,7 +43,7 @@ const eventTime = isoUtcTimestampSchema.refine((value) => !value.startsWith("000
  */
 export const adminEventUpdateRequestSchema = z
   .strictObject({
-    name: eventText.min(1).optional(),
+    name: eventName.optional(),
     summary: eventText.nullable().optional(),
     starts_at: eventTime.nullable().optional(),
     ends_at: eventTime.nullable().optional(),

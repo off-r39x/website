@@ -76,11 +76,19 @@ describe("TC-API-ADM-CNT-002-001 the body of the Event PATCH is a strict object 
     for (const body of [null, [], "name", 1]) expect(accepts(body), String(body)).toBe(false);
   });
 
-  it("TC-API-ADM-CNT-002-001 (e) a lone surrogate and U+0000 are refused in every text field and name; line feed, tab, other controls, a surrogate pair and markup are accepted unchanged", () => {
+  it("TC-API-ADM-CNT-002-001 (e) a lone surrogate and U+0000 are refused in every text field and name; line feed, tab, other controls, a surrogate pair and markup are accepted unchanged (in name, CR and LF are refused instead: BR-EVT-006, TC-API-ADM-CNT-002-013)", () => {
     for (const field of ["name", ...TEXT_FIELDS]) {
-      for (const bad of ["\uD800", "a\uDC00b", "a\u0000b"])
+      // UCR-030-008: the name holds no CR or LF (SPEC-110 API-ADM-CNT-002 Name); the other text fields keep them.
+      const lineBreaks = ["a\nb", "a\rb"];
+      for (const bad of ["\uD800", "a\uDC00b", "a\u0000b", ...(field === "name" ? lineBreaks : [])])
         expect(accepts({ [field]: bad }), `${field} ${JSON.stringify(bad)}`).toBe(false);
-      for (const good of ["a\nb", "a\tb", "a\u0007b", "\u{1F600}", "<script>alert(1)</script>"])
+      for (const good of [
+        ...(field === "name" ? [] : lineBreaks),
+        "a\tb",
+        "a\u0007b",
+        "\u{1F600}",
+        "<script>alert(1)</script>",
+      ])
         expect(output({ [field]: good }), `${field} ${JSON.stringify(good)}`).toEqual({
           [field]: good,
         });
