@@ -36,22 +36,24 @@ import { testSessionOptions } from "../harness/db/session-options.ts";
 // TST-DB-001).
 //
 // The old build is reproduced without a production test hook: its migration set is a temporary copy of the repository
-// migrations before the Event name file (readiness runs with that directory as cwd), and its required catalog is the
-// current one without the new constraint row (catalogBeforeEventNameMigration). It is derived rather than a fixed
-// fixture so that the scenario holds whichever other open migration numbered before it merges first; the first case
-// proves that it equals a database migrated up to the file before exactly. A later migration that changes the schema
-// contract breaks that equality, and its PR replaces the derivation with the fixed fixture of the build before this file. The next release applies the migrations up to that file only, from
-// its own temporary copy. The file is found by its name after the number, not by the number "0025".
+// migrations before the Event name file, which ends with 0024 (readiness runs with that directory as cwd), and its
+// required catalog is the fixed fixture fixtures/db/required-catalog-0024.json (schema-contract.json as the 0024
+// release shipped it), so a later migration that changes the schema contract does not change this expectation; the
+// first case proves that it equals a database migrated up to the file before exactly. The next release applies the
+// migrations up to that file only, from its own temporary copy. The file is found by its name after the number, not by
+// the number "0025".
+
+const OLD_FIXTURE = "fixtures/db/required-catalog-0024.json";
+const OLD_LAST_MIGRATION = "0024_sale_name_amount_limits.sql";
 
 vi.mock("../../packages/db/src/schema-contract.ts", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../packages/db/src/schema-contract.ts")>();
-  const { catalogBeforeEventNameMigration } = await import("../harness/db/event-name-migration.ts");
-  return {
-    ...actual,
-    requiredCatalog: catalogBeforeEventNameMigration(
-      actual.requiredCatalog as unknown as Record<string, unknown[][]>,
-    ),
-  };
+  const { readFileSync } = await import("node:fs");
+  const { resolve: resolvePath } = await import("node:path");
+  // cwd is tests/ (the backend runner), as REPO_MIGRATIONS assumes.
+  // The path is repeated here because vi.mock is hoisted above OLD_FIXTURE.
+  const fixture = resolvePath(process.cwd(), "fixtures/db/required-catalog-0024.json");
+  return { ...actual, requiredCatalog: JSON.parse(readFileSync(fixture, "utf8")) };
 });
 
 const sourceUrl = process.env.TEST_DATABASE_URL;
@@ -158,16 +160,11 @@ describe("the build before the Event name migration stays Ready after ck_events_
     const next = eventNameMigrationIndex(names);
     // The old build: every migration before the Event name file, whatever its number.
     const oldNames = next < 0 ? names : names.slice(0, next);
-    // The guard names migrations released before this one (0023 grants only; 0024 adds the sale limit CHECKs, so the
-    // derived old catalog includes them); it is not a claim that either is the last one.
-    for (const released of [
-      "0023_confirmation_review_grants.sql",
-      "0024_sale_name_amount_limits.sql",
-    ])
-      if (!oldNames.includes(released))
-        throw new Error(
-          `the old build must hold ${released}, a migration released before this one`,
-        );
+    // The fixed catalog is the one of the 0024 release, so the old build must end with 0024.
+    if (oldNames.at(-1) !== OLD_LAST_MIGRATION)
+      throw new Error(
+        `the old build must end with ${OLD_LAST_MIGRATION}, the release of ${OLD_FIXTURE}`,
+      );
     oldVersions = oldNames.map((file) => file.slice(0, -4));
     oldRoot = await copyMigrationSet("r39x-evtname-old-", oldNames);
     // The next release is the one that brings the Event name migration, and nothing after it. Until it exists the
