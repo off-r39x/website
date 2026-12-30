@@ -57,6 +57,7 @@ export {
 } from "./checkout-activation.ts";
 export { type ConstraintTable, resolveConstraintViolation } from "./constraint-violation.ts";
 export {
+  changeFaqItemPublication,
   createFaqItem,
   type FaqClaim,
   type FaqCreateCommand,
@@ -66,6 +67,7 @@ export {
   type FaqListItemRecord,
   type FaqListPosition,
   type FaqMutationResult,
+  type FaqPublicationCommandInput,
   type FaqReadResult,
   type FaqState,
   type FaqUpdateCommand,

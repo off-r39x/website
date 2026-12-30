@@ -8,7 +8,7 @@ import type { DirectorySourceMapping } from "./directory.ts";
 import { sqlState } from "./errors.ts";
 import { computeMigrationSetHash, migrationIdentities } from "./migrations.ts";
 import { databaseLogger, logDatabase } from "./observability.ts";
-import { catalogQuery, requiredCatalog } from "./schema-contract.ts";
+import { catalogReadQuery, requiredCatalog } from "./schema-contract.ts";
 
 type JournalRow = { version: string; source_hash: string };
 
@@ -93,16 +93,45 @@ export function catalogSatisfies(
 const JOURNAL_QUERY =
   'SELECT version, source_hash FROM app.schema_migrations ORDER BY version COLLATE "C"';
 
+/** The live catalog last received, by its digest. It holds what was read, never a verdict. */
+export type CatalogCache = { held?: { readonly digest: string; readonly catalog: unknown } };
+
+// The database digests the live catalog on every read, so a held catalog is used only when it equals
+// the one that read observed; a changed catalog is always transferred.
+async function readCatalog(
+  client: Pick<PoolClient, "query">,
+  cache: CatalogCache,
+): Promise<unknown> {
+  const held = cache.held;
+  const row = (await client.query(catalogReadQuery, [held?.digest ?? null])).rows[0];
+  if (held && row.digest === held.digest) return held.catalog;
+  cache.held = { digest: row.digest, catalog: row.catalog };
+  return row.catalog;
+}
+
+// One entry per pool: every check of a process shares its pool.
+const catalogCaches = new WeakMap<Pool, CatalogCache>();
+function catalogCacheOf(pool: Pool): CatalogCache {
+  let cache = catalogCaches.get(pool);
+  if (!cache) {
+    cache = {};
+    catalogCaches.set(pool, cache);
+  }
+  return cache;
+}
+
 /**
  * Reads journal, catalog, journal as three separate statements outside an explicit transaction
  * (a transaction would not help: pg_get_* functions read the latest catalog, and REPEATABLE READ
  * would only make both journal reads the same snapshot). runMigrations COMMITs the DDL and the
  * journal row in one transaction, so reading the journal first and last detects a COMMIT in
  * between. Two equal journals are consistent. A differing journal or a 55P03 is retried within
- * the SPEC-150 section 11 55P03 budget shared by all causes.
+ * the SPEC-150 section 11 55P03 budget shared by all causes. An unchanged catalog is taken from
+ * `cache` instead of being transferred again.
  */
 export async function readSchemaState(
   client: Pick<PoolClient, "query">,
+  cache: CatalogCache = {},
 ): Promise<
   { status: "consistent"; journal: JournalRow[]; catalog: unknown } | { status: "exhausted" }
 > {
@@ -112,7 +141,7 @@ export async function readSchemaState(
     let consistent: { journal: JournalRow[]; catalog: unknown } | undefined;
     try {
       const before = (await client.query(JOURNAL_QUERY)).rows as JournalRow[];
-      const catalog = (await client.query(catalogQuery)).rows[0].catalog;
+      const catalog = await readCatalog(client, cache);
       const after = (await client.query(JOURNAL_QUERY)).rows as JournalRow[];
       if (isDeepStrictEqual(before, after)) consistent = { journal: before, catalog };
     } catch (error) {
@@ -270,7 +299,7 @@ export async function checkReadiness(
       )
     ).rows;
     fail("extensions", extensions.length === 2);
-    const schemaState = await readSchemaState(client);
+    const schemaState = await readSchemaState(client, catalogCacheOf(pool));
     const migrations = await migrationIdentities();
     if (!expected.migrationSetHash) failures.push("release_migration_hash_missing");
     else

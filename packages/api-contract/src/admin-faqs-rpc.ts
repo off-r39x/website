@@ -1,6 +1,7 @@
 import { type Context, type Env, Hono, type MiddlewareHandler } from "hono";
 import type { z } from "zod";
 import { envelope } from "./envelope.ts";
+import type { publicationCommandRequestSchema } from "./schemas/admin-content-common.ts";
 import {
   type AdminFaqDetail,
   type AdminFaqList,
@@ -16,14 +17,27 @@ type FaqListQueryInput = { in: { query?: z.input<typeof faqListQuerySchema> } };
 // Only `in` is declared, as for the other bodies (validateJson stores the parsed body outside Hono's validated data).
 type FaqCreateInput = { in: { json: z.input<typeof adminFaqCreateRequestSchema> } };
 type FaqUpdateInput = { in: { json: z.input<typeof adminFaqUpdateRequestSchema> } };
+type FaqCommandInput = { in: { json: z.input<typeof publicationCommandRequestSchema> } };
 const FAQS = "/api/v1/admin/faqs";
 const FAQ = "/api/v1/admin/faqs/:faq_ref";
+const FAQ_PUBLISH = "/api/v1/admin/faqs/:faq_ref/publish";
+const FAQ_ARCHIVE = "/api/v1/admin/faqs/:faq_ref/archive";
+const FAQ_RESTORE_DRAFT = "/api/v1/admin/faqs/:faq_ref/restore-draft";
+
+/** One command POST: the chain of an update, with the body `{ expected_updated_at }`. */
+type FaqCommandRoute<E extends Env, P extends string> = {
+  guard: MiddlewareHandler<E>;
+  body: MiddlewareHandler<E, P, FaqCommandInput>;
+  param: MiddlewareHandler<E>;
+  admission: MiddlewareHandler<E>;
+  command: (c: Context<E, P, FaqCommandInput>) => Promise<AdminFaqDetail>;
+};
 
 /**
  * SPEC-110 §46: the Administrator's FAQ Operations: API-ADM-CNT-003 (the list), API-ADM-CNT-004 (the detail),
- * API-ADM-CNT-005 (create) and API-ADM-CNT-006 (update). The server mounts this same builder (DEV-API-002). Each mutation takes
- * `guard`, the request check (`body`, and `param` for the update), `admission` (Stage 3 and the Idempotency-Key) and then the
- * handler.
+ * API-ADM-CNT-005 (create), API-ADM-CNT-006 (update), API-ADM-CNT-007 (publish), API-ADM-CNT-008 (archive) and
+ * API-ADM-CNT-015 (restore-draft). The server mounts this same builder (DEV-API-002). Each mutation takes `guard`, the request
+ * check (`body`, and `param` where the path names a row), `admission` (Stage 3 and the Idempotency-Key) and then the handler.
  */
 export function createAdminFaqsRpc<E extends Env>(dependencies: {
   requestId: (c: Context<E>) => string;
@@ -55,6 +69,12 @@ export function createAdminFaqsRpc<E extends Env>(dependencies: {
     admission: MiddlewareHandler<E>;
     update: (c: Context<E, typeof FAQ, FaqUpdateInput>) => Promise<AdminFaqDetail>;
   };
+  /** API-ADM-CNT-007. */
+  publish: FaqCommandRoute<E, typeof FAQ_PUBLISH>;
+  /** API-ADM-CNT-008. */
+  archive: FaqCommandRoute<E, typeof FAQ_ARCHIVE>;
+  /** API-ADM-CNT-015. */
+  restoreDraft: FaqCommandRoute<E, typeof FAQ_RESTORE_DRAFT>;
 }) {
   return new Hono<E>()
     .get(
@@ -103,6 +123,51 @@ export function createAdminFaqsRpc<E extends Env>(dependencies: {
           envelope(
             adminFaqDetailSchema,
             await dependencies.update.update(c),
+            dependencies.requestId(c),
+          ),
+        ),
+    )
+    .post(
+      FAQ_PUBLISH,
+      dependencies.publish.guard,
+      dependencies.publish.body,
+      dependencies.publish.param,
+      dependencies.publish.admission,
+      async (c: Context<E, typeof FAQ_PUBLISH, FaqCommandInput>) =>
+        c.json(
+          envelope(
+            adminFaqDetailSchema,
+            await dependencies.publish.command(c),
+            dependencies.requestId(c),
+          ),
+        ),
+    )
+    .post(
+      FAQ_ARCHIVE,
+      dependencies.archive.guard,
+      dependencies.archive.body,
+      dependencies.archive.param,
+      dependencies.archive.admission,
+      async (c: Context<E, typeof FAQ_ARCHIVE, FaqCommandInput>) =>
+        c.json(
+          envelope(
+            adminFaqDetailSchema,
+            await dependencies.archive.command(c),
+            dependencies.requestId(c),
+          ),
+        ),
+    )
+    .post(
+      FAQ_RESTORE_DRAFT,
+      dependencies.restoreDraft.guard,
+      dependencies.restoreDraft.body,
+      dependencies.restoreDraft.param,
+      dependencies.restoreDraft.admission,
+      async (c: Context<E, typeof FAQ_RESTORE_DRAFT, FaqCommandInput>) =>
+        c.json(
+          envelope(
+            adminFaqDetailSchema,
+            await dependencies.restoreDraft.command(c),
             dependencies.requestId(c),
           ),
         ),

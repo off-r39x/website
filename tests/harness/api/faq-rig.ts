@@ -13,6 +13,9 @@
 // PR-L2-5b-2 adds the create and update half (API-ADM-CNT-005 / 006): `create(input)` and `update(input)`, declared here
 // from the plan (v1.4.0 step 3, the form of the Announcement rig) before the production port exists. The plan names the two
 // functions; this file names the input fields and the result words (`status`, the row as `faq`, the wire keys in `changes`).
+//
+// PR-L2-5b-3 adds the publication half (API-ADM-CNT-007 / 008 / 015): `changePublication(input)`, declared here from the
+// plan (v1.5.0 step 2) before the production port exists.
 import { z } from "zod";
 import { keyDigest, requestDigest } from "../../../apps/api/src/api/middleware/idempotency.ts";
 import {
@@ -243,6 +246,66 @@ export const expectedUpdateClaim = (
   }),
 });
 
+// ---- PR-L2-5b-3: the publication commands (plan v1.5.0 steps 2 and 4) ----------------------------------------------
+
+export type FaqPublicationCommandLike = "publish" | "archive" | "restore-draft";
+
+/** SPEC-030 §8.2 / SPEC-110 §46: each command's Operation and target state. */
+export const FAQ_PUBLICATION_COMMAND_CASES = [
+  { command: "publish", operationId: "API-ADM-CNT-007", target: "PUBLISHED" },
+  { command: "archive", operationId: "API-ADM-CNT-008", target: "ARCHIVED" },
+  { command: "restore-draft", operationId: "API-ADM-CNT-015", target: "DRAFT" },
+] as const;
+const publicationCaseOf = (command: FaqPublicationCommandLike) => {
+  const found = FAQ_PUBLICATION_COMMAND_CASES.find((candidate) => candidate.command === command);
+  if (!found) throw new RangeError("unknown command");
+  return found;
+};
+export const faqPublicationPath = (command: FaqPublicationCommandLike, faqRef: string): string =>
+  `${FAQ_PATH}/${faqRef}/${command}`;
+
+export interface FaqPublicationInputLike {
+  claim: FaqTransportClaimLike;
+  actorProfileRef: string;
+  /** Lower case. */
+  faqRef: string;
+  command: FaqPublicationCommandLike;
+  /** The `expected_updated_at` as received. */
+  expectedUpdatedAt: string;
+  audit: FaqAuditContextLike;
+  acceptsDetail: AcceptsFaqLike;
+}
+export type FaqPublicationResultLike =
+  | { status: "transitioned" | "unchanged" | "replay"; faq: FaqDetailRecord }
+  | {
+      status:
+        | "reused"
+        | "not_found"
+        | "state_conflict"
+        | "stored_value_invalid"
+        | "commit_unknown"
+        | "unavailable";
+    }
+  | FaqAuditFailureLike;
+
+/** The claim of a command: the path reference (lower case) and the validated body, under the command's Operation. */
+export const expectedPublicationClaim = (
+  command: FaqPublicationCommandLike,
+  faqRef: string,
+  body: Record<string, unknown>,
+  key: string = KEY,
+  profileRef: string = PROFILE_REF,
+): FaqTransportClaimLike => ({
+  principalProfileRef: profileRef,
+  operationId: publicationCaseOf(command).operationId,
+  keyDigest: keyDigest(key),
+  requestDigest: requestDigest({
+    params: { faq_ref: faqRef.toLowerCase() },
+    query: {},
+    body,
+  }),
+});
+
 export type FaqFaultPoint = "FP.DB.INSIDE_STATEMENT" | "FAQ.STORE_THROWS" | "FAQ.STATEMENT_TIMEOUT";
 
 export interface RecordingFaqItemStore {
@@ -263,6 +326,11 @@ export interface RecordingFaqItemStore {
   update(input: FaqUpdateInputLike): Promise<FaqUpdateResultLike>;
   setCreate(result: FaqCreateResultLike | undefined): void;
   setUpdate(result: FaqUpdateResultLike | undefined): void;
+  /** Every call of `changePublication`, in order (the function is kept as given). */
+  readonly publicationCalls: FaqPublicationInputLike[];
+  /** By default `transitioned`: the FAQ with the reference of the input, in the command's target state. */
+  changePublication(input: FaqPublicationInputLike): Promise<FaqPublicationResultLike>;
+  setPublication(result: FaqPublicationResultLike | undefined): void;
   /** Makes `list` answer this whatever the input is (`undefined` restores the store behaviour). */
   setList(result: FaqListLike | undefined): void;
   setRead(result: FaqReadLike | undefined): void;
@@ -282,7 +350,11 @@ export function createRecordingFaqItemStore(
   const updateCalls: FaqUpdateInputLike[] = [];
   let createResult: FaqCreateResultLike | undefined;
   let updateResult: FaqUpdateResultLike | undefined;
-  const copyInput = <T extends FaqCreateInputLike | FaqUpdateInputLike>(input: T): T => {
+  const publicationCalls: FaqPublicationInputLike[] = [];
+  let publicationResult: FaqPublicationResultLike | undefined;
+  const copyInput = <T extends FaqCreateInputLike | FaqUpdateInputLike | FaqPublicationInputLike>(
+    input: T,
+  ): T => {
     const { acceptsDetail, claim, ...rest } = input;
     return {
       ...structuredClone(rest),
@@ -322,6 +394,23 @@ export function createRecordingFaqItemStore(
       updateCalls.push(copyInput(input));
       if (updateResult !== undefined) return structuredClone(updateResult);
       return { status: "updated", faq: faqRecord(1, { ...input.changes, faq_ref: input.faqRef }) };
+    },
+    publicationCalls,
+    setPublication: (result) => {
+      publicationResult = result === undefined ? undefined : structuredClone(result);
+    },
+    async changePublication(input) {
+      publicationCalls.push(copyInput(input));
+      if (publicationResult !== undefined) return structuredClone(publicationResult);
+      const { target } = publicationCaseOf(input.command);
+      return {
+        status: "transitioned",
+        faq: faqRecord(1, {
+          faq_ref: input.faqRef,
+          state: target,
+          published_at: target === "PUBLISHED" ? "2026-12-02T00:00:01.456Z" : null,
+        }),
+      };
     },
     setList: (result) => {
       listResult = result === undefined ? undefined : structuredClone(result);
@@ -408,6 +497,8 @@ export interface FaqRigOptions {
   readonly omitDenials?: boolean;
   readonly omitCursorKey?: boolean;
   readonly denialMode?: CapabilityDenialMode;
+  /** Pass no `rateLimit` to createApp (fail closed). */
+  readonly omitRateLimit?: boolean;
   /** The `auditWriteFailures` port: a recording one by default, `null` passes none. */
   readonly auditWriteFailures?: RecordingAuditWriteFailureMetrics | null;
 }
@@ -442,6 +533,22 @@ export interface FaqRig extends Omit<OwnerOrderRig, "store" | "list" | "get"> {
     key?: string | null,
     headers?: Record<string, string | undefined>,
   ): Promise<Response>;
+  /** POST /api/v1/admin/faqs/{ref}/{command} with the Bearer token, the Origin, JSON and `Idempotency-Key: key`. */
+  publicationRequest(
+    command: FaqPublicationCommandLike,
+    faqRef: string,
+    body: unknown,
+    key?: string | null,
+    headers?: Record<string, string | undefined>,
+  ): Promise<Response>;
+  /** The same with the body text as given. */
+  publicationRaw(
+    command: FaqPublicationCommandLike,
+    faqRef: string,
+    text: string | Uint8Array<ArrayBuffer>,
+    key?: string | null,
+    headers?: Record<string, string | undefined>,
+  ): Promise<Response>;
   /** The Stage 3 counters written for the resource rule of `admin_mutation`. */
   stage3Keys(): string[];
 }
@@ -458,6 +565,7 @@ export function faqRig(options: FaqRigOptions = {}): FaqRig {
       ...(options.omitStore ? {} : { faqItems: faqs }),
       ...(options.omitDenials ? {} : { capabilityDenials: denials }),
       ...(options.auditWriteFailures === null ? {} : { auditWriteFailures }),
+      ...(options.omitRateLimit ? { rateLimit: undefined } : {}),
     },
   });
   const createRaw: FaqRig["createRaw"] = (text, key = KEY, headers = {}) =>
@@ -465,6 +573,18 @@ export function faqRig(options: FaqRigOptions = {}): FaqRig {
   const updateRaw: FaqRig["updateRaw"] = (faqRef, text, key = KEY, headers = {}) =>
     base.send(faqDetailPath(faqRef), {
       method: "PATCH",
+      headers: mutationHeaders(key, headers),
+      body: text,
+    });
+  const publicationRaw: FaqRig["publicationRaw"] = (
+    command,
+    faqRef,
+    text,
+    key = KEY,
+    headers = {},
+  ) =>
+    base.send(faqPublicationPath(command, faqRef), {
+      method: "POST",
       headers: mutationHeaders(key, headers),
       body: text,
     });
@@ -477,6 +597,9 @@ export function faqRig(options: FaqRigOptions = {}): FaqRig {
     readFaq: (faqRef, headers = bearer) => base.send(faqDetailPath(faqRef), { headers }),
     createRaw,
     updateRaw,
+    publicationRaw,
+    publicationRequest: (command, faqRef, body, key, headers) =>
+      publicationRaw(command, faqRef, JSON.stringify(body), key, headers),
     createRequest: (body, key, headers) => createRaw(JSON.stringify(body), key, headers),
     updateRequest: (faqRef, body, key, headers) =>
       updateRaw(faqRef, JSON.stringify(body), key, headers),
