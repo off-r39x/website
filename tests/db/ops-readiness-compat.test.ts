@@ -15,7 +15,11 @@ import {
 } from "../../packages/db/src/index.ts";
 import { observeDatabase } from "../../packages/db/src/observability.ts";
 import { catalogSatisfies, type ReadinessExpectations } from "../../packages/db/src/readiness.ts";
-import { catalogQuery, requiredCatalog } from "../../packages/db/src/schema-contract.ts";
+import {
+  catalogQuery,
+  catalogReadQuery,
+  requiredCatalog,
+} from "../../packages/db/src/schema-contract.ts";
 import { installSyntheticDirectory, prepareFoundationDatabase } from "../harness/db/foundation.ts";
 import { readinessErrorCodes, readinessFailures } from "../harness/db/readiness-events.ts";
 import { testSessionOptions } from "../harness/db/session-options.ts";
@@ -256,6 +260,8 @@ function observe(pool: Pool): LogEvent[] {
 function instrument(pool: Pool, afterCatalog?: (n: number) => Promise<void>) {
   const statements: string[] = [];
   let catalogReads = 0;
+  /** One entry per catalog statement: whether its row carried the catalog body. */
+  const transferred: boolean[] = [];
   const textOf = (arg: unknown): string =>
     typeof arg === "string" ? arg : String((arg as { text?: string })?.text ?? "");
   const wrapClient = (client: PoolClient): PoolClient =>
@@ -266,8 +272,10 @@ function instrument(pool: Pool, afterCatalog?: (n: number) => Promise<void>) {
             const sql = textOf(args[0]);
             statements.push(sql);
             const result = await (target.query as (...a: unknown[]) => Promise<unknown>)(...args);
-            if (sql === catalogQuery) {
+            if (sql === catalogReadQuery) {
               catalogReads++;
+              const row = (result as { rows: { catalog: unknown }[] }).rows[0];
+              transferred.push(row?.catalog !== null);
               if (afterCatalog) await afterCatalog(catalogReads);
             }
             return result;
@@ -289,6 +297,7 @@ function instrument(pool: Pool, afterCatalog?: (n: number) => Promise<void>) {
     pool: proxy,
     journalReads: () => statements.filter((sql) => sql.includes("app.schema_migrations")).length,
     catalogReads: () => catalogReads,
+    transferred,
     statements,
   };
 }
@@ -650,6 +659,66 @@ describe("readiness when the journal is behind or the set is the same (real Post
         expect(await oldBuildReadiness(scenario, pool)).toEqual({ ready: true, failures: [] });
       } finally {
         await pool.end();
+        await scenario.close();
+      }
+    },
+    TIMEOUT,
+  );
+});
+
+describe("readiness transfers an unchanged catalog once (real PostgreSQL 17)", () => {
+  it(
+    "TC-INF-HLT-006-029 INF-HLT-006 later checks of a pool receive only the digest, and drift without a journal row is still detected and cleared",
+    async () => {
+      const scenario = await createScenario({ expanded: false });
+      const real = readinessPool(scenario);
+      const { pool, transferred } = instrument(real);
+      const events = observe(pool);
+      const check = async () => {
+        transferred.length = 0;
+        const result = await oldBuildReadiness(scenario, pool);
+        return { result, transferred: [...transferred] };
+      };
+      const READY = { ready: true, failures: [] };
+      try {
+        expect(await check()).toEqual({ result: READY, transferred: [true] });
+        expect(await check()).toEqual({ result: READY, transferred: [false] });
+
+        // Drift outside a migration (no journal row): detected by the next check, and by the one after
+        // it, which gets the drifted catalog's digest only.
+        await scenario.setup.query(
+          "ALTER TABLE app.business_profiles ALTER COLUMN created_at DROP DEFAULT",
+        );
+        for (const body of [true, false]) {
+          events.length = 0;
+          const drifted = await check();
+          expect(drifted.transferred).toEqual([body]);
+          expect(drifted.result.ready).toBe(false);
+          expect(drifted.result.failures).toEqual(["release_schema_contract"]);
+          expect(readinessErrorCodes(events)).toEqual(["READINESS_RELEASE_SCHEMA_CONTRACT"]);
+        }
+
+        // Putting the default back restores the required catalog.
+        const required = (requiredCatalog.columns as unknown[][]).find(
+          (column) => column[0] === "business_profiles" && column[1] === "created_at",
+        );
+        await scenario.setup.query(
+          `ALTER TABLE app.business_profiles ALTER COLUMN created_at SET DEFAULT ${String(required?.[6])}`,
+        );
+        expect(await check()).toEqual({ result: READY, transferred: [true] });
+        expect(await check()).toEqual({ result: READY, transferred: [false] });
+
+        // Another pool (another process) holds nothing yet.
+        const otherReal = readinessPool(scenario);
+        try {
+          const other = instrument(otherReal);
+          expect(await oldBuildReadiness(scenario, other.pool)).toEqual(READY);
+          expect(other.transferred).toEqual([true]);
+        } finally {
+          await otherReal.end();
+        }
+      } finally {
+        await real.end();
         await scenario.close();
       }
     },

@@ -101,7 +101,9 @@ bigint-mode tables; reviewed SQL lives in `migrations/`.
    column without default, identity or generation added to a required table
    (SPEC-180 INF-HLT-006). It reads journal, catalog, journal outside a transaction and judges
    only when both journal reads agree, retrying within the SPEC-150 55P03 budget;
-   an exhausted budget is a `release_schema_contract` failure.
+   an exhausted budget is a `release_schema_contract` failure. The database digests the
+   catalog on every read and sends its body only when it differs from the one the pool
+   last received, so repeated checks do not transfer it again.
    `computeMigrationSetHash()` returns
    the release set identity using sorted filename, NUL, source bytes, NUL.
 

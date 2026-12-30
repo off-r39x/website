@@ -119,12 +119,15 @@ export type {
   FaqDetailRow,
   FaqItemCreateInput,
   FaqItemCreateResult,
+  FaqItemPublicationInput,
+  FaqItemPublicationResult,
   FaqItemUpdateInput,
   FaqItemUpdateResult,
   FaqList,
   FaqListFilter,
   FaqListItemRow,
   FaqListPage,
+  FaqPublicationCommand,
   FaqRead,
 } from "./transactions/faq-items.ts";
 export { createFaqItemRepository } from "./transactions/faq-items.ts";
