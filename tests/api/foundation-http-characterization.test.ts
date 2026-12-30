@@ -107,6 +107,11 @@
 // PR #151 review: SPEC-110 section 21, an unmatched path is 404 whatever the Origin; SPEC-140 section 29.2 applies to
 // state-changing requests only. So a POST to the webhook path (no Operation) with no Origin is 404 (TC-SEC-API-022-001),
 // not 403; a different Origin is still 403. This expectation changed by the specification, not by the implementation.
+// 仕様による変更（PR-L1-5b、UCR-110-034）: GET /api/v1/self/entry-tickets (API-TKT-001) and GET
+// /api/v1/self/entry-tickets/:ticket_ref (API-TKT-002) are always mounted (the app without its Ticket store answers 503),
+// after the owner Order routes and before the admin builders: three entries for the list (guard, query validator, handler)
+// and two for the detail (guard, handler). The mounted route lists of TC-DEV-API-002-002 and its self path allowlist gain
+// them; every other recorded value is untouched.
 import { describe, expect, expectTypeOf, it } from "vitest";
 import {
   type ApiEnvironment,
@@ -1617,6 +1622,13 @@ describe("TC-DEV-API-002-002 route table and public surface of app.ts (DEV-API-0
     ["GET", "/api/v1/self/orders"],
     ["GET", "/api/v1/self/orders"],
     ["GET", "/api/v1/self/orders"],
+    // 仕様による変更（PR-L1-5b、UCR-110-034）: API-TKT-001 (guard + query validator + handler), then API-TKT-002 (guard +
+    // handler; the Operation reads no query).
+    ["GET", "/api/v1/self/entry-tickets"],
+    ["GET", "/api/v1/self/entry-tickets"],
+    ["GET", "/api/v1/self/entry-tickets"],
+    ["GET", "/api/v1/self/entry-tickets/:ticket_ref"],
+    ["GET", "/api/v1/self/entry-tickets/:ticket_ref"],
     // PR-L2-4a / PR-L2-4b: the admin Role Assignment builder, in this order: API-ADM-ROL-001 (guard, query validator,
     // handler), API-ADM-ROL-002 (guard, body validator, admission, handler) and API-ADM-ROL-003 (guard, body validator,
     // reference check, admission, handler; the body since UCR-110-026). Always mounted: the app without its Role Assignment store answers 503.
@@ -1685,8 +1697,9 @@ describe("TC-DEV-API-002-002 route table and public surface of app.ts (DEV-API-0
       // The twelve entries are contiguous.
       const start = all.findIndex(([, path]) => isRolPath(path));
       expect(all.slice(start, start + ROL_ENTRIES.length)).toEqual(ROL_ENTRIES);
-      // Directly before them is the last self route (the order list); directly after, the auth proxy or the health routes.
-      expect(all[start - 1]).toEqual(["GET", "/api/v1/self/orders"]);
+      // Directly before them is the last self route (the Entry Ticket detail; 仕様による変更（PR-L1-5b、UCR-110-034）);
+      // directly after, the auth proxy or the health routes.
+      expect(all[start - 1]).toEqual(["GET", "/api/v1/self/entry-tickets/:ticket_ref"]);
       expect(
         all
           .slice(start + ROL_ENTRIES.length)
@@ -1759,7 +1772,7 @@ describe("TC-DEV-API-002-002 route table and public surface of app.ts (DEV-API-0
     );
   });
 
-  it("no staff or webhook path, no path under /api/v1/admin/role-assignments but the three Role Assignment routes (GET and POST /api/v1/admin/role-assignments, POST its deactivate path), no public path but the twelve public read paths (the eight of PR-L2-3 / PR-GK-4 and the four Karaoke ones of PR-GK-5, UCR-110-029) and no self path other than principal, profile, the purchase eligibility, the order list and the order detail is mounted", () => {
+  it("no staff or webhook path, no path under /api/v1/admin/role-assignments but the three Role Assignment routes (GET and POST /api/v1/admin/role-assignments, POST its deactivate path), no public path but the twelve public read paths (the eight of PR-L2-3 / PR-GK-4 and the four Karaoke ones of PR-GK-5, UCR-110-029) and no self path other than principal, profile, the purchase eligibility, the order list, the order detail and the Entry Ticket list and detail is mounted", () => {
     const publicReadPaths = [
       "/api/v1/public/event",
       "/api/v1/public/faqs",
@@ -1796,6 +1809,9 @@ describe("TC-DEV-API-002-002 route table and public surface of app.ts (DEV-API-0
             "/api/v1/self/orders",
             "/api/v1/self/orders/:order_ref",
             "/api/v1/self/orders/:order_ref/cancel",
+            // 仕様による変更（PR-L1-5b、UCR-110-034）
+            "/api/v1/self/entry-tickets",
+            "/api/v1/self/entry-tickets/:ticket_ref",
           ]).toContain(path);
       }
     }
