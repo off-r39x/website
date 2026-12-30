@@ -57832,7 +57832,7 @@
         "API-ADM-CNT-015"
       ],
       "db_constraint_names": [],
-      "preconditions": "PR-L2-5b-3 (synthetic evidence; G8 not executed): the route registry and the RPC builder; no clock, network or database",
+      "preconditions": "PR-L2-5b-3 (synthetic evidence; G8 not executed and not reported as passed): the route registry and the RPC builder; no clock, network or database",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -57866,7 +57866,7 @@
         "API-ADM-CNT-015"
       ],
       "db_constraint_names": [],
-      "preconditions": "PR-L2-5b-3 (synthetic evidence; G8 not executed): the route registry and the RPC builder; no clock, network or database",
+      "preconditions": "PR-L2-5b-3 (synthetic evidence; G8 not executed and not reported as passed): the route registry and the RPC builder; no clock, network or database",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -57908,7 +57908,7 @@
         "API-ADM-CNT-015"
       ],
       "db_constraint_names": [],
-      "preconditions": "PR-L2-5b-3 (synthetic evidence; G8 not executed): createApp with a stub Principal source, a recording FAQ store, a recording Capability denial store and the in-memory rate limit (tests/harness/api/faq-rig.ts); no database",
+      "preconditions": "PR-L2-5b-3 (synthetic evidence; G8 not executed and not reported as passed): createApp with a stub Principal source, a recording FAQ store, a recording Capability denial store and the in-memory rate limit (tests/harness/api/faq-rig.ts); no database",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -57958,7 +57958,7 @@
         "API-ADM-CNT-015"
       ],
       "db_constraint_names": [],
-      "preconditions": "PR-L2-5b-3 (synthetic evidence; G8 not executed): createApp with a stub Principal source, a recording FAQ store, a recording Capability denial store and the in-memory rate limit (tests/harness/api/faq-rig.ts); no database",
+      "preconditions": "PR-L2-5b-3 (synthetic evidence; G8 not executed and not reported as passed): createApp with a stub Principal source, a recording FAQ store, a recording Capability denial store and the in-memory rate limit (tests/harness/api/faq-rig.ts); no database",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -58001,7 +58001,7 @@
         "API-ADM-CNT-015"
       ],
       "db_constraint_names": [],
-      "preconditions": "PR-L2-5b-3 (synthetic evidence; G8 not executed): createApp with a stub Principal source, a recording FAQ store, a recording Capability denial store and the in-memory rate limit (tests/harness/api/faq-rig.ts); no database",
+      "preconditions": "PR-L2-5b-3 (synthetic evidence; G8 not executed and not reported as passed): createApp with a stub Principal source, a recording FAQ store, a recording Capability denial store and the in-memory rate limit (tests/harness/api/faq-rig.ts); no database",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -58045,7 +58045,7 @@
         "API-ADM-CNT-007"
       ],
       "db_constraint_names": [],
-      "preconditions": "PR-L2-5b-3: independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp and/or the FAQ repository on app_api_runtime over verified TLS, a stub Administrator Principal with a real Business Profile row and the in-memory rate limit; synthetic rows (synthetic evidence; G8 not executed)",
+      "preconditions": "PR-L2-5b-3: independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp and/or the FAQ repository on app_api_runtime over verified TLS, a stub Administrator Principal with a real Business Profile row and the in-memory rate limit; synthetic rows (synthetic evidence; G8 not executed and not reported as passed)",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -58086,7 +58086,7 @@
         "API-ADM-CNT-008"
       ],
       "db_constraint_names": [],
-      "preconditions": "PR-L2-5b-3: independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp and/or the FAQ repository on app_api_runtime over verified TLS, a stub Administrator Principal with a real Business Profile row and the in-memory rate limit; synthetic rows (synthetic evidence; G8 not executed)",
+      "preconditions": "PR-L2-5b-3: independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp and/or the FAQ repository on app_api_runtime over verified TLS, a stub Administrator Principal with a real Business Profile row and the in-memory rate limit; synthetic rows (synthetic evidence; G8 not executed and not reported as passed)",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -58125,7 +58125,7 @@
         "API-ADM-CNT-015"
       ],
       "db_constraint_names": [],
-      "preconditions": "PR-L2-5b-3: independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp and/or the FAQ repository on app_api_runtime over verified TLS, a stub Administrator Principal with a real Business Profile row and the in-memory rate limit; synthetic rows (synthetic evidence; G8 not executed)",
+      "preconditions": "PR-L2-5b-3: independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp and/or the FAQ repository on app_api_runtime over verified TLS, a stub Administrator Principal with a real Business Profile row and the in-memory rate limit; synthetic rows (synthetic evidence; G8 not executed and not reported as passed)",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -58168,7 +58168,7 @@
         "API-ADM-CNT-015"
       ],
       "db_constraint_names": [],
-      "preconditions": "PR-L2-5b-3: independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp and/or the FAQ repository on app_api_runtime over verified TLS, a stub Administrator Principal with a real Business Profile row and the in-memory rate limit; synthetic rows (synthetic evidence; G8 not executed)",
+      "preconditions": "PR-L2-5b-3: independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp and/or the FAQ repository on app_api_runtime over verified TLS, a stub Administrator Principal with a real Business Profile row and the in-memory rate limit; synthetic rows (synthetic evidence; G8 not executed and not reported as passed)",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -58215,7 +58215,7 @@
         "API-ADM-CNT-008"
       ],
       "db_constraint_names": [],
-      "preconditions": "PR-L2-5b-3: independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp and/or the FAQ repository on app_api_runtime over verified TLS, a stub Administrator Principal with a real Business Profile row and the in-memory rate limit; synthetic rows (synthetic evidence; G8 not executed)",
+      "preconditions": "PR-L2-5b-3: independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp and/or the FAQ repository on app_api_runtime over verified TLS, a stub Administrator Principal with a real Business Profile row and the in-memory rate limit; synthetic rows (synthetic evidence; G8 not executed and not reported as passed)",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -58256,7 +58256,7 @@
         "API-ADM-CNT-008"
       ],
       "db_constraint_names": [],
-      "preconditions": "PR-L2-5b-3: independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp and/or the FAQ repository on app_api_runtime over verified TLS, a stub Administrator Principal with a real Business Profile row and the in-memory rate limit; synthetic rows (synthetic evidence; G8 not executed)",
+      "preconditions": "PR-L2-5b-3: independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp and/or the FAQ repository on app_api_runtime over verified TLS, a stub Administrator Principal with a real Business Profile row and the in-memory rate limit; synthetic rows (synthetic evidence; G8 not executed and not reported as passed)",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -58298,7 +58298,7 @@
         "API-ADM-CNT-015"
       ],
       "db_constraint_names": [],
-      "preconditions": "PR-L2-5b-3: independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp and/or the FAQ repository on app_api_runtime over verified TLS, a stub Administrator Principal with a real Business Profile row and the in-memory rate limit; synthetic rows (synthetic evidence; G8 not executed)",
+      "preconditions": "PR-L2-5b-3: independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp and/or the FAQ repository on app_api_runtime over verified TLS, a stub Administrator Principal with a real Business Profile row and the in-memory rate limit; synthetic rows (synthetic evidence; G8 not executed and not reported as passed)",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -58340,7 +58340,7 @@
         "API-ADM-CNT-015"
       ],
       "db_constraint_names": [],
-      "preconditions": "PR-L2-5b-3: independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp and/or the FAQ repository on app_api_runtime over verified TLS, a stub Administrator Principal with a real Business Profile row and the in-memory rate limit; synthetic rows (synthetic evidence; G8 not executed)",
+      "preconditions": "PR-L2-5b-3: independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp and/or the FAQ repository on app_api_runtime over verified TLS, a stub Administrator Principal with a real Business Profile row and the in-memory rate limit; synthetic rows (synthetic evidence; G8 not executed and not reported as passed)",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -58381,7 +58381,7 @@
         "API-ADM-CNT-015"
       ],
       "db_constraint_names": [],
-      "preconditions": "PR-L2-5b-3: independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp and/or the FAQ repository on app_api_runtime over verified TLS, a stub Administrator Principal with a real Business Profile row and the in-memory rate limit; synthetic rows (synthetic evidence; G8 not executed)",
+      "preconditions": "PR-L2-5b-3: independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp and/or the FAQ repository on app_api_runtime over verified TLS, a stub Administrator Principal with a real Business Profile row and the in-memory rate limit; synthetic rows (synthetic evidence; G8 not executed and not reported as passed)",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -58419,7 +58419,7 @@
         "API-ADM-CNT-015"
       ],
       "db_constraint_names": [],
-      "preconditions": "PR-L2-5b-3: independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp and/or the FAQ repository on app_api_runtime over verified TLS, a stub Administrator Principal with a real Business Profile row and the in-memory rate limit; synthetic rows (synthetic evidence; G8 not executed)",
+      "preconditions": "PR-L2-5b-3: independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); createApp and/or the FAQ repository on app_api_runtime over verified TLS, a stub Administrator Principal with a real Business Profile row and the in-memory rate limit; synthetic rows (synthetic evidence; G8 not executed and not reported as passed)",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -58457,7 +58457,7 @@
         "API-ADM-CNT-015"
       ],
       "db_constraint_names": [],
-      "preconditions": "PR-L2-5b-3 (synthetic evidence; G8 not executed): createApp with a stub Principal source, a recording FAQ store, a recording Capability denial store and the in-memory rate limit (tests/harness/api/faq-rig.ts); no database",
+      "preconditions": "PR-L2-5b-3 (synthetic evidence; G8 not executed and not reported as passed): createApp with a stub Principal source, a recording FAQ store, a recording Capability denial store and the in-memory rate limit (tests/harness/api/faq-rig.ts); no database",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
@@ -58500,7 +58500,7 @@
         "API-ADM-CNT-015"
       ],
       "db_constraint_names": [],
-      "preconditions": "PR-L2-5b-3 (synthetic evidence; G8 not executed): createApp with a stub Principal source, a recording FAQ store, a recording Capability denial store and the in-memory rate limit (tests/harness/api/faq-rig.ts); no database",
+      "preconditions": "PR-L2-5b-3 (synthetic evidence; G8 not executed and not reported as passed): createApp with a stub Principal source, a recording FAQ store, a recording Capability denial store and the in-memory rate limit (tests/harness/api/faq-rig.ts); no database",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
