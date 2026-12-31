@@ -1423,10 +1423,10 @@ Raw tokenはerror details / log / analyticsへ出さない。lookup前にpurpose
 1. Identity verification
 2. STAFF role lookup
 3. capability evaluation
-4. QR format
+4. QR format、payloadのpurpose（`ent`）
 5. keyed digest lookup
-6. Token lifecycle
-7. `ent` purpose + Entry Ticket type
+6. Token relationのpurpose + Entry Ticket type
+7. Token lifecycle
 8. Ticket current state（終端の結果はここで返してよい。`SPEC-100` §26）
 9. Ticket row `FOR UPDATE`
 10. 別の文でToken・Ticket State・Check-in・入場権有効期間・受付期間を再検証

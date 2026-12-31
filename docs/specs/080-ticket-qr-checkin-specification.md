@@ -1477,11 +1477,11 @@ UIがServer-side purpose / permission / Ticket state checkを代替してはな�
   5. `COMMIT` の結果が不明な場合は、新しい接続で1回だけ照合し、自分のCheck-inを確認できた場合だけ `CHECKED_IN` とする。判定できない場合は一時障害とし、Caseを作らない（`SPEC-150` `REL-DB-008` の例外）。
   6. 判定の優先順位を定め、lockの前に終端の結果を返してよいことと、lockの後に別の文で読み直すことを明記する。
   7. 入場権有効期間の開始（`valid_from`）の前は `OUTSIDE_CHECKIN_WINDOW` とする。
-- 理由: (1) 受付期間を設定しても効かないと、設定の意味がない。終了時刻はAdministratorが変更できるため、終了後を `TICKET_EXPIRED` にすると、延長で再び使えるTicketを期限切れと案内する。(2) digestはpayload全体のHMACなので、一致すれば提示されたQRが正しいことは確かめられている。復元を求めると、表示用の暗号鍵や材料の障害だけで正しいQRの受付が止まる。(3) `ALREADY_USED` は何も変えず、先に成立した受付は成功のAuditから追える。(4)(5)(6) 既存の規則（`SPEC-150` `REL-REC-007`・`REL-REC-008`・`REL-DB-006`〜`008`、本書 `TQR-OUT-005`・`TQR-CAN-002`）の当てはめである。(7) まだ使えない期間を表すoutcomeはほかになく、`TICKET_EXPIRED` は終わったことを表す。
+- 理由: (1) 受付期間を設定しても効かないと、設定の意味がない。終了時刻はAdministratorが変更できるため、終了後を `TICKET_EXPIRED` にすると、延長で再び使えるTicketを期限切れと案内する。(2) digestはpayload全体のHMACなので、一致すれば提示されたQRが正しいことは確かめられている。復元を求めると、表示用の暗号鍵や材料の障害だけで正しいQRの受付が止まる。(3) `ALREADY_USED` は何も変えず、先に成立した受付は成功のAuditから追える。(4)(5)(6) 5で判定できない場合を除き、既存の規則（`SPEC-150` `REL-REC-007`・`REL-REC-008`・`REL-DB-006`〜`008`、本書 `TQR-OUT-005`・`TQR-CAN-002`）の当てはめである。(7) まだ使えない期間を表すoutcomeはほかになく、`TICKET_EXPIRED` は終わったことを表す。
 - 変更しない場合の影響: 受付期間の外でも入場できる。scanの判定が実装者の解釈に依存する。不整合を検出しても同じCaseへ収束できない。`COMMIT` の応答だけが失われた場合に、いま受け付けた利用者へ「使用済み」と案内する。
 - 影響を受ける可能性がある仕様書: 上の対象のほかにはない。`SPEC-110` `API-TKT-001`〜`003` は時刻由来のexpirationを評価しないままとする。`SPEC-090` のKaraokeの受付期間は変えない。
 - 検討した別案: 受付期間の終了後を `TICKET_EXPIRED` とする案（延長と合わず、Ticketの表示の見直しも要る）。受付期間を評価しない案（設定が効かない）。毎回復元する案と、未解決の `TQR_TOKEN_CORRELATION_INCONSISTENT` のCaseがあるTicketを止める案（どちらも、正しいQRを持つ利用者を止める）。`ALREADY_USED` を `NOOP` としてAuditに残す案（再scanのたびにAuditが増える）。
-- 決定の範囲: プロジェクト所有者が選択肢から決めたのは1・2・3である。4〜7は既存の規則の当てはめと、5の `REL-DB-008` の例外であり、本改訂のレビューで確かめる。5で判定できないときにCaseを作らないのは、不整合を観測しておらず、次のscanがTicketとCheck-inの現在の値で必ず判定し直すためである。
+- 決定の範囲: プロジェクト所有者が選択肢から決めたのは1・2・3である。4〜7は既存の規則の当てはめと、5の `REL-DB-008` の例外であり、本改訂のレビューで確かめる。5で判定できないときにCaseを作らないのは、次のscanがTicketとCheck-inの現在の値で判定し直し、不整合があればそこでCaseを記録するためである。
 - 範囲外として残す事項: Karaoke Ticketの不整合のCaseと、Karaoke Check-inのAuditの範囲・復元の要否（`SPEC-110` `API-STF-CHK-002` を実装する前に決める）。受付期間をCustomerのTicketの表示に出すこと。不整合を直すOperation。`valid_from`・`valid_until` に値を設定する規則と、`VALID -> EXPIRED` を進める処理。`SPEC-110` §39 のoutcomeを返すenvelopeと一時障害のcode（`API-STF-CHK-001` のrouteを実装する前に決める）。
 
 ### UCR-110-035 — INCORPORATED（SPEC-110起票）
